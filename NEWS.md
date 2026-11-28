@@ -12,7 +12,7 @@
 - `RoBMA()`, `bPET()`, `bPEESE()` and `bselmodel()` take the new `bias_exempt` as their 9th argument (formerly `data`) and their `.mv` forms as their 7th (formerly `R`), so the later arguments must be named, and the abbreviation `b` no longer matches `burnin`
 
 ### Features
-- `print_prior()` accepts `standardized_coefficients` for selecting the predictor scale of random-effect priors
+- `print_prior()` accepts `standardized_coefficients` for selecting the predictor scale of coefficient and random-effect priors
 - `plot_models()` displays posterior probabilities of individual models and their component inclusion, coefficient directions, or mixture members
 - `summary_models()` includes model weights for ordered factor total gates and heterogeneity allocation mixtures
 - `plot()` and `lines()` select factor posterior levels by name, and `plot()` can draw each selected level separately
@@ -38,6 +38,7 @@
 - automatic fitting stops once every diagnostic that can be assessed meets its criterion instead of extending until `max_time` or `max_extend` for parameters whose diagnostics cannot be assessed
 
 ### Fixes
+- Random-effect prior plots and hypothesis tests use the requested predictor scale throughout
 - JASP fits retain the requested draws per chain and report selection sampler acceptance across the full sampling run
 - GLMM log likelihoods, LOO and WAIC resolve sparse count cells more accurately with gamma, lognormal and inverse-gamma nuisance priors
 - dense three-outcome product selection models can recover a rejected normalizer using a bounded one-factor integral when the supplied covariance admits it

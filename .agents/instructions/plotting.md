@@ -9,9 +9,10 @@ selecting or describing its prior. `plot_prior()` and `print_prior()` use
 the same selection. `parameter_declared_prior()` supplies identity priors
 and the scalar source of a one-to-one transform, including the marginal of a
 single factor-level SD. Use `parameter_prior_density()` for induced laws.
-For fixed formula coefficients, original-scale printing uses the fitted
-BayesTools coefficient transform and its induced law. Printing the entire
-random specification reports the fitted-scale declarations.
+For fixed formula coefficients, original-scale printing and plotting use
+the same BayesTools transformed prior law, including for prior-only objects.
+The full random specification retains its declarations on the original
+scale when scaling applies only to fixed predictors or structured indices.
 
 Follow the architecture of the plot family being changed. For plots supporting
 both base graphics and ggplot2, keep statistical computation separate from

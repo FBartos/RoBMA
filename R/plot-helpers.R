@@ -2091,7 +2091,15 @@
   }
   if (!standardized_coefficients) {
     design <- .fitted_formula_design(object, "mu")
-    if (length(design[["formula_scale"]]) > 0L) {
+    scaled <- names(.prior_formula_scale(object, design))
+    # Index structures (e.g. HAR) keep their index, even when the same column
+    # is a scaled fixed moderator. Only coefficient blocks transform.
+    scaled_block <- vapply(design[["random_effects"]], function(term) {
+      if (!term[["structure"]] %in% c("id", "diag", "us")) return(FALSE)
+      variables <- unlist(.random_term_model_term_variables(term), use.names = FALSE)
+      any(paste0(design[["parameter"]], "_", variables) %in% scaled)
+    }, logical(1))
+    if (any(scaled_block)) {
       stop("The random-effect specification records priors on the fitted predictor scale. ",
            "Select an individual random-effect quantity for its original-scale prior, ",
            "or use 'standardized_coefficients = TRUE' for the specification.", call. = FALSE)
@@ -2107,8 +2115,8 @@
   )
 }
 
-# A scalar fixed coefficient on the original predictor scale follows the law
-# of its compiled coefficient transform. Unchanged rows keep the declared prior.
+# Print the same law that plot_transformed_prior() renders, including for
+# prior-only objects. Unchanged coordinates keep their declared priors.
 .print_prior_original_formula <- function(object, selected) {
 
   if (!selected[["source"]] %in% c("mods", "location", "scale") ||
@@ -2124,22 +2132,14 @@
     .plot_prior_check_coordinates_unchanged(info, target, selected)
     return(selected)
   }
-  if (is.null(object[["fit"]])) {
-    stop("Printing an original-scale formula coefficient prior requires a fitted model. ",
-         "Use plot_prior(..., standardized_coefficients = FALSE) for a prior-only object.",
-         call. = FALSE)
-  }
-  parameter <- selected[["formula_parameter"]]
-  if (is.null(parameter) || is.na(parameter) || !nzchar(parameter)) {
-    parameter <- .fitted_formula_parameter(selected[["source"]])
-  }
-  fit <- object[["fit"]]
-  transform <- BayesTools::JAGS_formula_coefficient_transform(fit, parameter)
-  targets   <- transform[["targets"]]
-  if (identical(targets[["map_type"]][match(target, targets[["target"]])], "identity")) {
+  law <- BayesTools::transformed_prior_density(
+    prior_list = info[["prior_list"]], column_names = info[["column_names"]],
+    formula_scale = info[["formula_scale"]], parameter = target, omit_identity = TRUE
+  )
+  if (is.null(law)) {
     return(selected)
   }
-  selected[["prior"]] <- BayesTools::JAGS_formula_prior_density(fit, parameter, target)
+  selected[["prior"]] <- law
   selected[["derivation"]] <- list(
     header = paste0(selected[["label"]], ": prior induced by the original-scale coefficient transform"),
     sources = list()
@@ -2238,7 +2238,7 @@
 # A term with several fitted coordinates ('<coefficient>[k]', e.g., a factor
 # with three or more levels) is plotted as its fitted prior. That is its
 # original-scale prior only when the standardization leaves every coordinate
-# unchanged (BayesTools::plot_transformed_prior() returns NULL for an identity
+# unchanged (transformed_prior_density(omit_identity = TRUE) returns NULL for an identity
 # transform): a factor next to its interaction with a standardized predictor
 # is shifted by the interaction coordinates, and an interaction with a
 # standardized predictor is rescaled, so the original-scale coordinates are
@@ -2254,14 +2254,18 @@
     startsWith(column_names, prefix) &
       grepl("^[0-9]+\\]$", substring(column_names, nchar(prefix) + 1L))
   ]
+  if (!length(coordinates)) {
+    stop("The formula design has no coordinates for prior term '",
+         selected[["term"]], "'.", call. = FALSE)
+  }
 
   for (coordinate in coordinates) {
-    transformed <- BayesTools::plot_transformed_prior(
+    transformed <- BayesTools::transformed_prior_density(
       prior_list    = formula_info[["prior_list"]],
       column_names  = column_names,
       formula_scale = formula_info[["formula_scale"]],
       parameter     = coordinate,
-      plot_type     = "ggplot"
+      omit_identity = TRUE
     )
     if (!is.null(transformed)) {
       .iwmde_stop_unavailable(.iwmde_unavailable(
@@ -2294,21 +2298,33 @@
     required  = TRUE
   )
 
-  if (is.null(design[["formula_scale"]])) {
+  formula_scale <- .prior_formula_scale(object, design)
+  if (is.null(formula_scale)) {
     return(NULL)
   }
 
   # The formula scaling that carries the fitted design transforms the
   # coefficients to the original predictor scale; BayesTools transforms the
   # fitted coefficient coordinates of that design.
-  formula_scale <- .object_formula_scale(object, parameter)
-
   return(list(
     prior_list    = if(!is.null(object[["fit"]])) attr(object[["fit"]], "prior_list", exact = TRUE) else
       c(design[["prior_list"]], .create_fit_priors(object[["data"]], object[["priors"]])),
     column_names  = .plot_prior_formula_coordinates(design),
-    formula_scale = formula_scale
+    formula_scale = stats::setNames(list(formula_scale), parameter)
   ))
+}
+
+.prior_formula_scale <- function(object, design) {
+
+  scales <- design[["formula_scale"]]
+  if (!is.null(object[["fit"]])) {
+    fitted <- attr(object[["fit"]], "formula_scale", exact = TRUE)[[design[["parameter"]]]]
+    if (!identical(fitted, scales)) {
+      .stop_refit_required("The fitted predictor scales disagree with the formula design. ",
+        "Refit the model with the current RoBMA/BayesTools build.")
+    }
+  }
+  scales
 }
 
 # The fitted coefficient coordinates of the fixed coefficients of a formula

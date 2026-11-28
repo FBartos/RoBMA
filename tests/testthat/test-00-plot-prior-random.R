@@ -432,8 +432,71 @@ test_that("original-scale print requests distinguish fitted laws and declaration
     expect_error(eval(expression), "Select an individual random-effect quantity", fixed = TRUE)
   }
   object$fit <- NULL
-  expect_error(print_prior(object, parameter_mods = "x", standardized_coefficients = FALSE),
-    "requires a fitted model", fixed = TRUE)
+  unfitted <- print_prior(object, parameter_mods = "x", standardized_coefficients = FALSE, silent = TRUE)
+  expect_equal(BayesTools::prior_density_ordinate(unfitted, .5)$log_density,
+    BayesTools::prior_density_ordinate(prior, .5)$log_density)
+})
+
+test_that("scaling fixed predictors preserves the declared prior of unchanged random blocks", {
+
+  fit <- review_bma_gate_replay(moderator = TRUE)$object
+  all_priors <- print_prior(fit, standardized_coefficients = FALSE, silent = TRUE)
+  expect_identical(all_priors$random, fit$priors$random)
+  expect_identical(print_prior(fit, "random", standardized_coefficients = FALSE, silent = TRUE),
+    fit$priors$random)
+
+  # A HAR block uses time as an index even when the fixed time trend is standardized.
+  dat <- data.frame(yi = c(.1, .2, .1, .3), study = rep(1:2, each = 2), time = rep(1:2, 2))
+  har <- brma.mv(yi = yi, V = diag(.04, 4), mods = ~ time, random = ~ har(time | study),
+    data = dat, measure = "GEN", prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+  expect_identical(print_prior(har, "random", standardized_coefficients = FALSE, silent = TRUE),
+    har$priors$random)
+  # The treatment factor is unchanged in both predictor scales.
+  dat$f <- factor(c("a", "b", "c", "a"))
+  plain <- brma(yi = yi, sei = rep(.2, 4), mods = ~ time + f, data = dat,
+    measure = "GEN", prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+  expect_identical(print_prior(plain, "f", standardized_coefficients = FALSE, silent = TRUE),
+    print_prior(plain, "f", silent = TRUE))
+})
+
+test_that("printed and plotted original-scale coefficient priors retain their ordinates and atoms", {
+
+  dat <- data.frame(yi = c(.1, .3, .2, .4), x = c(1, 2, 3, 4))
+  obj <- BMA.norm(yi = yi, sei = rep(.2, 4), mods = ~ x, data = dat, measure = "GEN",
+    prior_effect = prior("point", list(.3)), prior_effect_null = NULL,
+    prior_mods = list(x = prior("normal", list(1, .4), prior_weights = 3)),
+    prior_mods_null = list(x = prior("point", list(0), prior_weights = 1)),
+    prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+  setup <- review_compile_object(obj)
+  priors <- c(setup$compiled$mu$prior_list, .create_fit_priors(obj$data, obj$priors))
+  monitors <- BayesTools::JAGS_to_monitor(priors)
+  # Every prior here is scalar. Keep the component indicators and their
+  # coordinates in the fitted map used by the public print/plot selectors.
+  samples <- matrix(1, 8, length(monitors), dimnames = list(NULL, monitors))
+  samples[, "mu_intercept"] <- .3
+  fit <- review_attach_replay(setup, samples)
+  s <- stats::sd(dat$x)
+  ratio <- mean(dat$x) / s
+  for (model in list(obj, fit)) {
+    for (target in c("x", "intercept")) {
+      slope <- target == "x"
+      slab_mean <- if (slope) 1 / s else .3 - ratio
+      slab_sd   <- if (slope) .4 / s else ratio * .4
+      spike     <- if (slope) 0 else .3
+      law <- print_prior(model, parameter_mods = target, standardized_coefficients = FALSE, silent = TRUE)
+      expect_equal(BayesTools::prior_density_ordinate(law, spike)$point_mass, .25)
+      expect_equal(exp(BayesTools::prior_density_ordinate(law, slab_mean)$log_density),
+        .75 * stats::dnorm(slab_mean, slab_mean, slab_sd), tolerance = 1e-10)
+      plot <- plot_prior(model, parameter_mods = target, standardized_coefficients = FALSE,
+        plot_type = "ggplot")
+      layers <- .random_prior_layers(plot)
+      expect_equal(layers$curve$y, .75 * stats::dnorm(layers$curve$x, slab_mean, slab_sd),
+        tolerance = 1e-6)
+      expect_length(layers$arrows, 1L)
+      expect_equal(layers$arrows[[1L]]$x, spike)
+      expect_equal(layers$arrows[[1L]]$yend / plot$bt_scale_y2_state$scale_y2, .25)
+    }
+  }
 })
 
 test_that("only_priors objects point to the random-effect specification", {

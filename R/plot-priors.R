@@ -373,10 +373,10 @@ plot.only_priors.brma <- function(x, ...) {
 #' @param standardized_coefficients whether to print priors on the fitted
 #' predictor scale (default). Use \code{FALSE} for original-scale priors
 #' of fitted random-effect quantities or formula coefficients. A transformed
-#' scalar coefficient returns its induced prior density. With scaled predictors,
-#' select individual random-effect quantities for original-scale priors;
-#' \code{"random"} prints the fitted specification. For original-scale
-#' formula coefficient priors of prior-only objects, use [plot_prior()].
+#' scalar coefficient returns the same induced prior density as [plot_prior()],
+#' including for prior-only objects. When a random-coefficient block uses a
+#' scaled predictor, select individual random-effect quantities for
+#' original-scale priors. \code{"random"} prints the fitted specification.
 #'
 #' @return \code{print_prior} invisibly returns the selected prior distribution
 #' or its induced density (a BayesTools \code{prior_linear_density}).
