@@ -2140,11 +2140,43 @@
     return(selected)
   }
   selected[["prior"]] <- law
-  selected[["derivation"]] <- list(
-    header = paste0(selected[["label"]], ": prior induced by the original-scale coefficient transform"),
-    sources = list()
-  )
+  selected[["derivation"]] <- .print_prior_formula_derivation(law, selected[["label"]], info[["prior_list"]])
   selected
+}
+
+.print_prior_formula_derivation <- function(law, label, prior_list) {
+
+  transform <- attr(law, "formula_coefficient_transform", exact = TRUE)
+  target    <- attr(law, "formula_coefficient_target", exact = TRUE)
+  row       <- match(target, transform[["targets"]][["target"]])
+  map       <- transform[["targets"]][["map_type"]][row]
+  if (length(map) == 1L && map %in% c("affine", "exp_affine")) {
+    weights <- transform[["matrix"]][target, ]
+    weights <- weights[weights != 0]
+    sources <- names(weights)
+    if (length(sources) && all(sources %in% names(prior_list))) {
+      source_labels <- paste0(BayesTools::format_parameter_names(sources), " [fitted]")
+      terms <- source_labels
+      logged <- transform[["source_transforms"]][sources] == "log"
+      terms[logged] <- paste0("log(", terms[logged], ")")
+      scaled <- abs(weights) != 1
+      terms[scaled] <- paste(format(abs(weights[scaled]), digits = 8, trim = TRUE), "*", terms[scaled])
+      signs <- ifelse(weights < 0, " - ", " + ")
+      signs[1L] <- if (weights[1L] < 0) "-" else ""
+      expression <- paste0(signs, terms, collapse = "")
+      if (identical(transform[["output_transforms"]][[target]], "exp")) {
+        expression <- paste0("exp(", expression, ")")
+      }
+      return(list(
+        header  = paste0(label, " [original] = ", expression),
+        sources = stats::setNames(prior_list[sources], source_labels)
+      ))
+    }
+  }
+  # For a state-dependent transform or an indexed projection, the law
+  # already contains the resulting measure. Print it without assigning
+  # a scalar source prior or an affine formula to that quantity.
+  list(header = paste0(label, " [original]"), show_measure = TRUE, sources = list())
 }
 
 .print_prior_object <- function(x, label = NULL, indent = "", ...) {

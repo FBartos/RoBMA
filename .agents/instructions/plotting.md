@@ -11,6 +11,9 @@ and the scalar source of a one-to-one transform, including the marginal of a
 single factor-level SD. Use `parameter_prior_density()` for induced laws.
 For fixed formula coefficients, original-scale printing and plotting use
 the same BayesTools transformed prior law, including for prior-only objects.
+For a scalar affine or exponentiated affine transform, print its catalogued
+weights, coordinate transforms and source priors. Otherwise describe the
+returned measure using its atom probabilities and continuous density.
 The full random specification retains its declarations on the original
 scale when scaling applies only to fixed predictors or structured indices.
 

@@ -425,6 +425,9 @@
 
   if (!isTRUE(list(...)[["silent"]])) {
     cat(derivation[["header"]], "\n", sep = "")
+    if (isTRUE(derivation[["show_measure"]])) {
+      .print_prior_measure(selected[["prior"]])
+    }
     for (name in names(derivation[["sources"]])) {
       .print_prior_object(
         derivation[["sources"]][[name]], label = name, indent = "  ", ...
@@ -433,4 +436,24 @@
   }
 
   return(invisible(selected[["prior"]]))
+}
+
+.print_prior_measure <- function(law) {
+
+  points <- law[["points"]]
+  if (NROW(points)) {
+    rows <- seq_len(min(3L, nrow(points)))
+    entries <- paste0("P(X = ", format(points$x[rows], digits = 6, trim = TRUE),
+                      ") = ", format(points$p[rows], digits = 6, trim = TRUE))
+    cat("  ", paste(entries, collapse = ", "),
+        if (nrow(points) > 3L) paste0(" (first 3 of ", nrow(points), " atoms)"), "\n", sep = "")
+  }
+  density <- law[["density"]]
+  if (!is.null(density) && density[["mass"]] > 0) {
+    x <- density[["x"]]
+    rows <- unique(round(1 + c(.25, .5, .75) * (length(x) - 1)))
+    entries <- paste0("f(", format(x[rows], digits = 6, trim = TRUE), ") = ",
+                      format(density[["mass"]] * density[["y"]][rows], digits = 6, trim = TRUE))
+    cat("  Prior density on the plotting grid: ", paste(entries, collapse = ", "), "\n", sep = "")
+  }
 }

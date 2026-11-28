@@ -370,11 +370,14 @@ plot.only_priors.brma <- function(x, ...) {
 #' an error of class \code{RoBMA_component_mismatch}.
 #' @param ... additional arguments passed to the prior printing method. Use
 #' \code{silent = TRUE} for programmatic inspection without console output.
-#' @param standardized_coefficients whether to print priors on the fitted
+#' @param standardized_coefficients named argument selecting whether to print priors on the fitted
 #' predictor scale (default). Use \code{FALSE} for original-scale priors
 #' of fitted random-effect quantities or formula coefficients. A transformed
 #' scalar coefficient returns the same induced prior density as [plot_prior()],
-#' including for prior-only objects. When a random-coefficient block uses a
+#' including for prior-only objects. The printout gives its transformation and
+#' fitted source priors when these are scalar. For state-dependent transforms
+#' and other projections it reports point masses and representative values of
+#' the continuous density on the plotting grid. When a random-coefficient block uses a
 #' scaled predictor, select individual random-effect quantities for
 #' original-scale priors. \code{"random"} prints the fitted specification.
 #'
@@ -422,6 +425,11 @@ print_prior.brma <- function(
     component = "auto", ..., standardized_coefficients = TRUE) {
 
   BayesTools::check_bool(standardized_coefficients, "standardized_coefficients", allow_NA = FALSE)
+  dot_names <- as.character(...names())
+  if (any(startsWith("standardized_coefficients", dot_names[nzchar(dot_names)]))) {
+    stop("Use the full argument name 'standardized_coefficients' to select the predictor scale.",
+         call. = FALSE)
+  }
   if (is.null(x[["priors"]])) {
     stop("The object does not contain prior distributions.", call. = FALSE)
   }

@@ -422,6 +422,8 @@ test_that("each random-effect level prints its scalar SD prior", {
 test_that("original-scale print requests distinguish fitted laws and declarations", {
 
   object <- review_scaled_allocation_replay(1)$object
+  expect_error(print_prior(object, "tau(x)", standardized = FALSE),
+    "Use the full argument name 'standardized_coefficients'", fixed = TRUE)
   prior <- print_prior(object, parameter_mods = "x", standardized_coefficients = FALSE, silent = TRUE)
   expect_s3_class(prior, "prior_linear_density")
   fitted <- print_prior(object, parameter_mods = "x", silent = TRUE)
@@ -483,7 +485,17 @@ test_that("printed and plotted original-scale coefficient priors retain their or
       slab_mean <- if (slope) 1 / s else .3 - ratio
       slab_sd   <- if (slope) .4 / s else ratio * .4
       spike     <- if (slope) 0 else .3
-      law <- print_prior(model, parameter_mods = target, standardized_coefficients = FALSE, silent = TRUE)
+      printed <- capture.output(law <- print_prior(model, parameter_mods = target, standardized_coefficients = FALSE))
+      expected_header <- if (slope) {
+        paste0("mu_x [original] = ", format(1 / s, digits = 8), " * mu_x [fitted]")
+      } else {
+        paste0("mu_intercept [original] = mu_intercept [fitted] - ",
+          format(ratio, digits = 8), " * mu_x [fitted]")
+      }
+      expect_identical(printed[[1L]], expected_header)
+      expect_identical(grep("^  [^ ].*:$", printed, value = TRUE),
+        if (slope) "  mu_x [fitted]:" else c("  mu_intercept [fitted]:", "  mu_x [fitted]:"))
+      expect_true(all(c("(3/4) * Normal(1, 0.4)", "(1/4) * Spike(0)") %in% trimws(printed)))
       expect_equal(BayesTools::prior_density_ordinate(law, spike)$point_mass, .25)
       expect_equal(exp(BayesTools::prior_density_ordinate(law, slab_mean)$log_density),
         .75 * stats::dnorm(slab_mean, slab_mean, slab_sd), tolerance = 1e-10)
@@ -497,6 +509,31 @@ test_that("printed and plotted original-scale coefficient priors retain their or
       expect_equal(layers$arrows[[1L]]$yend / plot$bt_scale_y2_state$scale_y2, .25)
     }
   }
+  changed <- BMA.norm(yi = yi, sei = rep(.2, 4), mods = ~ x, data = dat, measure = "GEN",
+    prior_effect = prior("point", list(.3)), prior_effect_null = NULL,
+    prior_mods = list(x = prior("normal", list(2, .7), prior_weights = 3)),
+    prior_mods_null = list(x = prior("point", list(0), prior_weights = 1)),
+    prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+  text <- capture.output(print_prior(changed, "x", standardized_coefficients = FALSE))
+  expect_true("(3/4) * Normal(2, 0.7)" %in% trimws(text))
+  expect_false(identical(text, capture.output(print_prior(obj, "x", standardized_coefficients = FALSE))))
+})
+
+test_that("state-dependent original-scale coefficient priors print the resulting measure", {
+
+  dat <- data.frame(x = c(10, 20, 30), yi = c(5, 5, 5))
+  slope <- prior("point", list(2))
+  attr(slope, "multiply_by") <- "tau"
+  obj <- brma(yi = yi, sei = rep(1, 3), mods = ~ x, data = dat, measure = "GEN",
+    prior_effect = prior("point", list(5)), prior_mods = list(x = slope),
+    prior_heterogeneity = prior("normal", list(0, 1), list(0, Inf)),
+    prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+  text <- capture.output(law <- print_prior(obj, parameter_mods = "intercept", standardized_coefficients = FALSE))
+  expect_identical(text[1L], "mu_intercept [original]")
+  expect_match(text[2L], "Prior density on the plotting grid: f(", fixed = TRUE)
+  expect_silent(print_prior(obj, parameter_mods = "intercept", standardized_coefficients = FALSE, silent = TRUE))
+  expect_equal(BayesTools::prior_density_ordinate(law, 1)$log_density,
+    stats::dnorm(1, log = TRUE) + log(2) - log(4), tolerance = 1e-12)
 })
 
 test_that("only_priors objects point to the random-effect specification", {

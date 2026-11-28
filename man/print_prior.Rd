@@ -66,11 +66,14 @@ terms used in multiple prior components. A \code{parameter_mods} or
 \code{parameter_scale} selection with another \code{component} stops with
 an error of class \code{RoBMA_component_mismatch}.}
 
-\item{standardized_coefficients}{whether to print priors on the fitted
+\item{standardized_coefficients}{named argument selecting whether to print priors on the fitted
 predictor scale (default). Use \code{FALSE} for original-scale priors
 of fitted random-effect quantities or formula coefficients. A transformed
 scalar coefficient returns the same induced prior density as \code{\link[=plot_prior]{plot_prior()}},
-including for prior-only objects. When a random-coefficient block uses a
+including for prior-only objects. The printout gives its transformation and
+fitted source priors when these are scalar. For state-dependent transforms
+and other projections it reports point masses and representative values of
+the continuous density on the plotting grid. When a random-coefficient block uses a
 scaled predictor, select individual random-effect quantities for
 original-scale priors. \code{"random"} prints the fitted specification.}
 }
