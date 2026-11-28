@@ -16,7 +16,8 @@ print_prior(x, ...)
   parameter_mods,
   parameter_scale,
   component = "auto",
-  ...
+  ...,
+  standardized_coefficients = TRUE
 )
 }
 \arguments{
@@ -64,11 +65,18 @@ infers the component when possible. Use \code{"mods"} (alias
 terms used in multiple prior components. A \code{parameter_mods} or
 \code{parameter_scale} selection with another \code{component} stops with
 an error of class \code{RoBMA_component_mismatch}.}
+
+\item{standardized_coefficients}{whether to print priors on the fitted
+predictor scale (default). Use \code{FALSE} for original-scale priors
+of fitted random-effect quantities or formula coefficients. A transformed
+scalar coefficient returns its induced prior density. With scaled predictors,
+select individual random-effect quantities for original-scale priors;
+\code{"random"} prints the fitted specification. For original-scale
+formula coefficient priors of prior-only objects, use \code{\link[=plot_prior]{plot_prior()}}.}
 }
 \value{
 \code{print_prior} invisibly returns the selected prior distribution
-(for a random-effect quantity that is not one declared prior, its prior
-density, a BayesTools \code{prior_linear_density}).
+or its induced density (a BayesTools \code{prior_linear_density}).
 If multiple parameters are requested, a named list of prior distributions is
 returned invisibly.
 }

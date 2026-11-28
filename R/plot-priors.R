@@ -32,8 +32,8 @@
 #' terms used in multiple prior components. A \code{parameter_mods} or
 #' \code{parameter_scale} selection with another \code{component} stops with
 #' an error of class \code{RoBMA_component_mismatch}.
-#' @param standardized_coefficients whether to plot moderator and scale-regression
-#' priors on the standardized predictor scale. Defaults to \code{TRUE}, which
+#' @param standardized_coefficients whether to plot moderator, scale-regression,
+#' and random-effect priors on the fitted predictor scale. Defaults to \code{TRUE}, which
 #' shows the priors as specified. Set to \code{FALSE} to transform them to the
 #' original predictor scale when continuous predictors were standardized (see
 #' Details for terms without an original-scale prior).
@@ -155,7 +155,7 @@ plot_prior.brma <- function(
     plot_type = "base", component = "auto", ...) {
 
   BayesTools::check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"))
-  BayesTools::check_bool(standardized_coefficients, "standardized_coefficients")
+  BayesTools::check_bool(standardized_coefficients, "standardized_coefficients", allow_NA = FALSE)
 
   if (is.null(x[["priors"]])) {
     stop("The object does not contain prior distributions.", call. = FALSE)
@@ -370,10 +370,16 @@ plot.only_priors.brma <- function(x, ...) {
 #' an error of class \code{RoBMA_component_mismatch}.
 #' @param ... additional arguments passed to the prior printing method. Use
 #' \code{silent = TRUE} for programmatic inspection without console output.
+#' @param standardized_coefficients whether to print priors on the fitted
+#' predictor scale (default). Use \code{FALSE} for original-scale priors
+#' of fitted random-effect quantities or formula coefficients. A transformed
+#' scalar coefficient returns its induced prior density. With scaled predictors,
+#' select individual random-effect quantities for original-scale priors;
+#' \code{"random"} prints the fitted specification. For original-scale
+#' formula coefficient priors of prior-only objects, use [plot_prior()].
 #'
 #' @return \code{print_prior} invisibly returns the selected prior distribution
-#' (for a random-effect quantity that is not one declared prior, its prior
-#' density, a BayesTools \code{prior_linear_density}).
+#' or its induced density (a BayesTools \code{prior_linear_density}).
 #' If multiple parameters are requested, a named list of prior distributions is
 #' returned invisibly.
 #'
@@ -413,8 +419,9 @@ print_prior.prior <- function(x, ...) {
 #' @rdname print_prior
 print_prior.brma <- function(
     x, parameter, parameter_mods, parameter_scale,
-    component = "auto", ...) {
+    component = "auto", ..., standardized_coefficients = TRUE) {
 
+  BayesTools::check_bool(standardized_coefficients, "standardized_coefficients", allow_NA = FALSE)
   if (is.null(x[["priors"]])) {
     stop("The object does not contain prior distributions.", call. = FALSE)
   }
@@ -431,12 +438,12 @@ print_prior.brma <- function(
 
   if (parameter_missing && !has_parameter_mods && !has_parameter_scale &&
       identical(.parameter_component_normalize(component), "auto")) {
-    selected <- .select_print_prior_all(x)
+    selected <- .select_print_prior_all(x, standardized_coefficients)
     priors   <- lapply(selected, `[[`, "prior")
     names(priors) <- vapply(selected, `[[`, character(1), "label")
 
     for (i in seq_along(selected)) {
-      .print_prior_object(priors[[i]], label = names(priors)[i], ...)
+      .print_prior_selected(selected[[i]], ...)
     }
 
     return(invisible(priors))
@@ -454,7 +461,8 @@ print_prior.brma <- function(
         parameter_mods   = NULL,
         parameter_scale  = NULL,
         component        = component,
-        allow_mixed_bias = TRUE
+        allow_mixed_bias = TRUE,
+        standardized_coefficients = standardized_coefficients
       )
     })
     names(selected) <- parameter
@@ -473,7 +481,8 @@ print_prior.brma <- function(
     parameter_mods   = if (has_parameter_mods) parameter_mods else NULL,
     parameter_scale  = if (has_parameter_scale) parameter_scale else NULL,
     component        = component,
-    allow_mixed_bias = TRUE
+    allow_mixed_bias = TRUE,
+    standardized_coefficients = standardized_coefficients
   )
 
   .print_prior_selected(selected, ...)

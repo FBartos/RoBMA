@@ -343,3 +343,91 @@ test_that("standardized random-effect hypotheses on prior draws extract the fitt
   expect_identical(nrow(selected[["samples"]]), 1000L)
   expect_true(all(is.finite(selected[["samples"]])))
 })
+
+
+test_that("allocated diagonal SD and variance priors use the requested predictor scale", {
+
+  scaled <- review_scaled_allocation_replay(shift = 1)$object
+  raw    <- review_scaled_allocation_replay(shift = 1, standardized = FALSE)$object
+  selectors <- c("tau(intercept)", "tau2(intercept)", "tau(x)", "tau2(x)")
+
+  # Both constructors allocate the same common SD and Dirichlet weights to
+  # the two fitted coefficients. Their fitted-coordinate laws are identical.
+  fitted_plots <- plot_prior(scaled, selectors, plot_type = "ggplot")
+  raw_plots    <- plot_prior(raw, selectors, plot_type = "ggplot")
+  for (selector in selectors) {
+    fitted <- .random_prior_curve(fitted_plots[[selector]])
+    expect_gt(nrow(fitted), 100L)
+    expect_equal(fitted, .random_prior_curve(raw_plots[[selector]]), info = selector)
+  }
+  # On the original scale, centering combines two allocated SDs.
+  expect_error(plot_prior(scaled, "tau(intercept)", standardized_coefficients = FALSE),
+    class = "BayesTools_hypothesis_unavailable")
+})
+
+
+test_that("three-coefficient LKJ intercept-slope prior plots use the fitted correlation", {
+
+  dat <- data.frame(yi = rep(0, 12), study = rep(1:4, each = 3),
+    x = rep(c(2, 4, 6), 4), z = rep(c(0, 0, 1, 1), 3))
+  setup <- review_compile_object(brma.mv(
+    yi = yi, V = diag(.04, 12), random = ~ us(1 + x + z | study),
+    prior_heterogeneity = BayesTools::prior_random(sd = BayesTools::prior("gamma", list(2, 2))),
+    data = dat, measure = "GEN", prior_unit_information_sd = 1,
+    standardize_continuous_predictors = TRUE, only_priors = TRUE, silent = TRUE
+  ))
+  compiled <- setup$compiled$mu
+  term <- compiled$formula_design$random_effects[[1L]]
+  columns <- c(review_prior_columns(compiled$prior_list), term$correlation$primitive_names)
+  samples <- matrix(.5, 24L, length(columns), dimnames = list(NULL, columns))
+  object <- review_attach_replay(setup, samples)
+
+  # LKJ(1) in dimension 3 gives (rho + 1) / 2 ~ Beta(3/2, 3/2).
+  curve <- .random_prior_curve(plot_prior(object, "rho(intercept,x)", plot_type = "ggplot"))
+  interior <- curve[curve$x > -.95 & curve$x < .95, ]
+  expect_gt(nrow(interior), 100L)
+  expect_equal(interior$y, stats::dbeta((interior$x + 1) / 2, 1.5, 1.5) / 2,
+    tolerance = 1e-5)
+  expect_error(plot_prior(object, "rho(intercept,x)", standardized_coefficients = FALSE),
+    class = "BayesTools_hypothesis_unavailable")
+})
+
+
+test_that("nested allocation region odds use the same units for prior and posterior draws", {
+
+  dat <- data.frame(yi = rep(0, 12), study = rep(1:4, each = 3),
+    other = rep(1:3, 4), x = rep(c(2, 4, 6), 4))
+  setup <- review_compile_object(brma.mv(
+    yi = yi, V = diag(.04, 12), mods = ~ x,
+    random = list(study = ~ diag(1 + x | study), other = ~ id(1 | other)),
+    prior_heterogeneity = BayesTools::prior("gamma", list(2, 2)),
+    data = dat, measure = "GEN", prior_unit_information_sd = 1,
+    standardize_continuous_predictors = TRUE, only_priors = TRUE, silent = TRUE
+  ))
+  compiled <- setup$compiled$mu
+  term <- compiled$formula_design$random_effects[[1L]]
+  slope <- term$sd_parameter_names[[2L]]
+  samples <- BayesTools:::.generate_prior_sample_matrix(compiled$prior_list, 256L, seed = 41)
+  replay <- review_attach_replay(setup, samples)
+  registry <- BayesTools::JAGS_deterministic_nodes(replay$fit)
+  sd_nodes <- registry$node[registry$family == "random_sd"]
+  fitted_sds <- BayesTools::JAGS_evaluate_deterministic(replay$fit, draws = samples, nodes = sd_nodes)
+  object <- review_attach_replay(setup, cbind(samples, fitted_sds))
+
+  # Read the monitored fitted-coordinate SD directly in both draw sets.
+  # A slope per original x unit divides that SD by the predictor's sample SD.
+  prior <- BayesTools::transform_prior_samples(object$fit, n_samples = 1000L,
+    seed = 12, formula_scale = list())
+  for (standardized in c(TRUE, FALSE)) {
+    scale <- if (standardized) 1 else stats::sd(dat$x)
+    prior_prob <- mean(prior[, slope] / scale > .3)
+    post_prob  <- mean(fitted_sds[, slope] / scale > .3)
+    result <- hypothesis(object, "`study: tau(x)` > .3",
+      standardized_coefficients = standardized, density_method = "KDE",
+      seed = 12, n_samples = 1000L, include_probabilities = TRUE)
+    expect_equal(result$prior_prob_alt, prior_prob)
+    expect_equal(result$posterior_prob_alt, post_prob)
+    expect_equal(as.numeric(attr(result, "raw_log_BF")),
+      stats::qlogis(post_prob) - stats::qlogis(prior_prob))
+  }
+})

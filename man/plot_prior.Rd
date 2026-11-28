@@ -57,8 +57,8 @@ adjusted effect in meta-regression models.}
 \code{parameter} with \code{component = "scale"}. Use
 \code{"intercept"} for the heterogeneity intercept in location-scale models.}
 
-\item{standardized_coefficients}{whether to plot moderator and scale-regression
-priors on the standardized predictor scale. Defaults to \code{TRUE}, which
+\item{standardized_coefficients}{whether to plot moderator, scale-regression,
+and random-effect priors on the fitted predictor scale. Defaults to \code{TRUE}, which
 shows the priors as specified. Set to \code{FALSE} to transform them to the
 original predictor scale when continuous predictors were standardized (see
 Details for terms without an original-scale prior).}

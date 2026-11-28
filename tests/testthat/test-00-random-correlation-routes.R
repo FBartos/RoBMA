@@ -67,11 +67,11 @@ test_that("correlation hypotheses use the correlation draws", {
   expect_true(all(sd_names %in% colnames(raw)))
   sources   <- raw[, setdiff(colnames(raw), sd_names), drop = FALSE]
   prior_fit <- BayesTools::JAGS_with_draws(fit[["fit"]], coda::mcmc.list(coda::mcmc(sources)))
-  attr(prior_fit, "formula_scale") <- list()
+  fitted_catalog <- BayesTools::parameter_catalog(prior_fit, transform_scaled = FALSE)
   sds <- vapply(c(intercept = "(mu) sd(intercept)", x = "(mu) sd(x)"), function(name) {
     as.numeric(as.matrix(BayesTools::parameter_draws(
       prior_fit,
-      .random_correlation_selection(fit, name)
+      BayesTools::parameter_catalog_resolve(fitted_catalog, name, namespace = "mu")
     )))
   }, numeric(nrow(raw)))
   colnames(sds) <- sd_names

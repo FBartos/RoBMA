@@ -166,9 +166,16 @@ keyed by `canonical_name`. Resolve public selectors through the catalog and
 obtain draws through `parameter_draws()`.
 RoBMA-owned selections must match a fresh public catalog resolution by the
 current canonical name, namespace and component: wrapper fields and their order,
-schema/map versions, outer quantity identity and the complete quantity row.
+schema/map versions, predictor scale, outer quantity identity and the complete quantity row.
 Only row names are normalized. BayesTools-owned rows remain delegated; matching
 metadata does not establish a physical fit's origin.
+
+Resolve random-effect quantities on the requested predictor scale before
+reading their source, prior, support, or draws. In a region hypothesis the
+prior and posterior draws must use the same scale. A fitted-scale selection
+can have exactly the same quantity row as its original-scale counterpart
+while returning a different SD or correlation. The BayesTools selection
+records which catalog supplied it.
 
 Ordered `as_draws()` exports consume `JAGS_ordered_parameter_spec()` source
 coordinates and sampled-parameter labels. Read only declared sampled or

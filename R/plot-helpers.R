@@ -1822,7 +1822,7 @@
 
 .select_print_prior_parameter <- function(
     object, parameter, parameter_mods, parameter_scale,
-    component = "auto", allow_mixed_bias = FALSE) {
+    component = "auto", allow_mixed_bias = FALSE, standardized_coefficients = TRUE) {
 
   component <- .parameter_component_normalize(component)
   if (is.null(parameter_mods) && is.null(parameter_scale) &&
@@ -1833,18 +1833,23 @@
       matches <- matches[matches[["component"]] == component, , drop = FALSE]
     }
     if (nrow(matches) == 0L && identical(component, "auto")) {
-      return(.select_print_prior_random(object))
+      return(.select_print_prior_random(object, standardized_coefficients))
     }
   }
 
-  .select_plot_prior_parameter(
+  selected <- .select_plot_prior_parameter(
     object           = object,
     parameter        = parameter,
     parameter_mods   = parameter_mods,
     parameter_scale  = parameter_scale,
     component        = component,
-    allow_mixed_bias = allow_mixed_bias
+    allow_mixed_bias = allow_mixed_bias,
+    standardized_coefficients = standardized_coefficients
   )
+  if (!standardized_coefficients) {
+    selected <- .print_prior_original_formula(object, selected)
+  }
+  selected
 }
 
 .select_plot_prior_entry <- function(object, entry, allow_mixed_bias = FALSE,
@@ -2004,7 +2009,7 @@
   return(selected)
 }
 
-.select_print_prior_all <- function(object) {
+.select_print_prior_all <- function(object, standardized_coefficients = TRUE) {
 
   catalog  <- .brma_parameter_catalog(object)
   catalog  <- catalog[catalog[["source"]] != "random", , drop = FALSE]
@@ -2061,7 +2066,10 @@
   selected <- selected[order(block, seq_along(selected))]
 
   if (.has_print_prior_random(object)) {
-    selected[["random"]] <- .select_print_prior_random(object)
+    selected[["random"]] <- .select_print_prior_random(object, standardized_coefficients)
+  }
+  if (!standardized_coefficients) {
+    selected <- lapply(selected, function(entry) .print_prior_original_formula(object, entry))
   }
 
   return(selected)
@@ -2072,7 +2080,7 @@
   inherits(object[["priors"]][["random"]], "prior_random")
 }
 
-.select_print_prior_random <- function(object) {
+.select_print_prior_random <- function(object, standardized_coefficients = TRUE) {
 
   if (!.has_print_prior_random(object)) {
     stop(
@@ -2080,6 +2088,14 @@
       "The object does not contain random-effect priors.",
       call. = FALSE
     )
+  }
+  if (!standardized_coefficients) {
+    design <- .fitted_formula_design(object, "mu")
+    if (length(design[["formula_scale"]]) > 0L) {
+      stop("The random-effect specification records priors on the fitted predictor scale. ",
+           "Select an individual random-effect quantity for its original-scale prior, ",
+           "or use 'standardized_coefficients = TRUE' for the specification.", call. = FALSE)
+    }
   }
 
   list(
@@ -2089,6 +2105,46 @@
     term              = "random",
     formula_parameter = NA_character_
   )
+}
+
+# A scalar fixed coefficient on the original predictor scale follows the law
+# of its compiled coefficient transform. Unchanged rows keep the declared prior.
+.print_prior_original_formula <- function(object, selected) {
+
+  if (!selected[["source"]] %in% c("mods", "location", "scale") ||
+      !isTRUE(.standardize_continuous_predictors(object))) {
+    return(selected)
+  }
+  info <- .plot_prior_formula_info(object, selected)
+  if (is.null(info)) {
+    return(selected)
+  }
+  target <- BayesTools::JAGS_parameter_names(selected[["label"]])
+  if (!target %in% info[["column_names"]]) {
+    .plot_prior_check_coordinates_unchanged(info, target, selected)
+    return(selected)
+  }
+  if (is.null(object[["fit"]])) {
+    stop("Printing an original-scale formula coefficient prior requires a fitted model. ",
+         "Use plot_prior(..., standardized_coefficients = FALSE) for a prior-only object.",
+         call. = FALSE)
+  }
+  parameter <- selected[["formula_parameter"]]
+  if (is.null(parameter) || is.na(parameter) || !nzchar(parameter)) {
+    parameter <- .fitted_formula_parameter(selected[["source"]])
+  }
+  fit <- object[["fit"]]
+  transform <- BayesTools::JAGS_formula_coefficient_transform(fit, parameter)
+  targets   <- transform[["targets"]]
+  if (identical(targets[["map_type"]][match(target, targets[["target"]])], "identity")) {
+    return(selected)
+  }
+  selected[["prior"]] <- BayesTools::JAGS_formula_prior_density(fit, parameter, target)
+  selected[["derivation"]] <- list(
+    header = paste0(selected[["label"]], ": prior induced by the original-scale coefficient transform"),
+    sources = list()
+  )
+  selected
 }
 
 .print_prior_object <- function(x, label = NULL, indent = "", ...) {

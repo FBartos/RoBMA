@@ -4,6 +4,15 @@ Use this guide for plot APIs, plot data, and base/ggplot renderers.
 
 ## Architecture
 
+Resolve each random-effect quantity on the requested predictor scale before
+selecting or describing its prior. `plot_prior()` and `print_prior()` use
+the same selection. `parameter_declared_prior()` supplies identity priors
+and the scalar source of a one-to-one transform, including the marginal of a
+single factor-level SD. Use `parameter_prior_density()` for induced laws.
+For fixed formula coefficients, original-scale printing uses the fitted
+BayesTools coefficient transform and its induced law. Printing the entire
+random specification reports the fitted-scale declarations.
+
 Follow the architecture of the plot family being changed. For plots supporting
 both base graphics and ggplot2, keep statistical computation separate from
 rendering:

@@ -57,7 +57,7 @@ test_that("RoBMA formula groups honor supplied source rows and current recipes",
   expect_identical(as.matrix(BayesTools::parameter_draws(object, normalized,
     model_samples = supplied)), supplied)
   corruptions <- list()
-  for (field in c("schema_version", "parameter_map_version", "quantity_id")) {
+  for (field in c("schema_version", "parameter_map_version", "predictor_scale", "quantity_id")) {
     wrong <- selection
     wrong[[field]] <- if (identical(field, "quantity_id")) "RoBMA::foreign" else 999L
     corruptions[[paste0(field, "_wrong")]] <- wrong
@@ -69,6 +69,9 @@ test_that("RoBMA formula groups honor supplied source rows and current recipes",
     }
   }
   extra <- selection
+  wrong_scale <- selection
+  wrong_scale[["predictor_scale"]] <- "fitted"
+  corruptions[["foreign_catalog_scale"]] <- wrong_scale
   extra[["extra"]] <- TRUE
   corruptions[["extra_field"]] <- extra
   reordered_selection <- selection[rev(names(selection))]
