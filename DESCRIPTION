@@ -23,7 +23,8 @@ Description: A framework for Bayesian meta-analysis, including model estimation,
       based on their predictive performance, weight inference by posterior model probabilities, 
       and test model components using Bayes factors (e.g., effect vs. no effect; 
       Bartoš et al., 2022, <doi:10.1002/jrsm.1594>; Maier, Bartoš & Wagenmakers, 2022,
-      <doi:10.1037/met0000405>; Bartoš et al., 2025, <doi:10.1037/met0000737>).
+      <doi:10.1037/met0000405>; Bartoš et al., 2025, <doi:10.1037/met0000737>; 
+      Bartoš et al., 2026, <doi:10.3758/s13428-026-03023-y>).
       Users can specify flexible prior distributions for effect sizes, heterogeneity,
       publication bias (including selection models and PET-PEESE), and moderators.
 URL: https://fbartos.github.io/RoBMA/
