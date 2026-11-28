@@ -58,16 +58,11 @@ The available options are:
 
 - `silent`:
 
-  whether to suppress JAGS output when fitting or extending models
-  (default `FALSE`); the model-averaging constructors
-  [`RoBMA()`](https://fbartos.github.io/RoBMA/dev/reference/RoBMA.md),
-  [`BMA()`](https://fbartos.github.io/RoBMA/dev/reference/BMA.md),
-  [`BMA.norm()`](https://fbartos.github.io/RoBMA/dev/reference/BMA.md),
-  [`BMA.glmm()`](https://fbartos.github.io/RoBMA/dev/reference/BMA.glmm.md),
-  [`RoBMA.mv()`](https://fbartos.github.io/RoBMA/dev/reference/RoBMA.mv.md),
-  and
-  [`BMA.mv()`](https://fbartos.github.io/RoBMA/dev/reference/BMA.mv.md)
-  default to `silent = TRUE` and ignore the option
+  whether to suppress fitting progress and some diagnostic warnings
+  (default `FALSE`). All fitting functions use this option when their
+  `silent` argument is omitted.
+  [`update()`](https://rdrr.io/r/stats/update.html) uses the setting
+  stored with the fit when its `silent` argument is omitted.
 
 - `jags.worker_output`:
 

@@ -118,7 +118,7 @@ heterogeneity, and publication-bias adjustment.</p>
 <span>  autofit_control <span class="op">=</span> <span class="fu"><a href="RoBMA_control.html">set_autofit_control</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  convergence_checks <span class="op">=</span> <span class="fu"><a href="RoBMA_control.html">set_convergence_checks</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  seed <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  silent <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  <span class="va">silent</span>,</span>
 <span>  selection <span class="op">=</span> <span class="fu">BayesTools</span><span class="fu">::</span><span class="fu"><a href="https://fbartos.github.io/BayesTools/reference/selection_model.html" class="external-link">selection_model</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  selection_control <span class="op">=</span> <span class="fu"><a href="set_selection_likelihood_control.html">set_selection_likelihood_control</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  <span class="va">...</span></span>
@@ -465,9 +465,8 @@ Defaults to <code>FALSE</code>.</p></dd>
 
 
 <dt id="arg-silent">silent<a class="anchor" aria-label="anchor" href="#arg-silent"></a></dt>
-<dd><p>logical. Whether to suppress output. Constructors with no
-explicit default use <code>RoBMA.get_option("silent")</code> when <code>silent</code> is omitted.
-Model-averaging wrappers default to <code>TRUE</code> unless explicitly changed.</p></dd>
+<dd><p>logical. Whether to suppress fitting progress and some
+diagnostic warnings. Defaults to <code>RoBMA.get_option("silent")</code>.</p></dd>
 
 
 <dt id="arg-selection">selection<a class="anchor" aria-label="anchor" href="#arg-selection"></a></dt>

@@ -74,9 +74,8 @@ the MCMC sampling and fitting settings.
 
 - silent:
 
-  logical. Whether to suppress output. Constructors with no explicit
-  default use `RoBMA.get_option("silent")` when `silent` is omitted.
-  Model-averaging wrappers default to `TRUE` unless explicitly changed.
+  logical. Whether to suppress fitting progress and some diagnostic
+  warnings. Defaults to `RoBMA.get_option("silent")`.
 
 - ...:
 

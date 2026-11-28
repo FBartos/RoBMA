@@ -105,7 +105,7 @@ value of the requested option.</p>
 <dd><p>whether to check scaling of predictors (default <code>TRUE</code>)</p></dd>
 
 <dt><code>silent</code></dt>
-<dd><p>whether to suppress JAGS output when fitting or extending models (default <code>FALSE</code>); the model-averaging constructors <code><a href="RoBMA.html">RoBMA()</a></code>, <code><a href="BMA.html">BMA()</a></code>, <code><a href="BMA.html">BMA.norm()</a></code>, <code><a href="BMA.glmm.html">BMA.glmm()</a></code>, <code><a href="RoBMA.mv.html">RoBMA.mv()</a></code>, and <code><a href="BMA.mv.html">BMA.mv()</a></code> default to <code>silent = TRUE</code> and ignore the option</p></dd>
+<dd><p>whether to suppress fitting progress and some diagnostic warnings (default <code>FALSE</code>). All fitting functions use this option when their <code>silent</code> argument is omitted. <code><a href="https://rdrr.io/r/stats/update.html" class="external-link">update()</a></code> uses the setting stored with the fit when its <code>silent</code> argument is omitted.</p></dd>
 
 <dt><code>jags.worker_output</code></dt>
 <dd><p>file path for parallel JAGS worker stdout and stderr when fitting or extending. The parent directory must exist; workers append to the same file and messages may interleave. The default empty string disables capture. Set this option inside any background job that fits the model. It does not change sampling or numerical integration settings.</p></dd>

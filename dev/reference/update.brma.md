@@ -91,7 +91,8 @@ update(
 
 - silent:
 
-  logical. Whether to suppress JAGS output during extension.
+  logical. Whether to suppress progress and some diagnostic warnings
+  during extension. Defaults to the setting stored with the fit.
 
 - evaluate:
 

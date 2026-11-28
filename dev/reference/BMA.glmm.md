@@ -58,7 +58,7 @@ BMA.glmm(
   autofit_control = set_autofit_control(),
   convergence_checks = set_convergence_checks(),
   seed = NULL,
-  silent = TRUE,
+  silent,
   ...
 )
 ```
@@ -444,9 +444,8 @@ BMA.glmm(
 
 - silent:
 
-  logical. Whether to suppress output. Constructors with no explicit
-  default use `RoBMA.get_option("silent")` when `silent` is omitted.
-  Model-averaging wrappers default to `TRUE` unless explicitly changed.
+  logical. Whether to suppress fitting progress and some diagnostic
+  warnings. Defaults to `RoBMA.get_option("silent")`.
 
 - ...:
 
