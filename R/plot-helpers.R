@@ -2146,6 +2146,7 @@
 
 .print_prior_formula_derivation <- function(law, label, prior_list) {
 
+  label <- BayesTools::format_parameter_names(label)
   transform <- attr(law, "formula_coefficient_transform", exact = TRUE)
   target    <- attr(law, "formula_coefficient_target", exact = TRUE)
   row       <- match(target, transform[["targets"]][["target"]])

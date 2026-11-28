@@ -536,6 +536,16 @@ test_that("state-dependent original-scale coefficient priors print the resulting
     stats::dnorm(1, log = TRUE) + log(2) - log(4), tolerance = 1e-12)
 })
 
+test_that("original-scale interaction priors name the same coefficient on both scales", {
+
+  dat <- data.frame(yi = seq(.1, .6, .1), x = 1:6, f = factor(rep(c("a", "b"), 3L)))
+  model <- brma(yi = yi, sei = rep(.2, 6L), mods = ~ x * f, data = dat, measure = "GEN",
+    prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+  text <- capture.output(print_prior(model, "x:f", standardized_coefficients = FALSE))
+  expect_match(text[1L], "mu_x:f [original] =", fixed = TRUE)
+  expect_match(text[1L], "mu_x:f [fitted]", fixed = TRUE)
+})
+
 test_that("only_priors objects point to the random-effect specification", {
 
   skip_on_cran()
