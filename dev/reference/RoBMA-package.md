@@ -36,8 +36,8 @@ Psychological Science*, **5**(3), 1–19.
 Bartoš F, Maier M, Wagenmakers E (2026). “Robust Bayesian multilevel
 meta-analysis: Adjusting for publication bias in the presence of
 dependent effect sizes.” *Behavior Research Methods*.
-[doi:10.31234/osf.io/9tgp2_v2](https://doi.org/10.31234/osf.io/9tgp2_v2)
-. Preprint available at https://doi.org/10.31234/osf.io/9tgp2_v2.  
+[doi:10.3758/s13428-026-03023-y](https://doi.org/10.3758/s13428-026-03023-y)
+.  
   
 Bartoš F, Maier M, Wagenmakers E, Doucouliagos H, Stanley TD (2023).
 “Robust Bayesian meta-analysis: Model-averaging across complementary

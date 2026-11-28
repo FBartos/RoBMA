@@ -133,19 +133,24 @@ later. Install JAGS from <a href="https://mcmc-jags.sourceforge.io/" class="exte
 R package.</p>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/install.packages.html" class="external-link">install.packages</a></span><span class="op">(</span><span class="st">"RoBMA"</span><span class="op">)</span></span></code></pre></div>
-<p><strong>Note on backwards compatibility.</strong> Version 5 uses
-BayesTools to fit models directly with rjags. To add samples to a fit
-created with JAGS 4, refit the analysis under JAGS 5 and use
-<code><a href="https://rdrr.io/r/stats/update.html" class="external-link">update()</a></code> on the new fit. The 4.0 release is not backwards
-compatible with earlier versions of the package. The <em>Manuscript
-Companions</em> section accompanies the methodological papers in which
-the <code>RoBMA</code> R package was originally developed and
-illustrated; the vignettes there have been updated to the 4.0 version of
-the package, and the numerical results differ from the published values
-because the underlying algorithms have changed. To reproduce the
-published analyses exactly, install <code>RoBMA</code> version 3.6.1
-together with <code>BayesTools</code> version 0.2.23:</p>
+<p><strong>Note on backwards compatibility.</strong></p>
+<p>The 5.0 release is not backwards compatible with earlier versions of
+the package. To reproduce the published analyses exactly, install JAGS
+4.3.1 and <code>RoBMA</code> version 4.1.1 together with
+<code>BayesTools</code> version 0.4.0:</p>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu">remotes</span><span class="fu">::</span><span class="fu">install_version</span><span class="op">(</span><span class="st">"BayesTools"</span>, version <span class="op">=</span> <span class="st">"0.4.0"</span><span class="op">)</span></span>
+<span><span class="fu">remotes</span><span class="fu">::</span><span class="fu">install_version</span><span class="op">(</span><span class="st">"RoBMA"</span>,      version <span class="op">=</span> <span class="st">"4.1.1"</span><span class="op">)</span></span></code></pre></div>
+<p>The 4.0 release is not backwards compatible with earlier versions of
+the package. The <em>Manuscript Companions</em> section accompanies the
+methodological papers in which the <code>RoBMA</code> R package was
+originally developed and illustrated; the vignettes there have been
+updated to the 4.0 version of the package, and the numerical results
+differ from the published values because the underlying algorithms have
+changed. To reproduce the published analyses exactly, install
+<code>RoBMA</code> version 3.6.1 together with <code>BayesTools</code>
+version 0.2.23:</p>
+<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">remotes</span><span class="fu">::</span><span class="fu">install_version</span><span class="op">(</span><span class="st">"BayesTools"</span>, version <span class="op">=</span> <span class="st">"0.2.23"</span><span class="op">)</span></span>
 <span><span class="fu">remotes</span><span class="fu">::</span><span class="fu">install_version</span><span class="op">(</span><span class="st">"RoBMA"</span>,      version <span class="op">=</span> <span class="st">"3.6.1"</span><span class="op">)</span></span></code></pre></div>
 </div>
@@ -505,7 +510,7 @@ publication bias. <em>Psychological Methods</em>. <a href="https://doi.org/10.10
 Bartoš, F., Maier, M., &amp; Wagenmakers, E.-J. (2026). Robust
 <span>B</span>ayesian multilevel meta-analysis: <span>A</span>djusting
 for publication bias in the presence of dependent effect sizes.
-<em>Behavior Research Methods</em>. <a href="https://doi.org/10.31234/osf.io/9tgp2_v2" class="external-link">https://doi.org/10.31234/osf.io/9tgp2_v2</a>
+<em>Behavior Research Methods</em>. <a href="https://doi.org/10.3758/s13428-026-03023-y" class="external-link">https://doi.org/10.3758/s13428-026-03023-y</a>
 </div>
 <div id="ref-bartos2023empirical" class="csl-entry">
 Bartoš, F., Otte, W. M., Gronau, Q. F., Timmers, B., Ly, A., &amp;

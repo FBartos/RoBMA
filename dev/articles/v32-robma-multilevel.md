@@ -325,7 +325,7 @@ structure leads to more conservative and appropriate inferences.
 Bartoš, F., Maier, M., & Wagenmakers, E.-J. (2026). Robust Bayesian
 multilevel meta-analysis: Adjusting for publication bias in the presence
 of dependent effect sizes. *Behavior Research Methods*.
-<https://doi.org/10.31234/osf.io/9tgp2_v2>
+<https://doi.org/10.3758/s13428-026-03023-y>
 
 Johnides, B. D., Borduin, C. M., Sheerin, K. M., & Kuppens, S. (2025).
 Secondary benefits of family member participation in treatments for

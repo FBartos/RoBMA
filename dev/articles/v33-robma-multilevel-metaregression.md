@@ -223,7 +223,7 @@ publication bias.
 Bartoš, F., Maier, M., & Wagenmakers, E.-J. (2026). Robust Bayesian
 multilevel meta-analysis: Adjusting for publication bias in the presence
 of dependent effect sizes. *Behavior Research Methods*.
-<https://doi.org/10.31234/osf.io/9tgp2_v2>
+<https://doi.org/10.3758/s13428-026-03023-y>
 
 Bartoš, F., & Schimmack, U. (2025). Zplot: A visual diagnostic for
 publication bias in meta-analysis. In *arXiv*.
