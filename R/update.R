@@ -35,7 +35,8 @@
 #'   after extension (\code{"all"}) or dropped with a warning (\code{"drop"}).
 #' @param parallel logical. Whether to extend chains in parallel.
 #' @param cores integer. Number of cores to use when \code{parallel = TRUE}.
-#' @param silent logical. Whether to suppress JAGS output during extension.
+#' @param silent logical. Whether to suppress progress and some diagnostic
+#'   warnings during extension. Defaults to the setting stored with the fit.
 #' @param evaluate unsupported; included for compatibility with
 #'   \code{\link[stats]{update}}.
 #'

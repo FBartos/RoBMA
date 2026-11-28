@@ -14,7 +14,7 @@ test_that("selection meta-regression binds the exact additive moderator offset o
   fit <- function(policy, mods = ~ group + age) {
     RoBMA.options(sampler.joint = policy)
     RoBMA(yi = yi, vi = vi, data = dat, measure = "SMD", mods = mods,
-      effect_direction = "negative", bias_exempt = exempt, seed = 707L,
+      effect_direction = "negative", bias_exempt = exempt, seed = 707L, silent = TRUE,
       chains = 1L, adapt = 500L, burnin = 50L, sample = 100L,
       convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))[["fit"]]
   }

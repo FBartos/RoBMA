@@ -230,7 +230,7 @@ test_that("the public independent joint bias update works with or without the ne
     RoBMA(yi = d, sei = se, data = Bem2011, measure = "SMD", prior_bias = list(
       BayesTools::prior_weightfunction("one-sided", c(.05, .5), BayesTools::wf_cumulative(rep(1, 3))),
       BayesTools::prior_weightfunction("one-sided", c(.025, .05, .5), BayesTools::wf_cumulative(fine_alpha))
-    ), chains = 1L, adapt = 500L, burnin = 50L, sample = 100L, seed = 704L,
+    ), chains = 1L, adapt = 500L, burnin = 50L, sample = 100L, seed = 704L, silent = TRUE,
     convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))[["fit"]]
   }
   declarations <- function(fit) attr(fit, "sampler_declarations", exact = TRUE)
@@ -270,7 +270,8 @@ test_that("a single bias branch preserves the ordinary public fit under auto", {
     RoBMA(yi = d, sei = se, data = Bem2011, measure = "SMD",
       prior_bias = BayesTools::prior_weightfunction("one-sided", c(.05, .5)),
       prior_bias_null = FALSE, chains = 1L, adapt = 500L, burnin = 50L, sample = 100L,
-      seed = 704L, convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))[["fit"]]
+      seed = 704L, silent = TRUE,
+      convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))[["fit"]]
   }
   auto <- fit("auto")
   off <- fit("off")

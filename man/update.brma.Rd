@@ -62,7 +62,8 @@ after extension (\code{"all"}) or dropped with a warning (\code{"drop"}).}
 
 \item{cores}{integer. Number of cores to use when \code{parallel = TRUE}.}
 
-\item{silent}{logical. Whether to suppress JAGS output during extension.}
+\item{silent}{logical. Whether to suppress progress and some diagnostic
+warnings during extension. Defaults to the setting stored with the fit.}
 
 \item{evaluate}{unsupported; included for compatibility with
 \code{\link[stats]{update}}.}

@@ -27,7 +27,7 @@ test_that("RoBMA options expose only public options", {
   expect_equal(updated[["max_cores"]], 1L)
 })
 
-test_that("worker output is opt-in and reaches fitting and extension", {
+test_that("worker output and silence reach the fitting and extension backend", {
 
   old_options <- RoBMA.options()
   on.exit(do.call(RoBMA.options, old_options), add = TRUE)
@@ -40,9 +40,11 @@ test_that("worker output is opt-in and reaches fitting and extension", {
   object <- brma(yi = c(.1, .2, .3), sei = c(.2, .2, .2),
     measure = "SMD", only_priors = TRUE, silent = TRUE)
   received <- list()
-  backend <- function(..., worker_output) {
+  received_silent <- logical()
+  backend <- function(..., worker_output, silent) {
     received[length(received) + 1L] <<- list(worker_output)
-    simpleError("Worker output forwarding probe")
+    received_silent <<- c(received_silent, silent)
+    simpleError("Fitting control forwarding probe")
   }
   testthat::local_mocked_bindings(JAGS_fit = backend, JAGS_extend = backend,
     .package = "BayesTools")
@@ -58,6 +60,11 @@ test_that("worker output is opt-in and reaches fitting and extension", {
   .fit(object, extend = TRUE)
   expect_null(received[[4L]])
   expect_false(file.exists(log_path))
+
+  RoBMA.options(silent = FALSE)
+  expect_error(update(object, sample_extend = 20), "Fitting control forwarding probe")
+  expect_error(update(object, sample_extend = 20, silent = FALSE), "Fitting control forwarding probe")
+  expect_identical(received_silent, c(TRUE, TRUE, TRUE, TRUE, TRUE, FALSE))
 })
 
 
@@ -70,7 +77,8 @@ test_that("all fitting functions inherit the silent option and allow an override
     yi        = c(0.1, 0.2, 0.3),
     sei       = c(0.2, 0.2, 0.2),
     measure   = "GEN",
-    only_data = TRUE
+    prior_unit_information_sd = 1,
+    only_priors = TRUE
   )
   glmm_args <- list(
     ai        = c(1, 2, 3),
@@ -78,13 +86,14 @@ test_that("all fitting functions inherit the silent option and allow an override
     ci        = c(2, 1, 2),
     di        = c(8, 9, 8),
     measure   = "OR",
-    only_data = TRUE
+    only_priors = TRUE
   )
   mv_args <- list(
     yi        = norm_args[["yi"]],
     V         = diag(norm_args[["sei"]]^2),
     measure   = "GEN",
-    only_data = TRUE
+    prior_unit_information_sd = 1,
+    only_priors = TRUE
   )
 
   constructors <- list(
@@ -106,20 +115,29 @@ test_that("all fitting functions inherit the silent option and allow an override
     BMA.glmm   = list(fun = BMA.glmm,   args = glmm_args)
   )
 
+  check_silent <- function(constructor, expected, info, override = list()) {
+    object <- do.call(constructor[["fun"]], c(constructor[["args"]], override))
+    expect_identical(object[["fit_control"]][["silent"]], expected, info = info)
+
+    received <- NULL
+    testthat::with_mocked_bindings(
+      .fit(object),
+      JAGS_fit = function(..., silent) {
+        received <<- silent
+        simpleError("Silent forwarding probe")
+      },
+      .package = "BayesTools"
+    )
+    expect_identical(received, expected, info = info)
+  }
+
   for (value in c(FALSE, TRUE)) {
     RoBMA.options(silent = value)
     for (constructor_name in names(constructors)) {
       constructor <- constructors[[constructor_name]]
-      object <- do.call(constructor[["fun"]], constructor[["args"]])
-      expect_identical(
-        object[["fit_control"]][["silent"]], value,
-        info = paste(constructor_name, "option", value)
-      )
-      object <- do.call(constructor[["fun"]], c(constructor[["args"]], list(silent = !value)))
-      expect_identical(
-        object[["fit_control"]][["silent"]], !value,
-        info = paste(constructor_name, "override", !value)
-      )
+      check_silent(constructor, value, paste(constructor_name, "option", value))
+      check_silent(constructor, !value, paste(constructor_name, "override", !value),
+        override = list(silent = !value))
     }
   }
 })
