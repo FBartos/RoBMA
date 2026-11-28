@@ -123,7 +123,7 @@
       .brma_random_parameter_io_parts(list(sd_parts)), style = "table",
       formula_prefix = FALSE, simplify = TRUE)
     expression <- sd_label
-    if (transform %in% c("random_sd", "random_var")) {
+    if (transform %in% c("random_sd", "random_var") && !isTRUE(spec[["source_scale"]] == 1)) {
       sd_label <- paste0(sd_label, " [fitted]")
       expression <- paste(format(spec[["source_scale"]], digits = 8L), "*", sd_label)
     }
