@@ -15,9 +15,18 @@ install.packages("RoBMA")
 ```
 
 **Note on backwards compatibility.**
-Version 5 uses BayesTools to fit models directly with rjags. To add samples to a fit created with JAGS 4, refit the analysis under JAGS 5 and use `update()` on the new fit.
+
+The 5.0 release is not backwards compatible with earlier versions of the package. 
+To reproduce the published analyses exactly, install JAGS 4.3.1 and `RoBMA` version 4.1.1 together with `BayesTools` version 0.4.0:
+
+```r
+remotes::install_version("BayesTools", version = "0.4.0")
+remotes::install_version("RoBMA",      version = "4.1.1")
+```
+
 The 4.0 release is not backwards compatible with earlier versions of the package.
-The *Manuscript Companions* section accompanies the methodological papers in which the `RoBMA` R package was originally developed and illustrated; the vignettes there have been updated to the 4.0 version of the package, and the numerical results differ from the published values because the underlying algorithms have changed.
+The *Manuscript Companions* section accompanies the methodological papers in which the `RoBMA` R package was originally developed and illustrated; 
+the vignettes there have been updated to the 4.0 version of the package, and the numerical results differ from the published values because the underlying algorithms have changed.
 To reproduce the published analyses exactly, install `RoBMA` version 3.6.1 together with `BayesTools` version 0.2.23:
 
 ```r

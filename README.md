@@ -39,10 +39,18 @@ installing the R package.
 install.packages("RoBMA")
 ```
 
-**Note on backwards compatibility.** Version 5 uses BayesTools to fit
-models directly with rjags. To add samples to a fit created with JAGS 4,
-refit the analysis under JAGS 5 and use `update()` on the new fit. The
-4.0 release is not backwards compatible with earlier versions of the
+**Note on backwards compatibility.**
+
+The 5.0 release is not backwards compatible with earlier versions of the
+package. To reproduce the published analyses exactly, install JAGS 4.3.1
+and `RoBMA` version 4.1.1 together with `BayesTools` version 0.4.0:
+
+``` r
+remotes::install_version("BayesTools", version = "0.4.0")
+remotes::install_version("RoBMA",      version = "4.1.1")
+```
+
+The 4.0 release is not backwards compatible with earlier versions of the
 package. The *Manuscript Companions* section accompanies the
 methodological papers in which the `RoBMA` R package was originally
 developed and illustrated; the vignettes there have been updated to the
@@ -173,7 +181,7 @@ serve as references when citing the corresponding methodological work.
 ## References
 
 <div id="refs" class="references csl-bib-body hanging-indent"
-entry-spacing="0" line-spacing="2">
+data-entry-spacing="0" data-line-spacing="2">
 
 <div id="ref-bartos2021bayesian" class="csl-entry">
 
@@ -215,7 +223,7 @@ presence of publication bias. *Psychological Methods*.
 Bartoš, F., Maier, M., & Wagenmakers, E.-J. (2026). Robust Bayesian
 multilevel meta-analysis: Adjusting for publication bias in the presence
 of dependent effect sizes. *Behavior Research Methods*.
-<https://doi.org/10.31234/osf.io/9tgp2_v2>
+<https://doi.org/10.3758/s13428-026-03023-y>
 
 </div>
 
