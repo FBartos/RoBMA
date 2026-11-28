@@ -10,7 +10,7 @@ test_that("automatic Gaussian sampling uses the compiled standardized moderator"
     x = c(11, 13, 21, 15, 19, 23), group = factor(rep(c("a", "b"), 3L))
   )
   settings <- list(yi = quote(yi), vi = quote(vi), mods = ~ x, data = dat, measure = "SMD",
-                   chains = 1L, adapt = 500L, burnin = 50L, sample = 100L, seed = 706L,
+                   chains = 1L, adapt = 500L, burnin = 50L, sample = 100L, seed = 706L, silent = TRUE,
                    convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))
   fit <- function(...) do.call(BMA, utils::modifyList(settings, list(...)))[["fit"]]
   report <- function(backend) attr(backend, "sampler_declarations")[["robma"]][["joint"]]
@@ -76,7 +76,7 @@ test_that("poor Gaussian proposal coverage leaves the ordinary samplers and RNG 
         prior_effect = BayesTools::prior("normal", list(0, .7071068)),
         prior_mods = BayesTools::prior("normal", list(0, .3535534)),
         prior_heterogeneity = BayesTools::prior("normal", list(0, .02), list(0, Inf)),
-        chains = 1L, adapt = 500L, burnin = 50L, sample = 100L, seed = 708L,
+        chains = 1L, adapt = 500L, burnin = 50L, sample = 100L, seed = 708L, silent = TRUE,
         convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))[["fit"]]
   }
 
@@ -109,7 +109,7 @@ test_that("automatic Gaussian sampling budgets retained estimates before compila
     RoBMA.options(sampler.joint = policy)
     BMA(yi = y, sei = se, mods = ~ x, data = dat, subset = keep, measure = "SMD",
         standardize_continuous_predictors = standardized,
-        chains = 1L, adapt = 500L, burnin = 50L, sample = 100L, seed = 165L,
+        chains = 1L, adapt = 500L, burnin = 50L, sample = 100L, seed = 165L, silent = TRUE,
         convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))[["fit"]]
   }
   declarations <- function(backend) attr(backend, "sampler_declarations", exact = TRUE)

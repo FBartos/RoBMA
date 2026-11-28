@@ -266,9 +266,8 @@ Defaults to \code{FALSE}.}
 
 \item{seed}{numeric. Random seed for reproducibility. Defaults to \code{NULL}.}
 
-\item{silent}{logical. Whether to suppress output. Constructors with no
-explicit default use \code{RoBMA.get_option("silent")} when \code{silent} is omitted.
-Model-averaging wrappers default to \code{TRUE} unless explicitly changed.}
+\item{silent}{logical. Whether to suppress fitting progress and some
+diagnostic warnings. Defaults to \code{RoBMA.get_option("silent")}.}
 
 \item{selection}{specification created by \code{\link[=selection_model]{selection_model()}} for
 automatically constructed weightfunction priors. The default integrates

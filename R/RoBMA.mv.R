@@ -127,7 +127,7 @@ RoBMA.mv <- function(
     convergence_checks = set_convergence_checks(),
 
     # additional settings
-    seed = NULL, silent = TRUE, ...,
+    seed = NULL, silent, ...,
     vi = NULL, sei = NULL) {
 
   BayesTools::check_selection_model(selection, name = "selection")

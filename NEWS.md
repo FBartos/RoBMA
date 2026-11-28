@@ -25,6 +25,7 @@
 - `sampler.nested.weights` shares weights of nested selection models (on by default) and `sampler.probabilities` records conditional indicator probabilities
 
 ### Changes
+- model-averaging fits follow the package-wide `silent` option and show JAGS progress by default
 - `log_lik()`, `add_loo()` and `add_waic()` of binomial GLMMs stop with an explanation when the base-rate quadrature grid cannot represent an extreme beta base-rate prior
 - selection models with heterogeneity and model-averaged fits with publication-bias mixtures use faster samplers; draws differ from earlier versions (options `sampler.gates`, `sampler.blocks`)
 - model-averaged fits with multilevel or clustered estimates, and fits with moderator inclusion indicators, update their location terms, publication-bias indicator and heterogeneity with the location block sampler; draws differ from earlier versions (option `sampler.joint`)

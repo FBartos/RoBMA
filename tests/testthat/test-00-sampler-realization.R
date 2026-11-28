@@ -43,7 +43,7 @@ test_that("serialized updates refresh ownership with the original sampler reques
   data("Bem2011", package = "RoBMA", envir = environment())
   fit_small <- function() {
     RoBMA(yi = d, sei = se, data = Bem2011, measure = "SMD", chains = 2L,
-          adapt = 500L, burnin = 50L, sample = 100L, seed = 708L,
+          adapt = 500L, burnin = 50L, sample = 100L, seed = 708L, silent = TRUE,
           convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))
   }
   read_saved <- function(fit) {
