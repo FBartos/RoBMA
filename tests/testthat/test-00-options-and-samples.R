@@ -61,7 +61,7 @@ test_that("worker output is opt-in and reaches fitting and extension", {
 })
 
 
-test_that("brma-family constructors inherit the silent option and model averaging is quiet", {
+test_that("all fitting functions inherit the silent option and allow an override", {
 
   old_options <- RoBMA.options()
   on.exit(do.call(RoBMA.options, old_options), add = TRUE)
@@ -89,8 +89,10 @@ test_that("brma-family constructors inherit the silent option and model averagin
 
   constructors <- list(
     brma       = list(fun = brma,       args = norm_args),
+    brma.norm  = list(fun = brma.norm,  args = norm_args),
     RoBMA      = list(fun = RoBMA,      args = norm_args),
     BMA        = list(fun = BMA,        args = norm_args),
+    BMA.norm   = list(fun = BMA.norm,   args = norm_args),
     bselmodel  = list(fun = bselmodel,  args = norm_args),
     bPET       = list(fun = bPET,       args = norm_args),
     bPEESE     = list(fun = bPEESE,     args = norm_args),
@@ -104,46 +106,22 @@ test_that("brma-family constructors inherit the silent option and model averagin
     BMA.glmm   = list(fun = BMA.glmm,   args = glmm_args)
   )
 
-  constructor_silent <- function(constructor) {
-
-    object <- do.call(constructor[["fun"]], constructor[["args"]])
-
-    return(object[["fit_control"]][["silent"]])
-  }
-
-  # as in 4.0.0, the model-averaging constructors default to silent = TRUE
-  # whatever the option, the brma family follows the option
-  model_averaging <- c("RoBMA", "BMA", "BMA.glmm", "BMA.mv", "RoBMA.mv")
-  expect_false(RoBMA.get_option("silent"))
   for (value in c(FALSE, TRUE)) {
     RoBMA.options(silent = value)
     for (constructor_name in names(constructors)) {
-      expected <- if (constructor_name %in% model_averaging) TRUE else value
+      constructor <- constructors[[constructor_name]]
+      object <- do.call(constructor[["fun"]], constructor[["args"]])
       expect_identical(
-        constructor_silent(constructors[[constructor_name]]),
-        expected,
+        object[["fit_control"]][["silent"]], value,
         info = paste(constructor_name, "option", value)
+      )
+      object <- do.call(constructor[["fun"]], c(constructor[["args"]], list(silent = !value)))
+      expect_identical(
+        object[["fit_control"]][["silent"]], !value,
+        info = paste(constructor_name, "override", !value)
       )
     }
   }
-
-  RoBMA.options(silent = FALSE)
-  for (constructor_name in c("BMA.norm", "BMA", "RoBMA", "BMA.glmm", "BMA.mv", "RoBMA.mv")) {
-    expect_true(
-      eval(formals(get(constructor_name))[["silent"]]),
-      info = constructor_name
-    )
-  }
-
-  explicit_args             <- norm_args
-  explicit_args[["silent"]] <- TRUE
-  expect_true(constructor_silent(list(fun = BMA, args = explicit_args)))
-  expect_true(constructor_silent(list(fun = brma, args = explicit_args)))
-
-  RoBMA.options(silent = TRUE)
-  explicit_args[["silent"]] <- FALSE
-  expect_false(constructor_silent(list(fun = RoBMA, args = explicit_args)))
-  expect_false(constructor_silent(list(fun = brma, args = explicit_args)))
 })
 
 
