@@ -21,8 +21,10 @@ exported draws. The derived-draw view is for value diagnostics.
 `summary_models(type = "individual")` before selecting displayed rows.
 Factor levels share the term's inclusion indicator and their signs use the
 median after converting each draw to its displayed coefficient on the fitted
-predictor scale. Mixture views retain the declared member order and include
-null members in categorical and individual displays. BayesTools renders the
+predictor scale. Predictor term/level display is independent
+of component display. The type view uses declared hypotheses and groups bias
+priors by mechanism (no bias, selection models, PET/PEESE). Individual rows
+retain declared prior order, including null priors. BayesTools renders the
 resulting probabilities and cells.
 
 Do not introduce this layering for a trivial plot that has only one backend, and

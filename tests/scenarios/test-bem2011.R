@@ -276,7 +276,7 @@ testthat::test_that("Bem BMA models", {
     plot_models(fit_RoBMA, legend = TRUE)
   })
   scenario_plot("posterior-model-bias-members", {
-    plot_models(fit_RoBMA, parameter = "bias", mixture_view = "individual",
+    plot_models(fit_RoBMA, parameter = "bias", component_view = "individual",
                 plot_type = "ggplot")
   })
 

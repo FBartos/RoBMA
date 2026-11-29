@@ -12,7 +12,7 @@
 - `RoBMA()`, `bPET()`, `bPEESE()` and `bselmodel()` take the new `bias_exempt` as their 9th argument (formerly `data`) and their `.mv` forms as their 7th (formerly `R`), so the later arguments must be named, and the abbreviation `b` no longer matches `burnin`
 
 ### Features
-- `plot_models()` displays posterior probabilities of individual models and their component inclusion, coefficient directions, or mixture members
+- `plot_models()` displays posterior probabilities of individual models with independent displays for predictors and model components
 - `summary_models()` includes model weights for ordered factor total gates and heterogeneity allocation mixtures
 - `plot()` and `lines()` select factor posterior levels by name, and `plot()` can draw each selected level separately
 - `hypothesis()` supports interval and unconstrained comparisons and can report prior and posterior densities, region probabilities, and the Bayes factor method
