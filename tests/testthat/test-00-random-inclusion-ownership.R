@@ -247,6 +247,20 @@ test_that("random-effect quantities without a scalar coordinate refuse qCMDE/IWM
     allocations = allocations, gates = gates)
 }
 
+test_that("a generated BMA slope allocation uses the component's public name", {
+  dat <- data.frame(yi = c(.1, .2, .3, .4), x = c(2, 4, 2, 4), study = rep(1:2, each = 2))
+  block <- ~ (1 + x | study)
+  for (random in list(block, list(block), list(component_1 = block))) {
+    object <- BMA.mv(yi = yi, V = diag(.04, 4), data = dat, mods = ~ x, random = random,
+      measure = "GEN", prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+    allocations <- review_compile_object(object)$compiled$mu$formula_design$random_allocations
+    within_block <- Filter(function(a) identical(a$target, "sd_component"), allocations)
+    expect_length(within_block, 1L)
+    expected <- if (is.null(names(random))) "" else "component_1"
+    expect_identical(within_block[[1L]]$display_name, expected)
+  }
+})
+
 for (.unnamed_case in c("lab", "children", "root", "recursive")) {
   local({
     case <- .unnamed_case
@@ -302,7 +316,7 @@ for (.inclusion_mode in c("children", "root", "gate_only", "lab", "common")) {
       quantities <- BayesTools::parameter_catalog(object$fit)$quantities
       rows <- which(quantities$role == "random_inclusion")
       expected <- switch(mode, children = c("study: tau", "lab: tau"),
-        root = "split: tau_total", gate_only = "split: tau_total", lab = "lab: tau", common = "component_1: tau_common")
+        root = "split: tau_total", gate_only = "split: tau_total", lab = "lab: tau", common = "tau_common")
       mapping <- .random_inclusion_sd_names(object)
       expect_identical(unname(mapping[replay$gates]), expected)
       expect_identical(.summary_random_inclusion_labels(object,

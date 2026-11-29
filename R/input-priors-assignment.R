@@ -1200,7 +1200,7 @@
     if (is.na(index)) {
       next
     }
-    if (length(groups) > 1L && length(group[["blocks"]]) == 1L) {
+    if (length(group[["blocks"]]) == 1L) {
       return(group[["name"]])
     }
     return(group[["child_names"]][[index]])
