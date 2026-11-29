@@ -176,8 +176,9 @@ and \code{BayesTools_refit_required}.
 Structural point-prior coordinates are returned as exact constant columns,
 with chain timing taken from the fitted draw geometry. Private backend
 anchors are never exposed. Use \code{include_auxiliary = TRUE} to skip RoBMA
-auxiliary filtering; added backend variables retain their coordinate names,
-while public random-effect parameters retain their RoBMA names.
+auxiliary filtering. Monitored random-effect latent draws are returned under
+their fitted coordinate names when present in the supplied chains.
+Public random-effect parameters retain their RoBMA names.
 \code{brma_samples} objects have
 separate methods documented at \code{\link{as_draws.brma_samples}}.
 }

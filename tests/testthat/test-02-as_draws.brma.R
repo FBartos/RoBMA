@@ -211,11 +211,14 @@ test_that("default draw extraction filters auxiliary variables only", {
   )
   chain <- coda::mcmc(values, start = 5, thin = 2)
   materialized <- coda::mcmc.list(chain)
-  fit <- structure(list(sentinel = TRUE), class = "BayesTools_fit")
+  fit <- structure(list(mcmc = materialized), class = "BayesTools_fit")
   attr(fit, "prior_list") <- list()
   object <- structure(list(fit = fit), class = "brma")
   testthat::local_mocked_bindings(
     JAGS_validate_fit_contract = function(...) invisible(TRUE),
+    parameter_coordinates = function(...) data.frame(
+      coordinate_name = colnames(values), internal = FALSE, monitor_status = "sampled", role = "parameter"
+    ),
     JAGS_materialize_draws = function(...) materialized,
     JAGS_ordered_parameter_spec = function(...) list(),
     .package = "BayesTools"
@@ -337,19 +340,31 @@ test_that("draw schemas are stable across known-V parameterizations", {
     schemas[["brma.mv_latent"]],
     "sampling_z["
   )))
-  expect_true(any(grepl(
-    "_xRE_Zx[",
-    raw_schemas[["brma.mv_block_mvn_random_sampled"]],
-    fixed = TRUE
-  )))
-  expect_false(any(grepl(
-    "_xRE_Zx[",
-    schemas[["brma.mv_block_mvn_random_sampled"]],
-    fixed = TRUE
-  )))
-  expect_true(all(
-    c("tau", "tau2") %in% schemas[["brma.mv_block_mvn_known_R"]]
-  ))
+  sampled <- objects[["brma.mv_block_mvn_random_sampled"]]
+  coordinates <- BayesTools::parameter_coordinates(sampled[["fit"]])
+  latents <- coordinates$coordinate_name[coordinates$role == "random_latent" & coordinates$monitor_status == "sampled"]
+  expect_length(latents, 6L)
+  expect_false(any(latents %in% schemas[["brma.mv_block_mvn_random_sampled"]]))
+  auxiliary <- as.matrix(RoBMA::as_draws_matrix(sampled, include_auxiliary = TRUE))
+  raw <- as.matrix(coda::as.mcmc.list(sampled[["fit"]]))
+  expect_true(all(latents %in% colnames(auxiliary)))
+  expect_equal(as.vector(auxiliary[, latents]), as.vector(raw[, latents]), tolerance = 0)
+  private <- setdiff(coordinates$coordinate_name[coordinates$internal], latents)
+  expect_false(any(private %in% colnames(auxiliary)))
+  replay <- sampled
+  chains <- coda::as.mcmc.list(sampled[["fit"]])
+  replay[["fit"]] <- BayesTools::JAGS_with_draws(sampled[["fit"]], coda::mcmc.list(lapply(chains, function(chain) {
+    chain[, !colnames(chain) %in% latents[1L], drop = FALSE]
+  })))
+  partial <- as.matrix(RoBMA::as_draws_matrix(replay, include_auxiliary = TRUE))
+  expect_false(latents[1L] %in% colnames(partial))
+  expect_equal(as.vector(partial[, latents[-1L]]), as.vector(raw[, latents[-1L]]), tolerance = 0)
+
+  known <- objects[["brma.mv_block_mvn_known_R"]]
+  expect_true("tau" %in% schemas[["brma.mv_block_mvn_known_R"]])
+  expect_false("tau2" %in% schemas[["brma.mv_block_mvn_known_R"]])
+  auxiliary <- as.matrix(RoBMA::as_draws_matrix(known, include_auxiliary = TRUE))
+  expect_equal(as.numeric(auxiliary[, "tau2"]), as.numeric(auxiliary[, "tau"])^2, tolerance = 0)
   expect_false(any(grepl(
     "_xRE_",
     schemas[["brma.mv_block_mvn_known_R"]],

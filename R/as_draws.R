@@ -130,8 +130,9 @@
 #' Structural point-prior coordinates are returned as exact constant columns,
 #' with chain timing taken from the fitted draw geometry. Private backend
 #' anchors are never exposed. Use `include_auxiliary = TRUE` to skip RoBMA
-#' auxiliary filtering; added backend variables retain their coordinate names,
-#' while public random-effect parameters retain their RoBMA names.
+#' auxiliary filtering. Monitored random-effect latent draws are returned under
+#' their fitted coordinate names when present in the supplied chains.
+#' Public random-effect parameters retain their RoBMA names.
 #' \code{brma_samples} objects have
 #' separate methods documented at \code{\link{as_draws.brma_samples}}.
 #'
@@ -176,7 +177,7 @@ NULL
     x,
     requires = c("parameter_map", "draw_geometry")
   )
-  mcmc_list <- .brma_materialize_export_draws(x[["fit"]])
+  mcmc_list <- .brma_materialize_export_draws(x[["fit"]], include_auxiliary)
   if (!include_auxiliary) {
     mcmc_list <- .brma_filter_auxiliary_variables(x, mcmc_list)
   }
@@ -186,9 +187,17 @@ NULL
   return(.brma_replace_ordered_coordinates(x, mcmc_list, include_auxiliary))
 }
 
-.brma_materialize_export_draws <- function(fit) {
+.brma_materialize_export_draws <- function(fit, include_auxiliary) {
 
-  tryCatch(BayesTools::JAGS_materialize_draws(fit),
+  coordinates <- BayesTools::parameter_coordinates(fit)
+  export <- !coordinates[["internal"]] & coordinates[["monitor_status"]] %in% c("sampled", "structural")
+  if (include_auxiliary) {
+    latent <- coordinates[["role"]] == "random_latent" & coordinates[["monitor_status"]] == "sampled"
+    observed <- coda::varnames(coda::as.mcmc.list(fit))
+    export <- export | (latent & coordinates[["coordinate_name"]] %in% observed)
+  }
+  parameters <- coordinates[["coordinate_name"]][export]
+  tryCatch(BayesTools::JAGS_materialize_draws(fit, parameters, include_internal = include_auxiliary),
     BayesTools_draws_view_coordinate_unavailable = function(e) {
       # A derived view can omit optional monitors of a strictly positive SD
       # source. The catalogue still supplies its coefficient variance shares.
@@ -202,9 +211,7 @@ NULL
       }), use.names = FALSE)
       missing <- e[["missing"]]
       if (!length(missing) || !all(sub("\\[.*$", "", missing) %in% sources)) stop(e)
-      coordinates <- BayesTools::parameter_coordinates(fit)
-      public <- !coordinates[["internal"]] & coordinates[["monitor_status"]] %in% c("sampled", "structural")
-      BayesTools::JAGS_materialize_draws(fit, setdiff(coordinates[["coordinate_name"]][public], missing))
+      BayesTools::JAGS_materialize_draws(fit, setdiff(parameters, missing), include_internal = include_auxiliary)
     })
 }
 
