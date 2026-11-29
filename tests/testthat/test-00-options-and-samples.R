@@ -27,7 +27,7 @@ test_that("RoBMA options expose only public options", {
   expect_equal(updated[["max_cores"]], 1L)
 })
 
-test_that("worker output is opt-in and reaches fitting and extension", {
+test_that("worker output and silence reach the fitting and extension backend", {
 
   old_options <- RoBMA.options()
   on.exit(do.call(RoBMA.options, old_options), add = TRUE)
@@ -40,9 +40,11 @@ test_that("worker output is opt-in and reaches fitting and extension", {
   object <- brma(yi = c(.1, .2, .3), sei = c(.2, .2, .2),
     measure = "SMD", only_priors = TRUE, silent = TRUE)
   received <- list()
-  backend <- function(..., worker_output) {
+  received_silent <- logical()
+  backend <- function(..., worker_output, silent) {
     received[length(received) + 1L] <<- list(worker_output)
-    simpleError("Worker output forwarding probe")
+    received_silent <<- c(received_silent, silent)
+    simpleError("Fitting control forwarding probe")
   }
   testthat::local_mocked_bindings(JAGS_fit = backend, JAGS_extend = backend,
     .package = "BayesTools")
@@ -58,10 +60,15 @@ test_that("worker output is opt-in and reaches fitting and extension", {
   .fit(object, extend = TRUE)
   expect_null(received[[4L]])
   expect_false(file.exists(log_path))
+
+  RoBMA.options(silent = FALSE)
+  expect_error(update(object, sample_extend = 20), "Fitting control forwarding probe")
+  expect_error(update(object, sample_extend = 20, silent = FALSE), "Fitting control forwarding probe")
+  expect_identical(received_silent, c(TRUE, TRUE, TRUE, TRUE, TRUE, FALSE))
 })
 
 
-test_that("brma-family constructors inherit the silent option and model averaging is quiet", {
+test_that("all fitting functions inherit the silent option and allow an override", {
 
   old_options <- RoBMA.options()
   on.exit(do.call(RoBMA.options, old_options), add = TRUE)
@@ -70,7 +77,8 @@ test_that("brma-family constructors inherit the silent option and model averagin
     yi        = c(0.1, 0.2, 0.3),
     sei       = c(0.2, 0.2, 0.2),
     measure   = "GEN",
-    only_data = TRUE
+    prior_unit_information_sd = 1,
+    only_priors = TRUE
   )
   glmm_args <- list(
     ai        = c(1, 2, 3),
@@ -78,19 +86,22 @@ test_that("brma-family constructors inherit the silent option and model averagin
     ci        = c(2, 1, 2),
     di        = c(8, 9, 8),
     measure   = "OR",
-    only_data = TRUE
+    only_priors = TRUE
   )
   mv_args <- list(
     yi        = norm_args[["yi"]],
     V         = diag(norm_args[["sei"]]^2),
     measure   = "GEN",
-    only_data = TRUE
+    prior_unit_information_sd = 1,
+    only_priors = TRUE
   )
 
   constructors <- list(
     brma       = list(fun = brma,       args = norm_args),
+    brma.norm  = list(fun = brma.norm,  args = norm_args),
     RoBMA      = list(fun = RoBMA,      args = norm_args),
     BMA        = list(fun = BMA,        args = norm_args),
+    BMA.norm   = list(fun = BMA.norm,   args = norm_args),
     bselmodel  = list(fun = bselmodel,  args = norm_args),
     bPET       = list(fun = bPET,       args = norm_args),
     bPEESE     = list(fun = bPEESE,     args = norm_args),
@@ -104,46 +115,31 @@ test_that("brma-family constructors inherit the silent option and model averagin
     BMA.glmm   = list(fun = BMA.glmm,   args = glmm_args)
   )
 
-  constructor_silent <- function(constructor) {
+  check_silent <- function(constructor, expected, info, override = list()) {
+    object <- do.call(constructor[["fun"]], c(constructor[["args"]], override))
+    expect_identical(object[["fit_control"]][["silent"]], expected, info = info)
 
-    object <- do.call(constructor[["fun"]], constructor[["args"]])
-
-    return(object[["fit_control"]][["silent"]])
+    received <- NULL
+    testthat::with_mocked_bindings(
+      .fit(object),
+      JAGS_fit = function(..., silent) {
+        received <<- silent
+        simpleError("Silent forwarding probe")
+      },
+      .package = "BayesTools"
+    )
+    expect_identical(received, expected, info = info)
   }
 
-  # as in 4.0.0, the model-averaging constructors default to silent = TRUE
-  # whatever the option, the brma family follows the option
-  model_averaging <- c("RoBMA", "BMA", "BMA.glmm", "BMA.mv", "RoBMA.mv")
-  expect_false(RoBMA.get_option("silent"))
   for (value in c(FALSE, TRUE)) {
     RoBMA.options(silent = value)
     for (constructor_name in names(constructors)) {
-      expected <- if (constructor_name %in% model_averaging) TRUE else value
-      expect_identical(
-        constructor_silent(constructors[[constructor_name]]),
-        expected,
-        info = paste(constructor_name, "option", value)
-      )
+      constructor <- constructors[[constructor_name]]
+      check_silent(constructor, value, paste(constructor_name, "option", value))
+      check_silent(constructor, !value, paste(constructor_name, "override", !value),
+        override = list(silent = !value))
     }
   }
-
-  RoBMA.options(silent = FALSE)
-  for (constructor_name in c("BMA.norm", "BMA", "RoBMA", "BMA.glmm", "BMA.mv", "RoBMA.mv")) {
-    expect_true(
-      eval(formals(get(constructor_name))[["silent"]]),
-      info = constructor_name
-    )
-  }
-
-  explicit_args             <- norm_args
-  explicit_args[["silent"]] <- TRUE
-  expect_true(constructor_silent(list(fun = BMA, args = explicit_args)))
-  expect_true(constructor_silent(list(fun = brma, args = explicit_args)))
-
-  RoBMA.options(silent = TRUE)
-  explicit_args[["silent"]] <- FALSE
-  expect_false(constructor_silent(list(fun = RoBMA, args = explicit_args)))
-  expect_false(constructor_silent(list(fun = brma, args = explicit_args)))
 })
 
 

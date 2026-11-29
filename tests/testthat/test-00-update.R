@@ -740,7 +740,7 @@ test_that("a fit that stops automatically stores the message of a component that
   fit_with <- function(allow) RoBMA(
     yi = d, sei = se, measure = "SMD", data = Bem2011,
     prior_bias = prior_PET("Cauchy", list(0, 1), truncation = list(0, Inf), prior_weights = 1e-12),
-    chains = 2, adapt = 200, burnin = 200, sample = 1000, seed = 1, autofit = TRUE,
+    chains = 2, adapt = 200, burnin = 200, sample = 1000, seed = 1, autofit = TRUE, silent = TRUE,
     autofit_control = set_autofit_control(max_extend = 1),
     convergence_checks = set_convergence_checks(allow_not_assessable = allow)
   )
