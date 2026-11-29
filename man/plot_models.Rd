@@ -61,7 +61,8 @@ independently by \code{predictor_view}.}
 \item{labels}{named character vector of row label overrides. Use stable
 selectors such as \code{"mu"}, \code{"mu_year"}, \code{"mu_delivery[online]"}, or
 \code{"bias[PET]"} (when the mixture member is named \code{PET}).
-Overrides also update the mixture labels in the legend.}
+Renaming a type row also updates its legend labels. Individual prior rows
+carry their own labels and omit the corresponding legend entries.}
 
 \item{decreasing}{whether to draw models in decreasing posterior
 probability order.}
@@ -70,7 +71,7 @@ probability order.}
 \code{excluded}. Defaults are blue, red, black, and white, respectively.}
 
 \item{col_bias}{named colors for \code{bias} and \code{no_bias}. In the type view,
-\code{selection} and \code{pet_peese} override the general \code{bias} color for
+no bias uses the excluded color by default. The keys \code{selection} and \code{pet_peese} override the general \code{bias} color for
 their families. In the individual view, override a prior's color with
 its name from \code{\link[=summary_models]{summary_models()}} or a qualified selector such as
 \code{"bias[PET]"}. Qualify prior names that coincide with \code{bias} or \code{no_bias}.
@@ -78,7 +79,8 @@ This argument requires a displayed publication-bias component.}
 
 \item{legend}{whether to show the color legend.}
 
-\item{legend_position}{location of the legend, \code{"bottom"} or \code{"top"}.}
+\item{legend_position}{show the legend in one row at \code{"bottom"} or \code{"top"},
+or in one column at \code{"left"} or \code{"right"}.}
 
 \item{plot_type}{\code{"base"} for base graphics or \code{"ggplot"} for ggplot2.}
 }
