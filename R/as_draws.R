@@ -75,11 +75,14 @@
 #' Formula-random coordinates are replaced by their semantic
 #' RoBMA quantities using the same names as summaries, plots, and hypotheses,
 #' such as `tau_total`, `tau_common`, `rho(...)`, and `tau2_prop(...)`.
-#' In a mean-variance coefficient allocation, `tau2_prop(j)` is the share
+#' In a random-intercept and slope allocation, `tau2_prop(j)` is the share
 #' of fitted coefficient variance when the block has positive variance,
 #' with `NA` in zero-variance draws. Use `include_auxiliary = TRUE` to
 #' also return the unconditional allocation multipliers `tau2_mult(j)`
-#' and `tau_mult(j)`.
+#' and `tau_mult(j)`. For level-specific SDs (e.g. HAR time points, HCS
+#' outcomes or independent factor levels in a US or DIAG block), the default
+#' export contains the variance multipliers. The auxiliary export also
+#' includes their SD multipliers and positive-variance shares.
 #' A [BayesTools::JAGS_with_draws()] replay can omit optional monitors of a
 #' declared strictly positive SD source. Its shares remain available and any
 #' supplied source draws must satisfy the positivity declaration.

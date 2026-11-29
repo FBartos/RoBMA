@@ -806,7 +806,7 @@ test_that("brma.mv summary heterogeneity reports SD-component allocation tables"
               fixed = TRUE))
   )
   expect_true(
-    any(grepl("tau2_prop(time[2])",
+    any(grepl("tau2_mult(time[2])",
               rownames(allocation_summaries[["study"]][["estimates"]]),
               fixed = TRUE))
   )
@@ -825,10 +825,10 @@ test_that("brma.mv summary heterogeneity reports SD-component allocation tables"
     9
   )
   expect_equal(
-    allocation_summaries[["study"]][["estimates"]]["tau2_prop(time[1])", "Mean"],
-    (0.25 + 0.50) / 2
+    allocation_summaries[["study"]][["estimates"]]["tau2_mult(time[1])", "Mean"],
+    0.75
   )
-  expect_false(
+  expect_true(
     "tau_mult(time[1])" %in%
       rownames(allocation_summaries[["study"]][["estimates"]])
   )
@@ -836,7 +836,8 @@ test_that("brma.mv summary heterogeneity reports SD-component allocation tables"
     rownames(allocation_summaries[["study"]][["estimates"]]),
     c(
       "tau_common", "tau2_common", "tau(time[1])", "tau(time[2])",
-      "tau2(time[1])", "tau2(time[2])", "tau2_prop(time[1])", "tau2_prop(time[2])"
+      "tau2(time[1])", "tau2(time[2])", "tau_mult(time[1])",
+      "tau_mult(time[2])", "tau2_mult(time[1])", "tau2_mult(time[2])"
     )
   )
 })

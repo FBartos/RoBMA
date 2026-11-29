@@ -125,21 +125,15 @@ test_that("prior-only child summaries apply declared parent factors once", {
     }
     if (role == "mean_variance") {
       share <- "child: tau2_prop(time[1])"
+      variance_multiplier <- "child: tau2_mult(time[1])"
       for (values in list(fitted, prior_only)) {
-        expect_equal(as.numeric(values[[share]]), c(NA, .2, NA, .2))
-        expect_identical(BayesTools::posterior_metadata(values[[share]], "undefined_draws"),
-          "positive_block_variance")
+        expect_null(values[[share]])
+        expect_equal(as.numeric(values[[variance_multiplier]]), rep(.4, 4))
       }
-      for (object in list(replay$object, replay$setup$object)) {
-        for (index in list(seq_len(4), c(1L, 3L))) {
-          est <- summary_heterogeneity(object, component = component,
-            .posterior_samples = replay$samples[index, , drop = FALSE])$estimates
-          count <- sum(gate[index] > 0)
-          if (count == 0L) expect_true(is.na(est[share, "Mean"])) else expect_equal(est[share, "Mean"], .2)
-          expect_match(unname(attr(est, "footnotes")[share]), paste0(count, " of ", length(index),
-            " draws where the block variance is positive"), fixed = TRUE)
-        }
-      }
+      selected <- .brma_random_parameter_select(replay$object, share)
+      expect_equal(as.numeric(selected$samples), c(NA, .2, NA, .2))
+      expect_equal(unname(BayesTools::posterior_metadata(selected$samples, "undefined_draws")),
+        "positive_block_variance")
     }
   }
 })

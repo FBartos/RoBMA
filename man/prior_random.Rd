@@ -324,12 +324,16 @@ An SD-component allocation with
 gives each component the common-SD scale at equal weights:
 \deqn{\sigma_j = \sigma_{\mathrm{common}}\sqrt{K w_j}, \qquad
       K^{-1}\sum_j \sigma_j^2 = \sigma_{\mathrm{common}}^2.}
-The default share \code{tau2_prop(j)} is \eqn{w_j} conditional on positive
+The share \code{tau2_prop(j)} is \eqn{w_j} conditional on positive
 block variance. These shares refer to the fitted random-coefficient basis
 and sum to one in every defined draw. A zero common SD, zero inherited
 weight, or closed parent gate gives missing shares. The public multipliers
 \code{tau2_mult(j) = K * w[j]} and \code{tau_mult(j) = sqrt(K * w[j])} remain
-defined in those draws and can be selected explicitly.
+defined in those draws. Random-intercept and slope allocations display
+the shares by default. Level-specific SD allocations (such as HAR time,
+HCS outcomes and independent factor cells) display the variance multipliers
+in compact summaries and both SD and variance multipliers in detailed
+summaries. All three quantities can be selected explicitly.
 This is useful for heterogeneous level-specific SDs. Root allocations own an
 SD prior or external SD source. Child allocations inherit one named parent
 component through \code{allocation_ref()} and therefore must not supply another
@@ -356,8 +360,7 @@ components, public component names come from the formula list; missing names
 are generated as \verb{component 1}, \verb{component 2}, and so on.
 Total-variance allocations expose realized \code{tau_total}, \code{tau2_total}, and
 \code{tau2_prop(...)}. Mean-variance allocations expose \code{tau_common},
-\code{tau2_common}, and \code{tau2_prop(...)}, with explicit \code{tau2_mult(...)}
-and \code{tau_mult(...)} selectors.
+\code{tau2_common}, \code{tau2_prop(...)}, \code{tau2_mult(...)} and \code{tau_mult(...)}.
 }
 
 \subsection{Monitoring, prediction, and parameterization}{

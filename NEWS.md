@@ -12,7 +12,7 @@
 - `RoBMA()`, `bPET()`, `bPEESE()` and `bselmodel()` take the new `bias_exempt` as their 9th argument (formerly `data`) and their `.mv` forms as their 7th (formerly `R`), so the later arguments must be named, and the abbreviation `b` no longer matches `burnin`
 
 ### Features
-- Random-coefficient summaries report `tau2_prop` for positive block variance, with SD and variance multipliers available separately
+- Random-intercept and slope allocations report `tau2_prop` for positive block variance; level-specific SD allocations report multipliers
 - `print_prior()` accepts `standardized_coefficients` for selecting the predictor scale of coefficient and random-effect priors
 - `plot_models()` displays posterior probabilities of individual models and their component inclusion, coefficient directions, or mixture members
 - `summary_models()` includes model weights for ordered factor total gates and heterogeneity allocation mixtures

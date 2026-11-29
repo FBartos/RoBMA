@@ -174,7 +174,9 @@ components are \code{tau2_prop(...)}.
 The public aggregate quantities are \code{tau_common} and \code{tau2_common}.
 The component shares \code{tau2_prop(...)} are the weights \eqn{w_j}
 conditional on positive block variance. The variance and SD multipliers
-remain available as \code{tau2_mult(...)} and \code{tau_mult(...)}.
+are \code{tau2_mult(...)} and \code{tau_mult(...)}. Random-intercept and slope
+summaries display shares by default; index-level SDs and independent
+factor-cell SDs display multipliers.
 }
 
 Without component-specific scale models, the base prior controls a shared

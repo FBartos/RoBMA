@@ -208,8 +208,13 @@ test_that("scale regression summaries identify the root of a heterogeneous alloc
   expect_true(all(c("(tau_common) exp(intercept)", "(tau_common) time") %in%
     rownames(result$estimates_scale)))
   expect_equal(result$estimates_scale["(tau_common) time", "Mean"], log(2))
-  expect_true(all(c("tau2_prop(time[1])", "tau2_prop(time[2])") %in%
+  expect_true(all(c("tau2_mult(time[1])", "tau2_mult(time[2])") %in%
     rownames(result$estimates_random)))
+  draws <- posterior::as_draws_matrix(object)
+  aux <- posterior::as_draws_matrix(object, include_auxiliary = TRUE)
+  expect_true("tau2_mult(time[1])" %in% colnames(draws))
+  expect_false("tau2_prop(time[1])" %in% colnames(draws))
+  expect_equal(as.numeric(aux[, "tau2_prop(time[1])"]), as.numeric(draws[, "tau2_mult(time[1])"]) / 2)
 
   # A nested SD-component allocation inherits the root's scale formula,
   # while the coefficient table describes the root itself.
@@ -228,7 +233,8 @@ test_that("fitted row-source summaries merge absolute quantities with catalog ro
       tau2_common = mean((2 * 2^time)^2),
       `tau(time[1])` = 4, `tau(time[2])` = 8,
       `tau2(time[1])` = 16, `tau2(time[2])` = 64, rho = 0,
-      `tau2_prop(time[1])` = .5, `tau2_prop(time[2])` = .5)
+      `tau_mult(time[1])` = 1, `tau_mult(time[2])` = 1,
+      `tau2_mult(time[1])` = 1, `tau2_mult(time[2])` = 1)
     for (component in c("all", "study")) {
       result <- summary_heterogeneity(x$object, component = component)
       expect_identical(rownames(result$estimates), names(expected))
@@ -239,11 +245,20 @@ test_that("fitted row-source summaries merge absolute quantities with catalog ro
       expect_equal(frame$Mean, unname(expected), tolerance = 1e-13)
       expect_true(all(frame$component == "study"))
     }
+    # The normalized weights are optional monitors when their fitted Gamma
+    # primitives are present. Absolute quantities and both multipliers agree.
+    columns <- paste0(x$allocation$weight_name, "[", 1:2, "]")
+    gamma_only <- x$samples[, !colnames(x$samples) %in% columns, drop = FALSE]
+    fit_gamma <- review_attach_replay(x$setup, gamma_only)
+    expect_equal(.brma_mv_allocation_sample_lists(fit_gamma, gamma_only),
+      .brma_mv_allocation_sample_lists(x$object, x$samples), tolerance = 1e-13)
+    expect_equal(.brma_mv_allocation_sample_lists(x$setup$object, gamma_only),
+      .brma_mv_allocation_sample_lists(x$setup$object, x$samples), tolerance = 1e-13)
     total <- summary_heterogeneity(x$object, component = "total")
     expect_equal(total$estimates["tau", "Mean"], expected[["tau_common"]], tolerance = 1e-13)
   }
   scalar <- review_heterogeneity_har_replay()
-  expect_equal(nrow(summary_heterogeneity(scalar$object)$estimates), 9L)
+  expect_equal(nrow(summary_heterogeneity(scalar$object)$estimates), 11L)
   for (role in c("mean_variance", "total_variance")) {
     x <- review_heterogeneity_parent_replay(role)
     samples <- .brma_mv_allocation_sample_lists(x$object, x$samples)[[x$blocks[1L]]]
@@ -258,10 +273,9 @@ test_that("fitted row-source summaries merge absolute quantities with catalog ro
     }
     aggregate <- paste0("child: ", if (role == "mean_variance") "tau_common" else "tau_total")
     expect_equal(samples[[aggregate]], sqrt(40) * sqrt(.25) * gate, tolerance = 1e-13)
-    expect_equal(sum(grepl("tau_mult(time[1])", names(samples), fixed = TRUE)),
-      as.integer(role == "total_variance"))
+    expect_equal(sum(grepl("tau_mult(time[1])", names(samples), fixed = TRUE)), 1L)
     if (role == "mean_variance") {
-      expect_equal(as.numeric(samples[["child: tau2_prop(time[1])"]]), c(NA, .2, NA, .2))
+      expect_equal(as.numeric(samples[["child: tau2_mult(time[1])"]]), rep(.4, 4))
     }
     expect_equal(sum(grepl("rho", names(samples), fixed = TRUE)), 1L)
     for (index in list(seq_len(4L), which(gate == 0), which(gate == 1))) {
@@ -271,5 +285,32 @@ test_that("fitted row-source summaries merge absolute quantities with catalog ro
       expect_equal(out$estimates[aggregate, "Mean"],
         mean(sqrt(40) * sqrt(.25) * gate[index]), tolerance = 1e-13)
     }
+  }
+})
+
+test_that("index levels and independent outcome cells report the same multiplier family", {
+
+  dat <- data.frame(yi = seq(.1, .4, .1), group = factor(rep(c("sens", "spec"), 2L)),
+    study = rep(1:2, each = 2L))
+  cases <- list(hcs = ~ hcs(group | study), us = ~ us(0 + group | study), diag = ~ diag(0 + group | study))
+  for (family in names(cases)) {
+    prior <- if (family == "hcs") BayesTools::prior_random() else
+      BayesTools::prior_random(study = BayesTools::random_block(contrasts = c(group = "independent")))
+    object <- brma.mv(yi = yi, V = diag(.04, 4), mods = ~ 0 + group,
+      random = cases[[family]], prior_heterogeneity = prior, data = dat,
+      prior_unit_information_sd = 1, measure = "GEN", set_contrast_factor_predictors = "independent",
+      only_priors = TRUE, silent = TRUE)
+    setup <- review_compile_object(object)
+    design <- setup$compiled$mu$formula_design
+    allocation <- design$random_effects[[1L]]$sd_binding$allocations[[1L]]
+    samples <- cbind(.8, .25, .75)
+    colnames(samples) <- c(allocation$source$name, paste0(allocation$weight_name, "[", 1:2, "]"))
+    values <- .brma_mv_allocation_sample_lists(setup$object, samples)[[1L]]
+    expected_sd <- paste0("tau_mult(group[", levels(dat$group), "])")
+    expected_var <- paste0("tau2_mult(group[", levels(dat$group), "])")
+    expect_identical(tail(names(values), 4L), c(expected_sd, expected_var))
+    expect_equal(unname(unlist(values[expected_sd])), sqrt(c(.5, 1.5)))
+    expect_equal(unname(unlist(values[expected_var])), c(.5, 1.5))
+    expect_false(any(startsWith(names(values), "tau2_prop(")))
   }
 })

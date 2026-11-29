@@ -121,11 +121,14 @@ them. Semantic random-effect indicators remain available as described below.
 Formula-random coordinates are replaced by their semantic
 RoBMA quantities using the same names as summaries, plots, and hypotheses,
 such as \code{tau_total}, \code{tau_common}, \code{rho(...)}, and \code{tau2_prop(...)}.
-In a mean-variance coefficient allocation, \code{tau2_prop(j)} is the share
+In a random-intercept and slope allocation, \code{tau2_prop(j)} is the share
 of fitted coefficient variance when the block has positive variance,
 with \code{NA} in zero-variance draws. Use \code{include_auxiliary = TRUE} to
 also return the unconditional allocation multipliers \code{tau2_mult(j)}
-and \code{tau_mult(j)}.
+and \code{tau_mult(j)}. For level-specific SDs (e.g. HAR time points, HCS
+outcomes or independent factor levels in a US or DIAG block), the default
+export contains the variance multipliers. The auxiliary export also
+includes their SD multipliers and positive-variance shares.
 A \code{\link[BayesTools:JAGS_with_draws]{BayesTools::JAGS_with_draws()}} replay can omit optional monitors of a
 declared strictly positive SD source. Its shares remain available and any
 supplied source draws must satisfy the positivity declaration.

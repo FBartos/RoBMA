@@ -254,14 +254,19 @@ only a sole `intercept` argument and omits an owner only when resolution stays
 unique. Keep other arguments explicit, for example
 `study: rho(group[sensitivity],group[specificity])`.
 
-For mean-variance allocations within a random-coefficient block, default
-tables and draws show the fitted-basis variance shares `tau2_prop(j)`,
+For mean-variance allocations among random intercept and slope coefficients,
+default tables and draws show the fitted-basis variance shares `tau2_prop(j)`,
 defined exactly where the common block variance is positive. Keep undefined
 draws aligned in exports, and use the recorded `positive_block_variance`
 declaration for summaries and defined-sample notes. Explicit variance and
-SD multiplier selectors remain unconditional. Pull standard export
-membership from `random_effects_standard_quantities()`. Prior-only replay
-uses the same BayesTools share evaluator as the fitted catalog.
+SD multiplier selectors remain unconditional. For level-specific SDs (HAR,
+HCS and independent factor cells in US/DIAG blocks), compact tables and
+draws show variance multipliers; detailed tables show SD then variance
+multipliers. Both displays accept explicit share and multiplier selections.
+Pull standard export membership from `random_effects_standard_quantities()`
+and detailed defaults from `random_allocation_standard_quantity()` on the
+compiled allocation and term. Prior-only replay uses the same classifier
+and share evaluator as the fitted catalog.
 
 A bare random formula or unnamed one-entry list omits a redundant component
 prefix; a named one-entry list retains its name. Lists with multiple entries
