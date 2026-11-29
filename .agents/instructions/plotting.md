@@ -11,6 +11,11 @@ and the scalar source of a one-to-one transform, including the marginal of a
 single factor-level SD. Use `parameter_prior_density()` for induced laws.
 For fixed formula coefficients, original-scale printing and plotting use
 the same BayesTools transformed prior law, including for prior-only objects.
+For a one-coordinate effects-coded term, apply the stored factor-cell design
+to the original-scale coefficient. Use the same individual marginal laws
+in the prior plot and posterior overlay. Keep reference-cell atoms when the
+design mixes contrasts. Original-scale printing returns the projected laws
+by cell, including within a multi-parameter result.
 For a scalar affine or exponentiated affine transform, print its catalogued
 weights, coordinate transforms and source priors. Otherwise describe the
 returned measure using its atom probabilities and continuous density.
@@ -27,8 +32,11 @@ rendering:
 
 Trace diagnostics delegate batching and rendering to BayesTools. Resolve the
 selected mixture prior or allocation gate on the original fit. For a random
-SD, use the same declared indicator ownership as the model summaries and
-exported draws. The derived-draw view is for value diagnostics.
+SD or variance, resolve the direct mixture owner with
+`BayesTools::parameter_diagnostic_owner()`, including a shared factor
+indicator or an ordered total's indicator. Combine that owner with any
+declared allocation gate or slab indicator and require a unique owner.
+The derived-draw view is for value diagnostics.
 
 `plot_models()` indexes occupied full models from the indicators used by
 `summary_models(type = "individual")` before selecting displayed rows.

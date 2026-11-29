@@ -351,7 +351,7 @@ test_that("random correlations without an original-scale prior retain target ref
   )
   .with_temp_plot_device(expect_null(plot_prior(fit, "rho(intercept,x)")))
   text <- capture.output(print_prior(fit, "rho(intercept,x)"))
-  expect_match(text[1L], "LKJ shape 1", fixed = TRUE)
+  expect_match(text[1L], "LKJ shape 1, dimension 2", fixed = TRUE)
   expect_gt(
     nrow(.random_prior_curve(plot_prior(fit, "rho(intercept,x)", plot_type = "ggplot"))),
     100L
@@ -652,9 +652,8 @@ test_that("random variance derivations preserve tau2 inside grouping names", {
   expect_length(selected, 1L)
   label <- available$label[match(selected, available$parameter)]
   text <- capture.output(print_prior(object, parameter = selected))
-  expect_identical(text[1L], paste0(label, " = tau^2"))
-  expect_match(text[1L], "tau2_study", fixed = TRUE)
-  expect_identical(text[2L], "  tau:")
+  expect_identical(text[1L], paste0(label, " = (tau2_study: tau)^2"))
+  expect_identical(text[2L], "  tau2_study: tau:")
 })
 
 test_that("allocation derivation preserves unexpected source errors", {

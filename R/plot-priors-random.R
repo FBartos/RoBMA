@@ -118,7 +118,6 @@
     if (sd_quantity %in% names(mapped)) {
       sd_parts[["random"]][["quantity"]] <- unname(mapped[[sd_quantity]])
     }
-    sd_parts[["random"]][["owner"]] <- ""
     sd_label <- BayesTools::parameter_labels(
       .brma_random_parameter_io_parts(list(sd_parts)), style = "table",
       formula_prefix = FALSE, simplify = TRUE)
@@ -231,7 +230,8 @@
     identical(provenance[["term"]][["correlation"]][["type"]], "lkj")
   header <- if (lkj) {
     paste0(label, ": prior law derived from the block correlation matrix ",
-      "(LKJ shape ", provenance[["term"]][["correlation"]][["eta"]], ")")
+      "(LKJ shape ", provenance[["term"]][["correlation"]][["eta"]],
+      ", dimension ", provenance[["term"]][["n_columns"]], ")")
   } else if (is.null(expression)) {
     paste0(label, ": prior law derived from the declared random-effect priors")
   } else {

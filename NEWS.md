@@ -39,6 +39,8 @@
 
 ### Fixes
 - Random-effect prior plots and hypothesis tests use the requested predictor scale throughout
+- Original-scale prior plots and printouts use the same factor-level effects as posterior overlays
+- Random-effect trace diagnostics recognize mixture indicators on ordered SD totals
 - JASP fits retain the requested draws per chain and report selection sampler acceptance across the full sampling run
 - GLMM log likelihoods, LOO and WAIC resolve sparse count cells more accurately with gamma, lognormal and inverse-gamma nuisance priors
 - dense three-outcome product selection models can recover a rejected normalizer using a bounded one-factor integral when the supplied covariance admits it

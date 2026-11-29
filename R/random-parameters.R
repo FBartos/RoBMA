@@ -576,17 +576,7 @@
 .brma_random_trace_prior_parameter <- function(object, entry) {
 
   priors   <- attr(object[["fit"]], "prior_list", exact = TRUE)
-  quantity <- entry[["selection"]][["quantities"]]
-  key      <- quantity[["extraction_key"]][[1L]]
-  owners   <- character()
-  if (quantity[["source_type"]] %in% c("identity", "one_to_one_transform")) {
-    source <- key[["source_prior"]]
-    if (length(source) == 1L && source %in% names(priors) &&
-        (BayesTools::is.prior.mixture(priors[[source]]) ||
-         BayesTools::is.prior.spike_and_slab(priors[[source]]))) {
-      owners <- source
-    }
-  }
+  owners   <- BayesTools::parameter_diagnostic_owner(object[["fit"]], entry[["selection"]])
   gates <- .random_inclusion_sd_names(object, quantity_ids = TRUE)
   gate_indicators <- names(gates)[gates == entry[["quantity_id"]]]
   probabilities <- .random_allocation_inclusion_indicators(priors)

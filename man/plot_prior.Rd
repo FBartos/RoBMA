@@ -138,6 +138,12 @@ supported depth of 16 allocations carries
 its \code{reason} and visited \code{allocation_chain}. Other source errors
 propagate with their original classes and causes.
 
+For a mean-difference or orthonormal factor term with one fitted contrast
+coefficient, the original-scale curves show the level deviations from the
+compiled contrast design, as in \code{\link[=plot.brma]{plot.brma()}}. Each level retains its own
+marginal law after centering and scaling. A reference cell fixed at zero in
+an interaction is drawn as a point mass.
+
 A term with several fitted coordinates (a factor with three or more levels
 or with independent contrasts, and the interactions of such a factor) has
 an original-scale prior only when the standardization of continuous

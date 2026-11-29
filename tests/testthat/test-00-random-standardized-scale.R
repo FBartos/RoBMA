@@ -383,6 +383,8 @@ test_that("three-coefficient LKJ intercept-slope prior plots use the fitted corr
   object <- review_attach_replay(setup, samples)
 
   # LKJ(1) in dimension 3 gives (rho + 1) / 2 ~ Beta(3/2, 3/2).
+  printed <- capture.output(print_prior(object, "rho(intercept,x)"))
+  expect_match(printed[1L], "LKJ shape 1, dimension 3", fixed = TRUE)
   curve <- .random_prior_curve(plot_prior(object, "rho(intercept,x)", plot_type = "ggplot"))
   interior <- curve[curve$x > -.95 & curve$x < .95, ]
   expect_gt(nrow(interior), 100L)

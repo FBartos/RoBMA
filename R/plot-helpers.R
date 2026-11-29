@@ -2119,28 +2119,32 @@
 # prior-only objects. Unchanged coordinates keep their declared priors.
 .print_prior_original_formula <- function(object, selected) {
 
+  project <- .plot_prior_level_deviations(selected)
   if (!selected[["source"]] %in% c("mods", "location", "scale") ||
-      !isTRUE(.standardize_continuous_predictors(object))) {
+      (!project && !isTRUE(.standardize_continuous_predictors(object)))) {
     return(selected)
   }
-  info <- .plot_prior_formula_info(object, selected)
+  info <- .plot_prior_formula_info(object, selected, include_unscaled = project)
   if (is.null(info)) {
     return(selected)
   }
   target <- BayesTools::JAGS_parameter_names(selected[["label"]])
   if (!target %in% info[["column_names"]]) {
-    .plot_prior_check_coordinates_unchanged(info, target, selected)
+    .plot_prior_check_coordinates_unchanged(info, target, selected, operation = "print")
     return(selected)
   }
   law <- BayesTools::transformed_prior_density(
     prior_list = info[["prior_list"]], column_names = info[["column_names"]],
-    formula_scale = info[["formula_scale"]], parameter = target, omit_identity = TRUE
+    formula_scale = info[["formula_scale"]], parameter = target, omit_identity = TRUE,
+    factor_levels = project
   )
   if (is.null(law)) {
     return(selected)
   }
   selected[["prior"]] <- law
-  selected[["derivation"]] <- .print_prior_formula_derivation(law, selected[["label"]], info[["prior_list"]])
+  if (!inherits(law, "factor_prior_densities")) {
+    selected[["derivation"]] <- .print_prior_formula_derivation(law, selected[["label"]], info[["prior_list"]])
+  }
   selected
 }
 
@@ -2203,22 +2207,30 @@
   return(invisible(x))
 }
 
-.plot_prior_unstandardized <- function(object, selected, plot_type, dots) {
+.plot_prior_level_deviations <- function(selected) {
+
+  BayesTools::is.prior.orthonormal(selected[["prior"]]) ||
+    BayesTools::is.prior.meandif(selected[["prior"]])
+}
+
+.plot_prior_formula <- function(object, selected, plot_type, dots, standardized_coefficients) {
 
   if (!(selected[["source"]] %in% c("mods", "location", "scale"))) {
     return(NULL)
   }
 
-  if (!isTRUE(.standardize_continuous_predictors(object))) {
+  project <- .plot_prior_level_deviations(selected)
+  if (!project && !isTRUE(.standardize_continuous_predictors(object))) {
     return(NULL)
   }
 
   formula_info <- .plot_prior_formula_info(
     object   = object,
-    selected = selected
+    selected = selected,
+    include_unscaled = project
   )
 
-  if (is.null(formula_info) || is.null(formula_info[["formula_scale"]])) {
+  if (is.null(formula_info)) {
     return(NULL)
   }
 
@@ -2226,7 +2238,9 @@
   parameter <- BayesTools::JAGS_parameter_names(selected[["label"]])
   if (!parameter %in% formula_info[["column_names"]]) {
     # A term with several fitted coordinates is plotted as its fitted prior.
-    .plot_prior_check_coordinates_unchanged(formula_info, parameter, selected)
+    if (!standardized_coefficients) {
+      .plot_prior_check_coordinates_unchanged(formula_info, parameter, selected)
+    }
     return(NULL)
   }
 
@@ -2247,8 +2261,9 @@
       list(
         prior_list               = formula_info[["prior_list"]],
         column_names             = formula_info[["column_names"]],
-        formula_scale            = formula_info[["formula_scale"]],
+        formula_scale            = if (!standardized_coefficients) formula_info[["formula_scale"]],
         parameter                = parameter,
+        factor_levels            = project,
         n_points                 = n_points,
         x_range                  = dots[["xlim"]],
         transformation           = dots[["transformation"]],
@@ -2279,7 +2294,7 @@
 # refusal of qCMDE/IWMDE requests (class "RoBMA_density_method_original_scale"
 # and its parent) instead of showing the standardized prior.
 .plot_prior_check_coordinates_unchanged <- function(
-    formula_info, parameter, selected) {
+    formula_info, parameter, selected, operation = "plot") {
 
   column_names <- formula_info[["column_names"]]
   prefix       <- paste0(parameter, "[")
@@ -2307,7 +2322,7 @@
           "unavailable: the standardization of continuous predictors changes ",
           "its fitted coordinates (for a factor, through its interaction ",
           "with a standardized predictor). Use ",
-          "'standardized_coefficients = TRUE' to plot the prior on the ",
+          "'standardized_coefficients = TRUE' to ", operation, " the prior on the ",
           "standardized scale."
         ),
         type   = "original_scale"
@@ -2318,7 +2333,7 @@
   return(invisible(NULL))
 }
 
-.plot_prior_formula_info <- function(object, selected) {
+.plot_prior_formula_info <- function(object, selected, include_unscaled = FALSE) {
 
   source    <- selected[["source"]]
   parameter <- selected[["formula_parameter"]]
@@ -2332,7 +2347,7 @@
   )
 
   formula_scale <- .prior_formula_scale(object, design)
-  if (is.null(formula_scale)) {
+  if (is.null(formula_scale) && !include_unscaled) {
     return(NULL)
   }
 
@@ -2343,7 +2358,7 @@
     prior_list    = if(!is.null(object[["fit"]])) attr(object[["fit"]], "prior_list", exact = TRUE) else
       c(design[["prior_list"]], .create_fit_priors(object[["data"]], object[["priors"]])),
     column_names  = .plot_prior_formula_coordinates(design),
-    formula_scale = stats::setNames(list(formula_scale), parameter)
+    formula_scale = if (!is.null(formula_scale)) stats::setNames(list(formula_scale), parameter)
   ))
 }
 

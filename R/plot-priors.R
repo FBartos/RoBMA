@@ -89,6 +89,12 @@
 #' its \code{reason} and visited \code{allocation_chain}. Other source errors
 #' propagate with their original classes and causes.
 #'
+#' For a mean-difference or orthonormal factor term with one fitted contrast
+#' coefficient, the original-scale curves show the level deviations from the
+#' compiled contrast design, as in [plot.brma()]. Each level retains its own
+#' marginal law after centering and scaling. A reference cell fixed at zero in
+#' an interaction is drawn as a point mass.
+#'
 #' A term with several fitted coordinates (a factor with three or more levels
 #' or with independent contrasts, and the interactions of such a factor) has
 #' an original-scale prior only when the standardization of continuous
@@ -232,12 +238,13 @@ plot_prior.brma <- function(
     dots[["transformation_settings"]]  <- FALSE
   }
 
-  if (!standardized_coefficients) {
-    prior_plot <- .plot_prior_unstandardized(
+  if (!standardized_coefficients || .plot_prior_level_deviations(selected)) {
+    prior_plot <- .plot_prior_formula(
       object    = x,
       selected  = selected,
       plot_type = plot_type,
-      dots      = dots
+      dots      = dots,
+      standardized_coefficients = standardized_coefficients
     )
     if (!is.null(prior_plot)) {
       if (plot_type == "base") {
@@ -377,12 +384,18 @@ plot.only_priors.brma <- function(x, ...) {
 #' including for prior-only objects. The printout gives its transformation and
 #' fitted source priors when these are scalar. For state-dependent transforms
 #' and other projections it reports point masses and representative values of
-#' the continuous density on the plotting grid. When a random-coefficient block uses a
+#' the continuous density on the plotting grid. A whole one-coordinate
+#' mean-difference or orthonormal term whose level deviations are transformed
+#' returns their marginal laws in a list named by the factor cells. A mixed
+#' contrast design with distinct absolute level weights also reports each
+#' original-scale marginal. This list is retained under the term name in a
+#' multi-parameter request. When a random-coefficient block uses a
 #' scaled predictor, select individual random-effect quantities for
 #' original-scale priors. \code{"random"} prints the fitted specification.
 #'
 #' @return \code{print_prior} invisibly returns the selected prior distribution
 #' or its induced density (a BayesTools \code{prior_linear_density}).
+#' A projected whole-factor term returns a named list of level densities.
 #' If multiple parameters are requested, a named list of prior distributions is
 #' returned invisibly.
 #'
@@ -451,7 +464,7 @@ print_prior.brma <- function(
     names(priors) <- vapply(selected, `[[`, character(1), "label")
 
     for (i in seq_along(selected)) {
-      .print_prior_selected(selected[[i]], ...)
+      .print_prior_parameter(selected[[i]], ...)
     }
 
     return(invisible(priors))
@@ -477,7 +490,7 @@ print_prior.brma <- function(
 
     priors <- lapply(selected, `[[`, "prior")
     for (i in seq_along(selected)) {
-      .print_prior_selected(selected[[i]], ...)
+      .print_prior_parameter(selected[[i]], ...)
     }
 
     return(invisible(priors))
@@ -493,9 +506,25 @@ print_prior.brma <- function(
     standardized_coefficients = standardized_coefficients
   )
 
-  .print_prior_selected(selected, ...)
+  .print_prior_parameter(selected, ...)
 
   return(invisible(selected[["prior"]]))
+}
+
+.print_prior_parameter <- function(selected, ...) {
+
+  laws <- selected[["prior"]]
+  if (!inherits(laws, "factor_prior_densities")) {
+    return(.print_prior_selected(selected, ...))
+  }
+  if (!isTRUE(list(...)[["silent"]])) {
+    cat(BayesTools::format_parameter_names(selected[["label"]]), " [original]\n", sep = "")
+    for (level in names(laws)) {
+      cat("  ", level, ":\n", sep = "")
+      .print_prior_measure(laws[[level]])
+    }
+  }
+  invisible(laws)
 }
 
 #' @export
