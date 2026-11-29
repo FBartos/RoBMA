@@ -2141,7 +2141,7 @@
   }
   selected[["prior"]] <- law
   if (inherits(law, "factor_prior_densities")) {
-    if (!is.null(info[["formula_scale"]])) {
+    if (any(lengths(info[["formula_scale"]]) > 0L)) {
       selected[["factor_scale"]] <- if (standardized_coefficients) "fitted" else "original"
     }
   } else {

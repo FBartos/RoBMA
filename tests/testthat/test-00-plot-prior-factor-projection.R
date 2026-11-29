@@ -153,3 +153,49 @@ test_that("a mixed-contrast term retains its reference-level atoms on both predi
     })
   }
 })
+
+test_that("unchanged non-centered multi-coordinate priors keep their output transformation", {
+
+  dat <- expand.grid(f = factor(c("A", "B")), h = factor(c("p", "q", "r")),
+    g = factor(c("u", "v")), o = ordered(c("lo", "mid", "hi"), c("lo", "mid", "hi")))
+  dat$yi <- seq(-.2, .2, length.out = nrow(dat))
+  dat$x <- seq_len(nrow(dat))
+  orth <- prior_factor("mnormal", list(0, .35), contrast = "orthonormal")
+  priors <- list(f = orth, h = prior_factor("normal", list(0, .4), contrast = "treatment"),
+    g = prior_factor("normal", list(0, .4), contrast = "independent"),
+    o = prior_ordered(prior("normal", list(0, .4), list(0, Inf)), allocation = c(.25, .75)), `f:h` = orth)
+  layer_data <- function(plot) {
+    if (is.null(plot)) return(NULL)
+    if (inherits(plot, "ggplot")) return(ggplot2::ggplot_build(plot)$data)
+    lapply(plot, layer_data)
+  }
+  for (with_x in c(FALSE, TRUE)) {
+    mods <- if (with_x) ~ x + f*h + g + o else ~ f*h + g + o
+    obj <- brma(yi = yi, sei = rep(.5, nrow(dat)), mods = mods, data = dat, measure = "GEN",
+      prior_unit_information_sd = 1, prior_mods = priors, prior_heterogeneity = prior("point", list(0)),
+      only_priors = TRUE, silent = TRUE)
+    setup <- review_compile_object(obj)
+    full_priors <- c(setup$compiled$mu$prior_list, .create_fit_priors(obj$data, obj$priors))
+    fit <- review_attach_replay(setup, BayesTools:::.generate_prior_sample_matrix(full_priors, 12, seed = 4))
+    for (object in list(obj, fit)) {
+      for (std in c(TRUE, FALSE)) {
+        header <- capture.output(print_prior(object, "f:h", standardized_coefficients = std))[1L]
+        suffix <- if (!with_x) "" else if (std) " [fitted]" else " [original]"
+        expect_identical(header, paste0("mu_f:h", suffix))
+        for (term in c("h", "g", "o")) {
+          # The released plotting path uses the declared factor prior's renderer.
+          declared <- print_prior(object, term, silent = TRUE)
+          expected <- withr::with_seed(8, plot(declared, plot_type = "ggplot", transformation = "exp"))
+          actual <- withr::with_seed(8, plot_prior(object, term, plot_type = "ggplot",
+            standardized_coefficients = std, transformation = "exp"))
+          expect_equal(layer_data(actual), layer_data(expected), info = paste(term, std, with_x))
+        }
+      }
+    }
+  }
+  changed <- .level_prior_replay(h_levels = c("p", "q", "r"))
+  for (object in list(changed$priors, changed$fit)) {
+    expect_error(plot_prior(object, "h", standardized_coefficients = FALSE, transformation = "exp"),
+      class = "RoBMA_density_method_original_scale")
+  }
+})
