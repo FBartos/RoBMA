@@ -89,11 +89,12 @@
 #' its \code{reason} and visited \code{allocation_chain}. Other source errors
 #' propagate with their original classes and causes.
 #'
-#' For a mean-difference or orthonormal factor term with one fitted contrast
-#' coefficient, the original-scale curves show the level deviations from the
-#' compiled contrast design, as in [plot.brma()]. Each level retains its own
-#' marginal law after centering and scaling. A reference cell fixed at zero in
-#' an interaction is drawn as a point mass.
+#' For an interaction containing a mean-difference or orthonormal factor,
+#' the fitted contrast design determines the level effects in the standalone
+#' plot and in [plot.brma()]. A structural reference cell in a crossed
+#' treatment factor has a point mass at zero. A one-coordinate term keeps
+#' each level's marginal law after centering and scaling. On unchanged
+#' predictor units, mixed-contrast terms can have several coordinates.
 #'
 #' A term with several fitted coordinates (a factor with three or more levels
 #' or with independent contrasts, and the interactions of such a factor) has
@@ -238,7 +239,7 @@ plot_prior.brma <- function(
     dots[["transformation_settings"]]  <- FALSE
   }
 
-  if (!standardized_coefficients || .plot_prior_level_deviations(selected)) {
+  if (!standardized_coefficients || .plot_prior_factor_term(selected)) {
     prior_plot <- .plot_prior_formula(
       object    = x,
       selected  = selected,
@@ -384,11 +385,12 @@ plot.only_priors.brma <- function(x, ...) {
 #' including for prior-only objects. The printout gives its transformation and
 #' fitted source priors when these are scalar. For state-dependent transforms
 #' and other projections it reports point masses and representative values of
-#' the continuous density on the plotting grid. A whole one-coordinate
-#' mean-difference or orthonormal term whose level deviations are transformed
-#' returns their marginal laws in a list named by the factor cells. A mixed
-#' contrast design with distinct absolute level weights also reports each
-#' original-scale marginal. This list is retained under the term name in a
+#' the continuous density on the plotting grid. A projected whole-factor
+#' term returns its marginal laws in a list named by the factor cells, on
+#' either predictor scale. A symmetric term whose declared prior already
+#' represents every cell on the requested scale returns that prior. A
+#' mixed-contrast term on unchanged units can have several coefficients.
+#' This list is retained under the term name in a
 #' multi-parameter request. When a random-coefficient block uses a
 #' scaled predictor, select individual random-effect quantities for
 #' original-scale priors. \code{"random"} prints the fitted specification.
@@ -518,7 +520,9 @@ print_prior.brma <- function(
     return(.print_prior_selected(selected, ...))
   }
   if (!isTRUE(list(...)[["silent"]])) {
-    cat(BayesTools::format_parameter_names(selected[["label"]]), " [original]\n", sep = "")
+    scale <- selected[["factor_scale"]]
+    cat(BayesTools::format_parameter_names(selected[["label"]]),
+        if (!is.null(scale)) paste0(" [", scale, "]"), "\n", sep = "")
     for (level in names(laws)) {
       cat("  ", level, ":\n", sep = "")
       .print_prior_measure(laws[[level]])

@@ -1846,10 +1846,7 @@
     allow_mixed_bias = allow_mixed_bias,
     standardized_coefficients = standardized_coefficients
   )
-  if (!standardized_coefficients) {
-    selected <- .print_prior_original_formula(object, selected)
-  }
-  selected
+  .print_prior_formula(object, selected, standardized_coefficients)
 }
 
 .select_plot_prior_entry <- function(object, entry, allow_mixed_bias = FALSE,
@@ -2068,9 +2065,7 @@
   if (.has_print_prior_random(object)) {
     selected[["random"]] <- .select_print_prior_random(object, standardized_coefficients)
   }
-  if (!standardized_coefficients) {
-    selected <- lapply(selected, function(entry) .print_prior_original_formula(object, entry))
-  }
+  selected <- lapply(selected, function(entry) .print_prior_formula(object, entry, standardized_coefficients))
 
   return(selected)
 }
@@ -2117,11 +2112,11 @@
 
 # Print the same law that plot_transformed_prior() renders, including for
 # prior-only objects. Unchanged coordinates keep their declared priors.
-.print_prior_original_formula <- function(object, selected) {
+.print_prior_formula <- function(object, selected, standardized_coefficients) {
 
-  project <- .plot_prior_level_deviations(selected)
+  project <- .plot_prior_factor_term(selected)
   if (!selected[["source"]] %in% c("mods", "location", "scale") ||
-      (!project && !isTRUE(.standardize_continuous_predictors(object)))) {
+      (!project && (standardized_coefficients || !isTRUE(.standardize_continuous_predictors(object))))) {
     return(selected)
   }
   info <- .plot_prior_formula_info(object, selected, include_unscaled = project)
@@ -2130,19 +2125,26 @@
   }
   target <- BayesTools::JAGS_parameter_names(selected[["label"]])
   if (!target %in% info[["column_names"]]) {
-    .plot_prior_check_coordinates_unchanged(info, target, selected, operation = "print")
-    return(selected)
+    if (!standardized_coefficients) {
+      .plot_prior_check_coordinates_unchanged(info, target, selected, operation = "print")
+    }
+    if (!project) return(selected)
   }
   law <- BayesTools::transformed_prior_density(
     prior_list = info[["prior_list"]], column_names = info[["column_names"]],
-    formula_scale = info[["formula_scale"]], parameter = target, omit_identity = TRUE,
+    formula_scale = if (!standardized_coefficients) info[["formula_scale"]],
+    parameter = target, omit_identity = TRUE,
     factor_levels = project
   )
   if (is.null(law)) {
     return(selected)
   }
   selected[["prior"]] <- law
-  if (!inherits(law, "factor_prior_densities")) {
+  if (inherits(law, "factor_prior_densities")) {
+    if (!is.null(info[["formula_scale"]])) {
+      selected[["factor_scale"]] <- if (standardized_coefficients) "fitted" else "original"
+    }
+  } else {
     selected[["derivation"]] <- .print_prior_formula_derivation(law, selected[["label"]], info[["prior_list"]])
   }
   selected
@@ -2207,10 +2209,11 @@
   return(invisible(x))
 }
 
-.plot_prior_level_deviations <- function(selected) {
+.plot_prior_factor_term <- function(selected) {
 
-  BayesTools::is.prior.orthonormal(selected[["prior"]]) ||
-    BayesTools::is.prior.meandif(selected[["prior"]])
+  prior <- selected[["prior"]]
+  BayesTools::is.prior.factor(prior) ||
+    inherits(prior, c("prior.factor_mixture", "prior.factor_spike_and_slab"))
 }
 
 .plot_prior_formula <- function(object, selected, plot_type, dots, standardized_coefficients) {
@@ -2219,7 +2222,7 @@
     return(NULL)
   }
 
-  project <- .plot_prior_level_deviations(selected)
+  project <- .plot_prior_factor_term(selected)
   if (!project && !isTRUE(.standardize_continuous_predictors(object))) {
     return(NULL)
   }
@@ -2237,11 +2240,11 @@
   # The formula columns are named as BayesTools names formula terms.
   parameter <- BayesTools::JAGS_parameter_names(selected[["label"]])
   if (!parameter %in% formula_info[["column_names"]]) {
-    # A term with several fitted coordinates is plotted as its fitted prior.
+    # A multi-coordinate term can use its fitted design on unchanged units.
     if (!standardized_coefficients) {
       .plot_prior_check_coordinates_unchanged(formula_info, parameter, selected)
     }
-    return(NULL)
+    if (!project) return(NULL)
   }
 
   n_points <- if (!is.null(dots[["n_points"]])) dots[["n_points"]] else 1000

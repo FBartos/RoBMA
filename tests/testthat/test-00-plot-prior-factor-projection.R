@@ -1,19 +1,21 @@
 # Independent one-coordinate Normal priors with an orthonormal factor and a
 # treatment factor. The latter adds structural zero cells to their interaction.
-.level_prior_replay <- function() {
+.level_prior_replay <- function(h_levels = c("p", "q"), treatment_owner = FALSE, standardize = TRUE) {
 
-  data <- expand.grid(x = 1:3, f = factor(c("A", "B")), h = factor(c("p", "q")))
+  data <- expand.grid(x = 1:3, f = factor(c("A", "B")), h = factor(h_levels))
   data$x <- 2 * data$x / stats::sd(data$x)
   data$yi <- seq(-.2, .2, length.out = nrow(data))
   orth <- prior_factor("mnormal", list(0, .35), contrast = "orthonormal")
   treatment <- prior_factor("normal", list(1, .4), contrast = "treatment")
+  interaction <- if (treatment_owner) prior_factor("normal", list(0, .35), contrast = "treatment") else orth
   object <- brma(yi = yi, sei = rep(.5, nrow(data)), mods = ~ x * f * h,
     data = data, measure = "GEN", prior_unit_information_sd = 1,
     prior_mods = list(f = orth, h = treatment, `x:f` = orth, `x:h` = treatment,
-      `f:h` = orth, `x:f:h` = orth), prior_heterogeneity = prior("point", list(0)),
+      `f:h` = interaction, `x:f:h` = interaction), prior_heterogeneity = prior("point", list(0)),
+    standardize_continuous_predictors = standardize,
     only_priors = TRUE, silent = TRUE)
   setup <- review_compile_object(object)
-  cols <- names(c(setup$compiled$mu$prior_list, .create_fit_priors(object$data, object$priors)))
+  cols <- review_prior_columns(c(setup$compiled$mu$prior_list, .create_fit_priors(object$data, object$priors)))
   withr::local_seed(163L)
   samples <- matrix(stats::rnorm(200 * length(cols)), 200, dimnames = list(NULL, cols))
   samples[, "tau"] <- 0
@@ -59,6 +61,62 @@ test_that("scaled whole-factor priors use the same level marginals as posterior 
   expect_equal(BayesTools::prior_density_ordinate(both[[2L]], .3)$log_density,
     stats::dnorm(.3, mean = 1 / stats::sd(model$x), sd = .4 / stats::sd(model$x), log = TRUE),
     tolerance = 1e-9)
+})
+
+test_that("whole terms follow the compiled interaction design at every contrast dimension", {
+
+  for (treatment_owner in c(FALSE, TRUE)) {
+    model <- .level_prior_replay(h_levels = c("p", "q", "r"), treatment_owner = treatment_owner,
+      standardize = FALSE)
+    term <- "f:h"
+    for (object in list(model$priors, model$fit)) {
+      laws <- print_prior(object, term, standardized_coefficients = FALSE, silent = TRUE)
+      expect_named(laws, c("f=A, h=p", "f=B, h=p", "f=A, h=q", "f=B, h=q", "f=A, h=r", "f=B, h=r"))
+      text <- capture.output(fitted_laws <- print_prior(object, term))
+      expect_named(fitted_laws, names(laws))
+      expect_true(all(paste0("  ", names(laws), ":") %in% text))
+      expect_lt(length(text), 25L)
+      summary <- capture.output(print(fitted_laws))
+      expect_length(summary, length(laws))
+      expect_match(summary[1], "P(X = 0) = 1", fixed = TRUE)
+      expect_match(summary[3], "continuous mass 1", fixed = TRUE)
+      for (i in 1:2) expect_equal(BayesTools::prior_density_ordinate(laws[[i]], 0)$point_mass, 1)
+      for (i in 3:6) expect_equal(BayesTools::prior_density_ordinate(laws[[i]], .1)$log_density,
+        stats::dnorm(.1, sd = .35 / sqrt(2), log = TRUE), tolerance = 1e-9)
+      prior_layers <- .random_prior_layers(plot_prior(object, term, plot_type = "ggplot"))
+      expect_length(prior_layers$arrows, 2L)
+      expect_length(unique(prior_layers$curve$group), 4L)
+    }
+    no_prior <- plot(model$fit, term, prior = FALSE, plot_type = "ggplot")
+    with_prior <- plot(model$fit, term, prior = TRUE, plot_type = "ggplot")
+    expect_length(.random_prior_layers(no_prior)$arrows, 2L)
+    expect_length(.random_prior_layers(with_prior)$arrows, 4L)
+    for (i in 3:6) {
+      curve <- ggplot2::layer_data(with_prior, i)
+      expect_equal(curve$y, stats::dnorm(curve$x, sd = .35 / sqrt(2)), tolerance = 1e-5)
+    }
+    .with_temp_plot_device({
+      plot_prior(model$fit, term)
+      lines(model$fit, term)
+    })
+  }
+
+  binary <- .level_prior_replay(treatment_owner = TRUE)
+  laws <- print_prior(binary$fit, "x:f:h", standardized_coefficients = FALSE, silent = TRUE)
+  expect_named(laws, c("f=A, h=p", "f=B, h=p", "f=A, h=q", "f=B, h=q"))
+  expect_equal(BayesTools::prior_density_ordinate(laws[[1L]], 0)$point_mass, 1)
+  expect_equal(BayesTools::prior_density_ordinate(laws[[3L]], .1)$log_density,
+    stats::dnorm(.1, sd = .35 / sqrt(2) / 2, log = TRUE), tolerance = 1e-9)
+  # Pure treatment contrasts still select the nonreference coefficient.
+  expect_identical(print_prior(binary$fit, "h", silent = TRUE), binary$fit$priors$mods$h)
+
+  changed <- .level_prior_replay(h_levels = c("p", "q", "r"), treatment_owner = TRUE)
+  for (object in list(changed$priors, changed$fit)) {
+    expect_error(plot_prior(object, "f:h", standardized_coefficients = FALSE),
+      class = "RoBMA_density_method_original_scale")
+    expect_error(print_prior(object, "x:f:h", standardized_coefficients = FALSE, silent = TRUE),
+      class = "RoBMA_density_method_original_scale")
+  }
 })
 
 test_that("a mixed-contrast term retains its reference-level atoms on both predictor scales", {

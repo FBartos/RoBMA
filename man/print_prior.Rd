@@ -73,11 +73,12 @@ scalar coefficient returns the same induced prior density as \code{\link[=plot_p
 including for prior-only objects. The printout gives its transformation and
 fitted source priors when these are scalar. For state-dependent transforms
 and other projections it reports point masses and representative values of
-the continuous density on the plotting grid. A whole one-coordinate
-mean-difference or orthonormal term whose level deviations are transformed
-returns their marginal laws in a list named by the factor cells. A mixed
-contrast design with distinct absolute level weights also reports each
-original-scale marginal. This list is retained under the term name in a
+the continuous density on the plotting grid. A projected whole-factor
+term returns its marginal laws in a list named by the factor cells, on
+either predictor scale. A symmetric term whose declared prior already
+represents every cell on the requested scale returns that prior. A
+mixed-contrast term on unchanged units can have several coefficients.
+This list is retained under the term name in a
 multi-parameter request. When a random-coefficient block uses a
 scaled predictor, select individual random-effect quantities for
 original-scale priors. \code{"random"} prints the fitted specification.}

@@ -11,11 +11,13 @@ and the scalar source of a one-to-one transform, including the marginal of a
 single factor-level SD. Use `parameter_prior_density()` for induced laws.
 For fixed formula coefficients, original-scale printing and plotting use
 the same BayesTools transformed prior law, including for prior-only objects.
-For a one-coordinate effects-coded term, apply the stored factor-cell design
-to the original-scale coefficient. Use the same individual marginal laws
-in the prior plot and posterior overlay. Keep reference-cell atoms when the
-design mixes contrasts. Original-scale printing returns the projected laws
-by cell, including within a multi-parameter result.
+For a term containing a mean-difference or orthonormal factor, the stored
+factor contrasts and design determine the displayed cells, including in
+interactions with a treatment prior on the fitted coefficients. Project
+all columns on unchanged units, and one column after predictor unscaling.
+Keep the original-scale refusal for transformed multi-coordinate terms.
+Both plotted measures include structural reference-cell atoms. Original-scale
+printing returns the projected laws by cell, including in multi-parameter results.
 For a scalar affine or exponentiated affine transform, print its catalogued
 weights, coordinate transforms and source priors. Otherwise describe the
 returned measure using its atom probabilities and continuous density.
