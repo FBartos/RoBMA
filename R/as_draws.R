@@ -75,6 +75,11 @@
 #' Formula-random coordinates are replaced by their semantic
 #' RoBMA quantities using the same names as summaries, plots, and hypotheses,
 #' such as `tau_total`, `tau_common`, `rho(...)`, and `tau2_prop(...)`.
+#' In a mean-variance coefficient allocation, `tau2_prop(j)` is the share
+#' of fitted coefficient variance when the block has positive variance,
+#' with `NA` in zero-variance draws. Use `include_auxiliary = TRUE` to
+#' also return the unconditional allocation multipliers `tau2_mult(j)`
+#' and `tau_mult(j)`.
 #' A `rho(...)` column can contain `NA` draws: an original-scale correlation
 #' is undefined in draws where one of its standard deviations is zero, e.g.
 #' where an inclusion gate or a point prior sets it to zero. Summaries
@@ -300,26 +305,6 @@ NULL
 }
 
 
-# The semantic random-effect quantities that the default print() and summary()
-# show: correlations, inclusion probabilities, the SDs of the random blocks
-# (not those derived from an allocation of a total), and the SD totals and
-# variance allocations. The rule is the one of BayesTools' standard random-effect
-# summary; the remaining quantities (variances, derived component SDs, the
-# variance total) are auxiliary.
-.brma_random_standard_quantities <- function(specs) {
-
-  allocation_derived <- vapply(specs[["allocation_derived"]], isTRUE, logical(1))
-  quantity           <- specs[["quantity"]]
-  owner              <- specs[["owner_type"]]
-
-  return(
-    quantity %in% c("cor", "cor_total", "inclusion") |
-      (owner == "random_block" & quantity == "sd" & !allocation_derived) |
-      (owner == "variance_allocation" &
-         quantity %in% c("sd_total", "sd_common", "var_prop", "var_mult"))
-  )
-}
-
 # Replace fitted formula-random coordinates by RoBMA semantic quantities.
 .brma_replace_random_coordinates <- function(x, mcmc_list, include_auxiliary = TRUE) {
 
@@ -335,7 +320,7 @@ NULL
   semantic_keep   <- if (include_auxiliary) {
     rep(TRUE, length(semantic_names))
   } else {
-    .brma_random_standard_quantities(bundle[["specs"]])
+    bundle[["specs"]][["standard"]]
   }
   # Heterogeneity-component inclusion gates live on private coordinates that
   # JAGS_materialize_draws() hides. Re-expose them beside the SD they switch on.

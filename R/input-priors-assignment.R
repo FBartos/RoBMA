@@ -300,13 +300,13 @@
 
   if (length(scale_specs) == 1L &&
       identical(scale_specs[[1L]][["source"]], "tau")) {
-    sources <- list(BayesTools::random_sd_source("tau", shape = "row"))
+    sources <- list(BayesTools::random_sd_source("tau", shape = "row", positive = TRUE))
     names(sources) <- components
     return(sources)
   }
 
   sources <- lapply(scale_specs, function(scale_spec) {
-    BayesTools::random_sd_source(scale_spec[["source"]], shape = "row")
+    BayesTools::random_sd_source(scale_spec[["source"]], shape = "row", positive = TRUE)
   })
   names(sources) <- vapply(scale_specs, function(scale_spec) {
     target <- scale_spec[["random_target"]]
@@ -595,6 +595,29 @@
 
   sources <- .assign_prior.random_scale_sources(data)
   vapply(sources, `[[`, character(1), "name")
+}
+
+# A user-specified binding to one of this model's exp(log-scale) row nodes
+# inherits that producer's strict positivity. A user-supplied values function
+# defines its own source and retains its own declaration.
+.bind_positive_scale_sources <- function(prior, data) {
+
+  producers <- .assign_prior.random_scale_source_names(data)
+  bind <- function(record) {
+    source <- record[["sd_source"]]
+    if (inherits(source, "random_sd_source") && identical(source[["shape"]], "row") &&
+        source[["name"]] %in% producers && is.null(source[["source"]][["values"]])) {
+      record[["sd_source"]] <- BayesTools::random_sd_source(source[["source"]], positive = TRUE)
+    }
+    record
+  }
+  if (length(prior[["blocks"]])) prior[["blocks"]] <- lapply(prior[["blocks"]], bind)
+  if (inherits(prior[["allocation"]], "random_variance_allocation")) {
+    prior[["allocation"]] <- bind(prior[["allocation"]])
+  } else if (length(prior[["allocation"]])) {
+    prior[["allocation"]] <- lapply(prior[["allocation"]], bind)
+  }
+  prior
 }
 
 .validate_prior_random_scale_binding   <- function(binding, expected) {

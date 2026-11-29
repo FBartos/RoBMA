@@ -248,6 +248,15 @@ only a sole `intercept` argument and omits an owner only when resolution stays
 unique. Keep other arguments explicit, for example
 `study: rho(group[sensitivity],group[specificity])`.
 
+For mean-variance allocations within a random-coefficient block, default
+tables and draws show the fitted-basis variance shares `tau2_prop(j)`,
+defined exactly where the common block variance is positive. Keep undefined
+draws aligned in exports, and use the recorded `positive_block_variance`
+declaration for summaries and defined-sample notes. Explicit variance and
+SD multiplier selectors remain unconditional. Pull standard export
+membership from `random_effects_standard_quantities()`. Prior-only replay
+uses the same BayesTools share evaluator as the fitted catalog.
+
 A bare random formula or unnamed one-entry list omits a redundant component
 prefix; a named one-entry list retains its name. Lists with multiple entries
 generate missing names as `component 1`, `component 2`, etc. Generated

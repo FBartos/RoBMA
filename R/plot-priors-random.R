@@ -175,7 +175,10 @@
       identical(as.integer(gate[["index"]]), index)
     }, gates)
     of <- paste0(" of allocation '", allocation[["label"]], "'")
-    expression <- if (length(gates) == 0L) {
+    expression <- if (identical(selection[["quantities"]][["definedness"]], "positive_block_variance")) {
+      paste0(weight, "[", index, "], the coefficient variance share", of,
+             " given positive block variance")
+    } else if (length(gates) == 0L) {
       paste0(weight, "[", index, "], the share of the total variance", of)
     } else {
       paste0(

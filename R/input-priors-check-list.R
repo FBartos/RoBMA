@@ -602,6 +602,9 @@
       prior_location = prior_location,
       prior_random   = prior_random
     )
+    if (is_random_prior_heterogeneity && .is_data_scale(data)) {
+      prior_random <- .bind_positive_scale_sources(prior_random, data)
+    }
   }
 
   priors <- list(

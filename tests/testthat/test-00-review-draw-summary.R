@@ -209,8 +209,7 @@ test_that("fitted row-source summaries merge absolute quantities with catalog ro
       tau2_common = mean((2 * 2^time)^2),
       `tau(time[1])` = 4, `tau(time[2])` = 8,
       `tau2(time[1])` = 16, `tau2(time[2])` = 64, rho = 0,
-      `tau_mult(time[1])` = 1, `tau_mult(time[2])` = 1,
-      `tau2_mult(time[1])` = 1, `tau2_mult(time[2])` = 1)
+      `tau2_prop(time[1])` = .5, `tau2_prop(time[2])` = .5)
     for (component in c("all", "study")) {
       result <- summary_heterogeneity(x$object, component = component)
       expect_identical(rownames(result$estimates), names(expected))
@@ -225,7 +224,7 @@ test_that("fitted row-source summaries merge absolute quantities with catalog ro
     expect_equal(total$estimates["tau", "Mean"], expected[["tau_common"]], tolerance = 1e-13)
   }
   scalar <- review_heterogeneity_har_replay()
-  expect_equal(nrow(summary_heterogeneity(scalar$object)$estimates), 11L)
+  expect_equal(nrow(summary_heterogeneity(scalar$object)$estimates), 9L)
   for (role in c("mean_variance", "total_variance")) {
     x <- review_heterogeneity_parent_replay(role)
     samples <- .brma_mv_allocation_sample_lists(x$object, x$samples)[[x$blocks[1L]]]
@@ -240,7 +239,11 @@ test_that("fitted row-source summaries merge absolute quantities with catalog ro
     }
     aggregate <- paste0("child: ", if (role == "mean_variance") "tau_common" else "tau_total")
     expect_equal(samples[[aggregate]], sqrt(40) * sqrt(.25) * gate, tolerance = 1e-13)
-    expect_equal(sum(grepl("tau_mult(time[1])", names(samples), fixed = TRUE)), 1L)
+    expect_equal(sum(grepl("tau_mult(time[1])", names(samples), fixed = TRUE)),
+      as.integer(role == "total_variance"))
+    if (role == "mean_variance") {
+      expect_equal(as.numeric(samples[["child: tau2_prop(time[1])"]]), c(NA, .2, NA, .2))
+    }
     expect_equal(sum(grepl("rho", names(samples), fixed = TRUE)), 1L)
     for (index in list(seq_len(4L), which(gate == 0), which(gate == 1))) {
       out <- summary_heterogeneity(x$object, component = x$blocks[1L],

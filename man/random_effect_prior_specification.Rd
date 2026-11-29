@@ -171,8 +171,10 @@ components are \code{tau2_prop(...)}.
 \code{scale = "mean_variance"}:
 \deqn{\sigma_j = \sigma_{\mathrm{common}}\sqrt{K w_j}, \qquad
         K^{-1}\sum_j \sigma_j^2 = \sigma_{\mathrm{common}}^2.}
-The public aggregate quantities are \code{tau_common} and \code{tau2_common};
-components are \code{tau2_mult(...)} and \code{tau_mult(...)}.
+The public aggregate quantities are \code{tau_common} and \code{tau2_common}.
+The component shares \code{tau2_prop(...)} are the weights \eqn{w_j}
+conditional on positive block variance. The variance and SD multipliers
+remain available as \code{tau2_mult(...)} and \code{tau_mult(...)}.
 }
 
 Without component-specific scale models, the base prior controls a shared

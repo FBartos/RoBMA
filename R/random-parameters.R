@@ -223,11 +223,10 @@
     return(NULL)
   }
   reason <- BayesTools::posterior_metadata(samples, "undefined_draws")
-  condition <- if (identical(unname(reason[[1L]]), "correlation")) {
-    "where the correlation is defined, i.e. both SDs are positive."
-  } else {
-    "where the quantity is defined."
-  }
+  condition <- switch(unname(reason[[1L]]),
+    correlation = "where the correlation is defined, i.e. both SDs are positive.",
+    positive_block_variance = "where the block variance is positive.",
+    "where the quantity is defined.")
 
   paste0(
     label, ": computed from ", paste(parts, collapse = " and "), " ",
@@ -361,6 +360,7 @@
   }
   specs <- data.frame(
     parameter          = .brma_random_parameter_io_labels(quantities, "selector"),
+    standard           = BayesTools::random_effects_standard_quantities(quantities),
     label              = .brma_random_parameter_io_labels(quantities, "label"),
     formula_parameter  = quantities[["formula_parameter"]],
     block              = vapply(keys, key_string, character(1), field = "random_block"),
@@ -411,6 +411,7 @@
 
   data.frame(
     parameter         = character(),
+    standard          = logical(),
     label             = character(),
     formula_parameter = character(),
     block             = character(),

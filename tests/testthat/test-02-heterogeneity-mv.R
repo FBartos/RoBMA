@@ -806,7 +806,7 @@ test_that("brma.mv summary heterogeneity reports SD-component allocation tables"
               fixed = TRUE))
   )
   expect_true(
-    any(grepl("tau2_mult(time[2])",
+    any(grepl("tau2_prop(time[2])",
               rownames(allocation_summaries[["study"]][["estimates"]]),
               fixed = TRUE))
   )
@@ -825,10 +825,10 @@ test_that("brma.mv summary heterogeneity reports SD-component allocation tables"
     9
   )
   expect_equal(
-    allocation_summaries[["study"]][["estimates"]]["tau2_mult(time[1])", "Mean"],
-    0.75
+    allocation_summaries[["study"]][["estimates"]]["tau2_prop(time[1])", "Mean"],
+    (0.25 + 0.50) / 2
   )
-  expect_true(
+  expect_false(
     "tau_mult(time[1])" %in%
       rownames(allocation_summaries[["study"]][["estimates"]])
   )
@@ -836,8 +836,7 @@ test_that("brma.mv summary heterogeneity reports SD-component allocation tables"
     rownames(allocation_summaries[["study"]][["estimates"]]),
     c(
       "tau_common", "tau2_common", "tau(time[1])", "tau(time[2])",
-      "tau2(time[1])", "tau2(time[2])", "tau_mult(time[1])",
-      "tau_mult(time[2])", "tau2_mult(time[1])", "tau2_mult(time[2])"
+      "tau2(time[1])", "tau2(time[2])", "tau2_prop(time[1])", "tau2_prop(time[2])"
     )
   )
 })
@@ -876,6 +875,7 @@ test_that("brma.mv SD-component allocation summaries map row SD sources through 
     term              = term,
     posterior_samples = posterior_samples,
     source_samples    = source_samples,
+    prior_list        = design[["prior_list"]],
     K                 = 4L
   )
 

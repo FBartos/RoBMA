@@ -121,6 +121,11 @@ them. Semantic random-effect indicators remain available as described below.
 Formula-random coordinates are replaced by their semantic
 RoBMA quantities using the same names as summaries, plots, and hypotheses,
 such as \code{tau_total}, \code{tau_common}, \code{rho(...)}, and \code{tau2_prop(...)}.
+In a mean-variance coefficient allocation, \code{tau2_prop(j)} is the share
+of fitted coefficient variance when the block has positive variance,
+with \code{NA} in zero-variance draws. Use \code{include_auxiliary = TRUE} to
+also return the unconditional allocation multipliers \code{tau2_mult(j)}
+and \code{tau_mult(j)}.
 A \code{rho(...)} column can contain \code{NA} draws: an original-scale correlation
 is undefined in draws where one of its standard deviations is zero, e.g.
 where an inclusion gate or a point prior sets it to zero. Summaries

@@ -847,7 +847,9 @@
         K                 = K,
         source_samples    = source_samples
       ),
-      K                 = K
+      K                 = K,
+      prior_list        = c(formula_design[["prior_list"]],
+        .create_fit_priors(object[["data"]], object[["priors"]]))
     )
   }
 
@@ -1012,6 +1014,9 @@
       )
     }
     selected <- quantities[allocation_rows | component_rows, , drop = FALSE]
+    if (identical(target, "sd_component") && identical(allocation[["scale"]], "mean_variance")) {
+      selected <- selected[!selected[["quantity"]] %in% c("sd_mult", "var_mult"), , drop = FALSE]
+    }
     if (nrow(selected) == 0L) {
       next
     }
@@ -1079,7 +1084,7 @@
         term = .brma_mv_sd_component_allocation_term(allocation, formula_design),
         block_owner = block_owner, posterior_samples = posterior_samples,
         source_samples = observed_sources,
-        K = nrow(object[["data"]][["outcome"]])
+        K = nrow(object[["data"]][["outcome"]]), absolute_only = TRUE
       )
       samples_list <- c(observed[!names(observed) %in% names(samples_list)],
         samples_list)
@@ -1131,7 +1136,7 @@
                                                 formula_design,
                                                 posterior_samples,
                                                 source_samples,
-                                                K) {
+                                                K, prior_list) {
 
   if (identical(allocation[["target"]], "sd_component")) {
     blocks <- unique(vapply(
@@ -1157,7 +1162,8 @@
       block_owner       = block_owner,
       posterior_samples = posterior_samples,
       source_samples    = source_samples,
-      K                 = K
+      K                 = K,
+      prior_list        = prior_list
     ))
   }
 
@@ -1290,7 +1296,8 @@
                                                             block_owner = NULL,
                                                             posterior_samples,
                                                             source_samples,
-                                                            K) {
+                                                            K, prior_list,
+                                                            absolute_only = FALSE) {
 
   source_shape <- allocation[["source"]][["shape"]]
   total        <- .random_sd_source_samples(
@@ -1378,6 +1385,21 @@
       block_owner,
       paste0("tau2(", labels[[i]], ")")
     )]] <- samples[[sd_name]]^2
+  }
+
+  if (identical(scale, "mean_variance")) {
+    # Fitted shares already came from parameter_draws(). In a prior-only
+    # replay use the same draw evaluator on the compiled allocation.
+    if (!absolute_only) {
+      shares <- BayesTools::random_allocation_variance_shares(allocation, posterior_samples, prior_list)
+      for (i in seq_along(labels)) {
+        values <- shares[, i]
+        BayesTools::posterior_metadata(values, "undefined_draws") <- "positive_block_variance"
+        samples[[.brma_mv_allocation_parameter_name(allocation_owner,
+          paste0("tau2_prop(", labels[[i]], ")"))]] <- values
+      }
+    }
+    return(samples)
   }
 
   for (i in seq_along(labels)) {

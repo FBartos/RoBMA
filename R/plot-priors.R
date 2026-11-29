@@ -79,6 +79,10 @@
 #' \code{only_priors = TRUE} have no fitted random-effect quantities; print
 #' their random-effect priors with
 #' \code{print_prior(x, parameter = "random")}.
+#' For mean-variance allocations the \code{tau2_prop(j)} prior is the
+#' fitted coefficient's variance fraction conditional on positive block
+#' variance. The \code{tau2_mult(j)} and \code{tau_mult(j)} selectors retain
+#' their unconditional multiplier priors.
 #'
 #' Inconsistent random-allocation parent metadata stop with
 #' \code{RoBMA_random_prior_derivation_error}; cycles additionally carry

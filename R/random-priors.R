@@ -104,8 +104,12 @@
 #' gives each component the common-SD scale at equal weights:
 #' \deqn{\sigma_j = \sigma_{\mathrm{common}}\sqrt{K w_j}, \qquad
 #'       K^{-1}\sum_j \sigma_j^2 = \sigma_{\mathrm{common}}^2.}
-#' The corresponding public multipliers are `tau2_mult(j) = K * w[j]` and
-#' `tau_mult(j) = sqrt(K * w[j])`.
+#' The default share `tau2_prop(j)` is \eqn{w_j} conditional on positive
+#' block variance. These shares refer to the fitted random-coefficient basis
+#' and sum to one in every defined draw. A zero common SD, zero inherited
+#' weight, or closed parent gate gives missing shares. The public multipliers
+#' `tau2_mult(j) = K * w[j]` and `tau_mult(j) = sqrt(K * w[j])` remain
+#' defined in those draws and can be selected explicitly.
 #' This is useful for heterogeneous level-specific SDs. Root allocations own an
 #' SD prior or external SD source. Child allocations inherit one named parent
 #' component through `allocation_ref()` and therefore must not supply another
@@ -131,7 +135,8 @@
 #' are generated as `component 1`, `component 2`, and so on.
 #' Total-variance allocations expose realized `tau_total`, `tau2_total`, and
 #' `tau2_prop(...)`. Mean-variance allocations expose `tau_common`,
-#' `tau2_common`, `tau2_mult(...)`, and `tau_mult(...)`.
+#' `tau2_common`, and `tau2_prop(...)`, with explicit `tau2_mult(...)`
+#' and `tau_mult(...)` selectors.
 #'
 #' ## Monitoring, prediction, and parameterization
 #'
@@ -270,6 +275,8 @@
 #'   object, used by `random_sd_source()`.
 #' @param shape source shape for `random_sd_source()`: `"scalar"` for one node
 #'   or `"row"` for a vector aligned with the formula rows.
+#' @param positive whether the external SD is structurally strictly positive
+#' in every row. RoBMA declares this for its log-linked scale sources.
 #'
 #' @return
 #' `prior_random()` returns a `prior_random` object. The remaining functions

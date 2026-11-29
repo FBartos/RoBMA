@@ -151,7 +151,8 @@ multi-component models retain it.
 Public correlations are named \code{rho}. Automatic total-variance allocations
 expose \code{tau_total}, \code{tau2_total}, and \code{tau2_prop(...)}. Mean-variance
 allocations within heterogeneous blocks expose \code{tau_common}, \code{tau2_common},
-\code{tau2_mult(...)}, and \code{tau_mult(...)}. BayesTools' general names and compact
+and \code{tau2_prop(...)}. The multipliers \code{tau2_mult(...)} and \code{tau_mult(...)} remain available
+as explicit selectors. BayesTools' general names and compact
 covariance-construction coordinates remain internal to RoBMA. These
 meta-analytic names are the supported selectors for summaries, plotting,
 density estimation, and hypotheses.
