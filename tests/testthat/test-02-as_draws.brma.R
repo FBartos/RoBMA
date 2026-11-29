@@ -540,17 +540,21 @@ test_that("a scale formula that supplies every random-block SD still has draws",
   fit_scale <- load_fit("plot_prior_random_scale")
   raw <- as.matrix(fit_scale[["fit"]][["mcmc"]][[1L]])
   coordinates <- c("mu_intercept", "log_tau_intercept", "log_tau_x")
+  map <- BayesTools::parameter_coordinates(fit_scale[["fit"]])
+  latents <- map$coordinate_name[map$role == "random_latent" & map$monitor_status == "sampled"]
+  expect_length(latents, 6L)
   semantic <- RoBMA:::.brma_random_parameter_bundle(fit_scale, chains = TRUE)[["samples"]][[1L]]
   expect_identical(ncol(semantic), 0L)
 
   for (auxiliary in c(FALSE, TRUE)) {
     info <- paste("include_auxiliary =", auxiliary)
     draws <- RoBMA::as_draws_matrix(fit_scale, include_auxiliary = auxiliary)
+    expected <- if (auxiliary) map$coordinate_name[map$coordinate_name %in% c(coordinates, latents)] else coordinates
     expect_s3_class(draws, "draws_matrix")
-    expect_identical(posterior::variables(draws), coordinates, info = info)
+    expect_identical(posterior::variables(draws), expected, info = info)
     expect_equal(posterior::nchains(draws), length(fit_scale[["fit"]][["mcmc"]]), info = info)
     expect_equal(posterior::niterations(draws), nrow(raw), info = info)
-    expect_equal(as.vector(unclass(draws)), as.vector(raw[, coordinates]), tolerance = 0, info = info)
+    expect_equal(as.vector(unclass(draws)), as.vector(raw[, expected]), tolerance = 0, info = info)
     expect_s3_class(RoBMA::as_draws_df(fit_scale, include_auxiliary = auxiliary), "draws_df")
     expect_s3_class(RoBMA::as_draws_array(fit_scale, include_auxiliary = auxiliary), "draws_array")
     expect_s3_class(RoBMA::as_draws_list(fit_scale, include_auxiliary = auxiliary), "draws_list")
