@@ -126,6 +126,9 @@ of fitted coefficient variance when the block has positive variance,
 with \code{NA} in zero-variance draws. Use \code{include_auxiliary = TRUE} to
 also return the unconditional allocation multipliers \code{tau2_mult(j)}
 and \code{tau_mult(j)}.
+A \code{\link[BayesTools:JAGS_with_draws]{BayesTools::JAGS_with_draws()}} replay can omit optional monitors of a
+declared strictly positive SD source. Its shares remain available and any
+supplied source draws must satisfy the positivity declaration.
 A \code{rho(...)} column can contain \code{NA} draws: an original-scale correlation
 is undefined in draws where one of its standard deviations is zero, e.g.
 where an inclusion gate or a point prior sets it to zero. Summaries

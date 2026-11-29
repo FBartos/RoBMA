@@ -40,8 +40,10 @@ independent basis per metadata-declared Dirichlet allocation source, deduplicati
 shared aliases; DFBETAS keeps the individual share coordinates. Every COVRATIO
 return carries its result class, including successful results without notes.
 Influence diagnostics retain a common posterior population and its aligned
-PSIS weights. Bulk random-effect DFBETAS omits a within-block variance share
-that has undefined draws and reports its defined count. Explicit DFBETAS and
+PSIS weights. Bulk random-effect DFBETAS omits an allocation variance share
+that has undefined draws and reports its defined count and event (positive
+block variance for a within-block share, or an active component for a gated
+between-block share). Explicit DFBETAS and
 COVRATIO requests for that share require every draw to define it.
 
 Named alternative-list intercepts supply the complete prior, while ordinary

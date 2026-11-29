@@ -265,6 +265,31 @@ test_that("random influence preserves full-population targets when block varianc
   }
 })
 
+test_that("between-block share influence uses the declared active-component event", {
+
+  replay <- review_bma_gate_replay()
+  target <- "(mu) tau2_prop(study)"
+  weights <- matrix(.25, 4L, 4L)
+  bulk <- dfbetas(replay$object, component = "random", .weights = weights)
+  expect_false(target %in% names(bulk))
+  expect_true("(mu) tau_total" %in% names(bulk))
+  expect_match(attr(bulk, "note"), "when no allocation component is active", fixed = TRUE)
+  expect_match(attr(bulk, "note"), paste0("'", target, "' (3 of 4 posterior draws defined)"), fixed = TRUE)
+  for (method in list(dfbetas, covratio)) {
+    error <- tryCatch(method(replay$object, component = "random", parameter = target,
+      .weights = weights), error = identity)
+    expect_s3_class(error, "RoBMA_influence_undefined_quantity")
+    expect_identical(error$parameters, target)
+    expect_identical(unname(error$n_defined), 3)
+    expect_match(conditionMessage(error), "when no allocation component is active", fixed = TRUE)
+  }
+  on <- replay$object
+  on$fit <- BayesTools::JAGS_with_draws(on$fit, coda::mcmc.list(coda::mcmc(replay$samples[-1L, , drop = FALSE])))
+  weights <- matrix(1/3, 3L, 4L)
+  expect_true(target %in% names(dfbetas(on, component = "random", .weights = weights)))
+  expect_s3_class(covratio(on, component = "random", parameter = target, .weights = weights), "covratio.brma")
+})
+
 test_that("declared undefined multiple correlations name their singular boundary", {
 
   draws <- function(rows, columns) {

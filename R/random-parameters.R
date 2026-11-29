@@ -285,9 +285,13 @@
   }
 
   model_samples <- NULL
-  if (length(selections) > 1L) {
+  # A positive-variance share lets the catalogue inspect the actual draw
+  # carrier for optional SD monitors. Its stored dependencies alone cannot
+  # decide which coordinates a replay supplies.
+  fixed_dependencies <- quantities[["definedness"]] != "positive_block_variance"
+  if (sum(fixed_dependencies) > 1L) {
     dependencies <- unique(unlist(lapply(
-      quantities[["extraction_key"]],
+      quantities[["extraction_key"]][fixed_dependencies],
       `[[`,
       "dependencies"
     ), use.names = FALSE))
@@ -310,7 +314,7 @@
     BayesTools::parameter_draws(
       fit,
       selection,
-      model_samples = model_samples
+      model_samples = if (all(selection[["quantities"]][["definedness"]] != "positive_block_variance")) model_samples
     )
   })
   samples <- do.call(cbind, lapply(draws, as.matrix))

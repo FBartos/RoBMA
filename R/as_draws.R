@@ -80,6 +80,9 @@
 #' with `NA` in zero-variance draws. Use `include_auxiliary = TRUE` to
 #' also return the unconditional allocation multipliers `tau2_mult(j)`
 #' and `tau_mult(j)`.
+#' A [BayesTools::JAGS_with_draws()] replay can omit optional monitors of a
+#' declared strictly positive SD source. Its shares remain available and any
+#' supplied source draws must satisfy the positivity declaration.
 #' A `rho(...)` column can contain `NA` draws: an original-scale correlation
 #' is undefined in draws where one of its standard deviations is zero, e.g.
 #' where an inclusion gate or a point prior sets it to zero. Summaries
@@ -170,7 +173,7 @@ NULL
     x,
     requires = c("parameter_map", "draw_geometry")
   )
-  mcmc_list <- BayesTools::JAGS_materialize_draws(x[["fit"]])
+  mcmc_list <- .brma_materialize_export_draws(x[["fit"]])
   if (!include_auxiliary) {
     mcmc_list <- .brma_filter_auxiliary_variables(x, mcmc_list)
   }
@@ -178,6 +181,28 @@ NULL
     mcmc_list <- .brma_replace_random_coordinates(x, mcmc_list, include_auxiliary)
   }
   return(.brma_replace_ordered_coordinates(x, mcmc_list, include_auxiliary))
+}
+
+.brma_materialize_export_draws <- function(fit) {
+
+  tryCatch(BayesTools::JAGS_materialize_draws(fit),
+    BayesTools_draws_view_coordinate_unavailable = function(e) {
+      # A derived view can omit optional monitors of a strictly positive SD
+      # source. The catalogue still supplies its coefficient variance shares.
+      designs <- attr(fit, "formula_design", exact = TRUE)
+      terms <- unlist(lapply(designs, `[[`, "random_effects"), recursive = FALSE)
+      bindings <- lapply(terms, `[[`, "sd_binding")
+      allocations <- unlist(lapply(bindings, `[[`, "allocations"), recursive = FALSE)
+      sources <- unlist(lapply(allocations, function(a) {
+        if (identical(a[["target"]], "sd_component") && identical(a[["scale"]], "mean_variance") &&
+            isTRUE(a[["source"]][["positive"]])) a[["source"]][["name"]]
+      }), use.names = FALSE)
+      missing <- e[["missing"]]
+      if (!length(missing) || !all(sub("\\[.*$", "", missing) %in% sources)) stop(e)
+      coordinates <- BayesTools::parameter_coordinates(fit)
+      public <- !coordinates[["internal"]] & coordinates[["monitor_status"]] %in% c("sampled", "structural")
+      BayesTools::JAGS_materialize_draws(fit, setdiff(coordinates[["coordinate_name"]][public], missing))
+    })
 }
 
 
