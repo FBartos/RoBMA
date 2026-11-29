@@ -1239,28 +1239,10 @@
         list(inclusion_name = gate[["indicator_name"]]), posterior_samples
       )[, 1L]
   }
-  active_weight <- rowSums(component_weights)
   if (length(inclusion) > 0L) {
-    total_variance <- total_variance * active_weight
+    total_variance <- total_variance * rowSums(component_weights)
   }
-
-  parent_active <- rep(TRUE, nrow(posterior_samples))
-  parent_gated <- FALSE
-  for (factor in allocation[["parent_factors"]]) {
-    if (!is.null(factor[["inclusion_name"]])) {
-      parent_gated <- TRUE
-      parent_active <- parent_active & .random_allocation_factor_samples(
-        list(inclusion_name = factor[["inclusion_name"]]), posterior_samples
-      )[, 1L] == 1
-    }
-  }
-  gated <- length(inclusion) > 0L || parent_gated
-  if (gated) {
-    active <- parent_active & active_weight > 0
-    component_weights[active, ] <- component_weights[active, , drop = FALSE] /
-      active_weight[active]
-    component_weights[!active, ] <- NA_real_
-  }
+  shares <- .brma_mv_total_variance_shares(component_weights, allocation, posterior_samples)
 
   aggregate_quantities <- .brma_mv_allocation_aggregate_quantities(allocation)
   allocation_owner <- .brma_mv_allocation_public_name(allocation)
@@ -1274,16 +1256,35 @@
     .brma_random_parameter_io_quantity(aggregate_quantities[["var"]])
   )]] <- total_variance
   for (i in seq_along(terms)) {
-    share <- component_weights[, i]
-    if (gated) {
-      BayesTools::posterior_metadata(share, "undefined_draws") <- "allocation_active"
-    }
     samples[[.brma_mv_allocation_parameter_name(
       allocation_owner, paste0("tau2_prop(", labels[[i]], ")")
-    )]] <- share
+    )]] <- shares[[i]]
   }
 
   samples
+}
+
+# Realized total-variance shares use the allocation's gate state, including
+# gates inherited from a parent. The input weights already include local gates.
+.brma_mv_total_variance_shares <- function(weights, allocation, posterior_samples) {
+
+  parents <- Filter(function(factor) !is.null(factor[["inclusion_name"]]), allocation[["parent_factors"]])
+  gated <- length(allocation[["inclusion"]]) > 0L || length(parents) > 0L
+  if (gated) {
+    total <- rowSums(weights)
+    active <- total > 0
+    for (parent in parents) {
+      gate <- .random_allocation_factor_samples(list(inclusion_name = parent[["inclusion_name"]]), posterior_samples)
+      active <- active & gate[, 1L] == 1
+    }
+    weights[active, ] <- weights[active, , drop = FALSE] / total[active]
+    weights[!active, ] <- NA_real_
+  }
+  lapply(seq_len(ncol(weights)), function(i) {
+    share <- weights[, i]
+    if (gated) BayesTools::posterior_metadata(share, "undefined_draws") <- "allocation_active"
+    share
+  })
 }
 
 
@@ -1406,8 +1407,9 @@
           paste0("tau2_prop(", labels[[i]], ")"))]] <- values
       }
     }
-    if (shares_default || absolute_only) return(samples)
+    if (shares_default) return(samples)
   }
+  if (absolute_only) return(samples)
 
   for (i in seq_along(labels)) {
     samples[[.brma_mv_allocation_parameter_name(
@@ -1416,14 +1418,21 @@
     )]] <- sqrt(multipliers[, i])
   }
 
-  for (i in seq_along(labels)) {
-    samples[[.brma_mv_allocation_parameter_name(
-      allocation_owner,
-      paste0("tau2_mult(", labels[[i]], ")")
-    )]] <- multipliers[, i]
+  # Every SD-component allocation has a local SD multiplier. The other
+  # catalog quantity is a variance multiplier on the mean-variance scale
+  # or a realized share on the total-variance scale.
+  if (identical(scale, "total_variance")) {
+    variance <- .brma_mv_total_variance_shares(weights, allocation, posterior_samples)
+    quantity <- "tau2_prop"
+  } else {
+    variance <- lapply(seq_along(labels), function(i) multipliers[, i])
+    quantity <- "tau2_mult"
   }
+  names(variance) <- vapply(labels, function(label) {
+    .brma_mv_allocation_parameter_name(allocation_owner, paste0(quantity, "(", label, ")"))
+  }, character(1L))
 
-  samples
+  c(samples, variance)
 }
 
 

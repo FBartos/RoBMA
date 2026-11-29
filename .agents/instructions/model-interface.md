@@ -268,6 +268,12 @@ and detailed defaults from `random_allocation_standard_quantity()` on the
 compiled allocation and term. Prior-only replay uses the same classifier
 and share evaluator as the fitted catalog.
 
+For a total-variance allocation among SD components, detailed tables report
+the local SD multiplier `tau_mult(j) = sqrt(w[j])` and realized variance
+share `tau2_prop(j)`. A closed parent gate leaves the multiplier defined and
+makes the share undefined. Use this row family for both fitted and prior-only
+tables, including row-specific SD sources.
+
 A bare random formula or unnamed one-entry list omits a redundant component
 prefix; a named one-entry list retains its name. Lists with multiple entries
 generate missing names as `component 1`, `component 2`, etc. Generated

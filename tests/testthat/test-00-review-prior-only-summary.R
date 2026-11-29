@@ -134,6 +134,31 @@ test_that("prior-only child summaries apply declared parent factors once", {
       expect_equal(as.numeric(selected$samples), c(NA, .2, NA, .2))
       expect_equal(unname(BayesTools::posterior_metadata(selected$samples, "undefined_draws")),
         "positive_block_variance")
+    } else {
+      # The SD multiplier uses the local weight even while the parent is
+      # closed. The realized variance share is defined only for an active
+      # allocation. Both replay paths must match the catalog's row family.
+      labels <- paste0("time[", 1:2, "]")
+      sd <- paste0("child: tau_mult(", labels, ")")
+      prop <- paste0("child: tau2_prop(", labels, ")")
+      fitted_names <- names(fitted)[!grepl("rho", names(fitted), fixed = TRUE)]
+      expect_identical(names(prior_only), fitted_names)
+      expect_identical(tail(fitted_names, 4L), c(sd, prop))
+      for (i in 1:2) {
+        w <- c(.2, .8)[i]
+        for (values in list(fitted, prior_only)) {
+          expect_equal(as.numeric(values[[sd[i]]]), rep(sqrt(w), 4))
+          expect_equal(as.numeric(values[[prop[i]]]), c(NA, w, NA, w))
+          expect_identical(BayesTools::posterior_metadata(values[[prop[i]]], "undefined_draws"),
+            "allocation_active")
+        }
+      }
+      for (object in list(replay$object, replay$setup$object)) {
+        est <- summary_heterogeneity(object, component = component,
+          .posterior_samples = replay$samples)$estimates
+        expect_false(any(grepl("tau2_mult(", rownames(est), fixed = TRUE)))
+        expect_match(unname(attr(est, "footnotes")[prop[1]]), "2 of 4 draws", fixed = TRUE)
+      }
     }
   }
 })
