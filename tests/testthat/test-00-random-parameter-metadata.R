@@ -288,6 +288,12 @@ test_that("random summary rows use the RoBMA I/O map", {
     dimnames = list(c("sd", "cor(a,b)"), c("Mean", "SD"))
   )
   attr(estimates, "parameters") <- c("(mu) sd", "(mu) cor(a,b)")
+  attr(estimates, "warnings") <- stats::setNames(c(
+    "Conditional summary for (mu) sd is based on 12 samples.",
+    "Conditional summary for (mu) cor(a,b) parameter could not be computed due to no posterior samples.",
+    "Other warning mentions (mu) sd.",
+    "Conditional summary for (mu) sd is based on 3 samples."
+  ), c("(mu) sd", "(mu) cor(a,b)", "", ""))
   quantities <- data.frame(
     canonical_name = c("(mu) sd", "(mu) cor(a,b)"),
     role           = c("random_sd", "random_correlation"),
@@ -308,6 +314,12 @@ test_that("random summary rows use the RoBMA I/O map", {
   )
 
   expect_identical(rownames(out), c("tau", "rho(a,b)"))
+  expect_identical(attr(out, "warnings"), stats::setNames(c(
+    "Conditional summary for tau is based on 12 samples.",
+    "Conditional summary for rho(a,b) parameter could not be computed due to no posterior samples.",
+    "Other warning mentions (mu) sd.",
+    "Conditional summary for (mu) sd is based on 3 samples."
+  ), c("tau", "rho(a,b)", "", "")))
   expect_identical(
     attr(out, "parameters"),
     c("(mu) tau", "(mu) rho(a,b)")

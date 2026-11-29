@@ -125,12 +125,13 @@ test_that("joint and covariance registry rows have no false estimate deletion", 
 # The historical31 genuine gated BMA.mv replay, adapted to current public
 # deterministic and fit-finalization helpers. Component witnesses remain
 # separate from the exact monitor expansion stored in the final object.
-.review_cleanup_gated_correlation <- function() {
+.review_cleanup_gated_correlation <- function(diagonal = FALSE) {
 
   dat <- data.frame(yi = seq(.1, .6, .1),
     study = rep(c("s1", "s2", "s3"), each = 2L), x = rep(c(-1, 2), 3L))
+  random <- if (diagonal) ~ diag(1 + x | study) else ~ us(1 + x | study)
   setup <- review_compile_object(BMA.mv(yi = yi, V = diag(.0225, 6L),
-    random = ~ us(1 + x | study), data = dat, measure = "GEN",
+    random = random, data = dat, measure = "GEN",
     prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE))
   priors <- c(do.call(c, unname(lapply(setup$compiled, `[[`, "prior_list"))),
     .create_fit_priors(setup$object$data, setup$object$priors))
@@ -152,6 +153,7 @@ test_that("joint and covariance registry rows have no false estimate deletion", 
     as.vector(outer(1:3, 1:2, function(i, j)
       paste0("mu__xREx__study_xRE_Zx[", i, ",", j, "]")))))
   witness <- cbind(primitive, allocation, latent)
+  if (diagonal) witness <- witness[, colnames(witness) != "mu__xREx__study_xRE_CORx_lkj_u[1]", drop = FALSE]
   seed <- review_attach_replay(setup, witness)
   generated <- BayesTools::JAGS_evaluate_deterministic(seed$fit, draws = witness)
   pool <- cbind(witness, generated[, setdiff(colnames(generated), colnames(witness)), drop = FALSE])
@@ -221,6 +223,46 @@ test_that("declared undefined correlations refuse the complete influence request
   everywhere <- bundle$specs$parameter[bundle$specs$quantity == "sd"][1L]
   expect_true(all(is.finite(as.matrix(dfbetas(object, component = "random",
     parameter = everywhere, .weights = weights)))))
+})
+
+test_that("random influence preserves full-population targets when block variance shares are partial", {
+
+  fixture <- .review_cleanup_gated_correlation(diagonal = TRUE)
+  for (rows in list(1:24, 1:12, 13:24)) {
+    object <- fixture$object
+    object$fit <- BayesTools::JAGS_with_draws(object$fit,
+      coda::mcmc.list(coda::mcmc(fixture$samples[rows, , drop = FALSE])))
+    n <- length(rows)
+    defined <- sum(fixture$gate[rows] == 1)
+    weights <- matrix(1/n, n, 6L)
+    share <- "(mu) tau2_prop(x)"
+    bulk <- dfbetas(object, component = "random", .weights = weights)
+    expect_true("(mu) tau2_mult(x)" %in% names(bulk))
+    expect_equal(as.numeric(bulk[["(mu) tau_common"]]), as.numeric(dfbetas(object,
+      component = "random", parameter = "tau_common", .weights = weights)[[1L]]))
+    if (defined == n) {
+      expect_true(share %in% names(bulk))
+      expect_false(any(grepl("omitted", attr(bulk, "note"), fixed = TRUE)))
+      expect_equal(dfbetas(object, component = "random", parameter = share,
+        .weights = weights)[[1L]], bulk[[share]])
+      expect_s3_class(covratio(object, component = "random", parameter = share,
+        .weights = weights), "covratio.brma")
+    } else {
+      expect_false(share %in% names(bulk))
+      count <- paste0(defined, " of ", n, " posterior draws defined")
+      expect_match(attr(bulk, "note"), paste0("'", share, "' (", count, ")"), fixed = TRUE)
+      loo <- dfbetas(object, component = "random", return_loo_estimates = TRUE, .weights = weights)
+      expect_match(attr(loo, "note"), count, fixed = TRUE)
+      for (method in list(dfbetas, covratio)) {
+        error <- tryCatch(method(object, component = "random", parameter = share, .weights = weights),
+          error = identity)
+        expect_s3_class(error, "RoBMA_influence_undefined_quantity")
+        expect_identical(error$parameters, share)
+        expect_equal(unname(error$n_defined), defined)
+        expect_match(conditionMessage(error), count, fixed = TRUE)
+      }
+    }
+  }
 })
 
 test_that("declared undefined multiple correlations name their singular boundary", {

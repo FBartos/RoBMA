@@ -201,6 +201,25 @@ test_that("row-source anchors retain admitted parent weights and gates once", {
   }
 })
 
+test_that("scale regression summaries identify the root of a heterogeneous allocation", {
+
+  object <- review_heterogeneity_har_replay(scaled = TRUE)$object
+  result <- summary(object, include_mcmc_diagnostics = FALSE)
+  expect_true(all(c("(tau_common) exp(intercept)", "(tau_common) time") %in%
+    rownames(result$estimates_scale)))
+  expect_equal(result$estimates_scale["(tau_common) time", "Mean"], log(2))
+  expect_true(all(c("tau2_prop(time[1])", "tau2_prop(time[2])") %in%
+    rownames(result$estimates_random)))
+
+  # A nested SD-component allocation inherits the root's scale formula,
+  # while the coefficient table describes the root itself.
+  nested <- review_heterogeneity_parent_replay("mean_variance")$object
+  result <- summary(nested, include_mcmc_diagnostics = FALSE)
+  expect_true(all(c("(root: tau_total) exp(intercept)", "(root: tau_total) time") %in%
+    rownames(result$estimates_scale)))
+  expect_equal(result$estimates_scale["(root: tau_total) time", "Mean"], log(2))
+})
+
 test_that("fitted row-source summaries merge absolute quantities with catalog rows", {
 
   for (time in list(c(1, 2, 1, 2), c(2, 1, 1, 1))) {

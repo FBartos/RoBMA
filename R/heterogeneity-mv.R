@@ -747,6 +747,7 @@
       samples    = samples_list,
       parameters = names(samples_list),
       probs      = probs,
+      footnotes  = attr(samples_list, "share_unavailable", exact = TRUE),
       title      = paste0("Heterogeneity Estimates (", name, "):")
     )
     estimates <- .summary_heterogeneity_mark_unavailable(
@@ -1017,7 +1018,12 @@
     if (identical(target, "sd_component") && identical(allocation[["scale"]], "mean_variance")) {
       selected <- selected[!selected[["quantity"]] %in% c("sd_mult", "var_mult"), , drop = FALSE]
     }
-    if (nrow(selected) == 0L) {
+    # Row-specific SDs and variances are summarized over the observed design.
+    # They remain available when every scalar catalog row (e.g. the variance
+    # shares of a diagonal block) is unavailable.
+    observed_sd <- identical(target, "sd_component") &&
+      identical(allocation[["source"]][["shape"]], "row")
+    if (nrow(selected) == 0L && !observed_sd) {
       next
     }
     order_group <- match(
@@ -1073,21 +1079,17 @@
         K                 = nrow(object[["data"]][["outcome"]]),
         source_samples    = source_samples
       )
-      block_rows <- which(selected[["owner_type"]] == "random_block")
-      block_owner <- if (length(block_rows) > 0L) {
-        selected[["label_parts"]][[block_rows[1L]]][["random"]][["owner"]]
-      } else {
-        .brma_mv_allocation_public_name(allocation)
-      }
+      term <- .brma_mv_sd_component_allocation_term(allocation, formula_design)
       observed <- .brma_mv_sd_component_allocation_summary_samples(
-        allocation = allocation,
-        term = .brma_mv_sd_component_allocation_term(allocation, formula_design),
-        block_owner = block_owner, posterior_samples = posterior_samples,
+        allocation = allocation, term = term,
+        block_owner = .brma_mv_sd_component_block_owner(term, formula_design),
+        posterior_samples = posterior_samples,
         source_samples = observed_sources,
         K = nrow(object[["data"]][["outcome"]]), absolute_only = TRUE
       )
       samples_list <- c(observed[!names(observed) %in% names(samples_list)],
         samples_list)
+      attr(samples_list, "share_unavailable") <- attr(observed, "share_unavailable", exact = TRUE)
     }
 
     out[[length(out) + 1L]] <- samples_list
@@ -1139,27 +1141,11 @@
                                                 K, prior_list) {
 
   if (identical(allocation[["target"]], "sd_component")) {
-    blocks <- unique(vapply(
-      formula_design[["random_effects"]],
-      `[[`,
-      character(1),
-      "block_name"
-    ))
     term <- .brma_mv_sd_component_allocation_term(allocation, formula_design)
-    block_owner <- term[["block_name"]]
-    if (is.null(block_owner) || !nzchar(block_owner)) {
-      block_owner <- term[["group_label"]]
-    } else if (identical(block_owner, term[["component_label"]]) &&
-               !is.null(term[["component"]]) && nzchar(term[["component"]])) {
-      block_owner <- term[["component"]]
-    }
-    if (length(blocks) <= 1L && !isTRUE(term[["component_visible"]])) {
-      block_owner <- ""
-    }
     return(.brma_mv_sd_component_allocation_summary_samples(
       allocation        = allocation,
       term              = term,
-      block_owner       = block_owner,
+      block_owner       = .brma_mv_sd_component_block_owner(term, formula_design),
       posterior_samples = posterior_samples,
       source_samples    = source_samples,
       K                 = K,
@@ -1173,6 +1159,18 @@
     source_samples    = source_samples,
     K                 = K
   )
+}
+
+.brma_mv_sd_component_block_owner <- function(term, formula_design) {
+
+  if (length(formula_design[["random_effects"]]) <= 1L && !isTRUE(term[["component_visible"]])) {
+    return("")
+  }
+  owner <- term[["block_name"]]
+  if (is.null(owner) || !nzchar(owner)) return(term[["group_label"]])
+  if (identical(owner, term[["component_label"]]) &&
+      !is.null(term[["component"]]) && nzchar(term[["component"]])) return(term[["component"]])
+  owner
 }
 
 
@@ -1390,7 +1388,12 @@
   if (identical(scale, "mean_variance")) {
     # Fitted shares already came from parameter_draws(). In a prior-only
     # replay use the same draw evaluator on the compiled allocation.
-    if (!absolute_only) {
+    if (identical(source_shape, "row") && !isTRUE(allocation[["source"]][["positive"]])) {
+      attr(samples, "share_unavailable") <- paste0(
+        "Within-block variance shares are unavailable because the row-specific SD source '",
+        allocation[["source"]][["name"]], "' is not declared positive at every observation."
+      )
+    } else if (!absolute_only) {
       shares <- BayesTools::random_allocation_variance_shares(allocation, posterior_samples, prior_list)
       for (i in seq_along(labels)) {
         values <- shares[, i]

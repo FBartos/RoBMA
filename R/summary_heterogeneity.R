@@ -147,7 +147,10 @@ summary_heterogeneity <- function(object, ...) {
 #' A row note gives the number of defined draws when some shares are missing.
 #' For row-shaped scale sources, absolute level SDs and
 #' variances use the observed rows assigned to each level; their aggregate uses
-#' the observed-source RMS. A redundant block owner is omitted for a bare formula or
+#' the observed-source RMS. When a row-specific SD source has no declaration of
+#' strict positivity, the table reports these absolute summaries and a footnote
+#' explaining why the within-block shares are unavailable.
+#' A redundant block owner is omitted for a bare formula or
 #' unnamed one-entry list and retained for explicitly named one-entry lists and
 #' multiple components.
 #'

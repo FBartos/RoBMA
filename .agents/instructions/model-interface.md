@@ -39,6 +39,10 @@ declared inclusion indicators. COVRATIO retains ordered fitted totals and one
 independent basis per metadata-declared Dirichlet allocation source, deduplicating
 shared aliases; DFBETAS keeps the individual share coordinates. Every COVRATIO
 return carries its result class, including successful results without notes.
+Influence diagnostics retain a common posterior population and its aligned
+PSIS weights. Bulk random-effect DFBETAS omits a within-block variance share
+that has undefined draws and reports its defined count. Explicit DFBETAS and
+COVRATIO requests for that share require every draw to define it.
 
 Named alternative-list intercepts supply the complete prior, while ordinary
 term alternative/null entries remain separate components. Reject named null-list
