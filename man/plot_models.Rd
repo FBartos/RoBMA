@@ -61,7 +61,8 @@ independently by \code{predictor_view}.}
 \item{labels}{named character vector of row label overrides. Use stable
 selectors such as \code{"mu"}, \code{"mu_year"}, \code{"mu_delivery[online]"}, or
 \code{"bias[PET]"} (when the mixture member is named \code{PET}).
-Renaming a type row also updates its legend labels. Individual prior rows
+Publication-bias priors and types use their own names. For other components,
+renaming a type row also updates its legend labels. Individual prior rows
 carry their own labels and omit the corresponding legend entries.}
 
 \item{decreasing}{whether to draw models in decreasing posterior

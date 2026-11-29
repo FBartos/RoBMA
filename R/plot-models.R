@@ -33,7 +33,8 @@
 #' @param labels named character vector of row label overrides. Use stable
 #'   selectors such as `"mu"`, `"mu_year"`, `"mu_delivery[online]"`, or
 #'   `"bias[PET]"` (when the mixture member is named `PET`).
-#'   Renaming a type row also updates its legend labels. Individual prior rows
+#'   Publication-bias priors and types use their own names. For other components,
+#'   renaming a type row also updates its legend labels. Individual prior rows
 #'   carry their own labels and omit the corresponding legend entries.
 #' @param decreasing whether to draw models in decreasing posterior
 #'   probability order.
@@ -511,9 +512,9 @@ plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
     }
     labels <- unname(type_labels[present])
     legend_labels <- stats::setNames(labels, keys[present])
-    if (length(labels)) legend_labels[] <- paste0(term_label, ": ", labels)
+    if (!is_bias && length(labels)) legend_labels[] <- paste0(term_label, ": ", labels)
     return(list(row(term[["id"]], term_label, term[["aliases"]], state,
-      stats::setNames(unname(palette[present]), keys[present]), legend_labels, members = labels)))
+      stats::setNames(unname(palette[present]), keys[present]), legend_labels, members = if (!is_bias) labels)))
   }
 
   if (identical(component_view, "individual")) {
@@ -538,9 +539,9 @@ plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
     }
     palette <- stats::setNames(palette, keys)
     legend_labels <- stats::setNames(rep(NA_character_, length(keys)), keys)
+    member_labels <- if (is_bias) members else paste0(term_label, ": ", members)
     return(lapply(seq_along(members), function(i) {
-      row(member_ids[[i]], paste0(term_label, ": ", members[[i]]),
-          c(member_aliases[[i]], paste0(term_label, ": ", members[[i]])),
+      row(member_ids[[i]], member_labels[[i]], c(member_aliases[[i]], member_labels[[i]]),
           ifelse(indicator == i, keys[[i]], "excluded"),
           palette[i], legend_labels[i])
     }))

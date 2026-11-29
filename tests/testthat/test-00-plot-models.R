@@ -150,8 +150,8 @@ test_that("component types group fitted priors independently of predictor rows",
                    c("mu", "mu_g", paste0("bias{", c("None", names(priors)), "}")))
   expect_identical(unique(individual$cells$label[individual$cells$row == "mu_g"]), "Group")
   expect_identical(unique(individual$cells$group[individual$cells$row == "mu_g"]), "Location")
-  expected <- c(None = "Excluded", A = "Publication Bias: Selection models", B = "Publication Bias: Selection models",
-                C = "Publication Bias: PET/PEESE", D = "Publication Bias: PET/PEESE")
+  expected <- c(None = "Excluded", A = "Selection models", B = "Selection models",
+                C = "PET/PEESE", D = "PET/PEESE")
   bias <- cells[cells$row == "bias", ]
   for (prior in names(expected)) {
     active <- subset(individual$cells, row == paste0("bias{", prior, "}") & state != "excluded")
@@ -161,8 +161,8 @@ test_that("component types group fitted priors independently of predictor rows",
                      expected[[prior]])
   }
   colors <- stats::setNames(type$colors, type$state_labels)
-  expect_identical(colors[["Publication Bias: Selection models"]], "orange")
-  expect_identical(colors[["Publication Bias: PET/PEESE"]], "green")
+  expect_identical(colors[["Selection models"]], "orange")
+  expect_identical(colors[["PET/PEESE"]], "green")
   expect_identical(type$probabilities, original$probabilities)
   expect_identical(individual$probabilities, original$probabilities)
   level <- .plot_models_data(fit, "g[b]", predictor_view = "terms", component_view = "individual")
@@ -256,17 +256,17 @@ test_that("bias palette keys identify one purpose even when member names collide
   binary <- c(bias = "darkgreen", no_bias = "gray80")
   data <- .plot_models_data(fit, "bias", component_view = "individual", col_bias = binary)
   colors <- stats::setNames(data[["colors"]], unique(data$cells$label))
-  expect_identical(colors[["Publication Bias: bias"]], "gray80")
-  expect_identical(colors[["Publication Bias: no_bias"]], "darkgreen")
+  expect_identical(colors[["bias"]], "gray80")
+  expect_identical(colors[["no_bias"]], "darkgreen")
 
   data <- .plot_models_data(fit, "bias", component_view = "individual",
     col_bias = c(binary, "bias[bias]" = "black", "bias[no_bias]" = "skyblue",
                  "bias[PET]" = "tomato"))
   colors <- stats::setNames(data[["colors"]], unique(data$cells$label))
-  expect_identical(colors[["Publication Bias: bias"]], "black")
-  expect_identical(colors[["Publication Bias: no_bias"]], "skyblue")
-  expect_identical(colors[["Publication Bias: PET"]], "tomato")
-  expect_identical(colors[["Publication Bias: bias[PET]"]], "darkgreen")
+  expect_identical(colors[["bias"]], "black")
+  expect_identical(colors[["no_bias"]], "skyblue")
+  expect_identical(colors[["PET"]], "tomato")
+  expect_identical(colors[["bias[PET]"]], "darkgreen")
 })
 
 
@@ -281,11 +281,11 @@ test_that("color keys validate against plotted components and mixture legends tr
                "'col_bias' requires a displayed publication-bias row")
   category <- .plot_models_data(fit, "bias", labels = c(bias = "Bias mechanism"),
                                 component_view = "type")
-  expect_identical(unname(category[["state_labels"]]),
-                   "Bias mechanism: PET/PEESE")
+  expect_identical(unique(category$cells$label), "Bias mechanism")
+  expect_identical(unname(category[["state_labels"]]), "PET/PEESE")
   member <- .plot_models_data(fit, "bias", labels = c("bias[PET]" = "PET fitted"),
                               component_view = "individual")
-  expect_identical(unique(member$cells$label), c("Publication Bias: None", "PET fitted"))
+  expect_identical(unique(member$cells$label), c("None", "PET fitted"))
   expect_true(all(is.na(member$state_labels)))
   expect_identical(unname(member$colors[1L]), "#FFFFFF")
 })
