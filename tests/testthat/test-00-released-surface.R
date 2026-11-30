@@ -774,7 +774,8 @@ test_that("the default draws of random-formula brma.mv() fits are the parameters
   expect_identical(colnames(as_draws_matrix(two)), c("mu_intercept", shown))
   expect_setequal(
     setdiff(colnames(as_draws_matrix(two, include_auxiliary = TRUE)), colnames(as_draws_matrix(two))),
-    c("study: tau", "study: tau2", "tau2_total", "observation: tau", "observation: tau2")
+    c("study: tau", "study: tau2", "tau2_total", "observation: tau", "observation: tau2",
+      paste0("mu__xREx__study_xRE_Zx[", seq_len(4L), ",1]"))
   )
 })
 

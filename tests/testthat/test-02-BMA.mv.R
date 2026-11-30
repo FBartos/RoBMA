@@ -80,8 +80,12 @@ test_that("BMA.mv summary reports exact random-component inclusion states", {
     catalog[["quantities"]][["canonical_name"]],
     fixed = TRUE
   )))
-  expect_null(attr(out[["estimates_random"]], "footnotes"))
-  expect_null(attr(out[["estimates_random_conditional"]], "footnotes"))
+  active <- rowSums(samples[, gate_names, drop = FALSE]) > 0
+  shares <- paste0("tau2_prop(", names(gate_names), ")")
+  notes <- stats::setNames(paste0(shares, ": summarized over ", sum(active), " of ",
+    length(active), " draws where the variance share is defined, i.e. an allocation component is active."), shares)
+  expect_identical(attr(out[["estimates_random"]], "footnotes"), notes)
+  expect_identical(attr(out[["estimates_random_conditional"]], "footnotes"), notes)
 
   expected_parameters <- c(
     "tau_total",
