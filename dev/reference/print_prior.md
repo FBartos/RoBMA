@@ -19,7 +19,8 @@ print_prior(
   parameter_mods,
   parameter_scale,
   component = "auto",
-  ...
+  ...,
+  standardized_coefficients = TRUE
 )
 ```
 
@@ -82,13 +83,34 @@ print_prior(
   `parameter_mods` or `parameter_scale` selection with another
   `component` stops with an error of class `RoBMA_component_mismatch`.
 
+- standardized_coefficients:
+
+  named argument selecting whether to print priors on the fitted
+  predictor scale (default). Use `FALSE` for original-scale priors of
+  fitted random-effect quantities or formula coefficients. A transformed
+  scalar coefficient returns the same induced prior density as
+  [`plot_prior()`](https://fbartos.github.io/RoBMA/dev/reference/plot_prior.md),
+  including for prior-only objects. The printout gives its
+  transformation and fitted source priors when these are scalar. For
+  state-dependent transforms and other projections it reports point
+  masses and representative values of the continuous density on the
+  plotting grid. A projected whole-factor term returns its marginal laws
+  in a list named by the factor cells, on either predictor scale. A
+  symmetric term whose declared prior already represents every cell on
+  the requested scale returns that prior. A mixed-contrast term on
+  unchanged units can have several coefficients. This list is retained
+  under the term name in a multi-parameter request. When a
+  random-coefficient block uses a scaled predictor, select individual
+  random-effect quantities for original-scale priors. `"random"` prints
+  the fitted specification.
+
 ## Value
 
-`print_prior` invisibly returns the selected prior distribution (for a
-random-effect quantity that is not one declared prior, its prior
-density, a BayesTools `prior_linear_density`). If multiple parameters
-are requested, a named list of prior distributions is returned
-invisibly.
+`print_prior` invisibly returns the selected prior distribution or its
+induced density (a BayesTools `prior_linear_density`). A projected
+whole-factor term returns a named list of level densities. If multiple
+parameters are requested, a named list of prior distributions is
+returned invisibly.
 
 ## See also
 

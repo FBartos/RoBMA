@@ -65,7 +65,8 @@ dfbetas(
 - parameter:
 
   optional semantic random-effect quantity. When omitted with
-  `component = "random"`, all available random quantities are returned.
+  `component = "random"`, the bulk result omits allocation variance
+  shares with undefined draws and lists them in its note.
 
 - ...:
 
@@ -110,11 +111,15 @@ not independent-study deletion. A requested random-effect correlation
 must be defined in every posterior draw. If either SD is zero in some
 draws, the complete influence request is unavailable; explicitly select
 an everywhere-defined quantity with `component = "random"` and
-`parameter` instead. For `type = "bias"`, fixed identification
-parameters (e.g., the reference \\\omega = 1\\ interval) can have zero
-LOO posterior standard deviation. These parameters are retained in the
-output, but their DFBETAS values are reported as `NaN` because the
-standardized diagnostic is undefined.
+`parameter` instead. An explicitly selected allocation variance share
+must also be defined in every draw. A between-block share is undefined
+when no component is active, and a within-block share is undefined at
+zero block variance. A partial or empty share raises
+`RoBMA_influence_undefined_quantity` with the defined draw count. For
+`type = "bias"`, fixed identification parameters (e.g., the reference
+\\\omega = 1\\ interval) can have zero LOO posterior standard deviation.
+These parameters are retained in the output, but their DFBETAS values
+are reported as `NaN` because the standardized diagnostic is undefined.
 
 Note: This function requires that LOO-CV has been computed for the model
 using

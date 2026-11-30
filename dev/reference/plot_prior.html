@@ -11,7 +11,7 @@ This is especially useful for objects created with only_priors = TRUE."><meta na
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">4.1.1.9024</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">4.1.1.9027</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -144,8 +144,8 @@ adjusted effect in meta-regression models.</p></dd>
 
 
 <dt id="arg-standardized-coefficients">standardized_coefficients<a class="anchor" aria-label="anchor" href="#arg-standardized-coefficients"></a></dt>
-<dd><p>whether to plot moderator and scale-regression
-priors on the standardized predictor scale. Defaults to <code>TRUE</code>, which
+<dd><p>whether to plot moderator, scale-regression,
+and random-effect priors on the fitted predictor scale. Defaults to <code>TRUE</code>, which
 shows the priors as specified. Set to <code>FALSE</code> to transform them to the
 original predictor scale when continuous predictors were standardized (see
 Details for terms without an original-scale prior).</p></dd>
@@ -217,7 +217,11 @@ stop. A quantity without a prior density stops with the classes
 original predictor scale of these laws. Objects created with
 <code>only_priors = TRUE</code> have no fitted random-effect quantities; print
 their random-effect priors with
-<code>print_prior(x, parameter = "random")</code>.</p>
+<code>print_prior(x, parameter = "random")</code>.
+For mean-variance allocations the <code>tau2_prop(j)</code> prior is the
+fitted coefficient's variance fraction conditional on positive block
+variance. The <code>tau2_mult(j)</code> and <code>tau_mult(j)</code> selectors retain
+their unconditional multiplier priors.</p>
 <p>Inconsistent random-allocation parent metadata stop with
 <code>RoBMA_random_prior_derivation_error</code>; cycles additionally carry
 <code>RoBMA_random_allocation_cycle</code>, and unknown parents carry
@@ -226,6 +230,12 @@ supported depth of 16 allocations carries
 <code>RoBMA_random_allocation_depth_unavailable</code>. The condition retains
 its <code>reason</code> and visited <code>allocation_chain</code>. Other source errors
 propagate with their original classes and causes.</p>
+<p>For an interaction containing a mean-difference or orthonormal factor,
+the fitted contrast design determines the level effects in the standalone
+plot and in <code><a href="plot.brma.html">plot.brma()</a></code>. A structural reference cell in a crossed
+treatment factor has a point mass at zero. A one-coordinate term keeps
+each level's marginal law after centering and scaling. On unchanged
+predictor units, mixed-contrast terms can have several coordinates.</p>
 <p>A term with several fitted coordinates (a factor with three or more levels
 or with independent contrasts, and the interactions of such a factor) has
 an original-scale prior only when the standardization of continuous

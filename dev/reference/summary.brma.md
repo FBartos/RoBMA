@@ -111,11 +111,13 @@ identify their targeted random-effect heterogeneity (`tau`), total
 heterogeneity (`tau_total`), or mean-variance allocation scale
 (`tau_common`). The baseline corresponds to zero non-intercept design
 columns under the fitted contrasts and the requested predictor
-standardization. The random table reports the quantities aligned with
-prior specification; use
+standardization. The random table reports variance shares for
+intercept/slope allocations and variance multipliers for index-level or
+independent factor-cell SDs. Use
 [`summary_heterogeneity()`](https://fbartos.github.io/RoBMA/dev/reference/summary_heterogeneity.md)
-for aggregate variances and the complete family of deterministic
-allocation transforms. This reporting rule is the same for
+for aggregate variances, component SDs and variances, and the
+corresponding detailed allocation table. This reporting rule is the same
+for
 [`brma.mv()`](https://fbartos.github.io/RoBMA/dev/reference/brma.mv.md)
 and
 [`BMA.mv()`](https://fbartos.github.io/RoBMA/dev/reference/BMA.mv.md):

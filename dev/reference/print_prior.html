@@ -13,7 +13,7 @@ from the internal $priors list."><meta name="robots" content="noindex"></head><b
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">4.1.1.9024</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">4.1.1.9027</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -89,7 +89,8 @@ from the internal <code>$priors</code> list.</p>
 <span>  <span class="va">parameter_mods</span>,</span>
 <span>  <span class="va">parameter_scale</span>,</span>
 <span>  component <span class="op">=</span> <span class="st">"auto"</span>,</span>
-<span>  <span class="va">...</span></span>
+<span>  <span class="va">...</span>,</span>
+<span>  standardized_coefficients <span class="op">=</span> <span class="cn">TRUE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -153,12 +154,31 @@ terms used in multiple prior components. A <code>parameter_mods</code> or
 <code>parameter_scale</code> selection with another <code>component</code> stops with
 an error of class <code>RoBMA_component_mismatch</code>.</p></dd>
 
+
+<dt id="arg-standardized-coefficients">standardized_coefficients<a class="anchor" aria-label="anchor" href="#arg-standardized-coefficients"></a></dt>
+<dd><p>named argument selecting whether to print priors on the fitted
+predictor scale (default). Use <code>FALSE</code> for original-scale priors
+of fitted random-effect quantities or formula coefficients. A transformed
+scalar coefficient returns the same induced prior density as <code><a href="plot_prior.html">plot_prior()</a></code>,
+including for prior-only objects. The printout gives its transformation and
+fitted source priors when these are scalar. For state-dependent transforms
+and other projections it reports point masses and representative values of
+the continuous density on the plotting grid. A projected whole-factor
+term returns its marginal laws in a list named by the factor cells, on
+either predictor scale. A symmetric term whose declared prior already
+represents every cell on the requested scale returns that prior. A
+mixed-contrast term on unchanged units can have several coefficients.
+This list is retained under the term name in a
+multi-parameter request. When a random-coefficient block uses a
+scaled predictor, select individual random-effect quantities for
+original-scale priors. <code>"random"</code> prints the fitted specification.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p><code>print_prior</code> invisibly returns the selected prior distribution
-(for a random-effect quantity that is not one declared prior, its prior
-density, a BayesTools <code>prior_linear_density</code>).
+or its induced density (a BayesTools <code>prior_linear_density</code>).
+A projected whole-factor term returns a named list of level densities.
 If multiple parameters are requested, a named list of prior distributions is
 returned invisibly.</p>
     </div>

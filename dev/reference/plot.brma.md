@@ -180,7 +180,10 @@ lines(
   they combine multiple gate and allocation coordinates. Their
   structural point masses are displayed separately from the continuous
   density; `tau2_prop(...)` is conditioned on positive realized total
-  heterogeneity. qCMDE/IWMDE are not available for non-known-`V`
+  heterogeneity. Within a mean-variance block, `tau2_prop(j)` is
+  computed over draws with positive block variance. If the simplex pair
+  is supported, qCMDE and IWMDE use that same set of draws. qCMDE/IWMDE
+  are not available for non-known-`V`
   [`brma.mv()`](https://fbartos.github.io/RoBMA/dev/reference/brma.mv.md)
   random-formula models,
   [`brma.mv()`](https://fbartos.github.io/RoBMA/dev/reference/brma.mv.md)

@@ -9,7 +9,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">4.1.1.9024</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">4.1.1.9027</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -248,6 +248,9 @@ In independently gated allocations, realized
 multiple gate and allocation coordinates. Their structural point masses are
 displayed separately from the continuous density; <code>tau2_prop(...)</code> is
 conditioned on positive realized total heterogeneity.
+Within a mean-variance block, <code>tau2_prop(j)</code> is computed over draws with
+positive block variance. If the simplex pair is supported, qCMDE and IWMDE
+use that same set of draws.
 qCMDE/IWMDE are not available for non-known-<code>V</code>
 <code><a href="brma.mv.html">brma.mv()</a></code> random-formula models, <code><a href="brma.mv.html">brma.mv()</a></code> models with
 component-specific scale formulas (a named <code>scale</code> list), or

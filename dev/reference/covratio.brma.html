@@ -11,7 +11,7 @@ when observation \(i\) is removed."><meta name="robots" content="noindex"></head
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">4.1.1.9024</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">4.1.1.9027</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -129,6 +129,11 @@ A requested random-effect correlation must be defined in every posterior
 draw. If either SD is zero in some draws, the complete influence request is
 unavailable; explicitly select an everywhere-defined quantity with
 <code>component = "random"</code> and <code>parameter</code> instead.
+An explicitly selected allocation variance share must also be defined
+in every draw. A between-block share is undefined when no component
+is active, and a within-block share is undefined at zero block variance.
+A partial or empty share raises
+<code>RoBMA_influence_undefined_quantity</code> with the defined draw count.
 Parameters with zero posterior variance are excluded from the covariance
 determinant and reported in a printed note when available. Ordered terms
 retain their fitted totals and omit one share per metadata-declared Dirichlet

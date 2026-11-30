@@ -112,16 +112,14 @@ block cannot represent on the original predictor scale (for example the
 intercept SD, variance and correlations of a block with factor-specific
 slopes of a standardized predictor) is `NA`, with a row note, in the row
 that shows it. This table shows the SDs, variances and correlations, so
-all of them can be `NA` here;
-[`summary.brma`](https://fbartos.github.io/RoBMA/dev/reference/summary.brma.md)
-shows the correlations and the fitted-scale multipliers, so only its
-correlation rows can be `NA`. Public random-effect correlations (`rho`)
-are included in their component's table, including homogeneous
-structures such as [`ar()`](https://rdrr.io/r/stats/ar.html), `cs()`,
-and `car()`. A variance-additive total across multiple components has no
-single correlation parameter and reports only its total SD and variance.
-When a known group covariance \\R\\ is supplied, `tau` is the fitted
-base multiplier of that covariance kernel. It need not equal every row's
+all of them can be `NA` here. The allocation quantities use the fitted
+design. Public random-effect correlations (`rho`) are included in their
+component's table, including homogeneous structures such as
+[`ar()`](https://rdrr.io/r/stats/ar.html), `cs()`, and `car()`. A
+variance-additive total across multiple components has no single
+correlation parameter and reports only its total SD and variance. When a
+known group covariance \\R\\ is supplied, `tau` is the fitted base
+multiplier of that covariance kernel. It need not equal every row's
 marginal standard deviation when \\\mathrm{diag}(R)\\ is not one.
 Row-specific marginal standard deviations remain available from
 `predict(type = "terms.scale")` and in covariance-based prediction and
@@ -146,13 +144,21 @@ total variance. For nested formulas such as
 `random = ~ 1 | study / esid`, this table is displayed under the
 user-facing path `"study/esid"`. For heterogeneous structured random
 effects, such as `random = ~ har(time | study)`, the allocation table
-reports the exhaustive semantic allocation family: aggregate SD and
-variance, level-specific component SDs and variances, correlations, SD
-multipliers, and variance multipliers. For row-shaped scale sources,
-absolute level SDs and variances use the observed rows assigned to each
-level; their aggregate uses the observed-source RMS. A redundant block
-owner is omitted for a bare formula or unnamed one-entry list and
-retained for explicitly named one-entry lists and multiple components.
+reports the aggregate SD and variance, level-specific SDs and variances,
+correlations, SD multipliers and variance multipliers. This also applies
+to level-specific SDs of an independent factor in a US or DIAG block.
+For a random-intercept and slope allocation the table instead displays
+the coefficient variance shares `tau2_prop(...)` on the fitted
+random-coefficient basis, conditional on positive block variance. A row
+note gives the number of defined draws when some shares are missing. For
+row-shaped scale sources, absolute level SDs and variances use the
+observed rows assigned to each level; their aggregate uses the
+observed-source RMS. When a row-specific SD source has no declaration of
+strict positivity and the default display requests shares, the table
+reports the available quantities with a footnote explaining their
+omission. A redundant block owner is omitted for a bare formula or
+unnamed one-entry list and retained for explicitly named one-entry lists
+and multiple components.
 
 ## References
 
