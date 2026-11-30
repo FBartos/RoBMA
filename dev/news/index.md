@@ -1,5 +1,185 @@
 # Changelog
 
+## version 5.0.0
+
+### Breaking changes
+
+- RoBMA requires JAGS 5.0.0 or later and fits models through the direct
+  rjags backend in BayesTools. Thanks to [Martyn
+  Plummer](https://github.com/FBartos/RoBMA/pull/80) for the original
+  JAGS 5 C++ API patch and to [Matt
+  Denwood](https://github.com/FBartos/RoBMA/pull/119) for the rjags
+  compiler-flag and module-loading patch. Both contributions were
+  incorporated into the JAGS 5 migration.
+- The JAGS module reports an error when asked to simulate from an
+  observed-only likelihood
+- Gaussian models check retained effects and sampling uncertainties
+  against measure-specific limits, including both `vi` and `sei` when
+  supplied
+- [`hypothesis()`](https://fbartos.github.io/RoBMA/dev/reference/hypothesis.md)
+  replaces `columns` with `include_densities`, `include_probabilities`,
+  and `include_method`; the `prior` and `posterior` columns are replaced
+  by point densities and region probabilities, and table labels keep the
+  notation of the hypothesis, with a constant on the right of a single
+  relation
+- hypotheses passed to
+  [`hypothesis()`](https://fbartos.github.io/RoBMA/dev/reference/hypothesis.md)
+  cannot contain `#` comments
+- fits saved with RoBMA 4.1.1 and BayesTools 0.4.0 require refitting
+  before using catalogue-based summaries or extending the fit
+- [`set_autofit_control()`](https://fbartos.github.io/RoBMA/dev/reference/RoBMA_control.md)
+  drops `allow_not_assessable`;
+  [`set_convergence_checks()`](https://fbartos.github.io/RoBMA/dev/reference/RoBMA_control.md)
+  keeps it; [`update()`](https://rdrr.io/r/stats/update.html) and the
+  fitting functions refuse unnamed, repeated and unknown elements of
+  `autofit_control` and `convergence_checks`
+- `adapt` and `burnin` are counted at the fit’s thinning like `sample`,
+  so fits with `thin` above 1 run `thin` times as many warm-up
+  iterations and their draws can differ from earlier versions
+- [`predict()`](https://rdrr.io/r/stats/predict.html) adjusts for
+  publication bias by default (`bias_adjusted = TRUE`); pass
+  `bias_adjusted = FALSE` for the previous predictions
+- [`RoBMA()`](https://fbartos.github.io/RoBMA/dev/reference/RoBMA.md),
+  [`bPET()`](https://fbartos.github.io/RoBMA/dev/reference/bPET.md),
+  [`bPEESE()`](https://fbartos.github.io/RoBMA/dev/reference/bPEESE.md)
+  and
+  [`bselmodel()`](https://fbartos.github.io/RoBMA/dev/reference/bselmodel.md)
+  take the new `bias_exempt` as their 9th argument (formerly `data`) and
+  their `.mv` forms as their 7th (formerly `R`), so the later arguments
+  must be named, and the abbreviation `b` no longer matches `burnin`
+
+### Features
+
+- Random-intercept and slope allocations report `tau2_prop` for positive
+  block variance; level-specific SD allocations report multipliers
+- [`print_prior()`](https://fbartos.github.io/RoBMA/dev/reference/print_prior.md)
+  accepts `standardized_coefficients` for selecting the predictor scale
+  of coefficient and random-effect priors
+- [`plot_models()`](https://fbartos.github.io/RoBMA/dev/reference/plot_models.md)
+  displays posterior probabilities of individual models with independent
+  displays for predictors and model components
+- [`summary_models()`](https://fbartos.github.io/RoBMA/dev/reference/summary_models.md)
+  includes model weights for ordered factor total gates and
+  heterogeneity allocation mixtures
+- [`plot()`](https://rdrr.io/r/graphics/plot.default.html) and
+  [`lines()`](https://rdrr.io/r/graphics/lines.html) select factor
+  posterior levels by name, and
+  [`plot()`](https://rdrr.io/r/graphics/plot.default.html) can draw each
+  selected level separately
+- [`hypothesis()`](https://fbartos.github.io/RoBMA/dev/reference/hypothesis.md)
+  supports interval and unconstrained comparisons and can report prior
+  and posterior densities, region probabilities, and the Bayes factor
+  method
+- moderator and scale regressions accept ridge, lasso, and horseshoe
+  priors through
+  [`prior_regularized()`](https://fbartos.github.io/RoBMA/dev/reference/prior_regularized.md),
+  with joint shrinkage for centered factors
+- [`plot_diagnostic()`](https://fbartos.github.io/RoBMA/dev/reference/plot_diagnostic.md)
+  and
+  [`plot_diagnostic_trace()`](https://fbartos.github.io/RoBMA/dev/reference/plot_diagnostic.md)
+  gain `statistic` and `batch_size` to trace batched inclusion
+  probabilities, mixture-component probabilities, and switching rates
+- `bias_exempt` lets individual outcomes bypass publication-bias
+  adjustment in selection, PET, PEESE, and model-averaged fits
+- [`update()`](https://rdrr.io/r/stats/update.html) gains `adapt` to set
+  the adaptation of one extension
+- [`set_autofit_control()`](https://fbartos.github.io/RoBMA/dev/reference/RoBMA_control.md)
+  gains `burnin_max_Rhat`, `burnin_extend` and `burnin_max_extend` for
+  the check that the chains agree at the end of burn-in
+- Eligible independent selection and one-moderator Gaussian ensembles
+  use joint updates by default, with automatic Gaussian updates limited
+  to 800 estimates. `sampler.joint = "bias"` also supports additive
+  selection meta-regressions.
+- `sampler.nested.weights` shares weights of nested selection models (on
+  by default) and `sampler.probabilities` records conditional indicator
+  probabilities
+
+### Changes
+
+- model-averaging fits follow the package-wide `silent` option and show
+  JAGS progress by default
+- [`log_lik()`](https://fbartos.github.io/RoBMA/dev/reference/log_lik.md),
+  [`add_loo()`](https://fbartos.github.io/RoBMA/dev/reference/add_loo.brma.md)
+  and
+  [`add_waic()`](https://fbartos.github.io/RoBMA/dev/reference/add_waic.brma.md)
+  of binomial GLMMs stop with an explanation when the base-rate
+  quadrature grid cannot represent an extreme beta base-rate prior
+- selection models with heterogeneity and model-averaged fits with
+  publication-bias mixtures use faster samplers; draws differ from
+  earlier versions (options `sampler.gates`, `sampler.blocks`)
+- model-averaged fits with multilevel or clustered estimates, and fits
+  with moderator inclusion indicators, update their location terms,
+  publication-bias indicator and heterogeneity with the location block
+  sampler; draws differ from earlier versions (option `sampler.joint`)
+- the corrected selection samplers and the location block sampler stop
+  the fit with a classed error and an explanation when, at a chain’s
+  state, estimates lie too far from the values the model gives them for
+  the likelihood to be computed accurately
+- selection models with dependent estimates, model-averaged fits
+  included, use the coarse-corrected selection sampler by default, also
+  for their jointly sampled parameter blocks; draws differ from earlier
+  versions
+- `selection.sampler` takes `"slice.coarse"`, `"slice"` (without the
+  coarse-corrected sampler) and `"jags.default"` (the samplers of RoBMA
+  4.1.1); `"coarse_corrected"` and `"default"` are deprecated
+- the corrected selection sampler switches to exact updates when its
+  acceptance over at least 50 proposals during adaptation is low, and a
+  fit warns when acceptance is low over at least 1,000 proposals (option
+  `selection.coarse_min_acceptance`, see
+  [`?selection_sampler_info`](https://fbartos.github.io/RoBMA/dev/reference/selection_sampler_info.md))
+- `selection_sampler_info(fit = )` reports a fit’s acceptance rates and
+  how many of its samplers fell back
+- [`set_autofit_control()`](https://fbartos.github.io/RoBMA/dev/reference/RoBMA_control.md)
+  defaults to `sample_extend = "auto"`, which sizes each extension from
+  the convergence diagnostics; `update(sample_extend = "auto")` sizes a
+  manual extension the same way
+- automatic fitting stops once every diagnostic that can be assessed
+  meets its criterion instead of extending until `max_time` or
+  `max_extend` for parameters whose diagnostics cannot be assessed
+
+### Fixes
+
+- Random-effect prior plots and hypothesis tests use the requested
+  predictor scale throughout
+- Original-scale prior plots and printouts use the same factor-level
+  effects as posterior overlays
+- Random-effect trace diagnostics recognize mixture indicators on
+  ordered SD totals
+- JASP fits retain the requested draws per chain and report selection
+  sampler acceptance across the full sampling run
+- GLMM log likelihoods, LOO and WAIC resolve sparse count cells more
+  accurately with gamma, lognormal and inverse-gamma nuisance priors
+- dense three-outcome product selection models can recover a rejected
+  normalizer using a bounded one-factor integral when the supplied
+  covariance admits it
+- GVIF handles large coefficient matrices, uses the estimated design for
+  fixed-zero intercepts and reports infinite inflation for terms with
+  demonstrated exact overlap
+- radial and Q-Q plots retain near-100% bands and identify
+  unrepresentable display ranges
+- selected-normal predictive moments retain rare selection bins whose
+  Gaussian probabilities underflow, including hard selection in a far
+  tail
+- predictive moments and residuals remain available when large finite
+  selection weights overflow the unnormalized moment sums
+- selected-normal log tails and LOO-PIT residuals preserve positive
+  probability immediately inside a selection cutoff
+- sampling-conditioned selection likelihoods report when a positive
+  integrated SD cannot resolve a selection cutoff
+- multivariate selection likelihoods, leave-one-out scores, and z-plot
+  densities use the correct selection weights at exact cutoffs;
+  recompute LOO estimates stored with such fits
+  ([`add_loo()`](https://fbartos.github.io/RoBMA/dev/reference/add_loo.brma.md))
+- extensions by [`update()`](https://rdrr.io/r/stats/update.html) and
+  parallel automatic fitting adapt for the fit’s `adapt` instead of 1000
+  iterations
+- the effective sample size of qCMDE densities no longer reflects
+  rounding noise in constant contributions
+- selection models with many estimates on one random effect are no
+  longer refused or slow on Apple silicon
+- the likelihood of clustered estimates is the same on builds that fuse
+  multiply-adds (such as GCC on Ubuntu 26.04) as elsewhere
+
 ## version 4.1.1
 
 CRAN release: 2026-11-08
