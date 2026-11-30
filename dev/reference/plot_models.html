@@ -11,7 +11,7 @@ its posterior probability. Rows describe the model's fitted components."><meta n
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">4.1.1.9027</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">4.1.1.9028</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -81,8 +81,8 @@ its posterior probability. Rows describe the model's fitted components.</p>
 <span>  <span class="va">x</span>,</span>
 <span>  parameter <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  component <span class="op">=</span> <span class="st">"auto"</span>,</span>
-<span>  factor_view <span class="op">=</span> <span class="st">"levels"</span>,</span>
-<span>  mixture_view <span class="op">=</span> <span class="st">"inclusion"</span>,</span>
+<span>  predictor_view <span class="op">=</span> <span class="st">"levels"</span>,</span>
+<span>  component_view <span class="op">=</span> <span class="st">"inclusion"</span>,</span>
 <span>  group_labels <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  labels <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  decreasing <span class="op">=</span> <span class="cn">TRUE</span>,</span>
@@ -123,19 +123,23 @@ Use qualified selectors such as <code>"mu_year"</code>, <code>"log_tau_year"</co
 <code>"location"</code>), <code>"scale"</code>, <code>"bias"</code>, or <code>"random"</code>.</p></dd>
 
 
-<dt id="arg-factor-view">factor_view<a class="anchor" aria-label="anchor" href="#arg-factor-view"></a></dt>
+<dt id="arg-predictor-view">predictor_view<a class="anchor" aria-label="anchor" href="#arg-predictor-view"></a></dt>
 <dd><p><code>"levels"</code> shows a row per fitted factor level and
 <code>"terms"</code> shows one neutral inclusion row per factor term. Supply a single
 setting or named overrides for individual terms. Unspecified terms use
 <code>"levels"</code>.</p></dd>
 
 
-<dt id="arg-mixture-view">mixture_view<a class="anchor" aria-label="anchor" href="#arg-mixture-view"></a></dt>
-<dd><p><code>"inclusion"</code> displays each member's declared null or
-alternative status. <code>"model"</code> shows one categorical row for the mixture.
-<code>"individual"</code> shows one row for each declared member, including null
-members. Supply a single setting or named overrides for individual terms.
-Unspecified terms use <code>"inclusion"</code>.</p></dd>
+<dt id="arg-component-view">component_view<a class="anchor" aria-label="anchor" href="#arg-component-view"></a></dt>
+<dd><p>display for main model components and random-effect
+gates. <code>"inclusion"</code> (default) displays inclusion and, for the effect,
+direction. <code>"type"</code> shows one row colored by the declared null or
+alternative hypothesis. For publication bias the types are no bias,
+selection models, and PET/PEESE. <code>"individual"</code> shows a row for each
+declared prior or gate state, including null choices. Supply one setting
+for all components or named overrides such as
+<code>c(effect = "individual", bias = "type")</code>. Predictor rows are controlled
+independently by <code>predictor_view</code>.</p></dd>
 
 
 <dt id="arg-group-labels">group_labels<a class="anchor" aria-label="anchor" href="#arg-group-labels"></a></dt>
@@ -146,7 +150,9 @@ Unspecified terms use <code>"inclusion"</code>.</p></dd>
 <dd><p>named character vector of row label overrides. Use stable
 selectors such as <code>"mu"</code>, <code>"mu_year"</code>, <code>"mu_delivery[online]"</code>, or
 <code>"bias[PET]"</code> (when the mixture member is named <code>PET</code>).
-Overrides also update the mixture labels in the legend.</p></dd>
+Publication-bias priors and types use their own names. For other components,
+renaming a type row also updates its legend labels. Individual prior rows
+carry their own labels and omit the corresponding legend entries.</p></dd>
 
 
 <dt id="arg-decreasing">decreasing<a class="anchor" aria-label="anchor" href="#arg-decreasing"></a></dt>
@@ -160,11 +166,11 @@ probability order.</p></dd>
 
 
 <dt id="arg-col-bias">col_bias<a class="anchor" aria-label="anchor" href="#arg-col-bias"></a></dt>
-<dd><p>named colors for <code>bias</code> and <code>no_bias</code> or for publication-bias
-mixture members, using their names from <code><a href="summary_models.html">summary_models()</a></code> or qualified member
-selectors of the form <code>"bias[PET]"</code>. Member-specific colors override
-bias and no-bias colors in categorical and individual views.
-Use qualified selectors for members named <code>bias</code> or <code>no_bias</code>.
+<dd><p>named colors for <code>bias</code> and <code>no_bias</code>. In the type view,
+no bias uses the excluded color by default. The keys <code>selection</code> and <code>pet_peese</code> override the general <code>bias</code> color for
+their families. In the individual view, override a prior's color with
+its name from <code><a href="summary_models.html">summary_models()</a></code> or a qualified selector such as
+<code>"bias[PET]"</code>. Qualify prior names that coincide with <code>bias</code> or <code>no_bias</code>.
 This argument requires a displayed publication-bias component.</p></dd>
 
 
@@ -173,7 +179,8 @@ This argument requires a displayed publication-bias component.</p></dd>
 
 
 <dt id="arg-legend-position">legend_position<a class="anchor" aria-label="anchor" href="#arg-legend-position"></a></dt>
-<dd><p>location of the legend, <code>"bottom"</code> or <code>"top"</code>.</p></dd>
+<dd><p>show the legend in one row at <code>"bottom"</code> or <code>"top"</code>,
+or in one column at <code>"left"</code> or <code>"right"</code>.</p></dd>
 
 
 <dt id="arg-plot-type">plot_type<a class="anchor" aria-label="anchor" href="#arg-plot-type"></a></dt>
@@ -193,9 +200,11 @@ and legend.</p>
 <code>summary_models(x, type = "individual")</code>. Choosing rows changes the
 displayed information while keeping the fitted models and their widths.
 Ungated coefficients can appear alongside the model components.
-Select the main components by <code>"mu"</code>, <code>"tau"</code>, <code>"bias"</code>, and <code>"rho"</code>
+Select the main components by <code>"effect"</code>, <code>"heterogeneity"</code>, <code>"bias"</code>, and
+<code>"heterogeneity_allocation"</code>
 for an available heterogeneity allocation mixture. Use qualified selectors
 for moderators with those names.</p>
+<p>Location predictor labels omit the <code>(mu)</code> prefix in fits without scale regression.</p>
 <p>Inclusion uses the null or alternative assignment of the active prior
 member, or the fitted inclusion gate. In the inclusion view, directional
 colors indicate the sign of the posterior median within that full model on
@@ -218,8 +227,8 @@ deviations from the equally weighted mean of the factor levels.</p>
     <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
 <span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="RoBMA.html">RoBMA</a></span><span class="op">(</span>yi <span class="op">=</span> <span class="va">d</span>, sei <span class="op">=</span> <span class="va">se</span>, data <span class="op">=</span> <span class="va">Bem2011</span>, measure <span class="op">=</span> <span class="st">"SMD"</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="va">p</span> <span class="op">&lt;-</span> <span class="fu">plot_models</span><span class="op">(</span><span class="va">fit</span>, parameter <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"mu"</span>, <span class="st">"bias"</span><span class="op">)</span>,</span></span>
-<span class="r-in"><span>                 mixture_view <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>bias <span class="op">=</span> <span class="st">"individual"</span><span class="op">)</span>, plot_type <span class="op">=</span> <span class="st">"ggplot"</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">p</span> <span class="op">&lt;-</span> <span class="fu">plot_models</span><span class="op">(</span><span class="va">fit</span>, parameter <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"effect"</span>, <span class="st">"bias"</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>                 component_view <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>effect <span class="op">=</span> <span class="st">"individual"</span>, bias <span class="op">=</span> <span class="st">"type"</span><span class="op">)</span>, plot_type <span class="op">=</span> <span class="st">"ggplot"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/attr.html" class="external-link">attr</a></span><span class="op">(</span><span class="va">p</span>, <span class="st">"n_rows"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">p</span></span></span>
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>

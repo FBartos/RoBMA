@@ -15,8 +15,8 @@ plot_models(
   x,
   parameter = NULL,
   component = "auto",
-  factor_view = "levels",
-  mixture_view = "inclusion",
+  predictor_view = "levels",
+  component_view = "inclusion",
   group_labels = FALSE,
   labels = NULL,
   decreasing = TRUE,
@@ -57,20 +57,24 @@ plot_models(
   component to select from: `"auto"`, `"mods"` (also `"location"`),
   `"scale"`, `"bias"`, or `"random"`.
 
-- factor_view:
+- predictor_view:
 
   `"levels"` shows a row per fitted factor level and `"terms"` shows one
   neutral inclusion row per factor term. Supply a single setting or
   named overrides for individual terms. Unspecified terms use
   `"levels"`.
 
-- mixture_view:
+- component_view:
 
-  `"inclusion"` displays each member's declared null or alternative
-  status. `"model"` shows one categorical row for the mixture.
-  `"individual"` shows one row for each declared member, including null
-  members. Supply a single setting or named overrides for individual
-  terms. Unspecified terms use `"inclusion"`.
+  display for main model components and random-effect gates.
+  `"inclusion"` (default) displays inclusion and, for the effect,
+  direction. `"type"` shows one row colored by the declared null or
+  alternative hypothesis. For publication bias the types are no bias,
+  selection models, and PET/PEESE. `"individual"` shows a row for each
+  declared prior or gate state, including null choices. Supply one
+  setting for all components or named overrides such as
+  `c(effect = "individual", bias = "type")`. Predictor rows are
+  controlled independently by `predictor_view`.
 
 - group_labels:
 
@@ -80,8 +84,10 @@ plot_models(
 
   named character vector of row label overrides. Use stable selectors
   such as `"mu"`, `"mu_year"`, `"mu_delivery[online]"`, or `"bias[PET]"`
-  (when the mixture member is named `PET`). Overrides also update the
-  mixture labels in the legend.
+  (when the mixture member is named `PET`). Publication-bias priors and
+  types use their own names. For other components, renaming a type row
+  also updates its legend labels. Individual prior rows carry their own
+  labels and omit the corresponding legend entries.
 
 - decreasing:
 
@@ -94,14 +100,14 @@ plot_models(
 
 - col_bias:
 
-  named colors for `bias` and `no_bias` or for publication-bias mixture
-  members, using their names from
+  named colors for `bias` and `no_bias`. In the type view, no bias uses
+  the excluded color by default. The keys `selection` and `pet_peese`
+  override the general `bias` color for their families. In the
+  individual view, override a prior's color with its name from
   [`summary_models()`](https://fbartos.github.io/RoBMA/dev/reference/summary_models.md)
-  or qualified member selectors of the form `"bias[PET]"`.
-  Member-specific colors override bias and no-bias colors in categorical
-  and individual views. Use qualified selectors for members named `bias`
-  or `no_bias`. This argument requires a displayed publication-bias
-  component.
+  or a qualified selector such as `"bias[PET]"`. Qualify prior names
+  that coincide with `bias` or `no_bias`. This argument requires a
+  displayed publication-bias component.
 
 - legend:
 
@@ -109,7 +115,8 @@ plot_models(
 
 - legend_position:
 
-  location of the legend, `"bottom"` or `"top"`.
+  show the legend in one row at `"bottom"` or `"top"`, or in one column
+  at `"left"` or `"right"`.
 
 - plot_type:
 
@@ -128,9 +135,12 @@ The column widths come from the same joint indicator draws as
 `summary_models(x, type = "individual")`. Choosing rows changes the
 displayed information while keeping the fitted models and their widths.
 Ungated coefficients can appear alongside the model components. Select
-the main components by `"mu"`, `"tau"`, `"bias"`, and `"rho"` for an
-available heterogeneity allocation mixture. Use qualified selectors for
-moderators with those names.
+the main components by `"effect"`, `"heterogeneity"`, `"bias"`, and
+`"heterogeneity_allocation"` for an available heterogeneity allocation
+mixture. Use qualified selectors for moderators with those names.
+
+Location predictor labels omit the `(mu)` prefix in fits without scale
+regression.
 
 Inclusion uses the null or alternative assignment of the active prior
 member, or the fitted inclusion gate. In the inclusion view, directional
@@ -155,8 +165,8 @@ equally weighted mean of the factor levels.
 ``` r
 if (FALSE) { # \dontrun{
 fit <- RoBMA(yi = d, sei = se, data = Bem2011, measure = "SMD", seed = 1)
-p <- plot_models(fit, parameter = c("mu", "bias"),
-                 mixture_view = c(bias = "individual"), plot_type = "ggplot")
+p <- plot_models(fit, parameter = c("effect", "bias"),
+                 component_view = c(effect = "individual", bias = "type"), plot_type = "ggplot")
 attr(p, "n_rows")
 p
 } # }
