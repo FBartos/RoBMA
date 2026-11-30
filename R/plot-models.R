@@ -16,32 +16,39 @@
 #'   `"mu_delivery[online]"` to disambiguate terms or levels.
 #' @param component component to select from: `"auto"`, `"mods"` (also
 #'   `"location"`), `"scale"`, `"bias"`, or `"random"`.
-#' @param factor_view `"levels"` shows a row per fitted factor level and
+#' @param predictor_view `"levels"` shows a row per fitted factor level and
 #'   `"terms"` shows one neutral inclusion row per factor term. Supply a single
 #'   setting or named overrides for individual terms. Unspecified terms use
 #'   `"levels"`.
-#' @param mixture_view `"inclusion"` displays each member's declared null or
-#'   alternative status. `"model"` shows one categorical row for the mixture.
-#'   `"individual"` shows one row for each declared member, including null
-#'   members. Supply a single setting or named overrides for individual terms.
-#'   Unspecified terms use `"inclusion"`.
+#' @param component_view display for main model components and random-effect
+#'   gates. `"inclusion"` (default) displays inclusion and, for the effect,
+#'   direction. `"type"` shows one row colored by the declared null or
+#'   alternative hypothesis. For publication bias the types are no bias,
+#'   selection models, and PET/PEESE. `"individual"` shows a row for each
+#'   declared prior or gate state, including null choices. Supply one setting
+#'   for all components or named overrides such as
+#'   `c(effect = "individual", bias = "type")`. Predictor rows are controlled
+#'   independently by `predictor_view`.
 #' @param group_labels whether to display group headings beside the rows.
 #' @param labels named character vector of row label overrides. Use stable
 #'   selectors such as `"mu"`, `"mu_year"`, `"mu_delivery[online]"`, or
 #'   `"bias[PET]"` (when the mixture member is named `PET`).
-#'   Overrides also update the mixture labels in the legend.
+#'   Publication-bias priors and types use their own names. For other components,
+#'   renaming a type row also updates its legend labels. Individual prior rows
+#'   carry their own labels and omit the corresponding legend entries.
 #' @param decreasing whether to draw models in decreasing posterior
 #'   probability order.
 #' @param col named colors for `positive`, `negative`, `included`, and
 #'   `excluded`. Defaults are blue, red, black, and white, respectively.
-#' @param col_bias named colors for `bias` and `no_bias` or for publication-bias
-#'   mixture members, using their names from [summary_models()] or qualified member
-#'   selectors of the form `"bias[PET]"`. Member-specific colors override
-#'   bias and no-bias colors in categorical and individual views.
-#'   Use qualified selectors for members named `bias` or `no_bias`.
+#' @param col_bias named colors for `bias` and `no_bias`. In the type view,
+#'   no bias uses the excluded color by default. The keys `selection` and `pet_peese` override the general `bias` color for
+#'   their families. In the individual view, override a prior's color with
+#'   its name from [summary_models()] or a qualified selector such as
+#'   `"bias[PET]"`. Qualify prior names that coincide with `bias` or `no_bias`.
 #'   This argument requires a displayed publication-bias component.
 #' @param legend whether to show the color legend.
-#' @param legend_position location of the legend, `"bottom"` or `"top"`.
+#' @param legend_position show the legend in one row at `"bottom"` or `"top"`,
+#'   or in one column at `"left"` or `"right"`.
 #' @param plot_type `"base"` for base graphics or `"ggplot"` for ggplot2.
 #'
 #' @details
@@ -49,9 +56,12 @@
 #' `summary_models(x, type = "individual")`. Choosing rows changes the
 #' displayed information while keeping the fitted models and their widths.
 #' Ungated coefficients can appear alongside the model components.
-#' Select the main components by `"mu"`, `"tau"`, `"bias"`, and `"rho"`
+#' Select the main components by `"effect"`, `"heterogeneity"`, `"bias"`, and
+#' `"heterogeneity_allocation"`
 #' for an available heterogeneity allocation mixture. Use qualified selectors
 #' for moderators with those names.
+#'
+#' Location predictor labels omit the `(mu)` prefix in fits without scale regression.
 #'
 #' Inclusion uses the null or alternative assignment of the active prior
 #' member, or the fitted inclusion gate. In the inclusion view, directional
@@ -74,8 +84,8 @@
 #' @examples
 #' \dontrun{
 #' fit <- RoBMA(yi = d, sei = se, data = Bem2011, measure = "SMD", seed = 1)
-#' p <- plot_models(fit, parameter = c("mu", "bias"),
-#'                  mixture_view = c(bias = "individual"), plot_type = "ggplot")
+#' p <- plot_models(fit, parameter = c("effect", "bias"),
+#'                  component_view = c(effect = "individual", bias = "type"), plot_type = "ggplot")
 #' attr(p, "n_rows")
 #' p
 #' }
@@ -98,7 +108,7 @@ plot_models.default <- function(x, ...) {
 #' @rdname plot_models
 #' @export
 plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
-                              factor_view = "levels", mixture_view = "inclusion",
+                              predictor_view = "levels", component_view = "inclusion",
                               group_labels = FALSE, labels = NULL, decreasing = TRUE,
                               col = NULL, col_bias = NULL, legend = FALSE,
                               legend_position = "bottom", plot_type = "base", ...) {
@@ -109,8 +119,8 @@ plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
     .plot_models_check_named(col, "col")
     .plot_models_check_keys(col, c("positive", "negative", "included", "excluded"), "col")
   }
-  data <- .plot_models_data(x, parameter, component, factor_view, mixture_view,
-                           group_labels, labels, col_bias)
+  data <- .plot_models_data(x, parameter, component, predictor_view, component_view,
+                           group_labels, labels, col_bias, col["excluded"])
   BayesTools::plot_model_probabilities(
     model_probabilities = data[["probabilities"]],
     cells               = data[["cells"]],
@@ -126,8 +136,8 @@ plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
 
 
 .plot_models_data <- function(x, parameter = NULL, component = "auto",
-                              factor_view = "levels", mixture_view = "inclusion",
-                              group_labels = FALSE, labels = NULL, col_bias = NULL) {
+                              predictor_view = "levels", component_view = "inclusion",
+                              group_labels = FALSE, labels = NULL, col_bias = NULL, excluded_col = NULL) {
 
   if (!.is_RoBMA(x) || is.null(x[["fit"]]) || length(x[["fit"]]) == 0L) {
     stop("'plot_models' requires a fitted model-averaged RoBMA object.", call. = FALSE)
@@ -146,17 +156,14 @@ plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
     stop("No model components are available for component = '", component, "'.",
          call. = FALSE)
   }
-  factor_view <- .plot_models_view(
-    factor_view, c("levels", "terms"), "factor_view",
+  predictor_view <- .plot_models_view(
+    predictor_view, c("levels", "terms"), "predictor_view",
     Filter(function(term) length(term[["levels"]]) > 0L, terms)
   )
-  mixture_view <- .plot_models_view(
-    mixture_view, c("inclusion", "model", "individual"), "mixture_view",
-    Filter(function(term) is.null(term[["info"]][["fixed"]]), terms)
+  component_view <- .plot_models_view(
+    component_view, c("inclusion", "type", "individual"), "component_view",
+    Filter(function(term) term[["group"]] == "Components" && is.null(term[["info"]][["fixed"]]), terms)
   )
-  for (owner in setdiff(names(terms), names(mixture_view))) {
-    mixture_view[[owner]] <- "inclusion"
-  }
 
   if (is.null(parameter)) {
     selected <- names(terms)
@@ -181,21 +188,26 @@ plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
       stop("'col_bias' requires a displayed publication-bias row.", call. = FALSE)
     }
     members <- terms[["bias"]][["info"]][["names"]]
-    allowed <- c("bias", "no_bias", members,
-      paste0("bias[", members, "]", recycle0 = TRUE),
-      paste0("bias{", members, "}", recycle0 = TRUE))
+    allowed <- c("bias", "no_bias")
+    if (identical(component_view[["bias"]], "type")) {
+      allowed <- c(allowed, "selection", "pet_peese")
+    } else if (identical(component_view[["bias"]], "individual")) {
+      allowed <- c(allowed, members, paste0("bias[", members, "]"),
+                   paste0("bias{", members, "}"))
+    }
     .plot_models_check_keys(col_bias, allowed, "col_bias")
   }
   groups <- vapply(terms[unique(owners)], `[[`, character(1), "group")
   draw_groups <- length(unique(groups)) > 1L && !group_labels
 
+  if (!length(excluded_col) || is.na(excluded_col)) excluded_col <- "#FFFFFF"
   posterior <- .get_posterior_samples(x[["fit"]])
   models    <- .plot_models_joint(components, posterior)
   rows <- lapply(seq_along(selected), function(i) {
     owner <- owners[[i]]
     .plot_models_rows(
-      terms[[owner]], selected[[i]], factor_view[[owner]],
-      mixture_view[[owner]], models, draw_groups, col_bias
+      terms[[owner]], selected[[i]], predictor_view[[owner]],
+      component_view[[owner]], models, draw_groups, col_bias, excluded_col
     )
   })
   rows <- unlist(rows, recursive = FALSE, use.names = FALSE)
@@ -220,10 +232,8 @@ plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
       id <- label_rows[[i]]
       row <- rows[[id]]
       row[["label"]] <- labels[[i]]
-      if (!is.null(row[["members"]])) {
+      if (length(row[["members"]])) {
         row[["state_labels"]][] <- paste0(row[["label"]], ": ", row[["members"]])
-      } else if (isTRUE(row[["individual"]])) {
-        row[["state_labels"]][] <- row[["label"]]
       }
       rows[[id]] <- row
     }
@@ -307,7 +317,7 @@ plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
     } else {
       entry[["term"]]
     }
-    term[["prefix"]] <- prefix
+    if (!is_location || .is_scale(x)) term[["prefix"]] <- prefix
     term[["keep_prefix"]] <- !is_location && length(scale_names) > 1L
     term[["group"]] <- if (is_location) "Location" else "Scale"
     term[["component"]] <- entry[["component"]]
@@ -457,8 +467,8 @@ plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
 }
 
 
-.plot_models_rows <- function(term, selected, factor_view, mixture_view,
-                              models, draw_groups, col_bias) {
+.plot_models_rows <- function(term, selected, predictor_view, component_view,
+                              models, draw_groups, col_bias, excluded_col) {
 
   info <- term[["info"]]
   indicator <- models[["indicators"]][[info[["component"]]]]
@@ -470,27 +480,53 @@ plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
   is_bias <- identical(term[["id"]], "bias")
   prefix <- if (draw_groups || isTRUE(term[["keep_prefix"]])) term[["prefix"]]
   row <- function(id, label, aliases, state, colors = NULL, state_labels = NULL,
-                  estimate = NULL, members = NULL, individual = FALSE) {
+                  estimate = NULL, members = NULL) {
     list(id = id, label = label, aliases = aliases, group = term[["group"]],
          state = state, colors = colors, state_labels = state_labels,
          estimate = estimate, parameter = info[["parameter"]],
-         members = members, individual = individual)
+         members = members)
   }
   term_label <- if (is.null(prefix)) term[["label"]] else paste0("(", prefix, ") ", term[["label"]])
   direct_level <- selected %in% names(term[["levels"]])
 
-  if (mixture_view != "inclusion") {
-    if (direct_level) {
-      stop("Select the whole term '", term[["id"]],
-           "' to display its mixture members.", call. = FALSE)
+  if (identical(component_view, "type")) {
+    types <- info[["hypothesis"]]
+    type_labels <- c(Null = "Null", Alternative = "Alternative")
+    if (is_bias) {
+      families <- c(none = "no_bias", selmodel = "selection", PET = "pet_peese", PEESE = "pet_peese")
+      types <- unname(families[vapply(info[["prior"]], .get_prior_bias_type, character(1))])
+      type_labels <- c(no_bias = "No bias", selection = "Selection models", pet_peese = "PET/PEESE")
     }
+    palette <- stats::setNames(grDevices::hcl.colors(length(type_labels), "Dark 3"), names(type_labels))
+    if (is_bias) {
+      if ("bias" %in% names(col_bias)) palette[c("selection", "pet_peese")] <- col_bias[["bias"]]
+      custom <- intersect(names(col_bias), names(type_labels))
+      palette[custom] <- col_bias[custom]
+    }
+    present <- intersect(names(type_labels), types)
+    keys <- stats::setNames(paste(term[["id"]], "type", present), present)
+    state <- unname(keys[types[indicator]])
+    if (is_bias && !"no_bias" %in% names(col_bias)) {
+      state[types[indicator] == "no_bias"] <- "excluded"
+      present <- setdiff(present, "no_bias")
+    }
+    labels <- unname(type_labels[present])
+    legend_labels <- stats::setNames(labels, keys[present])
+    if (!is_bias && length(labels)) legend_labels[] <- paste0(term_label, ": ", labels)
+    return(list(row(term[["id"]], term_label, term[["aliases"]], state,
+      stats::setNames(unname(palette[present]), keys[present]), legend_labels, members = if (!is_bias) labels)))
+  }
+
+  if (identical(component_view, "individual")) {
     members <- info[["names"]]
     keys <- paste0(term[["id"]], " mixture member ", seq_along(members))
     member_ids <- paste0(term[["id"]], "{", members, "}")
     member_aliases <- paste0(term[["id"]], "[", members, "]")
     palette <- grDevices::hcl.colors(length(members), "Dark 3")
     if (is_bias) {
-      types <- ifelse(info[["hypothesis"]] == "Null", "no_bias", "bias")
+      no_bias <- vapply(info[["prior"]], BayesTools::is.prior.none, logical(1))
+      types <- ifelse(no_bias, "no_bias", "bias")
+      palette[no_bias] <- excluded_col
       replace <- types %in% names(col_bias)
       palette[replace] <- col_bias[types[replace]]
       qualified <- c(member_aliases, member_ids)
@@ -502,16 +538,12 @@ plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
       }
     }
     palette <- stats::setNames(palette, keys)
-    legend_labels <- stats::setNames(paste0(term_label, ": ", members), keys)
-    if (mixture_view == "model") {
-      return(list(row(term[["id"]], term_label, term[["aliases"]],
-                      keys[indicator], palette, legend_labels, members = members)))
-    }
+    legend_labels <- stats::setNames(rep(NA_character_, length(keys)), keys)
+    member_labels <- if (is_bias) members else paste0(term_label, ": ", members)
     return(lapply(seq_along(members), function(i) {
-      row(member_ids[[i]], paste0(term_label, ": ", members[[i]]),
-          c(member_aliases[[i]], paste0(term_label, ": ", members[[i]])),
+      row(member_ids[[i]], member_labels[[i]], c(member_aliases[[i]], member_labels[[i]]),
           ifelse(indicator == i, keys[[i]], "excluded"),
-          palette[i], legend_labels[i], individual = TRUE)
+          palette[i], legend_labels[i])
     }))
   }
 
@@ -526,7 +558,7 @@ plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
   }
   levels <- if (direct_level) {
     term[["levels"]][selected]
-  } else if (identical(factor_view, "levels")) {
+  } else if (identical(predictor_view, "levels")) {
     term[["levels"]]
   }
   if (length(levels) > 0L) {

@@ -1343,7 +1343,7 @@ testthat::test_that("Assink RoBMA and RoBMA.mv models", {
                 plot_type = "ggplot")
   })
   scenario_plot("posterior-model-moderator-term", {
-    plot_models(fit_RoBMA_mv_diag_reg_cond, factor_view = c(mu_deltype = "terms"),
+    plot_models(fit_RoBMA_mv_diag_reg_cond, predictor_view = c(mu_deltype = "terms"),
                 group_labels = TRUE, legend = TRUE, plot_type = "ggplot")
   })
 

@@ -1,5 +1,6 @@
 .plot_models_replay <- function(contrast = "treatment", interaction = FALSE,
-                                bias_names = "PET", null_bias_name = "None") {
+                                bias_priors = list(PET = BayesTools::prior_PET("normal", list(0, 1))),
+                                null_bias_name = "None", bias_indicators = "121211") {
 
   data <- data.frame(
     yi = seq(-.2, .2, length.out = 9), sei = .2,
@@ -12,9 +13,7 @@
     standardize_continuous_predictors = interaction,
     prior_heterogeneity_null = NULL,
     prior_effect_null = list(None = BayesTools::prior("point", list(0))),
-    prior_bias = stats::setNames(lapply(bias_names, function(name) {
-      BayesTools::prior_PET("normal", list(0, 1))
-    }), bias_names),
+    prior_bias = bias_priors,
     prior_bias_null = stats::setNames(list(BayesTools::prior_none()), null_bias_name),
     prior_unit_information_sd = 1, only_priors = TRUE
   ))
@@ -23,7 +22,7 @@
     .create_fit_priors(setup[["object"]][["data"]], setup[["object"]][["priors"]]))
   indicators <- c(
     mu_intercept = "221222", mu_x = "222222", mu_g = "222211",
-    log_tau_intercept = "111111", log_tau_x = "222222", bias = "121211"
+    log_tau_intercept = "111111", log_tau_x = "222222", bias = bias_indicators
   )
   if (interaction) {
     indicators <- c(indicators, stats::setNames("222211", review_coefficient_name(setup, "x:g")))
@@ -83,7 +82,7 @@ test_that("centered factor levels apply the fitted contrast to draws before taki
     replay <- .plot_models_replay(contrast)
     fit <- replay[["fit"]]
     data <- .plot_models_data(fit, c("g", "mu"),
-      factor_view = c(g = "levels"), group_labels = TRUE)
+      predictor_view = c(g = "levels"), group_labels = TRUE)
     expect_identical(unique(data[["cells"]][["label"]]),
                      c("g[dif: a]", "g[dif: b]", "g[dif: c]", "Effect"))
     components <- .summary_models_components(fit)
@@ -102,7 +101,7 @@ test_that("centered factor levels apply the fitted contrast to draws before taki
     }, character(3L))
     cells <- data[["cells"]]
     expect_equal(unname(as.vector(t(states))), cells[["state"]][grepl("^mu_g", cells[["row"]])])
-    terms <- .plot_models_data(fit, "g", factor_view = c(g = "terms"))
+    terms <- .plot_models_data(fit, "g", predictor_view = c(g = "terms"))
     expect_identical(unique(terms[["cells"]][["row"]]), "mu_g")
     expect_setequal(terms[["cells"]][["state"]], c("included", "excluded"))
   }
@@ -113,7 +112,7 @@ test_that("mixture rows use declared members and publication-bias colors are sco
 
   fit <- .plot_models_replay()[["fit"]]
   blocks <- .plot_models_data(fit, c("mu", "bias"),
-    mixture_view = c(bias = "individual"),
+    component_view = c(bias = "individual"),
     col_bias = c(no_bias = "gray80", "bias[PET]" = "darkgreen"))
   expect_identical(unique(blocks[["cells"]][["row"]]),
                    c("mu", "bias{None}", "bias{PET}"))
@@ -121,11 +120,55 @@ test_that("mixture rows use declared members and publication-bias colors are sco
     blocks[["cells"]][["row"]] != "mu", ]
   expect_true(all(table(bias[["model"]][bias[["state"]] != "excluded"]) == 1L))
   expect_identical(unname(blocks[["colors"]]), c("gray80", "darkgreen"))
-  categories <- .plot_models_data(fit, c("mu", "bias"), mixture_view = "model",
-    col_bias = c(None = "gray80", "bias[PET]" = "darkgreen"))
+  categories <- .plot_models_data(fit, c("mu", "bias"), component_view = "type",
+    col_bias = c(no_bias = "gray80", pet_peese = "darkgreen"))
   expect_identical(unique(categories[["cells"]][["row"]]), c("mu", "bias"))
   expect_false(any(categories[["colors"]][startsWith(names(categories[["colors"]]), "mu ")] %in%
                      c("gray80", "darkgreen")))
+})
+
+
+test_that("component types group fitted priors independently of predictor rows", {
+
+  priors <- list(A = prior_weightfunction(steps = .025), B = prior_weightfunction(steps = .05),
+                 C = prior_PET("normal", list(0, 1)), D = prior_PEESE("normal", list(0, 1)))
+  fit <- .plot_models_replay(bias_priors = priors, bias_indicators = "123451")[["fit"]]
+  selected <- c("effect", "g", "bias")
+  original <- .plot_models_data(fit, selected)
+  type <- .plot_models_data(fit, selected, component_view = "type",
+    col_bias = c(bias = "green", selection = "orange"))
+  cells <- type[["cells"]]
+  expect_identical(unique(cells[["row"]]), c("mu", "mu_g[b]", "mu_g[c]", "bias"))
+  expect_identical(cells[cells$row == "mu_g[b]", "state"],
+                   original$cells[original$cells$row == "mu_g[b]", "state"])
+  expect_setequal(unname(type$state_labels[cells$state[cells$row == "mu"]]),
+                  c("Effect: Null", "Effect: Alternative"))
+  individual <- .plot_models_data(fit, selected, predictor_view = c(g = "terms"),
+    component_view = c(bias = "individual"), group_labels = TRUE,
+    labels = c("mu_g" = "Group", "bias[C]" = "PET"))
+  expect_identical(unique(individual$cells$row),
+                   c("mu", "mu_g", paste0("bias{", c("None", names(priors)), "}")))
+  expect_identical(unique(individual$cells$label[individual$cells$row == "mu_g"]), "Group")
+  expect_identical(unique(individual$cells$group[individual$cells$row == "mu_g"]), "Location")
+  expected <- c(None = "Excluded", A = "Selection models", B = "Selection models",
+                C = "PET/PEESE", D = "PET/PEESE")
+  bias <- cells[cells$row == "bias", ]
+  for (prior in names(expected)) {
+    active <- subset(individual$cells, row == paste0("bias{", prior, "}") & state != "excluded")
+    expect_gt(nrow(active), 0)
+    states <- bias$state[match(active$model, bias$model)]
+    expect_identical(unique(unname(c(excluded = "Excluded", type$state_labels)[states])),
+                     expected[[prior]])
+  }
+  colors <- stats::setNames(type$colors, type$state_labels)
+  expect_identical(colors[["Selection models"]], "orange")
+  expect_identical(colors[["PET/PEESE"]], "green")
+  expect_identical(type$probabilities, original$probabilities)
+  expect_identical(individual$probabilities, original$probabilities)
+  level <- .plot_models_data(fit, "g[b]", predictor_view = "terms", component_view = "individual")
+  expect_identical(unique(level$cells$row), "mu_g[b]")
+  expect_error(.plot_models_data(fit, component_view = c(g = "type")), "unavailable")
+  expect_error(.plot_models_data(fit, predictor_view = c(bias = "terms")), "unavailable")
 })
 
 
@@ -133,9 +176,10 @@ test_that("plot_models methods dispatch to both renderers with the displayed row
 
   expect_error(plot_models(NULL), "requires a fitted model-averaged RoBMA object")
   fit <- .plot_models_replay()[["fit"]]
-  expect_error(plot_models(fit, unused_setting = TRUE), "Unused argument")
+  expect_error(plot_models(fit, factor_view = "terms"), "Unused argument")
+  expect_error(plot_models(fit, mixture_view = "individual"), "Unused argument")
   options <- list(x = fit, parameter = c("mu", "g", "bias"), group_labels = TRUE,
-                  mixture_view = c(bias = "individual"), legend = TRUE)
+                  component_view = c(bias = "individual"), legend = TRUE)
   ggplot <- do.call(plot_models, c(options, list(plot_type = "ggplot")))
   expect_s3_class(ggplot, "ggplot")
   expect_identical(attr(ggplot, "n_rows"), 5L)
@@ -143,6 +187,15 @@ test_that("plot_models methods dispatch to both renderers with the displayed row
   withr::local_pdf(NULL)
   base <- withVisible(do.call(plot_models, options))
   expect_identical(base, list(value = NULL, visible = FALSE))
+
+  options$component_view <- c(effect = "individual", bias = "type")
+  options$predictor_view <- "terms"
+  options$legend_position <- "right"
+  options$labels <- c(bias = "Bias family", g = "Group")
+  ggplot <- do.call(plot_models, c(options, list(plot_type = "ggplot")))
+  expect_identical(attr(ggplot, "n_rows"), 4L)
+  expect_no_error(print(ggplot))
+  expect_identical(withVisible(do.call(plot_models, options)), base)
 })
 
 
@@ -158,7 +211,7 @@ test_that("random-effect rows are model components and respect explicit order", 
   for (group_labels in c(FALSE, TRUE)) {
     data <- .plot_models_data(fit, group_labels = group_labels)
     rows <- unique(data[["cells"]][c("row", "label", "group")])
-    moderator_label <- if (group_labels) "x" else "(mu) x"
+    moderator_label <- "x"
     expect_identical(rows[["label"]], c(component_labels, moderator_label))
     expect_identical(rows[["group"]], c(rep("Components", length(component_labels)), "Location"))
 
@@ -175,7 +228,7 @@ test_that("random-effect rows are model components and respect explicit order", 
   expect_identical(.plot_models_data(fit, gate_labels[[1L]]), random)
 
   included_id <- paste0(row_id, "{Included}")
-  members <- .plot_models_data(fit, "study", mixture_view = "individual",
+  members <- .plot_models_data(fit, "study", component_view = "individual",
                                labels = stats::setNames("Study present", included_id))
   included <- members[["cells"]][members[["cells"]][["row"]] == included_id, ]
   expect_identical(unique(included[["label"]]), "Study present")
@@ -197,24 +250,23 @@ test_that("aggregate random gate uses the inclusion label printed by summary", {
 
 test_that("bias palette keys identify one purpose even when member names collide", {
 
-  fit <- .plot_models_replay(bias_names = c("no_bias", "PET", "bias[PET]"),
-                            null_bias_name = "bias")[["fit"]]
+  priors <- stats::setNames(rep(list(BayesTools::prior_PET("normal", list(0, 1))), 3L),
+                            c("no_bias", "PET", "bias[PET]"))
+  fit <- .plot_models_replay(bias_priors = priors, null_bias_name = "bias")[["fit"]]
   binary <- c(bias = "darkgreen", no_bias = "gray80")
-  for (view in c("model", "individual")) {
-    data <- .plot_models_data(fit, "bias", mixture_view = view, col_bias = binary)
-    colors <- stats::setNames(data[["colors"]], data[["state_labels"]])
-    expect_identical(colors[["Publication Bias: bias"]], "gray80")
-    expect_identical(colors[["Publication Bias: no_bias"]], "darkgreen")
+  data <- .plot_models_data(fit, "bias", component_view = "individual", col_bias = binary)
+  colors <- stats::setNames(data[["colors"]], unique(data$cells$label))
+  expect_identical(colors[["bias"]], "gray80")
+  expect_identical(colors[["no_bias"]], "darkgreen")
 
-    data <- .plot_models_data(fit, "bias", mixture_view = view,
-      col_bias = c(binary, "bias[bias]" = "black", "bias[no_bias]" = "skyblue",
-                   "bias[PET]" = "tomato"))
-    colors <- stats::setNames(data[["colors"]], data[["state_labels"]])
-    expect_identical(colors[["Publication Bias: bias"]], "black")
-    expect_identical(colors[["Publication Bias: no_bias"]], "skyblue")
-    expect_identical(colors[["Publication Bias: PET"]], "tomato")
-    expect_identical(colors[["Publication Bias: bias[PET]"]], "darkgreen")
-  }
+  data <- .plot_models_data(fit, "bias", component_view = "individual",
+    col_bias = c(binary, "bias[bias]" = "black", "bias[no_bias]" = "skyblue",
+                 "bias[PET]" = "tomato"))
+  colors <- stats::setNames(data[["colors"]], unique(data$cells$label))
+  expect_identical(colors[["bias"]], "black")
+  expect_identical(colors[["no_bias"]], "skyblue")
+  expect_identical(colors[["PET"]], "tomato")
+  expect_identical(colors[["bias[PET]"]], "darkgreen")
 })
 
 
@@ -228,13 +280,14 @@ test_that("color keys validate against plotted components and mixture legends tr
   expect_error(plot_models(fit, "mu", col_bias = c(PET = "green")),
                "'col_bias' requires a displayed publication-bias row")
   category <- .plot_models_data(fit, "bias", labels = c(bias = "Bias mechanism"),
-                                mixture_view = "model")
-  expect_identical(unname(category[["state_labels"]]),
-                   c("Bias mechanism: None", "Bias mechanism: PET"))
+                                component_view = "type")
+  expect_identical(unique(category$cells$label), "Bias mechanism")
+  expect_identical(unname(category[["state_labels"]]), "PET/PEESE")
   member <- .plot_models_data(fit, "bias", labels = c("bias[PET]" = "PET fitted"),
-                              mixture_view = "individual")
-  expect_identical(unname(member[["state_labels"]]),
-                   c("Publication Bias: None", "PET fitted"))
+                              component_view = "individual")
+  expect_identical(unique(member$cells$label), c("None", "PET fitted"))
+  expect_true(all(is.na(member$state_labels)))
+  expect_identical(unname(member$colors[1L]), "#FFFFFF")
 })
 
 
@@ -271,7 +324,7 @@ test_that("declared, always-included coefficients can accompany model components
   samples <- cbind(mu_intercept = c(-.4, .4), mu_x = c(0, .3),
     mu_x_indicator = c(1L, 2L), tau = .2, tau_indicator = 1L)
   fit <- review_attach_replay(setup, samples)
-  data <- .plot_models_data(fit, "mu", mixture_view = "individual")
+  data <- .plot_models_data(fit, "mu", component_view = "individual")
   expect_identical(data[["cells"]][["row"]], c("mu", "mu"))
   expect_identical(data[["cells"]][["state"]], c("negative", "positive"))
   expect_identical(unname(data[["probabilities"]]), c(.5, .5))
@@ -308,7 +361,7 @@ test_that("heterogeneity allocation remains a full joint dimension when heteroge
   expect_identical(chosen[["cells"]][["state"]][
     match(c("2:1:1", "2:1:2"), chosen[["cells"]][["model"]])], c("excluded", "included"))
 
-  member <- .plot_models_data(fit, "rho", mixture_view = "individual")
+  member <- .plot_models_data(fit, "rho", component_view = "individual")
   expect_identical(unique(member[["cells"]][["row"]]), c("rho{Equal}", "rho{Variable}"))
   expect_true(all(table(member[["cells"]][["model"]][
     member[["cells"]][["state"]] != "excluded"]) == 1L))
@@ -331,6 +384,7 @@ test_that("the effect row follows the presence of the fitted intercept", {
       mu_g_indicator = c(1L, 2L),
       matrix(c(0, .3), nrow = 2L, ncol = length(columns), dimnames = list(NULL, columns)))
     out <- .plot_models_data(review_attach_replay(setup, samples))
+    expect_false(any(startsWith(out[["cells"]][["label"]], "(mu)")))
     expect_identical("mu" %in% out[["cells"]][["row"]], intercept)
   }
 })

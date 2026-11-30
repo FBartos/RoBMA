@@ -14,7 +14,7 @@
 ### Features
 - Random-intercept and slope allocations report `tau2_prop` for positive block variance; level-specific SD allocations report multipliers
 - `print_prior()` accepts `standardized_coefficients` for selecting the predictor scale of coefficient and random-effect priors
-- `plot_models()` displays posterior probabilities of individual models and their component inclusion, coefficient directions, or mixture members
+- `plot_models()` displays posterior probabilities of individual models with independent displays for predictors and model components
 - `summary_models()` includes model weights for ordered factor total gates and heterogeneity allocation mixtures
 - `plot()` and `lines()` select factor posterior levels by name, and `plot()` can draw each selected level separately
 - `hypothesis()` supports interval and unconstrained comparisons and can report prior and posterior densities, region probabilities, and the Bayes factor method

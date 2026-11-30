@@ -11,8 +11,8 @@ plot_models(x, ...)
   x,
   parameter = NULL,
   component = "auto",
-  factor_view = "levels",
-  mixture_view = "inclusion",
+  predictor_view = "levels",
+  component_view = "inclusion",
   group_labels = FALSE,
   labels = NULL,
   decreasing = TRUE,
@@ -41,23 +41,29 @@ Use qualified selectors such as \code{"mu_year"}, \code{"log_tau_year"}, or
 \item{component}{component to select from: \code{"auto"}, \code{"mods"} (also
 \code{"location"}), \code{"scale"}, \code{"bias"}, or \code{"random"}.}
 
-\item{factor_view}{\code{"levels"} shows a row per fitted factor level and
+\item{predictor_view}{\code{"levels"} shows a row per fitted factor level and
 \code{"terms"} shows one neutral inclusion row per factor term. Supply a single
 setting or named overrides for individual terms. Unspecified terms use
 \code{"levels"}.}
 
-\item{mixture_view}{\code{"inclusion"} displays each member's declared null or
-alternative status. \code{"model"} shows one categorical row for the mixture.
-\code{"individual"} shows one row for each declared member, including null
-members. Supply a single setting or named overrides for individual terms.
-Unspecified terms use \code{"inclusion"}.}
+\item{component_view}{display for main model components and random-effect
+gates. \code{"inclusion"} (default) displays inclusion and, for the effect,
+direction. \code{"type"} shows one row colored by the declared null or
+alternative hypothesis. For publication bias the types are no bias,
+selection models, and PET/PEESE. \code{"individual"} shows a row for each
+declared prior or gate state, including null choices. Supply one setting
+for all components or named overrides such as
+\code{c(effect = "individual", bias = "type")}. Predictor rows are controlled
+independently by \code{predictor_view}.}
 
 \item{group_labels}{whether to display group headings beside the rows.}
 
 \item{labels}{named character vector of row label overrides. Use stable
 selectors such as \code{"mu"}, \code{"mu_year"}, \code{"mu_delivery[online]"}, or
 \code{"bias[PET]"} (when the mixture member is named \code{PET}).
-Overrides also update the mixture labels in the legend.}
+Publication-bias priors and types use their own names. For other components,
+renaming a type row also updates its legend labels. Individual prior rows
+carry their own labels and omit the corresponding legend entries.}
 
 \item{decreasing}{whether to draw models in decreasing posterior
 probability order.}
@@ -65,16 +71,17 @@ probability order.}
 \item{col}{named colors for \code{positive}, \code{negative}, \code{included}, and
 \code{excluded}. Defaults are blue, red, black, and white, respectively.}
 
-\item{col_bias}{named colors for \code{bias} and \code{no_bias} or for publication-bias
-mixture members, using their names from \code{\link[=summary_models]{summary_models()}} or qualified member
-selectors of the form \code{"bias[PET]"}. Member-specific colors override
-bias and no-bias colors in categorical and individual views.
-Use qualified selectors for members named \code{bias} or \code{no_bias}.
+\item{col_bias}{named colors for \code{bias} and \code{no_bias}. In the type view,
+no bias uses the excluded color by default. The keys \code{selection} and \code{pet_peese} override the general \code{bias} color for
+their families. In the individual view, override a prior's color with
+its name from \code{\link[=summary_models]{summary_models()}} or a qualified selector such as
+\code{"bias[PET]"}. Qualify prior names that coincide with \code{bias} or \code{no_bias}.
 This argument requires a displayed publication-bias component.}
 
 \item{legend}{whether to show the color legend.}
 
-\item{legend_position}{location of the legend, \code{"bottom"} or \code{"top"}.}
+\item{legend_position}{show the legend in one row at \code{"bottom"} or \code{"top"},
+or in one column at \code{"left"} or \code{"right"}.}
 
 \item{plot_type}{\code{"base"} for base graphics or \code{"ggplot"} for ggplot2.}
 }
@@ -94,9 +101,12 @@ The column widths come from the same joint indicator draws as
 \code{summary_models(x, type = "individual")}. Choosing rows changes the
 displayed information while keeping the fitted models and their widths.
 Ungated coefficients can appear alongside the model components.
-Select the main components by \code{"mu"}, \code{"tau"}, \code{"bias"}, and \code{"rho"}
+Select the main components by \code{"effect"}, \code{"heterogeneity"}, \code{"bias"}, and
+\code{"heterogeneity_allocation"}
 for an available heterogeneity allocation mixture. Use qualified selectors
 for moderators with those names.
+
+Location predictor labels omit the \code{(mu)} prefix in fits without scale regression.
 
 Inclusion uses the null or alternative assignment of the active prior
 member, or the fitted inclusion gate. In the inclusion view, directional
@@ -114,8 +124,8 @@ deviations from the equally weighted mean of the factor levels.
 \examples{
 \dontrun{
 fit <- RoBMA(yi = d, sei = se, data = Bem2011, measure = "SMD", seed = 1)
-p <- plot_models(fit, parameter = c("mu", "bias"),
-                 mixture_view = c(bias = "individual"), plot_type = "ggplot")
+p <- plot_models(fit, parameter = c("effect", "bias"),
+                 component_view = c(effect = "individual", bias = "type"), plot_type = "ggplot")
 attr(p, "n_rows")
 p
 }
