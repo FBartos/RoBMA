@@ -16,7 +16,8 @@ print_prior(x, ...)
   parameter_mods,
   parameter_scale,
   component = "auto",
-  ...
+  ...,
+  standardized_coefficients = TRUE
 )
 }
 \arguments{
@@ -64,11 +65,28 @@ infers the component when possible. Use \code{"mods"} (alias
 terms used in multiple prior components. A \code{parameter_mods} or
 \code{parameter_scale} selection with another \code{component} stops with
 an error of class \code{RoBMA_component_mismatch}.}
+
+\item{standardized_coefficients}{named argument selecting whether to print priors on the fitted
+predictor scale (default). Use \code{FALSE} for original-scale priors
+of fitted random-effect quantities or formula coefficients. A transformed
+scalar coefficient returns the same induced prior density as \code{\link[=plot_prior]{plot_prior()}},
+including for prior-only objects. The printout gives its transformation and
+fitted source priors when these are scalar. For state-dependent transforms
+and other projections it reports point masses and representative values of
+the continuous density on the plotting grid. A projected whole-factor
+term returns its marginal laws in a list named by the factor cells, on
+either predictor scale. A symmetric term whose declared prior already
+represents every cell on the requested scale returns that prior. A
+mixed-contrast term on unchanged units can have several coefficients.
+This list is retained under the term name in a
+multi-parameter request. When a random-coefficient block uses a
+scaled predictor, select individual random-effect quantities for
+original-scale priors. \code{"random"} prints the fitted specification.}
 }
 \value{
 \code{print_prior} invisibly returns the selected prior distribution
-(for a random-effect quantity that is not one declared prior, its prior
-density, a BayesTools \code{prior_linear_density}).
+or its induced density (a BayesTools \code{prior_linear_density}).
+A projected whole-factor term returns a named list of level densities.
 If multiple parameters are requested, a named list of prior distributions is
 returned invisibly.
 }

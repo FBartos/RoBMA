@@ -62,6 +62,50 @@ test_that("prior-only block summaries use realized declared allocation activity"
   }
 })
 
+test_that("opaque row SDs retain absolute allocation summaries on both fitted and prior-only paths", {
+
+  data <- expand.grid(x = c(2, 4, 6), study = factor(1:3))
+  data$yi <- seq(.1, .9, length.out = nrow(data))
+  source <- BayesTools::random_sd_source(BayesTools::parameter_source("tau", shape = "row",
+    values = function(parameters, data, n_rows) rep(.5, n_rows), inputs = character()), positive = FALSE)
+  allocation <- BayesTools::random_variance_allocation("split", terms = "study",
+    target = "sd_component", scale = "mean_variance", sd_source = source,
+    weights = BayesTools::prior("dirichlet", list(c(2, 3))))
+  for(random in list(~ diag(1 + x | study), ~ us(1 + x | study))){
+    setup <- review_compile_object(brma.mv(yi = yi, V = diag(.04, nrow(data)), data = data,
+      mods = ~ x, scale = ~ x, random = random, measure = "GEN", prior_unit_information_sd = 1,
+      standardize_continuous_predictors = FALSE, only_priors = TRUE, silent = TRUE,
+      prior_heterogeneity = BayesTools::prior_random(allocation = allocation)))
+    term <- setup$compiled$mu$formula_design$random_effects[[1L]]
+    w <- term$sd_binding$allocations[[1L]]$weight_name
+    priors <- do.call(c, unname(lapply(setup$compiled, `[[`, "prior_list")))
+    samples <- BayesTools:::.generate_prior_sample_matrix(priors, 8L, seed = 63)
+    primitive <- setdiff(term$correlation$primitive_names, colnames(samples))
+    if(length(primitive)){
+      samples <- cbind(samples, matrix(.5, nrow(samples), length(primitive),
+        dimnames = list(NULL, primitive)))
+    }
+    samples[, "log_tau_intercept"] <- 2
+    samples[, "log_tau_x"] <- 0
+    samples[, paste0(w, "[1]")] <- .25
+    samples[, paste0(w, "[2]")] <- .75
+    fitted <- review_attach_replay(setup, samples)
+    expected <- c(`split: tau_common` = 2, `split: tau2_common` = 4,
+      `tau(intercept)` = sqrt(2), `tau(x)` = sqrt(6),
+      `tau2(intercept)` = 2, `tau2(x)` = 6)
+    for(object in list(fitted, setup$object)){
+      estimates <- summary_heterogeneity(object, .posterior_samples = samples)$estimates
+      expect_equal(estimates[names(expected), "Mean"], unname(expected))
+      expect_false(any(grepl("tau2_prop", rownames(estimates), fixed = TRUE)))
+      expect_match(attr(estimates, "footnotes", exact = TRUE),
+        "row-specific SD source 'tau' is not declared positive", fixed = TRUE)
+    }
+    selection <- BayesTools::parameter_catalog_resolve(BayesTools::parameter_catalog(fitted$fit),
+      "(mu) split: var_prop(x)")
+    expect_error(BayesTools::parameter_draws(fitted$fit, selection), class = "BayesTools_variance_share_unavailable")
+  }
+})
+
 test_that("prior-only child summaries apply declared parent factors once", {
 
   for (role in c("mean_variance", "total_variance")) {
@@ -78,6 +122,43 @@ test_that("prior-only child summaries apply declared parent factors once", {
       expected <- c(4, 8)[i] * sqrt(.25) * sqrt(multiplier * c(.2, .8)[i]) * gate
       expect_equal(as.numeric(fitted[[name]]), expected, tolerance = 1e-13)
       expect_equal(as.numeric(prior_only[[name]]), expected, tolerance = 1e-13)
+    }
+    if (role == "mean_variance") {
+      share <- "child: tau2_prop(time[1])"
+      variance_multiplier <- "child: tau2_mult(time[1])"
+      for (values in list(fitted, prior_only)) {
+        expect_null(values[[share]])
+        expect_equal(as.numeric(values[[variance_multiplier]]), rep(.4, 4))
+      }
+      selected <- .brma_random_parameter_select(replay$object, share)
+      expect_equal(as.numeric(selected$samples), c(NA, .2, NA, .2))
+      expect_equal(unname(BayesTools::posterior_metadata(selected$samples, "undefined_draws")),
+        "positive_block_variance")
+    } else {
+      # The SD multiplier uses the local weight even while the parent is
+      # closed. The realized variance share is defined only for an active
+      # allocation. Both replay paths must match the catalog's row family.
+      labels <- paste0("time[", 1:2, "]")
+      sd <- paste0("child: tau_mult(", labels, ")")
+      prop <- paste0("child: tau2_prop(", labels, ")")
+      fitted_names <- names(fitted)[!grepl("rho", names(fitted), fixed = TRUE)]
+      expect_identical(names(prior_only), fitted_names)
+      expect_identical(tail(fitted_names, 4L), c(sd, prop))
+      for (i in 1:2) {
+        w <- c(.2, .8)[i]
+        for (values in list(fitted, prior_only)) {
+          expect_equal(as.numeric(values[[sd[i]]]), rep(sqrt(w), 4))
+          expect_equal(as.numeric(values[[prop[i]]]), c(NA, w, NA, w))
+          expect_identical(BayesTools::posterior_metadata(values[[prop[i]]], "undefined_draws"),
+            "allocation_active")
+        }
+      }
+      for (object in list(replay$object, replay$setup$object)) {
+        est <- summary_heterogeneity(object, component = component,
+          .posterior_samples = replay$samples)$estimates
+        expect_false(any(grepl("tau2_mult(", rownames(est), fixed = TRUE)))
+        expect_match(unname(attr(est, "footnotes")[prop[1]]), "2 of 4 draws", fixed = TRUE)
+      }
     }
   }
 })

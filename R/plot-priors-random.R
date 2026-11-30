@@ -13,7 +13,11 @@
 .select_plot_prior_random <- function(object, entry,
                                       standardized_coefficients = TRUE) {
 
-  quantities <- entry[["selection"]][["quantities"]]
+  fit <- object[["fit"]]
+  selection <- .brma_random_parameter_scale_selection(
+    object, entry[["selection"]], standardized_coefficients
+  )
+  quantities <- selection[["quantities"]]
   provenance <- .brma_random_parameter_design_spec(
     object,
     as.list(.brma_random_parameter_specs(quantities)[1L, , drop = FALSE])
@@ -21,7 +25,7 @@
   spec <- provenance[["spec"]]
 
   selected <- list(
-    prior             = .brma_random_parameter_declared_prior(object, spec),
+    prior             = BayesTools::parameter_declared_prior(fit, selection),
     label             = spec[["label"]],
     source            = entry[["source"]],
     term              = entry[["term"]],
@@ -31,17 +35,13 @@
     return(selected)
   }
 
-  fit <- object[["fit"]]
-  if (standardized_coefficients) {
-    attr(fit, "formula_scale") <- list()
-  }
-  law <- BayesTools::parameter_prior_density(fit, entry[["selection"]])
+  law <- BayesTools::parameter_prior_density(fit, selection)
   if (is.null(law)) {
     reason <- paste0(
       "The prior of the random-effect quantity '", spec[["label"]],
       "' is unavailable: the fitted model declares no prior density for it."
     )
-    if (!standardized_coefficients && length(attr(fit, "formula_scale")) > 0L) {
+    if (!standardized_coefficients && length(attr(fit, "formula_scale", exact = TRUE)) > 0L) {
       reason <- paste0(
         reason, " Its prior on the fitted scale may be available with ",
         "'standardized_coefficients = TRUE'."
@@ -52,7 +52,7 @@
 
   selected[["prior"]]      <- law
   selected[["derivation"]] <- .brma_random_prior_derivation(
-    object, spec, provenance, quantities
+    object, spec, provenance, selection
   )
 
   return(selected)
@@ -64,7 +64,7 @@
 # notation of print_prior(object, "random")) and the named source priors it
 # refers to. A quantity whose derivation is not described here is derived from
 # the random-effect specification as a whole.
-.brma_random_prior_derivation <- function(object, spec, provenance, quantities) {
+.brma_random_prior_derivation <- function(object, spec, provenance, selection) {
 
   fit        <- object[["fit"]]
   prior_list <- attr(fit, "prior_list", exact = TRUE)
@@ -107,30 +107,33 @@
   }
 
   expression <- NULL
-  one_to_one <- identical(spec[["source_type"]], "one_to_one_transform") &&
-    identical(spec[["source_transform"]], "square") &&
-    !isTRUE(spec[["allocation_derived"]])
-  if (quantity %in% c("var", "var_total", "var_common") && one_to_one) {
-    # the square of one declared SD prior, named by the SD symbol of the
-    # variance: its label without the block prefix
-    sd_parts <- quantities[["label_parts"]][[1L]]
+  transform <- spec[["source_transform"]]
+  if (!isTRUE(spec[["allocation_derived"]]) &&
+      identical(spec[["source_type"]], "one_to_one_transform") &&
+      transform %in% c("square", "random_sd", "random_var")) {
+    # A declared fitted SD, possibly rescaled to original predictor units.
+    sd_parts <- selection[["quantities"]][["label_parts"]][[1L]]
     sd_quantity <- sd_parts[["random"]][["quantity"]]
     mapped <- c(var = "sd", var_total = "sd_total", var_common = "sd_common")
     if (sd_quantity %in% names(mapped)) {
       sd_parts[["random"]][["quantity"]] <- unname(mapped[[sd_quantity]])
     }
-    sd_label <- sub("^.*: ", "", BayesTools::parameter_labels(
+    sd_label <- BayesTools::parameter_labels(
       .brma_random_parameter_io_parts(list(sd_parts)), style = "table",
-      formula_prefix = FALSE, simplify = TRUE))
-    expression <- if (grepl("[^A-Za-z0-9_.]", sd_label)) {
-      paste0("(", sd_label, ")^2")
-    } else {
-      paste0(sd_label, "^2")
+      formula_prefix = FALSE, simplify = TRUE)
+    expression <- sd_label
+    if (transform %in% c("random_sd", "random_var") && !isTRUE(spec[["source_scale"]] == 1)) {
+      sd_label <- paste0(sd_label, " [fitted]")
+      expression <- paste(format(spec[["source_scale"]], digits = 8L), "*", sd_label)
     }
-    source_prior <- .brma_random_parameter_source_prior(object, spec)
-    if (!is.null(source_prior)) {
-      sources[[sd_label]] <- source_prior
+    if (transform %in% c("square", "random_var")) {
+      expression <- if (grepl("[^A-Za-z0-9_.]", expression)) {
+        square(expression)
+      } else {
+        paste0(expression, "^2")
+      }
     }
+    sources[[sd_label]] <- BayesTools::parameter_declared_prior(fit, selection, source = TRUE)
   } else if (quantity %in% c("sd", "var") && !is.null(allocation) &&
              !is.null(factors)) {
     # the SD (variance) of a component of a variance allocation
@@ -172,7 +175,10 @@
       identical(as.integer(gate[["index"]]), index)
     }, gates)
     of <- paste0(" of allocation '", allocation[["label"]], "'")
-    expression <- if (length(gates) == 0L) {
+    expression <- if (identical(selection[["quantities"]][["definedness"]], "positive_block_variance")) {
+      paste0(weight, "[", index, "], the coefficient variance share", of,
+             " given positive block variance")
+    } else if (length(gates) == 0L) {
       paste0(weight, "[", index, "], the share of the total variance", of)
     } else {
       paste0(
@@ -223,12 +229,18 @@
     }
   }
 
-  header <- if (is.null(expression)) {
+  lkj <- quantity %in% c("cor", "cor_total") &&
+    identical(provenance[["term"]][["correlation"]][["type"]], "lkj")
+  header <- if (lkj) {
+    paste0(label, ": prior law derived from the block correlation matrix ",
+      "(LKJ shape ", provenance[["term"]][["correlation"]][["eta"]],
+      ", dimension ", provenance[["term"]][["n_columns"]], ")")
+  } else if (is.null(expression)) {
     paste0(label, ": prior law derived from the declared random-effect priors")
   } else {
     paste0(label, " = ", expression)
   }
-  if (length(sources) == 0L &&
+  if (!lkj && length(sources) == 0L &&
       inherits(object[["priors"]][["random"]], "prior_random")) {
     sources[["random"]] <- object[["priors"]][["random"]]
   }
@@ -416,6 +428,9 @@
 
   if (!isTRUE(list(...)[["silent"]])) {
     cat(derivation[["header"]], "\n", sep = "")
+    if (isTRUE(derivation[["show_measure"]])) {
+      .print_prior_measure(selected[["prior"]])
+    }
     for (name in names(derivation[["sources"]])) {
       .print_prior_object(
         derivation[["sources"]][[name]], label = name, indent = "  ", ...
@@ -424,4 +439,24 @@
   }
 
   return(invisible(selected[["prior"]]))
+}
+
+.print_prior_measure <- function(law) {
+
+  points <- law[["points"]]
+  if (NROW(points)) {
+    rows <- seq_len(min(3L, nrow(points)))
+    entries <- paste0("P(X = ", format(points$x[rows], digits = 6, trim = TRUE),
+                      ") = ", format(points$p[rows], digits = 6, trim = TRUE))
+    cat("  ", paste(entries, collapse = ", "),
+        if (nrow(points) > 3L) paste0(" (first 3 of ", nrow(points), " atoms)"), "\n", sep = "")
+  }
+  density <- law[["density"]]
+  if (!is.null(density) && density[["mass"]] > 0) {
+    x <- density[["x"]]
+    rows <- unique(round(1 + c(.25, .5, .75) * (length(x) - 1)))
+    entries <- paste0("f(", format(x[rows], digits = 6, trim = TRUE), ") = ",
+                      format(density[["mass"]] * density[["y"]][rows], digits = 6, trim = TRUE))
+    cat("  Prior density on the plotting grid: ", paste(entries, collapse = ", "), "\n", sep = "")
+  }
 }

@@ -382,6 +382,8 @@ test_that("plot_prior refuses original-scale plots that would show the standardi
       brma, mods = ~ f3 * x, set_contrast_factor_predictors = contrast
     )
     expect_refused(original_plot(priors, parameter_mods = "f3"), "f3", contrast)
+    expect_error(print_prior(priors, parameter_mods = "f3", standardized_coefficients = FALSE),
+      "to print the prior on the standardized scale", fixed = TRUE)
     expect_refused(original_plot(priors, parameter = "f3"), "f3", contrast)
     expect_refused(original_plot(priors, parameter_mods = "f3:x"), "f3:x", contrast)
     .with_temp_plot_device(expect_refused(

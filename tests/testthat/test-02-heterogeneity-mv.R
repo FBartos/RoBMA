@@ -876,6 +876,7 @@ test_that("brma.mv SD-component allocation summaries map row SD sources through 
     term              = term,
     posterior_samples = posterior_samples,
     source_samples    = source_samples,
+    prior_list        = design[["prior_list"]],
     K                 = 4L
   )
 

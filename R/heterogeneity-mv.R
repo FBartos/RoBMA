@@ -747,6 +747,7 @@
       samples    = samples_list,
       parameters = names(samples_list),
       probs      = probs,
+      footnotes  = attr(samples_list, "share_unavailable", exact = TRUE),
       title      = paste0("Heterogeneity Estimates (", name, "):")
     )
     estimates <- .summary_heterogeneity_mark_unavailable(
@@ -847,7 +848,9 @@
         K                 = K,
         source_samples    = source_samples
       ),
-      K                 = K
+      K                 = K,
+      prior_list        = c(formula_design[["prior_list"]],
+        .create_fit_priors(object[["data"]], object[["priors"]]))
     )
   }
 
@@ -1012,7 +1015,22 @@
       )
     }
     selected <- quantities[allocation_rows | component_rows, , drop = FALSE]
-    if (nrow(selected) == 0L) {
+    if (identical(target, "sd_component") && identical(allocation[["scale"]], "mean_variance")) {
+      rows <- which(selected[["quantity"]] %in% c("var_prop", "sd_mult", "var_mult"))
+      defaults <- vapply(selected[["extraction_key"]][rows], `[[`, character(1L), "standard_quantity")
+      # The detailed level-specific display includes both the SD and variance multiplier.
+      kind <- selected[["quantity"]][rows]
+      kind[kind == "sd_mult"] <- "var_mult"
+      keep <- rep(TRUE, nrow(selected))
+      keep[rows] <- kind == defaults
+      selected <- selected[keep, , drop = FALSE]
+    }
+    # Row-specific SDs and variances are summarized over the observed design.
+    # They remain available when every scalar catalog row (e.g. the variance
+    # shares of a diagonal block) is unavailable.
+    observed_sd <- identical(target, "sd_component") &&
+      identical(allocation[["source"]][["shape"]], "row")
+    if (nrow(selected) == 0L && !observed_sd) {
       next
     }
     order_group <- match(
@@ -1068,21 +1086,18 @@
         K                 = nrow(object[["data"]][["outcome"]]),
         source_samples    = source_samples
       )
-      block_rows <- which(selected[["owner_type"]] == "random_block")
-      block_owner <- if (length(block_rows) > 0L) {
-        selected[["label_parts"]][[block_rows[1L]]][["random"]][["owner"]]
-      } else {
-        .brma_mv_allocation_public_name(allocation)
-      }
+      term <- .brma_mv_sd_component_allocation_term(allocation, formula_design)
       observed <- .brma_mv_sd_component_allocation_summary_samples(
-        allocation = allocation,
-        term = .brma_mv_sd_component_allocation_term(allocation, formula_design),
-        block_owner = block_owner, posterior_samples = posterior_samples,
+        allocation = allocation, term = term,
+        block_owner = .brma_mv_sd_component_block_owner(term, formula_design),
+        posterior_samples = posterior_samples,
         source_samples = observed_sources,
-        K = nrow(object[["data"]][["outcome"]])
+        K = nrow(object[["data"]][["outcome"]]), prior_list = attr(object[["fit"]], "prior_list", exact = TRUE),
+        absolute_only = TRUE
       )
       samples_list <- c(observed[!names(observed) %in% names(samples_list)],
         samples_list)
+      attr(samples_list, "share_unavailable") <- attr(observed, "share_unavailable", exact = TRUE)
     }
 
     out[[length(out) + 1L]] <- samples_list
@@ -1131,33 +1146,18 @@
                                                 formula_design,
                                                 posterior_samples,
                                                 source_samples,
-                                                K) {
+                                                K, prior_list) {
 
   if (identical(allocation[["target"]], "sd_component")) {
-    blocks <- unique(vapply(
-      formula_design[["random_effects"]],
-      `[[`,
-      character(1),
-      "block_name"
-    ))
     term <- .brma_mv_sd_component_allocation_term(allocation, formula_design)
-    block_owner <- term[["block_name"]]
-    if (is.null(block_owner) || !nzchar(block_owner)) {
-      block_owner <- term[["group_label"]]
-    } else if (identical(block_owner, term[["component_label"]]) &&
-               !is.null(term[["component"]]) && nzchar(term[["component"]])) {
-      block_owner <- term[["component"]]
-    }
-    if (length(blocks) <= 1L && !isTRUE(term[["component_visible"]])) {
-      block_owner <- ""
-    }
     return(.brma_mv_sd_component_allocation_summary_samples(
       allocation        = allocation,
       term              = term,
-      block_owner       = block_owner,
+      block_owner       = .brma_mv_sd_component_block_owner(term, formula_design),
       posterior_samples = posterior_samples,
       source_samples    = source_samples,
-      K                 = K
+      K                 = K,
+      prior_list        = prior_list
     ))
   }
 
@@ -1167,6 +1167,18 @@
     source_samples    = source_samples,
     K                 = K
   )
+}
+
+.brma_mv_sd_component_block_owner <- function(term, formula_design) {
+
+  if (length(formula_design[["random_effects"]]) <= 1L && !isTRUE(term[["component_visible"]])) {
+    return("")
+  }
+  owner <- term[["block_name"]]
+  if (is.null(owner) || !nzchar(owner)) return(term[["group_label"]])
+  if (identical(owner, term[["component_label"]]) &&
+      !is.null(term[["component"]]) && nzchar(term[["component"]])) return(term[["component"]])
+  owner
 }
 
 
@@ -1227,28 +1239,10 @@
         list(inclusion_name = gate[["indicator_name"]]), posterior_samples
       )[, 1L]
   }
-  active_weight <- rowSums(component_weights)
   if (length(inclusion) > 0L) {
-    total_variance <- total_variance * active_weight
+    total_variance <- total_variance * rowSums(component_weights)
   }
-
-  parent_active <- rep(TRUE, nrow(posterior_samples))
-  parent_gated <- FALSE
-  for (factor in allocation[["parent_factors"]]) {
-    if (!is.null(factor[["inclusion_name"]])) {
-      parent_gated <- TRUE
-      parent_active <- parent_active & .random_allocation_factor_samples(
-        list(inclusion_name = factor[["inclusion_name"]]), posterior_samples
-      )[, 1L] == 1
-    }
-  }
-  gated <- length(inclusion) > 0L || parent_gated
-  if (gated) {
-    active <- parent_active & active_weight > 0
-    component_weights[active, ] <- component_weights[active, , drop = FALSE] /
-      active_weight[active]
-    component_weights[!active, ] <- NA_real_
-  }
+  shares <- .brma_mv_total_variance_shares(component_weights, allocation, posterior_samples)
 
   aggregate_quantities <- .brma_mv_allocation_aggregate_quantities(allocation)
   allocation_owner <- .brma_mv_allocation_public_name(allocation)
@@ -1262,16 +1256,35 @@
     .brma_random_parameter_io_quantity(aggregate_quantities[["var"]])
   )]] <- total_variance
   for (i in seq_along(terms)) {
-    share <- component_weights[, i]
-    if (gated) {
-      BayesTools::posterior_metadata(share, "undefined_draws") <- "allocation_active"
-    }
     samples[[.brma_mv_allocation_parameter_name(
       allocation_owner, paste0("tau2_prop(", labels[[i]], ")")
-    )]] <- share
+    )]] <- shares[[i]]
   }
 
   samples
+}
+
+# Realized total-variance shares use the allocation's gate state, including
+# gates inherited from a parent. The input weights already include local gates.
+.brma_mv_total_variance_shares <- function(weights, allocation, posterior_samples) {
+
+  parents <- Filter(function(factor) !is.null(factor[["inclusion_name"]]), allocation[["parent_factors"]])
+  gated <- length(allocation[["inclusion"]]) > 0L || length(parents) > 0L
+  if (gated) {
+    total <- rowSums(weights)
+    active <- total > 0
+    for (parent in parents) {
+      gate <- .random_allocation_factor_samples(list(inclusion_name = parent[["inclusion_name"]]), posterior_samples)
+      active <- active & gate[, 1L] == 1
+    }
+    weights[active, ] <- weights[active, , drop = FALSE] / total[active]
+    weights[!active, ] <- NA_real_
+  }
+  lapply(seq_len(ncol(weights)), function(i) {
+    share <- weights[, i]
+    if (gated) BayesTools::posterior_metadata(share, "undefined_draws") <- "allocation_active"
+    share
+  })
 }
 
 
@@ -1290,7 +1303,8 @@
                                                             block_owner = NULL,
                                                             posterior_samples,
                                                             source_samples,
-                                                            K) {
+                                                            K, prior_list,
+                                                            absolute_only = FALSE) {
 
   source_shape <- allocation[["source"]][["shape"]]
   total        <- .random_sd_source_samples(
@@ -1329,26 +1343,21 @@
   labels      <- .brma_mv_sd_component_allocation_labels(allocation)
   n_targets   <- allocation[["n_targets"]]
   scale       <- allocation[["scale"]]
+  columns <- paste0(weight_name, "[", seq_along(labels), "]")
+  weights <- if (all(columns %in% colnames(posterior_samples))) {
+    posterior_samples[, columns, drop = FALSE]
+  } else {
+    BayesTools::random_allocation_weights(allocation, posterior_samples, prior_list)
+  }
+  invalid <- !is.finite(weights) | weights < 0 | weights > 1
+  if (any(invalid)) {
+    stop("Invalid random-effect variance allocation samples in posterior column: ",
+         columns[which(colSums(invalid) > 0)[1L]], call. = FALSE)
+  }
+  multipliers <- .brma_mv_allocation_variance_multiplier(weights, scale, n_targets)
 
   for (i in seq_along(labels)) {
-    column <- paste0(weight_name, "[", i, "]")
-    if (!column %in% colnames(posterior_samples)) {
-      stop("Missing posterior column: ", column, call. = FALSE)
-    }
-    weights <- posterior_samples[, column]
-    if (any(!is.finite(weights) | weights < 0 | weights > 1)) {
-      stop(
-        "Invalid random-effect variance allocation samples in posterior ",
-        "column: ", column,
-        call. = FALSE
-      )
-    }
-
-    variance_multiplier <- .brma_mv_allocation_variance_multiplier(
-      weights   = weights,
-      scale     = scale,
-      n_targets = n_targets
-    )
+    variance_multiplier <- multipliers[, i]
     if (!identical(source_shape, "row")) {
       sd_samples <- total_sd * sqrt(variance_multiplier)
     } else {
@@ -1380,34 +1389,50 @@
     )]] <- samples[[sd_name]]^2
   }
 
+  if (identical(scale, "mean_variance")) {
+    # Fitted shares already came from parameter_draws(). In a prior-only
+    # replay use the same draw evaluator on the compiled allocation.
+    shares_default <- BayesTools::random_allocation_standard_quantity(allocation, term) == "var_prop"
+    if (shares_default && identical(source_shape, "row") && !isTRUE(allocation[["source"]][["positive"]])) {
+      attr(samples, "share_unavailable") <- paste0(
+        "Within-block variance shares are unavailable because the row-specific SD source '",
+        allocation[["source"]][["name"]], "' is not declared positive at every observation."
+      )
+    } else if (shares_default && !absolute_only) {
+      shares <- BayesTools::random_allocation_variance_shares(allocation, posterior_samples, prior_list)
+      for (i in seq_along(labels)) {
+        values <- shares[, i]
+        BayesTools::posterior_metadata(values, "undefined_draws") <- "positive_block_variance"
+        samples[[.brma_mv_allocation_parameter_name(allocation_owner,
+          paste0("tau2_prop(", labels[[i]], ")"))]] <- values
+      }
+    }
+    if (shares_default) return(samples)
+  }
+  if (absolute_only) return(samples)
+
   for (i in seq_along(labels)) {
-    column <- paste0(weight_name, "[", i, "]")
-    weights <- posterior_samples[, column]
-    variance_multiplier <- .brma_mv_allocation_variance_multiplier(
-      weights   = weights,
-      scale     = scale,
-      n_targets = n_targets
-    )
     samples[[.brma_mv_allocation_parameter_name(
       allocation_owner,
       paste0("tau_mult(", labels[[i]], ")")
-    )]] <- sqrt(variance_multiplier)
+    )]] <- sqrt(multipliers[, i])
   }
 
-  for (i in seq_along(labels)) {
-    column <- paste0(weight_name, "[", i, "]")
-    weights <- posterior_samples[, column]
-    samples[[.brma_mv_allocation_parameter_name(
-      allocation_owner,
-      paste0("tau2_mult(", labels[[i]], ")")
-    )]] <- .brma_mv_allocation_variance_multiplier(
-      weights   = weights,
-      scale     = scale,
-      n_targets = n_targets
-    )
+  # Every SD-component allocation has a local SD multiplier. The other
+  # catalog quantity is a variance multiplier on the mean-variance scale
+  # or a realized share on the total-variance scale.
+  if (identical(scale, "total_variance")) {
+    variance <- .brma_mv_total_variance_shares(weights, allocation, posterior_samples)
+    quantity <- "tau2_prop"
+  } else {
+    variance <- lapply(seq_along(labels), function(i) multipliers[, i])
+    quantity <- "tau2_mult"
   }
+  names(variance) <- vapply(labels, function(label) {
+    .brma_mv_allocation_parameter_name(allocation_owner, paste0(quantity, "(", label, ")"))
+  }, character(1L))
 
-  samples
+  c(samples, variance)
 }
 
 

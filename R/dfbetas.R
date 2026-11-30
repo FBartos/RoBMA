@@ -40,7 +40,8 @@
 #' @param component optional parameter namespace. Use \code{"random"} for
 #'   semantic random-effect SD, correlation, and allocation quantities.
 #' @param parameter optional semantic random-effect quantity. When omitted with
-#'   \code{component = "random"}, all available random quantities are returned.
+#'   \code{component = "random"}, the bulk result omits allocation
+#'   variance shares with undefined draws and lists them in its note.
 #' @param ... additional arguments (currently ignored).
 #'
 #' @details
@@ -70,6 +71,11 @@
 #' draw. If either SD is zero in some draws, the complete influence request is
 #' unavailable; explicitly select an everywhere-defined quantity with
 #' \code{component = "random"} and \code{parameter} instead.
+#' An explicitly selected allocation variance share must also be defined
+#' in every draw. A between-block share is undefined when no component
+#' is active, and a within-block share is undefined at zero block variance.
+#' A partial or empty share raises
+#' \code{RoBMA_influence_undefined_quantity} with the defined draw count.
 #' For \code{type = "bias"}, fixed identification parameters (e.g., the reference
 #' \eqn{\omega = 1} interval) can have zero LOO posterior standard deviation.
 #' These parameters are retained in the output, but their DFBETAS values are
@@ -182,8 +188,13 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
   }
 
 
+  note <- NULL
   if (identical(component, "random")) {
-    .diagnostic_check_random_defined(samples_table, "DFBETAS")
+    omitted <- .diagnostic_check_random_defined(samples_table, "DFBETAS", omit_partial_shares = is.null(parameter))
+    if (!is.null(omitted)) {
+      samples_table <- samples_table[, !colnames(samples_table) %in% omitted[["parameters"]], drop = FALSE]
+      note <- omitted[["note"]]
+    }
   }
 
   # samples_table is a flattened data frame (S rows x P columns)
@@ -200,6 +211,7 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
     beta_loo_df <- as.data.frame(result[["loo_estimates"]])
     colnames(beta_loo_df) <- colnames(samples_mat)
     beta_loo_df <- .diagnostic_set_rownames(beta_loo_df, model)
+    if (!is.null(note)) attr(beta_loo_df, "note") <- note
     if (inherits(model, "brma.mv")) {
       beta_loo_df <- .brma_mv_attach_target_metadata(beta_loo_df, "dfbetas()")
     }
@@ -208,12 +220,11 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
 
   dfbetas_val <- result[["values"]]
   undefined   <- result[["undefined"]]
-  note        <- NULL
   if (any(undefined)) {
-    note <- .diagnostic_zero_variance_note(
+    note <- .diagnostic_collect_notes(note, .diagnostic_zero_variance_note(
       diagnostic = "DFBETAS",
       parameters = colnames(samples_mat)[apply(undefined, 2, any)]
-    )
+    ))
   }
   # convert to data frame
   dfbetas_df <- as.data.frame(dfbetas_val)

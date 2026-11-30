@@ -5,13 +5,15 @@
 - Gaussian models check retained effects and sampling uncertainties against measure-specific limits, including both `vi` and `sei` when supplied
 - `hypothesis()` replaces `columns` with `include_densities`, `include_probabilities`, and `include_method`; the `prior` and `posterior` columns are replaced by point densities and region probabilities, and table labels keep the notation of the hypothesis, with a constant on the right of a single relation
 - hypotheses passed to `hypothesis()` cannot contain `#` comments
-- fits saved with RoBMA 4.1.1 can be summarized but must be refitted before `update()` can extend them
+- fits saved with RoBMA 4.1.1 and BayesTools 0.4.0 require refitting before using catalogue-based summaries or extending the fit
 - `set_autofit_control()` drops `allow_not_assessable`; `set_convergence_checks()` keeps it; `update()` and the fitting functions refuse unnamed, repeated and unknown elements of `autofit_control` and `convergence_checks`
 - `adapt` and `burnin` are counted at the fit's thinning like `sample`, so fits with `thin` above 1 run `thin` times as many warm-up iterations and their draws can differ from earlier versions
 - `predict()` adjusts for publication bias by default (`bias_adjusted = TRUE`); pass `bias_adjusted = FALSE` for the previous predictions
 - `RoBMA()`, `bPET()`, `bPEESE()` and `bselmodel()` take the new `bias_exempt` as their 9th argument (formerly `data`) and their `.mv` forms as their 7th (formerly `R`), so the later arguments must be named, and the abbreviation `b` no longer matches `burnin`
 
 ### Features
+- Random-intercept and slope allocations report `tau2_prop` for positive block variance; level-specific SD allocations report multipliers
+- `print_prior()` accepts `standardized_coefficients` for selecting the predictor scale of coefficient and random-effect priors
 - `plot_models()` displays posterior probabilities of individual models with independent displays for predictors and model components
 - `summary_models()` includes model weights for ordered factor total gates and heterogeneity allocation mixtures
 - `plot()` and `lines()` select factor posterior levels by name, and `plot()` can draw each selected level separately
@@ -38,6 +40,9 @@
 - automatic fitting stops once every diagnostic that can be assessed meets its criterion instead of extending until `max_time` or `max_extend` for parameters whose diagnostics cannot be assessed
 
 ### Fixes
+- Random-effect prior plots and hypothesis tests use the requested predictor scale throughout
+- Original-scale prior plots and printouts use the same factor-level effects as posterior overlays
+- Random-effect trace diagnostics recognize mixture indicators on ordered SD totals
 - JASP fits retain the requested draws per chain and report selection sampler acceptance across the full sampling run
 - GLMM log likelihoods, LOO and WAIC resolve sparse count cells more accurately with gamma, lognormal and inverse-gamma nuisance priors
 - dense three-outcome product selection models can recover a rejected normalizer using a bounded one-factor integral when the supplied covariance admits it

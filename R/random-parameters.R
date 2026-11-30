@@ -223,11 +223,10 @@
     return(NULL)
   }
   reason <- BayesTools::posterior_metadata(samples, "undefined_draws")
-  condition <- if (identical(unname(reason[[1L]]), "correlation")) {
-    "where the correlation is defined, i.e. both SDs are positive."
-  } else {
-    "where the quantity is defined."
-  }
+  condition <- switch(unname(reason[[1L]]),
+    correlation = "where the correlation is defined, i.e. both SDs are positive.",
+    positive_block_variance = "where the block variance is positive.",
+    "where the quantity is defined.")
 
   paste0(
     label, ": computed from ", paste(parts, collapse = " and "), " ",
@@ -286,9 +285,13 @@
   }
 
   model_samples <- NULL
-  if (length(selections) > 1L) {
+  # A positive-variance share lets the catalogue inspect the actual draw
+  # carrier for optional SD monitors. Its stored dependencies alone cannot
+  # decide which coordinates a replay supplies.
+  fixed_dependencies <- quantities[["definedness"]] != "positive_block_variance"
+  if (sum(fixed_dependencies) > 1L) {
     dependencies <- unique(unlist(lapply(
-      quantities[["extraction_key"]],
+      quantities[["extraction_key"]][fixed_dependencies],
       `[[`,
       "dependencies"
     ), use.names = FALSE))
@@ -311,7 +314,7 @@
     BayesTools::parameter_draws(
       fit,
       selection,
-      model_samples = model_samples
+      model_samples = if (all(selection[["quantities"]][["definedness"]] != "positive_block_variance")) model_samples
     )
   })
   samples <- do.call(cbind, lapply(draws, as.matrix))
@@ -361,6 +364,7 @@
   }
   specs <- data.frame(
     parameter          = .brma_random_parameter_io_labels(quantities, "selector"),
+    standard           = BayesTools::random_effects_standard_quantities(quantities),
     label              = .brma_random_parameter_io_labels(quantities, "label"),
     formula_parameter  = quantities[["formula_parameter"]],
     block              = vapply(keys, key_string, character(1), field = "random_block"),
@@ -411,6 +415,7 @@
 
   data.frame(
     parameter         = character(),
+    standard          = logical(),
     label             = character(),
     formula_parameter = character(),
     block             = character(),
@@ -576,17 +581,7 @@
 .brma_random_trace_prior_parameter <- function(object, entry) {
 
   priors   <- attr(object[["fit"]], "prior_list", exact = TRUE)
-  quantity <- entry[["selection"]][["quantities"]]
-  key      <- quantity[["extraction_key"]][[1L]]
-  owners   <- character()
-  if (quantity[["source_type"]] %in% c("identity", "one_to_one_transform")) {
-    source <- key[["source_prior"]]
-    if (length(source) == 1L && source %in% names(priors) &&
-        (BayesTools::is.prior.mixture(priors[[source]]) ||
-         BayesTools::is.prior.spike_and_slab(priors[[source]]))) {
-      owners <- source
-    }
-  }
+  owners   <- BayesTools::parameter_diagnostic_owner(object[["fit"]], entry[["selection"]])
   gates <- .random_inclusion_sd_names(object, quantity_ids = TRUE)
   gate_indicators <- names(gates)[gates == entry[["quantity_id"]]]
   probabilities <- .random_allocation_inclusion_indicators(priors)
@@ -717,10 +712,6 @@
     spec         = spec,
     samples      = samples,
     prior        = NULL,
-    source_prior = .brma_random_parameter_source_prior(
-      object,
-      spec
-    ),
     allocation_definition = allocation_definition,
     raw_samples            = bundle[["raw_samples"]],
     standardized_coefficients = standardized_coefficients
@@ -753,51 +744,6 @@
     allocation_definition = allocation_definition
   )
 }
-
-.brma_random_parameter_source_prior <- function(object, spec) {
-
-  source_prior_name <- spec[["source_prior_name"]]
-  source_prior <- if (is.character(source_prior_name) &&
-                        length(source_prior_name) == 1L &&
-                        !is.na(source_prior_name) &&
-                        nzchar(source_prior_name)) attr(
-    object[["fit"]],
-    "prior_list",
-    exact = TRUE
-  )[[source_prior_name]] else NULL
-  if (!is.null(source_prior) ||
-      !identical(spec[["source_transform"]], "lkj2")) {
-    return(source_prior)
-  }
-  term <- .brma_random_parameter_design_term(
-    attr(object[["fit"]], "formula_design", exact = TRUE),
-    spec
-  )
-  eta <- term[["correlation"]][["eta"]]
-  if (!is.numeric(eta) || length(eta) != 1L || !is.finite(eta) || eta <= 0) {
-    return(NULL)
-  }
-
-  BayesTools::prior("beta", parameters = list(alpha = eta, beta = eta))
-}
-
-
-# The declared prior of a random-effect quantity that is exactly one declared
-# prior under the identity transform (an SD or total SD, or a correlation with
-# its own prior); NULL for any other quantity.
-.brma_random_parameter_declared_prior <- function(object, spec) {
-
-  source_scale <- spec[["source_scale"]]
-  identity <- identical(spec[["source_type"]], "identity") &&
-    identical(spec[["source_transform"]], "identity") &&
-    (is.na(source_scale) || source_scale == 1)
-  if (!identity) {
-    return(NULL)
-  }
-
-  .brma_random_parameter_source_prior(object, spec)
-}
-
 
 # The catalog selection of a random-effect quantity whose variance-allocation
 # inclusion gates put it on atoms, as BayesTools::parameter_gate_states()
@@ -853,7 +799,6 @@
     source            <- allocation[["weight_name"]]
     source_type       <- "identity"
     display_transform <- list(type = "identity")
-    selected[["source_prior"]] <- attr(object[["fit"]], "prior_list")[[source]]
   }
   if (source_type %in% c("identity", "one_to_one_transform") &&
       !is.na(source) && nzchar(source) &&
@@ -891,8 +836,9 @@
         n_targets
       )
       allocation_transform <- display_transform
-      if (inherits(selected[["source_prior"]], "prior.simplex") &&
-          identical(selected[["source_prior"]][["distribution"]], "dirichlet") &&
+      weight_prior <- attr(object[["fit"]], "prior_list", exact = TRUE)[[source]]
+      if (inherits(weight_prior, "prior.simplex") &&
+          identical(weight_prior[["distribution"]], "dirichlet") &&
           !is.null(allocation_transform) &&
           all(c(columns, auxiliary_columns) %in% colnames(posterior))) {
         return(list(

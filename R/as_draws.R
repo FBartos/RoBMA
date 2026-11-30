@@ -75,6 +75,17 @@
 #' Formula-random coordinates are replaced by their semantic
 #' RoBMA quantities using the same names as summaries, plots, and hypotheses,
 #' such as `tau_total`, `tau_common`, `rho(...)`, and `tau2_prop(...)`.
+#' In a random-intercept and slope allocation, `tau2_prop(j)` is the share
+#' of fitted coefficient variance when the block has positive variance,
+#' with `NA` in zero-variance draws. Use `include_auxiliary = TRUE` to
+#' also return the unconditional allocation multipliers `tau2_mult(j)`
+#' and `tau_mult(j)`. For level-specific SDs (e.g. HAR time points, HCS
+#' outcomes or independent factor levels in a US or DIAG block), the default
+#' export contains the variance multipliers. The auxiliary export also
+#' includes their SD multipliers and positive-variance shares.
+#' A [BayesTools::JAGS_with_draws()] replay can omit optional monitors of a
+#' declared strictly positive SD source. Its shares remain available and any
+#' supplied source draws must satisfy the positivity declaration.
 #' A `rho(...)` column can contain `NA` draws: an original-scale correlation
 #' is undefined in draws where one of its standard deviations is zero, e.g.
 #' where an inclusion gate or a point prior sets it to zero. Summaries
@@ -119,8 +130,9 @@
 #' Structural point-prior coordinates are returned as exact constant columns,
 #' with chain timing taken from the fitted draw geometry. Private backend
 #' anchors are never exposed. Use `include_auxiliary = TRUE` to skip RoBMA
-#' auxiliary filtering; added backend variables retain their coordinate names,
-#' while public random-effect parameters retain their RoBMA names.
+#' auxiliary filtering. Monitored random-effect latent draws are returned under
+#' their fitted coordinate names when present in the supplied chains.
+#' Public random-effect parameters retain their RoBMA names.
 #' \code{brma_samples} objects have
 #' separate methods documented at \code{\link{as_draws.brma_samples}}.
 #'
@@ -165,7 +177,7 @@ NULL
     x,
     requires = c("parameter_map", "draw_geometry")
   )
-  mcmc_list <- BayesTools::JAGS_materialize_draws(x[["fit"]])
+  mcmc_list <- .brma_materialize_export_draws(x[["fit"]], include_auxiliary)
   if (!include_auxiliary) {
     mcmc_list <- .brma_filter_auxiliary_variables(x, mcmc_list)
   }
@@ -173,6 +185,34 @@ NULL
     mcmc_list <- .brma_replace_random_coordinates(x, mcmc_list, include_auxiliary)
   }
   return(.brma_replace_ordered_coordinates(x, mcmc_list, include_auxiliary))
+}
+
+.brma_materialize_export_draws <- function(fit, include_auxiliary) {
+
+  coordinates <- BayesTools::parameter_coordinates(fit)
+  export <- !coordinates[["internal"]] & coordinates[["monitor_status"]] %in% c("sampled", "structural")
+  if (include_auxiliary) {
+    latent <- coordinates[["role"]] == "random_latent" & coordinates[["monitor_status"]] == "sampled"
+    observed <- coda::varnames(coda::as.mcmc.list(fit))
+    export <- export | (latent & coordinates[["coordinate_name"]] %in% observed)
+  }
+  parameters <- coordinates[["coordinate_name"]][export]
+  tryCatch(BayesTools::JAGS_materialize_draws(fit, parameters, include_internal = include_auxiliary),
+    BayesTools_draws_view_coordinate_unavailable = function(e) {
+      # A derived view can omit optional monitors of a strictly positive SD
+      # source. The catalogue still supplies its coefficient variance shares.
+      designs <- attr(fit, "formula_design", exact = TRUE)
+      terms <- unlist(lapply(designs, `[[`, "random_effects"), recursive = FALSE)
+      bindings <- lapply(terms, `[[`, "sd_binding")
+      allocations <- unlist(lapply(bindings, `[[`, "allocations"), recursive = FALSE)
+      sources <- unlist(lapply(allocations, function(a) {
+        if (identical(a[["target"]], "sd_component") && identical(a[["scale"]], "mean_variance") &&
+            isTRUE(a[["source"]][["positive"]])) a[["source"]][["name"]]
+      }), use.names = FALSE)
+      missing <- e[["missing"]]
+      if (!length(missing) || !all(sub("\\[.*$", "", missing) %in% sources)) stop(e)
+      BayesTools::JAGS_materialize_draws(fit, setdiff(parameters, missing), include_internal = include_auxiliary)
+    })
 }
 
 
@@ -300,26 +340,6 @@ NULL
 }
 
 
-# The semantic random-effect quantities that the default print() and summary()
-# show: correlations, inclusion probabilities, the SDs of the random blocks
-# (not those derived from an allocation of a total), and the SD totals and
-# variance allocations. The rule is the one of BayesTools' standard random-effect
-# summary; the remaining quantities (variances, derived component SDs, the
-# variance total) are auxiliary.
-.brma_random_standard_quantities <- function(specs) {
-
-  allocation_derived <- vapply(specs[["allocation_derived"]], isTRUE, logical(1))
-  quantity           <- specs[["quantity"]]
-  owner              <- specs[["owner_type"]]
-
-  return(
-    quantity %in% c("cor", "cor_total", "inclusion") |
-      (owner == "random_block" & quantity == "sd" & !allocation_derived) |
-      (owner == "variance_allocation" &
-         quantity %in% c("sd_total", "sd_common", "var_prop", "var_mult"))
-  )
-}
-
 # Replace fitted formula-random coordinates by RoBMA semantic quantities.
 .brma_replace_random_coordinates <- function(x, mcmc_list, include_auxiliary = TRUE) {
 
@@ -335,7 +355,7 @@ NULL
   semantic_keep   <- if (include_auxiliary) {
     rep(TRUE, length(semantic_names))
   } else {
-    .brma_random_standard_quantities(bundle[["specs"]])
+    bundle[["specs"]][["standard"]]
   }
   # Heterogeneity-component inclusion gates live on private coordinates that
   # JAGS_materialize_draws() hides. Re-expose them beside the SD they switch on.

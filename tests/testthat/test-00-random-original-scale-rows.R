@@ -91,6 +91,17 @@ context("Random-effect rows without an original-scale value")
 }
 
 
+# Check each coefficient share's conditioning count before comparing the
+# remaining row-specific notes about unavailable original-scale quantities.
+.random_check_share_notes <- function(notes, rows, defined, total) {
+
+  expected <- paste0(rows, ": summarized over ", defined, " of ", total,
+                     " draws where the block variance is positive.")
+  expect_identical(notes[rows], stats::setNames(expected, rows))
+  notes[!names(notes) %in% rows]
+}
+
+
 test_that("summary() translates the BayesTools scale advice to standardized_coefficients", {
 
   skip_on_cran()
@@ -102,6 +113,8 @@ test_that("summary() translates the BayesTools scale advice to standardized_coef
   expect_identical(na_rows, c("rho(intercept,f[a]:x)", "rho(intercept,f[b]:x)"))
 
   notes <- attr(rows, "footnotes", exact = TRUE)
+  share_rows <- paste0("tau2_prop(", c("intercept", "f[a]:x", "f[b]:x"), ")")
+  notes <- .random_check_share_notes(notes, share_rows, 400L, 400L)
   expect_identical(names(notes), na_rows)
   expect_true(all(startsWith(notes, paste0(na_rows, ": NA: "))))
   expect_true(all(endsWith(notes, " Use 'standardized_coefficients = TRUE' for fitted-scale values.")))
@@ -113,6 +126,8 @@ test_that("summary() translates the BayesTools scale advice to standardized_coef
 
   # the stored object summary is not printed, but it carries the same note
   stored <- attr(fit[["summary"]], "footnotes", exact = TRUE)
+  stored_rows <- paste0("(mu) var_prop(", c("intercept", "f[a]:x", "f[b]:x"), ")")
+  stored <- .random_check_share_notes(stored, stored_rows, 400L, 400L)
   expect_length(stored, 2L)
   expect_false(any(grepl("transform_scaled", stored, fixed = TRUE)))
   expect_true(all(grepl("standardized_coefficients = TRUE", stored, fixed = TRUE)))
@@ -121,7 +136,7 @@ test_that("summary() translates the BayesTools scale advice to standardized_coef
   standardized <- summary(fit, standardized_coefficients = TRUE)[["estimates_random"]]
   expect_false(anyNA(standardized[, "Mean"]))
   expect_true(all(na_rows %in% rownames(standardized)))
-  expect_length(attr(standardized, "footnotes", exact = TRUE), 0L)
+  expect_length(.random_check_share_notes(attr(standardized, "footnotes"), share_rows, 400L, 400L), 0L)
 })
 
 
@@ -147,6 +162,8 @@ test_that("summary_heterogeneity() reports the rows that summary() shows as NA a
   summary_na <- rownames(random)[is.na(random[, "Mean"])]
   expect_true(all(summary_na %in% na_rows))
   notes <- attr(estimates, "footnotes", exact = TRUE)
+  share_rows <- paste0("tau2_prop(", c("intercept", "f[a]:x", "f[b]:x"), ")")
+  notes <- .random_check_share_notes(notes, share_rows, 400L, 400L)
   expect_identical(names(notes), na_rows)
   expect_true(all(startsWith(notes, paste0(na_rows, ": NA: "))))
   # summary() adds the remedy of its own argument; this table has none to name
@@ -190,7 +207,8 @@ test_that("the unavailable rows are read from a few draws and equal those of the
   # the fit with an exact block (nothing unavailable) has no NA row in either table
   exact <- summary_heterogeneity(.random_na_rows_fit("us_exact"))[["estimates"]]
   expect_false(anyNA(as.matrix(exact)))
-  expect_length(attr(exact, "footnotes", exact = TRUE), 0L)
+  shares <- paste0("tau2_prop(", c("intercept", "x", "z"), ")")
+  expect_length(.random_check_share_notes(attr(exact, "footnotes"), shares, 400L, 400L), 0L)
 
   # the lower-order slope z of the diagonal block is shifted by f:x:z: its SD
   # is NA with the intercept's
@@ -217,6 +235,10 @@ test_that("model-averaged heterogeneity rows without an original-scale value car
   # the available correlation says so, the rows that are NA do not
   expect_true(any(grepl("summarized over", notes[names(notes) == "rho(f[a]:x,f[b]:x)"], fixed = TRUE)))
   expect_false(anyDuplicated(names(notes)) > 0L)
+  samples <- .get_posterior_samples(fit[["fit"]])
+  active <- samples[, "mu__xRE_ALLOCx_heterogeneity__include_component_1_indicator"] == 1L
+  shares <- paste0("tau2_prop(", c("intercept", "f[a]:x", "f[b]:x"), ")")
+  notes <- .random_check_share_notes(notes, shares, sum(active), length(active))
   expect_identical(sort(names(notes)), sort(c(na_rows, "rho(f[a]:x,f[b]:x)")))
   expect_false(any(grepl("summarized over", notes[na_rows], fixed = TRUE)))
   expect_true(all(startsWith(notes[na_rows], paste0(na_rows, ": NA: "))))

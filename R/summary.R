@@ -61,9 +61,10 @@
 #' (`tau_common`). The baseline
 #' corresponds to zero non-intercept design columns under the fitted contrasts
 #' and the requested predictor standardization.
-#' The random table reports the quantities aligned with prior specification;
-#' use [summary_heterogeneity()] for aggregate variances and the complete family
-#' of deterministic allocation transforms.
+#' The random table reports variance shares for intercept/slope allocations
+#' and variance multipliers for index-level or independent factor-cell SDs.
+#' Use [summary_heterogeneity()] for aggregate variances, component SDs and
+#' variances, and the corresponding detailed allocation table.
 #' This reporting rule is the same for `brma.mv()` and `BMA.mv()`: component
 #' `tau` values derived from a variance allocation appear only in
 #' [summary_heterogeneity()].
@@ -830,27 +831,10 @@ print.brma <- function(x, ...) {
   }
 
   selected <- quantities[rows[matched], , drop = FALSE]
-  old_rows <- rownames(estimates)[matched]
-  new_rows <- .brma_random_parameter_io_labels(selected, "label")
-  rownames(estimates)[matched] <- new_rows
-  # Row footnotes are keyed and prefixed by their row label: rename them with
-  # their rows.
-  footnotes <- attr(estimates, "footnotes", exact = TRUE)
-  footnote_rows <- match(names(footnotes), old_rows)
-  for (i in which(!is.na(footnote_rows))) {
-    old_prefix <- paste0(old_rows[[footnote_rows[[i]]]], ":")
-    new_row    <- new_rows[[footnote_rows[[i]]]]
-    if (startsWith(footnotes[[i]], old_prefix)) {
-      footnotes[[i]] <- paste0(
-        new_row, ":",
-        substring(footnotes[[i]], nchar(old_prefix) + 1L)
-      )
-    }
-    names(footnotes)[[i]] <- new_row
-  }
-  if (any(!is.na(footnote_rows))) {
-    attr(estimates, "footnotes") <- footnotes
-  }
+  labels <- rownames(estimates)
+  labels[matched] <- .brma_random_parameter_io_labels(selected, "label")
+  estimates <- .summary_inclusion_relabel_warnings(estimates, labels)
+  rownames(estimates) <- labels
   parameters[matched] <- .brma_random_parameter_io_labels(selected, "selector")
   attr(estimates, "parameters") <- parameters
 
@@ -898,8 +882,11 @@ print.brma <- function(x, ...) {
   out <- vapply(scale_specs, function(spec) {
 
     for (allocation in design[["random_allocations"]]) {
-      if (identical(allocation[["source"]][["name"]], spec[["source"]])) {
-        quantity <- if (allocation[["n_targets"]] == 1L) {
+      # The scale formula owns the root source. Its descendants inherit that
+      # source and apply their own allocation factors.
+      if (is.null(allocation[["parent"]]) &&
+          identical(allocation[["source"]][["name"]], spec[["source"]])) {
+        quantity <- if (isTRUE(allocation[["gate_only"]])) {
           "sd"
         } else {
           .brma_mv_allocation_aggregate_quantities(allocation)[["sd"]]
@@ -1300,6 +1287,16 @@ print.brma <- function(x, ...) {
         prefix <- paste0(rownames(table)[[indices[[i]]]], ": ")
         if (startsWith(notes[[i]], prefix)) {
           notes[[i]] <- paste0(row_labels[[indices[[i]]]], ": ",
+            substring(notes[[i]], nchar(prefix) + 1L))
+        }
+      }
+    } else {
+      # Conditional sample-count warnings declare their parameter key. Only
+      # translate its field at the start of the standard warning sentence.
+      for (i in which(matched)) {
+        prefix <- paste0("Conditional summary for ", keys[[i]], " ")
+        if (startsWith(notes[[i]], prefix)) {
+          notes[[i]] <- paste0("Conditional summary for ", row_labels[[indices[[i]]]], " ",
             substring(notes[[i]], nchar(prefix) + 1L))
         }
       }

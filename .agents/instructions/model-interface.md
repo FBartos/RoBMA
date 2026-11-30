@@ -39,6 +39,12 @@ declared inclusion indicators. COVRATIO retains ordered fitted totals and one
 independent basis per metadata-declared Dirichlet allocation source, deduplicating
 shared aliases; DFBETAS keeps the individual share coordinates. Every COVRATIO
 return carries its result class, including successful results without notes.
+Influence diagnostics retain a common posterior population and its aligned
+PSIS weights. Bulk random-effect DFBETAS omits an allocation variance share
+that has undefined draws and reports its defined count and event (positive
+block variance for a within-block share, or an active component for a gated
+between-block share). Explicit DFBETAS and
+COVRATIO requests for that share require every draw to define it.
 
 Named alternative-list intercepts supply the complete prior, while ordinary
 term alternative/null entries remain separate components. Reject named null-list
@@ -166,9 +172,16 @@ keyed by `canonical_name`. Resolve public selectors through the catalog and
 obtain draws through `parameter_draws()`.
 RoBMA-owned selections must match a fresh public catalog resolution by the
 current canonical name, namespace and component: wrapper fields and their order,
-schema/map versions, outer quantity identity and the complete quantity row.
+schema/map versions, predictor scale, outer quantity identity and the complete quantity row.
 Only row names are normalized. BayesTools-owned rows remain delegated; matching
 metadata does not establish a physical fit's origin.
+
+Resolve random-effect quantities on the requested predictor scale before
+reading their source, prior, support, or draws. In a region hypothesis the
+prior and posterior draws must use the same scale. A fitted-scale selection
+can have exactly the same quantity row as its original-scale counterpart
+while returning a different SD or correlation. The BayesTools selection
+records which catalog supplied it.
 
 Ordered `as_draws()` exports consume `JAGS_ordered_parameter_spec()` source
 coordinates and sampled-parameter labels. Read only declared sampled or
@@ -240,6 +253,26 @@ including `tau_total`, `tau2_total`, `tau_common`, `tau2_common`,
 only a sole `intercept` argument and omits an owner only when resolution stays
 unique. Keep other arguments explicit, for example
 `study: rho(group[sensitivity],group[specificity])`.
+
+For mean-variance allocations among random intercept and slope coefficients,
+default tables and draws show the fitted-basis variance shares `tau2_prop(j)`,
+defined exactly where the common block variance is positive. Keep undefined
+draws aligned in exports, and use the recorded `positive_block_variance`
+declaration for summaries and defined-sample notes. Explicit variance and
+SD multiplier selectors remain unconditional. For level-specific SDs (HAR,
+HCS and independent factor cells in US/DIAG blocks), compact tables and
+draws show variance multipliers; detailed tables show SD then variance
+multipliers. Both displays accept explicit share and multiplier selections.
+Pull standard export membership from `random_effects_standard_quantities()`
+and detailed defaults from `random_allocation_standard_quantity()` on the
+compiled allocation and term. Prior-only replay uses the same classifier
+and share evaluator as the fitted catalog.
+
+For a total-variance allocation among SD components, detailed tables report
+the local SD multiplier `tau_mult(j) = sqrt(w[j])` and realized variance
+share `tau2_prop(j)`. A closed parent gate leaves the multiplier defined and
+makes the share undefined. Use this row family for both fitted and prior-only
+tables, including row-specific SD sources.
 
 A bare random formula or unnamed one-entry list omits a redundant component
 prefix; a named one-entry list retains its name. Lists with multiple entries

@@ -153,6 +153,9 @@ In independently gated allocations, realized
 multiple gate and allocation coordinates. Their structural point masses are
 displayed separately from the continuous density; \code{tau2_prop(...)} is
 conditioned on positive realized total heterogeneity.
+Within a mean-variance block, \code{tau2_prop(j)} is computed over draws with
+positive block variance. If the simplex pair is supported, qCMDE and IWMDE
+use that same set of draws.
 qCMDE/IWMDE are not available for non-known-\code{V}
 \code{brma.mv()} random-formula models, \code{brma.mv()} models with
 component-specific scale formulas (a named \code{scale} list), or

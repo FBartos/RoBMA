@@ -102,6 +102,56 @@ test_that("the random semantic interface exposes every public quantity", {
   )
 })
 
+test_that("bulk and single random share draws check optional replay monitors", {
+
+  dat <- expand.grid(x = c(2, 4, 6), study = factor(1:3))
+  dat$yi <- seq(.1, .9, length.out = nrow(dat))
+  setup <- review_compile_object(brma.mv(yi = yi, V = diag(.04, nrow(dat)), data = dat,
+    mods = ~ x, scale = ~ x, random = ~ diag(1 + x | study), measure = "GEN",
+    prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE))
+  priors <- do.call(c, unname(lapply(setup$compiled, `[[`, "prior_list")))
+  draws <- BayesTools:::.generate_prior_sample_matrix(priors, 8L, seed = 153)
+  allocation <- setup$compiled$mu$formula_design$random_effects[[1L]]$sd_binding$allocations[[1L]]
+  source <- paste0(allocation$source$name, "[1]")
+  expect_true(isTRUE(allocation$source$positive))
+  expect_false(source %in% colnames(draws))
+  weights <- seq(.15, .85, length.out = nrow(draws))
+  draws[, paste0(allocation$weight_name, "[1]")] <- 1 - weights
+  draws[, paste0(allocation$weight_name, "[2]")] <- weights
+  valid <- cbind(draws, matrix(.5, nrow(draws), 1L, dimnames = list(NULL, source)))
+  invalid <- valid
+  invalid[2L, source] <- 0
+
+  for(monitored in c(FALSE, TRUE)){
+    original <- review_attach_replay(setup, if(monitored) valid else draws)
+    selected <- .brma_parameter_select_entry(original, "tau2_prop(x)", component = "random")$selection
+    expect_identical(source %in% selected$quantities$extraction_key[[1L]]$dependencies, monitored)
+    replay <- function(samples){
+      object <- original
+      object$fit <- BayesTools::JAGS_with_draws(original$fit, coda::mcmc(samples))
+      object
+    }
+    for(samples in list(valid, draws)){
+      object <- replay(samples)
+      expect_equal(as.numeric(as.matrix(BayesTools::parameter_draws(object, selected))), weights)
+      bulk <- .brma_random_parameter_extract_fit(object$fit)$samples
+      expect_equal(as.numeric(bulk[, "(mu) tau2_prop(x)"]), weights)
+      expect_equal(as.numeric(as_draws_matrix(object)[, "tau2_prop(x)"]), weights)
+    }
+    object <- replay(invalid)
+    expect_error(BayesTools::parameter_draws(object, selected), class = "BayesTools_random_effect_allocation_out_of_support")
+    expect_error(.brma_random_parameter_extract_fit(object$fit), class = "BayesTools_random_effect_allocation_out_of_support")
+    expect_error(as_draws_matrix(object), class = "BayesTools_random_effect_allocation_out_of_support")
+    if (monitored) {
+      expect_true(source %in% colnames(as_draws_matrix(replay(valid), include_auxiliary = TRUE)))
+      expect_false(source %in% colnames(as_draws_matrix(replay(draws), include_auxiliary = TRUE)))
+      incomplete <- replay(draws[, colnames(draws) != "mu_x", drop = FALSE])
+      expect_error(as_draws_matrix(incomplete), "mu_x", fixed = TRUE,
+                   class = "BayesTools_draws_view_coordinate_unavailable")
+    }
+  }
+})
+
 
 test_that("RoBMA renders BayesTools random quantities by its I/O names", {
 
@@ -288,6 +338,12 @@ test_that("random summary rows use the RoBMA I/O map", {
     dimnames = list(c("sd", "cor(a,b)"), c("Mean", "SD"))
   )
   attr(estimates, "parameters") <- c("(mu) sd", "(mu) cor(a,b)")
+  attr(estimates, "warnings") <- stats::setNames(c(
+    "Conditional summary for (mu) sd is based on 12 samples.",
+    "Conditional summary for (mu) cor(a,b) parameter could not be computed due to no posterior samples.",
+    "Other warning mentions (mu) sd.",
+    "Conditional summary for (mu) sd is based on 3 samples."
+  ), c("(mu) sd", "(mu) cor(a,b)", "", ""))
   quantities <- data.frame(
     canonical_name = c("(mu) sd", "(mu) cor(a,b)"),
     role           = c("random_sd", "random_correlation"),
@@ -308,6 +364,12 @@ test_that("random summary rows use the RoBMA I/O map", {
   )
 
   expect_identical(rownames(out), c("tau", "rho(a,b)"))
+  expect_identical(attr(out, "warnings"), stats::setNames(c(
+    "Conditional summary for tau is based on 12 samples.",
+    "Conditional summary for rho(a,b) parameter could not be computed due to no posterior samples.",
+    "Other warning mentions (mu) sd.",
+    "Conditional summary for (mu) sd is based on 3 samples."
+  ), c("tau", "rho(a,b)", "", "")))
   expect_identical(
     attr(out, "parameters"),
     c("(mu) tau", "(mu) rho(a,b)")
