@@ -3,8 +3,6 @@ name: R-unit-tests
 # Runs the standard profile against cached standard fits. post-merge.yaml calls
 # this workflow for Linux and Apple silicon.
 on:
-  push:
-    branches: [master, development]
   pull_request:
     branches: [master, development]
   workflow_dispatch:

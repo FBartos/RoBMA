@@ -1,11 +1,8 @@
 name: R-CMD-check
 
-# Pushes and pull requests check the CI platforms without vignettes;
-# post-merge.yaml and release-check.yaml call this workflow for further R
-# versions and platforms, the release check with vignettes.
+# Pull requests check the CI platforms, with vignettes for PRs to master.
+# release-check.yaml calls this workflow for further R versions and platforms.
 on:
-  push:
-    branches: [master, development]
   pull_request:
     branches: [master, development]
   workflow_dispatch:
@@ -77,7 +74,7 @@ jobs:
       - name: Check
         env:
           _R_CHECK_CRAN_INCOMING_REMOTE_: false
-          CHECK_VIGNETTES: ${{ inputs.vignettes }}
+          CHECK_VIGNETTES: ${{ inputs.vignettes || github.base_ref == 'master' }}
         run: |
           options(crayon.enabled = TRUE)
           args       <- c("--no-manual", "--as-cran")
