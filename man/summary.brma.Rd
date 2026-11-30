@@ -85,9 +85,10 @@ Multivariate scale rows identify their targeted random-effect heterogeneity
 (\code{tau_common}). The baseline
 corresponds to zero non-intercept design columns under the fitted contrasts
 and the requested predictor standardization.
-The random table reports the quantities aligned with prior specification;
-use \code{\link[=summary_heterogeneity]{summary_heterogeneity()}} for aggregate variances and the complete family
-of deterministic allocation transforms.
+The random table reports variance shares for intercept/slope allocations
+and variance multipliers for index-level or independent factor-cell SDs.
+Use \code{\link[=summary_heterogeneity]{summary_heterogeneity()}} for aggregate variances, component SDs and
+variances, and the corresponding detailed allocation table.
 This reporting rule is the same for \code{brma.mv()} and \code{BMA.mv()}: component
 \code{tau} values derived from a variance allocation appear only in
 \code{\link[=summary_heterogeneity]{summary_heterogeneity()}}.

@@ -4,6 +4,26 @@ Use this guide for plot APIs, plot data, and base/ggplot renderers.
 
 ## Architecture
 
+Resolve each random-effect quantity on the requested predictor scale before
+selecting or describing its prior. `plot_prior()` and `print_prior()` use
+the same selection. `parameter_declared_prior()` supplies identity priors
+and the scalar source of a one-to-one transform, including the marginal of a
+single factor-level SD. Use `parameter_prior_density()` for induced laws.
+For fixed formula coefficients, original-scale printing and plotting use
+the same BayesTools transformed prior law, including for prior-only objects.
+For a term containing a mean-difference or orthonormal factor, the stored
+factor contrasts and design determine the displayed cells, including in
+interactions with a treatment prior on the fitted coefficients. Project
+all columns on unchanged units, and one column after predictor unscaling.
+Keep the original-scale refusal for transformed multi-coordinate terms.
+Both plotted measures include structural reference-cell atoms. Original-scale
+printing returns the projected laws by cell, including in multi-parameter results.
+For a scalar affine or exponentiated affine transform, print its catalogued
+weights, coordinate transforms and source priors. Otherwise describe the
+returned measure using its atom probabilities and continuous density.
+The full random specification retains its declarations on the original
+scale when scaling applies only to fixed predictors or structured indices.
+
 Follow the architecture of the plot family being changed. For plots supporting
 both base graphics and ggplot2, keep statistical computation separate from
 rendering:
@@ -14,8 +34,11 @@ rendering:
 
 Trace diagnostics delegate batching and rendering to BayesTools. Resolve the
 selected mixture prior or allocation gate on the original fit. For a random
-SD, use the same declared indicator ownership as the model summaries and
-exported draws. The derived-draw view is for value diagnostics.
+SD or variance, resolve the direct mixture owner with
+`BayesTools::parameter_diagnostic_owner()`, including a shared factor
+indicator or an ordered total's indicator. Combine that owner with any
+declared allocation gate or slab indicator and require a unique owner.
+The derived-draw view is for value diagnostics.
 
 `plot_models()` indexes occupied full models from the indicators used by
 `summary_models(type = "individual")` before selecting displayed rows.

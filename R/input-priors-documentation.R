@@ -413,8 +413,12 @@ NULL
 #'   `scale = "mean_variance"`:
 #'   \deqn{\sigma_j = \sigma_{\mathrm{common}}\sqrt{K w_j}, \qquad
 #'         K^{-1}\sum_j \sigma_j^2 = \sigma_{\mathrm{common}}^2.}
-#'   The public aggregate quantities are `tau_common` and `tau2_common`;
-#'   components are `tau2_mult(...)` and `tau_mult(...)`.
+#'   The public aggregate quantities are `tau_common` and `tau2_common`.
+#'   The component shares `tau2_prop(...)` are the weights \eqn{w_j}
+#'   conditional on positive block variance. The variance and SD multipliers
+#'   are `tau2_mult(...)` and `tau_mult(...)`. Random-intercept and slope
+#'   summaries display shares by default; index-level SDs and independent
+#'   factor-cell SDs display multipliers.
 #' }
 #'
 #' Without component-specific scale models, the base prior controls a shared

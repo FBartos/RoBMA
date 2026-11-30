@@ -14,20 +14,22 @@ test_that("brma draw conversion delegates structural geometry to BayesTools", {
     start = 7,
     thin  = 3
   ))
-  fit <- structure(list(sentinel = TRUE), class = "BayesTools_fit")
+  fit <- structure(list(mcmc = materialized), class = "BayesTools_fit")
   attr(fit, "prior_list") <- list()
   object <- structure(list(fit = fit), class = "brma")
   checked <- NULL
-  include_internal <- NULL
+  materialize_calls <- list()
   testthat::local_mocked_bindings(
     JAGS_validate_fit_contract = function(fit, requires) {
       checked <<- requires
       invisible(TRUE)
     },
+    parameter_coordinates = function(...) data.frame(coordinate_name = colnames(values),
+      internal = FALSE, monitor_status = "sampled", role = "coefficient"),
     JAGS_ordered_parameter_spec = function(...) list(),
     JAGS_materialize_draws = function(fit, parameters = NULL,
                                       include_internal = FALSE) {
-      include_internal <<- include_internal
+      materialize_calls[[length(materialize_calls) + 1L]] <<- list(parameters, include_internal)
       materialized
     },
     .package = "BayesTools"
@@ -37,7 +39,7 @@ test_that("brma draw conversion delegates structural geometry to BayesTools", {
   raw    <- .brma_to_mcmc.list(object, include_auxiliary = TRUE)
 
   expect_setequal(checked, c("parameter_map", "draw_geometry"))
-  expect_false(include_internal)
+  expect_identical(materialize_calls, list(list(colnames(values), FALSE), list(colnames(values), TRUE)))
   expect_identical(
     colnames(as.matrix(public[[1L]])),
     c("mu", "tau")
@@ -61,7 +63,12 @@ test_that("zero-coordinate fits retain draws and chain timing", {
   testthat::local_mocked_bindings(
     JAGS_validate_fit_contract = function(...) invisible(TRUE),
     JAGS_ordered_parameter_spec = function(...) list(),
-    JAGS_materialize_draws = function(...) materialized,
+    parameter_coordinates = function(...) data.frame(coordinate_name = character(),
+      internal = logical(), monitor_status = character(), role = character()),
+    JAGS_materialize_draws = function(fit, parameters, include_internal) {
+      expect_identical(parameters, character())
+      materialized
+    },
     .package = "BayesTools"
   )
 
@@ -92,8 +99,9 @@ test_that("ordered extraction has one restricted source read and preserves chain
   testthat::local_mocked_bindings(
     JAGS_validate_fit_contract = function(...) invisible(TRUE),
     parameter_coordinates = function(...) data.frame(
-      coordinate_name = c("total", "gamma", "total2", "gamma2", "optional"),
-      monitor_status = c("sampled", "sampled", "sampled", "sampled", "unmonitored")),
+      coordinate_name = c("total", "increment", "increment2", "gamma", "total2", "gamma2", "optional"),
+      internal = c(FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE),
+      monitor_status = c(rep("sampled", 6), "unmonitored")),
     JAGS_materialize_draws = function(fit, parameters = NULL, include_internal = FALSE) {
       calls[[length(calls) + 1L]] <<- list(parameters = parameters, internal = include_internal)
       if (include_internal) source else main
@@ -122,7 +130,7 @@ test_that("ordered extraction has one restricted source read and preserves chain
     }, .package = "BayesTools"
   )
   extracted <- .brma_to_mcmc.list(object)
-  expect_identical(calls, list(list(parameters = NULL, internal = FALSE),
+  expect_identical(calls, list(list(parameters = c("total", "increment", "increment2"), internal = FALSE),
     list(parameters = c("total", "gamma", "total2", "gamma2"), internal = TRUE)))
   expect_identical(colnames(extracted[[1L]]), c("total", "share", "total2", "shared_share", "share2"))
   expect_identical(as.numeric(extracted[[1L]][, "share"]), c(.2, .3, .4))

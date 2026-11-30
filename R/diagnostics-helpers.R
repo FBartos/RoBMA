@@ -205,40 +205,53 @@
 }
 
 
-# Influence retains the complete posterior request. A semantic correlation
-# declared undefined (at zero SD, or for a multiple correlation also at a
-# singular factor-term correlation matrix) is unavailable, rather than a
-# malformed draw.
-.diagnostic_check_random_defined <- function(samples, diagnostic) {
+# Influence uses every posterior row with its corresponding PSIS weight.
+# Bulk DFBETAS may omit partial variance shares; return their column names
+# and explain the defined counts using each allocation's declared event.
+.diagnostic_check_random_defined <- function(samples, diagnostic, omit_partial_shares = FALSE) {
 
   declared <- BayesTools::posterior_metadata(samples, "undefined_draws")
   if (is.null(declared)) return(invisible(NULL))
   explanations <- c(
     correlation          = "the correlation is undefined when either SD is zero",
     multiple_correlation = paste0("the multiple correlation is undefined when an ",
-      "SD is zero or the correlation matrix of the factor term is singular")
+      "SD is zero or the correlation matrix of the factor term is singular"),
+    positive_block_variance = "the coefficient variance share is undefined when the block variance is zero",
+    allocation_active = "the allocation variance share is undefined when no allocation component is active"
   )
   samples <- as.matrix(samples)
   reason <- unname(declared[match(colnames(samples), names(declared))])
-  correlation <- reason %in% names(explanations)
+  recognized <- reason %in% names(explanations)
   missing <- is.na(samples)
-  allowed <- matrix(correlation, nrow(samples), ncol(samples), byrow = TRUE)
+  allowed <- matrix(recognized, nrow(samples), ncol(samples), byrow = TRUE)
   # Leave undeclared missing or infinite values to the ordinary validator.
-  if (any(!is.finite(samples) & !(missing & allowed))) return(invisible(NULL))
-  affected <- which(correlation & colSums(missing) > 0L)
+  if (any(!is.finite(samples) & !(missing & !is.nan(samples) & allowed))) return(invisible(NULL))
+  affected <- which(recognized & colSums(missing) > 0L)
   if (length(affected) == 0L) return(invisible(NULL))
   quantities <- vapply(affected, function(j) {
     paste0("'", colnames(samples)[j], "' (", sum(!missing[, j]), " of ",
       nrow(samples), " posterior draws defined)")
   }, character(1))
-  stop(
-    diagnostic, " is unavailable for random-effect quantity ",
-    paste(quantities, collapse = ", "),
-    " because ", paste(unique(explanations[reason[affected]]), collapse = " and "), ". ",
-    "Use 'component = \"random\"' and 'parameter' to explicitly select an ",
-    "everywhere-defined quantity.",
-    call. = FALSE
-  )
+  share_events <- c(positive_block_variance = "within-block variance shares undefined at zero block variance",
+                    allocation_active = "variance shares undefined when no allocation component is active")
+  omitted <- omit_partial_shares & reason[affected] %in% names(share_events)
+  if (all(omitted)) {
+    events <- unique(reason[affected])
+    notes <- vapply(events, function(event) {
+      paste0(diagnostic, " omitted ", share_events[[event]], ": ",
+        paste(quantities[reason[affected] == event], collapse = ", "), ".")
+    }, character(1L))
+    return(list(parameters = colnames(samples)[affected], note = paste(notes, collapse = " ")))
+  }
+
+  targets <- affected[!omitted]
+  message <- paste0(diagnostic, " is unavailable for random-effect quantity ",
+    paste(quantities[!omitted], collapse = ", "),
+    " because ", paste(unique(explanations[reason[targets]]), collapse = " and "), ". ",
+    "Use 'component = \"random\"' and 'parameter' to explicitly select an everywhere-defined quantity.")
+  stop(errorCondition(message, class = "RoBMA_influence_undefined_quantity", call = NULL,
+    diagnostic = diagnostic, parameters = colnames(samples)[targets],
+    n_defined = colSums(!missing[, targets, drop = FALSE]), n_draws = nrow(samples)))
 }
 
 

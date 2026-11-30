@@ -38,7 +38,8 @@ test_that("random SD, total and share selectors of an allocation show their prio
     1e-6
   )
   printed <- capture.output(print_prior(fit, "tau2_total"))
-  expect_match(printed[[1L]], "tau2_total = tau_total^2", fixed = TRUE)
+  expect_identical(printed[[1L]], "heterogeneity: tau2_total = (heterogeneity: tau_total)^2")
+  expect_identical(printed[[2L]], "  heterogeneity: tau_total:")
   expect_true(all(paste0("    ", print(total, silent = TRUE)) %in% printed))
 
   # the share of the total variance is the Beta marginal of the Dirichlet

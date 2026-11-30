@@ -316,11 +316,19 @@ test_that("random slopes show their declared scalar prior on both predictor scal
 
   .with_temp_plot_device(expect_null(plot_prior(fit, "tau(x)")))
   printed <- capture.output(returned <- print_prior(fit, "tau(x)"))
-  expect_s3_class(returned, "prior_linear_density")
-  expect_identical(printed[[1L]],
-    "tau(x): prior law derived from the declared random-effect priors")
+  expect_identical(returned, prior)
+  expect_identical(printed[[1L]], "tau(x):")
   expect_true(any(grepl("Normal(0, 0.5)[0, Inf]", printed, fixed = TRUE)))
-  expect_silent(print_prior(fit, "tau(x)", silent = TRUE))
+  printed <- capture.output(laws <- print_prior(fit, c("tau(x)", "tau2(x)"),
+    standardized_coefficients = FALSE))
+  expect_named(laws, c("tau(x)", "tau2(x)"))
+  expect_s3_class(laws[[1L]], "prior_linear_density")
+  expect_s3_class(laws[[2L]], "prior_linear_density")
+  multiplier <- format(1 / predictor_sd, digits = 8L)
+  expect_identical(printed[[1L]], paste("tau(x) =", multiplier, "* tau(x) [fitted]"))
+  expect_true(paste0("tau2(x) = (", multiplier, " * tau(x) [fitted])^2") %in% printed)
+  expect_equal(BayesTools::prior_density_ordinate(laws[[1L]], .3)$log_density,
+    log(expected_density(.3, 1 / predictor_sd)), tolerance = 1e-10)
 })
 
 
@@ -342,10 +350,200 @@ test_that("random correlations without an original-scale prior retain target ref
     "standardized_coefficients = TRUE", fixed = TRUE
   )
   .with_temp_plot_device(expect_null(plot_prior(fit, "rho(intercept,x)")))
+  text <- capture.output(print_prior(fit, "rho(intercept,x)"))
+  expect_match(text[1L], "LKJ shape 1, dimension 2", fixed = TRUE)
   expect_gt(
     nrow(.random_prior_curve(plot_prior(fit, "rho(intercept,x)", plot_type = "ggplot"))),
     100L
   )
+})
+
+test_that("random intercept SD and variance show their fitted-scale prior with scaled predictors", {
+
+  skip_on_cran()
+  fit   <- load_fit("lane_random_correlation_direct")
+  prior <- attr(fit[["fit"]], "prior_list", exact = TRUE)[["mu__xREx__study_intercept"]]
+  expect_true(BayesTools::is.prior(prior))
+
+  # On the fitted scale (the default), tau(intercept) has its declared SD prior
+  # and tau2(intercept) has the squared SD density.
+  curve <- .random_prior_curve(plot_prior(fit, "tau(intercept)", plot_type = "ggplot"))
+  .expect_random_prior_curve(
+    curve, exp(BayesTools::lpdf(prior, curve[["x"]])), 1e-6,
+    support = unlist(prior[["truncation"]])
+  )
+  .with_temp_plot_device(expect_null(plot_prior(fit, "tau(intercept)")))
+  printed <- capture.output(returned <- print_prior(fit, "tau(intercept)"))
+  expect_identical(returned, prior)
+  expect_identical(printed[[1L]], "tau(intercept):")
+  expect_s3_class(plot_prior(fit, "tau(intercept)", plot_type = "ggplot",
+    x_seq = c(.1, .2, .3)), "ggplot")
+  expect_true(any(grepl("Normal(0, 0.5)[0, Inf]", printed, fixed = TRUE)))
+
+  curve_var <- .random_prior_curve(plot_prior(fit, "tau2(intercept)", plot_type = "ggplot"))
+  .expect_random_prior_curve(
+    curve_var,
+    exp(BayesTools::lpdf(prior, sqrt(curve_var[["x"]]))) / (2 * sqrt(curve_var[["x"]])),
+    1e-6
+  )
+  .with_temp_plot_device(expect_null(plot_prior(fit, "tau2(intercept)")))
+  printed <- capture.output(variance <- print_prior(fit, "tau2(intercept)"))
+  expect_s3_class(variance, "prior_linear_density")
+  expect_identical(printed[1:2], c("tau2(intercept) = (tau(intercept))^2", "  tau(intercept):"))
+
+  # On the original predictor scale, neither quantity has a closed-form prior
+  # density and both retain the fitted-scale refusal hint.
+  for (selector in c("tau(intercept)", "tau2(intercept)")) {
+    error <- tryCatch(
+      plot_prior(fit, selector, standardized_coefficients = FALSE),
+      error = identity
+    )
+    expect_s3_class(error, "BayesTools_hypothesis_target")
+    expect_s3_class(error, "BayesTools_hypothesis_unavailable")
+    expect_match(conditionMessage(error), "standardized_coefficients = TRUE", fixed = TRUE)
+    expect_error(print_prior(fit, selector, standardized_coefficients = FALSE, silent = TRUE),
+      class = "BayesTools_hypothesis_target")
+  }
+})
+
+test_that("each random-effect level prints its scalar SD prior", {
+
+  fit <- review_heterogeneity_har_replay(direct = TRUE)$object
+  sd <- print_prior(fit, "tau(time[1])", silent = TRUE)
+  expect_true(BayesTools::is.prior.simple(sd))
+  expect_false(BayesTools::is.prior.factor(sd))
+  expect_equal(sd[["parameters"]], list(mean = 0, sd = 1))
+  text <- capture.output(variance <- print_prior(fit, "tau2(time[1])"))
+  expect_s3_class(variance, "prior_linear_density")
+  expect_false(any(grepl("contrast", text, fixed = TRUE)))
+  expect_identical(text[2L], "  tau(time[1]):")
+})
+
+test_that("original-scale print requests distinguish fitted laws and declarations", {
+
+  object <- review_scaled_allocation_replay(1)$object
+  expect_error(print_prior(object, "tau(x)", standardized = FALSE),
+    "Use the full argument name 'standardized_coefficients'", fixed = TRUE)
+  prior <- print_prior(object, parameter_mods = "x", standardized_coefficients = FALSE, silent = TRUE)
+  expect_s3_class(prior, "prior_linear_density")
+  fitted <- print_prior(object, parameter_mods = "x", silent = TRUE)
+  expect_equal(BayesTools::prior_density_ordinate(prior, .5)$log_density,
+    BayesTools::lpdf(fitted, 1) + log(2), tolerance = 1e-10)
+  for (expression in list(quote(print_prior(object, "random", standardized_coefficients = FALSE)),
+                          quote(print_prior(object, standardized_coefficients = FALSE)))) {
+    expect_error(eval(expression), "Select an individual random-effect quantity", fixed = TRUE)
+  }
+  object$fit <- NULL
+  unfitted <- print_prior(object, parameter_mods = "x", standardized_coefficients = FALSE, silent = TRUE)
+  expect_equal(BayesTools::prior_density_ordinate(unfitted, .5)$log_density,
+    BayesTools::prior_density_ordinate(prior, .5)$log_density)
+})
+
+test_that("scaling fixed predictors preserves the declared prior of unchanged random blocks", {
+
+  fit <- review_bma_gate_replay(moderator = TRUE)$object
+  all_priors <- print_prior(fit, standardized_coefficients = FALSE, silent = TRUE)
+  expect_identical(all_priors$random, fit$priors$random)
+  expect_identical(print_prior(fit, "random", standardized_coefficients = FALSE, silent = TRUE),
+    fit$priors$random)
+
+  # A HAR block uses time as an index even when the fixed time trend is standardized.
+  dat <- data.frame(yi = c(.1, .2, .1, .3), study = rep(1:2, each = 2), time = rep(1:2, 2))
+  har <- brma.mv(yi = yi, V = diag(.04, 4), mods = ~ time, random = ~ har(time | study),
+    data = dat, measure = "GEN", prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+  expect_identical(print_prior(har, "random", standardized_coefficients = FALSE, silent = TRUE),
+    har$priors$random)
+  # The treatment factor is unchanged in both predictor scales.
+  dat$f <- factor(c("a", "b", "c", "a"))
+  plain <- brma(yi = yi, sei = rep(.2, 4), mods = ~ time + f, data = dat,
+    measure = "GEN", prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+  expect_identical(print_prior(plain, "f", standardized_coefficients = FALSE, silent = TRUE),
+    print_prior(plain, "f", silent = TRUE))
+})
+
+test_that("printed and plotted original-scale coefficient priors retain their ordinates and atoms", {
+
+  dat <- data.frame(yi = c(.1, .3, .2, .4), x = c(1, 2, 3, 4))
+  obj <- BMA.norm(yi = yi, sei = rep(.2, 4), mods = ~ x, data = dat, measure = "GEN",
+    prior_effect = prior("point", list(.3)), prior_effect_null = NULL,
+    prior_mods = list(x = prior("normal", list(1, .4), prior_weights = 3)),
+    prior_mods_null = list(x = prior("point", list(0), prior_weights = 1)),
+    prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+  setup <- review_compile_object(obj)
+  priors <- c(setup$compiled$mu$prior_list, .create_fit_priors(obj$data, obj$priors))
+  monitors <- BayesTools::JAGS_to_monitor(priors)
+  # Every prior here is scalar. Keep the component indicators and their
+  # coordinates in the fitted map used by the public print/plot selectors.
+  samples <- matrix(1, 8, length(monitors), dimnames = list(NULL, monitors))
+  samples[, "mu_intercept"] <- .3
+  fit <- review_attach_replay(setup, samples)
+  s <- stats::sd(dat$x)
+  ratio <- mean(dat$x) / s
+  for (model in list(obj, fit)) {
+    for (target in c("x", "intercept")) {
+      slope <- target == "x"
+      slab_mean <- if (slope) 1 / s else .3 - ratio
+      slab_sd   <- if (slope) .4 / s else ratio * .4
+      spike     <- if (slope) 0 else .3
+      printed <- capture.output(law <- print_prior(model, parameter_mods = target, standardized_coefficients = FALSE))
+      expected_header <- if (slope) {
+        paste0("mu_x [original] = ", format(1 / s, digits = 8), " * mu_x [fitted]")
+      } else {
+        paste0("mu_intercept [original] = mu_intercept [fitted] - ",
+          format(ratio, digits = 8), " * mu_x [fitted]")
+      }
+      expect_identical(printed[[1L]], expected_header)
+      expect_identical(grep("^  [^ ].*:$", printed, value = TRUE),
+        if (slope) "  mu_x [fitted]:" else c("  mu_intercept [fitted]:", "  mu_x [fitted]:"))
+      expect_true(all(c("(3/4) * Normal(1, 0.4)", "(1/4) * Spike(0)") %in% trimws(printed)))
+      expect_equal(BayesTools::prior_density_ordinate(law, spike)$point_mass, .25)
+      expect_equal(exp(BayesTools::prior_density_ordinate(law, slab_mean)$log_density),
+        .75 * stats::dnorm(slab_mean, slab_mean, slab_sd), tolerance = 1e-10)
+      plot <- plot_prior(model, parameter_mods = target, standardized_coefficients = FALSE,
+        plot_type = "ggplot")
+      layers <- .random_prior_layers(plot)
+      expect_equal(layers$curve$y, .75 * stats::dnorm(layers$curve$x, slab_mean, slab_sd),
+        tolerance = 1e-6)
+      expect_length(layers$arrows, 1L)
+      expect_equal(layers$arrows[[1L]]$x, spike)
+      expect_equal(layers$arrows[[1L]]$yend / plot$bt_scale_y2_state$scale_y2, .25)
+    }
+  }
+  changed <- BMA.norm(yi = yi, sei = rep(.2, 4), mods = ~ x, data = dat, measure = "GEN",
+    prior_effect = prior("point", list(.3)), prior_effect_null = NULL,
+    prior_mods = list(x = prior("normal", list(2, .7), prior_weights = 3)),
+    prior_mods_null = list(x = prior("point", list(0), prior_weights = 1)),
+    prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+  text <- capture.output(print_prior(changed, "x", standardized_coefficients = FALSE))
+  expect_true("(3/4) * Normal(2, 0.7)" %in% trimws(text))
+  expect_false(identical(text, capture.output(print_prior(obj, "x", standardized_coefficients = FALSE))))
+})
+
+test_that("state-dependent original-scale coefficient priors print the resulting measure", {
+
+  dat <- data.frame(x = c(10, 20, 30), yi = c(5, 5, 5))
+  slope <- prior("point", list(2))
+  attr(slope, "multiply_by") <- "tau"
+  obj <- brma(yi = yi, sei = rep(1, 3), mods = ~ x, data = dat, measure = "GEN",
+    prior_effect = prior("point", list(5)), prior_mods = list(x = slope),
+    prior_heterogeneity = prior("normal", list(0, 1), list(0, Inf)),
+    prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+  text <- capture.output(law <- print_prior(obj, parameter_mods = "intercept", standardized_coefficients = FALSE))
+  expect_identical(text[1L], "mu_intercept [original]")
+  expect_match(text[2L], "Prior density on the plotting grid: f(", fixed = TRUE)
+  expect_silent(print_prior(obj, parameter_mods = "intercept", standardized_coefficients = FALSE, silent = TRUE))
+  expect_equal(BayesTools::prior_density_ordinate(law, 1)$log_density,
+    stats::dnorm(1, log = TRUE) + log(2) - log(4), tolerance = 1e-12)
+})
+
+test_that("original-scale interaction priors name the same coefficient on both scales", {
+
+  dat <- data.frame(yi = seq(.1, .6, .1), x = 1:6, f = factor(rep(c("a", "b"), 3L)))
+  model <- brma(yi = yi, sei = rep(.2, 6L), mods = ~ x * f, data = dat, measure = "GEN",
+    prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+  text <- capture.output(print_prior(model, "x:f", standardized_coefficients = FALSE))
+  expect_match(text[1L], "mu_x:f [original] =", fixed = TRUE)
+  expect_match(text[1L], "mu_x:f [fitted]", fixed = TRUE)
 })
 
 test_that("only_priors objects point to the random-effect specification", {
@@ -454,9 +652,8 @@ test_that("random variance derivations preserve tau2 inside grouping names", {
   expect_length(selected, 1L)
   label <- available$label[match(selected, available$parameter)]
   text <- capture.output(print_prior(object, parameter = selected))
-  expect_identical(text[1L], paste0(label, " = tau^2"))
-  expect_match(text[1L], "tau2_study", fixed = TRUE)
-  expect_identical(text[2L], "  tau:")
+  expect_identical(text[1L], paste0(label, " = (tau2_study: tau)^2"))
+  expect_identical(text[2L], "  tau2_study: tau:")
 })
 
 test_that("allocation derivation preserves unexpected source errors", {
