@@ -1,15 +1,15 @@
-tau(intercept) = sigma_total * sqrt(2 * w[1])
-  sigma_total:
+tau(intercept) = sigma_common * sqrt(2 * w[1])
+  sigma_common:
     Normal(0, 3.34)[0, Inf]
   w:
     Dirichlet(1, 1)
-tau(bmicent) = sigma_total * sqrt(2 * w[2])
-  sigma_total:
+tau(bmicent) = sigma_common * sqrt(2 * w[2])
+  sigma_common:
     Normal(0, 3.34)[0, Inf]
   w:
     Dirichlet(1, 1)
-tau2(bmicent) = (sigma_total * sqrt(2 * w[2]))^2
-  sigma_total:
+tau2(bmicent) = (sigma_common * sqrt(2 * w[2]))^2
+  sigma_common:
     Normal(0, 3.34)[0, Inf]
   w:
     Dirichlet(1, 1)

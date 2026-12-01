@@ -1,1 +1,10 @@
-[1] "The prior of the random-effect quantity 'tau(bmicent)' is unavailable: the fitted model declares no prior density for it. Its prior on the fitted scale may be available with 'standardized_coefficients = TRUE'."
+tau(bmicent) = 0.26512577 * sigma_common * sqrt(2 * w[2]) [fitted]
+  sigma_common:
+    Normal(0, 3.34)[0, Inf]
+  w:
+    Dirichlet(1, 1)
+tau2(bmicent) = (0.26512577 * sigma_common * sqrt(2 * w[2]) [fitted])^2
+  sigma_common:
+    Normal(0, 3.34)[0, Inf]
+  w:
+    Dirichlet(1, 1)
