@@ -110,7 +110,7 @@ selnorm/selnorm.o: $(SELNORM_INC) selnorm/selnorm.h
 selnorm/selnorm-mv.o distributions/DSELNORMMVSTEP.o distributions/DSELNORMCLUSTERSTEP.o distributions/DSELNORMFACTORSTEP.o: selnorm/selnorm-mv.h selnorm/selnorm.h
 selnorm/selnorm-mv.o: selnorm/selnorm-event.cc.inc selnorm/selnorm-sampling-conditioned.cc.inc selnorm/selnorm-star-lean.cc.inc
 selnorm/zplot-context.o: selnorm/zplot-context.h selnorm/selnorm.h selnorm/selnorm-mv.h selnorm/selnorm-compact-partition.h selnorm/selnorm-parallel.h r-native-boundary.h
-r-selnorm.o: selnorm/zplot-context.h selnorm/selnorm-compact-partition.h
+r-selnorm.o: selnorm/zplot-context.h selnorm/selnorm-compact-partition.h selnorm/selnorm-mixture-compression.h
 distributions/DSELNORMSAMPLINGCONDITIONED.o: selnorm/selnorm-mv.h selnorm/selnorm.h
 
 r-regplot.o distributions/DSELNORMSTEP.o distributions/DSELNORMSTEPSWITCH.o distributions/DSELNORMKERNEL.o: selnorm/selnorm.h

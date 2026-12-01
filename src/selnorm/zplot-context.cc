@@ -1975,6 +1975,7 @@ void zplot_star_evaluate(const ZplotStarCall &call, int threads, ZplotStarResult
   result->density.assign(call.size, 0.0);
   result->compact_log_normalizers.assign(call.contexts, kNA);
   result->cdf_factor_log_error.assign(call.contexts, 0.0);
+  result->lean_rows.assign(call.k, 0);
   double mass = kNA, error = kNA, omitted_mass_error = 0.0;
   std::size_t components = 0;
   bool available = false;
@@ -1992,7 +1993,7 @@ void zplot_star_evaluate(const ZplotStarCall &call, int threads, ZplotStarResult
       call.z, call.size, call.allowance, result->density.data(), &mass, &error, &components,
       result->compact_log_normalizers.data(), call.bounded_cdf, result->cdf_factor_log_error.data(),
       &omitted_mass_error, threads, call.cached_rules, call.saved_rules, call.lean,
-      &result->lean_status);
+      &result->lean_status, result->lean_rows.data());
   } catch (const std::exception &exception) {
     message = exception.what();
   }

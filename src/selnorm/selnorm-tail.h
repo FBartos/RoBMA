@@ -1,6 +1,7 @@
 #ifndef ROBMA_SELNORM_TAIL_H_
 #define ROBMA_SELNORM_TAIL_H_
 
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -635,6 +636,69 @@ inline bool avx512_available()
 }
 #endif
 
+// Lanes of the zplot star kernels only (the double-precision star path, its
+// step-normalizer values, its mixture planner and grid). Every other kernel
+// keeps avx2_available() and avx512_available() above. The star kernels'
+// AVX-512 regions are compiled for avx512f, avx512dq, avx512vl, avx2 and fma,
+// so their predicate checks all five. star_lane_cap() is a test switch: 0
+// automatic, 1 no AVX-512, 2 scalar.
+inline std::atomic<int> &star_lane_cap()
+{
+  static std::atomic<int> cap{0};
+  return cap;
+}
+
+// Whether the CPU and the operating system support each star lane (ignoring
+// the cap), and whether the lane is in use.
+inline bool star_avx512_supported()
+{
+#if SELNORM_TAIL_HAS_AVX2
+  static const bool supported = __builtin_cpu_supports("avx512f") &&
+    __builtin_cpu_supports("avx512dq") && __builtin_cpu_supports("avx512vl") &&
+    __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+  return supported;
+#else
+  return false;
+#endif
+}
+
+inline bool star_avx2_supported()
+{
+#if SELNORM_TAIL_HAS_AVX2
+  static const bool supported = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+  return supported;
+#else
+  return false;
+#endif
+}
+
+inline bool star_avx512_available()
+{
+  return star_avx512_supported() && star_lane_cap().load(std::memory_order_relaxed) == 0;
+}
+
+inline bool star_avx2_available()
+{
+  return star_avx2_supported() && star_lane_cap().load(std::memory_order_relaxed) <= 1;
+}
+
+// A rounded double kept apart from the operation that uses it, so a build
+// that contracts a product and a sum into a fused multiply-add (GCC's default
+// -ffp-contract=fast with FMA in the target) still rounds the product on its
+// own, as the star path's vector kernels do.
+SELNORM_TAIL_INLINE double separate_rounding(double value)
+{
+#if defined(__GNUC__) && defined(__x86_64__)
+  __asm__("" : "+x"(value));
+#elif defined(__GNUC__) && defined(__aarch64__)
+  __asm__("" : "+w"(value));
+#else
+  volatile double kept = value;
+  value = kept;
+#endif
+  return value;
+}
+
 // out[i] = Q(offset - mean[i] * inverse_sd). `scalar` forces the fallback lane
 // that builds without the vector region use, so the tests can certify it on
 // any machine.
@@ -738,14 +802,14 @@ inline bool single_boundary_normalizers(
 // |t| <= tail_cut both lanes keep the relative error within 16 unit roundoffs
 // (Cephes exponential, compensated or split square); beyond it the library
 // exponential takes over, whose result is below 2^-1014 there. A value never
-// depends on the batch around it.
+// depends on the batch around it. Used by the star path only (its lanes).
 inline void gaussian_ordinates_affine(const double *z, std::size_t count,
                                       double scale, double center, double sd,
                                       double *t, double *ordinate,
                                       bool scalar = false)
 {
 #if SELNORM_TAIL_HAS_AVX2
-  if (!scalar && avx2_available()) {
+  if (!scalar && star_avx2_available()) {
     gaussian_ordinates_affine_avx2(z, count, scale, center, sd, t, ordinate);
   } else
 #endif

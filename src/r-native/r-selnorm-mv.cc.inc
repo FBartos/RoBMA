@@ -2222,7 +2222,12 @@ extern "C" SEXP RoBMA_selnorm_context_star_zplot(
   Rf_setAttrib(compact, Rf_install("cdf_numerator_log_error"), cdf_numerator);
   SEXP lean_status = PROTECT(Rf_ScalarInteger(value.lean_status));
   Rf_setAttrib(result, Rf_install("lean_status"), lean_status);
-  UNPROTECT(1);
+  // Private diagnostic: each row's evaluator on the double path (0 no
+  // components or another path, 1 linear plan, 2 original row evaluator).
+  SEXP lean_rows = PROTECT(Rf_allocVector(INTSXP, static_cast<R_xlen_t>(value.lean_rows.size())));
+  std::copy(value.lean_rows.begin(), value.lean_rows.end(), INTEGER(lean_rows));
+  Rf_setAttrib(result, Rf_install("lean_rows"), lean_rows);
+  UNPROTECT(2);
   if (available && output_cache != R_NilValue) {
     Rf_setAttrib(result, Rf_install("context_rule_cache"), output_cache);
     SEXP hit = PROTECT(Rf_ScalarLogical(cached_rules != nullptr));

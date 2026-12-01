@@ -8602,7 +8602,7 @@ bool cpp_selnorm_context_star_projection(
   double *compact_log_normalizers,
   bool bounded_cdf, double *cdf_factor_log_errors, double *input_omitted_mass_error,
   int threads, const double *cached_rules, double *saved_rules,
-  bool lean_allowed, int *lean_status)
+  bool lean_allowed, int *lean_status, int *lean_rows)
 {
   if (input_omitted_mass_error != nullptr) *input_omitted_mass_error = 0.0;
   std::vector<double> covariance(static_cast<std::size_t>(dimension) * dimension);
@@ -8639,170 +8639,172 @@ bool cpp_selnorm_context_star_projection(
   for (int context = 0; context < contexts; ++context) {
     if (context_log_weights[context] != -std::numeric_limits<double>::infinity()) ++active_contexts;
   }
-  EnvelopeRuleProjection projection;
-  std::vector<double> residual_sd(active_contexts > 0 ? dimension : 0);
-  double log_mass = -std::numeric_limits<double>::infinity();
-  std::vector<double> context_local(contexts,
-    std::numeric_limits<double>::quiet_NaN());
-  // The double-precision path runs first (selnorm-star-lean.cc.inc). A guard
-  // that declines it leaves every output unwritten and the original path runs.
-  StarLeanSetup lean_setup;
-  StarLeanFragment lean_rows;
-  long double lean_coefficient_error = 0;
-  int lean = lean_allowed ? star_lean_prepare(covariance, dimension, selection_se, envelope,
-    omega, selection, means, contexts, log_weights, order, cached_rules, saved_rules,
-    &lean_setup) : star_lean_forced;
-  if (lean == star_lean_used) {
+  // The double-precision path runs first (selnorm-star-lean.cc.inc). It stages
+  // every output and writes them only after its final checks pass; a guard, an
+  // exception or a failed check leaves them untouched and the original path
+  // below runs unchanged. `lean_rows` reports each row's evaluator.
+  if (lean_rows != nullptr) std::fill_n(lean_rows, dimension, 0);
+  int lean = star_lean_forced;
+  if (lean_allowed) {
+    StarLeanResult staged;
     try {
-      lean = star_lean_rules(lean_setup, means, contexts, omega, selection, nodes,
-        log_normalizers, context_log_weights, threads, context_local, lean_rows,
-        &lean_coefficient_error);
-    } catch (const std::bad_alloc &) {
+      lean = star_lean_project(covariance, dimension, selection_se, envelope, omega, selection,
+        means, contexts, log_normalizers, context_log_weights, nodes, log_weights, order, z, size,
+        allowance, threads, cached_rules, saved_rules, &staged);
+    } catch (...) {
       lean = star_lean_failed;
+    }
+    if (lean == star_lean_used) {
+      if (lean_status != nullptr) *lean_status = lean;
+      std::copy(staged.density.begin(), staged.density.end(), density);
+      if (compact_log_normalizers != nullptr) {
+        std::copy(staged.compact_log_normalizers.begin(), staged.compact_log_normalizers.end(),
+          compact_log_normalizers);
+      }
+      if (input_omitted_mass_error != nullptr) *input_omitted_mass_error = staged.omitted_mass_error;
+      if (lean_rows != nullptr) std::copy(staged.route.begin(), staged.route.end(), lean_rows);
+      *mass = staged.mass;
+      *compression_error = staged.compression_error;
+      *components = staged.components;
+      return staged.available;
     }
   }
   if (lean_status != nullptr) *lean_status = lean;
-  const bool lean_used = lean == star_lean_used;
-  if (lean_used) {
-    for (const EnvelopeGroupGeometry &group : lean_setup.geometry) {
-      for (std::size_t row = 0; row < group.row_index.size() && active_contexts > 0; ++row) {
-        residual_sd[group.row_index[row]] = group.residual_sd[row];
-      }
-    }
-  } else {
-    lean_rows = StarLeanFragment();
-    std::fill(context_local.begin(), context_local.end(), std::numeric_limits<double>::quiet_NaN());
-    const int context_workers = threads > 1 && contexts > 1 ?
-      std::min(threads, contexts) : 1;
-    std::vector<std::size_t> row_components(dimension, 0);
-    if (active_contexts > 0) {
-      projection.means.resize(dimension);
-      projection.log_coefficient.resize(dimension);
-      std::vector<int> group_sizes(envelope.groups, 0);
-      for (int row = 0; row < dimension; ++row) ++group_sizes[envelope.type_index[row]];
-      for (int row = 0; row < dimension; ++row) {
-        const bool child = envelope.groups > 1 && group_sizes[envelope.type_index[row]] > 1;
-        row_components[row] = static_cast<std::size_t>(order) * (child ? order : 1);
-        if (context_workers == 1) {
-          projection.means[row].reserve(active_contexts * row_components[row]);
-          projection.log_coefficient[row].reserve(active_contexts * row_components[row]);
-        }
-      }
-    }
-    std::vector<long double> weights(order);
-    for (int node = 0; node < order; ++node) weights[node] = std::exp(static_cast<long double>(log_weights[node]));
-
-    // Contexts are independent quadrature nodes of the retained axis. Each one
-    // builds its own mixture fragment; the fragments are concatenated and the
-    // masses reduced below in context order, so a threaded evaluation produces
-    // the serial result element for element.
-    std::vector<EnvelopeRuleProjection> fragments(
-      context_workers > 1 ? static_cast<std::size_t>(contexts) : 0);
-    for (std::size_t context = 0; context < fragments.size(); ++context) {
-      EnvelopeRuleProjection &fragment = fragments[context];
-      fragment.means.resize(dimension);
-      fragment.log_coefficient.resize(dimension);
-      if (context_log_weights[context] != -std::numeric_limits<double>::infinity()) {
-        for (int row = 0; row < dimension; ++row) {
-          fragment.means[row].reserve(row_components[row]);
-          fragment.log_coefficient[row].reserve(row_components[row]);
-        }
-      }
-    }
-    const auto evaluate_context = [&](int context, EnvelopeRuleWorkspace &workspace,
-                                      EnvelopeRuleProjection *target) {
-      std::vector<double> mean(dimension);
-      for (int row = 0; row < dimension; ++row) mean[row] = means[context + contexts * row];
-      std::vector<EnvelopeGroupGeometry> geometry;
-      if (!prepare_envelope_geometry(covariance, mean.data(), selection_se, dimension,
-          envelope, false, &geometry)) return false;
-      // Residual standard deviations come from the covariance and the selection
-      // scales, not from the context mean, so every context wrote the same
-      // values into this shared vector and the serial loop kept the last
-      // context's. Only that context writes now: the values are unchanged and
-      // the threaded loop no longer writes the same addresses from every worker.
-      if (active_contexts > 0 && context == contexts - 1) {
-        for (const EnvelopeGroupGeometry &group : geometry) {
-          for (std::size_t row = 0; row < group.row_index.size(); ++row) {
-            residual_sd[group.row_index[row]] = group.residual_sd[row];
-          }
-        }
-      }
-      const bool collect = context_log_weights[context] != -std::numeric_limits<double>::infinity();
-      const double log_scale = context_log_weights[context] -
-        (log_normalizers == nullptr ? 0.0 : log_normalizers[context]);
-      std::vector<std::size_t> starts(
-        log_normalizers == nullptr && collect ? dimension : 0);
-      if (log_normalizers == nullptr && collect) {
-        for (int row = 0; row < dimension; ++row) starts[row] = target->log_coefficient[row].size();
-      }
-      target->log_scale = log_scale - std::log(static_cast<double>(dimension));
-      const std::size_t cache_stride = cached_rules != nullptr || saved_rules != nullptr ?
-        1 + static_cast<std::size_t>(dimension) * order * (static_cast<std::size_t>(order) + 1) : 0;
-      const double local = envelope_rule_log_integral(geometry, omega, selection,
-        nodes, log_weights, weights.data(), 0, order, &workspace, collect ? target : nullptr,
-        collect && cached_rules != nullptr ? cached_rules + context * cache_stride : nullptr,
-        collect && saved_rules != nullptr ? saved_rules + context * cache_stride : nullptr);
-      if (saved_rules != nullptr) saved_rules[context * cache_stride] = local;
-      if (!std::isfinite(local)) return false;
-      context_local[context] = local;
-      if (log_normalizers == nullptr && collect) {
-        // Explicit private own-A0 mode. The caller must validate raw cross-rule
-        // A0 changes/tails; this same-rule mass is algebraically normalized and
-        // is not a diagnostic. The actual full-C law is covered separately.
-        for (int row = 0; row < dimension; ++row) {
-          for (std::size_t index = starts[row]; index < target->log_coefficient[row].size(); ++index) {
-            target->log_coefficient[row][index] -= local;
-          }
-        }
-      }
-      return true;
-    };
-
-  #if defined(_OPENMP)
-    if (context_workers > 1) {
-      std::atomic<bool> context_failed{false};
-      #pragma omp parallel num_threads(context_workers)
-      {
-        EnvelopeRuleWorkspace workspace;
-        #pragma omp for schedule(dynamic, 1)
-        for (int context = 0; context < contexts; ++context) {
-          if (context_failed.load(std::memory_order_relaxed)) continue;
-          bool ok = false;
-          try {
-            ok = evaluate_context(context, workspace, &fragments[context]);
-          } catch (...) {
-            ok = false;
-          }
-          if (!ok) context_failed.store(true, std::memory_order_relaxed);
-        }
-      }
-      if (context_failed.load(std::memory_order_relaxed)) return false;
-      // Nothing was collected when no context carries weight, and the shared
-      // projection's row vectors are then not even sized.
-      // Materialize one aggregate row at a time and release the fragments it
-      // consumed. The original context/component order is unchanged; the full
-      // aggregate and all full fragments are never live together.
-      for (int row = 0; active_contexts > 0 && row < dimension; ++row) {
+  const int context_workers = threads > 1 && contexts > 1 ?
+    std::min(threads, contexts) : 1;
+  EnvelopeRuleProjection projection;
+  std::vector<std::size_t> row_components(dimension, 0);
+  if (active_contexts > 0) {
+    projection.means.resize(dimension);
+    projection.log_coefficient.resize(dimension);
+    std::vector<int> group_sizes(envelope.groups, 0);
+    for (int row = 0; row < dimension; ++row) ++group_sizes[envelope.type_index[row]];
+    for (int row = 0; row < dimension; ++row) {
+      const bool child = envelope.groups > 1 && group_sizes[envelope.type_index[row]] > 1;
+      row_components[row] = static_cast<std::size_t>(order) * (child ? order : 1);
+      if (context_workers == 1) {
         projection.means[row].reserve(active_contexts * row_components[row]);
         projection.log_coefficient[row].reserve(active_contexts * row_components[row]);
-        for (int context = 0; context < contexts; ++context) {
-          EnvelopeRuleProjection &fragment = fragments[context];
-          projection.means[row].insert(projection.means[row].end(),
-            fragment.means[row].begin(), fragment.means[row].end());
-          projection.log_coefficient[row].insert(projection.log_coefficient[row].end(),
-            fragment.log_coefficient[row].begin(), fragment.log_coefficient[row].end());
-          std::vector<double>().swap(fragment.means[row]);
-          std::vector<double>().swap(fragment.log_coefficient[row]);
+      }
+    }
+  }
+  std::vector<long double> weights(order);
+  for (int node = 0; node < order; ++node) weights[node] = std::exp(static_cast<long double>(log_weights[node]));
+  std::vector<double> residual_sd(active_contexts > 0 ? dimension : 0);
+  double log_mass = -std::numeric_limits<double>::infinity();
+
+  // Contexts are independent quadrature nodes of the retained axis. Each one
+  // builds its own mixture fragment; the fragments are concatenated and the
+  // masses reduced below in context order, so a threaded evaluation produces
+  // the serial result element for element.
+  std::vector<double> context_local(contexts,
+    std::numeric_limits<double>::quiet_NaN());
+  std::vector<EnvelopeRuleProjection> fragments(
+    context_workers > 1 ? static_cast<std::size_t>(contexts) : 0);
+  for (std::size_t context = 0; context < fragments.size(); ++context) {
+    EnvelopeRuleProjection &fragment = fragments[context];
+    fragment.means.resize(dimension);
+    fragment.log_coefficient.resize(dimension);
+    if (context_log_weights[context] != -std::numeric_limits<double>::infinity()) {
+      for (int row = 0; row < dimension; ++row) {
+        fragment.means[row].reserve(row_components[row]);
+        fragment.log_coefficient[row].reserve(row_components[row]);
+      }
+    }
+  }
+  const auto evaluate_context = [&](int context, EnvelopeRuleWorkspace &workspace,
+                                    EnvelopeRuleProjection *target) {
+    std::vector<double> mean(dimension);
+    for (int row = 0; row < dimension; ++row) mean[row] = means[context + contexts * row];
+    std::vector<EnvelopeGroupGeometry> geometry;
+    if (!prepare_envelope_geometry(covariance, mean.data(), selection_se, dimension,
+        envelope, false, &geometry)) return false;
+    // Residual standard deviations come from the covariance and the selection
+    // scales, not from the context mean, so every context wrote the same
+    // values into this shared vector and the serial loop kept the last
+    // context's. Only that context writes now: the values are unchanged and
+    // the threaded loop no longer writes the same addresses from every worker.
+    if (active_contexts > 0 && context == contexts - 1) {
+      for (const EnvelopeGroupGeometry &group : geometry) {
+        for (std::size_t row = 0; row < group.row_index.size(); ++row) {
+          residual_sd[group.row_index[row]] = group.residual_sd[row];
         }
       }
-    } else
-  #endif
+    }
+    const bool collect = context_log_weights[context] != -std::numeric_limits<double>::infinity();
+    const double log_scale = context_log_weights[context] -
+      (log_normalizers == nullptr ? 0.0 : log_normalizers[context]);
+    std::vector<std::size_t> starts(
+      log_normalizers == nullptr && collect ? dimension : 0);
+    if (log_normalizers == nullptr && collect) {
+      for (int row = 0; row < dimension; ++row) starts[row] = target->log_coefficient[row].size();
+    }
+    target->log_scale = log_scale - std::log(static_cast<double>(dimension));
+    const std::size_t cache_stride = cached_rules != nullptr || saved_rules != nullptr ?
+      1 + static_cast<std::size_t>(dimension) * order * (static_cast<std::size_t>(order) + 1) : 0;
+    const double local = envelope_rule_log_integral(geometry, omega, selection,
+      nodes, log_weights, weights.data(), 0, order, &workspace, collect ? target : nullptr,
+      collect && cached_rules != nullptr ? cached_rules + context * cache_stride : nullptr,
+      collect && saved_rules != nullptr ? saved_rules + context * cache_stride : nullptr);
+    if (saved_rules != nullptr) saved_rules[context * cache_stride] = local;
+    if (!std::isfinite(local)) return false;
+    context_local[context] = local;
+    if (log_normalizers == nullptr && collect) {
+      // Explicit private own-A0 mode. The caller must validate raw cross-rule
+      // A0 changes/tails; this same-rule mass is algebraically normalized and
+      // is not a diagnostic. The actual full-C law is covered separately.
+      for (int row = 0; row < dimension; ++row) {
+        for (std::size_t index = starts[row]; index < target->log_coefficient[row].size(); ++index) {
+          target->log_coefficient[row][index] -= local;
+        }
+      }
+    }
+    return true;
+  };
+
+#if defined(_OPENMP)
+  if (context_workers > 1) {
+    std::atomic<bool> context_failed{false};
+    #pragma omp parallel num_threads(context_workers)
     {
       EnvelopeRuleWorkspace workspace;
+      #pragma omp for schedule(dynamic, 1)
       for (int context = 0; context < contexts; ++context) {
-        if (!evaluate_context(context, workspace, &projection)) return false;
+        if (context_failed.load(std::memory_order_relaxed)) continue;
+        bool ok = false;
+        try {
+          ok = evaluate_context(context, workspace, &fragments[context]);
+        } catch (...) {
+          ok = false;
+        }
+        if (!ok) context_failed.store(true, std::memory_order_relaxed);
       }
+    }
+    if (context_failed.load(std::memory_order_relaxed)) return false;
+    // Nothing was collected when no context carries weight, and the shared
+    // projection's row vectors are then not even sized.
+    // Materialize one aggregate row at a time and release the fragments it
+    // consumed. The original context/component order is unchanged; the full
+    // aggregate and all full fragments are never live together.
+    for (int row = 0; active_contexts > 0 && row < dimension; ++row) {
+      projection.means[row].reserve(active_contexts * row_components[row]);
+      projection.log_coefficient[row].reserve(active_contexts * row_components[row]);
+      for (int context = 0; context < contexts; ++context) {
+        EnvelopeRuleProjection &fragment = fragments[context];
+        projection.means[row].insert(projection.means[row].end(),
+          fragment.means[row].begin(), fragment.means[row].end());
+        projection.log_coefficient[row].insert(projection.log_coefficient[row].end(),
+          fragment.log_coefficient[row].begin(), fragment.log_coefficient[row].end());
+        std::vector<double>().swap(fragment.means[row]);
+        std::vector<double>().swap(fragment.log_coefficient[row]);
+      }
+    }
+  } else
+#endif
+  {
+    EnvelopeRuleWorkspace workspace;
+    for (int context = 0; context < contexts; ++context) {
+      if (!evaluate_context(context, workspace, &projection)) return false;
     }
   }
 
@@ -8839,45 +8841,18 @@ bool cpp_selnorm_context_star_projection(
     grid_weight[point] = omega[bin];
   }
   SelNormMixtureProjectionWorkspace mixture(z, size, grid_weight.data());
+  std::vector<SelNormGaussianMixtureRow> rows;
+  *components = 0;
+  for (int row = 0; row < dimension; ++row) {
+    const std::size_t count = projection.means[row].size();
+    *components += count;
+    rows.push_back({projection.means[row].data(), projection.log_coefficient[row].data(),
+      count, residual_sd[row], selection_se[row]});
+  }
   std::vector<long double> values;
   long double error = 0.0L, input_omitted_mass = 0.0L;
-  *components = 0;
-  if (lean_used) {
-    std::vector<StarLeanRow> rows(dimension);
-    for (int row = 0; row < dimension; ++row) {
-      rows[row].mean = lean_rows.means[row].data();
-      rows[row].coefficient = lean_rows.coefficient[row].data();
-      rows[row].count = lean_rows.means[row].size();
-      rows[row].underflow = lean_rows.underflow[row];
-      rows[row].sd = residual_sd[row];
-      rows[row].sei = selection_se[row];
-      *components += rows[row].count;
-    }
-    // Unit roundoffs of one evaluated point beyond the planner's Horner and
-    // moment charges: the ordinate (16), its two products, and the long-double
-    // scale and its product (6, covering double-width long double); an exact
-    // term adds one for an ordinate past the Cephes range.
-    const long double unit = std::numeric_limits<double>::epsilon() / 2.0L;
-    StarLeanGrid grid;
-    grid.z = z;
-    grid.size = size;
-    grid.sorted = std::is_sorted(z, z + size);
-    grid.coefficient_error = lean_coefficient_error;
-    grid.polynomial_point = selnorm_mixture_compression_detail::gamma(24, unit);
-    grid.exact_point = selnorm_mixture_compression_detail::gamma(26, unit);
-    star_lean_evaluate_rows(rows, allowance, grid, mixture, values, error,
-      input_omitted_mass, threads);
-  } else {
-    std::vector<SelNormGaussianMixtureRow> rows;
-    for (int row = 0; row < dimension; ++row) {
-      const std::size_t count = projection.means[row].size();
-      *components += count;
-      rows.push_back({projection.means[row].data(), projection.log_coefficient[row].data(),
-        count, residual_sd[row], selection_se[row]});
-    }
-    selnorm_evaluate_gaussian_mixtures(rows, allowance, mixture, values, error,
-      input_omitted_mass, threads);
-  }
+  selnorm_evaluate_gaussian_mixtures(rows, allowance, mixture, values, error,
+    input_omitted_mass, threads);
   for (int point = 0; point < size; ++point) {
     density[point] = static_cast<double>(values[point]);
     if (!std::isfinite(density[point]) || density[point] < 0.0) return false;

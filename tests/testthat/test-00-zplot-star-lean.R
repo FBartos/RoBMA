@@ -3,7 +3,9 @@
 # to the original log-scale path. These tests compare the two paths, check the
 # double path against an independent finite-rule oracle in plain R, and check
 # that every guard reaches the original path. `attr(nodes, "lean") <- FALSE`
-# is the internal switch to the original path.
+# is the internal switch to the original path; the result's `lean_rows`
+# attribute reports each row's evaluator (1 linear plan, 2 original row
+# evaluator, 0 none), and RoBMA_selnorm_star_lanes caps the kernels' lanes.
 
 .star_lean_covariance <- function(sei, groups, within = .6, between = .3) {
 
@@ -80,6 +82,7 @@
   }, 0)
   density <- numeric(length(case$z))
   log_A <- numeric(nrow(case$means))
+  coefficient_mass <- numeric(nrow(case$means))
   mass <- 0
   for (context in seq_len(nrow(case$means))) {
     m <- case$means[context, ]
@@ -133,13 +136,15 @@
     if (!is.finite(case$context_log_weights[context])) next
     denominator <- if (is.null(log_D)) log(A) else log_D[context]
     scale <- exp(case$context_log_weights[context] - denominator) / k
+    coefficient_mass[context] <- scale * sum(unlist(component_coefficient))
     mass <- mass + exp(case$context_log_weights[context]) * exp(log(A) - denominator)
     for (i in seq_len(k)) {
       gaussian <- stats::dnorm(outer(case$z * case$sei[i], component_mean[[i]], `-`) / sd[i]) / sd[i]
       density <- density + scale * case$sei[i] * grid_weight * as.numeric(gaussian %*% component_coefficient[[i]])
     }
   }
-  list(density = density, log_A = log_A, mass = mass, groups = G, sizes = size)
+  list(density = density, log_A = log_A, mass = mass, groups = G, sizes = size,
+    coefficient_mass = coefficient_mass)
 }
 
 
@@ -170,7 +175,20 @@
 .star_lean_drop <- function(x) {
 
   attr(x, "lean_status") <- NULL
+  attr(x, "lean_rows") <- NULL
   x
+}
+
+
+# Each row's evaluator on the double path.
+.star_lean_rows <- function(x) attr(x, "lean_rows")
+
+
+# Sets the lane cap of the star kernels (0 automatic, 1 no AVX-512, 2 scalar)
+# and returns the previous one, with the lanes this CPU supports.
+.star_lean_lanes <- function(cap = NULL) {
+
+  .Call("RoBMA_selnorm_star_lanes", if (is.null(cap)) NULL else as.integer(cap), PACKAGE = "RoBMA")
 }
 
 
@@ -194,6 +212,8 @@ test_that("the double path reproduces an independent finite-rule oracle", {
       reference <- if (mode == "own") oracle else supplied
       exact <- .star_lean_call(case, if (mode == "own") NULL else log_D, allowance = 0)
       expect_identical(attr(exact, "lean_status"), 0L)
+      # A zero allowance evaluates every row with the original row evaluator.
+      expect_identical(.star_lean_rows(exact), rep(2L, ncol(case$means)))
       expect_true(exact$available)
       peak <- max(reference$density)
       expect_lt(max(abs(exact$density - reference$density)) / peak, 1e-10)
@@ -203,6 +223,8 @@ test_that("the double path reproduces an independent finite-rule oracle", {
       allowance <- 1e-5 * peak
       compressed <- .star_lean_call(case, if (mode == "own") NULL else log_D, allowance = allowance)
       expect_identical(attr(compressed, "lean_status"), 0L)
+      # The bound below is the linear plan's: every row used it.
+      expect_identical(.star_lean_rows(compressed), rep(1L, ncol(case$means)))
       error <- as.double(compressed$compression_error)
       expect_gt(error, 0)
       expect_lte(error, allowance)
@@ -229,6 +251,8 @@ test_that("the double path agrees with the original path", {
           original <- .star_lean_call(case, D, allowance = allowance, lean = FALSE, bounded = bounded)
           expect_identical(attr(lean, "lean_status"), 0L)
           expect_identical(attr(original, "lean_status"), 1L)
+          expect_identical(.star_lean_rows(lean), rep(if (allowance > 0) 1L else 2L, ncol(case$means)))
+          expect_identical(.star_lean_rows(original), rep(0L, ncol(case$means)))
           expect_lt(max(abs(lean$density - original$density)) / peak, 1e-9)
           expect_lt(max(abs(as.double(lean$compact_log_normalizers) -
             as.double(original$compact_log_normalizers))), 1e-12)
@@ -252,6 +276,8 @@ test_that("mass-only calls return the same raw normalizers on both paths", {
     case$context_log_weights[] <- -Inf
     lean <- .star_lean_call(case)
     original <- .star_lean_call(case, lean = FALSE)
+    expect_identical(attr(lean, "lean_status"), 0L)
+    expect_identical(.star_lean_rows(lean), rep(0L, ncol(case$means)))
     expect_false(lean$available)
     expect_identical(lean$mass, 0)
     expect_identical(as.double(lean$compression_error), 0)
@@ -303,7 +329,9 @@ test_that("every guard of the double path reaches the original path", {
     lean <- .star_lean_call(case, ...)
     original <- .star_lean_call(case, lean = FALSE, ...)
     expect_identical(attr(lean, "lean_status"), status)
+    expect_identical(.star_lean_rows(lean), rep(0L, ncol(case$means)))
     expect_identical(.star_lean_drop(lean), .star_lean_drop(original))
+    original
   }
   case <- cases$one_group
   # Extreme positive weight scales.
@@ -330,6 +358,13 @@ test_that("every guard of the double path reaches the original path", {
   check(cancelling, 7L, allowance = 1e-6)
   # A context scale outside the double range.
   check(case, 8L, log_D = rep(-800, nrow(case$means)), allowance = 1e-6)
+  # Every context scale far below the working range (supplied denominators far
+  # above the raw A): the original path keeps small positive values, which the
+  # double path would zero in absolute units.
+  raw <- as.double(.star_lean_call(case)$compact_log_normalizers)
+  tiny <- check(case, 8L, log_D = raw + 700, allowance = 0)
+  expect_true(all(tiny$density > 0))
+  check(case, 8L, log_D = raw + 700, allowance = 1e-310)
 })
 
 
@@ -346,7 +381,150 @@ test_that("rows the double planner declines use the original row evaluator", {
     lean <- .star_lean_call(short, allowance = if (length(grid) < 16L) 1e-6 else 0)
     legacy <- .star_lean_call(short, allowance = if (length(grid) < 16L) 1e-6 else 0, lean = FALSE)
     expect_identical(attr(lean, "lean_status"), 0L)
+    expect_identical(.star_lean_rows(lean), rep(2L, ncol(case$means)))
     expect_lt(max(abs(lean$density - legacy$density)) / peak, 1e-12)
     expect_gte(as.double(lean$compression_error), as.double(legacy$compression_error))
+  }
+  # The same grid with an allowance takes the linear plan.
+  planned <- .star_lean_call(case, allowance = 1e-6)
+  expect_identical(.star_lean_rows(planned), rep(1L, ncol(case$means)))
+})
+
+
+test_that("the step normalizers keep the original path's batches", {
+
+  # The original path routes the normalizers of each common node as one batch;
+  # here one batch fails the direct telescoped check (cancelling weights at an
+  # extreme cutoff) and only that batch moves to the per-node form. Batching
+  # every node of a row together would move the whole row and change the rule.
+  case <- .star_lean_cases()$singleton
+  case$means <- matrix(c(0x1.10d9316ebfffep+51, 0x1.6bcc41e8ffff6p+51, 0x1.3e52b9abdfff8p+51,
+    0x1.c6bf52633fff4p+51, 0x1.9945ca261fff5p+51, 0x1.10d9316ebfff9p+51), 1L)
+  case$context_log_weights <- 0
+  case$omega <- c(0x1.0607016110df5p-26, 1)
+  center <- 8e15
+  case$z_lower <- c(center, -Inf)
+  case$z_upper <- c(Inf, center)
+  case$z <- center + seq(-2, 8, length.out = 41L)
+  case$z <- case$z[case$z >= center]
+  lean <- .star_lean_call(case)
+  legacy <- .star_lean_call(case, lean = FALSE)
+  expect_identical(attr(lean, "lean_status"), 0L)
+  expect_true(lean$available)
+  expect_lt(max(abs(lean$density - legacy$density)), 1e-12 * max(legacy$density))
+  expect_lt(abs(as.double(lean$compact_log_normalizers) - as.double(legacy$compact_log_normalizers)), 1e-13)
+})
+
+
+test_that("small selection weights keep the positive grid values of the original path", {
+
+  # Equal weights of 2^-200: the grid weight multiplies the point's sum once,
+  # in extended precision, so terms of order 2^-1000 survive to a normal result.
+  case <- .star_lean_cases()$one_group
+  case$omega[] <- 2^-200
+  case$means <- matrix(0, 128L, length(case$sei))
+  case$means[128L, ] <- 3 * case$sei
+  case$context_log_weights <- rep(-log(128), 128L)
+  case$rule <- list(nodes = 0, log_weights = 0)
+  case$covariance <- diag(case$sei^2)
+  case$z <- seq(40.4, 41.5, length.out = 30L)
+  lean <- .star_lean_call(case, allowance = 1e-9)
+  legacy <- .star_lean_call(case, allowance = 1e-9, lean = FALSE)
+  exact <- .star_lean_call(case, allowance = 0, lean = FALSE)
+  expect_identical(attr(lean, "lean_status"), 0L)
+  expect_identical(.star_lean_rows(lean), rep(1L, length(case$sei)))
+  expect_gt(sum(legacy$density > 0), 0L)
+  expect_identical(lean$density > 0, legacy$density > 0)
+  error <- as.double(lean$compression_error)
+  expect_lte(max(abs(lean$density - legacy$density)), error)
+  expect_lte(max(abs(lean$density - exact$density)), error)
+})
+
+
+test_that("underflowed coefficients on the original row evaluator are charged as omitted mass", {
+
+  # The second context's weight puts its coefficients below 2^-1000; with a
+  # zero allowance every row uses the original evaluator, which receives them
+  # as zeros. Their mass and density must be covered by the reported bounds.
+  case <- .star_lean_cases()$one_group
+  case$context_log_weights <- c(0, -700, -Inf, -Inf)
+  case$means[1L, ] <- 45
+  case$means[2L, ] <- 0
+  case$z <- 0
+  lean <- .star_lean_call(case)
+  legacy <- .star_lean_call(case, lean = FALSE)
+  oracle <- .star_lean_oracle(case)
+  expect_identical(attr(lean, "lean_status"), 0L)
+  expect_identical(.star_lean_rows(lean), rep(2L, length(case$sei)))
+  expect_gt(legacy$density, 0)
+  dropped <- oracle$coefficient_mass[2L] * max(case$omega)
+  expect_gt(dropped, 0)
+  expect_gte(attr(lean$compression_error, "omitted_mass_error"), dropped)
+  expect_identical(attr(legacy$compression_error, "omitted_mass_error"), 0)
+  expect_lte(abs(lean$density - legacy$density), as.double(lean$compression_error))
+})
+
+
+test_that("the kernels' lanes give the same plans and components", {
+
+  previous <- .star_lean_lanes()
+  on.exit(.star_lean_lanes(previous), add = TRUE)
+  caps <- c(0L, 1L, 2L)
+  # The reviewer's planner boundary: 97 equal means and coefficients from
+  # std::mt19937_64(128) as 0.1 + (draw %% 1e7) * 1e-7.
+  draws <- c(7268880, 5329942, 6764201, 9590953, 1961225, 9688901, 3718774, 155094, 2973475,
+    3131257, 4311293, 5882855, 3666695, 1762085, 3570154, 3409717, 7007040, 6218103, 6907999,
+    4653293, 8814930, 4429866, 3187693, 1083042, 8424046, 2644495, 6431470, 7219983, 385556,
+    3251494, 1128412, 2100420, 6396241, 1919782, 3631919, 5014369, 2408892, 7705069, 4564919,
+    638590, 9404408, 4725695, 1129199, 751134, 8369249, 7313238, 9004894, 4793143, 124054,
+    8927149, 1029760, 7056692, 1422119, 1698265, 3497004, 559644, 9066593, 3898083, 2311461,
+    4345672, 5320587, 9443535, 343578, 1156157, 615296, 8214617, 4921193, 988824, 9168640,
+    2164743, 3274277, 826518, 6988368, 1759952, 4371811, 2654035, 2931076, 3557420, 7111139,
+    7953623, 6684140, 2568028, 3369676, 9844655, 9635527, 2191227, 467922, 4591315, 7602574,
+    640665, 9618821, 9252980, 2567579, 2143139, 6057968, 2853920, 6194489)
+  coefficient <- 0.1 + draws * 1e-7
+  mean <- rep(0, length(coefficient))
+  plan <- function(allowance) {
+    .Call("RoBMA_selnorm_linear_plan", mean, coefficient, c(1, allowance, 4e-15, 2^-999), PACKAGE = "RoBMA")
+  }
+  across <- function(allowance) {
+    lapply(caps, function(cap) {
+      .star_lean_lanes(cap)
+      plan(allowance)
+    })
+  }
+  for (allowance in 1.53413177208916195e-11 * c(1 - 2^-52, 1, 1 + 2^-52)) {
+    plans <- across(allowance)
+    for (other in plans[-1L]) expect_identical(other, plans[[1L]])
+  }
+  # The scalar lane's own boundary, by bisection, decides the same in every lane.
+  .star_lean_lanes(2L)
+  low <- 0
+  high <- 1e-6
+  repeat {
+    middle <- (low + high) / 2
+    if (middle <= low || middle >= high) break
+    if (plan(middle)[[1L]] == 1) high <- middle else low <- middle
+  }
+  expect_identical(vapply(across(low), `[[`, 0, 1L), c(0, 0, 0))
+  expect_identical(vapply(across(high), `[[`, 0, 1L), c(1, 1, 1))
+  # The star fixtures: one evaluator per row, the same components and curves.
+  for (case in .star_lean_cases()) {
+    for (bounded in if (length(case$omega) == 2L) c(FALSE, TRUE) else FALSE) {
+      .star_lean_lanes(0L)
+      peak <- max(.star_lean_call(case, bounded = bounded)$density)
+      for (allowance in c(0, 1e-6 * peak)) {
+        runs <- lapply(caps, function(cap) {
+          .star_lean_lanes(cap)
+          .star_lean_call(case, allowance = allowance, bounded = bounded)
+        })
+        for (run in runs) {
+          expect_identical(attr(run, "lean_status"), 0L)
+          expect_identical(.star_lean_rows(run), .star_lean_rows(runs[[1L]]))
+          expect_identical(run$mixture_components, runs[[1L]]$mixture_components)
+          expect_lt(max(abs(run$density - runs[[1L]]$density)), 1e-13 * peak)
+        }
+      }
+    }
   }
 })

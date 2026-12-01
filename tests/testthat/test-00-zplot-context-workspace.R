@@ -63,6 +63,7 @@ test_that("repeated context-rule probabilities retain their finite-rule density"
   attr(value, "context_rule_cache") <- NULL
   attr(value, "context_rule_cache_hit") <- NULL
   attr(value, "lean_status") <- NULL
+  attr(value, "lean_rows") <- NULL
   value
 }
 
@@ -79,6 +80,10 @@ test_that("repeated context-rule probabilities retain their finite-rule density"
   expect_lt(max(abs(lean$density - cached$density)), 1e-12 * max(cached$density))
   expect_lt(max(abs(as.double(lean$compact_log_normalizers) -
     as.double(cached$compact_log_normalizers))), 1e-13)
+  expect_lt(abs(lean$mass / cached$mass - 1), 1e-12)
+  omitted <- c(attr(lean$compression_error, "omitted_mass_error"),
+    attr(cached$compression_error, "omitted_mass_error"))
+  expect_lte(abs(omitted[[1L]] - omitted[[2L]]), 1e-9 * max(omitted))
 }
 
 

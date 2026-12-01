@@ -86,117 +86,96 @@ template<typename Accumulation> struct Bin {
 };
 template<typename Accumulation> struct Assignment { std::size_t original, bin; Accumulation weight; };
 
+// Moment runs of the linear planner. A bin's sums are kept in eight-lane
+// partial sums, lane_block doubles per bin: the nine moments, the four odd
+// absolute moments, the minimum and the maximum, eight lanes each. Component i
+// of a run [begin, end) adds to lane (i - begin) % 8, and lane_sum, lane_min
+// and lane_max reduce the lanes in the tree of GCC's _mm512_reduce_add_pd,
+// _mm512_reduce_min_pd and _mm512_reduce_max_pd. The scalar and AVX-512 runs
+// perform the same IEEE operations in the same order per lane, with every
+// product rounded on its own (no fused multiply-add in either), so the moments,
+// the ranges and therefore the plan and its acceptance do not depend on the lane.
+constexpr std::size_t lane_block = 120;
+
+// A bin's lanes before its first run: zero sums and the given range.
+inline void lanes_start(double *lanes, double low, double high)
+{
+  std::fill(lanes, lanes + 104, 0.0);
+  std::fill(lanes + 104, lanes + 112, low);
+  std::fill(lanes + 112, lanes + 120, high);
+}
+
+// MINPD and MAXPD: the second operand unless the first compares below/above.
+inline double lane_minimum(double a, double b) { return a < b ? a : b; }
+inline double lane_maximum(double a, double b) { return a > b ? a : b; }
+
+inline double lane_sum(double const *v)
+{
+  const double t0 = v[4] + v[0], t1 = v[5] + v[1], t2 = v[6] + v[2], t3 = v[7] + v[3];
+  return (t2 + t0) + (t3 + t1);
+}
+
+inline double lane_min(double const *v)
+{
+  const double t0 = lane_minimum(v[4], v[0]), t1 = lane_minimum(v[5], v[1]);
+  const double t2 = lane_minimum(v[6], v[2]), t3 = lane_minimum(v[7], v[3]);
+  return lane_minimum(lane_minimum(t2, t0), lane_minimum(t3, t1));
+}
+
+inline double lane_max(double const *v)
+{
+  const double t0 = lane_maximum(v[4], v[0]), t1 = lane_maximum(v[5], v[1]);
+  const double t2 = lane_maximum(v[6], v[2]), t3 = lane_maximum(v[7], v[3]);
+  return lane_maximum(lane_maximum(t2, t0), lane_maximum(t3, t1));
+}
+
 // Moments of the retained components [begin, end) of one bin about `center`:
 // weight c / largest (as c * inverse_largest), offset (mean - center) / sd (as
 // a product with inverse_sd), powers and terms through the eighth, with the
-// planner's range checks. Sums are added to the bin; false on a failed check.
+// planner's range checks, added to the bin's lanes; false on a failed check.
 inline bool linear_run_scalar(double const *mean, double const *coefficient,
     std::size_t begin, std::size_t end, double inverse_largest, double inverse_sd,
-    Bin<double> &bin)
+    double center, double *lanes)
 {
-  double moment[9] = {}, absolute[9] = {};
-  double low = mean[begin], high = mean[begin];
+  using selnorm_tail::separate_rounding;
   for (std::size_t i = begin; i < end; ++i) {
+    const std::size_t lane = (i - begin) % 8;
     const double weight = coefficient[i] * inverse_largest;
-    if (!(weight > 0) || !std::isnormal(weight)) return false;
-    const double offset = (mean[i] - bin.center) * inverse_sd;
-    if (!normal_or_zero(offset) || (offset == 0 && mean[i] != bin.center)) return false;
-    double power = 1.0, term = weight;
-    moment[0] += term;
+    if (!(weight >= std::numeric_limits<double>::min()) ||
+        !(weight < std::numeric_limits<double>::infinity())) return false;
+    const double offset = (mean[i] - center) * inverse_sd;
+    if (!normal_or_zero(offset) || (offset == 0 && mean[i] != center)) return false;
+    double power = offset, term = separate_rounding(weight * power);
+    lanes[lane] += weight;
     for (int k = 1; k <= 7; k += 2) {
+      if (k > 1) {
+        power *= offset;
+        term = separate_rounding(weight * power);
+      }
+      lanes[8 * k + lane] += term;
+      lanes[8 * (9 + k / 2) + lane] += std::abs(term);
       power *= offset;
-      term = weight * power;
-      moment[k] += term;
-      absolute[k] += std::abs(term);
-      power *= offset;
-      term = weight * power;
-      moment[k + 1] += term;
+      term = separate_rounding(weight * power);
+      lanes[8 * (k + 1) + lane] += term;
     }
     if (!normal_or_zero(power) || (power == 0 && offset != 0) ||
         !normal_or_zero(term) || (term == 0 && power != 0)) return false;
-    low = std::min(low, mean[i]);
-    high = std::max(high, mean[i]);
+    lanes[104 + lane] = lane_minimum(lanes[104 + lane], mean[i]);
+    lanes[112 + lane] = lane_maximum(lanes[112 + lane], mean[i]);
   }
-  for (int k = 0; k <= 8; ++k) {
-    bin.moment[k] += moment[k];
-    bin.absolute_moment[k] += absolute[k];
-  }
-  bin.minimum = std::min(bin.minimum, low);
-  bin.maximum = std::max(bin.maximum, high);
-  bin.count += end - begin;
   return true;
 }
 
 #if SELNORM_TAIL_HAS_AVX2
 #pragma GCC push_options
 #pragma GCC target("avx512f,avx512dq,avx512vl,avx2,fma")
-// The same, eight components at a time (a short last block masked); the sums
-// are the same terms in another order.
+// The same, eight components at a time (a short last block masked; its
+// inactive lanes add zeros and keep their range).
 inline bool linear_run_avx512(double const *mean, double const *coefficient,
-    std::size_t begin, std::size_t end, double inverse_largest, double inverse_sd,
-    Bin<double> &bin)
-{
-  const __m512d zero = _mm512_setzero_pd();
-  const __m512d infinity = _mm512_set1_pd(std::numeric_limits<double>::infinity());
-  const __m512d smallest = _mm512_set1_pd(std::numeric_limits<double>::min());
-  const __m512d center = _mm512_set1_pd(bin.center);
-  const __m512d scale = _mm512_set1_pd(inverse_largest), inverse = _mm512_set1_pd(inverse_sd);
-  const auto normal_or_zero_mask = [&](__m512d x) {
-    const __m512d magnitude = _mm512_abs_pd(x);
-    return _mm512_cmp_pd_mask(magnitude, infinity, _CMP_LT_OQ) &
-      (_mm512_cmp_pd_mask(magnitude, smallest, _CMP_GE_OQ) | _mm512_cmp_pd_mask(x, zero, _CMP_EQ_OQ));
-  };
-  __m512d moment[9], absolute[4];
-  for (int k = 0; k <= 8; ++k) moment[k] = zero;
-  for (int k = 0; k < 4; ++k) absolute[k] = zero;
-  __m512d low = _mm512_set1_pd(mean[begin]), high = low;
-  for (std::size_t start = begin; start < end; start += 8) {
-    const std::size_t lanes = std::min<std::size_t>(8, end - start);
-    const __mmask8 active = static_cast<__mmask8>((1u << lanes) - 1u);
-    const __m512d location = _mm512_mask_loadu_pd(center, active, mean + start);
-    const __m512d weight = _mm512_mul_pd(_mm512_maskz_loadu_pd(active, coefficient + start), scale);
-    const __m512d offset = _mm512_mul_pd(_mm512_sub_pd(location, center), inverse);
-    __mmask8 valid = _mm512_cmp_pd_mask(weight, smallest, _CMP_GE_OQ) &
-      _mm512_cmp_pd_mask(weight, infinity, _CMP_LT_OQ) & normal_or_zero_mask(offset);
-    valid &= static_cast<__mmask8>(~(_mm512_cmp_pd_mask(offset, zero, _CMP_EQ_OQ) &
-      _mm512_cmp_pd_mask(location, center, _CMP_NEQ_UQ)));
-    __m512d power = offset, term = _mm512_mul_pd(weight, power);
-    moment[0] = _mm512_add_pd(moment[0], weight);
-    for (int k = 1; k <= 7; k += 2) {
-      if (k > 1) {
-        power = _mm512_mul_pd(power, offset);
-        term = _mm512_mul_pd(weight, power);
-      }
-      moment[k] = _mm512_add_pd(moment[k], term);
-      absolute[k / 2] = _mm512_add_pd(absolute[k / 2], _mm512_abs_pd(term));
-      power = _mm512_mul_pd(power, offset);
-      term = _mm512_mul_pd(weight, power);
-      moment[k + 1] = _mm512_add_pd(moment[k + 1], term);
-    }
-    const __mmask8 power_zero = _mm512_cmp_pd_mask(power, zero, _CMP_EQ_OQ);
-    valid &= normal_or_zero_mask(power) & static_cast<__mmask8>(~(power_zero &
-      _mm512_cmp_pd_mask(offset, zero, _CMP_NEQ_UQ)));
-    valid &= normal_or_zero_mask(term) & static_cast<__mmask8>(~(_mm512_cmp_pd_mask(term, zero, _CMP_EQ_OQ) &
-      static_cast<__mmask8>(~power_zero)));
-    if ((valid & active) != active) return false;
-    low = _mm512_mask_min_pd(low, active, low, location);
-    high = _mm512_mask_max_pd(high, active, high, location);
-  }
-  for (int k = 0; k <= 8; ++k) bin.moment[k] += _mm512_reduce_add_pd(moment[k]);
-  for (int k = 1; k <= 7; k += 2) bin.absolute_moment[k] += _mm512_reduce_add_pd(absolute[k / 2]);
-  bin.minimum = std::min(bin.minimum, _mm512_reduce_min_pd(low));
-  bin.maximum = std::max(bin.maximum, _mm512_reduce_max_pd(high));
-  bin.count += end - begin;
-  return true;
-}
-
-// The same, accumulating each bin's sums in eight-lane partial sums (15
-// vectors per bin: nine moments, four odd absolute moments, minimum and
-// maximum) that are reduced once per bin by linear_bins_reduce.
-inline bool linear_run_avx512_lanes(double const *mean, double const *coefficient,
     std::size_t begin, std::size_t end, double inverse_largest, double inverse_sd,
     double center_value, double *lanes)
 {
+#define SELNORM_PLAN_SEPARATE(value) __asm__("" : "+v"(value))
   const __m512d zero = _mm512_setzero_pd();
   const __m512d infinity = _mm512_set1_pd(std::numeric_limits<double>::infinity());
   const __m512d smallest = _mm512_set1_pd(std::numeric_limits<double>::min());
@@ -222,16 +201,19 @@ inline bool linear_run_avx512_lanes(double const *mean, double const *coefficien
     valid &= static_cast<__mmask8>(~(_mm512_cmp_pd_mask(offset, zero, _CMP_EQ_OQ) &
       _mm512_cmp_pd_mask(location, center, _CMP_NEQ_UQ)));
     __m512d power = offset, term = _mm512_mul_pd(weight, power);
+    SELNORM_PLAN_SEPARATE(term);
     moment[0] = _mm512_add_pd(moment[0], weight);
     for (int k = 1; k <= 7; k += 2) {
       if (k > 1) {
         power = _mm512_mul_pd(power, offset);
         term = _mm512_mul_pd(weight, power);
+        SELNORM_PLAN_SEPARATE(term);
       }
       moment[k] = _mm512_add_pd(moment[k], term);
       absolute[k / 2] = _mm512_add_pd(absolute[k / 2], _mm512_abs_pd(term));
       power = _mm512_mul_pd(power, offset);
       term = _mm512_mul_pd(weight, power);
+      SELNORM_PLAN_SEPARATE(term);
       moment[k + 1] = _mm512_add_pd(moment[k + 1], term);
     }
     const __mmask8 power_zero = _mm512_cmp_pd_mask(power, zero, _CMP_EQ_OQ);
@@ -248,19 +230,7 @@ inline bool linear_run_avx512_lanes(double const *mean, double const *coefficien
   _mm512_storeu_pd(lanes + 8 * 13, low);
   _mm512_storeu_pd(lanes + 8 * 14, high);
   return true;
-}
-
-inline void linear_bins_reduce(std::vector<Bin<double>> &bins, double const *lanes)
-{
-  for (std::size_t index = 0; index < bins.size(); ++index) {
-    Bin<double> &bin = bins[index];
-    if (bin.count == 0) continue;
-    const double *own = lanes + 120 * index;
-    for (int k = 0; k <= 8; ++k) bin.moment[k] = _mm512_reduce_add_pd(_mm512_loadu_pd(own + 8 * k));
-    for (int k = 1; k <= 7; k += 2) bin.absolute_moment[k] = _mm512_reduce_add_pd(_mm512_loadu_pd(own + 8 * (9 + k / 2)));
-    bin.minimum = _mm512_reduce_min_pd(_mm512_loadu_pd(own + 8 * 13));
-    bin.maximum = _mm512_reduce_max_pd(_mm512_loadu_pd(own + 8 * 14));
-  }
+#undef SELNORM_PLAN_SEPARATE
 }
 #pragma GCC pop_options
 #endif
@@ -768,9 +738,11 @@ inline bool selnorm_compress_gaussian_mixture_linear(
     component_bin.assign(count, omitted_bin);
     // Positions, centers and offsets in double (a rounded position at the end
     // of the span stays in the last bin). Consecutive retained components of
-    // one bin form a run whose moments are summed (eight at a time where the
-    // CPU allows) and added to the bin: the same terms in another order,
-    // within the same bound.
+    // one bin form a run whose moments go to the bin's eight-lane partial sums
+    // (see linear_run_scalar): up to 1024 bins keep their lanes for every run
+    // and reduce them once; more bins reduce each run's lanes and add them to
+    // the bin. Either way the sums are the same terms in another order, within
+    // the same bound, and identical in the scalar and AVX-512 lanes.
     const double width_double = static_cast<double>(width);
     const double inverse_width = 1.0 / width_double, inverse_sd = 1.0 / sd;
     const double end_position = static_cast<double>(bin_count);
@@ -782,19 +754,19 @@ inline bool selnorm_compress_gaussian_mixture_linear(
         static_cast<std::uint32_t>(position);
     }
 #if SELNORM_TAIL_HAS_AVX2
-    // Up to 1024 bins keep eight-lane partial sums per bin (120 doubles each).
-    const bool wide = selnorm_tail::avx512_available();
-    const bool lanes = wide && bin_count <= 1024;
-    if (lanes) {
-      reuse.lanes.resize(120 * bin_count);
+    const bool wide = selnorm_tail::star_avx512_available();
+#else
+    const bool wide = false;
+#endif
+    const bool persistent = bin_count <= 1024;
+    if (persistent) {
+      reuse.lanes.resize(lane_block * bin_count);
       for (std::size_t index = 0; index < bin_count; ++index) {
-        double *own = reuse.lanes.data() + 120 * index;
-        std::fill(own, own + 104, 0.0);
-        std::fill(own + 104, own + 112, std::numeric_limits<double>::infinity());
-        std::fill(own + 112, own + 120, -std::numeric_limits<double>::infinity());
+        lanes_start(reuse.lanes.data() + lane_block * index, std::numeric_limits<double>::infinity(),
+          -std::numeric_limits<double>::infinity());
       }
     }
-#endif
+    double run_lanes[lane_block];
     for (std::size_t i = 0; i < count;) {
       const std::uint32_t index = component_bin[i];
       if (index == omitted_bin) {
@@ -809,26 +781,36 @@ inline bool selnorm_compress_gaussian_mixture_linear(
         if (!std::isfinite(bin.center)) return false;
         bin.minimum = bin.maximum = mean[i];
       }
+      double *lanes = persistent ? reuse.lanes.data() + lane_block * static_cast<std::size_t>(index) :
+        run_lanes;
+      if (!persistent) lanes_start(lanes, mean[i], mean[i]);
 #if SELNORM_TAIL_HAS_AVX2
-      bool done;
-      if (lanes) {
-        done = linear_run_avx512_lanes(mean, coefficient, i, j, inverse_largest, inverse_sd,
-          bin.center, reuse.lanes.data() + 120 * static_cast<std::size_t>(index));
-        bin.count += j - i;
-      } else {
-        done = wide ?
-          linear_run_avx512(mean, coefficient, i, j, inverse_largest, inverse_sd, bin) :
-          linear_run_scalar(mean, coefficient, i, j, inverse_largest, inverse_sd, bin);
-      }
+      const bool done = wide ?
+        linear_run_avx512(mean, coefficient, i, j, inverse_largest, inverse_sd, bin.center, lanes) :
+        linear_run_scalar(mean, coefficient, i, j, inverse_largest, inverse_sd, bin.center, lanes);
 #else
-      const bool done = linear_run_scalar(mean, coefficient, i, j, inverse_largest, inverse_sd, bin);
+      const bool done = linear_run_scalar(mean, coefficient, i, j, inverse_largest, inverse_sd,
+        bin.center, lanes);
 #endif
       if (!done) return false;
+      bin.count += j - i;
+      if (!persistent) {
+        for (int k = 0; k <= 8; ++k) bin.moment[k] += lane_sum(lanes + 8 * k);
+        for (int k = 1; k <= 7; k += 2) bin.absolute_moment[k] += lane_sum(lanes + 8 * (9 + k / 2));
+        bin.minimum = std::min(bin.minimum, lane_min(lanes + 104));
+        bin.maximum = std::max(bin.maximum, lane_max(lanes + 112));
+      }
       i = j;
     }
-#if SELNORM_TAIL_HAS_AVX2
-    if (lanes) linear_bins_reduce(bins, reuse.lanes.data());
-#endif
+    for (std::size_t index = 0; persistent && index < bin_count; ++index) {
+      Bin<double> &bin = bins[index];
+      if (bin.count == 0) continue;
+      const double *own = reuse.lanes.data() + lane_block * index;
+      for (int k = 0; k <= 8; ++k) bin.moment[k] = lane_sum(own + 8 * k);
+      for (int k = 1; k <= 7; k += 2) bin.absolute_moment[k] = lane_sum(own + 8 * (9 + k / 2));
+      bin.minimum = lane_min(own + 104);
+      bin.maximum = lane_max(own + 112);
+    }
     LinearCharges charges;
     charges.coefficient_error = weight_error;
     charges.polynomial_point = polynomial_point;

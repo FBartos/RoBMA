@@ -66,6 +66,7 @@ struct ZplotStarResult {
   std::vector<double> cdf_log_error;
   std::vector<double> cdf_numerator_log_error;
   int lean_status = -1;                      // StarLeanStatus; 0 = double-precision path
+  std::vector<int> lean_rows;                // per row: 0 empty, 1 linear plan, 2 original evaluator
 };
 
 // Input checks of the R entry, in its order; throws ZplotNativeFailure with

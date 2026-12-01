@@ -786,6 +786,29 @@ static std::ptrdiff_t bounded_row_avx512(const double *mean, std::size_t count, 
 #pragma GCC pop_options
 #endif
 
+// selnorm_cdf_table::evaluate with each Horner product rounded on its own, as
+// the vector kernels above evaluate the table (the star path's scalar lane).
+static inline bool cdf_table_value_separate(double score, double *output)
+{
+  namespace table = selnorm_cdf_table;
+  if (!std::isfinite(score) || score <= table::left || score >= table::right) return false;
+  const double position = (score - table::left) / table::step;
+  int index = static_cast<int>(position);
+  // index * step is exact, so each edge is one rounded sum.
+  if (score < table::left + index * table::step) --index;
+  else if (score >= table::left + (index + 1) * table::step) ++index;
+  if (index < 0 || index >= table::cells) return false;
+  const double u = (score - (table::left + index * table::step)) / table::step;
+  if (!(u >= 0 && u <= 1)) return false;
+  double value = table::coefficient[index][5];
+  for (int i = 4; i >= 0; --i) {
+    value = selnorm_tail::separate_rounding(value * u) + table::coefficient[index][i];
+  }
+  if (!std::isfinite(value) || !(value > 0 && value < 1)) return false;
+  *output = value;
+  return true;
+}
+
 template <class Product>
 static bool step_normalizer_product(
   const double *mean, std::size_t count, double sd, double sei,
@@ -833,13 +856,20 @@ static bool step_normalizer_product(
       }
       return multiply_step_normalizer(product[i], normalizer);
     };
-    std::size_t start = 0;
     if constexpr (std::is_same<Product, SelNormNormalizerValue>::value) {
+      // The recorded values of the star path: eight or four nodes at a time
+      // (see the row kernels above), and the nodes they leave in the scalar
+      // lane below, which performs the kernels' operations with every product
+      // rounded on its own (a contracting build may fuse the loop above).
+      // The lanes differ only where the scalar lane calls the library erfc
+      // outside the table and the vector lanes the package's rational tail
+      // (within 1e-18 relative plus rounding). The vector lanes run in
+      // bounded-CDF mode only, whose reported CDF error per factor (at least
+      // the table's 2^-35) covers that difference.
+      std::size_t start = 0;
 #if SELNORM_TAIL_HAS_AVX2
-      // The recorded values only, eight or four nodes at a time (see the
-      // row kernels above); a block they leave goes through the loop below.
-      if (bounded && (selnorm_tail::avx512_available() || selnorm_tail::avx2_available())) {
-        const std::ptrdiff_t done = selnorm_tail::avx512_available() ?
+      if (bounded && (selnorm_tail::star_avx512_available() || selnorm_tail::star_avx2_available())) {
+        const std::ptrdiff_t done = selnorm_tail::star_avx512_available() ?
           bounded_row_avx512(mean, count, data.z_lower[0], sei, data.effect_sign, sd, direction,
             last, difference, absolute_last, bounded_tail, product) :
           bounded_row_avx2(mean, count, data.z_lower[0], sei, data.effect_sign, sd, direction,
@@ -848,8 +878,29 @@ static bool step_normalizer_product(
         start = static_cast<std::size_t>(done);
       }
 #endif
+      for (std::size_t i = start; i < count; ++i) {
+        if (!std::isfinite(mean[i])) return false;
+        const double score = stable_affine_score(
+          data.z_lower[0], sei, data.effect_sign * mean[i], sd
+        );
+        double probability;
+        if (bounded_tail && std::isfinite(score) && std::abs(score) >= 8.0) {
+          probability = direction * score > 0.0 ? 0.0 : 1.0;
+        } else if (!bounded || !cdf_table_value_separate(-direction * score, &probability)) {
+          probability = 0.5 * std::erfc(direction * score * M_SQRT1_2);
+        }
+        const double contribution = selnorm_tail::separate_rounding(difference * probability);
+        const double normalizer = last + contribution;
+        if (!std::isfinite(normalizer) ||
+            !(normalizer > std::numeric_limits<double>::min()) ||
+            !(normalizer > 1e-8 * (absolute_last + std::abs(contribution)))) {
+          return false;
+        }
+        product[i].value = normalizer;
+      }
+      return true;
     }
-    for (std::size_t i = start; i < count; ++i) {
+    for (std::size_t i = 0; i < count; ++i) {
       if (!node(i)) return false;
     }
     return true;
