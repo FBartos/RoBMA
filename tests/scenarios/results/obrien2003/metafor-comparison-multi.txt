@@ -1,0 +1,3 @@
+  implementation intercept   bmicent tau_study  tau_grp
+1        metafor  5.012526 0.5748869  2.696571 1.587198
+2          RoBMA  4.937094 0.5723917  2.693428 1.677533

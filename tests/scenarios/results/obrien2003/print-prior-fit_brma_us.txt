@@ -1,0 +1,13 @@
+mu_intercept:
+  Normal(0, 6.68)
+mu_bmicent:
+  Normal(0, 3.34)
+random:
+  allocation: heterogeneity
+    sigma_common ~ Normal(0, 3.34)[0, Inf]
+    w ~ Dirichlet(1, 1)
+    sigma_study[1] = sigma_common * sqrt(2 * w[1])
+    sigma_study[2] = sigma_common * sqrt(2 * w[2])
+    scale: mean_variance
+  block: study
+    parameterization: mean_centered

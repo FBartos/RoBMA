@@ -1,0 +1,19 @@
+tau(intercept) = sigma_total * sqrt(2 * w[1])
+  sigma_total:
+    Normal(0, 3.34)[0, Inf]
+  w:
+    Dirichlet(1, 1)
+tau(bmicent) = sigma_total * sqrt(2 * w[2])
+  sigma_total:
+    Normal(0, 3.34)[0, Inf]
+  w:
+    Dirichlet(1, 1)
+tau2(bmicent) = (sigma_total * sqrt(2 * w[2]))^2
+  sigma_total:
+    Normal(0, 3.34)[0, Inf]
+  w:
+    Dirichlet(1, 1)
+rho(intercept,bmicent): prior law derived from the block correlation matrix (LKJ shape 1, dimension 2)
+tau2_prop(bmicent) = w[2], the coefficient variance share of allocation 'heterogeneity' given positive block variance
+  w:
+    Dirichlet(1, 1)
