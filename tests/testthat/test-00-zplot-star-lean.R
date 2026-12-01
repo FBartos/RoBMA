@@ -974,4 +974,23 @@ test_that("the node cache gives a collecting call exactly the node work of a mas
     expect_identical(stats(full), c(0, 0, 0, 0, 1))
     expect_identical(.star_lean_call(case, allowance = 1e-6 * peak, bounded = bounded, cache = full), base)
   }
+  # The budget counts everything an entry keeps, beyond its numeric payload: in
+  # the one-group case (k = 4, four contexts, N = 15) 4 x (4 x 15 + 15) doubles
+  # and 4 long doubles of node work and a key of 82 doubles.
+  mass <- .star_lean_cases()$one_group
+  mass$context_log_weights[] <- -Inf
+  cache <- cache_new()
+  .star_lean_call(mass, bounded = TRUE, cache = cache)
+  bytes <- stats(cache)[2L]
+  expect_gt(bytes, 4 * ((4 * 15 + 15) * 8 + .Machine$sizeof.longdouble) + 82 * 8)
+  for (budget in bytes + c(-1, 0)) {
+    exact <- cache_new(budget)
+    .star_lean_call(mass, bounded = TRUE, cache = exact)
+    expect_identical(stats(exact)[c(1L, 5L)], if (budget < bytes) c(0, 1) else c(1, 0))
+  }
+  # A budget is a whole number of bytes that size_t holds.
+  for (bad in list(1.5, 2^64, .Machine$double.xmax, -1, NA_real_, Inf, factor("2"), c(1, 2), "1")) {
+    expect_error(cache_new(bad), "budget in bytes")
+  }
+  expect_identical(typeof(cache_new(2^53)), "externalptr")
 })

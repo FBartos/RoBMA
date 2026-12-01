@@ -457,8 +457,11 @@ bool cpp_selnorm_covariance_envelope_components(
 // (compared value for value: contexts, covariance, selection, weights,
 // partition, rule, primitive policy and lane) reads instead of recomputing; it
 // forms its coefficients with its own denominators. An entry is stored only
-// while the cache stays within `budget` bytes; a miss or a full cache
-// recomputes. Owned by one draw's controller (not shared between threads).
+// while the cache stays within `budget` bytes, counting everything an entry
+// keeps (its key, node work, their vector objects and its record, twice for
+// the entry list's spare capacity; allocator bookkeeping aside); a miss or a
+// full cache recomputes. Owned by one draw's controller (not shared between
+// threads).
 struct SelNormStarNodeCache {
   struct Entry {
     std::vector<double> key;

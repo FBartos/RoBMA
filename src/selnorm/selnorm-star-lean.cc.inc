@@ -1007,26 +1007,40 @@ std::vector<double> star_lean_cache_key(const StarLeanSetup &setup, const std::v
   return key;
 }
 
-// The bytes of one cache entry's node work.
-std::size_t star_lean_cache_bytes(const StarLeanSetup &setup, int contexts)
+// The bytes one cache entry keeps: its key (`key_size` doubles) and node work,
+// the vector objects that hold them, and its record in the cache, counted
+// twice for the spare capacity of the growing entry list. The largest size_t
+// when the count does not fit, so such an entry is never admitted.
+std::size_t star_lean_cache_bytes(const StarLeanSetup &setup, int contexts, std::size_t key_size)
 {
+  constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
+  const auto times = [](std::size_t a, std::size_t b) {
+    return a == none || b == none || (b != 0 && a > none / b) ? none : a * b;
+  };
+  const auto plus = [](std::size_t a, std::size_t b) { return a > none - b ? none : a + b; };
   const std::size_t N = static_cast<std::size_t>(setup.order);
   std::size_t scaled = 0, product = 0;
   if (setup.groups == 1) {
-    scaled = static_cast<std::size_t>(setup.k) * N;
+    scaled = times(static_cast<std::size_t>(setup.k), N);
     product = N;
   } else {
     for (const EnvelopeGroupGeometry &group : setup.geometry) {
       if (group.singleton_child) {
-        scaled += N;
+        scaled = plus(scaled, N);
       } else {
-        scaled += group.row_index.size() * N * N;
-        product += N * N;
+        scaled = plus(scaled, times(group.row_index.size(), times(N, N)));
+        product = plus(product, times(N, N));
       }
     }
   }
-  const std::size_t extended = setup.groups == 1 ? 1 : (static_cast<std::size_t>(setup.groups) + 1) * N + 1;
-  return static_cast<std::size_t>(contexts) * ((scaled + product) * sizeof(double) + extended * sizeof(long double));
+  // Integrals, common products and raw A in long double.
+  const std::size_t extended = setup.groups == 1 ? 1 :
+    plus(times(static_cast<std::size_t>(setup.groups) + 1, N), 1);
+  // Per context: the node work and its four vectors (scaled, product, integral, common).
+  const std::size_t context = plus(plus(times(plus(scaled, product), sizeof(double)),
+    times(extended, sizeof(long double))), 2 * sizeof(std::vector<double>) + 2 * sizeof(std::vector<long double>));
+  const std::size_t entry = 2 * sizeof(SelNormStarNodeCache::Entry);
+  return plus(plus(times(static_cast<std::size_t>(contexts), context), times(key_size, sizeof(double))), entry);
 }
 
 // The staged outputs of the double-precision path.
@@ -1077,7 +1091,7 @@ int star_lean_project(const std::vector<double> &covariance, int dimension,
     if (read != nullptr) {
       ++cache->hits;
     } else if (mass_only) {
-      const std::size_t bytes = key.size() * sizeof(double) + star_lean_cache_bytes(setup, contexts);
+      const std::size_t bytes = star_lean_cache_bytes(setup, contexts, key.size());
       if (bytes <= cache->budget && cache->bytes <= cache->budget - bytes) {
         pending.key = std::move(key);
         pending.bytes = bytes;

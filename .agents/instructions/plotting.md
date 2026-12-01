@@ -342,7 +342,10 @@ contexts' scaled step normalizers, group products, node integrals and raw A,
 and a later call of the draw whose inputs equal them value for value
 (contexts, covariance, selection scales, weights, partition, inner rule,
 primitive policy and lane) reads them and forms its coefficients with its own
-denominators. Entries stop at 64 MiB per draw and live for one step of the
-draw's controller (released when it finishes or suspends), so at most one
-cache per thread exists; a miss or a full cache recomputes, so results do not depend on the cache or the thread count, and
-the R controller, which has no cache, gives the same answers.
+denominators. Entries stop at 64 MiB per draw, counting everything an entry
+keeps (key, node work, their vector objects and the entry record, with
+overflow-checked arithmetic; allocator bookkeeping aside), and live for one
+step of the draw's controller (released when it finishes or suspends), so at
+most one cache per thread exists; a miss or a full cache recomputes, so
+results do not depend on the cache or the thread count, and the R
+controller, which has no cache, gives the same answers.

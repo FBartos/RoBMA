@@ -203,12 +203,17 @@ extern "C" SEXP RoBMA_selnorm_star_node_cache(SEXP input)
     UNPROTECT(1);
     return out;
   }
-  if ((TYPEOF(input) != REALSXP && TYPEOF(input) != INTSXP) || XLENGTH(input) != 1 ||
-      !(Rf_asReal(input) >= 0) || !std::isfinite(Rf_asReal(input))) {
-    Rf_error("'input' must be a budget in bytes or a star node cache.");
+  // A whole number of bytes that size_t holds (below 2^64 on 64-bit builds),
+  // checked before the conversion; classed values such as factors are refused.
+  const double budget = (TYPEOF(input) == REALSXP || TYPEOF(input) == INTSXP) && XLENGTH(input) == 1 &&
+    !Rf_isObject(input) ? Rf_asReal(input) : NA_REAL;
+  const double limit = std::ldexp(1.0, std::numeric_limits<std::size_t>::digits);
+  if (!(budget >= 0 && budget < limit) || budget != std::floor(budget)) {
+    Rf_error("'input' must be a whole budget in bytes below 2^%d or a star node cache.",
+      std::numeric_limits<std::size_t>::digits);
   }
   SelNormStarNodeCache *cache = new SelNormStarNodeCache();
-  cache->budget = static_cast<std::size_t>(Rf_asReal(input));
+  cache->budget = static_cast<std::size_t>(budget);
   SEXP pointer = PROTECT(R_MakeExternalPtr(cache, tag, R_NilValue));
   R_RegisterCFinalizerEx(pointer, star_node_cache_finalize, TRUE);
   UNPROTECT(1);
