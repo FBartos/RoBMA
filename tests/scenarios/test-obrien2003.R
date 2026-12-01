@@ -108,9 +108,10 @@ testthat::test_that("O'Brien random-slope meta-regression", {
   scenario_text("print-prior-fit_brma_us",   print_prior(fit_brma_us))
   scenario_text("print-prior-fit_brma_diag", print_prior(fit_brma_diag))
   scenario_text("print-prior-random-us-standardized", print_prior(fit_brma_us, c("tau(intercept)", "tau(bmicent)", "tau2(bmicent)", "rho(intercept,bmicent)", "tau2_prop(bmicent)")))
-  # On the original BMI scale the allocation-derived slope SD is the fitted
-  # law divided by sd(bmicent), but it is currently refused (classed error);
-  # the message is locked so that a fix shows up as a snapshot change.
+  # On the original BMI scale the slope SD is exactly the fitted SD divided by
+  # sd(bmicent), so its prior is a rescaled fitted law. The refusal below is a
+  # gap for allocation-derived SDs (direct SD priors are rescaled); it is
+  # locked so that a fix shows up as a snapshot change.
   scenario_text("print-prior-random-us-original", tryCatch(print_prior(fit_brma_us, c("tau(bmicent)", "tau2(bmicent)"), standardized_coefficients = FALSE), error = conditionMessage))
 
   scenario_plot("prior-random-us", {
