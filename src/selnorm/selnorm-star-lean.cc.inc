@@ -616,6 +616,44 @@ struct StarLeanRowScratch {
   SelNormMixtureCompression plan;
 };
 
+// The grid of a projection: points, grid weights (checked as the original
+// workspace checks them), their maximum and the row buffer. The original
+// evaluator's workspace (Gaussian recurrence, log weights) is built from the
+// same grid and weights only when a row first needs it.
+struct StarLeanGridWorkspace {
+  const double *z;
+  int size;
+  std::vector<double> weight;
+  double maximum_weight = 0.0;
+  std::vector<long double> row_density;
+  std::optional<SelNormMixtureProjectionWorkspace> original;
+
+  StarLeanGridWorkspace(const double *grid, int length, const double *omega_on_grid)
+    : z(grid), size(SelNormMixtureProjectionWorkspace::checked_size(grid, length, omega_on_grid)),
+      weight(size), row_density(size)
+  {
+    for (int point = 0; point < size; ++point) {
+      if (!std::isfinite(z[point]) || !std::isfinite(omega_on_grid[point]) ||
+          omega_on_grid[point] < 0.0) {
+        throw std::invalid_argument("Gaussian mixture grid and step weights are invalid.");
+      }
+      weight[point] = omega_on_grid[point];
+      maximum_weight = std::max(maximum_weight, weight[point]);
+    }
+  }
+
+  // Worker copy: same grid and weights, its own buffers.
+  StarLeanGridWorkspace(const StarLeanGridWorkspace &other)
+    : StarLeanGridWorkspace(other.z, other.size, other.weight.data()) {}
+  StarLeanGridWorkspace &operator=(const StarLeanGridWorkspace &) = delete;
+
+  SelNormMixtureProjectionWorkspace &full()
+  {
+    if (!original) original.emplace(z, size, weight.data());
+    return *original;
+  }
+};
+
 
 // One row: the linear plan and its double evaluation, or (planner refusal,
 // zero allowance, a grid below 16 points) the original evaluator of the row
@@ -624,7 +662,7 @@ struct StarLeanRowScratch {
 // order.
 int star_lean_row(const StarLeanRow &row, double compression_allowance,
     long double row_allowance, const StarLeanGrid &grid,
-    SelNormMixtureProjectionWorkspace &workspace, StarLeanRowScratch &scratch,
+    StarLeanGridWorkspace &workspace, StarLeanRowScratch &scratch,
     long double &error, long double &omitted_mass)
 {
   using namespace selnorm_mixture_compression_detail;
@@ -657,8 +695,10 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
       }
     }
     SelNormGaussianMixtureRow original = {row.mean, scratch.logs.data(), row.count, row.sd, row.sei};
+    SelNormMixtureProjectionWorkspace &full = workspace.full();
     selnorm_evaluate_gaussian_mixture_row(original, compression_allowance, row_allowance,
-      workspace, error, omitted_mass);
+      full, error, omitted_mass);
+    std::copy(full.row_density.begin(), full.row_density.end(), workspace.row_density.begin());
     const long double u = std::numeric_limits<double>::epsilon() / 2.0L;
     const long double relative = grid.coefficient_error + (largest_log + 2) * u;
     const long double dropped = round_up(static_cast<long double>(row.underflow) * star_lean_underflow_bound);
@@ -818,7 +858,7 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
 // The original row loop of selnorm_evaluate_gaussian_mixtures with the
 // double-precision row: threaded rows, reduced in their original order.
 void star_lean_evaluate_rows(std::vector<StarLeanRow> const &rows, double compression_allowance,
-    StarLeanGrid const &grid, SelNormMixtureProjectionWorkspace &workspace,
+    StarLeanGrid const &grid, StarLeanGridWorkspace &workspace,
     std::vector<long double> &density, long double &absolute_error,
     long double &input_omitted_mass, std::vector<int> &route, int threads)
 {
@@ -842,7 +882,7 @@ void star_lean_evaluate_rows(std::vector<StarLeanRow> const &rows, double compre
   const int workers = threads > 1 && count > 1 ? std::min(threads, count) : 1;
   std::vector<long double> row_error(rows.size(), 0.0L), row_omitted(rows.size(), 0.0L);
   std::vector<std::vector<long double>> row_density(rows.size());
-  const auto evaluate = [&](int index, SelNormMixtureProjectionWorkspace &scratch,
+  const auto evaluate = [&](int index, StarLeanGridWorkspace &scratch,
                             StarLeanRowScratch &buffers) {
     if (rows[index].count == 0) return;
     route[index] = star_lean_row(rows[index], compression_allowance, row_allowance, grid, scratch,
@@ -872,7 +912,7 @@ void star_lean_evaluate_rows(std::vector<StarLeanRow> const &rows, double compre
     std::atomic<bool> failed{false};
     #pragma omp parallel num_threads(workers)
     {
-      std::optional<SelNormMixtureProjectionWorkspace> scratch;
+      std::optional<StarLeanGridWorkspace> scratch;
       StarLeanRowScratch buffers;
       try {
         scratch.emplace(workspace);
@@ -1228,7 +1268,7 @@ int star_lean_project(const std::vector<double> &covariance, int dimension,
       *out = std::move(result);
       return star_lean_used;
     }
-    SelNormMixtureProjectionWorkspace mixture(z, size, grid_weight.data());
+    StarLeanGridWorkspace mixture(z, size, grid_weight.data());
     std::vector<StarLeanRow> rows(dimension);
     for (const EnvelopeGroupGeometry &group : setup.geometry) {
       for (std::size_t member = 0; member < group.row_index.size(); ++member) {

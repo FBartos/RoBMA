@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <new>
 #include <utility>
@@ -25,10 +26,56 @@ constexpr long double phi_one = 0.241970724519143349797830192935560655L;
 constexpr long double pi = 3.141592653589793238462643383279502884L;
 constexpr long double eighth_constant = phi_zero / 384.0L;
 
+// The adjacent long double toward +infinity (`up`) or -infinity: the value of
+// std::nextafter, which the planner calls several times per group. A normal
+// x87 extended value (explicit 64-bit significand, 15-bit exponent) steps its
+// significand directly; zeros, subnormals, infinities, NaNs and other formats
+// use std::nextafter.
+inline long double next_long_double(long double value, bool up)
+{
+#if (defined(__x86_64__) || defined(__i386__)) && defined(__GNUC__)
+  if constexpr (std::numeric_limits<long double>::digits == 64 &&
+                std::numeric_limits<long double>::max_exponent == 16384) {
+    std::uint64_t significand;
+    std::uint16_t head;
+    unsigned char bytes[sizeof(long double)];
+    std::memcpy(bytes, &value, sizeof(long double));
+    std::memcpy(&significand, bytes, sizeof(significand));
+    std::memcpy(&head, bytes + 8, sizeof(head));
+    const unsigned exponent = head & 0x7FFFu;
+    if (exponent != 0u && exponent != 0x7FFFu && (significand >> 63) != 0u) {
+      const std::uint64_t smallest = 0x8000000000000000ULL;
+      if (up != ((head & 0x8000u) != 0u)) {
+        // Away from zero; a carry moves to the next binade (or infinity).
+        if (++significand == 0u) {
+          significand = smallest;
+          ++head;
+        }
+      } else if (significand != smallest) {
+        --significand;
+      } else if (exponent == 1u) {
+        // Toward zero from the smallest normal: the largest subnormal.
+        significand = smallest - 1u;
+        head = static_cast<std::uint16_t>(head & 0x8000u);
+      } else {
+        significand = ~std::uint64_t{0};
+        --head;
+      }
+      std::memcpy(bytes, &significand, sizeof(significand));
+      std::memcpy(bytes + 8, &head, sizeof(head));
+      long double out;
+      std::memcpy(&out, bytes, sizeof(long double));
+      return out;
+    }
+  }
+#endif
+  return std::nextafter(value, up ? std::numeric_limits<long double>::infinity() :
+    -std::numeric_limits<long double>::infinity());
+}
+
 inline long double round_up(long double value)
 {
-  return value == 0.0L ? value : std::nextafter(value,
-    std::numeric_limits<long double>::infinity());
+  return value == 0.0L ? value : next_long_double(value, true);
 }
 
 inline long double gamma(long double operations, long double epsilon)
@@ -231,8 +278,12 @@ inline bool bins_to_plan(std::vector<Bin<Accumulation>> &bins, std::size_t bin_c
   const long double epsilon_double = std::numeric_limits<double>::epsilon();
   const long double epsilon_accumulator = std::numeric_limits<Accumulation>::epsilon();
   long double total_error = 0.0L, evaluation_error = 0.0L, accumulated = 0.0L;
-  // The same logarithm for every group, evaluated once.
+  // The same logarithms and rounding factors for every group, evaluated once.
   const long double log_sd = std::log(static_cast<long double>(sd));
+  const long double log_phi_zero = std::log(phi_zero);
+  const long double offset_gamma = gamma(4, epsilon_long);
+  const long double horner_gamma = gamma(16, epsilon_long), evaluation_gamma = gamma(32, epsilon_long);
+  const long double double_gamma = gamma(32, epsilon_double);
   std::size_t packed = 0;
   for (std::size_t index = 0; index < bin_count; ++index) {
     Bin<Accumulation> &bin = bins[index];
@@ -261,11 +312,8 @@ inline bool bins_to_plan(std::vector<Bin<Accumulation>> &bins, std::size_t bin_c
     group.scaled_mass = bin.moment[0];
     const long double low_offset = (static_cast<long double>(bin.minimum) - group.mean) / sd;
     const long double high_offset = (static_cast<long double>(bin.maximum) - group.mean) / sd;
-    const long double offset_gamma = gamma(4, epsilon_long);
-    group.minimum_offset = std::nextafter(low_offset - offset_gamma * std::abs(low_offset),
-      -std::numeric_limits<long double>::infinity());
-    group.maximum_offset = std::nextafter(high_offset + offset_gamma * std::abs(high_offset),
-      std::numeric_limits<long double>::infinity());
+    group.minimum_offset = next_long_double(low_offset - offset_gamma * std::abs(low_offset), false);
+    group.maximum_offset = next_long_double(high_offset + offset_gamma * std::abs(high_offset), true);
     group.coefficient_long = polynomial(bin.moment, false);
     const auto absolute_coefficient = polynomial(bin.absolute_moment, true);
     group.double_safe = true;
@@ -296,9 +344,9 @@ inline bool bins_to_plan(std::vector<Bin<Accumulation>> &bins, std::size_t bin_c
       sum_gamma * moment_error;
     // At most four terms form each coefficient. Evaluation includes seven
     // Horner stages, t casting, and the final Gaussian multiplication.
-    error += gamma(16, epsilon_long) * polynomial_envelope;
-    error += gamma(32, epsilon_long) * polynomial_envelope;
-    if (group.double_safe) error += casting + gamma(32, epsilon_double) * polynomial_envelope;
+    error += horner_gamma * polynomial_envelope;
+    error += evaluation_gamma * polynomial_envelope;
+    if (group.double_safe) error += casting + double_gamma * polynomial_envelope;
     error = round_up(error / sd);
     if (!std::isfinite(error) || error < 0 || (bin.count > 1 && !std::isnormal(error))) return false;
     // A singleton always uses its original coefficient/primitive in core.
@@ -322,12 +370,12 @@ inline bool bins_to_plan(std::vector<Bin<Accumulation>> &bins, std::size_t bin_c
     }
     if (group.scaled_error > 0) {
       const long double mass_upper = round_up(group.scaled_mass * (1 + sum_gamma));
-      const long double radius_square = 2 * (std::log(mass_upper) + std::log(phi_zero) -
+      const long double radius_square = 2 * (std::log(mass_upper) + log_phi_zero -
         log_sd - std::log(group.scaled_error));
       if (!std::isfinite(radius_square)) return false;
       group.omit_all = radius_square <= 0;
       group.tail_radius = group.omit_all ? 0.0L :
-        std::nextafter(std::sqrt(radius_square), std::numeric_limits<long double>::infinity());
+        next_long_double(std::sqrt(radius_square), true);
     }
     total_error = round_up(total_error + group.scaled_error);
     bin_group[index] = plan.groups.size();

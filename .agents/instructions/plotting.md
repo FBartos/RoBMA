@@ -282,7 +282,8 @@ writes them only after the original path's final checks pass; a guard, an
 exception or a failed check writes nothing and runs the original path. A row
 the linear planner declines, and every row of a call with zero allowance or
 fewer than 16 grid points, uses the original row evaluator on the logarithms
-of its coefficients; coefficients that underflowed below 2^-1000 reach it as
+of its coefficients (its workspace, the grid's Gaussian recurrence and log
+weights, is built when a row of the call first needs it); coefficients that underflowed below 2^-1000 reach it as
 zeros, charged to the density error and the omitted mass. Every new rounding
 source is charged to `compression_error`: each coefficient's relative error
 (k + 7 double operations, plus A's own error for own normalizers), the
