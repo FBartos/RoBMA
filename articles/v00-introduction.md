@@ -16,8 +16,8 @@ more detailed vignettes that follow.
 
 ## System Requirements
 
-The `RoBMA` R package requires JAGS 4.x (4.3.1 or newer; JAGS 5 is not
-supported) ([Plummer, 2003](#ref-plummer2003jags)). Install JAGS from
+RoBMA requires JAGS 5.0.0 or later ([Plummer,
+2003](#ref-plummer2003jags)) and rjags 5-5 or later. Install JAGS from
 <https://mcmc-jags.sourceforge.io/> before installing the R package.
 
 ``` r
@@ -25,15 +25,26 @@ supported) ([Plummer, 2003](#ref-plummer2003jags)). Install JAGS from
 install.packages("RoBMA")
 ```
 
-**Note on backwards compatibility.** The 4.0 release is not backwards
-compatible with earlier versions of the package. The *Manuscript
-Companions* section accompanies the methodological papers in which the
-`RoBMA` R package was originally developed and illustrated; the
-vignettes there have been updated to the 4.0 version of the package, and
-the numerical results differ from the published values because the
-underlying algorithms have changed. To reproduce the published analyses
-exactly, install `RoBMA` version 3.6.1 together with `BayesTools`
-version 0.2.23:
+**Note on backwards compatibility.**
+
+The 5.0 release is not backwards compatible with earlier versions of the
+package. To reproduce the published analyses exactly, install JAGS 4.3.1
+and `RoBMA` version 4.1.1 together with `BayesTools` version 0.4.0:
+
+``` r
+
+remotes::install_version("BayesTools", version = "0.4.0")
+remotes::install_version("RoBMA",      version = "4.1.1")
+```
+
+The 4.0 release is not backwards compatible with earlier versions of the
+package. The *Manuscript Companions* section accompanies the
+methodological papers in which the `RoBMA` R package was originally
+developed and illustrated; the vignettes there have been updated to the
+4.0 version of the package, and the numerical results differ from the
+published values because the underlying algorithms have changed. To
+reproduce the published analyses exactly, install `RoBMA` version 3.6.1
+together with `BayesTools` version 0.2.23:
 
 ``` r
 
@@ -147,7 +158,7 @@ ensemble to publication-bias models used in
 | [*Adjusting for Publication Bias Tutorial*](https://fbartos.github.io/RoBMA/articles/v30-tutorial.md) | Bartoš et al. ([2022](#ref-bartos2020adjusting)), JASP / R tutorial on `Lui2015` |
 | [*Robust Bayesian Meta-Regression*](https://fbartos.github.io/RoBMA/articles/v31-robma-metaregression.md) | Bartoš et al. ([2025](#ref-bartos2023robust)), RoBMA-reg on `Andrews2021` |
 | [*Multilevel Robust Bayesian Meta-Analysis*](https://fbartos.github.io/RoBMA/articles/v32-robma-multilevel.md) | Bartoš et al. ([2026](#ref-bartos2025robust)), Multilevel RoBMA on `Johnides2025` |
-| [*Multilevel Robust Bayesian Meta-Regression*](https://fbartos.github.io/RoBMA/articles/v33-robma-multilevel-metaregression.md) | Multilevel RoBMA-reg on `Kroupova2021` |
+| [*Multilevel Robust Bayesian Meta-Regression*](https://fbartos.github.io/RoBMA/articles/v33-robma-multilevel-metaregression.md) | Multilevel RoBMA-reg on `Havrankova2025` |
 | [*Informed Bayesian Meta-Analysis in Medicine*](https://fbartos.github.io/RoBMA/articles/v34-bma-norm-medicine.md) | Bartoš et al. ([2021](#ref-bartos2021bayesian)), informed prior distributions for medical meta-analysis (continuous outcomes) |
 | [*Informed Bayesian Meta-Analysis with Binary Outcomes*](https://fbartos.github.io/RoBMA/articles/v35-bma-glmm-medicine.md) | Bartoš et al. ([2023](#ref-bartos2023empirical)), informed prior distributions for medical meta-analysis (binary and time-to-event outcomes) |
 | [*Zplot Publication-Bias Diagnostics*](https://fbartos.github.io/RoBMA/articles/v36-zplot.md) | Bartoš & Schimmack ([2025](#ref-bartos2025zcurve)), zplot diagnostics on `Hoppen2025` |
@@ -195,7 +206,7 @@ presence of publication bias. *Psychological Methods*.
 Bartoš, F., Maier, M., & Wagenmakers, E.-J. (2026). Robust Bayesian
 multilevel meta-analysis: Adjusting for publication bias in the presence
 of dependent effect sizes. *Behavior Research Methods*.
-<https://doi.org/10.31234/osf.io/9tgp2_v2>
+<https://doi.org/10.3758/s13428-026-03023-y>
 
 Bartoš, F., Otte, W. M., Gronau, Q. F., Timmers, B., Ly, A., &
 Wagenmakers, E.-J. (2023). *Empirical prior distributions for Bayesian

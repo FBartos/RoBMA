@@ -9,7 +9,7 @@ relative measures of heterogeneity (I^2, H^2) for a fitted brma object."></head>
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">4.1.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">5.0.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -60,7 +60,7 @@ relative measures of heterogeneity (I^2, H^2) for a fitted brma object."></head>
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Summary of Heterogeneity for brma Objects</h1>
-      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/v4.1.1/R/summary_heterogeneity.R" class="external-link"><code>R/summary_heterogeneity.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/master/R/summary_heterogeneity.R" class="external-link"><code>R/summary_heterogeneity.R</code></a></small>
       <div class="d-none name"><code>summary_heterogeneity.brma.Rd</code></div>
     </div>
 
@@ -152,8 +152,7 @@ original predictor scale (for example the intercept SD, variance and
 correlations of a block with factor-specific slopes of a standardized
 predictor) is <code>NA</code>, with a row note, in the row that shows it. This
 table shows the SDs, variances and correlations, so all of them can be
-<code>NA</code> here; <code><a href="summary.brma.html">summary.brma</a></code> shows the correlations and the
-fitted-scale multipliers, so only its correlation rows can be <code>NA</code>.
+<code>NA</code> here. The allocation quantities use the fitted design.
 Public random-effect correlations (<code>rho</code>) are included in their component's
 table,
 including homogeneous structures such as <code><a href="https://rdrr.io/r/stats/ar.html" class="external-link">ar()</a></code>, <code>cs()</code>, and
@@ -187,11 +186,19 @@ such as <code>random = ~ 1 | study / esid</code>, this table is displayed under
 the user-facing path <code>"study/esid"</code>.
 For heterogeneous structured random effects, such as
 <code>random = ~ har(time | study)</code>, the allocation table reports
-the exhaustive semantic allocation family: aggregate SD and variance,
-level-specific component SDs and variances, correlations, SD multipliers, and
-variance multipliers. For row-shaped scale sources, absolute level SDs and
+the aggregate SD and variance, level-specific SDs and variances,
+correlations, SD multipliers and variance multipliers. This also applies
+to level-specific SDs of an independent factor in a US or DIAG block.
+For a random-intercept and slope allocation the table instead displays
+the coefficient variance shares <code>tau2_prop(...)</code> on the fitted
+random-coefficient basis, conditional on positive block variance.
+A row note gives the number of defined draws when some shares are missing.
+For row-shaped scale sources, absolute level SDs and
 variances use the observed rows assigned to each level; their aggregate uses
-the observed-source RMS. A redundant block owner is omitted for a bare formula or
+the observed-source RMS. When a row-specific SD source has no declaration of
+strict positivity and the default display requests shares, the table
+reports the available quantities with a footnote explaining their omission.
+A redundant block owner is omitted for a bare formula or
 unnamed one-entry list and retained for explicitly named one-entry lists and
 multiple components.</p>
     </div>

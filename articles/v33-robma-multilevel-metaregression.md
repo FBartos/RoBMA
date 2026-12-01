@@ -99,34 +99,34 @@ summary(fit_reg, include_mcmc_diagnostics = FALSE)
 #> 
 #> Component Inclusion
 #>                  Prior prob. Post. prob. Inclusion BF
-#> Effect                 0.500       1.000   >59999.000
+#> Effect                 0.500       1.000     6665.667
 #> Heterogeneity          0.500       1.000   >59999.000
 #> Publication Bias       0.500       1.000   >59999.000
 #> 
 #> Meta-Regression Inclusion
 #>                 Prior prob. Post. prob. Inclusion BF
-#> facing_customer       0.500       1.000   >59999.000
+#> facing_customer       0.500       1.000     8570.429
 #> 
 #> Common Estimates
 #>      Mean    SD 0.025   0.5 0.975
-#> tau 4.529 0.377 3.863 4.500 5.341
-#> rho 0.820 0.033 0.750 0.821 0.878
+#> tau 4.527 0.381 3.863 4.498 5.360
+#> rho 0.819 0.033 0.749 0.822 0.879
 #> 
 #> Meta-Regression
 #>                                Mean    SD  0.025    0.5  0.975
-#> intercept                     3.012 0.559  1.916  3.012  4.107
-#> facing_customer[dif: No]     -2.224 0.444 -3.102 -2.224 -1.362
-#> facing_customer[dif: Some]    1.006 0.523 -0.009  1.001  2.033
-#> facing_customer[dif: Direct]  1.218 0.406  0.426  1.214  2.031
+#> intercept                     3.023 0.560  1.928  3.022  4.132
+#> facing_customer[dif: No]     -2.222 0.436 -3.077 -2.218 -1.379
+#> facing_customer[dif: Some]    1.002 0.512  0.003  1.000  2.014
+#> facing_customer[dif: Direct]  1.219 0.407  0.428  1.218  2.021
 #> 
 #> Publication Bias
 #>                    Mean    SD 0.025   0.5 0.975
 #> omega[0,0.025]    1.000 0.000 1.000 1.000 1.000
-#> omega[0.025,0.05] 0.892 0.107 0.671 0.907 1.000
-#> omega[0.05,0.5]   0.495 0.054 0.394 0.493 0.607
-#> omega[0.5,0.95]   0.222 0.039 0.155 0.220 0.306
-#> omega[0.95,0.975] 0.222 0.039 0.155 0.220 0.306
-#> omega[0.975,1]    0.222 0.039 0.155 0.220 0.306
+#> omega[0.025,0.05] 0.891 0.107 0.670 0.905 1.000
+#> omega[0.05,0.5]   0.494 0.054 0.395 0.492 0.608
+#> omega[0.5,0.95]   0.222 0.039 0.156 0.219 0.306
+#> omega[0.95,0.975] 0.222 0.039 0.156 0.219 0.306
+#> omega[0.975,1]    0.222 0.039 0.156 0.219 0.306
 #> PET               0.000 0.000 0.000 0.000 0.000
 #> PEESE             0.000 0.000 0.000 0.000 0.000
 #> P-value intervals for publication bias weights omega correspond to one-sided p-values.
@@ -141,7 +141,7 @@ for the moderator levels.
 The multilevel RoBMA meta-regression finds extreme evidence for the
 presence of the average effect, moderation by the degree of consumer
 contact, between-study heterogeneity, and publication bias (all BFs \>
-59,999).
+6,000).
 
 ``` r
 
@@ -149,7 +149,7 @@ pooled_effect(fit_reg)
 #> 
 #> Pooled Effect Size
 #>     Mean Median 0.025 0.975 PI 0.025 PI 0.975
-#> mu 3.213  3.212 2.120 4.313   -5.779   12.219
+#> mu 3.223  3.221 2.128 4.334   -5.768   12.226
 ```
 
 The model-averaged effect estimate is accompanied by considerable
@@ -174,10 +174,10 @@ summary(mm_reg)
 #> 
 #> Model-Averaged Marginal Means:
 #>                          Mean    SD  0.025   0.5 0.975 Inclusion BF
-#> intercept               3.012 0.559  1.916 3.012 4.107 2.645197e+40
-#> facing_customer[No]     0.789 0.716 -0.629 0.789 2.182 1.020000e-01
-#> facing_customer[Some]   4.018 0.800  2.472 4.008 5.632 1.575202e+27
-#> facing_customer[Direct] 4.230 0.648  2.970 4.225 5.514 7.169201e+98
+#> intercept               3.023 0.560  1.928 3.022 4.132 5.149832e+45
+#> facing_customer[No]     0.801 0.709 -0.593 0.801 2.183 1.020000e-01
+#> facing_customer[Some]   4.025 0.792  2.474 4.023 5.589 6.088023e+13
+#> facing_customer[Direct] 4.242 0.653  2.972 4.239 5.535 1.166514e+29
 #> mu_intercept: Posterior samples do not span both sides of the null hypothesis. The Savage-Dickey density ratio is likely to be overestimated.
 #> mu_facing_customer[Some]: Posterior samples do not span both sides of the null hypothesis. The Savage-Dickey density ratio is likely to be overestimated.
 #> mu_facing_customer[Direct]: Posterior samples do not span both sides of the null hypothesis. The Savage-Dickey density ratio is likely to be overestimated.
@@ -223,7 +223,7 @@ publication bias.
 Bartoš, F., Maier, M., & Wagenmakers, E.-J. (2026). Robust Bayesian
 multilevel meta-analysis: Adjusting for publication bias in the presence
 of dependent effect sizes. *Behavior Research Methods*.
-<https://doi.org/10.31234/osf.io/9tgp2_v2>
+<https://doi.org/10.3758/s13428-026-03023-y>
 
 Bartoš, F., & Schimmack, U. (2025). Zplot: A visual diagnostic for
 publication bias in meta-analysis. In *arXiv*.

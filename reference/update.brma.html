@@ -11,7 +11,7 @@ quantities."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">4.1.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">5.0.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -62,7 +62,7 @@ quantities."></head><body>
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Update a brma Fit</h1>
-      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/v4.1.1/R/update.R" class="external-link"><code>R/update.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/master/R/update.R" class="external-link"><code>R/update.R</code></a></small>
       <div class="d-none name"><code>update.brma.Rd</code></div>
     </div>
 
@@ -80,6 +80,7 @@ quantities.</p>
 <span>  formula. <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span>,</span>
 <span>  sample_extend <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  adapt <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  slab <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  autofit_control <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  convergence_checks <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -109,7 +110,24 @@ quantities.</p>
 
 
 <dt id="arg-sample-extend">sample_extend<a class="anchor" aria-label="anchor" href="#arg-sample-extend"></a></dt>
-<dd><p>integer. Number of additional samples per chain.</p></dd>
+<dd><p>number of additional samples per chain, or
+<code>"auto"</code> to size this one extension from the convergence check of
+<code>object</code> against its stored autofit criteria, as
+<code>set_autofit_control(sample_extend = "auto")</code> sizes automatic
+extensions (at most twice the current samples per chain, but at least
+1000; <code>max_time</code> does not shorten it, as no draws of the call have
+been timed). Defaults to <code>NULL</code>,
+which does not extend the chains; the <code>sample_extend</code> stored in the
+autofit control, including its default <code>"auto"</code>, is not used then.</p></dd>
+
+
+<dt id="arg-adapt">adapt<a class="anchor" aria-label="anchor" href="#arg-adapt"></a></dt>
+<dd><p>integer. Length of the adaptation run when JAGS rebuilds the
+sampler for this extension, in samples at the fit's thinning
+(<code>adapt * thin</code> iterations), as in the fitting functions. Defaults
+to <code>NULL</code>, which uses the <code>adapt</code> of the initial fit. A supplied value applies to this
+extension only and does not replace the initial setting that later
+extensions without <code>adapt</code> use. Requires <code>sample_extend</code>.</p></dd>
 
 
 <dt id="arg-slab">slab<a class="anchor" aria-label="anchor" href="#arg-slab"></a></dt>
@@ -142,7 +160,8 @@ after extension (<code>"all"</code>) or dropped with a warning (<code>"drop"</co
 
 
 <dt id="arg-silent">silent<a class="anchor" aria-label="anchor" href="#arg-silent"></a></dt>
-<dd><p>logical. Whether to suppress JAGS output during extension.</p></dd>
+<dd><p>logical. Whether to suppress progress and some diagnostic
+warnings during extension. Defaults to the setting stored with the fit.</p></dd>
 
 
 <dt id="arg-evaluate">evaluate<a class="anchor" aria-label="anchor" href="#arg-evaluate"></a></dt>
@@ -156,18 +175,22 @@ after extension (<code>"all"</code>) or dropped with a warning (<code>"drop"</co
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
-    <p>Extending a fit preserves the fitted model and adds posterior samples. No
-additional burn-in is requested. Rebuilding the compiled JAGS model, for
-example after loading a saved fit, for parallel workers, or under runjags'
-repeatable-method settings, can rerun adaptation before collecting those
-samples. Retained selection caches store normalizer calculations, not JAGS
+    <p>Extending a fit preserves the fitted model and its posterior samples and
+adds new samples. No additional burn-in is requested. The extension
+rebuilds the compiled JAGS model from the stored chain states, which resets
+the sampler tuning, so JAGS adapts again for <code>adapt * thin</code> iterations
+(with the initial fit's <code>adapt</code> unless supplied) before collecting
+those samples.
+Warnings that adaptation was incomplete are kept with the fit's warnings.
+Retained selection caches store normalizer calculations, not JAGS
 model pointers or sampler tuning. Prior, data, and model-structure updates are intentionally not
 supported by this method. For <code><a href="brma.mv.html">brma.mv()</a></code> objects, the stored <code>V</code>,
 <code>R</code>, known-<code>V</code> backend, and marginalized random-effect metadata are
 preserved because the fitted model structure is reused.</p>
 <p>Extensions continue the random-number generator state stored by JAGS. They
 cannot be restarted from a new seed without changing the meaning of chain
-continuation, so <code><a href="https://rdrr.io/r/stats/update.html" class="external-link">update()</a></code> has no <code>seed</code> argument.</p>
+continuation, so <code><a href="https://rdrr.io/r/stats/update.html" class="external-link">update()</a></code> has no <code>seed</code> argument.
+Extending a JAGS 4 fit requires refitting the original model under JAGS 5.</p>
 <p>Retained selection-normalizer caches are restored when compatible. Set
 <code>RoBMA.options(selection.cache_retain = TRUE)</code> to retain the cache after
 extension, or use <code><a href="remove_selection_cache.html">remove_selection_cache()</a></code> to remove saved cache entries.</p>
@@ -186,6 +209,7 @@ nullable setting. Omitted elements, a top-level <code>NULL</code>, and an empty
     <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
 <span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/update.html" class="external-link">update</a></span><span class="op">(</span><span class="va">fit</span>, sample_extend <span class="op">=</span> <span class="fl">1000</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/update.html" class="external-link">update</a></span><span class="op">(</span><span class="va">fit</span>, sample_extend <span class="op">=</span> <span class="st">"auto"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/update.html" class="external-link">update</a></span><span class="op">(</span><span class="va">fit</span>, slab <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste</a></span><span class="op">(</span><span class="st">"Study"</span>, <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq_len</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/nobs.html" class="external-link">nobs</a></span><span class="op">(</span><span class="va">fit</span><span class="op">)</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>

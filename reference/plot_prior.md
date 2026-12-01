@@ -74,8 +74,8 @@ plot_prior(
 
 - standardized_coefficients:
 
-  whether to plot moderator and scale-regression priors on the
-  standardized predictor scale. Defaults to `TRUE`, which shows the
+  whether to plot moderator, scale-regression, and random-effect priors
+  on the fitted predictor scale. Defaults to `TRUE`, which shows the
   priors as specified. Set to `FALSE` to transform them to the original
   predictor scale when continuous predictors were standardized (see
   Details for terms without an original-scale prior).
@@ -145,7 +145,10 @@ prior density stops with the classes `BayesTools_hypothesis_target` and
 the fitted (default) or the original predictor scale of these laws.
 Objects created with `only_priors = TRUE` have no fitted random-effect
 quantities; print their random-effect priors with
-`print_prior(x, parameter = "random")`.
+`print_prior(x, parameter = "random")`. For mean-variance allocations
+the `tau2_prop(j)` prior is the fitted coefficient's variance fraction
+conditional on positive block variance. The `tau2_mult(j)` and
+`tau_mult(j)` selectors retain their unconditional multiplier priors.
 
 Inconsistent random-allocation parent metadata stop with
 `RoBMA_random_prior_derivation_error`; cycles additionally carry
@@ -155,6 +158,15 @@ supported depth of 16 allocations carries
 `RoBMA_random_allocation_depth_unavailable`. The condition retains its
 `reason` and visited `allocation_chain`. Other source errors propagate
 with their original classes and causes.
+
+For an interaction containing a mean-difference or orthonormal factor,
+the fitted contrast design determines the level effects in the
+standalone plot and in
+[`plot.brma()`](https://fbartos.github.io/RoBMA/reference/plot.brma.md).
+A structural reference cell in a crossed treatment factor has a point
+mass at zero. A one-coordinate term keeps each level's marginal law
+after centering and scaling. On unchanged predictor units,
+mixed-contrast terms can have several coordinates.
 
 A term with several fitted coordinates (a factor with three or more
 levels or with independent contrasts, and the interactions of such a

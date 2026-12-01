@@ -82,7 +82,7 @@ random_monitor(
 
 random_new_levels(method = c("error", "zero", "sample"))
 
-random_sd_source(source, shape = c("scalar", "row"))
+random_sd_source(source, shape = c("scalar", "row"), positive = FALSE)
 ```
 
 ## Arguments
@@ -291,6 +291,11 @@ random_sd_source(source, shape = c("scalar", "row"))
   source shape for `random_sd_source()`: `"scalar"` for one node or
   `"row"` for a vector aligned with the formula rows.
 
+- positive:
+
+  whether the external SD is structurally strictly positive in every
+  row. RoBMA declares this for its log-linked scale sources.
+
 ## Value
 
 `prior_random()` returns a `prior_random` object. The remaining
@@ -385,14 +390,22 @@ remain internal. An SD-component allocation with
 `scale = "mean_variance"` instead exposes `tau_common` and `tau2_common`
 and gives each component the common-SD scale at equal weights:
 \$\$\sigma_j = \sigma\_{\mathrm{common}}\sqrt{K w_j}, \qquad
-K^{-1}\sum_j \sigma_j^2 = \sigma\_{\mathrm{common}}^2.\$\$ The
-corresponding public multipliers are `tau2_mult(j) = K * w[j]` and
-`tau_mult(j) = sqrt(K * w[j])`. This is useful for heterogeneous
-level-specific SDs. Root allocations own an SD prior or external SD
-source. Child allocations inherit one named parent component through
-`allocation_ref()` and therefore must not supply another SD source.
-`inclusion` optionally places independent Bernoulli gates on named
-block-allocation components.
+K^{-1}\sum_j \sigma_j^2 = \sigma\_{\mathrm{common}}^2.\$\$ The share
+`tau2_prop(j)` is \\w_j\\ conditional on positive block variance. These
+shares refer to the fitted random-coefficient basis and sum to one in
+every defined draw. A zero common SD, zero inherited weight, or closed
+parent gate gives missing shares. The public multipliers
+`tau2_mult(j) = K * w[j]` and `tau_mult(j) = sqrt(K * w[j])` remain
+defined in those draws. Random-intercept and slope allocations display
+the shares by default. Level-specific SD allocations (such as HAR time,
+HCS outcomes and independent factor cells) display the variance
+multipliers in compact summaries and both SD and variance multipliers in
+detailed summaries. All three quantities can be selected explicitly.
+This is useful for heterogeneous level-specific SDs. Root allocations
+own an SD prior or external SD source. Child allocations inherit one
+named parent component through `allocation_ref()` and therefore must not
+supply another SD source. `inclusion` optionally places independent
+Bernoulli gates on named block-allocation components.
 
 ### Public parameter names
 
@@ -414,7 +427,7 @@ multiple components, public component names come from the formula list;
 missing names are generated as `component 1`, `component 2`, and so on.
 Total-variance allocations expose realized `tau_total`, `tau2_total`,
 and `tau2_prop(...)`. Mean-variance allocations expose `tau_common`,
-`tau2_common`, `tau2_mult(...)`, and `tau_mult(...)`.
+`tau2_common`, `tau2_prop(...)`, `tau2_mult(...)` and `tau_mult(...)`.
 
 ### Monitoring, prediction, and parameterization
 

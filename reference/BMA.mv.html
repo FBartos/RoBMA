@@ -13,7 +13,7 @@ independent component gates."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">4.1.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">5.0.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -64,7 +64,7 @@ independent component gates."></head><body>
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Bayesian Model-Averaged Multivariate Meta-Analysis</h1>
-      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/v4.1.1/R/BMA.mv.R" class="external-link"><code>R/BMA.mv.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/master/R/BMA.mv.R" class="external-link"><code>R/BMA.mv.R</code></a></small>
       <div class="d-none name"><code>BMA.mv.Rd</code></div>
     </div>
 
@@ -115,7 +115,7 @@ independent component gates.</p>
 <span>  autofit_control <span class="op">=</span> <span class="fu"><a href="RoBMA_control.html">set_autofit_control</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  convergence_checks <span class="op">=</span> <span class="fu"><a href="RoBMA_control.html">set_convergence_checks</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  seed <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  silent <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  <span class="va">silent</span>,</span>
 <span>  <span class="va">...</span>,</span>
 <span>  vi <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  sei <span class="op">=</span> <span class="cn">NULL</span></span>
@@ -129,7 +129,8 @@ independent component gates.</p>
 <dl><dt id="arg-yi">yi<a class="anchor" aria-label="anchor" href="#arg-yi"></a></dt>
 <dd><p>a vector of effect sizes, or a formula with the effect size on the
 left-hand side and location moderators on the right-hand side (for example
-<code>yi ~ x1 + x2</code>). If a formula is supplied, <code>mods</code> must not be specified.</p></dd>
+<code>yi ~ x1 + x2</code>). If a formula is supplied, <code>mods</code> must not be specified.
+See <a href="data_input.html">data_input</a> for the supported ranges of effects and sampling SEs.</p></dd>
 
 
 <dt id="arg-v">V<a class="anchor" aria-label="anchor" href="#arg-v"></a></dt>
@@ -252,7 +253,15 @@ A named alternative <code>intercept</code> must be a single simple or point prio
 the complete intercept prior and replaces the global effect mixture. Specify
 it in one place: null-list intercepts and explicit global effect declarations
 left without a consumer are refused. Ordinary term entries replace only their
-alternative component.</p></dd>
+alternative component. A named <code><a href="prior_regularized.html">prior_regularized()</a></code> group shares its
+shrinkage scale across the selected moderator alternatives. The terms keep
+their individual null components and inclusion weights. The default
+mean-difference coding regularizes the factor's centered contrasts jointly
+and uses one inclusion indicator for the entire term. Set the group's
+<code>contrast</code> to choose the coding of a factor main effect. Interactions use
+their factors' fitted codings. If the group supplies only the interaction,
+an explicit contrast must match each constituent fitted with contrasts.
+Omit <code>contrast</code> to inherit a mixed design.</p></dd>
 
 
 <dt id="arg-prior-scale">prior_scale<a class="anchor" aria-label="anchor" href="#arg-prior-scale"></a></dt>
@@ -263,7 +272,8 @@ is specified. A named alternative <code>intercept</code> must be a single positi
 simple or point prior; it is the complete SD prior used by <code>log(intercept)</code>.
 Global heterogeneity declarations remain meaningful when they supply another
 random root or its inclusion weights; declarations replaced without a
-consumer are refused. Null-list intercept declarations are unavailable.</p></dd>
+consumer are refused. Null-list intercept declarations are unavailable.
+Use a named <code><a href="prior_regularized.html">prior_regularized()</a></code> group to shrink selected log-scale slopes.</p></dd>
 
 
 <dt id="arg-prior-effect-null">prior_effect_null<a class="anchor" aria-label="anchor" href="#arg-prior-effect-null"></a></dt>
@@ -353,15 +363,29 @@ likelihood.</p></dd>
 
 
 <dt id="arg-sample">sample<a class="anchor" aria-label="anchor" href="#arg-sample"></a></dt>
-<dd><p>numeric. Number of MCMC samples to save. Defaults to <code>5000</code>.</p></dd>
+<dd><p>numeric. Number of MCMC samples to save per chain; each
+chain runs <code>sample * thin</code> sampling iterations. Defaults to <code>5000</code>.</p></dd>
 
 
 <dt id="arg-burnin">burnin<a class="anchor" aria-label="anchor" href="#arg-burnin"></a></dt>
-<dd><p>numeric. Number of burn-in iterations. Defaults to <code>2000</code>.</p></dd>
+<dd><p>numeric. Length of burn-in in samples per chain at the
+thinning <code>thin</code>, like <code>sample</code>: each chain runs <code>burnin * thin</code> burn-in
+iterations. Defaults to <code>2000</code>. With at least two chains, the chains are
+checked for agreement over the last <code>min(burnin_extend, burnin)</code> samples
+of burn-in, taken every <code>thin</code> iterations (at least 100 samples), before
+sampling starts, and with <code>autofit</code> burn-in is extended until they agree
+(see <code>burnin_max_Rhat</code> in <code><a href="RoBMA_control.html">set_autofit_control()</a></code> for when the check
+runs). With <code>burnin</code> below 100 the check does not run, and with <code>burnin</code>
+at most <code>burnin_extend</code> it checks the whole burn-in. The fitted JAGS
+object (<code>object$fit$burnin</code>) reports the burn-in that was run, in
+samples; the fitting settings (<code>object$fit_control$burnin</code>) keep the
+requested value.</p></dd>
 
 
 <dt id="arg-adapt">adapt<a class="anchor" aria-label="anchor" href="#arg-adapt"></a></dt>
-<dd><p>numeric. Number of adaptation iterations. Defaults to <code>500</code>.</p></dd>
+<dd><p>numeric. Length of the adaptation phase in samples per chain
+at the thinning <code>thin</code>: where a sampler adapts, each chain runs
+<code>adapt * thin</code> adaptation iterations. Defaults to <code>500</code>.</p></dd>
 
 
 <dt id="arg-chains">chains<a class="anchor" aria-label="anchor" href="#arg-chains"></a></dt>
@@ -369,7 +393,12 @@ likelihood.</p></dd>
 
 
 <dt id="arg-thin">thin<a class="anchor" aria-label="anchor" href="#arg-thin"></a></dt>
-<dd><p>numeric. Thinning interval. Defaults to <code>1</code>.</p></dd>
+<dd><p>numeric. Thinning interval: one sample is retained every
+<code>thin</code> iterations. Defaults to <code>1</code>. <code>adapt</code>, <code>burnin</code> and <code>sample</code> count
+samples at this thinning, so a fit requests <code>(adapt + burnin + sample) * thin</code>
+iterations per chain before any automatic extensions of burn-in or sampling
+(without the adaptation iterations when no sampler adapts); see <code>thin</code> in
+<code><a href="https://fbartos.github.io/BayesTools/reference/JAGS_fit.html" class="external-link">BayesTools::JAGS_fit()</a></code> for the largest settings.</p></dd>
 
 
 <dt id="arg-parallel">parallel<a class="anchor" aria-label="anchor" href="#arg-parallel"></a></dt>
@@ -394,9 +423,8 @@ Defaults to <code>FALSE</code>.</p></dd>
 
 
 <dt id="arg-silent">silent<a class="anchor" aria-label="anchor" href="#arg-silent"></a></dt>
-<dd><p>logical. Whether to suppress output. Constructors with no
-explicit default use <code>RoBMA.get_option("silent")</code> when <code>silent</code> is omitted.
-Model-averaging wrappers default to <code>TRUE</code> unless explicitly changed.</p></dd>
+<dd><p>logical. Whether to suppress fitting progress and some
+diagnostic warnings. Defaults to <code>RoBMA.get_option("silent")</code>.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
@@ -478,27 +506,30 @@ model-averaged selection, PET, and PEESE publication-bias adjustments.</p>
     <div class="section level2">
     <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
-<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/utils/data.html" class="external-link">data</a></span><span class="op">(</span><span class="st">"dat.assink2016"</span>, package <span class="op">=</span> <span class="st">"metadat"</span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="va">V</span> <span class="op">&lt;-</span> <span class="fu">metafor</span><span class="fu">::</span><span class="fu"><a href="https://wviechtb.github.io/metafor/reference/vcalc.html" class="external-link">vcalc</a></span><span class="op">(</span></span></span>
-<span class="r-in"><span>  <span class="va">vi</span>,</span></span>
-<span class="r-in"><span>  cluster <span class="op">=</span> <span class="va">study</span>,</span></span>
-<span class="r-in"><span>  type <span class="op">=</span> <span class="va">deltype</span>,</span></span>
-<span class="r-in"><span>  obs <span class="op">=</span> <span class="va">esid</span>,</span></span>
-<span class="r-in"><span>  rho <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.7</span>, <span class="fl">0.5</span><span class="op">)</span>,</span></span>
-<span class="r-in"><span>  data <span class="op">=</span> <span class="va">dat.assink2016</span></span></span>
-<span class="r-in"><span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu">BMA.mv</span><span class="op">(</span></span></span>
-<span class="r-in"><span>  yi <span class="op">=</span> <span class="va">yi</span>,</span></span>
-<span class="r-in"><span>  V <span class="op">=</span> <span class="va">V</span>,</span></span>
-<span class="r-in"><span>  mods <span class="op">=</span> <span class="op">~</span> <span class="va">deltype</span>,</span></span>
-<span class="r-in"><span>  random <span class="op">=</span> <span class="op">~</span> <span class="fl">1</span> <span class="op">|</span> <span class="va">study</span> <span class="op">/</span> <span class="va">esid</span>,</span></span>
-<span class="r-in"><span>  data <span class="op">=</span> <span class="va">dat.assink2016</span>,</span></span>
-<span class="r-in"><span>  measure <span class="op">=</span> <span class="st">"SMD"</span>,</span></span>
-<span class="r-in"><span>  seed <span class="op">=</span> <span class="fl">1</span>,</span></span>
-<span class="r-in"><span>  silent <span class="op">=</span> <span class="cn">TRUE</span></span></span>
-<span class="r-in"><span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary</a></span><span class="op">(</span><span class="va">fit</span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="fu"><a href="summary_models.html">summary_models</a></span><span class="op">(</span><span class="va">fit</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/ns-load.html" class="external-link">requireNamespace</a></span><span class="op">(</span><span class="st">"metadat"</span>, quietly <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span> <span class="op">&amp;&amp;</span></span></span>
+<span class="r-in"><span>    <span class="fu"><a href="https://rdrr.io/r/base/ns-load.html" class="external-link">requireNamespace</a></span><span class="op">(</span><span class="st">"metafor"</span>, quietly <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span></span>
+<span class="r-in"><span>  <span class="fu"><a href="https://rdrr.io/r/utils/data.html" class="external-link">data</a></span><span class="op">(</span><span class="st">"dat.assink2016"</span>, package <span class="op">=</span> <span class="st">"metadat"</span><span class="op">)</span></span></span>
+<span class="r-in"><span>  <span class="va">V</span> <span class="op">&lt;-</span> <span class="fu">metafor</span><span class="fu">::</span><span class="fu"><a href="https://wviechtb.github.io/metafor/reference/vcalc.html" class="external-link">vcalc</a></span><span class="op">(</span></span></span>
+<span class="r-in"><span>    <span class="va">vi</span>,</span></span>
+<span class="r-in"><span>    cluster <span class="op">=</span> <span class="va">study</span>,</span></span>
+<span class="r-in"><span>    type <span class="op">=</span> <span class="va">deltype</span>,</span></span>
+<span class="r-in"><span>    obs <span class="op">=</span> <span class="va">esid</span>,</span></span>
+<span class="r-in"><span>    rho <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.7</span>, <span class="fl">0.5</span><span class="op">)</span>,</span></span>
+<span class="r-in"><span>    data <span class="op">=</span> <span class="va">dat.assink2016</span></span></span>
+<span class="r-in"><span>  <span class="op">)</span></span></span>
+<span class="r-in"><span>  <span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu">BMA.mv</span><span class="op">(</span></span></span>
+<span class="r-in"><span>    yi <span class="op">=</span> <span class="va">yi</span>,</span></span>
+<span class="r-in"><span>    V <span class="op">=</span> <span class="va">V</span>,</span></span>
+<span class="r-in"><span>    mods <span class="op">=</span> <span class="op">~</span> <span class="va">deltype</span>,</span></span>
+<span class="r-in"><span>    random <span class="op">=</span> <span class="op">~</span> <span class="fl">1</span> <span class="op">|</span> <span class="va">study</span> <span class="op">/</span> <span class="va">esid</span>,</span></span>
+<span class="r-in"><span>    data <span class="op">=</span> <span class="va">dat.assink2016</span>,</span></span>
+<span class="r-in"><span>    measure <span class="op">=</span> <span class="st">"SMD"</span>,</span></span>
+<span class="r-in"><span>    seed <span class="op">=</span> <span class="fl">1</span>,</span></span>
+<span class="r-in"><span>    silent <span class="op">=</span> <span class="cn">TRUE</span></span></span>
+<span class="r-in"><span>  <span class="op">)</span></span></span>
+<span class="r-in"><span>  <span class="fu"><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary</a></span><span class="op">(</span><span class="va">fit</span><span class="op">)</span></span></span>
+<span class="r-in"><span>  <span class="fu"><a href="summary_models.html">summary_models</a></span><span class="op">(</span><span class="va">fit</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="op">}</span></span></span>
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 </code></pre></div>

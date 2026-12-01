@@ -29,7 +29,7 @@ complete scale architecture."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">4.1.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">5.0.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -80,7 +80,7 @@ complete scale architecture."></head><body>
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Random-effect prior specification</h1>
-      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/v4.1.1/R/input-priors-documentation.R" class="external-link"><code>R/input-priors-documentation.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/master/R/input-priors-documentation.R" class="external-link"><code>R/input-priors-documentation.R</code></a></small>
       <div class="d-none name"><code>random_effect_prior_specification.Rd</code></div>
     </div>
 
@@ -247,8 +247,12 @@ components are <code>tau2_prop(...)</code>.</p></li>
 <code>scale = "mean_variance"</code>:
 $$\sigma_j = \sigma_{\mathrm{common}}\sqrt{K w_j}, \qquad
         K^{-1}\sum_j \sigma_j^2 = \sigma_{\mathrm{common}}^2.$$
-The public aggregate quantities are <code>tau_common</code> and <code>tau2_common</code>;
-components are <code>tau2_mult(...)</code> and <code>tau_mult(...)</code>.</p></li>
+The public aggregate quantities are <code>tau_common</code> and <code>tau2_common</code>.
+The component shares <code>tau2_prop(...)</code> are the weights \(w_j\)
+conditional on positive block variance. The variance and SD multipliers
+are <code>tau2_mult(...)</code> and <code>tau_mult(...)</code>. Random-intercept and slope
+summaries display shares by default; index-level SDs and independent
+factor-cell SDs display multipliers.</p></li>
 </ul><p>Without component-specific scale models, the base prior controls a shared
 total or average variance scale. Component-specific or partial <code>scale</code>
 models instead create independent roots for the targeted components; every

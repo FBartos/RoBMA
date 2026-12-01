@@ -13,6 +13,7 @@ bselmodel.mv(
   mods,
   scale,
   random,
+  bias_exempt,
   R = NULL,
   Rscale = "cor",
   data,
@@ -59,7 +60,9 @@ bselmodel.mv(
   a vector of effect sizes, or a formula with the effect size on the
   left-hand side and location moderators on the right-hand side (for
   example `yi ~ x1 + x2`). If a formula is supplied, `mods` must not be
-  specified.
+  specified. See
+  [data_input](https://fbartos.github.io/RoBMA/reference/data_input.md)
+  for the supported ranges of effects and sampling SEs.
 
 - V:
 
@@ -119,6 +122,17 @@ bselmodel.mv(
   heterogeneity term. Known sampling covariance `V` remains unchanged.
   Declare `random` before supplying heterogeneity priors or scale
   formulas.
+
+- bias_exempt:
+
+  an optional logical vector with one value per original outcome row. A
+  `TRUE` row stays in the analysis with zero PET/PEESE offset. Under
+  product selection, its weight is one. Under best-p-value selection,
+  only nonexempt outcomes compete to determine the publication's weight.
+  A fully exempt publication has weight one. An exempt outcome can still
+  be associated with selection through its correlation with a nonexempt
+  outcome. Omission is equivalent to all `FALSE`. The indicator must be
+  nonmissing on rows retained for analysis.
 
 - R:
 
@@ -195,11 +209,25 @@ bselmodel.mv(
 
   prior distribution for the moderators (\\\beta\\) parameters. A single
   prior applies to all terms; a named list can specify term-specific
-  priors. If omitted or `NULL`, default priors are used. This argument
-  can be specified only when `mods` is specified. A formula without an
-  intercept (`~ 0 + x`) fixes the location intercept at zero, so an
-  `intercept` entry of the list is accepted only as a point prior at
-  zero; any other `intercept` prior stops with an error of class
+  priors. A named
+  [`prior_regularized()`](https://fbartos.github.io/RoBMA/reference/prior_regularized.md)
+  group, such as
+  `list(shrinkage = prior_regularized("horseshoe", scale = global))`,
+  shares a positive prior `global` on the shrinkage scale across
+  otherwise unassigned slopes. Use `terms` to select slopes or give
+  separate groups to learn separate scales. Treatment and independent
+  contrasts shrink individual coefficients. Mean-difference and
+  orthonormal contrasts shrink the centered factor contrasts jointly.
+  For a factor main effect, the group uses
+  `set_contrast_factor_predictors` unless its `contrast` is specified.
+  Interaction terms use their factors' fitted codings. If a group
+  supplies only the interaction, its explicit contrast must match each
+  constituent fitted with contrasts. Omit `contrast` to inherit a mixed
+  design. Omitting `prior_mods` or setting it to `NULL` uses the default
+  priors. This argument requires `mods`. A formula without an intercept
+  (`~ 0 + x`) fixes the location intercept at zero, so an `intercept`
+  entry of the list is accepted only as a point prior at zero; any other
+  `intercept` prior stops with an error of class
   `RoBMA_prior_intercept_conflict` (also of class `RoBMA_prior_error`).
   A named `intercept` entry supplies the complete intercept prior.
   Explicit competing global effect declarations are refused when this
@@ -211,12 +239,14 @@ bselmodel.mv(
   prior distribution for the scale (\\\delta\\) parameters. A single
   prior applies to all terms; a named list can specify term-specific
   priors. If omitted or `NULL`, default priors are used. This argument
-  can be specified only when `scale` is specified. A named `intercept`
-  entry supplies the complete positive SD prior used by
-  `log(intercept)`. Global heterogeneity declarations remain meaningful
-  when they supply another random root or its model-inclusion weights;
-  declarations fully replaced without a consumer raise
-  `RoBMA_prior_intercept_conflict`.
+  can be specified only when `scale` is specified. Named
+  [`prior_regularized()`](https://fbartos.github.io/RoBMA/reference/prior_regularized.md)
+  groups apply to the log-scale slopes in the same way as in
+  `prior_mods`. A named `intercept` entry supplies the complete positive
+  SD prior used by `log(intercept)`. Global heterogeneity declarations
+  remain meaningful when they supply another random root or its
+  model-inclusion weights; declarations fully replaced without a
+  consumer raise `RoBMA_prior_intercept_conflict`.
 
 - prior_bias:
 
@@ -325,15 +355,30 @@ bselmodel.mv(
 
 - sample:
 
-  numeric. Number of MCMC samples to save. Defaults to `5000`.
+  numeric. Number of MCMC samples to save per chain; each chain runs
+  `sample * thin` sampling iterations. Defaults to `5000`.
 
 - burnin:
 
-  numeric. Number of burn-in iterations. Defaults to `2000`.
+  numeric. Length of burn-in in samples per chain at the thinning
+  `thin`, like `sample`: each chain runs `burnin * thin` burn-in
+  iterations. Defaults to `2000`. With at least two chains, the chains
+  are checked for agreement over the last `min(burnin_extend, burnin)`
+  samples of burn-in, taken every `thin` iterations (at least 100
+  samples), before sampling starts, and with `autofit` burn-in is
+  extended until they agree (see `burnin_max_Rhat` in
+  [`set_autofit_control()`](https://fbartos.github.io/RoBMA/reference/RoBMA_control.md)
+  for when the check runs). With `burnin` below 100 the check does not
+  run, and with `burnin` at most `burnin_extend` it checks the whole
+  burn-in. The fitted JAGS object (`object$fit$burnin`) reports the
+  burn-in that was run, in samples; the fitting settings
+  (`object$fit_control$burnin`) keep the requested value.
 
 - adapt:
 
-  numeric. Number of adaptation iterations. Defaults to `500`.
+  numeric. Length of the adaptation phase in samples per chain at the
+  thinning `thin`: where a sampler adapts, each chain runs
+  `adapt * thin` adaptation iterations. Defaults to `500`.
 
 - chains:
 
@@ -341,7 +386,14 @@ bselmodel.mv(
 
 - thin:
 
-  numeric. Thinning interval. Defaults to `1`.
+  numeric. Thinning interval: one sample is retained every `thin`
+  iterations. Defaults to `1`. `adapt`, `burnin` and `sample` count
+  samples at this thinning, so a fit requests
+  `(adapt + burnin + sample) * thin` iterations per chain before any
+  automatic extensions of burn-in or sampling (without the adaptation
+  iterations when no sampler adapts); see `thin` in
+  [`BayesTools::JAGS_fit()`](https://fbartos.github.io/BayesTools/reference/JAGS_fit.html)
+  for the largest settings.
 
 - parallel:
 
@@ -370,9 +422,8 @@ bselmodel.mv(
 
 - silent:
 
-  logical. Whether to suppress output. Constructors with no explicit
-  default use `RoBMA.get_option("silent")` when `silent` is omitted.
-  Model-averaging wrappers default to `TRUE` unless explicitly changed.
+  logical. Whether to suppress fitting progress and some diagnostic
+  warnings. Defaults to `RoBMA.get_option("silent")`.
 
 - ...:
 
@@ -540,10 +591,13 @@ instead return conditional means. Response prediction at estimate depth
 describes a new reporting event around fitted truth, with new sampling
 error. Prediction's `conditioning_depth` is a separate choice from the
 selection-model source settings. Cluster depth is available only for the
-specialized `cluster` interface. Known-covariance latent and response
-predictions with `newdata` require `V_new` and, for `"best"`, the
-resolved publication-group reference; cross-covariance with fitted
-outcomes and non-marginal `newdata` are unavailable. See
+specialized `cluster` interface. With `newdata`, known-covariance
+response predictions and latent predictions with `bias_adjusted = FALSE`
+require `V_new`; predictions that use the selection process
+(`bias_adjusted = FALSE`) also need, for `"best"`, the resolved
+publication-group reference. The default bias-adjusted latent prediction
+takes neither. Cross-covariance with fitted outcomes and non-marginal
+`newdata` are unavailable. See
 [`predict.brma()`](https://fbartos.github.io/RoBMA/reference/predict.brma.md)
 for prediction targets and labels.
 

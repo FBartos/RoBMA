@@ -17,7 +17,7 @@ component names where needed. Data-frame exports use the same layout."></head><b
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">4.1.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">5.0.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -68,7 +68,7 @@ component names where needed. Data-frame exports use the same layout."></head><b
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Summarize brma Object</h1>
-      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/v4.1.1/R/summary.R" class="external-link"><code>R/summary.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/master/R/summary.R" class="external-link"><code>R/summary.R</code></a></small>
       <div class="d-none name"><code>summary.brma.Rd</code></div>
     </div>
 
@@ -188,9 +188,10 @@ Multivariate scale rows identify their targeted random-effect heterogeneity
 (<code>tau_common</code>). The baseline
 corresponds to zero non-intercept design columns under the fitted contrasts
 and the requested predictor standardization.
-The random table reports the quantities aligned with prior specification;
-use <code><a href="summary_heterogeneity.html">summary_heterogeneity()</a></code> for aggregate variances and the complete family
-of deterministic allocation transforms.
+The random table reports variance shares for intercept/slope allocations
+and variance multipliers for index-level or independent factor-cell SDs.
+Use <code><a href="summary_heterogeneity.html">summary_heterogeneity()</a></code> for aggregate variances, component SDs and
+variances, and the corresponding detailed allocation table.
 This reporting rule is the same for <code><a href="brma.mv.html">brma.mv()</a></code> and <code><a href="BMA.mv.html">BMA.mv()</a></code>: component
 <code>tau</code> values derived from a variance allocation appear only in
 <code><a href="summary_heterogeneity.html">summary_heterogeneity()</a></code>.

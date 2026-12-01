@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">4.1.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">5.0.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -58,9 +58,96 @@
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Changelog</h1>
-      <small>Source: <a href="https://github.com/FBartos/RoBMA/blob/v4.1.1/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
+      <small>Source: <a href="https://github.com/FBartos/RoBMA/blob/master/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="5.0.0" id="version-500">version 5.0.0<a class="anchor" aria-label="anchor" href="#version-500"></a></h2><p class="text-muted">CRAN release: 2026-11-30</p>
+<div class="section level3">
+<h3 id="breaking-changes-5-0-0">Breaking changes<a class="anchor" aria-label="anchor" href="#breaking-changes-5-0-0"></a></h3>
+<ul><li>RoBMA requires JAGS 5.0.0 or later and fits models through the direct rjags backend in BayesTools. Thanks to <a href="https://github.com/FBartos/RoBMA/pull/80" class="external-link">Martyn Plummer</a> for the original JAGS 5 C++ API patch and to <a href="https://github.com/FBartos/RoBMA/pull/119" class="external-link">Matt Denwood</a> for the rjags compiler-flag and module-loading patch. Both contributions were incorporated into the JAGS 5 migration.</li>
+<li>The JAGS module reports an error when asked to simulate from an observed-only likelihood</li>
+<li>Gaussian models check retained effects and sampling uncertainties against measure-specific limits, including both <code>vi</code> and <code>sei</code> when supplied</li>
+<li>
+<code><a href="../reference/hypothesis.html">hypothesis()</a></code> replaces <code>columns</code> with <code>include_densities</code>, <code>include_probabilities</code>, and <code>include_method</code>; the <code>prior</code> and <code>posterior</code> columns are replaced by point densities and region probabilities, and table labels keep the notation of the hypothesis, with a constant on the right of a single relation</li>
+<li>hypotheses passed to <code><a href="../reference/hypothesis.html">hypothesis()</a></code> cannot contain <code>#</code> comments</li>
+<li>fits saved with RoBMA 4.1.1 and BayesTools 0.4.0 require refitting before using catalogue-based summaries or extending the fit</li>
+<li>
+<code><a href="../reference/RoBMA_control.html">set_autofit_control()</a></code> drops <code>allow_not_assessable</code>; <code><a href="../reference/RoBMA_control.html">set_convergence_checks()</a></code> keeps it; <code><a href="https://rdrr.io/r/stats/update.html" class="external-link">update()</a></code> and the fitting functions refuse unnamed, repeated and unknown elements of <code>autofit_control</code> and <code>convergence_checks</code>
+</li>
+<li>
+<code>adapt</code> and <code>burnin</code> are counted at the fit’s thinning like <code>sample</code>, so fits with <code>thin</code> above 1 run <code>thin</code> times as many warm-up iterations and their draws can differ from earlier versions</li>
+<li>
+<code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> adjusts for publication bias by default (<code>bias_adjusted = TRUE</code>); pass <code>bias_adjusted = FALSE</code> for the previous predictions</li>
+<li>
+<code><a href="../reference/RoBMA.html">RoBMA()</a></code>, <code><a href="../reference/bPET.html">bPET()</a></code>, <code><a href="../reference/bPEESE.html">bPEESE()</a></code> and <code><a href="../reference/bselmodel.html">bselmodel()</a></code> take the new <code>bias_exempt</code> as their 9th argument (formerly <code>data</code>) and their <code>.mv</code> forms as their 7th (formerly <code>R</code>), so the later arguments must be named, and the abbreviation <code>b</code> no longer matches <code>burnin</code>
+</li>
+</ul></div>
+<div class="section level3">
+<h3 id="features-5-0-0">Features<a class="anchor" aria-label="anchor" href="#features-5-0-0"></a></h3>
+<ul><li>Random-intercept and slope allocations report <code>tau2_prop</code> for positive block variance; level-specific SD allocations report multipliers</li>
+<li>
+<code><a href="../reference/print_prior.html">print_prior()</a></code> accepts <code>standardized_coefficients</code> for selecting the predictor scale of coefficient and random-effect priors</li>
+<li>
+<code><a href="../reference/plot_models.html">plot_models()</a></code> displays posterior probabilities of individual models with independent displays for predictors and model components</li>
+<li>
+<code><a href="../reference/summary_models.html">summary_models()</a></code> includes model weights for ordered factor total gates and heterogeneity allocation mixtures</li>
+<li>
+<code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> and <code><a href="https://rdrr.io/r/graphics/lines.html" class="external-link">lines()</a></code> select factor posterior levels by name, and <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> can draw each selected level separately</li>
+<li>
+<code><a href="../reference/hypothesis.html">hypothesis()</a></code> supports interval and unconstrained comparisons and can report prior and posterior densities, region probabilities, and the Bayes factor method</li>
+<li>moderator and scale regressions accept ridge, lasso, and horseshoe priors through <code><a href="../reference/prior_regularized.html">prior_regularized()</a></code>, with joint shrinkage for centered factors</li>
+<li>
+<code><a href="../reference/plot_diagnostic.html">plot_diagnostic()</a></code> and <code><a href="../reference/plot_diagnostic.html">plot_diagnostic_trace()</a></code> gain <code>statistic</code> and <code>batch_size</code> to trace batched inclusion probabilities, mixture-component probabilities, and switching rates</li>
+<li>
+<code>bias_exempt</code> lets individual outcomes bypass publication-bias adjustment in selection, PET, PEESE, and model-averaged fits</li>
+<li>
+<code><a href="https://rdrr.io/r/stats/update.html" class="external-link">update()</a></code> gains <code>adapt</code> to set the adaptation of one extension</li>
+<li>
+<code><a href="../reference/RoBMA_control.html">set_autofit_control()</a></code> gains <code>burnin_max_Rhat</code>, <code>burnin_extend</code> and <code>burnin_max_extend</code> for the check that the chains agree at the end of burn-in</li>
+<li>Eligible independent selection and one-moderator Gaussian ensembles use joint updates by default, with automatic Gaussian updates limited to 800 estimates. <code>sampler.joint = "bias"</code> also supports additive selection meta-regressions.</li>
+<li>
+<code>sampler.nested.weights</code> shares weights of nested selection models (on by default) and <code>sampler.probabilities</code> records conditional indicator probabilities</li>
+</ul></div>
+<div class="section level3">
+<h3 id="changes-5-0-0">Changes<a class="anchor" aria-label="anchor" href="#changes-5-0-0"></a></h3>
+<ul><li>model-averaging fits follow the package-wide <code>silent</code> option and show JAGS progress by default</li>
+<li>
+<code><a href="../reference/log_lik.html">log_lik()</a></code>, <code><a href="../reference/add_loo.brma.html">add_loo()</a></code> and <code><a href="../reference/add_waic.brma.html">add_waic()</a></code> of binomial GLMMs stop with an explanation when the base-rate quadrature grid cannot represent an extreme beta base-rate prior</li>
+<li>selection models with heterogeneity and model-averaged fits with publication-bias mixtures use faster samplers; draws differ from earlier versions (options <code>sampler.gates</code>, <code>sampler.blocks</code>)</li>
+<li>model-averaged fits with multilevel or clustered estimates, and fits with moderator inclusion indicators, update their location terms, publication-bias indicator and heterogeneity with the location block sampler; draws differ from earlier versions (option <code>sampler.joint</code>)</li>
+<li>the corrected selection samplers and the location block sampler stop the fit with a classed error and an explanation when, at a chain’s state, estimates lie too far from the values the model gives them for the likelihood to be computed accurately</li>
+<li>selection models with dependent estimates, model-averaged fits included, use the coarse-corrected selection sampler by default, also for their jointly sampled parameter blocks; draws differ from earlier versions</li>
+<li>
+<code>selection.sampler</code> takes <code>"slice.coarse"</code>, <code>"slice"</code> (without the coarse-corrected sampler) and <code>"jags.default"</code> (the samplers of RoBMA 4.1.1); <code>"coarse_corrected"</code> and <code>"default"</code> are deprecated</li>
+<li>the corrected selection sampler switches to exact updates when its acceptance over at least 50 proposals during adaptation is low, and a fit warns when acceptance is low over at least 1,000 proposals (option <code>selection.coarse_min_acceptance</code>, see <code><a href="../reference/selection_sampler_info.html">?selection_sampler_info</a></code>)</li>
+<li>
+<code>selection_sampler_info(fit = )</code> reports a fit’s acceptance rates and how many of its samplers fell back</li>
+<li>
+<code><a href="../reference/RoBMA_control.html">set_autofit_control()</a></code> defaults to <code>sample_extend = "auto"</code>, which sizes each extension from the convergence diagnostics; <code>update(sample_extend = "auto")</code> sizes a manual extension the same way</li>
+<li>automatic fitting stops once every diagnostic that can be assessed meets its criterion instead of extending until <code>max_time</code> or <code>max_extend</code> for parameters whose diagnostics cannot be assessed</li>
+</ul></div>
+<div class="section level3">
+<h3 id="fixes-5-0-0">Fixes<a class="anchor" aria-label="anchor" href="#fixes-5-0-0"></a></h3>
+<ul><li>Random-effect prior plots and hypothesis tests use the requested predictor scale throughout</li>
+<li>Original-scale prior plots and printouts use the same factor-level effects as posterior overlays</li>
+<li>Random-effect trace diagnostics recognize mixture indicators on ordered SD totals</li>
+<li>JASP fits retain the requested draws per chain and report selection sampler acceptance across the full sampling run</li>
+<li>GLMM log likelihoods, LOO and WAIC resolve sparse count cells more accurately with gamma, lognormal and inverse-gamma nuisance priors</li>
+<li>dense three-outcome product selection models can recover a rejected normalizer using a bounded one-factor integral when the supplied covariance admits it</li>
+<li>GVIF handles large coefficient matrices, uses the estimated design for fixed-zero intercepts and reports infinite inflation for terms with demonstrated exact overlap</li>
+<li>radial and Q-Q plots retain near-100% bands and identify unrepresentable display ranges</li>
+<li>selected-normal predictive moments retain rare selection bins whose Gaussian probabilities underflow, including hard selection in a far tail</li>
+<li>predictive moments and residuals remain available when large finite selection weights overflow the unnormalized moment sums</li>
+<li>selected-normal log tails and LOO-PIT residuals preserve positive probability immediately inside a selection cutoff</li>
+<li>sampling-conditioned selection likelihoods report when a positive integrated SD cannot resolve a selection cutoff</li>
+<li>multivariate selection likelihoods, leave-one-out scores, and z-plot densities use the correct selection weights at exact cutoffs; recompute LOO estimates stored with such fits (<code><a href="../reference/add_loo.brma.html">add_loo()</a></code>)</li>
+<li>extensions by <code><a href="https://rdrr.io/r/stats/update.html" class="external-link">update()</a></code> and parallel automatic fitting adapt for the fit’s <code>adapt</code> instead of 1000 iterations</li>
+<li>the effective sample size of qCMDE densities no longer reflects rounding noise in constant contributions</li>
+<li>selection models with many estimates on one random effect are no longer refused or slow on Apple silicon</li>
+<li>the likelihood of clustered estimates is the same on builds that fuse multiply-adds (such as GCC on Ubuntu 26.04) as elsewhere</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="4.1.1" id="version-411">version 4.1.1<a class="anchor" aria-label="anchor" href="#version-411"></a></h2><p class="text-muted">CRAN release: 2026-11-08</p>
 <div class="section level3">
@@ -225,7 +312,7 @@
 <ul><li>rewrites the package around the unified <code>brma</code> class hierarchy. Single-model fits now use <code><a href="../reference/brma.html">brma()</a></code>, <code><a href="../reference/brma.glmm.html">brma.glmm()</a></code>, <code><a href="../reference/bselmodel.html">bselmodel()</a></code>, <code><a href="../reference/bPET.html">bPET()</a></code>, and <code><a href="../reference/bPEESE.html">bPEESE()</a></code>; model-averaged fits use <code><a href="../reference/BMA.html">BMA()</a></code>, <code><a href="../reference/BMA.glmm.html">BMA.glmm()</a></code>, and <code><a href="../reference/RoBMA.html">RoBMA()</a></code>.</li>
 <li>removes the legacy <code>RoBMA.reg()</code>, <code>NoBMA()</code>, <code>NoBMA.reg()</code>, <code>BiBMA()</code>, and <code>BiBMA.reg()</code> constructors. Use <code>mods</code>, <code>scale</code>, and <code>cluster</code> in the new constructors, <code><a href="../reference/BMA.html">BMA()</a></code> for no-bias normal-likelihood model averaging, and <code><a href="../reference/BMA.glmm.html">BMA.glmm()</a></code> for GLMM model averaging.</li>
 <li>replaces old input aliases such as <code>d</code>, <code>r</code>, <code>logOR</code>, <code>OR</code>, <code>z</code>, <code>y</code>, <code>se</code>, <code>v</code>, <code>n</code>, <code>study_names</code>, <code>study_ids</code>, <code>weight</code>, and <code>transformation</code> with <code>yi</code>, <code>vi</code>/<code>sei</code>, <code>ni</code>, <code>slab</code>, <code>cluster</code>, <code>weights</code>, <code>measure</code>, <code>output_measure</code>, and <code>transform</code>.</li>
-<li>removes legacy helper APIs including <code>combine_data()</code>, <code>check_setup()</code>, <code>extract_posterior()</code>, <code>marginal_summary()</code>, <code>marginal_plot()</code>, <code>plot_models()</code>, <code>adjusted_effect()</code>, <code>as_zcurve()</code>, and the old z-curve plotting methods.</li>
+<li>removes legacy helper APIs including <code>combine_data()</code>, <code>check_setup()</code>, <code>extract_posterior()</code>, <code>marginal_summary()</code>, <code>marginal_plot()</code>, <code><a href="../reference/plot_models.html">plot_models()</a></code>, <code>adjusted_effect()</code>, <code>as_zcurve()</code>, and the old z-curve plotting methods.</li>
 <li>normal-likelihood fitting functions now require an explicit <code>measure</code> for fitted models. Use <code>measure = "GEN"</code> for generic effect sizes without a known unit-information scale.</li>
 <li>
 <code><a href="https://rdrr.io/r/stats/update.html" class="external-link">update()</a></code> for <code>brma</code> objects now focuses on extending MCMC samples, updating labels, and refreshing cached quantities, not changing model structure.</li>
@@ -557,7 +644,7 @@
 <div class="section level3">
 <h3 id="features-2-1">Features<a class="anchor" aria-label="anchor" href="#features-2-1"></a></h3>
 <ul><li>adding <code><a href="../reference/interpret.html">interpret()</a></code> function (issue <a href="https://github.com/FBartos/RoBMA/issues/11" class="external-link">#11</a>)</li>
-<li>adding effect size transformation via <code>output_scale</code> argument to <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> and <code>plot_models()</code> functions</li>
+<li>adding effect size transformation via <code>output_scale</code> argument to <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> and <code><a href="../reference/plot_models.html">plot_models()</a></code> functions</li>
 <li>better handling of effect size transformations and scaling - BayesTools style back-end functions with Jacobian transformations</li>
 </ul></div>
 </div>
@@ -577,7 +664,7 @@
 <li>better and improved automatic fitting procedure now enabled by default (can be turned of with <code>autofit = FALSE</code>)</li>
 <li>prior distributions can be specified on the different scale than the supplied effect sizes (the package fits the model on Fisher’s z scale and back transforms the results back to the scale that was used for prior distributions specification, Cohen’s d by default, but both of them can be overwritten with the <code>prior_scale</code> and <code>transformation</code> arguments),</li>
 <li>new prior distributions, e.g., beta or fixed weight functions,</li>
-<li>estimates from individual models are now plotted with the <code>plot_models()</code> function and the forest plot can be obtained with the <code><a href="https://wviechtb.github.io/metafor/reference/forest.html" class="external-link">forest()</a></code> function,</li>
+<li>estimates from individual models are now plotted with the <code><a href="../reference/plot_models.html">plot_models()</a></code> function and the forest plot can be obtained with the <code><a href="https://wviechtb.github.io/metafor/reference/forest.html" class="external-link">forest()</a></code> function,</li>
 <li>the posterior distribution plots for the individual weights are no able supported, however, the weightfunction and the PET-PEESE publication bias adjustments can be visualized with the <code>plot.RoBMA()</code> function and <code>parameter = "weightfunction"</code> and <code>parameter = "PET-PEESE"</code>.</li>
 </ul></div>
 </div>

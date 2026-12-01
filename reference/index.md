@@ -70,6 +70,8 @@
   : Empty Prior
 - [`prior_factor()`](https://fbartos.github.io/RoBMA/reference/prior_factor.md)
   : Factor Prior
+- [`prior_regularized()`](https://fbartos.github.io/RoBMA/reference/prior_regularized.md)
+  : Regularized Regression Priors
 - [`prior_ordered()`](https://fbartos.github.io/RoBMA/reference/prior_ordered.md)
   : Ordered Factor Prior
 - [`prior_informed()`](https://fbartos.github.io/RoBMA/reference/prior_informed.md)
@@ -260,6 +262,8 @@
 - [`plot(`*`<brma>`*`)`](https://fbartos.github.io/RoBMA/reference/plot.brma.md)
   [`lines(`*`<brma>`*`)`](https://fbartos.github.io/RoBMA/reference/plot.brma.md)
   : Plots brma Object
+- [`plot_models()`](https://fbartos.github.io/RoBMA/reference/plot_models.md)
+  : Plot posterior model probabilities
 - [`forest(`*`<brma>`*`)`](https://fbartos.github.io/RoBMA/reference/forest.md)
   [`forest(`*`<metafor_forest.brma>`*`)`](https://fbartos.github.io/RoBMA/reference/forest.md)
   : Forest Plot for brma Objects Using metafor

@@ -15,7 +15,7 @@ rich set of diagnostics and summary functions."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">4.1.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">5.0.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -66,7 +66,7 @@ rich set of diagnostics and summary functions."></head><body>
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Convert brma Objects to posterior Draws Formats</h1>
-      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/v4.1.1/R/as_draws.R" class="external-link"><code>R/as_draws.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/master/R/as_draws.R" class="external-link"><code>R/as_draws.R</code></a></small>
       <div class="d-none name"><code>as_draws.brma.Rd</code></div>
     </div>
 
@@ -191,6 +191,17 @@ them. Semantic random-effect indicators remain available as described below.
 Formula-random coordinates are replaced by their semantic
 RoBMA quantities using the same names as summaries, plots, and hypotheses,
 such as <code>tau_total</code>, <code>tau_common</code>, <code>rho(...)</code>, and <code>tau2_prop(...)</code>.
+In a random-intercept and slope allocation, <code>tau2_prop(j)</code> is the share
+of fitted coefficient variance when the block has positive variance,
+with <code>NA</code> in zero-variance draws. Use <code>include_auxiliary = TRUE</code> to
+also return the unconditional allocation multipliers <code>tau2_mult(j)</code>
+and <code>tau_mult(j)</code>. For level-specific SDs (e.g. HAR time points, HCS
+outcomes or independent factor levels in a US or DIAG block), the default
+export contains the variance multipliers. The auxiliary export also
+includes their SD multipliers and positive-variance shares.
+A <code><a href="https://fbartos.github.io/BayesTools/reference/JAGS_draw_geometry.html" class="external-link">BayesTools::JAGS_with_draws()</a></code> replay can omit optional monitors of a
+declared strictly positive SD source. Its shares remain available and any
+supplied source draws must satisfy the positivity declaration.
 A <code>rho(...)</code> column can contain <code>NA</code> draws: an original-scale correlation
 is undefined in draws where one of its standard deviations is zero, e.g.
 where an inclusion gate or a point prior sets it to zero. Summaries
@@ -235,8 +246,9 @@ and <code>BayesTools_refit_required</code>.
 Structural point-prior coordinates are returned as exact constant columns,
 with chain timing taken from the fitted draw geometry. Private backend
 anchors are never exposed. Use <code>include_auxiliary = TRUE</code> to skip RoBMA
-auxiliary filtering; added backend variables retain their coordinate names,
-while public random-effect parameters retain their RoBMA names.
+auxiliary filtering. Monitored random-effect latent draws are returned under
+their fitted coordinate names when present in the supplied chains.
+Public random-effect parameters retain their RoBMA names.
 <code>brma_samples</code> objects have
 separate methods documented at <code><a href="as_draws.brma_samples.html">as_draws.brma_samples</a></code>.</p>
     </div>

@@ -46,7 +46,7 @@ BMA.mv(
   autofit_control = set_autofit_control(),
   convergence_checks = set_convergence_checks(),
   seed = NULL,
-  silent = TRUE,
+  silent,
   ...,
   vi = NULL,
   sei = NULL
@@ -60,7 +60,9 @@ BMA.mv(
   a vector of effect sizes, or a formula with the effect size on the
   left-hand side and location moderators on the right-hand side (for
   example `yi ~ x1 + x2`). If a formula is supplied, `mods` must not be
-  specified.
+  specified. See
+  [data_input](https://fbartos.github.io/RoBMA/reference/data_input.md)
+  for the supported ranges of effects and sampling SEs.
 
 - V:
 
@@ -195,7 +197,17 @@ BMA.mv(
   the global effect mixture. Specify it in one place: null-list
   intercepts and explicit global effect declarations left without a
   consumer are refused. Ordinary term entries replace only their
-  alternative component.
+  alternative component. A named
+  [`prior_regularized()`](https://fbartos.github.io/RoBMA/reference/prior_regularized.md)
+  group shares its shrinkage scale across the selected moderator
+  alternatives. The terms keep their individual null components and
+  inclusion weights. The default mean-difference coding regularizes the
+  factor's centered contrasts jointly and uses one inclusion indicator
+  for the entire term. Set the group's `contrast` to choose the coding
+  of a factor main effect. Interactions use their factors' fitted
+  codings. If the group supplies only the interaction, an explicit
+  contrast must match each constituent fitted with contrasts. Omit
+  `contrast` to inherit a mixed design.
 
 - prior_scale:
 
@@ -207,7 +219,9 @@ BMA.mv(
   `log(intercept)`. Global heterogeneity declarations remain meaningful
   when they supply another random root or its inclusion weights;
   declarations replaced without a consumer are refused. Null-list
-  intercept declarations are unavailable.
+  intercept declarations are unavailable. Use a named
+  [`prior_regularized()`](https://fbartos.github.io/RoBMA/reference/prior_regularized.md)
+  group to shrink selected log-scale slopes.
 
 - prior_effect_null:
 
@@ -301,15 +315,30 @@ BMA.mv(
 
 - sample:
 
-  numeric. Number of MCMC samples to save. Defaults to `5000`.
+  numeric. Number of MCMC samples to save per chain; each chain runs
+  `sample * thin` sampling iterations. Defaults to `5000`.
 
 - burnin:
 
-  numeric. Number of burn-in iterations. Defaults to `2000`.
+  numeric. Length of burn-in in samples per chain at the thinning
+  `thin`, like `sample`: each chain runs `burnin * thin` burn-in
+  iterations. Defaults to `2000`. With at least two chains, the chains
+  are checked for agreement over the last `min(burnin_extend, burnin)`
+  samples of burn-in, taken every `thin` iterations (at least 100
+  samples), before sampling starts, and with `autofit` burn-in is
+  extended until they agree (see `burnin_max_Rhat` in
+  [`set_autofit_control()`](https://fbartos.github.io/RoBMA/reference/RoBMA_control.md)
+  for when the check runs). With `burnin` below 100 the check does not
+  run, and with `burnin` at most `burnin_extend` it checks the whole
+  burn-in. The fitted JAGS object (`object$fit$burnin`) reports the
+  burn-in that was run, in samples; the fitting settings
+  (`object$fit_control$burnin`) keep the requested value.
 
 - adapt:
 
-  numeric. Number of adaptation iterations. Defaults to `500`.
+  numeric. Length of the adaptation phase in samples per chain at the
+  thinning `thin`: where a sampler adapts, each chain runs
+  `adapt * thin` adaptation iterations. Defaults to `500`.
 
 - chains:
 
@@ -317,7 +346,14 @@ BMA.mv(
 
 - thin:
 
-  numeric. Thinning interval. Defaults to `1`.
+  numeric. Thinning interval: one sample is retained every `thin`
+  iterations. Defaults to `1`. `adapt`, `burnin` and `sample` count
+  samples at this thinning, so a fit requests
+  `(adapt + burnin + sample) * thin` iterations per chain before any
+  automatic extensions of burn-in or sampling (without the adaptation
+  iterations when no sampler adapts); see `thin` in
+  [`BayesTools::JAGS_fit()`](https://fbartos.github.io/BayesTools/reference/JAGS_fit.html)
+  for the largest settings.
 
 - parallel:
 
@@ -346,9 +382,8 @@ BMA.mv(
 
 - silent:
 
-  logical. Whether to suppress output. Constructors with no explicit
-  default use `RoBMA.get_option("silent")` when `silent` is omitted.
-  Model-averaging wrappers default to `TRUE` unless explicitly changed.
+  logical. Whether to suppress fitting progress and some diagnostic
+  warnings. Defaults to `RoBMA.get_option("silent")`.
 
 - ...:
 
@@ -449,26 +484,29 @@ adjustments.
 
 ``` r
 if (FALSE) { # \dontrun{
-data("dat.assink2016", package = "metadat")
-V <- metafor::vcalc(
-  vi,
-  cluster = study,
-  type = deltype,
-  obs = esid,
-  rho = c(0.7, 0.5),
-  data = dat.assink2016
-)
-fit <- BMA.mv(
-  yi = yi,
-  V = V,
-  mods = ~ deltype,
-  random = ~ 1 | study / esid,
-  data = dat.assink2016,
-  measure = "SMD",
-  seed = 1,
-  silent = TRUE
-)
-summary(fit)
-summary_models(fit)
+if (requireNamespace("metadat", quietly = TRUE) &&
+    requireNamespace("metafor", quietly = TRUE)) {
+  data("dat.assink2016", package = "metadat")
+  V <- metafor::vcalc(
+    vi,
+    cluster = study,
+    type = deltype,
+    obs = esid,
+    rho = c(0.7, 0.5),
+    data = dat.assink2016
+  )
+  fit <- BMA.mv(
+    yi = yi,
+    V = V,
+    mods = ~ deltype,
+    random = ~ 1 | study / esid,
+    data = dat.assink2016,
+    measure = "SMD",
+    seed = 1,
+    silent = TRUE
+  )
+  summary(fit)
+  summary_models(fit)
+}
 } # }
 ```

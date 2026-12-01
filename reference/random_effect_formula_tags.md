@@ -174,7 +174,9 @@ explicitly named one-entry lists and multi-component models retain it.
 Public correlations are named `rho`. Automatic total-variance
 allocations expose `tau_total`, `tau2_total`, and `tau2_prop(...)`.
 Mean-variance allocations within heterogeneous blocks expose
-`tau_common`, `tau2_common`, `tau2_mult(...)`, and `tau_mult(...)`.
+`tau_common`, `tau2_common`, and `tau2_prop(...)`. Level-specific SD
+allocations display the multipliers `tau2_mult(...)` and
+`tau_mult(...)`, which remain available as explicit selectors.
 BayesTools' general names and compact covariance-construction
 coordinates remain internal to RoBMA. These meta-analytic names are the
 supported selectors for summaries, plotting, density estimation, and

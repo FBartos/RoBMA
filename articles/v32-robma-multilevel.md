@@ -97,8 +97,9 @@ fit <- RoBMA(
 )
 ```
 
-*Note: This model takes 10-15 minutes with parallel processing enabled.
-Without parallel processing, expect over an hour.*
+*Note: This model takes a few minutes with parallel processing enabled.
+Without parallel processing, the chains run one after another and the
+fit takes correspondingly longer.*
 
 ## Interpreting the Results
 
@@ -113,26 +114,26 @@ summary(fit)
 #> 
 #> Component Inclusion
 #>                  Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
-#> Effect                 0.500       0.652        1.872                8.043
+#> Effect                 0.500       0.623        1.656                8.286
 #> Heterogeneity          0.500       1.000   >59999.000                   NA
 #> Publication Bias       0.500       1.000   >59999.000                   NA
 #> 
 #> Estimates
 #>      Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-#> mu  0.077 0.066 0.000 0.088 0.191     0.00240          0.036  755 1.003
-#> tau 0.390 0.034 0.325 0.389 0.459     0.00069          0.020 2558 1.001
-#> rho 0.494 0.079 0.333 0.497 0.642     0.00107          0.014 5447 1.001
+#> mu  0.074 0.066 0.000 0.082 0.190     0.00241          0.036  759 1.001
+#> tau 0.391 0.034 0.327 0.390 0.460     0.00063          0.019 2981 1.001
+#> rho 0.492 0.080 0.328 0.494 0.640     0.00107          0.013 5519 1.000
 #> 
 #> Publication Bias
-#>                    Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-#> omega[0,0.025]    1.000 0.000 1.000 1.000 1.000          NA             NA   NA    NA
-#> omega[0.025,0.05] 0.996 0.016 0.944 1.000 1.000     0.00047          0.029 1259 1.002
-#> omega[0.05,0.5]   0.942 0.050 0.814 0.955 0.998     0.00054          0.011 8929 1.000
-#> omega[0.5,0.95]   0.216 0.060 0.126 0.208 0.349     0.00142          0.024 1771 1.003
-#> omega[0.95,0.975] 0.216 0.060 0.126 0.208 0.349     0.00142          0.024 1771 1.003
-#> omega[0.975,1]    0.216 0.060 0.126 0.208 0.349     0.00142          0.024 1771 1.003
-#> PET               0.000 0.000 0.000 0.000 0.000     0.00000             NA    0    NA
-#> PEESE             0.000 0.030 0.000 0.000 0.000     0.00042          0.014 1731 1.291
+#>                    Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
+#> omega[0,0.025]    1.000 0.000 1.000 1.000 1.000          NA             NA    NA    NA
+#> omega[0.025,0.05] 0.996 0.016 0.946 1.000 1.000     0.00006          0.004 61524 1.000
+#> omega[0.05,0.5]   0.942 0.050 0.815 0.955 0.998     0.00033          0.007 24268 1.000
+#> omega[0.5,0.95]   0.213 0.058 0.124 0.205 0.345     0.00142          0.024  1683 1.000
+#> omega[0.95,0.975] 0.213 0.058 0.124 0.205 0.345     0.00142          0.024  1683 1.000
+#> omega[0.975,1]    0.213 0.058 0.124 0.205 0.345     0.00142          0.024  1683 1.000
+#> PET               0.000 0.000 0.000 0.000 0.000     0.00000             NA     0    NA
+#> PEESE             0.000 0.000 0.000 0.000 0.000     0.00000             NA     0    NA
 #> P-value intervals for publication bias weights omega correspond to one-sided p-values.
 ```
 
@@ -144,7 +145,7 @@ probability, posterior probability after observing the data, and the
 inclusion Bayes factor comparing models with versus without that
 component.
 
-In our example, the inclusion BF for the effect is 1.54, indicating
+In our example, the inclusion BF for the effect is 1.66, indicating
 undecided evidence for an effect. The inclusion BFs for heterogeneity
 and publication bias are reported as larger than 59,999, indicating
 extreme evidence for both components.
@@ -161,10 +162,10 @@ clusters, `rho = 1` means all heterogeneity is between clusters, and
 `rho = 0.5` means equal split. The remaining parameters summarize the
 weight function and PET/PEESE regression for publication bias.
 
-In our example, we find a small effect size (*d* = 0.072, 95% CI
-\[0.000, 0.189\]), substantial heterogeneity (τ = 0.391, 95% CI \[0.327,
+In our example, we find a small effect size (*d* = 0.074, 95% CI
+\[0.000, 0.190\]), substantial heterogeneity (τ = 0.391, 95% CI \[0.327,
 0.460\]), and nearly balanced heterogeneity allocation (ρ = 0.492, 95%
-CI \[0.330, 0.638\]). The large heterogeneity combined with the small
+CI \[0.328, 0.640\]). The large heterogeneity combined with the small
 pooled effect suggests substantial variation in true effects. This
 distribution of true effect sizes can be summarized with the
 [`summary_heterogeneity()`](https://fbartos.github.io/RoBMA/reference/summary_heterogeneity.md)
@@ -178,22 +179,22 @@ summary_heterogeneity(fit)
 #> 
 #> Heterogeneity Estimates:
 #>                  Mean Median  0.025  0.975
-#> tau             0.390  0.389  0.325  0.459
-#> rho             0.494  0.497  0.333  0.642
-#> tau [within]    0.276  0.275  0.221  0.334
+#> tau             0.391  0.390  0.327  0.460
+#> rho             0.492  0.494  0.328  0.640
+#> tau [within]    0.277  0.277  0.222  0.335
 #> tau [between]   0.273  0.272  0.207  0.348
-#> tau2            0.153  0.151  0.106  0.211
-#> tau2 [within]   0.077  0.076  0.049  0.112
+#> tau2            0.154  0.152  0.107  0.211
+#> tau2 [within]   0.078  0.077  0.049  0.112
 #> tau2 [between]  0.076  0.074  0.043  0.121
-#> I2             84.930 85.132 79.978 88.857
-#> I2 [within]    42.963 42.725 30.624 56.477
-#> I2 [between]   41.967 42.092 28.012 55.290
-#> H2              6.788  6.726  4.995  8.975
+#> I2             85.010 85.193 80.134 88.889
+#> I2 [within]    43.176 42.937 30.751 56.902
+#> I2 [between]   41.834 41.944 27.558 55.294
+#> H2              6.821  6.754  5.034  9.000
 pooled_effect(fit)
 #> 
 #> Pooled Effect Size
 #>     Mean Median 0.025 0.975 PI 0.025 PI 0.975
-#> mu 0.077  0.088 0.000 0.191   -0.711    0.849
+#> mu 0.074  0.082 0.000 0.190   -0.717    0.847
 ```
 
 The wide prediction interval includes both negative and positive
@@ -210,8 +211,8 @@ summary_models(fit)
 #> 
 #> Effect
 #>              Hypothesis  Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
-#> Spike(0)     Null              0.500       0.348        0.534                8.043
-#> Normal(0, 1) Alternative       0.500       0.652        1.872                8.043
+#> Spike(0)     Null              0.500       0.377        0.604                8.286
+#> Normal(0, 1) Alternative       0.500       0.623        1.656                8.286
 #> 
 #> Heterogeneity
 #>                   Hypothesis  Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
@@ -225,10 +226,10 @@ summary_models(fit)
 #> omega[two-sided: .05, .1]       Alternative       0.042       0.000        0.000                   NA
 #> omega[one-sided: .05]           Alternative       0.042       0.000        0.000                   NA
 #> omega[one-sided: .025, .05]     Alternative       0.042       0.000        0.000                   NA
-#> omega[one-sided: .05, .5]       Alternative       0.042       0.890      186.790               12.607
-#> omega[one-sided: .025, .05, .5] Alternative       0.042       0.109        2.826               12.606
+#> omega[one-sided: .05, .5]       Alternative       0.042       0.896      197.694                1.252
+#> omega[one-sided: .025, .05, .5] Alternative       0.042       0.104        2.676                1.252
 #> PET                             Alternative       0.125       0.000        0.000                   NA
-#> PEESE                           Alternative       0.125       0.000        0.001               99.548
+#> PEESE                           Alternative       0.125       0.000        0.000                   NA
 ```
 
 Essentially all of the posterior probability is allocated to selection
@@ -284,25 +285,25 @@ summary(fit_simple)
 #> 
 #> Component Inclusion
 #>                  Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
-#> Effect                 0.500       0.053        0.056                4.625
+#> Effect                 0.500       0.054        0.057                3.414
 #> Heterogeneity          0.500       1.000   >59999.000                   NA
 #> Publication Bias       0.500       1.000   >59999.000                   NA
 #> 
 #> Estimates
 #>      Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
-#> mu  0.001 0.012 0.000 0.000 0.032     0.00013          0.012  7803 1.002
-#> tau 0.371 0.022 0.330 0.371 0.414     0.00029          0.013 16012 1.002
+#> mu  0.001 0.012 0.000 0.000 0.033     0.00012          0.010 10611 1.001
+#> tau 0.371 0.022 0.329 0.371 0.414     0.00038          0.017 21305 1.006
 #> 
 #> Publication Bias
 #>                    Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
 #> omega[0,0.025]    1.000 0.000 1.000 1.000 1.000          NA             NA    NA    NA
-#> omega[0.025,0.05] 0.997 0.013 0.958 1.000 1.000     0.00039          0.031  1073 1.004
-#> omega[0.05,0.5]   0.950 0.044 0.837 0.962 0.999     0.00045          0.010  9816 1.000
-#> omega[0.5,0.95]   0.224 0.048 0.168 0.220 0.291     0.00211          0.044 15268 1.137
-#> omega[0.95,0.975] 0.224 0.048 0.168 0.220 0.291     0.00211          0.044 15268 1.137
-#> omega[0.975,1]    0.224 0.048 0.168 0.220 0.291     0.00211          0.044 15268 1.137
-#> PET               0.002 0.053 0.000 0.000 0.000     0.00292          0.055   109 1.295
-#> PEESE             0.000 0.000 0.000 0.000 0.000     0.00000             NA     0    NA
+#> omega[0.025,0.05] 0.997 0.013 0.958 1.000 1.000     0.00007          0.005 38172 1.001
+#> omega[0.05,0.5]   0.950 0.043 0.840 0.962 0.999     0.00022          0.005 37700 1.000
+#> omega[0.5,0.95]   0.225 0.058 0.168 0.220 0.293     0.00273          0.047 19830 1.192
+#> omega[0.95,0.975] 0.225 0.058 0.168 0.220 0.293     0.00273          0.047 19830 1.192
+#> omega[0.975,1]    0.225 0.058 0.168 0.220 0.293     0.00273          0.047 19830 1.192
+#> PET               0.004 0.071 0.000 0.000 0.000     0.00367          0.052   123 1.298
+#> PEESE             0.000 0.011 0.000 0.000 0.000     0.00005          0.004 20000 1.291
 #> P-value intervals for publication bias weights omega correspond to one-sided p-values.
 ```
 
@@ -324,7 +325,7 @@ structure leads to more conservative and appropriate inferences.
 Bartoš, F., Maier, M., & Wagenmakers, E.-J. (2026). Robust Bayesian
 multilevel meta-analysis: Adjusting for publication bias in the presence
 of dependent effect sizes. *Behavior Research Methods*.
-<https://doi.org/10.31234/osf.io/9tgp2_v2>
+<https://doi.org/10.3758/s13428-026-03023-y>
 
 Johnides, B. D., Borduin, C. M., Sheerin, K. M., & Kuppens, S. (2025).
 Secondary benefits of family member participation in treatments for

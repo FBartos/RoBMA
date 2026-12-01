@@ -105,6 +105,7 @@
 <url><loc>https://fbartos.github.io/RoBMA/reference/plot.marginal_means.brma.html</loc></url>
 <url><loc>https://fbartos.github.io/RoBMA/reference/plot.zplot_brma.html</loc></url>
 <url><loc>https://fbartos.github.io/RoBMA/reference/plot_diagnostic.html</loc></url>
+<url><loc>https://fbartos.github.io/RoBMA/reference/plot_models.html</loc></url>
 <url><loc>https://fbartos.github.io/RoBMA/reference/plot_pet_peese.html</loc></url>
 <url><loc>https://fbartos.github.io/RoBMA/reference/plot_prior.html</loc></url>
 <url><loc>https://fbartos.github.io/RoBMA/reference/plot_weightfunction.html</loc></url>
@@ -132,6 +133,7 @@
 <url><loc>https://fbartos.github.io/RoBMA/reference/prior_PEESE.html</loc></url>
 <url><loc>https://fbartos.github.io/RoBMA/reference/prior_PET.html</loc></url>
 <url><loc>https://fbartos.github.io/RoBMA/reference/prior_random.html</loc></url>
+<url><loc>https://fbartos.github.io/RoBMA/reference/prior_regularized.html</loc></url>
 <url><loc>https://fbartos.github.io/RoBMA/reference/prior_specification.html</loc></url>
 <url><loc>https://fbartos.github.io/RoBMA/reference/prior_weightfunction.html</loc></url>
 <url><loc>https://fbartos.github.io/RoBMA/reference/publication_bias_prior_specification.html</loc></url>

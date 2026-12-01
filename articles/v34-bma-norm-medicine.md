@@ -92,18 +92,18 @@ summary(fit_BMA, conditional = TRUE, include_mcmc_diagnostics = FALSE)
 #> 
 #> Component Inclusion
 #>               Prior prob. Post. prob. Inclusion BF
-#> Effect              0.500       0.996      257.993
-#> Heterogeneity       0.500       0.772        3.383
+#> Effect              0.500       0.996      242.243
+#> Heterogeneity       0.500       0.777        3.492
 #> 
 #> Estimates
 #>      Mean    SD 0.025   0.5 0.975
-#> mu  1.079 0.194 0.666 1.090 1.422
-#> tau 0.228 0.211 0.000 0.202 0.730
+#> mu  1.076 0.196 0.646 1.089 1.413
+#> tau 0.232 0.216 0.000 0.203 0.757
 #> 
 #> Conditional Estimates
 #>      Mean    SD 0.025   0.5 0.975
-#> mu  1.083 0.183 0.690 1.091 1.422
-#> tau 0.296 0.194 0.071 0.253 0.793
+#> mu  1.081 0.184 0.678 1.090 1.414
+#> tau 0.298 0.201 0.070 0.253 0.814
 ```
 
 The output from the [`summary()`](https://rdrr.io/r/base/summary.html)
@@ -139,12 +139,12 @@ pooled_effect(fit_BMA, conditional = TRUE)
 #> 
 #> Conditional Pooled Effect Size
 #>     Mean Median 0.025 0.975 PI 0.025 PI 0.975
-#> mu 1.083  1.091 0.690 1.422    0.311    1.776
+#> mu 1.081  1.090 0.678 1.414    0.295    1.776
 pooled_heterogeneity(fit_BMA, conditional = TRUE)
 #> 
 #> Conditional Pooled Heterogeneity
 #>      Mean Median 0.025 0.975
-#> tau 0.296  0.253 0.071 0.793
+#> tau 0.298  0.253 0.070 0.814
 ```
 
 ## Visualizing the Results
@@ -228,42 +228,42 @@ summary(fit_RoBMA, conditional = TRUE, include_mcmc_diagnostics = FALSE)
 #> 
 #> Component Inclusion
 #>                  Prior prob. Post. prob. Inclusion BF
-#> Effect                 0.500       0.741        2.863
-#> Heterogeneity          0.500       0.677        2.092
-#> Publication Bias       0.500       0.822        4.613
+#> Effect                 0.500       0.724        2.624
+#> Heterogeneity          0.500       0.667        2.006
+#> Publication Bias       0.500       0.835        5.063
 #> 
 #> Estimates
 #>      Mean    SD  0.025   0.5 0.975
-#> mu  0.518 0.491 -0.231 0.526 1.306
-#> tau 0.202 0.249  0.000 0.148 0.870
+#> mu  0.495 0.489 -0.236 0.479 1.303
+#> tau 0.193 0.229  0.000 0.145 0.801
 #> 
 #> Conditional Estimates
 #>      Mean    SD  0.025   0.5 0.975
-#> mu  0.699 0.447 -0.303 0.786 1.334
-#> tau 0.299 0.250  0.062 0.229 0.992
+#> mu  0.684 0.448 -0.324 0.763 1.334
+#> tau 0.289 0.226  0.062 0.229 0.915
 #> 
 #> Publication Bias
 #>                    Mean    SD 0.025   0.5  0.975
 #> omega[0,0.025]    1.000 0.000 1.000 1.000  1.000
-#> omega[0.025,0.05] 0.960 0.146 0.399 1.000  1.000
-#> omega[0.05,0.5]   0.911 0.239 0.095 1.000  1.000
-#> omega[0.5,0.95]   0.898 0.264 0.058 1.000  1.000
-#> omega[0.95,0.975] 0.906 0.252 0.067 1.000  1.000
-#> omega[0.975,1]    0.925 0.233 0.073 1.000  1.000
-#> PET               1.475 1.994 0.000 0.000  5.371
-#> PEESE             2.351 4.703 0.000 0.000 15.815
+#> omega[0.025,0.05] 0.963 0.141 0.419 1.000  1.000
+#> omega[0.05,0.5]   0.918 0.230 0.110 1.000  1.000
+#> omega[0.5,0.95]   0.906 0.255 0.064 1.000  1.000
+#> omega[0.95,0.975] 0.913 0.243 0.077 1.000  1.000
+#> omega[0.975,1]    0.932 0.223 0.091 1.000  1.000
+#> PET               1.553 2.022 0.000 0.000  5.407
+#> PEESE             2.491 4.845 0.000 0.000 15.932
 #> P-value intervals for publication bias weights omega correspond to one-sided p-values.
 #> 
 #> Conditional Publication Bias
 #>                    Mean    SD 0.025   0.5  0.975
 #> omega[0,0.025]    1.000 0.000 1.000 1.000  1.000
-#> omega[0.025,0.05] 0.727 0.287 0.092 0.815  1.000
-#> omega[0.05,0.5]   0.394 0.276 0.012 0.353  0.942
-#> omega[0.5,0.95]   0.305 0.253 0.007 0.238  0.894
-#> omega[0.95,0.975] 0.356 0.282 0.008 0.289  0.942
-#> omega[0.975,1]    0.490 0.386 0.008 0.383  1.000
-#> PET               3.511 1.520 0.331 3.907  6.041
-#> PEESE             9.207 4.847 1.000 8.904 17.916
+#> omega[0.025,0.05] 0.727 0.289 0.080 0.817  1.000
+#> omega[0.05,0.5]   0.396 0.275 0.013 0.354  0.943
+#> omega[0.5,0.95]   0.307 0.253 0.008 0.241  0.891
+#> omega[0.95,0.975] 0.357 0.280 0.010 0.292  0.944
+#> omega[0.975,1]    0.499 0.386 0.010 0.390  1.000
+#> PET               3.560 1.492 0.354 3.947  6.074
+#> PEESE             9.453 4.825 1.036 9.317 17.781
 #> P-value intervals for publication bias weights omega correspond to one-sided p-values.
 ```
 
@@ -272,18 +272,18 @@ the ‘Publication Bias’ row. The model is now extended with 32
 publication bias adjustment models that account for 50% of the prior
 model probability. When comparing RoBMA to the second BMA fit, we notice
 a large decrease in the inclusion Bayes factor for the presence of the
-effect, $`\text{BF}_{10} = 2.77`$ vs. $`\text{BF}_{10} = 250`$, which
+effect, $`\text{BF}_{10} = 2.62`$ vs. $`\text{BF}_{10} = 242`$, which
 still presents weak evidence for the presence of the effect. We can
 further quantify the evidence in favor of publication bias with the
-inclusion Bayes factor for publication bias $`\text{BF}_{pb} = 4.74`$,
+inclusion Bayes factor for publication bias $`\text{BF}_{pb} = 5.06`$,
 which can be interpreted as moderate evidence in favor of publication
 bias.
 
 We can also compare the unadjusted and publication-bias-adjusted
 conditional effect size estimates. Including models assuming publication
 bias into our model-averaged estimate (assuming the presence of the
-effect) decreases the estimated effect to d = 0.704, 95% CI \[-0.327,
-1.338\] with a much wider credible interval.
+effect) decreases the estimated effect to d = 0.684, 95% CI \[-0.324,
+1.334\] with a much wider credible interval.
 
 ``` r
 
@@ -291,12 +291,12 @@ pooled_effect(fit_BMA, conditional = TRUE)
 #> 
 #> Conditional Pooled Effect Size
 #>     Mean Median 0.025 0.975 PI 0.025 PI 0.975
-#> mu 1.083  1.091 0.690 1.422    0.311    1.776
+#> mu 1.081  1.090 0.678 1.414    0.295    1.776
 pooled_effect(fit_RoBMA, conditional = TRUE)
 #> 
 #> Conditional Pooled Effect Size
 #>     Mean Median  0.025 0.975 PI 0.025 PI 0.975
-#> mu 0.699  0.786 -0.303 1.334   -0.438    1.610
+#> mu 0.684  0.763 -0.324 1.334   -0.442    1.602
 ```
 
 The same shift is visible in the prior and posterior plot below.

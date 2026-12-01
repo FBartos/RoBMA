@@ -9,7 +9,7 @@ that can be summarized and plotted to assess replicability."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">4.1.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">5.0.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -60,7 +60,7 @@ that can be summarized and plotted to assess replicability."></head><body>
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Transform brma Object to Zplot</h1>
-      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/v4.1.1/R/zplot-api.R" class="external-link"><code>R/zplot-api.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/master/R/zplot-api.R" class="external-link"><code>R/zplot-api.R</code></a></small>
       <div class="d-none name"><code>as_zplot.brma.Rd</code></div>
     </div>
 
@@ -169,7 +169,9 @@ the predictive variance before sampling error is the sum of between- and
 within-cluster heterogeneity. Cluster conditioning instead retains the fitted
 cluster effects and includes only within-cluster heterogeneity. Estimate
 conditioning uses the conditional true-effect means returned by
-<code>predict(type = "blup")</code> and additionally integrates the posterior
+<code>predict(type = "blup")</code> (with <code>bias_adjusted = FALSE</code> for the
+fitted curve and <code>TRUE</code> for the extrapolated curve and the EDR) and
+additionally integrates the posterior
 conditional variance of those latent effects before adding new sampling
 error. It therefore represents a posterior predictive replication of the
 same uncertain latent effects rather than a BLUP-mean plug-in distribution.
@@ -197,7 +199,10 @@ normalized projections over newly realized retained contexts. A best rule
 still selects the full original event when displaying one estimate.
 Supported full-covariance product blocks reuse numerator and normalizer
 calculations while refining their quadrature separately. Computation by
-posterior row and covariance block preserves the full publication event.</p>
+posterior row and covariance block preserves the full publication event.
+When <code>bias_exempt</code> is supplied, only nonexempt outcomes determine
+that event. Correlation with a nonexempt outcome can still affect the
+fitted marginal curve of an exempt outcome.</p>
 <p>Numerical diagnostics distinguish raw normalizer-mass ratios from bounds on
 omitted contributions. A raw mass ratio does not certify that the compressed
 displayed curve integrates to one. An omitted-mass bound covers only the
@@ -206,6 +211,8 @@ Retained component weights are not renormalized to hide omissions.</p>
 <p>Independent univariate product-weight models and the released conditional
 cluster display retain their reference-bin-normalized inverse-weight
 extrapolation convention and corresponding <code>Missing N</code> summary.
+An independent exempt outcome has an inverse normalizing weight of one
+in the extrapolated curve and EDR calculation.
 Product selection does not use publication groups; its covariance
 dependencies and source settings determine the reference distribution and
 diagnostic. Best-p-value selection preserves the resolved publication groups.

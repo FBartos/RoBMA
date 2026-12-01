@@ -781,7 +781,7 @@ presence of publication bias. *Psychological Methods*.
 Bartoš, F., Maier, M., & Wagenmakers, E.-J. (2026). Robust Bayesian
 multilevel meta-analysis: Adjusting for publication bias in the presence
 of dependent effect sizes. *Behavior Research Methods*.
-<https://doi.org/10.31234/osf.io/9tgp2_v2>
+<https://doi.org/10.3758/s13428-026-03023-y>
 
 Bartoš, F., Otte, W. M., Gronau, Q. F., Timmers, B., Ly, A., &
 Wagenmakers, E.-J. (2023). *Empirical prior distributions for Bayesian

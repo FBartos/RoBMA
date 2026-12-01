@@ -173,9 +173,9 @@ summary(fit_RE_Weingarten2018)
 #> 
 #> Estimates
 #>      Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
-#> mu  0.254 0.015 0.224 0.254 0.284     0.00019          0.012  6744 1.001
-#> tau 0.122 0.013 0.098 0.121 0.149     0.00023          0.017  3384 1.001
-#> rho 0.947 0.040 0.848 0.955 0.997     0.00037          0.009 11587 1.000
+#> mu  0.254 0.015 0.225 0.254 0.284     0.00019          0.012  6494 1.001
+#> tau 0.122 0.013 0.098 0.121 0.149     0.00023          0.018  3267 1.001
+#> rho 0.947 0.040 0.847 0.955 0.997     0.00034          0.009 13701 1.000
 
 summary(fit_RoBMA_Weingarten2018)
 #> 
@@ -189,20 +189,20 @@ summary(fit_RoBMA_Weingarten2018)
 #> 
 #> Estimates
 #>      Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-#> mu  0.173 0.021 0.131 0.173 0.213     0.00042          0.020 2450 1.002
-#> tau 0.130 0.015 0.102 0.129 0.162     0.00027          0.018 3001 1.004
-#> rho 0.959 0.032 0.877 0.967 0.998     0.00037          0.011 7896 1.001
+#> mu  0.172 0.021 0.131 0.172 0.212     0.00042          0.020 2507 1.001
+#> tau 0.130 0.015 0.102 0.129 0.162     0.00028          0.018 2974 1.001
+#> rho 0.959 0.033 0.877 0.967 0.998     0.00036          0.011 8374 1.001
 #> 
 #> Publication Bias
-#>                    Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-#> omega[0,0.025]    1.000 0.000 1.000 1.000 1.000          NA             NA   NA    NA
-#> omega[0.025,0.05] 0.880 0.134 0.581 0.925 1.000     0.00377          0.028 1289 1.002
-#> omega[0.05,0.5]   0.272 0.061 0.167 0.266 0.407     0.00091          0.015 4549 1.000
-#> omega[0.5,0.95]   0.097 0.043 0.038 0.089 0.202     0.00059          0.014 5405 1.001
-#> omega[0.95,0.975] 0.097 0.045 0.038 0.089 0.202     0.00061          0.014 5420 1.003
-#> omega[0.975,1]    0.097 0.046 0.038 0.089 0.202     0.00062          0.014 5424 1.004
-#> PET               0.000 0.000 0.000 0.000 0.000     0.00000             NA    0    NA
-#> PEESE             0.000 0.000 0.000 0.000 0.000     0.00000             NA    0    NA
+#>                    Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
+#> omega[0,0.025]    1.000 0.000 1.000 1.000 1.000          NA             NA    NA    NA
+#> omega[0.025,0.05] 0.875 0.134 0.585 0.914 1.000     0.00104          0.008 16882 1.000
+#> omega[0.05,0.5]   0.271 0.061 0.167 0.265 0.403     0.00075          0.012  6690 1.001
+#> omega[0.5,0.95]   0.097 0.044 0.037 0.088 0.204     0.00060          0.014  5446 1.002
+#> omega[0.95,0.975] 0.097 0.045 0.037 0.088 0.204     0.00061          0.014  5424 1.002
+#> omega[0.975,1]    0.097 0.046 0.037 0.088 0.204     0.00062          0.014  5496 1.003
+#> PET               0.000 0.000 0.000 0.000 0.000     0.00000             NA     0    NA
+#> PEESE             0.000 0.000 0.000 0.000 0.000     0.00000             NA     0    NA
 #> P-value intervals for publication bias weights omega correspond to one-sided p-values.
 ```
 
@@ -306,9 +306,9 @@ summary(zplot_RoBMA_Weingarten2018)
 #> 
 #> Zplot Estimates:
 #>              Mean  Median   0.025   0.975
-#> EDR         0.209   0.207   0.162   0.271
-#> Soric FDR   0.203   0.202   0.142   0.272
-#> Missing N 511.609 482.606 251.546 946.432
+#> EDR         0.209   0.206   0.162   0.269
+#> Soric FDR   0.204   0.203   0.143   0.273
+#> Missing N 517.228 488.134 252.465 956.952
 #> Estimated using 298 estimates, 134 significant (ODR = 0.45, 95% CI [0.39, 0.51]); conditioning depth: marginal.
 ```
 
@@ -382,8 +382,8 @@ summary(fit_RE_Hoppen2025)
 #> 
 #> Estimates
 #>      Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
-#> mu  0.170 0.034 0.105 0.170 0.239     0.00015          0.004 49452 1.000
-#> tau 0.152 0.031 0.100 0.149 0.222     0.00020          0.006 24471 1.000
+#> mu  0.170 0.034 0.106 0.170 0.239     0.00015          0.004 49532 1.000
+#> tau 0.152 0.031 0.100 0.149 0.222     0.00019          0.006 26085 1.000
 ```
 
 The random-effects model estimates a positive effect size, suggesting a
@@ -398,26 +398,25 @@ summary(fit_RoBMA_Hoppen2025)
 #> 
 #> Component Inclusion
 #>                  Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
-#> Effect                 0.500       0.148        0.173                3.103
+#> Effect                 0.500       0.150        0.176                3.024
 #> Heterogeneity          0.500       1.000   >49999.000                   NA
-#> Publication Bias       0.500       0.998      548.451               21.567
-#> Bayes factor MC error for bias is based on 91 posterior samples from the less frequent model.
+#> Publication Bias       0.500       0.997      386.597               13.202
 #> 
 #> Estimates
 #>       Mean    SD  0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-#> mu  -0.012 0.065 -0.211 0.000 0.048     0.00098          0.015 5014 1.003
-#> tau  0.210 0.045  0.139 0.205 0.315     0.00047          0.010 9475 1.000
+#> mu  -0.012 0.066 -0.196 0.000 0.057     0.00186          0.028 2374 1.019
+#> tau  0.210 0.045  0.139 0.204 0.312     0.00065          0.014 6834 1.002
 #> 
 #> Publication Bias
 #>                    Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
 #> omega[0,0.025]    1.000 0.000 1.000 1.000 1.000          NA             NA    NA    NA
-#> omega[0.025,0.05] 0.947 0.101 0.644 1.000 1.000     0.00133          0.013  5811 1.002
-#> omega[0.05,0.5]   0.686 0.180 0.330 0.694 0.983     0.00147          0.008 15028 1.000
-#> omega[0.5,0.95]   0.076 0.083 0.010 0.061 0.207     0.00075          0.009 12965 1.001
-#> omega[0.95,0.975] 0.076 0.083 0.010 0.061 0.207     0.00075          0.009 12965 1.001
-#> omega[0.975,1]    0.076 0.083 0.010 0.061 0.207     0.00076          0.009 12849 1.001
-#> PET               0.002 0.048 0.000 0.000 0.000     0.00037          0.008 19588 1.011
-#> PEESE             0.005 0.148 0.000 0.000 0.000     0.00082          0.006 32760 1.003
+#> omega[0.025,0.05] 0.947 0.102 0.640 1.000 1.000     0.00056          0.006 32476 1.000
+#> omega[0.05,0.5]   0.688 0.181 0.330 0.696 0.985     0.00118          0.007 23550 1.000
+#> omega[0.5,0.95]   0.078 0.090 0.010 0.061 0.212     0.00081          0.009 12896 1.003
+#> omega[0.95,0.975] 0.078 0.090 0.010 0.061 0.212     0.00081          0.009 12843 1.003
+#> omega[0.975,1]    0.078 0.090 0.010 0.061 0.212     0.00081          0.009 12846 1.003
+#> PET               0.002 0.051 0.000 0.000 0.000     0.00037          0.007 21740 1.015
+#> PEESE             0.005 0.155 0.000 0.000 0.000     0.00093          0.006 29883 1.031
 #> P-value intervals for publication bias weights omega correspond to one-sided p-values.
 ```
 
@@ -497,9 +496,9 @@ summary(as_zplot(fit_RoBMA_Hoppen2025))
 #> 
 #> Zplot Estimates:
 #>             Mean Median  0.025   0.975
-#> EDR        0.341  0.333  0.232   0.518
-#> Soric FDR  0.108  0.105  0.049   0.175
-#> Missing N 57.590 47.385 25.776 151.864
+#> EDR        0.340  0.332  0.232   0.505
+#> Soric FDR  0.108  0.106  0.052   0.175
+#> Missing N 58.096 47.316 25.527 144.540
 #> Estimated using 37 estimates, 13 significant (ODR = 0.35, 95% CI [0.21, 0.53]); conditioning depth: marginal.
 ```
 
@@ -583,7 +582,7 @@ against negative findings.
 The random-effects model (black dashed line) provides a better fit to
 the data than in the previous example; however, RoBMA (blue dashed line)
 captures the discontinuity at zero slightly better. This visual pattern
-corresponds to moderate statistical evidence for publication bias,
+corresponds to extreme statistical evidence for publication bias,
 highlighting a case where both models might be considered, though the
 RoBMA model incorporates the uncertainty about the best model and
 provides a more complete account of the data patterns.
@@ -617,34 +616,34 @@ summary(fit_RE_Wang2025)
 #> 
 #> Estimates
 #>      Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
-#> mu  0.830 0.121 0.594 0.829 1.069     0.00054          0.004 49715 1.000
-#> tau 0.736 0.095 0.567 0.730 0.936     0.00056          0.006 28435 1.000
+#> mu  0.829 0.121 0.594 0.829 1.068     0.00054          0.004 51014 1.000
+#> tau 0.736 0.095 0.569 0.730 0.938     0.00055          0.006 29545 1.000
 summary(fit_RoBMA_Wang2025)
 #> 
 #> Robust Bayesian Model-Averaged Random-Effects Model (k = 42)
 #> 
 #> Component Inclusion
 #>                  Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
-#> Effect                 0.500       0.513        1.052                2.372
+#> Effect                 0.500       0.522        1.091                1.323
 #> Heterogeneity          0.500       1.000   >99999.000                   NA
-#> Publication Bias       0.500       0.999     1586.302               29.218
-#> Bayes factor MC error for bias is based on 63 posterior samples from the less frequent model.
+#> Publication Bias       0.500       0.999     1817.182               15.277
+#> Bayes factor MC error for bias is based on 55 posterior samples from the less frequent model.
 #> 
 #> Estimates
 #>      Mean    SD  0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
-#> mu  0.121 0.214 -0.287 0.000 0.564     0.00320          0.015  4535 1.001
-#> tau 0.613 0.086  0.462 0.607 0.800     0.00040          0.005 47519 1.000
+#> mu  0.126 0.211 -0.255 0.000 0.562     0.00157          0.007 18067 1.000
+#> tau 0.614 0.086  0.461 0.608 0.799     0.00038          0.004 51565 1.000
 #> 
 #> Publication Bias
 #>                    Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
 #> omega[0,0.025]    1.000 0.000 1.000 1.000 1.000          NA             NA    NA    NA
-#> omega[0.025,0.05] 1.000 0.005 1.000 1.000 1.000     0.00003          0.006 56690 1.029
-#> omega[0.05,0.5]   1.000 0.013 1.000 1.000 1.000     0.00011          0.008 44028 1.066
-#> omega[0.5,0.95]   0.999 0.027 1.000 1.000 1.000     0.00021          0.008 35237 1.048
-#> omega[0.95,0.975] 0.999 0.027 1.000 1.000 1.000     0.00021          0.008 35237 1.048
-#> omega[0.975,1]    0.999 0.027 1.000 1.000 1.000     0.00021          0.008 35968 1.049
-#> PET               1.232 1.645 0.000 0.000 4.255     0.03310          0.020  2521 1.005
-#> PEESE             4.424 3.670 0.000 5.563 9.789     0.06654          0.018  3241 1.005
+#> omega[0.025,0.05] 1.000 0.006 1.000 1.000 1.000     0.00003          0.005 66865 1.049
+#> omega[0.05,0.5]   1.000 0.013 1.000 1.000 1.000     0.00008          0.006 42203 1.041
+#> omega[0.5,0.95]   0.999 0.025 1.000 1.000 1.000     0.00017          0.007 34441 1.041
+#> omega[0.95,0.975] 0.999 0.025 1.000 1.000 1.000     0.00017          0.007 34421 1.041
+#> omega[0.975,1]    0.999 0.025 1.000 1.000 1.000     0.00017          0.007 34185 1.042
+#> PET               1.181 1.623 0.000 0.000 4.167     0.01605          0.010 10265 1.000
+#> PEESE             4.525 3.641 0.000 5.696 9.779     0.03629          0.010 10079 1.000
 #> P-value intervals for publication bias weights omega correspond to one-sided p-values.
 ```
 
@@ -653,8 +652,8 @@ heterogeneity that greatly complicates feasible implications and
 recommendations. This demonstrates the moderate nature of the
 publication bias, where the adjusted estimate is meaningfully smaller
 but not completely reduced. The Bayes factor for publication bias
-provides moderate evidence for publication bias, and the evidence for
-the effect becomes weak.
+provides extreme evidence for publication bias, and the evidence for the
+effect becomes weak.
 
 **Zplot summary metrics.** This moderate publication-bias pattern is
 reflected in the summary statistics,
@@ -665,9 +664,9 @@ summary(as_zplot(fit_RoBMA_Wang2025))
 #> 
 #> Zplot Estimates:
 #>            Mean Median 0.025 0.975
-#> EDR       0.472  0.468 0.370 0.591
-#> Soric FDR 0.061  0.060 0.036 0.090
-#> Missing N 0.045  0.000 0.000 0.000
+#> EDR       0.472  0.470 0.370 0.590
+#> Soric FDR 0.060  0.059 0.037 0.090
+#> Missing N 0.030  0.000 0.000 0.000
 #> Estimated using 42 estimates, 27 significant (ODR = 0.64, 95% CI [0.48, 0.78]); conditioning depth: marginal.
 ```
 
@@ -792,9 +791,9 @@ summary(as_zplot(fit_RoBMA_ManyLabs16))
 #> 
 #> Zplot Estimates:
 #>            Mean Median 0.025 0.975
-#> EDR       0.582  0.590 0.418 0.681
-#> Soric FDR 0.039  0.037 0.025 0.073
-#> Missing N 0.518  0.000 0.000 7.090
+#> EDR       0.583  0.592 0.412 0.682
+#> Soric FDR 0.039  0.036 0.025 0.075
+#> Missing N 0.466  0.000 0.000 6.567
 #> Estimated using 55 estimates, 31 significant (ODR = 0.56, 95% CI [0.42, 0.69]); conditioning depth: marginal.
 ```
 
@@ -835,7 +834,7 @@ meta-analyses*. <https://CRAN.R-project.org/package=RoBMA>
 Bartoš, F., Maier, M., & Wagenmakers, E.-J. (2026). Robust Bayesian
 multilevel meta-analysis: Adjusting for publication bias in the presence
 of dependent effect sizes. *Behavior Research Methods*.
-<https://doi.org/10.31234/osf.io/9tgp2_v2>
+<https://doi.org/10.3758/s13428-026-03023-y>
 
 Bartoš, F., Maier, M., Wagenmakers, E.-J., Doucouliagos, H., & Stanley,
 T. D. (2023). Robust Bayesian meta-analysis: Model-averaging across

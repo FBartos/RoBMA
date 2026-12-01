@@ -558,26 +558,25 @@ summary(fit_RoBMA)
 #> 
 #> Component Inclusion
 #>                  Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
-#> Effect                 0.500       0.586        1.417                6.320
-#> Heterogeneity          0.500       1.000    23999.000              100.004
-#> Publication Bias       0.500       0.838        5.179                4.912
-#> Bayes factor MC error for tau is based on only 1 posterior samples from the less frequent model.
+#> Effect                 0.500       0.558        1.261                2.522
+#> Heterogeneity          0.500       1.000   >23999.000                   NA
+#> Publication Bias       0.500       0.844        5.427                2.424
 #> 
 #> Estimates
 #>      Mean    SD  0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-#> mu  0.106 0.114 -0.002 0.092 0.301     0.00372          0.033  935 1.002
-#> tau 0.163 0.056  0.082 0.153 0.297     0.00116          0.021 2340 1.000
+#> mu  0.100 0.113 -0.005 0.059 0.301     0.00146          0.013 5940 1.001
+#> tau 0.163 0.056  0.082 0.152 0.297     0.00100          0.018 3147 1.002
 #> 
 #> Publication Bias
-#>                    Mean    SD 0.025   0.5  0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-#> omega[0,0.025]    1.000 0.000 1.000 1.000  1.000          NA             NA   NA    NA
-#> omega[0.025,0.05] 0.935 0.155 0.425 1.000  1.000     0.00183          0.012 7153 1.000
-#> omega[0.05,0.5]   0.739 0.359 0.059 1.000  1.000     0.00719          0.020 2525 1.000
-#> omega[0.5,0.95]   0.699 0.400 0.028 1.000  1.000     0.00822          0.021 2403 1.000
-#> omega[0.95,0.975] 0.707 0.398 0.028 1.000  1.000     0.00824          0.021 2354 1.000
-#> omega[0.975,1]    0.718 0.399 0.028 1.000  1.000     0.00836          0.021 2344 1.000
-#> PET               0.771 1.209 0.000 0.000  3.299     0.03924          0.032  951 1.002
-#> PEESE             1.574 5.165 0.000 0.000 21.352     0.07784          0.015 4496 1.000
+#>                    Mean    SD 0.025   0.5  0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
+#> omega[0,0.025]    1.000 0.000 1.000 1.000  1.000          NA             NA    NA    NA
+#> omega[0.025,0.05] 0.938 0.152 0.437 1.000  1.000     0.00147          0.010 10801 1.003
+#> omega[0.05,0.5]   0.746 0.356 0.061 1.000  1.000     0.00548          0.015  4230 1.002
+#> omega[0.5,0.95]   0.705 0.400 0.029 1.000  1.000     0.00650          0.016  3785 1.002
+#> omega[0.95,0.975] 0.711 0.398 0.029 1.000  1.000     0.00655          0.016  3688 1.002
+#> omega[0.975,1]    0.722 0.399 0.029 1.000  1.000     0.00654          0.016  3724 1.002
+#> PET               0.830 1.244 0.000 0.000  3.332     0.02116          0.017  3465 1.000
+#> PEESE             1.631 5.285 0.000 0.000 21.991     0.05152          0.010 10613 1.000
 #> P-value intervals for publication bias weights omega correspond to one-sided p-values.
 ```
 
@@ -594,8 +593,8 @@ presence of an effect is undecided; the models assuming the presence of
 an effect are only about 1.3 times more likely given the data than the
 models assuming the absence of an effect. However, we find overwhelming
 evidence in favor of heterogeneity, with the models assuming the
-presence of heterogeneity being about 8,000 times more likely given the
-data than models assuming the absence of heterogeneity, and moderate
+presence of heterogeneity being more than 23,999 times more likely given
+the data than models assuming the absence of heterogeneity, and moderate
 evidence in favor of publication bias.
 
 The second table called `Estimates` contains information about the
@@ -614,7 +613,7 @@ pooled_effect(fit_RoBMA, output_measure = "COR")
 #> 
 #> Pooled Effect Size (correlation)
 #>     Mean Median  0.025 0.975 PI 0.025 PI 0.975
-#> mu 0.104  0.092 -0.002 0.292   -0.303    0.464
+#> mu 0.098  0.059 -0.005 0.292   -0.304    0.461
 #> Effect estimates are transformed from Fisher's z to correlation.
 ```
 
@@ -633,43 +632,42 @@ summary(fit_RoBMA, conditional = TRUE)
 #> 
 #> Component Inclusion
 #>                  Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
-#> Effect                 0.500       0.586        1.417                6.320
-#> Heterogeneity          0.500       1.000    23999.000              100.004
-#> Publication Bias       0.500       0.838        5.179                4.912
-#> Bayes factor MC error for tau is based on only 1 posterior samples from the less frequent model.
+#> Effect                 0.500       0.558        1.261                2.522
+#> Heterogeneity          0.500       1.000   >23999.000                   NA
+#> Publication Bias       0.500       0.844        5.427                2.424
 #> 
 #> Estimates
 #>      Mean    SD  0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-#> mu  0.106 0.114 -0.002 0.092 0.301     0.00372          0.033  935 1.002
-#> tau 0.163 0.056  0.082 0.153 0.297     0.00116          0.021 2340 1.000
+#> mu  0.100 0.113 -0.005 0.059 0.301     0.00146          0.013 5940 1.001
+#> tau 0.163 0.056  0.082 0.152 0.297     0.00100          0.018 3147 1.002
 #> 
 #> Conditional Estimates
 #>      Mean    SD  0.025   0.5 0.975
-#> mu  0.180 0.092 -0.046 0.197 0.314
-#> tau 0.163 0.056  0.082 0.153 0.297
+#> mu  0.180 0.092 -0.047 0.197 0.315
+#> tau 0.163 0.056  0.082 0.152 0.297
 #> 
 #> Publication Bias
-#>                    Mean    SD 0.025   0.5  0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-#> omega[0,0.025]    1.000 0.000 1.000 1.000  1.000          NA             NA   NA    NA
-#> omega[0.025,0.05] 0.935 0.155 0.425 1.000  1.000     0.00183          0.012 7153 1.000
-#> omega[0.05,0.5]   0.739 0.359 0.059 1.000  1.000     0.00719          0.020 2525 1.000
-#> omega[0.5,0.95]   0.699 0.400 0.028 1.000  1.000     0.00822          0.021 2403 1.000
-#> omega[0.95,0.975] 0.707 0.398 0.028 1.000  1.000     0.00824          0.021 2354 1.000
-#> omega[0.975,1]    0.718 0.399 0.028 1.000  1.000     0.00836          0.021 2344 1.000
-#> PET               0.771 1.209 0.000 0.000  3.299     0.03924          0.032  951 1.002
-#> PEESE             1.574 5.165 0.000 0.000 21.352     0.07784          0.015 4496 1.000
+#>                    Mean    SD 0.025   0.5  0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
+#> omega[0,0.025]    1.000 0.000 1.000 1.000  1.000          NA             NA    NA    NA
+#> omega[0.025,0.05] 0.938 0.152 0.437 1.000  1.000     0.00147          0.010 10801 1.003
+#> omega[0.05,0.5]   0.746 0.356 0.061 1.000  1.000     0.00548          0.015  4230 1.002
+#> omega[0.5,0.95]   0.705 0.400 0.029 1.000  1.000     0.00650          0.016  3785 1.002
+#> omega[0.95,0.975] 0.711 0.398 0.029 1.000  1.000     0.00655          0.016  3688 1.002
+#> omega[0.975,1]    0.722 0.399 0.029 1.000  1.000     0.00654          0.016  3724 1.002
+#> PET               0.830 1.244 0.000 0.000  3.332     0.02116          0.017  3465 1.000
+#> PEESE             1.631 5.285 0.000 0.000 21.991     0.05152          0.010 10613 1.000
 #> P-value intervals for publication bias weights omega correspond to one-sided p-values.
 #> 
 #> Conditional Publication Bias
 #>                     Mean    SD 0.025    0.5  0.975
 #> omega[0,0.025]     1.000 0.000 1.000  1.000  1.000
-#> omega[0.025,0.05]  0.832 0.211 0.320  0.939  1.000
-#> omega[0.05,0.5]    0.327 0.235 0.039  0.269  0.894
-#> omega[0.5,0.95]    0.223 0.211 0.016  0.141  0.804
-#> omega[0.95,0.975]  0.242 0.239 0.016  0.144  0.902
-#> omega[0.975,1]     0.271 0.294 0.016  0.144  1.000
-#> PET                2.313 0.903 0.253  2.532  3.656
-#> PEESE             13.413 8.276 0.925 11.818 29.284
+#> omega[0.025,0.05]  0.836 0.211 0.316  0.947  1.000
+#> omega[0.05,0.5]    0.327 0.232 0.041  0.268  0.884
+#> omega[0.5,0.95]    0.217 0.205 0.017  0.140  0.784
+#> omega[0.95,0.975]  0.234 0.232 0.017  0.142  0.872
+#> omega[0.975,1]     0.262 0.288 0.017  0.142  1.000
+#> PET                2.376 0.869 0.271  2.582  3.662
+#> PEESE             13.849 8.242 1.008 12.809 29.169
 #> P-value intervals for publication bias weights omega correspond to one-sided p-values.
 ```
 
@@ -686,40 +684,40 @@ summary_models(fit_RoBMA, type = "individual")
 #>  Effect         Heterogeneity     Publication Bias                Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
 #>  Spike(0)       Spike(0)          None                                  0.125       0.000        0.000                   NA
 #>  Normal(0, 0.5) Spike(0)          None                                  0.125       0.000        0.000                   NA
-#>  Spike(0)       InvGamma(1, 0.07) None                                  0.125       0.000        0.000              100.004
-#>  Normal(0, 0.5) InvGamma(1, 0.07) None                                  0.125       0.162        1.351                4.911
+#>  Spike(0)       InvGamma(1, 0.07) None                                  0.125       0.000        0.000                   NA
+#>  Normal(0, 0.5) InvGamma(1, 0.07) None                                  0.125       0.156        1.290                2.424
 #>  Spike(0)       Spike(0)          omega[two-sided: .05]                 0.010       0.000        0.000                   NA
 #>  Normal(0, 0.5) Spike(0)          omega[two-sided: .05]                 0.010       0.000        0.000                   NA
-#>  Spike(0)       InvGamma(1, 0.07) omega[two-sided: .05]                 0.010       0.000        0.000                   NA
-#>  Normal(0, 0.5) InvGamma(1, 0.07) omega[two-sided: .05]                 0.010       0.015        1.434                6.734
+#>  Spike(0)       InvGamma(1, 0.07) omega[two-sided: .05]                 0.010       0.000        0.004              100.004
+#>  Normal(0, 0.5) InvGamma(1, 0.07) omega[two-sided: .05]                 0.010       0.013        1.223                6.209
 #>  Spike(0)       Spike(0)          omega[two-sided: .05, .1]             0.010       0.000        0.000                   NA
 #>  Normal(0, 0.5) Spike(0)          omega[two-sided: .05, .1]             0.010       0.000        0.000                   NA
-#>  Spike(0)       InvGamma(1, 0.07) omega[two-sided: .05, .1]             0.010       0.000        0.000                   NA
-#>  Normal(0, 0.5) InvGamma(1, 0.07) omega[two-sided: .05, .1]             0.010       0.021        2.017                5.631
+#>  Spike(0)       InvGamma(1, 0.07) omega[two-sided: .05, .1]             0.010       0.000        0.004              100.004
+#>  Normal(0, 0.5) InvGamma(1, 0.07) omega[two-sided: .05, .1]             0.010       0.020        1.955                5.021
 #>  Spike(0)       Spike(0)          omega[one-sided: .05]                 0.010       0.000        0.000                   NA
 #>  Normal(0, 0.5) Spike(0)          omega[one-sided: .05]                 0.010       0.000        0.000                   NA
-#>  Spike(0)       InvGamma(1, 0.07) omega[one-sided: .05]                 0.010       0.034        3.373                7.603
-#>  Normal(0, 0.5) InvGamma(1, 0.07) omega[one-sided: .05]                 0.010       0.052        5.158                3.909
+#>  Spike(0)       InvGamma(1, 0.07) omega[one-sided: .05]                 0.010       0.033        3.208                6.039
+#>  Normal(0, 0.5) InvGamma(1, 0.07) omega[one-sided: .05]                 0.010       0.050        4.982                3.571
 #>  Spike(0)       Spike(0)          omega[one-sided: .025, .05]           0.010       0.000        0.000                   NA
 #>  Normal(0, 0.5) Spike(0)          omega[one-sided: .025, .05]           0.010       0.000        0.000                   NA
-#>  Spike(0)       InvGamma(1, 0.07) omega[one-sided: .025, .05]           0.010       0.040        3.928                7.158
-#>  Normal(0, 0.5) InvGamma(1, 0.07) omega[one-sided: .025, .05]           0.010       0.046        4.594                4.285
+#>  Spike(0)       InvGamma(1, 0.07) omega[one-sided: .025, .05]           0.010       0.038        3.787                5.248
+#>  Normal(0, 0.5) InvGamma(1, 0.07) omega[one-sided: .025, .05]           0.010       0.041        4.049                3.669
 #>  Spike(0)       Spike(0)          omega[one-sided: .05, .5]             0.010       0.000        0.000                   NA
 #>  Normal(0, 0.5) Spike(0)          omega[one-sided: .05, .5]             0.010       0.000        0.000                   NA
-#>  Spike(0)       InvGamma(1, 0.07) omega[one-sided: .05, .5]             0.010       0.036        3.556                8.249
-#>  Normal(0, 0.5) InvGamma(1, 0.07) omega[one-sided: .05, .5]             0.010       0.044        4.338                4.129
+#>  Spike(0)       InvGamma(1, 0.07) omega[one-sided: .05, .5]             0.010       0.039        3.885                5.637
+#>  Normal(0, 0.5) InvGamma(1, 0.07) omega[one-sided: .05, .5]             0.010       0.044        4.351                3.922
 #>  Spike(0)       Spike(0)          omega[one-sided: .025, .05, .5]       0.010       0.000        0.000                   NA
 #>  Normal(0, 0.5) Spike(0)          omega[one-sided: .025, .05, .5]       0.010       0.000        0.000                   NA
-#>  Spike(0)       InvGamma(1, 0.07) omega[one-sided: .025, .05, .5]       0.010       0.053        5.286                6.819
-#>  Normal(0, 0.5) InvGamma(1, 0.07) omega[one-sided: .025, .05, .5]       0.010       0.048        4.746                3.955
-#>  Spike(0)       Spike(0)          PET                                   0.031       0.000        0.001              100.004
+#>  Spike(0)       InvGamma(1, 0.07) omega[one-sided: .025, .05, .5]       0.010       0.054        5.379                5.323
+#>  Normal(0, 0.5) InvGamma(1, 0.07) omega[one-sided: .025, .05, .5]       0.010       0.046        4.572                4.200
+#>  Spike(0)       Spike(0)          PET                                   0.031       0.000        0.000                   NA
 #>  Normal(0, 0.5) Spike(0)          PET                                   0.031       0.000        0.000                   NA
-#>  Spike(0)       InvGamma(1, 0.07) PET                                   0.031       0.220        8.744                7.731
-#>  Normal(0, 0.5) InvGamma(1, 0.07) PET                                   0.031       0.113        3.966                3.899
+#>  Spike(0)       InvGamma(1, 0.07) PET                                   0.031       0.244       10.019                3.874
+#>  Normal(0, 0.5) InvGamma(1, 0.07) PET                                   0.031       0.105        3.642                2.619
 #>  Spike(0)       Spike(0)          PEESE                                 0.031       0.000        0.000                   NA
 #>  Normal(0, 0.5) Spike(0)          PEESE                                 0.031       0.000        0.000                   NA
-#>  Spike(0)       InvGamma(1, 0.07) PEESE                                 0.031       0.031        0.985                9.356
-#>  Normal(0, 0.5) InvGamma(1, 0.07) PEESE                                 0.031       0.087        2.939                4.365
+#>  Spike(0)       InvGamma(1, 0.07) PEESE                                 0.031       0.034        1.094                5.023
+#>  Normal(0, 0.5) InvGamma(1, 0.07) PEESE                                 0.031       0.084        2.832                3.129
 ```
 
 MCMC diagnostics are included in the summary output. Visual diagnostics
@@ -800,40 +798,40 @@ summary_models(fit_RoBMA2, type = "individual")
 #>  Effect                   Heterogeneity     Publication Bias                Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
 #>  Normal(0, 0.05)          Spike(0)          None                                  0.125       0.000        0.000                   NA
 #>  Normal(0.3, 0.1)[0, Inf] Spike(0)          None                                  0.125       0.000        0.000                   NA
-#>  Normal(0, 0.05)          InvGamma(1, 0.07) None                                  0.125       0.001        0.007               26.741
-#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) None                                  0.125       0.336        3.542                3.953
+#>  Normal(0, 0.05)          InvGamma(1, 0.07) None                                  0.125       0.000        0.003               42.138
+#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) None                                  0.125       0.336        3.542                4.260
 #>  Normal(0, 0.05)          Spike(0)          omega[two-sided: .05]                 0.010       0.000        0.000                   NA
 #>  Normal(0.3, 0.1)[0, Inf] Spike(0)          omega[two-sided: .05]                 0.010       0.000        0.000                   NA
-#>  Normal(0, 0.05)          InvGamma(1, 0.07) omega[two-sided: .05]                 0.010       0.000        0.044               37.802
-#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) omega[two-sided: .05]                 0.010       0.022        2.124                6.094
+#>  Normal(0, 0.05)          InvGamma(1, 0.07) omega[two-sided: .05]                 0.010       0.000        0.032               44.729
+#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) omega[two-sided: .05]                 0.010       0.023        2.197                5.910
 #>  Normal(0, 0.05)          Spike(0)          omega[two-sided: .05, .1]             0.010       0.000        0.000                   NA
 #>  Normal(0.3, 0.1)[0, Inf] Spike(0)          omega[two-sided: .05, .1]             0.010       0.000        0.000                   NA
-#>  Normal(0, 0.05)          InvGamma(1, 0.07) omega[two-sided: .05, .1]             0.010       0.001        0.057               33.346
-#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) omega[two-sided: .05, .1]             0.010       0.031        2.992                5.238
+#>  Normal(0, 0.05)          InvGamma(1, 0.07) omega[two-sided: .05, .1]             0.010       0.001        0.057               36.712
+#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) omega[two-sided: .05, .1]             0.010       0.030        2.898                4.914
 #>  Normal(0, 0.05)          Spike(0)          omega[one-sided: .05]                 0.010       0.000        0.000                   NA
 #>  Normal(0.3, 0.1)[0, Inf] Spike(0)          omega[one-sided: .05]                 0.010       0.000        0.000                   NA
-#>  Normal(0, 0.05)          InvGamma(1, 0.07) omega[one-sided: .05]                 0.010       0.019        1.866               11.637
-#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) omega[one-sided: .05]                 0.010       0.061        6.171                4.599
+#>  Normal(0, 0.05)          InvGamma(1, 0.07) omega[one-sided: .05]                 0.010       0.017        1.649                9.754
+#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) omega[one-sided: .05]                 0.010       0.063        6.337                3.492
 #>  Normal(0, 0.05)          Spike(0)          omega[one-sided: .025, .05]           0.010       0.000        0.000                   NA
 #>  Normal(0.3, 0.1)[0, Inf] Spike(0)          omega[one-sided: .025, .05]           0.010       0.000        0.000                   NA
-#>  Normal(0, 0.05)          InvGamma(1, 0.07) omega[one-sided: .025, .05]           0.010       0.025        2.396               10.475
-#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) omega[one-sided: .025, .05]           0.010       0.047        4.636                4.285
+#>  Normal(0, 0.05)          InvGamma(1, 0.07) omega[one-sided: .025, .05]           0.010       0.024        2.336                8.942
+#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) omega[one-sided: .025, .05]           0.010       0.046        4.581                3.897
 #>  Normal(0, 0.05)          Spike(0)          omega[one-sided: .05, .5]             0.010       0.000        0.000                   NA
 #>  Normal(0.3, 0.1)[0, Inf] Spike(0)          omega[one-sided: .05, .5]             0.010       0.000        0.000                   NA
-#>  Normal(0, 0.05)          InvGamma(1, 0.07) omega[one-sided: .05, .5]             0.010       0.019        1.800               12.223
-#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) omega[one-sided: .05, .5]             0.010       0.046        4.622                4.382
+#>  Normal(0, 0.05)          InvGamma(1, 0.07) omega[one-sided: .05, .5]             0.010       0.023        2.250                8.661
+#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) omega[one-sided: .05, .5]             0.010       0.051        5.063                3.917
 #>  Normal(0, 0.05)          Spike(0)          omega[one-sided: .025, .05, .5]       0.010       0.000        0.000                   NA
 #>  Normal(0.3, 0.1)[0, Inf] Spike(0)          omega[one-sided: .025, .05, .5]       0.010       0.000        0.000                   NA
-#>  Normal(0, 0.05)          InvGamma(1, 0.07) omega[one-sided: .025, .05, .5]       0.010       0.032        3.188               10.879
-#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) omega[one-sided: .025, .05, .5]       0.010       0.046        4.595                4.431
-#>  Normal(0, 0.05)          Spike(0)          PET                                   0.031       0.000        0.000                   NA
+#>  Normal(0, 0.05)          InvGamma(1, 0.07) omega[one-sided: .025, .05, .5]       0.010       0.031        3.006                8.338
+#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) omega[one-sided: .025, .05, .5]       0.010       0.046        4.546                4.117
+#>  Normal(0, 0.05)          Spike(0)          PET                                   0.031       0.000        0.002              100.007
 #>  Normal(0.3, 0.1)[0, Inf] Spike(0)          PET                                   0.031       0.000        0.000                   NA
-#>  Normal(0, 0.05)          InvGamma(1, 0.07) PET                                   0.031       0.108        3.735               13.878
-#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) PET                                   0.031       0.078        2.630                4.661
+#>  Normal(0, 0.05)          InvGamma(1, 0.07) PET                                   0.031       0.117        4.116               12.254
+#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) PET                                   0.031       0.072        2.396                3.937
 #>  Normal(0, 0.05)          Spike(0)          PEESE                                 0.031       0.000        0.000                   NA
 #>  Normal(0.3, 0.1)[0, Inf] Spike(0)          PEESE                                 0.031       0.000        0.000                   NA
-#>  Normal(0, 0.05)          InvGamma(1, 0.07) PEESE                                 0.031       0.036        1.144               12.139
-#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) PEESE                                 0.031       0.093        3.189                4.133
+#>  Normal(0, 0.05)          InvGamma(1, 0.07) PEESE                                 0.031       0.030        0.948               11.986
+#>  Normal(0.3, 0.1)[0, Inf] InvGamma(1, 0.07) PEESE                                 0.031       0.092        3.143                3.740
 ```
 
 ### References

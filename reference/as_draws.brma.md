@@ -131,16 +131,28 @@ default; `include_auxiliary = TRUE` retains them. Semantic random-effect
 indicators remain available as described below. Formula-random
 coordinates are replaced by their semantic RoBMA quantities using the
 same names as summaries, plots, and hypotheses, such as `tau_total`,
-`tau_common`, `rho(...)`, and `tau2_prop(...)`. A `rho(...)` column can
-contain `NA` draws: an original-scale correlation is undefined in draws
-where one of its standard deviations is zero, e.g. where an inclusion
-gate or a point prior sets it to zero. Summaries and hypothesis tests of
-the correlation use its defined draws; summaries computed from the
-exported draws need to handle the `NA` values. Random-effect SD switches
-are exposed as exact columns named after the standard deviation they act
-on, with an `_indicator` suffix, pairing with the semantic SD column the
-same way `mu_x_indicator` pairs with `mu_x`. A heterogeneity-component
-inclusion gate is 0/1, such as `study: tau_indicator` and
+`tau_common`, `rho(...)`, and `tau2_prop(...)`. In a random-intercept
+and slope allocation, `tau2_prop(j)` is the share of fitted coefficient
+variance when the block has positive variance, with `NA` in
+zero-variance draws. Use `include_auxiliary = TRUE` to also return the
+unconditional allocation multipliers `tau2_mult(j)` and `tau_mult(j)`.
+For level-specific SDs (e.g. HAR time points, HCS outcomes or
+independent factor levels in a US or DIAG block), the default export
+contains the variance multipliers. The auxiliary export also includes
+their SD multipliers and positive-variance shares. A
+[`BayesTools::JAGS_with_draws()`](https://fbartos.github.io/BayesTools/reference/JAGS_draw_geometry.html)
+replay can omit optional monitors of a declared strictly positive SD
+source. Its shares remain available and any supplied source draws must
+satisfy the positivity declaration. A `rho(...)` column can contain `NA`
+draws: an original-scale correlation is undefined in draws where one of
+its standard deviations is zero, e.g. where an inclusion gate or a point
+prior sets it to zero. Summaries and hypothesis tests of the correlation
+use its defined draws; summaries computed from the exported draws need
+to handle the `NA` values. Random-effect SD switches are exposed as
+exact columns named after the standard deviation they act on, with an
+`_indicator` suffix, pairing with the semantic SD column the same way
+`mu_x_indicator` pairs with `mu_x`. A heterogeneity-component inclusion
+gate is 0/1, such as `study: tau_indicator` and
 `observation: tau_indicator`, and carries the inclusion state the
 summary reports under `Heterogeneity:`. An allocation-SD prior
 indicator, such as `tau_total_indicator`, records which mixture
@@ -176,10 +188,11 @@ errors also inherit `RoBMA_refit_required` and
 `BayesTools_refit_required`. Structural point-prior coordinates are
 returned as exact constant columns, with chain timing taken from the
 fitted draw geometry. Private backend anchors are never exposed. Use
-`include_auxiliary = TRUE` to skip RoBMA auxiliary filtering; added
-backend variables retain their coordinate names, while public
-random-effect parameters retain their RoBMA names. `brma_samples`
-objects have separate methods documented at
+`include_auxiliary = TRUE` to skip RoBMA auxiliary filtering. Monitored
+random-effect latent draws are returned under their fitted coordinate
+names when present in the supplied chains. Public random-effect
+parameters retain their RoBMA names. `brma_samples` objects have
+separate methods documented at
 [`as_draws.brma_samples`](https://fbartos.github.io/RoBMA/reference/as_draws.brma_samples.md).
 
 ## See also

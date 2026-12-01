@@ -20,7 +20,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">4.1.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">5.0.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -86,9 +86,9 @@
 Bartoš</h4>
             
             <h4 data-toc-skip class="date">28th of April 2026 (updated:
-25th of October 2026)</h4>
+27th of November 2026)</h4>
       
-      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/v4.1.1/vignettes/v13-metafor-parity-glmm.Rmd" class="external-link"><code>vignettes/v13-metafor-parity-glmm.Rmd</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/master/vignettes/v13-metafor-parity-glmm.Rmd" class="external-link"><code>vignettes/v13-metafor-parity-glmm.Rmd</code></a></small>
       <div class="d-none name"><code>v13-metafor-parity-glmm.Rmd</code></div>
     </div>
 
@@ -198,8 +198,8 @@ odds ratio <code>mu</code> and the heterogeneity <code>tau</code>.</p>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Estimates</span></span>
 <span><span class="co">#&gt;       Mean    SD  0.025    0.5  0.975</span></span>
-<span><span class="co">#&gt; mu  -0.700 0.186 -1.072 -0.702 -0.328</span></span>
-<span><span class="co">#&gt; tau  0.586 0.144  0.356  0.568  0.916</span></span></code></pre></div>
+<span><span class="co">#&gt; mu  -0.716 0.187 -1.081 -0.717 -0.341</span></span>
+<span><span class="co">#&gt; tau  0.590 0.143  0.363  0.573  0.926</span></span></code></pre></div>
 <p>The posterior mean for <code>mu</code> tracks the maximum-likelihood
 estimate from the <code>metafor</code> package, with comparable
 heterogeneity <code>tau</code>. <code><a href="../reference/pooled_effect.html">pooled_effect()</a></code> returns the
@@ -210,7 +210,7 @@ same summary backtransformed to the odds-ratio scale via
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Pooled Effect Size (odds ratio)</span></span>
 <span><span class="co">#&gt;     Mean Median 0.025 0.975 PI 0.025 PI 0.975</span></span>
-<span><span class="co">#&gt; mu 0.505  0.496 0.342 0.721    0.141    1.758</span></span>
+<span><span class="co">#&gt; mu 0.497  0.488 0.339 0.711    0.137    1.742</span></span>
 <span><span class="co">#&gt; Effect estimates are summarized on the odds ratio scale using EXP on the log odds ratio measure.</span></span></code></pre></div>
 </div>
 <div class="section level2">
@@ -253,17 +253,23 @@ four-way count layout.</p>
 <div class="section level2">
 <h2 id="other-inference-helpers">Other Inference Helpers<a class="anchor" aria-label="anchor" href="#other-inference-helpers"></a>
 </h2>
-<p>All inference helpers available for any other <code><a href="../reference/brma.html">brma()</a></code> fit
-work the same way for a <code><a href="../reference/brma.glmm.html">brma.glmm()</a></code> fit. Meta-regression
-via <code>mods</code>, multilevel structures via <code>cluster</code>,
-location-scale models via <code>scale</code>, posterior summaries,
-plots, predictions, residuals, influence, and LOO comparisons with small
-exceptions where unavailable for the model specification (i.e., LOO-PIT
-residuals) all carry over. See the <a href="v02-bayesian-meta-analysis.html"><em>Bayesian
+<p>Most inference helpers available for any other <code><a href="../reference/brma.html">brma()</a></code>
+fit work the same way for a <code><a href="../reference/brma.glmm.html">brma.glmm()</a></code> fit.
+Meta-regression via <code>mods</code>, multilevel structures via
+<code>cluster</code>, location-scale models via <code>scale</code>,
+posterior summaries, plots, predictions, residuals, influence, and LOO
+comparisons all carry over, with exceptions where unavailable for the
+model specification (i.e., internally standardized and Pearson
+residuals, hat values, DFFITS and Cook’s distance (also as
+<code><a href="https://rdrr.io/r/stats/lm.influence.html" class="external-link">influence()</a></code> columns), <code><a href="../reference/funnel.html">bfunnel()</a></code>, the z-curve
+plots (<code><a href="../reference/as_zplot.brma.html">as_zplot()</a></code>, <code><a href="../reference/zplot.brma.html">zplot()</a></code>), and cluster-unit
+LOO; LOO-PIT residuals of a <code><a href="../reference/brma.glmm.html">brma.glmm()</a></code> fit are a
+descriptive normal approximation on the effect-size scale, see
+<code><a href="../reference/residuals.brma.html">?residuals.brma</a></code>). See the <a href="v02-bayesian-meta-analysis.html"><em>Bayesian
 Meta-Analysis</em></a> vignette for the full walkthrough and the <a href="v10-metafor-parity-multilevel.html"><em>Multilevel
-Meta-Analysis</em></a> vignette for the multilevel extension; the only
-thing that changes here is the count-based input and the auxiliary
-baseline-rate prior.</p>
+Meta-Analysis</em></a> vignette for the multilevel extension; apart from
+these exceptions, the only thing that changes here is the count-based
+input and the auxiliary baseline-rate prior.</p>
 </div>
 <div class="section level2 unnumbered">
 <h2 class="unnumbered" id="references">References<a class="anchor" aria-label="anchor" href="#references"></a>

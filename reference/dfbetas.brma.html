@@ -15,7 +15,7 @@ the observation yields a larger estimate."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">4.1.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">5.0.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -66,7 +66,7 @@ the observation yields a larger estimate."></head><body>
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>DFBETAS for brma Objects</h1>
-      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/v4.1.1/R/dfbetas.R" class="external-link"><code>R/dfbetas.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/FBartos/RoBMA/blob/master/R/dfbetas.R" class="external-link"><code>R/dfbetas.R</code></a></small>
       <div class="d-none name"><code>dfbetas.brma.Rd</code></div>
     </div>
 
@@ -136,7 +136,8 @@ semantic random-effect SD, correlation, and allocation quantities.</p></dd>
 
 <dt id="arg-parameter">parameter<a class="anchor" aria-label="anchor" href="#arg-parameter"></a></dt>
 <dd><p>optional semantic random-effect quantity. When omitted with
-<code>component = "random"</code>, all available random quantities are returned.</p></dd>
+<code>component = "random"</code>, the bulk result omits allocation
+variance shares with undefined draws and lists them in its note.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
@@ -174,6 +175,11 @@ A requested random-effect correlation must be defined in every posterior
 draw. If either SD is zero in some draws, the complete influence request is
 unavailable; explicitly select an everywhere-defined quantity with
 <code>component = "random"</code> and <code>parameter</code> instead.
+An explicitly selected allocation variance share must also be defined
+in every draw. A between-block share is undefined when no component
+is active, and a within-block share is undefined at zero block variance.
+A partial or empty share raises
+<code>RoBMA_influence_undefined_quantity</code> with the defined draw count.
 For <code>type = "bias"</code>, fixed identification parameters (e.g., the reference
 \(\omega = 1\) interval) can have zero LOO posterior standard deviation.
 These parameters are retained in the output, but their DFBETAS values are

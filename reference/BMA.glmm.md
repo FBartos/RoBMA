@@ -58,7 +58,7 @@ BMA.glmm(
   autofit_control = set_autofit_control(),
   convergence_checks = set_convergence_checks(),
   seed = NULL,
-  silent = TRUE,
+  silent,
   ...
 )
 ```
@@ -208,7 +208,17 @@ BMA.glmm(
   the global effect mixture. Specify it in one place: null-list
   intercepts and explicit global effect declarations left without a
   consumer are refused. Ordinary term entries replace only their
-  alternative component.
+  alternative component. A named
+  [`prior_regularized()`](https://fbartos.github.io/RoBMA/reference/prior_regularized.md)
+  group shares its shrinkage scale across the selected moderator
+  alternatives. The terms keep their individual null components and
+  inclusion weights. The default mean-difference coding regularizes the
+  factor's centered contrasts jointly and uses one inclusion indicator
+  for the entire term. Set the group's `contrast` to choose the coding
+  of a factor main effect. Interactions use their factors' fitted
+  codings. If the group supplies only the interaction, an explicit
+  contrast must match each constituent fitted with contrasts. Omit
+  `contrast` to inherit a mixed design.
 
 - prior_scale:
 
@@ -220,7 +230,9 @@ BMA.glmm(
   `log(intercept)`. Global heterogeneity declarations remain meaningful
   when they supply another random root or its inclusion weights;
   declarations replaced without a consumer are refused. Null-list
-  intercept declarations are unavailable.
+  intercept declarations are unavailable. Use a named
+  [`prior_regularized()`](https://fbartos.github.io/RoBMA/reference/prior_regularized.md)
+  group to shrink selected log-scale slopes.
 
 - prior_heterogeneity_allocation:
 
@@ -246,8 +258,9 @@ BMA.glmm(
   than an untruncated beta prior; a truncated beta prior takes the grid
   too) can fail to reach this, especially with few events or very large
   arms, and then stops with an error of class
-  `RoBMA_glmm_grid_nonconvergence`, as a lognormal base-rate prior does
-  on cells with few events. A beta prior avoids it. The automatic
+  `RoBMA_glmm_grid_nonconvergence`. For gamma, lognormal and
+  inverse-gamma priors, a second grid clusters nodes near both prior-CDF
+  endpoints if the ordinary grid fails to converge. The automatic
   computation of LOO/WAIC after fitting warns instead and returns the
   fit without them.
 
@@ -269,10 +282,11 @@ BMA.glmm(
   adaptive route (other than an untruncated normal prior; a truncated
   normal prior takes the grid too) can fail to reach this, especially
   with few events or very large arms, and then stops with an error of
-  class `RoBMA_glmm_grid_nonconvergence`, as gamma, lognormal, and
-  inverse-gamma log-rate priors do on cells with few events. A normal
-  prior avoids it. The automatic computation of LOO/WAIC after fitting
-  warns instead and returns the fit without them.
+  class `RoBMA_glmm_grid_nonconvergence`. For gamma, lognormal and
+  inverse-gamma priors, a second grid clusters nodes near both prior-CDF
+  endpoints if the ordinary grid fails to converge. The automatic
+  computation of LOO/WAIC after fitting warns instead and returns the
+  fit without them.
 
 - prior_effect_null:
 
@@ -363,15 +377,30 @@ BMA.glmm(
 
 - sample:
 
-  numeric. Number of MCMC samples to save. Defaults to `5000`.
+  numeric. Number of MCMC samples to save per chain; each chain runs
+  `sample * thin` sampling iterations. Defaults to `5000`.
 
 - burnin:
 
-  numeric. Number of burn-in iterations. Defaults to `2000`.
+  numeric. Length of burn-in in samples per chain at the thinning
+  `thin`, like `sample`: each chain runs `burnin * thin` burn-in
+  iterations. Defaults to `2000`. With at least two chains, the chains
+  are checked for agreement over the last `min(burnin_extend, burnin)`
+  samples of burn-in, taken every `thin` iterations (at least 100
+  samples), before sampling starts, and with `autofit` burn-in is
+  extended until they agree (see `burnin_max_Rhat` in
+  [`set_autofit_control()`](https://fbartos.github.io/RoBMA/reference/RoBMA_control.md)
+  for when the check runs). With `burnin` below 100 the check does not
+  run, and with `burnin` at most `burnin_extend` it checks the whole
+  burn-in. The fitted JAGS object (`object$fit$burnin`) reports the
+  burn-in that was run, in samples; the fitting settings
+  (`object$fit_control$burnin`) keep the requested value.
 
 - adapt:
 
-  numeric. Number of adaptation iterations. Defaults to `500`.
+  numeric. Length of the adaptation phase in samples per chain at the
+  thinning `thin`: where a sampler adapts, each chain runs
+  `adapt * thin` adaptation iterations. Defaults to `500`.
 
 - chains:
 
@@ -379,7 +408,14 @@ BMA.glmm(
 
 - thin:
 
-  numeric. Thinning interval. Defaults to `1`.
+  numeric. Thinning interval: one sample is retained every `thin`
+  iterations. Defaults to `1`. `adapt`, `burnin` and `sample` count
+  samples at this thinning, so a fit requests
+  `(adapt + burnin + sample) * thin` iterations per chain before any
+  automatic extensions of burn-in or sampling (without the adaptation
+  iterations when no sampler adapts); see `thin` in
+  [`BayesTools::JAGS_fit()`](https://fbartos.github.io/BayesTools/reference/JAGS_fit.html)
+  for the largest settings.
 
 - parallel:
 
@@ -408,9 +444,8 @@ BMA.glmm(
 
 - silent:
 
-  logical. Whether to suppress output. Constructors with no explicit
-  default use `RoBMA.get_option("silent")` when `silent` is omitted.
-  Model-averaging wrappers default to `TRUE` unless explicitly changed.
+  logical. Whether to suppress fitting progress and some diagnostic
+  warnings. Defaults to `RoBMA.get_option("silent")`.
 
 - ...:
 

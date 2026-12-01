@@ -14,7 +14,8 @@ outcomes.
   a vector of effect sizes, or a formula with the effect size on the
   left-hand side and location moderators on the right-hand side (for
   example `yi ~ x1 + x2`). If a formula is supplied, `mods` must not be
-  specified.
+  specified. See data_input for the supported ranges of effects and
+  sampling SEs.
 
 - vi:
 
@@ -127,6 +128,17 @@ outcomes.
 
   an optional vector of study labels.
 
+- bias_exempt:
+
+  an optional logical vector with one value per original outcome row. A
+  `TRUE` row stays in the analysis with zero PET/PEESE offset. Under
+  product selection, its weight is one. Under best-p-value selection,
+  only nonexempt outcomes compete to determine the publication's weight.
+  A fully exempt publication has weight one. An exempt outcome can still
+  be associated with selection through its correlation with a nonexempt
+  outcome. Omission is equivalent to all `FALSE`. The indicator must be
+  nonmissing on rows retained for analysis.
+
 - subset:
 
   an optional logical or numeric vector specifying a subset of data to
@@ -210,3 +222,24 @@ outcomes.
 - t2i:
 
   a vector of the person-time in the control group.
+
+## Supported numerical range
+
+For retained Gaussian observations, the absolute effect estimate and the
+sampling standard error can be at most 1,000 for named effect measures
+and \\10^9\\ for `"GEN"`. Positive sampling standard errors must be at
+least \\10^{-6}\\. These inclusive limits apply on the analysis scale,
+including the log scale for ratio measures, and use the marginal SE for
+covariance input. Zero and arbitrarily small effect estimates are valid.
+Predictions that admit exactly zero sampling variance retain that
+boundary. When both `vi` and `sei` are supplied, each retained value
+must meet its own bounds (squared SE limits for `vi`). Where both are
+present they must agree to double precision. The analysis uses the
+supplied variance, completing missing variances from the supplied SEs.
+An out-of-range finite value raises
+`RoBMA_data_outside_numerical_domain` (a `RoBMA_data_error`) with the
+original row, quantity and value. For general effects, change units
+consistently for estimates, SEs, covariances, outcome-scale priors and
+any supplied `prior_unit_information_sd`. For named measures, verify the
+measure, transformation and sampling uncertainty. These are practical
+input limits. Priors retain their specified support.

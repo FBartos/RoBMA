@@ -107,8 +107,8 @@ summary(fit1_brma, include_mcmc_diagnostics = FALSE)
 #> 
 #> Estimates
 #>       Mean    SD  0.025    0.5  0.975
-#> mu  -0.700 0.186 -1.072 -0.702 -0.328
-#> tau  0.586 0.144  0.356  0.568  0.916
+#> mu  -0.716 0.187 -1.081 -0.717 -0.341
+#> tau  0.590 0.143  0.363  0.573  0.926
 ```
 
 The posterior mean for `mu` tracks the maximum-likelihood estimate from
@@ -123,7 +123,7 @@ pooled_effect(fit1_brma, transform = "EXP")
 #> 
 #> Pooled Effect Size (odds ratio)
 #>     Mean Median 0.025 0.975 PI 0.025 PI 0.975
-#> mu 0.505  0.496 0.342 0.721    0.141    1.758
+#> mu 0.497  0.488 0.339 0.711    0.137    1.742
 #> Effect estimates are summarized on the odds ratio scale using EXP on the log odds ratio measure.
 ```
 
@@ -161,20 +161,32 @@ vignette. The Poisson model corresponds to Bagos & Nikolopoulos
 
 ## Other Inference Helpers
 
-All inference helpers available for any other
+Most inference helpers available for any other
 [`brma()`](https://fbartos.github.io/RoBMA/reference/brma.md) fit work
 the same way for a
 [`brma.glmm()`](https://fbartos.github.io/RoBMA/reference/brma.glmm.md)
 fit. Meta-regression via `mods`, multilevel structures via `cluster`,
 location-scale models via `scale`, posterior summaries, plots,
-predictions, residuals, influence, and LOO comparisons with small
-exceptions where unavailable for the model specification (i.e., LOO-PIT
-residuals) all carry over. See the [*Bayesian
+predictions, residuals, influence, and LOO comparisons all carry over,
+with exceptions where unavailable for the model specification (i.e.,
+internally standardized and Pearson residuals, hat values, DFFITS and
+Cook’s distance (also as
+[`influence()`](https://rdrr.io/r/stats/lm.influence.html) columns),
+[`bfunnel()`](https://fbartos.github.io/RoBMA/reference/funnel.md), the
+z-curve plots
+([`as_zplot()`](https://fbartos.github.io/RoBMA/reference/as_zplot.brma.md),
+[`zplot()`](https://fbartos.github.io/RoBMA/reference/zplot.brma.md)),
+and cluster-unit LOO; LOO-PIT residuals of a
+[`brma.glmm()`](https://fbartos.github.io/RoBMA/reference/brma.glmm.md)
+fit are a descriptive normal approximation on the effect-size scale, see
+[`?residuals.brma`](https://fbartos.github.io/RoBMA/reference/residuals.brma.md)).
+See the [*Bayesian
 Meta-Analysis*](https://fbartos.github.io/RoBMA/articles/v02-bayesian-meta-analysis.md)
 vignette for the full walkthrough and the [*Multilevel
 Meta-Analysis*](https://fbartos.github.io/RoBMA/articles/v10-metafor-parity-multilevel.md)
-vignette for the multilevel extension; the only thing that changes here
-is the count-based input and the auxiliary baseline-rate prior.
+vignette for the multilevel extension; apart from these exceptions, the
+only thing that changes here is the count-based input and the auxiliary
+baseline-rate prior.
 
 ## References
 
