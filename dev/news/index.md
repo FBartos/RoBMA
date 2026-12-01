@@ -2,6 +2,8 @@
 
 ## version 5.0.0
 
+CRAN release: 2026-11-30
+
 ### Breaking changes
 
 - RoBMA requires JAGS 5.0.0 or later and fits models through the direct
