@@ -1,0 +1,80 @@
+// Shared arithmetic bodies of the zplot star kernels, instantiated per lane.
+//
+// Included from selnorm-star-lean.cc.inc inside a namespace of its own, with
+// SELNORM_STAR_LANE naming the lane's operations (selnorm-star-lanes.h) and
+// SELNORM_STAR_TARGET its target attribute (empty for the scalar lane). Every
+// function here carries that attribute and none uses a lambda, so a compiler
+// that does not propagate targets into nested functions sees the same code.
+// The bodies fix the IEEE operations and their order for each value; the lanes
+// only decide how many values one operation handles, so every lane returns the
+// same bits from the same inputs, apart from the lane's own Gaussian ordinate
+// (selnorm-tail.h: the vector lanes compensate the square with a fused
+// multiply-add, the scalar lane keeps Cody's split).
+
+typedef SELNORM_STAR_LANE Lane;
+
+// Finite and either zero or normal.
+SELNORM_STAR_TARGET SELNORM_TAIL_INLINE Lane::Mask normal_or_zero(Lane::Value x)
+{
+  const Lane::Value magnitude = Lane::absolute(x);
+  return Lane::both(Lane::less(magnitude, Lane::splat(std::numeric_limits<double>::infinity())),
+    Lane::either(Lane::greater_equal(magnitude, Lane::splat(std::numeric_limits<double>::min())),
+      Lane::equal(x, Lane::zero())));
+}
+
+// A moment group's polynomial points over [first, last) of the grid: t =
+// fma(z, sei, -center) / sd, the guarded double Horner of
+// selnorm_gaussian_moment_point (every product rounded on its own, every
+// intermediate normal or an exact zero, |t| within the Cephes range), the
+// Gaussian ordinate, and accum[i] += p(t) exp(-t^2/2) at every point with a
+// positive grid weight where every guard holds and the value is positive. The
+// grid weight itself is applied once per point by the caller. Every other
+// weighted point is listed in `pending`, in increasing order, for the scalar
+// evaluation (long-double Horner or the original components); the count is
+// returned. A short last pack reads and writes only its own points, so a
+// point's value never depends on where a pack starts.
+SELNORM_STAR_TARGET int grid_group(const double *z, const double *weight, int first, int last,
+    double sei, double center, double sd, const double *coefficient, double *accum, int *pending)
+{
+  const Lane::Value zero = Lane::zero();
+  const Lane::Value infinity = Lane::splat(std::numeric_limits<double>::infinity());
+  const Lane::Value cut = Lane::splat(selnorm_tail::tail_cut);
+  const Lane::Value scale = Lane::splat(sei), shift = Lane::splat(-center), divisor = Lane::splat(sd);
+  const Lane::Mask all = Lane::constant(true);
+  int count = 0;
+  for (int start = first; start < last; start += Lane::width) {
+    const int lanes = last - start < Lane::width ? last - start : Lane::width;
+    // Points without a positive grid weight are neither evaluated nor listed.
+    const Lane::Mask weighted = Lane::greater(Lane::load_partial(weight + start, lanes, 0.0), zero);
+    if (!Lane::any(weighted)) continue;
+    const Lane::Value location = Lane::load_partial(z + start, lanes, z[start]);
+    const Lane::Value t = Lane::divide(Lane::fused(location, scale, shift), divisor);
+    const Lane::Mask t_zero = Lane::equal(t, zero);
+    Lane::Mask safe = Lane::both(weighted,
+      Lane::both(normal_or_zero(t), Lane::less_equal(Lane::absolute(t), cut)));
+    Lane::Value result = Lane::splat(coefficient[7]);
+    for (int k = 6; k >= 0 && Lane::any(safe); --k) {
+      const Lane::Value product = Lane::separate(Lane::multiply(result, t));
+      const Lane::Mask product_zero = Lane::equal(product, zero);
+      // A zero product only from a zero factor.
+      safe = Lane::both(safe, Lane::both(normal_or_zero(product), Lane::either(Lane::but_not(product_zero, all),
+        Lane::either(Lane::equal(result, zero), t_zero))));
+      result = Lane::add(product, Lane::splat(coefficient[k]));
+      // A zero sum only of two zeros.
+      safe = Lane::both(safe, Lane::both(normal_or_zero(result), Lane::either(
+        Lane::but_not(Lane::equal(result, zero), all), coefficient[k] == 0 ? product_zero : Lane::constant(false))));
+    }
+    if (Lane::any(safe)) {
+      const Lane::Value value = Lane::separate(Lane::multiply(result, Lane::gaussian_ordinate(t)));
+      safe = Lane::both(safe, Lane::both(Lane::greater(result, zero),
+        Lane::both(Lane::greater(value, zero), Lane::less(value, infinity))));
+      Lane::accumulate(accum + start, lanes, safe, value);
+    }
+    unsigned left = Lane::bits(Lane::but_not(safe, weighted));
+    while (left != 0u) {
+      pending[count++] = start + __builtin_ctz(left);
+      left &= left - 1u;
+    }
+  }
+  return count;
+}

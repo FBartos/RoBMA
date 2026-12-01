@@ -89,10 +89,10 @@ extern "C" SEXP RoBMA_selnorm_normal_upper_tail(SEXP x, SEXP scalar)
   ROBMA_NATIVE_END
 }
 
-// Test and timing switch for the lanes of the zplot star kernels only: 0
+// Test and timing switch for the vector lanes (selnorm_tail::star_lane_cap): 0
 // automatic, 1 no AVX-512, 2 scalar; NULL queries. Returns the previous cap
-// with the lanes this CPU supports as attributes. Every other kernel keeps its
-// own dispatch.
+// with the star lanes this CPU supports as attributes. At 0 every kernel keeps
+// its own dispatch.
 extern "C" SEXP RoBMA_selnorm_star_lanes(SEXP cap)
 {
   ROBMA_NATIVE_BEGIN(cap)
@@ -166,6 +166,51 @@ extern "C" SEXP RoBMA_selnorm_linear_plan(SEXP mean, SEXP coefficient, SEXP sett
   REAL(out)[1] = accepted ? static_cast<double>(plan.absolute_error) : NA_REAL;
   REAL(out)[2] = accepted ? static_cast<double>(plan.groups.size()) : NA_REAL;
   UNPROTECT(1);
+  return out;
+  ROBMA_NATIVE_END
+}
+
+// The star path's guarded grid kernel on given points, for the lane tests:
+// list(accum, pending) after accum[i] += p(t) exp(-t^2/2) over [first, last)
+// (zero based, end excluded) for the polynomial `coefficient` (eight values).
+// `settings` holds first, last, sei, center and sd; `lane` is 2 (AVX-512), 1
+// (AVX2) or 0 (scalar) and must be supported by this CPU.
+extern "C" SEXP RoBMA_selnorm_star_grid(SEXP z, SEXP weight, SEXP settings, SEXP coefficient,
+                                        SEXP accum, SEXP lane)
+{
+  ROBMA_NATIVE_BEGIN(z, weight, settings, coefficient, accum, lane)
+  if (TYPEOF(z) != REALSXP || TYPEOF(weight) != REALSXP || TYPEOF(accum) != REALSXP ||
+      XLENGTH(weight) != XLENGTH(z) || XLENGTH(accum) != XLENGTH(z) || TYPEOF(settings) != REALSXP ||
+      XLENGTH(settings) != 5 || TYPEOF(coefficient) != REALSXP || XLENGTH(coefficient) != 8 ||
+      TYPEOF(lane) != INTSXP || XLENGTH(lane) != 1) {
+    Rf_error("Invalid star grid kernel arguments.");
+  }
+  const double *setting = REAL(settings);
+  const double size = static_cast<double>(XLENGTH(z));
+  if (!(setting[0] >= 0 && setting[0] <= setting[1] && setting[1] <= size) ||
+      setting[0] != std::floor(setting[0]) || setting[1] != std::floor(setting[1])) {
+    Rf_error("'settings' must start with 0 <= first <= last <= length(z).");
+  }
+  const int chosen = INTEGER(lane)[0];
+  if (!(chosen == 0 || (chosen == 1 && selnorm_tail::star_avx2_supported()) ||
+        (chosen == 2 && selnorm_tail::star_avx512_supported()))) {
+    Rf_error("This CPU does not support star lane %d.", chosen);
+  }
+  const int first = static_cast<int>(setting[0]), last = static_cast<int>(setting[1]);
+  SEXP total = PROTECT(Rf_duplicate(accum));
+  std::vector<int> pending(static_cast<std::size_t>(last - first) + 1, 0);
+  const int count = cpp_selnorm_star_grid_group(chosen, REAL(z), REAL(weight), first, last, setting[2],
+    setting[3], setting[4], REAL(coefficient), REAL(total), pending.data());
+  SEXP listed = PROTECT(Rf_allocVector(INTSXP, count));
+  for (int i = 0; i < count; ++i) INTEGER(listed)[i] = pending[i];
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 2));
+  SET_VECTOR_ELT(out, 0, total);
+  SET_VECTOR_ELT(out, 1, listed);
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 2));
+  SET_STRING_ELT(names, 0, Rf_mkChar("accum"));
+  SET_STRING_ELT(names, 1, Rf_mkChar("pending"));
+  Rf_setAttrib(out, R_NamesSymbol, names);
+  UNPROTECT(4);
   return out;
   ROBMA_NATIVE_END
 }

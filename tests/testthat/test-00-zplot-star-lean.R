@@ -5,8 +5,9 @@
 # that every guard reaches the original path. `attr(nodes, "lean") <- FALSE`
 # is the internal switch to the original path; the result's `lean_rows`
 # attribute reports each row's evaluator (1 linear plan, 2 original row
-# evaluator, 0 none), RoBMA_selnorm_star_lanes caps the kernels' lanes, and
-# RoBMA_selnorm_star_requirements evaluates their CPU requirements.
+# evaluator, 0 none), RoBMA_selnorm_star_lanes caps the kernels' lanes,
+# RoBMA_selnorm_star_requirements evaluates their CPU requirements and
+# RoBMA_selnorm_star_grid runs the grid kernel in a chosen lane.
 
 .star_lean_covariance <- function(sei, groups, within = .6, between = .3) {
 
@@ -587,4 +588,85 @@ test_that("the star lanes require every CPU feature their kernels use", {
   }
   expect_identical(requirements(stats::setNames(rep(FALSE, length(features)), features)),
     c(avx512 = FALSE, avx2 = FALSE))
+})
+
+
+test_that("the shared grid kernel evaluates the same points in every lane", {
+
+  lanes <- .star_lean_lanes()
+  supported <- c(0L, if (isTRUE(attr(lanes, "avx2"))) 1L, if (isTRUE(attr(lanes, "avx512"))) 2L)
+  sei <- .7
+  sd <- .45
+  grid <- function(z, weight, first, last, center, coefficient, lane, accum = numeric(length(z))) {
+    .Call("RoBMA_selnorm_star_grid", as.double(z), as.double(weight), c(first, last, sei, center, sd),
+      as.double(coefficient), as.double(accum), as.integer(lane), PACKAGE = "RoBMA")
+  }
+  # A point's value in plain R: the polynomial in Horner form times exp(-t^2/2).
+  # Its scale for the comparison: the same with absolute coefficients and |t|.
+  reference <- function(z, center, coefficient, absolute = FALSE) {
+    t <- (z * sei - center) / sd
+    if (absolute) {
+      t <- abs(t)
+      coefficient <- abs(coefficient)
+    }
+    value <- coefficient[8L]
+    for (k in 7:1) value <- value * t + coefficient[k]
+    value * exp(-t^2 / 2)
+  }
+  center <- .8
+  # 37 points leave a short last pack in both vector widths; every third point
+  # has no weight and is neither evaluated nor listed.
+  z <- seq(-3, 9, length.out = 37L)
+  weight <- rep(c(1, .25, 0), length.out = length(z))
+  start <- seq(-1, 1, length.out = length(z))
+  cases <- list(
+    # A positive polynomial with one point at t = 0: every weighted point is evaluated.
+    positive = list(z = c(z[-1L], center / sei), coefficient = c(1, .2, .3, .05, .02, 4e-3, 1e-3, 1e-5)),
+    # A polynomial negative on part of the grid: those points are listed.
+    negative = list(z = z, coefficient = c(.1, -1, 1, 0, 0, 0, 0, 0)),
+    # Beyond the Cephes range of the ordinate (|t| > 37.5193): a tail-only grid.
+    tail = list(z = seq(30, 40, length.out = 37L), coefficient = c(1, .2, .3, .05, .02, 4e-3, 1e-3, 1e-5)),
+    # A subnormal leading coefficient: no Horner step is normal.
+    subnormal = list(z = z, coefficient = c(1, 0, 0, 0, 0, 0, 0, 1e-310))
+  )
+  for (case in cases) {
+    runs <- lapply(supported, function(lane) grid(case$z, weight, 0, length(case$z), center,
+      case$coefficient, lane, accum = start))
+    scalar <- runs[[1L]]
+    weighted <- which(weight > 0) - 1L
+    # Every weighted point is either added or listed, never both.
+    fresh <- grid(case$z, weight, 0, length(case$z), center, case$coefficient, 0L)
+    expect_identical(fresh$pending, scalar$pending)
+    added <- which(fresh$accum != 0) - 1L
+    expect_setequal(c(added, scalar$pending), weighted)
+    expect_length(intersect(added, scalar$pending), 0L)
+    expect_identical(scalar$accum[weight == 0], start[weight == 0])
+    expect_identical(scalar$accum[scalar$pending + 1L], start[scalar$pending + 1L])
+    value <- reference(case$z, center, case$coefficient)
+    envelope <- reference(case$z, center, case$coefficient, absolute = TRUE)
+    if (length(added)) {
+      expect_lt(max(abs((fresh$accum - value)[added + 1L]) / envelope[added + 1L]), 1e-13)
+    }
+    for (run in runs[-1L]) {
+      # The vector lanes list the same points; their ordinate (a compensated
+      # square) can differ from the scalar lane's (Cody's split) in the last bits.
+      expect_identical(run$pending, scalar$pending)
+      expect_lt(max(abs(run$accum - scalar$accum) / pmax(abs(scalar$accum), 1)), 1e-14)
+      expect_identical(run, runs[[length(runs)]])
+    }
+    # A point's result does not depend on the pack it falls in.
+    for (lane in seq_along(supported)) {
+      for (split in c(1L, 3L, 5L, 18L, 36L)) {
+        left <- grid(case$z, weight, 0, split, center, case$coefficient, supported[lane], accum = start)
+        both <- grid(case$z, weight, split, length(case$z), center, case$coefficient, supported[lane],
+          accum = left$accum)
+        expect_identical(both$accum, runs[[lane]]$accum)
+        expect_identical(c(left$pending, both$pending), runs[[lane]]$pending)
+      }
+    }
+  }
+  expect_length(grid(cases$tail$z, weight, 0, 37, center, cases$tail$coefficient, 0L)$pending, 25L)
+  expect_length(grid(cases$subnormal$z, weight, 0, 37, center, cases$subnormal$coefficient, 0L)$pending, 25L)
+  expect_gt(length(grid(cases$negative$z, weight, 0, 37, center, cases$negative$coefficient, 0L)$pending), 0L)
+  expect_length(grid(cases$positive$z, weight, 0, 37, center, cases$positive$coefficient, 0L)$pending, 0L)
 })

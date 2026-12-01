@@ -283,13 +283,22 @@ log-normalizers (order k u) is outside the ledger on both paths. The step
 normalizers are the same quantities, not the same bits, in a contracting
 build: the original path's `last + difference * probability` may fuse there
 while the star lanes round the product separately (measured at most 6e-14 of
-peak, 5% of the reported error). The kernels'
-lanes (scalar, AVX2, AVX-512, with their own CPU predicates and a test cap,
-`RoBMA_selnorm_star_lanes`) build bit-identical locations, moments and plans:
-the AVX-512 lane fuses a location exactly when the build fuses the scalar
-expression, and the planner's moment products stay unfused in every lane; values
-differ only where the scalar lane's library `erfc` stands for the vector
-lanes' rational tail outside the CDF table, within the charged bounds.
+peak, 5% of the reported error). New star kernels have one arithmetic body
+(`selnorm-star-kernel.cc.inc`) instantiated per lane with small lane
+operations (`selnorm-star-lanes.h`: loads, stores, explicit fused
+multiply-adds, rounding barriers, masks); every function with intrinsics has
+its own `target` attribute and no lambda, and the lanes (scalar, AVX2,
+AVX-512, behind `star_lane()`) are reached only on GCC x86-64 for now. The
+lanes build bit-identical locations, moments, plans and grid sums from
+identical inputs: the AVX-512 lane fuses a location exactly when the build
+fuses the scalar expression, and planner and Horner products stay unfused in
+every lane. Values differ only where an existing primitive differs by lane:
+the scalar lane's library `erfc` outside the CDF table and its Cody-split
+Gaussian ordinate against the vector lanes' rational tail and compensated
+square, within the charged bounds. The test and timing cap
+`RoBMA_selnorm_star_lanes` (0 automatic, 1 no AVX-512, 2 scalar) limits every
+vector kernel, the older tail helpers included, so one build reproduces each
+lane; at 0 every kernel keeps its own dispatch.
 `test-00-zplot-star-lean.R` pins both paths, the row routes (`lean_rows`), the
 lanes and a plain-R finite-rule oracle.
 

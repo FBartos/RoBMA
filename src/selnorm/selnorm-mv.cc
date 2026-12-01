@@ -1,6 +1,7 @@
 #include "selnorm-mv.h"
 #include "selnorm-mixture-compression.h"
 #include "selnorm-tail.h"
+#include "selnorm-star-lanes.h"
 
 #include <R_ext/Lapack.h>
 #include <R_ext/BLAS.h>
@@ -8588,6 +8589,12 @@ bool cpp_selnorm_covariance_envelope_components(
 
 namespace {
 #include "selnorm-star-lean.cc.inc"
+}
+
+int cpp_selnorm_star_grid_group(int lane, const double *z, const double *weight, int first, int last,
+  double sei, double center, double sd, const double *coefficient, double *accum, int *pending)
+{
+  return star_lean_grid_group(lane, z, weight, first, last, sei, center, sd, coefficient, accum, pending);
 }
 
 

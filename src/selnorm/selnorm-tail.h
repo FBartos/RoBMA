@@ -50,6 +50,16 @@
 
 namespace selnorm_tail {
 
+// A test and timing switch for every vector lane of this header and of the
+// zplot star kernels: 0 automatic, 1 no AVX-512, 2 scalar. At 0 every kernel
+// keeps its own dispatch; at 1 and 2 one build times and tests the lanes of
+// CPUs without AVX-512 or AVX2 (RoBMA_selnorm_star_lanes).
+inline std::atomic<int> &star_lane_cap()
+{
+  static std::atomic<int> cap{0};
+  return cap;
+}
+
 // Phi(x) - 1/2 = x * R(x^2) for |x| <= 0.67448975; fitted relative error
 // 1.5e-20.
 const int central_degree = 4;
@@ -464,11 +474,12 @@ inline void gaussian_ordinates_affine_avx2(const double *z, std::size_t count,
 #pragma GCC pop_options
 
 
+// The lane cap of selnorm_tail::star_lane_cap() limits these lanes too.
 inline bool avx2_available()
 {
   static const bool supported = __builtin_cpu_supports("avx2") &&
     __builtin_cpu_supports("fma");
-  return supported;
+  return supported && star_lane_cap().load(std::memory_order_relaxed) <= 1;
 }
 #endif
 
@@ -632,21 +643,15 @@ inline bool avx512_available()
 {
   static const bool supported = __builtin_cpu_supports("avx512f") &&
     __builtin_cpu_supports("avx512dq") && __builtin_cpu_supports("fma");
-  return supported;
+  return supported && star_lane_cap().load(std::memory_order_relaxed) == 0;
 }
 #endif
 
-// Lanes of the zplot star kernels only (the double-precision star path, its
-// step-normalizer values, its mixture planner and grid). Every other kernel
-// keeps avx2_available() and avx512_available() above. The star kernels'
-// AVX-512 regions are compiled for avx512f, avx512dq, avx512vl, avx2 and fma,
-// so their predicate checks all five. star_lane_cap() is a test switch: 0
-// automatic, 1 no AVX-512, 2 scalar.
-inline std::atomic<int> &star_lane_cap()
-{
-  static std::atomic<int> cap{0};
-  return cap;
-}
+// Lanes of the zplot star kernels (the double-precision star path, its
+// step-normalizer values, its mixture planner and grid). Their AVX-512 code is
+// compiled for avx512f, avx512dq, avx512vl, avx2 and fma, so their predicate
+// checks all five; the other kernels keep avx2_available() and
+// avx512_available() above. star_lane_cap() limits both.
 
 // The CPU features the star kernels' target regions use, and each star lane's
 // requirement as a pure function of them. The runtime predicates below pass the
@@ -705,6 +710,12 @@ inline bool star_avx512_available()
 inline bool star_avx2_available()
 {
   return star_avx2_supported() && star_lane_cap().load(std::memory_order_relaxed) <= 1;
+}
+
+// The star lane in use: 2 AVX-512, 1 AVX2, 0 scalar.
+inline int star_lane()
+{
+  return star_avx512_available() ? 2 : star_avx2_available() ? 1 : 0;
 }
 
 // A rounded double kept apart from the operation that uses it, so a build

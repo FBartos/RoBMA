@@ -528,106 +528,42 @@ struct StarLeanRowScratch {
 };
 
 
-// A moment group's polynomial points over [first, last) of a nondecreasing
-// grid: t = fma(z, sei, -center) / sd, the guarded double Horner of
-// selnorm_gaussian_moment_point, exp(-t^2/2) within the Cephes range and
-// accum[i] += p(t) exp(-t^2/2) at every point with a positive grid weight
-// where every guard holds and the value is positive. The grid weight itself
-// is applied once per point by the caller. Every other weighted point is
-// listed in `pending` for the scalar evaluation (long-double Horner or the
-// original components); the count is returned.
-#if SELNORM_TAIL_HAS_AVX2
-#pragma GCC push_options
-#pragma GCC target("avx512f,avx512dq,avx512vl,avx2,fma")
-#define STAR_LEAN_SEPARATE(value) __asm__("" : "+v"(value))
-int star_lean_group_avx512(const double *z, const double *weight, int first, int last,
-    double sei, double center, double sd, const double *coefficient, double *accum, int *pending)
-{
-  const __m512d infinity = _mm512_set1_pd(std::numeric_limits<double>::infinity());
-  const __m512d smallest = _mm512_set1_pd(std::numeric_limits<double>::min());
-  const __m512d zero = _mm512_setzero_pd();
-  const auto normal_or_zero = [&](__m512d x) {
-    const __m512d magnitude = _mm512_abs_pd(x);
-    return _mm512_cmp_pd_mask(magnitude, infinity, _CMP_LT_OQ) &
-      (_mm512_cmp_pd_mask(magnitude, smallest, _CMP_GE_OQ) | _mm512_cmp_pd_mask(x, zero, _CMP_EQ_OQ));
-  };
-  int count = 0;
-  for (int start = first; start < last; start += 8) {
-    const int lanes = std::min(8, last - start);
-    const __mmask8 active = static_cast<__mmask8>((1u << lanes) - 1u);
-    const __m512d location = _mm512_mask_loadu_pd(_mm512_set1_pd(z[start]), active, z + start);
-    const __m512d w = _mm512_mask_loadu_pd(zero, active, weight + start);
-    const __m512d t = _mm512_div_pd(_mm512_fmadd_pd(location, _mm512_set1_pd(sei),
-      _mm512_set1_pd(-center)), _mm512_set1_pd(sd));
-    __mmask8 safe = normal_or_zero(t) &
-      _mm512_cmp_pd_mask(_mm512_abs_pd(t), _mm512_set1_pd(selnorm_tail::tail_cut), _CMP_LE_OQ);
-    __m512d result = _mm512_set1_pd(coefficient[7]);
-    for (int k = 6; k >= 0; --k) {
-      __m512d product = _mm512_mul_pd(result, t);
-      STAR_LEAN_SEPARATE(product);
-      const __mmask8 product_zero = _mm512_cmp_pd_mask(product, zero, _CMP_EQ_OQ);
-      safe &= normal_or_zero(product) & (static_cast<__mmask8>(~product_zero) |
-        _mm512_cmp_pd_mask(result, zero, _CMP_EQ_OQ) | _mm512_cmp_pd_mask(t, zero, _CMP_EQ_OQ));
-      const __m512d term = _mm512_set1_pd(coefficient[k]);
-      result = _mm512_add_pd(product, term);
-      const __mmask8 result_zero = _mm512_cmp_pd_mask(result, zero, _CMP_EQ_OQ);
-      safe &= normal_or_zero(result) & (static_cast<__mmask8>(~result_zero) |
-        (product_zero & (coefficient[k] == 0 ? 0xFF : 0)));
-    }
-    const __m512d ordinate = selnorm_tail::wide_kernel::gaussian_ordinate(t);
-    __m512d value = _mm512_mul_pd(result, ordinate);
-    STAR_LEAN_SEPARATE(value);
-    safe &= _mm512_cmp_pd_mask(result, zero, _CMP_GT_OQ) &
-      _mm512_cmp_pd_mask(value, zero, _CMP_GT_OQ) & _mm512_cmp_pd_mask(value, infinity, _CMP_LT_OQ);
-    const __mmask8 weighted = active & _mm512_cmp_pd_mask(w, zero, _CMP_GT_OQ);
-    safe &= weighted;
-    _mm512_mask_storeu_pd(accum + start, safe,
-      _mm512_add_pd(_mm512_mask_loadu_pd(zero, safe, accum + start), value));
-    unsigned left = static_cast<unsigned>(weighted & static_cast<__mmask8>(~safe));
-    while (left != 0) {
-      const int lane = __builtin_ctz(left);
-      pending[count++] = start + lane;
-      left &= left - 1;
-    }
-  }
-  return count;
+// The shared kernel bodies (selnorm-star-kernel.cc.inc), once per lane.
+namespace star_scalar {
+#define SELNORM_STAR_LANE selnorm_star_lanes::Scalar
+#define SELNORM_STAR_TARGET
+#include "selnorm-star-kernel.cc.inc"
+#undef SELNORM_STAR_TARGET
+#undef SELNORM_STAR_LANE
 }
-#undef STAR_LEAN_SEPARATE
-#pragma GCC pop_options
+#if SELNORM_TAIL_HAS_AVX2
+namespace star_avx2 {
+#define SELNORM_STAR_LANE selnorm_star_lanes::Avx2
+#define SELNORM_STAR_TARGET SELNORM_STAR_AVX2_TARGET
+#include "selnorm-star-kernel.cc.inc"
+#undef SELNORM_STAR_TARGET
+#undef SELNORM_STAR_LANE
+}
+namespace star_avx512 {
+#define SELNORM_STAR_LANE selnorm_star_lanes::Avx512
+#define SELNORM_STAR_TARGET SELNORM_STAR_AVX512_TARGET
+#include "selnorm-star-kernel.cc.inc"
+#undef SELNORM_STAR_TARGET
+#undef SELNORM_STAR_LANE
+}
 #endif
 
-// The same in portable scalar arithmetic (no AVX-512 state).
-int star_lean_group_scalar(const double *z, const double *weight, int first, int last,
-    double sei, double center, double sd, const double *coefficient, double *accum,
-    int *pending, double *t, double *ordinate)
+// grid_group of the given lane (selnorm_tail::star_lane()).
+int star_lean_grid_group(int lane, const double *z, const double *weight, int first, int last,
+    double sei, double center, double sd, const double *coefficient, double *accum, int *pending)
 {
-  int count = 0;
-  selnorm_tail::gaussian_ordinates_affine(z + first, last - first, sei, center, sd, t, ordinate);
-  for (int point = first; point < last; ++point) {
-    if (!(weight[point] > 0.0)) continue;
-    const double x = t[point - first];
-    bool safe = std::isfinite(x) && (x == 0 || std::isnormal(x)) &&
-      std::fabs(x) <= selnorm_tail::tail_cut;
-    double result = coefficient[7];
-    for (int k = 6; k >= 0 && safe; --k) {
-      const double previous = result;
-      const double product = selnorm_tail::separate_rounding(previous * x);
-      safe = std::isfinite(product) && (product == 0 ? previous == 0 || x == 0 : std::isnormal(product));
-      if (!safe) break;
-      result = product + coefficient[k];
-      safe = std::isfinite(result) && (result == 0 ?
-        product == 0 && coefficient[k] == 0 : std::isnormal(result));
-    }
-    if (safe && result > 0) {
-      const double value = selnorm_tail::separate_rounding(result * ordinate[point - first]);
-      if (value > 0 && std::isfinite(value)) {
-        accum[point] += value;
-        continue;
-      }
-    }
-    pending[count++] = point;
-  }
-  return count;
+#if SELNORM_TAIL_HAS_AVX2
+  if (lane == 2) return star_avx512::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending);
+  if (lane == 1) return star_avx2::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending);
+#else
+  (void) lane;
+#endif
+  return star_scalar::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending);
 }
 
 // One row: the linear plan and its double evaluation, or (planner refusal,
@@ -735,11 +671,7 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
     }
     density[point] += exact(group, point);
   };
-#if SELNORM_TAIL_HAS_AVX2
-  const bool wide = selnorm_tail::star_avx512_available();
-#else
-  const bool wide = false;
-#endif
+  const int lane = selnorm_tail::star_lane();
   for (SelNormGaussianMomentGroup const &group : plan.groups) {
     if (group.source_count == 1) {
       // Singletons use their original coefficient at every weighted point.
@@ -786,16 +718,8 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
     if (first >= last) continue;
     if (grid.sorted && group.double_safe && !group.constant) {
       int *pending = scratch.pending.data();
-#if SELNORM_TAIL_HAS_AVX2
-      const int count = wide ?
-        star_lean_group_avx512(z, weight, first, last, row.sei, group.mean, row.sd,
-          group.coefficient.data(), accum, pending) :
-        star_lean_group_scalar(z, weight, first, last, row.sei, group.mean, row.sd,
-          group.coefficient.data(), accum, pending, scratch.t.data(), scratch.ordinate.data());
-#else
-      const int count = star_lean_group_scalar(z, weight, first, last, row.sei, group.mean, row.sd,
-        group.coefficient.data(), accum, pending, scratch.t.data(), scratch.ordinate.data());
-#endif
+      const int count = star_lean_grid_group(lane, z, weight, first, last, row.sei, group.mean, row.sd,
+        group.coefficient.data(), accum, pending);
       for (int index = 0; index < count; ++index) declined(group, pending[index]);
       continue;
     }
@@ -812,9 +736,8 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
       }
       if (group.double_safe) {
         int pending = 0;
-        double t = 0, ordinate = 0;
-        if (star_lean_group_scalar(z, weight, point, point + 1, row.sei, group.mean, row.sd,
-            group.coefficient.data(), accum, &pending, &t, &ordinate) == 0) continue;
+        if (star_lean_grid_group(lane, z, weight, point, point + 1, row.sei, group.mean, row.sd,
+            group.coefficient.data(), accum, &pending) == 0) continue;
       }
       declined(group, point);
     }
