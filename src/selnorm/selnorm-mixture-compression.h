@@ -202,6 +202,15 @@ namespace moments_avx512 {
 #undef SELNORM_STAR_LANE
 }
 #endif
+#if SELNORM_STAR_HAS_NEON
+namespace moments_neon {
+#define SELNORM_STAR_LANE selnorm_star_lanes::Neon
+#define SELNORM_STAR_TARGET SELNORM_STAR_NEON_TARGET
+#include "selnorm-star-moments.cc.inc"
+#undef SELNORM_STAR_TARGET
+#undef SELNORM_STAR_LANE
+}
+#endif
 
 // linear_run of the given lane (selnorm_tail::star_lane()).
 inline bool linear_run(int lane, double const *mean, double const *coefficient, std::size_t begin,
@@ -211,6 +220,9 @@ inline bool linear_run(int lane, double const *mean, double const *coefficient, 
   if (lane == 2) return moments_avx512::linear_run(mean, coefficient, begin, end, inverse_largest, inverse_sd,
     center, lanes);
   if (lane == 1) return moments_avx2::linear_run(mean, coefficient, begin, end, inverse_largest, inverse_sd,
+    center, lanes);
+#elif SELNORM_STAR_HAS_NEON
+  if (lane == 3) return moments_neon::linear_run(mean, coefficient, begin, end, inverse_largest, inverse_sd,
     center, lanes);
 #else
   (void) lane;

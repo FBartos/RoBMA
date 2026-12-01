@@ -1770,6 +1770,15 @@ namespace star_normalizer_avx512 {
 #undef SELNORM_STAR_LANE
 }
 #endif
+#if SELNORM_STAR_HAS_NEON
+namespace star_normalizer_neon {
+#define SELNORM_STAR_LANE selnorm_star_lanes::Neon
+#define SELNORM_STAR_TARGET SELNORM_STAR_NEON_TARGET
+#include "selnorm-star-normalizer.cc.inc"
+#undef SELNORM_STAR_TARGET
+#undef SELNORM_STAR_LANE
+}
+#endif
 
 // The routing of step_normalizer_product for every batch of one row, and the
 // constants it derives from the row's sd and sei, the weights and the
@@ -1892,6 +1901,11 @@ bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const dou
         done = star_normalizer_avx2::bounded_batch(row, nodes, base, loading, fused, at, count, inverse_scale,
           location, scaled, product, &failed, executed);
       } else
+#elif SELNORM_STAR_HAS_NEON
+      if (lane == 3) {
+        done = star_normalizer_neon::bounded_batch(row, nodes, base, loading, fused, at, count, inverse_scale,
+          location, scaled, product, &failed, executed);
+      } else
 #endif
       {
         done = star_normalizer_scalar::bounded_batch(row, nodes, base, loading, fused, at, count, inverse_scale,
@@ -1918,6 +1932,11 @@ bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const dou
         location, scaled, executed);
     } else if (row.lane == 1) {
       state = star_normalizer_avx2::telescoped_batch(row, nodes, base, loading, fused, count, inverse_scale,
+        location, scaled, executed);
+    } else
+#elif SELNORM_STAR_HAS_NEON
+    if (row.lane == 3) {
+      state = star_normalizer_neon::telescoped_batch(row, nodes, base, loading, fused, count, inverse_scale,
         location, scaled, executed);
     } else
 #endif

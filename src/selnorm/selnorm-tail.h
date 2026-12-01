@@ -635,8 +635,9 @@ inline bool avx512_available()
 // above, which depend on the CPU alone. The star kernels' AVX-512 regions are
 // compiled for avx512f, avx512dq, avx512vl, avx2 and fma, so their predicate
 // checks all five. star_lane_cap() is a test and timing switch for the star
-// lanes alone: 0 automatic, 1 no AVX-512, 2 scalar. A star call reads
-// star_lane() once and passes that lane to every kernel it reaches.
+// lanes alone: 0 automatic, 1 no AVX-512 (on AArch64 the NEON lane at both),
+// 2 scalar. A star call reads star_lane() once and passes that lane to every
+// kernel it reaches.
 inline std::atomic<int> &star_lane_cap()
 {
   static std::atomic<int> cap{0};
@@ -706,10 +707,22 @@ inline bool star_avx2_available()
   return star_avx2_supported() && star_lane_cap().load(std::memory_order_relaxed) <= 1;
 }
 
-// The star lane in use: 2 AVX-512, 1 AVX2, 0 scalar.
+// The NEON lane exists in every AArch64 build by GCC or clang: Advanced SIMD
+// is part of the base architecture, so it needs no run-time check.
+inline bool star_neon_supported()
+{
+  return SELNORM_STAR_HAS_NEON != 0;
+}
+
+inline bool star_neon_available()
+{
+  return star_neon_supported() && star_lane_cap().load(std::memory_order_relaxed) <= 1;
+}
+
+// The star lane in use: 3 NEON, 2 AVX-512, 1 AVX2, 0 scalar.
 inline int star_lane()
 {
-  return star_avx512_available() ? 2 : star_avx2_available() ? 1 : 0;
+  return star_neon_available() ? 3 : star_avx512_available() ? 2 : star_avx2_available() ? 1 : 0;
 }
 
 // A rounded double kept apart from the operation that uses it, so a build

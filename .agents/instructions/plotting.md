@@ -291,51 +291,63 @@ tail`, added to the normalizer and, as an absolute value, to the magnitude),
 an out-of-line probe of that expression (`star_normalizer_step_fused()`)
 tells whether the build fuses the normalizer sum, and the vector lanes then
 fuse it explicitly or round the product first, the magnitude always adding
-the rounded product, so values and accept/retry decisions match lane by lane.
+the rounded product, so values and accept/retry decisions match the original
+routine run with the same tails. That routine has no NEON tails (on AArch64
+it uses the scalar lane's), so there the NEON lane's telescoped values agree
+with it only to the tails' difference below, and a batch exactly at the 1e-8
+magnitude check can move to the per-node form in one and not the other.
 The bounded two-bin normalizers are the same quantities, not the same bits,
 there: the original path's `last + difference * probability` may fuse while
 every star lane rounds the product separately (measured at most 6e-14 of
 peak, 5% of the reported error). The star kernels (normalizer batches, grid
-groups, coefficient emission, planner moment runs) each have one arithmetic
-body (`selnorm-star-normalizer.cc.inc`, `selnorm-star-kernel.cc.inc`,
-`selnorm-star-moments.cc.inc`) instantiated per lane with small lane
-operations (`selnorm-star-lanes.h`: loads, stores, explicit fused
-multiply-adds, rounding barriers, masks, table rows loaded and transposed);
-every function with intrinsics has its own `target` attribute and no lambda,
-and the lanes (scalar, AVX2, AVX-512, behind `star_lane()`) are reached on
-x86-64 builds by GCC or clang; the vector lanes evaluate the tail kernel
-(exponential, Gaussian ordinate, rational upper tail) through their own
-attribute-based copies, not the GCC target regions of `selnorm-tail.h`. The
-planner keeps eight logical partial sums at every
-width (two AVX2 packs per eight components). The scalar lane keeps each
-quantity's original routine: `std::fma` where the original scalar loops use
-it, `selnorm_fma` for the bounded score, the library `erfc`. The
+groups, Gaussian ordinates, coefficient emission, planner moment runs) each
+have one arithmetic body (`selnorm-star-normalizer.cc.inc`,
+`selnorm-star-kernel.cc.inc`, `selnorm-star-moments.cc.inc`) instantiated per
+lane with small lane operations (`selnorm-star-lanes.h`: loads, stores,
+explicit fused multiply-adds, rounding barriers, masks, table rows loaded and
+transposed); every function with intrinsics has its own `target` attribute
+and no lambda. The lanes behind `star_lane()` are the scalar lane (0)
+everywhere; AVX2 (1, four wide) and AVX-512 (2, eight wide) in x86-64 builds
+by GCC or clang, chosen at run time from the CPU; and NEON (3, two wide) in
+AArch64 builds by GCC or clang, always, as Advanced SIMD is part of the base
+architecture. Other compilers and architectures use the scalar lane. The
+vector lanes evaluate the tail kernel (exponential, Gaussian ordinate,
+rational upper tail) through their own attribute-based copies, not the GCC
+target regions of `selnorm-tail.h`, which serve the older helpers on GCC
+x86-64 only. The planner keeps eight logical partial sums at every width
+(two AVX2 or four NEON packs per eight components, the same lane assignment,
+reduction tree, min/max operand order and signed zeros). The scalar lane
+keeps each quantity's original routine: `std::fma` where the original scalar
+loops use it, `selnorm_fma` for the bounded score, the library `erfc`. The
 lanes build bit-identical locations, moments, plans and grid sums from
-identical inputs: the AVX-512 lane fuses a location exactly when the build
-fuses the scalar expression, and planner and Horner products stay unfused in
-every lane. Values differ only where an existing primitive differs by lane,
-within the charged bounds: in the bounded two-bin route at 6 <= |score| < 8
-(the scalar lane's library `erfc` against the vector lanes' rational tail);
-in the telescoped batch at any score, as in the older tail kernel it
-inherits (its scalar instantiation writes the rational polynomials' Horner
-steps as plain products and sums, which round separately unless the build
-contracts them, and keeps Cody's split ordinate; the vector ones fuse the
-steps and compensate the square; about 1e-15 relative at most, at 3,214 of
-25,001 central scores in the review's sweep); and in the grid's Gaussian ordinate
-(Cody's split against the compensated square). AVX2 and AVX-512 agree bit for
-bit everywhere, and the bounded route's table (|score| < 6) and step values
-(|score| >= 8) agree in all three lanes; the lane tests pin both and assert
-which lane's kernel body ran. The test and timing cap
-`RoBMA_selnorm_star_lanes` (0 automatic, 1 no AVX-512, 2 scalar) limits the
-star lanes only: a star call reads `star_lane()` once and passes that lane to
-every star kernel it reaches (normalizer batches, emission, planner runs, grid
-groups, Gaussian ordinates), so one build reproduces each lane of the double
-path, while every other kernel (the older tail helpers of the likelihood, of
-the selection-adjusted z-curve density and of the original path a star call
-may fall back to) keeps the CPU's dispatch. A capped `zplot()` therefore
-matches a CPU without those lanes in its star calls, not in the last bits of
-the curve where those helpers enter it (at most 6e-17 of peak on the Assink
-fits at cap 2).
+identical inputs: the vector lanes fuse a location exactly when the build
+fuses the scalar expression (`star_lean_location_fused()`; clang contracts it
+by default on AArch64), and planner and Horner products stay unfused in every
+lane (rounding barriers that GCC and clang both keep). Values differ only
+where an existing primitive differs by lane, within the charged bounds: in
+the bounded two-bin route at 6 <= |score| < 8 (the scalar lane's library
+`erfc` against the vector lanes' rational tail); in the telescoped batch at
+any score, as in the older tail kernel it inherits (its scalar instantiation
+writes the rational polynomials' Horner steps as plain products and sums,
+which round separately unless the build contracts them, and keeps Cody's
+split ordinate; the vector ones fuse the steps and compensate the square;
+about 1e-15 relative at most, at 3,214 of 25,001 central scores in the
+review's sweep on x86-64); and in the grid's Gaussian ordinate (Cody's split
+against the compensated square). AVX2 and AVX-512 agree bit for bit
+everywhere, and the bounded route's table (|score| < 6) and step values
+(|score| >= 8) agree in every lane; the lane tests pin both, compare each
+vector lane the build has with the scalar lane and assert which lane's kernel
+body ran. The test and timing cap `RoBMA_selnorm_star_lanes` (0 automatic,
+1 no AVX-512, 2 scalar; on AArch64 0 and 1 select NEON) limits the star lanes
+only: a star call reads `star_lane()` once and passes that lane to every star
+kernel it reaches (normalizer batches, emission, planner runs, grid groups,
+Gaussian ordinates), so one build reproduces each lane of the double path,
+while every other kernel (the older tail helpers of the likelihood, of the
+selection-adjusted z-curve density and of the original path a star call may
+fall back to) keeps the CPU's dispatch. A capped `zplot()` therefore matches
+a CPU without those lanes in its star calls, not in the last bits of the
+curve where those helpers enter it (at most 6e-17 of peak on the Assink fits
+at cap 2 on x86-64).
 `test-00-zplot-star-lean.R` pins both paths, the row routes (`lean_rows`), the
 lanes and a plain-R finite-rule oracle.
 

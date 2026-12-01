@@ -2,10 +2,10 @@
 // instantiated per lane there (see selnorm-star-kernel.cc.inc for the form).
 // A bin keeps eight logical partial sums at every width: component i of a run
 // [begin, end) adds to logical lane (i - begin) % 8, an eight-component group
-// being one AVX-512 pack, two AVX2 packs or eight scalar steps, so every lane
-// performs the same IEEE operations on every partial sum, each product rounded
-// on its own. Inactive lanes of a short pack add zeros (no partial sum is a
-// negative zero) and keep their range.
+// being one AVX-512 pack, two AVX2 packs, four NEON packs or eight scalar
+// steps, so every lane performs the same IEEE operations on every partial
+// sum, each product rounded on its own. Inactive lanes of a short pack add
+// zeros (no partial sum is a negative zero) and keep their range.
 
 typedef SELNORM_STAR_LANE Lane;
 

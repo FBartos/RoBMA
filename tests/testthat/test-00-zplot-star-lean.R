@@ -190,9 +190,10 @@
 .star_lean_rows <- function(x) attr(x, "lean_rows")
 
 
-# Sets the lane cap of the star kernels (0 automatic, 1 no AVX-512, 2 scalar)
-# and returns the previous one, with the lanes this CPU supports and the lane a
-# star call used under it ("lane": 2 AVX-512, 1 AVX2, 0 scalar).
+# Sets the lane cap of the star kernels (0 automatic, 1 no AVX-512 (NEON on
+# AArch64 at both), 2 scalar) and returns the previous one, with the lanes this
+# CPU and build support and the lane a star call used under it ("lane": 3 NEON,
+# 2 AVX-512, 1 AVX2, 0 scalar).
 .star_lean_lanes <- function(cap = NULL) {
 
   .Call("RoBMA_selnorm_star_lanes", if (is.null(cap)) NULL else as.integer(cap), PACKAGE = "RoBMA")
@@ -203,16 +204,21 @@
 .star_lean_supported <- function() {
 
   lanes <- .star_lean_lanes()
-  c(0L, if (isTRUE(attr(lanes, "avx2"))) 1L, if (isTRUE(attr(lanes, "avx512"))) 2L)
+  c(0L, if (isTRUE(attr(lanes, "avx2"))) 1L, if (isTRUE(attr(lanes, "avx512"))) 2L,
+    if (isTRUE(attr(lanes, "neon"))) 3L)
 }
 
 
-# At the end of a lane test: an explicit skip naming the vector lanes this CPU
-# or build lacks (arm64 builds and compilers other than GCC and clang run the scalar lane only), whose
-# expectations could not run.
+# Whether R runs on AArch64, where GCC and clang builds have the NEON lane.
+.star_lean_aarch64 <- function() R.version$arch %in% c("aarch64", "arm64")
+
+
+# At the end of a lane test: an explicit skip naming the vector lanes of this
+# architecture that the CPU or build lacks (x86-64: AVX2, AVX-512; AArch64:
+# NEON), whose expectations could not run.
 .star_lean_skip_missing <- function(supported) {
 
-  vector <- c(AVX2 = 1L, `AVX-512` = 2L)
+  vector <- if (.star_lean_aarch64()) c(NEON = 3L) else c(AVX2 = 1L, `AVX-512` = 2L)
   missing <- names(vector)[!vector %in% supported]
   if (length(missing)) {
     testthat::skip(paste0("no ", paste(missing, collapse = " or "),
@@ -646,6 +652,27 @@ test_that("the lane cap changes only the star kernels", {
 })
 
 
+test_that("the lane cap selects the star lanes of the build's architecture", {
+
+  previous <- .star_lean_lanes()
+  on.exit(.star_lean_lanes(previous), add = TRUE)
+  # The lane a star call uses under `cap`: set it, then restore the cap it replaced.
+  lane_at <- function(cap) attr(.star_lean_lanes(.star_lean_lanes(cap)), "lane")
+  lanes <- vapply(0:2, lane_at, 0L)
+  # Every AArch64 build (GCC or clang) has the NEON lane, used at caps 0 and 1;
+  # x86-64 builds have no NEON lane and use AVX-512, AVX2 or scalar by the CPU.
+  expect_identical(isTRUE(attr(previous, "neon")), .star_lean_aarch64())
+  if (.star_lean_aarch64()) {
+    expect_false(isTRUE(attr(previous, "avx2")) || isTRUE(attr(previous, "avx512")))
+    expect_identical(lanes, c(3L, 3L, 0L))
+  } else {
+    avx2 <- isTRUE(attr(previous, "avx2"))
+    automatic <- if (isTRUE(attr(previous, "avx512"))) 2L else if (avx2) 1L else 0L
+    expect_identical(lanes, c(automatic, if (avx2) 1L else 0L, 0L))
+  }
+})
+
+
 test_that("the shared grid kernel evaluates the same points in every lane", {
 
   supported <- .star_lean_supported()
@@ -668,7 +695,7 @@ test_that("the shared grid kernel evaluates the same points in every lane", {
     value * exp(-t^2 / 2)
   }
   center <- .8
-  # 37 points leave a short last pack in both vector widths; every third point
+  # 37 points leave a short last pack in every vector width; every third point
   # has no weight and is neither evaluated nor listed.
   z <- seq(-3, 9, length.out = 37L)
   weight <- rep(c(1, .25, 0), length.out = length(z))
@@ -852,12 +879,22 @@ test_that("the telescoped batch rounds and decides as the original batch routine
   }
   # A retried batch takes the per-node form, as the original routine does when
   # its own batch declines (its tails are the CPU's vector lane, so lane 0 of a
-  # vector CPU can differ there).
-  same_as_batch <- function(result, lane) {
+  # vector CPU can differ there). The original routine has no NEON tails: on
+  # AArch64 its batch takes the scalar lane's, which differ from the NEON
+  # lane's in the last bits (Cody's split against the compensated square), so
+  # there the NEON values match it bit for bit only where a tail is 1 - Q(x)
+  # rounded near one (scores near -5.75: Q's last-bit differences, about 1e-24,
+  # vanish in that rounding; `exact`), and to 1e-14 elsewhere, with the same
+  # decision everywhere.
+  same_as_batch <- function(result, lane, exact = TRUE) {
     expect_false(is.na(result$accepted))
     expect_identical(!is.null(result$batch), result$accepted)
     if (isTRUE(result$accepted)) {
-      expect_identical(result$star, result$batch)
+      if (exact || lane != 3L) {
+        expect_identical(result$star, result$batch)
+      } else {
+        expect_lt(max(abs(result$star / result$batch - 1)), 1e-14)
+      }
     } else if (lane > 0L) {
       expect_identical(result$star, result$original)
     }
@@ -882,8 +919,8 @@ test_that("the telescoped batch rounds and decides as the original batch routine
     }
     # Ordinary batches of two and four bins.
     for (loading in c(.3, 1, 3)) {
-      same_as_batch(run(seq(-3, 3, length.out = 37L), c(1, .4), two, lane, loading), lane)
-      same_as_batch(run(seq(-3, 3, length.out = 37L), c(1, .7, .5, .3), four, lane, loading), lane)
+      same_as_batch(run(seq(-3, 3, length.out = 37L), c(1, .4), two, lane, loading), lane, exact = FALSE)
+      same_as_batch(run(seq(-3, 3, length.out = 37L), c(1, .7, .5, .3), four, lane, loading), lane, exact = FALSE)
     }
   }
   # Without contraction the first fixture fails the check; a fused sum passes it.
@@ -950,8 +987,9 @@ test_that("the node cache gives a collecting call exactly the node work of a mas
         .star_lean_call(case, allowance = 1e-6 * peak))
       expect_identical(stats(cache)[3L], hits)
     }
-    # Another lane is another primitive: a miss. Where no other lane exists (a
-    # scalar-only CPU or build, such as arm64), the same lane hits.
+    # Another lane is another primitive: a miss (on AArch64 the scalar lane
+    # against NEON). Where no other lane exists (a scalar-only CPU or build),
+    # the same lane hits.
     # The lane under `cap`: set it, then restore the cap it replaced.
     lane_at <- function(cap) attr(.star_lean_lanes(.star_lean_lanes(cap)), "lane")
     current <- lane_at(previous)

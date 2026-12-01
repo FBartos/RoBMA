@@ -7,15 +7,16 @@
 // barriers, comparisons and masks. The body holds the arithmetic, its order,
 // its validity rules and its fallback policy, so every lane performs the same
 // IEEE operations on each value; a lane changes only how many values one
-// operation handles (one, four or eight; a two-wide lane can be added the same
-// way). Every function that contains intrinsics carries its own target
-// attribute (no target pragmas and no lambdas, which clang would compile for
-// the default target), and the vector lanes are reached only through the star
-// predicates of selnorm-tail.h (star_lane()). The x86-64 lanes compile under
-// GCC and clang alike (SELNORM_STAR_HAS_X86); so do the tail-kernel copies
-// they evaluate the exponential, the Gaussian ordinate and the rational upper
-// tail with (below), which use the same lane attributes instead of the GCC
-// target regions of selnorm-tail.h.
+// operation handles (one; two for NEON; four for AVX2; eight for AVX-512).
+// Every function that contains intrinsics carries its own target attribute
+// (no target pragmas and no lambdas, which clang would compile for the default
+// target), and the vector lanes are reached only through the star predicates
+// of selnorm-tail.h (star_lane()). The x86-64 lanes compile under GCC and
+// clang alike (SELNORM_STAR_HAS_X86), the NEON lane under either on AArch64
+// (SELNORM_STAR_HAS_NEON); so do the tail-kernel copies they evaluate the
+// exponential, the Gaussian ordinate and the rational upper tail with (below),
+// which use the lanes' own attributes instead of the GCC target regions of
+// selnorm-tail.h.
 
 #include <cmath>
 #include <cstddef>
@@ -148,6 +149,63 @@ namespace star_avx2_kernel {
 namespace star_avx512_kernel {
 #define SELNORM_TAIL_LANE StarAvx512Lane
 #define SELNORM_TAIL_TARGET SELNORM_STAR_AVX512_TARGET
+#include "selnorm-tail-kernel.cc.inc"
+#undef SELNORM_TAIL_TARGET
+#undef SELNORM_TAIL_LANE
+}
+
+}  // namespace selnorm_tail
+#endif
+
+#if SELNORM_STAR_HAS_NEON
+#include <arm_neon.h>
+// Advanced SIMD is part of the AArch64 base architecture: the NEON lane needs
+// no target attribute.
+#define SELNORM_STAR_NEON_TARGET
+
+namespace selnorm_tail {
+
+// The tail kernel's lane operations for the NEON star lane, two doubles in an
+// Advanced SIMD register, operation for operation those of StarAvx2Lane.
+struct StarNeonLane {
+  typedef float64x2_t Value;
+  typedef uint64x2_t Mask;
+  static constexpr bool compensated_ordinate = true;
+
+  static SELNORM_TAIL_INLINE Value splat(double value) { return vdupq_n_f64(value); }
+  static SELNORM_TAIL_INLINE Value add(Value a, Value b) { return vaddq_f64(a, b); }
+  static SELNORM_TAIL_INLINE Value subtract(Value a, Value b) { return vsubq_f64(a, b); }
+  static SELNORM_TAIL_INLINE Value multiply(Value a, Value b) { return vmulq_f64(a, b); }
+  static SELNORM_TAIL_INLINE Value divide(Value a, Value b) { return vdivq_f64(a, b); }
+  // a * b + c in one rounding: FMLA computes c + a * b.
+  static SELNORM_TAIL_INLINE Value fused(Value a, Value b, Value c) { return vfmaq_f64(c, a, b); }
+  static SELNORM_TAIL_INLINE Value absolute(Value a) { return vabsq_f64(a); }
+  // Ties to even (FRINTN), as _MM_FROUND_TO_NEAREST_INT.
+  static SELNORM_TAIL_INLINE Value round_nearest(Value a) { return vrndnq_f64(a); }
+  // The exponent is integral, so the truncating conversion (FCVTZS) is exact,
+  // as AVX2's conversion in the current rounding mode is.
+  static SELNORM_TAIL_INLINE Value power_of_two(Value exponent) {
+    return vreinterpretq_f64_s64(vshlq_n_s64(vaddq_s64(vcvtq_s64_f64(exponent), vdupq_n_s64(1023)), 52));
+  }
+  // Truncation toward zero (FRINTZ) of 16 a, times 1/16.
+  static SELNORM_TAIL_INLINE Value sixteenth(Value a) {
+    return vmulq_f64(vrndq_f64(vmulq_f64(a, vdupq_n_f64(16.0))), vdupq_n_f64(0.0625));
+  }
+  static SELNORM_TAIL_INLINE Mask less_equal(Value a, Value b) { return vcleq_f64(a, b); }
+  static SELNORM_TAIL_INLINE Mask greater(Value a, Value b) { return vcgtq_f64(a, b); }
+  static SELNORM_TAIL_INLINE Value select(Mask mask, Value when_true, Value when_false) {
+    return vbslq_f64(mask, when_true, when_false);
+  }
+  static SELNORM_TAIL_INLINE bool any(Mask mask) {
+    return (vgetq_lane_u64(mask, 0) | vgetq_lane_u64(mask, 1)) != 0;
+  }
+  static SELNORM_TAIL_INLINE Mask negate(Mask mask) { return veorq_u64(mask, vdupq_n_u64(~UINT64_C(0))); }
+  static SELNORM_TAIL_INLINE Mask conjunction(Mask left, Mask right) { return vandq_u64(left, right); }
+};
+
+namespace star_neon_kernel {
+#define SELNORM_TAIL_LANE StarNeonLane
+#define SELNORM_TAIL_TARGET SELNORM_STAR_NEON_TARGET
 #include "selnorm-tail-kernel.cc.inc"
 #undef SELNORM_TAIL_TARGET
 #undef SELNORM_TAIL_LANE
@@ -556,6 +614,118 @@ struct Avx512 {
   }
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value upper_tail(Value score) {
     return selnorm_tail::star_avx512_kernel::upper_tail(score);
+  }
+};
+#endif
+
+#if SELNORM_STAR_HAS_NEON
+// Two values in an Advanced SIMD register, operation for operation the AVX2
+// lane; masks are all-ones lanes.
+struct Neon {
+  typedef float64x2_t Value;
+  typedef uint64x2_t Mask;
+  static constexpr int width = 2;
+  static constexpr int id = 3;
+
+  static SELNORM_TAIL_INLINE Value zero() { return vdupq_n_f64(0.0); }
+  static SELNORM_TAIL_INLINE Value splat(double value) { return vdupq_n_f64(value); }
+  // Lane indices (0, 1) below `lanes`.
+  static SELNORM_TAIL_INLINE Mask first(int lanes) {
+    return vcltq_f64(vsetq_lane_f64(1.0, vdupq_n_f64(0.0), 1), vdupq_n_f64(static_cast<double>(lanes)));
+  }
+  static SELNORM_TAIL_INLINE Value load(const double *p) { return vld1q_f64(p); }
+  // The first `lanes` values, `fill` elsewhere; no memory past them is read.
+  static SELNORM_TAIL_INLINE Value load_partial(const double *p, int lanes, double fill) {
+    if (lanes >= 2) return vld1q_f64(p);
+    const float64x2_t filled = vdupq_n_f64(fill);
+    return lanes > 0 ? vld1q_lane_f64(p, filled, 0) : filled;
+  }
+  static SELNORM_TAIL_INLINE void store(double *p, Value v) { vst1q_f64(p, v); }
+  static SELNORM_TAIL_INLINE void store_partial(double *p, int lanes, Value v) {
+    if (lanes >= 2) {
+      vst1q_f64(p, v);
+    } else if (lanes > 0) {
+      vst1q_lane_f64(p, v, 0);
+    }
+  }
+  static SELNORM_TAIL_INLINE Value add(Value a, Value b) { return vaddq_f64(a, b); }
+  static SELNORM_TAIL_INLINE Value subtract(Value a, Value b) { return vsubq_f64(a, b); }
+  static SELNORM_TAIL_INLINE Value multiply(Value a, Value b) { return vmulq_f64(a, b); }
+  static SELNORM_TAIL_INLINE Value divide(Value a, Value b) { return vdivq_f64(a, b); }
+  // a * b + c in one rounding: FMLA computes c + a * b.
+  static SELNORM_TAIL_INLINE Value fused(Value a, Value b, Value c) { return vfmaq_f64(c, a, b); }
+  static SELNORM_TAIL_INLINE Value fused_score(Value a, Value b, Value c) { return vfmaq_f64(c, a, b); }
+  static SELNORM_TAIL_INLINE Value absolute(Value a) { return vabsq_f64(a); }
+  static SELNORM_TAIL_INLINE Value separate(Value a) {
+    __asm__("" : "+w"(a));
+    return a;
+  }
+  static SELNORM_TAIL_INLINE Mask less(Value a, Value b) { return vcltq_f64(a, b); }
+  static SELNORM_TAIL_INLINE Mask less_equal(Value a, Value b) { return vcleq_f64(a, b); }
+  static SELNORM_TAIL_INLINE Mask greater(Value a, Value b) { return vcgtq_f64(a, b); }
+  static SELNORM_TAIL_INLINE Mask greater_equal(Value a, Value b) { return vcgeq_f64(a, b); }
+  static SELNORM_TAIL_INLINE Mask equal(Value a, Value b) { return vceqq_f64(a, b); }
+  static SELNORM_TAIL_INLINE Mask both(Mask a, Mask b) { return vandq_u64(a, b); }
+  static SELNORM_TAIL_INLINE Mask either(Mask a, Mask b) { return vorrq_u64(a, b); }
+  // b and not a (BIC computes its first operand and not its second).
+  static SELNORM_TAIL_INLINE Mask but_not(Mask a, Mask b) { return vbicq_u64(b, a); }
+  static SELNORM_TAIL_INLINE Mask constant(bool value) { return vdupq_n_u64(value ? ~UINT64_C(0) : 0); }
+  static SELNORM_TAIL_INLINE bool any(Mask m) { return (vgetq_lane_u64(m, 0) | vgetq_lane_u64(m, 1)) != 0; }
+  // The lanes' top bits, as MOVMSKPD gives them.
+  static SELNORM_TAIL_INLINE unsigned bits(Mask m) {
+    return static_cast<unsigned>((vgetq_lane_u64(m, 0) >> 63) | ((vgetq_lane_u64(m, 1) >> 63) << 1));
+  }
+  static SELNORM_TAIL_INLINE void accumulate(double *p, int lanes, Mask m, Value v) {
+    if (lanes >= 2) {
+      const float64x2_t old = vld1q_f64(p);
+      vst1q_f64(p, vbslq_f64(m, vaddq_f64(old, v), old));
+    } else if (vgetq_lane_u64(m, 0) != 0) {
+      vst1q_lane_f64(p, vaddq_f64(vld1q_lane_f64(p, vdupq_n_f64(0.0), 0), v), 0);
+    }
+  }
+  static SELNORM_TAIL_INLINE Value gaussian_ordinate(Value t) {
+    return selnorm_tail::star_neon_kernel::gaussian_ordinate(t);
+  }
+  // FNEG flips the sign bit only, as the AVX2 lane's XOR with -0.0.
+  static SELNORM_TAIL_INLINE Value negate(Value a) { return vnegq_f64(a); }
+  // MINPD and MAXPD: the second operand unless the first compares below/above
+  // (not FMIN/FMAX, which differ for NaN and for zeros of either sign).
+  static SELNORM_TAIL_INLINE Value minimum(Value a, Value b) { return vbslq_f64(vcltq_f64(a, b), a, b); }
+  static SELNORM_TAIL_INLINE Value maximum(Value a, Value b) { return vbslq_f64(vcgtq_f64(a, b), a, b); }
+  // Toward zero (FRINTZ).
+  static SELNORM_TAIL_INLINE Value truncate(Value a) { return vrndq_f64(a); }
+  static SELNORM_TAIL_INLINE Value select(Mask m, Value a, Value b) { return vbslq_f64(m, a, b); }
+  static SELNORM_TAIL_INLINE Mask finite(Value a) {
+    return vcltq_f64(vabsq_f64(a), vdupq_n_f64(std::numeric_limits<double>::infinity()));
+  }
+  static SELNORM_TAIL_INLINE Value location(Value base, Value loading, Value node, bool fused_location) {
+    const float64x2_t shifted = vaddq_f64(node, vdupq_n_f64(0.0));
+    if (fused_location) return vfmaq_f64(base, loading, shifted);
+    return vaddq_f64(base, separate(vmulq_f64(loading, shifted)));
+  }
+  static SELNORM_TAIL_INLINE void telescope(Value step, Value tail, Value &normalizer, Value &magnitude,
+      bool fused_step) {
+    const float64x2_t contribution = separate(vmulq_f64(step, tail));
+    normalizer = fused_step ? vfmaq_f64(normalizer, step, tail) : vaddq_f64(normalizer, contribution);
+    magnitude = vaddq_f64(magnitude, vabsq_f64(contribution));
+  }
+  // The CDF table coefficients of each lane's cell, by degree: the two cells'
+  // rows loaded two coefficients at a time and transposed (no gathers).
+  static SELNORM_TAIL_INLINE void table(Value index, Value *coefficient) {
+    const int64x2_t cell = vcvtq_s64_f64(index);
+    const double *r0 = selnorm_cdf_table::coefficient[vgetq_lane_s64(cell, 0)];
+    const double *r1 = selnorm_cdf_table::coefficient[vgetq_lane_s64(cell, 1)];
+    for (int degree = 0; degree < 6; degree += 2) {
+      const float64x2_t a = vld1q_f64(r0 + degree), b = vld1q_f64(r1 + degree);
+      coefficient[degree] = vzip1q_f64(a, b);
+      coefficient[degree + 1] = vzip2q_f64(a, b);
+    }
+  }
+  static SELNORM_TAIL_INLINE Value ordinary_tail(Value oriented) {
+    return selnorm_tail::star_neon_kernel::upper_tail(oriented);
+  }
+  static SELNORM_TAIL_INLINE Value upper_tail(Value score) {
+    return selnorm_tail::star_neon_kernel::upper_tail(score);
   }
 };
 #endif

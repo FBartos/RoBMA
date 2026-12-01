@@ -188,9 +188,10 @@ int star_lean_prepare(const std::vector<double> &covariance, int dimension,
 // the log-scale path, in its expression form (cluster_rule_log_integral in
 // selnorm-mv.cc, this translation unit). The scalar lane writes that expression
 // without a rounding barrier, so a build that contracts it into a fused
-// multiply-add (-ffp-contract=fast with FMA in the target, as on x86-64-v3 or
-// aarch64) fuses it exactly as it fuses the original path. The AVX-512 lane
-// follows the scalar lane of this build: star_lean_location_fused() evaluates
+// multiply-add (GCC's -ffp-contract=fast with FMA in the target, as on
+// x86-64-v3 or AArch64, or clang's default contraction within an expression
+// on AArch64) fuses it exactly as it fuses the original path. The vector lanes
+// follow the scalar lane of this build: star_lean_location_fused() evaluates
 // the same expression, kept out of line, on operands whose fused and separately
 // rounded results differ.
 #if defined(__GNUC__)
@@ -234,6 +235,15 @@ namespace star_avx512 {
 #undef SELNORM_STAR_LANE
 }
 #endif
+#if SELNORM_STAR_HAS_NEON
+namespace star_neon {
+#define SELNORM_STAR_LANE selnorm_star_lanes::Neon
+#define SELNORM_STAR_TARGET SELNORM_STAR_NEON_TARGET
+#include "selnorm-star-kernel.cc.inc"
+#undef SELNORM_STAR_TARGET
+#undef SELNORM_STAR_LANE
+}
+#endif
 
 // grid_group of the given lane (selnorm_tail::star_lane()); `executed` as there.
 int star_lean_grid_group(int lane, const double *z, const double *weight, int first, int last,
@@ -244,6 +254,9 @@ int star_lean_grid_group(int lane, const double *z, const double *weight, int fi
   if (lane == 2) return star_avx512::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
     scores, executed);
   if (lane == 1) return star_avx2::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
+    scores, executed);
+#elif SELNORM_STAR_HAS_NEON
+  if (lane == 3) return star_neon::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
     scores, executed);
 #else
   (void) lane;
@@ -259,6 +272,8 @@ std::size_t star_lean_emit(int lane, const double *scale, const double *product,
 #if SELNORM_STAR_HAS_X86
   if (lane == 2) return star_avx512::emit(scale, product, factor, count, star_lean_underflow, target);
   if (lane == 1) return star_avx2::emit(scale, product, factor, count, star_lean_underflow, target);
+#elif SELNORM_STAR_HAS_NEON
+  if (lane == 3) return star_neon::emit(scale, product, factor, count, star_lean_underflow, target);
 #else
   (void) lane;
 #endif
@@ -279,6 +294,10 @@ void star_lean_ordinates(int lane, const double *z, std::size_t count, double sc
     star_avx512::ordinates(z, count, scale, center, sd, t, ordinate);
   } else if (lane == 1) {
     star_avx2::ordinates(z, count, scale, center, sd, t, ordinate);
+  } else
+#elif SELNORM_STAR_HAS_NEON
+  if (lane == 3) {
+    star_neon::ordinates(z, count, scale, center, sd, t, ordinate);
   } else
 #else
   (void) lane;
