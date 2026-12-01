@@ -13,6 +13,7 @@ RoBMA(
   mods,
   scale,
   cluster,
+  bias_exempt,
   data,
   slab,
   subset,
@@ -47,7 +48,7 @@ RoBMA(
   autofit_control = set_autofit_control(),
   convergence_checks = set_convergence_checks(),
   seed = NULL,
-  silent = TRUE,
+  silent,
   selection = BayesTools::selection_model(),
   selection_control = set_selection_likelihood_control(),
   ...
@@ -56,7 +57,8 @@ RoBMA(
 \arguments{
 \item{yi}{a vector of effect sizes, or a formula with the effect size on the
 left-hand side and location moderators on the right-hand side (for example
-\code{yi ~ x1 + x2}). If a formula is supplied, \code{mods} must not be specified.}
+\code{yi ~ x1 + x2}). If a formula is supplied, \code{mods} must not be specified.
+See \link{data_input} for the supported ranges of effects and sampling SEs.}
 
 \item{vi}{a vector of sampling variances. Either \code{vi} or \code{sei} must be
 supplied for normal models.}
@@ -92,6 +94,15 @@ components or concrete random-effect blocks; see \code{\link[=brma.mv]{brma.mv()
 
 \item{cluster}{an optional vector of cluster identifiers for multilevel
 meta-analysis.}
+
+\item{bias_exempt}{an optional logical vector with one value per original
+outcome row. A \code{TRUE} row stays in the analysis with zero PET/PEESE offset.
+Under product selection, its weight is one. Under best-p-value selection,
+only nonexempt outcomes compete to determine the publication's weight. A
+fully exempt publication has weight one. An exempt outcome can still be
+associated with selection through its correlation with a nonexempt outcome.
+Omission is equivalent to all \code{FALSE}. The indicator must be nonmissing on
+rows retained for analysis.}
 
 \item{data}{an optional data frame containing the variables.}
 
@@ -141,7 +152,15 @@ A named alternative \code{intercept} must be a single simple or point prior; it 
 the complete intercept prior and replaces the global effect mixture. Specify
 it in one place: null-list intercepts and explicit global effect declarations
 left without a consumer are refused. Ordinary term entries replace only their
-alternative component.}
+alternative component. A named \code{\link[=prior_regularized]{prior_regularized()}} group shares its
+shrinkage scale across the selected moderator alternatives. The terms keep
+their individual null components and inclusion weights. The default
+mean-difference coding regularizes the factor's centered contrasts jointly
+and uses one inclusion indicator for the entire term. Set the group's
+\code{contrast} to choose the coding of a factor main effect. Interactions use
+their factors' fitted codings. If the group supplies only the interaction,
+an explicit contrast must match each constituent fitted with contrasts.
+Omit \code{contrast} to inherit a mixed design.}
 
 \item{prior_scale}{prior distribution(s) for alternative scale-regression
 components. A single prior applies to all terms; a named list can specify
@@ -150,7 +169,8 @@ is specified. A named alternative \code{intercept} must be a single positive
 simple or point prior; it is the complete SD prior used by \code{log(intercept)}.
 Global heterogeneity declarations remain meaningful when they supply another
 random root or its inclusion weights; declarations replaced without a
-consumer are refused. Null-list intercept declarations are unavailable.}
+consumer are refused. Null-list intercept declarations are unavailable.
+Use a named \code{\link[=prior_regularized]{prior_regularized()}} group to shrink selected log-scale slopes.}
 
 \item{prior_heterogeneity_allocation}{prior distribution(s) for the
 alternative cluster-level heterogeneity allocation component(s). This
@@ -255,15 +275,34 @@ Custom \code{prior_bias} replaces the preset alternative bias components. If
 \code{prior_bias} is omitted, \code{model_type} determines the default alternatives even
 when \code{prior_bias_null} is customized or omitted.}
 
-\item{sample}{numeric. Number of MCMC samples to save. Defaults to \code{5000}.}
+\item{sample}{numeric. Number of MCMC samples to save per chain; each
+chain runs \code{sample * thin} sampling iterations. Defaults to \code{5000}.}
 
-\item{burnin}{numeric. Number of burn-in iterations. Defaults to \code{2000}.}
+\item{burnin}{numeric. Length of burn-in in samples per chain at the
+thinning \code{thin}, like \code{sample}: each chain runs \code{burnin * thin} burn-in
+iterations. Defaults to \code{2000}. With at least two chains, the chains are
+checked for agreement over the last \code{min(burnin_extend, burnin)} samples
+of burn-in, taken every \code{thin} iterations (at least 100 samples), before
+sampling starts, and with \code{autofit} burn-in is extended until they agree
+(see \code{burnin_max_Rhat} in \code{\link[=set_autofit_control]{set_autofit_control()}} for when the check
+runs). With \code{burnin} below 100 the check does not run, and with \code{burnin}
+at most \code{burnin_extend} it checks the whole burn-in. The fitted JAGS
+object (\code{object$fit$burnin}) reports the burn-in that was run, in
+samples; the fitting settings (\code{object$fit_control$burnin}) keep the
+requested value.}
 
-\item{adapt}{numeric. Number of adaptation iterations. Defaults to \code{500}.}
+\item{adapt}{numeric. Length of the adaptation phase in samples per chain
+at the thinning \code{thin}: where a sampler adapts, each chain runs
+\code{adapt * thin} adaptation iterations. Defaults to \code{500}.}
 
 \item{chains}{numeric. Number of MCMC chains. Defaults to \code{3}.}
 
-\item{thin}{numeric. Thinning interval. Defaults to \code{1}.}
+\item{thin}{numeric. Thinning interval: one sample is retained every
+\code{thin} iterations. Defaults to \code{1}. \code{adapt}, \code{burnin} and \code{sample} count
+samples at this thinning, so a fit requests \code{(adapt + burnin + sample) * thin}
+iterations per chain before any automatic extensions of burn-in or sampling
+(without the adaptation iterations when no sampler adapts); see \code{thin} in
+\code{\link[BayesTools:JAGS_fit]{BayesTools::JAGS_fit()}} for the largest settings.}
 
 \item{parallel}{logical. Whether to run MCMC chains in parallel. Defaults to \code{FALSE}.}
 
@@ -276,9 +315,8 @@ Defaults to \code{FALSE}.}
 
 \item{seed}{numeric. Random seed for reproducibility. Defaults to \code{NULL}.}
 
-\item{silent}{logical. Whether to suppress output. Constructors with no
-explicit default use \code{RoBMA.get_option("silent")} when \code{silent} is omitted.
-Model-averaging wrappers default to \code{TRUE} unless explicitly changed.}
+\item{silent}{logical. Whether to suppress fitting progress and some
+diagnostic warnings. Defaults to \code{RoBMA.get_option("silent")}.}
 
 \item{selection}{specification created by \code{\link[=selection_model]{selection_model()}} for
 automatically constructed weightfunction priors. The default integrates

@@ -219,6 +219,10 @@ test_that(".prepare_newdata inserts dummy outcomes only when the response is unu
   )
   expect_equal(response[["outcome"]][["yi"]], c(0, 0))
   expect_equal(response[["outcome"]][["sei"]], c(0.1, 0.2))
+  expect_error(.prepare_newdata(response_fit, data.frame(sei = 1e-8), type = "response"),
+               class = "RoBMA_data_outside_numerical_domain")
+  expect_identical(.prepare_newdata(response_fit, data.frame(sei = 0), type = "response")$outcome$sei, 0)
+  expect_identical(.prepare_newdata(response_fit, data.frame(vi = 0, sei = 0), type = "response")$outcome$sei, 0)
 })
 
 
@@ -548,12 +552,12 @@ test_that("selected latent newdata requires sampling information before selectio
       BayesTools::wf_fixed(c(1, .4))))
   samples <- cbind(mu = c(.1, -.1), tau = .3)
   expect_error(predict(object, newdata = data.frame(row = 1L), type = "estimate",
-    quiet = TRUE, .posterior_samples = samples), paste0(
+    bias_adjusted = FALSE, quiet = TRUE, .posterior_samples = samples), paste0(
       "The 'newdata' must contain either 'sei' (standard error) or 'vi' (variance) column."),
     fixed = TRUE)
   for (newdata in list(data.frame(sei = .2), data.frame(vi = .04))) {
-    expect_no_error(predict(object, newdata = newdata, type = "estimate", quiet = TRUE,
-      .posterior_samples = samples))
+    expect_no_error(predict(object, newdata = newdata, type = "estimate",
+      bias_adjusted = FALSE, quiet = TRUE, .posterior_samples = samples))
   }
   for (type in c("terms", "estimate")) {
     expect_no_error(predict(object, newdata = data.frame(row = 1L), type = type,

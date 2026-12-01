@@ -91,8 +91,13 @@
 
   .check_glmm_no_bias_priors(data, priors)
 
+  bias_predictor_data <- list()
+  if (!is.null(data[["outcome"]][["bias_exempt"]]) &&
+      (.is_priors_PET(priors) || .is_priors_PEESE(priors))) {
+    bias_predictor_data[["bias_exempt"]] <- as.integer(data[["outcome"]][["bias_exempt"]])
+  }
   if (.is_data_joint_selection(data)) {
-    return(.selection_joint_fit_data(data = data, priors = priors))
+    return(c(.selection_joint_fit_data(data = data, priors = priors), bias_predictor_data))
   }
 
   ### add outcome specific data
@@ -176,6 +181,7 @@
       )
 
       fit_data <- c(fit_data, selection_spec[["jags_data"]])
+      fit_data[["sel_obs_bin"]] <- .selection_kernel_obs_bin(selection_spec, data[["outcome"]][["bias_exempt"]])
 
     }
 
@@ -236,7 +242,7 @@
 
 
 
-  return(fit_data)
+  return(c(fit_data, bias_predictor_data))
 }
 .create_fit_formula_list       <- function(data, parameter) {
 
@@ -423,11 +429,16 @@
     mu_estimate <- paste0(mu_estimate, " + sampling_dependency[i]")
   }
   # add PET/PEESE
+  bias_sei <- if (is.null(data[["outcome"]][["bias_exempt"]])) {
+    "sei[i]"
+  } else {
+    "(sei[i] * (1 - bias_exempt[i]))"
+  }
   if (is_PET) {
-    mu_estimate <- paste0(mu_estimate, " + PET * sei[i]")
+    mu_estimate <- paste0(mu_estimate, " + PET * ", bias_sei)
   }
   if (is_PEESE) {
-    mu_estimate <- paste0(mu_estimate, " + PEESE * pow(sei[i],2)")
+    mu_estimate <- paste0(mu_estimate, " + PEESE * pow(", bias_sei, ",2)")
   }
   if (is_joint_selection) {
     if (.selection_retains_sampling(data)) {
@@ -720,7 +731,9 @@
   return(model_syntax)
 }
 
-.fit <- function(object, extend = FALSE) {
+# 'adapt' is the adaptation of an extension (extend = TRUE); NULL uses the
+# setting of the initial fit.
+.fit <- function(object, extend = FALSE, adapt = NULL) {
 
   fit_control        <- object[["fit_control"]]
   autofit_control    <- object[["autofit_control"]]
@@ -746,12 +759,24 @@
   # Keep priors available for the fit-error result, including extension errors.
   fit_priors <- .create_fit_priors(data = data, priors = priors)
 
+  # Selection fits count the corrected sampler's work per fit, in every process
+  # that runs chains, and so do fits that declare the location block sampler;
+  # an extension passes the report explicitly, since fits saved before the
+  # record existed store no report callback.
+  selection_fit  <- .is_priors_weightfunction(priors)
+  extension      <- extend && length(object[["fit"]]) > 0L
+
   ### fit the model
-  if (!extend || length(object[["fit"]]) == 0L) {
+  if (!extension) {
 
     fit_data         <- .create_fit_data(data = data, priors = priors)
     fit_formula_args <- .create_jags_formula_args(data = data, priors = priors)
     model_syntax     <- .create_model_syntax(data = data, priors = priors)
+    declarations     <- .fit_sampler_declarations(data = data, priors = priors, fit_priors = fit_priors)
+    sampler_report   <- .sampler_report_callback(
+      selection = selection_fit,
+      location  = "RoBMA::LocationBlock" %in% c(attr(declarations[["sampler_joint"]], "sampler", exact = TRUE),
+                                                attr(declarations[["sampler_joint"]], "fallback", exact = TRUE)))
 
     fit <- BayesTools::JAGS_fit(
       model_syntax          = model_syntax,
@@ -775,15 +800,26 @@
       silent                = fit_control[["silent"]],
       seed                  = fit_control[["seed"]],
       required_packages     = c("RoBMA", "BayesTools"),
+      jags_modules          = if (!is.null(declarations[["sampler_joint"]])) "RoBMA" else NULL,
       runtime_setup         = .selection_runtime_setup(),
-      runtime_cache         = if (.is_priors_weightfunction(priors)) .selection_cache_runtime() else NULL,
+      runtime_cache         = if (selection_fit) .selection_cache_runtime() else NULL,
+      runtime_report        = sampler_report,
       worker_output         = worker_output,
       is_JASP               = object[["is_JASP"]],
-      is_JASP_prefix        = object[["is_JASP_prefix"]]
+      is_JASP_prefix        = object[["is_JASP_prefix"]],
+      sampler_gates         = declarations[["sampler_gates"]],
+      sampler_blocks        = declarations[["sampler_blocks"]],
+      sampler_joint         = declarations[["sampler_joint"]],
+      sampler_nested_weights = declarations[["sampler_nested_weights"]],
+      sampler_probabilities = declarations[["sampler_probabilities"]]
     )
 
   } else {
 
+    declared       <- attr(object[["fit"]], "sampler_declarations", exact = TRUE)
+    sampler_report <- .sampler_report_callback(
+      selection = selection_fit,
+      location  = identical(declared[["robma"]][["joint"]][["sampler"]], "RoBMA::LocationBlock"))
     fit <- BayesTools::JAGS_extend(
       fit                = object[["fit"]],
       autofit_control    = autofit_control,
@@ -791,7 +827,9 @@
       cores              = fit_control[["cores"]],
       silent             = fit_control[["silent"]],
       worker_output      = worker_output,
-      runtime_cache      = if (.is_priors_weightfunction(priors)) .selection_cache_runtime(object[["fit"]]) else NULL
+      runtime_cache      = if (selection_fit) .selection_cache_runtime(object[["fit"]]) else NULL,
+      runtime_report     = sampler_report,
+      adapt              = if (is.null(adapt)) fit_control[["adapt"]] else adapt
     )
 
   }
@@ -803,7 +841,7 @@
     if(grepl("Unknown function", fit$message))
       stop("The RoBMA module could not be loaded. Check whether the RoBMA package was installed correctly and whether 'RoBMA::RoBMA.private$module_location' contains path to the RoBMA JAGS module.", call. = FALSE)
 
-    fit_error_message       <- fit$message
+    fit_error_message       <- .sampler_error_hint(fit$message)
     fit                     <- list()
     attr(fit, "prior_list") <- fit_priors
 
@@ -813,9 +851,31 @@
 
   } else {
 
+    requested <- NULL
+    if (!extension) {
+      requested <- declarations[["requested"]]
+      auto_dispatch <- attr(declarations[["sampler_joint"]], "auto_dispatch", exact = TRUE)
+      requested[["joint_budget"]] <- auto_dispatch[["budget"]]
+      # the automatic fallback from the Gaussian candidate to the location block
+      if (!is.null(auto_dispatch[["sampler"]])) requested[["joint_sampler"]] <- auto_dispatch[["sampler"]]
+    }
+    fit <- .sampler_request_record(fit, requested)
     attr(fit, "selection_runtime") <- attr(
       attr(fit, "runtime_setup", exact = TRUE), "selection_runtime", exact = TRUE
     )
+    if (selection_fit) {
+      # The record of this call's runs plus, for an extension, the record of the
+      # input fit (a failed extension returns the input without its record).
+      previous <- if (extension) attr(object[["fit"]], "selection_sampler", exact = TRUE) else NULL
+      attr(fit, "selection_sampler") <- .selection_sampler_record(
+        values    = attr(fit, "runtime_report_values", exact = TRUE),
+        settings  = attr(fit, "selection_runtime", exact = TRUE),
+        previous  = previous,
+        extension = extension,
+        new_draws = !extension || .fit_draw_count(fit) > .fit_draw_count(object[["fit"]])
+      )
+      attr(fit, "warnings") <- .selection_sampler_warn(fit)
+    }
     has_posterior <- TRUE
     # BayesTools classifies parameters by the fit's coordinate roles.
     check_fit     <- BayesTools::JAGS_check_convergence(
@@ -843,7 +903,22 @@
 }
 
 
-# Stop before post-processing when fitting produced no posterior.
+# The number of retained draws of a fitted JAGS object, summed over chains.
+.fit_draw_count <- function(fit) {
+
+  chains <- fit[["mcmc"]]
+  if (is.null(chains)) {
+    return(0L)
+  }
+
+  return(sum(vapply(chains, NROW, integer(1L))))
+}
+
+
+# Stop before post-processing when fitting produced no posterior. An error of
+# RoBMA's samplers whose message carries a bracketed condition name, such as
+# [RoBMA_likelihood_not_representable], is signalled with that name as its
+# class and the shared parent class RoBMA_sampler_error (the message is kept).
 .stop_fit_errors <- function(fit) {
 
   fit_errors <- fit[["errors"]]
@@ -854,7 +929,13 @@
     return(invisible(TRUE))
   }
   if (length(fit_errors) > 0L) {
-    stop(paste(fit_errors, collapse = "\n"), call. = FALSE)
+    message <- paste(fit_errors, collapse = "\n")
+    tokens  <- regmatches(message, gregexpr("\\[RoBMA_[A-Za-z0-9_]+\\]", message))[[1L]]
+    classes <- unique(substr(tokens, 2L, nchar(tokens) - 1L))
+    if (length(classes) > 0L) {
+      stop(errorCondition(message, class = c(classes, "RoBMA_sampler_error"), call = NULL))
+    }
+    stop(message, call. = FALSE)
   }
 
   stop(

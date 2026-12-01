@@ -32,8 +32,8 @@
 #' terms used in multiple prior components. A \code{parameter_mods} or
 #' \code{parameter_scale} selection with another \code{component} stops with
 #' an error of class \code{RoBMA_component_mismatch}.
-#' @param standardized_coefficients whether to plot moderator and scale-regression
-#' priors on the standardized predictor scale. Defaults to \code{TRUE}, which
+#' @param standardized_coefficients whether to plot moderator, scale-regression,
+#' and random-effect priors on the fitted predictor scale. Defaults to \code{TRUE}, which
 #' shows the priors as specified. Set to \code{FALSE} to transform them to the
 #' original predictor scale when continuous predictors were standardized (see
 #' Details for terms without an original-scale prior).
@@ -79,6 +79,10 @@
 #' \code{only_priors = TRUE} have no fitted random-effect quantities; print
 #' their random-effect priors with
 #' \code{print_prior(x, parameter = "random")}.
+#' For mean-variance allocations the \code{tau2_prop(j)} prior is the
+#' fitted coefficient's variance fraction conditional on positive block
+#' variance. The \code{tau2_mult(j)} and \code{tau_mult(j)} selectors retain
+#' their unconditional multiplier priors.
 #'
 #' Inconsistent random-allocation parent metadata stop with
 #' \code{RoBMA_random_prior_derivation_error}; cycles additionally carry
@@ -88,6 +92,13 @@
 #' \code{RoBMA_random_allocation_depth_unavailable}. The condition retains
 #' its \code{reason} and visited \code{allocation_chain}. Other source errors
 #' propagate with their original classes and causes.
+#'
+#' For an interaction containing a mean-difference or orthonormal factor,
+#' the fitted contrast design determines the level effects in the standalone
+#' plot and in [plot.brma()]. A structural reference cell in a crossed
+#' treatment factor has a point mass at zero. A one-coordinate term keeps
+#' each level's marginal law after centering and scaling. On unchanged
+#' predictor units, mixed-contrast terms can have several coordinates.
 #'
 #' A term with several fitted coordinates (a factor with three or more levels
 #' or with independent contrasts, and the interactions of such a factor) has
@@ -155,7 +166,7 @@ plot_prior.brma <- function(
     plot_type = "base", component = "auto", ...) {
 
   BayesTools::check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"))
-  BayesTools::check_bool(standardized_coefficients, "standardized_coefficients")
+  BayesTools::check_bool(standardized_coefficients, "standardized_coefficients", allow_NA = FALSE)
 
   if (is.null(x[["priors"]])) {
     stop("The object does not contain prior distributions.", call. = FALSE)
@@ -232,12 +243,13 @@ plot_prior.brma <- function(
     dots[["transformation_settings"]]  <- FALSE
   }
 
-  if (!standardized_coefficients) {
-    prior_plot <- .plot_prior_unstandardized(
+  if (!standardized_coefficients || .plot_prior_factor_term(selected)) {
+    prior_plot <- .plot_prior_formula(
       object    = x,
       selected  = selected,
       plot_type = plot_type,
-      dots      = dots
+      dots      = dots,
+      standardized_coefficients = standardized_coefficients
     )
     if (!is.null(prior_plot)) {
       if (plot_type == "base") {
@@ -370,10 +382,26 @@ plot.only_priors.brma <- function(x, ...) {
 #' an error of class \code{RoBMA_component_mismatch}.
 #' @param ... additional arguments passed to the prior printing method. Use
 #' \code{silent = TRUE} for programmatic inspection without console output.
+#' @param standardized_coefficients named argument selecting whether to print priors on the fitted
+#' predictor scale (default). Use \code{FALSE} for original-scale priors
+#' of fitted random-effect quantities or formula coefficients. A transformed
+#' scalar coefficient returns the same induced prior density as [plot_prior()],
+#' including for prior-only objects. The printout gives its transformation and
+#' fitted source priors when these are scalar. For state-dependent transforms
+#' and other projections it reports point masses and representative values of
+#' the continuous density on the plotting grid. A projected whole-factor
+#' term returns its marginal laws in a list named by the factor cells, on
+#' either predictor scale. A symmetric term whose declared prior already
+#' represents every cell on the requested scale returns that prior. A
+#' mixed-contrast term on unchanged units can have several coefficients.
+#' This list is retained under the term name in a
+#' multi-parameter request. When a random-coefficient block uses a
+#' scaled predictor, select individual random-effect quantities for
+#' original-scale priors. \code{"random"} prints the fitted specification.
 #'
 #' @return \code{print_prior} invisibly returns the selected prior distribution
-#' (for a random-effect quantity that is not one declared prior, its prior
-#' density, a BayesTools \code{prior_linear_density}).
+#' or its induced density (a BayesTools \code{prior_linear_density}).
+#' A projected whole-factor term returns a named list of level densities.
 #' If multiple parameters are requested, a named list of prior distributions is
 #' returned invisibly.
 #'
@@ -413,8 +441,14 @@ print_prior.prior <- function(x, ...) {
 #' @rdname print_prior
 print_prior.brma <- function(
     x, parameter, parameter_mods, parameter_scale,
-    component = "auto", ...) {
+    component = "auto", ..., standardized_coefficients = TRUE) {
 
+  BayesTools::check_bool(standardized_coefficients, "standardized_coefficients", allow_NA = FALSE)
+  dot_names <- as.character(...names())
+  if (any(startsWith("standardized_coefficients", dot_names[nzchar(dot_names)]))) {
+    stop("Use the full argument name 'standardized_coefficients' to select the predictor scale.",
+         call. = FALSE)
+  }
   if (is.null(x[["priors"]])) {
     stop("The object does not contain prior distributions.", call. = FALSE)
   }
@@ -431,12 +465,12 @@ print_prior.brma <- function(
 
   if (parameter_missing && !has_parameter_mods && !has_parameter_scale &&
       identical(.parameter_component_normalize(component), "auto")) {
-    selected <- .select_print_prior_all(x)
+    selected <- .select_print_prior_all(x, standardized_coefficients)
     priors   <- lapply(selected, `[[`, "prior")
     names(priors) <- vapply(selected, `[[`, character(1), "label")
 
     for (i in seq_along(selected)) {
-      .print_prior_object(priors[[i]], label = names(priors)[i], ...)
+      .print_prior_parameter(selected[[i]], ...)
     }
 
     return(invisible(priors))
@@ -454,14 +488,15 @@ print_prior.brma <- function(
         parameter_mods   = NULL,
         parameter_scale  = NULL,
         component        = component,
-        allow_mixed_bias = TRUE
+        allow_mixed_bias = TRUE,
+        standardized_coefficients = standardized_coefficients
       )
     })
     names(selected) <- parameter
 
     priors <- lapply(selected, `[[`, "prior")
     for (i in seq_along(selected)) {
-      .print_prior_selected(selected[[i]], ...)
+      .print_prior_parameter(selected[[i]], ...)
     }
 
     return(invisible(priors))
@@ -473,12 +508,31 @@ print_prior.brma <- function(
     parameter_mods   = if (has_parameter_mods) parameter_mods else NULL,
     parameter_scale  = if (has_parameter_scale) parameter_scale else NULL,
     component        = component,
-    allow_mixed_bias = TRUE
+    allow_mixed_bias = TRUE,
+    standardized_coefficients = standardized_coefficients
   )
 
-  .print_prior_selected(selected, ...)
+  .print_prior_parameter(selected, ...)
 
   return(invisible(selected[["prior"]]))
+}
+
+.print_prior_parameter <- function(selected, ...) {
+
+  laws <- selected[["prior"]]
+  if (!inherits(laws, "factor_prior_densities")) {
+    return(.print_prior_selected(selected, ...))
+  }
+  if (!isTRUE(list(...)[["silent"]])) {
+    scale <- selected[["factor_scale"]]
+    cat(BayesTools::format_parameter_names(selected[["label"]]),
+        if (!is.null(scale)) paste0(" [", scale, "]"), "\n", sep = "")
+    for (level in names(laws)) {
+      cat("  ", level, ":\n", sep = "")
+      .print_prior_measure(laws[[level]])
+    }
+  }
+  invisible(laws)
 }
 
 #' @export

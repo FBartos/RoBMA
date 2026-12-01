@@ -96,7 +96,7 @@ coef.brma <- function(object, ...) {
 #' Use \code{predict()} directly when posterior draws or intervals are needed.
 #'
 #' The default \code{conditioning_depth = "marginal"} corresponds to
-#' \code{predict(object, type = "terms")} and matches the usual fitted-value
+#' \code{predict(object, type = "terms", bias_adjusted = FALSE)} and matches the usual fitted-value
 #' convention for meta-regression. For normal models,
 #' \code{conditioning_depth = "estimate"} corresponds to BLUP means for the
 #' observed estimates.
@@ -237,11 +237,12 @@ fitted.brma <- function(object, unit = "estimate",
 .fitted_brma_scale <- function(object, conditional, quiet) {
 
   samples <- predict.brma(
-    object      = object,
-    newdata     = NULL,
-    type        = "terms.scale",
-    conditional = conditional,
-    quiet       = quiet
+    object        = object,
+    newdata       = NULL,
+    type          = "terms.scale",
+    bias_adjusted = FALSE,
+    conditional   = conditional,
+    quiet         = quiet
   )
 
   if (is.list(samples) && !is.data.frame(samples)) {
@@ -293,7 +294,9 @@ pooled_effect <- function(object, ...) {
 #' @param object a fitted brma object
 #' @param bias_adjusted whether to adjust for publication bias. Defaults to
 #' \code{TRUE}. For PET/PEESE models this removes the regression bias term from
-#' the pooled location effect. This reference declares no new-publication
+#' the pooled location effect. With \code{bias_adjusted = FALSE}, the pooled
+#' PET/PEESE offset averages over all fitted rows, with zero offset for each
+#' exempt row. This reference declares no new-publication
 #' standard error or selection event; explicit unadjusted \code{predict()} rows
 #' instead target a selected new publication. Selection-model weighting affects response
 #' predictions, not this fixed-location posterior summary.
@@ -748,7 +751,8 @@ blup <- function(object, ...) {
 #'
 #' @details
 #' This function is a convenience wrapper around \code{predict.brma(...,
-#' type = "blup", newdata = NULL)}. Unlike \code{predict(..., type =
+#' type = "blup", newdata = NULL)} that passes its own \code{bias_adjusted},
+#' which defaults to \code{FALSE}, unlike \code{predict()}'s. Unlike \code{predict(..., type =
 #' "estimate", conditioning_depth = "estimate")}, it returns conditional
 #' location/BLUP means rather than adding conditional latent-effect uncertainty.
 #'

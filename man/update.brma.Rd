@@ -9,6 +9,7 @@
   formula. = NULL,
   ...,
   sample_extend = NULL,
+  adapt = NULL,
   slab = NULL,
   autofit_control = NULL,
   convergence_checks = NULL,
@@ -27,7 +28,22 @@
 
 \item{...}{unsupported additional arguments.}
 
-\item{sample_extend}{integer. Number of additional samples per chain.}
+\item{sample_extend}{number of additional samples per chain, or
+\code{"auto"} to size this one extension from the convergence check of
+\code{object} against its stored autofit criteria, as
+\code{set_autofit_control(sample_extend = "auto")} sizes automatic
+extensions (at most twice the current samples per chain, but at least
+1000; \code{max_time} does not shorten it, as no draws of the call have
+been timed). Defaults to \code{NULL},
+which does not extend the chains; the \code{sample_extend} stored in the
+autofit control, including its default \code{"auto"}, is not used then.}
+
+\item{adapt}{integer. Length of the adaptation run when JAGS rebuilds the
+sampler for this extension, in samples at the fit's thinning
+(\code{adapt * thin} iterations), as in the fitting functions. Defaults
+to \code{NULL}, which uses the \code{adapt} of the initial fit. A supplied value applies to this
+extension only and does not replace the initial setting that later
+extensions without \code{adapt} use. Requires \code{sample_extend}.}
 
 \item{slab}{optional character vector of study labels. Updating labels does
 not refit or extend the model.}
@@ -46,7 +62,8 @@ after extension (\code{"all"}) or dropped with a warning (\code{"drop"}).}
 
 \item{cores}{integer. Number of cores to use when \code{parallel = TRUE}.}
 
-\item{silent}{logical. Whether to suppress JAGS output during extension.}
+\item{silent}{logical. Whether to suppress progress and some diagnostic
+warnings during extension. Defaults to the setting stored with the fit.}
 
 \item{evaluate}{unsupported; included for compatibility with
 \code{\link[stats]{update}}.}
@@ -60,11 +77,14 @@ updates study labels, and optionally recomputes cached fit-dependent
 quantities.
 }
 \details{
-Extending a fit preserves the fitted model and adds posterior samples. No
-additional burn-in is requested. Rebuilding the compiled JAGS model, for
-example after loading a saved fit, for parallel workers, or under runjags'
-repeatable-method settings, can rerun adaptation before collecting those
-samples. Retained selection caches store normalizer calculations, not JAGS
+Extending a fit preserves the fitted model and its posterior samples and
+adds new samples. No additional burn-in is requested. The extension
+rebuilds the compiled JAGS model from the stored chain states, which resets
+the sampler tuning, so JAGS adapts again for \code{adapt * thin} iterations
+(with the initial fit's \code{adapt} unless supplied) before collecting
+those samples.
+Warnings that adaptation was incomplete are kept with the fit's warnings.
+Retained selection caches store normalizer calculations, not JAGS
 model pointers or sampler tuning. Prior, data, and model-structure updates are intentionally not
 supported by this method. For \code{brma.mv()} objects, the stored \code{V},
 \code{R}, known-\code{V} backend, and marginalized random-effect metadata are
@@ -73,6 +93,7 @@ preserved because the fitted model structure is reused.
 Extensions continue the random-number generator state stored by JAGS. They
 cannot be restarted from a new seed without changing the meaning of chain
 continuation, so \code{update()} has no \code{seed} argument.
+Extending a JAGS 4 fit requires refitting the original model under JAGS 5.
 
 Retained selection-normalizer caches are restored when compatible. Set
 \code{RoBMA.options(selection.cache_retain = TRUE)} to retain the cache after
@@ -92,6 +113,7 @@ nullable setting. Omitted elements, a top-level \code{NULL}, and an empty
 \examples{
 \dontrun{
 fit <- update(fit, sample_extend = 1000)
+fit <- update(fit, sample_extend = "auto")
 fit <- update(fit, slab = paste("Study", seq_len(nobs(fit))))
 }
 

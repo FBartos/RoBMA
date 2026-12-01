@@ -32,11 +32,25 @@
 #'   and \code{t2i}; event counts \code{x1i} and \code{x2i} are optional. For
 #'   known-\code{V} \code{brma.mv()} response prediction, explicit
 #'   \code{newdata} also requires sampling covariance through \code{V_new}. Product-only
-#'   selection models require no publication-group column. Unadjusted normal
-#'   selected latent predictions (\code{type = "estimate"}) require \code{sei}
-#'   or \code{vi} in explicit \code{newdata}. If an active
-#'   selection branch uses \code{weight_rule = "best"}, its publication groups
-#'   must also be resolvable in the prediction data.
+#'   selection models require no publication-group column. Normal-outcome
+#'   response predictions require \code{sei} or \code{vi} in explicit
+#'   \code{newdata} (supplied through \code{V_new} for known-\code{V} models).
+#'   With \code{bias_adjusted = FALSE}, PET/PEESE location and latent
+#'   predictions (\code{type = "terms"} or \code{"estimate"}) and normal
+#'   selected latent predictions
+#'   (\code{type = "estimate"}) require them as well. Gaussian sampling SEs used in
+#'   prediction follow the ranges in \code{\link{data_input}}. Exactly zero
+#'   sampling SE is allowed where the prediction admits it. If an active
+#'   selection branch uses \code{weight_rule = "best"}, unadjusted selection
+#'   predictions also need its publication groups to be resolvable in the
+#'   prediction data, unless every predicted row is exempt from publication
+#'   bias.
+#'   Fitted-row predictions reuse their publication-bias exemptions. For
+#'   explicit new rows, supply a logical \code{bias_exempt} column when the
+#'   fit contains exempt rows and the requested prediction uses publication
+#'   bias (\code{bias_adjusted = FALSE}). For fits without exempt rows,
+#'   omission treats all new rows as susceptible to the fitted
+#'   publication-bias component.
 #' @param type type of prediction to be performed. Options are:
 #' \itemize{
 #'   \item \code{"terms"} (alias: \code{"marginal"}): fixed location
@@ -81,7 +95,7 @@
 #' exponentiates log-scale measures \code{"OR"}, \code{"RR"}, \code{"HR"},
 #' and \code{"IRR"}.
 #' @param bias_adjusted whether predictions should adjust for publication bias.
-#' Defaults to \code{FALSE}. When \code{TRUE}:
+#' Defaults to \code{TRUE}. When \code{TRUE}:
 #' \itemize{
 #'   \item PET/PEESE terms are NOT added to the mean parameter (mu), returning
 #'   the bias-corrected effect estimate.
@@ -97,11 +111,12 @@
 #'   the selected-normal distribution reflecting the selective publishing
 #'   process.
 #' }
-#' For new outcomes, selection predictions draw retained contexts from their original Gaussian law,
-#' then sample each full publication event conditional on that context. Selected
-#' latent predictions additionally reconstruct the integrated true effects
-#' conditional on the selected response. At estimate depth, response prediction
-#' is a new replication event conditional on the fitted latent true effects;
+#' For new outcomes, unadjusted selection predictions draw retained contexts
+#' from their original Gaussian law, then sample each full publication event
+#' conditional on that context. Selected latent predictions additionally
+#' reconstruct the integrated true effects conditional on the selected
+#' response. At estimate depth, response prediction is a new replication event
+#' conditional on the fitted latent true effects;
 #' LOO-PIT instead uses deletion within the original publication event.
 #' Retained estimate-level effects use their fitted posterior values at estimate
 #' depth and fresh Gaussian draws for a new estimate within a fitted cluster.
@@ -112,8 +127,10 @@
 #' on the effect component; for \code{type = "terms.scale"}, samples are
 #' conditioned on the heterogeneity component. Conditional samples are flattened
 #' to one chain after subsetting posterior rows.
-#' @param quiet logical; whether to suppress the informational message when
-#' conditional posterior samples are flattened to one chain.
+#' @param quiet logical; whether to suppress the informational messages when
+#' conditional posterior samples are flattened to one chain and when an
+#' aggregated prediction (\code{newdata = TRUE}) averages over the moderator
+#' or scale model matrix.
 #' @param V_new optional sampling covariance for explicit
 #' \code{newdata} response or selected latent predictions from known-\code{V} \code{brma.mv()}
 #' models. Accepts a vector of diagonal variances, a square covariance matrix,
@@ -184,7 +201,8 @@
 #' Note that in contrast to \link[metafor]{predict}, the \code{type = "response"} produces
 #' predictions for the new effect size estimates. To obtain results corresponding to
 #' metafor's predict function, use \code{type = "terms"} for the mean effect size
-#' and \code{type = "estimate"} for true effects (prediction interval).
+#' and \code{type = "estimate"} for true effects (prediction interval), with
+#' \code{bias_adjusted = FALSE} for PET/PEESE models.
 #'
 #' \strong{Likelihood weights:} If the model was fitted with \code{weights},
 #' the weights affect the posterior fit, log-likelihood, LOO/WAIC, and
@@ -274,7 +292,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms",
                          output_measure = NULL,
                          transform = NULL,
                          probs = c(.025, .975),
-                         bias_adjusted = FALSE,
+                         bias_adjusted = TRUE,
                          quiet = FALSE,
                          conditional = FALSE,
                          V_new = NULL,
@@ -404,7 +422,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms",
 
   .warn_unused_dots(
     dots    = dots,
-    allowed = ".posterior_samples",
+    allowed = c(".posterior_samples", ".bias_exempt"),
     caller  = "predict.brma()"
   )
 
@@ -497,7 +515,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms",
     )
     newdata <- .predict_known_v_newdata_add_vi(
       newdata = newdata_frame,
-      V_new   = .known_v_diagonal(known_V_new)
+      V_new   = .known_v_diagonal(known_V_new),
+      measure = .measure(object)
     )
   }
 
@@ -547,7 +566,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms",
       bias_adjusted  = bias_adjusted,
       include_scale  = type != "terms",
       include_random = is_random_object && is_brma_mv_object &&
-        type %in% c("estimate", "response", "terms.scale")
+        type %in% c("estimate", "response", "terms.scale"),
+      bias_exempt    = dots[[".bias_exempt"]]
     )
 
   }
@@ -1684,8 +1704,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms",
     state <- .selection_conditioned_sampling_posterior(setup)
     sources <- state[["sources"]]
     source_means <- state[["source_means"]]
-    latent_mean <- matrix(data[["outcome"]][["yi"]], S, K, byrow = TRUE) -
-      state[["e"]] - bias_offset
+    observed <- matrix(data[["outcome"]][["yi"]], S, K, byrow = TRUE)
+    latent_mean <- observed - state[["e"]] - bias_offset
     estimate_mean <- zero
     for (source in model[["sources"]][["random"]]) {
       if (identical(source[["role"]], "estimate")) {
@@ -1695,7 +1715,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms",
     singleton_blocks <- .block_covariance_singleton_blocks(K)
     covariance <- .block_covariance_zero(S, K, singleton_blocks)
     return(list(
-      means = latent_mean + state[["e"]] + bias_offset,
+      means = observed,
       latent_means = latent_mean, random_mean = latent_mean - fixed_mu,
       estimate_mean = estimate_mean, sampling_mean = state[["e"]],
       random_covariance = covariance, sampling_covariance = covariance,
@@ -2088,11 +2108,19 @@ predict.brma <- function(object, newdata = NULL, type = "terms",
     )
     parts[["dependency_blocks"]] <- parts[["sampling_dependency_blocks"]]
   }
-  groups <- .predict_joint_selection_groups(context)
   selection <- .selection_context(
     object = context[["object"]], posterior_samples = context[["posterior_samples"]],
     newdata = context[["new_data"]]
   )
+  parts[["selection_context"]] <- selection
+  # Rows that are all exempt from publication bias have publication weight
+  # one: no publication partition is needed, and the rows keep their Gaussian
+  # covariance and dependency blocks.
+  exempt <- selection[["bias_exempt"]]
+  if (length(exempt) == K && all(exempt)) {
+    return(parts)
+  }
+  groups <- .predict_joint_selection_groups(context)
   if (any(selection[["vector_rule"]] != 0L)) {
     partition <- integer(K)
     for (group in seq_along(groups)) partition[groups[[group]]] <- group
@@ -2103,7 +2131,6 @@ predict.brma <- function(object, newdata = NULL, type = "terms",
     }
     parts[["dependency_blocks"]] <- groups
   }
-  parts[["selection_context"]] <- selection
   parts
 }
 

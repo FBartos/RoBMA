@@ -1,7 +1,7 @@
 ---
 title: "Zplot Publication-Bias Diagnostics"
 author: "František Bartoš"
-date: "8th of September 2025 (updated: 25th of October 2026)"
+date: "8th of September 2025 (updated: 27th of November 2026)"
 output:
   rmarkdown::html_vignette:
     self_contained: yes
@@ -430,7 +430,7 @@ The zplot for the ChatGPT data shows a different pattern than the extreme public
 While we do not see strong selection at conventional significance thresholds, there is a moderate discontinuity at the transition to non-conforming results (z = 0), suggesting some degree of selection against negative findings.
 
 The random-effects model (black dashed line) provides a better fit to the data than in the previous example; however, RoBMA (blue dashed line) captures the discontinuity at zero slightly better.
-This visual pattern corresponds to moderate statistical evidence for publication bias, highlighting a case where both models might be considered, though the RoBMA model incorporates the uncertainty about the best model and provides a more complete account of the data patterns.
+This visual pattern corresponds to extreme statistical evidence for publication bias, highlighting a case where both models might be considered, though the RoBMA model incorporates the uncertainty about the best model and provides a more complete account of the data patterns.
 
 **Extrapolation to pre-publication bias.**
 We can examine the extrapolation to assess the impact of publication bias:
@@ -451,7 +451,7 @@ summary(fit_RoBMA_Wang2025)
 
 Importantly, the results show an extreme degree of between-study heterogeneity that greatly complicates feasible implications and recommendations.
 This demonstrates the moderate nature of the publication bias, where the adjusted estimate is meaningfully smaller but not completely reduced.
-The Bayes factor for publication bias provides moderate evidence for publication bias, and the evidence for the effect becomes weak.
+The Bayes factor for publication bias provides extreme evidence for publication bias, and the evidence for the effect becomes weak.
 
 **Zplot summary metrics.**
 This moderate publication-bias pattern is reflected in the summary statistics,

@@ -1,10 +1,8 @@
 name: R-unit-tests
 
 # Runs the standard profile against cached standard fits. post-merge.yaml calls
-# this workflow for Linux.
+# this workflow for Linux and Apple silicon.
 on:
-  push:
-    branches: [master, development]
   pull_request:
     branches: [master, development]
   workflow_dispatch:
@@ -37,13 +35,22 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Seeded draws of some standard fits follow the machine's arithmetic: the
+      # processor attributes a difference between runs of the same source.
+      - name: Report the processor
+        shell: pwsh
+        run: |
+          if ($IsWindows) { (Get-CimInstance Win32_Processor).Name }
+          elseif ($IsMacOS) { sysctl -n machdep.cpu.brand_string }
+          else { (Select-String -Path /proc/cpuinfo -Pattern '^model name' | Select-Object -First 1).Line }
+
       - name: Setup R
         uses: r-lib/actions/setup-r@v2
         with:
           r-version: ${{ matrix.config.r }}
 
       - name: Set up JAGS
-        uses: FBartos/BayesTools/.github/actions/setup-jags@development
+        uses: FBartos/BayesTools/.github/actions/setup-jags5@512c79475f7ac95070b38ee411ef81f47efd7f51
 
       - name: Resolve BayesTools source
         id: bayestools
@@ -53,7 +60,7 @@ jobs:
         uses: r-lib/actions/setup-r-dependencies@v2
         with:
           dependencies: '"all"'
-          cache-version: 3
+          cache-version: 4
           install-pandoc: false
           extra-packages: |
             ${{ steps.bayestools.outputs.pak-spec }}
@@ -81,8 +88,9 @@ jobs:
 
       - name: Run Unit Tests
         env:
-          # The hosted Windows runner takes about 1.7 times as long as the
-          # reference machine, where the standard budget is 1200 seconds.
+          # The hosted runners are slower and vary more than the reference
+          # machine, where the standard budget is 1500 seconds.
           ROBMA_STANDARD_GATE_SECONDS: "2400"
+          TESTTHAT_MAX_FAILS: Inf
         run: |
           Rscript tools/test-profile.R standard

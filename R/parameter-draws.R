@@ -64,7 +64,7 @@ parameter_draws.brma <- function(object, selection, model_samples = NULL, ...) {
   rownames(current) <- NULL
   rownames(quantities) <- NULL
   rownames(resolved[["quantities"]]) <- NULL
-  wrapper_fields <- c("schema_version", "parameter_map_version", "quantity_id")
+  wrapper_fields <- setdiff(names(resolved), "quantities")
   if (!identical(names(selection), names(resolved)) ||
       !all(vapply(wrapper_fields, function(field) {
         identical(selection[[field]], resolved[[field]])

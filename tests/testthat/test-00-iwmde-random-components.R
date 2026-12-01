@@ -89,8 +89,8 @@ test_that("shared-gate allocation grids use declared continuous covariance plans
                        .2, .8, 1, .6, .4), nrow = 3L, byrow = TRUE,
                     dimnames = list(NULL, c("mu_intercept", source, gate,
                                             paste0(weight, "[", 1:2, "]"))))
-  fit <- coda::mcmc.list(coda::mcmc(samples))
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = nrow(samples))
+  class(fit) <- "BayesTools_fit"
   attr(fit, "prior_list") <- result$prior_list
   attr(fit, "formula_design") <- list(mu = design)
   fit <- BayesTools:::.bt_attach_parameter_map(fit)
@@ -914,7 +914,7 @@ test_that("semantic random qCMDE hypotheses use the plotting density target", {
     .package = "RoBMA"
   )
   testthat::local_mocked_bindings(
-    hypothesis_BF.default = function(..., density_method) {
+    .hypothesis_BF_draws = function(..., density_method) {
       used_density_method <<- density_method
       structure(data.frame(BF = c(1, 1)), class = c(
         "BayesTools_hypothesis_BF",
@@ -940,7 +940,7 @@ test_that("semantic random qCMDE hypotheses use the plotting density target", {
       normalization_points = 50L,
       normalization_prob   = 0.999
     ),
-    columns         = "default"
+    columns         = c("Alternative", "Null", "BF", "BF_error")
   )
 
   expect_s3_class(out, "BayesTools_hypothesis_BF")

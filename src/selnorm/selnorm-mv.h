@@ -88,6 +88,9 @@ struct SelNormDenseIntegration {
   double quadrature_change = 0.0;
   double covariance_width = 0.0;
   double tail_bound = 0.0;
+  // Relative radius of an accepted factor enclosure for a dense triple,
+  // including the perturbation from its represented factor covariance.
+  double rank_one_relative_error = 0.0;
   // Explicit R post-fit request; no sampler or RNG sets this flag.
   bool bounded_cdf = false;
   double cdf_log_error = 0.0;
@@ -102,6 +105,11 @@ struct SelNormCoarseSettings {
   double diagonal_step = 0.05;
   double log_weight_step = 0.01;
   unsigned int max_rules = 3;
+  // A named rule (1-based, clamped to the schedule) that the cluster and
+  // factor surrogates integrate instead of rule min(max_rules, rule_count),
+  // without the exact route of max_rules < 3; 0 keeps the sampler's rule.
+  // The location block's Newton fits use rule 1 (they only build proposals).
+  unsigned int rule = 0;
 };
 
 double cpp_selnorm_mnorm_step_surrogate_lpdf(
@@ -154,7 +162,7 @@ struct SelNormCertificateProbe {
   std::vector<double> reuse_value, full_value;
   // Whether the rung (and its shifted copies) came from the double precision
   // node products, and the shifted values of the same requests computed with
-  // the long double products.
+  // the full-range products.
   bool lean = false;
   std::vector<double> reference_value;
   // Averages over the shift grids M = 2 and 4 of the refinement tier, at the
@@ -341,7 +349,8 @@ double cpp_selnorm_factor_step_lpdf(
 // Surrogates of the rank-one cluster and factor blocks of the corrected sampler:
 // the kernel's own numerator (Gaussian log density plus observed log weights)
 // minus the log normalizer of ONE rule of the block's own quadrature schedule,
-// rule min(settings.max_rules, rule_count) at the actual parameters, with no
+// rule min(settings.max_rules, rule_count) (or the named settings.rule) at the
+// actual parameters, with no
 // change test, certificate, refinement, sparse grid, QMC, memo or rounding. The
 // result is a deterministic function of the arguments. `*exact_fallback` is set
 // (and NaN returned) when that rule is unavailable: a non-product vector rule,
@@ -381,7 +390,7 @@ double cpp_selnorm_gaussian_event_log_mass(
   int kernel_mode, int vector_rule, const double *lower,
   const double *upper, const double *qmc, int points, int scrambles,
   double *relative_mcse, const double *rank_one_loading = nullptr,
-  SelNormDenseIntegration *integration = nullptr
+  SelNormDenseIntegration *integration = nullptr, const int *routing_bin = nullptr
 );
 
 // Whole sampling-error conditioning, evaluated by Gaussian conditional
@@ -422,7 +431,8 @@ double cpp_selnorm_conditioned_log_normalizer(
   const int *group_index, const double *qmc, int initial_points, int max_points,
   int scrambles, double tolerance, double *relative_mcse, double *relative_change,
   const SelNormConditionedQuadrature &quadrature,
-  const double *lower = nullptr, const double *upper = nullptr
+  const double *lower = nullptr, const double *upper = nullptr,
+  const int *obs_bin = nullptr
 );
 
 void cpp_selnorm_factor_projection(
@@ -433,7 +443,7 @@ void cpp_selnorm_factor_projection(
   const int *group_index, const double *qmc, int initial_points, int max_points,
   int scrambles, double tolerance, const SelNormConditionedQuadrature &quadrature,
   const double *z, int size, int kind, double *density,
-  double *log_normalizer, double *relative_error
+  double *log_normalizer, double *relative_error, const int *obs_bin = nullptr
 );
 
 bool cpp_selnorm_covariance_envelope_components(

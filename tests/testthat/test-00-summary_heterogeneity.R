@@ -20,8 +20,8 @@ context("Summary heterogeneity helpers")
     only_priors               = TRUE
   )
   design <- RoBMA:::.fitted_formula_design(object, "mu", required = TRUE)
-  fit    <- coda::mcmc.list(coda::mcmc(posterior_samples))
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- list(mcmc = coda::mcmc.list(coda::mcmc(posterior_samples)), sample = nrow(posterior_samples))
+  class(fit) <- "BayesTools_fit"
   attr(fit, "prior_list")     <- design[["prior_list"]]
   attr(fit, "formula_design") <- list(mu = design)
   attr(fit, "parameter_map") <- BayesTools:::.bt_build_parameter_map(
@@ -419,13 +419,13 @@ test_that("undefined original-scale correlations are summarized over defined dra
     as.numeric(estimates[label, c("0.025", "0.975")]),
     unname(stats::quantile(defined, probs))
   )
-  expect_identical(
-    unname(attr(estimates, "footnotes")),
-    paste0(
-      label, ": summarized over 298 of 300 draws where the correlation is ",
-      "defined, i.e. both SDs are positive."
-    )
-  )
+  notes <- attr(estimates, "footnotes")
+  shares <- c("tau2_prop(intercept)", "tau2_prop(x)")
+  expect_setequal(names(notes), c(shares, label))
+  expect_identical(unname(notes[shares]), paste0(shares,
+    ": summarized over 300 of 300 draws where the block variance is positive."))
+  expect_identical(notes[[label]], paste0(label,
+    ": summarized over 298 of 300 draws where the correlation is defined, i.e. both SDs are positive."))
 })
 
 test_that("undefined allocation shares retain carrier rows and table footnotes", {

@@ -26,6 +26,23 @@ extern SEXP RoBMA_selnorm_certificate_gap(SEXP nodes, SEXP mean);
 extern SEXP RoBMA_selnorm_cache_snapshot(void);
 extern SEXP RoBMA_selnorm_cache_restore(SEXP snapshots);
 extern SEXP RoBMA_selnorm_sampler_control(SEXP enabled, SEXP settings, SEXP clear);
+extern SEXP RoBMA_selnorm_sampler_report(SEXP clear);
+extern SEXP RoBMA_corrected_block_test(SEXP fixed_order, SEXP trace);
+extern SEXP RoBMA_corrected_sampler_test(SEXP flags, SEXP clear, SEXP scores);
+extern SEXP RoBMA_step_row_cache_test(SEXP flags, SEXP clear, SEXP probe);
+extern SEXP RoBMA_location_block_report(SEXP clear);
+extern SEXP RoBMA_location_block_evidence(SEXP clear);
+extern SEXP RoBMA_location_block_test(SEXP mutant, SEXP probe);
+extern SEXP RoBMA_location_block_test_config(SEXP config);
+extern SEXP RoBMA_location_block_test_trace(void);
+extern SEXP RoBMA_location_block_test_sequence(void);
+extern SEXP RoBMA_location_block_test_numeric(SEXP what, SEXP a, SEXP b);
+extern SEXP RoBMA_location_bias_evidence(SEXP clear);
+extern SEXP RoBMA_location_scale_report(SEXP clear);
+extern SEXP RoBMA_location_scale_test_config(SEXP config);
+extern SEXP RoBMA_location_scale_test(SEXP what, SEXP index, SEXP chain, SEXP values);
+extern SEXP RoBMA_step_row_derivative_probe(SEXP y, SEXP mean, SEXP row, SEXP omega, SEXP lower, SEXP upper, SEXP means);
+extern SEXP RoBMA_selnorm_factor_rule_affordable(SEXP order, SEXP rank);
 extern SEXP RoBMA_selnorm_surrogate_probe(SEXP kind, SEXP x, SEXP parameters, SEXP settings,
                                           SEXP unchecked);
 extern SEXP RoBMA_glmm_binom_marginal_loglik(SEXP ai, SEXP ci,
@@ -104,7 +121,7 @@ extern SEXP RoBMA_selnorm_kernel_loglik_matrix(SEXP yi, SEXP mu_num,
                                                    SEXP segment_bounds,
                                                    SEXP segment_step_bin,
                                                    SEXP segment_phack_region,
-                                                   SEXP telescope_probabilities);
+                                                   SEXP telescope_probabilities, SEXP bias_exempt);
 extern SEXP RoBMA_selnorm_mnorm_step_loglik_batch(
     SEXP yi, SEXP means, SEXP covariance_lower, SEXP sei, SEXP omega,
     SEXP z_lower, SEXP z_upper, SEXP obs_bin, SEXP sign,
@@ -131,7 +148,7 @@ extern SEXP RoBMA_selnorm_conditioned_normalizer_batch(
     SEXP telescope_probabilities, SEXP vector_rule, SEXP group_index, SEXP qmc,
     SEXP initial_points, SEXP max_points, SEXP scrambles, SEXP relative_tolerance,
     SEXP cluster_nodes, SEXP cluster_log_weights, SEXP cluster_orders,
-    SEXP factor_nodes, SEXP factor_log_weights, SEXP factor_orders);
+    SEXP factor_nodes, SEXP factor_log_weights, SEXP factor_orders, SEXP obs_bin);
 extern SEXP RoBMA_selnorm_factor_projection_batch(
     SEXP means, SEXP diagonal, SEXP loading, SEXP rank, SEXP sei, SEXP omega,
     SEXP z_lower, SEXP z_upper, SEXP sign, SEXP kernel_mode,
@@ -139,7 +156,7 @@ extern SEXP RoBMA_selnorm_factor_projection_batch(
     SEXP initial_points, SEXP max_points, SEXP scrambles, SEXP relative_tolerance,
     SEXP cluster_nodes, SEXP cluster_log_weights, SEXP cluster_orders,
     SEXP factor_nodes, SEXP factor_log_weights, SEXP factor_orders,
-    SEXP z, SEXP kind);
+    SEXP z, SEXP kind, SEXP obs_bin);
 extern SEXP RoBMA_selnorm_mnorm_zplot_batch(
     SEXP yi, SEXP means, SEXP covariance_lower, SEXP sei, SEXP omega,
     SEXP z_lower, SEXP z_upper, SEXP obs_bin, SEXP sign,
@@ -169,7 +186,7 @@ extern SEXP RoBMA_selnorm_gaussian_event_mass_batch(
     SEXP z_lower, SEXP z_upper, SEXP sign, SEXP kernel_mode,
     SEXP vector_rule, SEXP lower, SEXP upper, SEXP qmc,
     SEXP points, SEXP scrambles, SEXP rank_one_loading,
-    SEXP normalizer_quadrature, SEXP relative_tolerance);
+    SEXP normalizer_quadrature, SEXP relative_tolerance, SEXP bias_exempt);
 extern SEXP RoBMA_norm_loglik_row_sum(SEXP yi, SEXP mu_samples,
                                       SEXP tau_within, SEXP sei,
                                       SEXP weights);
@@ -230,7 +247,7 @@ extern SEXP RoBMA_selnorm_kernel_loglik_row_sum(SEXP yi, SEXP mu_num,
                                                 SEXP segment_bounds,
                                                 SEXP segment_step_bin,
                                                 SEXP segment_phack_region,
-                                                SEXP telescope_probabilities);
+                                                SEXP telescope_probabilities, SEXP bias_exempt);
 extern SEXP RoBMA_norm_cluster_analytic_loglik(SEXP yi, SEXP sei,
                                                SEXP mu_samples,
                                                SEXP tau_within,
@@ -261,7 +278,7 @@ extern SEXP RoBMA_selnorm_kernel_log_norm_matrix(SEXP mean, SEXP sd,
                                                  SEXP segment_bounds,
                                                  SEXP segment_step_bin,
                                                  SEXP segment_phack_region,
-                                                 SEXP telescope_probabilities);
+                                                 SEXP telescope_probabilities, SEXP bias_exempt);
 extern SEXP RoBMA_selnorm_kernel_log_norm_delta_grid(SEXP mean, SEXP sd,
                                                      SEXP basis,
                                                      SEXP current_log_norm,
@@ -279,7 +296,7 @@ extern SEXP RoBMA_selnorm_kernel_log_norm_delta_grid(SEXP mean, SEXP sd,
                                                      SEXP segment_bounds,
                                                      SEXP segment_step_bin,
                                                      SEXP segment_phack_region,
-                                                     SEXP telescope_probabilities);
+                                                     SEXP telescope_probabilities, SEXP bias_exempt);
 extern SEXP RoBMA_selnorm_kernel_cdf_matrix(SEXP x, SEXP mean, SEXP sd,
                                             SEXP sei, SEXP omega,
                                             SEXP alpha, SEXP phack_kind,
@@ -292,7 +309,7 @@ extern SEXP RoBMA_selnorm_kernel_cdf_matrix(SEXP x, SEXP mean, SEXP sd,
                                             SEXP segment_step_bin,
                                             SEXP segment_phack_region,
                                             SEXP lower_tail,
-                                            SEXP telescope_probabilities);
+                                            SEXP telescope_probabilities, SEXP bias_exempt);
 extern SEXP RoBMA_selnorm_kernel_predictive_summary_matrix(SEXP x, SEXP mean,
                                                            SEXP sd, SEXP sei,
                                                            SEXP omega, SEXP alpha,
@@ -306,7 +323,7 @@ extern SEXP RoBMA_selnorm_kernel_predictive_summary_matrix(SEXP x, SEXP mean,
                                                            SEXP segment_bounds,
                                                            SEXP segment_step_bin,
                                                            SEXP segment_phack_region,
-                                                           SEXP telescope_probabilities);
+                                                           SEXP telescope_probabilities, SEXP bias_exempt);
 extern SEXP RoBMA_selnorm_kernel_moments_matrix(SEXP mean, SEXP sd,
                                                 SEXP sei, SEXP omega,
                                                 SEXP alpha,
@@ -320,7 +337,7 @@ extern SEXP RoBMA_selnorm_kernel_moments_matrix(SEXP mean, SEXP sd,
                                                 SEXP segment_bounds,
                                                 SEXP segment_step_bin,
                                                 SEXP segment_phack_region,
-                                                SEXP telescope_probabilities);
+                                                SEXP telescope_probabilities, SEXP bias_exempt);
 extern SEXP RoBMA_selnorm_kernel_rng_matrix(SEXP mean, SEXP sd,
                                             SEXP sei, SEXP omega,
                                             SEXP alpha,
@@ -334,7 +351,7 @@ extern SEXP RoBMA_selnorm_kernel_rng_matrix(SEXP mean, SEXP sd,
                                             SEXP segment_bounds,
                                             SEXP segment_step_bin,
                                             SEXP segment_phack_region,
-                                            SEXP telescope_probabilities);
+                                            SEXP telescope_probabilities, SEXP bias_exempt);
 extern SEXP RoBMA_selnorm_kernel_weighted_summary(SEXP yi, SEXP mean,
                                                   SEXP sd, SEXP sei,
                                                   SEXP psis_weights,
@@ -349,7 +366,7 @@ extern SEXP RoBMA_selnorm_kernel_weighted_summary(SEXP yi, SEXP mean,
                                                   SEXP segment_bounds,
                                                   SEXP segment_step_bin,
                                                   SEXP segment_phack_region,
-                                                  SEXP telescope_probabilities);
+                                                  SEXP telescope_probabilities, SEXP bias_exempt);
 extern SEXP RoBMA_zcurve_normal_density_matrix(SEXP z_sequence,
                                                SEXP mean, SEXP sd,
                                                SEXP sei);
@@ -433,6 +450,23 @@ static const R_CallMethodDef callMethods[] = {
     {"RoBMA_selnorm_cache_snapshot", (DL_FUNC) &RoBMA_selnorm_cache_snapshot, 0},
     {"RoBMA_selnorm_cache_restore", (DL_FUNC) &RoBMA_selnorm_cache_restore, 1},
     {"RoBMA_selnorm_sampler_control", (DL_FUNC) &RoBMA_selnorm_sampler_control, 3},
+    {"RoBMA_selnorm_sampler_report", (DL_FUNC) &RoBMA_selnorm_sampler_report, 1},
+    {"RoBMA_corrected_block_test", (DL_FUNC) &RoBMA_corrected_block_test, 2},
+    {"RoBMA_corrected_sampler_test", (DL_FUNC) &RoBMA_corrected_sampler_test, 3},
+    {"RoBMA_step_row_cache_test", (DL_FUNC) &RoBMA_step_row_cache_test, 3},
+    {"RoBMA_location_block_report", (DL_FUNC) &RoBMA_location_block_report, 1},
+    {"RoBMA_location_block_evidence", (DL_FUNC) &RoBMA_location_block_evidence, 1},
+    {"RoBMA_location_block_test", (DL_FUNC) &RoBMA_location_block_test, 2},
+    {"RoBMA_location_block_test_config", (DL_FUNC) &RoBMA_location_block_test_config, 1},
+    {"RoBMA_location_block_test_trace", (DL_FUNC) &RoBMA_location_block_test_trace, 0},
+    {"RoBMA_location_block_test_sequence", (DL_FUNC) &RoBMA_location_block_test_sequence, 0},
+    {"RoBMA_location_block_test_numeric", (DL_FUNC) &RoBMA_location_block_test_numeric, 3},
+    {"RoBMA_location_bias_evidence", (DL_FUNC) &RoBMA_location_bias_evidence, 1},
+    {"RoBMA_location_scale_report", (DL_FUNC) &RoBMA_location_scale_report, 1},
+    {"RoBMA_location_scale_test_config", (DL_FUNC) &RoBMA_location_scale_test_config, 1},
+    {"RoBMA_location_scale_test", (DL_FUNC) &RoBMA_location_scale_test, 4},
+    {"RoBMA_step_row_derivative_probe", (DL_FUNC) &RoBMA_step_row_derivative_probe, 7},
+    {"RoBMA_selnorm_factor_rule_affordable", (DL_FUNC) &RoBMA_selnorm_factor_rule_affordable, 2},
     /* Test hook: surrogate and exact density of a cluster or factor block. */
     {"RoBMA_selnorm_surrogate_probe", (DL_FUNC) &RoBMA_selnorm_surrogate_probe, 5},
     {"RoBMA_glmm_binom_aghq", (DL_FUNC) &RoBMA_glmm_binom_aghq, 14},
@@ -447,17 +481,17 @@ static const R_CallMethodDef callMethods[] = {
     {"RoBMA_glmm_pois_conditional_loglik_sum",  (DL_FUNC) &RoBMA_glmm_pois_conditional_loglik_sum,  7},
     {"RoBMA_plot_normal_mixture_quantiles", (DL_FUNC) &RoBMA_plot_normal_mixture_quantiles, 4},
     {"RoBMA_plot_selnorm_mixture_quantiles", (DL_FUNC) &RoBMA_plot_selnorm_mixture_quantiles, 20},
-    {"RoBMA_selnorm_kernel_loglik_matrix", (DL_FUNC) &RoBMA_selnorm_kernel_loglik_matrix, 22},
+    {"RoBMA_selnorm_kernel_loglik_matrix", (DL_FUNC) &RoBMA_selnorm_kernel_loglik_matrix, 23},
     {"RoBMA_selnorm_mnorm_step_loglik_batch", (DL_FUNC) &RoBMA_selnorm_mnorm_step_loglik_batch, 18},
     {"RoBMA_selnorm_sampling_conditioned_batch", (DL_FUNC) &RoBMA_selnorm_sampling_conditioned_batch, 29},
     {"RoBMA_selnorm_sampling_deletion_loglik_batch", (DL_FUNC) &RoBMA_selnorm_sampling_deletion_loglik_batch, 16},
-    {"RoBMA_selnorm_conditioned_normalizer_batch", (DL_FUNC) &RoBMA_selnorm_conditioned_normalizer_batch, 24},
-    {"RoBMA_selnorm_factor_projection_batch", (DL_FUNC) &RoBMA_selnorm_factor_projection_batch, 26},
+    {"RoBMA_selnorm_conditioned_normalizer_batch", (DL_FUNC) &RoBMA_selnorm_conditioned_normalizer_batch, 25},
+    {"RoBMA_selnorm_factor_projection_batch", (DL_FUNC) &RoBMA_selnorm_factor_projection_batch, 27},
     {"RoBMA_selnorm_mnorm_zplot_batch", (DL_FUNC) &RoBMA_selnorm_mnorm_zplot_batch, 19},
     {"RoBMA_selnorm_cluster_step_loglik_batch", (DL_FUNC) &RoBMA_selnorm_cluster_step_loglik_batch, 22},
     {"RoBMA_selnorm_factor_step_loglik_batch", (DL_FUNC) &RoBMA_selnorm_factor_step_loglik_batch, 22},
     {"RoBMA_selnorm_mnorm_step_rng_batch", (DL_FUNC) &RoBMA_selnorm_mnorm_step_rng_batch, 11},
-    {"RoBMA_selnorm_gaussian_event_mass_batch", (DL_FUNC) &RoBMA_selnorm_gaussian_event_mass_batch, 17},
+    {"RoBMA_selnorm_gaussian_event_mass_batch", (DL_FUNC) &RoBMA_selnorm_gaussian_event_mass_batch, 18},
     {"RoBMA_norm_loglik_row_sum", (DL_FUNC) &RoBMA_norm_loglik_row_sum, 5},
     {"RoBMA_norm_predictor_grid_loglik", (DL_FUNC) &RoBMA_norm_predictor_grid_loglik, 11},
     {"RoBMA_known_v_covariance_plan_create", (DL_FUNC) &RoBMA_known_v_covariance_plan_create, 4},
@@ -471,17 +505,17 @@ static const R_CallMethodDef callMethods[] = {
     {"RoBMA_known_v_covariance_plan_conditional_loglik_batch", (DL_FUNC) &RoBMA_known_v_covariance_plan_conditional_loglik_batch, 4},
     {"RoBMA_known_v_covariance_plan_conditional_summary_batch", (DL_FUNC) &RoBMA_known_v_covariance_plan_conditional_summary_batch, 4},
     {"RoBMA_known_v_covariance_plan_precision_residual_batch", (DL_FUNC) &RoBMA_known_v_covariance_plan_precision_residual_batch, 4},
-    {"RoBMA_selnorm_kernel_loglik_row_sum", (DL_FUNC) &RoBMA_selnorm_kernel_loglik_row_sum, 22},
+    {"RoBMA_selnorm_kernel_loglik_row_sum", (DL_FUNC) &RoBMA_selnorm_kernel_loglik_row_sum, 23},
     {"RoBMA_norm_cluster_analytic_loglik", (DL_FUNC) &RoBMA_norm_cluster_analytic_loglik, 8},
     {"RoBMA_norm_cluster_analytic_loglik_row_sum", (DL_FUNC) &RoBMA_norm_cluster_analytic_loglik_row_sum, 8},
     {"RoBMA_norm_cluster_analytic_rho_grid_loglik", (DL_FUNC) &RoBMA_norm_cluster_analytic_rho_grid_loglik, 8},
-    {"RoBMA_selnorm_kernel_log_norm_matrix", (DL_FUNC) &RoBMA_selnorm_kernel_log_norm_matrix, 17},
-    {"RoBMA_selnorm_kernel_log_norm_delta_grid", (DL_FUNC) &RoBMA_selnorm_kernel_log_norm_delta_grid, 22},
-    {"RoBMA_selnorm_kernel_cdf_matrix", (DL_FUNC) &RoBMA_selnorm_kernel_cdf_matrix, 19},
-    {"RoBMA_selnorm_kernel_predictive_summary_matrix", (DL_FUNC) &RoBMA_selnorm_kernel_predictive_summary_matrix, 18},
-    {"RoBMA_selnorm_kernel_moments_matrix", (DL_FUNC) &RoBMA_selnorm_kernel_moments_matrix, 17},
-    {"RoBMA_selnorm_kernel_rng_matrix", (DL_FUNC) &RoBMA_selnorm_kernel_rng_matrix, 17},
-    {"RoBMA_selnorm_kernel_weighted_summary", (DL_FUNC) &RoBMA_selnorm_kernel_weighted_summary, 19},
+    {"RoBMA_selnorm_kernel_log_norm_matrix", (DL_FUNC) &RoBMA_selnorm_kernel_log_norm_matrix, 18},
+    {"RoBMA_selnorm_kernel_log_norm_delta_grid", (DL_FUNC) &RoBMA_selnorm_kernel_log_norm_delta_grid, 23},
+    {"RoBMA_selnorm_kernel_cdf_matrix", (DL_FUNC) &RoBMA_selnorm_kernel_cdf_matrix, 20},
+    {"RoBMA_selnorm_kernel_predictive_summary_matrix", (DL_FUNC) &RoBMA_selnorm_kernel_predictive_summary_matrix, 19},
+    {"RoBMA_selnorm_kernel_moments_matrix", (DL_FUNC) &RoBMA_selnorm_kernel_moments_matrix, 18},
+    {"RoBMA_selnorm_kernel_rng_matrix", (DL_FUNC) &RoBMA_selnorm_kernel_rng_matrix, 18},
+    {"RoBMA_selnorm_kernel_weighted_summary", (DL_FUNC) &RoBMA_selnorm_kernel_weighted_summary, 20},
     {"RoBMA_zcurve_normal_density_matrix", (DL_FUNC) &RoBMA_zcurve_normal_density_matrix, 4},
     {"RoBMA_selnorm_zcurve_threshold_summary", (DL_FUNC) &RoBMA_selnorm_zcurve_threshold_summary, 19},
     {"RoBMA_selnorm_zcurve_threshold_quadrature", (DL_FUNC) &RoBMA_selnorm_zcurve_threshold_quadrature, 24},

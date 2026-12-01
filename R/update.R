@@ -9,7 +9,21 @@
 #' @param formula. unsupported; included for compatibility with
 #'   \code{\link[stats]{update}}.
 #' @param ... unsupported additional arguments.
-#' @param sample_extend integer. Number of additional samples per chain.
+#' @param sample_extend number of additional samples per chain, or
+#'   \code{"auto"} to size this one extension from the convergence check of
+#'   \code{object} against its stored autofit criteria, as
+#'   \code{set_autofit_control(sample_extend = "auto")} sizes automatic
+#'   extensions (at most twice the current samples per chain, but at least
+#'   1000; \code{max_time} does not shorten it, as no draws of the call have
+#'   been timed). Defaults to \code{NULL},
+#'   which does not extend the chains; the \code{sample_extend} stored in the
+#'   autofit control, including its default \code{"auto"}, is not used then.
+#' @param adapt integer. Length of the adaptation run when JAGS rebuilds the
+#'   sampler for this extension, in samples at the fit's thinning
+#'   (\code{adapt * thin} iterations), as in the fitting functions. Defaults
+#'   to \code{NULL}, which uses the \code{adapt} of the initial fit. A supplied value applies to this
+#'   extension only and does not replace the initial setting that later
+#'   extensions without \code{adapt} use. Requires \code{sample_extend}.
 #' @param slab optional character vector of study labels. Updating labels does
 #'   not refit or extend the model.
 #' @param autofit_control list of autofit control settings. Values are merged
@@ -21,18 +35,22 @@
 #'   after extension (\code{"all"}) or dropped with a warning (\code{"drop"}).
 #' @param parallel logical. Whether to extend chains in parallel.
 #' @param cores integer. Number of cores to use when \code{parallel = TRUE}.
-#' @param silent logical. Whether to suppress JAGS output during extension.
+#' @param silent logical. Whether to suppress progress and some diagnostic
+#'   warnings during extension. Defaults to the setting stored with the fit.
 #' @param evaluate unsupported; included for compatibility with
 #'   \code{\link[stats]{update}}.
 #'
 #' @return The updated \code{brma} object.
 #'
 #' @details
-#' Extending a fit preserves the fitted model and adds posterior samples. No
-#' additional burn-in is requested. Rebuilding the compiled JAGS model, for
-#' example after loading a saved fit, for parallel workers, or under runjags'
-#' repeatable-method settings, can rerun adaptation before collecting those
-#' samples. Retained selection caches store normalizer calculations, not JAGS
+#' Extending a fit preserves the fitted model and its posterior samples and
+#' adds new samples. No additional burn-in is requested. The extension
+#' rebuilds the compiled JAGS model from the stored chain states, which resets
+#' the sampler tuning, so JAGS adapts again for \code{adapt * thin} iterations
+#' (with the initial fit's \code{adapt} unless supplied) before collecting
+#' those samples.
+#' Warnings that adaptation was incomplete are kept with the fit's warnings.
+#' Retained selection caches store normalizer calculations, not JAGS
 #' model pointers or sampler tuning. Prior, data, and model-structure updates are intentionally not
 #' supported by this method. For \code{brma.mv()} objects, the stored \code{V},
 #' \code{R}, known-\code{V} backend, and marginalized random-effect metadata are
@@ -41,6 +59,7 @@
 #' Extensions continue the random-number generator state stored by JAGS. They
 #' cannot be restarted from a new seed without changing the meaning of chain
 #' continuation, so \code{update()} has no \code{seed} argument.
+#' Extending a JAGS 4 fit requires refitting the original model under JAGS 5.
 #'
 #' Retained selection-normalizer caches are restored when compatible. Set
 #' \code{RoBMA.options(selection.cache_retain = TRUE)} to retain the cache after
@@ -59,13 +78,14 @@
 #'
 #' @examples \dontrun{
 #' fit <- update(fit, sample_extend = 1000)
+#' fit <- update(fit, sample_extend = "auto")
 #' fit <- update(fit, slab = paste("Study", seq_len(nobs(fit))))
 #' }
 #'
 #' @export
 update.brma <- function(
     object, formula. = NULL, ...,
-    sample_extend = NULL, slab = NULL,
+    sample_extend = NULL, adapt = NULL, slab = NULL,
     autofit_control = NULL, convergence_checks = NULL,
     recompute = c("all", "drop"),
     parallel = NULL, cores = NULL, silent = NULL,
@@ -90,7 +110,15 @@ update.brma <- function(
 
   recompute <- match.arg(recompute)
 
-  if (!is.null(sample_extend)) {
+  # a positive whole number of samples, or "auto" (sized by BayesTools)
+  if (is.character(sample_extend)) {
+    BayesTools::check_char(
+      sample_extend,
+      "sample_extend",
+      allow_values = "auto",
+      allow_NA     = FALSE
+    )
+  } else if (!is.null(sample_extend)) {
     BayesTools::check_int(
       sample_extend,
       "sample_extend",
@@ -99,14 +127,19 @@ update.brma <- function(
     )
   }
 
+  if (!is.null(adapt) && is.null(sample_extend)) {
+    stop("The 'adapt' argument applies only to an extension; supply 'sample_extend'.", call. = FALSE)
+  }
+
   if (!is.null(slab)) {
     object <- .update_brma_slab(object = object, slab = slab)
   }
 
-  object[["fit_control"]] <- .update_fit_control(
+  # Validates an 'adapt' override as at fitting time.
+  fit_control <- .update_fit_control(
     old_fit_control = object[["fit_control"]],
     chains          = NULL,
-    adapt           = NULL,
+    adapt           = adapt,
     burnin          = NULL,
     sample          = NULL,
     thin            = NULL,
@@ -116,6 +149,11 @@ update.brma <- function(
     silent          = silent,
     seed            = NULL
   )
+  # The override applies to this extension only; the object keeps the
+  # adaptation of the initial fit for later extensions.
+  extension_adapt <- fit_control[["adapt"]]
+  fit_control[["adapt"]] <- object[["fit_control"]][["adapt"]]
+  object[["fit_control"]] <- fit_control
   object[["autofit_control"]] <- .update_autofit_control(
     old_autofit_control = object[["autofit_control"]],
     autofit_control     = .update_brma_autofit_input(
@@ -132,7 +170,7 @@ update.brma <- function(
   cached       <- .collect_brma_fit_cache(object)
 
   if (fit_extended) {
-    object <- .extend_brma_fit_once(object)
+    object <- .extend_brma_fit_once(object, adapt = extension_adapt)
     object[["summary"]]      <- .object_summary(object)
     object[["coefficients"]] <- .object_coefficients(object)
     object <- .refresh_selection_sensitivity_diagnostics(object)
@@ -186,8 +224,9 @@ update.brma <- function(
 }
 
 
-# Extend exactly one sample_extend chunk, even when stored max_extend is larger.
-.extend_brma_fit_once <- function(object) {
+# Extend exactly one sample_extend chunk (sized by BayesTools from the check of
+# the stored fit for "auto"), even when stored max_extend is larger.
+.extend_brma_fit_once <- function(object, adapt) {
 
   if (is.null(object[["fit"]]) || length(object[["fit"]]) == 0L) {
     stop("'object' does not contain a fitted model to extend.", call. = FALSE)
@@ -201,7 +240,7 @@ update.brma <- function(
   )
 
   object[["autofit_control"]] <- extend_autofit_control
-  object[["fit"]]             <- .fit(object, extend = TRUE)
+  object[["fit"]]             <- .fit(object, extend = TRUE, adapt = adapt)
   object[["autofit_control"]] <- stored_autofit_control
   .stop_fit_errors(object[["fit"]])
 

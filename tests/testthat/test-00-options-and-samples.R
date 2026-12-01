@@ -27,7 +27,7 @@ test_that("RoBMA options expose only public options", {
   expect_equal(updated[["max_cores"]], 1L)
 })
 
-test_that("worker output is opt-in and reaches fitting and extension", {
+test_that("worker output and silence reach the fitting and extension backend", {
 
   old_options <- RoBMA.options()
   on.exit(do.call(RoBMA.options, old_options), add = TRUE)
@@ -40,9 +40,11 @@ test_that("worker output is opt-in and reaches fitting and extension", {
   object <- brma(yi = c(.1, .2, .3), sei = c(.2, .2, .2),
     measure = "SMD", only_priors = TRUE, silent = TRUE)
   received <- list()
-  backend <- function(..., worker_output) {
+  received_silent <- logical()
+  backend <- function(..., worker_output, silent) {
     received[length(received) + 1L] <<- list(worker_output)
-    simpleError("Worker output forwarding probe")
+    received_silent <<- c(received_silent, silent)
+    simpleError("Fitting control forwarding probe")
   }
   testthat::local_mocked_bindings(JAGS_fit = backend, JAGS_extend = backend,
     .package = "BayesTools")
@@ -58,10 +60,15 @@ test_that("worker output is opt-in and reaches fitting and extension", {
   .fit(object, extend = TRUE)
   expect_null(received[[4L]])
   expect_false(file.exists(log_path))
+
+  RoBMA.options(silent = FALSE)
+  expect_error(update(object, sample_extend = 20), "Fitting control forwarding probe")
+  expect_error(update(object, sample_extend = 20, silent = FALSE), "Fitting control forwarding probe")
+  expect_identical(received_silent, c(TRUE, TRUE, TRUE, TRUE, TRUE, FALSE))
 })
 
 
-test_that("brma-family constructors inherit the silent option and model averaging is quiet", {
+test_that("all fitting functions inherit the silent option and allow an override", {
 
   old_options <- RoBMA.options()
   on.exit(do.call(RoBMA.options, old_options), add = TRUE)
@@ -70,7 +77,8 @@ test_that("brma-family constructors inherit the silent option and model averagin
     yi        = c(0.1, 0.2, 0.3),
     sei       = c(0.2, 0.2, 0.2),
     measure   = "GEN",
-    only_data = TRUE
+    prior_unit_information_sd = 1,
+    only_priors = TRUE
   )
   glmm_args <- list(
     ai        = c(1, 2, 3),
@@ -78,19 +86,22 @@ test_that("brma-family constructors inherit the silent option and model averagin
     ci        = c(2, 1, 2),
     di        = c(8, 9, 8),
     measure   = "OR",
-    only_data = TRUE
+    only_priors = TRUE
   )
   mv_args <- list(
     yi        = norm_args[["yi"]],
     V         = diag(norm_args[["sei"]]^2),
     measure   = "GEN",
-    only_data = TRUE
+    prior_unit_information_sd = 1,
+    only_priors = TRUE
   )
 
   constructors <- list(
     brma       = list(fun = brma,       args = norm_args),
+    brma.norm  = list(fun = brma.norm,  args = norm_args),
     RoBMA      = list(fun = RoBMA,      args = norm_args),
     BMA        = list(fun = BMA,        args = norm_args),
+    BMA.norm   = list(fun = BMA.norm,   args = norm_args),
     bselmodel  = list(fun = bselmodel,  args = norm_args),
     bPET       = list(fun = bPET,       args = norm_args),
     bPEESE     = list(fun = bPEESE,     args = norm_args),
@@ -104,46 +115,146 @@ test_that("brma-family constructors inherit the silent option and model averagin
     BMA.glmm   = list(fun = BMA.glmm,   args = glmm_args)
   )
 
-  constructor_silent <- function(constructor) {
+  check_silent <- function(constructor, expected, info, override = list()) {
+    object <- do.call(constructor[["fun"]], c(constructor[["args"]], override))
+    expect_identical(object[["fit_control"]][["silent"]], expected, info = info)
 
-    object <- do.call(constructor[["fun"]], constructor[["args"]])
-
-    return(object[["fit_control"]][["silent"]])
+    received <- NULL
+    testthat::with_mocked_bindings(
+      .fit(object),
+      JAGS_fit = function(..., silent) {
+        received <<- silent
+        simpleError("Silent forwarding probe")
+      },
+      .package = "BayesTools"
+    )
+    expect_identical(received, expected, info = info)
   }
 
-  # as in 4.0.0, the model-averaging constructors default to silent = TRUE
-  # whatever the option, the brma family follows the option
-  model_averaging <- c("RoBMA", "BMA", "BMA.glmm", "BMA.mv", "RoBMA.mv")
-  expect_false(RoBMA.get_option("silent"))
   for (value in c(FALSE, TRUE)) {
     RoBMA.options(silent = value)
     for (constructor_name in names(constructors)) {
-      expected <- if (constructor_name %in% model_averaging) TRUE else value
-      expect_identical(
-        constructor_silent(constructors[[constructor_name]]),
-        expected,
-        info = paste(constructor_name, "option", value)
-      )
+      constructor <- constructors[[constructor_name]]
+      check_silent(constructor, value, paste(constructor_name, "option", value))
+      check_silent(constructor, !value, paste(constructor_name, "override", !value),
+        override = list(silent = !value))
     }
   }
+})
 
-  RoBMA.options(silent = FALSE)
-  for (constructor_name in c("BMA.norm", "BMA", "RoBMA", "BMA.glmm", "BMA.mv", "RoBMA.mv")) {
-    expect_true(
-      eval(formals(get(constructor_name))[["silent"]]),
-      info = constructor_name
-    )
+
+test_that("automatic extensions default to sample_extend = 'auto' and keep a fixed number", {
+
+  expect_identical(formals(set_autofit_control)[["sample_extend"]], "auto")
+  expect_identical(set_autofit_control()[["sample_extend"]], "auto")
+  expect_identical(set_autofit_control(sample_extend = 2000)[["sample_extend"]], 2000)
+  # a named "auto" is stored as the plain string, which BayesTools runs as "auto"
+  expect_identical(set_autofit_control(sample_extend = c(step = "auto"))[["sample_extend"]], "auto")
+  object <- brma(yi = c(.1, .2, .3), sei = rep(.2, 3), measure = "SMD",
+                 only_priors = TRUE, silent = TRUE)
+  expect_identical(object[["autofit_control"]][["sample_extend"]], "auto")
+
+  # validated by BayesTools: a positive whole number or "auto"
+  for (value in list("Auto", c("auto", "auto"), NA_character_, 0, 1.5, TRUE, NULL)) {
+    expect_error(set_autofit_control(sample_extend = value), "sample_extend", info = deparse(value))
   }
+  # a stored fixed step stays when other settings change
+  expect_identical(
+    .update_autofit_control(set_autofit_control(sample_extend = 7), list(max_extend = 3))[["sample_extend"]],
+    7
+  )
+})
 
-  explicit_args             <- norm_args
-  explicit_args[["silent"]] <- TRUE
-  expect_true(constructor_silent(list(fun = BMA, args = explicit_args)))
-  expect_true(constructor_silent(list(fun = brma, args = explicit_args)))
 
-  RoBMA.options(silent = TRUE)
-  explicit_args[["silent"]] <- FALSE
-  expect_false(constructor_silent(list(fun = RoBMA, args = explicit_args)))
-  expect_false(constructor_silent(list(fun = brma, args = explicit_args)))
+test_that("the readiness settings of burn-in are validated and survive control updates", {
+
+  burnin_names <- c("burnin_max_Rhat", "burnin_extend", "burnin_max_extend")
+  defaults <- set_autofit_control()
+  expect_identical(utils::tail(names(formals(set_autofit_control)), 3L), burnin_names)
+  expect_identical(defaults[burnin_names],
+    list(burnin_max_Rhat = "auto", burnin_extend = 500, burnin_max_extend = 10))
+  # an explicit NULL turns the check off and is kept as a named element
+  off <- set_autofit_control(burnin_max_Rhat = NULL)
+  expect_true("burnin_max_Rhat" %in% names(off))
+  expect_null(off[["burnin_max_Rhat"]])
+  # a number fixes the threshold
+  expect_identical(set_autofit_control(burnin_max_Rhat = 1.8)[["burnin_max_Rhat"]], 1.8)
+
+  # validated by BayesTools
+  expect_error(set_autofit_control(burnin_extend = 50),
+    "Checking 'autofit_control':\n\tThe 'burnin_extend' must be equal or higher than 100.", fixed = TRUE)
+  expect_error(set_autofit_control(burnin_max_Rhat = 0.5), "'burnin_max_Rhat' must be equal or higher than 1.")
+  expect_error(set_autofit_control(burnin_max_Rhat = Inf), "'burnin_max_Rhat' argument must contain only finite values.")
+  expect_error(set_autofit_control(burnin_max_Rhat = "Auto"),
+    "Checking 'autofit_control':\n\tThe 'Auto' values are not recognized by the 'burnin_max_Rhat' argument.",
+    fixed = TRUE)
+  expect_error(set_autofit_control(burnin_max_Rhat = c("auto", "auto")),
+    "The 'burnin_max_Rhat' argument must have length '1'.", fixed = TRUE)
+  expect_error(set_autofit_control(burnin_max_extend = -1), "'burnin_max_extend' must be equal or higher than 0.")
+  expect_error(set_autofit_control(burnin_extend = NULL), "The 'burnin_extend' argument cannot be NULL.")
+
+  # the convergence checks do not get them
+  expect_false(any(grepl("^burnin_", names(formals(set_convergence_checks)))))
+  expect_false(any(grepl("^burnin_", names(set_convergence_checks()))))
+  expect_false(any(grepl("^burnin_", names(.update_convergence_checks(set_convergence_checks(), list())))))
+  # and refuse them (BayesTools' validator of the checks accepts them), as the
+  # autofit control refuses the setting of the checks, also in update()
+  refused <- function(control, element) paste0("Checking '", control, "':\n\tThe '", element,
+                                              "' objects are not recognized by the '", control, "' argument.")
+  expect_error(brma(yi = c(.1, .2, .3), sei = rep(.2, 3), measure = "SMD", only_priors = TRUE, silent = TRUE,
+                    convergence_checks = list(burnin_max_Rhat = NULL)),
+               refused("convergence_checks", "burnin_max_Rhat"), fixed = TRUE)
+  expect_error(.update_convergence_checks(set_convergence_checks(), list(burnin_extend = 200)),
+               refused("convergence_checks", "burnin_extend"), fixed = TRUE)
+  expect_error(.update_autofit_control(set_autofit_control(), list(allow_not_assessable = TRUE)),
+               refused("autofit_control", "allow_not_assessable"), fixed = TRUE)
+  expect_error(.update_autofit_control(set_autofit_control(), list(max_extend = 2, max_Rhatt = 1.1)),
+               refused("autofit_control", "max_Rhatt"), fixed = TRUE)
+  # an unnamed element would be dropped and a repeated one would lose a value:
+  # both are refused, in the constructors and in update()
+  unnamed  <- function(control) paste0("Checking '", control, "':\n\tEvery element of the '", control,
+                                       "' argument must be named.")
+  repeated <- function(control, element) paste0("Checking '", control, "':\n\tThe '", control, "' argument sets '",
+                                                element, "' more than once.")
+  prior_only <- function(...) brma(yi = c(.1, .2, .3), sei = rep(.2, 3), measure = "SMD", only_priors = TRUE,
+                                   silent = TRUE, ...)
+  expect_error(prior_only(convergence_checks = list(1.1)), unnamed("convergence_checks"), fixed = TRUE)
+  expect_error(prior_only(convergence_checks = list(max_Rhat = 1.1, 2)), unnamed("convergence_checks"), fixed = TRUE)
+  expect_error(prior_only(autofit_control = list(3)), unnamed("autofit_control"), fixed = TRUE)
+  expect_error(prior_only(autofit_control = list(max_extend = 3, max_extend = 4)),
+               repeated("autofit_control", "max_extend"), fixed = TRUE)
+  expect_error(.update_autofit_control(set_autofit_control(), list(3)), unnamed("autofit_control"), fixed = TRUE)
+  expect_error(.update_autofit_control(set_autofit_control(), list(max_extend = 3, max_extend = 4)),
+               repeated("autofit_control", "max_extend"), fixed = TRUE)
+  expect_error(.update_convergence_checks(set_convergence_checks(), list(max_Rhat = 1.1, max_Rhat = 1.2)),
+               repeated("convergence_checks", "max_Rhat"), fixed = TRUE)
+
+  # update(): a supplied value or NULL replaces the stored one, an omitted one is kept
+  stored <- set_autofit_control(burnin_max_Rhat = 1.3, burnin_extend = 300, burnin_max_extend = 4)
+  expect_identical(.update_autofit_control(stored, NULL)[burnin_names], stored[burnin_names])
+  expect_identical(.update_autofit_control(stored, list(burnin_extend = 200))[burnin_names],
+    list(burnin_max_Rhat = 1.3, burnin_extend = 200, burnin_max_extend = 4))
+  cleared <- .update_autofit_control(stored, list(burnin_max_Rhat = NULL))
+  expect_true("burnin_max_Rhat" %in% names(cleared))
+  expect_null(cleared[["burnin_max_Rhat"]])
+  later <- .update_autofit_control(cleared, list(max_extend = 2))
+  expect_true("burnin_max_Rhat" %in% names(later))
+  expect_null(later[["burnin_max_Rhat"]])
+  # "auto" is kept when omitted and replaced by a number, and the reverse
+  expect_identical(.update_autofit_control(defaults, list(max_extend = 2))[["burnin_max_Rhat"]], "auto")
+  expect_identical(.update_autofit_control(defaults, list(burnin_max_Rhat = 1.3))[["burnin_max_Rhat"]], 1.3)
+  expect_identical(.update_autofit_control(stored, list(burnin_max_Rhat = "auto"))[["burnin_max_Rhat"]], "auto")
+  # a control stored before the settings existed takes their defaults
+  legacy <- set_autofit_control(max_extend = 3)
+  legacy[burnin_names] <- NULL
+  expect_identical(.update_autofit_control(legacy, list())[burnin_names], defaults[burnin_names])
+
+  # the constructors store the control as given
+  object <- brma(yi = c(.1, .2, .3), sei = rep(.2, 3), measure = "SMD", only_priors = TRUE, silent = TRUE,
+    autofit_control = set_autofit_control(burnin_max_Rhat = NULL, burnin_extend = 200))
+  expect_true("burnin_max_Rhat" %in% names(object[["autofit_control"]]))
+  expect_null(object[["autofit_control"]][["burnin_max_Rhat"]])
+  expect_identical(object[["autofit_control"]][["burnin_extend"]], 200)
 })
 
 
@@ -173,10 +284,53 @@ test_that("convergence checks expose BayesTools routing controls", {
   )[["check_indicators"]])
   expect_identical(routed[["monitor"]], c("mu", "tau"))
   expect_true(routed[["allow_not_assessable"]])
+  expect_identical(names(checks), c(
+    "max_Rhat", "min_ESS", "max_error", "max_SD_error",
+    "check_indicators", "monitor", "allow_not_assessable"
+  ))
+  expect_error(
+    set_convergence_checks(allow_not_assessable = NA),
+    "Checking 'convergence_checks':\n\tThe 'allow_not_assessable' argument cannot contain NA/NaN values.",
+    fixed = TRUE
+  )
+  # the setting alone is a valid convergence-check list
+  only_allow <- RoBMA:::.check_and_list_convergence_checks(list(allow_not_assessable = TRUE))
+  expect_true(only_allow[["allow_not_assessable"]])
+  expect_false(only_allow[["check_indicators"]])
+  expect_false(RoBMA:::.check_and_list_convergence_checks(list(max_Rhat = 1.05))[["allow_not_assessable"]])
   expect_false("remove_failed" %in% names(checks))
   expect_false("balance_probability" %in% names(checks))
   expect_error(set_convergence_checks(remove_failed = TRUE), "unused argument")
   expect_error(set_convergence_checks(balance_probability = FALSE), "unused argument")
+})
+
+test_that("the automatic-fitting control has no allow_not_assessable", {
+
+  # removed after 4.1.1: automatic fitting never extends a model for
+  # parameters that cannot be assessed; set_convergence_checks() keeps it
+  expect_identical(names(set_autofit_control()), c(
+    "max_Rhat", "min_ESS", "max_error", "max_SD_error", "max_time",
+    "sample_extend", "restarts", "max_extend", "check_indicators", "monitor",
+    "burnin_max_Rhat", "burnin_extend", "burnin_max_extend"
+  ))
+  expect_false("allow_not_assessable" %in% names(formals(set_autofit_control)))
+  expect_error(set_autofit_control(allow_not_assessable = TRUE), "unused argument")
+  expect_error(
+    RoBMA(yi = c(.1, .2, .3), sei = rep(.2, 3), measure = "SMD", only_priors = TRUE, silent = TRUE,
+          autofit_control = list(sample_extend = "auto", allow_not_assessable = TRUE)),
+    "The 'allow_not_assessable' objects are not recognized by the 'autofit_control' argument.",
+    fixed = TRUE
+  )
+
+  # a control stored by RoBMA 4.1.1 is rebuilt without it, whatever its value
+  for (allow in c(FALSE, TRUE)) {
+    stored <- c(set_autofit_control(sample_extend = 1000), list(allow_not_assessable = allow))
+    expect_identical(.update_autofit_control(stored, NULL), set_autofit_control(sample_extend = 1000))
+    expect_identical(
+      .update_autofit_control(stored, list(max_extend = 3)),
+      set_autofit_control(sample_extend = 1000, max_extend = 3)
+    )
+  }
 })
 
 test_that("targeted convergence controls retain product-space indicator checks", {
@@ -196,10 +350,9 @@ test_that("targeted convergence controls retain product-space indicator checks",
     mcmc = coda::mcmc.list(
       coda::mcmc(chain_1),
       coda::mcmc(chain_2)
-    ),
-    summary.pars = list(mutate = NULL)
+    )
   )
-  class(fit) <- "runjags"
+  class(fit) <- "BayesTools_fit"
   attr(fit, "prior_list") <- list(mu = BayesTools::prior_spike_and_slab(
     BayesTools::prior("normal", list(0, 1)),
     prior_inclusion = BayesTools::prior("beta", list(1, 1))
@@ -237,10 +390,9 @@ test_that("convergence rechecks leave structural weights to BayesTools", {
     )
   }
   fit <- list(
-    mcmc = coda::mcmc.list(coda::mcmc(make_chain()), coda::mcmc(make_chain())),
-    summary.pars = list(mutate = NULL)
+    mcmc = coda::mcmc.list(coda::mcmc(make_chain()), coda::mcmc(make_chain()))
   )
-  class(fit) <- "runjags"
+  class(fit) <- "BayesTools_fit"
   weightfunction <- BayesTools::prior_weightfunction(
     "one-sided", c(.025, .05), BayesTools::wf_cumulative(c(1, 1, 1))
   )

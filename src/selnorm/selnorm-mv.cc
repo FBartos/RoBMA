@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <iterator>
@@ -37,7 +38,7 @@
 #endif
 
 namespace {
-// Generalization of r-selnorm-common.cc.inc's existing 32-entry rule cache.
+// Generalization of r-native/r-selnorm-common.cc.inc's existing 32-entry rule cache.
 // Separate template instances preserve double and long-double arithmetic.
 template<class Real> class SelNormRuleWeightMemo {
   struct Entry {
@@ -151,6 +152,77 @@ double qmc_value(const double *values, int scrambles, int points,
 }
 
 #include "selnorm-event.cc.inc"
+
+// A zero observation bin marks a row outside the publication event. Project
+// only that event onto its participating coordinates. The Gaussian numerator,
+// retained-source reconstruction, and prediction bounds still use every row.
+bool has_exempt_row(const int *bins, int k)
+{
+  return bins && std::find(bins, bins + k, 0) != bins + k;
+}
+
+struct SelectionRows {
+  const int dimension;
+  std::vector<int> index;
+
+  SelectionRows(const int *bins, int k) : dimension(k) {
+    for (int i = 0; i < k; ++i) if (bins[i] != 0) index.push_back(i);
+  }
+
+  template <typename T>
+  std::vector<T> take(const T *values, int columns = 1) const {
+    std::vector<T> result;
+    result.reserve(index.size() * columns);
+    for (int j = 0; j < columns; ++j) {
+      for (int i : index) result.push_back(values[i + dimension * j]);
+    }
+    return result;
+  }
+
+  std::vector<double> covariance_lower(const double *packed) const {
+    std::vector<double> result;
+    for (std::size_t j = 0; j < index.size(); ++j) {
+      const std::size_t column = index[j];
+      const std::size_t start = column * (2 * dimension - column + 1) / 2;
+      for (std::size_t i = j; i < index.size(); ++i)
+        result.push_back(packed[start + index[i] - column]);
+    }
+    return result;
+  }
+};
+
+double singleton_event_log_mass(double mean, double sd, double se,
+    const double *omega, const SelNormKernelData &selection, int rule)
+{
+  if (rule == SELVECTOR_BEST_TWO_SIDED)
+    return independent_best_log_mass(&mean, &sd, 1, &se, omega, selection, rule);
+  return cpp_selnorm_kernel_log_norm(mean, sd, se, omega, 0, 0,
+    SELKERNEL_STEP, selection, 1, false);
+}
+
+template <typename Normalizer>
+double selection_row_correction(const int *bins, int k, const double *x,
+    const double *mean, const double *se, const double *omega,
+    const double *z_lower, int n_bins, int sign, int rule,
+    double *normalizer_out, const double *normalizer_override, Normalizer normalize)
+{
+  const SelectionRows rows(bins, k);
+  if (rows.index.empty()) {
+    if (normalizer_out) *normalizer_out = 0.0;
+    return 0.0;
+  }
+  const auto y = rows.take(x), m = rows.take(mean), s = rows.take(se);
+  const auto b = rows.take(bins);
+  const int n = static_cast<int>(rows.index.size());
+  const double weight = vector_observed_log_weight(y.data(), n, s.data(),
+    omega, z_lower, n_bins, sign, rule, b.data());
+  if (!std::isfinite(weight) && !normalizer_out) return weight;
+  double normalizer = std::numeric_limits<double>::quiet_NaN();
+  if (normalizer_override) normalizer = *normalizer_override;
+  else normalize(rows, n, y.data(), m.data(), s.data(), b.data(), &normalizer);
+  if (normalizer_out) *normalizer_out = normalizer;
+  return weight - normalizer;
+}
 
 struct ClusterNormalizerContext {
   int vector_rule = SELVECTOR_PRODUCT;
@@ -321,7 +393,7 @@ double cluster_rule_log_integral(const ClusterNormalizerContext &context,
           if (slot >= 0 && !cached)
             scratch.projection_log_cache[static_cast<std::size_t>(slot) * order + j] = log_probability;
         }
-        if (!(products[j] > 0.0L) || !std::isfinite(products[j])) {
+        if (!selnorm_direct_product_usable(products[j])) {
           direct_ok = false;
           break;
         }
@@ -345,7 +417,7 @@ double cluster_rule_log_integral(const ClusterNormalizerContext &context,
         moment += products[j] * weight * (nodes[offset + j] + shift);
       }
     }
-    if (integral > 0.0L && std::isfinite(integral)) {
+    if (selnorm_direct_product_usable(integral)) {
       if (tilted_mean != nullptr) {
         *tilted_mean = static_cast<double>(moment / integral);
       }
@@ -1254,7 +1326,7 @@ double covariance_price_gap_bound(const std::vector<double>& covariance,
 // integration. Zero weights retain the absolute Price bound instead.
 double covariance_relative_gap_bound(const std::vector<double>& covariance,
     int dimension, const std::vector<EnvelopeGroupGeometry>& geometry,
-    const double* omega, int n_bins)
+    const double* omega, int n_bins, double eigenvalue_lower = 0.0)
 {
   const double infinity = std::numeric_limits<double>::infinity();
   // Re-validate every input rather than relying on the caller's ordering:
@@ -1309,7 +1381,10 @@ double covariance_relative_gap_bound(const std::vector<double>& covariance,
       if (!std::isfinite(value) || (row != column && !(value >= 0.0))) return infinity;
       const double difference = std::nextafter(std::max(
         std::fabs(value - lower), std::fabs(value - upper)), infinity);
-      const double scale = mul_down(sd[row], sd[column]);
+      // With a certified eigenvalue lower bound for C0, ||C-C0||_inf
+      // divided by it bounds the whitened spectral error even when one
+      // factor uniqueness is tiny. Otherwise use the usual C0 >= D bound.
+      const double scale = eigenvalue_lower > 0 ? eigenvalue_lower : mul_down(sd[row], sd[column]);
       if (!(scale > 0.0) || !std::isfinite(scale) || !std::isfinite(difference)) return infinity;
       const double error = std::nextafter(difference / scale, infinity);
       row_sum[row] = add_up(row_sum[row], error);
@@ -1455,7 +1530,7 @@ std::uint64_t snapshot_abi()
     (std::uint64_t(std::numeric_limits<long double>::digits) << 16) |
     (std::uint64_t(sizeof(std::size_t)) << 24) | (std::uint64_t(sizeof(int)) << 32) |
     (std::uint64_t(*reinterpret_cast<const unsigned char *>(&one)) << 40);
-#if defined(__MINGW32__) && defined(__GNUC__) && defined(__x86_64__)
+#if defined(__MINGW32__) && defined(__GNUC__) && !defined(__clang__) && defined(__x86_64__)
   value |= std::uint64_t(selnorm_fma_detail::supported()) << 48;
 #endif
   return value;
@@ -3561,10 +3636,10 @@ bool factor_nested_rule_log_integral(
     power[j] = power[j - 1] * static_cast<std::size_t>(order);
   }
 
-  std::vector<std::vector<long double>> own(node_count);
-  std::vector<std::vector<long double>> integral(node_count);
+  std::vector<std::vector<SelNormNodeProduct>> own(node_count);
+  std::vector<std::vector<SelNormNodeProduct>> integral(node_count);
   std::vector<std::vector<double>> row_means;
-  std::vector<std::vector<long double>> row_normalizers;
+  std::vector<std::vector<SelNormNodeProduct>> row_normalizers;
   if (projection != nullptr) {
     row_means.resize(static_cast<std::size_t>(context.dimension));
     row_normalizers.resize(static_cast<std::size_t>(context.dimension));
@@ -3574,7 +3649,7 @@ bool factor_nested_rule_log_integral(
   const auto accumulate_rows = [&](const std::vector<int> &rows,
                                    std::size_t size,
                                    const std::vector<int> &row_axes,
-                                   std::vector<long double> &target) {
+                                   std::vector<SelNormNodeProduct> &target) {
     std::vector<double> conditional_means(size);
     for (int row : rows) {
       conditional_means[0] = context.mean[row];
@@ -3612,7 +3687,7 @@ bool factor_nested_rule_log_integral(
     return true;
   };
 
-  std::vector<long double> base(1, 1.0L);
+  std::vector<SelNormNodeProduct> base(1, 1.0L);
   if (!accumulate_rows(free_rows, 1, no_axes, base)) return false;
 
   std::vector<long double> weights(static_cast<std::size_t>(order));
@@ -3645,17 +3720,14 @@ bool factor_nested_rule_log_integral(
           lower + static_cast<std::size_t>(point) * prefix
         ];
       }
-      if (!(integral[q][lower] > 0.0L) ||
-          !std::isfinite(integral[q][lower])) {
-        return false;
-      }
+      if (!selnorm_node_product_usable(integral[q][lower])) return false;
     }
   }
 
-  long double total = base[0];
+  SelNormNodeProduct total = base[0];
   for (int root : roots) total *= integral[root][0];
-  if (!(total > 0.0L) || !std::isfinite(total)) return false;
-  *result = static_cast<double>(std::log(total));
+  if (!selnorm_node_product_usable(total)) return false;
+  *result = selnorm_node_product_log(total);
 
   if (projection != nullptr) {
     // The upward messages already integrate every deeper factor. Their
@@ -3795,7 +3867,10 @@ double factor_rule_log_integral(const FactorNormalizerContext &context,
       latent[factor] = nodes[offset + index];
       term *= weights[static_cast<std::size_t>(index)];
     }
-    for (int i = 0; i < context.dimension; ++i) {
+    // A term that passes through the subnormal range has lost bits even when
+    // later rows of weight above one bring it back.
+    direct_ok = selnorm_direct_term_usable(term);
+    for (int i = 0; i < context.dimension && direct_ok; ++i) {
       double conditional_mean = context.mean[i];
       for (int factor = 0; factor < context.rank; ++factor) {
         conditional_mean +=
@@ -3810,6 +3885,7 @@ double factor_rule_log_integral(const FactorNormalizerContext &context,
       );
       if (!direct_ok) break;
       term *= static_cast<long double>(normalizer);
+      direct_ok = selnorm_direct_term_usable(term);
     }
     direct_sum += term;
     direct_ok = direct_ok && std::isfinite(direct_sum) && direct_sum > 0.0L;
@@ -4045,13 +4121,13 @@ bool shift_certificate_accepts(const ShiftCertificate &certificate,
 class FactorNestedRung {
  public:
   struct Messages {
-    long double free_product = 1.0L;
-    std::vector<std::vector<long double> > rows, own, integral;
+    SelNormNodeProduct free_product = 1.0L;
+    std::vector<std::vector<SelNormNodeProduct> > rows, own, integral;
   };
 
   // `scratch` (call-owned, may be null) holds the workspaces of the double
   // precision node products; without it, or when it is not attempted, every
-  // product is accumulated in long double.
+  // product is accumulated as a SelNormNodeProduct.
   FactorNestedRung(const FactorNormalizerContext &context,
                    const FactorForestPlan &plan, const double *nodes,
                    const double *log_weights, int offset, int order,
@@ -4078,15 +4154,15 @@ class FactorNestedRung {
   {
     ready_ = false;
     if (!plan_.valid) return false;
-    long double total = 0.0L;
+    SelNormNodeProduct total = 0.0L;
     if (!run(-1, 0.0, nullptr, &base_, &total)) return false;
-    *log_value = static_cast<double>(std::log(total));
+    *log_value = selnorm_node_product_log(total);
     ready_ = std::isfinite(*log_value);
     return ready_;
   }
 
   // Whether the last run (evaluate() or a shifted copy) accumulated its node
-  // products in double rather than falling back to long double.
+  // products in double rather than falling back to the full-range products.
   bool lean_used() const { return lean_used_; }
 
   // Tilted mean of every axis (plan order) from the retained messages.
@@ -4131,16 +4207,17 @@ class FactorNestedRung {
     mean->assign(axes, 0.0);
     covariance->assign(axes * axes, 0.0);
     for (int root : plan_.roots) {
-      std::vector<long double> probability(order, 0.0L);
-      long double total = 0.0L;
+      std::vector<SelNormNodeProduct> mass(order, 0.0L);
+      SelNormNodeProduct total = 0.0L;
       for (std::size_t node = 0; node < order; ++node) {
-        probability[node] = weights_[node] * base_.own[static_cast<std::size_t>(root)][node];
-        total += probability[node];
+        mass[node] = weights_[node] * base_.own[static_cast<std::size_t>(root)][node];
+        total += mass[node];
       }
-      if (!(total > 0.0L) || !std::isfinite(total)) return false;
+      if (!selnorm_node_product_usable(total)) return false;
+      std::vector<long double> probability(order, 0.0L);
       long double root_mean = 0.0L;
       for (std::size_t node = 0; node < order; ++node) {
-        probability[node] /= total;
+        probability[node] = mass[node] / total;
         root_mean += probability[node] * nodes_[node];
       }
       long double root_variance = 0.0L;
@@ -4158,16 +4235,16 @@ class FactorNestedRung {
       std::vector<long double> leaf_mean(leaves.size(), 0.0L);
       for (std::size_t l = 0; l < leaves.size(); ++l) {
         const std::size_t leaf = static_cast<std::size_t>(leaves[l]);
-        const std::vector<long double> &rows = base_.own[leaf];
-        const std::vector<long double> &integral = base_.integral[leaf];
+        const std::vector<SelNormNodeProduct> &rows = base_.own[leaf];
+        const std::vector<SelNormNodeProduct> &integral = base_.integral[leaf];
         long double within_variance = 0.0L;
         for (std::size_t node = 0; node < order; ++node) {
-          long double first = 0.0L;
+          SelNormNodeProduct first = 0.0L;
           for (std::size_t point = 0; point < order; ++point) {
             first += weights_[point] * rows[node + point * order] * nodes_[point];
           }
           conditional[l][node] = first / integral[node];
-          long double second = 0.0L;
+          SelNormNodeProduct second = 0.0L;
           for (std::size_t point = 0; point < order; ++point) {
             const long double deviation = nodes_[point] - conditional[l][node];
             second += weights_[point] * rows[node + point * order] * deviation * deviation;
@@ -4207,9 +4284,9 @@ class FactorNestedRung {
   bool shifted(int axis, double delta, double *log_value, bool reuse = true) const
   {
     if (!ready_) return false;
-    long double total = 0.0L;
+    SelNormNodeProduct total = 0.0L;
     if (!run(axis, delta, reuse ? &base_ : nullptr, &shifted_messages_, &total)) return false;
-    *log_value = static_cast<double>(std::log(total));
+    *log_value = selnorm_node_product_log(total);
     return std::isfinite(*log_value);
   }
 
@@ -4240,25 +4317,25 @@ class FactorNestedRung {
     }
     const std::size_t pairs = static_cast<std::size_t>(order_) * static_cast<std::size_t>(order_);
     const bool coarse_average = log_average_2 != nullptr;
-    long double total_2 = base_.free_product;
-    long double total_4 = base_.free_product;
+    SelNormNodeProduct total_2 = base_.free_product;
+    SelNormNodeProduct total_4 = base_.free_product;
     for (int root : plan_.roots) {
-      long double sum_2 = 0.0L;
-      long double sum_4 = 0.0L;
+      SelNormNodeProduct sum_2 = 0.0L;
+      SelNormNodeProduct sum_4 = 0.0L;
       for (int root_index = 0; root_index < grid; ++root_index) {
         const bool coarse_root = root_index % 2 == 0;
         const double root_delta = delta(root, root_index);
-        std::vector<long double> own_4(static_cast<std::size_t>(order_), 1.0L);
+        std::vector<SelNormNodeProduct> own_4(static_cast<std::size_t>(order_), 1.0L);
         if (!accumulate_rows(plan_.node_rows[root], static_cast<std::size_t>(order_),
                              plan_.axes[root], own_4, root, root_delta)) return false;
-        std::vector<long double> own_2;
+        std::vector<SelNormNodeProduct> own_2;
         if (coarse_average) own_2 = own_4;
         for (int leaf : plan_.children[root]) {
-          std::vector<long double> inner_2(
+          std::vector<SelNormNodeProduct> inner_2(
             coarse_average ? static_cast<std::size_t>(order_) : 0, 0.0L);
-          std::vector<long double> inner_4(static_cast<std::size_t>(order_), 0.0L);
+          std::vector<SelNormNodeProduct> inner_4(static_cast<std::size_t>(order_), 0.0L);
           for (int leaf_index = 0; leaf_index < grid; ++leaf_index) {
-            std::vector<long double> rows(pairs, 1.0L);
+            std::vector<SelNormNodeProduct> rows(pairs, 1.0L);
             if (!accumulate_rows(plan_.node_rows[leaf], pairs, plan_.axes[leaf], rows,
                                  root, root_delta, leaf, delta(leaf, leaf_index))) {
               return false;
@@ -4266,13 +4343,13 @@ class FactorNestedRung {
             const std::vector<long double> &leaf_weights =
               weights[static_cast<std::size_t>(leaf)][static_cast<std::size_t>(leaf_index)];
             for (int lower = 0; lower < order_; ++lower) {
-              long double value = 0.0L;
+              SelNormNodeProduct value = 0.0L;
               for (int point = 0; point < order_; ++point) {
                 value += leaf_weights[static_cast<std::size_t>(point)] *
                   rows[static_cast<std::size_t>(lower) +
                        static_cast<std::size_t>(point) * static_cast<std::size_t>(order_)];
               }
-              if (!(value > 0.0L) || !std::isfinite(value)) return false;
+              if (!selnorm_node_product_usable(value)) return false;
               inner_4[static_cast<std::size_t>(lower)] += value;
               if (coarse_average && coarse_root && leaf_index % 2 == 0) {
                 inner_2[static_cast<std::size_t>(lower)] += value;
@@ -4294,12 +4371,12 @@ class FactorNestedRung {
       total_4 *= sum_4 / grid;
       total_2 *= sum_2 / 2.0L;
     }
-    if (!(total_4 > 0.0L) || !std::isfinite(total_4)) return false;
+    if (!selnorm_node_product_usable(total_4)) return false;
     if (coarse_average) {
-      if (!(total_2 > 0.0L) || !std::isfinite(total_2)) return false;
-      *log_average_2 = static_cast<double>(std::log(total_2));
+      if (!selnorm_node_product_usable(total_2)) return false;
+      *log_average_2 = selnorm_node_product_log(total_2);
     }
-    *log_average_4 = static_cast<double>(std::log(total_4));
+    *log_average_4 = selnorm_node_product_log(total_4);
     return true;
   }
 
@@ -4337,10 +4414,10 @@ class FactorNestedRung {
   // `target`. With `lean` the products are accumulated in double and the call
   // is all or nothing: false leaves `target` untouched (a normalizer failed
   // its checks or the node products left the double range), and the caller
-  // evaluates the rung with the long double products.
+  // evaluates the rung with the full-range products.
   bool accumulate_rows(const std::vector<int> &rows, std::size_t size,
                        const std::vector<int> &row_axes,
-                       std::vector<long double> &target, int shifted_axis,
+                       std::vector<SelNormNodeProduct> &target, int shifted_axis,
                        double delta, int second_axis = -1,
                        double second_delta = 0.0, bool lean = false) const
   {
@@ -4382,10 +4459,10 @@ class FactorNestedRung {
   // evaluation to reuse (null: evaluate everything); `axis` is the shifted
   // plan axis (negative: none).
   bool run(int axis, double delta, const Messages *base, Messages *out,
-           long double *total) const
+           SelNormNodeProduct *total) const
   {
     // The double products first; any row out of range discards that attempt and
-    // the whole evaluation is repeated with the long double products.
+    // the whole evaluation is repeated with the full-range products.
     lean_used_ = false;
     if (scratch_ != nullptr && scratch_->attempted() &&
         run_pass(axis, delta, base, out, total, true)) {
@@ -4396,20 +4473,20 @@ class FactorNestedRung {
   }
 
   bool run_pass(int axis, double delta, const Messages *base, Messages *out,
-                long double *total, bool lean) const
+                SelNormNodeProduct *total, bool lean) const
   {
     Messages &m = *out;
-    m.rows.assign(node_count_, std::vector<long double>());
-    m.own.assign(node_count_, std::vector<long double>());
-    m.integral.assign(node_count_, std::vector<long double>());
-    std::vector<const std::vector<long double> *> integral_view(node_count_, nullptr);
+    m.rows.assign(node_count_, std::vector<SelNormNodeProduct>());
+    m.own.assign(node_count_, std::vector<SelNormNodeProduct>());
+    m.integral.assign(node_count_, std::vector<SelNormNodeProduct>());
+    std::vector<const std::vector<SelNormNodeProduct> *> integral_view(node_count_, nullptr);
     std::vector<long double> shifted_weights;
     if (axis >= 0) {
       certificate_shifted_weights(nodes_, log_weights_, order_, delta, &shifted_weights);
     }
 
     if (base == nullptr) {
-      std::vector<long double> free_product(1, 1.0L);
+      std::vector<SelNormNodeProduct> free_product(1, 1.0L);
       const std::vector<int> no_axes;
       if (!accumulate_rows(plan_.free_rows, 1, no_axes, free_product, -1, 0.0,
                            -1, 0.0, lean)) return false;
@@ -4437,7 +4514,7 @@ class FactorNestedRung {
       }
       m.own[q] = rows_changed ? m.rows[q] : base->rows[q];
       for (int child : plan_.children[q]) {
-        const std::vector<long double> &message = *integral_view[child];
+        const std::vector<SelNormNodeProduct> &message = *integral_view[child];
         for (std::size_t point = 0; point < size; ++point) {
           m.own[q][point] *= message[point];
         }
@@ -4450,17 +4527,14 @@ class FactorNestedRung {
             lower + static_cast<std::size_t>(point) * prefix
           ];
         }
-        if (!(m.integral[q][lower] > 0.0L) ||
-            !std::isfinite(m.integral[q][lower])) {
-          return false;
-        }
+        if (!selnorm_node_product_usable(m.integral[q][lower])) return false;
       }
       integral_view[q] = &m.integral[q];
     }
 
-    long double result = m.free_product;
+    SelNormNodeProduct result = m.free_product;
     for (int root : plan_.roots) result *= (*integral_view[root])[0];
-    if (!(result > 0.0L) || !std::isfinite(result)) return false;
+    if (!selnorm_node_product_usable(result)) return false;
     *total = result;
     return true;
   }
@@ -4689,6 +4763,8 @@ class FactorTensorRung {
         term *= moved[factor] ? shifted_weights[factor][index[factor]] :
           weights_[index[factor]];
       }
+      // Checked after every factor, as in factor_rule_log_integral.
+      if (!selnorm_direct_term_usable(term)) return false;
       for (int i = 0; i < context_.dimension; ++i) {
         double conditional_mean = context_.mean[i];
         for (std::size_t factor = 0; factor < rank; ++factor) {
@@ -4702,6 +4778,7 @@ class FactorTensorRung {
               context_.omega, context_.selection, nullptr, nullptr, &omega_last,
               &normalizer, 1, false)) return false;
         term *= static_cast<long double>(normalizer);
+        if (!selnorm_direct_term_usable(term)) return false;
       }
       direct_sum += term;
       if (!std::isfinite(direct_sum) || !(direct_sum > 0.0L)) return false;
@@ -5194,6 +5271,10 @@ bool factor_anisotropic_rule_integral(
     lower_size *= static_cast<std::size_t>(points);
   }
 
+  // The rows check every product they make; a weight product must start in range.
+  for (std::size_t point = 0; point < total; ++point) {
+    if (!selnorm_direct_term_usable((*value)[point])) return false;
+  }
   for (int row = 0; row < context.dimension; ++row) {
     (*conditional)[0] = context.mean[row];
     lower_size = 1;
@@ -5220,7 +5301,7 @@ bool factor_anisotropic_rule_integral(
 
   long double sum = 0.0L;
   for (std::size_t point = 0; point < total; ++point) sum += (*value)[point];
-  if (!(sum > 0.0L) || !std::isfinite(sum)) return false;
+  if (!selnorm_direct_product_usable(sum)) return false;
   *result = sum;
   return true;
 }
@@ -5692,7 +5773,7 @@ int cpp_selnorm_factor_box_rng(
           selection_se[row], omega, selection, &product);
         if (preparation) ++preparation_work;
       }
-      direct = direct && product > 0.0L && std::isfinite(product);
+      direct = direct && selnorm_direct_product_usable(product);
     }
     if (direct) return static_cast<double>(std::log(product));
     // Unsafe direct products retain the complete existing scalar log path.
@@ -5908,6 +5989,20 @@ int cpp_selnorm_rank_one_rounding_probe()
 // divided by the one it is compared with. Rows with power 0 are omitted and
 // `work` (2 n values) may be null. Invalid rows give NaN; a result beyond the
 // representable range is -Inf.
+//
+// Every product that enters a sum or a difference is rounded to double first
+// (rounded_product), as in the R twin .log_lik_cluster_norm_stable(), so every
+// build evaluates the same double operations. A residual exactly along the
+// loadings cancels because a_i c rounds onto residual_i; a compiler that
+// contracts a * b + c into a fused multiply-add (GCC on aarch64 and on x86-64
+// at -march=x86-64-v3) keeps the rounding error of the product instead, which
+// an sd far below the residual then magnifies.
+static inline double rounded_product(double left, double right)
+{
+  const volatile double value = left * right;
+  return value;
+}
+
 double cpp_gaussian_latent_loglik(
     int n, const double *residual, const double *sd, const double *loading,
     const double *power, double *work)
@@ -5935,7 +6030,7 @@ double cpp_gaussian_latent_loglik(
         !std::isfinite(residual[i]) || !std::isfinite(loading[i])) {
       return not_a_number;
     }
-    norm += -0.5 * weight * (log_two_pi + 2.0 * std::log(sd[i]));
+    norm += rounded_product(-0.5 * weight, log_two_pi + 2.0 * std::log(sd[i]));
     top = std::max(top, std::fabs(loading[i]));
     bottom = std::min(bottom, sd[i]);
   }
@@ -5948,7 +6043,7 @@ double cpp_gaussian_latent_loglik(
       if (weight == 0.0) continue;
       const double standardized = residual[i] / sd[i];
       const double weighted = std::sqrt(weight) * standardized;
-      quadratic += (0.5 * weighted) * weighted;
+      quadratic += rounded_product(0.5 * weighted, weighted);
     }
     return norm - quadratic;
   }
@@ -5964,8 +6059,8 @@ double cpp_gaussian_latent_loglik(
       first[i] = residual[i] / sd[i];
       if (!std::isfinite(first[i])) return -infinity;
       second[i] = loading[i] / sd[i];
-      information += weight * second[i] * second[i];
-      projection += weight * second[i] * first[i];
+      information += rounded_product(weight * second[i], second[i]);
+      projection += rounded_product(weight * second[i], first[i]);
     }
     const double total = 1.0 + information;
     double latent = projection / total;
@@ -5973,7 +6068,8 @@ double cpp_gaussian_latent_loglik(
     for (int i = 0; i < n; ++i) {
       const double weight = power == nullptr ? 1.0 : power[i];
       if (weight == 0.0) continue;
-      gradient += weight * second[i] * (first[i] - second[i] * latent);
+      gradient += rounded_product(weight * second[i],
+        first[i] - rounded_product(second[i], latent));
     }
     double step = (gradient - latent) / total;
     if (!std::isfinite(step)) step = 0.0;
@@ -5981,13 +6077,13 @@ double cpp_gaussian_latent_loglik(
     for (int i = 0; i < n; ++i) {
       const double weight = power == nullptr ? 1.0 : power[i];
       if (weight == 0.0) continue;
-      const double remainder = (first[i] - second[i] * latent) -
-        second[i] * step;
+      const double remainder = (first[i] - rounded_product(second[i], latent)) -
+        rounded_product(second[i], step);
       const double weighted = std::sqrt(weight) * remainder;
-      quadratic += (0.5 * weighted) * weighted;
+      quadratic += rounded_product(0.5 * weighted, weighted);
     }
     latent += step;
-    quadratic += (0.5 * latent) * latent;
+    quadratic += rounded_product(0.5 * latent, latent);
     return norm - 0.5 * std::log1p(information) - quadratic;
   }
 
@@ -6004,8 +6100,8 @@ double cpp_gaussian_latent_loglik(
     const double ratio = bottom / sd[i];
     first[i] = loading[i] / scale;
     second[i] = weight * (ratio * ratio) * first[i];
-    denominator += second[i] * first[i];
-    numerator += second[i] * residual[i];
+    denominator += rounded_product(second[i], first[i]);
+    numerator += rounded_product(second[i], residual[i]);
     underflow = underflow || (loading[i] != 0.0 && residual[i] != 0.0 &&
       !(std::fabs(second[i] * residual[i]) >= 1e-290));
   }
@@ -6043,24 +6139,24 @@ double cpp_gaussian_latent_loglik(
       numerator += log_term > 700.0 && residual[i] != 0.0 ?
         std::copysign(std::exp(log_term + std::log(std::fabs(residual[i]))),
           loading[i]) * std::copysign(1.0, residual[i]) :
-        second[i] * residual[i];
+        rounded_product(second[i], residual[i]);
     }
   }
   // The shift a_i c of row i; loading_i c / T equals it and does not
   // underflow with a_i.
   const auto shift = [&](int i, double center_value) {
     return loading[i] == 0.0 ? 0.0 :
-      std::fabs(first[i]) >= 1e-290 ? first[i] * center_value :
-        loading[i] * (center_value / scale);
+      std::fabs(first[i]) >= 1e-290 ? rounded_product(first[i], center_value) :
+        rounded_product(loading[i], center_value / scale);
   };
   double center = numerator / denominator;
   double gradient = 0.0;
   for (int i = 0; i < n; ++i) {
     const double weight = power == nullptr ? 1.0 : power[i];
     if (weight == 0.0) continue;
-    gradient += second[i] * (residual[i] - shift(i, center));
+    gradient += rounded_product(second[i], residual[i] - shift(i, center));
   }
-  double step = (gradient - prior * center) / denominator;
+  double step = (gradient - rounded_product(prior, center)) / denominator;
   if (!std::isfinite(step)) step = 0.0;
   double quadratic = 0.0;
   for (int i = 0; i < n; ++i) {
@@ -6069,11 +6165,11 @@ double cpp_gaussian_latent_loglik(
     const double standardized =
       ((residual[i] - shift(i, center)) - shift(i, step)) / sd[i];
     const double weighted = std::sqrt(weight) * standardized;
-    quadratic += (0.5 * weighted) * weighted;
+    quadratic += rounded_product(0.5 * weighted, weighted);
   }
   center += step;
   const double latent = center / scale;
-  quadratic += (0.5 * latent) * latent;
+  quadratic += rounded_product(0.5 * latent, latent);
   const double log_a = 2.0 * (std::log(scale) - std::log(bottom)) +
     log_factor + std::log(denominator);
   return norm - 0.5 * log_a - quadratic;
@@ -6285,6 +6381,31 @@ double cpp_selnorm_factor_step_lpdf(
   if (kernel_mode == SELKERNEL_NORMAL) {
     if (log_normalizer_out != nullptr) *log_normalizer_out = 0.0;
     return log_density;
+  }
+  if (has_exempt_row(obs_bin, dimension)) {
+    return log_density + selection_row_correction(obs_bin, dimension, x, mean,
+      selection_se, omega, z_lower, n_bins, effect_sign, vector_rule,
+      log_normalizer_out, log_normalizer_override,
+      [&](const SelectionRows &rows, int n, const double *y, const double *m,
+          const double *se, const int *bins, double *normalizer) {
+        const auto sd = rows.take(residual_sd);
+        const auto factors = rows.take(declared_loading, declared_rank);
+        if (n == 1) {
+          double marginal_sd = sd[0];
+          for (double value : factors) marginal_sd = std::hypot(marginal_sd, value);
+          *normalizer = singleton_event_log_mass(m[0], marginal_sd, se[0],
+            omega, selection, vector_rule);
+          if (deterministic) *deterministic = true;
+          return;
+        }
+        cpp_selnorm_factor_step_lpdf(y, m, sd.data(), factors.data(), n,
+          declared_rank, se, omega, n_bins, z_lower, z_upper, bins, effect_sign,
+          telescope_probabilities, kernel_mode, quadrature_nodes,
+          quadrature_log_weights, quadrature_orders, quadrature_rule_count, qmc,
+          initial_points, max_points, scrambles, relative_tolerance,
+          relative_mcse, relative_change, normalizer, vector_rule, nullptr,
+          deterministic, nullptr, check_interrupt);
+      });
   }
   if (vector_rule != SELVECTOR_PRODUCT) {
     const double weight = vector_observed_log_weight(x, dimension, selection_se,
@@ -6946,12 +7067,14 @@ double cpp_selnorm_factor_step_lpdf(
 namespace {
 
 // Offset into the quadrature tables and order of rule min(max_rules, count) of
-// a schedule (1-based), the one rule the surrogate integrates over.
-void surrogate_rule_span(const double *orders, int rule_count, unsigned int max_rules,
+// a schedule (1-based), the one rule the surrogate integrates over; a named
+// rule (settings.rule > 0) replaces max_rules.
+void surrogate_rule_span(const double *orders, int rule_count, const SelNormCoarseSettings &settings,
                          int *offset, int *order)
 {
+  const unsigned int wanted = settings.rule > 0 ? settings.rule : settings.max_rules;
   const int rule = static_cast<int>(
-    std::min(max_rules, static_cast<unsigned int>(rule_count)));
+    std::min(wanted, static_cast<unsigned int>(rule_count)));
   *offset = 0;
   for (int previous = 0; previous + 1 < rule; ++previous) {
     *offset += static_cast<int>(orders[previous]);
@@ -7003,16 +7126,15 @@ double cpp_selnorm_factor_step_surrogate_lpdf(
     if (log_normalizer_out != nullptr) *log_normalizer_out = 0.0;
     return numerator;
   }
-  // Rule min(max_rules, rule_count) of a product schedule; every other case
-  // (the numerator call has already refused a missing schedule) is the exact
-  // density's.
-  if (vector_rule != SELVECTOR_PRODUCT || settings.max_rules < 3) {
+  // Rule min(max_rules, rule_count) (or the named rule) of a product schedule;
+  // every other case (the numerator call has already refused a missing
+  // schedule) is the exact density's.
+  if (vector_rule != SELVECTOR_PRODUCT || (settings.rule == 0 && settings.max_rules < 3)) {
     *exact_fallback = true;
     return unavailable;
   }
   int offset, order;
-  surrogate_rule_span(quadrature_orders, quadrature_rule_count, settings.max_rules,
-                      &offset, &order);
+  surrogate_rule_span(quadrature_orders, quadrature_rule_count, settings, &offset, &order);
 
   // The block the exact kernel integrates: zero loading columns dropped, its
   // forest plan and its node budget.
@@ -7102,7 +7224,7 @@ double cpp_selnorm_cluster_step_lpdf(
     if (!(residual_sd[i] > 0.0) || !std::isfinite(residual_sd[i]) ||
         !std::isfinite(loading[i]) || !std::isfinite(x[i]) ||
         !std::isfinite(mean[i]) || !(selection_se[i] > 0.0) ||
-        !std::isfinite(selection_se[i]) || obs_bin[i] < 1 ||
+        !std::isfinite(selection_se[i]) || obs_bin[i] < 0 ||
         obs_bin[i] > n_bins) return negative_infinity;
     residual_values[i] = x[i] - mean[i];
   }
@@ -7113,6 +7235,28 @@ double cpp_selnorm_cluster_step_lpdf(
   if (kernel_mode == SELKERNEL_NORMAL) {
     if (log_normalizer_out != nullptr) *log_normalizer_out = 0.0;
     return log_density;
+  }
+  if (has_exempt_row(obs_bin, dimension)) {
+    return log_density + selection_row_correction(obs_bin, dimension, x, mean,
+      selection_se, omega, z_lower, n_bins, effect_sign, vector_rule,
+      log_normalizer_out, log_normalizer_override,
+      [&](const SelectionRows &rows, int n, const double *y, const double *m,
+          const double *se, const int *bins, double *normalizer) {
+        const auto sd = rows.take(residual_sd), factor = rows.take(loading);
+        if (n == 1) {
+          *normalizer = singleton_event_log_mass(m[0], std::hypot(sd[0], factor[0]),
+            se[0], omega, selection, vector_rule);
+          if (deterministic) *deterministic = true;
+          return;
+        }
+        cpp_selnorm_cluster_step_lpdf(y, m, sd.data(), factor.data(), n, se,
+          omega, n_bins, z_lower, z_upper, bins, effect_sign,
+          telescope_probabilities, kernel_mode, quadrature_nodes,
+          quadrature_log_weights, quadrature_orders, quadrature_rule_count, qmc,
+          initial_points, max_points, scrambles, relative_tolerance,
+          relative_mcse, relative_change, quadrature_weights, normalizer,
+          vector_rule, deterministic, nullptr, check_interrupt);
+      });
   }
 
   if (vector_rule != SELVECTOR_PRODUCT) {
@@ -7302,13 +7446,12 @@ double cpp_selnorm_cluster_step_surrogate_lpdf(
     if (log_normalizer_out != nullptr) *log_normalizer_out = 0.0;
     return numerator;
   }
-  if (vector_rule != SELVECTOR_PRODUCT || settings.max_rules < 3) {
+  if (vector_rule != SELVECTOR_PRODUCT || (settings.rule == 0 && settings.max_rules < 3)) {
     *exact_fallback = true;
     return unavailable;
   }
   int offset, order;
-  surrogate_rule_span(quadrature_orders, quadrature_rule_count, settings.max_rules,
-                      &offset, &order);
+  surrogate_rule_span(quadrature_orders, quadrature_rule_count, settings, &offset, &order);
   const StepKernelSelection selection(n_bins, effect_sign, z_lower, z_upper,
                                       telescope_probabilities);
   ClusterNormalizerContext context;
@@ -7542,6 +7685,110 @@ double cpp_selnorm_certificate_node_gap(const double *nodes, int order, double m
   return certificate_node_gap(nodes, order, mean);
 }
 
+// Enclose the normalizer of a positive three-row covariance through one
+// Gaussian factor. The perturbation bound includes every rounding residual
+// against the original covariance, including on the diagonal.
+static double recover_dense_triple(double original, double *mcse, SelNormDenseIntegration *integration,
+    const std::vector<double> &covariance, const double *mean,
+    const double *se, const double *omega, const SelNormKernelData &selection, int points,
+    int scrambles, int vector_rule)
+{
+  if (integration == nullptr || covariance.size() != 9 || vector_rule != SELVECTOR_PRODUCT ||
+      selnorm_qmc_diagnostic(*mcse, 0) <= integration->tolerance ||
+      !selnorm_is_descending_step_partition(selection.z_lower, selection.z_upper, selection.n_bins)) return original;
+  const double tolerance = integration->tolerance;
+  const double a = covariance[1], b = covariance[2], c = covariance[5];
+  if (!(a > 0 && b > 0 && c > 0)) return original;
+  const double min_weight = *std::min_element(omega, omega + selection.n_bins);
+  if (!(min_weight > 0)) return original;
+  std::vector<EnvelopeGroupGeometry> geometry(1);
+  EnvelopeGroupGeometry &g = geometry[0];
+  g.row_index = {0, 1, 2};
+  g.loading.assign(3, 0);
+  g.residual_sd.resize(3);
+  g.common_loading.resize(3);
+  const long double squares[3] = {
+    static_cast<long double>(a) * b / c,
+    static_cast<long double>(a) * c / b,
+    static_cast<long double>(b) * c / a
+  };
+  const double transition_scale = std::sqrt(std::numeric_limits<double>::epsilon());
+  bool at_boundary = false;
+  for (int i = 0; i < 3; ++i) {
+    if (!(squares[i] > 0) || !std::isfinite(squares[i])) return original;
+    const long double residual = covariance[4*i] - squares[i];
+    const long double roundoff = 8 * std::numeric_limits<double>::epsilon() * squares[i];
+    if (residual < -roundoff) return original;
+    at_boundary = at_boundary || residual < transition_scale * covariance[4*i];
+  }
+  for (int i = 0; i < 3; ++i) {
+    g.common_loading[i] = std::sqrt(squares[i]);
+    // At the exact AR(1) boundary the central uniqueness is zero. Construct
+    // a smoother auxiliary transition for the bounded integral. An ulp-sized
+    // uniqueness exhausts its leaf budget for ordinary Assink fixed effects.
+    // Changing the integration geometry is allowed only if the perturbation
+    // bound below certifies the normalizer of the original V.
+    if (at_boundary) g.common_loading[i] *= 1 - 2 * transition_scale;
+    const long double residual = at_boundary ?
+      static_cast<long double>(covariance[4*i]) - static_cast<long double>(g.common_loading[i]) * g.common_loading[i] :
+      static_cast<long double>(covariance[4*i]) - squares[i];
+    if (!(residual > 0)) return original;
+    g.residual_sd[i] = std::sqrt(residual);
+    if (!std::isfinite(g.common_loading[i]) || !std::isfinite(g.residual_sd[i]) ||
+        !(g.residual_sd[i] > 0)) return original;
+  }
+  double gap = covariance_relative_gap_bound(covariance, 3, geometry, omega, selection.n_bins);
+  if (!(gap <= .01 * tolerance)) {
+    // det(C0)/e2(C0) = 1/sum(1/lambda_i) <= lambda_min(C0), where e2
+    // is the sum of the three principal two-row minors. For C0 = D + l l'
+    // both polynomials are sums of nonnegative terms, even at the boundary.
+    double d_lo[3], d_hi[3], l2_lo[3], l2_hi[3];
+    for (int i = 0; i < 3; ++i) {
+      d_lo[i] = mul_down(g.residual_sd[i], g.residual_sd[i]);
+      d_hi[i] = mul_up(g.residual_sd[i], g.residual_sd[i]);
+      l2_lo[i] = mul_down(g.common_loading[i], g.common_loading[i]);
+      l2_hi[i] = mul_up(g.common_loading[i], g.common_loading[i]);
+    }
+    double determinant_lower = mul_down(mul_down(d_lo[0], d_lo[1]), d_lo[2]);
+    double e2_upper = 0;
+    for (int i = 0; i < 3; ++i) {
+      const int j = (i + 1) % 3, k = (i + 2) % 3;
+      determinant_lower = add_down(determinant_lower, mul_down(l2_lo[i], mul_down(d_lo[j], d_lo[k])));
+      e2_upper = add_up(e2_upper, mul_up(d_hi[i], d_hi[j]));
+      e2_upper = add_up(e2_upper, mul_up(d_hi[i], l2_hi[j]));
+      e2_upper = add_up(e2_upper, mul_up(d_hi[j], l2_hi[i]));
+    }
+    const double eigenvalue_lower = std::nextafter(determinant_lower / e2_upper, 0.0);
+    if (eigenvalue_lower > 0 && std::isfinite(eigenvalue_lower)) {
+      gap = std::min(gap, covariance_relative_gap_bound(covariance, 3, geometry, omega,
+                                                       selection.n_bins, eigenvalue_lower));
+    }
+  }
+  if (!(gap < tolerance)) return original;
+  FactorNormalizerContext context = {};
+  context.vector_rule = SELVECTOR_PRODUCT;
+  context.mean = mean;
+  context.residual_sd = g.residual_sd.data();
+  context.loading = g.common_loading.data();
+  context.dimension = 3;
+  context.rank = 1;
+  context.selection_se = se;
+  context.omega = omega;
+  context.n_bins = selection.n_bins;
+  context.kernel_mode = SELKERNEL_STEP;
+  context.selection = selection;
+  const FactorEventProposal event(context);
+  if (!event.valid || event.exact) return original;
+  const double target = std::nextafter((tolerance-gap)/(1+gap), 0.0);
+  const auto bounded = rank_one_bounds::integrate(context, event, points, scrambles, target);
+  if (!bounded.accepted) return original;
+  const double radius = add_up(add_up(gap, bounded.radius), mul_up(gap, bounded.radius));
+  if (!(radius <= tolerance)) return original;
+  *mcse = 0;
+  integration->rank_one_relative_error = radius;
+  return bounded.value;
+}
+
 double cpp_selnorm_mnorm_step_lpdf(
     const double *x, const double *mean, const double *covariance_lower,
     int dimension, const double *selection_se, const double *omega,
@@ -7590,6 +7837,7 @@ double cpp_selnorm_mnorm_step_lpdf(
   selection.telescope_probabilities = telescope_probabilities;
 
   if (k == 1 && projection == nullptr) {
+    if (obs_bin[0] == 0) kernel_mode = SELKERNEL_NORMAL;
     const double variance = covariance_lower[0];
     if (!(variance > 0.0) || !std::isfinite(variance)) {
       return negative_infinity;
@@ -7663,6 +7911,24 @@ double cpp_selnorm_mnorm_step_lpdf(
   if (kernel_mode == SELKERNEL_NORMAL && projection == nullptr) {
     if (log_normalizer_out != nullptr) *log_normalizer_out = 0.0;
     return log_density;
+  }
+  if (!projection && has_exempt_row(obs_bin, k)) {
+    return log_density + selection_row_correction(obs_bin, k, x, mean,
+      selection_se, omega, z_lower, n_bins, effect_sign, vector_rule,
+      log_normalizer_out, log_normalizer_override,
+      [&](const SelectionRows &rows, int n, const double *y, const double *m,
+          const double *se, const int *bins, double *normalizer) {
+        const auto sub = rows.covariance_lower(covariance_lower);
+        if (n == 1) {
+          *normalizer = singleton_event_log_mass(m[0], std::sqrt(sub[0]), se[0],
+            omega, selection, vector_rule);
+          return;
+        }
+        cpp_selnorm_mnorm_step_lpdf(y, m, sub.data(), n, se, omega, n_bins,
+          z_lower, z_upper, bins, effect_sign, telescope_probabilities,
+          kernel_mode, qmc, points, scrambles, relative_mcse, nullptr,
+          normalizer, vector_rule, integration);
+      });
   }
 
   if (vector_rule != SELVECTOR_PRODUCT) {
@@ -8098,6 +8364,11 @@ double cpp_selnorm_mnorm_step_lpdf(
     return -log_normalizer;
   }
 
+  if (k == 3 && integration != nullptr) {
+    log_normalizer = recover_dense_triple(log_normalizer, relative_mcse, integration,
+      covariance, mean, selection_se, omega, selection, points, scrambles, vector_rule);
+    if (log_normalizer_out != nullptr) *log_normalizer_out = log_normalizer;
+  }
   return log_density - log_normalizer;
 }
 
@@ -8130,13 +8401,44 @@ double cpp_selnorm_gaussian_event_log_mass(
     int kernel_mode, int vector_rule, const double *lower,
     const double *upper, const double *qmc, int points, int scrambles,
     double *relative_mcse, const double *rank_one_loading,
-    SelNormDenseIntegration *integration)
+    SelNormDenseIntegration *integration, const int *routing_bin)
 {
   *relative_mcse = std::numeric_limits<double>::infinity();
   const double invalid = std::numeric_limits<double>::quiet_NaN();
   if (dimension < 1 || points < 1 || scrambles < 2 ||
       vector_rule < SELVECTOR_PRODUCT || vector_rule > SELVECTOR_BEST_TWO_SIDED ||
       (kernel_mode != SELKERNEL_NORMAL && kernel_mode != SELKERNEL_STEP)) return invalid;
+  if (has_exempt_row(routing_bin, dimension)) {
+    // Only coordinates that carry a selection factor or a box limit enter
+    // this integral. A bounded exempt row remains in the joint Gaussian.
+    const double infinity = std::numeric_limits<double>::infinity();
+    std::vector<int> keep(dimension);
+    for (int i = 0; i < dimension; ++i) {
+      keep[i] = routing_bin[i] != 0 || (lower && lower[i] != -infinity) ||
+        (upper && upper[i] != infinity);
+    }
+    const SelectionRows rows(keep.data(), dimension);
+    const int n = static_cast<int>(rows.index.size());
+    if (n == 0) {
+      *relative_mcse = 0.0;
+      return 0.0;
+    }
+    if (n < dimension) {
+      const auto m = rows.take(mean), se = rows.take(selection_se);
+      const auto lo = lower ? rows.take(lower) : std::vector<double>();
+      const auto hi = upper ? rows.take(upper) : std::vector<double>();
+      const auto bins = rows.take(routing_bin);
+      const auto cov = rank_one_loading ? std::vector<double>() : rows.covariance_lower(covariance_lower);
+      const auto load = rank_one_loading ? rows.take(rank_one_loading) : std::vector<double>();
+      return cpp_selnorm_gaussian_event_log_mass(m.data(), cov.data(), n, se.data(),
+        omega, n_bins, z_lower, z_upper, effect_sign, kernel_mode, vector_rule,
+        lower ? lo.data() : nullptr, upper ? hi.data() : nullptr, qmc, points,
+        scrambles, relative_mcse, rank_one_loading ? load.data() : nullptr,
+        integration, bins.data());
+    }
+  } else {
+    routing_bin = nullptr;
+  }
   SelNormKernelData selection = {};
   selection.n_bins = n_bins;
   selection.effect_sign = effect_sign;
@@ -8146,7 +8448,7 @@ double cpp_selnorm_gaussian_event_log_mass(
   if (rank_one_loading != nullptr) {
     *relative_mcse = 0.0;
     return rank_one_event_log_mass(mean, rank_one_loading, dimension,
-      selection_se, omega, selection, kernel_mode, vector_rule, lower, upper);
+      selection_se, omega, selection, kernel_mode, vector_rule, lower, upper, routing_bin);
   }
   std::vector<double> cholesky(static_cast<std::size_t>(dimension * dimension));
   int position = 0;
@@ -8166,7 +8468,7 @@ double cpp_selnorm_gaussian_event_log_mass(
     std::vector<double> loading(dimension, 0.0);
     *relative_mcse = 0.0;
     return rank_one_event_log_mass(mean, loading.data(), dimension,
-      selection_se, omega, selection, kernel_mode, vector_rule, lower, upper);
+      selection_se, omega, selection, kernel_mode, vector_rule, lower, upper, routing_bin);
   }
   bool full_space = true;
   for (int row = 0; row < dimension; ++row) {
@@ -8176,7 +8478,7 @@ double cpp_selnorm_gaussian_event_log_mass(
   }
   bool constant = true;
   for (int bin = 1; bin < n_bins; ++bin) constant = constant && omega[bin] == omega[0];
-  const bool try_envelope = integration != nullptr && full_space && !diagonal &&
+  const bool try_envelope = integration != nullptr && routing_bin == nullptr && full_space && !diagonal &&
     !constant && kernel_mode == SELKERNEL_STEP && vector_rule == SELVECTOR_PRODUCT &&
     selnorm_is_descending_step_partition(z_lower, z_upper, n_bins);
   // Keep the supplied covariance before Cholesky overwrites it. The event
@@ -8196,9 +8498,14 @@ double cpp_selnorm_gaussian_event_log_mass(
       return log_mass;
     }
   }
-  return gaussian_event_log_mass(mean, cholesky, dimension, selection_se,
+  const double mass = gaussian_event_log_mass(mean, cholesky, dimension, selection_se,
     omega, selection, kernel_mode, vector_rule, lower, upper, qmc,
-    points, scrambles, relative_mcse);
+    points, scrambles, relative_mcse, routing_bin);
+  if (try_envelope && dimension == 3) {
+    return recover_dense_triple(mass, relative_mcse, integration, covariance, mean,
+      selection_se, omega, selection, points, scrambles, vector_rule);
+  }
+  return mass;
 }
 
 #include "selnorm-sampling-conditioned.cc.inc"

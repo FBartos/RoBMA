@@ -168,7 +168,7 @@ summary(fit_reg, include_mcmc_diagnostics = FALSE)
 
 The effect-size estimates are obtained with dedicated helpers: `pooled_effect()` for the average effect and `marginal_means()` for the moderator levels.
 
-The multilevel RoBMA meta-regression finds extreme evidence for the presence of the average effect, moderation by the degree of consumer contact, between-study heterogeneity, and publication bias (all BFs > 59,999).
+The multilevel RoBMA meta-regression finds extreme evidence for the presence of the average effect, moderation by the degree of consumer contact, between-study heterogeneity, and publication bias (all BFs > 6,000).
 
 ```{r pooled-effect}
 pooled_effect(fit_reg)

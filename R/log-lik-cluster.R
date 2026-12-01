@@ -146,12 +146,22 @@
 .selection_deleted_gaussian_block <- function(covariance, values, deleted) {
 
   retained <- setdiff(seq_along(values), deleted)
+  law <- .selection_conditional_gaussian_law(covariance, retained, deleted)
+  list(mean = as.vector(crossprod(law[["coefficient"]], values[retained])),
+       covariance = law[["covariance"]])
+}
+
+
+# The conditional mean is the retained Gaussian residual times coefficient.
+# Build the conditional covariance from residual loadings, including singular laws.
+.selection_conditional_gaussian_law <- function(covariance, retained, deleted) {
+
   dimension <- length(deleted)
   if (!length(retained)) {
-    return(list(mean = numeric(dimension), covariance = covariance[deleted, deleted, drop = FALSE]))
+    return(list(coefficient = matrix(0, 0L, dimension), covariance = covariance[deleted, deleted, drop = FALSE]))
   }
   if (all(covariance == 0)) {
-    return(list(mean = numeric(dimension), covariance = matrix(0, dimension, dimension)))
+    return(list(coefficient = matrix(0, length(retained), dimension), covariance = matrix(0, dimension, dimension)))
   }
   kept <- covariance[retained, retained, drop = FALSE]
   cross <- covariance[retained, deleted, drop = FALSE]
@@ -181,8 +191,7 @@
     kept_rank <- nrow(decomposition[["sampling_factor"]])
     if (kept_rank == nrow(full[["sampling_factor"]])) conditional_covariance[,] <- 0
   }
-  list(mean = as.vector(crossprod(coefficient, values[retained])),
-       covariance = conditional_covariance)
+  list(coefficient = coefficient, covariance = conditional_covariance)
 }
 
 
@@ -218,10 +227,14 @@
   designs <- new.env(parent = emptyenv())
   out <- matrix(NA_real_, S, length(units))
   ordinary_covariance <- state[["total_covariance"]]
+  eligible <- if (is.null(selection[["bias_exempt"]])) seq_len(K) else which(!selection[["bias_exempt"]])
   for (draw in seq_len(S)) {
     covariance <- .selection_covariance_draw(state[["integrated_covariance"]], draw)
-    ordinary <- all(covariance == 0) || selection[["kernel_mode"]][draw] == SELKERNEL_NORMAL ||
+    ordinary <- all(diag(covariance)[eligible] == 0) || selection[["kernel_mode"]][draw] == SELKERNEL_NORMAL ||
       all(selection[["omega"]][draw, ] == selection[["omega"]][draw, 1L])
+    fixed_outcome <- state[["fixed_outcome"]][draw, ]
+    retained_mean <- baseline[draw, ] + errors[draw, ]
+    retained_mean[fixed_outcome] <- y[fixed_outcome]
     context <- BayesTools::selection_context_subset_rows(selection, draw)
     weight_groups <- if (context[["vector_rule"]] == 0L) list(seq_len(K)) else groups
     log_weights <- function(values) {
@@ -301,12 +314,16 @@
         }
         log_denominator <- outside_weight - sum(state[["log_normalizer"]][draw, !affected])
       }
-      normalizer <- function(error_values) {
+      normalizer <- function(error_values, given_outcomes) {
 
         n <- nrow(error_values)
         current <- .selection_conditioned_sampling_replicate_setup(setup, state, draw, n)
-        means <- matrix(baseline[draw, ] + errors[draw, ], n, K, byrow = TRUE)
+        means <- matrix(retained_mean, n, K, byrow = TRUE)
         means[, deleted] <- sweep(error_values, 2L, baseline[draw, deleted], "+")
+        if (given_outcomes) {
+          fixed <- deleted[fixed_outcome[deleted]]
+          means[, fixed] <- rep(y[fixed], each = n)
+        }
         mass <- .selection_conditioned_sampling_normalizer(current, direction * means)[["log_mass"]]
         if (any(!is.finite(mass))) {
           stop("Selection deletion is unavailable because a retained sampling context has zero selection mass.",
@@ -331,10 +348,10 @@
                      2L, random[["mean"]], "+")
           proposed <- matrix(y, nrow(e), K, byrow = TRUE)
           proposed[, deleted] <- sweep(e + u, 2L, baseline[draw, deleted], "+")
-          log_weights(proposed) - normalizer(e)
+          log_weights(proposed) - normalizer(e, given_outcomes = FALSE)
         } else rep(log_denominator, points * scrambles)
         e_given_y <- sweep(normals %*% posterior_root, 2L, posterior_mean, "+")
-        numerator <- -normalizer(e_given_y)
+        numerator <- -normalizer(e_given_y, given_outcomes = TRUE)
         denominator_scale <- max(denominator)
         numerator_scale <- max(numerator)
         denominator <- rowMeans(matrix(exp(denominator - denominator_scale), scrambles, points))

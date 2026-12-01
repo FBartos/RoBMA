@@ -66,27 +66,30 @@
 #' `c("RoBMA.mv", "RoBMA", "brma.mv", "brma.norm", "brma")`.
 #'
 #' @examples \dontrun{
-#' data("dat.assink2016", package = "metadat")
-#' V <- metafor::vcalc(
-#'   vi,
-#'   cluster = study,
-#'   type = deltype,
-#'   obs = esid,
-#'   rho = c(0.7, 0.5),
-#'   data = dat.assink2016
-#' )
-#' fit <- RoBMA.mv(
-#'   yi = yi,
-#'   V = V,
-#'   mods = ~ deltype,
-#'   random = ~ 1 | study / esid,
-#'   data = dat.assink2016,
-#'   measure = "SMD",
-#'   seed = 1,
-#'   silent = TRUE
-#' )
-#' summary(fit)
-#' summary_models(fit)
+#' if (requireNamespace("metadat", quietly = TRUE) &&
+#'     requireNamespace("metafor", quietly = TRUE)) {
+#'   data("dat.assink2016", package = "metadat")
+#'   V <- metafor::vcalc(
+#'     vi,
+#'     cluster = study,
+#'     type = deltype,
+#'     obs = esid,
+#'     rho = c(0.7, 0.5),
+#'     data = dat.assink2016
+#'   )
+#'   fit <- RoBMA.mv(
+#'     yi = yi,
+#'     V = V,
+#'     mods = ~ deltype,
+#'     random = ~ 1 | study / esid,
+#'     data = dat.assink2016,
+#'     measure = "SMD",
+#'     seed = 1,
+#'     silent = TRUE
+#'   )
+#'   summary(fit)
+#'   summary_models(fit)
+#' }
 #' }
 #'
 #' @seealso [RoBMA()], [BMA.mv()], [brma.mv()], [bselmodel.mv()], [bPET.mv()],
@@ -97,7 +100,7 @@
 RoBMA.mv <- function(
     # input specification
     yi, V, ni,
-    mods, scale, random,
+    mods, scale, random, bias_exempt,
     R = NULL, Rscale = "cor",
     data, slab, subset,
     measure, effect_direction = "detect",
@@ -124,7 +127,7 @@ RoBMA.mv <- function(
     convergence_checks = set_convergence_checks(),
 
     # additional settings
-    seed = NULL, silent = TRUE, ...,
+    seed = NULL, silent, ...,
     vi = NULL, sei = NULL) {
 
   BayesTools::check_selection_model(selection, name = "selection")

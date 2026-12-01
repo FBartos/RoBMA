@@ -501,6 +501,16 @@ testthat::test_that("Assink brma and brma.mv models", {
     qqnorm(fit_BMA.mv_bycomp, main = "BMA factored")
   })
 
+  ### MCMC traces and random-effect inclusion ----
+  # each random-effect SD next to the batched inclusion of its gate
+  scenario_plot("trace_random_gates_BMA_mv_bycomp", {
+    par(mfrow = c(2, 2))
+    for (parameter in c("study: tau", "study:esid: tau")) {
+      plot_diagnostic_trace(fit_BMA.mv_bycomp, parameter = parameter, component = "random")
+      plot_diagnostic_trace(fit_BMA.mv_bycomp, parameter = parameter, component = "random", statistic = "inclusion")
+    }
+  })
+
 })
 
 testthat::test_that("Assink bPET and bPET.mv models", {
@@ -705,7 +715,7 @@ testthat::test_that("Assink bPET and bPET.mv models", {
   })
   scenario_plot("bPET-posterior-location", {
     plot(fit_bPET.mv_V, "mu", prior = TRUE, xlim = c(-1, 1))
-    lines(fit_bPET.mv_V, "mu", density_method = "IWMDE", lty = 2)
+    lines(fit_bPET.mv_V, "mu", density_method = "IWMDE", lty = 2, density_control = list(samples = 2000))
     lines(fit_bPET.mv, "mu", col = "blue")
     lines(fit_bPET.mv, "mu", density_method = "qCMDE", col = "blue", lty = 2, density_control = list(samples = 2000))
   })
@@ -800,15 +810,15 @@ testthat::test_that("Assink bPET and bPET.mv models", {
   compare_bPET_preds_reg <- function(fit_metafor, fit_RoBMA, fit_RoBMA2 = NULL) {
     cbind.data.frame(
       "metafor" = unlist(data.frame(predict(fit_metafor))[c(1, 50, 80), c("pred", "ci.lb", "ci.ub")]),
-      "bPET.mv" = unlist(as.data.frame(summary(predict(fit_RoBMA)))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE),
-      "bPET"    = if (!is.null(fit_RoBMA2)) unlist(as.data.frame(summary(predict(fit_RoBMA2)))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE) else rep(NA_real_, 9L)
+      "bPET.mv" = unlist(as.data.frame(summary(predict(fit_RoBMA, bias_adjusted = FALSE)))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE),
+      "bPET"    = if (!is.null(fit_RoBMA2)) unlist(as.data.frame(summary(predict(fit_RoBMA2, bias_adjusted = FALSE)))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE) else rep(NA_real_, 9L)
     )
   }
   compare_bPET_preds_reg_pi <- function(fit_metafor, fit_RoBMA, fit_RoBMA2 = NULL) {
     cbind.data.frame(
       "metafor" = unlist(data.frame(predict(fit_metafor))[c(1, 50, 80), c("pred", "pi.lb", "pi.ub")]),
-      "bPET.mv" = unlist(as.data.frame(summary(predict(fit_RoBMA, type = "estimate")))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE),
-      "bPET"    = if (!is.null(fit_RoBMA2)) unlist(as.data.frame(summary(predict(fit_RoBMA2, type = "estimate")))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE) else rep(NA_real_, 9L)
+      "bPET.mv" = unlist(as.data.frame(summary(predict(fit_RoBMA, type = "estimate", bias_adjusted = FALSE)))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE),
+      "bPET"    = if (!is.null(fit_RoBMA2)) unlist(as.data.frame(summary(predict(fit_RoBMA2, type = "estimate", bias_adjusted = FALSE)))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE) else rep(NA_real_, 9L)
     )
   }
   scenario_text("bPET-predictions-reg",         compare_bPET_preds_reg(fit_bPET_metafor.mv_V_reg,  fit_bPET.mv_V_reg))
@@ -1031,7 +1041,7 @@ testthat::test_that("Assink bselmodel and bselmodel.mv models", {
     (function() {
       previous_sampler <- RoBMA.options()[["selection.sampler"]]
       on.exit(RoBMA.options(selection.sampler = previous_sampler), add = TRUE)
-      RoBMA.options(selection.sampler = "coarse_corrected")
+      RoBMA.options(selection.sampler = "slice.coarse")
       tmp <- bselmodel.mv(yi = yi, V = V_assink, random = ~ 1 | study / esid, measure = "SMD", data = dat.assink2016, parallel = TRUE, seed = 1)
       tmp <- add_marglik(tmp)
       tmp <- add_loo(tmp)
@@ -1044,7 +1054,7 @@ testthat::test_that("Assink bselmodel and bselmodel.mv models", {
     (function() {
       previous_sampler <- RoBMA.options()[["selection.sampler"]]
       on.exit(RoBMA.options(selection.sampler = previous_sampler), add = TRUE)
-      RoBMA.options(selection.sampler = "coarse_corrected")
+      RoBMA.options(selection.sampler = "slice.coarse")
       tmp <- bselmodel.mv(yi = yi, V = V_assink, random = ~ 1 | study / esid, measure = "SMD", data = dat.assink2016, parallel = TRUE, seed = 1,
                           selection = selection_model(estimate_random_effects = "condition"))
       tmp <- add_marglik(tmp)
@@ -1200,8 +1210,8 @@ testthat::test_that("Assink bselmodel and bselmodel.mv models", {
   compare_bselmodel_preds_reg <- function(fit_mv, fit_specialized = NULL, type = "terms") {
 
     cbind.data.frame(
-      "bselmodel.mv" = unlist(as.data.frame(summary(predict(fit_mv, type = type)))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE),
-      "bselmodel"    = if (!is.null(fit_specialized)) { unlist(as.data.frame(summary(predict(fit_specialized, type = type)))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE)
+      "bselmodel.mv" = unlist(as.data.frame(summary(predict(fit_mv, type = type, bias_adjusted = FALSE)))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE),
+      "bselmodel"    = if (!is.null(fit_specialized)) { unlist(as.data.frame(summary(predict(fit_specialized, type = type, bias_adjusted = FALSE)))[c(1, 50, 80), c("Mean", "CI_0.025", "CI_0.975")], use.names = FALSE)
       } else { rep(NA_real_, 9L)}
     )
   }
@@ -1320,6 +1330,22 @@ testthat::test_that("Assink RoBMA and RoBMA.mv models", {
     tmp <- add_loo(tmp)
     return(tmp)
   })
+  # model-averaged moderator, for the indicator traces below
+  fit_RoBMA_mv_diag_reg_cond <- scenario_fit("fit_RoBMA_mv_diag_reg_cond", {
+    RoBMA.mv(yi = yi, V = vi, mods = ~ deltype, random = ~ 1 | study / esid, measure = "SMD", data = dat.assink2016, parallel = TRUE, seed = 1)
+  })
+
+  ### Posterior model probabilities ----
+  # deltype is included as a single moderator. Its signed rows describe the
+  # conditional median of each delinquency type's deviation from the average level.
+  scenario_plot("posterior-model-moderator-levels", {
+    plot_models(fit_RoBMA_mv_diag_reg_cond, group_labels = TRUE, legend = TRUE,
+                plot_type = "ggplot")
+  })
+  scenario_plot("posterior-model-moderator-term", {
+    plot_models(fit_RoBMA_mv_diag_reg_cond, predictor_view = c(mu_deltype = "terms"),
+                group_labels = TRUE, legend = TRUE, plot_type = "ggplot")
+  })
 
   ### Priors and summaries ----
   scenario_text("print-prior-fit_RoBMA_cond",         print_prior(fit_RoBMA_cond))
@@ -1387,7 +1413,7 @@ testthat::test_that("Assink RoBMA and RoBMA.mv models", {
     lines(fit_RoBMA_mv_V_cond, "tau_total", density_method = "qCMDE")
 
     plot(fit_RoBMA_mv_V_cond,  "study: tau", prior = TRUE)
-    lines(fit_RoBMA_mv_V_cond, "study: tau", density_method = "qCMDE", density_control = list(samples = Inf))
+    lines(fit_RoBMA_mv_V_cond, "study: tau", density_method = "qCMDE", density_control = list(samples = 2000))
 
     plot(fit_RoBMA_mv_V_cond,  "esid_study: tau", prior = TRUE)
     lines(fit_RoBMA_mv_V_cond, "esid_study: tau", density_method = "qCMDE")
@@ -1421,5 +1447,38 @@ testthat::test_that("Assink RoBMA and RoBMA.mv models", {
   ### Diagnostics ----
   scenario_plot("RoBMA-funnel-mv-V-cond", funnel(fit_RoBMA_mv_V_cond, main = "default"))
   scenario_plot("RoBMA-qqnorm-mv-V-cond", qqnorm(fit_RoBMA_mv_V_cond, main = "default"))
-  scenario_plot("RoBMA-zplot-mv-V-cond", zplot(fit_RoBMA_mv_V_cond, to = 10, main = "default"))
+  scenario_plot("RoBMA-zplot-mv-V-cond", zplot(fit_RoBMA_mv_V_cond, to = 10, main = "default", max_samples = 250))
+
+  ### MCMC traces and indicators ----
+  # Indicator traces split each chain's retained draws into batches and show,
+  # per batch, the share of draws in the alternative (inclusion), in each
+  # mixture component (component), and the share of adjacent draws that
+  # changed component (switching).
+  scenario_text("summary-fit_RoBMA_mv_diag_reg_cond", summary(fit_RoBMA_mv_diag_reg_cond))
+  scenario_plot("RoBMA-trace-effect-mv-diag-reg", {
+    par(mfrow = c(1, 3))
+    plot_diagnostic_trace(fit_RoBMA_mv_diag_reg_cond, parameter_mods = "intercept")
+    plot_diagnostic_trace(fit_RoBMA_mv_diag_reg_cond, parameter_mods = "intercept", statistic = "inclusion")
+    plot_diagnostic_trace(fit_RoBMA_mv_diag_reg_cond, parameter_mods = "intercept", statistic = "switching")
+  })
+  scenario_plot("RoBMA-trace-effect-mv-diag-reg-ggplot", {
+    plot_diagnostic_trace(fit_RoBMA_mv_diag_reg_cond, parameter_mods = "intercept", statistic = "inclusion", plot_type = "ggplot")
+  })
+  scenario_plot("RoBMA-trace-moderator-mv-diag-reg", {
+    par(mfrow = c(2, 3))
+    plot_diagnostic_trace(fit_RoBMA_mv_diag_reg_cond, parameter_mods = "deltype")
+    plot_diagnostic_trace(fit_RoBMA_mv_diag_reg_cond, parameter_mods = "deltype", statistic = "inclusion")
+    plot_diagnostic_trace(fit_RoBMA_mv_diag_reg_cond, parameter_mods = "deltype", statistic = "switching")
+  })
+  scenario_plot("RoBMA-trace-bias-mv-diag-reg", {
+    par(mfrow = c(2, 2))
+    plot_diagnostic_trace(fit_RoBMA_mv_diag_reg_cond, parameter = "bias", statistic = "inclusion")
+    plot_diagnostic_trace(fit_RoBMA_mv_diag_reg_cond, parameter = "bias", statistic = "switching")
+    plot_diagnostic_trace(fit_RoBMA_mv_diag_reg_cond, parameter = "PET")
+    plot_diagnostic_trace(fit_RoBMA_mv_diag_reg_cond, parameter = "PEESE")
+  })
+  scenario_plot("RoBMA-trace-bias-components-mv-diag-reg", {
+    par(mfrow = c(3, 3))
+    plot_diagnostic_trace(fit_RoBMA_mv_diag_reg_cond, parameter = "bias", statistic = "component")
+  })
 })

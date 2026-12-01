@@ -32,9 +32,25 @@ context("Conditional Gaussian vector selection events")
     as.double(design), 4096L, 8L, NULL,
     if (quadrature) .selection_joint_cluster_quadrature_rules(
       SELNORM_CLUSTER_QUADRATURE_ORDERS) else NULL,
-    .005, PACKAGE = "RoBMA"
+    .005, NULL, PACKAGE = "RoBMA"
   )
 }
+
+test_that("scalar Gaussian events retain the outcome width at a hard selection bound", {
+  event <- list(lower = c(0, -Inf), upper = c(Inf, 0), omega = c(1, 0))
+  for (h in c(1e-308, 1e-17, 1e-12)) {
+    mass <- .vector_event_mass(.001, matrix(1), 1, event, 0L, upper = h)
+    expect_lt(abs(mass$log_mass[1L] - log(h) - stats::dnorm(h/2, .001, log = TRUE)), 1e-10)
+  }
+  # The common interval primitive also supplies the rank-one enclosure,
+  # whose arithmetic allowance is tighter than the plotting tolerance.
+  lo <- 2
+  hi <- lo + 8e-6
+  mass <- .vector_event_mass(0, matrix(1), 1, event, 0L, lower = lo, upper = hi, mode = 0L)
+  ref <- log(hi-lo) + log(stats::integrate(function(u) stats::dnorm(lo+(hi-lo)*u),
+                                           0, 1, rel.tol = 1e-13)$value)
+  expect_lt(abs(mass$log_mass - ref), 64 * .Machine$double.eps * abs(ref))
+})
 
 # Independent reference: enumerate the disjoint one/two-dimensional outcome
 # rectangles, and integrate the bivariate Gaussian by base-R conditioning.
@@ -159,7 +175,7 @@ test_that("declared rank-one events retain zero-residual and point-mass boundari
       "RoBMA_selnorm_gaussian_event_mass_batch", matrix(mean, 1L), NULL,
       c(1, 1), matrix(event$omega, 1L), event$lower, event$upper,
       1L, 1L, as.integer(rule), matrix(lower, 1L), matrix(upper, 1L),
-      numeric(), 8L, 2L, matrix(loading, 1L), NULL, .005, PACKAGE = "RoBMA"
+      numeric(), 8L, 2L, matrix(loading, 1L), NULL, .005, NULL, PACKAGE = "RoBMA"
     )
   }
   for (rule in 0:1) {
@@ -178,6 +194,45 @@ test_that("declared rank-one events retain zero-residual and point-mass boundari
     expect_identical(point$log_mass, 0)
     excluded <- evaluate(c(0, 0), rule, lower = c(.1, 0))
     expect_identical(excluded$log_mass, -Inf)
+  }
+})
+
+test_that("fixed outcomes use the observed rule's cutoff in conditional event masses", {
+
+  cut <- stats::qnorm(.025, lower.tail = FALSE)
+  cluster <- .selection_joint_cluster_quadrature_rules(SELNORM_CLUSTER_QUADRATURE_ORDERS)
+  factor <- .selection_joint_factor_quadrature_rules()
+  # At the first SE, (se * cut) / se rounds below cut. At the second,
+  # one outcome ulp below se * cut still divides back to cut.
+  for (se in c(.129, 4.059)) {
+    boundary <- se * cut
+    ulp <- 2^(floor(log2(boundary)) - 52)
+    y <- boundary + c(-ulp, 0, ulp)
+    expect_false(identical(y / se >= cut, y >= boundary))
+    for (sign in c(-1L, 1L)) for (rule in 0:2) {
+      two_sided <- rule == 2L
+      bounds <- if (two_sided) c(Inf, cut, -cut, -Inf) else c(Inf, cut, -Inf)
+      weights <- if (two_sided) c(1, .2, 1) else c(1, .2)
+      mass <- .Call("RoBMA_selnorm_conditioned_normalizer_batch",
+        cbind(sign * y, 0), cbind(rep(0, 3L), 1), matrix(numeric(), 3L, 0L),
+        0L, c(se, 1), matrix(weights, 3L, length(weights), byrow = TRUE),
+        tail(bounds, -1L), head(bounds, -1L), sign, 1L, FALSE, rule,
+        c(1L, 1L), .5, 2L, 2L, 2L, .005,
+        cluster$nodes, cluster$log_weights, as.double(cluster$orders),
+        factor$nodes, factor$log_weights, as.double(factor$orders),
+        NULL, PACKAGE = "RoBMA")$log_normalizer
+
+      # The other outcome is independently standard normal. Its weight
+      # matters under best selection only when the fixed row misses the cut.
+      p <- if (two_sided) .05 else .025
+      varying <- p + .2 * (1 - p)
+      expected <- if (rule == 0L) {
+        ifelse(y / se >= cut, 1, .2) * varying
+      } else {
+        ifelse(y >= boundary, 1, varying)
+      }
+      expect_equal(mass, log(expected), tolerance = 1e-14)
+    }
   }
 })
 

@@ -138,7 +138,7 @@ summary_models(fit_RoBMA)
 ```
 
 The posterior model weights show which sub-models the data prefer within each component's mixture.
-The bias side of the ensemble concentrates posterior mass on PET (posterior probability $0.68$, individual inclusion BF $\approx 15$), followed by PEESE (posterior probability $0.21$); the remaining bias components together account for about $0.10$.
+The bias side of the ensemble concentrates posterior mass on PET (posterior probability $0.74$, individual inclusion BF $\approx 20$), followed by PEESE (posterior probability $0.17$); the remaining bias components together account for about $0.09$.
 The `inclusion BF` column is the Bayes factor for that one sub-model against the rest of its mixture, so it does not need to agree with the component-level inclusion BF reported by `summary()`.
 
 `plot()` overlays the prior and the model-averaged posterior of any model parameter.

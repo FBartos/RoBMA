@@ -1,5 +1,6 @@
 # Argument order, defaults, and entry points of RoBMA 4.0.0 that later
-# development must keep. New arguments follow the released ones.
+# development must keep. New arguments follow the released ones, except
+# 'bias_exempt', which the maintainer placed after 'cluster'.
 
 .released_arguments_norm <- c(
   "yi", "vi", "sei", "weights", "ni", "mods", "scale", "cluster", "data",
@@ -37,7 +38,8 @@ test_that("selection arguments follow the released RoBMA() and bselmodel() argum
     list(name = "bselmodel", fun = bselmodel, released = released_bselmodel)
   )) {
     arguments <- names(formals(case[["fun"]]))
-    expect_identical(arguments, c(case[["released"]], "selection", "selection_control", "..."),
+    released  <- append(case[["released"]], "bias_exempt", after = match("cluster", case[["released"]]))
+    expect_identical(arguments, c(released, "selection", "selection_control", "..."),
                      info = case[["name"]])
   }
 })
@@ -99,6 +101,16 @@ test_that("parameter selectors of plot(), plot_prior(), and print_prior() have n
   }
 
   return(get(name, envir = .surface_fit_env, inherits = FALSE))
+}
+
+# The short surface fits can reach their adaptation budget before convergence.
+.surface_update <- function(...) {
+
+  withCallingHandlers(update(...), warning = function(condition) {
+    if (inherits(condition, "BayesTools_adaptation_incomplete")) {
+      invokeRestart("muffleWarning")
+    }
+  })
 }
 
 test_that("predict(newdata = TRUE) returns the aggregated prediction", {
@@ -217,7 +229,7 @@ test_that("update() has no seed argument and the extension continues the stored 
   expect_false("seed" %in% names(formals(update.brma)))
   expect_identical(
     names(formals(update.brma)),
-    c("object", "formula.", "...", "sample_extend", "slab", "autofit_control",
+    c("object", "formula.", "...", "sample_extend", "adapt", "slab", "autofit_control",
       "convergence_checks", "recompute", "parallel", "cores", "silent", "evaluate")
   )
 
@@ -228,12 +240,12 @@ test_that("update() has no seed argument and the extension continues the stored 
   )
 
   # the chains continue their stored generator states, so a repeated extension is identical
-  extend <- function() as.numeric(as_draws_matrix(update(fit, sample_extend = 20))[, "mu"])
+  extend <- function() as.numeric(as_draws_matrix(.surface_update(fit, sample_extend = 20))[, "mu"])
   first  <- extend()
   expect_length(first, 2 * (100 + 20))
   expect_identical(first, extend())
   expect_identical(
-    update(fit, sample_extend = 20)[["fit_control"]][["seed"]],
+    .surface_update(fit, sample_extend = 20)[["fit_control"]][["seed"]],
     fit[["fit_control"]][["seed"]]
   )
 })
@@ -283,7 +295,7 @@ test_that("fitted objects store the default summary shown by print() and summary
   expect_identical(summary(other_version), stored)
 
   # update() stores the summary of the extended fit
-  extended <- update(fit, sample_extend = 20)
+  extended <- .surface_update(fit, sample_extend = 20)
   extended_uncached <- extended
   extended_uncached[["print_summary"]] <- NULL
   expect_identical(extended[["print_summary"]][["summary"]], summary(extended_uncached))
@@ -762,7 +774,8 @@ test_that("the default draws of random-formula brma.mv() fits are the parameters
   expect_identical(colnames(as_draws_matrix(two)), c("mu_intercept", shown))
   expect_setequal(
     setdiff(colnames(as_draws_matrix(two, include_auxiliary = TRUE)), colnames(as_draws_matrix(two))),
-    c("study: tau", "study: tau2", "tau2_total", "observation: tau", "observation: tau2")
+    c("study: tau", "study: tau2", "tau2_total", "observation: tau", "observation: tau2",
+      paste0("mu__xREx__study_xRE_Zx[", seq_len(4L), ",1]"))
   )
 })
 

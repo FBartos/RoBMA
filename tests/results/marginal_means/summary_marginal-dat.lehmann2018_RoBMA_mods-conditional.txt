@@ -1,7 +1,7 @@
 
 Conditional Marginal Means:
                                     Mean    SD  0.025    0.5 0.975 Inclusion BF
-intercept                          0.017 0.132 -0.270  0.030 0.245        0.201
-Preregistered[Not Pre-Registered]  0.138 0.088 -0.087  0.139 0.297        0.980
-Preregistered[Pre-Registered]     -0.130 0.106 -0.328 -0.136 0.159        0.860
+intercept                          0.030 0.122 -0.228  0.043 0.260        0.213
+Preregistered[Not Pre-Registered]  0.136 0.080 -0.031  0.137 0.279        0.906
+Preregistered[Pre-Registered]     -0.124 0.098 -0.283 -0.131 0.141        0.816
 

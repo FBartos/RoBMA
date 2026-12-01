@@ -1,11 +1,8 @@
 name: R-CMD-check
 
-# Pushes and pull requests check the CI platforms without vignettes;
-# post-merge.yaml and release-check.yaml call this workflow for further R
-# versions and platforms, the release check with vignettes.
+# Pull requests check the CI platforms, with vignettes for PRs to master.
+# release-check.yaml calls this workflow for further R versions and platforms.
 on:
-  push:
-    branches: [master, development]
   pull_request:
     branches: [master, development]
   workflow_dispatch:
@@ -49,9 +46,7 @@ jobs:
         uses: r-lib/actions/setup-pandoc@v2
 
       - name: Set up JAGS
-        uses: FBartos/BayesTools/.github/actions/setup-jags@development
-        with:
-          automake: "true"
+        uses: FBartos/BayesTools/.github/actions/setup-jags5@512c79475f7ac95070b38ee411ef81f47efd7f51
 
       - name: Resolve BayesTools source
         id: bayestools
@@ -61,7 +56,7 @@ jobs:
         uses: r-lib/actions/setup-r-dependencies@v2
         with:
           dependencies: '"all"'
-          cache-version: 3
+          cache-version: 4
           install-pandoc: false
           extra-packages: |
             ${{ steps.bayestools.outputs.pak-spec }}
@@ -79,7 +74,7 @@ jobs:
       - name: Check
         env:
           _R_CHECK_CRAN_INCOMING_REMOTE_: false
-          CHECK_VIGNETTES: ${{ inputs.vignettes }}
+          CHECK_VIGNETTES: ${{ inputs.vignettes || github.base_ref == 'master' }}
         run: |
           options(crayon.enabled = TRUE)
           args       <- c("--no-manual", "--as-cran")
@@ -87,9 +82,6 @@ jobs:
           if (!identical(Sys.getenv("CHECK_VIGNETTES"), "true")) {
             args       <- c(args, "--ignore-vignettes")
             build_args <- "--no-build-vignettes"
-          }
-          if (identical(Sys.info()[["sysname"]], "Darwin")) {
-            args <- c(args, "--install-args=--configure-args=--enable-rpath")
           }
           rcmdcheck::rcmdcheck(
             args        = args,

@@ -1,4 +1,4 @@
-FIT_CACHE_SCHEMA_VERSION <- 8L
+FIT_CACHE_SCHEMA_VERSION <- 9L
 FIT_CACHE_METADATA_FIELDS <- c(
   "schema_version",
   "name",
@@ -158,8 +158,10 @@ if (!dir.exists(temp_temp_dir)) dir.create(temp_temp_dir, showWarnings = FALSE, 
 }
 
 
+# `normalize` maps the lines of both sides before they are compared; the
+# candidate keeps the output as printed.
 .test_reference_lines <- function(actual_output, filename, info_msg,
-                                  print_dir) {
+                                  print_dir, normalize = identity) {
 
   ref_file      <- file.path(print_dir, filename)
   candidate     <- .reference_candidate_path(ref_file)
@@ -175,8 +177,9 @@ if (!dir.exists(temp_temp_dir)) dir.create(temp_temp_dir, showWarnings = FALSE, 
     return(invisible(actual_output))
   }
 
-  expected_output <- readLines(ref_file, warn = FALSE, encoding = "UTF-8")
-  if (identical(actual_output, expected_output)) {
+  expected_output <- normalize(readLines(ref_file, warn = FALSE, encoding = "UTF-8"))
+  compared_output <- normalize(actual_output)
+  if (identical(compared_output, expected_output)) {
     if (file.exists(candidate) &&
         (unlink(candidate) != 0L || file.exists(candidate))) {
       stop("Could not remove reference candidate: ", candidate, call. = FALSE)
@@ -186,7 +189,7 @@ if (!dir.exists(temp_temp_dir)) dir.create(temp_temp_dir, showWarnings = FALSE, 
   }
 
   expect_equal(
-    actual_output,
+    compared_output,
     expected_output,
     info = paste(c(info_msg, candidate_msg), collapse = "\n")
   )
@@ -195,14 +198,16 @@ if (!dir.exists(temp_temp_dir)) dir.create(temp_temp_dir, showWarnings = FALSE, 
 
 
 test_reference_table <- function(table, filename, info_msg = NULL,
-                                 print_dir = REFERENCE_DIR) {
+                                 print_dir = REFERENCE_DIR,
+                                 normalize = identity) {
 
   actual_output <- capture_output_lines(table, print = TRUE, width = 150)
   return(.test_reference_lines(
     actual_output = actual_output,
     filename      = filename,
     info_msg      = info_msg,
-    print_dir     = print_dir
+    print_dir     = print_dir,
+    normalize     = normalize
   ))
 }
 
@@ -492,6 +497,26 @@ fit_catalog <- function() {
   )
   catalog <- rbind(catalog, bma_mv_catalog)
 
+  # the same model with 10000 draws per chain, for the IWMDE comparison of
+  # random-effect SDs and variances (test-02-random-parameters.R)
+  bma_mv_iwmde_catalog <- data.frame(
+    name          = "BMA.mv_random_components_iwmde",
+    class         = "BMA.mv",
+    family        = "norm",
+    source_file   = "test-01-BMA.mv.R",
+    has_metafor   = FALSE,
+    has_waic      = FALSE,
+    tier          = "core",
+    has_loo       = FALSE,
+    has_marglik   = FALSE,
+    features      = I(list(c(
+      "BMA.mv", "normal", "known_v", "random", "mods",
+      "product_space", "random_inclusion", "iwmde"
+    ))),
+    stringsAsFactors = FALSE
+  )
+  catalog <- rbind(catalog, bma_mv_iwmde_catalog)
+
   robma_mv_catalog <- data.frame(
     name          = "RoBMA.mv_marg_product_space",
     class         = "RoBMA.mv",
@@ -680,6 +705,7 @@ fit_catalog <- function() {
     "dat.lehmann2018_RoBMA_mods2",
     "dat.lehmann2018_RoBMA_3lvl_mods_scale",
     "BMA.mv_random_components",
+    "BMA.mv_random_components_iwmde",
     "RoBMA.mv_marg_product_space",
     "bselmodel.mv_marg_random",
     "bPET.mv_random",
@@ -1203,6 +1229,12 @@ if (!is.environment(.package_source_md5_cache)) {
     "R/random-inclusion.R",
     "R/random-marginal-vcov.R",
     "R/rng.R",
+    "R/sampler-declarations.R",
+    "R/sampler-joint-cluster.R",
+    "R/sampler-joint-location-scale.R",
+    "R/sampler-joint-location.R",
+    "R/sampler-joint-moderators.R",
+    "R/sampler-joint.R",
     "R/selection-cache.R",
     "R/selection-likelihood.R",
     "R/selection-mapping.R",
@@ -1212,8 +1244,8 @@ if (!is.environment(.package_source_md5_cache)) {
     "R/zzz.R"
   )
   src_files <- c(
-    "src/Makevars.in",
-    "src/Makevars.ucrt",
+    "src/Makevars",
+    "src/Makevars.common",
     "src/Makevars.win",
     "src/RoBMA.cc",
     "src/init.c",
@@ -1232,6 +1264,7 @@ if (!is.environment(.package_source_md5_cache)) {
     "src/distributions/DSELNORMSTEPSWITCH.cc",
     "src/distributions/DSELNORMSTEPSWITCH.h",
     "src/distributions/selnorm-jags-bounds.h",
+    "src/distributions/selnorm-node-memo.h",
     "src/distributions/DKNOWNVMNORM.cc",
     "src/distributions/DKNOWNVMNORM.h",
     "src/distributions/DWB.cc",
@@ -1246,37 +1279,76 @@ if (!is.environment(.package_source_md5_cache)) {
     "src/r-native-api.h",
     "src/r-native-boundary.h",
     "src/r-glmm.cc",
-    "src/r-glmm-common.cc.inc",
-    "src/r-glmm-marginal.cc.inc",
+    "src/r-native/r-glmm-common.cc.inc",
+    "src/r-native/r-glmm-marginal.cc.inc",
     "src/r-known-v.cc",
-    "src/r-known-v-common.cc.inc",
-    "src/r-known-v-evaluate.cc.inc",
-    "src/r-known-v-low-rank.cc.inc",
-    "src/r-known-v-plan.cc.inc",
-    "src/r-known-v-structured.cc.inc",
+    "src/r-location-scale.cc",
+    "src/r-native/r-known-v-common.cc.inc",
+    "src/r-native/r-known-v-evaluate.cc.inc",
+    "src/r-native/r-known-v-low-rank.cc.inc",
+    "src/r-native/r-known-v-plan.cc.inc",
+    "src/r-native/r-known-v-structured.cc.inc",
     "src/r-selnorm.cc",
-    "src/r-selnorm-cluster.cc.inc",
-    "src/r-selnorm-common.cc.inc",
-    "src/r-selnorm-funnel-common.cc.inc",
-    "src/r-selnorm-funnel-zcurve.cc.inc",
-    "src/r-selnorm-kernel.cc.inc",
-    "src/r-selnorm-loglik.cc.inc",
-    "src/r-selnorm-mv.cc.inc",
-    "src/r-selnorm-sampling-conditioned.cc.inc",
+    "src/r-native/r-selnorm-cluster.cc.inc",
+    "src/r-native/r-selnorm-common.cc.inc",
+    "src/r-native/r-selnorm-funnel-common.cc.inc",
+    "src/r-native/r-selnorm-funnel-zcurve.cc.inc",
+    "src/r-native/r-selnorm-kernel.cc.inc",
+    "src/r-native/r-selnorm-loglik.cc.inc",
+    "src/r-native/r-selnorm-mv.cc.inc",
+    "src/r-native/r-selnorm-sampling-conditioned.cc.inc",
+    "src/samplers/CoarseCorrectedBlock.cc",
+    "src/samplers/CoarseCorrectedBlock.h",
     "src/samplers/CoarseCorrectedSlice.cc",
     "src/samplers/CoarseCorrectedSlice.h",
+    "src/samplers/CoarseSurrogate.h",
+    "src/samplers/CorrectedBlockKernel.cc",
+    "src/samplers/CorrectedBlockKernel.h",
+    "src/samplers/CorrectedSampler.cc",
+    "src/samplers/CorrectedSampler.h",
+    "src/samplers/GammaGroup.cc",
+    "src/samplers/GammaGroup.h",
+    "src/samplers/GatedCorrectedBlock.cc",
+    "src/samplers/GatedCorrectedBlock.h",
+    "src/samplers/GaussianJoint.cc",
+    "src/samplers/GaussianJoint.h",
+    "src/samplers/GaussianJointKernel.h",
+    "src/samplers/IndependentBiasJoint.cc",
+    "src/samplers/IndependentBiasJoint.h",
+    "src/samplers/IndependentBiasProposal.h",
+    "src/samplers/JointCluster.cc",
+    "src/samplers/JointCluster.h",
+    "src/samplers/JointSamplerTag.h",
+    "src/samplers/LocationBlock.cc",
+    "src/samplers/LocationBlock.h",
+    "src/samplers/LocationBlockBias.h",
+    "src/samplers/LocationBlockBiasMoves.h",
+    "src/samplers/LocationBlockReport.h",
+    "src/samplers/LocationScale.cc",
+    "src/samplers/LocationScale.h",
+    "src/samplers/LocationScaleReport.h",
+    "src/samplers/ScreenedFinite.cc",
+    "src/samplers/ScreenedFinite.h",
+    "src/samplers/StepRowCache.cc",
+    "src/samplers/StepRowCache.h",
+    "src/samplers/StepRowNormalizer.cc",
+    "src/samplers/StepRowNormalizer.h",
     "src/selnorm/selnorm.cc",
     "src/selnorm/selnorm-api.cc.inc",
     "src/selnorm/selnorm-boundary.cc.inc",
     "src/selnorm/selnorm-cdf-table-data.h",
+    "src/selnorm/selnorm-compact-partition.h",
     "src/selnorm/selnorm-event.cc.inc",
     "src/selnorm/selnorm-fma.h",
     "src/selnorm/selnorm-mixture-compression.h",
     "src/selnorm/selnorm-mv.cc",
     "src/selnorm/selnorm-mv.h",
+    "src/selnorm/selnorm-node-product.h",
     "src/selnorm/selnorm-parallel.h",
     "src/selnorm/selnorm-phack.cc.inc",
     "src/selnorm/selnorm-probability.cc.inc",
+    "src/selnorm/selnorm-qmc-z.h",
+    "src/selnorm/selnorm-rank-one.h",
     "src/selnorm/selnorm-sampling-conditioned.cc.inc",
     "src/selnorm/selnorm-step.cc.inc",
     "src/selnorm/selnorm-tail-kernel.cc.inc",
@@ -1399,7 +1471,7 @@ if (!is.environment(.package_source_md5_cache)) {
     "h", "hh", "hpp", "hxx", "inc", "in"
   )
   text_basenames <- c(
-    "NAMESPACE", "Makevars", "Makevars.in", "Makevars.ucrt", "Makevars.win",
+    "NAMESPACE", "Makevars", "Makevars.common", "Makevars.win",
     "configure", "configure.win", "cleanup", "cleanup.win"
   )
   if (extension %in% text_extensions || basename(path) %in% text_basenames) {

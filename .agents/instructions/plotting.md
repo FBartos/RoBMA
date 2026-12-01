@@ -4,6 +4,26 @@ Use this guide for plot APIs, plot data, and base/ggplot renderers.
 
 ## Architecture
 
+Resolve each random-effect quantity on the requested predictor scale before
+selecting or describing its prior. `plot_prior()` and `print_prior()` use
+the same selection. `parameter_declared_prior()` supplies identity priors
+and the scalar source of a one-to-one transform, including the marginal of a
+single factor-level SD. Use `parameter_prior_density()` for induced laws.
+For fixed formula coefficients, original-scale printing and plotting use
+the same BayesTools transformed prior law, including for prior-only objects.
+For a term containing a mean-difference or orthonormal factor, the stored
+factor contrasts and design determine the displayed cells, including in
+interactions with a treatment prior on the fitted coefficients. Project
+all columns on unchanged units, and one column after predictor unscaling.
+Keep the original-scale refusal for transformed multi-coordinate terms.
+Both plotted measures include structural reference-cell atoms. Original-scale
+printing returns the projected laws by cell, including in multi-parameter results.
+For a scalar affine or exponentiated affine transform, print its catalogued
+weights, coordinate transforms and source priors. Otherwise describe the
+returned measure using its atom probabilities and continuous density.
+The full random specification retains its declarations on the original
+scale when scaling applies only to fixed predictors or structured indices.
+
 Follow the architecture of the plot family being changed. For plots supporting
 both base graphics and ggplot2, keep statistical computation separate from
 rendering:
@@ -11,6 +31,24 @@ rendering:
 1. public method validates and dispatches;
 2. a data function computes backend-neutral plot data;
 3. base and ggplot renderers consume that data.
+
+Trace diagnostics delegate batching and rendering to BayesTools. Resolve the
+selected mixture prior or allocation gate on the original fit. For a random
+SD or variance, resolve the direct mixture owner with
+`BayesTools::parameter_diagnostic_owner()`, including a shared factor
+indicator or an ordered total's indicator. Combine that owner with any
+declared allocation gate or slab indicator and require a unique owner.
+The derived-draw view is for value diagnostics.
+
+`plot_models()` indexes occupied full models from the indicators used by
+`summary_models(type = "individual")` before selecting displayed rows.
+Factor levels share the term's inclusion indicator and their signs use the
+median after converting each draw to its displayed coefficient on the fitted
+predictor scale. Predictor term/level display is independent
+of component display. The type view uses declared hypotheses and groups bias
+priors by mechanism (no bias, selection models, PET/PEESE). Individual rows
+retain declared prior order, including null priors. BayesTools renders the
+resulting probabilities and cells.
 
 Do not introduce this layering for a trivial plot that has only one backend, and
 do not force unrelated plot families into one abstraction.
@@ -173,6 +211,17 @@ Keep released plotting arguments working for the compatibility periods in
 Posterior plots pass explicit limits in display coordinates with
 `transformation_settings = TRUE`; prior-facing plots keep their source-coordinate
 contract with `FALSE`. Automatic prior windows remain BayesTools-owned.
+
+Forward whole-factor posterior `level` and `individual` selections to
+BayesTools with the complete mixed posterior and palette. The default factor
+layout overlays levels. Preserve individual coefficient plots for PET, PEESE
+and omega. Catalog selectors such as `group[level]` still use the semantic
+cell's marginal, including structural reference cells.
+qCMDE and IWMDE use `posterior_factor_columns()` to estimate and check the
+selected columns. A declared atom-only marginal requires no continuous curve.
+Coordinate the first release of this interface with BayesTools. RoBMA 4.1.1
+passes `individual = TRUE` for whole factors internally, so pairing it with
+the updated BayesTools splits its default whole-factor plots.
 
 Test computed plot data and dispatch separately, then retain representative
 human-reviewed visual snapshots for both backends. Structural or render-only

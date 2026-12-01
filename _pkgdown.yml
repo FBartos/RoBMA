@@ -119,6 +119,7 @@ reference:
   - prior
   - prior_none
   - prior_factor
+  - prior_regularized
   - prior_ordered
   - prior_informed
   - prior_PET
@@ -197,6 +198,7 @@ reference:
 - title: Plots
   contents:
   - plot.brma
+  - plot_models
   - forest.brma
   - as_metafor_forest
   - funnel.brma

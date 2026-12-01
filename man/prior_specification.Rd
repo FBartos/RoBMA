@@ -17,8 +17,19 @@ complete \code{\link{prior_random}} object; see
 
 \item{prior_mods}{prior distribution for the moderators (\eqn{\beta}) parameters.
 A single prior applies to all terms; a named list can specify term-specific
-priors. If omitted or \code{NULL}, default priors are used. This argument can be
-specified only when \code{mods} is specified. A formula without an intercept
+priors. A named \code{\link[=prior_regularized]{prior_regularized()}} group, such as
+\code{list(shrinkage = prior_regularized("horseshoe", scale = global))}, shares
+a positive prior \code{global} on the shrinkage scale across otherwise
+unassigned slopes. Use \code{terms} to select slopes or give separate groups to
+learn separate scales. Treatment and independent contrasts shrink individual
+coefficients. Mean-difference and orthonormal contrasts shrink the centered
+factor contrasts jointly. For a factor main effect, the group uses
+\code{set_contrast_factor_predictors} unless its \code{contrast} is specified.
+Interaction terms use their factors' fitted codings. If a group supplies
+only the interaction, its explicit contrast must match each constituent
+fitted with contrasts. Omit \code{contrast} to inherit a mixed design.
+Omitting \code{prior_mods} or setting it
+to \code{NULL} uses the default priors. This argument requires \code{mods}. A formula without an intercept
 (\code{~ 0 + x}) fixes the location intercept at zero, so an \code{intercept} entry of
 the list is accepted only as a point prior at zero; any other \code{intercept}
 prior stops with an error of class \code{RoBMA_prior_intercept_conflict} (also of
@@ -31,7 +42,8 @@ complete prior in one place.}
 \item{prior_scale}{prior distribution for the scale (\eqn{\delta}) parameters.
 A single prior applies to all terms; a named list can specify term-specific
 priors. If omitted or \code{NULL}, default priors are used. This argument can be
-specified only when \code{scale} is specified.
+specified only when \code{scale} is specified. Named \code{\link[=prior_regularized]{prior_regularized()}}
+groups apply to the log-scale slopes in the same way as in \code{prior_mods}.
 A named \code{intercept} entry supplies the complete positive SD prior used by
 \code{log(intercept)}. Global heterogeneity declarations remain meaningful when
 they supply another random root or its model-inclusion weights; declarations
@@ -56,8 +68,9 @@ changes by less than \code{1e-6} between refinements; any prior without an
 adaptive route (other than an untruncated beta prior; a truncated beta prior
 takes the grid too) can fail to reach this, especially
 with few events or very large arms, and then stops with an error of class
-\code{RoBMA_glmm_grid_nonconvergence}, as a lognormal base-rate prior does on
-cells with few events. A beta prior avoids it. The automatic computation of
+\code{RoBMA_glmm_grid_nonconvergence}. For gamma, lognormal and inverse-gamma
+priors, a second grid clusters nodes near both prior-CDF endpoints if
+the ordinary grid fails to converge. The automatic computation of
 LOO/WAIC after fitting warns instead and returns the fit without them.}
 
 \item{prior_lograte}{prior distribution for the estimate-specific midpoint
@@ -74,8 +87,9 @@ less than \code{1e-6} between refinements; any prior without an adaptive route
 (other than an untruncated normal prior; a truncated normal prior takes the
 grid too) can fail to reach this, especially with few
 events or very large arms, and then stops with an error of class
-\code{RoBMA_glmm_grid_nonconvergence}, as gamma, lognormal, and inverse-gamma
-log-rate priors do on cells with few events. A normal prior avoids it. The
+\code{RoBMA_glmm_grid_nonconvergence}. For gamma, lognormal and inverse-gamma
+priors, a second grid clusters nodes near both prior-CDF endpoints if the
+ordinary grid fails to converge. The
 automatic computation of LOO/WAIC after fitting warns instead and returns the
 fit without them.}
 

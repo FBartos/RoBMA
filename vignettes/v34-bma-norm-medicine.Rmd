@@ -182,11 +182,11 @@ summary(fit_RoBMA, conditional = TRUE, include_mcmc_diagnostics = FALSE)
 
 We notice the additional values in the 'Component Inclusion' table in the 'Publication Bias' row. 
 The model is now extended with 32 publication bias adjustment models that account for 50% of the prior model probability. 
-When comparing RoBMA to the second BMA fit, we notice a large decrease in the inclusion Bayes factor for the presence of the effect, $\text{BF}_{10} = 2.77$ vs. $\text{BF}_{10} = 250$, which still presents weak evidence for the presence of the effect.
-We can further quantify the evidence in favor of publication bias with the inclusion Bayes factor for publication bias $\text{BF}_{pb} = 4.74$, which can be interpreted as moderate evidence in favor of publication bias.
+When comparing RoBMA to the second BMA fit, we notice a large decrease in the inclusion Bayes factor for the presence of the effect, $\text{BF}_{10} = 2.62$ vs. $\text{BF}_{10} = 242$, which still presents weak evidence for the presence of the effect.
+We can further quantify the evidence in favor of publication bias with the inclusion Bayes factor for publication bias $\text{BF}_{pb} = 5.06$, which can be interpreted as moderate evidence in favor of publication bias.
 
 We can also compare the unadjusted and publication-bias-adjusted conditional effect size estimates.
-Including models assuming publication bias into our model-averaged estimate (assuming the presence of the effect) decreases the estimated effect to d = 0.704, 95% CI [-0.327, 1.338] with a much wider credible interval.
+Including models assuming publication bias into our model-averaged estimate (assuming the presence of the effect) decreases the estimated effect to d = 0.684, 95% CI [-0.324, 1.334] with a much wider credible interval.
 
 ```{r}
 pooled_effect(fit_BMA, conditional = TRUE)

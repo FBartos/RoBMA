@@ -4,15 +4,34 @@
 \alias{fitting_specification}
 \title{Fitting specification}
 \arguments{
-\item{sample}{numeric. Number of MCMC samples to save. Defaults to \code{5000}.}
+\item{sample}{numeric. Number of MCMC samples to save per chain; each
+chain runs \code{sample * thin} sampling iterations. Defaults to \code{5000}.}
 
-\item{burnin}{numeric. Number of burn-in iterations. Defaults to \code{2000}.}
+\item{burnin}{numeric. Length of burn-in in samples per chain at the
+thinning \code{thin}, like \code{sample}: each chain runs \code{burnin * thin} burn-in
+iterations. Defaults to \code{2000}. With at least two chains, the chains are
+checked for agreement over the last \code{min(burnin_extend, burnin)} samples
+of burn-in, taken every \code{thin} iterations (at least 100 samples), before
+sampling starts, and with \code{autofit} burn-in is extended until they agree
+(see \code{burnin_max_Rhat} in \code{\link[=set_autofit_control]{set_autofit_control()}} for when the check
+runs). With \code{burnin} below 100 the check does not run, and with \code{burnin}
+at most \code{burnin_extend} it checks the whole burn-in. The fitted JAGS
+object (\code{object$fit$burnin}) reports the burn-in that was run, in
+samples; the fitting settings (\code{object$fit_control$burnin}) keep the
+requested value.}
 
-\item{adapt}{numeric. Number of adaptation iterations. Defaults to \code{500}.}
+\item{adapt}{numeric. Length of the adaptation phase in samples per chain
+at the thinning \code{thin}: where a sampler adapts, each chain runs
+\code{adapt * thin} adaptation iterations. Defaults to \code{500}.}
 
 \item{chains}{numeric. Number of MCMC chains. Defaults to \code{3}.}
 
-\item{thin}{numeric. Thinning interval. Defaults to \code{1}.}
+\item{thin}{numeric. Thinning interval: one sample is retained every
+\code{thin} iterations. Defaults to \code{1}. \code{adapt}, \code{burnin} and \code{sample} count
+samples at this thinning, so a fit requests \code{(adapt + burnin + sample) * thin}
+iterations per chain before any automatic extensions of burn-in or sampling
+(without the adaptation iterations when no sampler adapts); see \code{thin} in
+\code{\link[BayesTools:JAGS_fit]{BayesTools::JAGS_fit()}} for the largest settings.}
 
 \item{parallel}{logical. Whether to run MCMC chains in parallel. Defaults to \code{FALSE}.}
 
@@ -25,9 +44,8 @@ Defaults to \code{FALSE}.}
 
 \item{seed}{numeric. Random seed for reproducibility. Defaults to \code{NULL}.}
 
-\item{silent}{logical. Whether to suppress output. Constructors with no
-explicit default use \code{RoBMA.get_option("silent")} when \code{silent} is omitted.
-Model-averaging wrappers default to \code{TRUE} unless explicitly changed.}
+\item{silent}{logical. Whether to suppress fitting progress and some
+diagnostic warnings. Defaults to \code{RoBMA.get_option("silent")}.}
 
 \item{...}{additional advanced arguments. Fitting functions reject unused
 arguments; currently recognized internal arguments include \code{only_data},

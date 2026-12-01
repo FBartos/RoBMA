@@ -133,11 +133,13 @@ test_that("a block with a constant selection weight is accepted without a certif
   tails  <- vapply(probes, function(probe) probe[["tail_bound"]], numeric(1L))
   expect_false(probes[[1L]][["transitions"]])
   # The rung the kernel returned is the one whose value it carries: the values of
-  # constant-weight rungs differ by rounding only, and each is distinct.
+  # constant-weight rungs differ by rounding only, and each is distinct where long
+  # double is extended. In double several rungs can round to one value, and the
+  # kernel accepts the first of them.
   native_rung <- function(actual) {
     rung <- which(values == actual[["log_normalizer"]])
-    expect_length(rung, 1L)
-    rung
+    if (.test_long_double_extended()) expect_length(rung, 1L)
+    rung[1L]
   }
 
   actual <- .test_cert_native_factor(block)
@@ -298,9 +300,27 @@ test_that("the best weight rule keeps its geometric acceptance, decisions and va
         expect_equal(as.numeric(actual[[field]]), expected[[field]], tolerance = 1e-12, info = paste(info, field))
       }
     } else {
+      reference_log_normalizer <- NULL
+      if (i == 37L) {
+        # For this one-sided best rule the maximum z is below a cut exactly
+        # when all five outcomes are below their corresponding raw cutoffs.
+        expect_identical(b$rule, 1L)
+        covariance <- tcrossprod(b$loading) + diag(b$sd^2)
+        cuts <- utils::head(b$z_lower, -1L)
+        below_cut <- vapply(cuts, function(z) as.numeric(mvtnorm::pmvnorm(
+          upper = z * b$sei, mean = b$mean, sigma = covariance,
+          algorithm = mvtnorm::Miwa(steps = 256L))), numeric(1))
+        reference_log_normalizer <- log(b$omega[1L] + sum(diff(b$omega) * below_cut))
+
+        best_bin <- 1L + sum(max(b$yi / b$sei) < cuts)
+        log_numerator <- mvtnorm::dmvnorm(b$yi, b$mean, covariance, log = TRUE) + log(b$omega[best_bin])
+        expect_equal(as.numeric(actual[["log_density"]] + actual[["log_normalizer"]]),
+                     log_numerator, tolerance = 1e-12)
+      }
       outcomes <- c(outcomes, .test_cert_expect_stored_fallback(actual, expected,
         function(points) .test_cert_native_best(b, factor_rules, cluster_rules, initial = points, points = points),
-        stages = c(64L, 128L, 256L, 512L), fields = fields, info = info))
+        stages = c(64L, 128L, 256L, 512L), fields = fields, info = info,
+        reference_log_normalizer = reference_log_normalizer))
     }
   }
   expect_true(all(c("deterministic", "fallback") %in% routes))

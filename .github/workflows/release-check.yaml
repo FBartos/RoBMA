@@ -1,9 +1,9 @@
 name: release-check
 
 # Runs on the release pull request (development into master) and on hotfix pull
-# requests: R CMD check --as-cran with vignettes on the CRAN platforms and R
-# versions, the CRAN reverse dependencies, URLs, and the pkgdown reference
-# index.
+# requests: R CMD check --as-cran with vignettes on further CRAN platforms and R
+# versions, the CRAN reverse dependencies, URLs, and the pkgdown reference index.
+# The pull request's R-CMD-check run covers the usual platforms with vignettes.
 on:
   pull_request:
     branches: [master]
@@ -18,19 +18,21 @@ jobs:
     uses: ./.github/workflows/R-CMD-check.yaml
     with:
       vignettes: true
+      # A manual release check also covers the usual platforms.
       matrix: >-
         [{"os": "windows-latest", "r": "devel"},
-         {"os": "windows-latest", "r": "4.6"},
          {"os": "windows-latest", "r": "oldrel-1"},
-         {"os": "ubuntu-latest", "r": "4.6"},
-         {"os": "macos-latest", "r": "4.6"},
          {"os": "macos-latest", "r": "oldrel-1"},
-         {"os": "macos-15-intel", "r": "4.6"}]
+         {"os": "macos-15-intel", "r": "4.6"}
+         ${{ github.event_name == 'workflow_dispatch'
+             && ', {"os": "windows-latest", "r": "4.6"}, {"os": "ubuntu-latest", "r": "4.6"}, {"os": "macos-latest", "r": "4.6"}'
+             || '' }}]
 
   revdeps:
-    uses: FBartos/BayesTools/.github/workflows/downstream.yaml@development
+    uses: FBartos/BayesTools/.github/workflows/downstream.yaml@512c79475f7ac95070b38ee411ef81f47efd7f51
     with:
       source: cran
+      jags5: true
 
   urls-and-site:
     runs-on: ubuntu-latest
@@ -46,7 +48,7 @@ jobs:
       - uses: r-lib/actions/setup-pandoc@v2
 
       - name: Set up JAGS
-        uses: FBartos/BayesTools/.github/actions/setup-jags@development
+        uses: FBartos/BayesTools/.github/actions/setup-jags5@512c79475f7ac95070b38ee411ef81f47efd7f51
 
       - name: Resolve BayesTools source
         id: bayestools
@@ -62,11 +64,16 @@ jobs:
             any::pkgdown
             local::.
 
+      # CRAN's site can take longer to connect than the checker's 5 second limit.
       - name: Check URLs
         run: |
-          problems <- urlchecker::url_check()
-          print(problems)
-          if (nrow(problems) > 0) {
+          for (attempt in 1:3) {
+            problems <- urlchecker::url_check()
+            if (nrow(problems) == 0L) break
+            print(problems)
+            Sys.sleep(60)
+          }
+          if (nrow(problems) > 0L) {
             stop("URL check found ", nrow(problems), " problem(s).", call. = FALSE)
           }
         shell: Rscript {0}

@@ -67,7 +67,7 @@
 RoBMA <- function(
   # input specification
   yi, vi, sei, weights, ni,
-  mods, scale, cluster,
+  mods, scale, cluster, bias_exempt,
   data, slab, subset,
   measure, effect_direction = "detect",
 
@@ -87,7 +87,7 @@ RoBMA <- function(
   convergence_checks = set_convergence_checks(),
 
   # additional settings
-  seed = NULL, silent = TRUE,
+  seed = NULL, silent,
 
   # selection likelihood
   selection = BayesTools::selection_model(),

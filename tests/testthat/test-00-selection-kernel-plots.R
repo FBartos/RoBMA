@@ -684,10 +684,16 @@ test_that("selected plot quantiles return the left edge of CDF plateaus", {
   )
   boundary <- spec[["z_lower"]][3L]
 
+  # The plateau of this CDF sits at .5 up to the rounding of its sum: exact with
+  # extended sums, and 2.2e-16 on either side without them, where the helper is
+  # asked 1e-14 below the plateau, which puts the quantile 1.7e-14 below the edge.
+  # There this checks the inversion at the edge only; the R and native regplot
+  # quantiles below still check the left edge at .5 on every platform.
+  extended <- .test_long_double_extended()
   expect_equal(
-    .funnel_model_averaged_quantile(1, .5, setup, "positive"),
+    .funnel_model_averaged_quantile(1, if (extended) .5 else .5 - 1e-14, setup, "positive"),
     boundary,
-    tolerance = 1e-14
+    tolerance = if (extended) 1e-14 else 4e-14
   )
 
   regplot_r <- .regplot_selection_mixture_interval_quantiles_r(
@@ -1054,6 +1060,24 @@ test_that("zero-weight selection intervals produce exact CDF plateaus", {
   expect_equal(lower_tail + upper_tail, matrix(1, nrow = 1L, ncol = 2L))
 })
 
+
+test_that("selected plotting quantiles resolve a short interval above a hard cutoff", {
+
+  prior <- prior_weightfunction("one-sided", .5, wf_fixed(c(1, 0)))
+  context <- .selection_spec(list(outcome = list(bias = prior)), 0, 1,
+                             effect_direction = "positive", signed_data = FALSE)
+  context$omega <- matrix(c(1, 0), 1L)
+  context$alpha <- 0
+  context$phack_kind <- 0L
+  context$kernel_mode <- SELKERNEL_STEP
+  p <- 1e-6
+  q <- .plot_mixture_quantiles_native(matrix(-150000), matrix(.5), p, 1, se = 1,
+    selected_rows = TRUE, selection_context = context, caller = "test")
+  # Conditional excess above 3e5 SDs has exponential limit with relative
+  # correction of order 1/a^2. Subtracting two 4.5e10 log masses limits the
+  # precision of the CDF in the plotting root finder.
+  expect_lt(abs(as.numeric(q) / (-log1p(-p)*.5/3e5) - 1), 5e-5)
+})
 
 test_that("selected-normal CDF retains representable extreme endpoints", {
 

@@ -137,7 +137,7 @@ fit <- RoBMA(
 )
 ```
 
-*Note: This model takes 10-15 minutes with parallel processing enabled. Without parallel processing, expect over an hour.*
+*Note: This model takes a few minutes with parallel processing enabled. Without parallel processing, the chains run one after another and the fit takes correspondingly longer.*
 
 ## Interpreting the Results
 
@@ -152,7 +152,7 @@ summary(fit)
 This table shows Bayes factors testing the presence of effect, heterogeneity, and publication bias. 
 Each row displays the prior probability, posterior probability after observing the data, and the inclusion Bayes factor comparing models with versus without that component.
 
-In our example, the inclusion BF for the effect is 1.54, indicating undecided evidence for an effect.
+In our example, the inclusion BF for the effect is 1.66, indicating undecided evidence for an effect.
 The inclusion BFs for heterogeneity and publication bias are reported as larger than 59,999, indicating extreme evidence for both components.
 
 ### Model-Averaged Estimates
@@ -162,7 +162,7 @@ The average effect size is `mu`, the overall heterogeneity is `tau`, and the het
 The heterogeneity allocation parameter `rho` indicates the proportion of heterogeneity allocated to the cluster-level component: `rho = 0` means all heterogeneity is within clusters, `rho = 1` means all heterogeneity is between clusters, and `rho = 0.5` means equal split.
 The remaining parameters summarize the weight function and PET/PEESE regression for publication bias.
 
-In our example, we find a small effect size (*d* = 0.072, 95% CI [0.000, 0.189]), substantial heterogeneity (τ = 0.391, 95% CI [0.327, 0.460]), and nearly balanced heterogeneity allocation (ρ = 0.492, 95% CI [0.330, 0.638]).
+In our example, we find a small effect size (*d* = 0.074, 95% CI [0.000, 0.190]), substantial heterogeneity (τ = 0.391, 95% CI [0.327, 0.460]), and nearly balanced heterogeneity allocation (ρ = 0.492, 95% CI [0.328, 0.640]).
 The large heterogeneity combined with the small pooled effect suggests substantial variation in true effects.
 This distribution of true effect sizes can be summarized with the `summary_heterogeneity()` function. A prediction interval for a new true effect can be obtained with `pooled_effect()`:
 

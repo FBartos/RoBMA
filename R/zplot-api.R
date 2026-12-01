@@ -62,7 +62,9 @@ as_zplot <- function(object, ...) UseMethod("as_zplot")
 #' within-cluster heterogeneity. Cluster conditioning instead retains the fitted
 #' cluster effects and includes only within-cluster heterogeneity. Estimate
 #' conditioning uses the conditional true-effect means returned by
-#' \code{predict(type = "blup")} and additionally integrates the posterior
+#' \code{predict(type = "blup")} (with \code{bias_adjusted = FALSE} for the
+#' fitted curve and \code{TRUE} for the extrapolated curve and the EDR) and
+#' additionally integrates the posterior
 #' conditional variance of those latent effects before adding new sampling
 #' error. It therefore represents a posterior predictive replication of the
 #' same uncertain latent effects rather than a BLUP-mean plug-in distribution.
@@ -94,6 +96,9 @@ as_zplot <- function(object, ...) UseMethod("as_zplot")
 #' Supported full-covariance product blocks reuse numerator and normalizer
 #' calculations while refining their quadrature separately. Computation by
 #' posterior row and covariance block preserves the full publication event.
+#' When \code{bias_exempt} is supplied, only nonexempt outcomes determine
+#' that event. Correlation with a nonexempt outcome can still affect the
+#' fitted marginal curve of an exempt outcome.
 #'
 #' Numerical diagnostics distinguish raw normalizer-mass ratios from bounds on
 #' omitted contributions. A raw mass ratio does not certify that the compressed
@@ -104,6 +109,8 @@ as_zplot <- function(object, ...) UseMethod("as_zplot")
 #' Independent univariate product-weight models and the released conditional
 #' cluster display retain their reference-bin-normalized inverse-weight
 #' extrapolation convention and corresponding \code{Missing N} summary.
+#' An independent exempt outcome has an inverse normalizing weight of one
+#' in the extrapolated curve and EDR calculation.
 #' Product selection does not use publication groups; its covariance
 #' dependencies and source settings determine the reference distribution and
 #' diagnostic. Best-p-value selection preserves the resolved publication groups.

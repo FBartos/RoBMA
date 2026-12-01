@@ -38,7 +38,7 @@ cleans the standard fit cache before rebuilding; `update = TRUE` permits
 missing visual candidates, and `regenerate = TRUE` combines those controls.
 Every run ends with snapshot review. Ordinary tests have no per-file timing
 baseline, so `update_timings = TRUE` fails clearly; the standard profile's
-20-minute total limit is an extreme ceiling, not a runtime target. Interactive
+25-minute total limit is an extreme ceiling, not a runtime target. Interactive
 calls default to
 testthat's progress reporter. Use `reporter = "llm"` for agent-oriented output;
 the quiet LLM reporter prints failures and warnings immediately, retains skip
@@ -50,7 +50,7 @@ much slower than the ordinary standard profile and does not run
 
 - `Rscript tools/test-profile.R standard`: routine unit, integration,
   representative metafor, and human-reviewed visual tests using an already
-  valid fit cache; its 20-minute maximum on the reference machine is a ceiling,
+  valid fit cache; its 25-minute maximum on the reference machine is a ceiling,
   not a target. It never fits models.
 - `Rscript tools/test-profile.R refresh-standard`: create only missing or stale
   standard cached fits. Use `--clean` only for an intentional full refresh.
@@ -93,18 +93,20 @@ the estimator. Its output records source/package/DLL identity and labels
 elapsed values as including Rprof sampling and allocation profiling. An explicit
 `ROBMA_DEBUG_DLL=TRUE` retains the existing DLL and is labelled a debug opt-out.
 
-The complete standard profile gates its test phase at 1200 seconds, after
+The complete standard profile gates its test phase at 1500 seconds, after
 cache validation, including `run_tests()` preparation and required-evidence checks;
 the runner separately reports the full profile wall time.
-`ROBMA_STANDARD_GATE_SECONDS` overrides the budget only for slower machines:
-the GitHub Windows runner takes about 1.7 times as long, and the unit-test
-workflow sets 2400.
+`ROBMA_STANDARD_GATE_SECONDS` overrides the budget only for other machines:
+the hosted runners are slower and vary more (the GitHub Windows runner took
+0.9 to 1.4 times as long in November 2026), and the unit-test workflow sets
+2400, which the Linux and Apple silicon lanes of `post-merge` share.
 Standard uses the explicit `profile == "standard"` catalog membership, rather
 than every `tier == "core"` entry. Certification extends the catalog and
 selects its own declared fit subsets; excluded core entries are not standard
 evidence. Shared GLMM settings use 1500 samples per chain in standard and 5000
 in certification, but `bcg_BMA.glmm` deliberately retains its explicit
-three-chain, 1000-sample, 2000-burn-in, 500-adaptation, thin-160 settings.
+three-chain, 1000-sample, thin-160 settings, with the smallest admitted
+adaptation and burn-in, 50 samples (8,000 iterations) each.
 These profile descriptions do not change any fitting budget.
 
 Every certification case has a hard one-hour limit shared by its cache
@@ -137,14 +139,16 @@ evidence.
 
 Standard and certification caches are isolated below
 `ROBMA_TEST_FILES_DIR`, or under `tests/testthat/test_files/` by default.
-Cache validity includes RoBMA, BayesTools, R, and JAGS versions; the fitting
-test hash; cache-affecting RoBMA source; BayesTools' backend fingerprint; and
-required attached results. A source file is cache-affecting when it executes
+Cache validity includes the RoBMA, BayesTools, R and JAGS versions, fitting
+test hash, cache-affecting RoBMA source, required attached results and the
+BayesTools backend fingerprint. The fingerprint includes rjags and its linked
+JAGS version. A source file is cache-affecting when it executes
 while a model is constructed (constructors, data and prior preparation, JAGS
 model text, native code of the JAGS module and the R-native routines they
 call), while the sampler runs, or while the LOO, WAIC, and marginal-likelihood
 results stored with a fit are computed; the list is
-`.fit_cache_required_source_files()`, and post-fit methods stay out of it. A
+`.fit_cache_required_source_files()`, with the fit-time headers that listed
+sources include, and post-fit methods stay out of it. A
 generating test file that reads `test_glmm_fit_settings()` hashes the settings
 it returns.
 
@@ -210,6 +214,33 @@ by another test.
   cached fit's `info` during `test-01-*`, then reuse it in post-fit tests.
 - Justify tolerances from Monte Carlo or numerical error. Do not use a fixed
   package-wide tolerance merely because it makes a test pass.
+- Keep an exact check on the platforms where it holds. Apple silicon has no
+  extended long double, and compilers fuse multiply-adds wherever the target has
+  FMA: on aarch64, and on x86-64 from `-march=x86-64-v3`, the GCC default on the
+  Ubuntu 26.04 runners. Relax a bit-for-bit check only behind
+  `.test_long_double_extended()` or `.test_fused_multiply_add()`, which asks the
+  build (`tests/testthat/helper-platform.R`), with the measured gap in a comment.
+  Native code whose result needs a product rounded before it is added keeps that
+  rounding itself (`rounded_product()` in `src/selnorm/selnorm-mv.cc`) instead of
+  relying on the build. Seeded draws of the location block sampler and its
+  selection samplers (`RoBMA::LocationBlock`, `GatedCorrectedBlock`,
+  `ScreenedFinite`) match the locked references only on the reference build:
+  Windows x86-64 without fused multiply-adds, outside covr (even there a runner
+  drew another chain once; the test workflow prints the processor). Compare
+  what depends on those draws only where `.test_reference_build_draws(fit)`
+  holds; otherwise compute and draw the result, then skip just the comparison
+  with `.skip_reference_build_draws()`, naming the fit, after the test's other
+  expectations. This covers the `standard` profile, which CI runs on Linux and
+  macOS; run the visual gallery of the certification profile on the reference
+  build. A fit cache holds the draws of the build that made it, and its key does
+  not record the build: test a build against a cache it refitted. CI restores
+  the cache by runner OS and R version and refits what is missing or stale,
+  which holds only while a runner image keeps its compilers.
+- An expectation on a hand-built fixture that depends on the chain's
+  trajectory (which node a guard names, how many moves are accepted, whether
+  a chain reaches a state) must hold for at least 20 seeds, with and without
+  fused multiply-adds; start the chain in the state the expectation is about
+  instead of relying on the seed's path to it.
 - State numerical error explicitly with absolute, relative, log, or peak-scaled
   comparisons where scale matters. Do not rely on testthat edition-specific
   `expect_equal()` normalization for small probabilities or near-zero quantities.

@@ -7,7 +7,7 @@ This introduction maps the package at a high level and points to the more detail
 
 ## System Requirements
 
-The `RoBMA` R package requires JAGS 4.x (4.3.1 or newer; JAGS 5 is not supported) [@plummer2003jags].
+RoBMA requires JAGS 5.0.0 or later [@plummer2003jags] and rjags 5-5 or later.
 Install JAGS from <https://mcmc-jags.sourceforge.io/> before installing the R package.
 
 ```r
@@ -15,8 +15,18 @@ install.packages("RoBMA")
 ```
 
 **Note on backwards compatibility.**
+
+The 5.0 release is not backwards compatible with earlier versions of the package. 
+To reproduce the published analyses exactly, install JAGS 4.3.1 and `RoBMA` version 4.1.1 together with `BayesTools` version 0.4.0:
+
+```r
+remotes::install_version("BayesTools", version = "0.4.0")
+remotes::install_version("RoBMA",      version = "4.1.1")
+```
+
 The 4.0 release is not backwards compatible with earlier versions of the package.
-The *Manuscript Companions* section accompanies the methodological papers in which the `RoBMA` R package was originally developed and illustrated; the vignettes there have been updated to the 4.0 version of the package, and the numerical results differ from the published values because the underlying algorithms have changed.
+The *Manuscript Companions* section accompanies the methodological papers in which the `RoBMA` R package was originally developed and illustrated; 
+the vignettes there have been updated to the 4.0 version of the package, and the numerical results differ from the published values because the underlying algorithms have changed.
 To reproduce the published analyses exactly, install `RoBMA` version 3.6.1 together with `BayesTools` version 0.2.23:
 
 ```r
@@ -97,7 +107,7 @@ The second extends the ensemble to publication-bias models used in `RoBMA()`.
 | [*Adjusting for Publication Bias Tutorial*](`r article_url("v30-tutorial")`) | @bartos2020adjusting, JASP / R tutorial on `Lui2015`              |
 | [*Robust Bayesian Meta-Regression*](`r article_url("v31-robma-metaregression")`) | @bartos2023robust, RoBMA-reg on `Andrews2021`                     |
 | [*Multilevel Robust Bayesian Meta-Analysis*](`r article_url("v32-robma-multilevel")`) | @bartos2025robust, Multilevel RoBMA on `Johnides2025`             |
-| [*Multilevel Robust Bayesian Meta-Regression*](`r article_url("v33-robma-multilevel-metaregression")`) | Multilevel RoBMA-reg on `Kroupova2021`                            |
+| [*Multilevel Robust Bayesian Meta-Regression*](`r article_url("v33-robma-multilevel-metaregression")`) | Multilevel RoBMA-reg on `Havrankova2025`                          |
 | [*Informed Bayesian Meta-Analysis in Medicine*](`r article_url("v34-bma-norm-medicine")`) | @bartos2021bayesian, informed prior distributions for medical meta-analysis (continuous outcomes) |
 | [*Informed Bayesian Meta-Analysis with Binary Outcomes*](`r article_url("v35-bma-glmm-medicine")`) | @bartos2023empirical, informed prior distributions for medical meta-analysis (binary and time-to-event outcomes) |
 | [*Zplot Publication-Bias Diagnostics*](`r article_url("v36-zplot")`) | @bartos2025zcurve, zplot diagnostics on `Hoppen2025`              |

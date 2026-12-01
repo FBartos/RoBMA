@@ -1,7 +1,7 @@
 context("Coarse surrogates of cluster and factor selection blocks")
 source(testthat::test_path("common-functions.R"))
 
-# The corrected sampler (selection.sampler = "coarse_corrected") draws from the
+# The corrected sampler (selection.sampler = "slice.coarse") draws from the
 # exact full conditional through a surrogate: for a cluster or factor selection
 # block the exact numerator (Gaussian log density plus observed log weights)
 # minus the log normalizer of rule j = min(selection.coarse_max_rules, rules) of
@@ -113,6 +113,40 @@ test_that("the factor surrogate follows rule j of tensors, compacted columns and
                          .coarse_rule_order(forest, max_rules),
                          info = paste("nested forest, max_rules", max_rules))
   }
+})
+
+
+test_that("a named rule integrates that rule of the schedule whatever the rule count", {
+
+  # The location block's Newton fits name rule 1 (SelNormCoarseSettings::rule);
+  # a named rule bypasses the exact route of a rule count below three.
+  named <- function(block, rule, max_rules = 3L) {
+    .Call("RoBMA_selnorm_surrogate_probe", block[["kind"]], block[["x"]], block[["parameters"]],
+          c(.05, .05, .01, as.double(max_rules), as.double(rule)), FALSE, PACKAGE = "RoBMA")
+  }
+  cluster <- .coarse_cluster_block()
+  for (rule in 1:3) {
+    for (max_rules in c(1L, 3L, 5L)) {
+      probe <- named(cluster, rule, max_rules)
+      expect_identical(probe[["rule"]], rule)
+      expect_false(probe[["exact_fallback"]])
+      .expect_coarse_value(probe, cluster, .coarse_rule_order(cluster, rule),
+                           info = paste("cluster, rule", rule, "max_rules", max_rules))
+    }
+  }
+  # rule 3 named equals the sampler's rule 3, bit for bit
+  expect_identical(named(cluster, 3L)[["surrogate"]], .coarse_probe(cluster, 3L)[["surrogate"]])
+  # a one-node rule: the normalizer is the product of the row probabilities at
+  # the latent's mean
+  crude <- .coarse_cluster_block(rules = .coarse_rules(c(1, 2, 3, 7, 15, 31, 63, 127, 255, 511)))
+  .expect_coarse_value(named(crude, 1L), crude, 1L, info = "one-node rule")
+  # a named rule beyond the schedule is its last rule
+  short <- .coarse_cluster_block(rules = .coarse_rules(c(7, 15)))
+  expect_identical(named(short, 5L)[["rule"]], 2L)
+  .expect_coarse_value(named(short, 5L), short, 15L, info = "named rule beyond the schedule")
+  rank_two <- .coarse_factor_block()
+  .expect_coarse_value(named(rank_two, 1L, 1L), rank_two, .coarse_rule_order(rank_two, 1L),
+                       info = "factor, rule 1")
 })
 
 
@@ -306,16 +340,6 @@ test_that("the split validators refuse every invalid dynamic and control value a
 
   fixtures <- .native_selection_jags_fixtures()
   base     <- fixtures$base
-  compile <- function(specification, data) {
-
-    data   <- data[unique(c("y", specification$arguments))]
-    syntax <- paste0("model { y[1:2] ~ ", specification$distribution, "(",
-      paste(specification$arguments, collapse = ", "), ") }")
-    connection <- textConnection(syntax)
-    on.exit(close(connection), add = TRUE)
-    rjags::jags.model(connection, data = data, n.chains = 1L, n.adapt = 0L, quiet = TRUE)
-    invisible(TRUE)
-  }
   at_first <- function(value) function(x) { x[1L] <- value; x }
   at_second <- function(value) function(x) { x[2L] <- value; x }
   replace  <- function(value) function(x) value
@@ -336,7 +360,7 @@ test_that("the split validators refuse every invalid dynamic and control value a
     list("lower",    "not below upper",     "control", replace(c(1, -1e300))),
     list("upper",    "not above lower",     "control", replace(c(0, 0))),
     list("lower",    "ascending partition", "control", replace(c(-1e300, 0))),
-    list("bins",     "zero",                "control", at_first(0)),
+    list("bins",     "negative",            "control", at_first(-1)),
     list("bins",     "beyond the weights",  "control", at_second(3)),
     list("bins",     "fractional",          "control", at_first(1.5)),
     list("sign",     "not plus or minus one", "control", at_first(2)),
@@ -361,17 +385,17 @@ test_that("the split validators refuse every invalid dynamic and control value a
   for (name in c("cluster", "factor")) {
     specification <- fixtures$cases[[name]]
     data <- utils::modifyList(base, specification$extra)
-    expect_true(isTRUE(compile(specification, data)), info = paste(name, "baseline"))
+    expect_true(isTRUE(.compile_selection_jags_fixture(specification, data)), info = paste(name, "baseline"))
     checked <- character()
     for (row in table) {
       field <- if (row[[1L]] == "loading" && name == "factor") "factor_loading" else row[[1L]]
       if (!field %in% specification$arguments) next
       changed <- data
       changed[[field]] <- row[[4L]](changed[[field]])
-      error <- tryCatch(compile(specification, changed), error = identity)
+      error <- tryCatch(.compile_selection_jags_fixture(specification, changed), error = identity)
       info  <- paste(name, row[[1L]], row[[2L]], row[[3L]])
       expect_s3_class(error, "error")
-      expect_match(conditionMessage(error), "Invalid parent values", fixed = TRUE, info = info)
+      expect_match(conditionMessage(error), "Node inconsistent with parents", fixed = TRUE, info = info)
       checked <- c(checked, paste(row[[3L]], field))
     }
     # every validated dynamic parameter and every control parameter is covered
@@ -386,7 +410,7 @@ test_that("the split validators refuse every invalid dynamic and control value a
 
 
 # Fits of one cluster, one factor and one best-weight specification (Assink et
-# al. subsets) under selection.sampler = "coarse_corrected". Studies 1, 2 and 4
+# al. subsets) under selection.sampler = "slice.coarse". Studies 1, 2 and 4
 # give two rank-one blocks and a singleton, studies 12, 4 and 5 one rank-two
 # block and two singletons; the best-weight rule has no product rung.
 .coarse_blocks_tiny_fit <- function(case) {
@@ -431,9 +455,14 @@ test_that("cluster and factor blocks give their nodes the corrected sampler", {
   skip_if_not_installed("metafor")
 
   coarse   <- "RoBMA::CoarseCorrectedSlice"
-  previous <- RoBMA::RoBMA.options()[c("selection.sampler")]
+  previous <- RoBMA::RoBMA.options()[c("selection.sampler", "selection.coarse_min_acceptance",
+                                       "sampler.blocks", "sampler.gates")]
   on.exit(do.call(RoBMA::RoBMA.options, previous), add = TRUE)
-  RoBMA::RoBMA.options(selection.sampler = "coarse_corrected")
+  # without the BayesTools sampler declarations, so that the global nodes show
+  # the corrected sampler; the defaults are checked at the end. The counters
+  # below count the corrected kernel, so the fallback is off.
+  RoBMA::RoBMA.options(selection.sampler = "slice.coarse", selection.coarse_min_acceptance = 0,
+                       sampler.blocks = FALSE, sampler.gates = FALSE)
 
   for (case in c("cluster", "factor")) {
     RoBMA::selection_sampler_info(clear = TRUE)
@@ -474,6 +503,26 @@ test_that("cluster and factor blocks give their nodes the corrected sampler", {
   expect_true(any(c("rank_one", "factor") %in% best[["methods"]]))
   expect_true(all(best[["samplers"]][["Sampler"]] == "base::RealSlicer"))
   expect_identical(RoBMA::selection_sampler_info()[["proposed"]], 0)
+
+  # with the default declarations the global nodes (effect, allocation SD and
+  # weights, weight function) form the declared block, which the corrected block
+  # sampler takes (it has selection children); the random-effect coordinates of
+  # the rank-one blocks stay with the scalar corrected sampler and the
+  # singleton's keeps the stock sampler
+  RoBMA::RoBMA.options(sampler.blocks = TRUE, sampler.gates = TRUE)
+  RoBMA::selection_sampler_info(clear = TRUE)
+  declared <- .coarse_blocks_tiny_fit("cluster")
+  samplers <- declared[["samplers"]]
+  blocks   <- attr(declared[["fit"]][["fit"]], "sampler_declarations", exact = TRUE)[["blocks"]]
+  is_z     <- grepl("_Zx[", samplers[["Node"]], fixed = TRUE)
+  expect_identical(unique(blocks[["prior"]]), c("mu_intercept",
+    "mu__xRE_ALLOCx_heterogeneity__allocation_sd", "mu__xRE_ALLOCx_heterogeneity__weight", "omega"))
+  expect_identical(nrow(blocks), 5L)
+  expect_true(all(samplers[["Sampler"]][!is_z] == "RoBMA::CoarseCorrectedBlock"))
+  expect_identical(sum(samplers[["Sampler"]] == "RoBMA::CoarseCorrectedBlock"), nrow(blocks))
+  expect_identical(sum(samplers[["Sampler"]][is_z] == coarse), sum(declared[["methods"]] == "rank_one"))
+  expect_true(all(samplers[["Sampler"]][is_z & samplers[["Sampler"]] != coarse] == "base::RealSlicer"))
+  expect_gt(RoBMA::selection_sampler_info()[["proposed"]], 0)
 })
 
 
@@ -500,7 +549,10 @@ test_that("cluster and factor blocks give their nodes the corrected sampler", {
     } else {
       loadNamespace("RoBMA", lib.loc = dirname(namespace_path))
     }
-    RoBMA::RoBMA.options(selection.sampler = "coarse_corrected")
+    # the corrected sampler on every eligible node, as without declarations,
+    # with its kernel throughout (fallback off)
+    RoBMA::RoBMA.options(selection.sampler = "slice.coarse", selection.coarse_min_acceptance = 0,
+                         sampler.blocks = FALSE, sampler.gates = FALSE)
     RoBMA::selection_sampler_info(clear = TRUE)
     # Five studies of the assink2016 data: four rank-one clusters and one
     # two-factor block, so both selection nodes are evaluated.
@@ -585,7 +637,8 @@ test_that("blocks without a coarse rule leave their nodes the stock sampler", {
   expect_identical(cluster_assigned(), coarse)
   # a vector rule that is a node (a mixture of weight rules composes it from the bias
   # indicator, here product in every state or best in one) is a dynamic parameter:
-  # the block takes part, the discrete indicator keeps its sampler
+  # the block takes part, and the discrete indicator, whose children include it,
+  # takes the screened indicator sampler
   mixture_assigned <- function(rule) {
 
     .coarse_hand_model("cluster", 4L, 1L, .coarse_rules(c(7, 15, 31, 63, 127)),
@@ -594,8 +647,8 @@ test_that("blocks without a coarse rule leave their nodes the stock sampler", {
         "\n  ind ~ dcat(c(.5, .5))\n  vr <- ", rule),
       vector_rule = "vr", inits = list(mu = .1, ind = 1))$samplers
   }
-  expect_setequal(mixture_assigned("0 * equals(ind, 1) + 0 * equals(ind, 2)"), c(coarse, "base::Finite"))
-  expect_setequal(mixture_assigned("ind - 1"), c(coarse, "base::Finite"))
+  expect_setequal(mixture_assigned("0 * equals(ind, 1) + 0 * equals(ind, 2)"), c(coarse, "RoBMA::ScreenedFinite"))
+  expect_setequal(mixture_assigned("ind - 1"), c(coarse, "RoBMA::ScreenedFinite"))
   # a kernel mode fixed at the normal kernel, and a best-weight vector rule, have no rung
   expect_identical(cluster_assigned(mode = 0), stock)
   expect_identical(cluster_assigned(vector_rule = 1), stock)
@@ -616,4 +669,41 @@ test_that("blocks without a coarse rule leave their nodes the stock sampler", {
   }
   expect_identical(factor_assigned(6L), coarse)
   expect_identical(factor_assigned(7L), stock)
+})
+
+
+# BayesTools::JAGS_fit() declares nodes to the samplers of the BayesTools JAGS
+# module by marker children ('dbt_block', 'dbt_gate'); the scalar corrected
+# factory leaves such nodes alone, whatever the order in which the factories
+# run, and a declared block with a selection child goes to the corrected block
+# sampler (test-00-selection-corrected-block.R).
+test_that("nodes with a BayesTools sampler declaration keep out of the corrected sampler", {
+
+  skip_if_not_installed("rjags")
+  BayesTools::BayesTools_load_JAGS_module(quiet = TRUE)
+  coarse   <- "RoBMA::CoarseCorrectedSlice"
+  location <- "  mu ~ dt(0, 1, 4)\n  nu ~ dt(0, 1, 4)\n  for (j in 1:4) { means[j] <- mu + nu }"
+  assigned <- function(markers = character()) {
+
+    marker_names <- sprintf("marker_%d", seq_along(markers))
+    hand <- .coarse_hand_model("cluster", 4L, 1L, .coarse_rules(c(7, 15, 31, 63, 127)),
+      data = c(list(residual_sd = rep(.5, 4), loading = rep(.7, 4)),
+               stats::setNames(as.list(rep(0, length(markers))), marker_names)),
+      definitions = paste(c(location, sprintf("  %s ~ %s", marker_names, markers)), collapse = "\n"),
+      inits = list(mu = .1, nu = -.1))
+    samplers <- rjags::list.samplers(hand$model)
+    unlist(lapply(seq_along(samplers), function(i) {
+      stats::setNames(rep(names(samplers)[i], length(samplers[[i]])), samplers[[i]])
+    }))[c("mu", "nu")]
+  }
+  # without a declaration both nodes of the cluster block are corrected
+  expect_identical(unname(assigned()), c(coarse, coarse))
+  # a block of both nodes goes to the corrected block sampler
+  expect_identical(unname(assigned(c("dbt_block(mu, 1)", "dbt_block(nu, 1)"))),
+                   rep("RoBMA::CoarseCorrectedBlock", 2L))
+  # a block of one is declined by BayesTools: its node keeps the stock sampler,
+  # the undeclared node stays corrected
+  expect_identical(unname(assigned("dbt_block(mu, 1)")), c("base::RealSlicer", coarse))
+  # a gated node goes to the gated sampler
+  expect_identical(unname(assigned("dbt_gate(nu, 1)")), c(coarse, "BayesTools::GatedSlice"))
 })

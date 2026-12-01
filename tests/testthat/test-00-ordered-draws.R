@@ -25,7 +25,7 @@ context("Ordered fitted-source draw exports")
     coda::mcmc(draw_values, start = 11, thin = 2)
   })
   fit <- structure(list(mcmc = coda::mcmc.list(chains), sample = 12L),
-    class = c("runjags", "BayesTools_fit", "list"))
+    class = "BayesTools_fit")
   # Promote this declared compiler recipe to the fitted owner, as the current
   # source-complete test builders do; no primitive declaration is reconstructed.
   design <- compiled[["formula_design"]]
@@ -108,13 +108,15 @@ test_that("point totals materialize every slice and fixed allocations add no sha
   expect_identical(dim(rvars[["mu_g"]]), 2L)
   expect_identical(as.numeric(posterior::as_draws_matrix(rvars)[, totals]), rep(2.5, 72))
 
+  coordinates <- BayesTools::parameter_coordinates(object$fit)
+  public_parameters <- with(coordinates, coordinate_name[!internal & monitor_status %in% c("sampled", "structural")])
   public_calls <- 0L
   empty <- coda::mcmc.list(lapply(seq_len(2), function(i) {
     coda::mcmc(matrix(numeric(), 12L, 0L), start = 11, thin = 2)
   }))
   local_mocked_bindings(JAGS_materialize_draws = function(fit, parameters = NULL,
       include_internal = FALSE) {
-    expect_null(parameters)
+    expect_identical(parameters, public_parameters)
     expect_false(include_internal)
     public_calls <<- public_calls + 1L
     empty

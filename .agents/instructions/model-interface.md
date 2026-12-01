@@ -6,6 +6,15 @@ parameter metadata, summaries, selectors, and public result interfaces.
 See [maintainer decisions](decision-rationale.md) for the reasons behind the
 Cook's distance, posterior VIF, and pooled-heterogeneity conventions below.
 
+RoBMA fits and extends through `BayesTools::JAGS_fit()` and
+`BayesTools::JAGS_extend()` using the JAGS 5 backend. The `brma` object's
+`fit` component holds a `BayesTools_fit`. Use its coda methods for draws,
+preserving within-chain timing and chain-major row order. BayesTools owns
+the chain states, model reconstruction, adaptation and worker lifecycle.
+RoBMA forwards the JASP progress flag and subgroup label to BayesTools.
+Progress ticks within a sampling run share its adaptation and its selection
+sampler report, including when chains run on parallel workers.
+
 ## Formula ownership
 
 Cook's distance uses the unscaled squared posterior Mahalanobis distance,
@@ -30,6 +39,12 @@ declared inclusion indicators. COVRATIO retains ordered fitted totals and one
 independent basis per metadata-declared Dirichlet allocation source, deduplicating
 shared aliases; DFBETAS keeps the individual share coordinates. Every COVRATIO
 return carries its result class, including successful results without notes.
+Influence diagnostics retain a common posterior population and its aligned
+PSIS weights. Bulk random-effect DFBETAS omits an allocation variance share
+that has undefined draws and reports its defined count and event (positive
+block variance for a within-block share, or an active component for a gated
+between-block share). Explicit DFBETAS and
+COVRATIO requests for that share require every draw to define it.
 
 Named alternative-list intercepts supply the complete prior, while ordinary
 term alternative/null entries remain separate components. Reject named null-list
@@ -48,6 +63,20 @@ alternative term's declared contrast before formula binding. Explicit global
 and named null priors, NULL/FALSE term omissions, omitted alternatives,
 continuous defaults, and intercept policy retain their existing semantics.
 The formula compiler owns all dimensions, levels, and bound design metadata.
+
+Regularization groups in moderator or scale prior lists are bound by
+BayesTools. Preserve its member priors when assembling per-term null and
+alternative mixtures and when rebuilding a design. A learned scale and a
+finite horseshoe slab are shared by the named group, including across
+mixture alternatives. Rescaling multiplies each member coefficient once.
+Factor main effects use the model's default contrast unless a group declares
+its own. Interactions retain their factors' fitted codings. An explicit
+contrast on a group supplying only an interaction must agree with each
+constituent that uses contrasts. Derive the
+factor null and displayed effects from the bound alternative's geometry.
+Mean-difference and orthonormal factors regularize centered
+contrast coordinates in the fitted basis at the declared scale. Factor
+terms keep one inclusion gate independently of their number of coefficients.
 
 Ordered term containers pass through when they are the sole retained component.
 Their mixture/inclusion declaration belongs on total; combining a container with
@@ -143,9 +172,16 @@ keyed by `canonical_name`. Resolve public selectors through the catalog and
 obtain draws through `parameter_draws()`.
 RoBMA-owned selections must match a fresh public catalog resolution by the
 current canonical name, namespace and component: wrapper fields and their order,
-schema/map versions, outer quantity identity and the complete quantity row.
+schema/map versions, predictor scale, outer quantity identity and the complete quantity row.
 Only row names are normalized. BayesTools-owned rows remain delegated; matching
 metadata does not establish a physical fit's origin.
+
+Resolve random-effect quantities on the requested predictor scale before
+reading their source, prior, support, or draws. In a region hypothesis the
+prior and posterior draws must use the same scale. A fitted-scale selection
+can have exactly the same quantity row as its original-scale counterpart
+while returning a different SD or correlation. The BayesTools selection
+records which catalog supplied it.
 
 Ordered `as_draws()` exports consume `JAGS_ordered_parameter_spec()` source
 coordinates and sampled-parameter labels. Read only declared sampled or
@@ -217,6 +253,26 @@ including `tau_total`, `tau2_total`, `tau_common`, `tau2_common`,
 only a sole `intercept` argument and omits an owner only when resolution stays
 unique. Keep other arguments explicit, for example
 `study: rho(group[sensitivity],group[specificity])`.
+
+For mean-variance allocations among random intercept and slope coefficients,
+default tables and draws show the fitted-basis variance shares `tau2_prop(j)`,
+defined exactly where the common block variance is positive. Keep undefined
+draws aligned in exports, and use the recorded `positive_block_variance`
+declaration for summaries and defined-sample notes. Explicit variance and
+SD multiplier selectors remain unconditional. For level-specific SDs (HAR,
+HCS and independent factor cells in US/DIAG blocks), compact tables and
+draws show variance multipliers; detailed tables show SD then variance
+multipliers. Both displays accept explicit share and multiplier selections.
+Pull standard export membership from `random_effects_standard_quantities()`
+and detailed defaults from `random_allocation_standard_quantity()` on the
+compiled allocation and term. Prior-only replay uses the same classifier
+and share evaluator as the fitted catalog.
+
+For a total-variance allocation among SD components, detailed tables report
+the local SD multiplier `tau_mult(j) = sqrt(w[j])` and realized variance
+share `tau2_prop(j)`. A closed parent gate leaves the multiplier defined and
+makes the share undefined. Use this row family for both fitted and prior-only
+tables, including row-specific SD sources.
 
 A bare random formula or unnamed one-entry list omits a redundant component
 prefix; a named one-entry list retains its name. Lists with multiple entries

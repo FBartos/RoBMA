@@ -1,23 +1,23 @@
 
 Effect
                 Hypothesis  Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
-Spike(0)        Null              0.500       0.596        1.472                5.194
-Normal(0, 0.71) Alternative       0.500       0.404        0.679                5.194
+Spike(0)        Null              0.500       0.603        1.519                1.668
+Normal(0, 0.71) Alternative       0.500       0.397        0.658                1.668
 
 Heterogeneity
                         Hypothesis  Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
-Spike(0)                Null              0.500       0.854        5.842                2.074
-Normal(0, 0.35)[0, Inf] Alternative       0.500       0.146        0.171                2.074
+Spike(0)                Null              0.500       0.855        5.908                2.041
+Normal(0, 0.35)[0, Inf] Alternative       0.500       0.145        0.169                2.041
 
 Publication Bias
                                 Hypothesis  Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
-None                            Null              0.500       0.071        0.077                5.201
-omega[two-sided: .05]           Alternative       0.042       0.010        0.228                5.309
-omega[two-sided: .05, .1]       Alternative       0.042       0.046        1.097                4.518
-omega[one-sided: .05]           Alternative       0.042       0.064        1.573                3.710
-omega[one-sided: .025, .05]     Alternative       0.042       0.092        2.319                3.553
-omega[one-sided: .05, .5]       Alternative       0.042       0.031        0.740                4.633
-omega[one-sided: .025, .05, .5] Alternative       0.042       0.043        1.032                4.401
-PET                             Alternative       0.125       0.331        3.457                4.040
-PEESE                           Alternative       0.125       0.313        3.188                3.742
+None                            Null              0.500       0.069        0.074                2.102
+omega[two-sided: .05]           Alternative       0.042       0.010        0.232                4.755
+omega[two-sided: .05, .1]       Alternative       0.042       0.043        1.025                2.611
+omega[one-sided: .05]           Alternative       0.042       0.062        1.533                2.635
+omega[one-sided: .025, .05]     Alternative       0.042       0.095        2.408                2.446
+omega[one-sided: .05, .5]       Alternative       0.042       0.031        0.742                3.304
+omega[one-sided: .025, .05, .5] Alternative       0.042       0.043        1.042                3.441
+PET                             Alternative       0.125       0.334        3.517                2.020
+PEESE                           Alternative       0.125       0.312        3.181                2.207
 

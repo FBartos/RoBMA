@@ -37,8 +37,8 @@
     samples <- cbind(samples, c(-.1, .2) + index / 20)
     colnames(samples)[ncol(samples)] <- latent[[index]]
   }
-  fit <- coda::mcmc.list(coda::mcmc(samples))
-  class(fit) <- c("BayesTools_fit", class(fit))
+  fit <- list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = nrow(samples))
+  class(fit) <- "BayesTools_fit"
   attr(fit, "formula_design") <- object$formula_design
   attr(fit, "prior_list") <- c(design$prior_list, .create_fit_priors(object$data, object$priors))
   fit <- BayesTools:::.bt_attach_parameter_map(fit)
@@ -85,6 +85,16 @@
     diagnostic = .selection_normalizer_grid_diagnostics(context$normalizer_grid))
 }
 
+
+test_that("normalizer grids are prepared only for eligible correlated blocks", {
+
+  context <- .normalizer_grid_test_fixture()$context
+  queries <- seq(-1, 1, length.out = 20)
+  context$data$outcome$bias_exempt <- rep(c(TRUE, FALSE), 3)
+  expect_null(.selection_normalizer_grid(context, queries, 1L))
+  context$data$outcome$bias_exempt[1:2] <- FALSE
+  expect_true(is.environment(.selection_normalizer_grid(context, queries, 1L)))
+})
 
 test_that("oversize normalizer grids decline before integer products overflow", {
 

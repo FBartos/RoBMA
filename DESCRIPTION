@@ -1,6 +1,6 @@
 Package: RoBMA
 Title: Robust Bayesian Meta-Analyses
-Version: 4.1.1
+Version: 5.0.0
 Maintainer: František Bartoš <f.bartos96@gmail.com>
 Authors@R: c( 
     person("František", "Bartoš",     role = c("aut", "cre"),
@@ -23,7 +23,8 @@ Description: A framework for Bayesian meta-analysis, including model estimation,
       based on their predictive performance, weight inference by posterior model probabilities, 
       and test model components using Bayes factors (e.g., effect vs. no effect; 
       Bartoš et al., 2022, <doi:10.1002/jrsm.1594>; Maier, Bartoš & Wagenmakers, 2022,
-      <doi:10.1037/met0000405>; Bartoš et al., 2025, <doi:10.1037/met0000737>).
+      <doi:10.1037/met0000405>; Bartoš et al., 2025, <doi:10.1037/met0000737>; 
+      Bartoš et al., 2026, <doi:10.3758/s13428-026-03023-y>).
       Users can specify flexible prior distributions for effect sizes, heterogeneity,
       publication bias (including selection models and PET-PEESE), and moderators.
 URL: https://fbartos.github.io/RoBMA/
@@ -33,24 +34,24 @@ Encoding: UTF-8
 LazyData: true
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.3
-SystemRequirements: JAGS (>= 4.3.1, < 5.0.0) (https://mcmc-jags.sourceforge.io/)
+SystemRequirements: JAGS (>= 5.0.0) (https://mcmc-jags.sourceforge.io/)
 NeedsCompilation: yes
 Depends:
     R (>= 4.3.0)
 Imports:
-    BayesTools (>= 0.4.0),
+    BayesTools (>= 0.5.0),
     bridgesampling,
     loo (>= 2.10.0),
     MASS,
     Matrix (>= 1.6-2),
     parallel,
     ps,
-    runjags,
-    rjags,
+    rjags (>= 5-5),
     statmod,
     stats,
+    utils,
     graphics,
-    mvtnorm,
+    grDevices,
     scales,
     Rdpack,
     rlang,
@@ -61,7 +62,6 @@ Suggests:
     posterior,
     weightr,
     lme4,
-    fixest,
     metaBMA,
     emmeans,
     metadat,
@@ -74,9 +74,10 @@ Suggests:
     rmarkdown,
     covr,
     pkgload,
-    processx
-LinkingTo:
-    Matrix (>= 1.6-2),
+    processx,
     mvtnorm
+LinkingTo:
+    BayesTools,
+    Matrix (>= 1.6-2)
 RdMacros: Rdpack
 VignetteBuilder: knitr
