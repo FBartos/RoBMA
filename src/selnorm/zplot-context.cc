@@ -1255,7 +1255,9 @@ const Evaluation *ZplotContextController::evaluate(int outer_order, int inner_or
   stop_if_not(out.mass > 0, "out$mass > 0");
   stop_if_not(std::isfinite(out.compression_error), "is.finite(out$compression_error)");
   NormalizerRecord record = cdf_record(out, table->rows);
-  normalizers_[std::make_tuple(outer_order, inner_order, cdf_enabled_)] = record;
+  // Keep a stored mass-only A, as R does: log-product routes can round the
+  // collected A differently, and every inner rule must see one denominator.
+  normalizers_.emplace(std::make_tuple(outer_order, inner_order, cdf_enabled_), record);
   if (own_normalizer) {
     denominator = record;
     log_D = record.log_A;
