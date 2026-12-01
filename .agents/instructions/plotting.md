@@ -326,8 +326,12 @@ which lane's kernel body ran. The test and timing cap
 star lanes only: a star call reads `star_lane()` once and passes that lane to
 every star kernel it reaches (normalizer batches, emission, planner runs, grid
 groups, Gaussian ordinates), so one build reproduces each lane of the double
-path, while every other kernel (the older tail helpers of the likelihood and
-of the original path a star call may fall back to) keeps the CPU's dispatch.
+path, while every other kernel (the older tail helpers of the likelihood, of
+the selection-adjusted z-curve density and of the original path a star call
+may fall back to) keeps the CPU's dispatch. A capped `zplot()` therefore
+matches a CPU without those lanes in its star calls, not in the last bits of
+the curve where those helpers enter it (at most 6e-17 of peak on the Assink
+fits at cap 2).
 `test-00-zplot-star-lean.R` pins both paths, the row routes (`lean_rows`), the
 lanes and a plain-R finite-rule oracle.
 
