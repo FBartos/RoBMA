@@ -30,6 +30,10 @@
 
 namespace selnorm_star_lanes {
 
+// 1/sqrt(2) rounded to double: the value of M_SQRT1_2, which strict ISO C++
+// headers need not define.
+constexpr double inverse_sqrt_two = 0x1.6a09e667f3bcdp-1;
+
 // One value at a time, in portable arithmetic.
 struct Scalar {
   typedef double Value;
@@ -110,7 +114,7 @@ struct Scalar {
   }
   // Q(x) where the CDF table does not apply: the library erfc in this lane.
   static SELNORM_TAIL_INLINE Value ordinary_tail(Value oriented) {
-    return 0.5 * std::erfc(oriented * M_SQRT1_2);
+    return 0.5 * std::erfc(oriented * inverse_sqrt_two);
   }
   // Q(x) of the telescoped step normalizers (selnorm_tail::upper_tail_affine).
   static SELNORM_TAIL_INLINE Value upper_tail(Value score) {
