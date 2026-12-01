@@ -968,6 +968,28 @@ void star_lean_fragment_start(StarLeanFragment &fragment, int k, bool early)
   fragment.pending.assign(early ? k : 0, 0);
 }
 
+// Room for every component a call can store per row: N per collecting
+// context for a single group or an absorbed singleton, n * N otherwise (early
+// omission stores fewer), so the row buffers are allocated once.
+void star_lean_reserve(const StarLeanSetup &setup, int contexts, const double *context_log_weights,
+    StarLeanFragment &rows)
+{
+  std::size_t collecting = 0;
+  for (int context = 0; context < contexts; ++context) {
+    if (context_log_weights[context] != -std::numeric_limits<double>::infinity()) ++collecting;
+  }
+  if (collecting == 0) return;
+  const std::size_t n = static_cast<std::size_t>(setup.order);
+  for (const EnvelopeGroupGeometry &group : setup.geometry) {
+    const std::size_t bound = collecting * (setup.groups == 1 || group.singleton_child ? n : n * n);
+    for (const int row : group.row_index) {
+      rows.means[row].reserve(bound);
+      rows.coefficient[row].reserve(bound);
+      if (setup.early) rows.gap[row].reserve(bound);
+    }
+  }
+}
+
 int star_lean_rules(const StarLeanSetup &setup, const double *means, int contexts,
     const double *omega, const SelNormKernelData &selection, const double *nodes,
     const double *log_normalizers, const double *context_log_weights, int threads,
@@ -986,6 +1008,7 @@ int star_lean_rules(const StarLeanSetup &setup, const double *means, int context
   };
   const int workers = threads > 1 && contexts > 1 ? std::min(threads, contexts) : 1;
   if (workers == 1) {
+    star_lean_reserve(setup, contexts, context_log_weights, rows);
     StarLeanScratch scratch;
     for (int context = 0; context < contexts; ++context) {
       const int status = star_lean_context(setup, means, contexts, context, omega, selection,
