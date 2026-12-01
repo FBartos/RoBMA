@@ -347,6 +347,9 @@ test_that("a rejected original-scale density reports its diagnostics in display 
       1e-12 * max(original[["samples"]]), label = case)
     expect_lt(max(abs(original[["xlim"]] - scale * fitted[["xlim"]])), 1e-12, label = case)
     expect_identical(original[["support"]], scale * fitted[["support"]])
+    expect_gt(length(original[["density"]][["x"]]), 0L)
+    expect_identical(lengths(original[["density"]][c("x", "y")]),
+      lengths(fitted[["iwmde"]][c("x", "y")]))
     expect_lt(max(abs(original[["density"]][["x"]] - scale * fitted[["iwmde"]][["x"]])), 1e-12,
       label = case)
     expect_lt(max(abs(original[["density"]][["y"]] - fitted[["iwmde"]][["y"]] / scale)),

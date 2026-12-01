@@ -1,11 +1,11 @@
 ## development version
 ### Fixes
-- `print_prior()` of a random-effect SD in a mean-variance allocation names its scale `sigma_common`, as the random-effect specification does
-- `print_prior()` shows the derivation of the common SD of a nested mean-variance allocation and of a gate-only SD on the fitted scale
-- `print_prior()`, `plot_prior()` and `plot(prior = TRUE)` show the original-scale prior of an allocated random-effect SD that is a constant multiple of its fitted SD, such as the slope of a predictor entering its block only linearly, and of its variance (refit models saved with earlier versions)
-- qCMDE/IWMDE densities and point hypotheses support these original-scale SDs when they support the fitted SD
-- qCMDE/IWMDE densities of a component SD in a nested allocation of two random-effect blocks no longer fail
-- a rejected qCMDE/IWMDE density plot reports its diagnostics in the displayed units
+- `print_prior()` names the scale of a mean-variance allocation `sigma_common` in the priors of single random-effect quantities
+- `print_prior()` prints the derivation of the common SD of a nested allocation and of gate-only SDs
+- original-scale priors of allocated random-effect SDs and variances that rescale their fitted SD in `print_prior()`, `plot_prior()`, `plot(prior = TRUE)` and point hypotheses (refit saved models)
+- qCMDE/IWMDE densities of these original-scale SDs
+- qCMDE/IWMDE densities and point hypotheses in nested allocations of two random-effect blocks
+- rejected qCMDE/IWMDE density plots report their diagnostics in the displayed units
 
 ## version 5.0.0
 ### Breaking changes

@@ -203,15 +203,16 @@ review_random_mean_dependency_replay <- function(factor = FALSE, dependent = TRU
 # An 'only_priors' object replayed with 'n' draws of its declared priors as
 # its posterior: inclusion indicators drawn from their probabilities, the
 # auxiliary gamma coordinates of the Dirichlet weights and the allocated SD
-# nodes the draws imply.
+# nodes the draws imply. One random stream, seeded once, supplies the priors,
+# the indicators and the gamma totals.
 review_prior_replay <- function(object, n = 200L, seed = 1L) {
 
   setup  <- review_compile_object(object)
   priors <- list()
   for (compiled in setup[["compiled"]]) priors <- c(priors, compiled[["prior_list"]])
-  samples <- BayesTools:::.generate_prior_sample_matrix(priors, n, seed = seed)
-  added   <- unique(unlist(lapply(setup[["compiled"]], `[[`, "add_parameters")))
   withr::local_seed(seed)
+  samples <- BayesTools:::.generate_prior_sample_matrix(priors, n)
+  added   <- unique(unlist(lapply(setup[["compiled"]], `[[`, "add_parameters")))
   for (indicator in grep("_indicator$", added, value = TRUE)) {
     probability <- samples[, sub("_indicator$", "_prob", indicator)]
     samples <- cbind(samples, matrix(stats::rbinom(n, 1L, probability), ncol = 1L,

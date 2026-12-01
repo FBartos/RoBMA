@@ -127,10 +127,12 @@ stop. A quantity without a prior density stops with the classes
 original predictor scale of these laws. On the original scale, an allocated
 SD that is a constant multiple \code{c} of its fitted SD follows its fitted
 law rescaled by \code{c}, and its variance by \code{c^2} (the slope of a
-predictor that enters the block only linearly has \code{c = 1 / sd(x)});
-other SDs of a predictor-scaled block (slopes in interaction blocks, the
-intercept unless the predictor mean is exactly zero) have no original-scale
-prior.
+predictor that enters the block only linearly has \code{c = 1 / sd(x)}, an
+interaction column \code{x:z} has \code{c = 1 / (sd(x) * sd(z))}). An SD
+whose original-scale value combines several fitted SDs has no
+original-scale prior, such as the main-effect slope of a predictor that
+also enters an interaction in the block, and the intercept unless the
+predictor mean is exactly zero.
 Objects created with
 \code{only_priors = TRUE} have no fitted random-effect quantities; print
 their random-effect priors with

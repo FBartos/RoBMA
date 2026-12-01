@@ -366,8 +366,8 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
 
   dat <- data.frame(yi = rep(0, 12), study = rep(1:4, each = 3), other = rep(1:3, 4),
     x = rep(c(2, 4, 6), 4))
-  replay <- function(constructor, random, n = 200L, ...) review_prior_replay(constructor(
-    yi = yi, V = diag(.04, 12), mods = ~ x, random = random, data = dat,
+  replay <- function(constructor, random, n = 200L, vi = .04, ...) review_prior_replay(constructor(
+    yi = yi, V = diag(vi, 12), mods = ~ x, random = random, data = dat,
     measure = "GEN", prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE, ...
   ), n = n)
   law <- function(object, parameter, standardized) {
@@ -439,9 +439,26 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
     expect_lt(max(abs(c(0, atoms[["original"]][["mass"]] - atoms[["fitted"]][["mass"]]))), 1e-12,
       label = label)
   }
+  # the mass of a plotted curve between 'lower' and 'upper' (trapezoid rule)
+  curve_mass <- function(curve, lower, upper) {
+    x <- c(lower, curve[["x"]][curve[["x"]] > lower & curve[["x"]] < upper], upper)
+    y <- stats::approx(curve[["x"]], curve[["y"]], xout = x, rule = 2L)[["y"]]
+    sum(diff(x) * (utils::head(y, -1L) + utils::tail(y, -1L)) / 2)
+  }
+  # the status of every qCMDE/IWMDE density estimate run since the last reset
+  estimates <- character()
+  estimate  <- .iwmde_estimate_density
+  testthat::local_mocked_bindings(.iwmde_estimate_density = function(...) {
+    out <- estimate(...)
+    estimates <<- c(estimates, out[["diagnostics"]][["density"]][["status"]])
+    out
+  }, .package = "RoBMA")
 
-  # a gated chain: the inclusion gate of the root times the mean-variance share
-  object <- replay(BMA.mv, ~ diag(1 + x | study), n = 600L)
+  # a gated chain: the inclusion gate of the root times the mean-variance
+  # share. The qCMDE plot below needs 2000 draws; V = 100 I makes the
+  # likelihood nearly flat, so the replayed prior draws are close to posterior
+  # draws and the estimate passes its diagnostics with a wide margin.
+  object <- replay(BMA.mv, ~ diag(1 + x | study), n = 2000L, vi = 100)
   scale  <- key_scale(object, "tau(x)")
   expect_lt(abs(scale - 1 / stats::sd(dat[["x"]])), 1e-14)
   printed <- capture.output(print_prior(object, "tau(x)", standardized_coefficients = FALSE))
@@ -468,14 +485,23 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
   expect_identical(target[["parameter_spec"]][names(fitted[["parameter_spec"]])],
     fitted[["parameter_spec"]])
   expect_identical(target[["display_transform"]], list(type = "affine", offset = 0, scale = scale))
-  # the qCMDE plot: the fitted curve in other units and the same point mass
-  # of the gate at zero
+  # the qCMDE plot of the replay as a fitted object (an 'only_priors' object
+  # plots its prior): the estimator runs on both scales, the curve is the
+  # fitted one in other units, and the one point mass, at zero, is the share
+  # of draws with the gate off
+  class(object) <- setdiff(class(object), "only_priors.brma")
+  estimates <- character()
   plots <- plotted(object, "tau(x)", scale, 1.5, density_method = "qCMDE",
-    density_control = list(samples = 200L))
+    density_control = list(samples = 600L))
+  expect_identical(estimates, c("ok", "ok"))
   expect_mapped_plot(plots, scale, "gated qCMDE")
+  gates <- unlist(lapply(object[["formula_design"]][["mu"]][["random_allocations"]],
+    function(allocation) vapply(allocation[["inclusion"]], `[[`, character(1), "indicator_name")))
+  expect_length(gates, 1L)
+  gate_off <- mean(as.matrix(object[["fit"]][["mcmc"]])[, gates] == 0)
+  expect_identical(nrow(plots[["original"]][["atoms"]]), 1L)
   expect_identical(plots[["original"]][["atoms"]][["x"]], 0)
-  expect_true(plots[["original"]][["atoms"]][["mass"]] > 0 &&
-    plots[["original"]][["atoms"]][["mass"]] < 1)
+  expect_lt(abs(plots[["original"]][["atoms"]][["mass"]] - gate_off), 1e-12)
 
   # a gate-only allocation of a slope block: the scale prior times its gate,
   # which the key does not declare allocation-derived
@@ -517,11 +543,14 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
   expect_lt(max(abs(curve[["y"]][interior] - expected)), 1e-8 * max(expected))
   atoms <- plots[["original"]][["atoms"]]
   atoms <- atoms[order(atoms[["x"]]), , drop = FALSE]
+  expect_identical(nrow(atoms), 2L)
   expect_lt(max(abs(atoms[["x"]] - c(0, scale * point))), 1e-12)
   expect_lt(max(abs(atoms[["mass"]] - c(.6, .2))), 1e-12)
 
-  # a nested chain (two Dirichlet shares): the same rescaled law
-  object <- replay(brma.mv, list(study = ~ diag(1 + x | study), other = ~ id(1 | other)), n = 600L)
+  # a nested chain (two Dirichlet shares): the same rescaled law; 2000 draws
+  # and V = 100 I for its qCMDE plot, as above
+  object <- replay(brma.mv, list(study = ~ diag(1 + x | study), other = ~ id(1 | other)),
+    n = 2000L, vi = 100)
   scale  <- key_scale(object, "study: tau(x)")
   printed <- capture.output(print_prior(object, "study: tau(x)", standardized_coefficients = FALSE))
   expect_identical(printed[[1L]], paste("study: tau(x) =", format(scale, digits = 8L),
@@ -529,16 +558,57 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
   for (parameter in c("study: tau(x)", "study: tau2(x)")) expect_rescaled_law(object, parameter, scale, 0L)
   expect_identical(.brma_random_parameter_density_target(object, "study: tau(x)")[["display_transform"]],
     list(type = "affine", offset = 0, scale = scale))
-  # its qCMDE plot on both scales (the two-block covariance shortcut leaves
-  # this block to the generic evaluator)
-  plots <- plotted(object, "study: tau(x)", scale, 1.2, density_method = "qCMDE",
-    density_control = list(samples = 200L))
-  expect_mapped_plot(plots, scale, "nested qCMDE")
-  expect_identical(nrow(plots[["original"]][["atoms"]]), 0L)
   # the intercept SD with a nonzero predictor mean has no original-scale law
   expect_true(is.na(key_scale(object, "study: tau(intercept)")))
   expect_error(print_prior(object, "study: tau(intercept)", standardized_coefficients = FALSE,
     silent = TRUE), class = "BayesTools_hypothesis_unavailable")
+  # its qCMDE plot on both scales, as a fitted object: the two-block covariance
+  # shortcut leaves this block to the generic evaluator. Under the nearly flat
+  # likelihood the posterior is close to the replayed draws, so the estimated
+  # mass between consecutive deciles of the draws is their share, 0.1, within
+  # .02 (three binomial standard errors at 2000 draws).
+  class(object) <- setdiff(class(object), "only_priors.brma")
+  estimates <- character()
+  plots <- plotted(object, "study: tau(x)", scale, 1.2, density_method = "qCMDE",
+    density_control = list(samples = 2000L))
+  expect_identical(estimates, c("ok", "ok"))
+  expect_mapped_plot(plots, scale, "nested qCMDE")
+  expect_identical(nrow(plots[["original"]][["atoms"]]), 0L)
+  draws <- as.numeric(.brma_random_parameter_select(object, "study: tau(x)",
+    standardized_coefficients = TRUE)[["samples"]])
+  expect_length(draws, 2000L)
+  edges <- c(0, stats::quantile(draws, (1:9) / 10, names = FALSE), max(draws))
+  for (k in 1:10) {
+    share <- mean(draws > edges[[k]] & draws <= edges[[k + 1L]])
+    expect_lt(abs(curve_mass(plots[["fitted"]][["curve"]], edges[[k]], edges[[k + 1L]]) - share),
+      .02, label = paste("nested qCMDE mass between deciles", k - 1L, "and", k))
+  }
+})
+
+test_that("the prior replay draws the gamma total of Dirichlet weights from its own stream", {
+
+  # a Gamma(2, 1) intercept and Dirichlet(1, 1) weights, whose auxiliary
+  # gamma total has the same law: a restarted random stream made them equal
+  dat <- data.frame(yi = rep(0, 12), study = rep(1:4, each = 3), x = rep(c(2, 4, 6), 4))
+  object <- review_prior_replay(brma.mv(
+    yi = yi, V = diag(.04, 12), mods = ~ x, random = ~ diag(1 + x | study), data = dat,
+    measure = "GEN", prior_unit_information_sd = 1,
+    prior_effect = BayesTools::prior("gamma", list(shape = 2, rate = 1)),
+    only_priors = TRUE, silent = TRUE
+  ), n = 400L)
+  draws       <- as.matrix(object[["fit"]][["mcmc"]])
+  allocations <- Filter(function(allocation) !is.null(allocation[["weight_name"]]),
+    object[["formula_design"]][["mu"]][["random_allocations"]])
+  expect_length(allocations, 1L)
+  name      <- allocations[[1L]][["weight_name"]]
+  weights   <- paste0(name, "[", 1:2, "]")
+  auxiliary <- .iwmde_simplex_auxiliary_columns(name, 2L)
+  total     <- rowSums(draws[, auxiliary])
+  expect_lt(max(abs(draws[, auxiliary] / total - draws[, weights])), 1e-14)
+  others <- setdiff(colnames(draws), auxiliary)
+  others <- others[apply(draws[, others, drop = FALSE], 2L, stats::sd) > 0]
+  expect_true("mu_intercept" %in% others)
+  expect_lt(max(abs(stats::cor(total, draws[, others]))), .2)
 })
 
 test_that("random slopes show their declared scalar prior on both predictor scales", {

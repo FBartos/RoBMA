@@ -81,11 +81,14 @@
 #' branches; proportions condition on positive total heterogeneity.
 #' On the original scale, an allocated component SD that is a constant
 #' multiple `c` of its fitted SD (the slope of a predictor that enters the
-#' block only linearly has `c = 1 / sd(x)`) has the fitted density in the
-#' original units when qCMDE/IWMDE support the fitted SD. Other allocated
-#' component SDs of a predictor-scaled block (slopes in interaction blocks, the
-#' intercept unless the predictor mean is exactly zero), and those of fits
-#' saved with BayesTools 0.5.0 or earlier, require
+#' block only linearly has `c = 1 / sd(x)`, an interaction column `x:z` has
+#' `c = 1 / (sd(x) * sd(z))`) has the fitted density in the original units
+#' when qCMDE/IWMDE support the fitted SD. An allocated component SD whose
+#' original-scale value combines several fitted SDs, such as the main-effect
+#' slope of a predictor that also enters an interaction in the block, or the
+#' intercept unless the predictor mean is exactly zero, has no original-scale
+#' prior. These SDs, and the allocated component SDs of fits saved with
+#' BayesTools 0.5.0 or earlier, require
 #' `standardized_coefficients = TRUE` or `density_method = 'KDE'` for an
 #' original-scale request.
 #' A positive point source multiplied by stochastic allocation weights has a

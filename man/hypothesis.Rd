@@ -214,12 +214,14 @@ quantities without a supported scalar random-component coordinate), and
 whose fitted map is nonlinear, such as \code{exp(affine)} targets). As in
 \code{\link[=plot.brma]{plot.brma()}}, an original-scale allocated component SD that is a constant
 multiple \code{c} of its fitted SD (the slope of a predictor that enters the
-block only linearly has \code{c = 1 / sd(x)}; its variance uses \code{c^2}) is tested
-as its fitted SD in the original units when qCMDE/IWMDE support the fitted
-SD. Other SDs of a predictor-scaled block (slopes in interaction blocks, the
-intercept unless the predictor mean is exactly zero) have no original-scale
-prior density: their point hypotheses are refused with every density
-method, including KDE; use \code{standardized_coefficients = TRUE} or a region or
+block only linearly has \code{c = 1 / sd(x)}, an interaction column \code{x:z} has
+\code{c = 1 / (sd(x) * sd(z))}; its variance uses \code{c^2}) is tested as its fitted
+SD in the original units when qCMDE/IWMDE support the fitted SD. An SD whose
+original-scale value combines several fitted SDs, such as the main-effect
+slope of a predictor that also enters an interaction in the block, or the
+intercept unless the predictor mean is exactly zero, has no original-scale
+prior density: its point hypotheses are refused with every density method,
+including KDE; use \code{standardized_coefficients = TRUE} or a region or
 directional hypothesis. As in
 \code{\link[=plot.brma]{plot.brma()}}, the capability of the fitted model is checked before these
 causes and before other qCMDE/IWMDE refusals of the tested quantity: a
