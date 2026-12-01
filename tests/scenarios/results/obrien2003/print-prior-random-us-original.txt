@@ -1,0 +1,1 @@
+[1] "The prior of the random-effect quantity 'tau(bmicent)' is unavailable: the fitted model declares no prior density for it. Its prior on the fitted scale may be available with 'standardized_coefficients = TRUE'."

@@ -1,0 +1,5 @@
+                 model implementation intercept   bmicent tau_intercept tau_bmicent correlation
+1     correlated (GEN)        metafor  4.733969 0.4886950      2.865789   0.3005778   0.8723069
+2     correlated (GEN)          RoBMA  4.655058 0.4934938      2.928407   0.3524302   0.7241305
+3 uncorrelated (GDIAG)        metafor  4.749468 0.5146315      2.839812   0.3661902          NA
+4 uncorrelated (GDIAG)          RoBMA  4.684574 0.5063227      2.920464   0.4262471          NA

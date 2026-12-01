@@ -1,0 +1,14 @@
+
+Heterogeneity Estimates (study):
+                      Mean Median 0.025  0.975
+tau_common           2.380  2.315 1.702  3.399
+tau2_common          5.851  5.358 2.896 11.551
+tau(intercept)       2.920  2.824 1.979  4.429
+tau(bmicent)         0.426  0.407 0.249  0.713
+tau2(intercept)      8.914  7.975 3.915 19.615
+tau2(bmicent)        0.196  0.166 0.062  0.508
+tau2_prop(intercept) 0.755  0.773 0.484  0.926
+tau2_prop(bmicent)   0.245  0.227 0.074  0.516
+tau2_prop(intercept): summarized over 15000 of 15000 draws where the block variance is positive.
+tau2_prop(bmicent): summarized over 15000 of 15000 draws where the block variance is positive.
+
