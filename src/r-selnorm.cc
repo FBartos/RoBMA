@@ -548,7 +548,7 @@ extern "C" SEXP RoBMA_selnorm_double_rule_weights_check(
   const bool retained = std::memcmp(saved.data(), held->data(),
     static_cast<std::size_t>(count) * sizeof(double)) == 0;
   SEXP out = PROTECT(Rf_allocVector(VECSXP, 6));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 7));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 6));
   SEXP values = PROTECT(Rf_allocVector(REALSXP, count));
   std::copy(held->begin(), held->end(), REAL(values));
   SEXP mutations = PROTECT(Rf_allocVector(LGLSXP, 3));
@@ -638,7 +638,7 @@ extern "C" SEXP RoBMA_selnorm_tail_lanes_check(
     return result;
   };
   SEXP out = PROTECT(Rf_allocVector(VECSXP, 6));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 7));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 6));
   SET_VECTOR_ELT(out, 0, Rf_ScalarLogical(avx2));
   SET_VECTOR_ELT(out, 1, Rf_ScalarLogical(avx512));
   if (avx2) SET_VECTOR_ELT(out, 2, evaluate(1));
