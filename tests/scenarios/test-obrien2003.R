@@ -32,18 +32,20 @@ testthat::test_that("O'Brien random-slope meta-regression", {
   fit_metafor_diag  <- metafor::rma.mv(yi, vi, mods = ~ bmicent, random = ~ bmicent | study, struct = "GDIAG", data = dat)
   fit_metafor_multi <- metafor::rma.mv(yi, vi, mods = ~ bmicent, random = ~ 1 | study / grp, data = dat)
 
+  # cache_version 1: refitted with BayesTools #122, which stores the
+  # original-scale prior law of the allocation-derived slope SD in the fit.
   fit_brma_us <- scenario_fit("fit_brma_us", {
     temp_fit <- brma.mv(yi = yi, V = vi, ni = total, mods = ~ bmicent, random = ~ (1 + bmicent | study), prior_heterogeneity = prior_study_mean_centered, data = dat, measure = "GEN", seed = 1)
     temp_fit <- add_loo(temp_fit)
     temp_fit <- add_marglik(temp_fit)
     return(temp_fit)
-  })
+  }, cache_version = 1L)
   fit_brma_diag <- scenario_fit("fit_brma_diag", {
     temp_fit <- brma.mv(yi = yi, V = vi, ni = total, mods = ~ bmicent, random = ~ (1 + bmicent || study), prior_heterogeneity = prior_study_mean_centered, data = dat, measure = "GEN", seed = 1)
     temp_fit <- add_loo(temp_fit)
     temp_fit <- add_marglik(temp_fit)
     return(temp_fit)
-  })
+  }, cache_version = 1L)
   fit_brma_multi <- scenario_fit("fit_brma_multi", {
     temp_fit <- brma.mv(yi = yi, V = vi, ni = total, mods = ~ bmicent, random = ~ 1 | study / grp, prior_heterogeneity = prior_study_mean_centered, data = dat, measure = "GEN", seed = 1)
     temp_fit <- add_loo(temp_fit)
@@ -103,22 +105,23 @@ testthat::test_that("O'Brien random-slope meta-regression", {
 
   ### Priors ----
   # The SD priors are declared for the standardized predictor through the
-  # mean-variance allocation sigma_common * sqrt(2 * w[j]); the per-quantity
-  # derivations below currently label that root 'sigma_total'.
+  # mean-variance allocation sigma_common * sqrt(2 * w[j]), the root that the
+  # per-quantity derivations below share.
   scenario_text("print-prior-fit_brma_us",   print_prior(fit_brma_us))
   scenario_text("print-prior-fit_brma_diag", print_prior(fit_brma_diag))
   scenario_text("print-prior-random-us-standardized", print_prior(fit_brma_us, c("tau(intercept)", "tau(bmicent)", "tau2(bmicent)", "rho(intercept,bmicent)", "tau2_prop(bmicent)")))
   # On the original BMI scale the slope SD is exactly the fitted SD divided by
-  # sd(bmicent), so its prior is a rescaled fitted law. The refusal below is a
-  # gap for allocation-derived SDs (direct SD priors are rescaled); it is
-  # locked so that a fix shows up as a snapshot change.
-  scenario_text("print-prior-random-us-original", tryCatch(print_prior(fit_brma_us, c("tau(bmicent)", "tau2(bmicent)"), standardized_coefficients = FALSE), error = conditionMessage))
+  # sd(bmicent) = 3.77, so its prior is the fitted law rescaled by 1 / 3.77.
+  scenario_text("print-prior-random-us-original", print_prior(fit_brma_us, c("tau(bmicent)", "tau2(bmicent)"), standardized_coefficients = FALSE))
 
+  # the slope SD on the fitted scale and on the original BMI scale (third and
+  # fourth panels): the same law in units 3.77 times smaller
   scenario_plot("prior-random-us", {
-    par(mfrow = c(2, 3), mar = c(4, 4, 2, 1))
+    par(mfrow = c(2, 4), mar = c(4, 4, 2, 1))
     plot_prior(fit_brma_us, "tau_common")
     plot_prior(fit_brma_us, "tau(intercept)")
     plot_prior(fit_brma_us, "tau(bmicent)")
+    plot_prior(fit_brma_us, "tau(bmicent)", standardized_coefficients = FALSE, par_name = "tau(bmicent), original scale")
     plot_prior(fit_brma_diag, "tau(bmicent)")
     plot_prior(fit_brma_us, "rho(intercept,bmicent)")
     plot_prior(fit_brma_us, "tau2_prop(bmicent)")
@@ -147,9 +150,12 @@ testthat::test_that("O'Brien random-slope meta-regression", {
     lines(fit_brma_diag, "tau2_prop(bmicent)", col = "blue", standardized_coefficients = TRUE)
   })
 
-  # Original BMI scale (the plot default), posterior only: the prior curves of
-  # these allocation-derived SDs are unavailable there. Vertical lines mark the
-  # metafor REML estimates (GEN black, GDIAG blue).
+  # Original BMI scale (the plot default). The slope SD is the fitted SD
+  # rescaled by 1 / sd(bmicent), with its prior curve and qCMDE. The intercept
+  # SD stays posterior-only: the within-study centred bmicent has mean -1.65e-16,
+  # not exactly zero, so the original intercept SD combines both fitted SDs and
+  # their correlation and has no prior law. Vertical lines mark the metafor
+  # REML estimates (GEN black, GDIAG blue).
   scenario_plot("random-parameters-us-original", {
     par(mfrow = c(1, 2), mar = c(4, 4, 2, 1))
 
@@ -157,7 +163,8 @@ testthat::test_that("O'Brien random-slope meta-regression", {
     lines(fit_brma_diag, "tau(intercept)", col = "blue")
     abline(v = sqrt(c(fit_metafor_us$tau2[1], fit_metafor_diag$tau2[1])), col = c("black", "blue"), lty = 3)
 
-    plot(fit_brma_us, "tau(bmicent)")
+    plot(fit_brma_us, "tau(bmicent)", prior = TRUE)
+    lines(fit_brma_us, "tau(bmicent)", density_method = "qCMDE", density_control = qcmde_control, lty = 2)
     lines(fit_brma_diag, "tau(bmicent)", col = "blue")
     abline(v = sqrt(c(fit_metafor_us$tau2[2], fit_metafor_diag$tau2[2])), col = c("black", "blue"), lty = 3)
   })

@@ -1043,7 +1043,8 @@ test_that("fit catalog is internally consistent", {
     "bias_branch_bPET_mods",
     "bias_branch_known_v_ensemble",
     "plot_prior_random_allocated",
-    "plot_prior_random_scale"
+    "plot_prior_random_scale",
+    "plot_prior_random_slope"
   )
   expect_equal(catalog[["name"]][!catalog[["has_loo"]]], no_loo_fits,
                info = "selected brma.mv cache fixtures omit pre-computed LOO")
@@ -1217,6 +1218,7 @@ test_that("fit catalog is internally consistent", {
       "bias_branch_known_v_ensemble",
       "plot_prior_random_allocated",
       "plot_prior_random_scale",
+      "plot_prior_random_slope",
       "weighted_gaussian_cluster_loo"
     )
   )

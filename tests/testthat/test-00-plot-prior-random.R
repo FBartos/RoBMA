@@ -319,6 +319,109 @@ test_that("allocation derivations name the root SD source as the random specific
     c("  sigma_total:", "  w_heterogeneity:", "  w_study_components:"))
 })
 
+test_that("original-scale SDs of gated, gate-only and nested allocations of a slope are rescaled", {
+
+  dat <- data.frame(yi = rep(0, 12), study = rep(1:4, each = 3), other = rep(1:3, 4),
+    x = rep(c(2, 4, 6), 4))
+  replay <- function(constructor, random) review_prior_replay(constructor(
+    yi = yi, V = diag(.04, 12), mods = ~ x, random = random, data = dat,
+    measure = "GEN", prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE
+  ))
+  law <- function(object, parameter, standardized) {
+    BayesTools::parameter_prior_density(object[["fit"]], .brma_random_parameter_select(
+      object, parameter, standardized_coefficients = standardized)[["entry"]][["selection"]])
+  }
+  ordinates <- function(law, x) {
+    vapply(x, function(value) BayesTools::prior_density_ordinate(law, value)[["log_density"]],
+      numeric(1))
+  }
+  # the law of the original-scale SD (variance) is the fitted law in units
+  # scale (scale^2) times smaller, with the same atoms at zero
+  expect_rescaled_law <- function(object, parameter, scale, n_atoms) {
+    k <- scale^if (grepl("tau2", parameter, fixed = TRUE)) 2 else 1
+    original <- law(object, parameter, FALSE)
+    fitted   <- law(object, parameter, TRUE)
+    y <- seq(.02, 1, length.out = 20L)
+    expect_lt(max(abs(ordinates(original, k * y) - (ordinates(fitted, y) - log(k)))), 1e-10,
+      label = parameter)
+    expect_identical(NROW(original[["points"]]), n_atoms)
+    expect_identical(original[["points"]][["x"]], fitted[["points"]][["x"]])
+    expect_lt(max(abs(c(original[["points"]][["p"]] - fitted[["points"]][["p"]],
+      original[["density"]][["mass"]] - fitted[["density"]][["mass"]]))), 1e-14, label = parameter)
+    layers <- .random_prior_layers(plot_prior(object, parameter, plot_type = "ggplot",
+      standardized_coefficients = FALSE))
+    expect_length(layers[["arrows"]], n_atoms)
+  }
+  key_scale <- function(object, parameter) {
+    .brma_random_parameter_select(object, parameter)[["spec"]][["source_scale"]]
+  }
+
+  # a gated chain: the inclusion gate of the root times the mean-variance share
+  object <- replay(BMA.mv, ~ diag(1 + x | study))
+  scale  <- key_scale(object, "tau(x)")
+  expect_lt(abs(scale - 1 / stats::sd(dat[["x"]])), 1e-14)
+  printed <- capture.output(print_prior(object, "tau(x)", standardized_coefficients = FALSE))
+  expect_identical(printed[[1L]], paste("tau(x) =", format(scale, digits = 8L),
+    "* sigma_total * I_component_1 * sqrt(2 * w[2]) [fitted]"))
+  expect_identical(grep(":$", printed, value = TRUE), c("  sigma_total:", "  p_component_1:", "  w:"))
+  expect_identical(capture.output(print_prior(object, "tau(x)"))[[1L]],
+    "tau(x) = sigma_total * I_component_1 * sqrt(2 * w[2])")
+  for (parameter in c("tau(x)", "tau2(x)")) expect_rescaled_law(object, parameter, scale, 1L)
+  # plot(prior = TRUE) overlays that law; the posterior keeps the gate atom at 0
+  mixed <- lapply(c(original = FALSE, fitted = TRUE), function(standardized) {
+    .brma_random_parameter_mixed_posterior(object, "tau(x)",
+      standardized_coefficients = standardized)[[1L]]
+  })
+  expect_identical(BayesTools::posterior_metadata(mixed[["original"]], "prior_density"),
+    law(object, "tau(x)", FALSE))
+  atoms <- lapply(mixed, function(values) BayesTools::posterior_metadata(values, "atoms"))
+  expect_identical(atoms[["original"]][["locations"]], atoms[["fitted"]][["locations"]])
+  expect_identical(atoms[["original"]][["mass"]], atoms[["fitted"]][["mass"]])
+  expect_identical(as.numeric(atoms[["original"]][["locations"]]), 0)
+  target <- .brma_random_parameter_density_target(object, "tau(x)")
+  fitted <- .brma_random_parameter_density_target(object, "tau(x)", standardized_coefficients = TRUE)
+  expect_false(is.null(fitted[["parameter_spec"]][["gate_selection"]]))
+  expect_identical(target[["parameter_spec"]][names(fitted[["parameter_spec"]])],
+    fitted[["parameter_spec"]])
+  expect_identical(target[["display_transform"]], list(type = "affine", offset = 0, scale = scale))
+
+  # a gate-only allocation of a slope block: the scale prior times its gate,
+  # which the key does not declare allocation-derived
+  object <- replay(BMA.mv, ~ id(0 + x | study))
+  expect_false(.brma_random_parameter_select(object, "tau")[["spec"]][["allocation_derived"]])
+  scale <- key_scale(object, "tau")
+  printed <- capture.output(print_prior(object, c("tau", "tau2"), standardized_coefficients = FALSE))
+  rescaled <- paste(format(scale, digits = 8L), "* sigma_total * I_component_1 [fitted]")
+  expect_identical(printed[[1L]], paste("tau =", rescaled))
+  expect_true(paste0("tau2 = (", rescaled, ")^2") %in% printed)
+  expect_identical(grep(":$", printed, value = TRUE)[1:2], c("  sigma_total:", "  p_component_1:"))
+  for (parameter in c("tau", "tau2")) expect_rescaled_law(object, parameter, scale, 1L)
+  # neither scale has a scalar qCMDE/IWMDE coordinate for it
+  target <- .brma_random_parameter_density_target(object, "tau")
+  fitted <- .brma_random_parameter_density_target(object, "tau", standardized_coefficients = TRUE)
+  expect_identical(target[["class"]],
+    c("RoBMA_density_method_random_target", "RoBMA_density_method_unavailable"))
+  expect_identical(target[c("reason", "class")], fitted[c("reason", "class")])
+
+  # a nested chain (two Dirichlet shares): label, atoms and availability
+  object <- replay(brma.mv, list(study = ~ diag(1 + x | study), other = ~ id(1 | other)))
+  scale  <- key_scale(object, "study: tau(x)")
+  printed <- capture.output(print_prior(object, "study: tau(x)", standardized_coefficients = FALSE))
+  expect_identical(printed[[1L]], paste("study: tau(x) =", format(scale, digits = 8L),
+    "* sigma_total * sqrt(w_heterogeneity[1]) * sqrt(2 * w_study_components[2]) [fitted]"))
+  for (parameter in c("study: tau(x)", "study: tau2(x)")) {
+    original <- law(object, parameter, FALSE)
+    expect_s3_class(original, "prior_linear_density")
+    expect_identical(NROW(original[["points"]]), 0L)
+  }
+  expect_identical(.brma_random_parameter_density_target(object, "study: tau(x)")[["display_transform"]],
+    list(type = "affine", offset = 0, scale = scale))
+  # the intercept SD with a nonzero predictor mean has no original-scale law
+  expect_true(is.na(key_scale(object, "study: tau(intercept)")))
+  expect_error(print_prior(object, "study: tau(intercept)", standardized_coefficients = FALSE,
+    silent = TRUE), class = "BayesTools_hypothesis_unavailable")
+})
+
 test_that("random slopes show their declared scalar prior on both predictor scales", {
 
   skip_on_cran()

@@ -298,9 +298,11 @@ hypothesis.default <- function(object, hypothesis, ...) {
 #' quantities without a supported scalar random-component coordinate), and
 #' \code{RoBMA_density_method_original_scale} (original-scale coefficients
 #' whose fitted map is nonlinear, such as \code{exp(affine)} targets). As in
-#' [plot.brma()], allocated component SDs in a predictor-scaled block require
-#' `standardized_coefficients = TRUE` or `density_method = 'KDE'`; the
-#' block-wide restriction also covers an unchanged centered intercept. As in
+#' [plot.brma()], an original-scale allocated component SD in a
+#' predictor-scaled block is tested as its fitted SD in the original units when
+#' it is a constant multiple of it (a random slope, or an intercept SD when the
+#' predictor mean is exactly zero); other such SDs require
+#' `standardized_coefficients = TRUE` or `density_method = 'KDE'`. As in
 #' [plot.brma()], the capability of the fitted model is checked before these
 #' causes and before other qCMDE/IWMDE refusals of the tested quantity: a
 #' request to which both apply stops with the capability refusal. A qCMDE/IWMDE

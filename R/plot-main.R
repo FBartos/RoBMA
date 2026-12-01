@@ -79,10 +79,13 @@
 #' remain KDE-only. Shared inclusion gates are supported for aggregate and
 #' component SDs and allocation proportions. SDs retain their excluded zero
 #' branches; proportions condition on positive total heterogeneity.
-#' Allocated component SDs in a predictor-scaled block require
+#' On the original scale, an allocated component SD in a predictor-scaled
+#' block that is a constant multiple of its fitted SD (a random slope, or an
+#' intercept SD when the predictor mean is exactly zero) has the fitted density
+#' in the original units. Other allocated component SDs in such a block, and
+#' those of fits saved with BayesTools 0.5.0 or earlier, require
 #' `standardized_coefficients = TRUE` or `density_method = 'KDE'` for an
-#' original-scale request. This block-wide limitation also covers a centered
-#' intercept whose value happens to be unchanged by scaling.
+#' original-scale request.
 #' A positive point source multiplied by stochastic allocation weights has a
 #' continuous target law, but its source-held-weight chart cannot sweep that
 #' target; use `density_method = 'KDE'`. Source-zero and inclusion-gate atoms

@@ -1,6 +1,6 @@
 context("Random-effect density targets follow the requested coefficient scale")
 
-test_that("scaled allocation SDs refuse original component targets by declared capability", {
+test_that("scaled allocation SDs use the fitted target in original units only for declared rescalings", {
 
   for (shift in c(0, 1)) {
     replay <- review_scaled_allocation_replay(shift)
@@ -8,25 +8,52 @@ test_that("scaled allocation SDs refuse original component targets by declared c
     expect_identical(dim(replay$samples), c(24L, 17L))
     expect_s3_class(object, "only_priors.brma")
     for (selector in c("tau(x)", "tau(intercept)")) {
-      target <- .brma_random_parameter_density_target(object, selector)
-      expect_false(target$available)
-      expect_identical(target$class, c("RoBMA_density_method_original_scale", "RoBMA_density_method_unavailable"))
-      selected <- .brma_random_parameter_select(object, selector)
-      expect_identical(target$reason, paste0(
-        "qCMDE/IWMDE densities are unavailable for original-scale random-effect quantity '",
-        selected$spec$label, "' because predictor scaling changes its allocated component SD. ",
-        "Use standardized_coefficients = TRUE or density_method = 'KDE'."))
+      info <- paste("shift", shift, selector)
       standardized <- .brma_random_parameter_density_target(object, selector, standardized_coefficients = TRUE)
       expect_false(isFALSE(standardized$available))
       context <- .iwmde_context(object)
       spec <- .iwmde_parameter_spec(context, standardized$parameter, standardized$parameter_spec)
+      fitted_values <- .iwmde_parameter_values(context, standardized$parameter, spec)
       expected <- as.numeric(.brma_random_parameter_mixed_posterior(object, selector,
         standardized_coefficients = TRUE)[[1L]])
-      expect_lt(max(abs(.iwmde_parameter_values(context, standardized$parameter, spec) - expected)), 1e-13)
+      expect_lt(max(abs(fitted_values - expected)), 1e-13)
       original <- as.numeric(.brma_random_parameter_mixed_posterior(object, selector)[[1L]])
       root <- seq(.8, 1.2, length.out = 24L)
       independent <- if (selector == "tau(x)") root / 2 else root * sqrt(1 + shift^2 / 4)
       expect_lt(max(abs(original - independent)), 1e-13)
+
+      target <- .brma_random_parameter_density_target(object, selector)
+      selected <- .brma_random_parameter_select(object, selector)
+      if (selector == "tau(intercept)" && shift != 0) {
+        # Centering at a nonzero mean combines both fitted SDs: no rescaling.
+        expect_true(is.na(selected$spec$source_scale), info = info)
+        expect_false(target$available)
+        expect_identical(target$class, c("RoBMA_density_method_original_scale", "RoBMA_density_method_unavailable"))
+        expect_identical(target$reason, paste0(
+          "qCMDE/IWMDE densities are unavailable for original-scale random-effect quantity '",
+          selected$spec$label, "' because predictor scaling changes its allocated component SD. ",
+          "Use standardized_coefficients = TRUE or density_method = 'KDE'."))
+        next
+      }
+      # The slope SD is the fitted SD over sd(x) = 2; with a zero predictor
+      # mean the intercept SD is the fitted SD. The key declares the scale and
+      # the target is the fitted one with that scale as its display transform.
+      scale <- if (selector == "tau(x)") 1 / 2 else 1
+      expect_lt(abs(selected$spec$source_scale - scale), 1e-14, label = info)
+      expect_identical(target$parameter, standardized$parameter, info = info)
+      expect_identical(target$parameter_spec[names(standardized$parameter_spec)],
+        standardized$parameter_spec, info = info)
+      expect_identical(target$display_transform, if (scale != 1) {
+        list(type = "affine", offset = 0, scale = selected$spec$source_scale)
+      }, info = info)
+      # a rescaled target classifies its point ordinates by the fitted law
+      expect_identical(target$parameter_spec$prior_density, if (scale != 1) {
+        BayesTools::parameter_prior_density(object$fit, .brma_random_parameter_select(
+          object, selector, standardized_coefficients = TRUE)$entry$selection)
+      }, info = info)
+      transformed <- if (is.null(target$display_transform)) fitted_values else
+        BayesTools::parameter_transform_forward(fitted_values, target$display_transform)
+      expect_lt(max(abs(transformed - original)), 1e-13, label = info)
     }
   }
   object <- review_scaled_allocation_replay(standardized = FALSE)$object

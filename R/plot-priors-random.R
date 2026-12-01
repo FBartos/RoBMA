@@ -71,9 +71,19 @@
   label      <- spec[["label"]]
   quantity   <- spec[["quantity"]]
 
+  # An original-scale SD (variance) that is c times the fitted SD (c^2 times
+  # the fitted variance), as its catalog key declares it, is written as c
+  # times the fitted derivation; scale 1 changes nothing.
+  rescale  <- .brma_random_parameter_rescaled_scale(spec)
+  rescaled <- isTRUE(rescale != 1)
+
   allocation <- provenance[["allocation_definition"]]
   factors    <- NULL
-  if (is.null(allocation) && isTRUE(spec[["allocation_derived"]])) {
+  # The allocation factors of an allocation-derived SD, and of a rescaled SD
+  # of a gate-only allocation (the scale prior times its gates), which the
+  # key does not declare allocation-derived.
+  if (is.null(allocation) &&
+      (isTRUE(spec[["allocation_derived"]]) || rescaled)) {
     term <- provenance[["term"]]
     if (!is.null(term) && .marginalized_random_effect_has_allocation(term)) {
       allocation <- term[["sd_binding"]][["allocations"]][[1L]]
@@ -139,6 +149,11 @@
              !is.null(factors)) {
     # the SD (variance) of a component of a variance allocation
     expression <- paste(c(root, product(factors)), collapse = " * ")
+    if (rescaled) {
+      expression <- paste(
+        format(rescale, digits = 8L), "*", expression, "[fitted]"
+      )
+    }
     if (identical(quantity, "var")) {
       expression <- square(expression)
     }

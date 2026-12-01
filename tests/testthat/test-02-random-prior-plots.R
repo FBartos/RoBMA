@@ -142,3 +142,207 @@ test_that("prior plots of random-effect selectors match their reviewed snapshots
     plot_prior(gated, "tau2_prop(study)", plot_type = "ggplot")
   )
 })
+
+
+# The original-scale SD of the random slope of a standardized predictor x in
+# a default mean-variance allocation is c = 1 / sd(x) times its fitted SD
+# (test-01-plot-prior-random.R): its prior law, qCMDE density and point
+# hypotheses are those of the fitted SD in units of x. The intercept SD with a
+# nonzero predictor mean combines both fitted SDs and keeps its refusals.
+.random_slope_ordinates <- function(law, x) {
+
+  vapply(x, function(value) {
+    BayesTools::prior_density_ordinate(law, value)[["log_density"]]
+  }, numeric(1))
+}
+
+.random_slope_selection <- function(fit, parameter, standardized) {
+
+  .brma_random_parameter_select(
+    fit, parameter, standardized_coefficients = standardized
+  )[["entry"]][["selection"]]
+}
+
+test_that("the original-scale prior of an allocated random-slope SD is its fitted law rescaled", {
+
+  skip_on_cran()
+  fit   <- load_fit("plot_prior_random_slope")
+  scale <- .brma_random_parameter_select(fit, "tau(x)")[["spec"]][["source_scale"]]
+  predictor_sd <- attr(fit[["fit"]], "formula_scale", exact = TRUE)[["mu"]][["mu_x"]][["sd"]]
+  expect_lt(abs(scale - 1 / predictor_sd), 1e-15)
+  expect_gt(abs(scale - 1), .1)
+
+  # the derivation is c times the fitted derivation, with the same sources
+  fitted_line <- "sigma_common * sqrt(2 * w[2])"
+  rescaled    <- paste(format(scale, digits = 8L), "*", fitted_line, "[fitted]")
+  printed <- capture.output(laws <- print_prior(fit, c("tau(x)", "tau2(x)"),
+    standardized_coefficients = FALSE))
+  expect_identical(printed[[1L]], paste("tau(x) =", rescaled))
+  expect_true(paste0("tau2(x) = (", rescaled, ")^2") %in% printed)
+  expect_identical(grep(":$", printed, value = TRUE), rep(c("  sigma_common:", "  w:"), 2L))
+  printed <- capture.output(print_prior(fit, c("tau(x)", "tau2(x)")))
+  expect_identical(printed[[1L]], paste("tau(x) =", fitted_line))
+  expect_true(paste0("tau2(x) = (", fitted_line, ")^2") %in% printed)
+
+  for (parameter in c("tau(x)", "tau2(x)")) {
+    k <- scale^if (parameter == "tau(x)") 1 else 2
+    fitted <- BayesTools::parameter_prior_density(
+      fit[["fit"]], .random_slope_selection(fit, parameter, TRUE)
+    )
+    original <- BayesTools::parameter_prior_density(
+      fit[["fit"]], .random_slope_selection(fit, parameter, FALSE)
+    )
+    # plot_prior() and print_prior() return the same law, and plot(prior =
+    # TRUE) overlays it
+    expect_identical(laws[[parameter]], original)
+    mixed <- .brma_random_parameter_mixed_posterior(fit, parameter)[[1L]]
+    expect_identical(BayesTools::posterior_metadata(mixed, "prior_density"), original)
+
+    # ordinates at mapped points: f_original(k y) = f_fitted(y) / k
+    y <- seq(.02, 1.5, length.out = 25L)
+    expect_lt(max(abs(.random_slope_ordinates(original, k * y) -
+      (.random_slope_ordinates(fitted, y) - log(k)))), 1e-10)
+    expect_identical(NROW(original[["points"]]), 0L)
+    expect_identical(NROW(fitted[["points"]]), 0L)
+    # the plotted range follows the rescaled support of the law
+    expect_lt(max(abs(range(original[["density"]][["x"]]) -
+      k * range(fitted[["density"]][["x"]]))), 1e-12)
+
+    # the drawn curves on mapped ranges
+    upper <- max(fitted[["density"]][["x"]])
+    curve_fitted <- .random_prior_curve(plot_prior(fit, parameter, plot_type = "ggplot",
+      xlim = c(0, upper)))
+    curve_original <- .random_prior_curve(plot_prior(fit, parameter, plot_type = "ggplot",
+      xlim = k * c(0, upper), standardized_coefficients = FALSE))
+    expect_identical(nrow(curve_original), nrow(curve_fitted))
+    regular <- curve_fitted[["x"]] > .01 * upper
+    expect_lt(max(abs(curve_original[["x"]] - k * curve_fitted[["x"]])), 1e-12)
+    expect_lt(max(abs(curve_original[["y"]][regular] - curve_fitted[["y"]][regular] / k)),
+      1e-8 * max(curve_fitted[["y"]][regular] / k))
+  }
+
+  # plot(prior = TRUE) draws the prior curve on the original scale
+  plot <- expect_no_warning(plot(fit, "tau(x)", prior = TRUE, plot_type = "ggplot"))
+  layers <- vapply(plot[["layers"]], function(layer) class(layer[["geom"]])[[1L]], character(1))
+  expect_identical(unname(layers), c("GeomLine", "GeomLine"))
+  .with_temp_plot_device(expect_null(plot_prior(fit, "tau(x)", standardized_coefficients = FALSE)))
+})
+
+test_that("qCMDE of an allocated random-slope SD on the original scale is the fitted qCMDE in other units", {
+
+  skip_on_cran()
+  fit   <- load_fit("plot_prior_random_slope")
+  scale <- .brma_random_parameter_select(fit, "tau(x)")[["spec"]][["source_scale"]]
+  BayesTools::hypothesis_cache_clear()
+  withr::defer(BayesTools::hypothesis_cache_clear())
+
+  # the target is the fitted SD with the change of units as its display transform
+  original <- .brma_random_parameter_density_target(fit, "tau(x)")
+  fitted   <- .brma_random_parameter_density_target(fit, "tau(x)", standardized_coefficients = TRUE)
+  expect_identical(original[["parameter"]], fitted[["parameter"]])
+  expect_identical(original[["parameter_spec"]][names(fitted[["parameter_spec"]])],
+    fitted[["parameter_spec"]])
+  expect_identical(original[["display_transform"]], list(type = "affine", offset = 0, scale = scale))
+
+  # the plotted densities: x_original = c x_fitted, y_original = y_fitted / c
+  control <- list(samples = 1000L)
+  curve <- function(standardized) {
+    set.seed(1)
+    plot <- plot(fit, "tau(x)", plot_type = "ggplot", density_method = "qCMDE",
+      density_control = control, standardized_coefficients = standardized)
+    ggplot2::ggplot_build(plot)[["data"]][[1L]][, c("x", "y")]
+  }
+  curve_original <- curve(FALSE)
+  curve_fitted   <- curve(TRUE)
+  expect_gt(nrow(curve_fitted), 50L)
+  expect_identical(nrow(curve_original), nrow(curve_fitted))
+  expect_lt(max(abs(curve_original[["x"]] - scale * curve_fitted[["x"]])), 1e-12)
+  expect_lt(max(abs(curve_original[["y"]] - curve_fitted[["y"]] / scale)),
+    1e-10 * max(curve_fitted[["y"]]))
+
+  # point hypotheses on the original scale equal the fitted ones at v / c,
+  # for the SD and its variance
+  log_BF <- function(hypothesis, method, standardized) {
+    attr(hypothesis(fit, hypothesis, density_method = method, seed = 1,
+      density_control = if (method == "qCMDE") list(samples = 5000L),
+      standardized_coefficients = standardized), "raw_log_BF")
+  }
+  for (method in c("KDE", "qCMDE")) {
+    for (value in c(.1, .3)) {
+      fitted_value <- format(value / scale, digits = 17L)
+      info <- paste(method, value)
+      sd_original <- log_BF(paste0("tau(x) = ", value), method, FALSE)
+      expect_true(is.finite(sd_original), info = info)
+      expect_lt(abs(sd_original - log_BF(paste0("tau(x) = ", fitted_value), method, TRUE)),
+        1e-10, label = info)
+      var_original <- log_BF(paste0("tau2(x) = ", value^2), method, FALSE)
+      var_fitted   <- log_BF(paste0("tau2(x) = ", format((value / scale)^2, digits = 17L)),
+        method, TRUE)
+      expect_lt(abs(var_original - var_fitted), 1e-10, label = info)
+      expect_lt(abs(var_original - sd_original), 1e-10, label = info)
+    }
+  }
+})
+
+test_that("an original-scale intercept SD that combines fitted SDs keeps its refusals", {
+
+  skip_on_cran()
+  fit <- load_fit("plot_prior_random_slope")
+  expect_true(is.na(.brma_random_parameter_select(fit, "tau(intercept)")[["spec"]][["source_scale"]]))
+
+  target <- .brma_random_parameter_density_target(fit, "tau(intercept)")
+  expect_identical(target[["class"]],
+    c("RoBMA_density_method_original_scale", "RoBMA_density_method_unavailable"))
+  expect_error(plot(fit, "tau(intercept)", density_method = "qCMDE"),
+    class = "RoBMA_density_method_original_scale")
+  for (call in list(
+    quote(plot_prior(fit, "tau(intercept)", standardized_coefficients = FALSE)),
+    quote(print_prior(fit, "tau(intercept)", standardized_coefficients = FALSE, silent = TRUE))
+  )) {
+    error <- tryCatch(eval(call), error = identity)
+    expect_s3_class(error, "BayesTools_hypothesis_unavailable")
+    expect_match(conditionMessage(error), "declares no prior density", fixed = TRUE)
+  }
+  for (method in c("KDE", "qCMDE")) {
+    error <- tryCatch(hypothesis(fit, "tau(intercept) = 0.1", density_method = method, seed = 1),
+      error = identity)
+    expect_s3_class(error, "BayesTools_hypothesis_unavailable")
+    expect_match(conditionMessage(error), "its prior density is unavailable", fixed = TRUE)
+  }
+})
+
+test_that("a fit stored without the rescaling declaration keeps the original-scale refusals", {
+
+  skip_on_cran()
+  fit <- load_fit("plot_prior_random_slope")
+  # The original-scale keys of the slope SD and variance as a parameter map
+  # stored by BayesTools 0.5.0 holds them: no scale and a covariance dependency.
+  map  <- attr(fit[["fit"]], "parameter_map")
+  rows <- map[["quantities"]]
+  correlation <- attr(fit[["fit"]], "formula_design")[["mu"]][["random_effects"]][[1L]][["correlation"]][["primitive_names"]]
+  for (name in c("(mu) sd(x)", "(mu) var(x)")) {
+    row <- match(name, rows[["canonical_name"]])
+    key <- rows[["extraction_key"]][[row]]
+    key[["source_scale"]] <- NA_real_
+    if (identical(key[["evaluator"]], "sd_variance")) key[["source_transform"]] <- "square"
+    key[["dependencies"]] <- c(key[["dependencies"]], correlation)
+    rows[["extraction_key"]][[row]] <- key
+  }
+  relationships <- BayesTools:::.bt_build_parameter_relationships(rows,
+    attr(fit[["fit"]], "formula_design"), attr(fit[["fit"]], "prior_list"),
+    attr(fit[["fit"]], "formula_scale"))
+  attr(fit[["fit"]], "parameter_map") <- BayesTools:::.bt_parameter_map_new(
+    map[["coordinates"]], rows, map[["aliases"]], relationships)
+  expect_true(is.na(.brma_random_parameter_select(fit, "tau(x)")[["spec"]][["source_scale"]]))
+
+  expect_error(print_prior(fit, "tau(x)", standardized_coefficients = FALSE, silent = TRUE),
+    class = "BayesTools_hypothesis_unavailable")
+  expect_identical(.brma_random_parameter_density_target(fit, "tau(x)")[["class"]],
+    c("RoBMA_density_method_original_scale", "RoBMA_density_method_unavailable"))
+  error <- tryCatch(hypothesis(fit, "tau(x) = 0.1", density_method = "KDE", seed = 1),
+    error = identity)
+  expect_match(conditionMessage(error), "its prior density is unavailable", fixed = TRUE)
+  # the fitted scale is unchanged
+  expect_identical(capture.output(print_prior(fit, "tau(x)"))[[1L]],
+    "tau(x) = sigma_common * sqrt(2 * w[2])")
+})

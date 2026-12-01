@@ -75,7 +75,12 @@
 #' stop. A quantity without a prior density stops with the classes
 #' \code{BayesTools_hypothesis_target} and \code{BayesTools_hypothesis_unavailable}.
 #' \code{standardized_coefficients} selects the fitted (default) or the
-#' original predictor scale of these laws. Objects created with
+#' original predictor scale of these laws. On the original scale, the SD of a
+#' random slope of a standardized predictor in a variance allocation (and its
+#' variance) follows its fitted law rescaled by the inverse SD of the
+#' predictor; an SD that combines several fitted SDs, such as an intercept SD
+#' when the predictor mean is not exactly zero, has no original-scale prior.
+#' Objects created with
 #' \code{only_priors = TRUE} have no fitted random-effect quantities; print
 #' their random-effect priors with
 #' \code{print_prior(x, parameter = "random")}.
@@ -361,7 +366,9 @@ plot.only_priors.brma <- function(x, ...) {
 #' priors, one line giving the derivation (for example
 #' \code{tau2 = tau^2} or \code{study: tau = sigma_total * sqrt(w[1])}, in the
 #' notation of the \code{"random"} specification) followed by the declared
-#' priors it refers to. A quantity without a prior density stops as in
+#' priors it refers to. An original-scale SD that is a constant multiple
+#' \code{c} of its fitted SD prints as \code{c} times its fitted derivation,
+#' marked \code{[fitted]}. A quantity without a prior density stops as in
 #' [plot_prior()]. A character vector requests multiple base parameters. A
 #' quantity of the fitted model that is no model parameter (e.g. an inclusion
 #' indicator or a weight-function coordinate such as \code{"omega[1]"}) stops
