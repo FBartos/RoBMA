@@ -53,7 +53,9 @@ print_prior(
   giving the derivation (for example `tau2 = tau^2` or
   `study: tau = sigma_total * sqrt(w[1])`, in the notation of the
   `"random"` specification) followed by the declared priors it refers
-  to. A quantity without a prior density stops as in
+  to. An original-scale SD that is a constant multiple `c` of its fitted
+  SD prints as `c` times its fitted derivation, marked `[fitted]`. A
+  quantity without a prior density stops as in
   [`plot_prior()`](https://fbartos.github.io/RoBMA/dev/reference/plot_prior.md).
   A character vector requests multiple base parameters. A quantity of
   the fitted model that is no model parameter (e.g. an inclusion

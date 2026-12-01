@@ -11,7 +11,7 @@ This is especially useful for objects created with only_priors = TRUE."><meta na
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0.9001</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -214,7 +214,16 @@ apply as for other priors, while <code>x_seq</code> and <code>x_range_quant</cod
 stop. A quantity without a prior density stops with the classes
 <code>BayesTools_hypothesis_target</code> and <code>BayesTools_hypothesis_unavailable</code>.
 <code>standardized_coefficients</code> selects the fitted (default) or the
-original predictor scale of these laws. Objects created with
+original predictor scale of these laws. On the original scale, an allocated
+SD that is a constant multiple <code>c</code> of its fitted SD follows its fitted
+law rescaled by <code>c</code>, and its variance by <code>c^2</code> (the slope of a
+predictor that enters the block only linearly has <code>c = 1 / sd(x)</code>, an
+interaction column <code>x:z</code> has <code>c = 1 / (sd(x) * sd(z))</code>). An SD
+whose original-scale value combines several fitted SDs has no
+original-scale prior, such as the main-effect slope of a predictor that
+also enters an interaction in the block, and the intercept unless the
+predictor mean is exactly zero.
+Objects created with
 <code>only_priors = TRUE</code> have no fitted random-effect quantities; print
 their random-effect priors with
 <code>print_prior(x, parameter = "random")</code>.

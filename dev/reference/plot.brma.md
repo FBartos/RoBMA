@@ -167,12 +167,20 @@ lines(
   derived quantities remain KDE-only. Shared inclusion gates are
   supported for aggregate and component SDs and allocation proportions.
   SDs retain their excluded zero branches; proportions condition on
-  positive total heterogeneity. Allocated component SDs in a
-  predictor-scaled block require `standardized_coefficients = TRUE` or
-  `density_method = 'KDE'` for an original-scale request. This
-  block-wide limitation also covers a centered intercept whose value
-  happens to be unchanged by scaling. A positive point source multiplied
-  by stochastic allocation weights has a continuous target law, but its
+  positive total heterogeneity. On the original scale, an allocated
+  component SD that is a constant multiple `c` of its fitted SD (the
+  slope of a predictor that enters the block only linearly has
+  `c = 1 / sd(x)`, an interaction column `x:z` has
+  `c = 1 / (sd(x) * sd(z))`) has the fitted density in the original
+  units when qCMDE/IWMDE support the fitted SD. An allocated component
+  SD whose original-scale value combines several fitted SDs, such as the
+  main-effect slope of a predictor that also enters an interaction in
+  the block, or the intercept unless the predictor mean is exactly zero,
+  has no original-scale prior. These SDs, and the allocated component
+  SDs of fits saved with BayesTools 0.5.0 or earlier, require
+  `standardized_coefficients = TRUE` or `density_method = 'KDE'` for an
+  original-scale request. A positive point source multiplied by
+  stochastic allocation weights has a continuous target law, but its
   source-held-weight chart cannot sweep that target; use
   `density_method = 'KDE'`. Source-zero and inclusion-gate atoms retain
   their declared locations. In independently gated allocations, realized
@@ -324,6 +332,11 @@ checks raises a `RoBMA_density_plot_error` identifying the plotted
 parameter. Its `density_diagnostics` field contains the returned
 diagnostic records, including computed density values and selected rows,
 without executable estimate plans that could retain the fitted object.
+For a density estimated on a fitted coordinate and displayed in other
+units (such as an original-scale SD that is `c` times its fitted SD), a
+record gives the draws, plotting range, support, point masses and
+computed density in the displayed units, its `display_transform`, and
+the estimator's record on the fitted coordinate as `estimator_scale`.
 
 `lines.brma()` adds the posterior density to an existing base plot. Omit
 `add`: this method always adds, and supplying `add` triggers an error.
