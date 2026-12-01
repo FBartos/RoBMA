@@ -141,31 +141,90 @@ extern "C" SEXP RoBMA_selnorm_star_requirements(SEXP features)
 }
 
 // The star path's linear mixture planner on given components, for the lane
-// tests: c(accepted, absolute error, groups) under the current lane cap.
-// `settings` holds sd, the allowance, the coefficients' relative error and the
-// underflow bound; the evaluation charges are the star path's gamma(24, u) and
-// gamma(26, u).
-extern "C" SEXP RoBMA_selnorm_linear_plan(SEXP mean, SEXP coefficient, SEXP settings)
+// tests: c(accepted, absolute error, groups, omitted mass) under the current
+// lane cap, with attribute "groups" holding each group's mean, scaled mass,
+// tail radius and eight coefficients when accepted. `settings` holds sd, the
+// allowance, the coefficients' relative error and the underflow bound; the
+// evaluation charges are the star path's gamma(24, u) and gamma(26, u).
+// `early` (NULL or one logical per component) leaves the marked components
+// out before the planner, as the star path's early omission does.
+extern "C" SEXP RoBMA_selnorm_linear_plan(SEXP mean, SEXP coefficient, SEXP settings, SEXP early)
 {
-  ROBMA_NATIVE_BEGIN(mean, coefficient, settings)
+  ROBMA_NATIVE_BEGIN(mean, coefficient, settings, early)
   if (TYPEOF(mean) != REALSXP || TYPEOF(coefficient) != REALSXP || TYPEOF(settings) != REALSXP ||
-      XLENGTH(mean) != XLENGTH(coefficient) || XLENGTH(settings) != 4) {
-    Rf_error("'mean' and 'coefficient' must be numeric vectors of one length and 'settings' four numbers.");
+      XLENGTH(mean) != XLENGTH(coefficient) || XLENGTH(settings) != 4 ||
+      (early != R_NilValue && (TYPEOF(early) != LGLSXP || XLENGTH(early) != XLENGTH(mean)))) {
+    Rf_error("'mean' and 'coefficient' must be numeric vectors of one length, 'settings' four numbers "
+      "and 'early' NULL or one logical per component.");
   }
   const double *setting = REAL(settings);
   const long double unit = std::numeric_limits<double>::epsilon() / 2.0L;
+  const std::size_t total = static_cast<std::size_t>(XLENGTH(mean));
+  std::vector<double> kept_mean, kept_coefficient;
+  std::vector<unsigned char> gap;
+  std::size_t left_out = 0;
+  bool pending = false;
+  for (std::size_t i = 0; i < total; ++i) {
+    if (early != R_NilValue && LOGICAL(early)[i] == TRUE) {
+      ++left_out;
+      pending = true;
+      continue;
+    }
+    kept_mean.push_back(REAL(mean)[i]);
+    kept_coefficient.push_back(REAL(coefficient)[i]);
+    gap.push_back(pending ? 1 : 0);
+    pending = false;
+  }
   SelNormMixtureCompression plan;
   SelNormLinearPlanScratch scratch;
   double scale = 0;
-  const bool accepted = selnorm_compress_gaussian_mixture_linear(REAL(mean), REAL(coefficient),
-    static_cast<std::size_t>(XLENGTH(mean)), setting[0], setting[1], setting[2], setting[3],
+  const bool accepted = selnorm_compress_gaussian_mixture_linear(kept_mean.data(), kept_coefficient.data(),
+    kept_mean.size(), setting[0], setting[1], setting[2], setting[3],
     selnorm_mixture_compression_detail::gamma(24, unit),
-    selnorm_mixture_compression_detail::gamma(26, unit), &plan, &scale, scratch);
-  SEXP out = PROTECT(Rf_allocVector(REALSXP, 3));
+    selnorm_mixture_compression_detail::gamma(26, unit), &plan, &scale, scratch, total,
+    early == R_NilValue ? nullptr : gap.data(), left_out);
+  SEXP out = PROTECT(Rf_allocVector(REALSXP, 4));
   REAL(out)[0] = accepted ? 1.0 : 0.0;
   REAL(out)[1] = accepted ? static_cast<double>(plan.absolute_error) : NA_REAL;
   REAL(out)[2] = accepted ? static_cast<double>(plan.groups.size()) : NA_REAL;
+  REAL(out)[3] = accepted ? static_cast<double>(plan.input_omission_mass) : NA_REAL;
+  if (accepted) {
+    SEXP groups = PROTECT(Rf_allocMatrix(REALSXP, 11, static_cast<int>(plan.groups.size())));
+    for (std::size_t g = 0; g < plan.groups.size(); ++g) {
+      double *column = REAL(groups) + 11 * g;
+      column[0] = plan.groups[g].mean;
+      column[1] = static_cast<double>(plan.groups[g].scaled_mass);
+      column[2] = static_cast<double>(plan.groups[g].tail_radius);
+      for (int c = 0; c < 8; ++c) column[3 + c] = plan.groups[g].coefficient[c];
+    }
+    Rf_setAttrib(out, Rf_install("groups"), groups);
+    UNPROTECT(1);
+  }
   UNPROTECT(1);
+  return out;
+  ROBMA_NATIVE_END
+}
+
+// The test switch of the star path's early omission: TRUE (default) or FALSE;
+// NULL queries. Returns the previous value with the process's counts of
+// components left out early ("omitted") and of calls evaluated again without
+// early omission ("repeated") as attributes.
+extern "C" SEXP RoBMA_selnorm_star_early(SEXP flag)
+{
+  ROBMA_NATIVE_BEGIN(flag)
+  if (flag != R_NilValue && (TYPEOF(flag) != LGLSXP || XLENGTH(flag) != 1 || LOGICAL(flag)[0] == NA_LOGICAL)) {
+    Rf_error("'flag' must be TRUE, FALSE or NULL.");
+  }
+  // A fresh vector: Rf_ScalarLogical returns R's shared TRUE/FALSE, which
+  // must not carry attributes.
+  SEXP out = PROTECT(Rf_allocVector(LGLSXP, 1));
+  LOGICAL(out)[0] = cpp_selnorm_star_early_switch().load() ? TRUE : FALSE;
+  SEXP omitted = PROTECT(Rf_ScalarReal(static_cast<double>(cpp_selnorm_star_early_omitted().load())));
+  SEXP repeated = PROTECT(Rf_ScalarReal(static_cast<double>(cpp_selnorm_star_early_repeated().load())));
+  Rf_setAttrib(out, Rf_install("omitted"), omitted);
+  Rf_setAttrib(out, Rf_install("repeated"), repeated);
+  if (flag != R_NilValue) cpp_selnorm_star_early_switch().store(LOGICAL(flag)[0] == TRUE);
+  UNPROTECT(3);
   return out;
   ROBMA_NATIVE_END
 }

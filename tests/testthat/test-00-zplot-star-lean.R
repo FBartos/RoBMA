@@ -8,7 +8,8 @@
 # evaluator, 0 none), RoBMA_selnorm_star_lanes caps the kernels' lanes,
 # RoBMA_selnorm_star_requirements evaluates their CPU requirements, and
 # RoBMA_selnorm_star_grid and RoBMA_selnorm_star_normalizers run the grid and
-# step-normalizer kernels in a chosen lane.
+# step-normalizer kernels in a chosen lane, and RoBMA_selnorm_star_early switches
+# early omission and counts its effects.
 
 .star_lean_covariance <- function(sei, groups, within = .6, between = .3) {
 
@@ -497,7 +498,7 @@ test_that("the kernels' lanes give the same plans and components", {
   coefficient <- 0.1 + draws * 1e-7
   mean <- rep(0, length(coefficient))
   plan <- function(allowance) {
-    .Call("RoBMA_selnorm_linear_plan", mean, coefficient, c(1, allowance, 4e-15, 2^-999), PACKAGE = "RoBMA")
+    .Call("RoBMA_selnorm_linear_plan", mean, coefficient, c(1, allowance, 4e-15, 2^-999), NULL, PACKAGE = "RoBMA")
   }
   across <- function(allowance) {
     lapply(caps, function(cap) {
@@ -732,4 +733,76 @@ test_that("the row normalizer kernel gives the original batch values in every la
   none <- run(.gauss_hermite_nodes(7L)$nodes, utils::modifyList(cases$multi, list(omega = c(1e-10, 1, 1e-10, 1e-10))),
     0L)
   expect_identical(is.null(none$star), is.null(none$original))
+})
+
+
+test_that("components left out before the planner give the planner's own plan", {
+
+  previous <- .star_lean_lanes()
+  on.exit(.star_lean_lanes(previous), add = TRUE)
+  # Runs of ten components of one bin, every third coefficient far below the
+  # cutoff: left out early, each one must still end a moment run.
+  count <- 240L
+  mean <- rep(seq(-1, 1, length.out = 24L), each = 10L) + rep(seq(0, 1e-3, length.out = 10L), 24L)
+  coefficient <- 0.5 + 0.4 * sin(seq_len(count))
+  tiny <- seq_len(count) %% 3L == 0L
+  coefficient[tiny] <- 1e-30
+  plan <- function(early) {
+    .Call("RoBMA_selnorm_linear_plan", mean, coefficient, c(1, 1e-4, 4e-15, 2^-999), early, PACKAGE = "RoBMA")
+  }
+  for (cap in c(0L, 1L, 2L)) {
+    .star_lean_lanes(cap)
+    full <- plan(NULL)
+    expect_identical(full[[1L]], 1)
+    expect_gt(full[[4L]], 0)
+    expect_identical(plan(tiny), full)
+  }
+})
+
+
+test_that("early omission leaves every result of the double path unchanged", {
+
+  switch_early <- function(flag) .Call("RoBMA_selnorm_star_early", flag, PACKAGE = "RoBMA")
+  previous <- switch_early(NULL)
+  on.exit(switch_early(as.logical(previous)), add = TRUE)
+  threads <- RoBMA.get_option("native_threads")
+  on.exit(RoBMA.options(native_threads = threads), add = TRUE)
+  RoBMA.options(native_threads = 1L)
+  start <- switch_early(NULL)
+  for (case in .star_lean_cases()) {
+    for (bounded in if (length(case$omega) == 2L) c(FALSE, TRUE) else FALSE) {
+      peak <- max(.star_lean_call(case, bounded = bounded)$density)
+      for (allowance in peak * 10^seq(-6, 1, by = .5)) {
+        switch_early(TRUE)
+        on <- .star_lean_call(case, allowance = allowance, bounded = bounded)
+        switch_early(FALSE)
+        off <- .star_lean_call(case, allowance = allowance, bounded = bounded)
+        expect_identical(on, off)
+      }
+      switch_early(TRUE)
+      # Contexts in parallel: the marks of components left out at a context's
+      # end reach the next context's first stored component.
+      base <- .star_lean_call(case, allowance = 1e-3 * peak, bounded = bounded)
+      for (count in c(2L, 4L)) {
+        RoBMA.options(native_threads = count)
+        expect_identical(.star_lean_call(case, allowance = 1e-3 * peak, bounded = bounded), base)
+      }
+      RoBMA.options(native_threads = 1L)
+    }
+  }
+  end <- switch_early(NULL)
+  expect_gt(attr(end, "omitted") - attr(start, "omitted"), 0)
+  # A row the planner declines after early omission (few components: an
+  # order-3 rule) is evaluated again with its complete components.
+  case <- .star_lean_cases()$singleton
+  case$rule <- .gauss_hermite_nodes(3L)
+  allowance <- .5 * max(.star_lean_call(case)$density)
+  switch_early(TRUE)
+  start <- switch_early(NULL)
+  on <- .star_lean_call(case, allowance = allowance)
+  end <- switch_early(NULL)
+  switch_early(FALSE)
+  expect_identical(on, .star_lean_call(case, allowance = allowance))
+  expect_true(2L %in% .star_lean_rows(on))
+  expect_gt(attr(end, "repeated") - attr(start, "repeated"), 0)
 })

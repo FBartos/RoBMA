@@ -32,7 +32,10 @@ enum StarLeanStatus {
 };
 
 // Row routes reported by the private diagnostic.
-enum StarLeanRoute { star_lean_row_empty = 0, star_lean_row_plan = 1, star_lean_row_original = 2 };
+// A row the planner declines after early omission needs its complete
+// components (star_lean_row_complete): the call is evaluated again without it.
+enum StarLeanRoute { star_lean_row_empty = 0, star_lean_row_plan = 1, star_lean_row_original = 2,
+  star_lean_row_complete = 3 };
 
 // A computed coefficient below this is an underflow; its true value, after
 // at most k + 8 roundings of factors no larger than one past the first normal
@@ -60,12 +63,22 @@ struct StarLeanSetup {
   std::vector<SelNormStarNormalizerRow> normalizer;
   int lane = 0;                                 // selnorm_tail::star_lane()
   bool fused = false;                           // the build fuses child locations
+  // Early omission (star_lean_store): each row's linear-planner cutoff, or -1
+  // where the planner's omission cannot be decided before emission.
+  bool early = false;
+  std::vector<double> omission;
 };
 
 struct StarLeanFragment {
   // Per original row, in (context, common node, child node) order.
   std::vector<std::vector<double>> means, coefficient;
   std::vector<std::size_t> underflow;
+  // With early omission: the components left out before storage, a mark on
+  // each stored component that such components precede, and whether the
+  // last ones of the row were left out (for the next context).
+  std::vector<std::size_t> early;
+  std::vector<std::vector<unsigned char>> gap;
+  std::vector<unsigned char> pending;
   long double argument = 0;        // |argument| of the context scale exponential
   long double scale_error = 0;     // relative error of an own-normalizer A
   double largest_scale = 0;        // largest context scale of a collecting context
@@ -265,6 +278,81 @@ std::size_t star_lean_emit(int lane, const double *scale, const double *product,
   return star_scalar::emit(scale, product, factor, count, star_lean_underflow, target);
 }
 
+// Early omission. A coefficient is c = gamma[q] * (H / P~_i) with H the group
+// product of `members` scaled normalizers, each rounded: the computed quotient
+// is at most S^(members - 1) (1 + u)^members, S the largest scaled normalizer of
+// the group. That bound, rounded up.
+long double star_lean_ratio_bound(const double *scaled, std::size_t count, int members)
+{
+  double largest = 0;
+  for (std::size_t i = 0; i < count; ++i) largest = std::max(largest, scaled[i]);
+  const long double u = std::numeric_limits<double>::epsilon() / 2.0L;
+  long double bound = 1;
+  for (int member = 1; member < members; ++member) {
+    bound = selnorm_mixture_compression_detail::round_up(bound * largest);
+  }
+  return selnorm_mixture_compression_detail::round_up(bound *
+    selnorm_mixture_compression_detail::round_up(1 + (members + 1.0L) * u));
+}
+
+// Stores components [0, count) of one segment of a row (a context's row, or a
+// row and common node), with their locations: with early omission only those
+// from the first to the last whose bound gamma[q] * ratio exceeds the row's
+// planner cutoff. Each one left out is then a computed coefficient the planner
+// would omit; it is counted, and the next stored component is marked as one
+// that omitted components precede (the planner ends its moment run there).
+void star_lean_store(const StarLeanSetup &setup, int row, const double *gamma, long double ratio,
+    const double *product, const double *scaled, const double *location, std::size_t count,
+    StarLeanFragment *out)
+{
+  std::size_t first = 0, last = count;
+  if (setup.early) {
+    const double cutoff = setup.omission[row];
+    if (cutoff >= 0) {
+      using selnorm_mixture_compression_detail::round_up;
+      while (first < count && !(round_up(static_cast<long double>(gamma[first]) * ratio) > cutoff)) ++first;
+      while (last > first && !(round_up(static_cast<long double>(gamma[last - 1]) * ratio) > cutoff)) --last;
+    }
+    std::vector<unsigned char> &gap = out->gap[row];
+    if (first > 0) out->pending[row] = 1;
+    if (last > first) {
+      gap.push_back(out->pending[row]);
+      gap.resize(gap.size() + (last - first - 1), 0);
+      out->pending[row] = last < count ? 1 : 0;
+    }
+    out->early[row] += count - (last - first);
+  }
+  if (last == first) return;
+  out->means[row].insert(out->means[row].end(), location + first, location + last);
+  std::vector<double> &target = out->coefficient[row];
+  const std::size_t start = target.size();
+  target.resize(start + (last - first));
+  out->underflow[row] += star_lean_emit(setup.lane, gamma + first, product + first, scaled + first,
+    last - first, target.data() + start);
+}
+
+// The same for an absorbed singleton's component, whose coefficient is beta.
+void star_lean_store_single(const StarLeanSetup &setup, int row, double beta, double location,
+    StarLeanFragment *out)
+{
+  if (setup.early && setup.omission[row] >= 0 && !(beta > setup.omission[row])) {
+    out->pending[row] = 1;
+    ++out->early[row];
+    return;
+  }
+  if (setup.early) {
+    out->gap[row].push_back(out->pending[row]);
+    out->pending[row] = 0;
+  }
+  out->means[row].push_back(location);
+  double value = beta;
+  if (!(value >= star_lean_underflow)) {
+    value = 0;
+    ++out->underflow[row];
+  }
+  out->coefficient[row].push_back(value);
+}
+
 // One context: raw A (always) and, when `collect`, the components of every
 // row in the original order of the log-scale path.
 int star_lean_context(const StarLeanSetup &setup, const double *means, int contexts,
@@ -275,7 +363,6 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
   const int k = setup.k, n = setup.order, G = setup.groups;
   const std::size_t N = static_cast<std::size_t>(n);
   const auto mean_of = [&](int row) { return means[context + static_cast<std::size_t>(contexts) * row]; };
-  const auto underflow = [](double value) { return !(value >= star_lean_underflow); };
   scratch.location.resize(N);
   // The context scale; an own normalizer needs A first.
   const auto scale = [&](long double log_A, long double A_error, double *sigma) {
@@ -306,15 +393,15 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
     const EnvelopeGroupGeometry &group = setup.geometry[0];
     const int size = static_cast<int>(group.row_index.size());
     scratch.scaled.resize(static_cast<std::size_t>(size) * N);
+    scratch.location.resize(static_cast<std::size_t>(size) * N);
     scratch.product.assign(N, 1.0);
     for (int member = 0; member < size; ++member) {
       const int row = group.row_index[member];
       const double m = mean_of(row), loading = group.loading[member];
-      double *location = scratch.location.data();
+      double *location = scratch.location.data() + static_cast<std::size_t>(member) * N;
       double *scaled = scratch.scaled.data() + static_cast<std::size_t>(member) * N;
       if (!cpp_selnorm_star_normalizers(setup.normalizer[row], nodes, m, loading, setup.fused, N,
           setup.inverse_scale, location, scaled, scratch.product.data())) return star_lean_normalizer;
-      if (collect) out->means[row].insert(out->means[row].end(), location, location + N);
     }
     long double A = 0;
     for (int q = 0; q < n; ++q) A += setup.weight_long[q] * static_cast<long double>(scratch.product[q]);
@@ -326,14 +413,13 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
     if (!scale(log_tilde + k * setup.log_scale, A_error, &sigma)) return star_lean_scale;
     scratch.gamma.resize(N);
     for (int q = 0; q < n; ++q) scratch.gamma[q] = sigma * setup.weight[q];
+    const long double ratio = setup.early ? star_lean_ratio_bound(scratch.scaled.data(), scratch.scaled.size(), size) :
+      0.0L;
     for (int member = 0; member < size; ++member) {
       const int row = group.row_index[member];
-      const double *scaled = scratch.scaled.data() + static_cast<std::size_t>(member) * N;
-      std::vector<double> &target = out->coefficient[row];
-      const std::size_t start = target.size();
-      target.resize(start + N);
-      out->underflow[row] += star_lean_emit(setup.lane, scratch.gamma.data(), scratch.product.data(), scaled, N,
-        target.data() + start);
+      const std::size_t at = static_cast<std::size_t>(member) * N;
+      star_lean_store(setup, row, scratch.gamma.data(), ratio, scratch.product.data(), scratch.scaled.data() + at,
+        scratch.location.data() + at, N, out);
     }
     return star_lean_used;
   }
@@ -357,36 +443,29 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
     product_size += block;
   }
   scratch.scaled.resize(scaled_size);
+  scratch.location.resize(scaled_size);
   scratch.product.resize(product_size);
   for (int g = 0; g < G; ++g) {
     const EnvelopeGroupGeometry &group = setup.geometry[g];
     if (!group.singleton_child) continue;
     const int row = group.row_index[0];
-    double *location = scratch.location.data();
+    double *location = scratch.location.data() + scaled_offset[row];
     const double m = mean_of(row);
     for (int p = 0; p < n; ++p) location[p] = m + group.common_loading[0] * nodes[p];
     double *scaled = scratch.scaled.data() + scaled_offset[row];
     if (!cpp_selnorm_star_normalizers(setup.normalizer[row], nullptr, 0.0, 0.0, setup.fused, N,
         setup.inverse_scale, location, scaled, nullptr)) return star_lean_normalizer;
     for (int p = 0; p < n; ++p) scratch.integral_long[g * N + p] = scaled[p];
-    if (collect) out->means[row].insert(out->means[row].end(), location, location + N);
   }
   for (int g = 0; g < G; ++g) {
     const EnvelopeGroupGeometry &group = setup.geometry[g];
     if (group.singleton_child) continue;
     const int size = static_cast<int>(group.row_index.size());
-    if (collect) {
-      for (int member = 0; member < size; ++member) {
-        std::vector<double> &target = out->means[group.row_index[member]];
-        target.reserve(target.size() + N * N);
-      }
-    }
     double *product = scratch.product.data() + product_offset[g];
     std::fill_n(product, N * N, 1.0);
-    scratch.location.resize(N * N);
     for (int member = 0; member < size; ++member) {
       const int row = group.row_index[member];
-      double *location = scratch.location.data();
+      double *location = scratch.location.data() + scaled_offset[row];
       double *scaled = scratch.scaled.data() + scaled_offset[row];
       for (int p = 0; p < n; ++p) {
         // The log-scale path forms the conditional mean first, then the child
@@ -401,7 +480,6 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
           return star_lean_normalizer;
         }
       }
-      if (collect) out->means[row].insert(out->means[row].end(), location, location + N * N);
     }
     for (int p = 0; p < n; ++p) {
       const double *row_product = product + static_cast<std::size_t>(p) * N;
@@ -423,32 +501,26 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
   double sigma = 0;
   if (!scale(log_tilde + k * setup.log_scale, A_error, &sigma)) return star_lean_scale;
   scratch.gamma.resize(N);
-  std::vector<std::size_t> start(k, 0);
   for (int g = 0; g < G; ++g) {
     const EnvelopeGroupGeometry &group = setup.geometry[g];
     const int size = static_cast<int>(group.row_index.size());
-    for (int member = 0; member < size; ++member) {
-      std::vector<double> &target = out->coefficient[group.row_index[member]];
-      start[group.row_index[member]] = target.size();
-      target.resize(target.size() + (group.singleton_child ? N : N * N));
-    }
+    const long double ratio = setup.early && !group.singleton_child ?
+      star_lean_ratio_bound(scratch.scaled.data() + scaled_offset[group.row_index[0]], N * N * size, size) : 0.0L;
     for (int p = 0; p < n; ++p) {
       const double others = static_cast<double>(scratch.common_long[p] / scratch.integral_long[g * N + p]);
       const double beta = (sigma * setup.weight[p]) * others;
       if (group.singleton_child) {
         const int row = group.row_index[0];
-        double value = beta;
-        if (underflow(value)) { value = 0; ++out->underflow[row]; }
-        out->coefficient[row][start[row] + p] = value;
+        star_lean_store_single(setup, row, beta, scratch.location[scaled_offset[row] + p], out);
         continue;
       }
       for (int q = 0; q < n; ++q) scratch.gamma[q] = beta * setup.weight[q];
-      const double *product = scratch.product.data() + product_offset[g] + static_cast<std::size_t>(p) * N;
+      const std::size_t at = static_cast<std::size_t>(p) * N;
+      const double *product = scratch.product.data() + product_offset[g] + at;
       for (int member = 0; member < size; ++member) {
         const int row = group.row_index[member];
-        const double *scaled = scratch.scaled.data() + scaled_offset[row] + static_cast<std::size_t>(p) * N;
-        double *target = out->coefficient[row].data() + start[row] + static_cast<std::size_t>(p) * N;
-        out->underflow[row] += star_lean_emit(setup.lane, scratch.gamma.data(), product, scaled, N, target);
+        star_lean_store(setup, row, scratch.gamma.data(), ratio, product,
+          scratch.scaled.data() + scaled_offset[row] + at, scratch.location.data() + scaled_offset[row] + at, N, out);
       }
     }
   }
@@ -457,7 +529,10 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
 
 struct StarLeanRow {
   const double *mean = nullptr, *coefficient = nullptr;
-  std::size_t count = 0, underflow = 0;
+  // Stored components, all components and those left out early (with their
+  // run marks, gap).
+  std::size_t count = 0, total = 0, early = 0, underflow = 0;
+  const unsigned char *gap = nullptr;
   double sd = 0, sei = 0;
 };
 
@@ -493,7 +568,11 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
   const bool grouped = compression_allowance > 0.0 && size >= 16 &&
     selnorm_compress_gaussian_mixture_linear(row.mean, row.coefficient, row.count, row.sd,
       row_allowance / row.sei, grid.coefficient_error, star_lean_underflow_bound,
-      grid.polynomial_point, grid.exact_point, &plan, &scale, scratch.planner);
+      grid.polynomial_point, grid.exact_point, &plan, &scale, scratch.planner, row.total, row.gap, row.early);
+  if (!grouped && row.early > 0) {
+    std::fill(workspace.row_density.begin(), workspace.row_density.end(), 0.0L);
+    return star_lean_row_complete;
+  }
   if (!grouped) {
     // The original evaluator receives log coefficients: a log and its
     // exponential add (|log c| + 2) u to each coefficient's relative error, and
@@ -770,6 +849,17 @@ void star_lean_evaluate_rows(std::vector<StarLeanRow> const &rows, double compre
 // the decision do not depend on the thread count. A call whose collecting
 // contexts all have a scale below star_lean_scale_floor declines here, from
 // the context scales only.
+// An empty fragment of k rows.
+void star_lean_fragment_start(StarLeanFragment &fragment, int k, bool early)
+{
+  fragment.means.assign(k, {});
+  fragment.coefficient.assign(k, {});
+  fragment.underflow.assign(k, 0);
+  fragment.early.assign(early ? k : 0, 0);
+  fragment.gap.assign(early ? k : 0, {});
+  fragment.pending.assign(early ? k : 0, 0);
+}
+
 int star_lean_rules(const StarLeanSetup &setup, const double *means, int contexts,
     const double *omega, const SelNormKernelData &selection, const double *nodes,
     const double *log_normalizers, const double *context_log_weights, int threads,
@@ -777,9 +867,7 @@ int star_lean_rules(const StarLeanSetup &setup, const double *means, int context
     long double *coefficient_error)
 {
   const int k = setup.k;
-  rows.means.assign(k, {});
-  rows.coefficient.assign(k, {});
-  rows.underflow.assign(k, 0);
+  star_lean_fragment_start(rows, k, setup.early);
   rows.argument = 0;
   rows.scale_error = 0;
   rows.largest_scale = 0;
@@ -807,9 +895,7 @@ int star_lean_rules(const StarLeanSetup &setup, const double *means, int context
       for (int context = 0; context < contexts; ++context) {
         try {
           StarLeanFragment &fragment = fragments[context];
-          fragment.means.assign(k, {});
-          fragment.coefficient.assign(k, {});
-          fragment.underflow.assign(k, 0);
+          star_lean_fragment_start(fragment, k, setup.early);
           status[context] = star_lean_context(setup, means, contexts, context, omega, selection,
             nodes, log_normalizers, context_log_weights[context], collect(context), scratch,
             &fragment, &context_local[context]);
@@ -822,9 +908,7 @@ int star_lean_rules(const StarLeanSetup &setup, const double *means, int context
     StarLeanScratch scratch;
     for (int context = 0; context < contexts; ++context) {
       StarLeanFragment &fragment = fragments[context];
-      fragment.means.assign(k, {});
-      fragment.coefficient.assign(k, {});
-      fragment.underflow.assign(k, 0);
+      star_lean_fragment_start(fragment, k, setup.early);
       status[context] = star_lean_context(setup, means, contexts, context, omega, selection,
         nodes, log_normalizers, context_log_weights[context], collect(context), scratch,
         &fragment, &context_local[context]);
@@ -850,6 +934,15 @@ int star_lean_rules(const StarLeanSetup &setup, const double *means, int context
         rows.coefficient[row].insert(rows.coefficient[row].end(),
           fragment.coefficient[row].begin(), fragment.coefficient[row].end());
         rows.underflow[row] += fragment.underflow[row];
+        if (setup.early) {
+          // Components a context left out at its end precede the next stored one.
+          std::vector<unsigned char> &gap = fragment.gap[row];
+          if (!gap.empty() && rows.pending[row]) gap[0] = 1;
+          rows.gap[row].insert(rows.gap[row].end(), gap.begin(), gap.end());
+          rows.pending[row] = gap.empty() ? (rows.pending[row] | fragment.pending[row]) : fragment.pending[row];
+          rows.early[row] += fragment.early[row];
+          std::vector<unsigned char>().swap(gap);
+        }
         std::vector<double>().swap(fragment.means[row]);
         std::vector<double>().swap(fragment.coefficient[row]);
       }
@@ -861,6 +954,45 @@ int star_lean_rules(const StarLeanSetup &setup, const double *means, int context
   if (rows.collecting && !(rows.largest_scale >= star_lean_scale_floor)) return star_lean_scale;
   *coefficient_error = star_lean_coefficient_error(setup, rows.argument, rows.scale_error);
   return std::isfinite(*coefficient_error) ? star_lean_used : star_lean_scale;
+}
+
+// Early omission (star_lean_store): a row's linear-planner cutoff when the
+// planner will run on it (a positive allowance, 16 or more grid points, eight
+// or more components) and its omission is decided by the cutoff alone: the
+// cutoff the planner computes from the row's allowance, sd and component
+// count is available for every coefficient error it can receive (below one
+// half), and a coefficient the emission zeroes (at most 2^-999) falls under it.
+void star_lean_omission(StarLeanSetup &setup, double allowance, int size, double maximum_weight,
+    const double *selection_se, int contexts, const double *context_log_weights)
+{
+  setup.early = false;
+  setup.omission.assign(setup.k, -1.0);
+  if (!cpp_selnorm_star_early_switch().load(std::memory_order_relaxed)) return;
+  if (!(allowance > 0.0) || size < 16 || !(maximum_weight > 0.0) || !std::isfinite(maximum_weight)) return;
+  std::size_t active = 0;
+  for (int context = 0; context < contexts; ++context) {
+    active += context_log_weights[context] != -std::numeric_limits<double>::infinity();
+  }
+  if (active == 0) return;
+  // As star_lean_evaluate_rows and star_lean_row form the planner's allowance.
+  const long double row_allowance = static_cast<long double>(allowance) /
+    (static_cast<long double>(setup.k) * maximum_weight);
+  const std::size_t N = static_cast<std::size_t>(setup.order);
+  for (const EnvelopeGroupGeometry &group : setup.geometry) {
+    const std::size_t per_context = setup.groups == 1 || group.singleton_child ? N : N * N;
+    for (std::size_t member = 0; member < group.row_index.size(); ++member) {
+      const int row = group.row_index[member];
+      const std::size_t total = active * per_context;
+      const long double original_allowance = row_allowance / selection_se[row];
+      if (total < 8 || !(original_allowance > 0) || !std::isfinite(original_allowance)) continue;
+      const double sd = group.residual_sd[member];
+      const SelNormLinearCutoff low = selnorm_linear_cutoff(original_allowance, sd, total, 0.0L);
+      const SelNormLinearCutoff high = selnorm_linear_cutoff(original_allowance, sd, total, 0.5L);
+      if (low.value < 0 || high.value < 0 || !(star_lean_underflow_bound <= low.threshold)) continue;
+      setup.omission[row] = low.value;
+      setup.early = true;
+    }
+  }
 }
 
 // The staged outputs of the double-precision path.
@@ -888,36 +1020,9 @@ int star_lean_project(const std::vector<double> &covariance, int dimension,
   int status = star_lean_prepare(covariance, dimension, selection_se, envelope, omega, selection,
     means, contexts, log_weights, order, cached_rules, saved_rules, &setup);
   if (status != star_lean_used) return status;
-  StarLeanResult result;
-  result.compact_log_normalizers.assign(contexts, std::numeric_limits<double>::quiet_NaN());
-  StarLeanFragment collected;
-  long double coefficient_error = 0;
-  status = star_lean_rules(setup, means, contexts, omega, selection, nodes, log_normalizers,
-    context_log_weights, threads, result.compact_log_normalizers, collected, &coefficient_error);
-  if (status != star_lean_used) return status;
-  // The mass of the original path, from the same raw logarithms.
-  double log_mass = -std::numeric_limits<double>::infinity();
-  std::size_t active_contexts = 0;
-  for (int context = 0; context < contexts; ++context) {
-    const double local = result.compact_log_normalizers[context];
-    const bool collect = context_log_weights[context] != -std::numeric_limits<double>::infinity();
-    active_contexts += collect;
-    if (log_normalizers == nullptr && collect) {
-      log_mass = log_add_exp(log_mass, context_log_weights[context]);
-    } else if (log_normalizers != nullptr) {
-      log_mass = log_add_exp(log_mass, context_log_weights[context] -
-        log_normalizers[context] + local);
-    }
-  }
-  result.route.assign(dimension, star_lean_row_empty);
-  result.density.assign(size, 0.0);
-  if (active_contexts == 0) {
-    // The original path's zero-mass, unavailable result.
-    *out = std::move(result);
-    return star_lean_used;
-  }
   // The grid weights of the original path.
   std::vector<double> grid_weight(size);
+  double maximum_weight = 0;
   for (int point = 0; point < size; ++point) {
     int bin = 0;
     for (int candidate = 0; candidate < selection.n_bins; ++candidate) {
@@ -928,61 +1033,110 @@ int star_lean_project(const std::vector<double> &covariance, int dimension,
       }
     }
     grid_weight[point] = omega[bin];
+    maximum_weight = std::max(maximum_weight, grid_weight[point]);
   }
-  SelNormMixtureProjectionWorkspace mixture(z, size, grid_weight.data());
-  std::vector<StarLeanRow> rows(dimension);
-  for (const EnvelopeGroupGeometry &group : setup.geometry) {
-    for (std::size_t member = 0; member < group.row_index.size(); ++member) {
-      rows[group.row_index[member]].sd = group.residual_sd[member];
+  star_lean_omission(setup, allowance, size, maximum_weight, selection_se, contexts, context_log_weights);
+  StarLeanResult result;
+  StarLeanFragment collected;
+  long double coefficient_error = 0;
+  // A row the planner declines after early omission needs its complete
+  // components: the call is then evaluated again without early omission.
+  for (;;) {
+    result = StarLeanResult();
+    result.compact_log_normalizers.assign(contexts, std::numeric_limits<double>::quiet_NaN());
+    status = star_lean_rules(setup, means, contexts, omega, selection, nodes, log_normalizers,
+      context_log_weights, threads, result.compact_log_normalizers, collected, &coefficient_error);
+    if (status != star_lean_used) return status;
+    // The mass of the original path, from the same raw logarithms.
+    double log_mass = -std::numeric_limits<double>::infinity();
+    std::size_t active_contexts = 0;
+    for (int context = 0; context < contexts; ++context) {
+      const double local = result.compact_log_normalizers[context];
+      const bool collect = context_log_weights[context] != -std::numeric_limits<double>::infinity();
+      active_contexts += collect;
+      if (log_normalizers == nullptr && collect) {
+        log_mass = log_add_exp(log_mass, context_log_weights[context]);
+      } else if (log_normalizers != nullptr) {
+        log_mass = log_add_exp(log_mass, context_log_weights[context] -
+          log_normalizers[context] + local);
+      }
     }
+    result.route.assign(dimension, star_lean_row_empty);
+    result.density.assign(size, 0.0);
+    if (active_contexts == 0) {
+      // The original path's zero-mass, unavailable result.
+      *out = std::move(result);
+      return star_lean_used;
+    }
+    SelNormMixtureProjectionWorkspace mixture(z, size, grid_weight.data());
+    std::vector<StarLeanRow> rows(dimension);
+    for (const EnvelopeGroupGeometry &group : setup.geometry) {
+      for (std::size_t member = 0; member < group.row_index.size(); ++member) {
+        rows[group.row_index[member]].sd = group.residual_sd[member];
+      }
+    }
+    for (int row = 0; row < dimension; ++row) {
+      rows[row].mean = collected.means[row].data();
+      rows[row].coefficient = collected.coefficient[row].data();
+      rows[row].count = collected.means[row].size();
+      rows[row].early = setup.early ? collected.early[row] : 0;
+      rows[row].total = rows[row].count + rows[row].early;
+      rows[row].gap = setup.early ? collected.gap[row].data() : nullptr;
+      rows[row].underflow = collected.underflow[row];
+      rows[row].sei = selection_se[row];
+      result.components += rows[row].total;
+    }
+    // Unit roundoffs of one evaluated point beyond the planner's Horner and
+    // moment charges: the ordinate (16), its product, the grid weight applied
+    // in long double, and the long-double scale and its product (6, covering
+    // double-width long double); an exact term adds the coefficient's scaling
+    // and one for an ordinate past the Cephes range.
+    const long double unit = std::numeric_limits<double>::epsilon() / 2.0L;
+    StarLeanGrid grid;
+    grid.sorted = std::is_sorted(z, z + size);
+    grid.coefficient_error = coefficient_error;
+    grid.polynomial_point = selnorm_mixture_compression_detail::gamma(24, unit);
+    grid.exact_point = selnorm_mixture_compression_detail::gamma(26, unit);
+    std::vector<long double> values;
+    long double error = 0.0L, input_omitted_mass = 0.0L;
+    star_lean_evaluate_rows(rows, allowance, grid, mixture, values, error, input_omitted_mass,
+      result.route, threads);
+    if (setup.early && std::find(result.route.begin(), result.route.end(), star_lean_row_complete) !=
+        result.route.end()) {
+      setup.early = false;
+      cpp_selnorm_star_early_repeated().fetch_add(1, std::memory_order_relaxed);
+      continue;
+    }
+    if (setup.early) {
+      unsigned long long left_out = 0;
+      for (const StarLeanRow &row : rows) left_out += row.early;
+      cpp_selnorm_star_early_omitted().fetch_add(left_out, std::memory_order_relaxed);
+    }
+    // The original path's final checks; a failure leaves the call to that path.
+    for (int point = 0; point < size; ++point) {
+      result.density[point] = static_cast<double>(values[point]);
+      if (!std::isfinite(result.density[point]) || result.density[point] < 0.0) return star_lean_failed;
+    }
+    if (input_omitted_mass > 0) {
+      const long double weighted = input_omitted_mass * *std::max_element(omega, omega + selection.n_bins);
+      if (!(weighted > 0) || !std::isfinite(weighted)) return star_lean_failed;
+      input_omitted_mass = selnorm_mixture_compression_detail::round_up(weighted);
+    }
+    double represented_omission = static_cast<double>(input_omitted_mass);
+    if (static_cast<long double>(represented_omission) < input_omitted_mass)
+      represented_omission = std::nextafter(represented_omission, std::numeric_limits<double>::infinity());
+    if (!std::isfinite(represented_omission)) return star_lean_failed;
+    result.omitted_mass_error = represented_omission;
+    result.mass = std::exp(log_mass);
+    result.compression_error = static_cast<double>(error);
+    if (static_cast<long double>(result.compression_error) < error) {
+      result.compression_error = std::nextafter(result.compression_error, std::numeric_limits<double>::infinity());
+    }
+    if (!(std::isfinite(result.mass) && result.mass > 0.0 && std::isfinite(result.compression_error))) {
+      return star_lean_failed;
+    }
+    result.available = true;
+    *out = std::move(result);
+    return star_lean_used;
   }
-  for (int row = 0; row < dimension; ++row) {
-    rows[row].mean = collected.means[row].data();
-    rows[row].coefficient = collected.coefficient[row].data();
-    rows[row].count = collected.means[row].size();
-    rows[row].underflow = collected.underflow[row];
-    rows[row].sei = selection_se[row];
-    result.components += rows[row].count;
-  }
-  // Unit roundoffs of one evaluated point beyond the planner's Horner and
-  // moment charges: the ordinate (16), its product, the grid weight applied
-  // in long double, and the long-double scale and its product (6, covering
-  // double-width long double); an exact term adds the coefficient's scaling
-  // and one for an ordinate past the Cephes range.
-  const long double unit = std::numeric_limits<double>::epsilon() / 2.0L;
-  StarLeanGrid grid;
-  grid.sorted = std::is_sorted(z, z + size);
-  grid.coefficient_error = coefficient_error;
-  grid.polynomial_point = selnorm_mixture_compression_detail::gamma(24, unit);
-  grid.exact_point = selnorm_mixture_compression_detail::gamma(26, unit);
-  std::vector<long double> values;
-  long double error = 0.0L, input_omitted_mass = 0.0L;
-  star_lean_evaluate_rows(rows, allowance, grid, mixture, values, error, input_omitted_mass,
-    result.route, threads);
-  // The original path's final checks; a failure leaves the call to that path.
-  for (int point = 0; point < size; ++point) {
-    result.density[point] = static_cast<double>(values[point]);
-    if (!std::isfinite(result.density[point]) || result.density[point] < 0.0) return star_lean_failed;
-  }
-  if (input_omitted_mass > 0) {
-    const long double weighted = input_omitted_mass * *std::max_element(omega, omega + selection.n_bins);
-    if (!(weighted > 0) || !std::isfinite(weighted)) return star_lean_failed;
-    input_omitted_mass = selnorm_mixture_compression_detail::round_up(weighted);
-  }
-  double represented_omission = static_cast<double>(input_omitted_mass);
-  if (static_cast<long double>(represented_omission) < input_omitted_mass)
-    represented_omission = std::nextafter(represented_omission, std::numeric_limits<double>::infinity());
-  if (!std::isfinite(represented_omission)) return star_lean_failed;
-  result.omitted_mass_error = represented_omission;
-  result.mass = std::exp(log_mass);
-  result.compression_error = static_cast<double>(error);
-  if (static_cast<long double>(result.compression_error) < error) {
-    result.compression_error = std::nextafter(result.compression_error, std::numeric_limits<double>::infinity());
-  }
-  if (!(std::isfinite(result.mass) && result.mass > 0.0 && std::isfinite(result.compression_error))) {
-    return star_lean_failed;
-  }
-  result.available = true;
-  *out = std::move(result);
-  return star_lean_used;
 }
