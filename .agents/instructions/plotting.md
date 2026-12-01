@@ -314,9 +314,12 @@ every lane. Values differ only where an existing primitive differs by lane:
 the scalar lane's library `erfc` outside the CDF table and its Cody-split
 Gaussian ordinate against the vector lanes' rational tail and compensated
 square, within the charged bounds. The test and timing cap
-`RoBMA_selnorm_star_lanes` (0 automatic, 1 no AVX-512, 2 scalar) limits every
-vector kernel, the older tail helpers included, so one build reproduces each
-lane; at 0 every kernel keeps its own dispatch.
+`RoBMA_selnorm_star_lanes` (0 automatic, 1 no AVX-512, 2 scalar) limits the
+star lanes only: a star call reads `star_lane()` once and passes that lane to
+every star kernel it reaches (normalizer batches, emission, planner runs, grid
+groups, Gaussian ordinates), so one build reproduces each lane of the double
+path, while every other kernel (the older tail helpers of the likelihood and
+of the original path a star call may fall back to) keeps the CPU's dispatch.
 `test-00-zplot-star-lean.R` pins both paths, the row routes (`lean_rows`), the
 lanes and a plain-R finite-rule oracle.
 

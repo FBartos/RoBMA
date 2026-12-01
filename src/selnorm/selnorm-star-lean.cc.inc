@@ -518,6 +518,7 @@ struct StarLeanRow {
 
 struct StarLeanGrid {
   bool sorted = false;
+  int lane = 0;  // the call's star lane (StarLeanSetup::lane)
   long double coefficient_error = 0, polynomial_point = 0, exact_point = 0;
 };
 
@@ -586,7 +587,7 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
   const bool grouped = compression_allowance > 0.0 && size >= 16 &&
     selnorm_compress_gaussian_mixture_linear(row.mean, row.coefficient, row.count, row.sd,
       row_allowance / row.sei, grid.coefficient_error, star_lean_underflow_bound,
-      grid.polynomial_point, grid.exact_point, &plan, &scale, scratch.planner);
+      grid.polynomial_point, grid.exact_point, grid.lane, &plan, &scale, scratch.planner);
   if (!grouped) {
     // The original evaluator receives log coefficients: a log and its
     // exponential add (|log c| + 2) u to each coefficient's relative error, and
@@ -646,7 +647,7 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
   };
   const auto ordinate_at = [&](int point, double center) {
     double t = 0, ordinate = 0;
-    selnorm_tail::gaussian_ordinates_affine(z + point, 1, row.sei, center, row.sd, &t, &ordinate);
+    selnorm_tail::gaussian_ordinates_affine(z + point, 1, row.sei, center, row.sd, &t, &ordinate, grid.lane);
     return ordinate;
   };
   // Original components of a group at one point, in scaled units.
@@ -674,14 +675,14 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
     }
     density[point] += exact(group, point);
   };
-  const int lane = selnorm_tail::star_lane();
+  const int lane = grid.lane;
   for (SelNormGaussianMomentGroup const &group : plan.groups) {
     if (group.source_count == 1) {
       // Singletons use their original coefficient at every weighted point.
       const std::size_t original = plan.source_index[group.source_begin];
       const double coefficient = row.coefficient[original] * inverse_scale;
       selnorm_tail::gaussian_ordinates_affine(z, size, row.sei, row.mean[original], row.sd,
-        scratch.t.data(), scratch.ordinate.data());
+        scratch.t.data(), scratch.ordinate.data(), lane);
       for (int point = 0; point < size; ++point) {
         if (weight[point] > 0.0) accum[point] += coefficient * scratch.ordinate[point];
       }
@@ -731,7 +732,7 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
       if (!grid.sorted && beyond(group, score(point, group.mean))) continue;
       if (group.constant) {
         double t = 0, ordinate = 0;
-        selnorm_tail::gaussian_ordinates_affine(z + point, 1, row.sei, group.mean, row.sd, &t, &ordinate);
+        selnorm_tail::gaussian_ordinates_affine(z + point, 1, row.sei, group.mean, row.sd, &t, &ordinate, lane);
         const bool ordinary = group.double_safe && std::isfinite(t) && (t == 0 || std::isnormal(t));
         if (ordinary) accum[point] += group.coefficient[0] * ordinate;
         else density[point] += group.coefficient_long[0] * ordinate;
@@ -1162,6 +1163,7 @@ int star_lean_project(const std::vector<double> &covariance, int dimension,
   StarLeanGrid grid;
   grid.sorted = std::is_sorted(z, z + size);
   grid.coefficient_error = coefficient_error;
+  grid.lane = setup.lane;
   grid.polynomial_point = selnorm_mixture_compression_detail::gamma(24, unit);
   grid.exact_point = selnorm_mixture_compression_detail::gamma(26, unit);
   std::vector<long double> values;

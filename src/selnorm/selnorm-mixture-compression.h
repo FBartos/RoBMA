@@ -607,7 +607,8 @@ inline bool selnorm_compress_gaussian_mixture(
 // at most `underflow_bound`, so it must fall under the cutoff. The returned
 // error also covers the path's double evaluation (LinearCharges). *scale
 // receives the largest coefficient; plan.log_scale is its logarithm. False
-// leaves *out untouched; the caller then uses the original planner.
+// leaves *out untouched; the caller then uses the original planner. `lane` is
+// the star call's lane for the moment runs (selnorm_tail::star_lane()).
 // Buffers of the linear planner reused across the rows of one evaluation.
 struct SelNormLinearPlanScratch {
   std::vector<selnorm_mixture_compression_detail::Bin<double>> bins;
@@ -620,7 +621,7 @@ struct SelNormLinearPlanScratch {
 inline bool selnorm_compress_gaussian_mixture_linear(
     double const *mean, double const *coefficient, std::size_t count,
     double sd, long double maximum_absolute_error, long double coefficient_error,
-    long double underflow_bound, long double polynomial_point, long double exact_point,
+    long double underflow_bound, long double polynomial_point, long double exact_point, int lane,
     SelNormMixtureCompression *out, double *scale, SelNormLinearPlanScratch &reuse)
 {
   using namespace selnorm_mixture_compression_detail;
@@ -737,7 +738,6 @@ inline bool selnorm_compress_gaussian_mixture_linear(
       component_bin[i] = position >= end_position ? static_cast<std::uint32_t>(bin_count - 1) :
         static_cast<std::uint32_t>(position);
     }
-    const int lane = selnorm_tail::star_lane();
     const bool persistent = bin_count <= 1024;
     if (persistent) {
       reuse.lanes.resize(lane_block * bin_count);

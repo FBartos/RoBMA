@@ -5,7 +5,7 @@
 # that every guard reaches the original path. `attr(nodes, "lean") <- FALSE`
 # is the internal switch to the original path; the result's `lean_rows`
 # attribute reports each row's evaluator (1 linear plan, 2 original row
-# evaluator, 0 none), RoBMA_selnorm_star_lanes caps the kernels' lanes,
+# evaluator, 0 none), RoBMA_selnorm_star_lanes caps the star kernels' lanes,
 # RoBMA_selnorm_star_requirements evaluates their CPU requirements,
 # RoBMA_selnorm_star_grid and RoBMA_selnorm_star_normalizers run the grid and
 # step-normalizer kernels in a chosen lane, and RoBMA_selnorm_star_node_cache
@@ -592,6 +592,31 @@ test_that("the star lanes require every CPU feature their kernels use", {
   }
   expect_identical(requirements(stats::setNames(rep(FALSE, length(features)), features)),
     c(avx512 = FALSE, avx2 = FALSE))
+})
+
+
+test_that("the lane cap changes only the star kernels", {
+
+  previous <- .star_lean_lanes()
+  on.exit(.star_lean_lanes(previous), add = TRUE)
+  # The older tail helper behind the likelihood's step normalizers
+  # (SelNormDoubleProducts), on central scores where its scalar and vector
+  # lanes round differently, keeps the CPU's lane at every cap.
+  x <- seq(-.65, .65, length.out = 25001L)
+  tail <- function(scalar = FALSE) .Call("RoBMA_selnorm_normal_upper_tail", x, scalar, PACKAGE = "RoBMA")
+  .star_lean_lanes(0L)
+  automatic <- tail()
+  if (isTRUE(attr(previous, "avx2"))) expect_false(identical(tail(scalar = TRUE), automatic))
+  for (cap in 1:2) {
+    .star_lean_lanes(cap)
+    expect_identical(tail(), automatic)
+  }
+  # The setter takes one plain number and leaves the cap unchanged otherwise.
+  .star_lean_lanes(1L)
+  for (bad in list(factor("2"), structure(2, class = "cap"), 3L, -1, .5, NA_real_, c(1L, 2L), "0", TRUE)) {
+    expect_error(.Call("RoBMA_selnorm_star_lanes", bad, PACKAGE = "RoBMA"), "must be one of")
+    expect_identical(as.integer(.star_lean_lanes()), 1L)
+  }
 })
 
 

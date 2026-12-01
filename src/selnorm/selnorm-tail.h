@@ -50,16 +50,6 @@
 
 namespace selnorm_tail {
 
-// A test and timing switch for every vector lane of this header and of the
-// zplot star kernels: 0 automatic, 1 no AVX-512, 2 scalar. At 0 every kernel
-// keeps its own dispatch; at 1 and 2 one build times and tests the lanes of
-// CPUs without AVX-512 or AVX2 (RoBMA_selnorm_star_lanes).
-inline std::atomic<int> &star_lane_cap()
-{
-  static std::atomic<int> cap{0};
-  return cap;
-}
-
 // Phi(x) - 1/2 = x * R(x^2) for |x| <= 0.67448975; fitted relative error
 // 1.5e-20.
 const int central_degree = 4;
@@ -474,12 +464,11 @@ inline void gaussian_ordinates_affine_avx2(const double *z, std::size_t count,
 #pragma GCC pop_options
 
 
-// The lane cap of selnorm_tail::star_lane_cap() limits these lanes too.
 inline bool avx2_available()
 {
   static const bool supported = __builtin_cpu_supports("avx2") &&
     __builtin_cpu_supports("fma");
-  return supported && star_lane_cap().load(std::memory_order_relaxed) <= 1;
+  return supported;
 }
 #endif
 
@@ -643,15 +632,23 @@ inline bool avx512_available()
 {
   static const bool supported = __builtin_cpu_supports("avx512f") &&
     __builtin_cpu_supports("avx512dq") && __builtin_cpu_supports("fma");
-  return supported && star_lane_cap().load(std::memory_order_relaxed) == 0;
+  return supported;
 }
 #endif
 
-// Lanes of the zplot star kernels (the double-precision star path, its
-// step-normalizer values, its mixture planner and grid). Their AVX-512 code is
+// Lanes of the zplot star kernels only (the double-precision star path: its
+// step normalizers, coefficient emission, mixture planner, grid and Gaussian
+// ordinates). Every other kernel keeps avx2_available() and avx512_available()
+// above, which depend on the CPU alone. The star kernels' AVX-512 regions are
 // compiled for avx512f, avx512dq, avx512vl, avx2 and fma, so their predicate
-// checks all five; the other kernels keep avx2_available() and
-// avx512_available() above. star_lane_cap() limits both.
+// checks all five. star_lane_cap() is a test and timing switch for the star
+// lanes alone: 0 automatic, 1 no AVX-512, 2 scalar. A star call reads
+// star_lane() once and passes that lane to every kernel it reaches.
+inline std::atomic<int> &star_lane_cap()
+{
+  static std::atomic<int> cap{0};
+  return cap;
+}
 
 // The CPU features the star kernels' target regions use, and each star lane's
 // requirement as a pure function of them. The runtime predicates below pass the
@@ -841,14 +838,14 @@ inline bool single_boundary_normalizers(
 // |t| <= tail_cut both lanes keep the relative error within 16 unit roundoffs
 // (Cephes exponential, compensated or split square); beyond it the library
 // exponential takes over, whose result is below 2^-1014 there. A value never
-// depends on the batch around it. Used by the star path only (its lanes).
+// depends on the batch around it. Used by the star path only, in the star
+// call's lane (star_lane(): the vector lanes 1 and 2 share the AVX2 region).
 inline void gaussian_ordinates_affine(const double *z, std::size_t count,
                                       double scale, double center, double sd,
-                                      double *t, double *ordinate,
-                                      bool scalar = false)
+                                      double *t, double *ordinate, int lane)
 {
 #if SELNORM_TAIL_HAS_AVX2
-  if (!scalar && star_avx2_available()) {
+  if (lane > 0) {
     gaussian_ordinates_affine_avx2(z, count, scale, center, sd, t, ordinate);
   } else
 #endif

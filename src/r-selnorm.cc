@@ -89,16 +89,19 @@ extern "C" SEXP RoBMA_selnorm_normal_upper_tail(SEXP x, SEXP scalar)
   ROBMA_NATIVE_END
 }
 
-// Test and timing switch for the vector lanes (selnorm_tail::star_lane_cap): 0
-// automatic, 1 no AVX-512, 2 scalar; NULL queries. Returns the previous cap
-// with the star lanes this CPU supports as attributes. At 0 every kernel keeps
-// its own dispatch.
+// Test and timing switch for the zplot star kernels' lanes
+// (selnorm_tail::star_lane_cap): 0 automatic, 1 no AVX-512, 2 scalar; NULL
+// queries. Returns the previous cap with the star lanes this CPU supports as
+// attributes. Only the star kernels follow it; every other kernel keeps the
+// CPU's dispatch.
 extern "C" SEXP RoBMA_selnorm_star_lanes(SEXP cap)
 {
   ROBMA_NATIVE_BEGIN(cap)
   int requested = -1;
   if (cap != R_NilValue) {
-    if ((TYPEOF(cap) != INTSXP && TYPEOF(cap) != REALSXP) || Rf_length(cap) != 1) {
+    // A plain number only: a factor or another classed vector is refused, not
+    // read through its codes.
+    if ((TYPEOF(cap) != INTSXP && TYPEOF(cap) != REALSXP) || Rf_length(cap) != 1 || Rf_isObject(cap)) {
       Rf_error("'cap' must be one of 0, 1 and 2.");
     }
     const double value = Rf_asReal(cap);
@@ -160,7 +163,7 @@ extern "C" SEXP RoBMA_selnorm_linear_plan(SEXP mean, SEXP coefficient, SEXP sett
   const bool accepted = selnorm_compress_gaussian_mixture_linear(REAL(mean), REAL(coefficient),
     static_cast<std::size_t>(XLENGTH(mean)), setting[0], setting[1], setting[2], setting[3],
     selnorm_mixture_compression_detail::gamma(24, unit),
-    selnorm_mixture_compression_detail::gamma(26, unit), &plan, &scale, scratch);
+    selnorm_mixture_compression_detail::gamma(26, unit), selnorm_tail::star_lane(), &plan, &scale, scratch);
   SEXP out = PROTECT(Rf_allocVector(REALSXP, 3));
   REAL(out)[0] = accepted ? 1.0 : 0.0;
   REAL(out)[1] = accepted ? static_cast<double>(plan.absolute_error) : NA_REAL;
