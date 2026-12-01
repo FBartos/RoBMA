@@ -4,9 +4,9 @@
 // geometry, the Gaussian mixture evaluator and the mixture planner.
 //
 // The path computes the same finite rule as the original log-scale path: the
-// same step normalizers P (cpp_selnorm_step_normalizer_values routes each
-// batch exactly as cpp_selnorm_step_normalizer_product routes the same batch
-// of the log-scale path), the same nodes and weights, component means formed
+// same step normalizers P (cpp_selnorm_star_normalizers evaluates each batch
+// as cpp_selnorm_step_normalizer_product evaluates the same batch of the
+// log-scale path, with the routing decided once per row), the same nodes and weights, component means formed
 // by the same double operations, the same raw A for every context and the same
 // compression plan semantics. Products, integrals and coefficients are linear
 // and in double; integrals over nodes are summed in long double. It is tried
@@ -56,6 +56,10 @@ struct StarLeanSetup {
   int exponent = 0;
   double inverse_scale = 1;                     // 2^-exponent
   long double log_scale = 0;                    // exponent * log(2)
+  // Each row's step-normalizer route and constants, decided once per call.
+  std::vector<SelNormStarNormalizerRow> normalizer;
+  int lane = 0;                                 // selnorm_tail::star_lane()
+  bool fused = false;                           // the build fuses child locations
 };
 
 struct StarLeanFragment {
@@ -69,7 +73,6 @@ struct StarLeanFragment {
 };
 
 struct StarLeanScratch {
-  std::vector<SelNormNormalizerValue> slots;
   std::vector<double> location, scaled, product, gamma;
   std::vector<long double> integral_long, common_long;
 };
@@ -100,6 +103,8 @@ long double star_lean_coefficient_error(const StarLeanSetup &setup, long double 
     (setup.groups * (setup.order + 5.0L) + 8.0L) * v + argument + own_error;
   return first < 0.5L ? first / (1.0L - 2.0L * first) : std::numeric_limits<long double>::infinity();
 }
+
+bool star_lean_location_fused();
 
 // Eligibility that depends on the call's static inputs only (never on the z
 // grid, the thread count or a context): a telescoped step product rule with
@@ -162,92 +167,20 @@ int star_lean_prepare(const std::vector<double> &covariance, int dimension,
   if (!prepare_envelope_geometry(covariance, mean.data(), selection_se, dimension,
       envelope, false, &setup->geometry)) return star_lean_geometry;
   setup->groups = static_cast<int>(setup->geometry.size());
+  // The rows' normalizer routes: a route without direct values declines at
+  // the row's first batch, as the per-batch routing did.
+  static const bool fused = star_lean_location_fused();
+  setup->fused = fused;
+  setup->lane = selnorm_tail::star_lane();
+  setup->normalizer.resize(dimension);
+  for (const EnvelopeGroupGeometry &group : setup->geometry) {
+    for (std::size_t member = 0; member < group.row_index.size(); ++member) {
+      const int row = group.row_index[member];
+      cpp_selnorm_star_normalizer_row(group.residual_sd[member], group.selection_se[member], omega, selection,
+        setup->lane, &setup->normalizer[row]);
+    }
+  }
   return star_lean_used;
-}
-
-// Scaled step normalizers P * 2^-exponent at `count` locations, from one call
-// of the value routine: one batch of the log-scale path.
-bool star_lean_normalizers(const StarLeanSetup &setup, const double *location,
-    std::size_t count, double sd, double sei, const double *omega,
-    const SelNormKernelData &selection, StarLeanScratch &scratch, double *out)
-{
-  if (scratch.slots.size() < count) scratch.slots.resize(count);
-  if (!cpp_selnorm_step_normalizer_values(location, count, sd, sei, omega, selection,
-      scratch.slots.data())) return false;
-  if (setup.exponent == 0) {
-    for (std::size_t i = 0; i < count; ++i) out[i] = scratch.slots[i].value;
-  } else {
-    for (std::size_t i = 0; i < count; ++i) out[i] = scratch.slots[i].value * setup.inverse_scale;
-  }
-  return true;
-}
-
-
-// product[i] *= factor[i], and the coefficients target[i] = scale[i] *
-// (product[i] / factor[i]) with those below star_lean_underflow set to zero
-// (counted). Plain IEEE products and quotients: every lane gives the scalar
-// value.
-#if SELNORM_TAIL_HAS_AVX2
-#pragma GCC push_options
-#pragma GCC target("avx512f,avx512dq,avx512vl,avx2,fma")
-void star_lean_multiply_avx512(double *product, const double *factor, std::size_t count)
-{
-  std::size_t i = 0;
-  for (; i + 8 <= count; i += 8) {
-    _mm512_storeu_pd(product + i, _mm512_mul_pd(_mm512_loadu_pd(product + i), _mm512_loadu_pd(factor + i)));
-  }
-  if (i < count) {
-    const __mmask8 active = static_cast<__mmask8>((1u << (count - i)) - 1u);
-    _mm512_mask_storeu_pd(product + i, active, _mm512_mul_pd(_mm512_maskz_loadu_pd(active, product + i),
-      _mm512_maskz_loadu_pd(active, factor + i)));
-  }
-}
-std::size_t star_lean_emit_avx512(const double *scale, const double *product, const double *factor,
-    std::size_t count, double *target)
-{
-  std::size_t small = 0, i = 0;
-  const __m512d limit = _mm512_set1_pd(star_lean_underflow);
-  for (; i < count; i += 8) {
-    const __mmask8 active = count - i >= 8 ? static_cast<__mmask8>(0xFF) :
-      static_cast<__mmask8>((1u << (count - i)) - 1u);
-    const __m512d one = _mm512_set1_pd(1.0);
-    const __m512d quotient = _mm512_div_pd(_mm512_mask_loadu_pd(one, active, product + i),
-      _mm512_mask_loadu_pd(one, active, factor + i));
-    const __m512d value = _mm512_mul_pd(_mm512_mask_loadu_pd(one, active, scale + i), quotient);
-    const __mmask8 kept = _mm512_cmp_pd_mask(value, limit, _CMP_GE_OQ) & active;
-    small += __builtin_popcount(static_cast<unsigned>(active & static_cast<__mmask8>(~kept)));
-    _mm512_mask_storeu_pd(target + i, active, _mm512_maskz_mov_pd(kept, value));
-  }
-  return small;
-}
-#pragma GCC pop_options
-#endif
-
-void star_lean_multiply(double *product, const double *factor, std::size_t count)
-{
-#if SELNORM_TAIL_HAS_AVX2
-  if (selnorm_tail::star_avx512_available()) {
-    star_lean_multiply_avx512(product, factor, count);
-    return;
-  }
-#endif
-  for (std::size_t i = 0; i < count; ++i) product[i] *= factor[i];
-}
-
-std::size_t star_lean_emit(const double *scale, const double *product, const double *factor,
-    std::size_t count, double *target)
-{
-#if SELNORM_TAIL_HAS_AVX2
-  if (selnorm_tail::star_avx512_available()) return star_lean_emit_avx512(scale, product, factor, count, target);
-#endif
-  std::size_t small = 0;
-  for (std::size_t i = 0; i < count; ++i) {
-    const double value = scale[i] * (product[i] / factor[i]);
-    const bool kept = value >= star_lean_underflow;
-    small += !kept;
-    target[i] = kept ? value : 0.0;
-  }
-  return small;
 }
 
 
@@ -277,43 +210,59 @@ bool star_lean_location_fused()
   return star_lean_location(base, loading, node) != 0.0;
 }
 
-#if SELNORM_TAIL_HAS_AVX2
-#pragma GCC push_options
-#pragma GCC target("avx512f,avx512dq,avx512vl,avx2,fma")
-void star_lean_affine_avx512(double base, double loading, const double *nodes, std::size_t count,
-    double *location)
-{
-  static const bool fused = star_lean_location_fused();
-  const __m512d b = _mm512_set1_pd(base), l = _mm512_set1_pd(loading), zero = _mm512_setzero_pd();
-  for (std::size_t i = 0; i < count; i += 8) {
-    const __mmask8 active = count - i >= 8 ? static_cast<__mmask8>(0xFF) :
-      static_cast<__mmask8>((1u << (count - i)) - 1u);
-    const __m512d node = _mm512_add_pd(_mm512_maskz_loadu_pd(active, nodes + i), zero);
-    __m512d value;
-    if (fused) {
-      value = _mm512_fmadd_pd(l, node, b);
-    } else {
-      // The barrier keeps this region's own contraction from fusing them.
-      __m512d product = _mm512_mul_pd(l, node);
-      __asm__("" : "+v"(product));
-      value = _mm512_add_pd(b, product);
-    }
-    _mm512_mask_storeu_pd(location + i, active, value);
-  }
+// The shared kernel bodies (selnorm-star-kernel.cc.inc), once per lane.
+namespace star_scalar {
+#define SELNORM_STAR_LANE selnorm_star_lanes::Scalar
+#define SELNORM_STAR_TARGET
+#include "selnorm-star-kernel.cc.inc"
+#undef SELNORM_STAR_TARGET
+#undef SELNORM_STAR_LANE
 }
-#pragma GCC pop_options
+#if SELNORM_TAIL_HAS_AVX2
+namespace star_avx2 {
+#define SELNORM_STAR_LANE selnorm_star_lanes::Avx2
+#define SELNORM_STAR_TARGET SELNORM_STAR_AVX2_TARGET
+#include "selnorm-star-kernel.cc.inc"
+#undef SELNORM_STAR_TARGET
+#undef SELNORM_STAR_LANE
+}
+namespace star_avx512 {
+#define SELNORM_STAR_LANE selnorm_star_lanes::Avx512
+#define SELNORM_STAR_TARGET SELNORM_STAR_AVX512_TARGET
+#include "selnorm-star-kernel.cc.inc"
+#undef SELNORM_STAR_TARGET
+#undef SELNORM_STAR_LANE
+}
 #endif
 
-void star_lean_affine(double base, double loading, const double *nodes, std::size_t count,
-    double *location)
+// grid_group of the given lane (selnorm_tail::star_lane()).
+int star_lean_grid_group(int lane, const double *z, const double *weight, int first, int last,
+    double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
+    double *scores)
 {
 #if SELNORM_TAIL_HAS_AVX2
-  if (selnorm_tail::star_avx512_available()) {
-    star_lean_affine_avx512(base, loading, nodes, count, location);
-    return;
-  }
+  if (lane == 2) return star_avx512::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
+    scores);
+  if (lane == 1) return star_avx2::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
+    scores);
+#else
+  (void) lane;
 #endif
-  for (std::size_t i = 0; i < count; ++i) location[i] = base + loading * (nodes[i] + 0.0);
+  return star_scalar::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
+    scores);
+}
+
+// emit of the given lane.
+std::size_t star_lean_emit(int lane, const double *scale, const double *product, const double *factor,
+    std::size_t count, double *target)
+{
+#if SELNORM_TAIL_HAS_AVX2
+  if (lane == 2) return star_avx512::emit(scale, product, factor, count, star_lean_underflow, target);
+  if (lane == 1) return star_avx2::emit(scale, product, factor, count, star_lean_underflow, target);
+#else
+  (void) lane;
+#endif
+  return star_scalar::emit(scale, product, factor, count, star_lean_underflow, target);
 }
 
 // One context: raw A (always) and, when `collect`, the components of every
@@ -362,11 +311,9 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
       const int row = group.row_index[member];
       const double m = mean_of(row), loading = group.loading[member];
       double *location = scratch.location.data();
-      star_lean_affine(m, loading, nodes, N, location);
       double *scaled = scratch.scaled.data() + static_cast<std::size_t>(member) * N;
-      if (!star_lean_normalizers(setup, location, N, group.residual_sd[member],
-          group.selection_se[member], omega, selection, scratch, scaled)) return star_lean_normalizer;
-      star_lean_multiply(scratch.product.data(), scaled, N);
+      if (!cpp_selnorm_star_normalizers(setup.normalizer[row], nodes, m, loading, setup.fused, N,
+          setup.inverse_scale, location, scaled, scratch.product.data())) return star_lean_normalizer;
       if (collect) out->means[row].insert(out->means[row].end(), location, location + N);
     }
     long double A = 0;
@@ -385,7 +332,7 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
       std::vector<double> &target = out->coefficient[row];
       const std::size_t start = target.size();
       target.resize(start + N);
-      out->underflow[row] += star_lean_emit(scratch.gamma.data(), scratch.product.data(), scaled, N,
+      out->underflow[row] += star_lean_emit(setup.lane, scratch.gamma.data(), scratch.product.data(), scaled, N,
         target.data() + start);
     }
     return star_lean_used;
@@ -419,8 +366,8 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
     const double m = mean_of(row);
     for (int p = 0; p < n; ++p) location[p] = m + group.common_loading[0] * nodes[p];
     double *scaled = scratch.scaled.data() + scaled_offset[row];
-    if (!star_lean_normalizers(setup, location, N, group.residual_sd[0], group.selection_se[0],
-        omega, selection, scratch, scaled)) return star_lean_normalizer;
+    if (!cpp_selnorm_star_normalizers(setup.normalizer[row], nullptr, 0.0, 0.0, setup.fused, N,
+        setup.inverse_scale, location, scaled, nullptr)) return star_lean_normalizer;
     for (int p = 0; p < n; ++p) scratch.integral_long[g * N + p] = scaled[p];
     if (collect) out->means[row].insert(out->means[row].end(), location, location + N);
   }
@@ -447,14 +394,13 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
         // batch (a failing batch check moves only that batch to the per-node
         // form), so each common node is one call here too.
         const double base = mean_of(row) + group.common_loading[member] * nodes[p];
-        double *block = location + static_cast<std::size_t>(p) * N;
-        star_lean_affine(base, group.loading[member], nodes, N, block);
-        if (!star_lean_normalizers(setup, block, N, group.residual_sd[member],
-            group.selection_se[member], omega, selection, scratch,
-            scaled + static_cast<std::size_t>(p) * N)) return star_lean_normalizer;
+        // The products over the group's rows, in row order, at every (p, q).
+        const std::size_t at = static_cast<std::size_t>(p) * N;
+        if (!cpp_selnorm_star_normalizers(setup.normalizer[row], nodes, base, group.loading[member],
+            setup.fused, N, setup.inverse_scale, location + at, scaled + at, product + at)) {
+          return star_lean_normalizer;
+        }
       }
-      // The products over the group's rows, in row order, at every (p, q).
-      star_lean_multiply(product, scaled, N * N);
       if (collect) out->means[row].insert(out->means[row].end(), location, location + N * N);
     }
     for (int p = 0; p < n; ++p) {
@@ -502,7 +448,7 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
         const int row = group.row_index[member];
         const double *scaled = scratch.scaled.data() + scaled_offset[row] + static_cast<std::size_t>(p) * N;
         double *target = out->coefficient[row].data() + start[row] + static_cast<std::size_t>(p) * N;
-        out->underflow[row] += star_lean_emit(scratch.gamma.data(), product, scaled, N, target);
+        out->underflow[row] += star_lean_emit(setup.lane, scratch.gamma.data(), product, scaled, N, target);
       }
     }
   }
@@ -527,48 +473,6 @@ struct StarLeanRowScratch {
   SelNormMixtureCompression plan;
 };
 
-
-// The shared kernel bodies (selnorm-star-kernel.cc.inc), once per lane.
-namespace star_scalar {
-#define SELNORM_STAR_LANE selnorm_star_lanes::Scalar
-#define SELNORM_STAR_TARGET
-#include "selnorm-star-kernel.cc.inc"
-#undef SELNORM_STAR_TARGET
-#undef SELNORM_STAR_LANE
-}
-#if SELNORM_TAIL_HAS_AVX2
-namespace star_avx2 {
-#define SELNORM_STAR_LANE selnorm_star_lanes::Avx2
-#define SELNORM_STAR_TARGET SELNORM_STAR_AVX2_TARGET
-#include "selnorm-star-kernel.cc.inc"
-#undef SELNORM_STAR_TARGET
-#undef SELNORM_STAR_LANE
-}
-namespace star_avx512 {
-#define SELNORM_STAR_LANE selnorm_star_lanes::Avx512
-#define SELNORM_STAR_TARGET SELNORM_STAR_AVX512_TARGET
-#include "selnorm-star-kernel.cc.inc"
-#undef SELNORM_STAR_TARGET
-#undef SELNORM_STAR_LANE
-}
-#endif
-
-// grid_group of the given lane (selnorm_tail::star_lane()).
-int star_lean_grid_group(int lane, const double *z, const double *weight, int first, int last,
-    double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
-    double *scores)
-{
-#if SELNORM_TAIL_HAS_AVX2
-  if (lane == 2) return star_avx512::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
-    scores);
-  if (lane == 1) return star_avx2::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
-    scores);
-#else
-  (void) lane;
-#endif
-  return star_scalar::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
-    scores);
-}
 
 // One row: the linear plan and its double evaluation, or (planner refusal,
 // zero allowance, a grid below 16 points) the original evaluator of the row

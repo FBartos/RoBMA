@@ -253,10 +253,14 @@ Change the R controller and the port together;
 Both controllers call one star kernel (`cpp_selnorm_context_star_projection`),
 which first tries a double-precision path (`selnorm-star-lean.cc.inc`) for the
 same finite rule, compression plan and outputs: the same step normalizers in
-the original path's batches (the values entry of the product routine, one call
-per row or per row and common node) at the original path's child locations
-(its expression, so a build that contracts it into a fused multiply-add fuses
-both paths alike), scaled exactly by the power of two at or
+the original path's batches (a row, or a row and common node) and routes
+(bounded two-bin table, telescoped batch, per-node form; a failing telescoped
+batch moves only itself to the per-node form), the route and its constants
+decided once per row (`cpp_selnorm_star_normalizer_row`) and each batch
+evaluated in one pass that also forms the child locations (the original
+path's expression, so a build that contracts it into a fused multiply-add
+fuses both paths alike) and multiplies the group product, each value
+scaled exactly by the power of two at or
 above the largest weight; linear products, companions and coefficients in
 double with node integrals in long double; the planner's omission, bins,
 moments, polynomials and tail radii from linear weights; and grid points from
@@ -283,12 +287,18 @@ log-normalizers (order k u) is outside the ledger on both paths. The step
 normalizers are the same quantities, not the same bits, in a contracting
 build: the original path's `last + difference * probability` may fuse there
 while the star lanes round the product separately (measured at most 6e-14 of
-peak, 5% of the reported error). New star kernels have one arithmetic body
-(`selnorm-star-kernel.cc.inc`) instantiated per lane with small lane
+peak, 5% of the reported error). The star kernels (normalizer batches, grid
+groups, coefficient emission, planner moment runs) each have one arithmetic
+body (`selnorm-star-normalizer.cc.inc`, `selnorm-star-kernel.cc.inc`,
+`selnorm-star-moments.cc.inc`) instantiated per lane with small lane
 operations (`selnorm-star-lanes.h`: loads, stores, explicit fused
-multiply-adds, rounding barriers, masks); every function with intrinsics has
-its own `target` attribute and no lambda, and the lanes (scalar, AVX2,
-AVX-512, behind `star_lane()`) are reached only on GCC x86-64 for now. The
+multiply-adds, rounding barriers, masks, table rows loaded and transposed);
+every function with intrinsics has its own `target` attribute and no lambda,
+and the lanes (scalar, AVX2, AVX-512, behind `star_lane()`) are reached only
+on GCC x86-64 for now. The planner keeps eight logical partial sums at every
+width (two AVX2 packs per eight components). The scalar lane keeps each
+quantity's original routine: `std::fma` where the original scalar loops use
+it, `selnorm_fma` for the bounded score, the library `erfc`. The
 lanes build bit-identical locations, moments, plans and grid sums from
 identical inputs: the AVX-512 lane fuses a location exactly when the build
 fuses the scalar expression, and planner and Horner products stay unfused in

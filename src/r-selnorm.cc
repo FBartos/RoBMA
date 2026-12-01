@@ -215,6 +215,72 @@ extern "C" SEXP RoBMA_selnorm_star_grid(SEXP z, SEXP weight, SEXP settings, SEXP
   ROBMA_NATIVE_END
 }
 
+// The star path's step normalizers of one batch in a given lane, for the
+// tests: list(location, star, original) with the child locations base +
+// loading * (nodes + 0.0), the star row kernel's values (NULL without a direct
+// value) and the original batch routine's values at those locations (NULL
+// likewise). `settings` holds base, loading, sd, sei, the effect sign and the
+// bounded-CDF flag; `lane` is 2 (AVX-512), 1 (AVX2) or 0 (scalar) and must be
+// supported by this CPU.
+extern "C" SEXP RoBMA_selnorm_star_normalizers(SEXP nodes, SEXP settings, SEXP omega, SEXP lower,
+                                               SEXP upper, SEXP lane)
+{
+  ROBMA_NATIVE_BEGIN(nodes, settings, omega, lower, upper, lane)
+  if (TYPEOF(nodes) != REALSXP || TYPEOF(settings) != REALSXP || XLENGTH(settings) != 6 ||
+      TYPEOF(omega) != REALSXP || TYPEOF(lower) != REALSXP || TYPEOF(upper) != REALSXP ||
+      XLENGTH(lower) != XLENGTH(omega) || XLENGTH(upper) != XLENGTH(omega) || XLENGTH(omega) < 1 ||
+      TYPEOF(lane) != INTSXP || XLENGTH(lane) != 1) {
+    Rf_error("Invalid star normalizer arguments.");
+  }
+  const int chosen = INTEGER(lane)[0];
+  if (!(chosen == 0 || (chosen == 1 && selnorm_tail::star_avx2_supported()) ||
+        (chosen == 2 && selnorm_tail::star_avx512_supported()))) {
+    Rf_error("This CPU does not support star lane %d.", chosen);
+  }
+  const double *setting = REAL(settings);
+  SelNormKernelData selection = {};
+  selection.n_bins = static_cast<int>(XLENGTH(omega));
+  selection.effect_sign = static_cast<int>(setting[4]);
+  selection.z_lower = REAL(lower);
+  selection.z_upper = REAL(upper);
+  selection.trusted_step_partition = true;
+  selection.telescope_probabilities = true;
+  selection.bounded_cdf = setting[5] != 0;
+  const std::size_t count = static_cast<std::size_t>(XLENGTH(nodes));
+  std::vector<double> location(count), scaled(count);
+  SelNormStarNormalizerRow row;
+  cpp_selnorm_star_normalizer_row(setting[2], setting[3], REAL(omega), selection, chosen, &row);
+  const bool star = cpp_selnorm_star_normalizers(row, REAL(nodes), setting[0], setting[1],
+    star_lean_location_fused_probe(), count, 1.0, location.data(), scaled.data(), nullptr);
+  std::vector<long double> product(count, 1.0L);
+  const bool original = cpp_selnorm_step_normalizer_product(location.data(), count, setting[2], setting[3],
+    REAL(omega), selection, product.data());
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
+  SEXP where = PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(count)));
+  std::copy(location.begin(), location.end(), REAL(where));
+  SET_VECTOR_ELT(out, 0, where);
+  if (star) {
+    SEXP values = PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(count)));
+    std::copy(scaled.begin(), scaled.end(), REAL(values));
+    SET_VECTOR_ELT(out, 1, values);
+    UNPROTECT(1);
+  }
+  if (original) {
+    SEXP values = PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(count)));
+    for (std::size_t i = 0; i < count; ++i) REAL(values)[i] = static_cast<double>(product[i]);
+    SET_VECTOR_ELT(out, 2, values);
+    UNPROTECT(1);
+  }
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 3));
+  SET_STRING_ELT(names, 0, Rf_mkChar("location"));
+  SET_STRING_ELT(names, 1, Rf_mkChar("star"));
+  SET_STRING_ELT(names, 2, Rf_mkChar("original"));
+  Rf_setAttrib(out, R_NamesSymbol, names);
+  UNPROTECT(3);
+  return out;
+  ROBMA_NATIVE_END
+}
+
 // The stopping multiplier of the randomized selection normalizers (selnorm-qmc-z.h).
 // R judges returned QMC diagnostics with this value; it is the only copy R sees.
 extern "C" SEXP RoBMA_selnorm_qmc_z()

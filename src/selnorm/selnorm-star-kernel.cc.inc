@@ -100,3 +100,21 @@ SELNORM_STAR_TARGET int grid_group(const double *z, const double *weight, int fi
   }
   return count;
 }
+
+// Coefficients target[i] = scale[i] * (product[i] / factor[i]); those below
+// `underflow` (or not a number) become zero and are counted.
+SELNORM_STAR_TARGET std::size_t emit(const double *scale, const double *product, const double *factor,
+    std::size_t count, double underflow, double *target)
+{
+  const Lane::Value limit = Lane::splat(underflow), zero = Lane::zero();
+  std::size_t small = 0;
+  for (std::size_t s = 0; s < count; s += Lane::width) {
+    const int lanes = count - s < static_cast<std::size_t>(Lane::width) ? static_cast<int>(count - s) : Lane::width;
+    const Lane::Value value = Lane::multiply(Lane::load_partial(scale + s, lanes, 1.0),
+      Lane::divide(Lane::load_partial(product + s, lanes, 1.0), Lane::load_partial(factor + s, lanes, 1.0)));
+    const Lane::Mask kept = Lane::greater_equal(value, limit);
+    small += static_cast<std::size_t>(__builtin_popcount(Lane::bits(Lane::but_not(kept, Lane::first(lanes)))));
+    Lane::store_partial(target + s, lanes, Lane::select(kept, value, zero));
+  }
+  return small;
+}

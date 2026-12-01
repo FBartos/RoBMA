@@ -19,6 +19,8 @@
 #include <cstring>
 #include <limits>
 
+#include "selnorm-cdf-table-data.h"
+#include "selnorm-fma.h"
 #include "selnorm-tail.h"
 
 #if SELNORM_TAIL_HAS_AVX2
@@ -48,8 +50,13 @@ struct Scalar {
   static SELNORM_TAIL_INLINE Value subtract(Value a, Value b) { return a - b; }
   static SELNORM_TAIL_INLINE Value multiply(Value a, Value b) { return a * b; }
   static SELNORM_TAIL_INLINE Value divide(Value a, Value b) { return a / b; }
-  // a * b + c with one rounding.
+  // a * b + c through std::fma, as the scalar loops of upper_tail_affine and
+  // gaussian_ordinates_affine form it (MinGW's library fma can differ from the
+  // hardware one in the last bit, so each quantity keeps its own routine).
   static SELNORM_TAIL_INLINE Value fused(Value a, Value b, Value c) { return std::fma(a, b, c); }
+  // The same through selnorm_fma, as stable_affine_score forms the bounded
+  // normalizers' score (hardware where the CPU has it).
+  static SELNORM_TAIL_INLINE Value fused_score(Value a, Value b, Value c) { return selnorm_fma(a, b, c); }
   static SELNORM_TAIL_INLINE Value absolute(Value a) { return std::fabs(a); }
   // The value as rounded, kept apart from the operation that consumes it.
   static SELNORM_TAIL_INLINE Value separate(Value a) { return selnorm_tail::separate_rounding(a); }
@@ -72,6 +79,31 @@ struct Scalar {
   }
   static SELNORM_TAIL_INLINE Value gaussian_ordinate(Value t) {
     return selnorm_tail::scalar_kernel::gaussian_ordinate(t);
+  }
+  static SELNORM_TAIL_INLINE Value negate(Value a) { return -a; }
+  // MINPD and MAXPD: the second operand unless the first compares below/above.
+  static SELNORM_TAIL_INLINE Value minimum(Value a, Value b) { return a < b ? a : b; }
+  static SELNORM_TAIL_INLINE Value maximum(Value a, Value b) { return a > b ? a : b; }
+  static SELNORM_TAIL_INLINE Value truncate(Value a) { return std::trunc(a); }
+  static SELNORM_TAIL_INLINE Value select(Mask m, Value a, Value b) { return m ? a : b; }
+  static SELNORM_TAIL_INLINE Mask finite(Value a) { return std::fabs(a) < std::numeric_limits<double>::infinity(); }
+  // A child location in the original path's expression, base + loading * (node
+  // + 0.0), contracted exactly as the build contracts it (`fused` reports that).
+  static SELNORM_TAIL_INLINE Value location(Value base, Value loading, Value node, bool) {
+    return base + loading * (node + 0.0);
+  }
+  // The CDF table coefficients of cell `index`, by degree.
+  static SELNORM_TAIL_INLINE void table(Value index, Value *coefficient) {
+    const double *row = selnorm_cdf_table::coefficient[static_cast<int>(index)];
+    for (int degree = 0; degree < 6; ++degree) coefficient[degree] = row[degree];
+  }
+  // Q(x) where the CDF table does not apply: the library erfc in this lane.
+  static SELNORM_TAIL_INLINE Value ordinary_tail(Value oriented) {
+    return 0.5 * std::erfc(oriented * M_SQRT1_2);
+  }
+  // Q(x) of the telescoped step normalizers (selnorm_tail::upper_tail_affine).
+  static SELNORM_TAIL_INLINE Value upper_tail(Value score) {
+    return std::isnan(score) ? score : selnorm_tail::scalar_kernel::upper_tail(score);
   }
 };
 
@@ -121,6 +153,9 @@ struct Avx2 {
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value fused(Value a, Value b, Value c) {
     return _mm256_fmadd_pd(a, b, c);
   }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value fused_score(Value a, Value b, Value c) {
+    return _mm256_fmadd_pd(a, b, c);
+  }
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value absolute(Value a) {
     return _mm256_andnot_pd(_mm256_set1_pd(-0.0), a);
   }
@@ -168,6 +203,55 @@ struct Avx2 {
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value gaussian_ordinate(Value t) {
     return selnorm_tail::vector_kernel::gaussian_ordinate(t);
   }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value negate(Value a) {
+    return _mm256_xor_pd(a, _mm256_set1_pd(-0.0));
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value minimum(Value a, Value b) { return _mm256_min_pd(a, b); }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value maximum(Value a, Value b) { return _mm256_max_pd(a, b); }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value truncate(Value a) {
+    return _mm256_round_pd(a, _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value select(Mask m, Value a, Value b) {
+    return _mm256_blendv_pd(b, a, m);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Mask finite(Value a) {
+    return _mm256_cmp_pd(absolute(a), _mm256_set1_pd(std::numeric_limits<double>::infinity()), _CMP_LT_OQ);
+  }
+  // base + loading * (node + 0.0), fused exactly when the build fuses the
+  // scalar expression (the barrier keeps this region from fusing it otherwise).
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value location(Value base, Value loading, Value node,
+      bool fused_location) {
+    const __m256d shifted = _mm256_add_pd(node, _mm256_setzero_pd());
+    if (fused_location) return _mm256_fmadd_pd(loading, shifted, base);
+    return _mm256_add_pd(base, separate(_mm256_mul_pd(loading, shifted)));
+  }
+  // The CDF table coefficients of each lane's cell, by degree: each cell's six
+  // coefficients are loaded as one row and transposed (no gathers).
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET void table(Value index, Value *coefficient) {
+    alignas(16) int cell[4];
+    _mm_store_si128(reinterpret_cast<__m128i *>(cell), _mm256_cvttpd_epi32(index));
+    const double *r0 = selnorm_cdf_table::coefficient[cell[0]], *r1 = selnorm_cdf_table::coefficient[cell[1]];
+    const double *r2 = selnorm_cdf_table::coefficient[cell[2]], *r3 = selnorm_cdf_table::coefficient[cell[3]];
+    const __m256d a0 = _mm256_loadu_pd(r0), a1 = _mm256_loadu_pd(r1);
+    const __m256d a2 = _mm256_loadu_pd(r2), a3 = _mm256_loadu_pd(r3);
+    const __m256d t0 = _mm256_unpacklo_pd(a0, a1), t1 = _mm256_unpackhi_pd(a0, a1);
+    const __m256d t2 = _mm256_unpacklo_pd(a2, a3), t3 = _mm256_unpackhi_pd(a2, a3);
+    coefficient[0] = _mm256_permute2f128_pd(t0, t2, 0x20);
+    coefficient[1] = _mm256_permute2f128_pd(t1, t3, 0x20);
+    coefficient[2] = _mm256_permute2f128_pd(t0, t2, 0x31);
+    coefficient[3] = _mm256_permute2f128_pd(t1, t3, 0x31);
+    const __m256d u0 = _mm256_set_m128d(_mm_loadu_pd(r2 + 4), _mm_loadu_pd(r0 + 4));
+    const __m256d u1 = _mm256_set_m128d(_mm_loadu_pd(r3 + 4), _mm_loadu_pd(r1 + 4));
+    coefficient[4] = _mm256_unpacklo_pd(u0, u1);
+    coefficient[5] = _mm256_unpackhi_pd(u0, u1);
+  }
+  // Q(x) where the CDF table does not apply: the package's rational tail.
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value ordinary_tail(Value oriented) {
+    return selnorm_tail::vector_kernel::upper_tail(oriented);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value upper_tail(Value score) {
+    return selnorm_tail::vector_kernel::upper_tail(score);
+  }
 };
 
 // Eight values in an AVX-512 register; masks are mask registers.
@@ -211,6 +295,9 @@ struct Avx512 {
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value fused(Value a, Value b, Value c) {
     return _mm512_fmadd_pd(a, b, c);
   }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value fused_score(Value a, Value b, Value c) {
+    return _mm512_fmadd_pd(a, b, c);
+  }
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value absolute(Value a) { return _mm512_abs_pd(a); }
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value separate(Value a) {
     __asm__("" : "+v"(a));
@@ -252,6 +339,60 @@ struct Avx512 {
   }
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value gaussian_ordinate(Value t) {
     return selnorm_tail::wide_kernel::gaussian_ordinate(t);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value negate(Value a) {
+    return _mm512_xor_pd(a, _mm512_set1_pd(-0.0));
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value minimum(Value a, Value b) { return _mm512_min_pd(a, b); }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value maximum(Value a, Value b) { return _mm512_max_pd(a, b); }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value truncate(Value a) {
+    return _mm512_roundscale_pd(a, _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value select(Mask m, Value a, Value b) {
+    return _mm512_mask_blend_pd(m, b, a);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Mask finite(Value a) {
+    return _mm512_cmp_pd_mask(_mm512_abs_pd(a), _mm512_set1_pd(std::numeric_limits<double>::infinity()),
+      _CMP_LT_OQ);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value location(Value base, Value loading, Value node,
+      bool fused_location) {
+    const __m512d shifted = _mm512_add_pd(node, _mm512_setzero_pd());
+    if (fused_location) return _mm512_fmadd_pd(loading, shifted, base);
+    return _mm512_add_pd(base, separate(_mm512_mul_pd(loading, shifted)));
+  }
+  // As in the AVX2 lane, for each half of the eight cells.
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET void table(Value index, Value *coefficient) {
+    alignas(32) int cell[8];
+    _mm256_store_si256(reinterpret_cast<__m256i *>(cell), _mm512_cvttpd_epi32(index));
+    __m256d half[2][6];
+    for (int h = 0; h < 2; ++h) {
+      const double *r0 = selnorm_cdf_table::coefficient[cell[4 * h]];
+      const double *r1 = selnorm_cdf_table::coefficient[cell[4 * h + 1]];
+      const double *r2 = selnorm_cdf_table::coefficient[cell[4 * h + 2]];
+      const double *r3 = selnorm_cdf_table::coefficient[cell[4 * h + 3]];
+      const __m256d a0 = _mm256_loadu_pd(r0), a1 = _mm256_loadu_pd(r1);
+      const __m256d a2 = _mm256_loadu_pd(r2), a3 = _mm256_loadu_pd(r3);
+      const __m256d t0 = _mm256_unpacklo_pd(a0, a1), t1 = _mm256_unpackhi_pd(a0, a1);
+      const __m256d t2 = _mm256_unpacklo_pd(a2, a3), t3 = _mm256_unpackhi_pd(a2, a3);
+      half[h][0] = _mm256_permute2f128_pd(t0, t2, 0x20);
+      half[h][1] = _mm256_permute2f128_pd(t1, t3, 0x20);
+      half[h][2] = _mm256_permute2f128_pd(t0, t2, 0x31);
+      half[h][3] = _mm256_permute2f128_pd(t1, t3, 0x31);
+      const __m256d u0 = _mm256_set_m128d(_mm_loadu_pd(r2 + 4), _mm_loadu_pd(r0 + 4));
+      const __m256d u1 = _mm256_set_m128d(_mm_loadu_pd(r3 + 4), _mm_loadu_pd(r1 + 4));
+      half[h][4] = _mm256_unpacklo_pd(u0, u1);
+      half[h][5] = _mm256_unpackhi_pd(u0, u1);
+    }
+    for (int degree = 0; degree < 6; ++degree) {
+      coefficient[degree] = _mm512_insertf64x4(_mm512_castpd256_pd512(half[0][degree]), half[1][degree], 1);
+    }
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value ordinary_tail(Value oriented) {
+    return selnorm_tail::wide_kernel::upper_tail(oriented);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value upper_tail(Value score) {
+    return selnorm_tail::wide_kernel::upper_tail(score);
   }
 };
 #endif

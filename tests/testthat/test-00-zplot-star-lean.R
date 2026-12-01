@@ -6,8 +6,9 @@
 # is the internal switch to the original path; the result's `lean_rows`
 # attribute reports each row's evaluator (1 linear plan, 2 original row
 # evaluator, 0 none), RoBMA_selnorm_star_lanes caps the kernels' lanes,
-# RoBMA_selnorm_star_requirements evaluates their CPU requirements and
-# RoBMA_selnorm_star_grid runs the grid kernel in a chosen lane.
+# RoBMA_selnorm_star_requirements evaluates their CPU requirements, and
+# RoBMA_selnorm_star_grid and RoBMA_selnorm_star_normalizers run the grid and
+# step-normalizer kernels in a chosen lane.
 
 .star_lean_covariance <- function(sei, groups, within = .6, between = .3) {
 
@@ -669,4 +670,66 @@ test_that("the shared grid kernel evaluates the same points in every lane", {
   expect_length(grid(cases$subnormal$z, weight, 0, 37, center, cases$subnormal$coefficient, 0L)$pending, 25L)
   expect_gt(length(grid(cases$negative$z, weight, 0, 37, center, cases$negative$coefficient, 0L)$pending), 0L)
   expect_length(grid(cases$positive$z, weight, 0, 37, center, cases$positive$coefficient, 0L)$pending, 0L)
+})
+
+
+test_that("the row normalizer kernel gives the original batch values in every lane", {
+
+  lanes <- .star_lean_lanes()
+  supported <- c(0L, if (isTRUE(attr(lanes, "avx2"))) 1L, if (isTRUE(attr(lanes, "avx512"))) 2L)
+  run <- function(nodes, case, lane) {
+    .Call("RoBMA_selnorm_star_normalizers", as.double(nodes),
+      as.double(c(case$base, case$loading, case$sd, case$sei, case$sign, case$bounded)), as.double(case$omega),
+      as.double(case$lower), as.double(case$upper), as.integer(lane), PACKAGE = "RoBMA")
+  }
+  two <- list(omega = c(1, .4), lower = c(1.959964, -Inf), upper = c(Inf, 1.959964))
+  four <- list(omega = c(1, .7, .5, .3), lower = c(2.326348, 1.959964, 1.644854, -Inf),
+    upper = c(Inf, 2.326348, 1.959964, 1.644854))
+  row <- list(base = .3, loading = .1, sd = .2, sei = .15, sign = 1, bounded = 1)
+  cases <- list(
+    # The CDF table interior of the bounded two-bin route.
+    table = c(two, row),
+    # Scores beyond the table (|score| < 8: the ordinary tail) and |score| >= 8 (step values).
+    wide = c(two, utils::modifyList(row, list(loading = 1))),
+    # The larger weight below the cutoff, and a negative effect direction.
+    reversed = c(utils::modifyList(two, list(omega = c(.4, 1))), utils::modifyList(row, list(loading = .6))),
+    negative = c(two, utils::modifyList(row, list(sign = -1, base = -.3, loading = .6))),
+    # The telescoped batch: two bins without the bounded CDF, and four bins.
+    unbounded = c(two, utils::modifyList(row, list(bounded = 0, loading = .6))),
+    multi = c(four, utils::modifyList(row, list(bounded = 0, loading = .6)))
+  )
+  fused <- .test_fused_multiply_add()
+  for (order in c(7L, 15L, 31L)) {
+    nodes <- .gauss_hermite_nodes(order)$nodes
+    for (case in cases) {
+      runs <- lapply(supported, function(lane) run(nodes, case, lane))
+      scalar <- runs[[1L]]
+      expect_false(is.null(scalar$star))
+      expect_false(is.null(scalar$original))
+      # The original path's location expression; a contracting build fuses it.
+      if (!fused) expect_identical(scalar$location, case$base + case$loading * nodes)
+      # The scalar lane is the original routine's arithmetic (a contracting build
+      # may fuse the original's table Horner steps, which every star lane rounds).
+      if (fused) {
+        expect_lt(max(abs(scalar$star / scalar$original - 1)), 1e-14)
+      } else {
+        expect_identical(scalar$star, scalar$original)
+      }
+      for (other in runs[-1L]) {
+        expect_identical(other$location, scalar$location)
+        # The vector lanes' rational tail stands for the library erfc outside the table.
+        expect_lt(max(abs(other$star / scalar$star - 1)), 1e-14)
+        expect_identical(other$star, runs[[length(runs)]]$star)
+      }
+      # A node's value does not depend on the batch around it.
+      for (lane in seq_along(supported)) {
+        part <- run(nodes[1:5], case, supported[lane])
+        expect_identical(part$star, runs[[lane]]$star[1:5])
+      }
+    }
+  }
+  # A route without a direct value fails in both routines.
+  none <- run(.gauss_hermite_nodes(7L)$nodes, utils::modifyList(cases$multi, list(omega = c(1e-10, 1, 1e-10, 1e-10))),
+    0L)
+  expect_identical(is.null(none$star), is.null(none$original))
 })

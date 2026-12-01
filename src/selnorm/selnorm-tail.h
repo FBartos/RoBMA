@@ -724,7 +724,7 @@ inline int star_lane()
 // own, as the matching vector kernels of the star path do (planner moments,
 // table polynomials, group recurrences). The star path's child locations do
 // not use it: they follow the original path's expression and its contraction
-// (star_lean_affine).
+// (selnorm_star_lanes::*::location).
 SELNORM_TAIL_INLINE double separate_rounding(double value)
 {
 #if defined(__GNUC__) && defined(__x86_64__)

@@ -472,4 +472,8 @@ bool cpp_selnorm_context_star_projection(
 int cpp_selnorm_star_grid_group(int lane, const double *z, const double *weight, int first, int last,
   double sei, double center, double sd, const double *coefficient, double *accum, int *pending);
 
+// Whether this build fuses the star path's child-location expression (the
+// original path's, see star_lean_location_fused), for the tests.
+bool star_lean_location_fused_probe();
+
 #endif

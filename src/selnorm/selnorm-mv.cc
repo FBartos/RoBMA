@@ -8591,6 +8591,12 @@ namespace {
 #include "selnorm-star-lean.cc.inc"
 }
 
+bool star_lean_location_fused_probe()
+{
+  static const bool fused = star_lean_location_fused();
+  return fused;
+}
+
 int cpp_selnorm_star_grid_group(int lane, const double *z, const double *weight, int first, int last,
   double sei, double center, double sd, const double *coefficient, double *accum, int *pending)
 {
