@@ -279,7 +279,11 @@ omitted-coefficient bound, double offsets (32 instead of 24 epsilons per
 component), ordinates and their products, the double point sums, and one
 smallest normal double per retained component at a point for terms that
 underflow before the grid weight. Double rounding of the returned raw
-log-normalizers (order k u) is outside the ledger on both paths. The kernels'
+log-normalizers (order k u) is outside the ledger on both paths. The step
+normalizers are the same quantities, not the same bits, in a contracting
+build: the original path's `last + difference * probability` may fuse there
+while the star lanes round the product separately (measured at most 6e-14 of
+peak, 5% of the reported error). The kernels'
 lanes (scalar, AVX2, AVX-512, with their own CPU predicates and a test cap,
 `RoBMA_selnorm_star_lanes`) build bit-identical locations, moments and plans:
 the AVX-512 lane fuses a location exactly when the build fuses the scalar
