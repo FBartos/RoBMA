@@ -252,21 +252,53 @@ std::size_t star_lean_emit(const double *scale, const double *product, const dou
 
 
 // location[i] = base + loading * (nodes[i] + 0.0), the conditional node means of
-// the log-scale path: a rounded product, then a rounded sum (never fused, in
-// either lane).
+// the log-scale path, in its expression form (cluster_rule_log_integral in
+// selnorm-mv.cc, this translation unit). The scalar lane writes that expression
+// without a rounding barrier, so a build that contracts it into a fused
+// multiply-add (-ffp-contract=fast with FMA in the target, as on x86-64-v3 or
+// aarch64) fuses it exactly as it fuses the original path. The AVX-512 lane
+// follows the scalar lane of this build: star_lean_location_fused() evaluates
+// the same expression, kept out of line, on operands whose fused and separately
+// rounded results differ.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+double star_lean_location(double base, double loading, double node)
+{
+  return base + loading * (node + 0.0);
+}
+
+// The operands pass through volatile objects, so the compiler cannot evaluate
+// the call itself: (1 + 2^-30)^2 = 1 + 2^-29 + 2^-60 rounds to 1 + 2^-29, so the
+// separately rounded result is 0 and the fused one 2^-60.
+bool star_lean_location_fused()
+{
+  volatile double base = -(1.0 + 0x1p-29), loading = 1.0 + 0x1p-30, node = 1.0 + 0x1p-30;
+  return star_lean_location(base, loading, node) != 0.0;
+}
+
 #if SELNORM_TAIL_HAS_AVX2
 #pragma GCC push_options
 #pragma GCC target("avx512f,avx512dq,avx512vl,avx2,fma")
 void star_lean_affine_avx512(double base, double loading, const double *nodes, std::size_t count,
     double *location)
 {
+  static const bool fused = star_lean_location_fused();
   const __m512d b = _mm512_set1_pd(base), l = _mm512_set1_pd(loading), zero = _mm512_setzero_pd();
   for (std::size_t i = 0; i < count; i += 8) {
     const __mmask8 active = count - i >= 8 ? static_cast<__mmask8>(0xFF) :
       static_cast<__mmask8>((1u << (count - i)) - 1u);
-    __m512d product = _mm512_mul_pd(l, _mm512_add_pd(_mm512_maskz_loadu_pd(active, nodes + i), zero));
-    __asm__("" : "+v"(product));
-    _mm512_mask_storeu_pd(location + i, active, _mm512_add_pd(b, product));
+    const __m512d node = _mm512_add_pd(_mm512_maskz_loadu_pd(active, nodes + i), zero);
+    __m512d value;
+    if (fused) {
+      value = _mm512_fmadd_pd(l, node, b);
+    } else {
+      // The barrier keeps this region's own contraction from fusing them.
+      __m512d product = _mm512_mul_pd(l, node);
+      __asm__("" : "+v"(product));
+      value = _mm512_add_pd(b, product);
+    }
+    _mm512_mask_storeu_pd(location + i, active, value);
   }
 }
 #pragma GCC pop_options
@@ -281,9 +313,7 @@ void star_lean_affine(double base, double loading, const double *nodes, std::siz
     return;
   }
 #endif
-  for (std::size_t i = 0; i < count; ++i) {
-    location[i] = base + selnorm_tail::separate_rounding(loading * (nodes[i] + 0.0));
-  }
+  for (std::size_t i = 0; i < count; ++i) location[i] = base + loading * (nodes[i] + 0.0);
 }
 
 // One context: raw A (always) and, when `collect`, the components of every

@@ -254,7 +254,9 @@ Both controllers call one star kernel (`cpp_selnorm_context_star_projection`),
 which first tries a double-precision path (`selnorm-star-lean.cc.inc`) for the
 same finite rule, compression plan and outputs: the same step normalizers in
 the original path's batches (the values entry of the product routine, one call
-per row or per row and common node), scaled exactly by the power of two at or
+per row or per row and common node) at the original path's child locations
+(its expression, so a build that contracts it into a fused multiply-add fuses
+both paths alike), scaled exactly by the power of two at or
 above the largest weight; linear products, companions and coefficients in
 double with node integrals in long double; the planner's omission, bins,
 moments, polynomials and tail radii from linear weights; and grid points from
@@ -279,7 +281,9 @@ smallest normal double per retained component at a point for terms that
 underflow before the grid weight. Double rounding of the returned raw
 log-normalizers (order k u) is outside the ledger on both paths. The kernels'
 lanes (scalar, AVX2, AVX-512, with their own CPU predicates and a test cap,
-`RoBMA_selnorm_star_lanes`) build bit-identical moments and plans; values
+`RoBMA_selnorm_star_lanes`) build bit-identical locations, moments and plans:
+the AVX-512 lane fuses a location exactly when the build fuses the scalar
+expression, and the planner's moment products stay unfused in every lane; values
 differ only where the scalar lane's library `erfc` stands for the vector
 lanes' rational tail outside the CDF table, within the charged bounds.
 `test-00-zplot-star-lean.R` pins both paths, the row routes (`lean_rows`), the

@@ -5,7 +5,8 @@
 # that every guard reaches the original path. `attr(nodes, "lean") <- FALSE`
 # is the internal switch to the original path; the result's `lean_rows`
 # attribute reports each row's evaluator (1 linear plan, 2 original row
-# evaluator, 0 none), and RoBMA_selnorm_star_lanes caps the kernels' lanes.
+# evaluator, 0 none), RoBMA_selnorm_star_lanes caps the kernels' lanes, and
+# RoBMA_selnorm_star_requirements evaluates their CPU requirements.
 
 .star_lean_covariance <- function(sei, groups, within = .6, between = .3) {
 
@@ -365,6 +366,15 @@ test_that("every guard of the double path reaches the original path", {
   tiny <- check(case, 8L, log_D = raw + 700, allowance = 0)
   expect_true(all(tiny$density > 0))
   check(case, 8L, log_D = raw + 700, allowance = 1e-310)
+  # A failure after row evaluation: with residual SD 2^-500 and context weight
+  # 2^600 the double path's error bound overflows in the final checks, while
+  # the original path returns an available result. The retry must return that
+  # result complete (omission and compression attributes included).
+  late <- list(means = matrix(0, 1L, 2L), covariance = diag(2^-1000, 2L), sei = c(1, 1),
+    omega = 1, z_lower = -Inf, z_upper = Inf, sign = 1L, context_log_weights = 600 * log(2),
+    rule = list(nodes = 0, log_weights = 0), z = 1)
+  late_original <- check(late, 9L, log_D = 0)
+  expect_true(late_original$available)
 })
 
 
@@ -527,4 +537,54 @@ test_that("the kernels' lanes give the same plans and components", {
       }
     }
   }
+})
+
+
+test_that("child locations round as the original path's in every lane", {
+
+  # The original path forms a child location as mean + loading * node, which a
+  # contracting build (FMA) fuses; each lane must form the same double. With a
+  # node of 1e16 (mean = -loading * node) or a nearly singular covariance, one
+  # unit in the last place of a location moves the curve visibly.
+  previous <- .star_lean_lanes()
+  on.exit(.star_lean_lanes(previous), add = TRUE)
+  for (inputs in list(c(.6, 1e16), c(1 - 2^-49, pi))) {
+    rho <- inputs[1L]
+    node <- inputs[2L]
+    geometry <- .Call("RoBMA_selnorm_covariance_envelope_components", c(1, rho, 1), c(1, 1), FALSE,
+      PACKAGE = "RoBMA")
+    expect_identical(geometry$groups, 1L)
+    case <- list(means = matrix(-geometry$loading[, 1L] * node, 1L),
+      covariance = matrix(c(1, rho, rho, 1), 2L), sei = c(1, 1), omega = 1, z_lower = -Inf,
+      z_upper = Inf, sign = 1L, context_log_weights = 0, rule = list(nodes = node, log_weights = 0),
+      z = c(-1, 0, 1) * geometry$residual_sd[1L])
+    original <- .star_lean_call(case, lean = FALSE)
+    peak <- max(original$density)
+    for (cap in c(0L, 2L)) {
+      .star_lean_lanes(cap)
+      lean <- .star_lean_call(case)
+      expect_identical(attr(lean, "lean_status"), 0L)
+      expect_lt(max(abs(lean$density - original$density)), 1e-12 * peak)
+    }
+  }
+})
+
+
+test_that("the star lanes require every CPU feature their kernels use", {
+
+  features <- c("avx512f", "avx512dq", "avx512vl", "avx2", "fma")
+  requirements <- function(flags) {
+    stats::setNames(.Call("RoBMA_selnorm_star_requirements", flags, PACKAGE = "RoBMA"),
+      c("avx512", "avx2"))
+  }
+  all <- stats::setNames(rep(TRUE, length(features)), features)
+  expect_identical(requirements(all), c(avx512 = TRUE, avx2 = TRUE))
+  for (feature in features) {
+    flags <- all
+    flags[feature] <- FALSE
+    expect_identical(requirements(flags),
+      c(avx512 = FALSE, avx2 = !feature %in% c("avx2", "fma")))
+  }
+  expect_identical(requirements(stats::setNames(rep(FALSE, length(features)), features)),
+    c(avx512 = FALSE, avx2 = FALSE))
 })

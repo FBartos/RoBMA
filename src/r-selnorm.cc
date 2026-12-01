@@ -96,21 +96,46 @@ extern "C" SEXP RoBMA_selnorm_normal_upper_tail(SEXP x, SEXP scalar)
 extern "C" SEXP RoBMA_selnorm_star_lanes(SEXP cap)
 {
   ROBMA_NATIVE_BEGIN(cap)
-  const int previous = selnorm_tail::star_lane_cap().load();
+  int requested = -1;
   if (cap != R_NilValue) {
     if ((TYPEOF(cap) != INTSXP && TYPEOF(cap) != REALSXP) || Rf_length(cap) != 1) {
       Rf_error("'cap' must be one of 0, 1 and 2.");
     }
     const double value = Rf_asReal(cap);
     if (!(value == 0 || value == 1 || value == 2)) Rf_error("'cap' must be one of 0, 1 and 2.");
-    selnorm_tail::star_lane_cap().store(static_cast<int>(value));
+    requested = static_cast<int>(value);
   }
-  SEXP out = PROTECT(Rf_ScalarInteger(previous));
+  SEXP out = PROTECT(Rf_ScalarInteger(selnorm_tail::star_lane_cap().load()));
   SEXP avx512 = PROTECT(Rf_ScalarLogical(selnorm_tail::star_avx512_supported()));
   SEXP avx2 = PROTECT(Rf_ScalarLogical(selnorm_tail::star_avx2_supported()));
   Rf_setAttrib(out, Rf_install("avx512"), avx512);
   Rf_setAttrib(out, Rf_install("avx2"), avx2);
+  // Stored after every allocation, so an error leaves the cap unchanged.
+  if (requested >= 0) selnorm_tail::star_lane_cap().store(requested);
   UNPROTECT(3);
+  return out;
+  ROBMA_NATIVE_END
+}
+
+// The star lanes' CPU requirements as pure functions of the feature flags, for
+// the tests: `features` holds avx512f, avx512dq, avx512vl, avx2 and fma, and the
+// result whether the AVX-512 and the AVX2 lane would be supported.
+extern "C" SEXP RoBMA_selnorm_star_requirements(SEXP features)
+{
+  ROBMA_NATIVE_BEGIN(features)
+  if (TYPEOF(features) != LGLSXP || XLENGTH(features) != 5) {
+    Rf_error("'features' must be five logical values (avx512f, avx512dq, avx512vl, avx2, fma).");
+  }
+  const int *flag = LOGICAL(features);
+  for (int i = 0; i < 5; ++i) {
+    if (flag[i] == NA_LOGICAL) Rf_error("'features' must not contain missing values.");
+  }
+  const selnorm_tail::StarCpuFeatures cpu{flag[0] != 0, flag[1] != 0, flag[2] != 0, flag[3] != 0,
+    flag[4] != 0};
+  SEXP out = PROTECT(Rf_allocVector(LGLSXP, 2));
+  LOGICAL(out)[0] = selnorm_tail::star_avx512_supported_by(cpu);
+  LOGICAL(out)[1] = selnorm_tail::star_avx2_supported_by(cpu);
+  UNPROTECT(1);
   return out;
   ROBMA_NATIVE_END
 }

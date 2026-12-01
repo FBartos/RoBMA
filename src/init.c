@@ -15,6 +15,7 @@ extern SEXP RoBMA_native_unwind_probe(SEXP action, SEXP callback, SEXP threads);
 extern SEXP RoBMA_selnorm_cache_control(SEXP capacity_bytes, SEXP clear);
 extern SEXP RoBMA_selnorm_normal_upper_tail(SEXP x, SEXP scalar);
 extern SEXP RoBMA_selnorm_star_lanes(SEXP cap);
+extern SEXP RoBMA_selnorm_star_requirements(SEXP features);
 extern SEXP RoBMA_selnorm_linear_plan(SEXP mean, SEXP coefficient, SEXP settings);
 extern SEXP RoBMA_selnorm_set_native_threads(SEXP threads);
 extern SEXP RoBMA_selnorm_row_schedule(SEXP rows, SEXP work_per_row);
@@ -441,6 +442,7 @@ static const R_CallMethodDef callMethods[] = {
     {"RoBMA_selnorm_cache_control", (DL_FUNC) &RoBMA_selnorm_cache_control, 2},
     {"RoBMA_selnorm_normal_upper_tail", (DL_FUNC) &RoBMA_selnorm_normal_upper_tail, 2},
     {"RoBMA_selnorm_star_lanes", (DL_FUNC) &RoBMA_selnorm_star_lanes, 1},
+    {"RoBMA_selnorm_star_requirements", (DL_FUNC) &RoBMA_selnorm_star_requirements, 1},
     {"RoBMA_selnorm_linear_plan", (DL_FUNC) &RoBMA_selnorm_linear_plan, 3},
     {"RoBMA_selnorm_set_native_threads", (DL_FUNC) &RoBMA_selnorm_set_native_threads, 1},
     {"RoBMA_selnorm_row_schedule", (DL_FUNC) &RoBMA_selnorm_row_schedule, 2},

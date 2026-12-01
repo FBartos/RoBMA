@@ -648,14 +648,39 @@ inline std::atomic<int> &star_lane_cap()
   return cap;
 }
 
+// The CPU features the star kernels' target regions use, and each star lane's
+// requirement as a pure function of them. The runtime predicates below pass the
+// detected features; RoBMA_selnorm_star_requirements passes given ones, so the
+// tests pin the requirements on any CPU.
+struct StarCpuFeatures {
+  bool avx512f, avx512dq, avx512vl, avx2, fma;
+};
+
+inline bool star_avx512_supported_by(const StarCpuFeatures &cpu)
+{
+  return cpu.avx512f && cpu.avx512dq && cpu.avx512vl && cpu.avx2 && cpu.fma;
+}
+
+inline bool star_avx2_supported_by(const StarCpuFeatures &cpu)
+{
+  return cpu.avx2 && cpu.fma;
+}
+
+#if SELNORM_TAIL_HAS_AVX2
+inline StarCpuFeatures star_cpu_features()
+{
+  return {__builtin_cpu_supports("avx512f") != 0, __builtin_cpu_supports("avx512dq") != 0,
+    __builtin_cpu_supports("avx512vl") != 0, __builtin_cpu_supports("avx2") != 0,
+    __builtin_cpu_supports("fma") != 0};
+}
+#endif
+
 // Whether the CPU and the operating system support each star lane (ignoring
 // the cap), and whether the lane is in use.
 inline bool star_avx512_supported()
 {
 #if SELNORM_TAIL_HAS_AVX2
-  static const bool supported = __builtin_cpu_supports("avx512f") &&
-    __builtin_cpu_supports("avx512dq") && __builtin_cpu_supports("avx512vl") &&
-    __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+  static const bool supported = star_avx512_supported_by(star_cpu_features());
   return supported;
 #else
   return false;
@@ -665,7 +690,7 @@ inline bool star_avx512_supported()
 inline bool star_avx2_supported()
 {
 #if SELNORM_TAIL_HAS_AVX2
-  static const bool supported = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+  static const bool supported = star_avx2_supported_by(star_cpu_features());
   return supported;
 #else
   return false;
@@ -685,7 +710,10 @@ inline bool star_avx2_available()
 // A rounded double kept apart from the operation that uses it, so a build
 // that contracts a product and a sum into a fused multiply-add (GCC's default
 // -ffp-contract=fast with FMA in the target) still rounds the product on its
-// own, as the star path's vector kernels do.
+// own, as the matching vector kernels of the star path do (planner moments,
+// table polynomials, group recurrences). The star path's child locations do
+// not use it: they follow the original path's expression and its contraction
+// (star_lean_affine).
 SELNORM_TAIL_INLINE double separate_rounding(double value)
 {
 #if defined(__GNUC__) && defined(__x86_64__)
