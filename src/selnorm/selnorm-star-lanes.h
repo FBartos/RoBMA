@@ -11,7 +11,11 @@
 // way). Every function that contains intrinsics carries its own target
 // attribute (no target pragmas and no lambdas, which clang would compile for
 // the default target), and the vector lanes are reached only through the star
-// predicates of selnorm-tail.h (star_lane()).
+// predicates of selnorm-tail.h (star_lane()). The x86-64 lanes compile under
+// GCC and clang alike (SELNORM_STAR_HAS_X86); so do the tail-kernel copies
+// they evaluate the exponential, the Gaussian ordinate and the rational upper
+// tail with (below), which use the same lane attributes instead of the GCC
+// target regions of selnorm-tail.h.
 
 #include <cmath>
 #include <cstddef>
@@ -23,9 +27,133 @@
 #include "selnorm-fma.h"
 #include "selnorm-tail.h"
 
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_X86
+#include <immintrin.h>
 #define SELNORM_STAR_AVX2_TARGET __attribute__((target("avx2,fma")))
 #define SELNORM_STAR_AVX512_TARGET __attribute__((target("avx512f,avx512dq,avx512vl,avx2,fma")))
+
+namespace selnorm_tail {
+
+// The tail kernel's lane operations for the star lanes, operation for
+// operation those of VectorLane and WideLane in selnorm-tail.h, with the star
+// lanes' target attributes.
+struct StarAvx2Lane {
+  typedef __m256d Value;
+  typedef __m256d Mask;
+  static constexpr bool compensated_ordinate = true;
+
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value splat(double value) { return _mm256_set1_pd(value); }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value add(Value a, Value b) { return _mm256_add_pd(a, b); }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value subtract(Value a, Value b) {
+    return _mm256_sub_pd(a, b);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value multiply(Value a, Value b) {
+    return _mm256_mul_pd(a, b);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value divide(Value a, Value b) {
+    return _mm256_div_pd(a, b);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value fused(Value a, Value b, Value c) {
+    return _mm256_fmadd_pd(a, b, c);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value absolute(Value a) {
+    return _mm256_andnot_pd(_mm256_set1_pd(-0.0), a);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value round_nearest(Value a) {
+    return _mm256_round_pd(a, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value power_of_two(Value exponent) {
+    const __m256i wide = _mm256_cvtepi32_epi64(_mm256_cvtpd_epi32(exponent));
+    return _mm256_castsi256_pd(_mm256_slli_epi64(_mm256_add_epi64(wide, _mm256_set1_epi64x(1023)), 52));
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value sixteenth(Value a) {
+    return _mm256_mul_pd(_mm256_round_pd(_mm256_mul_pd(a, _mm256_set1_pd(16.0)),
+      _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC), _mm256_set1_pd(0.0625));
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Mask less_equal(Value a, Value b) {
+    return _mm256_cmp_pd(a, b, _CMP_LE_OQ);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Mask greater(Value a, Value b) {
+    return _mm256_cmp_pd(a, b, _CMP_GT_OQ);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value select(Mask mask, Value when_true, Value when_false) {
+    return _mm256_blendv_pd(when_false, when_true, mask);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET bool any(Mask mask) { return _mm256_movemask_pd(mask) != 0; }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Mask negate(Mask mask) {
+    return _mm256_xor_pd(mask, _mm256_castsi256_pd(_mm256_set1_epi64x(-1)));
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Mask conjunction(Mask left, Mask right) {
+    return _mm256_and_pd(left, right);
+  }
+};
+
+struct StarAvx512Lane {
+  typedef __m512d Value;
+  typedef __mmask8 Mask;
+  static constexpr bool compensated_ordinate = true;
+
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value splat(double value) { return _mm512_set1_pd(value); }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value add(Value a, Value b) { return _mm512_add_pd(a, b); }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value subtract(Value a, Value b) {
+    return _mm512_sub_pd(a, b);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value multiply(Value a, Value b) {
+    return _mm512_mul_pd(a, b);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value divide(Value a, Value b) {
+    return _mm512_div_pd(a, b);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value fused(Value a, Value b, Value c) {
+    return _mm512_fmadd_pd(a, b, c);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value absolute(Value a) {
+    return _mm512_andnot_pd(_mm512_set1_pd(-0.0), a);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value round_nearest(Value a) {
+    return _mm512_roundscale_pd(a, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value power_of_two(Value exponent) {
+    const __m512i wide = _mm512_cvtpd_epi64(exponent);
+    return _mm512_castsi512_pd(_mm512_slli_epi64(_mm512_add_epi64(wide, _mm512_set1_epi64(1023)), 52));
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value sixteenth(Value a) {
+    return _mm512_mul_pd(_mm512_roundscale_pd(_mm512_mul_pd(a, _mm512_set1_pd(16.0)),
+      _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC), _mm512_set1_pd(0.0625));
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Mask less_equal(Value a, Value b) {
+    return _mm512_cmp_pd_mask(a, b, _CMP_LE_OQ);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Mask greater(Value a, Value b) {
+    return _mm512_cmp_pd_mask(a, b, _CMP_GT_OQ);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value select(Mask mask, Value when_true,
+      Value when_false) {
+    return _mm512_mask_blend_pd(mask, when_false, when_true);
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET bool any(Mask mask) { return mask != 0; }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Mask negate(Mask mask) { return static_cast<Mask>(~mask); }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Mask conjunction(Mask left, Mask right) {
+    return left & right;
+  }
+};
+
+namespace star_avx2_kernel {
+#define SELNORM_TAIL_LANE StarAvx2Lane
+#define SELNORM_TAIL_TARGET SELNORM_STAR_AVX2_TARGET
+#include "selnorm-tail-kernel.cc.inc"
+#undef SELNORM_TAIL_TARGET
+#undef SELNORM_TAIL_LANE
+}
+namespace star_avx512_kernel {
+#define SELNORM_TAIL_LANE StarAvx512Lane
+#define SELNORM_TAIL_TARGET SELNORM_STAR_AVX512_TARGET
+#include "selnorm-tail-kernel.cc.inc"
+#undef SELNORM_TAIL_TARGET
+#undef SELNORM_TAIL_LANE
+}
+
+}  // namespace selnorm_tail
 #endif
 
 namespace selnorm_star_lanes {
@@ -55,9 +183,10 @@ struct Scalar {
   static SELNORM_TAIL_INLINE Value subtract(Value a, Value b) { return a - b; }
   static SELNORM_TAIL_INLINE Value multiply(Value a, Value b) { return a * b; }
   static SELNORM_TAIL_INLINE Value divide(Value a, Value b) { return a / b; }
-  // a * b + c through std::fma, as the scalar loops of upper_tail_affine and
-  // gaussian_ordinates_affine form it (MinGW's library fma can differ from the
-  // hardware one in the last bit, so each quantity keeps its own routine).
+  // a * b + c through std::fma, as the scalar loop of upper_tail_affine and
+  // the star path's original scalar ordinates form it (MinGW's library fma can
+  // differ from the hardware one in the last bit, so each quantity keeps its
+  // own routine).
   static SELNORM_TAIL_INLINE Value fused(Value a, Value b, Value c) { return std::fma(a, b, c); }
   // The same through selnorm_fma, as stable_affine_score forms the bounded
   // normalizers' score (hardware where the CPU has it).
@@ -123,7 +252,7 @@ struct Scalar {
   }
 };
 
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_X86
 // Four values in an AVX2 register; masks are all-ones lanes.
 struct Avx2 {
   typedef __m256d Value;
@@ -218,7 +347,7 @@ struct Avx2 {
     }
   }
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value gaussian_ordinate(Value t) {
-    return selnorm_tail::vector_kernel::gaussian_ordinate(t);
+    return selnorm_tail::star_avx2_kernel::gaussian_ordinate(t);
   }
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value negate(Value a) {
     return _mm256_xor_pd(a, _mm256_set1_pd(-0.0));
@@ -274,10 +403,10 @@ struct Avx2 {
   }
   // Q(x) where the CDF table does not apply: the package's rational tail.
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value ordinary_tail(Value oriented) {
-    return selnorm_tail::vector_kernel::upper_tail(oriented);
+    return selnorm_tail::star_avx2_kernel::upper_tail(oriented);
   }
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value upper_tail(Value score) {
-    return selnorm_tail::vector_kernel::upper_tail(score);
+    return selnorm_tail::star_avx2_kernel::upper_tail(score);
   }
 };
 
@@ -366,7 +495,7 @@ struct Avx512 {
     _mm512_mask_storeu_pd(p, m, _mm512_add_pd(_mm512_maskz_loadu_pd(m, p), v));
   }
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value gaussian_ordinate(Value t) {
-    return selnorm_tail::wide_kernel::gaussian_ordinate(t);
+    return selnorm_tail::star_avx512_kernel::gaussian_ordinate(t);
   }
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value negate(Value a) {
     return _mm512_xor_pd(a, _mm512_set1_pd(-0.0));
@@ -423,10 +552,10 @@ struct Avx512 {
     }
   }
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value ordinary_tail(Value oriented) {
-    return selnorm_tail::wide_kernel::upper_tail(oriented);
+    return selnorm_tail::star_avx512_kernel::upper_tail(oriented);
   }
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value upper_tail(Value score) {
-    return selnorm_tail::wide_kernel::upper_tail(score);
+    return selnorm_tail::star_avx512_kernel::upper_tail(score);
   }
 };
 #endif

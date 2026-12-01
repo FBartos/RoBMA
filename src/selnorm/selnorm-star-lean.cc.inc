@@ -218,7 +218,7 @@ namespace star_scalar {
 #undef SELNORM_STAR_TARGET
 #undef SELNORM_STAR_LANE
 }
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_X86
 namespace star_avx2 {
 #define SELNORM_STAR_LANE selnorm_star_lanes::Avx2
 #define SELNORM_STAR_TARGET SELNORM_STAR_AVX2_TARGET
@@ -240,7 +240,7 @@ int star_lean_grid_group(int lane, const double *z, const double *weight, int fi
     double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
     double *scores, unsigned *executed = nullptr)
 {
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_X86
   if (lane == 2) return star_avx512::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
     scores, executed);
   if (lane == 1) return star_avx2::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
@@ -256,13 +256,39 @@ int star_lean_grid_group(int lane, const double *z, const double *weight, int fi
 std::size_t star_lean_emit(int lane, const double *scale, const double *product, const double *factor,
     std::size_t count, double *target)
 {
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_X86
   if (lane == 2) return star_avx512::emit(scale, product, factor, count, star_lean_underflow, target);
   if (lane == 1) return star_avx2::emit(scale, product, factor, count, star_lean_underflow, target);
 #else
   (void) lane;
 #endif
   return star_scalar::emit(scale, product, factor, count, star_lean_underflow, target);
+}
+
+// Standard-normal ordinates at affine scores in the given lane: t[i] =
+// fma(z[i], scale, -center) / sd, exactly rounded in every lane, and
+// ordinate[i] = exp(-t[i]^2/2). Within |t| <= tail_cut every lane keeps the
+// relative error within 16 unit roundoffs (Cephes exponential, compensated or
+// split square); beyond it the library exponential takes over, whose result
+// is below 2^-1014 there.
+void star_lean_ordinates(int lane, const double *z, std::size_t count, double scale, double center, double sd,
+    double *t, double *ordinate)
+{
+#if SELNORM_STAR_HAS_X86
+  if (lane == 2) {
+    star_avx512::ordinates(z, count, scale, center, sd, t, ordinate);
+  } else if (lane == 1) {
+    star_avx2::ordinates(z, count, scale, center, sd, t, ordinate);
+  } else
+#else
+  (void) lane;
+#endif
+  {
+    star_scalar::ordinates(z, count, scale, center, sd, t, ordinate);
+  }
+  for (std::size_t i = 0; i < count; ++i) {
+    if (!(std::fabs(t[i]) <= selnorm_tail::tail_cut)) ordinate[i] = std::exp(-0.5 * t[i] * t[i]);
+  }
 }
 
 // Stores components [0, count) of one segment of a row (a context's row, or a
@@ -647,7 +673,7 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
   };
   const auto ordinate_at = [&](int point, double center) {
     double t = 0, ordinate = 0;
-    selnorm_tail::gaussian_ordinates_affine(z + point, 1, row.sei, center, row.sd, &t, &ordinate, grid.lane);
+    star_lean_ordinates(grid.lane, z + point, 1, row.sei, center, row.sd, &t, &ordinate);
     return ordinate;
   };
   // Original components of a group at one point, in scaled units.
@@ -681,8 +707,8 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
       // Singletons use their original coefficient at every weighted point.
       const std::size_t original = plan.source_index[group.source_begin];
       const double coefficient = row.coefficient[original] * inverse_scale;
-      selnorm_tail::gaussian_ordinates_affine(z, size, row.sei, row.mean[original], row.sd,
-        scratch.t.data(), scratch.ordinate.data(), lane);
+      star_lean_ordinates(lane, z, size, row.sei, row.mean[original], row.sd,
+        scratch.t.data(), scratch.ordinate.data());
       for (int point = 0; point < size; ++point) {
         if (weight[point] > 0.0) accum[point] += coefficient * scratch.ordinate[point];
       }
@@ -732,7 +758,7 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
       if (!grid.sorted && beyond(group, score(point, group.mean))) continue;
       if (group.constant) {
         double t = 0, ordinate = 0;
-        selnorm_tail::gaussian_ordinates_affine(z + point, 1, row.sei, group.mean, row.sd, &t, &ordinate, lane);
+        star_lean_ordinates(lane, z + point, 1, row.sei, group.mean, row.sd, &t, &ordinate);
         const bool ordinary = group.double_safe && std::isfinite(t) && (t == 0 || std::isnormal(t));
         if (ordinary) accum[point] += group.coefficient[0] * ordinate;
         else density[point] += group.coefficient_long[0] * ordinate;

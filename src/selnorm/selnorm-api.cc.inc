@@ -1754,7 +1754,7 @@ namespace star_normalizer_scalar {
 #undef SELNORM_STAR_TARGET
 #undef SELNORM_STAR_LANE
 }
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_X86
 namespace star_normalizer_avx2 {
 #define SELNORM_STAR_LANE selnorm_star_lanes::Avx2
 #define SELNORM_STAR_TARGET SELNORM_STAR_AVX2_TARGET
@@ -1884,7 +1884,7 @@ bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const dou
     while (at < count) {
       bool failed = false;
       std::size_t done;
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_X86
       if (lane == 2) {
         done = star_normalizer_avx512::bounded_batch(row, nodes, base, loading, fused, at, count, inverse_scale,
           location, scaled, product, &failed, executed);
@@ -1912,7 +1912,7 @@ bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const dou
   if (row.route != SelNormStarRoute::telescoped && row.route != SelNormStarRoute::per_node) return false;
   int state = 0;
   if (row.route == SelNormStarRoute::telescoped) {
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_X86
     if (row.lane == 2) {
       state = star_normalizer_avx512::telescoped_batch(row, nodes, base, loading, fused, count, inverse_scale,
         location, scaled, executed);

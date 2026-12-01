@@ -25,6 +25,23 @@
 #define SELNORM_TAIL_HAS_AVX2 0
 #endif
 
+// The zplot star lanes (selnorm-star-lanes.h) use per-function target
+// attributes only, which GCC and clang (which also defines __GNUC__) both
+// accept: their x86-64 lanes (AVX2, AVX-512, chosen at run time) exist for
+// either compiler on x86-64, their NEON lane for either on AArch64, where
+// Advanced SIMD is part of the base architecture. Other compilers and
+// architectures keep the scalar star lane.
+#if defined(__GNUC__) && (defined(__x86_64__) || defined(_M_X64))
+#define SELNORM_STAR_HAS_X86 1
+#else
+#define SELNORM_STAR_HAS_X86 0
+#endif
+#if defined(__GNUC__) && defined(__aarch64__)
+#define SELNORM_STAR_HAS_NEON 1
+#else
+#define SELNORM_STAR_HAS_NEON 0
+#endif
+
 // Batched standard-normal upper-tail probabilities for the selection kernels.
 //
 // Every step-weight normalizer is a weighted sum of Q(x) = P(Z > x) at scores
@@ -180,9 +197,13 @@ struct ScalarLane {
   }
 };
 
+// This header's kernel copies need no target attribute: the scalar one runs
+// on the default target, the vector ones sit inside GCC target regions.
 namespace scalar_kernel {
 #define SELNORM_TAIL_LANE ScalarLane
+#define SELNORM_TAIL_TARGET
 #include "selnorm-tail-kernel.cc.inc"
+#undef SELNORM_TAIL_TARGET
 #undef SELNORM_TAIL_LANE
 }
 
@@ -258,7 +279,9 @@ struct VectorLane {
 
 namespace vector_kernel {
 #define SELNORM_TAIL_LANE VectorLane
+#define SELNORM_TAIL_TARGET
 #include "selnorm-tail-kernel.cc.inc"
+#undef SELNORM_TAIL_TARGET
 #undef SELNORM_TAIL_LANE
 }
 
@@ -429,38 +452,6 @@ inline bool multiply_products_avx2(const double *value, std::size_t count, doubl
   return all;
 }
 
-// t[i] = fma(z[i], scale, -center) / sd and exp(-t[i]^2/2), four at a time;
-// the remainder goes through the same lane on a padded vector.
-inline void gaussian_ordinates_affine_avx2(const double *z, std::size_t count,
-                                           double scale, double center, double sd,
-                                           double *t, double *ordinate)
-{
-  const __m256d slope = _mm256_set1_pd(scale);
-  const __m256d intercept = _mm256_set1_pd(-center);
-  const __m256d divisor = _mm256_set1_pd(sd);
-  std::size_t index = 0;
-  for (; index + 4 <= count; index += 4) {
-    const __m256d score = _mm256_div_pd(
-      _mm256_fmadd_pd(_mm256_loadu_pd(z + index), slope, intercept), divisor);
-    _mm256_storeu_pd(t + index, score);
-    _mm256_storeu_pd(ordinate + index, vector_kernel::gaussian_ordinate(score));
-  }
-  if (index < count) {
-    double padded_in[4] = {0.0, 0.0, 0.0, 0.0};
-    double padded_t[4], padded_out[4];
-    const std::size_t remainder = count - index;
-    for (std::size_t lane = 0; lane < remainder; ++lane) padded_in[lane] = z[index + lane];
-    const __m256d score = _mm256_div_pd(
-      _mm256_fmadd_pd(_mm256_loadu_pd(padded_in), slope, intercept), divisor);
-    _mm256_storeu_pd(padded_t, score);
-    _mm256_storeu_pd(padded_out, vector_kernel::gaussian_ordinate(score));
-    for (std::size_t lane = 0; lane < remainder; ++lane) {
-      t[index + lane] = padded_t[lane];
-      ordinate[index + lane] = padded_out[lane];
-    }
-  }
-}
-
 #pragma GCC pop_options
 
 
@@ -543,7 +534,9 @@ struct WideLane {
 
 namespace wide_kernel {
 #define SELNORM_TAIL_LANE WideLane
+#define SELNORM_TAIL_TARGET
 #include "selnorm-tail-kernel.cc.inc"
+#undef SELNORM_TAIL_TARGET
 #undef SELNORM_TAIL_LANE
 }
 inline void upper_tail_affine_avx512(const double *mean, std::size_t count,
@@ -668,9 +661,13 @@ inline bool star_avx2_supported_by(const StarCpuFeatures &cpu)
   return cpu.avx2 && cpu.fma;
 }
 
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_X86
+// __builtin_cpu_init() makes the detection independent of constructor order
+// (GCC's libgcc and clang's compiler-rt both fill the CPU model in one); both
+// compilers accept these feature names.
 inline StarCpuFeatures star_cpu_features()
 {
+  __builtin_cpu_init();
   return {__builtin_cpu_supports("avx512f") != 0, __builtin_cpu_supports("avx512dq") != 0,
     __builtin_cpu_supports("avx512vl") != 0, __builtin_cpu_supports("avx2") != 0,
     __builtin_cpu_supports("fma") != 0};
@@ -681,7 +678,7 @@ inline StarCpuFeatures star_cpu_features()
 // the cap), and whether the lane is in use.
 inline bool star_avx512_supported()
 {
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_X86
   static const bool supported = star_avx512_supported_by(star_cpu_features());
   return supported;
 #else
@@ -691,7 +688,7 @@ inline bool star_avx512_supported()
 
 inline bool star_avx2_supported()
 {
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_X86
   static const bool supported = star_avx2_supported_by(star_cpu_features());
   return supported;
 #else
@@ -831,34 +828,6 @@ inline bool single_boundary_normalizers(
   upper_tail_affine(location, count, offset, inverse_sd, tail);
   accumulate_boundary(tail, count, step, value, magnitude);
   return validate_normalizers(location, value, magnitude, count);
-}
-
-// Standard-normal ordinates at affine scores: t[i] = fma(z[i], scale, -center)
-// / sd, exactly rounded in both lanes, and ordinate[i] = exp(-t[i]^2/2). Within
-// |t| <= tail_cut both lanes keep the relative error within 16 unit roundoffs
-// (Cephes exponential, compensated or split square); beyond it the library
-// exponential takes over, whose result is below 2^-1014 there. A value never
-// depends on the batch around it. Used by the star path only, in the star
-// call's lane (star_lane(): the vector lanes 1 and 2 share the AVX2 region).
-inline void gaussian_ordinates_affine(const double *z, std::size_t count,
-                                      double scale, double center, double sd,
-                                      double *t, double *ordinate, int lane)
-{
-#if SELNORM_TAIL_HAS_AVX2
-  if (lane > 0) {
-    gaussian_ordinates_affine_avx2(z, count, scale, center, sd, t, ordinate);
-  } else
-#endif
-  {
-    for (std::size_t index = 0; index < count; ++index) {
-      t[index] = std::fma(z[index], scale, -center) / sd;
-      ordinate[index] = std::fabs(t[index]) <= tail_cut ?
-        scalar_kernel::gaussian_ordinate(t[index]) : 0.0;
-    }
-  }
-  for (std::size_t index = 0; index < count; ++index) {
-    if (!(std::fabs(t[index]) <= tail_cut)) ordinate[index] = std::exp(-0.5 * t[index] * t[index]);
-  }
 }
 
 // product[i] *= value[i]; false when an updated product leaves [2^-960, 2^960].

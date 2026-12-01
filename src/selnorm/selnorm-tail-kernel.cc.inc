@@ -1,8 +1,11 @@
 // Standard-normal tail kernel, instantiated once per lane.
 //
-// Included from selnorm-tail.h with SELNORM_TAIL_LANE naming the lane, inside a
-// namespace of its own. The AVX2 copy is included inside that header's target
-// region so the intrinsics inline there. Both copies share the rational
+// Included with SELNORM_TAIL_LANE naming the lane and SELNORM_TAIL_TARGET its
+// target attribute, inside a namespace of its own. selnorm-tail.h includes its
+// copies with an empty attribute, the AVX2 and AVX-512 ones inside that
+// header's GCC target regions; the zplot star lanes (selnorm-star-lanes.h)
+// include theirs with the lanes' own target attributes, which clang accepts
+// as well. Every copy shares the rational
 // kernels; the vector Gaussian ordinate uses a compensated square while the
 // scalar ordinate keeps Cody's split. Fused operations can also change the
 // last bits between lanes.
@@ -13,7 +16,7 @@ typedef Lane::Mask Mask;
 
 
 // exp(value) for value in [-710, 1]; the Cephes rational form.
-SELNORM_TAIL_INLINE Value exponential(Value value)
+SELNORM_TAIL_TARGET SELNORM_TAIL_INLINE Value exponential(Value value)
 {
   const Value scaled = Lane::round_nearest(
     Lane::multiply(value, Lane::splat(exp_log2e)));
@@ -37,7 +40,7 @@ SELNORM_TAIL_INLINE Value exponential(Value value)
 
 // exp(-x^2/2) without growing square-rounding error, for guarded outer-tail
 // arguments up to 37.5193. Hardware FMA recovers the exact square residual.
-SELNORM_TAIL_INLINE Value gaussian_ordinate(Value x)
+SELNORM_TAIL_TARGET SELNORM_TAIL_INLINE Value gaussian_ordinate(Value x)
 {
   if constexpr (Lane::compensated_ordinate) {
     // x^2 < 2^11 gives |residual| <= 2^-43. With delta = -residual/2,
@@ -63,7 +66,7 @@ SELNORM_TAIL_INLINE Value gaussian_ordinate(Value x)
 
 // R(x) = numerator(x) / (1 + x * denominator(x)); two independent Horner
 // chains so the rational costs about one multiply-add of latency per degree.
-SELNORM_TAIL_INLINE Value rational(
+SELNORM_TAIL_TARGET SELNORM_TAIL_INLINE Value rational(
   Value x, const double *numerator_coefficients,
   int numerator_degree, const double *denominator_coefficients,
   int denominator_degree)
@@ -85,7 +88,7 @@ SELNORM_TAIL_INLINE Value rational(
 
 
 // Q(x) = P(Z > x) for finite x.
-SELNORM_TAIL_INLINE Value upper_tail(Value x)
+SELNORM_TAIL_TARGET SELNORM_TAIL_INLINE Value upper_tail(Value x)
 {
   const Value magnitude = Lane::absolute(x);
   const Mask central = Lane::less_equal(magnitude, Lane::splat(small_cut));

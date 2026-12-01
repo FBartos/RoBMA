@@ -186,7 +186,7 @@ namespace moments_scalar {
 #undef SELNORM_STAR_TARGET
 #undef SELNORM_STAR_LANE
 }
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_X86
 namespace moments_avx2 {
 #define SELNORM_STAR_LANE selnorm_star_lanes::Avx2
 #define SELNORM_STAR_TARGET SELNORM_STAR_AVX2_TARGET
@@ -207,7 +207,7 @@ namespace moments_avx512 {
 inline bool linear_run(int lane, double const *mean, double const *coefficient, std::size_t begin,
     std::size_t end, double inverse_largest, double inverse_sd, double center, double *lanes)
 {
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_X86
   if (lane == 2) return moments_avx512::linear_run(mean, coefficient, begin, end, inverse_largest, inverse_sd,
     center, lanes);
   if (lane == 1) return moments_avx2::linear_run(mean, coefficient, begin, end, inverse_largest, inverse_sd,

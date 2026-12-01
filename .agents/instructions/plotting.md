@@ -302,8 +302,11 @@ body (`selnorm-star-normalizer.cc.inc`, `selnorm-star-kernel.cc.inc`,
 operations (`selnorm-star-lanes.h`: loads, stores, explicit fused
 multiply-adds, rounding barriers, masks, table rows loaded and transposed);
 every function with intrinsics has its own `target` attribute and no lambda,
-and the lanes (scalar, AVX2, AVX-512, behind `star_lane()`) are reached only
-on GCC x86-64 for now. The planner keeps eight logical partial sums at every
+and the lanes (scalar, AVX2, AVX-512, behind `star_lane()`) are reached on
+x86-64 builds by GCC or clang; the vector lanes evaluate the tail kernel
+(exponential, Gaussian ordinate, rational upper tail) through their own
+attribute-based copies, not the GCC target regions of `selnorm-tail.h`. The
+planner keeps eight logical partial sums at every
 width (two AVX2 packs per eight components). The scalar lane keeps each
 quantity's original routine: `std::fma` where the original scalar loops use
 it, `selnorm_fma` for the bounded score, the library `erfc`. The

@@ -103,6 +103,28 @@ SELNORM_STAR_TARGET int grid_group(const double *z, const double *weight, int fi
   return count;
 }
 
+// Standard-normal ordinates at affine scores over [0, count): t[i] = fma(z[i],
+// scale, -center) / sd, exactly rounded, and ordinate[i] = exp(-t[i]^2/2) by
+// the lane's Gaussian ordinate where |t[i]| <= tail_cut (the Cephes range;
+// zero elsewhere, where the caller takes the library exponential). Points
+// outside that range enter the ordinate as zeros, so the scalar lane's
+// integer conversions stay in range. A short last pack reads and writes only
+// its own points, so a value never depends on the batch around it.
+SELNORM_STAR_TARGET void ordinates(const double *z, std::size_t count, double scale, double center, double sd,
+    double *t, double *ordinate)
+{
+  const Lane::Value zero = Lane::zero(), cut = Lane::splat(selnorm_tail::tail_cut);
+  const Lane::Value slope = Lane::splat(scale), shift = Lane::splat(-center), divisor = Lane::splat(sd);
+  for (std::size_t s = 0; s < count; s += Lane::width) {
+    const int lanes = count - s < static_cast<std::size_t>(Lane::width) ? static_cast<int>(count - s) : Lane::width;
+    const Lane::Value score = Lane::divide(Lane::fused(Lane::load_partial(z + s, lanes, 0.0), slope, shift), divisor);
+    const Lane::Mask inside = Lane::less_equal(Lane::absolute(score), cut);
+    Lane::store_partial(t + s, lanes, score);
+    Lane::store_partial(ordinate + s, lanes,
+      Lane::select(inside, Lane::gaussian_ordinate(Lane::select(inside, score, zero)), zero));
+  }
+}
+
 // Coefficients target[i] = scale[i] * (product[i] / factor[i]); those below
 // `underflow` (or not a number) become zero and are counted.
 SELNORM_STAR_TARGET std::size_t emit(const double *scale, const double *product, const double *factor,

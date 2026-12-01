@@ -208,7 +208,7 @@
 
 
 # At the end of a lane test: an explicit skip naming the vector lanes this CPU
-# or build lacks (clang and arm64 builds run the scalar lane only), whose
+# or build lacks (arm64 builds and compilers other than GCC and clang run the scalar lane only), whose
 # expectations could not run.
 .star_lean_skip_missing <- function(supported) {
 
@@ -951,7 +951,7 @@ test_that("the node cache gives a collecting call exactly the node work of a mas
       expect_identical(stats(cache)[3L], hits)
     }
     # Another lane is another primitive: a miss. Where no other lane exists (a
-    # scalar-only CPU or compiler, such as clang or arm64), the same lane hits.
+    # scalar-only CPU or build, such as arm64), the same lane hits.
     # The lane under `cap`: set it, then restore the cap it replaced.
     lane_at <- function(cap) attr(.star_lean_lanes(.star_lean_lanes(cap)), "lane")
     current <- lane_at(previous)
