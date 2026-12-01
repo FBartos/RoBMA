@@ -201,8 +201,9 @@ review_random_mean_dependency_replay <- function(factor = FALSE, dependent = TRU
 }
 
 # An 'only_priors' object replayed with 'n' draws of its declared priors as
-# its posterior: inclusion indicators drawn from their probabilities and the
-# allocated SD nodes the draws imply.
+# its posterior: inclusion indicators drawn from their probabilities, the
+# auxiliary gamma coordinates of the Dirichlet weights and the allocated SD
+# nodes the draws imply.
 review_prior_replay <- function(object, n = 200L, seed = 1L) {
 
   setup  <- review_compile_object(object)
@@ -215,6 +216,18 @@ review_prior_replay <- function(object, n = 200L, seed = 1L) {
     probability <- samples[, sub("_indicator$", "_prob", indicator)]
     samples <- cbind(samples, matrix(stats::rbinom(n, 1L, probability), ncol = 1L,
       dimnames = list(NULL, indicator)))
+  }
+  # The weights w ~ Dirichlet(alpha) are their auxiliary gamma coordinates
+  # normalized: aux = w * G with the independent total G ~ Gamma(sum(alpha), 1).
+  for (name in names(priors)) {
+    prior <- priors[[name]]
+    if (!inherits(prior, "prior.simplex") || !identical(prior[["distribution"]], "dirichlet")) next
+    alpha     <- prior[["parameters"]][["alpha"]]
+    weights   <- paste0(name, "[", seq_along(alpha), "]")
+    auxiliary <- .iwmde_simplex_auxiliary_columns(name, length(alpha))
+    total     <- stats::rgamma(n, shape = sum(alpha), rate = 1)
+    samples   <- cbind(samples[, setdiff(colnames(samples), auxiliary), drop = FALSE],
+      matrix(samples[, weights] * total, ncol = length(alpha), dimnames = list(NULL, auxiliary)))
   }
   registry <- BayesTools::JAGS_deterministic_nodes(review_attach_replay(setup, samples)[["fit"]])
   nodes    <- registry[["node"]][registry[["family"]] == "random_sd"]

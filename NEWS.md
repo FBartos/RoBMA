@@ -4,6 +4,7 @@
 - `print_prior()` shows the derivation of the common SD of a nested mean-variance allocation and of a gate-only SD on the fitted scale
 - `print_prior()`, `plot_prior()` and `plot(prior = TRUE)` show the original-scale prior of the SD and variance of a random slope in a variance allocation (refit models saved with earlier versions)
 - qCMDE/IWMDE densities and point hypotheses support the original-scale SD of a random slope in a variance allocation
+- qCMDE/IWMDE densities of a component SD in a nested allocation of two random-effect blocks no longer fail
 
 ## version 5.0.0
 ### Breaking changes

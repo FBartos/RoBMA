@@ -463,7 +463,16 @@
   }
 
   term_plan <- lapply(terms, function(term) {
-    factors <- if (.marginalized_random_effect_has_allocation(term)) {
+    has_allocation <- .marginalized_random_effect_has_allocation(term)
+    # A component allocation with more than one SD leaf (or column) has no
+    # single set of allocation factors for the block: the generic evaluator
+    # handles it.
+    component <- if (has_allocation) term[["sd_binding"]][["allocations"]][[1L]]
+    if (identical(component[["target"]], "sd_component") &&
+        length(component[["leaf_index_by_column"]]) != 1L) {
+      return(NULL)
+    }
+    factors <- if (has_allocation) {
       .marginalized_random_effect_allocation_factors(term)
     } else {
       NULL

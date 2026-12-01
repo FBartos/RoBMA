@@ -366,10 +366,10 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
 
   dat <- data.frame(yi = rep(0, 12), study = rep(1:4, each = 3), other = rep(1:3, 4),
     x = rep(c(2, 4, 6), 4))
-  replay <- function(constructor, random) review_prior_replay(constructor(
+  replay <- function(constructor, random, n = 200L, ...) review_prior_replay(constructor(
     yi = yi, V = diag(.04, 12), mods = ~ x, random = random, data = dat,
-    measure = "GEN", prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE
-  ))
+    measure = "GEN", prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE, ...
+  ), n = n)
   law <- function(object, parameter, standardized) {
     BayesTools::parameter_prior_density(object[["fit"]], .brma_random_parameter_select(
       object, parameter, standardized_coefficients = standardized)[["entry"]][["selection"]])
@@ -397,6 +397,47 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
   }
   key_scale <- function(object, parameter) {
     .brma_random_parameter_select(object, parameter)[["spec"]][["source_scale"]]
+  }
+  # The curve and point masses of a plot on both scales, the original one on
+  # the fitted range times 'scale'. 'prior' selects the layers drawn in red,
+  # the prior overlay, instead of the posterior.
+  plotted <- function(object, parameter, scale, upper, prior = FALSE, ...) {
+    lapply(c(fitted = TRUE, original = FALSE), function(standardized) {
+      set.seed(1)
+      plot <- plot(object, parameter, plot_type = "ggplot", prior = prior,
+        dots_prior = list(col = "red"), standardized_coefficients = standardized,
+        xlim = (if (standardized) 1 else scale) * c(0, upper), ...)
+      built  <- ggplot2::ggplot_build(plot)[["data"]]
+      geoms  <- vapply(plot[["layers"]], function(layer) class(layer[["geom"]])[[1L]], character(1))
+      red    <- vapply(built, function(layer) all(layer[["colour"]] == "red"), logical(1))
+      layers <- if (prior) red else !red
+      arrows <- built[layers & geoms == "GeomSegment"]
+      list(
+        curve = built[[which(layers & geoms == "GeomLine")]][, c("x", "y")],
+        atoms = data.frame(
+          x    = vapply(arrows, function(arrow) arrow[["x"]], numeric(1)),
+          mass = vapply(arrows, function(arrow) arrow[["yend"]], numeric(1)) /
+            attr(plot, "scale_y2")
+        )
+      )
+    })
+  }
+  # the original-scale curve is the fitted curve mapped by 'scale', with the
+  # point masses at 'scale' times their fitted locations
+  expect_mapped_plot <- function(plots, scale, label) {
+    fitted   <- plots[["fitted"]][["curve"]]
+    original <- plots[["original"]][["curve"]]
+    expect_gt(nrow(fitted), 50L)
+    expect_identical(nrow(original), nrow(fitted))
+    expect_lt(max(abs(original[["x"]] - scale * fitted[["x"]])), 1e-12, label = label)
+    expect_lt(max(abs(original[["y"]] - fitted[["y"]] / scale)), 1e-10 * max(fitted[["y"]]),
+      label = label)
+    atoms <- lapply(plots, `[[`, "atoms")
+    expect_identical(nrow(atoms[["original"]]), nrow(atoms[["fitted"]]))
+    expect_lt(max(abs(c(0, atoms[["original"]][["x"]] - scale * atoms[["fitted"]][["x"]]))), 1e-12,
+      label = label)
+    expect_lt(max(abs(c(0, atoms[["original"]][["mass"]] - atoms[["fitted"]][["mass"]]))), 1e-12,
+      label = label)
   }
 
   # a gated chain: the inclusion gate of the root times the mean-variance share
@@ -447,7 +488,7 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
   expect_identical(target[c("reason", "class")], fitted[c("reason", "class")])
 
   # a nested chain (two Dirichlet shares): label, atoms and availability
-  object <- replay(brma.mv, list(study = ~ diag(1 + x | study), other = ~ id(1 | other)))
+  object <- replay(brma.mv, list(study = ~ diag(1 + x | study), other = ~ id(1 | other)), n = 600L)
   scale  <- key_scale(object, "study: tau(x)")
   printed <- capture.output(print_prior(object, "study: tau(x)", standardized_coefficients = FALSE))
   expect_identical(printed[[1L]], paste("study: tau(x) =", format(scale, digits = 8L),
@@ -459,6 +500,12 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
   }
   expect_identical(.brma_random_parameter_density_target(object, "study: tau(x)")[["display_transform"]],
     list(type = "affine", offset = 0, scale = scale))
+  # its qCMDE plot on both scales (the two-block covariance shortcut leaves
+  # this block to the generic evaluator)
+  plots <- plotted(object, "study: tau(x)", scale, 1.2, density_method = "qCMDE",
+    density_control = list(samples = 200L))
+  expect_mapped_plot(plots, scale, "nested qCMDE")
+  expect_identical(nrow(plots[["original"]][["atoms"]]), 0L)
   # the intercept SD with a nonzero predictor mean has no original-scale law
   expect_true(is.na(key_scale(object, "study: tau(intercept)")))
   expect_error(print_prior(object, "study: tau(intercept)", standardized_coefficients = FALSE,
