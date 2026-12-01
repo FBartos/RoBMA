@@ -235,21 +235,21 @@ namespace star_avx512 {
 }
 #endif
 
-// grid_group of the given lane (selnorm_tail::star_lane()).
+// grid_group of the given lane (selnorm_tail::star_lane()); `executed` as there.
 int star_lean_grid_group(int lane, const double *z, const double *weight, int first, int last,
     double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
-    double *scores)
+    double *scores, unsigned *executed = nullptr)
 {
 #if SELNORM_TAIL_HAS_AVX2
   if (lane == 2) return star_avx512::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
-    scores);
+    scores, executed);
   if (lane == 1) return star_avx2::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
-    scores);
+    scores, executed);
 #else
   (void) lane;
 #endif
   return star_scalar::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
-    scores);
+    scores, executed);
 }
 
 // emit of the given lane.

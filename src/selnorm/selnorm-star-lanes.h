@@ -39,6 +39,7 @@ struct Scalar {
   typedef double Value;
   typedef bool Mask;
   static constexpr int width = 1;
+  static constexpr int id = 0;  // the lane number of star_lane()
 
   static SELNORM_TAIL_INLINE Value zero() { return 0.0; }
   static SELNORM_TAIL_INLINE Value splat(double value) { return value; }
@@ -128,6 +129,7 @@ struct Avx2 {
   typedef __m256d Value;
   typedef __m256d Mask;
   static constexpr int width = 4;
+  static constexpr int id = 1;
 
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value zero() { return _mm256_setzero_pd(); }
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET Value splat(double value) {
@@ -284,6 +286,7 @@ struct Avx512 {
   typedef __m512d Value;
   typedef __mmask8 Mask;
   static constexpr int width = 8;
+  static constexpr int id = 2;
 
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value zero() { return _mm512_setzero_pd(); }
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET Value splat(double value) {

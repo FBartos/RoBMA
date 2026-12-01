@@ -6,7 +6,8 @@
 // unit in which the original path routes and retries its normalizers. The
 // row's routing and constants come from cpp_selnorm_star_normalizer_row, so a
 // batch only evaluates; each value is written already scaled, and the bounded
-// route also multiplies it into the group product.
+// route also multiplies it into the group product. Each body sets its lane's
+// bit (1 << Lane::id) in `executed` when that is given, for the tests.
 
 typedef SELNORM_STAR_LANE Lane;
 
@@ -32,8 +33,9 @@ SELNORM_STAR_TARGET SELNORM_TAIL_INLINE Lane::Value batch_location(const double 
 // *failed: the call has no direct value.
 SELNORM_STAR_TARGET std::size_t bounded_batch(const SelNormStarNormalizerRow &row, const double *nodes,
     double base, double loading, bool fused, std::size_t start, std::size_t count, double inverse_scale,
-    double *location, double *scaled, double *product, bool *failed)
+    double *location, double *scaled, double *product, bool *failed, unsigned *executed)
 {
+  if (executed != nullptr) *executed |= 1u << Lane::id;
   namespace table = selnorm_cdf_table;
   const Lane::Value zero = Lane::zero(), one = Lane::splat(1.0);
   const Lane::Value cutoff = Lane::splat(row.cutoff), sei = Lane::splat(row.sei), sd = Lane::splat(row.sd);
@@ -119,8 +121,9 @@ SELNORM_STAR_TARGET std::size_t bounded_batch(const SelNormStarNormalizerRow &ro
 // call has no direct value). Values and locations are written either way.
 SELNORM_STAR_TARGET int telescoped_batch(const SelNormStarNormalizerRow &row, const double *nodes,
     double base, double loading, bool fused, std::size_t count, double inverse_scale, double *location,
-    double *scaled)
+    double *scaled, unsigned *executed)
 {
+  if (executed != nullptr) *executed |= 1u << Lane::id;
   const Lane::Value slope = Lane::splat(-row.inverse_sd), last = Lane::splat(row.last);
   const Lane::Value absolute_last = Lane::splat(std::fabs(row.last)), ratio = Lane::splat(1e-8);
   const Lane::Value smallest = Lane::splat(std::numeric_limits<double>::min()), scale = Lane::splat(inverse_scale);

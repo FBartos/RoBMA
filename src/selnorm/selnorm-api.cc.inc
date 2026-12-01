@@ -1875,6 +1875,7 @@ bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const dou
   double base, double loading, bool fused, std::size_t count, double inverse_scale,
   double *location, double *scaled, double *product, SelNormStarNormalizerTrace *trace)
 {
+  unsigned *executed = trace != nullptr ? &trace->lanes : nullptr;
   if (row.route == 1) {
     // Vector packs until one has a non-finite location or score; the scalar
     // body from there, with the scalar form for each node it leaves.
@@ -1886,15 +1887,15 @@ bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const dou
 #if SELNORM_TAIL_HAS_AVX2
       if (lane == 2) {
         done = star_normalizer_avx512::bounded_batch(row, nodes, base, loading, fused, at, count, inverse_scale,
-          location, scaled, product, &failed);
+          location, scaled, product, &failed, executed);
       } else if (lane == 1) {
         done = star_normalizer_avx2::bounded_batch(row, nodes, base, loading, fused, at, count, inverse_scale,
-          location, scaled, product, &failed);
+          location, scaled, product, &failed, executed);
       } else
 #endif
       {
         done = star_normalizer_scalar::bounded_batch(row, nodes, base, loading, fused, at, count, inverse_scale,
-          location, scaled, product, &failed);
+          location, scaled, product, &failed, executed);
       }
       if (failed) return false;
       if (done >= count) return true;
@@ -1914,15 +1915,15 @@ bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const dou
 #if SELNORM_TAIL_HAS_AVX2
     if (row.lane == 2) {
       state = star_normalizer_avx512::telescoped_batch(row, nodes, base, loading, fused, count, inverse_scale,
-        location, scaled);
+        location, scaled, executed);
     } else if (row.lane == 1) {
       state = star_normalizer_avx2::telescoped_batch(row, nodes, base, loading, fused, count, inverse_scale,
-        location, scaled);
+        location, scaled, executed);
     } else
 #endif
     {
       state = star_normalizer_scalar::telescoped_batch(row, nodes, base, loading, fused, count, inverse_scale,
-        location, scaled);
+        location, scaled, executed);
     }
     if (state < 0) return false;
     if (trace != nullptr) trace->telescoped = state;

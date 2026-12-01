@@ -242,6 +242,8 @@ struct SelNormStarNormalizerTrace {
   // 1 when the telescoped batch form accepted the batch, 0 when it moved it to
   // the per-node form, -1 when the row has another route.
   int telescoped = -1;
+  // Bit 1 << id set by each lane body that ran (selnorm_star_lanes::*::id).
+  unsigned lanes = 0;
 };
 bool cpp_selnorm_star_normalizer_row(double sd, double sei, const double *omega,
   const SelNormKernelData &data, int lane, SelNormStarNormalizerRow *row);

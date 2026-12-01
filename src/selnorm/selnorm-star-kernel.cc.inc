@@ -44,11 +44,13 @@ SELNORM_STAR_TARGET SELNORM_TAIL_INLINE Lane::Mask is_normal(Lane::Value x)
 // `scores` (last - first values) in a loop of their own, which keeps the
 // scalar lane's fma call out of the Horner loop; a guard checks the common
 // case (a normal intermediate) first and the exact-zero exceptions only when
-// some lane needs them.
+// some lane needs them. `executed`, when given, receives the bit of this lane
+// (1 << Lane::id), for the tests.
 SELNORM_STAR_TARGET int grid_group(const double *z, const double *weight, int first, int last,
     double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
-    double *scores)
+    double *scores, unsigned *executed)
 {
+  if (executed != nullptr) *executed |= 1u << Lane::id;
   const Lane::Value zero = Lane::zero();
   const Lane::Value infinity = Lane::splat(std::numeric_limits<double>::infinity());
   const Lane::Value cut = Lane::splat(selnorm_tail::tail_cut);

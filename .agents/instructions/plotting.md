@@ -310,10 +310,18 @@ it, `selnorm_fma` for the bounded score, the library `erfc`. The
 lanes build bit-identical locations, moments, plans and grid sums from
 identical inputs: the AVX-512 lane fuses a location exactly when the build
 fuses the scalar expression, and planner and Horner products stay unfused in
-every lane. Values differ only where an existing primitive differs by lane:
-the scalar lane's library `erfc` outside the CDF table and its Cody-split
-Gaussian ordinate against the vector lanes' rational tail and compensated
-square, within the charged bounds. The test and timing cap
+every lane. Values differ only where an existing primitive differs by lane,
+within the charged bounds: in the bounded two-bin route at 6 <= |score| < 8
+(the scalar lane's library `erfc` against the vector lanes' rational tail);
+in the telescoped batch at any score, as in the older tail kernel it
+inherits (its scalar instantiation rounds the rational polynomials' Horner
+steps separately and keeps Cody's split ordinate, the vector ones fuse them
+and compensate the square; about 1e-15 relative at most, at 3,214 of 25,001
+central scores in the review's sweep); and in the grid's Gaussian ordinate
+(Cody's split against the compensated square). AVX2 and AVX-512 agree bit for
+bit everywhere, and the bounded route's table (|score| < 6) and step values
+(|score| >= 8) agree in all three lanes; the lane tests pin both and assert
+which lane's kernel body ran. The test and timing cap
 `RoBMA_selnorm_star_lanes` (0 automatic, 1 no AVX-512, 2 scalar) limits the
 star lanes only: a star call reads `star_lane()` once and passes that lane to
 every star kernel it reaches (normalizer batches, emission, planner runs, grid

@@ -216,9 +216,24 @@ extern "C" SEXP RoBMA_selnorm_star_node_cache(SEXP input)
   ROBMA_NATIVE_END
 }
 
+// The lanes (0 scalar, 1 AVX2, 2 AVX-512) whose kernel bodies set their bit in
+// `executed`, in increasing order.
+static SEXP star_lanes_executed(unsigned executed)
+{
+  int count = 0;
+  for (int lane = 0; lane < 3; ++lane) count += (executed >> lane) & 1u;
+  SEXP out = Rf_allocVector(INTSXP, count);
+  int at = 0;
+  for (int lane = 0; lane < 3; ++lane) {
+    if ((executed >> lane) & 1u) INTEGER(out)[at++] = lane;
+  }
+  return out;
+}
+
 // The star path's guarded grid kernel on given points, for the lane tests:
-// list(accum, pending) after accum[i] += p(t) exp(-t^2/2) over [first, last)
-// (zero based, end excluded) for the polynomial `coefficient` (eight values).
+// list(accum, pending, lanes) after accum[i] += p(t) exp(-t^2/2) over [first,
+// last) (zero based, end excluded) for the polynomial `coefficient` (eight
+// values); `lanes` lists the lanes whose kernel body ran.
 // `settings` holds first, last, sei, center and sd; `lane` is 2 (AVX-512), 1
 // (AVX2) or 0 (scalar) and must be supported by this CPU.
 extern "C" SEXP RoBMA_selnorm_star_grid(SEXP z, SEXP weight, SEXP settings, SEXP coefficient,
@@ -245,16 +260,19 @@ extern "C" SEXP RoBMA_selnorm_star_grid(SEXP z, SEXP weight, SEXP settings, SEXP
   const int first = static_cast<int>(setting[0]), last = static_cast<int>(setting[1]);
   SEXP total = PROTECT(Rf_duplicate(accum));
   std::vector<int> pending(static_cast<std::size_t>(last - first) + 1, 0);
+  unsigned executed = 0;
   const int count = cpp_selnorm_star_grid_group(chosen, REAL(z), REAL(weight), first, last, setting[2],
-    setting[3], setting[4], REAL(coefficient), REAL(total), pending.data());
+    setting[3], setting[4], REAL(coefficient), REAL(total), pending.data(), &executed);
   SEXP listed = PROTECT(Rf_allocVector(INTSXP, count));
   for (int i = 0; i < count; ++i) INTEGER(listed)[i] = pending[i];
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 2));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
   SET_VECTOR_ELT(out, 0, total);
   SET_VECTOR_ELT(out, 1, listed);
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 2));
+  SET_VECTOR_ELT(out, 2, star_lanes_executed(executed));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 3));
   SET_STRING_ELT(names, 0, Rf_mkChar("accum"));
   SET_STRING_ELT(names, 1, Rf_mkChar("pending"));
+  SET_STRING_ELT(names, 2, Rf_mkChar("lanes"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(4);
   return out;
@@ -262,17 +280,19 @@ extern "C" SEXP RoBMA_selnorm_star_grid(SEXP z, SEXP weight, SEXP settings, SEXP
 }
 
 // The star path's step normalizers of one batch in a given lane, for the
-// tests: list(location, star, original, accepted, batch, fused_step) with the
-// child locations base + loading * (nodes + 0.0), the star row kernel's values
-// (NULL without a direct value), the original routine's values at those
-// locations (NULL likewise), whether the star kernel's telescoped batch form
-// accepted the batch (NA on another route), the values of the original
-// telescoped batch routine (step_normalizer_batch_telescoping) on the same
-// batch with its tails in the scalar lane for lane 0 and in the CPU's vector
-// lane otherwise (NULL when it declines the batch), and whether this build
-// contracts the telescoped normalizer sum. `settings` holds base, loading, sd,
-// sei, the effect sign and the bounded-CDF flag; `lane` is 2 (AVX-512), 1
-// (AVX2) or 0 (scalar) and must be supported by this CPU.
+// tests: list(location, star, original, accepted, batch, fused_step, lanes)
+// with the child locations base + loading * (nodes + 0.0), the star row
+// kernel's values (NULL without a direct value), the original routine's values
+// at those locations (NULL likewise), whether the star kernel's telescoped
+// batch form accepted the batch (NA on another route), the values of the
+// original telescoped batch routine (step_normalizer_batch_telescoping) on the
+// same batch with its tails in the scalar lane for lane 0 and in the CPU's
+// vector lane otherwise (NULL when it declines the batch), whether this build
+// contracts the telescoped normalizer sum, and the lanes whose kernel bodies
+// ran (a vector lane leaves a non-finite pack to the scalar body). `settings`
+// holds base, loading, sd, sei, the effect sign and the bounded-CDF flag;
+// `lane` is 2 (AVX-512), 1 (AVX2) or 0 (scalar) and must be supported by this
+// CPU.
 extern "C" SEXP RoBMA_selnorm_star_normalizers(SEXP nodes, SEXP settings, SEXP omega, SEXP lower,
                                                SEXP upper, SEXP lane)
 {
@@ -310,7 +330,7 @@ extern "C" SEXP RoBMA_selnorm_star_normalizers(SEXP nodes, SEXP settings, SEXP o
   std::vector<double> batch(count);
   const bool batched = cpp_selnorm_step_normalizer_batch(location.data(), count, setting[2], setting[3],
     REAL(omega), selection, chosen == 0, batch.data());
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 6));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 7));
   SEXP where = PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(count)));
   std::copy(location.begin(), location.end(), REAL(where));
   SET_VECTOR_ELT(out, 0, where);
@@ -334,13 +354,15 @@ extern "C" SEXP RoBMA_selnorm_star_normalizers(SEXP nodes, SEXP settings, SEXP o
     UNPROTECT(1);
   }
   SET_VECTOR_ELT(out, 5, Rf_ScalarLogical(star_normalizer_step_fused()));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 6));
+  SET_VECTOR_ELT(out, 6, star_lanes_executed(trace.lanes));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 7));
   SET_STRING_ELT(names, 0, Rf_mkChar("location"));
   SET_STRING_ELT(names, 1, Rf_mkChar("star"));
   SET_STRING_ELT(names, 2, Rf_mkChar("original"));
   SET_STRING_ELT(names, 3, Rf_mkChar("accepted"));
   SET_STRING_ELT(names, 4, Rf_mkChar("batch"));
   SET_STRING_ELT(names, 5, Rf_mkChar("fused_step"));
+  SET_STRING_ELT(names, 6, Rf_mkChar("lanes"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(3);
   return out;
@@ -521,7 +543,7 @@ extern "C" SEXP RoBMA_selnorm_double_rule_weights_check(
   const bool retained = std::memcmp(saved.data(), held->data(),
     static_cast<std::size_t>(count) * sizeof(double)) == 0;
   SEXP out = PROTECT(Rf_allocVector(VECSXP, 6));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 6));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 7));
   SEXP values = PROTECT(Rf_allocVector(REALSXP, count));
   std::copy(held->begin(), held->end(), REAL(values));
   SEXP mutations = PROTECT(Rf_allocVector(LGLSXP, 3));
@@ -611,7 +633,7 @@ extern "C" SEXP RoBMA_selnorm_tail_lanes_check(
     return result;
   };
   SEXP out = PROTECT(Rf_allocVector(VECSXP, 6));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 6));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 7));
   SET_VECTOR_ELT(out, 0, Rf_ScalarLogical(avx2));
   SET_VECTOR_ELT(out, 1, Rf_ScalarLogical(avx512));
   if (avx2) SET_VECTOR_ELT(out, 2, evaluate(1));

@@ -491,9 +491,11 @@ bool cpp_selnorm_context_star_projection(
 
 // The star path's guarded grid kernel for one moment group in a given lane (2
 // AVX-512, 1 AVX2, 0 scalar; the caller checks that the CPU supports it), for
-// the tests: see grid_group in selnorm-star-kernel.cc.inc.
+// the tests: see grid_group in selnorm-star-kernel.cc.inc (`executed` receives
+// the bit 1 << lane of each lane whose body ran).
 int cpp_selnorm_star_grid_group(int lane, const double *z, const double *weight, int first, int last,
-  double sei, double center, double sd, const double *coefficient, double *accum, int *pending);
+  double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
+  unsigned *executed);
 
 // Whether this build fuses the star path's child-location expression (the
 // original path's, see star_lean_location_fused), for the tests.

@@ -199,6 +199,28 @@
 }
 
 
+# The star lanes this CPU and build can run (the scalar lane 0 always).
+.star_lean_supported <- function() {
+
+  lanes <- .star_lean_lanes()
+  c(0L, if (isTRUE(attr(lanes, "avx2"))) 1L, if (isTRUE(attr(lanes, "avx512"))) 2L)
+}
+
+
+# At the end of a lane test: an explicit skip naming the vector lanes this CPU
+# or build lacks (clang and arm64 builds run the scalar lane only), whose
+# expectations could not run.
+.star_lean_skip_missing <- function(supported) {
+
+  vector <- c(AVX2 = 1L, `AVX-512` = 2L)
+  missing <- names(vector)[!vector %in% supported]
+  if (length(missing)) {
+    testthat::skip(paste0("no ", paste(missing, collapse = " or "),
+      " star lane on this CPU or build; only the lanes it has were compared"))
+  }
+}
+
+
 test_that("the synthetic covariances give the intended envelope groups", {
 
   cases <- .star_lean_cases()
@@ -623,8 +645,7 @@ test_that("the lane cap changes only the star kernels", {
 
 test_that("the shared grid kernel evaluates the same points in every lane", {
 
-  lanes <- .star_lean_lanes()
-  supported <- c(0L, if (isTRUE(attr(lanes, "avx2"))) 1L, if (isTRUE(attr(lanes, "avx512"))) 2L)
+  supported <- .star_lean_supported()
   sei <- .7
   sd <- .45
   grid <- function(z, weight, first, last, center, coefficient, lane, accum = numeric(length(z))) {
@@ -662,6 +683,8 @@ test_that("the shared grid kernel evaluates the same points in every lane", {
   for (case in cases) {
     runs <- lapply(supported, function(lane) grid(case$z, weight, 0, length(case$z), center,
       case$coefficient, lane, accum = start))
+    # Each call ran the kernel body of the lane it asked for.
+    expect_identical(lapply(runs, `[[`, "lanes"), as.list(supported))
     scalar <- runs[[1L]]
     weighted <- which(weight > 0) - 1L
     # Every weighted point is either added or listed, never both.
@@ -682,7 +705,7 @@ test_that("the shared grid kernel evaluates the same points in every lane", {
       # square) can differ from the scalar lane's (Cody's split) in the last bits.
       expect_identical(run$pending, scalar$pending)
       expect_lt(max(abs(run$accum - scalar$accum) / pmax(abs(scalar$accum), 1)), 1e-14)
-      expect_identical(run, runs[[length(runs)]])
+      expect_identical(run[c("accum", "pending")], runs[[length(runs)]][c("accum", "pending")])
     }
     # A point's result does not depend on the pack it falls in.
     for (lane in seq_along(supported)) {
@@ -692,6 +715,7 @@ test_that("the shared grid kernel evaluates the same points in every lane", {
           accum = left$accum)
         expect_identical(both$accum, runs[[lane]]$accum)
         expect_identical(c(left$pending, both$pending), runs[[lane]]$pending)
+        expect_identical(c(left$lanes, both$lanes), rep(supported[lane], 2L))
       }
     }
   }
@@ -699,13 +723,13 @@ test_that("the shared grid kernel evaluates the same points in every lane", {
   expect_length(grid(cases$subnormal$z, weight, 0, 37, center, cases$subnormal$coefficient, 0L)$pending, 25L)
   expect_gt(length(grid(cases$negative$z, weight, 0, 37, center, cases$negative$coefficient, 0L)$pending), 0L)
   expect_length(grid(cases$positive$z, weight, 0, 37, center, cases$positive$coefficient, 0L)$pending, 0L)
+  .star_lean_skip_missing(supported)
 })
 
 
 test_that("the row normalizer kernel gives the original batch values in every lane", {
 
-  lanes <- .star_lean_lanes()
-  supported <- c(0L, if (isTRUE(attr(lanes, "avx2"))) 1L, if (isTRUE(attr(lanes, "avx512"))) 2L)
+  supported <- .star_lean_supported()
   run <- function(nodes, case, lane) {
     .Call("RoBMA_selnorm_star_normalizers", as.double(nodes),
       as.double(c(case$base, case$loading, case$sd, case$sei, case$sign, case$bounded)), as.double(case$omega),
@@ -732,6 +756,8 @@ test_that("the row normalizer kernel gives the original batch values in every la
     nodes <- .gauss_hermite_nodes(order)$nodes
     for (case in cases) {
       runs <- lapply(supported, function(lane) run(nodes, case, lane))
+      # Each call ran the kernel body of the lane it asked for.
+      expect_identical(lapply(runs, `[[`, "lanes"), as.list(supported))
       scalar <- runs[[1L]]
       expect_false(is.null(scalar$star))
       expect_false(is.null(scalar$original))
@@ -754,6 +780,15 @@ test_that("the row normalizer kernel gives the original batch values in every la
       for (lane in seq_along(supported)) {
         part <- run(nodes[1:5], case, supported[lane])
         expect_identical(part$star, runs[[lane]]$star[1:5])
+        expect_identical(part$lanes, supported[lane])
+      }
+      # A vector pack with a non-finite location goes to the scalar body.
+      if (case$bounded == 1) {
+        for (lane in supported[-1L]) {
+          broken <- run(c(nodes, NaN), case, lane)
+          expect_null(broken$star)
+          expect_identical(broken$lanes, c(0L, lane))
+        }
       }
     }
   }
@@ -761,6 +796,42 @@ test_that("the row normalizer kernel gives the original batch values in every la
   none <- run(.gauss_hermite_nodes(7L)$nodes, utils::modifyList(cases$multi, list(omega = c(1e-10, 1, 1e-10, 1e-10))),
     0L)
   expect_identical(is.null(none$star), is.null(none$original))
+  .star_lean_skip_missing(supported)
+})
+
+
+test_that("the star normalizer lanes are identical where their primitives are", {
+
+  # The bounded two-bin route evaluates the CDF table (|score| < 6) and the step
+  # value (|score| >= 8) with the same operations in every lane. The telescoped
+  # batch evaluates the older rational tail, whose scalar and vector
+  # instantiations round differently (separately rounded or fused Horner steps,
+  # Cody's split or the compensated square), so there AVX2 and AVX-512 agree bit
+  # for bit and the scalar lane only to a few units in the last place.
+  supported <- .star_lean_supported()
+  run <- function(x, lane, bounded, last) {
+    .Call("RoBMA_selnorm_star_normalizers", x, c(0, 1, 1, 1, 1, bounded), c(1, last), c(0, -Inf), c(Inf, 0),
+      as.integer(lane), PACKAGE = "RoBMA")
+  }
+  # Scores -x: the central region of the rational tail densely, then the whole range.
+  x <- c(seq(-.65, .65, length.out = 25001L), seq(-40, 40, length.out = 8001L))
+  shared <- abs(x) < 6 | abs(x) >= 8
+  for (last in c(.2, 1e-8)) {
+    bounded <- lapply(supported, function(lane) run(x, lane, 1, last))
+    telescoped <- lapply(supported, function(lane) run(x, lane, 0, last))
+    expect_identical(lapply(bounded, `[[`, "lanes"), as.list(supported))
+    expect_identical(lapply(telescoped, `[[`, "lanes"), as.list(supported))
+    for (i in seq_along(supported)) {
+      expect_true(telescoped[[i]]$accepted)
+      expect_identical(bounded[[i]]$star[shared], bounded[[1L]]$star[shared])
+      expect_lt(max(abs(telescoped[[i]]$star / telescoped[[1L]]$star - 1)), 1e-14)
+    }
+    if (all(1:2 %in% supported)) {
+      expect_identical(bounded[[3L]]$star, bounded[[2L]]$star)
+      expect_identical(telescoped[[3L]]$star, telescoped[[2L]]$star)
+    }
+  }
+  .star_lean_skip_missing(supported)
 })
 
 
@@ -771,8 +842,7 @@ test_that("the telescoped batch rounds and decides as the original batch routine
   # lanes' sum alike, or a batch at the 1e-8 magnitude check can flip between
   # accepted and moved to the per-node form. Per lane, the star kernel gives the
   # values and the decision of step_normalizer_batch_telescoping in this build.
-  lanes <- .star_lean_lanes()
-  supported <- c(0L, if (isTRUE(attr(lanes, "avx2"))) 1L, if (isTRUE(attr(lanes, "avx512"))) 2L)
+  supported <- .star_lean_supported()
   run <- function(nodes, omega, lower, lane, loading = 1) {
     .Call("RoBMA_selnorm_star_normalizers", as.double(nodes), c(0, loading, 1, 1, 1, 0), as.double(omega),
       as.double(lower), as.double(c(Inf, lower[-length(lower)])), as.integer(lane), PACKAGE = "RoBMA")
@@ -796,6 +866,7 @@ test_that("the telescoped batch rounds and decides as the original batch routine
     # The reviewer's fixtures: eight locations 5.75, cutoff 0, sd = sei = 1.
     for (weight in c(0x1.0af0168000000p-26, 0x1.0af016a000000p-26)) {
       result <- run(rep(5.75, 8L), c(weight, 1), two, lane)
+      expect_identical(result$lanes, lane)
       same_as_batch(result, lane)
       decisions <- c(decisions, result$accepted)
     }
@@ -816,6 +887,7 @@ test_that("the telescoped batch rounds and decides as the original batch routine
   fused <- run(5.75, c(1, 1), two, 0L)$fused_step
   expect_identical(decisions[seq(1L, length(decisions), by = 2L)], rep(fused, length(supported)))
   expect_identical(decisions[seq(2L, length(decisions), by = 2L)], rep(TRUE, length(supported)))
+  .star_lean_skip_missing(supported)
 })
 
 
