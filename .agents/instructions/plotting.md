@@ -263,14 +263,7 @@ fuses both paths alike) and multiplies the group product, each value
 scaled exactly by the power of two at or
 above the largest weight; linear products, companions and coefficients in
 double with node integrals in long double; the planner's omission, bins,
-moments, polynomials and tail radii from linear weights (components whose
-computed coefficient is certainly at or below the row's planner cutoff,
-bounded by gamma S^(m-1) (1 + u)^m with S the group's largest scaled
-normalizer, are not stored when that cutoff is fixed before emission; they
-count in the planner's component count, cutoff, omission charges and
-diagnostics, the next stored component ends a moment run as an omitted one
-does, and a row the planner then declines makes the call run again without
-early omission, so the original row evaluator receives complete rows); and grid points from
+moments, polynomials and tail radii from linear weights; and grid points from
 exact Gaussian ordinates with the guarded double Horner, each point's sum
 multiplied by its grid weight once in long double. Its guards depend only on
 the call's static inputs and context scales (telescoped step product rule,

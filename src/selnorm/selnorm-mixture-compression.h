@@ -598,53 +598,6 @@ inline bool selnorm_compress_gaussian_mixture(
     count, sd, maximum_absolute_error, out);
 }
 
-// The linear planner's omission cutoff: the original planner omits log c <=
-// proposed cutoff, this one c <= exp(cutoff) (`value`, the double at or below
-// it). A computed c is within coefficient_error of its true value, so each
-// omitted true coefficient is at most coefficient_upper; height_upper is its
-// density height. `value` is -1 when the cutoff is unavailable.
-struct SelNormLinearCutoff {
-  long double threshold = -1, coefficient_upper = 0, height_upper = 0;
-  double value = -1;
-};
-
-inline SelNormLinearCutoff selnorm_linear_cutoff(long double original_allowance, double sd,
-    std::size_t count, long double coefficient_error)
-{
-  using namespace selnorm_mixture_compression_detail;
-  SelNormLinearCutoff out;
-  const long double proposed_cutoff = std::log(original_allowance) +
-    std::log(static_cast<long double>(sd)) - std::log(4.0L) -
-    std::log(static_cast<long double>(count)) - std::log(phi_zero);
-  if (std::isfinite(proposed_cutoff)) {
-    const long double threshold = std::exp(proposed_cutoff);
-    if (threshold > 0 && std::isnormal(threshold)) {
-      const long double upper = round_up(threshold * round_up(1 + coefficient_error));
-      const long double product = upper * round_up(phi_zero);
-      const long double height = round_up(product) / sd;
-      if (std::isnormal(product) && height > 0 && std::isnormal(height)) {
-        out.threshold = threshold;
-        out.coefficient_upper = upper;
-        out.height_upper = round_up(height);
-      }
-    }
-  }
-  // The double at or below the cutoff: c <= it exactly when c <= cutoff.
-  out.value = out.threshold < 0 ? -1.0 :
-    (static_cast<long double>(static_cast<double>(out.threshold)) <= out.threshold ?
-      static_cast<double>(out.threshold) : std::nextafter(static_cast<double>(out.threshold), 0.0));
-  return out;
-}
-
-// Buffers of the linear planner reused across the rows of one evaluation.
-struct SelNormLinearPlanScratch {
-  std::vector<selnorm_mixture_compression_detail::Bin<double>> bins;
-  std::vector<std::uint32_t> component_bin;
-  std::vector<std::size_t> bin_group, next;
-  std::vector<double> lanes;
-  SelNormMixtureCompression plan;
-};
-
 // The same plan from linear coefficients (the double-precision star path):
 // the omission cutoff, bins, moments, polynomial coefficients, tail radii and
 // error bound of the double planner above, with the largest coefficient as the
@@ -655,35 +608,57 @@ struct SelNormLinearPlanScratch {
 // error also covers the path's double evaluation (LinearCharges). *scale
 // receives the largest coefficient; plan.log_scale is its logarithm. False
 // leaves *out untouched; the caller then uses the original planner.
-// Components a caller left out before storing them (`early`, all at or below
-// the cutoff) count in `total`, the cutoff and the omission charges as the
-// planner's own omissions; gap[i] marks a stored component that such
-// components precede, which ends a moment run as an omitted one does.
+// Buffers of the linear planner reused across the rows of one evaluation.
+struct SelNormLinearPlanScratch {
+  std::vector<selnorm_mixture_compression_detail::Bin<double>> bins;
+  std::vector<std::uint32_t> component_bin;
+  std::vector<std::size_t> bin_group, next;
+  std::vector<double> lanes;
+  SelNormMixtureCompression plan;
+};
+
 inline bool selnorm_compress_gaussian_mixture_linear(
     double const *mean, double const *coefficient, std::size_t count,
     double sd, long double maximum_absolute_error, long double coefficient_error,
     long double underflow_bound, long double polynomial_point, long double exact_point,
-    SelNormMixtureCompression *out, double *scale, SelNormLinearPlanScratch &reuse,
-    std::size_t total = 0, unsigned char const *gap = nullptr, std::size_t early = 0)
+    SelNormMixtureCompression *out, double *scale, SelNormLinearPlanScratch &reuse)
 {
   using namespace selnorm_mixture_compression_detail;
-  if (total == 0) total = count;
   if (out == nullptr || scale == nullptr || mean == nullptr || coefficient == nullptr ||
-      total < 8 || count > total || total - count != early || !(sd > 0) || !std::isfinite(sd) ||
-      !(maximum_absolute_error > 0) ||
+      count < 8 || !(sd > 0) || !std::isfinite(sd) || !(maximum_absolute_error > 0) ||
       !std::isfinite(maximum_absolute_error) || !(coefficient_error >= 0) ||
       !(coefficient_error < 0.5L) || !(underflow_bound >= 0)) return false;
   try {
     const long double original_allowance = maximum_absolute_error;
     const long double epsilon_double = std::numeric_limits<double>::epsilon();
-    // The cutoff counts every original component (`total`).
-    const SelNormLinearCutoff cutoff = selnorm_linear_cutoff(original_allowance, sd, total, coefficient_error);
-    const long double omitted_coefficient_upper = cutoff.coefficient_upper;
-    const long double omitted_height_upper = cutoff.height_upper;
-    const double cutoff_double = cutoff.value;
+    // The original planner omits log c <= proposed cutoff; here c <= exp(cutoff).
+    // A retained or omitted computed c is within coefficient_error of its true
+    // value, so each omitted true coefficient is at most cutoff*(1 + error).
+    long double cutoff = -1;
+    long double omitted_coefficient_upper = 0, omitted_height_upper = 0;
+    const long double proposed_cutoff = std::log(original_allowance) +
+      std::log(static_cast<long double>(sd)) - std::log(4.0L) -
+      std::log(static_cast<long double>(count)) - std::log(phi_zero);
+    if (std::isfinite(proposed_cutoff)) {
+      const long double threshold = std::exp(proposed_cutoff);
+      if (threshold > 0 && std::isnormal(threshold)) {
+        const long double upper = round_up(threshold * round_up(1 + coefficient_error));
+        const long double product = upper * round_up(phi_zero);
+        const long double height = round_up(product) / sd;
+        if (std::isnormal(product) && height > 0 && std::isnormal(height)) {
+          cutoff = threshold;
+          omitted_coefficient_upper = upper;
+          omitted_height_upper = round_up(height);
+        }
+      }
+    }
+    // The double at or below the cutoff: c <= it exactly when c <= cutoff.
+    const double cutoff_double = cutoff < 0 ? -1.0 :
+      (static_cast<long double>(static_cast<double>(cutoff)) <= cutoff ? static_cast<double>(cutoff) :
+        std::nextafter(static_cast<double>(cutoff), 0.0));
     constexpr std::uint32_t omitted_bin = std::numeric_limits<std::uint32_t>::max();
     if (count >= omitted_bin) return false;
-    std::size_t omitted = early, positive = 0, underflow = 0;
+    std::size_t omitted = 0, positive = 0, underflow = 0;
     double largest = 0;
     double retained_sum = 0;
     double minimum = std::numeric_limits<double>::infinity();
@@ -712,7 +687,7 @@ inline bool selnorm_compress_gaussian_mixture_linear(
     if (positive == 0 && omitted > 0) {
       SelNormMixtureCompression empty;
       empty.sd = sd;
-      empty.input_components = total;
+      empty.input_components = count;
       empty.absolute_error = omission_error;
       empty.input_omission_mass = omission_mass;
       *out = std::move(empty);
@@ -779,7 +754,7 @@ inline bool selnorm_compress_gaussian_mixture_linear(
         continue;
       }
       std::size_t j = i + 1;
-      while (j < count && component_bin[j] == index && !(gap != nullptr && gap[j] != 0)) ++j;
+      while (j < count && component_bin[j] == index) ++j;
       Bin<double> &bin = bins[index];
       if (bin.count == 0) {
         bin.center = minimum + (static_cast<double>(index) + 0.5) * width_double;
@@ -816,7 +791,7 @@ inline bool selnorm_compress_gaussian_mixture_linear(
     charges.exact_point = exact_point;
     SelNormMixtureCompression &plan = reuse.plan;
     std::vector<std::size_t> &bin_group = reuse.bin_group;
-    if (!bins_to_plan<double>(bins, bin_count, total, positive, log_scale, weight_cost, sd, omitted,
+    if (!bins_to_plan<double>(bins, bin_count, count, positive, log_scale, weight_cost, sd, omitted,
         omission_error, omission_mass, original_allowance, maximum_absolute_error, &charges,
         plan, bin_group)) return false;
     plan.source_index.resize(positive);

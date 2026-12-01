@@ -8591,24 +8591,6 @@ namespace {
 #include "selnorm-star-lean.cc.inc"
 }
 
-std::atomic<bool> &cpp_selnorm_star_early_switch()
-{
-  static std::atomic<bool> early{true};
-  return early;
-}
-
-std::atomic<unsigned long long> &cpp_selnorm_star_early_omitted()
-{
-  static std::atomic<unsigned long long> omitted{0};
-  return omitted;
-}
-
-std::atomic<unsigned long long> &cpp_selnorm_star_early_repeated()
-{
-  static std::atomic<unsigned long long> repeated{0};
-  return repeated;
-}
-
 bool star_lean_location_fused_probe()
 {
   static const bool fused = star_lean_location_fused();

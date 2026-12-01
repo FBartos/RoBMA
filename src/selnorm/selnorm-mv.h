@@ -1,7 +1,6 @@
 #ifndef ROBMA_SELNORM_MV_H
 #define ROBMA_SELNORM_MV_H
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -495,12 +494,6 @@ bool cpp_selnorm_context_star_projection(
 // the tests: see grid_group in selnorm-star-kernel.cc.inc.
 int cpp_selnorm_star_grid_group(int lane, const double *z, const double *weight, int first, int last,
   double sei, double center, double sd, const double *coefficient, double *accum, int *pending);
-
-// The test switch of the star path's early omission (on by default), and the
-// components it left out and the calls it evaluated again without it.
-std::atomic<bool> &cpp_selnorm_star_early_switch();
-std::atomic<unsigned long long> &cpp_selnorm_star_early_omitted();
-std::atomic<unsigned long long> &cpp_selnorm_star_early_repeated();
 
 // Whether this build fuses the star path's child-location expression (the
 // original path's, see star_lean_location_fused), for the tests.
