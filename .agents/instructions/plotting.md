@@ -314,10 +314,11 @@ every lane. Values differ only where an existing primitive differs by lane,
 within the charged bounds: in the bounded two-bin route at 6 <= |score| < 8
 (the scalar lane's library `erfc` against the vector lanes' rational tail);
 in the telescoped batch at any score, as in the older tail kernel it
-inherits (its scalar instantiation rounds the rational polynomials' Horner
-steps separately and keeps Cody's split ordinate, the vector ones fuse them
-and compensate the square; about 1e-15 relative at most, at 3,214 of 25,001
-central scores in the review's sweep); and in the grid's Gaussian ordinate
+inherits (its scalar instantiation writes the rational polynomials' Horner
+steps as plain products and sums, which round separately unless the build
+contracts them, and keeps Cody's split ordinate; the vector ones fuse the
+steps and compensate the square; about 1e-15 relative at most, at 3,214 of
+25,001 central scores in the review's sweep); and in the grid's Gaussian ordinate
 (Cody's split against the compensated square). AVX2 and AVX-512 agree bit for
 bit everywhere, and the bounded route's table (|score| < 6) and step values
 (|score| >= 8) agree in all three lanes; the lane tests pin both and assert
