@@ -91,7 +91,8 @@ extern "C" SEXP RoBMA_selnorm_normal_upper_tail(SEXP x, SEXP scalar)
 
 // Test and timing switch for the zplot star kernels' lanes
 // (selnorm_tail::star_lane_cap): 0 automatic, 1 no AVX-512, 2 scalar; NULL
-// queries. Returns the previous cap with the star lanes this CPU supports as
+// queries. Returns the previous cap with the star lanes this CPU supports and
+// the lane a star call used under it (2 AVX-512, 1 AVX2, 0 scalar) as
 // attributes. Only the star kernels follow it; every other kernel keeps the
 // CPU's dispatch.
 extern "C" SEXP RoBMA_selnorm_star_lanes(SEXP cap)
@@ -111,11 +112,13 @@ extern "C" SEXP RoBMA_selnorm_star_lanes(SEXP cap)
   SEXP out = PROTECT(Rf_ScalarInteger(selnorm_tail::star_lane_cap().load()));
   SEXP avx512 = PROTECT(Rf_ScalarLogical(selnorm_tail::star_avx512_supported()));
   SEXP avx2 = PROTECT(Rf_ScalarLogical(selnorm_tail::star_avx2_supported()));
+  SEXP lane = PROTECT(Rf_ScalarInteger(selnorm_tail::star_lane()));
   Rf_setAttrib(out, Rf_install("avx512"), avx512);
   Rf_setAttrib(out, Rf_install("avx2"), avx2);
+  Rf_setAttrib(out, Rf_install("lane"), lane);
   // Stored after every allocation, so an error leaves the cap unchanged.
   if (requested >= 0) selnorm_tail::star_lane_cap().store(requested);
-  UNPROTECT(3);
+  UNPROTECT(4);
   return out;
   ROBMA_NATIVE_END
 }

@@ -191,7 +191,8 @@
 
 
 # Sets the lane cap of the star kernels (0 automatic, 1 no AVX-512, 2 scalar)
-# and returns the previous one, with the lanes this CPU supports.
+# and returns the previous one, with the lanes this CPU supports and the lane a
+# star call used under it ("lane": 2 AVX-512, 1 AVX2, 0 scalar).
 .star_lean_lanes <- function(cap = NULL) {
 
   .Call("RoBMA_selnorm_star_lanes", if (is.null(cap)) NULL else as.integer(cap), PACKAGE = "RoBMA")
@@ -874,11 +875,17 @@ test_that("the node cache gives a collecting call exactly the node work of a mas
         .star_lean_call(case, allowance = 1e-6 * peak))
       expect_identical(stats(cache)[3L], hits)
     }
-    # Another lane is another primitive: a miss.
-    .star_lean_lanes(2L)
+    # Another lane is another primitive: a miss. Where no other lane exists (a
+    # scalar-only CPU or compiler, such as clang or arm64), the same lane hits.
+    # The lane under `cap`: set it, then restore the cap it replaced.
+    lane_at <- function(cap) attr(.star_lean_lanes(.star_lean_lanes(cap)), "lane")
+    current <- lane_at(previous)
+    other <- Filter(function(cap) lane_at(cap) != current, 0:2)
+    .star_lean_lanes(if (length(other)) other[[1L]] else previous)
     expect_identical(.star_lean_call(case, allowance = 1e-6 * peak, bounded = bounded, cache = cache),
       .star_lean_call(case, allowance = 1e-6 * peak, bounded = bounded))
     .star_lean_lanes(previous)
+    if (!length(other)) hits <- hits + 1
     expect_identical(stats(cache)[3L], hits)
     # Threads change neither a hit nor its result.
     base <- .star_lean_call(case, allowance = 1e-6 * peak, bounded = bounded)
