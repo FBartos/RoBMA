@@ -51,6 +51,7 @@ struct ZplotStarCall {
   bool bounded_cdf = false;
   const double *cached_rules = nullptr;
   double *saved_rules = nullptr;
+  bool lean = true;                          // false: the original log-scale path (tests)
 };
 
 struct ZplotStarResult {
@@ -64,6 +65,7 @@ struct ZplotStarResult {
   std::vector<double> cdf_factor_log_error;
   std::vector<double> cdf_log_error;
   std::vector<double> cdf_numerator_log_error;
+  int lean_status = -1;                      // StarLeanStatus; 0 = double-precision path
 };
 
 // Input checks of the R entry, in its order; throws ZplotNativeFailure with

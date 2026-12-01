@@ -211,6 +211,16 @@ bool cpp_selnorm_step_normalizer_product(
 );
 #endif
 
+// The step normalizers themselves, one per location: the routing, values and
+// failure conditions of cpp_selnorm_step_normalizer_product (bounded two-bin
+// table, telescoped batch and per-node telescoped forms) without a product or
+// its range check. False means no direct value for some location.
+struct SelNormNormalizerValue { double value; };
+bool cpp_selnorm_step_normalizer_values(
+  const double *mean, std::size_t count, double sd, double sei,
+  const double *omega, const SelNormKernelData &data, SelNormNormalizerValue *values
+);
+
 // Double-precision node products for the product ladders: the arithmetic of the
 // batch routine behind cpp_selnorm_step_normalizer_product with the node
 // products in double. The constants of the rows that do not depend on the node

@@ -1425,7 +1425,10 @@ scores with absolute value at least eight: the Gaussian Mills bound is below
 the existing uniform CDF error. Preserve positive-blend/product error
 propagation, the normal-minimum floor guard and the ordinary exact-mode retry.
 JAGS and sampling copies do not opt into this approximation. Raw-rule cache
-identity includes the primitive policy version.
+identity includes the primitive policy version. The zplot star kernel's
+double path evaluates the same primitive four or eight nodes at a time with
+the same table, shortcut and checks; where the scalar loop calls `erfc` it uses
+the package's rational upper tail, which can change the last bit.
 
 Singleton mixture components may use the existing Gaussian recurrence only
 with normal intermediate values and a transactional output buffer; otherwise

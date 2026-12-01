@@ -108,7 +108,7 @@ r-selnorm.o: $(R_SELNORM_INC) selnorm/selnorm.h selnorm/selnorm-mv.h selnorm/sel
 selnorm/selnorm.o: $(SELNORM_INC) selnorm/selnorm.h
 
 selnorm/selnorm-mv.o distributions/DSELNORMMVSTEP.o distributions/DSELNORMCLUSTERSTEP.o distributions/DSELNORMFACTORSTEP.o: selnorm/selnorm-mv.h selnorm/selnorm.h
-selnorm/selnorm-mv.o: selnorm/selnorm-event.cc.inc selnorm/selnorm-sampling-conditioned.cc.inc
+selnorm/selnorm-mv.o: selnorm/selnorm-event.cc.inc selnorm/selnorm-sampling-conditioned.cc.inc selnorm/selnorm-star-lean.cc.inc
 selnorm/zplot-context.o: selnorm/zplot-context.h selnorm/selnorm.h selnorm/selnorm-mv.h selnorm/selnorm-compact-partition.h selnorm/selnorm-parallel.h r-native-boundary.h
 r-selnorm.o: selnorm/zplot-context.h selnorm/selnorm-compact-partition.h
 distributions/DSELNORMSAMPLINGCONDITIONED.o: selnorm/selnorm-mv.h selnorm/selnorm.h
@@ -121,7 +121,7 @@ $(filter distributions/DSELNORM%.o,$(OBJECTS)): distributions/selnorm-jags-bound
 # Local headers are transitive dependencies of the objects that include them.
 $(filter distributions/DSELNORM%.o,$(OBJECTS)) r-regplot.o r-selnorm.o selnorm/selnorm.o selnorm/selnorm-mv.o: selnorm/selnorm-fma.h
 r-regplot.o r-selnorm.o: plot-root.h
-r-selnorm.o selnorm/selnorm.o: selnorm/selnorm-tail.h selnorm/selnorm-tail-kernel.cc.inc
+r-selnorm.o selnorm/selnorm.o selnorm/selnorm-mv.o: selnorm/selnorm-tail.h selnorm/selnorm-tail-kernel.cc.inc
 selnorm/selnorm.o: selnorm/selnorm-cdf-table-data.h selnorm/selnorm-node-product.h
 selnorm/selnorm-mv.o: selnorm/selnorm-mixture-compression.h selnorm/selnorm-rank-one.h selnorm/selnorm-node-product.h
 selnorm/selnorm-mv.o r-selnorm.o $(filter distributions/DSELNORM%.o,$(OBJECTS)): selnorm/selnorm-qmc-z.h

@@ -1991,7 +1991,8 @@ void zplot_star_evaluate(const ZplotStarCall &call, int threads, ZplotStarResult
       call.log_normalizers, call.context_log_weights, call.nodes, call.log_weights, call.order,
       call.z, call.size, call.allowance, result->density.data(), &mass, &error, &components,
       result->compact_log_normalizers.data(), call.bounded_cdf, result->cdf_factor_log_error.data(),
-      &omitted_mass_error, threads, call.cached_rules, call.saved_rules);
+      &omitted_mass_error, threads, call.cached_rules, call.saved_rules, call.lean,
+      &result->lean_status);
   } catch (const std::exception &exception) {
     message = exception.what();
   }

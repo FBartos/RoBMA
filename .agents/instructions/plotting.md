@@ -250,6 +250,26 @@ time.
 Change the R controller and the port together;
 `test-00-zplot-context-native.R` pins them.
 
+Both controllers call one star kernel (`cpp_selnorm_context_star_projection`),
+which first tries a double-precision path (`selnorm-star-lean.cc.inc`) for the
+same finite rule, compression plan and outputs: the same step normalizers
+(the values entry of the product routine), linear products, companions and
+coefficients in double with node integrals in long double, the planner's
+omission, bins, moments, polynomials and tail radii from linear weights, and
+grid points from exact Gaussian ordinates with the guarded double Horner. Its
+guards depend only on the call's static inputs (telescoped step product rule,
+finite positive weights with k-fold products in range, normal quadrature
+weights, no raw-rule cache, direct normalizer values, finite context scales),
+never on the grid or threads; a declined call writes nothing and runs the
+original path. A row the linear planner declines, and every row of a call
+with zero allowance or fewer than 16 grid points, uses the original row
+evaluator on the logarithms of its coefficients. Every new rounding source is
+charged to `compression_error`: each coefficient's relative error (about
+k + 8 double operations, plus A's own error for own normalizers), the
+omitted-coefficient bound, double offsets (32 instead of 24 epsilons per
+component), ordinates and their products, and the double point sums.
+`test-00-zplot-star-lean.R` pins both paths and a plain-R finite-rule oracle.
+
 Point-context raw-rule caches are local to one projection controller and keyed
 by the complete original inputs and numerical policy. Reuse raw rule quantities,
 not normalized or compressed curves under a changed denominator. Preserve the

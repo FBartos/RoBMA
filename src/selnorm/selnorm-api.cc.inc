@@ -473,6 +473,14 @@ static inline bool multiply_step_normalizer(SelNormScaledProduct &product, doubl
 }
 #endif
 
+// The value "product" only records the normalizer: the same routing and
+// normalizer checks as the products above, no product range.
+static inline bool multiply_step_normalizer(SelNormNormalizerValue &product, double normalizer)
+{
+  product.value = normalizer;
+  return true;
+}
+
 // Mean and product arrays are contiguous (stride one) across this batch.
 // SELNORM_TAIL_MAX_BINS bounds changed boundaries, rather than the bin count.
 // Telescoped step normalizers for a whole quadrature batch. For one row the
@@ -545,6 +553,239 @@ bool step_normalizer_batch_telescoping(
 }
 
 
+#if SELNORM_TAIL_HAS_AVX2
+#pragma GCC push_options
+#pragma GCC target("avx2,fma")
+// The empty asm keeps a product rounded on its own; GCC would otherwise be
+// free to contract it with the following sum into a fused multiply-add and
+// change the last bit relative to the scalar loop.
+#define SELNORM_SEPARATE_ROUNDING(value) __asm__("" : "+x"(value))
+
+// The bounded two-bin normalizers of step_normalizer_product for four nodes:
+// the same routing and checks with the same exactly rounded score, |score| >= 8
+// shortcut, table cell, Horner steps and blend, operation for operation, so a
+// table or shortcut value equals the scalar loop's. Where the scalar loop calls
+// the library erfc (outside the table's interior) the package's rational upper
+// tail gives the same probability to within 1e-18 relative, which can change
+// the last bit. Returns 1 when every lane passes the scalar checks, 0 when one
+// fails, and -1 when a location or score is not finite (the scalar loop then
+// decides from that block on).
+static inline int bounded_normalizers_avx2(const double *mean, double cutoff, double sei,
+    int effect_sign, double sd, double direction, double last, double difference,
+    double absolute_last, bool bounded_tail, double *value)
+{
+  namespace table = selnorm_cdf_table;
+  const __m256d location = _mm256_loadu_pd(mean);
+  const __m256d infinity = _mm256_set1_pd(std::numeric_limits<double>::infinity());
+  const __m256d sign_mask = _mm256_set1_pd(-0.0);
+  const auto finite = [&](__m256d x) {
+    return _mm256_cmp_pd(_mm256_andnot_pd(sign_mask, x), infinity, _CMP_LT_OQ);
+  };
+  if (_mm256_movemask_pd(finite(location)) != 0xF) return -1;
+  const __m256d signed_mean = _mm256_mul_pd(_mm256_set1_pd(static_cast<double>(effect_sign)), location);
+  const __m256d gap = _mm256_fmadd_pd(_mm256_set1_pd(cutoff), _mm256_set1_pd(sei),
+    _mm256_xor_pd(signed_mean, sign_mask));
+  if (_mm256_movemask_pd(finite(gap)) != 0xF) return -1;
+  const __m256d score = _mm256_div_pd(gap, _mm256_set1_pd(sd));
+  // |score| >= 8 with a positive lower weight: a step value.
+  const __m256d tail = bounded_tail ? _mm256_cmp_pd(_mm256_andnot_pd(sign_mask, score),
+    _mm256_set1_pd(8.0), _CMP_GE_OQ) : _mm256_setzero_pd();
+  const __m256d oriented = _mm256_mul_pd(_mm256_set1_pd(direction), score);
+  const __m256d step_probability = _mm256_blendv_pd(_mm256_set1_pd(1.0), _mm256_setzero_pd(),
+    _mm256_cmp_pd(oriented, _mm256_setzero_pd(), _CMP_GT_OQ));
+  // selnorm_cdf_table::evaluate(-direction * score).
+  const __m256d argument = _mm256_mul_pd(_mm256_set1_pd(-direction), score);
+  const __m256d left = _mm256_set1_pd(table::left), step = _mm256_set1_pd(table::step);
+  __m256d inside = _mm256_and_pd(_mm256_cmp_pd(argument, left, _CMP_GT_OQ),
+    _mm256_cmp_pd(argument, _mm256_set1_pd(table::right), _CMP_LT_OQ));
+  const __m256d position = _mm256_div_pd(_mm256_sub_pd(argument, left), step);
+  // Lanes outside the table keep cell zero, only to keep the loads in range.
+  __m256d index = _mm256_round_pd(_mm256_and_pd(inside, position), _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC);
+  // index * step is exact, so each edge is the scalar sum with or without fusion.
+  const __m256d lower_edge = _mm256_add_pd(left, _mm256_mul_pd(index, step));
+  const __m256d upper_edge = _mm256_add_pd(left, _mm256_mul_pd(_mm256_add_pd(index, _mm256_set1_pd(1.0)), step));
+  const __m256d below = _mm256_cmp_pd(argument, lower_edge, _CMP_LT_OQ);
+  const __m256d above = _mm256_andnot_pd(below, _mm256_cmp_pd(argument, upper_edge, _CMP_GE_OQ));
+  index = _mm256_sub_pd(index, _mm256_and_pd(below, _mm256_set1_pd(1.0)));
+  index = _mm256_add_pd(index, _mm256_and_pd(above, _mm256_set1_pd(1.0)));
+  inside = _mm256_and_pd(inside, _mm256_and_pd(_mm256_cmp_pd(index, _mm256_setzero_pd(), _CMP_GE_OQ),
+    _mm256_cmp_pd(index, _mm256_set1_pd(table::cells), _CMP_LT_OQ)));
+  index = _mm256_and_pd(inside, index);
+  const __m256d unit = _mm256_div_pd(_mm256_sub_pd(argument,
+    _mm256_add_pd(left, _mm256_mul_pd(index, step))), step);
+  inside = _mm256_and_pd(inside, _mm256_and_pd(_mm256_cmp_pd(unit, _mm256_setzero_pd(), _CMP_GE_OQ),
+    _mm256_cmp_pd(unit, _mm256_set1_pd(1.0), _CMP_LE_OQ)));
+  const __m128i cell = _mm_mullo_epi32(_mm256_cvttpd_epi32(index), _mm_set1_epi32(6));
+  const double *base = &table::coefficient[0][0];
+  __m256d result = _mm256_i32gather_pd(base + 5, cell, 8);
+  for (int degree = 4; degree >= 0; --degree) {
+    __m256d product = _mm256_mul_pd(result, unit);
+    SELNORM_SEPARATE_ROUNDING(product);
+    result = _mm256_add_pd(product, _mm256_i32gather_pd(base + degree, cell, 8));
+  }
+  inside = _mm256_and_pd(inside, _mm256_and_pd(finite(result), _mm256_and_pd(
+    _mm256_cmp_pd(result, _mm256_setzero_pd(), _CMP_GT_OQ),
+    _mm256_cmp_pd(result, _mm256_set1_pd(1.0), _CMP_LT_OQ))));
+  // 0.5 * erfc(direction * score / sqrt(2)) is Q(direction * score).
+  const bool ordinary_needed = _mm256_movemask_pd(_mm256_or_pd(tail, inside)) != 0xF;
+  const __m256d ordinary = ordinary_needed ? selnorm_tail::vector_kernel::upper_tail(oriented) :
+    _mm256_setzero_pd();
+  const __m256d probability = _mm256_blendv_pd(_mm256_blendv_pd(ordinary, result, inside),
+    step_probability, tail);
+  __m256d contribution = _mm256_mul_pd(_mm256_set1_pd(difference), probability);
+  SELNORM_SEPARATE_ROUNDING(contribution);
+  const __m256d normalizer = _mm256_add_pd(_mm256_set1_pd(last), contribution);
+  const __m256d scale = _mm256_mul_pd(_mm256_set1_pd(1e-8), _mm256_add_pd(_mm256_set1_pd(absolute_last),
+    _mm256_andnot_pd(sign_mask, contribution)));
+  const __m256d valid = _mm256_and_pd(finite(normalizer), _mm256_and_pd(
+    _mm256_cmp_pd(normalizer, _mm256_set1_pd(std::numeric_limits<double>::min()), _CMP_GT_OQ),
+    _mm256_cmp_pd(normalizer, scale, _CMP_GT_OQ)));
+  if (_mm256_movemask_pd(valid) != 0xF) return 0;
+  _mm256_storeu_pd(value, normalizer);
+  return 1;
+}
+
+// A row of nodes four at a time; a short last block repeats its final node,
+// so a value does not depend on the batch. Returns the number of nodes done
+// (fewer than `count` when a block needs the scalar loop) or -1 when a value
+// fails its checks.
+static std::ptrdiff_t bounded_row_avx2(const double *mean, std::size_t count, double cutoff,
+    double sei, int effect_sign, double sd, double direction, double last, double difference,
+    double absolute_last, bool bounded_tail, SelNormNormalizerValue *out)
+{
+  std::size_t start = 0;
+  for (; start < count; start += 4) {
+    const std::size_t lanes = std::min<std::size_t>(4, count - start);
+    double padded[4], value[4];
+    const double *block = mean + start;
+    if (lanes < 4) {
+      for (std::size_t lane = 0; lane < 4; ++lane) padded[lane] = mean[start + std::min(lane, lanes - 1)];
+      block = padded;
+    }
+    const int state = bounded_normalizers_avx2(block, cutoff, sei, effect_sign, sd, direction,
+      last, difference, absolute_last, bounded_tail, value);
+    if (state < 0) break;
+    if (state == 0) return -1;
+    for (std::size_t lane = 0; lane < lanes; ++lane) out[start + lane].value = value[lane];
+  }
+  return static_cast<std::ptrdiff_t>(std::min(start, count));
+}
+#undef SELNORM_SEPARATE_ROUNDING
+#pragma GCC pop_options
+
+// The same normalizers eight nodes at a time on CPUs with the AVX-512 state;
+// `lanes` < 8 masks the loads and stores of a short block.
+#pragma GCC push_options
+#pragma GCC target("avx512f,avx512dq,avx512vl,avx2,fma")
+#define SELNORM_SEPARATE_ROUNDING_WIDE(value) __asm__("" : "+v"(value))
+static inline int bounded_normalizers_avx512(const double *mean, std::size_t lanes, double cutoff,
+    double sei, int effect_sign, double sd, double direction, double last, double difference,
+    double absolute_last, bool bounded_tail, double *value)
+{
+  namespace table = selnorm_cdf_table;
+  const __mmask8 active = static_cast<__mmask8>((1u << lanes) - 1u);
+  const __m512d location = _mm512_mask_loadu_pd(_mm512_set1_pd(mean[0]), active, mean);
+  const __m512d infinity = _mm512_set1_pd(std::numeric_limits<double>::infinity());
+  const auto finite = [&](__m512d x) {
+    return _mm512_cmp_pd_mask(_mm512_abs_pd(x), infinity, _CMP_LT_OQ);
+  };
+  if (finite(location) != 0xFF) return -1;
+  const __m512d signed_mean = _mm512_mul_pd(_mm512_set1_pd(static_cast<double>(effect_sign)), location);
+  const __m512d gap = _mm512_fmadd_pd(_mm512_set1_pd(cutoff), _mm512_set1_pd(sei),
+    _mm512_sub_pd(_mm512_setzero_pd(), signed_mean));
+  if (finite(gap) != 0xFF) return -1;
+  const __m512d score = _mm512_div_pd(gap, _mm512_set1_pd(sd));
+  const __mmask8 tail = bounded_tail ?
+    _mm512_cmp_pd_mask(_mm512_abs_pd(score), _mm512_set1_pd(8.0), _CMP_GE_OQ) : 0;
+  const __m512d oriented = _mm512_mul_pd(_mm512_set1_pd(direction), score);
+  const __m512d step_probability = _mm512_mask_blend_pd(
+    _mm512_cmp_pd_mask(oriented, _mm512_setzero_pd(), _CMP_GT_OQ), _mm512_set1_pd(1.0), _mm512_setzero_pd());
+  if (tail == 0xFF) {
+    // Every lane is a step value; the blend and checks below are unchanged.
+    __m512d contribution = _mm512_mul_pd(_mm512_set1_pd(difference), step_probability);
+    SELNORM_SEPARATE_ROUNDING_WIDE(contribution);
+    const __m512d normalizer = _mm512_add_pd(_mm512_set1_pd(last), contribution);
+    const __m512d scale = _mm512_mul_pd(_mm512_set1_pd(1e-8),
+      _mm512_add_pd(_mm512_set1_pd(absolute_last), _mm512_abs_pd(contribution)));
+    const __mmask8 valid = finite(normalizer) &
+      _mm512_cmp_pd_mask(normalizer, _mm512_set1_pd(std::numeric_limits<double>::min()), _CMP_GT_OQ) &
+      _mm512_cmp_pd_mask(normalizer, scale, _CMP_GT_OQ);
+    if (valid != 0xFF) return 0;
+    _mm512_mask_storeu_pd(value, active, normalizer);
+    return 1;
+  }
+  const __m512d argument = _mm512_mul_pd(_mm512_set1_pd(-direction), score);
+  const __m512d left = _mm512_set1_pd(table::left), step = _mm512_set1_pd(table::step);
+  __mmask8 inside = _mm512_cmp_pd_mask(argument, left, _CMP_GT_OQ) &
+    _mm512_cmp_pd_mask(argument, _mm512_set1_pd(table::right), _CMP_LT_OQ);
+  const __m512d position = _mm512_div_pd(_mm512_sub_pd(argument, left), step);
+  __m512d index = _mm512_maskz_roundscale_pd(inside, position, _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC);
+  const __m512d lower_edge = _mm512_add_pd(left, _mm512_mul_pd(index, step));
+  const __m512d upper_edge = _mm512_add_pd(left,
+    _mm512_mul_pd(_mm512_add_pd(index, _mm512_set1_pd(1.0)), step));
+  const __mmask8 below = _mm512_cmp_pd_mask(argument, lower_edge, _CMP_LT_OQ);
+  const __mmask8 above = static_cast<__mmask8>(~below) & _mm512_cmp_pd_mask(argument, upper_edge, _CMP_GE_OQ);
+  index = _mm512_mask_sub_pd(index, below, index, _mm512_set1_pd(1.0));
+  index = _mm512_mask_add_pd(index, above, index, _mm512_set1_pd(1.0));
+  inside &= _mm512_cmp_pd_mask(index, _mm512_setzero_pd(), _CMP_GE_OQ) &
+    _mm512_cmp_pd_mask(index, _mm512_set1_pd(table::cells), _CMP_LT_OQ);
+  index = _mm512_maskz_mov_pd(inside, index);
+  const __m512d unit = _mm512_div_pd(_mm512_sub_pd(argument,
+    _mm512_add_pd(left, _mm512_mul_pd(index, step))), step);
+  inside &= _mm512_cmp_pd_mask(unit, _mm512_setzero_pd(), _CMP_GE_OQ) &
+    _mm512_cmp_pd_mask(unit, _mm512_set1_pd(1.0), _CMP_LE_OQ);
+  const __m256i cell = _mm256_mullo_epi32(_mm512_cvttpd_epi32(index), _mm256_set1_epi32(6));
+  const double *base = &table::coefficient[0][0];
+  __m512d result = _mm512_i32gather_pd(cell, base + 5, 8);
+  for (int degree = 4; degree >= 0; --degree) {
+    __m512d product = _mm512_mul_pd(result, unit);
+    SELNORM_SEPARATE_ROUNDING_WIDE(product);
+    result = _mm512_add_pd(product, _mm512_i32gather_pd(cell, base + degree, 8));
+  }
+  inside &= finite(result) & _mm512_cmp_pd_mask(result, _mm512_setzero_pd(), _CMP_GT_OQ) &
+    _mm512_cmp_pd_mask(result, _mm512_set1_pd(1.0), _CMP_LT_OQ);
+  __m512d probability = _mm512_maskz_mov_pd(inside, result);
+  // 0.5 * erfc(direction * score / sqrt(2)) is Q(direction * score).
+  if (static_cast<__mmask8>(~(inside | tail)) != 0) {
+    probability = _mm512_mask_blend_pd(static_cast<__mmask8>(~(inside | tail)), probability,
+      selnorm_tail::wide_kernel::upper_tail(oriented));
+  }
+  probability = _mm512_mask_blend_pd(tail, probability, step_probability);
+  __m512d contribution = _mm512_mul_pd(_mm512_set1_pd(difference), probability);
+  SELNORM_SEPARATE_ROUNDING_WIDE(contribution);
+  const __m512d normalizer = _mm512_add_pd(_mm512_set1_pd(last), contribution);
+  const __m512d scale = _mm512_mul_pd(_mm512_set1_pd(1e-8),
+    _mm512_add_pd(_mm512_set1_pd(absolute_last), _mm512_abs_pd(contribution)));
+  const __mmask8 valid = finite(normalizer) &
+    _mm512_cmp_pd_mask(normalizer, _mm512_set1_pd(std::numeric_limits<double>::min()), _CMP_GT_OQ) &
+    _mm512_cmp_pd_mask(normalizer, scale, _CMP_GT_OQ);
+  if (valid != 0xFF) return 0;
+  _mm512_mask_storeu_pd(value, active, normalizer);
+  return 1;
+}
+
+// A row of nodes eight at a time, a short last block masked; returns as
+// bounded_row_avx2.
+static std::ptrdiff_t bounded_row_avx512(const double *mean, std::size_t count, double cutoff,
+    double sei, int effect_sign, double sd, double direction, double last, double difference,
+    double absolute_last, bool bounded_tail, SelNormNormalizerValue *out)
+{
+  std::size_t start = 0;
+  for (; start < count; start += 8) {
+    const std::size_t lanes = std::min<std::size_t>(8, count - start);
+    double value[8];
+    const int state = bounded_normalizers_avx512(mean + start, lanes, cutoff, sei, effect_sign, sd,
+      direction, last, difference, absolute_last, bounded_tail, value);
+    if (state < 0) break;
+    if (state == 0) return -1;
+    for (std::size_t lane = 0; lane < lanes; ++lane) out[start + lane].value = value[lane];
+  }
+  return static_cast<std::ptrdiff_t>(std::min(start, count));
+}
+#undef SELNORM_SEPARATE_ROUNDING_WIDE
+#pragma GCC pop_options
+#endif
+
 template <class Product>
 static bool step_normalizer_product(
   const double *mean, std::size_t count, double sd, double sei,
@@ -569,7 +810,7 @@ static bool step_normalizer_product(
     const double absolute_last = std::abs(last);
     // Keep the original direct/log routing at the strict normal-minimum floor.
     const bool bounded_tail = bounded && last > std::numeric_limits<double>::min();
-    for (std::size_t i = 0; i < count; ++i) {
+    const auto node = [&](std::size_t i) {
       if (!std::isfinite(mean[i])) return false;
       const double score = stable_affine_score(
         data.z_lower[0], sei, data.effect_sign * mean[i], sd
@@ -590,15 +831,40 @@ static bool step_normalizer_product(
           !(normalizer > 1e-8 * (absolute_last + std::abs(contribution)))) {
         return false;
       }
-      if (!multiply_step_normalizer(product[i], normalizer)) return false;
+      return multiply_step_normalizer(product[i], normalizer);
+    };
+    std::size_t start = 0;
+    if constexpr (std::is_same<Product, SelNormNormalizerValue>::value) {
+#if SELNORM_TAIL_HAS_AVX2
+      // The recorded values only, eight or four nodes at a time (see the
+      // row kernels above); a block they leave goes through the loop below.
+      if (bounded && (selnorm_tail::avx512_available() || selnorm_tail::avx2_available())) {
+        const std::ptrdiff_t done = selnorm_tail::avx512_available() ?
+          bounded_row_avx512(mean, count, data.z_lower[0], sei, data.effect_sign, sd, direction,
+            last, difference, absolute_last, bounded_tail, product) :
+          bounded_row_avx2(mean, count, data.z_lower[0], sei, data.effect_sign, sd, direction,
+            last, difference, absolute_last, bounded_tail, product);
+        if (done < 0) return false;
+        start = static_cast<std::size_t>(done);
+      }
+#endif
+    }
+    for (std::size_t i = start; i < count; ++i) {
+      if (!node(i)) return false;
     }
     return true;
   }
-  std::vector<Product> attempted_product(product, product + count);
-  if (step_normalizer_batch_telescoping(mean, count, sd, sei, omega, data,
-                                       attempted_product.data())) {
-    std::copy(attempted_product.begin(), attempted_product.end(), product);
-    return true;
+  if constexpr (std::is_same<Product, SelNormNormalizerValue>::value) {
+    // Recorded values need no rollback: the per-node form below rewrites
+    // every location after a failed batch.
+    if (step_normalizer_batch_telescoping(mean, count, sd, sei, omega, data, product)) return true;
+  } else {
+    std::vector<Product> attempted_product(product, product + count);
+    if (step_normalizer_batch_telescoping(mean, count, sd, sei, omega, data,
+                                         attempted_product.data())) {
+      std::copy(attempted_product.begin(), attempted_product.end(), product);
+      return true;
+    }
   }
 
   for (std::size_t i = 0; i < count; ++i) {
@@ -630,6 +896,13 @@ bool cpp_selnorm_step_normalizer_product(
   return step_normalizer_product(mean, count, sd, sei, omega, data, product);
 }
 #endif
+
+bool cpp_selnorm_step_normalizer_values(
+  const double *mean, std::size_t count, double sd, double sei,
+  const double *omega, const SelNormKernelData &data, SelNormNormalizerValue *values)
+{
+  return step_normalizer_product(mean, count, sd, sei, omega, data, values);
+}
 
 void SelNormDoubleProducts::build(
   const double *residual_sd, const double *selection_se, int rows,

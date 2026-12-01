@@ -428,6 +428,38 @@ inline bool multiply_products_avx2(const double *value, std::size_t count, doubl
   return all;
 }
 
+// t[i] = fma(z[i], scale, -center) / sd and exp(-t[i]^2/2), four at a time;
+// the remainder goes through the same lane on a padded vector.
+inline void gaussian_ordinates_affine_avx2(const double *z, std::size_t count,
+                                           double scale, double center, double sd,
+                                           double *t, double *ordinate)
+{
+  const __m256d slope = _mm256_set1_pd(scale);
+  const __m256d intercept = _mm256_set1_pd(-center);
+  const __m256d divisor = _mm256_set1_pd(sd);
+  std::size_t index = 0;
+  for (; index + 4 <= count; index += 4) {
+    const __m256d score = _mm256_div_pd(
+      _mm256_fmadd_pd(_mm256_loadu_pd(z + index), slope, intercept), divisor);
+    _mm256_storeu_pd(t + index, score);
+    _mm256_storeu_pd(ordinate + index, vector_kernel::gaussian_ordinate(score));
+  }
+  if (index < count) {
+    double padded_in[4] = {0.0, 0.0, 0.0, 0.0};
+    double padded_t[4], padded_out[4];
+    const std::size_t remainder = count - index;
+    for (std::size_t lane = 0; lane < remainder; ++lane) padded_in[lane] = z[index + lane];
+    const __m256d score = _mm256_div_pd(
+      _mm256_fmadd_pd(_mm256_loadu_pd(padded_in), slope, intercept), divisor);
+    _mm256_storeu_pd(padded_t, score);
+    _mm256_storeu_pd(padded_out, vector_kernel::gaussian_ordinate(score));
+    for (std::size_t lane = 0; lane < remainder; ++lane) {
+      t[index + lane] = padded_t[lane];
+      ordinate[index + lane] = padded_out[lane];
+    }
+  }
+}
+
 #pragma GCC pop_options
 
 
@@ -699,6 +731,34 @@ inline bool single_boundary_normalizers(
   upper_tail_affine(location, count, offset, inverse_sd, tail);
   accumulate_boundary(tail, count, step, value, magnitude);
   return validate_normalizers(location, value, magnitude, count);
+}
+
+// Standard-normal ordinates at affine scores: t[i] = fma(z[i], scale, -center)
+// / sd, exactly rounded in both lanes, and ordinate[i] = exp(-t[i]^2/2). Within
+// |t| <= tail_cut both lanes keep the relative error within 16 unit roundoffs
+// (Cephes exponential, compensated or split square); beyond it the library
+// exponential takes over, whose result is below 2^-1014 there. A value never
+// depends on the batch around it.
+inline void gaussian_ordinates_affine(const double *z, std::size_t count,
+                                      double scale, double center, double sd,
+                                      double *t, double *ordinate,
+                                      bool scalar = false)
+{
+#if SELNORM_TAIL_HAS_AVX2
+  if (!scalar && avx2_available()) {
+    gaussian_ordinates_affine_avx2(z, count, scale, center, sd, t, ordinate);
+  } else
+#endif
+  {
+    for (std::size_t index = 0; index < count; ++index) {
+      t[index] = std::fma(z[index], scale, -center) / sd;
+      ordinate[index] = std::fabs(t[index]) <= tail_cut ?
+        scalar_kernel::gaussian_ordinate(t[index]) : 0.0;
+    }
+  }
+  for (std::size_t index = 0; index < count; ++index) {
+    if (!(std::fabs(t[index]) <= tail_cut)) ordinate[index] = std::exp(-0.5 * t[index] * t[index]);
+  }
 }
 
 // product[i] *= value[i]; false when an updated product leaves [2^-960, 2^960].

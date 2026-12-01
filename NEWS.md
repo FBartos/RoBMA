@@ -1,4 +1,7 @@
 ## development version
+### Changes
+- faster `zplot()` for multivariate and multilevel selection models
+
 ### Fixes
 - `zplot()` no longer fails for some multivariate selection models fitted without probability telescoping (wide weight priors or extreme cutpoints)
 
