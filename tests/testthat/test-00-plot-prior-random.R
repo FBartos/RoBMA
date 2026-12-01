@@ -319,6 +319,49 @@ test_that("allocation derivations name the root SD source as the random specific
     c("  sigma_total:", "  w_heterogeneity:", "  w_study_components:"))
 })
 
+test_that("nested common SDs and gate-only SDs print their derivation on both predictor scales", {
+
+  dat <- data.frame(yi = rep(0, 12), study = rep(1:4, each = 3), other = rep(1:3, 4),
+    x = rep(c(2, 4, 6), 4))
+  replay <- function(constructor, random) review_prior_replay(constructor(
+    yi = yi, V = diag(.04, 12), mods = ~ x, random = random, data = dat,
+    measure = "GEN", prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE
+  ))
+  derivation <- function(object, parameters, standardized) {
+    capture.output(print_prior(object, parameters, standardized_coefficients = standardized))
+  }
+
+  # the common SD of a mean-variance allocation nested in a total-variance
+  # split: the root SD source times the factors of its parent
+  object <- replay(brma.mv, list(study = ~ diag(1 + x | study), other = ~ id(1 | other)))
+  for (standardized in c(TRUE, FALSE)) {
+    printed <- derivation(object, c("study: tau_common", "study: tau2_common"), standardized)
+    expect_identical(printed[[1L]], "study: tau_common = sigma_total * sqrt(w_heterogeneity[1])")
+    expect_true("study: tau2_common = (sigma_total * sqrt(w_heterogeneity[1]))^2" %in% printed)
+    expect_identical(grep(":$", printed, value = TRUE),
+      rep(c("  sigma_total:", "  w_heterogeneity:"), 2L))
+  }
+
+  # under a gated root: the root SD source times the gate
+  object <- replay(BMA.mv, ~ diag(1 + x | study))
+  for (standardized in c(TRUE, FALSE)) {
+    printed <- derivation(object, c("tau_common", "tau2_common"), standardized)
+    expect_identical(printed[[1L]], "tau_common = sigma_total * I_component_1")
+    expect_true("tau2_common = (sigma_total * I_component_1)^2" %in% printed)
+    expect_identical(grep(":$", printed, value = TRUE),
+      rep(c("  sigma_total:", "  p_component_1:"), 2L))
+  }
+
+  # a gate-only SD: the scale prior times its gate, the same derivation as
+  # the original scale prints times c
+  object <- replay(BMA.mv, ~ id(0 + x | study))
+  printed <- derivation(object, c("tau", "tau2"), TRUE)
+  expect_identical(printed[[1L]], "tau = sigma_total * I_component_1")
+  expect_true("tau2 = (sigma_total * I_component_1)^2" %in% printed)
+  expect_identical(grep(":$", printed, value = TRUE),
+    rep(c("  sigma_total:", "  p_component_1:"), 2L))
+})
+
 test_that("original-scale SDs of gated, gate-only and nested allocations of a slope are rescaled", {
 
   dat <- data.frame(yi = rep(0, 12), study = rep(1:4, each = 3), other = rep(1:3, 4),
@@ -808,7 +851,7 @@ test_that("allocation derivation preserves unexpected source errors", {
     .brma_random_parameter_component_column = function(...) 1L,
     .package = "RoBMA")
   actual <- tryCatch(.brma_random_prior_derivation(
-    object = list(fit = list()), spec = list(allocation_derived = TRUE),
+    object = list(fit = list()), spec = list(quantity = "sd", allocation_derived = TRUE),
     provenance = list(term = list(sd_binding = list(allocations = list(list()))))),
     error = identity)
   expect_identical(actual, error)

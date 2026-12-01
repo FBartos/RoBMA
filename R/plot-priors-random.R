@@ -79,14 +79,18 @@
 
   allocation <- provenance[["allocation_definition"]]
   factors    <- NULL
-  # The allocation factors of an allocation-derived SD, and of a rescaled SD
-  # of a gate-only allocation (the scale prior times its gates), which the
-  # key does not declare allocation-derived.
-  if (is.null(allocation) &&
-      (isTRUE(spec[["allocation_derived"]]) || rescaled)) {
-    term <- provenance[["term"]]
-    if (!is.null(term) && .marginalized_random_effect_has_allocation(term)) {
-      allocation <- term[["sd_binding"]][["allocations"]][[1L]]
+  # The allocation factors of an allocation-derived SD, and of an SD of a
+  # gate-only allocation (the scale prior times its gates), which the key
+  # does not declare allocation-derived, on either predictor scale.
+  term <- provenance[["term"]]
+  if (is.null(allocation) && quantity %in% c("sd", "var") && !is.null(term) &&
+      .marginalized_random_effect_has_allocation(term)) {
+    allocations <- term[["sd_binding"]][["allocations"]]
+    gate_only   <- all(vapply(allocations, function(allocation) {
+      isTRUE(allocation[["gate_only"]])
+    }, logical(1)))
+    if (isTRUE(spec[["allocation_derived"]]) || gate_only) {
+      allocation <- allocations[[1L]]
       column     <- .brma_random_parameter_component_column(term, spec)
       factors <- .marginalized_random_effect_allocation_factors(term, column = column)
     }
@@ -159,10 +163,13 @@
     }
     sd_source <- TRUE
     refer_factors(factors)
-  } else if (quantity %in% c("sd_total", "var_total") && !is.null(allocation)) {
+  } else if (quantity %in% c("sd_total", "var_total", "sd_common", "var_common") &&
+             !is.null(allocation)) {
     # the total of an allocation: the SD source times the factors of its
-    # parents and the share of its active components
-    gated <- length(allocation[["inclusion"]]) > 0L
+    # parents and the share of its active components; the common SD of a
+    # mean-variance allocation: the SD source times the factors of its parents
+    gated <- quantity %in% c("sd_total", "var_total") &&
+      length(allocation[["inclusion"]]) > 0L
     expression <- paste(c(
       root,
       product(allocation[["parent_factors"]]),
@@ -173,7 +180,7 @@
         )
       }
     ), collapse = " * ")
-    if (identical(quantity, "var_total")) {
+    if (quantity %in% c("var_total", "var_common")) {
       expression <- square(expression)
     }
     sd_source <- TRUE
