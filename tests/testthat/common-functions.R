@@ -880,7 +880,8 @@ fit_catalog <- function() {
   catalog <- rbind(catalog, bias_branch_catalog)
 
   plot_prior_random_catalog <- data.frame(
-    name = c("plot_prior_random_allocated", "plot_prior_random_scale"),
+    name = c("plot_prior_random_allocated", "plot_prior_random_scale",
+             "plot_prior_random_slope"),
     class = "brma.mv",
     family = "norm",
     source_file = "test-01-plot-prior-random.R",
@@ -888,7 +889,8 @@ fit_catalog <- function() {
     tier = "core", profile = "standard",
     features = I(list(
       c("brma.mv", "normal", "known_v", "random", "allocation", "plot_prior"),
-      c("brma.mv", "normal", "known_v", "random", "scale", "plot_prior")
+      c("brma.mv", "normal", "known_v", "random", "scale", "plot_prior"),
+      c("brma.mv", "normal", "known_v", "mods", "random", "allocation", "plot_prior")
     )),
     stringsAsFactors = FALSE
   )

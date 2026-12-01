@@ -1,3 +1,12 @@
+## development version
+### Fixes
+- `print_prior()` names the scale of a mean-variance allocation `sigma_common` in the priors of single random-effect quantities
+- `print_prior()` prints the derivation of the common SD of a nested allocation and of gate-only SDs
+- original-scale priors of allocated random-effect SDs and variances that rescale their fitted SD in `print_prior()`, `plot_prior()`, `plot(prior = TRUE)` and point hypotheses (refit saved models)
+- qCMDE/IWMDE densities of these original-scale SDs
+- qCMDE/IWMDE densities and point hypotheses in nested allocations of two random-effect blocks
+- rejected qCMDE/IWMDE density plots report their diagnostics in the displayed units
+
 ## version 5.0.0
 ### Breaking changes
 - RoBMA requires JAGS 5.0.0 or later and fits models through the direct rjags backend in BayesTools. Thanks to [Martyn Plummer](https://github.com/FBartos/RoBMA/pull/80) for the original JAGS 5 C++ API patch and to [Matt Denwood](https://github.com/FBartos/RoBMA/pull/119) for the rjags compiler-flag and module-loading patch. Both contributions were incorporated into the JAGS 5 migration.

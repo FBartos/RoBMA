@@ -9,6 +9,12 @@ selecting or describing its prior. `plot_prior()` and `print_prior()` use
 the same selection. `parameter_declared_prior()` supplies identity priors
 and the scalar source of a one-to-one transform, including the marginal of a
 single factor-level SD. Use `parameter_prior_density()` for induced laws.
+Per-quantity derivations name the root SD source as `print_prior(fit,
+"random")` does (`sigma_common` for a mean-variance root, else
+`sigma_total`) and write an original-scale SD whose key declares the scale
+c as `c * <fitted derivation> [fitted]`. The common SD of a nested allocation
+is the root source times its parent factors, and a gate-only SD the scale
+prior times its gates, on both scales.
 For fixed formula coefficients, original-scale printing and plotting use
 the same BayesTools transformed prior law, including for prior-only objects.
 For a term containing a mean-difference or orthonormal factor, the stored
