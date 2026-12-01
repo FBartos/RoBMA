@@ -368,7 +368,8 @@ void star_lean_store_single(const StarLeanSetup &setup, int row, double beta, do
 int star_lean_context(const StarLeanSetup &setup, const double *means, int contexts,
     int context, const double *omega, const SelNormKernelData &selection,
     const double *nodes, const double *log_normalizers, double context_log_weight,
-    bool collect, StarLeanScratch &scratch, StarLeanFragment *out, double *local)
+    bool collect, StarLeanScratch &scratch, StarLeanFragment *out, double *local,
+    const SelNormStarNodeCache::Entry *read, SelNormStarNodeCache::Entry *write)
 {
   const int k = setup.k, n = setup.order, G = setup.groups;
   const std::size_t N = static_cast<std::size_t>(n);
@@ -404,17 +405,35 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
     const int size = static_cast<int>(group.row_index.size());
     scratch.scaled.resize(static_cast<std::size_t>(size) * N);
     scratch.location.resize(static_cast<std::size_t>(size) * N);
-    scratch.product.assign(N, 1.0);
-    for (int member = 0; member < size; ++member) {
-      const int row = group.row_index[member];
-      const double m = mean_of(row), loading = group.loading[member];
-      double *location = scratch.location.data() + static_cast<std::size_t>(member) * N;
-      double *scaled = scratch.scaled.data() + static_cast<std::size_t>(member) * N;
-      if (!cpp_selnorm_star_normalizers(setup.normalizer[row], nodes, m, loading, setup.fused, N,
-          setup.inverse_scale, location, scaled, scratch.product.data())) return star_lean_normalizer;
-    }
     long double A = 0;
-    for (int q = 0; q < n; ++q) A += setup.weight_long[q] * static_cast<long double>(scratch.product[q]);
+    if (read != nullptr) {
+      // The node work of an earlier mass-only call with the same inputs; the
+      // child locations in the expression the normalizer kernel uses.
+      scratch.scaled.assign(read->scaled[context].begin(), read->scaled[context].end());
+      scratch.product.assign(read->product[context].begin(), read->product[context].end());
+      A = read->raw[context];
+      for (int member = 0; collect && member < size; ++member) {
+        const double m = mean_of(group.row_index[member]), loading = group.loading[member];
+        double *location = scratch.location.data() + static_cast<std::size_t>(member) * N;
+        for (int q = 0; q < n; ++q) location[q] = m + loading * (nodes[q] + 0.0);
+      }
+    } else {
+      scratch.product.assign(N, 1.0);
+      for (int member = 0; member < size; ++member) {
+        const int row = group.row_index[member];
+        const double m = mean_of(row), loading = group.loading[member];
+        double *location = scratch.location.data() + static_cast<std::size_t>(member) * N;
+        double *scaled = scratch.scaled.data() + static_cast<std::size_t>(member) * N;
+        if (!cpp_selnorm_star_normalizers(setup.normalizer[row], nodes, m, loading, setup.fused, N,
+            setup.inverse_scale, location, scaled, scratch.product.data())) return star_lean_normalizer;
+      }
+      for (int q = 0; q < n; ++q) A += setup.weight_long[q] * static_cast<long double>(scratch.product[q]);
+      if (write != nullptr) {
+        write->scaled[context] = scratch.scaled;
+        write->product[context] = scratch.product;
+        write->raw[context] = A;
+      }
+    }
     if (!(A > 0) || !std::isfinite(A)) return star_lean_normalizer;
     const long double log_tilde = std::log(A);
     *local = static_cast<double>(k * setup.log_scale + log_tilde);
@@ -456,54 +475,87 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
   scratch.scaled.resize(scaled_size);
   scratch.location.resize(scaled_size);
   scratch.product.resize(product_size);
-  for (int g = 0; g < G; ++g) {
-    const EnvelopeGroupGeometry &group = setup.geometry[g];
-    if (!group.singleton_child) continue;
-    const int row = group.row_index[0];
-    double *location = scratch.location.data() + scaled_offset[row];
-    const double m = mean_of(row);
-    for (int p = 0; p < n; ++p) location[p] = m + group.common_loading[0] * nodes[p];
-    double *scaled = scratch.scaled.data() + scaled_offset[row];
-    if (!cpp_selnorm_star_normalizers(setup.normalizer[row], nullptr, 0.0, 0.0, setup.fused, N,
-        setup.inverse_scale, location, scaled, nullptr)) return star_lean_normalizer;
-    for (int p = 0; p < n; ++p) scratch.integral_long[g * N + p] = scaled[p];
-  }
-  for (int g = 0; g < G; ++g) {
-    const EnvelopeGroupGeometry &group = setup.geometry[g];
-    if (group.singleton_child) continue;
-    const int size = static_cast<int>(group.row_index.size());
-    double *product = scratch.product.data() + product_offset[g];
-    std::fill_n(product, N * N, 1.0);
-    for (int member = 0; member < size; ++member) {
-      const int row = group.row_index[member];
-      double *location = scratch.location.data() + scaled_offset[row];
-      double *scaled = scratch.scaled.data() + scaled_offset[row];
-      for (int p = 0; p < n; ++p) {
-        // The log-scale path forms the conditional mean first, then the child
-        // shift, and routes the step normalizers of each common node as one
-        // batch (a failing batch check moves only that batch to the per-node
-        // form), so each common node is one call here too.
-        const double base = mean_of(row) + group.common_loading[member] * nodes[p];
-        // The products over the group's rows, in row order, at every (p, q).
-        const std::size_t at = static_cast<std::size_t>(p) * N;
-        if (!cpp_selnorm_star_normalizers(setup.normalizer[row], nodes, base, group.loading[member],
-            setup.fused, N, setup.inverse_scale, location + at, scaled + at, product + at)) {
-          return star_lean_normalizer;
+  long double A = 0;
+  if (read != nullptr) {
+    // The node work of an earlier mass-only call with the same inputs; the
+    // child locations in the expressions the normalizer loops below use.
+    scratch.scaled.assign(read->scaled[context].begin(), read->scaled[context].end());
+    scratch.product.assign(read->product[context].begin(), read->product[context].end());
+    scratch.integral_long.assign(read->integral[context].begin(), read->integral[context].end());
+    scratch.common_long.assign(read->common[context].begin(), read->common[context].end());
+    A = read->raw[context];
+    for (int g = 0; collect && g < G; ++g) {
+      const EnvelopeGroupGeometry &group = setup.geometry[g];
+      for (std::size_t member = 0; member < group.row_index.size(); ++member) {
+        const int row = group.row_index[member];
+        double *location = scratch.location.data() + scaled_offset[row];
+        if (group.singleton_child) {
+          for (int p = 0; p < n; ++p) location[p] = mean_of(row) + group.common_loading[0] * nodes[p];
+          continue;
+        }
+        for (int p = 0; p < n; ++p) {
+          const double base = mean_of(row) + group.common_loading[member] * nodes[p];
+          double *block = location + static_cast<std::size_t>(p) * N;
+          for (int q = 0; q < n; ++q) block[q] = base + group.loading[member] * (nodes[q] + 0.0);
         }
       }
     }
-    for (int p = 0; p < n; ++p) {
-      const double *row_product = product + static_cast<std::size_t>(p) * N;
-      long double integral = 0;
-      for (int q = 0; q < n; ++q) integral += setup.weight_long[q] * static_cast<long double>(row_product[q]);
-      scratch.integral_long[g * N + p] = integral;
+  } else {
+    for (int g = 0; g < G; ++g) {
+      const EnvelopeGroupGeometry &group = setup.geometry[g];
+      if (!group.singleton_child) continue;
+      const int row = group.row_index[0];
+      double *location = scratch.location.data() + scaled_offset[row];
+      const double m = mean_of(row);
+      for (int p = 0; p < n; ++p) location[p] = m + group.common_loading[0] * nodes[p];
+      double *scaled = scratch.scaled.data() + scaled_offset[row];
+      if (!cpp_selnorm_star_normalizers(setup.normalizer[row], nullptr, 0.0, 0.0, setup.fused, N,
+          setup.inverse_scale, location, scaled, nullptr)) return star_lean_normalizer;
+      for (int p = 0; p < n; ++p) scratch.integral_long[g * N + p] = scaled[p];
     }
-  }
-  scratch.common_long.assign(N, 1.0L);
-  long double A = 0;
-  for (int p = 0; p < n; ++p) {
-    for (int g = 0; g < G; ++g) scratch.common_long[p] *= scratch.integral_long[g * N + p];
-    A += setup.weight_long[p] * scratch.common_long[p];
+    for (int g = 0; g < G; ++g) {
+      const EnvelopeGroupGeometry &group = setup.geometry[g];
+      if (group.singleton_child) continue;
+      const int size = static_cast<int>(group.row_index.size());
+      double *product = scratch.product.data() + product_offset[g];
+      std::fill_n(product, N * N, 1.0);
+      for (int member = 0; member < size; ++member) {
+        const int row = group.row_index[member];
+        double *location = scratch.location.data() + scaled_offset[row];
+        double *scaled = scratch.scaled.data() + scaled_offset[row];
+        for (int p = 0; p < n; ++p) {
+          // The log-scale path forms the conditional mean first, then the child
+          // shift, and routes the step normalizers of each common node as one
+          // batch (a failing batch check moves only that batch to the per-node
+          // form), so each common node is one call here too.
+          const double base = mean_of(row) + group.common_loading[member] * nodes[p];
+          // The products over the group's rows, in row order, at every (p, q).
+          const std::size_t at = static_cast<std::size_t>(p) * N;
+          if (!cpp_selnorm_star_normalizers(setup.normalizer[row], nodes, base, group.loading[member],
+              setup.fused, N, setup.inverse_scale, location + at, scaled + at, product + at)) {
+            return star_lean_normalizer;
+          }
+        }
+      }
+      for (int p = 0; p < n; ++p) {
+        const double *row_product = product + static_cast<std::size_t>(p) * N;
+        long double integral = 0;
+        for (int q = 0; q < n; ++q) integral += setup.weight_long[q] * static_cast<long double>(row_product[q]);
+        scratch.integral_long[g * N + p] = integral;
+      }
+    }
+    scratch.common_long.assign(N, 1.0L);
+    for (int p = 0; p < n; ++p) {
+      for (int g = 0; g < G; ++g) scratch.common_long[p] *= scratch.integral_long[g * N + p];
+      A += setup.weight_long[p] * scratch.common_long[p];
+    }
+    if (write != nullptr) {
+      write->scaled[context] = scratch.scaled;
+      write->product[context] = scratch.product;
+      write->integral[context] = scratch.integral_long;
+      write->common[context] = scratch.common_long;
+      write->raw[context] = A;
+    }
   }
   if (!(A > 0) || !std::isfinite(A)) return star_lean_normalizer;
   const long double log_tilde = std::log(A);
@@ -880,7 +932,8 @@ int star_lean_rules(const StarLeanSetup &setup, const double *means, int context
     const double *omega, const SelNormKernelData &selection, const double *nodes,
     const double *log_normalizers, const double *context_log_weights, int threads,
     std::vector<double> &context_local, StarLeanFragment &rows,
-    long double *coefficient_error)
+    long double *coefficient_error, const SelNormStarNodeCache::Entry *read,
+    SelNormStarNodeCache::Entry *write)
 {
   const int k = setup.k;
   star_lean_fragment_start(rows, k, setup.early);
@@ -897,7 +950,7 @@ int star_lean_rules(const StarLeanSetup &setup, const double *means, int context
     for (int context = 0; context < contexts; ++context) {
       const int status = star_lean_context(setup, means, contexts, context, omega, selection,
         nodes, log_normalizers, context_log_weights[context], collect(context), scratch,
-        &rows, &context_local[context]);
+        &rows, &context_local[context], read, write);
       if (status != star_lean_used) return status;
     }
   } else {
@@ -914,7 +967,7 @@ int star_lean_rules(const StarLeanSetup &setup, const double *means, int context
           star_lean_fragment_start(fragment, k, setup.early);
           status[context] = star_lean_context(setup, means, contexts, context, omega, selection,
             nodes, log_normalizers, context_log_weights[context], collect(context), scratch,
-            &fragment, &context_local[context]);
+            &fragment, &context_local[context], read, write);
         } catch (...) {
           status[context] = star_lean_failed;
         }
@@ -927,7 +980,7 @@ int star_lean_rules(const StarLeanSetup &setup, const double *means, int context
       star_lean_fragment_start(fragment, k, setup.early);
       status[context] = star_lean_context(setup, means, contexts, context, omega, selection,
         nodes, log_normalizers, context_log_weights[context], collect(context), scratch,
-        &fragment, &context_local[context]);
+        &fragment, &context_local[context], read, write);
     }
 #endif
     for (int context = 0; context < contexts; ++context) {
@@ -970,6 +1023,53 @@ int star_lean_rules(const StarLeanSetup &setup, const double *means, int context
   if (rows.collecting && !(rows.largest_scale >= star_lean_scale_floor)) return star_lean_scale;
   *coefficient_error = star_lean_coefficient_error(setup, rows.argument, rows.scale_error);
   return std::isfinite(*coefficient_error) ? star_lean_used : star_lean_scale;
+}
+
+// The node cache's key: every input the raw node work depends on, value for
+// value (the contexts' means, the covariance, selection scales, weights and
+// partition, the inner rule, the primitive policy and the lane).
+std::vector<double> star_lean_cache_key(const StarLeanSetup &setup, const std::vector<double> &covariance,
+    const double *selection_se, const double *omega, const SelNormKernelData &selection, const double *means,
+    int contexts, const double *nodes, const double *log_weights)
+{
+  const std::size_t k = static_cast<std::size_t>(setup.k), bins = static_cast<std::size_t>(selection.n_bins);
+  const std::size_t order = static_cast<std::size_t>(setup.order);
+  std::vector<double> key = {1.0, static_cast<double>(k), static_cast<double>(contexts),
+    static_cast<double>(order), static_cast<double>(bins), static_cast<double>(selection.effect_sign),
+    static_cast<double>(selection.telescope_probabilities), static_cast<double>(selection.bounded_cdf),
+    static_cast<double>(setup.lane), static_cast<double>(setup.fused)};
+  key.reserve(key.size() + contexts * k + covariance.size() + k + 3 * bins + 2 * order);
+  key.insert(key.end(), means, means + static_cast<std::size_t>(contexts) * k);
+  key.insert(key.end(), covariance.begin(), covariance.end());
+  key.insert(key.end(), selection_se, selection_se + k);
+  key.insert(key.end(), omega, omega + bins);
+  key.insert(key.end(), selection.z_lower, selection.z_lower + bins);
+  key.insert(key.end(), selection.z_upper, selection.z_upper + bins);
+  key.insert(key.end(), nodes, nodes + order);
+  key.insert(key.end(), log_weights, log_weights + order);
+  return key;
+}
+
+// The bytes of one cache entry's node work.
+std::size_t star_lean_cache_bytes(const StarLeanSetup &setup, int contexts)
+{
+  const std::size_t N = static_cast<std::size_t>(setup.order);
+  std::size_t scaled = 0, product = 0;
+  if (setup.groups == 1) {
+    scaled = static_cast<std::size_t>(setup.k) * N;
+    product = N;
+  } else {
+    for (const EnvelopeGroupGeometry &group : setup.geometry) {
+      if (group.singleton_child) {
+        scaled += N;
+      } else {
+        scaled += group.row_index.size() * N * N;
+        product += N * N;
+      }
+    }
+  }
+  const std::size_t extended = setup.groups == 1 ? 1 : (static_cast<std::size_t>(setup.groups) + 1) * N + 1;
+  return static_cast<std::size_t>(contexts) * ((scaled + product) * sizeof(double) + extended * sizeof(long double));
 }
 
 // Early omission (star_lean_store): a row's linear-planner cutoff when the
@@ -1030,7 +1130,7 @@ int star_lean_project(const std::vector<double> &covariance, int dimension,
     int contexts, const double *log_normalizers, const double *context_log_weights,
     const double *nodes, const double *log_weights, int order, const double *z, int size,
     double allowance, int threads, const double *cached_rules, const double *saved_rules,
-    StarLeanResult *out)
+    SelNormStarNodeCache *cache, StarLeanResult *out)
 {
   StarLeanSetup setup;
   int status = star_lean_prepare(covariance, dimension, selection_se, envelope, omega, selection,
@@ -1052,6 +1152,44 @@ int star_lean_project(const std::vector<double> &covariance, int dimension,
     maximum_weight = std::max(maximum_weight, grid_weight[point]);
   }
   star_lean_omission(setup, allowance, size, maximum_weight, selection_se, contexts, context_log_weights);
+  // The draw's node cache: a call with an entry of exactly its inputs reads
+  // it; a mass-only call without one stores its node work while the budget
+  // allows.
+  const SelNormStarNodeCache::Entry *read = nullptr;
+  SelNormStarNodeCache::Entry pending;
+  SelNormStarNodeCache::Entry *write = nullptr;
+  if (cache != nullptr) {
+    std::vector<double> key = star_lean_cache_key(setup, covariance, selection_se, omega, selection, means,
+      contexts, nodes, log_weights);
+    for (const SelNormStarNodeCache::Entry &entry : cache->entries) {
+      if (entry.key.size() == key.size() &&
+          std::memcmp(entry.key.data(), key.data(), key.size() * sizeof(double)) == 0) {
+        read = &entry;
+        break;
+      }
+    }
+    bool mass_only = true;
+    for (int context = 0; context < contexts; ++context) {
+      if (context_log_weights[context] != -std::numeric_limits<double>::infinity()) mass_only = false;
+    }
+    if (read != nullptr) {
+      ++cache->hits;
+    } else if (mass_only) {
+      const std::size_t bytes = key.size() * sizeof(double) + star_lean_cache_bytes(setup, contexts);
+      if (bytes <= cache->budget && cache->bytes <= cache->budget - bytes) {
+        pending.key = std::move(key);
+        pending.bytes = bytes;
+        pending.scaled.resize(contexts);
+        pending.product.resize(contexts);
+        pending.integral.resize(contexts);
+        pending.common.resize(contexts);
+        pending.raw.resize(contexts);
+        write = &pending;
+      } else {
+        ++cache->refusals;
+      }
+    }
+  }
   StarLeanResult result;
   StarLeanFragment collected;
   long double coefficient_error = 0;
@@ -1061,7 +1199,8 @@ int star_lean_project(const std::vector<double> &covariance, int dimension,
     result = StarLeanResult();
     result.compact_log_normalizers.assign(contexts, std::numeric_limits<double>::quiet_NaN());
     status = star_lean_rules(setup, means, contexts, omega, selection, nodes, log_normalizers,
-      context_log_weights, threads, result.compact_log_normalizers, collected, &coefficient_error);
+      context_log_weights, threads, result.compact_log_normalizers, collected, &coefficient_error, read,
+      write);
     if (status != star_lean_used) return status;
     // The mass of the original path, from the same raw logarithms.
     double log_mass = -std::numeric_limits<double>::infinity();
@@ -1081,6 +1220,11 @@ int star_lean_project(const std::vector<double> &covariance, int dimension,
     result.density.assign(size, 0.0);
     if (active_contexts == 0) {
       // The original path's zero-mass, unavailable result.
+      if (write != nullptr) {
+        cache->bytes += pending.bytes;
+        cache->entries.push_back(std::move(pending));
+        ++cache->stores;
+      }
       *out = std::move(result);
       return star_lean_used;
     }

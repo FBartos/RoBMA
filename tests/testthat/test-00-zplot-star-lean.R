@@ -8,8 +8,10 @@
 # evaluator, 0 none), RoBMA_selnorm_star_lanes caps the kernels' lanes,
 # RoBMA_selnorm_star_requirements evaluates their CPU requirements, and
 # RoBMA_selnorm_star_grid and RoBMA_selnorm_star_normalizers run the grid and
-# step-normalizer kernels in a chosen lane, and RoBMA_selnorm_star_early switches
-# early omission and counts its effects.
+# step-normalizer kernels in a chosen lane, RoBMA_selnorm_star_early switches
+# early omission and counts its effects, and RoBMA_selnorm_star_node_cache makes
+# and reads a node cache (attr(nodes, "node_cache")) as the native controller
+# keeps one per draw.
 
 .star_lean_covariance <- function(sei, groups, within = .6, between = .3) {
 
@@ -35,11 +37,12 @@
 
 
 .star_lean_call <- function(case, log_D = NULL, allowance = 0, lean = TRUE, bounded = FALSE,
-                            telescope = TRUE, budget = NULL) {
+                            telescope = TRUE, budget = NULL, cache = NULL) {
 
   nodes <- as.double(case$rule$nodes)
   attr(nodes, "bounded_cdf") <- bounded
   attr(nodes, "lean") <- lean
+  if (!is.null(cache)) attr(nodes, "node_cache") <- cache
   if (!is.null(budget)) attr(nodes, "context_rule_cache_budget") <- as.double(budget)
   covariance <- case$covariance
   .Call("RoBMA_selnorm_context_star_zplot", case$means,
@@ -805,4 +808,84 @@ test_that("early omission leaves every result of the double path unchanged", {
   expect_identical(on, .star_lean_call(case, allowance = allowance))
   expect_true(2L %in% .star_lean_rows(on))
   expect_gt(attr(end, "repeated") - attr(start, "repeated"), 0)
+})
+
+
+test_that("the node cache gives a collecting call exactly the node work of a mass-only call", {
+
+  previous <- .star_lean_lanes()
+  on.exit(.star_lean_lanes(previous), add = TRUE)
+  threads <- RoBMA.get_option("native_threads")
+  on.exit(RoBMA.options(native_threads = threads), add = TRUE)
+  RoBMA.options(native_threads = 1L)
+  cache_new <- function(budget = 2^26) .Call("RoBMA_selnorm_star_node_cache", budget, PACKAGE = "RoBMA")
+  # entries, bytes, hits, stores, refusals
+  stats <- function(cache) .Call("RoBMA_selnorm_star_node_cache", cache, PACKAGE = "RoBMA")
+  for (name in names(.star_lean_cases())) {
+    case <- .star_lean_cases()[[name]]
+    bounded <- length(case$omega) == 2L
+    mass <- case
+    mass$context_log_weights[] <- -Inf
+    cache <- cache_new()
+    stored <- .star_lean_call(mass, bounded = bounded, cache = cache)
+    expect_identical(stored, .star_lean_call(mass, bounded = bounded))
+    expect_identical(stats(cache)[c(1L, 4L)], c(1, 1))
+    peak <- max(.star_lean_call(case, bounded = bounded)$density)
+    log_D <- as.double(stored$compact_log_normalizers) + c(0, .3, -.2, .1)
+    hits <- 0
+    for (D in list(NULL, log_D)) {
+      for (allowance in c(0, 1e-6 * peak)) {
+        expect_identical(.star_lean_call(case, D, allowance, bounded = bounded, cache = cache),
+          .star_lean_call(case, D, allowance, bounded = bounded))
+        hits <- hits + 1
+        expect_identical(stats(cache)[3L], hits)
+      }
+    }
+    # Every input of the key in turn: a changed value misses and recomputes.
+    nudge <- function(x, i = 1L) {
+      x[i] <- x[i] * (1 + 2^-52) + (x[i] == 0) * 2^-1074
+      x
+    }
+    changed <- list(
+      means = within(case, means <- nudge(means)),
+      covariance = within(case, covariance[2L, 1L] <- covariance[1L, 2L] <- covariance[1L, 2L] * (1 + 2^-40)),
+      sei = within(case, sei <- nudge(sei)),
+      omega = within(case, omega <- nudge(omega, length(omega))),
+      cutoff = within(case, { z_lower <- nudge(z_lower); z_upper[2L] <- z_lower[1L] }),
+      sign = within(case, sign <- -sign),
+      nodes = within(case, rule$nodes <- nudge(rule$nodes, 2L)),
+      weights = within(case, rule$log_weights <- nudge(rule$log_weights, 2L)),
+      order = within(case, rule <- .gauss_hermite_nodes(length(rule$nodes) + 2L))
+    )
+    for (other in changed) {
+      expect_identical(.star_lean_call(other, allowance = 1e-6 * peak, bounded = bounded, cache = cache),
+        .star_lean_call(other, allowance = 1e-6 * peak, bounded = bounded))
+      expect_identical(stats(cache)[3L], hits)
+    }
+    if (bounded) {
+      expect_identical(.star_lean_call(case, allowance = 1e-6 * peak, cache = cache),
+        .star_lean_call(case, allowance = 1e-6 * peak))
+      expect_identical(stats(cache)[3L], hits)
+    }
+    # Another lane is another primitive: a miss.
+    .star_lean_lanes(2L)
+    expect_identical(.star_lean_call(case, allowance = 1e-6 * peak, bounded = bounded, cache = cache),
+      .star_lean_call(case, allowance = 1e-6 * peak, bounded = bounded))
+    .star_lean_lanes(previous)
+    expect_identical(stats(cache)[3L], hits)
+    # Threads change neither a hit nor its result.
+    base <- .star_lean_call(case, allowance = 1e-6 * peak, bounded = bounded)
+    for (count in c(2L, 4L)) {
+      RoBMA.options(native_threads = count)
+      expect_identical(.star_lean_call(case, allowance = 1e-6 * peak, bounded = bounded, cache = cache), base)
+    }
+    RoBMA.options(native_threads = 1L)
+    expect_identical(stats(cache)[3L], hits + 2)
+    # A full cache stores nothing, and the collecting call recomputes.
+    full <- cache_new(1)
+    expect_identical(.star_lean_call(mass, bounded = bounded, cache = full),
+      .star_lean_call(mass, bounded = bounded))
+    expect_identical(stats(full), c(0, 0, 0, 0, 1))
+    expect_identical(.star_lean_call(case, allowance = 1e-6 * peak, bounded = bounded, cache = full), base)
+  }
 })

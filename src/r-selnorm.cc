@@ -205,6 +205,46 @@ extern "C" SEXP RoBMA_selnorm_linear_plan(SEXP mean, SEXP coefficient, SEXP sett
   ROBMA_NATIVE_END
 }
 
+static void star_node_cache_finalize(SEXP pointer)
+{
+  delete static_cast<SelNormStarNodeCache *>(R_ExternalPtrAddr(pointer));
+  R_ClearExternalPtr(pointer);
+}
+
+// A star node cache for the tests (the native controller keeps one per draw):
+// a budget in bytes returns a new cache, to pass as attr(nodes, "node_cache");
+// a cache returns c(entries, bytes, hits, stores, refusals).
+extern "C" SEXP RoBMA_selnorm_star_node_cache(SEXP input)
+{
+  ROBMA_NATIVE_BEGIN(input)
+  SEXP tag = Rf_install("RoBMA_star_node_cache");
+  if (TYPEOF(input) == EXTPTRSXP) {
+    if (R_ExternalPtrTag(input) != tag || R_ExternalPtrAddr(input) == nullptr) {
+      Rf_error("'input' must be a star node cache.");
+    }
+    const SelNormStarNodeCache *cache = static_cast<const SelNormStarNodeCache *>(R_ExternalPtrAddr(input));
+    SEXP out = PROTECT(Rf_allocVector(REALSXP, 5));
+    REAL(out)[0] = static_cast<double>(cache->entries.size());
+    REAL(out)[1] = static_cast<double>(cache->bytes);
+    REAL(out)[2] = static_cast<double>(cache->hits);
+    REAL(out)[3] = static_cast<double>(cache->stores);
+    REAL(out)[4] = static_cast<double>(cache->refusals);
+    UNPROTECT(1);
+    return out;
+  }
+  if ((TYPEOF(input) != REALSXP && TYPEOF(input) != INTSXP) || XLENGTH(input) != 1 ||
+      !(Rf_asReal(input) >= 0) || !std::isfinite(Rf_asReal(input))) {
+    Rf_error("'input' must be a budget in bytes or a star node cache.");
+  }
+  SelNormStarNodeCache *cache = new SelNormStarNodeCache();
+  cache->budget = static_cast<std::size_t>(Rf_asReal(input));
+  SEXP pointer = PROTECT(R_MakeExternalPtr(cache, tag, R_NilValue));
+  R_RegisterCFinalizerEx(pointer, star_node_cache_finalize, TRUE);
+  UNPROTECT(1);
+  return pointer;
+  ROBMA_NATIVE_END
+}
+
 // The test switch of the star path's early omission: TRUE (default) or FALSE;
 // NULL queries. Returns the previous value with the process's counts of
 // components left out early ("omitted") and of calls evaluated again without

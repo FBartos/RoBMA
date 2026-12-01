@@ -324,3 +324,12 @@ by the complete original inputs and numerical policy. Reuse raw rule quantities,
 not normalized or compressed curves under a changed denominator. Preserve the
 original coefficient arithmetic, raw masses and complete error ledger; a memory
 cap or stale key returns to the uncached computation without relaxing checks.
+The native controller's node cache (`SelNormStarNodeCache`, one per draw)
+follows the same rule for the double path: a mass-only star call keeps its
+contexts' scaled step normalizers, group products, node integrals and raw A,
+and a later call of the draw whose inputs equal them value for value
+(contexts, covariance, selection scales, weights, partition, inner rule,
+primitive policy and lane) reads them and forms its coefficients with its own
+denominators. Entries stop at 64 MiB per draw; a miss or a full cache
+recomputes, so results do not depend on the cache or the thread count, and
+the R controller, which has no cache, gives the same answers.

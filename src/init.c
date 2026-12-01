@@ -18,6 +18,7 @@ extern SEXP RoBMA_selnorm_star_lanes(SEXP cap);
 extern SEXP RoBMA_selnorm_star_requirements(SEXP features);
 extern SEXP RoBMA_selnorm_linear_plan(SEXP mean, SEXP coefficient, SEXP settings, SEXP early);
 extern SEXP RoBMA_selnorm_star_early(SEXP flag);
+extern SEXP RoBMA_selnorm_star_node_cache(SEXP input);
 extern SEXP RoBMA_selnorm_star_grid(SEXP z, SEXP weight, SEXP settings, SEXP coefficient, SEXP accum, SEXP lane);
 extern SEXP RoBMA_selnorm_star_normalizers(SEXP nodes, SEXP settings, SEXP omega, SEXP lower, SEXP upper, SEXP lane);
 extern SEXP RoBMA_selnorm_set_native_threads(SEXP threads);
@@ -448,6 +449,7 @@ static const R_CallMethodDef callMethods[] = {
     {"RoBMA_selnorm_star_requirements", (DL_FUNC) &RoBMA_selnorm_star_requirements, 1},
     {"RoBMA_selnorm_linear_plan", (DL_FUNC) &RoBMA_selnorm_linear_plan, 4},
     {"RoBMA_selnorm_star_early", (DL_FUNC) &RoBMA_selnorm_star_early, 1},
+    {"RoBMA_selnorm_star_node_cache", (DL_FUNC) &RoBMA_selnorm_star_node_cache, 1},
     {"RoBMA_selnorm_star_grid", (DL_FUNC) &RoBMA_selnorm_star_grid, 6},
     {"RoBMA_selnorm_star_normalizers", (DL_FUNC) &RoBMA_selnorm_star_normalizers, 6},
     {"RoBMA_selnorm_set_native_threads", (DL_FUNC) &RoBMA_selnorm_set_native_threads, 1},

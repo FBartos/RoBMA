@@ -869,6 +869,8 @@ class ZplotContextController {
   std::map<std::tuple<int, int, bool, double>, std::vector<double>> raw_rules_;
   std::map<std::tuple<int, int, int>, std::vector<bool>> selection_resolutions_;
   std::map<std::pair<int, int>, bool> sweeps_;
+  // Node work of mass-only star calls for later collecting calls (bounded).
+  SelNormStarNodeCache node_cache_;
 
   void setup();
   void uniform_density();
@@ -1122,6 +1124,7 @@ void ZplotContextController::star(const ContextTable &table, const double *log_D
   call.size = size;
   call.allowance = allowance;
   call.bounded_cdf = cdf_enabled_;
+  call.node_cache = &node_cache_;
   zplot_star_validate(call);
   // The R-owned raw-rule cache of the R controller: the same entries, keyed
   // and budgeted as there (object.size of the stored key/payload list).
@@ -1993,7 +1996,7 @@ void zplot_star_evaluate(const ZplotStarCall &call, int threads, ZplotStarResult
       call.z, call.size, call.allowance, result->density.data(), &mass, &error, &components,
       result->compact_log_normalizers.data(), call.bounded_cdf, result->cdf_factor_log_error.data(),
       &omitted_mass_error, threads, call.cached_rules, call.saved_rules, call.lean,
-      &result->lean_status, result->lean_rows.data());
+      &result->lean_status, result->lean_rows.data(), call.node_cache);
   } catch (const std::exception &exception) {
     message = exception.what();
   }

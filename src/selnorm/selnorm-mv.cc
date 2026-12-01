@@ -8635,7 +8635,7 @@ bool cpp_selnorm_context_star_projection(
   double *compact_log_normalizers,
   bool bounded_cdf, double *cdf_factor_log_errors, double *input_omitted_mass_error,
   int threads, const double *cached_rules, double *saved_rules,
-  bool lean_allowed, int *lean_status, int *lean_rows)
+  bool lean_allowed, int *lean_status, int *lean_rows, SelNormStarNodeCache *node_cache)
 {
   if (input_omitted_mass_error != nullptr) *input_omitted_mass_error = 0.0;
   std::vector<double> covariance(static_cast<std::size_t>(dimension) * dimension);
@@ -8683,7 +8683,7 @@ bool cpp_selnorm_context_star_projection(
     try {
       lean = star_lean_project(covariance, dimension, selection_se, envelope, omega, selection,
         means, contexts, log_normalizers, context_log_weights, nodes, log_weights, order, z, size,
-        allowance, threads, cached_rules, saved_rules, &staged);
+        allowance, threads, cached_rules, saved_rules, node_cache, &staged);
     } catch (...) {
       lean = star_lean_failed;
     }
