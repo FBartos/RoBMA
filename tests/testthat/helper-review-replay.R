@@ -200,6 +200,47 @@ review_random_mean_dependency_replay <- function(factor = FALSE, dependent = TRU
     replacement = .iwmde_replacement_spec(context, target$parameter, spec))
 }
 
+# An 'only_priors' object replayed with 'n' draws of its declared priors as
+# its posterior: inclusion indicators drawn from their probabilities, the
+# auxiliary gamma coordinates of the Dirichlet weights and the allocated SD
+# nodes the draws imply. One random stream, seeded once, supplies the priors,
+# the indicators and the gamma totals.
+review_prior_replay <- function(object, n = 200L, seed = 1L) {
+
+  setup  <- review_compile_object(object)
+  priors <- list()
+  for (compiled in setup[["compiled"]]) priors <- c(priors, compiled[["prior_list"]])
+  withr::local_seed(seed)
+  samples <- BayesTools:::.generate_prior_sample_matrix(priors, n)
+  added   <- unique(unlist(lapply(setup[["compiled"]], `[[`, "add_parameters")))
+  for (indicator in grep("_indicator$", added, value = TRUE)) {
+    probability <- samples[, sub("_indicator$", "_prob", indicator)]
+    samples <- cbind(samples, matrix(stats::rbinom(n, 1L, probability), ncol = 1L,
+      dimnames = list(NULL, indicator)))
+  }
+  # The weights w ~ Dirichlet(alpha) are their auxiliary gamma coordinates
+  # normalized: aux = w * G with the independent total G ~ Gamma(sum(alpha), 1).
+  for (name in names(priors)) {
+    prior <- priors[[name]]
+    if (!inherits(prior, "prior.simplex") || !identical(prior[["distribution"]], "dirichlet")) next
+    alpha     <- prior[["parameters"]][["alpha"]]
+    weights   <- paste0(name, "[", seq_along(alpha), "]")
+    auxiliary <- .iwmde_simplex_auxiliary_columns(name, length(alpha))
+    total     <- stats::rgamma(n, shape = sum(alpha), rate = 1)
+    samples   <- cbind(samples[, setdiff(colnames(samples), auxiliary), drop = FALSE],
+      matrix(samples[, weights] * total, ncol = length(alpha), dimnames = list(NULL, auxiliary)))
+  }
+  registry <- BayesTools::JAGS_deterministic_nodes(review_attach_replay(setup, samples)[["fit"]])
+  nodes    <- registry[["node"]][registry[["family"]] == "random_sd"]
+  if (length(nodes) > 0L) {
+    samples <- cbind(samples, BayesTools::JAGS_evaluate_deterministic(
+      review_attach_replay(setup, samples)[["fit"]], draws = samples, nodes = nodes
+    ))
+  }
+
+  review_attach_replay(setup, samples)
+}
+
 # The compiled formula designs of an 'only_priors' object.
 review_compile_object <- function(object) {
 

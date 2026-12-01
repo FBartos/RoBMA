@@ -1,0 +1,6 @@
+Method: stacking
+------
+               weight
+fit_brma_us    0.316 
+fit_brma_diag  0.000 
+fit_brma_multi 0.684 
