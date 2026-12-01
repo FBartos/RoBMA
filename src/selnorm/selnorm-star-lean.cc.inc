@@ -555,15 +555,19 @@ namespace star_avx512 {
 
 // grid_group of the given lane (selnorm_tail::star_lane()).
 int star_lean_grid_group(int lane, const double *z, const double *weight, int first, int last,
-    double sei, double center, double sd, const double *coefficient, double *accum, int *pending)
+    double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
+    double *scores)
 {
 #if SELNORM_TAIL_HAS_AVX2
-  if (lane == 2) return star_avx512::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending);
-  if (lane == 1) return star_avx2::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending);
+  if (lane == 2) return star_avx512::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
+    scores);
+  if (lane == 1) return star_avx2::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
+    scores);
 #else
   (void) lane;
 #endif
-  return star_scalar::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending);
+  return star_scalar::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
+    scores);
 }
 
 // One row: the linear plan and its double evaluation, or (planner refusal,
@@ -719,7 +723,7 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
     if (grid.sorted && group.double_safe && !group.constant) {
       int *pending = scratch.pending.data();
       const int count = star_lean_grid_group(lane, z, weight, first, last, row.sei, group.mean, row.sd,
-        group.coefficient.data(), accum, pending);
+        group.coefficient.data(), accum, pending, scratch.t.data());
       for (int index = 0; index < count; ++index) declined(group, pending[index]);
       continue;
     }
@@ -736,8 +740,9 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
       }
       if (group.double_safe) {
         int pending = 0;
+        double score = 0;
         if (star_lean_grid_group(lane, z, weight, point, point + 1, row.sei, group.mean, row.sd,
-            group.coefficient.data(), accum, &pending) == 0) continue;
+            group.coefficient.data(), accum, &pending, &score) == 0) continue;
       }
       declined(group, point);
     }

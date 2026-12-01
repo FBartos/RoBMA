@@ -8594,7 +8594,9 @@ namespace {
 int cpp_selnorm_star_grid_group(int lane, const double *z, const double *weight, int first, int last,
   double sei, double center, double sd, const double *coefficient, double *accum, int *pending)
 {
-  return star_lean_grid_group(lane, z, weight, first, last, sei, center, sd, coefficient, accum, pending);
+  std::vector<double> scores(static_cast<std::size_t>(last > first ? last - first : 0) + 1);
+  return star_lean_grid_group(lane, z, weight, first, last, sei, center, sd, coefficient, accum, pending,
+    scores.data());
 }
 
 

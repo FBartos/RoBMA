@@ -22,6 +22,14 @@ SELNORM_STAR_TARGET SELNORM_TAIL_INLINE Lane::Mask normal_or_zero(Lane::Value x)
       Lane::equal(x, Lane::zero())));
 }
 
+// Finite and normal (zero excluded).
+SELNORM_STAR_TARGET SELNORM_TAIL_INLINE Lane::Mask is_normal(Lane::Value x)
+{
+  const Lane::Value magnitude = Lane::absolute(x);
+  return Lane::both(Lane::less(magnitude, Lane::splat(std::numeric_limits<double>::infinity())),
+    Lane::greater_equal(magnitude, Lane::splat(std::numeric_limits<double>::min())));
+}
+
 // A moment group's polynomial points over [first, last) of the grid: t =
 // fma(z, sei, -center) / sd, the guarded double Horner of
 // selnorm_gaussian_moment_point (every product rounded on its own, every
@@ -32,37 +40,51 @@ SELNORM_STAR_TARGET SELNORM_TAIL_INLINE Lane::Mask normal_or_zero(Lane::Value x)
 // weighted point is listed in `pending`, in increasing order, for the scalar
 // evaluation (long-double Horner or the original components); the count is
 // returned. A short last pack reads and writes only its own points, so a
-// point's value never depends on where a pack starts.
+// point's value never depends on where a pack starts. The scores go through
+// `scores` (last - first values) in a loop of their own, which keeps the
+// scalar lane's fma call out of the Horner loop; a guard checks the common
+// case (a normal intermediate) first and the exact-zero exceptions only when
+// some lane needs them.
 SELNORM_STAR_TARGET int grid_group(const double *z, const double *weight, int first, int last,
-    double sei, double center, double sd, const double *coefficient, double *accum, int *pending)
+    double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
+    double *scores)
 {
   const Lane::Value zero = Lane::zero();
   const Lane::Value infinity = Lane::splat(std::numeric_limits<double>::infinity());
   const Lane::Value cut = Lane::splat(selnorm_tail::tail_cut);
   const Lane::Value scale = Lane::splat(sei), shift = Lane::splat(-center), divisor = Lane::splat(sd);
-  const Lane::Mask all = Lane::constant(true);
+  for (int start = first; start < last; start += Lane::width) {
+    const int lanes = last - start < Lane::width ? last - start : Lane::width;
+    Lane::store_partial(scores + (start - first), lanes,
+      Lane::divide(Lane::fused(Lane::load_partial(z + start, lanes, z[start]), scale, shift), divisor));
+  }
   int count = 0;
   for (int start = first; start < last; start += Lane::width) {
     const int lanes = last - start < Lane::width ? last - start : Lane::width;
     // Points without a positive grid weight are neither evaluated nor listed.
     const Lane::Mask weighted = Lane::greater(Lane::load_partial(weight + start, lanes, 0.0), zero);
     if (!Lane::any(weighted)) continue;
-    const Lane::Value location = Lane::load_partial(z + start, lanes, z[start]);
-    const Lane::Value t = Lane::divide(Lane::fused(location, scale, shift), divisor);
+    const Lane::Value t = Lane::load_partial(scores + (start - first), lanes, scores[start - first]);
     const Lane::Mask t_zero = Lane::equal(t, zero);
     Lane::Mask safe = Lane::both(weighted,
       Lane::both(normal_or_zero(t), Lane::less_equal(Lane::absolute(t), cut)));
     Lane::Value result = Lane::splat(coefficient[7]);
     for (int k = 6; k >= 0 && Lane::any(safe); --k) {
       const Lane::Value product = Lane::separate(Lane::multiply(result, t));
-      const Lane::Mask product_zero = Lane::equal(product, zero);
-      // A zero product only from a zero factor.
-      safe = Lane::both(safe, Lane::both(normal_or_zero(product), Lane::either(Lane::but_not(product_zero, all),
-        Lane::either(Lane::equal(result, zero), t_zero))));
-      result = Lane::add(product, Lane::splat(coefficient[k]));
-      // A zero sum only of two zeros.
-      safe = Lane::both(safe, Lane::both(normal_or_zero(result), Lane::either(
-        Lane::but_not(Lane::equal(result, zero), all), coefficient[k] == 0 ? product_zero : Lane::constant(false))));
+      // A normal product passes; otherwise only an exact zero of a zero factor.
+      Lane::Mask normal = is_normal(product);
+      if (Lane::any(Lane::but_not(normal, safe))) {
+        safe = Lane::both(safe, Lane::either(normal, Lane::both(Lane::equal(product, zero),
+          Lane::either(Lane::equal(result, zero), t_zero))));
+      }
+      const Lane::Value next = Lane::add(product, Lane::splat(coefficient[k]));
+      // A normal sum passes; otherwise only an exact zero of two zeros.
+      normal = is_normal(next);
+      if (Lane::any(Lane::but_not(normal, safe))) {
+        safe = Lane::both(safe, Lane::either(normal, coefficient[k] == 0 ?
+          Lane::both(Lane::equal(next, zero), Lane::equal(product, zero)) : Lane::constant(false)));
+      }
+      result = next;
     }
     if (Lane::any(safe)) {
       const Lane::Value value = Lane::separate(Lane::multiply(result, Lane::gaussian_ordinate(t)));
