@@ -280,6 +280,45 @@ test_that("random selectors of a nested gated allocation derive from its allocat
   expect_identical(grep(":$", printed, value = TRUE), "  w:")
 })
 
+test_that("allocation derivations name the root SD source as the random specification does", {
+
+  dat <- data.frame(yi = rep(0, 12), study = rep(1:4, each = 3), other = rep(1:3, 4),
+    x = rep(c(2, 4, 6), 4))
+  replay <- function(random) review_prior_replay(brma.mv(
+    yi = yi, V = diag(.04, 12), mods = ~ x, random = random, data = dat,
+    measure = "GEN", prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE
+  ))
+  root_line <- function(object, symbol) {
+    any(startsWith(capture.output(print_prior(object, "random")), paste0("    ", symbol, " ~ ")))
+  }
+
+  # the mean-variance allocation of one intercept-slope block: sigma_common
+  object <- replay(~ diag(1 + x | study))
+  expect_true(root_line(object, "sigma_common"))
+  printed <- capture.output(print_prior(object, "tau(x)"))
+  expect_identical(printed[[1L]], "tau(x) = sigma_common * sqrt(2 * w[2])")
+  expect_identical(grep(":$", printed, value = TRUE), c("  sigma_common:", "  w:"))
+  printed <- capture.output(print_prior(object, "tau2(intercept)"))
+  expect_identical(printed[[1L]], "tau2(intercept) = (sigma_common * sqrt(2 * w[1]))^2")
+  expect_identical(grep(":$", printed, value = TRUE), c("  sigma_common:", "  w:"))
+
+  # the total-variance allocation between two blocks: sigma_total
+  object <- replay(list(study = ~ 1 | study, other = ~ 1 | other))
+  expect_true(root_line(object, "sigma_total"))
+  printed <- capture.output(print_prior(object, "study: tau"))
+  expect_identical(printed[[1L]], "study: tau = sigma_total * sqrt(w[1])")
+  expect_identical(grep(":$", printed, value = TRUE), c("  sigma_total:", "  w:"))
+
+  # a nested chain follows its total-variance root
+  object <- replay(list(study = ~ diag(1 + x | study), other = ~ id(1 | other)))
+  expect_true(root_line(object, "sigma_total"))
+  printed <- capture.output(print_prior(object, "study: tau(x)"))
+  expect_identical(printed[[1L]], paste0("study: tau(x) = sigma_total * ",
+    "sqrt(w_heterogeneity[1]) * sqrt(2 * w_study_components[2])"))
+  expect_identical(grep(":$", printed, value = TRUE),
+    c("  sigma_total:", "  w_heterogeneity:", "  w_study_components:"))
+})
+
 test_that("random slopes show their declared scalar prior on both predictor scales", {
 
   skip_on_cran()

@@ -200,6 +200,33 @@ review_random_mean_dependency_replay <- function(factor = FALSE, dependent = TRU
     replacement = .iwmde_replacement_spec(context, target$parameter, spec))
 }
 
+# An 'only_priors' object replayed with 'n' draws of its declared priors as
+# its posterior: inclusion indicators drawn from their probabilities and the
+# allocated SD nodes the draws imply.
+review_prior_replay <- function(object, n = 200L, seed = 1L) {
+
+  setup  <- review_compile_object(object)
+  priors <- list()
+  for (compiled in setup[["compiled"]]) priors <- c(priors, compiled[["prior_list"]])
+  samples <- BayesTools:::.generate_prior_sample_matrix(priors, n, seed = seed)
+  added   <- unique(unlist(lapply(setup[["compiled"]], `[[`, "add_parameters")))
+  withr::local_seed(seed)
+  for (indicator in grep("_indicator$", added, value = TRUE)) {
+    probability <- samples[, sub("_indicator$", "_prob", indicator)]
+    samples <- cbind(samples, matrix(stats::rbinom(n, 1L, probability), ncol = 1L,
+      dimnames = list(NULL, indicator)))
+  }
+  registry <- BayesTools::JAGS_deterministic_nodes(review_attach_replay(setup, samples)[["fit"]])
+  nodes    <- registry[["node"]][registry[["family"]] == "random_sd"]
+  if (length(nodes) > 0L) {
+    samples <- cbind(samples, BayesTools::JAGS_evaluate_deterministic(
+      review_attach_replay(setup, samples)[["fit"]], draws = samples, nodes = nodes
+    ))
+  }
+
+  review_attach_replay(setup, samples)
+}
+
 # The compiled formula designs of an 'only_priors' object.
 review_compile_object <- function(object) {
 

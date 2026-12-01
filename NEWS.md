@@ -1,3 +1,7 @@
+## development version
+### Fixes
+- `print_prior()` of a random-effect SD in a mean-variance allocation names its scale `sigma_common`, as the random-effect specification does
+
 ## version 5.0.0
 ### Breaking changes
 - RoBMA requires JAGS 5.0.0 or later and fits models through the direct rjags backend in BayesTools. Thanks to [Martyn Plummer](https://github.com/FBartos/RoBMA/pull/80) for the original JAGS 5 C++ API patch and to [Matt Denwood](https://github.com/FBartos/RoBMA/pull/119) for the rjags compiler-flag and module-loading patch. Both contributions were incorporated into the JAGS 5 migration.

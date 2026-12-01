@@ -85,6 +85,7 @@
     attr(fit, "formula_design", exact = TRUE), spec, allocation
   )
   symbols  <- .brma_random_allocation_symbols(chain)
+  root     <- .brma_random_allocation_root_symbol(chain)
   product  <- function(factors) .brma_random_allocation_terms(factors, symbols)
   square   <- function(expression) paste0("(", expression, ")^2")
 
@@ -137,7 +138,7 @@
   } else if (quantity %in% c("sd", "var") && !is.null(allocation) &&
              !is.null(factors)) {
     # the SD (variance) of a component of a variance allocation
-    expression <- paste(c("sigma_total", product(factors)), collapse = " * ")
+    expression <- paste(c(root, product(factors)), collapse = " * ")
     if (identical(quantity, "var")) {
       expression <- square(expression)
     }
@@ -148,7 +149,7 @@
     # parents and the share of its active components
     gated <- length(allocation[["inclusion"]]) > 0L
     expression <- paste(c(
-      "sigma_total",
+      root,
       product(allocation[["parent_factors"]]),
       if (gated) {
         paste0(
@@ -215,7 +216,7 @@
     }
   }
   if (sd_source && length(chain) > 0L) {
-    add_source("sigma_total", chain[[1L]][["source"]][["name"]])
+    add_source(root, chain[[1L]][["source"]][["name"]])
   }
   for (allocation_i in chain) {
     weight_name <- allocation_i[["weight_name"]]
@@ -296,6 +297,18 @@
   }
 
   return(chain)
+}
+
+
+# The symbol of the SD source of the root allocation of a chain, as
+# print_prior(object, "random") names it: 'sigma_common' for a mean-variance
+# root and 'sigma_total' otherwise.
+.brma_random_allocation_root_symbol <- function(chain) {
+
+  mean_variance <- length(chain) > 0L &&
+    identical(chain[[1L]][["scale"]], "mean_variance")
+
+  if (mean_variance) "sigma_common" else "sigma_total"
 }
 
 
