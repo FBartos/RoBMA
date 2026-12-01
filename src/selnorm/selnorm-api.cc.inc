@@ -1792,7 +1792,7 @@ bool cpp_selnorm_star_normalizer_row(double sd, double sei, const double *omega,
   if (data.bounded_cdf && data.n_bins == 2 && std::isfinite(data.z_lower[0]) && std::isfinite(omega[1])) {
     const bool bounded = omega[0] >= std::numeric_limits<double>::min() &&
       omega[1] >= std::numeric_limits<double>::min() && std::isfinite(omega[0]) && std::isfinite(omega[1]);
-    row->route = 1;
+    row->route = SelNormStarRoute::bounded;
     row->bounded = bounded;
     row->cutoff = data.z_lower[0];
     row->last = bounded ? std::min(omega[0], omega[1]) : omega[1];
@@ -1801,11 +1801,10 @@ bool cpp_selnorm_star_normalizer_row(double sd, double sei, const double *omega,
     row->absolute_last = std::abs(row->last);
     // The original direct/log routing at the strict normal-minimum floor.
     row->bounded_tail = bounded && row->last > std::numeric_limits<double>::min();
-    row->vector = bounded && lane > 0;
     return true;
   }
   // A telescoped batch the batch form always declines goes to the per-node form.
-  row->route = 3;
+  row->route = SelNormStarRoute::per_node;
   row->fused_step = star_normalizer_step_fused();
   row->last = omega[data.n_bins - 1];
   if (!std::isfinite(row->last)) return true;
@@ -1823,7 +1822,7 @@ bool cpp_selnorm_star_normalizer_row(double sd, double sei, const double *omega,
     ++boundaries;
   }
   row->boundaries = boundaries;
-  row->route = 2;
+  row->route = SelNormStarRoute::telescoped;
   return true;
 }
 
@@ -1876,10 +1875,11 @@ bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const dou
   double *location, double *scaled, double *product, SelNormStarNormalizerTrace *trace)
 {
   unsigned *executed = trace != nullptr ? &trace->lanes : nullptr;
-  if (row.route == 1) {
+  if (row.route == SelNormStarRoute::bounded) {
     // Vector packs until one has a non-finite location or score; the scalar
     // body from there, with the scalar form for each node it leaves.
-    int lane = row.vector ? row.lane : 0;
+    // Vector packs need bounded weights (the table); the scalar body serves the rest.
+    int lane = row.bounded ? row.lane : 0;
     std::size_t at = 0;
     while (at < count) {
       bool failed = false;
@@ -1909,9 +1909,9 @@ bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const dou
     }
     return true;
   }
-  if (row.route != 2 && row.route != 3) return false;
+  if (row.route != SelNormStarRoute::telescoped && row.route != SelNormStarRoute::per_node) return false;
   int state = 0;
-  if (row.route == 2) {
+  if (row.route == SelNormStarRoute::telescoped) {
 #if SELNORM_TAIL_HAS_AVX2
     if (row.lane == 2) {
       state = star_normalizer_avx512::telescoped_batch(row, nodes, base, loading, fused, count, inverse_scale,

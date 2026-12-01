@@ -227,10 +227,16 @@ bool cpp_selnorm_step_normalizer_product(
 // contracts the telescoped batch's normalizer sum (star_normalizer_step_fused);
 // `lane` is selnorm_tail::star_lane(). A `trace`, when given, records what the
 // batch did (for the tests).
+enum class SelNormStarRoute {
+  none,        // no batch of the row has a direct value
+  bounded,     // the bounded two-bin table (vector packs need `bounded` weights)
+  telescoped,  // the telescoped batch, a failing batch moving to the per-node form
+  per_node     // the per-node telescoped form for every batch
+};
 struct SelNormStarNormalizerRow {
-  int route = 0;  // 0 none, 1 bounded two-bin, 2 telescoped batch, 3 per-node form
+  SelNormStarRoute route = SelNormStarRoute::none;
   int lane = 0;
-  bool vector = false, bounded = false, bounded_tail = false, fused_step = false;
+  bool bounded = false, bounded_tail = false, fused_step = false;
   int effect_sign = 1, boundaries = 0;
   double sd = 0, sei = 0, cutoff = 0, last = 0, difference = 0, direction = 1, absolute_last = 0;
   double inverse_sd = 0;
