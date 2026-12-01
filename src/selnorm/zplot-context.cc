@@ -808,6 +808,7 @@ class ZplotContextController {
 
  private:
   enum Stage { stage_setup, stage_resolve, stage_ladder, stage_done };
+  bool advance();
 
   // Inputs
   const ZplotProjectionSetup &s_;
@@ -1460,6 +1461,16 @@ std::vector<int> priority_order(const double (&priority)[7])
 }
 
 bool ZplotContextController::step()
+{
+  const bool finished = advance();
+  // The node cache lives for one step: a parallel round keeps its finished
+  // and suspended controllers until the round ends, so only the draws being
+  // stepped (at most one per thread) hold a cache.
+  node_cache_ = SelNormStarNodeCache();
+  return finished;
+}
+
+bool ZplotContextController::advance()
 {
   try {
     if (stage_ == stage_setup) {
