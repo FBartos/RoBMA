@@ -480,11 +480,13 @@ static inline bool multiply_step_normalizer(SelNormScaledProduct &product, doubl
 // scaled cutoffs hoist out of the loop and every tail is evaluated through the
 // batched kernel. Returns false without a usable result whenever the row's
 // geometry or any normalizer falls outside the direct form, and the caller's
-// unchanged log-scale evaluator takes over.
+// unchanged log-scale evaluator takes over. `scalar_tail` evaluates the tails
+// in the scalar lane (the tests of the star path's telescoped batch).
 template <class Product>
 bool step_normalizer_batch_telescoping(
   const double *mean, std::size_t count, double sd, double sei,
-  const double *omega, const SelNormKernelData &data, Product *product)
+  const double *omega, const SelNormKernelData &data, Product *product,
+  bool scalar_tail = false)
 {
   if (!data.trusted_step_partition || !data.telescope_probabilities ||
       data.n_bins < 1) {
@@ -524,7 +526,7 @@ bool step_normalizer_batch_telescoping(
     }
     for (int bin = 0; bin < boundaries; ++bin) {
       selnorm_tail::upper_tail_affine(mean + start, size, offset[bin],
-                                      inverse_sd, tail);
+                                      inverse_sd, tail, scalar_tail);
       for (std::size_t index = 0; index < size; ++index) {
         const double contribution = difference[bin] * tail[index];
         normalizer[index] += contribution;
@@ -630,6 +632,18 @@ bool cpp_selnorm_step_normalizer_product(
   return step_normalizer_product(mean, count, sd, sei, omega, data, product);
 }
 #endif
+
+bool cpp_selnorm_step_normalizer_batch(const double *mean, std::size_t count, double sd, double sei,
+  const double *omega, const SelNormKernelData &data, bool scalar_tail, double *normalizer)
+{
+  // A product of one takes each normalizer exactly.
+  std::vector<long double> product(count, 1.0L);
+  if (!step_normalizer_batch_telescoping(mean, count, sd, sei, omega, data, product.data(), scalar_tail)) {
+    return false;
+  }
+  for (std::size_t i = 0; i < count; ++i) normalizer[i] = static_cast<double>(product[i]);
+  return true;
+}
 
 void SelNormDoubleProducts::build(
   const double *residual_sd, const double *selection_se, int rows,
@@ -1704,6 +1718,34 @@ static inline bool cdf_table_value_separate(double score, double *output)
   return true;
 }
 
+// One changed boundary of the telescoped batch in the scalar lane's form,
+// which is step_normalizer_batch_telescoping's expression (a product used by
+// the normalizer sum and, through its absolute value, by the magnitude); kept
+// out of line so that the probe below evaluates it as compiled code.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+double star_normalizer_step_probe(double step, double tail, double normalizer, double *magnitude)
+{
+  selnorm_star_lanes::Scalar::telescope(step, tail, normalizer, *magnitude, false);
+  return normalizer;
+}
+
+// Whether this build contracts that normalizer sum into a fused multiply-add.
+// The operands pass through volatile objects, so the compiler cannot evaluate
+// the call itself: (1 + 2^-30)^2 = 1 + 2^-29 + 2^-60 rounds to 1 + 2^-29, so
+// the separately rounded sum is 0 and the fused one 2^-60. The first call
+// decides, once and thread-safely (a function-local static).
+bool star_normalizer_step_fused()
+{
+  static const bool fused = [] {
+    volatile double step = 1.0 + 0x1p-30, tail = 1.0 + 0x1p-30, normalizer = -(1.0 + 0x1p-29);
+    double magnitude = 0.0;
+    return star_normalizer_step_probe(step, tail, normalizer, &magnitude) != 0.0;
+  }();
+  return fused;
+}
+
 // The shared bodies, once per lane.
 namespace star_normalizer_scalar {
 #define SELNORM_STAR_LANE selnorm_star_lanes::Scalar
@@ -1764,6 +1806,7 @@ bool cpp_selnorm_star_normalizer_row(double sd, double sei, const double *omega,
   }
   // A telescoped batch the batch form always declines goes to the per-node form.
   row->route = 3;
+  row->fused_step = star_normalizer_step_fused();
   row->last = omega[data.n_bins - 1];
   if (!std::isfinite(row->last)) return true;
   row->inverse_sd = data.effect_sign / sd;
@@ -1830,7 +1873,7 @@ static bool star_per_node(const SelNormStarNormalizerRow &row, const double *loc
 
 bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const double *nodes,
   double base, double loading, bool fused, std::size_t count, double inverse_scale,
-  double *location, double *scaled, double *product)
+  double *location, double *scaled, double *product, SelNormStarNormalizerTrace *trace)
 {
   if (row.route == 1) {
     // Vector packs until one has a non-finite location or score; the scalar
@@ -1882,6 +1925,7 @@ bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const dou
         location, scaled);
     }
     if (state < 0) return false;
+    if (trace != nullptr) trace->telescoped = state;
   } else if (nodes != nullptr) {
     for (std::size_t i = 0; i < count; ++i) location[i] = base + loading * (nodes[i] + 0.0);
   }

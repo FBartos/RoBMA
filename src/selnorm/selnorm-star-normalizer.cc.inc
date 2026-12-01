@@ -112,11 +112,11 @@ SELNORM_STAR_TARGET std::size_t bounded_batch(const SelNormStarNormalizerRow &ro
 
 // The telescoped batch normalizers (step_normalizer_batch_telescoping): the
 // last weight plus each changed boundary's weight difference times its upper
-// tail, the separately rounded contributions and their magnitudes, and the
-// batch checks. Returns 1 when every value passes, 0 when some value fails
-// (the caller then moves this batch to the per-node form) and -1 for a
-// non-finite location (the call has no direct value). Values and locations
-// are written either way.
+// tail, rounded as that routine's expression is in this build (Lane::telescope
+// with row.fused_step), the contributions' magnitudes, and the batch checks.
+// Returns 1 when every value passes, 0 when some value fails (the caller then
+// moves this batch to the per-node form) and -1 for a non-finite location (the
+// call has no direct value). Values and locations are written either way.
 SELNORM_STAR_TARGET int telescoped_batch(const SelNormStarNormalizerRow &row, const double *nodes,
     double base, double loading, bool fused, std::size_t count, double inverse_scale, double *location,
     double *scaled)
@@ -134,10 +134,8 @@ SELNORM_STAR_TARGET int telescoped_batch(const SelNormStarNormalizerRow &row, co
     Lane::Value normalizer = last, magnitude = absolute_last;
     for (int boundary = 0; boundary < row.boundaries; ++boundary) {
       const Lane::Value score = Lane::fused(mean, slope, Lane::splat(row.offset[boundary]));
-      const Lane::Value contribution = Lane::separate(Lane::multiply(Lane::splat(row.step[boundary]),
-        Lane::upper_tail(score)));
-      normalizer = Lane::add(normalizer, contribution);
-      magnitude = Lane::add(magnitude, Lane::absolute(contribution));
+      Lane::telescope(Lane::splat(row.step[boundary]), Lane::upper_tail(score), normalizer, magnitude,
+        row.fused_step);
     }
     const Lane::Mask valid = Lane::both(Lane::finite(normalizer), Lane::both(Lane::greater(normalizer, smallest),
       Lane::greater(normalizer, Lane::multiply(ratio, magnitude))));

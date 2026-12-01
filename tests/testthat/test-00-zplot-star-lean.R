@@ -738,6 +738,61 @@ test_that("the row normalizer kernel gives the original batch values in every la
 })
 
 
+test_that("the telescoped batch rounds and decides as the original batch routine in every lane", {
+
+  # A build that contracts the original routine's normalizer sum into a fused
+  # multiply-add (clang with -ffp-contract=fast and FMA) must fuse the star
+  # lanes' sum alike, or a batch at the 1e-8 magnitude check can flip between
+  # accepted and moved to the per-node form. Per lane, the star kernel gives the
+  # values and the decision of step_normalizer_batch_telescoping in this build.
+  lanes <- .star_lean_lanes()
+  supported <- c(0L, if (isTRUE(attr(lanes, "avx2"))) 1L, if (isTRUE(attr(lanes, "avx512"))) 2L)
+  run <- function(nodes, omega, lower, lane, loading = 1) {
+    .Call("RoBMA_selnorm_star_normalizers", as.double(nodes), c(0, loading, 1, 1, 1, 0), as.double(omega),
+      as.double(lower), as.double(c(Inf, lower[-length(lower)])), as.integer(lane), PACKAGE = "RoBMA")
+  }
+  # A retried batch takes the per-node form, as the original routine does when
+  # its own batch declines (its tails are the CPU's vector lane, so lane 0 of a
+  # vector CPU can differ there).
+  same_as_batch <- function(result, lane) {
+    expect_false(is.na(result$accepted))
+    expect_identical(!is.null(result$batch), result$accepted)
+    if (isTRUE(result$accepted)) {
+      expect_identical(result$star, result$batch)
+    } else if (lane > 0L) {
+      expect_identical(result$star, result$original)
+    }
+  }
+  two <- c(0, -Inf)
+  four <- c(2.326348, 1.959964, 1.644854, -Inf)
+  decisions <- logical()
+  for (lane in supported) {
+    # The reviewer's fixtures: eight locations 5.75, cutoff 0, sd = sei = 1.
+    for (weight in c(0x1.0af0168000000p-26, 0x1.0af016a000000p-26)) {
+      result <- run(rep(5.75, 8L), c(weight, 1), two, lane)
+      same_as_batch(result, lane)
+      decisions <- c(decisions, result$accepted)
+    }
+    # Weights across the check's boundary (a rounding of the sum moves it by
+    # about 2^-53), full and short packs.
+    for (step in -40:40) {
+      weight <- 0x1.0af0168000000p-26 + step * 2^-58
+      same_as_batch(run(rep(5.75, 8L), c(weight, 1), two, lane), lane)
+      same_as_batch(run(seq(5.74, 5.76, length.out = 11L), c(weight, 1), two, lane), lane)
+    }
+    # Ordinary batches of two and four bins.
+    for (loading in c(.3, 1, 3)) {
+      same_as_batch(run(seq(-3, 3, length.out = 37L), c(1, .4), two, lane, loading), lane)
+      same_as_batch(run(seq(-3, 3, length.out = 37L), c(1, .7, .5, .3), four, lane, loading), lane)
+    }
+  }
+  # Without contraction the first fixture fails the check; a fused sum passes it.
+  fused <- run(5.75, c(1, 1), two, 0L)$fused_step
+  expect_identical(decisions[seq(1L, length(decisions), by = 2L)], rep(fused, length(supported)))
+  expect_identical(decisions[seq(2L, length(decisions), by = 2L)], rep(TRUE, length(supported)))
+})
+
+
 test_that("the node cache gives a collecting call exactly the node work of a mass-only call", {
 
   previous <- .star_lean_lanes()

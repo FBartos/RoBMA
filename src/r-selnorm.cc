@@ -256,12 +256,17 @@ extern "C" SEXP RoBMA_selnorm_star_grid(SEXP z, SEXP weight, SEXP settings, SEXP
 }
 
 // The star path's step normalizers of one batch in a given lane, for the
-// tests: list(location, star, original) with the child locations base +
-// loading * (nodes + 0.0), the star row kernel's values (NULL without a direct
-// value) and the original batch routine's values at those locations (NULL
-// likewise). `settings` holds base, loading, sd, sei, the effect sign and the
-// bounded-CDF flag; `lane` is 2 (AVX-512), 1 (AVX2) or 0 (scalar) and must be
-// supported by this CPU.
+// tests: list(location, star, original, accepted, batch, fused_step) with the
+// child locations base + loading * (nodes + 0.0), the star row kernel's values
+// (NULL without a direct value), the original routine's values at those
+// locations (NULL likewise), whether the star kernel's telescoped batch form
+// accepted the batch (NA on another route), the values of the original
+// telescoped batch routine (step_normalizer_batch_telescoping) on the same
+// batch with its tails in the scalar lane for lane 0 and in the CPU's vector
+// lane otherwise (NULL when it declines the batch), and whether this build
+// contracts the telescoped normalizer sum. `settings` holds base, loading, sd,
+// sei, the effect sign and the bounded-CDF flag; `lane` is 2 (AVX-512), 1
+// (AVX2) or 0 (scalar) and must be supported by this CPU.
 extern "C" SEXP RoBMA_selnorm_star_normalizers(SEXP nodes, SEXP settings, SEXP omega, SEXP lower,
                                                SEXP upper, SEXP lane)
 {
@@ -290,12 +295,16 @@ extern "C" SEXP RoBMA_selnorm_star_normalizers(SEXP nodes, SEXP settings, SEXP o
   std::vector<double> location(count), scaled(count);
   SelNormStarNormalizerRow row;
   cpp_selnorm_star_normalizer_row(setting[2], setting[3], REAL(omega), selection, chosen, &row);
+  SelNormStarNormalizerTrace trace;
   const bool star = cpp_selnorm_star_normalizers(row, REAL(nodes), setting[0], setting[1],
-    star_lean_location_fused_probe(), count, 1.0, location.data(), scaled.data(), nullptr);
+    star_lean_location_fused_probe(), count, 1.0, location.data(), scaled.data(), nullptr, &trace);
   std::vector<long double> product(count, 1.0L);
   const bool original = cpp_selnorm_step_normalizer_product(location.data(), count, setting[2], setting[3],
     REAL(omega), selection, product.data());
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
+  std::vector<double> batch(count);
+  const bool batched = cpp_selnorm_step_normalizer_batch(location.data(), count, setting[2], setting[3],
+    REAL(omega), selection, chosen == 0, batch.data());
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 6));
   SEXP where = PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(count)));
   std::copy(location.begin(), location.end(), REAL(where));
   SET_VECTOR_ELT(out, 0, where);
@@ -311,10 +320,21 @@ extern "C" SEXP RoBMA_selnorm_star_normalizers(SEXP nodes, SEXP settings, SEXP o
     SET_VECTOR_ELT(out, 2, values);
     UNPROTECT(1);
   }
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 3));
+  SET_VECTOR_ELT(out, 3, Rf_ScalarLogical(trace.telescoped < 0 ? NA_LOGICAL : trace.telescoped));
+  if (batched) {
+    SEXP values = PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(count)));
+    std::copy(batch.begin(), batch.end(), REAL(values));
+    SET_VECTOR_ELT(out, 4, values);
+    UNPROTECT(1);
+  }
+  SET_VECTOR_ELT(out, 5, Rf_ScalarLogical(star_normalizer_step_fused()));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 6));
   SET_STRING_ELT(names, 0, Rf_mkChar("location"));
   SET_STRING_ELT(names, 1, Rf_mkChar("star"));
   SET_STRING_ELT(names, 2, Rf_mkChar("original"));
+  SET_STRING_ELT(names, 3, Rf_mkChar("accepted"));
+  SET_STRING_ELT(names, 4, Rf_mkChar("batch"));
+  SET_STRING_ELT(names, 5, Rf_mkChar("fused_step"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(3);
   return out;

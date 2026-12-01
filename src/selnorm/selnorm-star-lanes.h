@@ -92,6 +92,17 @@ struct Scalar {
   static SELNORM_TAIL_INLINE Value location(Value base, Value loading, Value node, bool) {
     return base + loading * (node + 0.0);
   }
+  // One changed boundary of a telescoped batch in the expression form of
+  // step_normalizer_batch_telescoping: the contribution step * tail added to
+  // the normalizer and its magnitude to the magnitude. A build that contracts
+  // the product into the normalizer sum does so here as there, and the
+  // magnitude keeps the rounded product (star_normalizer_step_fused() reports
+  // which form this build uses).
+  static SELNORM_TAIL_INLINE void telescope(Value step, Value tail, Value &normalizer, Value &magnitude, bool) {
+    const Value contribution = step * tail;
+    normalizer += contribution;
+    magnitude += std::fabs(contribution);
+  }
   // The CDF table coefficients of cell `index`, by degree.
   static SELNORM_TAIL_INLINE void table(Value index, Value *coefficient) {
     const double *row = selnorm_cdf_table::coefficient[static_cast<int>(index)];
@@ -224,6 +235,16 @@ struct Avx2 {
     const __m256d shifted = _mm256_add_pd(node, _mm256_setzero_pd());
     if (fused_location) return _mm256_fmadd_pd(loading, shifted, base);
     return _mm256_add_pd(base, separate(_mm256_mul_pd(loading, shifted)));
+  }
+  // The scalar lane's telescoped boundary in the form this build gives it:
+  // the normalizer sum fused with the exact product when the build contracts
+  // it, else the rounded product added; the magnitude always adds the rounded
+  // product's absolute value.
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX2_TARGET void telescope(Value step, Value tail, Value &normalizer,
+      Value &magnitude, bool fused_step) {
+    const __m256d contribution = separate(_mm256_mul_pd(step, tail));
+    normalizer = fused_step ? _mm256_fmadd_pd(step, tail, normalizer) : _mm256_add_pd(normalizer, contribution);
+    magnitude = _mm256_add_pd(magnitude, absolute(contribution));
   }
   // The CDF table coefficients of each lane's cell, by degree: each cell's six
   // coefficients are loaded as one row and transposed (no gathers).
@@ -360,6 +381,12 @@ struct Avx512 {
     const __m512d shifted = _mm512_add_pd(node, _mm512_setzero_pd());
     if (fused_location) return _mm512_fmadd_pd(loading, shifted, base);
     return _mm512_add_pd(base, separate(_mm512_mul_pd(loading, shifted)));
+  }
+  static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET void telescope(Value step, Value tail, Value &normalizer,
+      Value &magnitude, bool fused_step) {
+    const __m512d contribution = separate(_mm512_mul_pd(step, tail));
+    normalizer = fused_step ? _mm512_fmadd_pd(step, tail, normalizer) : _mm512_add_pd(normalizer, contribution);
+    magnitude = _mm512_add_pd(magnitude, absolute(contribution));
   }
   // As in the AVX2 lane, for each half of the eight cells.
   static SELNORM_TAIL_INLINE SELNORM_STAR_AVX512_TARGET void table(Value index, Value *coefficient) {

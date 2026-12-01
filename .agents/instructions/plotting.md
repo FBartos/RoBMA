@@ -284,10 +284,17 @@ omitted-coefficient bound, double offsets (32 instead of 24 epsilons per
 component), ordinates and their products, the double point sums, and one
 smallest normal double per retained component at a point for terms that
 underflow before the grid weight. Double rounding of the returned raw
-log-normalizers (order k u) is outside the ledger on both paths. The step
-normalizers are the same quantities, not the same bits, in a contracting
-build: the original path's `last + difference * probability` may fuse there
-while the star lanes round the product separately (measured at most 6e-14 of
+log-normalizers (order k u) is outside the ledger on both paths. In a
+contracting build the telescoped batch rounds as the original batch routine
+does: the scalar lane writes its expression (`contribution = difference *
+tail`, added to the normalizer and, as an absolute value, to the magnitude),
+an out-of-line probe of that expression (`star_normalizer_step_fused()`)
+tells whether the build fuses the normalizer sum, and the vector lanes then
+fuse it explicitly or round the product first, the magnitude always adding
+the rounded product, so values and accept/retry decisions match lane by lane.
+The bounded two-bin normalizers are the same quantities, not the same bits,
+there: the original path's `last + difference * probability` may fuse while
+every star lane rounds the product separately (measured at most 6e-14 of
 peak, 5% of the reported error). The star kernels (normalizer batches, grid
 groups, coefficient emission, planner moment runs) each have one arithmetic
 body (`selnorm-star-normalizer.cc.inc`, `selnorm-star-kernel.cc.inc`,
