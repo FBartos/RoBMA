@@ -624,12 +624,15 @@ test_that("the lane cap changes only the star kernels", {
   on.exit(.star_lean_lanes(previous), add = TRUE)
   # The older tail helper behind the likelihood's step normalizers
   # (SelNormDoubleProducts), on central scores where its scalar and vector
-  # lanes round differently, keeps the CPU's lane at every cap.
+  # lanes round differently (unless the build fuses the scalar lane's Horner
+  # steps too), keeps the CPU's lane at every cap.
   x <- seq(-.65, .65, length.out = 25001L)
   tail <- function(scalar = FALSE) .Call("RoBMA_selnorm_normal_upper_tail", x, scalar, PACKAGE = "RoBMA")
   .star_lean_lanes(0L)
   automatic <- tail()
-  if (isTRUE(attr(previous, "avx2"))) expect_false(identical(tail(scalar = TRUE), automatic))
+  if (isTRUE(attr(previous, "avx2")) && !.test_fused_multiply_add()) {
+    expect_false(identical(tail(scalar = TRUE), automatic))
+  }
   for (cap in 1:2) {
     .star_lean_lanes(cap)
     expect_identical(tail(), automatic)
