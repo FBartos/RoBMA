@@ -444,6 +444,25 @@
   )
 }
 
+# The constant c of an original-scale random-effect SD (variance) that is c
+# times the fitted SD (c^2 times the fitted variance), as its catalog key
+# declares it: the finite positive 'source_scale' of a composite SD or
+# variance of a block with a scaled predictor ('random_sd'/'random_var'),
+# allocation-derived or gate-only. NA for other quantities, including the
+# composite quantities of fits whose stored key predates this declaration.
+.brma_random_parameter_rescaled_scale <- function(spec) {
+
+  scale    <- spec[["source_scale"]]
+  rescaled <- identical(spec[["source_type"]], "composite") &&
+    (identical(spec[["quantity"]], "sd") &&
+       identical(spec[["source_transform"]], "random_sd") ||
+     identical(spec[["quantity"]], "var") &&
+       identical(spec[["source_transform"]], "random_var")) &&
+    is.numeric(scale) && length(scale) == 1L && is.finite(scale) && scale > 0
+
+  if (rescaled) scale else NA_real_
+}
+
 .brma_random_parameter_design_term <- function(formula_design, spec) {
 
   if (!is.list(formula_design)) {
@@ -664,7 +683,7 @@
 .brma_random_parameter_select <- function(
     object, parameter, standardized_coefficients = FALSE,
     chains = FALSE, prior = FALSE, n_prior_samples = 10000L,
-    seed = NULL) {
+    seed = NULL, draws = TRUE) {
 
   entry <- .brma_parameter_select_entry(
     object    = object,
@@ -676,6 +695,33 @@
   entry[["selection"]] <- .brma_random_parameter_scale_selection(
     object, entry[["selection"]], standardized_coefficients
   )
+  # Without draws ('draws = FALSE'), the spec of the quantity comes from its
+  # resolved catalog entry alone, as the draws would carry it.
+  if (!draws) {
+    spec <- as.list(.brma_random_parameter_specs(
+      entry[["selection"]][["quantities"]]
+    )[1L, , drop = FALSE])
+    if (!identical(spec[["parameter"]], entry[["parameter"]])) {
+      stop(
+        "Random-effect quantity '", entry[["parameter"]],
+        "' is no longer available in the fitted draws.",
+        call. = FALSE
+      )
+    }
+    spec[["display_transform"]] <- BayesTools::parameter_transform(
+      object[["fit"]], entry[["selection"]]
+    )
+    design <- .brma_random_parameter_design_spec(object, spec)
+    return(list(
+      entry                     = entry,
+      spec                      = design[["spec"]],
+      samples                   = NULL,
+      prior                     = NULL,
+      allocation_definition     = design[["allocation_definition"]],
+      raw_samples               = NULL,
+      standardized_coefficients = standardized_coefficients
+    ))
+  }
   bundle <- .brma_random_parameter_bundle(
     object                    = object,
     standardized_coefficients = standardized_coefficients,
@@ -769,9 +815,46 @@
                                                   operation = "densities",
                                                   standardized_coefficients = FALSE) {
 
+  # A target is built from the quantity's resolved catalog entry and design;
+  # it reads no draws of the quantity.
   selected  <- .brma_random_parameter_select(
-    object, parameter, standardized_coefficients = standardized_coefficients
+    object, parameter, standardized_coefficients = standardized_coefficients,
+    draws = FALSE
   )
+  # An original-scale SD that its catalog key declares c times the fitted SD
+  # is the fitted SD in other units: the target of the fitted-scale quantity
+  # (its selection, covariance-update plan and gate selection) with the
+  # display transform y = c * x. Its density at y is the fitted density at
+  # y / c divided by c; atoms at zero stay at zero.
+  rescale <- .brma_random_parameter_rescaled_scale(selected[["spec"]])
+  if (!standardized_coefficients && identical(selected[["spec"]][["quantity"]], "sd") &&
+      !is.na(rescale)) {
+    target <- .brma_random_parameter_density_target(
+      object, parameter,
+      operation                 = operation,
+      standardized_coefficients = TRUE
+    )
+    if (!is.null(target[["parameter"]]) && rescale != 1) {
+      transform <- target[["display_transform"]]
+      if (!is.null(transform) && !identical(transform[["type"]], "identity")) {
+        stop(
+          "Internal error: the fitted-scale density target of random-effect ",
+          "quantity '", selected[["spec"]][["label"]], "' already has a display transform.",
+          call. = FALSE
+        )
+      }
+      target[["display_transform"]] <- list(type = "affine", offset = 0, scale = rescale)
+      # The fitted-scale prior law classifies the point ordinates of the
+      # evaluated SD, as the fitted-scale posterior supplies it there.
+      if (is.null(target[["parameter_spec"]][["prior_density"]])) {
+        target[["parameter_spec"]][["prior_density"]] <- BayesTools::parameter_prior_density(
+          object[["fit"]],
+          .brma_random_parameter_scale_selection(object, selected[["entry"]][["selection"]], TRUE)
+        )
+      }
+    }
+    return(target)
+  }
   covariance_update <- BayesTools::random_effects_marginal_update_plan(
     object[["fit"]],
     selected[["entry"]][["selection"]]

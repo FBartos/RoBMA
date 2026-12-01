@@ -4,6 +4,12 @@
 
 ### Fixes
 - `zplot()` no longer fails for some multivariate selection models with wide weight priors or extreme cutpoints
+- `print_prior()` names the scale of a mean-variance allocation `sigma_common` in the priors of single random-effect quantities
+- `print_prior()` prints the derivation of the common SD of a nested allocation and of gate-only SDs
+- original-scale priors of allocated random-effect SDs and variances that rescale their fitted SD in `print_prior()`, `plot_prior()`, `plot(prior = TRUE)` and point hypotheses (refit saved models)
+- qCMDE/IWMDE densities of these original-scale SDs
+- qCMDE/IWMDE densities and point hypotheses in nested allocations of two random-effect blocks
+- rejected qCMDE/IWMDE density plots report their diagnostics in the displayed units
 
 ## version 5.0.0
 ### Breaking changes

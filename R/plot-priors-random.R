@@ -71,12 +71,26 @@
   label      <- spec[["label"]]
   quantity   <- spec[["quantity"]]
 
+  # An original-scale SD (variance) that is c times the fitted SD (c^2 times
+  # the fitted variance), as its catalog key declares it, is written as c
+  # times the fitted derivation; scale 1 changes nothing.
+  rescale  <- .brma_random_parameter_rescaled_scale(spec)
+  rescaled <- isTRUE(rescale != 1)
+
   allocation <- provenance[["allocation_definition"]]
   factors    <- NULL
-  if (is.null(allocation) && isTRUE(spec[["allocation_derived"]])) {
-    term <- provenance[["term"]]
-    if (!is.null(term) && .marginalized_random_effect_has_allocation(term)) {
-      allocation <- term[["sd_binding"]][["allocations"]][[1L]]
+  # The allocation factors of an allocation-derived SD, and of an SD of a
+  # gate-only allocation (the scale prior times its gates), which the key
+  # does not declare allocation-derived, on either predictor scale.
+  term <- provenance[["term"]]
+  if (is.null(allocation) && quantity %in% c("sd", "var") && !is.null(term) &&
+      .marginalized_random_effect_has_allocation(term)) {
+    allocations <- term[["sd_binding"]][["allocations"]]
+    gate_only   <- all(vapply(allocations, function(allocation) {
+      isTRUE(allocation[["gate_only"]])
+    }, logical(1)))
+    if (isTRUE(spec[["allocation_derived"]]) || gate_only) {
+      allocation <- allocations[[1L]]
       column     <- .brma_random_parameter_component_column(term, spec)
       factors <- .marginalized_random_effect_allocation_factors(term, column = column)
     }
@@ -85,6 +99,7 @@
     attr(fit, "formula_design", exact = TRUE), spec, allocation
   )
   symbols  <- .brma_random_allocation_symbols(chain)
+  root     <- .brma_random_allocation_root_symbol(chain)
   product  <- function(factors) .brma_random_allocation_terms(factors, symbols)
   square   <- function(expression) paste0("(", expression, ")^2")
 
@@ -137,18 +152,26 @@
   } else if (quantity %in% c("sd", "var") && !is.null(allocation) &&
              !is.null(factors)) {
     # the SD (variance) of a component of a variance allocation
-    expression <- paste(c("sigma_total", product(factors)), collapse = " * ")
+    expression <- paste(c(root, product(factors)), collapse = " * ")
+    if (rescaled) {
+      expression <- paste(
+        format(rescale, digits = 8L), "*", expression, "[fitted]"
+      )
+    }
     if (identical(quantity, "var")) {
       expression <- square(expression)
     }
     sd_source <- TRUE
     refer_factors(factors)
-  } else if (quantity %in% c("sd_total", "var_total") && !is.null(allocation)) {
+  } else if (quantity %in% c("sd_total", "var_total", "sd_common", "var_common") &&
+             !is.null(allocation)) {
     # the total of an allocation: the SD source times the factors of its
-    # parents and the share of its active components
-    gated <- length(allocation[["inclusion"]]) > 0L
+    # parents and the share of its active components; the common SD of a
+    # mean-variance allocation: the SD source times the factors of its parents
+    gated <- quantity %in% c("sd_total", "var_total") &&
+      length(allocation[["inclusion"]]) > 0L
     expression <- paste(c(
-      "sigma_total",
+      root,
       product(allocation[["parent_factors"]]),
       if (gated) {
         paste0(
@@ -157,7 +180,7 @@
         )
       }
     ), collapse = " * ")
-    if (identical(quantity, "var_total")) {
+    if (quantity %in% c("var_total", "var_common")) {
       expression <- square(expression)
     }
     sd_source <- TRUE
@@ -215,7 +238,7 @@
     }
   }
   if (sd_source && length(chain) > 0L) {
-    add_source("sigma_total", chain[[1L]][["source"]][["name"]])
+    add_source(root, chain[[1L]][["source"]][["name"]])
   }
   for (allocation_i in chain) {
     weight_name <- allocation_i[["weight_name"]]
@@ -296,6 +319,18 @@
   }
 
   return(chain)
+}
+
+
+# The symbol of the SD source of the root allocation of a chain, as
+# print_prior(object, "random") names it: 'sigma_common' for a mean-variance
+# root and 'sigma_total' otherwise.
+.brma_random_allocation_root_symbol <- function(chain) {
+
+  mean_variance <- length(chain) > 0L &&
+    identical(chain[[1L]][["scale"]], "mean_variance")
+
+  if (mean_variance) "sigma_common" else "sigma_total"
 }
 
 
