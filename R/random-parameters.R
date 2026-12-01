@@ -683,7 +683,7 @@
 .brma_random_parameter_select <- function(
     object, parameter, standardized_coefficients = FALSE,
     chains = FALSE, prior = FALSE, n_prior_samples = 10000L,
-    seed = NULL) {
+    seed = NULL, draws = TRUE) {
 
   entry <- .brma_parameter_select_entry(
     object    = object,
@@ -695,6 +695,33 @@
   entry[["selection"]] <- .brma_random_parameter_scale_selection(
     object, entry[["selection"]], standardized_coefficients
   )
+  # Without draws ('draws = FALSE'), the spec of the quantity comes from its
+  # resolved catalog entry alone, as the draws would carry it.
+  if (!draws) {
+    spec <- as.list(.brma_random_parameter_specs(
+      entry[["selection"]][["quantities"]]
+    )[1L, , drop = FALSE])
+    if (!identical(spec[["parameter"]], entry[["parameter"]])) {
+      stop(
+        "Random-effect quantity '", entry[["parameter"]],
+        "' is no longer available in the fitted draws.",
+        call. = FALSE
+      )
+    }
+    spec[["display_transform"]] <- BayesTools::parameter_transform(
+      object[["fit"]], entry[["selection"]]
+    )
+    design <- .brma_random_parameter_design_spec(object, spec)
+    return(list(
+      entry                     = entry,
+      spec                      = design[["spec"]],
+      samples                   = NULL,
+      prior                     = NULL,
+      allocation_definition     = design[["allocation_definition"]],
+      raw_samples               = NULL,
+      standardized_coefficients = standardized_coefficients
+    ))
+  }
   bundle <- .brma_random_parameter_bundle(
     object                    = object,
     standardized_coefficients = standardized_coefficients,
@@ -788,8 +815,11 @@
                                                   operation = "densities",
                                                   standardized_coefficients = FALSE) {
 
+  # A target is built from the quantity's resolved catalog entry and design;
+  # it reads no draws of the quantity.
   selected  <- .brma_random_parameter_select(
-    object, parameter, standardized_coefficients = standardized_coefficients
+    object, parameter, standardized_coefficients = standardized_coefficients,
+    draws = FALSE
   )
   # An original-scale SD that its catalog key declares c times the fitted SD
   # is the fitted SD in other units: the target of the fitted-scale quantity
@@ -805,6 +835,14 @@
       standardized_coefficients = TRUE
     )
     if (!is.null(target[["parameter"]]) && rescale != 1) {
+      transform <- target[["display_transform"]]
+      if (!is.null(transform) && !identical(transform[["type"]], "identity")) {
+        stop(
+          "Internal error: the fitted-scale density target of random-effect ",
+          "quantity '", selected[["spec"]][["label"]], "' already has a display transform.",
+          call. = FALSE
+        )
+      }
       target[["display_transform"]] <- list(type = "affine", offset = 0, scale = rescale)
       # The fitted-scale prior law classifies the point ordinates of the
       # evaluated SD, as the fitted-scale posterior supplies it there.

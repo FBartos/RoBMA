@@ -226,9 +226,30 @@ test_that("the original-scale prior of an allocated random-slope SD is its fitte
   layers <- vapply(plot[["layers"]], function(layer) class(layer[["geom"]])[[1L]], character(1))
   expect_identical(unname(layers), c("GeomLine", "GeomLine"))
   .with_temp_plot_device(expect_null(plot_prior(fit, "tau(x)", standardized_coefficients = FALSE)))
+
+  # its ordinates are those of the original-scale law, and the fitted
+  # overlay's in other units at matched coordinates
+  overlay <- function(standardized, xlim) {
+    plot  <- plot(fit, "tau(x)", prior = TRUE, plot_type = "ggplot", xlim = xlim,
+      dots_prior = list(col = "red"), standardized_coefficients = standardized)
+    built <- ggplot2::ggplot_build(plot)[["data"]]
+    prior <- vapply(built, function(layer) all(layer[["colour"]] == "red"), logical(1))
+    expect_identical(sum(prior), 1L)
+    built[[which(prior)]][, c("x", "y")]
+  }
+  fitted   <- overlay(TRUE, c(0, 1.5))
+  original <- overlay(FALSE, scale * c(0, 1.5))
+  expect_gt(nrow(fitted), 100L)
+  expect_identical(nrow(original), nrow(fitted))
+  expect_lt(max(abs(original[["x"]] - scale * fitted[["x"]])), 1e-12)
+  regular <- fitted[["x"]] > .01
+  expect_lt(max(abs(original[["y"]][regular] - fitted[["y"]][regular] / scale)),
+    1e-8 * max(original[["y"]][regular]))
+  expected <- exp(.random_slope_ordinates(laws[["tau(x)"]], original[["x"]][regular]))
+  expect_lt(max(abs(original[["y"]][regular] - expected)), 1e-8 * max(expected))
 })
 
-test_that("qCMDE of an allocated random-slope SD on the original scale is the fitted qCMDE in other units", {
+test_that("qCMDE and IWMDE of an allocated random-slope SD on the original scale are the fitted estimates in other units", {
 
   skip_on_cran()
   fit   <- load_fit("plot_prior_random_slope")
@@ -246,19 +267,21 @@ test_that("qCMDE of an allocated random-slope SD on the original scale is the fi
 
   # the plotted densities: x_original = c x_fitted, y_original = y_fitted / c
   control <- list(samples = 1000L)
-  curve <- function(standardized) {
+  curve <- function(method, standardized) {
     set.seed(1)
-    plot <- plot(fit, "tau(x)", plot_type = "ggplot", density_method = "qCMDE",
+    plot <- plot(fit, "tau(x)", plot_type = "ggplot", density_method = method,
       density_control = control, standardized_coefficients = standardized)
     ggplot2::ggplot_build(plot)[["data"]][[1L]][, c("x", "y")]
   }
-  curve_original <- curve(FALSE)
-  curve_fitted   <- curve(TRUE)
-  expect_gt(nrow(curve_fitted), 50L)
-  expect_identical(nrow(curve_original), nrow(curve_fitted))
-  expect_lt(max(abs(curve_original[["x"]] - scale * curve_fitted[["x"]])), 1e-12)
-  expect_lt(max(abs(curve_original[["y"]] - curve_fitted[["y"]] / scale)),
-    1e-10 * max(curve_fitted[["y"]]))
+  for (method in c("qCMDE", "IWMDE")) {
+    curve_original <- curve(method, FALSE)
+    curve_fitted   <- curve(method, TRUE)
+    expect_gt(nrow(curve_fitted), 50L)
+    expect_identical(nrow(curve_original), nrow(curve_fitted))
+    expect_lt(max(abs(curve_original[["x"]] - scale * curve_fitted[["x"]])), 1e-12, label = method)
+    expect_lt(max(abs(curve_original[["y"]] - curve_fitted[["y"]] / scale)),
+      1e-10 * max(curve_fitted[["y"]]), label = method)
+  }
 
   # point hypotheses on the original scale equal the fitted ones at v / c,
   # for the SD and its variance
@@ -281,6 +304,60 @@ test_that("qCMDE of an allocated random-slope SD on the original scale is the fi
       expect_lt(abs(var_original - var_fitted), 1e-10, label = info)
       expect_lt(abs(var_original - sd_original), 1e-10, label = info)
     }
+  }
+})
+
+test_that("a rejected original-scale density reports its diagnostics in display units", {
+
+  skip_on_cran()
+  BayesTools::hypothesis_cache_clear()
+  withr::defer(BayesTools::hypothesis_cache_clear())
+  # an allocated slope SD with too few posterior rows, and a declared slope SD
+  # with a truncated normalization: rejected the same way on both scales
+  cases <- list(
+    allocated = list(fit = load_fit("plot_prior_random_slope"),
+      control = list(samples = 20L)),
+    direct    = list(fit = load_fit("lane_random_correlation_direct"),
+      control = list(samples = 20L, normalization_prob = .5))
+  )
+  for (case in names(cases)) {
+    fit       <- cases[[case]][["fit"]]
+    transform <- .brma_random_parameter_density_target(fit, "tau(x)")[["display_transform"]]
+    scale     <- transform[["scale"]]
+    expect_identical(transform[["type"]], "affine", info = case)
+    expect_gt(abs(scale - 1), .1)
+    errors <- lapply(c(original = FALSE, fitted = TRUE), function(standardized) {
+      set.seed(1)
+      tryCatch(plot(fit, "tau(x)", plot_type = "ggplot", density_method = "IWMDE",
+        density_control = cases[[case]][["control"]], standardized_coefficients = standardized),
+        RoBMA_density_plot_error = identity)
+    })
+    expect_s3_class(errors[["original"]], "RoBMA_density_plot_error")
+    expect_s3_class(errors[["fitted"]], "RoBMA_density_plot_error")
+    expect_identical(conditionMessage(errors[["original"]]), conditionMessage(errors[["fitted"]]))
+    original <- errors[["original"]][["density_diagnostics"]][["parameter"]]
+    fitted   <- errors[["fitted"]][["density_diagnostics"]][["parameter"]]
+
+    # the draws, plotting range, support and computed density in display
+    # units: the plotted original-scale draws, c times the fitted ones
+    expect_identical(original[["display_transform"]], transform)
+    draws <- as.numeric(.brma_random_parameter_mixed_posterior(fit, "tau(x)")[[1L]])
+    expect_lt(max(abs(range(original[["samples"]]) - range(draws))), 1e-12 * max(draws), label = case)
+    expect_lt(max(abs(original[["samples"]] - scale * fitted[["samples"]])),
+      1e-12 * max(original[["samples"]]), label = case)
+    expect_lt(max(abs(original[["xlim"]] - scale * fitted[["xlim"]])), 1e-12, label = case)
+    expect_identical(original[["support"]], scale * fitted[["support"]])
+    expect_lt(max(abs(original[["density"]][["x"]] - scale * fitted[["iwmde"]][["x"]])), 1e-12,
+      label = case)
+    expect_lt(max(abs(original[["density"]][["y"]] - fitted[["iwmde"]][["y"]] / scale)),
+      1e-12 * max(original[["density"]][["y"]]), label = case)
+    # the estimator's record on the fitted coordinate, without its plan (its
+    # provenance records the request it served)
+    expect_null(original[["iwmde"]])
+    expect_null(original[["estimator_scale"]][["plan"]])
+    estimator <- setdiff(names(fitted), "iwmde_provenance")
+    expect_identical(names(original[["estimator_scale"]]), names(fitted))
+    expect_identical(original[["estimator_scale"]][estimator], fitted[estimator])
   }
 })
 

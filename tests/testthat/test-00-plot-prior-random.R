@@ -441,7 +441,7 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
   }
 
   # a gated chain: the inclusion gate of the root times the mean-variance share
-  object <- replay(BMA.mv, ~ diag(1 + x | study))
+  object <- replay(BMA.mv, ~ diag(1 + x | study), n = 600L)
   scale  <- key_scale(object, "tau(x)")
   expect_lt(abs(scale - 1 / stats::sd(dat[["x"]])), 1e-14)
   printed <- capture.output(print_prior(object, "tau(x)", standardized_coefficients = FALSE))
@@ -468,6 +468,14 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
   expect_identical(target[["parameter_spec"]][names(fitted[["parameter_spec"]])],
     fitted[["parameter_spec"]])
   expect_identical(target[["display_transform"]], list(type = "affine", offset = 0, scale = scale))
+  # the qCMDE plot: the fitted curve in other units and the same point mass
+  # of the gate at zero
+  plots <- plotted(object, "tau(x)", scale, 1.5, density_method = "qCMDE",
+    density_control = list(samples = 200L))
+  expect_mapped_plot(plots, scale, "gated qCMDE")
+  expect_identical(plots[["original"]][["atoms"]][["x"]], 0)
+  expect_true(plots[["original"]][["atoms"]][["mass"]] > 0 &&
+    plots[["original"]][["atoms"]][["mass"]] < 1)
 
   # a gate-only allocation of a slope block: the scale prior times its gate,
   # which the key does not declare allocation-derived
@@ -487,17 +495,38 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
     c("RoBMA_density_method_random_target", "RoBMA_density_method_unavailable"))
   expect_identical(target[c("reason", "class")], fitted[c("reason", "class")])
 
-  # a nested chain (two Dirichlet shares): label, atoms and availability
+  # a gate-only scale prior with a positive point component: the overlaid
+  # prior has the fitted ordinates in other units, the atom at zero and the
+  # positive atom at scale * point
+  point  <- .8
+  source <- BayesTools::prior_mixture(list(BayesTools::prior("point", list(location = point)),
+    BayesTools::prior("uniform", list(a = .2, b = 1.4))), is_null = c(FALSE, FALSE))
+  object <- replay(brma.mv, list(study = ~ id(0 + x | study)),
+    prior_heterogeneity = BayesTools::prior_random(allocation = list(
+      BayesTools::random_variance_allocation(name = "root", terms = c(change = "study"),
+        target = "block", sd = source,
+        inclusion = list(change = BayesTools::prior("point", list(location = .4)))))))
+  class(object) <- setdiff(class(object), "only_priors.brma")
+  scale <- key_scale(object, "study: tau")
+  plots <- plotted(object, "study: tau", scale, 1.5, prior = TRUE)
+  expect_mapped_plot(plots, scale, "gate-only overlay")
+  curve    <- plots[["original"]][["curve"]]
+  interior <- curve[["x"]] > .21 * scale & curve[["x"]] < 1.39 * scale
+  expected <- exp(ordinates(law(object, "study: tau", FALSE), curve[["x"]][interior]))
+  expect_gt(sum(interior), 50L)
+  expect_lt(max(abs(curve[["y"]][interior] - expected)), 1e-8 * max(expected))
+  atoms <- plots[["original"]][["atoms"]]
+  atoms <- atoms[order(atoms[["x"]]), , drop = FALSE]
+  expect_lt(max(abs(atoms[["x"]] - c(0, scale * point))), 1e-12)
+  expect_lt(max(abs(atoms[["mass"]] - c(.6, .2))), 1e-12)
+
+  # a nested chain (two Dirichlet shares): the same rescaled law
   object <- replay(brma.mv, list(study = ~ diag(1 + x | study), other = ~ id(1 | other)), n = 600L)
   scale  <- key_scale(object, "study: tau(x)")
   printed <- capture.output(print_prior(object, "study: tau(x)", standardized_coefficients = FALSE))
   expect_identical(printed[[1L]], paste("study: tau(x) =", format(scale, digits = 8L),
     "* sigma_total * sqrt(w_heterogeneity[1]) * sqrt(2 * w_study_components[2]) [fitted]"))
-  for (parameter in c("study: tau(x)", "study: tau2(x)")) {
-    original <- law(object, parameter, FALSE)
-    expect_s3_class(original, "prior_linear_density")
-    expect_identical(NROW(original[["points"]]), 0L)
-  }
+  for (parameter in c("study: tau(x)", "study: tau2(x)")) expect_rescaled_law(object, parameter, scale, 0L)
   expect_identical(.brma_random_parameter_density_target(object, "study: tau(x)")[["display_transform"]],
     list(type = "affine", offset = 0, scale = scale))
   # its qCMDE plot on both scales (the two-block covariance shortcut leaves

@@ -79,11 +79,13 @@
 #' remain KDE-only. Shared inclusion gates are supported for aggregate and
 #' component SDs and allocation proportions. SDs retain their excluded zero
 #' branches; proportions condition on positive total heterogeneity.
-#' On the original scale, an allocated component SD in a predictor-scaled
-#' block that is a constant multiple of its fitted SD (a random slope, or an
-#' intercept SD when the predictor mean is exactly zero) has the fitted density
-#' in the original units. Other allocated component SDs in such a block, and
-#' those of fits saved with BayesTools 0.5.0 or earlier, require
+#' On the original scale, an allocated component SD that is a constant
+#' multiple `c` of its fitted SD (the slope of a predictor that enters the
+#' block only linearly has `c = 1 / sd(x)`) has the fitted density in the
+#' original units when qCMDE/IWMDE support the fitted SD. Other allocated
+#' component SDs of a predictor-scaled block (slopes in interaction blocks, the
+#' intercept unless the predictor mean is exactly zero), and those of fits
+#' saved with BayesTools 0.5.0 or earlier, require
 #' `standardized_coefficients = TRUE` or `density_method = 'KDE'` for an
 #' original-scale request.
 #' A positive point source multiplied by stochastic allocation weights has a
@@ -223,7 +225,12 @@
 #' checks raises a `RoBMA_density_plot_error` identifying the plotted parameter.
 #' Its `density_diagnostics` field contains the returned diagnostic records,
 #' including computed density values and selected rows, without executable
-#' estimate plans that could retain the fitted object.
+#' estimate plans that could retain the fitted object. For a density estimated
+#' on a fitted coordinate and displayed in other units (such as an
+#' original-scale SD that is `c` times its fitted SD), a record gives the
+#' draws, plotting range, support, point masses and computed density in the
+#' displayed units, its `display_transform`, and the estimator's record on the
+#' fitted coordinate as `estimator_scale`.
 #'
 #' @return \code{plot.brma} returns either \code{NULL} if \code{plot_type = "base"}
 #' or a \code{ggplot2} object if \code{plot_type = "ggplot"}. Individual
@@ -676,7 +683,9 @@ lines.brma <- function(
     cache          = estimate_cache
   )
   diagnostic <- estimate[["diagnostics"]][["density"]]
-  attr(samples, "iwmde_diagnostics") <- list(parameter = diagnostic)
+  attr(samples, "iwmde_diagnostics") <- list(
+    parameter = .plot_brma_display_iwmde_diagnostic(diagnostic, display_transform)
+  )
 
   if (identical(diagnostic[["status"]], "ok") &&
       !is.null(estimate[["posterior_density"]])) {
@@ -745,6 +754,51 @@ lines.brma <- function(
     stop("Unsupported qCMDE/IWMDE display transform.", call. = FALSE)
   }
   posterior_density
+}
+
+
+# The diagnostic record of a qCMDE/IWMDE density estimated on its fitted
+# coordinate and displayed through 'display_transform': the draws, plotting
+# range, support, point masses and computed density in display units, with
+# the estimator's record on its own coordinate kept as 'estimator_scale'.
+.plot_brma_display_iwmde_diagnostic <- function(diagnostic, display_transform) {
+
+  if (is.null(display_transform) || !is.list(diagnostic) ||
+      identical(display_transform[["type"]], "identity")) {
+    return(diagnostic)
+  }
+  forward <- function(x) BayesTools::parameter_transform_forward(x, display_transform)
+  interval <- function(x) {
+    x <- forward(x)
+    if (!anyNA(x) && x[[1L]] > x[[2L]]) rev(x) else x
+  }
+
+  internal <- c("iwmde", "diagnostics", "histogram", "kde", "iwmde_provenance")
+  display  <- diagnostic[setdiff(names(diagnostic), internal)]
+  if (is.numeric(display[["samples"]])) {
+    display[["samples"]] <- forward(display[["samples"]])
+  }
+  for (field in c("xlim", "support")) {
+    if (is.numeric(display[[field]]) && length(display[[field]]) == 2L) {
+      display[[field]] <- interval(display[[field]])
+    }
+  }
+  display[["point_masses"]] <- .plot_brma_transform_iwmde_point_masses(
+    display[["point_masses"]],
+    display_transform
+  )
+  density <- diagnostic[["iwmde"]]
+  if (is.numeric(density[["x"]]) && is.numeric(density[["y"]])) {
+    jacobian <- BayesTools::parameter_transform_jacobian(density[["x"]], display_transform)
+    display[["density"]] <- data.frame(
+      x = forward(density[["x"]]),
+      y = density[["y"]] / jacobian
+    )
+  }
+  display[["display_transform"]] <- display_transform
+  display[["estimator_scale"]]   <- diagnostic
+
+  return(display)
 }
 
 
@@ -1193,6 +1247,9 @@ lines.brma <- function(
 
       # Executable row-state plans contain closures that can retain the fit.
       diagnostic[["plan"]] <- NULL
+      if (is.list(diagnostic[["estimator_scale"]])) {
+        diagnostic[["estimator_scale"]][["plan"]] <- NULL
+      }
       diagnostic
     }
   )
@@ -1224,6 +1281,10 @@ lines.brma <- function(
         return(list(reason = reason, rejected = FALSE))
       }
       next
+    }
+    # the checks of a density displayed in other units are the estimator's
+    if (!is.null(diagnostic[["estimator_scale"]])) {
+      diagnostic <- diagnostic[["estimator_scale"]]
     }
     reason <- .iwmde_diagnostics_density_failure_reason(
       diagnostic[["diagnostics"]],

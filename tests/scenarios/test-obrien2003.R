@@ -32,8 +32,9 @@ testthat::test_that("O'Brien random-slope meta-regression", {
   fit_metafor_diag  <- metafor::rma.mv(yi, vi, mods = ~ bmicent, random = ~ bmicent | study, struct = "GDIAG", data = dat)
   fit_metafor_multi <- metafor::rma.mv(yi, vi, mods = ~ bmicent, random = ~ 1 | study / grp, data = dat)
 
-  # cache_version 1: refitted with BayesTools #122, which stores the
-  # original-scale prior law of the allocation-derived slope SD in the fit.
+  # cache_version 1: refitted with BayesTools #122, which stores the rescaling
+  # declaration of the allocation-derived slope SD (its scale in the parameter
+  # map), from which the original-scale prior law is derived.
   fit_brma_us <- scenario_fit("fit_brma_us", {
     temp_fit <- brma.mv(yi = yi, V = vi, ni = total, mods = ~ bmicent, random = ~ (1 + bmicent | study), prior_heterogeneity = prior_study_mean_centered, data = dat, measure = "GEN", seed = 1)
     temp_fit <- add_loo(temp_fit)
@@ -151,7 +152,8 @@ testthat::test_that("O'Brien random-slope meta-regression", {
   })
 
   # Original BMI scale (the plot default). The slope SD is the fitted SD
-  # rescaled by 1 / sd(bmicent), with its prior curve and qCMDE. The intercept
+  # rescaled by 1 / sd(bmicent), with its prior curve and qCMDE, on the range of
+  # the posteriors and metafor estimates (the prior extends further). The intercept
   # SD stays posterior-only: the within-study centred bmicent has mean -1.65e-16,
   # not exactly zero, so the original intercept SD combines both fitted SDs and
   # their correlation and has no prior law. Vertical lines mark the metafor
@@ -163,7 +165,7 @@ testthat::test_that("O'Brien random-slope meta-regression", {
     lines(fit_brma_diag, "tau(intercept)", col = "blue")
     abline(v = sqrt(c(fit_metafor_us$tau2[1], fit_metafor_diag$tau2[1])), col = c("black", "blue"), lty = 3)
 
-    plot(fit_brma_us, "tau(bmicent)", prior = TRUE)
+    plot(fit_brma_us, "tau(bmicent)", prior = TRUE, xlim = c(0, 1.5))
     lines(fit_brma_us, "tau(bmicent)", density_method = "qCMDE", density_control = qcmde_control, lty = 2)
     lines(fit_brma_diag, "tau(bmicent)", col = "blue")
     abline(v = sqrt(c(fit_metafor_us$tau2[2], fit_metafor_diag$tau2[2])), col = c("black", "blue"), lty = 3)

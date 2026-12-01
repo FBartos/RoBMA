@@ -75,11 +75,13 @@
 #' stop. A quantity without a prior density stops with the classes
 #' \code{BayesTools_hypothesis_target} and \code{BayesTools_hypothesis_unavailable}.
 #' \code{standardized_coefficients} selects the fitted (default) or the
-#' original predictor scale of these laws. On the original scale, the SD of a
-#' random slope of a standardized predictor in a variance allocation (and its
-#' variance) follows its fitted law rescaled by the inverse SD of the
-#' predictor; an SD that combines several fitted SDs, such as an intercept SD
-#' when the predictor mean is not exactly zero, has no original-scale prior.
+#' original predictor scale of these laws. On the original scale, an allocated
+#' SD that is a constant multiple \code{c} of its fitted SD follows its fitted
+#' law rescaled by \code{c}, and its variance by \code{c^2} (the slope of a
+#' predictor that enters the block only linearly has \code{c = 1 / sd(x)});
+#' other SDs of a predictor-scaled block (slopes in interaction blocks, the
+#' intercept unless the predictor mean is exactly zero) have no original-scale
+#' prior.
 #' Objects created with
 #' \code{only_priors = TRUE} have no fitted random-effect quantities; print
 #' their random-effect priors with

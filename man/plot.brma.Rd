@@ -140,11 +140,13 @@ backed by a fitted simplex coordinate. Other nonlinear derived quantities
 remain KDE-only. Shared inclusion gates are supported for aggregate and
 component SDs and allocation proportions. SDs retain their excluded zero
 branches; proportions condition on positive total heterogeneity.
-On the original scale, an allocated component SD in a predictor-scaled
-block that is a constant multiple of its fitted SD (a random slope, or an
-intercept SD when the predictor mean is exactly zero) has the fitted density
-in the original units. Other allocated component SDs in such a block, and
-those of fits saved with BayesTools 0.5.0 or earlier, require
+On the original scale, an allocated component SD that is a constant
+multiple \code{c} of its fitted SD (the slope of a predictor that enters the
+block only linearly has \code{c = 1 / sd(x)}) has the fitted density in the
+original units when qCMDE/IWMDE support the fitted SD. Other allocated
+component SDs of a predictor-scaled block (slopes in interaction blocks, the
+intercept unless the predictor mean is exactly zero), and those of fits
+saved with BayesTools 0.5.0 or earlier, require
 \code{standardized_coefficients = TRUE} or \code{density_method = 'KDE'} for an
 original-scale request.
 A positive point source multiplied by stochastic allocation weights has a
@@ -280,7 +282,12 @@ A returned qCMDE/IWMDE estimate that fails the density availability
 checks raises a \code{RoBMA_density_plot_error} identifying the plotted parameter.
 Its \code{density_diagnostics} field contains the returned diagnostic records,
 including computed density values and selected rows, without executable
-estimate plans that could retain the fitted object.
+estimate plans that could retain the fitted object. For a density estimated
+on a fitted coordinate and displayed in other units (such as an
+original-scale SD that is \code{c} times its fitted SD), a record gives the
+draws, plotting range, support, point masses and computed density in the
+displayed units, its \code{display_transform}, and the estimator's record on the
+fitted coordinate as \code{estimator_scale}.
 
 \code{lines.brma()} adds the posterior density to an existing base
 plot. Omit \code{add}: this method always adds, and supplying \code{add}
