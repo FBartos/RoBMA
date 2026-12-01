@@ -86,7 +86,7 @@ struct StarLeanFragment {
 };
 
 struct StarLeanScratch {
-  std::vector<double> location, scaled, product, gamma;
+  std::vector<double> location, scaled, product, gamma, limit;
   std::vector<long double> integral_long, common_long;
 };
 
@@ -295,23 +295,33 @@ long double star_lean_ratio_bound(const double *scaled, std::size_t count, int m
     selnorm_mixture_compression_detail::round_up(1 + (members + 1.0L) * u));
 }
 
+// The largest gamma (a double) with gamma * ratio <= cutoff in real
+// arithmetic, rounded down twice; -1 without a cutoff.
+double star_lean_omission_limit(double cutoff, long double ratio)
+{
+  if (!(cutoff >= 0) || !(ratio > 0)) return -1.0;
+  const long double quotient = std::nextafter(static_cast<long double>(cutoff) / ratio, 0.0L);
+  double limit = static_cast<double>(quotient);
+  if (static_cast<long double>(limit) > quotient) limit = std::nextafter(limit, 0.0);
+  return limit;
+}
+
 // Stores components [0, count) of one segment of a row (a context's row, or a
 // row and common node), with their locations: with early omission only those
-// from the first to the last whose bound gamma[q] * ratio exceeds the row's
-// planner cutoff. Each one left out is then a computed coefficient the planner
-// would omit; it is counted, and the next stored component is marked as one
-// that omitted components precede (the planner ends its moment run there).
-void star_lean_store(const StarLeanSetup &setup, int row, const double *gamma, long double ratio,
+// from the first to the last with gamma[q] above `limit`
+// (star_lean_omission_limit of the row's planner cutoff and the ratio bound).
+// Each one left out is then a computed coefficient the planner would omit; it
+// is counted, and the next stored component is marked as one that omitted
+// components precede (the planner ends its moment run there).
+void star_lean_store(const StarLeanSetup &setup, int row, const double *gamma, double limit,
     const double *product, const double *scaled, const double *location, std::size_t count,
     StarLeanFragment *out)
 {
   std::size_t first = 0, last = count;
   if (setup.early) {
-    const double cutoff = setup.omission[row];
-    if (cutoff >= 0) {
-      using selnorm_mixture_compression_detail::round_up;
-      while (first < count && !(round_up(static_cast<long double>(gamma[first]) * ratio) > cutoff)) ++first;
-      while (last > first && !(round_up(static_cast<long double>(gamma[last - 1]) * ratio) > cutoff)) --last;
+    if (limit >= 0) {
+      while (first < count && !(gamma[first] > limit)) ++first;
+      while (last > first && !(gamma[last - 1] > limit)) --last;
     }
     std::vector<unsigned char> &gap = out->gap[row];
     if (first > 0) out->pending[row] = 1;
@@ -418,7 +428,8 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
     for (int member = 0; member < size; ++member) {
       const int row = group.row_index[member];
       const std::size_t at = static_cast<std::size_t>(member) * N;
-      star_lean_store(setup, row, scratch.gamma.data(), ratio, scratch.product.data(), scratch.scaled.data() + at,
+      const double limit = setup.early ? star_lean_omission_limit(setup.omission[row], ratio) : -1.0;
+      star_lean_store(setup, row, scratch.gamma.data(), limit, scratch.product.data(), scratch.scaled.data() + at,
         scratch.location.data() + at, N, out);
     }
     return star_lean_used;
@@ -506,6 +517,11 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
     const int size = static_cast<int>(group.row_index.size());
     const long double ratio = setup.early && !group.singleton_child ?
       star_lean_ratio_bound(scratch.scaled.data() + scaled_offset[group.row_index[0]], N * N * size, size) : 0.0L;
+    scratch.limit.resize(size);
+    for (int member = 0; member < size; ++member) {
+      scratch.limit[member] = setup.early && !group.singleton_child ?
+        star_lean_omission_limit(setup.omission[group.row_index[member]], ratio) : -1.0;
+    }
     for (int p = 0; p < n; ++p) {
       const double others = static_cast<double>(scratch.common_long[p] / scratch.integral_long[g * N + p]);
       const double beta = (sigma * setup.weight[p]) * others;
@@ -519,7 +535,7 @@ int star_lean_context(const StarLeanSetup &setup, const double *means, int conte
       const double *product = scratch.product.data() + product_offset[g] + at;
       for (int member = 0; member < size; ++member) {
         const int row = group.row_index[member];
-        star_lean_store(setup, row, scratch.gamma.data(), ratio, product,
+        star_lean_store(setup, row, scratch.gamma.data(), scratch.limit[member], product,
           scratch.scaled.data() + scaled_offset[row] + at, scratch.location.data() + scaled_offset[row] + at, N, out);
       }
     }
