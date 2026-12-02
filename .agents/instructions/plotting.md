@@ -322,8 +322,10 @@ everywhere; AVX2 (1, four wide) in x86-64 builds by GCC or clang and AVX-512
 later take 512-bit intrinsics and the `"+v"` barrier only with the `evex512`
 feature, so the AVX-512 lane, its tail-kernel copy and its barrier are guarded
 from clang's parser, `SELNORM_STAR_HAS_AVX512`); and NEON (3, two wide) in
-AArch64 builds by GCC or clang, always, as Advanced SIMD is part of the base
-architecture. Other compilers and architectures use the scalar lane. The
+AArch64 builds by GCC or clang whose target has Advanced SIMD (`__ARM_NEON`;
+part of the base architecture, so every build that does not disable it).
+Other compilers, architectures and targets use the scalar lane, and the lane
+report (`neon`, `advanced_simd`) says so. The
 vector lanes evaluate the tail kernel (exponential, Gaussian ordinate,
 rational upper tail) through their own attribute-based copies, not the GCC
 target regions of `selnorm-tail.h`, which serve the older helpers on GCC

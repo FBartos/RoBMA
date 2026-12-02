@@ -28,9 +28,10 @@
 // The zplot star lanes (selnorm-star-lanes.h) use per-function target
 // attributes only, which GCC and clang (which also defines __GNUC__) both
 // accept: their x86-64 lanes (AVX2, AVX-512, chosen at run time) exist for
-// either compiler on x86-64, their NEON lane for either on AArch64, where
-// Advanced SIMD is part of the base architecture. Other compilers and
-// architectures keep the scalar star lane.
+// either compiler on x86-64, their NEON lane for either on AArch64 when the
+// target has Advanced SIMD (__ARM_NEON: part of the base architecture, so
+// every target unless a build disables it). Other compilers, architectures and
+// targets keep the scalar star lane.
 #if defined(__GNUC__) && (defined(__x86_64__) || defined(_M_X64))
 #define SELNORM_STAR_HAS_X86 1
 #else
@@ -46,7 +47,7 @@
 #else
 #define SELNORM_STAR_HAS_AVX512 0
 #endif
-#if defined(__GNUC__) && defined(__aarch64__)
+#if defined(__GNUC__) && defined(__aarch64__) && defined(__ARM_NEON)
 #define SELNORM_STAR_HAS_NEON 1
 #else
 #define SELNORM_STAR_HAS_NEON 0
@@ -718,8 +719,9 @@ inline bool star_avx2_available()
   return star_avx2_supported() && star_lane_cap().load(std::memory_order_relaxed) <= 1;
 }
 
-// The NEON lane exists in every AArch64 build by GCC or clang: Advanced SIMD
-// is part of the base architecture, so it needs no run-time check.
+// The NEON lane exists in every AArch64 build by GCC or clang whose target has
+// Advanced SIMD: it is part of the base architecture, so the lane needs no
+// run-time check.
 inline bool star_neon_supported()
 {
   return SELNORM_STAR_HAS_NEON != 0;

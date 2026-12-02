@@ -222,7 +222,8 @@
 }
 
 
-# Whether R runs on AArch64, where GCC and clang builds have the NEON lane.
+# Whether R runs on AArch64, where GCC and clang builds for a target with
+# Advanced SIMD (every target unless a build disables it) have the NEON lane.
 .star_lean_aarch64 <- function() R.version$arch %in% c("aarch64", "arm64")
 
 
@@ -673,13 +674,19 @@ test_that("the lane cap selects the star lanes of the build's architecture", {
   # The lane a star call uses under `cap`: set it, then restore the cap it replaced.
   lane_at <- function(cap) attr(.star_lean_lanes(.star_lean_lanes(cap)), "lane")
   lanes <- vapply(0:2, lane_at, 0L)
-  # Every AArch64 build (GCC or clang) has the NEON lane, used at caps 0 and 1;
-  # x86-64 builds have no NEON lane and use AVX-512 (GCC builds only), AVX2 or
-  # scalar by the CPU; a clang build reports no AVX-512 lane on any CPU.
-  expect_identical(isTRUE(attr(previous, "neon")), .star_lean_aarch64())
+  # The build reports whether its target is AArch64 with Advanced SIMD (the
+  # compiler's macros, apart from the lane guards). Such a build (GCC or clang)
+  # has the NEON lane, used at caps 0 and 1; an AArch64 target without
+  # Advanced SIMD uses the scalar lane. x86-64 builds have no NEON lane and use
+  # AVX-512 (GCC builds only), AVX2 or scalar by the CPU; a clang build reports
+  # no AVX-512 lane on any CPU.
+  simd <- attr(previous, "advanced_simd")
+  expect_type(simd, "logical")
+  expect_identical(isTRUE(attr(previous, "neon")), simd)
+  if (simd) expect_true(.star_lean_aarch64())
   if (.star_lean_aarch64()) {
     expect_false(isTRUE(attr(previous, "avx2")) || isTRUE(attr(previous, "avx512")))
-    expect_identical(lanes, c(3L, 3L, 0L))
+    expect_identical(lanes, if (simd) c(3L, 3L, 0L) else c(0L, 0L, 0L))
   } else {
     avx2 <- isTRUE(attr(previous, "avx2"))
     automatic <- if (isTRUE(attr(previous, "avx512"))) 2L else if (avx2) 1L else 0L

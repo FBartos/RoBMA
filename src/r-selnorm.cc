@@ -93,10 +93,12 @@ extern "C" SEXP RoBMA_selnorm_normal_upper_tail(SEXP x, SEXP scalar)
 // (selnorm_tail::star_lane_cap): 0 automatic, 1 no AVX-512 (the same as 0 in
 // clang builds; on AArch64 the NEON lane at both), 2 scalar; NULL queries.
 // Returns the previous cap with the star lanes this CPU and build support (a
-// clang build has no AVX-512 star lane, so its `avx512` is FALSE on every CPU)
-// and the lane a star call used under it (3 NEON, 2 AVX-512, 1 AVX2, 0 scalar)
-// as attributes. Only the star kernels follow it; every other kernel keeps the
-// CPU's dispatch.
+// clang build has no AVX-512 star lane, so its `avx512` is FALSE on every CPU),
+// whether the build targets AArch64 with Advanced SIMD (`advanced_simd`, read
+// from the compiler's own macros apart from the lane guards: the NEON lane
+// exists exactly then) and the lane a star call used under it (3 NEON,
+// 2 AVX-512, 1 AVX2, 0 scalar) as attributes. Only the star kernels follow it;
+// every other kernel keeps the CPU's dispatch.
 extern "C" SEXP RoBMA_selnorm_star_lanes(SEXP cap)
 {
   ROBMA_NATIVE_BEGIN(cap)
@@ -115,14 +117,20 @@ extern "C" SEXP RoBMA_selnorm_star_lanes(SEXP cap)
   SEXP avx512 = PROTECT(Rf_ScalarLogical(selnorm_tail::star_avx512_supported()));
   SEXP avx2 = PROTECT(Rf_ScalarLogical(selnorm_tail::star_avx2_supported()));
   SEXP neon = PROTECT(Rf_ScalarLogical(selnorm_tail::star_neon_supported()));
+#if defined(__aarch64__) && defined(__ARM_NEON)
+  SEXP simd = PROTECT(Rf_ScalarLogical(TRUE));
+#else
+  SEXP simd = PROTECT(Rf_ScalarLogical(FALSE));
+#endif
   SEXP lane = PROTECT(Rf_ScalarInteger(selnorm_tail::star_lane()));
   Rf_setAttrib(out, Rf_install("avx512"), avx512);
   Rf_setAttrib(out, Rf_install("avx2"), avx2);
   Rf_setAttrib(out, Rf_install("neon"), neon);
+  Rf_setAttrib(out, Rf_install("advanced_simd"), simd);
   Rf_setAttrib(out, Rf_install("lane"), lane);
   // Stored after every allocation, so an error leaves the cap unchanged.
   if (requested >= 0) selnorm_tail::star_lane_cap().store(requested);
-  UNPROTECT(5);
+  UNPROTECT(6);
   return out;
   ROBMA_NATIVE_END
 }
