@@ -209,6 +209,18 @@
 }
 
 
+# Whether the older tail helpers (upper_tail_affine, behind the likelihood's
+# step normalizers and the original batch routine
+# step_normalizer_batch_telescoping) have a vector lane in this build on this
+# CPU, as the build reports it. They have one only in GCC builds on x86-64 (not
+# under clang, not on AArch64), and it evaluates the same tail kernel as the
+# star AVX2 and AVX-512 lanes.
+.star_lean_tail_vector <- function() {
+
+  isTRUE(.Call("RoBMA_selnorm_tail_lanes_check", 0, 0, -1, .1, .9, PACKAGE = "RoBMA")$avx2_available)
+}
+
+
 # Whether R runs on AArch64, where GCC and clang builds have the NEON lane.
 .star_lean_aarch64 <- function() R.version$arch %in% c("aarch64", "arm64")
 
@@ -636,7 +648,7 @@ test_that("the lane cap changes only the star kernels", {
   tail <- function(scalar = FALSE) .Call("RoBMA_selnorm_normal_upper_tail", x, scalar, PACKAGE = "RoBMA")
   .star_lean_lanes(0L)
   automatic <- tail()
-  if (isTRUE(attr(previous, "avx2")) && !.test_fused_multiply_add()) {
+  if (.star_lean_tail_vector() && !.test_fused_multiply_add()) {
     expect_false(identical(tail(scalar = TRUE), automatic))
   }
   for (cap in 1:2) {
@@ -879,18 +891,22 @@ test_that("the telescoped batch rounds and decides as the original batch routine
   }
   # A retried batch takes the per-node form, as the original routine does when
   # its own batch declines (its tails are the CPU's vector lane, so lane 0 of a
-  # vector CPU can differ there). The original routine has no NEON tails: on
-  # AArch64 its batch takes the scalar lane's, which differ from the NEON
-  # lane's in the last bits (Cody's split against the compensated square), so
-  # there the NEON values match it bit for bit only where a tail is 1 - Q(x)
-  # rounded near one (scores near -5.75: Q's last-bit differences, about 1e-24,
-  # vanish in that rounding; `exact`), and to 1e-14 elsewhere, with the same
-  # decision everywhere.
+  # vector CPU can differ there). For lane 0 the original batch runs scalar
+  # tails, otherwise the older helpers' vector tails where this build has them
+  # (GCC on x86-64: the star AVX2 and AVX-512 lanes' tails, bit for bit) and
+  # their scalar tails where it has none (clang on x86-64, AArch64). Where the
+  # tails differ from the star lane's in the last bits (Cody's split against
+  # the compensated square, separately rounded or fused Horner steps), the
+  # values match bit for bit only where a tail is 1 - Q(x) rounded near one
+  # (scores near -5.75: Q's last-bit differences, about 1e-24, vanish in that
+  # rounding; `exact`), and to 1e-14 elsewhere, with the same decision
+  # everywhere.
+  same_tails <- function(lane) lane == 0L || (lane %in% 1:2 && .star_lean_tail_vector())
   same_as_batch <- function(result, lane, exact = TRUE) {
     expect_false(is.na(result$accepted))
     expect_identical(!is.null(result$batch), result$accepted)
     if (isTRUE(result$accepted)) {
-      if (exact || lane != 3L) {
+      if (exact || same_tails(lane)) {
         expect_identical(result$star, result$batch)
       } else {
         expect_lt(max(abs(result$star / result$batch - 1)), 1e-14)
