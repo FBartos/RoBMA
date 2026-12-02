@@ -256,6 +256,49 @@ time.
 Change the R controller and the port together;
 `test-00-zplot-context-native.R` pins them.
 
+Both controllers call one star kernel (`cpp_selnorm_context_star_projection`),
+which first tries a double-precision path (`selnorm-star-lean.cc.inc`) for the
+same finite rule, compression plan and outputs: the same step normalizers in
+the original path's batches (the values entry of the product routine, one call
+per row or per row and common node) at the original path's child locations
+(its expression, so a build that contracts it into a fused multiply-add fuses
+both paths alike), scaled exactly by the power of two at or
+above the largest weight; linear products, companions and coefficients in
+double with node integrals in long double; the planner's omission, bins,
+moments, polynomials and tail radii from linear weights; and grid points from
+exact Gaussian ordinates with the guarded double Horner, each point's sum
+multiplied by its grid weight once in long double. Its guards depend only on
+the call's static inputs and context scales (telescoped step product rule,
+finite positive weights with k-fold scaled products in range, normal
+quadrature weights, no raw-rule cache, direct normalizer values, context
+scales finite and at most 2^1000 with the largest collecting one at least
+2^-64), never on the grid, the allowance or threads. It stages every output and
+writes them only after the original path's final checks pass; a guard, an
+exception or a failed check writes nothing and runs the original path. A row
+the linear planner declines, and every row of a call with zero allowance or
+fewer than 16 grid points, uses the original row evaluator on the logarithms
+of its coefficients; coefficients that underflowed below 2^-1000 reach it as
+zeros, charged to the density error and the omitted mass. Every new rounding
+source is charged to `compression_error`: each coefficient's relative error
+(k + 7 double operations, plus A's own error for own normalizers), the
+omitted-coefficient bound, double offsets (32 instead of 24 epsilons per
+component), ordinates and their products, the double point sums, and one
+smallest normal double per retained component at a point for terms that
+underflow before the grid weight. Double rounding of the returned raw
+log-normalizers (order k u) is outside the ledger on both paths. The step
+normalizers are the same quantities, not the same bits, in a contracting
+build: the original path's `last + difference * probability` may fuse there
+while the star lanes round the product separately (measured at most 6e-14 of
+peak, 5% of the reported error). The kernels'
+lanes (scalar, AVX2, AVX-512, with their own CPU predicates and a test cap,
+`RoBMA_selnorm_star_lanes`) build bit-identical locations, moments and plans:
+the AVX-512 lane fuses a location exactly when the build fuses the scalar
+expression, and the planner's moment products stay unfused in every lane; values
+differ only where the scalar lane's library `erfc` stands for the vector
+lanes' rational tail outside the CDF table, within the charged bounds.
+`test-00-zplot-star-lean.R` pins both paths, the row routes (`lean_rows`), the
+lanes and a plain-R finite-rule oracle.
+
 Point-context raw-rule caches are local to one projection controller and keyed
 by the complete original inputs and numerical policy. Reuse raw rule quantities,
 not normalized or compressed curves under a changed denominator. Preserve the

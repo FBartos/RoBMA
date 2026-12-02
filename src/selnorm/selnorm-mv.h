@@ -462,7 +462,8 @@ bool cpp_selnorm_context_star_projection(
   double *compact_log_normalizers = nullptr,
   bool bounded_cdf = false, double *cdf_factor_log_errors = nullptr,
   double *input_omitted_mass_error = nullptr,
-  int threads = 1, const double *cached_rules = nullptr, double *saved_rules = nullptr
+  int threads = 1, const double *cached_rules = nullptr, double *saved_rules = nullptr,
+  bool lean_allowed = true, int *lean_status = nullptr, int *lean_rows = nullptr
 );
 
 #endif

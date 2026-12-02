@@ -22,6 +22,7 @@
 #include "selnorm/selnorm.h"
 #include "selnorm/selnorm-tail.h"
 #include "selnorm/selnorm-mv.h"
+#include "selnorm/selnorm-mixture-compression.h"
 #include "selnorm/selnorm-compact-partition.h"
 #include "selnorm/zplot-context.h"
 #include "selnorm/selnorm-parallel.h"
@@ -84,6 +85,87 @@ extern "C" SEXP RoBMA_selnorm_normal_upper_tail(SEXP x, SEXP scalar)
       LOGICAL(scalar)[0] == TRUE);
   }
   UNPROTECT(2);
+  return out;
+  ROBMA_NATIVE_END
+}
+
+// Test and timing switch for the lanes of the zplot star kernels only: 0
+// automatic, 1 no AVX-512, 2 scalar; NULL queries. Returns the previous cap
+// with the lanes this CPU supports as attributes. Every other kernel keeps its
+// own dispatch.
+extern "C" SEXP RoBMA_selnorm_star_lanes(SEXP cap)
+{
+  ROBMA_NATIVE_BEGIN(cap)
+  int requested = -1;
+  if (cap != R_NilValue) {
+    if ((TYPEOF(cap) != INTSXP && TYPEOF(cap) != REALSXP) || Rf_length(cap) != 1) {
+      Rf_error("'cap' must be one of 0, 1 and 2.");
+    }
+    const double value = Rf_asReal(cap);
+    if (!(value == 0 || value == 1 || value == 2)) Rf_error("'cap' must be one of 0, 1 and 2.");
+    requested = static_cast<int>(value);
+  }
+  SEXP out = PROTECT(Rf_ScalarInteger(selnorm_tail::star_lane_cap().load()));
+  SEXP avx512 = PROTECT(Rf_ScalarLogical(selnorm_tail::star_avx512_supported()));
+  SEXP avx2 = PROTECT(Rf_ScalarLogical(selnorm_tail::star_avx2_supported()));
+  Rf_setAttrib(out, Rf_install("avx512"), avx512);
+  Rf_setAttrib(out, Rf_install("avx2"), avx2);
+  // Stored after every allocation, so an error leaves the cap unchanged.
+  if (requested >= 0) selnorm_tail::star_lane_cap().store(requested);
+  UNPROTECT(3);
+  return out;
+  ROBMA_NATIVE_END
+}
+
+// The star lanes' CPU requirements as pure functions of the feature flags, for
+// the tests: `features` holds avx512f, avx512dq, avx512vl, avx2 and fma, and the
+// result whether the AVX-512 and the AVX2 lane would be supported.
+extern "C" SEXP RoBMA_selnorm_star_requirements(SEXP features)
+{
+  ROBMA_NATIVE_BEGIN(features)
+  if (TYPEOF(features) != LGLSXP || XLENGTH(features) != 5) {
+    Rf_error("'features' must be five logical values (avx512f, avx512dq, avx512vl, avx2, fma).");
+  }
+  const int *flag = LOGICAL(features);
+  for (int i = 0; i < 5; ++i) {
+    if (flag[i] == NA_LOGICAL) Rf_error("'features' must not contain missing values.");
+  }
+  const selnorm_tail::StarCpuFeatures cpu{flag[0] != 0, flag[1] != 0, flag[2] != 0, flag[3] != 0,
+    flag[4] != 0};
+  SEXP out = PROTECT(Rf_allocVector(LGLSXP, 2));
+  LOGICAL(out)[0] = selnorm_tail::star_avx512_supported_by(cpu);
+  LOGICAL(out)[1] = selnorm_tail::star_avx2_supported_by(cpu);
+  UNPROTECT(1);
+  return out;
+  ROBMA_NATIVE_END
+}
+
+// The star path's linear mixture planner on given components, for the lane
+// tests: c(accepted, absolute error, groups) under the current lane cap.
+// `settings` holds sd, the allowance, the coefficients' relative error and the
+// underflow bound; the evaluation charges are the star path's gamma(24, u) and
+// gamma(26, u).
+extern "C" SEXP RoBMA_selnorm_linear_plan(SEXP mean, SEXP coefficient, SEXP settings)
+{
+  ROBMA_NATIVE_BEGIN(mean, coefficient, settings)
+  if (TYPEOF(mean) != REALSXP || TYPEOF(coefficient) != REALSXP || TYPEOF(settings) != REALSXP ||
+      XLENGTH(mean) != XLENGTH(coefficient) || XLENGTH(settings) != 4) {
+    Rf_error("'mean' and 'coefficient' must be numeric vectors of one length and 'settings' four numbers.");
+  }
+  const double *setting = REAL(settings);
+  const long double unit = std::numeric_limits<double>::epsilon() / 2.0L;
+  SelNormMixtureCompression plan;
+  SelNormLinearPlanScratch scratch;
+  double scale = 0;
+  const bool accepted = selnorm_compress_gaussian_mixture_linear(REAL(mean), REAL(coefficient),
+    static_cast<std::size_t>(XLENGTH(mean)), setting[0], setting[1], setting[2], setting[3],
+    selnorm_mixture_compression_detail::gamma(24, unit),
+    selnorm_mixture_compression_detail::gamma(26, unit), &plan, &scale, scratch);
+  SEXP out = PROTECT(Rf_allocVector(REALSXP, 3));
+  REAL(out)[0] = accepted ? 1.0 : 0.0;
+  REAL(out)[1] = accepted ? static_cast<double>(plan.absolute_error) : NA_REAL;
+  REAL(out)[2] = accepted ? static_cast<double>(plan.groups.size()) : NA_REAL;
+  UNPROTECT(1);
   return out;
   ROBMA_NATIVE_END
 }

@@ -49,9 +49,10 @@ test_that("repeated context-rule probabilities retain their finite-rule density"
 }
 
 
-.zplot_context_workspace_call <- function(args, cache = NULL, budget = 0) {
+.zplot_context_workspace_call <- function(args, cache = NULL, budget = 0, lean = TRUE) {
 
   attr(args$nodes, "context_rule_cache") <- cache
+  if (!lean) attr(args$nodes, "lean") <- FALSE
   attr(args$nodes, "context_rule_cache_budget") <- as.double(budget)
   do.call(.Call, c(list("RoBMA_selnorm_context_star_zplot"), unname(args), list(PACKAGE = "RoBMA")))
 }
@@ -61,7 +62,28 @@ test_that("repeated context-rule probabilities retain their finite-rule density"
 
   attr(value, "context_rule_cache") <- NULL
   attr(value, "context_rule_cache_hit") <- NULL
+  attr(value, "lean_status") <- NULL
+  attr(value, "lean_rows") <- NULL
   value
+}
+
+
+# A raw-rule cache keeps the star kernel on its original path. Its replay must
+# equal that path bit for bit; an uncached call takes the double-precision path
+# where eligible (telescoped rules), whose curve agrees to rounding.
+.zplot_context_workspace_same <- function(cached, args) {
+
+  expect_identical(.zplot_context_workspace_value(cached),
+    .zplot_context_workspace_value(.zplot_context_workspace_call(args, lean = FALSE)))
+  lean <- .zplot_context_workspace_call(args)
+  expect_identical(attr(lean, "lean_status"), if (isTRUE(args$telescope)) 0L else 3L)
+  expect_lt(max(abs(lean$density - cached$density)), 1e-12 * max(cached$density))
+  expect_lt(max(abs(as.double(lean$compact_log_normalizers) -
+    as.double(cached$compact_log_normalizers))), 1e-13)
+  expect_lt(abs(lean$mass / cached$mass - 1), 1e-12)
+  omitted <- c(attr(lean$compression_error, "omitted_mass_error"),
+    attr(cached$compression_error, "omitted_mass_error"))
+  expect_lte(abs(omitted[[1L]] - omitted[[2L]]), 1e-9 * max(omitted))
 }
 
 
@@ -90,9 +112,8 @@ test_that("raw context rules replay new denominators and retain the complete nat
       changed$z <- seq(-3.5, 3.5, length.out = 25L)
       changed$allowance <- 0
       cached <- .zplot_context_workspace_call(changed, cache)
-      uncached <- .zplot_context_workspace_call(changed)
       expect_true(attr(cached, "context_rule_cache_hit"))
-      expect_identical(.zplot_context_workspace_value(cached), uncached)
+      .zplot_context_workspace_same(cached, changed)
     }
   }
 })
@@ -170,7 +191,7 @@ test_that("raw context cache bounds and malformed payloads are explicit", {
   initial <- .zplot_context_workspace_call(args, budget = 1024^2)
   actual <- .zplot_context_workspace_call(args, attr(initial, "context_rule_cache"))
   expect_true(attr(actual, "context_rule_cache_hit"))
-  expect_identical(.zplot_context_workspace_value(actual), .zplot_context_workspace_call(args))
+  .zplot_context_workspace_same(actual, args)
 })
 
 

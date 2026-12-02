@@ -1255,7 +1255,9 @@ const Evaluation *ZplotContextController::evaluate(int outer_order, int inner_or
   stop_if_not(out.mass > 0, "out$mass > 0");
   stop_if_not(std::isfinite(out.compression_error), "is.finite(out$compression_error)");
   NormalizerRecord record = cdf_record(out, table->rows);
-  normalizers_[std::make_tuple(outer_order, inner_order, cdf_enabled_)] = record;
+  // Keep a stored mass-only A, as R does: log-product routes can round the
+  // collected A differently, and every inner rule must see one denominator.
+  normalizers_.emplace(std::make_tuple(outer_order, inner_order, cdf_enabled_), record);
   if (own_normalizer) {
     denominator = record;
     log_D = record.log_A;
@@ -1973,6 +1975,7 @@ void zplot_star_evaluate(const ZplotStarCall &call, int threads, ZplotStarResult
   result->density.assign(call.size, 0.0);
   result->compact_log_normalizers.assign(call.contexts, kNA);
   result->cdf_factor_log_error.assign(call.contexts, 0.0);
+  result->lean_rows.assign(call.k, 0);
   double mass = kNA, error = kNA, omitted_mass_error = 0.0;
   std::size_t components = 0;
   bool available = false;
@@ -1989,7 +1992,8 @@ void zplot_star_evaluate(const ZplotStarCall &call, int threads, ZplotStarResult
       call.log_normalizers, call.context_log_weights, call.nodes, call.log_weights, call.order,
       call.z, call.size, call.allowance, result->density.data(), &mass, &error, &components,
       result->compact_log_normalizers.data(), call.bounded_cdf, result->cdf_factor_log_error.data(),
-      &omitted_mass_error, threads, call.cached_rules, call.saved_rules);
+      &omitted_mass_error, threads, call.cached_rules, call.saved_rules, call.lean,
+      &result->lean_status, result->lean_rows.data());
   } catch (const std::exception &exception) {
     message = exception.what();
   }

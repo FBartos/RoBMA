@@ -1,5 +1,6 @@
 #include "selnorm-mv.h"
 #include "selnorm-mixture-compression.h"
+#include "selnorm-tail.h"
 
 #include <R_ext/Lapack.h>
 #include <R_ext/BLAS.h>
@@ -8585,6 +8586,11 @@ bool cpp_selnorm_covariance_envelope_components(
 
 
 
+namespace {
+#include "selnorm-star-lean.cc.inc"
+}
+
+
 bool cpp_selnorm_context_star_projection(
   const double *means, int contexts, const double *covariance_lower, int dimension,
   const double *selection_se, const double *omega, int n_bins,
@@ -8595,7 +8601,8 @@ bool cpp_selnorm_context_star_projection(
   double *mass, double *compression_error, std::size_t *components,
   double *compact_log_normalizers,
   bool bounded_cdf, double *cdf_factor_log_errors, double *input_omitted_mass_error,
-  int threads, const double *cached_rules, double *saved_rules)
+  int threads, const double *cached_rules, double *saved_rules,
+  bool lean_allowed, int *lean_status, int *lean_rows)
 {
   if (input_omitted_mass_error != nullptr) *input_omitted_mass_error = 0.0;
   std::vector<double> covariance(static_cast<std::size_t>(dimension) * dimension);
@@ -8632,6 +8639,37 @@ bool cpp_selnorm_context_star_projection(
   for (int context = 0; context < contexts; ++context) {
     if (context_log_weights[context] != -std::numeric_limits<double>::infinity()) ++active_contexts;
   }
+  // The double-precision path runs first (selnorm-star-lean.cc.inc). It stages
+  // every output and writes them only after its final checks pass; a guard, an
+  // exception or a failed check leaves them untouched and the original path
+  // below runs unchanged. `lean_rows` reports each row's evaluator.
+  if (lean_rows != nullptr) std::fill_n(lean_rows, dimension, 0);
+  int lean = star_lean_forced;
+  if (lean_allowed) {
+    StarLeanResult staged;
+    try {
+      lean = star_lean_project(covariance, dimension, selection_se, envelope, omega, selection,
+        means, contexts, log_normalizers, context_log_weights, nodes, log_weights, order, z, size,
+        allowance, threads, cached_rules, saved_rules, &staged);
+    } catch (...) {
+      lean = star_lean_failed;
+    }
+    if (lean == star_lean_used) {
+      if (lean_status != nullptr) *lean_status = lean;
+      std::copy(staged.density.begin(), staged.density.end(), density);
+      if (compact_log_normalizers != nullptr) {
+        std::copy(staged.compact_log_normalizers.begin(), staged.compact_log_normalizers.end(),
+          compact_log_normalizers);
+      }
+      if (input_omitted_mass_error != nullptr) *input_omitted_mass_error = staged.omitted_mass_error;
+      if (lean_rows != nullptr) std::copy(staged.route.begin(), staged.route.end(), lean_rows);
+      *mass = staged.mass;
+      *compression_error = staged.compression_error;
+      *components = staged.components;
+      return staged.available;
+    }
+  }
+  if (lean_status != nullptr) *lean_status = lean;
   const int context_workers = threads > 1 && contexts > 1 ?
     std::min(threads, contexts) : 1;
   EnvelopeRuleProjection projection;

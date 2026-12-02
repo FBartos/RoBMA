@@ -1,6 +1,7 @@
 #ifndef ROBMA_SELNORM_TAIL_H_
 #define ROBMA_SELNORM_TAIL_H_
 
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -428,6 +429,38 @@ inline bool multiply_products_avx2(const double *value, std::size_t count, doubl
   return all;
 }
 
+// t[i] = fma(z[i], scale, -center) / sd and exp(-t[i]^2/2), four at a time;
+// the remainder goes through the same lane on a padded vector.
+inline void gaussian_ordinates_affine_avx2(const double *z, std::size_t count,
+                                           double scale, double center, double sd,
+                                           double *t, double *ordinate)
+{
+  const __m256d slope = _mm256_set1_pd(scale);
+  const __m256d intercept = _mm256_set1_pd(-center);
+  const __m256d divisor = _mm256_set1_pd(sd);
+  std::size_t index = 0;
+  for (; index + 4 <= count; index += 4) {
+    const __m256d score = _mm256_div_pd(
+      _mm256_fmadd_pd(_mm256_loadu_pd(z + index), slope, intercept), divisor);
+    _mm256_storeu_pd(t + index, score);
+    _mm256_storeu_pd(ordinate + index, vector_kernel::gaussian_ordinate(score));
+  }
+  if (index < count) {
+    double padded_in[4] = {0.0, 0.0, 0.0, 0.0};
+    double padded_t[4], padded_out[4];
+    const std::size_t remainder = count - index;
+    for (std::size_t lane = 0; lane < remainder; ++lane) padded_in[lane] = z[index + lane];
+    const __m256d score = _mm256_div_pd(
+      _mm256_fmadd_pd(_mm256_loadu_pd(padded_in), slope, intercept), divisor);
+    _mm256_storeu_pd(padded_t, score);
+    _mm256_storeu_pd(padded_out, vector_kernel::gaussian_ordinate(score));
+    for (std::size_t lane = 0; lane < remainder; ++lane) {
+      t[index + lane] = padded_t[lane];
+      ordinate[index + lane] = padded_out[lane];
+    }
+  }
+}
+
 #pragma GCC pop_options
 
 
@@ -603,6 +636,97 @@ inline bool avx512_available()
 }
 #endif
 
+// Lanes of the zplot star kernels only (the double-precision star path, its
+// step-normalizer values, its mixture planner and grid). Every other kernel
+// keeps avx2_available() and avx512_available() above. The star kernels'
+// AVX-512 regions are compiled for avx512f, avx512dq, avx512vl, avx2 and fma,
+// so their predicate checks all five. star_lane_cap() is a test switch: 0
+// automatic, 1 no AVX-512, 2 scalar.
+inline std::atomic<int> &star_lane_cap()
+{
+  static std::atomic<int> cap{0};
+  return cap;
+}
+
+// The CPU features the star kernels' target regions use, and each star lane's
+// requirement as a pure function of them. The runtime predicates below pass the
+// detected features; RoBMA_selnorm_star_requirements passes given ones, so the
+// tests pin the requirements on any CPU.
+struct StarCpuFeatures {
+  bool avx512f, avx512dq, avx512vl, avx2, fma;
+};
+
+inline bool star_avx512_supported_by(const StarCpuFeatures &cpu)
+{
+  return cpu.avx512f && cpu.avx512dq && cpu.avx512vl && cpu.avx2 && cpu.fma;
+}
+
+inline bool star_avx2_supported_by(const StarCpuFeatures &cpu)
+{
+  return cpu.avx2 && cpu.fma;
+}
+
+#if SELNORM_TAIL_HAS_AVX2
+inline StarCpuFeatures star_cpu_features()
+{
+  return {__builtin_cpu_supports("avx512f") != 0, __builtin_cpu_supports("avx512dq") != 0,
+    __builtin_cpu_supports("avx512vl") != 0, __builtin_cpu_supports("avx2") != 0,
+    __builtin_cpu_supports("fma") != 0};
+}
+#endif
+
+// Whether the CPU and the operating system support each star lane (ignoring
+// the cap), and whether the lane is in use.
+inline bool star_avx512_supported()
+{
+#if SELNORM_TAIL_HAS_AVX2
+  static const bool supported = star_avx512_supported_by(star_cpu_features());
+  return supported;
+#else
+  return false;
+#endif
+}
+
+inline bool star_avx2_supported()
+{
+#if SELNORM_TAIL_HAS_AVX2
+  static const bool supported = star_avx2_supported_by(star_cpu_features());
+  return supported;
+#else
+  return false;
+#endif
+}
+
+inline bool star_avx512_available()
+{
+  return star_avx512_supported() && star_lane_cap().load(std::memory_order_relaxed) == 0;
+}
+
+inline bool star_avx2_available()
+{
+  return star_avx2_supported() && star_lane_cap().load(std::memory_order_relaxed) <= 1;
+}
+
+// A rounded double kept apart from the operation that uses it, so a build
+// that contracts a product and a sum into a fused multiply-add (GCC's default
+// -ffp-contract=fast with FMA in the target) still rounds the product on its
+// own, as the matching vector kernels of the star path do (planner moments,
+// table polynomials, group recurrences). The star path's child locations do
+// not use it: they follow the original path's expression and its contraction
+// (star_lean_affine).
+SELNORM_TAIL_INLINE double separate_rounding(double value)
+{
+#if defined(__GNUC__) && defined(__x86_64__)
+  __asm__("" : "+x"(value));
+#elif defined(__GNUC__) && defined(__aarch64__)
+  __asm__("" : "+w"(value));
+#else
+  volatile double kept = value;
+  value = kept;
+#endif
+  return value;
+}
+
 // out[i] = Q(offset - mean[i] * inverse_sd). `scalar` forces the fallback lane
 // that builds without the vector region use, so the tests can certify it on
 // any machine.
@@ -699,6 +823,34 @@ inline bool single_boundary_normalizers(
   upper_tail_affine(location, count, offset, inverse_sd, tail);
   accumulate_boundary(tail, count, step, value, magnitude);
   return validate_normalizers(location, value, magnitude, count);
+}
+
+// Standard-normal ordinates at affine scores: t[i] = fma(z[i], scale, -center)
+// / sd, exactly rounded in both lanes, and ordinate[i] = exp(-t[i]^2/2). Within
+// |t| <= tail_cut both lanes keep the relative error within 16 unit roundoffs
+// (Cephes exponential, compensated or split square); beyond it the library
+// exponential takes over, whose result is below 2^-1014 there. A value never
+// depends on the batch around it. Used by the star path only (its lanes).
+inline void gaussian_ordinates_affine(const double *z, std::size_t count,
+                                      double scale, double center, double sd,
+                                      double *t, double *ordinate,
+                                      bool scalar = false)
+{
+#if SELNORM_TAIL_HAS_AVX2
+  if (!scalar && star_avx2_available()) {
+    gaussian_ordinates_affine_avx2(z, count, scale, center, sd, t, ordinate);
+  } else
+#endif
+  {
+    for (std::size_t index = 0; index < count; ++index) {
+      t[index] = std::fma(z[index], scale, -center) / sd;
+      ordinate[index] = std::fabs(t[index]) <= tail_cut ?
+        scalar_kernel::gaussian_ordinate(t[index]) : 0.0;
+    }
+  }
+  for (std::size_t index = 0; index < count; ++index) {
+    if (!(std::fabs(t[index]) <= tail_cut)) ordinate[index] = std::exp(-0.5 * t[index] * t[index]);
+  }
 }
 
 // product[i] *= value[i]; false when an updated product leaves [2^-960, 2^960].

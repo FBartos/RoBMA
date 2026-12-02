@@ -11,7 +11,11 @@
 - `random_variance_allocation()` gains `gate_action`; RoBMA supports only the default `"remove"` and refuses `"redistribute"`
 - Point hypotheses and exact prior densities of random-effect SDs, variances and totals in variance allocations nested two levels deep, such as the intercept and slope SDs of a block that shares the variance with other random components
 
+### Changes
+- faster `zplot()` for multivariate and multilevel selection models
+
 ### Fixes
+- `zplot()` no longer fails for some multivariate selection models with wide weight priors or extreme cutpoints
 - A point prior at zero on a factor term in `prior_mods`, `prior_scale` or their `_null` arguments fixes the term at zero instead of stopping; as a null it follows the contrast of the term's alternative and keeps its weight
 - Logical predictors are coded `FALSE` = 0 and `TRUE` = 1 whatever `options(contrasts)` (a logical interaction in a random-effect block can keep its two level columns)
 - `print_prior()` names the scale of a mean-variance allocation `sigma_common` in the priors of single random-effect quantities
