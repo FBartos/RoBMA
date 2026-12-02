@@ -43,10 +43,11 @@ inline int robma_set_native_threads(int threads)
 }
 
 // The threads a top-level call may use, resolved on the main thread: the
-// stored budget, clamped by OpenMP's own maximum where OpenMP runs the
-// regions and by the administrator ceilings of the environment
-// (selnorm-threads.h). A nested request or a forked child gets one thread.
-// No core count is detected: without a budget above one nothing threads.
+// stored budget, clamped with OpenMP by the runtime's own maximum alone
+// (OpenMP applies its environment itself), and without OpenMP by the
+// administrator ceilings of the environment (selnorm-threads.h). A nested
+// request or a forked child gets one thread. No core count is detected:
+// without a budget above one nothing threads.
 inline int robma_thread_budget()
 {
   if (robma_threads::in_region() || robma_threads::forked_child()) return 1;
@@ -54,12 +55,11 @@ inline int robma_thread_budget()
 #if defined(_OPENMP)
   const int available = omp_get_max_threads();
   if (budget <= 0) budget = available;
-  budget = std::min(budget, available);
+  return std::max(1, std::min(budget, available));
 #else
-  if (budget <= 0) budget = 1;
-#endif
   if (budget <= 1) return 1;
   return std::max(1, std::min(budget, robma_threads::environment_thread_ceiling()));
+#endif
 }
 
 // Thread count for a batch of 'rows' independent rows. Small batches stay

@@ -203,13 +203,15 @@ inline bool forked_child()
 #endif
 }
 
+#if !defined(_OPENMP)
 // ---------------------------------------------------------------------------
-// Administrator ceilings, read from the environment on the main thread when a
-// top-level call resolves its budget. An active _R_CHECK_LIMIT_CORES_ (set,
+// Administrator ceilings of the standard launcher, read from the environment
+// on the main thread when a top-level call resolves its budget (with OpenMP
+// the runtime applies its own limits). An active _R_CHECK_LIMIT_CORES_ (set,
 // non-empty and not "false" in any case, so "warn" counts; R CMD check
 // --as-cran sets it) allows two threads, as CRAN's policy asks; a positive
-// OMP_THREAD_LIMIT caps the team on both backends. Unset ceilings grant
-// nothing: they never raise a budget.
+// OMP_THREAD_LIMIT caps the team as it would an OpenMP team. Unset ceilings
+// grant nothing: they never raise a budget.
 inline int environment_thread_ceiling()
 {
   int ceiling = std::numeric_limits<int>::max();
@@ -235,6 +237,7 @@ inline int environment_thread_ceiling()
   }
   return ceiling;
 }
+#endif
 
 // ---------------------------------------------------------------------------
 // Development-probe settings (RoBMA_native_thread_probe). Off in production:

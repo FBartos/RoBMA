@@ -33,16 +33,17 @@ standard C++ threads joined before the region returns otherwise (CRAN's macOS
 builds). Both share the budget (`robma_thread_budget()`), chunks and work gates,
 and results must be bitwise identical for every thread count and both backends.
 Threads stay opt-in and no core count is detected: a stored budget of zero is
-the OpenMP default with OpenMP and one thread without; a positive
-`OMP_THREAD_LIMIT` caps it, and an active `_R_CHECK_LIMIT_CORES_` caps it at
-two. Every participant, the caller included, is marked for its stay
-(`in_worker()`); nested requests and forked children run inline. Workers
-run under the caller's floating-point controls and get their own environment
-back as a unit when they leave; on x86 they enter with clean exception flags
-(a sticky x87 flag under an unmasking control word traps) and take the x87
-control word and MXCSR explicitly. The caller's thread is never touched. Test
-threading changes on a normal build and on one whose user
-Makevars empties `SHLIB_OPENMP_CXXFLAGS` and `SHLIB_OPENMP_CFLAGS`;
+the OpenMP default with OpenMP and one thread without. With OpenMP,
+`omp_get_max_threads()` is the only clamp (the runtime applies its own
+environment); without it, a positive `OMP_THREAD_LIMIT` caps the budget and an
+active `_R_CHECK_LIMIT_CORES_` caps it at two. Every participant, the caller
+included, is marked for its stay (`in_worker()`); nested requests and forked
+children run inline. Workers run under the caller's floating-point controls
+and get their own environment back as a unit when they leave; on x86 they
+enter with clean exception flags (a sticky x87 flag under an unmasking control
+word traps) and take the x87 control word and MXCSR explicitly. The caller's
+thread is never touched. Test threading changes on a normal build and on one
+whose user Makevars empties `SHLIB_OPENMP_CXXFLAGS` and `SHLIB_OPENMP_CFLAGS`;
 `RoBMA_native_thread_probe` reports the backend, team, participating workers,
 floating-point controls and worker stack size, and records the call site, team
 and rows per worker of production regions; tests use that evidence to require

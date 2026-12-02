@@ -805,7 +805,7 @@ test_that("a forked child runs its regions serially", {
 })
 
 
-test_that("administrator limits cap the native team on either backend", {
+test_that("administrator limits cap standard threads and OpenMP keeps its runtime limit", {
 
   skip_on_cran()
   caps <- .with_thread_probe_worker({
@@ -817,13 +817,18 @@ test_that("administrator limits cap the native team on either backend", {
         team     = probe("region", 64L, 0L)$team,
         schedule = .Call("RoBMA_selnorm_row_schedule", 60000, 48 * 4, PACKAGE = "RoBMA")[["threads"]])
     }
-    list(unset = cap(), true = cap("TRUE"), warn = cap("warn"), false = cap("false"),
-      upper_false = cap("FALSE"), empty = cap(""), limit = cap(NA, "3"),
-      both = cap("TRUE", "1"), invalid = cap(NA, "three"), zero = cap(NA, "0"))
+    list(backend = probe("backend", 0L, 1L), unset = cap(), true = cap("TRUE"),
+      warn = cap("warn"), false = cap("false"), upper_false = cap("FALSE"), empty = cap(""),
+      limit = cap(NA, "3"), both = cap("TRUE", "1"), invalid = cap(NA, "three"),
+      zero = cap(NA, "0"))
   })
 
+  # Standard threads read both ceilings when a call resolves its budget.
   expected <- c(unset = 4L, true = 2L, warn = 2L, false = 4L, upper_false = 4L, empty = 4L,
     limit = 3L, both = 1L, invalid = 4L, zero = 4L)
+  # With OpenMP the runtime's own limit, read when it started (four here), is
+  # the only clamp: the environment changed afterwards changes nothing.
+  if (identical(caps$backend, "openmp")) expected[] <- 4L
   for (name in names(expected)) {
     expect_identical(unname(caps[[name]]), rep(expected[[name]], 3L), info = name)
   }
