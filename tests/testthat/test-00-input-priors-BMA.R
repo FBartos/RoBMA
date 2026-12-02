@@ -64,9 +64,11 @@ test_that("a factor term whose null and alternative contrasts differ is refused 
       message <- conditionMessage(condition)
       expect_match(message, paste0("The factor term 'g' uses the '", contrast,
         "' contrast in 'prior_mods' but the 'meandif' contrast in 'prior_mods_null'"), fixed = TRUE)
-      expect_match(message, paste0("prior_mods_null = list(g = prior_factor(\"spike\", list(0), contrast = \"",
-        contrast, "\"))"), fixed = TRUE)
-      expect_match(message, "'set_contrast_factor_predictors'", fixed = TRUE)
+      expect_match(message, paste0("Give 'g' its own null in a named list of term priors in ",
+        "'prior_mods_null', with the '", contrast, "' contrast of the alternative, such as ",
+        "prior_factor(\"spike\", list(0), contrast = \"", contrast, "\")"), fixed = TRUE)
+      expect_match(message, paste0("set 'set_contrast_factor_predictors' to '", contrast, "'"),
+        fixed = TRUE)
       expect_match(message, "leave 'prior_mods_null' unspecified", fixed = TRUE)
     }
   }
@@ -91,8 +93,10 @@ test_that("a factor term whose null and alternative contrasts differ is refused 
     message <- conditionMessage(condition)
     expect_match(message, paste0("uses the '", case$alt, "' contrast in 'prior_mods' but the '",
       case$null, "' contrast in 'prior_mods_null'"), fixed = TRUE)
-    expect_match(message, paste0("contrast = \"", case$alt, "\"))"), fixed = TRUE)
-    expect_match(message, "leave the term out of 'prior_mods_null'", fixed = TRUE)
+    expect_match(message, paste0("Give 'g' in 'prior_mods_null' a null with the '", case$alt,
+      "' contrast of the alternative, such as prior_factor(\"spike\", list(0), contrast = \"",
+      case$alt, "\"), or the point prior at zero prior(\"point\", list(0))"), fixed = TRUE)
+    expect_match(message, "leave 'g' out of 'prior_mods_null'", fixed = TRUE)
     expect_false(grepl("set_contrast_factor_predictors", message, fixed = TRUE))
   }
 
@@ -104,9 +108,11 @@ test_that("a factor term whose null and alternative contrasts differ is refused 
   expect_s3_class(condition, "RoBMA_prior_contrast_conflict")
   message <- conditionMessage(condition)
   expect_match(message, "uses the 'independent' contrast in 'prior_mods' but the 'meandif' contrast in 'prior_mods_null'", fixed = TRUE)
-  expect_match(message, "Give 'prior_mods_null' the contrast of the alternative", fixed = TRUE)
-  expect_match(message, "give the term its own null", fixed = TRUE)
-  expect_match(message, "or a named list without the term", fixed = TRUE)
+  expect_match(message, paste0("Give 'g' its own null in a named list of term priors in ",
+    "'prior_mods_null', with the 'independent' contrast of the alternative"), fixed = TRUE)
+  expect_match(message, "give 'prior_mods_null' the point prior at zero prior(\"point\", list(0))",
+    fixed = TRUE)
+  expect_match(message, "leave 'prior_mods_null' unspecified", fixed = TRUE)
   expect_false(grepl("set_contrast_factor_predictors", message, fixed = TRUE))
   # The default contrast does not help (the message names no such remedy)
   expect_error(build(mods = ~ g, prior_mods = list(g = factor_prior("independent")),
@@ -115,7 +121,7 @@ test_that("a factor term whose null and alternative contrasts differ is refused 
   # the remedies it names construct
   for (object in list(
     build(mods = ~ g, prior_mods = list(g = factor_prior("independent")),
-      prior_mods_null = BayesTools::prior_factor("spike", list(0), contrast = "independent")),
+      prior_mods_null = BayesTools::prior("point", list(0))),
     build(mods = ~ g, prior_mods = list(g = factor_prior("independent")),
       prior_mods_null = list(g = BayesTools::prior_factor("spike", list(0), contrast = "independent"))),
     build(mods = ~ g, prior_mods = list(g = factor_prior("independent")))

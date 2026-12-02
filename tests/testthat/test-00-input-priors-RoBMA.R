@@ -1517,8 +1517,11 @@ test_that("a plain zero null of a factor term follows the contrast of its altern
       "The factor term 'g' has a point prior at 0.2 in '", argument, "'. A point ",
       "prior on a factor term must be a point prior at zero, prior(\"point\", list(0)), ",
       "which fixes the term at zero in any contrast, or a prior_factor() point prior, ",
-      "whose value is defined in its contrast, e.g., ", argument, " = list(g = ",
-      "prior_factor(\"point\", list(0.2), contrast = \"treatment\"))."
+      "whose value is defined in its contrast: give 'g' in '", argument, "' the prior ",
+      "prior_factor(\"point\", list(0.2), contrast = \"treatment\") when the other priors ",
+      "of its factors use the treatment contrast, and otherwise prior_factor(\"point\", ",
+      "list(0.2), contrast = \"independent\"). The null and alternative priors of a term ",
+      "need the same contrast, and mean-difference and orthonormal priors are centered at zero."
     )
   }
   common <- list(yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN",
@@ -1619,6 +1622,161 @@ test_that("factor null completion stays within its component scale formula", {
       "component's scale formula."
     ), fixed = TRUE)
   }
+})
+
+test_that("refused factor point priors and null contrasts accept the remedies their messages give", {
+
+  # Each refusal names the term, the argument and, for a named list of scale
+  # formulas, the component, and gives the prior object for the term with the
+  # contrast rules. The remedies are applied to the refused calls: for flat
+  # moderator and scale formulas, a component of named scale formulas (whose
+  # priors nest under the component's name), and an interaction whose
+  # lower-order term is present.
+  dat <- data.frame(
+    yi  = c(-0.2, 0.1, 0.4, 0.5, 0.3, 0.0, 0.2, 0.6, -0.1),
+    sei = rep(0.2, 9),
+    g   = factor(rep(c("a", "b", "c"), 3)),
+    x   = c(0.1, 0.5, -0.3, 1.2, 0.4, -0.8, 0.9, 0.0, -0.5)
+  )
+  component_dat <- data.frame(yi = c(0.1, 0.2, 0.3, 0.4), x = c(-1, 0, 1, 2),
+    g = factor(c("a", "b", "a", "b")),
+    study = factor(c("a", "a", "b", "b")), obs = factor(seq_len(4)))
+  treatment <- BayesTools::prior_factor("normal", list(0, 1), contrast = "treatment")
+  flat <- list(yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN",
+               prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+  component <- list(yi = quote(yi), V = diag(0.04, 4), data = component_dat, measure = "GEN",
+    random = list(study_effect = ~ 1 | study, observation_effect = ~ 1 | obs),
+    scale = list(study = ~ x + g, obs = ~ x),
+    prior_scale = list(study = list(intercept = BayesTools::prior("point", list(0.3)), g = treatment),
+                       obs = list(intercept = BayesTools::prior("point", list(0.4)))),
+    prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+  # call(constructor, null) gives the null of the term in the form its argument
+  # takes (NULL leaves the term out); null(object) is the null prior of the term
+  term_list <- function(term, null) if (is.null(null)) list() else stats::setNames(list(null), term)
+  cases <- list(
+    mods = list(
+      constructors = "BMA.norm", term = "g", where = "'prior_mods_null'",
+      where_alt = "'prior_mods'",
+      call = function(constructor, null) do.call(constructor, c(flat, list(
+        mods = ~ g, prior_mods = list(g = treatment), prior_mods_null = term_list("g", null)))),
+      null = function(object) object[["priors"]][["mods"]][["g"]][[1L]]
+    ),
+    scale = list(
+      constructors = "BMA.norm", term = "g", where = "'prior_scale_null'",
+      where_alt = "'prior_scale'",
+      call = function(constructor, null) do.call(constructor, c(flat, list(
+        mods = ~ x, scale = ~ g, prior_heterogeneity_null = NULL,
+        prior_scale = list(g = treatment), prior_scale_null = term_list("g", null)))),
+      null = function(object) object[["priors"]][["scale"]][["g"]][[1L]]
+    ),
+    component = list(
+      constructors = c("BMA.mv", "RoBMA.mv"), term = "g",
+      where = "the 'study' component of 'prior_scale_null'",
+      where_alt = "the 'study' component of 'prior_scale'",
+      call = function(constructor, null) do.call(constructor, c(component, list(
+        prior_scale_null = list(study = term_list("g", null), obs = list())))),
+      null = function(object) {
+        object[["priors"]][["scale"]][["log_tau_study_effect"]][["g"]][[1L]]
+      }
+    ),
+    interaction = list(
+      constructors = c("BMA.norm", "RoBMA"), term = "g:x", where = "'prior_mods_null'",
+      where_alt = "'prior_mods'",
+      call = function(constructor, null) suppressMessages(do.call(constructor, c(flat, list(
+        mods = ~ g + g:x, prior_mods = list(g = treatment, "g:x" = treatment),
+        prior_mods_null = term_list("g:x", null))))),
+      null = function(object) object[["priors"]][["mods"]][["g:x"]][[1L]]
+    )
+  )
+
+  for (case in names(cases)) {
+    setting <- cases[[case]]
+    term    <- setting[["term"]]
+    for (constructor in setting[["constructors"]]) {
+      info <- paste(case, constructor)
+
+      # a non-zero plain point null: the treatment point that the message gives
+      # for factors whose other priors use the treatment contrast is the null
+      expect_error(
+        setting[["call"]](constructor, BayesTools::prior("point", list(0.2))),
+        paste0(
+          "The factor term '", term, "' has a point prior at 0.2 in ", setting[["where"]],
+          ". A point prior on a factor term must be a point prior at zero, ",
+          "prior(\"point\", list(0)), which fixes the term at zero in any contrast, or a ",
+          "prior_factor() point prior, whose value is defined in its contrast: give '",
+          term, "' in ", setting[["where"]], " the prior prior_factor(\"point\", list(0.2), ",
+          "contrast = \"treatment\") when the other priors of its factors use the treatment ",
+          "contrast, and otherwise prior_factor(\"point\", list(0.2), contrast = ",
+          "\"independent\"). The null and alternative priors of a term need the same ",
+          "contrast, and mean-difference and orthonormal priors are centered at zero."
+        ),
+        fixed = TRUE, class = "RoBMA_prior_error", info = info
+      )
+      object <- setting[["call"]](constructor,
+        BayesTools::prior_factor("point", list(0.2), contrast = "treatment"))
+      null <- setting[["null"]](object)
+      expect_true(BayesTools::is.prior.point(null), info = info)
+      expect_true(BayesTools::is.prior.treatment(null), info = info)
+      expect_equal(null[["parameters"]][["location"]], 0.2, info = info)
+
+      # a mean-difference null of a treatment alternative: each remedy the
+      # message gives is the zero spike in the treatment contrast
+      expect_error(
+        setting[["call"]](constructor,
+          BayesTools::prior_factor("spike", list(0), contrast = "meandif")),
+        paste0(
+          "The factor term '", term, "' uses the 'treatment' contrast in ",
+          setting[["where_alt"]], " but the 'meandif' contrast in ", setting[["where"]],
+          ", and its null and alternative priors need the same contrast. Give '", term,
+          "' in ", setting[["where"]], " a null with the 'treatment' contrast of the ",
+          "alternative, such as prior_factor(\"spike\", list(0), contrast = \"treatment\"), ",
+          "or the point prior at zero prior(\"point\", list(0)), which follows the contrast ",
+          "of the alternative; or leave '", term, "' out of ", setting[["where"]],
+          " so that its null follows the alternative."
+        ),
+        fixed = TRUE, class = "RoBMA_prior_contrast_conflict", info = info
+      )
+      remedied <- list(
+        setting[["call"]](constructor,
+          BayesTools::prior_factor("spike", list(0), contrast = "treatment")),
+        setting[["call"]](constructor, BayesTools::prior("point", list(0))),
+        # leaving the term out of the null list
+        setting[["call"]](constructor, NULL)
+      )
+      for (object in remedied[-1L]) {
+        expect_identical(object[["priors"]], remedied[[1L]][["priors"]], info = info)
+      }
+      null <- setting[["null"]](remedied[[1L]])
+      expect_true(BayesTools::is.prior.point(null), info = info)
+      expect_true(BayesTools::is.prior.treatment(null), info = info)
+      expect_equal(null[["parameters"]][["location"]], 0, info = info)
+    }
+  }
+
+  # A non-zero point alternative of 'g:x' next to a mean-difference 'g': the
+  # factor's other prior is not a treatment one, so the independent point is
+  # the remedy (a treatment point stops BayesTools' one-contrast rule).
+  center <- BayesTools::prior_factor("mnormal", list(0, 1), contrast = "meandif")
+  interaction <- function(point) do.call(brma, c(flat, list(
+    mods = ~ g + g:x, prior_mods = list(g = center, "g:x" = point))))
+  expect_error(interaction(BayesTools::prior("point", list(0.2))), paste0(
+    "The factor term 'g:x' has a point prior at 0.2 in 'prior_mods'. A point prior on a ",
+    "factor term must be a point prior at zero, prior(\"point\", list(0)), which fixes the ",
+    "term at zero in any contrast, or a prior_factor() point prior, whose value is defined ",
+    "in its contrast: give 'g:x' in 'prior_mods' the prior prior_factor(\"point\", ",
+    "list(0.2), contrast = \"treatment\") when the other priors of its factors use the ",
+    "treatment contrast, and otherwise prior_factor(\"point\", list(0.2), contrast = ",
+    "\"independent\")."
+  ), fixed = TRUE, class = "RoBMA_prior_error")
+  object <- interaction(BayesTools::prior_factor("point", list(0.2), contrast = "independent"))
+  prior  <- object[["priors"]][["mods"]][["g:x"]]
+  expect_true(BayesTools::is.prior.point(prior))
+  expect_true(BayesTools::is.prior.independent(prior))
+  expect_equal(prior[["parameters"]][["location"]], 0.2)
+  expect_error(
+    interaction(BayesTools::prior_factor("point", list(0.2), contrast = "treatment")),
+    "conflicting contrast priors across formula terms", fixed = TRUE
+  )
 })
 
 test_that("scalar priors reject PET, PEESE, and non-point discrete distributions", {
