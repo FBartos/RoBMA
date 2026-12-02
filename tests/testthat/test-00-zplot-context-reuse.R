@@ -82,7 +82,13 @@
   expect_identical(actual$value$bounded_cdf, expected$value$bounded_cdf)
   expect_identical(names(actual$value$integration_error), names(expected$value$integration_error))
   # Only coefficient-subtraction roundoff differs between the two routes.
-  expect_equal(actual$value, expected$value, tolerance = 1e-10)
+  # Point contexts that collect with a raw-rule cache take the original star
+  # path while their mass-only denominators take the double-precision path, so
+  # fused and separate raw A differ by rounding; that moves the absolute mass
+  # error by a few unit roundoffs (1.8e-16 on the extreme-tail fixture).
+  expect_lt(abs(actual$value$mass_error - expected$value$mass_error), 64 * .Machine$double.eps)
+  expect_equal(actual$value[names(actual$value) != "mass_error"],
+    expected$value[names(expected$value) != "mass_error"], tolerance = 1e-10)
 }
 
 

@@ -256,8 +256,195 @@ time.
 Change the R controller and the port together;
 `test-00-zplot-context-native.R` pins them.
 
+Both controllers call one star kernel (`cpp_selnorm_context_star_projection`),
+which first tries a double-precision path (`selnorm-star-lean.cc.inc`) for the
+same finite rule, compression plan and outputs: the same step normalizers in
+the original path's batches (a row, or a row and common node) and routes
+(bounded two-bin table, telescoped batch, per-node form; a failing telescoped
+batch moves only itself to the per-node form), the route and its constants
+decided once per row (`cpp_selnorm_star_normalizer_row`) and each batch
+evaluated in one pass that also forms the child locations (the original
+path's expression, so a build that contracts it into a fused multiply-add
+fuses both paths alike) and multiplies the group product, each value
+scaled exactly by the power of two at or
+above the largest weight; linear products, companions and coefficients in
+double with node integrals in long double; the planner's omission, bins,
+moments, polynomials and tail radii from linear weights; and grid points from
+exact Gaussian ordinates with the guarded double Horner, each point's sum
+multiplied by its grid weight once in long double. Its guards depend only on
+the call's static inputs and context scales (telescoped step product rule,
+finite positive weights with k-fold scaled products in range, normal
+quadrature weights, no raw-rule cache, direct normalizer values, context
+scales finite and at most 2^1000 with the largest collecting one at least
+2^-64), never on the grid, the allowance or threads. It stages every output and
+writes them only after the original path's final checks pass; a guard, an
+exception or a failed check writes nothing and runs the original path. A row
+the linear planner declines, and every row of a call with zero allowance or
+fewer than 16 grid points, uses the original row evaluator on the logarithms
+of its coefficients (its workspace, the grid's Gaussian recurrence and log
+weights, is built when a row of the call first needs it); coefficients that underflowed below 2^-1000 reach it as
+zeros, charged to the density error and the omitted mass. Every new rounding
+source is charged to `compression_error`: each coefficient's relative error
+(k + 7 double operations, plus A's own error for own normalizers), the
+omitted-coefficient bound, double offsets (32 instead of 24 epsilons per
+component), ordinates and their products, the double point sums, and one
+smallest normal double per retained component at a point for terms that
+underflow before the grid weight. Double rounding of the returned raw
+log-normalizers (order k u) is outside the ledger on both paths. In a
+contracting build the telescoped batch rounds as the original batch routine
+does: the scalar lane writes its expression (`contribution = difference *
+tail`, added to the normalizer and, as an absolute value, to the magnitude),
+an out-of-line probe of that expression (`star_normalizer_step_fused()`)
+tells whether the build fuses the normalizer sum, and the vector lanes then
+fuse it explicitly or round the product first, the magnitude always adding
+the rounded product, so values and accept/retry decisions match the original
+routine run with the same tails. That routine's vector tails are those of
+the older helpers, which exist only in GCC x86-64 builds, where they are the
+vector lanes' own, bit for bit. Where a build has none (clang on x86-64,
+AArch64) it uses the scalar lane's tails, which differ from a vector lane's
+in the last bits (below), and its 1e-8 magnitude check admits cancellation
+that amplifies that difference up to 1e8 times. In those builds a vector lane
+keeps a telescoped batch only if every value exceeds 2^-10 of its magnitude
+and hands any other batch to the scalar lane's body, which is that routine's
+computation bit for bit: a kept value differs from the routine's by at most
+the tails' difference amplified 2^10 times (about 1e-12 relative, not charged
+to `compression_error`), and the accept/retry decision is always the
+routine's (a kept batch is far from the 1e-8 limit in both). The trace of
+such a batch lists both bodies; GCC x86-64 builds keep every batch in its
+lane.
+The bounded two-bin normalizers are the same quantities, not the same bits,
+there: the original path's `last + difference * probability` may fuse while
+every star lane rounds the product separately (measured at most 6e-14 of
+peak, 5% of the reported error). The star kernels (normalizer batches, grid
+groups, Gaussian ordinates, coefficient emission, planner moment runs) each
+have one arithmetic body (`selnorm-star-normalizer.cc.inc`,
+`selnorm-star-kernel.cc.inc`, `selnorm-star-moments.cc.inc`) instantiated per
+lane with small lane operations (`selnorm-star-lanes.h`: loads, stores,
+explicit fused multiply-adds, rounding barriers, masks, table rows loaded and
+transposed); every function with intrinsics has its own `target` attribute
+and no lambda. The lanes behind `star_lane()` are the scalar lane (0)
+everywhere; AVX2 (1, four wide) in x86-64 builds by GCC or clang and AVX-512
+(2, eight wide) in those by GCC, chosen at run time from the CPU (clang 19.1.7
+rejected the 512-bit intrinsics and the `"+v"` barrier on baseline x86-64
+targets without the `evex512` feature, while a clang 21.1.8 Linux build
+compiled and ran the lane; rather than follow clang versions, the AVX-512 lane,
+its tail-kernel copy and its barrier are guarded from clang's parser,
+`SELNORM_STAR_HAS_AVX512`); and NEON (3, two wide) in
+AArch64 builds by GCC or clang whose target has Advanced SIMD (`__ARM_NEON`;
+part of the base architecture, so every build that does not disable it).
+Other compilers, architectures and targets use the scalar lane, and the lane
+report (`neon`, `advanced_simd`) says so. The
+vector lanes evaluate the tail kernel (exponential, Gaussian ordinate,
+rational upper tail) through their own attribute-based copies, not the GCC
+target regions of `selnorm-tail.h`, which serve the older helpers on GCC
+x86-64 only. The planner keeps eight logical partial sums at every width
+(two AVX2 or four NEON packs per eight components, the same lane assignment,
+reduction tree, min/max operand order and signed zeros). The scalar lane
+keeps each quantity's original routine: `std::fma` where the original scalar
+loops use it, `selnorm_fma` for the bounded score, the library `erfc`. The
+lanes build bit-identical locations, moments and plans from identical inputs:
+the vector lanes fuse a location exactly when the build fuses the scalar
+expression (`star_lean_location_fused()`; clang contracts it by default on
+AArch64), and planner and Horner products stay unfused in every lane (rounding
+barriers that GCC and clang both keep). Grid scores
+(`fma(z, sei, -center) / sd`) are identical across lanes where the scalar
+lane's `std::fma` is correctly rounded, as the vector lanes' hardware FMA is
+(hardware FMA, glibc, Apple's libm). MinGW's library `fma`, which an x86-64
+Windows build without FMA in its target (R's default there) calls, is not: it
+splits both factors into 26-bit halves and rounds `-center` plus the high
+product and the sum of the cross products separately, an error of up to about
+2^-23 u |z * sei| (u = 2^-53) besides a few roundings of the result. Such a
+build calls it for the scalar lane's affine scores (grid, ordinates, the
+telescoped batch's tail arguments; that lane runs automatically on a CPU
+without AVX2 or FMA, and at cap 2), and in the original path for the batch
+routine's tail arguments on a CPU without AVX2 or FMA and, through
+`selnorm_fma`, for the grid and bounded scores on a CPU without AVX or FMA
+(elsewhere both use the hardware instruction). The scalar lane's grid score
+then differs from the correctly rounded one by at most
+6u|t| + 2^-23 u |z * sei| / sd (largest ratio 0.56 on 20,000 random inputs):
+relative to the score, the second term is amplified by about
+|center| / |z * sei - center|. No charge covers this error, in either path, so
+it is outside the reported error. Within the score guard (|t| <= 37.5193),
+|z * sei| / sd <= |center| / sd + 37.52, so the second term stays below
+1.4e-20 for |center| / sd up to 1e3 and below 1.4e-17 up to 1e6: the score is
+off by a few roundings and the ordinate by at most 5e-16 of its peak; the term
+reaches 1e-13 of the peak near |center| / sd = 1e10. On the review's admitted
+synthetic input (effect 9.05e8, SE 1.03e-6, |z * sei| / sd near 1e15) the
+scalar score was 3.4e-9 off (bound 1.2e-8) and the scalar lane's curve 8.3e-10
+from the vector lanes' (peak 0.40), while their reported absolute bounds summed
+to 7.9e-13. Lanes with hardware FMA (AVX2, AVX-512, NEON) form the correctly
+rounded score and carry no such error. Grid routing (which weighted points a
+group adds and which it lists as pending for the scalar point evaluator, which
+may omit a point within the planned tail bound, evaluate the polynomial in
+double or long double, or sum the original components) agrees across lanes
+except at the thresholds of the score guard (|t| within the Cephes cut
+37.5193, normal or zero), the Horner guards (every product and sum normal, or
+an exact zero of zero operands) and the final product guard (polynomial times
+ordinate positive and finite), where a difference in the score or a last-bit
+difference in the Gaussian ordinate can move a point. The lane tests pin two
+such points: with MinGW's `fma` the scalar lane adds a point at score
+-37.519144 that the vector lanes, at the correctly rounded -37.519318, list as
+pending; at identical scores the vector lanes' ordinate, one ulp above the
+scalar lane's, rounds a product next to 2^-1075 up to 2^-1074 (added) where
+the scalar lane's rounds to zero (pending). At identical scores every such
+point stays on an existing route, added within the charged bounds (a product
+below the smallest normal is inside the underflow charge), pending, or
+evaluated from the original components, so the result stays inside the
+reported error, and grid sums differ in the last bits through the Gaussian
+ordinate (below; the review measured 365 of 1,824 sums, at most 4.3e-16
+relative). Apart from that score, values differ only where an existing
+primitive differs by lane, within the charged bounds: in the bounded two-bin
+route at 6 <= |score| < 8 (the scalar lane's library `erfc` against the vector
+lanes' rational tail), and at every score outside the table when the smaller
+weight is exactly the smallest normal, below the step value's weight guard;
+in the telescoped batch at any score, as in the older tail kernel it inherits
+(its scalar instantiation writes the rational polynomials' Horner steps as
+plain products and sums, which round separately unless the build contracts
+them, and keeps Cody's split ordinate; the vector ones fuse the steps and
+compensate the square; about 1e-15 relative at most, at 3,214 of 25,001
+central scores in the review's sweep on x86-64); and in the grid's Gaussian
+ordinate (Cody's split
+against the compensated square). AVX2 and AVX-512 agree bit for bit
+everywhere, and the bounded route's table (|score| < 6) and, under the step
+value's weight guard (the smaller weight above the smallest normal), its step
+values (|score| >= 8) agree in every lane. At that floor the scalar lane can
+accept where a vector lane declines: at score 37.6 the library `erfc` leaves a
+subnormal tail above the smallest normal, while the rational tail, beyond its
+range, gives zero and the normalizer fails its check (the double path's weight
+range excludes the floor). The lane tests pin both, the floor included,
+compare each vector lane the build has with the scalar lane and assert which
+lane's body ran in each star kernel (normalizer batches, grid groups,
+coefficient emission, planner moment runs, Gaussian ordinates), so an
+accidental scalar dispatch fails. The test and timing cap
+`RoBMA_selnorm_star_lanes` (0 automatic, 1 no AVX-512, 2 scalar; in clang
+x86-64 builds 0 and 1 select AVX2, on AArch64 NEON) limits the star lanes
+only: a star call reads `star_lane()` once and passes that lane to every star
+kernel it reaches (normalizer batches, emission, planner runs, grid groups,
+Gaussian ordinates), so one build reproduces each lane of the double path,
+while every other kernel (the older tail helpers of the likelihood, of the
+selection-adjusted z-curve density and of the original path a star call may
+fall back to) keeps the CPU's dispatch. A capped `zplot()` therefore matches
+a CPU without those lanes in its star calls, not in the last bits of the
+curve where those helpers enter it (at most 6e-17 of peak on the Assink fits
+at cap 2 on x86-64).
+`test-00-zplot-star-lean.R` pins both paths, the row routes (`lean_rows`), the
+lanes and a plain-R finite-rule oracle.
+
 Point-context raw-rule caches are local to one projection controller and keyed
 by the complete original inputs and numerical policy. Reuse raw rule quantities,
 not normalized or compressed curves under a changed denominator. Preserve the
 original coefficient arithmetic, raw masses and complete error ledger; a memory
 cap or stale key returns to the uncached computation without relaxing checks.
+The native controller's node cache (`SelNormStarNodeCache`, one per draw)
+follows the same rule for the double path: a mass-only star call keeps its
+contexts' scaled step normalizers, group products, node integrals and raw A,
+and a later call of the draw whose inputs equal them value for value
+(contexts, covariance, selection scales, weights, partition, inner rule,
+primitive policy and lane) reads them and forms its coefficients with its own
+denominators. Entries stop at 64 MiB per draw, counting everything an entry
+keeps (key, node work, their vector objects and the entry record, with
+overflow-checked arithmetic; allocator bookkeeping aside), and live for one
+step of the draw's controller (released when it finishes or suspends), so at
+most one cache per thread exists; a miss or a full cache recomputes, so
+results do not depend on the cache or the thread count, and the R
+controller, which has no cache, gives the same answers.

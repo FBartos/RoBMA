@@ -2093,6 +2093,25 @@ extern "C" SEXP RoBMA_selnorm_context_star_zplot(
     }
     bounded_cdf = LOGICAL(cdf_policy)[0] == TRUE;
   }
+  // Internal test switch: lean = FALSE keeps the original log-scale path.
+  SEXP lean_policy = Rf_getAttrib(nodes, Rf_install("lean"));
+  if (lean_policy != R_NilValue) {
+    if (TYPEOF(lean_policy) != LGLSXP || Rf_length(lean_policy) != 1 ||
+        LOGICAL(lean_policy)[0] == NA_LOGICAL) {
+      Rf_error("'lean' must be one nonmissing logical value.");
+    }
+    call.lean = LOGICAL(lean_policy)[0] == TRUE;
+  }
+  // Internal test switch: a node cache from RoBMA_selnorm_star_node_cache,
+  // as the native controller keeps one per draw.
+  SEXP node_cache = Rf_getAttrib(nodes, Rf_install("node_cache"));
+  if (node_cache != R_NilValue) {
+    if (TYPEOF(node_cache) != EXTPTRSXP || R_ExternalPtrTag(node_cache) != Rf_install("RoBMA_star_node_cache") ||
+        R_ExternalPtrAddr(node_cache) == nullptr) {
+      Rf_error("'node_cache' must be a star node cache.");
+    }
+    call.node_cache = static_cast<SelNormStarNodeCache *>(R_ExternalPtrAddr(node_cache));
+  }
   // Optional R-owned raw-rule storage. Copy bare numeric key values so node
   // attributes cannot retain the cache recursively or mutate its identity.
   SEXP input_cache = Rf_getAttrib(nodes, Rf_install("context_rule_cache"));
@@ -2211,6 +2230,14 @@ extern "C" SEXP RoBMA_selnorm_context_star_zplot(
   Rf_setAttrib(compact, Rf_install("cdf_factor_log_error"), cdf_factor);
   Rf_setAttrib(compact, Rf_install("cdf_log_error"), cdf_mass);
   Rf_setAttrib(compact, Rf_install("cdf_numerator_log_error"), cdf_numerator);
+  SEXP lean_status = PROTECT(Rf_ScalarInteger(value.lean_status));
+  Rf_setAttrib(result, Rf_install("lean_status"), lean_status);
+  // Private diagnostic: each row's evaluator on the double path (0 no
+  // components or another path, 1 linear plan, 2 original row evaluator).
+  SEXP lean_rows = PROTECT(Rf_allocVector(INTSXP, static_cast<R_xlen_t>(value.lean_rows.size())));
+  std::copy(value.lean_rows.begin(), value.lean_rows.end(), INTEGER(lean_rows));
+  Rf_setAttrib(result, Rf_install("lean_rows"), lean_rows);
+  UNPROTECT(2);
   if (available && output_cache != R_NilValue) {
     Rf_setAttrib(result, Rf_install("context_rule_cache"), output_cache);
     SEXP hit = PROTECT(Rf_ScalarLogical(cached_rules != nullptr));

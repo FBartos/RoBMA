@@ -808,6 +808,7 @@ class ZplotContextController {
 
  private:
   enum Stage { stage_setup, stage_resolve, stage_ladder, stage_done };
+  bool advance();
 
   // Inputs
   const ZplotProjectionSetup &s_;
@@ -869,6 +870,8 @@ class ZplotContextController {
   std::map<std::tuple<int, int, bool, double>, std::vector<double>> raw_rules_;
   std::map<std::tuple<int, int, int>, std::vector<bool>> selection_resolutions_;
   std::map<std::pair<int, int>, bool> sweeps_;
+  // Node work of mass-only star calls for later collecting calls (bounded).
+  SelNormStarNodeCache node_cache_;
 
   void setup();
   void uniform_density();
@@ -1122,6 +1125,7 @@ void ZplotContextController::star(const ContextTable &table, const double *log_D
   call.size = size;
   call.allowance = allowance;
   call.bounded_cdf = cdf_enabled_;
+  call.node_cache = &node_cache_;
   zplot_star_validate(call);
   // The R-owned raw-rule cache of the R controller: the same entries, keyed
   // and budgeted as there (object.size of the stored key/payload list).
@@ -1255,7 +1259,9 @@ const Evaluation *ZplotContextController::evaluate(int outer_order, int inner_or
   stop_if_not(out.mass > 0, "out$mass > 0");
   stop_if_not(std::isfinite(out.compression_error), "is.finite(out$compression_error)");
   NormalizerRecord record = cdf_record(out, table->rows);
-  normalizers_[std::make_tuple(outer_order, inner_order, cdf_enabled_)] = record;
+  // Keep a stored mass-only A, as R does: log-product routes can round the
+  // collected A differently, and every inner rule must see one denominator.
+  normalizers_.emplace(std::make_tuple(outer_order, inner_order, cdf_enabled_), record);
   if (own_normalizer) {
     denominator = record;
     log_D = record.log_A;
@@ -1455,6 +1461,16 @@ std::vector<int> priority_order(const double (&priority)[7])
 }
 
 bool ZplotContextController::step()
+{
+  const bool finished = advance();
+  // The node cache lives for one step: a parallel round keeps its finished
+  // and suspended controllers until the round ends, so only the draws being
+  // stepped (at most one per thread) hold a cache.
+  node_cache_ = SelNormStarNodeCache();
+  return finished;
+}
+
+bool ZplotContextController::advance()
 {
   try {
     if (stage_ == stage_setup) {
@@ -1973,6 +1989,7 @@ void zplot_star_evaluate(const ZplotStarCall &call, int threads, ZplotStarResult
   result->density.assign(call.size, 0.0);
   result->compact_log_normalizers.assign(call.contexts, kNA);
   result->cdf_factor_log_error.assign(call.contexts, 0.0);
+  result->lean_rows.assign(call.k, 0);
   double mass = kNA, error = kNA, omitted_mass_error = 0.0;
   std::size_t components = 0;
   bool available = false;
@@ -1989,7 +2006,8 @@ void zplot_star_evaluate(const ZplotStarCall &call, int threads, ZplotStarResult
       call.log_normalizers, call.context_log_weights, call.nodes, call.log_weights, call.order,
       call.z, call.size, call.allowance, result->density.data(), &mass, &error, &components,
       result->compact_log_normalizers.data(), call.bounded_cdf, result->cdf_factor_log_error.data(),
-      &omitted_mass_error, threads, call.cached_rules, call.saved_rules);
+      &omitted_mass_error, threads, call.cached_rules, call.saved_rules, call.lean,
+      &result->lean_status, result->lean_rows.data(), call.node_cache);
   } catch (const std::exception &exception) {
     message = exception.what();
   }

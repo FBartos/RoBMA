@@ -103,14 +103,14 @@ SELNORM_INC = selnorm/selnorm-probability.cc.inc \
 			  selnorm/selnorm-boundary.cc.inc \
 			  selnorm/selnorm-api.cc.inc
 
-r-selnorm.o: $(R_SELNORM_INC) selnorm/selnorm.h selnorm/selnorm-mv.h selnorm/selnorm-parallel.h
+r-selnorm.o: $(R_SELNORM_INC) selnorm/selnorm.h selnorm/selnorm-mv.h selnorm/selnorm-parallel.h selnorm/selnorm-expl.h
 
 selnorm/selnorm.o: $(SELNORM_INC) selnorm/selnorm.h
 
 selnorm/selnorm-mv.o distributions/DSELNORMMVSTEP.o distributions/DSELNORMCLUSTERSTEP.o distributions/DSELNORMFACTORSTEP.o: selnorm/selnorm-mv.h selnorm/selnorm.h
-selnorm/selnorm-mv.o: selnorm/selnorm-event.cc.inc selnorm/selnorm-sampling-conditioned.cc.inc
+selnorm/selnorm-mv.o: selnorm/selnorm-event.cc.inc selnorm/selnorm-sampling-conditioned.cc.inc selnorm/selnorm-star-lean.cc.inc selnorm/selnorm-star-kernel.cc.inc selnorm/selnorm-star-lanes.h
 selnorm/zplot-context.o: selnorm/zplot-context.h selnorm/selnorm.h selnorm/selnorm-mv.h selnorm/selnorm-compact-partition.h selnorm/selnorm-parallel.h r-native-boundary.h
-r-selnorm.o: selnorm/zplot-context.h selnorm/selnorm-compact-partition.h
+r-selnorm.o: selnorm/zplot-context.h selnorm/selnorm-compact-partition.h selnorm/selnorm-mixture-compression.h selnorm/selnorm-star-moments.cc.inc selnorm/selnorm-star-lanes.h
 distributions/DSELNORMSAMPLINGCONDITIONED.o: selnorm/selnorm-mv.h selnorm/selnorm.h
 
 r-regplot.o distributions/DSELNORMSTEP.o distributions/DSELNORMSTEPSWITCH.o distributions/DSELNORMKERNEL.o: selnorm/selnorm.h
@@ -121,9 +121,9 @@ $(filter distributions/DSELNORM%.o,$(OBJECTS)): distributions/selnorm-jags-bound
 # Local headers are transitive dependencies of the objects that include them.
 $(filter distributions/DSELNORM%.o,$(OBJECTS)) r-regplot.o r-selnorm.o selnorm/selnorm.o selnorm/selnorm-mv.o: selnorm/selnorm-fma.h
 r-regplot.o r-selnorm.o: plot-root.h
-r-selnorm.o selnorm/selnorm.o: selnorm/selnorm-tail.h selnorm/selnorm-tail-kernel.cc.inc
-selnorm/selnorm.o: selnorm/selnorm-cdf-table-data.h selnorm/selnorm-node-product.h
-selnorm/selnorm-mv.o: selnorm/selnorm-mixture-compression.h selnorm/selnorm-rank-one.h selnorm/selnorm-node-product.h
+r-selnorm.o selnorm/selnorm.o selnorm/selnorm-mv.o: selnorm/selnorm-tail.h selnorm/selnorm-tail-kernel.cc.inc
+selnorm/selnorm.o: selnorm/selnorm-cdf-table-data.h selnorm/selnorm-node-product.h selnorm/selnorm-star-normalizer.cc.inc selnorm/selnorm-star-lanes.h
+selnorm/selnorm-mv.o: selnorm/selnorm-mixture-compression.h selnorm/selnorm-rank-one.h selnorm/selnorm-node-product.h selnorm/selnorm-star-moments.cc.inc
 selnorm/selnorm-mv.o r-selnorm.o $(filter distributions/DSELNORM%.o,$(OBJECTS)): selnorm/selnorm-qmc-z.h
 
 # R API calls and entry boundaries must be rebuilt together.

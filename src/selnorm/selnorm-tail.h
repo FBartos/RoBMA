@@ -1,6 +1,7 @@
 #ifndef ROBMA_SELNORM_TAIL_H_
 #define ROBMA_SELNORM_TAIL_H_
 
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -22,6 +23,35 @@
 #include <immintrin.h>
 #else
 #define SELNORM_TAIL_HAS_AVX2 0
+#endif
+
+// The zplot star lanes (selnorm-star-lanes.h) use per-function target
+// attributes only, which GCC and clang (which also defines __GNUC__) both
+// accept: their x86-64 lanes (AVX2, AVX-512, chosen at run time) exist for
+// either compiler on x86-64, their NEON lane for either on AArch64 when the
+// target has Advanced SIMD (__ARM_NEON: part of the base architecture, so
+// every target unless a build disables it). Other compilers, architectures and
+// targets keep the scalar star lane.
+#if defined(__GNUC__) && (defined(__x86_64__) || defined(_M_X64))
+#define SELNORM_STAR_HAS_X86 1
+#else
+#define SELNORM_STAR_HAS_X86 0
+#endif
+// The AVX-512 star lane, its tail-kernel copy and its register barrier are
+// compiled by GCC only: clang 19.1.7 rejected the 512-bit intrinsics and the
+// "+v" barrier on baseline x86-64 targets without the evex512 target feature
+// (which earlier clang versions do not know), while a clang 21.1.8 build
+// accepted them; the rule does not follow clang versions. Under clang on
+// x86-64 the star path has the scalar and AVX2 lanes.
+#if SELNORM_STAR_HAS_X86 && !defined(__clang__)
+#define SELNORM_STAR_HAS_AVX512 1
+#else
+#define SELNORM_STAR_HAS_AVX512 0
+#endif
+#if defined(__GNUC__) && defined(__aarch64__) && defined(__ARM_NEON)
+#define SELNORM_STAR_HAS_NEON 1
+#else
+#define SELNORM_STAR_HAS_NEON 0
 #endif
 
 // Batched standard-normal upper-tail probabilities for the selection kernels.
@@ -179,9 +209,13 @@ struct ScalarLane {
   }
 };
 
+// This header's kernel copies need no target attribute: the scalar one runs
+// on the default target, the vector ones sit inside GCC target regions.
 namespace scalar_kernel {
 #define SELNORM_TAIL_LANE ScalarLane
+#define SELNORM_TAIL_TARGET
 #include "selnorm-tail-kernel.cc.inc"
+#undef SELNORM_TAIL_TARGET
 #undef SELNORM_TAIL_LANE
 }
 
@@ -257,7 +291,9 @@ struct VectorLane {
 
 namespace vector_kernel {
 #define SELNORM_TAIL_LANE VectorLane
+#define SELNORM_TAIL_TARGET
 #include "selnorm-tail-kernel.cc.inc"
+#undef SELNORM_TAIL_TARGET
 #undef SELNORM_TAIL_LANE
 }
 
@@ -510,7 +546,9 @@ struct WideLane {
 
 namespace wide_kernel {
 #define SELNORM_TAIL_LANE WideLane
+#define SELNORM_TAIL_TARGET
 #include "selnorm-tail-kernel.cc.inc"
+#undef SELNORM_TAIL_TARGET
 #undef SELNORM_TAIL_LANE
 }
 inline void upper_tail_affine_avx512(const double *mean, std::size_t count,
@@ -602,6 +640,138 @@ inline bool avx512_available()
   return supported;
 }
 #endif
+
+// Lanes of the zplot star kernels only (the double-precision star path: its
+// step normalizers, coefficient emission, mixture planner, grid and Gaussian
+// ordinates). Every other kernel keeps avx2_available() and avx512_available()
+// above, which depend on the CPU alone. The star kernels' AVX-512 regions are
+// compiled for avx512f, avx512dq, avx512vl, avx2 and fma, so their predicate
+// checks all five. star_lane_cap() is a test and timing switch for the star
+// lanes alone: 0 automatic, 1 no AVX-512 (the same as 0 in clang builds, which
+// have no AVX-512 star lane; on AArch64 the NEON lane at both), 2 scalar. A
+// star call reads star_lane() once and passes that lane to every kernel it
+// reaches.
+inline std::atomic<int> &star_lane_cap()
+{
+  static std::atomic<int> cap{0};
+  return cap;
+}
+
+// The CPU features the star kernels' target regions use, and each star lane's
+// requirement as a pure function of them. The runtime predicates below pass the
+// detected features; RoBMA_selnorm_star_requirements passes given ones, so the
+// tests pin the requirements on any CPU.
+struct StarCpuFeatures {
+  bool avx512f, avx512dq, avx512vl, avx2, fma;
+};
+
+inline bool star_avx512_supported_by(const StarCpuFeatures &cpu)
+{
+  return cpu.avx512f && cpu.avx512dq && cpu.avx512vl && cpu.avx2 && cpu.fma;
+}
+
+inline bool star_avx2_supported_by(const StarCpuFeatures &cpu)
+{
+  return cpu.avx2 && cpu.fma;
+}
+
+#if SELNORM_STAR_HAS_X86
+// __builtin_cpu_init() makes the detection independent of constructor order
+// (GCC's libgcc and clang's compiler-rt both fill the CPU model in one); both
+// compilers accept these feature names.
+inline StarCpuFeatures star_detect_cpu_features()
+{
+  __builtin_cpu_init();
+  return {__builtin_cpu_supports("avx512f") != 0, __builtin_cpu_supports("avx512dq") != 0,
+    __builtin_cpu_supports("avx512vl") != 0, __builtin_cpu_supports("avx2") != 0,
+    __builtin_cpu_supports("fma") != 0};
+}
+
+// The CPU's features, detected once into one immutable record (a function-local
+// static, initialised thread-safely on first use) that every star predicate
+// reads.
+inline const StarCpuFeatures &star_cpu_features()
+{
+  static const StarCpuFeatures features = star_detect_cpu_features();
+  return features;
+}
+#endif
+
+// Whether the CPU, the operating system and the build support each star lane
+// (ignoring the cap).
+inline bool star_avx512_supported()
+{
+#if SELNORM_STAR_HAS_AVX512
+  return star_avx512_supported_by(star_cpu_features());
+#else
+  return false;
+#endif
+}
+
+inline bool star_avx2_supported()
+{
+#if SELNORM_STAR_HAS_X86
+  return star_avx2_supported_by(star_cpu_features());
+#else
+  return false;
+#endif
+}
+
+// The NEON lane exists in every AArch64 build by GCC or clang whose target has
+// Advanced SIMD: it is part of the base architecture, so the lane needs no
+// run-time check.
+inline bool star_neon_supported()
+{
+  return SELNORM_STAR_HAS_NEON != 0;
+}
+
+// The star lane in use: 3 NEON, 2 AVX-512, 1 AVX2, 0 scalar, from one read of
+// the cap, so a cap changed by another thread meanwhile gives one coherent lane.
+inline int star_lane()
+{
+  const int cap = star_lane_cap().load(std::memory_order_relaxed);
+  if (star_neon_supported()) return cap <= 1 ? 3 : 0;
+  if (cap == 0 && star_avx512_supported()) return 2;
+  if (cap <= 1 && star_avx2_supported()) return 1;
+  return 0;
+}
+
+// Whether the older tail helpers (upper_tail_affine below, and with it the
+// original telescoped batch routine step_normalizer_batch_telescoping) run a
+// vector lane of the tail kernel in this build on this CPU. They have one only
+// in GCC x86-64 builds (SELNORM_TAIL_HAS_AVX2), on a CPU with AVX2 and FMA,
+// which every star vector lane of such a build also needs; its bits are those
+// of the star AVX2 and AVX-512 lanes' tails, while the scalar lane's tails
+// differ from them in the last bits. Elsewhere (clang, AArch64) the original
+// routine runs the scalar lane's tails.
+inline bool older_tail_vector()
+{
+#if SELNORM_TAIL_HAS_AVX2
+  return avx2_available();
+#else
+  return false;
+#endif
+}
+
+// A rounded double kept apart from the operation that uses it, so a build
+// that contracts a product and a sum into a fused multiply-add (GCC's default
+// -ffp-contract=fast with FMA in the target) still rounds the product on its
+// own, as the matching vector kernels of the star path do (planner moments,
+// table polynomials, group recurrences). The star path's child locations do
+// not use it: they follow the original path's expression and its contraction
+// (selnorm_star_lanes::*::location).
+SELNORM_TAIL_INLINE double separate_rounding(double value)
+{
+#if defined(__GNUC__) && defined(__x86_64__)
+  __asm__("" : "+x"(value));
+#elif defined(__GNUC__) && defined(__aarch64__)
+  __asm__("" : "+w"(value));
+#else
+  volatile double kept = value;
+  value = kept;
+#endif
+  return value;
+}
 
 // out[i] = Q(offset - mean[i] * inverse_sd). `scalar` forces the fallback lane
 // that builds without the vector region use, so the tests can certify it on

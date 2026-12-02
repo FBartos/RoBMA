@@ -293,6 +293,33 @@ test_that("the native context projection reproduces the R controller on every la
 })
 
 
+test_that("the native controller keeps the first stored denominator like the R controller", {
+
+  previous <- RoBMA.get_option("native_threads")
+  on.exit(RoBMA.options(native_threads = previous), add = TRUE)
+  RoBMA.options(native_threads = 1L)
+  # Without telescoping the collected and mass-only raw A take log-product
+  # routes that round differently; a collected A must not replace the
+  # mass-only record that an earlier numerator already used as its D.
+  sei <- c(.7, 1.3)
+  means <- rbind(c(-.4, .1), c(0, 0), c(.3, .5), c(.8, -.2),
+    c(-.1, .9), c(.2, -.3), c(-.2, -.1), c(.6, .3))
+  case <- list(z = c(-.7, .3, 1.6, 2.4), mean = colMeans(means),
+    covariance = matrix(c(.61, .7, .7, 1.81), 2L), factor = matrix(0, 1L, 2L), sei = sei,
+    selection = .zplot_native_test_selection(sei, 0, c(1, .2), "positive"),
+    control = set_selection_likelihood_control(relative_tolerance = .001),
+    context_means = means, absolute = NULL)
+  case$selection$telescope_probabilities <- FALSE
+  reference <- .zplot_native_test_reference(case)
+  expect_false(inherits(reference, "error"))
+  expect_false(is.null(reference))
+  expect_equal(unname(reference$quadrature), c(0, 31, 63))
+  batch <- .zplot_native_test_batch(case)
+  expect_identical(batch$status, 1L)
+  .zplot_native_test_same(reference, batch, 1L)
+})
+
+
 test_that("the native context projection keeps the controller's argument checks", {
 
   case <- .zplot_native_test_case(.zplot_native_test_fixtures[[5L]])
