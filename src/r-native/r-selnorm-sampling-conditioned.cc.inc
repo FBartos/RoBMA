@@ -352,37 +352,50 @@ static SEXP selnorm_conditioned_normalizer_or_projection_batch(
     }
   }
   const int threads = robma_batch_threads(S);
+  // Workers read only these pointers and scalars, resolved here on the main
+  // thread (the output list members included); they never touch an R object.
+  const int *kernel_mode_data = INTEGER(kernel_mode), *vector_rule_data = INTEGER(vector_rule);
+  const double *means_data = REAL(means), *diagonal_data = REAL(diagonal);
+  const double *loading_data = REAL(loading), *omega_data = REAL(omega), *sei_data = REAL(sei);
+  const double *z_lower_data = REAL(z_lower), *z_upper_data = REAL(z_upper), *qmc_data = REAL(qmc);
+  const double *z_data = project ? REAL(z) : nullptr;
+  const int effect_sign = INTEGER(sign)[0], telescope = LOGICAL(telescope_probabilities)[0];
+  const int *group_index_data = INTEGER(group_index);
+  const int initial = INTEGER(initial_points)[0];
+  const double tolerance = REAL(relative_tolerance)[0];
+  double *first_data = REAL(VECTOR_ELT(out, 0)), *mcse_data = REAL(VECTOR_ELT(out, 1));
+  double *third_data = REAL(VECTOR_ELT(out, 2));
   robma_parallel::for_rows(S, threads, [&](int s) {
     std::vector<double> row_m(static_cast<std::size_t>(K));
     std::vector<double> row_d(static_cast<std::size_t>(K));
     std::vector<double> row_l(static_cast<std::size_t>(loading_columns));
     std::vector<double> row_w(static_cast<std::size_t>(B));
     std::vector<double> row_projected(static_cast<std::size_t>(size));
-    const int mode = scalar_or_row_int(INTEGER(kernel_mode), mode_length, s, "kernel_mode");
+    const int mode = scalar_or_row_int(kernel_mode_data, mode_length, s, "kernel_mode");
     for (int row = 0; row < K; ++row) {
-      row_m[row] = REAL(means)[s + S * row];
-      row_d[row] = REAL(diagonal)[s + S * row];
+      row_m[row] = means_data[s + S * row];
+      row_d[row] = diagonal_data[s + S * row];
     }
-    for (int i = 0; i < loading_columns; ++i) row_l[i] = REAL(loading)[s + S * i];
-    for (int bin = 0; bin < B; ++bin) row_w[bin] = REAL(omega)[s + S * bin];
+    for (int i = 0; i < loading_columns; ++i) row_l[i] = loading_data[s + S * i];
+    for (int bin = 0; bin < B; ++bin) row_w[bin] = omega_data[s + S * bin];
     if (project) {
       double normalizer = 0.0;
       cpp_selnorm_factor_projection(row_m.data(), row_d.data(), row_l.data(), K, R,
-        REAL(sei), row_w.data(), B, REAL(z_lower), REAL(z_upper), INTEGER(sign)[0],
-        mode, LOGICAL(telescope_probabilities)[0],
-        scalar_or_row_int(INTEGER(vector_rule), rule_length, s, "vector_rule"),
-        INTEGER(group_index), REAL(qmc), INTEGER(initial_points)[0], maximum,
-        shifts, REAL(relative_tolerance)[0], quadrature, REAL(z), size,
-        projection_kind, row_projected.data(), &normalizer, REAL(VECTOR_ELT(out, 1)) + s, bins);
-      REAL(VECTOR_ELT(out, 0))[s] = -normalizer;
-      for (int index = 0; index < size; ++index) REAL(VECTOR_ELT(out, 2))[s + S * index] = row_projected[index];
-    } else REAL(VECTOR_ELT(out, 0))[s] = cpp_selnorm_conditioned_log_normalizer(row_m.data(),
-        row_d.data(), row_l.data(), K, R, REAL(sei), row_w.data(), B, REAL(z_lower), REAL(z_upper),
-        INTEGER(sign)[0], mode, LOGICAL(telescope_probabilities)[0],
-        scalar_or_row_int(INTEGER(vector_rule), rule_length, s, "vector_rule"),
-        INTEGER(group_index), REAL(qmc), INTEGER(initial_points)[0], maximum,
-        shifts, REAL(relative_tolerance)[0], REAL(VECTOR_ELT(out, 1)) + s,
-        REAL(VECTOR_ELT(out, 2)) + s, quadrature, nullptr, nullptr, bins);
+        sei_data, row_w.data(), B, z_lower_data, z_upper_data, effect_sign,
+        mode, telescope,
+        scalar_or_row_int(vector_rule_data, rule_length, s, "vector_rule"),
+        group_index_data, qmc_data, initial, maximum,
+        shifts, tolerance, quadrature, z_data, size,
+        projection_kind, row_projected.data(), &normalizer, mcse_data + s, bins);
+      first_data[s] = -normalizer;
+      for (int index = 0; index < size; ++index) third_data[s + S * index] = row_projected[index];
+    } else first_data[s] = cpp_selnorm_conditioned_log_normalizer(row_m.data(),
+        row_d.data(), row_l.data(), K, R, sei_data, row_w.data(), B, z_lower_data, z_upper_data,
+        effect_sign, mode, telescope,
+        scalar_or_row_int(vector_rule_data, rule_length, s, "vector_rule"),
+        group_index_data, qmc_data, initial, maximum,
+        shifts, tolerance, mcse_data + s,
+        third_data + s, quadrature, nullptr, nullptr, bins);
   });
   UNPROTECT(2);
   return out;
