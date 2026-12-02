@@ -167,8 +167,8 @@ test_that("a multiply_by attribute on a random-effect prior is refused by every 
   }
   refusal <- function(place, argument = "prior_heterogeneity") {
     paste0(
-      "The random-effect prior ", place, "'", argument, "' has a 'multiply_by' ",
-      "attribute. RoBMA does not support 'multiply_by' on random-effect priors; ",
+      "The heterogeneity prior ", place, "'", argument, "' has a 'multiply_by' ",
+      "attribute. RoBMA does not support 'multiply_by' on heterogeneity priors; ",
       "state the scale in the prior's parameters instead."
     )
   }
@@ -264,4 +264,49 @@ test_that("a multiply_by attribute on a random-effect prior is refused by every 
     )
   }
   expect_s3_class(do.call(brma.mv, c(plain, list(prior_heterogeneity = sd))), "brma.mv")
+})
+
+
+test_that("a multiply_by attribute on a plain heterogeneity prior is refused without a random-effect formula", {
+
+  dat <- data.frame(
+    yi  = c(0.10, 0.25, 0.15, 0.30, 0.05, 0.20, 0.12, 0.28),
+    sei = rep(0.2, 8)
+  )
+  sd     <- BayesTools::prior("normal", list(0, 0.5), truncation = list(0, Inf))
+  scaled <- function(prior) {
+    attr(prior, "multiply_by") <- 2
+    prior
+  }
+  refusal <- function(argument) {
+    paste0(
+      "The heterogeneity prior '", argument, "' has a 'multiply_by' attribute. RoBMA does ",
+      "not support 'multiply_by' on heterogeneity priors; state the scale in the prior's ",
+      "parameters instead."
+    )
+  }
+  common <- list(yi = quote(yi), sei = quote(sei), data = dat, measure = "GEN",
+                 prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+
+  for (constructor in c("brma", "BMA.norm", "RoBMA")) {
+    refused <- tryCatch(
+      do.call(constructor, c(common, list(prior_heterogeneity = scaled(sd)))),
+      error = function(error) error
+    )
+    expect_s3_class(refused, "RoBMA_prior_multiply_by")
+    expect_s3_class(refused, "RoBMA_prior_error")
+    expect_identical(conditionMessage(refused), refusal("prior_heterogeneity"))
+    # without the attribute, the same prior is accepted
+    expect_s3_class(do.call(constructor, c(common, list(prior_heterogeneity = sd))), "brma")
+  }
+  for (constructor in c("BMA.norm", "RoBMA")) {
+    refused <- tryCatch(
+      do.call(constructor, c(common, list(
+        prior_heterogeneity_null = scaled(BayesTools::prior("spike", list(0)))
+      ))),
+      error = function(error) error
+    )
+    expect_s3_class(refused, "RoBMA_prior_multiply_by")
+    expect_identical(conditionMessage(refused), refusal("prior_heterogeneity_null"))
+  }
 })

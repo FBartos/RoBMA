@@ -277,8 +277,10 @@
 # and correlations, the totals, weights and gates of its variance allocations,
 # also of children connected through allocation_ref(), and the components and
 # inclusion priors of mixture, spike-and-slab and ordered priors) and a plain
-# heterogeneity prior of a model with random effects, which RoBMA completes
-# into one. 'argument' names the constructor argument that holds 'prior'.
+# heterogeneity prior, which is the SD prior of the model's random effects
+# (BayesTools ignores the attribute on the heterogeneity of a model without a
+# random-effect formula). 'argument' names the constructor argument that holds
+# 'prior'.
 .check_prior.random_multiply_by        <- function(prior, argument) {
 
   place <- .random_multiply_by_place(prior)
@@ -288,8 +290,8 @@
   stop(structure(
     class = c("RoBMA_prior_multiply_by", "RoBMA_prior_error", "error", "condition"),
     list(message = paste0(
-      "The random-effect prior ", place, "'", argument, "' has a 'multiply_by' ",
-      "attribute. RoBMA does not support 'multiply_by' on random-effect priors; ",
+      "The heterogeneity prior ", place, "'", argument, "' has a 'multiply_by' ",
+      "attribute. RoBMA does not support 'multiply_by' on heterogeneity priors; ",
       "state the scale in the prior's parameters instead."
     ), call = NULL)
   ))

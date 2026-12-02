@@ -441,7 +441,7 @@
   if (is_random_prior_heterogeneity) {
     .check_prior.random_gate_action(prior_heterogeneity)
   }
-  if (is_random_prior_heterogeneity || (is_random && prior_supplied[["heterogeneity"]])) {
+  if (prior_supplied[["heterogeneity"]]) {
     .check_prior.random_multiply_by(prior_heterogeneity, "prior_heterogeneity")
   }
   random_prior_needs_default_scale <- is_random_prior_heterogeneity &&
@@ -727,10 +727,10 @@
   if (is_random_prior_heterogeneity) {
     .check_prior.random_gate_action(prior_heterogeneity)
   }
-  if (is_random_prior_heterogeneity || (is_random && prior_supplied[["heterogeneity"]])) {
+  if (prior_supplied[["heterogeneity"]]) {
     .check_prior.random_multiply_by(prior_heterogeneity, "prior_heterogeneity")
   }
-  if (is_random && prior_supplied[["heterogeneity_null"]]) {
+  if (prior_supplied[["heterogeneity_null"]]) {
     .check_prior.random_multiply_by(prior_heterogeneity_null, "prior_heterogeneity_null")
   }
   if (is_random_prior_heterogeneity && !is_random) {
