@@ -426,6 +426,42 @@ test_that("the double path and its fallback are identical at every thread count"
 })
 
 
+test_that("both star paths run their contexts and rows on a worker besides the caller", {
+
+  skip_on_cran()
+  # In a fresh four-thread worker, on the build's launcher and on standard
+  # threads: the double path's context and row regions and the original
+  # path's (forced) ones each run with a worker besides the caller and give
+  # the serial values bit for bit. 'one_group' (4 rows, 4 contexts, 15
+  # nodes) stays below the star work gate and runs serially.
+  call <- .star_lean_call
+  environment(call) <- baseenv()
+  eval(bquote(.with_kernel_thread_worker({
+    cases <- .(.star_lean_cases()[c("singleton", "negative", "excluded")])
+    call  <- .(call)
+    for (standard in c(FALSE, TRUE)) {
+      for (name in names(cases)) {
+        label <- paste(name, if (standard) "on standard threads" else "on the build's launcher")
+        RoBMA.options(native_threads = 1L)
+        serial_lean     <- call(cases[[name]], allowance = 1e-6)
+        serial_fallback <- call(cases[[name]], allowance = 1e-6, lean = FALSE)
+        RoBMA.options(native_threads = 4L)
+        lean <- .region_participation(call(cases[[name]], allowance = 1e-6), standard)
+        expect_identical(attr(lean[["value"]], "lean_status"), 0L, info = label)
+        .expect_participation(lean[["regions"]], "star_lean_contexts", label = label)
+        .expect_participation(lean[["regions"]], "star_lean_rows", label = label)
+        expect_true(.identical_bits(lean[["value"]], serial_lean), info = label)
+        fallback <- .region_participation(call(cases[[name]], allowance = 1e-6, lean = FALSE), standard)
+        expect_identical(attr(fallback[["value"]], "lean_status"), 1L, info = label)
+        .expect_participation(fallback[["regions"]], "envelope_contexts", label = label)
+        .expect_participation(fallback[["regions"]], "gaussian_mixture_rows", label = label)
+        expect_true(.identical_bits(fallback[["value"]], serial_fallback), info = label)
+      }
+    }
+  })))
+})
+
+
 test_that("every guard of the double path reaches the original path", {
 
   cases <- .star_lean_cases()

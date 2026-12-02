@@ -3444,7 +3444,7 @@ inline void selnorm_evaluate_gaussian_mixtures(
   };
   // Each worker projects onto its own copy of the workspace.
   try {
-    robma_threads::for_region(0, count, workers,
+    robma_threads::for_region("gaussian_mixture_rows", 0, count, workers,
       [&workspace](int) { return SelNormMixtureProjectionWorkspace(workspace); },
       [&evaluate](int, SelNormMixtureProjectionWorkspace &scratch, int index) {
         evaluate(index, scratch);
@@ -8773,7 +8773,7 @@ bool cpp_selnorm_context_star_projection(
     // makes the projection unavailable as in the serial loop.
     std::atomic<bool> context_failed{false};
     try {
-      robma_threads::for_region(0, contexts, context_workers,
+      robma_threads::for_region("envelope_contexts", 0, contexts, context_workers,
         [](int) { return EnvelopeRuleWorkspace(); },
         [&](int, EnvelopeRuleWorkspace &workspace, int context) {
           if (context_failed.load(std::memory_order_relaxed)) return;

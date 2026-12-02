@@ -44,7 +44,9 @@ control word and MXCSR explicitly. The caller's thread is never touched. Test
 threading changes on a normal build and on one whose user
 Makevars empties `SHLIB_OPENMP_CXXFLAGS` and `SHLIB_OPENMP_CFLAGS`;
 `RoBMA_native_thread_probe` reports the backend, team, participating workers,
-floating-point controls and worker stack size.
+floating-point controls and worker stack size, and records the call site, team
+and rows per worker of production regions; tests use that evidence to require
+a worker besides the caller at every converted site, on both launchers.
 The serial retained-context zcurve owner also polls its Chebyshev setup and
 projection topology/recurrence work. Its private per-instance projection hook
 defaults to disabled for shared, JAGS and worker workspaces; callbacks may throw

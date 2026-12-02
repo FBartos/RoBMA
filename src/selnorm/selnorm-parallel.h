@@ -193,7 +193,7 @@ void for_rows(int rows, int threads, int chunk_rows, Body &&body)
   for (int start = 0; start < rows;) {
     robma_native::check_interrupt();
     const int end = start + std::min(step, rows - start);
-    robma_threads::for_region(start, end, threads,
+    robma_threads::for_region("for_rows", start, end, threads,
       [](int) { return NoScratch(); },
       [&body](int, NoScratch &, int s) { body(s); });
     start = end;

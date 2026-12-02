@@ -880,7 +880,7 @@ void star_lean_evaluate_rows(std::vector<StarLeanRow> const &rows, double compre
       StarLeanRowScratch buffers;
     };
     try {
-      robma_threads::for_region(0, count, workers,
+      robma_threads::for_region("star_lean_rows", 0, count, workers,
         [&workspace](int) { return RowWorker{workspace, StarLeanRowScratch()}; },
         [&evaluate](int, RowWorker &scratch, int index) {
           evaluate(index, scratch.grid, scratch.buffers);
@@ -964,7 +964,7 @@ int star_lean_rules(const StarLeanSetup &setup, const double *means, int context
     // A context that throws declines like one that fails its checks; a worker
     // that cannot build its scratch fails the call, which the caller turns
     // into the original path.
-    robma_threads::for_region(0, contexts, workers,
+    robma_threads::for_region("star_lean_contexts", 0, contexts, workers,
       [](int) { return StarLeanScratch(); },
       [&](int, StarLeanScratch &scratch, int context) {
         try {

@@ -476,6 +476,47 @@
 }
 
 
+# Participation evidence of the native regions 'code' runs (development
+# probe): the launchers record each region's call site, the team that ran and
+# the rows each worker did. While recording, a region's caller waits at its
+# first row (at most five seconds) until another worker has started one, so a
+# worker besides the caller takes part whenever the team allows. 'standard'
+# runs the regions on the standard-thread launcher also in builds with
+# OpenMP. Returns the value of 'code' and the recorded regions.
+.region_participation <- function(code, standard = FALSE) {
+
+  probe <- function(action) {
+    .Call("RoBMA_native_thread_probe", action, 0L, 1L, PACKAGE = "RoBMA")
+  }
+  probe(if (standard) "participation_start_standard" else "participation_start")
+  regions <- NULL
+  on.exit(if (is.null(regions)) probe("participation_stop"), add = TRUE)
+  value   <- code
+  regions <- probe("participation_stop")
+  return(list(value = value, regions = regions))
+}
+
+
+# Requires that call site 'site' ran a region with a team of two or more in
+# which a worker other than the caller did rows (and 'rows' rows over all its
+# regions, when given): a site that bypasses the launchers, or never threads,
+# fails.
+.expect_participation <- function(regions, site, rows = NULL, label = site) {
+
+  at_site <- Filter(function(region) identical(region[["site"]], site), regions)
+  expect_true(length(at_site) > 0L, info = paste0(label, ": no region at ", site))
+  helped <- vapply(at_site, function(region) {
+    region[["team"]] > 1L && any(region[["rows"]][-1L] > 0L)
+  }, logical(1L))
+  expect_true(any(helped), info = paste0(label, ": no worker besides the caller did a row at ", site))
+  if (!is.null(rows)) {
+    total <- sum(vapply(at_site, function(region) as.double(sum(region[["rows"]])), numeric(1L)))
+    expect_identical(total, as.double(rows), info = paste0(label, ": rows at ", site))
+  }
+  return(invisible(at_site))
+}
+
+
 # Evaluate one entry point at several thread budgets and require the values to
 # be identical bit for bit, not merely close: the row partition must never
 # change a result.

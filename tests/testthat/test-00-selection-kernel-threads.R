@@ -37,7 +37,7 @@ test_that("threaded selection kernels return identical values at any thread coun
       kernel_mode    = inputs[["kernel_mode"]]
     )
 
-    .expect_thread_invariant("loglik_matrix", function() {
+    loglik_matrix <- function() {
       .selnorm_kernel_loglik_matrix(
         yi             = inputs[["yi"]],
         mu_num         = mean,
@@ -47,7 +47,20 @@ test_that("threaded selection kernels return identical values at any thread coun
         selection_spec = spec,
         kernel_mode    = inputs[["kernel_mode"]]
       )
-    }, rows = inputs[["S"]], work_per_row = inputs[["K"]] * inputs[["spec"]][["n_bins"]])
+    }
+    loglik <- .expect_thread_invariant("loglik_matrix", loglik_matrix,
+      rows = inputs[["S"]], work_per_row = inputs[["K"]] * inputs[["spec"]][["n_bins"]])
+    # The rows ran through for_rows() on a launcher, a worker besides the
+    # caller did some, and the values are the serial ones: on the build's
+    # launcher and on standard threads.
+    RoBMA.options(native_threads = 4L)
+    for (standard in c(FALSE, TRUE)) {
+      label <- paste("loglik_matrix", if (standard) "on standard threads" else "on the build's launcher")
+      run   <- .region_participation(loglik_matrix(), standard = standard)
+      .expect_participation(run[["regions"]], "for_rows", rows = inputs[["S"]], label = label)
+      expect_true(.identical_bits(run[["value"]], loglik), info = label)
+    }
+    RoBMA.options(native_threads = 1L)
     .expect_thread_invariant("loglik_row_sum", function() {
       .selnorm_kernel_loglik_row_sum(
         yi             = inputs[["yi"]],

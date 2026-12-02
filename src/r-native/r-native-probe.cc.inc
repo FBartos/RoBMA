@@ -357,7 +357,7 @@ SEXP native_probe_region(NativeProbeRegionMode mode, int rows, int requested)
     }
     if (mode == NativeProbeRegionMode::nested) {
       // A member's request runs inline: one thread, its own worker id 0.
-      entry.inner_team = robma_threads::for_region(0, 4, 4, [](int) { return 0; },
+      entry.inner_team = robma_threads::for_region("probe_nested", 0, 4, 4, [](int) { return 0; },
         [&entry](int inner, int &, int) { if (inner != 0) entry.inner_foreign = 1; });
       entry.inner_budget = robma_thread_budget();
       entry.in_worker = robma_native::in_worker() ? 1 : 0;
@@ -371,8 +371,8 @@ SEXP native_probe_region(NativeProbeRegionMode mode, int rows, int requested)
     if (mode == NativeProbeRegionMode::launch_failure) settings.launch_failure = std::max(1, expected - 1);
     NativeProbeSettingsScope probe(settings);
     team = mode == NativeProbeRegionMode::standard || mode == NativeProbeRegionMode::launch_failure ?
-      robma_threads::for_region_standard(0, rows, requested, make_scratch, visit) :
-      robma_threads::for_region(0, rows, requested, make_scratch, visit);
+      robma_threads::for_region_standard("probe", 0, rows, requested, make_scratch, visit) :
+      robma_threads::for_region("probe", 0, rows, requested, make_scratch, visit);
   }
   const int words = rows > 0 ? static_cast<int>(record[0].words.size()) : 0;
   SEXP worker = PROTECT(Rf_allocVector(INTSXP, rows));
@@ -568,8 +568,8 @@ SEXP native_probe_x87_region(NativeProbeX87Case which, bool standard, int rows, 
     settings.enter = native_probe_x87_enter;
     settings.leave = native_probe_x87_leave;
     NativeProbeSettingsScope probe(settings);
-    team = standard ? robma_threads::for_region_standard(0, rows, threads, make_scratch, visit) :
-      robma_threads::for_region(0, rows, threads, make_scratch, visit);
+    team = standard ? robma_threads::for_region_standard("probe_x87", 0, rows, threads, make_scratch, visit) :
+      robma_threads::for_region("probe_x87", 0, rows, threads, make_scratch, visit);
   }
   const double after[] = {static_cast<double>(native_probe_x87_control()),
     static_cast<double>(native_probe_x87_status()), static_cast<double>(_mm_getcsr())};
@@ -653,6 +653,49 @@ extern "C" SEXP RoBMA_native_thread_probe(SEXP action, SEXP rows, SEXP threads)
 #else
     return R_NilValue;
 #endif
+  }
+  if (mode == "participation_start" || mode == "participation_start_standard") {
+    // Production calls until the stop record their regions; the standard
+    // variant runs them on the standard launcher also with OpenMP.
+    robma_threads::detail::ProbeSettings settings;
+    settings.record = true;
+    settings.standard = mode == "participation_start_standard";
+    {
+      std::lock_guard<std::mutex> lock(robma_threads::detail::recorded_mutex);
+      robma_threads::detail::recorded_regions.clear();
+    }
+    robma_threads::detail::probe_settings = settings;
+    robma_threads::detail::probe_active.store(true, std::memory_order_release);
+    return R_NilValue;
+  }
+  if (mode == "participation_stop") {
+    // The recorded regions: call site, team and rows per worker id.
+    robma_threads::detail::probe_active.store(false, std::memory_order_release);
+    robma_threads::detail::probe_settings = robma_threads::detail::ProbeSettings();
+    std::vector<robma_threads::detail::RegionRecord> regions;
+    {
+      std::lock_guard<std::mutex> lock(robma_threads::detail::recorded_mutex);
+      regions.swap(robma_threads::detail::recorded_regions);
+    }
+    const R_xlen_t count = static_cast<R_xlen_t>(regions.size());
+    SEXP out = PROTECT(Rf_allocVector(VECSXP, count));
+    SEXP names = PROTECT(Rf_allocVector(STRSXP, 3));
+    SET_STRING_ELT(names, 0, Rf_mkChar("site"));
+    SET_STRING_ELT(names, 1, Rf_mkChar("team"));
+    SET_STRING_ELT(names, 2, Rf_mkChar("rows"));
+    for (R_xlen_t index = 0; index < count; ++index) {
+      const robma_threads::detail::RegionRecord &record = regions[static_cast<std::size_t>(index)];
+      SEXP entry = Rf_allocVector(VECSXP, 3);
+      SET_VECTOR_ELT(out, index, entry);
+      SET_VECTOR_ELT(entry, 0, Rf_mkString(record.site.c_str()));
+      SET_VECTOR_ELT(entry, 1, Rf_ScalarInteger(record.team));
+      SEXP rows_by_worker = Rf_allocVector(INTSXP, static_cast<R_xlen_t>(record.rows.size()));
+      SET_VECTOR_ELT(entry, 2, rows_by_worker);
+      std::copy(record.rows.begin(), record.rows.end(), INTEGER(rows_by_worker));
+      Rf_setAttrib(entry, R_NamesSymbol, names);
+    }
+    UNPROTECT(2);
+    return out;
   }
   NativeProbeRegionMode region = NativeProbeRegionMode::region;
   if (mode == "region") region = NativeProbeRegionMode::region;

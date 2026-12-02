@@ -9,6 +9,9 @@
 //   make_scratch(worker) -> Scratch
 //   visit(worker, Scratch &, row)
 //
+// A region also names its call site, which only the development probe's
+// participation evidence reads.
+//
 // Builds with OpenMP run the region as an OpenMP team (schedule(dynamic, 1));
 // builds without it (CRAN's macOS builds) start standard C++ threads for the
 // region and join them before it returns. No thread outlives a region and no
@@ -24,6 +27,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cstdlib>
 #include <exception>
 #include <limits>
@@ -246,6 +250,13 @@ struct ProbeSettings {
   // its own environment is back. They must not throw.
   void (*enter)(int worker) = nullptr;
   void (*leave)(int worker) = nullptr;
+  // Participation evidence: every region records its call site, the team
+  // that ran and the rows each worker did, and the caller waits (at most
+  // five seconds) at its first row until another worker has started one, so
+  // that a worker besides the caller takes part whenever the team can.
+  bool record = false;
+  // for_region() runs on the standard launcher also in builds with OpenMP.
+  bool standard = false;
 };
 
 inline std::atomic<bool> probe_active{false};
@@ -256,12 +267,29 @@ inline ProbeSettings region_probe()
   return probe_active.load(std::memory_order_acquire) ? probe_settings : ProbeSettings();
 }
 
+// The regions recorded while 'record' is set, in the order they finished.
+struct RegionRecord {
+  std::string site;
+  int team;
+  std::vector<int> rows;  // rows done by each worker id
+};
+inline std::mutex recorded_mutex;
+inline std::vector<RegionRecord> recorded_regions;
+
+inline void record_region(const char *site, int team, std::vector<int> rows)
+{
+  std::lock_guard<std::mutex> lock(recorded_mutex);
+  if (recorded_regions.size() < 100000) recorded_regions.push_back({site, team, std::move(rows)});
+}
+
 struct RegionState {
-  RegionState(int first, int last, const ProbeSettings &probe) :
-    next(first), last(last), probe(probe) {}
+  RegionState(int first, int last, int team, const ProbeSettings &probe) :
+    next(first), last(last), probe(probe), visited(probe.record ? team : 0, 0) {}
   std::atomic<long long> next;
   const long long last;
   const ProbeSettings probe;
+  std::vector<int> visited;  // rows per worker, while recording
+  std::atomic<bool> helped{false};
   std::atomic<bool> failed{false};
   std::mutex mutex;
   std::exception_ptr failure;
@@ -273,6 +301,28 @@ struct RegionState {
       if (!failure) failure = std::move(exception);
     }
     failed.store(true, std::memory_order_relaxed);
+  }
+
+  // A worker's first row: another worker than the caller marks the region
+  // as helped; a caller told to hold waits for that, for a failure or for
+  // five seconds.
+  void first_row(int worker, bool hold)
+  {
+    if (worker != 0) {
+      helped.store(true, std::memory_order_relaxed);
+      return;
+    }
+    if (!hold) return;
+    const auto start = std::chrono::steady_clock::now();
+    while (!helped.load(std::memory_order_relaxed) && !failed.load(std::memory_order_relaxed) &&
+           std::chrono::steady_clock::now() - start < std::chrono::seconds(5)) {
+      std::this_thread::yield();
+    }
+  }
+
+  void count(int worker, int rows)
+  {
+    if (worker >= 0 && static_cast<std::size_t>(worker) < visited.size()) visited[worker] = rows;
   }
 };
 
@@ -302,16 +352,20 @@ void standard_worker(int worker, RegionState &state, const FloatControls *contro
   ProbeHooks hooks(worker, state.probe);
   std::optional<WorkerFloatScope> arithmetic;
   if (controls != nullptr) arithmetic.emplace(*controls);
+  const bool hold = worker == 0 && state.probe.record;
+  int visited = 0;
   try {
     auto scratch = make_scratch(worker);
     while (!state.failed.load(std::memory_order_relaxed)) {
       const long long row = state.next.fetch_add(1, std::memory_order_relaxed);
       if (row >= state.last) break;
+      if (visited++ == 0) state.first_row(worker, hold);
       visit(worker, scratch, static_cast<int>(row));
     }
   } catch (...) {
     state.fail(std::current_exception());
   }
+  state.count(worker, visited);
 }
 
 // Joins every launched thread when the launching scope ends, including when a
@@ -345,23 +399,25 @@ inline int region_team(int first, int last, int max_threads)
 // The caller alone, in row order: a team of one, a nested request or a
 // forked child. Exceptions propagate unchanged.
 template <class MakeScratch, class Visit>
-int run_inline(int first, int last, MakeScratch &&make_scratch, Visit &&visit)
+int run_inline(const char *site, int first, int last, MakeScratch &&make_scratch, Visit &&visit)
 {
   auto scratch = make_scratch(0);
   for (int row = first; row < last; ++row) visit(0, scratch, row);
+  if (detail::region_probe().record) detail::record_region(site, 1, {std::max(0, last - first)});
   return 1;
 }
 
 // Standard C++ threads: T - 1 joinable threads and the caller as worker 0,
 // one region-local counter handing out the rows. Compiled on every build so
-// the probe can exercise it next to OpenMP.
+// the probe can exercise it next to OpenMP. 'site' names the call site in the
+// probe's participation evidence.
 template <class MakeScratch, class Visit>
-int for_region_standard(int first, int last, int max_threads,
+int for_region_standard(const char *site, int first, int last, int max_threads,
                         MakeScratch &&make_scratch, Visit &&visit)
 {
   const int team = region_team(first, last, max_threads);
-  if (team <= 1) return run_inline(first, last, make_scratch, visit);
-  detail::RegionState state(first, last, detail::region_probe());
+  if (team <= 1) return run_inline(site, first, last, make_scratch, visit);
+  detail::RegionState state(first, last, team, detail::region_probe());
   const FloatControls controls = float_controls();
   {
     std::vector<std::thread> threads;
@@ -386,6 +442,7 @@ int for_region_standard(int first, int last, int max_threads,
       detail::standard_worker(0, state, nullptr, make_scratch, visit);
     }
   }
+  if (state.probe.record) detail::record_region(site, team, state.visited);
   if (state.failure) std::rethrow_exception(state.failure);
   return team;
 }
@@ -394,13 +451,13 @@ int for_region_standard(int first, int last, int max_threads,
 // OpenMP: the same contract on an OpenMP team. Every thread reaches the
 // worksharing loop even when its scratch failed.
 template <class MakeScratch, class Visit>
-int for_region_openmp(int first, int last, int max_threads,
+int for_region_openmp(const char *site, int first, int last, int max_threads,
                       MakeScratch &&make_scratch, Visit &&visit)
 {
   const int team = region_team(first, last, max_threads);
-  if (team <= 1) return run_inline(first, last, make_scratch, visit);
+  if (team <= 1) return run_inline(site, first, last, make_scratch, visit);
   using Scratch = std::decay_t<decltype(make_scratch(0))>;
-  detail::RegionState state(first, last, detail::region_probe());
+  detail::RegionState state(first, last, team, detail::region_probe());
   const FloatControls controls = float_controls();
   std::atomic<int> actual{1};
   #pragma omp parallel num_threads(team)
@@ -411,6 +468,8 @@ int for_region_openmp(int first, int last, int max_threads,
     detail::ProbeHooks hooks(worker, state.probe);
     std::optional<WorkerFloatScope> arithmetic;
     if (worker != 0) arithmetic.emplace(controls);
+    const bool hold = worker == 0 && state.probe.record && omp_get_num_threads() > 1;
+    int visited = 0;
     std::optional<Scratch> scratch;
     try {
       scratch.emplace(make_scratch(worker));
@@ -420,29 +479,38 @@ int for_region_openmp(int first, int last, int max_threads,
     #pragma omp for schedule(dynamic, 1)
     for (int row = first; row < last; ++row) {
       if (state.failed.load(std::memory_order_relaxed)) continue;
+      if (visited++ == 0) state.first_row(worker, hold);
       try {
         visit(worker, *scratch, row);
       } catch (...) {
         state.fail(std::current_exception());
       }
     }
+    state.count(worker, visited);
+  }
+  const int ran = actual.load(std::memory_order_relaxed);
+  if (state.probe.record) {
+    state.visited.resize(static_cast<std::size_t>(ran));
+    detail::record_region(site, ran, state.visited);
   }
   if (state.failure) std::rethrow_exception(state.failure);
-  return actual.load(std::memory_order_relaxed);
+  return ran;
 }
 #endif
 
 // The region of the build: OpenMP where the compiler provides it, standard
-// threads otherwise. Returns the team size that ran.
+// threads otherwise (and when the probe asks for them). Returns the team size
+// that ran. 'site' names the call site in the probe's participation evidence.
 template <class MakeScratch, class Visit>
-int for_region(int first, int last, int max_threads,
+int for_region(const char *site, int first, int last, int max_threads,
                MakeScratch &&make_scratch, Visit &&visit)
 {
 #if defined(_OPENMP)
-  return for_region_openmp(first, last, max_threads, make_scratch, visit);
-#else
-  return for_region_standard(first, last, max_threads, make_scratch, visit);
+  if (!detail::region_probe().standard) {
+    return for_region_openmp(site, first, last, max_threads, make_scratch, visit);
+  }
 #endif
+  return for_region_standard(site, first, last, max_threads, make_scratch, visit);
 }
 
 inline const char *backend()
