@@ -7,6 +7,7 @@
 
 ### Features
 - Model-averaging constructors accept interactions whose lower-order term is omitted, with mean-difference and orthonormal priors
+- `random_variance_allocation()` gains `gate_action`; RoBMA supports only the default `"remove"` and refuses `"redistribute"`
 
 ### Fixes
 - A point prior at zero on a factor term in `prior_mods`, `prior_scale` or their `_null` arguments fixes the term at zero instead of stopping; as a null it follows the contrast of the term's alternative and keeps its weight

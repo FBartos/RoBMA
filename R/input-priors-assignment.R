@@ -220,6 +220,36 @@
   any(block_has_scale)
 }
 
+# RoBMA's own derivations of allocated SDs (allocation factor samples, pooled
+# and marginalized SDs, their qCMDE/IWMDE targets and the print_prior()
+# formulas) compute the multiplier of gate_action = "remove", so an allocation
+# that redistributes the variance of closed components is refused, also when
+# it is a child connected through allocation_ref().
+.check_prior.random_gate_action        <- function(prior) {
+
+  allocations <- prior[["allocation"]]
+  if (inherits(allocations, "random_variance_allocation")) {
+    allocations <- list(allocations)
+  }
+  for (allocation in allocations) {
+    gate_action <- allocation[["gate_action"]]
+    if (is.null(gate_action) || identical(gate_action, "remove")) {
+      next
+    }
+    stop(structure(
+      class = c("RoBMA_prior_gate_action", "RoBMA_prior_error", "error", "condition"),
+      list(message = paste0(
+        "The random-effect variance allocation '", allocation[["name"]],
+        "' in 'prior_heterogeneity' uses 'gate_action = \"", gate_action,
+        "\"', which is unavailable in RoBMA. RoBMA supports only ",
+        "'gate_action = \"remove\"' in 'random_variance_allocation()'."
+      ), call = NULL)
+    ))
+  }
+
+  invisible(TRUE)
+}
+
 .assign_prior.random_complete          <- function(prior, defaults) {
 
   if (.assign_prior.random_has_scale(prior)) {

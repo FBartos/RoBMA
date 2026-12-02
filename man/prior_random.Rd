@@ -152,7 +152,9 @@ inclusion gate.}
 
 \item{gate_action}{the BayesTools handling of the variance of a component
 whose inclusion gate closes; see \code{\link[BayesTools:prior_random]{BayesTools::random_variance_allocation()}}.
-RoBMA supports only the default \code{"remove"}.}
+RoBMA supports only the default \code{"remove"}; an allocation with
+\code{"redistribute"} stops with an error of class \code{RoBMA_prior_gate_action}
+(also of class \code{RoBMA_prior_error}).}
 
 \item{display_name}{public semantic owner used as the parameter-name prefix.
 It defaults to \code{name}; use \code{""} when a single model component needs no
