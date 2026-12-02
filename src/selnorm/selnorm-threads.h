@@ -448,8 +448,36 @@ int for_region_standard(const char *site, int first, int last, int max_threads,
 }
 
 #if defined(_OPENMP)
-// OpenMP: the same contract on an OpenMP team. Every thread reaches the
-// worksharing loop even when its scratch failed.
+namespace detail {
+
+// An OpenMP worker's rows: the region's one worksharing loop, which every
+// member reaches exactly once, with its scratch or, when building that
+// failed, without (it then only steps over its share). Returns the rows the
+// worker did.
+template <class Scratch, class Visit>
+int openmp_rows(int worker, int first, int last, Scratch *scratch, RegionState &state,
+                bool hold, Visit &visit) noexcept
+{
+  int visited = 0;
+  #pragma omp for schedule(dynamic, 1)
+  for (int row = first; row < last; ++row) {
+    if (scratch == nullptr || state.failed.load(std::memory_order_relaxed)) continue;
+    if (visited++ == 0) state.first_row(worker, hold);
+    try {
+      visit(worker, *scratch, row);
+    } catch (...) {
+      state.fail(std::current_exception());
+    }
+  }
+  return visited;
+}
+
+} // namespace detail
+
+// OpenMP: the same contract on an OpenMP team. Each worker builds its scratch
+// once, in place (a workspace without a move constructor would otherwise be
+// copied again), and every thread reaches the worksharing loop even when its
+// scratch failed.
 template <class MakeScratch, class Visit>
 int for_region_openmp(const char *site, int first, int last, int max_threads,
                       MakeScratch &&make_scratch, Visit &&visit)
@@ -470,21 +498,16 @@ int for_region_openmp(const char *site, int first, int last, int max_threads,
     if (worker != 0) arithmetic.emplace(controls);
     const bool hold = worker == 0 && state.probe.record && omp_get_num_threads() > 1;
     int visited = 0;
-    std::optional<Scratch> scratch;
+    bool built = false;
     try {
-      scratch.emplace(make_scratch(worker));
+      auto scratch = make_scratch(worker);
+      built = true;
+      visited = detail::openmp_rows<Scratch>(worker, first, last, &scratch, state, hold, visit);
     } catch (...) {
       state.fail(std::current_exception());
     }
-    #pragma omp for schedule(dynamic, 1)
-    for (int row = first; row < last; ++row) {
-      if (state.failed.load(std::memory_order_relaxed)) continue;
-      if (visited++ == 0) state.first_row(worker, hold);
-      try {
-        visit(worker, *scratch, row);
-      } catch (...) {
-        state.fail(std::current_exception());
-      }
+    if (!built) {
+      visited = detail::openmp_rows<Scratch>(worker, first, last, nullptr, state, hold, visit);
     }
     state.count(worker, visited);
   }
