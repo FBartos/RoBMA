@@ -717,7 +717,10 @@ NULL
 #' @param prior_scale prior distribution(s) for alternative scale-regression
 #' components. A single prior applies to all terms; a named list can specify
 #' term-specific components. This argument can be specified only when `scale`
-#' is specified. A named alternative `intercept` must be a single positive
+#' is specified. When `scale` is a named list of formulas, give a named list
+#' with a named list of term priors for each scale component; a single prior
+#' is not accepted there, for all components or within one. A named
+#' alternative `intercept` must be a single positive
 #' simple or point prior; it is the complete SD prior used by `log(intercept)`.
 #' Global heterogeneity declarations remain meaningful when they supply another
 #' random root or its inclusion weights; declarations replaced without a
@@ -759,7 +762,8 @@ NULL
 #' @param prior_scale_null prior distribution(s) for null scale-regression
 #' components. A single prior applies to all terms; a named list can specify
 #' term-specific components. This argument can be specified only when `scale`
-#' is specified. A point prior at zero as the null of a factor term follows
+#' is specified; with a named list of `scale` formulas it takes the shape of
+#' `prior_scale`. A point prior at zero as the null of a factor term follows
 #' the contrast of the term's alternative, as in `prior_mods_null`.
 #' @param prior_heterogeneity_allocation_null prior distribution(s) for the
 #' null cluster-level heterogeneity allocation component(s). This argument can

@@ -1562,6 +1562,47 @@ test_that("factor null completion stays within its component scale formula", {
   expect_true(all(vapply(prior, BayesTools::is.prior.treatment, logical(1))))
   expect_identical(scale[["log_tau_study_effect"]][["intercept"]][["parameters"]][["location"]], 0.3)
   expect_identical(scale[["log_tau_observation_effect"]][["intercept"]][["parameters"]][["location"]], 0.4)
+
+  # A weighted plain zero named within a component is the zero spike in the
+  # contrast of the term's alternative there (independent, which a plain zero
+  # bound in the null formula would contradict), with its weight. A single
+  # prior is not accepted with named scale formulas, for all components or
+  # within one.
+  zero <- BayesTools::prior("point", list(0), prior_weights = 2)
+  args$prior_scale$study$g <- BayesTools::prior_factor(
+    "normal", list(0, 2), contrast = "independent", prior_weights = 3
+  )
+  args$prior_unit_information_sd <- 1
+  for (constructor in c("BMA.mv", "RoBMA.mv")) {
+    plain    <- args
+    explicit <- args
+    plain$prior_scale_null    <- list(study = list(g = zero), obs = list())
+    explicit$prior_scale_null <- list(study = list(g = BayesTools::prior_factor(
+      "spike", list(0), contrast = "independent", prior_weights = 2
+    )), obs = list())
+    plain    <- do.call(constructor, plain)
+    explicit <- do.call(constructor, explicit)
+    expect_identical(plain[["priors"]], explicit[["priors"]], info = constructor)
+    prior <- plain[["priors"]][["scale"]][["log_tau_study_effect"]][["g"]]
+    expect_identical(.get_is_null(prior), c(TRUE, FALSE), info = constructor)
+    expect_identical(attr(prior, "prior_weights"), c(2, 3), info = constructor)
+    expect_identical(attr(prior, "K"), 2L, info = constructor)
+    expect_true(BayesTools::is.prior.point(prior[[1L]]), info = constructor)
+    expect_equal(prior[[1L]][["parameters"]][["location"]], 0, info = constructor)
+    expect_true(all(vapply(prior, BayesTools::is.prior.independent, logical(1))), info = constructor)
+
+    single <- args
+    single$prior_scale_null <- zero
+    expect_error(do.call(constructor, single), paste0(
+      "When 'scale' is a named list of formulas, 'prior_scale_null' must either ",
+      "be omitted or be a named list with one prior list per scale component."
+    ), fixed = TRUE)
+    single$prior_scale_null <- list(study = zero, obs = list())
+    expect_error(do.call(constructor, single), paste0(
+      "Each 'prior_scale_null' component must be a list of priors for that ",
+      "component's scale formula."
+    ), fixed = TRUE)
+  }
 })
 
 test_that("scalar priors reject PET, PEESE, and non-point discrete distributions", {

@@ -160,7 +160,10 @@ Omit \code{contrast} to inherit a mixed design.}
 \item{prior_scale}{prior distribution(s) for alternative scale-regression
 components. A single prior applies to all terms; a named list can specify
 term-specific components. This argument can be specified only when \code{scale}
-is specified. A named alternative \code{intercept} must be a single positive
+is specified. When \code{scale} is a named list of formulas, give a named list
+with a named list of term priors for each scale component; a single prior
+is not accepted there, for all components or within one. A named
+alternative \code{intercept} must be a single positive
 simple or point prior; it is the complete SD prior used by \code{log(intercept)}.
 Global heterogeneity declarations remain meaningful when they supply another
 random root or its inclusion weights; declarations replaced without a
@@ -190,7 +193,8 @@ names the term and the remedies. The same rules apply to \code{prior_scale_null}
 \item{prior_scale_null}{prior distribution(s) for null scale-regression
 components. A single prior applies to all terms; a named list can specify
 term-specific components. This argument can be specified only when \code{scale}
-is specified. A point prior at zero as the null of a factor term follows
+is specified; with a named list of \code{scale} formulas it takes the shape of
+\code{prior_scale}. A point prior at zero as the null of a factor term follows
 the contrast of the term's alternative, as in \code{prior_mods_null}.}
 
 \item{standardize_continuous_predictors}{logical. Whether to standardize continuous predictors.
