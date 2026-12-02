@@ -140,6 +140,9 @@ test_that("update() does not extend a stored allocation that redistributes close
     expect_error(update(object, sample_extend = 10L), message, fixed = TRUE,
                  class = "RoBMA_prior_gate_action")
     expect_error(update(object, sample_extend = "auto"), class = "RoBMA_prior_error")
+    # a refusal that asks for a refit carries the shared refit classes
+    expect_error(update(object, sample_extend = 10L), class = "RoBMA_refit_required")
+    expect_error(update(object, sample_extend = 10L), class = "BayesTools_refit_required")
   }
 })
 

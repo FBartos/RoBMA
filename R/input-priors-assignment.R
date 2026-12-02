@@ -225,7 +225,9 @@
 # formulas) compute the multiplier of gate_action = "remove", so an allocation
 # that redistributes the variance of closed components is refused, also when
 # it is a child connected through allocation_ref(). 'fitted = TRUE' checks the
-# stored prior of a fitted object before update() extends its chains.
+# stored prior of a fitted object before update() extends its chains; that
+# refusal asks for a refit, so it is raised through the shared refit helper and
+# also carries its classes.
 .check_prior.random_gate_action        <- function(prior, fitted = FALSE) {
 
   allocations <- prior[["allocation"]]
@@ -237,24 +239,28 @@
     if (is.null(gate_action) || identical(gate_action, "remove")) {
       next
     }
-    message <- if (fitted) {
-      paste0(
-        "The fitted model's random-effect variance allocation '", allocation[["name"]],
-        "' uses 'gate_action = \"", gate_action, "\"', which is unavailable in ",
-        "RoBMA, so the fit cannot be extended. Refit the model with ",
-        "'gate_action = \"remove\"' in 'random_variance_allocation()'."
-      )
-    } else {
-      paste0(
-        "The random-effect variance allocation '", allocation[["name"]],
-        "' in 'prior_heterogeneity' uses 'gate_action = \"", gate_action,
-        "\"', which is unavailable in RoBMA. RoBMA supports only ",
-        "'gate_action = \"remove\"' in 'random_variance_allocation()'."
+    if (fitted) {
+      tryCatch(
+        .stop_refit_required(
+          "The fitted model's random-effect variance allocation '", allocation[["name"]],
+          "' uses 'gate_action = \"", gate_action, "\"', which is unavailable in ",
+          "RoBMA, so the fit cannot be extended. Refit the model with ",
+          "'gate_action = \"remove\"' in 'random_variance_allocation()'."
+        ),
+        RoBMA_refit_required = function(error) {
+          class(error) <- c("RoBMA_prior_gate_action", "RoBMA_prior_error", class(error))
+          stop(error)
+        }
       )
     }
     stop(structure(
       class = c("RoBMA_prior_gate_action", "RoBMA_prior_error", "error", "condition"),
-      list(message = message, call = NULL)
+      list(message = paste0(
+        "The random-effect variance allocation '", allocation[["name"]],
+        "' in 'prior_heterogeneity' uses 'gate_action = \"", gate_action,
+        "\"', which is unavailable in RoBMA. RoBMA supports only ",
+        "'gate_action = \"remove\"' in 'random_variance_allocation()'."
+      ), call = NULL)
     ))
   }
 
