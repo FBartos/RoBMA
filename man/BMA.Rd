@@ -168,15 +168,19 @@ the complete intercept prior in \code{prior_mods}, or use global prior arguments
 without a formula-list intercept. The same rule applies to \code{prior_scale_null}.
 A single prior applies to all terms; a named list can specify term-specific
 components. This argument can be specified only when \code{mods} is specified.
-The null and the alternative prior of a factor term need the same contrast;
-a conflict stops with an error of class \code{RoBMA_prior_contrast_conflict}
-(also of class \code{RoBMA_prior_error}) that names the term and the remedies.
-The same rule applies to \code{prior_scale_null}.}
+A point prior at zero, \code{prior("point", list(0))}, declares no contrast: as
+the null of a factor term, given for the term or for all terms, it fixes
+the term at zero in the contrast of the term's alternative and keeps its
+prior weight. Otherwise, the null and the alternative prior of a factor term
+need the same contrast; a conflict stops with an error of class
+\code{RoBMA_prior_contrast_conflict} (also of class \code{RoBMA_prior_error}) that
+names the term and the remedies. The same rules apply to \code{prior_scale_null}.}
 
 \item{prior_scale_null}{prior distribution(s) for null scale-regression
 components. A single prior applies to all terms; a named list can specify
 term-specific components. This argument can be specified only when \code{scale}
-is specified.}
+is specified. A point prior at zero as the null of a factor term follows
+the contrast of the term's alternative, as in \code{prior_mods_null}.}
 
 \item{prior_heterogeneity_allocation_null}{prior distribution(s) for the
 null cluster-level heterogeneity allocation component(s). This argument can

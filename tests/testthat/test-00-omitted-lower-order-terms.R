@@ -204,20 +204,11 @@ test_that("an independent prior gives one coefficient per level in model-averagi
                "the 'meandif' contrast in 'prior_mods_null'"),
         class = "RoBMA_prior_contrast_conflict", fixed = TRUE
       )
-      # A plain point prior at zero declares no contrast. It takes the coding
-      # that the null formula resolves for 'g' from the other null terms,
-      # not the contrast of its own alternative, so it conflicts with the
-      # independent alternative as well.
-      plain <- tryCatch(
-        do.call(constructor, c(common, list(mods = mods, prior_mods = alternative,
-          prior_mods_null = list("g:x" = BayesTools::prior("point", list(0)))))),
-        error = identity
-      )
-      expect_s3_class(plain, "RoBMA_prior_contrast_conflict")
-      expect_match(conditionMessage(plain), paste0(
-        "^The factor term 'g:x' uses the 'independent' contrast in 'prior_mods' but the ",
-        "'(treatment|meandif|orthonormal)' contrast in 'prior_mods_null'"
-      ))
+      # a plain point prior at zero declares no contrast and follows the
+      # alternative: the null is the independent zero spike
+      plain <- do.call(constructor, c(common, list(mods = mods, prior_mods = alternative,
+        prior_mods_null = list("g:x" = BayesTools::prior("point", list(0))))))
+      expect_identical(plain[["priors"]], matching[["priors"]])
 
       treatment <- .with_coding_notes(do.call(constructor, c(common, list(
         mods = mods, set_contrast_factor_predictors = "treatment"

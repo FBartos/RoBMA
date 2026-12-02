@@ -795,8 +795,9 @@
   }
 
   # where the null of a term comes from: its own entry in a named null list or
-  # an explicit global factor prior keep their declared contrast, while a global
-  # null of another kind and the default null are built with the default contrast
+  # an explicit global factor prior keep their declared contrast (a plain point
+  # prior at zero follows the alternative), while a global null of another kind
+  # and the default null are built with the default contrast
   term_null_entries  <- if (!missing(prior_list_null) && is.list(prior_list_null) &&
                             !BayesTools::is.prior(prior_list_null)) names(prior_list_null)
   global_factor_null <- !missing(prior_list_null) && BayesTools::is.prior.factor(prior_list_null)
@@ -884,22 +885,33 @@
     refuse_ordered_mixture(term, omit_null = TRUE)
   }
   # Unspecified factor nulls use the retained alternative's declared contrast.
-  # Explicit defaults and term omissions keep their existing meaning.
+  # So does a plain point prior at zero, which declares no contrast: named for
+  # a factor term, it becomes the zero spike in the contrast of the term's
+  # alternative with its weight; given for all terms, it is named for each.
+  # Other explicit defaults, factor nulls, and term omissions keep their
+  # existing meaning.
   if (missing(prior_list_null) || is.null(prior_list_null)) {
     prior_list_null <- list()
   }
+  if (.is_plain_zero_prior(prior_list_null)) {
+    terms           <- setdiff(names(prior_list_alt), "intercept")
+    prior_list_null <- stats::setNames(rep(list(prior_list_null), length(terms)), terms)
+  }
   if (is.list(prior_list_null) && !BayesTools::is.prior(prior_list_null) &&
       (length(prior_list_null) == 0L || !is.null(names(prior_list_null)))) {
-    unspecified_null <- setdiff(names(prior_list_alt),
-      c("intercept", names(prior_list_null), par_null_omit, par_alt_omit))
+    retained_null <- setdiff(names(prior_list_alt), c("intercept", par_null_omit, par_alt_omit))
+    plain_zero    <- intersect(retained_null, names(prior_list_null)[
+      vapply(prior_list_null, .is_plain_zero_prior, logical(1))])
+    unspecified_null <- setdiff(retained_null, names(prior_list_null))
     # Terms that a regularization group of the null list supplies are specified.
     unspecified_null <- setdiff(unspecified_null,
       .regularized_group_members(prior_list_null, unspecified_null, names(prior_list_alt)))
-    for (term in unspecified_null) {
+    for (term in c(unspecified_null, plain_zero)) {
       contrast <- .prior_factor_contrast(prior_list_alt[[term]])
       if (!is.na(contrast)) {
         prior_list_null[[term]] <- BayesTools::prior_factor(
-          "spike", parameters = list(0), contrast = contrast
+          "spike", parameters = list(0), contrast = contrast,
+          prior_weights = if (term %in% plain_zero) prior_list_null[[term]][["prior_weights"]] else 1
         )
       }
     }
@@ -1021,12 +1033,29 @@
 }
 
 
+# Whether a prior is a point prior at zero that declares no factor contrast,
+# BayesTools' condition for a plain zero prior on a factor term (apart from
+# prior_none(), which RoBMA refuses for formula terms): it fixes all
+# coefficients of the term at zero in any contrast.
+.is_plain_zero_prior <- function(prior) {
+
+  if (!BayesTools::is.prior.point(prior) || BayesTools::is.prior.factor(prior) ||
+      BayesTools::is.prior.mixture(prior) || BayesTools::is.prior.spike_and_slab(prior)) {
+    return(FALSE)
+  }
+  location <- prior[["parameters"]][["location"]]
+
+  is.numeric(location) && length(location) >= 1L && isTRUE(all(location == 0))
+}
+
+
 # BayesTools refuses a mixture of factor priors with different contrasts without
 # naming the term or the arguments, so the conflict is reported before the
 # mixture is built. A null built from a global null of another kind or from the
 # default takes the contrast of `set_contrast_factor_predictors`, which then is
-# a remedy; a null given for the term itself or an explicit global factor prior
-# keeps its declared contrast, and the term can be left out of the null list.
+# a remedy; a factor prior given as the null of the term or as a global null
+# keeps its declared contrast, and the term can be left out of the null list. A
+# plain point prior at zero follows the alternative and never conflicts.
 .stop_prior_contrast_conflict <- function(term, parameter, alt_contrast, null_contrast,
                                           null_source = c("default", "term", "global_factor")) {
 

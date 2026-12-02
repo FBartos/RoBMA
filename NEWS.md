@@ -3,12 +3,13 @@
 - An interaction whose lower-order term is omitted (`~ g + g:x`, `~ g / x`, `us(1 + g:x | study)`) keeps its factor's contrast instead of one coefficient per level; the omitted term is zero in that basis
 - An independent prior on an interaction codes all its factors by level also when they have main effects (`~ g * h`)
 - The terms of a factor must use one contrast unless their prior is independent (a treatment `g:x` next to a mean-difference `g` stops)
+- `BMA.mv()` and `RoBMA.mv()` refuse `us()` blocks that correlate several mean-difference or orthonormal factor terms, such as `us(1 + g + g:x | study)`; use `diag()` or `prior_random(study = random_block(contrasts = c(g = "treatment")))` (or `"independent"`)
 
 ### Features
 - Model-averaging constructors accept interactions whose lower-order term is omitted, with mean-difference and orthonormal priors
 
 ### Fixes
-- A point prior at zero on a factor term in `prior_mods` or `prior_scale` fixes the term at zero instead of stopping
+- A point prior at zero on a factor term in `prior_mods`, `prior_scale` or their `_null` arguments fixes the term at zero instead of stopping; as a null it follows the contrast of the term's alternative and keeps its weight
 - Logical predictors are coded `FALSE` = 0 and `TRUE` = 1 whatever `options(contrasts)`
 - `print_prior()` names the scale of a mean-variance allocation `sigma_common` in the priors of single random-effect quantities
 - `print_prior()` prints the derivation of the common SD of a nested allocation and of gate-only SDs
