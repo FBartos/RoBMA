@@ -715,8 +715,9 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
     }
     return sum;
   };
-  // A point the double Horner declined: the long-double Horner of
-  // selnorm_gaussian_moment_point, else the original components.
+  // A point the grid kernel listed: selnorm_gaussian_moment_point omits it
+  // within the planned tail bound or evaluates the polynomial (double or long
+  // double Horner); otherwise the original components.
   const auto declined = [&](SelNormGaussianMomentGroup const &group, int point) {
     long double polynomial = 0.0L;
     const SelNormGaussianMomentPoint action =

@@ -40,17 +40,18 @@ SELNORM_STAR_TARGET SELNORM_TAIL_INLINE Lane::Mask is_normal(Lane::Value x)
 // positive grid weight where every guard holds and the value is positive. The
 // grid weight itself is applied once per point by the caller. Every other
 // weighted point is listed in `pending`, in increasing order, for the scalar
-// evaluation (long-double Horner or the original components); the count is
-// returned. A short last pack reads and writes only its own points, so a
-// point's value never depends on where a pack starts. The scores go through
-// `scores` (last - first values) in a loop of their own, which keeps the
-// scalar lane's fma call out of the Horner loop; a guard checks the common
-// case (a normal intermediate) first and the exact-zero exceptions only when
-// some lane needs them. Lanes add and list the same points except at a
-// guard's threshold, where a last-bit difference in the score (the scalar
-// lane's std::fma) or in the Gaussian ordinate can move a point between the
-// two. `executed`, when given, receives the bit of this lane (1 << Lane::id),
-// for the tests.
+// point evaluator (which may omit it within the planned tail bound, evaluate
+// the polynomial in double or long double, or sum the original components);
+// the count is returned. A short last pack reads and writes only its own
+// points, so a point's value never depends on where a pack starts. The scores
+// go through `scores` (last - first values) in a loop of their own, which
+// keeps the scalar lane's fma call out of the Horner loop; a guard checks the
+// common case (a normal intermediate) first and the exact-zero exceptions only
+// when some lane needs them. Lanes add and list the same points except at a
+// guard's threshold, where a difference in the score (the scalar lane's
+// std::fma) or a last-bit difference in the Gaussian ordinate can move a point
+// between the two. `executed`, when given, receives the bit of this lane
+// (1 << Lane::id), for the tests.
 SELNORM_STAR_TARGET int grid_group(const double *z, const double *weight, int first, int last,
     double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
     double *scores, unsigned *executed)
@@ -109,9 +110,12 @@ SELNORM_STAR_TARGET int grid_group(const double *z, const double *weight, int fi
 }
 
 // Standard-normal ordinates at affine scores over [0, count): t[i] = fma(z[i],
-// scale, -center) / sd, exactly rounded, and ordinate[i] = exp(-t[i]^2/2) by
-// the lane's Gaussian ordinate where |t[i]| <= tail_cut (the Cephes range;
-// zero elsewhere, where the caller takes the library exponential). Points
+// scale, -center) / sd (correctly rounded in the vector lanes and wherever the
+// scalar lane's std::fma is; MinGW's library fma is not, and its error, which
+// the cancellation in z * scale - center amplifies, is not charged: see
+// plotting.md), and ordinate[i] = exp(-t[i]^2/2) by the lane's Gaussian
+// ordinate where |t[i]| <= tail_cut (the Cephes range; zero elsewhere, where
+// the caller takes the library exponential). Points
 // outside that range enter the ordinate as zeros, so the scalar lane's
 // integer conversions stay in range. A short last pack reads and writes only
 // its own points, so a value never depends on the batch around it.

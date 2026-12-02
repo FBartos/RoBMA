@@ -349,40 +349,61 @@ AArch64), and planner and Horner products stay unfused in every lane (rounding
 barriers that GCC and clang both keep). Grid scores
 (`fma(z, sei, -center) / sd`) are identical across lanes where the scalar
 lane's `std::fma` is correctly rounded, as the vector lanes' hardware FMA is
-(hardware FMA, glibc, Apple's libm). MinGW's software `fma`, which a Windows
-build without FMA in its target calls, is not: it splits both factors into
-26-bit halves and rounds `c` plus the high product before adding the low
-products. The scalar lane's score there differs by that rounding amplified by
-the cancellation in `z * sei - center`, which no number of ulps of the score
-bounds (two ulps at an ordinary point, 4.6e-6 relative where `z * sei` nearly
-cancels `center`). Grid routing (which weighted points a group adds and which
-it lists as pending for the scalar evaluation: the long-double Horner, else
-the original components) agrees across lanes except at the thresholds of the
-score guard (|t| within the Cephes cut 37.5193, normal or zero), the Horner
-guards (every product and sum normal, or an exact zero of zero operands) and
-the final product guard (polynomial times ordinate positive and finite), where
-a last-bit difference in the score or in the Gaussian ordinate can move a
-point. The lane tests pin two such points: with MinGW's `fma` the scalar lane
-adds a point at score -37.519144 that the vector lanes, at the correctly
-rounded -37.519318, list as pending; at identical scores the vector lanes'
-ordinate, one ulp above the scalar lane's, rounds a product next to 2^-1075 up
-to 2^-1074 (added) where the scalar lane's rounds to zero (pending). Every
-such point stays on an existing route, added within the charged bounds (a
-product below the smallest normal is inside the underflow charge), pending, or
+(hardware FMA, glibc, Apple's libm). MinGW's library `fma`, which an x86-64
+Windows build without FMA in its target (R's default there) calls, is not: it
+splits both factors into 26-bit halves and rounds `-center` plus the high
+product and the sum of the cross products separately, an error of up to about
+2^-23 u |z * sei| (u = 2^-53) besides a few roundings of the result. Such a
+build calls it for the scalar lane's affine scores (grid, ordinates, the
+telescoped batch's tail arguments; that lane runs automatically on a CPU
+without AVX2 or FMA, and at cap 2), and in the original path for the batch
+routine's tail arguments on a CPU without AVX2 or FMA and, through
+`selnorm_fma`, for the grid and bounded scores on a CPU without AVX or FMA
+(elsewhere both use the hardware instruction). The scalar lane's grid score
+then differs from the correctly rounded one by at most
+6u|t| + 2^-23 u |z * sei| / sd (largest ratio 0.56 on 20,000 random inputs):
+relative to the score, the second term is amplified by about
+|center| / |z * sei - center|. No charge covers this error, in either path, so
+it is outside the reported error. Within the score guard (|t| <= 37.5193),
+|z * sei| / sd <= |center| / sd + 37.52, so the second term stays below
+1.4e-20 for |center| / sd up to 1e3 and below 1.4e-17 up to 1e6: the score is
+off by a few roundings and the ordinate by at most 5e-16 of its peak; the term
+reaches 1e-13 of the peak near |center| / sd = 1e10. On the review's admitted
+synthetic input (effect 9.05e8, SE 1.03e-6, |z * sei| / sd near 1e15) the
+scalar score was 3.4e-9 off (bound 1.2e-8) and the scalar lane's curve 8.3e-10
+from the vector lanes' (peak 0.40), while their reported absolute bounds summed
+to 7.9e-13. Lanes with hardware FMA (AVX2, AVX-512, NEON) form the correctly
+rounded score and carry no such error. Grid routing (which weighted points a
+group adds and which it lists as pending for the scalar point evaluator, which
+may omit a point within the planned tail bound, evaluate the polynomial in
+double or long double, or sum the original components) agrees across lanes
+except at the thresholds of the score guard (|t| within the Cephes cut
+37.5193, normal or zero), the Horner guards (every product and sum normal, or
+an exact zero of zero operands) and the final product guard (polynomial times
+ordinate positive and finite), where a difference in the score or a last-bit
+difference in the Gaussian ordinate can move a point. The lane tests pin two
+such points: with MinGW's `fma` the scalar lane adds a point at score
+-37.519144 that the vector lanes, at the correctly rounded -37.519318, list as
+pending; at identical scores the vector lanes' ordinate, one ulp above the
+scalar lane's, rounds a product next to 2^-1075 up to 2^-1074 (added) where
+the scalar lane's rounds to zero (pending). At identical scores every such
+point stays on an existing route, added within the charged bounds (a product
+below the smallest normal is inside the underflow charge), pending, or
 evaluated from the original components, so the result stays inside the
-reported error. Grid sums differ in the last bits through the Gaussian
+reported error, and grid sums differ in the last bits through the Gaussian
 ordinate (below; the review measured 365 of 1,824 sums, at most 4.3e-16
-relative). Values differ only where an existing primitive differs by
-lane, within the charged bounds: in the bounded two-bin route at
-6 <= |score| < 8 (the scalar lane's library `erfc` against the vector lanes'
-rational tail), and at every score outside the table when the smaller weight
-is exactly the smallest normal, below the step value's weight guard; in the
-telescoped batch at any score, as in the older tail kernel it inherits (its
-scalar instantiation writes the rational polynomials' Horner steps as plain
-products and sums, which round separately unless the build contracts them, and
-keeps Cody's split ordinate; the vector ones fuse the steps and compensate the
-square; about 1e-15 relative at most, at 3,214 of 25,001 central scores in the
-review's sweep on x86-64); and in the grid's Gaussian ordinate (Cody's split
+relative). Apart from that score, values differ only where an existing
+primitive differs by lane, within the charged bounds: in the bounded two-bin
+route at 6 <= |score| < 8 (the scalar lane's library `erfc` against the vector
+lanes' rational tail), and at every score outside the table when the smaller
+weight is exactly the smallest normal, below the step value's weight guard;
+in the telescoped batch at any score, as in the older tail kernel it inherits
+(its scalar instantiation writes the rational polynomials' Horner steps as
+plain products and sums, which round separately unless the build contracts
+them, and keeps Cody's split ordinate; the vector ones fuse the steps and
+compensate the square; about 1e-15 relative at most, at 3,214 of 25,001
+central scores in the review's sweep on x86-64); and in the grid's Gaussian
+ordinate (Cody's split
 against the compensated square). AVX2 and AVX-512 agree bit for bit
 everywhere, and the bounded route's table (|score| < 6) and, under the step
 value's weight guard (the smaller weight above the smallest normal), its step

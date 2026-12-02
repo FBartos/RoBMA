@@ -852,26 +852,64 @@ test_that("the shared grid kernel evaluates the same points in every lane", {
     expect_identical(run$pending, 0L)
     expect_identical(run$accum, 0)
   }
-  # The scalar lane's score is its std::fma's (the exact-fma detection of the
-  # cases above).
+  # The scalar lane's score is its std::fma's. The scalar ordinate entry forms
+  # the same score outside the grid kernel: the grid's scalar score must equal
+  # it, and the expected route follows from that independent value, not from
+  # the output under test.
   scalar <- runs[[1L]]
-  exact_fma <- identical(scalar$scores, score_cut)
+  scalar_ordinate <- ordinate(z_cut, sei_cut, center_cut, sd_cut, 0L)
+  expect_identical(scalar$scores, scalar_ordinate$t)
+  exact_fma <- identical(scalar_ordinate$t, score_cut)
   expect_true(exact_fma || .Platform$OS.type == "windows")
-  if (exact_fma) {
-    # A correctly rounded std::fma: the scalar lane routes as the vector lanes.
-    expect_identical(scalar$pending, 0L)
-    expect_identical(scalar$accum, 0)
-  } else {
-    # MinGW's software fma (Rtools 4.5, a build without FMA in its target)
+  if (!exact_fma) {
+    # MinGW's library fma (Rtools 4.5, a build without FMA in its target)
     # splits both factors into 26-bit halves and rounds -center plus the high
-    # product before adding the low products. The cancellation amplifies that
-    # rounding to 4.6e-6 of the score: -0x1.2c2735113e75p+5 (-37.519144), inside
-    # the cut, so the scalar lane adds the point (its own ordinate there) that
-    # the vector lanes list.
-    expect_identical(scalar$scores, -0x1.2c2735113e75p+5)
+    # product and the sum of the cross products separately. The cancellation
+    # amplifies that rounding to 4.6e-6 of the score: -0x1.2c2735113e75p+5
+    # (-37.519144), inside the cut.
+    expect_identical(scalar_ordinate$t, -0x1.2c2735113e75p+5)
+  }
+  if (abs(scalar_ordinate$t) <= 37.5193) {
+    # Inside the cut the scalar lane adds the point (c0 times its own
+    # ordinate there) that the vector lanes list.
     expect_identical(scalar$pending, integer())
     expect_gt(scalar$accum, 0)
-    expect_identical(scalar$accum, ordinate(z_cut, sei_cut, center_cut, sd_cut, 0L)$ordinate)
+    expect_identical(scalar$accum, scalar_ordinate$ordinate)
+  } else {
+    # Beyond it (a correctly rounded std::fma) it lists the point as well.
+    expect_identical(scalar$pending, 0L)
+    expect_identical(scalar$accum, 0)
+  }
+  # The same fixture with the divisor times 32 puts every lane's score inside
+  # the cut (-1.17, at |z * sei| / sd = 1.5e18), where each lane adds the point
+  # with its own ordinate. Every vector lane forms the correctly rounded score.
+  # The scalar lane forms it where its std::fma is correctly rounded. A Windows
+  # build that does not contract (no FMA in its target, R's default there)
+  # calls MinGW's library fma, whose score error plotting.md bounds by
+  # 6u|t| + 2^-23 u |z * sei| / sd: the scalar score must lie within that bound
+  # and beyond 6u|t| (the amplified term is present), so this fails if that fma
+  # becomes correctly rounded and the contract needs revising. The sums are not
+  # compared: the scores differ.
+  sd_interior <- 32 * sd_cut
+  score_interior <- .star_lean_exact_fma(z_cut, sei_cut, -center_cut) / sd_interior
+  expect_identical(score_interior, -0x1.2c27902362b6bp+0)
+  for (lane in supported) {
+    run <- route(z_cut, sei_cut, center_cut, sd_interior, 1, lane)
+    lane_ordinate <- ordinate(z_cut, sei_cut, center_cut, sd_interior, lane)
+    expect_identical(run$lanes, lane)
+    expect_identical(run$scores, lane_ordinate$t)
+    expect_identical(run$pending, integer())
+    expect_identical(run$accum, lane_ordinate$ordinate)
+    if (lane != 0L) expect_identical(run$scores, score_interior)
+  }
+  scalar_interior <- ordinate(z_cut, sei_cut, center_cut, sd_interior, 0L)$t
+  if (.Platform$OS.type == "windows" && !.test_fused_multiply_add()) {
+    u <- 2^-53
+    miss <- abs(scalar_interior - score_interior)
+    expect_gt(miss, 6 * u * abs(score_interior))
+    expect_lte(miss, 6 * u * abs(score_interior) + 2^-23 * u * abs(z_cut * sei_cut) / sd_interior)
+  } else {
+    expect_identical(scalar_interior, score_interior)
   }
   # The final product guard (c0 times the ordinate positive and finite) at
   # identical scores: t = 0x1.499999999999ap+3 exactly in every lane (sei 1,
