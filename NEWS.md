@@ -9,6 +9,7 @@
 ### Features
 - Model-averaging constructors accept interactions whose lower-order term is omitted, with mean-difference and orthonormal priors
 - `random_variance_allocation()` gains `gate_action`; RoBMA supports only the default `"remove"` and refuses `"redistribute"`
+- Point hypotheses and exact prior densities of random-effect SDs, variances and totals in variance allocations nested two levels deep, such as the intercept and slope SDs of a block that shares the variance with other random components
 
 ### Fixes
 - A point prior at zero on a factor term in `prior_mods`, `prior_scale` or their `_null` arguments fixes the term at zero instead of stopping; as a null it follows the contrast of the term's alternative and keeps its weight
@@ -19,6 +20,7 @@
 - qCMDE/IWMDE densities of these original-scale SDs
 - qCMDE/IWMDE densities and point hypotheses in nested allocations of two random-effect blocks
 - rejected qCMDE/IWMDE density plots report their diagnostics in the displayed units
+- plotted prior densities of random-effect SDs and variances in variance allocations nested more than two levels deep
 
 ## version 5.0.0
 ### Breaking changes
