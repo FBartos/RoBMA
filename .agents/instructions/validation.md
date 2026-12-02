@@ -14,14 +14,34 @@ calls need the protected adapter; wrapping an entire C++ computation in
 before entering the adapter, and preserve R continuation conditions separately
 from ordinary C++ exceptions. Keep destructors nonthrowing.
 
-Workers consume prepared numeric pointers and never call error-capable R APIs.
-The row executor materializes ALTREP views on the main thread after validation
-and transports worker exceptions to the outer boundary. Shared JAGS kernels do
-not include the R API remapping. Changes to this boundary require the focused
-native-unwind tests as well as the relevant numerical checks.
+Workers consume pointers and scalars resolved on the main thread (nested list
+members included) and never touch R objects or call error-capable R APIs;
+`Rf_pnorm5`/`Rf_dnorm4` remain as pure math. The row executor materializes
+ALTREP views on the main thread after validation and transports worker
+exceptions to the outer boundary. Shared JAGS kernels do not include the R API
+remapping. Changes to this boundary require the focused native-unwind tests as
+well as the relevant numerical checks.
 Serial selection batches and their direct RNG/reduction paths check interrupts
 on the main thread in roughly one-million-work chunks. Large individual grid
-rows also account for work internally; OpenMP workers never enter those checks.
+rows also account for work internally; workers never enter those checks.
+
+## Native threads
+
+Every post-fit row region goes through `robma_threads::for_region()`
+(`src/selnorm/selnorm-threads.h`): an OpenMP team where the build has OpenMP,
+standard C++ threads joined before the region returns otherwise (CRAN's macOS
+builds). Both share the budget (`robma_thread_budget()`), chunks and work gates,
+and results must be bitwise identical for every thread count and both backends.
+Threads stay opt-in and no core count is detected: a stored budget of zero is
+the OpenMP default with OpenMP and one thread without; a positive
+`OMP_THREAD_LIMIT` caps it, and an active `_R_CHECK_LIMIT_CORES_` caps it at
+two. Every participant, the caller included, is marked for its stay
+(`in_worker()`); nested requests and forked children run inline. Workers
+start from the caller's floating-point controls (x87 and MXCSR set explicitly
+on x86). Test threading changes on a normal build and on one whose user
+Makevars empties `SHLIB_OPENMP_CXXFLAGS` and `SHLIB_OPENMP_CFLAGS`;
+`RoBMA_native_thread_probe` reports the backend, team, participating workers,
+floating-point controls and worker stack size.
 The serial retained-context zcurve owner also polls its Chebyshev setup and
 projection topology/recurrence work. Its private per-instance projection hook
 defaults to disabled for shared, JAGS and worker workspaces; callbacks may throw

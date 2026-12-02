@@ -13,6 +13,7 @@
 
 ### Changes
 - faster `zplot()` for multivariate and multilevel selection models
+- native threading of post-processing (`parallel = TRUE` fits and the `native_threads` option) also on builds without OpenMP, such as CRAN's macOS builds
 
 ### Fixes
 - `zplot()` no longer fails for some multivariate selection models with wide weight priors or extreme cutpoints

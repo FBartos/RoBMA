@@ -426,10 +426,11 @@ test_that("the row schedule keeps small batches serial and sizes large regions",
   )
 
   # OpenMP reads its available thread cap during DLL initialization. Query
-  # schedules in a fresh two-thread worker even when this test process is serial.
+  # schedules in a fresh two-thread worker even when this test process is
+  # serial; builds without OpenMP schedule the same rows on standard threads.
   schedules <- (function() {
     withr::local_envvar(c(OMP_NUM_THREADS = "2", OMP_THREAD_LIMIT = "2",
-      OMP_DYNAMIC = "FALSE"))
+      OMP_DYNAMIC = "FALSE", "_R_CHECK_LIMIT_CORES_" = NA))
     cluster <- parallel::makePSOCKcluster(1L, rscript_args = "--vanilla")
     on.exit(parallel::stopCluster(cluster), add = TRUE)
     .load_robma_in_worker(cluster)
@@ -448,15 +449,14 @@ test_that("the row schedule keeps small batches serial and sizes large regions",
       eight_schedule <- row_schedule(60000L, 48 * 4)
       RoBMA::RoBMA.options(native_threads = 1L)
       one_schedule <- row_schedule(60000L, 48 * 4)
-      list(openmp = .Call("RoBMA_native_unwind_probe", "openmp", NULL, 1L,
-                         PACKAGE = "RoBMA"),
+      list(backend = .Call("RoBMA_native_thread_probe", "backend", 0L, 1L,
+                           PACKAGE = "RoBMA"),
            small = small_schedules, large = large_schedules,
            eight = eight_schedule, one = one_schedule)
     }, small, large)[[1L]]
   })()
 
-  skip_if_not(isTRUE(schedules[["openmp"]]), "This build has no OpenMP support.")
-
+  expect_true(schedules[["backend"]] %in% c("openmp", "standard"))
   for (i in seq_along(small)) {
     shape <- small[[i]]
     schedule <- schedules[["small"]][[i]]
@@ -508,4 +508,238 @@ test_that("a batch below the work gate is identical at every thread budget", {
     .row_schedule(20L, length(inputs[["sei"]]) * inputs[["spec"]][["n_bins"]])[["threads"]],
     1L
   )
+})
+
+
+test_that("signed zeros, subnormals and missing values are identical at any thread count", {
+
+  .with_kernel_thread_worker({
+
+    inputs <- .kernel_thread_inputs(S = 6000L)
+    mean   <- inputs[["mean"]]
+    mean[1L, 1L]    <- -0
+    mean[3L, 2L]    <- 2^-1070
+    # Far above every cutoff: a log upper probability of negative zero.
+    mean[5L, 3L]    <- 30
+    mean[4000L, 2L] <- NA_real_
+    mean[4100L, 1L] <- NaN
+    # Grid points far in the tail give subnormal and zero densities.
+    z_sequence <- c(seq(-4, 4, length.out = 41L), 37, 38, 38.5, 40)
+    density <- .expect_thread_invariant("zcurve_normal_density_matrix (special values)", function() {
+      .zplot_normal_density_matrix(
+        z_sequence = z_sequence,
+        mean       = mean,
+        sd         = inputs[["sd"]],
+        sei        = inputs[["sei"]]
+      )
+    }, rows = inputs[["S"]], work_per_row = length(z_sequence) * inputs[["K"]])
+    values <- as.double(unlist(density, use.names = FALSE))
+    expect_true(anyNA(values))
+    expect_true(any(!is.na(values) & values != 0 & abs(values) < .Machine$double.xmin))
+    loglik <- .expect_thread_invariant("loglik_matrix (special values)", function() {
+      .selnorm_kernel_loglik_matrix(
+        yi             = inputs[["yi"]],
+        mu_num         = mean,
+        sigma_num      = inputs[["sd"]],
+        sei            = inputs[["sei"]],
+        omega          = inputs[["omega"]],
+        selection_spec = inputs[["spec"]],
+        kernel_mode    = inputs[["kernel_mode"]]
+      )
+    }, rows = inputs[["S"]], work_per_row = inputs[["K"]] * inputs[["spec"]][["n_bins"]])
+    expect_true(anyNA(loglik))
+    # A negative zero among the predictive summaries.
+    summary <- .expect_thread_invariant("predictive_summary_matrix (signed zero)", function() {
+      .selnorm_kernel_predictive_summary_matrix(
+        q              = inputs[["yi"]],
+        mean           = mean,
+        sd             = inputs[["sd"]],
+        sei            = inputs[["sei"]],
+        omega          = inputs[["omega"]],
+        selection_spec = inputs[["spec"]],
+        kernel_mode    = inputs[["kernel_mode"]]
+      )
+    }, rows = inputs[["S"]], work_per_row = inputs[["K"]] * inputs[["spec"]][["n_bins"]])
+    values <- as.double(unlist(summary, use.names = FALSE))
+    expect_true(any(!is.na(values) & values == 0 & 1 / values < 0))
+  })
+})
+
+
+# ---------------------------------------------------------------------------- #
+# Thread regions: backends, floating-point controls and failure paths
+# ---------------------------------------------------------------------------- #
+
+# Evaluates 'code' in a fresh worker that loads the RoBMA under test with up to
+# four native threads on either backend, so a crash in a failure path takes
+# down the worker instead of the test session. 'code' sees the namespace and
+# a 'probe()' of the development thread probe.
+.with_thread_probe_worker <- function(code, envvars = character()) {
+
+  withr::local_envvar(c(OMP_NUM_THREADS = "4", OMP_THREAD_LIMIT = "4",
+    OMP_DYNAMIC = "FALSE", "_R_CHECK_LIMIT_CORES_" = NA,
+    R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep), envvars))
+  cluster <- parallel::makePSOCKcluster(1L, rscript_args = "--vanilla")
+  on.exit(parallel::stopCluster(cluster), add = TRUE)
+  .load_robma_in_worker(cluster)
+  parallel::clusterCall(cluster, function(code) {
+    env <- new.env(parent = asNamespace("RoBMA"))
+    env$probe <- function(action, rows = 0L, threads = 0L) {
+      .Call("RoBMA_native_thread_probe", action, as.integer(rows), as.integer(threads),
+            PACKAGE = "RoBMA")
+    }
+    eval(code, envir = env)
+  }, substitute(code))[[1L]]
+}
+
+
+test_that("a native region runs its requested team with a worker other than the caller", {
+
+  skip_on_cran()
+  runs <- .with_thread_probe_worker(list(
+    backend  = probe("backend", 0L, 1L),
+    region   = lapply(2:4, function(threads) probe("region", 64L, threads)),
+    standard = lapply(2:4, function(threads) probe("region_standard", 64L, threads)),
+    one      = probe("region", 64L, 1L),
+    row      = probe("region", 1L, 4L)
+  ))
+
+  expect_true(runs$backend %in% c("openmp", "standard"))
+  for (i in 1:3) {
+    threads <- i + 1L
+    for (run in list(runs$region[[i]], runs$standard[[i]])) {
+      label <- paste(run$backend, threads, "threads")
+      expect_identical(run$team, threads, info = label)
+      expect_identical(run$completed, 64L, info = label)
+      expect_false(run$timed_out, info = label)
+      expect_true(all(run$worker %in% (seq_len(threads) - 1L)), info = label)
+      expect_true(any(run$worker > 0L), info = label)
+    }
+    expect_identical(runs$region[[i]]$backend, runs$backend)
+  }
+  # One thread or one row: the caller alone.
+  expect_identical(runs$one$team, 1L)
+  expect_true(all(runs$one$worker == 0L))
+  expect_identical(runs$row$team, 1L)
+})
+
+
+test_that("region workers evaluate under the caller's floating-point controls", {
+
+  skip_on_cran()
+  state <- .with_thread_probe_worker(list(
+    plain   = probe("float_controls", 0L, 2L),
+    changed = probe("float_controls_perturbed", 0L, 2L),
+    after   = probe("float_controls", 0L, 2L)$main
+  ))
+
+  for (name in c("plain", "changed")) {
+    run    <- state[[name]]
+    caller <- c(run$main, run$main_effects)
+    for (region in list(run$region, run$region_standard)) {
+      expect_identical(region$team, 2L)
+      expect_true(any(region$worker > 0L))
+      for (row in seq_len(nrow(region$controls))) {
+        expect_identical(region$controls[row, ], caller,
+          info = paste(name, region$backend, "row", row, "worker", region$worker[[row]]))
+      }
+    }
+  }
+  # The changed controls reached the caller, and the probe restored them.
+  expect_false(identical(state$changed$main, state$plain$main))
+  expect_identical(state$after, state$plain$main)
+})
+
+
+test_that("failed regions raise on the caller, clean up and keep the thread budget", {
+
+  skip_on_cran()
+  outcome <- .with_thread_probe_worker({
+    RoBMA.options(max_cores = 4L, native_threads = NA_integer_)
+    parallel_fit <- list(fit_control = list(parallel = TRUE))
+    alive <- function() .Call("RoBMA_native_unwind_probe", "counts", NULL, 1L, PACKAGE = "RoBMA")[[1L]]
+    run <- function(action) {
+      error <- tryCatch({
+        .with_native_threads(parallel_fit, probe(action, 64L, 0L))
+        "no error"
+      }, error = conditionMessage)
+      list(error = error, alive = alive(), budget = probe("budget", 0L, 1L),
+           next_team = .with_native_threads(parallel_fit, probe("region", 64L, 0L))$team)
+    }
+    list(
+      scratch = run("scratch_failure"),
+      row     = run("row_failure"),
+      launch  = run("launch_failure"),
+      nested  = .with_native_threads(parallel_fit, probe("nested", 16L, 0L)),
+      budget  = probe("budget", 0L, 1L)
+    )
+  })
+
+  expect_identical(outcome$scratch$error, "native probe scratch failure")
+  expect_identical(outcome$row$error, "native probe row failure")
+  expect_match(outcome$launch$error, paste0("A native worker thread could not be started ",
+    "(injected launch failure"), fixed = TRUE)
+  expect_match(outcome$launch$error, "Reduce 'native_threads' in RoBMA.options().", fixed = TRUE)
+  for (name in c("scratch", "row", "launch")) {
+    expect_identical(outcome[[name]]$alive, 0L, info = name)
+    expect_identical(outcome[[name]]$budget, 1L, info = name)
+    expect_identical(outcome[[name]]$next_team, 4L, info = name)
+  }
+  # A member's own request runs inline: one thread, no foreign worker, the
+  # R boundary sees a worker.
+  nested <- outcome$nested
+  expect_identical(nested$team, 4L)
+  expect_true(any(nested$worker > 0L))
+  expect_true(all(nested$nested[, 1L] == 1L))
+  expect_true(all(nested$nested[, 2L] == 1L))
+  expect_true(all(nested$nested[, 3L] == 1L))
+  expect_true(all(nested$nested[, 4L] == 0L))
+  expect_identical(outcome$budget, 1L)
+})
+
+
+test_that("a forked child runs its regions serially", {
+
+  skip_on_cran()
+  skip_on_os("windows")
+  outcome <- .with_thread_probe_worker({
+    RoBMA.options(native_threads = 4L)
+    parent <- probe("region", 64L, 0L)$team
+    job <- parallel::mcparallel(list(
+      budget   = probe("budget", 0L, 1L),
+      team     = probe("region", 64L, 4L)$team,
+      standard = probe("region_standard", 64L, 4L)$team
+    ))
+    child <- parallel::mccollect(job)[[1L]]
+    list(parent = parent, child = child, after = probe("region", 64L, 0L)$team)
+  })
+
+  expect_identical(outcome$parent, 4L)
+  expect_identical(outcome$child, list(budget = 1L, team = 1L, standard = 1L))
+  expect_identical(outcome$after, 4L)
+})
+
+
+test_that("administrator limits cap the native team on either backend", {
+
+  skip_on_cran()
+  caps <- .with_thread_probe_worker({
+    RoBMA.options(native_threads = 4L)
+    cap <- function(check = NA, limit = "4") {
+      if (is.na(check)) Sys.unsetenv("_R_CHECK_LIMIT_CORES_") else Sys.setenv("_R_CHECK_LIMIT_CORES_" = check)
+      Sys.setenv(OMP_THREAD_LIMIT = limit)
+      c(budget   = probe("budget", 0L, 1L),
+        team     = probe("region", 64L, 0L)$team,
+        schedule = .Call("RoBMA_selnorm_row_schedule", 60000, 48 * 4, PACKAGE = "RoBMA")[["threads"]])
+    }
+    list(unset = cap(), true = cap("TRUE"), warn = cap("warn"), false = cap("false"),
+      upper_false = cap("FALSE"), empty = cap(""), limit = cap(NA, "3"),
+      both = cap("TRUE", "1"), invalid = cap(NA, "three"), zero = cap(NA, "0"))
+  })
+
+  expected <- c(unset = 4L, true = 2L, warn = 2L, false = 4L, upper_false = 4L, empty = 4L,
+    limit = 3L, both = 1L, invalid = 4L, zero = 4L)
+  for (name in names(expected)) {
+    expect_identical(unname(caps[[name]]), rep(expected[[name]], 3L), info = name)
+  }
 })

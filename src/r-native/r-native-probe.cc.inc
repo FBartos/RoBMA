@@ -7,6 +7,7 @@ std::atomic<int> native_probe_destroyed{0};
 struct NativeProbeWorkspace {
   std::vector<double> values;
   NativeProbeWorkspace() : values(2048, 1.0) { ++native_probe_alive; }
+  NativeProbeWorkspace(const NativeProbeWorkspace &other) : values(other.values) { ++native_probe_alive; }
   ~NativeProbeWorkspace() { --native_probe_alive; ++native_probe_destroyed; }
 };
 }
@@ -184,5 +185,286 @@ extern "C" SEXP RoBMA_native_unwind_probe(SEXP action, SEXP callback, SEXP threa
     }
   }
   return Rf_ScalarInteger(42);
+  ROBMA_NATIVE_END
+}
+
+// ---------------------------------------------------------------------------
+// Thread-region probe (development and CI only): the backend, the budget a
+// top-level call resolves, the team a region ran with and the workers that did
+// its rows, the workers' floating-point controls and stack, and the failure
+// paths of both launchers. A requested thread count of zero takes the budget.
+#if defined(_WIN32)
+extern "C" __declspec(dllimport) void __stdcall GetCurrentThreadStackLimits(
+  unsigned long long *low, unsigned long long *high);
+#endif
+
+namespace {
+
+// The arithmetic controls as numbers: the x87 control word and the MXCSR
+// control bits on x86, FPCR on AArch64, the rounding mode elsewhere.
+std::vector<double> native_probe_float_words()
+{
+#if defined(__x86_64__) || defined(__i386__)
+  const robma_threads::FloatControls controls = robma_threads::float_controls();
+  return {static_cast<double>(controls.x87), static_cast<double>(controls.mxcsr & ~0x3fu)};
+#elif defined(__aarch64__)
+  std::uint64_t fpcr = 0;
+  __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
+  return {static_cast<double>(fpcr)};
+#else
+  return {static_cast<double>(std::fegetround())};
+#endif
+}
+
+// Their effect on this thread: whether long double keeps 1 + 2^-60 (x87
+// extended precision) and whether a subnormal survives (no FTZ/DAZ).
+std::vector<double> native_probe_float_effects()
+{
+  volatile long double one = 1.0L, tiny = 0x1p-60L;
+  volatile double subnormal = 0x1p-1074, two = 2.0;
+  return {(one + tiny) != one ? 1.0 : 0.0, subnormal * two != 0.0 ? 1.0 : 0.0};
+}
+
+// Controls no thread starts with: 53-bit x87 precision with flush-to-zero and
+// denormals-are-zero on x86, flush-to-zero on AArch64, rounding toward zero
+// elsewhere.
+void native_probe_perturb_float_controls()
+{
+#if defined(__x86_64__) || defined(__i386__)
+  robma_threads::FloatControls controls = robma_threads::float_controls();
+  controls.x87 = static_cast<unsigned short>((controls.x87 & ~0x300u) | 0x200u);
+  controls.mxcsr |= 0x8040u;
+  robma_threads::set_float_controls(controls);
+#elif defined(__aarch64__)
+  std::uint64_t fpcr = 0;
+  __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
+  fpcr |= static_cast<std::uint64_t>(1) << 24;
+  __asm__ __volatile__("msr fpcr, %0" : : "r"(fpcr));
+#else
+  std::fesetround(FE_TOWARDZERO);
+#endif
+}
+
+// The stack size of the calling thread where the platform reports it, -1
+// otherwise.
+double native_probe_stack_size()
+{
+#if defined(__APPLE__)
+  return static_cast<double>(pthread_get_stacksize_np(pthread_self()));
+#elif defined(__linux__)
+  pthread_attr_t attributes;
+  if (pthread_getattr_np(pthread_self(), &attributes) != 0) return -1.0;
+  std::size_t size = 0;
+  const int status = pthread_attr_getstacksize(&attributes, &size);
+  pthread_attr_destroy(&attributes);
+  return status == 0 ? static_cast<double>(size) : -1.0;
+#elif defined(_WIN32)
+  unsigned long long low = 0, high = 0;
+  GetCurrentThreadStackLimits(&low, &high);
+  return static_cast<double>(high - low);
+#else
+  return -1.0;
+#endif
+}
+
+// One row as a worker saw it.
+struct NativeProbeRow {
+  int worker = -1;
+  std::vector<double> words, effects;
+  double stack = -1.0;
+  int inner_team = 0, inner_budget = 0, in_worker = 0, inner_foreign = 0;
+};
+
+enum class NativeProbeRegionMode { region, standard, scratch_failure, row_failure, launch_failure, nested };
+
+// Runs one region over 'rows' rows. With a team of two or more the first row
+// waits (at most five seconds) until another worker has done a row, so a
+// worker other than the caller always takes part.
+SEXP native_probe_region(NativeProbeRegionMode mode, int rows, int requested)
+{
+  const int expected = robma_threads::region_team(0, rows, requested);
+  const bool wait = expected > 1 && mode != NativeProbeRegionMode::scratch_failure &&
+    mode != NativeProbeRegionMode::launch_failure;
+  std::vector<NativeProbeRow> record(static_cast<std::size_t>(rows));
+  std::atomic<unsigned> participants{0};
+  std::atomic<int> completed{0};
+  std::atomic<bool> timed_out{false};
+  const auto make_scratch = [mode](int worker) {
+    if (mode == NativeProbeRegionMode::scratch_failure && worker == 1) {
+      throw std::runtime_error("native probe scratch failure");
+    }
+    return NativeProbeWorkspace();
+  };
+  const auto visit = [&](int worker, NativeProbeWorkspace &, int row) {
+    NativeProbeRow &entry = record[static_cast<std::size_t>(row)];
+    entry.worker = worker;
+    if (worker < 32) participants.fetch_or(1u << worker);
+    entry.words = native_probe_float_words();
+    entry.effects = native_probe_float_effects();
+    entry.stack = native_probe_stack_size();
+    if (row == 0 && wait) {
+      const auto start = std::chrono::steady_clock::now();
+      const unsigned own = worker < 32 ? 1u << worker : 0u;
+      while ((participants.load() & ~own) == 0) {
+        if (std::chrono::steady_clock::now() - start > std::chrono::seconds(5)) {
+          timed_out.store(true);
+          break;
+        }
+        std::this_thread::yield();
+      }
+    }
+    if (mode == NativeProbeRegionMode::row_failure && worker != 0) {
+      throw std::runtime_error("native probe row failure");
+    }
+    if (mode == NativeProbeRegionMode::nested) {
+      // A member's request runs inline: one thread, its own worker id 0.
+      entry.inner_team = robma_threads::for_region(0, 4, 4, [](int) { return 0; },
+        [&entry](int inner, int &, int) { if (inner != 0) entry.inner_foreign = 1; });
+      entry.inner_budget = robma_thread_budget();
+      entry.in_worker = robma_native::in_worker() ? 1 : 0;
+    }
+    ++completed;
+  };
+  int team = 0;
+  {
+    struct ResetInjection {
+      ~ResetInjection() { robma_threads::detail::injected_launch_failure.store(0); }
+    } reset;
+    if (mode == NativeProbeRegionMode::launch_failure) {
+      // The last worker fails to start after the others are running.
+      robma_threads::detail::injected_launch_failure.store(std::max(1, expected - 1));
+    }
+    team = mode == NativeProbeRegionMode::standard || mode == NativeProbeRegionMode::launch_failure ?
+      robma_threads::for_region_standard(0, rows, requested, make_scratch, visit) :
+      robma_threads::for_region(0, rows, requested, make_scratch, visit);
+  }
+  const int words = rows > 0 ? static_cast<int>(record[0].words.size()) : 0;
+  SEXP worker = PROTECT(Rf_allocVector(INTSXP, rows));
+  SEXP controls = PROTECT(Rf_allocMatrix(REALSXP, rows, words + 2));
+  SEXP stack = PROTECT(Rf_allocVector(REALSXP, rows));
+  SEXP inner = PROTECT(Rf_allocMatrix(INTSXP, rows, 4));
+  for (int row = 0; row < rows; ++row) {
+    const NativeProbeRow &entry = record[static_cast<std::size_t>(row)];
+    INTEGER(worker)[row] = entry.worker;
+    for (int column = 0; column < words + 2; ++column) {
+      const std::vector<double> &source = column < words ? entry.words : entry.effects;
+      const std::size_t index = static_cast<std::size_t>(column < words ? column : column - words);
+      REAL(controls)[row + rows * column] = index < source.size() ? source[index] : NA_REAL;
+    }
+    REAL(stack)[row] = entry.stack >= 0 ? entry.stack : NA_REAL;
+    INTEGER(inner)[row] = entry.inner_team;
+    INTEGER(inner)[row + rows] = entry.inner_budget;
+    INTEGER(inner)[row + 2 * rows] = entry.in_worker;
+    INTEGER(inner)[row + 3 * rows] = entry.inner_foreign;
+  }
+  const char *labels[] = {"backend", "requested", "expected", "team", "worker", "completed",
+    "timed_out", "controls", "stack", "nested"};
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 10));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 10));
+  for (int i = 0; i < 10; ++i) SET_STRING_ELT(names, i, Rf_mkChar(labels[i]));
+  SET_VECTOR_ELT(out, 0, Rf_mkString(mode == NativeProbeRegionMode::standard ? "standard" :
+    robma_threads::backend()));
+  SET_VECTOR_ELT(out, 1, Rf_ScalarInteger(requested));
+  SET_VECTOR_ELT(out, 2, Rf_ScalarInteger(expected));
+  SET_VECTOR_ELT(out, 3, Rf_ScalarInteger(team));
+  SET_VECTOR_ELT(out, 4, worker);
+  SET_VECTOR_ELT(out, 5, Rf_ScalarInteger(completed.load()));
+  SET_VECTOR_ELT(out, 6, Rf_ScalarLogical(timed_out.load() ? TRUE : FALSE));
+  SET_VECTOR_ELT(out, 7, controls);
+  SET_VECTOR_ELT(out, 8, stack);
+  SET_VECTOR_ELT(out, 9, inner);
+  Rf_setAttrib(out, R_NamesSymbol, names);
+  UNPROTECT(6);
+  return out;
+}
+
+SEXP native_probe_numbers(const std::vector<double> &values)
+{
+  SEXP out = PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(values.size())));
+  std::copy(values.begin(), values.end(), REAL(out));
+  UNPROTECT(1);
+  return out;
+}
+
+// The controls and their effects on the caller, on a thread started directly,
+// on an OpenMP worker started directly (NULL without OpenMP or without a
+// second OpenMP thread) and in the rows of a region of each launcher.
+SEXP native_probe_float_state(int threads)
+{
+  std::vector<double> raw_thread, raw_thread_effects, raw_openmp, raw_openmp_effects;
+  std::thread([&]() {
+    raw_thread = native_probe_float_words();
+    raw_thread_effects = native_probe_float_effects();
+  }).join();
+#if defined(_OPENMP)
+  #pragma omp parallel num_threads(2)
+  {
+    if (omp_get_thread_num() == 1) {
+      raw_openmp = native_probe_float_words();
+      raw_openmp_effects = native_probe_float_effects();
+    }
+  }
+#endif
+  const char *labels[] = {"main", "main_effects", "thread", "thread_effects", "openmp",
+    "openmp_effects", "region", "region_standard"};
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 8));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 8));
+  for (int i = 0; i < 8; ++i) SET_STRING_ELT(names, i, Rf_mkChar(labels[i]));
+  SET_VECTOR_ELT(out, 0, native_probe_numbers(native_probe_float_words()));
+  SET_VECTOR_ELT(out, 1, native_probe_numbers(native_probe_float_effects()));
+  SET_VECTOR_ELT(out, 2, native_probe_numbers(raw_thread));
+  SET_VECTOR_ELT(out, 3, native_probe_numbers(raw_thread_effects));
+  if (!raw_openmp.empty()) {
+    SET_VECTOR_ELT(out, 4, native_probe_numbers(raw_openmp));
+    SET_VECTOR_ELT(out, 5, native_probe_numbers(raw_openmp_effects));
+  }
+  SET_VECTOR_ELT(out, 6, native_probe_region(NativeProbeRegionMode::region, 8, threads));
+  SET_VECTOR_ELT(out, 7, native_probe_region(NativeProbeRegionMode::standard, 8, threads));
+  Rf_setAttrib(out, R_NamesSymbol, names);
+  UNPROTECT(2);
+  return out;
+}
+
+} // namespace
+
+extern "C" SEXP RoBMA_native_thread_probe(SEXP action, SEXP rows, SEXP threads)
+{
+  ROBMA_NATIVE_BEGIN(action, rows, threads)
+  if (TYPEOF(action) != STRSXP || XLENGTH(action) != 1 || TYPEOF(rows) != INTSXP ||
+      XLENGTH(rows) != 1 || TYPEOF(threads) != INTSXP || XLENGTH(threads) != 1 ||
+      INTEGER(rows)[0] < 0 || INTEGER(rows)[0] > 1000000 ||
+      INTEGER(threads)[0] < 0 || INTEGER(threads)[0] > 64) {
+    Rf_error("Invalid native thread probe arguments.");
+  }
+  const std::string mode = CHAR(STRING_ELT(action, 0));
+  const int row_count = INTEGER(rows)[0];
+  const int requested = INTEGER(threads)[0] == 0 ? robma_thread_budget() : INTEGER(threads)[0];
+  if (mode == "backend") return Rf_mkString(robma_threads::backend());
+  if (mode == "budget") return Rf_ScalarInteger(robma_thread_budget());
+  if (mode == "stack") return Rf_ScalarReal(native_probe_stack_size());
+  if (mode == "float_controls" || mode == "float_controls_perturbed") {
+    // The caller's own controls come back on every exit.
+    struct Restore {
+      robma_threads::FloatControls saved = robma_threads::float_controls();
+      ~Restore() { robma_threads::set_float_controls(saved); }
+    } restore;
+#if !defined(__x86_64__) && !defined(__i386__)
+    struct RestoreRounding {
+      int saved = std::fegetround();
+      ~RestoreRounding() { std::fesetround(saved); }
+    } restore_rounding;
+#endif
+    if (mode == "float_controls_perturbed") native_probe_perturb_float_controls();
+    return native_probe_float_state(requested);
+  }
+  NativeProbeRegionMode region = NativeProbeRegionMode::region;
+  if (mode == "region") region = NativeProbeRegionMode::region;
+  else if (mode == "region_standard") region = NativeProbeRegionMode::standard;
+  else if (mode == "scratch_failure") region = NativeProbeRegionMode::scratch_failure;
+  else if (mode == "row_failure") region = NativeProbeRegionMode::row_failure;
+  else if (mode == "launch_failure") region = NativeProbeRegionMode::launch_failure;
+  else if (mode == "nested") region = NativeProbeRegionMode::nested;
+  else Rf_error("Unknown native thread probe action.");
+  return native_probe_region(region, row_count, requested);
   ROBMA_NATIVE_END
 }

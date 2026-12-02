@@ -874,34 +874,20 @@ void star_lean_evaluate_rows(std::vector<StarLeanRow> const &rows, double compre
     }
     return;
   } else {
-#if defined(_OPENMP)
-    std::atomic<bool> failed{false};
-    #pragma omp parallel num_threads(workers)
-    {
-      std::optional<StarLeanGridWorkspace> scratch;
+    // Each worker projects onto its own copy of the grid workspace.
+    struct RowWorker {
+      StarLeanGridWorkspace grid;
       StarLeanRowScratch buffers;
-      try {
-        scratch.emplace(workspace);
-      } catch (...) {
-        failed.store(true, std::memory_order_relaxed);
-      }
-      #pragma omp for schedule(dynamic, 1)
-      for (int index = 0; index < count; ++index) {
-        if (failed.load(std::memory_order_relaxed)) continue;
-        try {
-          evaluate(index, *scratch, buffers);
-        } catch (...) {
-          failed.store(true, std::memory_order_relaxed);
-        }
-      }
-    }
-    if (failed.load(std::memory_order_relaxed)) {
+    };
+    try {
+      robma_threads::for_region(0, count, workers,
+        [&workspace](int) { return RowWorker{workspace, StarLeanRowScratch()}; },
+        [&evaluate](int, RowWorker &scratch, int index) {
+          evaluate(index, scratch.grid, scratch.buffers);
+        });
+    } catch (...) {
       throw std::runtime_error("Gaussian mixture row projection failed.");
     }
-#else
-    StarLeanRowScratch buffers;
-    for (int index = 0; index < count; ++index) evaluate(index, workspace, buffers);
-#endif
   }
   for (int index = 0; index < count; ++index) {
     if (row_density[index].empty()) continue;
@@ -975,12 +961,12 @@ int star_lean_rules(const StarLeanSetup &setup, const double *means, int context
   } else {
     std::vector<StarLeanFragment> fragments(contexts);
     std::vector<int> status(contexts, star_lean_failed);
-#if defined(_OPENMP)
-    #pragma omp parallel num_threads(workers)
-    {
-      StarLeanScratch scratch;
-      #pragma omp for schedule(dynamic, 1)
-      for (int context = 0; context < contexts; ++context) {
+    // A context that throws declines like one that fails its checks; a worker
+    // that cannot build its scratch fails the call, which the caller turns
+    // into the original path.
+    robma_threads::for_region(0, contexts, workers,
+      [](int) { return StarLeanScratch(); },
+      [&](int, StarLeanScratch &scratch, int context) {
         try {
           StarLeanFragment &fragment = fragments[context];
           fragment.means.assign(k, {});
@@ -992,20 +978,7 @@ int star_lean_rules(const StarLeanSetup &setup, const double *means, int context
         } catch (...) {
           status[context] = star_lean_failed;
         }
-      }
-    }
-#else
-    StarLeanScratch scratch;
-    for (int context = 0; context < contexts; ++context) {
-      StarLeanFragment &fragment = fragments[context];
-      fragment.means.assign(k, {});
-      fragment.coefficient.assign(k, {});
-      fragment.underflow.assign(k, 0);
-      status[context] = star_lean_context(setup, means, contexts, context, omega, selection,
-        nodes, log_normalizers, context_log_weights[context], collect(context), scratch,
-        &fragment, &context_local[context], read, write);
-    }
-#endif
+      });
     for (int context = 0; context < contexts; ++context) {
       if (status[context] != star_lean_used) return status[context];
     }

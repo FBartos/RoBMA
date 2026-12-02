@@ -18,14 +18,13 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#if defined(_OPENMP)
-#include <omp.h>
-#endif
+#include "selnorm/selnorm-threads.h"
 
 // R's documented continuation-token API, with a setjmp trampoline as used by
 // cpp11, catches an R longjmp at each R API call, then unwinds the caller's C++
 // scopes. Protecting the whole entry body would skip those scopes instead.
-// No exceptions cross .Call or OpenMP boundaries, and no dependency is added.
+// No exceptions cross .Call or thread-region boundaries, and no dependency is
+// added.
 namespace robma_native {
 
 struct Unwind { SEXP token; }; // Do not let local std::exception handlers swallow it.
@@ -46,13 +45,11 @@ class Error : public std::exception {
   throw failure;
 }
 
+// Any participant of a native thread region, the calling thread included, on
+// either threading backend (selnorm/selnorm-threads.h).
 inline bool in_worker()
 {
-#if defined(_OPENMP)
-  return omp_in_parallel() != 0;
-#else
-  return false;
-#endif
+  return robma_threads::in_region();
 }
 
 struct Buffer { SEXP object; void *data; R_xlen_t length; bool preserved; };
@@ -69,8 +66,9 @@ struct Context {
 };
 
 // Only the main thread changes this pointer, before/after worker regions.
-// OpenMP publication/join barriers make the prepared ALTREP views read-only in
-// workers. Nested main-thread .Call entries restore their parent's context.
+// The region's thread start and join (or OpenMP's barriers) make the prepared
+// ALTREP views read-only in workers. Nested main-thread .Call entries restore
+// their parent's context.
 inline Context *active_context = nullptr;
 // Nested native entries borrow the owner's in-memory RNG stream. Reloading
 // .Random.seed in a child would repeat draws not yet saved by its parent.

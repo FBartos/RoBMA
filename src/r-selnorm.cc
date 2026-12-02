@@ -6,9 +6,11 @@
 #include <Rmath.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cfloat>
 #include <cmath>
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -16,7 +18,11 @@
 #include <new>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
+#if defined(__APPLE__) || defined(__linux__)
+#include <pthread.h>
+#endif
 
 #include "plot-root.h"
 #include "selnorm/selnorm.h"
@@ -756,6 +762,13 @@ extern "C" SEXP RoBMA_selnorm_tail_lanes_check(
   UNPROTECT(3);
   return out;
   ROBMA_NATIVE_END
+}
+
+// Called once from R_init_RoBMA, on the main thread of the loading process:
+// regions requested in a process forked from it later run serially.
+extern "C" void RoBMA_native_threads_init(void)
+{
+  robma_threads::record_load_process();
 }
 
 extern "C" SEXP RoBMA_selnorm_set_native_threads(SEXP threads)

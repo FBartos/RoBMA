@@ -3,10 +3,11 @@
 // These helpers parallelize independent posterior rows of the post-fit batch
 // kernels. Every row keeps its deterministic serial arithmetic: rows only
 // write to their own output slots and read call-common inputs, so results are
-// identical to the serial evaluation regardless of the thread count. The R API
-// is never called from worker threads; interrupts are checked between chunks
-// on the main thread and per-row validation happens before the parallel
-// region. JAGS-side single-state evaluations never enter this path.
+// identical to the serial evaluation regardless of the thread count and of the
+// threading backend (selnorm-threads.h). The R API is never called from worker
+// threads; interrupts are checked between chunks on the main thread and
+// per-row validation happens before the parallel region. JAGS-side
+// single-state evaluations never enter this path.
 #ifndef ROBMA_SELNORM_PARALLEL_H
 #define ROBMA_SELNORM_PARALLEL_H
 
@@ -14,22 +15,19 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
-#include <exception>
-#include <mutex>
-#include <string>
 #include <utility>
 #include "../r-native-boundary.h"
-
-#if defined(_OPENMP)
-#include <omp.h>
-#endif
+#include "selnorm-threads.h"
 
 // Process-wide row budget shared by the R-facing selection batches. The value
 // is owned by the R option 'native_threads' and is applied from the main
 // thread; batch code only reads it. A fresh process starts serial, matching
 // the option's NA default: post-fit calls thread only after the R side
-// resolves a budget for them. Zero means the OpenMP default count.
+// resolves a budget for them. The R side always stores a positive budget;
+// zero, which only a direct .Call() can store, means the OpenMP default count
+// with OpenMP and one thread without it.
 inline std::atomic<int> &robma_native_threads_value()
 {
   static std::atomic<int> value{1};
@@ -44,22 +42,34 @@ inline int robma_set_native_threads(int threads)
                                                std::memory_order_relaxed);
 }
 
+// The threads a top-level call may use, resolved on the main thread: the
+// stored budget, clamped by OpenMP's own maximum where OpenMP runs the
+// regions and by the administrator ceilings of the environment
+// (selnorm-threads.h). A nested request or a forked child gets one thread.
+// No core count is detected: without a budget above one nothing threads.
+inline int robma_thread_budget()
+{
+  if (robma_threads::in_region() || robma_threads::forked_child()) return 1;
+  int budget = robma_native_threads_value().load(std::memory_order_relaxed);
+#if defined(_OPENMP)
+  const int available = omp_get_max_threads();
+  if (budget <= 0) budget = available;
+  budget = std::min(budget, available);
+#else
+  if (budget <= 0) budget = 1;
+#endif
+  if (budget <= 1) return 1;
+  return std::max(1, std::min(budget, robma_threads::environment_thread_ceiling()));
+}
+
 // Thread count for a batch of 'rows' independent rows. Small batches stay
 // serial: the per-row work does not amortize the parallel-region overhead.
 inline int robma_batch_threads(int rows, int minimum_rows = 16)
 {
-#if defined(_OPENMP)
   if (rows < minimum_rows) return 1;
-  int requested = robma_native_threads_value().load(std::memory_order_relaxed);
-  if (requested <= 0) requested = omp_get_max_threads();
-  const int available = omp_get_max_threads();
-  if (available <= 1 || requested <= 1) return 1;
-  return std::max(1, std::min(std::min(requested, available), rows));
-#else
-  (void)rows;
-  (void)minimum_rows;
-  return 1;
-#endif
+  const int budget = robma_thread_budget();
+  if (budget <= 1) return 1;
+  return std::max(1, std::min(budget, rows));
 }
 
 // How a batch of independent rows is distributed. 'chunk_rows' is the number of
@@ -100,13 +110,8 @@ inline RobmaRowSchedule robma_row_schedule(int rows, double work_per_row)
   RobmaRowSchedule schedule;
   schedule.threads = 1;
   schedule.chunk_rows = robma_serial_chunk_rows(rows, work_per_row);
-#if defined(_OPENMP)
   if (rows < 2 || !(work_per_row > 0.0)) return schedule;
-  int requested = robma_native_threads_value().load(std::memory_order_relaxed);
-  if (requested <= 0) requested = omp_get_max_threads();
-  const int available = omp_get_max_threads();
-  if (available <= 1 || requested <= 1) return schedule;
-  const int budget = std::min(std::min(requested, available), rows);
+  const int budget = std::min(robma_thread_budget(), rows);
   if (budget <= 1) return schedule;
   const double total = static_cast<double>(rows) * work_per_row;
   const double affordable = std::floor(total / ROBMA_WORK_PER_THREAD);
@@ -118,9 +123,6 @@ inline RobmaRowSchedule robma_row_schedule(int rows, double work_per_row)
   const double capped = std::min(static_cast<double>(rows), std::ceil(region));
   schedule.chunk_rows = std::max(schedule.threads,
     capped >= 1.0 ? static_cast<int>(capped) : 1);
-#else
-  (void)work_per_row;
-#endif
   return schedule;
 }
 
@@ -151,57 +153,51 @@ class SerialWork {
   double remaining_ = ROBMA_WORK_PER_THREAD_REGION;
 };
 
+struct NoScratch {};
+
+// Rows requested from inside a region run inline on that worker, without
+// preparing R inputs or checking interrupts.
+template <typename Body>
+bool nested_rows(int rows, Body &body)
+{
+  if (!robma_threads::in_region()) return false;
+  for (int s = 0; s < rows; ++s) body(s);
+  return true;
+}
+
 // Applies 'body(s)' to every row in [0, rows). With more than one thread the
-// rows are split into chunks processed by independent OpenMP workers; 'body'
-// must not call the R API and must not fail (validate inputs beforehand).
-// A C++ exception escaping 'body' in any worker is re-raised as an R error on
-// the main thread after the loop completes, mirroring the serial behaviour.
-// 'chunk_rows' of zero keeps the row-count-only default chunking.
+// rows are split into chunks, each processed by one region
+// (selnorm-threads.h); 'body' must not call the R API and must not fail
+// (validate inputs beforehand). A C++ exception escaping 'body' in any worker
+// is re-raised on the main thread once its region has joined, mirroring the
+// serial behaviour. 'chunk_rows' of zero keeps the row-count-only default
+// chunking.
 template <typename Body>
 void for_rows(int rows, int threads, int chunk_rows, Body &&body)
 {
-  if (rows <= 0) return;
-  std::exception_ptr failure;
-  std::mutex failure_mutex;
-  const auto guarded_body = [&](int s) {
-    try {
-      body(s);
-    } catch (...) {
-      std::lock_guard<std::mutex> lock(failure_mutex);
-      if (!failure) failure = std::current_exception();
-    }
-  };
+  if (rows <= 0 || nested_rows(rows, body)) return;
   if (threads <= 1) {
     for (int s = 0; s < rows; ++s) {
       body(s);
       robma_native::check_interrupt();
     }
-  } else {
-#if defined(_OPENMP)
-    robma_native::prepare_workers();
-    // Chunks keep interrupt responsiveness and bound region-spawn overhead.
-    // Without a work-aware chunk size each chunk carries at least eight rows
-    // per worker of useful work.
-    const int step = chunk_rows > 0 ? chunk_rows : std::max(8, rows / (threads * 8));
-    for (int start = 0; start < rows && !failure; start += step) {
-      robma_native::check_interrupt();
-      const int end = std::min(rows, start + step);
-      #pragma omp parallel num_threads(threads)
-      {
-        #pragma omp for schedule(dynamic, 1)
-        for (int s = start; s < end; ++s) guarded_body(s);
-      }
-    }
-#else
-    (void)threads;
-    (void)chunk_rows;
-    (void)guarded_body;
-    for (int s = 0; s < rows; ++s) {
-      body(s);
-    }
-#endif
+    return;
   }
-  if (failure) std::rethrow_exception(failure);
+  robma_native::prepare_workers();
+  // Chunks keep interrupt responsiveness and bound region-spawn overhead.
+  // Without a work-aware chunk size each chunk carries at least eight rows
+  // per worker of useful work.
+  const long long default_step = static_cast<long long>(rows) / (8LL * threads);
+  const int step = chunk_rows > 0 ? chunk_rows :
+    static_cast<int>(std::max<long long>(8, default_step));
+  for (int start = 0; start < rows;) {
+    robma_native::check_interrupt();
+    const int end = start + std::min(step, rows - start);
+    robma_threads::for_region(start, end, threads,
+      [](int) { return NoScratch(); },
+      [&body](int, NoScratch &, int s) { body(s); });
+    start = end;
+  }
 }
 
 template <typename Body>
@@ -211,11 +207,12 @@ void for_rows(int rows, int threads, Body &&body)
 }
 
 // Runs 'body(s)' over the rows with the thread count and region size the
-// schedule chose. Serial chunks use the same work budget independently of
-// OpenMP availability and preserve the original row access order.
+// schedule chose. Serial chunks use the same work budget whatever the
+// threading backend and preserve the original row access order.
 template <typename Body>
 void for_rows(int rows, const RobmaRowSchedule &schedule, Body &&body)
 {
+  if (rows <= 0 || nested_rows(rows, body)) return;
   if (schedule.threads <= 1) {
     const int step = std::max(1, schedule.chunk_rows);
     for (int start = 0; start < rows;) {

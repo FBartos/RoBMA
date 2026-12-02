@@ -382,25 +382,28 @@
 }
 
 
-# OpenMP limits and the complete private library list precede namespace import.
-# Every numerical comparison executes in the same fresh two-core worker, which
-# loads the RoBMA under test.
-.with_kernel_thread_worker <- function(code) {
+# Thread limits and the complete private library list precede namespace import.
+# Every numerical comparison executes in the same fresh worker, which loads the
+# RoBMA under test and allows up to 'threads' native threads on either
+# threading backend (OpenMP, or standard threads in builds without it).
+.with_kernel_thread_worker <- function(code, threads = 4L) {
 
-  withr::local_envvar(c(OMP_NUM_THREADS = "2", OMP_THREAD_LIMIT = "2",
-    OMP_DYNAMIC = "FALSE", R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep)))
+  withr::local_envvar(c(OMP_NUM_THREADS = as.character(threads),
+    OMP_THREAD_LIMIT = as.character(threads), OMP_DYNAMIC = "FALSE",
+    "_R_CHECK_LIMIT_CORES_" = NA, R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep)))
   cluster <- parallel::makePSOCKcluster(1L, rscript_args = "--vanilla")
   on.exit(parallel::stopCluster(cluster), add = TRUE)
   .load_robma_in_worker(cluster)
-  openmp <- parallel::clusterEvalQ(cluster, {
+  backend <- parallel::clusterEvalQ(cluster, {
     RoBMA::RoBMA.options(max_cores = 2L, native_threads = 1L)
-    .Call("RoBMA_native_unwind_probe", "openmp", NULL, 1L, PACKAGE = "RoBMA")
+    .Call("RoBMA_native_thread_probe", "backend", 0L, 1L, PACKAGE = "RoBMA")
   })[[1L]]
-  testthat::skip_if_not(isTRUE(openmp), "This build has no OpenMP support.")
+  testthat::expect_true(backend %in% c("openmp", "standard"))
 
   result <- parallel::clusterCall(cluster, function(code, helper) {
     env <- new.env(parent = asNamespace("RoBMA"))
-    for (name in c("expect_identical", "expect_true", "expect_error", "expect_gt")) {
+    for (name in c("expect_identical", "expect_true", "expect_false", "expect_error",
+                   "expect_gt", "expect_lte", "expect_setequal")) {
       env[[name]] <- getExportedValue("testthat", name)
     }
     sys.source(helper, envir = env)
@@ -466,10 +469,18 @@
 }
 
 
+# Bitwise identity: signed zeros and NA payloads count, not only values.
+.identical_bits <- function(x, y) {
+
+  identical(x, y, num.eq = FALSE, single.NA = FALSE)
+}
+
+
 # Evaluate one entry point at several thread budgets and require the values to
-# be identical, not merely close: the row partition must never change a result.
+# be identical bit for bit, not merely close: the row partition must never
+# change a result.
 .expect_thread_invariant <- function(label, evaluate,
-                                     threads = c(1L, 2L, 8L),
+                                     threads = c(1L, 2L, 3L, 4L),
                                      rows = NULL, work_per_row = NULL) {
 
   previous <- RoBMA.get_option("native_threads")
@@ -496,6 +507,10 @@
         values,
         reference,
         info = paste0(label, " at ", count, " threads")
+      )
+      expect_true(
+        .identical_bits(values, reference),
+        info = paste0(label, " at ", count, " threads, bitwise")
       )
     }
   }

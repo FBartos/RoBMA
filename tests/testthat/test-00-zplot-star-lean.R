@@ -388,9 +388,40 @@ test_that("the double path is invariant to row order, outcome units and thread c
   expect_lt(max(abs(as.double(out$compact_log_normalizers) - as.double(base$compact_log_normalizers))), 1e-12)
   expect_lt(abs(out$mass / base$mass - 1), 1e-12)
   # Contexts and rows run in parallel; the reduction keeps their order.
-  for (threads in c(2L, 4L)) {
+  for (threads in 2:4) {
     RoBMA.options(native_threads = threads)
-    expect_identical(.star_lean_call(case, allowance = 1e-6), base)
+    threaded <- .star_lean_call(case, allowance = 1e-6)
+    expect_identical(threaded, base)
+    expect_true(identical(threaded, base, num.eq = FALSE, single.NA = FALSE))
+  }
+})
+
+
+test_that("the double path and its fallback are identical at every thread count", {
+
+  previous <- RoBMA.get_option("native_threads")
+  on.exit(RoBMA.options(native_threads = previous), add = TRUE)
+  cases <- .star_lean_cases()
+  run <- function(threads) {
+    RoBMA.options(native_threads = threads)
+    lapply(cases, function(case) list(
+      lean     = .star_lean_call(case, allowance = 1e-6),
+      bounded  = .star_lean_call(case, allowance = 1e-6, bounded = TRUE),
+      fallback = .star_lean_call(case, allowance = 1e-6, lean = FALSE)
+    ))
+  }
+  serial <- run(1L)
+  # Both evaluators run: the double path succeeds, the forced original path
+  # reports the fallback.
+  for (name in names(cases)) {
+    expect_identical(attr(serial[[name]]$lean, "lean_status"), 0L, info = name)
+    expect_identical(attr(serial[[name]]$fallback, "lean_status"), 1L, info = name)
+  }
+  for (threads in 2:4) {
+    threaded <- run(threads)
+    expect_identical(threaded, serial, info = paste(threads, "threads"))
+    expect_true(identical(threaded, serial, num.eq = FALSE, single.NA = FALSE),
+      info = paste(threads, "threads, bitwise"))
   }
 })
 
