@@ -9,7 +9,9 @@
 // only decide how many values one operation handles, so every lane returns the
 // same bits from the same inputs, apart from the lane's own Gaussian ordinate
 // (selnorm-tail.h: the vector lanes compensate the square with a fused
-// multiply-add, the scalar lane keeps Cody's split).
+// multiply-add, the scalar lane keeps Cody's split) and the scalar lane's
+// std::fma where the platform's is not correctly rounded (MinGW's software
+// fma).
 
 typedef SELNORM_STAR_LANE Lane;
 
@@ -38,13 +40,17 @@ SELNORM_STAR_TARGET SELNORM_TAIL_INLINE Lane::Mask is_normal(Lane::Value x)
 // positive grid weight where every guard holds and the value is positive. The
 // grid weight itself is applied once per point by the caller. Every other
 // weighted point is listed in `pending`, in increasing order, for the scalar
-// evaluation (long-double Horner or the original components); the count is
-// returned. A short last pack reads and writes only its own points, so a
-// point's value never depends on where a pack starts. The scores go through
-// `scores` (last - first values) in a loop of their own, which keeps the
-// scalar lane's fma call out of the Horner loop; a guard checks the common
-// case (a normal intermediate) first and the exact-zero exceptions only when
-// some lane needs them. `executed`, when given, receives the bit of this lane
+// point evaluator (which may omit it within the planned tail bound, evaluate
+// the polynomial in double or long double, or sum the original components);
+// the count is returned. A short last pack reads and writes only its own
+// points, so a point's value never depends on where a pack starts. The scores
+// go through `scores` (last - first values) in a loop of their own, which
+// keeps the scalar lane's fma call out of the Horner loop; a guard checks the
+// common case (a normal intermediate) first and the exact-zero exceptions only
+// when some lane needs them. Lanes add and list the same points except at a
+// guard's threshold, where a difference in the score (the scalar lane's
+// std::fma) or a last-bit difference in the Gaussian ordinate can move a point
+// between the two. `executed`, when given, receives the bit of this lane
 // (1 << Lane::id), for the tests.
 SELNORM_STAR_TARGET int grid_group(const double *z, const double *weight, int first, int last,
     double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
@@ -103,11 +109,40 @@ SELNORM_STAR_TARGET int grid_group(const double *z, const double *weight, int fi
   return count;
 }
 
-// Coefficients target[i] = scale[i] * (product[i] / factor[i]); those below
-// `underflow` (or not a number) become zero and are counted.
-SELNORM_STAR_TARGET std::size_t emit(const double *scale, const double *product, const double *factor,
-    std::size_t count, double underflow, double *target)
+// Standard-normal ordinates at affine scores over [0, count): t[i] = fma(z[i],
+// scale, -center) / sd (correctly rounded in the vector lanes and wherever the
+// scalar lane's std::fma is; MinGW's library fma is not, and its error, which
+// the cancellation in z * scale - center amplifies, is not charged: see
+// plotting.md), and ordinate[i] = exp(-t[i]^2/2) by the lane's Gaussian
+// ordinate where |t[i]| <= tail_cut (the Cephes range; zero elsewhere, where
+// the caller takes the library exponential). Points
+// outside that range enter the ordinate as zeros, so the scalar lane's
+// integer conversions stay in range. A short last pack reads and writes only
+// its own points, so a value never depends on the batch around it.
+// `executed` as in grid_group.
+SELNORM_STAR_TARGET void ordinates(const double *z, std::size_t count, double scale, double center, double sd,
+    double *t, double *ordinate, unsigned *executed)
 {
+  if (executed != nullptr) *executed |= 1u << Lane::id;
+  const Lane::Value zero = Lane::zero(), cut = Lane::splat(selnorm_tail::tail_cut);
+  const Lane::Value slope = Lane::splat(scale), shift = Lane::splat(-center), divisor = Lane::splat(sd);
+  for (std::size_t s = 0; s < count; s += Lane::width) {
+    const int lanes = count - s < static_cast<std::size_t>(Lane::width) ? static_cast<int>(count - s) : Lane::width;
+    const Lane::Value score = Lane::divide(Lane::fused(Lane::load_partial(z + s, lanes, 0.0), slope, shift), divisor);
+    const Lane::Mask inside = Lane::less_equal(Lane::absolute(score), cut);
+    Lane::store_partial(t + s, lanes, score);
+    Lane::store_partial(ordinate + s, lanes,
+      Lane::select(inside, Lane::gaussian_ordinate(Lane::select(inside, score, zero)), zero));
+  }
+}
+
+// Coefficients target[i] = scale[i] * (product[i] / factor[i]); those below
+// `underflow` (or not a number) become zero and are counted. `executed` as in
+// grid_group.
+SELNORM_STAR_TARGET std::size_t emit(const double *scale, const double *product, const double *factor,
+    std::size_t count, double underflow, double *target, unsigned *executed)
+{
+  if (executed != nullptr) *executed |= 1u << Lane::id;
   const Lane::Value limit = Lane::splat(underflow), zero = Lane::zero();
   std::size_t small = 0;
   for (std::size_t s = 0; s < count; s += Lane::width) {

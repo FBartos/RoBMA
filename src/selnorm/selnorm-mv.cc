@@ -8599,11 +8599,22 @@ bool star_lean_location_fused_probe()
 
 int cpp_selnorm_star_grid_group(int lane, const double *z, const double *weight, int first, int last,
   double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
-  unsigned *executed)
+  unsigned *executed, double *scores)
 {
-  std::vector<double> scores(static_cast<std::size_t>(last > first ? last - first : 0) + 1);
   return star_lean_grid_group(lane, z, weight, first, last, sei, center, sd, coefficient, accum, pending,
-    scores.data(), executed);
+    scores, executed);
+}
+
+std::size_t cpp_selnorm_star_emit(int lane, const double *scale, const double *product, const double *factor,
+  std::size_t count, double *target, unsigned *executed)
+{
+  return star_lean_emit(lane, scale, product, factor, count, target, executed);
+}
+
+void cpp_selnorm_star_ordinates(int lane, const double *z, std::size_t count, double scale, double center,
+  double sd, double *t, double *ordinate, unsigned *executed)
+{
+  star_lean_ordinates(lane, z, count, scale, center, sd, t, ordinate, executed);
 }
 
 

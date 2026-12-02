@@ -492,13 +492,22 @@ bool cpp_selnorm_context_star_projection(
   SelNormStarNodeCache *node_cache = nullptr
 );
 
-// The star path's guarded grid kernel for one moment group in a given lane (2
-// AVX-512, 1 AVX2, 0 scalar; the caller checks that the CPU supports it), for
-// the tests: see grid_group in selnorm-star-kernel.cc.inc (`executed` receives
-// the bit 1 << lane of each lane whose body ran).
+// The star path's guarded grid kernel for one moment group in a given lane (3
+// NEON, 2 AVX-512, 1 AVX2, 0 scalar; the caller checks that the CPU and build
+// support it), for the tests: see grid_group in selnorm-star-kernel.cc.inc
+// (`executed` receives the bit 1 << lane of each lane whose body ran, and
+// `scores`, last - first values, the points' scores).
 int cpp_selnorm_star_grid_group(int lane, const double *z, const double *weight, int first, int last,
   double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
-  unsigned *executed);
+  unsigned *executed, double *scores);
+
+// The star path's coefficient emission (emit in selnorm-star-kernel.cc.inc,
+// with the double path's underflow limit) and its Gaussian ordinates
+// (star_lean_ordinates) in a given lane, for the tests; `executed` as above.
+std::size_t cpp_selnorm_star_emit(int lane, const double *scale, const double *product, const double *factor,
+  std::size_t count, double *target, unsigned *executed);
+void cpp_selnorm_star_ordinates(int lane, const double *z, std::size_t count, double scale, double center,
+  double sd, double *t, double *ordinate, unsigned *executed);
 
 // Whether this build fuses the star path's child-location expression (the
 // original path's, see star_lean_location_fused), for the tests.

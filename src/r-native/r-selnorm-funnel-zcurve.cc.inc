@@ -1032,7 +1032,7 @@ extern "C" SEXP RoBMA_selnorm_zcurve_density_matrix(
           for (int k = 0; k < K; ++k) {
             work.add();
             const int cell = s + S * k;
-            value += std::exp(static_cast<long double>(cpp_selnorm_affine_normal_lpdf_log_scale(
+            value += selnorm_expl(static_cast<long double>(cpp_selnorm_affine_normal_lpdf_log_scale(
               z_p[ell], sei_p[k], mean_p[cell], total_sd[cell], log_scale[cell])));
           }
           return value / K;
@@ -1142,7 +1142,7 @@ extern "C" SEXP RoBMA_selnorm_zcurve_density_matrix(
             value_log = logspace_add(value_log, rule_logs[j] - normalizer);
           }
           return logarithm ? static_cast<long double>(value_log) :
-            std::exp(static_cast<long double>(value_log));
+            selnorm_expl(static_cast<long double>(value_log));
         };
         const bool population_nodes = selected && latent_p[cell] > 0 &&
           latent_p[cell] <= sd_p[cell];
@@ -1161,7 +1161,7 @@ extern "C" SEXP RoBMA_selnorm_zcurve_density_matrix(
               grid.half_log_factorial;
             if (std::isfinite(log_remainder) && log_remainder + log_density_peak <= log_budget) {
               chosen = &grid;
-              remainder = std::exp(log_remainder);
+              remainder = selnorm_expl(log_remainder);
               break;
             }
           }
@@ -1179,14 +1179,14 @@ extern "C" SEXP RoBMA_selnorm_zcurve_density_matrix(
               valid = H[j] > 0.0L && std::isfinite(H[j]) && std::isfinite(node_error[j]);
             }
             ZcurveDoubleInterpolation double_rule(*chosen, H, node_error);
-            const long double rounding_budget = std::exp(log_budget);
+            const long double rounding_budget = selnorm_expl(log_budget);
             const double unit_log_coefficient = 0.0;
             const bool gaussian_projected = valid && projection.density(mean_p + cell, 1,
               total_sd[cell], sei_p[k], &unit_log_coefficient, cell_gaussian.data());
             for (int ell = 0; ell < L && valid; ++ell) {
               work.add();
               const long double gaussian = gaussian_projected ? cell_gaussian[ell] :
-                std::exp(static_cast<long double>(cpp_selnorm_affine_normal_lpdf_log_scale(
+                selnorm_expl(static_cast<long double>(cpp_selnorm_affine_normal_lpdf_log_scale(
                   z_p[ell], sei_p[k], mean_p[cell], total_sd[cell], log_scale[cell])));
               long double value = 0.0L, error = remainder, rounding_error = 0.0L, node_bound = 0.0L;
               bool ordinary = double_rule.evaluate(ell, &value, &node_bound, &rounding_error);
@@ -1258,7 +1258,7 @@ extern "C" SEXP RoBMA_selnorm_zcurve_density_matrix(
                 value = logspace_add(value, log_coefficients[j] +
                   cpp_selnorm_affine_normal_lpdf_log_scale(z_p[ell], sei_p[k], node_means[j], sd_p[cell], scale));
               }
-              curve[ell] = std::exp(static_cast<long double>(value));
+              curve[ell] = selnorm_expl(static_cast<long double>(value));
             }
           };
           forward_curve(nodes_p, log_weights_p, n_nodes, cell_density);
@@ -1292,13 +1292,13 @@ extern "C" SEXP RoBMA_selnorm_zcurve_density_matrix(
                 coarse_weights->data(), coarse_count, true);
             }
           }
-          const long double value = std::exp(static_cast<long double>(gaussian + fine_inverse));
+          const long double value = selnorm_expl(static_cast<long double>(gaussian + fine_inverse));
           cell_density[ell] = value;
           density[ell] += value;
           if (requested) {
             noninterpolated[ell] += value;
             if (coarse_count > 0) {
-              cell_coarse[ell] = std::exp(static_cast<long double>(gaussian + coarse_inverse));
+              cell_coarse[ell] = selnorm_expl(static_cast<long double>(gaussian + coarse_inverse));
               coarse_noninterpolated[ell] += cell_coarse[ell];
             }
           }

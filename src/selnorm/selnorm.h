@@ -237,6 +237,11 @@ struct SelNormStarNormalizerRow {
   SelNormStarRoute route = SelNormStarRoute::none;
   int lane = 0;
   bool bounded = false, bounded_tail = false, fused_step = false;
+  // A vector lane whose tails are not the original batch routine's (builds
+  // whose older tail helpers have no vector lane: clang, AArch64) keeps a
+  // telescoped batch only when every value exceeds 2^-10 of its magnitude; the
+  // scalar body, which is that routine, evaluates every other batch.
+  bool screen = false;
   int effect_sign = 1, boundaries = 0;
   double sd = 0, sei = 0, cutoff = 0, last = 0, difference = 0, direction = 1, absolute_last = 0;
   double inverse_sd = 0;

@@ -188,9 +188,10 @@ int star_lean_prepare(const std::vector<double> &covariance, int dimension,
 // the log-scale path, in its expression form (cluster_rule_log_integral in
 // selnorm-mv.cc, this translation unit). The scalar lane writes that expression
 // without a rounding barrier, so a build that contracts it into a fused
-// multiply-add (-ffp-contract=fast with FMA in the target, as on x86-64-v3 or
-// aarch64) fuses it exactly as it fuses the original path. The AVX-512 lane
-// follows the scalar lane of this build: star_lean_location_fused() evaluates
+// multiply-add (GCC's -ffp-contract=fast with FMA in the target, as on
+// x86-64-v3 or AArch64, or clang's default contraction within an expression
+// on AArch64) fuses it exactly as it fuses the original path. The vector lanes
+// follow the scalar lane of this build: star_lean_location_fused() evaluates
 // the same expression, kept out of line, on operands whose fused and separately
 // rounded results differ.
 #if defined(__GNUC__)
@@ -218,7 +219,7 @@ namespace star_scalar {
 #undef SELNORM_STAR_TARGET
 #undef SELNORM_STAR_LANE
 }
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_X86
 namespace star_avx2 {
 #define SELNORM_STAR_LANE selnorm_star_lanes::Avx2
 #define SELNORM_STAR_TARGET SELNORM_STAR_AVX2_TARGET
@@ -226,9 +227,20 @@ namespace star_avx2 {
 #undef SELNORM_STAR_TARGET
 #undef SELNORM_STAR_LANE
 }
+#endif
+#if SELNORM_STAR_HAS_AVX512
 namespace star_avx512 {
 #define SELNORM_STAR_LANE selnorm_star_lanes::Avx512
 #define SELNORM_STAR_TARGET SELNORM_STAR_AVX512_TARGET
+#include "selnorm-star-kernel.cc.inc"
+#undef SELNORM_STAR_TARGET
+#undef SELNORM_STAR_LANE
+}
+#endif
+#if SELNORM_STAR_HAS_NEON
+namespace star_neon {
+#define SELNORM_STAR_LANE selnorm_star_lanes::Neon
+#define SELNORM_STAR_TARGET SELNORM_STAR_NEON_TARGET
 #include "selnorm-star-kernel.cc.inc"
 #undef SELNORM_STAR_TARGET
 #undef SELNORM_STAR_LANE
@@ -240,10 +252,15 @@ int star_lean_grid_group(int lane, const double *z, const double *weight, int fi
     double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
     double *scores, unsigned *executed = nullptr)
 {
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_AVX512
   if (lane == 2) return star_avx512::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
     scores, executed);
+#endif
+#if SELNORM_STAR_HAS_X86
   if (lane == 1) return star_avx2::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
+    scores, executed);
+#elif SELNORM_STAR_HAS_NEON
+  if (lane == 3) return star_neon::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
     scores, executed);
 #else
   (void) lane;
@@ -252,17 +269,56 @@ int star_lean_grid_group(int lane, const double *z, const double *weight, int fi
     scores, executed);
 }
 
-// emit of the given lane.
+// emit of the given lane; `executed` as in star_lean_grid_group.
 std::size_t star_lean_emit(int lane, const double *scale, const double *product, const double *factor,
-    std::size_t count, double *target)
+    std::size_t count, double *target, unsigned *executed = nullptr)
 {
-#if SELNORM_TAIL_HAS_AVX2
-  if (lane == 2) return star_avx512::emit(scale, product, factor, count, star_lean_underflow, target);
-  if (lane == 1) return star_avx2::emit(scale, product, factor, count, star_lean_underflow, target);
+#if SELNORM_STAR_HAS_AVX512
+  if (lane == 2) return star_avx512::emit(scale, product, factor, count, star_lean_underflow, target, executed);
+#endif
+#if SELNORM_STAR_HAS_X86
+  if (lane == 1) return star_avx2::emit(scale, product, factor, count, star_lean_underflow, target, executed);
+#elif SELNORM_STAR_HAS_NEON
+  if (lane == 3) return star_neon::emit(scale, product, factor, count, star_lean_underflow, target, executed);
 #else
   (void) lane;
 #endif
-  return star_scalar::emit(scale, product, factor, count, star_lean_underflow, target);
+  return star_scalar::emit(scale, product, factor, count, star_lean_underflow, target, executed);
+}
+
+// Standard-normal ordinates at affine scores in the given lane: t[i] =
+// fma(z[i], scale, -center) / sd (the lane's fma: hardware in the vector
+// lanes, std::fma in the scalar lane, which MinGW's software fma does not
+// round correctly), and ordinate[i] = exp(-t[i]^2/2). Within |t| <= tail_cut
+// every lane keeps the relative error within 16 unit roundoffs (Cephes
+// exponential, compensated or split square); beyond it the library
+// exponential takes over, whose result is below 2^-1014 there. `executed` as
+// in star_lean_grid_group.
+void star_lean_ordinates(int lane, const double *z, std::size_t count, double scale, double center, double sd,
+    double *t, double *ordinate, unsigned *executed = nullptr)
+{
+#if SELNORM_STAR_HAS_AVX512
+  if (lane == 2) {
+    star_avx512::ordinates(z, count, scale, center, sd, t, ordinate, executed);
+  } else
+#endif
+#if SELNORM_STAR_HAS_X86
+  if (lane == 1) {
+    star_avx2::ordinates(z, count, scale, center, sd, t, ordinate, executed);
+  } else
+#elif SELNORM_STAR_HAS_NEON
+  if (lane == 3) {
+    star_neon::ordinates(z, count, scale, center, sd, t, ordinate, executed);
+  } else
+#else
+  (void) lane;
+#endif
+  {
+    star_scalar::ordinates(z, count, scale, center, sd, t, ordinate, executed);
+  }
+  for (std::size_t i = 0; i < count; ++i) {
+    if (!(std::fabs(t[i]) <= selnorm_tail::tail_cut)) ordinate[i] = std::exp(-0.5 * t[i] * t[i]);
+  }
 }
 
 // Stores components [0, count) of one segment of a row (a context's row, or a
@@ -647,7 +703,7 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
   };
   const auto ordinate_at = [&](int point, double center) {
     double t = 0, ordinate = 0;
-    selnorm_tail::gaussian_ordinates_affine(z + point, 1, row.sei, center, row.sd, &t, &ordinate, grid.lane);
+    star_lean_ordinates(grid.lane, z + point, 1, row.sei, center, row.sd, &t, &ordinate);
     return ordinate;
   };
   // Original components of a group at one point, in scaled units.
@@ -659,8 +715,9 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
     }
     return sum;
   };
-  // A point the double Horner declined: the long-double Horner of
-  // selnorm_gaussian_moment_point, else the original components.
+  // A point the grid kernel listed: selnorm_gaussian_moment_point omits it
+  // within the planned tail bound or evaluates the polynomial (double or long
+  // double Horner); otherwise the original components.
   const auto declined = [&](SelNormGaussianMomentGroup const &group, int point) {
     long double polynomial = 0.0L;
     const SelNormGaussianMomentPoint action =
@@ -681,8 +738,8 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
       // Singletons use their original coefficient at every weighted point.
       const std::size_t original = plan.source_index[group.source_begin];
       const double coefficient = row.coefficient[original] * inverse_scale;
-      selnorm_tail::gaussian_ordinates_affine(z, size, row.sei, row.mean[original], row.sd,
-        scratch.t.data(), scratch.ordinate.data(), lane);
+      star_lean_ordinates(lane, z, size, row.sei, row.mean[original], row.sd,
+        scratch.t.data(), scratch.ordinate.data());
       for (int point = 0; point < size; ++point) {
         if (weight[point] > 0.0) accum[point] += coefficient * scratch.ordinate[point];
       }
@@ -732,7 +789,7 @@ int star_lean_row(const StarLeanRow &row, double compression_allowance,
       if (!grid.sorted && beyond(group, score(point, group.mean))) continue;
       if (group.constant) {
         double t = 0, ordinate = 0;
-        selnorm_tail::gaussian_ordinates_affine(z + point, 1, row.sei, group.mean, row.sd, &t, &ordinate, lane);
+        star_lean_ordinates(lane, z + point, 1, row.sei, group.mean, row.sd, &t, &ordinate);
         const bool ordinary = group.double_safe && std::isfinite(t) && (t == 0 || std::isnormal(t));
         if (ordinary) accum[point] += group.coefficient[0] * ordinate;
         else density[point] += group.coefficient_long[0] * ordinate;

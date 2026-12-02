@@ -7,8 +7,10 @@
 # attribute reports each row's evaluator (1 linear plan, 2 original row
 # evaluator, 0 none), RoBMA_selnorm_star_lanes caps the star kernels' lanes,
 # RoBMA_selnorm_star_requirements evaluates their CPU requirements,
-# RoBMA_selnorm_star_grid and RoBMA_selnorm_star_normalizers run the grid and
-# step-normalizer kernels in a chosen lane, and RoBMA_selnorm_star_node_cache
+# RoBMA_selnorm_star_grid, RoBMA_selnorm_star_normalizers, RoBMA_selnorm_star_emit
+# and RoBMA_selnorm_star_ordinates run the grid, step-normalizer, emission and
+# ordinate kernels in a chosen lane (RoBMA_selnorm_linear_plan the planner under
+# the cap), each reporting the lane whose body ran, RoBMA_selnorm_star_node_cache
 # makes and reads a node cache (attr(nodes, "node_cache")) as the native
 # controller keeps one per draw.
 
@@ -190,9 +192,11 @@
 .star_lean_rows <- function(x) attr(x, "lean_rows")
 
 
-# Sets the lane cap of the star kernels (0 automatic, 1 no AVX-512, 2 scalar)
-# and returns the previous one, with the lanes this CPU supports and the lane a
-# star call used under it ("lane": 2 AVX-512, 1 AVX2, 0 scalar).
+# Sets the lane cap of the star kernels (0 automatic, 1 no AVX-512 (the same in
+# clang builds, which have no AVX-512 lane; NEON on AArch64 at both), 2 scalar)
+# and returns the previous one, with the lanes this CPU and build support and
+# the lane a star call used under it ("lane": 3 NEON, 2 AVX-512, 1 AVX2, 0
+# scalar).
 .star_lean_lanes <- function(cap = NULL) {
 
   .Call("RoBMA_selnorm_star_lanes", if (is.null(cap)) NULL else as.integer(cap), PACKAGE = "RoBMA")
@@ -203,20 +207,60 @@
 .star_lean_supported <- function() {
 
   lanes <- .star_lean_lanes()
-  c(0L, if (isTRUE(attr(lanes, "avx2"))) 1L, if (isTRUE(attr(lanes, "avx512"))) 2L)
+  c(0L, if (isTRUE(attr(lanes, "avx2"))) 1L, if (isTRUE(attr(lanes, "avx512"))) 2L,
+    if (isTRUE(attr(lanes, "neon"))) 3L)
 }
 
 
-# At the end of a lane test: an explicit skip naming the vector lanes this CPU
-# or build lacks (clang and arm64 builds run the scalar lane only), whose
-# expectations could not run.
+# Whether the older tail helpers (upper_tail_affine, behind the likelihood's
+# step normalizers and the original batch routine
+# step_normalizer_batch_telescoping) have a vector lane in this build on this
+# CPU, as the build reports it. They have one only in GCC builds on x86-64 (not
+# under clang, not on AArch64), and it evaluates the same tail kernel as the
+# star AVX2 and AVX-512 lanes.
+.star_lean_tail_vector <- function() {
+
+  isTRUE(.Call("RoBMA_selnorm_tail_lanes_check", 0, 0, -1, .1, .9, PACKAGE = "RoBMA")$avx2_available)
+}
+
+
+# fma(a, b, c) rounded once, in plain double arithmetic: Dekker's exact product
+# (Veltkamp splitting) and Knuth's exact sum, then the sum of the three parts
+# (correctly rounded unless that sum lies within 2^-106 of a rounding boundary).
+.star_lean_exact_fma <- function(a, b, c) {
+
+  split <- function(x) {
+    y <- 134217729 * x
+    high <- y - (y - x)
+    c(high, x - high)
+  }
+  product <- a * b
+  x <- split(a)
+  y <- split(b)
+  product_error <- ((x[1L] * y[1L] - product) + x[1L] * y[2L] + x[2L] * y[1L]) + x[2L] * y[2L]
+  sum <- product + c
+  back <- sum - product
+  sum_error <- (product - (sum - back)) + (c - back)
+  sum + (sum_error + product_error)
+}
+
+
+# Whether R runs on AArch64, where GCC and clang builds for a target with
+# Advanced SIMD (every target unless a build disables it) have the NEON lane.
+.star_lean_aarch64 <- function() R.version$arch %in% c("aarch64", "arm64")
+
+
+# At the end of a lane test: an explicit skip naming the vector lanes of this
+# architecture that the CPU or build lacks (x86-64: AVX2, AVX-512, which clang
+# builds do not compile; AArch64: NEON), whose expectations could not run.
 .star_lean_skip_missing <- function(supported) {
 
-  vector <- c(AVX2 = 1L, `AVX-512` = 2L)
+  vector <- if (.star_lean_aarch64()) c(NEON = 3L) else c(AVX2 = 1L, `AVX-512` = 2L)
   missing <- names(vector)[!vector %in% supported]
   if (length(missing)) {
     testthat::skip(paste0("no ", paste(missing, collapse = " or "),
-      " star lane on this CPU or build; only the lanes it has were compared"))
+      " star lane on this CPU or build (clang builds have no AVX-512 star lane);",
+      " only the lanes it has were compared"))
   }
 }
 
@@ -522,8 +566,13 @@ test_that("the kernels' lanes give the same plans and components", {
     640665, 9618821, 9252980, 2567579, 2143139, 6057968, 2853920, 6194489)
   coefficient <- 0.1 + draws * 1e-7
   mean <- rep(0, length(coefficient))
+  # The plan under the current cap, after checking that its moment runs ran in
+  # the body of the cap's lane (`lanes`, set by the bodies that ran).
   plan <- function(allowance) {
-    .Call("RoBMA_selnorm_linear_plan", mean, coefficient, c(1, allowance, 4e-15, 2^-999), PACKAGE = "RoBMA")
+    result <- .Call("RoBMA_selnorm_linear_plan", mean, coefficient, c(1, allowance, 4e-15, 2^-999),
+      PACKAGE = "RoBMA")
+    expect_identical(attr(result, "lanes"), attr(.star_lean_lanes(), "lane"))
+    as.vector(result)
   }
   across <- function(allowance) {
     lapply(caps, function(cap) {
@@ -630,7 +679,7 @@ test_that("the lane cap changes only the star kernels", {
   tail <- function(scalar = FALSE) .Call("RoBMA_selnorm_normal_upper_tail", x, scalar, PACKAGE = "RoBMA")
   .star_lean_lanes(0L)
   automatic <- tail()
-  if (isTRUE(attr(previous, "avx2")) && !.test_fused_multiply_add()) {
+  if (.star_lean_tail_vector() && !.test_fused_multiply_add()) {
     expect_false(identical(tail(scalar = TRUE), automatic))
   }
   for (cap in 1:2) {
@@ -642,6 +691,34 @@ test_that("the lane cap changes only the star kernels", {
   for (bad in list(factor("2"), structure(2, class = "cap"), 3L, -1, .5, NA_real_, c(1L, 2L), "0", TRUE)) {
     expect_error(.Call("RoBMA_selnorm_star_lanes", bad, PACKAGE = "RoBMA"), "must be one of")
     expect_identical(as.integer(.star_lean_lanes()), 1L)
+  }
+})
+
+
+test_that("the lane cap selects the star lanes of the build's architecture", {
+
+  previous <- .star_lean_lanes()
+  on.exit(.star_lean_lanes(previous), add = TRUE)
+  # The lane a star call uses under `cap`: set it, then restore the cap it replaced.
+  lane_at <- function(cap) attr(.star_lean_lanes(.star_lean_lanes(cap)), "lane")
+  lanes <- vapply(0:2, lane_at, 0L)
+  # The build reports whether its target is AArch64 with Advanced SIMD (the
+  # compiler's macros, apart from the lane guards). Such a build (GCC or clang)
+  # has the NEON lane, used at caps 0 and 1; an AArch64 target without
+  # Advanced SIMD uses the scalar lane. x86-64 builds have no NEON lane and use
+  # AVX-512 (GCC builds only), AVX2 or scalar by the CPU; a clang build reports
+  # no AVX-512 lane on any CPU.
+  simd <- attr(previous, "advanced_simd")
+  expect_type(simd, "logical")
+  expect_identical(isTRUE(attr(previous, "neon")), simd)
+  if (simd) expect_true(.star_lean_aarch64())
+  if (.star_lean_aarch64()) {
+    expect_false(isTRUE(attr(previous, "avx2")) || isTRUE(attr(previous, "avx512")))
+    expect_identical(lanes, if (simd) c(3L, 3L, 0L) else c(0L, 0L, 0L))
+  } else {
+    avx2 <- isTRUE(attr(previous, "avx2"))
+    automatic <- if (isTRUE(attr(previous, "avx512"))) 2L else if (avx2) 1L else 0L
+    expect_identical(lanes, c(automatic, if (avx2) 1L else 0L, 0L))
   }
 })
 
@@ -668,7 +745,7 @@ test_that("the shared grid kernel evaluates the same points in every lane", {
     value * exp(-t^2 / 2)
   }
   center <- .8
-  # 37 points leave a short last pack in both vector widths; every third point
+  # 37 points leave a short last pack in every vector width; every third point
   # has no weight and is neither evaluated nor listed.
   z <- seq(-3, 9, length.out = 37L)
   weight <- rep(c(1, .25, 0), length.out = length(z))
@@ -703,12 +780,32 @@ test_that("the shared grid kernel evaluates the same points in every lane", {
     if (length(added)) {
       expect_lt(max(abs((fresh$accum - value)[added + 1L]) / envelope[added + 1L]), 1e-13)
     }
+    # A score is fma(z, sei, -center) / sd: correctly rounded in the vector
+    # lanes (hardware FMA) and in the scalar lane where its std::fma is (glibc,
+    # Apple's libm, hardware FMA; not MinGW's software fma, whose error the
+    # cancellation in z * sei - center amplifies: at these points the scalar
+    # scores stay within 2^-51 relative, but no bound in ulps holds in general,
+    # see the routing fixtures below).
+    scores <- vapply(case$z, function(x) .star_lean_exact_fma(x, sei, -center), 0) / sd
+    exact_fma <- identical(scalar$scores, scores)
+    expect_true(exact_fma || .Platform$OS.type == "windows")
     for (run in runs[-1L]) {
-      # The vector lanes list the same points; their ordinate (a compensated
-      # square) can differ from the scalar lane's (Cody's split) in the last bits.
+      # Every lane then forms the same scores and, away from the guards'
+      # thresholds (pinned below), routes the same points: the same points
+      # added (nonzero increments) and the same pending points.
+      # Only the sums differ, in the last bits, through the Gaussian ordinate (a
+      # compensated square in the vector lanes, Cody's split in the scalar one).
+      expect_identical(run$scores, scores)
+      if (exact_fma) {
+        expect_identical(run$scores, scalar$scores)
+      } else {
+        expect_lt(max(abs(run$scores - scalar$scores) / pmax(abs(scores), 2^-1022)), 2^-51)
+      }
       expect_identical(run$pending, scalar$pending)
+      added_here <- grid(case$z, weight, 0, length(case$z), center, case$coefficient, run$lanes)$accum != 0
+      expect_identical(which(added_here) - 1L, added)
       expect_lt(max(abs(run$accum - scalar$accum) / pmax(abs(scalar$accum), 1)), 1e-14)
-      expect_identical(run[c("accum", "pending")], runs[[length(runs)]][c("accum", "pending")])
+      expect_identical(run[c("accum", "pending", "scores")], runs[[length(runs)]][c("accum", "pending", "scores")])
     }
     # A point's result does not depend on the pack it falls in.
     for (lane in seq_along(supported)) {
@@ -726,6 +823,180 @@ test_that("the shared grid kernel evaluates the same points in every lane", {
   expect_length(grid(cases$subnormal$z, weight, 0, 37, center, cases$subnormal$coefficient, 0L)$pending, 25L)
   expect_gt(length(grid(cases$negative$z, weight, 0, 37, center, cases$negative$coefficient, 0L)$pending), 0L)
   expect_length(grid(cases$positive$z, weight, 0, 37, center, cases$positive$coefficient, 0L)$pending, 0L)
+
+  # Routing at a guard's threshold, where a last-bit difference between lanes
+  # can move a point. One weighted point, the constant polynomial c0: the point
+  # is either added (accum becomes c0 times the lane's ordinate) or pending
+  # (listed for the scalar evaluation, accum unchanged).
+  route <- function(z, scale, shift, divisor, c0, lane) {
+    .Call("RoBMA_selnorm_star_grid", z, 1, c(0, 1, scale, shift, divisor), c(c0, rep(0, 7)), 0,
+      as.integer(lane), PACKAGE = "RoBMA")
+  }
+  ordinate <- function(z, scale, shift, divisor, lane) {
+    .Call("RoBMA_selnorm_star_ordinates", z, c(scale, shift, divisor), as.integer(lane), PACKAGE = "RoBMA")
+  }
+  # The score guard (|t| <= 37.5193) after an affine cancellation: z * sei
+  # nearly cancels center, and sd scales the remainder to the cut. The
+  # correctly rounded score, -0x1.2c27902362b6bp+5 (-37.519318), is beyond the
+  # cut: the vector lanes, whose hardware FMA gives it, list the point.
+  z_cut <- 0x1.0fb88fd255388p+3
+  sei_cut <- 0x1.ba8f22fe9de15p+2
+  center_cut <- 0x1.d5bc958e416d2p+5
+  sd_cut <- 0x1.67cec65646a39p-60
+  score_cut <- .star_lean_exact_fma(z_cut, sei_cut, -center_cut) / sd_cut
+  expect_identical(score_cut, -0x1.2c27902362b6bp+5)
+  runs <- lapply(supported, function(lane) route(z_cut, sei_cut, center_cut, sd_cut, 1, lane))
+  expect_identical(lapply(runs, `[[`, "lanes"), as.list(supported))
+  for (run in runs[-1L]) {
+    expect_identical(run$scores, score_cut)
+    expect_identical(run$pending, 0L)
+    expect_identical(run$accum, 0)
+  }
+  # The scalar lane's score is its std::fma's. The scalar ordinate entry forms
+  # the same score outside the grid kernel: the grid's scalar score must equal
+  # it, and the expected route follows from that independent value, not from
+  # the output under test.
+  scalar <- runs[[1L]]
+  scalar_ordinate <- ordinate(z_cut, sei_cut, center_cut, sd_cut, 0L)
+  expect_identical(scalar$scores, scalar_ordinate$t)
+  exact_fma <- identical(scalar_ordinate$t, score_cut)
+  expect_true(exact_fma || .Platform$OS.type == "windows")
+  if (!exact_fma) {
+    # MinGW's library fma (Rtools 4.5, a build without FMA in its target)
+    # splits both factors into 26-bit halves and rounds -center plus the high
+    # product and the sum of the cross products separately. The cancellation
+    # amplifies that rounding to 4.6e-6 of the score: -0x1.2c2735113e75p+5
+    # (-37.519144), inside the cut.
+    expect_identical(scalar_ordinate$t, -0x1.2c2735113e75p+5)
+  }
+  if (abs(scalar_ordinate$t) <= 37.5193) {
+    # Inside the cut the scalar lane adds the point (c0 times its own
+    # ordinate there) that the vector lanes list.
+    expect_identical(scalar$pending, integer())
+    expect_gt(scalar$accum, 0)
+    expect_identical(scalar$accum, scalar_ordinate$ordinate)
+  } else {
+    # Beyond it (a correctly rounded std::fma) it lists the point as well.
+    expect_identical(scalar$pending, 0L)
+    expect_identical(scalar$accum, 0)
+  }
+  # The same fixture with the divisor times 32 puts every lane's score inside
+  # the cut (-1.17, at |z * sei| / sd = 1.5e18), where each lane adds the point
+  # with its own ordinate. Every vector lane forms the correctly rounded score.
+  # The scalar lane forms it where its std::fma is correctly rounded. A Windows
+  # build that does not contract (no FMA in its target, R's default there)
+  # calls MinGW's library fma, whose score error plotting.md bounds by
+  # 6u|t| + 2^-23 u |z * sei| / sd: the scalar score must lie within that bound
+  # and beyond 6u|t| (the amplified term is present), so this fails if that fma
+  # becomes correctly rounded and the contract needs revising. The sums are not
+  # compared: the scores differ.
+  sd_interior <- 32 * sd_cut
+  score_interior <- .star_lean_exact_fma(z_cut, sei_cut, -center_cut) / sd_interior
+  expect_identical(score_interior, -0x1.2c27902362b6bp+0)
+  for (lane in supported) {
+    run <- route(z_cut, sei_cut, center_cut, sd_interior, 1, lane)
+    lane_ordinate <- ordinate(z_cut, sei_cut, center_cut, sd_interior, lane)
+    expect_identical(run$lanes, lane)
+    expect_identical(run$scores, lane_ordinate$t)
+    expect_identical(run$pending, integer())
+    expect_identical(run$accum, lane_ordinate$ordinate)
+    if (lane != 0L) expect_identical(run$scores, score_interior)
+  }
+  scalar_interior <- ordinate(z_cut, sei_cut, center_cut, sd_interior, 0L)$t
+  if (.Platform$OS.type == "windows" && !.test_fused_multiply_add()) {
+    u <- 2^-53
+    miss <- abs(scalar_interior - score_interior)
+    expect_gt(miss, 6 * u * abs(score_interior))
+    expect_lte(miss, 6 * u * abs(score_interior) + 2^-23 * u * abs(z_cut * sei_cut) / sd_interior)
+  } else {
+    expect_identical(scalar_interior, score_interior)
+  }
+  # The final product guard (c0 times the ordinate positive and finite) at
+  # identical scores: t = 0x1.499999999999ap+3 exactly in every lane (sei 1,
+  # center 0, sd 1) and c0 = 0x1.71126dfc8a486p-999, whose product with the
+  # ordinate lies within 2e-16 relative of 2^-1075, the midpoint between zero
+  # and the smallest subnormal. The scalar lane's ordinate (Cody's split; the
+  # same bits unfused, contracted within expressions as clang does and across
+  # statements as GCC with FMA does) is 0x1.6323aec475cfbp-77: the product
+  # rounds to zero and the point is pending. The vector lanes' ordinate (the
+  # compensated square with explicit fused operations) is one ulp larger: the
+  # product rounds to 2^-1074 and the point is added. NEON performs the same
+  # operations as AVX2, so it is expected to add the point as well.
+  t_floor <- 0x1.499999999999ap+3
+  c0_floor <- 0x1.71126dfc8a486p-999
+  for (lane in supported) {
+    run <- route(t_floor, 1, 0, 1, c0_floor, lane)
+    expect_identical(run$lanes, lane)
+    expect_identical(run$scores, t_floor)
+    if (lane == 0L) {
+      expect_identical(ordinate(t_floor, 1, 0, 1, lane)$ordinate, 0x1.6323aec475cfbp-77)
+      expect_identical(run$pending, 0L)
+      expect_identical(run$accum, 0)
+    } else {
+      expect_identical(ordinate(t_floor, 1, 0, 1, lane)$ordinate, 0x1.6323aec475cfcp-77)
+      expect_identical(run$pending, integer())
+      expect_identical(run$accum, 2^-1074)
+    }
+  }
+  .star_lean_skip_missing(supported)
+})
+
+
+test_that("coefficient emission and Gaussian ordinates run the requested lane's body", {
+
+  supported <- .star_lean_supported()
+  emit <- function(scale, product, factor, lane) {
+    .Call("RoBMA_selnorm_star_emit", as.double(scale), as.double(product), as.double(factor), as.integer(lane),
+      PACKAGE = "RoBMA")
+  }
+  # Thirteen coefficients leave a short last pack in every vector width; five
+  # fall below the double path's underflow limit (2^-1000: two products of
+  # order 2^-1009, 5e-305, an exact zero) or are not a number, and become
+  # counted zeros. The emitted value is the same two IEEE operations in R.
+  scale <- c(1, .5, 2^-990, 3, 1e-300, 1, .25, 7, 1, 2, NaN, 1, 2^-500)
+  product <- c(.3, .7, 2^-20, .1, 1e-5, 0, .9, .2, .4, .6, 1, .8, 2^-510)
+  factor <- c(.6, .7, .5, .3, .2, .1, .9, .4, .8, .5, .5, .3, .5)
+  expected <- scale * (product / factor)
+  kept <- !is.na(expected) & expected >= 2^-1000
+  expect_identical(sum(!kept), 5L)
+  for (lane in supported) {
+    out <- emit(scale, product, factor, lane)
+    expect_identical(out$lanes, lane)
+    expect_identical(out$target, ifelse(kept, expected, 0))
+    expect_identical(out$small, as.double(sum(!kept)))
+    for (split in c(1L, 5L, 9L)) {
+      expect_identical(emit(scale[1:split], product[1:split], factor[1:split], lane)$target, out$target[1:split])
+    }
+  }
+  # Ordinates exp(-t^2 / 2) at t = fma(z, 0.7, -0.8) / 0.45: across the
+  # ordinate's range, beyond its Cephes cut (|t| > 37.5193: the library
+  # exponential, a normal value at t = 37.6 and zeros farther out) and at
+  # t = 0. The scores are correctly rounded in the vector lanes and in the
+  # scalar lane where its std::fma is (see the grid test); every lane keeps the
+  # ordinate within 16 unit roundoffs, so two lanes differ by at most 32.
+  ordinates <- function(z, lane) {
+    .Call("RoBMA_selnorm_star_ordinates", as.double(z), c(.7, .8, .45), as.integer(lane), PACKAGE = "RoBMA")
+  }
+  z <- c(seq(-3, 9, length.out = 30L), 25, (37.6 * .45 + .8) / .7, 26, -24, 40, .8 / .7, 1e3)
+  scores <- vapply(z, function(x) .star_lean_exact_fma(x, .7, -.8), 0) / .45
+  runs <- lapply(supported, function(lane) ordinates(z, lane))
+  expect_identical(lapply(runs, `[[`, "lanes"), as.list(supported))
+  exact_fma <- identical(runs[[1L]]$t, scores)
+  expect_true(exact_fma || .Platform$OS.type == "windows")
+  inside <- abs(scores) <= 37.5193
+  expect_identical(which(!inside), c(32:35, 37L))
+  expect_gt(runs[[1L]]$ordinate[[32L]], 0)
+  expect_identical(runs[[1L]]$ordinate[c(33:35, 37L)], c(0, 0, 0, 0))
+  for (i in seq_along(supported)) {
+    run <- runs[[i]]
+    if (supported[i] > 0L || exact_fma) expect_identical(run$t, scores)
+    expect_lt(max(abs(run$ordinate / exp(-scores^2 / 2) - 1)[inside & abs(scores) < 4]), 1e-14)
+    expect_lt(max(abs(run$ordinate / runs[[1L]]$ordinate - 1)[inside]), 32 * 2^-53 * if (exact_fma) 1 else 2^10)
+    for (split in c(1L, 3L, 30L)) {
+      expect_identical(ordinates(z[1:split], supported[i])$ordinate, run$ordinate[1:split])
+    }
+  }
+  for (run in runs[-1L]) expect_identical(run, utils::modifyList(runs[[length(runs)]], list(lanes = run$lanes)))
   .star_lean_skip_missing(supported)
 })
 
@@ -805,8 +1076,9 @@ test_that("the row normalizer kernel gives the original batch values in every la
 
 test_that("the star normalizer lanes are identical where their primitives are", {
 
-  # The bounded two-bin route evaluates the CDF table (|score| < 6) and the step
-  # value (|score| >= 8) with the same operations in every lane. The telescoped
+  # The bounded two-bin route evaluates the CDF table (|score| < 6) and, under
+  # its weight guard, the step value (|score| >= 8) with the same operations in
+  # every lane. The telescoped
   # batch evaluates the older rational tail, whose scalar and vector
   # instantiations round differently (separately rounded or fused Horner steps,
   # Cody's split or the compensated square), so there AVX2 and AVX-512 agree bit
@@ -834,6 +1106,29 @@ test_that("the star normalizer lanes are identical where their primitives are", 
       expect_identical(telescoped[[3L]]$star, telescoped[[2L]]$star)
     }
   }
+  # The step value's weight guard: with the smaller weight exactly the smallest
+  # normal the |score| >= 8 step value is off, so every score outside the table
+  # takes the lane's ordinary tail (the scalar lane's library erfc, the vector
+  # lanes' rational tail), and the lanes differ in the last bits. Beyond the
+  # rational tail's range (score 37.6, 38) its tail is zero: the vector lanes'
+  # normalizer equals the smallest normal and fails its check, while the scalar
+  # lane, as the original routine, accepts that plus erfc's subnormal tail.
+  at_floor <- function(score, lane) run(-score, lane, 1, .Machine$double.xmin)
+  for (score in c(8, 22, 37.5, 37.6, 38)) {
+    scalar <- at_floor(score, 0L)
+    expect_identical(scalar$lanes, 0L)
+    expect_identical(scalar$star, scalar$original)
+    expect_gt(scalar$star, .Machine$double.xmin)
+    for (lane in supported[-1L]) {
+      vector <- at_floor(score, lane)
+      expect_identical(vector$lanes, lane)
+      if (score < 37.6) {
+        expect_lt(abs(vector$star / scalar$star - 1), 1e-12)
+      } else {
+        expect_null(vector$star)
+      }
+    }
+  }
   .star_lean_skip_missing(supported)
 })
 
@@ -852,16 +1147,36 @@ test_that("the telescoped batch rounds and decides as the original batch routine
   }
   # A retried batch takes the per-node form, as the original routine does when
   # its own batch declines (its tails are the CPU's vector lane, so lane 0 of a
-  # vector CPU can differ there).
-  same_as_batch <- function(result, lane) {
+  # vector CPU can differ there). For lane 0 the original batch runs scalar
+  # tails, otherwise the older helpers' vector tails where this build has them
+  # (GCC on x86-64: the star AVX2 and AVX-512 lanes' tails, bit for bit) and
+  # their scalar tails where it has none (clang on x86-64, AArch64). Where the
+  # tails differ from the star lane's in the last bits (Cody's split against
+  # the compensated square, separately rounded or fused Horner steps), the
+  # values match bit for bit only where a tail is 1 - Q(x) rounded near one
+  # (scores near -5.75: Q's last-bit differences, about 1e-24, vanish in that
+  # rounding; `exact`), and to 1e-14 elsewhere, with the same decision
+  # everywhere. There a vector lane keeps a batch only when every value exceeds
+  # 2^-10 of its magnitude and hands every other batch to the scalar body (the
+  # original routine): the fixtures near the 1e-8 check are then the original
+  # computation bit for bit, and both bodies appear in the trace.
+  same_tails <- function(lane) lane == 0L || (lane %in% 1:2 && .star_lean_tail_vector())
+  screened <- function(lane) !same_tails(lane)
+  same_as_batch <- function(result, lane, exact = TRUE) {
     expect_false(is.na(result$accepted))
     expect_identical(!is.null(result$batch), result$accepted)
+    rerun <- screened(lane) && identical(result$lanes, c(0L, lane))
     if (isTRUE(result$accepted)) {
-      expect_identical(result$star, result$batch)
+      if (exact || same_tails(lane) || rerun) {
+        expect_identical(result$star, result$batch)
+      } else {
+        expect_lt(max(abs(result$star / result$batch - 1)), 1e-14)
+      }
     } else if (lane > 0L) {
       expect_identical(result$star, result$original)
     }
   }
+  near_check <- function(lane) if (screened(lane)) c(0L, lane) else lane
   two <- c(0, -Inf)
   four <- c(2.326348, 1.959964, 1.644854, -Inf)
   decisions <- logical()
@@ -869,7 +1184,7 @@ test_that("the telescoped batch rounds and decides as the original batch routine
     # The reviewer's fixtures: eight locations 5.75, cutoff 0, sd = sei = 1.
     for (weight in c(0x1.0af0168000000p-26, 0x1.0af016a000000p-26)) {
       result <- run(rep(5.75, 8L), c(weight, 1), two, lane)
-      expect_identical(result$lanes, lane)
+      expect_identical(result$lanes, near_check(lane))
       same_as_batch(result, lane)
       decisions <- c(decisions, result$accepted)
     }
@@ -877,19 +1192,144 @@ test_that("the telescoped batch rounds and decides as the original batch routine
     # about 2^-53), full and short packs.
     for (step in -40:40) {
       weight <- 0x1.0af0168000000p-26 + step * 2^-58
-      same_as_batch(run(rep(5.75, 8L), c(weight, 1), two, lane), lane)
-      same_as_batch(run(seq(5.74, 5.76, length.out = 11L), c(weight, 1), two, lane), lane)
+      for (nodes in list(rep(5.75, 8L), seq(5.74, 5.76, length.out = 11L))) {
+        result <- run(nodes, c(weight, 1), two, lane)
+        expect_identical(result$lanes, near_check(lane))
+        same_as_batch(result, lane)
+      }
     }
-    # Ordinary batches of two and four bins.
+    # Ordinary batches of two and four bins: every lane keeps its own values.
     for (loading in c(.3, 1, 3)) {
-      same_as_batch(run(seq(-3, 3, length.out = 37L), c(1, .4), two, lane, loading), lane)
-      same_as_batch(run(seq(-3, 3, length.out = 37L), c(1, .7, .5, .3), four, lane, loading), lane)
+      for (result in list(run(seq(-3, 3, length.out = 37L), c(1, .4), two, lane, loading),
+          run(seq(-3, 3, length.out = 37L), c(1, .7, .5, .3), four, lane, loading))) {
+        expect_identical(result$lanes, lane)
+        same_as_batch(result, lane, exact = FALSE)
+      }
     }
   }
   # Without contraction the first fixture fails the check; a fused sum passes it.
   fused <- run(5.75, c(1, 1), two, 0L)$fused_step
   expect_identical(decisions[seq(1L, length(decisions), by = 2L)], rep(fused, length(supported)))
   expect_identical(decisions[seq(2L, length(decisions), by = 2L)], rep(TRUE, length(supported)))
+  .star_lean_skip_missing(supported)
+})
+
+
+test_that("a cancelling telescoped batch keeps the original routine's values in every lane", {
+
+  # The reviewer's fixture: a middle bin of width about 2^-31 at z = -0.78 with
+  # weight about 6e7 between bins of weight one. The normalizer (about 1.009)
+  # is about 1e-8 of its magnitude (about 1e8), so the cancellation amplifies
+  # a last-bit difference of the tails a hundred million times. Where the
+  # original routine runs the star lane's tails (the scalar lane; GCC x86-64:
+  # the vector lanes too) a lane's values are that routine's; where it does not
+  # (`screened`: a vector lane under clang or on AArch64) the lane hands such a
+  # batch to the scalar body, so every lane gives the original values.
+  supported <- .star_lean_supported()
+  previous <- .star_lean_lanes()
+  on.exit(.star_lean_lanes(previous), add = TRUE)
+  screened <- function(lane) lane > 0L && !.star_lean_tail_vector()
+  cuts <- c(-0x1.8f5c28f5c28f7p-1, -0x1.8f5c28f9c28f4p-1)
+  omega <- c(1, 0x1.ebee92ca8c98fp+25, 1)
+  run <- function(omega, lane) {
+    .Call("RoBMA_selnorm_star_normalizers", rep(0, 3L), c(0, 1, 1, 1, 1, 0), as.double(omega),
+      c(cuts, -Inf), c(Inf, cuts), as.integer(lane), PACKAGE = "RoBMA")
+  }
+  # Each lane against the original routine (step_normalizer_product: its batch
+  # with this build's tails, else the per-node form; NULL when neither has a
+  # direct value), except the scalar lane of a build whose original batch runs
+  # vector tails, which matches the batch routine run with scalar tails. A
+  # batch a screened lane keeps matches to 2^10 times the tails' difference.
+  check <- function(result, lane, kept = FALSE) {
+    expect_false(is.na(result$accepted))
+    expect_identical(!is.null(result$batch), result$accepted)
+    if (lane == 0L && .star_lean_tail_vector()) {
+      if (result$accepted) expect_identical(result$star, result$batch)
+    } else if (kept) {
+      expect_true(result$accepted)
+      expect_lt(max(abs(result$star / result$original - 1)), 2^10 * 2e-15)
+    } else {
+      expect_identical(result$star, result$original)
+    }
+  }
+  fixture <- lapply(supported, function(lane) run(omega, lane))
+  for (i in seq_along(supported)) {
+    lane <- supported[i]
+    check(fixture[[i]], lane)
+    expect_true(fixture[[i]]$accepted)
+    expect_false(is.null(fixture[[i]]$star))
+    # An ordinary batch stays in its lane; this one goes to the scalar body
+    # where the lane is screened.
+    expect_identical(fixture[[i]]$lanes, if (screened(lane)) c(0L, lane) else lane)
+    expect_identical(run(c(1, 2, 1), lane)$lanes, lane)
+  }
+  # The density of the projection, as in the review: two independent rows, a
+  # one-point rule repeated 17 times, the narrow bin's midpoint on the grid.
+  z <- sort(c(seq(-3, 3, length.out = 41L), mean(cuts)))
+  case <- list(means = matrix(0, 1L, 2L), covariance = diag(2L), sei = c(1, 1), omega = omega,
+    z_lower = c(cuts, -Inf), z_upper = c(Inf, cuts), sign = 1L, context_log_weights = 0,
+    rule = list(nodes = rep(0, 17L), log_weights = rep(log(1 / 17), 17L)), z = z)
+  original <- .star_lean_call(case, allowance = 1e-4, lean = FALSE)
+  peak <- max(original$density)
+  # The lane under `cap`: set it, then restore the cap it replaced.
+  lane_at <- function(cap) attr(.star_lean_lanes(.star_lean_lanes(cap)), "lane")
+  for (cap in 0:2) {
+    .star_lean_lanes(cap)
+    lean <- .star_lean_call(case, allowance = 1e-4)
+    expect_identical(attr(lean, "lean_status"), 0L)
+    # The scalar lane of a build whose original batch runs vector tails differs
+    # from it by the amplified tail difference (cap 2, a test and timing switch).
+    if (lane_at(cap) == 0L && .star_lean_tail_vector()) next
+    # Without the screen a vector lane differs by 7e-9 of peak; the double
+    # path's own rounding and the lanes' Gaussian ordinates give 4e-16 here.
+    expect_lt(max(abs(lean$density - original$density)), 1e-13 * peak)
+  }
+  # Sweeps of the middle weight across the 1e-8 check (the review's search:
+  # 1 / (1e-8 * (q1 + q2) - (q2 - q1)) for upper tail probabilities q of the
+  # cuts, times 1 + d) and across the 2^-10 screen: the original decisions,
+  # a kept screened batch within 2^10 times the tails' difference of the
+  # original values, and both sides of the check and of the screen reached.
+  q <- stats::pnorm(cuts, lower.tail = FALSE)
+  limit <- function(ratio) 1 + (1 - ratio) / (ratio * sum(q) - (q[2L] - q[1L]))
+  kept <- rerun <- 0L
+  decided <- logical()
+  for (ratio in c(1e-8, 2^-10)) {
+    # Steps of 2.5e-9 near the check: the amplified tail difference is about
+    # 1e-8 of the value there, and pnorm places the limit to about 1e-8.
+    steps <- if (ratio == 1e-8) c(-1e-6, seq(-1e-7, 1e-7, by = 2.5e-9), 1e-6) else
+      c(-1e-6, -2^-24, -2^-36, -2^-44, 0, 2^-44, 2^-36, 2^-24, 1e-6)
+    for (d in steps) {
+      weight <- limit(ratio) * (1 + d)
+      results <- lapply(supported, function(lane) run(c(1, weight, 1), lane))
+      # Every lane that gives the original routine's values decides as it does
+      # (all lanes but the scalar one of a build with vector original tails).
+      decisions <- vapply(results, `[[`, NA, "accepted")[!(supported == 0L & .star_lean_tail_vector())]
+      expect_identical(decisions, rep(decisions[[1L]], length(decisions)))
+      if (ratio == 1e-8) decided <- c(decided, decisions[[1L]])
+      for (i in seq_along(supported)) {
+        lane <- supported[i]
+        result <- results[[i]]
+        if (!screened(lane)) {
+          expect_identical(result$lanes, lane)
+          check(result, lane)
+        } else if (identical(result$lanes, c(0L, lane))) {
+          rerun <- rerun + 1L
+          check(result, lane)
+          expect_identical(result$star, results[[1L]]$star)
+        } else {
+          kept <- kept + 1L
+          expect_identical(result$lanes, lane)
+          check(result, lane, kept = TRUE)
+        }
+      }
+    }
+  }
+  # The first sweep crosses the check; the second crosses the screen.
+  expect_true(any(decided) && !all(decided))
+  if (any(vapply(supported, screened, NA))) {
+    expect_gt(kept, 0L)
+    expect_gt(rerun, 0L)
+  }
   .star_lean_skip_missing(supported)
 })
 
@@ -950,8 +1390,9 @@ test_that("the node cache gives a collecting call exactly the node work of a mas
         .star_lean_call(case, allowance = 1e-6 * peak))
       expect_identical(stats(cache)[3L], hits)
     }
-    # Another lane is another primitive: a miss. Where no other lane exists (a
-    # scalar-only CPU or compiler, such as clang or arm64), the same lane hits.
+    # Another lane is another primitive: a miss (on AArch64 the scalar lane
+    # against NEON). Where no other lane exists (a scalar-only CPU or build),
+    # the same lane hits.
     # The lane under `cap`: set it, then restore the cap it replaced.
     lane_at <- function(cap) attr(.star_lean_lanes(.star_lean_lanes(cap)), "lane")
     current <- lane_at(previous)

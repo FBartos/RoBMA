@@ -115,17 +115,19 @@ SELNORM_STAR_TARGET std::size_t bounded_batch(const SelNormStarNormalizerRow &ro
 // The telescoped batch normalizers (step_normalizer_batch_telescoping): the
 // last weight plus each changed boundary's weight difference times its upper
 // tail, rounded as that routine's expression is in this build (Lane::telescope
-// with row.fused_step), the contributions' magnitudes, and the batch checks.
-// Returns 1 when every value passes, 0 when some value fails (the caller then
-// moves this batch to the per-node form) and -1 for a non-finite location (the
+// with row.fused_step), the contributions' magnitudes, and the batch checks
+// (finite, above the smallest normal, above `ratio` times the magnitude: that
+// routine's 1e-8, or the caller's stricter screen). Returns 1 when every value
+// passes, 0 when some value fails (the caller then moves this batch to the
+// per-node form, or to the scalar body) and -1 for a non-finite location (the
 // call has no direct value). Values and locations are written either way.
 SELNORM_STAR_TARGET int telescoped_batch(const SelNormStarNormalizerRow &row, const double *nodes,
     double base, double loading, bool fused, std::size_t count, double inverse_scale, double *location,
-    double *scaled, unsigned *executed)
+    double *scaled, double check_ratio, unsigned *executed)
 {
   if (executed != nullptr) *executed |= 1u << Lane::id;
   const Lane::Value slope = Lane::splat(-row.inverse_sd), last = Lane::splat(row.last);
-  const Lane::Value absolute_last = Lane::splat(std::fabs(row.last)), ratio = Lane::splat(1e-8);
+  const Lane::Value absolute_last = Lane::splat(std::fabs(row.last)), ratio = Lane::splat(check_ratio);
   const Lane::Value smallest = Lane::splat(std::numeric_limits<double>::min()), scale = Lane::splat(inverse_scale);
   bool passed = true;
   for (std::size_t s = 0; s < count; s += Lane::width) {

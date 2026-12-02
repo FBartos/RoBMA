@@ -1754,7 +1754,7 @@ namespace star_normalizer_scalar {
 #undef SELNORM_STAR_TARGET
 #undef SELNORM_STAR_LANE
 }
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_X86
 namespace star_normalizer_avx2 {
 #define SELNORM_STAR_LANE selnorm_star_lanes::Avx2
 #define SELNORM_STAR_TARGET SELNORM_STAR_AVX2_TARGET
@@ -1762,9 +1762,20 @@ namespace star_normalizer_avx2 {
 #undef SELNORM_STAR_TARGET
 #undef SELNORM_STAR_LANE
 }
+#endif
+#if SELNORM_STAR_HAS_AVX512
 namespace star_normalizer_avx512 {
 #define SELNORM_STAR_LANE selnorm_star_lanes::Avx512
 #define SELNORM_STAR_TARGET SELNORM_STAR_AVX512_TARGET
+#include "selnorm-star-normalizer.cc.inc"
+#undef SELNORM_STAR_TARGET
+#undef SELNORM_STAR_LANE
+}
+#endif
+#if SELNORM_STAR_HAS_NEON
+namespace star_normalizer_neon {
+#define SELNORM_STAR_LANE selnorm_star_lanes::Neon
+#define SELNORM_STAR_TARGET SELNORM_STAR_NEON_TARGET
 #include "selnorm-star-normalizer.cc.inc"
 #undef SELNORM_STAR_TARGET
 #undef SELNORM_STAR_LANE
@@ -1823,6 +1834,7 @@ bool cpp_selnorm_star_normalizer_row(double sd, double sei, const double *omega,
   }
   row->boundaries = boundaries;
   row->route = SelNormStarRoute::telescoped;
+  row->screen = lane != 0 && !selnorm_tail::older_tail_vector();
   return true;
 }
 
@@ -1884,12 +1896,20 @@ bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const dou
     while (at < count) {
       bool failed = false;
       std::size_t done;
-#if SELNORM_TAIL_HAS_AVX2
+#if SELNORM_STAR_HAS_AVX512
       if (lane == 2) {
         done = star_normalizer_avx512::bounded_batch(row, nodes, base, loading, fused, at, count, inverse_scale,
           location, scaled, product, &failed, executed);
-      } else if (lane == 1) {
+      } else
+#endif
+#if SELNORM_STAR_HAS_X86
+      if (lane == 1) {
         done = star_normalizer_avx2::bounded_batch(row, nodes, base, loading, fused, at, count, inverse_scale,
+          location, scaled, product, &failed, executed);
+      } else
+#elif SELNORM_STAR_HAS_NEON
+      if (lane == 3) {
+        done = star_normalizer_neon::bounded_batch(row, nodes, base, loading, fused, at, count, inverse_scale,
           location, scaled, product, &failed, executed);
       } else
 #endif
@@ -1912,18 +1932,39 @@ bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const dou
   if (row.route != SelNormStarRoute::telescoped && row.route != SelNormStarRoute::per_node) return false;
   int state = 0;
   if (row.route == SelNormStarRoute::telescoped) {
-#if SELNORM_TAIL_HAS_AVX2
+    // The original routine's check is 1e-8 of the magnitude. A screened vector
+    // lane (row.screen: its tails differ from that routine's in the last bits)
+    // keeps only batches above 2^-10 of it: there the cancellation amplifies
+    // the tails' difference at most 2^10 times, far from the 1e-8 limit in
+    // both, so the decision is the original routine's (unless a value lies
+    // within that amplified difference of the smallest normal or of overflow).
+    // The scalar body evaluates every other batch from the stored locations,
+    // with the original routine's values and decision bit for bit.
+    const double ratio = row.screen ? 0x1p-10 : 1e-8;
+#if SELNORM_STAR_HAS_AVX512
     if (row.lane == 2) {
       state = star_normalizer_avx512::telescoped_batch(row, nodes, base, loading, fused, count, inverse_scale,
-        location, scaled, executed);
-    } else if (row.lane == 1) {
+        location, scaled, ratio, executed);
+    } else
+#endif
+#if SELNORM_STAR_HAS_X86
+    if (row.lane == 1) {
       state = star_normalizer_avx2::telescoped_batch(row, nodes, base, loading, fused, count, inverse_scale,
-        location, scaled, executed);
+        location, scaled, ratio, executed);
+    } else
+#elif SELNORM_STAR_HAS_NEON
+    if (row.lane == 3) {
+      state = star_normalizer_neon::telescoped_batch(row, nodes, base, loading, fused, count, inverse_scale,
+        location, scaled, ratio, executed);
     } else
 #endif
     {
       state = star_normalizer_scalar::telescoped_batch(row, nodes, base, loading, fused, count, inverse_scale,
-        location, scaled, executed);
+        location, scaled, ratio, executed);
+    }
+    if (state == 0 && row.screen) {
+      state = star_normalizer_scalar::telescoped_batch(row, nullptr, 0.0, 0.0, fused, count, inverse_scale,
+        location, scaled, 1e-8, executed);
     }
     if (state < 0) return false;
     if (trace != nullptr) trace->telescoped = state;
