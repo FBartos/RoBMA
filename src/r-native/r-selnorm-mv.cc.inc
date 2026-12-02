@@ -2102,6 +2102,16 @@ extern "C" SEXP RoBMA_selnorm_context_star_zplot(
     }
     call.lean = LOGICAL(lean_policy)[0] == TRUE;
   }
+  // Internal test switch: a node cache from RoBMA_selnorm_star_node_cache,
+  // as the native controller keeps one per draw.
+  SEXP node_cache = Rf_getAttrib(nodes, Rf_install("node_cache"));
+  if (node_cache != R_NilValue) {
+    if (TYPEOF(node_cache) != EXTPTRSXP || R_ExternalPtrTag(node_cache) != Rf_install("RoBMA_star_node_cache") ||
+        R_ExternalPtrAddr(node_cache) == nullptr) {
+      Rf_error("'node_cache' must be a star node cache.");
+    }
+    call.node_cache = static_cast<SelNormStarNodeCache *>(R_ExternalPtrAddr(node_cache));
+  }
   // Optional R-owned raw-rule storage. Copy bare numeric key values so node
   // attributes cannot retain the cache recursively or mutate its identity.
   SEXP input_cache = Rf_getAttrib(nodes, Rf_install("context_rule_cache"));

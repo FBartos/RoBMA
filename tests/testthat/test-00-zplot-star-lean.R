@@ -5,8 +5,12 @@
 # that every guard reaches the original path. `attr(nodes, "lean") <- FALSE`
 # is the internal switch to the original path; the result's `lean_rows`
 # attribute reports each row's evaluator (1 linear plan, 2 original row
-# evaluator, 0 none), RoBMA_selnorm_star_lanes caps the kernels' lanes, and
-# RoBMA_selnorm_star_requirements evaluates their CPU requirements.
+# evaluator, 0 none), RoBMA_selnorm_star_lanes caps the star kernels' lanes,
+# RoBMA_selnorm_star_requirements evaluates their CPU requirements,
+# RoBMA_selnorm_star_grid and RoBMA_selnorm_star_normalizers run the grid and
+# step-normalizer kernels in a chosen lane, and RoBMA_selnorm_star_node_cache
+# makes and reads a node cache (attr(nodes, "node_cache")) as the native
+# controller keeps one per draw.
 
 .star_lean_covariance <- function(sei, groups, within = .6, between = .3) {
 
@@ -32,11 +36,12 @@
 
 
 .star_lean_call <- function(case, log_D = NULL, allowance = 0, lean = TRUE, bounded = FALSE,
-                            telescope = TRUE, budget = NULL) {
+                            telescope = TRUE, budget = NULL, cache = NULL) {
 
   nodes <- as.double(case$rule$nodes)
   attr(nodes, "bounded_cdf") <- bounded
   attr(nodes, "lean") <- lean
+  if (!is.null(cache)) attr(nodes, "node_cache") <- cache
   if (!is.null(budget)) attr(nodes, "context_rule_cache_budget") <- as.double(budget)
   covariance <- case$covariance
   .Call("RoBMA_selnorm_context_star_zplot", case$means,
@@ -186,10 +191,33 @@
 
 
 # Sets the lane cap of the star kernels (0 automatic, 1 no AVX-512, 2 scalar)
-# and returns the previous one, with the lanes this CPU supports.
+# and returns the previous one, with the lanes this CPU supports and the lane a
+# star call used under it ("lane": 2 AVX-512, 1 AVX2, 0 scalar).
 .star_lean_lanes <- function(cap = NULL) {
 
   .Call("RoBMA_selnorm_star_lanes", if (is.null(cap)) NULL else as.integer(cap), PACKAGE = "RoBMA")
+}
+
+
+# The star lanes this CPU and build can run (the scalar lane 0 always).
+.star_lean_supported <- function() {
+
+  lanes <- .star_lean_lanes()
+  c(0L, if (isTRUE(attr(lanes, "avx2"))) 1L, if (isTRUE(attr(lanes, "avx512"))) 2L)
+}
+
+
+# At the end of a lane test: an explicit skip naming the vector lanes this CPU
+# or build lacks (clang and arm64 builds run the scalar lane only), whose
+# expectations could not run.
+.star_lean_skip_missing <- function(supported) {
+
+  vector <- c(AVX2 = 1L, `AVX-512` = 2L)
+  missing <- names(vector)[!vector %in% supported]
+  if (length(missing)) {
+    testthat::skip(paste0("no ", paste(missing, collapse = " or "),
+      " star lane on this CPU or build; only the lanes it has were compared"))
+  }
 }
 
 
@@ -587,4 +615,385 @@ test_that("the star lanes require every CPU feature their kernels use", {
   }
   expect_identical(requirements(stats::setNames(rep(FALSE, length(features)), features)),
     c(avx512 = FALSE, avx2 = FALSE))
+})
+
+
+test_that("the lane cap changes only the star kernels", {
+
+  previous <- .star_lean_lanes()
+  on.exit(.star_lean_lanes(previous), add = TRUE)
+  # The older tail helper behind the likelihood's step normalizers
+  # (SelNormDoubleProducts), on central scores where its scalar and vector
+  # lanes round differently (unless the build fuses the scalar lane's Horner
+  # steps too), keeps the CPU's lane at every cap.
+  x <- seq(-.65, .65, length.out = 25001L)
+  tail <- function(scalar = FALSE) .Call("RoBMA_selnorm_normal_upper_tail", x, scalar, PACKAGE = "RoBMA")
+  .star_lean_lanes(0L)
+  automatic <- tail()
+  if (isTRUE(attr(previous, "avx2")) && !.test_fused_multiply_add()) {
+    expect_false(identical(tail(scalar = TRUE), automatic))
+  }
+  for (cap in 1:2) {
+    .star_lean_lanes(cap)
+    expect_identical(tail(), automatic)
+  }
+  # The setter takes one plain number and leaves the cap unchanged otherwise.
+  .star_lean_lanes(1L)
+  for (bad in list(factor("2"), structure(2, class = "cap"), 3L, -1, .5, NA_real_, c(1L, 2L), "0", TRUE)) {
+    expect_error(.Call("RoBMA_selnorm_star_lanes", bad, PACKAGE = "RoBMA"), "must be one of")
+    expect_identical(as.integer(.star_lean_lanes()), 1L)
+  }
+})
+
+
+test_that("the shared grid kernel evaluates the same points in every lane", {
+
+  supported <- .star_lean_supported()
+  sei <- .7
+  sd <- .45
+  grid <- function(z, weight, first, last, center, coefficient, lane, accum = numeric(length(z))) {
+    .Call("RoBMA_selnorm_star_grid", as.double(z), as.double(weight), c(first, last, sei, center, sd),
+      as.double(coefficient), as.double(accum), as.integer(lane), PACKAGE = "RoBMA")
+  }
+  # A point's value in plain R: the polynomial in Horner form times exp(-t^2/2).
+  # Its scale for the comparison: the same with absolute coefficients and |t|.
+  reference <- function(z, center, coefficient, absolute = FALSE) {
+    t <- (z * sei - center) / sd
+    if (absolute) {
+      t <- abs(t)
+      coefficient <- abs(coefficient)
+    }
+    value <- coefficient[8L]
+    for (k in 7:1) value <- value * t + coefficient[k]
+    value * exp(-t^2 / 2)
+  }
+  center <- .8
+  # 37 points leave a short last pack in both vector widths; every third point
+  # has no weight and is neither evaluated nor listed.
+  z <- seq(-3, 9, length.out = 37L)
+  weight <- rep(c(1, .25, 0), length.out = length(z))
+  start <- seq(-1, 1, length.out = length(z))
+  cases <- list(
+    # A positive polynomial with one point at t = 0: every weighted point is evaluated.
+    positive = list(z = c(z[-1L], center / sei), coefficient = c(1, .2, .3, .05, .02, 4e-3, 1e-3, 1e-5)),
+    # A polynomial negative on part of the grid: those points are listed.
+    negative = list(z = z, coefficient = c(.1, -1, 1, 0, 0, 0, 0, 0)),
+    # Beyond the Cephes range of the ordinate (|t| > 37.5193): a tail-only grid.
+    tail = list(z = seq(30, 40, length.out = 37L), coefficient = c(1, .2, .3, .05, .02, 4e-3, 1e-3, 1e-5)),
+    # A subnormal leading coefficient: no Horner step is normal.
+    subnormal = list(z = z, coefficient = c(1, 0, 0, 0, 0, 0, 0, 1e-310))
+  )
+  for (case in cases) {
+    runs <- lapply(supported, function(lane) grid(case$z, weight, 0, length(case$z), center,
+      case$coefficient, lane, accum = start))
+    # Each call ran the kernel body of the lane it asked for.
+    expect_identical(lapply(runs, `[[`, "lanes"), as.list(supported))
+    scalar <- runs[[1L]]
+    weighted <- which(weight > 0) - 1L
+    # Every weighted point is either added or listed, never both.
+    fresh <- grid(case$z, weight, 0, length(case$z), center, case$coefficient, 0L)
+    expect_identical(fresh$pending, scalar$pending)
+    added <- which(fresh$accum != 0) - 1L
+    expect_setequal(c(added, scalar$pending), weighted)
+    expect_length(intersect(added, scalar$pending), 0L)
+    expect_identical(scalar$accum[weight == 0], start[weight == 0])
+    expect_identical(scalar$accum[scalar$pending + 1L], start[scalar$pending + 1L])
+    value <- reference(case$z, center, case$coefficient)
+    envelope <- reference(case$z, center, case$coefficient, absolute = TRUE)
+    if (length(added)) {
+      expect_lt(max(abs((fresh$accum - value)[added + 1L]) / envelope[added + 1L]), 1e-13)
+    }
+    for (run in runs[-1L]) {
+      # The vector lanes list the same points; their ordinate (a compensated
+      # square) can differ from the scalar lane's (Cody's split) in the last bits.
+      expect_identical(run$pending, scalar$pending)
+      expect_lt(max(abs(run$accum - scalar$accum) / pmax(abs(scalar$accum), 1)), 1e-14)
+      expect_identical(run[c("accum", "pending")], runs[[length(runs)]][c("accum", "pending")])
+    }
+    # A point's result does not depend on the pack it falls in.
+    for (lane in seq_along(supported)) {
+      for (split in c(1L, 3L, 5L, 18L, 36L)) {
+        left <- grid(case$z, weight, 0, split, center, case$coefficient, supported[lane], accum = start)
+        both <- grid(case$z, weight, split, length(case$z), center, case$coefficient, supported[lane],
+          accum = left$accum)
+        expect_identical(both$accum, runs[[lane]]$accum)
+        expect_identical(c(left$pending, both$pending), runs[[lane]]$pending)
+        expect_identical(c(left$lanes, both$lanes), rep(supported[lane], 2L))
+      }
+    }
+  }
+  expect_length(grid(cases$tail$z, weight, 0, 37, center, cases$tail$coefficient, 0L)$pending, 25L)
+  expect_length(grid(cases$subnormal$z, weight, 0, 37, center, cases$subnormal$coefficient, 0L)$pending, 25L)
+  expect_gt(length(grid(cases$negative$z, weight, 0, 37, center, cases$negative$coefficient, 0L)$pending), 0L)
+  expect_length(grid(cases$positive$z, weight, 0, 37, center, cases$positive$coefficient, 0L)$pending, 0L)
+  .star_lean_skip_missing(supported)
+})
+
+
+test_that("the row normalizer kernel gives the original batch values in every lane", {
+
+  supported <- .star_lean_supported()
+  run <- function(nodes, case, lane) {
+    .Call("RoBMA_selnorm_star_normalizers", as.double(nodes),
+      as.double(c(case$base, case$loading, case$sd, case$sei, case$sign, case$bounded)), as.double(case$omega),
+      as.double(case$lower), as.double(case$upper), as.integer(lane), PACKAGE = "RoBMA")
+  }
+  two <- list(omega = c(1, .4), lower = c(1.959964, -Inf), upper = c(Inf, 1.959964))
+  four <- list(omega = c(1, .7, .5, .3), lower = c(2.326348, 1.959964, 1.644854, -Inf),
+    upper = c(Inf, 2.326348, 1.959964, 1.644854))
+  row <- list(base = .3, loading = .1, sd = .2, sei = .15, sign = 1, bounded = 1)
+  cases <- list(
+    # The CDF table interior of the bounded two-bin route.
+    table = c(two, row),
+    # Scores beyond the table (|score| < 8: the ordinary tail) and |score| >= 8 (step values).
+    wide = c(two, utils::modifyList(row, list(loading = 1))),
+    # The larger weight below the cutoff, and a negative effect direction.
+    reversed = c(utils::modifyList(two, list(omega = c(.4, 1))), utils::modifyList(row, list(loading = .6))),
+    negative = c(two, utils::modifyList(row, list(sign = -1, base = -.3, loading = .6))),
+    # The telescoped batch: two bins without the bounded CDF, and four bins.
+    unbounded = c(two, utils::modifyList(row, list(bounded = 0, loading = .6))),
+    multi = c(four, utils::modifyList(row, list(bounded = 0, loading = .6)))
+  )
+  fused <- .test_fused_multiply_add()
+  for (order in c(7L, 15L, 31L)) {
+    nodes <- .gauss_hermite_nodes(order)$nodes
+    for (case in cases) {
+      runs <- lapply(supported, function(lane) run(nodes, case, lane))
+      # Each call ran the kernel body of the lane it asked for.
+      expect_identical(lapply(runs, `[[`, "lanes"), as.list(supported))
+      scalar <- runs[[1L]]
+      expect_false(is.null(scalar$star))
+      expect_false(is.null(scalar$original))
+      # The original path's location expression; a contracting build fuses it.
+      if (!fused) expect_identical(scalar$location, case$base + case$loading * nodes)
+      # The scalar lane is the original routine's arithmetic (a contracting build
+      # may fuse the original's table Horner steps, which every star lane rounds).
+      if (fused) {
+        expect_lt(max(abs(scalar$star / scalar$original - 1)), 1e-14)
+      } else {
+        expect_identical(scalar$star, scalar$original)
+      }
+      for (other in runs[-1L]) {
+        expect_identical(other$location, scalar$location)
+        # The vector lanes' rational tail stands for the library erfc outside the table.
+        expect_lt(max(abs(other$star / scalar$star - 1)), 1e-14)
+        expect_identical(other$star, runs[[length(runs)]]$star)
+      }
+      # A node's value does not depend on the batch around it.
+      for (lane in seq_along(supported)) {
+        part <- run(nodes[1:5], case, supported[lane])
+        expect_identical(part$star, runs[[lane]]$star[1:5])
+        expect_identical(part$lanes, supported[lane])
+      }
+      # A vector pack with a non-finite location goes to the scalar body.
+      if (case$bounded == 1) {
+        for (lane in supported[-1L]) {
+          broken <- run(c(nodes, NaN), case, lane)
+          expect_null(broken$star)
+          expect_identical(broken$lanes, c(0L, lane))
+        }
+      }
+    }
+  }
+  # A route without a direct value fails in both routines.
+  none <- run(.gauss_hermite_nodes(7L)$nodes, utils::modifyList(cases$multi, list(omega = c(1e-10, 1, 1e-10, 1e-10))),
+    0L)
+  expect_identical(is.null(none$star), is.null(none$original))
+  .star_lean_skip_missing(supported)
+})
+
+
+test_that("the star normalizer lanes are identical where their primitives are", {
+
+  # The bounded two-bin route evaluates the CDF table (|score| < 6) and the step
+  # value (|score| >= 8) with the same operations in every lane. The telescoped
+  # batch evaluates the older rational tail, whose scalar and vector
+  # instantiations round differently (separately rounded or fused Horner steps,
+  # Cody's split or the compensated square), so there AVX2 and AVX-512 agree bit
+  # for bit and the scalar lane only to a few units in the last place.
+  supported <- .star_lean_supported()
+  run <- function(x, lane, bounded, last) {
+    .Call("RoBMA_selnorm_star_normalizers", x, c(0, 1, 1, 1, 1, bounded), c(1, last), c(0, -Inf), c(Inf, 0),
+      as.integer(lane), PACKAGE = "RoBMA")
+  }
+  # Scores -x: the central region of the rational tail densely, then the whole range.
+  x <- c(seq(-.65, .65, length.out = 25001L), seq(-40, 40, length.out = 8001L))
+  shared <- abs(x) < 6 | abs(x) >= 8
+  for (last in c(.2, 1e-8)) {
+    bounded <- lapply(supported, function(lane) run(x, lane, 1, last))
+    telescoped <- lapply(supported, function(lane) run(x, lane, 0, last))
+    expect_identical(lapply(bounded, `[[`, "lanes"), as.list(supported))
+    expect_identical(lapply(telescoped, `[[`, "lanes"), as.list(supported))
+    for (i in seq_along(supported)) {
+      expect_true(telescoped[[i]]$accepted)
+      expect_identical(bounded[[i]]$star[shared], bounded[[1L]]$star[shared])
+      expect_lt(max(abs(telescoped[[i]]$star / telescoped[[1L]]$star - 1)), 1e-14)
+    }
+    if (all(1:2 %in% supported)) {
+      expect_identical(bounded[[3L]]$star, bounded[[2L]]$star)
+      expect_identical(telescoped[[3L]]$star, telescoped[[2L]]$star)
+    }
+  }
+  .star_lean_skip_missing(supported)
+})
+
+
+test_that("the telescoped batch rounds and decides as the original batch routine in every lane", {
+
+  # A build that contracts the original routine's normalizer sum into a fused
+  # multiply-add (clang with -ffp-contract=fast and FMA) must fuse the star
+  # lanes' sum alike, or a batch at the 1e-8 magnitude check can flip between
+  # accepted and moved to the per-node form. Per lane, the star kernel gives the
+  # values and the decision of step_normalizer_batch_telescoping in this build.
+  supported <- .star_lean_supported()
+  run <- function(nodes, omega, lower, lane, loading = 1) {
+    .Call("RoBMA_selnorm_star_normalizers", as.double(nodes), c(0, loading, 1, 1, 1, 0), as.double(omega),
+      as.double(lower), as.double(c(Inf, lower[-length(lower)])), as.integer(lane), PACKAGE = "RoBMA")
+  }
+  # A retried batch takes the per-node form, as the original routine does when
+  # its own batch declines (its tails are the CPU's vector lane, so lane 0 of a
+  # vector CPU can differ there).
+  same_as_batch <- function(result, lane) {
+    expect_false(is.na(result$accepted))
+    expect_identical(!is.null(result$batch), result$accepted)
+    if (isTRUE(result$accepted)) {
+      expect_identical(result$star, result$batch)
+    } else if (lane > 0L) {
+      expect_identical(result$star, result$original)
+    }
+  }
+  two <- c(0, -Inf)
+  four <- c(2.326348, 1.959964, 1.644854, -Inf)
+  decisions <- logical()
+  for (lane in supported) {
+    # The reviewer's fixtures: eight locations 5.75, cutoff 0, sd = sei = 1.
+    for (weight in c(0x1.0af0168000000p-26, 0x1.0af016a000000p-26)) {
+      result <- run(rep(5.75, 8L), c(weight, 1), two, lane)
+      expect_identical(result$lanes, lane)
+      same_as_batch(result, lane)
+      decisions <- c(decisions, result$accepted)
+    }
+    # Weights across the check's boundary (a rounding of the sum moves it by
+    # about 2^-53), full and short packs.
+    for (step in -40:40) {
+      weight <- 0x1.0af0168000000p-26 + step * 2^-58
+      same_as_batch(run(rep(5.75, 8L), c(weight, 1), two, lane), lane)
+      same_as_batch(run(seq(5.74, 5.76, length.out = 11L), c(weight, 1), two, lane), lane)
+    }
+    # Ordinary batches of two and four bins.
+    for (loading in c(.3, 1, 3)) {
+      same_as_batch(run(seq(-3, 3, length.out = 37L), c(1, .4), two, lane, loading), lane)
+      same_as_batch(run(seq(-3, 3, length.out = 37L), c(1, .7, .5, .3), four, lane, loading), lane)
+    }
+  }
+  # Without contraction the first fixture fails the check; a fused sum passes it.
+  fused <- run(5.75, c(1, 1), two, 0L)$fused_step
+  expect_identical(decisions[seq(1L, length(decisions), by = 2L)], rep(fused, length(supported)))
+  expect_identical(decisions[seq(2L, length(decisions), by = 2L)], rep(TRUE, length(supported)))
+  .star_lean_skip_missing(supported)
+})
+
+
+test_that("the node cache gives a collecting call exactly the node work of a mass-only call", {
+
+  previous <- .star_lean_lanes()
+  on.exit(.star_lean_lanes(previous), add = TRUE)
+  threads <- RoBMA.get_option("native_threads")
+  on.exit(RoBMA.options(native_threads = threads), add = TRUE)
+  RoBMA.options(native_threads = 1L)
+  cache_new <- function(budget = 2^26) .Call("RoBMA_selnorm_star_node_cache", budget, PACKAGE = "RoBMA")
+  # entries, bytes, hits, stores, refusals
+  stats <- function(cache) .Call("RoBMA_selnorm_star_node_cache", cache, PACKAGE = "RoBMA")
+  for (name in names(.star_lean_cases())) {
+    case <- .star_lean_cases()[[name]]
+    bounded <- length(case$omega) == 2L
+    mass <- case
+    mass$context_log_weights[] <- -Inf
+    cache <- cache_new()
+    stored <- .star_lean_call(mass, bounded = bounded, cache = cache)
+    expect_identical(stored, .star_lean_call(mass, bounded = bounded))
+    expect_identical(stats(cache)[c(1L, 4L)], c(1, 1))
+    peak <- max(.star_lean_call(case, bounded = bounded)$density)
+    log_D <- as.double(stored$compact_log_normalizers) + c(0, .3, -.2, .1)
+    hits <- 0
+    for (D in list(NULL, log_D)) {
+      for (allowance in c(0, 1e-6 * peak)) {
+        expect_identical(.star_lean_call(case, D, allowance, bounded = bounded, cache = cache),
+          .star_lean_call(case, D, allowance, bounded = bounded))
+        hits <- hits + 1
+        expect_identical(stats(cache)[3L], hits)
+      }
+    }
+    # Every input of the key in turn: a changed value misses and recomputes.
+    nudge <- function(x, i = 1L) {
+      x[i] <- x[i] * (1 + 2^-52) + (x[i] == 0) * 2^-1074
+      x
+    }
+    changed <- list(
+      means = within(case, means <- nudge(means)),
+      covariance = within(case, covariance[2L, 1L] <- covariance[1L, 2L] <- covariance[1L, 2L] * (1 + 2^-40)),
+      sei = within(case, sei <- nudge(sei)),
+      omega = within(case, omega <- nudge(omega, length(omega))),
+      cutoff = within(case, { z_lower <- nudge(z_lower); z_upper[2L] <- z_lower[1L] }),
+      sign = within(case, sign <- -sign),
+      nodes = within(case, rule$nodes <- nudge(rule$nodes, 2L)),
+      weights = within(case, rule$log_weights <- nudge(rule$log_weights, 2L)),
+      order = within(case, rule <- .gauss_hermite_nodes(length(rule$nodes) + 2L))
+    )
+    for (other in changed) {
+      expect_identical(.star_lean_call(other, allowance = 1e-6 * peak, bounded = bounded, cache = cache),
+        .star_lean_call(other, allowance = 1e-6 * peak, bounded = bounded))
+      expect_identical(stats(cache)[3L], hits)
+    }
+    if (bounded) {
+      expect_identical(.star_lean_call(case, allowance = 1e-6 * peak, cache = cache),
+        .star_lean_call(case, allowance = 1e-6 * peak))
+      expect_identical(stats(cache)[3L], hits)
+    }
+    # Another lane is another primitive: a miss. Where no other lane exists (a
+    # scalar-only CPU or compiler, such as clang or arm64), the same lane hits.
+    # The lane under `cap`: set it, then restore the cap it replaced.
+    lane_at <- function(cap) attr(.star_lean_lanes(.star_lean_lanes(cap)), "lane")
+    current <- lane_at(previous)
+    other <- Filter(function(cap) lane_at(cap) != current, 0:2)
+    .star_lean_lanes(if (length(other)) other[[1L]] else previous)
+    expect_identical(.star_lean_call(case, allowance = 1e-6 * peak, bounded = bounded, cache = cache),
+      .star_lean_call(case, allowance = 1e-6 * peak, bounded = bounded))
+    .star_lean_lanes(previous)
+    if (!length(other)) hits <- hits + 1
+    expect_identical(stats(cache)[3L], hits)
+    # Threads change neither a hit nor its result.
+    base <- .star_lean_call(case, allowance = 1e-6 * peak, bounded = bounded)
+    for (count in c(2L, 4L)) {
+      RoBMA.options(native_threads = count)
+      expect_identical(.star_lean_call(case, allowance = 1e-6 * peak, bounded = bounded, cache = cache), base)
+    }
+    RoBMA.options(native_threads = 1L)
+    expect_identical(stats(cache)[3L], hits + 2)
+    # A full cache stores nothing, and the collecting call recomputes.
+    full <- cache_new(1)
+    expect_identical(.star_lean_call(mass, bounded = bounded, cache = full),
+      .star_lean_call(mass, bounded = bounded))
+    expect_identical(stats(full), c(0, 0, 0, 0, 1))
+    expect_identical(.star_lean_call(case, allowance = 1e-6 * peak, bounded = bounded, cache = full), base)
+  }
+  # The budget counts everything an entry keeps, beyond its numeric payload: in
+  # the one-group case (k = 4, four contexts, N = 15) 4 x (4 x 15 + 15) doubles
+  # and 4 long doubles of node work and a key of 82 doubles.
+  mass <- .star_lean_cases()$one_group
+  mass$context_log_weights[] <- -Inf
+  cache <- cache_new()
+  .star_lean_call(mass, bounded = TRUE, cache = cache)
+  bytes <- stats(cache)[2L]
+  expect_gt(bytes, 4 * ((4 * 15 + 15) * 8 + .Machine$sizeof.longdouble) + 82 * 8)
+  for (budget in bytes + c(-1, 0)) {
+    exact <- cache_new(budget)
+    .star_lean_call(mass, bounded = TRUE, cache = exact)
+    expect_identical(stats(exact)[c(1L, 5L)], if (budget < bytes) c(0, 1) else c(1, 0))
+  }
+  # A budget is a whole number of bytes that size_t holds.
+  for (bad in list(1.5, 2^64, .Machine$double.xmax, -1, NA_real_, Inf, factor("2"), c(1, 2), "1")) {
+    expect_error(cache_new(bad), "budget in bytes")
+  }
+  expect_identical(typeof(cache_new(2^53)), "externalptr")
 })

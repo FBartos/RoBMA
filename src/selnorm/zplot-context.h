@@ -20,6 +20,8 @@
 #include <string>
 #include <vector>
 
+struct SelNormStarNodeCache;
+
 // A failure the R route reports as an error, carrying its exact message.
 class ZplotNativeFailure : public std::runtime_error {
  public:
@@ -52,6 +54,7 @@ struct ZplotStarCall {
   const double *cached_rules = nullptr;
   double *saved_rules = nullptr;
   bool lean = true;                          // false: the original log-scale path (tests)
+  SelNormStarNodeCache *node_cache = nullptr;  // the draw's node cache (native controller)
 };
 
 struct ZplotStarResult {

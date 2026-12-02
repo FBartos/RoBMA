@@ -211,15 +211,60 @@ bool cpp_selnorm_step_normalizer_product(
 );
 #endif
 
-// The step normalizers themselves, one per location: the routing, values and
-// failure conditions of cpp_selnorm_step_normalizer_product (bounded two-bin
-// table, telescoped batch and per-node telescoped forms) without a product or
-// its range check. False means no direct value for some location.
-struct SelNormNormalizerValue { double value; };
-bool cpp_selnorm_step_normalizer_values(
-  const double *mean, std::size_t count, double sd, double sei,
-  const double *omega, const SelNormKernelData &data, SelNormNormalizerValue *values
-);
+// The step normalizers of one row of the zplot star path, in the routing,
+// values and failure conditions of cpp_selnorm_step_normalizer_product for
+// the same batch (bounded two-bin table, telescoped batch, per-node telescoped
+// form), without a product range check. cpp_selnorm_star_normalizer_row
+// decides the route and its constants once for a row (its sd and sei, the
+// weights and the partition; false when no batch can have a direct value);
+// cpp_selnorm_star_normalizers then evaluates one batch: the child locations
+// base + loading * (nodes[i] + 0.0) (written to `location`; with `nodes` NULL
+// the locations are read from it), each normalizer times `inverse_scale` into
+// `scaled`, and that value multiplied into `product` when it is not NULL. A
+// failing telescoped batch moves only itself to the per-node form; false means
+// no direct value for some location. `fused` tells the vector lanes whether
+// the build contracts the location expression, and `fused_step` whether it
+// contracts the telescoped batch's normalizer sum (star_normalizer_step_fused);
+// `lane` is selnorm_tail::star_lane(). A `trace`, when given, records what the
+// batch did (for the tests).
+enum class SelNormStarRoute {
+  none,        // no batch of the row has a direct value
+  bounded,     // the bounded two-bin table (vector packs need `bounded` weights)
+  telescoped,  // the telescoped batch, a failing batch moving to the per-node form
+  per_node     // the per-node telescoped form for every batch
+};
+struct SelNormStarNormalizerRow {
+  SelNormStarRoute route = SelNormStarRoute::none;
+  int lane = 0;
+  bool bounded = false, bounded_tail = false, fused_step = false;
+  int effect_sign = 1, boundaries = 0;
+  double sd = 0, sei = 0, cutoff = 0, last = 0, difference = 0, direction = 1, absolute_last = 0;
+  double inverse_sd = 0;
+  double offset[SELNORM_TAIL_MAX_BINS] = {}, step[SELNORM_TAIL_MAX_BINS] = {};
+  const double *omega = nullptr;
+  const SelNormKernelData *data = nullptr;
+};
+struct SelNormStarNormalizerTrace {
+  // 1 when the telescoped batch form accepted the batch, 0 when it moved it to
+  // the per-node form, -1 when the row has another route.
+  int telescoped = -1;
+  // Bit 1 << id set by each lane body that ran (selnorm_star_lanes::*::id).
+  unsigned lanes = 0;
+};
+bool cpp_selnorm_star_normalizer_row(double sd, double sei, const double *omega,
+  const SelNormKernelData &data, int lane, SelNormStarNormalizerRow *row);
+bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const double *nodes,
+  double base, double loading, bool fused, std::size_t count, double inverse_scale,
+  double *location, double *scaled, double *product, SelNormStarNormalizerTrace *trace = nullptr);
+// Whether this build contracts the telescoped batch's normalizer sum, decided
+// once by an out-of-line probe of the scalar lane's expression.
+bool star_normalizer_step_fused();
+// step_normalizer_batch_telescoping on one batch, for the tests: its values
+// (without a product) in `normalizer`, its tails in the scalar lane when
+// `scalar_tail` is set and in the CPU's vector lane otherwise; false when it
+// declines the batch.
+bool cpp_selnorm_step_normalizer_batch(const double *mean, std::size_t count, double sd, double sei,
+  const double *omega, const SelNormKernelData &data, bool scalar_tail, double *normalizer);
 
 // Double-precision node products for the product ladders: the arithmetic of the
 // batch routine behind cpp_selnorm_step_normalizer_product with the node

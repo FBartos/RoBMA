@@ -636,12 +636,14 @@ inline bool avx512_available()
 }
 #endif
 
-// Lanes of the zplot star kernels only (the double-precision star path, its
-// step-normalizer values, its mixture planner and grid). Every other kernel
-// keeps avx2_available() and avx512_available() above. The star kernels'
-// AVX-512 regions are compiled for avx512f, avx512dq, avx512vl, avx2 and fma,
-// so their predicate checks all five. star_lane_cap() is a test switch: 0
-// automatic, 1 no AVX-512, 2 scalar.
+// Lanes of the zplot star kernels only (the double-precision star path: its
+// step normalizers, coefficient emission, mixture planner, grid and Gaussian
+// ordinates). Every other kernel keeps avx2_available() and avx512_available()
+// above, which depend on the CPU alone. The star kernels' AVX-512 regions are
+// compiled for avx512f, avx512dq, avx512vl, avx2 and fma, so their predicate
+// checks all five. star_lane_cap() is a test and timing switch for the star
+// lanes alone: 0 automatic, 1 no AVX-512, 2 scalar. A star call reads
+// star_lane() once and passes that lane to every kernel it reaches.
 inline std::atomic<int> &star_lane_cap()
 {
   static std::atomic<int> cap{0};
@@ -707,13 +709,19 @@ inline bool star_avx2_available()
   return star_avx2_supported() && star_lane_cap().load(std::memory_order_relaxed) <= 1;
 }
 
+// The star lane in use: 2 AVX-512, 1 AVX2, 0 scalar.
+inline int star_lane()
+{
+  return star_avx512_available() ? 2 : star_avx2_available() ? 1 : 0;
+}
+
 // A rounded double kept apart from the operation that uses it, so a build
 // that contracts a product and a sum into a fused multiply-add (GCC's default
 // -ffp-contract=fast with FMA in the target) still rounds the product on its
 // own, as the matching vector kernels of the star path do (planner moments,
 // table polynomials, group recurrences). The star path's child locations do
 // not use it: they follow the original path's expression and its contraction
-// (star_lean_affine).
+// (selnorm_star_lanes::*::location).
 SELNORM_TAIL_INLINE double separate_rounding(double value)
 {
 #if defined(__GNUC__) && defined(__x86_64__)
@@ -830,14 +838,14 @@ inline bool single_boundary_normalizers(
 // |t| <= tail_cut both lanes keep the relative error within 16 unit roundoffs
 // (Cephes exponential, compensated or split square); beyond it the library
 // exponential takes over, whose result is below 2^-1014 there. A value never
-// depends on the batch around it. Used by the star path only (its lanes).
+// depends on the batch around it. Used by the star path only, in the star
+// call's lane (star_lane(): the vector lanes 1 and 2 share the AVX2 region).
 inline void gaussian_ordinates_affine(const double *z, std::size_t count,
                                       double scale, double center, double sd,
-                                      double *t, double *ordinate,
-                                      bool scalar = false)
+                                      double *t, double *ordinate, int lane)
 {
 #if SELNORM_TAIL_HAS_AVX2
-  if (!scalar && star_avx2_available()) {
+  if (lane > 0) {
     gaussian_ordinates_affine_avx2(z, count, scale, center, sd, t, ordinate);
   } else
 #endif

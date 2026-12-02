@@ -89,16 +89,20 @@ extern "C" SEXP RoBMA_selnorm_normal_upper_tail(SEXP x, SEXP scalar)
   ROBMA_NATIVE_END
 }
 
-// Test and timing switch for the lanes of the zplot star kernels only: 0
-// automatic, 1 no AVX-512, 2 scalar; NULL queries. Returns the previous cap
-// with the lanes this CPU supports as attributes. Every other kernel keeps its
-// own dispatch.
+// Test and timing switch for the zplot star kernels' lanes
+// (selnorm_tail::star_lane_cap): 0 automatic, 1 no AVX-512, 2 scalar; NULL
+// queries. Returns the previous cap with the star lanes this CPU supports and
+// the lane a star call used under it (2 AVX-512, 1 AVX2, 0 scalar) as
+// attributes. Only the star kernels follow it; every other kernel keeps the
+// CPU's dispatch.
 extern "C" SEXP RoBMA_selnorm_star_lanes(SEXP cap)
 {
   ROBMA_NATIVE_BEGIN(cap)
   int requested = -1;
   if (cap != R_NilValue) {
-    if ((TYPEOF(cap) != INTSXP && TYPEOF(cap) != REALSXP) || Rf_length(cap) != 1) {
+    // A plain number only: a factor or another classed vector is refused, not
+    // read through its codes.
+    if ((TYPEOF(cap) != INTSXP && TYPEOF(cap) != REALSXP) || Rf_length(cap) != 1 || Rf_isObject(cap)) {
       Rf_error("'cap' must be one of 0, 1 and 2.");
     }
     const double value = Rf_asReal(cap);
@@ -108,11 +112,13 @@ extern "C" SEXP RoBMA_selnorm_star_lanes(SEXP cap)
   SEXP out = PROTECT(Rf_ScalarInteger(selnorm_tail::star_lane_cap().load()));
   SEXP avx512 = PROTECT(Rf_ScalarLogical(selnorm_tail::star_avx512_supported()));
   SEXP avx2 = PROTECT(Rf_ScalarLogical(selnorm_tail::star_avx2_supported()));
+  SEXP lane = PROTECT(Rf_ScalarInteger(selnorm_tail::star_lane()));
   Rf_setAttrib(out, Rf_install("avx512"), avx512);
   Rf_setAttrib(out, Rf_install("avx2"), avx2);
+  Rf_setAttrib(out, Rf_install("lane"), lane);
   // Stored after every allocation, so an error leaves the cap unchanged.
   if (requested >= 0) selnorm_tail::star_lane_cap().store(requested);
-  UNPROTECT(3);
+  UNPROTECT(4);
   return out;
   ROBMA_NATIVE_END
 }
@@ -160,12 +166,210 @@ extern "C" SEXP RoBMA_selnorm_linear_plan(SEXP mean, SEXP coefficient, SEXP sett
   const bool accepted = selnorm_compress_gaussian_mixture_linear(REAL(mean), REAL(coefficient),
     static_cast<std::size_t>(XLENGTH(mean)), setting[0], setting[1], setting[2], setting[3],
     selnorm_mixture_compression_detail::gamma(24, unit),
-    selnorm_mixture_compression_detail::gamma(26, unit), &plan, &scale, scratch);
+    selnorm_mixture_compression_detail::gamma(26, unit), selnorm_tail::star_lane(), &plan, &scale, scratch);
   SEXP out = PROTECT(Rf_allocVector(REALSXP, 3));
   REAL(out)[0] = accepted ? 1.0 : 0.0;
   REAL(out)[1] = accepted ? static_cast<double>(plan.absolute_error) : NA_REAL;
   REAL(out)[2] = accepted ? static_cast<double>(plan.groups.size()) : NA_REAL;
   UNPROTECT(1);
+  return out;
+  ROBMA_NATIVE_END
+}
+
+static void star_node_cache_finalize(SEXP pointer)
+{
+  delete static_cast<SelNormStarNodeCache *>(R_ExternalPtrAddr(pointer));
+  R_ClearExternalPtr(pointer);
+}
+
+// A star node cache for the tests (the native controller keeps one per draw):
+// a budget in bytes returns a new cache, to pass as attr(nodes, "node_cache");
+// a cache returns c(entries, bytes, hits, stores, refusals).
+extern "C" SEXP RoBMA_selnorm_star_node_cache(SEXP input)
+{
+  ROBMA_NATIVE_BEGIN(input)
+  SEXP tag = Rf_install("RoBMA_star_node_cache");
+  if (TYPEOF(input) == EXTPTRSXP) {
+    if (R_ExternalPtrTag(input) != tag || R_ExternalPtrAddr(input) == nullptr) {
+      Rf_error("'input' must be a star node cache.");
+    }
+    const SelNormStarNodeCache *cache = static_cast<const SelNormStarNodeCache *>(R_ExternalPtrAddr(input));
+    SEXP out = PROTECT(Rf_allocVector(REALSXP, 5));
+    REAL(out)[0] = static_cast<double>(cache->entries.size());
+    REAL(out)[1] = static_cast<double>(cache->bytes);
+    REAL(out)[2] = static_cast<double>(cache->hits);
+    REAL(out)[3] = static_cast<double>(cache->stores);
+    REAL(out)[4] = static_cast<double>(cache->refusals);
+    UNPROTECT(1);
+    return out;
+  }
+  // A whole number of bytes that size_t holds (below 2^64 on 64-bit builds),
+  // checked before the conversion; classed values such as factors are refused.
+  const double budget = (TYPEOF(input) == REALSXP || TYPEOF(input) == INTSXP) && XLENGTH(input) == 1 &&
+    !Rf_isObject(input) ? Rf_asReal(input) : NA_REAL;
+  const double limit = std::ldexp(1.0, std::numeric_limits<std::size_t>::digits);
+  if (!(budget >= 0 && budget < limit) || budget != std::floor(budget)) {
+    Rf_error("'input' must be a whole budget in bytes below 2^%d or a star node cache.",
+      std::numeric_limits<std::size_t>::digits);
+  }
+  SelNormStarNodeCache *cache = new SelNormStarNodeCache();
+  cache->budget = static_cast<std::size_t>(budget);
+  SEXP pointer = PROTECT(R_MakeExternalPtr(cache, tag, R_NilValue));
+  R_RegisterCFinalizerEx(pointer, star_node_cache_finalize, TRUE);
+  UNPROTECT(1);
+  return pointer;
+  ROBMA_NATIVE_END
+}
+
+// The lanes (0 scalar, 1 AVX2, 2 AVX-512) whose kernel bodies set their bit in
+// `executed`, in increasing order.
+static SEXP star_lanes_executed(unsigned executed)
+{
+  int count = 0;
+  for (int lane = 0; lane < 3; ++lane) count += (executed >> lane) & 1u;
+  SEXP out = Rf_allocVector(INTSXP, count);
+  int at = 0;
+  for (int lane = 0; lane < 3; ++lane) {
+    if ((executed >> lane) & 1u) INTEGER(out)[at++] = lane;
+  }
+  return out;
+}
+
+// The star path's guarded grid kernel on given points, for the lane tests:
+// list(accum, pending, lanes) after accum[i] += p(t) exp(-t^2/2) over [first,
+// last) (zero based, end excluded) for the polynomial `coefficient` (eight
+// values); `lanes` lists the lanes whose kernel body ran.
+// `settings` holds first, last, sei, center and sd; `lane` is 2 (AVX-512), 1
+// (AVX2) or 0 (scalar) and must be supported by this CPU.
+extern "C" SEXP RoBMA_selnorm_star_grid(SEXP z, SEXP weight, SEXP settings, SEXP coefficient,
+                                        SEXP accum, SEXP lane)
+{
+  ROBMA_NATIVE_BEGIN(z, weight, settings, coefficient, accum, lane)
+  if (TYPEOF(z) != REALSXP || TYPEOF(weight) != REALSXP || TYPEOF(accum) != REALSXP ||
+      XLENGTH(weight) != XLENGTH(z) || XLENGTH(accum) != XLENGTH(z) || TYPEOF(settings) != REALSXP ||
+      XLENGTH(settings) != 5 || TYPEOF(coefficient) != REALSXP || XLENGTH(coefficient) != 8 ||
+      TYPEOF(lane) != INTSXP || XLENGTH(lane) != 1) {
+    Rf_error("Invalid star grid kernel arguments.");
+  }
+  const double *setting = REAL(settings);
+  const double size = static_cast<double>(XLENGTH(z));
+  if (!(setting[0] >= 0 && setting[0] <= setting[1] && setting[1] <= size) ||
+      setting[0] != std::floor(setting[0]) || setting[1] != std::floor(setting[1])) {
+    Rf_error("'settings' must start with 0 <= first <= last <= length(z).");
+  }
+  const int chosen = INTEGER(lane)[0];
+  if (!(chosen == 0 || (chosen == 1 && selnorm_tail::star_avx2_supported()) ||
+        (chosen == 2 && selnorm_tail::star_avx512_supported()))) {
+    Rf_error("This CPU does not support star lane %d.", chosen);
+  }
+  const int first = static_cast<int>(setting[0]), last = static_cast<int>(setting[1]);
+  SEXP total = PROTECT(Rf_duplicate(accum));
+  std::vector<int> pending(static_cast<std::size_t>(last - first) + 1, 0);
+  unsigned executed = 0;
+  const int count = cpp_selnorm_star_grid_group(chosen, REAL(z), REAL(weight), first, last, setting[2],
+    setting[3], setting[4], REAL(coefficient), REAL(total), pending.data(), &executed);
+  SEXP listed = PROTECT(Rf_allocVector(INTSXP, count));
+  for (int i = 0; i < count; ++i) INTEGER(listed)[i] = pending[i];
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
+  SET_VECTOR_ELT(out, 0, total);
+  SET_VECTOR_ELT(out, 1, listed);
+  SET_VECTOR_ELT(out, 2, star_lanes_executed(executed));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 3));
+  SET_STRING_ELT(names, 0, Rf_mkChar("accum"));
+  SET_STRING_ELT(names, 1, Rf_mkChar("pending"));
+  SET_STRING_ELT(names, 2, Rf_mkChar("lanes"));
+  Rf_setAttrib(out, R_NamesSymbol, names);
+  UNPROTECT(4);
+  return out;
+  ROBMA_NATIVE_END
+}
+
+// The star path's step normalizers of one batch in a given lane, for the
+// tests: list(location, star, original, accepted, batch, fused_step, lanes)
+// with the child locations base + loading * (nodes + 0.0), the star row
+// kernel's values (NULL without a direct value), the original routine's values
+// at those locations (NULL likewise), whether the star kernel's telescoped
+// batch form accepted the batch (NA on another route), the values of the
+// original telescoped batch routine (step_normalizer_batch_telescoping) on the
+// same batch with its tails in the scalar lane for lane 0 and in the CPU's
+// vector lane otherwise (NULL when it declines the batch), whether this build
+// contracts the telescoped normalizer sum, and the lanes whose kernel bodies
+// ran (a vector lane leaves a non-finite pack to the scalar body). `settings`
+// holds base, loading, sd, sei, the effect sign and the bounded-CDF flag;
+// `lane` is 2 (AVX-512), 1 (AVX2) or 0 (scalar) and must be supported by this
+// CPU.
+extern "C" SEXP RoBMA_selnorm_star_normalizers(SEXP nodes, SEXP settings, SEXP omega, SEXP lower,
+                                               SEXP upper, SEXP lane)
+{
+  ROBMA_NATIVE_BEGIN(nodes, settings, omega, lower, upper, lane)
+  if (TYPEOF(nodes) != REALSXP || TYPEOF(settings) != REALSXP || XLENGTH(settings) != 6 ||
+      TYPEOF(omega) != REALSXP || TYPEOF(lower) != REALSXP || TYPEOF(upper) != REALSXP ||
+      XLENGTH(lower) != XLENGTH(omega) || XLENGTH(upper) != XLENGTH(omega) || XLENGTH(omega) < 1 ||
+      TYPEOF(lane) != INTSXP || XLENGTH(lane) != 1) {
+    Rf_error("Invalid star normalizer arguments.");
+  }
+  const int chosen = INTEGER(lane)[0];
+  if (!(chosen == 0 || (chosen == 1 && selnorm_tail::star_avx2_supported()) ||
+        (chosen == 2 && selnorm_tail::star_avx512_supported()))) {
+    Rf_error("This CPU does not support star lane %d.", chosen);
+  }
+  const double *setting = REAL(settings);
+  SelNormKernelData selection = {};
+  selection.n_bins = static_cast<int>(XLENGTH(omega));
+  selection.effect_sign = static_cast<int>(setting[4]);
+  selection.z_lower = REAL(lower);
+  selection.z_upper = REAL(upper);
+  selection.trusted_step_partition = true;
+  selection.telescope_probabilities = true;
+  selection.bounded_cdf = setting[5] != 0;
+  const std::size_t count = static_cast<std::size_t>(XLENGTH(nodes));
+  std::vector<double> location(count), scaled(count);
+  SelNormStarNormalizerRow row;
+  cpp_selnorm_star_normalizer_row(setting[2], setting[3], REAL(omega), selection, chosen, &row);
+  SelNormStarNormalizerTrace trace;
+  const bool star = cpp_selnorm_star_normalizers(row, REAL(nodes), setting[0], setting[1],
+    star_lean_location_fused_probe(), count, 1.0, location.data(), scaled.data(), nullptr, &trace);
+  std::vector<long double> product(count, 1.0L);
+  const bool original = cpp_selnorm_step_normalizer_product(location.data(), count, setting[2], setting[3],
+    REAL(omega), selection, product.data());
+  std::vector<double> batch(count);
+  const bool batched = cpp_selnorm_step_normalizer_batch(location.data(), count, setting[2], setting[3],
+    REAL(omega), selection, chosen == 0, batch.data());
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 7));
+  SEXP where = PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(count)));
+  std::copy(location.begin(), location.end(), REAL(where));
+  SET_VECTOR_ELT(out, 0, where);
+  if (star) {
+    SEXP values = PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(count)));
+    std::copy(scaled.begin(), scaled.end(), REAL(values));
+    SET_VECTOR_ELT(out, 1, values);
+    UNPROTECT(1);
+  }
+  if (original) {
+    SEXP values = PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(count)));
+    for (std::size_t i = 0; i < count; ++i) REAL(values)[i] = static_cast<double>(product[i]);
+    SET_VECTOR_ELT(out, 2, values);
+    UNPROTECT(1);
+  }
+  SET_VECTOR_ELT(out, 3, Rf_ScalarLogical(trace.telescoped < 0 ? NA_LOGICAL : trace.telescoped));
+  if (batched) {
+    SEXP values = PROTECT(Rf_allocVector(REALSXP, static_cast<R_xlen_t>(count)));
+    std::copy(batch.begin(), batch.end(), REAL(values));
+    SET_VECTOR_ELT(out, 4, values);
+    UNPROTECT(1);
+  }
+  SET_VECTOR_ELT(out, 5, Rf_ScalarLogical(star_normalizer_step_fused()));
+  SET_VECTOR_ELT(out, 6, star_lanes_executed(trace.lanes));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 7));
+  SET_STRING_ELT(names, 0, Rf_mkChar("location"));
+  SET_STRING_ELT(names, 1, Rf_mkChar("star"));
+  SET_STRING_ELT(names, 2, Rf_mkChar("original"));
+  SET_STRING_ELT(names, 3, Rf_mkChar("accepted"));
+  SET_STRING_ELT(names, 4, Rf_mkChar("batch"));
+  SET_STRING_ELT(names, 5, Rf_mkChar("fused_step"));
+  SET_STRING_ELT(names, 6, Rf_mkChar("lanes"));
+  Rf_setAttrib(out, R_NamesSymbol, names);
+  UNPROTECT(3);
   return out;
   ROBMA_NATIVE_END
 }

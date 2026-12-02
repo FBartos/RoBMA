@@ -259,10 +259,14 @@ Change the R controller and the port together;
 Both controllers call one star kernel (`cpp_selnorm_context_star_projection`),
 which first tries a double-precision path (`selnorm-star-lean.cc.inc`) for the
 same finite rule, compression plan and outputs: the same step normalizers in
-the original path's batches (the values entry of the product routine, one call
-per row or per row and common node) at the original path's child locations
-(its expression, so a build that contracts it into a fused multiply-add fuses
-both paths alike), scaled exactly by the power of two at or
+the original path's batches (a row, or a row and common node) and routes
+(bounded two-bin table, telescoped batch, per-node form; a failing telescoped
+batch moves only itself to the per-node form), the route and its constants
+decided once per row (`cpp_selnorm_star_normalizer_row`) and each batch
+evaluated in one pass that also forms the child locations (the original
+path's expression, so a build that contracts it into a fused multiply-add
+fuses both paths alike) and multiplies the group product, each value
+scaled exactly by the power of two at or
 above the largest weight; linear products, companions and coefficients in
 double with node integrals in long double; the planner's omission, bins,
 moments, polynomials and tail radii from linear weights; and grid points from
@@ -277,7 +281,8 @@ writes them only after the original path's final checks pass; a guard, an
 exception or a failed check writes nothing and runs the original path. A row
 the linear planner declines, and every row of a call with zero allowance or
 fewer than 16 grid points, uses the original row evaluator on the logarithms
-of its coefficients; coefficients that underflowed below 2^-1000 reach it as
+of its coefficients (its workspace, the grid's Gaussian recurrence and log
+weights, is built when a row of the call first needs it); coefficients that underflowed below 2^-1000 reach it as
 zeros, charged to the density error and the omitted mass. Every new rounding
 source is charged to `compression_error`: each coefficient's relative error
 (k + 7 double operations, plus A's own error for own normalizers), the
@@ -285,17 +290,55 @@ omitted-coefficient bound, double offsets (32 instead of 24 epsilons per
 component), ordinates and their products, the double point sums, and one
 smallest normal double per retained component at a point for terms that
 underflow before the grid weight. Double rounding of the returned raw
-log-normalizers (order k u) is outside the ledger on both paths. The step
-normalizers are the same quantities, not the same bits, in a contracting
-build: the original path's `last + difference * probability` may fuse there
-while the star lanes round the product separately (measured at most 6e-14 of
-peak, 5% of the reported error). The kernels'
-lanes (scalar, AVX2, AVX-512, with their own CPU predicates and a test cap,
-`RoBMA_selnorm_star_lanes`) build bit-identical locations, moments and plans:
-the AVX-512 lane fuses a location exactly when the build fuses the scalar
-expression, and the planner's moment products stay unfused in every lane; values
-differ only where the scalar lane's library `erfc` stands for the vector
-lanes' rational tail outside the CDF table, within the charged bounds.
+log-normalizers (order k u) is outside the ledger on both paths. In a
+contracting build the telescoped batch rounds as the original batch routine
+does: the scalar lane writes its expression (`contribution = difference *
+tail`, added to the normalizer and, as an absolute value, to the magnitude),
+an out-of-line probe of that expression (`star_normalizer_step_fused()`)
+tells whether the build fuses the normalizer sum, and the vector lanes then
+fuse it explicitly or round the product first, the magnitude always adding
+the rounded product, so values and accept/retry decisions match lane by lane.
+The bounded two-bin normalizers are the same quantities, not the same bits,
+there: the original path's `last + difference * probability` may fuse while
+every star lane rounds the product separately (measured at most 6e-14 of
+peak, 5% of the reported error). The star kernels (normalizer batches, grid
+groups, coefficient emission, planner moment runs) each have one arithmetic
+body (`selnorm-star-normalizer.cc.inc`, `selnorm-star-kernel.cc.inc`,
+`selnorm-star-moments.cc.inc`) instantiated per lane with small lane
+operations (`selnorm-star-lanes.h`: loads, stores, explicit fused
+multiply-adds, rounding barriers, masks, table rows loaded and transposed);
+every function with intrinsics has its own `target` attribute and no lambda,
+and the lanes (scalar, AVX2, AVX-512, behind `star_lane()`) are reached only
+on GCC x86-64 for now. The planner keeps eight logical partial sums at every
+width (two AVX2 packs per eight components). The scalar lane keeps each
+quantity's original routine: `std::fma` where the original scalar loops use
+it, `selnorm_fma` for the bounded score, the library `erfc`. The
+lanes build bit-identical locations, moments, plans and grid sums from
+identical inputs: the AVX-512 lane fuses a location exactly when the build
+fuses the scalar expression, and planner and Horner products stay unfused in
+every lane. Values differ only where an existing primitive differs by lane,
+within the charged bounds: in the bounded two-bin route at 6 <= |score| < 8
+(the scalar lane's library `erfc` against the vector lanes' rational tail);
+in the telescoped batch at any score, as in the older tail kernel it
+inherits (its scalar instantiation writes the rational polynomials' Horner
+steps as plain products and sums, which round separately unless the build
+contracts them, and keeps Cody's split ordinate; the vector ones fuse the
+steps and compensate the square; about 1e-15 relative at most, at 3,214 of
+25,001 central scores in the review's sweep); and in the grid's Gaussian ordinate
+(Cody's split against the compensated square). AVX2 and AVX-512 agree bit for
+bit everywhere, and the bounded route's table (|score| < 6) and step values
+(|score| >= 8) agree in all three lanes; the lane tests pin both and assert
+which lane's kernel body ran. The test and timing cap
+`RoBMA_selnorm_star_lanes` (0 automatic, 1 no AVX-512, 2 scalar) limits the
+star lanes only: a star call reads `star_lane()` once and passes that lane to
+every star kernel it reaches (normalizer batches, emission, planner runs, grid
+groups, Gaussian ordinates), so one build reproduces each lane of the double
+path, while every other kernel (the older tail helpers of the likelihood, of
+the selection-adjusted z-curve density and of the original path a star call
+may fall back to) keeps the CPU's dispatch. A capped `zplot()` therefore
+matches a CPU without those lanes in its star calls, not in the last bits of
+the curve where those helpers enter it (at most 6e-17 of peak on the Assink
+fits at cap 2).
 `test-00-zplot-star-lean.R` pins both paths, the row routes (`lean_rows`), the
 lanes and a plain-R finite-rule oracle.
 
@@ -304,3 +347,16 @@ by the complete original inputs and numerical policy. Reuse raw rule quantities,
 not normalized or compressed curves under a changed denominator. Preserve the
 original coefficient arithmetic, raw masses and complete error ledger; a memory
 cap or stale key returns to the uncached computation without relaxing checks.
+The native controller's node cache (`SelNormStarNodeCache`, one per draw)
+follows the same rule for the double path: a mass-only star call keeps its
+contexts' scaled step normalizers, group products, node integrals and raw A,
+and a later call of the draw whose inputs equal them value for value
+(contexts, covariance, selection scales, weights, partition, inner rule,
+primitive policy and lane) reads them and forms its coefficients with its own
+denominators. Entries stop at 64 MiB per draw, counting everything an entry
+keeps (key, node work, their vector objects and the entry record, with
+overflow-checked arithmetic; allocator bookkeeping aside), and live for one
+step of the draw's controller (released when it finishes or suspends), so at
+most one cache per thread exists; a miss or a full cache recomputes, so
+results do not depend on the cache or the thread count, and the R
+controller, which has no cache, gives the same answers.

@@ -1,5 +1,6 @@
 #include "selnorm.h"
 #include "selnorm-tail.h"
+#include "selnorm-star-lanes.h"
 
 #include <JRmath.h>
 #include <algorithm>

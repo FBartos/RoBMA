@@ -451,6 +451,31 @@ bool cpp_selnorm_covariance_envelope_components(
   bool upper, double *residual_sd, double *loading, int *groups, int *type_index
 );
 
+// Raw node work of the zplot star path kept within one draw: the scaled step
+// normalizers, group products, node integrals and raw A of every context of a
+// mass-only call, which a later collecting call with exactly the same inputs
+// (compared value for value: contexts, covariance, selection, weights,
+// partition, rule, primitive policy and lane) reads instead of recomputing; it
+// forms its coefficients with its own denominators. An entry is stored only
+// while the cache stays within `budget` bytes, counting everything an entry
+// keeps (its key, node work, their vector objects and its record, twice for
+// the entry list's spare capacity; allocator bookkeeping aside); a miss or a
+// full cache recomputes. Owned by one draw's controller (not shared between
+// threads).
+struct SelNormStarNodeCache {
+  struct Entry {
+    std::vector<double> key;
+    std::vector<std::vector<double>> scaled, product;
+    std::vector<std::vector<long double>> integral, common;
+    std::vector<long double> raw;
+    std::size_t bytes = 0;
+  };
+  std::vector<Entry> entries;
+  std::size_t bytes = 0;
+  std::size_t budget = static_cast<std::size_t>(64) << 20;
+  std::size_t hits = 0, stores = 0, refusals = 0;
+};
+
 bool cpp_selnorm_context_star_projection(
   const double *means, int contexts, const double *covariance_lower, int dimension,
   const double *selection_se, const double *omega, int n_bins,
@@ -463,7 +488,20 @@ bool cpp_selnorm_context_star_projection(
   bool bounded_cdf = false, double *cdf_factor_log_errors = nullptr,
   double *input_omitted_mass_error = nullptr,
   int threads = 1, const double *cached_rules = nullptr, double *saved_rules = nullptr,
-  bool lean_allowed = true, int *lean_status = nullptr, int *lean_rows = nullptr
+  bool lean_allowed = true, int *lean_status = nullptr, int *lean_rows = nullptr,
+  SelNormStarNodeCache *node_cache = nullptr
 );
+
+// The star path's guarded grid kernel for one moment group in a given lane (2
+// AVX-512, 1 AVX2, 0 scalar; the caller checks that the CPU supports it), for
+// the tests: see grid_group in selnorm-star-kernel.cc.inc (`executed` receives
+// the bit 1 << lane of each lane whose body ran).
+int cpp_selnorm_star_grid_group(int lane, const double *z, const double *weight, int first, int last,
+  double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
+  unsigned *executed);
+
+// Whether this build fuses the star path's child-location expression (the
+// original path's, see star_lean_location_fused), for the tests.
+bool star_lean_location_fused_probe();
 
 #endif

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <new>
 #include <utility>
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "selnorm-tail.h"
+#include "selnorm-star-lanes.h"
 
 namespace selnorm_mixture_compression_detail {
 constexpr long double phi_zero = 0.398942280401432677939946059934381868L;
@@ -24,10 +26,56 @@ constexpr long double phi_one = 0.241970724519143349797830192935560655L;
 constexpr long double pi = 3.141592653589793238462643383279502884L;
 constexpr long double eighth_constant = phi_zero / 384.0L;
 
+// The adjacent long double toward +infinity (`up`) or -infinity: the value of
+// std::nextafter, which the planner calls several times per group. A normal
+// x87 extended value (explicit 64-bit significand, 15-bit exponent) steps its
+// significand directly; zeros, subnormals, infinities, NaNs and other formats
+// use std::nextafter.
+inline long double next_long_double(long double value, bool up)
+{
+#if (defined(__x86_64__) || defined(__i386__)) && defined(__GNUC__)
+  if constexpr (std::numeric_limits<long double>::digits == 64 &&
+                std::numeric_limits<long double>::max_exponent == 16384) {
+    std::uint64_t significand;
+    std::uint16_t head;
+    unsigned char bytes[sizeof(long double)];
+    std::memcpy(bytes, &value, sizeof(long double));
+    std::memcpy(&significand, bytes, sizeof(significand));
+    std::memcpy(&head, bytes + 8, sizeof(head));
+    const unsigned exponent = head & 0x7FFFu;
+    if (exponent != 0u && exponent != 0x7FFFu && (significand >> 63) != 0u) {
+      const std::uint64_t smallest = 0x8000000000000000ULL;
+      if (up != ((head & 0x8000u) != 0u)) {
+        // Away from zero; a carry moves to the next binade (or infinity).
+        if (++significand == 0u) {
+          significand = smallest;
+          ++head;
+        }
+      } else if (significand != smallest) {
+        --significand;
+      } else if (exponent == 1u) {
+        // Toward zero from the smallest normal: the largest subnormal.
+        significand = smallest - 1u;
+        head = static_cast<std::uint16_t>(head & 0x8000u);
+      } else {
+        significand = ~std::uint64_t{0};
+        --head;
+      }
+      std::memcpy(bytes, &significand, sizeof(significand));
+      std::memcpy(bytes + 8, &head, sizeof(head));
+      long double out;
+      std::memcpy(&out, bytes, sizeof(long double));
+      return out;
+    }
+  }
+#endif
+  return std::nextafter(value, up ? std::numeric_limits<long double>::infinity() :
+    -std::numeric_limits<long double>::infinity());
+}
+
 inline long double round_up(long double value)
 {
-  return value == 0.0L ? value : std::nextafter(value,
-    std::numeric_limits<long double>::infinity());
+  return value == 0.0L ? value : next_long_double(value, true);
 }
 
 inline long double gamma(long double operations, long double epsilon)
@@ -91,10 +139,11 @@ template<typename Accumulation> struct Assignment { std::size_t original, bin; A
 // absolute moments, the minimum and the maximum, eight lanes each. Component i
 // of a run [begin, end) adds to lane (i - begin) % 8, and lane_sum, lane_min
 // and lane_max reduce the lanes in the tree of GCC's _mm512_reduce_add_pd,
-// _mm512_reduce_min_pd and _mm512_reduce_max_pd. The scalar and AVX-512 runs
-// perform the same IEEE operations in the same order per lane, with every
-// product rounded on its own (no fused multiply-add in either), so the moments,
-// the ranges and therefore the plan and its acceptance do not depend on the lane.
+// _mm512_reduce_min_pd and _mm512_reduce_max_pd. The runs of every lane (one
+// body, selnorm-star-moments.cc.inc) perform the same IEEE operations in the
+// same order per logical lane, with every product rounded on its own (no fused
+// multiply-add in any), so the moments, the ranges and therefore the plan and
+// its acceptance do not depend on the lane.
 constexpr std::size_t lane_block = 120;
 
 // A bin's lanes before its first run: zero sums and the given range.
@@ -129,111 +178,45 @@ inline double lane_max(double const *v)
   return lane_maximum(lane_maximum(t2, t0), lane_maximum(t3, t1));
 }
 
-// Moments of the retained components [begin, end) of one bin about `center`:
-// weight c / largest (as c * inverse_largest), offset (mean - center) / sd (as
-// a product with inverse_sd), powers and terms through the eighth, with the
-// planner's range checks, added to the bin's lanes; false on a failed check.
-inline bool linear_run_scalar(double const *mean, double const *coefficient,
-    std::size_t begin, std::size_t end, double inverse_largest, double inverse_sd,
-    double center, double *lanes)
-{
-  using selnorm_tail::separate_rounding;
-  for (std::size_t i = begin; i < end; ++i) {
-    const std::size_t lane = (i - begin) % 8;
-    const double weight = coefficient[i] * inverse_largest;
-    if (!(weight >= std::numeric_limits<double>::min()) ||
-        !(weight < std::numeric_limits<double>::infinity())) return false;
-    const double offset = (mean[i] - center) * inverse_sd;
-    if (!normal_or_zero(offset) || (offset == 0 && mean[i] != center)) return false;
-    double power = offset, term = separate_rounding(weight * power);
-    lanes[lane] += weight;
-    for (int k = 1; k <= 7; k += 2) {
-      if (k > 1) {
-        power *= offset;
-        term = separate_rounding(weight * power);
-      }
-      lanes[8 * k + lane] += term;
-      lanes[8 * (9 + k / 2) + lane] += std::abs(term);
-      power *= offset;
-      term = separate_rounding(weight * power);
-      lanes[8 * (k + 1) + lane] += term;
-    }
-    if (!normal_or_zero(power) || (power == 0 && offset != 0) ||
-        !normal_or_zero(term) || (term == 0 && power != 0)) return false;
-    lanes[104 + lane] = lane_minimum(lanes[104 + lane], mean[i]);
-    lanes[112 + lane] = lane_maximum(lanes[112 + lane], mean[i]);
-  }
-  return true;
+// The moment runs (selnorm-star-moments.cc.inc), once per lane.
+namespace moments_scalar {
+#define SELNORM_STAR_LANE selnorm_star_lanes::Scalar
+#define SELNORM_STAR_TARGET
+#include "selnorm-star-moments.cc.inc"
+#undef SELNORM_STAR_TARGET
+#undef SELNORM_STAR_LANE
 }
-
 #if SELNORM_TAIL_HAS_AVX2
-#pragma GCC push_options
-#pragma GCC target("avx512f,avx512dq,avx512vl,avx2,fma")
-// The same, eight components at a time (a short last block masked; its
-// inactive lanes add zeros and keep their range).
-inline bool linear_run_avx512(double const *mean, double const *coefficient,
-    std::size_t begin, std::size_t end, double inverse_largest, double inverse_sd,
-    double center_value, double *lanes)
-{
-#define SELNORM_PLAN_SEPARATE(value) __asm__("" : "+v"(value))
-  const __m512d zero = _mm512_setzero_pd();
-  const __m512d infinity = _mm512_set1_pd(std::numeric_limits<double>::infinity());
-  const __m512d smallest = _mm512_set1_pd(std::numeric_limits<double>::min());
-  const __m512d center = _mm512_set1_pd(center_value);
-  const __m512d scale = _mm512_set1_pd(inverse_largest), inverse = _mm512_set1_pd(inverse_sd);
-  const auto normal_or_zero_mask = [&](__m512d x) {
-    const __m512d magnitude = _mm512_abs_pd(x);
-    return _mm512_cmp_pd_mask(magnitude, infinity, _CMP_LT_OQ) &
-      (_mm512_cmp_pd_mask(magnitude, smallest, _CMP_GE_OQ) | _mm512_cmp_pd_mask(x, zero, _CMP_EQ_OQ));
-  };
-  __m512d moment[9], absolute[4];
-  for (int k = 0; k <= 8; ++k) moment[k] = _mm512_loadu_pd(lanes + 8 * k);
-  for (int k = 0; k < 4; ++k) absolute[k] = _mm512_loadu_pd(lanes + 8 * (9 + k));
-  __m512d low = _mm512_loadu_pd(lanes + 8 * 13), high = _mm512_loadu_pd(lanes + 8 * 14);
-  for (std::size_t start = begin; start < end; start += 8) {
-    const std::size_t count = std::min<std::size_t>(8, end - start);
-    const __mmask8 active = static_cast<__mmask8>((1u << count) - 1u);
-    const __m512d location = _mm512_mask_loadu_pd(center, active, mean + start);
-    const __m512d weight = _mm512_mul_pd(_mm512_maskz_loadu_pd(active, coefficient + start), scale);
-    const __m512d offset = _mm512_mul_pd(_mm512_sub_pd(location, center), inverse);
-    __mmask8 valid = _mm512_cmp_pd_mask(weight, smallest, _CMP_GE_OQ) &
-      _mm512_cmp_pd_mask(weight, infinity, _CMP_LT_OQ) & normal_or_zero_mask(offset);
-    valid &= static_cast<__mmask8>(~(_mm512_cmp_pd_mask(offset, zero, _CMP_EQ_OQ) &
-      _mm512_cmp_pd_mask(location, center, _CMP_NEQ_UQ)));
-    __m512d power = offset, term = _mm512_mul_pd(weight, power);
-    SELNORM_PLAN_SEPARATE(term);
-    moment[0] = _mm512_add_pd(moment[0], weight);
-    for (int k = 1; k <= 7; k += 2) {
-      if (k > 1) {
-        power = _mm512_mul_pd(power, offset);
-        term = _mm512_mul_pd(weight, power);
-        SELNORM_PLAN_SEPARATE(term);
-      }
-      moment[k] = _mm512_add_pd(moment[k], term);
-      absolute[k / 2] = _mm512_add_pd(absolute[k / 2], _mm512_abs_pd(term));
-      power = _mm512_mul_pd(power, offset);
-      term = _mm512_mul_pd(weight, power);
-      SELNORM_PLAN_SEPARATE(term);
-      moment[k + 1] = _mm512_add_pd(moment[k + 1], term);
-    }
-    const __mmask8 power_zero = _mm512_cmp_pd_mask(power, zero, _CMP_EQ_OQ);
-    valid &= normal_or_zero_mask(power) & static_cast<__mmask8>(~(power_zero &
-      _mm512_cmp_pd_mask(offset, zero, _CMP_NEQ_UQ)));
-    valid &= normal_or_zero_mask(term) & static_cast<__mmask8>(~(_mm512_cmp_pd_mask(term, zero, _CMP_EQ_OQ) &
-      static_cast<__mmask8>(~power_zero)));
-    if ((valid & active) != active) return false;
-    low = _mm512_mask_min_pd(low, active, low, location);
-    high = _mm512_mask_max_pd(high, active, high, location);
-  }
-  for (int k = 0; k <= 8; ++k) _mm512_storeu_pd(lanes + 8 * k, moment[k]);
-  for (int k = 0; k < 4; ++k) _mm512_storeu_pd(lanes + 8 * (9 + k), absolute[k]);
-  _mm512_storeu_pd(lanes + 8 * 13, low);
-  _mm512_storeu_pd(lanes + 8 * 14, high);
-  return true;
-#undef SELNORM_PLAN_SEPARATE
+namespace moments_avx2 {
+#define SELNORM_STAR_LANE selnorm_star_lanes::Avx2
+#define SELNORM_STAR_TARGET SELNORM_STAR_AVX2_TARGET
+#include "selnorm-star-moments.cc.inc"
+#undef SELNORM_STAR_TARGET
+#undef SELNORM_STAR_LANE
 }
-#pragma GCC pop_options
+namespace moments_avx512 {
+#define SELNORM_STAR_LANE selnorm_star_lanes::Avx512
+#define SELNORM_STAR_TARGET SELNORM_STAR_AVX512_TARGET
+#include "selnorm-star-moments.cc.inc"
+#undef SELNORM_STAR_TARGET
+#undef SELNORM_STAR_LANE
+}
 #endif
+
+// linear_run of the given lane (selnorm_tail::star_lane()).
+inline bool linear_run(int lane, double const *mean, double const *coefficient, std::size_t begin,
+    std::size_t end, double inverse_largest, double inverse_sd, double center, double *lanes)
+{
+#if SELNORM_TAIL_HAS_AVX2
+  if (lane == 2) return moments_avx512::linear_run(mean, coefficient, begin, end, inverse_largest, inverse_sd,
+    center, lanes);
+  if (lane == 1) return moments_avx2::linear_run(mean, coefficient, begin, end, inverse_largest, inverse_sd,
+    center, lanes);
+#else
+  (void) lane;
+#endif
+  return moments_scalar::linear_run(mean, coefficient, begin, end, inverse_largest, inverse_sd, center, lanes);
+}
 }
 
 struct SelNormGaussianMomentGroup {
@@ -295,8 +278,12 @@ inline bool bins_to_plan(std::vector<Bin<Accumulation>> &bins, std::size_t bin_c
   const long double epsilon_double = std::numeric_limits<double>::epsilon();
   const long double epsilon_accumulator = std::numeric_limits<Accumulation>::epsilon();
   long double total_error = 0.0L, evaluation_error = 0.0L, accumulated = 0.0L;
-  // The same logarithm for every group, evaluated once.
+  // The same logarithms and rounding factors for every group, evaluated once.
   const long double log_sd = std::log(static_cast<long double>(sd));
+  const long double log_phi_zero = std::log(phi_zero);
+  const long double offset_gamma = gamma(4, epsilon_long);
+  const long double horner_gamma = gamma(16, epsilon_long), evaluation_gamma = gamma(32, epsilon_long);
+  const long double double_gamma = gamma(32, epsilon_double);
   std::size_t packed = 0;
   for (std::size_t index = 0; index < bin_count; ++index) {
     Bin<Accumulation> &bin = bins[index];
@@ -325,11 +312,8 @@ inline bool bins_to_plan(std::vector<Bin<Accumulation>> &bins, std::size_t bin_c
     group.scaled_mass = bin.moment[0];
     const long double low_offset = (static_cast<long double>(bin.minimum) - group.mean) / sd;
     const long double high_offset = (static_cast<long double>(bin.maximum) - group.mean) / sd;
-    const long double offset_gamma = gamma(4, epsilon_long);
-    group.minimum_offset = std::nextafter(low_offset - offset_gamma * std::abs(low_offset),
-      -std::numeric_limits<long double>::infinity());
-    group.maximum_offset = std::nextafter(high_offset + offset_gamma * std::abs(high_offset),
-      std::numeric_limits<long double>::infinity());
+    group.minimum_offset = next_long_double(low_offset - offset_gamma * std::abs(low_offset), false);
+    group.maximum_offset = next_long_double(high_offset + offset_gamma * std::abs(high_offset), true);
     group.coefficient_long = polynomial(bin.moment, false);
     const auto absolute_coefficient = polynomial(bin.absolute_moment, true);
     group.double_safe = true;
@@ -360,9 +344,9 @@ inline bool bins_to_plan(std::vector<Bin<Accumulation>> &bins, std::size_t bin_c
       sum_gamma * moment_error;
     // At most four terms form each coefficient. Evaluation includes seven
     // Horner stages, t casting, and the final Gaussian multiplication.
-    error += gamma(16, epsilon_long) * polynomial_envelope;
-    error += gamma(32, epsilon_long) * polynomial_envelope;
-    if (group.double_safe) error += casting + gamma(32, epsilon_double) * polynomial_envelope;
+    error += horner_gamma * polynomial_envelope;
+    error += evaluation_gamma * polynomial_envelope;
+    if (group.double_safe) error += casting + double_gamma * polynomial_envelope;
     error = round_up(error / sd);
     if (!std::isfinite(error) || error < 0 || (bin.count > 1 && !std::isnormal(error))) return false;
     // A singleton always uses its original coefficient/primitive in core.
@@ -386,12 +370,12 @@ inline bool bins_to_plan(std::vector<Bin<Accumulation>> &bins, std::size_t bin_c
     }
     if (group.scaled_error > 0) {
       const long double mass_upper = round_up(group.scaled_mass * (1 + sum_gamma));
-      const long double radius_square = 2 * (std::log(mass_upper) + std::log(phi_zero) -
+      const long double radius_square = 2 * (std::log(mass_upper) + log_phi_zero -
         log_sd - std::log(group.scaled_error));
       if (!std::isfinite(radius_square)) return false;
       group.omit_all = radius_square <= 0;
       group.tail_radius = group.omit_all ? 0.0L :
-        std::nextafter(std::sqrt(radius_square), std::numeric_limits<long double>::infinity());
+        next_long_double(std::sqrt(radius_square), true);
     }
     total_error = round_up(total_error + group.scaled_error);
     bin_group[index] = plan.groups.size();
@@ -623,7 +607,8 @@ inline bool selnorm_compress_gaussian_mixture(
 // at most `underflow_bound`, so it must fall under the cutoff. The returned
 // error also covers the path's double evaluation (LinearCharges). *scale
 // receives the largest coefficient; plan.log_scale is its logarithm. False
-// leaves *out untouched; the caller then uses the original planner.
+// leaves *out untouched; the caller then uses the original planner. `lane` is
+// the star call's lane for the moment runs (selnorm_tail::star_lane()).
 // Buffers of the linear planner reused across the rows of one evaluation.
 struct SelNormLinearPlanScratch {
   std::vector<selnorm_mixture_compression_detail::Bin<double>> bins;
@@ -636,7 +621,7 @@ struct SelNormLinearPlanScratch {
 inline bool selnorm_compress_gaussian_mixture_linear(
     double const *mean, double const *coefficient, std::size_t count,
     double sd, long double maximum_absolute_error, long double coefficient_error,
-    long double underflow_bound, long double polynomial_point, long double exact_point,
+    long double underflow_bound, long double polynomial_point, long double exact_point, int lane,
     SelNormMixtureCompression *out, double *scale, SelNormLinearPlanScratch &reuse)
 {
   using namespace selnorm_mixture_compression_detail;
@@ -739,7 +724,7 @@ inline bool selnorm_compress_gaussian_mixture_linear(
     // Positions, centers and offsets in double (a rounded position at the end
     // of the span stays in the last bin). Consecutive retained components of
     // one bin form a run whose moments go to the bin's eight-lane partial sums
-    // (see linear_run_scalar): up to 1024 bins keep their lanes for every run
+    // (see selnorm-star-moments.cc.inc): up to 1024 bins keep their lanes for every run
     // and reduce them once; more bins reduce each run's lanes and add them to
     // the bin. Either way the sums are the same terms in another order, within
     // the same bound, and identical in the scalar and AVX-512 lanes.
@@ -753,11 +738,6 @@ inline bool selnorm_compress_gaussian_mixture_linear(
       component_bin[i] = position >= end_position ? static_cast<std::uint32_t>(bin_count - 1) :
         static_cast<std::uint32_t>(position);
     }
-#if SELNORM_TAIL_HAS_AVX2
-    const bool wide = selnorm_tail::star_avx512_available();
-#else
-    const bool wide = false;
-#endif
     const bool persistent = bin_count <= 1024;
     if (persistent) {
       reuse.lanes.resize(lane_block * bin_count);
@@ -784,14 +764,8 @@ inline bool selnorm_compress_gaussian_mixture_linear(
       double *lanes = persistent ? reuse.lanes.data() + lane_block * static_cast<std::size_t>(index) :
         run_lanes;
       if (!persistent) lanes_start(lanes, mean[i], mean[i]);
-#if SELNORM_TAIL_HAS_AVX2
-      const bool done = wide ?
-        linear_run_avx512(mean, coefficient, i, j, inverse_largest, inverse_sd, bin.center, lanes) :
-        linear_run_scalar(mean, coefficient, i, j, inverse_largest, inverse_sd, bin.center, lanes);
-#else
-      const bool done = linear_run_scalar(mean, coefficient, i, j, inverse_largest, inverse_sd,
-        bin.center, lanes);
-#endif
+      const bool done = linear_run(lane, mean, coefficient, i, j, inverse_largest, inverse_sd, bin.center,
+        lanes);
       if (!done) return false;
       bin.count += j - i;
       if (!persistent) {

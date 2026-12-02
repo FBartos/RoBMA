@@ -1,6 +1,7 @@
 #include "selnorm-mv.h"
 #include "selnorm-mixture-compression.h"
 #include "selnorm-tail.h"
+#include "selnorm-star-lanes.h"
 
 #include <R_ext/Lapack.h>
 #include <R_ext/BLAS.h>
@@ -8590,6 +8591,21 @@ namespace {
 #include "selnorm-star-lean.cc.inc"
 }
 
+bool star_lean_location_fused_probe()
+{
+  static const bool fused = star_lean_location_fused();
+  return fused;
+}
+
+int cpp_selnorm_star_grid_group(int lane, const double *z, const double *weight, int first, int last,
+  double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
+  unsigned *executed)
+{
+  std::vector<double> scores(static_cast<std::size_t>(last > first ? last - first : 0) + 1);
+  return star_lean_grid_group(lane, z, weight, first, last, sei, center, sd, coefficient, accum, pending,
+    scores.data(), executed);
+}
+
 
 bool cpp_selnorm_context_star_projection(
   const double *means, int contexts, const double *covariance_lower, int dimension,
@@ -8602,7 +8618,7 @@ bool cpp_selnorm_context_star_projection(
   double *compact_log_normalizers,
   bool bounded_cdf, double *cdf_factor_log_errors, double *input_omitted_mass_error,
   int threads, const double *cached_rules, double *saved_rules,
-  bool lean_allowed, int *lean_status, int *lean_rows)
+  bool lean_allowed, int *lean_status, int *lean_rows, SelNormStarNodeCache *node_cache)
 {
   if (input_omitted_mass_error != nullptr) *input_omitted_mass_error = 0.0;
   std::vector<double> covariance(static_cast<std::size_t>(dimension) * dimension);
@@ -8650,7 +8666,7 @@ bool cpp_selnorm_context_star_projection(
     try {
       lean = star_lean_project(covariance, dimension, selection_se, envelope, omega, selection,
         means, contexts, log_normalizers, context_log_weights, nodes, log_weights, order, z, size,
-        allowance, threads, cached_rules, saved_rules, &staged);
+        allowance, threads, cached_rules, saved_rules, node_cache, &staged);
     } catch (...) {
       lean = star_lean_failed;
     }
