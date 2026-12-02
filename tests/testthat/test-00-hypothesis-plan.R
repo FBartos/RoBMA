@@ -1324,7 +1324,10 @@ test_that("a random-effect variance and its standard deviation give the same Bay
 
 test_that("point hypotheses with an inexact prior ordinate are refused with its class", {
 
-  object <- nested_allocation_random_object()
+  # An SD component of an allocation nested three levels deep is the scale
+  # prior times three independent shares: BayesTools gives it a plotting
+  # density without an exact ordinate.
+  object <- nested_allocation_random_object(levels = 3L)
   quantities <- hypothesis_quantities(object)
   nested <- quantities[quantities[["parameter"]] == "(mu) study: tau(x)", , drop = FALSE]
   expect_false(unique(nested[["point_test"]]))
@@ -1343,10 +1346,8 @@ test_that("point hypotheses with an inexact prior ordinate are refused with its 
                                 seed = 1, n_samples = 1000)),
     "BayesTools_hypothesis_BF"
   )
-  # The totals of the same nested allocation are the SD of the root times one
-  # parent share: their prior density is exact (BayesTools 0.3.1.131), so their
-  # point tests are available; only the totals with two or more independent
-  # shares would be refused like the component SDs above.
+  # The totals of the split are the root SD times two shares, which have an
+  # exact prior density, so their point tests are available.
   totals <- quantities[quantities[["parameter"]] %in%
                          c("(mu) split: tau_total", "(mu) split: tau2_total"), ,
                        drop = FALSE]
@@ -1354,27 +1355,56 @@ test_that("point hypotheses with an inexact prior ordinate are refused with its 
                   c("(mu) split: tau_total", "(mu) split: tau2_total"))
   expect_true(all(totals[["point_test"]]))
   expect_true(all(totals[["direction_test"]]))
-  # Keep the constant object above for structural/refusal/region checks;
-  # this point ordinate needs the separately requested continuous KDE control.
+})
+
+
+test_that("point hypotheses on SDs of two-level nested allocations use their exact prior density", {
+
+  # The SD components of a two-level nested allocation are the scale prior
+  # times two independent shares, and the totals of its split the scale prior
+  # times one share: BayesTools gives both an exact prior density.
+  object <- nested_allocation_random_object()
+  quantities <- hypothesis_quantities(object)
+  nested <- quantities[quantities[["parameter"]] %in%
+                         c("(mu) study: tau(x)", "(mu) study: tau2(x)",
+                           "(mu) split: tau_total", "(mu) split: tau2_total"), ,
+                       drop = FALSE]
+  expect_setequal(unique(nested[["parameter"]]),
+                  c("(mu) study: tau(x)", "(mu) study: tau2(x)",
+                    "(mu) split: tau_total", "(mu) split: tau2_total"))
+  expect_true(all(nested[["point_test"]]))
+  expect_true(all(nested[["direction_test"]]))
+  plan <- engine_plans(object, "`(mu) study: tau(x)` = 0.4")[[1L]]
+  expect_true(BayesTools::prior_density_has_provenance(plan[["prior_density"]]))
+  # Keep the constant object above for the structural checks; these point
+  # ordinates need the separately requested continuous KDE control.
   varying <- nested_allocation_random_object(varying_draws = TRUE)
-  expect_s3_class(
-    suppressWarnings(hypothesis(varying, "`(mu) split: tau_total` = 0.4", density_method = "KDE",
-                                seed = 1, n_samples = 1000)),
-    "BayesTools_hypothesis_BF"
-  )
+  for (statement in c("`(mu) study: tau(x)` = 0.4", "`(mu) split: tau_total` = 0.4")) {
+    expect_s3_class(
+      suppressWarnings(hypothesis(varying, statement, density_method = "KDE",
+                                  seed = 1, n_samples = 1000)),
+      "BayesTools_hypothesis_BF"
+    )
+  }
 })
 
 
 test_that("region prior probabilities come from prior draws only for densities without provenance", {
 
   # The provenance signal is BayesTools::prior_density_has_provenance(): the
-  # plotting grid of a nested-allocation SD has none, so its region prior
-  # probabilities come from prior draws; the ungated SD has its exact prior.
+  # plotting grid of an SD nested three levels deep has none, so its region
+  # prior probabilities come from prior draws; the exact prior densities of
+  # an SD nested two levels deep and of the ungated SD have it.
   nested <- engine_plans(
-    nested_allocation_random_object(), "`(mu) study: tau(x)` > 0.4"
+    nested_allocation_random_object(levels = 3L), "`(mu) study: tau(x)` > 0.4"
   )[[1L]]
   expect_false(BayesTools::prior_density_has_provenance(nested[["prior_density"]]))
   expect_true(nested[["prior_draws"]])
+  two_level <- engine_plans(
+    nested_allocation_random_object(), "`(mu) study: tau(x)` > 0.4"
+  )[[1L]]
+  expect_true(BayesTools::prior_density_has_provenance(two_level[["prior_density"]]))
+  expect_false(two_level[["prior_draws"]])
   ungated <- engine_plans(
     single_sd_random_object(BayesTools::prior("gamma", list(2, 2))),
     "`(mu) tau(intercept)` > 0.4"

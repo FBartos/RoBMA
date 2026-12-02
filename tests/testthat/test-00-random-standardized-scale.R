@@ -418,18 +418,25 @@ test_that("nested allocation region odds use the same units for prior and poster
 
   # Read the monitored fitted-coordinate SD directly in both draw sets.
   # A slope per original x unit divides that SD by the predictor's sample SD.
-  prior <- BayesTools::transform_prior_samples(object$fit, n_samples = 1000L,
+  # The slope SD is the root SD times two independent shares, whose exact
+  # prior probability is compared with 1e5 prior draws of the model: their
+  # Monte Carlo standard error is about 0.0016, so the bound of four standard
+  # errors (about 0.006) detects the other units, which move the probability
+  # by about 0.2 (0.647 and 0.450), and a wrong prior density that moves it
+  # by more than the bound.
+  prior <- BayesTools::transform_prior_samples(object$fit, n_samples = 1e5L,
     seed = 12, formula_scale = list())
   for (standardized in c(TRUE, FALSE)) {
     scale <- if (standardized) 1 else stats::sd(dat$x)
     prior_prob <- mean(prior[, slope] / scale > .3)
+    prior_mcse <- sqrt(prior_prob * (1 - prior_prob) / nrow(prior))
     post_prob  <- mean(fitted_sds[, slope] / scale > .3)
     result <- hypothesis(object, "`study: tau(x)` > .3",
       standardized_coefficients = standardized, density_method = "KDE",
       seed = 12, n_samples = 1000L, include_probabilities = TRUE)
-    expect_equal(result$prior_prob_alt, prior_prob)
+    expect_lt(abs(result$prior_prob_alt - prior_prob), 4 * prior_mcse)
     expect_equal(result$posterior_prob_alt, post_prob)
     expect_equal(as.numeric(attr(result, "raw_log_BF")),
-      stats::qlogis(post_prob) - stats::qlogis(prior_prob))
+      stats::qlogis(post_prob) - stats::qlogis(result$prior_prob_alt))
   }
 })
