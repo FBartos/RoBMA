@@ -2465,7 +2465,8 @@ extern "C" SEXP RoBMA_zplot_context_projection_batch(
   // a region holds sixteen of them per thread to balance the dynamic schedule
   // while the main thread still checks for interrupts between regions.
   const RobmaRowSchedule schedule = robma_row_schedule(S, 2.0e4 * k);
-  const int chunk_rows = schedule.threads > 1 ? std::max(schedule.chunk_rows, 16 * schedule.threads) : 0;
+  const int chunk_rows = schedule.threads > 1 ? static_cast<int>(std::min<long long>(S,
+    std::max(16LL * schedule.threads, static_cast<long long>(schedule.chunk_rows)))) : 0;
   std::vector<ZplotProjectionOutcome> outcomes;
   zplot_context_projection_batch(setup, draws, schedule.threads, chunk_rows, &outcomes);
 

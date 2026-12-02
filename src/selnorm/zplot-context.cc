@@ -2124,9 +2124,10 @@ void zplot_context_projection_batch(const ZplotProjectionSetup &setup,
   // therefore the serial one at every thread count. Groups of draws go through
   // all their rounds before the next group starts, so suspended controllers
   // and their memo tables are bounded by the group size, not the batch.
-  const int group_size = std::max(64 * threads, chunk_rows);
-  for (int group_start = 0; group_start < S; group_start += group_size) {
-  const int group_end = std::min(S, group_start + group_size);
+  const int group_size = static_cast<int>(std::min<long long>(S,
+    std::max(64LL * threads, static_cast<long long>(chunk_rows))));
+  for (int group_start = 0; group_start < S;) {
+  const int group_end = group_start + std::min(group_size, S - group_start);
   std::vector<int> pending;
   for (int s = group_start; s < group_end; ++s) pending.push_back(s);
   while (!pending.empty()) {
@@ -2149,6 +2150,7 @@ void zplot_context_projection_batch(const ZplotProjectionSetup &setup,
     }
     pending.swap(next);
   }
+  group_start = group_end;
   }
   robma_native::check_interrupt();
 }
