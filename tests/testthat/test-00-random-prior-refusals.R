@@ -6,8 +6,10 @@ context("Random-effect priors that the constructors refuse")
 # variance of closed components is refused when the prior is accepted, in
 # every constructor family, also as a child connected through allocation_ref(),
 # and update() does not extend a fit that stores one.
-# BayesTools refuses a 'multiply_by' attribute on a random-effect prior that
-# the model uses. Only the prior construction is checked (no fitting).
+# RoBMA reads the random-effect SD parameters as the SDs of the effects, which
+# a 'multiply_by' attribute (applied by BayesTools as the effective SD m * sd)
+# would change, so the attribute on any random-effect prior is refused with
+# RoBMA's class. Only the prior construction is checked (no fitting).
 
 test_that("a redistributing variance allocation is refused by every .mv constructor family", {
 
@@ -147,32 +149,119 @@ test_that("update() does not extend a stored allocation that redistributes close
 })
 
 
-test_that("a multiply_by attribute on a random-effect SD prior that the model uses is refused", {
+test_that("a multiply_by attribute on a random-effect prior is refused by every .mv constructor family", {
 
   dat <- data.frame(
-    yi = c(0.10, 0.25, 0.15, 0.30, 0.05, 0.20),
-    vi = rep(0.04, 6),
-    x  = c(-1, -0.5, 0, 0.5, 1, 1.5),
-    id = factor(rep(c("s1", "s2", "s3"), each = 2))
+    yi    = c(0.10, 0.25, 0.15, 0.30, 0.05, 0.20, 0.12, 0.28),
+    vi    = rep(0.04, 8),
+    x     = c(-1, -0.5, 0, 0.5, 1, 1.5, 0.2, -0.2),
+    study = factor(rep(c("s1", "s2"), each = 4)),
+    lab   = factor(rep(c("l1", "l1", "l2", "l2"), 2)),
+    site  = factor(rep(c("t1", "t2"), 4))
   )
-  sd <- BayesTools::prior("normal", list(0, 0.5), truncation = list(0, Inf))
-  attr(sd, "multiply_by") <- "mu_intercept"
-  common <- list(yi = quote(yi), V = quote(vi), data = dat, measure = "GEN",
-                 mods = ~ x, random = ~ 1 | id, prior_unit_information_sd = 1,
-                 only_priors = TRUE, silent = TRUE)
-
-  # through a complete prior_random() and through the SD prior RoBMA completes
-  expect_error(
-    do.call(brma.mv, c(common, list(prior_heterogeneity = BayesTools::prior_random(sd = sd)))),
-    class = "BayesTools_random_effects_multiply_by"
-  )
-  for (constructor in c("brma.mv", "BMA.mv", "RoBMA.mv")) {
-    expect_error(
-      do.call(constructor, c(common, list(prior_heterogeneity = sd))),
-      class = "BayesTools_random_effects_multiply_by"
+  sd      <- BayesTools::prior("normal", list(0, 0.5), truncation = list(0, Inf))
+  weights <- BayesTools::prior("dirichlet", list(alpha = c(1, 1)))
+  scaled  <- function(prior) {
+    attr(prior, "multiply_by") <- "mu_intercept"
+    prior
+  }
+  refusal <- function(place, argument = "prior_heterogeneity") {
+    paste0(
+      "The random-effect prior ", place, "'", argument, "' has a 'multiply_by' ",
+      "attribute. RoBMA does not support 'multiply_by' on random-effect priors; ",
+      "state the scale in the prior's parameters instead."
     )
   }
-  # without the attribute, the same prior is accepted
-  attr(sd, "multiply_by") <- NULL
-  expect_s3_class(do.call(brma.mv, c(common, list(prior_heterogeneity = sd))), "brma.mv")
+  two_blocks   <- list(study = ~ 1 | study, lab = ~ 1 | lab)
+  three_blocks <- list(study = ~ 1 | study, lab = ~ 1 | lab, site = ~ 1 | site)
+  # each case builds its prior_random() from 'sd_prior' and 'weights_prior';
+  # 'scale' names the one that carries the attribute
+  cases <- list(
+    shared = list(
+      random = two_blocks, scale = "sd", place = "'sd' in ",
+      prior = function(sd_prior, weights_prior) BayesTools::prior_random(sd = sd_prior)
+    ),
+    block = list(
+      random = two_blocks, scale = "sd", place = "'sd' of block 'study' in ",
+      prior = function(sd_prior, weights_prior) BayesTools::prior_random(
+        study = BayesTools::random_block(sd = sd_prior),
+        lab   = BayesTools::random_block(sd = sd)
+      )
+    ),
+    allocation_total = list(
+      random = two_blocks, scale = "sd", place = "'sd' of variance allocation 'h' in ",
+      prior = function(sd_prior, weights_prior) BayesTools::prior_random(
+        allocation = BayesTools::random_variance_allocation(
+          name = "h", terms = c(study = "study", lab = "lab"), sd = sd_prior,
+          weights = weights_prior
+        )
+      )
+    ),
+    # a child connected through allocation_ref()
+    allocation_child = list(
+      random = three_blocks, scale = "weights",
+      place = "'weights' of variance allocation 'split' in ",
+      prior = function(sd_prior, weights_prior) BayesTools::prior_random(
+        allocation = list(
+          BayesTools::random_variance_allocation(
+            name = "root", terms = c(pool = "pool", site = "site"), sd = sd,
+            weights = weights
+          ),
+          BayesTools::random_variance_allocation(
+            name = "split", terms = c(study = "study", lab = "lab"),
+            parent = BayesTools::allocation_ref("root", "pool"),
+            weights = weights_prior
+          )
+        )
+      )
+    ),
+    # a component of a spike-and-slab SD prior
+    slab_component = list(
+      random = two_blocks, scale = "slab", place = "a component of 'sd' in ",
+      prior = function(sd_prior, weights_prior) BayesTools::prior_random(
+        sd = BayesTools::prior_spike_and_slab(
+          prior_parameter = sd_prior,
+          prior_inclusion = BayesTools::prior("beta", list(1, 1))
+        )
+      )
+    )
+  )
+  common <- list(yi = quote(yi), V = quote(vi), data = dat, measure = "GEN",
+                 prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+
+  for (case in cases) {
+    refused <- case[["prior"]](
+      sd_prior      = if (case[["scale"]] %in% c("sd", "slab")) scaled(sd) else sd,
+      weights_prior = if (identical(case[["scale"]], "weights")) scaled(weights) else weights
+    )
+    for (constructor in c("brma.mv", "BMA.mv", "RoBMA.mv")) {
+      args <- c(common, list(random = case[["random"]], prior_heterogeneity = refused))
+      expect_error(do.call(constructor, args), refusal(case[["place"]]), fixed = TRUE,
+                   class = "RoBMA_prior_multiply_by")
+      expect_error(do.call(constructor, args), class = "RoBMA_prior_error")
+    }
+    # without the attribute, the same prior is accepted
+    accepted <- do.call(brma.mv, c(common, list(
+      random = case[["random"]], prior_heterogeneity = case[["prior"]](sd, weights)
+    )))
+    expect_s3_class(accepted, "brma.mv")
+  }
+
+  # a plain heterogeneity prior that RoBMA completes into prior_random()
+  plain <- c(common, list(mods = ~ x, random = ~ 1 | study))
+  for (constructor in c("brma.mv", "BMA.mv", "RoBMA.mv")) {
+    expect_error(
+      do.call(constructor, c(plain, list(prior_heterogeneity = scaled(sd)))),
+      refusal(""), fixed = TRUE, class = "RoBMA_prior_multiply_by"
+    )
+  }
+  for (constructor in c("BMA.mv", "RoBMA.mv")) {
+    expect_error(
+      do.call(constructor, c(plain, list(
+        prior_heterogeneity_null = scaled(BayesTools::prior("spike", list(0)))
+      ))),
+      refusal("", "prior_heterogeneity_null"), fixed = TRUE, class = "RoBMA_prior_multiply_by"
+    )
+  }
+  expect_s3_class(do.call(brma.mv, c(plain, list(prior_heterogeneity = sd))), "brma.mv")
 })

@@ -81,7 +81,11 @@ block names.}
 \item{sd}{an SD prior with nonnegative support. In \code{prior_random()}, it is the
 top-level default inherited by blocks. In \code{random_block()} and
 \code{random_covariance()}, it is a more specific block or covariance SD prior.
-In a root \code{random_variance_allocation()}, it is the aggregate-SD prior.}
+In a root \code{random_variance_allocation()}, it is the aggregate-SD prior.
+RoBMA does not support a \code{"multiply_by"} attribute on this or any other
+random-effect prior: it stops with an error of class
+\code{RoBMA_prior_multiply_by} (also of class \code{RoBMA_prior_error}); state the
+scale in the prior's parameters instead.}
 
 \item{covariance}{a \code{random_covariance()} object. A top-level value is
 inherited by blocks without a block-specific covariance override.}

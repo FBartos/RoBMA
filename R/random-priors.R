@@ -181,6 +181,10 @@
 #'   top-level default inherited by blocks. In `random_block()` and
 #'   `random_covariance()`, it is a more specific block or covariance SD prior.
 #'   In a root `random_variance_allocation()`, it is the aggregate-SD prior.
+#'   RoBMA does not support a `"multiply_by"` attribute on this or any other
+#'   random-effect prior: it stops with an error of class
+#'   `RoBMA_prior_multiply_by` (also of class `RoBMA_prior_error`); state the
+#'   scale in the prior's parameters instead.
 #' @param covariance a `random_covariance()` object. A top-level value is
 #'   inherited by blocks without a block-specific covariance override.
 #' @param cor an optional correlation prior. Use `prior_lkj()` for an

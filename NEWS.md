@@ -4,7 +4,7 @@
 - An independent prior on an interaction codes all its factors by level also when they have main effects (`~ g * h`)
 - The terms of a factor must use one contrast unless their prior is independent (a treatment `g:x` next to a mean-difference `g` stops)
 - `BMA.mv()` and `RoBMA.mv()` refuse `us()` blocks that correlate several mean-difference or orthonormal factor terms, such as `us(1 + g + g:x | study)`; use `diag()` or `prior_random(study = random_block(contrasts = c(g = "treatment")))` (or `"independent"`)
-- A `multiply_by` attribute on a random-effect prior that the model uses is refused instead of ignored
+- A `multiply_by` attribute on a random-effect prior is refused instead of ignored
 
 ### Features
 - Model-averaging constructors accept interactions whose lower-order term is omitted, with mean-difference and orthonormal priors
