@@ -401,8 +401,9 @@ test_that("object-facing post-fit entry points inherit a parallel fit budget", {
 test_that("a fresh RoBMA worker starts with one native thread", {
 
   skip_on_cran()
-  cluster <- parallel::makePSOCKcluster(1L, rscript_args = "--vanilla")
-  on.exit(parallel::stopCluster(cluster), add = TRUE)
+  cluster   <- .test_cluster(timeout = 120)
+  completed <- FALSE
+  on.exit(.stop_test_cluster(cluster, completed), add = TRUE)
   .load_robma_in_worker(cluster)
 
   initial <- parallel::clusterEvalQ(cluster, {
@@ -411,6 +412,7 @@ test_that("a fresh RoBMA worker starts with one native thread", {
     configure(previous)
     previous
   })
+  completed <- TRUE
   expect_identical(initial, list(1L))
 })
 
@@ -444,10 +446,11 @@ test_that("the row schedule keeps small batches serial and sizes large regions",
   schedules <- (function() {
     withr::local_envvar(c(OMP_NUM_THREADS = "2", OMP_THREAD_LIMIT = "2",
       OMP_DYNAMIC = "FALSE", "_R_CHECK_LIMIT_CORES_" = NA))
-    cluster <- parallel::makePSOCKcluster(1L, rscript_args = "--vanilla")
-    on.exit(parallel::stopCluster(cluster), add = TRUE)
+    cluster   <- .test_cluster(timeout = 120)
+    completed <- FALSE
+    on.exit(.stop_test_cluster(cluster, completed), add = TRUE)
     .load_robma_in_worker(cluster)
-    parallel::clusterCall(cluster, function(small, large) {
+    result <- parallel::clusterCall(cluster, function(small, large) {
       row_schedule <- function(rows, work_per_row) {
         .Call("RoBMA_selnorm_row_schedule", as.numeric(rows),
               as.numeric(work_per_row), PACKAGE = "RoBMA")
@@ -467,6 +470,8 @@ test_that("the row schedule keeps small batches serial and sizes large regions",
            small = small_schedules, large = large_schedules,
            eight = eight_schedule, one = one_schedule)
     }, small, large)[[1L]]
+    completed <- TRUE
+    result
   })()
 
   expect_true(schedules[["backend"]] %in% c("openmp", "standard"))
@@ -585,17 +590,19 @@ test_that("signed zeros, subnormals and missing values are identical at any thre
 
 # Evaluates 'code' in a fresh worker that loads the RoBMA under test with up to
 # four native threads on either backend, so a crash in a failure path takes
-# down the worker instead of the test session. 'code' sees the namespace and
-# a 'probe()' of the development thread probe.
-.with_thread_probe_worker <- function(code, envvars = character()) {
+# down the worker instead of the test session, and a hang fails the test after
+# 'timeout' seconds and kills the worker. 'code' sees the namespace and a
+# 'probe()' of the development thread probe.
+.with_thread_probe_worker <- function(code, envvars = character(), timeout = 120) {
 
   withr::local_envvar(c(OMP_NUM_THREADS = "4", OMP_THREAD_LIMIT = "4",
     OMP_DYNAMIC = "FALSE", "_R_CHECK_LIMIT_CORES_" = NA,
     R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep), envvars))
-  cluster <- parallel::makePSOCKcluster(1L, rscript_args = "--vanilla")
-  on.exit(parallel::stopCluster(cluster), add = TRUE)
+  cluster   <- .test_cluster(timeout)
+  completed <- FALSE
+  on.exit(.stop_test_cluster(cluster, completed), add = TRUE)
   .load_robma_in_worker(cluster)
-  parallel::clusterCall(cluster, function(code) {
+  result <- parallel::clusterCall(cluster, function(code) {
     env <- new.env(parent = asNamespace("RoBMA"))
     env$probe <- function(action, rows = 0L, threads = 0L) {
       .Call("RoBMA_native_thread_probe", action, as.integer(rows), as.integer(threads),
@@ -603,6 +610,8 @@ test_that("signed zeros, subnormals and missing values are identical at any thre
     }
     eval(code, envir = env)
   }, substitute(code))[[1L]]
+  completed <- TRUE
+  result
 }
 
 
@@ -718,7 +727,8 @@ test_that("failed regions raise on the caller, clean up and keep the thread budg
         .with_native_threads(parallel_fit, probe(action, 64L, 0L))
         "no error"
       }, error = conditionMessage)
-      list(error = error, alive = alive(), budget = probe("budget", 0L, 1L),
+      list(error = error, trace = probe("failure_trace", 0L, 1L), alive = alive(),
+           budget = probe("budget", 0L, 1L),
            next_team = .with_native_threads(parallel_fit, probe("region", 64L, 0L))$team)
     }
     list(
@@ -739,6 +749,19 @@ test_that("failed regions raise on the caller, clean up and keep the thread budg
     expect_identical(outcome[[name]]$alive, 0L, info = name)
     expect_identical(outcome[[name]]$budget, 1L, info = name)
     expect_identical(outcome[[name]]$next_team, 4L, info = name)
+    # Every worker besides the caller that started had joined before the
+    # failure was raised and left (each leaves 200 ms late) before the caller
+    # reported it: no thread of the region was still running. The launch
+    # failure's last worker (id 3) never started.
+    trace   <- outcome[[name]]$trace
+    started <- if (name == "launch") 1:2 else 1:3
+    joined  <- trace$joined[started + 1L]
+    left    <- trace$left[started + 1L]
+    expect_true(all(joined > 0L), info = name)
+    expect_true(all(left > joined), info = name)
+    expect_true(all(left < trace$reported), info = name)
+    expect_identical(trace$joined[-(c(0L, started) + 1L)], integer(64L - length(started) - 1L),
+      info = name)
   }
   # A member's own request runs inline: one thread, no foreign worker, the
   # R boundary sees a worker.
@@ -765,8 +788,15 @@ test_that("a forked child runs its regions serially", {
       team     = probe("region", 64L, 4L)$team,
       standard = probe("region_standard", 64L, 4L)$team
     ))
-    child <- parallel::mccollect(job)[[1L]]
-    list(parent = parent, child = child, after = probe("region", 64L, 0L)$team)
+    # At most a minute for the child; one that has not answered by then is
+    # killed and reported instead of blocking the test.
+    child <- parallel::mccollect(job, wait = FALSE, timeout = 60)
+    if (is.null(child)) {
+      tools::pskill(job$pid, tools::SIGKILL)
+      parallel::mccollect(job, wait = FALSE, timeout = 5)
+      child <- list("the forked child did not answer within 60 seconds")
+    }
+    list(parent = parent, child = child[[1L]], after = probe("region", 64L, 0L)$team)
   })
 
   expect_identical(outcome$parent, 4L)

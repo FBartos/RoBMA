@@ -382,17 +382,45 @@
 }
 
 
+# A one-worker PSOCK cluster for a subprocess test, and its cleanup. Every
+# reply must arrive within 'timeout' seconds (the socket default is 30 days),
+# so a hung native region fails the test instead of stalling the suite. A
+# test that completed stops its worker; one that did not (the deadline or any
+# other error) kills it, so neither the worker nor a thread of it outlives
+# the test.
+.test_cluster <- function(timeout) {
+
+  cluster <- parallel::makePSOCKcluster(1L, rscript_args = "--vanilla", timeout = timeout)
+  attr(cluster, "worker_pid") <- parallel::clusterCall(cluster, Sys.getpid)[[1L]]
+  return(cluster)
+}
+
+
+.stop_test_cluster <- function(cluster, completed) {
+
+  if (!completed) {
+    # Windows defines no SIGKILL; pskill() terminates the process there.
+    signal <- if (is.na(tools::SIGKILL)) tools::SIGTERM else tools::SIGKILL
+    tools::pskill(attr(cluster, "worker_pid"), signal)
+  }
+  try(parallel::stopCluster(cluster), silent = TRUE)
+  return(invisible(NULL))
+}
+
+
 # Thread limits and the complete private library list precede namespace import.
 # Every numerical comparison executes in the same fresh worker, which loads the
 # RoBMA under test and allows up to 'threads' native threads on either
-# threading backend (OpenMP, or standard threads in builds without it).
-.with_kernel_thread_worker <- function(code, threads = 4L) {
+# threading backend (OpenMP, or standard threads in builds without it). Each
+# step must finish within 'timeout' seconds.
+.with_kernel_thread_worker <- function(code, threads = 4L, timeout = 600) {
 
   withr::local_envvar(c(OMP_NUM_THREADS = as.character(threads),
     OMP_THREAD_LIMIT = as.character(threads), OMP_DYNAMIC = "FALSE",
     "_R_CHECK_LIMIT_CORES_" = NA, R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep)))
-  cluster <- parallel::makePSOCKcluster(1L, rscript_args = "--vanilla")
-  on.exit(parallel::stopCluster(cluster), add = TRUE)
+  cluster   <- .test_cluster(timeout)
+  completed <- FALSE
+  on.exit(.stop_test_cluster(cluster, completed), add = TRUE)
   .load_robma_in_worker(cluster)
   backend <- parallel::clusterEvalQ(cluster, {
     RoBMA::RoBMA.options(max_cores = 2L, native_threads = 1L)
@@ -410,6 +438,7 @@
     eval(code, envir = env)
     TRUE
   }, substitute(code), normalizePath(testthat::test_path("helper-selection-kernel.R")))[[1L]]
+  completed <- TRUE
   testthat::expect_true(result)
 }
 

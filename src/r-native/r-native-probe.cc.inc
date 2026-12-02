@@ -316,20 +316,88 @@ class NativeProbeSettingsScope {
   NativeProbeSettingsScope &operator=(const NativeProbeSettingsScope &) = delete;
 };
 
+// The order of events in the last failing region, on one clock: when each
+// worker other than the caller joined and left, and when the caller saw the
+// failure. A worker leaves only after a delay, so a launcher that reported
+// the failure before joining all its workers would report first.
+std::atomic<int> native_probe_clock{0}, native_probe_reported{0};
+std::atomic<int> native_probe_joined[64], native_probe_left[64];
+
+void native_probe_trace_reset()
+{
+  native_probe_clock.store(0);
+  native_probe_reported.store(0);
+  for (int worker = 0; worker < 64; ++worker) {
+    native_probe_joined[worker].store(0);
+    native_probe_left[worker].store(0);
+  }
+}
+
+void native_probe_trace_enter(int worker)
+{
+  if (worker >= 0 && worker < 64) native_probe_joined[worker].store(++native_probe_clock);
+}
+
+void native_probe_trace_leave(int worker)
+{
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  if (worker >= 0 && worker < 64) native_probe_left[worker].store(++native_probe_clock);
+}
+
+// Waits (at most five seconds) until 'others' workers besides the caller
+// have joined, so a failure is raised while all of them are running.
+void native_probe_wait_joined(int others)
+{
+  const auto start = std::chrono::steady_clock::now();
+  const auto joined = [others]() {
+    int count = 0;
+    for (int worker = 1; worker < 64; ++worker) count += native_probe_joined[worker].load() > 0;
+    return count >= others;
+  };
+  while (!joined() && std::chrono::steady_clock::now() - start < std::chrono::seconds(5)) {
+    std::this_thread::yield();
+  }
+}
+
+SEXP native_probe_failure_trace()
+{
+  SEXP joined = PROTECT(Rf_allocVector(INTSXP, 64));
+  SEXP left = PROTECT(Rf_allocVector(INTSXP, 64));
+  for (int worker = 0; worker < 64; ++worker) {
+    INTEGER(joined)[worker] = native_probe_joined[worker].load();
+    INTEGER(left)[worker] = native_probe_left[worker].load();
+  }
+  const char *labels[] = {"joined", "left", "reported"};
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 3));
+  for (int i = 0; i < 3; ++i) SET_STRING_ELT(names, i, Rf_mkChar(labels[i]));
+  SET_VECTOR_ELT(out, 0, joined);
+  SET_VECTOR_ELT(out, 1, left);
+  SET_VECTOR_ELT(out, 2, Rf_ScalarInteger(native_probe_reported.load()));
+  Rf_setAttrib(out, R_NamesSymbol, names);
+  UNPROTECT(4);
+  return out;
+}
+
 // Runs one region over 'rows' rows. With a team of two or more the first row
 // waits (at most five seconds) until another worker has done a row, so a
-// worker other than the caller always takes part.
+// worker other than the caller always takes part. The failure modes trace
+// their workers (native_probe_failure_trace) and fail only once every other
+// worker of the team that starts has joined.
 SEXP native_probe_region(NativeProbeRegionMode mode, int rows, int requested)
 {
   const int expected = robma_threads::region_team(0, rows, requested);
+  const bool failing = mode == NativeProbeRegionMode::scratch_failure ||
+    mode == NativeProbeRegionMode::row_failure || mode == NativeProbeRegionMode::launch_failure;
   const bool wait = expected > 1 && mode != NativeProbeRegionMode::scratch_failure &&
     mode != NativeProbeRegionMode::launch_failure;
   std::vector<NativeProbeRow> record(static_cast<std::size_t>(rows));
   std::atomic<unsigned> participants{0};
   std::atomic<int> completed{0};
   std::atomic<bool> timed_out{false};
-  const auto make_scratch = [mode](int worker) {
+  const auto make_scratch = [mode, expected](int worker) {
     if (mode == NativeProbeRegionMode::scratch_failure && worker == 1) {
+      native_probe_wait_joined(expected - 1);
       throw std::runtime_error("native probe scratch failure");
     }
     return NativeProbeWorkspace();
@@ -353,6 +421,7 @@ SEXP native_probe_region(NativeProbeRegionMode mode, int rows, int requested)
       }
     }
     if (mode == NativeProbeRegionMode::row_failure && worker != 0) {
+      native_probe_wait_joined(expected - 1);
       throw std::runtime_error("native probe row failure");
     }
     if (mode == NativeProbeRegionMode::nested) {
@@ -369,10 +438,20 @@ SEXP native_probe_region(NativeProbeRegionMode mode, int rows, int requested)
     robma_threads::detail::ProbeSettings settings;
     // The last worker fails to start after the others are running.
     if (mode == NativeProbeRegionMode::launch_failure) settings.launch_failure = std::max(1, expected - 1);
+    if (failing) {
+      native_probe_trace_reset();
+      settings.enter = native_probe_trace_enter;
+      settings.leave = native_probe_trace_leave;
+    }
     NativeProbeSettingsScope probe(settings);
-    team = mode == NativeProbeRegionMode::standard || mode == NativeProbeRegionMode::launch_failure ?
-      robma_threads::for_region_standard("probe", 0, rows, requested, make_scratch, visit) :
-      robma_threads::for_region("probe", 0, rows, requested, make_scratch, visit);
+    try {
+      team = mode == NativeProbeRegionMode::standard || mode == NativeProbeRegionMode::launch_failure ?
+        robma_threads::for_region_standard("probe", 0, rows, requested, make_scratch, visit) :
+        robma_threads::for_region("probe", 0, rows, requested, make_scratch, visit);
+    } catch (...) {
+      native_probe_reported.store(++native_probe_clock);
+      throw;
+    }
   }
   const int words = rows > 0 ? static_cast<int>(record[0].words.size()) : 0;
   SEXP worker = PROTECT(Rf_allocVector(INTSXP, rows));
@@ -628,6 +707,7 @@ extern "C" SEXP RoBMA_native_thread_probe(SEXP action, SEXP rows, SEXP threads)
   const int requested = INTEGER(threads)[0] == 0 ? robma_thread_budget() : INTEGER(threads)[0];
   if (mode == "backend") return Rf_mkString(robma_threads::backend());
   if (mode == "budget") return Rf_ScalarInteger(robma_thread_budget());
+  if (mode == "failure_trace") return native_probe_failure_trace();
   if (mode == "stack") return Rf_ScalarReal(native_probe_stack_size());
   if (mode == "float_controls" || mode == "float_controls_perturbed") {
     // The caller's own environment comes back on every exit.
