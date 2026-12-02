@@ -12,7 +12,7 @@
 
 ### Fixes
 - A point prior at zero on a factor term in `prior_mods`, `prior_scale` or their `_null` arguments fixes the term at zero instead of stopping; as a null it follows the contrast of the term's alternative and keeps its weight
-- Logical predictors are coded `FALSE` = 0 and `TRUE` = 1 whatever `options(contrasts)`
+- Logical predictors are coded `FALSE` = 0 and `TRUE` = 1 whatever `options(contrasts)` (a logical interaction in a random-effect block keeps its two level columns)
 - `print_prior()` names the scale of a mean-variance allocation `sigma_common` in the priors of single random-effect quantities
 - `print_prior()` prints the derivation of the common SD of a nested allocation and of gate-only SDs
 - original-scale priors of allocated random-effect SDs and variances that rescale their fitted SD in `print_prior()`, `plot_prior()`, `plot(prior = TRUE)` and point hypotheses (refit saved models)

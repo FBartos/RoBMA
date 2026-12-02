@@ -1387,6 +1387,22 @@ test_that("explicit factor null declarations and omissions retain their semantic
     expect_true(BayesTools::is.prior.independent(prior[[1L]]))
     expect_identical(attr(prior, "K"), 2L)
     expect_identical(attr(prior, "factor_design"), diag(2))
+
+    # With the alternative omitted, a plain zero has no contrast to follow;
+    # given for all terms it equals the plain zero named for the term: the
+    # term's only component, a point at zero with its weight, which BayesTools
+    # records with treatment contrasts.
+    zero <- BayesTools::prior("point", list(0), prior_weights = 2)
+    args$prior_mods_null <- list(mod_factor = zero)
+    named  <- do.call(RoBMA, args)[["priors"]][["mods"]][["mod_factor"]]
+    args$prior_mods_null <- zero
+    global <- do.call(RoBMA, args)[["priors"]][["mods"]][["mod_factor"]]
+    expect_identical(global, named)
+    expect_identical(.get_is_null(global), TRUE)
+    expect_identical(attr(global, "prior_weights"), 2)
+    expect_true(BayesTools::is.prior.point(global[[1L]]))
+    expect_equal(global[[1L]][["parameters"]][["location"]], 0)
+    expect_true(BayesTools::is.prior.treatment(global[[1L]]))
   }
   for (malformed in list(list(mod_factor = 3), list(mod_factor = list()))) {
     args <- base

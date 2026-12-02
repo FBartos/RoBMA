@@ -113,8 +113,9 @@ Accepted values are \code{"treatment"}, \code{"meandif"}, \code{"orthonormal"}, 
 level. Random-coefficient blocks reuse the resolved fixed-factor contrast
 unless \code{random_block(contrasts = ...)} overrides it. A warning is issued
 when default or inherited independent contrasts make a fixed or random
-design overspecified. A factor uses one contrast in all terms of a formula,
-also in an interaction whose lower-order term is omitted, such as \code{g:x} in
+design overspecified. A factor uses one contrast in all terms of a formula
+(a term with an independent prior is exempt and codes all its factors by
+level), also in an interaction whose lower-order term is omitted, such as \code{g:x} in
 \code{~ g + g:x} or \code{~ g / x}: the omitted term is zero in that contrast's
 coordinates. With treatment contrasts, the slope of \code{x} is zero at the
 reference level of \code{g} (a message says so); with mean-difference or
