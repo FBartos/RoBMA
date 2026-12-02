@@ -547,32 +547,54 @@ single_sd_random_object <- function(prior, varying_draws = FALSE) {
 # A fitted-object stand-in with a nested variance allocation: a gamma SD
 # allocated over the blocks 'study' and 'drug', and the study share split
 # over the intercept and slope SD components of 'study'. The study
-# components multiply two Dirichlet shares: BayesTools gives them a
-# plotting density whose ordinates are not structurally exact. All draws are
-# 0.5 unless the explicit continuous KDE control is requested.
-nested_allocation_random_object <- function(varying_draws = FALSE) {
+# components multiply two Dirichlet shares, which have an exact prior
+# density. With 'levels = 3L', the root allocates over 'site' and a branch
+# that 'middle' allocates over 'study' and 'drug': the study components
+# multiply three shares, which BayesTools gives a plotting density whose
+# ordinates are not structurally exact. All draws are 0.5 unless the
+# explicit continuous KDE control is requested (two levels only).
+nested_allocation_random_object <- function(varying_draws = FALSE, levels = 2L) {
 
+  stopifnot(levels %in% c(2L, 3L), !(varying_draws && levels == 3L))
   data <- data.frame(
     study = factor(c("s1", "s1", "s2", "s2")),
     drug  = factor(c("a", "b", "a", "b")),
+    site  = factor(c("u", "v", "v", "u")),
     x     = c(-1, 0, 1, 2)
   )
+  scale_prior <- BayesTools::prior("gamma", list(2, 2))
+  if (levels == 2L) {
+    formula <- ~ 1 + random(1 + x | study, name = "study", covariance = "diag") +
+      random(1 | drug, name = "drug", covariance = "diag")
+    upper <- list(root = BayesTools::random_variance_allocation(
+      name = "root", terms = c(study = "study", drug = "drug"), sd = scale_prior
+    ))
+    parent <- BayesTools::allocation_ref("root", "study")
+  } else {
+    formula <- ~ 1 + random(1 + x | study, name = "study", covariance = "diag") +
+      random(1 | drug, name = "drug", covariance = "diag") +
+      random(1 | site, name = "site", covariance = "diag")
+    upper <- list(
+      root = BayesTools::random_variance_allocation(
+        name = "root", terms = c(branch = "branch", site = "site"), sd = scale_prior
+      ),
+      middle = BayesTools::random_variance_allocation(
+        name = "middle", terms = c(study = "study", drug = "drug"),
+        parent = BayesTools::allocation_ref("root", "branch")
+      )
+    )
+    parent <- BayesTools::allocation_ref("middle", "study")
+  }
   result <- BayesTools::JAGS_formula(
-    formula = ~ 1 + random(1 + x | study, name = "study", covariance = "diag") +
-      random(1 | drug, name = "drug", covariance = "diag"),
+    formula = formula,
     parameter = "mu",
     data = data,
     prior_list = list(intercept = BayesTools::prior("normal", list(0, 1))),
-    prior_random = BayesTools::prior_random(
-      root = BayesTools::random_variance_allocation(
-        name = "root", terms = c(study = "study", drug = "drug"),
-        sd = BayesTools::prior("gamma", list(2, 2))
-      ),
+    prior_random = do.call(BayesTools::prior_random, c(upper, list(
       split = BayesTools::random_variance_allocation(
-        name = "split", terms = "study", target = "sd_component",
-        parent = BayesTools::allocation_ref("root", "study")
+        name = "split", terms = "study", target = "sd_component", parent = parent
       )
-    )
+    )))
   )
   prior_list <- result[["prior_list"]]
   columns <- unique(unlist(lapply(names(prior_list), function(parameter) {

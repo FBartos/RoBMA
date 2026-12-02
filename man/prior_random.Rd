@@ -45,6 +45,7 @@ random_variance_allocation(
   scale = c("total_variance", "mean_variance"),
   sd_source = NULL,
   inclusion = NULL,
+  gate_action = c("remove", "redistribute"),
   display_name = name,
   component_names = NULL
 )
@@ -80,7 +81,11 @@ block names.}
 \item{sd}{an SD prior with nonnegative support. In \code{prior_random()}, it is the
 top-level default inherited by blocks. In \code{random_block()} and
 \code{random_covariance()}, it is a more specific block or covariance SD prior.
-In a root \code{random_variance_allocation()}, it is the aggregate-SD prior.}
+In a root \code{random_variance_allocation()}, it is the aggregate-SD prior.
+RoBMA does not support a \code{"multiply_by"} attribute on this or any other
+random-effect prior: it stops with an error of class
+\code{RoBMA_prior_multiply_by} (also of class \code{RoBMA_prior_error}); state the
+scale in the prior's parameters instead.}
 
 \item{covariance}{a \code{random_covariance()} object. A top-level value is
 inherited by blocks without a block-specific covariance override.}
@@ -148,6 +153,12 @@ resolved SD components of exactly one heterogeneous block.}
 \item{inclusion}{an optional named list of scalar probability priors. For a
 block allocation, each named component receives an independent Bernoulli
 inclusion gate.}
+
+\item{gate_action}{the BayesTools handling of the variance of a component
+whose inclusion gate closes; see \code{\link[BayesTools:prior_random]{BayesTools::random_variance_allocation()}}.
+RoBMA supports only the default \code{"remove"}; an allocation with
+\code{"redistribute"} stops with an error of class \code{RoBMA_prior_gate_action}
+(also of class \code{RoBMA_prior_error}).}
 
 \item{display_name}{public semantic owner used as the parameter-name prefix.
 It defaults to \code{name}; use \code{""} when a single model component needs no

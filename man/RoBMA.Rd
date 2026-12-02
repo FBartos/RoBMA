@@ -165,7 +165,10 @@ Omit \code{contrast} to inherit a mixed design.}
 \item{prior_scale}{prior distribution(s) for alternative scale-regression
 components. A single prior applies to all terms; a named list can specify
 term-specific components. This argument can be specified only when \code{scale}
-is specified. A named alternative \code{intercept} must be a single positive
+is specified. When \code{scale} is a named list of formulas, give a named list
+with a named list of term priors for each scale component; a single prior
+is not accepted there, for all components or within one. A named
+alternative \code{intercept} must be a single positive
 simple or point prior; it is the complete SD prior used by \code{log(intercept)}.
 Global heterogeneity declarations remain meaningful when they supply another
 random root or its inclusion weights; declarations replaced without a
@@ -201,15 +204,20 @@ the complete intercept prior in \code{prior_mods}, or use global prior arguments
 without a formula-list intercept. The same rule applies to \code{prior_scale_null}.
 A single prior applies to all terms; a named list can specify term-specific
 components. This argument can be specified only when \code{mods} is specified.
-The null and the alternative prior of a factor term need the same contrast;
-a conflict stops with an error of class \code{RoBMA_prior_contrast_conflict}
-(also of class \code{RoBMA_prior_error}) that names the term and the remedies.
-The same rule applies to \code{prior_scale_null}.}
+A point prior at zero, \code{prior("point", list(0))}, declares no contrast: as
+the null of a factor term, given for the term or for all terms, it fixes
+the term at zero in the contrast of the term's alternative and keeps its
+prior weight. Otherwise, the null and the alternative prior of a factor term
+need the same contrast; a conflict stops with an error of class
+\code{RoBMA_prior_contrast_conflict} (also of class \code{RoBMA_prior_error}) that
+names the term and the remedies. The same rules apply to \code{prior_scale_null}.}
 
 \item{prior_scale_null}{prior distribution(s) for null scale-regression
 components. A single prior applies to all terms; a named list can specify
 term-specific components. This argument can be specified only when \code{scale}
-is specified.}
+is specified; with a named list of \code{scale} formulas it takes the shape of
+\code{prior_scale}. A point prior at zero as the null of a factor term follows
+the contrast of the term's alternative, as in \code{prior_mods_null}.}
 
 \item{prior_heterogeneity_allocation_null}{prior distribution(s) for the
 null cluster-level heterogeneity allocation component(s). This argument can
@@ -238,14 +246,16 @@ Accepted values are \code{"treatment"}, \code{"meandif"}, \code{"orthonormal"}, 
 level. Random-coefficient blocks reuse the resolved fixed-factor contrast
 unless \code{random_block(contrasts = ...)} overrides it. A warning is issued
 when default or inherited independent contrasts make a fixed or random
-design overspecified. With \code{"meandif"} or \code{"orthonormal"} contrasts, a
-formula term that interacts a factor with a predictor whose own term is
-missing, such as \code{g:x} in \code{~ g + g:x} or \code{~ g / x}, stops the fit: the term
-codes \code{g} by level indicators, with one coefficient per level, on which
-mean-difference and orthonormal priors are not defined. Specify an
-independent prior for that term, e.g., \code{prior_mods = list("g:x" = prior_factor("normal", list(0, 1), contrast = "independent"))} (or
-\code{prior_scale} for a scale formula), include the missing term (\code{~ g * x}),
-or use \code{set_contrast_factor_predictors = "treatment"}.}
+design overspecified. A factor uses one contrast in all terms of a formula
+(a term with an independent prior is exempt and codes all its factors by
+level), also in an interaction whose lower-order term is omitted, such as \code{g:x} in
+\code{~ g + g:x} or \code{~ g / x}: the omitted term is zero in that contrast's
+coordinates. With treatment contrasts, the slope of \code{x} is zero at the
+reference level of \code{g} (a message says so); with mean-difference or
+orthonormal contrasts, the slopes of \code{x} average to zero over the levels of
+\code{g}. For one slope per level, specify an independent prior for that term,
+e.g., \code{prior_mods = list("g:x" = prior_factor("normal", list(0, 1), contrast = "independent"))} (or \code{prior_scale} for a scale formula), or
+include the missing term (\code{~ g * x}).}
 
 \item{prior_unit_information_sd}{numeric. The unit information standard deviation (\eqn{\sigma_{unit}}).
 Cannot be used together with \code{prior_informed_field}.}
