@@ -256,9 +256,10 @@ static SEXP star_lanes_executed(unsigned executed)
 }
 
 // The star path's guarded grid kernel on given points, for the lane tests:
-// list(accum, pending, lanes) after accum[i] += p(t) exp(-t^2/2) over [first,
-// last) (zero based, end excluded) for the polynomial `coefficient` (eight
-// values); `lanes` lists the lanes whose kernel body ran.
+// list(accum, pending, lanes, scores) after accum[i] += p(t) exp(-t^2/2) over
+// [first, last) (zero based, end excluded) for the polynomial `coefficient`
+// (eight values); `lanes` lists the lanes whose kernel body ran and `scores`
+// holds the points' scores t.
 // `settings` holds first, last, sei, center and sd; `lane` is 3 (NEON), 2
 // (AVX-512), 1 (AVX2) or 0 (scalar) and must be supported by this CPU and build.
 extern "C" SEXP RoBMA_selnorm_star_grid(SEXP z, SEXP weight, SEXP settings, SEXP coefficient,
@@ -285,20 +286,23 @@ extern "C" SEXP RoBMA_selnorm_star_grid(SEXP z, SEXP weight, SEXP settings, SEXP
   SEXP total = PROTECT(Rf_duplicate(accum));
   std::vector<int> pending(static_cast<std::size_t>(last - first) + 1, 0);
   unsigned executed = 0;
+  SEXP scores = PROTECT(Rf_allocVector(REALSXP, last - first));
   const int count = cpp_selnorm_star_grid_group(chosen, REAL(z), REAL(weight), first, last, setting[2],
-    setting[3], setting[4], REAL(coefficient), REAL(total), pending.data(), &executed);
+    setting[3], setting[4], REAL(coefficient), REAL(total), pending.data(), &executed, REAL(scores));
   SEXP listed = PROTECT(Rf_allocVector(INTSXP, count));
   for (int i = 0; i < count; ++i) INTEGER(listed)[i] = pending[i];
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 4));
   SET_VECTOR_ELT(out, 0, total);
   SET_VECTOR_ELT(out, 1, listed);
   SET_VECTOR_ELT(out, 2, star_lanes_executed(executed));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 3));
+  SET_VECTOR_ELT(out, 3, scores);
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 4));
   SET_STRING_ELT(names, 0, Rf_mkChar("accum"));
   SET_STRING_ELT(names, 1, Rf_mkChar("pending"));
   SET_STRING_ELT(names, 2, Rf_mkChar("lanes"));
+  SET_STRING_ELT(names, 3, Rf_mkChar("scores"));
   Rf_setAttrib(out, R_NamesSymbol, names);
-  UNPROTECT(4);
+  UNPROTECT(5);
   return out;
   ROBMA_NATIVE_END
 }

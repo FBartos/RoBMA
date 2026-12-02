@@ -334,28 +334,43 @@ x86-64 only. The planner keeps eight logical partial sums at every width
 reduction tree, min/max operand order and signed zeros). The scalar lane
 keeps each quantity's original routine: `std::fma` where the original scalar
 loops use it, `selnorm_fma` for the bounded score, the library `erfc`. The
-lanes build bit-identical locations, moments, plans and grid sums from
-identical inputs: the vector lanes fuse a location exactly when the build
-fuses the scalar expression (`star_lean_location_fused()`; clang contracts it
-by default on AArch64), and planner and Horner products stay unfused in every
-lane (rounding barriers that GCC and clang both keep). Values differ only
-where an existing primitive differs by lane, within the charged bounds: in
-the bounded two-bin route at 6 <= |score| < 8 (the scalar lane's library
-`erfc` against the vector lanes' rational tail); in the telescoped batch at
-any score, as in the older tail kernel it inherits (its scalar instantiation
-writes the rational polynomials' Horner steps as plain products and sums,
-which round separately unless the build contracts them, and keeps Cody's
-split ordinate; the vector ones fuse the steps and compensate the square;
-about 1e-15 relative at most, at 3,214 of 25,001 central scores in the
+lanes build bit-identical locations, moments and plans from identical inputs:
+the vector lanes fuse a location exactly when the build fuses the scalar
+expression (`star_lean_location_fused()`; clang contracts it by default on
+AArch64), and planner and Horner products stay unfused in every lane (rounding
+barriers that GCC and clang both keep). Grid scores
+(`fma(z, sei, -center) / sd`), grid routing (which weighted points a group
+adds) and pending points are identical too where the scalar lane's `std::fma`
+is correctly rounded (hardware FMA, glibc, Apple's libm). MinGW's software
+`fma`, which a Windows build without FMA in its target calls, misrounds some
+scores in the last bit (18 of 74 in a probe), so there the scalar lane's
+scores can differ by an ulp, which moves a point's routing only where a guard
+is that close to its threshold. Grid sums differ in the last bits through the
+Gaussian ordinate (below; the review measured 365 of 1,824 sums, at most
+4.3e-16 relative). Values differ only where an existing primitive differs by
+lane, within the charged bounds: in the bounded two-bin route at
+6 <= |score| < 8 (the scalar lane's library `erfc` against the vector lanes'
+rational tail), and at every score outside the table when the smaller weight
+is exactly the smallest normal, below the step value's weight guard; in the
+telescoped batch at any score, as in the older tail kernel it inherits (its
+scalar instantiation writes the rational polynomials' Horner steps as plain
+products and sums, which round separately unless the build contracts them, and
+keeps Cody's split ordinate; the vector ones fuse the steps and compensate the
+square; about 1e-15 relative at most, at 3,214 of 25,001 central scores in the
 review's sweep on x86-64); and in the grid's Gaussian ordinate (Cody's split
 against the compensated square). AVX2 and AVX-512 agree bit for bit
-everywhere, and the bounded route's table (|score| < 6) and step values
-(|score| >= 8) agree in every lane; the lane tests pin both, compare each
-vector lane the build has with the scalar lane and assert which lane's kernel
-body ran. The test and timing cap `RoBMA_selnorm_star_lanes` (0 automatic,
-1 no AVX-512, 2 scalar; in clang x86-64 builds 0 and 1 select AVX2, on
-AArch64 NEON) limits the star lanes
-only: a star call reads `star_lane()` once and passes that lane to every star
+everywhere, and the bounded route's table (|score| < 6) and, under the step
+value's weight guard (the smaller weight above the smallest normal), its step
+values (|score| >= 8) agree in every lane. At that floor the scalar lane can
+accept where a vector lane declines: at score 37.6 the library `erfc` leaves a
+subnormal tail above the smallest normal, while the rational tail, beyond its
+range, gives zero and the normalizer fails its check (the double path's weight
+range excludes the floor). The lane tests pin both, the floor included,
+compare each vector lane the build has with the scalar lane and assert which
+lane's kernel body ran. The test and timing cap `RoBMA_selnorm_star_lanes` (0
+automatic, 1 no AVX-512, 2 scalar; in clang x86-64 builds 0 and 1 select AVX2,
+on AArch64 NEON) limits the star lanes only: a star call reads `star_lane()`
+once and passes that lane to every star
 kernel it reaches (normalizer batches, emission, planner runs, grid groups,
 Gaussian ordinates), so one build reproduces each lane of the double path,
 while every other kernel (the older tail helpers of the likelihood, of the

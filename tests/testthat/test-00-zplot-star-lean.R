@@ -222,6 +222,27 @@
 }
 
 
+# fma(a, b, c) rounded once, in plain double arithmetic: Dekker's exact product
+# (Veltkamp splitting) and Knuth's exact sum, then the sum of the three parts
+# (correctly rounded unless that sum lies within 2^-106 of a rounding boundary).
+.star_lean_exact_fma <- function(a, b, c) {
+
+  split <- function(x) {
+    y <- 134217729 * x
+    high <- y - (y - x)
+    c(high, x - high)
+  }
+  product <- a * b
+  x <- split(a)
+  y <- split(b)
+  product_error <- ((x[1L] * y[1L] - product) + x[1L] * y[2L] + x[2L] * y[1L]) + x[2L] * y[2L]
+  sum <- product + c
+  back <- sum - product
+  sum_error <- (product - (sum - back)) + (c - back)
+  sum + (sum_error + product_error)
+}
+
+
 # Whether R runs on AArch64, where GCC and clang builds for a target with
 # Advanced SIMD (every target unless a build disables it) have the NEON lane.
 .star_lean_aarch64 <- function() R.version$arch %in% c("aarch64", "arm64")
@@ -752,12 +773,29 @@ test_that("the shared grid kernel evaluates the same points in every lane", {
     if (length(added)) {
       expect_lt(max(abs((fresh$accum - value)[added + 1L]) / envelope[added + 1L]), 1e-13)
     }
+    # A score is fma(z, sei, -center) / sd: correctly rounded in the vector
+    # lanes (hardware FMA) and in the scalar lane where its std::fma is (glibc,
+    # Apple's libm, hardware FMA; not MinGW's software fma, which misrounds some
+    # in the last bit, so there the scalar lane's scores can differ by an ulp).
+    scores <- vapply(case$z, function(x) .star_lean_exact_fma(x, sei, -center), 0) / sd
+    exact_fma <- identical(scalar$scores, scores)
+    expect_true(exact_fma || .Platform$OS.type == "windows")
     for (run in runs[-1L]) {
-      # The vector lanes list the same points; their ordinate (a compensated
-      # square) can differ from the scalar lane's (Cody's split) in the last bits.
+      # Every lane then forms the same scores and routes the same points: the
+      # same points added (nonzero increments) and the same pending points.
+      # Only the sums differ, in the last bits, through the Gaussian ordinate (a
+      # compensated square in the vector lanes, Cody's split in the scalar one).
+      expect_identical(run$scores, scores)
+      if (exact_fma) {
+        expect_identical(run$scores, scalar$scores)
+      } else {
+        expect_lt(max(abs(run$scores - scalar$scores) / pmax(abs(scores), 2^-1022)), 2^-51)
+      }
       expect_identical(run$pending, scalar$pending)
+      added_here <- grid(case$z, weight, 0, length(case$z), center, case$coefficient, run$lanes)$accum != 0
+      expect_identical(which(added_here) - 1L, added)
       expect_lt(max(abs(run$accum - scalar$accum) / pmax(abs(scalar$accum), 1)), 1e-14)
-      expect_identical(run[c("accum", "pending")], runs[[length(runs)]][c("accum", "pending")])
+      expect_identical(run[c("accum", "pending", "scores")], runs[[length(runs)]][c("accum", "pending", "scores")])
     }
     # A point's result does not depend on the pack it falls in.
     for (lane in seq_along(supported)) {
@@ -854,8 +892,9 @@ test_that("the row normalizer kernel gives the original batch values in every la
 
 test_that("the star normalizer lanes are identical where their primitives are", {
 
-  # The bounded two-bin route evaluates the CDF table (|score| < 6) and the step
-  # value (|score| >= 8) with the same operations in every lane. The telescoped
+  # The bounded two-bin route evaluates the CDF table (|score| < 6) and, under
+  # its weight guard, the step value (|score| >= 8) with the same operations in
+  # every lane. The telescoped
   # batch evaluates the older rational tail, whose scalar and vector
   # instantiations round differently (separately rounded or fused Horner steps,
   # Cody's split or the compensated square), so there AVX2 and AVX-512 agree bit
@@ -881,6 +920,29 @@ test_that("the star normalizer lanes are identical where their primitives are", 
     if (all(1:2 %in% supported)) {
       expect_identical(bounded[[3L]]$star, bounded[[2L]]$star)
       expect_identical(telescoped[[3L]]$star, telescoped[[2L]]$star)
+    }
+  }
+  # The step value's weight guard: with the smaller weight exactly the smallest
+  # normal the |score| >= 8 step value is off, so every score outside the table
+  # takes the lane's ordinary tail (the scalar lane's library erfc, the vector
+  # lanes' rational tail), and the lanes differ in the last bits. Beyond the
+  # rational tail's range (score 37.6, 38) its tail is zero: the vector lanes'
+  # normalizer equals the smallest normal and fails its check, while the scalar
+  # lane, as the original routine, accepts that plus erfc's subnormal tail.
+  at_floor <- function(score, lane) run(-score, lane, 1, .Machine$double.xmin)
+  for (score in c(8, 22, 37.5, 37.6, 38)) {
+    scalar <- at_floor(score, 0L)
+    expect_identical(scalar$lanes, 0L)
+    expect_identical(scalar$star, scalar$original)
+    expect_gt(scalar$star, .Machine$double.xmin)
+    for (lane in supported[-1L]) {
+      vector <- at_floor(score, lane)
+      expect_identical(vector$lanes, lane)
+      if (score < 37.6) {
+        expect_lt(abs(vector$star / scalar$star - 1), 1e-12)
+      } else {
+        expect_null(vector$star)
+      }
     }
   }
   .star_lean_skip_missing(supported)
