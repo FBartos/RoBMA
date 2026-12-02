@@ -11,12 +11,13 @@
 // Every function that contains intrinsics carries its own target attribute
 // (no target pragmas and no lambdas, which clang would compile for the default
 // target), and the vector lanes are reached only through the star predicates
-// of selnorm-tail.h (star_lane()). The x86-64 lanes compile under GCC and
-// clang alike (SELNORM_STAR_HAS_X86), the NEON lane under either on AArch64
-// (SELNORM_STAR_HAS_NEON); so do the tail-kernel copies they evaluate the
-// exponential, the Gaussian ordinate and the rational upper tail with (below),
-// which use the lanes' own attributes instead of the GCC target regions of
-// selnorm-tail.h.
+// of selnorm-tail.h (star_lane()). The AVX2 lane compiles under GCC and clang
+// alike on x86-64 (SELNORM_STAR_HAS_X86), the AVX-512 lane under GCC only
+// (SELNORM_STAR_HAS_AVX512: no 512-bit type, intrinsic or "+v" barrier reaches
+// clang), the NEON lane under either on AArch64 (SELNORM_STAR_HAS_NEON); so do
+// the tail-kernel copies they evaluate the exponential, the Gaussian ordinate
+// and the rational upper tail with (below), which use the lanes' own
+// attributes instead of the GCC target regions of selnorm-tail.h.
 
 #include <cmath>
 #include <cstddef>
@@ -31,7 +32,9 @@
 #if SELNORM_STAR_HAS_X86
 #include <immintrin.h>
 #define SELNORM_STAR_AVX2_TARGET __attribute__((target("avx2,fma")))
+#if SELNORM_STAR_HAS_AVX512
 #define SELNORM_STAR_AVX512_TARGET __attribute__((target("avx512f,avx512dq,avx512vl,avx2,fma")))
+#endif
 
 namespace selnorm_tail {
 
@@ -89,6 +92,7 @@ struct StarAvx2Lane {
   }
 };
 
+#if SELNORM_STAR_HAS_AVX512
 struct StarAvx512Lane {
   typedef __m512d Value;
   typedef __mmask8 Mask;
@@ -138,6 +142,7 @@ struct StarAvx512Lane {
     return left & right;
   }
 };
+#endif
 
 namespace star_avx2_kernel {
 #define SELNORM_TAIL_LANE StarAvx2Lane
@@ -146,6 +151,7 @@ namespace star_avx2_kernel {
 #undef SELNORM_TAIL_TARGET
 #undef SELNORM_TAIL_LANE
 }
+#if SELNORM_STAR_HAS_AVX512
 namespace star_avx512_kernel {
 #define SELNORM_TAIL_LANE StarAvx512Lane
 #define SELNORM_TAIL_TARGET SELNORM_STAR_AVX512_TARGET
@@ -153,6 +159,7 @@ namespace star_avx512_kernel {
 #undef SELNORM_TAIL_TARGET
 #undef SELNORM_TAIL_LANE
 }
+#endif
 
 }  // namespace selnorm_tail
 #endif
@@ -467,7 +474,9 @@ struct Avx2 {
     return selnorm_tail::star_avx2_kernel::upper_tail(score);
   }
 };
+#endif
 
+#if SELNORM_STAR_HAS_AVX512
 // Eight values in an AVX-512 register; masks are mask registers.
 struct Avx512 {
   typedef __m512d Value;

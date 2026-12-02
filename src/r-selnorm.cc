@@ -90,11 +90,13 @@ extern "C" SEXP RoBMA_selnorm_normal_upper_tail(SEXP x, SEXP scalar)
 }
 
 // Test and timing switch for the zplot star kernels' lanes
-// (selnorm_tail::star_lane_cap): 0 automatic, 1 no AVX-512 (on AArch64 the
-// NEON lane at both), 2 scalar; NULL queries. Returns the previous cap with
-// the star lanes this CPU and build support and the lane a star call used
-// under it (3 NEON, 2 AVX-512, 1 AVX2, 0 scalar) as attributes. Only the star
-// kernels follow it; every other kernel keeps the CPU's dispatch.
+// (selnorm_tail::star_lane_cap): 0 automatic, 1 no AVX-512 (the same as 0 in
+// clang builds; on AArch64 the NEON lane at both), 2 scalar; NULL queries.
+// Returns the previous cap with the star lanes this CPU and build support (a
+// clang build has no AVX-512 star lane, so its `avx512` is FALSE on every CPU)
+// and the lane a star call used under it (3 NEON, 2 AVX-512, 1 AVX2, 0 scalar)
+// as attributes. Only the star kernels follow it; every other kernel keeps the
+// CPU's dispatch.
 extern "C" SEXP RoBMA_selnorm_star_lanes(SEXP cap)
 {
   ROBMA_NATIVE_BEGIN(cap)

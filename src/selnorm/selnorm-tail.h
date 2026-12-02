@@ -36,6 +36,16 @@
 #else
 #define SELNORM_STAR_HAS_X86 0
 #endif
+// The AVX-512 star lane, its tail-kernel copy and its register barrier are
+// compiled by GCC only: clang 18 and later accept 512-bit intrinsics and the
+// "+v" barrier only with the evex512 target feature, which earlier clang
+// versions do not know. Under clang on x86-64 the star path has the scalar
+// and AVX2 lanes.
+#if SELNORM_STAR_HAS_X86 && !defined(__clang__)
+#define SELNORM_STAR_HAS_AVX512 1
+#else
+#define SELNORM_STAR_HAS_AVX512 0
+#endif
 #if defined(__GNUC__) && defined(__aarch64__)
 #define SELNORM_STAR_HAS_NEON 1
 #else
@@ -635,9 +645,10 @@ inline bool avx512_available()
 // above, which depend on the CPU alone. The star kernels' AVX-512 regions are
 // compiled for avx512f, avx512dq, avx512vl, avx2 and fma, so their predicate
 // checks all five. star_lane_cap() is a test and timing switch for the star
-// lanes alone: 0 automatic, 1 no AVX-512 (on AArch64 the NEON lane at both),
-// 2 scalar. A star call reads star_lane() once and passes that lane to every
-// kernel it reaches.
+// lanes alone: 0 automatic, 1 no AVX-512 (the same as 0 in clang builds, which
+// have no AVX-512 star lane; on AArch64 the NEON lane at both), 2 scalar. A
+// star call reads star_lane() once and passes that lane to every kernel it
+// reaches.
 inline std::atomic<int> &star_lane_cap()
 {
   static std::atomic<int> cap{0};
@@ -679,7 +690,7 @@ inline StarCpuFeatures star_cpu_features()
 // the cap), and whether the lane is in use.
 inline bool star_avx512_supported()
 {
-#if SELNORM_STAR_HAS_X86
+#if SELNORM_STAR_HAS_AVX512
   static const bool supported = star_avx512_supported_by(star_cpu_features());
   return supported;
 #else

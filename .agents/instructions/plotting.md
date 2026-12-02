@@ -317,8 +317,11 @@ lane with small lane operations (`selnorm-star-lanes.h`: loads, stores,
 explicit fused multiply-adds, rounding barriers, masks, table rows loaded and
 transposed); every function with intrinsics has its own `target` attribute
 and no lambda. The lanes behind `star_lane()` are the scalar lane (0)
-everywhere; AVX2 (1, four wide) and AVX-512 (2, eight wide) in x86-64 builds
-by GCC or clang, chosen at run time from the CPU; and NEON (3, two wide) in
+everywhere; AVX2 (1, four wide) in x86-64 builds by GCC or clang and AVX-512
+(2, eight wide) in those by GCC, chosen at run time from the CPU (clang 18 and
+later take 512-bit intrinsics and the `"+v"` barrier only with the `evex512`
+feature, so the AVX-512 lane, its tail-kernel copy and its barrier are guarded
+from clang's parser, `SELNORM_STAR_HAS_AVX512`); and NEON (3, two wide) in
 AArch64 builds by GCC or clang, always, as Advanced SIMD is part of the base
 architecture. Other compilers and architectures use the scalar lane. The
 vector lanes evaluate the tail kernel (exponential, Gaussian ordinate,
@@ -348,7 +351,8 @@ everywhere, and the bounded route's table (|score| < 6) and step values
 (|score| >= 8) agree in every lane; the lane tests pin both, compare each
 vector lane the build has with the scalar lane and assert which lane's kernel
 body ran. The test and timing cap `RoBMA_selnorm_star_lanes` (0 automatic,
-1 no AVX-512, 2 scalar; on AArch64 0 and 1 select NEON) limits the star lanes
+1 no AVX-512, 2 scalar; in clang x86-64 builds 0 and 1 select AVX2, on
+AArch64 NEON) limits the star lanes
 only: a star call reads `star_lane()` once and passes that lane to every star
 kernel it reaches (normalizer batches, emission, planner runs, grid groups,
 Gaussian ordinates), so one build reproduces each lane of the double path,

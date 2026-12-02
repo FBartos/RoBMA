@@ -1762,6 +1762,8 @@ namespace star_normalizer_avx2 {
 #undef SELNORM_STAR_TARGET
 #undef SELNORM_STAR_LANE
 }
+#endif
+#if SELNORM_STAR_HAS_AVX512
 namespace star_normalizer_avx512 {
 #define SELNORM_STAR_LANE selnorm_star_lanes::Avx512
 #define SELNORM_STAR_TARGET SELNORM_STAR_AVX512_TARGET
@@ -1894,11 +1896,14 @@ bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const dou
     while (at < count) {
       bool failed = false;
       std::size_t done;
-#if SELNORM_STAR_HAS_X86
+#if SELNORM_STAR_HAS_AVX512
       if (lane == 2) {
         done = star_normalizer_avx512::bounded_batch(row, nodes, base, loading, fused, at, count, inverse_scale,
           location, scaled, product, &failed, executed);
-      } else if (lane == 1) {
+      } else
+#endif
+#if SELNORM_STAR_HAS_X86
+      if (lane == 1) {
         done = star_normalizer_avx2::bounded_batch(row, nodes, base, loading, fused, at, count, inverse_scale,
           location, scaled, product, &failed, executed);
       } else
@@ -1936,11 +1941,14 @@ bool cpp_selnorm_star_normalizers(const SelNormStarNormalizerRow &row, const dou
     // The scalar body evaluates every other batch from the stored locations,
     // with the original routine's values and decision bit for bit.
     const double ratio = row.screen ? 0x1p-10 : 1e-8;
-#if SELNORM_STAR_HAS_X86
+#if SELNORM_STAR_HAS_AVX512
     if (row.lane == 2) {
       state = star_normalizer_avx512::telescoped_batch(row, nodes, base, loading, fused, count, inverse_scale,
         location, scaled, ratio, executed);
-    } else if (row.lane == 1) {
+    } else
+#endif
+#if SELNORM_STAR_HAS_X86
+    if (row.lane == 1) {
       state = star_normalizer_avx2::telescoped_batch(row, nodes, base, loading, fused, count, inverse_scale,
         location, scaled, ratio, executed);
     } else

@@ -227,6 +227,8 @@ namespace star_avx2 {
 #undef SELNORM_STAR_TARGET
 #undef SELNORM_STAR_LANE
 }
+#endif
+#if SELNORM_STAR_HAS_AVX512
 namespace star_avx512 {
 #define SELNORM_STAR_LANE selnorm_star_lanes::Avx512
 #define SELNORM_STAR_TARGET SELNORM_STAR_AVX512_TARGET
@@ -250,9 +252,11 @@ int star_lean_grid_group(int lane, const double *z, const double *weight, int fi
     double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
     double *scores, unsigned *executed = nullptr)
 {
-#if SELNORM_STAR_HAS_X86
+#if SELNORM_STAR_HAS_AVX512
   if (lane == 2) return star_avx512::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
     scores, executed);
+#endif
+#if SELNORM_STAR_HAS_X86
   if (lane == 1) return star_avx2::grid_group(z, weight, first, last, sei, center, sd, coefficient, accum, pending,
     scores, executed);
 #elif SELNORM_STAR_HAS_NEON
@@ -269,8 +273,10 @@ int star_lean_grid_group(int lane, const double *z, const double *weight, int fi
 std::size_t star_lean_emit(int lane, const double *scale, const double *product, const double *factor,
     std::size_t count, double *target)
 {
-#if SELNORM_STAR_HAS_X86
+#if SELNORM_STAR_HAS_AVX512
   if (lane == 2) return star_avx512::emit(scale, product, factor, count, star_lean_underflow, target);
+#endif
+#if SELNORM_STAR_HAS_X86
   if (lane == 1) return star_avx2::emit(scale, product, factor, count, star_lean_underflow, target);
 #elif SELNORM_STAR_HAS_NEON
   if (lane == 3) return star_neon::emit(scale, product, factor, count, star_lean_underflow, target);
@@ -289,10 +295,13 @@ std::size_t star_lean_emit(int lane, const double *scale, const double *product,
 void star_lean_ordinates(int lane, const double *z, std::size_t count, double scale, double center, double sd,
     double *t, double *ordinate)
 {
-#if SELNORM_STAR_HAS_X86
+#if SELNORM_STAR_HAS_AVX512
   if (lane == 2) {
     star_avx512::ordinates(z, count, scale, center, sd, t, ordinate);
-  } else if (lane == 1) {
+  } else
+#endif
+#if SELNORM_STAR_HAS_X86
+  if (lane == 1) {
     star_avx2::ordinates(z, count, scale, center, sd, t, ordinate);
   } else
 #elif SELNORM_STAR_HAS_NEON

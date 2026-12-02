@@ -190,10 +190,11 @@
 .star_lean_rows <- function(x) attr(x, "lean_rows")
 
 
-# Sets the lane cap of the star kernels (0 automatic, 1 no AVX-512 (NEON on
-# AArch64 at both), 2 scalar) and returns the previous one, with the lanes this
-# CPU and build support and the lane a star call used under it ("lane": 3 NEON,
-# 2 AVX-512, 1 AVX2, 0 scalar).
+# Sets the lane cap of the star kernels (0 automatic, 1 no AVX-512 (the same in
+# clang builds, which have no AVX-512 lane; NEON on AArch64 at both), 2 scalar)
+# and returns the previous one, with the lanes this CPU and build support and
+# the lane a star call used under it ("lane": 3 NEON, 2 AVX-512, 1 AVX2, 0
+# scalar).
 .star_lean_lanes <- function(cap = NULL) {
 
   .Call("RoBMA_selnorm_star_lanes", if (is.null(cap)) NULL else as.integer(cap), PACKAGE = "RoBMA")
@@ -226,15 +227,16 @@
 
 
 # At the end of a lane test: an explicit skip naming the vector lanes of this
-# architecture that the CPU or build lacks (x86-64: AVX2, AVX-512; AArch64:
-# NEON), whose expectations could not run.
+# architecture that the CPU or build lacks (x86-64: AVX2, AVX-512, which clang
+# builds do not compile; AArch64: NEON), whose expectations could not run.
 .star_lean_skip_missing <- function(supported) {
 
   vector <- if (.star_lean_aarch64()) c(NEON = 3L) else c(AVX2 = 1L, `AVX-512` = 2L)
   missing <- names(vector)[!vector %in% supported]
   if (length(missing)) {
     testthat::skip(paste0("no ", paste(missing, collapse = " or "),
-      " star lane on this CPU or build; only the lanes it has were compared"))
+      " star lane on this CPU or build (clang builds have no AVX-512 star lane);",
+      " only the lanes it has were compared"))
   }
 }
 
@@ -672,7 +674,8 @@ test_that("the lane cap selects the star lanes of the build's architecture", {
   lane_at <- function(cap) attr(.star_lean_lanes(.star_lean_lanes(cap)), "lane")
   lanes <- vapply(0:2, lane_at, 0L)
   # Every AArch64 build (GCC or clang) has the NEON lane, used at caps 0 and 1;
-  # x86-64 builds have no NEON lane and use AVX-512, AVX2 or scalar by the CPU.
+  # x86-64 builds have no NEON lane and use AVX-512 (GCC builds only), AVX2 or
+  # scalar by the CPU; a clang build reports no AVX-512 lane on any CPU.
   expect_identical(isTRUE(attr(previous, "neon")), .star_lean_aarch64())
   if (.star_lean_aarch64()) {
     expect_false(isTRUE(attr(previous, "avx2")) || isTRUE(attr(previous, "avx512")))
