@@ -92,9 +92,9 @@ context("One note per constructor call for treatment-coded terms without their l
   )
 }
 
-.refzero_coded <- function(formula) {
+.refzero_with_coding <- function(formula, coding = "R") {
 
-  attr(formula, "coding") <- "R"
+  attr(formula, "coding") <- coding
   formula
 }
 
@@ -107,16 +107,6 @@ context("One note per constructor call for treatment-coded terms without their l
   mods = paste0(
     "In 'mods', 'g:x' codes 'g' by treatment contrasts and the formula has no ",
     "term 'x', so the 'x' coefficient of the reference level 'a' is fixed at ",
-    "zero. Add 'x' to 'mods', give 'g:x' an independent prior in 'prior_mods' ",
-    "(prior_factor(..., contrast = \"independent\")), or use R's coding via ",
-    "attr(mods, \"coding\") <- \"R\", so that no coefficient of the reference ",
-    "level is fixed at zero."
-  ),
-  # with a 'random' formula, which RoBMA combines with 'mods' into a location
-  # formula without the "coding" attribute
-  mods_random = paste0(
-    "In 'mods', 'g:x' codes 'g' by treatment contrasts and the formula has no ",
-    "term 'x', so the 'x' coefficient of the reference level 'a' is fixed at ",
     "zero. Add 'x' to 'mods' or give 'g:x' an independent prior in ",
     "'prior_mods' (prior_factor(..., contrast = \"independent\")), so that no ",
     "coefficient of the reference level is fixed at zero."
@@ -124,18 +114,16 @@ context("One note per constructor call for treatment-coded terms without their l
   scale = paste0(
     "In 'scale', 'g:x' codes 'g' by treatment contrasts and the formula has no ",
     "term 'x', so the 'x' coefficient of the reference level 'a' is fixed at ",
-    "zero. Add 'x' to 'scale', give 'g:x' an independent prior in ",
-    "'prior_scale' (prior_factor(..., contrast = \"independent\")), or use R's ",
-    "coding via attr(scale, \"coding\") <- \"R\", so that no coefficient of the ",
-    "reference level is fixed at zero."
+    "zero. Add 'x' to 'scale' or give 'g:x' an independent prior in ",
+    "'prior_scale' (prior_factor(..., contrast = \"independent\")), so that no ",
+    "coefficient of the reference level is fixed at zero."
   ),
   scale_component = paste0(
     "In the 'id' formula of 'scale', 'g:x' codes 'g' by treatment contrasts and ",
     "the formula has no term 'x', so the 'x' coefficient of the reference level ",
-    "'a' is fixed at zero. Add 'x' to the 'id' formula of 'scale', give 'g:x' ",
+    "'a' is fixed at zero. Add 'x' to the 'id' formula of 'scale' or give 'g:x' ",
     "an independent prior in 'prior_scale' for 'id' (prior_factor(..., contrast ",
-    "= \"independent\")), or use R's coding via attr(scale[[\"id\"]], ",
-    "\"coding\") <- \"R\", so that no coefficient of the reference level is ",
+    "= \"independent\")), so that no coefficient of the reference level is ",
     "fixed at zero."
   ),
   random = paste0(
@@ -178,15 +166,11 @@ test_that("each constructor gives one note for a fixed-effect term and its remed
   for (constructor in names(.refzero_families)) {
     info   <- constructor
     mv     <- .refzero_families[[constructor]] == "mv"
-    # the multivariate constructors are checked with a random intercept; the
-    # coding attribute of 'mods' then has no effect
+    # the multivariate constructors are checked with a random intercept
     random <- if (mv) list(random = ~ 1 | id)
 
     note <- do.call(.refzero_build, c(list(constructor, mods = ~ g + g:x), random))
-    .expect_refzero_note(
-      note, .refzero_cases("mu"),
-      if (mv) .refzero_text[["mods_random"]] else .refzero_text[["mods"]], info
-    )
+    .expect_refzero_note(note, .refzero_cases("mu"), .refzero_text[["mods"]], info)
 
     added <- do.call(.refzero_build, c(list(constructor, mods = ~ g + x + g:x), random))
     expect_length(added[["notes"]], 0L)
@@ -198,23 +182,12 @@ test_that("each constructor gives one note for a fixed-effect term and its remed
     expect_length(independent[["notes"]], 0L)
     expect_identical(.refzero_columns(independent[["value"]])[["fixed"]], .refzero_fixed_columns[["level"]], info = info)
 
-    if (!mv) {
-      coded <- .refzero_build(constructor, mods = .refzero_coded(~ g + g:x))
-      expect_length(coded[["notes"]], 0L)
-      expect_identical(.refzero_columns(coded[["value"]])[["fixed"]], .refzero_fixed_columns[["level"]], info = info)
-    }
-
     none <- do.call(.refzero_build, c(list(constructor, mods = ~ g * x), random))
     expect_length(none[["notes"]], 0L)
   }
 
-  # without a 'random' formula, the multivariate constructors keep the coding
-  # attribute of 'mods'
   note <- .refzero_build("brma.mv", mods = ~ g + g:x)
   .expect_refzero_note(note, .refzero_cases("mu"), .refzero_text[["mods"]], "brma.mv without random")
-  coded <- .refzero_build("brma.mv", mods = .refzero_coded(~ g + g:x))
-  expect_length(coded[["notes"]], 0L)
-  expect_identical(.refzero_columns(coded[["value"]])[["fixed"]], .refzero_fixed_columns[["level"]])
 })
 
 
@@ -249,7 +222,7 @@ test_that("each constructor gives one note for a scale formula, also next to a m
     both <- do.call(.refzero_build, c(list(constructor, mods = ~ g + g:x, scale = scale(~ g + g:x)), extra))
     .expect_refzero_note(
       both, rbind(.refzero_cases("mu"), .refzero_cases(parameter)),
-      c(if (mv) .refzero_text[["mods_random"]] else .refzero_text[["mods"]], text), info
+      c(.refzero_text[["mods"]], text), info
     )
 
     added <- do.call(.refzero_build, c(list(constructor, mods = ~ x, scale = scale(~ g + x + g:x)), extra))
@@ -261,10 +234,6 @@ test_that("each constructor gives one note for a scale formula, also next to a m
     ), extra))
     expect_length(independent[["notes"]], 0L)
     expect_identical(.refzero_columns(independent[["value"]], parameter)[["fixed"]], .refzero_fixed_columns[["level"]], info = info)
-
-    coded <- do.call(.refzero_build, c(list(constructor, mods = ~ x, scale = scale(.refzero_coded(~ g + g:x))), extra))
-    expect_length(coded[["notes"]], 0L)
-    expect_identical(.refzero_columns(coded[["value"]], parameter)[["fixed"]], .refzero_fixed_columns[["level"]], info = info)
   }
 })
 
@@ -300,7 +269,7 @@ test_that("each multivariate constructor gives one note for random-effect and mi
     mixed <- .refzero_build(constructor, mods = ~ g + g:x, random = ~ us(1 + g:x | id))
     .expect_refzero_note(
       mixed, rbind(.refzero_cases("mu"), .refzero_cases("mu", block = "id")),
-      c(.refzero_text[["mods_random"]], .refzero_text[["random"]]), info
+      c(.refzero_text[["mods"]], .refzero_text[["random"]]), info
     )
     fixed_remedies <- list(
       list(mods = ~ g + x + g:x),
@@ -316,7 +285,7 @@ test_that("each multivariate constructor gives one note for random-effect and mi
     }
     for (random_remedy in random_remedies) {
       left <- do.call(.refzero_build, c(list(constructor, mods = ~ g + g:x), random_remedy))
-      .expect_refzero_note(left, .refzero_cases("mu"), .refzero_text[["mods_random"]], info)
+      .expect_refzero_note(left, .refzero_cases("mu"), .refzero_text[["mods"]], info)
     }
     both <- do.call(.refzero_build, c(list(constructor), fixed_remedies[[2L]], random_remedies[[2L]]))
     expect_length(both[["notes"]], 0L)
@@ -342,16 +311,12 @@ test_that("an intercept omitted next to a treatment-coded factor is named with i
   .expect_refzero_note(note, intercept(), paste0(
     "In 'mods', 'g' is coded by treatment contrasts and the formula has no ",
     "intercept, so the reference level 'a' is fixed at zero. Add the intercept ",
-    "to 'mods', give 'g' an independent prior in 'prior_mods' ",
-    "(prior_factor(..., contrast = \"independent\")), or use R's coding via ",
-    "attr(mods, \"coding\") <- \"R\", so that no coefficient of the reference ",
-    "level is fixed at zero."
+    "to 'mods' or give 'g' an independent prior in 'prior_mods' ",
+    "(prior_factor(..., contrast = \"independent\")), so that no coefficient of ",
+    "the reference level is fixed at zero."
   ), "fixed")
   expect_length(.refzero_build("brma", mods = ~ 1 + g)[["notes"]], 0L)
   expect_length(.refzero_build("brma", mods = ~ 0 + g, prior_mods = list(g = .refzero_independent()))[["notes"]], 0L)
-  coded <- .refzero_build("brma", mods = .refzero_coded(~ 0 + g))
-  expect_length(coded[["notes"]], 0L)
-  expect_identical(.refzero_columns(coded[["value"]])[["fixed"]], c("(Intercept)", "ga", "gb", "gc"))
 
   note <- .refzero_build("brma.mv", mods = ~ x, random = ~ us(0 + g | id))
   .expect_refzero_note(note, intercept("id"), paste0(
@@ -384,16 +349,107 @@ test_that("several cases of one formula share a paragraph and its remedies", {
     "term 'x', so the 'x' coefficient of the reference level 'a' is fixed at ",
     "zero; 'g:h' codes 'g' by treatment contrasts and the formula has no term ",
     "'h', so the 'h' coefficients of the reference level 'a' are fixed at zero. ",
-    "Add 'x' and 'h' to 'mods', give 'g:x' and 'g:h' independent priors in ",
-    "'prior_mods' (prior_factor(..., contrast = \"independent\")), or use R's ",
-    "coding via attr(mods, \"coding\") <- \"R\", so that no coefficient of the ",
-    "reference level is fixed at zero."
+    "Add 'x' and 'h' to 'mods' or give 'g:x' and 'g:h' independent priors in ",
+    "'prior_mods' (prior_factor(..., contrast = \"independent\")), so that no ",
+    "coefficient of the reference level is fixed at zero."
   ), "two cases")
   expect_length(.refzero_build("brma", mods = ~ g + x + h + g:x + g:h)[["notes"]], 0L)
   expect_length(.refzero_build("brma", mods = ~ g + g:x + g:h, prior_mods = list(
     "g:x" = .refzero_independent(), "g:h" = .refzero_independent()
   ))[["notes"]], 0L)
-  expect_length(.refzero_build("brma", mods = .refzero_coded(~ g + g:x + g:h))[["notes"]], 0L)
+})
+
+
+test_that("a formula argument whose coding attribute is not \"declared\" is refused in every constructor family", {
+
+  coded   <- .refzero_with_coding
+  refusal <- function(constructor, ...) {
+    tryCatch(.refzero_build(constructor, ...), RoBMA_formula_coding = identity)
+  }
+  expect_refusal <- function(condition, argument, info) {
+    expect_identical(
+      class(condition), c("RoBMA_formula_coding", "RoBMA_data_error", "error", "condition"),
+      info = info
+    )
+    expect_identical(condition[["argument"]], argument, info = info)
+  }
+  fixed_remedy <- function(prior_argument) {
+    paste0(
+      "For one coefficient per level of a factor, give its term an independent ",
+      "prior in '", prior_argument, "' (prior_factor(..., contrast = ",
+      "\"independent\")) or set 'set_contrast_factor_predictors' to \"independent\"."
+    )
+  }
+  message_of <- function(argument, value, remedy) {
+    paste0(
+      "The '", argument, "' formula has the attribute \"coding\" = ", value,
+      ", which RoBMA does not support: RoBMA codes factors by the contrasts of ",
+      "their priors (declared coding). Remove the attribute. ", remedy
+    )
+  }
+  random_remedy <- paste0(
+    "For one random coefficient per level of a factor in a block, use ",
+    "prior_heterogeneity = prior_random(<block> = random_block(contrasts = ",
+    "c(<factor> = \"independent\")))."
+  )
+
+  for (constructor in names(.refzero_families)) {
+    info  <- constructor
+    mv    <- .refzero_families[[constructor]] == "mv"
+    extra <- if (mv) {
+      list(random = ~ 1 | id)
+    } else if (constructor %in% c("BMA", "RoBMA", "BMA.glmm")) {
+      list(prior_heterogeneity_null = NULL)
+    }
+
+    mods <- do.call(refusal, c(list(constructor, mods = coded(~ g + g:x)), extra))
+    expect_refusal(mods, "mods", info)
+    expect_identical(conditionMessage(mods), message_of("mods", "\"R\"", fixed_remedy("prior_mods")), info = info)
+
+    if (mv) {
+      scale <- refusal(constructor, mods = ~ x, random = ~ 1 | id, scale = list(id = coded(~ g + g:x)))
+      expect_refusal(scale, "scale$id", info)
+      expect_identical(conditionMessage(scale), message_of("scale$id", "\"R\"", fixed_remedy("prior_scale")), info = info)
+      expect_refusal(refusal(constructor, mods = ~ x, random = coded(~ us(1 + g:x | id))), "random", info)
+      random <- refusal(constructor, mods = ~ x, random = list(id = coded(~ us(1 + g:x | id))))
+      expect_refusal(random, "random$id", info)
+      expect_identical(conditionMessage(random), message_of("random$id", "\"R\"", random_remedy), info = info)
+    } else {
+      expect_refusal(do.call(refusal, c(list(constructor, mods = ~ x, scale = coded(~ g + g:x)), extra)), "scale", info)
+    }
+
+    # the attribute "declared" changes nothing
+    declared <- do.call(.refzero_build, c(list(constructor, mods = coded(~ g + g:x, "declared")), extra))
+    .expect_refzero_note(declared, .refzero_cases("mu"), .refzero_text[["mods"]], info)
+    expect_identical(.refzero_columns(declared[["value"]])[["fixed"]], c("(Intercept)", "gb", "gc", "gb:x", "gc:x"), info = info)
+  }
+
+  # the other forms of the formula arguments
+  dat <- .refzero_data()
+  yi  <- tryCatch(brma(
+    yi = coded(yi ~ g + g:x), sei = sei, data = dat, measure = "GEN",
+    prior_unit_information_sd = 1, only_priors = TRUE
+  ), RoBMA_formula_coding = identity)
+  expect_refusal(yi, "yi", "yi formula")
+  expect_refusal(refusal("brma.mv", mods = ~ x, random = list(coded(~ us(1 + g:x | id)))), "random[[1]]", "unnamed list")
+  expect_refusal(refusal(
+    "brma.mv", mods = ~ x, random = structure(list(id = ~ us(1 + g:x | id)), coding = "R")
+  ), "random", "attribute of the list")
+  expect_refusal(refusal(
+    "brma.mv", mods = ~ x, random = BayesTools::random_effects_formula(coded(~ us(1 + g:x | id)))
+  ), "random", "random_effects_formula() object")
+  invalid <- refusal("brma", mods = coded(~ g + g:x, TRUE))
+  expect_refusal(invalid, "mods", "logical attribute")
+  expect_identical(conditionMessage(invalid), message_of("mods", "TRUE", fixed_remedy("prior_mods")))
+
+  declared <- .refzero_build(
+    "brma.mv", mods = ~ x, random = list(id = coded(~ us(1 + g:x | id), "declared")),
+    scale = list(id = coded(~ g + g:x, "declared"))
+  )
+  .expect_refzero_note(
+    declared, rbind(.refzero_cases("log_tau_id"), .refzero_cases("mu", block = "id")),
+    c(.refzero_text[["scale_component"]], .refzero_text[["random"]]), "declared random and scale"
+  )
 })
 
 

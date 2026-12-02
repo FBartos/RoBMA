@@ -130,25 +130,12 @@
 
   argument <- .formula_reference_zero_argument(cases[["parameter"]][[1L]], data)
   terms    <- unique(cases[["term"]])
-  remedies <- c(
-    paste0("add ", omitted, " to ", argument[["formula"]]),
-    paste0(
-      "give ", paste0("'", terms, "'", collapse = " and "),
-      if (length(terms) > 1L) " independent priors" else " an independent prior",
-      " in ", argument[["prior"]], " (prior_factor(..., contrast = \"independent\"))"
-    ),
-    if (argument[["coding"]]) {
-      paste0("use R's coding via attr(", argument[["object"]], ", \"coding\") <- \"R\"")
-    }
+  remedies <- paste0(
+    "add ", omitted, " to ", argument[["formula"]], " or give ",
+    paste0("'", terms, "'", collapse = " and "),
+    if (length(terms) > 1L) " independent priors" else " an independent prior",
+    " in ", argument[["prior"]], " (prior_factor(..., contrast = \"independent\"))"
   )
-  remedies <- if (length(remedies) == 2L) {
-    paste0(remedies, collapse = " or ")
-  } else {
-    paste0(
-      paste0(remedies[-length(remedies)], collapse = ", "), ", or ",
-      remedies[[length(remedies)]]
-    )
-  }
 
   paste0(
     "In ", argument[["formula"]], ", ", paste0(sentences, collapse = "; "), ". ",
@@ -186,18 +173,14 @@
 }
 
 
-# The RoBMA arguments of a fixed-effect formula parameter: the formula, its
-# prior argument, the object that carries a "coding" attribute, and whether
-# RoBMA honours that attribute. 'mods' keeps it unless a 'random' formula is
-# combined with it into the location formula, which is rebuilt without it.
+# The RoBMA arguments of a fixed-effect formula parameter: the formula and its
+# prior argument.
 .formula_reference_zero_argument <- function(parameter, data) {
 
   if (identical(parameter, "mu")) {
     return(list(
       formula = "'mods'",
-      prior   = "'prior_mods'",
-      object  = "mods",
-      coding  = !.is_data_random(data)
+      prior   = "'prior_mods'"
     ))
   }
 
@@ -217,16 +200,12 @@
   if (identical(parameter, "log_tau")) {
     return(list(
       formula = "'scale'",
-      prior   = "'prior_scale'",
-      object  = "scale",
-      coding  = TRUE
+      prior   = "'prior_scale'"
     ))
   }
 
   list(
     formula = paste0("the '", component, "' formula of 'scale'"),
-    prior   = paste0("'prior_scale' for '", component, "'"),
-    object  = paste0("scale[[\"", component, "\"]]"),
-    coding  = TRUE
+    prior   = paste0("'prior_scale' for '", component, "'")
   )
 }

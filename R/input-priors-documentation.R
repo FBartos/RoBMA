@@ -134,7 +134,11 @@
 #' of class `RoBMA_formula_reference_zero` (also of class
 #' `BayesTools_formula_reference_zero`) that names the cases (field `cases`)
 #' and the remedies available in that call; suppress it with
-#' `suppressMessages(classes = "RoBMA_formula_reference_zero")`.
+#' `suppressMessages(classes = "RoBMA_formula_reference_zero")`. RoBMA codes
+#' factors only by these contrasts (BayesTools' declared coding): a `yi`,
+#' `mods`, `scale`, or `random` formula whose attribute `"coding"` is other
+#' than `"declared"` is refused with an error of class `RoBMA_formula_coding`
+#' (also `RoBMA_data_error`).
 #' @param prior_informed_field character. The field of the informed prior distributions.
 #' Omit to use the standard default prior specification; explicit `NULL` is invalid.
 #' @param prior_informed_subfield character. The subfield of the informed prior distributions.

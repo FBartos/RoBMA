@@ -268,7 +268,11 @@ blocks fix such a reference-level coefficient at zero signals one message
 of class \code{RoBMA_formula_reference_zero} (also of class
 \code{BayesTools_formula_reference_zero}) that names the cases (field \code{cases})
 and the remedies available in that call; suppress it with
-\code{suppressMessages(classes = "RoBMA_formula_reference_zero")}.}
+\code{suppressMessages(classes = "RoBMA_formula_reference_zero")}. RoBMA codes
+factors only by these contrasts (BayesTools' declared coding): a \code{yi},
+\code{mods}, \code{scale}, or \code{random} formula whose attribute \code{"coding"} is other
+than \code{"declared"} is refused with an error of class \code{RoBMA_formula_coding}
+(also \code{RoBMA_data_error}).}
 
 \item{prior_unit_information_sd}{numeric. The unit information standard deviation (\eqn{\sigma_{unit}}).
 Cannot be used together with \code{prior_informed_field}.}
