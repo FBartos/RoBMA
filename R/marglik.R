@@ -267,6 +267,9 @@ add_marglik.brma <- function(object, parallel = NULL, cores = NULL,
   data <- object[["data"]]
   data[["outcome"]][["slab"]] <- NULL
   attr(data, "slab") <- NULL
+  # the note collection of a construction, which the data carry while the
+  # constructor computes the marginal likelihood (.open_formula_reference_zero_note())
+  attr(data, "formula_reference_zero_collection") <- NULL
 
   return(list(
     version = .MARGLIK_IDENTITY_VERSION,

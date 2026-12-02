@@ -724,8 +724,11 @@ test_that("a construction collects only its own cases, whatever runs inside it",
   expect_length(handled[["notes"]], 1L)
   expect_identical(handled[["notes"]][[1L]][["cases"]], .refzero_cases("log_tau"))
 
-  # the built object carries no collection
-  expect_null(attr(nested[["value"]][["data"]], "formula_reference_zero_collection", exact = TRUE))
+  # the built object carries no collection, and an open collection does not
+  # change the identity of a marginal likelihood stored during the construction
+  object <- nested[["value"]]
+  expect_null(attr(object[["data"]], "formula_reference_zero_collection", exact = TRUE))
+  expect_identical(.marglik_identity(.open_formula_reference_zero_note(object)), .marglik_identity(object))
 })
 
 

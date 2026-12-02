@@ -18,7 +18,9 @@
 # being part of the construction (a lazily evaluated prior argument, a calling
 # handler) cannot add to it: another constructor collects its own cases and
 # gives its own note, and the recompilation of an existing object, whose data
-# carries no open collection, is quiet.
+# carries no open collection, is quiet. The collection is not part of the
+# model: the identity of a stored marginal likelihood (.marglik_identity()),
+# which the constructor may compute, excludes it.
 #
 # ============================================================================ #
 
