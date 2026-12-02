@@ -1190,8 +1190,10 @@ int star_lean_project(const std::vector<double> &covariance, int dimension,
   if (active_contexts == 0) {
     // The original path's zero-mass, unavailable result.
     if (write != nullptr) {
-      cache->bytes += pending.bytes;
+      // Charge the entry once it is stored: a failed insertion charges nothing.
+      const std::size_t bytes = pending.bytes;
       cache->entries.push_back(std::move(pending));
+      cache->bytes += bytes;
       ++cache->stores;
     }
     *out = std::move(result);
