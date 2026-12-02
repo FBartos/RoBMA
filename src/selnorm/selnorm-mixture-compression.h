@@ -214,24 +214,27 @@ namespace moments_neon {
 }
 #endif
 
-// linear_run of the given lane (selnorm_tail::star_lane()).
+// linear_run of the given lane (selnorm_tail::star_lane()); `executed` as
+// there.
 inline bool linear_run(int lane, double const *mean, double const *coefficient, std::size_t begin,
-    std::size_t end, double inverse_largest, double inverse_sd, double center, double *lanes)
+    std::size_t end, double inverse_largest, double inverse_sd, double center, double *lanes,
+    unsigned *executed)
 {
 #if SELNORM_STAR_HAS_AVX512
   if (lane == 2) return moments_avx512::linear_run(mean, coefficient, begin, end, inverse_largest, inverse_sd,
-    center, lanes);
+    center, lanes, executed);
 #endif
 #if SELNORM_STAR_HAS_X86
   if (lane == 1) return moments_avx2::linear_run(mean, coefficient, begin, end, inverse_largest, inverse_sd,
-    center, lanes);
+    center, lanes, executed);
 #elif SELNORM_STAR_HAS_NEON
   if (lane == 3) return moments_neon::linear_run(mean, coefficient, begin, end, inverse_largest, inverse_sd,
-    center, lanes);
+    center, lanes, executed);
 #else
   (void) lane;
 #endif
-  return moments_scalar::linear_run(mean, coefficient, begin, end, inverse_largest, inverse_sd, center, lanes);
+  return moments_scalar::linear_run(mean, coefficient, begin, end, inverse_largest, inverse_sd, center, lanes,
+    executed);
 }
 }
 
@@ -624,7 +627,9 @@ inline bool selnorm_compress_gaussian_mixture(
 // error also covers the path's double evaluation (LinearCharges). *scale
 // receives the largest coefficient; plan.log_scale is its logarithm. False
 // leaves *out untouched; the caller then uses the original planner. `lane` is
-// the star call's lane for the moment runs (selnorm_tail::star_lane()).
+// the star call's lane for the moment runs (selnorm_tail::star_lane());
+// `executed`, when given, receives the bit 1 << lane of each lane whose
+// moment-run body ran (for the tests).
 // Buffers of the linear planner reused across the rows of one evaluation.
 struct SelNormLinearPlanScratch {
   std::vector<selnorm_mixture_compression_detail::Bin<double>> bins;
@@ -638,7 +643,8 @@ inline bool selnorm_compress_gaussian_mixture_linear(
     double const *mean, double const *coefficient, std::size_t count,
     double sd, long double maximum_absolute_error, long double coefficient_error,
     long double underflow_bound, long double polynomial_point, long double exact_point, int lane,
-    SelNormMixtureCompression *out, double *scale, SelNormLinearPlanScratch &reuse)
+    SelNormMixtureCompression *out, double *scale, SelNormLinearPlanScratch &reuse,
+    unsigned *executed = nullptr)
 {
   using namespace selnorm_mixture_compression_detail;
   if (out == nullptr || scale == nullptr || mean == nullptr || coefficient == nullptr ||
@@ -781,7 +787,7 @@ inline bool selnorm_compress_gaussian_mixture_linear(
         run_lanes;
       if (!persistent) lanes_start(lanes, mean[i], mean[i]);
       const bool done = linear_run(lane, mean, coefficient, i, j, inverse_largest, inverse_sd, bin.center,
-        lanes);
+        lanes, executed);
       if (!done) return false;
       bin.count += j - i;
       if (!persistent) {

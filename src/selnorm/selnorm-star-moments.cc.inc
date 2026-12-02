@@ -23,10 +23,13 @@ SELNORM_STAR_TARGET SELNORM_TAIL_INLINE Lane::Mask run_normal_or_zero(Lane::Valu
 // product with inverse_sd), powers and terms through the eighth, with the
 // planner's range checks, added to the bin's lanes (lane_block doubles: the
 // nine moments, the four odd absolute moments, the minimum and the maximum,
-// eight lanes each); false on a failed check.
+// eight lanes each); false on a failed check. `executed`, when given, receives
+// the bit of this lane (1 << Lane::id), for the tests.
 SELNORM_STAR_TARGET inline bool linear_run(double const *mean, double const *coefficient, std::size_t begin,
-    std::size_t end, double inverse_largest, double inverse_sd, double center_value, double *lanes)
+    std::size_t end, double inverse_largest, double inverse_sd, double center_value, double *lanes,
+    unsigned *executed)
 {
+  if (executed != nullptr) *executed |= 1u << Lane::id;
   constexpr int packs = 8 / Lane::width;
   const Lane::Value zero = Lane::zero(), center = Lane::splat(center_value);
   const Lane::Value infinity = Lane::splat(std::numeric_limits<double>::infinity());

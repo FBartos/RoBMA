@@ -501,6 +501,14 @@ int cpp_selnorm_star_grid_group(int lane, const double *z, const double *weight,
   double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
   unsigned *executed, double *scores);
 
+// The star path's coefficient emission (emit in selnorm-star-kernel.cc.inc,
+// with the double path's underflow limit) and its Gaussian ordinates
+// (star_lean_ordinates) in a given lane, for the tests; `executed` as above.
+std::size_t cpp_selnorm_star_emit(int lane, const double *scale, const double *product, const double *factor,
+  std::size_t count, double *target, unsigned *executed);
+void cpp_selnorm_star_ordinates(int lane, const double *z, std::size_t count, double scale, double center,
+  double sd, double *t, double *ordinate, unsigned *executed);
+
 // Whether this build fuses the star path's child-location expression (the
 // original path's, see star_lean_location_fused), for the tests.
 bool star_lean_location_fused_probe();

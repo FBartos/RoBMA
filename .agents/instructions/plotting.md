@@ -367,10 +367,12 @@ subnormal tail above the smallest normal, while the rational tail, beyond its
 range, gives zero and the normalizer fails its check (the double path's weight
 range excludes the floor). The lane tests pin both, the floor included,
 compare each vector lane the build has with the scalar lane and assert which
-lane's kernel body ran. The test and timing cap `RoBMA_selnorm_star_lanes` (0
-automatic, 1 no AVX-512, 2 scalar; in clang x86-64 builds 0 and 1 select AVX2,
-on AArch64 NEON) limits the star lanes only: a star call reads `star_lane()`
-once and passes that lane to every star
+lane's body ran in each star kernel (normalizer batches, grid groups,
+coefficient emission, planner moment runs, Gaussian ordinates), so an
+accidental scalar dispatch fails. The test and timing cap
+`RoBMA_selnorm_star_lanes` (0 automatic, 1 no AVX-512, 2 scalar; in clang
+x86-64 builds 0 and 1 select AVX2, on AArch64 NEON) limits the star lanes
+only: a star call reads `star_lane()` once and passes that lane to every star
 kernel it reaches (normalizer batches, emission, planner runs, grid groups,
 Gaussian ordinates), so one build reproduces each lane of the double path,
 while every other kernel (the older tail helpers of the likelihood, of the

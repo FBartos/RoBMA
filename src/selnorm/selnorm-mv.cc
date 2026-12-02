@@ -8605,6 +8605,18 @@ int cpp_selnorm_star_grid_group(int lane, const double *z, const double *weight,
     scores, executed);
 }
 
+std::size_t cpp_selnorm_star_emit(int lane, const double *scale, const double *product, const double *factor,
+  std::size_t count, double *target, unsigned *executed)
+{
+  return star_lean_emit(lane, scale, product, factor, count, target, executed);
+}
+
+void cpp_selnorm_star_ordinates(int lane, const double *z, std::size_t count, double scale, double center,
+  double sd, double *t, double *ordinate, unsigned *executed)
+{
+  star_lean_ordinates(lane, z, count, scale, center, sd, t, ordinate, executed);
+}
+
 
 bool cpp_selnorm_context_star_projection(
   const double *means, int contexts, const double *covariance_lower, int dimension,

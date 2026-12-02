@@ -678,22 +678,30 @@ inline bool star_avx2_supported_by(const StarCpuFeatures &cpu)
 // __builtin_cpu_init() makes the detection independent of constructor order
 // (GCC's libgcc and clang's compiler-rt both fill the CPU model in one); both
 // compilers accept these feature names.
-inline StarCpuFeatures star_cpu_features()
+inline StarCpuFeatures star_detect_cpu_features()
 {
   __builtin_cpu_init();
   return {__builtin_cpu_supports("avx512f") != 0, __builtin_cpu_supports("avx512dq") != 0,
     __builtin_cpu_supports("avx512vl") != 0, __builtin_cpu_supports("avx2") != 0,
     __builtin_cpu_supports("fma") != 0};
 }
+
+// The CPU's features, detected once into one immutable record (a function-local
+// static, initialised thread-safely on first use) that every star predicate
+// reads.
+inline const StarCpuFeatures &star_cpu_features()
+{
+  static const StarCpuFeatures features = star_detect_cpu_features();
+  return features;
+}
 #endif
 
-// Whether the CPU and the operating system support each star lane (ignoring
-// the cap), and whether the lane is in use.
+// Whether the CPU, the operating system and the build support each star lane
+// (ignoring the cap).
 inline bool star_avx512_supported()
 {
 #if SELNORM_STAR_HAS_AVX512
-  static const bool supported = star_avx512_supported_by(star_cpu_features());
-  return supported;
+  return star_avx512_supported_by(star_cpu_features());
 #else
   return false;
 #endif
@@ -702,21 +710,10 @@ inline bool star_avx512_supported()
 inline bool star_avx2_supported()
 {
 #if SELNORM_STAR_HAS_X86
-  static const bool supported = star_avx2_supported_by(star_cpu_features());
-  return supported;
+  return star_avx2_supported_by(star_cpu_features());
 #else
   return false;
 #endif
-}
-
-inline bool star_avx512_available()
-{
-  return star_avx512_supported() && star_lane_cap().load(std::memory_order_relaxed) == 0;
-}
-
-inline bool star_avx2_available()
-{
-  return star_avx2_supported() && star_lane_cap().load(std::memory_order_relaxed) <= 1;
 }
 
 // The NEON lane exists in every AArch64 build by GCC or clang whose target has
@@ -727,15 +724,15 @@ inline bool star_neon_supported()
   return SELNORM_STAR_HAS_NEON != 0;
 }
 
-inline bool star_neon_available()
-{
-  return star_neon_supported() && star_lane_cap().load(std::memory_order_relaxed) <= 1;
-}
-
-// The star lane in use: 3 NEON, 2 AVX-512, 1 AVX2, 0 scalar.
+// The star lane in use: 3 NEON, 2 AVX-512, 1 AVX2, 0 scalar, from one read of
+// the cap, so a cap changed by another thread meanwhile gives one coherent lane.
 inline int star_lane()
 {
-  return star_neon_available() ? 3 : star_avx512_available() ? 2 : star_avx2_available() ? 1 : 0;
+  const int cap = star_lane_cap().load(std::memory_order_relaxed);
+  if (star_neon_supported()) return cap <= 1 ? 3 : 0;
+  if (cap == 0 && star_avx512_supported()) return 2;
+  if (cap <= 1 && star_avx2_supported()) return 1;
+  return 0;
 }
 
 // Whether the older tail helpers (upper_tail_affine below, and with it the

@@ -110,9 +110,11 @@ SELNORM_STAR_TARGET int grid_group(const double *z, const double *weight, int fi
 // outside that range enter the ordinate as zeros, so the scalar lane's
 // integer conversions stay in range. A short last pack reads and writes only
 // its own points, so a value never depends on the batch around it.
+// `executed` as in grid_group.
 SELNORM_STAR_TARGET void ordinates(const double *z, std::size_t count, double scale, double center, double sd,
-    double *t, double *ordinate)
+    double *t, double *ordinate, unsigned *executed)
 {
+  if (executed != nullptr) *executed |= 1u << Lane::id;
   const Lane::Value zero = Lane::zero(), cut = Lane::splat(selnorm_tail::tail_cut);
   const Lane::Value slope = Lane::splat(scale), shift = Lane::splat(-center), divisor = Lane::splat(sd);
   for (std::size_t s = 0; s < count; s += Lane::width) {
@@ -126,10 +128,12 @@ SELNORM_STAR_TARGET void ordinates(const double *z, std::size_t count, double sc
 }
 
 // Coefficients target[i] = scale[i] * (product[i] / factor[i]); those below
-// `underflow` (or not a number) become zero and are counted.
+// `underflow` (or not a number) become zero and are counted. `executed` as in
+// grid_group.
 SELNORM_STAR_TARGET std::size_t emit(const double *scale, const double *product, const double *factor,
-    std::size_t count, double underflow, double *target)
+    std::size_t count, double underflow, double *target, unsigned *executed)
 {
+  if (executed != nullptr) *executed |= 1u << Lane::id;
   const Lane::Value limit = Lane::splat(underflow), zero = Lane::zero();
   std::size_t small = 0;
   for (std::size_t s = 0; s < count; s += Lane::width) {

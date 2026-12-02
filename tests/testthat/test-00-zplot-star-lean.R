@@ -7,8 +7,10 @@
 # attribute reports each row's evaluator (1 linear plan, 2 original row
 # evaluator, 0 none), RoBMA_selnorm_star_lanes caps the star kernels' lanes,
 # RoBMA_selnorm_star_requirements evaluates their CPU requirements,
-# RoBMA_selnorm_star_grid and RoBMA_selnorm_star_normalizers run the grid and
-# step-normalizer kernels in a chosen lane, and RoBMA_selnorm_star_node_cache
+# RoBMA_selnorm_star_grid, RoBMA_selnorm_star_normalizers, RoBMA_selnorm_star_emit
+# and RoBMA_selnorm_star_ordinates run the grid, step-normalizer, emission and
+# ordinate kernels in a chosen lane (RoBMA_selnorm_linear_plan the planner under
+# the cap), each reporting the lane whose body ran, RoBMA_selnorm_star_node_cache
 # makes and reads a node cache (attr(nodes, "node_cache")) as the native
 # controller keeps one per draw.
 
@@ -564,8 +566,13 @@ test_that("the kernels' lanes give the same plans and components", {
     640665, 9618821, 9252980, 2567579, 2143139, 6057968, 2853920, 6194489)
   coefficient <- 0.1 + draws * 1e-7
   mean <- rep(0, length(coefficient))
+  # The plan under the current cap, after checking that its moment runs ran in
+  # the body of the cap's lane (`lanes`, set by the bodies that ran).
   plan <- function(allowance) {
-    .Call("RoBMA_selnorm_linear_plan", mean, coefficient, c(1, allowance, 4e-15, 2^-999), PACKAGE = "RoBMA")
+    result <- .Call("RoBMA_selnorm_linear_plan", mean, coefficient, c(1, allowance, 4e-15, 2^-999),
+      PACKAGE = "RoBMA")
+    expect_identical(attr(result, "lanes"), attr(.star_lean_lanes(), "lane"))
+    as.vector(result)
   }
   across <- function(allowance) {
     lapply(caps, function(cap) {
@@ -813,6 +820,65 @@ test_that("the shared grid kernel evaluates the same points in every lane", {
   expect_length(grid(cases$subnormal$z, weight, 0, 37, center, cases$subnormal$coefficient, 0L)$pending, 25L)
   expect_gt(length(grid(cases$negative$z, weight, 0, 37, center, cases$negative$coefficient, 0L)$pending), 0L)
   expect_length(grid(cases$positive$z, weight, 0, 37, center, cases$positive$coefficient, 0L)$pending, 0L)
+  .star_lean_skip_missing(supported)
+})
+
+
+test_that("coefficient emission and Gaussian ordinates run the requested lane's body", {
+
+  supported <- .star_lean_supported()
+  emit <- function(scale, product, factor, lane) {
+    .Call("RoBMA_selnorm_star_emit", as.double(scale), as.double(product), as.double(factor), as.integer(lane),
+      PACKAGE = "RoBMA")
+  }
+  # Thirteen coefficients leave a short last pack in every vector width; five
+  # fall below the double path's underflow limit (2^-1000: two products of
+  # order 2^-1009, 5e-305, an exact zero) or are not a number, and become
+  # counted zeros. The emitted value is the same two IEEE operations in R.
+  scale <- c(1, .5, 2^-990, 3, 1e-300, 1, .25, 7, 1, 2, NaN, 1, 2^-500)
+  product <- c(.3, .7, 2^-20, .1, 1e-5, 0, .9, .2, .4, .6, 1, .8, 2^-510)
+  factor <- c(.6, .7, .5, .3, .2, .1, .9, .4, .8, .5, .5, .3, .5)
+  expected <- scale * (product / factor)
+  kept <- !is.na(expected) & expected >= 2^-1000
+  expect_identical(sum(!kept), 5L)
+  for (lane in supported) {
+    out <- emit(scale, product, factor, lane)
+    expect_identical(out$lanes, lane)
+    expect_identical(out$target, ifelse(kept, expected, 0))
+    expect_identical(out$small, as.double(sum(!kept)))
+    for (split in c(1L, 5L, 9L)) {
+      expect_identical(emit(scale[1:split], product[1:split], factor[1:split], lane)$target, out$target[1:split])
+    }
+  }
+  # Ordinates exp(-t^2 / 2) at t = fma(z, 0.7, -0.8) / 0.45: across the
+  # ordinate's range, beyond its Cephes cut (|t| > 37.5193: the library
+  # exponential, a normal value at t = 37.6 and zeros farther out) and at
+  # t = 0. The scores are correctly rounded in the vector lanes and in the
+  # scalar lane where its std::fma is (see the grid test); every lane keeps the
+  # ordinate within 16 unit roundoffs, so two lanes differ by at most 32.
+  ordinates <- function(z, lane) {
+    .Call("RoBMA_selnorm_star_ordinates", as.double(z), c(.7, .8, .45), as.integer(lane), PACKAGE = "RoBMA")
+  }
+  z <- c(seq(-3, 9, length.out = 30L), 25, (37.6 * .45 + .8) / .7, 26, -24, 40, .8 / .7, 1e3)
+  scores <- vapply(z, function(x) .star_lean_exact_fma(x, .7, -.8), 0) / .45
+  runs <- lapply(supported, function(lane) ordinates(z, lane))
+  expect_identical(lapply(runs, `[[`, "lanes"), as.list(supported))
+  exact_fma <- identical(runs[[1L]]$t, scores)
+  expect_true(exact_fma || .Platform$OS.type == "windows")
+  inside <- abs(scores) <= 37.5193
+  expect_identical(which(!inside), c(32:35, 37L))
+  expect_gt(runs[[1L]]$ordinate[[32L]], 0)
+  expect_identical(runs[[1L]]$ordinate[c(33:35, 37L)], c(0, 0, 0, 0))
+  for (i in seq_along(supported)) {
+    run <- runs[[i]]
+    if (supported[i] > 0L || exact_fma) expect_identical(run$t, scores)
+    expect_lt(max(abs(run$ordinate / exp(-scores^2 / 2) - 1)[inside & abs(scores) < 4]), 1e-14)
+    expect_lt(max(abs(run$ordinate / runs[[1L]]$ordinate - 1)[inside]), 32 * 2^-53 * if (exact_fma) 1 else 2^10)
+    for (split in c(1L, 3L, 30L)) {
+      expect_identical(ordinates(z[1:split], supported[i])$ordinate, run$ordinate[1:split])
+    }
+  }
+  for (run in runs[-1L]) expect_identical(run, utils::modifyList(runs[[length(runs)]], list(lanes = run$lanes)))
   .star_lean_skip_missing(supported)
 })
 

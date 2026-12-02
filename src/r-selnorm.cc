@@ -158,11 +158,13 @@ extern "C" SEXP RoBMA_selnorm_star_requirements(SEXP features)
   ROBMA_NATIVE_END
 }
 
+static SEXP star_lanes_executed(unsigned executed);
+
 // The star path's linear mixture planner on given components, for the lane
-// tests: c(accepted, absolute error, groups) under the current lane cap.
-// `settings` holds sd, the allowance, the coefficients' relative error and the
-// underflow bound; the evaluation charges are the star path's gamma(24, u) and
-// gamma(26, u).
+// tests: c(accepted, absolute error, groups) under the current lane cap, with
+// the lanes whose moment-run body ran as attribute `lanes`. `settings` holds
+// sd, the allowance, the coefficients' relative error and the underflow bound;
+// the evaluation charges are the star path's gamma(24, u) and gamma(26, u).
 extern "C" SEXP RoBMA_selnorm_linear_plan(SEXP mean, SEXP coefficient, SEXP settings)
 {
   ROBMA_NATIVE_BEGIN(mean, coefficient, settings)
@@ -175,14 +177,17 @@ extern "C" SEXP RoBMA_selnorm_linear_plan(SEXP mean, SEXP coefficient, SEXP sett
   SelNormMixtureCompression plan;
   SelNormLinearPlanScratch scratch;
   double scale = 0;
+  unsigned executed = 0;
   const bool accepted = selnorm_compress_gaussian_mixture_linear(REAL(mean), REAL(coefficient),
     static_cast<std::size_t>(XLENGTH(mean)), setting[0], setting[1], setting[2], setting[3],
     selnorm_mixture_compression_detail::gamma(24, unit),
-    selnorm_mixture_compression_detail::gamma(26, unit), selnorm_tail::star_lane(), &plan, &scale, scratch);
+    selnorm_mixture_compression_detail::gamma(26, unit), selnorm_tail::star_lane(), &plan, &scale, scratch,
+    &executed);
   SEXP out = PROTECT(Rf_allocVector(REALSXP, 3));
   REAL(out)[0] = accepted ? 1.0 : 0.0;
   REAL(out)[1] = accepted ? static_cast<double>(plan.absolute_error) : NA_REAL;
   REAL(out)[2] = accepted ? static_cast<double>(plan.groups.size()) : NA_REAL;
+  Rf_setAttrib(out, Rf_install("lanes"), star_lanes_executed(executed));
   UNPROTECT(1);
   return out;
   ROBMA_NATIVE_END
@@ -303,6 +308,78 @@ extern "C" SEXP RoBMA_selnorm_star_grid(SEXP z, SEXP weight, SEXP settings, SEXP
   SET_STRING_ELT(names, 3, Rf_mkChar("scores"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(5);
+  return out;
+  ROBMA_NATIVE_END
+}
+
+// The star path's coefficient emission in a given lane, for the lane tests:
+// list(target, small, lanes) with target[i] = scale[i] * (product[i] /
+// factor[i]), zero where that is below the double path's underflow limit
+// (2^-1000) or not a number, `small` the number of those, and the lanes whose
+// kernel body ran. `lane` is 3 (NEON), 2 (AVX-512), 1 (AVX2) or 0 (scalar) and
+// must be supported by this CPU and build.
+extern "C" SEXP RoBMA_selnorm_star_emit(SEXP scale, SEXP product, SEXP factor, SEXP lane)
+{
+  ROBMA_NATIVE_BEGIN(scale, product, factor, lane)
+  if (TYPEOF(scale) != REALSXP || TYPEOF(product) != REALSXP || TYPEOF(factor) != REALSXP ||
+      XLENGTH(product) != XLENGTH(scale) || XLENGTH(factor) != XLENGTH(scale) ||
+      TYPEOF(lane) != INTSXP || XLENGTH(lane) != 1) {
+    Rf_error("Invalid star emission arguments.");
+  }
+  const int chosen = INTEGER(lane)[0];
+  if (!star_lane_supported(chosen)) {
+    Rf_error("This CPU does not support star lane %d.", chosen);
+  }
+  SEXP target = PROTECT(Rf_allocVector(REALSXP, XLENGTH(scale)));
+  unsigned executed = 0;
+  const std::size_t small = cpp_selnorm_star_emit(chosen, REAL(scale), REAL(product), REAL(factor),
+    static_cast<std::size_t>(XLENGTH(scale)), REAL(target), &executed);
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
+  SET_VECTOR_ELT(out, 0, target);
+  SET_VECTOR_ELT(out, 1, Rf_ScalarReal(static_cast<double>(small)));
+  SET_VECTOR_ELT(out, 2, star_lanes_executed(executed));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 3));
+  SET_STRING_ELT(names, 0, Rf_mkChar("target"));
+  SET_STRING_ELT(names, 1, Rf_mkChar("small"));
+  SET_STRING_ELT(names, 2, Rf_mkChar("lanes"));
+  Rf_setAttrib(out, R_NamesSymbol, names);
+  UNPROTECT(3);
+  return out;
+  ROBMA_NATIVE_END
+}
+
+// The star path's Gaussian ordinates in a given lane, for the lane tests:
+// list(t, ordinate, lanes) with t[i] = fma(z[i], scale, -center) / sd and
+// ordinate[i] = exp(-t[i]^2 / 2) (star_lean_ordinates), and the lanes whose
+// kernel body ran. `settings` holds scale, center and sd; `lane` as for
+// RoBMA_selnorm_star_emit.
+extern "C" SEXP RoBMA_selnorm_star_ordinates(SEXP z, SEXP settings, SEXP lane)
+{
+  ROBMA_NATIVE_BEGIN(z, settings, lane)
+  if (TYPEOF(z) != REALSXP || TYPEOF(settings) != REALSXP || XLENGTH(settings) != 3 ||
+      TYPEOF(lane) != INTSXP || XLENGTH(lane) != 1) {
+    Rf_error("Invalid star ordinate arguments.");
+  }
+  const int chosen = INTEGER(lane)[0];
+  if (!star_lane_supported(chosen)) {
+    Rf_error("This CPU does not support star lane %d.", chosen);
+  }
+  const double *setting = REAL(settings);
+  SEXP t = PROTECT(Rf_allocVector(REALSXP, XLENGTH(z)));
+  SEXP ordinate = PROTECT(Rf_allocVector(REALSXP, XLENGTH(z)));
+  unsigned executed = 0;
+  cpp_selnorm_star_ordinates(chosen, REAL(z), static_cast<std::size_t>(XLENGTH(z)), setting[0], setting[1],
+    setting[2], REAL(t), REAL(ordinate), &executed);
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
+  SET_VECTOR_ELT(out, 0, t);
+  SET_VECTOR_ELT(out, 1, ordinate);
+  SET_VECTOR_ELT(out, 2, star_lanes_executed(executed));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 3));
+  SET_STRING_ELT(names, 0, Rf_mkChar("t"));
+  SET_STRING_ELT(names, 1, Rf_mkChar("ordinate"));
+  SET_STRING_ELT(names, 2, Rf_mkChar("lanes"));
+  Rf_setAttrib(out, R_NamesSymbol, names);
+  UNPROTECT(4);
   return out;
   ROBMA_NATIVE_END
 }

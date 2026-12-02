@@ -269,52 +269,52 @@ int star_lean_grid_group(int lane, const double *z, const double *weight, int fi
     scores, executed);
 }
 
-// emit of the given lane.
+// emit of the given lane; `executed` as in star_lean_grid_group.
 std::size_t star_lean_emit(int lane, const double *scale, const double *product, const double *factor,
-    std::size_t count, double *target)
+    std::size_t count, double *target, unsigned *executed = nullptr)
 {
 #if SELNORM_STAR_HAS_AVX512
-  if (lane == 2) return star_avx512::emit(scale, product, factor, count, star_lean_underflow, target);
+  if (lane == 2) return star_avx512::emit(scale, product, factor, count, star_lean_underflow, target, executed);
 #endif
 #if SELNORM_STAR_HAS_X86
-  if (lane == 1) return star_avx2::emit(scale, product, factor, count, star_lean_underflow, target);
+  if (lane == 1) return star_avx2::emit(scale, product, factor, count, star_lean_underflow, target, executed);
 #elif SELNORM_STAR_HAS_NEON
-  if (lane == 3) return star_neon::emit(scale, product, factor, count, star_lean_underflow, target);
+  if (lane == 3) return star_neon::emit(scale, product, factor, count, star_lean_underflow, target, executed);
 #else
   (void) lane;
 #endif
-  return star_scalar::emit(scale, product, factor, count, star_lean_underflow, target);
+  return star_scalar::emit(scale, product, factor, count, star_lean_underflow, target, executed);
 }
 
 // Standard-normal ordinates at affine scores in the given lane: t[i] =
 // fma(z[i], scale, -center) / sd (the lane's fma: hardware in the vector
 // lanes, std::fma in the scalar lane, which MinGW's software fma can misround
-// in the last bit), and
-// ordinate[i] = exp(-t[i]^2/2). Within |t| <= tail_cut every lane keeps the
-// relative error within 16 unit roundoffs (Cephes exponential, compensated or
-// split square); beyond it the library exponential takes over, whose result
-// is below 2^-1014 there.
+// in the last bit), and ordinate[i] = exp(-t[i]^2/2). Within |t| <= tail_cut
+// every lane keeps the relative error within 16 unit roundoffs (Cephes
+// exponential, compensated or split square); beyond it the library
+// exponential takes over, whose result is below 2^-1014 there. `executed` as
+// in star_lean_grid_group.
 void star_lean_ordinates(int lane, const double *z, std::size_t count, double scale, double center, double sd,
-    double *t, double *ordinate)
+    double *t, double *ordinate, unsigned *executed = nullptr)
 {
 #if SELNORM_STAR_HAS_AVX512
   if (lane == 2) {
-    star_avx512::ordinates(z, count, scale, center, sd, t, ordinate);
+    star_avx512::ordinates(z, count, scale, center, sd, t, ordinate, executed);
   } else
 #endif
 #if SELNORM_STAR_HAS_X86
   if (lane == 1) {
-    star_avx2::ordinates(z, count, scale, center, sd, t, ordinate);
+    star_avx2::ordinates(z, count, scale, center, sd, t, ordinate, executed);
   } else
 #elif SELNORM_STAR_HAS_NEON
   if (lane == 3) {
-    star_neon::ordinates(z, count, scale, center, sd, t, ordinate);
+    star_neon::ordinates(z, count, scale, center, sd, t, ordinate, executed);
   } else
 #else
   (void) lane;
 #endif
   {
-    star_scalar::ordinates(z, count, scale, center, sd, t, ordinate);
+    star_scalar::ordinates(z, count, scale, center, sd, t, ordinate, executed);
   }
   for (std::size_t i = 0; i < count; ++i) {
     if (!(std::fabs(t[i]) <= selnorm_tail::tail_cut)) ordinate[i] = std::exp(-0.5 * t[i] * t[i]);
