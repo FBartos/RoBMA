@@ -173,14 +173,15 @@ Accepted values are \code{"treatment"}, \code{"meandif"}, \code{"orthonormal"}, 
 level. Random-coefficient blocks reuse the resolved fixed-factor contrast
 unless \code{random_block(contrasts = ...)} overrides it. A warning is issued
 when default or inherited independent contrasts make a fixed or random
-design overspecified. With \code{"meandif"} or \code{"orthonormal"} contrasts, a
-formula term that interacts a factor with a predictor whose own term is
-missing, such as \code{g:x} in \code{~ g + g:x} or \code{~ g / x}, stops the fit: the term
-codes \code{g} by level indicators, with one coefficient per level, on which
-mean-difference and orthonormal priors are not defined. Specify an
-independent prior for that term, e.g., \code{prior_mods = list("g:x" = prior_factor("normal", list(0, 1), contrast = "independent"))} (or
-\code{prior_scale} for a scale formula), include the missing term (\code{~ g * x}),
-or use \code{set_contrast_factor_predictors = "treatment"}.}
+design overspecified. A factor uses one contrast in all terms of a formula,
+also in an interaction whose lower-order term is omitted, such as \code{g:x} in
+\code{~ g + g:x} or \code{~ g / x}: the omitted term is zero in that contrast's
+coordinates. With treatment contrasts, the slope of \code{x} is zero at the
+reference level of \code{g} (a message says so); with mean-difference or
+orthonormal contrasts, the slopes of \code{x} average to zero over the levels of
+\code{g}. For one slope per level, specify an independent prior for that term,
+e.g., \code{prior_mods = list("g:x" = prior_factor("normal", list(0, 1), contrast = "independent"))} (or \code{prior_scale} for a scale formula), or
+include the missing term (\code{~ g * x}).}
 
 \item{prior_unit_information_sd}{numeric. The unit information standard deviation (\eqn{\sigma_{unit}}).
 Cannot be used together with \code{prior_informed_field}.}

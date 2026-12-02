@@ -45,6 +45,7 @@ random_variance_allocation(
   scale = c("total_variance", "mean_variance"),
   sd_source = NULL,
   inclusion = NULL,
+  gate_action = c("remove", "redistribute"),
   display_name = name,
   component_names = NULL
 )
@@ -148,6 +149,10 @@ resolved SD components of exactly one heterogeneous block.}
 \item{inclusion}{an optional named list of scalar probability priors. For a
 block allocation, each named component receives an independent Bernoulli
 inclusion gate.}
+
+\item{gate_action}{the BayesTools handling of the variance of a component
+whose inclusion gate closes; see \code{\link[BayesTools:prior_random]{BayesTools::random_variance_allocation()}}.
+RoBMA supports only the default \code{"remove"}.}
 
 \item{display_name}{public semantic owner used as the parameter-name prefix.
 It defaults to \code{name}; use \code{""} when a single model component needs no

@@ -239,6 +239,9 @@
 #' @param inclusion an optional named list of scalar probability priors. For a
 #'   block allocation, each named component receives an independent Bernoulli
 #'   inclusion gate.
+#' @param gate_action the BayesTools handling of the variance of a component
+#'   whose inclusion gate closes; see [BayesTools::random_variance_allocation()].
+#'   RoBMA supports only the default `"remove"`.
 #' @param allocation_name name of an earlier allocation referred to by
 #'   `allocation_ref()`.
 #' @param component component label within the referenced allocation. Named

@@ -135,7 +135,10 @@ of intercept syntax. Thus `mods = ~ 0 + group` with an independent factor
 prior means a structural zero intercept and one coefficient per group level.
 In random-coefficient blocks, `random_block(contrasts = ...)` overrides the
 default reuse of a fixed factor's concrete contrasts; `0 + group` alone does
-not force level indicators.
+not force level indicators. A factor keeps its contrast in an interaction
+whose lower-order term is omitted (`~ g + g:x`, `us(1 + g:x | id)`), as
+BayesTools' declared coding defines; RoBMA adds no coding argument and does
+not restore per-level coding or the earlier refusal.
 
 Keep random-coefficient structures (`id()`, `diag()`, `us()`/`un()`) separate
 from structure-owned index specifications (`cs()`/`hcs()`,
