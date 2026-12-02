@@ -21,6 +21,7 @@
 - qCMDE/IWMDE densities and point hypotheses in nested allocations of two random-effect blocks
 - rejected qCMDE/IWMDE density plots report their diagnostics in the displayed units
 - plotted prior densities of random-effect SDs and variances in variance allocations nested more than two levels deep
+- Default convergence checks and automatic fitting leave out the latent slab draw of a spike-and-slab prior whose inclusion can be off (refit saved models)
 
 ## version 5.0.0
 ### Breaking changes
