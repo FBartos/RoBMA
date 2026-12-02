@@ -103,7 +103,7 @@ SELNORM_INC = selnorm/selnorm-probability.cc.inc \
 			  selnorm/selnorm-boundary.cc.inc \
 			  selnorm/selnorm-api.cc.inc
 
-r-selnorm.o: $(R_SELNORM_INC) selnorm/selnorm.h selnorm/selnorm-mv.h selnorm/selnorm-parallel.h
+r-selnorm.o: $(R_SELNORM_INC) selnorm/selnorm.h selnorm/selnorm-mv.h selnorm/selnorm-parallel.h selnorm/selnorm-expl.h
 
 selnorm/selnorm.o: $(SELNORM_INC) selnorm/selnorm.h
 

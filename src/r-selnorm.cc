@@ -21,6 +21,7 @@
 #include "plot-root.h"
 #include "selnorm/selnorm.h"
 #include "selnorm/selnorm-tail.h"
+#include "selnorm/selnorm-expl.h"
 #include "selnorm/selnorm-mv.h"
 #include "selnorm/selnorm-mixture-compression.h"
 #include "selnorm/selnorm-compact-partition.h"
