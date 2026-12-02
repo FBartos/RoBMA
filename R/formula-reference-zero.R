@@ -147,22 +147,29 @@
     formula = .formula_reference_zero_formula(cases, data)
   )
   additions <- if (length(additions) > 0L) .formula_reference_zero_listing(additions)
+  several   <- nrow(unique(cases[c("factor", "reference")])) > 1L
 
   if (random) {
+    # the block and factor names as R argument names of the printed call
     factors  <- unique(cases[["factor"]])
     remedies <- paste0(c(
       if (!is.null(additions)) paste0("add ", additions, " to the block"),
       paste0(
-        "use prior_heterogeneity = prior_random(", block,
+        "use prior_heterogeneity = prior_random(", .formula_reference_zero_tag(block),
         " = random_block(contrasts = c(",
-        paste0(factors, " = \"independent\"", collapse = ", "), ")))"
+        paste0(.formula_reference_zero_tag(factors), " = \"independent\"", collapse = ", "),
+        ")))"
       )
     ), collapse = ", or ")
     return(paste0(
       "In random-effect block '", block, "', ",
       paste0(sentences, collapse = "; "), ". ",
       toupper(substr(remedies, 1L, 1L)), substr(remedies, 2L, nchar(remedies)),
-      ", so that the reference level has a random effect."
+      if (several) {
+        ", so that the reference levels have random effects."
+      } else {
+        ", so that the reference level has a random effect."
+      }
     ))
   }
 
@@ -180,8 +187,17 @@
   paste0(
     "In ", argument[["formula"]], ", ", paste0(sentences, collapse = "; "), ". ",
     toupper(substr(remedies, 1L, 1L)), substr(remedies, 2L, nchar(remedies)),
-    ", so that no coefficient of the reference level is fixed at zero."
+    ", so that no coefficient of the reference level", if (several) "s",
+    " is fixed at zero."
   )
+}
+
+
+# Names as R argument names (tags) in printed code: backquoted when not
+# syntactic, such as a block named 'if'.
+.formula_reference_zero_tag <- function(names) {
+
+  vapply(names, function(name) deparse(as.name(name), backtick = TRUE), character(1), USE.NAMES = FALSE)
 }
 
 

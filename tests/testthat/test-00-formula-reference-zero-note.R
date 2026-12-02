@@ -398,7 +398,7 @@ test_that("the terms to add are every lower-order term needed, so that applying 
     "In 'mods', ", sentences("the formula", "are fixed at zero"),
     "Add 'h:x', 'g:x' and 'x' to 'mods' or give 'g:h:x' an independent prior ",
     "in 'prior_mods' (prior_factor(..., contrast = \"independent\")), so that no ",
-    "coefficient of the reference level is fixed at zero."
+    "coefficient of the reference levels is fixed at zero."
   ), "three-way fixed")
   added <- .refzero_build("brma", mods = ~ g + h + g:h + g:h:x + h:x + g:x + x)
   expect_length(added[["notes"]], 0L)
@@ -415,7 +415,7 @@ test_that("the terms to add are every lower-order term needed, so that applying 
     "In random-effect block 'id', ", sentences("the block", "have no random effect"),
     "Add 'h:x', 'g:x' and 'x' to the block, or use prior_heterogeneity = ",
     "prior_random(id = random_block(contrasts = c(g = \"independent\", h = ",
-    "\"independent\"))), so that the reference level has a random effect."
+    "\"independent\"))), so that the reference levels have random effects."
   ), "three-way block")
   added <- .refzero_build("brma.mv", mods = ~ x, random = ~ us(1 + g + h + g:h + g:h:x + h:x + g:x + x | id))
   expect_length(added[["notes"]], 0L)
@@ -454,6 +454,73 @@ test_that("the terms to add are every lower-order term needed, so that applying 
     yi = yi ~ g + x + g:x, sei = sei, data = dat, measure = "GEN",
     prior_unit_information_sd = 1, only_priors = TRUE
   ))[["notes"]], 0L)
+})
+
+
+test_that("the printed prior_random() call parses and removes the note, also for a block named 'if'", {
+
+  note <- .refzero_build("brma.mv", mods = ~ x, random = list("if" = ~ us(1 + g:x | id)))
+  .expect_refzero_note(note, .refzero_cases("mu", block = "if"), paste0(
+    "In random-effect block 'if', 'g:x' codes 'g' by treatment contrasts and the ",
+    "block has no term 'x', so the 'x' coefficient of the reference level 'a' ",
+    "has no random effect. Add 'x' to the block, or use prior_heterogeneity = ",
+    "prior_random(`if` = random_block(contrasts = c(g = \"independent\"))), so ",
+    "that the reference level has a random effect."
+  ), "block 'if'")
+
+  # the printed call, evaluated as the remedy
+  printed <- sub(
+    ", so that .*$", "",
+    sub("^.*or use prior_heterogeneity = ", "", conditionMessage(note[["notes"]][[1L]]))
+  )
+  remedy <- eval(parse(text = printed)[[1L]])
+  fixed  <- .refzero_build(
+    "brma.mv", mods = ~ x, random = list("if" = ~ us(1 + g:x | id)), prior_heterogeneity = remedy
+  )
+  expect_length(fixed[["notes"]], 0L)
+  expect_identical(.refzero_columns(fixed[["value"]])[["block"]], c("(Intercept)", "ga:x", "gb:x", "gc:x"))
+})
+
+
+test_that("a paragraph with several reference levels names them in the plural", {
+
+  # 'g:h' without 'g' and 'h' fixes (gives no random effect to) the
+  # coefficients of the reference levels of both factors
+  cases <- function(block = NA_character_) {
+    cases <- rbind(.refzero_cases("mu", block), .refzero_cases("mu", block))
+    cases[["term"]]           <- "g:h"
+    cases[["factor"]]         <- c("g", "h")
+    cases[["reference"]]      <- c("a", "u")
+    cases[["omitted"]]        <- c("h", "g")
+    cases[["omitted_factor"]] <- TRUE
+    cases
+  }
+  sentences <- function(holder, zero) {
+    paste0(
+      "'g:h' codes 'g' by treatment contrasts and ", holder, " has no term 'h', ",
+      "so the 'h' coefficients of the reference level 'a' ", zero, "; 'g:h' ",
+      "codes 'h' by treatment contrasts and ", holder, " has no term 'g', so the ",
+      "'g' coefficients of the reference level 'u' ", zero, ". "
+    )
+  }
+
+  fixed <- .refzero_build("brma", mods = ~ g:h)
+  .expect_refzero_note(fixed, cases(), paste0(
+    "In 'mods', ", sentences("the formula", "are fixed at zero"),
+    "Add 'h' and 'g' to 'mods' or give 'g:h' an independent prior in ",
+    "'prior_mods' (prior_factor(..., contrast = \"independent\")), so that no ",
+    "coefficient of the reference levels is fixed at zero."
+  ), "fixed")
+  expect_length(.refzero_build("brma", mods = ~ g:h + h + g)[["notes"]], 0L)
+
+  random <- .refzero_build("brma.mv", mods = ~ x, random = ~ us(1 + g:h | id))
+  .expect_refzero_note(random, cases("id"), paste0(
+    "In random-effect block 'id', ", sentences("the block", "have no random effect"),
+    "Add 'h' and 'g' to the block, or use prior_heterogeneity = ",
+    "prior_random(id = random_block(contrasts = c(g = \"independent\", h = ",
+    "\"independent\"))), so that the reference levels have random effects."
+  ), "block")
+  expect_length(.refzero_build("brma.mv", mods = ~ x, random = ~ us(1 + g:h + h + g | id))[["notes"]], 0L)
 })
 
 
