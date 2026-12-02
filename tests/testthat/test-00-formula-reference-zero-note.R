@@ -50,9 +50,15 @@ context("One note per constructor call for treatment-coded terms without their l
     list(...)
   )
 
+  .refzero_catch(do.call(constructor, args))
+}
+
+# The value of 'expr' and the reference-zero notes it signalled (muffled).
+.refzero_catch <- function(expr) {
+
   notes <- list()
   value <- withCallingHandlers(
-    do.call(constructor, args),
+    expr,
     BayesTools_formula_reference_zero = function(condition) {
       notes[[length(notes) + 1L]] <<- condition
       invokeRestart("muffleMessage")
@@ -450,6 +456,118 @@ test_that("a formula argument whose coding attribute is not \"declared\" is refu
     declared, rbind(.refzero_cases("log_tau_id"), .refzero_cases("mu", block = "id")),
     c(.refzero_text[["scale_component"]], .refzero_text[["random"]]), "declared random and scale"
   )
+})
+
+
+test_that("a construction collects only its own cases, whatever runs inside it", {
+
+  # prior arguments are evaluated lazily inside the construction, and calling
+  # handlers run where a condition is signalled: another construction there
+  # gives its own note, and recompiling an existing object stays quiet
+  dat   <- .refzero_data()
+  cases <- function(parameter, term, factor, reference) {
+    case <- .refzero_cases(parameter)
+    case[c("term", "factor", "reference")] <- list(term, factor, reference)
+    case
+  }
+  h_x   <- function(parameter) cases(parameter, "h:x", "h", "u")
+  inner <- function(...) {
+    brma(
+      yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN",
+      prior_unit_information_sd = 1, only_priors = TRUE, ...
+    )
+  }
+  expect_notes <- function(result, expected, info) {
+    expect_s3_class(result[["value"]], "brma")
+    expect_length(result[["notes"]], length(expected))
+    for (i in seq_along(expected)) {
+      expect_s3_class(result[["notes"]][[i]], "RoBMA_formula_reference_zero")
+      expect_identical(result[["notes"]][[i]][["cases"]], expected[[i]], info = info)
+    }
+  }
+
+  # a constructor in another constructor's prior expression: one note each,
+  # the inner one first, each with its own cases
+  nested <- .refzero_catch(brma(
+    yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN",
+    prior_unit_information_sd = 1, only_priors = TRUE, mods = ~ g + g:x,
+    prior_effect = {
+      inner(mods = ~ h + h:x)
+      prior("normal", list(0, 1))
+    }
+  ))
+  expect_notes(nested, list(h_x("mu"), .refzero_cases("mu")), "nested, both with cases")
+  expect_identical(
+    conditionMessage(nested[["notes"]][[2L]]), paste0(.refzero_text[["mods"]], "\n")
+  )
+  nested <- .refzero_catch(brma(
+    yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN",
+    prior_unit_information_sd = 1, only_priors = TRUE, mods = ~ g * x,
+    prior_effect = {
+      inner(scale = ~ h + h:x)
+      prior("normal", list(0, 1))
+    }
+  ))
+  expect_notes(nested, list(h_x("log_tau")), "nested, inner scale case only")
+  nested <- .refzero_catch(brma(
+    yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN",
+    prior_unit_information_sd = 1, only_priors = TRUE, mods = ~ g + g:x,
+    prior_effect = {
+      suppressMessages(inner(scale = ~ h + h:x))
+      prior("normal", list(0, 1))
+    }
+  ))
+  expect_notes(nested, list(.refzero_cases("mu")), "nested, inner suppressed")
+
+  # an existing object recompiled in a prior expression, with a case of a
+  # parameter that the outer model shares ('mu') or does not have ('log_tau')
+  on_mods  <- suppressMessages(inner(mods = ~ h + h:x))
+  on_scale <- suppressMessages(inner(mods = ~ x, scale = ~ h + h:x))
+  existing_objects <- list(mods = on_mods, scale = on_scale)
+  for (existing_case in names(existing_objects)) {
+    existing <- existing_objects[[existing_case]]
+    for (outer_mods in list(~ g * x, ~ g + g:x)) {
+      info     <- paste(existing_case, deparse(outer_mods))
+      expected <- if (identical(outer_mods, ~ g + g:x)) list(.refzero_cases("mu")) else list()
+      recompiled <- .refzero_catch(brma(
+        yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN",
+        prior_unit_information_sd = 1, only_priors = TRUE, mods = outer_mods,
+        prior_effect = {
+          utils::capture.output(print_prior(existing))
+          plot_prior(existing, plot_type = "ggplot")
+          prior("normal", list(0, 1))
+        }
+      ))
+      expect_notes(recompiled, expected, info)
+    }
+  }
+
+  # an existing object recompiled by a calling handler that runs during the
+  # construction (here on the warning about the dropped spike(0) null of the
+  # heterogeneity under a scale formula)
+  inside  <- FALSE
+  handled <- .refzero_catch(withCallingHandlers(
+    BMA(
+      yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN",
+      prior_unit_information_sd = 1, only_priors = TRUE,
+      set_contrast_factor_predictors = "treatment", mods = ~ x, scale = ~ g + g:x
+    ),
+    warning = function(condition) {
+      # the prior stage runs while the construction's collection is open
+      inside <<- inside || any(vapply(sys.calls(), function(call) {
+        identical(call[[1L]], quote(.check_and_list_priors.RoBMA))
+      }, logical(1)))
+      utils::capture.output(print_prior(on_mods))
+      invokeRestart("muffleWarning")
+    }
+  ))
+  expect_true(inside)
+  expect_s3_class(handled[["value"]], "BMA.norm")
+  expect_length(handled[["notes"]], 1L)
+  expect_identical(handled[["notes"]][[1L]][["cases"]], .refzero_cases("log_tau"))
+
+  # the built object carries no collection
+  expect_null(attr(nested[["value"]][["data"]], "formula_reference_zero_collection", exact = TRUE))
 })
 
 

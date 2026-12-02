@@ -698,7 +698,7 @@ add_marglik.brma <- function(object, parallel = NULL, cores = NULL,
     fit_formula_args[["formula_list"]][["mu"]]
   )
 
-  fixed_formula_output <- .without_formula_reference_zero_note(BayesTools::JAGS_formula(
+  fixed_formula_output <- .formula_reference_zero_compile(data = object[["data"]], BayesTools::JAGS_formula(
     formula       = fixed_formula,
     parameter     = "mu",
     data          = fit_formula_args[["formula_data_list"]][["mu"]],

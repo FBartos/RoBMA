@@ -105,24 +105,24 @@ BMA.glmm <- function(
 
   ### check and store priors (using RoBMA-style mixture priors, without bias),
   ### build and fit the model
-  .with_formula_reference_zero_note({
-    object$priors <- .check_and_list_priors.RoBMA(
-      prior_effect = prior_effect, prior_heterogeneity = prior_heterogeneity,
-      prior_mods = prior_mods, prior_scale = prior_scale,
-      prior_heterogeneity_allocation = prior_heterogeneity_allocation,
-      prior_effect_null = prior_effect_null, prior_heterogeneity_null = prior_heterogeneity_null,
-      prior_mods_null = prior_mods_null, prior_scale_null = prior_scale_null,
-      prior_heterogeneity_allocation_null = prior_heterogeneity_allocation_null,
-      prior_baserate = prior_baserate, prior_lograte = prior_lograte,
-      rescale_priors                    = rescale_priors,
-      prior_unit_information_sd         = prior_unit_information_sd,
-      prior_informed_field              = prior_informed_field,
-      prior_informed_subfield           = prior_informed_subfield,
-      data = object[["data"]]
-    )
-    .fit_and_finalize_object(
-      object,
-      only_priors = isTRUE(dots[["only_priors"]])
-    )
-  })
+  object <- .open_formula_reference_zero_note(object)
+  object$priors <- .check_and_list_priors.RoBMA(
+    prior_effect = prior_effect, prior_heterogeneity = prior_heterogeneity,
+    prior_mods = prior_mods, prior_scale = prior_scale,
+    prior_heterogeneity_allocation = prior_heterogeneity_allocation,
+    prior_effect_null = prior_effect_null, prior_heterogeneity_null = prior_heterogeneity_null,
+    prior_mods_null = prior_mods_null, prior_scale_null = prior_scale_null,
+    prior_heterogeneity_allocation_null = prior_heterogeneity_allocation_null,
+    prior_baserate = prior_baserate, prior_lograte = prior_lograte,
+    rescale_priors                    = rescale_priors,
+    prior_unit_information_sd         = prior_unit_information_sd,
+    prior_informed_field              = prior_informed_field,
+    prior_informed_subfield           = prior_informed_subfield,
+    data = object[["data"]]
+  )
+  object <- .fit_and_finalize_object(
+    object,
+    only_priors = isTRUE(dots[["only_priors"]])
+  )
+  .close_formula_reference_zero_note(object)
 }

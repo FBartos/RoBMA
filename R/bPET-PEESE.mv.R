@@ -267,24 +267,24 @@ bPEESE.mv <- function(
     return(object)
   }
 
-  .with_formula_reference_zero_note({
-    object[["priors"]] <- .check_and_list_priors.brma(
-      prior_effect              = prior_effect,
-      prior_heterogeneity       = prior_heterogeneity,
-      prior_mods                = prior_mods,
-      prior_scale               = prior_scale,
-      prior_bias                = prior_bias,
-      rescale_priors            = rescale_priors,
-      prior_unit_information_sd = prior_unit_information_sd,
-      prior_informed_field      = prior_informed_field,
-      prior_informed_subfield   = prior_informed_subfield,
-      data                      = object[["data"]],
-      bias_type                 = bias_type
-    )
+  object <- .open_formula_reference_zero_note(object)
+  object[["priors"]] <- .check_and_list_priors.brma(
+    prior_effect              = prior_effect,
+    prior_heterogeneity       = prior_heterogeneity,
+    prior_mods                = prior_mods,
+    prior_scale               = prior_scale,
+    prior_bias                = prior_bias,
+    rescale_priors            = rescale_priors,
+    prior_unit_information_sd = prior_unit_information_sd,
+    prior_informed_field      = prior_informed_field,
+    prior_informed_subfield   = prior_informed_subfield,
+    data                      = object[["data"]],
+    bias_type                 = bias_type
+  )
 
-    .finalize_mv_object(
-      object                     = object,
-      only_priors                = isTRUE(dots[["only_priors"]])
-    )
-  })
+  object <- .finalize_mv_object(
+    object                     = object,
+    only_priors                = isTRUE(dots[["only_priors"]])
+  )
+  .close_formula_reference_zero_note(object)
 }

@@ -6,39 +6,55 @@
 # (`~ g + g:x`, `us(1 + g:x | id)`). BayesTools signals a message of class
 # 'BayesTools_formula_reference_zero' each time it compiles such a formula,
 # and a constructor compiles its formulas several times (prior assignment,
-# random-effect and selection preparation, fitting). The constructors collect
-# these messages and signal one note per call, built from the cases, with the
-# remedies that work through RoBMA's arguments. Recompiling the formulas of an
-# existing object is quiet: the note was given when the object was built.
+# random-effect and selection preparation, fitting). Each constructor collects
+# the cases of its own compilations and signals one note per call, built from
+# the cases, with the remedies that work through RoBMA's arguments.
+#
+# The collection is explicit: the constructor opens a collection, which
+# travels with the data of the object under construction until the
+# constructor closes it and signals the note, and RoBMA's
+# compilations of formulas (.formula_reference_zero_compile()) add their cases
+# to the collection of the data they compile. Code that runs meanwhile without
+# being part of the construction (a lazily evaluated prior argument, a calling
+# handler) cannot add to it: another constructor collects its own cases and
+# gives its own note, and the recompilation of an existing object, whose data
+# carries no open collection, is quiet.
 #
 # ============================================================================ #
 
 
-# Evaluates 'expr', the construction of a model that returns the object, and
-# signals one note of class 'RoBMA_formula_reference_zero' (keeping the
-# BayesTools classes) for the distinct cases of the BayesTools notes signalled
-# meanwhile, which are muffled. The restart marks the collection for
-# .without_formula_reference_zero_note().
-.with_formula_reference_zero_note <- function(expr) {
+# Opens the collection of the construction of 'object' (its data checked,
+# before its priors): returns the object whose data carries the collection.
+.open_formula_reference_zero_note <- function(object) {
 
-  cases  <- list()
-  object <- withRestarts(
-    withCallingHandlers(
-      expr,
-      BayesTools_formula_reference_zero = function(condition) {
-        cases[[length(cases) + 1L]] <<- data.frame(
-          parameter        = condition[["parameter"]],
-          condition[["cases"]],
-          stringsAsFactors = FALSE
-        )
-        invokeRestart("muffleMessage")
-      }
-    ),
-    RoBMA_formula_reference_zero_collection = function() NULL
-  )
+  collection <- new.env(parent = emptyenv())
+  collection[["cases"]] <- list()
+  collection[["open"]]  <- TRUE
+  attr(object[["data"]], "formula_reference_zero_collection") <- collection
+
+  return(object)
+}
+
+
+# Closes the collection of the built 'object', returns the object without it
+# and signals one note of class 'RoBMA_formula_reference_zero' (keeping the
+# BayesTools classes) for the distinct cases of the compilations of its
+# formulas; none without a case. A construction that fails gives no note.
+.close_formula_reference_zero_note <- function(object) {
+
+  collection <- attr(object[["data"]], "formula_reference_zero_collection", exact = TRUE)
+  if (!is.environment(collection) || !isTRUE(collection[["open"]])) {
+    stop(
+      "Internal error: the construction did not keep the collection of the ",
+      "notes of treatment-coded terms with its data.",
+      call. = FALSE
+    )
+  }
+  collection[["open"]] <- FALSE
+  attr(object[["data"]], "formula_reference_zero_collection") <- NULL
 
   note <- .formula_reference_zero_note(
-    cases = do.call(rbind, cases),
+    cases = do.call(rbind, collection[["cases"]]),
     data  = object[["data"]]
   )
   if (!is.null(note)) {
@@ -49,16 +65,28 @@
 }
 
 
-# Evaluates 'expr', which recompiles formulas of an existing object, without
-# the BayesTools note; during a construction the note goes to its collection.
-.without_formula_reference_zero_note <- function(expr) {
+# Evaluates 'expr', a BayesTools compilation of formulas of 'data' (the data
+# of an object), and adds the cases of its BayesTools notes to the collection
+# that the data carries while its object is constructed; otherwise (the data
+# of an existing object) the notes are muffled. A note of class
+# 'RoBMA_formula_reference_zero' was given by another construction and passes.
+.formula_reference_zero_compile <- function(data, expr) {
 
+  collection <- attr(data, "formula_reference_zero_collection", exact = TRUE)
   withCallingHandlers(
     expr,
     BayesTools_formula_reference_zero = function(condition) {
-      if (is.null(findRestart("RoBMA_formula_reference_zero_collection"))) {
-        invokeRestart("muffleMessage")
+      if (inherits(condition, "RoBMA_formula_reference_zero")) {
+        return()
       }
+      if (is.environment(collection) && isTRUE(collection[["open"]])) {
+        collection[["cases"]][[length(collection[["cases"]]) + 1L]] <- data.frame(
+          parameter        = condition[["parameter"]],
+          condition[["cases"]],
+          stringsAsFactors = FALSE
+        )
+      }
+      invokeRestart("muffleMessage")
     }
   )
 }

@@ -778,7 +778,9 @@
       location  = "RoBMA::LocationBlock" %in% c(attr(declarations[["sampler_joint"]], "sampler", exact = TRUE),
                                                 attr(declarations[["sampler_joint"]], "fallback", exact = TRUE)))
 
-    fit <- BayesTools::JAGS_fit(
+    # its compilation of the formulas adds to the collection of the notes of
+    # treatment-coded terms (a fit within a construction)
+    fit <- .formula_reference_zero_compile(data = data, BayesTools::JAGS_fit(
       model_syntax          = model_syntax,
       data                  = fit_data,
       prior_list            = fit_priors,
@@ -812,7 +814,7 @@
       sampler_joint         = declarations[["sampler_joint"]],
       sampler_nested_weights = declarations[["sampler_nested_weights"]],
       sampler_probabilities = declarations[["sampler_probabilities"]]
-    )
+    ))
 
   } else {
 
