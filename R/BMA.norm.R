@@ -98,22 +98,25 @@ BMA <- BMA.norm <- function(
   if (isTRUE(dots[["only_data"]]))
     return(object)
 
-  ### check and store priors (using RoBMA-style mixture priors, without bias)
-  object$priors <- .check_and_list_priors.RoBMA(
-    prior_effect = prior_effect, prior_heterogeneity = prior_heterogeneity,
-    prior_mods = prior_mods, prior_scale = prior_scale,
-    prior_heterogeneity_allocation = prior_heterogeneity_allocation,
-    prior_effect_null = prior_effect_null, prior_heterogeneity_null = prior_heterogeneity_null,
-    prior_mods_null = prior_mods_null, prior_scale_null = prior_scale_null,
-    prior_heterogeneity_allocation_null = prior_heterogeneity_allocation_null,
-    rescale_priors                    = rescale_priors,
-    prior_unit_information_sd         = prior_unit_information_sd,
-    prior_informed_field              = prior_informed_field,
-    prior_informed_subfield           = prior_informed_subfield,
-    data = object[["data"]]
-  )
-  .fit_and_finalize_object(
-    object,
-    only_priors = isTRUE(dots[["only_priors"]])
-  )
+  ### check and store priors (using RoBMA-style mixture priors, without bias),
+  ### build and fit the model
+  .with_formula_reference_zero_note({
+    object$priors <- .check_and_list_priors.RoBMA(
+      prior_effect = prior_effect, prior_heterogeneity = prior_heterogeneity,
+      prior_mods = prior_mods, prior_scale = prior_scale,
+      prior_heterogeneity_allocation = prior_heterogeneity_allocation,
+      prior_effect_null = prior_effect_null, prior_heterogeneity_null = prior_heterogeneity_null,
+      prior_mods_null = prior_mods_null, prior_scale_null = prior_scale_null,
+      prior_heterogeneity_allocation_null = prior_heterogeneity_allocation_null,
+      rescale_priors                    = rescale_priors,
+      prior_unit_information_sd         = prior_unit_information_sd,
+      prior_informed_field              = prior_informed_field,
+      prior_informed_subfield           = prior_informed_subfield,
+      data = object[["data"]]
+    )
+    .fit_and_finalize_object(
+      object,
+      only_priors = isTRUE(dots[["only_priors"]])
+    )
+  })
 }

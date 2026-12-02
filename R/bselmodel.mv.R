@@ -244,25 +244,27 @@ bselmodel.mv <- function(
     return(object)
   }
 
-  object[["priors"]] <- .check_and_list_priors.brma(
-    prior_effect              = prior_effect,
-    prior_heterogeneity       = prior_heterogeneity,
-    prior_mods                = prior_mods,
-    prior_scale               = prior_scale,
-    prior_bias                = prior_bias,
-    rescale_priors            = rescale_priors,
-    prior_unit_information_sd = prior_unit_information_sd,
-    prior_informed_field      = prior_informed_field,
-    prior_informed_subfield   = prior_informed_subfield,
-    data                      = object[["data"]],
-    bias_type                 = "selmodel",
-    steps                     = steps,
-    weightfunction_model      = selection
-  )
+  .with_formula_reference_zero_note({
+    object[["priors"]] <- .check_and_list_priors.brma(
+      prior_effect              = prior_effect,
+      prior_heterogeneity       = prior_heterogeneity,
+      prior_mods                = prior_mods,
+      prior_scale               = prior_scale,
+      prior_bias                = prior_bias,
+      rescale_priors            = rescale_priors,
+      prior_unit_information_sd = prior_unit_information_sd,
+      prior_informed_field      = prior_informed_field,
+      prior_informed_subfield   = prior_informed_subfield,
+      data                      = object[["data"]],
+      bias_type                 = "selmodel",
+      steps                     = steps,
+      weightfunction_model      = selection
+    )
 
-  .finalize_mv_object(
-    object                     = object,
-    selection_control          = selection_control,
-    only_priors                = isTRUE(dots[["only_priors"]])
-  )
+    .finalize_mv_object(
+      object                     = object,
+      selection_control          = selection_control,
+      only_priors                = isTRUE(dots[["only_priors"]])
+    )
+  })
 }

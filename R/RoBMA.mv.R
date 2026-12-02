@@ -166,31 +166,33 @@ RoBMA.mv <- function(
     return(object)
   }
 
-  object[["priors"]] <- .check_and_list_priors.RoBMA(
-    prior_effect               = prior_effect,
-    prior_heterogeneity        = prior_heterogeneity,
-    prior_mods                 = prior_mods,
-    prior_scale                = prior_scale,
-    prior_bias                 = prior_bias,
-    prior_effect_null          = prior_effect_null,
-    prior_heterogeneity_null   = prior_heterogeneity_null,
-    prior_mods_null            = prior_mods_null,
-    prior_scale_null           = prior_scale_null,
-    prior_bias_null            = prior_bias_null,
-    rescale_priors             = rescale_priors,
-    prior_unit_information_sd  = prior_unit_information_sd,
-    prior_informed_field       = prior_informed_field,
-    prior_informed_subfield    = prior_informed_subfield,
-    data                       = object[["data"]],
-    model_type                 = model_type,
-    random_component_averaging = TRUE,
-    weightfunction_model       = selection
-  )
+  .with_formula_reference_zero_note({
+    object[["priors"]] <- .check_and_list_priors.RoBMA(
+      prior_effect               = prior_effect,
+      prior_heterogeneity        = prior_heterogeneity,
+      prior_mods                 = prior_mods,
+      prior_scale                = prior_scale,
+      prior_bias                 = prior_bias,
+      prior_effect_null          = prior_effect_null,
+      prior_heterogeneity_null   = prior_heterogeneity_null,
+      prior_mods_null            = prior_mods_null,
+      prior_scale_null           = prior_scale_null,
+      prior_bias_null            = prior_bias_null,
+      rescale_priors             = rescale_priors,
+      prior_unit_information_sd  = prior_unit_information_sd,
+      prior_informed_field       = prior_informed_field,
+      prior_informed_subfield    = prior_informed_subfield,
+      data                       = object[["data"]],
+      model_type                 = model_type,
+      random_component_averaging = TRUE,
+      weightfunction_model       = selection
+    )
 
-  selection_control <- .check_selection_likelihood_control(selection_control)
-  .finalize_mv_object(
-    object                     = object,
-    selection_control          = selection_control,
-    only_priors                = isTRUE(dots[["only_priors"]])
-  )
+    selection_control <- .check_selection_likelihood_control(selection_control)
+    .finalize_mv_object(
+      object                     = object,
+      selection_control          = selection_control,
+      only_priors                = isTRUE(dots[["only_priors"]])
+    )
+  })
 }

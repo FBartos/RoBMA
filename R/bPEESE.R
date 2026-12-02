@@ -88,19 +88,21 @@ bPEESE <- function(
   if (isTRUE(dots[["only_data"]]))
     return(object)
 
-  ### check and store priors
-  object$priors <- .check_and_list_priors.brma(
-    prior_effect = prior_effect, prior_heterogeneity = prior_heterogeneity,
-    prior_mods = prior_mods, prior_scale = prior_scale,
-    prior_heterogeneity_allocation = prior_heterogeneity_allocation,
-    prior_bias = prior_bias,
-    rescale_priors                    = rescale_priors,
-    prior_unit_information_sd         = prior_unit_information_sd,
-    prior_informed_field              = prior_informed_field,
-    prior_informed_subfield           = prior_informed_subfield,
-    data = object[["data"]], bias_type = "PEESE")
-  .fit_and_finalize_object(
-    object,
-    only_priors = isTRUE(dots[["only_priors"]])
-  )
+  ### check and store priors, build and fit the model
+  .with_formula_reference_zero_note({
+    object$priors <- .check_and_list_priors.brma(
+      prior_effect = prior_effect, prior_heterogeneity = prior_heterogeneity,
+      prior_mods = prior_mods, prior_scale = prior_scale,
+      prior_heterogeneity_allocation = prior_heterogeneity_allocation,
+      prior_bias = prior_bias,
+      rescale_priors                    = rescale_priors,
+      prior_unit_information_sd         = prior_unit_information_sd,
+      prior_informed_field              = prior_informed_field,
+      prior_informed_subfield           = prior_informed_subfield,
+      data = object[["data"]], bias_type = "PEESE")
+    .fit_and_finalize_object(
+      object,
+      only_priors = isTRUE(dots[["only_priors"]])
+    )
+  })
 }
