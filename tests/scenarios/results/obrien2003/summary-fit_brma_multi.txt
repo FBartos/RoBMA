@@ -1,0 +1,14 @@
+
+Bayesian Multivariate Mixed-Effect Model (k = 43)
+
+Common Estimates
+                      Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
+tau_total            3.198 0.543 2.355 3.126 4.452     0.01042          0.019 2717 1.003
+tau2_prop(grp_study) 0.296 0.111 0.119 0.283 0.544     0.00194          0.018 3241 1.000
+tau2_prop(study)     0.704 0.111 0.456 0.717 0.881     0.00194          0.018 3241 1.000
+
+Meta-Regression
+           Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
+intercept 4.937 0.819 3.314 4.946 6.565     0.00782          0.010 10975 1.000
+bmicent   0.572 0.081 0.415 0.571 0.737     0.00073          0.009 12665 1.000
+

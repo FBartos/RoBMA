@@ -1,0 +1,4 @@
+         model      AIC
+1   correlated 329.7356
+2 uncorrelated 338.9851
+3   multilevel 204.1446

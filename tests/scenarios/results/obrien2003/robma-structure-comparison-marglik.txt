@@ -1,0 +1,2 @@
+   fit_brma_us  fit_brma_diag fit_brma_multi 
+             0              0              1 

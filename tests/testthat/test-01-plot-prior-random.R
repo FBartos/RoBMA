@@ -54,3 +54,31 @@ test_that("brma.mv fits with an SD allocation and a modelled SD are prepared for
   expect_true(is_cached_fit_valid("plot_prior_random_allocated"))
   expect_true(is_cached_fit_valid("plot_prior_random_scale"))
 })
+
+# A correlated random intercept and slope of a standardized predictor with the
+# default mean-variance allocation of its SDs. The predictor mean is not zero,
+# so the original-scale slope SD is the fitted SD divided by sd(x), while the
+# original-scale intercept SD combines both fitted SDs and their correlation.
+test_that("a brma.mv fit with an allocated random slope is prepared for the prior plots", {
+
+  withr::local_seed(3)
+  data <- data.frame(
+    study = rep(1:8, each = 4),
+    x     = stats::rnorm(32, 2, 1.5),
+    sei   = stats::runif(32, 0.10, 0.20)
+  )
+  intercepts <- stats::rnorm(8, 0, 0.20)
+  slopes     <- stats::rnorm(8, 0, 0.15)
+  data[["yi"]] <- 0.3 + 0.1 * data[["x"]] + intercepts[data[["study"]]] +
+    slopes[data[["study"]]] * data[["x"]] + stats::rnorm(32, 0, data[["sei"]])
+  fit_slope <- suppressWarnings(brma.mv(
+    yi = yi, V = diag(data[["sei"]]^2), data = data, measure = "GEN",
+    mods = ~ x, random = ~ (1 + x | study), prior_unit_information_sd = 1,
+    chains = 2, burnin = 500, adapt = 500, sample = 2500, seed = 1,
+    silent = TRUE, parallel = FALSE
+  ))
+
+  save_fit("plot_prior_random_slope", fit_slope)
+
+  expect_true(is_cached_fit_valid("plot_prior_random_slope"))
+})

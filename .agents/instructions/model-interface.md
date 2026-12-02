@@ -223,10 +223,16 @@ types, and query failures retain the generic evaluator. Algorithm version 40
 invalidates older density requests and plans; result schema 6 and fit-cache
 schema 8 are unchanged.
 
-Allocated component SD density targets in predictor-scaled blocks require the
-standardized view or KDE for original-scale requests, following the structured
-scaled-component capability. The restriction is block-wide, including centered
-intercepts with accidental draw parity; direct one-to-one transforms remain supported.
+An original-scale allocated SD whose catalog key declares a finite
+`source_scale` c (c times its fitted SD) uses the fitted-scale density target,
+with its gate selection and its fitted prior law for ordinate classification,
+and the affine display transform c. Gate-only SDs keep the fitted-scale
+refusal of precomputed densities. Other allocated component SDs in
+predictor-scaled blocks, and keys stored without the scale, require the
+standardized view or KDE for original-scale requests; decide from the key,
+never from draws. Direct one-to-one transforms remain supported. A rejected
+density with a display transform reports its draws, range, support, atoms and
+grid in display units and keeps the estimator's record as `estimator_scale`.
 Positive point sources times stochastic allocation weights have continuous target
 laws but cannot use the source-held-weight density chart. Refuse that chart through
 the existing random-target cause and KDE remedy; source-zero and gate atoms retain
