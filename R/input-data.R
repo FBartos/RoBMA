@@ -634,7 +634,7 @@ NULL
     paste0(
       "For one coefficient per level of a factor, give its term an independent ",
       "prior in '", prior_argument, "' (prior_factor(..., contrast = ",
-      "\"independent\")) or set 'set_contrast_factor_predictors' to \"independent\"."
+      "\"independent\"))."
     )
   }
   stop(structure(

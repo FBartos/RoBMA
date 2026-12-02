@@ -541,7 +541,7 @@ test_that("a formula argument whose coding attribute is not \"declared\" is refu
     paste0(
       "For one coefficient per level of a factor, give its term an independent ",
       "prior in '", prior_argument, "' (prior_factor(..., contrast = ",
-      "\"independent\")) or set 'set_contrast_factor_predictors' to \"independent\"."
+      "\"independent\"))."
     )
   }
   message_of <- function(argument, value, remedy) {
