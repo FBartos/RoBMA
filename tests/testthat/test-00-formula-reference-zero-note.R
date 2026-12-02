@@ -366,6 +366,97 @@ test_that("several cases of one formula share a paragraph and its remedies", {
 })
 
 
+test_that("the terms to add are every lower-order term needed, so that applying them leaves no case", {
+
+  # 'g:h:x' without 'h:x' and 'g:x': adding those two alone leaves 'h:x' and
+  # 'g:x' without 'x', so the note names 'x' as well
+  three_way <- function(block = NA_character_) {
+    cases <- rbind(.refzero_cases("mu", block), .refzero_cases("mu", block))
+    cases[["term"]]           <- "g:h:x"
+    cases[["factor"]]         <- c("g", "h")
+    cases[["reference"]]      <- c("a", "u")
+    cases[["omitted"]]        <- c("h:x", "g:x")
+    cases[["omitted_factor"]] <- TRUE
+    cases
+  }
+  sentences <- function(holder, zero) {
+    paste0(
+      "'g:h:x' codes 'g' by treatment contrasts and ", holder, " has no term ",
+      "'h:x', so the 'h:x' coefficients of the reference level 'a' ", zero, "; ",
+      "'g:h:x' codes 'h' by treatment contrasts and ", holder, " has no term ",
+      "'g:x', so the 'g:x' coefficients of the reference level 'u' ", zero, ". "
+    )
+  }
+  levels_x <- c("ga:hu:x", "gb:hu:x", "gc:hu:x", "ga:hv:x", "gb:hv:x", "gc:hv:x", "ga:hw:x", "gb:hw:x", "gc:hw:x")
+  added_columns <- c(
+    "(Intercept)", "gb", "gc", "hv", "hw", "x", "gb:hv", "gc:hv", "gb:hw", "gc:hw",
+    "hv:x", "hw:x", "gb:x", "gc:x", "gb:hv:x", "gc:hv:x", "gb:hw:x", "gc:hw:x"
+  )
+
+  fixed <- .refzero_build("brma", mods = ~ g + h + g:h + g:h:x)
+  .expect_refzero_note(fixed, three_way(), paste0(
+    "In 'mods', ", sentences("the formula", "are fixed at zero"),
+    "Add 'h:x', 'g:x' and 'x' to 'mods' or give 'g:h:x' an independent prior ",
+    "in 'prior_mods' (prior_factor(..., contrast = \"independent\")), so that no ",
+    "coefficient of the reference level is fixed at zero."
+  ), "three-way fixed")
+  added <- .refzero_build("brma", mods = ~ g + h + g:h + g:h:x + h:x + g:x + x)
+  expect_length(added[["notes"]], 0L)
+  expect_identical(.refzero_columns(added[["value"]])[["fixed"]], added_columns)
+  independent <- .refzero_build("brma", mods = ~ g + h + g:h + g:h:x, prior_mods = list("g:h:x" = .refzero_independent()))
+  expect_length(independent[["notes"]], 0L)
+  expect_identical(
+    .refzero_columns(independent[["value"]])[["fixed"]],
+    c("(Intercept)", "gb", "gc", "hv", "hw", "gb:hv", "gc:hv", "gb:hw", "gc:hw", levels_x)
+  )
+
+  random <- .refzero_build("brma.mv", mods = ~ x, random = ~ us(1 + g + h + g:h + g:h:x | id))
+  .expect_refzero_note(random, three_way("id"), paste0(
+    "In random-effect block 'id', ", sentences("the block", "have no random effect"),
+    "Add 'h:x', 'g:x' and 'x' to the block, or use prior_heterogeneity = ",
+    "prior_random(id = random_block(contrasts = c(g = \"independent\", h = ",
+    "\"independent\"))), so that the reference level has a random effect."
+  ), "three-way block")
+  added <- .refzero_build("brma.mv", mods = ~ x, random = ~ us(1 + g + h + g:h + g:h:x + h:x + g:x + x | id))
+  expect_length(added[["notes"]], 0L)
+  expect_identical(.refzero_columns(added[["value"]])[["block"]], added_columns)
+
+  # 'h:x' is in the formula, so 'g' has no case; adding 'g:x' still needs 'x'
+  partial <- .refzero_build("brma", mods = ~ g + h + g:h + h:x + g:h:x)
+  cases   <- three_way()[c(2L, 2L), ]
+  cases[1L, c("term", "omitted", "omitted_factor")] <- list("h:x", "x", FALSE)
+  rownames(cases) <- NULL
+  .expect_refzero_note(partial, cases, paste0(
+    "In 'mods', 'h:x' codes 'h' by treatment contrasts and the formula has no ",
+    "term 'x', so the 'x' coefficient of the reference level 'u' is fixed at ",
+    "zero; 'g:h:x' codes 'h' by treatment contrasts and the formula has no term ",
+    "'g:x', so the 'g:x' coefficients of the reference level 'u' are fixed at ",
+    "zero. Add 'x' and 'g:x' to 'mods' or give 'h:x' and 'g:h:x' independent ",
+    "priors in 'prior_mods' (prior_factor(..., contrast = \"independent\")), so ",
+    "that no coefficient of the reference level is fixed at zero."
+  ), "partial")
+  expect_length(.refzero_build("brma", mods = ~ g + h + g:h + h:x + g:h:x + g:x + x)[["notes"]], 0L)
+
+  # moderators of a 'yi' formula are named as such
+  dat <- .refzero_data()
+  yi  <- .refzero_catch(brma(
+    yi = yi ~ g + g:x, sei = sei, data = dat, measure = "GEN",
+    prior_unit_information_sd = 1, only_priors = TRUE
+  ))
+  .expect_refzero_note(yi, .refzero_cases("mu"), paste0(
+    "In the 'yi' formula, 'g:x' codes 'g' by treatment contrasts and the formula ",
+    "has no term 'x', so the 'x' coefficient of the reference level 'a' is fixed ",
+    "at zero. Add 'x' to the 'yi' formula or give 'g:x' an independent prior in ",
+    "'prior_mods' (prior_factor(..., contrast = \"independent\")), so that no ",
+    "coefficient of the reference level is fixed at zero."
+  ), "yi formula")
+  expect_length(.refzero_catch(brma(
+    yi = yi ~ g + x + g:x, sei = sei, data = dat, measure = "GEN",
+    prior_unit_information_sd = 1, only_priors = TRUE
+  ))[["notes"]], 0L)
+})
+
+
 test_that("a formula argument whose coding attribute is not \"declared\" is refused in every constructor family", {
 
   coded   <- .refzero_with_coding

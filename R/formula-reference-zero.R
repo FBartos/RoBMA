@@ -132,7 +132,9 @@
 
 # The paragraph of the cases of one formula or random-effect block: what is
 # fixed at zero and why, then the remedies available through RoBMA's
-# arguments.
+# arguments: the lower-order terms whose addition leaves no case (omitted
+# when they cannot be established) and the independent coding of the terms
+# (of the factors, in a block).
 .formula_reference_zero_paragraph <- function(cases, data) {
 
   block     <- cases[["block"]][[1L]]
@@ -140,36 +142,135 @@
   sentences <- vapply(seq_len(nrow(cases)), function(i) {
     .formula_reference_zero_sentence(cases[i, , drop = FALSE], random = random)
   }, character(1))
-  omitted   <- unique(cases[["omitted"]])
-  omitted   <- ifelse(omitted == "1", "the intercept", paste0("'", omitted, "'"))
-  omitted   <- paste0(omitted, collapse = " and ")
+  additions <- .formula_reference_zero_additions(
+    cases   = cases,
+    formula = .formula_reference_zero_formula(cases, data)
+  )
+  additions <- if (length(additions) > 0L) .formula_reference_zero_listing(additions)
 
   if (random) {
-    factors <- unique(cases[["factor"]])
+    factors  <- unique(cases[["factor"]])
+    remedies <- paste0(c(
+      if (!is.null(additions)) paste0("add ", additions, " to the block"),
+      paste0(
+        "use prior_heterogeneity = prior_random(", block,
+        " = random_block(contrasts = c(",
+        paste0(factors, " = \"independent\"", collapse = ", "), ")))"
+      )
+    ), collapse = ", or ")
     return(paste0(
       "In random-effect block '", block, "', ",
       paste0(sentences, collapse = "; "), ". ",
-      "Add ", omitted, " to the block, or use prior_heterogeneity = ",
-      "prior_random(", block, " = random_block(contrasts = c(",
-      paste0(factors, " = \"independent\"", collapse = ", "), "))), ",
-      "so that the reference level has a random effect."
+      toupper(substr(remedies, 1L, 1L)), substr(remedies, 2L, nchar(remedies)),
+      ", so that the reference level has a random effect."
     ))
   }
 
   argument <- .formula_reference_zero_argument(cases[["parameter"]][[1L]], data)
   terms    <- unique(cases[["term"]])
-  remedies <- paste0(
-    "add ", omitted, " to ", argument[["formula"]], " or give ",
-    paste0("'", terms, "'", collapse = " and "),
-    if (length(terms) > 1L) " independent priors" else " an independent prior",
-    " in ", argument[["prior"]], " (prior_factor(..., contrast = \"independent\"))"
-  )
+  remedies <- paste0(c(
+    if (!is.null(additions)) paste0("add ", additions, " to ", argument[["formula"]]),
+    paste0(
+      "give ", paste0("'", terms, "'", collapse = " and "),
+      if (length(terms) > 1L) " independent priors" else " an independent prior",
+      " in ", argument[["prior"]], " (prior_factor(..., contrast = \"independent\"))"
+    )
+  ), collapse = " or ")
 
   paste0(
     "In ", argument[["formula"]], ", ", paste0(sentences, collapse = "; "), ". ",
     toupper(substr(remedies, 1L, 1L)), substr(remedies, 2L, nchar(remedies)),
     ", so that no coefficient of the reference level is fixed at zero."
   )
+}
+
+
+# The lower-order terms that 'formula' (of the cases of one formula or
+# random-effect block) needs so that no case is left: a case term is coded by
+# treatment contrasts in the factors of the paragraph's cases, and each term
+# without one or more of these factors needs its own lower-order terms, down
+# to the intercept ("1"). Terms the formula has are not listed. NULL when they
+# cannot be established: no formula, or a case factor that is not a variable
+# of its term.
+.formula_reference_zero_additions <- function(cases, formula) {
+
+  if (is.null(formula)) {
+    return(NULL)
+  }
+  formula_terms <- stats::terms(formula)
+  has_intercept <- identical(as.integer(attr(formula_terms, "intercept")), 1L)
+  key           <- function(variables) paste0(sort(variables), collapse = ":")
+  written       <- vapply(
+    strsplit(attr(formula_terms, "term.labels"), ":", fixed = TRUE),
+    key, character(1)
+  )
+  treatment     <- unique(cases[["factor"]])
+
+  additions <- character()
+  added     <- character()
+  for (term in unique(cases[["term"]])) {
+    variables <- strsplit(term, ":", fixed = TRUE)[[1L]]
+    if (!all(cases[["factor"]][cases[["term"]] == term] %in% variables)) {
+      return(NULL)
+    }
+    factors <- intersect(variables, treatment)
+    for (size in seq_along(factors)) {
+      for (removed in utils::combn(length(factors), size, simplify = FALSE)) {
+        remaining <- setdiff(variables, factors[removed])
+        if (length(remaining) == 0L) {
+          if (has_intercept || "1" %in% added) next
+          additions <- c(additions, "1")
+          added     <- c(added, "1")
+        } else if (!key(remaining) %in% c(written, added)) {
+          additions <- c(additions, paste0(remaining, collapse = ":"))
+          added     <- c(added, key(remaining))
+        }
+      }
+    }
+  }
+
+  return(additions)
+}
+
+
+# The formula of the cases of one formula or random-effect block: 'mods' (or
+# the right side of the 'yi' formula), a 'scale' formula, or the formula of
+# the block's terms. NULL when the data have none.
+.formula_reference_zero_formula <- function(cases, data) {
+
+  parameter <- cases[["parameter"]][[1L]]
+  block     <- cases[["block"]][[1L]]
+  if (!is.na(block)) {
+    for (term in attr(data[["location"]], "random_effects")[["terms"]]) {
+      if (identical(term[["block_name"]], block)) {
+        return(term[["term_formula"]])
+      }
+    }
+    return(NULL)
+  }
+  if (identical(parameter, "mu")) {
+    return(attr(data[["mods"]], "formula", exact = TRUE))
+  }
+  for (spec in .data_scale_component_specs(data)) {
+    if (identical(spec[["parameter"]], parameter)) {
+      return(spec[["formula"]])
+    }
+  }
+
+  return(NULL)
+}
+
+
+# Terms as listed in the note: "1" is the intercept, the others are quoted,
+# joined by commas and a final 'and'.
+.formula_reference_zero_listing <- function(terms) {
+
+  terms <- ifelse(terms == "1", "the intercept", paste0("'", terms, "'"))
+  if (length(terms) == 1L) {
+    return(terms)
+  }
+
+  paste0(paste0(terms[-length(terms)], collapse = ", "), " and ", terms[[length(terms)]])
 }
 
 
@@ -201,13 +302,13 @@
 }
 
 
-# The RoBMA arguments of a fixed-effect formula parameter: the formula and its
-# prior argument.
+# The RoBMA arguments of a fixed-effect formula parameter: the formula ('mods'
+# or the moderators of a 'yi' formula) and its prior argument.
 .formula_reference_zero_argument <- function(parameter, data) {
 
   if (identical(parameter, "mu")) {
     return(list(
-      formula = "'mods'",
+      formula = if (is.null(attr(data[["mods"]], "formula_yi", exact = TRUE))) "'mods'" else "the 'yi' formula",
       prior   = "'prior_mods'"
     ))
   }
