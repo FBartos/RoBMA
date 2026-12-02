@@ -5,7 +5,8 @@ context("Random-effect priors that the constructors refuse")
 # gate_action = "remove", so a user's allocation that redistributes the
 # variance of closed components is refused when the prior is accepted, in
 # every constructor family, also as a child connected through allocation_ref().
-# Only the prior construction is checked (no fitting).
+# BayesTools refuses a 'multiply_by' attribute on a random-effect prior that
+# the model uses. Only the prior construction is checked (no fitting).
 
 test_that("a redistributing variance allocation is refused by every .mv constructor family", {
 
@@ -88,4 +89,35 @@ test_that("a redistributing variance allocation is refused by every .mv construc
       fixed = TRUE
     )
   }
+})
+
+
+test_that("a multiply_by attribute on a random-effect SD prior that the model uses is refused", {
+
+  dat <- data.frame(
+    yi = c(0.10, 0.25, 0.15, 0.30, 0.05, 0.20),
+    vi = rep(0.04, 6),
+    x  = c(-1, -0.5, 0, 0.5, 1, 1.5),
+    id = factor(rep(c("s1", "s2", "s3"), each = 2))
+  )
+  sd <- BayesTools::prior("normal", list(0, 0.5), truncation = list(0, Inf))
+  attr(sd, "multiply_by") <- "mu_intercept"
+  common <- list(yi = quote(yi), V = quote(vi), data = dat, measure = "GEN",
+                 mods = ~ x, random = ~ 1 | id, prior_unit_information_sd = 1,
+                 only_priors = TRUE, silent = TRUE)
+
+  # through a complete prior_random() and through the SD prior RoBMA completes
+  expect_error(
+    do.call(brma.mv, c(common, list(prior_heterogeneity = BayesTools::prior_random(sd = sd)))),
+    class = "BayesTools_random_effects_multiply_by"
+  )
+  for (constructor in c("brma.mv", "BMA.mv", "RoBMA.mv")) {
+    expect_error(
+      do.call(constructor, c(common, list(prior_heterogeneity = sd))),
+      class = "BayesTools_random_effects_multiply_by"
+    )
+  }
+  # without the attribute, the same prior is accepted
+  attr(sd, "multiply_by") <- NULL
+  expect_s3_class(do.call(brma.mv, c(common, list(prior_heterogeneity = sd))), "brma.mv")
 })

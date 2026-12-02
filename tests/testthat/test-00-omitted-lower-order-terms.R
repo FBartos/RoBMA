@@ -291,3 +291,29 @@ test_that("random-coefficient blocks code a factor by its contrast in a slope wh
                      c("(Intercept)", "ga:x", "gb:x", "gc:x"), info = constructor)
   }
 })
+
+
+test_that("model-averaging constructors refuse us() blocks that correlate several mean-difference factor terms", {
+
+  # 'g' and 'g:x' of `~ g * x` are mean-difference units in the model-averaging
+  # constructors; an unstructured block cannot correlate two such units. A
+  # treatment-coded block (or 'diag()') is accepted.
+  dat    <- .omitted_term_data()
+  common <- .omitted_term_arguments(dat)
+  common[["sei"]] <- NULL
+  block  <- list(V = dat[["sei"]]^2, mods = ~ g * x, random = ~ us(1 + g + g:x | id))
+
+  for (constructor in c("BMA.mv", "RoBMA.mv")) {
+    expect_error(
+      do.call(constructor, c(common, block)),
+      class = "BayesTools_random_effects_exchangeable_units_unavailable"
+    )
+    treatment <- .with_coding_notes(do.call(constructor, c(common, block, list(
+      prior_heterogeneity = prior_random(id = random_block(contrasts = c(g = "treatment")))
+    ))))
+    expect_identical(.omitted_term_block_columns(treatment[["value"]]),
+                     c("(Intercept)", "gb", "gc", "gb:x", "gc:x"), info = constructor)
+    expect_true(.all_components(treatment[["value"]][["priors"]][["mods"]][["g:x"]],
+                                BayesTools::is.prior.meandif), info = constructor)
+  }
+})
