@@ -1492,13 +1492,43 @@ test_that("a plain zero null of a factor term follows the contrast of its altern
     }
   }
 
-  # a non-zero plain point prior on a factor term stays refused
-  expect_error(
-    BMA.norm(yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN", mods = ~ g,
-             prior_mods_null = list(g = BayesTools::prior("point", list(0.2))),
-             prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE),
-    "Unsupported prior distribution defined for 'g' factor variable", fixed = TRUE
+  # A non-zero plain point prior on a factor term stays refused, by RoBMA with
+  # the argument and the point forms it accepts, before BayesTools refuses it
+  # with a remedy (prior_none()) that RoBMA does not accept on terms.
+  point <- list(g = BayesTools::prior("point", list(0.2)))
+  refusal <- function(argument) {
+    paste0(
+      "The factor term 'g' has a point prior at 0.2 in '", argument, "'. A point ",
+      "prior on a factor term must be a point prior at zero, prior(\"point\", list(0)), ",
+      "which fixes the term at zero in any contrast, or a prior_factor() point prior, ",
+      "whose value is defined in its contrast, e.g., ", argument, " = list(g = ",
+      "prior_factor(\"point\", list(0.2), contrast = \"treatment\"))."
+    )
+  }
+  common <- list(yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN",
+                 prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
+  calls <- list(
+    prior_mods       = list("brma", list(mods = ~ g + x, prior_mods = point)),
+    prior_mods       = list("BMA.norm", list(mods = ~ g + x, prior_mods = point)),
+    prior_mods_null  = list("BMA.norm", list(mods = ~ g + x, prior_mods_null = point)),
+    prior_mods_null  = list("RoBMA", list(mods = ~ g, prior_mods_null = point)),
+    prior_scale      = list("brma", list(mods = ~ x, scale = ~ g, prior_scale = point)),
+    prior_scale_null = list("BMA.norm", list(mods = ~ x, scale = ~ g, prior_scale_null = point,
+                                             prior_heterogeneity_null = NULL))
   )
+  for (i in seq_along(calls)) {
+    argument <- names(calls)[[i]]
+    expect_error(
+      do.call(calls[[i]][[1L]], c(common, calls[[i]][[2L]])),
+      refusal(argument), fixed = TRUE, class = "RoBMA_prior_error"
+    )
+  }
+  # a prior_factor() point at the same value is accepted
+  accepted <- BMA.norm(yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN",
+    mods = ~ g, prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE,
+    prior_mods = list(g = BayesTools::prior_factor("normal", list(0, 1), contrast = "treatment")),
+    prior_mods_null = list(g = BayesTools::prior_factor("point", list(0.2), contrast = "treatment")))
+  expect_equal(accepted[["priors"]][["mods"]][["g"]][[1L]][["parameters"]][["location"]], 0.2)
 })
 
 

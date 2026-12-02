@@ -204,6 +204,21 @@ test_that("an independent prior gives one coefficient per level in model-averagi
                "the 'meandif' contrast in 'prior_mods_null'"),
         class = "RoBMA_prior_contrast_conflict", fixed = TRUE
       )
+      # The conflict is found before the null formula is compiled, where the
+      # mean-difference null of 'g:x' next to the treatment null of 'g' would
+      # stop BayesTools first with an error naming neither term nor argument.
+      treatment_alternative <- list(
+        g     = prior_factor("normal", list(0, 0.5), contrast = "treatment"),
+        "g:x" = prior_factor("normal", list(0, 0.5), contrast = "treatment")
+      )
+      expect_error(
+        suppressMessages(do.call(constructor, c(common, list(mods = mods,
+          prior_mods = treatment_alternative,
+          prior_mods_null = list("g:x" = prior_factor("point", list(0), contrast = "meandif")))))),
+        paste0("The factor term 'g:x' uses the 'treatment' contrast in 'prior_mods' but ",
+               "the 'meandif' contrast in 'prior_mods_null'"),
+        class = "RoBMA_prior_contrast_conflict", fixed = TRUE
+      )
       # a plain point prior at zero declares no contrast and follows the
       # alternative: the null is the independent zero spike
       plain <- do.call(constructor, c(common, list(mods = mods, prior_mods = alternative,

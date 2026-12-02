@@ -235,11 +235,19 @@
     prior_list <- list()
   } else if (!missing(prior_list)) {
     # check the priors and apply rescaling if specified
+    factor_terms <- .formula_factor_terms(data[[parameter]])
     for (i in seq_along(prior_list)) {
       if (!is.null(names(prior_list)) && identical(names(prior_list)[[i]], "intercept")) {
         prior_list[[i]] <- .check_prior.formula_intercept(prior_list[[i]], parameter)
       } else {
         .check_prior.term(prior_list[[i]])
+        if (!is.null(names(prior_list)) && names(prior_list)[[i]] %in% factor_terms) {
+          .check_prior.factor_term_point(
+            prior    = prior_list[[i]],
+            term     = names(prior_list)[[i]],
+            argument = paste0("prior_", parameter, if (set_default_spike) "_null")
+          )
+        }
       }
       if (BayesTools::is.prior.regularized(prior_list[[i]]) ||
           !is.null(attr(prior_list[[i]], "regularized_spec", exact = TRUE))) {
@@ -915,6 +923,15 @@
         )
       }
     }
+    # A declared factor null is compared with its alternative before the null
+    # formula is compiled: there, a factor whose terms mix contrasts stops
+    # BayesTools first with an error that names neither term nor argument.
+    for (term in intersect(retained_null, names(prior_list_null))) {
+      .check_prior_null_contrast(
+        term, parameter, prior_list_null[[term]], prior_list_alt[[term]],
+        null_source = "term"
+      )
+    }
   }
 
   # The alternative intercept is the complete prior; the null-side builder
@@ -976,20 +993,16 @@
 
     # the null and the alternative of a term share one factor contrast
     if (length(temp_prior_list) == 2L) {
-      null_contrast <- .prior_factor_contrast(temp_prior_list[[1L]])
-      alt_contrast  <- .prior_factor_contrast(temp_prior_list[[2L]])
-      if (!is.na(null_contrast) && !is.na(alt_contrast) && null_contrast != alt_contrast) {
-        .stop_prior_contrast_conflict(
-          par, parameter, alt_contrast, null_contrast,
-          null_source = if (par %in% term_null_entries) {
-            "term"
-          } else if (global_factor_null) {
-            "global_factor"
-          } else {
-            "default"
-          }
-        )
-      }
+      .check_prior_null_contrast(
+        par, parameter, temp_prior_list[[1L]], temp_prior_list[[2L]],
+        null_source = if (par %in% term_null_entries) {
+          "term"
+        } else if (global_factor_null) {
+          "global_factor"
+        } else {
+          "default"
+        }
+      )
     }
 
     prior_list[[par]] <- if (length(temp_prior_list) == 1L &&
@@ -1046,6 +1059,63 @@
   location <- prior[["parameters"]][["location"]]
 
   is.numeric(location) && length(location) >= 1L && isTRUE(all(location == 0))
+}
+
+
+# The terms of a formula that contain a factor (or character) predictor, the
+# terms BayesTools types as factor terms.
+.formula_factor_terms <- function(data) {
+
+  term_labels <- attr(stats::terms(attr(data, "formula")), "term.labels")
+  is_factor_term <- vapply(strsplit(term_labels, ":", fixed = TRUE), function(variables) {
+    any(vapply(variables, function(variable) {
+      is.factor(data[[variable]]) || is.character(data[[variable]])
+    }, logical(1)))
+  }, logical(1))
+
+  term_labels[is_factor_term]
+}
+
+
+# A point prior on a factor term is a value in a coding: a plain point prior is
+# accepted only at zero, which fixes the term at zero in any contrast; another
+# value needs a prior_factor() point prior, which declares its contrast.
+# BayesTools' refusal recommends prior_none(), which RoBMA refuses on terms.
+.check_prior.factor_term_point <- function(prior, term, argument) {
+
+  if (!BayesTools::is.prior.point(prior) || BayesTools::is.prior.factor(prior) ||
+      BayesTools::is.prior.mixture(prior) || BayesTools::is.prior.spike_and_slab(prior) ||
+      .is_plain_zero_prior(prior)) {
+    return(invisible(TRUE))
+  }
+
+  location <- paste(deparse(prior[["parameters"]][["location"]]), collapse = "")
+  stop(structure(
+    list(message = paste0(
+      "The factor term '", term, "' has a point prior at ", location, " in '",
+      argument, "'. A point prior on a factor term must be a point prior at zero, ",
+      "prior(\"point\", list(0)), which fixes the term at zero in any contrast, or a ",
+      "prior_factor() point prior, whose value is defined in its contrast, e.g., ",
+      argument, " = list(", deparse(as.name(term), backtick = TRUE),
+      " = prior_factor(\"point\", list(", location, "), contrast = \"treatment\"))."
+    ), call = NULL),
+    class = c("RoBMA_prior_error", "error", "condition")
+  ))
+}
+
+
+# The null and the alternative prior of a factor term need the same contrast.
+.check_prior_null_contrast <- function(term, parameter, null, alternative,
+                                       null_source = c("default", "term", "global_factor")) {
+
+  null_contrast <- .prior_factor_contrast(null)
+  alt_contrast  <- .prior_factor_contrast(alternative)
+  if (!is.na(null_contrast) && !is.na(alt_contrast) && null_contrast != alt_contrast) {
+    .stop_prior_contrast_conflict(term, parameter, alt_contrast, null_contrast,
+                                  null_source = null_source)
+  }
+
+  invisible(TRUE)
 }
 
 
