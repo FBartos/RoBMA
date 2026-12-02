@@ -249,9 +249,10 @@ struct Scalar {
   static SELNORM_TAIL_INLINE Value multiply(Value a, Value b) { return a * b; }
   static SELNORM_TAIL_INLINE Value divide(Value a, Value b) { return a / b; }
   // a * b + c through std::fma, as the scalar loop of upper_tail_affine and
-  // the star path's original scalar ordinates form it (MinGW's library fma can
-  // differ from the hardware one in the last bit, so each quantity keeps its
-  // own routine).
+  // the star path's original scalar ordinates form it (MinGW's library fma is
+  // not correctly rounded and can differ from the hardware one by more than
+  // the last bit where the sum cancels, so each quantity keeps its own
+  // routine).
   static SELNORM_TAIL_INLINE Value fused(Value a, Value b, Value c) { return std::fma(a, b, c); }
   // The same through selnorm_fma, as stable_affine_score forms the bounded
   // normalizers' score (hardware where the CPU has it).

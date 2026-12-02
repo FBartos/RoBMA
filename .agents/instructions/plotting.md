@@ -318,10 +318,12 @@ explicit fused multiply-adds, rounding barriers, masks, table rows loaded and
 transposed); every function with intrinsics has its own `target` attribute
 and no lambda. The lanes behind `star_lane()` are the scalar lane (0)
 everywhere; AVX2 (1, four wide) in x86-64 builds by GCC or clang and AVX-512
-(2, eight wide) in those by GCC, chosen at run time from the CPU (clang 18 and
-later take 512-bit intrinsics and the `"+v"` barrier only with the `evex512`
-feature, so the AVX-512 lane, its tail-kernel copy and its barrier are guarded
-from clang's parser, `SELNORM_STAR_HAS_AVX512`); and NEON (3, two wide) in
+(2, eight wide) in those by GCC, chosen at run time from the CPU (clang 19.1.7
+rejected the 512-bit intrinsics and the `"+v"` barrier on baseline x86-64
+targets without the `evex512` feature, while a clang 21.1.8 Linux build
+compiled and ran the lane; rather than follow clang versions, the AVX-512 lane,
+its tail-kernel copy and its barrier are guarded from clang's parser,
+`SELNORM_STAR_HAS_AVX512`); and NEON (3, two wide) in
 AArch64 builds by GCC or clang whose target has Advanced SIMD (`__ARM_NEON`;
 part of the base architecture, so every build that does not disable it).
 Other compilers, architectures and targets use the scalar lane, and the lane
@@ -339,15 +341,32 @@ the vector lanes fuse a location exactly when the build fuses the scalar
 expression (`star_lean_location_fused()`; clang contracts it by default on
 AArch64), and planner and Horner products stay unfused in every lane (rounding
 barriers that GCC and clang both keep). Grid scores
-(`fma(z, sei, -center) / sd`), grid routing (which weighted points a group
-adds) and pending points are identical too where the scalar lane's `std::fma`
-is correctly rounded (hardware FMA, glibc, Apple's libm). MinGW's software
-`fma`, which a Windows build without FMA in its target calls, misrounds some
-scores in the last bit (18 of 74 in a probe), so there the scalar lane's
-scores can differ by an ulp, which moves a point's routing only where a guard
-is that close to its threshold. Grid sums differ in the last bits through the
-Gaussian ordinate (below; the review measured 365 of 1,824 sums, at most
-4.3e-16 relative). Values differ only where an existing primitive differs by
+(`fma(z, sei, -center) / sd`) are identical across lanes where the scalar
+lane's `std::fma` is correctly rounded, as the vector lanes' hardware FMA is
+(hardware FMA, glibc, Apple's libm). MinGW's software `fma`, which a Windows
+build without FMA in its target calls, is not: it splits both factors into
+26-bit halves and rounds `c` plus the high product before adding the low
+products. The scalar lane's score there differs by that rounding amplified by
+the cancellation in `z * sei - center`, which no number of ulps of the score
+bounds (two ulps at an ordinary point, 4.6e-6 relative where `z * sei` nearly
+cancels `center`). Grid routing (which weighted points a group adds and which
+it lists as pending for the scalar evaluation: the long-double Horner, else
+the original components) agrees across lanes except at the thresholds of the
+score guard (|t| within the Cephes cut 37.5193, normal or zero), the Horner
+guards (every product and sum normal, or an exact zero of zero operands) and
+the final product guard (polynomial times ordinate positive and finite), where
+a last-bit difference in the score or in the Gaussian ordinate can move a
+point. The lane tests pin two such points: with MinGW's `fma` the scalar lane
+adds a point at score -37.519144 that the vector lanes, at the correctly
+rounded -37.519318, list as pending; at identical scores the vector lanes'
+ordinate, one ulp above the scalar lane's, rounds a product next to 2^-1075 up
+to 2^-1074 (added) where the scalar lane's rounds to zero (pending). Every
+such point stays on an existing route, added within the charged bounds (a
+product below the smallest normal is inside the underflow charge), pending, or
+evaluated from the original components, so the result stays inside the
+reported error. Grid sums differ in the last bits through the Gaussian
+ordinate (below; the review measured 365 of 1,824 sums, at most 4.3e-16
+relative). Values differ only where an existing primitive differs by
 lane, within the charged bounds: in the bounded two-bin route at
 6 <= |score| < 8 (the scalar lane's library `erfc` against the vector lanes'
 rational tail), and at every score outside the table when the smaller weight

@@ -38,10 +38,11 @@
 #define SELNORM_STAR_HAS_X86 0
 #endif
 // The AVX-512 star lane, its tail-kernel copy and its register barrier are
-// compiled by GCC only: clang 18 and later accept 512-bit intrinsics and the
-// "+v" barrier only with the evex512 target feature, which earlier clang
-// versions do not know. Under clang on x86-64 the star path has the scalar
-// and AVX2 lanes.
+// compiled by GCC only: clang 19.1.7 rejected the 512-bit intrinsics and the
+// "+v" barrier on baseline x86-64 targets without the evex512 target feature
+// (which earlier clang versions do not know), while a clang 21.1.8 build
+// accepted them; the rule does not follow clang versions. Under clang on
+// x86-64 the star path has the scalar and AVX2 lanes.
 #if SELNORM_STAR_HAS_X86 && !defined(__clang__)
 #define SELNORM_STAR_HAS_AVX512 1
 #else

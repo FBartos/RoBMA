@@ -9,7 +9,9 @@
 // only decide how many values one operation handles, so every lane returns the
 // same bits from the same inputs, apart from the lane's own Gaussian ordinate
 // (selnorm-tail.h: the vector lanes compensate the square with a fused
-// multiply-add, the scalar lane keeps Cody's split).
+// multiply-add, the scalar lane keeps Cody's split) and the scalar lane's
+// std::fma where the platform's is not correctly rounded (MinGW's software
+// fma).
 
 typedef SELNORM_STAR_LANE Lane;
 
@@ -44,8 +46,11 @@ SELNORM_STAR_TARGET SELNORM_TAIL_INLINE Lane::Mask is_normal(Lane::Value x)
 // `scores` (last - first values) in a loop of their own, which keeps the
 // scalar lane's fma call out of the Horner loop; a guard checks the common
 // case (a normal intermediate) first and the exact-zero exceptions only when
-// some lane needs them. `executed`, when given, receives the bit of this lane
-// (1 << Lane::id), for the tests.
+// some lane needs them. Lanes add and list the same points except at a
+// guard's threshold, where a last-bit difference in the score (the scalar
+// lane's std::fma) or in the Gaussian ordinate can move a point between the
+// two. `executed`, when given, receives the bit of this lane (1 << Lane::id),
+// for the tests.
 SELNORM_STAR_TARGET int grid_group(const double *z, const double *weight, int first, int last,
     double sei, double center, double sd, const double *coefficient, double *accum, int *pending,
     double *scores, unsigned *executed)

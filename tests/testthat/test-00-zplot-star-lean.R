@@ -782,14 +782,17 @@ test_that("the shared grid kernel evaluates the same points in every lane", {
     }
     # A score is fma(z, sei, -center) / sd: correctly rounded in the vector
     # lanes (hardware FMA) and in the scalar lane where its std::fma is (glibc,
-    # Apple's libm, hardware FMA; not MinGW's software fma, which misrounds some
-    # in the last bit, so there the scalar lane's scores can differ by an ulp).
+    # Apple's libm, hardware FMA; not MinGW's software fma, whose error the
+    # cancellation in z * sei - center amplifies: at these points the scalar
+    # scores stay within 2^-51 relative, but no bound in ulps holds in general,
+    # see the routing fixtures below).
     scores <- vapply(case$z, function(x) .star_lean_exact_fma(x, sei, -center), 0) / sd
     exact_fma <- identical(scalar$scores, scores)
     expect_true(exact_fma || .Platform$OS.type == "windows")
     for (run in runs[-1L]) {
-      # Every lane then forms the same scores and routes the same points: the
-      # same points added (nonzero increments) and the same pending points.
+      # Every lane then forms the same scores and, away from the guards'
+      # thresholds (pinned below), routes the same points: the same points
+      # added (nonzero increments) and the same pending points.
       # Only the sums differ, in the last bits, through the Gaussian ordinate (a
       # compensated square in the vector lanes, Cody's split in the scalar one).
       expect_identical(run$scores, scores)
@@ -820,6 +823,83 @@ test_that("the shared grid kernel evaluates the same points in every lane", {
   expect_length(grid(cases$subnormal$z, weight, 0, 37, center, cases$subnormal$coefficient, 0L)$pending, 25L)
   expect_gt(length(grid(cases$negative$z, weight, 0, 37, center, cases$negative$coefficient, 0L)$pending), 0L)
   expect_length(grid(cases$positive$z, weight, 0, 37, center, cases$positive$coefficient, 0L)$pending, 0L)
+
+  # Routing at a guard's threshold, where a last-bit difference between lanes
+  # can move a point. One weighted point, the constant polynomial c0: the point
+  # is either added (accum becomes c0 times the lane's ordinate) or pending
+  # (listed for the scalar evaluation, accum unchanged).
+  route <- function(z, scale, shift, divisor, c0, lane) {
+    .Call("RoBMA_selnorm_star_grid", z, 1, c(0, 1, scale, shift, divisor), c(c0, rep(0, 7)), 0,
+      as.integer(lane), PACKAGE = "RoBMA")
+  }
+  ordinate <- function(z, scale, shift, divisor, lane) {
+    .Call("RoBMA_selnorm_star_ordinates", z, c(scale, shift, divisor), as.integer(lane), PACKAGE = "RoBMA")
+  }
+  # The score guard (|t| <= 37.5193) after an affine cancellation: z * sei
+  # nearly cancels center, and sd scales the remainder to the cut. The
+  # correctly rounded score, -0x1.2c27902362b6bp+5 (-37.519318), is beyond the
+  # cut: the vector lanes, whose hardware FMA gives it, list the point.
+  z_cut <- 0x1.0fb88fd255388p+3
+  sei_cut <- 0x1.ba8f22fe9de15p+2
+  center_cut <- 0x1.d5bc958e416d2p+5
+  sd_cut <- 0x1.67cec65646a39p-60
+  score_cut <- .star_lean_exact_fma(z_cut, sei_cut, -center_cut) / sd_cut
+  expect_identical(score_cut, -0x1.2c27902362b6bp+5)
+  runs <- lapply(supported, function(lane) route(z_cut, sei_cut, center_cut, sd_cut, 1, lane))
+  expect_identical(lapply(runs, `[[`, "lanes"), as.list(supported))
+  for (run in runs[-1L]) {
+    expect_identical(run$scores, score_cut)
+    expect_identical(run$pending, 0L)
+    expect_identical(run$accum, 0)
+  }
+  # The scalar lane's score is its std::fma's (the exact-fma detection of the
+  # cases above).
+  scalar <- runs[[1L]]
+  exact_fma <- identical(scalar$scores, score_cut)
+  expect_true(exact_fma || .Platform$OS.type == "windows")
+  if (exact_fma) {
+    # A correctly rounded std::fma: the scalar lane routes as the vector lanes.
+    expect_identical(scalar$pending, 0L)
+    expect_identical(scalar$accum, 0)
+  } else {
+    # MinGW's software fma (Rtools 4.5, a build without FMA in its target)
+    # splits both factors into 26-bit halves and rounds -center plus the high
+    # product before adding the low products. The cancellation amplifies that
+    # rounding to 4.6e-6 of the score: -0x1.2c2735113e75p+5 (-37.519144), inside
+    # the cut, so the scalar lane adds the point (its own ordinate there) that
+    # the vector lanes list.
+    expect_identical(scalar$scores, -0x1.2c2735113e75p+5)
+    expect_identical(scalar$pending, integer())
+    expect_gt(scalar$accum, 0)
+    expect_identical(scalar$accum, ordinate(z_cut, sei_cut, center_cut, sd_cut, 0L)$ordinate)
+  }
+  # The final product guard (c0 times the ordinate positive and finite) at
+  # identical scores: t = 0x1.499999999999ap+3 exactly in every lane (sei 1,
+  # center 0, sd 1) and c0 = 0x1.71126dfc8a486p-999, whose product with the
+  # ordinate lies within 2e-16 relative of 2^-1075, the midpoint between zero
+  # and the smallest subnormal. The scalar lane's ordinate (Cody's split; the
+  # same bits unfused, contracted within expressions as clang does and across
+  # statements as GCC with FMA does) is 0x1.6323aec475cfbp-77: the product
+  # rounds to zero and the point is pending. The vector lanes' ordinate (the
+  # compensated square with explicit fused operations) is one ulp larger: the
+  # product rounds to 2^-1074 and the point is added. NEON performs the same
+  # operations as AVX2, so it is expected to add the point as well.
+  t_floor <- 0x1.499999999999ap+3
+  c0_floor <- 0x1.71126dfc8a486p-999
+  for (lane in supported) {
+    run <- route(t_floor, 1, 0, 1, c0_floor, lane)
+    expect_identical(run$lanes, lane)
+    expect_identical(run$scores, t_floor)
+    if (lane == 0L) {
+      expect_identical(ordinate(t_floor, 1, 0, 1, lane)$ordinate, 0x1.6323aec475cfbp-77)
+      expect_identical(run$pending, 0L)
+      expect_identical(run$accum, 0)
+    } else {
+      expect_identical(ordinate(t_floor, 1, 0, 1, lane)$ordinate, 0x1.6323aec475cfcp-77)
+      expect_identical(run$pending, integer())
+      expect_identical(run$accum, 2^-1074)
+    }
+  }
   .star_lean_skip_missing(supported)
 })
 

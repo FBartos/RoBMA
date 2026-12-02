@@ -288,8 +288,8 @@ std::size_t star_lean_emit(int lane, const double *scale, const double *product,
 
 // Standard-normal ordinates at affine scores in the given lane: t[i] =
 // fma(z[i], scale, -center) / sd (the lane's fma: hardware in the vector
-// lanes, std::fma in the scalar lane, which MinGW's software fma can misround
-// in the last bit), and ordinate[i] = exp(-t[i]^2/2). Within |t| <= tail_cut
+// lanes, std::fma in the scalar lane, which MinGW's software fma does not
+// round correctly), and ordinate[i] = exp(-t[i]^2/2). Within |t| <= tail_cut
 // every lane keeps the relative error within 16 unit roundoffs (Cephes
 // exponential, compensated or split square); beyond it the library
 // exponential takes over, whose result is below 2^-1014 there. `executed` as
