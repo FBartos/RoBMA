@@ -725,6 +725,23 @@ inline int star_lane()
   return star_neon_available() ? 3 : star_avx512_available() ? 2 : star_avx2_available() ? 1 : 0;
 }
 
+// Whether the older tail helpers (upper_tail_affine below, and with it the
+// original telescoped batch routine step_normalizer_batch_telescoping) run a
+// vector lane of the tail kernel in this build on this CPU. They have one only
+// in GCC x86-64 builds (SELNORM_TAIL_HAS_AVX2), on a CPU with AVX2 and FMA,
+// which every star vector lane of such a build also needs; its bits are those
+// of the star AVX2 and AVX-512 lanes' tails, while the scalar lane's tails
+// differ from them in the last bits. Elsewhere (clang, AArch64) the original
+// routine runs the scalar lane's tails.
+inline bool older_tail_vector()
+{
+#if SELNORM_TAIL_HAS_AVX2
+  return avx2_available();
+#else
+  return false;
+#endif
+}
+
 // A rounded double kept apart from the operation that uses it, so a build
 // that contracts a product and a sum into a fused multiply-add (GCC's default
 // -ffp-contract=fast with FMA in the target) still rounds the product on its

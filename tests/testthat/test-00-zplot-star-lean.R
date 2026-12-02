@@ -900,13 +900,18 @@ test_that("the telescoped batch rounds and decides as the original batch routine
   # values match bit for bit only where a tail is 1 - Q(x) rounded near one
   # (scores near -5.75: Q's last-bit differences, about 1e-24, vanish in that
   # rounding; `exact`), and to 1e-14 elsewhere, with the same decision
-  # everywhere.
+  # everywhere. There a vector lane keeps a batch only when every value exceeds
+  # 2^-10 of its magnitude and hands every other batch to the scalar body (the
+  # original routine): the fixtures near the 1e-8 check are then the original
+  # computation bit for bit, and both bodies appear in the trace.
   same_tails <- function(lane) lane == 0L || (lane %in% 1:2 && .star_lean_tail_vector())
+  screened <- function(lane) !same_tails(lane)
   same_as_batch <- function(result, lane, exact = TRUE) {
     expect_false(is.na(result$accepted))
     expect_identical(!is.null(result$batch), result$accepted)
+    rerun <- screened(lane) && identical(result$lanes, c(0L, lane))
     if (isTRUE(result$accepted)) {
-      if (exact || same_tails(lane)) {
+      if (exact || same_tails(lane) || rerun) {
         expect_identical(result$star, result$batch)
       } else {
         expect_lt(max(abs(result$star / result$batch - 1)), 1e-14)
@@ -915,6 +920,7 @@ test_that("the telescoped batch rounds and decides as the original batch routine
       expect_identical(result$star, result$original)
     }
   }
+  near_check <- function(lane) if (screened(lane)) c(0L, lane) else lane
   two <- c(0, -Inf)
   four <- c(2.326348, 1.959964, 1.644854, -Inf)
   decisions <- logical()
@@ -922,7 +928,7 @@ test_that("the telescoped batch rounds and decides as the original batch routine
     # The reviewer's fixtures: eight locations 5.75, cutoff 0, sd = sei = 1.
     for (weight in c(0x1.0af0168000000p-26, 0x1.0af016a000000p-26)) {
       result <- run(rep(5.75, 8L), c(weight, 1), two, lane)
-      expect_identical(result$lanes, lane)
+      expect_identical(result$lanes, near_check(lane))
       same_as_batch(result, lane)
       decisions <- c(decisions, result$accepted)
     }
@@ -930,19 +936,144 @@ test_that("the telescoped batch rounds and decides as the original batch routine
     # about 2^-53), full and short packs.
     for (step in -40:40) {
       weight <- 0x1.0af0168000000p-26 + step * 2^-58
-      same_as_batch(run(rep(5.75, 8L), c(weight, 1), two, lane), lane)
-      same_as_batch(run(seq(5.74, 5.76, length.out = 11L), c(weight, 1), two, lane), lane)
+      for (nodes in list(rep(5.75, 8L), seq(5.74, 5.76, length.out = 11L))) {
+        result <- run(nodes, c(weight, 1), two, lane)
+        expect_identical(result$lanes, near_check(lane))
+        same_as_batch(result, lane)
+      }
     }
-    # Ordinary batches of two and four bins.
+    # Ordinary batches of two and four bins: every lane keeps its own values.
     for (loading in c(.3, 1, 3)) {
-      same_as_batch(run(seq(-3, 3, length.out = 37L), c(1, .4), two, lane, loading), lane, exact = FALSE)
-      same_as_batch(run(seq(-3, 3, length.out = 37L), c(1, .7, .5, .3), four, lane, loading), lane, exact = FALSE)
+      for (result in list(run(seq(-3, 3, length.out = 37L), c(1, .4), two, lane, loading),
+          run(seq(-3, 3, length.out = 37L), c(1, .7, .5, .3), four, lane, loading))) {
+        expect_identical(result$lanes, lane)
+        same_as_batch(result, lane, exact = FALSE)
+      }
     }
   }
   # Without contraction the first fixture fails the check; a fused sum passes it.
   fused <- run(5.75, c(1, 1), two, 0L)$fused_step
   expect_identical(decisions[seq(1L, length(decisions), by = 2L)], rep(fused, length(supported)))
   expect_identical(decisions[seq(2L, length(decisions), by = 2L)], rep(TRUE, length(supported)))
+  .star_lean_skip_missing(supported)
+})
+
+
+test_that("a cancelling telescoped batch keeps the original routine's values in every lane", {
+
+  # The reviewer's fixture: a middle bin of width about 2^-31 at z = -0.78 with
+  # weight about 6e7 between bins of weight one. The normalizer (about 1.009)
+  # is about 1e-8 of its magnitude (about 1e8), so the cancellation amplifies
+  # a last-bit difference of the tails a hundred million times. Where the
+  # original routine runs the star lane's tails (the scalar lane; GCC x86-64:
+  # the vector lanes too) a lane's values are that routine's; where it does not
+  # (`screened`: a vector lane under clang or on AArch64) the lane hands such a
+  # batch to the scalar body, so every lane gives the original values.
+  supported <- .star_lean_supported()
+  previous <- .star_lean_lanes()
+  on.exit(.star_lean_lanes(previous), add = TRUE)
+  screened <- function(lane) lane > 0L && !.star_lean_tail_vector()
+  cuts <- c(-0x1.8f5c28f5c28f7p-1, -0x1.8f5c28f9c28f4p-1)
+  omega <- c(1, 0x1.ebee92ca8c98fp+25, 1)
+  run <- function(omega, lane) {
+    .Call("RoBMA_selnorm_star_normalizers", rep(0, 3L), c(0, 1, 1, 1, 1, 0), as.double(omega),
+      c(cuts, -Inf), c(Inf, cuts), as.integer(lane), PACKAGE = "RoBMA")
+  }
+  # Each lane against the original routine (step_normalizer_product: its batch
+  # with this build's tails, else the per-node form; NULL when neither has a
+  # direct value), except the scalar lane of a build whose original batch runs
+  # vector tails, which matches the batch routine run with scalar tails. A
+  # batch a screened lane keeps matches to 2^10 times the tails' difference.
+  check <- function(result, lane, kept = FALSE) {
+    expect_false(is.na(result$accepted))
+    expect_identical(!is.null(result$batch), result$accepted)
+    if (lane == 0L && .star_lean_tail_vector()) {
+      if (result$accepted) expect_identical(result$star, result$batch)
+    } else if (kept) {
+      expect_true(result$accepted)
+      expect_lt(max(abs(result$star / result$original - 1)), 2^10 * 2e-15)
+    } else {
+      expect_identical(result$star, result$original)
+    }
+  }
+  fixture <- lapply(supported, function(lane) run(omega, lane))
+  for (i in seq_along(supported)) {
+    lane <- supported[i]
+    check(fixture[[i]], lane)
+    expect_true(fixture[[i]]$accepted)
+    expect_false(is.null(fixture[[i]]$star))
+    # An ordinary batch stays in its lane; this one goes to the scalar body
+    # where the lane is screened.
+    expect_identical(fixture[[i]]$lanes, if (screened(lane)) c(0L, lane) else lane)
+    expect_identical(run(c(1, 2, 1), lane)$lanes, lane)
+  }
+  # The density of the projection, as in the review: two independent rows, a
+  # one-point rule repeated 17 times, the narrow bin's midpoint on the grid.
+  z <- sort(c(seq(-3, 3, length.out = 41L), mean(cuts)))
+  case <- list(means = matrix(0, 1L, 2L), covariance = diag(2L), sei = c(1, 1), omega = omega,
+    z_lower = c(cuts, -Inf), z_upper = c(Inf, cuts), sign = 1L, context_log_weights = 0,
+    rule = list(nodes = rep(0, 17L), log_weights = rep(log(1 / 17), 17L)), z = z)
+  original <- .star_lean_call(case, allowance = 1e-4, lean = FALSE)
+  peak <- max(original$density)
+  # The lane under `cap`: set it, then restore the cap it replaced.
+  lane_at <- function(cap) attr(.star_lean_lanes(.star_lean_lanes(cap)), "lane")
+  for (cap in 0:2) {
+    .star_lean_lanes(cap)
+    lean <- .star_lean_call(case, allowance = 1e-4)
+    expect_identical(attr(lean, "lean_status"), 0L)
+    # The scalar lane of a build whose original batch runs vector tails differs
+    # from it by the amplified tail difference (cap 2, a test and timing switch).
+    if (lane_at(cap) == 0L && .star_lean_tail_vector()) next
+    # Without the screen a vector lane differs by 7e-9 of peak; the double
+    # path's own rounding and the lanes' Gaussian ordinates give 4e-16 here.
+    expect_lt(max(abs(lean$density - original$density)), 1e-13 * peak)
+  }
+  # Sweeps of the middle weight across the 1e-8 check (the review's search:
+  # 1 / (1e-8 * (q1 + q2) - (q2 - q1)) for upper tail probabilities q of the
+  # cuts, times 1 + d) and across the 2^-10 screen: the original decisions,
+  # a kept screened batch within 2^10 times the tails' difference of the
+  # original values, and both sides of the check and of the screen reached.
+  q <- stats::pnorm(cuts, lower.tail = FALSE)
+  limit <- function(ratio) 1 + (1 - ratio) / (ratio * sum(q) - (q[2L] - q[1L]))
+  kept <- rerun <- 0L
+  decided <- logical()
+  for (ratio in c(1e-8, 2^-10)) {
+    # Steps of 2.5e-9 near the check: the amplified tail difference is about
+    # 1e-8 of the value there, and pnorm places the limit to about 1e-8.
+    steps <- if (ratio == 1e-8) c(-1e-6, seq(-1e-7, 1e-7, by = 2.5e-9), 1e-6) else
+      c(-1e-6, -2^-24, -2^-36, -2^-44, 0, 2^-44, 2^-36, 2^-24, 1e-6)
+    for (d in steps) {
+      weight <- limit(ratio) * (1 + d)
+      results <- lapply(supported, function(lane) run(c(1, weight, 1), lane))
+      # Every lane that gives the original routine's values decides as it does
+      # (all lanes but the scalar one of a build with vector original tails).
+      decisions <- vapply(results, `[[`, NA, "accepted")[!(supported == 0L & .star_lean_tail_vector())]
+      expect_identical(decisions, rep(decisions[[1L]], length(decisions)))
+      if (ratio == 1e-8) decided <- c(decided, decisions[[1L]])
+      for (i in seq_along(supported)) {
+        lane <- supported[i]
+        result <- results[[i]]
+        if (!screened(lane)) {
+          expect_identical(result$lanes, lane)
+          check(result, lane)
+        } else if (identical(result$lanes, c(0L, lane))) {
+          rerun <- rerun + 1L
+          check(result, lane)
+          expect_identical(result$star, results[[1L]]$star)
+        } else {
+          kept <- kept + 1L
+          expect_identical(result$lanes, lane)
+          check(result, lane, kept = TRUE)
+        }
+      }
+    }
+  }
+  # The first sweep crosses the check; the second crosses the screen.
+  expect_true(any(decided) && !all(decided))
+  if (any(vapply(supported, screened, NA))) {
+    expect_gt(kept, 0L)
+    expect_gt(rerun, 0L)
+  }
   .star_lean_skip_missing(supported)
 })
 

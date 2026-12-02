@@ -304,8 +304,8 @@ extern "C" SEXP RoBMA_selnorm_star_grid(SEXP z, SEXP weight, SEXP settings, SEXP
 // vector lane otherwise (the scalar lane in builds whose older tail helpers
 // have no vector lane: clang, AArch64; NULL when it declines the batch),
 // whether this build contracts the telescoped normalizer sum, and the lanes
-// whose kernel bodies ran (a vector lane leaves a non-finite pack to the
-// scalar body).
+// whose kernel bodies ran (a vector lane leaves a non-finite pack, and in those
+// builds a telescoped batch below 2^-10 of its magnitude, to the scalar body).
 // `settings` holds base, loading, sd, sei, the effect sign and the bounded-CDF
 // flag; `lane` is 3 (NEON), 2 (AVX-512), 1 (AVX2) or 0 (scalar) and must be
 // supported by this CPU and build.

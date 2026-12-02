@@ -293,11 +293,19 @@ tells whether the build fuses the normalizer sum, and the vector lanes then
 fuse it explicitly or round the product first, the magnitude always adding
 the rounded product, so values and accept/retry decisions match the original
 routine run with the same tails. That routine's vector tails are those of
-the older helpers, which exist only in GCC x86-64 builds; where a build has
-none (clang on x86-64, AArch64) it uses the scalar lane's, so there a vector
-lane's telescoped values agree with it only to the tails' difference below,
-and a batch exactly at the 1e-8 magnitude check can move to the per-node form
-in one and not the other.
+the older helpers, which exist only in GCC x86-64 builds, where they are the
+vector lanes' own, bit for bit. Where a build has none (clang on x86-64,
+AArch64) it uses the scalar lane's tails, which differ from a vector lane's
+in the last bits (below), and its 1e-8 magnitude check admits cancellation
+that amplifies that difference up to 1e8 times. In those builds a vector lane
+keeps a telescoped batch only if every value exceeds 2^-10 of its magnitude
+and hands any other batch to the scalar lane's body, which is that routine's
+computation bit for bit: a kept value differs from the routine's by at most
+the tails' difference amplified 2^10 times (about 1e-12 relative, not charged
+to `compression_error`), and the accept/retry decision is always the
+routine's (a kept batch is far from the 1e-8 limit in both). The trace of
+such a batch lists both bodies; GCC x86-64 builds keep every batch in its
+lane.
 The bounded two-bin normalizers are the same quantities, not the same bits,
 there: the original path's `last + difference * probability` may fuse while
 every star lane rounds the product separately (measured at most 6e-14 of
