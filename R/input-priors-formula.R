@@ -202,10 +202,12 @@
 .assign_prior_list.terms               <- function(
     prior_list, prior_intercept, parameter, measure, data, prior_unit_information_sd,
     prior_informed_field, prior_informed_subfield, rescale_priors,
-    set_default_spike = FALSE, formula_parameter = NULL) {
+    set_default_spike = FALSE, formula_parameter = NULL, component = NULL) {
 
   # set_default_spike argument is used when calling from .assign_prior_list.terms_mixture
   # to set-up prior distributions under the null hypotheses
+  # component names the scale component whose prior list this is, when 'scale'
+  # is a named list of formulas (for messages)
   if (is.null(formula_parameter)) {
     formula_parameter <- switch(parameter, "mods" = "mu", "scale" = "log_tau")
   }
@@ -235,11 +237,20 @@
     prior_list <- list()
   } else if (!missing(prior_list)) {
     # check the priors and apply rescaling if specified
+    factor_terms <- .formula_factor_terms(data[[parameter]])
     for (i in seq_along(prior_list)) {
       if (!is.null(names(prior_list)) && identical(names(prior_list)[[i]], "intercept")) {
         prior_list[[i]] <- .check_prior.formula_intercept(prior_list[[i]], parameter)
       } else {
         .check_prior.term(prior_list[[i]])
+        if (!is.null(names(prior_list)) && names(prior_list)[[i]] %in% factor_terms) {
+          .check_prior.factor_term_point(
+            prior     = prior_list[[i]],
+            term      = names(prior_list)[[i]],
+            argument  = paste0("prior_", parameter, if (set_default_spike) "_null"),
+            component = component
+          )
+        }
       }
       if (BayesTools::is.prior.regularized(prior_list[[i]]) ||
           !is.null(attr(prior_list[[i]], "regularized_spec", exact = TRUE))) {
@@ -532,6 +543,9 @@
     if (has_prior_informed_subfield) {
       args[["prior_informed_subfield"]] <- prior_informed_subfield
     }
+    if (is_component_scale) {
+      args[["component"]] <- .scale_component_label(scale_specs[[component]])
+    }
 
     do.call(.assign_prior_list.terms, args)
   }
@@ -616,6 +630,9 @@
     if (has_prior_informed_subfield) {
       args[["prior_informed_subfield"]] <- prior_informed_subfield
     }
+    if (is_component_scale) {
+      args[["component"]] <- .scale_component_label(scale_specs[[component]])
+    }
 
     do.call(.assign_prior_list.terms_mixture, args)
   }
@@ -653,6 +670,19 @@
   class(out) <- c("RoBMA_scale_priors", "list")
 
   out
+}
+
+# The name of a component of a named list of scale formulas in messages: its
+# name in 'scale', which also names its prior list in 'prior_scale' and
+# 'prior_scale_null'.
+.scale_component_label <- function(scale_spec) {
+
+  label <- scale_spec[["scale_name"]]
+  if (is.null(label) || length(label) != 1L || is.na(label) || !nzchar(label)) {
+    label <- scale_spec[["display_name"]]
+  }
+
+  label
 }
 
 .assign_prior_list.scale_match_components <- function(prior_list, scale_specs,
@@ -788,15 +818,16 @@
 .assign_prior_list.terms_mixture               <- function(
     prior_list, prior_list_null, prior_intercept, parameter, measure, data, prior_unit_information_sd,
     prior_informed_field, prior_informed_subfield, rescale_priors,
-    formula_parameter = NULL) {
+    formula_parameter = NULL, component = NULL) {
 
   if (is.null(formula_parameter)) {
     formula_parameter <- switch(parameter, "mods" = "mu", "scale" = "log_tau")
   }
 
   # where the null of a term comes from: its own entry in a named null list or
-  # an explicit global factor prior keep their declared contrast, while a global
-  # null of another kind and the default null are built with the default contrast
+  # an explicit global factor prior keep their declared contrast (a plain point
+  # prior at zero follows the alternative), while a global null of another kind
+  # and the default null are built with the default contrast
   term_null_entries  <- if (!missing(prior_list_null) && is.list(prior_list_null) &&
                             !BayesTools::is.prior(prior_list_null)) names(prior_list_null)
   global_factor_null <- !missing(prior_list_null) && BayesTools::is.prior.factor(prior_list_null)
@@ -862,7 +893,8 @@
     prior_list = prior_list, prior_intercept = prior_intercept, parameter = parameter,
     measure = measure, data = data,  prior_unit_information_sd = prior_unit_information_sd,
     prior_informed_field = prior_informed_field, prior_informed_subfield = prior_informed_subfield,
-    rescale_priors = rescale_priors, formula_parameter = formula_parameter)
+    rescale_priors = rescale_priors, formula_parameter = formula_parameter,
+    component = component)
 
   refuse_ordered_mixture <- function(term, omit_null) {
     argument <- paste0("prior_", parameter, if (!omit_null) "_null" else "")
@@ -884,24 +916,44 @@
     refuse_ordered_mixture(term, omit_null = TRUE)
   }
   # Unspecified factor nulls use the retained alternative's declared contrast.
-  # Explicit defaults and term omissions keep their existing meaning.
+  # So does a plain point prior at zero, which declares no contrast: named for
+  # a factor term, it becomes the zero spike in the contrast of the term's
+  # alternative with its weight; given for all terms, it is named for each.
+  # Other explicit defaults, factor nulls, and term omissions keep their
+  # existing meaning.
   if (missing(prior_list_null) || is.null(prior_list_null)) {
     prior_list_null <- list()
   }
+  if (.is_plain_zero_prior(prior_list_null)) {
+    terms           <- setdiff(names(prior_list_alt), "intercept")
+    prior_list_null <- stats::setNames(rep(list(prior_list_null), length(terms)), terms)
+  }
   if (is.list(prior_list_null) && !BayesTools::is.prior(prior_list_null) &&
       (length(prior_list_null) == 0L || !is.null(names(prior_list_null)))) {
-    unspecified_null <- setdiff(names(prior_list_alt),
-      c("intercept", names(prior_list_null), par_null_omit, par_alt_omit))
+    retained_null <- setdiff(names(prior_list_alt), c("intercept", par_null_omit, par_alt_omit))
+    plain_zero    <- intersect(retained_null, names(prior_list_null)[
+      vapply(prior_list_null, .is_plain_zero_prior, logical(1))])
+    unspecified_null <- setdiff(retained_null, names(prior_list_null))
     # Terms that a regularization group of the null list supplies are specified.
     unspecified_null <- setdiff(unspecified_null,
       .regularized_group_members(prior_list_null, unspecified_null, names(prior_list_alt)))
-    for (term in unspecified_null) {
+    for (term in c(unspecified_null, plain_zero)) {
       contrast <- .prior_factor_contrast(prior_list_alt[[term]])
       if (!is.na(contrast)) {
         prior_list_null[[term]] <- BayesTools::prior_factor(
-          "spike", parameters = list(0), contrast = contrast
+          "spike", parameters = list(0), contrast = contrast,
+          prior_weights = if (term %in% plain_zero) prior_list_null[[term]][["prior_weights"]] else 1
         )
       }
+    }
+    # A declared factor null is compared with its alternative before the null
+    # formula is compiled: there, a factor whose terms mix contrasts stops
+    # BayesTools first with an error that names neither term nor argument.
+    for (term in intersect(retained_null, names(prior_list_null))) {
+      .check_prior_null_contrast(
+        term, parameter, prior_list_null[[term]], prior_list_alt[[term]],
+        null_source = "term", component = component
+      )
     }
   }
 
@@ -914,7 +966,7 @@
     measure = measure, data = data,  prior_unit_information_sd = prior_unit_information_sd,
     prior_informed_field = prior_informed_field, prior_informed_subfield = prior_informed_subfield,
     rescale_priors = rescale_priors, set_default_spike = TRUE,
-    formula_parameter = formula_parameter)
+    formula_parameter = formula_parameter, component = component)
   ordered_null <- setdiff(names(prior_list_null)[vapply(
     prior_list_null, BayesTools::is.prior.ordered, logical(1))], c("intercept", par_null_omit))
   for (term in setdiff(ordered_null, par_alt_omit)) {
@@ -964,20 +1016,17 @@
 
     # the null and the alternative of a term share one factor contrast
     if (length(temp_prior_list) == 2L) {
-      null_contrast <- .prior_factor_contrast(temp_prior_list[[1L]])
-      alt_contrast  <- .prior_factor_contrast(temp_prior_list[[2L]])
-      if (!is.na(null_contrast) && !is.na(alt_contrast) && null_contrast != alt_contrast) {
-        .stop_prior_contrast_conflict(
-          par, parameter, alt_contrast, null_contrast,
-          null_source = if (par %in% term_null_entries) {
-            "term"
-          } else if (global_factor_null) {
-            "global_factor"
-          } else {
-            "default"
-          }
-        )
-      }
+      .check_prior_null_contrast(
+        par, parameter, temp_prior_list[[1L]], temp_prior_list[[2L]],
+        null_source = if (par %in% term_null_entries) {
+          "term"
+        } else if (global_factor_null) {
+          "global_factor"
+        } else {
+          "default"
+        },
+        component = component
+      )
     }
 
     prior_list[[par]] <- if (length(temp_prior_list) == 1L &&
@@ -1021,45 +1070,153 @@
 }
 
 
+# Whether a prior is a point prior at zero that declares no factor contrast,
+# BayesTools' condition for a plain zero prior on a factor term (apart from
+# prior_none(), which RoBMA refuses for formula terms): it fixes all
+# coefficients of the term at zero in any contrast.
+.is_plain_zero_prior <- function(prior) {
+
+  if (!BayesTools::is.prior.point(prior) || BayesTools::is.prior.factor(prior) ||
+      BayesTools::is.prior.mixture(prior) || BayesTools::is.prior.spike_and_slab(prior)) {
+    return(FALSE)
+  }
+  location <- prior[["parameters"]][["location"]]
+
+  is.numeric(location) && length(location) >= 1L && isTRUE(all(location == 0))
+}
+
+
+# The terms of a formula that contain a factor (or character) predictor, the
+# terms BayesTools types as factor terms.
+.formula_factor_terms <- function(data) {
+
+  term_labels <- attr(stats::terms(attr(data, "formula")), "term.labels")
+  is_factor_term <- vapply(strsplit(term_labels, ":", fixed = TRUE), function(variables) {
+    any(vapply(variables, function(variable) {
+      is.factor(data[[variable]]) || is.character(data[[variable]])
+    }, logical(1)))
+  }, logical(1))
+
+  term_labels[is_factor_term]
+}
+
+
+# Where a term prior is given, for messages: the argument and, when 'scale' is
+# a named list of formulas, the component whose prior list holds the term.
+.prior_term_location <- function(argument, component = NULL) {
+
+  if (is.null(component)) {
+    return(paste0("'", argument, "'"))
+  }
+
+  paste0("the '", component, "' component of '", argument, "'")
+}
+
+
+# A point prior on a factor term is a value in a coding: a plain point prior is
+# accepted only at zero, which fixes the term at zero in any contrast; another
+# value needs a prior_factor() point prior, which declares its contrast.
+# BayesTools' refusal recommends prior_none(), which RoBMA refuses on terms.
+# The message gives the prior object for the term, not a list for the argument,
+# whose form depends on the call (a named list of term priors, nested under the
+# component's name for a named list of scale formulas), and states the contrast
+# rules instead of one contrast: a non-zero point can be treatment or
+# independent (mean-difference and orthonormal priors are centered at zero), a
+# term's null and alternative share a contrast, and the terms of a factor share
+# one unless their prior is independent.
+.check_prior.factor_term_point <- function(prior, term, argument, component = NULL) {
+
+  if (!BayesTools::is.prior.point(prior) || BayesTools::is.prior.factor(prior) ||
+      BayesTools::is.prior.mixture(prior) || BayesTools::is.prior.spike_and_slab(prior) ||
+      .is_plain_zero_prior(prior)) {
+    return(invisible(TRUE))
+  }
+
+  location <- paste(deparse(prior[["parameters"]][["location"]]), collapse = "")
+  where    <- .prior_term_location(argument, component)
+  point    <- function(contrast) {
+    paste0("prior_factor(\"point\", list(", location, "), contrast = \"", contrast, "\")")
+  }
+  stop(structure(
+    list(message = paste0(
+      "The factor term '", term, "' has a point prior at ", location, " in ", where,
+      ". A point prior on a factor term must be a point prior at zero, ",
+      "prior(\"point\", list(0)), which fixes the term at zero in any contrast, or a ",
+      "prior_factor() point prior, whose value is defined in its contrast: give '", term,
+      "' in ", where, " the prior ", point("treatment"), " when the other priors of ",
+      "its factors use the treatment contrast, and otherwise ", point("independent"),
+      ". The null and alternative priors of a term need the same contrast, and ",
+      "mean-difference and orthonormal priors are centered at zero."
+    ), call = NULL),
+    class = c("RoBMA_prior_error", "error", "condition")
+  ))
+}
+
+
+# The null and the alternative prior of a factor term need the same contrast.
+.check_prior_null_contrast <- function(term, parameter, null, alternative,
+                                       null_source = c("default", "term", "global_factor"),
+                                       component = NULL) {
+
+  null_contrast <- .prior_factor_contrast(null)
+  alt_contrast  <- .prior_factor_contrast(alternative)
+  if (!is.na(null_contrast) && !is.na(alt_contrast) && null_contrast != alt_contrast) {
+    .stop_prior_contrast_conflict(term, parameter, alt_contrast, null_contrast,
+                                  null_source = null_source, component = component)
+  }
+
+  invisible(TRUE)
+}
+
+
 # BayesTools refuses a mixture of factor priors with different contrasts without
 # naming the term or the arguments, so the conflict is reported before the
-# mixture is built. A null built from a global null of another kind or from the
-# default takes the contrast of `set_contrast_factor_predictors`, which then is
-# a remedy; a null given for the term itself or an explicit global factor prior
-# keeps its declared contrast, and the term can be left out of the null list.
+# mixture is built. The remedies give the prior object for the term in the
+# contrast of the alternative, which the factor's other terms already accept
+# (the alternative formula compiled), or a plain point prior at zero, which
+# follows the alternative and never conflicts. A null built from a global null
+# of another kind takes the contrast of `set_contrast_factor_predictors`, which
+# then is a remedy; a factor prior given as the null of the term or as a global
+# null keeps its declared contrast, and the term can be left out of the null
+# list. A named list of scale formulas admits only term nulls, so the component
+# appears only in the remedies of a term null.
 .stop_prior_contrast_conflict <- function(term, parameter, alt_contrast, null_contrast,
-                                          null_source = c("default", "term", "global_factor")) {
+                                          null_source = c("default", "term", "global_factor"),
+                                          component = NULL) {
 
   null_source   <- match.arg(null_source)
 
   argument      <- paste0("prior_", parameter)
   null_argument <- paste0(argument, "_null")
-  example <- paste0(
-    null_argument, " = list(", deparse(as.name(term), backtick = TRUE),
-    " = prior_factor(\"spike\", list(0), contrast = \"", alt_contrast, "\"))"
+  where_alt     <- .prior_term_location(argument, component)
+  where_null    <- .prior_term_location(null_argument, component)
+  spike <- paste0("prior_factor(\"spike\", list(0), contrast = \"", alt_contrast, "\")")
+  own_null <- paste0(
+    "Give '", term, "' its own null in a named list of term priors in '", null_argument,
+    "', with the '", alt_contrast, "' contrast of the alternative, such as ", spike
   )
   remedies <- switch(null_source,
     term = paste0(
-      "Give the null of the term the contrast of the alternative, e.g. ", example,
-      ", change the contrast of one of the two priors, or leave the term out of '",
-      null_argument, "' so that the null follows the alternative."
+      "Give '", term, "' in ", where_null, " a null with the '", alt_contrast,
+      "' contrast of the alternative, such as ", spike, ", or the point prior at zero ",
+      "prior(\"point\", list(0)), which follows the contrast of the alternative; or ",
+      "leave '", term, "' out of ", where_null, " so that its null follows the alternative."
     ),
     global_factor = paste0(
-      "Give '", null_argument, "' the contrast of the alternative, give the term its own ",
-      "null, e.g. ", example, ", or leave '", null_argument, "' unspecified (or a named ",
-      "list without the term) so that the null follows the alternative."
+      own_null, "; give '", null_argument, "' the point prior at zero prior(\"point\", ",
+      "list(0)), which follows the contrast of each term's alternative; or leave '",
+      null_argument, "' unspecified so that the null follows the alternative."
     ),
     default = paste0(
-      "Give the term a null with the contrast of the alternative, e.g. ", example,
-      ", set 'set_contrast_factor_predictors' to the contrast that both priors use, or ",
+      own_null, "; set 'set_contrast_factor_predictors' to '", alt_contrast, "'; or ",
       "leave '", null_argument, "' unspecified so that the null follows the alternative."
     )
   )
   stop(structure(
     list(message = paste0(
-      "The factor term '", term, "' uses the '", alt_contrast, "' contrast in '",
-      argument, "' but the '", null_contrast, "' contrast in '", null_argument,
-      "', and its null and alternative priors need the same contrast. ", remedies
+      "The factor term '", term, "' uses the '", alt_contrast, "' contrast in ",
+      where_alt, " but the '", null_contrast, "' contrast in ", where_null,
+      ", and its null and alternative priors need the same contrast. ", remedies
     ), call = NULL),
     class = c("RoBMA_prior_contrast_conflict", "RoBMA_prior_error", "error", "condition")
   ))

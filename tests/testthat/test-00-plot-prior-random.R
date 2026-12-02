@@ -319,6 +319,41 @@ test_that("allocation derivations name the root SD source as the random specific
     c("  sigma_total:", "  w_heterogeneity:", "  w_study_components:"))
 })
 
+test_that("an allocation scaled by an external scalar SD source prints and plots its component law", {
+
+  # The total SD of the allocation is the slope of 'x', a fixed-effect
+  # coefficient with a Gamma(3, 10) prior, so a component SD is
+  # sigma_total * sqrt(w[1]) with w[1] ~ Beta(1, 1): its density at t > 0 is
+  # 2 t int_t^Inf f(s) / s^2 ds for the Gamma density f.
+  dat <- data.frame(yi = rep(0, 12), id = rep(1:4, each = 3), lab = rep(1:3, 4),
+    x = seq(-1, 1, length.out = 12))
+  total <- prior("gamma", list(3, 10))
+  allocation <- random_variance_allocation(
+    name = "h", terms = c("id", "lab"),
+    sd_source = BayesTools::random_sd_source("mu_x", positive = TRUE),
+    weights = prior("dirichlet", list(c(1, 1)))
+  )
+  object <- review_prior_replay(brma.mv(
+    yi = yi, V = diag(.04, 12), mods = ~ x, random = list(id = ~ 1 | id, lab = ~ 1 | lab),
+    data = dat, measure = "GEN", prior_mods = list(x = total),
+    prior_heterogeneity = prior_random(allocation = allocation),
+    prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE
+  ))
+
+  printed <- capture.output(print_prior(object, "id: tau"))
+  expect_identical(printed[[1L]], "id: tau = sigma_total * sqrt(w[1])")
+  expect_identical(grep(":$", printed, value = TRUE), c("  sigma_total:", "  w:"))
+  expect_true(paste0("    ", print(total, silent = TRUE)) %in% printed)
+
+  curve <- .random_prior_curve(plot_prior(object, "id: tau", plot_type = "ggplot"))
+  expected <- vapply(curve[["x"]], function(t) {
+    if (t <= 0) return(0)
+    2 * t * stats::integrate(function(s) stats::dgamma(s, 3, 10) / s^2, t, Inf,
+      rel.tol = 1e-12)[["value"]]
+  }, numeric(1))
+  .expect_random_prior_curve(curve, expected, 1e-8)
+})
+
 test_that("nested common SDs and gate-only SDs print their derivation on both predictor scales", {
 
   dat <- data.frame(yi = rep(0, 12), study = rep(1:4, each = 3), other = rep(1:3, 4),

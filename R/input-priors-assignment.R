@@ -220,6 +220,183 @@
   any(block_has_scale)
 }
 
+# RoBMA's own derivations of allocated SDs (allocation factor samples, pooled
+# and marginalized SDs, their qCMDE/IWMDE targets and the print_prior()
+# formulas) compute the multiplier of gate_action = "remove", so an allocation
+# that redistributes the variance of closed components is refused, also when
+# it is a child connected through allocation_ref(). 'fitted = TRUE' checks the
+# stored prior of a fitted object before update() extends its chains; that
+# refusal asks for a refit, so it is raised through the shared refit helper and
+# also carries its classes.
+.check_prior.random_gate_action        <- function(prior, fitted = FALSE) {
+
+  allocations <- prior[["allocation"]]
+  if (inherits(allocations, "random_variance_allocation")) {
+    allocations <- list(allocations)
+  }
+  for (allocation in allocations) {
+    gate_action <- allocation[["gate_action"]]
+    if (is.null(gate_action) || identical(gate_action, "remove")) {
+      next
+    }
+    if (fitted) {
+      tryCatch(
+        .stop_refit_required(
+          "The fitted model's random-effect variance allocation '", allocation[["name"]],
+          "' uses 'gate_action = \"", gate_action, "\"', which is unavailable in ",
+          "RoBMA, so the fit cannot be extended. Refit the model with ",
+          "'gate_action = \"remove\"' in 'random_variance_allocation()'."
+        ),
+        RoBMA_refit_required = function(error) {
+          class(error) <- c("RoBMA_prior_gate_action", "RoBMA_prior_error", class(error))
+          stop(error)
+        }
+      )
+    }
+    stop(structure(
+      class = c("RoBMA_prior_gate_action", "RoBMA_prior_error", "error", "condition"),
+      list(message = paste0(
+        "The random-effect variance allocation '", allocation[["name"]],
+        "' in 'prior_heterogeneity' uses 'gate_action = \"", gate_action,
+        "\"', which is unavailable in RoBMA. RoBMA supports only ",
+        "'gate_action = \"remove\"' in 'random_variance_allocation()'."
+      ), call = NULL)
+    ))
+  }
+
+  invisible(TRUE)
+}
+
+# RoBMA reads the random-effect SD parameters as the SDs of the effects (its
+# heterogeneity summaries, derived and pooled SDs, predictions, marginal and
+# selection kernels, IWMDE/qCMDE targets and prior displays). BayesTools
+# applies a 'multiply_by' attribute m on a random-effect SD prior as the
+# effective SD m * sd, which these results would miss, so RoBMA refuses the
+# attribute on every prior of a random-effect specification: any prior inside
+# a user-supplied prior_random() (its shared, block, term and covariance SDs
+# and correlations, the totals, weights and gates of its variance allocations,
+# also of children connected through allocation_ref(), and the components and
+# inclusion priors of mixture, spike-and-slab and ordered priors) and a plain
+# heterogeneity prior, which is the SD prior of the model's random effects
+# (BayesTools ignores the attribute on the heterogeneity of a model without a
+# random-effect formula). 'argument' names the constructor argument that holds
+# 'prior'.
+.check_prior.random_multiply_by        <- function(prior, argument) {
+
+  place <- .random_multiply_by_place(prior)
+  if (is.null(place)) {
+    return(invisible(TRUE))
+  }
+  stop(structure(
+    class = c("RoBMA_prior_multiply_by", "RoBMA_prior_error", "error", "condition"),
+    list(message = paste0(
+      "The heterogeneity prior ", place, "'", argument, "' has a 'multiply_by' ",
+      "attribute. RoBMA does not support 'multiply_by' on heterogeneity priors; ",
+      "state the scale in the prior's parameters instead."
+    ), call = NULL)
+  ))
+}
+
+# Where the first 'multiply_by' attribute of a random-effect prior is, as the
+# start of a phrase that ends with the argument name ("'sd' of block 'id' in
+# "), "" for the prior itself, or NULL when there is none.
+.random_multiply_by_place              <- function(prior) {
+
+  if (!.is_prior_random(prior)) {
+    return(.prior_multiply_by_part(prior))
+  }
+
+  places <- list(
+    list(label = "'sd'",             prior = prior[["sd"]]),
+    list(label = "'covariance$sd'",  prior = prior[["covariance"]][["sd"]]),
+    list(label = "'covariance$cor'", prior = prior[["covariance"]][["cor"]])
+  )
+  for (block_name in names(prior[["blocks"]])) {
+    block <- prior[["blocks"]][[block_name]]
+    of_block <- paste0(" of block '", block_name, "'")
+    places <- c(places, list(
+      list(label = paste0("'sd'", of_block),             prior = block[["sd"]]),
+      list(label = paste0("'covariance$sd'", of_block),  prior = block[["covariance"]][["sd"]]),
+      list(label = paste0("'covariance$cor'", of_block), prior = block[["covariance"]][["cor"]])
+    ))
+    for (term in names(block[["terms"]])) {
+      term_prior <- block[["terms"]][[term]]
+      if (inherits(term_prior, "random_block")) {
+        term_prior <- term_prior[["sd"]]
+      }
+      places <- c(places, list(list(
+        label = paste0("'terms$", term, "'", of_block), prior = term_prior)))
+    }
+  }
+  allocations <- prior[["allocation"]]
+  if (inherits(allocations, "random_variance_allocation")) {
+    allocations <- list(allocations)
+  }
+  for (allocation in allocations) {
+    of_allocation <- paste0(" of variance allocation '", allocation[["name"]], "'")
+    places <- c(places, list(
+      list(label = paste0("'sd'", of_allocation),      prior = allocation[["sd"]]),
+      list(label = paste0("'weights'", of_allocation), prior = allocation[["weights"]])
+    ))
+    for (gate in names(allocation[["inclusion"]])) {
+      places <- c(places, list(list(
+        label = paste0("'inclusion$", gate, "'", of_allocation),
+        prior = allocation[["inclusion"]][[gate]])))
+    }
+  }
+
+  for (place in places) {
+    part <- .prior_multiply_by_part(place[["prior"]])
+    if (!is.null(part)) {
+      return(paste0(part, place[["label"]], " in "))
+    }
+  }
+  # any other prior inside the object
+  if (.has_multiply_by(unclass(prior))) {
+    return("a prior in ")
+  }
+
+  NULL
+}
+
+# "" when 'prior' itself carries a 'multiply_by' attribute, "a component of "
+# when a part of it does (a component of a mixture or spike-and-slab prior, its
+# inclusion prior, or a part of an ordered prior), and NULL otherwise.
+.prior_multiply_by_part                <- function(prior) {
+
+  if (is.null(prior)) {
+    return(NULL)
+  }
+  if (!is.null(attr(prior, "multiply_by", exact = TRUE))) {
+    return("")
+  }
+  if (.has_multiply_by(prior)) {
+    return("a component of ")
+  }
+
+  NULL
+}
+
+# Whether 'x', a list element of it, or the inclusion prior and ordered
+# metadata that BayesTools keeps as attributes carry a 'multiply_by' attribute.
+.has_multiply_by                       <- function(x) {
+
+  if (!is.null(attr(x, "multiply_by", exact = TRUE))) {
+    return(TRUE)
+  }
+  parts <- c(
+    if (is.list(x)) unclass(x),
+    list(attr(x, "inclusion_prior", exact = TRUE), attr(x, "ordered_metadata", exact = TRUE))
+  )
+  for (part in parts) {
+    if (!is.null(part) && .has_multiply_by(part)) {
+      return(TRUE)
+    }
+  }
+
+  FALSE
+}
+
 .assign_prior.random_complete          <- function(prior, defaults) {
 
   if (.assign_prior.random_has_scale(prior)) {

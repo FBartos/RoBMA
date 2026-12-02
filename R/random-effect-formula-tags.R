@@ -32,7 +32,14 @@
 #' `random_block(contrasts = c(group = "independent"))` creates one correlated
 #' random coefficient per `group` level and no random intercept. Without the
 #' independent contrast override, `0 + group` preserves the resolved contrast
-#' basis instead of forcing raw level indicators.
+#' basis instead of forcing raw level indicators. A factor that is neither in
+#' the fixed formula nor overridden takes treatment contrasts. A block codes
+#' each factor by one contrast in all its terms, also in an interaction whose
+#' lower-order term the block omits, such as `us(1 + group:x | study)`: the
+#' omitted term has no random effect (with treatment contrasts, the slope of
+#' `x` at the reference level of `group`; a message says so). Use
+#' `random_block(contrasts = c(group = "independent"))` for one random slope
+#' per level.
 #'
 #' In contrast, `cs()`, `hcs()`, `ar1()` / `ar()`, `har()`, and `car()` own a
 #' structure-specific index basis. Their left side names index columns rather
