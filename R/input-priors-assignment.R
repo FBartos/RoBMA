@@ -224,8 +224,9 @@
 # and marginalized SDs, their qCMDE/IWMDE targets and the print_prior()
 # formulas) compute the multiplier of gate_action = "remove", so an allocation
 # that redistributes the variance of closed components is refused, also when
-# it is a child connected through allocation_ref().
-.check_prior.random_gate_action        <- function(prior) {
+# it is a child connected through allocation_ref(). 'fitted = TRUE' checks the
+# stored prior of a fitted object before update() extends its chains.
+.check_prior.random_gate_action        <- function(prior, fitted = FALSE) {
 
   allocations <- prior[["allocation"]]
   if (inherits(allocations, "random_variance_allocation")) {
@@ -236,14 +237,24 @@
     if (is.null(gate_action) || identical(gate_action, "remove")) {
       next
     }
-    stop(structure(
-      class = c("RoBMA_prior_gate_action", "RoBMA_prior_error", "error", "condition"),
-      list(message = paste0(
+    message <- if (fitted) {
+      paste0(
+        "The fitted model's random-effect variance allocation '", allocation[["name"]],
+        "' uses 'gate_action = \"", gate_action, "\"', which is unavailable in ",
+        "RoBMA, so the fit cannot be extended. Refit the model with ",
+        "'gate_action = \"remove\"' in 'random_variance_allocation()'."
+      )
+    } else {
+      paste0(
         "The random-effect variance allocation '", allocation[["name"]],
         "' in 'prior_heterogeneity' uses 'gate_action = \"", gate_action,
         "\"', which is unavailable in RoBMA. RoBMA supports only ",
         "'gate_action = \"remove\"' in 'random_variance_allocation()'."
-      ), call = NULL)
+      )
+    }
+    stop(structure(
+      class = c("RoBMA_prior_gate_action", "RoBMA_prior_error", "error", "condition"),
+      list(message = message, call = NULL)
     ))
   }
 

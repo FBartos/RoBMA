@@ -4,7 +4,8 @@ context("Random-effect priors that the constructors refuse")
 # qCMDE/IWMDE targets and print_prior() formulas) with the multiplier of
 # gate_action = "remove", so a user's allocation that redistributes the
 # variance of closed components is refused when the prior is accepted, in
-# every constructor family, also as a child connected through allocation_ref().
+# every constructor family, also as a child connected through allocation_ref(),
+# and update() does not extend a fit that stores one.
 # BayesTools refuses a 'multiply_by' attribute on a random-effect prior that
 # the model uses. Only the prior construction is checked (no fitting).
 
@@ -88,6 +89,57 @@ test_that("a redistributing variance allocation is refused by every .mv construc
       "cannot add component gates to a user-supplied random-effect scale architecture",
       fixed = TRUE
     )
+  }
+})
+
+
+test_that("update() does not extend a stored allocation that redistributes closed gates", {
+
+  # Such fits come only from development builds before the constructors refused
+  # the allocation. update() checks the stored prior before it extends the
+  # chains, so a prior-only object whose stored allocation is edited reaches the
+  # check without a fitted model.
+  dat <- data.frame(
+    yi    = c(0.10, 0.25, 0.15, 0.30, 0.05, 0.20, 0.12, 0.28),
+    vi    = rep(0.04, 8),
+    study = factor(rep(c("s1", "s2"), each = 4)),
+    lab   = factor(rep(c("l1", "l1", "l2", "l2"), 2))
+  )
+  allocation <- BayesTools::random_variance_allocation(
+    name = "h", terms = c(study = "study", lab = "lab"),
+    sd = BayesTools::prior("normal", list(0, 0.5), truncation = list(0, Inf)),
+    weights = BayesTools::prior("dirichlet", list(alpha = c(1, 1))),
+    inclusion = list(study = BayesTools::prior("spike", list(location = 0.5)))
+  )
+  message <- paste0(
+    "The fitted model's random-effect variance allocation 'h' uses ",
+    "'gate_action = \"redistribute\"', which is unavailable in RoBMA, so the fit ",
+    "cannot be extended. Refit the model with 'gate_action = \"remove\"' in ",
+    "'random_variance_allocation()'."
+  )
+
+  # one allocation is stored as the allocation, several as a list
+  for (stored in list(allocation, list(allocation))) {
+    object <- brma.mv(
+      yi = yi, V = vi, data = dat, measure = "GEN",
+      random = list(study = ~ 1 | study, lab = ~ 1 | lab),
+      prior_heterogeneity = BayesTools::prior_random(allocation = stored),
+      prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE
+    )
+    # the stored "remove" passes the check and stops for the missing fit
+    expect_error(update(object, sample_extend = 10L),
+                 "'object' does not contain a fitted model to extend.", fixed = TRUE)
+
+    edited <- object[["priors"]][["random"]][["allocation"]]
+    if (inherits(edited, "random_variance_allocation")) {
+      edited[["gate_action"]] <- "redistribute"
+    } else {
+      edited[[1L]][["gate_action"]] <- "redistribute"
+    }
+    object[["priors"]][["random"]][["allocation"]] <- edited
+    expect_error(update(object, sample_extend = 10L), message, fixed = TRUE,
+                 class = "RoBMA_prior_gate_action")
+    expect_error(update(object, sample_extend = "auto"), class = "RoBMA_prior_error")
   }
 })
 

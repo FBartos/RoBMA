@@ -131,6 +131,13 @@ update.brma <- function(
     stop("The 'adapt' argument applies only to an extension; supply 'sample_extend'.", call. = FALSE)
   }
 
+  # A fit whose allocation redistributes closed gates (possible only with
+  # development builds before the constructors refused it) would sample on
+  # while RoBMA derives the SDs of gate_action = "remove".
+  if (!is.null(sample_extend) && .is_prior_random(object[["priors"]][["random"]])) {
+    .check_prior.random_gate_action(object[["priors"]][["random"]], fitted = TRUE)
+  }
+
   if (!is.null(slab)) {
     object <- .update_brma_slab(object = object, slab = slab)
   }
