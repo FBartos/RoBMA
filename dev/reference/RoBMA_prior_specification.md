@@ -50,12 +50,15 @@ MCMC chain explores a joint model space containing all competing models.
   prior distribution(s) for alternative scale-regression components. A
   single prior applies to all terms; a named list can specify
   term-specific components. This argument can be specified only when
-  `scale` is specified. A named alternative `intercept` must be a single
-  positive simple or point prior; it is the complete SD prior used by
-  `log(intercept)`. Global heterogeneity declarations remain meaningful
-  when they supply another random root or its inclusion weights;
-  declarations replaced without a consumer are refused. Null-list
-  intercept declarations are unavailable. Use a named
+  `scale` is specified. When `scale` is a named list of formulas, give a
+  named list with a named list of term priors for each scale component;
+  a single prior is not accepted there, for all components or within
+  one. A named alternative `intercept` must be a single positive simple
+  or point prior; it is the complete SD prior used by `log(intercept)`.
+  Global heterogeneity declarations remain meaningful when they supply
+  another random root or its inclusion weights; declarations replaced
+  without a consumer are refused. Null-list intercept declarations are
+  unavailable. Use a named
   [`prior_regularized()`](https://fbartos.github.io/RoBMA/dev/reference/prior_regularized.md)
   group to shrink selected log-scale slopes.
 
@@ -102,18 +105,25 @@ MCMC chain explores a joint model space containing all competing models.
   arguments without a formula-list intercept. The same rule applies to
   `prior_scale_null`. A single prior applies to all terms; a named list
   can specify term-specific components. This argument can be specified
-  only when `mods` is specified. The null and the alternative prior of a
-  factor term need the same contrast; a conflict stops with an error of
-  class `RoBMA_prior_contrast_conflict` (also of class
-  `RoBMA_prior_error`) that names the term and the remedies. The same
-  rule applies to `prior_scale_null`.
+  only when `mods` is specified. A point prior at zero,
+  `prior("point", list(0))`, declares no contrast: as the null of a
+  factor term, given for the term or for all terms, it fixes the term at
+  zero in the contrast of the term's alternative and keeps its prior
+  weight. Otherwise, the null and the alternative prior of a factor term
+  need the same contrast; a conflict stops with an error of class
+  `RoBMA_prior_contrast_conflict` (also of class `RoBMA_prior_error`)
+  that names the term and the remedies. The same rules apply to
+  `prior_scale_null`.
 
 - prior_scale_null:
 
   prior distribution(s) for null scale-regression components. A single
   prior applies to all terms; a named list can specify term-specific
   components. This argument can be specified only when `scale` is
-  specified.
+  specified; with a named list of `scale` formulas it takes the shape of
+  `prior_scale`. A point prior at zero as the null of a factor term
+  follows the contrast of the term's alternative, as in
+  `prior_mods_null`.
 
 - prior_heterogeneity_allocation_null:
 

@@ -9,7 +9,7 @@ covariance and BayesTools random-effect formulas."><meta name="robots" content="
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0.9001</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0.9002</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -310,14 +310,16 @@ Accepted values are <code>"treatment"</code>, <code>"meandif"</code>, <code>"ort
 level. Random-coefficient blocks reuse the resolved fixed-factor contrast
 unless <code>random_block(contrasts = ...)</code> overrides it. A warning is issued
 when default or inherited independent contrasts make a fixed or random
-design overspecified. With <code>"meandif"</code> or <code>"orthonormal"</code> contrasts, a
-formula term that interacts a factor with a predictor whose own term is
-missing, such as <code>g:x</code> in <code>~ g + g:x</code> or <code>~ g / x</code>, stops the fit: the term
-codes <code>g</code> by level indicators, with one coefficient per level, on which
-mean-difference and orthonormal priors are not defined. Specify an
-independent prior for that term, e.g., <code>prior_mods = list("g:x" = prior_factor("normal", list(0, 1), contrast = "independent"))</code> (or
-<code>prior_scale</code> for a scale formula), include the missing term (<code>~ g * x</code>),
-or use <code>set_contrast_factor_predictors = "treatment"</code>.</p></dd>
+design overspecified. A factor uses one contrast in all terms of a formula
+(a term with an independent prior is exempt and codes all its factors by
+level), also in an interaction whose lower-order term is omitted, such as <code>g:x</code> in
+<code>~ g + g:x</code> or <code>~ g / x</code>: the omitted term is zero in that contrast's
+coordinates. With treatment contrasts, the slope of <code>x</code> is zero at the
+reference level of <code>g</code> (a message says so); with mean-difference or
+orthonormal contrasts, the slopes of <code>x</code> average to zero over the levels of
+<code>g</code>. For one slope per level, specify an independent prior for that term,
+e.g., <code>prior_mods = list("g:x" = prior_factor("normal", list(0, 1), contrast = "independent"))</code> (or <code>prior_scale</code> for a scale formula), or
+include the missing term (<code>~ g * x</code>).</p></dd>
 
 
 <dt id="arg-prior-unit-information-sd">prior_unit_information_sd<a class="anchor" aria-label="anchor" href="#arg-prior-unit-information-sd"></a></dt>

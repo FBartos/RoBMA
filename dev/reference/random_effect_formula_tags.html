@@ -13,7 +13,7 @@ BayesTools::random_effects_formula(), not ordinary user-facing functions."><meta
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0.9001</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0.9002</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -100,7 +100,14 @@ contrast by default and lets a
 <code>random_block(contrasts = c(group = "independent"))</code> creates one correlated
 random coefficient per <code>group</code> level and no random intercept. Without the
 independent contrast override, <code>0 + group</code> preserves the resolved contrast
-basis instead of forcing raw level indicators.</p>
+basis instead of forcing raw level indicators. A factor that is neither in
+the fixed formula nor overridden takes treatment contrasts. A block codes
+each factor by one contrast in all its terms, also in an interaction whose
+lower-order term the block omits, such as <code>us(1 + group:x | study)</code>: the
+omitted term has no random effect (with treatment contrasts, the slope of
+<code>x</code> at the reference level of <code>group</code>; a message says so). Use
+<code>random_block(contrasts = c(group = "independent"))</code> for one random slope
+per level.</p>
 <p>In contrast, <code>cs()</code>, <code>hcs()</code>, <code>ar1()</code> / <code><a href="https://rdrr.io/r/stats/ar.html" class="external-link">ar()</a></code>, <code>har()</code>, and <code>car()</code> own a
 structure-specific index basis. Their left side names index columns rather
 than coefficients. These tags reject explicit <code>1</code>, <code>0</code>, and <code>-1</code>, and their

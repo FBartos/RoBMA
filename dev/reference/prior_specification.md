@@ -166,16 +166,19 @@ a finite truncation point outside the support is an error.
   coefficient per factor level. Random-coefficient blocks reuse the
   resolved fixed-factor contrast unless `random_block(contrasts = ...)`
   overrides it. A warning is issued when default or inherited
-  independent contrasts make a fixed or random design overspecified.
-  With `"meandif"` or `"orthonormal"` contrasts, a formula term that
-  interacts a factor with a predictor whose own term is missing, such as
-  `g:x` in `~ g + g:x` or `~ g / x`, stops the fit: the term codes `g`
-  by level indicators, with one coefficient per level, on which
-  mean-difference and orthonormal priors are not defined. Specify an
-  independent prior for that term, e.g.,
+  independent contrasts make a fixed or random design overspecified. A
+  factor uses one contrast in all terms of a formula (a term with an
+  independent prior is exempt and codes all its factors by level), also
+  in an interaction whose lower-order term is omitted, such as `g:x` in
+  `~ g + g:x` or `~ g / x`: the omitted term is zero in that contrast's
+  coordinates. With treatment contrasts, the slope of `x` is zero at the
+  reference level of `g` (a message says so); with mean-difference or
+  orthonormal contrasts, the slopes of `x` average to zero over the
+  levels of `g`. For one slope per level, specify an independent prior
+  for that term, e.g.,
   `prior_mods = list("g:x" = prior_factor("normal", list(0, 1), contrast = "independent"))`
-  (or `prior_scale` for a scale formula), include the missing term
-  (`~ g * x`), or use `set_contrast_factor_predictors = "treatment"`.
+  (or `prior_scale` for a scale formula), or include the missing term
+  (`~ g * x`).
 
 - prior_informed_field:
 

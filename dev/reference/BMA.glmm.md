@@ -225,12 +225,15 @@ BMA.glmm(
   prior distribution(s) for alternative scale-regression components. A
   single prior applies to all terms; a named list can specify
   term-specific components. This argument can be specified only when
-  `scale` is specified. A named alternative `intercept` must be a single
-  positive simple or point prior; it is the complete SD prior used by
-  `log(intercept)`. Global heterogeneity declarations remain meaningful
-  when they supply another random root or its inclusion weights;
-  declarations replaced without a consumer are refused. Null-list
-  intercept declarations are unavailable. Use a named
+  `scale` is specified. When `scale` is a named list of formulas, give a
+  named list with a named list of term priors for each scale component;
+  a single prior is not accepted there, for all components or within
+  one. A named alternative `intercept` must be a single positive simple
+  or point prior; it is the complete SD prior used by `log(intercept)`.
+  Global heterogeneity declarations remain meaningful when they supply
+  another random root or its inclusion weights; declarations replaced
+  without a consumer are refused. Null-list intercept declarations are
+  unavailable. Use a named
   [`prior_regularized()`](https://fbartos.github.io/RoBMA/dev/reference/prior_regularized.md)
   group to shrink selected log-scale slopes.
 
@@ -304,18 +307,25 @@ BMA.glmm(
   arguments without a formula-list intercept. The same rule applies to
   `prior_scale_null`. A single prior applies to all terms; a named list
   can specify term-specific components. This argument can be specified
-  only when `mods` is specified. The null and the alternative prior of a
-  factor term need the same contrast; a conflict stops with an error of
-  class `RoBMA_prior_contrast_conflict` (also of class
-  `RoBMA_prior_error`) that names the term and the remedies. The same
-  rule applies to `prior_scale_null`.
+  only when `mods` is specified. A point prior at zero,
+  `prior("point", list(0))`, declares no contrast: as the null of a
+  factor term, given for the term or for all terms, it fixes the term at
+  zero in the contrast of the term's alternative and keeps its prior
+  weight. Otherwise, the null and the alternative prior of a factor term
+  need the same contrast; a conflict stops with an error of class
+  `RoBMA_prior_contrast_conflict` (also of class `RoBMA_prior_error`)
+  that names the term and the remedies. The same rules apply to
+  `prior_scale_null`.
 
 - prior_scale_null:
 
   prior distribution(s) for null scale-regression components. A single
   prior applies to all terms; a named list can specify term-specific
   components. This argument can be specified only when `scale` is
-  specified.
+  specified; with a named list of `scale` formulas it takes the shape of
+  `prior_scale`. A point prior at zero as the null of a factor term
+  follows the contrast of the term's alternative, as in
+  `prior_mods_null`.
 
 - prior_heterogeneity_allocation_null:
 
@@ -338,16 +348,19 @@ BMA.glmm(
   coefficient per factor level. Random-coefficient blocks reuse the
   resolved fixed-factor contrast unless `random_block(contrasts = ...)`
   overrides it. A warning is issued when default or inherited
-  independent contrasts make a fixed or random design overspecified.
-  With `"meandif"` or `"orthonormal"` contrasts, a formula term that
-  interacts a factor with a predictor whose own term is missing, such as
-  `g:x` in `~ g + g:x` or `~ g / x`, stops the fit: the term codes `g`
-  by level indicators, with one coefficient per level, on which
-  mean-difference and orthonormal priors are not defined. Specify an
-  independent prior for that term, e.g.,
+  independent contrasts make a fixed or random design overspecified. A
+  factor uses one contrast in all terms of a formula (a term with an
+  independent prior is exempt and codes all its factors by level), also
+  in an interaction whose lower-order term is omitted, such as `g:x` in
+  `~ g + g:x` or `~ g / x`: the omitted term is zero in that contrast's
+  coordinates. With treatment contrasts, the slope of `x` is zero at the
+  reference level of `g` (a message says so); with mean-difference or
+  orthonormal contrasts, the slopes of `x` average to zero over the
+  levels of `g`. For one slope per level, specify an independent prior
+  for that term, e.g.,
   `prior_mods = list("g:x" = prior_factor("normal", list(0, 1), contrast = "independent"))`
-  (or `prior_scale` for a scale formula), include the missing term
-  (`~ g * x`), or use `set_contrast_factor_predictors = "treatment"`.
+  (or `prior_scale` for a scale formula), or include the missing term
+  (`~ g * x`).
 
 - prior_unit_information_sd:
 

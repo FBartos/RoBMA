@@ -58,6 +58,7 @@ random_variance_allocation(
   scale = c("total_variance", "mean_variance"),
   sd_source = NULL,
   inclusion = NULL,
+  gate_action = c("remove", "redistribute"),
   display_name = name,
   component_names = NULL
 )
@@ -100,7 +101,10 @@ random_sd_source(source, shape = c("scalar", "row"), positive = FALSE)
   top-level default inherited by blocks. In `random_block()` and
   `random_covariance()`, it is a more specific block or covariance SD
   prior. In a root `random_variance_allocation()`, it is the
-  aggregate-SD prior.
+  aggregate-SD prior. RoBMA does not support a `"multiply_by"` attribute
+  on this or any other random-effect prior: it stops with an error of
+  class `RoBMA_prior_multiply_by` (also of class `RoBMA_prior_error`);
+  state the scale in the prior's parameters instead.
 
 - covariance:
 
@@ -199,6 +203,15 @@ random_sd_source(source, shape = c("scalar", "row"), positive = FALSE)
   an optional named list of scalar probability priors. For a block
   allocation, each named component receives an independent Bernoulli
   inclusion gate.
+
+- gate_action:
+
+  the BayesTools handling of the variance of a component whose inclusion
+  gate closes; see
+  [`BayesTools::random_variance_allocation()`](https://fbartos.github.io/BayesTools/reference/prior_random.html).
+  RoBMA supports only the default `"remove"`; an allocation with
+  `"redistribute"` stops with an error of class
+  `RoBMA_prior_gate_action` (also of class `RoBMA_prior_error`).
 
 - display_name:
 
