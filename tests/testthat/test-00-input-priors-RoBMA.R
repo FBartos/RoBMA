@@ -1344,8 +1344,19 @@ test_that("explicit factor null declarations and omissions retain their semantic
           "'treatment' contrast in 'prior_mods' but the 'meandif' contrast in 'prior_mods_null'"),
           class = "RoBMA_prior_contrast_conflict", fixed = TRUE)
       } else {
-        expect_error(do.call(RoBMA, args),
-          "Unsupported prior distribution defined for 'mod_factor' factor variable.", fixed = TRUE)
+        # A plain point prior at zero for the term declares no contrast. The
+        # factor has no other term, so BayesTools codes it by treatment
+        # contrasts: the null is the treatment spike, as the alternative.
+        explicit <- args
+        explicit$prior_mods_null <- list(mod_factor = BayesTools::prior_factor(
+          "point", list(0), contrast = "treatment"
+        ))
+        prior <- do.call(RoBMA, args)[["priors"]][["mods"]][["mod_factor"]]
+        expect_identical(prior, do.call(RoBMA, explicit)[["priors"]][["mods"]][["mod_factor"]])
+        expect_identical(attr(prior, "prior_weights"), c(1, 3))
+        expect_true(all(vapply(prior, BayesTools::is.prior.treatment, logical(1))))
+        expect_true(BayesTools::is.prior.point(prior[[1L]]))
+        expect_equal(prior[[1L]][["parameters"]][["location"]], 0)
       }
     }
   }

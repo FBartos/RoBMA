@@ -136,8 +136,11 @@ test_that("compact factor and Markov grids match dense covariance likelihoods", 
 
 # A direct SD shared by several columns of a us() block drives all of them: the
 # exchangeable unit of a three-level mean-difference factor, and the indicator
-# columns of a logical predictor's interaction. The native factor grid writes
-# the scale of one column, so their q-grids take the general route. The
+# columns of a logical predictor's interaction whose lower-order term the block
+# omits (BayesTools keeps these two level columns for an unstandardized logical
+# in a random block, while it codes a factor there by its contrast). The native
+# factor grid writes the scale of one column, so their q-grids take the general
+# route. The
 # reference is the dense likelihood of the BayesTools covariance of the draws
 # with the SD coordinate replaced, plus the declared SD prior; differences to
 # the first grid value cancel the prior of the other coordinates.

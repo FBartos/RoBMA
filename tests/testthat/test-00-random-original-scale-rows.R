@@ -5,8 +5,15 @@ context("Random-effect rows without an original-scale value")
 # not columns of the block, so the original-scale correlations of the intercept
 # are not defined. BayesTools reports them as NA with a note; the RoBMA tables
 # relay the rows and the note in RoBMA's own terms. Small fit: the expectations
-# are properties of the tables, not of the posterior.
+# are properties of the tables, not of the posterior. The blocks declare an
+# independent contrast for f, so that every level has its own slope (without
+# it, f takes treatment contrasts and the block has no slope for level 'a').
 .random_na_rows_env <- new.env(parent = emptyenv())
+
+.random_na_rows_prior <- function() {
+
+  prior_random(study = random_block(contrasts = c(f = "independent")))
+}
 
 .random_na_rows_data <- function() {
 
@@ -32,17 +39,18 @@ context("Random-effect rows without an original-scale value")
 .random_na_rows_fit <- function(key = "us_fx") {
 
   specs <- list(
-    us_fx     = list(mods = ~ x,     random = ~ us(1 + f:x | study)),
+    us_fx     = list(mods = ~ x,     random = ~ us(1 + f:x | study),
+                     prior_heterogeneity = .random_na_rows_prior()),
     us_exact  = list(mods = ~ x + z, random = ~ us(1 + x + z | study)),
-    diag_zfxz = list(mods = ~ x + z, random = ~ diag(1 + z + f:x:z | study))
+    diag_zfxz = list(mods = ~ x + z, random = ~ diag(1 + z + f:x:z | study),
+                     prior_heterogeneity = .random_na_rows_prior())
   )
   if (is.null(.random_na_rows_env[[key]])) {
-    spec <- specs[[key]]
-    .random_na_rows_env[[key]] <- suppressWarnings(brma.mv(
-      yi = yi, V = vi, mods = spec[["mods"]], random = spec[["random"]],
+    .random_na_rows_env[[key]] <- suppressWarnings(do.call(brma.mv, c(specs[[key]], list(
+      yi = quote(yi), V = quote(vi),
       data = .random_na_rows_data(), measure = "SMD", chains = 2, adapt = 100,
       burnin = 150, sample = 200, seed = 1, silent = TRUE, parallel = FALSE
-    ))
+    ))))
   }
 
   return(.random_na_rows_env[[key]])
@@ -64,6 +72,7 @@ context("Random-effect rows without an original-scale value")
     .random_na_rows_env[["bma"]] <- suppressWarnings(BMA.mv(
       yi = yi, V = vi, mods = ~ x, random = ~ us(1 + f:x | study),
       data = .random_na_rows_data(), measure = "SMD",
+      prior_heterogeneity = .random_na_rows_prior(),
       prior_heterogeneity_null = BayesTools::prior(
         "spike", parameters = list(location = 0), prior_weights = 9
       ),
