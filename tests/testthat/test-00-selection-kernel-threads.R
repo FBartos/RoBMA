@@ -651,6 +651,48 @@ test_that("region workers evaluate under the caller's floating-point controls", 
 })
 
 
+test_that("region workers enter the caller's x87 controls clean and leave with their own", {
+
+  skip_on_cran()
+  # Entry: each worker joins with a masked invalid-operation flag while the
+  # caller unmasks that exception. Restore: each worker's own control word
+  # unmasks it while its rows raise the flag under the caller's masks. A
+  # worker that carried the flag over a control word unmasking it would crash
+  # the probe's process at its next x87 instruction.
+  runs <- .with_thread_probe_worker(list(
+    entry            = probe("x87_entry", 16L, 4L),
+    restore          = probe("x87_restore", 16L, 4L),
+    entry_standard   = probe("x87_entry_standard", 16L, 4L),
+    restore_standard = probe("x87_restore_standard", 16L, 4L)
+  ))
+  skip_if(is.null(runs$entry), "no x87 unit on this architecture")
+
+  for (name in names(runs)) {
+    run    <- runs[[name]]
+    entry  <- startsWith(name, "entry")
+    # Rows: before and after the region; columns: x87 control and status
+    # words, MXCSR. The caller's thread is left exactly as it was.
+    caller <- run$caller
+    expect_identical(caller[2L, ], caller[1L, ], info = name)
+    control <- as.integer(caller[1L, 1L])
+    expect_identical(bitwAnd(control, 1L) == 0L, entry, info = name)
+    expect_identical(run$team, 4L, info = name)
+    # Columns: worker; control and status in its scratch; its own control and
+    # status as it joined; and as it left.
+    workers <- run$workers[-1L, , drop = FALSE]
+    expect_identical(bitwAnd(workers[, 5L], 1L) == 1L, rep(entry, 3L), info = name)
+    expect_identical(bitwAnd(workers[, 4L], 1L) == 0L, rep(!entry, 3L), info = name)
+    # Workers run under the caller's control word, entered with no flag set.
+    expect_true(all(workers[, 2L] == control), info = name)
+    expect_true(all(bitwAnd(workers[, 3L], 0x3f) == 0L), info = name)
+    expect_true(all(run$rows[, 2L] == control), info = name)
+    # Each left with its own control word and flags back as a unit.
+    expect_identical(workers[, 6L], workers[, 4L], info = name)
+    expect_identical(bitwAnd(workers[, 7L], 0x3f), bitwAnd(workers[, 5L], 0x3f), info = name)
+  }
+})
+
+
 test_that("failed regions raise on the caller, clean up and keep the thread budget", {
 
   skip_on_cran()

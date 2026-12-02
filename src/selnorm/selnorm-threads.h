@@ -81,30 +81,71 @@ inline FloatControls float_controls()
   return controls;
 }
 
-inline void set_float_controls(const FloatControls &controls)
-{
-#if defined(ROBMA_THREADS_X86)
-  __asm__ __volatile__("fldcw %0" : : "m"(controls.x87) : "memory");
-  // The control bits only; the sticky exception flags stay this thread's.
-  _mm_setcsr((controls.mxcsr & ~0x3fu) | (_mm_getcsr() & 0x3fu));
-#else
-  std::fesetenv(&controls.environment);
-#endif
-}
-
-// Installs the caller's controls for a worker's stay in a region and puts the
-// worker's own controls back when it leaves (OpenMP reuses its threads).
-class FloatControlScope {
+// This thread's whole floating-point environment, controls and exception
+// flags together (on x86 the x87 environment and MXCSR), saved when
+// constructed and put back as a unit by restore(). Restoring returns the
+// thread to exactly the state it saved, so it raises nothing that state did
+// not already hold, whatever the thread did meanwhile.
+class FloatEnvironment {
  public:
-  explicit FloatControlScope(const FloatControls &controls) : own_(float_controls())
+  FloatEnvironment()
   {
-    set_float_controls(controls);
+#if defined(ROBMA_THREADS_X86)
+    // fnstenv masks every x87 exception after storing; the stored control
+    // word is loaded again so that saving leaves the thread unchanged.
+    __asm__ __volatile__("fnstenv %0" : "=m"(x87_) : : "memory");
+    __asm__ __volatile__("fldcw %0" : : "m"(x87_.control) : "memory");
+    mxcsr_ = _mm_getcsr();
+#else
+    std::fegetenv(&environment_);
+#endif
   }
-  ~FloatControlScope() { set_float_controls(own_); }
-  FloatControlScope(const FloatControlScope &) = delete;
-  FloatControlScope &operator=(const FloatControlScope &) = delete;
+  void restore() const
+  {
+#if defined(ROBMA_THREADS_X86)
+    _mm_setcsr(mxcsr_);
+    __asm__ __volatile__("fldenv %0" : : "m"(x87_) : "memory");
+#else
+    std::fesetenv(&environment_);
+#endif
+  }
  private:
-  FloatControls own_;
+#if defined(ROBMA_THREADS_X86)
+  // The 28-byte x87 environment image of fnstenv/fldenv (32-bit format).
+  struct X87Environment {
+    unsigned short control, reserved_control, status, reserved_status;
+    unsigned int rest[5];
+  } x87_;
+  unsigned int mxcsr_;
+#else
+  std::fenv_t environment_;
+#endif
+};
+
+// Puts a worker under the caller's controls for its stay in a region and
+// gives the worker its own environment back, as a unit, when it leaves
+// (OpenMP reuses its threads). On x86 the worker enters with clean exception
+// flags: a sticky x87 flag the worker holds would be raised at its next x87
+// instruction once the caller's control word unmasks it, and MXCSR takes the
+// caller's control bits without any flags. The caller's thread is never
+// touched.
+class WorkerFloatScope {
+ public:
+  explicit WorkerFloatScope(const FloatControls &caller)
+  {
+#if defined(ROBMA_THREADS_X86)
+    __asm__ __volatile__("fnclex" : : : "memory");
+    __asm__ __volatile__("fldcw %0" : : "m"(caller.x87) : "memory");
+    _mm_setcsr(caller.mxcsr & ~0x3fu);
+#else
+    std::fesetenv(&caller.environment);
+#endif
+  }
+  ~WorkerFloatScope() { own_.restore(); }
+  WorkerFloatScope(const WorkerFloatScope &) = delete;
+  WorkerFloatScope &operator=(const WorkerFloatScope &) = delete;
+ private:
+  FloatEnvironment own_;  // saved before the constructor body runs
 };
 
 // ---------------------------------------------------------------------------
@@ -192,18 +233,35 @@ inline int environment_thread_ceiling()
 }
 
 // ---------------------------------------------------------------------------
-// Test hooks of the development probe; zero disables them.
+// Development-probe settings (RoBMA_native_thread_probe). Off in production:
+// a region reads one flag and copies the settings only when it is set. The
+// probe changes them on the main thread while no region runs.
 namespace detail {
-// The standard launcher reports a failure to start this worker id.
-inline std::atomic<int> injected_launch_failure{0};
+
+struct ProbeSettings {
+  // The standard launcher reports a failure to start this worker id.
+  int launch_failure = 0;
+  // Run on every worker other than the caller as it joins a region, before
+  // it takes the caller's floating-point controls, and as it leaves, after
+  // its own environment is back. They must not throw.
+  void (*enter)(int worker) = nullptr;
+  void (*leave)(int worker) = nullptr;
+};
+
+inline std::atomic<bool> probe_active{false};
+inline ProbeSettings probe_settings;
+
+inline ProbeSettings region_probe()
+{
+  return probe_active.load(std::memory_order_acquire) ? probe_settings : ProbeSettings();
 }
 
-namespace detail {
-
 struct RegionState {
-  RegionState(int first, int last) : next(first), last(last) {}
+  RegionState(int first, int last, const ProbeSettings &probe) :
+    next(first), last(last), probe(probe) {}
   std::atomic<long long> next;
   const long long last;
+  const ProbeSettings probe;
   std::atomic<bool> failed{false};
   std::mutex mutex;
   std::exception_ptr failure;
@@ -218,6 +276,22 @@ struct RegionState {
   }
 };
 
+// The probe's enter and leave hooks around a non-caller worker's stay.
+class ProbeHooks {
+ public:
+  ProbeHooks(int worker, const ProbeSettings &probe) :
+    worker_(worker), leave_(worker != 0 ? probe.leave : nullptr)
+  {
+    if (worker != 0 && probe.enter != nullptr) probe.enter(worker);
+  }
+  ~ProbeHooks() { if (leave_ != nullptr) leave_(worker_); }
+  ProbeHooks(const ProbeHooks &) = delete;
+  ProbeHooks &operator=(const ProbeHooks &) = delete;
+ private:
+  int worker_;
+  void (*leave_)(int);
+};
+
 // One participant of a standard-thread region: claim rows until none remain
 // or a worker has failed.
 template <class MakeScratch, class Visit>
@@ -225,7 +299,8 @@ void standard_worker(int worker, RegionState &state, const FloatControls *contro
                      MakeScratch &make_scratch, Visit &visit) noexcept
 {
   TeamMember member;
-  std::optional<FloatControlScope> arithmetic;
+  ProbeHooks hooks(worker, state.probe);
+  std::optional<WorkerFloatScope> arithmetic;
   if (controls != nullptr) arithmetic.emplace(*controls);
   try {
     auto scratch = make_scratch(worker);
@@ -286,7 +361,7 @@ int for_region_standard(int first, int last, int max_threads,
 {
   const int team = region_team(first, last, max_threads);
   if (team <= 1) return run_inline(first, last, make_scratch, visit);
-  detail::RegionState state(first, last);
+  detail::RegionState state(first, last, detail::region_probe());
   const FloatControls controls = float_controls();
   {
     std::vector<std::thread> threads;
@@ -294,7 +369,7 @@ int for_region_standard(int first, int last, int max_threads,
     detail::JoinGuard join(threads);
     try {
       for (int worker = 1; worker < team; ++worker) {
-        if (detail::injected_launch_failure.load(std::memory_order_relaxed) == worker) {
+        if (state.probe.launch_failure == worker) {
           throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again),
                                   "injected launch failure");
         }
@@ -325,7 +400,7 @@ int for_region_openmp(int first, int last, int max_threads,
   const int team = region_team(first, last, max_threads);
   if (team <= 1) return run_inline(first, last, make_scratch, visit);
   using Scratch = std::decay_t<decltype(make_scratch(0))>;
-  detail::RegionState state(first, last);
+  detail::RegionState state(first, last, detail::region_probe());
   const FloatControls controls = float_controls();
   std::atomic<int> actual{1};
   #pragma omp parallel num_threads(team)
@@ -333,7 +408,8 @@ int for_region_openmp(int first, int last, int max_threads,
     TeamMember member;
     const int worker = omp_get_thread_num();
     if (worker == 0) actual.store(omp_get_num_threads(), std::memory_order_relaxed);
-    std::optional<FloatControlScope> arithmetic;
+    detail::ProbeHooks hooks(worker, state.probe);
+    std::optional<WorkerFloatScope> arithmetic;
     if (worker != 0) arithmetic.emplace(controls);
     std::optional<Scratch> scratch;
     try {
