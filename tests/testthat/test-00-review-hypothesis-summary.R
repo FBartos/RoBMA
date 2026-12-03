@@ -246,8 +246,11 @@ test_that("E2-1 declared empty marginal cells retain their actual event", {
     BayesTools::posterior_metadata(changed, "condition") <- metadata
     expect_error(.iwmde_sample_condition_metadata(changed, require_child_condition = TRUE), "metadata")
   }
-  nonempty <- cells[[which(vapply(cells, function(cell)
-    length(BayesTools::posterior_metadata(cell, "condition")$effective_conditional) > 0L, logical(1L)))[[1L]]]]
+  nonempty <- BayesTools:::.condition_event_set_attributes(
+    cells[[1L]],
+    BayesTools:::.condition_event(attr(object$fit, "prior_list", exact = TRUE), "mu_x", "OR"),
+    effective = TRUE
+  )
   metadata <- BayesTools::posterior_metadata(nonempty, "condition")
   metadata$averaged <- TRUE
   BayesTools::posterior_metadata(nonempty, "condition") <- metadata
@@ -635,20 +638,14 @@ test_that("E1-4 model-average request limits count actual expanded targets", {
   means <- marginal_means(.review_h_empty_condition(), bf = FALSE, density_method = "KDE", n_samples = 128)
   plan <- engine_plan_marginal_means(means, "x = 0")
   expect_gt(length(plan$targets), 1L)
-  refusal <- BayesTools:::.hypothesis_model_plan_marginal_means_request_refusal(
-    list(plan), engine_provider(means)
-  )
-  expect_true(!is.null(refusal))
-  expect_error(hypothesis(means, "x = 0", density_method = "KDE", seed = 19),
-    "spanning multiple marginal-means levels", class = "BayesTools_hypothesis_statement")
+  expanded <- hypothesis(means, "x = 0", density_method = "KDE", seed = 19)
+  expect_identical(nrow(expanded), length(plan$targets))
   one <- hypothesis(means, "intercept = 0", density_method = "KDE", seed = 19)
   alias <- hypothesis(means, "mu_intercept = 0", density_method = "KDE", seed = 19)
   expect_equal(attr(one, "raw_log_BF"), attr(alias, "raw_log_BF"), tolerance = 1e-14)
-  repeated <- lapply(c("intercept = 0", "mu_intercept = 0.1"), function(statement)
-    engine_plan_marginal_means(means, statement))
-  expect_null(BayesTools:::.hypothesis_model_plan_marginal_means_request_refusal(
-    repeated, engine_provider(means)
-  ))
+  for (statement in c("intercept = 0", "mu_intercept = 0.1")) {
+    expect_null(engine_plan_marginal_means(means, statement)$refusal)
+  }
 })
 
 test_that("E2-7 actual structural point-mass conditions keep their source identity", {
@@ -880,7 +877,8 @@ test_that("E1-c1 genuine percent labels retain the point-mass refusal", {
     expect_length(target, 1L)
     selected <- .brma_random_parameter_select(fixture$object, target)
     expect_identical(as.numeric(selected$samples), c(0, .5, 0, .5))
-    result <- tryCatch(hypothesis(fixture$object, paste0("`", target, "` = 0")), error = identity)
+    result <- tryCatch(hypothesis(fixture$object, paste0("`", target, "` = 0"), conditional = FALSE),
+      error = identity)
     expect_s3_class(result, "BayesTools_point_mass_at_null")
     expected <- paste0("Point-null Bayes factors at 0 are unavailable for random-effect quantity '",
       label, ": tau' because its prior has a point mass at 0. Use a region or directional hypothesis; ",
@@ -987,40 +985,27 @@ test_that("marginal-means requests count the genuine singleton intercept target"
   original <- means$inference
   level <- names(means$inference$averaged$mu_x)[[1L]]
   slope <- paste0("`x[", level, "]` = 0.1")
-  refusal <- function(statements) {
-    plans <- lapply(statements, function(statement)
-      engine_plan_marginal_means(means, statement))
-    BayesTools:::.hypothesis_model_plan_marginal_means_request_refusal(
-      plans, engine_provider(means)
-    )
-  }
-  reason <- paste0("Point hypotheses spanning multiple marginal-means levels are not ",
-    "supported because the levels need not share one conditioning event.")
+  # Point statements on several marginal means, and point and region
+  # statements, share a request: its rows are those of the statements tested
+  # one at a time.
   other <- paste0("`x[", tail(names(means$inference$averaged$mu_x), 1L), "]` = 0.1")
   for (statements in list(c("intercept = 0.2", slope), c(slope, "intercept = 0.2"),
-                           c(slope, other))) {
-    expect_identical(refusal(statements)$reason, reason)
-    expect_identical(refusal(statements)$class, "BayesTools_hypothesis_statement")
-    expect_error(hypothesis(means, statements, seed = 913),
-      "spanning multiple marginal-means levels", class = "BayesTools_hypothesis_statement")
+                           c(slope, other), c("intercept = 0.2", "x > 0"))) {
+    together <- hypothesis(means, statements, seed = 913)
+    alone <- lapply(statements, function(statement) hypothesis(means, statement, seed = 913))
+    expect_equal(attr(together, "raw_log_BF"),
+      unlist(lapply(alone, attr, which = "raw_log_BF"), use.names = FALSE), tolerance = 1e-12)
   }
   repeated <- c("intercept = 0.2", "mu_intercept = 0.3")
-  expect_null(refusal("intercept = 0.2"))
-  expect_null(refusal(repeated))
   result <- hypothesis(means, repeated, seed = 913)
   expect_identical(rownames(result),
     c("mu_intercept[intercept] (1)", "mu_intercept[intercept] (2)"))
-  expect_identical(refusal(c("intercept = 0.2", "x > 0"))$class,
-    "BayesTools_hypothesis_statement")
-  expect_null(refusal(c("intercept > 0", "x > 0")))
   expect_identical(means$inference, original)
 
   single <- marginal_means(review_factor_replay(c("A", "B"), "treatment", distribution = "normal"),
     bf = FALSE, density_method = "KDE", n_samples = 128L)
   statements <- c("intercept = 0.2", "g[A] = 0.1")
-  plans <- lapply(statements, function(statement)
-    engine_plan_marginal_means(single, statement))
-  expect_null(BayesTools:::.hypothesis_model_plan_marginal_means_request_refusal(
-    plans, engine_provider(single)
-  ))
+  for (statement in statements) {
+    expect_null(engine_plan_marginal_means(single, statement)$refusal)
+  }
 })

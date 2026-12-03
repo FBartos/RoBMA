@@ -121,6 +121,7 @@ test_that("cross-level region hypotheses use direct averaged odds", {
   out <- hypothesis(
     object,
     "alloc[A] > alloc[B]",
+    conditional = FALSE,
     include_probabilities = TRUE, include_method = TRUE,
     seed    = 913
   )
@@ -144,12 +145,14 @@ test_that("cross-level region counts ignore density sample budgets", {
   kde <- hypothesis(
     object,
     hypothesis_text,
+    conditional = FALSE,
     include_probabilities = TRUE,
     seed    = 913
   )
   iwmde <- hypothesis(
     object,
     hypothesis_text,
+    conditional = FALSE,
     density_method  = "IWMDE",
     density_control = list(samples = 20),
     include_probabilities = TRUE,
@@ -158,6 +161,7 @@ test_that("cross-level region counts ignore density sample budgets", {
   qcmde <- hypothesis(
     object,
     hypothesis_text,
+    conditional = FALSE,
     density_method  = "qCMDE",
     density_control = list(samples = 20),
     include_probabilities = TRUE,
@@ -170,50 +174,48 @@ test_that("cross-level region counts ignore density sample budgets", {
 })
 
 
-test_that("marginal-means point routes fail closed when events are incoherent", {
+test_that("model-averaged marginal-means statements use one posterior per statement", {
 
   object <- .marginal_means_route_test_object(model_averaged = TRUE)
-
-  # Refused within one statement by its plan, and across the statements of
-  # one request by the request's refusal; both with the statement class.
-  expect_error(
-    hypothesis(object, "alloc[A] = 0 vs alloc[A] > 0"),
-    "cannot mix point and region",
-    class = "BayesTools_hypothesis_statement"
-  )
-  expect_error(
-    hypothesis(object, "alloc[A] = 0 vs alloc[B] != 0"),
-    "spanning multiple marginal-means levels",
-    class = "BayesTools_hypothesis_statement"
-  )
-  expect_error(
-    hypothesis(object, c("alloc[A] = 0", "alloc[A] > 0")),
-    "cannot mix point-null and region statements",
-    class = "BayesTools_hypothesis_statement"
-  )
-  expect_error(
-    hypothesis(object, c("alloc[A] = 0", "alloc[B] = 0")),
-    "spanning multiple marginal-means levels",
-    class = "BayesTools_hypothesis_statement"
-  )
-  # These are statements to restate, not unavailable tests: the statement
-  # class only, as for a nonlinear expression of the levels.
   single <- .marginal_means_route_test_object(model_averaged = FALSE)
-  requests <- list(
-    list(object, "alloc[A] = 0 vs alloc[A] > 0"),
-    list(object, "alloc[A] = 0 vs alloc[B] != 0"),
-    list(object, c("alloc[A] = 0", "alloc[A] > 0")),
-    list(object, c("alloc[A] = 0", "alloc[B] = 0")),
-    list(single, "alloc[A] * alloc[B] = 0")
-  )
-  for (request in requests) {
-    error <- tryCatch(hypothesis(request[[1L]], request[[2L]]), error = identity)
+
+  # A statement uses the conditional marginal means by default and the
+  # averaged ones on request, whatever it states: a point, a region, or both.
+  for (statement in c("alloc[A] = 0", "alloc[A] > 0", "alloc[A] = 0 vs alloc[A] > 0")) {
+    plan <- engine_plan_marginal_means(object, statement)
+    expect_identical(plan[["inference_type"]], "conditional", info = statement)
+    expect_null(plan[["refusal"]], info = statement)
+    averaged <- engine_plan_marginal_means(object, statement, conditional = FALSE)
+    expect_identical(averaged[["inference_type"]], "averaged", info = statement)
+    # a single model has one posterior
     expect_identical(
-      class(error),
-      c("BayesTools_hypothesis_statement", "error", "condition"),
-      info = paste(request[[2L]], collapse = "; ")
+      engine_plan_marginal_means(single, statement)[["inference_type"]], "averaged",
+      info = statement
     )
   }
+
+  # The levels of this object are conditioned on different events, and it
+  # holds no fitted model to condition a combination of them on its own
+  # event: a statement that combines the levels is a statement to restate.
+  error <- tryCatch(hypothesis(object, "alloc[A] = 0 vs alloc[B] != 0"), error = identity)
+  expect_identical(
+    class(error),
+    c("BayesTools_hypothesis_statement", "error", "condition")
+  )
+  expect_match(conditionMessage(error), "are conditioned on different events")
+  expect_error(hypothesis(object, "alloc[A] = alloc[B]"), "different")
+  # On the averaged marginal means the levels share one posterior.
+  expect_s3_class(
+    hypothesis(object, "alloc[A] > alloc[B]", conditional = FALSE, seed = 913),
+    "BayesTools_hypothesis_BF"
+  )
+
+  # A nonlinear expression of the levels is a statement to restate.
+  error <- tryCatch(hypothesis(single, "alloc[A] * alloc[B] = 0"), error = identity)
+  expect_identical(
+    class(error),
+    c("BayesTools_hypothesis_statement", "error", "condition")
+  )
   expect_error(
     hypothesis(single, "alloc[A] * alloc[B] = 0"),
     "A linear target must be a linear combination of levels of 'mu_alloc' and numbers.",
@@ -259,9 +261,6 @@ test_that("single-model marginal hypotheses share one averaged posterior", {
       expect_identical(plan[["inference_type"]], "averaged")
       expect_null(plan[["refusal"]])
     }
-    expect_null(BayesTools:::.hypothesis_model_plan_marginal_means_request_refusal(
-      plans = request, provider = engine_provider(object)
-    ))
   }
 })
 
@@ -273,6 +272,7 @@ test_that("cross-level point densities ignore child-level ordinates", {
   baseline <- suppressWarnings(hypothesis(
     object,
     hypothesis_text,
+    conditional = FALSE,
     include_densities = TRUE, include_method = TRUE,
     seed    = 819
   ))
@@ -292,6 +292,7 @@ test_that("cross-level point densities ignore child-level ordinates", {
   perturbed <- suppressWarnings(hypothesis(
     object,
     hypothesis_text,
+    conditional = FALSE,
     include_densities = TRUE, include_method = TRUE,
     seed    = 819
   ))
@@ -360,7 +361,8 @@ test_that("marginal-means statements on several parameters are tested in one cal
   BayesTools::hypothesis_cache_clear()
   withr::defer(BayesTools::hypothesis_cache_clear())
   call <- function(object, statements, ...) {
-    hypothesis(object, statements, include_probabilities = TRUE, seed = 913, ...)
+    hypothesis(object, statements, conditional = FALSE, include_probabilities = TRUE,
+               seed = 913, ...)
   }
   original <- BayesTools:::.hypothesis_model_plan_marginal_means_build
   builds   <- 0L
@@ -553,51 +555,37 @@ test_that("an unknown name in a marginal-means request is named in the refusal",
 })
 
 
-test_that("model-averaged requests count point levels across parameters", {
+test_that("statements on several marginal means are planned one by one", {
 
   object <- .marginal_means_route_two_parameter_object(model_averaged = TRUE)
-  single <- .marginal_means_route_two_parameter_object(model_averaged = FALSE)
-  refusal <- function(object, statements) {
-    plans <- lapply(statements, function(statement) {
-      engine_plan_marginal_means(object, statement)
-    })
-    BayesTools:::.hypothesis_model_plan_marginal_means_request_refusal(
-      plans = plans, provider = engine_provider(object)
-    )
+
+  # Point statements on several marginal means, and point and region
+  # statements, share a request: each statement is planned on the conditional
+  # posterior of its own marginal mean.
+  for (statements in list(
+    c("alloc[A] = 0", "other[A] = 0"),
+    c("alloc[A] = 0", "other[A] > 0"),
+    c("alloc[A] = 0", "alloc[B] = 0")
+  )) {
+    for (statement in statements) {
+      plan <- engine_plan_marginal_means(object, statement)
+      expect_identical(plan[["inference_type"]], "conditional", info = statement)
+      expect_null(plan[["refusal"]], info = statement)
+    }
   }
 
-  # The same level label of two parameters is two levels.
-  levels <- c("alloc[A] = 0", "other[A] = 0")
+  # The rows of a request are those of its statements tested one at a time.
+  statements <- c("alloc[A] > 0.5", "other[A] > 0.5", "alloc[B] > -1")
+  together   <- suppressWarnings(hypothesis(object, statements, seed = 913))
+  alone      <- lapply(statements, function(statement) {
+    suppressWarnings(hypothesis(object, statement, seed = 913))
+  })
   expect_identical(
-    refusal(object, levels)[["reason"]],
-    paste0(
-      "Point hypotheses spanning multiple marginal-means levels are not ",
-      "supported because the levels need not share one conditioning event."
-    )
+    attr(together, "raw_log_BF"),
+    vapply(alone, function(result) attr(result, "raw_log_BF"), numeric(1))
   )
-  expect_error(
-    hypothesis(object, levels),
-    "spanning multiple marginal-means levels",
-    class = "BayesTools_hypothesis_statement"
-  )
-  # One level of one parameter, and region statements on several parameters,
-  # are not refused; points and regions do not mix across parameters either.
-  expect_null(refusal(object, c("alloc[A] = 0", "alloc[A] = 0.5")))
-  expect_null(refusal(object, c("alloc[A] > 0", "other[A] > 0", "alloc[B] > 0")))
-  expect_identical(
-    refusal(object, c("alloc[A] = 0", "other[A] > 0"))[["class"]],
-    "BayesTools_hypothesis_statement"
-  )
-  expect_error(
-    hypothesis(object, c("alloc[A] = 0", "other[A] > 0")),
-    "cannot mix point-null and region statements",
-    class = "BayesTools_hypothesis_statement"
-  )
-  # Single-model objects use one averaged posterior for all of them.
-  for (statements in list(levels, c("alloc[A] = 0", "other[A] > 0"))) {
-    expect_null(refusal(single, statements))
-  }
 })
+
 
 test_that("the settings of a density method are validated after the statements of marginal means", {
 

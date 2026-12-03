@@ -279,7 +279,10 @@ hypothesis_provider.marginal_means.brma <- function(object, ...) {
     inference             = object[["inference"]],
     # the fit of the marginal inference: a combination of levels is
     # conditioned on its own event from it
-    inference_model       = if (source_valid) source_object[["fit"]],
+    inference_model       = if (source_valid &&
+                                inherits(source_object[["fit"]], "BayesTools_fit")) {
+      source_object[["fit"]]
+    },
     model_averaged        = isTRUE(object[["model_averaged"]]) ||
       inherits(source_object, "RoBMA"),
     capability_object     = if (source_valid) source_object,
