@@ -91,17 +91,24 @@
   return(.rescale_prior_object(prior, rescale_priors))
 }
 .warn_default_independent_fixed_overspecification <- function(
-    formula_design, formula, explicit_prior_names, parameter, contrast) {
+    formula_design, formula, explicit_prior_names, parameter, contrast,
+    indicator_terms = character()) {
 
-  if (!identical(contrast, "independent")) {
+  # the default factor terms with independent coding: all of them with the
+  # independent default contrast, and under formula_parsing = "R" those that
+  # R's coding codes by level indicators ('indicator_terms')
+  indicator_only <- !identical(contrast, "independent")
+  if (indicator_only && length(indicator_terms) == 0L) {
     return(invisible(FALSE))
   }
 
   model_terms      <- formula_design[["model_terms"]]
   model_terms_type <- formula_design[["model_terms_type"]]
+  term_labels      <- .formula_design_term_labels(formula_design)
   default_factor_terms <- model_terms[
     model_terms_type == "factor" &
-      !.formula_design_term_labels(formula_design) %in% explicit_prior_names
+      !term_labels %in% explicit_prior_names &
+      (!indicator_only | term_labels %in% indicator_terms)
   ]
   if (length(default_factor_terms) == 0L) {
     return(invisible(FALSE))
@@ -125,6 +132,22 @@
     return(invisible(FALSE))
   }
 
+  if (indicator_only) {
+    # R's own overparameterized design (such as '~ g:h' with an intercept):
+    # the terms that R codes by level indicators and that take the default
+    # prior, with the intercept; explicit priors are the user's choice
+    checked <- term_labels[match(default_factor_terms, model_terms)]
+    warning(
+      "The '", parameter, "' formula is overspecified by R's coding (formula_parsing = \"R\"): ",
+      "the term", if (length(checked) > 1L) "s", " ", paste0("'", checked, "'", collapse = ", "),
+      " with default priors, which R codes by level indicators",
+      if (has_formula_intercept) ", and the intercept", " have ",
+      ncol(affected_matrix), " design columns but rank ", affected_rank, ". ",
+      "Add the lower-order terms that the formula omits, or use formula_parsing = \"declared\".",
+      call. = FALSE
+    )
+    return(invisible(TRUE))
+  }
   remedy <- if (parameter == "scale") {
     "Set identifiable contrasts with 'prior_scale'; scale regression retains an intercept."
   } else if (has_formula_intercept) {
@@ -202,12 +225,14 @@
 .assign_prior_list.terms               <- function(
     prior_list, prior_intercept, parameter, measure, data, prior_unit_information_sd,
     prior_informed_field, prior_informed_subfield, rescale_priors,
-    set_default_spike = FALSE, formula_parameter = NULL, component = NULL) {
+    set_default_spike = FALSE, formula_parameter = NULL, component = NULL,
+    mixture = FALSE) {
 
   # set_default_spike argument is used when calling from .assign_prior_list.terms_mixture
   # to set-up prior distributions under the null hypotheses
   # component names the scale component whose prior list this is, when 'scale'
-  # is a named list of formulas (for messages)
+  # is a named list of formulas (for messages); mixture tells that the term
+  # priors have null and alternative counterparts (for messages)
   if (is.null(formula_parameter)) {
     formula_parameter <- switch(parameter, "mods" = "mu", "scale" = "log_tau")
   }
@@ -445,14 +470,49 @@
   prior_list[["__default_factor"]]     <- default_prior_factor
 
   ### use BayesTools::JAGS_formula to obtain the assigned list of priors
-  formula <- attr(data[[parameter]], "formula")
+  formula         <- attr(data[[parameter]], "formula")
+  compile_formula <- .formula_with_parsing(formula, data)
+  # R's coding codes the factors of some terms by level indicators: their
+  # priors are checked, not replaced (the default terms among them are
+  # checked for R's own overparameterization below)
+  indicator_terms <- character()
+  if (identical(.data_formula_parsing(data), "R")) {
+    if (parameter == "scale") {
+      # the scale model keeps its intercept (.create_fit_scale_formula())
+      compile_formula <- .formula_with_parsing(BayesTools::formula_add_intercept(formula), data)
+    }
+    indicator_terms <- .check_prior_list.formula_parsing_R(
+      prior_list           = prior_list,
+      explicit_prior_names = explicit_prior_names,
+      default_factor       = default_prior_factor,
+      user_default_prior   = user_default_prior,
+      formula              = compile_formula,
+      formula_parameter    = formula_parameter,
+      prior_intercept      = prior_intercept,
+      parameter            = parameter,
+      data                 = data,
+      set_default_spike    = set_default_spike,
+      mixture              = mixture,
+      component            = component
+    )
+  }
   jags_formula <- function(prior_list) {
-    .formula_reference_zero_compile(data = data, BayesTools::JAGS_formula(
-      parameter  = formula_parameter,
-      data       = data[[parameter]],
-      formula    = formula,
-      prior_list = prior_list
-    ))
+    .formula_parsing_prior_compile(
+      parameter         = parameter,
+      data              = data,
+      set_default_spike = set_default_spike,
+      mixture           = mixture,
+      component         = component,
+      .formula_reference_zero_compile(data = data, BayesTools::JAGS_formula(
+        parameter     = formula_parameter,
+        data          = data[[parameter]],
+        formula       = compile_formula,
+        prior_list    = prior_list,
+        # the standardization of the fit (.create_jags_formula_args()), which
+        # decides whether a logical predictor is numeric
+        formula_scale = .data_standardize_continuous_predictors(data)
+      ))
+    )
   }
   formula_result <- if (is.null(informed_factor_analog)) {
     jags_formula(prior_list)
@@ -470,7 +530,8 @@
       formula              = formula,
       explicit_prior_names = explicit_prior_names,
       parameter            = parameter,
-      contrast             = attr(data, "set_contrast_factor_predictors")
+      contrast             = attr(data, "set_contrast_factor_predictors"),
+      indicator_terms      = indicator_terms
     )
   }
   # The assigned priors are named by their formula terms (the name map of the
@@ -492,6 +553,330 @@
   names(prior_list) <- terms
 
   return(prior_list)
+}
+
+
+# Priors under formula_parsing = "R". R's coding codes a factor by level
+# indicators in a term whose lower-order term the formula omits ('g' in 'g:x'
+# of '~ g + g:x') and the first factor of a formula without an intercept
+# ('~ 0 + g'); such a term has one coefficient per level (per cell of its
+# indicator-coded factors). RoBMA passes the priors of the declared coding to
+# BayesTools unchanged: BayesTools applies a treatment prior of such a term to
+# each level coefficient (and codes the term's other factors by their
+# contrasts, as R does), and an independent prior codes every factor of the
+# term by level indicators. A mean-difference, orthonormal or ordered prior
+# that is not a point at zero describes coefficients the term does not have:
+# the explicit prior of such a term, and the default prior that it would
+# take, are refused (.stop_formula_parsing_prior()). Terms that a
+# regularization group supplies are left to BayesTools, whose refusals
+# .formula_parsing_prior_compile() restates. Returns the terms R codes by
+# level indicators that take the default prior.
+.check_prior_list.formula_parsing_R <- function(
+    prior_list, explicit_prior_names, default_factor, user_default_prior, formula,
+    formula_parameter, prior_intercept, parameter, data, set_default_spike, mixture,
+    component) {
+
+  coding <- .formula_parsing_prior_compile(
+    parameter         = parameter,
+    data              = data,
+    set_default_spike = set_default_spike,
+    mixture           = mixture,
+    component         = component,
+    .formula_parsing_indicator_terms(
+      formula         = formula,
+      parameter       = formula_parameter,
+      data_frame      = data[[parameter]],
+      formula_scale   = .data_standardize_continuous_predictors(data),
+      prior_intercept = prior_intercept
+    )
+  )
+  indicator <- coding[["indicator"]]
+  if (length(indicator) == 0L) {
+    return(character())
+  }
+
+  key <- function(labels) vapply(strsplit(labels, ":", fixed = TRUE), function(parts) {
+    paste(sort(parts), collapse = ":")
+  }, character(1))
+  indicator_terms <- names(indicator)
+  explicit        <- setdiff(explicit_prior_names, "intercept")
+  refuse <- function(term, prior, source) {
+    position <- match(key(term), key(indicator_terms))
+    .stop_formula_parsing_prior(
+      term       = term,
+      predictors = indicator[[position]],
+      factors    = coding[["factors"]][[indicator_terms[[position]]]],
+      contrast   = .formula_parsing_prior_contrast(prior),
+      source     = source,
+      parameter  = parameter,
+      data       = data,
+      null       = set_default_spike,
+      mixture    = mixture,
+      component  = component
+    )
+  }
+
+  for (term in explicit[key(explicit) %in% key(indicator_terms)]) {
+    if (!.formula_parsing_prior_available(prior_list[[term]])) {
+      refuse(term, prior_list[[term]], "term")
+    }
+  }
+
+  default_terms <- indicator_terms[!key(indicator_terms) %in% key(explicit)]
+  default_terms <- setdiff(default_terms, .regularized_group_members(
+    prior_list[explicit], default_terms, attr(stats::terms(formula), "term.labels")))
+  if (length(default_terms) > 0L) {
+    default_prior <- if (is.function(default_factor)) default_factor() else default_factor
+    if (!.formula_parsing_prior_available(default_prior)) {
+      refuse(default_terms[[1L]], default_prior, source = if (is.null(user_default_prior)) {
+        "default"
+      } else if (BayesTools::is.prior.factor(user_default_prior)) {
+        "global_factor"
+      } else {
+        "global"
+      })
+    }
+  }
+
+  return(default_terms)
+}
+
+
+# The terms of 'formula' in which R's coding codes a factor by level
+# indicators, each with those factors ('indicator'), and the factors of each
+# term ('factors'), from the codes BayesTools records in the compiled design
+# ('factor_codes': 2 for a variable coded by level indicators in a term, 1 for
+# one coded by its contrast). The codes of R's coding depend only on the
+# formula and the data, so the formula is compiled with point priors at zero,
+# which any coding admits, and with the standardization of the fit
+# ('formula_scale'), which makes a logical predictor numeric.
+.formula_parsing_indicator_terms <- function(formula, parameter, data_frame, formula_scale, prior_intercept) {
+
+  compiled <- BayesTools::JAGS_formula(
+    formula       = formula,
+    parameter     = parameter,
+    data          = data_frame,
+    formula_scale = formula_scale,
+    prior_list    = list(
+      "intercept"            = prior_intercept,
+      "__default_continuous" = BayesTools::prior("spike", parameters = list(0)),
+      "__default_factor"     = BayesTools::prior_factor("spike", parameters = list(0), contrast = "independent")
+    )
+  )
+  codes <- compiled[["formula_design"]][["factor_codes"]]
+  if (!is.matrix(codes) || length(codes) == 0L) {
+    return(list(indicator = list(), factors = list()))
+  }
+  factors <- rownames(codes)[vapply(rownames(codes), function(variable) {
+    is.factor(data_frame[[variable]])
+  }, logical(1))]
+
+  term_factors <- lapply(stats::setNames(nm = colnames(codes)), function(term) {
+    factors[codes[factors, term] > 0L]
+  })
+  indicator <- lapply(stats::setNames(nm = colnames(codes)), function(term) {
+    factors[codes[factors, term] == 2L]
+  })
+
+  return(list(
+    indicator = indicator[lengths(indicator) > 0L],
+    factors   = term_factors
+  ))
+}
+
+
+# The component priors of a prior (of a mixture, or a spike-and-slab prior).
+.formula_parsing_prior_components <- function(prior) {
+
+  if (BayesTools::is.prior.mixture(prior)) {
+    return(unlist(lapply(unclass(prior), .formula_parsing_prior_components), recursive = FALSE))
+  }
+
+  return(list(prior))
+}
+
+
+# Whether a prior is a point at zero in every component.
+.formula_parsing_prior_is_zero <- function(prior) {
+
+  all(vapply(.formula_parsing_prior_components(prior), function(component) {
+    location <- component[["parameters"]][["location"]]
+    BayesTools::is.prior.point(component) && is.numeric(location) && isTRUE(all(location == 0))
+  }, logical(1)))
+}
+
+
+# Whether a prior of a term that R's coding codes by level indicators has a
+# meaning there: every component is a point at zero, a prior that declares no
+# factor contrast (BayesTools and RoBMA check those on factor terms), or a
+# treatment or independent factor prior (an ordered prior declares neither).
+.formula_parsing_prior_available <- function(prior) {
+
+  all(vapply(.formula_parsing_prior_components(prior), function(component) {
+    !BayesTools::is.prior.factor(component) ||
+      .formula_parsing_prior_is_zero(component) ||
+      .prior_factor_contrast(component) %in% c("treatment", "independent")
+  }, logical(1)))
+}
+
+
+# The contrast a refused prior declares, for the message ("ordered" for an
+# ordered prior, NA when it cannot be named).
+.formula_parsing_prior_contrast <- function(prior) {
+
+  for (component in .formula_parsing_prior_components(prior)) {
+    if (BayesTools::is.prior.ordered(component)) {
+      return("ordered")
+    }
+    contrast <- .prior_factor_contrast(component)
+    if (!is.na(contrast) && !contrast %in% c("treatment", "independent") &&
+        !.formula_parsing_prior_is_zero(component)) {
+      return(contrast)
+    }
+  }
+
+  return(NA_character_)
+}
+
+
+# Evaluates 'expr', a BayesTools compilation of a formula in prior assignment,
+# restating with RoBMA's arguments BayesTools' refusals under R's coding
+# whose remedies name the formula attribute "coding", which RoBMA refuses:
+# a contrast prior on a term that R's coding codes by level indicators
+# (reason "indicator_coded_factor_prior", e.g. a mean-difference
+# regularization group on '~ 0 + g'), and a logical predictor that R's coding
+# codes by one indicator per level (reason "logical_indicator_coding",
+# .stop_formula_parsing_logical()).
+.formula_parsing_prior_compile <- function(parameter, data, set_default_spike, mixture, component, expr) {
+
+  withCallingHandlers(
+    expr,
+    BayesTools_formula_transform_unavailable = function(condition) {
+      if (identical(condition[["reason"]], "logical_indicator_coding") &&
+          identical(.data_formula_parsing(data), "R")) {
+        .stop_formula_parsing_logical(condition, parameter = parameter, data = data, component = component)
+      }
+      if (identical(condition[["reason"]], "indicator_coded_factor_prior") &&
+          identical(.data_formula_parsing(data), "R")) {
+        .stop_formula_parsing_prior(
+          term       = condition[["terms"]][[1L]],
+          predictors = condition[["predictors"]],
+          factors    = NULL,
+          contrast   = NA_character_,
+          source     = "group",
+          parameter  = parameter,
+          data       = data,
+          null       = set_default_spike,
+          mixture    = mixture,
+          component  = component
+        )
+      }
+    }
+  )
+}
+
+
+# The refusal of a prior that has no meaning on a term that R's coding codes
+# by level indicators (see .check_prior_list.formula_parsing_R()). 'source'
+# tells where the prior comes from: the term's own prior ("term"), a factor
+# prior given for all terms ("global_factor"), another prior given for all
+# terms, which factor terms take with the contrast of
+# set_contrast_factor_predictors ("global"), the default of
+# set_contrast_factor_predictors ("default"), or a regularization group
+# ("group"). An independent prior is a remedy only when R codes every factor
+# of the term by level indicators ('factors' are the term's factors): it
+# codes all of them so.
+.stop_formula_parsing_prior <- function(term, predictors, factors, contrast, source, parameter,
+                                        data, null, mixture, component) {
+
+  argument    <- paste0("prior_", parameter, if (null) "_null")
+  counterpart <- paste0("prior_", parameter, if (!null) "_null")
+  where       <- .prior_term_location(argument, component)
+  formula     <- .formula_parsing_formula_label(parameter, data, component)
+  quoted   <- function(names) paste0("'", names, "'", collapse = " and ")
+  contrast <- if (is.na(contrast)) "" else paste0("'", contrast, "' ")
+  prior    <- switch(source,
+    term          = paste0("the ", contrast, "prior in ", where),
+    global_factor = paste0("the ", contrast, "prior given in ", where, " for all terms"),
+    global        = paste0(
+      "the prior given in ", where, " for all terms, which factor terms take with the ",
+      contrast, "contrast of 'set_contrast_factor_predictors',"
+    ),
+    default       = paste0(
+      "its default ", contrast, "prior (set_contrast_factor_predictors = \"",
+      attr(data, "set_contrast_factor_predictors"), "\")"
+    ),
+    group         = paste0("the prior of its regularization group in ", where)
+  )
+  independent <- is.null(factors) || all(factors %in% predictors)
+  remedy <- paste0(
+    "Give '", term, "' a treatment prior", if (source != "term") " of its own",
+    " in ", where, ", which applies to each level coefficient ",
+    "(prior_factor(..., contrast = \"treatment\"))",
+    if (independent) ", or an independent prior (contrast = \"independent\")",
+    if (mixture) paste0(
+      ", with a ", if (null) "alternative" else "null",
+      " of the same contrast if ", .prior_term_location(counterpart, component), " gives it one"
+    ),
+    if (source %in% c("default", "group")) paste0(
+      ", or use the treatment default of all factor terms ",
+      "(set_contrast_factor_predictors = \"treatment\")"
+    ),
+    "; or use formula_parsing = \"declared\", which codes ", quoted(predictors), " by the contrast."
+  )
+
+  stop(structure(
+    list(
+      message = paste0(
+        "With formula_parsing = \"R\", the term '", term, "' of ", formula,
+        " codes ", quoted(predictors), " by level indicators (one coefficient per level), so ",
+        prior, " is unavailable for it. ", remedy
+      ),
+      call       = NULL,
+      term       = term,
+      predictors = predictors,
+      argument   = argument
+    ),
+    class = c("RoBMA_formula_parsing_prior", "RoBMA_prior_error", "error", "condition")
+  ))
+}
+
+
+# The formula of a prior list, for messages: 'mods', the 'yi' formula,
+# 'scale', or a component formula of a named list of scale formulas.
+.formula_parsing_formula_label <- function(parameter, data, component) {
+
+  if (identical(parameter, "mods")) {
+    if (is.null(attr(data[["mods"]], "formula_yi", exact = TRUE))) "'mods'" else "the 'yi' formula"
+  } else if (!is.null(component)) {
+    paste0("the '", component, "' formula of 'scale'")
+  } else {
+    "'scale'"
+  }
+}
+
+
+# BayesTools' refusal of a logical predictor that R's coding codes by one
+# indicator per level (reason "logical_indicator_coding": '~ 0 + flag', or
+# 'flag:x' without 'x'), restated with RoBMA's arguments. The condition keeps
+# BayesTools' classes and fields after RoBMA's class.
+.stop_formula_parsing_logical <- function(condition, parameter, data, component) {
+
+  quoted <- function(names) paste0("'", names, "'", collapse = " and ")
+  condition[["message"]] <- paste0(
+    "With formula_parsing = \"R\", R's coding codes the logical predictor",
+    if (length(condition[["predictors"]]) > 1L) "s", " ", quoted(condition[["predictors"]]),
+    " of ", .formula_parsing_formula_label(parameter, data, component),
+    " by one indicator per level (FALSE and TRUE) in ", quoted(condition[["terms"]]),
+    ", whose lower-order term or intercept the formula omits, which is unavailable. ",
+    "Add the omitted term or the intercept, standardize the predictor ",
+    "(standardize_continuous_predictors = TRUE), convert it to a factor with a factor prior ",
+    "or to numeric 0/1 in the data, or use formula_parsing = \"declared\"."
+  )
+  condition[["call"]] <- NULL
+  class(condition)    <- c("RoBMA_formula_parsing_logical", class(condition))
+
+  stop(condition)
 }
 
 .assign_prior_list.scale <- function(
@@ -894,7 +1279,7 @@
     measure = measure, data = data,  prior_unit_information_sd = prior_unit_information_sd,
     prior_informed_field = prior_informed_field, prior_informed_subfield = prior_informed_subfield,
     rescale_priors = rescale_priors, formula_parameter = formula_parameter,
-    component = component)
+    component = component, mixture = TRUE)
 
   refuse_ordered_mixture <- function(term, omit_null) {
     argument <- paste0("prior_", parameter, if (!omit_null) "_null" else "")
@@ -966,7 +1351,7 @@
     measure = measure, data = data,  prior_unit_information_sd = prior_unit_information_sd,
     prior_informed_field = prior_informed_field, prior_informed_subfield = prior_informed_subfield,
     rescale_priors = rescale_priors, set_default_spike = TRUE,
-    formula_parameter = formula_parameter, component = component)
+    formula_parameter = formula_parameter, component = component, mixture = TRUE)
   ordered_null <- setdiff(names(prior_list_null)[vapply(
     prior_list_null, BayesTools::is.prior.ordered, logical(1))], c("intercept", par_null_omit))
   for (term in setdiff(ordered_null, par_alt_omit)) {

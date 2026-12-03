@@ -25,7 +25,10 @@
 }
 \value{
 A plain \code{data.frame} with leading \code{component} and
-\code{parameter} columns.
+\code{parameter} columns. The note of coefficients reported on the
+standardized scale because their original-scale transformation is
+unavailable is kept in the attribute \code{original_scale_unavailable} and
+signalled once with a warning of class \code{RoBMA_original_scale_unavailable}.
 }
 \description{
 Converts a \code{dfbetas.brma} object to a component-aware

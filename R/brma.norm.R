@@ -130,7 +130,10 @@
 #' `set_contrast_factor_predictors`. The default `"treatment"` follows standard
 #' treatment coding. Model-averaging functions default to `"meandif"` so
 #' inclusion priors for factor levels are centered on deviations from the grand
-#' mean.
+#' mean. By default, a factor keeps this contrast in every term of a formula
+#' (declared coding); `formula_parsing = "R"` codes the formulas as
+#' [stats::model.matrix()] does, for example with one coefficient per level of
+#' `g` in `mods = ~ 0 + g`.
 #'
 #' @return A fitted object of class `c("brma.norm", "brma")`. The object
 #' contains checked `data`, checked `priors`, the JAGS `fit`, cached `summary`,
@@ -188,6 +191,7 @@ brma <- brma.norm <- function(
     prior_heterogeneity_allocation,
     standardize_continuous_predictors = TRUE,
     set_contrast_factor_predictors = "treatment",
+    formula_parsing = "declared",
     prior_unit_information_sd, rescale_priors = 1,
     prior_informed_field, prior_informed_subfield,
 
@@ -223,6 +227,7 @@ brma <- brma.norm <- function(
   object$data <- .check_and_list_data(
     .call = match.call(), .envir = parent.frame(), class = "norm",
     set_contrast_factor_predictors = set_contrast_factor_predictors,
+    formula_parsing                = formula_parsing,
     standardize_continuous_predictors = standardize_continuous_predictors,
     measure = measure)
   if (isTRUE(dots[["only_data"]]))

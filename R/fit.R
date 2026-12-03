@@ -251,12 +251,12 @@
   # for scale regression - modify formula for exponential parameterization
   # (required for the exponential parameterization trick in BayesTools::JAGS_fit)
   if (parameter == "scale") {
-    formula <- .create_fit_scale_formula(formula)
+    return(.create_fit_scale_formula(formula, data))
   }
 
-  return(formula)
+  return(.formula_with_parsing(formula, data))
 }
-.create_fit_scale_formula      <- function(formula) {
+.create_fit_scale_formula      <- function(formula, data) {
 
   # check whether the intercept was removed from the formula
   # if so, warn the user and return it back (intercepts cannot be omitted from scale models)
@@ -267,6 +267,22 @@
 
   # add the corresponding attribute
   attr(formula, "log(intercept)") <- TRUE
+
+  return(.formula_with_parsing(formula, data))
+}
+# A formula of the model as RoBMA compiles it (fitting, prior assignment,
+# prior-only designs, marginal likelihood): with BayesTools' "coding"
+# attribute "R" when the model was specified with formula_parsing = "R", and
+# unchanged under the default declared coding (BayesTools' default without
+# the attribute). Every RoBMA site that hands a formula of the model to a
+# BayesTools compiler takes it from here, from .create_fit_formula_list() or
+# from .create_fit_scale_formula(); designs of fitted models are rebuilt by
+# BayesTools from their stored coding.
+.formula_with_parsing          <- function(formula, data) {
+
+  if (identical(.data_formula_parsing(data), "R")) {
+    attr(formula, "coding") <- "R"
+  }
 
   return(formula)
 }
@@ -1145,6 +1161,15 @@
 }
 .data_standardize_continuous_predictors <- function(data) {
   return(attr(data, "standardize_continuous_predictors"))
+}
+# The 'formula_parsing' of the model: "R", stored only for that setting, or
+# "declared" (the default, also for objects saved before the argument).
+.data_formula_parsing     <- function(data) {
+  parsing <- attr(data, "formula_parsing", exact = TRUE)
+  if (is.null(parsing)) {
+    return("declared")
+  }
+  return(parsing)
 }
 
 .is_PET            <- function(object) .is_priors_PET(object[["priors"]])

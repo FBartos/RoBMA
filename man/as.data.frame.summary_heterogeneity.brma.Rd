@@ -40,7 +40,10 @@ the result. Custom row names are unsupported when \code{format = "list"}.}
 }
 \value{
 A plain \code{data.frame}, or a named list of data frames when
-\code{format = "list"}.
+\code{format = "list"}. The note of quantities reported on the
+standardized scale because their original-scale transformation is
+unavailable is kept in the attribute \code{original_scale_unavailable} and
+signalled once with a warning of class \code{RoBMA_original_scale_unavailable}.
 }
 \description{
 Converts heterogeneity summaries to plain long data frames with

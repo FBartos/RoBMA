@@ -44,6 +44,11 @@ omitted term has no random effect (with treatment contrasts, the slope of
 per level. With treatment contrasts, the model call signals one message of
 class \code{RoBMA_formula_reference_zero} that names the block and these
 remedies; see \code{set_contrast_factor_predictors} in \link{prior_specification}.
+This is the default declared coding; with \code{formula_parsing = "R"}, a block
+is coded as \code{\link[stats:model.matrix]{stats::model.matrix()}} codes its formula, so
+\code{us(1 + group:x | study)} has one random slope per \code{group} level and
+\code{us(0 + group | study)} one random coefficient per level (see
+\code{formula_parsing} in \link{prior_specification}).
 
 In contrast, \code{cs()}, \code{hcs()}, \code{ar1()} / \code{ar()}, \code{har()}, and \code{car()} own a
 structure-specific index basis. Their left side names index columns rather

@@ -50,7 +50,7 @@
   if (.is_data_scale(data)) {
     for (scale_spec in .data_scale_component_specs(data)) {
       parameter <- scale_spec[["parameter"]]
-      formula_args[["formula_list"]][[parameter]]       <- .create_fit_scale_formula(scale_spec[["formula"]])
+      formula_args[["formula_list"]][[parameter]]       <- .create_fit_scale_formula(scale_spec[["formula"]], data)
       formula_args[["formula_data_list"]][[parameter]]  <- scale_spec[["data"]]
       formula_args[["formula_prior_list"]][parameter]   <- list(.create_fit_scale_formula_prior_list(
         priors    = priors,

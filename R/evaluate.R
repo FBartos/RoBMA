@@ -1305,7 +1305,7 @@
     )
     log_scale_samples <- t(BayesTools::JAGS_evaluate_formula(
       fit            = .posterior_formula_fit(fit, posterior_samples),
-      formula        = .create_fit_scale_formula(scale_spec[["formula"]]),
+      formula        = .create_fit_scale_formula(scale_spec[["formula"]], data),
       parameter      = scale_spec[["parameter"]],
       data           = scale_spec[["data"]],
       prior_list     = scale_priors,

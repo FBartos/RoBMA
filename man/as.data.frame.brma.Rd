@@ -35,6 +35,10 @@
 }
 \value{
 A plain \code{data.frame} containing all displayed summary rows.
+Notes of tables reported on the standardized scale because their
+original-scale coefficients are unavailable (see \code{\link[=summary.brma]{summary.brma()}}) are kept
+in the attribute \code{original_scale_unavailable}, named by component, and
+signalled once with a warning of class \code{RoBMA_original_scale_unavailable}.
 An object created with \code{only_data = TRUE} or \code{only_priors = TRUE}
 has no fitted model to export and stops with an error of class
 \code{RoBMA_unfitted_object} (also of class

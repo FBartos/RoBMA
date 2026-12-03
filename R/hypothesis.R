@@ -184,7 +184,18 @@ hypothesis.default <- function(object, hypothesis, ...) {
 #' \code{"g[a] > log_tau_intercept"}). The display labels
 #' of the summary tables (for example \code{"(mu) intercept"},
 #' \code{"exp(intercept)"}, or \code{"(mu) g[a]"}) name the parameters they
-#' label, with and without \code{component}. The random
+#' label, with and without \code{component}. A summary label that places the
+#' level of a coefficient inside an interaction term (for example
+#' \code{"g[a]:x"}, the slope of level \code{a} in \code{g:x}, or the level cell
+#' \code{"g[b]:h[v]"}) is refused with an error of class
+#' \code{RoBMA_hypothesis_label} (parent class
+#' \code{BayesTools_hypothesis_statement}). It gives a selector of the
+#' coefficient that \code{hypothesis()} is verified to test as that
+#' coefficient: by its term and level (\code{"g:x[a]"},
+#' \code{"g:h[g=b, h=v]"}), or, for a term of several formulas, by its formula
+#' parameter (\code{"log_tau_id_g__xXx__x[a]"}); without such a selector (for
+#' example for a level with punctuation, such as \code{"a,b"}), it refers to
+#' [hypothesis_quantities()]. The random
 #' component supports point, interval, and directional hypotheses for
 #' semantic standard deviation, variance, correlation, and allocation
 #' quantities. Point-null
@@ -509,24 +520,168 @@ hypothesis.brma <- function(object, hypothesis,
   }
   # The engine would name its own argument ('namespace') in this message.
   BayesTools::check_char(component, "component", check_length = 1, allow_NULL = TRUE, allow_NA = FALSE)
+  .hypothesis_brma_check_level_labels(object, hypothesis)
 
-  BayesTools::hypothesis_BF_model(
-    object                = object,
-    hypothesis            = hypothesis,
-    namespace             = component,
-    transform_scaled      = !standardized_coefficients,
-    conditional           = conditional,
-    logBF                 = logBF,
-    BF01                  = BF01,
-    seed                  = seed,
-    density_method        = density_method,
-    density_control       = density_control,
-    n_samples             = n_samples,
-    include_densities     = include_densities,
-    include_probabilities = include_probabilities,
-    include_method        = include_method,
-    include_pairwise      = include_pairwise
+  # on the original predictor scale unless 'standardized_coefficients'; on the
+  # standardized scale, with a note, where BayesTools' transformation to it is
+  # unavailable for a formula parameter (BayesTools evaluates the statements
+  # on one scale for all formula parameters)
+  fallback <- .with_original_scale_fallback(object, function(object, transform_scaled) {
+    BayesTools::hypothesis_BF_model(
+      object                = object,
+      hypothesis            = hypothesis,
+      namespace             = component,
+      transform_scaled      = transform_scaled,
+      conditional           = conditional,
+      logBF                 = logBF,
+      BF01                  = BF01,
+      seed                  = seed,
+      density_method        = density_method,
+      density_control       = density_control,
+      n_samples             = n_samples,
+      include_densities     = include_densities,
+      include_probabilities = include_probabilities,
+      include_method        = include_method,
+      include_pairwise      = include_pairwise
+    )
+  }, original = !standardized_coefficients)
+
+  .attach_original_scale_note(fallback[["value"]], .original_scale_output_note(
+    object, fallback, shown = "the hypotheses are evaluated for the standardized predictors"
+  ))
+}
+
+
+# BayesTools' hypothesis engine resolves the summary label of one coefficient
+# of a factor term that places the level inside the term (the slope 'g[a]:x'
+# of level 'a' in 'g:x', the level cell 'g[b]:h[v]' of 'g:h', also with the
+# formula prefix '(mu) ') to the whole term and loses the level: the
+# statement would test every coefficient of the term, or stop on another one.
+# Such a reference (a symbol without a level whose catalog aliases name only
+# coefficients of factor terms, not a term) is refused. The refusal suggests,
+# for each coefficient the label names, the selector by its term and level
+# ('g:x[a]', 'g:h[g=b, h=v]') or else by its formula parameter
+# ('log_tau_id_g__xXx__x[a]', for a term of several formulas) that
+# hypothesis() is verified to test as that coefficient
+# (.hypothesis_brma_selector_tests()); without such a selector for every
+# coefficient, it suggests none and refers to hypothesis_quantities().
+.hypothesis_brma_check_level_labels <- function(object, hypothesis) {
+
+  # the catalog the engine resolves the statement with
+  metadata <- BayesTools::hypothesis_provider(object)[["metadata"]]()
+  catalog  <- metadata[["catalog"]]
+  entries  <- metadata[["entries"]]
+  if (is.null(catalog) || is.null(entries[["member_quantity_ids"]])) {
+    return(invisible(TRUE))
+  }
+  # a statement that does not parse is reported by the engine
+  ast <- tryCatch(
+    BayesTools::hypothesis_parse(hypothesis, catalog = catalog, simplify_names = TRUE),
+    error = function(condition) NULL
   )
+  if (is.null(ast)) {
+    return(invisible(TRUE))
+  }
+
+  aliases <- catalog[["aliases"]]
+  owner   <- unlist(lapply(seq_len(nrow(entries)), function(i) {
+    members <- entries[["member_quantity_ids"]][[i]]
+    stats::setNames(rep(i, length(members)), members)
+  }))
+  symbols <- BayesTools::hypothesis_symbols(ast, occurrences = TRUE)
+  for (label in unique(symbols[["parameter"]][is.na(symbols[["level"]])])) {
+    ids <- unique(aliases[["quantity_id"]][aliases[["alias"]] == label])
+    if (length(ids) == 0L || !all(ids %in% names(owner)) || any(ids %in% entries[["quantity_id"]])) {
+      next
+    }
+    term      <- entries[["term"]][[owner[[ids[[1L]]]]]]
+    selectors <- vapply(ids, function(id) {
+      named      <- aliases[["alias"]][aliases[["quantity_id"]] == id]
+      candidates <- c(
+        named[startsWith(named, paste0(entries[["term"]][[owner[[id]]]], "["))],
+        named[startsWith(named, paste0(entries[["parameter"]][[owner[[id]]]], "["))]
+      )
+      for (candidate in unique(candidates)) {
+        if (.hypothesis_brma_selector_tests(object, catalog, candidate, id)) {
+          return(candidate)
+        }
+      }
+      NA_character_
+    }, character(1), USE.NAMES = FALSE)
+    if (anyNA(selectors)) {
+      selectors  <- character()
+      suggestion <- paste0(
+        "; no selector of it could be verified to select it alone: hypothesis_quantities() ",
+        "lists the quantities that hypothesis() tests."
+      )
+    } else if (length(selectors) == 1L) {
+      suggestion <- paste0(": use '", selectors, "'.")
+    } else {
+      # the label of each coefficient with its formula parameter
+      shown <- vapply(ids, function(id) {
+        named <- aliases[["alias"]][aliases[["quantity_id"]] == id]
+        named <- named[startsWith(named, "(") & endsWith(named, paste0(") ", label))]
+        if (length(named) == 0L) label else named[[1L]]
+      }, character(1), USE.NAMES = FALSE)
+      listing    <- paste0("'", selectors, "' for '", shown, "'")
+      suggestion <- paste0(
+        ": use ", paste0(listing[-length(listing)], collapse = ", "), " or ", listing[[length(listing)]], "."
+      )
+    }
+    stop(structure(
+      list(
+        message = paste0(
+          "Hypothesis names '", label, "', the summary label of ",
+          if (length(ids) == 1L) "one coefficient" else "a coefficient",
+          " of the term '", term, "'", if (length(ids) > 1L) " in several formulas",
+          ", which hypothesis() selects by the term and its level",
+          suggestion
+        ),
+        call      = NULL,
+        label     = label,
+        selectors = selectors
+      ),
+      class = c("RoBMA_hypothesis_label", "BayesTools_hypothesis_statement", "error", "condition")
+    ))
+  }
+
+  invisible(TRUE)
+}
+
+
+# Whether hypothesis() tests the catalog quantity 'id' of 'object' as
+# 'selector': the resolver of BayesTools' hypothesis engine
+# (hypothesis_parse() and hypothesis_resolve() with the catalog 'catalog' and
+# no component, as hypothesis() resolves a statement) names that quantity
+# alone, and the engine evaluates the directional statement '<selector> > 0'
+# (it can refuse a resolved reference later, such as a level with
+# punctuation). The random-number state is kept.
+.hypothesis_brma_selector_tests <- function(object, catalog, selector, id) {
+
+  statement <- paste(selector, "> 0")
+  resolved  <- tryCatch(
+    BayesTools::hypothesis_resolve(
+      BayesTools::hypothesis_parse(statement, catalog = catalog, simplify_names = TRUE),
+      catalog        = catalog,
+      simplify_names = TRUE
+    ),
+    error = function(condition) NULL
+  )
+  if (is.null(resolved) || !identical(unique(resolved[["occurrences"]][["quantity_id"]]), id)) {
+    return(FALSE)
+  }
+
+  rng_state <- .rng_state()
+  on.exit(.rng_state_restore(rng_state), add = TRUE)
+  # as hypothesis() evaluates it (.with_original_scale_fallback())
+  tested <- tryCatch(
+    .with_original_scale_fallback(object, function(object, transform_scaled) {
+      BayesTools::hypothesis_BF_model(object = object, hypothesis = statement, transform_scaled = transform_scaled)
+    })[["value"]],
+    error = function(condition) NULL
+  )
+
+  !is.null(tested)
 }
 
 

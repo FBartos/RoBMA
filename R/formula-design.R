@@ -219,7 +219,7 @@
       parameter = parameter
     )
     args <- list(
-      formula       = .create_fit_scale_formula(scale_spec[["formula"]]),
+      formula       = .create_fit_scale_formula(scale_spec[["formula"]], object[["data"]]),
       parameter     = parameter,
       data          = scale_spec[["data"]],
       prior_list    = .create_fit_scale_formula_prior_list(
@@ -392,7 +392,7 @@
       data      = object[["data"]],
       parameter = parameter
     )
-    formula <- .create_fit_scale_formula(scale_spec[["formula"]])
+    formula <- .create_fit_scale_formula(scale_spec[["formula"]], object[["data"]])
     data    <- scale_spec[["data"]]
   } else {
     formula <- .create_fit_formula_list(data = object[["data"]], parameter = source)

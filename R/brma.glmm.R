@@ -61,6 +61,7 @@ brma.glmm <- function(
   prior_heterogeneity_allocation, prior_baserate, prior_lograte,
   standardize_continuous_predictors = TRUE,
   set_contrast_factor_predictors = "treatment",
+  formula_parsing = "declared",
   prior_unit_information_sd, rescale_priors = 1,
   prior_informed_field, prior_informed_subfield,
 
@@ -89,6 +90,7 @@ brma.glmm <- function(
   object$data <- .check_and_list_data(
     .call = match.call(), .envir = parent.frame(), class = "glmm",
     set_contrast_factor_predictors = set_contrast_factor_predictors,
+    formula_parsing                = formula_parsing,
     measure = measure, standardize_continuous_predictors = standardize_continuous_predictors)
   if (isTRUE(dots[["only_data"]]))
     return(object)
