@@ -1055,6 +1055,9 @@ test_that("fitted models whose original-scale coefficients are unavailable keep 
                          warned(as.data.frame(exports[["dfbetas"]][["value"]]))[["value"]]))
   expect_equal(as.data.frame(dfbetas(fit, .weights = weights, standardized_coefficients = TRUE)),
                .fp_unnoted(warned(as.data.frame(exports[["dfbetas"]][["value"]]))[["value"]]))
+  # print(influence()) prints the note once
+  printed <- capture.output(print(inf))
+  expect_identical(sum(grepl("Original-scale summary unavailable", printed, fixed = TRUE)), 1L)
 
   # a random-effect block that BayesTools cannot map: heterogeneity summary,
   # draws, quantities and hypotheses fall back

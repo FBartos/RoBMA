@@ -315,7 +315,10 @@ print.infl.brma <- function(x, digits = 3, ...) {
   cat("Influence diagnostics:\n")
   print(x$inf, digits = digits, ...)
   cat("\nDFBETAS:\n")
-  print(x$dfbs, digits = digits, ...)
+  # the notes of the DFBETAS are among those of the result, printed once
+  dfbs <- x$dfbs
+  attr(dfbs, "note") <- NULL
+  print(dfbs, digits = digits, ...)
   .print_diagnostic_note(attr(x, "note"))
   invisible(x)
 }
