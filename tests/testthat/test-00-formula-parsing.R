@@ -397,17 +397,24 @@ test_that("priors are passed unchanged, and mean-difference, orthonormal and ord
                                         prior_mods = ridge)[["value"]])[["raw_column_names"]],
                    c("(Intercept)", "ga", "gb", "gc"))
 
-  # R's own overparameterized design is reported
-  expect_warning(
+  # R's own overparameterized design is reported for the terms with default
+  # priors that R codes by level indicators, with the intercept
+  object <- expect_warning(
     .fp_build("brma", mods = ~ g:h, formula_parsing = "R"),
     paste0(
       "The 'mods' formula is overspecified by R's coding (formula_parsing = \"R\"): ",
-      "the terms that it codes by level indicators and the intercept have 7 design ",
-      "columns but rank 6. Add the lower-order terms that the formula omits, or use ",
-      "formula_parsing = \"declared\"."
+      "the term 'g:h' with default priors, which R codes by level indicators, and the ",
+      "intercept have 7 design columns but rank 6. Add the lower-order terms that the ",
+      "formula omits, or use formula_parsing = \"declared\"."
     ),
     fixed = TRUE
-  )
+  )[["value"]]
+  expect_identical(ncol(.fp_design(object)[["model_matrix"]]), 7L)
+  # not for a term with an explicit prior, nor for a design without the deficiency
+  expect_silent(.fp_build("brma", mods = ~ g:h, formula_parsing = "R", prior_mods = list("g:h" = .fp_treatment())))
+  expect_silent(.fp_build("brma", mods = ~ g + g:h, formula_parsing = "R"))
+  expect_silent(.fp_build("brma", mods = ~ g + g:h, formula_parsing = "R",
+                          prior_mods = list("g:h" = .fp_independent())))
 })
 
 

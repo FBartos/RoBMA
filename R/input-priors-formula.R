@@ -133,9 +133,15 @@
   }
 
   if (indicator_only) {
+    # R's own overparameterized design (such as '~ g:h' with an intercept):
+    # the terms that R codes by level indicators and that take the default
+    # prior, with the intercept; explicit priors are the user's choice
+    checked <- term_labels[match(default_factor_terms, model_terms)]
     warning(
       "The '", parameter, "' formula is overspecified by R's coding (formula_parsing = \"R\"): ",
-      "the terms that it codes by level indicators and the intercept have ",
+      "the term", if (length(checked) > 1L) "s", " ", paste0("'", checked, "'", collapse = ", "),
+      " with default priors, which R codes by level indicators",
+      if (has_formula_intercept) ", and the intercept", " have ",
       ncol(affected_matrix), " design columns but rank ", affected_rank, ". ",
       "Add the lower-order terms that the formula omits, or use formula_parsing = \"declared\".",
       call. = FALSE

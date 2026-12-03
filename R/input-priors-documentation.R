@@ -177,7 +177,13 @@
 #' where [stats::model.matrix()] also gives `flagFALSE`); and a logical
 #' predictor that R codes by one indicator per level in a fixed formula
 #' (`~ 0 + flag`) is refused unless `standardize_continuous_predictors`
-#' makes it numeric. Model averaging keeps the design of the complete
+#' makes it numeric. As in R, the design can be overparameterized: a warning
+#' reports when the terms with default priors that R codes by level
+#' indicators are linearly dependent together with the intercept (such as
+#' `~ g:h`, whose level cells sum to the intercept); a design made
+#' rank-deficient by explicit priors (an independent prior on `g:h` in
+#' `~ g + g:h`, which also codes `h` by level indicators) is not checked.
+#' Model averaging keeps the design of the complete
 #' formula and fixes the coefficients of a removed term at zero, which is
 #' not R's coding of the formula without that term: with treatment
 #' contrasts, the models of `~ g * x` without `x` keep the slopes `gb:x` and
