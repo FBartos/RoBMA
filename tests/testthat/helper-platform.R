@@ -51,11 +51,19 @@
 # fuse on the Linux and macOS runners, and their math libraries differ): there
 # the short fit dat.lehmann2018_RoBMA gave BF01 = 4.495 against the reference
 # 3.435, within the spread of 3.4 to 8.0 over seeds 1-7 on the reference build.
-# Even there one Windows runner drew another chain once (the test workflow
-# reports the processor). With `fit`, also TRUE for a fit none of them samples.
+# Even there the processor matters: the references come from AMD processors,
+# and the Windows runners with Intel Xeon processors drew another chain in
+# every recorded run (dat.lehmann2018_RoBMA_3lvl_mods_scale: BF01 = 2.552
+# against the reference 2.466; 2 of 2 Intel runs against 0 of 40 on AMD EPYC,
+# same image, R, JAGS and rjags; which library takes another path on Intel is
+# not located). With `fit`, also TRUE for a fit none of them samples.
+.test_reference_processor <- function() {
+  grepl("AuthenticAMD", Sys.getenv("PROCESSOR_IDENTIFIER"), fixed = TRUE)
+}
 .test_reference_build_draws <- function(fit = NULL) {
 
   if (.Platform$OS.type == "windows" && identical(R.version$arch, "x86_64") &&
+      .test_reference_processor() &&
       !.test_in_covr() && !.test_fused_multiply_add()) return(TRUE)
   if (is.null(fit)) return(FALSE)
   jags     <- fit[["fit"]]
@@ -74,7 +82,7 @@
   }
   testthat::skip(paste0(
     "Seeded draws of the location block and its selection samplers differ from the reference build's ",
-    "(Windows without fused multiply-adds, outside covr); not checked here: ", paste(unique(what), collapse = ", "), "."
+    "(Windows on an AMD processor without fused multiply-adds, outside covr); not checked here: ", paste(unique(what), collapse = ", "), "."
   ))
 }
 
