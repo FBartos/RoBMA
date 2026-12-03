@@ -383,6 +383,23 @@ refusal classes and `RoBMA_density_ordinate_error` stay RoBMA's and are shared
 with `plot()` and `marginal_means()`. Do not rebuild planning, routes, binding,
 or label restoration in RoBMA; fix them in BayesTools.
 
+`hypothesis()` is conditional by default on fitted objects and on marginal
+means (`conditional = TRUE`, maintainer decision of 2026-12-03, RoBMA issue
+169): the hypotheses of a statement restrict the prior and posterior of the
+included quantity, and the table names the event and its posterior
+probability. `conditional = FALSE` is the model-averaged statement, and a
+quantity without a null component is tested alike with either value, so the
+argument is accepted for single models. The marginal-means provider passes
+the fitted BayesTools model (`inference_model`), with which the engine
+conditions a combination of levels on the terms that contribute to it; the
+conditional marginal means themselves follow BayesTools' rule that a
+contributing term without a null component is always included. Statements with
+more than two hypotheses and `include_pairwise` are BayesTools' as well. The
+ordinate backends refuse conditional random-effect statements
+(`RoBMA_density_method_conditional_random`), so a point hypothesis on a
+random-effect quantity with an inclusion gate needs `density_method = "KDE"`
+or `conditional = FALSE`.
+
 Hypothesis wrappers bind named and positional statements identically. Refusal
 messages retain literal semantic labels and distinguish requested variance values
 from the SD values used for evaluation. Warning attribution uses exact declared
