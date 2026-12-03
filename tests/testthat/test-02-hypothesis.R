@@ -51,7 +51,7 @@ source(testthat::test_path("common-functions.R"))
 }
 
 
-test_that("hypothesis warns only for omitted conditioning on null-component ensembles", {
+test_that("hypothesis does not warn about the conditioning it uses", {
 
   null_prior <- BayesTools::prior(
     "spike",
@@ -84,11 +84,6 @@ test_that("hypothesis warns only for omitted conditioning on null-component ense
     c("BMA.norm", "RoBMA", "brma")
   )
   single_model_object <- make_object(mixture_prior, "brma")
-  warning_message <- paste0(
-    "Model-averaged parameter test: this hypothesis uses the full ensemble ",
-    "for mu, including models where mu is fixed by its null component. To test ",
-    "the hypothesis only within models where mu is active, use 'conditional = TRUE'."
-  )
 
   statement <- BayesTools::hypothesis_parse("mu > 0")
   # The provider of a stand-in object: the default provider of a small
@@ -135,7 +130,10 @@ test_that("hypothesis warns only for omitted conditioning on null-component ense
     observed
   }
 
-  expect_identical(capture_warnings(product_space_object), warning_message)
+  # The inclusion event is the default; the model-averaged statement is an
+  # explicit request. Neither warns, and conditioning is accepted for a
+  # single model, where it changes nothing.
+  expect_length(capture_warnings(product_space_object), 0L)
   expect_length(
     capture_warnings(product_space_object, conditional = FALSE),
     0L
@@ -146,6 +144,7 @@ test_that("hypothesis warns only for omitted conditioning on null-component ense
   )
   expect_length(capture_warnings(alternative_only_object), 0L)
   expect_length(capture_warnings(single_model_object), 0L)
+  expect_length(capture_warnings(single_model_object, conditional = TRUE), 0L)
 })
 
 
@@ -640,20 +639,29 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
   # The levels of the model-averaged mean-difference factor have a point
   # mass at 0 (the null component) and, away from 0, the exact ordinate of
   # the mixture of their factor priors, so they have point tests with every
-  # method; their unconditional contrasts have an atom at 0.
+  # method; their contrasts are tested within the models that include the
+  # term (the default), where they have no atom at 0.
   factor_rows <- quantities[["term"]] == "Preregistered"
   expect_equal(
     unique(quantities[["point_test_methods"]]),
     "KDE, qCMDE, IWMDE"
   )
   expect_true(all(quantities[["point_test"]][factor_rows]))
-  expect_false(any(quantities[["contrast_test"]][factor_rows]))
+  expect_true(all(quantities[["contrast_test"]][factor_rows]))
   expect_true(all(quantities[["direction_test"]][factor_rows]))
-  expect_true(all(grepl(
+  expect_false(any(nzchar(quantities[["reason"]][factor_rows])))
+  # The model-averaged contrast is refused with its remedy.
+  expect_error(
+    suppressWarnings(hypothesis(
+      fit,
+      "mu_Preregistered[Pre-Registered] = mu_Preregistered[Not Pre-Registered]",
+      density_method = "KDE",
+      n_samples      = 1000,
+      conditional    = FALSE
+    )),
     "test the combination within the models that include the term with conditional = TRUE",
-    quantities[["reason"]][factor_rows],
     fixed = TRUE
-  )))
+  )
   expect_false(any(grepl("\\bnormal\\b", quantities[["point_test_methods"]])))
   expect_true(any(
     quantities[["alias"]] == "Preregistered" &
@@ -674,13 +682,22 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
         fit,
         paste0(parameter, "[Pre-Registered] = 0"),
         density_method = "KDE",
-        n_samples      = 1000
+        n_samples      = 1000,
+        conditional    = FALSE
       )),
       "inclusion Bayes factor",
       fixed = TRUE,
       class = "BayesTools_point_mass_at_null",
       info  = parameter
     )
+    # Within the models that include the term, the point is tested.
+    included <- suppressWarnings(hypothesis(
+      fit,
+      paste0(parameter, "[Pre-Registered] = 0"),
+      density_method = "KDE",
+      n_samples      = 1000
+    ))
+    expect_true(is.finite(attr(included, "raw_BF")), info = parameter)
   }
   # Away from 0, the level's prior ordinate is that of the mixture of its
   # factor priors: the level [Pre-Registered] is the mean-difference
@@ -712,7 +729,8 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
       statement,
       density_method = "KDE",
       n_samples      = 1000,
-      include_densities = TRUE
+      include_densities = TRUE,
+      conditional    = FALSE
     ))
     expect_equal(as.numeric(kde[["prior_density"]]), reference[["prior"]], tolerance = 1e-10,
                  info = statement)
@@ -728,7 +746,8 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
       component      = case[["component"]],
       density_method = "KDE",
       n_samples      = 1000,
-      include_densities = TRUE
+      include_densities = TRUE,
+      conditional    = FALSE
     ))
     expect_identical(attr(aliased, "raw_BF"), attr(kde, "raw_BF"), info = statement)
     expect_identical(aliased[["prior_density"]], kde[["prior_density"]], info = statement)
@@ -738,11 +757,34 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
       statement,
       density_method  = "qCMDE",
       density_control = list(n_points = 20, samples = 50),
-      include_densities = TRUE
+      include_densities = TRUE,
+      conditional     = FALSE
     ))
     expect_equal(as.numeric(qcmde[["prior_density"]]), reference[["prior"]], tolerance = 1e-10,
                  info = statement)
     expect_true(is.finite(attr(qcmde, "raw_BF")), info = statement)
+    # Within the models that include the term (the default), the prior
+    # ordinate is the alternative component's own and the KDE posterior
+    # ordinate the kernel sum of the included draws.
+    included_kde <- suppressWarnings(hypothesis(
+      fit,
+      statement,
+      density_method = "KDE",
+      n_samples      = 1000,
+      include_densities = TRUE
+    ))
+    expect_equal(as.numeric(included_kde[["prior_density"]]), 2 * reference[["prior"]],
+                 tolerance = 1e-10, info = statement)
+    included_qcmde <- suppressWarnings(hypothesis(
+      fit,
+      statement,
+      density_method  = "qCMDE",
+      density_control = list(n_points = 20, samples = 50),
+      include_densities = TRUE
+    ))
+    expect_equal(as.numeric(included_qcmde[["prior_density"]]), 2 * reference[["prior"]],
+                 tolerance = 1e-10, info = statement)
+    expect_true(is.finite(attr(included_qcmde, "raw_BF")), info = statement)
   }
   # Within the models that include the term, the level contrast is defined.
   contrast <- suppressWarnings(hypothesis(
@@ -793,36 +835,27 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
     class = "BayesTools_hypothesis_ambiguous"
   )
 
-  expect_warning(
-    bf_mods <- hypothesis(
-      fit,
-      "Preregistered > 0",
-      component      = "mods",
-      density_method = "KDE",
-      n_samples      = 1000
-    ),
-    "full ensemble"
-  )
-  expect_warning(
-    bf_location <- hypothesis(
-      fit,
-      "Preregistered > 0",
-      component      = "location",
-      density_method = "KDE",
-      n_samples      = 1000
-    ),
-    "full ensemble"
-  )
-  expect_warning(
-    bf_scale <- hypothesis(
-      fit,
-      "Preregistered > 0",
-      component      = "scale",
-      density_method = "KDE",
-      n_samples      = 1000
-    ),
-    "full ensemble"
-  )
+  bf_mods <- expect_no_warning(hypothesis(
+    fit,
+    "Preregistered > 0",
+    component      = "mods",
+    density_method = "KDE",
+    n_samples      = 1000
+  ))
+  bf_location <- expect_no_warning(hypothesis(
+    fit,
+    "Preregistered > 0",
+    component      = "location",
+    density_method = "KDE",
+    n_samples      = 1000
+  ))
+  bf_scale <- expect_no_warning(hypothesis(
+    fit,
+    "Preregistered > 0",
+    component      = "scale",
+    density_method = "KDE",
+    n_samples      = 1000
+  ))
 
   expect_s3_class(bf_mods, "BayesTools_hypothesis_BF")
   expect_s3_class(bf_location, "BayesTools_hypothesis_BF")
@@ -1937,7 +1970,7 @@ test_that("marginal means hypotheses select averaged or conditioned marginals", 
   )
 
   expect_equal(
-    hypothesis(object, "alloc[alternate] > 0"),
+    hypothesis(object, "alloc[alternate] > 0", conditional = FALSE),
     "ok"
   )
   expect_equal(
@@ -1952,7 +1985,9 @@ test_that("marginal means hypotheses select averaged or conditioned marginals", 
     "Unused argument.*'type'"
   )
 
-  expected_types <- c("averaged", "conditional", "averaged")
+  # The model-averaged statement reads the averaged marginal means; the
+  # default reads the conditional ones for regions and points alike.
+  expected_types <- c("averaged", "conditional", "conditional")
   for (i in seq_along(captured)) {
     call <- captured[[i]]
     expect_identical(
@@ -2420,4 +2455,100 @@ test_that("certified exp-affine KDE respects its open support", {
     ),
     "outside or on the boundary"
   )
+})
+
+
+test_that("model-averaged hypotheses are conditional by default on coefficients and marginal means", {
+
+  skip_if_missing_fits("hypothesis_plan_model_averaged")
+  fit <- load_fit("hypothesis_plan_model_averaged")
+  emm <- marginal_means(fit, bf = FALSE, density_method = "KDE")
+  levels <- names(emm[["inference"]][["averaged"]][["mu_g1"]])
+  a <- paste0("g1[", levels[[1L]], "]")
+  b <- paste0("g1[", levels[[2L]], "]")
+  equal <- paste(a, "=", b)
+  run   <- function(object, statement, ...) {
+    hypothesis(object, statement, density_method = "KDE", seed = 1, ...)
+  }
+  log_BF <- function(result) attr(result, "raw_log_BF")
+
+  # Coefficients: the inclusion event is the default and is named under the
+  # table; the model-averaged difference has a point mass at zero.
+  default <- expect_no_warning(run(fit, equal))
+  expect_identical(log_BF(default), log_BF(run(fit, equal, conditional = TRUE)))
+  expect_match(attr(default, "footnotes"), "g1: conditional on its inclusion (posterior probability",
+               fixed = TRUE)
+  expect_error(run(fit, equal, conditional = FALSE))
+
+  # Marginal means: a difference of two levels is conditioned on the factor
+  # (the intercept cancels) and is the test of the fitted coefficients.
+  marginal <- expect_no_warning(run(emm, equal))
+  expect_equal(log_BF(marginal), log_BF(default), tolerance = 1e-8)
+  expect_identical(attr(marginal, "footnotes"), attr(default, "footnotes"))
+
+  # A level is conditioned on the inclusion of the intercept or the factor. A
+  # point against a region is the point against the unconstrained posterior
+  # times the unconstrained posterior against the region.
+  mixed  <- run(emm, sprintf("%1$s > 0 vs %1$s = 0", a))
+  point  <- run(emm, sprintf("%1$s != 0 vs %1$s = 0", a))
+  region <- run(emm, sprintf("%1$s > 0 vs unconstrained", a))
+  expect_equal(log_BF(mixed), log_BF(point) + log_BF(region), tolerance = 1e-10)
+  expect_match(attr(mixed, "footnotes"), "conditional on the inclusion of at least one of",
+               fixed = TRUE)
+  # the model-averaged marginal mean has a point mass where both are excluded
+  expect_error(run(emm, sprintf("%1$s != 0 vs %1$s = 0", a), conditional = FALSE),
+               class = "BayesTools_point_mass_at_null")
+  averaged <- run(emm, sprintf("%s > 0", a), conditional = FALSE)
+  expect_null(attr(averaged, "footnotes"))
+
+  # Point and region statements, and points on several levels, share a call.
+  statements <- c(sprintf("%s = 0", a), sprintf("%s > 0", b), sprintf("%s = 0", b))
+  together   <- run(emm, statements)
+  expect_equal(
+    log_BF(together),
+    vapply(statements, function(statement) log_BF(run(emm, statement)), numeric(1), USE.NAMES = FALSE),
+    tolerance = 1e-10
+  )
+
+  # More than two hypotheses: each against the others, and every pair.
+  parts <- sprintf(c("%s < 0", "%s = 0", "%s > 0"), a)
+  three <- run(emm, paste(parts, collapse = " vs "), include_pairwise = TRUE)
+  expect_identical(three[["Alternative"]], parts)
+  expect_identical(three[["Null"]], rep("others", 3L))
+  values <- exp(vapply(parts, function(part) {
+    log_BF(run(emm, paste(part, "vs unconstrained")))
+  }, numeric(1)))
+  expect_equal(
+    log_BF(three),
+    log(vapply(seq_along(values), function(k) values[[k]] / mean(values[-k]), numeric(1))),
+    tolerance = 1e-10
+  )
+  pairwise <- attr(three, "pairwise")
+  expect_identical(pairwise[["Alternative"]], parts[c(1L, 1L, 2L)])
+  expect_identical(pairwise[["Null"]], parts[c(2L, 3L, 3L)])
+  expect_equal(log_BF(pairwise)[[3L]], -log_BF(mixed), tolerance = 1e-10)
+  expect_error(run(emm, sprintf("%1$s < 1 vs %1$s = 0 vs %1$s > 0", a)), "overlap",
+               class = "BayesTools_hypothesis_statement")
+})
+
+
+test_that("conditioning does not change the hypotheses of a single model", {
+
+  skip_if_missing_fits("hypothesis_plan_meandif")
+  fit <- load_fit("hypothesis_plan_meandif")
+  emm <- marginal_means(fit, bf = FALSE, density_method = "KDE")
+  levels <- names(emm[["inference"]][["averaged"]][["mu_g1"]])
+  statements <- c(
+    sprintf("g1[%s] = 0", levels[[1L]]),
+    sprintf("g1[%1$s] > g1[%2$s]", levels[[1L]], levels[[2L]]),
+    sprintf("g1[%1$s] > 0 vs g1[%1$s] = 0", levels[[2L]])
+  )
+  for (object in list(fit, emm)) {
+    conditional <- expect_no_warning(
+      hypothesis(object, statements, density_method = "KDE", seed = 1)
+    )
+    averaged <- hypothesis(object, statements, conditional = FALSE, density_method = "KDE", seed = 1)
+    expect_identical(attr(conditional, "raw_log_BF"), attr(averaged, "raw_log_BF"))
+    expect_null(attr(conditional, "footnotes"))
+  }
 })

@@ -152,8 +152,14 @@ test_that("random groups select point-owned attachment metadata independently of
     stop("Captured random point attachment", call. = FALSE)
   }, .package = "RoBMA")
   for(hypothesis in list(statements, rev(statements), statements[2L])){
-    expect_error(hypothesis(object, hypothesis, density_method = "qCMDE"), "Captured random point attachment", fixed = TRUE)
+    expect_error(hypothesis(object, hypothesis, density_method = "qCMDE", conditional = FALSE), "Captured random point attachment", fixed = TRUE)
   }
+  # Within the inclusion event, the ordinate backends refuse the point.
+  expect_error(
+    hypothesis(object, statements[2L], density_method = "qCMDE"),
+    "Conditional random-effect hypotheses support 'density_method = \"KDE\"' only.",
+    fixed = TRUE
+  )
   for(record in captured){
     expect_identical(record$parameter, target$parameter)
     expect_identical(record$spec, target$parameter_spec)

@@ -852,11 +852,15 @@ test_that("fixed reference-level statements keep one reason under qCMDE for mode
       )
     }
   }
-  # A sampled level at its null atom names the inclusion Bayes factor.
+  # A sampled level at its null atom names the inclusion Bayes factor in the
+  # model-averaged statement; within the included term the point is tested.
   expect_error(
-    suppressWarnings(hypothesis(fit, "g1[10] = 0", density_method = "KDE")),
+    suppressWarnings(hypothesis(fit, "g1[10] = 0", density_method = "KDE",
+                                conditional = FALSE)),
     "inclusion Bayes factor",
     fixed = TRUE,
     class = "BayesTools_point_mass_at_null"
   )
+  conditional <- suppressWarnings(hypothesis(fit, "g1[10] = 0", density_method = "KDE"))
+  expect_true(is.finite(attr(conditional, "raw_BF")))
 })

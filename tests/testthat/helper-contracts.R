@@ -755,13 +755,14 @@ engine_plans <- function(object, hypothesis, component = "auto",
 
 
 engine_plan_marginal_means <- function(means, statement, parameter = NULL,
-                                       cache = NULL) {
+                                       conditional = TRUE, cache = NULL) {
 
   BayesTools:::.hypothesis_model_plan_marginal_means(
-    provider  = engine_provider(means),
-    statement = statement,
-    parameter = parameter,
-    cache     = cache
+    provider    = engine_provider(means),
+    statement   = statement,
+    parameter   = parameter,
+    conditional = conditional,
+    cache       = cache
   )
 }
 

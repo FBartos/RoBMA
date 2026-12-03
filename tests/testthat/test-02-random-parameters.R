@@ -381,10 +381,12 @@ test_that("random-effect variances are tested through their standard deviations"
     # before the test (this fit's draws are set for it in test-01-BMA.mv.R).
     control <- switch(method, IWMDE = list(n_points = 20L, samples = 4000L),
       qCMDE = list(n_points = 20L, samples = 50L))
+    # The model-averaged statement: qCMDE and IWMDE have no ordinates of a
+    # random-effect quantity within its inclusion event (see below).
     run <- function(statement) {
       suppressWarnings(hypothesis(
         fit, statement, density_method = method, density_control = control,
-        include_densities = TRUE, seed = 1
+        include_densities = TRUE, seed = 1, conditional = FALSE
       ))
     }
     sd  <- run(paste0("`(mu) study: tau(intercept)` = ", value))

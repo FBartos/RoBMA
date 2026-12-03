@@ -5,12 +5,16 @@
 - The terms of a factor must use one contrast unless their prior is independent (a treatment `g:x` next to a mean-difference `g` stops)
 - `BMA.mv()` and `RoBMA.mv()` refuse `us()` blocks that correlate several mean-difference or orthonormal factor terms, such as `us(1 + g + g:x | study)`; use `diag()` or `prior_random(study = random_block(contrasts = c(g = "treatment")))` (or `"independent"`)
 - A `multiply_by` attribute on a heterogeneity or random-effect prior is refused instead of ignored
+- `hypothesis()` tests each quantity within the models that include it by default (`conditional = TRUE`), on fitted objects and marginal means, and names the conditioning event and its posterior probability under the table; `conditional = FALSE` gives the model-averaged statement, and the warning about the full ensemble is removed
+- Conditional marginal means equal the model-averaged ones when a term without a null component contributes to them (`marginal_means()` summaries, plots and Bayes factors)
 - `formula_parsing` follows `set_contrast_factor_predictors` in the model functions, so the arguments after it (from `prior_unit_information_sd`) must be named
 
 ### Features
 - Model-averaging constructors accept interactions whose lower-order term is omitted, with mean-difference and orthonormal priors
 - `random_variance_allocation()` gains `gate_action`; RoBMA supports only the default `"remove"` and refuses `"redistribute"`
 - Point hypotheses and exact prior densities of random-effect SDs, variances and totals in variance allocations nested two levels deep, such as the intercept and slope SDs of a block that shares the variance with other random components
+- `hypothesis()` on marginal means of model-averaged fits gains `conditional` and accepts statements that compare a point with a region (`"group[B] > 0 vs group[B] = 0"`), point and region statements in one call, and point hypotheses on combinations of levels (`"group[A] = group[B]"`)
+- `hypothesis()` accepts statements with more than two hypotheses, such as `"mu < 0 vs mu = 0 vs mu > 0"`, testing each against the others; `include_pairwise = TRUE` adds the pairwise Bayes factors
 - `formula_parsing = "R"` codes all formulas of a call as `stats::model.matrix()` does with the contrasts of their priors, such as one coefficient per level in `~ 0 + g` and one slope per level in `~ g + g:x`, with the exceptions its help names (a scale formula keeps its intercept, logical predictors)
 
 ### Changes

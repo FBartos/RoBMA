@@ -2,12 +2,16 @@
 # allocation of a half-normal SD over 'study' (inclusion gate with prior
 # probability 0.5) and 'esid' (ungated), Dirichlet(1, 1) shares, and
 # synthetic draws.
+# The tests state the prior and posterior of the full ensemble, with the
+# point masses of the closed gates: 'conditional = FALSE'.
 .gated_random_hypothesis <- function(object, parameter, value,
-                                     density_method = "KDE") {
+                                     density_method = "KDE",
+                                     conditional = FALSE) {
 
   hypothesis(
     object,
     paste0("`", parameter, "` = ", value),
+    conditional    = conditional,
     density_method = density_method,
     seed           = 1,
     n_samples      = 1000L,

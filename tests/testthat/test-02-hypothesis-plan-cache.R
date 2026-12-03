@@ -50,8 +50,9 @@ test_that("hypothesis() and hypothesis_quantities() build the plan of a statemen
     root      <- BayesTools:::.hypothesis_model_quantities_reference_root(metadata, entry)
     statement <- paste0("`", root, "` = 0")
     plan_of   <- function(...) {
+      # hypothesis() and hypothesis_quantities() plan within the inclusion event.
       engine_plans(fit, statement, component = entry[["component"]],
-                   metadata = metadata, ...)[[1L]]
+                   metadata = metadata, conditional = TRUE, ...)[[1L]]
     }
 
     first <- .plan_cache_builds(plan_of())
