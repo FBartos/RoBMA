@@ -30,10 +30,7 @@
 
 #include "selnorm.h"
 #include "selnorm-qmc-z.h"
-
-#if defined(_OPENMP)
-#include <omp.h>
-#endif
+#include "selnorm-threads.h"
 
 #ifndef FCONE
 # define FCONE
@@ -3445,34 +3442,16 @@ inline void selnorm_evaluate_gaussian_mixtures(
       row_allowance, scratch, row_error[index], row_omitted[index]);
     row_density[index] = scratch.row_density;
   };
-#if defined(_OPENMP)
-  {
-    std::atomic<bool> failed{false};
-    #pragma omp parallel num_threads(workers)
-    {
-      std::optional<SelNormMixtureProjectionWorkspace> scratch;
-      try {
-        scratch.emplace(workspace);
-      } catch (...) {
-        failed.store(true, std::memory_order_relaxed);
-      }
-      #pragma omp for schedule(dynamic, 1)
-      for (int index = 0; index < count; ++index) {
-        if (failed.load(std::memory_order_relaxed)) continue;
-        try {
-          evaluate(index, *scratch);
-        } catch (...) {
-          failed.store(true, std::memory_order_relaxed);
-        }
-      }
-    }
-    if (failed.load(std::memory_order_relaxed)) {
-      throw std::runtime_error("Gaussian mixture row projection failed.");
-    }
+  // Each worker projects onto its own copy of the workspace.
+  try {
+    robma_threads::for_region("gaussian_mixture_rows", 0, count, workers,
+      [&workspace](int) { return SelNormMixtureProjectionWorkspace(workspace); },
+      [&evaluate](int, SelNormMixtureProjectionWorkspace &scratch, int index) {
+        evaluate(index, scratch);
+      });
+  } catch (...) {
+    throw std::runtime_error("Gaussian mixture row projection failed.");
   }
-#else
-  for (int index = 0; index < count; ++index) evaluate(index, workspace);
-#endif
 
   for (int index = 0; index < count; ++index) {
     if (row_density[index].empty()) continue;
@@ -8789,23 +8768,25 @@ bool cpp_selnorm_context_star_projection(
     return true;
   };
 
-#if defined(_OPENMP)
   if (context_workers > 1) {
+    // A failed context, or a worker that could not build its workspace,
+    // makes the projection unavailable as in the serial loop.
     std::atomic<bool> context_failed{false};
-    #pragma omp parallel num_threads(context_workers)
-    {
-      EnvelopeRuleWorkspace workspace;
-      #pragma omp for schedule(dynamic, 1)
-      for (int context = 0; context < contexts; ++context) {
-        if (context_failed.load(std::memory_order_relaxed)) continue;
-        bool ok = false;
-        try {
-          ok = evaluate_context(context, workspace, &fragments[context]);
-        } catch (...) {
-          ok = false;
-        }
-        if (!ok) context_failed.store(true, std::memory_order_relaxed);
-      }
+    try {
+      robma_threads::for_region("envelope_contexts", 0, contexts, context_workers,
+        [](int) { return EnvelopeRuleWorkspace(); },
+        [&](int, EnvelopeRuleWorkspace &workspace, int context) {
+          if (context_failed.load(std::memory_order_relaxed)) return;
+          bool ok = false;
+          try {
+            ok = evaluate_context(context, workspace, &fragments[context]);
+          } catch (...) {
+            ok = false;
+          }
+          if (!ok) context_failed.store(true, std::memory_order_relaxed);
+        });
+    } catch (...) {
+      context_failed.store(true, std::memory_order_relaxed);
     }
     if (context_failed.load(std::memory_order_relaxed)) return false;
     // Nothing was collected when no context carries weight, and the shared
@@ -8826,9 +8807,7 @@ bool cpp_selnorm_context_star_projection(
         std::vector<double>().swap(fragment.log_coefficient[row]);
       }
     }
-  } else
-#endif
-  {
+  } else {
     EnvelopeRuleWorkspace workspace;
     for (int context = 0; context < contexts; ++context) {
       if (!evaluate_context(context, workspace, &projection)) return false;

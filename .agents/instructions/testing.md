@@ -225,8 +225,9 @@ by another test.
   relying on the build. Seeded draws of the location block sampler and its
   selection samplers (`RoBMA::LocationBlock`, `GatedCorrectedBlock`,
   `ScreenedFinite`) match the locked references only on the reference build:
-  Windows x86-64 without fused multiply-adds, outside covr (even there a runner
-  drew another chain once; the test workflow prints the processor). Compare
+  Windows x86-64 on an AMD processor without fused multiply-adds, outside covr
+  (the Windows runners with Intel processors draw another chain; the test
+  workflow prints the processor). Compare
   what depends on those draws only where `.test_reference_build_draws(fit)`
   holds; otherwise compute and draw the result, then skip just the comparison
   with `.skip_reference_build_draws()`, naming the fit, after the test's other
