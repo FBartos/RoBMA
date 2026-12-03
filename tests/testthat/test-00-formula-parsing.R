@@ -398,6 +398,17 @@ test_that("coding attributes are refused, also the declared attribute with formu
   ), RoBMA_formula_coding = identity)
   expect_identical(conditionMessage(yi), contradiction("yi"))
 
+  # a named value selects R's coding and takes part in the contradiction check
+  named <- .fp_build("brma", mods = ~ 0 + g, formula_parsing = c(selected = "R"))[["value"]]
+  expect_identical(attr(named[["data"]], "formula_parsing"), "R")
+  .fp_expect_design(.fp_design(named), .fp_model_matrix(~ 0 + g), "named \"R\"")
+  expect_identical(
+    conditionMessage(refusal("brma", mods = coded(~ g, "declared"), formula_parsing = c(selected = "R"))),
+    contradiction("mods")
+  )
+  expect_null(attr(.fp_build("brma", mods = ~ 0 + g, formula_parsing = c(selected = "declared"))[["value"]][["data"]],
+                   "formula_parsing"))
+
   expect_error(.fp_build("brma", mods = ~ g, formula_parsing = "r"),
                "The 'r' values are not recognized by the 'formula_parsing' argument.", fixed = TRUE)
   expect_error(.fp_build("brma", mods = ~ g, formula_parsing = c("R", "declared")))

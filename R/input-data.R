@@ -307,6 +307,9 @@ NULL
   BayesTools::check_bool(standardize_continuous_predictors, "standardize_continuous_predictors", allow_NA = FALSE)
   BayesTools::check_char(set_contrast_factor_predictors, "set_contrast_factor_predictors", allow_values = c("treatment", "meandif", "orthonormal", "independent"), allow_NA = FALSE)
   BayesTools::check_char(formula_parsing, "formula_parsing", allow_values = c("declared", "R"), allow_NA = FALSE)
+  # the plain string: a named or otherwise attributed value selects the same
+  # coding (every later use compares it with identical())
+  formula_parsing <- if (formula_parsing == "R") "R" else "declared"
   if (missing(effect_direction)) {
     effect_direction <- "positive"
   }
