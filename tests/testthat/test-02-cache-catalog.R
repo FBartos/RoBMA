@@ -1047,6 +1047,7 @@ test_that("fit catalog is internally consistent", {
     "plot_prior_random_slope",
     "formula_parsing_two_intercepts",
     "formula_parsing_two_intercepts_matching",
+    "formula_parsing_cells",
     "formula_parsing_BMA",
     "formula_parsing_brma.mv"
   )
@@ -1110,6 +1111,7 @@ test_that("fit catalog is internally consistent", {
     "bias_branch_bPET_mods",
     "formula_parsing_two_intercepts",
     "formula_parsing_two_intercepts_matching",
+    "formula_parsing_cells",
     "weighted_gaussian_cluster_loo"
   )
   expect_true(all(!catalog[catalog[["name"]] %in% no_marglik_single_fits, "has_marglik"]))
@@ -1227,6 +1229,7 @@ test_that("fit catalog is internally consistent", {
       "plot_prior_random_slope",
       "formula_parsing_two_intercepts",
       "formula_parsing_two_intercepts_matching",
+      "formula_parsing_cells",
       "formula_parsing_BMA",
       "formula_parsing_brma.mv",
       "weighted_gaussian_cluster_loo"

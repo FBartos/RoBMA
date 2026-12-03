@@ -1,10 +1,11 @@
 context("formula_parsing = \"R\": R's coding of every formula of a call")
 
 # With formula_parsing = "R", every formula of a call (mods or a 'yi'
-# formula, scale, random) has the design stats::model.matrix() gives for it,
-# the default priors of factor terms follow that coding, and the stored priors
-# have the dimensions of the fitted design. Only prior-only objects are built
-# (no fitting); the fitted objects are checked in test-02-formula-parsing.R.
+# formula, scale, random) has the design stats::model.matrix() gives for it
+# with the contrasts of its priors, the priors are those of the declared
+# coding, and the stored priors have the dimensions of the fitted design.
+# Only prior-only objects are built (no fitting); the fitted objects are
+# checked in test-02-formula-parsing.R.
 
 .fp_families <- c(
   brma      = "norm", bPET      = "norm", bPEESE    = "norm", bselmodel    = "norm",
@@ -12,6 +13,7 @@ context("formula_parsing = \"R\": R's coding of every formula of a call")
   brma.mv   = "mv",   bPET.mv   = "mv",   bPEESE.mv = "mv",   bselmodel.mv = "mv",
   BMA.mv    = "mv",   RoBMA.mv  = "mv"
 )
+.fp_model_averaging <- c("BMA", "RoBMA", "BMA.glmm", "BMA.mv", "RoBMA.mv")
 
 .fp_data <- function() {
 
@@ -77,24 +79,29 @@ context("formula_parsing = \"R\": R's coding of every formula of a call")
 
   dat    <- .fp_data()
   design <- stats::model.matrix(formula, data = dat, contrasts.arg = contrasts)
-  if (attr(stats::terms(formula), "intercept") == 0L) {
+  structural <- attr(stats::terms(formula), "intercept") == 0L
+  if (structural) {
     design <- cbind("(Intercept)" = 1, design)
   }
   attr(design, "assign")    <- NULL
   attr(design, "contrasts") <- NULL
+  attr(design, "structural_intercept") <- structural
 
   design
 }
 
 # The fixed design of a compiled formula design equals the model matrix
-# 'expected' (columns and values; the intercept column of a formula without
-# an intercept is not compared, as its coefficient is the structural zero).
+# 'expected' (columns, values and rank; the intercept column of a formula
+# without an intercept is not compared, as its coefficient is the structural
+# zero).
 .fp_expect_design <- function(design, expected, info) {
 
-  actual <- design[["model_matrix"]]
+  actual <- unname(as.matrix(design[["model_matrix"]]))
+  keep   <- if (isTRUE(attr(expected, "structural_intercept"))) -1L else seq_len(ncol(expected))
   expect_identical(design[["raw_column_names"]], colnames(expected), info = info)
-  expect_equal(unname(as.matrix(actual))[, -1L, drop = FALSE],
-               unname(expected)[, -1L, drop = FALSE], info = info)
+  expect_equal(actual[, -1L, drop = FALSE], unname(expected)[, -1L, drop = FALSE], info = info)
+  expect_identical(qr(actual[, keep, drop = FALSE])[["rank"]], qr(unname(expected)[, keep, drop = FALSE])[["rank"]],
+                   info = paste(info, "rank"))
 }
 
 # The number of coefficients of each component of the stored prior of a
@@ -112,7 +119,7 @@ context("formula_parsing = \"R\": R's coding of every formula of a call")
       next
     }
     components <- if (BayesTools::is.prior.mixture(prior)) unclass(prior) else list(prior)
-    for (component in components) {
+    for (component in Filter(BayesTools::is.prior.factor, components)) {
       expect_identical(ncol(attr(component, "factor_design")), as.integer(columns[[term]]),
                        info = paste(info, term))
     }
@@ -124,6 +131,11 @@ context("formula_parsing = \"R\": R's coding of every formula of a call")
   prior_factor("normal", list(0, sd), contrast = "independent")
 }
 
+.fp_treatment <- function(sd = 1) {
+
+  prior_factor("normal", list(0, sd), contrast = "treatment")
+}
+
 .fp_contrast <- function(prior) {
 
   component <- if (BayesTools::is.prior.mixture(prior)) prior[[length(prior)]] else prior
@@ -133,6 +145,11 @@ context("formula_parsing = \"R\": R's coding of every formula of a call")
   )]
 }
 
+# The cases in which R codes a factor by level indicators while another
+# factor (or the same factor in another term) keeps its contrast, so that
+# replacing a term's prior would change the coding of the other columns.
+.fp_cases <- list(~ g + g:h, ~ 0 + g * x, ~ g + g:x, ~ 0 + g + h)
+
 
 test_that("every constructor gives the model matrix of the fixed formula, priors of its dimensions and no note", {
 
@@ -140,7 +157,7 @@ test_that("every constructor gives the model matrix of the fixed formula, priors
     mv    <- .fp_families[[constructor]] == "mv"
     extra <- if (mv) list(random = ~ 1 | id)
 
-    for (formula in list(~ 0 + h, ~ 0 + g, ~ g + g:x, ~ g / x)) {
+    for (formula in c(list(~ 0 + h, ~ 0 + g, ~ g / x), .fp_cases)) {
       info   <- paste(constructor, deparse(formula))
       result <- do.call(.fp_build, c(list(
         constructor, mods = formula, formula_parsing = "R",
@@ -154,20 +171,61 @@ test_that("every constructor gives the model matrix of the fixed formula, priors
       expect_identical(design[["coding"]], "R", info = info)
       .fp_expect_design(design, .fp_model_matrix(formula), info)
       .fp_expect_prior_dimensions(object, design, object[["priors"]][["mods"]], info)
+      # the priors are those of the declared coding
+      declared <- do.call(.fp_build, c(list(
+        constructor, mods = formula, set_contrast_factor_predictors = "treatment"
+      ), extra))[["value"]][["priors"]][["mods"]]
+      expect_identical(names(object[["priors"]][["mods"]]), names(declared), info = info)
+      for (term in setdiff(names(declared), "intercept")) {
+        expect_identical(.fp_contrast(object[["priors"]][["mods"]][[term]]), .fp_contrast(declared[[term]]),
+                         info = paste(info, term))
+      }
     }
+  }
+})
 
-    # the default contrast of the constructor codes the terms that keep their
-    # lower-order terms; the term R codes by level indicators gets the
-    # independent default
-    result <- do.call(.fp_build, c(list(constructor, mods = ~ g + g:x, formula_parsing = "R"), extra))
-    object <- result[["value"]]
-    default_contrast <- if (constructor %in% c("BMA", "RoBMA", "BMA.glmm", "BMA.mv", "RoBMA.mv")) "meandif" else "treatment"
-    .fp_expect_design(.fp_design(object), .fp_model_matrix(
-      ~ g + g:x, list(g = paste0("contr.", if (default_contrast == "meandif") "meandif" else "treatment"))
-    ), constructor)
-    expect_identical(.fp_contrast(object[["priors"]][["mods"]][["g"]]), default_contrast, info = constructor)
-    expect_identical(.fp_contrast(object[["priors"]][["mods"]][["g:x"]]), "independent", info = constructor)
-    expect_identical(names(object[["priors"]][["mods"]]), c("intercept", "g", "g:x"), info = constructor)
+
+test_that("the model-averaging defaults refuse level-coded terms, and explicit treatment priors give R's design", {
+
+  # the model matrix with the contrasts of the priors: mean-difference
+  # defaults, treatment for the terms given explicitly
+  explicit <- list(
+    "~g + g:h"     = list(priors = c("g:h"),      contrasts = list(g = BayesTools::contr.meandif, h = stats::contr.treatment)),
+    "~0 + g * x"   = list(priors = c("g", "g:x"), contrasts = list(g = stats::contr.treatment)),
+    "~g + g:x"     = list(priors = c("g:x"),      contrasts = list(g = BayesTools::contr.meandif)),
+    "~0 + g + h"   = list(priors = c("g"),        contrasts = list(h = BayesTools::contr.meandif))
+  )
+  refused <- c("~g + g:h" = "g:h", "~0 + g * x" = "g", "~g + g:x" = "g:x", "~0 + g + h" = "g")
+
+  for (constructor in .fp_model_averaging) {
+    mv    <- .fp_families[[constructor]] == "mv"
+    extra <- if (mv) list(random = ~ 1 | id)
+    for (formula in .fp_cases) {
+      key  <- deparse(formula)
+      info <- paste(constructor, key)
+
+      refusal <- tryCatch(
+        do.call(.fp_build, c(list(constructor, mods = formula, formula_parsing = "R"), extra)),
+        RoBMA_formula_parsing_prior = identity
+      )
+      expect_s3_class(refusal, "RoBMA_formula_parsing_prior")
+      expect_identical(refusal[["term"]], refused[[key]], info = info)
+      expect_identical(refusal[["argument"]], "prior_mods", info = info)
+
+      priors <- stats::setNames(
+        rep(list(.fp_treatment()), length(explicit[[key]][["priors"]])), explicit[[key]][["priors"]]
+      )
+      object <- do.call(.fp_build, c(list(constructor, mods = formula, formula_parsing = "R",
+                                          prior_mods = priors), extra))[["value"]]
+      design <- .fp_design(object)
+      .fp_expect_design(design, .fp_model_matrix(formula, explicit[[key]][["contrasts"]]), info)
+      .fp_expect_prior_dimensions(object, design, object[["priors"]][["mods"]], info)
+      # the null of an explicit treatment prior follows its contrast
+      for (term in names(priors)) {
+        expect_true(all(vapply(object[["priors"]][["mods"]][[term]], BayesTools::is.prior.treatment, logical(1))),
+                    info = paste(info, term))
+      }
+    }
   }
 })
 
@@ -221,99 +279,123 @@ test_that("every constructor gives the model matrix of scale formulas and of ran
 })
 
 
-test_that("default priors follow the coding and explicit priors of level-coded terms must be independent", {
+test_that("priors are passed unchanged, and mean-difference, orthonormal and ordered priors of level-coded terms are refused", {
 
-  # the default treatment prior of 'g:x', with the scale of the default of 'g'
-  priors <- .fp_build("brma", mods = ~ g + g:x, formula_parsing = "R")[["value"]][["priors"]][["mods"]]
-  expect_true(BayesTools::is.prior.independent(priors[["g:x"]]))
-  expect_identical(priors[["g:x"]][["parameters"]], priors[["g"]][["parameters"]])
-  # the default mean-difference prior and its null, with the scale of the default
-  declared <- .fp_build("BMA", mods = ~ 0 + g)[["value"]][["priors"]][["mods"]][["g"]]
-  priors   <- .fp_build("BMA", mods = ~ 0 + g, formula_parsing = "R")[["value"]][["priors"]][["mods"]][["g"]]
-  expect_identical(attr(priors, "components"), c("null", "alternative"))
-  expect_true(all(vapply(priors, BayesTools::is.prior.independent, logical(1))))
-  expect_true(BayesTools::is.prior.point(priors[[1L]]))
-  expect_identical(priors[[2L]][["parameters"]][["sd"]], declared[[2L]][["parameters"]][["sd"]])
-  # a prior for all terms, a zero null for all terms, and the informed default
+  # the default treatment prior applies to each slope of 'g:x'
+  priors   <- .fp_build("brma", mods = ~ g + g:x, formula_parsing = "R")[["value"]][["priors"]][["mods"]]
+  declared <- .fp_build("brma", mods = ~ g + g:x)[["value"]][["priors"]][["mods"]]
+  expect_true(BayesTools::is.prior.treatment(priors[["g:x"]]))
+  expect_identical(priors[["g:x"]][["parameters"]], declared[["g:x"]][["parameters"]])
+  expect_identical(ncol(attr(priors[["g:x"]], "factor_design")), 3L)
+  expect_identical(names(priors), c("intercept", "g", "g:x"))
+  # explicit treatment and independent priors, a treatment prior for all
+  # terms, the informed treatment default, and zero points are kept
+  for (prior in list(.fp_treatment(0.5), .fp_independent(0.5))) {
+    priors <- .fp_build("BMA", mods = ~ g + g:x, formula_parsing = "R",
+                        prior_mods = list("g:x" = prior))[["value"]][["priors"]][["mods"]]
+    expect_identical(.fp_contrast(priors[["g:x"]]), .fp_contrast(prior))
+    expect_identical(priors[["g:x"]][[2L]][["parameters"]][["sd"]], 0.5)
+    expect_true(BayesTools::is.prior.meandif(priors[["g"]][[2L]]))
+  }
   priors <- .fp_build("brma", mods = ~ 0 + g, formula_parsing = "R",
                       prior_mods = prior("normal", list(0, 0.3)))[["value"]][["priors"]][["mods"]]
-  expect_true(BayesTools::is.prior.independent(priors[["g"]]))
+  expect_true(BayesTools::is.prior.treatment(priors[["g"]]))
   expect_identical(priors[["g"]][["parameters"]][["sd"]], 0.3)
-  priors <- .fp_build("BMA", mods = ~ 0 + g, formula_parsing = "R",
-                      prior_mods_null = prior_factor("spike", list(0), contrast = "meandif"))[["value"]][["priors"]][["mods"]]
-  expect_true(all(vapply(priors[["g"]], BayesTools::is.prior.independent, logical(1))))
   dat <- .fp_data()
   informed <- suppressWarnings(BMA(
     yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "SMD", mods = ~ 0 + g,
-    prior_informed_field = "medicine", formula_parsing = "R", only_priors = TRUE
+    prior_informed_field = "medicine", formula_parsing = "R", set_contrast_factor_predictors = "treatment",
+    only_priors = TRUE
   ))[["priors"]][["mods"]][["g"]]
-  expect_true(BayesTools::is.prior.independent(informed[[2L]]))
+  expect_true(BayesTools::is.prior.treatment(informed[[2L]]))
   expect_identical(informed[[2L]][["distribution"]], "t")
-
-  # explicit independent priors and zero points are kept
   priors <- .fp_build("BMA", mods = ~ g + g:x, formula_parsing = "R",
                       prior_mods = list("g:x" = .fp_independent(0.5)),
                       prior_mods_null = list("g:x" = prior("point", list(0))))[["value"]][["priors"]][["mods"]]
-  expect_identical(priors[["g:x"]][[2L]][["parameters"]][["sd"]], 0.5)
   expect_true(all(vapply(priors[["g:x"]], BayesTools::is.prior.independent, logical(1))))
-  expect_true(BayesTools::is.prior.meandif(priors[["g"]][[2L]]))
 
   # the refusals name the term, its level-coded factors and the argument
   refusal <- function(constructor, ...) {
     tryCatch(.fp_build(constructor, formula_parsing = "R", ...), RoBMA_formula_parsing_prior = identity)
   }
-  treatment <- refusal("brma", mods = ~ g + g:x,
-                       prior_mods = list("g:x" = prior_factor("normal", list(0, 1), contrast = "treatment")))
-  expect_identical(class(treatment), c("RoBMA_formula_parsing_prior", "RoBMA_prior_error", "error", "condition"))
-  expect_identical(treatment[c("term", "predictors", "argument")],
-                   list(term = "g:x", predictors = "g", argument = "prior_mods"))
-  expect_identical(conditionMessage(treatment), paste0(
-    "With formula_parsing = \"R\", the term 'g:x' of 'mods' codes 'g' by level ",
-    "indicators (one coefficient per level), so the 'treatment' prior in ",
-    "'prior_mods' is unavailable for it. Give 'g:x' an independent prior in ",
-    "'prior_mods' (prior_factor(..., contrast = \"independent\")), or use ",
+  default <- refusal("BMA", mods = ~ 0 + g)
+  expect_identical(class(default), c("RoBMA_formula_parsing_prior", "RoBMA_prior_error", "error", "condition"))
+  expect_identical(default[c("term", "predictors", "argument")],
+                   list(term = "g", predictors = "g", argument = "prior_mods"))
+  expect_identical(conditionMessage(default), paste0(
+    "With formula_parsing = \"R\", the term 'g' of 'mods' codes 'g' by level ",
+    "indicators (one coefficient per level), so its default 'meandif' prior ",
+    "(set_contrast_factor_predictors = \"meandif\") is unavailable for it. Give 'g' ",
+    "a treatment prior of its own in 'prior_mods', which applies to each level ",
+    "coefficient (prior_factor(..., contrast = \"treatment\")), or an independent ",
+    "prior (contrast = \"independent\"), with a null of the same contrast if ",
+    "'prior_mods_null' gives it one, or use the treatment default of all factor ",
+    "terms (set_contrast_factor_predictors = \"treatment\"); or use ",
     "formula_parsing = \"declared\", which codes 'g' by the contrast."
   ))
-  meandif <- refusal("BMA", mods = ~ 0 + g, prior_mods = list(g = prior_factor("mnormal", list(0, 1), contrast = "meandif")))
-  expect_identical(meandif[c("term", "argument")], list(term = "g", argument = "prior_mods"))
-  expect_match(conditionMessage(meandif), "so the 'meandif' prior in 'prior_mods' is unavailable", fixed = TRUE)
+  # an independent prior would also code 'h' of 'g:h' by level indicators
+  cells <- refusal("BMA", mods = ~ g + g:h)
+  expect_identical(cells[c("term", "predictors")], list(term = "g:h", predictors = "g"))
+  expect_false(grepl("independent", conditionMessage(cells), fixed = TRUE))
+  explicit <- refusal("brma", mods = ~ g + g:x,
+                      prior_mods = list("g:x" = prior_factor("mnormal", list(0, 1), contrast = "meandif")))
+  expect_identical(conditionMessage(explicit), paste0(
+    "With formula_parsing = \"R\", the term 'g:x' of 'mods' codes 'g' by level ",
+    "indicators (one coefficient per level), so the 'meandif' prior in ",
+    "'prior_mods' is unavailable for it. Give 'g:x' a treatment prior in ",
+    "'prior_mods', which applies to each level coefficient ",
+    "(prior_factor(..., contrast = \"treatment\")), or an independent prior ",
+    "(contrast = \"independent\"); or use formula_parsing = \"declared\", which ",
+    "codes 'g' by the contrast."
+  ))
   orthonormal <- refusal("brma", mods = ~ g:h, prior_mods = list("g:h" = prior_factor("mnormal", list(0, 1), contrast = "orthonormal")))
   expect_identical(orthonormal[["predictors"]], c("g", "h"))
   expect_match(conditionMessage(orthonormal), "codes 'g' and 'h' by level indicators", fixed = TRUE)
-  global <- refusal("BMA", mods = ~ 0 + g, prior_mods = prior_factor("mnormal", list(0, 1), contrast = "meandif"))
+  ordered <- refusal("brma", mods = ~ 0 + g, prior_mods = list(g = prior_ordered(prior("gamma", list(2, 2)))))
+  expect_match(conditionMessage(ordered), "so the 'ordered' prior in 'prior_mods' is unavailable", fixed = TRUE)
+  global <- refusal("BMA", mods = ~ 0 + g, prior_mods = prior_factor("mnormal", list(0, 1), contrast = "orthonormal"))
   expect_match(conditionMessage(global), paste0(
-    "so the 'meandif' prior given in 'prior_mods' for all terms is unavailable ",
-    "for it. Give 'g' an independent prior of its own in 'prior_mods'"
+    "so the 'orthonormal' prior given in 'prior_mods' for all terms is unavailable ",
+    "for it. Give 'g' a treatment prior of its own in 'prior_mods'"
   ), fixed = TRUE)
-  # a null of another contrast than its independent alternative stops first
+  global <- refusal("BMA", mods = ~ 0 + g, prior_mods = prior("normal", list(0, 1)))
+  expect_match(conditionMessage(global), paste0(
+    "so the prior given in 'prior_mods' for all terms, which factor terms take with ",
+    "the 'meandif' contrast of 'set_contrast_factor_predictors', is unavailable for it."
+  ), fixed = TRUE)
+  # a null of another contrast than its alternative stops first
   expect_error(
     .fp_build("BMA", mods = ~ g + g:x, formula_parsing = "R", prior_mods = list("g:x" = .fp_independent()),
               prior_mods_null = list("g:x" = prior_factor("normal", list(0, 0.1), contrast = "treatment"))),
     class = "RoBMA_prior_contrast_conflict"
   )
   scale <- refusal("brma", mods = ~ x, scale = ~ g + g:x,
-                   prior_scale = list("g:x" = prior_factor("normal", list(0, 1), contrast = "treatment")))
+                   prior_scale = list("g:x" = prior_factor("mnormal", list(0, 1), contrast = "meandif")))
   expect_identical(scale[["argument"]], "prior_scale")
   expect_match(conditionMessage(scale), "the term 'g:x' of 'scale' codes 'g'", fixed = TRUE)
   component <- refusal("brma.mv", mods = ~ x, random = ~ 1 | id, scale = list(id = ~ g + g:x),
-                       prior_scale = list(id = list("g:x" = prior_factor("normal", list(0, 1), contrast = "treatment"))))
+                       prior_scale = list(id = list("g:x" = prior_factor("mnormal", list(0, 1), contrast = "meandif"))))
   expect_match(conditionMessage(component), paste0(
     "the term 'g:x' of the 'id' formula of 'scale' codes 'g' by level indicators ",
-    "(one coefficient per level), so the 'treatment' prior in the 'id' component ",
+    "(one coefficient per level), so the 'meandif' prior in the 'id' component ",
     "of 'prior_scale' is unavailable"
   ), fixed = TRUE)
-  dat <- .fp_data()
   yi <- tryCatch(brma(
     yi = yi ~ 0 + g, sei = sei, data = dat, measure = "GEN", prior_unit_information_sd = 1,
-    formula_parsing = "R", prior_mods = list(g = prior_factor("normal", list(0, 1), contrast = "treatment")),
+    formula_parsing = "R", prior_mods = list(g = prior_factor("mnormal", list(0, 1), contrast = "meandif")),
     only_priors = TRUE
   ), RoBMA_formula_parsing_prior = identity)
   expect_match(conditionMessage(yi), "the term 'g' of the 'yi' formula", fixed = TRUE)
-  # a mean-difference regularization group (BayesTools' refusal, restated)
-  regularized <- refusal("brma", mods = ~ 0 + g, set_contrast_factor_predictors = "meandif",
-                         prior_mods = prior_regularized("ridge", scale = prior("normal", list(0, 1), truncation = list(0, Inf))))
+  # a mean-difference regularization group (BayesTools' refusal, restated);
+  # with treatment contrasts the group applies to the level coefficients
+  ridge <- prior_regularized("ridge", scale = prior("normal", list(0, 1), truncation = list(0, Inf)))
+  regularized <- refusal("brma", mods = ~ 0 + g, set_contrast_factor_predictors = "meandif", prior_mods = ridge)
   expect_s3_class(regularized, "RoBMA_formula_parsing_prior")
   expect_identical(regularized[c("term", "predictors")], list(term = "g", predictors = "g"))
+  expect_match(conditionMessage(regularized), "so the prior of its regularization group in 'prior_mods' is unavailable", fixed = TRUE)
+  expect_identical(.fp_design(.fp_build("brma", mods = ~ 0 + g, formula_parsing = "R",
+                                        prior_mods = ridge)[["value"]])[["raw_column_names"]],
+                   c("(Intercept)", "ga", "gb", "gc"))
 
   # R's own overparameterized design is reported
   expect_warning(

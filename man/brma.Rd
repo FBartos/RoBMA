@@ -210,14 +210,19 @@ example, a model with two intercepts for a factor with two levels) and
 \code{~ g + g:x} has one slope of \code{x} per level of \code{g}; random-coefficient
 blocks, such as \code{us(1 + g:x | id)}, are coded the same way. As in R, the
 coding of a formula without an intercept depends on the order of its
-factors. The default priors of factor terms follow the coding: a term that
-R's coding codes by level indicators gets the default factor prior with the
-independent contrast (one prior per level coefficient), whatever
-\code{set_contrast_factor_predictors}. An explicit prior for such a term must
-use \code{prior_factor(..., contrast = "independent")} or be a point prior at
-zero; a treatment, mean-difference, orthonormal, or ordered prior describes
-coefficients the term does not have and is refused with an error of class
-\code{RoBMA_formula_parsing_prior} (also \code{RoBMA_prior_error}). Model averaging
+factors. The priors are those of the declared coding, default or explicit,
+and the design is that of \code{\link[stats:model.matrix]{stats::model.matrix()}} with the contrasts of the
+priors. Where R's coding codes a factor by level indicators, a treatment
+prior (the default of the constructors without model averaging) applies its
+distribution to each level coefficient, and an independent prior codes
+every factor of its term by level indicators. A mean-difference,
+orthonormal, or ordered prior (other than a point prior at zero) describes
+coefficients such a term does not have, so the default \code{"meandif"} contrast
+of the model-averaging constructors, and such an explicit prior, are
+refused with an error of class \code{RoBMA_formula_parsing_prior} (also
+\code{RoBMA_prior_error}) that names the term: give it an explicit treatment or
+independent prior (and its null the same contrast), or set
+\code{set_contrast_factor_predictors = "treatment"}. Model averaging
 removes a term by fixing its coefficients at zero in the design of the
 complete formula, which equals R's coding of the formula without the term
 only when the remaining terms keep their coding (removing \code{x} from

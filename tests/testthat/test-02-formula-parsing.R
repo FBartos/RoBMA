@@ -55,9 +55,33 @@ test_that("the two-intercept model ~ 0 + h reproduces the subgroup estimates of 
 })
 
 
+test_that("the level cells and slopes of ~ g + g:h + g:x are the coefficients of R's design, draw by draw", {
+
+  fit    <- load_fit("formula_parsing_cells")
+  data   <- load_info("formula_parsing_cells")[["data"]]
+  design <- .fitted_formula_design(fit, "mu")
+  # R's design with treatment contrasts: 'g' by level indicators in 'g:h'
+  # and 'g:x', 'h' by its contrast
+  expect_identical(design[["raw_column_names"]], colnames(stats::model.matrix(~ g + g:h + g:x, data)))
+  expect_identical(design[["raw_column_names"]],
+                   c("(Intercept)", "gb", "gc", "ga:hv", "gb:hv", "gc:hv", "ga:x", "gb:x", "gc:x"))
+
+  posterior    <- unclass(as.matrix(.get_posterior_samples(fit[["fit"]])))
+  coefficients <- posterior[, c("mu_intercept", sprintf("mu_g[%d]", 1:2), sprintf("mu_g__xXx__h[%d]", 1:3),
+                                sprintf("mu_g__xXx__x[%d]", 1:3))]
+  draws <- .fp_draws(predict(fit, type = "terms"))
+  expect_equal(unname(draws), unname(coefficients %*% t(as.matrix(design[["model_matrix"]]))))
+  # the reference cell (g = a, h = u) at the centre of the standardized 'x'
+  # has the intercept alone: no coefficient that R's design omits
+  reference <- .fp_draws(predict(fit, newdata = data.frame(g = "a", h = "u", x = mean(data[["x"]])), type = "terms"))
+  expect_lt(max(abs(reference[, 1L] - posterior[, "mu_intercept"])), 1e-12)
+})
+
+
 test_that("predictions with and without newdata use the fitted R-coded design", {
 
-  for (name in c("formula_parsing_two_intercepts", "formula_parsing_BMA", "formula_parsing_brma.mv")) {
+  for (name in c("formula_parsing_two_intercepts", "formula_parsing_cells", "formula_parsing_BMA",
+                 "formula_parsing_brma.mv")) {
     fit  <- load_fit(name)
     data <- load_info(name)[["data"]]
     expect_equal(
@@ -71,12 +95,12 @@ test_that("predictions with and without newdata use the fitted R-coded design", 
 
   bma    <- load_fit("formula_parsing_BMA")
   design <- .fitted_formula_design(bma, "mu")
-  expect_identical(design[["raw_column_names"]], c("(Intercept)", "g1", "g2", "ga:x", "gb:x", "gc:x"))
+  expect_identical(design[["raw_column_names"]], c("(Intercept)", "ga", "gb", "gc", "x", "gb:x", "gc:x"))
   priors <- bma[["priors"]][["mods"]]
-  expect_true(all(vapply(priors[["g"]], BayesTools::is.prior.meandif, logical(1))))
-  expect_true(all(vapply(priors[["g:x"]], BayesTools::is.prior.independent, logical(1))))
+  expect_true(all(vapply(priors[["g"]], BayesTools::is.prior.treatment, logical(1))))
+  expect_true(all(vapply(priors[["g:x"]], BayesTools::is.prior.treatment, logical(1))))
   coefficients <- as.data.frame(summary(bma))[["parameter"]]
-  expect_true(all(c("g[a]:x", "g[b]:x", "g[c]:x") %in% coefficients))
+  expect_true(all(c("g[a]", "g[b]", "g[c]") %in% coefficients))
 
   mv    <- load_fit("formula_parsing_brma.mv")
   block <- .fitted_formula_design(mv, "mu")[["random_effects"]][[1L]]

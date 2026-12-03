@@ -147,10 +147,12 @@ only where it hands a formula to a BayesTools compiler
 (`.formula_with_parsing()` through `.create_fit_formula_list()` and
 `.create_fit_scale_formula()`); fitted designs are rebuilt from their stored
 coding. User formulas with a `"coding"` attribute are refused. Under R coding,
-the terms whose factors BayesTools records as level-indicator coded (design
-`factor_codes` 2) get the default factor prior with the independent contrast,
-and explicit non-independent, non-zero factor priors on them are refused
-(`RoBMA_formula_parsing_prior`); RoBMA derives no codes of its own.
+RoBMA passes the priors of the declared coding unchanged (replacing a term's
+prior would change the coding of its other factors); on the terms whose
+factors BayesTools records as level-indicator coded (design `factor_codes` 2)
+it refuses mean-difference, orthonormal, and ordered priors that are not zero
+points, default or explicit (`RoBMA_formula_parsing_prior`); RoBMA derives no
+codes of its own.
 
 Keep random-coefficient structures (`id()`, `diag()`, `us()`/`un()`) separate
 from structure-owned index specifications (`cs()`/`hcs()`,
