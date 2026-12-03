@@ -447,12 +447,12 @@
   ### use BayesTools::JAGS_formula to obtain the assigned list of priors
   formula <- attr(data[[parameter]], "formula")
   jags_formula <- function(prior_list) {
-    BayesTools::JAGS_formula(
+    .formula_reference_zero_compile(data = data, BayesTools::JAGS_formula(
       parameter  = formula_parameter,
       data       = data[[parameter]],
       formula    = formula,
       prior_list = prior_list
-    )
+    ))
   }
   formula_result <- if (is.null(informed_factor_analog)) {
     jags_formula(prior_list)

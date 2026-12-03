@@ -644,14 +644,14 @@
 .compile_prior_random_formula_design   <- function(data, prior_location,
                                                    prior_random) {
 
-  BayesTools::JAGS_formula(
+  .formula_reference_zero_compile(data = data, BayesTools::JAGS_formula(
     formula       = .create_fit_formula_list(data = data, parameter = "location"),
     parameter     = "mu",
     data          = data[["location"]],
     prior_list    = prior_location,
     formula_scale = .data_standardize_continuous_predictors(data),
     prior_random  = prior_random
-  )[["formula_design"]]
+  ))[["formula_design"]]
 }
 
 .validate_prior_random_scale_sources   <- function(data, formula_design) {

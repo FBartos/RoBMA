@@ -606,6 +606,53 @@ NULL
 }
 
 
+# RoBMA codes the factors of its formulas by the contrasts of their priors
+# (BayesTools' declared coding). A formula argument (named 'name' in the
+# refusal) whose attribute "coding" asks for another coding is refused; the
+# attribute "declared" or none changes nothing. A random-effect formula
+# (random = TRUE) may also be a random_effects_formula() object, whose own
+# formula carries the attribute too.
+.check_and_list_data.formula_coding <- function(formula, name, random = FALSE) {
+
+  codings <- list(attr(formula, "coding", exact = TRUE))
+  if (inherits(formula, "BayesTools_random_effects")) {
+    codings <- c(codings, list(attr(formula[["formula"]], "coding", exact = TRUE)))
+  }
+  refused <- Filter(function(coding) !is.null(coding) && !identical(coding, "declared"), codings)
+  if (length(refused) == 0L) {
+    return(invisible(TRUE))
+  }
+
+  remedy <- if (random) {
+    paste0(
+      "For one random coefficient per level of a factor in a block, use ",
+      "prior_heterogeneity = prior_random(<block> = random_block(contrasts = ",
+      "c(<factor> = \"independent\")))."
+    )
+  } else {
+    prior_argument <- if (startsWith(name, "scale")) "prior_scale" else "prior_mods"
+    paste0(
+      "For one coefficient per level of a factor, give its term an independent ",
+      "prior in '", prior_argument, "' (prior_factor(..., contrast = ",
+      "\"independent\"))."
+    )
+  }
+  stop(structure(
+    list(
+      message = paste0(
+        "The '", name, "' formula has the attribute \"coding\" = ",
+        paste0(deparse(refused[[1L]]), collapse = ""), ", which RoBMA does not ",
+        "support: RoBMA codes factors by the contrasts of their priors ",
+        "(declared coding). Remove the attribute. ", remedy
+      ),
+      call     = NULL,
+      argument = name
+    ),
+    class = c("RoBMA_formula_coding", "RoBMA_data_error", "error", "condition")
+  ))
+}
+
+
 # Fixed and scale formulas are later compiled by BayesTools::JAGS_formula().
 # Validate its deliberately narrow replay grammar before model.frame() can
 # materialize an input design that the fitting backend cannot reproduce.
@@ -614,6 +661,7 @@ NULL
   if (!inherits(formula, "formula")) {
     stop("Internal error: 'formula' must be a formula.", call. = FALSE)
   }
+  .check_and_list_data.formula_coding(formula, name)
 
   validate_expression <- function(expression) {
 
@@ -1535,6 +1583,22 @@ NULL
       stop("'R' requires a non-NULL 'random' formula.", call. = FALSE)
     }
     return(list(formula = NULL, data = NULL, terms = list()))
+  }
+
+  # a formula, a random_effects_formula() object, or a list of formulas
+  .check_and_list_data.formula_coding(random, "random", random = TRUE)
+  if (is.list(random) && !inherits(random, "BayesTools_random_effects")) {
+    component_names <- names(random)
+    if (is.null(component_names)) {
+      component_names <- rep("", length(random))
+    }
+    for (i in seq_along(random)) {
+      .check_and_list_data.formula_coding(
+        random[[i]],
+        if (nzchar(component_names[[i]])) paste0("random$", component_names[[i]]) else paste0("random[[", i, "]]"),
+        random = TRUE
+      )
+    }
   }
 
   if (inherits(random, "BayesTools_random_effects")) {

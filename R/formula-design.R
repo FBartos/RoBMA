@@ -187,12 +187,13 @@
 
 
 # BayesTools::JAGS_formula() output of a formula parameter of an object
-# without a fitted JAGS object.
+# without a fitted JAGS object (the note of treatment-coded terms goes to the
+# collection of the object's construction, and is muffled afterwards).
 .object_bayestools_formula <- function(
     object, parameter, source,
     random_effects_compile = .object_formula_random_effects_compile(object, source)) {
 
-  output <- do.call(
+  output <- .formula_reference_zero_compile(data = object[["data"]], do.call(
     BayesTools::JAGS_formula,
     .object_bayestools_formula_args(
       object                 = object,
@@ -200,7 +201,7 @@
       source                 = source,
       random_effects_compile = random_effects_compile
     )
-  )
+  ))
 
   return(output)
 }
@@ -311,10 +312,10 @@
   )
   attr(draws, "prior_list") <- .create_fit_priors(object[["data"]], object[["priors"]])
   for (args in formula_args) {
-    draws <- do.call(
+    draws <- .formula_reference_zero_compile(data = object[["data"]], do.call(
       BayesTools::JAGS_formula_draws,
       c(list(draws = draws), args)
-    )
+    ))
   }
 
   return(structure(
