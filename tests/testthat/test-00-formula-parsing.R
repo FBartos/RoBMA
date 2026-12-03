@@ -489,7 +489,7 @@ test_that("prior assignment codes a logical predictor with the standardization o
   "~0 + x + g",       # induced intercept reported
   "~0 + g:h + x",     # induced intercept reported
   "~0 + flag + g",    # induced intercept reported
-  "~0 + g * x",       # original_scale_not_identified
+  "~0 + g * x",       # converted since BayesTools 0.5.0.9020
   "~0 + g + h + h:x", # original_scale_not_identified
   "~g:h + g:x",       # original_scale_not_identified
   "~0 + g + h:x",     # original_scale_not_identified
@@ -710,8 +710,9 @@ test_that("a model whose original-scale coefficients are unavailable is summariz
   not_identified <- .fp_fallback_note("the original-scale coefficients of 'mods' are not identified")
   falls_back(expect_warning(replay("brma", mods = ~ g:h + g:x, parsing = "R"), "overspecified by R's coding", fixed = TRUE),
              not_identified, "original_scale_not_identified", info = "R ~ g:h + g:x")
-  falls_back(replay("brma", mods = ~ 0 + g * x, parsing = "R"), not_identified, "original_scale_not_identified",
-             info = "R ~ 0 + g * x")
+  # BayesTools 0.5.0.9020 solves the centering shifts of a formula without an
+  # intercept in its own columns, so `~ 0 + g * x` has its original-scale summary
+  expect_null(attr(summary(replay("brma", mods = ~ 0 + g * x, parsing = "R"))[["estimates_mods"]], "warnings"))
 
   # a random-effect block: summary() reports the rows BayesTools cannot map as
   # NA (unchanged), the heterogeneity summary falls back
@@ -1115,11 +1116,12 @@ test_that("fitted models whose original-scale coefficients are unavailable keep 
   }
   expect_length(warned(as_draws(mixed))[["warnings"]], 0L)
 
-  # R's coding: the constructor returns the fit
-  identified <- do.call(brma, c(list(
+  # R's coding: the constructor returns the fit (R's design of `~ g:h + g:x`
+  # is over-parameterized, so its original-scale coefficients are not unique)
+  identified <- suppressWarnings(do.call(brma, c(list(
     yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN", prior_unit_information_sd = 1,
-    mods = ~ 0 + g * x, formula_parsing = "R"
-  ), settings))
+    mods = ~ g:h + g:x, formula_parsing = "R"
+  ), settings)))
   expect_identical(attr(identified[["summary"]], "original_scale_unavailable")[["reason"]],
                    "original_scale_not_identified")
   expect_output(print(identified), "the original-scale coefficients of 'mods' are not identified", fixed = TRUE)

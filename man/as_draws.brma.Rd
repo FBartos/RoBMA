@@ -129,7 +129,7 @@ and \code{tau_mult(j)}. For level-specific SDs (e.g. HAR time points, HCS
 outcomes or independent factor levels in a US or DIAG block), the default
 export contains the variance multipliers. The auxiliary export also
 includes their SD multipliers and positive-variance shares.
-A \code{\link[BayesTools:JAGS_with_draws]{BayesTools::JAGS_with_draws()}} replay can omit optional monitors of a
+A \code{\link[BayesTools:JAGS_draw_geometry]{BayesTools::JAGS_with_draws()}} replay can omit optional monitors of a
 declared strictly positive SD source. Its shares remain available and any
 supplied source draws must satisfy the positivity declaration.
 A \code{rho(...)} column can contain \code{NA} draws: an original-scale correlation
