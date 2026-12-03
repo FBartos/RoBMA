@@ -293,14 +293,15 @@ test_that("BMA.mv allocation densities preserve gate-defined atoms", {
     "ggplot"
   )
 
-  # Point hypotheses at the gate atoms are refused; interior values use the
-  # continuous part of the exact prior density.
+  # Model-averaged point hypotheses at the gate atoms are refused; interior
+  # values use the continuous part of the exact prior density.
   for (parameter in c("tau_total", "tau2_prop(study)")) {
     expect_error(
       hypothesis(
         fit_bma_mv,
         paste0("`", parameter, "` = 0"),
-        density_method = "KDE"
+        density_method = "KDE",
+        conditional    = FALSE
       ),
       "because its prior has a point mass at 0.",
       fixed = TRUE,
@@ -683,7 +684,7 @@ test_that("BMA.mv random plots and hypotheses respect component gates", {
     hypothesis(
       fit_bma_mv,
       "study: tau < 0.1",
-      conditional    = TRUE,
+      conditional    = FALSE,
       density_method = "KDE"
     ),
     "BayesTools_hypothesis_BF"
@@ -692,9 +693,20 @@ test_that("BMA.mv random plots and hypotheses respect component gates", {
     hypothesis(
       fit_bma_mv,
       "study: tau != 0 vs study: tau = 0",
-      density_method = "KDE"
+      density_method = "KDE",
+      conditional    = FALSE
     ),
     "Component Inclusion table",
+    fixed = TRUE
+  )
+  # Within the inclusion event, zero is a boundary of the allocated SD.
+  expect_error(
+    hypothesis(
+      fit_bma_mv,
+      "study: tau != 0 vs study: tau = 0",
+      density_method = "KDE"
+    ),
+    "zero is a nonregular product boundary",
     fixed = TRUE
   )
 })

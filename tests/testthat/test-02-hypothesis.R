@@ -639,20 +639,29 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
   # The levels of the model-averaged mean-difference factor have a point
   # mass at 0 (the null component) and, away from 0, the exact ordinate of
   # the mixture of their factor priors, so they have point tests with every
-  # method; their unconditional contrasts have an atom at 0.
+  # method; their contrasts are tested within the models that include the
+  # term (the default), where they have no atom at 0.
   factor_rows <- quantities[["term"]] == "Preregistered"
   expect_equal(
     unique(quantities[["point_test_methods"]]),
     "KDE, qCMDE, IWMDE"
   )
   expect_true(all(quantities[["point_test"]][factor_rows]))
-  expect_false(any(quantities[["contrast_test"]][factor_rows]))
+  expect_true(all(quantities[["contrast_test"]][factor_rows]))
   expect_true(all(quantities[["direction_test"]][factor_rows]))
-  expect_true(all(grepl(
+  expect_false(any(nzchar(quantities[["reason"]][factor_rows])))
+  # The model-averaged contrast is refused with its remedy.
+  expect_error(
+    suppressWarnings(hypothesis(
+      fit,
+      "mu_Preregistered[Pre-Registered] = mu_Preregistered[Not Pre-Registered]",
+      density_method = "KDE",
+      n_samples      = 1000,
+      conditional    = FALSE
+    )),
     "test the combination within the models that include the term with conditional = TRUE",
-    quantities[["reason"]][factor_rows],
     fixed = TRUE
-  )))
+  )
   expect_false(any(grepl("\\bnormal\\b", quantities[["point_test_methods"]])))
   expect_true(any(
     quantities[["alias"]] == "Preregistered" &
@@ -673,13 +682,22 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
         fit,
         paste0(parameter, "[Pre-Registered] = 0"),
         density_method = "KDE",
-        n_samples      = 1000
+        n_samples      = 1000,
+        conditional    = FALSE
       )),
       "inclusion Bayes factor",
       fixed = TRUE,
       class = "BayesTools_point_mass_at_null",
       info  = parameter
     )
+    # Within the models that include the term, the point is tested.
+    included <- suppressWarnings(hypothesis(
+      fit,
+      paste0(parameter, "[Pre-Registered] = 0"),
+      density_method = "KDE",
+      n_samples      = 1000
+    ))
+    expect_true(is.finite(attr(included, "raw_BF")), info = parameter)
   }
   # Away from 0, the level's prior ordinate is that of the mixture of its
   # factor priors: the level [Pre-Registered] is the mean-difference
@@ -711,7 +729,8 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
       statement,
       density_method = "KDE",
       n_samples      = 1000,
-      include_densities = TRUE
+      include_densities = TRUE,
+      conditional    = FALSE
     ))
     expect_equal(as.numeric(kde[["prior_density"]]), reference[["prior"]], tolerance = 1e-10,
                  info = statement)
@@ -727,7 +746,8 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
       component      = case[["component"]],
       density_method = "KDE",
       n_samples      = 1000,
-      include_densities = TRUE
+      include_densities = TRUE,
+      conditional    = FALSE
     ))
     expect_identical(attr(aliased, "raw_BF"), attr(kde, "raw_BF"), info = statement)
     expect_identical(aliased[["prior_density"]], kde[["prior_density"]], info = statement)
@@ -737,11 +757,34 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
       statement,
       density_method  = "qCMDE",
       density_control = list(n_points = 20, samples = 50),
-      include_densities = TRUE
+      include_densities = TRUE,
+      conditional     = FALSE
     ))
     expect_equal(as.numeric(qcmde[["prior_density"]]), reference[["prior"]], tolerance = 1e-10,
                  info = statement)
     expect_true(is.finite(attr(qcmde, "raw_BF")), info = statement)
+    # Within the models that include the term (the default), the prior
+    # ordinate is the alternative component's own and the KDE posterior
+    # ordinate the kernel sum of the included draws.
+    included_kde <- suppressWarnings(hypothesis(
+      fit,
+      statement,
+      density_method = "KDE",
+      n_samples      = 1000,
+      include_densities = TRUE
+    ))
+    expect_equal(as.numeric(included_kde[["prior_density"]]), 2 * reference[["prior"]],
+                 tolerance = 1e-10, info = statement)
+    included_qcmde <- suppressWarnings(hypothesis(
+      fit,
+      statement,
+      density_method  = "qCMDE",
+      density_control = list(n_points = 20, samples = 50),
+      include_densities = TRUE
+    ))
+    expect_equal(as.numeric(included_qcmde[["prior_density"]]), 2 * reference[["prior"]],
+                 tolerance = 1e-10, info = statement)
+    expect_true(is.finite(attr(included_qcmde, "raw_BF")), info = statement)
   }
   # Within the models that include the term, the level contrast is defined.
   contrast <- suppressWarnings(hypothesis(
@@ -1927,7 +1970,7 @@ test_that("marginal means hypotheses select averaged or conditioned marginals", 
   )
 
   expect_equal(
-    hypothesis(object, "alloc[alternate] > 0"),
+    hypothesis(object, "alloc[alternate] > 0", conditional = FALSE),
     "ok"
   )
   expect_equal(
@@ -1942,7 +1985,9 @@ test_that("marginal means hypotheses select averaged or conditioned marginals", 
     "Unused argument.*'type'"
   )
 
-  expected_types <- c("averaged", "conditional", "averaged")
+  # The model-averaged statement reads the averaged marginal means; the
+  # default reads the conditional ones for regions and points alike.
+  expected_types <- c("averaged", "conditional", "conditional")
   for (i in seq_along(captured)) {
     call <- captured[[i]]
     expect_identical(

@@ -1419,19 +1419,22 @@ test_that("level contrasts of model-averaged factors condition on the included t
   fit <- .plan_fits()[["model_averaged"]]
   # The levels share the null component of the averaged prior, so their
   # contrast has an atom at 0 unless the models without the term are left
-  # out.
+  # out, which is the default.
   refusal <- tryCatch(
-    suppressWarnings(hypothesis(fit, "g1[10] = g1[5]", density_method = "KDE")),
+    suppressWarnings(hypothesis(fit, "g1[10] = g1[5]", density_method = "KDE",
+                                conditional = FALSE)),
     error = function(error) error
   )
   expect_s3_class(refusal, "BayesTools_linear_target_unavailable")
   expect_match(conditionMessage(refusal), "conditional = TRUE", fixed = TRUE)
   conditional <- suppressWarnings(hypothesis(
-    fit, "g1[10] = g1[5]", density_method = "KDE", conditional = TRUE
+    fit, "g1[10] = g1[5]", density_method = "KDE"
   ))
   expect_true(is.finite(attr(conditional, "raw_BF")))
-  # A single level off its atom keeps the continuous ordinate.
-  level <- suppressWarnings(hypothesis(fit, "g1[10] = 0.1", density_method = "KDE"))
+  # A single level off its atom keeps the continuous ordinate in the
+  # model-averaged statement.
+  level <- suppressWarnings(hypothesis(fit, "g1[10] = 0.1", density_method = "KDE",
+                                       conditional = FALSE))
   expect_true(is.finite(attr(level, "raw_BF")))
 })
 
@@ -1462,7 +1465,8 @@ test_that("levels of model-averaged mean-difference factors have exact point tes
     rows <- quantities[quantities[["term"]] %in% "g1", , drop = FALSE]
     expect_true(all(rows[["point_test"]]), info = name)
     expect_identical(unique(rows[["point_test_methods"]]), "KDE, qCMDE, IWMDE", info = name)
-    expect_false(any(rows[["contrast_test"]]), info = name)
+    # Contrasts of the levels are tested within the included term.
+    expect_true(all(rows[["contrast_test"]]), info = name)
     for (i in seq_len(nrow(cases))) {
       statement <- paste0("g1[", cases[["level"]][[i]], "] = ", cases[["value"]][[i]])
       info      <- paste(name, statement)
@@ -1474,7 +1478,7 @@ test_that("levels of model-averaged mean-difference factors have exact point tes
         cases[["value"]][[i]], included, stats::bw.nrd0(included)
       ))
       kde <- suppressWarnings(hypothesis(fit, statement, density_method = "KDE",
-                                         include_densities = TRUE))
+                                         include_densities = TRUE, conditional = FALSE))
       expect_equal(as.numeric(kde[["prior_density"]]), prior_ordinate, tolerance = 1e-10, info = info)
       expect_equal(as.numeric(kde[["posterior_density"]]), posterior_ordinate, tolerance = 1e-10,
                    info = info)
@@ -1484,9 +1488,18 @@ test_that("levels of model-averaged mean-difference factors have exact point tes
     # qCMDE uses the same exact prior ordinate for the single-coordinate level.
     qcmde <- suppressWarnings(hypothesis(
       fit, "g1[5] = -0.2", density_method = "qCMDE", include_densities = TRUE, seed = 1,
-      density_control = list(n_points = 20, samples = 50)
+      density_control = list(n_points = 20, samples = 50), conditional = FALSE
     ))
     expect_equal(as.numeric(qcmde[["prior_density"]]), 0.5 * stats::dnorm(-0.2, 0, sd),
+                 tolerance = 1e-10, info = name)
+    expect_true(is.finite(attr(qcmde, "raw_BF")), info = name)
+    # Within the included term (the default) the prior ordinate is the
+    # alternative component's own.
+    qcmde <- suppressWarnings(hypothesis(
+      fit, "g1[5] = -0.2", density_method = "qCMDE", include_densities = TRUE, seed = 1,
+      density_control = list(n_points = 20, samples = 50)
+    ))
+    expect_equal(as.numeric(qcmde[["prior_density"]]), stats::dnorm(-0.2, 0, sd),
                  tolerance = 1e-10, info = name)
     expect_true(is.finite(attr(qcmde, "raw_BF")), info = name)
   }
