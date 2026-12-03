@@ -5,12 +5,13 @@
 - The terms of a factor must use one contrast unless their prior is independent (a treatment `g:x` next to a mean-difference `g` stops)
 - `BMA.mv()` and `RoBMA.mv()` refuse `us()` blocks that correlate several mean-difference or orthonormal factor terms, such as `us(1 + g + g:x | study)`; use `diag()` or `prior_random(study = random_block(contrasts = c(g = "treatment")))` (or `"independent"`)
 - A `multiply_by` attribute on a heterogeneity or random-effect prior is refused instead of ignored
+- `formula_parsing` follows `set_contrast_factor_predictors` in the model functions, so the arguments after it (from `prior_unit_information_sd`) must be named
 
 ### Features
 - Model-averaging constructors accept interactions whose lower-order term is omitted, with mean-difference and orthonormal priors
 - `random_variance_allocation()` gains `gate_action`; RoBMA supports only the default `"remove"` and refuses `"redistribute"`
 - Point hypotheses and exact prior densities of random-effect SDs, variances and totals in variance allocations nested two levels deep, such as the intercept and slope SDs of a block that shares the variance with other random components
-- `formula_parsing = "R"` codes all formulas of a call as `stats::model.matrix()` does, such as one coefficient per level in `~ 0 + g` and one slope per level in `~ g + g:x`
+- `formula_parsing = "R"` codes all formulas of a call as `stats::model.matrix()` does with the contrasts of their priors, such as one coefficient per level in `~ 0 + g` and one slope per level in `~ g + g:x`
 
 ### Changes
 - faster `zplot()` for multivariate and multilevel selection models

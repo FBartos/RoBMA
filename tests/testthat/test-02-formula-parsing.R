@@ -152,6 +152,30 @@ test_that("predictions with and without newdata use the fitted R-coded design", 
 })
 
 
+test_that("model averaging keeps the complete R-coded basis and fixes a removed term at zero", {
+
+  # ~ 0 + g * x with treatment contrasts: in the models without 'x', the slope
+  # of the reference level 'a' is zero and the other levels keep their
+  # contrast slopes 'gb:x', 'gc:x'; R's coding of ~ 0 + g + g:x would instead
+  # give every level a free slope
+  bma       <- load_fit("formula_parsing_BMA")
+  posterior <- unclass(as.matrix(.get_posterior_samples(bma[["fit"]])))
+  # the indicators are 1 for the null and 2 for the alternative component
+  without_x <- posterior[, "mu_x_indicator"] == 1 & posterior[, "mu_g__xXx__x_indicator"] == 2
+  expect_gt(sum(without_x), 100L)
+
+  draws <- .fp_draws(predict(bma, newdata = data.frame(g = c("a", "a", "b", "b"), x = c(0, 1, 0, 1)),
+                             type = "terms"))
+  slope_a <- draws[, 2L] - draws[, 1L]
+  slope_b <- draws[, 4L] - draws[, 3L]
+  expect_identical(max(abs(slope_a[without_x])), 0)
+  expect_equal(slope_b[without_x], unname(posterior[without_x, "mu_g__xXx__x[1]"]))
+  expect_true(all(slope_b[without_x] != 0))
+  # in the other models the slope of 'a' is the coefficient of 'x'
+  expect_equal(slope_a[!without_x], unname(posterior[!without_x, "mu_x"]))
+})
+
+
 test_that("update() keeps formula_parsing and the fitted design, for labels and extensions", {
 
   fit  <- load_fit("formula_parsing_two_intercepts")

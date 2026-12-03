@@ -167,11 +167,23 @@
 #' refused with an error of class `RoBMA_formula_parsing_prior` (also
 #' `RoBMA_prior_error`) that names the term: give it an explicit treatment or
 #' independent prior (and its null the same contrast), or set
-#' `set_contrast_factor_predictors = "treatment"`. Model averaging
-#' removes a term by fixing its coefficients at zero in the design of the
-#' complete formula, which equals R's coding of the formula without the term
-#' only when the remaining terms keep their coding (removing `x` from
-#' `~ g * x` keeps the contrast coding of `g:x`). The note of class
+#' `set_contrast_factor_predictors = "treatment"`. The design differs from
+#' [stats::model.matrix()] where BayesTools documents it (see the Details of
+#' [BayesTools::JAGS_formula()]): a scale formula keeps its intercept, so
+#' `scale = ~ 0 + g` is fitted as `~ g` (with a warning), not with one
+#' log-scale coefficient per level; a logical predictor of a
+#' random-coefficient block keeps its single `TRUE` column
+#' (`diag(0 + flag + g | id)` has the columns `flagTRUE`, `gb`, and `gc`,
+#' where [stats::model.matrix()] also gives `flagFALSE`); and a logical
+#' predictor that R codes by one indicator per level in a fixed formula
+#' (`~ 0 + flag`) is refused unless `standardize_continuous_predictors`
+#' makes it numeric. Model averaging keeps the design of the complete
+#' formula and fixes the coefficients of a removed term at zero, which is
+#' not R's coding of the formula without that term: with treatment
+#' contrasts, the models of `~ g * x` without `x` keep the slopes `gb:x` and
+#' `gc:x` relative to the reference level `a` and fix the slope of `a` at
+#' zero, whereas R codes `~ g + g:x` with a free slope for every level of
+#' `g`. The note of class
 #' `RoBMA_formula_reference_zero` belongs to the declared coding and is not
 #' signalled with `"R"`. A `yi`, `mods`, `scale`, or `random` formula with
 #' the attribute `"coding"` is refused with an error of class

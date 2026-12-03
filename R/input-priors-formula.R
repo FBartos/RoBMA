@@ -570,12 +570,19 @@
     formula_parameter, prior_intercept, parameter, data, set_default_spike, mixture,
     component) {
 
-  coding <- .formula_parsing_indicator_terms(
-    formula         = formula,
-    parameter       = formula_parameter,
-    data_frame      = data[[parameter]],
-    formula_scale   = .data_standardize_continuous_predictors(data),
-    prior_intercept = prior_intercept
+  coding <- .formula_parsing_prior_compile(
+    parameter         = parameter,
+    data              = data,
+    set_default_spike = set_default_spike,
+    mixture           = mixture,
+    component         = component,
+    .formula_parsing_indicator_terms(
+      formula         = formula,
+      parameter       = formula_parameter,
+      data_frame      = data[[parameter]],
+      formula_scale   = .data_standardize_continuous_predictors(data),
+      prior_intercept = prior_intercept
+    )
   )
   indicator <- coding[["indicator"]]
   if (length(indicator) == 0L) {
@@ -672,6 +679,78 @@
 }
 
 
+# The terms of the fixed and scale formulas of a model specified with the
+# declared coding whose assigned priors formula_parsing = "R" would refuse
+# (.check_prior_list.formula_parsing_R()): R codes a factor of the term by
+# level indicators and its prior (default or explicit) is a mean-difference,
+# orthonormal or ordered prior. A data frame with the term and where its prior
+# is given (for messages); NULL when R's coding of a formula is unavailable
+# for another reason (BayesTools refuses the formula).
+.formula_parsing_unavailable_priors <- function(data, priors) {
+
+  specs <- list()
+  if (.is_data_mods(data)) {
+    specs[[length(specs) + 1L]] <- list(
+      formula   = attr(data[["mods"]], "formula"),
+      data      = data[["mods"]],
+      parameter = "mu",
+      priors    = priors[["mods"]],
+      where     = .prior_term_location("prior_mods")
+    )
+  }
+  if (.is_data_scale(data)) {
+    components <- inherits(data[["scale"]], "RoBMA_scale_components")
+    for (scale_spec in .data_scale_component_specs(data)) {
+      specs[[length(specs) + 1L]] <- list(
+        # the scale model keeps its intercept (.create_fit_scale_formula())
+        formula   = BayesTools::formula_add_intercept(scale_spec[["formula"]]),
+        data      = scale_spec[["data"]],
+        parameter = scale_spec[["parameter"]],
+        priors    = .create_fit_scale_formula_prior_list(priors, scale_spec[["parameter"]]),
+        where     = .prior_term_location(
+          "prior_scale", if (components) .scale_component_label(scale_spec)
+        )
+      )
+    }
+  }
+
+  key <- function(labels) vapply(strsplit(labels, ":", fixed = TRUE), function(parts) {
+    paste(sort(parts), collapse = ":")
+  }, character(1))
+  unavailable <- lapply(specs, function(spec) {
+    formula <- spec[["formula"]]
+    attr(formula, "coding") <- "R"
+    coding <- tryCatch(
+      .formula_parsing_indicator_terms(
+        formula         = formula,
+        parameter       = spec[["parameter"]],
+        data_frame      = spec[["data"]],
+        formula_scale   = .data_standardize_continuous_predictors(data),
+        prior_intercept = BayesTools::prior("spike", parameters = list(0))
+      ),
+      error = function(condition) NULL
+    )
+    if (is.null(coding)) {
+      return(NULL)
+    }
+    terms <- names(coding[["indicator"]])
+    prior <- spec[["priors"]][match(key(terms), key(names(spec[["priors"]])))]
+    refused <- !vapply(prior, function(prior) {
+      is.null(prior) || .formula_parsing_prior_available(prior)
+    }, logical(1))
+    data.frame(term = terms[refused], where = rep(spec[["where"]], sum(refused)), stringsAsFactors = FALSE)
+  })
+  if (any(vapply(unavailable, is.null, logical(1)))) {
+    return(NULL)
+  }
+
+  do.call(rbind, c(
+    list(data.frame(term = character(), where = character(), stringsAsFactors = FALSE)),
+    unavailable
+  ))
+}
+
+
 # The component priors of a prior (of a mixture, or a spike-and-slab prior).
 .formula_parsing_prior_components <- function(prior) {
 
@@ -727,14 +806,22 @@
 
 
 # Evaluates 'expr', a BayesTools compilation of a formula in prior assignment,
-# restating BayesTools' refusal of a contrast prior on a term that R's coding
-# codes by level indicators (reason "indicator_coded_factor_prior", e.g. a
-# mean-difference regularization group on '~ 0 + g') with RoBMA's arguments.
+# restating with RoBMA's arguments BayesTools' refusals under R's coding
+# whose remedies name the formula attribute "coding", which RoBMA refuses:
+# a contrast prior on a term that R's coding codes by level indicators
+# (reason "indicator_coded_factor_prior", e.g. a mean-difference
+# regularization group on '~ 0 + g'), and a logical predictor that R's coding
+# codes by one indicator per level (reason "logical_indicator_coding",
+# .stop_formula_parsing_logical()).
 .formula_parsing_prior_compile <- function(parameter, data, set_default_spike, mixture, component, expr) {
 
   withCallingHandlers(
     expr,
     BayesTools_formula_transform_unavailable = function(condition) {
+      if (identical(condition[["reason"]], "logical_indicator_coding") &&
+          identical(.data_formula_parsing(data), "R")) {
+        .stop_formula_parsing_logical(condition, parameter = parameter, data = data, component = component)
+      }
       if (identical(condition[["reason"]], "indicator_coded_factor_prior") &&
           identical(.data_formula_parsing(data), "R")) {
         .stop_formula_parsing_prior(
@@ -771,13 +858,7 @@
   argument    <- paste0("prior_", parameter, if (null) "_null")
   counterpart <- paste0("prior_", parameter, if (!null) "_null")
   where       <- .prior_term_location(argument, component)
-  formula     <- if (identical(parameter, "mods")) {
-    if (is.null(attr(data[["mods"]], "formula_yi", exact = TRUE))) "'mods'" else "the 'yi' formula"
-  } else if (!is.null(component)) {
-    paste0("the '", component, "' formula of 'scale'")
-  } else {
-    "'scale'"
-  }
+  formula     <- .formula_parsing_formula_label(parameter, data, component)
   quoted   <- function(names) paste0("'", names, "'", collapse = " and ")
   contrast <- if (is.na(contrast)) "" else paste0("'", contrast, "' ")
   prior    <- switch(source,
@@ -824,6 +905,44 @@
     ),
     class = c("RoBMA_formula_parsing_prior", "RoBMA_prior_error", "error", "condition")
   ))
+}
+
+
+# The formula of a prior list, for messages: 'mods', the 'yi' formula,
+# 'scale', or a component formula of a named list of scale formulas.
+.formula_parsing_formula_label <- function(parameter, data, component) {
+
+  if (identical(parameter, "mods")) {
+    if (is.null(attr(data[["mods"]], "formula_yi", exact = TRUE))) "'mods'" else "the 'yi' formula"
+  } else if (!is.null(component)) {
+    paste0("the '", component, "' formula of 'scale'")
+  } else {
+    "'scale'"
+  }
+}
+
+
+# BayesTools' refusal of a logical predictor that R's coding codes by one
+# indicator per level (reason "logical_indicator_coding": '~ 0 + flag', or
+# 'flag:x' without 'x'), restated with RoBMA's arguments. The condition keeps
+# BayesTools' classes and fields after RoBMA's class.
+.stop_formula_parsing_logical <- function(condition, parameter, data, component) {
+
+  quoted <- function(names) paste0("'", names, "'", collapse = " and ")
+  condition[["message"]] <- paste0(
+    "With formula_parsing = \"R\", R's coding codes the logical predictor",
+    if (length(condition[["predictors"]]) > 1L) "s", " ", quoted(condition[["predictors"]]),
+    " of ", .formula_parsing_formula_label(parameter, data, component),
+    " by one indicator per level (FALSE and TRUE) in ", quoted(condition[["terms"]]),
+    ", whose lower-order term or intercept the formula omits, which is unavailable. ",
+    "Add the omitted term or the intercept, standardize the predictor ",
+    "(standardize_continuous_predictors = TRUE), convert it to a factor with a factor prior ",
+    "or to numeric 0/1 in the data, or use formula_parsing = \"declared\"."
+  )
+  condition[["call"]] <- NULL
+  class(condition)    <- c("RoBMA_formula_parsing_logical", class(condition))
+
+  stop(condition)
 }
 
 .assign_prior_list.scale <- function(

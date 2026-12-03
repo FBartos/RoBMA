@@ -213,6 +213,48 @@ test_that("each constructor gives one note for a fixed-effect term and its remed
 })
 
 
+test_that("the formula_parsing remedy names the priors that R's coding would also refuse, or is withheld", {
+
+  dat       <- .refzero_data()
+  dat[["z"]] <- c(1, 2, 3, 1, 2, 3, 2, 1, 3)
+  treatment <- prior_factor("normal", list(0, 1), contrast = "treatment")
+  build     <- function(...) {
+    .refzero_catch(BMA(
+      yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN", prior_unit_information_sd = 1,
+      mods = ~ g + h + g:x + h:z, only_priors = TRUE, ...
+    ))
+  }
+  # 'g:x' is the case of the note; R's coding also codes 'h' by level
+  # indicators in 'h:z', whose mean-difference default it refuses
+  note <- build(prior_mods = list(g = treatment, "g:x" = treatment))
+  expect_length(note[["notes"]], 1L)
+  expect_match(conditionMessage(note[["notes"]][[1L]]), paste0(
+    "Alternatively, formula_parsing = \"R\" codes these terms by level indicators, ",
+    "as stats::model.matrix() does; it applies R's coding to every formula of the call, ",
+    "which then also needs a treatment or independent prior in place of the ",
+    "mean-difference, orthonormal or ordered prior of each further term that it codes ",
+    "by level indicators: 'h:z' in 'prior_mods'.\n"
+  ), fixed = TRUE)
+  expect_error(build(prior_mods = list(g = treatment, "g:x" = treatment), formula_parsing = "R"),
+               class = "RoBMA_formula_parsing_prior")
+  parsed <- build(prior_mods = list(g = treatment, "g:x" = treatment, "h:z" = treatment), formula_parsing = "R")
+  expect_length(parsed[["notes"]], 0L)
+  expect_identical(.refzero_columns(parsed[["value"]])[["fixed"]], c(
+    "(Intercept)", "gb", "gc", "h1", "h2", "ga:x", "gb:x", "gc:x", "hu:z", "hv:z", "hw:z"
+  ))
+
+  # R's coding of '~ 0 + flag + g' codes the unstandardized logical 'flag' by
+  # one indicator per level, which is unavailable: no formula_parsing remedy
+  dat[["flag"]] <- rep(c(TRUE, FALSE), length.out = nrow(dat))
+  withheld <- .refzero_catch(brma(
+    yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN", prior_unit_information_sd = 1,
+    mods = ~ 0 + flag + g, standardize_continuous_predictors = FALSE, only_priors = TRUE
+  ))
+  expect_length(withheld[["notes"]], 1L)
+  expect_false(grepl("formula_parsing", conditionMessage(withheld[["notes"]][[1L]]), fixed = TRUE))
+})
+
+
 test_that("each constructor gives one note for a scale formula, also next to a moderator case", {
 
   for (constructor in names(.refzero_families)) {

@@ -441,8 +441,19 @@ test_that("prior assignment codes a logical predictor with the standardization o
   object <- build(TRUE)
   expect_identical(.fp_design(object)[["raw_column_names"]], c("(Intercept)", "flag", "ga", "gb", "gc"))
   expect_identical(names(object[["priors"]][["mods"]]), c("intercept", "flag", "g"))
-  # unstandardized, R codes 'flag' by one indicator per level (FALSE and TRUE)
-  expect_error(build(FALSE), class = "BayesTools_formula_transform_unavailable")
+  # unstandardized, R codes 'flag' by one indicator per level (FALSE and TRUE):
+  # BayesTools' refusal, restated with RoBMA's arguments
+  refusal <- tryCatch(build(FALSE), RoBMA_formula_parsing_logical = identity)
+  expect_s3_class(refusal, "BayesTools_formula_transform_unavailable")
+  expect_identical(refusal[["reason"]], "logical_indicator_coding")
+  expect_identical(conditionMessage(refusal), paste0(
+    "With formula_parsing = \"R\", R's coding codes the logical predictor 'flag' of 'mods' ",
+    "by one indicator per level (FALSE and TRUE) in 'flag', whose lower-order term or ",
+    "intercept the formula omits, which is unavailable. Add the omitted term or the ",
+    "intercept, standardize the predictor (standardize_continuous_predictors = TRUE), ",
+    "convert it to a factor with a factor prior or to numeric 0/1 in the data, or use ",
+    "formula_parsing = \"declared\"."
+  ))
 })
 
 
