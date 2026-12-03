@@ -1044,7 +1044,11 @@ test_that("fit catalog is internally consistent", {
     "bias_branch_known_v_ensemble",
     "plot_prior_random_allocated",
     "plot_prior_random_scale",
-    "plot_prior_random_slope"
+    "plot_prior_random_slope",
+    "formula_parsing_two_intercepts",
+    "formula_parsing_two_intercepts_matching",
+    "formula_parsing_BMA",
+    "formula_parsing_brma.mv"
   )
   expect_equal(catalog[["name"]][!catalog[["has_loo"]]], no_loo_fits,
                info = "selected brma.mv cache fixtures omit pre-computed LOO")
@@ -1104,6 +1108,8 @@ test_that("fit catalog is internally consistent", {
     "lane_glmm_truncated_beta",
     "lane_glmm_truncated_lograte",
     "bias_branch_bPET_mods",
+    "formula_parsing_two_intercepts",
+    "formula_parsing_two_intercepts_matching",
     "weighted_gaussian_cluster_loo"
   )
   expect_true(all(!catalog[catalog[["name"]] %in% no_marglik_single_fits, "has_marglik"]))
@@ -1219,6 +1225,10 @@ test_that("fit catalog is internally consistent", {
       "plot_prior_random_allocated",
       "plot_prior_random_scale",
       "plot_prior_random_slope",
+      "formula_parsing_two_intercepts",
+      "formula_parsing_two_intercepts_matching",
+      "formula_parsing_BMA",
+      "formula_parsing_brma.mv",
       "weighted_gaussian_cluster_loo"
     )
   )
