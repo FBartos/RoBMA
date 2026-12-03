@@ -51,7 +51,7 @@ source(testthat::test_path("common-functions.R"))
 }
 
 
-test_that("hypothesis warns only for omitted conditioning on null-component ensembles", {
+test_that("hypothesis does not warn about the conditioning it uses", {
 
   null_prior <- BayesTools::prior(
     "spike",
@@ -84,11 +84,6 @@ test_that("hypothesis warns only for omitted conditioning on null-component ense
     c("BMA.norm", "RoBMA", "brma")
   )
   single_model_object <- make_object(mixture_prior, "brma")
-  warning_message <- paste0(
-    "Model-averaged parameter test: this hypothesis uses the full ensemble ",
-    "for mu, including models where mu is fixed by its null component. To test ",
-    "the hypothesis only within models where mu is active, use 'conditional = TRUE'."
-  )
 
   statement <- BayesTools::hypothesis_parse("mu > 0")
   # The provider of a stand-in object: the default provider of a small
@@ -135,7 +130,10 @@ test_that("hypothesis warns only for omitted conditioning on null-component ense
     observed
   }
 
-  expect_identical(capture_warnings(product_space_object), warning_message)
+  # The inclusion event is the default; the model-averaged statement is an
+  # explicit request. Neither warns, and conditioning is accepted for a
+  # single model, where it changes nothing.
+  expect_length(capture_warnings(product_space_object), 0L)
   expect_length(
     capture_warnings(product_space_object, conditional = FALSE),
     0L
@@ -146,6 +144,7 @@ test_that("hypothesis warns only for omitted conditioning on null-component ense
   )
   expect_length(capture_warnings(alternative_only_object), 0L)
   expect_length(capture_warnings(single_model_object), 0L)
+  expect_length(capture_warnings(single_model_object, conditional = TRUE), 0L)
 })
 
 
@@ -793,36 +792,27 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
     class = "BayesTools_hypothesis_ambiguous"
   )
 
-  expect_warning(
-    bf_mods <- hypothesis(
-      fit,
-      "Preregistered > 0",
-      component      = "mods",
-      density_method = "KDE",
-      n_samples      = 1000
-    ),
-    "full ensemble"
-  )
-  expect_warning(
-    bf_location <- hypothesis(
-      fit,
-      "Preregistered > 0",
-      component      = "location",
-      density_method = "KDE",
-      n_samples      = 1000
-    ),
-    "full ensemble"
-  )
-  expect_warning(
-    bf_scale <- hypothesis(
-      fit,
-      "Preregistered > 0",
-      component      = "scale",
-      density_method = "KDE",
-      n_samples      = 1000
-    ),
-    "full ensemble"
-  )
+  bf_mods <- expect_no_warning(hypothesis(
+    fit,
+    "Preregistered > 0",
+    component      = "mods",
+    density_method = "KDE",
+    n_samples      = 1000
+  ))
+  bf_location <- expect_no_warning(hypothesis(
+    fit,
+    "Preregistered > 0",
+    component      = "location",
+    density_method = "KDE",
+    n_samples      = 1000
+  ))
+  bf_scale <- expect_no_warning(hypothesis(
+    fit,
+    "Preregistered > 0",
+    component      = "scale",
+    density_method = "KDE",
+    n_samples      = 1000
+  ))
 
   expect_s3_class(bf_mods, "BayesTools_hypothesis_BF")
   expect_s3_class(bf_location, "BayesTools_hypothesis_BF")
