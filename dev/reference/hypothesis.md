@@ -111,11 +111,22 @@ BF_hypothesis(object, ...)
   `"g[a] > log_tau_intercept"`). The display labels of the summary
   tables (for example `"(mu) intercept"`, `"exp(intercept)"`, or
   `"(mu) g[a]"`) name the parameters they label, with and without
-  `component`. The random component supports point, interval, and
-  directional hypotheses for semantic standard deviation, variance,
-  correlation, and allocation quantities. Point-null hypotheses require
-  a direct parameter reference, a factor level, or a linear combination
-  of the levels of one factor term (for example `"g[a] = g[b]"` or
+  `component`. A summary label that places the level of a coefficient
+  inside an interaction term (for example `"g[a]:x"`, the slope of level
+  `a` in `g:x`, or the level cell `"g[b]:h[v]"`) is refused with an
+  error of class `RoBMA_hypothesis_label` (parent class
+  `BayesTools_hypothesis_statement`). It gives a selector of the
+  coefficient that `hypothesis()` is verified to test as that
+  coefficient: by its term and level (`"g:x[a]"`, `"g:h[g=b, h=v]"`),
+  or, for a term of several formulas, by its formula parameter
+  (`"log_tau_id_g__xXx__x[a]"`); without such a selector (for example
+  for a level with punctuation, such as `"a,b"`), it refers to
+  [`hypothesis_quantities()`](https://fbartos.github.io/BayesTools/reference/hypothesis_quantities.html).
+  The random component supports point, interval, and directional
+  hypotheses for semantic standard deviation, variance, correlation, and
+  allocation quantities. Point-null hypotheses require a direct
+  parameter reference, a factor level, or a linear combination of the
+  levels of one factor term (for example `"g[a] = g[b]"` or
   `"2 * g[a] = 0.1"`). Point hypotheses on a random-effect variance are
   evaluated through its standard deviation, so that both give the same
   Bayes factor at positive variance values. At zero, the square map is

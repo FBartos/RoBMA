@@ -42,3 +42,8 @@ as.data.frame(
 ## Value
 
 A plain `data.frame` with leading `component` and `parameter` columns.
+The note of posterior correlations computed for the coefficients of the
+standardized predictors because their original-scale transformation is
+unavailable is kept in the attribute `original_scale_unavailable` and
+signalled once with a warning of class
+`RoBMA_original_scale_unavailable`.

@@ -55,7 +55,23 @@ print(x, ...)
   example the intercept of a block with factor-specific slopes of a
   standardized predictor) is `NA` in the default original-scale table,
   with a footnote; its value on the fitted scale is shown with
-  `standardized_coefficients = TRUE`.
+  `standardized_coefficients = TRUE`. When BayesTools cannot transform
+  the fitted coefficients of a formula to the original predictor scale
+  at all (for example those of `mods = ~ g:x` without the lower-order
+  term `g`), the summary reports that formula on the standardized scale
+  and the other formulas on the original scale; the random-effect
+  quantities follow the location formula, with which BayesTools
+  transforms them. Each table that shows a standardized formula carries
+  a note that names it and the reason, printed below the table: the
+  attribute `warnings` of the table holds the note and the attribute
+  `original_scale_unavailable` the reasons BayesTools gives. The same
+  applies to the summary stored with the fit, which
+  [`coef()`](https://rdrr.io/r/stats/coef.html) reads, and the data
+  frame of
+  [`as.data.frame.brma()`](https://fbartos.github.io/RoBMA/dev/reference/as.data.frame.brma.md)
+  keeps the notes in its attribute `original_scale_unavailable` and
+  signals them with a warning of class
+  `RoBMA_original_scale_unavailable`.
 
 - conditional:
 

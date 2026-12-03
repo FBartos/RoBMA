@@ -15,7 +15,7 @@ the observation yields a larger estimate."><meta name="robots" content="noindex"
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0.9007</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0.9008</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -115,7 +115,10 @@ standardized coefficients are returned for the intercept and continuous predicto
 the location (<code>type = "mods"</code>) and scale (<code>type = "scale"</code>) formulas. These
 coefficients correspond to the standardized scale on which prior distributions are
 specified by default (i.e., <code>standardize_continuous_predictors = TRUE</code>). Otherwise,
-the coefficients are returned on the original scale of the predictors.</p></dd>
+the coefficients are returned on the original scale of the predictors; where
+BayesTools cannot transform the coefficients of the formula to that scale,
+on the standardized scale with a note (for the leave-one-out estimates, also
+a warning of class <code>RoBMA_original_scale_unavailable</code>).</p></dd>
 
 
 <dt id="arg-transform-factors">transform_factors<a class="anchor" aria-label="anchor" href="#arg-transform-factors"></a></dt>

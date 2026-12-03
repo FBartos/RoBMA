@@ -9,7 +9,7 @@ and location-scale meta-analytic PEESE models."><meta name="robots" content="noi
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0.9007</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0.9008</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -93,6 +93,7 @@ and location-scale meta-analytic PEESE models.</p>
 <span>  <span class="va">prior_bias</span>,</span>
 <span>  standardize_continuous_predictors <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  set_contrast_factor_predictors <span class="op">=</span> <span class="st">"treatment"</span>,</span>
+<span>  formula_parsing <span class="op">=</span> <span class="st">"declared"</span>,</span>
 <span>  <span class="va">prior_unit_information_sd</span>,</span>
 <span>  rescale_priors <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  <span class="va">prior_informed_field</span>,</span>
@@ -301,7 +302,8 @@ Accepted values are <code>"treatment"</code>, <code>"meandif"</code>, <code>"ort
 level. Random-coefficient blocks reuse the resolved fixed-factor contrast
 unless <code>random_block(contrasts = ...)</code> overrides it. A warning is issued
 when default or inherited independent contrasts make a fixed or random
-design overspecified. A factor uses one contrast in all terms of a formula
+design overspecified. With the default <code>formula_parsing = "declared"</code>, a
+factor uses one contrast in all terms of a formula
 (a term with an independent prior is exempt and codes all its factors by
 level), also in an interaction whose lower-order term is omitted, such as <code>g:x</code> in
 <code>~ g + g:x</code> or <code>~ g / x</code>: the omitted term is zero in that contrast's
@@ -315,11 +317,76 @@ blocks fix such a reference-level coefficient at zero signals one message
 of class <code>RoBMA_formula_reference_zero</code> (also of class
 <code>BayesTools_formula_reference_zero</code>) that names the cases (field <code>cases</code>)
 and the remedies available in that call; suppress it with
-<code>suppressMessages(classes = "RoBMA_formula_reference_zero")</code>. RoBMA codes
-factors only by these contrasts (BayesTools' declared coding): a <code>yi</code>,
-<code>mods</code>, <code>scale</code>, or <code>random</code> formula whose attribute <code>"coding"</code> is other
-than <code>"declared"</code> is refused with an error of class <code>RoBMA_formula_coding</code>
-(also <code>RoBMA_data_error</code>).</p></dd>
+<code>suppressMessages(classes = "RoBMA_formula_reference_zero")</code>.</p></dd>
+
+
+<dt id="arg-formula-parsing">formula_parsing<a class="anchor" aria-label="anchor" href="#arg-formula-parsing"></a></dt>
+<dd><p>character. How the factors of the model's formulas
+are coded: <code>"declared"</code> (the default) or <code>"R"</code>. The setting applies to every
+formula of the call (<code>mods</code> or a <code>yi</code> formula, <code>scale</code>, and <code>random</code>) and is
+kept with the fitted object, whose methods (prediction, marginal means,
+summaries, prior plots, hypotheses, marginal likelihood) use the same
+design. With <code>"declared"</code> (BayesTools' declared coding), the columns of a
+term depend only on the term and the contrasts of its factors (see
+<code>set_contrast_factor_predictors</code>): <code>~ 0 + g</code> has a structural zero
+intercept and the contrast columns of <code>g</code>, and <code>~ g + g:x</code> is <code>~ g * x</code>
+with the coefficients of <code>x</code> fixed at zero. With <code>"R"</code>, the design is the
+one <code><a href="https://rdrr.io/r/stats/model.matrix.html" class="external-link">stats::model.matrix()</a></code> builds for the written formula with the
+factors' contrasts: a factor whose lower-order term the formula omits, and
+the first factor of a formula without an intercept, are coded by level
+indicators. So <code>~ 0 + g</code> has one coefficient per level of <code>g</code> (for
+example, a model with two intercepts for a factor with two levels) and
+<code>~ g + g:x</code> has one slope of <code>x</code> per level of <code>g</code>; random-coefficient
+blocks, such as <code>us(1 + g:x | id)</code>, are coded the same way. As in R, the
+coding of a formula without an intercept depends on the order of its
+factors. The priors are those of the declared coding, default or explicit,
+and the design is that of <code><a href="https://rdrr.io/r/stats/model.matrix.html" class="external-link">stats::model.matrix()</a></code> with the contrasts of the
+priors. Where R's coding codes a factor by level indicators, a treatment
+prior (the default of the constructors without model averaging) applies its
+distribution to each level coefficient, and an independent prior codes
+every factor of its term by level indicators. A mean-difference,
+orthonormal, or ordered prior (other than a point prior at zero) describes
+coefficients such a term does not have, so the default <code>"meandif"</code> contrast
+of the model-averaging constructors, and such an explicit prior, are
+refused with an error of class <code>RoBMA_formula_parsing_prior</code> (also
+<code>RoBMA_prior_error</code>) that names the term: give it an explicit treatment or
+independent prior (and its null the same contrast), or set
+<code>set_contrast_factor_predictors = "treatment"</code>. The design differs from
+<code><a href="https://rdrr.io/r/stats/model.matrix.html" class="external-link">stats::model.matrix()</a></code> where BayesTools documents it (see the Details of
+<code><a href="https://fbartos.github.io/BayesTools/reference/JAGS_formula.html" class="external-link">BayesTools::JAGS_formula()</a></code>): a scale formula keeps its intercept, so
+<code>scale = ~ 0 + g</code> is fitted as <code>~ g</code> (with a warning), not with one
+log-scale coefficient per level; a logical predictor of a
+random-coefficient block keeps its single <code>TRUE</code> column
+(<code>diag(0 + flag + g | id)</code> has the columns <code>flagTRUE</code>, <code>gb</code>, and <code>gc</code>,
+where <code><a href="https://rdrr.io/r/stats/model.matrix.html" class="external-link">stats::model.matrix()</a></code> also gives <code>flagFALSE</code>); and a logical
+predictor that R codes by one indicator per level in a fixed formula
+(<code>~ 0 + flag</code>) is refused unless <code>standardize_continuous_predictors</code>
+makes it numeric. With standardized continuous predictors (the default),
+the summaries report the coefficients on the original predictor scale,
+which BayesTools derives from the fitted design, under either coding: for a
+formula without an intercept whose own coefficients cannot hold the shift
+from centering, such as <code>~ 0 + x</code>, the original-scale coefficients include
+the intercept that centering induces, and a model whose original-scale
+coefficients BayesTools cannot derive for a formula (such as <code>~ g:x</code>, or
+<code>~ g:h + g:x</code> under <code>"R"</code>) is fitted, and that formula
+is summarized on the standardized scale with a note (see <code><a href="summary.brma.html">summary.brma()</a></code>). As in R, the design can be overparameterized: a warning
+reports when the terms with default priors that R codes by level
+indicators are linearly dependent together with the intercept (such as
+<code>~ g:h</code>, whose level cells sum to the intercept); a design made
+rank-deficient by explicit priors (an independent prior on <code>g:h</code> in
+<code>~ g + g:h</code>, which also codes <code>h</code> by level indicators) is not checked.
+Model averaging keeps the design of the complete
+formula and fixes the coefficients of a removed term at zero, which is
+not R's coding of the formula without that term: with treatment
+contrasts, the models of <code>~ g * x</code> without <code>x</code> keep the slopes <code>gb:x</code> and
+<code>gc:x</code> relative to the reference level <code>a</code> and fix the slope of <code>a</code> at
+zero, whereas R codes <code>~ g + g:x</code> with a free slope for every level of
+<code>g</code>. The note of class
+<code>RoBMA_formula_reference_zero</code> belongs to the declared coding and is not
+signalled with <code>"R"</code>. A <code>yi</code>, <code>mods</code>, <code>scale</code>, or <code>random</code> formula with
+the attribute <code>"coding"</code> is refused with an error of class
+<code>RoBMA_formula_coding</code> (also <code>RoBMA_data_error</code>): the coding is set by this
+argument (the attribute <code>"declared"</code> is accepted with the default).</p></dd>
 
 
 <dt id="arg-prior-unit-information-sd">prior_unit_information_sd<a class="anchor" aria-label="anchor" href="#arg-prior-unit-information-sd"></a></dt>

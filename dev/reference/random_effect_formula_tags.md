@@ -50,6 +50,13 @@ slope per level. With treatment contrasts, the model call signals one
 message of class `RoBMA_formula_reference_zero` that names the block and
 these remedies; see `set_contrast_factor_predictors` in
 [prior_specification](https://fbartos.github.io/RoBMA/dev/reference/prior_specification.md).
+This is the default declared coding; with `formula_parsing = "R"`, a
+block is coded as
+[`stats::model.matrix()`](https://rdrr.io/r/stats/model.matrix.html)
+codes its formula, so `us(1 + group:x | study)` has one random slope per
+`group` level and `us(0 + group | study)` one random coefficient per
+level (see `formula_parsing` in
+[prior_specification](https://fbartos.github.io/RoBMA/dev/reference/prior_specification.md)).
 
 In contrast, `cs()`, `hcs()`, `ar1()` /
 [`ar()`](https://rdrr.io/r/stats/ar.html), `har()`, and `car()` own a

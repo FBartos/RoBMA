@@ -13,7 +13,7 @@ format = "list".'><meta name="robots" content="noindex"></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0.9007</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0.9008</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -131,7 +131,10 @@ the result. Custom row names are unsupported when <code>format = "list"</code>.<
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A plain <code>data.frame</code>, or a named list of data frames when
-<code>format = "list"</code>.</p>
+<code>format = "list"</code>. The note of quantities reported on the
+standardized scale because their original-scale transformation is
+unavailable is kept in the attribute <code>original_scale_unavailable</code> and
+signalled once with a warning of class <code>RoBMA_original_scale_unavailable</code>.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

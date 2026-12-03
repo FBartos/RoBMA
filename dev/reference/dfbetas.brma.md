@@ -44,7 +44,11 @@ dfbetas(
   formulas. These coefficients correspond to the standardized scale on
   which prior distributions are specified by default (i.e.,
   `standardize_continuous_predictors = TRUE`). Otherwise, the
-  coefficients are returned on the original scale of the predictors.
+  coefficients are returned on the original scale of the predictors;
+  where BayesTools cannot transform the coefficients of the formula to
+  that scale, on the standardized scale with a note (for the
+  leave-one-out estimates, also a warning of class
+  `RoBMA_original_scale_unavailable`).
 
 - transform_factors:
 

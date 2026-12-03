@@ -17,7 +17,7 @@ are returned as syntactic CI_ column names."><meta name="robots" content="noinde
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0.9007</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0.9008</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -130,6 +130,10 @@ are returned as syntactic <code>CI_</code> column names.</p>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A plain <code>data.frame</code> containing all displayed summary rows.
+Notes of tables reported on the standardized scale because their
+original-scale coefficients are unavailable (see <code><a href="summary.brma.html">summary.brma()</a></code>) are kept
+in the attribute <code>original_scale_unavailable</code>, named by component, and
+signalled once with a warning of class <code>RoBMA_original_scale_unavailable</code>.
 An object created with <code>only_data = TRUE</code> or <code>only_priors = TRUE</code>
 has no fitted model to export and stops with an error of class
 <code>RoBMA_unfitted_object</code> (also of class

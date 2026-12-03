@@ -60,4 +60,7 @@ as.data.frame(
 ## Value
 
 A plain `data.frame`, or a named list of data frames when
-`format = "list"`.
+`format = "list"`. The note of quantities reported on the standardized
+scale because their original-scale transformation is unavailable is kept
+in the attribute `original_scale_unavailable` and signalled once with a
+warning of class `RoBMA_original_scale_unavailable`.
