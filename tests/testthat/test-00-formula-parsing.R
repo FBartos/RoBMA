@@ -447,40 +447,42 @@ test_that("prior assignment codes a logical predictor with the standardization o
          standardize_continuous_predictors = standardize, only_priors = TRUE)
   }
   # standardized, 'flag' is numeric, as in the fit
-  object <- build(~ 0 + flag, TRUE)
+  object <- build(~ flag, TRUE)
   expect_identical(.fp_design(object)[["raw_column_names"]], c("(Intercept)", "flag"))
   expect_identical(names(object[["priors"]][["mods"]]), c("intercept", "flag"))
-  # next to 'g', the first factor, which R then codes by level indicators
-  # that span the omitted intercept, prior assignment accepts the
-  # standardized call, and the original-scale refusal stops it before fitting
-  refusal <- tryCatch(build(~ 0 + flag + g, TRUE), error = identity)
-  expect_s3_class(refusal, "RoBMA_formula_parsing_scale")
-  expect_identical(refusal[c("term", "spanning")], list(term = "flag", spanning = "g"))
+  # without the intercept, prior assignment accepts the standardized 'flag'
+  # (no logical refusal), and the original-scale refusal stops the call before
+  # fitting: centering 'flag' shifts the omitted intercept
+  for (formula in list(~ 0 + flag, ~ 0 + flag + g)) {
+    refusal <- tryCatch(build(formula, TRUE), error = identity)
+    expect_s3_class(refusal, "RoBMA_formula_parsing_scale")
+    expect_identical(refusal[c("reason", "terms", "predictors")],
+                     list(reason = "original_scale_intercept", terms = "flag", predictors = "flag"),
+                     info = deparse(formula))
+  }
   # unstandardized, R codes 'flag' by one indicator per level (FALSE and TRUE):
-  # BayesTools' refusal, restated with RoBMA's arguments; standardizing is a
-  # remedy only without a factor term
-  expected <- function(standardize) paste0(
+  # BayesTools' refusal, restated with RoBMA's arguments; standardizing is no
+  # remedy (above)
+  expected <- paste0(
     "With formula_parsing = \"R\", R's coding codes the logical predictor 'flag' of 'mods' ",
     "by one indicator per level (FALSE and TRUE) in 'flag', whose lower-order term or ",
     "intercept the formula omits, which is unavailable. Add the omitted term or the ",
-    "intercept, ", if (standardize) "standardize the predictor (standardize_continuous_predictors = TRUE), ",
-    "convert it to a factor with a factor prior or to numeric 0/1 in the data, or use ",
-    "formula_parsing = \"declared\"."
+    "intercept, convert it to a factor with a factor prior or to numeric 0/1 in the data, ",
+    "or use formula_parsing = \"declared\"."
   )
-  for (case in list(list(formula = ~ 0 + flag, standardize = TRUE), list(formula = ~ 0 + flag + g, standardize = FALSE))) {
-    refusal <- tryCatch(build(case[["formula"]], FALSE), RoBMA_formula_parsing_logical = identity)
+  for (formula in list(~ 0 + flag, ~ 0 + flag + g)) {
+    refusal <- tryCatch(build(formula, FALSE), RoBMA_formula_parsing_logical = identity)
     expect_s3_class(refusal, "BayesTools_formula_transform_unavailable")
     expect_identical(refusal[["reason"]], "logical_indicator_coding")
-    expect_identical(conditionMessage(refusal), expected(case[["standardize"]]))
+    expect_identical(conditionMessage(refusal), expected, info = deparse(formula))
   }
 })
 
 
-# Location formulas without an intercept whose standardized coefficients
-# BayesTools maps to the original scale through the structural intercept
-# (reported as an intercept the formula does not have) or through a
-# rank-deficient basis (unavailable), and their neighbours that map within
-# the formula's own coefficients (see .formula_parsing_scale_offence()).
+# Formulas whose standardized coefficients BayesTools' transformation cannot
+# return to the original predictor scale, or returns with an intercept that a
+# formula without one does not have (.formula_parsing_scale_offence()), and
+# their neighbours that it returns.
 .fp_scale_data <- function() {
 
   dat <- .fp_data()
@@ -489,75 +491,129 @@ test_that("prior assignment codes a logical predictor with the standardization o
   dat[["xc"]]   <- rep(c(-1.5, -0.5, 0.5, 1.5), 3)
   dat
 }
+.fp_scale_offence <- function(reason, terms = character(), predictors = "x", missing = character()) {
+  list(reason = reason, terms = terms, predictors = predictors, missing = missing)
+}
 .fp_scale_refused <- list(
-  "~0 + g + x"       = list(term = "x",    predictors = "x",    spanning = "g",   missing = NULL),
-  "~0 + x + g"       = list(term = "x",    predictors = "x",    spanning = "g",   missing = NULL),
-  "~0 + g * x"       = list(term = "x",    predictors = "x",    spanning = "g",   missing = NULL),
-  "~0 + g:h + x"     = list(term = "x",    predictors = "x",    spanning = "g:h", missing = NULL),
-  "~0 + g + h + h:x" = list(term = "h:x",  predictors = "x",    spanning = "g",   missing = NULL),
-  "~0 + g + h:x"     = list(term = "h:x",  predictors = "x",    spanning = "g",   missing = "h"),
-  "~0 + flag + g"    = list(term = "flag", predictors = "flag", spanning = "g",   missing = NULL)
+  "~0 + x"           = .fp_scale_offence("original_scale_intercept", "x"),
+  "~0 + g + x"       = .fp_scale_offence("original_scale_intercept", "x"),
+  "~0 + x + g"       = .fp_scale_offence("original_scale_intercept", "x"),
+  "~0 + g:h + x"     = .fp_scale_offence("original_scale_intercept", "x"),
+  "~0 + flag + g"    = .fp_scale_offence("original_scale_intercept", "flag", "flag"),
+  "~0 + g * x"       = .fp_scale_offence("original_scale_not_identified"),
+  "~0 + g + h + h:x" = .fp_scale_offence("original_scale_not_identified"),
+  "~g:h + g:x"       = .fp_scale_offence("original_scale_not_identified", missing = "g"),
+  "~0 + g + h:x"     = .fp_scale_offence("original_scale_not_identified", missing = "h"),
+  "~0 + g:x"         = .fp_scale_offence("original_scale_not_representable", "g:x", missing = "g"),
+  "~g:x"             = .fp_scale_offence("original_scale_not_representable", "g:x", missing = "g")
 )
+# default treatment priors on these terms overspecify R's coding (a warning)
+.fp_scale_overspecified <- "~g:h + g:x"
 
 
-test_that("standardized predictors refuse R-coded location formulas without an intercept whose original-scale coefficients are unavailable", {
+test_that("standardized predictors refuse R-coded formulas whose original-scale coefficients are unavailable", {
 
   dat     <- .fp_scale_data()
   refusal <- function(...) tryCatch(.fp_build(..., data = dat), error = identity)
 
   # every constructor, through the check of .fit_and_finalize_object()
+  expected <- list(
+    list(formula = ~ 0 + g + x, offence = list(argument = "mods", reason = "original_scale_intercept", terms = "x")),
+    list(formula = ~ 0 + g * x, offence = list(argument = "mods", reason = "original_scale_not_identified",
+                                               terms = character()))
+  )
   for (constructor in names(.fp_families)) {
     extra <- if (.fp_families[[constructor]] == "mv") list(random = ~ 1 | id)
-    for (formula in list(~ 0 + g + x, ~ 0 + g * x)) {
-      info      <- paste(constructor, deparse(formula))
-      condition <- do.call(refusal, c(list(constructor, mods = formula, formula_parsing = "R",
+    for (case in expected) {
+      info      <- paste(constructor, deparse(case[["formula"]]))
+      condition <- do.call(refusal, c(list(constructor, mods = case[["formula"]], formula_parsing = "R",
         set_contrast_factor_predictors = "treatment", standardize_continuous_predictors = TRUE), extra))
       expect_identical(class(condition), c("RoBMA_formula_parsing_scale", "RoBMA_data_error", "error", "condition"),
                        info = info)
-      expect_identical(condition[c("argument", "term", "predictors", "spanning")],
-                       list(argument = "mods", term = "x", predictors = "x", spanning = "g"), info = info)
+      expect_identical(condition[c("argument", "reason", "terms", "predictors")],
+                       c(case[["offence"]], list(predictors = "x")), info = info)
     }
   }
 
   # each refused formula; declared, or unstandardized, the same call is built
   for (key in names(.fp_scale_refused)) {
     formula   <- stats::as.formula(key)
-    condition <- refusal("brma", mods = formula, formula_parsing = "R", standardize_continuous_predictors = TRUE)
+    build     <- function(...) .fp_build("brma", mods = formula, ..., data = dat)[["value"]]
+    if (key %in% .fp_scale_overspecified) {
+      condition <- expect_warning(refusal("brma", mods = formula, formula_parsing = "R",
+                                          standardize_continuous_predictors = TRUE),
+                                  "overspecified by R's coding", fixed = TRUE)
+    } else {
+      condition <- refusal("brma", mods = formula, formula_parsing = "R", standardize_continuous_predictors = TRUE)
+    }
     expect_s3_class(condition, "RoBMA_formula_parsing_scale")
-    expect_identical(condition[c("term", "predictors", "spanning", "missing")], .fp_scale_refused[[key]], info = key)
-    expect_s3_class(.fp_build("brma", mods = formula, standardize_continuous_predictors = TRUE, data = dat)[["value"]],
-                    "brma")
-    if (key != "~0 + flag + g") {
-      expect_s3_class(.fp_build("brma", mods = formula, formula_parsing = "R", data = dat)[["value"]], "brma")
+    expect_identical(condition[c("reason", "terms", "predictors", "missing")], .fp_scale_refused[[key]], info = key)
+    expect_s3_class(build(standardize_continuous_predictors = TRUE), "brma")
+    if (key %in% .fp_scale_overspecified) {
+      expect_s3_class(expect_warning(build(formula_parsing = "R"), "overspecified by R's coding", fixed = TRUE), "brma")
+    } else if (key != "~0 + flag + g") {
+      expect_s3_class(build(formula_parsing = "R"), "brma")
     }
   }
 
   # the messages of the formula arguments
-  expect_identical(conditionMessage(refusal("brma", mods = ~ 0 + g + x, formula_parsing = "R",
-                                            standardize_continuous_predictors = TRUE)), paste0(
+  intercept <- function(formula) paste0(
     "With formula_parsing = \"R\" and standardized continuous predictors, the original-scale ",
-    "coefficients of the term 'x' of 'mods' are unavailable: 'mods' has no intercept, R codes ",
-    "its term 'g' by level indicators, which span the omitted intercept, and the shift from ",
-    "centering the standardized predictor 'x' cannot be assigned to the formula's own ",
-    "coefficients (the original-scale summary would stop or report the omitted intercept). ",
-    "Use standardize_continuous_predictors = FALSE, or add the intercept to 'mods'."
-  ))
+    "coefficients of ", formula, " are unavailable: ", formula, " has no intercept, but centering ",
+    "the standardized predictor 'x' in the term 'x' shifts the intercept, which the coefficients of ",
+    formula, " cannot hold (the summary would report an intercept that ", formula, " does not have). ",
+    "Use standardize_continuous_predictors = FALSE, or add the intercept to ", formula, "."
+  )
+  expect_identical(conditionMessage(refusal("brma", mods = ~ 0 + g + x, formula_parsing = "R",
+                                            standardize_continuous_predictors = TRUE)), intercept("'mods'"))
   yi <- tryCatch(brma(yi = yi ~ 0 + g + x, sei = sei, data = dat, measure = "GEN", prior_unit_information_sd = 1,
                       formula_parsing = "R", only_priors = TRUE), error = identity)
   expect_s3_class(yi, "RoBMA_formula_parsing_scale")
   expect_identical(yi[["argument"]], "yi")
-  expect_identical(conditionMessage(yi), paste0(
+  expect_identical(conditionMessage(yi), intercept("the 'yi' formula"))
+  expect_identical(conditionMessage(refusal("brma.mv", mods = ~ 0 + g:x, random = ~ 1 | id, formula_parsing = "R",
+                                            standardize_continuous_predictors = TRUE)), paste0(
     "With formula_parsing = \"R\" and standardized continuous predictors, the original-scale ",
-    "coefficients of the term 'x' of the 'yi' formula are unavailable: the 'yi' formula has no ",
-    "intercept, R codes its term 'g' by level indicators, which span the omitted intercept, and ",
-    "the shift from centering the standardized predictor 'x' cannot be assigned to the formula's ",
-    "own coefficients (the original-scale summary would stop or report the omitted intercept). ",
-    "Use standardize_continuous_predictors = FALSE, or add the intercept to the 'yi' formula."
+    "coefficients of 'mods' are unavailable: BayesTools' transformation stops (reason ",
+    "'original_scale_not_representable'): centering the standardized predictor 'x' in the term ",
+    "'g:x' induces lower-order effects that 'mods' does not contain. Use ",
+    "standardize_continuous_predictors = FALSE, or add the intercept and the lower-order term 'g' to 'mods'."
   ))
-  expect_match(conditionMessage(refusal("brma.mv", mods = ~ 0 + g + h:x, random = ~ 1 | id, formula_parsing = "R",
-                                        standardize_continuous_predictors = TRUE)),
-               "Use standardize_continuous_predictors = FALSE, or add the intercept and the lower-order term 'h' to 'mods'.",
-               fixed = TRUE)
+
+  # scale formulas and components keep their intercept
+  scale <- expect_warning(refusal("brma", mods = ~ x, scale = ~ g:h + g:x, formula_parsing = "R",
+                                  standardize_continuous_predictors = TRUE),
+                          "overspecified by R's coding", fixed = TRUE)
+  expect_s3_class(scale, "RoBMA_formula_parsing_scale")
+  expect_identical(scale[c("argument", "component", "reason", "terms", "predictors", "missing")], list(
+    argument = "scale", component = NULL, reason = "original_scale_not_identified", terms = character(),
+    predictors = "x", missing = "g"
+  ))
+  expect_identical(conditionMessage(scale), paste0(
+    "With formula_parsing = \"R\" and standardized continuous predictors, the original-scale ",
+    "coefficients of 'scale' are unavailable: BayesTools' transformation stops (reason ",
+    "'original_scale_not_identified'): after centering the standardized predictor 'x', the columns ",
+    "that R's coding gives 'scale' are linearly dependent, so the original-scale coefficients are not ",
+    "uniquely determined. Use standardize_continuous_predictors = FALSE, or add the lower-order term 'g' ",
+    "to 'scale'."
+  ))
+  component <- refusal("brma.mv", mods = ~ x, random = ~ 1 | id, scale = list(id = ~ g:x), formula_parsing = "R",
+                       standardize_continuous_predictors = TRUE)
+  expect_s3_class(component, "RoBMA_formula_parsing_scale")
+  expect_identical(component[c("argument", "component", "reason", "terms", "predictors", "missing")], list(
+    argument = "scale", component = "id", reason = "original_scale_not_representable", terms = "g:x",
+    predictors = "x", missing = "g"
+  ))
+  expect_identical(conditionMessage(component), paste0(
+    "With formula_parsing = \"R\" and standardized continuous predictors, the original-scale ",
+    "coefficients of the 'id' formula of 'scale' are unavailable: BayesTools' transformation stops ",
+    "(reason 'original_scale_not_representable'): centering the standardized predictor 'x' in the ",
+    "term 'g:x' induces lower-order effects that the 'id' formula of 'scale' does not contain. Use ",
+    "standardize_continuous_predictors = FALSE, or add the lower-order term 'g' to the 'id' formula of 'scale'."
+  ))
+  # declared, the scale component is built
+  expect_s3_class(.fp_build("brma.mv", mods = ~ x, random = ~ 1 | id, scale = list(id = ~ g:x),
+                            standardize_continuous_predictors = TRUE, data = dat)[["value"]], "brma")
 })
 
 
@@ -575,6 +631,7 @@ test_that("the neighbouring R-coded formulas keep their original-scale summaries
     review_prior_replay(object, n = 50L)
   }
   original <- function(object) unclass(BayesTools::transform_scale_samples(object[["fit"]]))
+  terms    <- function(object) unname(unclass(as.matrix(predict(object, newdata = newdata, type = "terms"))))
   works    <- function(object, info) {
     expect_s3_class(summary(object), "summary.brma")
     expect_true(all(is.finite(as.data.frame(summary(object))[["Mean"]])), info = info)
@@ -592,16 +649,24 @@ test_that("the neighbouring R-coded formulas keep their original-scale summaries
     expect_identical(unname(draws[, "mu_intercept"]), rep(0, 50L))
     levels <- draws[, sprintf("mu_g[%d]", 1:3)] + draws[, sprintf("mu_g__xXx__x[%d]", 1:3)] *
       rep(newdata[["x"]], each = 50L)
-    expect_lt(max(abs(unname(levels) - unname(unclass(as.matrix(predict(object, newdata = newdata, type = "terms")))))),
-              1e-10)
+    expect_lt(max(abs(unname(levels) - terms(object))), 1e-10)
   }
 
+  # a slope fixed at zero shifts nothing: the original-scale intercept and
+  # slope are zero and the level coefficients give the predictions
+  object <- replay("brma", mods = ~ 0 + g + x, prior_mods = list(x = prior("spike", list(0))))
+  works(object, "~ 0 + g + x, x fixed at zero")
+  draws  <- original(object)
+  expect_identical(unname(draws[, "mu_intercept"]), rep(0, 50L))
+  expect_identical(unname(draws[, "mu_x"]), rep(0, 50L))
+  expect_lt(max(abs(unname(draws[, sprintf("mu_g[%d]", 1:3)]) - terms(object))), 1e-10)
+
   # a predictor with mean zero does not shift; an independent prior on 'h'
-  # codes it by levels as 'h:x' does; a formula without a factor term and
-  # one with the intercept keep the map of the declared coding
+  # codes it by levels as 'h:x' does; a formula with the intercept keeps the
+  # map of the declared coding
   independent <- prior_factor("normal", list(0, 1), contrast = "independent")
   for (case in list(list(mods = ~ 0 + g * xc), list(mods = ~ 0 + g + h + h:x, prior_mods = list(h = independent)),
-                    list(mods = ~ 0 + x), list(mods = ~ g * x))) {
+                    list(mods = ~ g * x))) {
     info   <- deparse(case[["mods"]])
     object <- do.call(replay, c(list("brma"), case))
     works(object, info)
@@ -612,11 +677,15 @@ test_that("the neighbouring R-coded formulas keep their original-scale summaries
   object <- .fp_build("brma", mods = ~ 0 + g * x, formula_parsing = "R", data = dat)[["value"]]
   works(review_prior_replay(object, n = 50L), "~ 0 + g * x unstandardized")
 
-  # scale formulas keep their intercept, and random-coefficient blocks map
-  # their shifts to their own level coefficients: neither is refused
+  # a scale formula keeps its intercept, a scale component with the
+  # lower-order term returns its shifts, and random-coefficient blocks map
+  # their shifts to their own level coefficients: none is refused
   scale <- expect_warning(replay("brma", mods = ~ x, scale = ~ 0 + g + x),
                           "Intercept cannot be omitted from scale models", fixed = TRUE)
   works(scale, "scale ~ 0 + g + x")
+  component <- replay("brma.mv", mods = ~ x, random = ~ 1 | id, scale = list(id = ~ g + g:x))
+  works(component, "scale list(id = ~ g + g:x)")
+  expect_true(all(is.finite(original(component))))
   block <- replay("brma.mv", random = ~ diag(0 + g + x | id))
   expect_identical(.fp_design(block)[["random_effects"]][[1L]][["raw_column_names"]], c("ga", "gb", "gc", "x"))
   expect_true(all(is.finite(original(block))))

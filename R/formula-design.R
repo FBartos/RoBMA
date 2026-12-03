@@ -373,6 +373,24 @@
   return(unlist(out, use.names = FALSE))
 }
 
+# The coordinate of each column of a compiled formula design: the
+# coefficient of its term, '<coefficient>[k]' for the k-th column of a factor
+# term with several columns (as .formula_design_sampled_coefficients()).
+.formula_design_coefficients <- function(design) {
+
+  assign <- design[["assign"]]
+  term   <- assign + as.integer(attr(design[["terms"]], "intercept") == 1)
+  names  <- BayesTools::JAGS_parameter_names(
+    design[["model_terms"]][term],
+    formula_parameter = design[["parameter"]]
+  )
+  factor   <- unname(design[["model_terms_type"]][term]) == "factor"
+  count    <- stats::ave(assign, assign, FUN = length)
+  position <- stats::ave(assign, assign, FUN = seq_along)
+
+  ifelse(factor & count > 1L, paste0(names, "[", position, "]"), names)
+}
+
 .object_formula_prior_random <- function(object, source) {
 
   if (source != "location" || !.is_data_random(object[["data"]])) {
