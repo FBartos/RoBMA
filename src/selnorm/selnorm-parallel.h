@@ -27,7 +27,7 @@
 // the option's NA default: post-fit calls thread only after the R side
 // resolves a budget for them. The R side always stores a positive budget;
 // zero, which only a direct .Call() can store, means the OpenMP default count
-// with OpenMP and one thread without it.
+// (within its thread limit) with OpenMP and one thread without it.
 inline std::atomic<int> &robma_native_threads_value()
 {
   static std::atomic<int> value{1};
@@ -43,17 +43,18 @@ inline int robma_set_native_threads(int threads)
 }
 
 // The threads a top-level call may use, resolved on the main thread: the
-// stored budget, clamped with OpenMP by the runtime's own maximum alone
-// (OpenMP applies its environment itself), and without OpenMP by the
-// administrator ceilings of the environment (selnorm-threads.h). A nested
-// request or a forked child gets one thread. No core count is detected:
-// without a budget above one nothing threads.
+// stored budget, clamped with OpenMP by the runtime's own limits alone (OpenMP
+// applies its environment itself; libgomp's omp_get_max_threads() ignores
+// OMP_THREAD_LIMIT, so its thread limit is a second clamp), and without OpenMP
+// by the administrator ceilings of the environment (selnorm-threads.h). A
+// nested request or a forked child gets one thread. No core count is
+// detected: without a budget above one nothing threads.
 inline int robma_thread_budget()
 {
   if (robma_threads::in_region() || robma_threads::forked_child()) return 1;
   int budget = robma_native_threads_value().load(std::memory_order_relaxed);
 #if defined(_OPENMP)
-  const int available = omp_get_max_threads();
+  const int available = std::max(1, std::min(omp_get_max_threads(), omp_get_thread_limit()));
   if (budget <= 0) budget = available;
   return std::max(1, std::min(budget, available));
 #else

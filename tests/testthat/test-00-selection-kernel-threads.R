@@ -592,12 +592,14 @@ test_that("signed zeros, subnormals and missing values are identical at any thre
 # four native threads on either backend, so a crash in a failure path takes
 # down the worker instead of the test session, and a hang fails the test after
 # 'timeout' seconds and kills the worker. 'code' sees the namespace and a
-# 'probe()' of the development thread probe.
+# 'probe()' of the development thread probe. 'envvars' replaces or adds
+# variables of the worker's start-up environment.
 .with_thread_probe_worker <- function(code, envvars = character(), timeout = 120) {
 
-  withr::local_envvar(c(OMP_NUM_THREADS = "4", OMP_THREAD_LIMIT = "4",
-    OMP_DYNAMIC = "FALSE", "_R_CHECK_LIMIT_CORES_" = NA,
-    R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep), envvars))
+  settings <- c(OMP_NUM_THREADS = "4", OMP_THREAD_LIMIT = "4", OMP_DYNAMIC = "FALSE",
+    "_R_CHECK_LIMIT_CORES_" = NA, R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep))
+  settings[names(envvars)] <- envvars
+  withr::local_envvar(settings)
   cluster   <- .test_cluster(timeout)
   completed <- FALSE
   on.exit(.stop_test_cluster(cluster, completed), add = TRUE)
@@ -869,10 +871,35 @@ test_that("administrator limits cap standard threads and OpenMP keeps its runtim
   # Standard threads read both ceilings when a call resolves its budget.
   expected <- c(unset = 4L, true = 2L, warn = 2L, false = 4L, upper_false = 4L, empty = 4L,
     limit = 3L, both = 1L, invalid = 4L, zero = 4L)
-  # With OpenMP the runtime's own limit, read when it started (four here), is
-  # the only clamp: the environment changed afterwards changes nothing.
+  # With OpenMP the runtime's own limits, read when it started (four here), are
+  # the only clamps: the environment changed afterwards changes nothing.
   if (identical(caps$backend, "openmp")) expected[] <- 4L
   for (name in names(expected)) {
     expect_identical(unname(caps[[name]]), rep(expected[[name]], 3L), info = name)
+  }
+})
+
+
+test_that("a thread limit below the default team caps the budget on both backends", {
+
+  skip_on_cran()
+  # libgomp's omp_get_max_threads() (two here) ignores OMP_THREAD_LIMIT, while
+  # the runtime supplies teams of at most the limit (one): the budget takes the
+  # smaller of the two. Standard threads read the limit as a ceiling. An
+  # explicit budget and a stored zero (the OpenMP default) alike.
+  limited <- .with_thread_probe_worker(envvars = c(OMP_NUM_THREADS = "2", OMP_THREAD_LIMIT = "1"), {
+    resolve <- function() {
+      c(budget   = probe("budget", 0L, 1L),
+        team     = probe("region", 64L, 0L)$team,
+        schedule = .Call("RoBMA_selnorm_row_schedule", 60000, 48 * 4, PACKAGE = "RoBMA")[["threads"]])
+    }
+    RoBMA.options(native_threads = 4L)
+    explicit <- resolve()
+    .native_threads_configure(0)
+    list(backend = probe("backend", 0L, 1L), explicit = explicit, zero = resolve())
+  })
+
+  for (name in c("explicit", "zero")) {
+    expect_identical(unname(limited[[name]]), rep(1L, 3L), info = paste(limited$backend, name))
   }
 })
