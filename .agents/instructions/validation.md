@@ -41,8 +41,10 @@ included, is marked for its stay (`in_worker()`); nested requests and forked
 children run inline. Workers run under the caller's floating-point controls
 and get their own environment back as a unit when they leave; on x86 they
 enter with clean exception flags (a sticky x87 flag under an unmasking control
-word traps) and take the x87 control word and MXCSR explicitly. The caller's
-thread is never touched. Test threading changes on a normal build and on one
+word traps), take the x87 control word and MXCSR explicitly, and clear a
+pending x87 exception before `fldenv` restores their own (`fldenv` would
+deliver it). The caller's thread is never touched. Test threading changes on a
+normal build and on one
 whose user Makevars empties `SHLIB_OPENMP_CXXFLAGS` and `SHLIB_OPENMP_CFLAGS`;
 `RoBMA_native_thread_probe` reports the backend, team, participating workers,
 floating-point controls and worker stack size, and records the call site, team

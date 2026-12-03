@@ -89,7 +89,9 @@ inline FloatControls float_controls()
 // flags together (on x86 the x87 environment and MXCSR), saved when
 // constructed and put back as a unit by restore(). Restoring returns the
 // thread to exactly the state it saved, so it raises nothing that state did
-// not already hold, whatever the thread did meanwhile.
+// not already hold, whatever the thread did meanwhile: fldenv first delivers
+// an unmasked x87 exception the thread left pending, so restore() clears the
+// pending state (fnclex does not wait) immediately before loading.
 class FloatEnvironment {
  public:
   FloatEnvironment()
@@ -108,6 +110,7 @@ class FloatEnvironment {
   {
 #if defined(ROBMA_THREADS_X86)
     _mm_setcsr(mxcsr_);
+    __asm__ __volatile__("fnclex" : : : "memory");
     __asm__ __volatile__("fldenv %0" : : "m"(x87_) : "memory");
 #else
     std::fesetenv(&environment_);

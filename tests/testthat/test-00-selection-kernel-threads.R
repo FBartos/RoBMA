@@ -715,6 +715,49 @@ test_that("region workers enter the caller's x87 controls clean and leave with t
 })
 
 
+test_that("a worker leaving an unmasked x87 exception pending gets its own environment back", {
+
+  skip_on_cran()
+  # The caller unmasks invalid operations, and each worker besides it raises
+  # one in its first row and leaves it pending (nothing waits on it), then
+  # returns or throws. Loading the worker's own environment as it leaves must
+  # not deliver the exception: that would crash the process, so each case
+  # runs in a process of its own.
+  actions <- c("x87_pending", "x87_pending_throw", "x87_pending_standard",
+    "x87_pending_throw_standard")
+  for (action in actions) {
+    run <- eval(bquote(.with_thread_probe_worker(probe(.(action), 16L, 4L))))
+    skip_if(is.null(run), "no x87 unit on this architecture")
+
+    throws <- grepl("throw", action, fixed = TRUE)
+    expect_identical(run$error, if (throws) "native probe x87 pending row failure" else NA_character_,
+      info = action)
+    expect_identical(run$team, 4L, info = action)
+    # Rows: before and after the region; columns: x87 control and status
+    # words, MXCSR. The caller's thread is left exactly as it was.
+    caller  <- run$caller
+    expect_identical(caller[2L, ], caller[1L, ], info = action)
+    control <- as.integer(caller[1L, 1L])
+    expect_identical(bitwAnd(control, 1L), 0L, info = action)
+    # Rows that ran (worker, control, status), all under the caller's control
+    # word: the caller's with no exception, the other workers' with the
+    # invalid operation pending (flag and error summary set).
+    rows  <- run$rows[run$rows[, 1L] >= 0L, , drop = FALSE]
+    other <- rows[, 1L] > 0L
+    expect_true(all(rows[, 2L] == control), info = action)
+    expect_true(any(other), info = action)
+    expect_true(all(bitwAnd(rows[other, 3L], 0x81L) == 0x81L), info = action)
+    expect_true(all(bitwAnd(rows[!other, 3L], 0xffL) == 0L), info = action)
+    # Each worker besides the caller left with its own control word and its
+    # whole status word back: no flag, nothing pending, an empty stack.
+    workers <- run$workers[-1L, , drop = FALSE]
+    expect_identical(workers[, 6L], workers[, 4L], info = action)
+    expect_identical(workers[, 7L], workers[, 5L], info = action)
+    expect_true(all(bitwAnd(workers[, 5L], 0xffL) == 0L), info = action)
+  }
+})
+
+
 test_that("failed regions raise on the caller, clean up and keep the thread budget", {
 
   skip_on_cran()

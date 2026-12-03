@@ -547,8 +547,13 @@ SEXP native_probe_float_state(int threads)
 // case each such worker's own control word unmasks it while its rows raise
 // the flag under the caller's masks. A worker that carried the flag over a
 // control word unmasking it would trap at its next x87 instruction: in its
-// scratch, its rows or the leave hook, which all wait on one (fwait).
-enum class NativeProbeX87Case { entry, restore };
+// scratch, its rows or the leave hook, which all wait on one (fwait). In the
+// 'pending' cases the caller unmasks the exception and each such worker
+// raises it in its first row, where it stays pending because no waiting x87
+// instruction follows, and then returns ('pending') or throws
+// ('pending_throw'): loading the worker's own environment as it leaves must
+// not deliver it.
+enum class NativeProbeX87Case { entry, restore, pending, pending_throw };
 
 std::atomic<int> native_probe_x87_case{0};
 // Per worker: its control word before the hook changed it, and its own
@@ -562,17 +567,26 @@ void native_probe_x87_invalid()
   __asm__ __volatile__("fldz\n\tfldz\n\tfdivp\n\tfstp %%st(0)" : : : "memory", "st");
 }
 
+// The same operation under a control word that unmasks it, left pending: the
+// quotient stays on the x87 stack because popping it would wait and deliver
+// the exception. Loading the thread's saved environment empties the stack.
+void native_probe_x87_pending_invalid()
+{
+  __asm__ __volatile__("fldz\n\tfldz\n\tfdivp" : : : "memory", "st", "st(1)");
+}
+
 void native_probe_x87_enter(int worker)
 {
   if (worker < 0 || worker >= 64) return;
   const unsigned short original = native_probe_x87_control();
   native_probe_x87_original[worker].store(original);
   __asm__ __volatile__("fnclex" : : : "memory");
-  if (native_probe_x87_case.load() == static_cast<int>(NativeProbeX87Case::entry)) {
+  const int which = native_probe_x87_case.load();
+  if (which == static_cast<int>(NativeProbeX87Case::entry)) {
     // Masked here, so the invalid operation only sets its sticky flag.
     native_probe_x87_load_control(static_cast<unsigned short>(original | 0x3fu));
     native_probe_x87_invalid();
-  } else {
+  } else if (which == static_cast<int>(NativeProbeX87Case::restore)) {
     native_probe_x87_load_control(static_cast<unsigned short>(original & ~0x1u));
   }
   native_probe_x87_own[worker][0].store(native_probe_x87_control());
@@ -594,7 +608,7 @@ void native_probe_x87_leave(int worker)
 // the build's launcher or the standard one. Returns the caller's x87 control
 // and status words and MXCSR before and after the region, the words the
 // scratch and each row saw, and each worker's own words as it joined and
-// left.
+// left, and the message of an error the region raised (NA without one).
 SEXP native_probe_x87_region(NativeProbeX87Case which, bool standard, int rows, int threads)
 {
   for (int worker = 0; worker < 64; ++worker) {
@@ -610,12 +624,14 @@ SEXP native_probe_x87_region(NativeProbeX87Case which, bool standard, int rows, 
     const robma_threads::FloatEnvironment &saved;
     ~RestoreCaller() { saved.restore(); }
   } restore_caller{caller_environment};
-  // The caller starts clean; it unmasks invalid operations in the entry case
-  // and masks them in the restore case.
+  // The caller starts clean; it masks invalid operations in the restore case
+  // and unmasks them otherwise.
+  const bool pending = which == NativeProbeX87Case::pending ||
+    which == NativeProbeX87Case::pending_throw;
   __asm__ __volatile__("fnclex" : : : "memory");
   const unsigned short control = native_probe_x87_control();
   native_probe_x87_load_control(static_cast<unsigned short>(
-    which == NativeProbeX87Case::entry ? control & ~0x1u : control | 0x1u));
+    which == NativeProbeX87Case::restore ? control | 0x1u : control & ~0x1u));
   const double before[] = {static_cast<double>(native_probe_x87_control()),
     static_cast<double>(native_probe_x87_status()), static_cast<double>(_mm_getcsr())};
 
@@ -624,6 +640,7 @@ SEXP native_probe_x87_region(NativeProbeX87Case which, bool standard, int rows, 
   };
   struct Scratch {
     Words words;
+    bool raised = false;
   };
   std::vector<Words> scratch_words(64), row_words(static_cast<std::size_t>(rows));
   const auto make_scratch = [&scratch_words](int worker) {
@@ -633,7 +650,23 @@ SEXP native_probe_x87_region(NativeProbeX87Case which, bool standard, int rows, 
     if (worker >= 0 && worker < 64) scratch_words[static_cast<std::size_t>(worker)] = scratch.words;
     return scratch;
   };
-  const auto visit = [&row_words, which](int worker, Scratch &, int row) {
+  const auto visit = [&row_words, which, pending](int worker, Scratch &scratch, int row) {
+    if (pending) {
+      // A worker besides the caller raises the exception once, in its first
+      // row; its rows record their words (no-wait) after that, and nothing
+      // waits on an x87 instruction until the worker has left.
+      const bool raise = worker != 0 && !scratch.raised;
+      if (raise) {
+        native_probe_x87_pending_invalid();
+        scratch.raised = true;
+      }
+      row_words[static_cast<std::size_t>(row)] = {worker, native_probe_x87_control(),
+        native_probe_x87_status()};
+      if (raise && which == NativeProbeX87Case::pending_throw) {
+        throw std::runtime_error("native probe x87 pending row failure");
+      }
+      return;
+    }
     row_words[static_cast<std::size_t>(row)] = {worker, native_probe_x87_control(),
       native_probe_x87_status()};
     __asm__ __volatile__("fwait" : : : "memory");
@@ -642,13 +675,25 @@ SEXP native_probe_x87_region(NativeProbeX87Case which, bool standard, int rows, 
     if (which == NativeProbeX87Case::restore && worker != 0) native_probe_x87_invalid();
   };
   int team = 0;
+  std::string error;
   {
     robma_threads::detail::ProbeSettings settings;
     settings.enter = native_probe_x87_enter;
     settings.leave = native_probe_x87_leave;
+    // The caller holds its first row until another worker has started one, so
+    // a worker besides the caller raises the pending exception.
+    settings.record = pending;
     NativeProbeSettingsScope probe(settings);
-    team = standard ? robma_threads::for_region_standard("probe_x87", 0, rows, threads, make_scratch, visit) :
-      robma_threads::for_region("probe_x87", 0, rows, threads, make_scratch, visit);
+    try {
+      team = standard ? robma_threads::for_region_standard("probe_x87", 0, rows, threads, make_scratch, visit) :
+        robma_threads::for_region("probe_x87", 0, rows, threads, make_scratch, visit);
+    } catch (const std::runtime_error &failure) {
+      if (which != NativeProbeX87Case::pending_throw) throw;
+      error = failure.what();
+      // The team that took part: the caller and every worker that joined.
+      team = 1;
+      while (team < 64 && native_probe_x87_own[team][0].load() >= 0) ++team;
+    }
   }
   const double after[] = {static_cast<double>(native_probe_x87_control()),
     static_cast<double>(native_probe_x87_status()), static_cast<double>(_mm_getcsr())};
@@ -677,14 +722,15 @@ SEXP native_probe_x87_region(NativeProbeX87Case which, bool standard, int rows, 
       value(native_probe_x87_left[worker][0].load()), value(native_probe_x87_left[worker][1].load())};
     for (int column = 0; column < 7; ++column) INTEGER(workers)[worker + team * column] = columns[column];
   }
-  const char *labels[] = {"team", "caller", "rows", "workers"};
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 4));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 4));
-  for (int i = 0; i < 4; ++i) SET_STRING_ELT(names, i, Rf_mkChar(labels[i]));
+  const char *labels[] = {"team", "caller", "rows", "workers", "error"};
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 5));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 5));
+  for (int i = 0; i < 5; ++i) SET_STRING_ELT(names, i, Rf_mkChar(labels[i]));
   SET_VECTOR_ELT(out, 0, Rf_ScalarInteger(team));
   SET_VECTOR_ELT(out, 1, caller);
   SET_VECTOR_ELT(out, 2, row_matrix);
   SET_VECTOR_ELT(out, 3, workers);
+  SET_VECTOR_ELT(out, 4, error.empty() ? Rf_ScalarString(NA_STRING) : Rf_mkString(error.c_str()));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(5);
   return out;
@@ -722,12 +768,18 @@ extern "C" SEXP RoBMA_native_thread_probe(SEXP action, SEXP rows, SEXP threads)
   if (mode.compare(0, 4, "x87_") == 0) {
     // NULL where there is no x87 unit.
 #if defined(__x86_64__) || defined(__i386__)
-    const bool standard = mode == "x87_entry_standard" || mode == "x87_restore_standard";
-    if (mode == "x87_entry" || mode == "x87_entry_standard") {
-      return native_probe_x87_region(NativeProbeX87Case::entry, standard, row_count, requested);
-    }
-    if (mode == "x87_restore" || mode == "x87_restore_standard") {
-      return native_probe_x87_region(NativeProbeX87Case::restore, standard, row_count, requested);
+    // x87_<case>, or x87_<case>_standard for the standard launcher.
+    const std::string suffix = "_standard";
+    const bool standard = mode.size() > suffix.size() &&
+      mode.compare(mode.size() - suffix.size(), suffix.size(), suffix) == 0;
+    const std::string name = mode.substr(4, mode.size() - 4 - (standard ? suffix.size() : 0));
+    const NativeProbeX87Case cases[] = {NativeProbeX87Case::entry, NativeProbeX87Case::restore,
+      NativeProbeX87Case::pending, NativeProbeX87Case::pending_throw};
+    const char *case_names[] = {"entry", "restore", "pending", "pending_throw"};
+    for (int index = 0; index < 4; ++index) {
+      if (name == case_names[index]) {
+        return native_probe_x87_region(cases[index], standard, row_count, requested);
+      }
     }
     Rf_error("Unknown native thread probe action.");
 #else
