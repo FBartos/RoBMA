@@ -42,6 +42,11 @@
 #' per level. With treatment contrasts, the model call signals one message of
 #' class `RoBMA_formula_reference_zero` that names the block and these
 #' remedies; see `set_contrast_factor_predictors` in [prior_specification].
+#' This is the default declared coding; with `formula_parsing = "R"`, a block
+#' is coded as [stats::model.matrix()] codes its formula, so
+#' `us(1 + group:x | study)` has one random slope per `group` level and
+#' `us(0 + group | study)` one random coefficient per level (see
+#' `formula_parsing` in [prior_specification]).
 #'
 #' In contrast, `cs()`, `hcs()`, `ar1()` / `ar()`, `har()`, and `car()` own a
 #' structure-specific index basis. Their left side names index columns rather

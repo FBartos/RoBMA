@@ -141,8 +141,15 @@ context("One note per constructor call for treatment-coded terms without their l
   )
 )
 
+# The last paragraph of every note: the remedy for the whole call.
+.refzero_parsing_remedy <- paste0(
+  "Alternatively, formula_parsing = \"R\" codes these terms by level indicators, ",
+  "as stats::model.matrix() does; it applies R's coding to every formula of the call."
+)
+
 # One note with the RoBMA class (and BayesTools' classes), the expected cases,
-# their pooled fields, and the paragraphs 'texts' in order.
+# their pooled fields, and the paragraphs 'texts' in order, followed by the
+# formula_parsing remedy.
 .expect_refzero_note <- function(result, cases, texts, info) {
 
   expect_length(result[["notes"]], 1L)
@@ -158,7 +165,11 @@ context("One note per constructor call for treatment-coded terms without their l
   expect_identical(note[["terms"]], unique(cases[["term"]][fixed]), info = info)
   expect_identical(note[["predictors"]], unique(cases[["factor"]]), info = info)
   expect_identical(note[["blocks"]], unique(cases[["block"]][!fixed]), info = info)
-  expect_identical(conditionMessage(note), paste0(paste0(texts, collapse = "\n"), "\n"), info = info)
+  expect_identical(
+    conditionMessage(note),
+    paste0(paste0(c(texts, .refzero_parsing_remedy), collapse = "\n"), "\n"),
+    info = info
+  )
 }
 
 .refzero_fixed_columns <- list(
@@ -190,6 +201,11 @@ test_that("each constructor gives one note for a fixed-effect term and its remed
 
     none <- do.call(.refzero_build, c(list(constructor, mods = ~ g * x), random))
     expect_length(none[["notes"]], 0L)
+
+    # formula_parsing = "R": one slope per level, no note
+    parsed <- do.call(.refzero_build, c(list(constructor, mods = ~ g + g:x, formula_parsing = "R"), random))
+    expect_length(parsed[["notes"]], 0L)
+    expect_identical(.refzero_columns(parsed[["value"]])[["fixed"]], .refzero_fixed_columns[["level"]], info = info)
   }
 
   note <- .refzero_build("brma.mv", mods = ~ g + g:x)
@@ -240,6 +256,12 @@ test_that("each constructor gives one note for a scale formula, also next to a m
     ), extra))
     expect_length(independent[["notes"]], 0L)
     expect_identical(.refzero_columns(independent[["value"]], parameter)[["fixed"]], .refzero_fixed_columns[["level"]], info = info)
+
+    parsed <- do.call(.refzero_build, c(list(
+      constructor, mods = ~ g + g:x, scale = scale(~ g + g:x), formula_parsing = "R"
+    ), extra))
+    expect_length(parsed[["notes"]], 0L)
+    expect_identical(.refzero_columns(parsed[["value"]], parameter)[["fixed"]], .refzero_fixed_columns[["level"]], info = info)
   }
 })
 
@@ -296,6 +318,13 @@ test_that("each multivariate constructor gives one note for random-effect and mi
     both <- do.call(.refzero_build, c(list(constructor), fixed_remedies[[2L]], random_remedies[[2L]]))
     expect_length(both[["notes"]], 0L)
     expect_identical(.refzero_columns(both[["value"]]), list(
+      fixed = .refzero_fixed_columns[["level"]], block = block_columns[["independent"]]
+    ), info = info)
+
+    # formula_parsing = "R" removes the cases of the formula and of the block
+    parsed <- .refzero_build(constructor, mods = ~ g + g:x, random = ~ us(1 + g:x | id), formula_parsing = "R")
+    expect_length(parsed[["notes"]], 0L)
+    expect_identical(.refzero_columns(parsed[["value"]]), list(
       fixed = .refzero_fixed_columns[["level"]], block = block_columns[["independent"]]
     ), info = info)
   }
@@ -524,7 +553,7 @@ test_that("a paragraph with several reference levels names them in the plural", 
 })
 
 
-test_that("a formula argument whose coding attribute is not \"declared\" is refused in every constructor family", {
+test_that("a formula argument with a coding attribute other than \"declared\" is refused in every constructor family", {
 
   coded   <- .refzero_with_coding
   refusal <- function(constructor, ...) {
@@ -537,25 +566,15 @@ test_that("a formula argument whose coding attribute is not \"declared\" is refu
     )
     expect_identical(condition[["argument"]], argument, info = info)
   }
-  fixed_remedy <- function(prior_argument) {
-    paste0(
-      "For one coefficient per level of a factor, give its term an independent ",
-      "prior in '", prior_argument, "' (prior_factor(..., contrast = ",
-      "\"independent\"))."
-    )
-  }
-  message_of <- function(argument, value, remedy) {
+  message_of <- function(argument, value) {
     paste0(
       "The '", argument, "' formula has the attribute \"coding\" = ", value,
-      ", which RoBMA does not support: RoBMA codes factors by the contrasts of ",
-      "their priors (declared coding). Remove the attribute. ", remedy
+      ". RoBMA sets the coding of every formula of a call with the argument ",
+      "'formula_parsing': remove the attribute and use formula_parsing = \"R\" ",
+      "for R's coding (the design of stats::model.matrix()) of all formulas of ",
+      "the call."
     )
   }
-  random_remedy <- paste0(
-    "For one random coefficient per level of a factor in a block, use ",
-    "prior_heterogeneity = prior_random(<block> = random_block(contrasts = ",
-    "c(<factor> = \"independent\")))."
-  )
 
   for (constructor in names(.refzero_families)) {
     info  <- constructor
@@ -568,16 +587,16 @@ test_that("a formula argument whose coding attribute is not \"declared\" is refu
 
     mods <- do.call(refusal, c(list(constructor, mods = coded(~ g + g:x)), extra))
     expect_refusal(mods, "mods", info)
-    expect_identical(conditionMessage(mods), message_of("mods", "\"R\"", fixed_remedy("prior_mods")), info = info)
+    expect_identical(conditionMessage(mods), message_of("mods", "\"R\""), info = info)
 
     if (mv) {
       scale <- refusal(constructor, mods = ~ x, random = ~ 1 | id, scale = list(id = coded(~ g + g:x)))
       expect_refusal(scale, "scale$id", info)
-      expect_identical(conditionMessage(scale), message_of("scale$id", "\"R\"", fixed_remedy("prior_scale")), info = info)
+      expect_identical(conditionMessage(scale), message_of("scale$id", "\"R\""), info = info)
       expect_refusal(refusal(constructor, mods = ~ x, random = coded(~ us(1 + g:x | id))), "random", info)
       random <- refusal(constructor, mods = ~ x, random = list(id = coded(~ us(1 + g:x | id))))
       expect_refusal(random, "random$id", info)
-      expect_identical(conditionMessage(random), message_of("random$id", "\"R\"", random_remedy), info = info)
+      expect_identical(conditionMessage(random), message_of("random$id", "\"R\""), info = info)
     } else {
       expect_refusal(do.call(refusal, c(list(constructor, mods = ~ x, scale = coded(~ g + g:x)), extra)), "scale", info)
     }
@@ -604,7 +623,7 @@ test_that("a formula argument whose coding attribute is not \"declared\" is refu
   ), "random", "random_effects_formula() object")
   invalid <- refusal("brma", mods = coded(~ g + g:x, TRUE))
   expect_refusal(invalid, "mods", "logical attribute")
-  expect_identical(conditionMessage(invalid), message_of("mods", "TRUE", fixed_remedy("prior_mods")))
+  expect_identical(conditionMessage(invalid), message_of("mods", "TRUE"))
 
   declared <- .refzero_build(
     "brma.mv", mods = ~ x, random = list(id = coded(~ us(1 + g:x | id), "declared")),
@@ -656,7 +675,8 @@ test_that("a construction collects only its own cases, whatever runs inside it",
   ))
   expect_notes(nested, list(h_x("mu"), .refzero_cases("mu")), "nested, both with cases")
   expect_identical(
-    conditionMessage(nested[["notes"]][[2L]]), paste0(.refzero_text[["mods"]], "\n")
+    conditionMessage(nested[["notes"]][[2L]]),
+    paste0(.refzero_text[["mods"]], "\n", .refzero_parsing_remedy, "\n")
   )
   nested <- .refzero_catch(brma(
     yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN",

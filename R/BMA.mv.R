@@ -111,6 +111,7 @@ BMA.mv <- function(
     prior_mods_null, prior_scale_null,
     standardize_continuous_predictors = TRUE,
     set_contrast_factor_predictors = "meandif",
+    formula_parsing = "declared",
     prior_unit_information_sd, rescale_priors = 1,
     prior_informed_field, prior_informed_subfield,
 
@@ -140,6 +141,7 @@ BMA.mv <- function(
     Rscale                              = Rscale,
     standardize_continuous_predictors   = standardize_continuous_predictors,
     set_contrast_factor_predictors      = set_contrast_factor_predictors,
+    formula_parsing                     = formula_parsing,
     known_v_parameterization            = known_v_parameterization,
     sample                              = sample,
     burnin                              = burnin,

@@ -10,6 +10,7 @@
 - Model-averaging constructors accept interactions whose lower-order term is omitted, with mean-difference and orthonormal priors
 - `random_variance_allocation()` gains `gate_action`; RoBMA supports only the default `"remove"` and refuses `"redistribute"`
 - Point hypotheses and exact prior densities of random-effect SDs, variances and totals in variance allocations nested two levels deep, such as the intercept and slope SDs of a block that shares the variance with other random components
+- `formula_parsing = "R"` codes all formulas of a call as `stats::model.matrix()` does, such as one coefficient per level in `~ 0 + g` and one slope per level in `~ g + g:x`
 
 ### Changes
 - faster `zplot()` for multivariate and multilevel selection models

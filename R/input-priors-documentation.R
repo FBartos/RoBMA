@@ -119,7 +119,8 @@
 #' level. Random-coefficient blocks reuse the resolved fixed-factor contrast
 #' unless `random_block(contrasts = ...)` overrides it. A warning is issued
 #' when default or inherited independent contrasts make a fixed or random
-#' design overspecified. A factor uses one contrast in all terms of a formula
+#' design overspecified. With the default `formula_parsing = "declared"`, a
+#' factor uses one contrast in all terms of a formula
 #' (a term with an independent prior is exempt and codes all its factors by
 #' level), also in an interaction whose lower-order term is omitted, such as `g:x` in
 #' `~ g + g:x` or `~ g / x`: the omitted term is zero in that contrast's
@@ -129,16 +130,48 @@
 #' level, specify an independent prior for that term,
 #' e.g., `prior_mods = list("g:x" = prior_factor("normal", list(0, 1),
 #' contrast = "independent"))` (or `prior_scale` for a scale formula), or
-#' include the missing term (`~ g * x`). A call whose formulas or random-effect
+#' include the missing term (`~ g * x`), or use `formula_parsing = "R"`. A
+#' call whose formulas or random-effect
 #' blocks fix such a reference-level coefficient at zero signals one message
 #' of class `RoBMA_formula_reference_zero` (also of class
 #' `BayesTools_formula_reference_zero`) that names the cases (field `cases`)
 #' and the remedies available in that call; suppress it with
-#' `suppressMessages(classes = "RoBMA_formula_reference_zero")`. RoBMA codes
-#' factors only by these contrasts (BayesTools' declared coding): a `yi`,
-#' `mods`, `scale`, or `random` formula whose attribute `"coding"` is other
-#' than `"declared"` is refused with an error of class `RoBMA_formula_coding`
-#' (also `RoBMA_data_error`).
+#' `suppressMessages(classes = "RoBMA_formula_reference_zero")`.
+#' @param formula_parsing character. How the factors of the model's formulas
+#' are coded: `"declared"` (the default) or `"R"`. The setting applies to every
+#' formula of the call (`mods` or a `yi` formula, `scale`, and `random`) and is
+#' kept with the fitted object, whose methods (prediction, marginal means,
+#' summaries, prior plots, hypotheses, marginal likelihood) use the same
+#' design. With `"declared"` (BayesTools' declared coding), the columns of a
+#' term depend only on the term and the contrasts of its factors (see
+#' `set_contrast_factor_predictors`): `~ 0 + g` has a structural zero
+#' intercept and the contrast columns of `g`, and `~ g + g:x` is `~ g * x`
+#' with the coefficients of `x` fixed at zero. With `"R"`, the design is the
+#' one [stats::model.matrix()] builds for the written formula with the
+#' factors' contrasts: a factor whose lower-order term the formula omits, and
+#' the first factor of a formula without an intercept, are coded by level
+#' indicators. So `~ 0 + g` has one coefficient per level of `g` (for
+#' example, a model with two intercepts for a factor with two levels) and
+#' `~ g + g:x` has one slope of `x` per level of `g`; random-coefficient
+#' blocks, such as `us(1 + g:x | id)`, are coded the same way. As in R, the
+#' coding of a formula without an intercept depends on the order of its
+#' factors. The default priors of factor terms follow the coding: a term that
+#' R's coding codes by level indicators gets the default factor prior with the
+#' independent contrast (one prior per level coefficient), whatever
+#' `set_contrast_factor_predictors`. An explicit prior for such a term must
+#' use `prior_factor(..., contrast = "independent")` or be a point prior at
+#' zero; a treatment, mean-difference, orthonormal, or ordered prior describes
+#' coefficients the term does not have and is refused with an error of class
+#' `RoBMA_formula_parsing_prior` (also `RoBMA_prior_error`). Model averaging
+#' removes a term by fixing its coefficients at zero in the design of the
+#' complete formula, which equals R's coding of the formula without the term
+#' only when the remaining terms keep their coding (removing `x` from
+#' `~ g * x` keeps the contrast coding of `g:x`). The note of class
+#' `RoBMA_formula_reference_zero` belongs to the declared coding and is not
+#' signalled with `"R"`. A `yi`, `mods`, `scale`, or `random` formula with
+#' the attribute `"coding"` is refused with an error of class
+#' `RoBMA_formula_coding` (also `RoBMA_data_error`): the coding is set by this
+#' argument (the attribute `"declared"` is accepted with the default).
 #' @param prior_informed_field character. The field of the informed prior distributions.
 #' Omit to use the standard default prior specification; explicit `NULL` is invalid.
 #' @param prior_informed_subfield character. The subfield of the informed prior distributions.

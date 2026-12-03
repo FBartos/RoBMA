@@ -93,6 +93,7 @@ bselmodel <- function(
   prior_heterogeneity_allocation, prior_bias,
   standardize_continuous_predictors = TRUE,
   set_contrast_factor_predictors = "treatment",
+  formula_parsing = "declared",
   prior_unit_information_sd, rescale_priors = 1,
   prior_informed_field, prior_informed_subfield,
   effect_direction = "detect", steps,
@@ -135,6 +136,7 @@ bselmodel <- function(
   object$data <- .check_and_list_data(
     .call = match.call(), .envir = parent.frame(), class = "norm",
     set_contrast_factor_predictors = set_contrast_factor_predictors,
+    formula_parsing                = formula_parsing,
     standardize_continuous_predictors = standardize_continuous_predictors,
     effect_direction = effect_direction, measure = measure,
     selection_binding = !isTRUE(dots[["only_data"]]))

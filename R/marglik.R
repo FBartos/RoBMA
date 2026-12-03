@@ -697,6 +697,7 @@ add_marglik.brma <- function(object, parallel = NULL, cores = NULL,
   fixed_formula <- mu_design[["formula"]]
   attr(fixed_formula, "random_terms")      <- NULL
   attr(fixed_formula, "random_components") <- NULL
+  fixed_formula <- .formula_with_parsing(fixed_formula, object[["data"]])
   environment(fixed_formula) <- environment(
     fit_formula_args[["formula_list"]][["mu"]]
   )

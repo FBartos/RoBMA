@@ -32,6 +32,7 @@ brma.glmm(
   prior_lograte,
   standardize_continuous_predictors = TRUE,
   set_contrast_factor_predictors = "treatment",
+  formula_parsing = "declared",
   prior_unit_information_sd,
   rescale_priors = 1,
   prior_informed_field,
@@ -231,7 +232,8 @@ Accepted values are \code{"treatment"}, \code{"meandif"}, \code{"orthonormal"}, 
 level. Random-coefficient blocks reuse the resolved fixed-factor contrast
 unless \code{random_block(contrasts = ...)} overrides it. A warning is issued
 when default or inherited independent contrasts make a fixed or random
-design overspecified. A factor uses one contrast in all terms of a formula
+design overspecified. With the default \code{formula_parsing = "declared"}, a
+factor uses one contrast in all terms of a formula
 (a term with an independent prior is exempt and codes all its factors by
 level), also in an interaction whose lower-order term is omitted, such as \code{g:x} in
 \code{~ g + g:x} or \code{~ g / x}: the omitted term is zero in that contrast's
@@ -240,16 +242,49 @@ reference level of \code{g}; with mean-difference or orthonormal contrasts, the
 slopes of \code{x} average to zero over the levels of \code{g}. For one slope per
 level, specify an independent prior for that term,
 e.g., \code{prior_mods = list("g:x" = prior_factor("normal", list(0, 1), contrast = "independent"))} (or \code{prior_scale} for a scale formula), or
-include the missing term (\code{~ g * x}). A call whose formulas or random-effect
+include the missing term (\code{~ g * x}), or use \code{formula_parsing = "R"}. A
+call whose formulas or random-effect
 blocks fix such a reference-level coefficient at zero signals one message
 of class \code{RoBMA_formula_reference_zero} (also of class
 \code{BayesTools_formula_reference_zero}) that names the cases (field \code{cases})
 and the remedies available in that call; suppress it with
-\code{suppressMessages(classes = "RoBMA_formula_reference_zero")}. RoBMA codes
-factors only by these contrasts (BayesTools' declared coding): a \code{yi},
-\code{mods}, \code{scale}, or \code{random} formula whose attribute \code{"coding"} is other
-than \code{"declared"} is refused with an error of class \code{RoBMA_formula_coding}
-(also \code{RoBMA_data_error}).}
+\code{suppressMessages(classes = "RoBMA_formula_reference_zero")}.}
+
+\item{formula_parsing}{character. How the factors of the model's formulas
+are coded: \code{"declared"} (the default) or \code{"R"}. The setting applies to every
+formula of the call (\code{mods} or a \code{yi} formula, \code{scale}, and \code{random}) and is
+kept with the fitted object, whose methods (prediction, marginal means,
+summaries, prior plots, hypotheses, marginal likelihood) use the same
+design. With \code{"declared"} (BayesTools' declared coding), the columns of a
+term depend only on the term and the contrasts of its factors (see
+\code{set_contrast_factor_predictors}): \code{~ 0 + g} has a structural zero
+intercept and the contrast columns of \code{g}, and \code{~ g + g:x} is \code{~ g * x}
+with the coefficients of \code{x} fixed at zero. With \code{"R"}, the design is the
+one \code{\link[stats:model.matrix]{stats::model.matrix()}} builds for the written formula with the
+factors' contrasts: a factor whose lower-order term the formula omits, and
+the first factor of a formula without an intercept, are coded by level
+indicators. So \code{~ 0 + g} has one coefficient per level of \code{g} (for
+example, a model with two intercepts for a factor with two levels) and
+\code{~ g + g:x} has one slope of \code{x} per level of \code{g}; random-coefficient
+blocks, such as \code{us(1 + g:x | id)}, are coded the same way. As in R, the
+coding of a formula without an intercept depends on the order of its
+factors. The default priors of factor terms follow the coding: a term that
+R's coding codes by level indicators gets the default factor prior with the
+independent contrast (one prior per level coefficient), whatever
+\code{set_contrast_factor_predictors}. An explicit prior for such a term must
+use \code{prior_factor(..., contrast = "independent")} or be a point prior at
+zero; a treatment, mean-difference, orthonormal, or ordered prior describes
+coefficients the term does not have and is refused with an error of class
+\code{RoBMA_formula_parsing_prior} (also \code{RoBMA_prior_error}). Model averaging
+removes a term by fixing its coefficients at zero in the design of the
+complete formula, which equals R's coding of the formula without the term
+only when the remaining terms keep their coding (removing \code{x} from
+\code{~ g * x} keeps the contrast coding of \code{g:x}). The note of class
+\code{RoBMA_formula_reference_zero} belongs to the declared coding and is not
+signalled with \code{"R"}. A \code{yi}, \code{mods}, \code{scale}, or \code{random} formula with
+the attribute \code{"coding"} is refused with an error of class
+\code{RoBMA_formula_coding} (also \code{RoBMA_data_error}): the coding is set by this
+argument (the attribute \code{"declared"} is accepted with the default).}
 
 \item{prior_unit_information_sd}{numeric. The unit information standard deviation (\eqn{\sigma_{unit}}).
 Cannot be used together with \code{prior_informed_field}.}

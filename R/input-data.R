@@ -282,6 +282,10 @@ NULL
 # @param measure The effect size measure (used for "glmm" class to determine
 #                outcome type: "OR" for binomial, "IRR" for Poisson)
 # @param standardize_continuous_predictors Whether to standardize continuous predictors
+# @param formula_parsing How the formulas of the call code their factors:
+#        "declared" (BayesTools' declared coding) or "R" (stats::model.matrix()).
+#        Stored as the data attribute "formula_parsing" only for "R"; data
+#        without it (also those saved before the argument) are "declared".
 # @param skip_validation Whether to skip predictor validation checks (variability/levels).
 #        Should be TRUE when processing newdata for prediction. (validation done in BayesTools::JAGS_formula())
 #
@@ -291,6 +295,7 @@ NULL
 #   - scale: scale information (data.frame or NULL)
 .check_and_list_data <- function(.call, .envir, class = "norm", measure,
                                  set_contrast_factor_predictors, standardize_continuous_predictors,
+                                 formula_parsing = "declared",
                                  effect_direction = "positive", skip_validation = FALSE,
                                  allow_na_drop = TRUE,
                                  random_group_covariance = NULL,
@@ -301,6 +306,7 @@ NULL
   .check_measure(measure, class = class)
   BayesTools::check_bool(standardize_continuous_predictors, "standardize_continuous_predictors", allow_NA = FALSE)
   BayesTools::check_char(set_contrast_factor_predictors, "set_contrast_factor_predictors", allow_values = c("treatment", "meandif", "orthonormal", "independent"), allow_NA = FALSE)
+  BayesTools::check_char(formula_parsing, "formula_parsing", allow_values = c("declared", "R"), allow_NA = FALSE)
   if (missing(effect_direction)) {
     effect_direction <- "positive"
   }
@@ -322,8 +328,8 @@ NULL
   ### Step 1: Extract and validate outcome variables (dispatch based on class)
   outcome_result <- switch(
     class,
-    "norm" = .check_and_list_data.outcome.norm(.call, data, .envir, effect_direction, skip_validation),
-    "mv"   = .check_and_list_data.outcome.mv(.call, data, .envir, effect_direction, skip_validation),
+    "norm" = .check_and_list_data.outcome.norm(.call, data, .envir, effect_direction, skip_validation, formula_parsing),
+    "mv"   = .check_and_list_data.outcome.mv(.call, data, .envir, effect_direction, skip_validation, formula_parsing),
     "glmm" = switch(
       measure,
       "OR"  = .check_and_list_data.outcome.bin(.call, data, .envir, skip_validation),
@@ -357,25 +363,28 @@ NULL
     attr(data_mods, "formula_yi") <- formula_yi
   } else {
     data_mods <- .check_and_list_data.predictors(
-      .call  = .call,
-      data   = data,
-      .envir = .envir,
-      name   = "mods",
-      k      = k
+      .call           = .call,
+      data            = data,
+      .envir          = .envir,
+      name            = "mods",
+      k               = k,
+      formula_parsing = formula_parsing
     )
   }
 
   data_scale <- .check_and_list_data.scale(
-    .call  = .call,
-    data   = data,
-    .envir = .envir,
-    k      = k
+    .call           = .call,
+    data            = data,
+    .envir          = .envir,
+    k               = k,
+    formula_parsing = formula_parsing
   )
   data_random <- .check_and_list_data.random(
     .call                   = .call,
     data                    = data,
     .envir                  = .envir,
     k                       = k,
+    formula_parsing         = formula_parsing,
     random_group_covariance = random_group_covariance
   )
   if (identical(class, "mv") && !is.null(data_scale) &&
@@ -576,6 +585,9 @@ NULL
   attr(data_list, "cluster")                            <- cluster_provided
   attr(data_list, "standardize_continuous_predictors")  <- standardize_continuous_predictors
   attr(data_list, "set_contrast_factor_predictors")     <- set_contrast_factor_predictors
+  if (identical(formula_parsing, "R")) {
+    attr(data_list, "formula_parsing")                  <- formula_parsing
+  }
   attr(data_list, "effect_direction")                   <- effect_direction
   if (selection_binding) {
     attr(data_list, "selection_binding") <- list(
@@ -607,44 +619,50 @@ NULL
 
 
 # RoBMA codes the factors of its formulas by the contrasts of their priors
-# (BayesTools' declared coding). A formula argument (named 'name' in the
-# refusal) whose attribute "coding" asks for another coding is refused; the
-# attribute "declared" or none changes nothing. A random-effect formula
-# (random = TRUE) may also be a random_effects_formula() object, whose own
-# formula carries the attribute too.
-.check_and_list_data.formula_coding <- function(formula, name, random = FALSE) {
+# (BayesTools' declared coding), or by R's coding with formula_parsing = "R".
+# A formula argument (named 'name' in the refusal) whose attribute "coding"
+# asks for another coding is refused; under the declared coding, the
+# attribute "declared" or none changes nothing. The coding of all formulas of
+# a call is set by 'formula_parsing' (RoBMA sets the attribute where it
+# compiles them, .formula_with_parsing()), so an attribute that asks for
+# another coding is refused, and so is the attribute "declared" with
+# formula_parsing = "R". A random-effect formula may also be a
+# random_effects_formula() object, whose own formula carries the attribute too.
+.check_and_list_data.formula_coding <- function(formula, name, formula_parsing) {
 
   codings <- list(attr(formula, "coding", exact = TRUE))
   if (inherits(formula, "BayesTools_random_effects")) {
     codings <- c(codings, list(attr(formula[["formula"]], "coding", exact = TRUE)))
   }
-  refused <- Filter(function(coding) !is.null(coding) && !identical(coding, "declared"), codings)
-  if (length(refused) == 0L) {
+  codings <- Filter(Negate(is.null), codings)
+  refused <- Filter(function(coding) !identical(coding, "declared"), codings)
+  contradicted <- identical(formula_parsing, "R") && length(codings) > 0L
+  if (length(refused) == 0L && !contradicted) {
     return(invisible(TRUE))
   }
 
-  remedy <- if (random) {
+  coding  <- if (length(refused) > 0L) refused[[1L]] else codings[[1L]]
+  message <- paste0(
+    "The '", name, "' formula has the attribute \"coding\" = ",
+    paste0(deparse(coding), collapse = ""), ". "
+  )
+  message <- if (length(refused) > 0L) {
     paste0(
-      "For one random coefficient per level of a factor in a block, use ",
-      "prior_heterogeneity = prior_random(<block> = random_block(contrasts = ",
-      "c(<factor> = \"independent\")))."
+      message, "RoBMA sets the coding of every formula of a call with the ",
+      "argument 'formula_parsing': remove the attribute and use ",
+      "formula_parsing = \"R\" for R's coding (the design of stats::model.matrix()) ",
+      "of all formulas of the call."
     )
   } else {
-    prior_argument <- if (startsWith(name, "scale")) "prior_scale" else "prior_mods"
     paste0(
-      "For one coefficient per level of a factor, give its term an independent ",
-      "prior in '", prior_argument, "' (prior_factor(..., contrast = ",
-      "\"independent\"))."
+      message, "It contradicts formula_parsing = \"R\", which sets R's coding of ",
+      "all formulas of the call: remove the attribute, or use ",
+      "formula_parsing = \"declared\"."
     )
   }
   stop(structure(
     list(
-      message = paste0(
-        "The '", name, "' formula has the attribute \"coding\" = ",
-        paste0(deparse(refused[[1L]]), collapse = ""), ", which RoBMA does not ",
-        "support: RoBMA codes factors by the contrasts of their priors ",
-        "(declared coding). Remove the attribute. ", remedy
-      ),
+      message  = message,
       call     = NULL,
       argument = name
     ),
@@ -656,12 +674,12 @@ NULL
 # Fixed and scale formulas are later compiled by BayesTools::JAGS_formula().
 # Validate its deliberately narrow replay grammar before model.frame() can
 # materialize an input design that the fitting backend cannot reproduce.
-.check_and_list_data.validate_fixed_formula <- function(formula, name) {
+.check_and_list_data.validate_fixed_formula <- function(formula, name, formula_parsing) {
 
   if (!inherits(formula, "formula")) {
     stop("Internal error: 'formula' must be a formula.", call. = FALSE)
   }
-  .check_and_list_data.formula_coding(formula, name)
+  .check_and_list_data.formula_coding(formula, name, formula_parsing)
 
   validate_expression <- function(expression) {
 
@@ -792,7 +810,8 @@ NULL
 #   - slab_provided: logical, whether slab was provided by user
 #   - cluster_provided: logical, whether cluster was provided by user
 #   - na_check_cols: character vector of column names to check for NAs
-.check_and_list_data.outcome.norm <- function(.call, data, .envir, effect_direction, skip_validation = FALSE) {
+.check_and_list_data.outcome.norm <- function(.call, data, .envir, effect_direction, skip_validation = FALSE,
+                                              formula_parsing) {
 
   # Extract yi (may be a formula like yi ~ mod1 + mod2)
   yi <- .get_variable(.call, data, .envir, "yi")
@@ -804,7 +823,7 @@ NULL
   if (inherits(yi, "formula")) {
 
     formula_yi <- yi
-    .check_and_list_data.validate_fixed_formula(yi, "yi")
+    .check_and_list_data.validate_fixed_formula(yi, "yi", formula_parsing)
 
     # Check that mods is not also specified (would be ambiguous)
     mods_check <- .get_variable(.call, data, .envir, "mods")
@@ -899,7 +918,8 @@ NULL
 
 # Internal function to extract and validate outcome variables for normal models
 # with a known working variance-covariance matrix.
-.check_and_list_data.outcome.mv <- function(.call, data, .envir, effect_direction, skip_validation = FALSE) {
+.check_and_list_data.outcome.mv <- function(.call, data, .envir, effect_direction, skip_validation = FALSE,
+                                            formula_parsing) {
 
   yi <- .get_variable(.call, data, .envir, "yi")
 
@@ -909,7 +929,7 @@ NULL
   if (inherits(yi, "formula")) {
 
     formula_yi <- yi
-    .check_and_list_data.validate_fixed_formula(yi, "yi")
+    .check_and_list_data.validate_fixed_formula(yi, "yi", formula_parsing)
 
     mods_check <- .get_variable(.call, data, .envir, "mods")
     if (!is.null(mods_check)) {
@@ -1362,7 +1382,7 @@ NULL
 # @param k The expected number of rows
 #
 # @return A data.frame with predictor variables (with "formula" attribute) or NULL
-.check_and_list_data.predictors <- function(.call, data, .envir, name, k) {
+.check_and_list_data.predictors <- function(.call, data, .envir, name, k, formula_parsing) {
 
   # Check if argument is in the call
   arg_index <- match(name, names(.call))
@@ -1387,14 +1407,15 @@ NULL
                 conditionMessage(attr(mods, "condition"))), call. = FALSE)
 
   .check_and_list_data.predictors_value(
-    predictors = mods,
-    data       = data,
-    name       = name,
-    k          = k
+    predictors      = mods,
+    data            = data,
+    name            = name,
+    k               = k,
+    formula_parsing = formula_parsing
   )
 }
 
-.check_and_list_data.predictors_value <- function(predictors, data, name, k) {
+.check_and_list_data.predictors_value <- function(predictors, data, name, k, formula_parsing) {
 
   # Handle formula input
   if (inherits(predictors, "formula")) {
@@ -1409,7 +1430,7 @@ NULL
       original_formula <- predictors
     }
 
-    .check_and_list_data.validate_fixed_formula(predictors, name)
+    .check_and_list_data.validate_fixed_formula(predictors, name, formula_parsing)
 
     # Create model frame from formula
     if (!is.null(data) && is.data.frame(data)) {
@@ -1469,7 +1490,7 @@ NULL
   }
 }
 
-.check_and_list_data.scale <- function(.call, data, .envir, k) {
+.check_and_list_data.scale <- function(.call, data, .envir, k, formula_parsing) {
 
   arg_index <- match("scale", names(.call))
   if (is.na(arg_index)) {
@@ -1510,10 +1531,11 @@ NULL
 
     scale_components <- lapply(names(scale), function(component) {
       component_data <- .check_and_list_data.predictors_value(
-        predictors = scale[[component]],
-        data       = data,
-        name       = paste0("scale$", component),
-        k          = k
+        predictors      = scale[[component]],
+        data            = data,
+        name            = paste0("scale$", component),
+        k               = k,
+        formula_parsing = formula_parsing
       )
       attr(component_data, "component") <- component
       attr(component_data, "source")    <- paste0("tau_", component)
@@ -1527,10 +1549,11 @@ NULL
   }
 
   .check_and_list_data.predictors_value(
-    predictors = scale,
-    data       = data,
-    name       = "scale",
-    k          = k
+    predictors      = scale,
+    data            = data,
+    name            = "scale",
+    k               = k,
+    formula_parsing = formula_parsing
   )
 }
 
@@ -1554,7 +1577,7 @@ NULL
   aliases[!is.na(aliases) & nzchar(aliases)]
 }
 
-.check_and_list_data.random <- function(.call, data, .envir, k,
+.check_and_list_data.random <- function(.call, data, .envir, k, formula_parsing,
                                         random_group_covariance = NULL) {
 
   arg_index <- match("random", names(.call))
@@ -1586,7 +1609,7 @@ NULL
   }
 
   # a formula, a random_effects_formula() object, or a list of formulas
-  .check_and_list_data.formula_coding(random, "random", random = TRUE)
+  .check_and_list_data.formula_coding(random, "random", formula_parsing)
   if (is.list(random) && !inherits(random, "BayesTools_random_effects")) {
     component_names <- names(random)
     if (is.null(component_names)) {
@@ -1596,7 +1619,7 @@ NULL
       .check_and_list_data.formula_coding(
         random[[i]],
         if (nzchar(component_names[[i]])) paste0("random$", component_names[[i]]) else paste0("random[[", i, "]]"),
-        random = TRUE
+        formula_parsing
       )
     }
   }
@@ -3155,6 +3178,7 @@ print.RoBMA_data <- function(x, n = 6, ...) {
   # extract settings from the original fitted object's data attributes
   original_data <- object[["data"]]
   set_contrast_factor_predictors    <- attr(original_data, "set_contrast_factor_predictors")
+  formula_parsing                   <- .data_formula_parsing(original_data)
   standardize_continuous_predictors <- attr(original_data, "standardize_continuous_predictors")
   effect_direction                  <- .effect_direction(object)
   outcome_type                      <- .outcome_type(object)
@@ -3300,6 +3324,7 @@ print.RoBMA_data <- function(x, n = 6, ...) {
     measure = measure,
     set_contrast_factor_predictors    = set_contrast_factor_predictors,
     standardize_continuous_predictors = standardize_continuous_predictors,
+    formula_parsing                   = formula_parsing,
     effect_direction                  = effect_direction,
     skip_validation                   = TRUE,
     allow_na_drop                     = FALSE

@@ -96,8 +96,10 @@
 
 # The note for the collected 'cases' (rows of the BayesTools field 'cases'
 # with the formula parameter), NULL without a case. One paragraph per formula
-# and random-effect block. The fields hold the distinct cases and the pooled
-# fixed-effect terms, factors and blocks.
+# and random-effect block, and a last one with the remedy for the whole call,
+# formula_parsing = "R" (R's coding gives no such case: BayesTools signals
+# them only under the declared coding). The fields hold the distinct cases and
+# the pooled fixed-effect terms, factors and blocks.
 .formula_reference_zero_note <- function(cases, data) {
 
   if (is.null(cases) || nrow(cases) == 0L) {
@@ -121,7 +123,7 @@
       "BayesTools_formula_message", "message", "condition"
     ),
     list(
-      message    = paste0(paste0(paragraphs, collapse = "\n"), "\n"),
+      message    = paste0(paste0(c(paragraphs, .formula_reference_zero_parsing_remedy), collapse = "\n"), "\n"),
       call       = NULL,
       cases      = cases,
       terms      = unique(cases[["term"]][fixed]),
@@ -193,6 +195,13 @@
     " is fixed at zero."
   )
 }
+
+
+# The remedy for every case of a call: R's coding of all its formulas.
+.formula_reference_zero_parsing_remedy <- paste0(
+  "Alternatively, formula_parsing = \"R\" codes these terms by level indicators, ",
+  "as stats::model.matrix() does; it applies R's coding to every formula of the call."
+)
 
 
 # Names as R argument names (tags) in printed code: backquoted when not
