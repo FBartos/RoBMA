@@ -900,8 +900,9 @@ fit_catalog <- function() {
   # (formula_parsing = "R"), and the matching declared model
   formula_parsing_catalog <- data.frame(
     name = c("formula_parsing_two_intercepts", "formula_parsing_two_intercepts_matching",
-             "formula_parsing_cells", "formula_parsing_BMA", "formula_parsing_brma.mv"),
-    class = c("brma.norm", "brma.norm", "brma.norm", "BMA.norm", "brma.mv"),
+             "formula_parsing_cells", "formula_parsing_BMA", "formula_parsing_brma.mv",
+             "formula_parsing_scale"),
+    class = c("brma.norm", "brma.norm", "brma.norm", "BMA.norm", "brma.mv", "brma.mv"),
     family = "norm",
     source_file = "test-01-formula-parsing.R",
     has_metafor = FALSE, has_loo = FALSE, has_waic = FALSE, has_marglik = FALSE,
@@ -911,7 +912,8 @@ fit_catalog <- function() {
       c("normal", "factor_mods"),
       c("normal", "factor_mods", "formula_parsing"),
       c("normal", "factor_mods", "product_space", "formula_parsing"),
-      c("brma.mv", "normal", "known_v", "mods", "random", "formula_parsing")
+      c("brma.mv", "normal", "known_v", "mods", "random", "formula_parsing"),
+      c("brma.mv", "normal", "known_v", "mods", "random", "scale", "formula_parsing")
     )),
     stringsAsFactors = FALSE
   )

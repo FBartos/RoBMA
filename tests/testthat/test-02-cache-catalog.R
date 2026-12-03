@@ -1049,7 +1049,8 @@ test_that("fit catalog is internally consistent", {
     "formula_parsing_two_intercepts_matching",
     "formula_parsing_cells",
     "formula_parsing_BMA",
-    "formula_parsing_brma.mv"
+    "formula_parsing_brma.mv",
+    "formula_parsing_scale"
   )
   expect_equal(catalog[["name"]][!catalog[["has_loo"]]], no_loo_fits,
                info = "selected brma.mv cache fixtures omit pre-computed LOO")
@@ -1232,6 +1233,7 @@ test_that("fit catalog is internally consistent", {
       "formula_parsing_cells",
       "formula_parsing_BMA",
       "formula_parsing_brma.mv",
+      "formula_parsing_scale",
       "weighted_gaussian_cluster_loo"
     )
   )

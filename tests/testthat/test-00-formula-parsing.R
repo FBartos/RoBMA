@@ -526,13 +526,19 @@ test_that("coding attributes are refused, also the declared attribute with formu
 })
 
 
-test_that("formula_parsing = \"declared\" is the default and objects without the setting are declared", {
+test_that("formula_parsing = \"declared\" (the default) gives the priors and designs of RoBMA before the argument", {
 
+  # built from RoBMA 74931b0cb, which has no formula_parsing argument
+  # (helper-formula-parsing-declared.R)
+  reference <- readRDS(testthat::test_path("fixtures", "formula-parsing-declared-reference.rds"))
+  expect_identical(names(reference), names(.fp_declared_reference_calls()))
+  expect_equal(.fp_declared_reference(), reference)
+  expect_equal(.fp_declared_reference(formula_parsing = "declared"), reference)
+
+  # the default is stored as no setting; objects without it are declared
   for (constructor in c("brma", "BMA", "brma.glmm", "brma.mv")) {
-    extra <- if (.fp_families[[constructor]] == "mv") list(random = ~ us(1 + g:x | id))
-    default  <- do.call(.fp_build, c(list(constructor, mods = ~ g + g:x), extra))
-    declared <- do.call(.fp_build, c(list(constructor, mods = ~ g + g:x, formula_parsing = "declared"), extra))
-    expect_identical(serialize(declared[["value"]], NULL), serialize(default[["value"]], NULL), info = constructor)
+    extra   <- if (.fp_families[[constructor]] == "mv") list(random = ~ us(1 + g:x | id))
+    default <- do.call(.fp_build, c(list(constructor, mods = ~ g + g:x, formula_parsing = "declared"), extra))
     expect_null(attr(default[["value"]][["data"]], "formula_parsing"))
     expect_identical(.data_formula_parsing(default[["value"]][["data"]]), "declared")
   }

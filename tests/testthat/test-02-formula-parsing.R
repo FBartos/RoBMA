@@ -78,6 +78,33 @@ test_that("the level cells and slopes of ~ g + g:h + g:x are the coefficients of
 })
 
 
+test_that("a named scale formula has R's design and its heterogeneity draws are the design times the draws", {
+
+  fit    <- load_fit("formula_parsing_scale")
+  data   <- load_info("formula_parsing_scale")[["data"]]
+  design <- .fitted_formula_design(fit, "log_tau_id")
+  expect_identical(design[["coding"]], "R")
+  # R's design of ~ h + h:x: one slope of 'x' per level of 'h'
+  expect_identical(design[["raw_column_names"]], colnames(stats::model.matrix(~ h + h:x, data)))
+  expect_identical(design[["raw_column_names"]], c("(Intercept)", "hv", "hu:x", "hv:x"))
+
+  posterior <- unclass(as.matrix(.get_posterior_samples(fit[["fit"]])))
+  intercept <- posterior[, "log_tau_id_intercept"]
+  # the scale formula is log(intercept) + X beta (BayesTools' "log(intercept)")
+  expect_true(isTRUE(design[["log_intercept"]]))
+  slopes   <- posterior[, c("log_tau_id_h", "log_tau_id_h__xXx__x[1]", "log_tau_id_h__xXx__x[2]")]
+  expected <- log(intercept) + slopes %*% t(as.matrix(design[["model_matrix"]])[, -1L])
+  tau      <- predict(fit, type = "terms.scale")[["id"]]
+  expect_equal(unname(log(unclass(as.matrix(tau)))), unname(expected))
+  expect_equal(unname(unclass(as.matrix(predict(fit, newdata = data, type = "terms.scale")[["id"]]))),
+               unname(unclass(as.matrix(tau))))
+  # level 'u' at the centre of the standardized 'x' has the intercept alone
+  centre <- predict(fit, newdata = data.frame(g = "a", h = "u", x = mean(data[["x"]]), id = "s01"),
+                    type = "terms.scale")[["id"]]
+  expect_lt(max(abs(log(unclass(as.matrix(centre)))[, 1L] - log(intercept))), 1e-12)
+})
+
+
 test_that("hypothesis() tests one level coefficient of a level-coded interaction, by its selector only", {
 
   fit       <- load_fit("formula_parsing_cells")
@@ -125,7 +152,7 @@ test_that("hypothesis() tests one level coefficient of a level-coded interaction
 test_that("predictions with and without newdata use the fitted R-coded design", {
 
   for (name in c("formula_parsing_two_intercepts", "formula_parsing_cells", "formula_parsing_BMA",
-                 "formula_parsing_brma.mv")) {
+                 "formula_parsing_brma.mv", "formula_parsing_scale")) {
     fit  <- load_fit(name)
     data <- load_info(name)[["data"]]
     expect_equal(
