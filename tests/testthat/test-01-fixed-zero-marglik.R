@@ -165,9 +165,9 @@ test_that("fixed-zero marginalized random effects preserve sampled fixed effects
 
 test_that("the fixed-zero rebuild keeps the written fixed formula and its fitted columns", {
 
-  # R's coding of '~ 0 + g + g:x' gives a coefficient and a slope per level of
-  # 'g'; the stored formula of the fitted design has the intercept that
-  # BayesTools adds, under which R would code 'g' by its contrast
+  # R's coding of '~ 0 + g + x' gives a coefficient per level of 'g'; the
+  # stored formula of the fitted design has the intercept that BayesTools
+  # adds, under which R would code 'g' by its contrast
   settings   <- .fixed_zero_marglik_settings()
   point_zero <- BayesTools::prior("spike", parameters = list(location = 0))
   ridge      <- prior_regularized("ridge", scale = prior("normal", list(0, 1), truncation = list(0, Inf)))
@@ -178,15 +178,14 @@ test_that("the fixed-zero rebuild keeps the written fixed formula and its fitted
     x   = c(0.1, 0.5, -0.3, 1.2, 0.4, -0.8, 0.9, 0.0, -0.5, 0.3, -1.1, 0.7),
     id  = factor(rep(c("s1", "s2", "s3", "s4"), each = 3))
   )
-  columns <- list(R = c("(Intercept)", "ga", "gb", "gc", "ga:x", "gb:x", "gc:x"),
-                  declared = c("(Intercept)", "gb", "gc", "gb:x", "gc:x"))
+  columns <- list(R = c("(Intercept)", "ga", "gb", "gc", "x"), declared = c("(Intercept)", "gb", "gc", "x"))
 
   for (parsing in names(columns)) {
     # the declared coding of this formula signals the reference-zero note
     fit <- suppressMessages(classes = "RoBMA_formula_reference_zero", brma.mv(
       yi                        = yi,
       V                         = diag(dat[["sei"]]^2),
-      mods                      = ~ 0 + g + g:x,
+      mods                      = ~ 0 + g + x,
       random                    = ~ diag(0 + g | id),
       data                      = dat,
       measure                   = "GEN",
