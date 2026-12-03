@@ -50,7 +50,11 @@ The available options are:
   thread count; single-state fitting and bridge-sampling evaluations
   stay serial. A model fitted with `parallel = FALSE` does its
   post-processing serially unless this option sets an explicit thread
-  count.
+  count. Builds with OpenMP stay within the OpenMP runtime's own thread
+  limit; builds without OpenMP (such as CRAN's macOS builds) cap the
+  native threads by a positive `OMP_THREAD_LIMIT` environment variable,
+  and at two under an active `_R_CHECK_LIMIT_CORES_` (as set by
+  `R CMD check --as-cran`).
 
 - `check_scaling`:
 
