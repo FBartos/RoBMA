@@ -177,7 +177,15 @@
 #' where [stats::model.matrix()] also gives `flagFALSE`); and a logical
 #' predictor that R codes by one indicator per level in a fixed formula
 #' (`~ 0 + flag`) is refused unless `standardize_continuous_predictors`
-#' makes it numeric. As in R, the design can be overparameterized: a warning
+#' makes it numeric. With standardized continuous predictors (the default), a
+#' `mods` or `yi` formula without an intercept whose level-coded factor terms
+#' span the omitted intercept is refused with an error of class
+#' `RoBMA_formula_parsing_scale` (also `RoBMA_data_error`) when the
+#' coefficients of a standardized predictor cannot be returned to the
+#' original scale in the formula's own coefficients, such as `~ 0 + g + x` and
+#' `~ 0 + g * x` (but not `~ 0 + g + g:x`, whose level slopes return the shift
+#' to the level coefficients): use `standardize_continuous_predictors = FALSE`
+#' or add the intercept. As in R, the design can be overparameterized: a warning
 #' reports when the terms with default priors that R codes by level
 #' indicators are linearly dependent together with the intercept (such as
 #' `~ g:h`, whose level cells sum to the intercept); a design made

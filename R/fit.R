@@ -965,6 +965,7 @@
 
 .fit_and_finalize_object <- function(object, only_priors = FALSE) {
 
+  .check_formula_parsing_scale(object)
   if (.selection_retains_sampling(object[["data"]]) && !inherits(object, "brma.mv")) {
     .selection_check_sampling_completion(object)
   }

@@ -951,6 +951,198 @@
   stop(condition)
 }
 
+
+# formula_parsing = "R" with standardized continuous predictors refuses a
+# location formula without an intercept whose coefficients BayesTools cannot
+# return to the original predictor scale (.formula_parsing_scale_offence()),
+# before fitting, for every constructor (.fit_and_finalize_object()).
+.check_formula_parsing_scale <- function(object) {
+
+  data <- object[["data"]]
+  if (!identical(.data_formula_parsing(data), "R") ||
+      !isTRUE(.data_standardize_continuous_predictors(data))) {
+    return(invisible(NULL))
+  }
+  offence <- .formula_parsing_scale_offence(data, object[["priors"]])
+  if (!is.null(offence)) {
+    .stop_formula_parsing_scale(offence, data)
+  }
+
+  invisible(NULL)
+}
+
+
+# BayesTools maps the standardized coefficients of a formula to the original
+# predictor scale from the fitted design: centering a standardized predictor
+# 'x' shifts the coefficients of the lower-order columns of its term, and the
+# map pairs each such shift with one column that has the same categorical
+# coding (the intercept for 'x', the column of level 'a' of 'g' for the slope
+# of level 'a' in 'g:x'); otherwise it solves the shifts in the categorical
+# basis of the design, which needs that basis to have full rank. A formula
+# without an intercept keeps the intercept in its design as a structural zero.
+# When R's coding codes a factor term by level indicators, whose columns span
+# that intercept (~ 0 + g + x), a shift paired with the intercept reports an
+# original-scale intercept the formula does not have, and a shift without a
+# single pair makes the basis rank deficient (the summary stops with
+# 'original_scale_not_identified', after fitting). Under R's coding of the
+# location formula ('mods' or the 'yi' formula) of 'data', with the
+# standardization of 'data' and the priors 'priors', this mirrors that
+# pairing on the compiled design (whose categorical columns are the design of
+# the data with the continuous predictors set to one) and returns NULL when
+# every shift has its pair, otherwise the first term whose shift has none or
+# the intercept ('term', its shifted predictors 'predictors'), the level-coded
+# factor terms that span the intercept ('spanning') and the lower-order terms
+# the formula lacks ('missing'). Without an intercept spanned by factor terms,
+# or without a standardized predictor with a nonzero center, the map is the
+# one of the declared coding of the same design and nothing is returned.
+.formula_parsing_scale_offence <- function(data, priors) {
+
+  if (!.is_data_mods(data)) {
+    return(NULL)
+  }
+  formula <- attr(data[["mods"]], "formula")
+  if (attr(stats::terms(formula), "intercept") != 0L) {
+    return(NULL)
+  }
+  # the fixed formula as fitting compiles it (.create_jags_formula_args()),
+  # with R's coding
+  attr(data, "formula_parsing") <- "R"
+  source  <- .fitted_formula_source("mu", data)
+  formula <- .formula_with_parsing(formula, data)
+  environment(formula) <- environment(.create_fit_formula_list(data = data, parameter = source))
+  prior_list <- .create_fit_formula_prior_list(priors = priors, parameter = source)
+  compile <- function(data_frame, formula_scale) {
+    BayesTools::JAGS_formula(
+      formula       = formula,
+      parameter     = "mu",
+      data          = data_frame,
+      prior_list    = prior_list,
+      formula_scale = formula_scale
+    )
+  }
+  data_frame <- .create_fit_formula_data_list(data = data, parameter = source)
+  fitted     <- compile(data_frame, .data_standardize_continuous_predictors(data))
+  design     <- fitted[["formula_design"]]
+  scale      <- fitted[["formula_scale"]]
+  codes      <- design[["factor_codes"]]
+  if (!is.matrix(codes) || length(codes) == 0L) {
+    return(NULL)
+  }
+
+  labels      <- attr(design[["terms"]], "term.labels")
+  variables   <- rownames(codes)
+  # factors, and logical predictors the standardization leaves logical
+  categorical <- variables[vapply(variables, function(variable) {
+    is.factor(data_frame[[variable]]) || is.character(data_frame[[variable]]) ||
+      (is.logical(data_frame[[variable]]) && is.null(scale[[paste0("mu_", variable)]]))
+  }, logical(1))]
+  shifted <- setdiff(variables, categorical)[vapply(setdiff(variables, categorical), function(variable) {
+    center <- scale[[paste0("mu_", variable)]][["mean"]]
+    !is.null(center) && isTRUE(as.numeric(center)[1L] != 0)
+  }, logical(1))]
+  if (length(shifted) == 0L) {
+    return(NULL)
+  }
+
+  # the columns of the factor-only terms span the structural intercept
+  term_variables <- lapply(stats::setNames(nm = labels), function(term) variables[codes[, term] > 0L])
+  assign         <- design[["assign"]]
+  factor_only    <- which(vapply(term_variables, function(variable) all(variable %in% categorical), logical(1)))
+  columns        <- which(assign %in% factor_only)
+  model_matrix   <- as.matrix(design[["model_matrix"]])
+  if (length(columns) == 0L ||
+      qr(cbind(1, model_matrix[, columns, drop = FALSE]))[["rank"]] != qr(model_matrix[, columns, drop = FALSE])[["rank"]]) {
+    return(NULL)
+  }
+
+  # the categorical coding of each column (BayesTools' map sets the
+  # continuous predictors to one)
+  ones <- data_frame
+  for (variable in intersect(setdiff(all.vars(formula), categorical), names(ones))) {
+    ones[[variable]] <- rep(1, nrow(ones))
+  }
+  categorical_design <- compile(ones, NULL)[["formula_design"]]
+  if (!identical(categorical_design[["raw_column_names"]], design[["raw_column_names"]])) {
+    stop("The categorical coding of the 'mu' formula does not match its fitted design.", call. = FALSE)
+  }
+  coding   <- as.matrix(categorical_design[["model_matrix"]])
+  position <- stats::ave(seq_along(assign), assign, FUN = seq_along)
+  column_variables <- lapply(assign, function(term) if (term == 0L) character() else term_variables[[term]])
+
+  offences <- list()
+  for (column in which(assign > 0L)) {
+    term   <- labels[[assign[[column]]]]
+    scaled <- intersect(term_variables[[term]], shifted)
+    for (size in seq_along(scaled)) {
+      for (dropped in utils::combn(scaled, size, simplify = FALSE)) {
+        lower   <- setdiff(term_variables[[term]], dropped)
+        partner <- which(vapply(seq_along(assign), function(k) {
+          setequal(column_variables[[k]], lower) && position[[k]] == position[[column]] &&
+            identical(coding[, k], coding[, column])
+        }, logical(1)))
+        if (length(partner) != 1L || assign[[partner]] == 0L) {
+          offences[[length(offences) + 1L]] <- list(
+            term    = term,
+            missing = if (length(lower) > 0L && !any(vapply(term_variables, setequal, logical(1), lower))) {
+              paste(lower, collapse = ":")
+            }
+          )
+        }
+      }
+    }
+  }
+  if (length(offences) == 0L) {
+    return(NULL)
+  }
+
+  term <- offences[[1L]][["term"]]
+  list(
+    term       = term,
+    predictors = intersect(term_variables[[term]], shifted),
+    spanning   = labels[factor_only][vapply(labels[factor_only], function(label) {
+      all(codes[term_variables[[label]], label] == 2L)
+    }, logical(1))],
+    missing    = unique(unlist(lapply(offences, `[[`, "missing")))
+  )
+}
+
+
+# The refusal of .check_formula_parsing_scale().
+.stop_formula_parsing_scale <- function(offence, data) {
+
+  quoted   <- function(names) paste0("'", names, "'", collapse = " and ")
+  yi       <- !is.null(attr(data[["mods"]], "formula_yi", exact = TRUE))
+  formula  <- .formula_parsing_formula_label("mods", data, NULL)
+  spanning <- offence[["spanning"]]
+  missing  <- offence[["missing"]]
+
+  stop(structure(
+    list(
+      message = paste0(
+        "With formula_parsing = \"R\" and standardized continuous predictors, the original-scale ",
+        "coefficients of the term '", offence[["term"]], "' of ", formula, " are unavailable: ",
+        formula, " has no intercept, ",
+        if (length(spanning)) paste0("R codes its term", if (length(spanning) > 1L) "s", " ", quoted(spanning),
+                                     " by level indicators, which span") else "R's coding of its factor terms spans",
+        " the omitted intercept, and the shift from centering the standardized predictor",
+        if (length(offence[["predictors"]]) > 1L) "s", " ", quoted(offence[["predictors"]]),
+        " cannot be assigned to the formula's own coefficients (the original-scale summary would ",
+        "stop or report the omitted intercept). Use standardize_continuous_predictors = FALSE, ",
+        "or add the intercept", if (length(missing)) paste0(
+          " and the lower-order term", if (length(missing) > 1L) "s", " ", quoted(missing)
+        ), " to ", formula, "."
+      ),
+      call       = NULL,
+      argument   = if (yi) "yi" else "mods",
+      term       = offence[["term"]],
+      predictors = offence[["predictors"]],
+      spanning   = spanning,
+      missing    = missing
+    ),
+    class = c("RoBMA_formula_parsing_scale", "RoBMA_data_error", "error", "condition")
+  ))
+}
+
 .assign_prior_list.scale <- function(
     prior_list, prior_intercept, measure, data, prior_unit_information_sd,
     prior_informed_field, prior_informed_subfield, rescale_priors) {
