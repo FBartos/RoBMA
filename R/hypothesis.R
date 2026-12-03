@@ -94,6 +94,9 @@
 #' hypothesis(fit, "-0.1 <= mu <= 0.1", include_probabilities = TRUE)
 #' hypothesis(fit, "mu = 0", include_densities = TRUE, include_method = TRUE)
 #'
+#' # More than two hypotheses: each against the others, and every pair
+#' hypothesis(fit, "mu < 0 vs mu = 0 vs mu > 0", include_pairwise = TRUE)
+#'
 #' # Heterogeneity hypothesis
 #' hypothesis(fit, "tau = 0 vs tau > 0", component = "scale")
 #'
@@ -212,14 +215,22 @@ hypothesis.default <- function(object, hypothesis, ...) {
 #' well; [hypothesis_quantities()] lists the tested quantities.
 #' @param standardized_coefficients whether moderator and scale coefficients
 #' are tested on the standardized predictor scale. Defaults to \code{FALSE}.
-#' @param conditional whether to use the conditional posterior for product-space
-#' model-averaging objects. Defaults to \code{FALSE}. When this argument is
-#' omitted and the selected parameter has both null and alternative components,
-#' a warning notes that the full ensemble is used. Pass \code{FALSE} explicitly
-#' to retain that test without the warning, or \code{TRUE} to test only models
-#' where the parameter is active. Point hypotheses on linear combinations of
-#' factor levels of model-averaged objects require \code{conditional = TRUE}:
-#' the levels share the null component of the averaged prior.
+#' @param conditional whether to test each quantity within the models that
+#' include it. Defaults to \code{TRUE}: the hypotheses of a statement, a point
+#' or regions, then restrict the prior and posterior of the included quantity,
+#' as if the model had been specified with these hypotheses, and a line under
+#' the table names the conditioning event and its posterior probability. A
+#' large Bayes factor within the event says nothing about the event itself;
+#' the Component Inclusion table of \code{summary()} tests the inclusion. A
+#' quantity without a null component is always included (all quantities of a
+#' single model), and its test is the same with either value. \code{FALSE}
+#' describes the model-averaged prior and posterior as fitted: the null
+#' component then belongs to the hypothesis that contains its value, so the
+#' Bayes factor depends on the prior inclusion probability, and a point
+#' hypothesis at the null value stops with
+#' \code{BayesTools_point_mass_at_null}. When too few posterior draws include
+#' the quantity, refit the model without its null component (for a marginal
+#' mean with several model-averaged terms, draw more posterior samples).
 #' @param logBF whether to display the Bayes factor on the log scale.
 #' @param BF01 whether to display the inverse Bayes factor.
 #' @param seed optional seed used by BayesTools for sampled prior quantities.
@@ -234,6 +245,12 @@ hypothesis.default <- function(object, hypothesis, ...) {
 #' @param include_method whether to show the Bayes factor method for each
 #' hypothesis, including the posterior density estimator for point tests.
 #' Defaults to \code{FALSE}.
+#' @param include_pairwise whether to add a second table with the Bayes factor
+#' of every pair of hypotheses of a statement with more than two hypotheses,
+#' such as \code{"mu < 0 vs mu = 0 vs mu > 0"}. The first table tests each
+#' hypothesis against the others with equal weights (see
+#' [BayesTools::hypothesis_BF()], More than two hypotheses). Defaults to
+#' \code{FALSE} and has no effect on other statements.
 #' @param density_method posterior density method. Defaults to \code{"qCMDE"}
 #' for fitted \code{brma} objects. \code{"KDE"} uses the standard BayesTools
 #' kernel density estimate. \code{"normal"} uses the
@@ -329,9 +346,8 @@ hypothesis.default <- function(object, hypothesis, ...) {
 #' factor levels, several point values of a random-effect variance in one
 #' statement, one quantity named by several names in one statement (for
 #' example \code{"mu > 0 & intercept < 1"} or \code{"g[a] > mu_g[a]"}; use
-#' one name), model-averaged marginal-means statements that mix point and
-#' region events or span several marginal means (levels or scalar marginal
-#' means), ambiguous references
+#' one name), statements with more than two hypotheses that overlap or
+#' restrict different quantities, ambiguous references
 #' (\code{BayesTools_hypothesis_ambiguous}, see \code{component}), references to
 #' parameters of another component (\code{BayesTools_hypothesis_component_mismatch}), marginal-means
 #' statements that refer to another parameter than \code{parameter}
@@ -446,16 +462,15 @@ hypothesis.default <- function(object, hypothesis, ...) {
 hypothesis.brma <- function(object, hypothesis,
                             component = "auto",
                             standardized_coefficients = FALSE,
-                            conditional = FALSE,
+                            conditional = TRUE,
                             logBF = FALSE, BF01 = FALSE, seed = NULL,
                             density_method = "qCMDE",
                             density_control = NULL,
                             n_samples = 10000,
                             include_densities = FALSE,
                             include_probabilities = FALSE,
-                            include_method = FALSE, ...) {
-
-  conditional_omitted <- missing(conditional)
+                            include_method = FALSE,
+                            include_pairwise = FALSE, ...) {
 
   if (is.null(object[["fit"]]) || length(object[["fit"]]) == 0L) {
     stop("'hypothesis' requires a fitted brma object.", call. = FALSE)
@@ -470,6 +485,7 @@ hypothesis.brma <- function(object, hypothesis,
   BayesTools::check_bool(include_densities, "include_densities", allow_NA = FALSE)
   BayesTools::check_bool(include_probabilities, "include_probabilities", allow_NA = FALSE)
   BayesTools::check_bool(include_method, "include_method", allow_NA = FALSE)
+  BayesTools::check_bool(include_pairwise, "include_pairwise", allow_NA = FALSE)
   BayesTools::check_int(n_samples, "n_samples", lower = 2)
   .warn_unused_dots(
     dots    = list(...),
@@ -491,10 +507,6 @@ hypothesis.brma <- function(object, hypothesis,
       purpose         = "ordinate"
     )
   }
-  if (conditional && !.is_RoBMA(object)) {
-    stop("'conditional' hypotheses are available only for RoBMA objects.",
-         call. = FALSE)
-  }
   # The engine would name its own argument ('namespace') in this message.
   BayesTools::check_char(component, "component", check_length = 1, allow_NULL = TRUE, allow_NA = FALSE)
 
@@ -513,7 +525,7 @@ hypothesis.brma <- function(object, hypothesis,
     include_densities     = include_densities,
     include_probabilities = include_probabilities,
     include_method        = include_method,
-    conditional_omitted   = conditional_omitted
+    include_pairwise      = include_pairwise
   )
 }
 
@@ -549,23 +561,30 @@ hypothesis.brma <- function(object, hypothesis,
 #' \code{BayesTools_parameter_resolution_error}, as on fitted objects.
 #' @details Marginal-means hypotheses are specified on the fitted
 #' linear-predictor scale. Display transformations stored by
-#' \code{marginal_means()} do not transform hypothesis constants. Single-model
-#' hypotheses and model-averaged region hypotheses use averaged marginal draws.
-#' Model-averaged point-null hypotheses use alternative-conditioned draws to
-#' avoid null atoms in averaged marginals. For model-averaged objects,
-#' hypotheses that mix point and region events, and point hypotheses on more
-#' than one marginal mean (several levels of a factor, or levels and scalar
-#' marginal means of one parameter or of several), are not supported.
-#' Separate region statements may refer to different parameters, while each
-#' statement refers to the marginal means of one parameter.
-#' Single-model hypotheses use one common averaged posterior and may combine
-#' these events. Point hypotheses require the exact prior ordinate that
-#' BayesTools attaches to the marginal mean, as for fitted objects.
+#' \code{marginal_means()} do not transform hypothesis constants. As on fitted
+#' objects, \code{conditional} selects the posterior of the whole statement:
+#' the conditional marginal means (the default) or, with
+#' \code{conditional = FALSE}, the model-averaged ones. A marginal mean is
+#' conditioned on the inclusion of at least one of the terms that contribute
+#' to it; a term without a null component is always included, so such a
+#' marginal mean is the same in both settings, as are all marginal means of a
+#' single model. A statement that combines levels linearly, such as
+#' \code{"g[a] = g[b]"} or \code{"g[a] > g[b]"}, is conditioned on the terms
+#' that contribute to the combination (the intercept cancels in a difference
+#' of two levels) and gives the same test as the statement on the fitted
+#' object. A statement may compare a point with a region, and a call may hold
+#' point and region statements on several marginal means. On the
+#' model-averaged marginal means, a point hypothesis at a value with prior
+#' probability (all contributing terms excluded) stops with
+#' \code{BayesTools_point_mass_at_null}. Each statement refers to the marginal
+#' means of one parameter. Point hypotheses require the exact prior ordinate
+#' that BayesTools attaches to the marginal mean, as for fitted objects.
 #'
 #' @export
 
 hypothesis.marginal_means.brma <- function(object, hypothesis,
                                            parameter = NULL,
+                                           conditional = TRUE,
                                            logBF = FALSE, BF01 = FALSE,
                                            seed = NULL,
                                            density_method = NULL,
@@ -573,9 +592,12 @@ hypothesis.marginal_means.brma <- function(object, hypothesis,
                                            include_densities = FALSE,
                                            include_probabilities = FALSE,
                                            include_method = FALSE,
+                                           include_pairwise = FALSE,
                                            ...) {
 
   BayesTools::check_char(hypothesis, "hypothesis", check_length = 0, allow_NA = FALSE)
+  BayesTools::check_bool(conditional, "conditional")
+  BayesTools::check_bool(include_pairwise, "include_pairwise", allow_NA = FALSE)
   BayesTools::check_bool(logBF, "logBF")
   BayesTools::check_bool(BF01, "BF01")
   BayesTools::check_real(seed, "seed", check_length = 1, allow_NULL = TRUE, allow_NA = FALSE)
@@ -592,6 +614,7 @@ hypothesis.marginal_means.brma <- function(object, hypothesis,
     object                = object,
     hypothesis            = hypothesis,
     parameter             = parameter,
+    conditional           = conditional,
     logBF                 = logBF,
     BF01                  = BF01,
     seed                  = seed,
@@ -599,7 +622,8 @@ hypothesis.marginal_means.brma <- function(object, hypothesis,
     density_control       = density_control,
     include_densities     = include_densities,
     include_probabilities = include_probabilities,
-    include_method        = include_method
+    include_method        = include_method,
+    include_pairwise      = include_pairwise
   )
 }
 
