@@ -78,7 +78,7 @@ compare_data_lists <- function(data1, data2, check_slab = FALSE,
   attrs <- c(
     "outcome_type", "mods", "scale",
     "standardize_continuous_predictors",
-    "set_contrast_factor_predictors", "effect_direction"
+    "set_contrast_factor_predictors", "formula_parsing", "effect_direction"
   )
   for (attr_name in attrs) {
     expect_equal(attr(data1, attr_name), attr(data2, attr_name),

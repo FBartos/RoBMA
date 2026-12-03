@@ -253,7 +253,11 @@ plot.brma <- function(
     density_method = c("KDE", "qCMDE", "IWMDE"),
     density_control = NULL, component = "auto", ..., level = NULL, individual = FALSE) {
 
-  .plot_brma(
+  # the parameter selection treats an omitted selector as NULL
+  if (missing(parameter))       parameter       <- NULL
+  if (missing(parameter_mods))  parameter_mods  <- NULL
+  if (missing(parameter_scale)) parameter_scale <- NULL
+  .plot_brma_original_scale(x, standardized_coefficients, function(standardized_coefficients) .plot_brma(
     x                         = x,
     parameter                 = parameter,
     parameter_mods            = parameter_mods,
@@ -272,7 +276,7 @@ plot.brma <- function(
     individual                = individual,
     add                       = FALSE,
     ...
-  )
+  ))
 }
 
 #' @details \code{lines.brma()} adds the posterior density to an existing base
@@ -308,7 +312,7 @@ lines.brma <- function(
     )
   }
 
-  .plot_brma(
+  .plot_brma_original_scale(x, standardized_coefficients, function(standardized_coefficients) .plot_brma(
     x                         = x,
     parameter                 = parameter,
     parameter_mods            = parameter_mods,
@@ -326,7 +330,7 @@ lines.brma <- function(
     level                     = level,
     add                       = TRUE,
     ...
-  )
+  ))
 }
 
 .plot_brma <- function(
@@ -1489,4 +1493,28 @@ lines.brma <- function(
     parameter_spec = .plot_brma_iwmde_parameter_spec(value,
       conditional = if (conditional) parent else NULL,
       type = "linear", weights = weights))
+}
+
+
+# A posterior plot of plot.brma() or lines.brma() ('plot', a function of
+# 'standardized_coefficients') on the original predictor scale unless
+# 'standardized_coefficients'; where BayesTools' transformation to it is
+# unavailable for a formula parameter, on the standardized scale with a
+# warning of class RoBMA_original_scale_unavailable (BayesTools plots on one
+# scale for all formula parameters). The value keeps its visibility.
+.plot_brma_original_scale <- function(x, standardized_coefficients, plot) {
+
+  BayesTools::check_bool(standardized_coefficients, "standardized_coefficients")
+  fallback <- .with_original_scale_fallback(
+    x, function(x, transform_scaled) withVisible(plot(!transform_scaled)),
+    original = !standardized_coefficients
+  )
+  record <- .original_scale_output_note(
+    x, fallback, shown = "the posterior is plotted for the standardized predictors"
+  )
+  if (!is.null(record)) {
+    .warn_original_scale_unavailable(record)
+  }
+
+  if (fallback[["value"]][["visible"]]) fallback[["value"]][["value"]] else invisible(fallback[["value"]][["value"]])
 }

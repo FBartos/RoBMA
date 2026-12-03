@@ -1,6 +1,7 @@
 # Argument order, defaults, and entry points of RoBMA 4.0.0 that later
 # development must keep. New arguments follow the released ones, except
-# 'bias_exempt', which the maintainer placed after 'cluster'.
+# 'bias_exempt', which the maintainer placed after 'cluster', and
+# 'formula_parsing', placed after 'set_contrast_factor_predictors'.
 
 .released_arguments_norm <- c(
   "yi", "vi", "sei", "weights", "ni", "mods", "scale", "cluster", "data",
@@ -39,6 +40,7 @@ test_that("selection arguments follow the released RoBMA() and bselmodel() argum
   )) {
     arguments <- names(formals(case[["fun"]]))
     released  <- append(case[["released"]], "bias_exempt", after = match("cluster", case[["released"]]))
+    released  <- append(released, "formula_parsing", after = match("set_contrast_factor_predictors", released))
     expect_identical(arguments, c(released, "selection", "selection_control", "..."),
                      info = case[["name"]])
   }

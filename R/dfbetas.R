@@ -31,7 +31,10 @@
 #' the location (\code{type = "mods"}) and scale (\code{type = "scale"}) formulas. These
 #' coefficients correspond to the standardized scale on which prior distributions are
 #' specified by default (i.e., `standardize_continuous_predictors = TRUE`). Otherwise,
-#' the coefficients are returned on the original scale of the predictors.
+#' the coefficients are returned on the original scale of the predictors; where
+#' BayesTools cannot transform the coefficients of the formula to that scale,
+#' on the standardized scale with a note (for the leave-one-out estimates, also
+#' a warning of class `RoBMA_original_scale_unavailable`).
 #' @param transform_factors whether to transform factors to their original names.
 #' Defaults to \code{TRUE}.
 #' @param return_loo_estimates whether to return the leave-one-out coefficient
@@ -142,58 +145,80 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
   is_scale <- .is_scale(model)
   is_bias  <- .is_bias(model)
 
-  if (component == "mods") {
-    samples_table <- .diagnostic_location_parameter_samples(
-      model                     = model,
-      standardized_coefficients = standardized_coefficients,
-      transform_factors         = transform_factors
-    )
-  } else if (component == "scale") {
-    if (is_scale) {
+  # the coefficients of a formula or the random-effect quantities on the
+  # original predictor scale (unless 'standardized_coefficients'); those of a
+  # formula parameter without BayesTools' transformation to the original scale
+  # on the standardized scale with a note
+  scaled_samples <- function(model, transform_scaled) {
+    if (component == "mods") {
+      .diagnostic_location_parameter_samples(
+        model                     = model,
+        standardized_coefficients = !transform_scaled,
+        transform_factors         = transform_factors
+      )
+    } else if (component == "scale") {
       # scale-regression: tau is modeled via log_tau formula
-      samples_table <- BayesTools::JAGS_estimates_table(
+      BayesTools::JAGS_estimates_table(
         fit                    = model[["fit"]],
         keep_formulas          = "log_tau",
         remove_inclusion       = TRUE,
         random_effects_summary = "none",
         remove_diagnostics     = TRUE,
         transform_factors      = transform_factors,
-        transform_scaled       = !standardized_coefficients,
+        transform_scaled       = transform_scaled,
         return_samples         = TRUE
       )
     } else {
-      # random/fixed effects: tau is a parameter (intercept)
-      samples_table <- BayesTools::JAGS_estimates_table(
-        fit                    = model[["fit"]],
-        keep_parameters        = "tau",
-        remove_inclusion       = TRUE,
-        random_effects_summary = "none",
-        remove_diagnostics     = TRUE,
-        transform_factors      = transform_factors,
-        return_samples         = TRUE
+      .diagnostic_random_parameter_samples(
+        model                     = model,
+        parameter                 = parameter,
+        standardized_coefficients = !transform_scaled
       )
     }
+  }
+  original_scale <- NULL
+  if (component %in% c("mods", "random") || (component == "scale" && is_scale)) {
+    fallback       <- .with_original_scale_fallback(
+      model, scaled_samples, original = !standardized_coefficients, per_formula = TRUE
+    )
+    samples_table  <- fallback[["value"]]
+    # the formula parameter of the coefficients (the random-effect blocks
+    # belong to the location formula)
+    original_scale <- .original_scale_output_note(
+      model, fallback,
+      switch(component, scale = "log_tau", mods = "mu", .original_scale_random_parameters(model)),
+      shown = if (return_loo_estimates) {
+        "the leave-one-out estimates are reported for the coefficients of the standardized predictors"
+      } else {
+        "DFBETAS are reported for the coefficients of the standardized predictors"
+      }
+    )
+  } else if (component == "scale") {
+    # random/fixed effects: tau is a parameter (intercept)
+    samples_table <- BayesTools::JAGS_estimates_table(
+      fit                    = model[["fit"]],
+      keep_parameters        = "tau",
+      remove_inclusion       = TRUE,
+      random_effects_summary = "none",
+      remove_diagnostics     = TRUE,
+      transform_factors      = transform_factors,
+      return_samples         = TRUE
+    )
   } else if (component == "bias") {
     if (!is_bias) {
       stop("type = 'bias' is only available for models with publication bias adjustment.", call. = FALSE)
     }
 
     samples_table <- .dfbetas_bias_samples(model)
-  } else if (component == "random") {
-    samples_table <- .diagnostic_random_parameter_samples(
-      model                     = model,
-      parameter                 = parameter,
-      standardized_coefficients = standardized_coefficients
-    )
   }
 
 
-  note <- NULL
+  note <- original_scale[["note"]]
   if (identical(component, "random")) {
     omitted <- .diagnostic_check_random_defined(samples_table, "DFBETAS", omit_partial_shares = is.null(parameter))
     if (!is.null(omitted)) {
       samples_table <- samples_table[, !colnames(samples_table) %in% omitted[["parameters"]], drop = FALSE]
-      note <- omitted[["note"]]
+      note <- if (is.null(note)) omitted[["note"]] else .diagnostic_collect_notes(note, omitted[["note"]])
     }
   }
 
@@ -215,6 +240,11 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
     if (inherits(model, "brma.mv")) {
       beta_loo_df <- .brma_mv_attach_target_metadata(beta_loo_df, "dfbetas()")
     }
+    # a plain data frame does not print its note: the estimates carry it in
+    # an attribute and signal it once
+    if (!is.null(original_scale)) {
+      beta_loo_df <- .export_original_scale_note(beta_loo_df, list(dfbetas = original_scale))
+    }
     return(beta_loo_df)
   }
 
@@ -234,6 +264,7 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
   if (!is.null(note)) {
     attr(dfbetas_df, "note") <- note
   }
+  attr(dfbetas_df, "original_scale_unavailable") <- original_scale
   class(dfbetas_df) <- c("dfbetas.brma", class(dfbetas_df))
   if (inherits(model, "brma.mv")) {
     dfbetas_df <- .brma_mv_attach_target_metadata(dfbetas_df, "dfbetas()")
@@ -315,7 +346,10 @@ print.dfbetas.brma <- function(x, ...) {
 #' @param ... unused additional arguments.
 #'
 #' @return A plain \code{data.frame} with leading \code{component} and
-#' \code{parameter} columns.
+#' \code{parameter} columns. The note of coefficients reported on the
+#' standardized scale because their original-scale transformation is
+#' unavailable is kept in the attribute \code{original_scale_unavailable} and
+#' signalled once with a warning of class \code{RoBMA_original_scale_unavailable}.
 #'
 #' @export
 as.data.frame.dfbetas.brma <- function(
@@ -327,6 +361,9 @@ as.data.frame.dfbetas.brma <- function(
     row.names        = row.names,
     optional         = optional,
     stringsAsFactors = stringsAsFactors
+  )
+  output <- .export_original_scale_note(
+    output, list(dfbetas = attr(x, "original_scale_unavailable", exact = TRUE))
   )
 
   return(output)

@@ -446,17 +446,62 @@
     posterior_samples              = posterior_samples,
     include_known_group_covariance = FALSE
   )
-  unavailable <- .brma_mv_original_scale_unavailable(object)
+  # on the original predictor scale; where BayesTools' transformation of the
+  # location formula (which converts the random-effect blocks) is unavailable,
+  # on the standardized scale with a note. The heterogeneity of a scale
+  # component is computed from its fitted linear predictor, which the scale of
+  # its coefficients does not change.
+  fallback <- .with_original_scale_fallback(object, function(object, transform_scaled) {
+    .summary_heterogeneity_brma_mv_tables(
+      object            = object,
+      posterior_samples = posterior_samples,
+      components        = components,
+      probs             = probs,
+      component         = component,
+      transform_scaled  = transform_scaled
+    )
+  }, per_formula = TRUE)
+  out  <- fallback[["value"]]
+  note <- .original_scale_output_note(
+    object, fallback, .original_scale_random_parameters(object),
+    shown = "random-effect quantities are reported for the standardized predictors"
+  )
+  if (!is.null(note)) {
+    out <- lapply(out, function(summary) {
+      summary[["estimates"]] <- .attach_original_scale_note(summary[["estimates"]], note)
+      summary
+    })
+  }
+
+  out <- .simplify_brma_mv_heterogeneity_output(out)
+  if (is.list(out) && length(out) > 1L &&
+      !inherits(out, "summary_heterogeneity.brma")) {
+    class(out) <- c("summary_heterogeneity.brma_list", class(out))
+  }
+
+  return(out)
+}
+
+
+# The heterogeneity summaries of .summary_heterogeneity_brma_mv() (a list of
+# summary_heterogeneity.brma objects), with the random-effect quantities on
+# the original predictor scale ('transform_scaled') or the standardized scale.
+.summary_heterogeneity_brma_mv_tables <- function(object, posterior_samples, components,
+                                                  probs, component, transform_scaled) {
+
+  unavailable <- .brma_mv_original_scale_unavailable(object, transform_scaled = transform_scaled)
   allocation_summaries <- .summary_heterogeneity_brma_mv_allocations(
     object            = object,
     posterior_samples = posterior_samples,
     probs             = probs,
     component         = component,
-    unavailable       = unavailable
+    unavailable       = unavailable,
+    transform_scaled  = transform_scaled
   )
   correlation_samples <- .brma_mv_correlation_sample_lists(
     object            = object,
-    posterior_samples = posterior_samples
+    posterior_samples = posterior_samples,
+    transform_scaled  = transform_scaled
   )
   if (length(components) == 1L) {
     correlation_samples[["total"]] <- correlation_samples[[names(components)]]
@@ -511,12 +556,6 @@
       })
       names(out) <- names(selected)
     }
-  }
-
-  out <- .simplify_brma_mv_heterogeneity_output(out)
-  if (is.list(out) && length(out) > 1L &&
-      !inherits(out, "summary_heterogeneity.brma")) {
-    class(out) <- c("summary_heterogeneity.brma_list", class(out))
   }
 
   return(out)
@@ -576,10 +615,12 @@
 # with the note of the row. BayesTools owns the rule: it is read from the table
 # summary() is built from, so both tables agree. The set depends on the design
 # alone, so the table is built on a few draws of the fit, not on all of them.
-.brma_mv_original_scale_unavailable <- function(object, n_draws = 3L) {
+# On the standardized scale ('transform_scaled = FALSE') every row is
+# available.
+.brma_mv_original_scale_unavailable <- function(object, n_draws = 3L, transform_scaled = TRUE) {
 
   fit <- object[["fit"]]
-  if (!.is_random(object) || is.null(fit) ||
+  if (!transform_scaled || !.is_random(object) || is.null(fit) ||
       length(attr(fit, "formula_scale", exact = TRUE)) == 0L) {
     return(character())
   }
@@ -656,13 +697,14 @@
 }
 
 
-.brma_mv_correlation_sample_lists <- function(object, posterior_samples) {
+.brma_mv_correlation_sample_lists <- function(object, posterior_samples,
+                                              transform_scaled = TRUE) {
 
   if (!.is_random(object) || is.null(object[["fit"]])) {
     return(list())
   }
 
-  catalog    <- BayesTools::parameter_catalog(object[["fit"]])
+  catalog    <- BayesTools::parameter_catalog(object[["fit"]], transform_scaled = transform_scaled)
   quantities <- catalog[["quantities"]]
   selected <- quantities[
     quantities[["namespace"]] == "mu" &
@@ -719,7 +761,8 @@
                                                        posterior_samples,
                                                        probs,
                                                        component = "all",
-                                                       unavailable = character()) {
+                                                       unavailable = character(),
+                                                       transform_scaled = TRUE) {
 
   if (identical(component, "total")) {
     return(list())
@@ -728,7 +771,8 @@
   allocation_samples <- .brma_mv_allocation_sample_lists(
     object            = object,
     posterior_samples = posterior_samples,
-    component         = component
+    component         = component,
+    transform_scaled  = transform_scaled
   )
   available_components <- attr(allocation_samples, "available_components",
                                exact = TRUE)
@@ -778,7 +822,8 @@
 
 
 .brma_mv_allocation_sample_lists <- function(object, posterior_samples,
-                                              component = "all") {
+                                              component = "all",
+                                              transform_scaled = TRUE) {
 
   if (!.is_random(object)) {
     return(list())
@@ -788,7 +833,8 @@
     return(.brma_mv_allocation_catalog_sample_lists(
       object            = object,
       posterior_samples = posterior_samples,
-      component         = component
+      component         = component,
+      transform_scaled  = transform_scaled
     ))
   }
 
@@ -949,7 +995,8 @@
 
 .brma_mv_allocation_catalog_sample_lists <- function(object,
                                                       posterior_samples,
-                                                      component = "all") {
+                                                      component = "all",
+                                                      transform_scaled = TRUE) {
 
   formula_design <- .fitted_formula_design(object, "mu", required = TRUE)
   allocations    <- formula_design[["random_allocations"]]
@@ -957,7 +1004,7 @@
     return(list())
   }
 
-  catalog    <- BayesTools::parameter_catalog(object[["fit"]])
+  catalog    <- BayesTools::parameter_catalog(object[["fit"]], transform_scaled = transform_scaled)
   quantities <- catalog[["quantities"]]
   quantities <- quantities[
     startsWith(quantities[["role"]], "random_") &

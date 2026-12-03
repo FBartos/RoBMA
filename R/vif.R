@@ -867,15 +867,30 @@ vif.brma <- function(object, posterior_correlation = TRUE,
 .compute_posterior_correlation <- function(object) {
 
   # the S x P matrix of the mu-formula coefficients on the original scale,
-  # without a fixed-zero intercept (as summary())
-  samples_mat <- .diagnostic_location_parameter_samples(object)
+  # without a fixed-zero intercept (as summary()); on the standardized scale,
+  # with a note, where BayesTools' transformation of the location formula to
+  # the original scale is unavailable
+  fallback <- .with_original_scale_fallback(object, function(object, transform_scaled) {
+    .diagnostic_location_parameter_samples(object, standardized_coefficients = !transform_scaled)
+  }, per_formula = TRUE)
+  samples_mat <- fallback[["value"]]
 
   # need at least 2 coefficients for correlation
   if (ncol(samples_mat) < 2) {
     return(NULL)
   }
 
-  return(stats::cor(samples_mat))
+  correlation <- stats::cor(samples_mat)
+  record <- .original_scale_output_note(
+    object, fallback, "mu",
+    shown = "the posterior correlations are those of the coefficients of the standardized predictors"
+  )
+  if (!is.null(record)) {
+    attr(correlation, "note") <- record[["note"]]
+    attr(correlation, "original_scale_unavailable") <- record
+  }
+
+  return(correlation)
 }
 
 
@@ -921,8 +936,13 @@ print.vif.brma <- function(x, digits = 3, ...) {
   }
 
   if (!is.null(x$posterior_correlation)) {
+    correlation <- x$posterior_correlation
+    note        <- attr(correlation, "note", exact = TRUE)
+    attr(correlation, "note") <- NULL
+    attr(correlation, "original_scale_unavailable") <- NULL
     cat("\nPosterior Correlation of Coefficients:\n")
-    print(round(x$posterior_correlation, digits))
+    print(round(correlation, digits))
+    .print_diagnostic_note(note)
   }
 
   cat("\n")
@@ -943,7 +963,11 @@ print.vif.brma <- function(x, digits = 3, ...) {
 #' @param ... unused additional arguments.
 #'
 #' @return A plain \code{data.frame} with leading \code{component} and
-#' \code{parameter} columns.
+#' \code{parameter} columns. The note of posterior correlations computed for
+#' the coefficients of the standardized predictors because their
+#' original-scale transformation is unavailable is kept in the attribute
+#' \code{original_scale_unavailable} and signalled once with a warning of class
+#' \code{RoBMA_original_scale_unavailable}.
 #'
 #' @export
 as.data.frame.vif.brma <- function(
@@ -964,8 +988,10 @@ as.data.frame.vif.brma <- function(
     stringsAsFactors = stringsAsFactors
   ))
 
+  record <- NULL
   if (!is.null(x[["posterior_correlation"]])) {
     posterior_correlation <- x[["posterior_correlation"]]
+    record <- attr(posterior_correlation, "original_scale_unavailable", exact = TRUE)
     tables[[length(tables) + 1L]] <- .output_table_as_long_data_frame(
       table            = posterior_correlation,
       component        = "posterior correlation",
@@ -979,6 +1005,7 @@ as.data.frame.vif.brma <- function(
     row.names = row.names,
     optional  = optional
   )
+  output <- .export_original_scale_note(output, list("posterior correlation" = record))
 
   return(output)
 }

@@ -163,6 +163,68 @@ test_that("fixed-zero marginalized random effects preserve sampled fixed effects
 })
 
 
+test_that("the fixed-zero rebuild keeps the written fixed formula and its fitted columns", {
+
+  # R's coding of '~ 0 + g + x' gives a coefficient per level of 'g'; the
+  # stored formula of the fitted design has the intercept that BayesTools
+  # adds, under which R would code 'g' by its contrast
+  settings   <- .fixed_zero_marglik_settings()
+  point_zero <- BayesTools::prior("spike", parameters = list(location = 0))
+  ridge      <- prior_regularized("ridge", scale = prior("normal", list(0, 1), truncation = list(0, Inf)))
+  dat <- data.frame(
+    yi  = c(0.10, 0.25, -0.05, 0.30, 0.15, 0.00, 0.35, 0.20, -0.10, 0.40, 0.05, 0.25),
+    sei = rep(c(0.20, 0.25), 6),
+    g   = factor(rep(c("a", "b", "c"), 4)),
+    x   = c(0.1, 0.5, -0.3, 1.2, 0.4, -0.8, 0.9, 0.0, -0.5, 0.3, -1.1, 0.7),
+    id  = factor(rep(c("s1", "s2", "s3", "s4"), each = 3))
+  )
+  columns <- list(R = c("(Intercept)", "ga", "gb", "gc", "x"), declared = c("(Intercept)", "gb", "gc", "x"))
+
+  for (parsing in names(columns)) {
+    # the declared coding of this formula signals the reference-zero note
+    fit <- suppressMessages(classes = "RoBMA_formula_reference_zero", brma.mv(
+      yi                        = yi,
+      V                         = diag(dat[["sei"]]^2),
+      mods                      = ~ 0 + g + x,
+      random                    = ~ diag(0 + g | id),
+      data                      = dat,
+      measure                   = "GEN",
+      prior_heterogeneity       = point_zero,
+      prior_mods                = ridge,
+      formula_parsing           = parsing,
+      prior_unit_information_sd = 1,
+      chains                    = settings[["chains"]],
+      sample                    = settings[["sample"]],
+      burnin                    = settings[["burnin"]],
+      adapt                     = settings[["adapt"]],
+      seed                      = settings[["seed"]],
+      silent                    = settings[["silent"]],
+      convergence_checks        = settings[["convergence_checks"]]
+    ))
+    fitted <- .fitted_formula_design(fit, "mu")
+    expect_identical(fitted[["raw_column_names"]], columns[[parsing]], info = parsing)
+
+    setup <- .marglik_fixed_zero_random_setup(
+      fit, fit[["fit"]], .create_fit_priors(fit[["data"]], fit[["priors"]])
+    )
+    rebuilt <- attr(setup[["fit"]], "formula_design")[["mu"]]
+    expect_true(setup[["fixed_zero_random"]], info = parsing)
+    expect_identical(rebuilt[["raw_column_names"]], columns[[parsing]], info = parsing)
+    expect_identical(rebuilt[["coding"]], fitted[["coding"]], info = parsing)
+
+    fit <- add_marglik(fit)
+    expect_true(is.finite(logml(fit)), info = parsing)
+  }
+
+  # a rebuilt design with other coordinates than the fitted one stops
+  fitted <- .fitted_formula_design(fit, "mu")
+  other  <- fitted
+  other[["raw_column_names"]] <- rev(other[["raw_column_names"]])
+  expect_error(.marglik_check_fixed_design(rebuilt = other, fitted = fitted),
+               "the fixed-effect design rebuilt for the marginal likelihood", fixed = TRUE)
+})
+
+
 test_that("only exact structural zero bypasses marginalized random variance", {
 
   near_zero <- 1e-8

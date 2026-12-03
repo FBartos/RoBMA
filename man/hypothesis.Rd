@@ -100,7 +100,18 @@ the unknown name (\code{BayesTools_parameter_not_found}, for example in
 \code{"g[a] > log_tau_intercept"}). The display labels
 of the summary tables (for example \code{"(mu) intercept"},
 \code{"exp(intercept)"}, or \code{"(mu) g[a]"}) name the parameters they
-label, with and without \code{component}. The random
+label, with and without \code{component}. A summary label that places the
+level of a coefficient inside an interaction term (for example
+\code{"g[a]:x"}, the slope of level \code{a} in \code{g:x}, or the level cell
+\code{"g[b]:h[v]"}) is refused with an error of class
+\code{RoBMA_hypothesis_label} (parent class
+\code{BayesTools_hypothesis_statement}). It gives a selector of the
+coefficient that \code{hypothesis()} is verified to test as that
+coefficient: by its term and level (\code{"g:x[a]"},
+\code{"g:h[g=b, h=v]"}), or, for a term of several formulas, by its formula
+parameter (\code{"log_tau_id_g__xXx__x[a]"}); without such a selector (for
+example for a level with punctuation, such as \code{"a,b"}), it refers to
+\code{\link[=hypothesis_quantities]{hypothesis_quantities()}}. The random
 component supports point, interval, and directional hypotheses for
 semantic standard deviation, variance, correlation, and allocation
 quantities. Point-null

@@ -21,7 +21,20 @@
 #' original-scale value the fitted random block cannot represent (for example the
 #' intercept of a block with factor-specific slopes of a standardized predictor)
 #' is `NA` in the default original-scale table, with a footnote; its value on the
-#' fitted scale is shown with `standardized_coefficients = TRUE`.
+#' fitted scale is shown with `standardized_coefficients = TRUE`. When
+#' BayesTools cannot transform the fitted coefficients of a formula to the
+#' original predictor scale at all (for example those of `mods = ~ g:x`
+#' without the lower-order term `g`), the summary reports that formula on the
+#' standardized scale and the other formulas on the original scale; the
+#' random-effect quantities follow the location formula, with which BayesTools
+#' transforms them. Each table that shows a standardized formula carries a
+#' note that names it and the reason, printed below the table: the attribute
+#' `warnings` of the table holds the note and the attribute
+#' `original_scale_unavailable` the reasons BayesTools gives. The same applies
+#' to the summary stored with the fit, which [coef()] reads, and the data
+#' frame of [as.data.frame.brma()] keeps the notes in its attribute
+#' `original_scale_unavailable` and signals them with a warning of class
+#' `RoBMA_original_scale_unavailable`.
 #' @param conditional whether to include conditional estimates for RoBMA
 #'   product-space objects. Defaults to \code{FALSE}.
 #' @param logBF whether to show inclusion Bayes factors on the log scale.
@@ -152,6 +165,90 @@ summary.brma       <- function(
     }
     return(.summary_brma_only_priors(object))
   }
+
+  ### provide the estimates tables: on the original predictor scale unless
+  ### 'standardized_coefficients'; formula parameters without BayesTools'
+  ### transformation to the original scale on the standardized scale, with a
+  ### note on the tables that show them
+  fallback <- .with_original_scale_fallback(object, function(object, transform_scaled) {
+    .summary_brma_estimate_sections(
+      object                    = object,
+      probs                     = probs,
+      include_mcmc_diagnostics  = include_mcmc_diagnostics,
+      standardized_coefficients = !transform_scaled,
+      conditional               = conditional,
+      is_robma                  = is_robma
+    )
+  }, original = !standardized_coefficients, per_formula = TRUE)
+  sections <- .summary_brma_original_scale_note(object, fallback)
+
+  ### provide RoBMA inclusion summaries
+  if (is_robma) {
+    inclusion <- .summary.RoBMA_inclusion_tables(
+      object                   = object,
+      include_mcmc_diagnostics = include_mcmc_diagnostics,
+      logBF                    = logBF,
+      BF01                     = BF01
+    )
+  } else {
+    inclusion <- list(
+      inclusion_components = list(),
+      inclusion_mods       = list(),
+      inclusion_scale      = list(),
+      inclusion_random     = list()
+    )
+  }
+
+  out <- list(
+    name                        = .summary.brma_model_names(object),
+    known_v_backend             = .brma_mv_known_v_backend_metadata(object),
+    inclusion_components        = inclusion[["inclusion_components"]],
+    inclusion_mods              = inclusion[["inclusion_mods"]],
+    inclusion_scale             = inclusion[["inclusion_scale"]],
+    inclusion_random            = inclusion[["inclusion_random"]],
+    estimates                    = sections[["estimates"]],
+    estimates_conditional        = sections[["estimates_conditional"]],
+    estimates_mods               = sections[["estimates_mods"]],
+    estimates_mods_conditional   = sections[["estimates_mods_conditional"]],
+    estimates_scale              = sections[["estimates_scale"]],
+    estimates_scale_conditional  = sections[["estimates_scale_conditional"]],
+    estimates_random             = sections[["estimates_random"]],
+    estimates_random_conditional = sections[["estimates_random_conditional"]],
+    estimates_bias               = sections[["estimates_bias"]],
+    estimates_bias_conditional   = sections[["estimates_bias_conditional"]]
+  )
+  out[["selection_sensitivity_diagnostics"]] <-
+    object[["selection_sensitivity_diagnostics"]]
+  out[["selection_model"]] <- .data_selection_model(object[["data"]])
+  out[["selection_sampling"]] <- .selection_postfit_target_metadata(
+    object[["data"]]
+  )[["sampling_structure"]]
+
+  class(out) <- "summary.brma"
+  attr(out, "mods")         <- is_mods
+  attr(out, "scale")        <- is_scale
+  attr(out, "random")       <- is_random
+  attr(out, "multilevel")   <- is_multilevel
+  attr(out, "bias")         <- is_bias
+  attr(out, "RoBMA")        <- is_robma
+  attr(out, "outcome_type") <- outcome_type
+
+  return(out)
+}
+
+
+# The estimates tables of summary.brma() (common, location, scale, random,
+# and publication-bias estimates, with their conditional versions) with
+# formula coefficients and random-effect quantities on the standardized scale
+# ('standardized_coefficients') or on the original predictor scale.
+.summary_brma_estimate_sections <- function(object, probs, include_mcmc_diagnostics,
+                                            standardized_coefficients, conditional,
+                                            is_robma) {
+
+  is_mods   <- .is_mods(object)
+  is_scale  <- .is_scale(object)
+  is_random <- .is_random(object)
+  is_bias   <- .is_bias(object)
 
   ### provide common estimates
   common_parameters <- intersect(
@@ -336,58 +433,53 @@ summary.brma       <- function(
     object    = object
   )
 
-  ### provide RoBMA inclusion summaries
-  if (is_robma) {
-    inclusion <- .summary.RoBMA_inclusion_tables(
-      object                   = object,
-      include_mcmc_diagnostics = include_mcmc_diagnostics,
-      logBF                    = logBF,
-      BF01                     = BF01
-    )
-  } else {
-    inclusion <- list(
-      inclusion_components = list(),
-      inclusion_mods       = list(),
-      inclusion_scale      = list(),
-      inclusion_random     = list()
-    )
-  }
-
-  out <- list(
-    name                        = .summary.brma_model_names(object),
-    known_v_backend             = .brma_mv_known_v_backend_metadata(object),
-    inclusion_components        = inclusion[["inclusion_components"]],
-    inclusion_mods              = inclusion[["inclusion_mods"]],
-    inclusion_scale             = inclusion[["inclusion_scale"]],
-    inclusion_random            = inclusion[["inclusion_random"]],
-    estimates                   = estimates_common,
-    estimates_conditional       = estimates_common_conditional,
-    estimates_mods              = estimates_mods,
-    estimates_mods_conditional  = estimates_mods_conditional,
-    estimates_scale             = estimates_scale,
-    estimates_scale_conditional = estimates_scale_conditional,
+  return(list(
+    estimates                    = estimates_common,
+    estimates_conditional        = estimates_common_conditional,
+    estimates_mods               = estimates_mods,
+    estimates_mods_conditional   = estimates_mods_conditional,
+    estimates_scale              = estimates_scale,
+    estimates_scale_conditional  = estimates_scale_conditional,
     estimates_random             = estimates_random,
     estimates_random_conditional = estimates_random_conditional,
-    estimates_bias              = estimates_bias,
-    estimates_bias_conditional  = estimates_bias_conditional
+    estimates_bias               = estimates_bias,
+    estimates_bias_conditional   = estimates_bias_conditional
+  ))
+}
+
+# The estimates sections of a summary computed by
+# .with_original_scale_fallback(): the location, scale and random-effect
+# tables (and their conditional versions) that show a standardized formula
+# parameter carry the note that names it. The random-effect blocks are
+# converted with the location formula.
+.summary_brma_original_scale_note <- function(object, fallback) {
+
+  sections <- fallback[["value"]]
+  if (is.null(fallback[["parts"]])) {
+    return(sections)
+  }
+
+  # (without moderators, the location table holds the intercept only, which
+  # the standardization of random-effect slopes does not change)
+  notes <- list(
+    estimates_mods   = .original_scale_output_note(
+      object, fallback, if (.is_mods(object)) "mu" else character()
+    ),
+    estimates_scale  = .original_scale_output_note(
+      object, fallback, .summary_scale_formula_parameters(object)
+    ),
+    estimates_random = .original_scale_output_note(
+      object, fallback, .original_scale_random_parameters(object),
+      shown = "random-effect quantities are reported for the standardized predictors"
+    )
   )
-  out[["selection_sensitivity_diagnostics"]] <-
-    object[["selection_sensitivity_diagnostics"]]
-  out[["selection_model"]] <- .data_selection_model(object[["data"]])
-  out[["selection_sampling"]] <- .selection_postfit_target_metadata(
-    object[["data"]]
-  )[["sampling_structure"]]
+  for (section in names(notes)) {
+    for (table in c(section, paste0(section, "_conditional"))) {
+      sections[[table]] <- .attach_original_scale_note(sections[[table]], notes[[section]])
+    }
+  }
 
-  class(out) <- "summary.brma"
-  attr(out, "mods")         <- is_mods
-  attr(out, "scale")        <- is_scale
-  attr(out, "random")       <- is_random
-  attr(out, "multilevel")   <- is_multilevel
-  attr(out, "bias")         <- is_bias
-  attr(out, "RoBMA")        <- is_robma
-  attr(out, "outcome_type") <- outcome_type
-
-  return(out)
+  sections
 }
 
 #' @rdname summary.brma
@@ -484,6 +576,10 @@ print.summary.brma <- function(x, ...) {
 #' \code{summary.brma()}; otherwise unused.
 #'
 #' @return A plain \code{data.frame} containing all displayed summary rows.
+#' Notes of tables reported on the standardized scale because their
+#' original-scale coefficients are unavailable (see [summary.brma()]) are kept
+#' in the attribute \code{original_scale_unavailable}, named by component, and
+#' signalled once with a warning of class \code{RoBMA_original_scale_unavailable}.
 #' An object created with \code{only_data = TRUE} or \code{only_priors = TRUE}
 #' has no fitted model to export and stops with an error of class
 #' \code{RoBMA_unfitted_object} (also of class
@@ -552,6 +648,9 @@ as.data.frame.summary.brma <- function(
     row.names = row.names,
     optional  = optional
   )
+  output <- .export_original_scale_note(output, stats::setNames(lapply(names(components), function(section) {
+    attr(x[[section]], "original_scale_unavailable", exact = TRUE)
+  }), components))
 
   return(output)
 }

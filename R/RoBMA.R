@@ -76,6 +76,7 @@ RoBMA <- function(
   prior_effect_null, prior_heterogeneity_null, prior_mods_null, prior_scale_null, prior_heterogeneity_allocation_null, prior_bias_null,
   standardize_continuous_predictors = TRUE,
   set_contrast_factor_predictors = "meandif",
+  formula_parsing = "declared",
   prior_unit_information_sd, rescale_priors = 1,
   prior_informed_field, prior_informed_subfield,
   model_type = "PSMA",
@@ -117,6 +118,7 @@ RoBMA <- function(
   object$data <- .check_and_list_data(
     .call = match.call(), .envir = parent.frame(), class = "norm",
     set_contrast_factor_predictors = set_contrast_factor_predictors,
+    formula_parsing                = formula_parsing,
     standardize_continuous_predictors = standardize_continuous_predictors,
     effect_direction = effect_direction, measure = measure,
     selection_binding = !isTRUE(dots[["only_data"]]))
