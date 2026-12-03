@@ -181,7 +181,14 @@ hypothesis.default <- function(object, hypothesis, ...) {
 #' \code{"g[a] > log_tau_intercept"}). The display labels
 #' of the summary tables (for example \code{"(mu) intercept"},
 #' \code{"exp(intercept)"}, or \code{"(mu) g[a]"}) name the parameters they
-#' label, with and without \code{component}. The random
+#' label, with and without \code{component}. A summary label that places the
+#' level of a coefficient inside an interaction term (for example
+#' \code{"g[a]:x"}, the slope of level \code{a} in \code{g:x}, or the level cell
+#' \code{"g[b]:h[v]"}) is refused with an error of class
+#' \code{RoBMA_hypothesis_label} (parent class
+#' \code{BayesTools_hypothesis_statement}) that gives the selector of the
+#' coefficient by its term and level (\code{"g:x[a]"},
+#' \code{"g:h[g=b, h=v]"}). The random
 #' component supports point, interval, and directional hypotheses for
 #' semantic standard deviation, variance, correlation, and allocation
 #' quantities. Point-null
@@ -497,6 +504,7 @@ hypothesis.brma <- function(object, hypothesis,
   }
   # The engine would name its own argument ('namespace') in this message.
   BayesTools::check_char(component, "component", check_length = 1, allow_NULL = TRUE, allow_NA = FALSE)
+  .hypothesis_brma_check_level_labels(object, hypothesis)
 
   BayesTools::hypothesis_BF_model(
     object                = object,
@@ -515,6 +523,73 @@ hypothesis.brma <- function(object, hypothesis,
     include_method        = include_method,
     conditional_omitted   = conditional_omitted
   )
+}
+
+
+# BayesTools' hypothesis engine resolves the summary label of one coefficient
+# of a factor term that places the level inside the term (the slope 'g[a]:x'
+# of level 'a' in 'g:x', the level cell 'g[b]:h[v]' of 'g:h', also with the
+# formula prefix '(mu) ') to the whole term and loses the level: the
+# statement would test every coefficient of the term, or stop on another one.
+# Such a reference (a symbol without a level whose catalog aliases name only
+# coefficients of factor terms, not a term) is refused with the selector that
+# names the coefficient by its term and level ('g:x[a]', 'g:h[g=b, h=v]').
+.hypothesis_brma_check_level_labels <- function(object, hypothesis) {
+
+  metadata <- .brma_parameter_catalog_metadata(object)
+  catalog  <- metadata[["catalog"]]
+  # a statement that does not parse is reported by the engine
+  ast <- tryCatch(
+    BayesTools::hypothesis_parse(hypothesis, catalog = catalog, simplify_names = TRUE),
+    error = function(condition) NULL
+  )
+  if (is.null(ast)) {
+    return(invisible(TRUE))
+  }
+
+  entries <- metadata[["entries"]]
+  aliases <- catalog[["aliases"]]
+  owner   <- unlist(lapply(seq_len(nrow(entries)), function(i) {
+    members <- entries[["member_quantity_ids"]][[i]]
+    stats::setNames(rep(i, length(members)), members)
+  }))
+  symbols <- BayesTools::hypothesis_symbols(ast, occurrences = TRUE)
+  for (label in unique(symbols[["parameter"]][is.na(symbols[["level"]])])) {
+    ids <- unique(aliases[["quantity_id"]][aliases[["alias"]] == label])
+    if (length(ids) == 0L || !all(ids %in% names(owner)) || any(ids %in% entries[["quantity_id"]])) {
+      next
+    }
+    selectors <- vapply(ids, function(id) {
+      term      <- entries[["term"]][[owner[[id]]]]
+      candidate <- aliases[["alias"]][aliases[["quantity_id"]] == id &
+                                        startsWith(aliases[["alias"]], paste0(term, "["))]
+      if (length(candidate) == 0L) NA_character_ else candidate[[1L]]
+    }, character(1))
+    components <- entries[["component"]][owner[ids]]
+    if (anyNA(selectors)) {
+      next
+    }
+    suggestion <- if (length(selectors) == 1L) {
+      paste0("'", selectors, "'")
+    } else {
+      paste0("'", selectors, "' (component = \"", components, "\")", collapse = " or ")
+    }
+    stop(structure(
+      list(
+        message = paste0(
+          "Hypothesis names '", label, "', the summary label of one coefficient of the term '",
+          entries[["term"]][[owner[[ids[[1L]]]]]], "', which hypothesis() selects by the term ",
+          "and its level: use ", suggestion, "."
+        ),
+        call      = NULL,
+        label     = label,
+        selectors = unname(selectors)
+      ),
+      class = c("RoBMA_hypothesis_label", "BayesTools_hypothesis_statement", "error", "condition")
+    ))
+  }
+
+  invisible(TRUE)
 }
 
 

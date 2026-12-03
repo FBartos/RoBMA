@@ -78,6 +78,50 @@ test_that("the level cells and slopes of ~ g + g:h + g:x are the coefficients of
 })
 
 
+test_that("hypothesis() tests one level coefficient of a level-coded interaction, by its selector only", {
+
+  fit       <- load_fit("formula_parsing_cells")
+  posterior <- unclass(as.matrix(.get_posterior_samples(fit[["fit"]])))
+  slope_a   <- posterior[, "mu_g__xXx__x[1]"]
+  slope_b   <- posterior[, "mu_g__xXx__x[2]"]
+  cell_bv   <- posterior[, "mu_g__xXx__h[2]"]
+
+  # the summary labels place the level inside the term
+  labels <- as.data.frame(summary(fit))[["parameter"]]
+  expect_true(all(c("g[a]:x", "g[b]:x", "g[a]:h[v]", "g[b]:h[v]") %in% labels))
+
+  # the selectors by term and level test that one coefficient (the priors are
+  # symmetric about zero and exchangeable, so the prior odds are one)
+  direction <- as.data.frame(hypothesis(fit, "g:x[a] > 0"))
+  expect_identical(nrow(direction), 1L)
+  expect_equal(direction[["BF10"]], mean(slope_a > 0) / mean(slope_a <= 0), tolerance = 1e-10)
+  expect_equal(as.data.frame(hypothesis(fit, "mu_g__xXx__x[a] > 0"))[["BF10"]], direction[["BF10"]])
+  cell <- as.data.frame(hypothesis(fit, "g:h[g=b, h=v] > 0"))
+  expect_equal(cell[["BF10"]], mean(cell_bv > 0) / mean(cell_bv <= 0), tolerance = 1e-10)
+  order <- as.data.frame(hypothesis(fit, "g:x[a] > g:x[b]"))
+  expect_identical(nrow(order), 1L)
+  expect_equal(order[["BF10"]], mean(slope_a > slope_b) / mean(slope_a <= slope_b), tolerance = 0.05)
+  equality <- as.data.frame(hypothesis(fit, "g:x[a] = g:x[b]", density_method = "normal"))
+  expect_identical(nrow(equality), 1L)
+  expect_true(is.finite(equality[["BF10"]]) && equality[["BF10"]] > 0)
+
+  # the summary labels are refused with the selector (BayesTools would test
+  # the whole term, or another coefficient of it)
+  refusal <- function(statement) tryCatch(hypothesis(fit, statement), RoBMA_hypothesis_label = identity)
+  slope <- refusal("g[a]:x > 0")
+  expect_identical(class(slope), c("RoBMA_hypothesis_label", "BayesTools_hypothesis_statement", "error", "condition"))
+  expect_identical(conditionMessage(slope), paste0(
+    "Hypothesis names 'g[a]:x', the summary label of one coefficient of the term 'g:x', ",
+    "which hypothesis() selects by the term and its level: use 'g:x[a]'."
+  ))
+  expect_identical(refusal("(mu) g[b]:x > 0")[["selectors"]], "g:x[b]")
+  expect_identical(refusal("g[a]:x = g[b]:x")[["selectors"]], "g:x[a]")
+  expect_identical(refusal("g[b]:h[v] > 0")[["selectors"]], "g:h[g=b, h=v]")
+  # a level of a main effect keeps its label
+  expect_identical(nrow(as.data.frame(hypothesis(fit, "(mu) g[b] > 0"))), 1L)
+})
+
+
 test_that("predictions with and without newdata use the fitted R-coded design", {
 
   for (name in c("formula_parsing_two_intercepts", "formula_parsing_cells", "formula_parsing_BMA",
