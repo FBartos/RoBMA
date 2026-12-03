@@ -252,6 +252,26 @@ test_that("the formula_parsing remedy names the priors that R's coding would als
   ))
   expect_length(withheld[["notes"]], 1L)
   expect_false(grepl("formula_parsing", conditionMessage(withheld[["notes"]][[1L]]), fixed = TRUE))
+
+  # with standardized predictors, R's coding of '~ 0 + g + x' leaves the
+  # original-scale coefficients of 'x' unavailable: the remedy also names
+  # unstandardized predictors, which remove the note
+  scale <- "Here it also needs standardize_continuous_predictors = FALSE"
+  note  <- .refzero_build("brma", mods = ~ 0 + g + x)
+  expect_length(note[["notes"]], 1L)
+  expect_match(conditionMessage(note[["notes"]][[1L]]), paste0(
+    "it applies R's coding to every formula of the call. Here it also needs ",
+    "standardize_continuous_predictors = FALSE, since R's coding of 'mods' without an intercept ",
+    "leaves the original-scale coefficients of the term 'x' unavailable.\n"
+  ), fixed = TRUE)
+  expect_error(.refzero_build("brma", mods = ~ 0 + g + x, formula_parsing = "R"), class = "RoBMA_formula_parsing_scale")
+  expect_length(.refzero_build("brma", mods = ~ 0 + g + x, formula_parsing = "R",
+                               standardize_continuous_predictors = FALSE)[["notes"]], 0L)
+  # one slope per level keeps the original-scale coefficients
+  note <- .refzero_build("brma", mods = ~ 0 + g + g:x)
+  expect_length(note[["notes"]], 1L)
+  expect_match(conditionMessage(note[["notes"]][[1L]]), "formula_parsing = \"R\"", fixed = TRUE)
+  expect_false(grepl(scale, conditionMessage(note[["notes"]][[1L]]), fixed = TRUE))
 })
 
 

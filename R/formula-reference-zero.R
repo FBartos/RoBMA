@@ -202,13 +202,20 @@
 # The remedy for every case of a call: R's coding of all its formulas. R's
 # coding may also code other terms of the call by level indicators, whose
 # mean-difference, orthonormal or ordered priors it refuses: the remedy names
-# those priors, which have to change too. It is withheld when R's coding of a
-# formula of the call is unavailable for another reason.
+# those priors, which have to change too. With the call's priors, R's coding
+# of a location formula without an intercept may leave the original-scale
+# coefficients of a standardized predictor unavailable
+# (.formula_parsing_scale_offence()): the remedy then also names
+# standardize_continuous_predictors = FALSE. It is withheld when R's coding of
+# a formula of the call is unavailable for another reason.
 .formula_reference_zero_parsing_remedy <- function(data, priors) {
 
   unavailable <- .formula_parsing_unavailable_priors(data, priors)
   if (is.null(unavailable)) {
     return(NULL)
+  }
+  scale <- if (nrow(unavailable) == 0L && isTRUE(.data_standardize_continuous_predictors(data))) {
+    tryCatch(.formula_parsing_scale_offence(data, priors), error = function(condition) NULL)
   }
 
   paste0(
@@ -218,6 +225,11 @@
       ", which then also needs a treatment or independent prior in place of the ",
       "mean-difference, orthonormal or ordered prior of each further term that it codes ",
       "by level indicators: ", paste0("'", unavailable[["term"]], "' in ", unavailable[["where"]], collapse = ", "), "."
+    ),
+    if (!is.null(scale)) paste0(
+      " Here it also needs standardize_continuous_predictors = FALSE, since R's coding of ",
+      .formula_parsing_formula_label("mods", data, NULL), " without an intercept leaves the ",
+      "original-scale coefficients of the term '", scale[["term"]], "' unavailable."
     )
   )
 }

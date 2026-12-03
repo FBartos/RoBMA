@@ -935,14 +935,26 @@
 .stop_formula_parsing_logical <- function(condition, parameter, data, component) {
 
   quoted <- function(names) paste0("'", names, "'", collapse = " and ")
+  # Standardized, the predictor is numeric, and its term lacks the term that
+  # R's coding omits; in a location formula without an intercept that has a
+  # factor term, R codes a factor term by level indicators that span the
+  # intercept, so standardizing is refused too (.formula_parsing_scale_offence()).
+  formula     <- if (identical(parameter, "mods")) attr(data[["mods"]], "formula")
+  standardize <- is.null(formula) || attr(stats::terms(formula), "intercept") != 0L ||
+    !any(vapply(strsplit(attr(stats::terms(formula), "term.labels"), ":", fixed = TRUE), function(variables) {
+      all(vapply(variables, function(variable) {
+        is.factor(data[["mods"]][[variable]]) || is.character(data[["mods"]][[variable]])
+      }, logical(1)))
+    }, logical(1)))
   condition[["message"]] <- paste0(
     "With formula_parsing = \"R\", R's coding codes the logical predictor",
     if (length(condition[["predictors"]]) > 1L) "s", " ", quoted(condition[["predictors"]]),
     " of ", .formula_parsing_formula_label(parameter, data, component),
     " by one indicator per level (FALSE and TRUE) in ", quoted(condition[["terms"]]),
     ", whose lower-order term or intercept the formula omits, which is unavailable. ",
-    "Add the omitted term or the intercept, standardize the predictor ",
-    "(standardize_continuous_predictors = TRUE), convert it to a factor with a factor prior ",
+    "Add the omitted term or the intercept, ",
+    if (standardize) "standardize the predictor (standardize_continuous_predictors = TRUE), ",
+    "convert it to a factor with a factor prior ",
     "or to numeric 0/1 in the data, or use formula_parsing = \"declared\"."
   )
   condition[["call"]] <- NULL
