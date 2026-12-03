@@ -236,11 +236,20 @@ design overspecified. A factor uses one contrast in all terms of a formula
 level), also in an interaction whose lower-order term is omitted, such as \code{g:x} in
 \code{~ g + g:x} or \code{~ g / x}: the omitted term is zero in that contrast's
 coordinates. With treatment contrasts, the slope of \code{x} is zero at the
-reference level of \code{g} (a message says so); with mean-difference or
-orthonormal contrasts, the slopes of \code{x} average to zero over the levels of
-\code{g}. For one slope per level, specify an independent prior for that term,
+reference level of \code{g}; with mean-difference or orthonormal contrasts, the
+slopes of \code{x} average to zero over the levels of \code{g}. For one slope per
+level, specify an independent prior for that term,
 e.g., \code{prior_mods = list("g:x" = prior_factor("normal", list(0, 1), contrast = "independent"))} (or \code{prior_scale} for a scale formula), or
-include the missing term (\code{~ g * x}).}
+include the missing term (\code{~ g * x}). A call whose formulas or random-effect
+blocks fix such a reference-level coefficient at zero signals one message
+of class \code{RoBMA_formula_reference_zero} (also of class
+\code{BayesTools_formula_reference_zero}) that names the cases (field \code{cases})
+and the remedies available in that call; suppress it with
+\code{suppressMessages(classes = "RoBMA_formula_reference_zero")}. RoBMA codes
+factors only by these contrasts (BayesTools' declared coding): a \code{yi},
+\code{mods}, \code{scale}, or \code{random} formula whose attribute \code{"coding"} is other
+than \code{"declared"} is refused with an error of class \code{RoBMA_formula_coding}
+(also \code{RoBMA_data_error}).}
 
 \item{prior_unit_information_sd}{numeric. The unit information standard deviation (\eqn{\sigma_{unit}}).
 Cannot be used together with \code{prior_informed_field}.}

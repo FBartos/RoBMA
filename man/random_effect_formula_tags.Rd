@@ -39,9 +39,11 @@ the fixed formula nor overridden takes treatment contrasts. A block codes
 each factor by one contrast in all its terms, also in an interaction whose
 lower-order term the block omits, such as \code{us(1 + group:x | study)}: the
 omitted term has no random effect (with treatment contrasts, the slope of
-\code{x} at the reference level of \code{group}; a message says so). Use
+\code{x} at the reference level of \code{group}). Use
 \code{random_block(contrasts = c(group = "independent"))} for one random slope
-per level.
+per level. With treatment contrasts, the model call signals one message of
+class \code{RoBMA_formula_reference_zero} that names the block and these
+remedies; see \code{set_contrast_factor_predictors} in \link{prior_specification}.
 
 In contrast, \code{cs()}, \code{hcs()}, \code{ar1()} / \code{ar()}, \code{har()}, and \code{car()} own a
 structure-specific index basis. Their left side names index columns rather

@@ -6,9 +6,10 @@ context("Factor interactions whose lower-order term is omitted")
 # The model-averaging constructors (mean-difference contrasts by default)
 # accept these formulas, and their slopes of `x` average to zero over the
 # levels of `g`. The single-model constructors (treatment contrasts by
-# default) fix the slope of the reference level at zero and relay BayesTools'
-# note. An independent prior on the term gives one slope per level. Only the
-# prior construction is checked (no fitting).
+# default) fix the slope of the reference level at zero and say so in one note
+# per call (test-00-formula-reference-zero-note.R). An independent prior on the
+# term gives one slope per level. Only the prior construction is checked (no
+# fitting).
 
 .omitted_term_data <- function() {
 
@@ -34,8 +35,8 @@ context("Factor interactions whose lower-order term is omitted")
   all(c(predicate(prior), vapply(prior, predicate, logical(1))))
 }
 
-# The value of 'expr' and the BayesTools notes about treatment-coded terms
-# without their lower-order term that it signalled (muffled).
+# The value of 'expr' and the notes about treatment-coded terms without their
+# lower-order term that it signalled (muffled; they keep BayesTools' class).
 .with_coding_notes <- function(expr) {
 
   notes <- list()
@@ -115,7 +116,7 @@ test_that("model-averaging constructors keep mean-difference and orthonormal con
 })
 
 
-test_that("single-model constructors fix the slope of the reference level at zero with BayesTools' note", {
+test_that("single-model constructors fix the slope of the reference level at zero with a note", {
 
   dat    <- .omitted_term_data()
   common <- .omitted_term_arguments(dat)
@@ -275,7 +276,7 @@ test_that("random-coefficient blocks code a factor by its contrast in a slope wh
     # 'g' is not in the fixed formula and takes treatment contrasts: the
     # reference level has no random slope
     result <- .with_coding_notes(do.call(constructor, c(common, block)))
-    expect_gte(length(result[["notes"]]), 1L)
+    expect_length(result[["notes"]], 1L)
     note <- result[["notes"]][[1L]]
     expect_identical(note[["blocks"]], "id", info = constructor)
     expect_identical(note[["predictors"]], "g", info = constructor)

@@ -141,7 +141,8 @@ bselmodel <- function(
   if (isTRUE(dots[["only_data"]]))
     return(object)
 
-  ### check and store priors
+  ### check and store priors, build and fit the model
+  object <- .open_formula_reference_zero_note(object)
   object$priors <- .check_and_list_priors.brma(
     prior_effect = prior_effect, prior_heterogeneity = prior_heterogeneity,
     prior_mods = prior_mods, prior_scale = prior_scale,
@@ -158,8 +159,9 @@ bselmodel <- function(
     object            = object,
     selection_control = selection_control
   )
-  .fit_and_finalize_object(
+  object <- .fit_and_finalize_object(
     object,
     only_priors = isTRUE(dots[["only_priors"]])
   )
+  .close_formula_reference_zero_note(object)
 }

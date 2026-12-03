@@ -281,6 +281,7 @@ brma.mv <- function(
     return(object)
   }
 
+  object <- .open_formula_reference_zero_note(object)
   object$priors <- .check_and_list_priors.brma(
     prior_effect                   = prior_effect,
     prior_heterogeneity            = prior_heterogeneity,
@@ -293,10 +294,11 @@ brma.mv <- function(
     data                           = object[["data"]]
   )
 
-  .finalize_mv_object(
+  object <- .finalize_mv_object(
     object                     = object,
     only_priors                = isTRUE(dots[["only_priors"]])
   )
+  .close_formula_reference_zero_note(object)
 }
 
 

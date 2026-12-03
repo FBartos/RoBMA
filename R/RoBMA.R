@@ -124,7 +124,8 @@ RoBMA <- function(
     return(object)
 
 
-  ### check and store priors
+  ### check and store priors, build and fit the model
+  object <- .open_formula_reference_zero_note(object)
   # checks and store the base priors
   object$priors <- .check_and_list_priors.RoBMA(
     prior_effect = prior_effect, prior_heterogeneity = prior_heterogeneity,
@@ -147,8 +148,9 @@ RoBMA <- function(
       selection_control = selection_control
     )
   }
-  .fit_and_finalize_object(
+  object <- .fit_and_finalize_object(
     object,
     only_priors = isTRUE(dots[["only_priors"]])
   )
+  .close_formula_reference_zero_note(object)
 }
