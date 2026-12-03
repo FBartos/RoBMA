@@ -536,8 +536,13 @@ hypothesis.brma <- function(object, hypothesis,
 # names the coefficient by its term and level ('g:x[a]', 'g:h[g=b, h=v]').
 .hypothesis_brma_check_level_labels <- function(object, hypothesis) {
 
-  metadata <- .brma_parameter_catalog_metadata(object)
+  # the catalog the engine resolves the statement with
+  metadata <- BayesTools::hypothesis_provider(object)[["metadata"]]()
   catalog  <- metadata[["catalog"]]
+  entries  <- metadata[["entries"]]
+  if (is.null(catalog) || is.null(entries[["member_quantity_ids"]])) {
+    return(invisible(TRUE))
+  }
   # a statement that does not parse is reported by the engine
   ast <- tryCatch(
     BayesTools::hypothesis_parse(hypothesis, catalog = catalog, simplify_names = TRUE),
@@ -547,7 +552,6 @@ hypothesis.brma <- function(object, hypothesis,
     return(invisible(TRUE))
   }
 
-  entries <- metadata[["entries"]]
   aliases <- catalog[["aliases"]]
   owner   <- unlist(lapply(seq_len(nrow(entries)), function(i) {
     members <- entries[["member_quantity_ids"]][[i]]
