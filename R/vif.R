@@ -867,15 +867,28 @@ vif.brma <- function(object, posterior_correlation = TRUE,
 .compute_posterior_correlation <- function(object) {
 
   # the S x P matrix of the mu-formula coefficients on the original scale,
-  # without a fixed-zero intercept (as summary())
-  samples_mat <- .diagnostic_location_parameter_samples(object)
+  # without a fixed-zero intercept (as summary()); on the standardized scale,
+  # with a note, where BayesTools' transformation to the original scale is
+  # unavailable
+  fallback <- .with_original_scale_fallback(function(transform_scaled) {
+    .diagnostic_location_parameter_samples(object, standardized_coefficients = !transform_scaled)
+  })
+  samples_mat <- fallback[["value"]]
 
   # need at least 2 coefficients for correlation
   if (ncol(samples_mat) < 2) {
     return(NULL)
   }
 
-  return(stats::cor(samples_mat))
+  correlation <- stats::cor(samples_mat)
+  if (!is.null(fallback[["unavailable"]])) {
+    attr(correlation, "note") <- .original_scale_note(
+      object, fallback[["unavailable"]],
+      shown = "the posterior correlations are those of the coefficients of the standardized predictors"
+    )
+  }
+
+  return(correlation)
 }
 
 
@@ -921,8 +934,12 @@ print.vif.brma <- function(x, digits = 3, ...) {
   }
 
   if (!is.null(x$posterior_correlation)) {
+    correlation <- x$posterior_correlation
+    note        <- attr(correlation, "note", exact = TRUE)
+    attr(correlation, "note") <- NULL
     cat("\nPosterior Correlation of Coefficients:\n")
-    print(round(x$posterior_correlation, digits))
+    print(round(correlation, digits))
+    .print_diagnostic_note(note)
   }
 
   cat("\n")

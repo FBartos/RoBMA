@@ -753,6 +753,25 @@ print.interpret.brma <- function(x, ...) {
     )
   }
 
+  # coefficients reported on the standardized scale because their original
+  # scale is unavailable (.summary_brma_original_scale_note())
+  sections <- c(
+    if ("moderator_estimates" %in% names(sources)) c("estimates_mods", "estimates_mods_conditional"),
+    if ("scale_estimates" %in% names(sources)) c("estimates_scale", "estimates_scale_conditional")
+  )
+  original_scale <- unique(unlist(lapply(sections, function(section) {
+    attr(summary_object[[section]], "original_scale_unavailable", exact = TRUE)[["note"]]
+  })))
+  if (length(original_scale) > 0L) {
+    plan[[length(plan) + 1L]] <- list(
+      kind    = "note",
+      section = "notes",
+      item_id = "original_scale_unavailable",
+      order   = 910,
+      text    = original_scale[[1L]]
+    )
+  }
+
   return(plan)
 }
 

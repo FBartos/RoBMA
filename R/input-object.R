@@ -303,40 +303,58 @@ NULL
 ### object tools options
 # add simple summary and model coefficients to the object
 # (this differ from more customizable user facing summary function)
+# The summary is on the original predictor scale; where BayesTools'
+# transformation to it is unavailable, on the standardized scale with a note
+# (.with_original_scale_fallback()).
 .object_summary      <- function(object) {
 
-  remove_parameters <- c(
-    "theta",      # remove random-effects (estimate-level)
-    "gamma",      # remove random-effects (cluster-level)
-    "sampling_z", # remove known-V sampling dependency factors
-    "pi",         # remove baserate for OR models
-    "phi"          # remove lograte for IRR models
-  )
-  if (.location_omit_fixed_zero_intercept(object)) {
-    remove_parameters <- c(remove_parameters, "mu_intercept")
-  }
+  summary_table <- function(transform_scaled) {
+    remove_parameters <- c(
+      "theta",      # remove random-effects (estimate-level)
+      "gamma",      # remove random-effects (cluster-level)
+      "sampling_z", # remove known-V sampling dependency factors
+      "pi",         # remove baserate for OR models
+      "phi"          # remove lograte for IRR models
+    )
+    if (.location_omit_fixed_zero_intercept(object, transform_scaled = transform_scaled)) {
+      remove_parameters <- c(remove_parameters, "mu_intercept")
+    }
 
-  # provide a simple summary
-  estimates <- BayesTools::JAGS_estimates_table(
-    fit               = object[["fit"]],
-    transform_factors = TRUE,
-    transform_scaled  = TRUE,
-    remove_spike_0    = FALSE,
-    remove_parameters = remove_parameters,
-    random_effects_summary = "standard"
-  )
+    # provide a simple summary
+    BayesTools::JAGS_estimates_table(
+      fit               = object[["fit"]],
+      transform_factors = TRUE,
+      transform_scaled  = transform_scaled,
+      remove_spike_0    = FALSE,
+      remove_parameters = remove_parameters,
+      random_effects_summary = "standard"
+    )
+  }
+  fallback  <- .with_original_scale_fallback(summary_table)
+  estimates <- fallback[["value"]]
   rownames(estimates) <- .location_repair_intercept_labels(
     labels = rownames(estimates),
     object = object
   )
   estimates <- .summary_translate_scale_advice(estimates)
+  if (!is.null(fallback[["unavailable"]])) {
+    estimates <- .attach_original_scale_note(
+      estimates, .original_scale_note(object, fallback[["unavailable"]]), fallback[["unavailable"]]
+    )
+  }
 
   return(estimates)
 }
+# The posterior means of the stored summary, with its note of the
+# original-scale fallback (attribute 'warnings') where it has one.
 .object_coefficients <- function(object) {
 
   estimates        <- object[["summary"]][,"Mean"]
   names(estimates) <- rownames(object[["summary"]])
+  note <- attr(object[["summary"]], "original_scale_unavailable", exact = TRUE)
+  if (!is.null(note)) {
+    attr(estimates, "warnings") <- attr(object[["summary"]], "warnings", exact = TRUE)
+  }
 
   return(estimates)
 }

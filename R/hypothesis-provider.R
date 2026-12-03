@@ -525,7 +525,27 @@ hypothesis_provider.marginal_means.brma <- function(object, ...) {
 hypothesis_quantities.brma <- function(object, ...) {
 
   if (!is.null(object[["fit"]]) && length(object[["fit"]]) > 0L) {
-    return(NextMethod())
+    # on the original predictor scale unless 'transform_scaled = FALSE'; on
+    # the standardized scale, with a warning, where BayesTools' transformation
+    # to it is unavailable
+    dots     <- list(...)
+    original <- dots[["transform_scaled"]]
+    dots[["transform_scaled"]] <- NULL
+    quantities <- utils::getS3method("hypothesis_quantities", "default", envir = asNamespace("BayesTools"))
+    if (!is.null(original) && !isTRUE(original)) {
+      return(do.call(quantities, c(list(object, transform_scaled = original), dots)))
+    }
+    fallback   <- .with_original_scale_fallback(function(transform_scaled) {
+      do.call(quantities, c(list(object, transform_scaled = transform_scaled), dots))
+    })
+    if (!is.null(fallback[["unavailable"]])) {
+      .warn_original_scale_unavailable(
+        .original_scale_note(object, fallback[["unavailable"]],
+                             shown = "the quantities are listed for the standardized predictors"),
+        fallback[["unavailable"]]
+      )
+    }
+    return(fallback[["value"]])
   }
   .warn_unused_dots(
     dots    = list(...),

@@ -38,7 +38,15 @@ the standardized scale on which prior distributions are specified by default
 original-scale value the fitted random block cannot represent (for example the
 intercept of a block with factor-specific slopes of a standardized predictor)
 is \code{NA} in the default original-scale table, with a footnote; its value on the
-fitted scale is shown with \code{standardized_coefficients = TRUE}.}
+fitted scale is shown with \code{standardized_coefficients = TRUE}. When
+BayesTools cannot transform the fitted coefficients to the original
+predictor scale at all (for example those of \code{mods = ~ g:x} without the
+lower-order term \code{g}), the summary reports them on the standardized scale,
+and its location and scale tables (or, without them, its random-effect or
+common table) carry a note that says so, printed below the table: the
+attribute \code{warnings} of the table holds the note and the attribute
+\code{original_scale_unavailable} the reason BayesTools gives. The same applies
+to the summary stored with the fit, which \code{\link[=coef]{coef()}} reads.}
 
 \item{conditional}{whether to include conditional estimates for RoBMA
 product-space objects. Defaults to \code{FALSE}.}

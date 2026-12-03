@@ -260,7 +260,14 @@ random-coefficient block keeps its single \code{TRUE} column
 where \code{\link[stats:model.matrix]{stats::model.matrix()}} also gives \code{flagFALSE}); and a logical
 predictor that R codes by one indicator per level in a fixed formula
 (\code{~ 0 + flag}) is refused unless \code{standardize_continuous_predictors}
-makes it numeric. As in R, the design can be overparameterized: a warning
+makes it numeric. With standardized continuous predictors (the default),
+the summaries report the coefficients on the original predictor scale,
+which BayesTools derives from the fitted design, under either coding: for a
+formula without an intercept, such as \code{~ 0 + g + x}, the original-scale
+coefficients can include the intercept that centering induces, and a model
+whose original-scale coefficients BayesTools cannot derive (such as
+\code{~ g:x}, or \code{~ 0 + g * x} under \code{"R"}) is fitted and summarized on the
+standardized scale with a note (see \code{\link[=summary.brma]{summary.brma()}}). As in R, the design can be overparameterized: a warning
 reports when the terms with default priors that R codes by level
 indicators are linearly dependent together with the intercept (such as
 \code{~ g:h}, whose level cells sum to the intercept); a design made

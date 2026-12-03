@@ -176,7 +176,14 @@
 #' where [stats::model.matrix()] also gives `flagFALSE`); and a logical
 #' predictor that R codes by one indicator per level in a fixed formula
 #' (`~ 0 + flag`) is refused unless `standardize_continuous_predictors`
-#' makes it numeric. As in R, the design can be overparameterized: a warning
+#' makes it numeric. With standardized continuous predictors (the default),
+#' the summaries report the coefficients on the original predictor scale,
+#' which BayesTools derives from the fitted design, under either coding: for a
+#' formula without an intercept, such as `~ 0 + g + x`, the original-scale
+#' coefficients can include the intercept that centering induces, and a model
+#' whose original-scale coefficients BayesTools cannot derive (such as
+#' `~ g:x`, or `~ 0 + g * x` under `"R"`) is fitted and summarized on the
+#' standardized scale with a note (see [summary.brma()]). As in R, the design can be overparameterized: a warning
 #' reports when the terms with default priors that R codes by level
 #' indicators are linearly dependent together with the intercept (such as
 #' `~ g:h`, whose level cells sum to the intercept); a design made

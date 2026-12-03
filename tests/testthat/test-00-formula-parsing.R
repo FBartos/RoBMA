@@ -617,6 +617,266 @@ test_that("R-coded formulas whose coefficients BayesTools returns keep their ori
 })
 
 
+# A model whose original-scale coefficients BayesTools cannot derive keeps its
+# fit and is summarized on the standardized scale with a note
+# (.with_original_scale_fallback()).
+.fp_fallback_note <- function(cause, shown = "coefficients are reported for the standardized predictors") {
+  paste0("Original-scale summary unavailable (", cause, "); ", shown, ".")
+}
+# the post-fit steps of .fit_and_finalize_object() that read the summary
+.fp_finalize <- function(object) {
+  object[["summary"]]      <- .object_summary(object)
+  object[["coefficients"]] <- .object_coefficients(object)
+  .brma_store_print_summary(object)
+}
+
+
+test_that("a model whose original-scale coefficients are unavailable is summarized on the standardized scale with a note", {
+
+  dat     <- .fp_scale_data()
+  newdata <- data.frame(
+    g  = factor(c("a", "b", "c"), levels = c("a", "b", "c")),
+    h  = factor(c("u", "v", "u"), levels = c("u", "v")),
+    x  = c(0, 1, -2), id = factor("s1", levels = levels(dat[["id"]]))
+  )
+  # prior-only objects replayed with draws of their priors (helper-review-replay.R)
+  # and finalized as a fit
+  replay <- function(..., parsing = "declared") {
+    object <- .fp_build(..., formula_parsing = parsing, standardize_continuous_predictors = TRUE, data = dat)[["value"]]
+    .fp_finalize(suppressMessages(review_prior_replay(object, n = 50L)))
+  }
+  falls_back <- function(object, note, reason, sections = "estimates_mods", info) {
+    stored <- summary(object)
+    fitted <- summary(object, standardized_coefficients = TRUE)
+    # the stored summaries are those on the standardized scale, with the note
+    expect_identical(object[["print_summary"]][["summary"]], stored, info = info)
+    expect_equal(as.data.frame(stored), as.data.frame(fitted), info = info)
+    expect_equal(as.data.frame(summary(object, standardized_coefficients = FALSE)), as.data.frame(fitted), info = info)
+    for (section in sections) {
+      expect_identical(attr(stored[[section]], "warnings"), note, info = paste(info, section))
+      expect_identical(attr(stored[[section]], "original_scale_unavailable")[["reason"]], reason, info = info)
+      expect_null(attr(fitted[[section]], "warnings"), info = info)
+    }
+    expect_identical(attr(object[["summary"]], "warnings"), note, info = info)
+    expect_identical(attr(coef(object), "warnings"), note, info = info)
+    rows <- rownames(object[["summary"]])
+    expect_equal(unname(coef(object)[startsWith(rows, "(mu) ")]),
+                 fitted[["estimates_mods"]][["Mean"]], info = info)
+    expect_output(print(summary(object)), note, fixed = TRUE)
+    expect_identical(dim(as.matrix(predict(object, newdata = newdata))), c(50L, 3L), info = info)
+  }
+
+  # declared coding: the lower-order term is missing
+  missing_gx <- .fp_fallback_note("the term 'g:x' of 'mods' lacks lower-order terms")
+  for (formula in list(~ g:x, ~ 0 + g:x)) {
+    falls_back(replay("brma", mods = formula), missing_gx, "original_scale_not_representable",
+               info = paste("declared", deparse(formula)))
+  }
+
+  # R's coding: a missing lower-order term, and designs whose original-scale
+  # coefficients are not identified
+  falls_back(replay("brma", mods = ~ g:x, parsing = "R"), missing_gx, "original_scale_not_representable",
+             info = "R ~ g:x")
+  not_identified <- .fp_fallback_note("the original-scale coefficients of 'mods' are not identified")
+  falls_back(expect_warning(replay("brma", mods = ~ g:h + g:x, parsing = "R"), "overspecified by R's coding", fixed = TRUE),
+             not_identified, "original_scale_not_identified", info = "R ~ g:h + g:x")
+  falls_back(replay("brma", mods = ~ 0 + g * x, parsing = "R"), not_identified, "original_scale_not_identified",
+             info = "R ~ 0 + g * x")
+  # a named scale component: the location and scale tables carry the note
+  falls_back(replay("brma.mv", mods = ~ x, random = ~ 1 | id, scale = list(id = ~ g:x), parsing = "R"),
+             .fp_fallback_note("the term 'g:x' of the 'id' formula of 'scale' lacks lower-order terms"),
+             "original_scale_not_representable", sections = c("estimates_mods", "estimates_scale"),
+             info = "R scale = list(id = ~ g:x)")
+
+  # a random-effect block: summary() reports the rows BayesTools cannot map as
+  # NA (unchanged), the heterogeneity summary falls back
+  block <- replay("brma.mv", mods = ~ x, random = ~ diag(1 + g:h + g:x | id), parsing = "R")
+  expect_null(attr(block[["summary"]], "warnings"))
+  expect_null(attr(summary(block)[["estimates_mods"]], "warnings"))
+  heterogeneity <- summary_heterogeneity(block)
+  expect_identical(attr(heterogeneity[["estimates"]], "warnings"), .fp_fallback_note(
+    "the original-scale coefficients of 'random' are not identified",
+    "random-effect quantities are reported for the standardized predictors"
+  ))
+  expect_identical(attr(heterogeneity[["estimates"]], "original_scale_unavailable")[["reason"]],
+                   "original_scale_not_identified")
+  expect_identical(dim(as.matrix(predict(block, newdata = newdata))), c(50L, 3L))
+
+  # formulas without an intercept whose transformation reports the induced
+  # intercept are accepted under "R" and summarize as under "declared"
+  for (parsing in c("declared", "R")) {
+    object <- replay("brma", mods = ~ 0 + g + x, parsing = parsing)
+    expect_null(attr(summary(object)[["estimates_mods"]], "warnings"), info = parsing)
+    expect_true("intercept" %in% rownames(summary(object)[["estimates_mods"]]), info = parsing)
+  }
+  expect_equal(as.data.frame(summary(replay("brma", mods = ~ 0 + x, parsing = "R"))),
+               as.data.frame(summary(replay("brma", mods = ~ 0 + x))))
+
+  # working models: no note, the original-scale summary differs from the
+  # standardized one
+  for (parsing in c("declared", "R")) {
+    object <- replay("brma", mods = ~ g * x, parsing = parsing)
+    expect_null(attr(object[["summary"]], "warnings"), info = parsing)
+    expect_null(attr(object[["summary"]], "original_scale_unavailable"), info = parsing)
+    expect_null(attributes(coef(object))[["warnings"]], info = parsing)
+    expect_false(isTRUE(all.equal(summary(object)[["estimates_mods"]][["Mean"]],
+                                  summary(object, standardized_coefficients = TRUE)[["estimates_mods"]][["Mean"]])),
+                 info = parsing)
+  }
+})
+
+
+test_that("the note of the original-scale fallback names the formula and the terms of BayesTools' reason", {
+
+  dat    <- .fp_scale_data()
+  object <- function(...) .fp_build(..., standardize_continuous_predictors = TRUE, data = dat)[["value"]]
+  note   <- function(object, reason, parameter, terms = NULL, ...) {
+    .original_scale_note(object, list(reason = reason, parameter = parameter, terms = terms), ...)
+  }
+  mods  <- object("brma", mods = ~ g:x)
+  yi    <- suppressMessages(brma(yi = yi ~ g:x, sei = sei, data = dat, measure = "GEN", prior_unit_information_sd = 1,
+                                 only_priors = TRUE))
+  scale <- object("brma", mods = ~ x, scale = ~ g:x)
+  named <- object("brma.mv", mods = ~ x, random = ~ 1 | id, scale = list(id = ~ g:x))
+
+  expect_identical(note(mods, "original_scale_not_representable", "mu", "g:x"),
+                   .fp_fallback_note("the term 'g:x' of 'mods' lacks lower-order terms"))
+  expect_identical(note(mods, "original_scale_not_representable", "mu", c("g:x", "h:x")),
+                   .fp_fallback_note("the terms 'g:x', 'h:x' of 'mods' lack lower-order terms"))
+  expect_identical(note(yi, "original_scale_not_representable", "mu", "g:x"),
+                   .fp_fallback_note("the term 'g:x' of the 'yi' formula lacks lower-order terms"))
+  expect_identical(note(scale, "original_scale_not_representable", "log_tau", "g:x"),
+                   .fp_fallback_note("the term 'g:x' of 'scale' lacks lower-order terms"))
+  expect_identical(note(named, "original_scale_not_representable", "log_tau_id", "g:x"),
+                   .fp_fallback_note("the term 'g:x' of the 'id' formula of 'scale' lacks lower-order terms"))
+  expect_identical(note(mods, "original_scale_not_representable", "mu"),
+                   .fp_fallback_note("'mods' lacks lower-order terms of its standardized predictors"))
+  expect_identical(note(mods, "original_scale_not_identified", "mu"),
+                   .fp_fallback_note("the original-scale coefficients of 'mods' are not identified"))
+  expect_identical(note(scale, "original_scale_not_identified", "log_tau", shown = "DFBETAS are shown"),
+                   .fp_fallback_note("the original-scale coefficients of 'scale' are not identified", "DFBETAS are shown"))
+
+  # only these reasons fall back; other conditions propagate
+  expect_identical(.original_scale_unavailable_reasons,
+                   c("original_scale_not_representable", "original_scale_not_identified"))
+  condition <- function(message, reason) structure(
+    class = c("BayesTools_formula_transform_unavailable", "error", "condition"),
+    list(message = message, call = NULL, reason = reason)
+  )
+  other <- condition("other", "nonfinite_transform")
+  expect_error(.with_original_scale_fallback(function(transform_scaled) stop(other)),
+               class = "BayesTools_formula_transform_unavailable")
+  unavailable <- condition("unavailable", "original_scale_not_identified")
+  fallback <- .with_original_scale_fallback(function(transform_scaled) if (transform_scaled) stop(unavailable) else "fitted")
+  expect_identical(fallback, list(value = "fitted", unavailable = unavailable))
+  # when the standardized computation stops for the same cause, the condition
+  # of the original-scale computation is signalled
+  expect_identical(tryCatch(.with_original_scale_fallback(function(transform_scaled) {
+    stop(if (transform_scaled) unavailable else condition("standardized", "original_scale_not_identified"))
+  }), error = conditionMessage), "unavailable")
+  expect_identical(.with_original_scale_fallback(function(transform_scaled) transform_scaled, original = FALSE),
+                   list(value = FALSE, unavailable = NULL))
+})
+
+
+test_that("fitted models whose original-scale coefficients are unavailable keep their fit, and the methods fall back", {
+
+  skip_on_cran()
+  dat      <- .fp_scale_data()
+  settings <- list(chains = 2, adapt = 100, burnin = 100, sample = 100, seed = 1, silent = TRUE,
+                   autofit = FALSE, parallel = FALSE)
+  missing_gx <- function(shown) .fp_fallback_note("the term 'g:x' of 'mods' lacks lower-order terms", shown)
+  warned <- function(expr) {
+    warnings <- list()
+    value <- withCallingHandlers(expr, RoBMA_original_scale_unavailable = function(condition) {
+      warnings[[length(warnings) + 1L]] <<- condition
+      invokeRestart("muffleWarning")
+    })
+    list(value = value, warnings = warnings)
+  }
+
+  # the constructor returns the fit (it stopped after fitting before)
+  fit <- suppressMessages(classes = "RoBMA_formula_reference_zero", do.call(brma, c(list(
+    yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN", prior_unit_information_sd = 1,
+    mods = ~ g:x
+  ), settings)))
+  expect_s3_class(fit, "brma")
+  expect_identical(attr(fit[["summary"]], "warnings"),
+                   missing_gx("coefficients are reported for the standardized predictors"))
+  expect_false(is.null(fit[["print_summary"]]))
+  # interpret() describes the coefficients of the summary, with its note
+  expect_output(print(interpret(fit, scope = "all")),
+                missing_gx("coefficients are reported for the standardized predictors"), fixed = TRUE)
+  expect_false(any(grepl("Original-scale", capture.output(print(interpret(fit))), fixed = TRUE)))
+
+  # a hypothesis whose standardized analogue BayesTools evaluates falls back
+  # with the note; one on a coefficient of the formula keeps refusing (on
+  # either scale BayesTools builds the original-scale map of the formula)
+  tau <- hypothesis(fit, "tau > 0.1")
+  expect_identical(attr(tau, "warnings"), missing_gx("the hypotheses are evaluated for the standardized predictors"))
+  # the export lists the note as a row of its own (BayesTools' global warnings)
+  frame <- as.data.frame(tau)
+  expect_identical(frame[frame[["component"]] == "hypothesis", ],
+                   as.data.frame(hypothesis(fit, "tau > 0.1", standardized_coefficients = TRUE)))
+  expect_identical(frame[["warning"]][frame[["component"]] == "hypothesis/warnings"],
+                   missing_gx("the hypotheses are evaluated for the standardized predictors"))
+  for (standardized in c(FALSE, TRUE)) {
+    expect_error(hypothesis(fit, "intercept > 0", standardized_coefficients = standardized),
+                 class = "BayesTools_formula_transform_unavailable")
+  }
+  expect_error(marginal_means(fit), class = "BayesTools_formula_transform_unavailable")
+
+  # plots: a warning of class RoBMA_original_scale_unavailable
+  plot <- warned(plot(fit, "tau", plot_type = "ggplot"))
+  expect_s3_class(plot[["value"]], "ggplot")
+  expect_length(plot[["warnings"]], 1L)
+  expect_identical(conditionMessage(plot[["warnings"]][[1L]]),
+                   missing_gx("the posterior is plotted for the standardized predictors"))
+  expect_identical(plot[["warnings"]][[1L]][["reason"]], "original_scale_not_representable")
+  expect_length(warned(plot(fit, "tau", plot_type = "ggplot", standardized_coefficients = TRUE))[["warnings"]], 0L)
+
+  # diagnostics of the coefficients
+  vif <- vif(fit)
+  expect_identical(attr(vif[["posterior_correlation"]], "note"), missing_gx(
+    "the posterior correlations are those of the coefficients of the standardized predictors"
+  ))
+  expect_output(print(vif), "the posterior correlations are those of the coefficients", fixed = TRUE)
+  weights <- matrix(1 / 200, 200, nrow(dat))
+  expect_identical(attr(dfbetas(fit, .weights = weights), "note"),
+                   missing_gx("DFBETAS are reported for the coefficients of the standardized predictors"))
+  expect_null(attr(dfbetas(fit, .weights = weights, standardized_coefficients = TRUE), "note"))
+
+  # a random-effect block that BayesTools cannot map: heterogeneity summary,
+  # draws, quantities and hypotheses fall back
+  block <- do.call(brma.mv, c(list(
+    yi = dat[["yi"]], V = diag(dat[["sei"]]^2), data = dat, measure = "GEN", prior_unit_information_sd = 1,
+    mods = ~ x, random = ~ diag(1 + g:h + g:x | id), formula_parsing = "R"
+  ), settings))
+  random <- function(shown) .fp_fallback_note("the original-scale coefficients of 'random' are not identified", shown)
+  expect_null(attr(block[["summary"]], "warnings"))
+  expect_identical(attr(summary_heterogeneity(block)[["estimates"]], "warnings"),
+                   random("random-effect quantities are reported for the standardized predictors"))
+  draws <- warned(as_draws(block))
+  expect_identical(conditionMessage(draws[["warnings"]][[1L]]),
+                   random("random-effect quantities are exported for the standardized predictors"))
+  quantities <- warned(hypothesis_quantities(block))
+  expect_identical(conditionMessage(quantities[["warnings"]][[1L]]),
+                   random("the quantities are listed for the standardized predictors"))
+  expect_identical(quantities[["value"]], hypothesis_quantities(block, transform_scaled = FALSE))
+  expect_identical(attr(hypothesis(block, "intercept > 0"), "warnings"),
+                   random("the hypotheses are evaluated for the standardized predictors"))
+
+  # R's coding: the constructor returns the fit
+  identified <- do.call(brma, c(list(
+    yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN", prior_unit_information_sd = 1,
+    mods = ~ 0 + g * x, formula_parsing = "R"
+  ), settings))
+  expect_identical(attr(identified[["summary"]], "original_scale_unavailable")[["reason"]],
+                   "original_scale_not_identified")
+  expect_output(print(identified), "the original-scale coefficients of 'mods' are not identified", fixed = TRUE)
+})
+
+
 test_that("the coding depends on the order of the factors of a formula without an intercept, as in R", {
 
   for (formula in list(~ 0 + g + h, ~ 0 + h + g, ~ 0 + x + g)) {
