@@ -896,6 +896,26 @@ fit_catalog <- function() {
   )
   catalog <- rbind(catalog, plot_prior_random_catalog)
 
+  # fits whose formulas R's coding codes by level indicators
+  # (formula_parsing = "R"), and the matching declared model
+  formula_parsing_catalog <- data.frame(
+    name = c("formula_parsing_two_intercepts", "formula_parsing_two_intercepts_matching",
+             "formula_parsing_BMA", "formula_parsing_brma.mv"),
+    class = c("brma.norm", "brma.norm", "BMA.norm", "brma.mv"),
+    family = "norm",
+    source_file = "test-01-formula-parsing.R",
+    has_metafor = FALSE, has_loo = FALSE, has_waic = FALSE, has_marglik = FALSE,
+    tier = "core", profile = "standard",
+    features = I(list(
+      c("normal", "factor_mods", "formula_parsing"),
+      c("normal", "factor_mods"),
+      c("normal", "factor_mods", "product_space", "formula_parsing"),
+      c("brma.mv", "normal", "known_v", "mods", "random", "formula_parsing")
+    )),
+    stringsAsFactors = FALSE
+  )
+  catalog <- rbind(catalog, formula_parsing_catalog)
+
   weighted_cluster_catalog <- data.frame(
     name = "weighted_gaussian_cluster_loo", class = "brma.norm", family = "norm",
     source_file = "test-01-weighted-cluster-loo.R", has_metafor = FALSE,
