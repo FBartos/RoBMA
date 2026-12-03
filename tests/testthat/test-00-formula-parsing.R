@@ -737,16 +737,34 @@ test_that("a model whose original-scale coefficients are unavailable is summariz
   expect_equal(as.data.frame(summary(replay("brma", mods = ~ 0 + x, parsing = "R"))),
                as.data.frame(summary(replay("brma", mods = ~ 0 + x))))
 
-  # working models: no note, the original-scale summary differs from the
-  # standardized one
+  # working models: no note; the original-scale table and the stored
+  # coefficients equal the fitted draws transformed by hand (x = (x_orig -
+  # mean) / sd: slopes divided by the SD, lower-order terms shifted)
+  centre <- mean(dat[["x"]])
+  spread <- stats::sd(dat[["x"]])
   for (parsing in c("declared", "R")) {
-    object <- replay("brma", mods = ~ g * x, parsing = parsing)
+    object  <- replay("brma", mods = ~ g * x, parsing = parsing)
+    scaling <- attr(object[["fit"]], "formula_scale")[["mu"]][["mu_x"]]
+    expect_equal(c(scaling[["mean"]], scaling[["sd"]]), c(centre, spread), info = parsing)
+    draws   <- .fp_fitted_draws(object)
+    column  <- function(pattern) draws[, grep(pattern, colnames(draws)), drop = FALSE]
+    slope   <- column("^mu_x$")
+    slopes  <- column("^mu_g__xXx__x\\[")
+    expect_identical(c(ncol(column("^mu_g\\[")), ncol(slopes)), c(2L, 2L), info = parsing)
+    original <- cbind(
+      column("^mu_intercept$") - slope * centre / spread,
+      column("^mu_g\\[") - slopes * centre / spread,
+      slope / spread,
+      slopes / spread
+    )
+    expected <- unname(colMeans(original))
+    expect_equal(summary(object)[["estimates_mods"]][["Mean"]], expected, tolerance = 1e-10, info = parsing)
+    coefficients <- coef(object)
+    expect_equal(unname(coefficients[startsWith(names(coefficients), "(mu) ")]), expected, tolerance = 1e-10,
+                 info = parsing)
     expect_null(attr(object[["summary"]], "warnings"), info = parsing)
     expect_null(attr(object[["summary"]], "original_scale_unavailable"), info = parsing)
-    expect_null(attributes(coef(object))[["warnings"]], info = parsing)
-    expect_false(isTRUE(all.equal(summary(object)[["estimates_mods"]][["Mean"]],
-                                  summary(object, standardized_coefficients = TRUE)[["estimates_mods"]][["Mean"]])),
-                 info = parsing)
+    expect_null(attributes(coefficients)[["warnings"]], info = parsing)
   }
 })
 
