@@ -694,9 +694,14 @@ add_marglik.brma <- function(object, parallel = NULL, cores = NULL,
     data   = object[["data"]],
     priors = object[["priors"]]
   )
-  fixed_formula <- mu_design[["formula"]]
-  attr(fixed_formula, "random_terms")      <- NULL
-  attr(fixed_formula, "random_components") <- NULL
+  # The fixed formula as written: the stored formula of the fitted design has
+  # the intercept that BayesTools adds to a formula without one, which changes
+  # R's coding of its first factor (formula_parsing = "R").
+  fixed_formula <- if (.is_data_mods(object[["data"]])) {
+    attr(object[["data"]][["mods"]], "formula")
+  } else {
+    ~ 1
+  }
   fixed_formula <- .formula_with_parsing(fixed_formula, object[["data"]])
   environment(fixed_formula) <- environment(
     fit_formula_args[["formula_list"]][["mu"]]
@@ -709,6 +714,10 @@ add_marglik.brma <- function(object, parallel = NULL, cores = NULL,
     prior_list    = fit_formula_args[["formula_prior_list"]][["mu"]],
     formula_scale = fit_formula_args[["formula_scale_list"]][["mu"]]
   ))
+  .marglik_check_fixed_design(
+    rebuilt = fixed_formula_output[["formula_design"]],
+    fitted  = mu_design
+  )
   fixed_priors <- c(fixed_formula_output[["prior_list"]], fit_priors)
   model_data <- .create_fit_data(data = object[["data"]], priors = object[["priors"]])
   fixed_design <- BayesTools::JAGS_formula_point_finalize(
@@ -734,6 +743,33 @@ add_marglik.brma <- function(object, parallel = NULL, cores = NULL,
     fixed_rho         = fixed_rho,
     fixed_zero_random = TRUE
   ))
+}
+
+
+# The fixed-effect design rebuilt without the random effects fixed at zero
+# must have the fitted coordinates (column names, coding and values), so that
+# the bridge evaluates the posterior draws of the fitted coefficients.
+.marglik_check_fixed_design <- function(rebuilt, fitted) {
+
+  same <- identical(rebuilt[["raw_column_names"]], fitted[["raw_column_names"]]) &&
+    identical(rebuilt[["coding"]], fitted[["coding"]]) &&
+    isTRUE(all.equal(
+      unname(as.matrix(rebuilt[["model_matrix"]])),
+      unname(as.matrix(fitted[["model_matrix"]])),
+      tolerance = 0
+    ))
+  if (!same) {
+    stop(
+      "Internal error: the fixed-effect design rebuilt for the marginal ",
+      "likelihood of the model whose random effects are fixed at zero has the ",
+      "columns ", paste0("'", rebuilt[["raw_column_names"]], "'", collapse = ", "),
+      ", but the fitted design has ",
+      paste0("'", fitted[["raw_column_names"]], "'", collapse = ", "), ".",
+      call. = FALSE
+    )
+  }
+
+  invisible(TRUE)
 }
 
 
