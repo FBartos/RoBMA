@@ -1006,6 +1006,17 @@ test_that("fitted models whose original-scale coefficients are unavailable keep 
   dfbetas_note <- missing_gx("DFBETAS are reported for the coefficients of the standardized predictors")
   expect_identical(attr(dfbetas(fit, .weights = weights), "note"), dfbetas_note)
   expect_null(attr(dfbetas(fit, .weights = weights, standardized_coefficients = TRUE), "note"))
+  # the leave-one-out estimates are a plain data frame, which does not print
+  # the note: it is signalled
+  loo_note <- missing_gx("the leave-one-out estimates are reported for the coefficients of the standardized predictors")
+  loo      <- warned(dfbetas(fit, .weights = weights, return_loo_estimates = TRUE))
+  expect_length(loo[["warnings"]], 1L)
+  expect_identical(conditionMessage(loo[["warnings"]][[1L]]), loo_note)
+  expect_identical(loo[["warnings"]][[1L]][["reason"]], "original_scale_not_representable")
+  expect_identical(attr(loo[["value"]], "note"), loo_note)
+  loo_fitted <- warned(dfbetas(fit, .weights = weights, return_loo_estimates = TRUE, standardized_coefficients = TRUE))
+  expect_length(loo_fitted[["warnings"]], 0L)
+  expect_equal(as.matrix(loo[["value"]]), as.matrix(loo_fitted[["value"]]))
 
   # data-frame exports keep the note in an attribute and signal it once
   exports <- list(

@@ -33,7 +33,8 @@
 #' specified by default (i.e., `standardize_continuous_predictors = TRUE`). Otherwise,
 #' the coefficients are returned on the original scale of the predictors; where
 #' BayesTools cannot transform the coefficients of the formula to that scale,
-#' on the standardized scale with a note.
+#' on the standardized scale with a note (for the leave-one-out estimates, also
+#' a warning of class `RoBMA_original_scale_unavailable`).
 #' @param transform_factors whether to transform factors to their original names.
 #' Defaults to \code{TRUE}.
 #' @param return_loo_estimates whether to return the leave-one-out coefficient
@@ -186,7 +187,11 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
     original_scale <- .original_scale_output_note(
       model, fallback,
       switch(component, scale = "log_tau", mods = "mu", .original_scale_random_parameters(model)),
-      shown = "DFBETAS are reported for the coefficients of the standardized predictors"
+      shown = if (return_loo_estimates) {
+        "the leave-one-out estimates are reported for the coefficients of the standardized predictors"
+      } else {
+        "DFBETAS are reported for the coefficients of the standardized predictors"
+      }
     )
   } else if (component == "scale") {
     # random/fixed effects: tau is a parameter (intercept)
@@ -234,6 +239,11 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
     if (!is.null(note)) attr(beta_loo_df, "note") <- note
     if (inherits(model, "brma.mv")) {
       beta_loo_df <- .brma_mv_attach_target_metadata(beta_loo_df, "dfbetas()")
+    }
+    # a plain data frame does not print its note: the estimates carry it in
+    # an attribute and signal it once
+    if (!is.null(original_scale)) {
+      beta_loo_df <- .export_original_scale_note(beta_loo_df, list(dfbetas = original_scale))
     }
     return(beta_loo_df)
   }

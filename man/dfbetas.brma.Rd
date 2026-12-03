@@ -31,7 +31,8 @@ coefficients correspond to the standardized scale on which prior distributions a
 specified by default (i.e., \code{standardize_continuous_predictors = TRUE}). Otherwise,
 the coefficients are returned on the original scale of the predictors; where
 BayesTools cannot transform the coefficients of the formula to that scale,
-on the standardized scale with a note.}
+on the standardized scale with a note (for the leave-one-out estimates, also
+a warning of class \code{RoBMA_original_scale_unavailable}).}
 
 \item{transform_factors}{whether to transform factors to their original names.
 Defaults to \code{TRUE}.}
