@@ -276,13 +276,21 @@ bselmodel.mv(
   in an interaction whose lower-order term is omitted, such as `g:x` in
   `~ g + g:x` or `~ g / x`: the omitted term is zero in that contrast's
   coordinates. With treatment contrasts, the slope of `x` is zero at the
-  reference level of `g` (a message says so); with mean-difference or
-  orthonormal contrasts, the slopes of `x` average to zero over the
-  levels of `g`. For one slope per level, specify an independent prior
-  for that term, e.g.,
+  reference level of `g`; with mean-difference or orthonormal contrasts,
+  the slopes of `x` average to zero over the levels of `g`. For one
+  slope per level, specify an independent prior for that term, e.g.,
   `prior_mods = list("g:x" = prior_factor("normal", list(0, 1), contrast = "independent"))`
   (or `prior_scale` for a scale formula), or include the missing term
-  (`~ g * x`).
+  (`~ g * x`). A call whose formulas or random-effect blocks fix such a
+  reference-level coefficient at zero signals one message of class
+  `RoBMA_formula_reference_zero` (also of class
+  `BayesTools_formula_reference_zero`) that names the cases (field
+  `cases`) and the remedies available in that call; suppress it with
+  `suppressMessages(classes = "RoBMA_formula_reference_zero")`. RoBMA
+  codes factors only by these contrasts (BayesTools' declared coding): a
+  `yi`, `mods`, `scale`, or `random` formula whose attribute `"coding"`
+  is other than `"declared"` is refused with an error of class
+  `RoBMA_formula_coding` (also `RoBMA_data_error`).
 
 - prior_unit_information_sd:
 
