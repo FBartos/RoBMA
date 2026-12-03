@@ -167,8 +167,7 @@ test_that("the fixed-zero rebuild keeps the written fixed formula and its fitted
 
   # R's coding of '~ 0 + g + g:x' gives a coefficient and a slope per level of
   # 'g'; the stored formula of the fitted design has the intercept that
-  # BayesTools adds, under which R would code 'g' by its contrast ('~ 0 + g + x'
-  # with the standardized 'x' is refused, RoBMA_formula_parsing_scale)
+  # BayesTools adds, under which R would code 'g' by its contrast
   settings   <- .fixed_zero_marglik_settings()
   point_zero <- BayesTools::prior("spike", parameters = list(location = 0))
   ridge      <- prior_regularized("ridge", scale = prior("normal", list(0, 1), truncation = list(0, Inf)))

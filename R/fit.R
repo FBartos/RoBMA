@@ -256,12 +256,12 @@
 
   return(.formula_with_parsing(formula, data))
 }
-.create_fit_scale_formula      <- function(formula, data, warn = TRUE) {
+.create_fit_scale_formula      <- function(formula, data) {
 
   # check whether the intercept was removed from the formula
   # if so, warn the user and return it back (intercepts cannot be omitted from scale models)
   if (attr(stats::terms(formula), "intercept") == 0) {
-    if (warn) warning("Intercept cannot be omitted from scale models (the regression estimates a multiplicative constant for the intercept). The intercept removal term has been ignored.", call. = FALSE)
+    warning("Intercept cannot be omitted from scale models (the regression estimates a multiplicative constant for the intercept). The intercept removal term has been ignored.", call. = FALSE)
     formula <- BayesTools::formula_add_intercept(formula)
   }
 
@@ -965,7 +965,6 @@
 
 .fit_and_finalize_object <- function(object, only_priors = FALSE) {
 
-  .check_formula_parsing_scale(object)
   if (.selection_retains_sampling(object[["data"]]) && !inherits(object, "brma.mv")) {
     .selection_check_sampling_completion(object)
   }

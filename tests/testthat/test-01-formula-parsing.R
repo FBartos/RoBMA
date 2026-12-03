@@ -53,9 +53,8 @@ test_that("formula_parsing fits are cached", {
     mods = ~ h, prior_effect = prior("spike", list(0)), prior_mods = levels, seed = 2
   )))
   cells <- do.call(brma, c(common, list(mods = ~ g + g:h + g:x, formula_parsing = "R")))
-  # unstandardized: standardized, R's coding of ~ 0 + g * x is refused
-  # (RoBMA_formula_parsing_scale), since BayesTools cannot map its
-  # coefficients to the original scale
+  # unstandardized: BayesTools cannot yet map standardized coefficients of a
+  # formula whose level cells absorb the intercept to the original scale
   bma   <- do.call(BMA, c(common, list(
     mods = ~ 0 + g * x, formula_parsing = "R", set_contrast_factor_predictors = "treatment",
     standardize_continuous_predictors = FALSE

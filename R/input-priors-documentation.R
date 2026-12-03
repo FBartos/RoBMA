@@ -175,18 +175,8 @@
 #' (`diag(0 + flag + g | id)` has the columns `flagTRUE`, `gb`, and `gc`,
 #' where [stats::model.matrix()] also gives `flagFALSE`); and a logical
 #' predictor that R codes by one indicator per level in a fixed formula
-#' (`~ 0 + flag`) is refused. With standardized continuous predictors (the
-#' default), the summaries report the coefficients on the original predictor
-#' scale, which BayesTools derives from the fitted design: a `mods`, `yi`, or
-#' `scale` formula (or scale component) whose coefficients this
-#' transformation cannot return, or returns with an intercept that a formula
-#' without one does not have, is refused before fitting with an error of class
-#' `RoBMA_formula_parsing_scale` (also `RoBMA_data_error`), such as
-#' `~ 0 + x`, `~ 0 + g + x`, `~ 0 + g * x`, `~ g:x`, and `~ g:h + g:x` (but
-#' not `~ 0 + g + g:x`, whose level slopes return the shift of centering `x`
-#' to the level coefficients, nor `~ 0 + g + x` with the slope of `x` fixed at
-#' zero): use `standardize_continuous_predictors = FALSE`, or add the
-#' intercept and the lower-order terms. As in R, the design can be overparameterized: a warning
+#' (`~ 0 + flag`) is refused unless `standardize_continuous_predictors`
+#' makes it numeric. As in R, the design can be overparameterized: a warning
 #' reports when the terms with default priors that R codes by level
 #' indicators are linearly dependent together with the intercept (such as
 #' `~ g:h`, whose level cells sum to the intercept); a design made
