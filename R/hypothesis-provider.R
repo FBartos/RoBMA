@@ -522,21 +522,20 @@ hypothesis_provider.marginal_means.brma <- function(object, ...) {
 # provider (hypothesis_provider.brma()); an object without a fit lists the
 # names of its catalog with the refusal that hypothesis() needs a fit.
 #' @export
-hypothesis_quantities.brma <- function(object, ...) {
+hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
 
   if (!is.null(object[["fit"]]) && length(object[["fit"]]) > 0L) {
-    # on the original predictor scale unless 'transform_scaled = FALSE'; on
-    # the standardized scale, with a warning, where BayesTools' transformation
-    # to it is unavailable
-    dots     <- list(...)
-    original <- dots[["transform_scaled"]]
-    dots[["transform_scaled"]] <- NULL
     quantities <- utils::getS3method("hypothesis_quantities", "default", envir = asNamespace("BayesTools"))
-    if (!is.null(original) && !isTRUE(original)) {
-      return(do.call(quantities, c(list(object, transform_scaled = original), dots)))
+    # the fitted scale (or an invalid value, which BayesTools refuses) as
+    # requested; the original predictor scale (the provider's default, or
+    # requested) on the standardized scale, with a warning, where BayesTools'
+    # transformation to it is unavailable
+    if (!is.null(transform_scaled) && !isTRUE(transform_scaled)) {
+      return(quantities(object, transform_scaled = transform_scaled, ...))
     }
-    fallback   <- .with_original_scale_fallback(object, function(object, transform_scaled) {
-      do.call(quantities, c(list(object, transform_scaled = transform_scaled), dots))
+    requested <- transform_scaled
+    fallback  <- .with_original_scale_fallback(object, function(object, transform_scaled) {
+      quantities(object, transform_scaled = if (transform_scaled) requested else FALSE, ...)
     })
     record <- .original_scale_output_note(
       object, fallback, shown = "the quantities are listed for the standardized predictors"
@@ -547,7 +546,7 @@ hypothesis_quantities.brma <- function(object, ...) {
     return(fallback[["value"]])
   }
   .warn_unused_dots(
-    dots    = list(...),
+    dots    = c(if (!is.null(transform_scaled)) list(transform_scaled = transform_scaled), list(...)),
     allowed = character(),
     caller  = "hypothesis_quantities()"
   )

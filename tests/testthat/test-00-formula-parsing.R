@@ -838,6 +838,26 @@ test_that("each formula keeps its original scale when another formula's transfor
 })
 
 
+test_that("hypothesis_quantities() matches the scale argument by position, partially and exactly", {
+
+  dat    <- .fp_scale_data()
+  object <- .fp_build("brma.mv", mods = ~ x, random = ~ diag(1 + x | id), standardize_continuous_predictors = TRUE,
+                      data = dat)[["value"]]
+  object <- .fp_finalize(suppressMessages(review_prior_replay(object, n = 50L)))
+  # the method of the previous versions passed its arguments on to BayesTools'
+  # default method (NextMethod())
+  previous <- utils::getS3method("hypothesis_quantities", "default", envir = asNamespace("BayesTools"))
+  fitted   <- previous(object, transform_scaled = FALSE)
+  expect_false(isTRUE(all.equal(fitted, previous(object))))
+  expect_identical(expect_silent(hypothesis_quantities(object, FALSE)), fitted)
+  expect_identical(expect_silent(hypothesis_quantities(object, transform_s = FALSE)), fitted)
+  expect_identical(expect_silent(hypothesis_quantities(object, transform_scaled = FALSE)), fitted)
+  expect_identical(hypothesis_quantities(object), previous(object))
+  expect_identical(hypothesis_quantities(object, TRUE), previous(object, TRUE))
+  expect_error(hypothesis_quantities(object, "yes"), "transform_scaled")
+})
+
+
 test_that("the note of the original-scale fallback names the formula and the terms of BayesTools' reason", {
 
   dat    <- .fp_scale_data()
