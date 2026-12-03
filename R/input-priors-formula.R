@@ -498,10 +498,13 @@
       mixture           = mixture,
       component         = component,
       .formula_reference_zero_compile(data = data, BayesTools::JAGS_formula(
-        parameter  = formula_parameter,
-        data       = data[[parameter]],
-        formula    = compile_formula,
-        prior_list = prior_list
+        parameter     = formula_parameter,
+        data          = data[[parameter]],
+        formula       = compile_formula,
+        prior_list    = prior_list,
+        # the standardization of the fit (.create_jags_formula_args()), which
+        # decides whether a logical predictor is numeric
+        formula_scale = .data_standardize_continuous_predictors(data)
       ))
     )
   }
@@ -571,6 +574,7 @@
     formula         = formula,
     parameter       = formula_parameter,
     data_frame      = data[[parameter]],
+    formula_scale   = .data_standardize_continuous_predictors(data),
     prior_intercept = prior_intercept
   )
   indicator <- coding[["indicator"]]
@@ -631,14 +635,16 @@
 # ('factor_codes': 2 for a variable coded by level indicators in a term, 1 for
 # one coded by its contrast). The codes of R's coding depend only on the
 # formula and the data, so the formula is compiled with point priors at zero,
-# which any coding admits.
-.formula_parsing_indicator_terms <- function(formula, parameter, data_frame, prior_intercept) {
+# which any coding admits, and with the standardization of the fit
+# ('formula_scale'), which makes a logical predictor numeric.
+.formula_parsing_indicator_terms <- function(formula, parameter, data_frame, formula_scale, prior_intercept) {
 
   compiled <- BayesTools::JAGS_formula(
-    formula    = formula,
-    parameter  = parameter,
-    data       = data_frame,
-    prior_list = list(
+    formula       = formula,
+    parameter     = parameter,
+    data          = data_frame,
+    formula_scale = formula_scale,
+    prior_list    = list(
       "intercept"            = prior_intercept,
       "__default_continuous" = BayesTools::prior("spike", parameters = list(0)),
       "__default_factor"     = BayesTools::prior_factor("spike", parameters = list(0), contrast = "independent")

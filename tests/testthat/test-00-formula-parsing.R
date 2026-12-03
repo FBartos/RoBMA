@@ -428,6 +428,24 @@ test_that("a scale formula keeps its intercept and prior plots use the R-coded d
 })
 
 
+test_that("prior assignment codes a logical predictor with the standardization of the fit", {
+
+  dat <- .fp_data()
+  dat[["flag"]] <- rep(c(TRUE, FALSE), 6)
+  build <- function(standardize) {
+    brma(yi = yi, sei = sei, data = dat, measure = "GEN", prior_unit_information_sd = 1,
+         mods = ~ 0 + flag + g, formula_parsing = "R",
+         standardize_continuous_predictors = standardize, only_priors = TRUE)
+  }
+  # standardized, 'flag' is numeric and 'g' is the first factor, as in the fit
+  object <- build(TRUE)
+  expect_identical(.fp_design(object)[["raw_column_names"]], c("(Intercept)", "flag", "ga", "gb", "gc"))
+  expect_identical(names(object[["priors"]][["mods"]]), c("intercept", "flag", "g"))
+  # unstandardized, R codes 'flag' by one indicator per level (FALSE and TRUE)
+  expect_error(build(FALSE), class = "BayesTools_formula_transform_unavailable")
+})
+
+
 test_that("the coding depends on the order of the factors of a formula without an intercept, as in R", {
 
   for (formula in list(~ 0 + g + h, ~ 0 + h + g, ~ 0 + x + g)) {
