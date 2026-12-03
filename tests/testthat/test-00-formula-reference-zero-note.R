@@ -141,15 +141,8 @@ context("One note per constructor call for treatment-coded terms without their l
   )
 )
 
-# The last paragraph of every note: the remedy for the whole call.
-.refzero_parsing_remedy <- paste0(
-  "Alternatively, formula_parsing = \"R\" codes these terms by level indicators, ",
-  "as stats::model.matrix() does; it applies R's coding to every formula of the call."
-)
-
 # One note with the RoBMA class (and BayesTools' classes), the expected cases,
-# their pooled fields, and the paragraphs 'texts' in order, followed by the
-# formula_parsing remedy.
+# their pooled fields, and the paragraphs 'texts' in order.
 .expect_refzero_note <- function(result, cases, texts, info) {
 
   expect_length(result[["notes"]], 1L)
@@ -165,11 +158,7 @@ context("One note per constructor call for treatment-coded terms without their l
   expect_identical(note[["terms"]], unique(cases[["term"]][fixed]), info = info)
   expect_identical(note[["predictors"]], unique(cases[["factor"]]), info = info)
   expect_identical(note[["blocks"]], unique(cases[["block"]][!fixed]), info = info)
-  expect_identical(
-    conditionMessage(note),
-    paste0(paste0(c(texts, .refzero_parsing_remedy), collapse = "\n"), "\n"),
-    info = info
-  )
+  expect_identical(conditionMessage(note), paste0(paste0(texts, collapse = "\n"), "\n"), info = info)
 }
 
 .refzero_fixed_columns <- list(
@@ -210,68 +199,6 @@ test_that("each constructor gives one note for a fixed-effect term and its remed
 
   note <- .refzero_build("brma.mv", mods = ~ g + g:x)
   .expect_refzero_note(note, .refzero_cases("mu"), .refzero_text[["mods"]], "brma.mv without random")
-})
-
-
-test_that("the formula_parsing remedy names the priors that R's coding would also refuse, or is withheld", {
-
-  dat       <- .refzero_data()
-  dat[["z"]] <- c(1, 2, 3, 1, 2, 3, 2, 1, 3)
-  treatment <- prior_factor("normal", list(0, 1), contrast = "treatment")
-  build     <- function(...) {
-    .refzero_catch(BMA(
-      yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN", prior_unit_information_sd = 1,
-      mods = ~ g + h + g:x + h:z, only_priors = TRUE, ...
-    ))
-  }
-  # 'g:x' is the case of the note; R's coding also codes 'h' by level
-  # indicators in 'h:z', whose mean-difference default it refuses
-  note <- build(prior_mods = list(g = treatment, "g:x" = treatment))
-  expect_length(note[["notes"]], 1L)
-  expect_match(conditionMessage(note[["notes"]][[1L]]), paste0(
-    "Alternatively, formula_parsing = \"R\" codes these terms by level indicators, ",
-    "as stats::model.matrix() does; it applies R's coding to every formula of the call, ",
-    "which then also needs a treatment or independent prior in place of the ",
-    "mean-difference, orthonormal or ordered prior of each further term that it codes ",
-    "by level indicators: 'h:z' in 'prior_mods'.\n"
-  ), fixed = TRUE)
-  expect_error(build(prior_mods = list(g = treatment, "g:x" = treatment), formula_parsing = "R"),
-               class = "RoBMA_formula_parsing_prior")
-  parsed <- build(prior_mods = list(g = treatment, "g:x" = treatment, "h:z" = treatment), formula_parsing = "R")
-  expect_length(parsed[["notes"]], 0L)
-  expect_identical(.refzero_columns(parsed[["value"]])[["fixed"]], c(
-    "(Intercept)", "gb", "gc", "h1", "h2", "ga:x", "gb:x", "gc:x", "hu:z", "hv:z", "hw:z"
-  ))
-
-  # R's coding of '~ 0 + flag + g' codes the unstandardized logical 'flag' by
-  # one indicator per level, which is unavailable: no formula_parsing remedy
-  dat[["flag"]] <- rep(c(TRUE, FALSE), length.out = nrow(dat))
-  withheld <- .refzero_catch(brma(
-    yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN", prior_unit_information_sd = 1,
-    mods = ~ 0 + flag + g, standardize_continuous_predictors = FALSE, only_priors = TRUE
-  ))
-  expect_length(withheld[["notes"]], 1L)
-  expect_false(grepl("formula_parsing", conditionMessage(withheld[["notes"]][[1L]]), fixed = TRUE))
-
-  # with standardized predictors, R's coding of '~ 0 + g + x' leaves the
-  # original-scale coefficients of 'x' unavailable: the remedy also names
-  # unstandardized predictors, which remove the note
-  scale <- "Here it also needs standardize_continuous_predictors = FALSE"
-  note  <- .refzero_build("brma", mods = ~ 0 + g + x)
-  expect_length(note[["notes"]], 1L)
-  expect_match(conditionMessage(note[["notes"]][[1L]]), paste0(
-    "it applies R's coding to every formula of the call. Here it also needs ",
-    "standardize_continuous_predictors = FALSE, since R's coding of 'mods' without an intercept ",
-    "leaves the original-scale coefficients of the term 'x' unavailable.\n"
-  ), fixed = TRUE)
-  expect_error(.refzero_build("brma", mods = ~ 0 + g + x, formula_parsing = "R"), class = "RoBMA_formula_parsing_scale")
-  expect_length(.refzero_build("brma", mods = ~ 0 + g + x, formula_parsing = "R",
-                               standardize_continuous_predictors = FALSE)[["notes"]], 0L)
-  # one slope per level keeps the original-scale coefficients
-  note <- .refzero_build("brma", mods = ~ 0 + g + g:x)
-  expect_length(note[["notes"]], 1L)
-  expect_match(conditionMessage(note[["notes"]][[1L]]), "formula_parsing = \"R\"", fixed = TRUE)
-  expect_false(grepl(scale, conditionMessage(note[["notes"]][[1L]]), fixed = TRUE))
 })
 
 
@@ -737,8 +664,7 @@ test_that("a construction collects only its own cases, whatever runs inside it",
   ))
   expect_notes(nested, list(h_x("mu"), .refzero_cases("mu")), "nested, both with cases")
   expect_identical(
-    conditionMessage(nested[["notes"]][[2L]]),
-    paste0(.refzero_text[["mods"]], "\n", .refzero_parsing_remedy, "\n")
+    conditionMessage(nested[["notes"]][[2L]]), paste0(.refzero_text[["mods"]], "\n")
   )
   nested <- .refzero_catch(brma(
     yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN",

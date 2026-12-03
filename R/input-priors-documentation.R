@@ -130,8 +130,7 @@
 #' level, specify an independent prior for that term,
 #' e.g., `prior_mods = list("g:x" = prior_factor("normal", list(0, 1),
 #' contrast = "independent"))` (or `prior_scale` for a scale formula), or
-#' include the missing term (`~ g * x`), or use `formula_parsing = "R"`. A
-#' call whose formulas or random-effect
+#' include the missing term (`~ g * x`). A call whose formulas or random-effect
 #' blocks fix such a reference-level coefficient at zero signals one message
 #' of class `RoBMA_formula_reference_zero` (also of class
 #' `BayesTools_formula_reference_zero`) that names the cases (field `cases`)

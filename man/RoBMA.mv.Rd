@@ -265,8 +265,7 @@ reference level of \code{g}; with mean-difference or orthonormal contrasts, the
 slopes of \code{x} average to zero over the levels of \code{g}. For one slope per
 level, specify an independent prior for that term,
 e.g., \code{prior_mods = list("g:x" = prior_factor("normal", list(0, 1), contrast = "independent"))} (or \code{prior_scale} for a scale formula), or
-include the missing term (\code{~ g * x}), or use \code{formula_parsing = "R"}. A
-call whose formulas or random-effect
+include the missing term (\code{~ g * x}). A call whose formulas or random-effect
 blocks fix such a reference-level coefficient at zero signals one message
 of class \code{RoBMA_formula_reference_zero} (also of class
 \code{BayesTools_formula_reference_zero}) that names the cases (field \code{cases})

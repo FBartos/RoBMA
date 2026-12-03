@@ -56,9 +56,8 @@
   attr(object[["data"]], "formula_reference_zero_collection") <- NULL
 
   note <- .formula_reference_zero_note(
-    cases  = do.call(rbind, collection[["cases"]]),
-    data   = object[["data"]],
-    priors = object[["priors"]]
+    cases = do.call(rbind, collection[["cases"]]),
+    data  = object[["data"]]
   )
   if (!is.null(note)) {
     message(note)
@@ -97,12 +96,9 @@
 
 # The note for the collected 'cases' (rows of the BayesTools field 'cases'
 # with the formula parameter), NULL without a case. One paragraph per formula
-# and random-effect block, and a last one with the remedy for the whole call,
-# formula_parsing = "R" (R's coding gives no such case: BayesTools signals
-# them only under the declared coding), which needs the assigned 'priors' of
-# the call. The fields hold the distinct cases and the pooled fixed-effect
-# terms, factors and blocks.
-.formula_reference_zero_note <- function(cases, data, priors) {
+# and random-effect block. The fields hold the distinct cases and the pooled
+# fixed-effect terms, factors and blocks.
+.formula_reference_zero_note <- function(cases, data) {
 
   if (is.null(cases) || nrow(cases) == 0L) {
     return(NULL)
@@ -125,7 +121,7 @@
       "BayesTools_formula_message", "message", "condition"
     ),
     list(
-      message    = paste0(paste0(c(paragraphs, .formula_reference_zero_parsing_remedy(data, priors)), collapse = "\n"), "\n"),
+      message    = paste0(paste0(paragraphs, collapse = "\n"), "\n"),
       call       = NULL,
       cases      = cases,
       terms      = unique(cases[["term"]][fixed]),
@@ -195,42 +191,6 @@
     toupper(substr(remedies, 1L, 1L)), substr(remedies, 2L, nchar(remedies)),
     ", so that no coefficient of the reference level", if (several) "s",
     " is fixed at zero."
-  )
-}
-
-
-# The remedy for every case of a call: R's coding of all its formulas. R's
-# coding may also code other terms of the call by level indicators, whose
-# mean-difference, orthonormal or ordered priors it refuses: the remedy names
-# those priors, which have to change too. With the call's priors, R's coding
-# of a location formula without an intercept may leave the original-scale
-# coefficients of a standardized predictor unavailable
-# (.formula_parsing_scale_offence()): the remedy then also names
-# standardize_continuous_predictors = FALSE. It is withheld when R's coding of
-# a formula of the call is unavailable for another reason.
-.formula_reference_zero_parsing_remedy <- function(data, priors) {
-
-  unavailable <- .formula_parsing_unavailable_priors(data, priors)
-  if (is.null(unavailable)) {
-    return(NULL)
-  }
-  scale <- if (nrow(unavailable) == 0L && isTRUE(.data_standardize_continuous_predictors(data))) {
-    tryCatch(.formula_parsing_scale_offence(data, priors), error = function(condition) NULL)
-  }
-
-  paste0(
-    "Alternatively, formula_parsing = \"R\" codes these terms by level indicators, ",
-    "as stats::model.matrix() does; it applies R's coding to every formula of the call",
-    if (nrow(unavailable) == 0L) "." else paste0(
-      ", which then also needs a treatment or independent prior in place of the ",
-      "mean-difference, orthonormal or ordered prior of each further term that it codes ",
-      "by level indicators: ", paste0("'", unavailable[["term"]], "' in ", unavailable[["where"]], collapse = ", "), "."
-    ),
-    if (!is.null(scale)) paste0(
-      " Here it also needs standardize_continuous_predictors = FALSE, since R's coding of ",
-      .formula_parsing_formula_label("mods", data, NULL), " without an intercept leaves the ",
-      "original-scale coefficients of the term '", scale[["term"]], "' unavailable."
-    )
   )
 }
 
