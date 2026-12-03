@@ -181,9 +181,9 @@
 #' which BayesTools derives from the fitted design, under either coding: for a
 #' formula without an intercept, such as `~ 0 + g + x`, the original-scale
 #' coefficients can include the intercept that centering induces, and a model
-#' whose original-scale coefficients BayesTools cannot derive (such as
-#' `~ g:x`, or `~ 0 + g * x` under `"R"`) is fitted and summarized on the
-#' standardized scale with a note (see [summary.brma()]). As in R, the design can be overparameterized: a warning
+#' whose original-scale coefficients BayesTools cannot derive for a formula
+#' (such as `~ g:x`, or `~ 0 + g * x` under `"R"`) is fitted, and that formula
+#' is summarized on the standardized scale with a note (see [summary.brma()]). As in R, the design can be overparameterized: a warning
 #' reports when the terms with default priors that R codes by level
 #' indicators are linearly dependent together with the intercept (such as
 #' `~ g:h`, whose level cells sum to the intercept); a design made

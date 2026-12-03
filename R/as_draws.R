@@ -349,17 +349,18 @@ NULL
     "coordinate_name",
     drop = TRUE
   ]
-  # on the original predictor scale; on the standardized scale, with a
-  # warning, where BayesTools' transformation to it is unavailable
-  fallback <- .with_original_scale_fallback(function(transform_scaled) {
+  # on the original predictor scale; where BayesTools' transformation of the
+  # location formula (which converts the random-effect blocks) is unavailable,
+  # on the standardized scale with a warning
+  fallback <- .with_original_scale_fallback(x, function(x, transform_scaled) {
     .brma_random_parameter_bundle(x, standardized_coefficients = !transform_scaled, chains = TRUE)
-  })
-  if (!is.null(fallback[["unavailable"]])) {
-    .warn_original_scale_unavailable(
-      .original_scale_note(x, fallback[["unavailable"]],
-                           shown = "random-effect quantities are exported for the standardized predictors"),
-      fallback[["unavailable"]]
-    )
+  }, per_formula = TRUE)
+  record <- .original_scale_output_note(
+    x, fallback, .original_scale_random_parameters(x),
+    shown = "random-effect quantities are exported for the standardized predictors"
+  )
+  if (!is.null(record)) {
+    .warn_original_scale_unavailable(record)
   }
   bundle          <- fallback[["value"]]
   semantic_chains <- bundle[["samples"]]

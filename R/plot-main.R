@@ -1499,21 +1499,21 @@ lines.brma <- function(
 # A posterior plot of plot.brma() or lines.brma() ('plot', a function of
 # 'standardized_coefficients') on the original predictor scale unless
 # 'standardized_coefficients'; where BayesTools' transformation to it is
-# unavailable, on the standardized scale with a warning of class
-# RoBMA_original_scale_unavailable. The value keeps its visibility.
+# unavailable for a formula parameter, on the standardized scale with a
+# warning of class RoBMA_original_scale_unavailable (BayesTools plots on one
+# scale for all formula parameters). The value keeps its visibility.
 .plot_brma_original_scale <- function(x, standardized_coefficients, plot) {
 
   BayesTools::check_bool(standardized_coefficients, "standardized_coefficients")
   fallback <- .with_original_scale_fallback(
-    function(transform_scaled) withVisible(plot(!transform_scaled)),
+    x, function(x, transform_scaled) withVisible(plot(!transform_scaled)),
     original = !standardized_coefficients
   )
-  if (!is.null(fallback[["unavailable"]])) {
-    .warn_original_scale_unavailable(
-      .original_scale_note(x, fallback[["unavailable"]],
-                           shown = "the posterior is plotted for the standardized predictors"),
-      fallback[["unavailable"]]
-    )
+  record <- .original_scale_output_note(
+    x, fallback, shown = "the posterior is plotted for the standardized predictors"
+  )
+  if (!is.null(record)) {
+    .warn_original_scale_unavailable(record)
   }
 
   if (fallback[["value"]][["visible"]]) fallback[["value"]][["value"]] else invisible(fallback[["value"]][["value"]])

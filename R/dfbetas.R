@@ -31,7 +31,9 @@
 #' the location (\code{type = "mods"}) and scale (\code{type = "scale"}) formulas. These
 #' coefficients correspond to the standardized scale on which prior distributions are
 #' specified by default (i.e., `standardize_continuous_predictors = TRUE`). Otherwise,
-#' the coefficients are returned on the original scale of the predictors.
+#' the coefficients are returned on the original scale of the predictors; where
+#' BayesTools cannot transform the coefficients of the formula to that scale,
+#' on the standardized scale with a note.
 #' @param transform_factors whether to transform factors to their original names.
 #' Defaults to \code{TRUE}.
 #' @param return_loo_estimates whether to return the leave-one-out coefficient
@@ -143,10 +145,10 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
   is_bias  <- .is_bias(model)
 
   # the coefficients of a formula or the random-effect quantities on the
-  # original predictor scale (unless 'standardized_coefficients'), or on the
-  # standardized scale with a note where BayesTools' transformation to the
-  # original scale is unavailable
-  scaled_samples <- function(transform_scaled) {
+  # original predictor scale (unless 'standardized_coefficients'); those of a
+  # formula parameter without BayesTools' transformation to the original scale
+  # on the standardized scale with a note
+  scaled_samples <- function(model, transform_scaled) {
     if (component == "mods") {
       .diagnostic_location_parameter_samples(
         model                     = model,
@@ -175,9 +177,17 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
   }
   original_scale <- NULL
   if (component %in% c("mods", "random") || (component == "scale" && is_scale)) {
-    fallback       <- .with_original_scale_fallback(scaled_samples, original = !standardized_coefficients)
+    fallback       <- .with_original_scale_fallback(
+      model, scaled_samples, original = !standardized_coefficients, per_formula = TRUE
+    )
     samples_table  <- fallback[["value"]]
-    original_scale <- fallback[["unavailable"]]
+    # the formula parameter of the coefficients (the random-effect blocks
+    # belong to the location formula)
+    original_scale <- .original_scale_output_note(
+      model, fallback,
+      switch(component, scale = "log_tau", mods = "mu", .original_scale_random_parameters(model)),
+      shown = "DFBETAS are reported for the coefficients of the standardized predictors"
+    )
   } else if (component == "scale") {
     # random/fixed effects: tau is a parameter (intercept)
     samples_table <- BayesTools::JAGS_estimates_table(
@@ -198,10 +208,7 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
   }
 
 
-  note <- if (!is.null(original_scale)) {
-    .original_scale_note(model, original_scale,
-                         shown = "DFBETAS are reported for the coefficients of the standardized predictors")
-  }
+  note <- original_scale[["note"]]
   if (identical(component, "random")) {
     omitted <- .diagnostic_check_random_defined(samples_table, "DFBETAS", omit_partial_shares = is.null(parameter))
     if (!is.null(omitted)) {

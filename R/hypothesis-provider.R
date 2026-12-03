@@ -535,15 +535,14 @@ hypothesis_quantities.brma <- function(object, ...) {
     if (!is.null(original) && !isTRUE(original)) {
       return(do.call(quantities, c(list(object, transform_scaled = original), dots)))
     }
-    fallback   <- .with_original_scale_fallback(function(transform_scaled) {
+    fallback   <- .with_original_scale_fallback(object, function(object, transform_scaled) {
       do.call(quantities, c(list(object, transform_scaled = transform_scaled), dots))
     })
-    if (!is.null(fallback[["unavailable"]])) {
-      .warn_original_scale_unavailable(
-        .original_scale_note(object, fallback[["unavailable"]],
-                             shown = "the quantities are listed for the standardized predictors"),
-        fallback[["unavailable"]]
-      )
+    record <- .original_scale_output_note(
+      object, fallback, shown = "the quantities are listed for the standardized predictors"
+    )
+    if (!is.null(record)) {
+      .warn_original_scale_unavailable(record)
     }
     return(fallback[["value"]])
   }

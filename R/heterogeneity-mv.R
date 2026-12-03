@@ -446,9 +446,12 @@
     posterior_samples              = posterior_samples,
     include_known_group_covariance = FALSE
   )
-  # on the original predictor scale; on the standardized scale, with a note,
-  # where BayesTools' transformation to it is unavailable
-  fallback <- .with_original_scale_fallback(function(transform_scaled) {
+  # on the original predictor scale; where BayesTools' transformation of the
+  # location formula (which converts the random-effect blocks) is unavailable,
+  # on the standardized scale with a note. The heterogeneity of a scale
+  # component is computed from its fitted linear predictor, which the scale of
+  # its coefficients does not change.
+  fallback <- .with_original_scale_fallback(object, function(object, transform_scaled) {
     .summary_heterogeneity_brma_mv_tables(
       object            = object,
       posterior_samples = posterior_samples,
@@ -457,15 +460,15 @@
       component         = component,
       transform_scaled  = transform_scaled
     )
-  })
-  out <- fallback[["value"]]
-  if (!is.null(fallback[["unavailable"]])) {
-    note <- .original_scale_note(
-      object, fallback[["unavailable"]],
-      shown = "random-effect quantities are reported for the standardized predictors"
-    )
+  }, per_formula = TRUE)
+  out  <- fallback[["value"]]
+  note <- .original_scale_output_note(
+    object, fallback, .original_scale_random_parameters(object),
+    shown = "random-effect quantities are reported for the standardized predictors"
+  )
+  if (!is.null(note)) {
     out <- lapply(out, function(summary) {
-      summary[["estimates"]] <- .attach_original_scale_note(summary[["estimates"]], note, fallback[["unavailable"]])
+      summary[["estimates"]] <- .attach_original_scale_note(summary[["estimates"]], note)
       summary
     })
   }

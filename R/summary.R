@@ -22,13 +22,15 @@
 #' intercept of a block with factor-specific slopes of a standardized predictor)
 #' is `NA` in the default original-scale table, with a footnote; its value on the
 #' fitted scale is shown with `standardized_coefficients = TRUE`. When
-#' BayesTools cannot transform the fitted coefficients to the original
-#' predictor scale at all (for example those of `mods = ~ g:x` without the
-#' lower-order term `g`), the summary reports them on the standardized scale,
-#' and its location and scale tables (or, without them, its random-effect or
-#' common table) carry a note that says so, printed below the table: the
-#' attribute `warnings` of the table holds the note and the attribute
-#' `original_scale_unavailable` the reason BayesTools gives. The same applies
+#' BayesTools cannot transform the fitted coefficients of a formula to the
+#' original predictor scale at all (for example those of `mods = ~ g:x`
+#' without the lower-order term `g`), the summary reports that formula on the
+#' standardized scale and the other formulas on the original scale; the
+#' random-effect quantities follow the location formula, with which BayesTools
+#' transforms them. Each table that shows a standardized formula carries a
+#' note that names it and the reason, printed below the table: the attribute
+#' `warnings` of the table holds the note and the attribute
+#' `original_scale_unavailable` the reasons BayesTools gives. The same applies
 #' to the summary stored with the fit, which [coef()] reads.
 #' @param conditional whether to include conditional estimates for RoBMA
 #'   product-space objects. Defaults to \code{FALSE}.
@@ -162,9 +164,10 @@ summary.brma       <- function(
   }
 
   ### provide the estimates tables: on the original predictor scale unless
-  ### 'standardized_coefficients', and on the standardized scale with a note
-  ### where BayesTools' transformation to the original scale is unavailable
-  fallback <- .with_original_scale_fallback(function(transform_scaled) {
+  ### 'standardized_coefficients'; formula parameters without BayesTools'
+  ### transformation to the original scale on the standardized scale, with a
+  ### note on the tables that show them
+  fallback <- .with_original_scale_fallback(object, function(object, transform_scaled) {
     .summary_brma_estimate_sections(
       object                    = object,
       probs                     = probs,
@@ -173,7 +176,7 @@ summary.brma       <- function(
       conditional               = conditional,
       is_robma                  = is_robma
     )
-  }, original = !standardized_coefficients)
+  }, original = !standardized_coefficients, per_formula = TRUE)
   sections <- .summary_brma_original_scale_note(object, fallback)
 
   ### provide RoBMA inclusion summaries
@@ -442,26 +445,35 @@ summary.brma       <- function(
 }
 
 # The estimates sections of a summary computed by
-# .with_original_scale_fallback(): where the original-scale transformation was
-# unavailable, the note goes with the location and scale tables (or, without
-# them, the random-effect table, else the common table) and their
-# conditional versions.
+# .with_original_scale_fallback(): the location, scale and random-effect
+# tables (and their conditional versions) that show a standardized formula
+# parameter carry the note that names it. The random-effect blocks are
+# converted with the location formula.
 .summary_brma_original_scale_note <- function(object, fallback) {
 
   sections <- fallback[["value"]]
-  if (is.null(fallback[["unavailable"]])) {
+  if (is.null(fallback[["parts"]])) {
     return(sections)
   }
 
-  note    <- .original_scale_note(object, fallback[["unavailable"]])
-  present <- function(section) length(sections[[section]]) > 0L && nrow(sections[[section]]) > 0L
-  noted   <- c("estimates_mods", "estimates_scale")
-  noted   <- noted[vapply(noted, present, logical(1L))]
-  if (length(noted) == 0L) {
-    noted <- Find(present, c("estimates_random", "estimates"))
-  }
-  for (section in c(noted, paste0(noted, "_conditional"))) {
-    sections[[section]] <- .attach_original_scale_note(sections[[section]], note, fallback[["unavailable"]])
+  # (without moderators, the location table holds the intercept only, which
+  # the standardization of random-effect slopes does not change)
+  notes <- list(
+    estimates_mods   = .original_scale_output_note(
+      object, fallback, if (.is_mods(object)) "mu" else character()
+    ),
+    estimates_scale  = .original_scale_output_note(
+      object, fallback, .summary_scale_formula_parameters(object)
+    ),
+    estimates_random = .original_scale_output_note(
+      object, fallback, .original_scale_random_parameters(object),
+      shown = "random-effect quantities are reported for the standardized predictors"
+    )
+  )
+  for (section in names(notes)) {
+    for (table in c(section, paste0(section, "_conditional"))) {
+      sections[[table]] <- .attach_original_scale_note(sections[[table]], notes[[section]])
+    }
   }
 
   sections

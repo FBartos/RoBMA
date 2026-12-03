@@ -303,12 +303,12 @@ NULL
 ### object tools options
 # add simple summary and model coefficients to the object
 # (this differ from more customizable user facing summary function)
-# The summary is on the original predictor scale; where BayesTools'
-# transformation to it is unavailable, on the standardized scale with a note
-# (.with_original_scale_fallback()).
+# The summary is on the original predictor scale; formula parameters without
+# BayesTools' transformation to it are reported on the standardized scale with
+# a note (.with_original_scale_fallback()).
 .object_summary      <- function(object) {
 
-  summary_table <- function(transform_scaled) {
+  summary_table <- function(object, transform_scaled) {
     remove_parameters <- c(
       "theta",      # remove random-effects (estimate-level)
       "gamma",      # remove random-effects (cluster-level)
@@ -330,18 +330,21 @@ NULL
       random_effects_summary = "standard"
     )
   }
-  fallback  <- .with_original_scale_fallback(summary_table)
+  fallback  <- .with_original_scale_fallback(object, summary_table, per_formula = TRUE)
   estimates <- fallback[["value"]]
   rownames(estimates) <- .location_repair_intercept_labels(
     labels = rownames(estimates),
     object = object
   )
   estimates <- .summary_translate_scale_advice(estimates)
-  if (!is.null(fallback[["unavailable"]])) {
-    estimates <- .attach_original_scale_note(
-      estimates, .original_scale_note(object, fallback[["unavailable"]]), fallback[["unavailable"]]
-    )
-  }
+  estimates <- .attach_original_scale_note(estimates, .original_scale_output_note(
+    object, fallback,
+    shown = if (length(.original_scale_random_parameters(object)) > 0L) {
+      "coefficients and random-effect quantities are reported for the standardized predictors"
+    } else {
+      "coefficients are reported for the standardized predictors"
+    }
+  ))
 
   return(estimates)
 }

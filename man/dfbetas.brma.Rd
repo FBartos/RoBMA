@@ -29,7 +29,9 @@ standardized coefficients are returned for the intercept and continuous predicto
 the location (\code{type = "mods"}) and scale (\code{type = "scale"}) formulas. These
 coefficients correspond to the standardized scale on which prior distributions are
 specified by default (i.e., \code{standardize_continuous_predictors = TRUE}). Otherwise,
-the coefficients are returned on the original scale of the predictors.}
+the coefficients are returned on the original scale of the predictors; where
+BayesTools cannot transform the coefficients of the formula to that scale,
+on the standardized scale with a note.}
 
 \item{transform_factors}{whether to transform factors to their original names.
 Defaults to \code{TRUE}.}

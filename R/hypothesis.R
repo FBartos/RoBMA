@@ -512,8 +512,9 @@ hypothesis.brma <- function(object, hypothesis,
 
   # on the original predictor scale unless 'standardized_coefficients'; on the
   # standardized scale, with a note, where BayesTools' transformation to it is
-  # unavailable
-  fallback <- .with_original_scale_fallback(function(transform_scaled) {
+  # unavailable for a formula parameter (BayesTools evaluates the statements
+  # on one scale for all formula parameters)
+  fallback <- .with_original_scale_fallback(object, function(object, transform_scaled) {
     BayesTools::hypothesis_BF_model(
       object                = object,
       hypothesis            = hypothesis,
@@ -532,16 +533,10 @@ hypothesis.brma <- function(object, hypothesis,
       conditional_omitted   = conditional_omitted
     )
   }, original = !standardized_coefficients)
-  if (is.null(fallback[["unavailable"]])) {
-    return(fallback[["value"]])
-  }
 
-  .attach_original_scale_note(
-    fallback[["value"]],
-    .original_scale_note(object, fallback[["unavailable"]],
-                         shown = "the hypotheses are evaluated for the standardized predictors"),
-    fallback[["unavailable"]]
-  )
+  .attach_original_scale_note(fallback[["value"]], .original_scale_output_note(
+    object, fallback, shown = "the hypotheses are evaluated for the standardized predictors"
+  ))
 }
 
 
@@ -668,7 +663,7 @@ hypothesis.brma <- function(object, hypothesis,
   on.exit(.rng_state_restore(rng_state), add = TRUE)
   # as hypothesis() evaluates it (.with_original_scale_fallback())
   tested <- tryCatch(
-    .with_original_scale_fallback(function(transform_scaled) {
+    .with_original_scale_fallback(object, function(object, transform_scaled) {
       BayesTools::hypothesis_BF_model(object = object, hypothesis = statement, transform_scaled = transform_scaled)
     })[["value"]],
     error = function(condition) NULL
