@@ -22,7 +22,7 @@
 ## Citation
 
 Source:
-[`inst/CITATION`](https://github.com/FBartos/RoBMA/blob/master/inst/CITATION)
+[`inst/CITATION`](https://github.com/FBartos/RoBMA/blob/v5.0.0/inst/CITATION)
 
 Bartoš F, Maier M (2020). “RoBMA: An R Package for Robust Bayesian
 Meta-Analyses.” R package version 5.0.0,
