@@ -485,7 +485,10 @@ print.summary_heterogeneity.brma_list <- function(x, ...) {
 #' @param ... unused additional arguments.
 #'
 #' @return A plain \code{data.frame}, or a named list of data frames when
-#' \code{format = "list"}.
+#' \code{format = "list"}. The note of quantities reported on the
+#' standardized scale because their original-scale transformation is
+#' unavailable is kept in the attribute \code{original_scale_unavailable} and
+#' signalled once with a warning of class \code{RoBMA_original_scale_unavailable}.
 #'
 #' @export
 as.data.frame.summary_heterogeneity.brma <- function(
@@ -503,6 +506,9 @@ as.data.frame.summary_heterogeneity.brma <- function(
     optional         = optional,
     stringsAsFactors = stringsAsFactors
   )
+  output <- .export_original_scale_note(output, stats::setNames(
+    list(attr(x[["estimates"]], "original_scale_unavailable", exact = TRUE)), component
+  ))
 
   return(output)
 }
@@ -515,15 +521,27 @@ as.data.frame.summary_heterogeneity.brma_list <- function(
     stringsAsFactors = FALSE, ...) {
 
   format <- match.arg(format)
+  if (identical(format, "list") && !is.null(row.names)) {
+    stop("'row.names' is unsupported when format = 'list'.", call. = FALSE)
+  }
+  # each component's export keeps its note; the note is signalled once
+  records <- stats::setNames(lapply(names(x), function(component) {
+    attr(x[[component]][["estimates"]], "original_scale_unavailable", exact = TRUE)
+  }), names(x))
   tables <- lapply(names(x), function(component) {
     value <- x[[component]]
     value[["component"]] <- component
-    as.data.frame(value, stringsAsFactors = stringsAsFactors)
+    attr(value[["estimates"]], "original_scale_unavailable") <- NULL
+    output <- as.data.frame(value, stringsAsFactors = stringsAsFactors)
+    if (!is.null(records[[component]])) {
+      attr(output, "original_scale_unavailable") <- stats::setNames(records[[component]][["note"]], component)
+    }
+    output
   })
   names(tables) <- names(x)
   if (identical(format, "list")) {
-    if (!is.null(row.names)) {
-      stop("'row.names' is unsupported when format = 'list'.", call. = FALSE)
+    if (length(Filter(Negate(is.null), records)) > 0L) {
+      .warn_original_scale_unavailable(unname(Filter(Negate(is.null), records)))
     }
     return(tables)
   }
@@ -533,6 +551,7 @@ as.data.frame.summary_heterogeneity.brma_list <- function(
     row.names = row.names,
     optional  = optional
   )
+  output <- .export_original_scale_note(output, records)
 
   return(output)
 }

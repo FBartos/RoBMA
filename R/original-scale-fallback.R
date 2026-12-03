@@ -365,7 +365,8 @@
 }
 
 
-# The note of a fallback without a table to carry it (plots, draws): a warning of class RoBMA_original_scale_unavailable with the
+# The note of a fallback without a table to carry it (plots, draws, data-frame
+# exports): a warning of class RoBMA_original_scale_unavailable with the
 # fields of the records (BayesTools' reasons, formula parameters and terms).
 .warn_original_scale_unavailable <- function(records) {
 
@@ -382,4 +383,23 @@
       terms     = unique(unlist(lapply(records, `[[`, "terms"), use.names = FALSE))
     )
   ))
+}
+
+
+# A plain data frame exported from outputs that carry the note of the
+# original-scale fallback ('records', by exported component): the notes stay
+# in the attribute 'original_scale_unavailable' (named by component), and the
+# export signals the warning once, since a printed data frame cannot show it.
+.export_original_scale_note <- function(output, records) {
+
+  records <- Filter(Negate(is.null), records)
+  if (length(records) == 0L) {
+    return(output)
+  }
+  notes <- vapply(records, `[[`, character(1L), "note")
+  keep  <- !duplicated(notes)
+  attr(output, "original_scale_unavailable") <- notes[keep]
+  .warn_original_scale_unavailable(unname(records[keep]))
+
+  return(output)
 }

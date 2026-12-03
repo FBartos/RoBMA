@@ -25,7 +25,11 @@
 }
 \value{
 A plain \code{data.frame} with leading \code{component} and
-\code{parameter} columns.
+\code{parameter} columns. The note of DFBETAS reported for the coefficients
+of the standardized predictors because their original-scale transformation
+is unavailable is kept in the attribute \code{original_scale_unavailable}
+and signalled once with a warning of class
+\code{RoBMA_original_scale_unavailable}.
 }
 \description{
 Converts the influence and DFBETAS tables displayed by an

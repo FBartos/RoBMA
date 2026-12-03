@@ -629,6 +629,21 @@ test_that("R-coded formulas whose coefficients BayesTools returns keep their ori
   object[["coefficients"]] <- .object_coefficients(object)
   .brma_store_print_summary(object)
 }
+# the value of 'expr' and the warnings of class RoBMA_original_scale_unavailable
+# it signals (muffled)
+.fp_warned <- function(expr) {
+  warnings <- list()
+  value <- withCallingHandlers(expr, RoBMA_original_scale_unavailable = function(condition) {
+    warnings[[length(warnings) + 1L]] <<- condition
+    invokeRestart("muffleWarning")
+  })
+  list(value = value, warnings = warnings)
+}
+# a data-frame export without the attribute that keeps its original-scale note
+.fp_unnoted <- function(x) {
+  attr(x, "original_scale_unavailable") <- NULL
+  x
+}
 # the posterior draws of a fit on the fitted (standardized) scale
 .fp_fitted_draws <- function(object) {
   BayesTools::transform_scale_samples(object[["fit"]], formula_scale = list())
@@ -654,8 +669,19 @@ test_that("a model whose original-scale coefficients are unavailable is summariz
     fitted <- summary(object, standardized_coefficients = TRUE)
     # the stored summaries are those on the standardized scale, with the note
     expect_identical(object[["print_summary"]][["summary"]], stored, info = info)
-    expect_equal(as.data.frame(stored), as.data.frame(fitted), info = info)
-    expect_equal(as.data.frame(summary(object, standardized_coefficients = FALSE)), as.data.frame(fitted), info = info)
+    # the export keeps the note in an attribute and signals it once; its values
+    # are those of the standardized export, which has no note
+    exported <- .fp_warned(as.data.frame(stored))
+    standard <- .fp_warned(as.data.frame(fitted))
+    expect_length(exported[["warnings"]], 1L)
+    expect_identical(conditionMessage(exported[["warnings"]][[1L]]), note, info = info)
+    expect_length(standard[["warnings"]], 0L)
+    expect_identical(unname(attr(exported[["value"]], "original_scale_unavailable")), note, info = info)
+    expect_false(identical(exported[["value"]], standard[["value"]]), info = info)
+    expect_equal(.fp_unnoted(exported[["value"]]), standard[["value"]], info = info)
+    expect_length(.fp_warned(as.data.frame(object))[["warnings"]], 1L)
+    explicit <- .fp_warned(as.data.frame(summary(object, standardized_coefficients = FALSE)))[["value"]]
+    expect_equal(.fp_unnoted(explicit), standard[["value"]], info = info)
     for (section in sections) {
       expect_identical(attr(stored[[section]], "warnings"), note, info = paste(info, section))
       expect_identical(attr(stored[[section]], "original_scale_unavailable")[["reason"]], reason, info = info)
@@ -771,6 +797,9 @@ test_that("each formula keeps its original scale when another formula's transfor
     expect_equal(unname(coef(object)[c("(mu) intercept", "(mu) x")]), location(object), tolerance = 1e-10, info = info)
     expect_identical(attr(object[["summary"]], "original_scale_unavailable")[c("reason", "parameter", "random")],
                      list(reason = "original_scale_not_representable", parameter = case[["parameter"]], random = FALSE))
+    exported <- .fp_warned(as.data.frame(object))
+    expect_identical(attr(exported[["value"]], "original_scale_unavailable"), c(scale = scale_note(case[["formula"]])))
+    expect_length(exported[["warnings"]], 1L)
   }
 
   # a failing location formula: a random block with a standardized slope is
@@ -958,6 +987,26 @@ test_that("fitted models whose original-scale coefficients are unavailable keep 
   expect_identical(attr(dfbetas(fit, .weights = weights), "note"), dfbetas_note)
   expect_null(attr(dfbetas(fit, .weights = weights, standardized_coefficients = TRUE), "note"))
 
+  # data-frame exports keep the note in an attribute and signal it once
+  exports <- list(
+    dfbetas = list(value = dfbetas(fit, .weights = weights), note = c(dfbetas = dfbetas_note)),
+    vif     = list(value = vif, note = c("posterior correlation" = missing_gx(
+      "the posterior correlations are those of the coefficients of the standardized predictors"
+    )))
+  )
+  fit_loo <- suppressWarnings(add_loo(fit))
+  inf     <- suppressWarnings(influence(fit_loo))
+  exports[["influence"]] <- list(value = inf, note = c(dfbetas = dfbetas_note))
+  for (name in names(exports)) {
+    exported <- warned(as.data.frame(exports[[name]][["value"]]))
+    expect_length(exported[["warnings"]], 1L)
+    expect_identical(attr(exported[["value"]], "original_scale_unavailable"), exports[[name]][["note"]], info = name)
+  }
+  expect_false(identical(as.data.frame(dfbetas(fit, .weights = weights, standardized_coefficients = TRUE)),
+                         warned(as.data.frame(exports[["dfbetas"]][["value"]]))[["value"]]))
+  expect_equal(as.data.frame(dfbetas(fit, .weights = weights, standardized_coefficients = TRUE)),
+               .fp_unnoted(warned(as.data.frame(exports[["dfbetas"]][["value"]]))[["value"]]))
+
   # a random-effect block that BayesTools cannot map: heterogeneity summary,
   # draws, quantities and hypotheses fall back
   block <- do.call(brma.mv, c(list(
@@ -966,8 +1015,12 @@ test_that("fitted models whose original-scale coefficients are unavailable keep 
   ), settings))
   random <- function(shown) .fp_fallback_note("the original-scale coefficients of 'random' are not identified", shown)
   expect_null(attr(block[["summary"]], "warnings"))
-  expect_identical(attr(summary_heterogeneity(block)[["estimates"]], "warnings"),
-                   random("random-effect quantities are reported for the standardized predictors"))
+  heterogeneity <- summary_heterogeneity(block)
+  heterogeneity_note <- random("random-effect quantities are reported for the standardized predictors")
+  expect_identical(attr(heterogeneity[["estimates"]], "warnings"), heterogeneity_note)
+  exported <- warned(as.data.frame(heterogeneity))
+  expect_length(exported[["warnings"]], 1L)
+  expect_identical(unname(attr(exported[["value"]], "original_scale_unavailable")), heterogeneity_note)
   draws <- warned(as_draws(block))
   expect_identical(conditionMessage(draws[["warnings"]][[1L]]),
                    random("random-effect quantities are exported for the standardized predictors"))

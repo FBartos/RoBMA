@@ -254,6 +254,7 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
   if (!is.null(note)) {
     attr(dfbetas_df, "note") <- note
   }
+  attr(dfbetas_df, "original_scale_unavailable") <- original_scale
   class(dfbetas_df) <- c("dfbetas.brma", class(dfbetas_df))
   if (inherits(model, "brma.mv")) {
     dfbetas_df <- .brma_mv_attach_target_metadata(dfbetas_df, "dfbetas()")
@@ -335,7 +336,10 @@ print.dfbetas.brma <- function(x, ...) {
 #' @param ... unused additional arguments.
 #'
 #' @return A plain \code{data.frame} with leading \code{component} and
-#' \code{parameter} columns.
+#' \code{parameter} columns. The note of coefficients reported on the
+#' standardized scale because their original-scale transformation is
+#' unavailable is kept in the attribute \code{original_scale_unavailable} and
+#' signalled once with a warning of class \code{RoBMA_original_scale_unavailable}.
 #'
 #' @export
 as.data.frame.dfbetas.brma <- function(
@@ -347,6 +351,9 @@ as.data.frame.dfbetas.brma <- function(
     row.names        = row.names,
     optional         = optional,
     stringsAsFactors = stringsAsFactors
+  )
+  output <- .export_original_scale_note(
+    output, list(dfbetas = attr(x, "original_scale_unavailable", exact = TRUE))
   )
 
   return(output)

@@ -333,7 +333,11 @@ print.infl.brma <- function(x, digits = 3, ...) {
 #' @param ... unused additional arguments.
 #'
 #' @return A plain \code{data.frame} with leading \code{component} and
-#' \code{parameter} columns.
+#' \code{parameter} columns. The note of DFBETAS reported for the coefficients
+#' of the standardized predictors because their original-scale transformation
+#' is unavailable is kept in the attribute \code{original_scale_unavailable}
+#' and signalled once with a warning of class
+#' \code{RoBMA_original_scale_unavailable}.
 #'
 #' @export
 as.data.frame.infl.brma <- function(
@@ -355,6 +359,9 @@ as.data.frame.infl.brma <- function(
     tables    = tables,
     row.names = row.names,
     optional  = optional
+  )
+  output <- .export_original_scale_note(
+    output, list(dfbetas = attr(x[["dfbs"]], "original_scale_unavailable", exact = TRUE))
   )
 
   return(output)

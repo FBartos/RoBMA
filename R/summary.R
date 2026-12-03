@@ -31,7 +31,10 @@
 #' note that names it and the reason, printed below the table: the attribute
 #' `warnings` of the table holds the note and the attribute
 #' `original_scale_unavailable` the reasons BayesTools gives. The same applies
-#' to the summary stored with the fit, which [coef()] reads.
+#' to the summary stored with the fit, which [coef()] reads, and the data
+#' frame of [as.data.frame.brma()] keeps the notes in its attribute
+#' `original_scale_unavailable` and signals them with a warning of class
+#' `RoBMA_original_scale_unavailable`.
 #' @param conditional whether to include conditional estimates for RoBMA
 #'   product-space objects. Defaults to \code{FALSE}.
 #' @param logBF whether to show inclusion Bayes factors on the log scale.
@@ -573,6 +576,10 @@ print.summary.brma <- function(x, ...) {
 #' \code{summary.brma()}; otherwise unused.
 #'
 #' @return A plain \code{data.frame} containing all displayed summary rows.
+#' Notes of tables reported on the standardized scale because their
+#' original-scale coefficients are unavailable (see [summary.brma()]) are kept
+#' in the attribute \code{original_scale_unavailable}, named by component, and
+#' signalled once with a warning of class \code{RoBMA_original_scale_unavailable}.
 #' An object created with \code{only_data = TRUE} or \code{only_priors = TRUE}
 #' has no fitted model to export and stops with an error of class
 #' \code{RoBMA_unfitted_object} (also of class
@@ -641,6 +648,9 @@ as.data.frame.summary.brma <- function(
     row.names = row.names,
     optional  = optional
   )
+  output <- .export_original_scale_note(output, stats::setNames(lapply(names(components), function(section) {
+    attr(x[[section]], "original_scale_unavailable", exact = TRUE)
+  }), components))
 
   return(output)
 }
