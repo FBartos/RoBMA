@@ -62,3 +62,13 @@ test_that("package loads and fits minimal brma and selection models", {
   expect_true("RoBMA" %in% rjags::list.modules())
   expect_match(paste(fit_selection$fit$model, collapse = "\n"), "dselnorm_", fixed = TRUE)
 })
+
+test_that("native threads start, share the rows and join", {
+
+  # Two participants (CRAN's limit) on the standard-thread launcher that
+  # builds without OpenMP use: every row once, and a worker besides the caller.
+  run <- .Call("RoBMA_native_thread_probe", "region_standard", 8L, 2L, PACKAGE = "RoBMA")
+  expect_identical(run$team, 2L)
+  expect_identical(run$completed, 8L)
+  expect_true(any(run$worker == 1L))
+})

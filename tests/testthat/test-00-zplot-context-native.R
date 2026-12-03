@@ -369,11 +369,14 @@ test_that("the batched context projection is invariant to the native thread coun
   means[12L, 1L] <- Inf
   context <- case$selection
   context$omega <- omega[1L, , drop = FALSE]
-  batches <- lapply(c(1L, 2L, 3L, 8L), function(threads) {
+  batches <- lapply(1:4, function(threads) {
     RoBMA.options(native_threads = threads)
     .zplot_context_projection_batch(case$z, means, covariance, factor, case$sei, context, omega, case$control)
   })
-  for (batch in batches[-1L]) expect_identical(batch, batches[[1L]])
+  for (batch in batches[-1L]) {
+    expect_identical(batch, batches[[1L]])
+    expect_true(identical(batch, batches[[1L]], num.eq = FALSE, single.NA = FALSE))
+  }
   expect_true(all(c(0L, 1L, 2L) %in% batches[[1L]]$status))
   expect_true(batches[[1L]]$uniform[[5L]])
   for (draw in seq_len(S)) {

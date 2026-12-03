@@ -1,6 +1,9 @@
-PKG_CPPFLAGS = $(JAGS_CPPFLAGS) -DR_NO_REMAP
+# Post-fit row regions run on OpenMP where R provides it and on standard C++
+# threads otherwise (selnorm/selnorm-threads.h); -pthread is the thread
+# specification of "Writing R Extensions" (Using pthreads) for gcc and clang.
+PKG_CPPFLAGS = $(JAGS_CPPFLAGS) -DR_NO_REMAP -pthread
 PKG_CXXFLAGS = $(JAGS_CXXFLAGS) $(SHLIB_OPENMP_CXXFLAGS)
-PKG_LIBS = $(JAGS_LIBS) $(JRMATH_LIB) $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS) $(SHLIB_OPENMP_CXXFLAGS)
+PKG_LIBS = $(JAGS_LIBS) $(JRMATH_LIB) $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS) $(SHLIB_OPENMP_CXXFLAGS) -pthread
 
 ROBMA_OBJECTS = glmm-aghq.o \
 		  distributions/DWN.o \
@@ -50,7 +53,7 @@ samplers/CorrectedBlockKernel.o: $(CORRECTED_BLOCK_HEADERS)
 samplers/GatedCorrectedBlock.o: samplers/GatedCorrectedBlock.h $(CORRECTED_BLOCK_HEADERS)
 samplers/ScreenedFinite.o: samplers/ScreenedFinite.h samplers/StepRowCache.h $(CORRECTED_SURROGATE_HEADERS)
 samplers/StepRowCache.o: samplers/StepRowCache.h distributions/DSELNORMSTEPSWITCH.h distributions/selnorm-jags-bounds.h selnorm/selnorm.h selnorm/selnorm-tail.h selnorm/selnorm-tail-kernel.cc.inc
-r-step-row-cache.o: samplers/StepRowCache.h $(CORRECTED_BLOCK_HEADERS) r-native-boundary.h
+r-step-row-cache.o: samplers/StepRowCache.h $(CORRECTED_BLOCK_HEADERS) r-native-boundary.h selnorm/selnorm-threads.h
 samplers/GammaGroup.o: samplers/GammaGroup.h
 RoBMA.o: samplers/CoarseCorrectedSlice.h samplers/CoarseCorrectedBlock.h samplers/GatedCorrectedBlock.h samplers/ScreenedFinite.h
 RoBMA.o samplers/IndependentBiasJoint.o: samplers/IndependentBiasJoint.h
@@ -109,7 +112,8 @@ selnorm/selnorm.o: $(SELNORM_INC) selnorm/selnorm.h
 
 selnorm/selnorm-mv.o distributions/DSELNORMMVSTEP.o distributions/DSELNORMCLUSTERSTEP.o distributions/DSELNORMFACTORSTEP.o: selnorm/selnorm-mv.h selnorm/selnorm.h
 selnorm/selnorm-mv.o: selnorm/selnorm-event.cc.inc selnorm/selnorm-sampling-conditioned.cc.inc selnorm/selnorm-star-lean.cc.inc selnorm/selnorm-star-kernel.cc.inc selnorm/selnorm-star-lanes.h
-selnorm/zplot-context.o: selnorm/zplot-context.h selnorm/selnorm.h selnorm/selnorm-mv.h selnorm/selnorm-compact-partition.h selnorm/selnorm-parallel.h r-native-boundary.h
+selnorm/zplot-context.o: selnorm/zplot-context.h selnorm/selnorm.h selnorm/selnorm-mv.h selnorm/selnorm-compact-partition.h selnorm/selnorm-parallel.h r-native-boundary.h selnorm/selnorm-threads.h
+selnorm/selnorm-mv.o: selnorm/selnorm-threads.h
 r-selnorm.o: selnorm/zplot-context.h selnorm/selnorm-compact-partition.h selnorm/selnorm-mixture-compression.h selnorm/selnorm-star-moments.cc.inc selnorm/selnorm-star-lanes.h
 distributions/DSELNORMSAMPLINGCONDITIONED.o: selnorm/selnorm-mv.h selnorm/selnorm.h
 
@@ -127,5 +131,5 @@ selnorm/selnorm-mv.o: selnorm/selnorm-mixture-compression.h selnorm/selnorm-rank
 selnorm/selnorm-mv.o r-selnorm.o $(filter distributions/DSELNORM%.o,$(OBJECTS)): selnorm/selnorm-qmc-z.h
 
 # R API calls and entry boundaries must be rebuilt together.
-r-glmm.o r-known-v.o r-regplot.o r-selnorm.o glmm-aghq.o: r-native-api.h r-native-boundary.h
+r-glmm.o r-known-v.o r-regplot.o r-selnorm.o glmm-aghq.o: r-native-api.h r-native-boundary.h selnorm/selnorm-threads.h
 r-selnorm.o: r-native/r-native-probe.cc.inc

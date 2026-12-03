@@ -382,31 +382,63 @@
 }
 
 
-# OpenMP limits and the complete private library list precede namespace import.
-# Every numerical comparison executes in the same fresh two-core worker, which
-# loads the RoBMA under test.
-.with_kernel_thread_worker <- function(code) {
+# A one-worker PSOCK cluster for a subprocess test, and its cleanup. Every
+# reply must arrive within 'timeout' seconds (the socket default is 30 days),
+# so a hung native region fails the test instead of stalling the suite. A
+# test that completed stops its worker; one that did not (the deadline or any
+# other error) kills it, so neither the worker nor a thread of it outlives
+# the test.
+.test_cluster <- function(timeout) {
 
-  withr::local_envvar(c(OMP_NUM_THREADS = "2", OMP_THREAD_LIMIT = "2",
-    OMP_DYNAMIC = "FALSE", R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep)))
-  cluster <- parallel::makePSOCKcluster(1L, rscript_args = "--vanilla")
-  on.exit(parallel::stopCluster(cluster), add = TRUE)
+  cluster <- parallel::makePSOCKcluster(1L, rscript_args = "--vanilla", timeout = timeout)
+  attr(cluster, "worker_pid") <- parallel::clusterCall(cluster, Sys.getpid)[[1L]]
+  return(cluster)
+}
+
+
+.stop_test_cluster <- function(cluster, completed) {
+
+  if (!completed) {
+    # Windows defines no SIGKILL; pskill() terminates the process there.
+    signal <- if (is.na(tools::SIGKILL)) tools::SIGTERM else tools::SIGKILL
+    tools::pskill(attr(cluster, "worker_pid"), signal)
+  }
+  try(parallel::stopCluster(cluster), silent = TRUE)
+  return(invisible(NULL))
+}
+
+
+# Thread limits and the complete private library list precede namespace import.
+# Every numerical comparison executes in the same fresh worker, which loads the
+# RoBMA under test and allows up to 'threads' native threads on either
+# threading backend (OpenMP, or standard threads in builds without it). Each
+# step must finish within 'timeout' seconds.
+.with_kernel_thread_worker <- function(code, threads = 4L, timeout = 600) {
+
+  withr::local_envvar(c(OMP_NUM_THREADS = as.character(threads),
+    OMP_THREAD_LIMIT = as.character(threads), OMP_DYNAMIC = "FALSE",
+    "_R_CHECK_LIMIT_CORES_" = NA, R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep)))
+  cluster   <- .test_cluster(timeout)
+  completed <- FALSE
+  on.exit(.stop_test_cluster(cluster, completed), add = TRUE)
   .load_robma_in_worker(cluster)
-  openmp <- parallel::clusterEvalQ(cluster, {
+  backend <- parallel::clusterEvalQ(cluster, {
     RoBMA::RoBMA.options(max_cores = 2L, native_threads = 1L)
-    .Call("RoBMA_native_unwind_probe", "openmp", NULL, 1L, PACKAGE = "RoBMA")
+    .Call("RoBMA_native_thread_probe", "backend", 0L, 1L, PACKAGE = "RoBMA")
   })[[1L]]
-  testthat::skip_if_not(isTRUE(openmp), "This build has no OpenMP support.")
+  testthat::expect_true(backend %in% c("openmp", "standard"))
 
   result <- parallel::clusterCall(cluster, function(code, helper) {
     env <- new.env(parent = asNamespace("RoBMA"))
-    for (name in c("expect_identical", "expect_true", "expect_error", "expect_gt")) {
+    for (name in c("expect_identical", "expect_true", "expect_false", "expect_error",
+                   "expect_gt", "expect_lte", "expect_setequal")) {
       env[[name]] <- getExportedValue("testthat", name)
     }
     sys.source(helper, envir = env)
     eval(code, envir = env)
     TRUE
   }, substitute(code), normalizePath(testthat::test_path("helper-selection-kernel.R")))[[1L]]
+  completed <- TRUE
   testthat::expect_true(result)
 }
 
@@ -466,10 +498,59 @@
 }
 
 
+# Bitwise identity: signed zeros and NA payloads count, not only values.
+.identical_bits <- function(x, y) {
+
+  identical(x, y, num.eq = FALSE, single.NA = FALSE)
+}
+
+
+# Participation evidence of the native regions 'code' runs (development
+# probe): the launchers record each region's call site, the team that ran and
+# the rows each worker did. While recording, a region's caller waits at its
+# first row (at most five seconds) until another worker has started one, so a
+# worker besides the caller takes part whenever the team allows. 'standard'
+# runs the regions on the standard-thread launcher also in builds with
+# OpenMP. Returns the value of 'code' and the recorded regions.
+.region_participation <- function(code, standard = FALSE) {
+
+  probe <- function(action) {
+    .Call("RoBMA_native_thread_probe", action, 0L, 1L, PACKAGE = "RoBMA")
+  }
+  probe(if (standard) "participation_start_standard" else "participation_start")
+  regions <- NULL
+  on.exit(if (is.null(regions)) probe("participation_stop"), add = TRUE)
+  value   <- code
+  regions <- probe("participation_stop")
+  return(list(value = value, regions = regions))
+}
+
+
+# Requires that call site 'site' ran a region with a team of two or more in
+# which a worker other than the caller did rows (and 'rows' rows over all its
+# regions, when given): a site that bypasses the launchers, or never threads,
+# fails.
+.expect_participation <- function(regions, site, rows = NULL, label = site) {
+
+  at_site <- Filter(function(region) identical(region[["site"]], site), regions)
+  expect_true(length(at_site) > 0L, info = paste0(label, ": no region at ", site))
+  helped <- vapply(at_site, function(region) {
+    region[["team"]] > 1L && any(region[["rows"]][-1L] > 0L)
+  }, logical(1L))
+  expect_true(any(helped), info = paste0(label, ": no worker besides the caller did a row at ", site))
+  if (!is.null(rows)) {
+    total <- sum(vapply(at_site, function(region) as.double(sum(region[["rows"]])), numeric(1L)))
+    expect_identical(total, as.double(rows), info = paste0(label, ": rows at ", site))
+  }
+  return(invisible(at_site))
+}
+
+
 # Evaluate one entry point at several thread budgets and require the values to
-# be identical, not merely close: the row partition must never change a result.
+# be identical bit for bit, not merely close: the row partition must never
+# change a result.
 .expect_thread_invariant <- function(label, evaluate,
-                                     threads = c(1L, 2L, 8L),
+                                     threads = c(1L, 2L, 3L, 4L),
                                      rows = NULL, work_per_row = NULL) {
 
   previous <- RoBMA.get_option("native_threads")
@@ -496,6 +577,10 @@
         values,
         reference,
         info = paste0(label, " at ", count, " threads")
+      )
+      expect_true(
+        .identical_bits(values, reference),
+        info = paste0(label, " at ", count, " threads, bitwise")
       )
     }
   }

@@ -214,6 +214,19 @@ extern "C" SEXP RoBMA_selnorm_gaussian_event_mass_batch(
     coordinate_bins * coordinate_bins :
     K > 1 ? coordinate_bins * n_points * n_scrambles : coordinate_bins;
   const RobmaRowSchedule schedule = robma_row_schedule(S, work_per_row);
+  // Workers read only these pointers and scalars, resolved here on the main
+  // thread; they never touch an R object.
+  const int *kernel_mode_data = INTEGER(kernel_mode), *vector_rule_data = INTEGER(vector_rule);
+  const double *means_data = REAL(means), *lower_data = REAL(lower), *upper_data = REAL(upper);
+  const double *covariance_data = rank_one_loading == R_NilValue ? REAL(covariance_lower) : nullptr;
+  const double *loading_data = rank_one_loading == R_NilValue ? nullptr : REAL(rank_one_loading);
+  const double *omega_data = REAL(omega), *sei_data = REAL(sei), *qmc_data = REAL(qmc);
+  const double *z_lower_data = REAL(z_lower), *z_upper_data = REAL(z_upper);
+  const int effect_sign = INTEGER(sign)[0];
+  double *log_mass_data = REAL(log_mass), *mcse_data = REAL(mcse);
+  double *quadrature_error_data = REAL(quadrature_error);
+  double *cdf_error_data = integration_rules.bounded_cdf ? REAL(cdf_error) : nullptr;
+  double *cdf_log_error_data = integration_rules.bounded_cdf ? REAL(cdf_log_error) : nullptr;
   robma_parallel::for_rows(S, schedule, [&](int s) {
     std::vector<double> row_mean(static_cast<std::size_t>(K));
     std::vector<double> row_covariance(static_cast<std::size_t>(L));
@@ -221,35 +234,35 @@ extern "C" SEXP RoBMA_selnorm_gaussian_event_mass_batch(
     std::vector<double> row_lo(static_cast<std::size_t>(K));
     std::vector<double> row_hi(static_cast<std::size_t>(K));
     std::vector<double> row_loading(static_cast<std::size_t>(K));
-    const int mode = scalar_or_row_int(INTEGER(kernel_mode), mode_length, s, "kernel_mode");
+    const int mode = scalar_or_row_int(kernel_mode_data, mode_length, s, "kernel_mode");
     for (int i = 0; i < K; ++i) {
-      row_mean[i] = REAL(means)[s + S * i];
-      row_lo[i] = REAL(lower)[s + S * i];
-      row_hi[i] = REAL(upper)[s + S * i];
+      row_mean[i] = means_data[s + S * i];
+      row_lo[i] = lower_data[s + S * i];
+      row_hi[i] = upper_data[s + S * i];
     }
-    if (rank_one_loading == R_NilValue) {
-      for (int i = 0; i < L; ++i) row_covariance[i] = REAL(covariance_lower)[s + S * i];
+    if (loading_data == nullptr) {
+      for (int i = 0; i < L; ++i) row_covariance[i] = covariance_data[s + S * i];
     } else {
-      for (int i = 0; i < K; ++i) row_loading[i] = REAL(rank_one_loading)[s + S * i];
+      for (int i = 0; i < K; ++i) row_loading[i] = loading_data[s + S * i];
     }
-    for (int i = 0; i < B; ++i) row_weights[i] = REAL(omega)[s + S * i];
+    for (int i = 0; i < B; ++i) row_weights[i] = omega_data[s + S * i];
     SelNormDenseIntegration integration = integration_rules;
-    REAL(log_mass)[s] = cpp_selnorm_gaussian_event_log_mass(row_mean.data(),
-      row_covariance.data(), K, REAL(sei), row_weights.data(), B, REAL(z_lower),
-      REAL(z_upper), INTEGER(sign)[0], mode,
-      scalar_or_row_int(INTEGER(vector_rule), rule_length, s, "vector_rule"),
-      row_lo.data(), row_hi.data(), REAL(qmc), n_points, n_scrambles, REAL(mcse) + s,
-      rank_one_loading == R_NilValue ? nullptr : row_loading.data(),
+    log_mass_data[s] = cpp_selnorm_gaussian_event_log_mass(row_mean.data(),
+      row_covariance.data(), K, sei_data, row_weights.data(), B, z_lower_data,
+      z_upper_data, effect_sign, mode,
+      scalar_or_row_int(vector_rule_data, rule_length, s, "vector_rule"),
+      row_lo.data(), row_hi.data(), qmc_data, n_points, n_scrambles, mcse_data + s,
+      loading_data == nullptr ? nullptr : row_loading.data(),
       normalizer_quadrature == R_NilValue ? nullptr : &integration,
       routing_bins.empty() ? nullptr : routing_bins.data());
     // This combines covariance/exterior bounds with estimated interior error;
     // it is not a Monte Carlo standard error or a rigorous total error bound.
-    REAL(quadrature_error)[s] = integration.used_envelope ?
+    quadrature_error_data[s] = integration.used_envelope ?
       integration.covariance_width + 2.0 * integration.quadrature_change +
       integration.tail_bound + integration.cdf_relative_error : integration.rank_one_relative_error;
     if (integration_rules.bounded_cdf) {
-      REAL(cdf_error)[s] = integration.cdf_relative_error;
-      REAL(cdf_log_error)[s] = integration.cdf_log_error;
+      cdf_error_data[s] = integration.cdf_relative_error;
+      cdf_log_error_data[s] = integration.cdf_log_error;
     }
   });
   SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
@@ -498,77 +511,100 @@ static SEXP selnorm_mnorm_step_batch(
   const auto same_double = [](const double &left, const double &right) {
     return std::memcmp(&left, &right, sizeof(double)) == 0;
   };
+  // Rows read only these pointers and scalars, resolved here on the main
+  // thread (nested list members included); workers never touch an R object.
+  const int *kernel_mode_data = INTEGER(kernel_mode), *vector_rule_data = INTEGER(vector_rule);
+  const double *means_data = REAL(means), *covariance_data = REAL(covariance_lower);
+  const double *omega_data = REAL(omega), *yi_data = REAL(yi), *sei_data = REAL(sei);
+  const double *z_lower_data = REAL(z_lower), *z_upper_data = REAL(z_upper);
+  const double *qmc_data = REAL(qmc);
+  const int *obs_bin_data = INTEGER(obs_bin);
+  const int effect_sign = INTEGER(sign)[0], telescope = LOGICAL(telescope_probabilities)[0];
+  const double *z_data = project ? REAL(z) : nullptr;
+  const bool probability_scale = project && LOGICAL(probability)[0];
+  const double *residual_sd_data = rank ? REAL(VECTOR_ELT(factors, 0)) : nullptr;
+  const double *loading_data = rank ? REAL(VECTOR_ELT(factors, 1)) : nullptr;
+  const int quadrature_order = quadrature ? Rf_length(VECTOR_ELT(factors, 2)) : 0;
+  const double *factor_nodes_data = quadrature ? REAL(VECTOR_ELT(factors, 2)) : nullptr;
+  const double *factor_log_weights_data = quadrature ? REAL(VECTOR_ELT(factors, 3)) : nullptr;
+  double *log_density_data = REAL(log_density), *relative_mcse_data = REAL(relative_mcse);
+  double *log_normalizer_data = return_normalizer ? REAL(log_normalizer) : nullptr;
+  double *diagnostics_data = project ? nullptr : REAL(integration_diagnostics);
+  double *triple_radius_data = triple_radius != R_NilValue ? REAL(triple_radius) : nullptr;
+  double *cdf_error_data = integration_rules.bounded_cdf ? REAL(cdf_error) : nullptr;
+  double *cdf_log_error_data = integration_rules.bounded_cdf ? REAL(cdf_log_error) : nullptr;
+  double *density_data = REAL(density);
   const auto compute_row = [&](int s, std::vector<double> &row_mean,
       std::vector<double> &row_lower, std::vector<double> &row_omega,
       std::vector<double> &row_residual_sd, std::vector<double> &row_loading,
       std::vector<double> &row_projected, CompactStepPartition &row_partition) {
-    const int row_kernel = scalar_or_row_int(INTEGER(kernel_mode), kernel_length, s, "kernel_mode");
-    const int row_rule = scalar_or_row_int(INTEGER(vector_rule), vector_length, s, "vector_rule");
+    const int row_kernel = scalar_or_row_int(kernel_mode_data, kernel_length, s, "kernel_mode");
+    const int row_rule = scalar_or_row_int(vector_rule_data, vector_length, s, "vector_rule");
     for (int k = 0; k < K; ++k) {
-      row_mean[static_cast<std::size_t>(k)] = REAL(means)[s + S * k];
+      row_mean[static_cast<std::size_t>(k)] = means_data[s + S * k];
     }
     for (int l = 0; l < L; ++l) {
-      row_lower[static_cast<std::size_t>(l)] = REAL(covariance_lower)[s + S * l];
+      row_lower[static_cast<std::size_t>(l)] = covariance_data[s + S * l];
     }
     for (int b = 0; b < B; ++b) {
-      row_omega[static_cast<std::size_t>(b)] = REAL(omega)[s + S * b];
+      row_omega[static_cast<std::size_t>(b)] = omega_data[s + S * b];
     }
     if (rank) {
       for (int i = 0; i < K; ++i) {
-        row_residual_sd[i] = REAL(VECTOR_ELT(factors, 0))[s + S * i];
+        row_residual_sd[i] = residual_sd_data[s + S * i];
       }
       for (int j = 0; j < loading_columns; ++j) {
-        row_loading[j] = REAL(VECTOR_ELT(factors, 1))[s + S * j];
+        row_loading[j] = loading_data[s + S * j];
       }
     }
 
     double error = 0.0;
     SelNormZProjection projection;
-    projection.z = project ? REAL(z) : nullptr;
+    projection.z = z_data;
     projection.size = Z;
     projection.density = row_projected.data();
-    projection.relative_error = R_PosInf;
-    projection.probability = project && LOGICAL(probability)[0];
+    projection.relative_error = std::numeric_limits<double>::infinity();
+    projection.probability = probability_scale;
     projection.rank = rank;
     projection.factor_loading = rank ? row_loading.data() : nullptr;
     projection.loading_support = loading_support;
     projection.residual_sd = rank ? row_residual_sd.data() : nullptr;
-    projection.order = quadrature ? Rf_length(VECTOR_ELT(factors, 2)) : 0;
-    projection.nodes = quadrature ? REAL(VECTOR_ELT(factors, 2)) : nullptr;
-    projection.log_weights = quadrature ? REAL(VECTOR_ELT(factors, 3)) : nullptr;
+    projection.order = quadrature_order;
+    projection.nodes = factor_nodes_data;
+    projection.log_weights = factor_log_weights_data;
     SelNormDenseIntegration integration = integration_rules;
     const bool compact = !project && integration_rules.bounded_cdf &&
       row_kernel == SELKERNEL_STEP && row_rule == SELVECTOR_PRODUCT &&
-      LOGICAL(telescope_probabilities)[0] && row_partition.prepare(row_omega.data(),
-        REAL(z_lower), REAL(z_upper), B, INTEGER(obs_bin), K);
-    REAL(log_density)[s] = cpp_selnorm_mnorm_step_lpdf(
-      REAL(yi), row_mean.data(), row_lower.data(), K, REAL(sei),
+      telescope && row_partition.prepare(row_omega.data(),
+        z_lower_data, z_upper_data, B, obs_bin_data, K);
+    log_density_data[s] = cpp_selnorm_mnorm_step_lpdf(
+      yi_data, row_mean.data(), row_lower.data(), K, sei_data,
       compact ? row_partition.omega.data() : row_omega.data(),
       compact ? static_cast<int>(row_partition.omega.size()) : B,
-      compact ? row_partition.lower.data() : REAL(z_lower),
-      compact ? row_partition.upper.data() : REAL(z_upper),
-      compact ? row_partition.obs_bin.data() : INTEGER(obs_bin), INTEGER(sign)[0],
-      LOGICAL(telescope_probabilities)[0],
+      compact ? row_partition.lower.data() : z_lower_data,
+      compact ? row_partition.upper.data() : z_upper_data,
+      compact ? row_partition.obs_bin.data() : obs_bin_data, effect_sign,
+      telescope,
       row_kernel,
-      REAL(qmc), n_points, n_scrambles, &error,
+      qmc_data, n_points, n_scrambles, &error,
       project ? &projection : nullptr,
-      return_normalizer ? REAL(log_normalizer) + s : nullptr,
+      return_normalizer ? log_normalizer_data + s : nullptr,
       row_rule,
       normalizer_quadrature != R_NilValue ? &integration : nullptr
     );
-    REAL(relative_mcse)[s] = project ? std::max(error, projection.relative_error) : error;
+    relative_mcse_data[s] = project ? std::max(error, projection.relative_error) : error;
     if (!project) {
-      REAL(integration_diagnostics)[s] = integration.used_envelope;
-      REAL(integration_diagnostics)[s + S] = integration.quadrature_change;
-      REAL(integration_diagnostics)[s + 2 * S] = integration.covariance_width;
-      REAL(integration_diagnostics)[s + 3 * S] = integration.tail_bound;
-      if (triple_radius != R_NilValue) REAL(triple_radius)[s] = integration.rank_one_relative_error;
+      diagnostics_data[s] = integration.used_envelope;
+      diagnostics_data[s + S] = integration.quadrature_change;
+      diagnostics_data[s + 2 * S] = integration.covariance_width;
+      diagnostics_data[s + 3 * S] = integration.tail_bound;
+      if (triple_radius_data != nullptr) triple_radius_data[s] = integration.rank_one_relative_error;
       if (integration_rules.bounded_cdf) {
-        REAL(cdf_error)[s] = integration.cdf_relative_error;
-        REAL(cdf_log_error)[s] = integration.cdf_log_error;
+        cdf_error_data[s] = integration.cdf_relative_error;
+        cdf_log_error_data[s] = integration.cdf_log_error;
       }
     }
-    for (int j = 0; j < Z; ++j) REAL(density)[s + S * j] = row_projected[j];
+    for (int j = 0; j < Z; ++j) density_data[s + S * j] = row_projected[j];
     return std::pair<int, SelNormDenseIntegration>(row_kernel, integration);
   };
   if (threads == 1) {
@@ -835,38 +871,55 @@ extern "C" SEXP RoBMA_selnorm_cluster_step_loglik_batch(
   const SelNormRuleWeights quadrature_weights = selnorm_rule_weights(
     REAL(quadrature_log_weights), quadrature_length);
   const int threads = robma_batch_threads(S);
+  // Workers read only these pointers and scalars, resolved here on the main
+  // thread; they never touch an R object.
+  const double *means_data = REAL(means), *residual_sd_data = REAL(residual_sd);
+  const double *loading_data = REAL(loading), *omega_data = REAL(omega);
+  const double *yi_data = REAL(yi), *sei_data = REAL(sei);
+  const double *z_lower_data = REAL(z_lower), *z_upper_data = REAL(z_upper);
+  const int *obs_bin_data = INTEGER(obs_bin);
+  const int effect_sign = INTEGER(sign)[0], telescope = LOGICAL(telescope_probabilities)[0];
+  const int *kernel_mode_data = INTEGER(kernel_mode), *vector_rule_data = INTEGER(vector_rule);
+  const double *nodes_data = REAL(quadrature_nodes), *log_weights_data = REAL(quadrature_log_weights);
+  const double *orders_data = REAL(quadrature_orders);
+  const int orders_length = Rf_length(quadrature_orders);
+  const double *qmc_data = REAL(qmc);
+  const double tolerance = REAL(relative_tolerance)[0];
+  double *log_density_data = REAL(log_density);
+  double *log_normalizer_data = LOGICAL(return_normalizer)[0] ? REAL(log_normalizer) : nullptr;
+  double *relative_mcse_data = REAL(relative_mcse), *relative_change_data = REAL(relative_change);
+  int *deterministic_data = LOGICAL(deterministic);
   robma_parallel::for_rows(S, threads, [&](int s) {
     std::vector<double> row_mean(static_cast<std::size_t>(K));
     std::vector<double> row_sd(static_cast<std::size_t>(K));
     std::vector<double> row_coefficient(static_cast<std::size_t>(K));
     std::vector<double> row_omega(static_cast<std::size_t>(B));
     for (int k = 0; k < K; ++k) {
-      row_mean[static_cast<std::size_t>(k)] = REAL(means)[s + S * k];
-      row_sd[static_cast<std::size_t>(k)] = REAL(residual_sd)[s + S * k];
-      row_coefficient[static_cast<std::size_t>(k)] = REAL(loading)[s + S * k];
+      row_mean[static_cast<std::size_t>(k)] = means_data[s + S * k];
+      row_sd[static_cast<std::size_t>(k)] = residual_sd_data[s + S * k];
+      row_coefficient[static_cast<std::size_t>(k)] = loading_data[s + S * k];
     }
     for (int b = 0; b < B; ++b) {
-      row_omega[static_cast<std::size_t>(b)] = REAL(omega)[s + S * b];
+      row_omega[static_cast<std::size_t>(b)] = omega_data[s + S * b];
     }
     double mcse = 0.0;
     double error = 0.0;
     bool row_deterministic = false;
-    REAL(log_density)[s] = cpp_selnorm_cluster_step_lpdf(
-      REAL(yi), row_mean.data(), row_sd.data(), row_coefficient.data(), K, REAL(sei),
-      row_omega.data(), B, REAL(z_lower), REAL(z_upper), INTEGER(obs_bin),
-      INTEGER(sign)[0], LOGICAL(telescope_probabilities)[0],
-      scalar_or_row_int(INTEGER(kernel_mode), kernel_length, s, "kernel_mode"),
-      REAL(quadrature_nodes), REAL(quadrature_log_weights),
-      REAL(quadrature_orders), Rf_length(quadrature_orders),
-      REAL(qmc), n_initial_points, n_max_points, n_scrambles,
-      REAL(relative_tolerance)[0], &mcse, &error, quadrature_weights->data(),
-      LOGICAL(return_normalizer)[0] ? REAL(log_normalizer) + s : nullptr,
-      scalar_or_row_int(INTEGER(vector_rule), vector_length, s, "vector_rule"),
+    log_density_data[s] = cpp_selnorm_cluster_step_lpdf(
+      yi_data, row_mean.data(), row_sd.data(), row_coefficient.data(), K, sei_data,
+      row_omega.data(), B, z_lower_data, z_upper_data, obs_bin_data,
+      effect_sign, telescope,
+      scalar_or_row_int(kernel_mode_data, kernel_length, s, "kernel_mode"),
+      nodes_data, log_weights_data, orders_data, orders_length,
+      qmc_data, n_initial_points, n_max_points, n_scrambles,
+      tolerance, &mcse, &error, quadrature_weights->data(),
+      log_normalizer_data != nullptr ? log_normalizer_data + s : nullptr,
+      scalar_or_row_int(vector_rule_data, vector_length, s, "vector_rule"),
       &row_deterministic, nullptr, threads <= 1 ? robma_native::check_interrupt : nullptr
     );
-    REAL(relative_mcse)[s] = mcse;
-    REAL(relative_change)[s] = error;
-    LOGICAL(deterministic)[s] = row_deterministic;
+    relative_mcse_data[s] = mcse;
+    relative_change_data[s] = error;
+    deterministic_data[s] = row_deterministic;
   });
 
   SEXP output = PROTECT(Rf_allocVector(VECSXP, 4));
@@ -1029,6 +1082,24 @@ extern "C" SEXP RoBMA_selnorm_factor_step_loglik_batch(
     }
   }
   const int threads = robma_batch_threads(S);
+  // Workers read only these pointers and scalars, resolved here on the main
+  // thread; they never touch an R object.
+  const double *means_data = REAL(means), *residual_sd_data = REAL(residual_sd);
+  const double *loading_data = REAL(loading), *omega_data = REAL(omega);
+  const double *yi_data = REAL(yi), *sei_data = REAL(sei);
+  const double *z_lower_data = REAL(z_lower), *z_upper_data = REAL(z_upper);
+  const int *obs_bin_data = INTEGER(obs_bin);
+  const int effect_sign = INTEGER(sign)[0], telescope = LOGICAL(telescope_probabilities)[0];
+  const int *kernel_mode_data = INTEGER(kernel_mode), *vector_rule_data = INTEGER(vector_rule);
+  const double *nodes_data = REAL(quadrature_nodes), *log_weights_data = REAL(quadrature_log_weights);
+  const double *orders_data = REAL(quadrature_orders);
+  const int orders_length = Rf_length(quadrature_orders);
+  const double *qmc_data = REAL(qmc);
+  const double tolerance = REAL(relative_tolerance)[0];
+  double *log_density_data = REAL(log_density);
+  double *log_normalizer_data = LOGICAL(return_normalizer)[0] ? REAL(log_normalizer) : nullptr;
+  double *relative_mcse_data = REAL(relative_mcse), *relative_change_data = REAL(relative_change);
+  int *deterministic_data = LOGICAL(deterministic);
   robma_parallel::for_rows(S, threads, [&](int s) {
     std::vector<double> row_mean(static_cast<std::size_t>(K));
     std::vector<double> row_sd(static_cast<std::size_t>(K));
@@ -1037,35 +1108,33 @@ extern "C" SEXP RoBMA_selnorm_factor_step_loglik_batch(
     );
     std::vector<double> row_omega(static_cast<std::size_t>(B));
     for (int i = 0; i < K; ++i) {
-      row_mean[i] = REAL(means)[s + S * i];
-      row_sd[i] = REAL(residual_sd)[s + S * i];
+      row_mean[i] = means_data[s + S * i];
+      row_sd[i] = residual_sd_data[s + S * i];
     }
     for (int column = 0; column < loading_columns; ++column) {
-      row_coefficient[column] = REAL(loading)[s + S * column];
+      row_coefficient[column] = loading_data[s + S * column];
     }
     for (int bin = 0; bin < B; ++bin) {
-      row_omega[bin] = REAL(omega)[s + S * bin];
+      row_omega[bin] = omega_data[s + S * bin];
     }
     double mcse = 0.0;
     double change = 0.0;
     bool row_deterministic = false;
-    REAL(log_density)[s] = cpp_selnorm_factor_step_lpdf(
-      REAL(yi), row_mean.data(), row_sd.data(), row_coefficient.data(), K, rank,
-      REAL(sei), row_omega.data(), B, REAL(z_lower), REAL(z_upper),
-      INTEGER(obs_bin), INTEGER(sign)[0],
-      LOGICAL(telescope_probabilities)[0],
-      scalar_or_row_int(INTEGER(kernel_mode), kernel_length, s, "kernel_mode"),
-      REAL(quadrature_nodes), REAL(quadrature_log_weights),
-      REAL(quadrature_orders), Rf_length(quadrature_orders),
-      REAL(qmc), n_initial_points, n_max_points, n_scrambles,
-      REAL(relative_tolerance)[0], &mcse, &change,
-      LOGICAL(return_normalizer)[0] ? REAL(log_normalizer) + s : nullptr,
-      scalar_or_row_int(INTEGER(vector_rule), vector_length, s, "vector_rule"),
+    log_density_data[s] = cpp_selnorm_factor_step_lpdf(
+      yi_data, row_mean.data(), row_sd.data(), row_coefficient.data(), K, rank,
+      sei_data, row_omega.data(), B, z_lower_data, z_upper_data,
+      obs_bin_data, effect_sign, telescope,
+      scalar_or_row_int(kernel_mode_data, kernel_length, s, "kernel_mode"),
+      nodes_data, log_weights_data, orders_data, orders_length,
+      qmc_data, n_initial_points, n_max_points, n_scrambles,
+      tolerance, &mcse, &change,
+      log_normalizer_data != nullptr ? log_normalizer_data + s : nullptr,
+      scalar_or_row_int(vector_rule_data, vector_length, s, "vector_rule"),
       nullptr, &row_deterministic, nullptr, threads <= 1 ? robma_native::check_interrupt : nullptr
     );
-    REAL(relative_mcse)[s] = mcse;
-    REAL(relative_change)[s] = change;
-    LOGICAL(deterministic)[s] = row_deterministic;
+    relative_mcse_data[s] = mcse;
+    relative_change_data[s] = change;
+    deterministic_data[s] = row_deterministic;
   });
 
   SEXP output = PROTECT(Rf_allocVector(VECSXP, 4));
@@ -2396,7 +2465,8 @@ extern "C" SEXP RoBMA_zplot_context_projection_batch(
   // a region holds sixteen of them per thread to balance the dynamic schedule
   // while the main thread still checks for interrupts between regions.
   const RobmaRowSchedule schedule = robma_row_schedule(S, 2.0e4 * k);
-  const int chunk_rows = schedule.threads > 1 ? std::max(schedule.chunk_rows, 16 * schedule.threads) : 0;
+  const int chunk_rows = schedule.threads > 1 ? static_cast<int>(std::min<long long>(S,
+    std::max(16LL * schedule.threads, static_cast<long long>(schedule.chunk_rows)))) : 0;
   std::vector<ZplotProjectionOutcome> outcomes;
   zplot_context_projection_batch(setup, draws, schedule.threads, chunk_rows, &outcomes);
 

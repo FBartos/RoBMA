@@ -260,11 +260,10 @@ test_that("worker failures return to the main boundary without R API calls", {
                  "native probe worker failure")
     expect_identical(.native_unwind_probe("counts")[[1L]], 0L)
   }
-  if (isTRUE(.native_unwind_probe("openmp"))) {
-    expect_error(.native_unwind_probe("worker_api", threads = 2L),
-                 "outside the native main-thread boundary")
-    expect_identical(.native_unwind_probe("counts")[[1L]], 0L)
-  }
+  # Workers of either threading backend refuse R API calls.
+  expect_error(.native_unwind_probe("worker_api", threads = 2L),
+               "outside the native main-thread boundary")
+  expect_identical(.native_unwind_probe("counts")[[1L]], 0L)
   expect_identical(.native_unwind_probe("altrep", as.double(1:16), 2L),
                    as.double(2:17))
 })
