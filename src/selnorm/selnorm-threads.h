@@ -348,8 +348,25 @@ class ProbeHooks {
   void (*leave_)(int);
 };
 
-// One participant of a standard-thread region: claim rows until none remain
-// or a worker has failed.
+// A standard-thread worker's rows: claim rows until none remain or a worker
+// has failed. Only a recording region (the development probe) counts the
+// rows in 'visited' and marks the first one; the release loop only claims and
+// visits.
+template <bool Record, class Scratch, class Visit>
+void standard_rows(int worker, RegionState &state, Scratch &scratch, Visit &visit, int &visited)
+{
+  while (!state.failed.load(std::memory_order_relaxed)) {
+    const long long row = state.next.fetch_add(1, std::memory_order_relaxed);
+    if (row >= state.last) break;
+    if constexpr (Record) {
+      if (visited++ == 0) state.first_row(worker, worker == 0);
+    }
+    visit(worker, scratch, static_cast<int>(row));
+  }
+}
+
+// One participant of a standard-thread region. The recording flag is read
+// once per region.
 template <class MakeScratch, class Visit>
 void standard_worker(int worker, RegionState &state, const FloatControls *controls,
                      MakeScratch &make_scratch, Visit &visit) noexcept
@@ -358,20 +375,16 @@ void standard_worker(int worker, RegionState &state, const FloatControls *contro
   ProbeHooks hooks(worker, state.probe);
   std::optional<WorkerFloatScope> arithmetic;
   if (controls != nullptr) arithmetic.emplace(*controls);
-  const bool hold = worker == 0 && state.probe.record;
+  const bool record = state.probe.record;
   int visited = 0;
   try {
     auto scratch = make_scratch(worker);
-    while (!state.failed.load(std::memory_order_relaxed)) {
-      const long long row = state.next.fetch_add(1, std::memory_order_relaxed);
-      if (row >= state.last) break;
-      if (visited++ == 0) state.first_row(worker, hold);
-      visit(worker, scratch, static_cast<int>(row));
-    }
+    if (record) standard_rows<true>(worker, state, scratch, visit, visited);
+    else standard_rows<false>(worker, state, scratch, visit, visited);
   } catch (...) {
     state.fail(std::current_exception());
   }
-  state.count(worker, visited);
+  if (record) state.count(worker, visited);
 }
 
 // Joins every launched thread when the launching scope ends, including when a
@@ -457,10 +470,11 @@ int for_region_standard(const char *site, int first, int last, int max_threads,
 namespace detail {
 
 // An OpenMP worker's rows: the region's one worksharing loop, which every
-// member reaches exactly once, with its scratch or, when building that
-// failed, without (it then only steps over its share). Returns the rows the
-// worker did.
-template <class Scratch, class Visit>
+// member reaches exactly once (all take the same Record branch), with its
+// scratch or, when building that failed, without (it then only steps over its
+// share). Only a recording region (the development probe) counts the rows and
+// marks the first one; returns the rows counted.
+template <bool Record, class Scratch, class Visit>
 int openmp_rows(int worker, int first, int last, Scratch *scratch, RegionState &state,
                 bool hold, Visit &visit) noexcept
 {
@@ -468,7 +482,9 @@ int openmp_rows(int worker, int first, int last, Scratch *scratch, RegionState &
   #pragma omp for schedule(dynamic, 1)
   for (int row = first; row < last; ++row) {
     if (scratch == nullptr || state.failed.load(std::memory_order_relaxed)) continue;
-    if (visited++ == 0) state.first_row(worker, hold);
+    if constexpr (Record) {
+      if (visited++ == 0) state.first_row(worker, hold);
+    }
     try {
       visit(worker, *scratch, row);
     } catch (...) {
@@ -502,20 +518,24 @@ int for_region_openmp(const char *site, int first, int last, int max_threads,
     detail::ProbeHooks hooks(worker, state.probe);
     std::optional<WorkerFloatScope> arithmetic;
     if (worker != 0) arithmetic.emplace(controls);
-    const bool hold = worker == 0 && state.probe.record && omp_get_num_threads() > 1;
+    // The recording flag is read once per region.
+    const bool record = state.probe.record;
+    const bool hold = worker == 0 && record && omp_get_num_threads() > 1;
+    const auto rows = [&](Scratch *scratch) {
+      return record ? detail::openmp_rows<true>(worker, first, last, scratch, state, hold, visit) :
+        detail::openmp_rows<false>(worker, first, last, scratch, state, hold, visit);
+    };
     int visited = 0;
     bool built = false;
     try {
       auto scratch = make_scratch(worker);
       built = true;
-      visited = detail::openmp_rows<Scratch>(worker, first, last, &scratch, state, hold, visit);
+      visited = rows(&scratch);
     } catch (...) {
       state.fail(std::current_exception());
     }
-    if (!built) {
-      visited = detail::openmp_rows<Scratch>(worker, first, last, nullptr, state, hold, visit);
-    }
-    state.count(worker, visited);
+    if (!built) visited = rows(nullptr);
+    if (record) state.count(worker, visited);
   }
   const int ran = actual.load(std::memory_order_relaxed);
   if (state.probe.record) {
