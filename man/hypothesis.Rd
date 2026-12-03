@@ -105,9 +105,13 @@ level of a coefficient inside an interaction term (for example
 \code{"g[a]:x"}, the slope of level \code{a} in \code{g:x}, or the level cell
 \code{"g[b]:h[v]"}) is refused with an error of class
 \code{RoBMA_hypothesis_label} (parent class
-\code{BayesTools_hypothesis_statement}) that gives the selector of the
-coefficient by its term and level (\code{"g:x[a]"},
-\code{"g:h[g=b, h=v]"}). The random
+\code{BayesTools_hypothesis_statement}). It gives a selector of the
+coefficient that \code{hypothesis()} is verified to test as that
+coefficient: by its term and level (\code{"g:x[a]"},
+\code{"g:h[g=b, h=v]"}), or, for a term of several formulas, by its formula
+parameter (\code{"log_tau_id_g__xXx__x[a]"}); without such a selector (for
+example for a level with punctuation, such as \code{"a,b"}), it refers to
+\code{\link[=hypothesis_quantities]{hypothesis_quantities()}}. The random
 component supports point, interval, and directional hypotheses for
 semantic standard deviation, variance, correlation, and allocation
 quantities. Point-null

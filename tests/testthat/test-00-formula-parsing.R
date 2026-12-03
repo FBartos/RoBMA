@@ -780,3 +780,55 @@ test_that("formula_parsing = \"declared\" (the default) gives the priors and des
   }
   expect_identical(.data_formula_parsing(structure(list(), formula_parsing = "R")), "R")
 })
+
+
+test_that("a refused summary label suggests only a selector that hypothesis() tests as that coefficient", {
+
+  # prior-only replays (helper-review-replay.R), unstandardized
+  refusal <- function(object, statement) tryCatch(hypothesis(object, statement), RoBMA_hypothesis_label = identity)
+  dat <- .fp_data()
+  dat[["study"]] <- factor(rep(c("t1", "t2"), each = 6))
+
+  # 'g:x' of the location and of two scale components: the term selector
+  # 'g:x[a]' names the slope of all three formulas, the selector by the
+  # formula parameter names one
+  object <- .fp_build("brma.mv", mods = ~ g + g:x, random = list(study = ~ 1 | study, id = ~ 1 | id),
+                      scale = list(study = ~ g + g:x, id = ~ g + g:x), formula_parsing = "R", data = dat)[["value"]]
+  replay <- review_prior_replay(object, n = 100L)
+  label  <- refusal(replay, "(log_tau_id) g[a]:x > 0")
+  expect_identical(class(label), c("RoBMA_hypothesis_label", "BayesTools_hypothesis_statement", "error", "condition"))
+  expect_identical(label[["selectors"]], "log_tau_id_g__xXx__x[a]")
+  expect_identical(conditionMessage(label), paste0(
+    "Hypothesis names '(log_tau_id) g[a]:x', the summary label of one coefficient of the term 'g:x', ",
+    "which hypothesis() selects by the term and its level: use 'log_tau_id_g__xXx__x[a]'."
+  ))
+  expect_error(hypothesis(replay, "g:x[a] > 0"), class = "BayesTools_hypothesis_ambiguous")
+  # the suggestion tests that slope (symmetric priors: the prior odds are one)
+  slope <- unclass(as.matrix(.get_posterior_samples(replay[["fit"]])))[, "log_tau_id_g__xXx__x[1]"]
+  expect_equal(as.data.frame(hypothesis(replay, "log_tau_id_g__xXx__x[a] > 0"))[["BF10"]],
+               mean(slope > 0) / mean(slope <= 0), tolerance = 1e-10)
+  # without the formula prefix, the label names the slope of each formula
+  label <- refusal(replay, "g[a]:x > 0")
+  expect_setequal(label[["selectors"]], c("mu_g__xXx__x[a]", "log_tau_study_g__xXx__x[a]", "log_tau_id_g__xXx__x[a]"))
+  for (stem in c("mu", "log_tau_study", "log_tau_id")) {
+    expect_match(conditionMessage(label), paste0("'", stem, "_g__xXx__x[a]' for '(", stem, ") g[a]:x'"), fixed = TRUE)
+  }
+
+  # a level with punctuation: no selector of its cells resolves through
+  # hypothesis(), so none is suggested; a plain level keeps its selector
+  levels(dat[["g"]]) <- c("a,b", "c", "e")
+  object <- .fp_build("brma", mods = ~ g + g:h + g:h:x, formula_parsing = "R", data = dat)[["value"]]
+  replay <- review_prior_replay(object, n = 100L)
+  for (statement in c("g[a,b]:h[v] > 0", "g[a,b]:h[v]:x > 0")) {
+    label <- refusal(replay, statement)
+    term  <- if (grepl(":x", statement, fixed = TRUE)) "g:h:x" else "g:h"
+    expect_identical(label[["selectors"]], character(), info = statement)
+    expect_identical(conditionMessage(label), paste0(
+      "Hypothesis names '", sub(" > 0", "", statement, fixed = TRUE), "', the summary label of one ",
+      "coefficient of the term '", term, "', which hypothesis() selects by the term and its level; no ",
+      "selector of it could be verified to select it alone: hypothesis_quantities() lists the ",
+      "quantities that hypothesis() tests."
+    ), info = statement)
+  }
+  expect_identical(refusal(replay, "g[e]:h[v] > 0")[["selectors"]], "g:h[g=e, h=v]")
+})
