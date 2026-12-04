@@ -47,10 +47,7 @@
 # Returns the 'value', the standardized 'parts' (NULL when the requested scale
 # was computed) and 'whole': whether the whole output is on the standardized
 # scale although some formula parameters have their transformation. Other
-# conditions propagate unchanged; when the standardized computation stops for
-# the same cause too (BayesTools builds the original-scale map also for some
-# standardized outputs), the condition of the original-scale computation is
-# signalled.
+# conditions propagate unchanged.
 .with_original_scale_fallback <- function(object, compute, original = TRUE, per_formula = FALSE) {
 
   if (!isTRUE(original)) {
@@ -89,14 +86,7 @@
     }
   }
 
-  value <- tryCatch(
-    compute(object, FALSE),
-    BayesTools_formula_transform_unavailable = function(condition) {
-      stop(if (.is_original_scale_unavailable(condition)) first[["unavailable"]] else condition)
-    }
-  )
-
-  return(list(value = value, parts = parts, whole = length(kept) > 0L))
+  return(list(value = compute(object, FALSE), parts = parts, whole = length(kept) > 0L))
 }
 
 
@@ -109,7 +99,8 @@
 # the reasons depend on the design only). 'random' marks a part whose fixed
 # coefficients have their transformation but whose random-effect blocks do
 # not; BayesTools converts both with the one standardization of the formula
-# parameter and names no block. 'unavailable' is the condition of the output
+# parameter and names the blocks in the condition ('blocks', with their
+# 'terms'). 'unavailable' is the condition of the output
 # itself; when no formula parameter is found, it is the part ('random' NA:
 # not located).
 .original_scale_parts <- function(object, unavailable) {
@@ -247,8 +238,9 @@
 
 # The note of an output computed on the standardized scale because the
 # original-scale transformation of 'parts' is unavailable, with a few words on
-# each cause: the formula (by its argument) and, where BayesTools names them,
-# the terms. 'shown' says what the output reports instead.
+# each cause: the formula (by its argument) or the random-effect blocks and,
+# where BayesTools names them, the terms. 'shown' says what the output reports
+# instead.
 .original_scale_note <- function(object, parts,
                                  shown = "coefficients are reported for the standardized predictors") {
 
@@ -261,8 +253,10 @@
 
   condition <- part[["condition"]]
   terms     <- condition[["terms"]]
-  # BayesTools names terms of a fixed formula only
-  label     <- .original_scale_part_label(object, part, fixed = length(terms) > 0L)
+  # the terms are those of the fixed formula unless BayesTools names blocks
+  label     <- .original_scale_part_label(
+    object, part, fixed = length(terms) > 0L && length(condition[["blocks"]]) == 0L
+  )
   quoted    <- function(names) paste0("'", names, "'", collapse = ", ")
 
   switch(
@@ -282,15 +276,23 @@
 }
 
 # The formula argument of a part, for the note: 'mods' (or the 'yi' formula)
-# for "mu", 'random' for its random-effect blocks ('random' TRUE; "'mods' or
-# 'random'" when the cause is not located), 'scale' for "log_tau", and the
-# component formula of a named list of scale formulas.
+# for "mu", 'random' for its random-effect blocks (the blocks BayesTools names
+# in the condition, or 'random' TRUE; "'mods' or 'random'" when the cause is
+# not located), 'scale' for "log_tau", and the component formula of a named
+# list of scale formulas.
 .original_scale_part_label <- function(object, part, fixed = FALSE) {
 
   data      <- object[["data"]]
   parameter <- part[["parameter"]]
   if (identical(parameter, "mu")) {
     location <- if (.is_mods(object)) .formula_parsing_formula_label("mods", data, NULL)
+    blocks   <- part[["condition"]][["blocks"]]
+    if (length(blocks) > 0L && !fixed) {
+      return(paste0(
+        "the ", paste0("'", blocks, "'", collapse = ", "),
+        if (length(blocks) > 1L) " blocks" else " block", " of 'random'"
+      ))
+    }
     if (isTRUE(part[["random"]]) && !fixed) {
       return("'random'")
     }

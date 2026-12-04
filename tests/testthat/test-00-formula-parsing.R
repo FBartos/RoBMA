@@ -721,7 +721,7 @@ test_that("a model whose original-scale coefficients are unavailable is summariz
   expect_null(attr(summary(block)[["estimates_mods"]], "warnings"))
   heterogeneity <- summary_heterogeneity(block)
   expect_identical(attr(heterogeneity[["estimates"]], "warnings"), .fp_fallback_note(
-    "the original-scale coefficients of 'random' are not identified",
+    "the original-scale coefficients of the 'id' block of 'random' are not identified",
     "random-effect quantities are reported for the standardized predictors"
   ))
   expect_identical(attr(heterogeneity[["estimates"]], "original_scale_unavailable")[["reason"]],
@@ -881,9 +881,9 @@ test_that("the note of the original-scale fallback names the formula and the ter
 
   dat    <- .fp_scale_data()
   object <- function(...) .fp_build(..., standardize_continuous_predictors = TRUE, data = dat)[["value"]]
-  part   <- function(reason, parameter, terms = NULL, random = FALSE) {
+  part   <- function(reason, parameter, terms = NULL, random = FALSE, blocks = NULL) {
     list(parameter = parameter, random = random,
-         condition = list(reason = reason, parameter = parameter, terms = terms))
+         condition = list(reason = reason, parameter = parameter, terms = terms, blocks = blocks))
   }
   note   <- function(object, reason, parameter, terms = NULL, ...) {
     .original_scale_note(object, list(part(reason, parameter, terms)), ...)
@@ -911,7 +911,8 @@ test_that("the note of the original-scale fallback names the formula and the ter
   expect_identical(note(scale, "original_scale_not_identified", "log_tau", shown = "DFBETAS are shown"),
                    .fp_fallback_note("the original-scale coefficients of 'scale' are not identified", "DFBETAS are shown"))
   # every standardized part is named with its cause; the random-effect blocks
-  # of the location formula by 'random', and "'mods' or 'random'" when the
+  # of the location formula by the blocks BayesTools names (their terms are
+  # not those of 'mods') or by 'random', and "'mods' or 'random'" when the
   # cause is not located
   expect_identical(
     .original_scale_note(scale, list(part("original_scale_not_representable", "mu", "g:x"),
@@ -924,6 +925,15 @@ test_that("the note of the original-scale fallback names the formula and the ter
                    .fp_fallback_note("the original-scale coefficients of 'random' are not identified"))
   expect_identical(.original_scale_note(block, list(part("original_scale_not_identified", "mu", random = NA))),
                    .fp_fallback_note("the original-scale coefficients of 'mods' or 'random' are not identified"))
+  expect_identical(
+    .original_scale_note(block, list(part("original_scale_not_identified", "mu", terms = c("intercept", "g:x"),
+                                          random = TRUE, blocks = "id"))),
+    .fp_fallback_note("the original-scale coefficients of the 'id' block of 'random' are not identified")
+  )
+  expect_identical(
+    .original_scale_note(block, list(part("original_scale_not_identified", "mu", random = TRUE, blocks = c("a", "b")))),
+    .fp_fallback_note("the original-scale coefficients of the 'a', 'b' blocks of 'random' are not identified")
+  )
   expect_identical(.original_scale_part_labels(named, list(part("original_scale_not_identified", "mu"),
                                                            part("original_scale_not_identified", "log_tau_id"))),
                    "'mods' and the 'id' formula of 'scale'")
@@ -948,11 +958,6 @@ test_that("the note of the original-scale fallback names the formula and the ter
     parts = list(list(parameter = NA_character_, random = NA, condition = unavailable)),
     whole = FALSE
   ))
-  # when the standardized computation stops for the same cause, the condition
-  # of the original-scale computation is signalled
-  expect_identical(tryCatch(.with_original_scale_fallback(list(), function(object, transform_scaled) {
-    stop(if (transform_scaled) unavailable else condition("standardized", "original_scale_not_identified"))
-  }), error = conditionMessage), "unavailable")
   expect_identical(.with_original_scale_fallback(list(), function(object, transform_scaled) transform_scaled,
                                                  original = FALSE),
                    list(value = FALSE, parts = NULL, whole = FALSE))
@@ -989,9 +994,7 @@ test_that("fitted models whose original-scale coefficients are unavailable keep 
                 missing_gx("coefficients are reported for the standardized predictors"), fixed = TRUE)
   expect_false(any(grepl("Original-scale", capture.output(print(interpret(fit))), fixed = TRUE)))
 
-  # a hypothesis whose standardized analogue BayesTools evaluates falls back
-  # with the note; one on a coefficient of the formula keeps refusing (on
-  # either scale BayesTools builds the original-scale map of the formula)
+  # hypotheses fall back with the note, also on a coefficient of the formula
   tau <- hypothesis(fit, "tau > 0.1")
   expect_identical(attr(tau, "warnings"), missing_gx("the hypotheses are evaluated for the standardized predictors"))
   # the export lists the note as a row of its own (BayesTools' global warnings)
@@ -1000,11 +1003,15 @@ test_that("fitted models whose original-scale coefficients are unavailable keep 
                    as.data.frame(hypothesis(fit, "tau > 0.1", standardized_coefficients = TRUE)))
   expect_identical(frame[["warning"]][frame[["component"]] == "hypothesis/warnings"],
                    missing_gx("the hypotheses are evaluated for the standardized predictors"))
-  for (standardized in c(FALSE, TRUE)) {
-    expect_error(hypothesis(fit, "intercept > 0", standardized_coefficients = standardized),
-                 class = "BayesTools_formula_transform_unavailable")
-  }
-  expect_error(marginal_means(fit), class = "BayesTools_formula_transform_unavailable")
+  intercept <- hypothesis(fit, "intercept > 0", seed = 1)
+  expect_identical(attr(intercept, "warnings"),
+                   missing_gx("the hypotheses are evaluated for the standardized predictors"))
+  intercept_fitted <- hypothesis(fit, "intercept > 0", seed = 1, standardized_coefficients = TRUE)
+  expect_null(attr(intercept_fitted, "warnings"))
+  frame <- as.data.frame(intercept)
+  expect_identical(frame[frame[["component"]] == "hypothesis", ], as.data.frame(intercept_fitted))
+  # marginal means do not depend on the scale of the coefficients
+  expect_s3_class(marginal_means(fit), "marginal_means.brma")
 
   # plots: a warning of class RoBMA_original_scale_unavailable
   plot <- warned(plot(fit, "tau", plot_type = "ggplot"))
@@ -1066,7 +1073,9 @@ test_that("fitted models whose original-scale coefficients are unavailable keep 
     yi = dat[["yi"]], V = diag(dat[["sei"]]^2), data = dat, measure = "GEN", prior_unit_information_sd = 1,
     mods = ~ x, random = ~ diag(1 + g:h + g:x | id), formula_parsing = "R"
   ), settings))
-  random <- function(shown) .fp_fallback_note("the original-scale coefficients of 'random' are not identified", shown)
+  random <- function(shown) {
+    .fp_fallback_note("the original-scale coefficients of the 'id' block of 'random' are not identified", shown)
+  }
   expect_null(attr(block[["summary"]], "warnings"))
   heterogeneity <- summary_heterogeneity(block)
   heterogeneity_note <- random("random-effect quantities are reported for the standardized predictors")
@@ -1115,6 +1124,25 @@ test_that("fitted models whose original-scale coefficients are unavailable keep 
     expect_null(attr(mixed_heterogeneity[[component]][["estimates"]], "warnings"), info = component)
   }
   expect_length(warned(as_draws(mixed))[["warnings"]], 0L)
+
+  # a block whose SDs come from a scale formula: its correlation is on the
+  # original scale too (the SDs enter through their ratio only, which the
+  # allocation weights give)
+  scaled <- do.call(brma.mv, c(list(
+    yi = dat[["yi"]], V = diag(dat[["sei"]]^2), data = dat, measure = "GEN", prior_unit_information_sd = 1,
+    mods = ~ x, random = ~ us(1 + x | id), scale = list(id = ~ h)
+  ), settings))
+  draws <- .fp_fitted_draws(scaled)
+  si    <- sqrt(draws[, "mu__xRE_ALLOCx_id_components__weight[1]"])
+  sx    <- sqrt(draws[, "mu__xRE_ALLOCx_id_components__weight[2]"])
+  r     <- draws[, "mu__xREx__id_xRE_CORx_R[2,1]"]
+  correlation  <- (r * si * sx - shift * sx^2) / sqrt((si^2 - 2 * shift * r * si * sx + shift^2 * sx^2) * sx^2)
+  scaled_table <- summary(scaled)[["estimates_random"]]
+  row <- grep("(cor|rho)\\(intercept,x\\)", rownames(scaled_table))
+  expect_length(row, 1L)
+  expect_equal(scaled_table[row, "Mean"], mean(correlation), tolerance = 1e-8)
+  expect_gt(abs(mean(correlation) - mean(r)), 0.01)
+  expect_null(attr(scaled_table, "warnings"))
 
   # R's coding: the constructor returns the fit (R's design of `~ g:h + g:x`
   # is over-parameterized, so its original-scale coefficients are not unique)
