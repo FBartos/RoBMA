@@ -34,6 +34,7 @@
 - plotted prior densities of random-effect SDs and variances in variance allocations nested more than two levels deep
 - Default convergence checks and automatic fitting leave out the latent slab draw of a spike-and-slab prior whose inclusion can be off (refit saved models)
 - Models whose original-scale summary is unavailable for a formula (such as `mods = ~ g:x` with a standardized `x`) are fitted and summarize that formula on the standardized scale with a note, instead of stopping after the fit
+- Random-effect correlations of `brma.mv()` blocks with a `scale` formula are reported on the original predictor scale (refit saved models)
 
 ## version 5.0.0
 ### Breaking changes
