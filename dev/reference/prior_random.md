@@ -33,7 +33,7 @@ prior_random(
   monitor = random_monitor(),
   new_levels = random_new_levels(),
   allocation = NULL,
-  parameterization = "noncentered"
+  parameterization = NULL
 )
 
 random_block(

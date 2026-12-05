@@ -178,10 +178,7 @@ mu_posterior_bf
 #>        mu < 0 mu = 0  121.454     10.777
 #>        mu < 0 mu > 0 1874.000     35.366
 #> qCMDE relative MCSE is 10.8% (requested precision target 5%). Higher precision can be obtained by increasing 'samples' in the 'density_control' argument.
-#> qCMDE relative MCSE is 10.8% (requested precision target 5%). Higher precision can be obtained by increasing 'samples' in the 'density_control' argument.
 #> qCMDE finite-population row-sampling relative error is 10.7% (requested precision target 5%). Higher precision can be obtained by increasing 'samples' in the 'density_control' argument.
-#> qCMDE finite-population row-sampling relative error is 10.7% (requested precision target 5%). Higher precision can be obtained by increasing 'samples' in the 'density_control' argument.
-#> qCMDE effective sample size is 72.9 (warning threshold 100).
 #> qCMDE effective sample size is 72.9 (warning threshold 100).
 ```
 
