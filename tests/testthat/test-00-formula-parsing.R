@@ -1230,6 +1230,17 @@ test_that("formula_parsing = \"declared\" (the default) gives the priors and des
   # built from RoBMA 74931b0cb, which has no formula_parsing argument
   # (helper-formula-parsing-declared.R)
   reference <- readRDS(testthat::test_path("fixtures", "formula-parsing-declared-reference.rds"))
+  # the reference was built when prior_random() stored "noncentered" for a
+  # parameterization the call does not declare; BayesTools stores NULL since
+  # 0.5.0.9032 (the block is sampled noncentered as before)
+  reference <- lapply(reference, function(case) {
+    random <- case[["priors"]][["random"]]
+    if (!is.null(random)) {
+      expect_identical(random[["parameterization"]], "noncentered")
+      case[["priors"]][["random"]]["parameterization"] <- list(NULL)
+    }
+    case
+  })
   expect_identical(names(reference), names(.fp_declared_reference_calls()))
   expect_equal(.fp_declared_reference(), reference)
   expect_equal(.fp_declared_reference(formula_parsing = "declared"), reference)
