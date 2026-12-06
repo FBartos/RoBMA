@@ -231,19 +231,11 @@ test_that("qCMDE/IWMDE stops for the correlation name the requested operation", 
       "random-component coordinate. Use density_method = 'KDE'."
     )
   )
-  # Point hypotheses on it are refused for every method by its plan: the
-  # correlation is atom-free (see the next test), but the original-scale
-  # correlation of a scaled block mixes the LKJ correlation with the block's
-  # SDs and has no prior density, so the Savage-Dickey ratio is undefined.
-  for (method in c("KDE", "qCMDE", "IWMDE")) {
-    expect_error(
-      suppressWarnings(hypothesis(
-        fit, "rho(intercept,x) = 0", density_method = method, seed = 1
-      )),
-      class = "BayesTools_hypothesis_target",
-      info  = method
-    )
-  }
+  # Point hypotheses on it are refused for every method by its plan (the
+  # next test checks the class and the message for the ungated and the gated
+  # block): the original-scale correlation of a scaled block mixes the LKJ
+  # correlation with the block's SDs and has no prior density, so the
+  # Savage-Dickey ratio is undefined.
   expect_error(
     plot(fit, parameter = "rho(intercept,x)", density_method = "qCMDE"),
     paste0(

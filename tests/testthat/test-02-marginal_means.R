@@ -990,6 +990,23 @@ fit_names <- unique(c(
 ))
 fits <- lazy_fits(fit_names, validate = FALSE)
 
+# marginal_means(fit, n_samples = smoke_samples) of a cached fit, computed once
+# per file: the tests that use it only read the result, and none requests it
+# under a mock.
+.marginal_means_smoke_cache <- new.env(parent = emptyenv())
+
+.marginal_means_smoke <- function(name) {
+
+  if (is.null(.marginal_means_smoke_cache[[name]])) {
+    .marginal_means_smoke_cache[[name]] <- marginal_means(
+      fits[[name]],
+      n_samples = smoke_samples
+    )
+  }
+
+  return(.marginal_means_smoke_cache[[name]])
+}
+
 
 marginal_means_expected_stats <- function(emm, type = "averaged",
                                           effect_transform = emm[["effect_transform"]],
@@ -1068,10 +1085,7 @@ test_that("GLMM IWMDE marginal means are rejected before estimation", {
 
 test_that("marginal_means stores BayesTools marginal inference", {
 
-  mm <- marginal_means(
-    fits[["bcg_meta-regression2"]],
-    n_samples = smoke_samples
-  )
+  mm <- .marginal_means_smoke("bcg_meta-regression2")
 
   expect_identical(class(mm), c("marginal_means.brma", "marginal_means"))
   expect_named(mm, c(
@@ -1090,6 +1104,9 @@ test_that("marginal_means stores BayesTools marginal inference", {
   expect_false(mm[["normal_approximation"]])
   expect_equal(mm[["density_method"]], "KDE")
   expect_identical(mm[["source_object"]], fits[["bcg_meta-regression2"]])
+  # the print contracts are in "marginal_means print contracts preserve the
+  # original objects"; here the printed summary of a stored object carries its title
+  expect_true(any(grepl("Marginal Means", capture.output(print(summary(mm))), fixed = TRUE)))
 })
 
 
@@ -1286,35 +1303,6 @@ test_that("marginal_means attaches qCMDE densities and refreshes BFs", {
   expect_equal(hypothesis_bf[["method"]], "Savage-Dickey (qCMDE)")
   expect_equal(level_bf[["method"]], "prior-posterior odds")
   expect_true(is.finite(attr(level_bf, "raw_BF")))
-})
-
-
-test_that("marginal_means print methods preserve objects and reject unused dots", {
-
-  mm <- marginal_means(
-    fits[["bcg_meta-regression2"]],
-    n_samples = smoke_samples
-  )
-  summary_mm <- summary(mm)
-
-  summary_print <- NULL
-  summary_output <- capture.output(
-    summary_print <- withVisible(print(summary_mm))
-  )
-  expect_identical(summary_print[["value"]], summary_mm)
-  expect_false(summary_print[["visible"]])
-  expect_true(any(grepl("Marginal Means", summary_output, fixed = TRUE)))
-
-  object_print <- NULL
-  capture.output(object_print <- withVisible(print(mm)))
-  expect_identical(object_print[["value"]], mm)
-  expect_false(object_print[["visible"]])
-
-  expect_warning(summary(mm, obsolete = TRUE), "Unused argument.*'obsolete'")
-  expect_warning(
-    invisible(capture.output(print(summary_mm, obsolete = TRUE))),
-    "Unused argument.*'obsolete'"
-  )
 })
 
 
@@ -1702,10 +1690,7 @@ test_that("same-sample diagnostics warn without suppressing finite ordinates", {
 
 test_that("marginal_means hides BFs for non-RoBMA fits by default", {
 
-  emm_brma <- marginal_means(
-    fits[["bcg_meta-regression2"]],
-    n_samples = smoke_samples
-  )
+  emm_brma <- .marginal_means_smoke("bcg_meta-regression2")
   emm_brma_bf <- marginal_means(
     fits[["bcg_meta-regression2"]],
     n_samples = smoke_samples,
@@ -1726,10 +1711,7 @@ test_that("marginal_means hides BFs for non-RoBMA fits by default", {
 
 test_that("marginal_means plot errors show formula terms", {
 
-  emm <- marginal_means(
-    fits[["bcg_meta-regression2"]],
-    n_samples = smoke_samples
-  )
+  emm <- .marginal_means_smoke("bcg_meta-regression2")
 
   expect_error(
     plot(emm),
@@ -1744,10 +1726,7 @@ test_that("marginal_means plot errors show formula terms", {
 
 test_that("marginal_means plot labels effect axis and term legend", {
 
-  emm <- marginal_means(
-    fits[["bcg_meta-regression2"]],
-    n_samples = smoke_samples
-  )
+  emm <- .marginal_means_smoke("bcg_meta-regression2")
   plot <- plot(emm, parameter = "alloc", plot_type = "ggplot")
   colour_scale   <- plot[["scales"]][["get_scales"]]("colour")
   linetype_scale <- plot[["scales"]][["get_scales"]]("linetype")
@@ -1989,10 +1968,7 @@ test_that("marginal_means requires moderators", {
 
 test_that("marginal_means conditional type is RoBMA-only", {
 
-  emm <- marginal_means(
-    fits[["bcg_meta-regression2"]],
-    n_samples = smoke_samples
-  )
+  emm <- .marginal_means_smoke("bcg_meta-regression2")
 
   expect_error(
     marginal_means(

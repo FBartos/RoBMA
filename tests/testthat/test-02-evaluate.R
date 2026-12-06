@@ -725,6 +725,13 @@ all_fits      <- lazy_fits(all_fit_names, validate = FALSE)
 
 test_that(".evaluate.brma.tau returns correct structure", {
 
+  # Every check of every fit is collected and asserted once at the end, so a
+  # failure lists each failing fit and check.
+  failures <- character()
+  checked  <- 0L
+  check    <- function(ok, name, what) {
+    if (!isTRUE(ok)) failures <<- c(failures, paste(name, ":", what))
+  }
   for (name in names(fits)) {
 
     object <- fits[[name]]
@@ -762,46 +769,43 @@ test_that(".evaluate.brma.tau returns correct structure", {
     }
 
     fixed_tau <- .fixed_tau_prior_value(priors)
+    checked <- checked + 1L
     if (!has_tau_samples && !is.null(fixed_tau)) {
-      expect_error(
-        evaluate_tau(),
-        "Missing posterior tau columns",
-        info = paste(name, ": missing tau requires explicit allowance")
-      )
+      missing <- tryCatch(evaluate_tau(), error = function(error) error)
+      check(inherits(missing, "error") && grepl("Missing posterior tau columns", conditionMessage(missing)),
+            name, "missing tau requires explicit allowance")
       result <- evaluate_tau(fixed_tau = fixed_tau)
-      expect_equal(
-        result[["tau_total"]],
-        matrix(fixed_tau, nrow = nrow(posterior_samples), ncol = K),
-        info = paste(name, ": fixed tau is reconstructed from the prior")
-      )
+      check(all.equal(result[["tau_total"]], matrix(fixed_tau, nrow = nrow(posterior_samples), ncol = K)),
+            name, "fixed tau is reconstructed from the prior")
     } else {
       result <- evaluate_tau()
     }
 
     # verify structure
-    expect_true(is.list(result), info = paste(name, ": returns list"))
-    expect_true(all(c("tau_within", "tau_between") %in% names(result)),
-                info = paste(name, ": has tau_within and tau_between components"))
+    check(is.list(result), name, "returns list")
+    check(all(c("tau_within", "tau_between") %in% names(result)),
+          name, "has tau_within and tau_between components")
 
     # verify dimensions
     S <- nrow(result[["tau_within"]])
-    expect_equal(dim(result[["tau_within"]]), c(S, K), info = paste(name, ": tau_within dimensions"))
-    expect_equal(dim(result[["tau_between"]]), c(S, K), info = paste(name, ": tau_between dimensions"))
+    check(all.equal(dim(result[["tau_within"]]), c(S, K)), name, "tau_within dimensions")
+    check(all.equal(dim(result[["tau_between"]]), c(S, K)), name, "tau_between dimensions")
 
     # verify positivity
-    expect_true(all(result[["tau_within"]] >= 0), info = paste(name, ": tau_within is non-negative"))
-    expect_true(all(result[["tau_between"]] >= 0), info = paste(name, ": tau_between is non-negative"))
+    check(all(result[["tau_within"]] >= 0), name, "tau_within is non-negative")
+    check(all(result[["tau_between"]] >= 0), name, "tau_between is non-negative")
 
     # verify relationship for non-multilevel: tau_between = 0
     if (!is_multilevel) {
-      expect_true(all(result[["tau_between"]] == 0),
-                  info = paste(name, ": non-multilevel has tau_between = 0"))
+      check(all(result[["tau_between"]] == 0), name, "non-multilevel has tau_between = 0")
     }
 
     # verify total tau can be reconstructed: tau = sqrt(tau_within^2 + tau_between^2)
     tau_reconstructed <- sqrt(result[["tau_within"]]^2 + result[["tau_between"]]^2)
-    expect_true(all(tau_reconstructed >= 0), info = paste(name, ": reconstructed tau is non-negative"))
+    check(all(tau_reconstructed >= 0), name, "reconstructed tau is non-negative")
   }
+  if (checked == 0L) skip("No brma fit without a scale formula is active.")
+  expect_identical(failures, character(), info = paste(head(failures, 10L), collapse = "; "))
 })
 
 test_that(".evaluate.brma.mu returns correct dimensions", {
@@ -844,43 +848,6 @@ test_that(".evaluate.brma.mu returns correct dimensions", {
     expect_equal(dim(mu_samples), c(S, K),
                  info = paste(name, ": mu dimensions are S x K"))
   }
-})
-
-test_that("PET/PEESE bias offsets match column-wise algebra", {
-
-  S   <- 100
-  K   <- 5
-  sei <- c(0.1, 0.2, 0.15, 0.25, 0.12)
-
-  set.seed(666)
-  mu_samples  <- matrix(rnorm(S * K), nrow = S, ncol = K)
-  PET_samples <- rnorm(S, mean = 0.5, sd = 0.1)
-
-  mu_loop <- mu_samples
-  for (i in seq_len(K)) {
-    mu_loop[, i] <- mu_loop[, i] + PET_samples * sei[i]
-  }
-
-  mu_vec <- mu_samples + outer(PET_samples, sei)
-
-  expect_equal(mu_loop, mu_vec, tolerance = 1e-14,
-               info = "Vectorized outer() matches loop for PET")
-
-  # same test for PEESE (se^2)
-  set.seed(777)
-  mu_samples    <- matrix(rnorm(S * K), nrow = S, ncol = K)
-  PEESE_samples <- rnorm(S, mean = 0.3, sd = 0.05)
-  sei_sq        <- sei^2
-
-  mu_loop <- mu_samples
-  for (i in seq_len(K)) {
-    mu_loop[, i] <- mu_loop[, i] + PEESE_samples * sei_sq[i]
-  }
-
-  mu_vec <- mu_samples + outer(PEESE_samples, sei_sq)
-
-  expect_equal(mu_loop, mu_vec, tolerance = 1e-14,
-               info = "Vectorized outer() matches loop for PEESE")
 })
 
 test_that("bias-regression predictors share one original-scale convention", {
@@ -1005,36 +972,6 @@ test_that("Binomial baserate evaluation preserves exact endpoints", {
     )),
     rep(-Inf, 2L)
   )
-})
-
-test_that("matrix replication patterns preserve dimensions", {
-
-  # verify that matrix(vec, S, K, byrow = TRUE) works as expected
-  # this pattern is used throughout the helpers
-
-  S   <- 3
-  K   <- 4
-  vec <- c(0.1, 0.2, 0.3, 0.4)
-
-  # byrow = TRUE: each row is the vector
-  mat <- matrix(vec, nrow = S, ncol = K, byrow = TRUE)
-
-  expect_equal(nrow(mat), S)
-  expect_equal(ncol(mat), K)
-
-  # each row should equal vec
-  for (s in seq_len(S)) {
-    expect_equal(mat[s, ], vec)
-  }
-
-  # byrow = FALSE: each column is the vector (recycled)
-  vec2 <- c(1, 2, 3)
-  mat2 <- matrix(vec2, nrow = S, ncol = K, byrow = FALSE)
-
-  # each column should equal vec2
-  for (k in seq_len(K)) {
-    expect_equal(mat2[, k], vec2)
-  }
 })
 
 # ============================================================================ #

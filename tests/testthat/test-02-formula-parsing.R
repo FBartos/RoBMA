@@ -47,7 +47,8 @@ test_that("the two-intercept model ~ 0 + h reproduces the subgroup estimates of 
   means <- as.data.frame(marginal_means(two))
   expect_equal(means[["Mean"]][match(levels, means[["parameter"]])], unname(colMeans(posterior)))
 
-  hypothesis <- as.data.frame(hypothesis(two, "h[u] = h[v]"))
+  # a finite Bayes factor of the contrast: the density method is not under test
+  hypothesis <- as.data.frame(hypothesis(two, "h[u] = h[v]", density_method = "KDE"))
   expect_true(is.finite(hypothesis[["BF10"]]) && hypothesis[["BF10"]] > 0)
 
   printed <- utils::capture.output(print_prior(two))
@@ -161,7 +162,8 @@ test_that("predictions with and without newdata use the fitted R-coded design", 
       info = name
     )
     expect_s3_class(summary(fit), "summary.brma")
-    expect_true(nrow(as.data.frame(marginal_means(fit))) > 0L, info = name)
+    # the table has rows; its inclusion Bayes factors are not asserted
+    expect_true(nrow(as.data.frame(marginal_means(fit, bf = FALSE))) > 0L, info = name)
   }
 
   bma    <- load_fit("formula_parsing_BMA")

@@ -14,6 +14,17 @@ context("formula_parsing = \"R\": R's coding of every formula of a call")
   BMA.mv    = "mv",   RoBMA.mv  = "mv"
 )
 .fp_model_averaging <- c("BMA", "RoBMA", "BMA.glmm", "BMA.mv", "RoBMA.mv")
+# The matrices of constructors and formulas run every formula on the
+# representative constructors, the corners of {no model averaging, model
+# averaging} x {univariate, multivariate}, and one formula, '~ g + g:x', on each
+# other constructor. The formulas are compiled by code shared by all
+# constructors (R/input-data.R, R/input-priors-formula.R), which branches on the
+# model-averaged priors and on the multivariate random-effect component, the two
+# dimensions that the representatives span. A constructor differs from them by
+# the components it adds and by the arguments it forwards, which its one cell
+# checks.
+.fp_representatives <- c("brma", "RoBMA", "brma.mv", "RoBMA.mv")
+.fp_one_formula     <- list(~ g + g:x)
 
 .fp_data <- function() {
 
@@ -155,11 +166,13 @@ context("formula_parsing = \"R\": R's coding of every formula of a call")
 
 test_that("every constructor gives the model matrix of the fixed formula, priors of its dimensions and no note", {
 
+  formulas <- c(list(~ 0 + h, ~ 0 + g, ~ g / x), .fp_cases)
   for (constructor in names(.fp_families)) {
     mv    <- .fp_families[[constructor]] == "mv"
     extra <- if (mv) list(random = ~ 1 | id)
 
-    for (formula in c(list(~ 0 + h, ~ 0 + g, ~ g / x), .fp_cases)) {
+    # all seven formulas on the representatives (.fp_representatives), '~ g + g:x' on the others
+    for (formula in if (constructor %in% .fp_representatives) formulas else .fp_one_formula) {
       info   <- paste(constructor, deparse(formula))
       result <- do.call(.fp_build, c(list(
         constructor, mods = formula, formula_parsing = "R",
@@ -199,10 +212,11 @@ test_that("the model-averaging defaults refuse level-coded terms, and explicit t
   )
   refused <- c("~g + g:h" = "g:h", "~0 + g * x" = "g", "~g + g:x" = "g:x", "~0 + g + h" = "g")
 
+  # all four cases on the representative model-averaging constructors, '~ g + g:x' on the others
   for (constructor in .fp_model_averaging) {
     mv    <- .fp_families[[constructor]] == "mv"
     extra <- if (mv) list(random = ~ 1 | id)
-    for (formula in .fp_cases) {
+    for (formula in if (constructor %in% .fp_representatives) .fp_cases else .fp_one_formula) {
       key  <- deparse(formula)
       info <- paste(constructor, key)
 
@@ -234,6 +248,10 @@ test_that("the model-averaging defaults refuse level-coded terms, and explicit t
 
 test_that("every constructor gives the model matrix of scale formulas and of random-coefficient blocks", {
 
+  # the scale formula on every constructor, all three random-coefficient blocks
+  # on the representatives (.fp_representatives), the first block on the other
+  # multivariate constructors
+  blocks <- list(~ us(1 + g:x | id), ~ us(0 + g | id), ~ diag(1 + g + g:x | id))
   for (constructor in names(.fp_families)) {
     info <- constructor
     mv   <- .fp_families[[constructor]] == "mv"
@@ -264,7 +282,7 @@ test_that("every constructor gives the model matrix of scale formulas and of ran
     if (!mv) {
       next
     }
-    for (block in list(~ us(1 + g:x | id), ~ us(0 + g | id), ~ diag(1 + g + g:x | id))) {
+    for (block in if (constructor %in% .fp_representatives) blocks else blocks[1L]) {
       block_info <- paste(constructor, deparse(block))
       result <- .fp_build(constructor, mods = ~ x, random = block, formula_parsing = "R")
       expect_length(result[["notes"]], 0L)
@@ -505,10 +523,12 @@ test_that("standardized predictors do not refuse formulas whose original-scale c
   dat   <- .fp_scale_data()
   build <- function(...) .fp_build(..., data = dat)[["value"]]
 
-  # every constructor
+  # every constructor: both formulas on the representatives (.fp_representatives),
+  # '~ 0 + g * x' on the others
   for (constructor in names(.fp_families)) {
     extra <- if (.fp_families[[constructor]] == "mv") list(random = ~ 1 | id)
-    for (formula in list(~ 0 + g + x, ~ 0 + g * x)) {
+    formulas <- if (constructor %in% .fp_representatives) list(~ 0 + g + x, ~ 0 + g * x) else list(~ 0 + g * x)
+    for (formula in formulas) {
       object <- do.call(build, c(list(constructor, mods = formula, formula_parsing = "R",
         set_contrast_factor_predictors = "treatment", standardize_continuous_predictors = TRUE), extra))
       expect_s3_class(object, "brma")
@@ -648,6 +668,13 @@ test_that("R-coded formulas whose coefficients BayesTools returns keep their ori
 .fp_fitted_draws <- function(object) {
   BayesTools::transform_scale_samples(object[["fit"]], formula_scale = list())
 }
+# a prior-only object of .fp_scale_data() with standardized predictors, replayed
+# with draws of its priors (helper-review-replay.R) and finalized as a fit
+.fp_scale_replay <- function(..., parsing = "declared") {
+  object <- .fp_build(..., formula_parsing = parsing, standardize_continuous_predictors = TRUE,
+                      data = .fp_scale_data())[["value"]]
+  .fp_finalize(suppressMessages(review_prior_replay(object, n = 50L)))
+}
 
 
 test_that("a model whose original-scale coefficients are unavailable is summarized on the standardized scale with a note", {
@@ -660,10 +687,7 @@ test_that("a model whose original-scale coefficients are unavailable is summariz
   )
   # prior-only objects replayed with draws of their priors (helper-review-replay.R)
   # and finalized as a fit
-  replay <- function(..., parsing = "declared") {
-    object <- .fp_build(..., formula_parsing = parsing, standardize_continuous_predictors = TRUE, data = dat)[["value"]]
-    .fp_finalize(suppressMessages(review_prior_replay(object, n = 50L)))
-  }
+  replay <- .fp_scale_replay
   falls_back <- function(object, note, reason, sections = "estimates_mods", info) {
     stored <- summary(object)
     fitted <- summary(object, standardized_coefficients = TRUE)
@@ -708,8 +732,14 @@ test_that("a model whose original-scale coefficients are unavailable is summariz
   falls_back(replay("brma", mods = ~ g:x, parsing = "R"), missing_gx, "original_scale_not_representable",
              info = "R ~ g:x")
   not_identified <- .fp_fallback_note("the original-scale coefficients of 'mods' are not identified")
-  falls_back(expect_warning(replay("brma", mods = ~ g:h + g:x, parsing = "R"), "overspecified by R's coding", fixed = TRUE),
-             not_identified, "original_scale_not_identified", info = "R ~ g:h + g:x")
+  identified <- expect_warning(replay("brma", mods = ~ g:h + g:x, parsing = "R"), "overspecified by R's coding", fixed = TRUE)
+  falls_back(identified, not_identified, "original_scale_not_identified", info = "R ~ g:h + g:x")
+  # the stored summary carries the reason, and printed as a fit the object
+  # shows the note
+  expect_identical(attr(identified[["summary"]], "original_scale_unavailable")[["reason"]],
+                   "original_scale_not_identified")
+  class(identified) <- setdiff(class(identified), "only_priors.brma")
+  expect_output(print(identified), "the original-scale coefficients of 'mods' are not identified", fixed = TRUE)
   # BayesTools 0.5.0.9020 solves the centering shifts of a formula without an
   # intercept in its own columns, so `~ 0 + g * x` has its original-scale summary
   expect_null(attr(summary(replay("brma", mods = ~ 0 + g * x, parsing = "R"))[["estimates_mods"]], "warnings"))
@@ -859,10 +889,11 @@ test_that("each formula keeps its original scale when another formula's transfor
 
 test_that("hypothesis_quantities() matches the scale argument by position, partially and exactly", {
 
-  dat    <- .fp_scale_data()
-  object <- .fp_build("brma.mv", mods = ~ x, random = ~ diag(1 + x | id), standardize_continuous_predictors = TRUE,
-                      data = dat)[["value"]]
-  object <- .fp_finalize(suppressMessages(review_prior_replay(object, n = 50L)))
+  # a univariate object with standardized location and scale slopes, whose
+  # original-scale quantities differ from the fitted ones; the method is that of
+  # every 'brma' object, so a multivariate object (with many more quantities to
+  # list) adds nothing to the matching of the argument
+  object <- .fp_scale_replay("brma", mods = ~ x, scale = ~ x)
   # the method of the previous versions passed its arguments on to BayesTools'
   # default method (NextMethod())
   previous <- utils::getS3method("hypothesis_quantities", "default", envir = asNamespace("BayesTools"))
@@ -1068,11 +1099,11 @@ test_that("fitted models whose original-scale coefficients are unavailable keep 
   expect_identical(sum(grepl("Original-scale summary unavailable", printed, fixed = TRUE)), 1L)
 
   # a random-effect block that BayesTools cannot map: heterogeneity summary,
-  # draws, quantities and hypotheses fall back
-  block <- do.call(brma.mv, c(list(
-    yi = dat[["yi"]], V = diag(dat[["sei"]]^2), data = dat, measure = "GEN", prior_unit_information_sd = 1,
-    mods = ~ x, random = ~ diag(1 + g:h + g:x | id), formula_parsing = "R"
-  ), settings))
+  # draws, quantities and hypotheses fall back. The expectations are notes and
+  # structure only, so a prior replay finalized as a fit (.fp_scale_replay)
+  # stands in for the fitted model.
+  block <- .fp_scale_replay("brma.mv", mods = ~ x, random = ~ diag(1 + g:h + g:x | id), parsing = "R")
+  class(block) <- setdiff(class(block), "only_priors.brma")
   random <- function(shown) {
     .fp_fallback_note("the original-scale coefficients of the 'id' block of 'random' are not identified", shown)
   }
@@ -1143,16 +1174,6 @@ test_that("fitted models whose original-scale coefficients are unavailable keep 
   expect_equal(scaled_table[row, "Mean"], mean(correlation), tolerance = 1e-8)
   expect_gt(abs(mean(correlation) - mean(r)), 0.01)
   expect_null(attr(scaled_table, "warnings"))
-
-  # R's coding: the constructor returns the fit (R's design of `~ g:h + g:x`
-  # is over-parameterized, so its original-scale coefficients are not unique)
-  identified <- suppressWarnings(do.call(brma, c(list(
-    yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN", prior_unit_information_sd = 1,
-    mods = ~ g:h + g:x, formula_parsing = "R"
-  ), settings)))
-  expect_identical(attr(identified[["summary"]], "original_scale_unavailable")[["reason"]],
-                   "original_scale_not_identified")
-  expect_output(print(identified), "the original-scale coefficients of 'mods' are not identified", fixed = TRUE)
 })
 
 
@@ -1168,18 +1189,34 @@ test_that("the coding depends on the order of the factors of a formula without a
 
 test_that("coding attributes are refused, also the declared attribute with formula_parsing = \"R\"", {
 
-  coded <- function(formula, coding) {
+  coded <- function(formula, coding = "R") {
     attr(formula, "coding") <- coding
     formula
   }
   refusal <- function(constructor, ...) {
     tryCatch(.fp_build(constructor, ...), RoBMA_formula_coding = identity)
   }
+  expect_refusal <- function(condition, argument, info) {
+    expect_identical(
+      class(condition), c("RoBMA_formula_coding", "RoBMA_data_error", "error", "condition"),
+      info = info
+    )
+    expect_identical(condition[["argument"]], argument, info = info)
+  }
   contradiction <- function(argument) {
     paste0(
       "The '", argument, "' formula has the attribute \"coding\" = \"declared\". ",
       "It contradicts formula_parsing = \"R\", which sets R's coding of all ",
       "formulas of the call: remove the attribute, or use formula_parsing = \"declared\"."
+    )
+  }
+  other_coding <- function(argument, value) {
+    paste0(
+      "The '", argument, "' formula has the attribute \"coding\" = ", value,
+      ". RoBMA sets the coding of every formula of a call with the argument ",
+      "'formula_parsing': remove the attribute and use formula_parsing = \"R\" ",
+      "for R's coding (the design of stats::model.matrix()) of all formulas of ",
+      "the call."
     )
   }
 
@@ -1198,6 +1235,28 @@ test_that("coding attributes are refused, also the declared attribute with formu
       random <- refusal(constructor, mods = ~ x, random = list(id = coded(~ 1 | id, "declared")), formula_parsing = "R")
       expect_identical(conditionMessage(random), contradiction("random$id"), info = info)
     }
+
+    # an attribute other than "declared" is refused under the default
+    # formula_parsing, in every formula argument, with the remedy
+    other <- if (mv) {
+      extra
+    } else if (constructor %in% c("BMA", "RoBMA", "BMA.glmm")) {
+      list(prior_heterogeneity_null = NULL)
+    }
+    mods <- do.call(refusal, c(list(constructor, mods = coded(~ g + g:x)), other))
+    expect_refusal(mods, "mods", info)
+    expect_identical(conditionMessage(mods), other_coding("mods", "\"R\""), info = info)
+    if (mv) {
+      scale <- refusal(constructor, mods = ~ x, random = ~ 1 | id, scale = list(id = coded(~ g + g:x)))
+      expect_refusal(scale, "scale$id", info)
+      expect_identical(conditionMessage(scale), other_coding("scale$id", "\"R\""), info = info)
+      expect_refusal(refusal(constructor, mods = ~ x, random = coded(~ us(1 + g:x | id))), "random", info)
+      random <- refusal(constructor, mods = ~ x, random = list(id = coded(~ us(1 + g:x | id))))
+      expect_refusal(random, "random$id", info)
+      expect_identical(conditionMessage(random), other_coding("random$id", "\"R\""), info = info)
+    } else {
+      expect_refusal(do.call(refusal, c(list(constructor, mods = ~ x, scale = coded(~ g + g:x)), other)), "scale", info)
+    }
   }
   scale <- refusal("brma", mods = ~ x, scale = coded(~ g, "declared"), formula_parsing = "R")
   expect_identical(conditionMessage(scale), contradiction("scale"))
@@ -1207,6 +1266,24 @@ test_that("coding attributes are refused, also the declared attribute with formu
     prior_unit_information_sd = 1, formula_parsing = "R", only_priors = TRUE
   ), RoBMA_formula_coding = identity)
   expect_identical(conditionMessage(yi), contradiction("yi"))
+
+  # the other forms of the formula arguments, with an attribute other than
+  # "declared" under the default formula_parsing
+  yi <- tryCatch(brma(
+    yi = coded(yi ~ g + g:x), sei = sei, data = dat, measure = "GEN",
+    prior_unit_information_sd = 1, only_priors = TRUE
+  ), RoBMA_formula_coding = identity)
+  expect_refusal(yi, "yi", "yi formula")
+  expect_refusal(refusal("brma.mv", mods = ~ x, random = list(coded(~ us(1 + g:x | id)))), "random[[1]]", "unnamed list")
+  expect_refusal(refusal(
+    "brma.mv", mods = ~ x, random = structure(list(id = ~ us(1 + g:x | id)), coding = "R")
+  ), "random", "attribute of the list")
+  expect_refusal(refusal(
+    "brma.mv", mods = ~ x, random = BayesTools::random_effects_formula(coded(~ us(1 + g:x | id)))
+  ), "random", "random_effects_formula() object")
+  invalid <- refusal("brma", mods = coded(~ g + g:x, TRUE))
+  expect_refusal(invalid, "mods", "logical attribute")
+  expect_identical(conditionMessage(invalid), other_coding("mods", "TRUE"))
 
   # a named value selects R's coding and takes part in the contradiction check
   named <- .fp_build("brma", mods = ~ 0 + g, formula_parsing = c(selected = "R"))[["value"]]
@@ -1242,8 +1319,9 @@ test_that("formula_parsing = \"declared\" (the default) gives the priors and des
     case
   })
   expect_identical(names(reference), names(.fp_declared_reference_calls()))
+  # (formula_parsing = "declared" is the default of every constructor, so a call
+  # that names it is this call; the loop below names it)
   expect_equal(.fp_declared_reference(), reference)
-  expect_equal(.fp_declared_reference(formula_parsing = "declared"), reference)
 
   # the default is stored as no setting; objects without it are declared
   for (constructor in c("brma", "BMA", "brma.glmm", "brma.mv")) {

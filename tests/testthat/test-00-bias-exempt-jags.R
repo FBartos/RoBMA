@@ -79,6 +79,19 @@ test_that("JAGS selection blocks preserve the full Gaussian law of exempt outcom
       for (bins in bin_sets) {
         data$bins <- bins
         active <- which(bins > 0)
+        # The best rule (1) repeats the product cell (0) when at most one row is
+        # eligible, so that cell is skipped. Without an eligible row every
+        # kernel returns the Gaussian density before it reads the rule
+        # (selection_row_correction() of the dense, cluster and factor blocks,
+        # the all-exempt return of the conditioned likelihood). With one
+        # eligible row the dense, cluster and factor blocks give the same
+        # value for both rules: the observed weight is log(omega) of the same
+        # bin (declared for product, found from the outcome for best) and the
+        # normalizer is the same singleton_event_log_mass() call. The
+        # conditioned block normalizes the best rule through its own
+        # recursion, so its one-eligible-row cell stays, and so do the
+        # two-eligible-row cells of every kernel.
+        if (rule == 1L && (!length(active) || (length(active) == 1L && kind != "conditioned"))) next
         expected <- gaussian
         if (length(active) && two_sided) {
           eligible_mean <- mean[active]

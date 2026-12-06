@@ -278,6 +278,7 @@ test_that("the gate is what rejects the rungs that the certificate alone accepte
 
 test_that("the native ladder follows the R emulation with the gate on sharp random blocks", {
 
+  skip_if_not_certification("The random sharp-block ladder comparison (about 5 s) runs in the numerical-kernels case.")
   # Two-group blocks of narrow edges (SD 0.03 to 0.2): rungs that the certificate
   # accepts are refused for sharpness until the gaps are fine enough, so the
   # accepted order is set by the gate. Blocks that the ladder rejects reach the

@@ -40,6 +40,7 @@ test_that("density profiler controls resolve with their unchanged ordinate budge
 
 test_that("profiler loader resolves its own root and reports build and omitted cases", {
 
+  skip_if_not_certification("Child-process tooling tests belong to the tooling case.")
   package_root <- normalizePath(testthat::test_path("..", ".."), winslash = "/")
   skip_if_not(file.exists(file.path(package_root, "tools/profile-iwmde-qcmde.R")),
               "Developer profiler requires a source checkout.")

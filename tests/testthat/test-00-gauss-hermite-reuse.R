@@ -85,7 +85,11 @@ test_that("full-first and nodes-first Hermite rules retain exact values and orde
 
   cache <- new.env(parent = emptyenv())
   testthat::local_mocked_bindings(.gauss_hermite_nodes_cache = cache, .package = "RoBMA")
-  orders <- c(1L, 2L, 3L, 7L, 9L, 15L, 31L, 61L, 63L, 127L, 255L, 301L, 511L, 1023L)
+  # Orders up to 301 take the ordinary-scale weights, 1023 the log-scale weights
+  # that orders from about 380 on need (the reference below evaluates its scalar
+  # log-scale recurrence for them, the costliest step of this file, so only the
+  # finest rule, 1023, is run for that route).
+  orders <- c(1L, 2L, 3L, 7L, 9L, 15L, 31L, 61L, 63L, 127L, 255L, 301L, 1023L)
 
   for (n in orders) {
     reference <- .gh_reuse_reference_rule(n)
@@ -120,20 +124,24 @@ test_that("nodes-only requests defer finest-rule weights and reuse the existing 
     .package = "RoBMA"
   )
 
-  nodes <- .gauss_hermite_nodes_only(1023L)
+  # Order 511 stands in for the finest rule: like 1023 (which the first test
+  # runs against the independent reference) it takes the log-scale weights, the
+  # call this test counts, while its cache work is a fraction of 1023's.
+  order <- 511L
+  nodes <- .gauss_hermite_nodes_only(order)
   expect_identical(weight_calls, 0L)
-  expect_identical(.gauss_hermite_nodes_only(1023L), nodes)
+  expect_identical(.gauss_hermite_nodes_only(order), nodes)
   expect_identical(weight_calls, 0L)
-  rule <- .gauss_hermite_nodes(1023L)
+  rule <- .gauss_hermite_nodes(order)
   expect_identical(weight_calls, 1L)
   expect_identical(rule[["nodes"]], nodes)
-  expect_identical(.gauss_hermite_nodes(1023L), rule)
-  expect_identical(.gauss_hermite_nodes_only(1023L), nodes)
+  expect_identical(.gauss_hermite_nodes(order), rule)
+  expect_identical(.gauss_hermite_nodes_only(order), nodes)
   expect_identical(weight_calls, 1L)
 
   rm(list = ls(cache, all.names = TRUE), envir = cache)
-  expect_identical(.gauss_hermite_nodes_only(1023L), nodes)
+  expect_identical(.gauss_hermite_nodes_only(order), nodes)
   expect_identical(weight_calls, 1L)
-  expect_identical(.gauss_hermite_nodes(1023L), rule)
+  expect_identical(.gauss_hermite_nodes(order), rule)
   expect_identical(weight_calls, 2L)
 })

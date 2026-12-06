@@ -125,6 +125,7 @@ test_that("certification subprocess interruptions and cleanup failures unwind", 
 
 test_that("a real certification child returns its output and exit status through files", {
 
+  skip_if_not_certification("Child-process tooling tests belong to the tooling case.")
   skip_on_cran()
   skip_if_not_installed("processx")
   helper  <- .review_certification_process()
@@ -157,6 +158,7 @@ test_that("a real certification child returns its output and exit status through
 
 test_that("a real certification child past its limit is killed with its grandchild", {
 
+  skip_if_not_certification("Child-process tooling tests belong to the tooling case.")
   skip_on_cran()
   skip_if_not_installed("processx")
   helper  <- .review_certification_process()

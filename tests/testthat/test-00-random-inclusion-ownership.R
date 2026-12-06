@@ -186,9 +186,22 @@ test_that("random-effect quantities without a scalar coordinate refuse qCMDE/IWM
   }
 })
 
+# Each replay is built once per mode and set of unnamed terms and shared by the
+# tests below: none of them modifies it (the unnamed-term tests serialize the
+# replay before and after their calls).
+.allocation_inclusion_replays <- new.env(parent = emptyenv())
+.allocation_inclusion_replay <- function(mode, unnamed = character()) {
+
+  key <- paste(mode, paste(unnamed, collapse = "+"))
+  if (is.null(.allocation_inclusion_replays[[key]])) {
+    .allocation_inclusion_replays[[key]] <- .allocation_inclusion_replay_build(mode, unnamed)
+  }
+  .allocation_inclusion_replays[[key]]
+}
+
 # Genuine public constructors and current compiler metadata; deterministic source
 # replay verifies ownership and algebra, rather than posterior calibration.
-.allocation_inclusion_replay <- function(mode, unnamed = character()) {
+.allocation_inclusion_replay_build <- function(mode, unnamed = character()) {
 
   point <- function(x) BayesTools::prior("point", list(location = x))
   if (mode == "common") {

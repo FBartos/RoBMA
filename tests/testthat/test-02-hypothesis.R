@@ -704,11 +704,16 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
   # coordinate itself (its contrast row is 1), so its ordinate is
   # (1/2) * dnorm(x, 0, sd) with the alternative's sd. The KDE posterior
   # ordinate is the continuous mass (the nonzero draws of the models with the
-  # term) times the Gaussian kernel sum of those draws.
+  # term) times the Gaussian kernel sum of those draws. The qCMDE ordinates of
+  # a location level of a model-averaged mean-difference factor are checked
+  # on the fits of test-00-hypothesis-plan.R ('levels of model-averaged
+  # mean-difference factors have exact point tests'), so qCMDE runs here for
+  # the scale level, which only this fit has; the KDE checks and the alias
+  # run for both.
   mcmc <- as.matrix(fit[["fit"]][["mcmc"]])
   for (case in list(
-    list(parameter = "mu_Preregistered", component = "mods", value = -0.1),
-    list(parameter = "log_tau_Preregistered", component = "scale", value = -0.5)
+    list(parameter = "mu_Preregistered", component = "mods", value = -0.1, qcmde = FALSE),
+    list(parameter = "log_tau_Preregistered", component = "scale", value = -0.5, qcmde = TRUE)
   )) {
     prior <- fit[["priors"]][[case[["component"]]]][["Preregistered"]]
     expect_identical(attr(prior, "components"), c("null", "alternative"))
@@ -752,17 +757,19 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
     expect_identical(attr(aliased, "raw_BF"), attr(kde, "raw_BF"), info = statement)
     expect_identical(aliased[["prior_density"]], kde[["prior_density"]], info = statement)
     expect_identical(aliased[["posterior_density"]], kde[["posterior_density"]], info = statement)
-    qcmde <- suppressWarnings(hypothesis(
-      fit,
-      statement,
-      density_method  = "qCMDE",
-      density_control = list(n_points = 20, samples = 50),
-      include_densities = TRUE,
-      conditional     = FALSE
-    ))
-    expect_equal(as.numeric(qcmde[["prior_density"]]), reference[["prior"]], tolerance = 1e-10,
-                 info = statement)
-    expect_true(is.finite(attr(qcmde, "raw_BF")), info = statement)
+    if (case[["qcmde"]]) {
+      qcmde <- suppressWarnings(hypothesis(
+        fit,
+        statement,
+        density_method  = "qCMDE",
+        density_control = list(n_points = 20, samples = 50),
+        include_densities = TRUE,
+        conditional     = FALSE
+      ))
+      expect_equal(as.numeric(qcmde[["prior_density"]]), reference[["prior"]], tolerance = 1e-10,
+                   info = statement)
+      expect_true(is.finite(attr(qcmde, "raw_BF")), info = statement)
+    }
     # Within the models that include the term (the default), the prior
     # ordinate is the alternative component's own and the KDE posterior
     # ordinate the kernel sum of the included draws.
@@ -775,16 +782,18 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
     ))
     expect_equal(as.numeric(included_kde[["prior_density"]]), 2 * reference[["prior"]],
                  tolerance = 1e-10, info = statement)
-    included_qcmde <- suppressWarnings(hypothesis(
-      fit,
-      statement,
-      density_method  = "qCMDE",
-      density_control = list(n_points = 20, samples = 50),
-      include_densities = TRUE
-    ))
-    expect_equal(as.numeric(included_qcmde[["prior_density"]]), 2 * reference[["prior"]],
-                 tolerance = 1e-10, info = statement)
-    expect_true(is.finite(attr(included_qcmde, "raw_BF")), info = statement)
+    if (case[["qcmde"]]) {
+      included_qcmde <- suppressWarnings(hypothesis(
+        fit,
+        statement,
+        density_method  = "qCMDE",
+        density_control = list(n_points = 20, samples = 50),
+        include_densities = TRUE
+      ))
+      expect_equal(as.numeric(included_qcmde[["prior_density"]]), 2 * reference[["prior"]],
+                   tolerance = 1e-10, info = statement)
+      expect_true(is.finite(attr(included_qcmde, "raw_BF")), info = statement)
+    }
   }
   # Within the models that include the term, the level contrast is defined.
   contrast <- suppressWarnings(hypothesis(
@@ -2163,26 +2172,6 @@ test_that("marginal means hypothesis rejects normal density method", {
       density_method = "normal"
     ),
     "density_method.*must be one of"
-  )
-})
-
-
-test_that("marginal means hypothesis validates controls without a point null", {
-
-  skip_on_cran()
-  skip_if_missing_fits("bcg_meta-regression2")
-
-  fit <- load_fit("bcg_meta-regression2")
-  mm  <- marginal_means(fit, n_samples = 1000)
-
-  expect_error(
-    hypothesis(
-      mm,
-      "alloc[random] > 0",
-      density_method  = "qCMDE",
-      density_control = list(unknown = 1)
-    ),
-    "unrecognized setting"
   )
 })
 

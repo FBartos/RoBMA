@@ -7,12 +7,20 @@ context("Factor-level hypothesis targets and plots")
 # the coordinate names of other levels (treatment level 3 is coordinate 2).
 # Small single-chain fits suffice: every expectation below is an identity on
 # the same posterior draws.
+.factor_level_target_fit_cache <- new.env(parent = emptyenv())
+
+# The two fits are loaded once per file: no test modifies them, and the tests
+# that mock a function request them before the mock is installed.
 .factor_level_target_fits <- function() {
 
-  list(
-    treatment = load_fit("hypothesis_plan_treatment"),
-    meandif = load_fit("hypothesis_plan_meandif")
-  )
+  if (is.null(.factor_level_target_fit_cache[["fits"]])) {
+    .factor_level_target_fit_cache[["fits"]] <- list(
+      treatment = load_fit("hypothesis_plan_treatment"),
+      meandif = load_fit("hypothesis_plan_meandif")
+    )
+  }
+
+  return(.factor_level_target_fit_cache[["fits"]])
 }
 
 
@@ -292,26 +300,17 @@ test_that("hypothesis_quantities reports point and contrast tests for the levels
   skip_on_cran()
   fits <- .factor_level_target_fits()
 
-  # Treatment levels are fitted coefficients (the reference level is fixed
-  # and not tested itself); contrasts with it are defined.
-  treatment <- hypothesis_quantities(fits[["treatment"]])
-  treatment <- treatment[treatment[["term"]] %in% c("g1", "g2"), , drop = FALSE]
-  expect_true(all(treatment[["point_test"]]))
-  expect_true(all(treatment[["contrast_test"]]))
-  expect_identical(unique(treatment[["point_test_methods"]]), "KDE, qCMDE, IWMDE")
-  expect_false(any(nzchar(treatment[["reason"]])))
-
+  # The point and contrast tests, their methods and the absence of a reason for
+  # the levels of the treatment and mean-difference factors are checked in
+  # test-00-hypothesis-plan.R ("factor levels of every contrast have point
+  # tests and level contrasts"), which leaves out the direction test.
   # Mean-difference levels are linear combinations of the contrast
   # coefficients with exact prior ordinates.
   meandif <- hypothesis_quantities(fits[["meandif"]])
   g1 <- meandif[meandif[["alias"]] == "g1", , drop = FALSE]
-  expect_true(g1[["point_test"]])
   expect_true(g1[["direction_test"]])
-  expect_true(g1[["contrast_test"]])
-  expect_identical(g1[["point_test_methods"]], "KDE, qCMDE, IWMDE")
-  expect_identical(g1[["contrast_test_methods"]], "KDE, qCMDE, IWMDE")
-  expect_identical(g1[["reason"]], "")
-  for (level in c("5", "10", "20")) {
+  # The level 10 point test is run in the test of the linear level targets.
+  for (level in c("5", "20")) {
     result <- suppressWarnings(hypothesis(
       fits[["meandif"]], paste0("g1[", level, "] = 0"), density_method = "KDE"
     ))
@@ -809,7 +808,10 @@ test_that("point hypotheses on the fixed reference level give one reason for eve
   # The other levels keep their qCMDE ordinates, and contrasts with the
   # reference level are defined.
   expect_s3_class(
-    suppressWarnings(hypothesis(fit, c("g1[10] = 0", "g1[20] = 0"), seed = 1)),
+    suppressWarnings(hypothesis(
+      fit, c("g1[10] = 0", "g1[20] = 0"), seed = 1,
+      density_control = list(n_points = 20, samples = 50)
+    )),
     "data.frame"
   )
   for (level in c("10", "20")) {

@@ -1,3 +1,18 @@
+# Replays that the tests only read are built once per file, by the first test
+# that asks for them: no test modifies one, mocks a function it is built with,
+# or asserts on a session cache that an earlier use of the object would warm.
+# The tests that estimate qCMDE densities and assert on their warnings or
+# diagnostics (E2-1, E2-5, E2-c2 and the genuine E2-7) build their own.
+.review_h_shared_replays <- new.env(parent = emptyenv())
+.review_h_shared <- function(key, build) {
+
+  if (is.null(.review_h_shared_replays[[key]])) {
+    .review_h_shared_replays[[key]] <- build()
+  }
+
+  .review_h_shared_replays[[key]]
+}
+
 # Genuine compiler/fit-contract supplied-row replays; these are transport and
 # declared-target regressions, not MCMC or posterior calibration fixtures.
 .review_h_contribution <- function(multiplier = 2) {
@@ -175,7 +190,7 @@ test_that("unconstrained comparisons keep the conditioning, variance, and scale 
 
   # The model-averaged prior adds the spike at zero (prior probability 1/2) to
   # the slab mass that the conditional comparison uses.
-  object <- .review_h_empty_condition()
+  object <- .review_h_shared("empty", .review_h_empty_condition)
   slope  <- as.matrix(object$fit$mcmc)[, "mu_x"]
   region <- "-.025 <= x < .075 vs unconstrained"
   result <- lapply(c(averaged = FALSE, conditional = TRUE), function(conditional) {
@@ -207,7 +222,7 @@ test_that("unconstrained comparisons keep the conditioning, variance, and scale 
   expect_equal(variance$prior_prob_null, c(1, NA, 1))
 
   # Scale statements reconstruct their BFs from the reported evidence.
-  object <- .review_h_random("scale")
+  object <- .review_h_shared("random scale cs", function() .review_h_random("scale"))
   log_tau <- as.matrix(object$fit$mcmc)[, "log_tau_intercept"]
   scale <- as.data.frame(hypothesis(object,
     c("log_tau_intercept = .2 vs unconstrained", "unconstrained vs -.2 <= log_tau_intercept < .25"),
@@ -373,7 +388,8 @@ test_that("E2-2 actual attachment retains requested curve precision", {
 test_that("E2-3 marginal specs use the actual fitted contribution target", {
 
   for (multiplier in c(2, 1, -2)) {
-    object <- .review_h_contribution(multiplier)
+    object <- .review_h_shared(paste("contribution", multiplier),
+      function() .review_h_contribution(multiplier))
     means <- marginal_means(object, bf = FALSE, density_method = "KDE")
     spec <- .iwmde_marginal_means_specs(means, "g", "conditional", "B")[[1L]]
     weights <- .iwmde_linear_weights(spec$weights)
@@ -402,7 +418,7 @@ test_that("E2-4 method switches resolve fresh controls and same methods inherit"
       method, density_control
     )$normalized
   }
-  object <- .review_h_contribution(1)
+  object <- .review_h_shared("contribution 1", function() .review_h_contribution(1))
   for (method in c("qCMDE", "IWMDE")) {
     means <- marginal_means(object, bf = FALSE, parameter = "g", density_method = method,
       density_control = list(n_points = 80L, samples = 120L))
@@ -420,7 +436,8 @@ test_that("E2-4 method switches resolve fresh controls and same methods inherit"
 
 test_that("E3-3 plots forward stored curve controls separately from point settings", {
 
-  means <- marginal_means(.review_h_contribution(1), bf = FALSE, parameter = "g",
+  object <- .review_h_shared("contribution 1", function() .review_h_contribution(1))
+  means <- marginal_means(object, bf = FALSE, parameter = "g",
     density_method = "qCMDE", density_control = list(n_points = 80L, samples = 120L))
   means$ordinate_settings$n_points <- 77L
   seen <- NULL
@@ -528,7 +545,8 @@ test_that("E2-7 genuine precomputed numerical refusals retain exact row diagnost
 test_that("E3-1 scale-bound random correlation summaries remain available", {
 
   for (structure in c("cs", "ar1")) {
-    object <- .review_h_random("scale", structure)
+    object <- .review_h_shared(paste("random scale", structure),
+      function() .review_h_random("scale", structure))
     catalog <- BayesTools::parameter_catalog(object$fit)$quantities
     expect_true(any(catalog$role == "random_correlation"))
     direct <- BayesTools::JAGS_estimates_table(object$fit, random_effects_summary = "standard",
@@ -582,7 +600,8 @@ test_that("E3-2 inclusion warnings follow actual relabel and row selection", {
 
 test_that("E1-1 multiple declared atomic locations are not one fixed scalar", {
 
-  means <- marginal_means(.review_h_atomic(), bf = FALSE, density_method = "KDE", n_samples = 128)
+  means <- marginal_means(.review_h_shared("atomic", .review_h_atomic), bf = FALSE,
+    density_method = "KDE", n_samples = 128)
   # a cell with several declared atomic locations is no fixed scalar: it is
   # tested (BayesTools test-hypothesis-BF-model.R tests the fixed-draws rule)
   result <- hypothesis(means, "intercept > 0", density_method = "KDE", seed = 19)
@@ -635,7 +654,8 @@ test_that("E1-3 whole-term and explicit-level modes form compatible groups", {
 
 test_that("E1-4 model-average request limits count actual expanded targets", {
 
-  means <- marginal_means(.review_h_empty_condition(), bf = FALSE, density_method = "KDE", n_samples = 128)
+  means <- marginal_means(.review_h_shared("empty", .review_h_empty_condition), bf = FALSE,
+    density_method = "KDE", n_samples = 128)
   plan <- engine_plan_marginal_means(means, "x = 0")
   expect_gt(length(plan$targets), 1L)
   expanded <- hypothesis(means, "x = 0", density_method = "KDE", seed = 19)
@@ -650,7 +670,8 @@ test_that("E1-4 model-average request limits count actual expanded targets", {
 
 test_that("E2-7 actual structural point-mass conditions keep their source identity", {
 
-  means <- marginal_means(.review_h_atomic(), bf = FALSE, density_method = "KDE", n_samples = 128)
+  means <- marginal_means(.review_h_shared("atomic", .review_h_atomic), bf = FALSE,
+    density_method = "KDE", n_samples = 128)
   posterior <- means$inference$conditional$mu_intercept
   result <- .marginal_means_inclusion_bf(posterior, -.2, TRUE)$intercept
   original <- attr(result, "numerical_diagnostics")
@@ -757,11 +778,11 @@ test_that("E3-c1 combined keyed notes follow exact colliding row labels", {
 
 test_that("E3-c2 unused summary arguments warn and lines rejects explicit add", {
 
-  object <- .review_h_contribution()
+  object <- .review_h_shared("contribution 2", function() .review_h_contribution(2))
   expect_warning(summary(object, include_mcmc_diagnostics = FALSE,
     unused_cleanup_argument = TRUE),
     "Unused argument in summary.brma(): 'unused_cleanup_argument'", fixed = TRUE)
-  models <- .review_h_empty_condition()
+  models <- .review_h_shared("empty", .review_h_empty_condition)
   expect_warning(summary_models(models, include_mcmc_diagnostics = FALSE,
     unused_cleanup_argument = TRUE),
     "Unused argument in summary_models(): 'unused_cleanup_argument'", fixed = TRUE)
@@ -772,7 +793,7 @@ test_that("E3-c2 unused summary arguments warn and lines rejects explicit add", 
 
 test_that("E3-c2 model tables support both plain data-frame coercions", {
 
-  object <- .review_h_empty_condition()
+  object <- .review_h_shared("empty", .review_h_empty_condition)
   for (type in c("marginal", "individual")) {
     result <- summary_models(object, type = type, include_mcmc_diagnostics = FALSE)
     frame <- as.data.frame(result)
@@ -794,8 +815,9 @@ test_that("E3-c2 model tables support both plain data-frame coercions", {
 
 test_that("E3-c3 a hidden BF summary skips refresh and retains its source evidence", {
 
-  means <- marginal_means(.review_h_contribution(), bf = FALSE,
-    density_method = "KDE", n_samples = 128L)
+  means <- marginal_means(
+    .review_h_shared("contribution 2", function() .review_h_contribution(2)),
+    bf = FALSE, density_method = "KDE", n_samples = 128L)
   original <- means
   testthat::local_mocked_bindings(
     .marginal_means_refresh_iwmde_bf = function(...) stop("Hidden BF refresh was evaluated."),
@@ -818,8 +840,11 @@ test_that("E3-c3 precomputed marginal means skip the preliminary KDE BF", {
     },
     .package = "RoBMA"
   )
-  result <- marginal_means(.review_h_contribution(), bf = TRUE,
-    density_method = "qCMDE", n_samples = 128L)
+  # Routing and metadata only: the compact control of E2-4 and E3-3 suffices.
+  result <- marginal_means(
+    .review_h_shared("contribution 2", function() .review_h_contribution(2)),
+    bf = TRUE, density_method = "qCMDE", n_samples = 128L,
+    density_control = list(n_points = 80L, samples = 120L))
   expect_s3_class(result, "marginal_means.brma")
   expect_identical(count, 0L)
   expect_identical(result$density_method, "qCMDE")
@@ -828,7 +853,7 @@ test_that("E3-c3 precomputed marginal means skip the preliminary KDE BF", {
 
 test_that("A5-5 genuine BMA gate eligibility controls undefined-draw notes", {
 
-  fixture <- review_bma_gate_replay()
+  fixture <- .review_h_shared("bma gate study", review_bma_gate_replay)
   object <- fixture$object
   catalog <- BayesTools::parameter_catalog(object$fit)$quantities
   keep <- startsWith(catalog$role, "random_") & !catalog$internal &
@@ -868,7 +893,7 @@ test_that("A5-5 genuine BMA gate eligibility controls undefined-draw notes", {
 test_that("E1-c1 genuine percent labels retain the point-mass refusal", {
 
   for (label in c("study", "50% study")) {
-    fixture <- review_bma_gate_replay(label)
+    fixture <- .review_h_shared(paste("bma gate", label), function() review_bma_gate_replay(label))
     catalog <- BayesTools::parameter_catalog(fixture$object$fit)$quantities
     keep <- startsWith(catalog$role, "random_") & !catalog$internal &
       catalog$quantity %in% .brma_random_parameter_supported_quantities()
@@ -978,7 +1003,7 @@ test_that("E2-c2 actual scaled-expression warnings retain their rewritten identi
 
 test_that("marginal-means requests count the genuine singleton intercept target", {
 
-  means <- marginal_means(.review_h_empty_condition(), bf = FALSE,
+  means <- marginal_means(.review_h_shared("empty", .review_h_empty_condition), bf = FALSE,
     density_method = "KDE", n_samples = 128L)
   expect_identical(names(means$inference$averaged$mu_intercept), "intercept")
   expect_identical(names(means$inference$conditional$mu_intercept), "intercept")

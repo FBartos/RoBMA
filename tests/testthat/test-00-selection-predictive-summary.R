@@ -65,6 +65,22 @@ source(testthat::test_path("helper-selection-kernel.R"))
 }
 
 
+# One expectation over a matrix of per-cell outcomes `ok` (NA counts as a
+# failure). A failure names the first failing cell by row and observation with
+# its computed and reference values, and the number of failing cells.
+.expect_all_cells <- function(ok, label, got, reference) {
+
+  failing <- which(is.na(ok) | !ok)
+  info <- if (length(failing)) {
+    cell <- arrayInd(failing[1L], dim(ok))
+    paste0(label, ": ", length(failing), " failing cells, first at row ", cell[1L],
+           " observation ", cell[2L], " (got ", format(got[failing[1L]], digits = 17),
+           ", reference ", format(reference[failing[1L]], digits = 17), ")")
+  }
+  expect_true(length(failing) == 0L, info = info)
+}
+
+
 test_that("selected moments retain bins with underflowing Gaussian probability", {
 
   skip_if_not(.has_native_selnorm_kernel())
@@ -196,8 +212,12 @@ test_that("predictive cell summaries match an independent log-space reference", 
     )
     label <- paste(if (two_sided) "two-sided" else "one-sided", direction)
 
+    # The reference of every cell, collected into S x K matrices without
+    # expectations; each quantity is then compared over all cells in one
+    # elementwise check that names the first failing cell.
+    reference <- rep(list(matrix(NA_real_, S, K)), 5L)
+    names(reference) <- c("log_lower", "log_upper", "mean", "variance", "mass")
     for (s in seq_len(S)) for (k in seq_len(K)) {
-      info <- paste(label, "row", s, "observation", k)
       if (kernel_mode[s] == SELKERNEL_NORMAL) {
         expected <- list(
           log_lower = stats::pnorm(q[k], mean[s, k], sd[s, k], log.p = TRUE),
@@ -211,23 +231,25 @@ test_that("predictive cell summaries match an independent log-space reference", 
           q[k], mean[s, k], sd[s, k], sei, omega[s, ], static
         )
       }
-      for (tail in c("log_lower", "log_upper")) {
-        value <- got[[tail]][s, k]
-        if (is.infinite(expected[[tail]])) {
-          expect_identical(value, expected[[tail]], info = paste(info, tail))
-        } else {
-          expect_lt(abs(value - expected[[tail]]),
-                    1e-11 * max(1, abs(expected[[tail]])), label = paste(info, tail))
-        }
-      }
-      # Moments are compared where the reference mass is representable.
-      if (expected[["mass"]] > 1e-250) {
-        expect_lt(abs(got$mean[s, k] - expected$mean),
-                  1e-10 * max(sd[s, k], abs(expected$mean)), label = paste(info, "mean"))
-        expect_lt(abs(got$variance[s, k] - expected$variance),
-                  1e-9 * sd[s, k]^2, label = paste(info, "variance"))
-      }
+      for (name in names(reference)) reference[[name]][s, k] <- expected[[name]]
     }
+    for (tail in c("log_lower", "log_upper")) {
+      # An infinite reference tail must be reproduced exactly; a finite one
+      # within 1e-11 of max(1, |reference|).
+      ok <- ifelse(is.infinite(reference[[tail]]),
+                   got[[tail]] == reference[[tail]],
+                   abs(got[[tail]] - reference[[tail]]) < 1e-11 * pmax(1, abs(reference[[tail]])))
+      .expect_all_cells(ok, paste(label, tail), got[[tail]], reference[[tail]])
+    }
+    # Moments are compared where the reference mass is representable (a missing
+    # mass fails).
+    measurable <- reference$mass > 1e-250
+    ok_mean <- !is.na(measurable) & (!measurable |
+      abs(got$mean - reference$mean) < 1e-10 * pmax(sd, abs(reference$mean)))
+    ok_variance <- !is.na(measurable) & (!measurable |
+      abs(got$variance - reference$variance) < 1e-9 * sd^2)
+    .expect_all_cells(ok_mean, paste(label, "mean"), got$mean, reference$mean)
+    .expect_all_cells(ok_variance, paste(label, "variance"), got$variance, reference$variance)
 
     # The existing kernels give the same tails and moments.
     cdf <- .selnorm_kernel_cdf_matrix(

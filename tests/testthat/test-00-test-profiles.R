@@ -571,12 +571,12 @@ test_that("certification case verification filters select their intended files",
       "00-selection-corrected-weights", "00-selection-corrected-weights-exactness",
       "00-selection-step-row-cache", "00-jags-build-requirements",
       "00-selection-certificate-proposals", "00-selection-certificate-acceptance",
-      "00-selection-node-memo", "00-sampler-declarations-fits", "02-distributions",
+      "00-selection-certificate-sharpness", "00-selection-node-memo", "00-sampler-declarations-fits", "02-distributions",
       "02-glmm-aghq"
     ),
     "normal-models" = c(
       "02-dfbetas", "02-forest", "02-funnel", "02-hatvalues", "02-influence",
-      "02-iwmde-fast-paths", "02-iwmde-normal-predictor-grid",
+      "02-iwmde-bound-rows", "02-iwmde-fast-paths", "02-iwmde-normal-predictor-grid",
       "02-marginal_means", plots, "02-predict",
       "02-qqnorm", "02-radial", "02-regplot", "02-residuals", summaries,
       "02-vif", "03-bridgesampling", "03-loo", "03-zplot"
@@ -598,7 +598,8 @@ test_that("certification case verification filters select their intended files",
     "multivariate-parity-har"       = multivariate,
     "multivariate-parity-treatment" = multivariate,
     "iwmde-qcmde" = c(
-      "00-hypothesis-plan", "00-iwmde-ordered-targets", "02-hypothesis",
+      "00-hypothesis-plan", "00-iwmde-ordered-targets", "00-plot-prior-random",
+      "02-hypothesis",
       paste0("02-iwmde-", c(
         "adaptive", "api", "bound-rows", "chen-boundary-preflight",
         "fallbacks", "fast-paths", "glmm-local", "known-v-tau-fast-path",
@@ -606,11 +607,12 @@ test_that("certification case verification filters select their intended files",
         "regularized", "scalar-baseline",
         "selection-predictor-route", "target-weights"
       )),
-      "02-marginal_means", "02-random-parameters", "03-bridgesampling",
-      "03-loo"
+      "02-marginal_means", "02-random-parameters", "02-random-prior-plots",
+      "03-bridgesampling", "03-loo"
     ),
     "tooling" = c("00-scenario-benchmark", "00-scenario-helpers",
-                  "00-scenario-safety", "02-cache-catalog")
+                  "00-scenario-safety", "00-certification-process",
+                  "00-density-profiler", "02-cache-catalog")
   )
 
   expect_identical(names(expected), certification_case_names())

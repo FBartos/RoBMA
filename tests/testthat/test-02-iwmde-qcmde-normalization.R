@@ -68,6 +68,11 @@ source(testthat::test_path("helper-iwmde.R"))
 }
 
 
+# A small density budget: neither the identity of the cached and uncached paths
+# nor what a normalization is keyed by depends on it.
+.qcmde_small_control <- list(samples = 100, n_points = 20)
+
+
 test_that("the joint density of a call is that of the same values in separate calls", {
 
   fit_names <- .qcmde_merge_fit_names()
@@ -151,8 +156,7 @@ test_that("a cached normalization gives the statements the results of the uncach
 
   original   <- .iwmde_qcmde_normalization_pass
   statements <- c("mu = 0", "mu = 0.15", "mu = -0.05")
-  # A small density budget: the identity of the paths does not depend on it.
-  control    <- list(samples = 100, n_points = 20)
+  control    <- .qcmde_small_control
   for (fit_name in fit_names) {
     fit     <- load_fit(fit_name, validate = FALSE)
     context <- .iwmde_context(fit)
@@ -223,12 +227,14 @@ test_that("the key of a normalization names the fit, target, rows and control, a
   fit_names <- .qcmde_merge_fit_names()
   skip_if(length(fit_names) < 2L, "Two cached selection or GLMM fixtures are needed.")
 
+  # The control is the small one, with the settings of `control` replaced: the
+  # base and each other control differ in those settings alone.
   key <- function(context, value = 0, parameter = "mu", control = NULL) {
     plan <- .iwmde_plan(
       context         = context,
       parameter       = parameter,
       density_method  = "qCMDE",
-      density_control = control,
+      density_control = utils::modifyList(.qcmde_small_control, as.list(control)),
       outputs         = "ordinate",
       values          = value
     )

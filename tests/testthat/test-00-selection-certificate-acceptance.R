@@ -60,14 +60,15 @@ test_that("the combined exterior and amplitude allowance decides at its exact bo
   in_between <- mean(c(max(2 * amplitude, tail), threshold))
   expect_true(2 * amplitude <= in_between && tail <= in_between && in_between < threshold)
   expect_false(.test_cert_probe(block, 9L, tolerance = in_between)[["accepted"]])
+  # The rung values of the block do not depend on the tolerance.
+  orders <- SELNORM_FACTOR_QUADRATURE_ORDERS
+  values <- vapply(orders, function(order) .test_cert_probe(block, order)[["log_normalizer"]], numeric(1L))
   for (side in c(-1, 1)) {
     tolerance <- threshold * (1 + side * 1e-6)
     expect_identical(.test_cert_probe(block, 9L, tolerance = tolerance)[["accepted"]], side > 0,
                      info = as.character(side))
     # The probe exposes the raw rung criterion; the full ladder also caps a
     # loose request at the tolerance of its calibration.
-    orders <- SELNORM_FACTOR_QUADRATURE_ORDERS
-    values <- vapply(orders, function(order) .test_cert_probe(block, order)[["log_normalizer"]], numeric(1L))
     actual <- .test_cert_native_factor(block, tolerance = tolerance)
     accepted <- orders[which.min(abs(values - actual[["log_normalizer"]]))]
     expect_identical(actual[["relative_mcse"]], 0, info = as.character(side))
@@ -93,13 +94,18 @@ test_that("the allowance boundary decides at the calibrated cap of loose request
     allowance <- probe[["tail_bound"]] + .test_cert_allowance_factor * probe[["amplitude_sum"]]
     max(2 * probe[["amplitude_sum"]], allowance / (1 - allowance))
   }
-  expect_gt(threshold(.275), .005)
-  expect_lt(threshold(.3), .005)
+  # The thresholds at the ends of the bracket are the same for both sides.
+  lower <- threshold(.275)
+  upper <- threshold(.3)
+  expect_gt(lower, .005)
+  expect_lt(upper, .005)
   orders <- SELNORM_FACTOR_QUADRATURE_ORDERS
   for (side in c(1, -1)) {
     # side 1: the threshold just inside the cap; -1: just outside
-    sd <- stats::uniroot(function(x) log(threshold(x)) - log(.005 * (1 - side * 1e-6)),
-                         c(.275, .3), tol = 1e-13)$root
+    target <- log(.005 * (1 - side * 1e-6))
+    sd <- stats::uniroot(function(x) log(threshold(x)) - target, c(.275, .3),
+                         f.lower = log(lower) - target, f.upper = log(upper) - target,
+                         tol = 1e-13)$root
     block <- block_at(sd)
     expect_lt(abs(threshold(sd) / .005 - (1 - side * 1e-6)), 1e-9)
     values <- vapply(orders, function(o) .test_cert_probe(block, o)[["log_normalizer"]], numeric(1L))

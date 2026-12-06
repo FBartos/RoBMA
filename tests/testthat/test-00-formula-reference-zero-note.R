@@ -13,6 +13,16 @@ context("One note per constructor call for treatment-coded terms without their l
   brma.mv   = "mv",   bPET.mv   = "mv",   bPEESE.mv = "mv",   bselmodel.mv = "mv",
   BMA.mv    = "mv",   RoBMA.mv  = "mv"
 )
+# The matrices of constructors and cases give every constructor the case that
+# triggers a note, which checks that it opens and closes the collection of its
+# cases and signals one note (R/formula-reference-zero.R), and give the
+# representative constructors, the corners of {no model averaging, model
+# averaging} x {univariate, multivariate}, every remedy, suppression and mixed
+# case. The cases are collected and worded by code shared by all constructors;
+# the remedies reach it through the prior arguments, whose handling differs with
+# model averaging and with the multivariate random-effect component, the two
+# dimensions that the representatives span.
+.refzero_representatives <- c("brma", "RoBMA", "brma.mv", "RoBMA.mv")
 
 .refzero_data <- function() {
 
@@ -98,7 +108,7 @@ context("One note per constructor call for treatment-coded terms without their l
   )
 }
 
-.refzero_with_coding <- function(formula, coding = "R") {
+.refzero_with_coding <- function(formula, coding) {
 
   attr(formula, "coding") <- coding
   formula
@@ -177,6 +187,10 @@ test_that("each constructor gives one note for a fixed-effect term and its remed
 
     note <- do.call(.refzero_build, c(list(constructor, mods = ~ g + g:x), random))
     .expect_refzero_note(note, .refzero_cases("mu"), .refzero_text[["mods"]], info)
+    # the remedies on the representative constructors (.refzero_representatives)
+    if (!constructor %in% .refzero_representatives) {
+      next
+    }
 
     added <- do.call(.refzero_build, c(list(constructor, mods = ~ g + x + g:x), random))
     expect_length(added[["notes"]], 0L)
@@ -228,6 +242,10 @@ test_that("each constructor gives one note for a scale formula, also next to a m
 
     note <- do.call(.refzero_build, c(list(constructor, mods = ~ x, scale = scale(~ g + g:x)), extra))
     .expect_refzero_note(note, .refzero_cases(parameter), text, info)
+    # the mixed case and the remedies on the representative constructors (.refzero_representatives)
+    if (!constructor %in% .refzero_representatives) {
+      next
+    }
 
     # the moderator and the scale cases stay distinguishable
     both <- do.call(.refzero_build, c(list(constructor, mods = ~ g + g:x, scale = scale(~ g + g:x)), extra))
@@ -270,6 +288,10 @@ test_that("each multivariate constructor gives one note for random-effect and mi
     note <- .refzero_build(constructor, mods = ~ x, random = ~ us(1 + g:x | id))
     .expect_refzero_note(note, .refzero_cases("mu", block = "id"), .refzero_text[["random"]], info)
     expect_identical(.refzero_columns(note[["value"]])[["block"]], block_columns[["note"]], info = info)
+    # the mixed case and the remedies on the representative constructors (.refzero_representatives)
+    if (!constructor %in% .refzero_representatives) {
+      next
+    }
 
     added <- .refzero_build(constructor, mods = ~ x, random = ~ us(1 + x + g:x | id))
     expect_length(added[["notes"]], 0L)
@@ -542,52 +564,18 @@ test_that("a paragraph with several reference levels names them in the plural", 
 })
 
 
-test_that("a formula argument with a coding attribute other than \"declared\" is refused in every constructor family", {
+test_that("a formula argument with the attribute \"declared\" gives its note in every constructor family", {
 
-  coded   <- .refzero_with_coding
-  refusal <- function(constructor, ...) {
-    tryCatch(.refzero_build(constructor, ...), RoBMA_formula_coding = identity)
-  }
-  expect_refusal <- function(condition, argument, info) {
-    expect_identical(
-      class(condition), c("RoBMA_formula_coding", "RoBMA_data_error", "error", "condition"),
-      info = info
-    )
-    expect_identical(condition[["argument"]], argument, info = info)
-  }
-  message_of <- function(argument, value) {
-    paste0(
-      "The '", argument, "' formula has the attribute \"coding\" = ", value,
-      ". RoBMA sets the coding of every formula of a call with the argument ",
-      "'formula_parsing': remove the attribute and use formula_parsing = \"R\" ",
-      "for R's coding (the design of stats::model.matrix()) of all formulas of ",
-      "the call."
-    )
-  }
+  # The other coding attributes are refused (test-00-formula-parsing.R,
+  # "coding attributes are refused ...").
+  coded <- .refzero_with_coding
 
   for (constructor in names(.refzero_families)) {
     info  <- constructor
-    mv    <- .refzero_families[[constructor]] == "mv"
-    extra <- if (mv) {
+    extra <- if (.refzero_families[[constructor]] == "mv") {
       list(random = ~ 1 | id)
     } else if (constructor %in% c("BMA", "RoBMA", "BMA.glmm")) {
       list(prior_heterogeneity_null = NULL)
-    }
-
-    mods <- do.call(refusal, c(list(constructor, mods = coded(~ g + g:x)), extra))
-    expect_refusal(mods, "mods", info)
-    expect_identical(conditionMessage(mods), message_of("mods", "\"R\""), info = info)
-
-    if (mv) {
-      scale <- refusal(constructor, mods = ~ x, random = ~ 1 | id, scale = list(id = coded(~ g + g:x)))
-      expect_refusal(scale, "scale$id", info)
-      expect_identical(conditionMessage(scale), message_of("scale$id", "\"R\""), info = info)
-      expect_refusal(refusal(constructor, mods = ~ x, random = coded(~ us(1 + g:x | id))), "random", info)
-      random <- refusal(constructor, mods = ~ x, random = list(id = coded(~ us(1 + g:x | id))))
-      expect_refusal(random, "random$id", info)
-      expect_identical(conditionMessage(random), message_of("random$id", "\"R\""), info = info)
-    } else {
-      expect_refusal(do.call(refusal, c(list(constructor, mods = ~ x, scale = coded(~ g + g:x)), extra)), "scale", info)
     }
 
     # the attribute "declared" changes nothing
@@ -595,24 +583,6 @@ test_that("a formula argument with a coding attribute other than \"declared\" is
     .expect_refzero_note(declared, .refzero_cases("mu"), .refzero_text[["mods"]], info)
     expect_identical(.refzero_columns(declared[["value"]])[["fixed"]], c("(Intercept)", "gb", "gc", "gb:x", "gc:x"), info = info)
   }
-
-  # the other forms of the formula arguments
-  dat <- .refzero_data()
-  yi  <- tryCatch(brma(
-    yi = coded(yi ~ g + g:x), sei = sei, data = dat, measure = "GEN",
-    prior_unit_information_sd = 1, only_priors = TRUE
-  ), RoBMA_formula_coding = identity)
-  expect_refusal(yi, "yi", "yi formula")
-  expect_refusal(refusal("brma.mv", mods = ~ x, random = list(coded(~ us(1 + g:x | id)))), "random[[1]]", "unnamed list")
-  expect_refusal(refusal(
-    "brma.mv", mods = ~ x, random = structure(list(id = ~ us(1 + g:x | id)), coding = "R")
-  ), "random", "attribute of the list")
-  expect_refusal(refusal(
-    "brma.mv", mods = ~ x, random = BayesTools::random_effects_formula(coded(~ us(1 + g:x | id)))
-  ), "random", "random_effects_formula() object")
-  invalid <- refusal("brma", mods = coded(~ g + g:x, TRUE))
-  expect_refusal(invalid, "mods", "logical attribute")
-  expect_identical(conditionMessage(invalid), message_of("mods", "TRUE"))
 
   declared <- .refzero_build(
     "brma.mv", mods = ~ x, random = list(id = coded(~ us(1 + g:x | id), "declared")),

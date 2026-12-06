@@ -48,10 +48,22 @@
        samples = samples, priors = priors)
 }
 
+# The default replay, built once for the tests that only read it.
+.plot_models_replay_cache <- new.env(parent = emptyenv())
+
+.default_plot_models_replay <- function() {
+
+  if (is.null(.plot_models_replay_cache[["default"]])) {
+    .plot_models_replay_cache[["default"]] <- .plot_models_replay()
+  }
+
+  return(.plot_models_replay_cache[["default"]])
+}
+
 
 test_that("posterior model plot retains the full individual-model weights", {
 
-  fit <- .plot_models_replay()[["fit"]]
+  fit <- .default_plot_models_replay()[["fit"]]
   plot_data <- .plot_models_data(fit)
   expected <- summary_models(fit, type = "individual", include_mcmc_diagnostics = FALSE)
   posterior <- expected[["individual"]][["post_prob"]]
@@ -110,7 +122,7 @@ test_that("centered factor levels apply the fitted contrast to draws before taki
 
 test_that("mixture rows use declared members and publication-bias colors are scoped", {
 
-  fit <- .plot_models_replay()[["fit"]]
+  fit <- .default_plot_models_replay()[["fit"]]
   blocks <- .plot_models_data(fit, c("mu", "bias"),
     component_view = c(bias = "individual"),
     col_bias = c(no_bias = "gray80", "bias[PET]" = "darkgreen"))
@@ -175,7 +187,7 @@ test_that("component types group fitted priors independently of predictor rows",
 test_that("plot_models methods dispatch to both renderers with the displayed row count", {
 
   expect_error(plot_models(NULL), "requires a fitted model-averaged RoBMA object")
-  fit <- .plot_models_replay()[["fit"]]
+  fit <- .default_plot_models_replay()[["fit"]]
   expect_error(plot_models(fit, factor_view = "terms"), "Unused argument")
   expect_error(plot_models(fit, mixture_view = "individual"), "Unused argument")
   options <- list(x = fit, parameter = c("mu", "g", "bias"), group_labels = TRUE,
@@ -272,7 +284,7 @@ test_that("bias palette keys identify one purpose even when member names collide
 
 test_that("color keys validate against plotted components and mixture legends track labels", {
 
-  fit <- .plot_models_replay()[["fit"]]
+  fit <- .default_plot_models_replay()[["fit"]]
   expect_error(plot_models(fit, col = c(postive = "green")), "Unknown 'col' key: 'postive'")
   expect_error(plot_models(fit, col = c(bias = "green")), "Unknown 'col' key: 'bias'")
   expect_error(plot_models(fit, "bias", col_bias = c(PETT = "green")),
