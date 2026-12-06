@@ -715,6 +715,31 @@ set_selection_likelihood_control <- function(
 }
 
 
+# MEASUREMENT CANDIDATE, not for merging: whether block 'block' of the
+# prior_random() 'prior_random' has no declared parameterization, neither its
+# own nor the top-level one.
+.random_block_parameterization_undeclared <- function(prior_random, block) {
+
+  inherits(prior_random, "prior_random") &&
+    is.null(prior_random[["parameterization"]]) &&
+    is.null(prior_random[["blocks"]][[block]][["parameterization"]])
+}
+
+# MEASUREMENT CANDIDATE, not for merging: 'prior_random' with block 'block'
+# declared noncentered (a block without an entry gets one with only that
+# declaration).
+.random_block_declare_noncentered <- function(prior_random, block) {
+
+  if (is.null(prior_random[["blocks"]][[block]])) {
+    prior_random[["blocks"]][[block]] <- BayesTools::random_block(parameterization = "noncentered")
+  } else {
+    prior_random[["blocks"]][[block]][["parameterization"]] <- "noncentered"
+  }
+
+  prior_random
+}
+
+
 .prepare_selection_model_object <- function(object) {
 
   data   <- object[["data"]]
@@ -766,16 +791,35 @@ set_selection_likelihood_control <- function(
         retained = identical(common[[mode]], "condition")
       )
     })
+    declared_noncentered <- FALSE
     for (term in design[["random_effects"]]) {
-      if (!identical(term[["parameterization_resolved"]], "mean_centered")) next
       name <- .random_effect_term_block_name(term)
       source <- random_sources[[match(name, vapply(random_sources, `[[`, character(1L), "name"))]]
-      if (!isTRUE(source[["retained"]])) {
+      if (isTRUE(source[["retained"]])) next
+      if (identical(term[["parameterization_resolved"]], "mean_centered")) {
         stop("Mean-centered parameterization is unavailable for integrated selection source '",
              name, "'. Use 'random_block(parameterization = \"centered\")' or ",
              "'random_block(parameterization = \"noncentered\")' in 'prior_heterogeneity'.",
              call. = FALSE)
       }
+      # MEASUREMENT CANDIDATE, not for merging: the fit passes
+      # sampler_policy = "default", whose mean-centering rule would
+      # mean-center an integrated source left undeclared; declaring it
+      # noncentered (its meaning without a policy) keeps the policy off it.
+      if (.random_block_parameterization_undeclared(object[["priors"]][["random"]], name)) {
+        object[["priors"]][["random"]] <- .random_block_declare_noncentered(
+          object[["priors"]][["random"]], name
+        )
+        declared_noncentered <- TRUE
+      }
+    }
+    if (declared_noncentered) {
+      object[["formula_design"]][["mu"]] <- .object_bayestools_formula_design(
+        object                 = object,
+        parameter              = "mu",
+        source                 = "location",
+        random_effects_compile = NULL
+      )
     }
   } else if (!inherits(object, "brma.mv")) {
     random_sources <- list(list(

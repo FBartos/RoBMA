@@ -829,7 +829,8 @@
       sampler_blocks        = declarations[["sampler_blocks"]],
       sampler_joint         = declarations[["sampler_joint"]],
       sampler_nested_weights = declarations[["sampler_nested_weights"]],
-      sampler_probabilities = declarations[["sampler_probabilities"]]
+      sampler_probabilities = declarations[["sampler_probabilities"]],
+      sampler_policy        = "default"
     ))
 
   } else {
