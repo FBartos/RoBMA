@@ -818,6 +818,9 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
     conditional    = TRUE
   ))
   expect_identical(attr(aliased_contrast, "raw_BF"), attr(contrast, "raw_BF"))
+  # Every listed alias, and every level of the factor alias, names its row's
+  # quantity with the row's component.
+  .expect_aliases_resolve(fit, quantities, info = "lehmann location-scale")
 
   expect_error(
     hypothesis(
