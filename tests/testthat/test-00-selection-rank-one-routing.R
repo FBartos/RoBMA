@@ -200,11 +200,17 @@ test_that("the vectorized scalar-axis transition rule equals the rule applied ro
   omega[seq(2L, n, by = 11L), 3L] <- omega[seq(2L, n, by = 11L), 2L]
   kernel_mode <- rep(SELKERNEL_STEP, n)
   kernel_mode[seq(4L, n, by = 13L)] <- SELKERNEL_NORMAL
+  # Every configuration and row is evaluated; the per-configuration comparisons
+  # are collected and made in one expectation, which names the first
+  # configuration and row that differ.
   seen <- logical()
+  mismatches <- character()
+  node_lists <- list(.gauss_hermite_nodes(15L)$nodes, .gauss_hermite_nodes(127L)$nodes,
+                     grid, rev(grid), c(grid, grid[1L]), c(grid, Inf))
   for (z_lower in list(c(2, .5, 9), c(2, -Inf, 9), c(-Inf, -Inf, 9), c(0, .5, 9))) for (effect_sign in c(1L, -1L)) {
     selection <- list(kernel_mode = kernel_mode, omega = omega, z_lower = z_lower, sign = effect_sign)
-    for (sei in c(.5, NA, Inf)) for (nodes in list(.gauss_hermite_nodes(15L)$nodes,
-        .gauss_hermite_nodes(127L)$nodes, grid, rev(grid), c(grid, grid[1L]), c(grid, Inf))) {
+    for (sei in c(.5, NA, Inf)) for (node_list in seq_along(node_lists)) {
+      nodes <- node_lists[[node_list]]
       rows <- c(seq_len(n), 5L, 5L, n)
       reference <- vapply(rows, function(i) {
         .selection_transition_rule_resolves(nodes, draws$mean[i], draws$residual_sd[i],
@@ -214,10 +220,20 @@ test_that("the vectorized scalar-axis transition rule equals the rule applied ro
       }, logical(1))
       actual <- .selection_scalar_transition_rule_resolves(nodes, draws$mean[rows],
         draws$residual_sd[rows], draws$coefficient[rows], sei, selection, rows)
-      expect_identical(actual, reference)
+      if (!identical(actual, reference)) {
+        differing <- if (length(actual) == length(reference)) {
+          rows[which(is.na(actual != reference) | actual != reference)[1L]]
+        } else NA_integer_
+        mismatches <- c(mismatches, paste0(
+          "z_lower (", paste(z_lower, collapse = ", "), ") sign ", effect_sign, " sei ", sei,
+          " node list ", node_list, ": first differing row ", differing))
+      }
       seen <- c(seen, reference)
     }
   }
+  expect_true(length(mismatches) == 0L,
+              info = paste(c(paste(length(mismatches), "configurations differ, first:"),
+                             utils::head(mismatches, 3L)), collapse = "\n"))
   # Both outcomes occur, so the comparison is not vacuous.
   expect_true(any(seen) && any(!seen))
 })

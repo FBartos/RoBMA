@@ -725,6 +725,13 @@ all_fits      <- lazy_fits(all_fit_names, validate = FALSE)
 
 test_that(".evaluate.brma.tau returns correct structure", {
 
+  # Every check of every fit is collected and asserted once at the end, so a
+  # failure lists each failing fit and check.
+  failures <- character()
+  checked  <- 0L
+  check    <- function(ok, name, what) {
+    if (!isTRUE(ok)) failures <<- c(failures, paste(name, ":", what))
+  }
   for (name in names(fits)) {
 
     object <- fits[[name]]
@@ -762,46 +769,43 @@ test_that(".evaluate.brma.tau returns correct structure", {
     }
 
     fixed_tau <- .fixed_tau_prior_value(priors)
+    checked <- checked + 1L
     if (!has_tau_samples && !is.null(fixed_tau)) {
-      expect_error(
-        evaluate_tau(),
-        "Missing posterior tau columns",
-        info = paste(name, ": missing tau requires explicit allowance")
-      )
+      missing <- tryCatch(evaluate_tau(), error = function(error) error)
+      check(inherits(missing, "error") && grepl("Missing posterior tau columns", conditionMessage(missing)),
+            name, "missing tau requires explicit allowance")
       result <- evaluate_tau(fixed_tau = fixed_tau)
-      expect_equal(
-        result[["tau_total"]],
-        matrix(fixed_tau, nrow = nrow(posterior_samples), ncol = K),
-        info = paste(name, ": fixed tau is reconstructed from the prior")
-      )
+      check(all.equal(result[["tau_total"]], matrix(fixed_tau, nrow = nrow(posterior_samples), ncol = K)),
+            name, "fixed tau is reconstructed from the prior")
     } else {
       result <- evaluate_tau()
     }
 
     # verify structure
-    expect_true(is.list(result), info = paste(name, ": returns list"))
-    expect_true(all(c("tau_within", "tau_between") %in% names(result)),
-                info = paste(name, ": has tau_within and tau_between components"))
+    check(is.list(result), name, "returns list")
+    check(all(c("tau_within", "tau_between") %in% names(result)),
+          name, "has tau_within and tau_between components")
 
     # verify dimensions
     S <- nrow(result[["tau_within"]])
-    expect_equal(dim(result[["tau_within"]]), c(S, K), info = paste(name, ": tau_within dimensions"))
-    expect_equal(dim(result[["tau_between"]]), c(S, K), info = paste(name, ": tau_between dimensions"))
+    check(all.equal(dim(result[["tau_within"]]), c(S, K)), name, "tau_within dimensions")
+    check(all.equal(dim(result[["tau_between"]]), c(S, K)), name, "tau_between dimensions")
 
     # verify positivity
-    expect_true(all(result[["tau_within"]] >= 0), info = paste(name, ": tau_within is non-negative"))
-    expect_true(all(result[["tau_between"]] >= 0), info = paste(name, ": tau_between is non-negative"))
+    check(all(result[["tau_within"]] >= 0), name, "tau_within is non-negative")
+    check(all(result[["tau_between"]] >= 0), name, "tau_between is non-negative")
 
     # verify relationship for non-multilevel: tau_between = 0
     if (!is_multilevel) {
-      expect_true(all(result[["tau_between"]] == 0),
-                  info = paste(name, ": non-multilevel has tau_between = 0"))
+      check(all(result[["tau_between"]] == 0), name, "non-multilevel has tau_between = 0")
     }
 
     # verify total tau can be reconstructed: tau = sqrt(tau_within^2 + tau_between^2)
     tau_reconstructed <- sqrt(result[["tau_within"]]^2 + result[["tau_between"]]^2)
-    expect_true(all(tau_reconstructed >= 0), info = paste(name, ": reconstructed tau is non-negative"))
+    check(all(tau_reconstructed >= 0), name, "reconstructed tau is non-negative")
   }
+  if (checked == 0L) skip("No brma fit without a scale formula is active.")
+  expect_identical(failures, character(), info = paste(head(failures, 10L), collapse = "; "))
 })
 
 test_that(".evaluate.brma.mu returns correct dimensions", {
