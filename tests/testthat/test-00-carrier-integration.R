@@ -37,15 +37,33 @@ test_that("whole marginal-means regions retain structural fixed-cell refusal", {
 test_that("expanded public factor groups retain every statement-major result row", {
   skip_on_cran()
   fit <- .carrier_integration_fits()$ordinary
+  original <- serialize(fit, NULL, version = 2)
   statements <- c("g1 > 0", "mu > 0", "g1 > 0")
-  separate <- lapply(statements, function(statement) hypothesis(fit, statement, density_method = "KDE", include_probabilities = TRUE, seed = 1, standardized_coefficients = TRUE))
-  combined <- hypothesis(fit, statements, density_method = "KDE", include_probabilities = TRUE, seed = 1, standardized_coefficients = TRUE)
+  run <- function(statements) hypothesis(fit, statements, density_method = "KDE", include_probabilities = TRUE, seed = 1, standardized_coefficients = TRUE)
+  separate <- lapply(statements, run)
+  combined <- run(statements)
   expect_identical(nrow(combined), 7L)
   expected <- unlist(lapply(separate, function(result) attr(result, "raw_log_BF")), use.names = FALSE)
   expect_identical(attr(combined, "raw_log_BF"), expected)
   expect_length(attr(combined, "numerical_diagnostics"), 7L)
   expect_length(attr(combined, "prior_numerical_diagnostics"), 7L)
   expect_length(attr(combined, "hypothesis_ast")$statements, 3L)
+  # Repeated statements keep their original positions in the row names and in
+  # every per-row attribute, whether they are separated by another statement
+  # or adjacent.
+  first <- separate[[1L]]
+  middle <- separate[[2L]]
+  repeated <- run(c("g1 > 0", "g1 > 0"))
+  expect_identical(rownames(combined), c(paste0(rownames(first), " (1)"),
+    rownames(middle), paste0(rownames(first), " (3)")))
+  expect_identical(rownames(repeated), c(paste0(rownames(first), " (1)"), paste0(rownames(first), " (2)")))
+  for(attribute in c("raw_BF", "raw_log_BF", "numerical_diagnostics", "prior_numerical_diagnostics")){
+    expect_identical(attr(combined, attribute, exact = TRUE), c(attr(first, attribute, exact = TRUE),
+      attr(middle, attribute, exact = TRUE), attr(first, attribute, exact = TRUE)))
+    expect_identical(attr(repeated, attribute, exact = TRUE), rep(attr(first, attribute, exact = TRUE), 2L))
+  }
+  expect_identical(as.numeric(combined$BF), c(as.numeric(first$BF), as.numeric(middle$BF), as.numeric(first$BF)))
+  expect_identical(attr(combined$BF, "canonical_log_BF"), attr(combined, "raw_log_BF"))
   for(logBF in c(FALSE, TRUE)) for(BF01 in c(FALSE, TRUE)){
     viewed <- update(combined, logBF = logBF, BF01 = BF01)
     expect_identical(attr(viewed, "raw_log_BF"), expected)
@@ -55,6 +73,7 @@ test_that("expanded public factor groups retain every statement-major result row
   plain <- .output_table_as_long_data_frame(combined, "location")
   expect_identical(nrow(plain), 7L)
   expect_null(attr(plain$BF, "canonical_log_BF"))
+  expect_identical(serialize(fit, NULL, version = 2), original)
 })
 
 test_that("point and region marginal groups select their own execution method", {

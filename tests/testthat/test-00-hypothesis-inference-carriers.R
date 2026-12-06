@@ -50,54 +50,6 @@ test_that("declared numerical measure causes preserve detail through the BayesTo
   expect_s3_class(condition, "BayesTools_formula_prior_density_unavailable")
   expect_false(inherits(condition, "BayesTools_formula_measure_unavailable"))
 })
-test_that("variance point-region diagnostics align actual repeated point producers", {
-
-  object <- gated_random_object()
-  tau2 <- "`(mu) study: tau2(intercept)`"
-  points <- c(.09, .16, .09)
-  run <- function(statement) hypothesis(object, statement, density_method = "KDE", include_densities = TRUE, seed = 1, logBF = TRUE)
-  direct <- run(sprintf("%s = %.17g vs %s != %.17g", tau2, points, tau2, points))
-  expected <- attr(direct, "numerical_diagnostics")
-  for(reverse in c(FALSE, TRUE)){
-    statements <- if(reverse) sprintf("%s > %.17g vs %s = %.17g", tau2, points, tau2, points) else
-      sprintf("%s = %.17g vs %s > %.17g", tau2, points, tau2, points)
-    mixed <- run(statements)
-    expect_identical(attr(mixed, "numerical_diagnostics"), expected)
-    expect_identical(attr(mixed$BF, "numerical_diagnostics"), expected)
-    expect_length(attr(mixed, "prior_numerical_diagnostics"), length(points))
-  }
-  for(i in seq_along(points)){
-    diagnostic <- expected[[i]]
-    expect_equal(diagnostic$log_prior_height, log(direct$prior_density[i]), tolerance = 1e-12)
-    expect_equal(diagnostic$log_posterior_height, log(direct$posterior_density[i]), tolerance = 1e-12)
-    expect_identical(diagnostic$requested_value, points[i])
-    expect_equal(diagnostic$evaluation_value, sqrt(points[i]), tolerance = 1e-14)
-  }
-})
-
-
-test_that("equivalent SD and variance zero-point zero-region BFs are canonical undefined", {
-
-  object <- gated_random_object()
-  sd <- "`(mu) study: tau(intercept)`"
-  variance <- "`(mu) study: tau2(intercept)`"
-  for(reverse in c(FALSE, TRUE)){
-    statement <- function(name, value){
-      if(reverse) sprintf("%s > %.17g vs %s = %.17g", name, value, name, value) else
-        sprintf("%s = %.17g vs %s > %.17g", name, value, name, value)
-    }
-    sd_result <- hypothesis(object, statement(sd, 10), density_method = "KDE", include_densities = TRUE, seed = 1)
-    var_result <- hypothesis(object, statement(variance, 100), density_method = "KDE", include_densities = TRUE, seed = 1)
-    expect_identical(attr(var_result, "raw_log_BF"), attr(sd_result, "raw_log_BF"))
-    expect_identical(attr(var_result, "raw_log_BF"), NA_real_)
-    expect_false(any(is.nan(attr(var_result, "raw_log_BF"))))
-    expect_true(any(grepl("both numerically zero; transitive BF is undefined",
-      attr(var_result, "warnings"), fixed = TRUE)))
-    expect_identical(as.numeric(update(var_result, logBF = TRUE)$BF), NA_real_)
-    expect_identical(as.numeric(update(var_result, BF01 = TRUE)$BF), NA_real_)
-    expect_identical(attr(var_result[1L, , drop = FALSE], "raw_log_BF"), NA_real_)
-  }
-})
 
 test_that("single and gated variance composition retains indexed diagnostics and valid boundaries", {
 
@@ -115,6 +67,15 @@ test_that("single and gated variance composition retains indexed diagnostics and
       density_method = "KDE", include_densities = TRUE, seed = 1, ...)
     real_point <- run(sprintf("%s = %.17g vs %s != %.17g", variance, cuts^2, variance, cuts^2))
     point_diagnostics <- attr(real_point, "numerical_diagnostics")
+    # Each repeated point producer reports its own heights and the SD at which
+    # the variance point is evaluated, with or without posterior mass.
+    for(i in seq_along(cuts)){
+      diagnostic <- point_diagnostics[[i]]
+      expect_equal(diagnostic$log_prior_height, log(real_point$prior_density[i]), tolerance = 1e-12)
+      expect_equal(diagnostic$log_posterior_height, log(real_point$posterior_density[i]), tolerance = 1e-12)
+      expect_identical(diagnostic$requested_value, cuts[[i]]^2)
+      expect_equal(diagnostic$evaluation_value, sqrt(cuts[[i]]^2), tolerance = 1e-14)
+    }
     for(reverse in c(FALSE, TRUE)){
       statement <- function(parameter, values){
         if(reverse) sprintf("%s > %.17g vs %s = %.17g", parameter, values, parameter, values) else
@@ -124,6 +85,7 @@ test_that("single and gated variance composition retains indexed diagnostics and
       var_result <- run(statement(variance, cuts^2))
       logs <- attr(var_result, "raw_log_BF")
       expect_identical(logs[c(1L, 4L)], rep(NA_real_, 2L))
+      expect_identical(attr(sd_result, "raw_log_BF")[c(1L, 4L)], rep(NA_real_, 2L))
       expect_equal(logs, attr(sd_result, "raw_log_BF"), tolerance = 1e-12)
       expect_true(is.infinite(logs[[3L]]))
       expect_identical(sign(logs[[3L]]), if(reverse) -1 else 1)
@@ -147,6 +109,7 @@ test_that("single and gated variance composition retains indexed diagnostics and
         expect_identical(as.numeric(viewed$BF)[c(1L, 4L)], rep(NA_real_, 2L))
         expect_identical(attr(update(viewed, logBF = FALSE, BF01 = FALSE), "raw_log_BF"), logs)
       }
+      expect_identical(attr(var_result[1L, , drop = FALSE], "raw_log_BF"), NA_real_)
       order <- c(4L, 2L, 1L, 3L, 2L)
       subset <- var_result[order, c("BF", "BF_error"), drop = FALSE]
       expect_identical(attr(subset, "raw_log_BF"), logs[order])
