@@ -1168,18 +1168,34 @@ test_that("the coding depends on the order of the factors of a formula without a
 
 test_that("coding attributes are refused, also the declared attribute with formula_parsing = \"R\"", {
 
-  coded <- function(formula, coding) {
+  coded <- function(formula, coding = "R") {
     attr(formula, "coding") <- coding
     formula
   }
   refusal <- function(constructor, ...) {
     tryCatch(.fp_build(constructor, ...), RoBMA_formula_coding = identity)
   }
+  expect_refusal <- function(condition, argument, info) {
+    expect_identical(
+      class(condition), c("RoBMA_formula_coding", "RoBMA_data_error", "error", "condition"),
+      info = info
+    )
+    expect_identical(condition[["argument"]], argument, info = info)
+  }
   contradiction <- function(argument) {
     paste0(
       "The '", argument, "' formula has the attribute \"coding\" = \"declared\". ",
       "It contradicts formula_parsing = \"R\", which sets R's coding of all ",
       "formulas of the call: remove the attribute, or use formula_parsing = \"declared\"."
+    )
+  }
+  other_coding <- function(argument, value) {
+    paste0(
+      "The '", argument, "' formula has the attribute \"coding\" = ", value,
+      ". RoBMA sets the coding of every formula of a call with the argument ",
+      "'formula_parsing': remove the attribute and use formula_parsing = \"R\" ",
+      "for R's coding (the design of stats::model.matrix()) of all formulas of ",
+      "the call."
     )
   }
 
@@ -1198,6 +1214,28 @@ test_that("coding attributes are refused, also the declared attribute with formu
       random <- refusal(constructor, mods = ~ x, random = list(id = coded(~ 1 | id, "declared")), formula_parsing = "R")
       expect_identical(conditionMessage(random), contradiction("random$id"), info = info)
     }
+
+    # an attribute other than "declared" is refused under the default
+    # formula_parsing, in every formula argument, with the remedy
+    other <- if (mv) {
+      extra
+    } else if (constructor %in% c("BMA", "RoBMA", "BMA.glmm")) {
+      list(prior_heterogeneity_null = NULL)
+    }
+    mods <- do.call(refusal, c(list(constructor, mods = coded(~ g + g:x)), other))
+    expect_refusal(mods, "mods", info)
+    expect_identical(conditionMessage(mods), other_coding("mods", "\"R\""), info = info)
+    if (mv) {
+      scale <- refusal(constructor, mods = ~ x, random = ~ 1 | id, scale = list(id = coded(~ g + g:x)))
+      expect_refusal(scale, "scale$id", info)
+      expect_identical(conditionMessage(scale), other_coding("scale$id", "\"R\""), info = info)
+      expect_refusal(refusal(constructor, mods = ~ x, random = coded(~ us(1 + g:x | id))), "random", info)
+      random <- refusal(constructor, mods = ~ x, random = list(id = coded(~ us(1 + g:x | id))))
+      expect_refusal(random, "random$id", info)
+      expect_identical(conditionMessage(random), other_coding("random$id", "\"R\""), info = info)
+    } else {
+      expect_refusal(do.call(refusal, c(list(constructor, mods = ~ x, scale = coded(~ g + g:x)), other)), "scale", info)
+    }
   }
   scale <- refusal("brma", mods = ~ x, scale = coded(~ g, "declared"), formula_parsing = "R")
   expect_identical(conditionMessage(scale), contradiction("scale"))
@@ -1207,6 +1245,24 @@ test_that("coding attributes are refused, also the declared attribute with formu
     prior_unit_information_sd = 1, formula_parsing = "R", only_priors = TRUE
   ), RoBMA_formula_coding = identity)
   expect_identical(conditionMessage(yi), contradiction("yi"))
+
+  # the other forms of the formula arguments, with an attribute other than
+  # "declared" under the default formula_parsing
+  yi <- tryCatch(brma(
+    yi = coded(yi ~ g + g:x), sei = sei, data = dat, measure = "GEN",
+    prior_unit_information_sd = 1, only_priors = TRUE
+  ), RoBMA_formula_coding = identity)
+  expect_refusal(yi, "yi", "yi formula")
+  expect_refusal(refusal("brma.mv", mods = ~ x, random = list(coded(~ us(1 + g:x | id)))), "random[[1]]", "unnamed list")
+  expect_refusal(refusal(
+    "brma.mv", mods = ~ x, random = structure(list(id = ~ us(1 + g:x | id)), coding = "R")
+  ), "random", "attribute of the list")
+  expect_refusal(refusal(
+    "brma.mv", mods = ~ x, random = BayesTools::random_effects_formula(coded(~ us(1 + g:x | id)))
+  ), "random", "random_effects_formula() object")
+  invalid <- refusal("brma", mods = coded(~ g + g:x, TRUE))
+  expect_refusal(invalid, "mods", "logical attribute")
+  expect_identical(conditionMessage(invalid), other_coding("mods", "TRUE"))
 
   # a named value selects R's coding and takes part in the contradiction check
   named <- .fp_build("brma", mods = ~ 0 + g, formula_parsing = c(selected = "R"))[["value"]]
