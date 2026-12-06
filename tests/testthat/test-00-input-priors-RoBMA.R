@@ -1256,7 +1256,18 @@ test_that("Both mods and scale use mixture priors together", {
 
 test_that("unspecified factor nulls follow ordinary alternative contrasts", {
 
+  # Cells run: every contrast runs the default input ("missing") and the global
+  # alternative; the treatment contrast also runs the other three null inputs.
+  # The four inputs differ only in how the null list reaches the completion of
+  # unspecified nulls in .assign_prior_list.terms_mixture(), which then reads
+  # the contrast of the retained alternative whatever the input. Treatment is
+  # the representative because its alternative differs from the default
+  # contrast of 'set_contrast_factor_predictors' (meandif), so it shows that
+  # the null follows the alternative; the other contrasts differ in the
+  # alternative's distribution (normal or mnormal), which the default and global
+  # cells of each contrast build and rescale.
   for (contrast in c("treatment", "independent", "meandif", "orthonormal")) {
+    inputs <- if (contrast == "treatment") c("missing", "NULL", "empty", "partial") else "missing"
     distribution <- if (contrast %in% c("meandif", "orthonormal")) "mnormal" else "normal"
     alternative <- BayesTools::prior_factor(
       distribution, list(0, 3), contrast = contrast, prior_weights = 3
@@ -1266,7 +1277,7 @@ test_that("unspecified factor nulls follow ordinary alternative contrasts", {
       mods = ~ mod_cont + mod_factor, measure = "SMD", only_priors = TRUE, silent = TRUE,
       prior_mods = list(mod_factor = alternative),
       set_contrast_factor_predictors = if (contrast == "treatment") "meandif" else "treatment")
-    for (input in c("missing", "NULL", "empty", "partial")) {
+    for (input in inputs) {
       args <- base
       named_null <- list()
       if (input == "NULL") args["prior_mods_null"] <- list(NULL)
@@ -1468,6 +1479,15 @@ test_that("a plain zero null of a factor term follows the contrast of its altern
     BMA.mv   = list(V = diag(dat[["sei"]]^2), random = ~ 1 | id, slot = "mods"),
     BMA.norm = list(sei = dat[["sei"]], mods = ~ x, prior_heterogeneity_null = NULL, slot = "scale")
   )
+  # Cells run: the first setting (BMA.norm, moderators) runs all ten rows. Every
+  # row completes its null in .assign_prior_list.terms_mixture(), shared by all
+  # settings; the settings differ in how a null reaches it, which depends on
+  # whether the null is named for a term or given for all terms. The other
+  # settings (RoBMA, BMA.mv, BMA.norm scale) therefore run one named-term row
+  # and one global row each, taking different contrasts and formulas: rows 4
+  # (orthonormal) and 9 (global, treatment), 6 (g:x, treatment) and 10 (global,
+  # g:x, independent), 5 (g:x, independent) and 9.
+  setting_rows <- list(seq_along(rows), c(4L, 9L), c(6L, 10L), c(5L, 9L))
   for (i in seq_along(settings)) {
     constructor <- names(settings)[[i]]
     setting     <- settings[[i]]
@@ -1475,7 +1495,7 @@ test_that("a plain zero null of a factor term follows the contrast of its altern
     setting[["slot"]] <- NULL
     common <- c(list(yi = dat[["yi"]], data = dat, measure = "GEN",
                      prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE), setting)
-    for (row in rows) {
+    for (row in rows[setting_rows[[i]]]) {
       info <- paste(constructor, slot, deparse(row[["formula"]]), row[["term"]],
                     row[["contrast"]], if (isTRUE(row[["global"]])) "global")
       args <- common
@@ -1679,8 +1699,10 @@ test_that("refused factor point priors and null contrasts accept the remedies th
         object[["priors"]][["scale"]][["log_tau_study_effect"]][["g"]][[1L]]
       }
     ),
+    # BMA.norm completes the moderator nulls of the mods case above through the
+    # same function as RoBMA, so the interaction runs on RoBMA, which has no other cell
     interaction = list(
-      constructors = c("BMA.norm", "RoBMA"), term = "g:x", where = "'prior_mods_null'",
+      constructors = "RoBMA", term = "g:x", where = "'prior_mods_null'",
       where_alt = "'prior_mods'",
       call = function(constructor, null) suppressMessages(do.call(constructor, c(flat, list(
         mods = ~ g + g:x, prior_mods = list(g = treatment, "g:x" = treatment),

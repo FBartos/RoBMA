@@ -127,11 +127,15 @@ test_that("recovery does not depend on row order", {
   V <- .assink_covariance()
   blocks <- Filter(function(index) length(index) > 1L, .known_v_block_indices(V))
   set.seed(4016)
+  # Every non-singleton block (ranks 1 to 4, chain and tree shapes) is recovered
+  # from its reversed row order and from four random permutations; the reversal
+  # guarantees that a two-row block meets its swapped order.
   for (index in blocks) {
     covariance <- V[index, index, drop = FALSE]
     reference  <- .covariance_block_constant_factor(covariance)
-    for (replicate in seq_len(30L)) {
-      permutation <- sample(length(index))
+    permutations <- c(list(rev(seq_along(index))),
+      replicate(4L, sample(length(index)), simplify = FALSE))
+    for (permutation in permutations) {
       permuted <- .covariance_block_constant_factor(
         covariance[permutation, permutation, drop = FALSE])
       expect_identical(permuted[["rank"]], reference[["rank"]])

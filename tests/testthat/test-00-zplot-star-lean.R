@@ -1229,18 +1229,28 @@ test_that("the telescoped batch rounds and decides as the original batch routine
   # computation bit for bit, and both bodies appear in the trace.
   same_tails <- function(lane) lane == 0L || (lane %in% 1:2 && .star_lean_tail_vector())
   screened <- function(lane) !same_tails(lane)
-  same_as_batch <- function(result, lane, exact = TRUE) {
-    expect_false(is.na(result$accepted))
-    expect_identical(!is.null(result$batch), result$accepted)
-    rerun <- screened(lane) && identical(result$lanes, c(0L, lane))
-    if (isTRUE(result$accepted)) {
-      if (exact || same_tails(lane) || rerun) {
-        expect_identical(result$star, result$batch)
-      } else {
-        expect_lt(max(abs(result$star / result$batch - 1)), 1e-14)
-      }
-    } else if (lane > 0L) {
-      expect_identical(result$star, result$original)
+  # A whole sweep of results is compared at once, every cell as the scalar
+  # checks did: the values by one exact comparison of the lists, the bounded
+  # relative differences by their largest one.
+  field <- function(results, name) lapply(results, `[[`, name)
+  same_as_batch <- function(results, lane, exact = TRUE) {
+    accepted <- vapply(results, `[[`, NA, "accepted")
+    expect_false(anyNA(accepted))
+    expect_identical(!vapply(results, function(result) is.null(result[["batch"]]), NA), accepted)
+    rerun <- screened(lane) & vapply(results, function(result) {
+      identical(result[["lanes"]], c(0L, lane))
+    }, NA)
+    exactly <- which(accepted & (exact | same_tails(lane) | rerun))
+    expect_identical(field(results[exactly], "star"), field(results[exactly], "batch"))
+    rounded <- which(accepted & !(exact | same_tails(lane) | rerun))
+    if (length(rounded)) {
+      expect_lt(max(vapply(results[rounded], function(result) {
+        max(abs(result[["star"]] / result[["batch"]] - 1))
+      }, 0)), 1e-14)
+    }
+    if (lane > 0L) {
+      declined <- which(!accepted)
+      expect_identical(field(results[declined], "star"), field(results[declined], "original"))
     }
   }
   near_check <- function(lane) if (screened(lane)) c(0L, lane) else lane
@@ -1249,30 +1259,33 @@ test_that("the telescoped batch rounds and decides as the original batch routine
   decisions <- logical()
   for (lane in supported) {
     # The reviewer's fixtures: eight locations 5.75, cutoff 0, sd = sei = 1.
-    for (weight in c(0x1.0af0168000000p-26, 0x1.0af016a000000p-26)) {
-      result <- run(rep(5.75, 8L), c(weight, 1), two, lane)
-      expect_identical(result$lanes, near_check(lane))
-      same_as_batch(result, lane)
-      decisions <- c(decisions, result$accepted)
-    }
+    fixtures <- lapply(c(0x1.0af0168000000p-26, 0x1.0af016a000000p-26), function(weight) {
+      run(rep(5.75, 8L), c(weight, 1), two, lane)
+    })
+    expect_identical(field(fixtures, "lanes"), rep(list(near_check(lane)), length(fixtures)))
+    same_as_batch(fixtures, lane)
+    decisions <- c(decisions, vapply(fixtures, `[[`, NA, "accepted"))
     # Weights across the check's boundary (a rounding of the sum moves it by
-    # about 2^-53), full and short packs.
+    # about 2^-53), full and short packs: every one of the 81 x 2 cells runs,
+    # as the step at which the decision flips depends on the build's fusing.
+    sweep <- list()
     for (step in -40:40) {
       weight <- 0x1.0af0168000000p-26 + step * 2^-58
       for (nodes in list(rep(5.75, 8L), seq(5.74, 5.76, length.out = 11L))) {
-        result <- run(nodes, c(weight, 1), two, lane)
-        expect_identical(result$lanes, near_check(lane))
-        same_as_batch(result, lane)
+        sweep[[length(sweep) + 1L]] <- run(nodes, c(weight, 1), two, lane)
       }
     }
+    expect_identical(field(sweep, "lanes"), rep(list(near_check(lane)), length(sweep)))
+    same_as_batch(sweep, lane)
     # Ordinary batches of two and four bins: every lane keeps its own values.
+    ordinary <- list()
     for (loading in c(.3, 1, 3)) {
-      for (result in list(run(seq(-3, 3, length.out = 37L), c(1, .4), two, lane, loading),
-          run(seq(-3, 3, length.out = 37L), c(1, .7, .5, .3), four, lane, loading))) {
-        expect_identical(result$lanes, lane)
-        same_as_batch(result, lane, exact = FALSE)
-      }
+      ordinary <- c(ordinary, list(
+        run(seq(-3, 3, length.out = 37L), c(1, .4), two, lane, loading),
+        run(seq(-3, 3, length.out = 37L), c(1, .7, .5, .3), four, lane, loading)))
     }
+    expect_identical(field(ordinary, "lanes"), rep(list(lane), length(ordinary)))
+    same_as_batch(ordinary, lane, exact = FALSE)
   }
   # Without contraction the first fixture fails the check; a fused sum passes it.
   fused <- run(5.75, c(1, 1), two, 0L)$fused_step
@@ -1307,22 +1320,31 @@ test_that("a cancelling telescoped batch keeps the original routine's values in 
   # direct value), except the scalar lane of a build whose original batch runs
   # vector tails, which matches the batch routine run with scalar tails. A
   # batch a screened lane keeps matches to 2^10 times the tails' difference.
-  check <- function(result, lane, kept = FALSE) {
-    expect_false(is.na(result$accepted))
-    expect_identical(!is.null(result$batch), result$accepted)
+  # A list of results is checked at once, every one as the scalar check did: the
+  # values by one exact comparison of the lists, the bounded relative
+  # differences by their largest one.
+  field <- function(results, name) lapply(results, `[[`, name)
+  check <- function(results, lane, kept = FALSE) {
+    if (!length(results)) return(invisible())
+    accepted <- vapply(results, `[[`, NA, "accepted")
+    expect_false(anyNA(accepted))
+    expect_identical(!vapply(results, function(result) is.null(result[["batch"]]), NA), accepted)
     if (lane == 0L && .star_lean_tail_vector()) {
-      if (result$accepted) expect_identical(result$star, result$batch)
+      matching <- which(accepted)
+      expect_identical(field(results[matching], "star"), field(results[matching], "batch"))
     } else if (kept) {
-      expect_true(result$accepted)
-      expect_lt(max(abs(result$star / result$original - 1)), 2^10 * 2e-15)
+      expect_true(all(accepted))
+      expect_lt(max(vapply(results, function(result) {
+        max(abs(result[["star"]] / result[["original"]] - 1))
+      }, 0)), 2^10 * 2e-15)
     } else {
-      expect_identical(result$star, result$original)
+      expect_identical(field(results, "star"), field(results, "original"))
     }
   }
   fixture <- lapply(supported, function(lane) run(omega, lane))
   for (i in seq_along(supported)) {
     lane <- supported[i]
-    check(fixture[[i]], lane)
+    check(fixture[i], lane)
     expect_true(fixture[[i]]$accepted)
     expect_false(is.null(fixture[[i]]$star))
     # An ordinary batch stays in its lane; this one goes to the scalar body
@@ -1358,8 +1380,9 @@ test_that("a cancelling telescoped batch keeps the original routine's values in 
   # original values, and both sides of the check and of the screen reached.
   q <- stats::pnorm(cuts, lower.tail = FALSE)
   limit <- function(ratio) 1 + (1 - ratio) / (ratio * sum(q) - (q[2L] - q[1L]))
-  kept <- rerun <- 0L
-  decided <- logical()
+  # All 92 steps run in every lane; their results are collected (one list of
+  # the lanes' results per step) and checked together below.
+  sweep <- list()
   for (ratio in c(1e-8, 2^-10)) {
     # Steps of 2.5e-9 near the check: the amplified tail difference is about
     # 1e-8 of the value there, and pnorm places the limit to about 1e-8.
@@ -1367,28 +1390,34 @@ test_that("a cancelling telescoped batch keeps the original routine's values in 
       c(-1e-6, -2^-24, -2^-36, -2^-44, 0, 2^-44, 2^-36, 2^-24, 1e-6)
     for (d in steps) {
       weight <- limit(ratio) * (1 + d)
-      results <- lapply(supported, function(lane) run(c(1, weight, 1), lane))
-      # Every lane that gives the original routine's values decides as it does
-      # (all lanes but the scalar one of a build with vector original tails).
-      decisions <- vapply(results, `[[`, NA, "accepted")[!(supported == 0L & .star_lean_tail_vector())]
-      expect_identical(decisions, rep(decisions[[1L]], length(decisions)))
-      if (ratio == 1e-8) decided <- c(decided, decisions[[1L]])
-      for (i in seq_along(supported)) {
-        lane <- supported[i]
-        result <- results[[i]]
-        if (!screened(lane)) {
-          expect_identical(result$lanes, lane)
-          check(result, lane)
-        } else if (identical(result$lanes, c(0L, lane))) {
-          rerun <- rerun + 1L
-          check(result, lane)
-          expect_identical(result$star, results[[1L]]$star)
-        } else {
-          kept <- kept + 1L
-          expect_identical(result$lanes, lane)
-          check(result, lane, kept = TRUE)
-        }
-      }
+      sweep[[length(sweep) + 1L]] <- lapply(supported, function(lane) run(c(1, weight, 1), lane))
+    }
+    if (ratio == 1e-8) check_steps <- length(sweep)
+  }
+  # Every lane that gives the original routine's values decides as it does
+  # (all lanes but the scalar one of a build with vector original tails).
+  decisions <- lapply(sweep, function(results) {
+    vapply(results, `[[`, NA, "accepted")[!(supported == 0L & .star_lean_tail_vector())]
+  })
+  expect_identical(decisions, lapply(decisions, function(decision) rep(decision[[1L]], length(decision))))
+  decided <- vapply(decisions[seq_len(check_steps)], `[[`, NA, 1L)
+  kept <- rerun <- 0L
+  for (i in seq_along(supported)) {
+    lane <- supported[i]
+    results <- lapply(sweep, `[[`, i)
+    if (!screened(lane)) {
+      expect_identical(field(results, "lanes"), rep(list(lane), length(results)))
+      check(results, lane)
+    } else {
+      # A screened lane hands a batch to the scalar body (the lanes `c(0, lane)`
+      # of a rerun) or keeps it in its own lane.
+      reran <- vapply(results, function(result) identical(result[["lanes"]], c(0L, lane)), NA)
+      rerun <- rerun + sum(reran)
+      check(results[reran], lane)
+      expect_identical(field(results[reran], "star"), field(lapply(sweep[reran], `[[`, 1L), "star"))
+      kept <- kept + sum(!reran)
+      expect_identical(field(results[!reran], "lanes"), rep(list(lane), sum(!reran)))
+      check(results[!reran], lane, kept = TRUE)
     }
   }
   # The first sweep crosses the check; the second crosses the screen.

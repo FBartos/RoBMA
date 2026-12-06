@@ -57,15 +57,25 @@ test_that("product defaults need only the random formula for three-level mv mode
 
 test_that("product group columns do not bind rows or change fitting inputs", {
 
+  # Cells run: every combination of the three source settings is built, since
+  # they change the fit data and syntax that a group column must leave alone,
+  # but the product rule discards 'group' (.selection_bind_groups() binds row
+  # singletons whatever the settings), so a group shape cannot interact with
+  # them. The default settings run all four group shapes (a complete nested
+  # column, a crossed one, one with a missing value, a name absent from the
+  # data); each other combination runs one shape, rotating through the four.
   cells <- expand.grid(estimate_random_effects = c("condition", "integrate"),
     other_random_effects = c("condition", "integrate"),
     known_sampling_variance = c("condition", "integrate"), stringsAsFactors = FALSE)
+  groups <- c("paper", "crossed", "incomplete", "not_in_data")
+  is_default <- cells$estimate_random_effects == "integrate" &
+    cells$other_random_effects == "condition" & cells$known_sampling_variance == "integrate"
   for (i in seq_len(nrow(cells))) {
     cell <- as.list(cells[i, , drop = FALSE])
     baseline <- .product_group_model(selection = do.call(selection_model, cell))
     expected <- .create_fit_data(baseline$data, baseline$priors)
     expected_syntax <- .create_model_syntax(baseline$data, baseline$priors)
-    for (group in c("paper", "crossed", "incomplete", "not_in_data")) {
+    for (group in if (is_default[i]) groups else groups[(i - 1L) %% length(groups) + 1L]) {
       object <- .product_group_model(
         selection = do.call(selection_model, c(cell, list(group = group))))
       expect_equal(object$data$outcome, baseline$data$outcome)

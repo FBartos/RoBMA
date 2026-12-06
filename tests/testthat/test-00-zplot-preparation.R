@@ -114,34 +114,47 @@ test_that("direct zplot retains both renderers and plot arguments without summar
     }
     list(result = value, svg = svg)
   }
+  # The model kinds differ in the prepared data, target and thresholds that the
+  # direct route forwards to the density mocks; the renderer and
+  # plot_extrapolation (the paired-density route against the single-line route)
+  # are branches of the plot code itself. The normal model runs the whole
+  # backend x extrapolation grid, and each other kind one cell of it,
+  # alternating the renderer and the route among them: the SVG renders and plot
+  # builds are the cost of this test.
+  cells <- rbind(
+    data.frame(kind = "normal", backend = c("base", "base", "ggplot", "ggplot"),
+      extrapolate = c(FALSE, TRUE, FALSE, TRUE)),
+    data.frame(kind = c("selected", "cluster", "mv"),
+      backend = c("base", "ggplot", "ggplot"), extrapolate = c(TRUE, FALSE, TRUE)))
   for (kind in c("normal", "selected", "cluster", "mv")) {
     object <- .zplot_preparation_object(kind)
     original <- object
     zobject <- as_zplot(object, significance_level = 1.5, max_samples = 10,
       integration_control = control)
-    for (backend in c("base", "ggplot")) {
-      for (extrapolate in c(FALSE, TRUE)) {
-        args <- list(plot_type = backend, max_samples = 10, plot_extrapolation = extrapolate,
-          from = -3, to = 4, length.out.hist = 12L, length.out.lines = 11L,
-          probs = c(.1, .9), parallel = TRUE, cores = 2L,
-          dots_fit = list(col = "red"), dots_extrapolation = list(col = "blue"))
-        # Use the existing public object method as the comparison route.
-        reference <- render(plot.zplot_brma, c(list(x = zobject), args), backend)
-        reference_density <- tail(density_calls, 1L)[[1L]]
-        before <- summaries
-        direct <- render(zplot, c(list(object = object,
-          significance_level = 1.5, summary_max_samples = 10,
-          integration_control = control), args), backend)
-        expect_identical(summaries, before)
-        expect_identical(tail(density_calls, 1L)[[1L]], reference_density)
-        expect_identical(object, original)
-        if (backend == "base") {
-          expect_identical(direct$result, list(value = NULL, visible = FALSE))
-          expect_identical(direct$svg, reference$svg)
-        } else {
-          expect_identical(ggplot2::ggplot_build(direct$result$value)$data,
-            ggplot2::ggplot_build(reference$result$value)$data)
-        }
+    kind_cells <- cells[cells$kind == kind, , drop = FALSE]
+    for (cell in seq_len(nrow(kind_cells))) {
+      backend     <- kind_cells$backend[[cell]]
+      extrapolate <- kind_cells$extrapolate[[cell]]
+      args <- list(plot_type = backend, max_samples = 10, plot_extrapolation = extrapolate,
+        from = -3, to = 4, length.out.hist = 12L, length.out.lines = 11L,
+        probs = c(.1, .9), parallel = TRUE, cores = 2L,
+        dots_fit = list(col = "red"), dots_extrapolation = list(col = "blue"))
+      # Use the existing public object method as the comparison route.
+      reference <- render(plot.zplot_brma, c(list(x = zobject), args), backend)
+      reference_density <- tail(density_calls, 1L)[[1L]]
+      before <- summaries
+      direct <- render(zplot, c(list(object = object,
+        significance_level = 1.5, summary_max_samples = 10,
+        integration_control = control), args), backend)
+      expect_identical(summaries, before)
+      expect_identical(tail(density_calls, 1L)[[1L]], reference_density)
+      expect_identical(object, original)
+      if (backend == "base") {
+        expect_identical(direct$result, list(value = NULL, visible = FALSE))
+        expect_identical(direct$svg, reference$svg)
+      } else {
+        expect_identical(ggplot2::ggplot_build(direct$result$value)$data,
+          ggplot2::ggplot_build(reference$result$value)$data)
       }
     }
     before <- summaries

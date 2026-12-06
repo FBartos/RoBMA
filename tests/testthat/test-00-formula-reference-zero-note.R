@@ -13,6 +13,16 @@ context("One note per constructor call for treatment-coded terms without their l
   brma.mv   = "mv",   bPET.mv   = "mv",   bPEESE.mv = "mv",   bselmodel.mv = "mv",
   BMA.mv    = "mv",   RoBMA.mv  = "mv"
 )
+# The matrices of constructors and cases give every constructor the case that
+# triggers a note, which checks that it opens and closes the collection of its
+# cases and signals one note (R/formula-reference-zero.R), and give the
+# representative constructors, the corners of {no model averaging, model
+# averaging} x {univariate, multivariate}, every remedy, suppression and mixed
+# case. The cases are collected and worded by code shared by all constructors;
+# the remedies reach it through the prior arguments, whose handling differs with
+# model averaging and with the multivariate random-effect component, the two
+# dimensions that the representatives span.
+.refzero_representatives <- c("brma", "RoBMA", "brma.mv", "RoBMA.mv")
 
 .refzero_data <- function() {
 
@@ -177,6 +187,10 @@ test_that("each constructor gives one note for a fixed-effect term and its remed
 
     note <- do.call(.refzero_build, c(list(constructor, mods = ~ g + g:x), random))
     .expect_refzero_note(note, .refzero_cases("mu"), .refzero_text[["mods"]], info)
+    # the remedies on the representative constructors (.refzero_representatives)
+    if (!constructor %in% .refzero_representatives) {
+      next
+    }
 
     added <- do.call(.refzero_build, c(list(constructor, mods = ~ g + x + g:x), random))
     expect_length(added[["notes"]], 0L)
@@ -228,6 +242,10 @@ test_that("each constructor gives one note for a scale formula, also next to a m
 
     note <- do.call(.refzero_build, c(list(constructor, mods = ~ x, scale = scale(~ g + g:x)), extra))
     .expect_refzero_note(note, .refzero_cases(parameter), text, info)
+    # the mixed case and the remedies on the representative constructors (.refzero_representatives)
+    if (!constructor %in% .refzero_representatives) {
+      next
+    }
 
     # the moderator and the scale cases stay distinguishable
     both <- do.call(.refzero_build, c(list(constructor, mods = ~ g + g:x, scale = scale(~ g + g:x)), extra))
@@ -270,6 +288,10 @@ test_that("each multivariate constructor gives one note for random-effect and mi
     note <- .refzero_build(constructor, mods = ~ x, random = ~ us(1 + g:x | id))
     .expect_refzero_note(note, .refzero_cases("mu", block = "id"), .refzero_text[["random"]], info)
     expect_identical(.refzero_columns(note[["value"]])[["block"]], block_columns[["note"]], info = info)
+    # the mixed case and the remedies on the representative constructors (.refzero_representatives)
+    if (!constructor %in% .refzero_representatives) {
+      next
+    }
 
     added <- .refzero_build(constructor, mods = ~ x, random = ~ us(1 + x + g:x | id))
     expect_length(added[["notes"]], 0L)

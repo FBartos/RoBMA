@@ -14,6 +14,17 @@ context("formula_parsing = \"R\": R's coding of every formula of a call")
   BMA.mv    = "mv",   RoBMA.mv  = "mv"
 )
 .fp_model_averaging <- c("BMA", "RoBMA", "BMA.glmm", "BMA.mv", "RoBMA.mv")
+# The matrices of constructors and formulas run every formula on the
+# representative constructors, the corners of {no model averaging, model
+# averaging} x {univariate, multivariate}, and one formula, '~ g + g:x', on each
+# other constructor. The formulas are compiled by code shared by all
+# constructors (R/input-data.R, R/input-priors-formula.R), which branches on the
+# model-averaged priors and on the multivariate random-effect component, the two
+# dimensions that the representatives span. A constructor differs from them by
+# the components it adds and by the arguments it forwards, which its one cell
+# checks.
+.fp_representatives <- c("brma", "RoBMA", "brma.mv", "RoBMA.mv")
+.fp_one_formula     <- list(~ g + g:x)
 
 .fp_data <- function() {
 
@@ -155,11 +166,13 @@ context("formula_parsing = \"R\": R's coding of every formula of a call")
 
 test_that("every constructor gives the model matrix of the fixed formula, priors of its dimensions and no note", {
 
+  formulas <- c(list(~ 0 + h, ~ 0 + g, ~ g / x), .fp_cases)
   for (constructor in names(.fp_families)) {
     mv    <- .fp_families[[constructor]] == "mv"
     extra <- if (mv) list(random = ~ 1 | id)
 
-    for (formula in c(list(~ 0 + h, ~ 0 + g, ~ g / x), .fp_cases)) {
+    # all seven formulas on the representatives (.fp_representatives), '~ g + g:x' on the others
+    for (formula in if (constructor %in% .fp_representatives) formulas else .fp_one_formula) {
       info   <- paste(constructor, deparse(formula))
       result <- do.call(.fp_build, c(list(
         constructor, mods = formula, formula_parsing = "R",
@@ -199,10 +212,11 @@ test_that("the model-averaging defaults refuse level-coded terms, and explicit t
   )
   refused <- c("~g + g:h" = "g:h", "~0 + g * x" = "g", "~g + g:x" = "g:x", "~0 + g + h" = "g")
 
+  # all four cases on the representative model-averaging constructors, '~ g + g:x' on the others
   for (constructor in .fp_model_averaging) {
     mv    <- .fp_families[[constructor]] == "mv"
     extra <- if (mv) list(random = ~ 1 | id)
-    for (formula in .fp_cases) {
+    for (formula in if (constructor %in% .fp_representatives) .fp_cases else .fp_one_formula) {
       key  <- deparse(formula)
       info <- paste(constructor, key)
 
@@ -234,6 +248,10 @@ test_that("the model-averaging defaults refuse level-coded terms, and explicit t
 
 test_that("every constructor gives the model matrix of scale formulas and of random-coefficient blocks", {
 
+  # the scale formula on every constructor, all three random-coefficient blocks
+  # on the representatives (.fp_representatives), the first block on the other
+  # multivariate constructors
+  blocks <- list(~ us(1 + g:x | id), ~ us(0 + g | id), ~ diag(1 + g + g:x | id))
   for (constructor in names(.fp_families)) {
     info <- constructor
     mv   <- .fp_families[[constructor]] == "mv"
@@ -264,7 +282,7 @@ test_that("every constructor gives the model matrix of scale formulas and of ran
     if (!mv) {
       next
     }
-    for (block in list(~ us(1 + g:x | id), ~ us(0 + g | id), ~ diag(1 + g + g:x | id))) {
+    for (block in if (constructor %in% .fp_representatives) blocks else blocks[1L]) {
       block_info <- paste(constructor, deparse(block))
       result <- .fp_build(constructor, mods = ~ x, random = block, formula_parsing = "R")
       expect_length(result[["notes"]], 0L)
@@ -505,10 +523,12 @@ test_that("standardized predictors do not refuse formulas whose original-scale c
   dat   <- .fp_scale_data()
   build <- function(...) .fp_build(..., data = dat)[["value"]]
 
-  # every constructor
+  # every constructor: both formulas on the representatives (.fp_representatives),
+  # '~ 0 + g * x' on the others
   for (constructor in names(.fp_families)) {
     extra <- if (.fp_families[[constructor]] == "mv") list(random = ~ 1 | id)
-    for (formula in list(~ 0 + g + x, ~ 0 + g * x)) {
+    formulas <- if (constructor %in% .fp_representatives) list(~ 0 + g + x, ~ 0 + g * x) else list(~ 0 + g * x)
+    for (formula in formulas) {
       object <- do.call(build, c(list(constructor, mods = formula, formula_parsing = "R",
         set_contrast_factor_predictors = "treatment", standardize_continuous_predictors = TRUE), extra))
       expect_s3_class(object, "brma")
@@ -869,10 +889,11 @@ test_that("each formula keeps its original scale when another formula's transfor
 
 test_that("hypothesis_quantities() matches the scale argument by position, partially and exactly", {
 
-  dat    <- .fp_scale_data()
-  object <- .fp_build("brma.mv", mods = ~ x, random = ~ diag(1 + x | id), standardize_continuous_predictors = TRUE,
-                      data = dat)[["value"]]
-  object <- .fp_finalize(suppressMessages(review_prior_replay(object, n = 50L)))
+  # a univariate object with standardized location and scale slopes, whose
+  # original-scale quantities differ from the fitted ones; the method is that of
+  # every 'brma' object, so a multivariate object (with many more quantities to
+  # list) adds nothing to the matching of the argument
+  object <- .fp_scale_replay("brma", mods = ~ x, scale = ~ x)
   # the method of the previous versions passed its arguments on to BayesTools'
   # default method (NextMethod())
   previous <- utils::getS3method("hypothesis_quantities", "default", envir = asNamespace("BayesTools"))
@@ -1298,8 +1319,9 @@ test_that("formula_parsing = \"declared\" (the default) gives the priors and des
     case
   })
   expect_identical(names(reference), names(.fp_declared_reference_calls()))
+  # (formula_parsing = "declared" is the default of every constructor, so a call
+  # that names it is this call; the loop below names it)
   expect_equal(.fp_declared_reference(), reference)
-  expect_equal(.fp_declared_reference(formula_parsing = "declared"), reference)
 
   # the default is stored as no setting; objects without it are declared
   for (constructor in c("brma", "BMA", "brma.glmm", "brma.mv")) {

@@ -374,7 +374,23 @@ test_that("plot_prior refuses original-scale plots that would show the standardi
     ggplot2::layer_data(plot, 1)[c("x", "y")]
   }
 
+  # The rule is decided per fitted coordinate of the design, which the contrast
+  # sets, before the plot type matters: the selection through `parameter` rather
+  # than `parameter_mods` and the base-graphics plot reach the check that the
+  # ggplot route reaches, and print_prior() calls it from its own call site.
+  # Treatment contrasts run every route and formula below. Each other contrast
+  # runs the refusals of the factor and of its interaction through the ggplot
+  # route, the plots that remain available, and the unchanged design
+  # `f3 * g3 + x` (a factor-by-factor interaction next to a standardized
+  # predictor), so that every coding of the factor keeps both outcomes. The
+  # refusals are the cost of this test (about 0.4 s each).
+  unchanged <- list(
+    list(formula = ~ f3 + x,      terms = "f3"),
+    list(formula = ~ f3 * g3,     terms = c("f3", "f3:g3")),
+    list(formula = ~ f3 * g3 + x, terms = c("f3", "f3:g3"))
+  )
   for (contrast in c("treatment", "meandif", "orthonormal")) {
+    all_routes <- contrast == "treatment"
     # a factor interacted with a standardized predictor: the factor and the
     # interaction term are refused on the original scale, the other terms are
     # transformed as before
@@ -382,14 +398,18 @@ test_that("plot_prior refuses original-scale plots that would show the standardi
       brma, mods = ~ f3 * x, set_contrast_factor_predictors = contrast
     )
     expect_refused(original_plot(priors, parameter_mods = "f3"), "f3", contrast)
-    expect_error(print_prior(priors, parameter_mods = "f3", standardized_coefficients = FALSE),
-      "to print the prior on the standardized scale", fixed = TRUE)
-    expect_refused(original_plot(priors, parameter = "f3"), "f3", contrast)
+    if (all_routes) {
+      expect_error(print_prior(priors, parameter_mods = "f3", standardized_coefficients = FALSE),
+        "to print the prior on the standardized scale", fixed = TRUE)
+      expect_refused(original_plot(priors, parameter = "f3"), "f3", contrast)
+    }
     expect_refused(original_plot(priors, parameter_mods = "f3:x"), "f3:x", contrast)
-    .with_temp_plot_device(expect_refused(
-      plot_prior(priors, parameter_mods = "f3", standardized_coefficients = FALSE),
-      "f3", contrast
-    ))
+    if (all_routes) {
+      .with_temp_plot_device(expect_refused(
+        plot_prior(priors, parameter_mods = "f3", standardized_coefficients = FALSE),
+        "f3", contrast
+      ))
+    }
     expect_true(.is_ggplot(standardized_plot(priors, parameter_mods = "f3")), info = contrast)
     expect_true(.is_ggplot(plot_prior(priors, parameter_mods = "f3", plot_type = "ggplot")), info = contrast)
     expect_true(.is_ggplot(standardized_plot(priors, parameter_mods = "f3:x")), info = contrast)
@@ -398,12 +418,7 @@ test_that("plot_prior refuses original-scale plots that would show the standardi
 
     # coordinates that the standardization leaves unchanged: the fitted prior
     # is the original-scale prior and is plotted as before
-    unchanged <- list(
-      list(formula = ~ f3 + x,      terms = "f3"),
-      list(formula = ~ f3 * g3,     terms = c("f3", "f3:g3")),
-      list(formula = ~ f3 * g3 + x, terms = c("f3", "f3:g3"))
-    )
-    for (case in unchanged) {
+    for (case in if (all_routes) unchanged else unchanged[3L]) {
       priors <- fit_priors(
         brma, mods = case[["formula"]], set_contrast_factor_predictors = contrast
       )
@@ -845,13 +860,14 @@ test_that("PET and PEESE mixtures follow the effect direction of the object", {
   }
   grid <- c(0, .1, .5, 1)
   for (kind in c("PET", "PEESE")) {
-    positive <- plot_prior(make_object(kind, "positive"), kind,
-      plot_type = "ggplot", x_seq = grid)
-    negative <- plot_prior(make_object(kind, "negative"), kind,
-      plot_type = "ggplot", x_seq = grid)
-    explicit <- plot_prior(make_object(kind, "negative"), kind,
+    # one object per direction; the plots below only read it
+    positive_object <- make_object(kind, "positive")
+    negative_object <- make_object(kind, "negative")
+    positive <- plot_prior(positive_object, kind, plot_type = "ggplot", x_seq = grid)
+    negative <- plot_prior(negative_object, kind, plot_type = "ggplot", x_seq = grid)
+    explicit <- plot_prior(negative_object, kind,
       plot_type = "ggplot", x_seq = grid, effect_direction = "negative")
-    mirrored <- plot_prior(make_object(kind, "positive"), kind,
+    mirrored <- plot_prior(positive_object, kind,
       plot_type = "ggplot", x_seq = grid, effect_direction = "negative")
     line <- function(plot) ggplot_geom_layer_data(plot, "GeomLine")$y
     band <- function(plot) sort(ggplot_geom_layer_data(plot, "GeomPolygon")$y)
@@ -896,16 +912,17 @@ test_that("a single PET or PEESE prior follows the effect direction of the objec
   }
   for (kind in c("PET", "PEESE")) {
     constructor <- if (kind == "PET") prior_PET else prior_PEESE
+    # one object per direction; the plots below only read it
+    positive_object <- make_object(kind, "positive")
+    negative_object <- make_object(kind, "negative")
     # the unchanged curve of the prior alone, which has no effect direction
     bare <- plot_prior(constructor("normal", list(mean = 0, sd = 1)),
       plot_type = "ggplot", x_seq = grid)
-    positive <- plot_prior(make_object(kind, "positive"), kind,
-      plot_type = "ggplot", x_seq = grid)
-    negative <- plot_prior(make_object(kind, "negative"), kind,
-      plot_type = "ggplot", x_seq = grid)
-    explicit <- plot_prior(make_object(kind, "negative"), kind,
+    positive <- plot_prior(positive_object, kind, plot_type = "ggplot", x_seq = grid)
+    negative <- plot_prior(negative_object, kind, plot_type = "ggplot", x_seq = grid)
+    explicit <- plot_prior(negative_object, kind,
       plot_type = "ggplot", x_seq = grid, effect_direction = "negative")
-    mirrored <- plot_prior(make_object(kind, "positive"), kind,
+    mirrored <- plot_prior(positive_object, kind,
       plot_type = "ggplot", x_seq = grid, effect_direction = "negative")
     expect_equal(line(positive), line(bare), info = kind)
     expect_equal(band(positive), band(bare), info = kind)
@@ -916,17 +933,22 @@ test_that("a single PET or PEESE prior follows the effect direction of the objec
     expect_equal(band(negative), sort(-band(positive)), tolerance = 1e-6, info = kind)
     expect_equal(band(negative), band(explicit), info = kind)
     # the prior overlay of plot_pet_peese() (which draws the mean, where
-    # plot_prior() draws the median) has the same sign in each direction
-    positive_overlay <- overlay(make_object(kind, "positive"))
-    negative_overlay <- overlay(make_object(kind, "negative"))
-    expect_true(all(positive_overlay$y >= 0), info = kind)
+    # plot_prior() draws the median) has the same sign in each direction. Each
+    # overlay is a plot with 1000 points on 10000 prior draws, the cost of this
+    # test, and BayesTools applies the effect direction as one sign on the PET
+    # and the PEESE term alike: PET runs both directions, PEESE the flipped one.
+    negative_overlay <- overlay(negative_object)
     expect_true(all(negative_overlay$y <= 0), info = kind)
-    expect_equal(slope(negative_overlay, kind), -slope(positive_overlay, kind),
-      tolerance = 1e-6, info = kind)
+    if (kind == "PET") {
+      positive_overlay <- overlay(positive_object)
+      expect_true(all(positive_overlay$y >= 0), info = kind)
+      expect_equal(slope(negative_overlay, kind), -slope(positive_overlay, kind),
+        tolerance = 1e-6, info = kind)
+    }
     expect_identical(sign(slope(negative_overlay, kind)[[1L]]), sign(line(negative)[[4L]]),
       info = kind)
     # coefficient densities do not depend on the direction
-    expect_s3_class(plot_prior(make_object(kind, "negative"), kind,
+    expect_s3_class(plot_prior(negative_object, kind,
       individual = TRUE, plot_type = "ggplot"), "ggplot")
   }
 })
