@@ -648,6 +648,13 @@ test_that("R-coded formulas whose coefficients BayesTools returns keep their ori
 .fp_fitted_draws <- function(object) {
   BayesTools::transform_scale_samples(object[["fit"]], formula_scale = list())
 }
+# a prior-only object of .fp_scale_data() with standardized predictors, replayed
+# with draws of its priors (helper-review-replay.R) and finalized as a fit
+.fp_scale_replay <- function(..., parsing = "declared") {
+  object <- .fp_build(..., formula_parsing = parsing, standardize_continuous_predictors = TRUE,
+                      data = .fp_scale_data())[["value"]]
+  .fp_finalize(suppressMessages(review_prior_replay(object, n = 50L)))
+}
 
 
 test_that("a model whose original-scale coefficients are unavailable is summarized on the standardized scale with a note", {
@@ -660,10 +667,7 @@ test_that("a model whose original-scale coefficients are unavailable is summariz
   )
   # prior-only objects replayed with draws of their priors (helper-review-replay.R)
   # and finalized as a fit
-  replay <- function(..., parsing = "declared") {
-    object <- .fp_build(..., formula_parsing = parsing, standardize_continuous_predictors = TRUE, data = dat)[["value"]]
-    .fp_finalize(suppressMessages(review_prior_replay(object, n = 50L)))
-  }
+  replay <- .fp_scale_replay
   falls_back <- function(object, note, reason, sections = "estimates_mods", info) {
     stored <- summary(object)
     fitted <- summary(object, standardized_coefficients = TRUE)
@@ -708,8 +712,14 @@ test_that("a model whose original-scale coefficients are unavailable is summariz
   falls_back(replay("brma", mods = ~ g:x, parsing = "R"), missing_gx, "original_scale_not_representable",
              info = "R ~ g:x")
   not_identified <- .fp_fallback_note("the original-scale coefficients of 'mods' are not identified")
-  falls_back(expect_warning(replay("brma", mods = ~ g:h + g:x, parsing = "R"), "overspecified by R's coding", fixed = TRUE),
-             not_identified, "original_scale_not_identified", info = "R ~ g:h + g:x")
+  identified <- expect_warning(replay("brma", mods = ~ g:h + g:x, parsing = "R"), "overspecified by R's coding", fixed = TRUE)
+  falls_back(identified, not_identified, "original_scale_not_identified", info = "R ~ g:h + g:x")
+  # the stored summary carries the reason, and printed as a fit the object
+  # shows the note
+  expect_identical(attr(identified[["summary"]], "original_scale_unavailable")[["reason"]],
+                   "original_scale_not_identified")
+  class(identified) <- setdiff(class(identified), "only_priors.brma")
+  expect_output(print(identified), "the original-scale coefficients of 'mods' are not identified", fixed = TRUE)
   # BayesTools 0.5.0.9020 solves the centering shifts of a formula without an
   # intercept in its own columns, so `~ 0 + g * x` has its original-scale summary
   expect_null(attr(summary(replay("brma", mods = ~ 0 + g * x, parsing = "R"))[["estimates_mods"]], "warnings"))
@@ -1068,11 +1078,11 @@ test_that("fitted models whose original-scale coefficients are unavailable keep 
   expect_identical(sum(grepl("Original-scale summary unavailable", printed, fixed = TRUE)), 1L)
 
   # a random-effect block that BayesTools cannot map: heterogeneity summary,
-  # draws, quantities and hypotheses fall back
-  block <- do.call(brma.mv, c(list(
-    yi = dat[["yi"]], V = diag(dat[["sei"]]^2), data = dat, measure = "GEN", prior_unit_information_sd = 1,
-    mods = ~ x, random = ~ diag(1 + g:h + g:x | id), formula_parsing = "R"
-  ), settings))
+  # draws, quantities and hypotheses fall back. The expectations are notes and
+  # structure only, so a prior replay finalized as a fit (.fp_scale_replay)
+  # stands in for the fitted model.
+  block <- .fp_scale_replay("brma.mv", mods = ~ x, random = ~ diag(1 + g:h + g:x | id), parsing = "R")
+  class(block) <- setdiff(class(block), "only_priors.brma")
   random <- function(shown) {
     .fp_fallback_note("the original-scale coefficients of the 'id' block of 'random' are not identified", shown)
   }
@@ -1143,16 +1153,6 @@ test_that("fitted models whose original-scale coefficients are unavailable keep 
   expect_equal(scaled_table[row, "Mean"], mean(correlation), tolerance = 1e-8)
   expect_gt(abs(mean(correlation) - mean(r)), 0.01)
   expect_null(attr(scaled_table, "warnings"))
-
-  # R's coding: the constructor returns the fit (R's design of `~ g:h + g:x`
-  # is over-parameterized, so its original-scale coefficients are not unique)
-  identified <- suppressWarnings(do.call(brma, c(list(
-    yi = dat[["yi"]], sei = dat[["sei"]], data = dat, measure = "GEN", prior_unit_information_sd = 1,
-    mods = ~ g:h + g:x, formula_parsing = "R"
-  ), settings)))
-  expect_identical(attr(identified[["summary"]], "original_scale_unavailable")[["reason"]],
-                   "original_scale_not_identified")
-  expect_output(print(identified), "the original-scale coefficients of 'mods' are not identified", fixed = TRUE)
 })
 
 
