@@ -249,7 +249,30 @@ test_that("the original-scale prior of an allocated random-slope SD is its fitte
   expect_lt(max(abs(original[["y"]][regular] - expected)), 1e-8 * max(expected))
 })
 
-test_that("qCMDE and IWMDE of an allocated random-slope SD on the original scale are the fitted estimates in other units", {
+# Point hypotheses on the original scale of the allocated slope SD equal the
+# fitted ones at v / c, for the SD and its variance.
+.expect_random_slope_bf_units <- function(fit, scale, method) {
+
+  log_BF <- function(hypothesis, standardized) {
+    attr(hypothesis(fit, hypothesis, density_method = method, seed = 1,
+      density_control = if (method == "qCMDE") list(samples = 5000L),
+      standardized_coefficients = standardized), "raw_log_BF")
+  }
+  for (value in c(.1, .3)) {
+    fitted_value <- format(value / scale, digits = 17L)
+    info <- paste(method, value)
+    sd_original <- log_BF(paste0("tau(x) = ", value), FALSE)
+    expect_true(is.finite(sd_original), info = info)
+    expect_lt(abs(sd_original - log_BF(paste0("tau(x) = ", fitted_value), TRUE)),
+      1e-10, label = info)
+    var_original <- log_BF(paste0("tau2(x) = ", value^2), FALSE)
+    var_fitted   <- log_BF(paste0("tau2(x) = ", format((value / scale)^2, digits = 17L)), TRUE)
+    expect_lt(abs(var_original - var_fitted), 1e-10, label = info)
+    expect_lt(abs(var_original - sd_original), 1e-10, label = info)
+  }
+}
+
+test_that("an allocated random-slope SD on the original scale is the fitted target in other units", {
 
   skip_on_cran()
   fit   <- load_fit("plot_prior_random_slope")
@@ -264,6 +287,17 @@ test_that("qCMDE and IWMDE of an allocated random-slope SD on the original scale
   expect_identical(original[["parameter_spec"]][names(fitted[["parameter_spec"]])],
     fitted[["parameter_spec"]])
   expect_identical(original[["display_transform"]], list(type = "affine", offset = 0, scale = scale))
+  .expect_random_slope_bf_units(fit, scale, "KDE")
+})
+
+test_that("qCMDE and IWMDE of an allocated random-slope SD on the original scale are the fitted estimates in other units", {
+
+  skip_if_not_certification("Full-budget qCMDE/IWMDE scale parity belongs to the iwmde-qcmde case.")
+  skip_on_cran()
+  fit   <- load_fit("plot_prior_random_slope")
+  scale <- .brma_random_parameter_select(fit, "tau(x)")[["spec"]][["source_scale"]]
+  BayesTools::hypothesis_cache_clear()
+  withr::defer(BayesTools::hypothesis_cache_clear())
 
   # the plotted densities: x_original = c x_fitted, y_original = y_fitted / c
   control <- list(samples = 1000L)
@@ -282,29 +316,7 @@ test_that("qCMDE and IWMDE of an allocated random-slope SD on the original scale
     expect_lt(max(abs(curve_original[["y"]] - curve_fitted[["y"]] / scale)),
       1e-10 * max(curve_fitted[["y"]]), label = method)
   }
-
-  # point hypotheses on the original scale equal the fitted ones at v / c,
-  # for the SD and its variance
-  log_BF <- function(hypothesis, method, standardized) {
-    attr(hypothesis(fit, hypothesis, density_method = method, seed = 1,
-      density_control = if (method == "qCMDE") list(samples = 5000L),
-      standardized_coefficients = standardized), "raw_log_BF")
-  }
-  for (method in c("KDE", "qCMDE")) {
-    for (value in c(.1, .3)) {
-      fitted_value <- format(value / scale, digits = 17L)
-      info <- paste(method, value)
-      sd_original <- log_BF(paste0("tau(x) = ", value), method, FALSE)
-      expect_true(is.finite(sd_original), info = info)
-      expect_lt(abs(sd_original - log_BF(paste0("tau(x) = ", fitted_value), method, TRUE)),
-        1e-10, label = info)
-      var_original <- log_BF(paste0("tau2(x) = ", value^2), method, FALSE)
-      var_fitted   <- log_BF(paste0("tau2(x) = ", format((value / scale)^2, digits = 17L)),
-        method, TRUE)
-      expect_lt(abs(var_original - var_fitted), 1e-10, label = info)
-      expect_lt(abs(var_original - sd_original), 1e-10, label = info)
-    }
-  }
+  .expect_random_slope_bf_units(fit, scale, "qCMDE")
 })
 
 test_that("a rejected original-scale density reports its diagnostics in display units", {

@@ -66,7 +66,7 @@ much slower than the ordinary standard profile and does not run
   `skip_if_not_certification()` naming its case, and the case runs its file and
   lists it in `required_tests`; the `tooling` case holds the slow checks of the
   test tooling itself (scenario helpers, run safety and benchmark driver,
-  fit-cache producer fixtures).
+  certification runner, density profiler, fit-cache producer fixtures).
 - `Rscript tools/test-profile.R cran`: run `test-cran-smoke.R`, the only tests
   CRAN runs. `tests/testthat.R` selects it when testthat's `on_cran()` holds,
   and it skips everywhere else. It checks native-routine, S3-method, and export

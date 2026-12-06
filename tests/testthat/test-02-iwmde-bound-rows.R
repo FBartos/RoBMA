@@ -5,6 +5,7 @@ source(testthat::test_path("common-functions.R"))
 
 test_that("40-point PET density curves agree with finer normalization", {
 
+  skip_if_not_certification("The 400-point normalization reference runs in the normal-models case, which prepares both fits.")
   skip_on_cran()
   # PET rows have a Gaussian kernel times a truncated Cauchy prior on (0, Inf).
   # Compare all displayed ordinates with the finer 400-point normalization.

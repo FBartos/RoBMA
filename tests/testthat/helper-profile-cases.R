@@ -429,6 +429,7 @@ certification_cases <- function() {
         "selection-step-row-cache|",
         "jags-build-requirements|",
         "selection-certificate-proposals|selection-certificate-acceptance|",
+        "selection-certificate-sharpness|",
         "selection-node-memo|sampler-declarations-fits)|",
         "02-(distributions|glmm-aghq)"
       ),
@@ -443,8 +444,12 @@ certification_cases <- function() {
         )),
         .required_tests("test-00-selection-certificate-acceptance.R",
           "random two-group blocks follow the R certificate ladder at default and relaxed tolerances"),
-        .required_tests("test-00-selection-node-memo.R",
-          "a selection fit with factor and cluster blocks draws identically with the node memo on and off"),
+        .required_tests("test-00-selection-certificate-sharpness.R",
+          "the native ladder follows the R emulation with the gate on sharp random blocks"),
+        .required_tests("test-00-selection-node-memo.R", c(
+          "the Gaussian joint kernel agrees with the independent dense reference",
+          "a selection fit with factor and cluster blocks draws identically with the node memo on and off"
+        )),
         .required_tests("test-00-selection-coarse-blocks.R", c(
           "cluster and factor blocks give their nodes the corrected sampler",
           "a corrected chain draws identically with the node memo on and off"
@@ -470,11 +475,15 @@ certification_cases <- function() {
         .required_tests("test-00-selection-coarse-exactness.R", c(
           "the corrected chain on a rank-one cluster block targets the exact posterior",
           "the corrected chain on a rank-two factor block targets the exact posterior",
+          "the corrected chain is exact when the residual SD of a cluster block is sampled",
           "the corrected chain is exact when a loading column of a factor block is sampled",
-          "the corrected chain is exact when the weight rule is a mixture of product and best"
+          "the corrected chain is exact when the weight rule is a mixture of product and best",
+          "corrected selection sampling preserves priors, state and target"
         )),
-        .required_tests("test-00-selection-corrected-block.R",
-          "a selection model with a full sampling covariance samples its declared block with the block sampler"),
+        .required_tests("test-00-selection-corrected-block.R", c(
+          "a block started where the surrogate is poor learns its axes and samples the posterior",
+          "a selection model with a full sampling covariance samples its declared block with the block sampler"
+        )),
         .required_tests("test-00-selection-corrected-block-exactness.R", c(
           "the corrected block chain targets the exact posterior and a fixed-order sweep does not",
           "one update from exact draws of independent blocks leaves their law unchanged",
@@ -525,7 +534,7 @@ certification_cases <- function() {
         "test-01-iwmde-multilevel-selection.R"
       ),
       test_filter = anchored(
-        "02-(dfbetas|forest|funnel|hatvalues|influence|iwmde-fast-paths|",
+        "02-(dfbetas|forest|funnel|hatvalues|influence|iwmde-bound-rows|iwmde-fast-paths|",
         "iwmde-normal-predictor-grid|marginal_means|",
         "plot.*|predict|qqnorm|radial|regplot|residuals|summary.*|vif)|",
         "03-(bridgesampling|loo|zplot)"
@@ -537,6 +546,10 @@ certification_cases <- function() {
             "multilevel weightfunction formula path matches scalar fallback",
             "IWMDE dispatcher evaluates the joint density of singleton-cluster selection fits"
           )
+        ),
+        .required_tests(
+          "test-02-iwmde-bound-rows.R",
+          "40-point PET density curves agree with finer normalization"
         ),
         .iwmde_fast_required_tests()
       )
@@ -730,7 +743,8 @@ certification_cases <- function() {
         "test-01-brma.glmm.R",
         "test-01-bselmodel.R",
         "test-01-brma.mv.R",
-        "test-01-iwmde-oracle-nested.R"
+        "test-01-iwmde-oracle-nested.R",
+        "test-01-plot-prior-random.R"
       ),
       fit_names = c(
         "hypothesis_plan_treatment",
@@ -756,11 +770,12 @@ certification_cases <- function() {
         "dat.lehmann2018-3PSM",
         "dat.lehmann2018-3PSM_effect_null",
         "iwmde_known_v_tau_full",
-        "iwmde_known_v_tau_null"
+        "iwmde_known_v_tau_null",
+        "plot_prior_random_slope"
       ),
       test_filter = anchored(
-        "00-(hypothesis-plan|iwmde-ordered-targets)|",
-        "02-(hypothesis|iwmde.*|marginal_means|random-parameters)|",
+        "00-(hypothesis-plan|iwmde-ordered-targets|plot-prior-random)|",
+        "02-(hypothesis|iwmde.*|marginal_means|random-parameters|random-prior-plots)|",
         "03-(bridgesampling|loo)"
       ),
       required_tests = rbind(
@@ -780,6 +795,14 @@ certification_cases <- function() {
             "nonzero Bernoulli interior retains the regular conditional source",
             "fixed allocations with multiple total slices do not certify constant contributions"
           )
+        ),
+        .required_tests(
+          "test-00-plot-prior-random.R",
+          "qCMDE plots of gated and nested allocations of a slope are the fitted estimates in other units"
+        ),
+        .required_tests(
+          "test-02-random-prior-plots.R",
+          "qCMDE and IWMDE of an allocated random-slope SD on the original scale are the fitted estimates in other units"
         ),
         .required_tests(
           "test-02-iwmde-oracles.R",
@@ -804,12 +827,16 @@ certification_cases <- function() {
     ),
     "tooling" = list(
       description = paste(
-        "Maintainer scenario tooling (helpers, run safety, benchmark driver) and",
-        "fit-cache producer fixtures: runs that copy the package source tree,",
-        "start child R processes or build temporary scenario trees."
+        "Maintainer scenario tooling (helpers, run safety, benchmark driver), the",
+        "certification runner, the density profiler and fit-cache producer",
+        "fixtures: runs that copy the package source tree, start child R",
+        "processes or build temporary scenario trees."
       ),
       fit_sources = character(),
-      test_filter = anchored("00-scenario-(benchmark|helpers|safety)|02-cache-catalog"),
+      test_filter = anchored(
+        "00-(scenario-(benchmark|helpers|safety)|certification-process|density-profiler)|",
+        "02-cache-catalog"
+      ),
       required_tests = rbind(
         .required_tests(
           "test-00-scenario-benchmark.R",
@@ -854,10 +881,30 @@ certification_cases <- function() {
           )
         ),
         .required_tests(
+          "test-00-certification-process.R",
+          c(
+            "a real certification child returns its output and exit status through files",
+            "a real certification child past its limit is killed with its grandchild"
+          )
+        ),
+        .required_tests(
+          "test-00-density-profiler.R",
+          "profiler loader resolves its own root and reports build and omitted cases"
+        ),
+        .required_tests(
           "test-02-cache-catalog.R",
           c(
+            "producer generation refuses changed source before saving",
+            "producer generation captures all builders before later helper sources",
+            "helper initialization leaves product loading to the profile runner",
             "derived cache entries declare and validate consumed artifacts",
-            "warmed dependency objects retain first consumption conflicts"
+            "derived cache saves require current generation consumption receipts",
+            "warmed dependency objects retain first consumption conflicts",
+            "declared cache dependency cycles fail validation",
+            "dependency reads detect artifact mutation during deserialization",
+            "present corrupt info cannot authorize a derived cache save",
+            "package source hash refreshes after source edits",
+            "package source aggregates hash the declared LF bytes without unavailable values"
           )
         )
       )

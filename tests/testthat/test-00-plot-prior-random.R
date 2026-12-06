@@ -397,14 +397,74 @@ test_that("nested common SDs and gate-only SDs print their derivation on both pr
     rep(c("  sigma_total:", "  p_component_1:"), 2L))
 })
 
-test_that("original-scale SDs of gated, gate-only and nested allocations of a slope are rescaled", {
+# Replayed allocations of a slope over 'x' and the plot checks of their
+# original-scale laws, shared by the standard test below and its qCMDE
+# certification.
+.slope_allocation_data <- data.frame(yi = rep(0, 12), study = rep(1:4, each = 3),
+  other = rep(1:3, 4), x = rep(c(2, 4, 6), 4))
 
-  dat <- data.frame(yi = rep(0, 12), study = rep(1:4, each = 3), other = rep(1:3, 4),
-    x = rep(c(2, 4, 6), 4))
-  replay <- function(constructor, random, n = 200L, vi = .04, ...) review_prior_replay(constructor(
-    yi = yi, V = diag(vi, 12), mods = ~ x, random = random, data = dat,
+.slope_allocation_replay <- function(constructor, random, n = 200L, vi = .04, ...) {
+
+  review_prior_replay(constructor(
+    yi = yi, V = diag(vi, 12), mods = ~ x, random = random, data = .slope_allocation_data,
     measure = "GEN", prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE, ...
   ), n = n)
+}
+
+.slope_allocation_scale <- function(object, parameter) {
+
+  .brma_random_parameter_select(object, parameter)[["spec"]][["source_scale"]]
+}
+
+# The curve and point masses of a plot on both scales, the original one on
+# the fitted range times 'scale'. 'prior' selects the layers drawn in red,
+# the prior overlay, instead of the posterior.
+.slope_allocation_plots <- function(object, parameter, scale, upper, prior = FALSE, ...) {
+
+  lapply(c(fitted = TRUE, original = FALSE), function(standardized) {
+    set.seed(1)
+    plot <- plot(object, parameter, plot_type = "ggplot", prior = prior,
+      dots_prior = list(col = "red"), standardized_coefficients = standardized,
+      xlim = (if (standardized) 1 else scale) * c(0, upper), ...)
+    built  <- ggplot2::ggplot_build(plot)[["data"]]
+    geoms  <- vapply(plot[["layers"]], function(layer) class(layer[["geom"]])[[1L]], character(1))
+    red    <- vapply(built, function(layer) all(layer[["colour"]] == "red"), logical(1))
+    layers <- if (prior) red else !red
+    arrows <- built[layers & geoms == "GeomSegment"]
+    list(
+      curve = built[[which(layers & geoms == "GeomLine")]][, c("x", "y")],
+      atoms = data.frame(
+        x    = vapply(arrows, function(arrow) arrow[["x"]], numeric(1)),
+        mass = vapply(arrows, function(arrow) arrow[["yend"]], numeric(1)) /
+          attr(plot, "scale_y2")
+      )
+    )
+  })
+}
+
+# the original-scale curve is the fitted curve mapped by 'scale', with the
+# point masses at 'scale' times their fitted locations
+.expect_slope_allocation_plots <- function(plots, scale, label) {
+
+  fitted   <- plots[["fitted"]][["curve"]]
+  original <- plots[["original"]][["curve"]]
+  expect_gt(nrow(fitted), 50L)
+  expect_identical(nrow(original), nrow(fitted))
+  expect_lt(max(abs(original[["x"]] - scale * fitted[["x"]])), 1e-12, label = label)
+  expect_lt(max(abs(original[["y"]] - fitted[["y"]] / scale)), 1e-10 * max(fitted[["y"]]),
+    label = label)
+  atoms <- lapply(plots, `[[`, "atoms")
+  expect_identical(nrow(atoms[["original"]]), nrow(atoms[["fitted"]]))
+  expect_lt(max(abs(c(0, atoms[["original"]][["x"]] - scale * atoms[["fitted"]][["x"]]))), 1e-12,
+    label = label)
+  expect_lt(max(abs(c(0, atoms[["original"]][["mass"]] - atoms[["fitted"]][["mass"]]))), 1e-12,
+    label = label)
+}
+
+test_that("original-scale SDs of gated, gate-only and nested allocations of a slope are rescaled", {
+
+  dat <- .slope_allocation_data
+  replay <- .slope_allocation_replay
   law <- function(object, parameter, standardized) {
     BayesTools::parameter_prior_density(object[["fit"]], .brma_random_parameter_select(
       object, parameter, standardized_coefficients = standardized)[["entry"]][["selection"]])
@@ -430,69 +490,12 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
       standardized_coefficients = FALSE))
     expect_length(layers[["arrows"]], n_atoms)
   }
-  key_scale <- function(object, parameter) {
-    .brma_random_parameter_select(object, parameter)[["spec"]][["source_scale"]]
-  }
-  # The curve and point masses of a plot on both scales, the original one on
-  # the fitted range times 'scale'. 'prior' selects the layers drawn in red,
-  # the prior overlay, instead of the posterior.
-  plotted <- function(object, parameter, scale, upper, prior = FALSE, ...) {
-    lapply(c(fitted = TRUE, original = FALSE), function(standardized) {
-      set.seed(1)
-      plot <- plot(object, parameter, plot_type = "ggplot", prior = prior,
-        dots_prior = list(col = "red"), standardized_coefficients = standardized,
-        xlim = (if (standardized) 1 else scale) * c(0, upper), ...)
-      built  <- ggplot2::ggplot_build(plot)[["data"]]
-      geoms  <- vapply(plot[["layers"]], function(layer) class(layer[["geom"]])[[1L]], character(1))
-      red    <- vapply(built, function(layer) all(layer[["colour"]] == "red"), logical(1))
-      layers <- if (prior) red else !red
-      arrows <- built[layers & geoms == "GeomSegment"]
-      list(
-        curve = built[[which(layers & geoms == "GeomLine")]][, c("x", "y")],
-        atoms = data.frame(
-          x    = vapply(arrows, function(arrow) arrow[["x"]], numeric(1)),
-          mass = vapply(arrows, function(arrow) arrow[["yend"]], numeric(1)) /
-            attr(plot, "scale_y2")
-        )
-      )
-    })
-  }
-  # the original-scale curve is the fitted curve mapped by 'scale', with the
-  # point masses at 'scale' times their fitted locations
-  expect_mapped_plot <- function(plots, scale, label) {
-    fitted   <- plots[["fitted"]][["curve"]]
-    original <- plots[["original"]][["curve"]]
-    expect_gt(nrow(fitted), 50L)
-    expect_identical(nrow(original), nrow(fitted))
-    expect_lt(max(abs(original[["x"]] - scale * fitted[["x"]])), 1e-12, label = label)
-    expect_lt(max(abs(original[["y"]] - fitted[["y"]] / scale)), 1e-10 * max(fitted[["y"]]),
-      label = label)
-    atoms <- lapply(plots, `[[`, "atoms")
-    expect_identical(nrow(atoms[["original"]]), nrow(atoms[["fitted"]]))
-    expect_lt(max(abs(c(0, atoms[["original"]][["x"]] - scale * atoms[["fitted"]][["x"]]))), 1e-12,
-      label = label)
-    expect_lt(max(abs(c(0, atoms[["original"]][["mass"]] - atoms[["fitted"]][["mass"]]))), 1e-12,
-      label = label)
-  }
-  # the mass of a plotted curve between 'lower' and 'upper' (trapezoid rule)
-  curve_mass <- function(curve, lower, upper) {
-    x <- c(lower, curve[["x"]][curve[["x"]] > lower & curve[["x"]] < upper], upper)
-    y <- stats::approx(curve[["x"]], curve[["y"]], xout = x, rule = 2L)[["y"]]
-    sum(diff(x) * (utils::head(y, -1L) + utils::tail(y, -1L)) / 2)
-  }
-  # the status of every qCMDE/IWMDE density estimate run since the last reset
-  estimates <- character()
-  estimate  <- .iwmde_estimate_density
-  testthat::local_mocked_bindings(.iwmde_estimate_density = function(...) {
-    out <- estimate(...)
-    estimates <<- c(estimates, out[["diagnostics"]][["density"]][["status"]])
-    out
-  }, .package = "RoBMA")
+  key_scale          <- .slope_allocation_scale
+  plotted            <- .slope_allocation_plots
+  expect_mapped_plot <- .expect_slope_allocation_plots
 
   # a gated chain: the inclusion gate of the root times the mean-variance
-  # share. The qCMDE plot below needs 2000 draws; V = 100 I makes the
-  # likelihood nearly flat, so the replayed prior draws are close to posterior
-  # draws and the estimate passes its diagnostics with a wide margin.
+  # share, on the replay whose qCMDE plot the certification test below checks
   object <- replay(BMA.mv, ~ diag(1 + x | study), n = 2000L, vi = 100)
   scale  <- key_scale(object, "tau(x)")
   expect_lt(abs(scale - 1 / stats::sd(dat[["x"]])), 1e-14)
@@ -520,23 +523,6 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
   expect_identical(target[["parameter_spec"]][names(fitted[["parameter_spec"]])],
     fitted[["parameter_spec"]])
   expect_identical(target[["display_transform"]], list(type = "affine", offset = 0, scale = scale))
-  # the qCMDE plot of the replay as a fitted object (an 'only_priors' object
-  # plots its prior): the estimator runs on both scales, the curve is the
-  # fitted one in other units, and the one point mass, at zero, is the share
-  # of draws with the gate off
-  class(object) <- setdiff(class(object), "only_priors.brma")
-  estimates <- character()
-  plots <- plotted(object, "tau(x)", scale, 1.5, density_method = "qCMDE",
-    density_control = list(samples = 600L))
-  expect_identical(estimates, c("ok", "ok"))
-  expect_mapped_plot(plots, scale, "gated qCMDE")
-  gates <- unlist(lapply(object[["formula_design"]][["mu"]][["random_allocations"]],
-    function(allocation) vapply(allocation[["inclusion"]], `[[`, character(1), "indicator_name")))
-  expect_length(gates, 1L)
-  gate_off <- mean(as.matrix(object[["fit"]][["mcmc"]])[, gates] == 0)
-  expect_identical(nrow(plots[["original"]][["atoms"]]), 1L)
-  expect_identical(plots[["original"]][["atoms"]][["x"]], 0)
-  expect_lt(abs(plots[["original"]][["atoms"]][["mass"]] - gate_off), 1e-12)
 
   # a gate-only allocation of a slope block: the scale prior times its gate,
   # which the key does not declare allocation-derived
@@ -582,8 +568,8 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
   expect_lt(max(abs(atoms[["x"]] - c(0, scale * point))), 1e-12)
   expect_lt(max(abs(atoms[["mass"]] - c(.6, .2))), 1e-12)
 
-  # a nested chain (two Dirichlet shares): the same rescaled law; 2000 draws
-  # and V = 100 I for its qCMDE plot, as above
+  # a nested chain (two Dirichlet shares): the same rescaled law, on the
+  # replay whose qCMDE plot the certification test below checks
   object <- replay(brma.mv, list(study = ~ diag(1 + x | study), other = ~ id(1 | other)),
     n = 2000L, vi = 100)
   scale  <- key_scale(object, "study: tau(x)")
@@ -597,17 +583,65 @@ test_that("original-scale SDs of gated, gate-only and nested allocations of a sl
   expect_true(is.na(key_scale(object, "study: tau(intercept)")))
   expect_error(print_prior(object, "study: tau(intercept)", standardized_coefficients = FALSE,
     silent = TRUE), class = "BayesTools_hypothesis_unavailable")
-  # its qCMDE plot on both scales, as a fitted object: the two-block covariance
-  # shortcut leaves this block to the generic evaluator. Under the nearly flat
-  # likelihood the posterior is close to the replayed draws, so the estimated
-  # mass between consecutive deciles of the draws is their share, 0.1, within
-  # .02 (three binomial standard errors at 2000 draws).
+})
+
+test_that("qCMDE plots of gated and nested allocations of a slope are the fitted estimates in other units", {
+
+  skip_if_not_certification("Calibrated qCMDE plots of slope allocations belong to the iwmde-qcmde case.")
+  # the status of every qCMDE/IWMDE density estimate run since the last reset
+  estimates <- character()
+  estimate  <- .iwmde_estimate_density
+  testthat::local_mocked_bindings(.iwmde_estimate_density = function(...) {
+    out <- estimate(...)
+    estimates <<- c(estimates, out[["diagnostics"]][["density"]][["status"]])
+    out
+  }, .package = "RoBMA")
+  # the mass of a plotted curve between 'lower' and 'upper' (trapezoid rule)
+  curve_mass <- function(curve, lower, upper) {
+    x <- c(lower, curve[["x"]][curve[["x"]] > lower & curve[["x"]] < upper], upper)
+    y <- stats::approx(curve[["x"]], curve[["y"]], xout = x, rule = 2L)[["y"]]
+    sum(diff(x) * (utils::head(y, -1L) + utils::tail(y, -1L)) / 2)
+  }
+
+  # a gated chain: the inclusion gate of the root times the mean-variance
+  # share. The qCMDE plot needs 2000 draws; V = 100 I makes the likelihood
+  # nearly flat, so the replayed prior draws are close to posterior draws and
+  # the estimate passes its diagnostics with a wide margin.
+  object <- .slope_allocation_replay(BMA.mv, ~ diag(1 + x | study), n = 2000L, vi = 100)
+  scale  <- .slope_allocation_scale(object, "tau(x)")
+  # the qCMDE plot of the replay as a fitted object (an 'only_priors' object
+  # plots its prior): the estimator runs on both scales, the curve is the
+  # fitted one in other units, and the one point mass, at zero, is the share
+  # of draws with the gate off
   class(object) <- setdiff(class(object), "only_priors.brma")
   estimates <- character()
-  plots <- plotted(object, "study: tau(x)", scale, 1.2, density_method = "qCMDE",
+  plots <- .slope_allocation_plots(object, "tau(x)", scale, 1.5, density_method = "qCMDE",
+    density_control = list(samples = 600L))
+  expect_identical(estimates, c("ok", "ok"))
+  .expect_slope_allocation_plots(plots, scale, "gated qCMDE")
+  gates <- unlist(lapply(object[["formula_design"]][["mu"]][["random_allocations"]],
+    function(allocation) vapply(allocation[["inclusion"]], `[[`, character(1), "indicator_name")))
+  expect_length(gates, 1L)
+  gate_off <- mean(as.matrix(object[["fit"]][["mcmc"]])[, gates] == 0)
+  expect_identical(nrow(plots[["original"]][["atoms"]]), 1L)
+  expect_identical(plots[["original"]][["atoms"]][["x"]], 0)
+  expect_lt(abs(plots[["original"]][["atoms"]][["mass"]] - gate_off), 1e-12)
+
+  # a nested chain (two Dirichlet shares), 2000 draws and V = 100 I as above:
+  # its qCMDE plot on both scales, as a fitted object. The two-block
+  # covariance shortcut leaves this block to the generic evaluator. Under the
+  # nearly flat likelihood the posterior is close to the replayed draws, so
+  # the estimated mass between consecutive deciles of the draws is their
+  # share, 0.1, within .02 (three binomial standard errors at 2000 draws).
+  object <- .slope_allocation_replay(brma.mv,
+    list(study = ~ diag(1 + x | study), other = ~ id(1 | other)), n = 2000L, vi = 100)
+  scale  <- .slope_allocation_scale(object, "study: tau(x)")
+  class(object) <- setdiff(class(object), "only_priors.brma")
+  estimates <- character()
+  plots <- .slope_allocation_plots(object, "study: tau(x)", scale, 1.2, density_method = "qCMDE",
     density_control = list(samples = 2000L))
   expect_identical(estimates, c("ok", "ok"))
-  expect_mapped_plot(plots, scale, "nested qCMDE")
+  .expect_slope_allocation_plots(plots, scale, "nested qCMDE")
   expect_identical(nrow(plots[["original"]][["atoms"]]), 0L)
   draws <- as.numeric(.brma_random_parameter_select(object, "study: tau(x)",
     standardized_coefficients = TRUE)[["samples"]])

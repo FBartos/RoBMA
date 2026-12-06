@@ -35,6 +35,7 @@ skip_on_cran()
 
 test_that("the Gaussian joint kernel agrees with the independent dense reference", {
 
+  skip_if_not_certification("The compiled dense-reference probe runs in the numerical-kernels case.")
   compiler <- .node_memo_compiler()
   skip_if(length(compiler$command) == 0L || !nzchar(Sys.which(compiler$command[[1L]])),
           "A C++ compiler is required.")

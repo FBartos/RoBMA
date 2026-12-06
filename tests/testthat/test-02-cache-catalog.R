@@ -268,6 +268,7 @@ test_that("test cache roots isolate profiles", {
 
 test_that("producer generation refuses changed source before saving", {
 
+  skip_if_not_certification("These copied-source cache fixtures belong to the tooling case.")
   skip_on_cran()
   for (target in c("tests/testthat/test-01-brma.mv.R", "R/BMA.glmm.R")) {
     .with_cache_source_fixture(function(e, root) {
@@ -300,6 +301,7 @@ test_that("producer generation refuses changed source before saving", {
 
 test_that("producer generation captures all builders before later helper sources", {
 
+  skip_if_not_certification("These copied-source cache fixtures belong to the tooling case.")
   skip_on_cran()
   .with_cache_source_fixture(function(e, root) {
     first <- "brma.mv_block_mvn_random"
@@ -317,6 +319,7 @@ test_that("producer generation captures all builders before later helper sources
 
 test_that("helper initialization leaves product loading to the profile runner", {
 
+  skip_if_not_certification("These copied-source cache fixtures belong to the tooling case.")
   skip_on_cran()
   skip_if_not_installed("processx")
   .with_cache_source_fixture(function(e, root) {
@@ -428,6 +431,7 @@ test_that("derived cache entries declare and validate consumed artifacts", {
 
 test_that("derived cache saves require current generation consumption receipts", {
 
+  skip_if_not_certification("These copied-source cache fixtures belong to the tooling case.")
   skip_on_cran()
   .with_cache_source_fixture(function(e, root) {
     parents <- .cache_dependency_parents(e)
@@ -490,6 +494,7 @@ test_that("warmed dependency objects retain first consumption conflicts", {
 
 test_that("declared cache dependency cycles fail validation", {
 
+  skip_if_not_certification("These copied-source cache fixtures belong to the tooling case.")
   skip_on_cran()
   .with_cache_source_fixture(function(e, root) {
     parents <- .cache_dependency_parents(e)
@@ -507,6 +512,7 @@ test_that("declared cache dependency cycles fail validation", {
 
 test_that("dependency reads detect artifact mutation during deserialization", {
 
+  skip_if_not_certification("These copied-source cache fixtures belong to the tooling case.")
   skip_on_cran()
   .with_cache_source_fixture(function(e, root) {
     parents <- .cache_dependency_parents(e)
@@ -524,6 +530,7 @@ test_that("dependency reads detect artifact mutation during deserialization", {
 
 test_that("present corrupt info cannot authorize a derived cache save", {
 
+  skip_if_not_certification("These copied-source cache fixtures belong to the tooling case.")
   skip_on_cran()
   .with_cache_source_fixture(function(e, root) {
     parents <- .cache_dependency_parents(e)
@@ -805,6 +812,7 @@ test_that("cache source hash requires a complete source root", {
 
 test_that("package source hash refreshes after source edits", {
 
+  skip_if_not_certification("This copied-source hash fixture belongs to the tooling case.")
   real_root    <- .fit_cache_source_root()
   source_files <- .fit_cache_source_files(package_root = real_root, relative = TRUE)
   skip_if_not(
@@ -1647,6 +1655,7 @@ test_that("cache text hashes use binary UTF-8 LF and preserve empty semantics", 
 
 test_that("package source aggregates hash the declared LF bytes without unavailable values", {
 
+  skip_if_not_certification("These copied-source cache fixtures belong to the tooling case.")
   skip_on_cran()
   .with_cache_source_fixture(function(e, root) {
     files <- e$.fit_cache_source_files(package_root = root)

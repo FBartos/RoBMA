@@ -192,6 +192,7 @@ test_that("a block decides its kernel once, at the end of adaptation, judging ra
 
 test_that("a block started where the surrogate is poor learns its axes and samples the posterior", {
 
+  skip_if_not_certification("The poor-start chains (about 12 s) run in the numerical-kernels case.")
   skip_if_not_installed("rjags")
   skip_if_not_installed("coda")
   # While adapting, a rejected correction is followed by one exact sweep, so the
