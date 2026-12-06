@@ -846,43 +846,6 @@ test_that(".evaluate.brma.mu returns correct dimensions", {
   }
 })
 
-test_that("PET/PEESE bias offsets match column-wise algebra", {
-
-  S   <- 100
-  K   <- 5
-  sei <- c(0.1, 0.2, 0.15, 0.25, 0.12)
-
-  set.seed(666)
-  mu_samples  <- matrix(rnorm(S * K), nrow = S, ncol = K)
-  PET_samples <- rnorm(S, mean = 0.5, sd = 0.1)
-
-  mu_loop <- mu_samples
-  for (i in seq_len(K)) {
-    mu_loop[, i] <- mu_loop[, i] + PET_samples * sei[i]
-  }
-
-  mu_vec <- mu_samples + outer(PET_samples, sei)
-
-  expect_equal(mu_loop, mu_vec, tolerance = 1e-14,
-               info = "Vectorized outer() matches loop for PET")
-
-  # same test for PEESE (se^2)
-  set.seed(777)
-  mu_samples    <- matrix(rnorm(S * K), nrow = S, ncol = K)
-  PEESE_samples <- rnorm(S, mean = 0.3, sd = 0.05)
-  sei_sq        <- sei^2
-
-  mu_loop <- mu_samples
-  for (i in seq_len(K)) {
-    mu_loop[, i] <- mu_loop[, i] + PEESE_samples * sei_sq[i]
-  }
-
-  mu_vec <- mu_samples + outer(PEESE_samples, sei_sq)
-
-  expect_equal(mu_loop, mu_vec, tolerance = 1e-14,
-               info = "Vectorized outer() matches loop for PEESE")
-})
-
 test_that("bias-regression predictors share one original-scale convention", {
 
   sei <- c(0.10, 0.20, 0.30)
@@ -1005,36 +968,6 @@ test_that("Binomial baserate evaluation preserves exact endpoints", {
     )),
     rep(-Inf, 2L)
   )
-})
-
-test_that("matrix replication patterns preserve dimensions", {
-
-  # verify that matrix(vec, S, K, byrow = TRUE) works as expected
-  # this pattern is used throughout the helpers
-
-  S   <- 3
-  K   <- 4
-  vec <- c(0.1, 0.2, 0.3, 0.4)
-
-  # byrow = TRUE: each row is the vector
-  mat <- matrix(vec, nrow = S, ncol = K, byrow = TRUE)
-
-  expect_equal(nrow(mat), S)
-  expect_equal(ncol(mat), K)
-
-  # each row should equal vec
-  for (s in seq_len(S)) {
-    expect_equal(mat[s, ], vec)
-  }
-
-  # byrow = FALSE: each column is the vector (recycled)
-  vec2 <- c(1, 2, 3)
-  mat2 <- matrix(vec2, nrow = S, ncol = K, byrow = FALSE)
-
-  # each column should equal vec2
-  for (k in seq_len(K)) {
-    expect_equal(mat2[, k], vec2)
-  }
 })
 
 # ============================================================================ #

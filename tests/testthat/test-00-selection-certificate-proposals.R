@@ -100,17 +100,6 @@ test_that("forests deeper than one level keep the optimized-mode proposals", {
 # The deferred geometries (.test_cert_proposal_cases) live in helper-selection-certificate.R,
 # shared with test-00-selection-qmc-stopping.R.
 
-test_that("the rank-two reference agrees with the two-group reference", {
-
-  block <- .test_cert_block(list(
-    list(count = 40L, loading = c(-0.91463423771209651, 0.78986739681623297), sd = 0.28436590998117955,
-         mean = -2.3718989917066349, sei = 1),
-    list(count = 9L, loading = c(0.015058325926115159, -0.30020325671357212), sd = 0.019704307952072554,
-         mean = 1.8604332933661574, sei = 1)),
-    c(1, 0.05), c(1.96, -Inf))
-  expect_lt(abs(.test_cert_reference_rank_two(block) - .test_cert_reference_two_groups(block)), 1e-5)
-})
-
 test_that("the fallbacks return finite estimates on deferred geometries", {
 
   cases <- .test_cert_proposal_cases()

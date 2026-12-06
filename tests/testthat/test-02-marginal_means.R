@@ -1090,6 +1090,9 @@ test_that("marginal_means stores BayesTools marginal inference", {
   expect_false(mm[["normal_approximation"]])
   expect_equal(mm[["density_method"]], "KDE")
   expect_identical(mm[["source_object"]], fits[["bcg_meta-regression2"]])
+  # the print contracts are in "marginal_means print contracts preserve the
+  # original objects"; here the printed summary of a stored object carries its title
+  expect_true(any(grepl("Marginal Means", capture.output(print(summary(mm))), fixed = TRUE)))
 })
 
 
@@ -1286,35 +1289,6 @@ test_that("marginal_means attaches qCMDE densities and refreshes BFs", {
   expect_equal(hypothesis_bf[["method"]], "Savage-Dickey (qCMDE)")
   expect_equal(level_bf[["method"]], "prior-posterior odds")
   expect_true(is.finite(attr(level_bf, "raw_BF")))
-})
-
-
-test_that("marginal_means print methods preserve objects and reject unused dots", {
-
-  mm <- marginal_means(
-    fits[["bcg_meta-regression2"]],
-    n_samples = smoke_samples
-  )
-  summary_mm <- summary(mm)
-
-  summary_print <- NULL
-  summary_output <- capture.output(
-    summary_print <- withVisible(print(summary_mm))
-  )
-  expect_identical(summary_print[["value"]], summary_mm)
-  expect_false(summary_print[["visible"]])
-  expect_true(any(grepl("Marginal Means", summary_output, fixed = TRUE)))
-
-  object_print <- NULL
-  capture.output(object_print <- withVisible(print(mm)))
-  expect_identical(object_print[["value"]], mm)
-  expect_false(object_print[["visible"]])
-
-  expect_warning(summary(mm, obsolete = TRUE), "Unused argument.*'obsolete'")
-  expect_warning(
-    invisible(capture.output(print(summary_mm, obsolete = TRUE))),
-    "Unused argument.*'obsolete'"
-  )
 })
 
 

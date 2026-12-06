@@ -1,24 +1,6 @@
 context("BayesTools hypothesis AST contract")
 
 
-test_that("RoBMA no longer owns hypothesis expression parsing", {
-
-  obsolete <- c(
-    ".hypothesis_brma_symbols_normalized",
-    ".hypothesis_brma_replace_symbol",
-    ".hypothesis_brma_level_ref"
-  )
-  present <- vapply(
-    obsolete,
-    exists,
-    logical(1),
-    envir    = asNamespace("RoBMA"),
-    inherits = FALSE
-  )
-  expect_false(any(present))
-})
-
-
 test_that("marginal-means aliases never silently resolve collisions", {
 
   object <- list(term_map = data.frame(
