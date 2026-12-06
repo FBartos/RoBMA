@@ -43,8 +43,15 @@ test_that("hypothesis_quantities() renders the plans that hypothesis() executes"
   quantities <- list()
   # Every refusal is checked in both profiles. The qCMDE/IWMDE ordinates of
   # admitted statements are numerical computations; they run in the
-  # certification profile (case 'iwmde-qcmde').
-  for (name in names(fits)) {
+  # certification profile (case 'iwmde-qcmde'), which also sweeps every fit and
+  # runs every refusal with every method. The standard profile skips the fit
+  # 'model_averaged': BMA.norm() has the model-averaged intercept, factor
+  # (mean-difference contrast) and heterogeneity priors of 'robma_mixture',
+  # whose 13 statements and plan statuses (every non-bias quantity) are the
+  # same, and its factor contrasts have their own tests below. 'orthonormal'
+  # stays: it is the only fit with that contrast coding.
+  swept <- if (is_certification_profile()) names(fits) else setdiff(names(fits), "model_averaged")
+  for (name in swept) {
     quantities[[name]] <- .expect_plans_consistent(
       fits[[name]], info = name, run_precomputed = is_certification_profile()
     )
@@ -1180,7 +1187,12 @@ test_that("a two-level ordered factor tests its level and the level contrast ali
   # The level 'g[b]' is the ordered total, N(0, 1), and 'g[a]' is fixed at 0.
   statements <- c("g[b] = 0", "g[b] = g[a]", "g[b] - g[a] = 0")
   for (method in c("KDE", "qCMDE")) {
-    results <- lapply(statements, function(statement) {
+    # KDE runs the three statements. "g[b] = g[a]" is rewritten to
+    # "g[b] - g[a] = 0": the two have one plan (the same parsed source and
+    # linear target; only the labels differ), so qCMDE runs the point
+    # statement and one of the two rewritten ones.
+    used <- if (identical(method, "qCMDE")) statements[c(1L, 3L)] else statements
+    results <- lapply(used, function(statement) {
       suppressWarnings(hypothesis(
         fit, statement, density_method = method, include_densities = TRUE, seed = 1,
         density_control = if (identical(method, "qCMDE")) list(n_points = 20, samples = 100)
@@ -1297,12 +1309,29 @@ test_that("a random-effect variance and its standard deviation give the same Bay
 })
 
 
+# The two- and three-level nested-allocation stand-ins of the three tests below,
+# built once per file: the tests only read them (statuses, plans and
+# hypothesis() requests), mock nothing they are built with, and read no empty
+# plan cache. The stand-in with varying draws is built where it is used.
+.nested_object_cache <- new.env(parent = emptyenv())
+
+.nested_object <- function(levels = 2L) {
+
+  key <- paste0("levels", levels)
+  if (is.null(.nested_object_cache[[key]])) {
+    .nested_object_cache[[key]] <- nested_allocation_random_object(levels = levels)
+  }
+
+  return(.nested_object_cache[[key]])
+}
+
+
 test_that("point hypotheses with an inexact prior ordinate are refused with its class", {
 
   # An SD component of an allocation nested three levels deep is the scale
   # prior times three independent shares: BayesTools gives it a plotting
   # density without an exact ordinate.
-  object <- nested_allocation_random_object(levels = 3L)
+  object <- .nested_object(levels = 3L)
   quantities <- hypothesis_quantities(object)
   nested <- quantities[quantities[["parameter"]] == "(mu) study: tau(x)", , drop = FALSE]
   expect_false(unique(nested[["point_test"]]))
@@ -1338,7 +1367,7 @@ test_that("point hypotheses on SDs of two-level nested allocations use their exa
   # The SD components of a two-level nested allocation are the scale prior
   # times two independent shares, and the totals of its split the scale prior
   # times one share: BayesTools gives both an exact prior density.
-  object <- nested_allocation_random_object()
+  object <- .nested_object()
   quantities <- hypothesis_quantities(object)
   nested <- quantities[quantities[["parameter"]] %in%
                          c("(mu) study: tau(x)", "(mu) study: tau2(x)",
@@ -1371,12 +1400,12 @@ test_that("region prior probabilities come from prior draws only for densities w
   # prior probabilities come from prior draws; the exact prior densities of
   # an SD nested two levels deep and of the ungated SD have it.
   nested <- engine_plans(
-    nested_allocation_random_object(levels = 3L), "`(mu) study: tau(x)` > 0.4"
+    .nested_object(levels = 3L), "`(mu) study: tau(x)` > 0.4"
   )[[1L]]
   expect_false(BayesTools::prior_density_has_provenance(nested[["prior_density"]]))
   expect_true(nested[["prior_draws"]])
   two_level <- engine_plans(
-    nested_allocation_random_object(), "`(mu) study: tau(x)` > 0.4"
+    .nested_object(), "`(mu) study: tau(x)` > 0.4"
   )[[1L]]
   expect_true(BayesTools::prior_density_has_provenance(two_level[["prior_density"]]))
   expect_false(two_level[["prior_draws"]])

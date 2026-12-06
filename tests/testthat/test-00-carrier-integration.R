@@ -1,15 +1,23 @@
 source(testthat::test_path("common-functions.R"))
 
+# The fits are loaded once per file: no test below edits them, mocks a function
+# they are built with, or reads an empty plan or normalization cache for them.
+.carrier_integration_cache <- new.env(parent = emptyenv())
+
 .carrier_integration_fits <- function(){
 
-  list(
-    treatment = load_fit("lane_carrier_treatment"),
-    meandif = load_fit("lane_carrier_meandif"),
-    nonzero = load_fit("lane_carrier_nonzero"),
-    averaged = load_fit("lane_carrier_averaged"),
-    ordinary = load_fit("lane_carrier_ordinary"),
-    gated = load_fit("lane_carrier_gated")
-  )
+  if(is.null(.carrier_integration_cache[["fits"]])){
+    .carrier_integration_cache[["fits"]] <- list(
+      treatment = load_fit("lane_carrier_treatment"),
+      meandif = load_fit("lane_carrier_meandif"),
+      nonzero = load_fit("lane_carrier_nonzero"),
+      averaged = load_fit("lane_carrier_averaged"),
+      ordinary = load_fit("lane_carrier_ordinary"),
+      gated = load_fit("lane_carrier_gated")
+    )
+  }
+
+  .carrier_integration_cache[["fits"]]
 }
 
 test_that("public no-intercept moderator means use the fitted contrast basis", {
@@ -78,12 +86,16 @@ test_that("expanded public factor groups retain every statement-major result row
 
 test_that("point and region marginal groups select their own execution method", {
   skip_on_cran()
-  means <- marginal_means(.carrier_integration_fits()$ordinary, bf = FALSE)
+  # The assertions compare the grouped runs with the separate ones, so the
+  # density budget is the small one of .expect_plans_consistent()
+  # (helper-contracts.R): n_samples = 500 and list(n_points = 20, samples = 50).
+  means <- marginal_means(.carrier_integration_fits()$ordinary, bf = FALSE, n_samples = 500)
+  control <- list(n_points = 20, samples = 50)
   statements <- c("g1[10] - g1[20] = 0", "g1[10] > 0")
   for(method in c("qCMDE", "IWMDE")){
-    separate <- lapply(statements, function(statement) hypothesis(means, statement, density_method = method, include_densities = TRUE, include_probabilities = TRUE, seed = 1))
-    combined <- hypothesis(means, statements, density_method = method, include_densities = TRUE, include_probabilities = TRUE, seed = 1)
-    reversed <- hypothesis(means, rev(statements), density_method = method, include_densities = TRUE, include_probabilities = TRUE, seed = 1)
+    separate <- lapply(statements, function(statement) hypothesis(means, statement, density_method = method, density_control = control, include_densities = TRUE, include_probabilities = TRUE, seed = 1))
+    combined <- hypothesis(means, statements, density_method = method, density_control = control, include_densities = TRUE, include_probabilities = TRUE, seed = 1)
+    reversed <- hypothesis(means, rev(statements), density_method = method, density_control = control, include_densities = TRUE, include_probabilities = TRUE, seed = 1)
     expected <- unlist(lapply(separate, function(result) attr(result, "raw_log_BF")), use.names = FALSE)
     expect_equal(attr(combined, "raw_log_BF"), expected, tolerance = 1e-12)
     expect_equal(attr(reversed, "raw_log_BF"), rev(expected), tolerance = 1e-12)
@@ -138,7 +150,9 @@ test_that("declared stochastic contribution refusals are planned for levels and 
     slope <- BayesTools::prior_factor("normal", list(0, 1), contrast = "treatment")
     attr(slope, "multiply_by") <- multiplier
     fit <- load_fit(if (is.numeric(multiplier)) "lane_contribution_constant2" else "lane_contribution_tau")
-    means <- marginal_means(fit, bf = FALSE)
+    # The assertions are plan statuses and refusals, which do not read the
+    # draws: n_samples = 500, as in .expect_plans_consistent() (helper-contracts.R).
+    means <- marginal_means(fit, bf = FALSE, n_samples = 500)
     for(statement in c("g[B] = 0.1", "g[B] - g[A] = 0.1")){
       plan <- engine_plan_marginal_means(means, statement)
       expect_null(engine_plan_status(plan, means, "KDE"))

@@ -968,6 +968,23 @@ engine_formula_route <- function(fit, parameter, target) {
   statement[["left"]][["label"]]
 }
 
+# Whether the refusal of a plan is raised before the density method is
+# consulted: .hypothesis_model_plan_status() returns the refusal of the whole
+# plan (fixed quantities, unsupported statements) and then the refusal of a
+# point target (its prior ordinate) for every method, and hypothesis() checks
+# every plan before it evaluates one. The refusals that follow (of the source
+# draws, the capability of the backend, and the quantity's own refusal of the
+# method) depend on the method.
+.plan_refusal_precedes_method <- function(plan) {
+
+  if (!is.null(plan[["refusal"]])) {
+    return(TRUE)
+  }
+  isTRUE(plan[["point"]]) && any(vapply(plan[["targets"]], function(target) {
+    !is.null(BayesTools:::.hypothesis_model_plan_target_refusal(target))
+  }, logical(1)))
+}
+
 .expect_plans_consistent <- function(object, info, run_precomputed = TRUE) {
 
   metadata   <- .brma_parameter_catalog_metadata(object)
@@ -1016,9 +1033,28 @@ engine_formula_route <- function(fit, parameter, target) {
     for (type in c("point", "region", "contrast")) {
       for (plan in plans[[type]]) {
         statement <- .plan_statement_text(plan)
-        for (method in BayesTools:::.hypothesis_model_quantities_methods(provider)) {
+        methods   <- BayesTools:::.hypothesis_model_quantities_methods(provider)
+        # Certification runs every refusal with every method. The standard
+        # profile runs a refusal that precedes the density method (the plan's
+        # own and its point targets', .plan_refusal_precedes_method()) with the
+        # first method, KDE, and compares the plan status of the other methods
+        # with it: hypothesis() raises that refusal before it reaches the
+        # method, so the qCMDE/IWMDE runs would repeat the KDE one. Refusals
+        # that depend on the method, and every comparison of an admitted
+        # statement, keep every method.
+        first_refusal  <- engine_plan_status(plan, object, methods[[1L]], provider)
+        shared_refusal <- !is_certification_profile() && !is.null(first_refusal) &&
+          .plan_refusal_precedes_method(plan)
+        for (method in methods) {
           refusal <- engine_plan_status(plan, object, method, provider)
           case    <- paste(row_info, statement, method)
+          if (shared_refusal && !identical(method, methods[[1L]])) {
+            expect_identical(
+              refusal[c("class", "reason")], first_refusal[c("class", "reason")],
+              info = case
+            )
+            next
+          }
           precomputed <- method %in% c("qCMDE", "IWMDE")
           if (is.null(refusal) && precomputed &&
               (!run_precomputed || paste(type, method) %in% ran_precomputed ||
