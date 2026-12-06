@@ -410,9 +410,47 @@ expect_printed_summary <- function(summary_object, name) {
 }
 
 
+# The standard profile checks the contract on these cached fits instead of every
+# one; the certification profile, and any run where one of these fits is not
+# active, sweeps all active fits. The fits were chosen from the summaries of the
+# whole standard catalog so that together they reach every value that the full
+# sweep reaches of: the model class, the outcome type, the moderator / scale /
+# random / multilevel / bias / RoBMA flags of the summary attributes, the known-V
+# parameterization (requested and used), the presence of a selection model, the
+# non-empty summary sections, the shape of each table (its classes, columns and
+# title), and the printed model name. The contract checks are per fit, so a fit
+# that differs in none of these values adds nothing to the sweep.
+summary_representative_fits <- c(
+  # RoBMA, multilevel location-scale, selection model: all three inclusion tables
+  "dat.lehmann2018_RoBMA_3lvl_mods_scale",
+  # known-V multivariate: model-averaged random inclusion, whitened and block
+  # parameterizations, and the latent one
+  "BMA.mv_random_components", "brma.mv_block_mvn", "brma.mv_block_mvn_random",
+  "brma.mv_latent", "RoBMA.mv_marg_product_space", "bPET.mv_random",
+  "bPEESE.mv_random", "bselmodel.mv_marg_random",
+  "formula_parsing_brma.mv", "formula_parsing_scale", "lane_nested_total",
+  # GLMM families (binomial and Poisson), plain and model-averaged
+  "bcg_glmm", "bcg_glmm_reg", "bcg_BMA.glmm", "fixed_null_brma_glmm_pois",
+  # normal models with a scale formula, a bias term or a selection model
+  "bangertdrowns2004_location-scale", "dat.lehmann2018-3PSM",
+  "dat.lehmann2018-PET", "dat.lehmann2018-PEESE", "bias_branch_bPET_mods",
+  "fixed_null_bPET", "fixed_null_bPEESE", "fixed_null_bselmodel",
+  # model-averaged normal models, with and without moderators and bias
+  "dat.lehmann2018_BMA.norm_mods", "bias_branch_PP_intercept",
+  "bias_branch_PP_mods",
+  # multilevel
+  "konstantopoulos2011_3lvl", "konstantopoulos2011_3lvl2"
+)
+
 test_that("summary.brma returns a stable object contract", {
 
-  for (name in names(fits)) {
+  sweep_names <- names(fits)
+  if (!is_certification_profile() &&
+      all(summary_representative_fits %in% sweep_names)) {
+    sweep_names <- summary_representative_fits
+  }
+
+  for (name in sweep_names) {
     fit <- fits[[name]]
     out <- summary(fit)
 

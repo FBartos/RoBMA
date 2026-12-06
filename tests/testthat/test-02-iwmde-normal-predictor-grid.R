@@ -9,20 +9,42 @@ source(testthat::test_path("helper-iwmde.R"))
 source(testthat::test_path("helper-selection-kernel.R"))
 
 
+# Cached fits and the fixture discovery below are read once per file: three
+# tests start from the same catalog sweep, and every repeated load_fit() hashes
+# the fit file again. The tests only read the fits; none modifies one, and the
+# mocks below replace functions of the package, not objects of a fit.
+.normal_grid_cache <- new.env(parent = emptyenv())
+
+.normal_grid_load_fit <- function(fit_name) {
+
+  key <- paste0("fit:", fit_name)
+  if (is.null(.normal_grid_cache[[key]])) {
+    .normal_grid_cache[[key]] <- load_fit(fit_name, validate = FALSE)
+  }
+
+  return(.normal_grid_cache[[key]])
+}
+
+
 # Cached fixtures that could reach the native normal candidate grid: ordinary
 # normal models without a selection model. The guard inside
 # .iwmde_predictor_normal_grid_log_lik() makes the final decision.
 .normal_grid_fit_names <- function() {
 
+  if (!is.null(.normal_grid_cache[["fit_names"]])) {
+    return(.normal_grid_cache[["fit_names"]])
+  }
   fit_names <- unique(c(
     list_fits(class = c("brma", "BMA", "RoBMA", "NoBMA")),
     list_fits(family = "norm")
   ))
   available <- vapply(fit_names, function(fit_name) {
-    object <- load_fit(fit_name, validate = FALSE)
+    object <- .normal_grid_load_fit(fit_name)
     .iwmde_capability(object = object)[["available"]]
   }, logical(1))
-  return(fit_names[available])
+  .normal_grid_cache[["fit_names"]] <- fit_names[available]
+
+  return(.normal_grid_cache[["fit_names"]])
 }
 
 
@@ -30,7 +52,7 @@ test_that("normal-grid discovery preserves the declared component-scale refusal"
 
   fit_name <- "hypothesis_plan_two_scale"
   skip_if_missing_fits(fit_name)
-  object <- load_fit(fit_name, validate = FALSE)
+  object <- .normal_grid_load_fit(fit_name)
   capability <- .iwmde_capability(object = object)
 
   expect_false(capability[["available"]])
@@ -461,16 +483,48 @@ test_that("expression nuisance and selected cells retain their declared typed re
 })
 
 
+# The standard profile sweeps these fixtures instead of every normal-like fit
+# (the certification profile, and a run where one of them is not active, sweeps
+# all). They reach every branch the full sweep reaches: the native route's three
+# batch kinds (`tau`, a logged scale intercept, a scale coefficient), the state
+# groups of one (plain), two (model-averaged) and three (RoBMA with a bias term)
+# active component sets, the outside-support masks, the location targets that
+# the candidate route retains (the intercept, a continuous moderator, a factor
+# coordinate), every model class of the sweep, and the fixture preparations that
+# the helper refuses before the grid (multilevel, known-V, multivariate and
+# selection fits, ordered and expression totals, fixed-omega selection, point
+# location priors).
+.normal_grid_standard_fits <- c(
+  # plain normal, moderators, scale formulas with a continuous and a factor term
+  "bcg_meta-analysis", "bcg_meta-regression",
+  "bangertdrowns2004_location-scale", "hypothesis_plan_location_scale",
+  # bias terms, model averaging, RoBMA
+  "dat.lehmann2018-PEESE", "bias_branch_bPET_mods", "formula_parsing_BMA",
+  "hypothesis_plan_model_averaged", "lane_scalar_averaged",
+  "bias_branch_PP_mods", "bias_branch_PP_intercept", "dat.lehmann2018_RoBMA",
+  # ordered, gated and expression totals
+  "lane_factor_numeric_labels", "lane_carrier_gated",
+  "marginal_means_expression",
+  # multilevel, multivariate and selection classes
+  "konstantopoulos2011_3lvl", "brma.mv_block_mvn", "BMA.mv_random_components",
+  "RoBMA.mv_marg_product_space", "bPET.mv_random", "bPEESE.mv_random",
+  "bselmodel.mv_marg_random", "dat.lehmann2018-3PSM", "fixed_null_bselmodel"
+)
+
 test_that("the native normal candidate grid matches the candidate route", {
 
   fit_names <- .normal_grid_fit_names()
   skip_if(length(fit_names) == 0L, "No cached normal fixtures are available.")
+  if (!is_certification_profile() &&
+      all(.normal_grid_standard_fits %in% fit_names)) {
+    fit_names <- .normal_grid_standard_fits
+  }
 
   served   <- character()
   declined <- character()
 
   for (fit_name in fit_names) {
-    object <- tryCatch(load_fit(fit_name, validate = FALSE), error = function(e) NULL)
+    object <- tryCatch(.normal_grid_load_fit(fit_name), error = function(e) NULL)
     if (is.null(object)) {
       next
     }
@@ -535,7 +589,7 @@ test_that("the log-tau intercept basis matches the generic formula evaluator", {
   served    <- character()
 
   for (fit_name in fit_names) {
-    object <- tryCatch(load_fit(fit_name, validate = FALSE), error = function(e) NULL)
+    object <- tryCatch(.normal_grid_load_fit(fit_name), error = function(e) NULL)
     if (is.null(object) || !.is_scale(object)) {
       next
     }
@@ -728,7 +782,7 @@ test_that("the scale model's `tau` density line matches the generic evaluator", 
   rejected  <- character()
 
   for (fit_name in fit_names) {
-    object <- tryCatch(load_fit(fit_name, validate = FALSE), error = function(e) NULL)
+    object <- tryCatch(.normal_grid_load_fit(fit_name), error = function(e) NULL)
     if (is.null(object) || !.is_scale(object)) {
       next
     }
