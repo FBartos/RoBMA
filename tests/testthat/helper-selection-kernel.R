@@ -403,32 +403,128 @@
     signal <- if (is.na(tools::SIGKILL)) tools::SIGTERM else tools::SIGKILL
     tools::pskill(attr(cluster, "worker_pid"), signal)
   }
-  try(parallel::stopCluster(cluster), silent = TRUE)
+  stopped <- try(parallel::stopCluster(cluster), silent = TRUE)
+  # A worker that no longer answers leaves its connection open, and a later
+  # garbage collection would warn about it.
+  if (inherits(stopped, "try-error")) {
+    try(close(cluster[[1L]][["con"]]), silent = TRUE)
+  }
   return(invisible(NULL))
 }
 
 
+# A kernel worker takes about five seconds to start, so the calls of one test
+# run share one worker per 'threads' and 'timeout', which the end of the run
+# stops (a finalizer stops it at the end of the session otherwise). The workers
+# live in an option because every test file sources this helper again, which
+# would orphan a live worker held by a variable. A worker that idled for
+# 'timeout' seconds has ended itself and is replaced.
+.kernel_worker_state <- function() {
+
+  state <- getOption("RoBMA.test_kernel_workers")
+  if (is.environment(state)) {
+    return(state)
+  }
+  state <- new.env(parent = emptyenv())
+  reg.finalizer(state, function(state) try(.stop_kernel_workers(state), silent = TRUE),
+    onexit = TRUE)
+  options(RoBMA.test_kernel_workers = state)
+  return(state)
+}
+
+
+.forget_kernel_worker <- function(state, key, completed) {
+
+  .stop_test_cluster(state[[key]][["cluster"]], completed)
+  rm(list = key, envir = state)
+  return(invisible(NULL))
+}
+
+
+.stop_kernel_workers <- function(state) {
+
+  for (key in ls(state)) {
+    .forget_kernel_worker(state, key, completed = TRUE)
+  }
+  return(invisible(NULL))
+}
+
+
+# The worker kept for 'key' when it still answers, otherwise nothing.
+.live_kernel_worker <- function(state, key) {
+
+  worker <- state[[key]]
+  if (is.null(worker)) {
+    return(NULL)
+  }
+  alive <- tryCatch(
+    identical(parallel::clusterCall(worker[["cluster"]], Sys.getpid)[[1L]],
+      attr(worker[["cluster"]], "worker_pid")),
+    error = function(e) FALSE)
+  if (!alive) {
+    .forget_kernel_worker(state, key, completed = TRUE)
+    return(NULL)
+  }
+  return(worker)
+}
+
+
 # Thread limits and the complete private library list precede namespace import.
-# Every numerical comparison executes in the same fresh worker, which loads the
-# RoBMA under test and allows up to 'threads' native threads on either
-# threading backend (OpenMP, or standard threads in builds without it). Each
-# step must finish within 'timeout' seconds.
-.with_kernel_thread_worker <- function(code, threads = 4L, timeout = 600) {
+# The worker loads the RoBMA under test and allows up to 'threads' native
+# threads on either threading backend (OpenMP, or standard threads in builds
+# without it); its initial RoBMA options are recorded for the calls that reuse it.
+.start_kernel_worker <- function(threads, timeout) {
 
   withr::local_envvar(c(OMP_NUM_THREADS = as.character(threads),
     OMP_THREAD_LIMIT = as.character(threads), OMP_DYNAMIC = "FALSE",
     "_R_CHECK_LIMIT_CORES_" = NA, R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep)))
-  cluster   <- .test_cluster(timeout)
-  completed <- FALSE
-  on.exit(.stop_test_cluster(cluster, completed), add = TRUE)
+  cluster <- .test_cluster(timeout)
+  started <- FALSE
+  on.exit(if (!started) .stop_test_cluster(cluster, completed = FALSE), add = TRUE)
   .load_robma_in_worker(cluster)
-  backend <- parallel::clusterEvalQ(cluster, {
+  initial <- parallel::clusterCall(cluster, RoBMA::RoBMA.options)[[1L]]
+  started <- TRUE
+  return(list(cluster = cluster, initial = initial))
+}
+
+
+# Evaluates 'code' in a worker of the RoBMA under test. Every call starts from
+# the worker's initial RoBMA options, then sets the settings below, so a call
+# that changes the thread budget leaves nothing for the next. 'code' must leave
+# no other state in the worker (environment variables, R options, the random
+# stream, native floating-point controls); a call that does, and any test
+# whose subject is the start-up state of a worker, passes 'fresh = TRUE' for a
+# worker of its own, stopped after the call. A call that fails or times out
+# kills its worker. Each step must finish within 'timeout' seconds.
+.with_kernel_thread_worker <- function(code, threads = 4L, timeout = 600, fresh = FALSE) {
+
+  state  <- .kernel_worker_state()
+  key    <- paste(threads, timeout)
+  worker <- if (!fresh) .live_kernel_worker(state, key)
+  if (is.null(worker)) {
+    worker <- .start_kernel_worker(threads, timeout)
+    if (!fresh) {
+      state[[key]] <- worker
+      teardown <- tryCatch(testthat::teardown_env(), error = function(e) NULL)
+      if (!is.null(teardown)) {
+        withr::defer(.stop_kernel_workers(state), envir = teardown)
+      }
+    }
+  }
+  completed <- FALSE
+  on.exit({
+    if (fresh) {
+      .stop_test_cluster(worker[["cluster"]], completed)
+    } else if (!completed) {
+      .forget_kernel_worker(state, key, completed = FALSE)
+    }
+  }, add = TRUE)
+  prepare <- function(initial) {
+    do.call(RoBMA::RoBMA.options, initial)
     RoBMA::RoBMA.options(max_cores = 2L, native_threads = 1L)
     .Call("RoBMA_native_thread_probe", "backend", 0L, 1L, PACKAGE = "RoBMA")
-  })[[1L]]
-  testthat::expect_true(backend %in% c("openmp", "standard"))
-
-  result <- parallel::clusterCall(cluster, function(code, helper) {
+  }
+  evaluate <- function(code, helper) {
     env <- new.env(parent = asNamespace("RoBMA"))
     for (name in c("expect_identical", "expect_true", "expect_false", "expect_error",
                    "expect_gt", "expect_lte", "expect_setequal")) {
@@ -437,7 +533,16 @@
     sys.source(helper, envir = env)
     eval(code, envir = env)
     TRUE
-  }, substitute(code), normalizePath(testthat::test_path("helper-selection-kernel.R")))[[1L]]
+  }
+  # The worker needs neither this frame nor the search path of the tests.
+  environment(prepare)  <- globalenv()
+  environment(evaluate) <- globalenv()
+
+  backend <- parallel::clusterCall(worker[["cluster"]], prepare, worker[["initial"]])[[1L]]
+  testthat::expect_true(backend %in% c("openmp", "standard"))
+
+  result <- parallel::clusterCall(worker[["cluster"]], evaluate, substitute(code),
+    normalizePath(testthat::test_path("helper-selection-kernel.R")))[[1L]]
   completed <- TRUE
   testthat::expect_true(result)
 }
