@@ -95,9 +95,21 @@ test_that("scaled allocation SDs use the fitted target in original units only fo
   list(object = review_attach_replay(setup, samples), samples = samples)
 }
 
+# Built once per file, by the first test that asks for it: the three tests below
+# only read it (the plot test drops a class from its own copy of the object).
+.review_random_slope_shared <- local({
+  replay <- NULL
+  function() {
+    if (is.null(replay)) {
+      replay <<- .review_random_slope_replay()
+    }
+    replay
+  }
+})
+
 test_that("the random SD density target transforms the draws to the requested scale", {
 
-  replay <- .review_random_slope_replay()
+  replay <- .review_random_slope_shared()
   object <- replay[["object"]]
   mixed <- lapply(c(original = FALSE, standardized = TRUE), function(standardized) {
     as.numeric(.brma_random_parameter_mixed_posterior(
@@ -130,7 +142,7 @@ test_that("the random SD density target transforms the draws to the requested sc
 
 test_that("random SD point hypotheses plan their density target on the statement scale", {
 
-  replay <- .review_random_slope_replay()
+  replay <- .review_random_slope_shared()
   object <- replay[["object"]]
 
   for (standardized in c(FALSE, TRUE)) {
@@ -149,7 +161,7 @@ test_that("random SD point hypotheses plan their density target on the statement
 
 test_that("random SD plots build their density target on the plotted coefficient scale", {
 
-  replay <- .review_random_slope_replay()
+  replay <- .review_random_slope_shared()
   object <- replay[["object"]]
   # the replayed posterior is a fitted posterior, plotted by the posterior method
   class(object) <- setdiff(class(object), "only_priors.brma")

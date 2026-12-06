@@ -54,6 +54,20 @@ test_that("different level expressions with equal fitted weights give the rows o
                                         "two levels, marginal means")
 })
 
+# The marginal means of the cached fit, built once per file by the first of the
+# three tests below that asks for them. The tests only read them; the two that
+# follow the first test refuse statements or compare KDE rows, so they depend on
+# no session cache that the density estimates of the first test warm.
+.review_plan_treatment_means <- local({
+  means <- NULL
+  function() {
+    if (is.null(means)) {
+      means <<- marginal_means(load_fit("hypothesis_plan_treatment"), bf = FALSE)
+    }
+    means
+  }
+})
+
 # Statements on the marginal means of different parameters are tested in one
 # call, each on the parameter it names: the rows are those of the statements
 # run alone, in the order of the statements. The fit has two factor
@@ -61,7 +75,7 @@ test_that("different level expressions with equal fitted weights give the rows o
 test_that("marginal-means statements on several parameters equal the statements run alone", {
 
   skip_on_cran()
-  means <- marginal_means(load_fit("hypothesis_plan_treatment"), bf = FALSE)
+  means <- .review_plan_treatment_means()
   g1_10 <- "g1[10] > 0 vs g1[10] = 0"
   g1_20 <- "g1[20] > 0 vs g1[20] = 0"
   g2_2  <- "g2[2] > 0 vs g2[2] = 0"
@@ -139,7 +153,7 @@ test_that("marginal-means statements on several parameters equal the statements 
 test_that("a marginal-means parameter is refused for statements of another parameter", {
 
   skip_on_cran()
-  means <- marginal_means(load_fit("hypothesis_plan_treatment"), bf = FALSE)
+  means <- .review_plan_treatment_means()
   mismatch <- c(
     "BayesTools_hypothesis_parameter_mismatch", "BayesTools_hypothesis_statement",
     "error", "condition"
@@ -224,7 +238,7 @@ test_that("a marginal-means parameter is refused for statements of another param
 test_that("one marginal-means statement names the marginal means of one parameter", {
 
   skip_on_cran()
-  means <- marginal_means(load_fit("hypothesis_plan_treatment"), bf = FALSE)
+  means <- .review_plan_treatment_means()
   for (statement in c("g1[10] > g2[2]", "g1[10] > g2[2] vs g1[10] = g2[2]")) {
     error <- tryCatch(hypothesis(means, statement), error = identity)
     expect_identical(

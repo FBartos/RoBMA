@@ -183,9 +183,21 @@ test_that("prior-only child summaries apply declared parent factors once", {
   list(setup = setup, samples = samples, fitted = review_attach_replay(setup, samples))
 }
 
+# Built once per file, by the first test that asks for it: the two tests below
+# only read it, and neither depends on a session cache.
+.review_duplicate_allocation_names_shared <- local({
+  replay <- NULL
+  function() {
+    if (is.null(replay)) {
+      replay <<- .review_duplicate_allocation_names_replay()
+    }
+    replay
+  }
+})
+
 test_that("heterogeneity selectors accept the unique names of the complete result", {
 
-  replay <- .review_duplicate_allocation_names_replay()
+  replay <- .review_duplicate_allocation_names_shared()
   for (object in list(replay$fitted, replay$setup$object)) {
     complete <- summary_heterogeneity(object, .posterior_samples = replay$samples)
     allocations <- c("a+b", "study/esid", "study/esid_1")
@@ -209,7 +221,7 @@ test_that("heterogeneity selectors accept the unique names of the complete resul
 
 test_that("component selection evaluates only the selected allocation draws", {
 
-  replay <- .review_duplicate_allocation_names_replay()
+  replay <- .review_duplicate_allocation_names_shared()
   calls <- 0L
   testthat::local_mocked_bindings(
     parameter_draws = local({

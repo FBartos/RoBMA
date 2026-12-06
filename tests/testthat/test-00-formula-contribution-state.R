@@ -56,20 +56,20 @@ test_that("formula contribution weights fold constants and refuse stochastic pro
 test_that("public contribution combinations fold constants once for both ordinate methods", {
 
   skip_on_cran()
-  data <- data.frame(g = factor(rep(c("A", "B"), 3)),
-    yi = c(-.2, .3, 0, .4, .1, .2), sei = rep(.5, 6))
+  # The assertions are finiteness, class and constant-folding identities, so the
+  # density budget is the small one of .expect_plans_consistent()
+  # (helper-contracts.R): n_samples = 500 and list(n_points = 20, samples = 50).
   for(multiplier in list(2, 1, "tau")){
-    slope <- BayesTools::prior_factor("normal", list(0, 1), contrast = "treatment")
-    attr(slope, "multiply_by") <- multiplier
     key <- if (is.numeric(multiplier)) paste0("lane_contribution_constant", multiplier) else "lane_contribution_tau"
     fit <- load_fit(key)
-    means <- marginal_means(fit, bf = FALSE)
+    means <- marginal_means(fit, bf = FALSE, n_samples = 500)
     plan <- engine_plan_marginal_means(means, "g[B] - g[A] = 0.1")
     spec <- plan$targets[[1L]]$spec
     if(is.numeric(multiplier)){
       expect_equal(as.numeric(spec$weights), multiplier, tolerance = 1e-14)
       for(method in c("qCMDE", "IWMDE")){
-        result <- hypothesis(means, "g[B] - g[A] = 0.1", density_method = method, seed = 19, logBF = TRUE)
+        result <- hypothesis(means, "g[B] - g[A] = 0.1", density_method = method, seed = 19, logBF = TRUE,
+          density_control = list(n_points = 20, samples = 50))
         expect_true(is.finite(as.numeric(result$BF)))
         expect_true(length(attr(result, "raw_log_BF")) == 1L)
       }

@@ -1,3 +1,26 @@
+# The replays are built once per file, by the first test that asks for them.
+# The tests only read them: none modifies one, mocks a function it is built
+# with, or depends on a session cache.
+.draw_summary_replays <- new.env(parent = emptyenv())
+.draw_summary_shared <- function(key, build) {
+
+  if (is.null(.draw_summary_replays[[key]])) {
+    .draw_summary_replays[[key]] <- build()
+  }
+
+  .draw_summary_replays[[key]]
+}
+.draw_summary_har <- function(scaled = FALSE, time = c(1, 2, 1, 2)) {
+
+  .draw_summary_shared(paste("har", scaled, toString(time)),
+    function() review_heterogeneity_har_replay(scaled = scaled, time = time))
+}
+.draw_summary_parent <- function(role) {
+
+  .draw_summary_shared(paste("parent", role),
+    function() review_heterogeneity_parent_replay(role))
+}
+
 test_that("finite component SDs reject an overflowing total variance", {
 
   component <- matrix(sqrt(.75 * .Machine$double.xmax), 2L, 1L)
@@ -10,7 +33,7 @@ test_that("finite component SDs reject an overflowing total variance", {
 
 test_that("completed allocations resolve to the authoritative prepared binding", {
 
-  x <- review_heterogeneity_har_replay(scaled = TRUE)
+  x <- .draw_summary_har(scaled = TRUE)
   original <- .fitted_formula_design(x$object, "mu", required = TRUE)
   complete <- .brma_mv_resolve_sd_component_allocation(
     original$random_allocations[[1L]], original)
@@ -112,7 +135,7 @@ test_that("RoBMA formula groups honor supplied source rows and current recipes",
 
 test_that("pooled totals and prediction intervals use full allocation covariance", {
 
-  x <- review_heterogeneity_har_replay()
+  x <- .draw_summary_har()
   anchor <- pooled_heterogeneity(x$object)
   total <- pooled_heterogeneity(x$object, component = "total")
   expect_identical(colnames(anchor), "tau_common")
@@ -146,14 +169,14 @@ test_that("pooled totals and prediction intervals use full allocation covariance
   # anchor is their arithmetic mean, 6 (maintainer decision of 2026-10-25), not
   # their geometric mean sqrt(32) of the earlier pooled rule, and the equal-weight
   # total is anchor / sqrt(2).
-  row <- review_heterogeneity_har_replay(scaled = TRUE)
+  row <- .draw_summary_har(scaled = TRUE)
   expect_equal(as.numeric(pooled_heterogeneity(row$object, component = "total")),
     rep(6 / sqrt(2), 120L), tolerance = 1e-13)
 })
 
 test_that("row-source allocation anchors use prepared pooled source values", {
 
-  x <- review_heterogeneity_har_replay(scaled = TRUE)
+  x <- .draw_summary_har(scaled = TRUE)
   for (object in list(x$object, x$setup$object)) {
     for (component in c("all", "study")) {
       anchor <- pooled_heterogeneity(object, component = component,
@@ -176,7 +199,7 @@ test_that("row-source allocation anchors use prepared pooled source values", {
 test_that("row-source anchors retain admitted parent weights and gates once", {
 
   for (role in c("mean_variance", "total_variance")) {
-    x <- review_heterogeneity_parent_replay(role)
+    x <- .draw_summary_parent(role)
     # the anchor is the arithmetic mean 6 of the row SDs 4, 8, 4, 8 (the
     # geometric mean sqrt(32) of the earlier pooled rule)
     expected <- 6 * sqrt(.25) * c(0, 1, 0, 1)
@@ -203,7 +226,7 @@ test_that("row-source anchors retain admitted parent weights and gates once", {
 
 test_that("scale regression summaries identify the root of a heterogeneous allocation", {
 
-  object <- review_heterogeneity_har_replay(scaled = TRUE)$object
+  object <- .draw_summary_har(scaled = TRUE)$object
   result <- summary(object, include_mcmc_diagnostics = FALSE)
   expect_true(all(c("(tau_common) exp(intercept)", "(tau_common) time") %in%
     rownames(result$estimates_scale)))
@@ -218,7 +241,7 @@ test_that("scale regression summaries identify the root of a heterogeneous alloc
 
   # A nested SD-component allocation inherits the root's scale formula,
   # while the coefficient table describes the root itself.
-  nested <- review_heterogeneity_parent_replay("mean_variance")$object
+  nested <- .draw_summary_parent("mean_variance")$object
   result <- summary(nested, include_mcmc_diagnostics = FALSE)
   expect_true(all(c("(root: tau_total) exp(intercept)", "(root: tau_total) time") %in%
     rownames(result$estimates_scale)))
@@ -228,7 +251,7 @@ test_that("scale regression summaries identify the root of a heterogeneous alloc
 test_that("fitted row-source summaries merge absolute quantities with catalog rows", {
 
   for (time in list(c(1, 2, 1, 2), c(2, 1, 1, 1))) {
-    x <- review_heterogeneity_har_replay(scaled = TRUE, time = time)
+    x <- .draw_summary_har(scaled = TRUE, time = time)
     expected <- c(tau_common = sqrt(mean((2 * 2^time)^2)),
       tau2_common = mean((2 * 2^time)^2),
       `tau(time[1])` = 4, `tau(time[2])` = 8,
@@ -257,10 +280,10 @@ test_that("fitted row-source summaries merge absolute quantities with catalog ro
     total <- summary_heterogeneity(x$object, component = "total")
     expect_equal(total$estimates["tau", "Mean"], expected[["tau_common"]], tolerance = 1e-13)
   }
-  scalar <- review_heterogeneity_har_replay()
+  scalar <- .draw_summary_har()
   expect_equal(nrow(summary_heterogeneity(scalar$object)$estimates), 11L)
   for (role in c("mean_variance", "total_variance")) {
-    x <- review_heterogeneity_parent_replay(role)
+    x <- .draw_summary_parent(role)
     samples <- .brma_mv_allocation_sample_lists(x$object, x$samples)[[x$blocks[1L]]]
     gate <- c(0, 1, 0, 1)
     multiplier <- if (role == "mean_variance") 2 else 1

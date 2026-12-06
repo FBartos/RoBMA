@@ -7,12 +7,20 @@ context("Factor-level hypothesis targets and plots")
 # the coordinate names of other levels (treatment level 3 is coordinate 2).
 # Small single-chain fits suffice: every expectation below is an identity on
 # the same posterior draws.
+.factor_level_target_fit_cache <- new.env(parent = emptyenv())
+
+# The two fits are loaded once per file: no test modifies them, and the tests
+# that mock a function request them before the mock is installed.
 .factor_level_target_fits <- function() {
 
-  list(
-    treatment = load_fit("hypothesis_plan_treatment"),
-    meandif = load_fit("hypothesis_plan_meandif")
-  )
+  if (is.null(.factor_level_target_fit_cache[["fits"]])) {
+    .factor_level_target_fit_cache[["fits"]] <- list(
+      treatment = load_fit("hypothesis_plan_treatment"),
+      meandif = load_fit("hypothesis_plan_meandif")
+    )
+  }
+
+  return(.factor_level_target_fit_cache[["fits"]])
 }
 
 
@@ -800,7 +808,10 @@ test_that("point hypotheses on the fixed reference level give one reason for eve
   # The other levels keep their qCMDE ordinates, and contrasts with the
   # reference level are defined.
   expect_s3_class(
-    suppressWarnings(hypothesis(fit, c("g1[10] = 0", "g1[20] = 0"), seed = 1)),
+    suppressWarnings(hypothesis(
+      fit, c("g1[10] = 0", "g1[20] = 0"), seed = 1,
+      density_control = list(n_points = 20, samples = 50)
+    )),
     "data.frame"
   )
   for (level in c("10", "20")) {

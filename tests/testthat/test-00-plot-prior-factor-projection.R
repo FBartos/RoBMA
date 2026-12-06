@@ -24,9 +24,21 @@
   list(priors = object, fit = fit, x = data$x)
 }
 
+# The default replay, built once for the tests that only read it.
+.level_prior_replay_cache <- new.env(parent = emptyenv())
+
+.default_level_prior_replay <- function() {
+
+  if (is.null(.level_prior_replay_cache[["default"]])) {
+    .level_prior_replay_cache[["default"]] <- .level_prior_replay()
+  }
+
+  return(.level_prior_replay_cache[["default"]])
+}
+
 test_that("scaled whole-factor priors use the same level marginals as posterior overlays", {
 
-  model <- .level_prior_replay()
+  model <- .default_level_prior_replay()
   ratio <- mean(model$x) / stats::sd(model$x)
   for (term in c("f", "x:f")) {
     # The fitted level loading is +/- 1/sqrt(2). Centering shifts the
@@ -121,7 +133,7 @@ test_that("whole terms follow the compiled interaction design at every contrast 
 
 test_that("a mixed-contrast term retains its reference-level atoms on both predictor scales", {
 
-  model <- .level_prior_replay()
+  model <- .default_level_prior_replay()
   term <- "x:f:h"
   laws <- print_prior(model$fit, term, standardized_coefficients = FALSE, silent = TRUE)
   expect_named(laws, c("f=A, h=p", "f=B, h=p", "f=A, h=q", "f=B, h=q"))
@@ -178,17 +190,22 @@ test_that("unchanged non-centered multi-coordinate priors keep their output tran
     full_priors <- c(setup$compiled$mu$prior_list, .create_fit_priors(obj$data, obj$priors))
     fit <- review_attach_replay(setup, BayesTools:::.generate_prior_sample_matrix(full_priors, 12, seed = 4))
     for (object in list(obj, fit)) {
-      for (std in c(TRUE, FALSE)) {
+      # The released plotting path uses the declared factor prior's renderer,
+      # which does not depend on the predictor scale.
+      expected <- lapply(stats::setNames(nm = c("h", "g", "o")), function(term) {
+        declared <- print_prior(object, term, silent = TRUE)
+        layer_data(withr::with_seed(8, plot(declared, plot_type = "ggplot", transformation = "exp")))
+      })
+      # Without a continuous predictor the header and the plots of the two
+      # scales are identical objects, so the original scale represents both.
+      for (std in if (with_x) c(TRUE, FALSE) else FALSE) {
         header <- capture.output(print_prior(object, "f:h", standardized_coefficients = std))[1L]
         suffix <- if (!with_x) "" else if (std) " [fitted]" else " [original]"
         expect_identical(header, paste0("mu_f:h", suffix))
         for (term in c("h", "g", "o")) {
-          # The released plotting path uses the declared factor prior's renderer.
-          declared <- print_prior(object, term, silent = TRUE)
-          expected <- withr::with_seed(8, plot(declared, plot_type = "ggplot", transformation = "exp"))
           actual <- withr::with_seed(8, plot_prior(object, term, plot_type = "ggplot",
             standardized_coefficients = std, transformation = "exp"))
-          expect_equal(layer_data(actual), layer_data(expected), info = paste(term, std, with_x))
+          expect_equal(layer_data(actual), expected[[term]], info = paste(term, std, with_x))
         }
       }
     }

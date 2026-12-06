@@ -9,6 +9,20 @@ summary_model_names <- intersect(
   catalog_fits(class = c("BMA.norm", "BMA.glmm", "BMA.mv", "RoBMA"))
 )
 
+# summary_models() of a fit and type with its default arguments, computed once
+# for all tests of this file (no test modifies or mocks it).
+.summary_models_results <- new.env(parent = emptyenv())
+
+cached_summary_models <- function(name, type) {
+
+  key <- paste(name, type, sep = "|")
+  if (is.null(.summary_models_results[[key]])) {
+    .summary_models_results[[key]] <- summary_models(fits[[name]], type = type)
+  }
+
+  .summary_models_results[[key]]
+}
+
 expect_summary_models_marginal_table <- function(table, name, component) {
 
   info <- paste0("summary_models marginal '", component, "' for '", name, "'")
@@ -101,7 +115,7 @@ expect_printed_summary_models <- function(out, name) {
 test_that("summary_models marginal summaries have stable structure", {
 
   for (name in summary_model_names) {
-    out <- summary_models(fits[[name]], type = "marginal")
+    out <- cached_summary_models(name, "marginal")
 
     expect_summary_models_marginal(out, name)
     expect_printed_summary_models(out, name)
@@ -111,8 +125,8 @@ test_that("summary_models marginal summaries have stable structure", {
 test_that("summary_models individual summaries have stable structure", {
 
   for (name in summary_model_names) {
-    marginal   <- summary_models(fits[[name]], type = "marginal")
-    individual <- summary_models(fits[[name]], type = "individual")
+    marginal   <- cached_summary_models(name, "marginal")
+    individual <- cached_summary_models(name, "individual")
 
     expect_summary_models_individual(individual, marginal, name)
     expect_printed_summary_models(individual, name)
@@ -122,8 +136,8 @@ test_that("summary_models individual summaries have stable structure", {
 test_that("summary_models individual weights marginalize to component weights", {
 
   for (name in summary_model_names) {
-    marginal   <- summary_models(fits[[name]], type = "marginal")
-    individual <- summary_models(fits[[name]], type = "individual")[["individual"]]
+    marginal   <- cached_summary_models(name, "marginal")
+    individual <- cached_summary_models(name, "individual")[["individual"]]
 
     for (component in names(marginal[["marginal"]])) {
       component_table <- marginal[["marginal"]][[component]]
@@ -186,14 +200,12 @@ test_that("summary_models decodes interaction labels", {
 
   skip_if_missing_fits("dat.lehmann2018_RoBMA_mods2")
 
-  marginal_output <- capture.output(print(summary_models(
-    fits[["dat.lehmann2018_RoBMA_mods2"]],
-    type = "marginal"
-  )))
-  individual_output <- capture.output(print(summary_models(
-    fits[["dat.lehmann2018_RoBMA_mods2"]],
-    type = "individual"
-  )))
+  marginal_output <- capture.output(print(
+    cached_summary_models("dat.lehmann2018_RoBMA_mods2", "marginal")
+  ))
+  individual_output <- capture.output(print(
+    cached_summary_models("dat.lehmann2018_RoBMA_mods2", "individual")
+  ))
 
   expect_false(any(grepl("__xXx__", marginal_output, fixed = TRUE)))
   expect_false(any(grepl("__xXx__", individual_output, fixed = TRUE)))
