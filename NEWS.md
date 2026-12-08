@@ -8,6 +8,7 @@
 - `hypothesis()` tests each quantity within the models that include it by default (`conditional = TRUE`), on fitted objects and marginal means, and names the conditioning event and its posterior probability under the table; `conditional = FALSE` gives the model-averaged statement, and the warning about the full ensemble is removed
 - Conditional marginal means equal the model-averaged ones when a term without a null component contributes to them (`marginal_means()` summaries, plots and Bayes factors)
 - `formula_parsing` follows `set_contrast_factor_predictors` in the model functions, so the arguments after it (from `prior_unit_information_sd`) must be named
+- `plot_models()` takes `separator_probability` and `model_ticks` after `decreasing`, so `col` and the later arguments must be named
 
 ### Features
 - Model-averaging constructors accept interactions whose lower-order term is omitted, with mean-difference and orthonormal priors
@@ -16,10 +17,11 @@
 - `hypothesis()` on marginal means of model-averaged fits gains `conditional` and accepts statements that compare a point with a region (`"group[B] > 0 vs group[B] = 0"`), point and region statements in one call, and point hypotheses on combinations of levels (`"group[A] = group[B]"`)
 - `hypothesis()` accepts statements with more than two hypotheses, such as `"mu < 0 vs mu = 0 vs mu > 0"`, testing each against the others; `include_pairwise = TRUE` adds the pairwise Bayes factors
 - `formula_parsing = "R"` codes all formulas of a call as `stats::model.matrix()` does with the contrasts of their priors, such as one coefficient per level in `~ 0 + g` and one slope per level in `~ g + g:x`, with the exceptions its help names (a scale formula keeps its intercept, logical predictors)
+- `plot_models()` marks the boundaries between models with short axis ticks (`model_ticks`)
 
 ### Changes
 - faster `zplot()` for multivariate and multilevel selection models
-- `plot_models()` draws no dotted separators between models unless `separator_probability` is set, and marks the boundaries between models with short axis ticks (`model_ticks`)
+- `plot_models()` draws the dotted separators between models only with `separator_probability`, around the models with at least that probability
 - native threading of post-processing (`parallel = TRUE` fits and the `native_threads` option) also on builds without OpenMP, such as CRAN's macOS builds
 
 ### Fixes
