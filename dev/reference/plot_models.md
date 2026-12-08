@@ -20,6 +20,8 @@ plot_models(
   group_labels = FALSE,
   labels = NULL,
   decreasing = TRUE,
+  separator_probability,
+  model_ticks = TRUE,
   col = NULL,
   col_bias = NULL,
   legend = FALSE,
@@ -92,6 +94,17 @@ plot_models(
 - decreasing:
 
   whether to draw models in decreasing posterior probability order.
+
+- separator_probability:
+
+  minimum posterior probability of a model whose boundaries with its
+  neighbours are drawn as dotted separators within the rows, for example
+  `0` for all models. Omit it to draw no separators.
+
+- model_ticks:
+
+  whether to mark each boundary between models with a tick on the
+  probability axis, half as long as the axis ticks.
 
 - col:
 

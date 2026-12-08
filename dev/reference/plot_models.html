@@ -11,7 +11,7 @@ its posterior probability. Rows describe the model's fitted components."><meta n
 
     <a class="navbar-brand me-2" href="../index.html">RoBMA</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0.9012</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">5.0.0.9013</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -86,6 +86,8 @@ its posterior probability. Rows describe the model's fitted components.</p>
 <span>  group_labels <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  labels <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  decreasing <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  <span class="va">separator_probability</span>,</span>
+<span>  model_ticks <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  col <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  col_bias <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  legend <span class="op">=</span> <span class="cn">FALSE</span>,</span>
@@ -158,6 +160,17 @@ carry their own labels and omit the corresponding legend entries.</p></dd>
 <dt id="arg-decreasing">decreasing<a class="anchor" aria-label="anchor" href="#arg-decreasing"></a></dt>
 <dd><p>whether to draw models in decreasing posterior
 probability order.</p></dd>
+
+
+<dt id="arg-separator-probability">separator_probability<a class="anchor" aria-label="anchor" href="#arg-separator-probability"></a></dt>
+<dd><p>minimum posterior probability of a model whose
+boundaries with its neighbours are drawn as dotted separators within the
+rows, for example <code>0</code> for all models. Omit it to draw no separators.</p></dd>
+
+
+<dt id="arg-model-ticks">model_ticks<a class="anchor" aria-label="anchor" href="#arg-model-ticks"></a></dt>
+<dd><p>whether to mark each boundary between models with a tick
+on the probability axis, half as long as the axis ticks.</p></dd>
 
 
 <dt id="arg-col">col<a class="anchor" aria-label="anchor" href="#arg-col"></a></dt>
