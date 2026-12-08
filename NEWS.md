@@ -19,9 +19,11 @@
 
 ### Changes
 - faster `zplot()` for multivariate and multilevel selection models
+- `plot_models()` draws no dotted separators between models unless `separator_probability` is set, and marks the boundaries between models with short axis ticks (`model_ticks`)
 - native threading of post-processing (`parallel = TRUE` fits and the `native_threads` option) also on builds without OpenMP, such as CRAN's macOS builds
 
 ### Fixes
+- `plot_models()` draws fits with thousands of models quickly on the Windows graphics device
 - `zplot()` no longer fails for some multivariate selection models with wide weight priors or extreme cutpoints
 - A point prior at zero on a factor term in `prior_mods`, `prior_scale` or their `_null` arguments fixes the term at zero instead of stopping; as a null it follows the contrast of the term's alternative and keeps its weight
 - Logical predictors are coded `FALSE` = 0 and `TRUE` = 1 whatever `options(contrasts)` (a logical interaction in a random-effect block can keep its two level columns)

@@ -38,6 +38,11 @@
 #'   carry their own labels and omit the corresponding legend entries.
 #' @param decreasing whether to draw models in decreasing posterior
 #'   probability order.
+#' @param separator_probability minimum posterior probability of a model whose
+#'   boundaries with its neighbours are drawn as dotted separators within the
+#'   rows, for example `0` for all models. Omit it to draw no separators.
+#' @param model_ticks whether to mark each boundary between models with a tick
+#'   on the probability axis, half as long as the axis ticks.
 #' @param col named colors for `positive`, `negative`, `included`, and
 #'   `excluded`. Defaults are blue, red, black, and white, respectively.
 #' @param col_bias named colors for `bias` and `no_bias`. In the type view,
@@ -110,6 +115,7 @@ plot_models.default <- function(x, ...) {
 plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
                               predictor_view = "levels", component_view = "inclusion",
                               group_labels = FALSE, labels = NULL, decreasing = TRUE,
+                              separator_probability, model_ticks = TRUE,
                               col = NULL, col_bias = NULL, legend = FALSE,
                               legend_position = "bottom", plot_type = "base", ...) {
 
@@ -122,15 +128,17 @@ plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
   data <- .plot_models_data(x, parameter, component, predictor_view, component_view,
                            group_labels, labels, col_bias, col["excluded"])
   BayesTools::plot_model_probabilities(
-    model_probabilities = data[["probabilities"]],
-    cells               = data[["cells"]],
-    group_labels        = group_labels,
-    decreasing          = decreasing,
-    col                 = c(col, data[["colors"]]),
-    legend              = legend,
-    legend_position     = legend_position,
-    state_labels        = data[["state_labels"]],
-    plot_type           = plot_type
+    model_probabilities   = data[["probabilities"]],
+    cells                 = data[["cells"]],
+    group_labels          = group_labels,
+    decreasing            = decreasing,
+    separator_probability = separator_probability,
+    model_ticks           = model_ticks,
+    col                   = c(col, data[["colors"]]),
+    legend                = legend,
+    legend_position       = legend_position,
+    state_labels          = data[["state_labels"]],
+    plot_type             = plot_type
   )
 }
 

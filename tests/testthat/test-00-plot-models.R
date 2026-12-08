@@ -211,6 +211,29 @@ test_that("plot_models methods dispatch to both renderers with the displayed row
 })
 
 
+test_that("plot_models forwards the model separators and boundary ticks", {
+
+  fit <- .default_plot_models_replay()[["fit"]]
+  separators <- function(plot) {
+    dotted <- vapply(plot$layers, function(layer) identical(layer$aes_params$linetype, "dotted"), logical(1))
+    nrow(plot$layers[[which(dotted)]]$data)
+  }
+  options <- list(x = fit, parameter = c("mu", "g", "bias"), plot_type = "ggplot")
+
+  default <- do.call(plot_models, options)
+  expect_identical(separators(default), 0L)
+  expect_gt(length(default$scales$get_scales("x")$minor_breaks), 0L)
+
+  all <- do.call(plot_models, c(options, list(separator_probability = 0, model_ticks = FALSE)))
+  expect_gt(separators(all), 0L)
+  expect_null(all$scales$get_scales("x")$minor_breaks)
+  expect_error(do.call(plot_models, c(options, list(separator_probability = 2))), "separator_probability")
+
+  withr::local_pdf(NULL)
+  expect_no_error(plot_models(fit, separator_probability = 0, model_ticks = FALSE))
+})
+
+
 test_that("random-effect rows are model components and respect explicit order", {
 
   fit <- review_bma_gate_replay(moderator = TRUE, prior_heterogeneity = list(
