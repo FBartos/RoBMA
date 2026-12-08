@@ -16,6 +16,8 @@ plot_models(x, ...)
   group_labels = FALSE,
   labels = NULL,
   decreasing = TRUE,
+  separator_probability,
+  model_ticks = TRUE,
   col = NULL,
   col_bias = NULL,
   legend = FALSE,
@@ -67,6 +69,13 @@ carry their own labels and omit the corresponding legend entries.}
 
 \item{decreasing}{whether to draw models in decreasing posterior
 probability order.}
+
+\item{separator_probability}{minimum posterior probability of a model whose
+boundaries with its neighbours are drawn as dotted separators within the
+rows, for example \code{0} for all models. Omit it to draw no separators.}
+
+\item{model_ticks}{whether to mark each boundary between models with a tick
+on the probability axis, half as long as the axis ticks.}
 
 \item{col}{named colors for \code{positive}, \code{negative}, \code{included}, and
 \code{excluded}. Defaults are blue, red, black, and white, respectively.}
