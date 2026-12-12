@@ -776,6 +776,13 @@ test_that("E3-c1 combined keyed notes follow exact colliding row labels", {
   expect_identical(output$Mean, c(.1, .2))
 })
 
+test_that("a multiplied treatment coefficient is reported in its declared units", {
+
+  object <- .review_h_shared("contribution 2", function() .review_h_contribution(2))
+  estimates <- summary(object, include_mcmc_diagnostics = FALSE)$estimates_mods
+  expect_equal(estimates["g[B]", "Mean"], 0.2, tolerance = 1e-12)
+})
+
 test_that("E3-c2 unused summary arguments warn and lines rejects explicit add", {
 
   object <- .review_h_shared("contribution 2", function() .review_h_contribution(2))

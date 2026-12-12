@@ -218,14 +218,14 @@ test_that("standardized random-effect quantities are classified on the fitted sc
   expect_identical(
     standardized[["entry"]][["selection"]],
     BayesTools::parameter_catalog_resolve(
-      BayesTools::parameter_catalog(object[["fit"]], transform_scaled = FALSE),
+      BayesTools::parameter_catalog(object[["fit"]], transform_scaled = FALSE, apply_modifiers = FALSE),
       "(mu) sd(intercept)"
     )
   )
   expect_identical(
     original[["entry"]][["selection"]],
     BayesTools::parameter_catalog_resolve(
-      BayesTools::parameter_catalog(object[["fit"]]), "(mu) sd(intercept)"
+      BayesTools::parameter_catalog(object[["fit"]], apply_modifiers = FALSE), "(mu) sd(intercept)"
     )
   )
 
