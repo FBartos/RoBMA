@@ -201,8 +201,7 @@ test_that("a truncation narrower than the sd of its normal keeps its closed-form
   # of the interval from the difference of two distribution function values was
   # 3.7% off (the ordinate 1.0373e15). Reference: 60-digit mpmath quadrature of
   # exp(l) over [0, 1e-15] for the log density l of the row.
-  prior   <- BayesTools::prior("normal", list(mean = 0, sd = 1),
-                               truncation = list(lower = 0, upper = 1e-15))
+  prior   <- .iwmde_legacy_normal(0, 1e-15)
   current <- 5e-16
   kernel  <- list(current = current, linear = -2 * current, quadratic = 2,
                   prior_route = "focal", baseline = 0)
@@ -691,8 +690,10 @@ test_that("closed Normal rows retain narrow priors and scaled support tails", {
   T <- 1e8
   upper <- 1e-10
   current <- upper / 2
-  row <- .cf_row(-T, 1, current, -T * current - .5 * current^2,
-    0, 1, 0, lower = 0, upper = upper)
+  row <- .cf_row(-T, 1, current, -T * current - .5 * current^2, 0, 1, 0)
+  row$prior <- .iwmde_legacy_normal(0, upper)
+  row$lower <- 0
+  row$upper <- upper
   values <- seq(0, upper, length.out = 4L)
   prior_integral <- stats::integrate(function(u) stats::dnorm(upper * u),
     0, 1, rel.tol = 1e-12, abs.tol = 0)

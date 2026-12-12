@@ -123,8 +123,7 @@ test_that("block total supplier and positive denominator agree with physical int
 
 test_that("proper CDF panels retain far-tail truncation and open quantile nodes", {
 
-  for (prior in list(BayesTools::prior("normal", list(0, 1), truncation = list(8, 9)),
-    BayesTools::prior("normal", list(0, 1), truncation = list(-9, -8)),
+  for (prior in list(.iwmde_legacy_normal(8, 9), .iwmde_legacy_normal(-9, -8),
     BayesTools::prior("gamma", list(2, 1)), BayesTools::prior("beta", list(1, 2)))) {
     probability <- .iwmde_ordered_probability_prior(prior)
     cuts <- .iwmde_ordered_base_cuts(probability)
@@ -171,7 +170,7 @@ test_that("Gamma share numerator uses the genuine inverse-weighted prior and sig
 test_that("batched proper-CDF nodes exactly match scalar open-panel quantiles", {
 
   for (prior in list(BayesTools::prior("gamma", list(2, 1)),
-    BayesTools::prior("normal", list(0, 1), truncation = list(8, 9)),
+    .iwmde_legacy_normal(8, 9),
     BayesTools::prior("beta", list(1.5, 2)))) {
     probability <- .iwmde_ordered_probability_prior(prior)
     cuts <- .iwmde_ordered_base_cuts(probability)
