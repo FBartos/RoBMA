@@ -1,5 +1,10 @@
 # Model Interfaces and BayesTools Integration
 
+RoBMA reports formula coefficients and random-effect scales in the units
+of their declared priors. Keep `apply_modifiers = FALSE` explicit in
+BayesTools catalog, extraction, table and hypothesis calls. Predictor
+standardization is a separate choice.
+
 Use this guide for model constructors, random-effect prior completion,
 parameter metadata, summaries, selectors, and public result interfaces.
 

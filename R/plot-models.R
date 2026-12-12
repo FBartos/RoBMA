@@ -458,6 +458,7 @@ plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
   fit <- BayesTools::JAGS_with_draws(x[["fit"]], posterior)
   draws <- BayesTools::JAGS_estimates_table(
     fit                    = fit,
+    apply_modifiers        = FALSE,
     keep_parameters        = parameters,
     return_samples         = TRUE,
     transform_scaled       = FALSE,

@@ -350,7 +350,7 @@ as.data.frame.summary_models.RoBMA <- function(
 .summary_models_add_random_components <- function(components, object,
                                                   prior_list) {
 
-  quantities <- BayesTools::parameter_catalog(object[["fit"]])[["quantities"]]
+  quantities <- BayesTools::parameter_catalog(object[["fit"]], apply_modifiers = FALSE)[["quantities"]]
   random_inclusion <- which(
     quantities[["role"]] == "random_inclusion" &
       !quantities[["internal"]] &

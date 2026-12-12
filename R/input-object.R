@@ -323,6 +323,7 @@ NULL
     # provide a simple summary
     BayesTools::JAGS_estimates_table(
       fit               = object[["fit"]],
+      apply_modifiers   = FALSE,
       transform_factors = TRUE,
       transform_scaled  = transform_scaled,
       remove_spike_0    = FALSE,

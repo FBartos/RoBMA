@@ -482,6 +482,7 @@ summary.zplot_brma <- function(object, probs = c(.025, .975), ...) {
 
   estimates_table <- BayesTools::ensemble_estimates_table(
     samples    = estimates,
+    apply_modifiers = FALSE,
     parameters = names(estimates),
     probs      = probs,
     title      = "Zplot Estimates:",

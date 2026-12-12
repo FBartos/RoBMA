@@ -291,6 +291,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .975),
   # generate summary table
   estimates <- BayesTools::ensemble_estimates_table(
     samples    = samples_list,
+    apply_modifiers = FALSE,
     parameters = names(samples_list),
     probs      = probs,
     title      = "Heterogeneity Estimates:"

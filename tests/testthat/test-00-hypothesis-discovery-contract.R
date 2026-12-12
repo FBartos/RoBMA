@@ -193,6 +193,11 @@ test_that("the RoBMA providers name 'component' as the argument of their compone
   )
   expect_identical(BayesTools::hypothesis_provider(model)[["component_argument"]], "component")
   expect_identical(BayesTools::hypothesis_provider(means)[["component_argument"]], "component")
+  for (object in list(model, means)) {
+    provider <- BayesTools::hypothesis_provider(object)
+    expect_false(provider[["apply_modifiers_default"]])
+    expect_false(provider[["apply_modifiers_capable"]])
+  }
 
   expect_error(
     hypothesis(model, "mu_intercept = 0", component = "scale", density_method = "KDE"),

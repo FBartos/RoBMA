@@ -202,6 +202,9 @@ summary.brma_samples <- function(object, probs = NULL, ...) {
   }
 
   # create summary table
+  if (is.null(dots[["apply_modifiers"]])) {
+    dots[["apply_modifiers"]] <- FALSE
+  }
   summary_table <- do.call(
     BayesTools::ensemble_estimates_table,
     c(

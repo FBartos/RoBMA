@@ -922,7 +922,7 @@ print.brma <- function(x, ...) {
     return(estimates)
   }
 
-  quantities <- BayesTools::parameter_catalog(object[["fit"]])[["quantities"]]
+  quantities <- BayesTools::parameter_catalog(object[["fit"]], apply_modifiers = FALSE)[["quantities"]]
   rows       <- match(parameters, quantities[["canonical_name"]])
   matched    <- !is.na(rows) & startsWith(quantities[["role"]][rows], "random_")
   if (!any(matched)) {
@@ -1018,6 +1018,7 @@ print.brma <- function(x, ...) {
 
   args <- list(
     fit                = object[["fit"]],
+    apply_modifiers    = FALSE,
     conditional        = conditional,
     simplify_names     = TRUE,
     remove_diagnostics = !include_mcmc_diagnostics,
@@ -1047,7 +1048,7 @@ print.brma <- function(x, ...) {
     return(TRUE)
   }
 
-  quantities <- BayesTools::parameter_catalog(object[["fit"]])[["quantities"]]
+  quantities <- BayesTools::parameter_catalog(object[["fit"]], apply_modifiers = FALSE)[["quantities"]]
   if (any(quantities[["role"]] == "random_correlation" & !quantities[["internal"]])) {
     return(TRUE)
   }
@@ -1261,7 +1262,7 @@ print.brma <- function(x, ...) {
   if (length(parameters) == 0L) {
     return(labels)
   }
-  quantities <- BayesTools::parameter_catalog(object[["fit"]])[["quantities"]]
+  quantities <- BayesTools::parameter_catalog(object[["fit"]], apply_modifiers = FALSE)[["quantities"]]
   keys       <- quantities[["extraction_key"]]
   sd_names   <- .random_inclusion_sd_names(object)
 

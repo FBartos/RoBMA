@@ -160,6 +160,7 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
       # scale-regression: tau is modeled via log_tau formula
       BayesTools::JAGS_estimates_table(
         fit                    = model[["fit"]],
+        apply_modifiers        = FALSE,
         keep_formulas          = "log_tau",
         remove_inclusion       = TRUE,
         random_effects_summary = "none",
@@ -197,6 +198,7 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
     # random/fixed effects: tau is a parameter (intercept)
     samples_table <- BayesTools::JAGS_estimates_table(
       fit                    = model[["fit"]],
+      apply_modifiers        = FALSE,
       keep_parameters        = "tau",
       remove_inclusion       = TRUE,
       random_effects_summary = "none",

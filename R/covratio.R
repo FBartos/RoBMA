@@ -130,6 +130,7 @@ covratio.brma <- function(model, type = "mods", component = NULL,
       # scale-regression: tau is modeled via log_tau formula
       samples_table <- BayesTools::JAGS_estimates_table(
         fit                    = model[["fit"]],
+        apply_modifiers        = FALSE,
         keep_formulas          = "log_tau",
         remove_inclusion       = TRUE,
         random_effects_summary = "none",
@@ -140,6 +141,7 @@ covratio.brma <- function(model, type = "mods", component = NULL,
       # random/fixed effects: tau is a parameter (intercept)
       samples_table <- BayesTools::JAGS_estimates_table(
         fit                    = model[["fit"]],
+        apply_modifiers        = FALSE,
         keep_parameters        = "tau",
         remove_inclusion       = TRUE,
         random_effects_summary = "none",
