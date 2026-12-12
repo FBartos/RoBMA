@@ -6,6 +6,15 @@ if (!exists("skip_if_missing_fits", mode = "function", inherits = FALSE)) {
   source(testthat::test_path("common-functions.R"), local = TRUE)
 }
 
+# Historical normal-prior records for the integration kernels only.
+# BayesTools rejects these tiny truncation masses for new fits. Keep the
+# original intervals and independent reference integrals for saved models.
+.iwmde_legacy_normal <- function(lower, upper) {
+  prior <- BayesTools::prior("normal", list(0, 1))
+  prior[["truncation"]] <- list(lower = lower, upper = upper)
+  prior
+}
+
 # Check metadata on a genuinely produced child, including the identity recorded
 # before estimation in its request provenance. This does not certify precision.
 .expect_iwmde_child_identity <- function(samples, parameter, level, value = NULL,

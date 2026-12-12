@@ -242,7 +242,7 @@
     # fitted scale describes the fitted coordinates of the blocks with scaled
     # predictors, the catalog of the fit their original scale.
     catalog    <- BayesTools::parameter_catalog(
-      fit, transform_scaled = !standardized_coefficients
+      fit, transform_scaled = !standardized_coefficients, apply_modifiers = FALSE
     )
     quantities <- catalog[["quantities"]]
     supported  <- .brma_random_parameter_supported_quantities()
@@ -665,7 +665,7 @@
   }
   quantity <- selection[["quantities"]]
   fitted   <- BayesTools::parameter_catalog_resolve(
-    BayesTools::parameter_catalog(object[["fit"]], transform_scaled = FALSE),
+    BayesTools::parameter_catalog(object[["fit"]], transform_scaled = FALSE, apply_modifiers = FALSE),
     alias     = quantity[["canonical_name"]],
     namespace = quantity[["namespace"]]
   )
@@ -1314,7 +1314,8 @@
   # compared with the keys of that catalog).
   quantities <- BayesTools::parameter_catalog(
     object[["fit"]],
-    transform_scaled = !isTRUE(selected[["standardized_coefficients"]])
+    transform_scaled = !isTRUE(selected[["standardized_coefficients"]]),
+    apply_modifiers  = FALSE
   )[["quantities"]]
   same <- function(field) {
     vapply(quantities[[field]], identical, logical(1), y = quantity[[field]][[1L]])
@@ -1461,6 +1462,7 @@
   # of the request: standardized coefficients are the fitted scale.
   values <- BayesTools::parameter_mixed_posterior(
     fit              = object[["fit"]],
+    apply_modifiers  = FALSE,
     selection        = selected[["entry"]][["selection"]],
     conditional      = conditional,
     transform_scaled = !standardized_coefficients

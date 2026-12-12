@@ -109,6 +109,7 @@
     }
     samples <- BayesTools::JAGS_estimates_table(
       fit                    = model[["fit"]],
+      apply_modifiers        = FALSE,
       keep_formulas          = "mu",
       remove_inclusion       = TRUE,
       remove_parameters      = remove_parameters,
@@ -124,6 +125,7 @@
 
   samples <- BayesTools::JAGS_estimates_table(
     fit                = model[["fit"]],
+    apply_modifiers    = FALSE,
     keep_parameters    = "mu",
     remove_inclusion   = TRUE,
     remove_diagnostics = TRUE,

@@ -529,6 +529,7 @@ hypothesis.brma <- function(object, hypothesis,
   fallback <- .with_original_scale_fallback(object, function(object, transform_scaled) {
     BayesTools::hypothesis_BF_model(
       object                = object,
+      apply_modifiers       = FALSE,
       hypothesis            = hypothesis,
       namespace             = component,
       transform_scaled      = transform_scaled,
@@ -676,7 +677,7 @@ hypothesis.brma <- function(object, hypothesis,
   # as hypothesis() evaluates it (.with_original_scale_fallback())
   tested <- tryCatch(
     .with_original_scale_fallback(object, function(object, transform_scaled) {
-      BayesTools::hypothesis_BF_model(object = object, hypothesis = statement, transform_scaled = transform_scaled)
+      BayesTools::hypothesis_BF_model(object = object, hypothesis = statement, transform_scaled = transform_scaled, apply_modifiers = FALSE)
     })[["value"]],
     error = function(condition) NULL
   )
@@ -767,6 +768,7 @@ hypothesis.marginal_means.brma <- function(object, hypothesis,
 
   BayesTools::hypothesis_BF_model(
     object                = object,
+    apply_modifiers       = FALSE,
     hypothesis            = hypothesis,
     parameter             = parameter,
     conditional           = conditional,

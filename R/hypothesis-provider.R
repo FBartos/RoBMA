@@ -38,6 +38,8 @@ hypothesis_provider.brma <- function(object, ...) {
     caller                   = "hypothesis()",
     ordinate_label           = "qCMDE/IWMDE",
     transform_scaled_default = TRUE,
+    apply_modifiers_default  = FALSE,
+    apply_modifiers_capable  = FALSE,
     random_point_mass_advice = paste0(
       "Use a region or directional hypothesis; the Component Inclusion table ",
       "from 'summary(object)' or 'summary_models(object)' compares the ",
@@ -269,6 +271,8 @@ hypothesis_provider.marginal_means.brma <- function(object, ...) {
 
   provider <- list(
     kind                  = "marginal_means",
+    apply_modifiers_default = FALSE,
+    apply_modifiers_capable = FALSE,
     object                = object,
     build                 = "RoBMA/BayesTools",
     refit_class           = "RoBMA_refit_required",

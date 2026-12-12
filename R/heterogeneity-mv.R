@@ -271,7 +271,7 @@
              call. = FALSE)
       }
     } else if (!is.null(object[["fit"]])) {
-      catalog    <- BayesTools::parameter_catalog(object[["fit"]])
+      catalog    <- BayesTools::parameter_catalog(object[["fit"]], apply_modifiers = FALSE)
       quantities <- catalog[["quantities"]]
       keys       <- quantities[["extraction_key"]]
       rows <- which(
@@ -591,6 +591,7 @@
 
   estimates <- BayesTools::ensemble_estimates_table(
     samples    = samples_list,
+    apply_modifiers = FALSE,
     parameters = names(samples_list),
     probs      = probs,
     title      = if (identical(component, "total")) {
@@ -704,7 +705,7 @@
     return(list())
   }
 
-  catalog    <- BayesTools::parameter_catalog(object[["fit"]], transform_scaled = transform_scaled)
+  catalog    <- BayesTools::parameter_catalog(object[["fit"]], transform_scaled = transform_scaled, apply_modifiers = FALSE)
   quantities <- catalog[["quantities"]]
   selected <- quantities[
     quantities[["namespace"]] == "mu" &
@@ -789,6 +790,7 @@
     samples_list <- allocation_samples[[name]]
     estimates <- BayesTools::ensemble_estimates_table(
       samples    = samples_list,
+      apply_modifiers = FALSE,
       parameters = names(samples_list),
       probs      = probs,
       footnotes  = attr(samples_list, "share_unavailable", exact = TRUE),
@@ -1004,7 +1006,7 @@
     return(list())
   }
 
-  catalog    <- BayesTools::parameter_catalog(object[["fit"]], transform_scaled = transform_scaled)
+  catalog    <- BayesTools::parameter_catalog(object[["fit"]], transform_scaled = transform_scaled, apply_modifiers = FALSE)
   quantities <- catalog[["quantities"]]
   quantities <- quantities[
     startsWith(quantities[["role"]], "random_") &

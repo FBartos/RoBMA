@@ -535,7 +535,7 @@
   # ordered provenance. An ordinary request never validates unrelated terms.
   coordinates <- BayesTools::parameter_coordinates(fit)
   selected <- coordinates[coordinates[["coordinate_name"]] %in% names(weights), , drop = FALSE]
-  quantities <- BayesTools::parameter_catalog(fit)[["quantities"]]
+  quantities <- BayesTools::parameter_catalog(fit, apply_modifiers = FALSE)[["quantities"]]
   selected_quantities <- quantities[quantities[["canonical_name"]] %in% names(weights), , drop = FALSE]
   owner_rows <- rbind(selected[, c("term", "formula_parameter"), drop = FALSE],
     selected_quantities[, c("term", "formula_parameter"), drop = FALSE])

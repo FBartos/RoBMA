@@ -120,7 +120,7 @@
 # Summaries and `as_draws()` both report gates through this one mapping.
 .random_inclusion_sd_names <- function(object, quantity_ids = FALSE) {
 
-  quantities <- BayesTools::parameter_catalog(object[["fit"]])[["quantities"]]
+  quantities <- BayesTools::parameter_catalog(object[["fit"]], apply_modifiers = FALSE)[["quantities"]]
   keys       <- quantities[["extraction_key"]]
   gate_rows  <- which(quantities[["role"]] == "random_inclusion")
   if (length(gate_rows) == 0L) {
@@ -248,7 +248,7 @@
     return(stats::setNames(character(), character()))
   }
 
-  quantities <- BayesTools::parameter_catalog(object[["fit"]])[["quantities"]]
+  quantities <- BayesTools::parameter_catalog(object[["fit"]], apply_modifiers = FALSE)[["quantities"]]
   keys       <- quantities[["extraction_key"]]
   total_rows <- which(quantities[["quantity"]] %in% c("sd_total", "sd_common"))
   sd_rows    <- which(quantities[["quantity"]] == "sd")

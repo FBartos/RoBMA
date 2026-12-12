@@ -87,6 +87,7 @@ plot_weightfunction.brma  <- function(
   ### obtain posterior samples in the plotting format
   samples <- BayesTools::as_mixed_posteriors(
     model      = x[["fit"]],
+    apply_modifiers = FALSE,
     parameters = .as_mixed_posteriors_parameters(x, "omega")
   )
 
@@ -236,6 +237,7 @@ plot_pet_peese.brma  <- function(
   )[["parameter"]]
   samples <- BayesTools::as_mixed_posteriors(
     model      = x[["fit"]],
+    apply_modifiers = FALSE,
     parameters = .as_mixed_posteriors_parameters(
       x,
       c(location_parameter, if (.is_PET(x)) "PET", if (.is_PEESE(x)) "PEESE")

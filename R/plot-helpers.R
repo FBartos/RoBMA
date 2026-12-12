@@ -818,7 +818,7 @@
 
 .brma_parameter_catalog_metadata_compute <- function(object) {
 
-  catalog    <- BayesTools::parameter_catalog(object[["fit"]])
+  catalog    <- BayesTools::parameter_catalog(object[["fit"]], apply_modifiers = FALSE)
   quantities <- catalog[["quantities"]]
   entries    <- list()
   aliases    <- list()
@@ -1670,6 +1670,7 @@
 
   BayesTools::as_mixed_posteriors(
     model       = fit,
+    apply_modifiers = FALSE,
     parameters  = parameters,
     conditional = conditional,
     ...
