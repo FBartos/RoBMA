@@ -690,9 +690,13 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     return(chart)
   }
   graphics::plot(c(0, 1), c(.5, n + .5 + if (legend) .6 else 0), type = "n", yaxt = "n", xaxs = "i",
-                 main = main, xlab = xlab, ylab = ylab)
+                 main = main, xlab = xlab, ylab = .chart_or(ylab, ""))
   graphics::rect(z$left, z$row - .47, z$right, z$row + .47, col = palette[z$state], border = NA)
-  graphics::axis(2, at = seq_len(n), labels = p$labels, las = 1, tick = FALSE, cex.axis = .8)
+  available <- graphics::par("mai")[2L] - if (is.null(ylab)) .12 else .32
+  width <- max(graphics::strwidth(p$labels, units = "inches"))
+  size <- min(.8, max(.35, available / width))
+  graphics::axis(2, at = seq_len(n), labels = p$labels, las = 1, tick = FALSE,
+                 mgp = c(2, .4, 0), cex.axis = size)
   if (legend) graphics::legend("top", legend = names(palette), fill = palette, cex = .8,
                                horiz = TRUE, bty = "n")
   invisible(NULL)
@@ -746,8 +750,8 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
   }
   if (dual) {
     ticks <- pretty(ylim / p$ratio)
-    graphics::axis(4, at = ticks * p$ratio, labels = ticks)
-    graphics::mtext("Probability", side = 4, line = 2)
+    graphics::axis(4, at = ticks * p$ratio, labels = ticks, mgp = c(2, .5, 0), cex.axis = .85)
+    graphics::mtext("Probability", side = 4, line = 1.25, cex = .85)
   }
   if (legend) graphics::legend("topright", legend = p$labels, col = colours, lty = 1, bty = "n")
   invisible(NULL)

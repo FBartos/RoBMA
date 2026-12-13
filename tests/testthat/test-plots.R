@@ -155,3 +155,16 @@ test_that("a detached forest uses the stored study and posterior intervals on gg
   expect_length(ggplot2::ggplot_build(draw_plot(bare, "ggplot"))$data, 3L)
   expect_identical(before, .Random.seed)
 })
+
+test_that("both funnel renderers put the most precise estimates at the top", {
+  fit <- .plot_fixture()
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  for (kind in c("funnel", "bfunnel")) {
+    panel <- prepare_plot(fit, kind)
+    draw_plot(panel)
+    expect_lt(diff(graphics::par("usr")[3:4]), 0)
+    graph <- draw_plot(panel, "ggplot")
+    expect_equal(graph$scales$get_scales("y")$transform(c(0, 1)), c(0, -1))
+  }
+})

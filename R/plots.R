@@ -932,7 +932,10 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
       ggplot2::coord_cartesian(xlim = xlim, ylim = if (funnel) range(ylim) else ylim)
     if (funnel) chart <- chart + ggplot2::scale_y_reverse()
   } else {
-    graphics::plot(xlim, ylim, type = "n", xlab = xlab, ylab = ylab, main = main,
+    # Explicit limits preserve reversed axes. Supplying only the two end
+    # points as data makes plot.default sort them back into increasing order.
+    graphics::plot(NA_real_, NA_real_, xlim = xlim, ylim = ylim, type = "n",
+                   xlab = xlab, ylab = ylab, main = main,
                    xaxt = if (regression && !is.null(p$levels)) "n" else "s",
                    yaxt = if (radial || (regression && !is.null(p$axis))) "n" else "s")
     if (radial) graphics::axis(2, at = p$atz)
