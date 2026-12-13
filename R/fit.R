@@ -29,6 +29,7 @@
 .analysis <- function(object) {
   if (!is.environment(object) || !environmentIsLocked(object) || !identical(object$schema, 1L) ||
       !inherits(object$analysis, "analysis_record") || !environmentIsLocked(object$analysis) ||
+      is.null(object$analysis$layout) ||
       !identical(object$analysis$source, object$analysis$fit$source)) {
     stop(errorCondition("Refit this analysis with the matched BayesTools and RoBMA builds.",
                         class = "RoBMA_refit_required", call = NULL))
@@ -38,7 +39,9 @@
 
 .fit_request <- function(kind, call, env) {
   spec <- .resolve(kind, call, env)
-  fit <- do.call(bt_fit, c(list(model = .compile(spec)), spec$controls))
+  model <- .compile(spec)
+  spec$layout <- .draw_layout(spec$design, spec$has_mods, model)
+  fit <- do.call(bt_fit, c(list(model = model), spec$controls))
   object <- .new_analysis(spec, fit)
   .check_chains(.analysis(object), spec$checks)
   object
@@ -46,7 +49,7 @@
 
 .spec <- function(record) {
   keys <- c("y","se","measure","slab","design","group","priors","nulls","bias",
-            "kind","averaged","has_mods","checks","controls")
+            "kind","averaged","has_mods","checks","controls","layout")
   mget(keys, envir = record, inherits = FALSE)
 }
 

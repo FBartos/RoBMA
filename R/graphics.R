@@ -118,9 +118,8 @@
     if (!length(continuous)) next
     .plot_require(length(unique(continuous)) > 1L,
                   "A continuous density requires at least two distinct continuous draws.")
-    term <- if (!inherits(object, "marginal_means.brma")) .term(fit, parameter)
     bounds <- BayesTools::bt_continuous_support(fit$fit$model,
-      .contrast_row(display$weights, j), conditional, term)
+      .contrast_row(display$weights, j), conditional, display$gate)
     grid <- .kernel_grid(continuous, bounds)
     lines[[length(lines) + 1L]] <- data.frame(x = grid$x, y = grid$y * (length(continuous) / n),
                                              group = label)
@@ -182,7 +181,9 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
                 "Use a marginal_means result for marginal plots and a fitted analysis otherwise.")
   if (kind %in% c("weightfunction", "pet_peese")) {
     .plot_require(is.null(parameter), "The bias panel displays all branches. Omit parameter.")
-  } else if (is.null(parameter) && kind != "models") parameter <- "mu"
+  } else if (is.null(parameter) && kind != "models") {
+    parameter <- if (marginal) object$terms[1L] else "mu"
+  }
   if (!is.null(parameter)) {
     .plot_require(is.character(parameter) && length(parameter) > 0L && !anyNA(parameter) &&
                   all(nzchar(parameter)) && (kind == "models" || length(parameter) == 1L),
@@ -436,13 +437,16 @@ plot.brma <- function(x, parameter, parameter_mods, parameter_scale, prior = FAL
                       density_method = c("KDE", "qCMDE", "IWMDE"), density_control = NULL,
                       component = "auto", ..., level = NULL, individual = FALSE) {
   .analysis(x)
-  if (!missing(parameter_scale) || standardized_coefficients || !is.null(output_measure) ||
+  if (missing(parameter)) parameter <- NULL
+  if (missing(parameter_mods)) parameter_mods <- NULL
+  if (missing(parameter_scale)) parameter_scale <- NULL
+  if (!is.null(parameter_scale) || standardized_coefficients || !is.null(output_measure) ||
       !is.null(transform) || !is.null(dots_prior) || !is.null(density_control) ||
       !component %in% c("auto","mods") || !is.null(level) || individual) .unsupported("This density display")
-  if (!missing(parameter_mods)) {
-    if (!missing(parameter)) .invalid("Select a moderator only once.")
+  if (!is.null(parameter_mods)) {
+    if (!is.null(parameter)) .invalid("Select a moderator only once.")
     parameter <- parameter_mods
-  } else if (missing(parameter)) parameter <- "mu"
+  } else if (is.null(parameter)) parameter <- "mu"
   data <- prepare_plot(x, "posterior", parameter, conditional = conditional,
                        prior = prior, density_method = match.arg(density_method))
   draw_plot(data, plot_type, ...)
@@ -471,7 +475,7 @@ plot_diagnostic.brma <- function(x, parameter = NULL, parameter_mods = NULL, par
                                  type, plot_type = "base", lags = 30, component = "auto", ...,
                                  statistic = "value", batch_size = NULL) {
   .analysis(x)
-  if (!is.null(parameter_scale) || !component %in% c("auto", "mods") || !missing(lags)) {
+  if (!is.null(parameter_scale) || !component %in% c("auto", "mods") || !isTRUE(lags == 30)) {
     .unsupported("This diagnostic display")
   }
   if (!is.null(parameter) && !is.null(parameter_mods)) .invalid("Select a moderator only once.")

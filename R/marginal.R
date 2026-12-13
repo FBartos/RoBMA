@@ -59,14 +59,26 @@
   W
 }
 
+.target <- function(object, parameter, standardized = FALSE, level = FALSE) {
+  a <- .analysis(object)
+  marginal <- inherits(object, "marginal_means.brma")
+  if (is.null(parameter)) parameter <- if (marginal) object$terms[1L] else "mu"
+  term <- .term(a, parameter)
+  if (marginal && !term %in% object$terms) .invalid("This term is absent from the marginal result.")
+  if (marginal || level) {
+    grid <- .grid(a, term)
+    return(list(weights = grid$matrix, data = grid$data, gate = NULL, term = term))
+  }
+  list(weights = .term_matrix(a, term, standardized), gate = term, term = term)
+}
+
 .display <- function(object, parameter, conditional = FALSE, standardized = FALSE) {
   a <- .analysis(object)
-  term <- .term(a, parameter)
-  marginal <- inherits(object, "marginal_means.brma")
-  W <- if (marginal) .grid(a, term)$matrix else .term_matrix(a, term, standardized)
-  projection <- bt_project(a$fit, W, conditional = conditional, event = if (!marginal) term)
-  projection$labels <- rownames(W)
-  projection$weights <- W
+  target <- .target(object, parameter, standardized)
+  projection <- bt_project(a$fit, target$weights, conditional = conditional, event = target$gate)
+  projection$labels <- rownames(target$weights)
+  projection$weights <- target$weights
+  projection$gate <- target$gate
   projection
 }
 
@@ -91,11 +103,11 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
 
 marginal_grid <- function(object, parameter) {
   a <- .analysis(object)
-  grid <- .grid(a, parameter)
+  grid <- .target(object, parameter, level = TRUE)
   if (length(setdiff(names(a$design$levels), strsplit(parameter, ":", fixed = TRUE)[[1L]]))) {
     .unsupported("A single prediction row for an average over nuisance levels")
   }
-  list(data = grid$data, draws = bt_project(a$fit, grid$matrix)$values)
+  list(data = grid$data, draws = bt_project(a$fit, grid$weights)$values)
 }
 
 summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.975), logBF = FALSE,
@@ -107,7 +119,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
   if (is.null(bf)) bf <- object$bf
   if (!type %in% c("conditional","averaged")) .invalid("Unknown marginal conditioning type.")
   out <- lapply(object$terms, function(term) {
-    X <- .grid(a, term)$matrix
+    X <- .target(object, term)$weights
     do.call(rbind, lapply(seq_len(nrow(X)), function(i) {
       z <- bt_project(a$fit, X[i, , drop = FALSE], conditional = type == "conditional")
       x <- as.numeric(z$values)
@@ -139,17 +151,14 @@ print.marginal_means.brma <- function(x, ...) {
 .contrast_row <- function(map, i) setNames(as.numeric(map[i, , drop = FALSE]), colnames(map))
 
 # Parse only the intentionally supported language, without evaluating text.
-.operand <- function(a, label, standardized) {
-  if (grepl("^[^][]+\\[[^][]+\\]$", label)) {
-    term <- sub("\\[.*$", "", label)
-    map <- .grid(a, term)$matrix
-    if (!label %in% rownames(map)) .invalid(paste("Unknown marginal level", label))
-    return(.contrast_row(map, label))
-  }
-  term <- .term(a, label)
-  map <- .term_matrix(a, term, standardized)
-  if (nrow(map) != 1L) .invalid("Use a named factor level.")
-  .contrast_row(map, 1L)
+.operand <- function(object, label, standardized) {
+  level <- grepl("^[^][]+\\[[^][]+\\]$", label)
+  name <- if (level) sub("\\[.*$", "", label) else label
+  target <- .target(object, name, standardized, level)
+  map <- target$weights
+  if (level && !label %in% rownames(map)) .invalid(paste("Unknown marginal level", label))
+  if (!level && nrow(map) != 1L) .invalid("Use a named factor level.")
+  list(weights = .contrast_row(map, if (level) label else 1L), gate = target$gate)
 }
 
 hypothesis <- function(object, ...) UseMethod("hypothesis")
@@ -163,17 +172,16 @@ hypothesis <- function(object, ...) UseMethod("hypothesis")
   match <- regmatches(statement, regexec("^\\s*([^<>=!]+?)\\s*([=<>])\\s*([^<>=!]+?)\\s*$", statement, perl = TRUE))[[1L]]
   if (!length(match)) .invalid("Use a single =, < or > comparison.")
   if (match[3L] == "=" && method != "KDE") .unsupported(paste("Density method", method))
-  left <- .operand(a, match[2L], standardized)
+  target <- .operand(object, match[2L], standardized)
   rhs <- suppressWarnings(as.numeric(match[4L]))
-  named_coefficient <- is.finite(rhs) && !grepl("[", match[2L], fixed = TRUE)
   if (!is.finite(rhs)) {
-    right <- .operand(a, match[4L], standardized)
-    if (!identical(names(left), names(right))) .invalid("These targets use different coordinates.")
-    left <- left - right
+    right <- .operand(object, match[4L], standardized)
+    if (!identical(names(target$weights), names(right$weights))) .invalid("These targets use different coordinates.")
+    target$weights <- target$weights - right$weights
+    target$gate <- NULL
     rhs <- 0
   }
-  gate <- if (named_coefficient) .term(a, match[2L])
-  test <- bt_test(a$fit, left, match[3L], rhs, conditional, event = gate)
+  test <- bt_test(a$fit, target$weights, match[3L], rhs, conditional, event = target$gate)
   log_value <- if (BF01) -test$log_bf else test$log_bf
   label <- paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")
   complement <- switch(match[3L], "=" = "!=", ">" = "<=", "<" = ">=")

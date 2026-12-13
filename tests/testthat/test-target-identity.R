@@ -91,6 +91,11 @@ test_that("a marginal plot keeps each level's event and stable calibrated scales
   expect_equal(hypothesis(f, "g[B] > 0")$BF10,
                hypothesis(f, "g[B] > 0", density_method = "KDE")$BF10)
   expect_s3_class(prepare_plot(f, "posterior", "heterogeneity"), "RoBMA_plot_data")
+  expect_s3_class(plot(f, parameter = NULL, parameter_mods = "g", plot_type = "ggplot"), "ggplot")
+  expect_s3_class(plot(f, "mu", parameter_scale = NULL, plot_type = "ggplot"), "ggplot")
+  expect_s3_class(plot_diagnostic(f, "mu", type = "trace", lags = 30, plot_type = "ggplot"), "ggplot")
+  at <- marginal_means(f, type = "conditional", parameter = "intercept")
+  expect_equal(hypothesis(at, "intercept = 0")$BF10, summary(at)$BF10, tolerance = 1e-5)
 })
 
 test_that("factor interaction reporting uses levels rather than internal columns", {
@@ -103,4 +108,63 @@ test_that("factor interaction reporting uses levels rather than internal columns
   expect_equal(block$labels, paste0("x:g[dif: ", letters[1:3], "]"))
   expect_lt(max(abs(rowSums(block$values))), 1e-5)
   expect_false(any(grepl("__xXx__", names(coef(f)), fixed = TRUE)))
+})
+
+test_that("a marginal intercept uses its grid and a fitted intercept uses the original scale", {
+  d <- data.frame(x = rep(1:5, 3), se = .25)
+  d$y <- .08 + .12 * (d$x - 3)
+  f <- BMA(yi = y, sei = se, mods = ~x, data = d, measure = "SMD", seed = 35L, chains = 2L,
+           prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL,
+           sample = 400L, adapt = 300L, burnin = 100L, convergence_checks = NULL)
+  m <- marginal_means(f, type = "conditional", parameter = "intercept")
+  x <- as.matrix(as_draws_matrix(f))
+  active <- x[, "mu_intercept_indicator"] == 2
+  v <- as.numeric(predict(f, newdata = data.frame(x = mean(d$x))))[active]
+  expect_lt(max(abs(v - x[active, "mu_intercept"])), 1e-5)
+  expected <- dnorm(0, 0, sqrt(2)/2) / mean(dnorm(0, v, bw.nrd0(v)))
+  expect_equal(hypothesis(m, "intercept = 0")$BF10, expected, tolerance = 1e-5)
+  expect_equal(summary(m)$BF10, expected, tolerance = 1e-5)
+  expect_equal(hypothesis(m, "intercept > 0")$BF10, sum(v > 0)/sum(v <= 0))
+  mx <- marginal_means(f, type = "conditional", parameter = "x", bf = FALSE)
+  expect_equal(prepare_plot(mx, "marginal_means"), prepare_plot(mx, "marginal_means", "x"))
+  expect_error(prepare_plot(mx, "marginal_means", "intercept"), class = "RoBMA_input_error")
+  expect_error(hypothesis(mx, "intercept > 0"), class = "RoBMA_input_error")
+  d$dose <- d$x
+  d$dose_indicator <- as.numeric(d$x > 1)
+  expect_error(BMA(yi = y, sei = se, data = d, mods = ~dose + dose_indicator,
+                   measure = "SMD"), class = "RoBMA_input_error")
+})
+
+test_that("shared cutoffs select the same bin alone and in the product space", {
+  zero <- prior("point", list(0))
+  one <- prior_weightfunction("one-sided", .025, wf_fixed(c(1, .4)))
+  two <- prior_weightfunction("two-sided", .05, wf_fixed(c(1, .8)))
+  y <- c(.1 * qnorm(.975), 0)
+  se <- c(.1, .1)
+  common <- list(yi = y, sei = se, measure = "SMD", effect_direction = "positive",
+                 prior_effect = zero, prior_heterogeneity = zero, chains = 1L, sample = 60L,
+                 adapt = 0L, burnin = 10L, seed = 13L, convergence_checks = NULL)
+  single <- do.call(bselmodel, c(common, list(prior_bias = one)))
+  fit <- do.call(RoBMA, c(common, list(prior_effect_null = NULL, prior_heterogeneity_null = NULL,
+                prior_bias_null = NULL, prior_bias = list(one, two))))
+  first <- as_draws_matrix(fit)[, "bias_indicator"] == 1
+  expect_true(any(first) && any(!first))
+  expect_lt(max(abs(log_lik(fit)[first, 1] - log_lik(single)[1, 1])), 1e-5)
+})
+
+
+test_that("the default ensemble exposes the same curves in live and detached plots", {
+  d <- data.frame(yi = c(.21, -.19, .25, .49, -.13, .14, .42, -.01, .26, .4, -.14, .02),
+                  sei = rep(c(.15, .21, .24), 4))
+  f <- RoBMA(yi = yi, sei = sei, data = d, measure = "GEN", prior_unit_information_sd = 1,
+             chains = 2L, sample = 1000L, burnin = 500L, adapt = 1000L, seed = 35L,
+             silent = TRUE, convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))
+  expect_equal(.analysis(f)$bias$prior, c(.5, rep(1/24, 6), .125, .125))
+  expect_true(all(is.finite(log_lik(f))))
+  for (kind in c("pet_peese","weightfunction")) {
+    direct <- if (kind == "pet_peese") plot_pet_peese else plot_weightfunction
+    saved <- unserialize(serialize(prepare_plot(f, kind), NULL))
+    expect_equal(ggplot2::ggplot_build(direct(f, plot_type = "ggplot"))$data,
+                 ggplot2::ggplot_build(draw_plot(saved, "ggplot"))$data)
+  }
 })

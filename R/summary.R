@@ -172,7 +172,8 @@ coef.brma <- function(object, ...) {
       name <- if (!a$has_mods && term == "intercept") "mu" else term
       result[paste0(prefix, name, " (inclusion)")] <- mean(block$event)
     }
-    if (block$section == "bias" && a$averaged && !bias_added) {
+    if (block$section == "bias" && a$averaged && !bias_added &&
+        any(a$bias$alternative) && any(!a$bias$alternative)) {
       result["bias (inclusion)"] <- mean(a$events[, "bias"])
       bias_added <- TRUE
     }

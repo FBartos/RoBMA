@@ -93,25 +93,36 @@ summary.brma_samples <- function(object, probs = NULL, ...) {
              ci, row.names = NULL, check.names = FALSE)
 }
 
-.public_draws <- function(a) {
-  labels <- a$design$ids
-  if (!a$has_mods) labels <- "mu"
-  values <- list()
-  keys <- c(a$design$terms, "tau")
-  for (j in seq_along(keys)) {
-    group <- keys[j]
-    name <- c(labels, "tau")[j]
-    if (group %in% names(a$fit$model$gates) && !duplicated(keys)[j]) {
-      id <- sub("\\[[0-9]+\\]$", "", name)
-      values[[paste0(id, "_indicator")]] <- 1 + a$events[, group]
+# Allocate public names once, before the sampler runs. A moderator must
+# never overwrite a model indicator, even if its own values are binary.
+.draw_layout <- function(design, has_mods, model) {
+  layout <- list()
+  keys <- c(design$terms, "tau")
+  ids <- c(design$ids, "tau")
+  for (j in seq_along(ids)) {
+    label <- if (has_mods || ids[j] != "mu_intercept") ids[j] else "mu"
+    if (keys[j] %in% names(model$gates) && !duplicated(keys)[j]) {
+      name <- paste0(sub("\\[[0-9]+\\]$", "", label), "_indicator")
+      layout[[length(layout) + 1L]] <- list(name = name, key = keys[j], gate = TRUE)
     }
-    values[[name]] <- a$draws[, c(a$design$ids, "tau")[j]]
+    layout[[length(layout) + 1L]] <- list(name = label, key = ids[j], gate = FALSE)
   }
-  for (name in setdiff(colnames(a$draws), c(a$design$ids, "tau"))) {
-    values[[name]] <- a$draws[, name]
+  for (id in setdiff(names(model$bindings), ids)) {
+    layout[[length(layout) + 1L]] <- list(name = id, key = id, gate = FALSE)
   }
-  do.call(cbind, values)
+  labels <- vapply(layout, function(row) row$name, "")
+  if (anyDuplicated(labels)) {
+    .invalid(paste("Rename the moderator that collides with", labels[anyDuplicated(labels)]))
+  }
+  setNames(layout, labels)
 }
+
+.public_draws <- function(a) {
+  do.call(cbind, lapply(a$layout, function(row) {
+    if (row$gate) 1 + a$events[, row$key] else a$draws[, row$key]
+  }))
+}
+
 .draw_array <- function(x, chains) {
   size <- table(chains)
   if (!length(size) || length(unique(size)) != 1L || length(chains) != nrow(x)) {

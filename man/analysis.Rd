@@ -89,7 +89,7 @@ set_convergence_checks(max_Rhat = 1.05, min_ESS = 500, max_error = NULL, max_SD_
 \item{set_contrast_factor_predictors}{Coding for categorical moderators.}
 \item{formula_parsing}{Currently declared terms only.}
 \item{prior_unit_information_sd}{Scale of a single observation for the prior defaults.}
-\item{rescale_priors}{Multiplier for default effect and heterogeneity scales.}
+\item{rescale_priors}{Multiplier for the scale of supported default and explicit effect, moderator and heterogeneity priors. Point values and bias mechanisms retain their declared units.}
 \item{prior_informed_field, prior_informed_subfield}{Reserved for informed priors, currently unavailable.}
 \item{effect_direction}{Positive, negative or detect from the sign of the median effect.}
 \item{bias_exempt}{Logical vector of rows whose reporting did not depend on significance.}

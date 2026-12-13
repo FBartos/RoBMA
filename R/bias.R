@@ -87,7 +87,11 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
     if (x$side == "two-sided") p <- 2 * pmin(p, 1 - p)
     findInterval(p, x$steps) + 1L
   })
-  z <- stats::qnorm(cuts, lower.tail = FALSE)
+  # Canonical boundaries depend only on the cut, never on which other
+  # models share it. The reflected cut is exactly the negative threshold.
+  z <- -stats::qnorm(cuts)
+  low <- cuts < .5 & cuts >= sqrt(.Machine$double.eps)
+  z[low] <- stats::qnorm(1 - cuts[low])
   # Assign observations on the original outcome scale, the same scale used
   # for truncation in the graph. Mirror both the threshold and its inclusive
   # side for a two-sided rule. No p-value round trip at an exact boundary.
@@ -97,14 +101,11 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
     if (branch$kind != "selection") next
     if (branch$side == "two-sided") {
       half <- branch$steps / 2
-      high <- stats::qnorm(1 - half)
-      z[match(half, cuts)] <- high
-      z[match(1 - half, cuts)] <- -high
       reflected <- c(reflected, 1 - half)
       direct <- c(direct, half)
     } else direct <- c(direct, branch$steps)
   }
-  if (length(z) > 2L && any(!is.finite(z[-c(1L, length(z))]))) {
+  if (any(diff(z) >= 0) || (length(z) > 2L && any(!is.finite(z[-c(1L, length(z))])))) {
     .invalid("A selection cut is beyond the available probability range.")
   }
   region <- rep(1L, length(y))
