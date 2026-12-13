@@ -364,13 +364,7 @@ dffits.brma <- function(model, ...) {
   if (type == "scale") {
     if (is.null(a$scale)) return(a$draws[, "tau", drop = FALSE])
     if (transform_factors) return(.named_coefficient_matrix(.scale_display(a, standardized)))
-    X <- a$scale
-    block <- matrix(log(a$draws[, "tau"]), ncol = 1L)
-    slopes <- X$ids[X$terms != "intercept"]
-    out <- cbind(block, a$draws[, slopes, drop = FALSE])
-    colnames(out) <- X$ids
-    if (!standardized) out <- out %*% t(BayesTools::bt_basis(X))
-    out[, 1L] <- exp(out[, 1L])
+    out <- .scale_coordinates(a, standardized)
     colnames(out)[1L] <- "exp(intercept)"
     if (any(!is.finite(out))) .unsupported("Scale coefficients beyond the representable range")
     return(out)
@@ -378,7 +372,10 @@ dffits.brma <- function(model, ...) {
   if (!type %in% c("mods", "location")) .invalid("Select a location, scale, bias or random component.")
   if (!transform_factors) {
     out <- a$draws[, a$design$ids, drop = FALSE]
-    if (!standardized) out <- out %*% t(BayesTools::bt_basis(a$design))
+    if (!standardized) {
+      map <- BayesTools::bt_basis(a$design)
+      out <- out %*% t(map[a$design$ids, , drop = FALSE])
+    }
     return(out)
   }
   .named_coefficient_matrix(lapply(unique(a$design$terms), function(key) {

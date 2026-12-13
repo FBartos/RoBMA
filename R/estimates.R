@@ -553,6 +553,12 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
   } else list(tau = sqrt(common), tau2 = common)
   p <- length(plan$labels)
   basis <- if (standardized || is.null(plan$design)) diag(p) else .random_basis(plan$design)
+  if (nrow(basis) > p && all_coordinates) {
+    derived <- .covariance_product(law$weights, plan$pairs, basis[p + 1L, ])
+    if (any(derived < 0)) .unsupported("Negative variance of a derived random intercept")
+    result[["tau(intercept)"]] <- sqrt(common * derived)
+    result[["tau2(intercept)"]] <- common * derived
+  }
   indicator <- all(plan$Z %in% c(0, 1)) && all(rowSums(plan$Z) == 1)
   label <- function(name, j) paste0(name, "(", plan$labels[j], ")")
   marginal <- matrix(0, nrow(tau), p)
@@ -560,6 +566,15 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
     variance <- .covariance_product(law$weights, plan$pairs, basis[j, ])
     if (any(variance < 0)) .unsupported("Negative random coefficient variance on the original scale")
     marginal[, j] <- sqrt(variance)
+  }
+  exchangeable <- plan$type == "id" && length(unique(plan$design$terms)) == 1L &&
+    any(plan$design$contrast %in% c("meandif", "orthonormal"))
+  if (exchangeable) {
+    # Rotations of this subspace represent the same SD parameter.
+    key <- unique(plan$design$terms)
+    result[[paste0("tau(", key, ")")]] <- sqrt(common)
+    result[[paste0("tau2(", key, ")")]] <- common
+    return(result)
   }
   if ((heterogeneous && indicator) || all_coordinates) {
     variances <- lapply(seq_len(p), function(j) {

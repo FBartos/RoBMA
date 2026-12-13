@@ -18,7 +18,11 @@
 \alias{as_draws_rvars.brma}
 \alias{as_draws_rvars.brma_samples}
 \title{Access posterior draws}
-\description{Random component switches are Bernoulli indicators (zero or one). Scalar prior mixtures use branch indices starting at one. When a scale-regression intercept is excluded its logarithm is missing.
+\description{Random component switches are Bernoulli indicators (zero or one).
+Internal allocation sticks and partial correlations require include_auxiliary.
+For two multivariate variance components the latent allocation rho is missing
+where its parent variance is absent or a switch disables a component. Use the
+component variance proportions for the allocation after switching. Scalar prior mixtures use branch indices starting at one. When a scale-regression intercept is excluded its logarithm is missing.
 The posterior generics operate on analyses and predictions. They preserve
 the declared parameter order, observed model indicators and chain order.
 }

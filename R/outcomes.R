@@ -162,7 +162,8 @@ known_v_factor <- function(diagonal, loading) {
     for (term in names(input)) {
       law <- input[[term]]
       if (!inherits(law, "bt_law") || is.null(law$contrast)) next
-      keys <- if (is.null(law$terms)) term else law$terms
+      keys <- if (!is.null(law$terms)) law$terms else if (identical(law$distribution, "regularized") &&
+          !term %in% attr(stats::terms(formula), "term.labels")) setdiff(factors, names(input)) else term
       axes <- intersect(factors, unlist(strsplit(keys, ":", fixed = TRUE)))
       for (key in axes) {
         if (!is.null(declared[[key]]) && !identical(declared[[key]], law$contrast)) {

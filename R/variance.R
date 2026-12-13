@@ -266,7 +266,7 @@
   if (a$multilevel) {
     rho <- .between_share(a, draw)
     cross <- outer(a$cluster,a$cluster,"==") * rho
-    diag(cross) <- 1
+    diag(cross) <- rho + .within_share(a, draw)
   } else if (!is.null(a$V)) {
     return(.mv_covariance(a,tau,.mv_weights(a,draw)[1L,],seq_along(a$y),sampling=FALSE))
   } else return(diag(tau^2, length(tau)))

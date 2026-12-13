@@ -73,11 +73,20 @@
   plan <- a$mv$structure
   if (is.null(id) || is.null(plan$cor_id) || !identical(plan$type, "us") ||
       is.null(plan$design) || !identical(.random_id(a, id), plan$cor_id)) return(FALSE)
-  basis <- bt_basis(plan$design)
-  any(basis[row(basis) != col(basis)] != 0)
+  basis <- .random_basis(plan$design)
+  # A derived intercept is a distinct quantity, not a rotation of the slopes.
+  coordinates <- seq_len(ncol(basis))
+  principal <- basis[coordinates, coordinates, drop = FALSE]
+  any(principal[row(principal) != col(principal)] != 0)
 }
 
 .correlation_defined <- function(a, id) {
+  if (identical(id, "rho") && length(a$mv$blocks) == 2L) {
+    if (length(a$mv$switches)) {
+      return(rowSums(a$events[, a$mv$switches, drop = FALSE]) == length(a$mv$switches))
+    }
+    return(.heterogeneity_event(a))
+  }
   if (is.null(a$mv$structure$cor_id) || !identical(id, a$mv$structure$cor_id)) return(NULL)
   zero <- function(law) !is.null(law) && law$distribution == "point" && law$parameters$location == 0
   model <- a$fit$model
@@ -251,7 +260,9 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
       ci <- setNames(as.list(unname(stats::quantile(x, probs))), paste0("CI_", probs))
       row <- data.frame(component = "marginal means", parameter = rownames(X)[i],
                         Mean = mean(x), SD = stats::sd(x), ci, check.names = FALSE)
-      if (bf && reference) {
+      active <- colnames(X)[X[i, ] != 0]
+      fixed <- all(vapply(active, function(id) .fixed_coordinate(a, id), logical(1)))
+      if (bf && fixed) {
         row[[paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")]] <- NA_real_
         if (object$density_method %in% c("qCMDE", "IWMDE")) row$BF_error <- NA_real_
       } else if (bf) {
@@ -334,6 +345,15 @@ print.marginal_means.brma <- function(x, ...) {
   x
 }
 
+# Drop only arithmetic cancellation at the precision of the operands.
+# An isolated small coefficient remains a contributor on its own scale.
+.add_coordinates <- function(x, y) {
+  z <- x + y
+  cancel <- sign(x) != sign(y) & abs(z) <= 4 * .Machine$double.eps * pmax(abs(x), abs(y))
+  z[cancel] <- 0
+  z
+}
+
 .affine_sum <- function(a, b) {
   if (!length(a$weights)) {
     b$offset <- b$offset + a$offset
@@ -347,14 +367,14 @@ print.marginal_means.brma <- function(x, ...) {
   a$offset <- a$offset + b$offset
   if (!length(a$parts) || !length(b$parts)) {
     # Marginal levels use inclusion of the final projected coefficients.
-    a$weights <- a$weights + b$weights
+    a$weights <- .add_coordinates(a$weights, b$weights)
     return(a)
   }
   for (key in names(b$parts)) {
     old <- a$parts[[key]]
-    a$parts[[key]] <- if (is.null(old)) b$parts[[key]] else old + b$parts[[key]]
+    a$parts[[key]] <- if (is.null(old)) b$parts[[key]] else .add_coordinates(old, b$parts[[key]])
   }
-  a$weights <- Reduce("+", a$parts)
+  a$weights <- Reduce(.add_coordinates, a$parts)
   used <- names(a$parts)[vapply(a$parts, function(w) any(w != 0), logical(1))]
   a$gate <- if (length(used) == 1L) used else NULL
   a

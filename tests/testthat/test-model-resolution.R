@@ -93,6 +93,9 @@ test_that("component switches remove their own variance without redistributing i
   expect_equal(as.numeric(predict(f, type = "terms.scale")[,1]), total)
   expect_equal(as.numeric(as_draws_matrix(f)[, "tau_total"]), total)
   expect_equal(nrow(summary(f)$inclusion_random), 2L)
+  expect_equal(unname(coef(f)["tau(study) (inclusion)"]), mean(active[,1]))
+  expect_false(any(grepl("randomGate", names(coef(f)))))
+  expect_true(all(c("Random effect (study)", "Random effect (obs)") %in% names(summary_models(f)$marginal)))
   expect_equal(as.numeric(as_draws_matrix(f)[, "tau(study)_indicator"]), as.numeric(active[,1]))
   expect_equal(as.numeric(predict(f, type = "terms.scale", newdata = d[1, , drop = FALSE])), total)
   expect_setequal(names(predict(f, type = "terms.scale", newdata = TRUE)), c("study", "obs"))
@@ -125,6 +128,7 @@ test_that("conditional selection separates retained and integrated random source
     expected <- dnorm(d$y[1], mean, sd, log = TRUE) + log(.3 / norm)
     expect_equal(as.numeric(log_lik(f)[,1]), expected, tolerance = 1e-5)
     expect_equal(as.numeric(blup(f)[,1]), mean + (d$y[1] - mean) * (1 - .04 / sd^2), tolerance = 1e-5)
+    expect_equal(diag(.latent_cov(a, 1L)), rep(.2^2, 6L))
   }
 })
 
@@ -216,6 +220,10 @@ test_that("nested scale models keep a shared gate and local covariance replaces 
                       study = random_block(covariance = random_covariance()))
   a <- run(random = ~ar1(g | study), prior_heterogeneity = law, only_priors = TRUE)$analysis
   expect_equal(a$priors$correlation$distribution, "uniform")
+  replacement <- prior_random(covariance = random_covariance(cor_scale = "cor"),
+    study = random_block(covariance = random_covariance(cor = prior("point", list(.5)))))
+  local <- run(random = ~ar1(g | study), prior_heterogeneity = replacement, only_priors = TRUE)$analysis
+  expect_equal(local$priors$correlation$lower, tanh(.5))
   f <- run(random = ~us(1 + g:x | study), set_contrast_factor_predictors = "treatment")
   expect_true("tau(g:x)" %in% colnames(as_draws_matrix(f)))
   expect_true("tau(g:x)" %in% rownames(summary(f)$estimates_random))
@@ -232,4 +240,48 @@ test_that("an informed centered factor uses a single Student scale", {
   joint <- integrate(function(x) dnorm(.6, sd = x)^2 * exp(BayesTools::bt_log_density(s, x)), 0, Inf,
                      rel.tol = 1e-8)$value
   expect_equal(joint, (1 + 2 * (.6/.215)^2 / 5)^(-3.5) / (2*pi*.215^2), tolerance = 1e-5)
+})
+
+test_that("a raw slope correlation ignores the additional derived intercept", {
+  d <- data.frame(y = c(.12,-.05,.34,.21,-.18,.45,.08,.29,-.11), study = rep(1:3,each = 3),
+                  x = 1:9, z = rep(1:3,3))
+  f <- brma.mv(yi = y, vi = rep(.04,9), random = ~us(0 + x + z | study), data = d, measure = "SMD",
+               sample = 200L, chains = 2L, burnin = 100L, adapt = 1000L,
+               convergence_checks = NULL, seed = 41L, silent = TRUE)
+  draws <- as_draws_matrix(f)
+  expect_false("share1" %in% colnames(draws))
+  expect_true("share1" %in% colnames(as_draws_matrix(f, include_auxiliary = TRUE)))
+  expect_true("tau(intercept)" %in% colnames(draws))
+  h <- hypothesis(f, "rho(x,z) > 0", include_probabilities = TRUE)
+  expect_equal(h$posterior_prob_alt, mean(draws[, "rho(x,z)"] > 0))
+})
+
+test_that("allocation tests and selected covariance use only their declared sources", {
+  d <- data.frame(y = c(.1,.2,-.12,.25,-.1,.2), study = rep(1:3, each = 2), obs = 1:6)
+  run <- function(fn, random, ...) fn(yi = y, vi = rep(.04, 6), data = d, measure = "SMD",
+    random = random, ..., prior_heterogeneity = prior("point", list(.25)), sample = 300L, chains = 2L,
+    burnin = 150L, adapt = 1000L, convergence_checks = NULL, seed = 81L, silent = TRUE)
+  f <- run(BMA.mv, ~1 | study / obs)
+  a <- .analysis(f)
+  on <- a$events[, "tau"]
+  expect_identical(is.na(as.numeric(as_draws_matrix(f)[, "rho"])), !on)
+  expect_equal(hypothesis(f, "rho > .5", include_probabilities = TRUE)$posterior_prob_alt,
+               mean(a$draws[on, "rho"] > .5))
+  selected <- run(RoBMA.mv, list(~1 | study, ~1 | obs),
+                  prior_bias = prior_weightfunction(steps = .05, weights = wf_fixed(c(1,.3))))
+  a <- .analysis(selected)
+  for (i in which(!duplicated(a$events[, a$mv$switches]))) {
+    var <- (.25^2) * sum(.mv_weights(a, a$draws[i, , drop = FALSE]))
+    expect_equal(diag(.latent_cov(a, i)), rep(var, 6L))
+  }
+})
+
+test_that("named cross-formula contrasts apply to their own predictors", {
+  d <- data.frame(y = 1:12/100, g = factor(rep(1:3,4)), h = factor(rep(1:2,6)), study = rep(1:4,each=3))
+  a <- brma.mv(yi = y, vi = rep(.04,12), data = d, measure = "SMD", mods = ~g, scale = ~h,
+               random = ~us(0 + h | study), set_contrast_factor_predictors = c(g="treatment", h="independent"),
+               only_priors = TRUE)$analysis
+  expect_equal(unname(a$design$contrast), "treatment")
+  expect_equal(unname(a$scale$contrast), "independent")
+  expect_equal(unname(a$mv$structure$design$contrast), "independent")
 })

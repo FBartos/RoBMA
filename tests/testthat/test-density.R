@@ -311,6 +311,9 @@ test_that("the inclusion event follows the simplified expression and excludes fi
     mean(d$z) * z[, "mu_x__xXx__z"] / (stats::sd(d$x) * stats::sd(d$z))
   p <- mean(slope[fit$analysis$events[, "x"]] > 0)
   expect_equal(h$posterior_prob_alt, rep(p, 3))
+  decimal <- hypothesis(fit, "x + 0.1*z + 0.2*z - 0.3*z > 0", include_probabilities = TRUE)
+  expect_equal(decimal$posterior_prob_alt, p)
+  expect_equal(.add_coordinates(c(x = 0), c(x = 1e-18)), c(x = 1e-18), tolerance = 0)
   expect_equal(h$BF, rep(p / (1 - p), 3))
   inverse <- hypothesis(fit, "x > 0", BF01 = TRUE, logBF = TRUE)
   expect_equal(inverse$BF, -log(h$BF10[1]))
@@ -320,6 +323,8 @@ test_that("the inclusion event follows the simplified expression and excludes fi
                          prior_effect = prior("point", list(0)), prior_effect_null = NULL)))
   marginal <- marginal_means(fixed, bf = FALSE)
   result <- summary(marginal, type = "conditional")
+  default <- summary(marginal_means(fixed, type = "conditional"))
+  expect_true(is.na(default$BF10[default$parameter == "intercept"]))
   on <- fixed$analysis$events[, "g"]
   expect_equal(result$Mean[result$parameter == "g[a]"], mean(as.matrix(predict(fixed))[on, 1]))
   expect_true(is.finite(hypothesis(marginal, "g[a] = 0", density_method = "KDE")$BF10))

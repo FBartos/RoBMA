@@ -209,7 +209,9 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     if (increment && !duplicated(keys)[j]) {
       layout <- c(layout, .ordered_layout(model$design, units, keys[j]))
     }
-    layout[[length(layout) + 1L]] <- list(name = label, key = ids[j], gate = FALSE, auxiliary = increment)
+    primitive <- ids[j] %in% setdiff(names(spec$mv$structure$laws), spec$mv$structure$cor_id)
+    layout[[length(layout) + 1L]] <- list(name = label, key = ids[j], gate = FALSE,
+                                          auxiliary = increment || primitive)
   }
   for (id in setdiff(names(model$bindings), ids)) {
     layout[[length(layout) + 1L]] <- list(name = id, key = id, gate = FALSE,

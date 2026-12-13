@@ -169,8 +169,12 @@
                            event = a$events[, term], section = section)
   }
   if ("rho" %in% names(a$priors)) {
-    blocks$rho <- list(values = a$draws[,"rho",drop=FALSE], labels = "rho",
-                       event = a$events[,"rho"], section = "common")
+    values <- a$draws[, "rho", drop = FALSE]
+    defined <- .correlation_defined(a, "rho")
+    if (!is.null(defined)) values[!defined, ] <- NA_real_
+    blocks$rho <- list(values = values, labels = "rho",
+                       event = if (is.null(defined)) a$events[, "rho"] else defined,
+                       section = if (is.null(defined)) "common" else "random")
   }
   if (!is.null(a$scale)) blocks <- c(blocks, .scale_display(a, standardized))
   if (length(a$mv$switches)) {
@@ -227,7 +231,8 @@ coef.brma <- function(object, ...) {
     block <- blocks[[term]]
     prefix <- switch(block$section, location = "(mu) ", scale = "(log_tau) ", "")
     if (term %in% names(a$fit$model$gates)) {
-      name <- if (block$section == "scale") sub("^scale:", "", term) else
+      name <- if (term %in% a$mv$switches) block$labels else
+        if (block$section == "scale") sub("^scale:", "", term) else
         if (!a$has_mods && term == "intercept") "mu" else term
       result[paste0(prefix, name, " (inclusion)")] <- mean(block$event)
     }
@@ -455,7 +460,13 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
     .invalid("Choose either 'marginal' or 'individual' model probabilities.")
   }
   axes <- .model_axes(a)
-  titles <- vapply(names(axes), .component_name, "", USE.NAMES = FALSE)
+  title <- function(key) {
+    if (key %in% a$mv$switches) return(paste0("Random effect (", names(a$mv$switches)[match(key, a$mv$switches)], ")"))
+    if (key == "rho") return("Heterogeneity allocation")
+    if (key == "tau" && length(a$mv$switches)) return("Heterogeneity slab")
+    .component_name(key)
+  }
+  titles <- vapply(names(axes), title, "", USE.NAMES = FALSE)
   result <- list(name = .analysis_title(a), type = type)
   if (type == "marginal") {
     states <- .model_states(a)
@@ -466,10 +477,10 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
       })
       names(rows) <- make.unique(axis$labels)
       null <- if (key == "bias") !a$bias$alternative else axis$states == 1L
-      table <- .inclusion_table(rows, .component_name(key), diagnostics)
+      table <- .inclusion_table(rows, title(key), diagnostics)
       table$Hypothesis <- ifelse(null, "Null", "Alternative")
       table <- table[c("Hypothesis", setdiff(names(table), "Hypothesis"))]
-      attr(table, "title") <- .component_name(key)
+      attr(table, "title") <- title(key)
       table
     })
     result$marginal <- stats::setNames(tables, titles)
@@ -600,7 +611,7 @@ print.brma <- function(x, ...) {
 }
 
 
-.scale_display <- function(a, standardized) {
+.scale_coordinates <- function(a, standardized) {
   design <- a$scale
   ids <- design$ids
   Z <- a$draws[, c("tau", ids[-1L]), drop = FALSE]
@@ -610,6 +621,13 @@ print.brma <- function(x, ...) {
   Z[,1L] <- 0
   if (!standardized) Z <- Z %*% t(bt_basis(design))
   Z[,1L] <- sd * exp(Z[,1L])
+  colnames(Z) <- ids
+  Z
+}
+
+.scale_display <- function(a, standardized) {
+  design <- a$scale
+  Z <- .scale_coordinates(a, standardized)
   blocks <- list()
   for (term in unique(design$terms)) {
     idx <- which(design$terms == term)
@@ -621,7 +639,11 @@ print.brma <- function(x, ...) {
       keep <- rowSums(abs(C)) != 0
       vals <- vals %*% t(C[keep,,drop=FALSE])
       labels <- paste0(term,"[",design$levels[[term]][keep],"]")
-    } else if (length(idx) > 1L) labels <- ids[idx]
+    } else if (length(idx) > 1L || grepl(":", term, fixed = TRUE)) {
+      map <- .term_matrix(a, term, standardized = TRUE, d = design)
+      vals <- Z %*% t(map)
+      labels <- rownames(map)
+    }
     blocks[[key]] <- list(values=vals, labels=labels, event=a$events[,key], section="scale")
   }
   blocks
