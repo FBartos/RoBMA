@@ -111,8 +111,9 @@ draw_plot <- function(data, plot_type = "base", ...) {
       }
     }, .validate_plot_prior, .draw_plot_prior),
     diagnostic = family(.prepare_plot_diagnostic, .validate_plot_diagnostic, .draw_plot_diagnostic),
-    weightfunction = ,
-    pet_peese = family(function(object, ...) .prepare_plot_bias(object, kind, ...),
+    weightfunction = family(.weightfunction_plot_data,
+      function(payload) .validate_plot_bias(payload, kind), .draw_plot_bias),
+    pet_peese = family(.pet_peese_plot_data,
       function(payload) .validate_plot_bias(payload, kind), .draw_plot_bias),
     zplot = family(.prepare_plot_zplot, .validate_plot_zplot, .draw_plot_zplot),
     marginal_means = family(.prepare_plot_marginal_means, .validate_plot_marginal_means,

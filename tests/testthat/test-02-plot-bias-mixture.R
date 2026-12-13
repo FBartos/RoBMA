@@ -1,6 +1,6 @@
 context("Publication-bias mixture plots")
 
-mock_bias_mixture_fit <- function() {
+mock_bias_mixture_fit <- function(edit = identity) {
 
   bias <- BayesTools::prior_mixture(
     prior_list = list(
@@ -33,7 +33,7 @@ mock_bias_mixture_fit <- function() {
     PET = ifelse(indicator == 3, .4, 0),
     PEESE = ifelse(indicator == 4, .8, 0)
   )
-  chains <- coda::mcmc.list(coda::mcmc(draws))
+  chains <- coda::mcmc.list(coda::mcmc(edit(draws)))
   attr(chains, "prior_list") <- list(
     mu   = BayesTools::prior("normal", list(mean = 0, sd = 1)),
     bias = bias
@@ -46,9 +46,10 @@ mock_bias_mixture_fit <- function() {
 test_that("weightfunction plots use all mixture branches and the declared bins", {
 
   fit <- mock_bias_mixture_fit()
-  args <- .weightfunction_plot_args(fit, show_data = FALSE)
-  expect_identical(names(args$samples), "bias")
-  expect_identical(args$parameter, "weightfunction")
+  reject <- function(...) stop("Unexpected mixed posterior reconstruction.")
+  testthat::local_mocked_bindings(
+    bt_coefficients = reject, plot_posterior = reject, .package = "BayesTools"
+  )
   data <- prepare_plot(fit, "weightfunction", show_data = FALSE)
   curve <- data$payload$curves$posterior
   draws <- coda::as.mcmc(fit$fit)
@@ -65,9 +66,10 @@ test_that("weightfunction plots use all mixture branches and the declared bins",
 test_that("PET-PEESE plots use paired location and bias draws from the entire mixture", {
 
   fit <- mock_bias_mixture_fit()
-  args <- .pet_peese_plot_args(fit, show_data = FALSE)$args
-  expect_identical(names(args$samples), c("mu", "bias"))
-  expect_identical(args$parameter, "PETPEESE")
+  reject <- function(...) stop("Unexpected mixed posterior reconstruction.")
+  testthat::local_mocked_bindings(
+    bt_coefficients = reject, plot_posterior = reject, .package = "BayesTools"
+  )
   data <- prepare_plot(fit, "pet_peese", show_data = FALSE)
   curve <- data$payload$curves$posterior
   draws <- as.matrix(coda::as.mcmc(fit$fit))
@@ -119,4 +121,62 @@ test_that("generic weight aliases draw the same unconditional mixture", {
     lapply(out, function(panel) ggplot2::ggplot_build(panel)$data)
   })
   expect_identical(plotted[[1L]], plotted[[2L]])
+})
+
+test_that("a transformed negative PET-PEESE display keeps the study and fitted units aligned", {
+  fit <- mock_bias_mixture_fit()
+  attr(fit$data, "effect_direction") <- "negative"
+  data <- prepare_plot(fit, "pet_peese", transformation = "exp")
+  expect_equal(data$payload$studies$yi, exp(fit$data$outcome$yi))
+  expect_equal(data$payload$studies$sei, fit$data$outcome$sei)
+  expect_false("transformation" %in% names(data$payload$curves$style))
+  draws <- as.matrix(coda::as.mcmc(fit$fit))
+  line <- data$payload$curves$posterior
+  i <- 591L
+  se <- line$x[i]
+  observations <- exp(draws[, "mu"] - se * draws[, "PET"] - se^2 * draws[, "PEESE"])
+  n <- length(observations)
+  expected <- sum(sort(observations) * diff(stats::pbeta((0:n) / n, (n + 1) / 2, (n + 1) / 2)))
+  expect_lt(abs(line$y[i] - expected), 1e-5)
+  live <- plot_pet_peese(fit, transformation = "exp", plot_type = "ggplot")
+  expect_equal(ggplot2::ggplot_build(live)$data,
+               ggplot2::ggplot_build(draw_plot(data, "ggplot"))$data)
+  bad <- data
+  bad$payload$studies$sei[1L] <- -1
+  expect_error(draw_plot(bad), class = "RoBMA_plot_data_error")
+})
+
+test_that("a mixture needs its declared indicators even for unconditional bias bands", {
+  fit <- mock_bias_mixture_fit(edit = function(x) {
+    x[1L, "bias_indicator"] <- 5
+    x
+  })
+  for (kind in c("pet_peese", "weightfunction")) {
+    expect_error(prepare_plot(fit, kind), "indicator")
+  }
+  inconsistent <- mock_bias_mixture_fit(edit = function(x) {
+    x[1L, "PET"] <- 1
+    x[1L, "omega[2]"] <- .3
+    x
+  })
+  for (kind in c("pet_peese", "weightfunction")) {
+    expect_error(prepare_plot(inconsistent, kind), class = "BayesTools_invalid_request")
+  }
+  missing <- mock_bias_mixture_fit(edit = function(x) x[, colnames(x) != "PEESE"])
+  expect_error(prepare_plot(missing, "pet_peese"), "PEESE")
+})
+
+test_that("posterior bands do not infer a mechanism from its sampled value", {
+  fit <- mock_bias_mixture_fit(edit = function(x) {
+    x[, "PET"] <- 0
+    x
+  })
+  pet <- prepare_plot(fit, "pet_peese", prior = TRUE)
+  expect_equal(pet$payload$curves$prior, prepare_plot(mock_bias_mixture_fit(), "pet_peese", prior = TRUE)$payload$curves$prior)
+  for (kind in c("pet_peese", "weightfunction")) {
+    direct <- if (kind == "pet_peese") plot_pet_peese else plot_weightfunction
+    g <- direct(fit, plot_type = "ggplot", main = bquote(mu[1]))
+    expect_s3_class(g, "ggplot")
+    expect_error(prepare_plot(fit, kind, main = bquote(mu[1])), class = "RoBMA_plot_data_error")
+  }
 })

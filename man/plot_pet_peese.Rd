@@ -62,6 +62,11 @@ with moderators are not supported because the fitted curve depends on the
 moderator values at which it is evaluated.
 The regression curve describes a nonexempt outcome at each standard error.
 Exempt outcomes appear at their observed standard errors.
+For a display transformation passed through \code{...}, for example
+\code{transformation = "exp"}, the plot transforms the fitted effect draws
+before summarizing them and displays observed effects in the same units.
+The standard error axis retains its original units. Supply \code{xlim}
+when preparing the curve to specify its evaluation grid.
 }
 \examples{
 \dontrun{

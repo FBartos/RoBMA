@@ -4,6 +4,14 @@ Use this guide for plot APIs, plot data, and base/ggplot renderers.
 
 ## Architecture
 
+Live weightfunction and PET-PEESE calls share the preparation and rendering
+functions used by `prepare_plot()` and `draw_plot()`. RoBMA selects the
+location, direction, observed studies and p-value convention. BayesTools
+resolves the fitted coordinates and prior overlays. Apply a PET-PEESE
+transformation to the regression draws and observed effects. Leave standard
+errors in their original units. The generic `plot(fit, "omega")` still
+requests individual weight densities.
+
 Resolve each random-effect quantity on the requested predictor scale before
 selecting or describing its prior. `plot_prior()` and `print_prior()` use
 the same selection. `parameter_declared_prior()` supplies identity priors

@@ -70,18 +70,9 @@ plot_weightfunction.brma  <- function(
     dots_data = NULL, dots_prior = NULL, ...) {
   .require_analysis(x)
 
-  args <- .weightfunction_plot_args(x, rescale_p_values, prior, plot_type, show_data,
-                                     dots_data, dots_prior, ...)
-
-  # suppress messages about transformations
-  plot <- suppressMessages(do.call(BayesTools::plot_posterior, args))
-
-  # return the plots
-  if(plot_type == "base"){
-    return(invisible(plot))
-  }else if(plot_type == "ggplot"){
-    return(plot)
-  }
+  BayesTools::check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"))
+  payload <- .weightfunction_plot_data(x, rescale_p_values, prior, show_data, dots_data, dots_prior, ...)
+  .draw_plot_bias(payload, plot_type)
 }
 
 .weightfunction_observed_p_values <- function(x) {
@@ -143,6 +134,11 @@ plot_weightfunction.brma  <- function(
 #' moderator values at which it is evaluated.
 #' The regression curve describes a nonexempt outcome at each standard error.
 #' Exempt outcomes appear at their observed standard errors.
+#' For a display transformation passed through \code{...}, for example
+#' \code{transformation = "exp"}, the plot transforms the fitted effect draws
+#' before summarizing them and displays observed effects in the same units.
+#' The standard error axis retains its original units. Supply \code{xlim}
+#' when preparing the curve to specify its evaluation grid.
 #'
 #' @examples \dontrun{
 #' if (requireNamespace("metadat", quietly = TRUE)) {
@@ -177,12 +173,7 @@ plot_pet_peese.brma  <- function(
     prior = FALSE, plot_type = "base", dots_prior = NULL, ...) {
   .require_analysis(x)
 
-
-  info <- .pet_peese_plot_args(x, show_data, prior, plot_type, dots_prior, ...)
-  args <- info$args
-
-  # suppress messages about transformations
-  plot <- suppressMessages(do.call(BayesTools::plot_posterior, args))
-
-  .pet_peese_points(plot, plot_type, info$studies, info$dots)
+  BayesTools::check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"))
+  payload <- .pet_peese_plot_data(x, show_data, prior, dots_prior, ...)
+  .draw_plot_bias(payload, plot_type)
 }

@@ -157,6 +157,10 @@ test_that("publication bias replays keep interval curves and observed studies", 
   skip_if_not_certification("Fresh analyses run in the analysis-record case.")
   skip_if_not_installed("rjags")
   fit <- .prepared_fixture("bias")
+  reject <- function(...) stop("Unexpected mixed posterior reconstruction.")
+  testthat::local_mocked_bindings(
+    bt_coefficients = reject, plot_posterior = reject, .package = "BayesTools"
+  )
   weight <- prepare_plot(fit, "weightfunction", prior = TRUE, rescale_p_values = FALSE)
   pet <- prepare_plot(fit, "pet_peese")
   studies <- pet$payload$studies
@@ -168,6 +172,20 @@ test_that("publication bias replays keep interval curves and observed studies", 
     expect_identical(names(data$payload$curves$posterior), c("x", "y", "y_lCI", "y_uCI"))
     bad <- data
     bad$payload$curves$posterior$x <- numeric()
+    expect_error(draw_plot(bad), class = "RoBMA_plot_data_error")
+  }
+  for (kind in c("pet_peese", "weightfunction")) {
+    direct <- if (kind == "pet_peese") plot_pet_peese else plot_weightfunction
+    args <- list(prior = TRUE, show_data = FALSE, col = "blue", dots_prior = list(lty = 3))
+    data <- do.call(prepare_plot, c(list(fit, kind), args))
+    live <- do.call(direct, c(list(fit, plot_type = "ggplot"), args))
+    expect_equal(ggplot2::ggplot_build(live)$data,
+                 ggplot2::ggplot_build(draw_plot(data, "ggplot"))$data)
+    bad <- data
+    bad$payload$curves$prior$y[1L] <- NaN
+    expect_error(draw_plot(bad), class = "RoBMA_plot_data_error")
+    bad <- data
+    bad$payload$curves$posterior$y_lCI[1L] <- bad$payload$curves$posterior$y_uCI[1L] + 1
     expect_error(draw_plot(bad), class = "RoBMA_plot_data_error")
   }
   rm(fit)
