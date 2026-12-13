@@ -299,7 +299,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     random <- plan$mv
     variance <- plan$variance
   }
-  if (is.null(unit) && kind %in% c("bPEESE", "RoBMA") && !"prior_bias" %in% names(args)) {
+  if (kind %in% c("bPET","bPEESE","bselmodel") && is.null(get_arg("prior_bias"))) args$prior_bias <- NULL
+  peese <- kind == "bPEESE" || (kind == "RoBMA" && get_arg("model_type", "PSMA") %in% c("PSMA", "PP"))
+  if (is.null(unit) && peese && !"prior_bias" %in% names(args)) {
     .invalid("Supply ni or prior_unit_information_sd to set the default PEESE scale.")
   }
   bias_null <- if (kind == "RoBMA") .branches(get_arg("prior_bias_null", prior_none())) else list()

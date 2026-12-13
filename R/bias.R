@@ -52,15 +52,20 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 }
 
 .psma <- function(unit, type) {
-  if (!type %in% c("PSMA", "PP")) .unsupported(paste("Model type", type))
+  if (!is.character(type) || length(type) != 1L || !type %in% c("2w", "6w", "PSMA", "PP")) {
+    .invalid("Choose 2w, 6w, PSMA or PP.")
+  }
   selection <- list()
-  if (type == "PSMA") {
+  if (type != "PP") {
     cuts <- list(.05, c(.05, .1), .05, c(.025, .05), c(.05, .5), c(.025, .05, .5))
+    if (type == "2w") cuts <- cuts[1:2]
+    mass <- if (type == "PSMA") .5 else 1
     selection <- lapply(seq_along(cuts), function(i) {
       side <- if (i <= 2L) "two-sided" else "one-sided"
-      prior_weightfunction(side, cuts[[i]], prior_weights = 1 / 12)
+      prior_weightfunction(side, cuts[[i]], prior_weights = mass / length(cuts))
     })
   }
+  if (type %in% c("2w","6w")) return(selection)
   weight <- if (type == "PP") .5 else .25
   c(selection, list(prior_PET("cauchy", list(0, RoBMA.get_option("default_bias_PET.scale")), prior_weights = weight),
                     prior_PEESE("cauchy", list(0, RoBMA.get_option("default_bias_PEESE.scale") * sqrt(2) / unit), prior_weights = weight)))

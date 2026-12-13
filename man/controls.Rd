@@ -17,8 +17,8 @@ set_autofit_control(max_Rhat = 1.05, min_ESS = 500, max_error = NULL, max_SD_err
 \item{relative_tolerance}{Positive relative error tolerance.}
 \item{seed}{Random seed.}
 \item{max_Rhat, min_ESS, max_error, max_SD_error}{Convergence thresholds.}
-\item{max_time, sample_extend, restarts, max_extend}{Time and sample extension controls.}
+\item{max_time, sample_extend, restarts, max_extend}{Limit time across initial sampling and extensions. The limit is checked between blocks. Specify the number of draws per extension, maximum initialization attempts and maximum extensions.}
 \item{check_indicators, monitor}{Indicators and selected monitors.}
-\item{burnin_max_Rhat, burnin_extend, burnin_max_extend}{Burn-in extension controls.}
+\item{burnin_max_Rhat, burnin_extend, burnin_max_extend}{Warm-up R-hat threshold, block size and maximum additional blocks. Use NULL for the threshold to disable screening. A screened block is discarded before sampling continues from its terminal state. Each rebuilt sampler uses the requested adaptation count.}
 }
 \value{A list of controls.}

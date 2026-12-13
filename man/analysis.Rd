@@ -244,7 +244,7 @@ set_convergence_checks(max_Rhat = 1.05, min_ESS = 500, max_error = NULL, max_SD_
 \item{effect_direction}{Positive, negative or detect from the sign of the median effect.}
 \item{bias_exempt}{Logical vector of rows whose reporting did not depend on significance.}
 \item{steps}{One-sided p-value cuts for a selection model.}
-\item{model_type}{PSMA for the default ensemble or PP for regression adjustments.}
+\item{model_type}{PSMA for the combined ensemble, PP for regression adjustments, 2w for the two two-sided selection mechanisms or 6w for all six selection mechanisms.}
 \item{selection, selection_control}{Reserved for additional selection specifications. The independent step likelihood is built in.}
 \item{sample, burnin, adapt, chains, thin}{Retained draws, burn-in draws, adaptation draws, number of chains and thinning.}
 \item{parallel, autofit, autofit_control}{Run chains in separate processes, extend sampling on failed convergence checks and specify the extension limits.}

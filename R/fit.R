@@ -226,10 +226,14 @@
     return(out)
   }
   controls <- spec$controls
-  if (spec$parallel) controls$cores <- .cores(spec$cores, controls$chains)
-  fit <- do.call(bt_fit, c(list(model = spec$model), controls))
+  controls$cores <- if (spec$parallel) .cores(spec$cores, controls$chains) else 1L
+  start <- Sys.time()
+  if (spec$autofit) {
+    spec$autofit_control <- .autofit_settings(spec$autofit_control)
+    fit <- .autofit_initial(spec, controls, start)
+  } else fit <- do.call(bt_fit, c(list(model = spec$model), controls))
   object <- .new_analysis(spec, fit)
-  if (spec$autofit) object <- .extend_until(object, spec$autofit_control)
+  if (spec$autofit) object <- .extend_until(object, spec$autofit_control, start, controls$cores)
   .check_chains(.analysis(object), spec$checks)
   .autocompute(object)
 }
@@ -249,16 +253,16 @@
   as.integer(min(chains, cores))
 }
 
-.extend_until <- function(object, controls) {
+.extend_until <- function(object, controls, start = Sys.time(), cores = 1L) {
   thresholds <- controls[intersect(names(controls),names(formals(set_convergence_checks)))]
-  start <- Sys.time()
+  force(start)
   for (i in seq_len(controls$max_extend)) {
     a <- .analysis(object)
-    ready <- tryCatch({.check_chains(a, thresholds); TRUE}, warning = function(w) FALSE)
-    if (ready || as.numeric(difftime(Sys.time(),start, units=controls$max_time$unit)) >= controls$max_time$time) break
+    ready <- tryCatch({.check_chains(a, thresholds); TRUE}, RoBMA_convergence_warning = function(w) FALSE)
+    if (ready || .time_exhausted(start, controls)) break
     n <- controls$sample_extend
     if (identical(n, "auto")) n <- a$controls$sample
-    object <- .new_analysis(a$spec, bt_refit(a$fit, n, a$controls$adapt))
+    object <- .new_analysis(a$spec, bt_refit(a$fit, n, a$controls$adapt, cores = cores))
   }
   object
 }
@@ -279,12 +283,12 @@ update.brma <- function(object, formula. = NULL, ..., sample_extend = NULL, adap
   }
   if (is.null(sample_extend) && is.null(autofit_control) && is.null(slab)) .invalid("Specify sample_extend.")
   fit <- a$fit
+  workers <- if (isTRUE(parallel)) .cores(cores, length(fit$execution$chains)) else 1L
   if (!is.null(sample_extend)) {
-    workers <- if (isTRUE(parallel)) .cores(cores, length(fit$execution$chains)) else 1L
     fit <- bt_refit(fit, sample_extend, if (is.null(adapt)) 0L else adapt, cores = workers)
   }
   fresh <- .new_analysis(spec, fit)
-  if (!is.null(autofit_control)) fresh <- .extend_until(fresh, autofit_control)
+  if (!is.null(autofit_control)) fresh <- .extend_until(fresh, .autofit_settings(autofit_control), cores = workers)
   .check_chains(.analysis(fresh), spec$checks)
   if (recompute == "all") {
     fresh <- .refresh_evidence(fresh, a$results)

@@ -127,3 +127,37 @@ test_that("explicitly absent heterogeneity stays absent in multivariate models",
     expect_null(a$nulls$tau)
   }
 })
+
+test_that("ensemble presets split alternative mass independently of the null", {
+  d <- list(yi = c(.1,.2,-.25), sei = rep(.2,3), measure = "GEN",
+            prior_effect = prior("normal", list(0, 1)), prior_heterogeneity = prior("point", list(.3)),
+            only_priors = TRUE)
+  for (n in c(2L,6L)) {
+    a <- do.call(RoBMA, c(d, list(model_type = paste0(n, "w"))))$analysis
+    expect_equal(a$bias$prior, c(.5, rep(.5/n,n)))
+    expect_equal(a$bias$kind, c("none",rep("selection",n)))
+    expect_equal(sum(vapply(a$bias$branches[-1], function(x) x$side == "two-sided", logical(1))), 2L)
+  }
+  expect_equal(do.call(bselmodel,c(d,list(prior_bias = NULL)))$analysis$bias$cuts, c(0,.025,1))
+})
+
+test_that("autofit keeps warm-up out of the posterior and observes extension budgets", {
+  d <- data.frame(y = c(.2,-.1,.31,.06), se = rep(.2,4))
+  run <- function(limit) {
+    brma(yi = y, sei = se, data = d, measure = "SMD", autofit = TRUE, silent = TRUE,
+         prior_heterogeneity = prior("point", list(.2)), chains = 2L, sample = 25L, burnin = 15L,
+         adapt = 0L, seed = 25L, convergence_checks = NULL,
+         autofit_control = set_autofit_control(burnin_max_Rhat = limit, min_ESS = 1e9,
+                                               max_extend = 2L, sample_extend = 10L))
+  }
+  for (limit in list(1000, NULL)) {
+    f <- run(limit)
+    expect_equal(nrow(as_draws_matrix(f)), 90L)
+    execution <- .analysis(f)$fit$execution
+    expect_equal(execution$burnin, 15)
+    expect_equal(execution$sample, 45)
+    expect_length(execution$extensions, if (is.null(limit)) 2L else 3L)
+    expect_equal(nrow(as_draws_matrix(update(f, sample_extend = 5L))), 100L)
+  }
+  expect_error(set_autofit_control(sample_extend = 2.5), class = "RoBMA_input_error")
+})
