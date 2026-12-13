@@ -612,7 +612,8 @@ test_that("certification case verification filters select their intended files",
       "03-bridgesampling", "03-loo"
     ),
     "analysis-record" = c("certification-analysis-record", "00-prepared-plots",
-                          "00-prepared-diagnostics", "00-density-plot-data"),
+                          "00-prepared-diagnostics", "00-density-plot-data",
+                          "00-density-plot-targets", "00-mixed-marginal-curves"),
     "tooling" = c("00-scenario-benchmark", "00-scenario-helpers",
                   "00-scenario-safety", "00-certification-process",
                   "00-density-profiler", "02-cache-catalog")

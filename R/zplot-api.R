@@ -369,6 +369,7 @@ zplot.brma <- function(object, significance_level = stats::qnorm(0.975),
 #' @rdname zplot.brma
 #' @export
 zplot.zplot_brma <- function(object, ...) {
+  .require_analysis(object)
 
   return(plot(object, ...))
 }
@@ -445,6 +446,7 @@ zplot.zplot_brma <- function(object, ...) {
 #'
 #' @export
 summary.zplot_brma <- function(object, probs = c(.025, .975), ...) {
+  .require_analysis(object)
 
   # get proportion of significant results
   obs_proportion <- stats::prop.test(
@@ -538,6 +540,7 @@ print.summary.zplot_brma <- function(x, ...) {
 #' @export
 as.data.frame.zplot_brma <- function(
     x, row.names = NULL, optional = FALSE, stringsAsFactors = FALSE, ...) {
+  .require_analysis(x)
 
   output <- as.data.frame.summary.zplot_brma(
     x                = summary(x, ...),
@@ -569,6 +572,7 @@ as.data.frame.summary.zplot_brma <- function(
 
 #' @export
 print.zplot_brma <- function(x, ...) {
+  .require_analysis(x)
   print(summary(x, ...))
 }
 
@@ -677,6 +681,7 @@ plot.zplot_brma <- function(x, plot_type = "base",
                              dots_extrapolation = NULL, dots_thresholds = NULL,
                              integration_control = x[["zplot"]][["data"]][["integration_control"]],
                              parallel = FALSE, cores = min(4, RoBMA.get_option("max_cores")), ...) {
+  .require_analysis(x)
 
   panel <- .zplot_panel(
     x, plot_type, probs, max_samples, plot_fit, plot_extrapolation, plot_ci,
@@ -755,6 +760,7 @@ hist.zplot_brma <- function(x, plot_type = "base",
                              from = -6, to = 6, by = 0.5, length.out = NULL,
                              add = FALSE, plot_thresholds = TRUE,
                              dots_thresholds = NULL, dots_hist = NULL, dots_all = NULL, ...) {
+  .require_analysis(x)
 
   BayesTools::check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"))
   .zplot_check_grid(from, to, by, length.out)
@@ -1011,6 +1017,7 @@ lines.zplot_brma <- function(x, plot_type = "base",
                               col = "black", as_data = FALSE,
                               integration_control = x[["zplot"]][["data"]][["integration_control"]],
                               parallel = FALSE, cores = min(4, RoBMA.get_option("max_cores")), ...) {
+  .require_analysis(x)
 
   BayesTools::check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"))
   BayesTools::check_real(probs, "probs", lower = 0, upper = 1, check_length = 2)

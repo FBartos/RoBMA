@@ -2,7 +2,9 @@
 .density_plot_string <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
 .density_plot_number <- function(x) is.numeric(x) && length(x) == 1L && is.finite(x)
 
-.validate_density_curve <- function(curve) {
+# A prior evaluated on a requested display window can be zero throughout
+# that window. Its continuous mass still describes the full distribution.
+.validate_density_curve <- function(curve, prior = FALSE) {
 
   if (!is.list(curve) || !identical(names(curve), c("x", "y", "atoms", "continuous_mass", "reflected"))) {
     .prepared_plot_error("Missing or malformed density curve.")
@@ -19,7 +21,7 @@
   if (!is.numeric(curve$x) || !is.numeric(curve$y) || !is.null(dim(curve$x)) || !is.null(dim(curve$y)) ||
       length(curve$x) != length(curve$y) || any(!is.finite(curve$x)) || any(!is.finite(curve$y)) ||
       is.unsorted(curve$x) || any(curve$y < 0) ||
-      (mass == 0 && length(curve$x)) || (mass > 0 && (length(curve$x) < 2L || !any(curve$y > 0)))) {
+      (mass == 0 && length(curve$x)) || (mass > 0 && (length(curve$x) < 2L || (!prior && !any(curve$y > 0))))) {
     .prepared_plot_error("Invalid density coordinates.")
   }
 }
@@ -55,7 +57,7 @@
       .prepared_plot_error("Invalid density layer.")
     }
     ids <- c(ids, layer$id)
-    if (!is.null(layer$prior)) .validate_density_curve(layer$prior)
+    if (!is.null(layer$prior)) .validate_density_curve(layer$prior, prior = TRUE)
     if (posterior) {
       p <- layer$posterior
       if (!is.list(p) || !identical(names(p), c("curve", "source_rows", "retained_rows",
@@ -66,7 +68,7 @@
           !.density_plot_number(p$event_probability) || p$event_probability <= 0 || p$event_probability > 1 ||
           (is.null(p$event) && p$event_probability != 1) ||
           (!is.null(p$event) && (!payload$conditional || !.density_plot_string(p$event))) ||
-          (!is.null(p$warnings) && !is.character(p$warnings))) {
+          (!is.null(p$warnings) && (!is.character(p$warnings) || anyNA(p$warnings) || any(!nzchar(p$warnings))))) {
         .prepared_plot_error("Invalid posterior conditioning record.")
       }
       .validate_density_curve(p$curve)
@@ -78,6 +80,20 @@
 .validate_plot_posterior <- function(payload) .validate_density_plot(payload, TRUE)
 .validate_plot_prior <- function(payload) .validate_density_plot(payload, FALSE)
 
+# The same diagnostic may apply to several levels. Signal it once per
+# rendered plot and keep all affected layers available to the caller.
+.warn_density_plot <- function(payload) {
+  messages <- lapply(payload$layers, function(layer) layer$posterior$warnings)
+  for (message in unique(unlist(messages, use.names = FALSE))) {
+    affected <- vapply(messages, function(x) message %in% x, logical(1))
+    warning(warningCondition(
+      message, class = c("RoBMA_density_plot_warning", "RoBMA_density_warning"), call = NULL,
+      method = payload$method, parameter = payload$parameter,
+      layers = vapply(payload$layers[affected], "[[", character(1), "name", USE.NAMES = FALSE)
+    ))
+  }
+}
+
 .draw_plot_posterior <- function(payload, plot_type, ..., dots_prior = NULL) {
 
   .prepared_styles(list(), list(...), .plot_dots_allowed())
@@ -88,6 +104,7 @@
   dots <- .set_dots_plot(..., n_levels = max(1L, length(payload$levels)))
   if (is.null(dots$par_name)) dots$par_name <- payload$label
   prior_only <- identical(payload$method, "prior")
+  if (!prior_only) .warn_density_plot(payload)
   priors <- if (!is.null(payload$layers[[1L]]$prior)) lapply(payload$layers, "[[", "prior")
   curves <- if (prior_only) priors else lapply(payload$layers, function(x) x$posterior$curve)
   args <- list(curves = curves, priors = if (!prior_only) priors, levels = payload$levels,

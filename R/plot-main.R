@@ -55,9 +55,13 @@
 #' figure. Defaults to \code{FALSE}.
 #' @param standardized_coefficients whether to plot moderator and
 #' scale-regression coefficients on the standardized predictor scale. Defaults
-#' to \code{FALSE}.
+#' to \code{FALSE}. If the fitted design has no original-scale representation,
+#' the posterior plot uses the standardized predictors and signals
+#' \code{RoBMA_original_scale_unavailable}.
 #' @param conditional whether to plot the conditional posterior distribution
-#' for RoBMA product-space objects. Defaults to \code{FALSE}.
+#' for RoBMA product-space objects. Defaults to \code{FALSE}. When conditioning
+#' on inclusion, KDE uses the support of the included quantity for boundary
+#' correction where that support is known exactly.
 #' @param density_method posterior density method. \code{"KDE"} uses the
 #' standard BayesTools kernel density estimate. \code{"qCMDE"} attaches RoBMA
 #' row-normalized q-grid conditional densities. \code{"IWMDE"} attaches
@@ -87,8 +91,7 @@
 #' original-scale value combines several fitted SDs, such as the main-effect
 #' slope of a predictor that also enters an interaction in the block, or the
 #' intercept unless the predictor mean is exactly zero, has no original-scale
-#' prior. These SDs, and the allocated component SDs of fits saved with
-#' BayesTools 0.5.0 or earlier, require
+#' prior. These SDs require
 #' `standardized_coefficients = TRUE` or `density_method = 'KDE'` for an
 #' original-scale request.
 #' A positive point source multiplied by stochastic allocation weights has a
@@ -223,6 +226,14 @@
 #' after its own. [plot_prior()] stops with `RoBMA_density_method_original_scale`
 #' for the prior of a term with several fitted coordinates whose original-scale
 #' coordinates the standardization changes (see there).
+#'
+#' Drawing a prepared qCMDE or IWMDE curve signals each diagnostic warning
+#' once, with class `RoBMA_density_plot_warning` (parent `RoBMA_density_warning`).
+#' The warning records the method, parameter and affected layers. The curve
+#' and its point masses come from the same accepted estimate. Use
+#' \code{prepare_plot(x, "posterior", prior = TRUE, prior_range = limits)} to
+#' set the prior evaluation window before saving a plot. Changing \code{xlim}
+#' when drawing a saved plot only changes the visible range.
 #'
 #' A returned qCMDE/IWMDE estimate that fails the density availability
 #' checks raises a `RoBMA_density_plot_error` identifying the plotted parameter.
@@ -1510,7 +1521,7 @@ lines.brma <- function(
 }
 
 
-# A posterior plot of plot.brma() or lines.brma() ('plot', a function of
+# A posterior plot or its detached data ('plot', a function of
 # 'standardized_coefficients') on the original predictor scale unless
 # 'standardized_coefficients'; where BayesTools' transformation to it is
 # unavailable for a formula parameter, on the standardized scale with a

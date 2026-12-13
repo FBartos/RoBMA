@@ -25,6 +25,9 @@
 #'   `NULL`. The two publication bias views use [plot_weightfunction()] and
 #'   [plot_pet_peese()] arguments. Prepare a `"marginal_means"` plot from a
 #'   [marginal_means()] result.
+#'   Density diagnostics can produce a `RoBMA_density_plot_warning`, which
+#'   inherits from `RoBMA_density_warning`. A live drawing call may supply
+#'   plotmath labels. Store plain values in the prepared result.
 #' @examples
 #' \dontrun{
 #' fit <- RoBMA(yi = d, sei = se, data = Bem2011, measure = "SMD", seed = 1)
@@ -36,11 +39,7 @@
 prepare_plot <- function(object, kind, ...) {
 
   .prepared_kind(kind)
-  stamp <- if (kind == "marginal_means" && inherits(object, "marginal_means.brma")) {
-    .require_analysis(object[["source_object"]])
-  } else {
-    .require_analysis(object)
-  }
+  stamp <- .require_analysis(object)
   if (any(c("plot_type", "as_data") %in% names(list(...)))) {
     .prepared_plot_error("Choose 'plot_type' when drawing and omit 'as_data' when preparing.")
   }
@@ -70,7 +69,8 @@ draw_plot <- function(data, plot_type = "base", ...) {
   .validate_prepared_plot(data)
   BayesTools::check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"), allow_NA = FALSE)
   payload <- data[["payload"]]
-  .prepared_plain(list(...))
+  # Only the stored payload crosses sessions. Live graphics arguments can
+  # include plotmath labels, which are validated by the chosen renderer.
   switch(data[["kind"]],
     models    = .draw_plot_models(payload, plot_type, ...),
     posterior = .draw_plot_posterior(payload, plot_type, ...),

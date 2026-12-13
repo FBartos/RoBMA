@@ -1,12 +1,18 @@
 # A main effect may shift when its interaction contains a standardized
 # predictor. Inspect the coefficient map for all the selected dependencies.
-.density_original_basis <- function(object, entry, targets, standardized) {
+.density_original_basis <- function(object, entry, targets, standardized, posterior) {
 
+  if (standardized || identical(entry[["component"]], "random")) return(FALSE)
   formula <- entry[["formula_parameter"]]
-  if (standardized || identical(entry[["component"]], "random") || is.null(formula) ||
-      is.na(formula) || !length(attr(object[["fit"]], "formula_scale", exact = TRUE)[[formula]])) {
-    return(FALSE)
+  scales <- attr(object[["fit"]], "formula_scale", exact = TRUE)
+  if (posterior && is.null(entry[["parent_parameter"]])) {
+    # The posterior plot reports one predictor scale for all formulas, even
+    # when only a quantity outside the affected formula (e.g. tau) is drawn.
+    for (other in setdiff(names(scales), formula)) {
+      if (length(scales[[other]])) BayesTools::JAGS_formula_coefficient_transform(object[["fit"]], other)
+    }
   }
+  if (is.null(formula) || is.na(formula) || !length(scales[[formula]])) return(FALSE)
   map <- BayesTools::JAGS_formula_coefficient_transform(object[["fit"]], formula)$targets
   dependencies <- unique(unlist(lapply(targets$selections, function(sel) {
     sel$quantities$extraction_key[[1L]]$dependencies
@@ -37,7 +43,8 @@
     .density_estimated_curve(object, sel, if (conditional) owner, method, control, spec)
   }
   post <- .density_projected_curve(leaf, as.numeric(leaf), nrow(coda::as.mcmc(fit)), transformation,
-                                    estimate$density, estimate$warning, reflect = TRUE)
+                                    estimate$density, estimate$warning, reflect = TRUE,
+                                    estimated_atoms = estimate$atoms)
   prior_curve <- if (prior) {
     BayesTools::posterior_formula_measure_check(leaf, "prior_density")
     .density_prior_law_curve(BayesTools::posterior_metadata(leaf, "prior_density"), transformation, prior_range)

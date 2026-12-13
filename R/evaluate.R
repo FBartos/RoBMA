@@ -406,15 +406,13 @@
     parameter  = "log_tau"
   )
 
-  # BayesTools returns K x S; RoBMA prediction samples use S x K.
-  return(t(BayesTools::JAGS_evaluate_formula(
-    fit            = .posterior_formula_fit(fit, posterior_samples),
+  return(BayesTools::bt_formula_at(
+    fit = fit, values = posterior_samples,
     formula        = scale_formula,
     parameter      = "log_tau",
     data           = scale_data,
-    prior_list     = scale_priors,
-    formula_target = "fixed"
-  )))
+    priors         = scale_priors
+  ))
 }
 
 
@@ -668,15 +666,13 @@
     )
 
     # meta-regression: evaluate mu formula with moderators
-    # returns K x S, transpose to S x K
-    mu_samples <- t(BayesTools::JAGS_evaluate_formula(
-      fit            = .posterior_formula_fit(fit, posterior_samples),
+    mu_samples <- BayesTools::bt_formula_at(
+      fit = fit, values = posterior_samples,
       formula        = mods_formula,
       parameter      = "mu",
       data           = mods_data,
-      prior_list     = mods_priors,
-      formula_target = "fixed"
-    ))
+      priors         = mods_priors
+    )
 
   } else {
 
@@ -712,14 +708,13 @@
         )
       } else {
         location_data <- data.frame(row.names = seq_len(K))
-        mu_samples <- t(BayesTools::JAGS_evaluate_formula(
-          fit            = .posterior_formula_fit(fit, posterior_samples),
+        mu_samples <- BayesTools::bt_formula_at(
+          fit = fit, values = posterior_samples,
           formula        = stats::as.formula("~ 1"),
           parameter      = "mu",
           data           = location_data,
-          prior_list     = formula_priors,
-          formula_target = "fixed"
-        ))
+          priors         = formula_priors
+        )
       }
     }
 
@@ -1303,14 +1298,13 @@
       ),
       parameter  = scale_spec[["parameter"]]
     )
-    log_scale_samples <- t(BayesTools::JAGS_evaluate_formula(
-      fit            = .posterior_formula_fit(fit, posterior_samples),
+    log_scale_samples <- BayesTools::bt_formula_at(
+      fit = fit, values = posterior_samples,
       formula        = .create_fit_scale_formula(scale_spec[["formula"]], data),
       parameter      = scale_spec[["parameter"]],
       data           = scale_spec[["data"]],
-      prior_list     = scale_priors,
-      formula_target = "fixed"
-    ))
+      priors         = scale_priors
+    )
     scale_samples <- exp(log_scale_samples)
     if (as_list) {
       colnames(scale_samples) <- paste0("tau[", seq_len(ncol(scale_samples)), "]")

@@ -58,23 +58,49 @@
   list(selections = selections, levels = levels, selected = indices)
 }
 
-.density_prior_curve <- function(fit, selection, conditional, transformation, prior_range) {
+# Only a fully numeric, unmodified prior can be drawn directly. A prior
+# attached to a term may instead describe just one input to its law.
+.density_literal_prior <- function(prior) {
+  BayesTools::is.prior.simple(prior) &&
+    !BayesTools::is.prior.point(prior) && !BayesTools::is.prior.discrete(prior) &&
+    !BayesTools::is.prior.mixture(prior) && !BayesTools::is.prior.spike_and_slab(prior) &&
+    !BayesTools::is.prior.regularized(prior) && !BayesTools::is.prior.regularized_term(prior) &&
+    is.null(attr(prior, "multiply_by", exact = TRUE)) &&
+    all(vapply(prior[["parameters"]], is.numeric, logical(1))) &&
+    all(vapply(prior[["truncation"]], is.numeric, logical(1)))
+}
+
+.density_prior_curve <- function(fit, selection, conditional, transformation, prior_range, owner, prior_only) {
 
   # An unmixed scalar coordinate has an analytic prior. Evaluate that law on
   # the requested window, including vertical segments at truncation points.
   q <- selection[["quantities"]]
   key <- q[["extraction_key"]][[1L]]
-  if (identical(key$type, "coordinate") && length(key$dependencies) == 1L) {
-    declared <- attr(fit, "prior_list", exact = TRUE)[[key$dependencies]]
-    if (BayesTools::is.prior.simple(declared) && !BayesTools::is.prior.point(declared) &&
-        !BayesTools::is.prior.discrete(declared) && !BayesTools::is.prior.factor(declared) &&
-        !BayesTools::is.prior.mixture(declared) && !BayesTools::is.prior.spike_and_slab(declared)) {
+  direct_level <- identical(key$type, "factor_level") && length(key$weights) == 1L &&
+    isTRUE(key$weights == 1)
+  random <- identical(key$type, "random_summary")
+  declared <- if (prior_only && random) {
+    BayesTools::parameter_declared_prior(fit, selection)
+  } else if ((identical(key$type, "coordinate") || direct_level) && length(key$dependencies) == 1L) {
+    attr(fit, "prior_list", exact = TRUE)[[if (direct_level) owner else key$dependencies]]
+  }
+  if (!is.null(declared)) {
+    direct <- !BayesTools::is.prior.factor(declared) ||
+      (direct_level && (BayesTools::is.prior.independent(declared) || BayesTools::is.prior.treatment(declared)))
+    if (direct && is.null(key[["modifier"]]) && .density_literal_prior(declared)) {
+      if (prior_only && is.null(prior_range) && is.null(transformation)) {
+        prior_range <- range(pretty(range(declared)))
+      }
       line <- stats::density(declared, x_range = prior_range, n_points = 1000L,
                              transformation = transformation, transformation_settings = TRUE)
       return(BayesTools::posterior_curve(density = line))
     }
   }
   law <- BayesTools::parameter_prior_density(fit, selection, conditional = conditional)
+  if (prior_only && random && !is.null(law) && is.null(prior_range) && is.null(transformation)) {
+    support <- range(c(law$density$x, law$points$x))
+    if (all(is.finite(support)) && diff(support) > 0) prior_range <- range(pretty(support))
+  }
   .density_prior_law_curve(law, transformation, prior_range)
 }
 
@@ -155,7 +181,13 @@
   atoms <- data.frame(x = locations, mass = vapply(locations, function(x) {
     sum(points == x) / sum(keep)
   }, numeric(1)))
-  support <- q[["support"]][[1L]]
+  # A null spike can be separated from a bounded alternative. Conditioning
+  # changes both the selected rows and the boundaries used for reflection.
+  support <- if (!is.null(event) && any(continuous) && !.density_method_uses_precomputed(method)) {
+    BayesTools::parameter_support(fit, selection, conditional = TRUE)
+  } else {
+    q[["support"]][[1L]]
+  }
   bounds <- if (isTRUE(support[["exact"]])) support[["bounds"]] else c(-Inf, Inf)
   density <- NULL
   warnings <- character()
@@ -203,10 +235,10 @@
     }
   }
   targets <- .density_plot_targets(object, entry, standardized_coefficients, level, individual)
-  original <- .density_original_basis(object, entry, targets, standardized_coefficients)
+  original <- .density_original_basis(object, entry, targets, standardized_coefficients, posterior)
   if (original && !posterior) {
     return(.prepare_declared_prior(object, parameter, parameter_mods, parameter_scale, standardized_coefficients,
-                                   output_measure, transform, component, level, individual))
+                                   output_measure, transform, component, level, individual, prior_range))
   }
   effect <- .plot_output_setup(object, entry[["parameter"]], entry, output_measure, transform)
   if (!posterior && .effect_output_requested(effect) && !.is_effect_location_parameter(entry[["parameter"]])) {
@@ -221,12 +253,14 @@
     q <- sel[["quantities"]]
     post <- if (posterior) .density_posterior_curve(object, sel, conditional, owner, transformation, method,
       control, target = target, level = targets$levels[targets$selected[i]])
-    prior_curve <- if (prior) .density_prior_curve(object[["fit"]], sel, conditional, transformation, prior_range)
+    prior_curve <- if (prior) .density_prior_curve(object[["fit"]], sel, conditional, transformation,
+                                                  prior_range, owner, prior_only = !posterior)
     list(id = q[["quantity_id"]], name = q[["canonical_name"]], scale = q[["display_scale"]],
          posterior = post, prior = prior_curve)
   })
   label <- if (identical(entry[["component"]], "random")) {
-    .brma_random_parameter_specs(targets$selections[[1L]]$quantities)$label
+    label <- .brma_random_parameter_specs(targets$selections[[1L]]$quantities)$label
+    if (.effect_output_active(effect)) paste0(label, " (", effect[["label"]], ")") else label
   } else if (is.null(entry[["parent_parameter"]])) {
     .plot_parameter_label(entry[["parameter"]], effect, entry, object)
   } else {
@@ -245,17 +279,19 @@
                                     output_measure = NULL, transform = NULL, density_method = "KDE",
                                     density_control = NULL, component = "auto", level = NULL, individual = FALSE,
                                     prior_range = NULL) {
-  .prepare_density_plot(object, parameter, parameter_mods, parameter_scale, component, standardized_coefficients,
-    conditional, prior, TRUE, output_measure, transform, level, individual, density_method, density_control, prior_range)
+  .plot_brma_original_scale(object, standardized_coefficients, function(standardized_coefficients) {
+    .prepare_density_plot(object, parameter, parameter_mods, parameter_scale, component, standardized_coefficients,
+      conditional, prior, TRUE, output_measure, transform, level, individual, density_method, density_control, prior_range)
+  })
 }
 
 .prepare_plot_prior <- function(object, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
                                 standardized_coefficients = TRUE, output_measure = NULL, transform = NULL,
-                                component = "auto", level = NULL, individual = FALSE) {
+                                component = "auto", level = NULL, individual = FALSE, prior_range = NULL) {
   if (is.null(object[["fit"]])) {
     return(.prepare_declared_prior(object, parameter, parameter_mods, parameter_scale, standardized_coefficients,
-                                   output_measure, transform, component, level, individual))
+                                   output_measure, transform, component, level, individual, prior_range))
   }
   .prepare_density_plot(object, parameter, parameter_mods, parameter_scale, component, standardized_coefficients,
-    FALSE, TRUE, FALSE, output_measure, transform, level, individual, "KDE", NULL)
+    FALSE, TRUE, FALSE, output_measure, transform, level, individual, "KDE", NULL, prior_range)
 }

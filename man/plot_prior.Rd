@@ -30,7 +30,11 @@ distribution object.}
 \item{...}{additional arguments passed to the prior plotting method. For
 mixed continuous and point priors, \code{ylim} controls the density axis,
 \code{ylim2} controls the probability-mass axis, and \code{ylab2} controls
-its label.}
+its label. For density curves, \code{xlim} selects the evaluation window
+in displayed units. A window outside the prior support can have zero
+density throughout. To save a plot with that window, use
+\code{prepare_plot(x, "prior", prior_range = limits)}. Drawing saved data
+with a wider \code{xlim} does not extend the stored curve.}
 
 \item{plot_type}{whether to use a base plot \code{"base"} or ggplot2
 \code{"ggplot"} for plotting. Defaults to \code{"base"}.}

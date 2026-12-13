@@ -141,6 +141,7 @@ selection_cache_info <- function(clear = FALSE, component = c("all", "exact", "c
 #' }
 #' @export
 remove_selection_cache <- function(object) {
+  .require_analysis(object)
 
   if (!inherits(object, "brma")) {
     stop("'object' must be a 'brma' object.", call. = FALSE)

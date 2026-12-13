@@ -13,8 +13,8 @@ test_that("the joint factor contrast is resolved before inclusion and survives r
   raw <- posterior::as_draws_matrix(fit, include_auxiliary = TRUE)
   view <- BayesTools::bt_samples(BayesTools::bt_draws(fit$fit),
     c("mu_intercept", "mu_g1", "mu_intercept_indicator", "mu_g1_indicator"))
-  intercept <- BayesTools::quantity_source("mu_intercept", gate = list(id = "mu_intercept_indicator", open = 2))
-  slope <- BayesTools::quantity_source("mu_g1", gate = list(id = "mu_g1_indicator", open = 2))
+  intercept <- BayesTools::quantity_source("mu_intercept", gate = list(id = "mu_intercept_indicator", domain = 1:2, open = 2))
+  slope <- BayesTools::quantity_source("mu_g1", gate = list(id = "mu_g1_indicator", domain = 1:2, open = 2))
   a <- BayesTools::quantity_linear(list(intercept, slope), c(1, -1))
   b <- BayesTools::quantity_linear(list(intercept, slope), c(1, 1))
   difference <- BayesTools::quantity_linear(list(a, b), c(1, -1))
@@ -40,6 +40,18 @@ test_that("the joint factor contrast is resolved before inclusion and survives r
                       function(x) update(x, sample_extend = 50L))) {
     expect_error(method(stale), class = "RoBMA_refit_required")
   }
+  expect_error(post_prob(fit, stale), class = "RoBMA_refit_required")
+  expect_error(remove_selection_cache(stale), class = "RoBMA_refit_required")
+  label <- expression(mu[1])
+  prepared <- prepare_plot(fit, "posterior", parameter = "mu")
+  expect_s3_class(draw_plot(prepared, "ggplot", xlab = label), "ggplot")
+  expect_s3_class(plot(fit, "mu", plot_type = "ggplot", xlab = label), "ggplot")
+  old_means <- means
+  old_means$source_object <- stale
+  expect_error(summary(old_means, bf = FALSE), class = "RoBMA_refit_required")
+  old_z <- stale
+  class(old_z) <- c("zplot_brma", class(stale))
+  expect_error(summary(old_z), class = "RoBMA_refit_required")
   restored <- unserialize(serialize(fit, NULL))
   extended <- update(restored, sample_extend = 50L, adapt = 100L)
   expect_identical(first, BayesTools::bt_source_id(fit$fit))

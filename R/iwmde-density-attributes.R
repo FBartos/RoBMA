@@ -182,11 +182,22 @@
   if (is.null(posterior_density) || is.null(point_masses)) {
     return(samples)
   }
-  BayesTools::posterior_metadata(samples, "atoms") <-
-    BayesTools::posterior_atom_attribute(
-      point_masses = if (NROW(point_masses) > 0L) point_masses else NULL,
-      source       = "RoBMA qCMDE/IWMDE density"
-    )
+  atoms <- BayesTools::posterior_atom_attribute(
+    point_masses = if (NROW(point_masses) > 0L) point_masses else NULL,
+    source       = "RoBMA qCMDE/IWMDE density"
+  )
+  # Keep a projection's certified membership for subsequent KDEs when the
+  # estimator declares the same scalar atoms. Equal draw values cannot tell
+  # us whether a row belongs to an atom or to the continuous component.
+  declared <- BayesTools::posterior_metadata(samples, "atoms")
+  if (!is.null(declared$continuous_rows) && isTRUE(declared$joint_declared) &&
+      ncol(declared$locations) == 1L && length(declared$mass) == length(atoms$mass)) {
+    index <- match(as.numeric(atoms$locations), as.numeric(declared$locations))
+    if (!anyNA(index) && identical(atoms$mass, declared$mass[index])) {
+      return(samples)
+    }
+  }
+  BayesTools::posterior_metadata(samples, "atoms") <- atoms
 
   return(samples)
 }

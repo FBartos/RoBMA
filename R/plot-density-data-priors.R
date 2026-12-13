@@ -6,7 +6,7 @@
 # Resolve the declared term through the same design used for prior printing.
 .prepare_declared_prior <- function(object, parameter, parameter_mods, parameter_scale,
                                     standardized_coefficients, output_measure, transform,
-                                    component, level, individual) {
+                                    component, level, individual, prior_range = NULL) {
 
   BayesTools::check_bool(standardized_coefficients, "standardized_coefficients", allow_NA = FALSE)
   BayesTools::check_bool(individual, "individual", allow_NA = FALSE)
@@ -51,7 +51,7 @@
   layers <- lapply(indices, function(i) {
     id <- if (is.null(levels)) target else paste0(target, "[", levels[i], "]")
     list(id = id, name = id, scale = if (standardized_coefficients) "declared" else "original",
-         posterior = NULL, prior = .density_prior_law_curve(laws[[i]], .effect_plot_transformation(effect)))
+         posterior = NULL, prior = .density_prior_law_curve(laws[[i]], .effect_plot_transformation(effect), prior_range))
   })
   list(parameter = target, component = owner,
        label = if (.effect_output_active(effect)) effect$label else target,

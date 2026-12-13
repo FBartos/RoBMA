@@ -11,13 +11,17 @@
 }
 
 .require_analysis <- function(object) {
-  if (!inherits(object, "brma")) return(invisible(NULL))
-  stamp <- attr(object, "analysis", exact = TRUE)
   invalid <- function() {
     .stop_refit_required(
       "Unsupported or inconsistent analysis. Refit with the matched RoBMA and BayesTools releases."
     )
   }
+  if (inherits(object, "marginal_means.brma")) {
+    object <- object[["source_object"]]
+    if (!inherits(object, "brma")) invalid()
+  }
+  if (!inherits(object, "brma")) return(invisible(NULL))
+  stamp <- attr(object, "analysis", exact = TRUE)
   if (!is.list(stamp) || !identical(names(stamp), c("version", "state", "source")) ||
       !identical(stamp$version, 1L) || !is.character(stamp$state) ||
       length(stamp$state) != 1L || is.na(stamp$state)) invalid()

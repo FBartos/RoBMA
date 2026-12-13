@@ -751,6 +751,7 @@ hypothesis.marginal_means.brma <- function(object, hypothesis,
                                            include_method = FALSE,
                                            include_pairwise = FALSE,
                                            ...) {
+  .require_analysis(object)
 
   BayesTools::check_char(hypothesis, "hypothesis", check_length = 0, allow_NA = FALSE)
   BayesTools::check_bool(conditional, "conditional")

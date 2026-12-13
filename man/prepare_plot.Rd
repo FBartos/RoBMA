@@ -19,9 +19,9 @@ draw_plot(data, plot_type = "base", ...)
 \item{...}{During preparation, arguments of the corresponding plot method,
 excluding \code{as_data} and \code{plot_type}. During drawing, named style overrides.}
 
-\item{data}{A plot prepared by \code{\link[=prepare_plot]{prepare_plot()}}.}
+\item{data}{A plot prepared by [prepare_plot()].}
 
-\item{plot_type}{\code{"base"} or \code{"ggplot"}.}
+\item{plot_type}{`"base"` or `"ggplot"`.}
 }
 \value{
 \code{prepare_plot()} returns a versioned \code{RoBMA_plot_data} list.
@@ -47,6 +47,9 @@ overrides. A point prior has no diagnostic panels and drawing returns
 \code{NULL}. The two publication bias views use \code{\link[=plot_weightfunction]{plot_weightfunction()}} and
 \code{\link[=plot_pet_peese]{plot_pet_peese()}} arguments. Prepare a \code{"marginal_means"} plot from a
 \code{\link[=marginal_means]{marginal_means()}} result.
+Density diagnostics can produce a \code{RoBMA_density_plot_warning}, which
+inherits from \code{RoBMA_density_warning}. A live drawing call may supply
+plotmath labels. Store plain values in the prepared result.
 }
 \examples{
 \dontrun{

@@ -43,7 +43,11 @@
 #' @param ... additional arguments passed to the prior plotting method. For
 #' mixed continuous and point priors, \code{ylim} controls the density axis,
 #' \code{ylim2} controls the probability-mass axis, and \code{ylab2} controls
-#' its label.
+#' its label. For density curves, \code{xlim} selects the evaluation window
+#' in displayed units. A window outside the prior support can have zero
+#' density throughout. To save a plot with that window, use
+#' \code{prepare_plot(x, "prior", prior_range = limits)}. Drawing saved data
+#' with a wider \code{xlim} does not extend the stored curve.
 #'
 #' @details \code{output_measure} and \code{transform} transform the prior
 #' plotting scale only for effect-size location priors (\code{"mu"} or the
@@ -224,9 +228,23 @@ plot_prior.brma <- function(
       parameter_mods = if (has_parameter_mods) parameter_mods else NULL,
       parameter_scale = if (has_parameter_scale) parameter_scale else NULL,
       standardized_coefficients = standardized_coefficients, component = component,
-      output_measure = output_measure, transform = transform
+      output_measure = output_measure, transform = transform, prior_range = list(...)[["xlim"]]
     ), RoBMA_detached_density_unavailable = function(e) NULL)
-    if (!is.null(prepared)) return(draw_plot(prepared, plot_type, ...))
+    if (!is.null(prepared)) {
+      # A direct random-effect prior gets the distribution's plotmath label
+      # from its own plot method. Derived laws have a plain quantity label.
+      if (identical(prepared$payload$component, "random") && is.null(list(...)[["xlab"]])) {
+        selected <- .select_plot_prior_parameter(x, if (has_parameter) parameter else NULL,
+          if (has_parameter_mods) parameter_mods else NULL, if (has_parameter_scale) parameter_scale else NULL,
+          component = component, standardized_coefficients = standardized_coefficients)
+        if (!inherits(selected$prior, "prior_linear_density")) {
+          dots <- list(...)
+          if (is.null(dots$par_name)) dots$par_name <- selected$label
+          return(do.call(graphics::plot, c(list(x = selected$prior, plot_type = plot_type), dots)))
+        }
+      }
+      return(draw_plot(prepared, plot_type, ...))
+    }
   }
 
   selected <- .select_plot_prior_parameter(

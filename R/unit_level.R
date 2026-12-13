@@ -283,6 +283,7 @@
 #
 # ---------------------------------------------------------------------------- #
 .check_brma_compare_targets <- function(objects, caller) {
+  for (model in objects) .require_analysis(model)
 
   data_hashes <- vapply(objects, .get_outcome_hash, character(1))
 

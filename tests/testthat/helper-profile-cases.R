@@ -833,7 +833,8 @@ certification_cases <- function() {
       description = "Fresh analyses, joint contrasts, reload, extension and detached plots.",
       fit_sources = character(),
       test_filter = anchored(
-        "certification-analysis-record|00-(prepared-plots|prepared-diagnostics|density-plot-data)"
+        "certification-analysis-record|00-(prepared-plots|prepared-diagnostics|",
+        "density-plot-data|density-plot-targets|mixed-marginal-curves)"
       ),
       required_tests = rbind(
         .required_tests("test-certification-analysis-record.R", c(
@@ -851,6 +852,14 @@ certification_cases <- function() {
           "detached diagnostic panels keep coordinates, chain geometry and lag availability",
           "detached diagnostic gates use within-chain batches and distinct allocation owners"
         )),
+        .required_tests("test-00-density-plot-targets.R", c(
+          "a conditional KDE reflects at the alternative support after excluding the null spike",
+          "detached posterior plots keep the typed original-scale warning and standardized values",
+          "density plots retain requested prior windows and replay accepted diagnostics",
+          "the original-scale projection keeps the accepted density and its corresponding atoms"
+        )),
+        .required_tests("test-00-mixed-marginal-curves.R",
+          "accepted qCMDE and IWMDE marginal plots preserve mixed measures"),
         .required_tests("test-00-density-plot-data.R", c(
           "prepared factor curves use declared gates and separate prior and posterior masses",
           "a standardized predictor shifts the original intercept and leaves an additive factor intact"

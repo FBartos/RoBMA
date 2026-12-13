@@ -570,6 +570,7 @@ summary.marginal_means.brma <- function(object, type = NULL,
                                         logBF = FALSE, BF01 = FALSE,
                                          bf = NULL,
                                          output_measure = NULL, transform = NULL, ...) {
+  .require_analysis(object)
 
   .warn_unused_dots(
     dots    = list(...),
@@ -682,6 +683,7 @@ summary.marginal_means.brma <- function(object, type = NULL,
 #'
 #' @export
 print.marginal_means.brma <- function(x, ...) {
+  .require_analysis(x)
 
   print(summary(x, ...))
 
@@ -738,6 +740,7 @@ print.summary.marginal_means.brma <- function(x, ...) {
 #' @export
 as.data.frame.marginal_means.brma <- function(
     x, row.names = NULL, optional = FALSE, stringsAsFactors = FALSE, ...) {
+  .require_analysis(x)
 
   output <- as.data.frame.summary.marginal_means.brma(
     x                = summary(x, ...),
@@ -841,7 +844,7 @@ plot.marginal_means.brma <- function(x, parameter, type = NULL,
                                      density_method = NULL,
                                      density_control = NULL, add = FALSE, ...) {
 
-  .require_analysis(x[["source_object"]])
+  .require_analysis(x)
   if (missing(parameter)) parameter <- NULL
   BayesTools::check_bool(prior, "prior")
   BayesTools::check_bool(add, "add")
@@ -856,7 +859,8 @@ plot.marginal_means.brma <- function(x, parameter, type = NULL,
 
   if (!add) {
     args <- list(object = x, kind = "marginal_means", parameter = parameter, type = type,
-                 prior = prior, density_method = density_method, density_control = density_control)
+                 prior = prior, density_method = density_method, density_control = density_control,
+                 prior_range = dots_raw[["xlim"]])
     if (!missing(output_measure)) args["output_measure"] <- list(output_measure)
     if (!missing(transform)) args["transform"] <- list(transform)
     prepared <- do.call(prepare_plot, args)
@@ -919,6 +923,7 @@ plot.marginal_means.brma <- function(x, parameter, type = NULL,
 #' @rdname plot.marginal_means.brma
 #' @export
 lines.marginal_means.brma <- function(x, parameter, prior = FALSE, ...) {
+  .require_analysis(x)
 
   BayesTools::check_bool(prior, "prior")
   if (isTRUE(prior)) {

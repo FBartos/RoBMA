@@ -137,7 +137,10 @@ coordinate plots are produced, invisibly for base graphics.
 \description{
 \code{plot_diagnostic} creates visual MCMC diagnostics for a
 fitted brma object. Convenience wrappers are available for trace, density,
-and autocorrelation plots.
+and autocorrelation plots. Use \code{prepare_plot(x, "diagnostic", type = "trace")}
+to save a trace for later rendering with \code{draw_plot()}. The stored panels
+retain the iteration positions, including batch midpoints for indicator traces.
+Autocorrelation panels retain the requested lags and reasons for missing values.
 }
 \examples{
 \dontrun{

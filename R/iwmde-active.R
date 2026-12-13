@@ -709,14 +709,13 @@
   posterior_row <- matrix(row, nrow = 1)
   colnames(posterior_row) <- names(row)
 
-  values <- BayesTools::JAGS_evaluate_formula(
-    fit            = .posterior_formula_fit(context[["formula_fit"]], posterior_row),
-    formula        = input[["formula"]],
-    parameter      = parameter,
-    data           = input[["data"]],
-    prior_list     = input[["prior_list"]],
-    formula_target = "fixed"
+  values <- BayesTools::bt_formula_at(
+    fit       = context[["formula_fit"]],
+    parameter = parameter,
+    values    = posterior_row,
+    data      = input[["data"]],
+    formula   = input[["formula"]],
+    priors    = input[["prior_list"]]
   )
-
-  return(as.numeric(values[, 1]))
+  as.numeric(values[1L, ])
 }

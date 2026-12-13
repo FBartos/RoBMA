@@ -259,6 +259,7 @@ hypothesis_provider.brma <- function(object, ...) {
 #' @noRd
 #' @exportS3Method BayesTools::hypothesis_provider
 hypothesis_provider.marginal_means.brma <- function(object, ...) {
+  .require_analysis(object)
 
   if (...length() > 0L) {
     stop("Unused argument(s) in hypothesis_provider(): ",
