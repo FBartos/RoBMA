@@ -307,6 +307,7 @@ test_that("certification cases partition expensive evidence", {
     "multivariate-parity-har",
     "multivariate-parity-treatment",
     "iwmde-qcmde",
+    "analysis-record",
     "tooling"
   ))
 
@@ -610,6 +611,8 @@ test_that("certification case verification filters select their intended files",
       "02-marginal_means", "02-random-parameters", "02-random-prior-plots",
       "03-bridgesampling", "03-loo"
     ),
+    "analysis-record" = c("certification-analysis-record", "00-prepared-plots",
+                          "00-prepared-diagnostics", "00-density-plot-data"),
     "tooling" = c("00-scenario-benchmark", "00-scenario-helpers",
                   "00-scenario-safety", "00-certification-process",
                   "00-density-profiler", "02-cache-catalog")

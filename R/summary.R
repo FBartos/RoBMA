@@ -115,6 +115,7 @@ summary.brma       <- function(
     conditional               = FALSE,
     logBF                     = FALSE,
     BF01                      = FALSE, ...) {
+  .require_analysis(object)
 
   .warn_unused_dots(list(...), allowed = character(), caller = "summary.brma()")
 
@@ -126,6 +127,7 @@ summary.brma       <- function(
   if (missing(probs) && missing(include_mcmc_diagnostics) &&
       missing(standardized_coefficients) && missing(conditional) &&
       missing(logBF) && missing(BF01) && ...length() == 0L &&
+      identical(stored[["source"]], attr(object, "analysis", exact = TRUE)$source) &&
       inherits(stored[["summary"]], "summary.brma") &&
       identical(stored[["context"]], .summary_stored_context())) {
     return(stored[["summary"]])
@@ -549,13 +551,12 @@ print.summary.brma <- function(x, ...) {
 # without a BayesTools fit, which summary() shows by its title.
 .brma_is_only_data <- function(object) {
 
-  return(is.null(object[["priors"]]) && is.null(object[["fit"]]))
+  return(identical(attr(object, "analysis", exact = TRUE)$state, "data"))
 }
 
 .brma_is_only_priors <- function(object) {
 
-  return(inherits(object, "only_priors.brma") &&
-           !inherits(object[["fit"]], "BayesTools_fit"))
+  return(identical(attr(object, "analysis", exact = TRUE)$state, "priors"))
 }
 
 
@@ -590,6 +591,7 @@ print.summary.brma <- function(x, ...) {
 #' @export
 as.data.frame.brma <- function(
     x, row.names = NULL, optional = FALSE, stringsAsFactors = FALSE, ...) {
+  .require_analysis(x)
 
   # the constructions that summary() returns as data or priors (see there)
   if (.brma_is_only_data(x) || .brma_is_only_priors(x)) {
@@ -798,6 +800,7 @@ as.data.frame.summary.brma <- function(
 #' @rdname summary.brma
 #' @export
 print.brma <- function(x, ...) {
+  .require_analysis(x)
   print(summary(x, ...))
 }
 
@@ -821,6 +824,7 @@ print.brma <- function(x, ...) {
   )
   if (!is.null(stored_summary)) {
     object[["print_summary"]] <- list(
+      source = attr(object, "analysis", exact = TRUE)$source,
       summary = stored_summary,
       context = .summary_stored_context()
     )

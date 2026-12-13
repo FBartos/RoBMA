@@ -94,6 +94,7 @@
 selection_sensitivity_diagnostics <- function(
     object, max_posterior_samples = 256L, latent_samples = 512L,
     seed = 1L, integration_control = NULL) {
+  .require_analysis(object)
 
   if (!inherits(object, "brma") || is.null(.data_selection_model(object[["data"]]))) {
     stop("'object' must be a fitted model with a bound selection model.", call. = FALSE)
@@ -166,6 +167,7 @@ selection_sensitivity_diagnostics <- function(
 #'   `selection_sensitivity_diagnostics()`.
 #' @export
 add_selection_sensitivity_diagnostics <- function(object, ...) {
+  .require_analysis(object)
 
   object[["selection_sensitivity_diagnostics"]] <- NULL
   object[["selection_sensitivity_diagnostics"]] <-

@@ -622,7 +622,7 @@ test_that("qCMDE plots of gated and nested allocations of a slope are the fitted
   gates <- unlist(lapply(object[["formula_design"]][["mu"]][["random_allocations"]],
     function(allocation) vapply(allocation[["inclusion"]], `[[`, character(1), "indicator_name")))
   expect_length(gates, 1L)
-  gate_off <- mean(as.matrix(object[["fit"]][["mcmc"]])[, gates] == 0)
+  gate_off <- mean(as.matrix(BayesTools::bt_execution(object[["fit"]])[["mcmc"]])[, gates] == 0)
   expect_identical(nrow(plots[["original"]][["atoms"]]), 1L)
   expect_identical(plots[["original"]][["atoms"]][["x"]], 0)
   expect_lt(abs(plots[["original"]][["atoms"]][["mass"]] - gate_off), 1e-12)
@@ -665,7 +665,7 @@ test_that("the prior replay draws the gamma total of Dirichlet weights from its 
     prior_effect = BayesTools::prior("gamma", list(shape = 2, rate = 1)),
     only_priors = TRUE, silent = TRUE
   ), n = 400L)
-  draws       <- as.matrix(object[["fit"]][["mcmc"]])
+  draws       <- as.matrix(BayesTools::bt_execution(object[["fit"]])[["mcmc"]])
   allocations <- Filter(function(allocation) !is.null(allocation[["weight_name"]]),
     object[["formula_design"]][["mu"]][["random_allocations"]])
   expect_length(allocations, 1L)

@@ -3,7 +3,7 @@ context("Marginal means of factors with a fixed-zero intercept")
 # The draws of the fitted slope coordinates of the replay.
 .review_slope_draws <- function(object) {
 
-  draws <- as.matrix(object[["fit"]][["mcmc"]][[1L]])
+  draws <- as.matrix(BayesTools::bt_execution(object[["fit"]])[["mcmc"]][[1L]])
 
   draws[, startsWith(colnames(draws), "mu_g"), drop = FALSE]
 }

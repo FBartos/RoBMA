@@ -493,22 +493,16 @@
 }
 
 
-# The BayesTools namespace the session caches (the normalizations above and the
-# hypothesis plans of BayesTools::hypothesis_BF_model()) were filled under.
+# The normalization code uses both packages. Reloading RoBMA replaces this
+# environment. Reloading BayesTools alone must invalidate its old entries too.
 .session_caches_code <- new.env(parent = emptyenv())
 
 
-# Empty the session caches when BayesTools has been reloaded since they were
-# filled. Their entries are computed with the code of both packages: a reload of
-# RoBMA replaces the caches with its namespace, a development reload of
-# BayesTools does not, and would otherwise leave entries its previous code
-# computed.
 .session_caches_check_code <- function() {
 
   namespace <- asNamespace("BayesTools")
   if (!identical(.session_caches_code[["BayesTools"]], namespace)) {
     .iwmde_qcmde_cache_clear()
-    BayesTools::hypothesis_cache_clear()
     assign("BayesTools", namespace, envir = .session_caches_code)
   }
 

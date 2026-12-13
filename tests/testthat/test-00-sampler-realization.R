@@ -60,7 +60,7 @@ test_that("serialized updates refresh ownership with the original sampler reques
   expect_identical(record[["requested_node"]], aliases)
   expect_identical(record[["sampler"]], c(owner, owner, "BayesTools::Finite"))
   expect_identical(record[["status"]], c("unavailable", "unavailable", "active"))
-  expect_null(aliased[["fit"]][["sampler_probabilities"]][["mu_indicator[1]"]])
+  expect_null(BayesTools::bt_execution(aliased[["fit"]])[["sampler_probabilities"]][["mu_indicator[1]"]])
 
   RoBMA.options(sampler.probabilities = "tau_indicator[1]")
   original <- read_saved(fit_small())
@@ -72,7 +72,7 @@ test_that("serialized updates refresh ownership with the original sampler reques
 
   expect_warning(unchanged <- update(aliased, sample_extend = 20L, adapt = 500L),
                  "incompatible probability trace")
-  expect_identical(unchanged[["fit"]][["mcmc"]], aliased[["fit"]][["mcmc"]])
+  expect_identical(BayesTools::bt_execution(unchanged[["fit"]])[["mcmc"]], BayesTools::bt_execution(aliased[["fit"]])[["mcmc"]])
   expect_identical(declaration(unchanged)[["robma"]], declaration(aliased)[["robma"]])
 
   disabled <- update(original, sample_extend = 20L, adapt = 500L)
@@ -83,15 +83,15 @@ test_that("serialized updates refresh ownership with the original sampler reques
   expect_true(declaration(disabled)[["robma"]][["nested_weights"]][["realized"]])
   expect_identical(declaration(disabled)[["robma"]][["request"]], original_plan[["robma"]][["request"]])
   expect_identical(declaration(disabled)[["joint"]], original_plan[["joint"]])
-  expect_equal(nrow(disabled[["fit"]][["mcmc"]][[1L]]), 120L)
-  expect_identical(as.matrix(disabled[["fit"]][["mcmc"]][[1L]])[seq_len(100L), , drop = FALSE],
-                   as.matrix(original[["fit"]][["mcmc"]][[1L]]))
+  expect_equal(nrow(BayesTools::bt_execution(disabled[["fit"]])[["mcmc"]][[1L]]), 120L)
+  expect_identical(as.matrix(BayesTools::bt_execution(disabled[["fit"]])[["mcmc"]][[1L]])[seq_len(100L), , drop = FALSE],
+                   as.matrix(BayesTools::bt_execution(original[["fit"]])[["mcmc"]][[1L]]))
 
   rjags::set.factory(owner, "sampler", TRUE)
   restored <- update(read_saved(disabled), sample_extend = 20L, adapt = 500L)
   expect_identical(declaration(restored)[["robma"]][["joint"]], original_plan[["robma"]][["joint"]])
   expect_identical(declaration(restored)[["robma"]][["probabilities"]], original_plan[["robma"]][["probabilities"]])
-  expect_equal(nrow(restored[["fit"]][["sampler_probabilities"]][["tau_indicator[1]"]][[1L]]), 140L)
+  expect_equal(nrow(BayesTools::bt_execution(restored[["fit"]])[["sampler_probabilities"]][["tau_indicator[1]"]][[1L]]), 140L)
 
   ordinary <- read_saved(fit_small())
   expect_null(declaration(ordinary)[["robma"]])

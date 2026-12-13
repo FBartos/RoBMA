@@ -710,7 +710,7 @@ test_that("hypothesis component disambiguates shared location-scale terms", {
   # mean-difference factors have exact point tests'), so qCMDE runs here for
   # the scale level, which only this fit has; the KDE checks and the alias
   # run for both.
-  mcmc <- as.matrix(fit[["fit"]][["mcmc"]])
+  mcmc <- as.matrix(BayesTools::bt_execution(fit[["fit"]])[["mcmc"]])
   for (case in list(
     list(parameter = "mu_Preregistered", component = "mods", value = -0.1, qcmde = FALSE),
     list(parameter = "log_tau_Preregistered", component = "scale", value = -0.5, qcmde = TRUE)
@@ -999,7 +999,7 @@ test_that("display labels of the summary tables are evaluable on cached fits", {
   skip_if_missing_fits("bangertdrowns2004_location-scale")
 
   fit      <- load_fit("bangertdrowns2004_location-scale")
-  draws    <- do.call(rbind, lapply(fit[["fit"]][["mcmc"]], as.matrix))
+  draws    <- do.call(rbind, lapply(BayesTools::bt_execution(fit[["fit"]])[["mcmc"]], as.matrix))
   metadata <- .brma_parameter_catalog_metadata(fit)
   quantity_draws <- function(name) {
     quantities <- metadata[["catalog"]][["quantities"]]

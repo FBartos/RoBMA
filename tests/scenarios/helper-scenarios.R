@@ -267,12 +267,8 @@ scenario_fit <- function(name, code, cache_version = NULL) {
         )
       }
     )
-    .scenario_check_cached_fit(name, fit)
+    fit <- .scenario_check_cached_fit(name, fit, clear_summary = TRUE)
     .scenario_mark_cached_fit(name)
-    # the summary stored at fitting reflects the summary code of that time
-    if (inherits(fit, "brma")) {
-      fit[["print_summary"]] <- NULL
-    }
     return(fit)
   }
   if (file.exists(paths[["fit"]]) && !config[["refit"]]) {
@@ -319,18 +315,17 @@ scenario_fit <- function(name, code, cache_version = NULL) {
 }
 
 
-# Refuse a cached RoBMA fit that the current RoBMA/BayesTools build treats as
-# stale. The cache key is the fitting call, so a fit saved under an earlier
-# fitted-object contract would otherwise load and fail in the middle of a block,
-# where the first method reads its fitted metadata. The check is the one every
-# RoBMA method applies before it reads fitted metadata, over every component of
-# the BayesTools fit contract, followed by the validation of the persisted
-# parameter map; both stop with a "BayesTools_refit_required" condition, whose
-# classes the error keeps. Objects that are not RoBMA fits, such as the metafor
-# reference fits, carry no such metadata and are not checked.
-.scenario_check_cached_fit <- function(name, fit) {
+# A cached bundle can contain multiple analyses alongside their evidence.
+# Descend only into plain lists, leaving reference fits (e.g. metafor) alone.
+# On a cache hit, drop summaries produced by the previous summary code.
+.scenario_check_cached_fit <- function(name, fit, clear_summary = FALSE) {
 
-  if (!inherits(fit, c("brma", "RoBMA"))) {
+  if (!inherits(fit, c("brma", "RoBMA", "BayesTools_fit"))) {
+    if (is.list(fit) && !is.object(fit)) {
+      for (i in seq_along(fit)) {
+        fit[i] <- list(.scenario_check_cached_fit(name, fit[[i]], clear_summary))
+      }
+    }
     return(invisible(fit))
   }
 
@@ -343,13 +338,27 @@ scenario_fit <- function(name, code, cache_version = NULL) {
   )
   refusal <- tryCatch(
     {
-      RoBMA:::.brma_validate_fit_contract(fit, requires = components)
-      BayesTools::parameter_map(fit[["fit"]])
+      if (inherits(fit, "BayesTools_fit")) {
+        BayesTools::JAGS_validate_fit_contract(fit, requires = components)
+        BayesTools::parameter_map(fit)
+        BayesTools::bt_source_id(fit)
+      } else {
+        if (!inherits(fit, "brma")) {
+          RoBMA:::.stop_refit_required("Unsupported analysis. Refit the model.")
+        }
+        if (!is.null(fit[["fit"]])) {
+          RoBMA:::.brma_validate_fit_contract(fit, requires = components)
+          BayesTools::parameter_map(fit[["fit"]])
+        }
+        RoBMA:::.require_analysis(fit)
+      }
       NULL
     },
-    BayesTools_refit_required = function(condition) condition
+    BayesTools_refit_required = function(condition) condition,
+    BayesTools_invalid_request = function(condition) condition
   )
   if (is.null(refusal)) {
+    if (clear_summary && inherits(fit, "brma")) fit[["print_summary"]] <- NULL
     return(invisible(fit))
   }
 

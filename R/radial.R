@@ -153,6 +153,7 @@ galbraith <- function(x, ...) UseMethod("galbraith")
 radial.brma <- function(x, center = FALSE, xlim, zlim, xlab, zlab,
                         atz, aty, steps = 7, level = 95, digits = 2,
                         transf, targs, plot_type = "base", ...) {
+  .require_analysis(x)
 
   previous_threads <- .native_threads_configure(.resolve_native_threads(x))
   if (!is.null(previous_threads)) {
@@ -230,6 +231,7 @@ radial.brma <- function(x, center = FALSE, xlim, zlim, xlab, zlab,
 #' @export
 #' @rdname radial
 galbraith.brma <- function(x, ...) {
+  .require_analysis(x)
 
   radial.brma(x, ...)
 }

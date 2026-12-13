@@ -482,6 +482,7 @@ hypothesis.brma <- function(object, hypothesis,
                             include_probabilities = FALSE,
                             include_method = FALSE,
                             include_pairwise = FALSE, ...) {
+  .require_analysis(object)
 
   if (is.null(object[["fit"]]) || length(object[["fit"]]) == 0L) {
     stop("'hypothesis' requires a fitted brma object.", call. = FALSE)

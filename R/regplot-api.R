@@ -233,6 +233,7 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
                          xlab = NULL, ylab = NULL, xlim = NULL, ylim = NULL,
                          sampling_bias = TRUE, sei = NULL, max_samples = 10000,
                          plot_type = "base", as_data = FALSE, ...) {
+  .require_analysis(x)
 
   # input validation
   BayesTools::check_bool(pred, "pred")

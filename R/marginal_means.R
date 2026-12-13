@@ -24,10 +24,7 @@
 #'
 #' @seealso [summary()], [plot()], [summary.brma()], [regplot()]
 #' @export
-marginal_means <- function(object, ...) {
-
-  UseMethod("marginal_means")
-}
+marginal_means <- BayesTools::marginal_means
 
 
 #' @title Estimated Marginal Means for brma Objects
@@ -178,7 +175,7 @@ marginal_means <- function(object, ...) {
 #' }
 #'
 #' @seealso [summary()], [plot()], [summary.brma()], [regplot()]
-#' @export
+#' @exportS3Method BayesTools::marginal_means
 marginal_means.brma <- function(object, null_hypothesis = 0,
                                 normal_approximation = FALSE,
                                 n_samples = 10000,
@@ -189,6 +186,7 @@ marginal_means.brma <- function(object, null_hypothesis = 0,
                                   "KDE", "qCMDE", "IWMDE"
                                 ),
                                 density_control = NULL, ...) {
+  .require_analysis(object)
 
   if (!.is_mods(object)) {
     stop("'marginal_means' requires a model with moderators.", call. = FALSE)
@@ -843,24 +841,11 @@ plot.marginal_means.brma <- function(x, parameter, type = NULL,
                                      density_method = NULL,
                                      density_control = NULL, add = FALSE, ...) {
 
-  type <- .marginal_means_type(object = x, type = type)
+  .require_analysis(x[["source_object"]])
+  if (missing(parameter)) parameter <- NULL
   BayesTools::check_bool(prior, "prior")
   BayesTools::check_bool(add, "add")
   BayesTools::check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"))
-  density_control_requested <- !is.null(density_control)
-  density_method <- .marginal_means_density_method(x, density_method)
-  if (is.null(density_control) && .density_method_uses_precomputed(density_method)) {
-    display_grid <- x[["density_settings"]][["display_grid"]]
-    if (is.null(display_grid)) display_grid <- "adaptive"
-    density_control <- .marginal_means_iwmde_settings_control(x, density_method, display_grid)
-  }
-  if (.density_method_uses_precomputed(density_method) ||
-      !is.null(density_control)) {
-    density_control <- .density_control_normalize(
-      density_method  = density_method,
-      density_control = density_control
-    )
-  }
   dots_raw <- list(...)
   .warn_unused_dots(
     dots    = dots_raw,
@@ -869,41 +854,21 @@ plot.marginal_means.brma <- function(x, parameter, type = NULL,
   )
   dots_raw <- .keep_allowed_dots(dots_raw, .plot_dots_allowed())
 
-  if (missing(output_measure) && missing(transform)) {
-    effect_transform <- x[["effect_transform"]]
-  } else {
-    effect_transform <- .effect_output_setup_measure(
-      input_measure  = x[["input_measure"]],
-      output_measure = if (missing(output_measure)) NULL else output_measure,
-      transform      = if (missing(transform)) NULL else transform
-    )
+  if (!add) {
+    args <- list(object = x, kind = "marginal_means", parameter = parameter, type = type,
+                 prior = prior, density_method = density_method, density_control = density_control)
+    if (!missing(output_measure)) args["output_measure"] <- list(output_measure)
+    if (!missing(transform)) args["transform"] <- list(transform)
+    prepared <- do.call(prepare_plot, args)
+    return(do.call(draw_plot, c(list(data = prepared, plot_type = plot_type, dots_prior = dots_prior), dots_raw)))
   }
 
-  if (missing(parameter) || is.null(parameter)) {
-    stop("The 'parameter' argument must be specified. Available terms are: ",
-         .marginal_means_available_terms(x), ".", call. = FALSE)
-  }
-
-  selected <- .marginal_means_select_parameter(x, parameter)
-  samples  <- x[["inference"]][[type]]
-
-  if (!selected[["parameter"]] %in% names(samples)) {
-    stop("No marginal means are available for parameter '",
-         selected[["term"]], "' and type = '", type, "'.", call. = FALSE)
-  }
-
-  if (.density_method_uses_precomputed(density_method)) {
-    x <- .marginal_means_plot_prepare_iwmde(
-      x               = x,
-      selected        = selected,
-      type            = type,
-      density_method  = density_method,
-      density_control = density_control,
-      force           = density_control_requested
-    )
-    samples <- x[["inference"]][[type]]
-  }
-
+  inputs <- .marginal_plot_inputs(x, parameter, type, output_measure, transform,
+    missing(output_measure) && missing(transform), density_method, density_control)
+  selected <- inputs$selected
+  samples <- inputs$samples
+  effect_transform <- inputs$effect
+  density_method <- inputs$method
   n_levels <- length(samples[[selected[["parameter"]]]])
   dots     <- do.call(.set_dots_plot, c(dots_raw, list(n_levels = n_levels)))
   if (is.null(dots[["xlab"]])) {
@@ -1239,4 +1204,59 @@ lines.marginal_means.brma <- function(x, parameter, prior = FALSE, ...) {
   }
 
   return(dots_prior)
+}
+
+.marginal_plot_inputs <- function(x, parameter, type, output_measure, transform, stored_transform,
+                                  density_method, density_control) {
+  type <- .marginal_means_type(object = x, type = type)
+  density_control_requested <- !is.null(density_control)
+  density_method <- .marginal_means_density_method(x, density_method)
+  if (is.null(density_control) && .density_method_uses_precomputed(density_method)) {
+    display_grid <- x[["density_settings"]][["display_grid"]]
+    if (is.null(display_grid)) display_grid <- "adaptive"
+    density_control <- .marginal_means_iwmde_settings_control(x, density_method, display_grid)
+  }
+  if (.density_method_uses_precomputed(density_method) ||
+      !is.null(density_control)) {
+    density_control <- .density_control_normalize(
+      density_method  = density_method,
+      density_control = density_control
+    )
+  }
+  if (stored_transform) {
+    effect_transform <- x[["effect_transform"]]
+  } else {
+    effect_transform <- .effect_output_setup_measure(
+      input_measure  = x[["input_measure"]],
+      output_measure = if (missing(output_measure)) NULL else output_measure,
+      transform      = if (missing(transform)) NULL else transform
+    )
+  }
+
+  if (missing(parameter) || is.null(parameter)) {
+    stop("The 'parameter' argument must be specified. Available terms are: ",
+         .marginal_means_available_terms(x), ".", call. = FALSE)
+  }
+
+  selected <- .marginal_means_select_parameter(x, parameter)
+  samples  <- x[["inference"]][[type]]
+
+  if (!selected[["parameter"]] %in% names(samples)) {
+    stop("No marginal means are available for parameter '",
+         selected[["term"]], "' and type = '", type, "'.", call. = FALSE)
+  }
+
+  if (.density_method_uses_precomputed(density_method)) {
+    x <- .marginal_means_plot_prepare_iwmde(
+      x               = x,
+      selected        = selected,
+      type            = type,
+      density_method  = density_method,
+      density_control = density_control,
+      force           = density_control_requested
+    )
+    samples <- x[["inference"]][[type]]
+  }
+
+  list(selected = selected, samples = samples, effect = effect_transform, method = density_method, type = type)
 }

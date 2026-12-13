@@ -100,7 +100,7 @@
     requested_nodes <- requested[["probabilities"]]
     nodes <- declarations[["probabilities"]][["node"]]
     if (is.null(nodes)) nodes <- requested_nodes
-    end_state <- fit[["end_state"]]
+    end_state <- BayesTools::bt_execution(fit)[["end_state"]]
     chains <- if (is.null(workers)) list(seq_along(end_state)) else lapply(workers, `[[`, "chains")
     owners <- vapply(nodes, function(node) {
       node_owners <- unique(vapply(seq_along(assignments), function(worker) {
@@ -109,7 +109,7 @@
       if (length(node_owners) == 1L) node_owners[[1L]] else "mixed"
     }, character(1), USE.NAMES = FALSE)
     recorded <- vapply(nodes, function(node) {
-      inherits(fit[["sampler_probabilities"]][[node]], "mcmc.list")
+      inherits(BayesTools::bt_execution(fit)[["sampler_probabilities"]][[node]], "mcmc.list")
     }, logical(1))
     # The backend resolves fitted aliases when it binds the monitor. A recorded
     # trace identifies the actual finite sampler even when JAGS reports another
@@ -297,9 +297,11 @@
   declared <- any(vapply(declarations[["joint"]][["markers"]], function(marker) {
     identical(marker[["tag"]], "robma_location_bias")
   }, logical(1L)))
-  codes <- fit[["data"]][["RoBMA_location_bias_codes"]]
-  if (!declared || is.null(codes)) return(NULL)
-  chains <- fit[["mcmc"]]
+  if (!declared) return(NULL)
+  execution <- BayesTools::bt_execution(fit)
+  codes <- execution[["data"]][["RoBMA_location_bias_codes"]]
+  if (is.null(codes)) return(NULL)
+  chains <- execution[["mcmc"]]
   if (length(chains) == 0L || !indicator %in% colnames(chains[[1L]]) ||
       any(vapply(chains, NROW, integer(1L)) == 0L)) return(NULL)
   rows <- lapply(seq_along(chains), function(chain) {
@@ -342,8 +344,8 @@
 # one such node is left unnamed.
 .sampler_screened_names <- function(rows, owners, global, fit) {
 
-  end_state <- fit[["end_state"]]
-  draws     <- tryCatch(as.matrix(fit[["mcmc"]]), error = function(e) NULL)
+  end_state <- BayesTools::bt_execution(fit)[["end_state"]]
+  draws     <- tryCatch(as.matrix(BayesTools::bt_execution(fit)[["mcmc"]]), error = function(e) NULL)
   value_of  <- function(node, chain) {
     state <- end_state[[chain]]
     base  <- sub("\\[.*$", "", node)

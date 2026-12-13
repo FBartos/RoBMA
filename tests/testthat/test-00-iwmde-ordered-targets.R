@@ -65,9 +65,7 @@ source(testthat::test_path("common-functions.R"))
   compiled[["formula_design"]][["formula_scale"]] <- compiled[["formula_scale"]]
   attr(fit, "formula_design") <- list(mu = compiled[["formula_design"]])
   attr(fit, "formula_scale") <- list(mu = compiled[["formula_scale"]])
-  attr(fit, "parameter_map") <- BayesTools:::.bt_build_parameter_map(colnames(draws),
-    prior_list = compiled[["prior_list"]], formula_design = list(mu = compiled[["formula_design"]]))
-  fit <- BayesTools:::.bt_attach_fit_contract(BayesTools:::.bt_attach_draw_geometry(fit))
+  fit <- as_bayestools_fit(fit)
   context <- .iwmde_context_ensure_caches(list(object = list(fit = fit),
     posterior_samples = draws, flat_prior_list = compiled[["prior_list"]], chain_id = rep(1L, 40L)))
   list(context = context, compiled = compiled, fit = fit, data = data)
@@ -80,10 +78,9 @@ test_that("short ordered contribution sequences retain ESS without inventing MCM
   context <- fixture[["context"]]
   draws <- context[["posterior_samples"]]
   fit <- fixture[["fit"]]
-  fit[["mcmc"]] <- coda::mcmc.list(coda::mcmc(draws[1:20, , drop = FALSE]),
+  chains <- coda::mcmc.list(coda::mcmc(draws[1:20, , drop = FALSE]),
     coda::mcmc(draws[21:40, , drop = FALSE]))
-  fit[["sample"]] <- 20L
-  fit <- BayesTools:::.bt_attach_fit_contract(BayesTools:::.bt_attach_draw_geometry(fit))
+  fit <- .test_replay_chains(fit, chains)
   context[["object"]][["fit"]] <- fit
   context[["chain_id"]] <- rep(1:2, each = 20L)
   context[["data"]] <- structure(list(outcome = data.frame(yi = .3, sei = .4)), outcome_type = "norm")
@@ -926,7 +923,7 @@ test_that("point-total mixture rows share one normalized block aggregate", {
   draws[, gamma[1:2]] <- rowSums(draws[, gamma[1:2]]) / 2
   draws <- .iwmde_ordered_replay(context, draws, list(mu_f = spec))
   context[["posterior_samples"]] <- draws
-  context[["object"]][["fit"]][["mcmc"]][[1L]] <- coda::mcmc(draws)
+  context[["object"]] <- .test_replay_rows(context[["object"]], draws)
   design <- outer(as.integer(fixture[["data"]][["f"]]), 1:3, ">")
   setup <- function(context, samples, ...) list(mu = samples[, spec[["coefficient_names"]], drop = FALSE] %*% t(design),
     yi = rep(0, 40L), sei = rep(2, 40L), tau_within = matrix(0, nrow(samples), 40L),
@@ -1240,7 +1237,7 @@ test_that("ordered partial uncertainty survives result assembly and public consu
       combined <- BayesTools:::.hypothesis_model_bind_parameter_results(
         list(make_bf("one", frames[[1L]]), make_bf("two", frames[[2L]])), list(1L, 2L),
         structure(list(statements = list(list(), list())), class = "BayesTools_hypothesis_ast"),
-        backend = BayesTools:::.hypothesis_model_backend("qCMDE"))
+        backend = .hypothesis_density_backend("qCMDE"))
       expect_identical(density_diagnostics(combined)[["ordinate"]], mixed[["ordinate"]])
       expect_identical(attr(density_diagnostics(combined), "footnotes"), attr(mixed, "footnotes"))
       expect_match(paste(capture.output(print(density_diagnostics(combined))), collapse = " "),
@@ -1453,7 +1450,7 @@ test_that("analytic source normalizers bypass an unused normalization grid", {
   context[["posterior_samples"]][1L, spec[["total_names"]]] <- sign * current
   context[["posterior_samples"]][1L, spec[["allocations"]][[1L]][["gamma_coordinates"]]] <- c(1e-4, .5 * (1 - 1e-4), .5 * (1 - 1e-4))
   context[["posterior_samples"]] <- .iwmde_ordered_replay(context, context[["posterior_samples"]], list(mu_f = spec))
-  context[["object"]][["fit"]][["mcmc"]][[1L]] <- coda::mcmc(context[["posterior_samples"]])
+  context[["object"]] <- .test_replay_rows(context[["object"]], context[["posterior_samples"]])
   context <- .iwmde_context_ensure_caches(context, reset = TRUE)
   target <- .iwmde_ordered_target_spec(context, "cell", list(type = "linear",
     weights = stats::setNames(1, spec[["coefficient_names"]][[1L]])))
@@ -1756,52 +1753,12 @@ test_that("actual selected source normalizers retain the anchored prior constant
 })
 
 .ordered_review_compile_object <- function(object) {
-  args <- .create_jags_formula_args(object[["data"]], object[["priors"]])
-  compiled <- lapply(names(args[["formula_list"]]), function(parameter) {
-    BayesTools::JAGS_formula(
-      formula = args[["formula_list"]][[parameter]], parameter = parameter,
-      data = args[["formula_data_list"]][[parameter]],
-      prior_list = args[["formula_prior_list"]][[parameter]],
-      formula_scale = args[["formula_scale_list"]][[parameter]],
-      prior_random = args[["formula_random_prior_list"]][[parameter]],
-      random_effects_compile = args[["formula_random_effects_compile_list"]][[parameter]])
-  })
-  names(compiled) <- names(args[["formula_list"]])
+  compiled <- .compile_test_predictors(object[["data"]], object[["priors"]])
   object[["formula_design"]] <- lapply(compiled, `[[`, "formula_design")
   list(object = object, compiled = compiled)
 }
 .ordered_review_attach_replay <- function(setup, samples) {
-  object <- setup[["object"]]
-  fit <- structure(list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = nrow(samples)),
-                   class = "BayesTools_fit")
-  attr(fit, "formula_design") <- object[["formula_design"]]
-  scale_info <- lapply(setup[["compiled"]], `[[`, "formula_scale")
-  if (any(lengths(scale_info) > 0L)) attr(fit, "formula_scale") <- scale_info
-  compiled_priors <- list()
-  for (compiled in setup[["compiled"]]) compiled_priors <- c(compiled_priors, compiled[["prior_list"]])
-  attr(fit, "prior_list") <- c(compiled_priors, .create_fit_priors(object[["data"]], object[["priors"]]))
-  designs <- attr(fit, "formula_design", exact = TRUE)
-  scales <- attr(fit, "formula_scale", exact = TRUE)
-  for (parameter in names(designs)) {
-    design <- designs[[parameter]]
-    specification <- attr(design$formula_scale, "unscale_design", exact = TRUE)
-    if (!identical(specification$schema_version, 2L) ||
-        !identical(specification$owner_scope, "compiler") || !isFALSE(specification$complete)) next
-    scale <- scales[[parameter]]
-    if (is.null(scale)) scale <- design$formula_scale
-    scale <- BayesTools:::.bt_formula_scale_finalize(scale, design,
-      attr(fit, "prior_list", exact = TRUE), owner_scope = "fit")
-    designs[[parameter]]$formula_scale <- scale
-    scales[[parameter]] <- scale
-  }
-  if (length(designs)) {
-    attr(fit, "formula_design") <- designs
-    attr(fit, "formula_scale") <- scales
-  }
-  fit <- BayesTools:::.bt_attach_parameter_map(fit)
-  fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  object[["fit"]] <- BayesTools:::.bt_attach_fit_contract(fit)
-  object
+  review_attach_replay(setup, samples)
 }
 .ordered_review_prior_columns <- function(priors) unique(unlist(lapply(names(priors), function(parameter) {
   BayesTools:::.prior_linear_prior_columns(parameter, priors[[parameter]])
@@ -1941,7 +1898,7 @@ testthat::test_that("regular signed fixed-total interior retains positive condit
   context <- fixture$context
   context$object <- object; context$data <- object$data; context$priors <- object$priors
   context$posterior_samples <- cbind(context$posterior_samples, tau = 0)
-  context$object$fit$mcmc[[1L]] <- coda::mcmc(context$posterior_samples)
+  context$object <- .test_replay_rows(context$object, context$posterior_samples)
   context <- .iwmde_context_ensure_caches(context, reset = TRUE)
   spec <- BayesTools::JAGS_ordered_parameter_spec(fixture$fit)[[1L]]
   input <- list(type = "linear", weights = setNames(c(-1, 0, 1), spec$coefficient_names))
@@ -2147,7 +2104,7 @@ testthat::test_that("fixed allocations with multiple total slices do not certify
   context$data <- object$data
   context$priors <- object$priors
   context$posterior_samples <- cbind(context$posterior_samples, tau = 0)
-  context$object$fit$mcmc[[1L]] <- coda::mcmc(context$posterior_samples)
+  context$object <- .test_replay_rows(context$object, context$posterior_samples)
   context <- .iwmde_context_ensure_caches(context, reset = TRUE)
   specs <- BayesTools::JAGS_ordered_parameter_spec(fixture$fit)
   weights <- setNames(-2.5, specs$mu_f$coefficient_names[[1L]])

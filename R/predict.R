@@ -298,6 +298,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms",
                          V_new = NULL,
                          conditioning_depth = "marginal",
                          ...){
+  .require_analysis(object)
 
   if (isTRUE(newdata)) {
     return(.predict_brma_aggregate(

@@ -611,56 +611,14 @@
 }
 
 
-# The random-effect quantities that summary() reports as NA on the original
-# scale because the fitted random block cannot represent them, by catalog name,
-# with the note of the row. BayesTools owns the rule: it is read from the table
-# summary() is built from, so both tables agree. The set depends on the design
-# alone, so the table is built on a few draws of the fit, not on all of them.
-# On the standardized scale ('transform_scaled = FALSE') every row is
-# available.
-.brma_mv_original_scale_unavailable <- function(object, n_draws = 3L, transform_scaled = TRUE) {
-
+# Availability is defined by the realized design, independently of any table.
+.brma_mv_original_scale_unavailable <- function(object, transform_scaled = TRUE) {
   fit <- object[["fit"]]
   if (!transform_scaled || !.is_random(object) || is.null(fit) ||
-      length(attr(fit, "formula_scale", exact = TRUE)) == 0L) {
+      !length(attr(fit, "formula_scale", exact = TRUE))) {
     return(character())
   }
-
-  draws <- as.matrix(.get_posterior_samples(fit))
-  keep  <- unique(round(seq(1, nrow(draws), length.out = min(nrow(draws), n_draws))))
-  object[["fit"]] <- BayesTools::JAGS_with_draws(
-    fit, coda::mcmc.list(coda::mcmc(draws[keep, , drop = FALSE]))
-  )
-  table <- .summary_estimates_table(
-    object                   = object,
-    probs                    = c(.025, .975),
-    include_mcmc_diagnostics = FALSE,
-    is_robma                 = .is_robust_RoBMA(object),
-    keep_parameters          = "random",
-    transform_scaled         = TRUE,
-    random_effects_summary   = "full",
-    formula_prefix           = FALSE
-  )
-  footnotes  <- attr(table, "footnotes", exact = TRUE)
-  parameters <- attr(table, "parameters", exact = TRUE)
-  if (length(footnotes) == 0L) {
-    return(character())
-  }
-
-  # A row is unavailable when it is NA with the BayesTools note of an NA row
-  # ("<row>: NA: <reason>"). The remedy sentence of that note names an argument
-  # of the BayesTools table, which this table does not have.
-  notes <- stats::setNames(rep(NA_character_, nrow(table)), parameters)
-  for (row in seq_len(nrow(table))) {
-    prefix    <- paste0(rownames(table)[row], ": NA: ")
-    note      <- footnotes[names(footnotes) == rownames(table)[row]]
-    note      <- note[startsWith(note, prefix)]
-    if (length(note) > 0L && is.na(table[row, "Mean"])) {
-      notes[[row]] <- sub("\\. Use .*$", ".", substring(note[[1L]], nchar(prefix) - 3L))
-    }
-  }
-
-  return(notes[!is.na(notes)])
+  BayesTools::bt_random_availability(fit)$unavailable
 }
 
 

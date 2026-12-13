@@ -126,8 +126,9 @@
 
   n_samples <- as.integer(n_samples)
 
-  if (!is.null(fit) && !is.null(fit[["mcmc"]]) && length(fit[["mcmc"]]) > 0L) {
-    chain_lengths <- vapply(fit[["mcmc"]], function(x) NROW(x), integer(1))
+  chains <- if (!is.null(fit)) coda::as.mcmc.list(fit)
+  if (length(chains)) {
+    chain_lengths <- vapply(chains, NROW, integer(1))
     if (sum(chain_lengths) == n_samples && length(unique(chain_lengths)) == 1L) {
       return(list(
         n_chains = length(chain_lengths),

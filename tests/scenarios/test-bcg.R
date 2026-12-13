@@ -694,18 +694,12 @@ testthat::test_that("BCG Meta-Regression", {
   )})
 
   ### marginal means ----
-  marginal_inputs <- {
-    marginal_draws    <- fit_reg3_emm[["inference"]][["averaged"]][["mu_alloc__xXx__ablat"]]
-    marginal_newdata  <- attr(marginal_draws, "data")
-    marginal_newdata$ablat <- mean(dat$ablat) + marginal_newdata$ablat * stats::sd(dat$ablat)
-    marginal_newmods       <- stats::model.matrix(~ alloc * ablat, data = marginal_newdata)[, -1, drop = FALSE]
-    list(draws = marginal_draws, newdata = marginal_newdata,
-         newmods = marginal_newmods, reference = fit_reg3_metafor)
-  }
+  grid <- marginal_grid(fit_reg3_emm, "alloc:ablat")
+  marginal_newmods <- stats::model.matrix(~ alloc * ablat, data = grid$data)[, -1, drop = FALSE]
   scenario_text("fit_reg3_marginal_means_comparison", {data.frame(
-    marginal_inputs$newdata,
-    RoBMA   = vapply(marginal_inputs$draws, mean, numeric(1)),
-    metafor = predict(marginal_inputs$reference, newmods = marginal_inputs$newmods)[["pred"]]
+    grid$data,
+    RoBMA   = colMeans(grid$draws),
+    metafor = predict(fit_reg3_metafor, newmods = marginal_newmods)[["pred"]]
   )})
 
   ### ordinal predictor ---
@@ -732,4 +726,3 @@ testthat::test_that("BCG Meta-Regression", {
     lines(fit_reg1_emm, "alloc_ord", density_method = "qCMDE", lty = 2, density_control = list(samples = 2000))
   })
 })
-

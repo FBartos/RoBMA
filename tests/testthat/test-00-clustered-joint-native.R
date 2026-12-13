@@ -36,13 +36,13 @@ test_that("clustered opt-in owns the gate, full Gaussian slab and all study effe
   request <- attr(scaled[["fit"]], "sampler_declarations", exact = TRUE)[["robma"]][["joint"]]
   expect_identical(request[["status"]], "active")
   expect_setequal(request[["nodes"]], c(group, scales))
-  expect_identical(colnames(scaled[["fit"]][["mcmc"]][[1L]]),
-                   colnames(joint[["fit"]][["mcmc"]][[1L]]))
-  expect_true(all(is.finite(as.matrix(scaled[["fit"]][["mcmc"]]))))
+  expect_identical(colnames(BayesTools::bt_execution(scaled[["fit"]])[["mcmc"]][[1L]]),
+                   colnames(BayesTools::bt_execution(joint[["fit"]])[["mcmc"]][[1L]]))
+  expect_true(all(is.finite(as.matrix(BayesTools::bt_execution(scaled[["fit"]])[["mcmc"]]))))
 
   ordinary <- fit_cluster("negative")
   expect_length(owned(ordinary), 0L)
-  expect_false(grepl("robma_cluster_setup", ordinary[["fit"]][["model"]], fixed = TRUE))
+  expect_false(grepl("robma_cluster_setup", BayesTools::bt_execution(ordinary[["fit"]])[["model"]], fixed = TRUE))
 
   one_bias <- BayesTools::prior_weightfunction("one-sided", .05, BayesTools::wf_fixed(c(1, .4)))
   singleton <- fit_cluster(prior_bias = one_bias, prior_bias_null = NULL)
@@ -53,7 +53,7 @@ test_that("clustered opt-in owns the gate, full Gaussian slab and all study effe
 
   # A malformed native declaration with two markers naming the same study
   # slot must fall through as an entire block. No stochastic source is lost.
-  original <- scaled[["fit"]]
+  original <- BayesTools::bt_execution(scaled[["fit"]])
   broken <- sub("robma_cluster_member\\(gamma\\[1\\], [^,]+, [^)]+\\)",
                 "robma_cluster_member(gamma[1], 4, 2)", original[["model"]])
   expect_false(identical(broken, original[["model"]]))

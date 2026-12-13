@@ -868,7 +868,10 @@ test_that("scenario_fit loads current RoBMA fits and other cached objects", {
   current_fit <- function() {
 
     counter <<- counter + 1L
-    shared_gate_random_object()
+    BMA(yi = c(.1, .2, -.1), sei = rep(.2, 3L), measure = "GEN",
+        prior_unit_information_sd = 1, chains = 1L, sample = 100L,
+        adapt = 250L, burnin = 100L, seed = 49L, silent = TRUE,
+        convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))
   }
   # A metafor reference fit has no BayesTools metadata and is not checked.
   reference_fit <- function() {
@@ -888,9 +891,43 @@ test_that("scenario_fit loads current RoBMA fits and other cached objects", {
 
   expect_identical(counter, 2L)
   expect_s3_class(second_current, "RoBMA")
+  expect_null(second_current[["print_summary"]])
+  first_current[["print_summary"]] <- NULL
   expect_equal(second_current, first_current)
   expect_identical(second_reference, first_reference)
   expect_identical(.scenario_cached_fit_names(), c("current", "reference"))
+
+  # Nested fits must pass the same checks before marking a cache hit.
+  object <- first_current
+  object[["print_summary"]] <- list(earlier = TRUE)
+  bundle <- list(reference = first_reference, empty = NULL, fits = list(object, list(fit = object)))
+  scenario_start("unit", root = root, create_missing = TRUE)
+  scenario_fit("bundle", bundle)
+  scenario_start("unit", root = root)
+  loaded <- scenario_fit("bundle", bundle)
+  expect_identical(names(loaded), names(bundle))
+  expect_identical(loaded$reference, first_reference)
+  expect_null(loaded$fits[[1L]]$print_summary)
+  expect_null(loaded$fits[[2L]]$fit$print_summary)
+
+  path <- .scenario_fit_paths("bundle")[["fit"]]
+  stale <- bundle
+  attr(stale$fits[[2L]]$fit, "analysis") <- NULL
+  saveRDS(stale, path)
+  scenario_start("unit", root = root)
+  error <- tryCatch(scenario_fit("bundle", bundle), error = identity)
+  expect_s3_class(error, "RoBMA_scenario_stale_cache")
+  expect_s3_class(error, "RoBMA_refit_required")
+  expect_identical(error$fit, "bundle")
+  expect_identical(error$scenario, "unit")
+  expect_identical(.scenario_cached_fit_names(), character())
+  expect_null(attr(readRDS(path)$fits[[2L]]$fit, "analysis"))
+
+  stale <- bundle
+  stale$fits[[2L]]$fit$fit[["source"]] <- NULL
+  expect_error(.scenario_check_cached_fit("bundle", stale), class = "RoBMA_scenario_stale_cache")
+  expect_error(.scenario_check_cached_fit("bundle", list(fit = stale$fits[[2L]]$fit$fit)),
+               class = "RoBMA_scenario_stale_cache")
 })
 
 

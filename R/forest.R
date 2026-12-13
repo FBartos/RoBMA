@@ -99,6 +99,7 @@ as_metafor_forest <- function(x, ...) {
 as_metafor_forest.brma <- function(x, level = 95, addpred = FALSE,
                                    newdata = NULL, bias_adjusted = TRUE,
                                    conditional = FALSE, ...) {
+  .require_analysis(x)
 
   level <- .forest_normalize_level(level)
   probs <- c((1 - level) / 2, 1 - (1 - level) / 2)
@@ -386,6 +387,7 @@ forest.brma <- function(x, addfit = TRUE, addpred = FALSE,
                         level = 95, bias_adjusted = TRUE,
                         conditional = FALSE, as_data = FALSE,
                         predlim, border, constarea, ...) {
+  .require_analysis(x)
 
   BayesTools::check_bool(addfit, "addfit")
   BayesTools::check_bool(addpred, "addpred")

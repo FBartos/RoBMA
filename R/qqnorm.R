@@ -160,6 +160,7 @@ qqnorm.brma <- function(y, type = "rstudent", unit = "estimate",
                          bonferroni = FALSE, reps = 1000, smooth = TRUE,
                          xlim, ylim, xlab, ylab, plot_type = "base",
                          max_samples = Inf, ...) {
+  .require_analysis(y)
 
   # input validation
   conditioning_depth_specified <- !missing(conditioning_depth)

@@ -51,6 +51,8 @@ jobs:
       - name: Resolve BayesTools source
         id: bayestools
         uses: FBartos/BayesTools/.github/actions/bayestools-source@development
+        with:
+          development-spec: ${{ github.head_ref == 'feature/greenfield' && 'github::FBartos/BayesTools@feature/greenfield' || 'github::FBartos/BayesTools@development' }}
 
       - name: Install R dependencies
         uses: r-lib/actions/setup-r-dependencies@v2

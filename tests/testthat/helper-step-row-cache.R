@@ -97,11 +97,12 @@
 # values.
 .rows_recompile <- function(fit, label) {
 
-  state <- fit[["end_state"]][[1L]]
+  execution <- BayesTools::bt_execution(fit)
+  state <- execution[["end_state"]][[1L]]
   state <- state[!names(state) %in% c(".RNG.state", ".RNG.name")]
   state <- state[!vapply(state, anyNA, logical(1L))]
   state[["bias_indicator"]] <- label
-  .fresh_model(.block_hand_model(paste(as.character(fit[["model"]]), collapse = "\n"), fit[["data"]], inits = state))
+  .fresh_model(.block_hand_model(paste(as.character(execution[["model"]]), collapse = "\n"), execution[["data"]], inits = state))
 }
 
 
@@ -157,7 +158,7 @@
     chains = 1L, autofit = FALSE, silent = TRUE, only_priors = TRUE,
     convergence_checks = RoBMA::set_convergence_checks(min_ESS = NULL, max_Rhat = NULL,
                                                        allow_not_assessable = TRUE))
-  .fit(object)
+  BayesTools::bt_execution(.fit(object))
 }
 
 # The screened indicator's frozen scores of a model compiled at entry level

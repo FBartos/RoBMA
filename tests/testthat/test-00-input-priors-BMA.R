@@ -17,11 +17,8 @@ test_that("sole ordered term components retain their total-owned mixture and bin
     ))
     expect_s3_class(object[["priors"]][["mods"]][["f"]], "prior.ordered")
     expect_false(BayesTools::is.prior.mixture(object[["priors"]][["mods"]][["f"]]))
-    args <- .create_jags_formula_args(object[["data"]], object[["priors"]])
-    expect_silent(compiled <- BayesTools::JAGS_formula(
-      formula = args$formula_list$mu, parameter = "mu", data = args$formula_data_list$mu,
-      prior_list = args$formula_prior_list$mu, formula_scale = args$formula_scale_list$mu
-    ))
+    predictors <- .model_predictors(object$data, object$priors)
+    expect_silent(compiled <- .compile_test_predictor(predictors, "mu"))
     bound <- compiled[["prior_list"]][["mu_f"]]
     for (field in c("total", "allocation", "contrast", "id", "prior_weights")) {
       expect_identical(bound[[field]], prior[[field]])

@@ -13,11 +13,8 @@ test_that("complete and structural-zero intercepts do not build unused effect de
     if (averaged) args["prior_heterogeneity_null"] <- list(NULL)
     create <- function(selected) do.call(getExportedValue("RoBMA", constructor), selected)
     expect_silent(object <- create(args))
-    binding <- .create_jags_formula_args(object$data, object$priors)
-    expect_silent(compiled <- BayesTools::JAGS_formula(
-      formula = binding$formula_list$mu, parameter = "mu", data = binding$formula_data_list$mu,
-      prior_list = binding$formula_prior_list$mu, formula_scale = binding$formula_scale_list$mu
-    ))
+    predictors <- .model_predictors(object$data, object$priors)
+    expect_silent(compiled <- .compile_test_predictor(predictors, "mu"))
     intercept <- compiled$prior_list$mu_intercept
     if (structural_zero) {
       expect_true(BayesTools::is.prior.point(intercept))
@@ -65,10 +62,8 @@ test_that("single user defaults convert only consumed scalar or factor fallbacks
       only_priors = TRUE, silent = TRUE)
   }
   bind <- function(object) {
-    args <- .create_jags_formula_args(object[["data"]], object[["priors"]])
-    BayesTools::JAGS_formula(formula = args$formula_list$mu, parameter = "mu",
-      data = args$formula_data_list$mu, prior_list = args$formula_prior_list$mu,
-      formula_scale = args$formula_scale_list$mu)[["prior_list"]]
+    predictors <- .model_predictors(object$data, object$priors)
+    .compile_test_predictor(predictors, "mu")[["prior_list"]]
   }
   expect_silent(object <- construct(ordered))
   expect_silent(bound <- bind(object))
@@ -1261,18 +1256,18 @@ test_that("Both mods and scale priors are assigned together", {
   expect_false("mu" %in% names(result$outcome))
   expect_false("tau" %in% names(result$outcome))
 
-  formula_args <- .create_jags_formula_args(
-    data   = object[["data"]],
-    priors = object[["priors"]]
-  )
-
-  expect_named(formula_args[["formula_list"]],       c("mu", "log_tau"))
-  expect_named(formula_args[["formula_data_list"]],  c("mu", "log_tau"))
-  expect_named(formula_args[["formula_prior_list"]], c("mu", "log_tau"))
-  expect_named(formula_args[["formula_scale_list"]], c("mu", "log_tau"))
-  expect_length(formula_args[["formula_random_prior_list"]], 0L)
-  expect_length(formula_args[["formula_random_effects_compile_list"]], 0L)
-  expect_true(isTRUE(attr(formula_args[["formula_list"]][["log_tau"]], "log(intercept)")))
+  predictors <- .model_predictors(object[["data"]], object[["priors"]])
+  expect_named(predictors, c("mu", "log_tau"))
+  for (spec in predictors) {
+    expect_s3_class(spec, "bt_predictor")
+    expect_s3_class(spec$formula, "formula")
+    expect_s3_class(spec$data, "data.frame")
+    expect_type(spec$priors, "list")
+    expect_type(spec$scale, "logical")
+    expect_null(spec$random)
+    expect_null(spec$compile)
+  }
+  expect_true(isTRUE(attr(predictors$log_tau$formula, "log(intercept)")))
 })
 
 

@@ -36,6 +36,7 @@
 #' @seealso [brma()], [brma.glmm()]
 #' @export
 nobs.brma <- function(object, ...) {
+  .require_analysis(object)
   return(length(.outcome_data_yi(object)))
 }
 
@@ -53,6 +54,7 @@ nobs.brma <- function(object, ...) {
 #' @seealso [summary.brma()]
 #' @export
 coef.brma <- function(object, ...) {
+  .require_analysis(object)
 
   coefficients <- object[["coefficients"]]
   if (is.null(coefficients)) {
@@ -118,6 +120,7 @@ fitted.brma <- function(object, unit = "estimate",
                         output_measure = NULL,
                         transform = NULL,
                         conditional = FALSE, ...) {
+  .require_analysis(object)
 
   dots                         <- list(...)
   .warn_unused_dots(dots, allowed = "quiet", caller = "fitted()")
@@ -374,6 +377,7 @@ pooled_effect.brma <- function(object, bias_adjusted = TRUE,
                                output_measure = NULL, transform = NULL,
                                probs = c(.025, .975),
                                conditional = FALSE, ...) {
+  .require_analysis(object)
 
   .check_method_fixed_arguments(list(...))
   forwarded <- .split_aggregate_dots(list(...))
@@ -614,6 +618,7 @@ pooled_heterogeneity <- function(object, ...) {
 pooled_heterogeneity.brma <- function(object, probs = c(.025, .975),
                                       conditional = FALSE, component = "all",
                                       ...) {
+  .require_analysis(object)
 
   .check_method_fixed_arguments(list(...))
   forwarded <- .split_aggregate_dots(list(...))
@@ -809,6 +814,7 @@ blup <- function(object, ...) {
 blup.brma <- function(object, bias_adjusted = FALSE,
                       output_measure = NULL, transform = NULL,
                       probs = c(.025, .975), ...) {
+  .require_analysis(object)
 
   dots <- .forward_predict_dots(
     list(...), caller = "blup()",
@@ -899,6 +905,7 @@ true_effects <- function(object, ...) {
 true_effects.brma <- function(object, bias_adjusted = FALSE,
                               output_measure = NULL, transform = NULL,
                               probs = c(.025, .975), ...) {
+  .require_analysis(object)
 
   dots <- .forward_predict_dots(
     list(...), caller = "true_effects()",
@@ -1044,6 +1051,7 @@ ranef <- function(object, ...) {
 ranef.brma <- function(object, bias_adjusted = FALSE,
                        probs = c(.025, .975), component = "all",
                        simplify = TRUE, expand = TRUE, ...) {
+  .require_analysis(object)
 
   expand_default <- missing(expand)
   BayesTools::check_bool(expand, "expand")

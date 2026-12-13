@@ -15,7 +15,7 @@
 # ============================================================================ #
 
 
-# The backends of RoBMA, in the order in which they are registered and
+# The backends of RoBMA, in the order in which they are
 # advertised by hypothesis_quantities().
 .hypothesis_density_backend_names <- function() {
 
@@ -23,7 +23,15 @@
 }
 
 
+.hypothesis_density_backends <- function() {
+
+  lapply(.hypothesis_density_backend_names(), .hypothesis_density_backend)
+}
+
+
 .hypothesis_density_backend <- function(name) {
+
+  force(name)
 
   BayesTools::hypothesis_density_backend(
     name             = name,
@@ -68,11 +76,7 @@
     refusal_classes  = function(cause) {
       c(paste0("RoBMA_density_method_", cause), .iwmde_unavailable_class())
     },
-    clear_cache      = .iwmde_qcmde_cache_clear,
-    policy           = c(
-      .hypothesis_density_policy(name),
-      list(instance = .hypothesis_density_backends_instance())
-    ),
+    policy           = .hypothesis_density_policy(name),
     package          = "RoBMA"
   )
 }
@@ -81,9 +85,7 @@
 # Whether the backend 'density_method' can evaluate ordinates of 'object', the
 # capability object of the provider: the fitted brma object, or the source of
 # stored marginal means (.iwmde_capability()). qCMDE/IWMDE evaluate the
-# likelihood of RoBMA models, so an object of another package (a BayesTools fit
-# once RoBMA is loaded) is refused as a method, and the discovery of
-# hypothesis_quantities() lists the other methods only.
+# likelihood of RoBMA models. Reject a misbound provider before evaluation.
 .hypothesis_density_object_capability <- function(object, density_method) {
 
   if (!inherits(object, "brma")) {
@@ -102,7 +104,7 @@
 
 
 # The thresholds of the acceptance of an ordinate that the backend applies
-# (R/iwmde-control.R), as the backend declares them to the registry.
+# (R/iwmde-control.R), as declared on the provider.
 .hypothesis_density_policy <- function(density_method) {
 
   estimator <- .density_method_iwmde_estimator(density_method)
@@ -117,75 +119,6 @@
     quadrature_change_warning  = .iwmde_quadrature_warning_tolerance(),
     quadrature_change_rejection = .iwmde_quadrature_fail_tolerance()
   )
-}
-
-
-# The identity of this namespace instance of RoBMA, declared with the backends
-# it registers (as the "instance" of their policy) so that the registry shows
-# which instance provides them. It is made once per namespace instance and uses
-# no random numbers.
-.hypothesis_density_backends_instance <- function() {
-
-  instance <- RoBMA.private[["hypothesis_backends_instance"]]
-  if (is.null(instance)) {
-    instance <- paste(
-      format(Sys.time(), "%Y%m%d%H%M%OS6"), Sys.getpid(),
-      proc.time()[["elapsed"]], sep = "-"
-    )
-    RoBMA.private[["hypothesis_backends_instance"]] <- instance
-  }
-
-  instance
-}
-
-
-# Registers the backends of RoBMA (replacing the ones of a previous load) and
-# drops the plans of the engine, which were built with the previous code.
-.hypothesis_density_backends_register <- function() {
-
-  for (name in .hypothesis_density_backend_names()) {
-    BayesTools::register_hypothesis_density_backend(
-      .hypothesis_density_backend(name),
-      overwrite = TRUE
-    )
-  }
-  BayesTools::hypothesis_cache_clear()
-
-  invisible(NULL)
-}
-
-
-# Registers the backends again when the registry of BayesTools lacks them or
-# holds the ones of another instance of the RoBMA namespace: reloading
-# BayesTools alone empties its registry, while RoBMA registers them when it
-# loads. The providers call it, so that every call of the engine finds them.
-# Nothing happens (and no plan is dropped) while the registry holds the
-# backends of this instance. Returns whether they were registered.
-.hypothesis_density_backends_ensure <- function() {
-
-  registered <- BayesTools::hypothesis_density_backends()
-  instance   <- .hypothesis_density_backends_instance()
-  current    <- vapply(.hypothesis_density_backend_names(), function(name) {
-    row <- match(name, registered[["name"]])
-    !is.na(row) && identical(registered[["package"]][[row]], "RoBMA") &&
-      identical(registered[["policy"]][[row]][["instance"]], instance)
-  }, logical(1))
-  if (all(current)) {
-    return(invisible(FALSE))
-  }
-  .hypothesis_density_backends_register()
-
-  invisible(TRUE)
-}
-
-
-.hypothesis_density_backends_unregister <- function() {
-
-  for (name in .hypothesis_density_backend_names()) {
-    BayesTools::unregister_hypothesis_density_backend(name)
-  }
-
-  invisible(NULL)
 }
 
 

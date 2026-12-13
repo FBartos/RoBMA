@@ -1,6 +1,6 @@
 context("Sampler declarations passed to BayesTools")
 
-# .fit() passes 'sampler_gates' and 'sampler_blocks' to BayesTools::JAGS_fit():
+# .fit() passes 'sampler_gates' and 'sampler_blocks' to BayesTools::bt_fit():
 # gates for bias mixtures, and for selection models with estimated
 # heterogeneity a function of the combined prior list that returns the block.
 # These tests build objects without fitting and call the block function on the
@@ -28,18 +28,9 @@ context("Sampler declarations passed to BayesTools")
 
   data         <- object[["data"]]
   priors       <- object[["priors"]]
-  formula_args <- .create_jags_formula_args(data = data, priors = priors)
+  compiled <- .compile_test_predictors(data, priors)
   formula_priors <- list()
-  for (parameter in names(formula_args[["formula_list"]])) {
-    output <- BayesTools::JAGS_formula(
-      formula                = formula_args[["formula_list"]][[parameter]],
-      parameter              = parameter,
-      data                   = formula_args[["formula_data_list"]][[parameter]],
-      prior_list             = formula_args[["formula_prior_list"]][[parameter]],
-      formula_scale          = formula_args[["formula_scale_list"]][[parameter]],
-      prior_random           = formula_args[["formula_random_prior_list"]][[parameter]],
-      random_effects_compile = formula_args[["formula_random_effects_compile_list"]][[parameter]]
-    )
+  for (output in compiled) {
     formula_priors <- c(formula_priors, output[["prior_list"]])
   }
 
@@ -560,7 +551,14 @@ test_that("the options switch the declarations off", {
 })
 
 
-test_that(".fit() passes the declarations to JAGS_fit() for fresh fits only", {
+# A valid current source for tests of sampler records without running JAGS.
+.sampler_record_fixture <- function(end_state = list(NULL)) {
+  chains <- coda::mcmc.list(lapply(end_state, function(state) coda::mcmc(cbind(mu = c(.1, .2)))))
+  attr(chains, "prior_list") <- list(mu = BayesTools::prior("normal", list(0, 1)))
+  as_bayestools_fit(chains, end_state = end_state)
+}
+
+test_that(".fit() passes the declarations to bt_fit() for fresh fits only", {
 
   old_options <- RoBMA.options()
   on.exit(do.call(RoBMA.options, old_options), add = TRUE)
@@ -568,9 +566,9 @@ test_that(".fit() passes the declarations to JAGS_fit() for fresh fits only", {
   object <- bselmodel(yi = yi, vi = vi, data = setup[["data"]], measure = "SMD", only_priors = TRUE)
   forwarded <- NULL
   testthat::local_mocked_bindings(
-    JAGS_fit = function(...) {
+    bt_fit = function(...) {
       forwarded <<- list(...)
-      simpleError("Declaration forwarding probe")
+      stop(errorCondition("Declaration forwarding probe", class = "BayesTools_fit_error"))
     },
     JAGS_extend = function(...) {
       forwarded <<- list(...)
@@ -626,10 +624,10 @@ test_that("the sampler report gives the ownership common to all workers", {
 
   active <- data.frame(Node = c("tau", "gate"), Sampler = rep("RoBMA::GaussianJoint", 2L))
   other  <- data.frame(Node = c("tau", "gate"), Sampler = c("base::RealSlicer", "base::Finite"))
-  fit <- structure(list(
-    samplers = active,
-    samplers_by_worker = list(list(chains = 1L, samplers = active), list(chains = 2L, samplers = other))
-  ), sampler_declarations = list(joint = list()))
+  fit <- .sampler_record_fixture(list(NULL, NULL))
+  fit$samplers <- active
+  fit$samplers_by_worker <- list(list(chains = 1L, samplers = active), list(chains = 2L, samplers = other))
+  attr(fit, "sampler_declarations") <- list(joint = list())
   requested <- list(joint = "gaussian", specialized = TRUE, nested_weights = FALSE,
                     probabilities = "gate")
   recorded <- attr(.sampler_request_record(fit, requested), "sampler_declarations")[["robma"]]
@@ -668,7 +666,7 @@ test_that("the screened evidence keeps each record with its indicator, run and s
 
   # two indicators that end at the same value cannot be told apart: neither is
   # named, and their records stay separate
-  fit <- list(end_state = list(list(a = 1, b = 1)))
+  fit <- .sampler_record_fixture(list(list(a = 1, b = 1)))
   attr(fit, "runtime_report_values") <- list(first)
   out <- screened(fit)
   expect_identical(nrow(out), 2L)
@@ -683,7 +681,7 @@ test_that("the screened evidence keeps each record with its indicator, run and s
   second <- first
   second[[1L]]$screened[, "serial"] <- 3:4
   second[[1L]]$screened[, "last"] <- c(1, 2)
-  fit$end_state[[1L]]$b <- 2
+  fit <- .sampler_record_fixture(list(list(a = 1, b = 2)))
   attr(fit, "runtime_report_values") <- list(first, second)
   out <- screened(fit)
   expect_identical(out$node, c("a", "b", NA, NA))
@@ -703,7 +701,7 @@ test_that("the screened evidence keeps each record with its indicator, run and s
   # one node matched by two serials names neither
   third <- second
   third[[1L]]$screened[, "last"] <- c(2, 2)
-  fit$end_state[[1L]]$a <- 3
+  fit <- .sampler_record_fixture(list(list(a = 3, b = 2)))
   attr(fit, "runtime_report_values") <- list(third)
   out <- screened(fit)
   expect_true(all(is.na(out$node)))
@@ -724,10 +722,10 @@ test_that(".fit() declares an ensemble's allocation block and records fallbacks 
   report <- list(samplers = 4,
                  fallback_low_acceptance = 1, sampling_proposed = 500, sampling_accepted = 500,
                  min_sampler_rate = NA_real_)
-  fake_fit <- function() structure(list(), runtime_report_values = list(list(report)))
+  fake_fit <- function() structure(.sampler_record_fixture(), runtime_report_values = list(list(report)))
   declared <- NULL
   testthat::local_mocked_bindings(
-    JAGS_fit = function(...) {
+    bt_fit = function(...) {
       # JAGS_fit() calls the block function once on the combined prior list
       declared <<- list(...)[["sampler_blocks"]](prior_list)
       fake_fit()
@@ -763,7 +761,7 @@ test_that("an error of a BayesTools sampler names the option that turns it off",
   object <- bselmodel(yi = yi, vi = vi, data = setup[["data"]], measure = "SMD", only_priors = TRUE)
   fit_error <- function(message) {
     testthat::local_mocked_bindings(
-      JAGS_fit = function(...) simpleError(message),
+      bt_fit = function(...) stop(errorCondition(message, class = "BayesTools_fit_error")),
       .package = "BayesTools")
     .fit(object)[["errors"]]
   }

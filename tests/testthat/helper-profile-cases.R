@@ -159,6 +159,10 @@ validate_native_test_symbols <- function(
 standard_required_tests <- function() {
 
   rbind(
+    .required_tests("test-00-shared-generics.R", c(
+      "RoBMA methods dispatch through the BayesTools generics",
+      "shared model generics preserve the RoBMA default refusals"
+    )),
     .hypothesis_plan_required_tests(),
     .required_tests("test-00-location-block-native.R", c(
       "Gaussian children: closed-form gate probabilities, exact stages, no selection evaluation",
@@ -823,6 +827,34 @@ certification_cases <- function() {
           "test-03-loo.R",
           "brma.mv known-V fits expose conditional estimate-unit LOO and WAIC"
         )
+      )
+    ),
+    "analysis-record" = list(
+      description = "Fresh analyses, joint contrasts, reload, extension and detached plots.",
+      fit_sources = character(),
+      test_filter = anchored(
+        "certification-analysis-record|00-(prepared-plots|prepared-diagnostics|density-plot-data)"
+      ),
+      required_tests = rbind(
+        .required_tests("test-certification-analysis-record.R", c(
+          "the joint factor contrast is resolved before inclusion and survives reload"
+        )),
+        .required_tests("test-00-prepared-plots.R", c(
+          "a detached model plot keeps hidden indicators and rejects stale or executable data",
+          "bias mechanism and mixture displays are separate views of the same models",
+          "Q-Q styles follow observations and redraws reuse computed values",
+          "forest replay stores intervals and a closed tick transform",
+          "zplot stores signed thresholds, histogram and both curves without the fit",
+          "publication bias replays keep interval curves and observed studies"
+        )),
+        .required_tests("test-00-prepared-diagnostics.R", c(
+          "detached diagnostic panels keep coordinates, chain geometry and lag availability",
+          "detached diagnostic gates use within-chain batches and distinct allocation owners"
+        )),
+        .required_tests("test-00-density-plot-data.R", c(
+          "prepared factor curves use declared gates and separate prior and posterior masses",
+          "a standardized predictor shifts the original intercept and leaves an additive factor intact"
+        ))
       )
     ),
     "tooling" = list(

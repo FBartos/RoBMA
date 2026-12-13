@@ -66,6 +66,7 @@
 #'
 #' @exportS3Method
 hatvalues.brma <- function(model, max_samples = Inf, ...) {
+  .require_analysis(model)
 
   max_samples <- .normalize_max_samples(max_samples, "max_samples")
 

@@ -483,8 +483,8 @@ test_that("as_draws methods preserve product-space BMA and RoBMA indicators", {
   for (name in product_names) {
 
     fit_product <- load_fit(name, validate = FALSE)
-    n_chains    <- length(fit_product[["fit"]][["mcmc"]])
-    n_iter      <- fit_product[["fit"]][["sample"]]
+    n_chains    <- length(BayesTools::bt_execution(fit_product[["fit"]])[["mcmc"]])
+    n_iter      <- BayesTools::bt_execution(fit_product[["fit"]])[["sample"]]
     n_draws     <- n_chains * n_iter
 
     draws <- RoBMA::as_draws(fit_product)
@@ -538,7 +538,7 @@ test_that("a scale formula that supplies every random-block SD still has draws",
   # coordinates already carry.
   skip_if_missing_fits("plot_prior_random_scale")
   fit_scale <- load_fit("plot_prior_random_scale")
-  raw <- as.matrix(fit_scale[["fit"]][["mcmc"]][[1L]])
+  raw <- as.matrix(BayesTools::bt_execution(fit_scale[["fit"]])[["mcmc"]][[1L]])
   coordinates <- c("mu_intercept", "log_tau_intercept", "log_tau_x")
   map <- BayesTools::parameter_coordinates(fit_scale[["fit"]])
   latents <- map$coordinate_name[map$role == "random_latent" & map$monitor_status == "sampled"]
@@ -552,7 +552,7 @@ test_that("a scale formula that supplies every random-block SD still has draws",
     expected <- if (auxiliary) map$coordinate_name[map$coordinate_name %in% c(coordinates, latents)] else coordinates
     expect_s3_class(draws, "draws_matrix")
     expect_identical(posterior::variables(draws), expected, info = info)
-    expect_equal(posterior::nchains(draws), length(fit_scale[["fit"]][["mcmc"]]), info = info)
+    expect_equal(posterior::nchains(draws), length(BayesTools::bt_execution(fit_scale[["fit"]])[["mcmc"]]), info = info)
     expect_equal(posterior::niterations(draws), nrow(raw), info = info)
     expect_equal(as.vector(unclass(draws)), as.vector(raw[, expected]), tolerance = 0, info = info)
     expect_s3_class(RoBMA::as_draws_df(fit_scale, include_auxiliary = auxiliary), "draws_df")

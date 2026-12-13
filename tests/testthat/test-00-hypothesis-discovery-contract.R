@@ -10,12 +10,13 @@ test_that("hypothesis plans refuse methods by the runtime qCMDE/IWMDE capability
   provider <- list(
     object            = glmm,
     capability_object = glmm,
+    density_backends  = .hypothesis_density_backends(),
     density_methods   = c("KDE", "normal", "qCMDE", "IWMDE")
   )
   status <- function(plan, method) engine_plan_status(plan, glmm, method, provider)
   check <- function(plan, method) {
     BayesTools:::.hypothesis_model_plan_check(
-      plan, provider, BayesTools:::.hypothesis_model_backend(method)
+      plan, provider, BayesTools:::.hypothesis_model_backend(method, provider)
     )
   }
   plan <- BayesTools:::.hypothesis_model_plan_finish(plan)
@@ -207,25 +208,21 @@ test_that("the RoBMA providers name 'component' as the argument of their compone
 })
 
 
-test_that("qCMDE/IWMDE are refused for objects that are no RoBMA models", {
+test_that("only RoBMA providers offer qCMDE/IWMDE", {
 
-  # With RoBMA loaded, a BayesTools fit is described by the default provider of
-  # BayesTools, which offers the registered ordinate backends of RoBMA.
   model <- single_sd_random_object(BayesTools::prior("gamma", list(2, 2)))
   fit   <- model[["fit"]]
   expect_s3_class(fit, "BayesTools_fit")
   expect_false(inherits(fit, "brma"))
-  expect_true(all(
-    c("KDE", "qCMDE", "IWMDE") %in%
-      BayesTools:::.hypothesis_model_quantities_methods(engine_provider(fit))
-  ))
+  expect_identical(BayesTools:::.hypothesis_model_quantities_methods(engine_provider(fit)), "KDE")
+  provider <- engine_provider(model)
 
   # Both backends refuse the object as a method, naming the supported objects.
   plan <- BayesTools:::.hypothesis_model_plan_finish(
     list(point = TRUE, refusal = NULL, targets = list(), method_refusals = list())
   )
   for (method in c("qCMDE", "IWMDE")) {
-    backend <- BayesTools:::.hypothesis_model_backend(method)
+    backend <- BayesTools:::.hypothesis_model_backend(method, provider)
     for (object in list(fit, list(), NULL)) {
       refusal <- backend[["available"]](object, plan, NULL)
       expect_identical(refusal[["type"]], "method", info = method)
@@ -243,20 +240,10 @@ test_that("qCMDE/IWMDE are refused for objects that are no RoBMA models", {
     }
     expect_match(backend[["available"]](fit, plan, NULL)[["reason"]],
                  "class 'BayesTools_fit'", fixed = TRUE, info = method)
-    # The engine stops with that refusal before any statement is evaluated.
-    expect_identical(
-      engine_plan_status(plan, fit, method)[["reason"]],
-      backend[["available"]](fit, plan, NULL)[["reason"]],
-      info = method
-    )
+    # The default provider does not have a RoBMA method to dispatch to.
     expect_error(
       BayesTools::hypothesis_BF(fit, "mu_intercept = 0", density_method = method, seed = 1),
-      "evaluate ordinates of RoBMA models", fixed = TRUE,
-      class = "BayesTools_hypothesis_method", info = method
-    )
-    expect_error(
-      BayesTools::hypothesis_BF(fit, "mu_intercept = 0", density_method = method, seed = 1),
-      class = "RoBMA_density_method_unavailable", info = method
+      "must be one of", info = method
     )
   }
 
@@ -266,7 +253,7 @@ test_that("qCMDE/IWMDE are refused for objects that are no RoBMA models", {
   expect_true(all(quantities[["point_test"]]))
   expect_false(any(grepl("qCMDE|IWMDE", quantities[["point_test_methods"]])))
   expect_true(all(grepl("^KDE", quantities[["point_test_methods"]])))
-  expect_match(unique(quantities[["reason"]]), "evaluate ordinates of RoBMA models", fixed = TRUE)
+  expect_false(any(grepl("RoBMA", quantities[["reason"]]), na.rm = TRUE))
   expect_s3_class(
     BayesTools::hypothesis_BF(fit, "mu_intercept = 0", density_method = "KDE", seed = 1),
     "BayesTools_hypothesis_BF"
@@ -278,7 +265,7 @@ test_that("qCMDE/IWMDE are refused for objects that are no RoBMA models", {
   attr(known_v_model[["data"]], "known_V") <- TRUE
   glmm <- structure(list(), class = c("brma.glmm", "brma"))
   for (method in c("qCMDE", "IWMDE")) {
-    backend <- BayesTools:::.hypothesis_model_backend(method)
+    backend <- BayesTools:::.hypothesis_model_backend(method, provider)
     expect_null(backend[["available"]](known_v_model, plan, NULL), info = method)
     expect_identical(
       backend[["available"]](model, plan, NULL)[["class"]],
@@ -286,9 +273,9 @@ test_that("qCMDE/IWMDE are refused for objects that are no RoBMA models", {
       info = method
     )
   }
-  expect_null(BayesTools:::.hypothesis_model_backend("qCMDE")[["available"]](glmm, plan, NULL))
+  expect_null(.hypothesis_density_backend("qCMDE")[["available"]](glmm, plan, NULL))
   expect_identical(
-    BayesTools:::.hypothesis_model_backend("IWMDE")[["available"]](glmm, plan, NULL)[["class"]],
+    .hypothesis_density_backend("IWMDE")[["available"]](glmm, plan, NULL)[["class"]],
     c("RoBMA_density_method_glmm", "RoBMA_density_method_unavailable")
   )
   expect_match(
@@ -382,12 +369,9 @@ test_that("random discovery uses the authoritative likelihood-aware target", {
   object <- single_sd_random_object(BayesTools::prior("gamma", list(2, 2)))
   attr(object[["data"]], "known_V") <- TRUE
   parameter <- "(mu) tau(intercept)"
-  # The plans are built with the mocked density target, so none is kept.
   plan_of <- function() {
-    BayesTools::hypothesis_cache_clear()
     engine_plans(object, paste0("`", parameter, "` = 0.3"))[[1L]]
   }
-  withr::defer(BayesTools::hypothesis_cache_clear())
 
   # A quantity without a scalar random-component coordinate: the refusal
   # of the density target (as plot() raises it) follows the hypothesis

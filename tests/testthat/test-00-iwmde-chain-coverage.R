@@ -30,7 +30,7 @@ context("qCMDE/IWMDE refuse a fitted chain without eligible rows with a typed co
 test_that("a chain that never visits the conditioned target has a typed refusal with a remedy", {
 
   object <- .chain_coverage_replay()
-  expect_identical(length(object[["fit"]][["mcmc"]]), 2L)
+  expect_identical(length(BayesTools::bt_execution(object[["fit"]])[["mcmc"]]), 2L)
 
   for (method in c("qCMDE", "IWMDE")) {
     failure <- tryCatch(

@@ -54,7 +54,7 @@
     mu_x_indicator = rep(c(null, alternative), each = 60), tau = 0,
     tau_indicator = rep(tau_component, 120L))
   monitors <- unique(c(BayesTools::JAGS_to_monitor(c(setup$compiled$mu$prior_list, fit_priors)),
-    .create_jags_formula_args(setup$object$data, setup$object$priors)$add_parameters))
+    unlist(lapply(setup$compiled, `[[`, "add_parameters"), use.names = FALSE)))
   stopifnot(length(setdiff(monitors, colnames(samples))) == 0L)
   review_attach_replay(setup, samples)
 }
@@ -155,7 +155,7 @@ test_that("unconstrained intervals distinguish factor coefficients and marginal 
 
   object <- review_factor_replay(c("A", "B"), "treatment", distribution = "normal")
   means <- marginal_means(object, bf = FALSE, density_method = "KDE", n_samples = 1000)
-  draws <- as.matrix(object$fit$mcmc)
+  draws <- as.matrix(BayesTools::bt_execution(object$fit)$mcmc)
   region <- "-.20  <=  g[B] <   .4"
   label <- "-.20 <= g[B] < .4"
   statements <- c(paste(region, "vs unconstrained"), paste("unconstrained vs", region))
@@ -191,7 +191,7 @@ test_that("unconstrained comparisons keep the conditioning, variance, and scale 
   # The model-averaged prior adds the spike at zero (prior probability 1/2) to
   # the slab mass that the conditional comparison uses.
   object <- .review_h_shared("empty", .review_h_empty_condition)
-  slope  <- as.matrix(object$fit$mcmc)[, "mu_x"]
+  slope  <- as.matrix(BayesTools::bt_execution(object$fit)$mcmc)[, "mu_x"]
   region <- "-.025 <= x < .075 vs unconstrained"
   result <- lapply(c(averaged = FALSE, conditional = TRUE), function(conditional) {
     as.data.frame(hypothesis(object, region, conditional = conditional, density_method = "KDE",
@@ -223,7 +223,7 @@ test_that("unconstrained comparisons keep the conditioning, variance, and scale 
 
   # Scale statements reconstruct their BFs from the reported evidence.
   object <- .review_h_shared("random scale cs", function() .review_h_random("scale"))
-  log_tau <- as.matrix(object$fit$mcmc)[, "log_tau_intercept"]
+  log_tau <- as.matrix(BayesTools::bt_execution(object$fit)$mcmc)[, "log_tau_intercept"]
   scale <- as.data.frame(hypothesis(object,
     c("log_tau_intercept = .2 vs unconstrained", "unconstrained vs -.2 <= log_tau_intercept < .25"),
     component = "scale", density_method = "KDE", include_densities = TRUE,
@@ -278,10 +278,11 @@ test_that("E2-1 declared empty marginal cells retain their actual event", {
 test_that("E2-1 complete declared monitors admit public empty-cell estimation", {
 
   object <- .review_h_empty_condition()
-  samples <- as.matrix(object$fit$mcmc)
+  samples <- as.matrix(BayesTools::bt_execution(object$fit)$mcmc)
   priors <- attr(object$fit, "prior_list")
   monitors <- unique(c(BayesTools::JAGS_to_monitor(priors),
-    .create_jags_formula_args(object$data, object$priors)$add_parameters))
+    unlist(lapply(.compile_test_predictors(object$data, object$priors), `[[`, "add_parameters"),
+           use.names = FALSE)))
   expect_length(setdiff(monitors, colnames(samples)), 0L)
   expect_identical(unique(samples[, "tau_indicator"]), as.numeric(seq_along(priors$tau)))
   means <- marginal_means(object, bf = FALSE, density_method = "qCMDE", n_samples = 128)
@@ -414,7 +415,7 @@ test_that("E2-4 method switches resolve fresh controls and same methods inherit"
   # the same method are inherited), normalized by the density backend.
   request_control <- function(means, method, density_control) {
     BayesTools:::.hypothesis_model_marginal_means_control(
-      engine_provider(means), BayesTools:::.hypothesis_model_backend(method),
+      engine_provider(means), BayesTools:::.hypothesis_model_backend(method, engine_provider(means)),
       method, density_control
     )$normalized
   }
@@ -744,7 +745,7 @@ test_that("E1-c1 a variance refusal preserves SD evaluation evidence", {
     evaluation = list(parameter = "tau", samples = list(tau = c(.2, .3))))
   result <- tryCatch(BayesTools:::.hypothesis_model_plan_random_sd_points(plan,
     BayesTools::hypothesis_parse("tau2 = .09"), values = .09,
-    backend = BayesTools:::.hypothesis_model_backend("qCMDE")), error = identity)
+    backend = .hypothesis_density_backend("qCMDE")), error = identity)
   expect_s3_class(result, "RoBMA_density_ordinate_error")
   expect_match(conditionMessage(result), "50% study: tau2 = 0.09", fixed = TRUE)
   expect_identical(result$density_diagnostics$requested_value, .09)
@@ -981,7 +982,7 @@ test_that("E2-c2 actual scaled-expression warnings retain their rewritten identi
   # ordinate above 1e-12. The numerical error reported by the diagnostics is a
   # coarser bound that must cover it; the sampling warnings above concern the
   # replayed rows, not this comparison.
-  intercept <- as.matrix(fixture$fit$mcmc)[, "mu_intercept"]
+  intercept <- as.matrix(BayesTools::bt_execution(fixture$fit)$mcmc)[, "mu_intercept"]
   yi        <- c(-.2, .3, 0, .4, .1, .2)
   z         <- rep(c(0, 1), 3L)
   variance  <- .5^2 + .1^2

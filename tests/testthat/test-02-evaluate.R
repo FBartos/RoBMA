@@ -746,7 +746,7 @@ test_that(".evaluate.brma.tau returns correct structure", {
     # Direct tau extraction for scale formulas is exercised through predict().
     if (is_scale) next
 
-    posterior_samples <- as.matrix(object[["fit"]][["mcmc"]])
+    posterior_samples <- as.matrix(BayesTools::bt_execution(object[["fit"]])[["mcmc"]])
     has_tau_samples <- !is.null(.extract_indexed_parameter_samples(
       posterior_samples = posterior_samples,
       parameter         = "tau",

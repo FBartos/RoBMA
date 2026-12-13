@@ -386,6 +386,7 @@ remove_selection_cache <- function(object) {
 #' the record existed) gives \code{NA} counts and \code{complete = FALSE}.
 #' @export
 selection_sampler_info <- function(clear = FALSE, fit = NULL) {
+  .require_analysis(fit)
 
   BayesTools::check_bool(clear, "clear", allow_NA = FALSE)
   if (!is.null(fit)) {

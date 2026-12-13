@@ -40,7 +40,7 @@ test_that("factor-level point hypotheses use the level's own fitted coordinate",
 
   skip_on_cran()
   fit   <- .factor_level_target_fits()[["treatment"]]
-  mcmc  <- as.matrix(fit[["fit"]][["mcmc"]])
+  mcmc  <- as.matrix(BayesTools::bt_execution(fit[["fit"]])[["mcmc"]])
   cases <- data.frame(
     hypothesis = c("g1[10] = 0", "g1[20] = 0", "g2[2] = 0", "g2[3] = 0", "g2[4] = 0"),
     term       = c("g1", "g1", "g2", "g2", "g2"),
@@ -216,7 +216,7 @@ test_that("factor-cell plots draw the selected level for every contrast", {
 
   for (contrast in names(fits)) {
     fit  <- fits[[contrast]]
-    mcmc <- as.matrix(fit[["fit"]][["mcmc"]])
+    mcmc <- as.matrix(BayesTools::bt_execution(fit[["fit"]])[["mcmc"]])
     for (i in seq_len(nrow(cases))) {
       term        <- cases[["term"]][i]
       n_levels    <- if (identical(term, "g1")) 3L else 4L
@@ -465,7 +465,7 @@ test_that("hypothesis_quantities reports point and contrast tests for the levels
     "The parameter 'mu_g' is not a conditional parameter.", fixed = TRUE)
   entry <- .brma_parameter_select_entry(ordered, "g[mid]", allow_factor_cells = TRUE)
   expect_error(BayesTools::parameter_draws(ordered[["fit"]], entry[["selection"]],
-    model_samples = as.matrix(ordered[["fit"]][["mcmc"]])[, "mu_g[1]", drop = FALSE]),
+    model_samples = as.matrix(BayesTools::bt_execution(ordered[["fit"]])[["mcmc"]])[, "mu_g[1]", drop = FALSE]),
     class = "BayesTools_ordered_coordinates_unavailable")
 
   # With numeric labels, the first increment's coordinate 'mu_g[1]' reads as
@@ -661,14 +661,11 @@ test_that("linear-target refusals of BayesTools keep their classes", {
   fields <- function(condition) {
     unclass(condition)[setdiff(names(condition), c("message", "call"))]
   }
-  # The plans are built with the mocked function, so none of them is kept.
-  withr::defer(BayesTools::hypothesis_cache_clear())
   for (name in names(refusals)) {
     testthat::local_mocked_bindings(
       hypothesis_linear_target = function(...) stop(refusals[[name]]),
       .package = "BayesTools"
     )
-    BayesTools::hypothesis_cache_clear()
     if (name == "classed") {
       for (read in list(
           function() engine_plans(fit, "g1[10] = g1[20]"),
@@ -719,7 +716,6 @@ test_that("linear-target refusals of BayesTools keep their classes", {
     hypothesis_linear_target = function(...) stop(refit),
     .package = "BayesTools"
   )
-  BayesTools::hypothesis_cache_clear()
   for (error in list(
     tryCatch(engine_plans(fit, "g1[10] = g1[20]"), error = identity),
     tryCatch(hypothesis(fit, "g1[10] = g1[20]", density_method = "KDE"),

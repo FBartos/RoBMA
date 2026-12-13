@@ -12,12 +12,9 @@ test_that("moderator and scale groups survive both passes of formula binding", {
   expect_s3_class(fit$priors$mods$z, "prior.regularized_term")
   expect_false(BayesTools::is.prior.regularized_term(fit$priors$mods$w))
   expect_identical(fit$priors$mods$w$parameters$sd, 1)
-  args <- .create_jags_formula_args(fit$data, fit$priors)
+  predictors <- .model_predictors(fit$data, fit$priors)
   for (component in c("mu", "log_tau")) {
-    rebound <- BayesTools::JAGS_formula(
-      args$formula_list[[component]], component, args$formula_data_list[[component]],
-      prior_list = args$formula_prior_list[[component]],
-      formula_scale = args$formula_scale_list[[component]])
+    rebound <- .compile_test_predictor(predictors, component)
     for (term in c("x", "z")) {
       expect_s3_class(rebound$prior_list[[paste(component, term, sep = "_")]],
                       "prior.regularized_term")
@@ -39,10 +36,8 @@ test_that("regularized moderator alternatives retain explicit null weights and o
   expect_s3_class(mixture[[2]], "prior.regularized_term")
   expect_length(fit$priors$mods$z, 1)
   expect_s3_class(fit$priors$mods$z[[1]], "prior.regularized_term")
-  args <- .create_jags_formula_args(fit$data, fit$priors)
-  expect_silent(BayesTools::JAGS_formula(
-    args$formula_list$mu, "mu", args$formula_data_list$mu,
-    prior_list = args$formula_prior_list$mu, formula_scale = args$formula_scale_list$mu))
+  predictors <- .model_predictors(fit$data, fit$priors)
+  expect_silent(.compile_test_predictor(predictors, "mu"))
 })
 
 test_that("fixed lasso rescales its Laplace coefficient scale", {
@@ -177,10 +172,8 @@ test_that("a shrinkage group in the null list supplies its factor and slope null
   fit <- build(prior_regularized("horseshoe", wide), prior_regularized("horseshoe", narrow))
   expect_identical(null_group(fit, "x"), "shrinkage_null")
   expect_identical(fit$priors$mods$x[[2L]]$regularization$group, "shrinkage")
-  args <- .create_jags_formula_args(fit$data, fit$priors)
-  rebound <- BayesTools::JAGS_formula(
-    args$formula_list$mu, "mu", args$formula_data_list$mu,
-    prior_list = args$formula_prior_list$mu, formula_scale = args$formula_scale_list$mu)
+  predictors <- .model_predictors(fit$data, fit$priors)
+  rebound <- .compile_test_predictor(predictors, "mu")
   locals <- unlist(lapply(rebound$prior_list$mu_x, function(p) p$regularization$local_names))
   expect_identical(locals, c("mu_x_component_1_local_1", "mu_x_component_2_local_1"))
   expect_true(all(c("mu_shrinkage_global", "mu_shrinkage_null_global") %in%
@@ -188,10 +181,8 @@ test_that("a shrinkage group in the null list supplies its factor and slope null
 
   # generated names avoid the names given on the other side
   groups_of <- function(fit) {
-    args <- .create_jags_formula_args(fit$data, fit$priors)
-    rebound <- BayesTools::JAGS_formula(
-      args$formula_list$mu, "mu", args$formula_data_list$mu,
-      prior_list = args$formula_prior_list$mu, formula_scale = args$formula_scale_list$mu)
+    predictors <- .model_predictors(fit$data, fit$priors)
+    rebound <- .compile_test_predictor(predictors, "mu")
     vapply(rebound$prior_list$mu_x, function(p) p$regularization$group, character(1))
   }
   expect_identical(groups_of(build(list(shrinkage_null = prior_regularized("ridge", wide)),

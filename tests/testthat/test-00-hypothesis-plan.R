@@ -756,7 +756,7 @@ test_that("display labels of parameters are evaluable with and without 'componen
 
   skip_on_cran()
   fit      <- .plan_fits()[["location_scale"]]
-  draws    <- do.call(rbind, lapply(fit[["fit"]][["mcmc"]], as.matrix))
+  draws    <- do.call(rbind, lapply(BayesTools::bt_execution(fit[["fit"]])[["mcmc"]], as.matrix))
   metadata <- .brma_parameter_catalog_metadata(fit)
   # The posterior draws of a catalog quantity from its declared extraction
   # key: a fitted coordinate, or a factor level's linear weights on the
@@ -1085,7 +1085,7 @@ test_that("mean-difference level point hypotheses follow the exact Savage-Dickey
 
   skip_on_cran()
   fit  <- .plan_fits()[["meandif"]]
-  mcmc <- as.matrix(fit[["fit"]][["mcmc"]])
+  mcmc <- as.matrix(BayesTools::bt_execution(fit[["fit"]])[["mcmc"]])
   # The level 'g1[10]' is a linear combination of the two mean-difference
   # coordinates with the contrast row of level 10.
   weights <- BayesTools::contr.meandif(3)[2L, ]
@@ -1170,7 +1170,7 @@ test_that("levels of mean-difference multivariate t factors have exact point tes
 
   # The KDE Bayes factor: that ordinate over the exact Gaussian kernel sum of
   # the level draws at 0 (bandwidth bw.nrd0).
-  mcmc      <- as.matrix(fit[["fit"]][["mcmc"]])
+  mcmc      <- as.matrix(BayesTools::bt_execution(fit[["fit"]])[["mcmc"]])
   draws     <- as.numeric(mcmc[, c("mu_g1[1]", "mu_g1[2]")] %*% weights)
   kernel    <- stats::dnorm(0, mean = draws, sd = stats::bw.nrd0(draws))
   kde <- suppressWarnings(hypothesis(fit, "g1[10] = 0", density_method = "KDE",
@@ -1464,7 +1464,7 @@ test_that("levels of model-averaged mean-difference factors have exact point tes
     expect_identical(attr(prior, "components"), c("null", "alternative"), info = name)
     expect_equal(attr(prior, "prior_weights"), c(1, 1), info = name)
     sd   <- prior[[2L]][["parameters"]][["sd"]]
-    mcmc <- as.matrix(fit[["fit"]][["mcmc"]])
+    mcmc <- as.matrix(BayesTools::bt_execution(fit[["fit"]])[["mcmc"]])
     quantities <- hypothesis_quantities(fit)
     rows <- quantities[quantities[["term"]] %in% "g1", , drop = FALSE]
     expect_true(all(rows[["point_test"]]), info = name)

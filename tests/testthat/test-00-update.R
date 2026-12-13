@@ -574,14 +574,14 @@ test_that("extensions retain the probability plan captured at the initial fit", 
   fit <- .adaptation_fit(constructor = RoBMA, model_type = "PP")
   plan <- attr(fit[["fit"]], "sampler_declarations", exact = TRUE)[["probabilities"]]
   expect_identical(plan[["node"]], "mu_indicator")
-  before <- fit[["fit"]][["sampler_probabilities"]][["mu_indicator"]]
+  before <- BayesTools::bt_execution(fit[["fit"]])[["sampler_probabilities"]][["mu_indicator"]]
   expect_s3_class(before, "mcmc.list")
 
   RoBMA.options(sampler.probabilities = character())
   extended <- update(fit, sample_extend = 20)
   expect_identical(lapply(calls(), `[[`, "probability_plan"), rep(list(plan), 2L))
 
-  after <- extended[["fit"]][["sampler_probabilities"]][["mu_indicator"]]
+  after <- BayesTools::bt_execution(extended[["fit"]])[["sampler_probabilities"]][["mu_indicator"]]
   expect_s3_class(after, "mcmc.list")
   expect_identical(vapply(after, nrow, integer(1)), c(120L, 120L))
   expect_identical(
@@ -630,7 +630,7 @@ test_that("the readiness check of burn-in receives the autofit control and the f
   expect_identical(checks, 2L)
   expect_identical(record[c("block", "burnin_extend", "extension", "status")],
     list(block = 100L, burnin_extend = 100, extension = 100, status = "ready"))
-  expect_equal(fit[["fit"]][["burnin"]], 200)
+  expect_equal(BayesTools::bt_execution(fit[["fit"]])[["burnin"]], 200)
   expect_equal(fit[["fit_control"]][["burnin"]], 100)
   expect_identical(vapply(coda::as.mcmc.list(fit[["fit"]]), stats::start, numeric(1)), c(501, 501))
 
@@ -642,7 +642,7 @@ test_that("the readiness check of burn-in receives the autofit control and the f
   # the default threshold of set_autofit_control(), "auto", reaches the check
   # and resolves to 2.15 for the two chains
   expect_identical(record[["burnin_max_Rhat"]], 2.15)
-  expect_equal(fit[["fit"]][["burnin"]], 100)
+  expect_equal(BayesTools::bt_execution(fit[["fit"]])[["burnin"]], 100)
   expect_true(any(grepl("Chains did not agree at the end of burn-in: R-hat 3.00 for 'mu' (limit 2.15).",
     fit[["fit"]][["warnings"]], fixed = TRUE)))
   # a stored number fixes it
@@ -692,7 +692,7 @@ test_that("a thinned fit passes its settings in draws to the backend and records
   expect_identical(checks, 2L)
   expect_identical(record[c("block", "burnin_extend", "extension", "status")],
     list(block = 100L, burnin_extend = 100, extension = 100, status = "ready"))
-  expect_equal(fit[["fit"]][["burnin"]], 200)
+  expect_equal(BayesTools::bt_execution(fit[["fit"]])[["burnin"]], 200)
   expect_equal(fit[["fit_control"]][c("adapt", "burnin", "sample", "thin")],
                list(adapt = 300, burnin = 100, sample = 100, thin = 2))
   expect_identical(lapply(coda::as.mcmc.list(fit[["fit"]]), coda::mcpar), rep(list(c(1001, 1199, 2)), 2))
@@ -749,10 +749,10 @@ test_that("a fit that stops automatically stores the message of a component that
     fit     <- fit_with(allow)
     updated <- update(fit, sample_extend = 1000)
     expect_identical(nrow(attr(fit[["fit"]], "adaptation")$extensions), 0L, info = allow)
-    expect_identical(vapply(fit[["fit"]][["mcmc"]], nrow, integer(1)), c(1000L, 1000L), info = allow)
-    expect_identical(vapply(updated[["fit"]][["mcmc"]], nrow, integer(1)), c(2000L, 2000L), info = allow)
+    expect_identical(vapply(BayesTools::bt_execution(fit[["fit"]])[["mcmc"]], nrow, integer(1)), c(1000L, 1000L), info = allow)
+    expect_identical(vapply(BayesTools::bt_execution(updated[["fit"]])[["mcmc"]], nrow, integer(1)), c(2000L, 2000L), info = allow)
     for (object in list(fit, updated)) {
-      PET <- unlist(lapply(object[["fit"]][["mcmc"]], function(chain) as.numeric(chain[, "PET"])))
+      PET <- unlist(lapply(BayesTools::bt_execution(object[["fit"]])[["mcmc"]], function(chain) as.numeric(chain[, "PET"])))
       expect_identical(unique(PET), 0, info = allow)
       expect_identical(object[["fit"]][["warnings"]], if (!allow) stored, info = allow)
     }

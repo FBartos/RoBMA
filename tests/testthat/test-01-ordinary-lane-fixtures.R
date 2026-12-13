@@ -330,7 +330,7 @@ test_that("random correlation fits are cached", {
   # Keep whole chains so their row indices also apply to the derived draws.
   gate <- "mu__xRE_ALLOCx_heterogeneity__include_component_1_indicator"
   for (extension in 0:4) {
-    gate_draws <- fit[["fit"]][["mcmc"]][[1L]][, gate]
+    gate_draws <- BayesTools::bt_execution(fit[["fit"]])[["mcmc"]][[1L]][, gate]
     if (all(c(0, 1) %in% gate_draws)) break
     if (extension == 4L) {
       stop("Random-correlation fixture did not visit both heterogeneity gate states in 4,300 draws.")

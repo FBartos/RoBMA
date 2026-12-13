@@ -1316,13 +1316,11 @@ test_that("brma.mv marginalizes one-to-one random intercepts into likelihood var
     matrix(c(0.25, 1.00, 0.25, 1.00), nrow = 2)
   )
 
-  formula_args <- .create_jags_formula_args(
-    data   = latent[["data"]],
-    priors = latent[["priors"]]
-  )
-  expect_named(formula_args[["formula_list"]], "mu")
-  expect_named(formula_args[["formula_random_prior_list"]], "mu")
-  expect_named(formula_args[["formula_random_effects_compile_list"]], "mu")
+  predictors <- .model_predictors(latent[["data"]], latent[["priors"]])
+  expect_named(predictors, "mu")
+  expect_s3_class(predictors$mu, "bt_predictor")
+  expect_false(is.null(predictors$mu$random))
+  expect_false(is.null(predictors$mu$compile))
 
   whitened <- brma.mv(
     yi                        = yi,
@@ -1705,21 +1703,10 @@ test_that("brma.mv formula syntaxes end with complete lines after a marginalized
     c(study = "sampled", effect = "marginalized")
   )
 
-  formula_args <- .create_jags_formula_args(
-    data   = object[["data"]],
-    priors = object[["priors"]]
-  )
-  expect_identical(names(formula_args[["formula_list"]]), c("mu", "log_tau_study"))
-  syntaxes <- vapply(names(formula_args[["formula_list"]]), function(parameter) {
-    BayesTools::JAGS_formula(
-      formula                = formula_args[["formula_list"]][[parameter]],
-      parameter              = parameter,
-      data                   = formula_args[["formula_data_list"]][[parameter]],
-      prior_list             = formula_args[["formula_prior_list"]][[parameter]],
-      formula_scale          = formula_args[["formula_scale_list"]][[parameter]],
-      prior_random           = formula_args[["formula_random_prior_list"]][[parameter]],
-      random_effects_compile = formula_args[["formula_random_effects_compile_list"]][[parameter]]
-    )[["formula_syntax"]]
+  predictors <- .model_predictors(object[["data"]], object[["priors"]])
+  expect_identical(names(predictors), c("mu", "log_tau_study"))
+  syntaxes <- vapply(names(predictors), function(parameter) {
+    .compile_test_predictor(predictors, parameter)[["formula_syntax"]]
   }, character(1))
   for (parameter in names(syntaxes)) {
     expect_match(syntaxes[[parameter]], "\n$", info = parameter)
@@ -2106,14 +2093,8 @@ test_that("structured index levels and actual AR1 covariance survive row selecti
   expect_warning(na <- construct("na"), "1 observation(s) removed due to missing values.", fixed = TRUE)
   expect_silent(subset <- construct("subset"))
   compiled <- lapply(list(complete, na, subset), function(object) {
-    args <- .create_jags_formula_args(object[["data"]], object[["priors"]])
-    BayesTools::JAGS_formula(
-      formula = args$formula_list$mu, parameter = "mu",
-      data = args$formula_data_list$mu, prior_list = args$formula_prior_list$mu,
-      formula_scale = args$formula_scale_list$mu,
-      prior_random = args$formula_random_prior_list$mu,
-      random_effects_compile = args$formula_random_effects_compile_list$mu
-    )
+    predictors <- .model_predictors(object[["data"]], object[["priors"]])
+    .compile_test_predictor(predictors, "mu")
   })
   oracle <- 0.5 ^ abs(outer(c(1, 2, 4), c(1, 2, 4), `-`))
   oracle <- as.matrix(Matrix::bdiag(oracle, oracle))
@@ -2179,14 +2160,8 @@ test_that("row selection drops levels that no retained row uses from fixed and g
     )
   }
   compile_location <- function(object) {
-    args <- .create_jags_formula_args(object[["data"]], object[["priors"]])
-    BayesTools::JAGS_formula(
-      formula = args$formula_list$mu, parameter = "mu",
-      data = args$formula_data_list$mu, prior_list = args$formula_prior_list$mu,
-      formula_scale = args$formula_scale_list$mu,
-      prior_random = args$formula_random_prior_list$mu,
-      random_effects_compile = args$formula_random_effects_compile_list$mu
-    )
+    predictors <- .model_predictors(object[["data"]], object[["priors"]])
+    .compile_test_predictor(predictors, "mu")
   }
   expect_design <- function(selected, reference) {
     # The selected design is the design of the data frame that never contained
@@ -2267,14 +2242,8 @@ test_that("row selection keeps a structured index level that no retained row use
     do.call(brma.mv, args)
   }
   random_term <- function(object) {
-    args <- .create_jags_formula_args(object[["data"]], object[["priors"]])
-    BayesTools::JAGS_formula(
-      formula = args$formula_list$mu, parameter = "mu",
-      data = args$formula_data_list$mu, prior_list = args$formula_prior_list$mu,
-      formula_scale = args$formula_scale_list$mu,
-      prior_random = args$formula_random_prior_list$mu,
-      random_effects_compile = args$formula_random_effects_compile_list$mu
-    )[["formula_design"]][["random_effects"]][[1L]]
+    predictors <- .model_predictors(object[["data"]], object[["priors"]])
+    .compile_test_predictor(predictors, "mu")[["formula_design"]][["random_effects"]][[1L]]
   }
 
   # the selection empties level 4 of the structured index, which is not shared
@@ -2408,14 +2377,8 @@ test_that("a multi-variable cs() or hcs() index follows the ordinary row-selecti
     do.call(brma.mv, args)
   }
   compile <- function(object) {
-    args <- .create_jags_formula_args(object[["data"]], object[["priors"]])
-    BayesTools::JAGS_formula(
-      formula = args$formula_list$mu, parameter = "mu",
-      data = args$formula_data_list$mu, prior_list = args$formula_prior_list$mu,
-      formula_scale = args$formula_scale_list$mu,
-      prior_random = args$formula_random_prior_list$mu,
-      random_effects_compile = args$formula_random_effects_compile_list$mu
-    )[["formula_design"]]
+    predictors <- .model_predictors(object[["data"]], object[["priors"]])
+    .compile_test_predictor(predictors, "mu")[["formula_design"]]
   }
 
   for (structure in c("cs", "hcs")) {

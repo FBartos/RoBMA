@@ -52,13 +52,8 @@ test_that("new regplot bands refuse fitted known-R multipliers at every grid siz
     prior_heterogeneity = BayesTools::prior("point", list(0.2)),
     standardize_continuous_predictors = FALSE, only_priors = TRUE, silent = TRUE
   )
-  args <- .create_jags_formula_args(object[["data"]], object[["priors"]])
-  compiled <- BayesTools::JAGS_formula(
-    formula = args$formula_list$mu, parameter = "mu", data = args$formula_data_list$mu,
-    prior_list = args$formula_prior_list$mu, formula_scale = args$formula_scale_list$mu,
-    prior_random = args$formula_random_prior_list$mu,
-    random_effects_compile = args$formula_random_effects_compile_list$mu
-  )
+  predictors <- .model_predictors(object[["data"]], object[["priors"]])
+  compiled <- .compile_test_predictor(predictors, "mu")
   columns <- unique(unlist(lapply(names(compiled$prior_list), function(parameter) {
     BayesTools:::.prior_linear_prior_columns(parameter, compiled$prior_list[[parameter]])
   })))
@@ -70,6 +65,7 @@ test_that("new regplot bands refuse fitted known-R multipliers at every grid siz
   attr(fit, "formula_scale") <- list(mu = compiled$formula_scale)
   attr(fit, "prior_list") <- c(compiled$prior_list, .create_fit_priors(object$data, object$priors))
   object[["fit"]] <- as_bayestools_fit(fit)
+  object <- .bind_analysis(object, "fitted")
   expect_identical(class(object), c("only_priors.brma", "brma.mv", "brma.norm", "brma"))
   terms <- .data_marginalized_random_effects(object$data)
   variance <- .evaluate_marginalized_random_variance(object$data, samples,

@@ -73,7 +73,7 @@
   # RoBMA subtracts posterior mean location; metafor subtracts the ML
   # location. Each group has its own shift between these fitted values.
   coefficients <- c("mu_intercept", "mu_alloc[1]", "mu_alloc[2]")
-  draws <- do.call(rbind, lapply(fit_brma$fit$mcmc, function(chain) {
+  draws <- do.call(rbind, lapply(BayesTools::bt_execution(fit_brma$fit)$mcmc, function(chain) {
     as.matrix(chain)[, coefficients, drop = FALSE]
   }))
   bayes_location <- drop(design %*% colMeans(draws))

@@ -1651,30 +1651,7 @@
 .brma_as_mixed_posteriors <- function(object, parameters, conditional = NULL,
                                       ...) {
 
-  fit        <- object[["fit"]]
-  prior_list <- attr(fit, "prior_list", exact = TRUE)
-
-  if (!is.null(prior_list)) {
-    protected <- unique(c(parameters, conditional))
-    drop <- vapply(prior_list, function(prior) {
-      prior_attributes <- names(attributes(prior))
-      BayesTools::is.prior.vector(prior) &&
-        any(startsWith(prior_attributes, "random_"))
-    }, logical(1))
-    drop[names(prior_list) %in% protected] <- FALSE
-
-    if (any(drop)) {
-      attr(fit, "prior_list") <- prior_list[!drop]
-    }
-  }
-
-  BayesTools::as_mixed_posteriors(
-    model       = fit,
-    apply_modifiers = FALSE,
-    parameters  = parameters,
-    conditional = conditional,
-    ...
-  )
+  BayesTools::bt_coefficients(object[["fit"]], parameters, conditional, ...)
 }
 
 # Axis label of a plotted parameter. Formula coefficients are labelled by the

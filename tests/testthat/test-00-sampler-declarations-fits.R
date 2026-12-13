@@ -39,7 +39,7 @@ context("Sampler declarations in fitted models")
 
 .declaration_markers <- function(fit) {
 
-  lines <- strsplit(paste(as.character(fit[["fit"]][["model"]]), collapse = "\n"), "\n", fixed = TRUE)[[1L]]
+  lines <- strsplit(paste(as.character(BayesTools::bt_execution(fit[["fit"]])[["model"]]), collapse = "\n"), "\n", fixed = TRUE)[[1L]]
   return(sum(grepl("BayesTools_(gate|block)_[0-9]+ ~ dbt_(gate|block)\\(", lines)))
 }
 
@@ -129,7 +129,7 @@ test_that("declared nodes get the BayesTools samplers and the others keep theirs
   # their samplers
   updated <- suppressWarnings(update(shrinkage, sample_extend = 50L, silent = TRUE))
   expect_null(updated[["fit"]][["errors"]])
-  expect_identical(nrow(updated[["fit"]][["mcmc"]][[1L]]), 150L)
+  expect_identical(nrow(BayesTools::bt_execution(updated[["fit"]])[["mcmc"]][[1L]]), 150L)
   expect_identical(attr(updated[["fit"]], "sampler_declarations", exact = TRUE),
                    attr(shrinkage[["fit"]], "sampler_declarations", exact = TRUE))
   expect_identical(updated[["fit"]][["samplers"]], shrinkage[["fit"]][["samplers"]])
@@ -192,7 +192,7 @@ test_that("\"jags.default\" keeps only the samplers JAGS assigns", {
                    data.frame(sampler = "jags.default", samplers = 0, sampling_proposed = 0, stringsAsFactors = FALSE))
   # the same samplers and draws as "slice" with both options off
   expect_identical(samplers, slice[["fit"]][["samplers"]])
-  expect_identical(jags[["fit"]][["mcmc"]], slice[["fit"]][["mcmc"]])
+  expect_identical(BayesTools::bt_execution(jags[["fit"]])[["mcmc"]], BayesTools::bt_execution(slice[["fit"]])[["mcmc"]])
 })
 
 
@@ -252,7 +252,7 @@ test_that("declarations hold through parallel chains, autofit and update()", {
   expect_null(parallel[["fit"]][["errors"]])
   expect_identical(.declaration_markers(parallel), n_markers)
   expect_identical(nrow(attr(parallel[["fit"]], "sampler_declarations", exact = TRUE)[["blocks"]]), n_markers)
-  expect_identical(dim(parallel[["fit"]][["mcmc"]][[2L]])[1L], 100L)
+  expect_identical(dim(BayesTools::bt_execution(parallel[["fit"]])[["mcmc"]][[2L]])[1L], 100L)
 
   # automatic fitting extends the declared model
   autofit <- .declaration_fit(RoBMA::RoBMA.mv, c(args, list(autofit = TRUE,
@@ -260,7 +260,7 @@ test_that("declarations hold through parallel chains, autofit and update()", {
                                                   sample_extend = 50L, max_extend = 1L))),
     declarations = TRUE)
   expect_null(autofit[["fit"]][["errors"]])
-  expect_identical(nrow(autofit[["fit"]][["mcmc"]][[1L]]), 150L)
+  expect_identical(nrow(BayesTools::bt_execution(autofit[["fit"]])[["mcmc"]][[1L]]), 150L)
   expect_identical(.declaration_markers(autofit), 20L)
   expect_identical(sum(autofit[["fit"]][["samplers"]][["Sampler"]] == "BayesTools::FactorSlice"), 3L)
 
@@ -269,7 +269,7 @@ test_that("declarations hold through parallel chains, autofit and update()", {
     updated <- suppressWarnings(update(parallel, sample_extend = 50L, parallel = cores > 1L,
                                        cores = cores, silent = TRUE))
     expect_null(updated[["fit"]][["errors"]], info = cores)
-    expect_identical(nrow(updated[["fit"]][["mcmc"]][[1L]]), 150L, info = cores)
+    expect_identical(nrow(BayesTools::bt_execution(updated[["fit"]])[["mcmc"]][[1L]]), 150L, info = cores)
     expect_identical(.declaration_markers(updated), n_markers, info = cores)
     expect_identical(attr(updated[["fit"]], "sampler_declarations", exact = TRUE),
                      attr(parallel[["fit"]], "sampler_declarations", exact = TRUE), info = cores)
@@ -308,7 +308,7 @@ test_that("a serial update() of a selection model adapts its factor slice block"
   # comparable to the fit's; a block sampled unadapted after the recompile
   # (coordinate axes, unit widths) would fall far below it
   members <- c("mu", "tau", "omega[2]")
-  draws   <- updated[["fit"]][["mcmc"]]
+  draws   <- BayesTools::bt_execution(updated[["fit"]])[["mcmc"]]
   expect_identical(nrow(draws[[1L]]), 4000L)
   ess <- function(rows) {
     coda::effectiveSize(coda::mcmc.list(lapply(draws, function(chain) {

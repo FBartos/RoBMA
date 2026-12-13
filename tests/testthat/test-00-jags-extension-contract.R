@@ -54,7 +54,7 @@ test_that(".fit forwards only supported BayesTools extension controls", {
   testthat::local_mocked_bindings(
     .create_fit_priors = function(...) list(),
     .create_fit_data = function(...) stop("fresh-fit data builder was called"),
-    .create_jags_formula_args = function(...) stop("fresh-fit formula builder was called"),
+    .model_predictors = function(...) stop("fresh-fit formula builder was called"),
     .create_model_syntax = function(...) stop("fresh-fit syntax builder was called"),
     .package = "RoBMA"
   )
@@ -100,13 +100,13 @@ test_that("update.brma rejects reseeding a chain continuation", {
   object <- brma.norm(
     yi        = c(0.10, 0.20, 0.05),
     sei       = c(0.05, 0.06, 0.07),
-    only_data = TRUE,
+    measure   = "SMD",
+    only_priors = TRUE,
     silent    = TRUE
   )
-  object[["fit"]] <- structure(
-    list(has_posterior = TRUE),
-    class = c("BayesTools_fit", "list")
-  )
+  object <- review_attach_replay(review_compile_object(object),
+    cbind(mu = c(.10, .20, .05), tau = c(.01, .02, .03)))
+  object[["fit"]][["has_posterior"]] <- TRUE
 
   expect_error(
     update(object, sample_extend = 10, seed = 719),
@@ -124,19 +124,21 @@ test_that("fresh and empty-fit attempts still build their inputs and retain erro
   testthat::local_mocked_bindings(
     .create_fit_priors = function(...) marker_priors,
     .create_fit_data = function(...) { called <<- c(called, "data"); list(y = 1) },
-    .create_jags_formula_args = function(...) { called <<- c(called, "formula"); list() },
+    .model_predictors = function(...) { called <<- c(called, "formula"); list() },
     .create_model_syntax = function(...) { called <<- c(called, "syntax"); "model {}" },
     .package = "RoBMA")
   forwarded <- NULL
-  testthat::local_mocked_bindings(JAGS_fit = function(...) {
-    forwarded <<- list(...)
-    simpleError("Fresh fit diagnostic.")
+  testthat::local_mocked_bindings(bt_fit = function(model, ...) {
+    forwarded <<- list(model = model, ...)
+    stop(errorCondition("Fresh fit diagnostic.", class = "BayesTools_fit_error"))
   }, .package = "BayesTools")
   for (extend in c(FALSE, TRUE)) {
     called <- character()
     object[["fit"]] <- if (extend) list() else list(existing_chain = TRUE)
     result <- .fit(object, extend = extend)
-    expect_identical(called, c("data", "formula", "syntax"))
+    expect_identical(called, c("syntax", "data", "formula"))
+    expect_s3_class(forwarded$model, "bt_model")
+    expect_null(forwarded$model$monitor)
     expect_identical(result[["errors"]], "Fresh fit diagnostic.")
     expect_false(result[["has_posterior"]])
     expect_identical(attr(result, "prior_list"), marker_priors)
@@ -161,7 +163,7 @@ test_that("selection extension forwards its fitted runtime cache and preserves e
   testthat::local_mocked_bindings(
     .create_fit_priors = function(...) marker_priors,
     .create_fit_data = function(...) stop("extension built data"),
-    .create_jags_formula_args = function(...) stop("extension built formulas"),
+    .model_predictors = function(...) stop("extension built formulas"),
     .create_model_syntax = function(...) stop("extension built syntax"),
     .selection_cache_runtime = function(fit) {
       expect_identical(fit, stored_fit)

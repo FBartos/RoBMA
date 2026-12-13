@@ -232,7 +232,7 @@ with_draw_metadata <- function(x, ..., class = NULL) {
 # A hand-built fit ('fit' holds its draws and carries its 'prior_list'
 # attribute) with the BayesTools fit contract: its parameter map, draw
 # geometry and contract, as JAGS_fit() attaches them.
-as_bayestools_fit <- function(fit) {
+as_bayestools_fit <- function(fit, end_state = NULL) {
 
   if (inherits(fit, "mcmc.list")) {
     metadata <- attributes(fit)
@@ -240,7 +240,12 @@ as_bayestools_fit <- function(fit) {
     fit <- list(mcmc = coda::mcmc.list(lapply(fit, identity)), sample = nrow(fit[[1L]]))
     for (name in names(metadata)) attr(fit, name) <- metadata[[name]]
   }
+  if (!setequal(names(fit), c("mcmc", "sample")) ||
+      !is.null(attr(fit, "fit_contract", exact = TRUE))) {
+    stop("Supply only synthetic chains and their sample count.")
+  }
   class(fit) <- "BayesTools_fit"
+  fit$monitor <- colnames(fit$mcmc[[1L]])
   designs <- attr(fit, "formula_design", exact = TRUE)
   scales <- attr(fit, "formula_scale", exact = TRUE)
   for(parameter in names(designs)){
@@ -261,7 +266,64 @@ as_bayestools_fit <- function(fit) {
   }
   fit <- BayesTools:::.bt_attach_parameter_map(fit)
   fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  BayesTools:::.bt_attach_fit_contract(fit)
+  # These rows have no JAGS continuation state or version.
+  fit$backend <- list(kind = "synthetic_projection")
+  fit$end_state <- if (is.null(end_state)) vector("list", length(fit$mcmc)) else end_state
+  BayesTools:::.bt_seal_source(BayesTools:::.bt_attach_fit_contract(fit))
+}
+
+# Recompute the map, geometry and source for changed synthetic coordinates.
+# Validate the old source first. A cached object cannot acquire a current
+# format by being passed through a replay.
+.test_replay_chains <- function(fit, chains) {
+
+  BayesTools::bt_source_id(fit)
+  for (field in c("prior_list", "formula_design", "formula_scale")) {
+    attr(chains, field) <- attr(fit, field, exact = TRUE)
+  }
+  as_bayestools_fit(chains)
+}
+
+.test_replay_rows <- function(object, draws) {
+
+  stopifnot(length(BayesTools::bt_execution(object[["fit"]])$mcmc) == 1L)
+  chains <- coda::mcmc.list(coda::mcmc(draws))
+  object[["fit"]] <- .test_replay_chains(object[["fit"]], chains)
+  if (inherits(object, "brma")) object <- .bind_analysis(object, "fitted")
+  object
+}
+
+# The random-effect fixtures declare compiler priors on the synthetic fit.
+# They have no additional outcome or scale priors at the RoBMA level.
+.synthetic_random_analysis <- function(fit, averaged = TRUE) {
+
+  object <- structure(
+    list(fit = as_bayestools_fit(fit), priors = list(), data = structure(list(), random = TRUE)),
+    class = c(if (averaged) "RoBMA", "brma.mv", "brma")
+  )
+  .bind_analysis(object, "fitted")
+}
+
+# Exercise the compiler on a declared predictor without fitting JAGS.
+.compile_test_predictor <- function(predictors, parameter) {
+
+  spec <- predictors[[parameter]]
+  stopifnot(inherits(spec, "bt_predictor"))
+  BayesTools::JAGS_formula(
+    formula = spec$formula, parameter = parameter, data = spec$data,
+    prior_list = spec$priors, formula_scale = spec$scale,
+    prior_random = spec$random, random_effects_compile = spec$compile
+  )
+}
+
+.compile_test_predictors <- function(data, priors) {
+
+  predictors <- .model_predictors(data, priors)
+  compiled <- lapply(names(predictors), function(parameter) {
+    .compile_test_predictor(predictors, parameter)
+  })
+  names(compiled) <- names(predictors)
+  compiled
 }
 
 # The pointwise log-likelihood that known-V fits with an estimate-level random
@@ -355,10 +417,7 @@ shared_gate_random_object <- function(root_gate = c(0, 1, 0, 1),
   attr(fit, "prior_list")     <- result[["prior_list"]]
   attr(fit, "formula_design") <- list(mu = design)
 
-  structure(
-    list(fit = as_bayestools_fit(fit), data = structure(list(), random = TRUE)),
-    class = c("RoBMA", "brma.mv", "brma")
-  )
+  .synthetic_random_analysis(fit)
 }
 
 # A fitted-object stand-in with the BayesTools fit contract whose 'mu'
@@ -403,10 +462,7 @@ sd_component_allocation_object <- function(draws,
   attr(fit, "prior_list")     <- result[["prior_list"]]
   attr(fit, "formula_design") <- list(mu = design)
 
-  structure(
-    list(fit = as_bayestools_fit(fit), data = structure(list(), random = TRUE)),
-    class = c("RoBMA", "brma.mv", "brma")
-  )
+  .synthetic_random_analysis(fit)
 }
 
 # BayesTools posterior density and ordinate metadata built from the fields
@@ -509,10 +565,7 @@ gated_random_object <- function(n = 200L) {
   attr(fit, "prior_list") <- result[["prior_list"]]
   attr(fit, "formula_design") <- list(mu = result[["formula_design"]])
 
-  structure(
-    list(fit = as_bayestools_fit(fit), data = structure(list(), random = TRUE)),
-    class = c("RoBMA", "brma.mv", "brma")
-  )
+  .synthetic_random_analysis(fit)
 }
 
 # A fitted-object stand-in with one ungated random-intercept SD with prior
@@ -538,10 +591,7 @@ single_sd_random_object <- function(prior, varying_draws = FALSE) {
   attr(fit, "prior_list") <- result[["prior_list"]]
   attr(fit, "formula_design") <- list(mu = result[["formula_design"]])
 
-  structure(list(
-    fit  = as_bayestools_fit(fit),
-    data = structure(list(), random = TRUE)
-  ), class = c("brma.mv", "brma"))
+  .synthetic_random_analysis(fit, averaged = FALSE)
 }
 
 # A fitted-object stand-in with a nested variance allocation: a gamma SD
@@ -634,10 +684,7 @@ nested_allocation_random_object <- function(varying_draws = FALSE, levels = 2L) 
   attr(fit, "prior_list") <- prior_list
   attr(fit, "formula_design") <- list(mu = result[["formula_design"]])
 
-  structure(
-    list(fit = as_bayestools_fit(fit), data = structure(list(), random = TRUE)),
-    class = c("brma.mv", "brma")
-  )
+  .synthetic_random_analysis(fit, averaged = FALSE)
 }
 
 # Independent Savage-Dickey ingredients of the original-scale heterogeneity
@@ -674,7 +721,7 @@ exp_affine_scale_intercept_reference <- function(fit, slope, value) {
     exp(log_f_b0(value * exp(shift * t)) + shift * t +
           stats::dnorm(t, b1[["parameters"]][["mean"]], b1[["parameters"]][["sd"]], log = TRUE))
   }, limits[[1L]], limits[[2L]], rel.tol = 1e-12, subdivisions = 1000L)[["value"]]
-  mcmc  <- as.matrix(fit[["fit"]][["mcmc"]])
+  mcmc  <- as.matrix(BayesTools::bt_execution(fit[["fit"]])[["mcmc"]])
   draws <- unname(mcmc[, "log_tau_intercept"] * exp(-shift * mcmc[, paste0("log_tau_", slope)]))
   bandwidth <- stats::bw.nrd0(draws)
 
@@ -828,7 +875,7 @@ engine_append_warnings <- function(table, posterior, density_method = "qCMDE") {
   BayesTools:::.hypothesis_model_append_ordinate_warnings(
     table     = table,
     posterior = posterior,
-    backend   = BayesTools:::.hypothesis_model_backend(density_method),
+    backend   = .hypothesis_density_backend(density_method),
     request   = list()
   )
 }
@@ -844,7 +891,7 @@ engine_marginal_attach <- function(object, parameter, hypothesis,
 
   BayesTools:::.hypothesis_model_marginal_attach(
     provider        = engine_provider(object),
-    backend         = BayesTools:::.hypothesis_model_backend(density_method),
+    backend         = .hypothesis_density_backend(density_method),
     plan            = list(kind = "marginal_mean", inference_type = inference_type),
     parameter       = parameter,
     hypothesis      = hypothesis,

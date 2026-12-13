@@ -277,8 +277,8 @@ test_that("an allocated random-slope SD on the original scale is the fitted targ
   skip_on_cran()
   fit   <- load_fit("plot_prior_random_slope")
   scale <- .brma_random_parameter_select(fit, "tau(x)")[["spec"]][["source_scale"]]
-  BayesTools::hypothesis_cache_clear()
-  withr::defer(BayesTools::hypothesis_cache_clear())
+  .iwmde_qcmde_cache_clear()
+  withr::defer(.iwmde_qcmde_cache_clear())
 
   # the target is the fitted SD with the change of units as its display transform
   original <- .brma_random_parameter_density_target(fit, "tau(x)")
@@ -296,8 +296,8 @@ test_that("qCMDE and IWMDE of an allocated random-slope SD on the original scale
   skip_on_cran()
   fit   <- load_fit("plot_prior_random_slope")
   scale <- .brma_random_parameter_select(fit, "tau(x)")[["spec"]][["source_scale"]]
-  BayesTools::hypothesis_cache_clear()
-  withr::defer(BayesTools::hypothesis_cache_clear())
+  .iwmde_qcmde_cache_clear()
+  withr::defer(.iwmde_qcmde_cache_clear())
 
   # the plotted densities: x_original = c x_fitted, y_original = y_fitted / c
   control <- list(samples = 1000L)
@@ -322,8 +322,8 @@ test_that("qCMDE and IWMDE of an allocated random-slope SD on the original scale
 test_that("a rejected original-scale density reports its diagnostics in display units", {
 
   skip_on_cran()
-  BayesTools::hypothesis_cache_clear()
-  withr::defer(BayesTools::hypothesis_cache_clear())
+  .iwmde_qcmde_cache_clear()
+  withr::defer(.iwmde_qcmde_cache_clear())
   # an allocated slope SD with too few posterior rows, and a declared slope SD
   # with a truncated normalization: rejected the same way on both scales
   cases <- list(

@@ -111,6 +111,7 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
                          transform_factors = TRUE,
                          return_loo_estimates = FALSE, component = NULL,
                          parameter = NULL, ...) {
+  .require_analysis(model)
 
   dots <- list(...)
   .weights <- dots[[".weights"]]

@@ -252,11 +252,24 @@ plot.brma <- function(
     plot_type = "base", dots_prior = NULL,
     density_method = c("KDE", "qCMDE", "IWMDE"),
     density_control = NULL, component = "auto", ..., level = NULL, individual = FALSE) {
+  .require_analysis(x)
 
   # the parameter selection treats an omitted selector as NULL
   if (missing(parameter))       parameter       <- NULL
   if (missing(parameter_mods))  parameter_mods  <- NULL
   if (missing(parameter_scale)) parameter_scale <- NULL
+
+  if (all(names(list(...)) %in% .plot_dots_allowed()) && all(names(dots_prior) %in% .plot_dots_allowed())) {
+    prepared <- tryCatch(prepare_plot(
+      x, "posterior", parameter = parameter, parameter_mods = parameter_mods,
+      parameter_scale = parameter_scale, component = component, prior = prior,
+      standardized_coefficients = standardized_coefficients, conditional = conditional,
+      output_measure = output_measure, transform = transform, level = level, individual = individual,
+      density_method = density_method, density_control = density_control, prior_range = list(...)[["xlim"]]
+    ), RoBMA_detached_density_unavailable = function(e) NULL)
+    if (!is.null(prepared)) return(draw_plot(prepared, plot_type, ..., dots_prior = dots_prior))
+  }
+
   .plot_brma_original_scale(x, standardized_coefficients, function(standardized_coefficients) .plot_brma(
     x                         = x,
     parameter                 = parameter,
@@ -298,6 +311,7 @@ lines.brma <- function(
     plot_type = "base", dots_prior = NULL,
     density_method = c("KDE", "qCMDE", "IWMDE"),
     density_control = NULL, component = "auto", ..., level = NULL) {
+  .require_analysis(x)
 
   if ("add" %in% names(match.call(expand.dots = FALSE)[["..."]])) {
     stop("'lines()' always adds to an existing plot. Omit 'add'; use 'plot()' to create a new plot.",

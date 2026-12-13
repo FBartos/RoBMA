@@ -186,6 +186,7 @@ summary_heterogeneity <- function(object, ...) {
 #' @export
 summary_heterogeneity.brma <- function(object, probs = c(.025, .975),
                                        component = "all", ...) {
+  .require_analysis(object)
 
   # input validation
   BayesTools::check_real(probs, "probs", allow_NULL = TRUE, check_length = 0)

@@ -302,10 +302,8 @@ test_that("cross-level point densities ignore child-level ordinates", {
 })
 
 
-test_that("the plans of a marginal-means object are built once and shared by its methods", {
+test_that("marginal-means plans are rebuilt for each public request", {
 
-  BayesTools::hypothesis_cache_clear()
-  withr::defer(BayesTools::hypothesis_cache_clear())
   object   <- .marginal_means_route_test_object(model_averaged = FALSE)
   original <- BayesTools:::.hypothesis_model_plan_marginal_means_build
   builds   <- 0L
@@ -320,33 +318,30 @@ test_that("the plans of a marginal-means object are built once and shared by its
   first  <- hypothesis(object, "alloc[A] > alloc[B]", include_probabilities = TRUE, seed = 913)
   expect_identical(builds, 1L)
   again  <- hypothesis(object, "alloc[A] > alloc[B]", include_probabilities = TRUE, seed = 913)
-  expect_identical(builds, 1L)
+  expect_identical(builds, 2L)
   expect_identical(again, first)
-  # Another statement is another plan; the parameter the statement selects, or
-  # names, is what the plan is of.
-  hypothesis(object, "alloc[A] > 0", include_probabilities = TRUE, seed = 913)
-  expect_identical(builds, 2L)
-  hypothesis(object, "alloc[A] > 0", parameter = "mu_alloc", include_probabilities = TRUE,
-             seed = 913)
-  expect_identical(builds, 2L)
-  hypothesis(object, "alloc[B] > 0", include_probabilities = TRUE, seed = 913)
+  implicit <- hypothesis(object, "alloc[A] > 0", include_probabilities = TRUE, seed = 913)
   expect_identical(builds, 3L)
-  # hypothesis_quantities() plans the statements of every level, and plans them
-  # once for the next call.
+  explicit <- hypothesis(object, "alloc[A] > 0", parameter = "mu_alloc",
+                         include_probabilities = TRUE, seed = 913)
+  expect_identical(builds, 4L)
+  expect_identical(attr(implicit, "raw_log_BF"), attr(explicit, "raw_log_BF"))
+  hypothesis(object, "alloc[B] > 0", include_probabilities = TRUE, seed = 913)
+  expect_identical(builds, 5L)
+  builds <- 0L
   quantities <- hypothesis_quantities(object)
-  after      <- builds
-  expect_gt(after, 3L)
+  after <- builds
+  expect_gt(after, 0L)
   expect_identical(hypothesis_quantities(object), quantities)
-  expect_identical(builds, after)
-  # Another object, even one that differs in a label only, has plans of its own.
+  expect_identical(builds, after + after)
   perturbed <- object
   perturbed[["term_map"]][["label"]] <- "another label"
   hypothesis(perturbed, "alloc[A] > alloc[B]", include_probabilities = TRUE, seed = 913)
-  expect_identical(builds, after + 1L)
+  expect_identical(builds, after + after + 1L)
 
   # The plans of the cache are those of a call without one.
   testthat::local_mocked_bindings(
-    .hypothesis_model_plan_cache = function(provider = NULL) new.env(parent = emptyenv()),
+    .hypothesis_model_plan_cache = function(provider = NULL) NULL,
     .package = "BayesTools"
   )
   expect_identical(
@@ -358,8 +353,6 @@ test_that("the plans of a marginal-means object are built once and shared by its
 
 test_that("marginal-means statements on several parameters are tested in one call", {
 
-  BayesTools::hypothesis_cache_clear()
-  withr::defer(BayesTools::hypothesis_cache_clear())
   call <- function(object, statements, ...) {
     hypothesis(object, statements, conditional = FALSE, include_probabilities = TRUE,
                seed = 913, ...)
@@ -413,18 +406,15 @@ test_that("marginal-means statements on several parameters are tested in one cal
     )
   }
 
-  # The plans of a request are those of its statements, built for the
-  # parameter each statement names: a plan is shared with the call that names
-  # the parameter itself.
+  # Each request builds its own statements even if their order changes.
   object <- .marginal_means_route_two_parameter_object(TRUE)
-  BayesTools::hypothesis_cache_clear()
   builds <- 0L
   call(object, c("alloc[A] > 0", "other[A] > 0"))
   expect_identical(builds, 2L)
   call(object, c("other[A] > 0", "alloc[A] > 0"))
-  expect_identical(builds, 2L)
+  expect_identical(builds, 4L)
   call(object, "other[A] > 0", parameter = "mu_other")
-  expect_identical(builds, 2L)
+  expect_identical(builds, 5L)
 })
 
 

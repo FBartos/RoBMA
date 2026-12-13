@@ -1,5 +1,8 @@
 ## development version
 ### Breaking changes
+- Analyses fitted before this version require refitting.
+- Plot data can be prepared and redrawn separately with `prepare_plot()` and `draw_plot()`.
+- `marginal_grid()` returns predictor settings and joint draws for a marginal term.
 - An interaction whose lower-order term is omitted (`~ g + g:x`, `~ g / x`, `us(1 + g:x | study)`) keeps its factor's contrast instead of one coefficient per level; the omitted term is zero in that basis
 - An independent prior on an interaction codes all its factors by level also when they have main effects (`~ g * h`)
 - The terms of a factor must use one contrast unless their prior is independent (a treatment `g:x` next to a mean-difference `g` stops)

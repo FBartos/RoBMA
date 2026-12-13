@@ -16,7 +16,7 @@
 #' (see `burnin_max_Rhat` in [set_autofit_control()] for when the check
 #' runs). With `burnin` below 100 the check does not run, and with `burnin`
 #' at most `burnin_extend` it checks the whole burn-in. The fitted JAGS
-#' object (`object$fit$burnin`) reports the burn-in that was run, in
+#' object (`BayesTools::bt_execution(object$fit)$burnin`) reports the burn-in that was run, in
 #' samples; the fitting settings (`object$fit_control$burnin`) keep the
 #' requested value.
 #' @param adapt numeric. Length of the adaptation phase in samples per chain
@@ -99,14 +99,14 @@ NULL
   ### add class
   class(object) <- class
 
-  return(object)
+  .bind_analysis(object, "data")
 }
 
 .set_only_priors_class <- function(object) {
 
   class(object) <- unique(c("only_priors.brma", class(object)))
 
-  return(object)
+  .bind_analysis(object, "priors")
 }
 
 .validate_constructor_dots <- function(dots, caller) {

@@ -16,7 +16,7 @@ sampling starts, and with \code{autofit} burn-in is extended until they agree
 (see \code{burnin_max_Rhat} in \code{\link[=set_autofit_control]{set_autofit_control()}} for when the check
 runs). With \code{burnin} below 100 the check does not run, and with \code{burnin}
 at most \code{burnin_extend} it checks the whole burn-in. The fitted JAGS
-object (\code{object$fit$burnin}) reports the burn-in that was run, in
+object (\code{BayesTools::bt_execution(object$fit)$burnin}) reports the burn-in that was run, in
 samples; the fitting settings (\code{object$fit_control$burnin}) keep the
 requested value.}
 

@@ -14,13 +14,10 @@
 #'   \code{"scope"}, \code{"conditional"}, and optionally \code{"priors"}.
 #'
 #' @export
-interpret <- function(object, ...) {
-
-  UseMethod("interpret")
-}
+interpret <- BayesTools::interpret
 
 #' @rdname interpret
-#' @export
+#' @exportS3Method BayesTools::interpret
 interpret.default <- function(object, ...) {
 
   stop("'interpret' is available only for fitted brma objects.", call. = FALSE)
@@ -49,13 +46,14 @@ interpret.default <- function(object, ...) {
 #'   Defaults to \code{FALSE}.
 #' @param digits number of digits after the decimal point.
 #'
-#' @export
+#' @exportS3Method BayesTools::interpret
 interpret.brma <- function(object, output_measure = NULL, transform = NULL,
                            conditional = FALSE, scope = "core",
                            probs = c(.025, .975),
                            central = NULL,
                            priors = FALSE,
                            digits = 3, ...) {
+  .require_analysis(object)
 
   if (is.null(object[["fit"]]) || length(object[["fit"]]) == 0L) {
     stop("'interpret' requires a fitted brma object.", call. = FALSE)

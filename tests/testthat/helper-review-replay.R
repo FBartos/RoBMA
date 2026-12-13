@@ -244,19 +244,7 @@ review_prior_replay <- function(object, n = 200L, seed = 1L) {
 # The compiled formula designs of an 'only_priors' object.
 review_compile_object <- function(object) {
 
-  args <- .create_jags_formula_args(object[["data"]], object[["priors"]])
-  compiled <- lapply(names(args[["formula_list"]]), function(parameter) {
-    BayesTools::JAGS_formula(
-      formula       = args[["formula_list"]][[parameter]],
-      parameter     = parameter,
-      data          = args[["formula_data_list"]][[parameter]],
-      prior_list    = args[["formula_prior_list"]][[parameter]],
-      formula_scale = args[["formula_scale_list"]][[parameter]],
-      prior_random  = args[["formula_random_prior_list"]][[parameter]],
-      random_effects_compile = args[["formula_random_effects_compile_list"]][[parameter]]
-    )
-  })
-  names(compiled) <- names(args[["formula_list"]])
+  compiled <- .compile_test_predictors(object[["data"]], object[["priors"]])
   object[["formula_design"]] <- lapply(compiled, `[[`, "formula_design")
 
   list(object = object, compiled = compiled)
@@ -297,7 +285,7 @@ review_attach_replay <- function(setup, samples) {
   )
   object[["fit"]] <- as_bayestools_fit(fit)
 
-  object
+  .bind_analysis(object, "fitted")
 }
 
 # A replay of a model with one factor 'g' (6 estimates, 'levels' repeated in

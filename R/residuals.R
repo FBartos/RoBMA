@@ -196,6 +196,7 @@
 residuals.brma <- function(object, type = "outcome", unit = "estimate",
                            conditioning_depth = "marginal",
                            bias_adjusted = FALSE, max_samples = Inf, ...) {
+  .require_analysis(object)
 
   previous_threads <- .native_threads_configure(.resolve_native_threads(object))
   if (!is.null(previous_threads)) {
@@ -606,6 +607,7 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
 rstandard.brma <- function(model, unit = "estimate",
                            conditioning_depth = "marginal",
                            max_samples = Inf, ...) {
+  .require_analysis(model)
 
   previous_threads <- .native_threads_configure(.resolve_native_threads(model))
   if (!is.null(previous_threads)) {
@@ -755,6 +757,7 @@ rstandard.brma <- function(model, unit = "estimate",
 #' @exportS3Method
 rstudent.brma <- function(model, unit = "estimate",
                           conditioning_depth = "marginal", ...) {
+  .require_analysis(model)
 
   previous_threads <- .native_threads_configure(.resolve_native_threads(model))
   if (!is.null(previous_threads)) {

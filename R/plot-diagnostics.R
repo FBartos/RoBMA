@@ -71,17 +71,28 @@
 #' }
 #'
 #' @export
-plot_diagnostic <- function(x, ...) UseMethod("plot_diagnostic")
+plot_diagnostic <- BayesTools::plot_diagnostic
 
-#' @export
+#' @exportS3Method BayesTools::plot_diagnostic
 #' @rdname plot_diagnostic
 plot_diagnostic.brma <- function(
     x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
     type, plot_type = "base", lags = 30, component = "auto", ...,
     statistic = "value", batch_size = NULL) {
+  .require_analysis(x)
 
-  ### check user input
   BayesTools::check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"))
+  .diagnostic_plot(x, parameter, parameter_mods, parameter_scale, type, lags, component, ...,
+                   plot_type = plot_type, statistic = statistic, batch_size = batch_size)
+}
+
+# Both a plot call and a detached request select the same coordinates and
+# sampled gates. A detached request has no graphics backend yet.
+.diagnostic_plot <- function(
+    x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
+    type, lags = 30, component = "auto", ..., plot_type = NULL,
+    statistic = "value", batch_size = NULL) {
+
   BayesTools::check_char(type, "type", allow_values = c("autocorrelation", "trace", "density"))
   BayesTools::check_char(statistic, "statistic", allow_NA = FALSE,
                          allow_values = c("value", "inclusion", "component", "switching"))
@@ -99,7 +110,7 @@ plot_diagnostic.brma <- function(
   is_random       <- identical(parameter_entry[["component"]], "random")
 
   # a message with info about multiple plots
-  if(plot_type == "base" && parameter == "omega") {
+  if(identical(plot_type, "base") && parameter == "omega") {
     message("Multiple plots will be produced. See '?layout' for help with setting multiple plots.")
   }
 
@@ -132,6 +143,7 @@ plot_diagnostic.brma <- function(
   args$statistic         <- statistic
   args$batch_size        <- batch_size
   args$plot_type         <- plot_type
+  args$as_data           <- is.null(plot_type)
   args$lags              <- lags
   args$transform_factors <- TRUE
   args$short_name        <- FALSE
@@ -139,13 +151,8 @@ plot_diagnostic.brma <- function(
   args$formula_prefix    <- FALSE
 
   plots <- do.call(BayesTools::JAGS_diagnostics, args)
-
-  # return the plots
-  if(plot_type == "base"){
-    return(invisible(plots))
-  }else if(plot_type == "ggplot"){
-    return(plots)
-  }
+  if (identical(plot_type, "base")) return(invisible(plots))
+  plots
 }
 
 #' @export
@@ -158,6 +165,7 @@ plot_diagnostic_autocorrelation.brma <- function(
     x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
     type = "autocorrelation", plot_type = "base", lags = 30,
     component = "auto", ...) {
+  .require_analysis(x)
 
   plot_diagnostic(
     x               = x,
@@ -182,6 +190,7 @@ plot_diagnostic_trace.brma           <- function(
     x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
     type = "trace", plot_type = "base", lags = 30,
     component = "auto", ..., statistic = "value", batch_size = NULL) {
+  .require_analysis(x)
 
   plot_diagnostic(
     x               = x,
@@ -208,6 +217,7 @@ plot_diagnostic_density.brma         <- function(
     x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
     type = "density", plot_type = "base", lags = 30,
     component = "auto", ...) {
+  .require_analysis(x)
 
   plot_diagnostic(
     x               = x,

@@ -18,51 +18,36 @@
 }
 
 
-.create_jags_formula_args <- function(data, priors) {
-
-  formula_args <- list(
-    formula_list                        = list(),
-    formula_data_list                   = list(),
-    formula_prior_list                  = list(),
-    formula_scale_list                  = list(),
-    formula_random_prior_list           = list(),
-    formula_random_effects_compile_list = list()
-  )
-
-  ### add effect regressions and random effects
+# Resolve each predictor as one declaration. The bridge's exact zero-variance
+# reduction uses the same location declaration as the sampling model.
+.model_predictors <- function(data, priors) {
+  predictors <- list()
+  standardize <- .data_standardize_continuous_predictors(data)
   if (.is_data_mods(data) || .is_data_random(data)) {
-    location_parameter <- if (.is_data_random(data)) "location" else "mods"
-
-    formula_args[["formula_list"]][["mu"]]       <- .create_fit_formula_list(data = data, parameter = location_parameter)
-    formula_args[["formula_data_list"]][["mu"]]  <- .create_fit_formula_data_list(data = data, parameter = location_parameter)
-    formula_args[["formula_prior_list"]]["mu"]   <- list(.create_fit_formula_prior_list(priors = priors, parameter = location_parameter))
-    formula_args[["formula_scale_list"]][["mu"]] <- .data_standardize_continuous_predictors(data)
-    if (.is_data_random(data)) {
-      formula_args[["formula_random_prior_list"]][["mu"]] <- priors[["random"]]
-      random_effects_compile <- .data_random_effects_compile(data)
-      if (!is.null(random_effects_compile)) {
-        formula_args[["formula_random_effects_compile_list"]][["mu"]] <- random_effects_compile
-      }
-    }
+    random <- .is_data_random(data)
+    location <- if (random) "location" else "mods"
+    predictors$mu <- BayesTools::bt_predictor(
+      formula = .create_fit_formula_list(data, location),
+      data = .create_fit_formula_data_list(data, location),
+      priors = .create_fit_formula_prior_list(priors, location),
+      scale = standardize,
+      random = if (random) priors[["random"]],
+      compile = if (random) .data_random_effects_compile(data)
+    )
   }
-
-  ### add heterogeneity regressions
   if (.is_data_scale(data)) {
-    for (scale_spec in .data_scale_component_specs(data)) {
-      parameter <- scale_spec[["parameter"]]
-      formula_args[["formula_list"]][[parameter]]       <- .create_fit_scale_formula(scale_spec[["formula"]], data)
-      formula_args[["formula_data_list"]][[parameter]]  <- scale_spec[["data"]]
-      formula_args[["formula_prior_list"]][parameter]   <- list(.create_fit_scale_formula_prior_list(
-        priors    = priors,
-        parameter = parameter
-      ))
-      formula_args[["formula_scale_list"]][[parameter]] <- .data_standardize_continuous_predictors(data)
+    for (spec in .data_scale_component_specs(data)) {
+      id <- spec[["parameter"]]
+      predictors[[id]] <- BayesTools::bt_predictor(
+        formula = .create_fit_scale_formula(spec[["formula"]], data),
+        data = spec[["data"]],
+        priors = .create_fit_scale_formula_prior_list(priors, id),
+        scale = standardize
+      )
     }
   }
-
-  return(formula_args)
+  predictors
 }
-
 
 .optional_jags_value <- function(x) {
 

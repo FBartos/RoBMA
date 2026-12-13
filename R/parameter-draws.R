@@ -12,6 +12,7 @@
 #' @exportS3Method BayesTools::parameter_draws
 #' @noRd
 parameter_draws.brma <- function(object, selection, model_samples = NULL, ...) {
+  .require_analysis(object)
 
   if (!is.list(selection) || !inherits(selection, "BayesTools_parameter_selection")) {
     stop("'selection' must contain one resolved BayesTools parameter quantity.",

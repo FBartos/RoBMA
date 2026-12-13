@@ -78,6 +78,7 @@ covratio <- function(model, ...) UseMethod("covratio")
 #' @exportS3Method
 covratio.brma <- function(model, type = "mods", component = NULL,
                           parameter = NULL, ...) {
+  .require_analysis(model)
 
   dots <- list(...)
   .weights <- dots[[".weights"]]

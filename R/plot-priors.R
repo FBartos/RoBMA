@@ -173,6 +173,7 @@ plot_prior.brma <- function(
     standardized_coefficients = TRUE,
     output_measure = NULL, transform = NULL,
     plot_type = "base", component = "auto", ...) {
+  .require_analysis(x)
 
   BayesTools::check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"))
   BayesTools::check_bool(standardized_coefficients, "standardized_coefficients", allow_NA = FALSE)
@@ -214,6 +215,18 @@ plot_prior.brma <- function(
     } else if (plot_type == "ggplot") {
       return(plots)
     }
+  }
+
+  if (all(names(list(...)) %in% .plot_dots_allowed()) &&
+      (!has_parameter || !parameter %in% c("bias", .plot_prior_auxiliary_outcome_priors()))) {
+    prepared <- tryCatch(prepare_plot(
+      x, "prior", parameter = if (has_parameter) parameter else NULL,
+      parameter_mods = if (has_parameter_mods) parameter_mods else NULL,
+      parameter_scale = if (has_parameter_scale) parameter_scale else NULL,
+      standardized_coefficients = standardized_coefficients, component = component,
+      output_measure = output_measure, transform = transform
+    ), RoBMA_detached_density_unavailable = function(e) NULL)
+    if (!is.null(prepared)) return(draw_plot(prepared, plot_type, ...))
   }
 
   selected <- .select_plot_prior_parameter(
@@ -340,6 +353,7 @@ plot_prior.brma <- function(
 
 #' @export
 plot.only_priors.brma <- function(x, ...) {
+  .require_analysis(x)
 
   plot_prior.brma(x = x, ...)
 }
@@ -453,6 +467,7 @@ print_prior.prior <- function(x, ...) {
 print_prior.brma <- function(
     x, parameter, parameter_mods, parameter_scale,
     component = "auto", ..., standardized_coefficients = TRUE) {
+  .require_analysis(x)
 
   BayesTools::check_bool(standardized_coefficients, "standardized_coefficients", allow_NA = FALSE)
   dot_names <- as.character(...names())
@@ -548,6 +563,7 @@ print_prior.brma <- function(
 
 #' @export
 print.only_priors.brma <- function(x, ...) {
+  .require_analysis(x)
 
   print_prior.brma(x = x, ...)
 }

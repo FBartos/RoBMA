@@ -46,7 +46,7 @@ test_that("known-V brma.mv with a scale formula for one of two random components
   # The compiled model has the standard deviation of the marginalized
   # component on its own line, followed by the scale formula.
   model <- strsplit(
-    paste(as.character(fit[["fit"]][["model"]]), collapse = "\n"),
+    paste(as.character(BayesTools::bt_execution(fit[["fit"]])[["model"]]), collapse = "\n"),
     "\n", fixed = TRUE
   )[[1L]]
   model   <- trimws(model[nzchar(trimws(model))])

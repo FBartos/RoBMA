@@ -21,7 +21,7 @@
 # ---------------------------------------------------------------------------- #
 
 #' @export
-add_marglik <- function(object, ...) UseMethod("add_marglik")
+add_marglik <- BayesTools::add_marglik
 
 
 #' @title Add Marginal Likelihood to brma Objects
@@ -146,11 +146,12 @@ add_marglik <- function(object, ...) UseMethod("add_marglik")
 #' }
 #'
 #' @aliases add_marglik
-#' @export
+#' @exportS3Method BayesTools::add_marglik
 add_marglik.brma <- function(object, parallel = NULL, cores = NULL,
                              repetitions = 1L,
                              method = c("normal", "warp3"),
                              maxiter = 10000L, silent = TRUE, ...) {
+  .require_analysis(object)
 
   .check_marglik_available(object, "add_marglik()")
   .brma_validate_fit_contract(object, requires = .MARGLIK_FIT_CONTRACT)
@@ -690,7 +691,7 @@ add_marglik.brma <- function(object, parallel = NULL, cores = NULL,
   # scale is point-fixed at zero. Rebuild only that fixed design so BayesTools
   # does not need irrelevant latent coordinates. Ordinary bridge setup consumes
   # the authoritative fitted design directly and never rebuilds formulas.
-  fit_formula_args <- .create_jags_formula_args(
+  predictors <- .model_predictors(
     data   = object[["data"]],
     priors = object[["priors"]]
   )
@@ -704,15 +705,15 @@ add_marglik.brma <- function(object, parallel = NULL, cores = NULL,
   }
   fixed_formula <- .formula_with_parsing(fixed_formula, object[["data"]])
   environment(fixed_formula) <- environment(
-    fit_formula_args[["formula_list"]][["mu"]]
+    predictors$mu$formula
   )
 
   fixed_formula_output <- .formula_reference_zero_compile(data = object[["data"]], BayesTools::JAGS_formula(
     formula       = fixed_formula,
     parameter     = "mu",
-    data          = fit_formula_args[["formula_data_list"]][["mu"]],
-    prior_list    = fit_formula_args[["formula_prior_list"]][["mu"]],
-    formula_scale = fit_formula_args[["formula_scale_list"]][["mu"]]
+    data          = predictors$mu$data,
+    prior_list    = predictors$mu$priors,
+    formula_scale = predictors$mu$scale
   ))
   .marglik_check_fixed_design(
     rebuilt = fixed_formula_output[["formula_design"]],
@@ -722,7 +723,7 @@ add_marglik.brma <- function(object, parallel = NULL, cores = NULL,
   model_data <- .create_fit_data(data = object[["data"]], priors = object[["priors"]])
   fixed_design <- BayesTools::JAGS_formula_point_finalize(
     fixed_formula_output[["formula_design"]], fixed_priors,
-    fit_formula_args[["formula_data_list"]][["mu"]], model_data,
+    predictors$mu$data, model_data,
     parameter_names = BayesTools::parameter_coordinates(fit)[["coordinate_name"]]
   )
   fixed_scale <- BayesTools::JAGS_formula_scale_finalize(

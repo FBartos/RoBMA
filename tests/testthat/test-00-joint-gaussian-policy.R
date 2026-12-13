@@ -44,7 +44,7 @@ test_that("automatic Gaussian sampling uses the compiled standardized moderator"
   RoBMA.options(sampler.joint = "off")
   off <- fit(prior_mods = prior("t", list(0, .3, 3)))
   expect_false(any(assigned(off)))
-  expect_identical(off[["mcmc"]], heavy[["mcmc"]])
+  expect_identical(BayesTools::bt_execution(off)$mcmc, BayesTools::bt_execution(heavy)$mcmc)
 
   RoBMA.options(sampler.joint = "gaussian")
   expect_equal(sum(assigned(fit(standardize_continuous_predictors = FALSE))), 6L)
@@ -91,8 +91,8 @@ test_that("poor Gaussian proposal coverage leaves the ordinary samplers and RNG 
       expect_identical(marker[["tag"]], "robma_gaussian_joint")
       expect_identical(declarations[["robma"]][["joint"]][["status"]], "native_declined")
       expect_identical(declined[["samplers"]], base[["samplers"]])
-      expect_identical(declined[["mcmc"]], base[["mcmc"]])
-      expect_identical(declined[["end_state"]], base[["end_state"]])
+      expect_identical(BayesTools::bt_execution(declined)$mcmc, BayesTools::bt_execution(base)$mcmc)
+      expect_identical(BayesTools::bt_execution(declined)$end_state, BayesTools::bt_execution(base)$end_state)
     }
   }
 })
@@ -127,11 +127,11 @@ test_that("automatic Gaussian sampling budgets retained estimates before compila
   expect_match(report(bypassed)[["reason"]], "801 retained estimates.*limit of 800")
   expect_identical(report(bypassed)[["sampler"]], "RoBMA::GaussianJoint")
   expect_length(report(bypassed)[["nodes"]], 0L)
-  expect_identical(bypassed[["model"]], ordinary[["model"]])
-  expect_identical(bypassed[["data"]], ordinary[["data"]])
+  expect_identical(BayesTools::bt_execution(bypassed)$model, BayesTools::bt_execution(ordinary)$model)
+  expect_identical(BayesTools::bt_execution(bypassed)$data, BayesTools::bt_execution(ordinary)$data)
   expect_identical(bypassed[["samplers"]], ordinary[["samplers"]])
-  expect_identical(bypassed[["mcmc"]], ordinary[["mcmc"]])
-  expect_identical(bypassed[["end_state"]], ordinary[["end_state"]])
+  expect_identical(BayesTools::bt_execution(bypassed)$mcmc, BayesTools::bt_execution(ordinary)$mcmc)
+  expect_identical(BayesTools::bt_execution(bypassed)$end_state, BayesTools::bt_execution(ordinary)$end_state)
 
   explicit <- fit("gaussian")
   expect_identical(tag(explicit), "robma_gaussian_joint")

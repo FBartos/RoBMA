@@ -46,14 +46,16 @@ test_that("worker output and silence reach the fitting and extension backend", {
     received_silent <<- c(received_silent, silent)
     simpleError("Fitting control forwarding probe")
   }
-  testthat::local_mocked_bindings(JAGS_fit = backend, JAGS_extend = backend,
+  testthat::local_mocked_bindings(bt_fit = backend, JAGS_extend = backend,
     .package = "BayesTools")
   .fit(object)
   expect_null(received[[1L]])
   RoBMA.options(jags.worker_output = log_path)
   expect_identical(RoBMA.get_option("jags.worker_output"), log_path)
   .fit(object)
-  object$fit <- list("extension probe")
+  object <- review_attach_replay(review_compile_object(object),
+    cbind(mu = c(.1, .2, .3), tau = c(.01, .02, .03)))
+  object$fit$has_posterior <- TRUE
   .fit(object, extend = TRUE)
   expect_identical(received[2:3], list(log_path, log_path))
   RoBMA.options(jags.worker_output = "")
@@ -122,9 +124,9 @@ test_that("all fitting functions inherit the silent option and allow an override
     received <- NULL
     testthat::with_mocked_bindings(
       .fit(object),
-      JAGS_fit = function(..., silent) {
+      bt_fit = function(..., silent) {
         received <<- silent
-        simpleError("Silent forwarding probe")
+        stop(errorCondition("Silent forwarding probe", class = "BayesTools_fit_error"))
       },
       .package = "BayesTools"
     )

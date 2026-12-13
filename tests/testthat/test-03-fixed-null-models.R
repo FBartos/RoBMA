@@ -41,7 +41,7 @@ test_that("fixed mu and tau remain available to downstream methods", {
       expect_equal(displayed[["estimates_mods"]]["mu", "Mean"], info[["mu"]], info = name)
       expect_equal(displayed[["estimates_random"]]["tau", "Mean"], info[["tau"]], info = name)
     } else {
-      draws <- as.matrix(fit[["fit"]][["mcmc"]])
+      draws <- as.matrix(BayesTools::bt_execution(fit[["fit"]])[["mcmc"]])
       expect_true(all(c("mu", "tau") %in% colnames(draws)), info = name)
       expect_equal(unique(draws[, "mu"]), info[["mu"]], info = name)
       expect_equal(unique(draws[, "tau"]), info[["tau"]], info = name)

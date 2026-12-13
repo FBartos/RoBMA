@@ -82,6 +82,7 @@
 #' \code{\link{covratio.brma}}, \code{\link{dfbetas.brma}}, \code{\link{hatvalues.brma}}
 #' @exportS3Method
 influence.brma <- function(model, ...) {
+  .require_analysis(model)
 
   # object information
   # hatvalues, dffit, and cooks distance are possible only for normal-normal models

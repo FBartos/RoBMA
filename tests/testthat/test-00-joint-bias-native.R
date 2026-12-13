@@ -277,5 +277,5 @@ test_that("a single bias branch preserves the ordinary public fit under auto", {
   off <- fit("off")
   expect_false("RoBMA::IndependentBiasJoint" %in% auto[["samplers"]][["Sampler"]])
   expect_identical(auto[["samplers"]], off[["samplers"]])
-  expect_identical(auto[["mcmc"]], off[["mcmc"]])
+  expect_identical(BayesTools::bt_execution(auto)$mcmc, BayesTools::bt_execution(off)$mcmc)
 })

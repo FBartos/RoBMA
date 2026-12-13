@@ -391,7 +391,7 @@ test_that("undefined original-scale correlations are summarized over defined dra
 
   # Draws 3 and 4 allocate the whole block variance to the intercept: the SD
   # of the scaled slope is zero and its original-scale correlation undefined.
-  samples  <- as.matrix(fit[["fit"]][["mcmc"]])
+  samples  <- as.matrix(BayesTools::bt_execution(fit[["fit"]])[["mcmc"]])
   modified <- samples
   modified[3:4, "mu__xRE_ALLOCx_heterogeneity__weight[1]"] <- 1
   modified[3:4, "mu__xRE_ALLOCx_heterogeneity__weight[2]"] <- 0

@@ -171,6 +171,7 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(0.975),
                           max_samples = 10000,
                           conditioning_depth = "marginal",
                           integration_control = set_selection_likelihood_control(), ...) {
+  .require_analysis(object)
 
   prepared <- .zplot_prepare(
     object, significance_level, max_samples, conditioning_depth, integration_control
@@ -332,6 +333,7 @@ zplot.brma <- function(object, significance_level = stats::qnorm(0.975),
                        summary_max_samples = 10000,
                        conditioning_depth = "marginal",
                        integration_control = set_selection_likelihood_control(), ...) {
+  .require_analysis(object)
 
   # Preserve subclass conversions before using the default preparation path.
   for (model_class in class(object)) {
@@ -676,229 +678,22 @@ plot.zplot_brma <- function(x, plot_type = "base",
                              integration_control = x[["zplot"]][["data"]][["integration_control"]],
                              parallel = FALSE, cores = min(4, RoBMA.get_option("max_cores")), ...) {
 
-  BayesTools::check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"))
-  BayesTools::check_bool(plot_fit, "plot_fit")
-  BayesTools::check_bool(plot_extrapolation, "plot_extrapolation")
-  BayesTools::check_bool(plot_ci, "plot_ci")
-  BayesTools::check_bool(plot_thresholds, "plot_thresholds")
-  BayesTools::check_real(probs, "probs", lower = 0, upper = 1, check_length = 2)
-  max_samples <- .normalize_max_samples(max_samples, "max_samples")
-  BayesTools::check_bool(parallel, "parallel", allow_NA = FALSE)
-  BayesTools::check_int(cores, "cores", lower = 1L, allow_NA = FALSE)
-  .zplot_check_grid(from, to, by.hist, length.out.hist,
-                    names = c("by.hist", "length.out.hist"))
-  .zplot_check_grid(from, to, by.lines, length.out.lines,
-                    names = c("by.lines", "length.out.lines"))
-  has_integration_control <- !missing(integration_control) ||
-    "integration_control" %in% names(x[["zplot"]][["data"]])
-  if (has_integration_control) {
-    integration_control <- .check_selection_likelihood_control(
-      integration_control, argument = "integration_control"
-    )
-  }
-
-  integration_args <- if (has_integration_control) {
-    list(integration_control = integration_control)
-  } else {
-    list()
-  }
-  dots <- list(...)
-
-  # get line values first so we can set ylim
-  thresholds <- .zplot_threshold(x[["priors"]], .effect_direction(x))
-  ymax                <- 0
-  lines_fit           <- NULL
-  lines_extrapolation <- NULL
-
-  computational_args <- c(
-    "x", "probs", "max_samples", "parallel", "cores", "plot_ci", "extrapolate", "from", "to",
-    "by", "length.out", "as_data", "integration_control"
+  panel <- .zplot_panel(
+    x, plot_type, probs, max_samples, plot_fit, plot_extrapolation, plot_ci,
+    plot_thresholds, from, to, by.hist, length.out.hist, by.lines, length.out.lines,
+    dots_hist, dots_fit, dots_extrapolation, dots_thresholds, integration_control,
+    parallel, cores, ...,
+    has_integration_control = !missing(integration_control) ||
+      "integration_control" %in% names(x[["zplot"]][["data"]])
   )
-  pair_overrides <- any(c(
-    names(dots), names(dots_fit), names(dots_extrapolation)
-  ) %in% computational_args)
-  if (plot_fit && plot_extrapolation && !pair_overrides) {
-    if (!has_integration_control) {
-      .zplot_check_legacy_integration_control(x)
-    }
-    z_sequence <- .zplot_bins(
-      from       = from,
-      to         = to,
-      by         = by.lines,
-      length.out = length.out.lines,
-      type       = "dens",
-      thresholds = thresholds
-    )
-    paired_density <- .zplot_density_pair(
-      object             = x,
-      z_sequence         = z_sequence,
-      max_samples        = max_samples,
-      conditioning_depth = .zplot_stored_conditioning_depth(x),
-      integration_control = integration_control,
-      parallel = parallel, cores = cores
-    )
-    lines_fit <- .zplot_density_data(
-      z_sequence = z_sequence,
-      z_density  = paired_density[["fitted"]],
-      probs      = probs
-    )
-    lines_extrapolation <- .zplot_density_data(
-      z_sequence = z_sequence,
-      z_density  = paired_density[["extrapolated"]],
-      probs      = probs
-    )
-  }
-
-  # 1. Fit lines (Fitted model - with bias)
-  if (plot_fit && is.null(lines_fit)) {
-    dots_fit <- if(!is.null(dots_fit)) dots_fit else list()
-    lines_fit <- do.call(lines.zplot_brma, .zplot_deduplicate_call_args(c(
-      list(x = x, plot_type = plot_type, probs = probs, max_samples = max_samples,
-           parallel = parallel, cores = cores, extrapolate = FALSE, plot_ci = plot_ci, from = from, to = to,
-           by = by.lines, length.out = length.out.lines, as_data = TRUE,
-           .zplot_thresholds = thresholds),
-      integration_args, dots, dots_fit
-    )))
-  }
-
-  # 2. Extrapolation lines (unbiased zplot density)
-  if (plot_extrapolation && is.null(lines_extrapolation)) {
-    # prepare extrapolation dots with default blue color
-    dots_extrapolation <- if(!is.null(dots_extrapolation)) dots_extrapolation else list()
-    lines_extrapolation <- do.call(lines.zplot_brma, .zplot_deduplicate_call_args(c(
-      list(x = x, plot_type = plot_type, probs = probs, max_samples = max_samples,
-           parallel = parallel, cores = cores, extrapolate = TRUE, plot_ci = plot_ci, from = from, to = to,
-           by = by.lines, length.out = length.out.lines, as_data = TRUE,
-           .zplot_thresholds = thresholds,
-           col = "blue"), # default color if not in dots
-      integration_args, dots, dots_extrapolation
-    )))
-  }
-  if (plot_fit) {
-    ymax <- max(c(ymax, lines_fit$y, if (plot_ci) lines_fit$y_uCI))
-  }
-  if (plot_extrapolation) {
-    ymax <- max(c(
-      ymax,
-      lines_extrapolation$y,
-      if (plot_ci) lines_extrapolation$y_uCI
-    ))
-  }
-
-  # 3. Create histogram base
   plot <- hist.zplot_brma(
-    x               = x,
-    plot_type       = plot_type,
-    from            = from,
-    to              = to,
-    by              = by.hist,
-    length.out      = length.out.hist,
-    plot_thresholds = plot_thresholds,
-    dots_thresholds = dots_thresholds,
-    .zplot_auto_ymax = if (ymax != 0) ymax * 1.05 else NULL,
-    .zplot_thresholds = thresholds,
-    dots_hist       = dots_hist,
-    dots_all        = dots
+    x = x, plot_type = plot_type, from = from, to = to, by = by.hist,
+    length.out = length.out.hist, plot_thresholds = plot_thresholds,
+    dots_thresholds = dots_thresholds, .zplot_auto_ymax = panel$ymax,
+    .zplot_thresholds = panel$thresholds, dots_hist = dots_hist,
+    dots_all = panel$style$shared
   )
-
-  # 4. Add fit lines
-  if (plot_fit) {
-    dots_fit_lines <- .get_dots_lines_zplot(c(
-      .get_dots_lines_zplot(dots_fit, plot_type, defaults = FALSE),
-      .get_dots_lines_zplot(dots, plot_type, defaults = FALSE)
-    ), plot_type = plot_type)
-
-    if (plot_type == "base") {
-      if (plot_ci) {
-        graphics::polygon(
-          c(lines_fit$x, rev(lines_fit$x)),
-          c(lines_fit$y_lCI, rev(lines_fit$y_uCI)),
-          border = NA,
-          col    = scales::alpha(dots_fit_lines$col, dots_fit_lines$alpha)
-        )
-      }
-      graphics::lines(
-        lines_fit$x, lines_fit$y,
-        lwd = dots_fit_lines$lwd,
-        col = dots_fit_lines$col,
-        lty = dots_fit_lines$lty
-      )
-    } else if (plot_type == "ggplot") {
-      if (plot_ci) {
-        plot <- plot + ggplot2::geom_ribbon(
-          ggplot2::aes(
-            x    = lines_fit$x,
-            ymin = lines_fit$y_lCI,
-            ymax = lines_fit$y_uCI
-          ),
-          fill  = dots_fit_lines$color,
-          alpha = dots_fit_lines$alpha
-        )
-      }
-      plot <- plot + ggplot2::geom_line(
-        ggplot2::aes(
-          x = lines_fit$x,
-          y = lines_fit$y
-        ),
-        color     = dots_fit_lines$color,
-        linewidth = dots_fit_lines$linewidth,
-        linetype  = dots_fit_lines$linetype
-      )
-    }
-  }
-
-  # 5. Add extrapolation lines
-  if (plot_extrapolation) {
-    dots_ext_lines <- .get_dots_lines_zplot(c(
-      .get_dots_lines_zplot(dots_extrapolation, plot_type, defaults = FALSE),
-      .get_dots_lines_zplot(dots, plot_type, defaults = FALSE)
-    ), plot_type = plot_type, col = "blue")
-
-    if (plot_type == "base") {
-      if (plot_ci) {
-        graphics::polygon(
-          c(lines_extrapolation$x, rev(lines_extrapolation$x)),
-          c(lines_extrapolation$y_lCI, rev(lines_extrapolation$y_uCI)),
-          border = NA,
-          col    = scales::alpha(dots_ext_lines$col, dots_ext_lines$alpha)
-        )
-      }
-      graphics::lines(
-        lines_extrapolation$x, lines_extrapolation$y,
-        lwd = dots_ext_lines$lwd,
-        col = dots_ext_lines$col,
-        lty = dots_ext_lines$lty
-      )
-    } else if (plot_type == "ggplot") {
-      if (plot_ci) {
-        plot <- plot + ggplot2::geom_ribbon(
-          ggplot2::aes(
-            x    = lines_extrapolation$x,
-            ymin = lines_extrapolation$y_lCI,
-            ymax = lines_extrapolation$y_uCI
-          ),
-          fill  = dots_ext_lines$color,
-          alpha = dots_ext_lines$alpha
-        )
-      }
-      plot <- plot + ggplot2::geom_line(
-        ggplot2::aes(
-          x = lines_extrapolation$x,
-          y = lines_extrapolation$y
-        ),
-        color     = dots_ext_lines$color,
-        linewidth = dots_ext_lines$linewidth,
-        linetype  = dots_ext_lines$linetype
-      )
-    }
-  }
-
-  # return
-  if (plot_type == "base") {
-    return(invisible())
-  } else if (plot_type == "ggplot") {
-    return(plot)
-  }
+  .draw_zplot_curves(panel, plot, plot_type)
 }
 
 
@@ -985,6 +780,16 @@ hist.zplot_brma <- function(x, plot_type = "base",
   }
   dots[[".zplot_thresholds"]] <- NULL
 
+  z_hist <- .zplot_histogram(z, from, to, by, length.out, thresholds)
+  if (isTRUE(dots[["as_data"]])) {
+    return(.zplot_bars(z_hist))
+  }
+  .draw_zplot_histogram(z_hist, thresholds, plot_type, add, plot_thresholds,
+                         dots_thresholds, dots_hist, dots)
+}
+
+
+.zplot_histogram <- function(z, from, to, by, length.out, thresholds) {
   # create bin sequence using zplot helper (handles thresholds)
   z_sequence <- .zplot_bins(from = from, to = to, by = by,
     length.out = length.out, type = "hist", thresholds = thresholds)
@@ -1003,18 +808,23 @@ hist.zplot_brma <- function(x, plot_type = "base",
     # no z-statistic falls in the plotting range, so every bin is empty
     z_hist$density <- rep(0, length(z_hist$mids))
   }
+  z_hist
+}
 
-  df_hist <- data.frame(
+
+.zplot_bars <- function(z_hist) {
+  data.frame(
     x       = z_hist$mids,
     density = z_hist$density,
     breaks  = diff(z_hist$breaks)
   )
+}
 
-  # return data if requested via dots
-  if (isTRUE(dots[["as_data"]])) {
-    return(df_hist)
-  }
 
+.draw_zplot_histogram <- function(z_hist, thresholds, plot_type, add, plot_thresholds,
+                                  dots_thresholds, dots_hist, dots) {
+
+  df_hist <- .zplot_bars(z_hist)
   # Normalize threshold and shared aliases before applying component priority.
   dots_thresholds <- c(
     .get_dots_lines_zplot(dots_thresholds, plot_type, defaults = FALSE),
@@ -1253,8 +1063,15 @@ lines.zplot_brma <- function(x, plot_type = "base",
     return(df_density)
   }
 
-  # get line-specific parameters
   dots_lines <- .get_dots_lines_zplot(dots, plot_type = plot_type, col = col)
+  .draw_zplot_curve(df_density, plot_type, plot_ci, dots_lines)
+}
+
+
+.draw_zplot_curve <- function(df_density, plot_type, plot_ci, dots_lines) {
+
+  # ggplot evaluates the aesthetic mapping after the panel loop advances.
+  force(df_density)
 
   if (plot_type == "ggplot") {
     out <- list()

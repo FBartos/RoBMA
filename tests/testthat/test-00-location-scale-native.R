@@ -549,5 +549,5 @@ test_that("a fit's scale record starts empty although an earlier report was not 
   expect_identical(record(first)$decisions, record(second)$decisions)
   expect_identical(record(first)$counters[c("owners", "moves", "identity", "outside")],
                    record(second)$counters[c("owners", "moves", "identity", "outside")])
-  expect_identical(first$fit$mcmc, second$fit$mcmc)
+  expect_identical(BayesTools::bt_execution(first$fit)$mcmc, BayesTools::bt_execution(second$fit)$mcmc)
 })

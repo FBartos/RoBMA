@@ -785,9 +785,12 @@
   ### fit the model
   if (!extension) {
 
-    fit_data         <- .create_fit_data(data = data, priors = priors)
-    fit_formula_args <- .create_jags_formula_args(data = data, priors = priors)
-    model_syntax     <- .create_model_syntax(data = data, priors = priors)
+    model <- BayesTools::bt_model(
+      syntax = .create_model_syntax(data, priors),
+      data = .create_fit_data(data, priors),
+      priors = fit_priors,
+      predictors = .model_predictors(data, priors)
+    )
     declarations     <- .fit_sampler_declarations(data = data, priors = priors, fit_priors = fit_priors)
     sampler_report   <- .sampler_report_callback(
       selection = selection_fit,
@@ -796,16 +799,8 @@
 
     # its compilation of the formulas adds to the collection of the notes of
     # treatment-coded terms (a fit within a construction)
-    fit <- .formula_reference_zero_compile(data = data, BayesTools::JAGS_fit(
-      model_syntax          = model_syntax,
-      data                  = fit_data,
-      prior_list            = fit_priors,
-      formula_list          = .optional_jags_value(fit_formula_args[["formula_list"]]),
-      formula_data_list     = .optional_jags_value(fit_formula_args[["formula_data_list"]]),
-      formula_prior_list    = .optional_jags_value(fit_formula_args[["formula_prior_list"]]),
-      formula_scale_list    = .optional_jags_value(fit_formula_args[["formula_scale_list"]]),
-      formula_random_prior_list           = .optional_jags_value(fit_formula_args[["formula_random_prior_list"]]),
-      formula_random_effects_compile_list = .optional_jags_value(fit_formula_args[["formula_random_effects_compile_list"]]),
+    fit <- .formula_reference_zero_compile(data = data, tryCatch(BayesTools::bt_fit(
+      model = model,
       chains                = fit_control[["chains"]],
       adapt                 = fit_control[["adapt"]],
       burnin                = fit_control[["burnin"]],
@@ -830,7 +825,7 @@
       sampler_joint         = declarations[["sampler_joint"]],
       sampler_nested_weights = declarations[["sampler_nested_weights"]],
       sampler_probabilities = declarations[["sampler_probabilities"]]
-    ))
+    ), BayesTools_fit_error = identity))
 
   } else {
 
@@ -924,7 +919,7 @@
 # The number of retained draws of a fitted JAGS object, summed over chains.
 .fit_draw_count <- function(fit) {
 
-  chains <- fit[["mcmc"]]
+  chains <- BayesTools::bt_execution(fit)[["mcmc"]]
   if (is.null(chains)) {
     return(0L)
   }
@@ -974,6 +969,7 @@
 
   object[["fit"]] <- .fit(object)
   .stop_fit_errors(object[["fit"]])
+  object <- .bind_analysis(object, "fitted")
 
   object[["summary"]]      <- .object_summary(object)
   object[["coefficients"]] <- .object_coefficients(object)

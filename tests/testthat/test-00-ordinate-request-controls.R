@@ -5,14 +5,7 @@
     prior_effect = BayesTools::prior("normal", list(0, 1)),
     prior_heterogeneity = BayesTools::prior("point", list(.2)),
     only_priors = TRUE, silent = TRUE)
-  args <- .create_jags_formula_args(object$data, object$priors)
-  compiled <- lapply(names(args$formula_list), function(parameter) {
-    BayesTools::JAGS_formula(formula = args$formula_list[[parameter]], parameter = parameter,
-      data = args$formula_data_list[[parameter]], prior_list = args$formula_prior_list[[parameter]],
-      formula_scale = args$formula_scale_list[[parameter]], prior_random = args$formula_random_prior_list[[parameter]],
-      random_effects_compile = args$formula_random_effects_compile_list[[parameter]])
-  })
-  names(compiled) <- names(args$formula_list)
+  compiled <- .compile_test_predictors(object[["data"]], object[["priors"]])
   object$formula_design <- lapply(compiled, `[[`, "formula_design")
   samples <- cbind(mu = seq(-.1, .1, length.out = n_rows), tau = rep(.2, n_rows))
   fit <- structure(list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = n_rows),
@@ -22,6 +15,7 @@
   for (formula in compiled) priors <- c(priors, formula$prior_list)
   attr(fit, "prior_list") <- c(priors, .create_fit_priors(object$data, object$priors))
   object$fit <- as_bayestools_fit(fit)
+  object <- .bind_analysis(object, "fitted")
   object
 }
 

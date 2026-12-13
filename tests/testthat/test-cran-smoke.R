@@ -60,7 +60,7 @@ test_that("package loads and fits minimal brma and selection models", {
   expect_s3_class(fit_selection, "bselmodel")
   expect_s3_class(summary(fit_selection), "summary.brma")
   expect_true("RoBMA" %in% rjags::list.modules())
-  expect_match(paste(fit_selection$fit$model, collapse = "\n"), "dselnorm_", fixed = TRUE)
+  expect_match(paste(BayesTools::bt_execution(fit_selection$fit)$model, collapse = "\n"), "dselnorm_", fixed = TRUE)
 })
 
 test_that("native threads start, share the rows and join", {

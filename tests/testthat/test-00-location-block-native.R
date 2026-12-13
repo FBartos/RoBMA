@@ -588,7 +588,7 @@ test_that("frozen-state identities of the line moves hold in selection and Gauss
   # both labels, overwhelming evidence and the heterogeneity gate off occur
   expect_true(any(records$selection) && any(!records$selection))
   expect_gt(max(abs(records$log_odds)), 1000)
-  heterogeneity <- as.matrix(selection[["fit"]][["mcmc"]])
+  heterogeneity <- as.matrix(BayesTools::bt_execution(selection[["fit"]])[["mcmc"]])
   expect_true(any(heterogeneity[, grep("include_component_1_indicator$", colnames(heterogeneity))] == 0))
   scale <- pmax(1, abs(records$log_odds), abs(records$stage1))
   expect_lt(max(abs(records$full - records$stage1) / scale), 1e-10)
@@ -645,7 +645,7 @@ test_that("the location block owns eligible fits, keeps its sampler on update() 
 
   extended <- .location_one_chain(update(eligible, sample_extend = 40L))
   expect_setequal(owned(extended), members)
-  expect_identical(nrow(as.matrix(extended[["fit"]][["mcmc"]])), 140L)
+  expect_identical(nrow(as.matrix(BayesTools::bt_execution(extended[["fit"]])[["mcmc"]])), 140L)
 
   RoBMA.options(sampler.joint = "off")
   expect_length(owned(fit_bma()), 0L)
@@ -699,7 +699,7 @@ test_that("the evidence record tells a gate decided by the data from a mixing on
   expect_true(all(mixing$switched_on > 10 & mixing$switched_off > 10))
   expect_true(all(abs(mixing$switched_on - mixing$switched_off) <= 1))
   expect_true(all(mixing$inner_log_odds_max > -5))
-  draws <- as.matrix(fit[["fit"]][["mcmc"]])
+  draws <- as.matrix(BayesTools::bt_execution(fit[["fit"]])[["mcmc"]])
   expect_true(all(draws[, "mu_x_indicator"] == draws[1L, "mu_x_indicator"]))
 })
 

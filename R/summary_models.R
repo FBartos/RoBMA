@@ -36,21 +36,19 @@
 #' }
 #'
 #' @export
-summary_models <- function(object, ...) {
+summary_models <- BayesTools::summary_models
 
-  UseMethod("summary_models")
-}
-
-#' @export
+#' @exportS3Method BayesTools::summary_models
 summary_models.default <- function(object, ...) {
 
   stop("'summary_models' is available only for RoBMA objects.", call. = FALSE)
 }
 
 #' @rdname summary_models
-#' @export
+#' @exportS3Method BayesTools::summary_models
 summary_models.RoBMA <- function(object, type = "marginal",
                                  include_mcmc_diagnostics = TRUE, ...) {
+  .require_analysis(object)
 
   .warn_unused_dots(list(...), allowed = character(), caller = "summary_models()")
   BayesTools::check_char(type, "type")

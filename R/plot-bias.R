@@ -68,49 +68,10 @@ plot_weightfunction.brma  <- function(
     x, rescale_p_values = TRUE,
     prior = FALSE, plot_type = "base", show_data = TRUE,
     dots_data = NULL, dots_prior = NULL, ...) {
+  .require_analysis(x)
 
-  ### check user input
-  BayesTools::check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"))
-  BayesTools::check_bool(prior, "prior")
-  BayesTools::check_bool(rescale_p_values, "rescale_p_values")
-  BayesTools::check_bool(show_data, "show_data")
-  BayesTools::check_list(dots_data, "dots_data", allow_NULL = TRUE)
-  dots_raw <- list(...)
-  if (is.null(dots_data)) {
-    dots_data <- list()
-  }
-
-  if (!.is_weightfunction(x)) {
-    stop("'plot_weightfunction' is available only for models with a weightfunction component.", call. = FALSE)
-  }
-
-  ### obtain posterior samples in the plotting format
-  samples <- BayesTools::as_mixed_posteriors(
-    model      = x[["fit"]],
-    apply_modifiers = FALSE,
-    parameters = .as_mixed_posteriors_parameters(x, "omega")
-  )
-
-  ### set up plotting arguments
-  dots       <- do.call(.set_dots_plot, dots_raw)
-  dots_prior <- .set_dots_prior(dots_prior)
-  data_p     <- if (show_data) .weightfunction_observed_p_values(x) else NULL
-
-  # prepare the argument call
-  args                          <- dots
-  args$samples                  <- samples
-  args$parameter                <- "weightfunction"
-  args$plot_type                <- plot_type
-  args$prior                    <- prior
-  args$n_points                 <- 1000
-  args$n_samples                <- 10000
-  args$force_samples            <- FALSE
-  args$dots_prior               <- dots_prior
-  args$individual               <- FALSE
-  args$rescale_x                <- rescale_p_values
-  args$show_data                <- show_data
-  args$data                     <- data_p
-  args$dots_data                <- dots_data
+  args <- .weightfunction_plot_args(x, rescale_p_values, prior, plot_type, show_data,
+                                     dots_data, dots_prior, ...)
 
   # suppress messages about transformations
   plot <- suppressMessages(do.call(BayesTools::plot_posterior, args))
@@ -214,91 +175,14 @@ plot_pet_peese <- function(x, ...)  UseMethod("plot_pet_peese")
 plot_pet_peese.brma  <- function(
     x, show_data = TRUE,
     prior = FALSE, plot_type = "base", dots_prior = NULL, ...) {
+  .require_analysis(x)
 
 
-  ### check user input
-  BayesTools::check_char(plot_type, "plot_type", allow_values = c("base", "ggplot"))
-  BayesTools::check_bool(prior, "prior")
-  BayesTools::check_bool(show_data, "show_data")
-
-  if (!(.is_PET(x) || .is_PEESE(x))) {
-    stop("'plot_pet_peese' is available only for models with a PET or PEESE component.", call. = FALSE)
-  }
-  if (.is_mods(x)) {
-    stop("'plot_pet_peese' is not available for models with moderators.", call. = FALSE)
-  }
-
-  ### obtain posterior samples in the plotting format
-  location_parameter <- .check_and_select_plot_parameter(
-    parameter       = "mu",
-    parameter_mods  = NULL,
-    parameter_scale = NULL,
-    object          = x
-  )[["parameter"]]
-  samples <- BayesTools::as_mixed_posteriors(
-    model      = x[["fit"]],
-    apply_modifiers = FALSE,
-    parameters = .as_mixed_posteriors_parameters(
-      x,
-      c(location_parameter, if (.is_PET(x)) "PET", if (.is_PEESE(x)) "PEESE")
-    )
-  )
-
-  ### set up plotting arguments
-  dots       <- .set_dots_plot(...)
-  dots_prior <- .set_dots_prior(dots_prior)
-
-  # set plotting range (make sure all effect sizes are within the plotting range)
-  data_outcome <- data.frame(yi = .outcome_data_yi(x), sei = .outcome_data_sei(x))
-  if (is.null(dots[["ylim"]])) {
-    dots[["ylim"]] <- range(pretty(c(0, range(data_outcome$yi))))
-  }
-
-  # prepare the argument call
-  args                          <- dots
-  args$samples                  <- samples
-  args$parameter                <- "PETPEESE"
-  args$plot_type                <- plot_type
-  args$prior                    <- prior
-  args$n_points                 <- 1000
-  args$n_samples                <- 10000
-  args$force_samples            <- FALSE
-  args$dots_prior               <- dots_prior
-  args$individual               <- FALSE
-  args$effect_direction         <- .effect_direction(x)
+  info <- .pet_peese_plot_args(x, show_data, prior, plot_type, dots_prior, ...)
+  args <- info$args
 
   # suppress messages about transformations
   plot <- suppressMessages(do.call(BayesTools::plot_posterior, args))
 
-  # include data
-  if (show_data) {
-    data_dots <- .plot_point_style_defaults(dots)
-
-    if (plot_type == "ggplot") {
-      plot <- plot + ggplot2::geom_point(
-        ggplot2::aes(
-          x  = data_outcome$sei,
-          y  = data_outcome$yi),
-        size   = data_dots[["size"]],
-        shape  = data_dots[["pch"]],
-        colour = data_dots[["col"]],
-        fill   = data_dots[["bg"]]
-      )
-    } else if (plot_type == "base") {
-      graphics::points(
-        data_outcome$sei, data_outcome$yi,
-        cex = data_dots[["cex"]],
-        pch = data_dots[["pch"]],
-        col = data_dots[["col"]],
-        bg  = data_dots[["bg"]]
-      )
-    }
-  }
-
-  # return the plots
-  if (plot_type == "base") {
-    return(invisible(plot))
-  } else if (plot_type == "ggplot") {
-    return(plot)
-  }
+  .pet_peese_points(plot, plot_type, info$studies, info$dots)
 }

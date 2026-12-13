@@ -179,7 +179,7 @@ test_that("public weighted LOO and diagnostics integrate rather than retain samp
   for(direction in c("positive", "negative")){
     object <- .weighted_cluster_loo_replay(direction)
     changed <- object
-    draws <- as.matrix(object$fit$mcmc)
+    draws <- as.matrix(BayesTools::bt_execution(object$fit)$mcmc)
     draws[, grep("gamma", colnames(draws))] <- -100
     changed$fit <- BayesTools::JAGS_with_draws(object$fit, coda::mcmc.list(coda::mcmc(draws)))
     expect_false(isTRUE(all.equal(

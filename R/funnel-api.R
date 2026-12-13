@@ -265,6 +265,7 @@ funnel.brma <- function(x, residual, type = "LOO-PIT",
                         sampling_heterogeneity = TRUE, sampling_bias = TRUE,
                         max_samples = 10000,
                         plot_type = "base", ...) {
+  .require_analysis(x)
 
   previous_threads <- .native_threads_configure(.resolve_native_threads(x))
   if (!is.null(previous_threads)) {
@@ -398,6 +399,7 @@ bfunnel.default <- function(x, ...) {
 bfunnel.brma <- function(x, sampling_heterogeneity = TRUE,
                          sampling_bias = TRUE, max_samples = 10000,
                          plot_type = "base", ...) {
+  .require_analysis(x)
 
   previous_threads <- .native_threads_configure(.resolve_native_threads(x))
   if (!is.null(previous_threads)) {

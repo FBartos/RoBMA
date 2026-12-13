@@ -61,6 +61,7 @@
 #' @importFrom stats cooks.distance
 #' @exportS3Method
 cooks.distance.brma <- function(model, ...) {
+  .require_analysis(model)
 
   .check_fixed_location_influence_available(model, "cooks.distance")
 

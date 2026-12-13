@@ -27,15 +27,14 @@ context("Random-slope correlation routes")
 .random_correlation_zero_sd_fit <- function() {
 
   fit   <- .random_correlation_fit()
-  chain <- fit[["fit"]][["mcmc"]][[1L]]
+  .require_analysis(fit)
+  chain <- BayesTools::bt_execution(fit[["fit"]])$mcmc[[1L]]
   chain[3:4, "mu__xRE_ALLOCx_heterogeneity__weight[1]"] <- 1
   chain[3:4, "mu__xRE_ALLOCx_heterogeneity__weight[2]"] <- 0
   chain[3:4, "mu__xREx__study_intercept"] <-
     chain[3:4, "mu__xRE_ALLOCx_heterogeneity__allocation_sd"]
   chain[3:4, "mu__xREx__study_x"] <- 0
-  fit[["fit"]][["mcmc"]][[1L]] <- chain
-
-  return(fit)
+  .test_replay_rows(fit, chain)
 }
 
 .random_correlation_selection <- function(fit, name) {

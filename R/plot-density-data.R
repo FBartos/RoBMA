@@ -1,0 +1,261 @@
+# Resolve by ID. The plotted level is a coefficient cell, not a marginal mean:
+# an excluded factor is a point even when the intercept remains active.
+.density_plot_targets <- function(object, entry, standardized_coefficients, level, individual) {
+
+  unsupported <- function() stop(errorCondition(
+    "Detached density data are unavailable for this target.",
+    class = "RoBMA_detached_density_unavailable", call = NULL
+  ))
+  if (is.null(object[["fit"]]) || entry[["component"]] == "bias" ||
+      entry[["parameter"]] %in% c("bias", "PET", "PEESE", "omega")) unsupported()
+  random <- identical(entry[["component"]], "random")
+  group <- identical(entry[["role"]], "formula_coefficient_group")
+  if (!group && (individual || !is.null(level))) {
+    if (!is.null(entry[["parent_parameter"]])) {
+      stop("Select the whole factor term in 'parameter' to use 'level' or 'individual'.", call. = FALSE)
+    }
+    if (individual) stop("'individual = TRUE' requires a whole factor term.", call. = FALSE)
+    stop("'level' requires a factor-valued posterior.", call. = FALSE)
+  }
+  cat <- BayesTools::parameter_catalog(object[["fit"]], transform_scaled = !standardized_coefficients,
+                                       apply_modifiers = FALSE)
+  ids <- if (group) entry[["member_quantity_ids"]][[1L]] else entry[["quantity_id"]]
+  q <- cat[["quantities"]]
+  rows <- match(ids, q[["quantity_id"]])
+  if (!length(rows) || anyNA(rows) || anyDuplicated(rows)) unsupported()
+  if (group) {
+    # Reference cells remain addressable directly but do not enter the term plot.
+    reference <- vapply(q[["extraction_key"]][rows], function(key) {
+      identical(key$type, "factor_level") && !length(key$dependencies)
+    }, logical(1))
+    rows <- rows[!reference]
+    if (!length(rows)) unsupported()
+  }
+  levels <- NULL
+  if (group) {
+    levels <- vapply(q[["label_parts"]][rows], function(parts) {
+      paste(unname(parts[["levels"]]), collapse = ", ")
+    }, character(1), USE.NAMES = FALSE)
+    if (anyDuplicated(levels) || any(!nzchar(levels))) unsupported()
+  }
+  indices <- seq_along(rows)
+  if (!is.null(level)) {
+    if (!is.character(level) || !length(level) || anyNA(level) || anyDuplicated(level) ||
+        !all(level %in% levels)) {
+      stop("'level' must name distinct fitted levels.", call. = FALSE)
+    }
+    indices <- match(level, levels)
+  }
+  selections <- lapply(rows[indices], function(i) {
+    selection <- BayesTools::parameter_catalog_resolve(cat, q[["canonical_name"]][i],
+      namespace = q[["namespace"]][i], component = q[["component"]][i])
+    if (!identical(selection[["quantity_id"]], q[["quantity_id"]][i]) ||
+        (!random && !selection[["quantities"]][["extraction_key"]][[1L]][["type"]] %in% c("coordinate", "factor_level"))) {
+      unsupported()
+    }
+    selection
+  })
+  list(selections = selections, levels = levels, selected = indices)
+}
+
+.density_prior_curve <- function(fit, selection, conditional, transformation, prior_range) {
+
+  # An unmixed scalar coordinate has an analytic prior. Evaluate that law on
+  # the requested window, including vertical segments at truncation points.
+  q <- selection[["quantities"]]
+  key <- q[["extraction_key"]][[1L]]
+  if (identical(key$type, "coordinate") && length(key$dependencies) == 1L) {
+    declared <- attr(fit, "prior_list", exact = TRUE)[[key$dependencies]]
+    if (BayesTools::is.prior.simple(declared) && !BayesTools::is.prior.point(declared) &&
+        !BayesTools::is.prior.discrete(declared) && !BayesTools::is.prior.factor(declared) &&
+        !BayesTools::is.prior.mixture(declared) && !BayesTools::is.prior.spike_and_slab(declared)) {
+      line <- stats::density(declared, x_range = prior_range, n_points = 1000L,
+                             transformation = transformation, transformation_settings = TRUE)
+      return(BayesTools::posterior_curve(density = line))
+    }
+  }
+  law <- BayesTools::parameter_prior_density(fit, selection, conditional = conditional)
+  .density_prior_law_curve(law, transformation, prior_range)
+}
+
+.density_prior_law_curve <- function(law, transformation, prior_range = NULL) {
+
+  if (is.null(law)) {
+    stop(errorCondition("A prior curve is unavailable for this quantity.",
+      class = "RoBMA_detached_density_unavailable", call = NULL))
+  }
+  tryCatch(BayesTools::posterior_curve(density = law, transformation = transformation, prior_range = prior_range),
+           BayesTools_prior_display_unavailable = function(e) .density_target_unavailable(conditionMessage(e)))
+}
+
+.density_estimated_curve <- function(object, selection, event, method, control, spec = NULL,
+                                     target = NULL, level = NULL) {
+
+  q <- selection[["quantities"]]
+  key <- q[["extraction_key"]][[1L]]
+  parameter <- if (is.null(target)) q[["canonical_name"]] else target[["parameter"]]
+  if (!is.null(target)) spec <- target[["parameter_spec"]]
+  if (is.null(spec)) spec <- if (key[["type"]] == "factor_level") {
+    list(type = "linear", weights = stats::setNames(key[["weights"]], key[["dependencies"]]))
+  } else list(type = "primitive")
+  spec[["conditional"]] <- event
+  spec[["conditional_rule"]] <- "AND"
+  result <- .iwmde_estimate_density(
+    context = .iwmde_context(object, control[["integration_control"]]), parameter = parameter,
+    density_method = method, density_control = control, outputs = "density", parameter_spec = spec,
+    metadata = list(parameter = parameter, level = level)
+  )
+  diagnostic <- result[["diagnostics"]][["density"]]
+  if (!identical(diagnostic[["status"]], "ok") || is.null(result[["posterior_density"]])) {
+    diagnostic <- .plot_brma_display_iwmde_diagnostic(diagnostic, target$display_transform)
+    details <- structure(list(), iwmde_diagnostics = stats::setNames(list(diagnostic), parameter))
+    stop(.plot_brma_iwmde_unavailable_error(details, method, parameter))
+  }
+  density <- result[["posterior_density"]]
+  atoms <- diagnostic[["point_masses"]]
+  if (!is.null(target$display_transform)) {
+    density <- .plot_brma_transform_iwmde_density(density, target$display_transform)
+    atoms <- .plot_brma_transform_iwmde_point_masses(atoms, target$display_transform)
+  }
+  list(density = density, atoms = atoms,
+       warning = .iwmde_diagnostics_density_warning(diagnostic[["diagnostics"]]))
+}
+
+.density_posterior_curve <- function(object, selection, conditional, owner, transformation,
+                                     method, control, target = NULL, level = NULL) {
+
+  fit <- object[["fit"]]
+  q <- selection[["quantities"]]
+  draws <- as.numeric(as.matrix(BayesTools::parameter_draws(fit, selection)))
+  state <- BayesTools::parameter_gate_states(fit, selection)
+  if (is.null(state)) {
+    fixed <- identical(q[["status"]], "structural") && is.finite(q[["fixed_value"]])
+    if (!fixed && length(q[["support"]][[1L]][["points"]])) {
+      stop(errorCondition("Posterior atom membership is unavailable.",
+        class = "RoBMA_detached_density_unavailable", call = NULL))
+    }
+    state <- list(known = TRUE, defined = rep(TRUE, length(draws)),
+                  atom = rep(if (fixed) q[["fixed_value"]] else NA_real_, length(draws)))
+  }
+  if (!isTRUE(state[["known"]]) || length(state[["atom"]]) != length(draws) ||
+      length(state[["defined"]]) != length(draws) || anyNA(state[["defined"]])) {
+    stop(errorCondition("Posterior component membership is unavailable.",
+      class = "RoBMA_detached_density_unavailable", call = NULL))
+  }
+  event <- if (conditional) state[["event"]]
+  keep <- state[["defined"]]
+  if (!is.null(event)) {
+    if (length(event) != length(draws) || anyNA(event)) stop("Invalid inclusion event.", call. = FALSE)
+    keep <- keep & event
+  }
+  if (!any(keep)) stop("No posterior draws satisfy the requested condition.", call. = FALSE)
+  continuous <- keep & is.na(state[["atom"]])
+  points <- state[["atom"]][keep & !continuous]
+  locations <- sort(unique(points))
+  atoms <- data.frame(x = locations, mass = vapply(locations, function(x) {
+    sum(points == x) / sum(keep)
+  }, numeric(1)))
+  support <- q[["support"]][[1L]]
+  bounds <- if (isTRUE(support[["exact"]])) support[["bounds"]] else c(-Inf, Inf)
+  density <- NULL
+  warnings <- character()
+  if (any(continuous) && .density_method_uses_precomputed(method)) {
+    estimate <- .density_estimated_curve(object, selection, if (!is.null(event)) owner, method, control,
+                                          target = target, level = level)
+    density <- estimate[["density"]]
+    atoms <- estimate[["atoms"]][, c("x", "mass"), drop = FALSE]
+    warnings <- estimate[["warning"]]
+  }
+  curve <- BayesTools::posterior_curve(draws = draws[continuous], atoms = atoms, bounds = bounds,
+    density = density, transformation = transformation)
+  list(curve = curve, source_rows = length(draws), retained_rows = sum(keep),
+       event = if (is.null(event)) NULL else owner,
+       event_probability = if (is.null(event)) 1 else mean(event), warnings = warnings)
+}
+
+.prepare_density_plot <- function(object, parameter, parameter_mods, parameter_scale,
+                                  component, standardized_coefficients, conditional, prior,
+                                  posterior, output_measure, transform, level, individual,
+                                  density_method, density_control, prior_range = NULL) {
+
+  for (arg in c("standardized_coefficients", "conditional", "prior", "individual")) {
+    BayesTools::check_bool(get(arg), arg, allow_NA = FALSE)
+  }
+  if (conditional && !.is_RoBMA(object)) stop("'conditional' plots are available only for RoBMA objects.", call. = FALSE)
+  method <- .density_method_normalize(density_method)
+  if (.density_method_uses_precomputed(method)) .iwmde_check_density_method_supported(object, method)
+  control <- if (.density_method_uses_precomputed(method) || !is.null(density_control)) {
+    .density_control_normalize(method, density_control)
+  }
+  entry <- .check_and_select_plot_parameter(parameter, parameter_mods, parameter_scale,
+                                            object = object, component = component)
+  target <- NULL
+  if (.density_method_uses_precomputed(method)) {
+    if (identical(entry[["component"]], "random")) {
+      if (conditional) .iwmde_stop_unavailable(.iwmde_unavailable(
+        reason = "Conditional random-effect plots support 'density_method = \"KDE\"' only.",
+        type = "conditional_random"))
+      target <- .brma_random_parameter_density_target(object, entry$parameter,
+        operation = "plots", standardized_coefficients = standardized_coefficients)
+      if (is.null(target$parameter)) .iwmde_stop_unavailable(target)
+    } else if (.plot_brma_ordered_target(object, entry)) {
+      .density_target_unavailable("This density method requires the dedicated ordered estimator.")
+    }
+  }
+  targets <- .density_plot_targets(object, entry, standardized_coefficients, level, individual)
+  original <- .density_original_basis(object, entry, targets, standardized_coefficients)
+  if (original && !posterior) {
+    return(.prepare_declared_prior(object, parameter, parameter_mods, parameter_scale, standardized_coefficients,
+                                   output_measure, transform, component, level, individual))
+  }
+  effect <- .plot_output_setup(object, entry[["parameter"]], entry, output_measure, transform)
+  if (!posterior && .effect_output_requested(effect) && !.is_effect_location_parameter(entry[["parameter"]])) {
+    stop("'output_measure' and 'transform' are only available for effect-size location priors.", call. = FALSE)
+  }
+  transformation <- .effect_plot_transformation(effect)
+  owner <- if (is.null(entry[["parent_parameter"]])) entry[["parameter"]] else entry[["parent_parameter"]]
+  layers <- if (original) {
+    .density_original_layers(object, entry, targets, owner, conditional, prior, transformation, method, control, prior_range)
+  } else lapply(seq_along(targets$selections), function(i) {
+    sel <- targets$selections[[i]]
+    q <- sel[["quantities"]]
+    post <- if (posterior) .density_posterior_curve(object, sel, conditional, owner, transformation, method,
+      control, target = target, level = targets$levels[targets$selected[i]])
+    prior_curve <- if (prior) .density_prior_curve(object[["fit"]], sel, conditional, transformation, prior_range)
+    list(id = q[["quantity_id"]], name = q[["canonical_name"]], scale = q[["display_scale"]],
+         posterior = post, prior = prior_curve)
+  })
+  label <- if (identical(entry[["component"]], "random")) {
+    .brma_random_parameter_specs(targets$selections[[1L]]$quantities)$label
+  } else if (is.null(entry[["parent_parameter"]])) {
+    .plot_parameter_label(entry[["parameter"]], effect, entry, object)
+  } else {
+    label <- entry[["selection"]][["quantities"]][["display_label"]]
+    if (.effect_output_active(effect)) paste0(label, " (", effect[["label"]], ")") else label
+  }
+  list(parameter = entry[["parameter"]], component = entry[["component"]], label = label,
+       conditional = conditional, method = if (posterior) method else "prior",
+       transform = effect[["transform"]], input_measure = effect[["input_measure"]],
+       output_measure = effect[["output_measure"]], levels = targets$levels,
+       selected = targets$selected, individual = individual, layers = layers)
+}
+
+.prepare_plot_posterior <- function(object, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
+                                    prior = FALSE, standardized_coefficients = FALSE, conditional = FALSE,
+                                    output_measure = NULL, transform = NULL, density_method = "KDE",
+                                    density_control = NULL, component = "auto", level = NULL, individual = FALSE,
+                                    prior_range = NULL) {
+  .prepare_density_plot(object, parameter, parameter_mods, parameter_scale, component, standardized_coefficients,
+    conditional, prior, TRUE, output_measure, transform, level, individual, density_method, density_control, prior_range)
+}
+
+.prepare_plot_prior <- function(object, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
+                                standardized_coefficients = TRUE, output_measure = NULL, transform = NULL,
+                                component = "auto", level = NULL, individual = FALSE) {
+  if (is.null(object[["fit"]])) {
+    return(.prepare_declared_prior(object, parameter, parameter_mods, parameter_scale, standardized_coefficients,
+                                   output_measure, transform, component, level, individual))
+  }
+  .prepare_density_plot(object, parameter, parameter_mods, parameter_scale, component, standardized_coefficients,
+    FALSE, TRUE, FALSE, output_measure, transform, level, individual, "KDE", NULL)
+}

@@ -203,6 +203,7 @@ bridgesampling::bayes_factor
 #' @export
 #' @exportS3Method bridgesampling::bridge_sampler
 bridge_sampler.brma <- function(samples, ...) {
+  .require_analysis(samples)
   marglik <- .brma_stored_marglik(samples)
   # a stored BayesTools result is the wrapper of its upstream object even when
   # it carries the class of one
@@ -341,6 +342,7 @@ bridge_sampler.brma <- function(samples, ...) {
 #' @export
 #' @exportS3Method bridgesampling::logml
 logml.brma <- function(x, ...) {
+  .require_analysis(x)
   marglik <- .brma_stored_marglik(x)
   if (inherits(marglik, "bridge_list")) {
     return(bridgesampling::logml(marglik))
@@ -456,6 +458,7 @@ logml.brma <- function(x, ...) {
 #' @export
 #' @exportS3Method bridgesampling::post_prob
 post_prob.brma <- function(x, ..., prior_prob = NULL, model_names = NULL) {
+  .require_analysis(x)
   dots <- list(...)
   mc <- match.call()
 
@@ -577,6 +580,8 @@ post_prob.brma <- function(x, ..., prior_prob = NULL, model_names = NULL) {
 #' @export
 #' @exportS3Method bridgesampling::bf
 bf.brma <- function(x1, x2, log = FALSE, ...) {
+  .require_analysis(x1)
+  if (!missing(x2)) .require_analysis(x2)
   if (!inherits(x2, "brma")) {
     stop("x2 needs to be of class 'brma'.", call. = FALSE)
   }
@@ -619,6 +624,8 @@ bf.brma <- function(x1, x2, log = FALSE, ...) {
 #' @export
 #' @exportS3Method bridgesampling::bayes_factor
 bayes_factor.brma <- function(x1, x2, log = FALSE, ...) {
+  .require_analysis(x1)
+  if (!missing(x2)) .require_analysis(x2)
   out <- bf.brma(x1, x2, log = log, ...)
   if (inherits(out, "bf.brma")) {
     mc <- match.call()

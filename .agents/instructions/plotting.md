@@ -56,12 +56,12 @@ priors by mechanism (no bias, selection models, PET/PEESE). Individual rows
 retain declared prior order, including null priors. BayesTools renders the
 resulting probabilities and cells.
 
-Do not introduce this layering for a trivial plot that has only one backend, and
-do not force unrelated plot families into one abstraction.
-
-When supported, `as_data = TRUE` returns the computed data without drawing.
-Both renderers must use the same computed values. Base methods return
-`invisible(NULL)`; ggplot methods return the plot object.
+Every plot family needs a portable data-only operation, even with one backend.
+Use `prepare_plot()` for a versioned family payload, `draw_plot()` for layout
+and rendering. Keep the existing data and drawing returns of public methods.
+Validate values, keys, measures and status before drawing. Never capture the
+source fit, callbacks, session state or devices in plot data. Verify a fresh
+session can redraw the payload and compare its layers with the public call.
 
 Normalize defaults shared by both backends once, in the dispatcher or a focused
 options helper. Render semantic layers in the same order in both backends;

@@ -11,12 +11,13 @@ parameter metadata, summaries, selectors, and public result interfaces.
 See [maintainer decisions](decision-rationale.md) for the reasons behind the
 Cook's distance, posterior VIF, and pooled-heterogeneity conventions below.
 
-RoBMA fits and extends through `BayesTools::JAGS_fit()` and
-`BayesTools::JAGS_extend()` using the JAGS 5 backend. The `brma` object's
-`fit` component holds a `BayesTools_fit`. Use its coda methods for draws,
-preserving within-chain timing and chain-major row order. BayesTools owns
-the chain states, model reconstruction, adaptation and worker lifecycle.
-RoBMA forwards the JASP progress flag and subgroup label to BayesTools.
+RoBMA binds predictors with `.model_predictors()`, executes the resulting
+`BayesTools::bt_model()` using `BayesTools::bt_fit()`, and extends the
+realized source with `BayesTools::JAGS_extend()`. Invoke `.require_analysis()`
+before accessing stored results, including cached print methods. A successful
+extension rebinds the analysis and invalidates derived results. Use the coda
+methods or `BayesTools::bt_execution()` for chain-major draws. BayesTools
+owns the terminal RNG and execution state. Forward JASP progress settings.
 Progress ticks within a sampling run share its adaptation and its selection
 sampler report, including when chains run on parallel workers.
 

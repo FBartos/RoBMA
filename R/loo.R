@@ -30,7 +30,7 @@ loo::loo_model_weights
 # ---------------------------------------------------------------------------- #
 
 #' @export
-add_loo <- function(object, ...) UseMethod("add_loo")
+add_loo <- BayesTools::add_loo
 
 
 #' @title Add LOO-PSIS to brma Objects
@@ -165,8 +165,9 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 #' \insertCite{vehtari2024pareto}{RoBMA}
 #'
 #' @aliases add_loo
-#' @export
+#' @exportS3Method BayesTools::add_loo
 add_loo.brma <- function(object, unit = "estimate", r_eff = NULL, parallel = FALSE, ...) {
+  .require_analysis(object)
   unit <- .normalize_unit(unit)
   BayesTools::check_bool(parallel, "parallel")
 
@@ -540,7 +541,8 @@ add_loo.brma <- function(object, unit = "estimate", r_eff = NULL, parallel = FAL
 # ---------------------------------------------------------------------------- #
 .loo_chain_id <- function(fit, n_samples) {
 
-  if (is.null(fit[["mcmc"]])) {
+  chains <- coda::as.mcmc.list(fit)
+  if (!length(chains)) {
     stop(
       "Cannot infer LOO chain IDs because fitted MCMC draws are missing. ",
       "Supply 'r_eff' explicitly.",
@@ -548,7 +550,7 @@ add_loo.brma <- function(object, unit = "estimate", r_eff = NULL, parallel = FAL
     )
   }
 
-  chain_lengths <- vapply(fit[["mcmc"]], NROW, integer(1))
+  chain_lengths <- vapply(chains, NROW, integer(1))
   chain_id      <- rep(seq_along(chain_lengths), times = chain_lengths)
 
   if (length(chain_id) != n_samples) {
@@ -569,7 +571,7 @@ add_loo.brma <- function(object, unit = "estimate", r_eff = NULL, parallel = FAL
 # ---------------------------------------------------------------------------- #
 
 #' @export
-add_waic <- function(object, ...) UseMethod("add_waic")
+add_waic <- BayesTools::add_waic
 
 
 #' @title Add WAIC to brma Objects
@@ -611,8 +613,9 @@ add_waic <- function(object, ...) UseMethod("add_waic")
 #' @seealso \code{\link{waic.brma}}, \code{\link{add_loo}}, \code{\link[loo]{waic}}
 #'
 #' @aliases add_waic
-#' @export
+#' @exportS3Method BayesTools::add_waic
 add_waic.brma <- function(object, unit = "estimate", ...) {
+  .require_analysis(object)
   unit <- .normalize_unit(unit)
 
   # compute the log-likelihood matrix (S x K)
@@ -684,6 +687,7 @@ loo <- function(x, ...) UseMethod("loo")
 #' @aliases loo
 #' @export
 loo.brma <- function(x, unit = "estimate", ...) {
+  .require_analysis(x)
   return(.check_loo_target(x, unit = unit))
 }
 
@@ -758,12 +762,13 @@ loo.brma <- function(x, unit = "estimate", ...) {
 #' @seealso \code{\link{loo.brma}}, \code{\link{add_waic}}
 #'
 #' @export
-log_lik <- function(object, ...) UseMethod("log_lik")
+log_lik <- BayesTools::log_lik
 
 
 #' @rdname log_lik
-#' @export
+#' @exportS3Method BayesTools::log_lik
 log_lik.brma <- function(object, unit = "estimate", ...) {
+  .require_analysis(object)
 
   return(.log_lik.brma(object, unit = unit, caller = "log_lik()"))
 }
@@ -799,6 +804,7 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
 #'
 #' @export
 logLik.brma <- function(object, unit = "estimate", ...) {
+  .require_analysis(object)
   out <- .log_lik.brma(object, unit = unit, caller = "logLik()")
   class(out) <- c("logLik.brma", class(out))
   return(out)
@@ -833,6 +839,7 @@ print.logLik.brma <- function(x, ...) {
 #' @rdname information_criteria_brma
 #' @export
 AIC.brma <- function(object, ..., k = 2) {
+  .require_analysis(object)
 
   stop(
     "AIC() is not defined for brma objects because RoBMA does not expose a ",
@@ -846,6 +853,7 @@ AIC.brma <- function(object, ..., k = 2) {
 #' @rdname information_criteria_brma
 #' @export
 BIC.brma <- function(object, ...) {
+  .require_analysis(object)
 
   stop(
     "BIC() is not defined for brma objects because RoBMA does not expose a ",
@@ -918,6 +926,7 @@ loo_compare <- function(x, ...) UseMethod("loo_compare")
 #' @aliases loo_compare
 #' @export
 loo_compare.brma <- function(x, ..., unit = "estimate") {
+  .require_analysis(x)
   return(.loo_compare_objects(c(list(x), list(...)), unit))
 }
 
@@ -1054,6 +1063,7 @@ loo_model_weights.brma <- function(
     x, ..., unit = "estimate", method = c("stacking", "pseudobma"),
     optim_method = "BFGS", optim_control = list(), BB = TRUE, BB_n = 1000,
     alpha = 1, r_eff_list = NULL, cores = getOption("mc.cores", 1)) {
+  .require_analysis(x)
 
   unit   <- .normalize_unit(unit)
   dots   <- list(...)
@@ -1187,6 +1197,7 @@ waic <- function(x, ...) UseMethod("waic")
 #' @export
 #' @exportS3Method loo::waic
 waic.brma <- function(x, unit = "estimate", ...) {
+  .require_analysis(x)
   return(.check_waic_target(x, unit = unit))
 }
 
@@ -1230,6 +1241,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #' @aliases loo_weights
 #' @exportS3Method
 loo_weights.brma <- function(object, unit = "estimate", ...) {
+  .require_analysis(object)
 
   if (inherits(unit, c("brma", "loo"))) {
     stop(
@@ -1280,6 +1292,7 @@ check_loo <- function(object, ...) UseMethod("check_loo")
 #' @aliases check_loo
 #' @exportS3Method
 check_loo.brma <- function(object, unit = "estimate", ...) {
+  .require_analysis(object)
   # extract loo
   unit       <- .normalize_unit(unit)
   loo_result <- loo.brma(object, unit = unit)

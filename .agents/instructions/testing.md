@@ -194,16 +194,10 @@ old baseline artifacts are preserved rather than resealed.
 `ROBMA_TEST_QUIET_SKIPS=TRUE` retains skip counts while suppressing individual
 skip reports in profile-runner output.
 
-Two session caches persist across the tests of one R session: the plans of
-`hypothesis()`, `hypothesis_quantities()`, and the marginal-means methods (per
-object; kept by the BayesTools hypothesis engine), and the display-independent
-qCMDE normalizations (per fit, target, and control; kept by RoBMA and dropped by
-the `clear_cache()` of its density backends). A reload of the RoBMA or the
-BayesTools code empties both. A test that mocks a function they are built with
-between two requests on one fit calls `BayesTools::hypothesis_cache_clear()`
-(which also calls `.iwmde_qcmde_cache_clear()` through the backends) first and
-defers it on exit, so that no plan or normalization built under a mock is read
-by another test.
+The hypothesis engine shares plans only within one request. RoBMA caches
+display-independent qCMDE normalizations per fit, target and control for the
+session. Reloading either package drops the entries. Tests that mock the
+normalization code call `.iwmde_qcmde_cache_clear()` before and after the mock.
 
 ## Correctness Evidence
 

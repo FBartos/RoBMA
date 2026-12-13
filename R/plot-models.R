@@ -97,13 +97,10 @@
 #' @seealso [summary_models()], [plot.brma()]
 #' @md
 #' @export
-plot_models <- function(x, ...) {
-
-  UseMethod("plot_models")
-}
+plot_models <- BayesTools::plot_models
 
 
-#' @export
+#' @exportS3Method BayesTools::plot_models
 plot_models.default <- function(x, ...) {
 
   stop("'plot_models' requires a fitted model-averaged RoBMA object.", call. = FALSE)
@@ -111,35 +108,23 @@ plot_models.default <- function(x, ...) {
 
 
 #' @rdname plot_models
-#' @export
+#' @exportS3Method BayesTools::plot_models
 plot_models.RoBMA <- function(x, parameter = NULL, component = "auto",
                               predictor_view = "levels", component_view = "inclusion",
                               group_labels = FALSE, labels = NULL, decreasing = TRUE,
                               separator_probability, model_ticks = TRUE,
                               col = NULL, col_bias = NULL, legend = FALSE,
                               legend_position = "bottom", plot_type = "base", ...) {
+  .require_analysis(x)
 
   .check_unused_dots(list(...), allowed = character(), caller = "plot_models()")
-  BayesTools::check_bool(group_labels, "group_labels", allow_NA = FALSE)
-  if (!is.null(col)) {
-    .plot_models_check_named(col, "col")
-    .plot_models_check_keys(col, c("positive", "negative", "included", "excluded"), "col")
-  }
-  data <- .plot_models_data(x, parameter, component, predictor_view, component_view,
-                           group_labels, labels, col_bias, col["excluded"])
-  BayesTools::plot_model_probabilities(
-    model_probabilities   = data[["probabilities"]],
-    cells                 = data[["cells"]],
-    group_labels          = group_labels,
-    decreasing            = decreasing,
-    separator_probability = separator_probability,
-    model_ticks           = model_ticks,
-    col                   = c(col, data[["colors"]]),
-    legend                = legend,
-    legend_position       = legend_position,
-    state_labels          = data[["state_labels"]],
-    plot_type             = plot_type
-  )
+  data <- prepare_plot(x, kind = "models", parameter = parameter, component = component,
+                       predictor_view = predictor_view, component_view = component_view,
+                       group_labels = group_labels, labels = labels, decreasing = decreasing,
+                       model_ticks = model_ticks, col = col, col_bias = col_bias,
+                       legend = legend, legend_position = legend_position)
+  if (missing(separator_probability)) return(draw_plot(data, plot_type))
+  draw_plot(data, plot_type, separator_probability = separator_probability)
 }
 
 

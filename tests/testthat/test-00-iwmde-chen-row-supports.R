@@ -220,19 +220,7 @@ test_that("a linear target with one common support keeps the weights of the exac
     prior_heterogeneity = BayesTools::prior("point", list(location = .1)),
     only_priors = TRUE, silent = TRUE
   )
-  args <- .create_jags_formula_args(object[["data"]], object[["priors"]])
-  compiled <- lapply(names(args[["formula_list"]]), function(parameter) {
-    BayesTools::JAGS_formula(
-      formula = args[["formula_list"]][[parameter]], parameter = parameter,
-      data = args[["formula_data_list"]][[parameter]],
-      prior_list = args[["formula_prior_list"]][[parameter]],
-      formula_scale = args[["formula_scale_list"]][[parameter]],
-      prior_random = args[["formula_random_prior_list"]][[parameter]],
-      random_effects_compile =
-        args[["formula_random_effects_compile_list"]][[parameter]]
-    )
-  })
-  names(compiled) <- names(args[["formula_list"]])
+  compiled <- .compile_test_predictors(object[["data"]], object[["priors"]])
   object[["formula_design"]] <- lapply(compiled, `[[`, "formula_design")
   map <- compiled[["mu"]][["formula_design"]][["name_map"]]
   g_name <- map[["jags_name"]][map[["kind"]] == "fixed" & map[["term"]] == "g"]
@@ -255,6 +243,7 @@ test_that("a linear target with one common support keeps the weights of the exac
   attr(fit, "prior_list") <- c(priors,
     .create_fit_priors(object[["data"]], object[["priors"]]))
   object[["fit"]] <- as_bayestools_fit(fit)
+  object <- .bind_analysis(object, "fitted")
 
   object
 }

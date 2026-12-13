@@ -48,12 +48,8 @@ test_that("component scale overrides retain real global SD and inclusion consume
   expect_silent(partial <- do.call(brma.mv, selected))
   design <- .fitted_formula_design(partial, "mu", required = TRUE)
   sd_names <- unique(design$random_effects[[2L]]$sd_parameter_names)
-  binding_args <- .create_jags_formula_args(partial$data, partial$priors)
-  compiled <- BayesTools::JAGS_formula(
-    formula = binding_args$formula_list$mu, parameter = "mu", data = binding_args$formula_data_list$mu,
-    prior_list = binding_args$formula_prior_list$mu, formula_scale = binding_args$formula_scale_list$mu,
-    prior_random = binding_args$formula_random_prior_list$mu,
-    random_effects_compile = binding_args$formula_random_effects_compile_list$mu)
+  predictors <- .model_predictors(partial$data, partial$priors)
+  compiled <- .compile_test_predictor(predictors, "mu")
   expect_length(sd_names, 1L)
   expect_identical(compiled$prior_list[[sd_names]]$distribution, global$distribution)
   expect_identical(compiled$prior_list[[sd_names]]$parameters, global$parameters)

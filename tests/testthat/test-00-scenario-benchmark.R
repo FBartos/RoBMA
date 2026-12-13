@@ -330,12 +330,12 @@ test_that("benchmark cache versions match literals without forcing expressions",
 test_that("benchmark cache loading validates genuine persisted fit contracts", {
 
   skip_if_not_certification("These benchmark-driver checks belong to the tooling case.")
-  setup <- review_compile_object(brma(yi = c(.1, .2, -.1), sei = rep(.2, 3L),
+  object <- brma(yi = c(.1, .2, -.1), sei = rep(.2, 3L),
     measure = "GEN", prior_unit_information_sd = 1,
     prior_effect = prior("normal", list(0, 1)),
-    prior_heterogeneity = prior("point", list(.1)), only_priors = TRUE, silent = TRUE))
-  object <- review_attach_replay(setup,
-    cbind(mu = seq(-.2, .3, length.out = 24L), tau = .1))
+    prior_heterogeneity = prior("point", list(.1)),
+    chains = 1L, sample = 100L, adapt = 250L, burnin = 100L, seed = 49L,
+    silent = TRUE, convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))
   required <- sub("_version$", "", setdiff(BayesTools::JAGS_fit_contract_schema()$field, "schema_version"))
   BayesTools::JAGS_validate_fit_contract(object$fit, requires = required)
   root <- .scenario_benchmark_fixture(c(
@@ -355,8 +355,7 @@ test_that("benchmark cache loading validates genuine persisted fit contracts", {
   if (file.exists(output)) expect_identical(readLines(output), "[1] 3")
   stale <- object
   attr(stale$fit, "fit_contract") <- NULL
-  # This is the actual finalized replay with its persisted contract removed,
-  # not a synthetic accepted class or forged schema field.
+  # This is the fitted object with its persisted contract removed.
   refusal <- tryCatch(helper$.scenario_check_cached_fit("needed", stale), error = identity)
   expect_s3_class(refusal, "RoBMA_scenario_stale_cache")
   expect_identical(refusal$fit, "needed")

@@ -10,7 +10,7 @@
 
 
 #' @export
-dffits <- function(model, ...) UseMethod("dffits")
+dffits <- BayesTools::dffits
 
 #' @title DFFITS for brma Objects
 #'
@@ -63,8 +63,9 @@ dffits <- function(model, ...) UseMethod("dffits")
 #'
 #' @seealso \code{\link{influence.brma}}, \code{\link{cooks.distance.brma}}, \code{\link{hatvalues.brma}}
 #' @aliases dffits
-#' @exportS3Method
+#' @exportS3Method BayesTools::dffits
 dffits.brma <- function(model, ...) {
+  .require_analysis(model)
 
   .check_fixed_location_influence_available(model, "dffits")
 

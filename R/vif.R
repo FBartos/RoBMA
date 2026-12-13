@@ -197,6 +197,7 @@ vif <- function(object, ...) {
 #' @exportS3Method
 vif.brma <- function(object, posterior_correlation = TRUE,
                      max_samples = Inf, ..., probs = NULL, include_samples = FALSE) {
+  .require_analysis(object)
 
   BayesTools::check_bool(posterior_correlation, "posterior_correlation")
   max_samples <- .normalize_max_samples(max_samples, "max_samples")

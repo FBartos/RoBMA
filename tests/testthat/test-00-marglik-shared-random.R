@@ -2089,19 +2089,8 @@ test_that("marglik requests every fitted sampled random block", {
     prior_unit_information_sd = 1,
     only_priors = TRUE
   )
-  formula_args <- .create_jags_formula_args(
-    data = object[["data"]],
-    priors = object[["priors"]]
-  )
-  mu_design <- BayesTools::JAGS_formula(
-    formula = formula_args$formula_list$mu,
-    parameter = "mu",
-    data = formula_args$formula_data_list$mu,
-    prior_list = formula_args$formula_prior_list$mu,
-    formula_scale = formula_args$formula_scale_list$mu,
-    prior_random = formula_args$formula_random_prior_list$mu,
-    random_effects_compile = formula_args$formula_random_effects_compile_list$mu
-  )$formula_design
+  predictors <- .model_predictors(object[["data"]], object[["priors"]])
+  mu_design <- .compile_test_predictor(predictors, "mu")$formula_design
   fit <- list()
   attr(fit, "formula_design") <- list(mu = mu_design)
   setup <- .marglik_bridge_random_marginalization(
@@ -2155,20 +2144,8 @@ test_that("marglik accepts every brma.mv random covariance structure", {
       prior_unit_information_sd = 1,
       only_priors = TRUE
     )
-    formula_args <- .create_jags_formula_args(
-      data = object[["data"]],
-      priors = object[["priors"]]
-    )
-    mu_design <- BayesTools::JAGS_formula(
-      formula = formula_args$formula_list$mu,
-      parameter = "mu",
-      data = formula_args$formula_data_list$mu,
-      prior_list = formula_args$formula_prior_list$mu,
-      formula_scale = formula_args$formula_scale_list$mu,
-      prior_random = formula_args$formula_random_prior_list$mu,
-      random_effects_compile =
-        formula_args$formula_random_effects_compile_list$mu
-    )$formula_design
+    predictors <- .model_predictors(object[["data"]], object[["priors"]])
+    mu_design <- .compile_test_predictor(predictors, "mu")$formula_design
     fit <- list()
     attr(fit, "formula_design") <- list(mu = mu_design)
     setup <- .marglik_bridge_random_marginalization(
@@ -2207,20 +2184,8 @@ test_that("marglik accepts sampled random intercepts with known group covariance
     prior_unit_information_sd = 1,
     only_priors = TRUE
   )
-  formula_args <- .create_jags_formula_args(
-    data = object[["data"]],
-    priors = object[["priors"]]
-  )
-  mu_design <- BayesTools::JAGS_formula(
-    formula = formula_args$formula_list$mu,
-    parameter = "mu",
-    data = formula_args$formula_data_list$mu,
-    prior_list = formula_args$formula_prior_list$mu,
-    formula_scale = formula_args$formula_scale_list$mu,
-    prior_random = formula_args$formula_random_prior_list$mu,
-    random_effects_compile =
-      formula_args$formula_random_effects_compile_list$mu
-  )$formula_design
+  predictors <- .model_predictors(object[["data"]], object[["priors"]])
+  mu_design <- .compile_test_predictor(predictors, "mu")$formula_design
   fit <- list()
   attr(fit, "formula_design") <- list(mu = mu_design)
   setup <- .marglik_bridge_random_marginalization(

@@ -90,6 +90,7 @@ update.brma <- function(
     recompute = c("all", "drop"),
     parallel = NULL, cores = NULL, silent = NULL,
     evaluate = TRUE) {
+  .require_analysis(object)
 
   if (!inherits(object, "brma")) {
     stop("'object' must be a 'brma' object.", call. = FALSE)
@@ -250,6 +251,7 @@ update.brma <- function(
   object[["fit"]]             <- .fit(object, extend = TRUE, adapt = adapt)
   object[["autofit_control"]] <- stored_autofit_control
   .stop_fit_errors(object[["fit"]])
+  object <- .bind_analysis(object, "fitted")
 
   return(object)
 }

@@ -43,7 +43,7 @@ test_that("cross-level hypotheses keep all rows and build one shared context", {
   result <- BayesTools:::.hypothesis_model_plan_execute_combination(
     plans = list(plan), hypothesis = NULL,
     provider = list(object = object, capability_object = object),
-    backend = BayesTools:::.hypothesis_model_backend("qCMDE"),
+    backend = .hypothesis_density_backend("qCMDE"),
     logBF = FALSE, BF01 = FALSE, seed = NULL,
     density_control = list(n_points = 50L), columns = NULL
   )

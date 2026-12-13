@@ -695,6 +695,7 @@ as_draws_rvars.default <- function(x, ...) {
 #' @rdname as_draws.brma
 #' @export
 as_draws.brma <- function(x, include_auxiliary = FALSE, ...) {
+  .require_analysis(x)
 
   .check_posterior_package()
 
@@ -709,6 +710,7 @@ as_draws.brma <- function(x, include_auxiliary = FALSE, ...) {
 #' @rdname as_draws.brma
 #' @export
 as_draws_array.brma <- function(x, include_auxiliary = FALSE, ...) {
+  .require_analysis(x)
 
   .check_posterior_package()
 
@@ -723,6 +725,7 @@ as_draws_array.brma <- function(x, include_auxiliary = FALSE, ...) {
 #' @rdname as_draws.brma
 #' @export
 as_draws_df.brma <- function(x, include_auxiliary = FALSE, ...) {
+  .require_analysis(x)
 
   .check_posterior_package()
 
@@ -737,6 +740,7 @@ as_draws_df.brma <- function(x, include_auxiliary = FALSE, ...) {
 #' @rdname as_draws.brma
 #' @export
 as_draws_list.brma <- function(x, include_auxiliary = FALSE, ...) {
+  .require_analysis(x)
 
   .check_posterior_package()
 
@@ -751,6 +755,7 @@ as_draws_list.brma <- function(x, include_auxiliary = FALSE, ...) {
 #' @rdname as_draws.brma
 #' @export
 as_draws_matrix.brma <- function(x, include_auxiliary = FALSE, ...) {
+  .require_analysis(x)
 
   .check_posterior_package()
 
@@ -765,6 +770,7 @@ as_draws_matrix.brma <- function(x, include_auxiliary = FALSE, ...) {
 #' @rdname as_draws.brma
 #' @export
 as_draws_rvars.brma <- function(x, include_auxiliary = FALSE, ...) {
+  .require_analysis(x)
 
   .check_posterior_package()
 

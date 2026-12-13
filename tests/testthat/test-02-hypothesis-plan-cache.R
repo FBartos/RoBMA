@@ -1,4 +1,4 @@
-context("Session cache of hypothesis plans on fitted models")
+context("Request-local cache of hypothesis plans on fitted models")
 
 source(testthat::test_path("common-functions.R"))
 
@@ -33,15 +33,13 @@ source(testthat::test_path("common-functions.R"))
 }
 
 
-test_that("hypothesis() and hypothesis_quantities() build the plan of a statement once per fit", {
+test_that("hypothesis() and hypothesis_quantities() isolate plan caches between calls", {
 
   fit_names <- .plan_cache_fit_names()
   skip_if(length(fit_names) == 0L, "No cached fitted model is active.")
 
-  withr::defer(BayesTools::hypothesis_cache_clear())
   for (fit_name in fit_names) {
     fit <- load_fit(fit_name, validate = FALSE)
-    BayesTools::hypothesis_cache_clear()
     metadata <- .brma_parameter_catalog_metadata(fit)
     entries  <- metadata[["entries"]]
     entries  <- entries[entries[["component"]] != "bias", , drop = FALSE]
@@ -49,10 +47,11 @@ test_that("hypothesis() and hypothesis_quantities() build the plan of a statemen
                                 drop = FALSE])
     root      <- BayesTools:::.hypothesis_model_quantities_reference_root(metadata, entry)
     statement <- paste0("`", root, "` = 0")
+    cache <- BayesTools:::.hypothesis_model_plan_cache()
     plan_of   <- function(...) {
       # hypothesis() and hypothesis_quantities() plan within the inclusion event.
       engine_plans(fit, statement, component = entry[["component"]],
-                   metadata = metadata, conditional = TRUE, ...)[[1L]]
+                   metadata = metadata, conditional = TRUE, cache = cache, ...)[[1L]]
     }
 
     first <- .plan_cache_builds(plan_of())
@@ -70,22 +69,21 @@ test_that("hypothesis() and hypothesis_quantities() build the plan of a statemen
 
     # hypothesis_quantities() plans every statement of the fit once, the
     # statement above among them, and once again for the next call.
-    BayesTools::hypothesis_cache_clear()
     quantities <- .plan_cache_builds(suppressWarnings(hypothesis_quantities(fit)))
     expect_gt(quantities$builds, 1L)
     expect_identical(.plan_cache_builds(plan_of())$builds, 0L, info = fit_name)
     repeated <- .plan_cache_builds(suppressWarnings(hypothesis_quantities(fit)))
-    expect_identical(repeated$builds, 0L, info = fit_name)
+    expect_identical(repeated$builds, quantities$builds, info = fit_name)
     expect_identical(repeated$value, quantities$value, info = fit_name)
 
-    # And so does hypothesis(), which reads the plan the method above kept
+    # A separate public call builds its own plan
     # (whether it evaluates the statement or stops with the plan's refusal).
     call <- .plan_cache_builds(suppressWarnings(tryCatch(
       hypothesis(fit, statement, component = entry[["component"]],
                  density_method = "KDE"),
       error = function(e) e
     )))
-    expect_identical(call$builds, 0L, info = fit_name)
+    expect_identical(call$builds, 1L, info = fit_name)
   }
 })
 
@@ -95,7 +93,6 @@ test_that("the results of a cache are those of a call without one", {
   fit_names <- .plan_cache_fit_names()
   skip_if(length(fit_names) == 0L, "No cached fitted model is active.")
 
-  withr::defer(BayesTools::hypothesis_cache_clear())
   for (fit_name in fit_names) {
     fit <- load_fit(fit_name, validate = FALSE)
     metadata <- .brma_parameter_catalog_metadata(fit)
@@ -103,10 +100,9 @@ test_that("the results of a cache are those of a call without one", {
     entries  <- utils::head(entries[entries[["component"]] != "bias", ,
                                     drop = FALSE], 3L)
     run <- function(cached) {
-      BayesTools::hypothesis_cache_clear()
       testthat::with_mocked_bindings(
         {
-          # Each statement twice: the second time from the cache.
+          # Repeat with and without request-local caching.
           statements <- lapply(seq_len(nrow(entries)), function(i) {
             entry     <- as.list(entries[i, setdiff(names(entries), "aliases"),
                                          drop = FALSE])
@@ -129,7 +125,7 @@ test_that("the results of a cache are those of a call without one", {
         .hypothesis_model_plan_cache = if (cached) {
           BayesTools:::.hypothesis_model_plan_cache
         } else {
-          function(provider = NULL) new.env(parent = emptyenv())
+          function(provider = NULL) NULL
         },
         .package = "BayesTools"
       )

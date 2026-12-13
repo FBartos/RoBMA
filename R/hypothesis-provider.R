@@ -19,6 +19,7 @@
 #' @noRd
 #' @exportS3Method BayesTools::hypothesis_provider
 hypothesis_provider.brma <- function(object, ...) {
+  .require_analysis(object)
 
   if (...length() > 0L) {
     stop("Unused argument(s) in hypothesis_provider(): ",
@@ -28,7 +29,6 @@ hypothesis_provider.brma <- function(object, ...) {
   if (is.null(object[["fit"]]) || length(object[["fit"]]) == 0L) {
     stop("'hypothesis' requires a fitted brma object.", call. = FALSE)
   }
-  .hypothesis_density_backends_ensure()
   # A fit without the current BayesTools metadata is a request to refit.
   .brma_parameter_catalog_metadata(object)
   fit      <- object[["fit"]]
@@ -45,6 +45,7 @@ hypothesis_provider.brma <- function(object, ...) {
       "from 'summary(object)' or 'summary_models(object)' compares the ",
       "exclusion and inclusion of gated components."
     ),
+    density_backends         = .hypothesis_density_backends(),
     density_methods          = c("KDE", "normal", .hypothesis_density_backend_names()),
     component_argument       = "component",
     components               = list(
@@ -264,7 +265,6 @@ hypothesis_provider.marginal_means.brma <- function(object, ...) {
          paste0("'", names(list(...)), "'", collapse = ", "), ".",
          call. = FALSE)
   }
-  .hypothesis_density_backends_ensure()
   source_object <- object[["source_object"]]
   source_valid  <- !is.null(source_object) && inherits(source_object, "brma") &&
     !is.null(source_object[["fit"]])
@@ -278,6 +278,7 @@ hypothesis_provider.marginal_means.brma <- function(object, ...) {
     refit_class           = "RoBMA_refit_required",
     caller                = "hypothesis()",
     ordinate_label        = "qCMDE/IWMDE",
+    density_backends      = .hypothesis_density_backends(),
     density_methods       = c("KDE", .hypothesis_density_backend_names()),
     component_argument    = "component",
     inference             = object[["inference"]],
@@ -533,6 +534,7 @@ hypothesis_provider.marginal_means.brma <- function(object, ...) {
 # names of its catalog with the refusal that hypothesis() needs a fit.
 #' @export
 hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
+  .require_analysis(object)
 
   if (!is.null(object[["fit"]]) && length(object[["fit"]]) > 0L) {
     quantities <- utils::getS3method("hypothesis_quantities", "default", envir = asNamespace("BayesTools"))

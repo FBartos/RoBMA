@@ -793,6 +793,7 @@ test_that("diagonal allocation grid equals the full marginal covariance", {
   list(
     object                   = object,
     capability_object        = object,
+    density_backends         = .hypothesis_density_backends(),
     ordinate_label           = "qCMDE/IWMDE",
     random_point_mass_advice = "Use a region or directional hypothesis.",
     random                   = .hypothesis_brma_random_callbacks(object)
@@ -929,7 +930,7 @@ test_that("semantic random qCMDE hypotheses use the plotting density target", {
     plans           = plans,
     hypothesis      = BayesTools:::.hypothesis_model_plan_group_ast(plans, "hypothesis"),
     provider        = .random_component_provider(),
-    backend         = BayesTools:::.hypothesis_model_backend("qCMDE"),
+    backend         = .hypothesis_density_backend("qCMDE"),
     logBF           = FALSE,
     BF01            = FALSE,
     seed            = 1,

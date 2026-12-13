@@ -361,93 +361,49 @@ test_that("the cache is cleared for a test that replaces what a normalization is
 })
 
 
-test_that("the session caches are emptied when BayesTools was reloaded since they were filled", {
+test_that("qCMDE normalizations are invalidated after a BayesTools reload", {
 
-  # The plans of the hypothesis engine are kept by BayesTools, which a reload
-  # of BayesTools empties by itself; RoBMA drops them (and its normalizations)
-  # when its record of the BayesTools namespace differs.
-  plan_cache <- function() BayesTools:::.hypothesis_model_plan_cache(list(object = list(a = 1)))
-  withr::defer({
-    .iwmde_qcmde_cache_clear()
-    BayesTools::hypothesis_cache_clear()
-  })
+  withr::defer(.iwmde_qcmde_cache_clear())
   env   <- .iwmde_qcmde_cache_env(list())
-  plans <- plan_cache()
   assign("entry", 1, envir = env)
   # Under the namespace they were filled under, the entries stay.
   expect_identical(.iwmde_qcmde_cache_env(list()), env)
   expect_true(exists("entry", envir = env, inherits = FALSE))
-  expect_identical(plan_cache(), plans)
 
   # A reload of BayesTools creates another namespace; the record of another one
-  # stands for it here. The next use of the normalization cache empties both.
+  # stands for it here. The next use of the normalization cache drops stale entries.
   assign("BayesTools", new.env(parent = emptyenv()), envir = .session_caches_code)
   expect_identical(.iwmde_qcmde_cache_env(list()), env)
   expect_false(exists("entry", envir = env, inherits = FALSE))
-  expect_false(identical(plan_cache(), plans))
   expect_identical(.session_caches_code[["BayesTools"]], asNamespace("BayesTools"))
 })
 
-test_that("the engine finds the density backends again after a reload of BayesTools emptied its registry", {
+test_that("a RoBMA provider owns its methods and constructing it preserves normalizations", {
 
-  # RoBMA registers the backends when it loads; reloading BayesTools alone
-  # replaces its registry (and its plans), and its reload does not load RoBMA
-  # again. The providers register the backends when the registry lacks them.
   object    <- gated_random_object()
   statement <- "`(mu) study: tau(intercept)` > 0.1"
   backends  <- .hypothesis_density_backend_names()
-  registered <- function() backends %in% BayesTools::hypothesis_density_backends()$name
+  builtins <- BayesTools::hypothesis_density_backends()
+  expect_false(any(backends %in% builtins$name))
+  methods <- BayesTools::hypothesis_density_backends(engine_provider(object))
+  for (method in backends) {
+    row <- match(method, methods$name)
+    expect_identical(methods$package[[row]], "RoBMA")
+    expect_identical(methods$policy[[row]], .hypothesis_density_policy(method))
+  }
   call <- function() {
     hypothesis(object, statement, density_method = "qCMDE", seed = 1, include_densities = TRUE)
   }
-  withr::defer({
-    .hypothesis_density_backends_register()
-    .iwmde_qcmde_cache_clear()
-  })
+  withr::defer(.iwmde_qcmde_cache_clear())
   expected   <- call()
   quantities <- hypothesis_quantities(object)
-  expect_true(all(registered()))
-
-  # while the registry holds the backends of this instance nothing is registered
-  # and no cache is dropped
   env <- .iwmde_qcmde_cache_env(list())
   assign("entry", 1, envir = env)
-  expect_false(.hypothesis_density_backends_ensure())
-  expect_true(exists("entry", envir = env, inherits = FALSE))
+  expect_identical(BayesTools::hypothesis_density_backends(engine_provider(object)), methods)
   expect_identical(call(), expected)
-  expect_true(exists("entry", envir = env, inherits = FALSE))
-
-  # the registry of a reloaded BayesTools holds no backend of RoBMA
-  for (backend in backends) {
-    expect_true(BayesTools::unregister_hypothesis_density_backend(backend))
-  }
-  expect_false(any(registered()))
-  expect_identical(call(), expected)
-  expect_true(all(registered()))
-  # the registration drops the caches that the previous code of BayesTools
-  # filled, among them the normalizations
-  expect_false(exists("entry", envir = env, inherits = FALSE))
-  for (backend in backends) {
-    expect_true(BayesTools::unregister_hypothesis_density_backend(backend))
-  }
   expect_identical(hypothesis_quantities(object), quantities)
-  expect_true(all(registered()))
-
-  # the backends of another instance of the RoBMA namespace are replaced
-  instance <- .hypothesis_density_backends_instance()
-  RoBMA.private[["hypothesis_backends_instance"]] <- "another-instance"
-  .hypothesis_density_backends_register()
-  RoBMA.private[["hypothesis_backends_instance"]] <- instance
-  policies <- BayesTools::hypothesis_density_backends()
-  policies <- policies[["policy"]][match(backends, policies[["name"]])]
-  expect_identical(unname(vapply(policies, `[[`, character(1), "instance")),
-                   rep("another-instance", length(backends)))
-  expect_true(.hypothesis_density_backends_ensure())
-  policies <- BayesTools::hypothesis_density_backends()
-  policies <- policies[["policy"]][match(backends, policies[["name"]])]
-  expect_identical(unname(vapply(policies, `[[`, character(1), "instance")),
-                   rep(instance, length(backends)))
-  expect_false(.hypothesis_density_backends_ensure())
+  expect_true(exists("entry", envir = env, inherits = FALSE))
+  expect_identical(BayesTools::hypothesis_density_backends(), builtins)
 })
 
 test_that("normalization failures propagate instead of retrying optional grids", {
