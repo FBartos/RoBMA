@@ -207,3 +207,24 @@ test_that("publication bias replays keep interval curves and observed studies", 
   }
   expect_identical(.Random.seed, rng)
 })
+
+
+test_that("a single selection branch needs no indicator and keeps its one-sided grid", {
+  skip_if_not_certification("Fresh analyses run in the analysis-record case.")
+  skip_if_not_installed("rjags")
+  fit <- RoBMA(
+    yi = c(.1, .2, .3), sei = c(.1, .15, .2), measure = "GEN", prior_unit_information_sd = 1,
+    prior_bias = prior_weightfunction("two-sided", c(.05, .1), wf_fixed(c(1, .5, .25))),
+    prior_bias_null = NULL, effect_direction = "positive", parallel = FALSE,
+    chains = 2L, sample = 150L, adapt = 100L, burnin = 100L, seed = 37L,
+    autofit = FALSE, silent = TRUE
+  )
+  expect_false("bias_indicator" %in% BayesTools::parameter_coordinates(fit$fit)$coordinate_name)
+  data <- prepare_plot(fit, "weightfunction", prior = TRUE)
+  for (layer in c("posterior", "prior")) {
+    curve <- data$payload$curves[[layer]]
+    expect_equal(unique(curve$x), c(0, .025, .05, .95, .975, 1))
+    expect_equal(curve$y, rep(c(1, .5, .25, .5, 1), each = 2L))
+  }
+  expect_s3_class(plot_weightfunction(fit, plot_type = "ggplot"), "ggplot")
+})

@@ -10,9 +10,13 @@
     stop("'plot_weightfunction' is available only for models with a weightfunction component.", call. = FALSE)
   }
   dots <- .set_dots_plot(...)
-  if (any(c("transformation", "transformation_arguments", "transformation_settings") %in% names(dots))) {
+  if (!is.null(dots[["transformation"]]) || !is.null(dots[["transformation_arguments"]]) ||
+      isTRUE(dots[["transformation_settings"]])) {
     .prepared_plot_error("A weightfunction uses the declared p-value and weight scales.")
   }
+  # The public rescale_p_values argument controls the axis. Keep the
+  # renderer argument out of styles even when forwarded via ellipsis.
+  dots[c("transformation", "transformation_arguments", "transformation_settings", "rescale_x")] <- NULL
   result <- BayesTools::bt_bias_plot_data(
     x[["fit"]], "weightfunction", prior = prior, rescale_x = rescale_p_values,
     data_p = if (show_data) .weightfunction_observed_p_values(x)
@@ -45,7 +49,9 @@
     xlim = if (is.null(dots$xlim)) c(0, 1) else dots$xlim,
     transformation = transformation, transformation_arguments = transformation_arguments,
     transformation_settings = transformation_settings,
-    studies = data.frame(yi = .outcome_data_yi(x), sei = .outcome_data_sei(x))
+    studies = if (show_data || is.null(dots$ylim)) {
+      data.frame(yi = .outcome_data_yi(x), sei = .outcome_data_sei(x))
+    }
   )
   # Calculate limits in displayed units, even if the caller hides the points.
   if (is.null(dots$ylim)) {
@@ -99,11 +105,18 @@
   curves <- payload$curves
   overrides <- .normalize_color_alias(list(...))
   style <- .prepared_styles(curves$style, overrides, .plot_dots_allowed())
+  if (!is.null(style$par_name)) curves$par_name <- style$par_name
+  style$par_name <- NULL
   # Forward live plotmath labels as values, outside portable data validation.
   live <- vapply(style, function(value) is.language(value) || is.expression(value), logical(1))
   curves$style <- style[!live]
+  labels <- style[live]
+  if (is.language(curves$par_name) || is.expression(curves$par_name)) {
+    labels$par_name <- curves$par_name
+    curves["par_name"] <- list(NULL)
+  }
   plot <- do.call(BayesTools::draw_bias_plot,
-                  c(list(data = curves, plot_type = plot_type), style[live]), quote = TRUE)
+                  c(list(data = curves, plot_type = plot_type), labels), quote = TRUE)
   .pet_peese_points(plot, plot_type, payload$studies, style)
 }
 

@@ -175,8 +175,67 @@ test_that("posterior bands do not infer a mechanism from its sampled value", {
   expect_equal(pet$payload$curves$prior, prepare_plot(mock_bias_mixture_fit(), "pet_peese", prior = TRUE)$payload$curves$prior)
   for (kind in c("pet_peese", "weightfunction")) {
     direct <- if (kind == "pet_peese") plot_pet_peese else plot_weightfunction
-    g <- direct(fit, plot_type = "ggplot", main = bquote(mu[1]))
+    g <- direct(fit, plot_type = "ggplot", main = bquote(mu[1]), par_name = expression(mu))
     expect_s3_class(g, "ggplot")
     expect_error(prepare_plot(fit, kind, main = bquote(mu[1])), class = "RoBMA_plot_data_error")
+  }
+})
+
+
+test_that("a reversed axis preserves the regression grid and honors hidden study limits", {
+  fit <- mock_bias_mixture_fit(edit = function(x) {
+    x[, "mu"] <- .5
+    x
+  })
+  fit$data$outcome$yi[1L] <- -.1
+  transform <- list(fun = log, inv = exp, jac = function(x) 1 / x)
+  data <- prepare_plot(fit, "pet_peese", show_data = FALSE, xlim = c(.6, 0),
+                       ylim = c(-1, 1), transformation = transform)
+  expect_null(data$payload$studies)
+  expect_identical(data$payload$curves$style$xlim, c(.6, 0))
+  expect_equal(range(data$payload$curves$posterior$x), c(0, .6))
+  expect_equal(data$payload$curves$posterior$y[1L], log(.5))
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  expect_invisible(draw_plot(data))
+  expect_gt(graphics::par("usr")[1L], graphics::par("usr")[2L])
+})
+
+test_that("prior overlays cannot silently substitute a different p-value grid", {
+  data <- prepare_plot(mock_bias_mixture_fit(), "weightfunction", prior = TRUE)
+  data$payload$curves$prior$x[2:3] <- .01
+  expect_error(draw_plot(data), class = "RoBMA_plot_data_error")
+})
+
+
+test_that("live bias labels are separate from stored graphical settings", {
+  fit <- mock_bias_mixture_fit()
+  p <- prepare_plot(fit, "weightfunction", transformation = NULL, rescale_x = FALSE)
+  expect_true(p$payload$curves$rescale_x)
+  expect_null(p$payload$curves$style$rescale_x)
+  for(kind in c("weightfunction", "pet_peese")){
+    for(prior in c(FALSE, TRUE)){
+      d <- prepare_plot(fit, kind, prior = prior)
+      expect_s3_class(draw_plot(d, "ggplot", par_name = expression(mu[1])), "ggplot")
+      expect_s3_class(draw_plot(d, "ggplot", par_name = "Custom"), "ggplot")
+      d$payload$curves$style$par_name <- "Wrong place"
+      expect_error(draw_plot(d), class = "RoBMA_plot_data_error")
+    }
+  }
+})
+
+test_that("a decreasing display transformation acts on observations and the entire interval", {
+  fit <- mock_bias_mixture_fit()
+  a <- prepare_plot(fit, "pet_peese", prior = TRUE)
+  b <- prepare_plot(fit, "pet_peese", prior = TRUE, transformation = "lin",
+                    transformation_arguments = list(a = 1, b = -2))
+  expect_equal(b$payload$studies$yi, 1 - 2 * a$payload$studies$yi)
+  for(layer in c("prior", "posterior")){
+    original <- a$payload$curves[[layer]]
+    displayed <- b$payload$curves[[layer]]
+    expect_equal(displayed$x, original$x)
+    expect_equal(displayed$y, 1 - 2 * original$y, tolerance = 1e-5)
+    expect_equal(displayed$y_lCI, 1 - 2 * original$y_uCI, tolerance = 1e-5)
+    expect_equal(displayed$y_uCI, 1 - 2 * original$y_lCI, tolerance = 1e-5)
   }
 })
