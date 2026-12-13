@@ -67,7 +67,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   unname(x)
 }
 
-.bias_plan <- function(branches, y, se, direction, exempt) {
+.bias_plan <- function(branches, y, se, direction, exempt, alternative) {
   if (!length(branches)) return(NULL)
   if (!direction %in% c("positive","negative","detect")) .invalid("Unknown effect direction.")
   sign <- if (direction == "negative" || (direction == "detect" && stats::median(y) < 0)) -1 else 1
@@ -88,9 +88,37 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
     findInterval(p, x$steps) + 1L
   })
   z <- stats::qnorm(cuts, lower.tail = FALSE)
-  p <- stats::pnorm(sign * y / se, lower.tail = FALSE)
-  region <- findInterval(p, cuts, left.open = TRUE, all.inside = TRUE)
-  list(branches = branches, kind = kind, prior = mass / sum(mass), sign = sign,
+  # Assign observations on the original outcome scale, the same scale used
+  # for truncation in the graph. Mirror both the threshold and its inclusive
+  # side for a two-sided rule. No p-value round trip at an exact boundary.
+  reflected <- numeric()
+  direct <- numeric()
+  for (branch in branches) {
+    if (branch$kind != "selection") next
+    if (branch$side == "two-sided") {
+      half <- branch$steps / 2
+      high <- stats::qnorm(1 - half)
+      z[match(half, cuts)] <- high
+      z[match(1 - half, cuts)] <- -high
+      reflected <- c(reflected, 1 - half)
+      direct <- c(direct, half)
+    } else direct <- c(direct, branch$steps)
+  }
+  if (length(z) > 2L && any(!is.finite(z[-c(1L, length(z))]))) {
+    .invalid("A selection cut is beyond the available probability range.")
+  }
+  region <- rep(1L, length(y))
+  for (j in which(is.finite(z))) {
+    value <- sign * y
+    limit <- z[j] * se
+    boundary <- value == limit
+    if (cuts[j] %in% intersect(direct, reflected) && any(boundary & !exempt)) {
+      .unsupported("Conflicting endpoint conventions at an observed selection boundary")
+    }
+    region <- region + (value < limit | (boundary & cuts[j] %in% reflected))
+  }
+  list(branches = branches, kind = kind, alternative = alternative,
+       prior = mass / sum(mass), sign = sign,
        cuts = cuts, map = map, z = z, region = region, exempt = exempt)
 }
 

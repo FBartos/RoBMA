@@ -76,3 +76,6 @@ export(selection_model)
 importFrom(BayesTools,selection_model)
 export(set_selection_likelihood_control)
 export(set_autofit_control)
+
+S3method(plot_weightfunction,brma)
+S3method(plot_pet_peese,brma)

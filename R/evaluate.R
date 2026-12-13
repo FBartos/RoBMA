@@ -80,9 +80,13 @@ summary.brma_samples <- function(object, probs = NULL, ...) {
   .no_dots(...)
   if (is.null(probs)) probs <- attr(object, "probs", exact = TRUE)
   values <- unclass(object)
-  ci <- t(vapply(seq_len(ncol(values)), function(i) {
+  if (!is.numeric(probs) || !length(probs) || any(!is.finite(probs) | probs < 0 | probs > 1)) {
+    .invalid("Supply quantile probabilities in [0,1].")
+  }
+  ci <- vapply(seq_len(ncol(values)), function(i) {
     unname(stats::quantile(values[, i], probs))
-  }, numeric(length(probs))))
+  }, numeric(length(probs)))
+  ci <- t(matrix(ci, nrow = length(probs), ncol = ncol(values)))
   colnames(ci) <- paste0("CI_", probs)
   data.frame(component = "prediction", parameter = colnames(values),
              Mean = colMeans(values), Median = apply(values, 2L, stats::median),

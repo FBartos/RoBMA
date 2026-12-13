@@ -8,6 +8,8 @@
 \alias{plot_diagnostic}
 \alias{plot_diagnostic.brma}
 \alias{plot_weightfunction}
+\alias{plot_weightfunction.brma}
+\alias{plot_pet_peese.brma}
 \alias{plot_pet_peese}
 \title{Prepare and display posterior plots}
 \description{
@@ -17,32 +19,43 @@ A saved plot record can be drawn in another R session without the original fit.
 \usage{
 prepare_plot(object, kind, parameter = NULL, ...)
 
-draw_plot(data, plot_type = "base", ..., main = NULL, xlab = NULL,
-  ylab = NULL, col = NULL, legend = NULL, xlim = NULL, ylim = NULL)
+draw_plot(data, plot_type = "base", ..., main = NULL, xlab = NULL, ylab = NULL, col = NULL,
+    legend = NULL, xlim = NULL, ylim = NULL)
 
-\method{plot}{brma}(x, parameter = "mu", ..., plot_type = "base",
-  conditional = FALSE, prior = FALSE, density_method = "KDE")
+\method{plot}{brma}(x, parameter, parameter_mods, parameter_scale, prior = FALSE, standardized_coefficients = FALSE,
+    conditional = FALSE, output_measure = NULL, transform = NULL, plot_type = "base",
+    dots_prior = NULL, density_method = c("KDE", "qCMDE", "IWMDE"), density_control = NULL,
+    component = "auto", ..., level = NULL, individual = FALSE)
 
-\method{plot}{marginal_means.brma}(x, parameter = "mu", ..., type = NULL,
-  plot_type = "base", prior = FALSE, density_method = "KDE")
+\method{plot}{marginal_means.brma}(x, parameter, type = NULL, prior = FALSE, plot_type = "base", dots_prior = NULL,
+    output_measure = NULL, transform = NULL, density_method = NULL, density_control = NULL,
+    add = FALSE, ...)
 
 plot_models(x, ...)
 
-\method{plot_models}{brma}(x, parameter = NULL, ..., predictor_view = "levels",
-  decreasing = TRUE, plot_type = "base")
+\method{plot_models}{brma}(x, parameter = NULL, ..., predictor_view = "levels", decreasing = TRUE,
+    plot_type = "base")
 
 plot_diagnostic(x, ...)
 
-\method{plot_diagnostic}{brma}(x, parameter = "mu", ..., type = "trace",
-  statistic = "value", batch_size = NULL, plot_type = "base")
+\method{plot_diagnostic}{brma}(x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL, type,
+    plot_type = "base", lags = 30, component = "auto", ..., statistic = "value",
+    batch_size = NULL)
 
-plot_weightfunction(x, rescale_p_values = TRUE, prior = FALSE,
-  plot_type = "base", show_data = TRUE, ...)
+plot_weightfunction(x, ...)
 
-plot_pet_peese(x, show_data = TRUE, prior = FALSE, plot_type = "base",
-  ..., transformation = NULL, xlim = c(0, 1))
+\method{plot_weightfunction}{brma}(x, rescale_p_values = TRUE, prior = FALSE, plot_type = "base", show_data = TRUE,
+    dots_data = NULL, dots_prior = NULL, ...)
+
+plot_pet_peese(x, ...)
+
+\method{plot_pet_peese}{brma}(x, show_data = TRUE, prior = FALSE, plot_type = "base", dots_prior = NULL,
+    ...)
 }
 \arguments{
+\item{parameter_mods}{A moderator name in place of parameter.}
+\item{parameter_scale, component, level, individual, standardized_coefficients}{The current density display supports model-scale estimates of whole terms on the original predictor basis.}
+\item{transform, output_measure, density_control, dots_prior, dots_data, add, lags}{Reserved for additional plot modes. Currently unavailable.}
 \item{object, x}{A fitted model or, for marginal means, a result of
 \code{marginal_means()}.}
 \item{kind}{One of \code{"models"}, \code{"posterior"}, \code{"diagnostic"}
@@ -67,8 +80,6 @@ use fixed limits.}
 \item{conditional}{Condition a posterior density on inclusion.}
 \item{rescale_p_values}{Give the intervals of the weight function equal display widths.}
 \item{show_data}{Include observed p-values or effect sizes.}
-\item{transformation}{Use \code{NULL} for the fitted effect scale or
-\code{"exp"} to exponentiate individual PET-PEESE lines and observations.}
 \item{prior}{Only \code{FALSE} is supported.}
 \item{density_method}{Only kernel density estimation (\code{"KDE"}) is supported.}
 \item{type}{For marginal means choose \code{"averaged"} (the default) or

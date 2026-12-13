@@ -15,7 +15,7 @@
   if (!is.null(spec$bias)) {
     branch <- draws[, "bias_indicator"]
     if (!all(branch %in% seq_along(spec$bias$kind))) .invalid("Invalid fitted bias indicator.")
-    events <- cbind(events, bias = spec$bias$kind[branch] != "none")
+    events <- cbind(events, bias = spec$bias$alternative[branch])
   }
   record <- bt_record("analysis_record", c(spec, list(fit = fit, draws = draws, events = events,
     source = fit$source, chain = info$chain, iteration = info$iteration, results = results)))

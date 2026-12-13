@@ -73,18 +73,39 @@
        labels = rev(vapply(rows, function(row) row$label[1L], "")))
 }
 
+# Reflect at the support of the requested continuous law. Discrete mass
+# has its own layer. A constant null branch must not expand the slab range.
+.kernel_grid <- function(x, bounds) {
+  lo <- bounds[1L]
+  hi <- bounds[2L]
+  .plot_require(all(is.finite(x) & x >= lo & x <= hi), "Draws outside declared support.")
+  bw <- stats::bw.nrd0(x)
+  from <- max(lo, min(x) - 4 * bw)
+  to <- min(hi, max(x) + 4 * bw)
+  left <- is.finite(lo) && min(x) - lo <= 8 * bw
+  right <- is.finite(hi) && hi - max(x) <= 8 * bw
+  images <- x
+  if (left) images <- c(images, 2 * lo - x)
+  if (right) images <- c(images, 2 * hi - x)
+  grid <- stats::density(images, bw = bw, n = 1000L, from = from, to = to)
+  grid$y <- grid$y * (length(images) / length(x))
+  grid
+}
+
 # Mix a conditional density with the declared atomic probabilities. A
 # continuous observation tied with a spike stays in the KDE.
 .density_panel <- function(object, fit, parameter, conditional) {
-  display <- .display(object, parameter, conditional = conditional)
-  n <- nrow(display$values)
-  .plot_require(n > 0L && length(display$event) == nrow(fit$draws) &&
-                n == (if (conditional) sum(display$event) else nrow(fit$draws)),
-                "No valid posterior rows for this condition.")
+  # These layers are summaries of separate populations. Never force
+  # heterogeneous conditional rows into the same rectangular projection.
+  display <- .display(object, parameter, conditional = FALSE)
+  retained <- integer(length(display$labels))
   lines <- spikes <- list()
   for (j in seq_along(display$labels)) {
-    values <- display$values[, j]
-    is_point <- display$atom[, j]
+    keep <- if (conditional) display$included[, j] else rep(TRUE, nrow(display$values))
+    n <- retained[j] <- sum(keep)
+    .plot_require(n > 0, "No valid posterior rows for this condition.")
+    values <- display$values[keep, j]
+    is_point <- display$atom[keep, j]
     .plot_require(is.logical(is_point) && !anyNA(is_point) && all(is.finite(values)),
                   "A density needs finite values and declared atom membership.")
     label <- display$labels[j]
@@ -97,15 +118,10 @@
     if (!length(continuous)) next
     .plot_require(length(unique(continuous)) > 1L,
                   "A continuous density requires at least two distinct continuous draws.")
-    if (parameter == "tau" && !inherits(object, "marginal_means.brma")) {
-      .plot_require(all(continuous >= 0), "Negative heterogeneity draws.")
-      bw <- stats::bw.nrd0(continuous)
-      grid <- stats::density(c(-continuous, continuous), bw = bw, n = 1000L,
-                             from = 0, to = max(continuous) + 3 * bw)
-      grid$y <- 2 * grid$y
-    } else {
-      grid <- stats::density(continuous, n = 1000L)
-    }
+    term <- if (!inherits(object, "marginal_means.brma")) .term(fit, parameter)
+    bounds <- BayesTools::bt_continuous_support(fit$fit$model,
+      .contrast_row(display$weights, j), conditional, term)
+    grid <- .kernel_grid(continuous, bounds)
     lines[[length(lines) + 1L]] <- data.frame(x = grid$x, y = grid$y * (length(continuous) / n),
                                              group = label)
   }
@@ -114,7 +130,8 @@
   ratio <- if (length(lines) && length(spikes)) max(curves$y) / max(points$mass) else 1
   if (length(spikes)) points$y <- ratio * points$mass
   list(labels = display$labels, curves = curves, spikes = points, ratio = ratio,
-       conditional = conditional, retained = n, total = nrow(fit$draws))
+       conditional = conditional, retained = if (length(unique(retained)) == 1L) retained[1L] else retained,
+       total = nrow(fit$draws))
 }
 
 # Inclusion probabilities are within-chain batch means. An explicit width
@@ -198,7 +215,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
       if (options$prior) .plot_error("Prior overlays are unavailable.", "RoBMA_unsupported_plot")
       if (marginal) {
         if (!is.null(options$type)) .plot_choice(options$type, c("averaged", "conditional"), "type")
-        conditional <- identical(options$type, "conditional")
+        conditional <- identical(if (is.null(options$type)) object$type else options$type, "conditional")
       } else {
         conditional <- options$conditional
         .plot_flag(conditional, "conditional")
@@ -287,7 +304,8 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
   } else {
     .plot_flag(p$conditional, "conditional")
     .plot_require(finite(p$total) && finite(p$retained) &&
-                  p$retained > 0 && p$retained <= p$total && (p$conditional || p$retained == p$total) &&
+                  length(p$retained) %in% c(1L, length(p$labels)) &&
+                  all(p$retained > 0 & p$retained <= p$total) && (p$conditional || all(p$retained == p$total)) &&
                   finite(p$ratio) && length(p$ratio) == 1L && p$ratio > 0 &&
                   (!is.null(p$curves) || !is.null(p$spikes)) &&
                   (is.null(p$curves) || (valid_xy(p$curves) && all(p$curves$y >= 0))) &&
@@ -412,15 +430,32 @@ draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, y
   .draw_series(p, trace, gg, legend, col, main, xlab, ylab, xlim, ylim)
 }
 
-plot.brma <- function(x, parameter = "mu", ..., plot_type = "base", conditional = FALSE,
-                      prior = FALSE, density_method = "KDE") {
+plot.brma <- function(x, parameter, parameter_mods, parameter_scale, prior = FALSE,
+                      standardized_coefficients = FALSE, conditional = FALSE, output_measure = NULL,
+                      transform = NULL, plot_type = "base", dots_prior = NULL,
+                      density_method = c("KDE", "qCMDE", "IWMDE"), density_control = NULL,
+                      component = "auto", ..., level = NULL, individual = FALSE) {
+  .analysis(x)
+  if (!missing(parameter_scale) || standardized_coefficients || !is.null(output_measure) ||
+      !is.null(transform) || !is.null(dots_prior) || !is.null(density_control) ||
+      !component %in% c("auto","mods") || !is.null(level) || individual) .unsupported("This density display")
+  if (!missing(parameter_mods)) {
+    if (!missing(parameter)) .invalid("Select a moderator only once.")
+    parameter <- parameter_mods
+  } else if (missing(parameter)) parameter <- "mu"
   data <- prepare_plot(x, "posterior", parameter, conditional = conditional,
-                       prior = prior, density_method = density_method)
+                       prior = prior, density_method = match.arg(density_method))
   draw_plot(data, plot_type, ...)
 }
 
-plot.marginal_means.brma <- function(x, parameter = "mu", ..., type = NULL, plot_type = "base",
-                                     prior = FALSE, density_method = "KDE") {
+plot.marginal_means.brma <- function(x, parameter, type = NULL, prior = FALSE, plot_type = "base",
+                                     dots_prior = NULL, output_measure = NULL, transform = NULL,
+                                     density_method = NULL, density_control = NULL, add = FALSE, ...) {
+  .analysis(x)
+  if (missing(parameter)) parameter <- x$terms[1L]
+  if (is.null(density_method)) density_method <- "KDE"
+  if (!is.null(dots_prior) || !is.null(output_measure) || !is.null(transform) ||
+      !is.null(density_control) || add) .unsupported("This marginal display")
   data <- prepare_plot(x, "marginal_means", parameter, type = type,
                        prior = prior, density_method = density_method)
   draw_plot(data, plot_type, ...)
@@ -432,8 +467,16 @@ plot_models.brma <- function(x, parameter = NULL, ..., predictor_view = "levels"
   draw_plot(data, plot_type, ...)
 }
 
-plot_diagnostic.brma <- function(x, parameter = "mu", ..., type = "trace", statistic = "value",
-                                 batch_size = NULL, plot_type = "base") {
+plot_diagnostic.brma <- function(x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
+                                 type, plot_type = "base", lags = 30, component = "auto", ...,
+                                 statistic = "value", batch_size = NULL) {
+  .analysis(x)
+  if (!is.null(parameter_scale) || !component %in% c("auto", "mods") || !missing(lags)) {
+    .unsupported("This diagnostic display")
+  }
+  if (!is.null(parameter) && !is.null(parameter_mods)) .invalid("Select a moderator only once.")
+  if (is.null(parameter)) parameter <- parameter_mods
+  if (missing(type)) .invalid("Supply a diagnostic type.")
   data <- prepare_plot(x, "diagnostic", parameter, type = type, statistic = statistic, batch_size = batch_size)
   draw_plot(data, plot_type, ...)
 }
@@ -543,15 +586,26 @@ plot_diagnostic.brma <- function(x, parameter = "mu", ..., type = "trace", stati
   invisible(NULL)
 }
 
-plot_weightfunction <- function(x, rescale_p_values = TRUE, prior = FALSE, plot_type = "base",
-                                show_data = TRUE, ...) {
+plot_weightfunction <- function(x, ...) UseMethod("plot_weightfunction")
+plot_pet_peese <- function(x, ...) UseMethod("plot_pet_peese")
+
+plot_weightfunction.brma <- function(x, rescale_p_values = TRUE, prior = FALSE, plot_type = "base",
+                                    show_data = TRUE, dots_data = NULL, dots_prior = NULL, ...) {
+  .analysis(x)
+  if (!is.null(dots_data) || !is.null(dots_prior)) .unsupported("Custom publication weight layers")
   data <- prepare_plot(x, "weightfunction", rescale_p_values = rescale_p_values,
                        prior = prior, show_data = show_data)
   draw_plot(data, plot_type, ...)
 }
 
-plot_pet_peese <- function(x, show_data = TRUE, prior = FALSE, plot_type = "base",
-                           ..., transformation = NULL, xlim = c(0, 1)) {
+plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = "base",
+                                dots_prior = NULL, ...) {
+  .analysis(x)
+  if (!is.null(dots_prior)) .unsupported("A custom prior layer")
+  .regression_plot(x, show_data, prior, plot_type, ...)
+}
+
+.regression_plot <- function(x, show_data, prior, plot_type, ..., transformation = NULL, xlim = c(0, 1)) {
   data <- prepare_plot(x, "pet_peese", show_data = show_data, prior = prior,
                        transformation = transformation, xlim = xlim)
   draw_plot(data, plot_type, ...)

@@ -280,7 +280,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
   component <- moderator <- list()
   if (a$averaged) {
     mass <- a$fit$model$inclusion
-    if (!is.null(a$bias)) mass["bias"] <- sum(a$bias$prior[a$bias$kind != "none"])
+    if (!is.null(a$bias)) mass["bias"] <- sum(a$bias$prior[a$bias$alternative])
     for (key in intersect(c("intercept", "tau", "bias", names(mass)), names(mass))) {
       if (mass[[key]] == 0 || mass[[key]] == 1) next
       row <- .inclusion_row(a$events[, key], mass[[key]], a$chain, diagnostics, bounded = TRUE)
@@ -377,7 +377,7 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
         .inclusion_row(states[, key] == axis$states[i], axis$prior[i], a$chain, diagnostics)
       })
       names(rows) <- make.unique(axis$labels)
-      null <- if (key == "bias") a$bias$kind == "none" else axis$states == 1L
+      null <- if (key == "bias") !a$bias$alternative else axis$states == 1L
       table <- .inclusion_table(rows, .component_name(key), diagnostics)
       table$Hypothesis <- ifelse(null, "Null", "Alternative")
       table <- table[c("Hypothesis", setdiff(names(table), "Hypothesis"))]

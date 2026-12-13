@@ -2,6 +2,7 @@
 .term <- function(a, parameter) {
   if (!is.character(parameter) || length(parameter) != 1L || is.na(parameter)) .invalid("Select a single term.")
   if (parameter %in% c("mu", "mu_intercept", "effect")) parameter <- "intercept"
+  if (parameter == "heterogeneity") parameter <- "tau"
   if (!parameter %in% c(a$design$terms, "tau")) .invalid(paste("Unknown term", parameter))
   parameter
 }
@@ -11,17 +12,9 @@
   design <- a$design
   if (term == "tau") .invalid("Heterogeneity has no moderator grid.")
   data <- bt_grid(design, term)
-  X <- bt_design_at(design, data)
   # Average nuisance categorical predictors over their declared levels.
   nuisance <- setdiff(names(design$levels), strsplit(term, ":", fixed = TRUE)[[1L]])
-  if (length(nuisance)) {
-    values <- expand.grid(design$levels[nuisance], KEEP.OUT.ATTRS = FALSE)
-    X <- Reduce("+", lapply(seq_len(nrow(values)), function(i) {
-      at <- data
-      for (v in nuisance) at[[v]] <- factor(rep(as.character(values[i, v]), nrow(data)), levels = design$levels[[v]])
-      bt_design_at(design, at)
-    })) / nrow(values)
-  }
+  X <- bt_design_at(design, data, average = nuisance)
   labels <- term
   if (term != "intercept") {
     variables <- strsplit(term, ":", fixed = TRUE)[[1L]]
@@ -41,12 +34,25 @@
     I
   } else bt_basis(d)
   W <- basis[index, , drop = FALSE]
-  if (term %in% names(d$levels)) {
-    codes <- d$contrasts[[term]]
-    keep <- rowSums(abs(codes)) != 0
-    W <- codes[keep, , drop = FALSE] %*% W
-    prefix <- if (d$contrast[[term]] == "meandif") "dif: " else ""
-    rownames(W) <- paste0(term, "[", prefix, d$levels[[term]][keep], "]")
+  axes <- strsplit(term, ":", fixed = TRUE)[[1L]]
+  factors <- intersect(axes, names(d$levels))
+  if (length(factors)) {
+    cells <- expand.grid(d$levels[factors], stringsAsFactors = FALSE, KEEP.OUT.ATTRS = FALSE)
+    labels <- rep("", nrow(cells))
+    block <- matrix(1, nrow(cells), nrow(W))
+    for (v in axes) {
+      label <- v
+      if (v %in% factors) {
+        row <- match(cells[[v]], d$levels[[v]])
+        block <- block * d$contrasts[[v]][row, d$columns[index, v], drop = FALSE]
+        prefix <- if (d$contrast[[v]] == "meandif") "dif: " else ""
+        label <- paste0(v, "[", prefix, cells[[v]], "]")
+      }
+      labels <- paste0(labels, if (v == axes[1L]) "" else ":", label)
+    }
+    keep <- rowSums(abs(block)) > 0
+    W <- block[keep, , drop = FALSE] %*% W
+    rownames(W) <- labels[keep]
   } else if (nrow(W) == 1L) {
     rownames(W) <- if (!a$has_mods && term == "intercept") "mu" else term
   }
@@ -109,7 +115,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
       row <- data.frame(component = "marginal means", parameter = rownames(X)[i],
                         Mean = mean(x), SD = stats::sd(x), ci, check.names = FALSE)
       if (bf) {
-        result <- bt_test(a$fit, X[i, ], "=", object$null, TRUE)
+        result <- bt_test(a$fit, .contrast_row(X, i), "=", object$null, TRUE)
         effect <- if (BF01) -result$log_bf else result$log_bf
         row[[paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")]] <- if (logBF) effect else exp(effect)
       }
@@ -119,11 +125,18 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
   do.call(rbind, out)
 }
 
-as.data.frame.marginal_means.brma <- function(x, ...) summary(x, ...)
+as.data.frame.marginal_means.brma <- function(x, row.names = NULL, optional = FALSE,
+                                              stringsAsFactors = FALSE, ...) {
+  result <- summary(x, ...)
+  if (!is.null(row.names)) rownames(result) <- row.names
+  result
+}
 print.marginal_means.brma <- function(x, ...) {
   print(summary(x, ...), row.names = FALSE)
   invisible(x)
 }
+
+.contrast_row <- function(map, i) setNames(as.numeric(map[i, , drop = FALSE]), colnames(map))
 
 # Parse only the intentionally supported language, without evaluating text.
 .operand <- function(a, label, standardized) {
@@ -131,31 +144,36 @@ print.marginal_means.brma <- function(x, ...) {
     term <- sub("\\[.*$", "", label)
     map <- .grid(a, term)$matrix
     if (!label %in% rownames(map)) .invalid(paste("Unknown marginal level", label))
-    return(map[label, ])
+    return(.contrast_row(map, label))
   }
   term <- .term(a, label)
   map <- .term_matrix(a, term, standardized)
   if (nrow(map) != 1L) .invalid("Use a named factor level.")
-  map[1L, ]
+  .contrast_row(map, 1L)
 }
 
-hypothesis <- function(object, hypothesis, ...) UseMethod("hypothesis")
+hypothesis <- function(object, ...) UseMethod("hypothesis")
 
 .test_statement <- function(object, statement, standardized, conditional, logBF, BF01, method) {
   a <- .analysis(object)
-  if (!identical(method, "KDE")) .unsupported(paste("Density method", method))
+  if (!is.character(method) || length(method) != 1L || !method %in% c("KDE","qCMDE","IWMDE")) {
+    .invalid("Unknown density method.")
+  }
   if (!is.character(statement) || length(statement) != 1L || is.na(statement)) .invalid("Supply a scalar hypothesis.")
   match <- regmatches(statement, regexec("^\\s*([^<>=!]+?)\\s*([=<>])\\s*([^<>=!]+?)\\s*$", statement, perl = TRUE))[[1L]]
   if (!length(match)) .invalid("Use a single =, < or > comparison.")
+  if (match[3L] == "=" && method != "KDE") .unsupported(paste("Density method", method))
   left <- .operand(a, match[2L], standardized)
   rhs <- suppressWarnings(as.numeric(match[4L]))
+  named_coefficient <- is.finite(rhs) && !grepl("[", match[2L], fixed = TRUE)
   if (!is.finite(rhs)) {
     right <- .operand(a, match[4L], standardized)
     if (!identical(names(left), names(right))) .invalid("These targets use different coordinates.")
     left <- left - right
     rhs <- 0
   }
-  test <- bt_test(a$fit, left, match[3L], rhs, conditional)
+  gate <- if (named_coefficient) .term(a, match[2L])
+  test <- bt_test(a$fit, left, match[3L], rhs, conditional, event = gate)
   log_value <- if (BF01) -test$log_bf else test$log_bf
   label <- paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")
   complement <- switch(match[3L], "=" = "!=", ">" = "<=", "<" = ">=")

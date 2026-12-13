@@ -29,7 +29,7 @@ marginal_means(object, ...)
     levels = NULL, density_method = c("KDE", "qCMDE", "IWMDE"), density_control = NULL,
     ...)
 
-hypothesis(object, hypothesis, ...)
+hypothesis(object, ...)
 
 \method{hypothesis}{brma}(object, hypothesis, component = "auto", standardized_coefficients = FALSE,
     conditional = TRUE, logBF = FALSE, BF01 = FALSE, seed = NULL, density_method = "qCMDE",

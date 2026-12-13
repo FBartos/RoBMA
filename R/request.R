@@ -41,6 +41,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (anyDuplicated(names(args)) || any(!nzchar(names(args)))) .invalid("Name each additional argument once.")
   get_arg <- function(key, default = NULL) if (key %in% names(args)) eval(args[[key]], env) else default
   data <- get_arg("data", data.frame())
+  if (is.null(data)) data <- data.frame()
   if (!is.data.frame(data)) .invalid("Supply a data frame.")
   column <- function(key, default = NULL) {
     if (key %in% names(args)) eval(args[[key]], data, env) else default
@@ -106,6 +107,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   design <- bt_design(formula, data, scale = get_arg("standardize_continuous_predictors", TRUE),
                       contrast = contrast)
   if (!"intercept" %in% design$terms) .unsupported("A location model without an intercept")
+  reserved <- intersect(design$variables, c("bias", "effect", "mu", "mu_intercept", "heterogeneity",
+                                           "tau", "PET", "PEESE", "omega", "bias_indicator"))
+  if (length(reserved)) .invalid(paste("Rename reserved moderator names:", paste(reserved, collapse = ", ")))
   group <- c(design$terms, "tau")
   ids <- c(design$ids, "tau")
   moderator <- get_arg("prior_mods")
@@ -119,7 +123,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   }
   default <- function(term) {
     if (is.null(unit)) .invalid("Supply ni or prior_unit_information_sd to set default priors.")
-    sd <- unit * multiplier * if (term == "intercept") .5 else .25
+    sd <- unit * if (term == "intercept") .5 else .25
     if (term == "tau") prior("normal", list(0, sd), list(0, Inf)) else prior("normal", list(0, sd))
   }
   choose <- function(key, null = FALSE) {
@@ -131,19 +135,25 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     if (is.null(law) && null) return(NULL)
     if (!inherits(law, "bt_law")) .invalid(paste("Expected a prior for", key))
     if (key == "tau" && law$lower < 0) .invalid("Heterogeneity needs a nonnegative prior.")
-    if (!is.null(law$contrast) && !identical(law$contrast, design$contrast[[key]])) {
-      .unsupported("A factor prior with different coding from the design")
-    }
     if (!is.null(attr(law, "multiply_by"))) .unsupported("Stochastic prior modifiers")
+    if (multiplier != 1 && law$distribution != "point") {
+      field <- switch(law$distribution, normal = "sd", t = , cauchy = , invgamma = "scale",
+                      .unsupported(paste("Rescaling", law$distribution)))
+      law$parameters[[field]] <- law$parameters[[field]] * multiplier
+    }
     law
   }
   priors <- setNames(lapply(group, choose), ids)
   nulls <- if (averaged) Filter(Negate(is.null), setNames(lapply(group, choose, null = TRUE), ids)) else list()
+  if (is.null(unit) && kind %in% c("bPEESE", "RoBMA") && !"prior_bias" %in% names(args)) {
+    .invalid("Supply ni or prior_unit_information_sd to set the default PEESE scale.")
+  }
+  bias_null <- if (kind == "RoBMA") .branches(get_arg("prior_bias_null", prior_none())) else list()
   branches <- switch(kind,
     bPET = .branches(get_arg("prior_bias", prior_PET("cauchy", list(0, 1)))),
     bPEESE = .branches(get_arg("prior_bias", prior_PEESE("cauchy", list(0, 5 * sqrt(2) / unit)))),
     bselmodel = .branches(get_arg("prior_bias", prior_weightfunction(steps = get_arg("steps", .025)))),
-    RoBMA = c(.branches(get_arg("prior_bias_null", prior_none())),
+    RoBMA = c(bias_null,
               .branches(get_arg("prior_bias", .psma(unit, get_arg("model_type", "PSMA"))))),
     list()
   )
@@ -152,7 +162,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     .invalid("The prior must match the specified bias model.")
   }
   if (kind == "RoBMA" && !length(branches)) .invalid("RoBMA needs at least one declared branch.")
-  bias <- .bias_plan(branches, y, se, get_arg("effect_direction", "detect"), exempt[use])
+  bias <- .bias_plan(branches, y, se, get_arg("effect_direction", "detect"), exempt[use],
+                     alternative = seq_along(branches) > length(bias_null))
   controls <- list(chains = get_arg("chains", 3L), sample = get_arg("sample", 5000L),
                    burnin = get_arg("burnin", 2000L), adapt = get_arg("adapt", 500L),
                    thin = get_arg("thin", 1L), seed = get_arg("seed"), silent = get_arg("silent", TRUE))
