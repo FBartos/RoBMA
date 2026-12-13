@@ -173,6 +173,17 @@
                        event = a$events[,"rho"], section = "common")
   }
   if (!is.null(a$scale)) blocks <- c(blocks, .scale_display(a, standardized))
+  if (length(a$mv$switches)) {
+    coordinates <- .random_quantities(a, standardized)
+    for (key in names(a$mv$switches)) {
+      label <- paste0("tau(", key, ")")
+      id <- a$mv$switches[[key]]
+      blocks[[id]] <- list(values = coordinates[, label, drop = FALSE], labels = label,
+                           event = a$events[, id], section = "random")
+    }
+    blocks$total <- list(values = coordinates[, "tau_total", drop = FALSE], labels = "tau_total",
+                         event = .heterogeneity_event(a), section = "random")
+  }
   if (!is.null(a$mv$structure)) {
     coordinates <- .random_quantities(a, standardized)
     labels <- colnames(coordinates)
@@ -593,9 +604,12 @@ print.brma <- function(x, ...) {
   design <- a$scale
   ids <- design$ids
   Z <- a$draws[, c("tau", ids[-1L]), drop = FALSE]
-  Z[,1L] <- log(Z[,1L])
+  # Transform the positive slab and relative slopes separately. A
+  # switched-off intercept contributes exact zero even after recentering.
+  sd <- Z[, 1L]
+  Z[,1L] <- 0
   if (!standardized) Z <- Z %*% t(bt_basis(design))
-  Z[,1L] <- exp(Z[,1L])
+  Z[,1L] <- sd * exp(Z[,1L])
   blocks <- list()
   for (term in unique(design$terms)) {
     idx <- which(design$terms == term)

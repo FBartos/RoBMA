@@ -470,7 +470,10 @@ print.marginal_means.brma <- function(x, ...) {
   if (!length(op) || length(op) > 2L || length(terms) != length(op) + 1L || any(!nzchar(terms))) {
     .invalid("Use a point, direction or interval comparison.")
   }
-  parse_side <- function(x) .affine(x, object, standardized, component)
+  parse_side <- function(x) {
+    if (length(a$mv$switches)) x <- gsub("\\btau_total\\b", "tau", x)
+    .affine(x, object, standardized, component)
+  }
   if (length(op) == 2L) {
     target <- parse_side(terms[2L])
     lower <- parse_side(terms[1L])
@@ -518,6 +521,12 @@ print.marginal_means.brma <- function(x, ...) {
   piece <- list(label = lhs, kind = kind, parameter = label, component = target$component,
                 direction = target$weights / pivot, groups = groups,
                 range = range, inclusive = inclusive)
+  if (length(a$mv$switches) && "tau" %in% names(target$weights)[target$weights != 0]) {
+    if (point || sum(target$weights != 0) != 1L) {
+      .unsupported("A point or mixed-coordinate hypothesis on a gated total SD")
+    }
+    return(.total_region(a, piece, conditional, op, terms))
+  }
   if (point) {
     result <- .point_evidence(a, target, bounds, conditional, method, control, label)
     if (is.null(target$gate)) piece$groups <- result$contributors
@@ -821,4 +830,52 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     } else "No supported atom-free conditional law.")
   })
   do.call(rbind, result)
+}
+
+# With two separately gated components the physical total is tau on the
+# joint slab, zero off both gates and tau * sqrt(U) on a single gate.
+# Both orientations of U have the declared uniform allocation law.
+.total_region <- function(a, piece, conditional, op, terms) {
+  law <- a$priors$tau
+  gate <- a$mv$switches
+  p <- a$fit$model$inclusion[gate]
+  both <- prod(p)
+  off <- prod(1 - p)
+  one <- p[1] * (1 - p[2]) + (1 - p[1]) * p[2]
+  if (conditional) {
+    both <- both / (1 - off)
+    one <- one / (1 - off)
+    off <- 0
+  }
+  inside <- function(x) {
+    (x > piece$range[1L] | (piece$inclusive[1L] & x == piece$range[1L])) &
+      (x < piece$range[2L] | (piece$inclusive[2L] & x == piece$range[2L]))
+  }
+  cdf <- function(x) {
+    if (x <= 0) return(0)
+    if (x >= law$upper) return(1)
+    if (law$distribution == "point") return((x/law$upper)^2)
+    # Integrate over the allocation, splitting where the slab's support
+    # begins or ends. The integral is continuous for a positive slab.
+    low <- (x/law$upper)^2
+    high <- if (law$lower > x) (x/law$lower)^2 else 1
+    low + stats::integrate(function(u) BayesTools::bt_cdf(law, x / sqrt(u)), low, high,
+                           rel.tol = 1e-7, abs.tol = 1e-10)$value
+  }
+  slab <- if (law$distribution == "point") inside(law$lower) else diff(BayesTools::bt_cdf(law, piece$range))
+  partial <- cdf(piece$range[2L]) - cdf(piece$range[1L])
+  piece$p <- unname(both * slab + one * partial + off * inside(0))
+  values <- .total_sd(a, a$draws[, "tau"])
+  piece$event <- if (conditional) .heterogeneity_event(a) else rep(TRUE, nrow(a$draws))
+  piece$q <- mean(inside(values[piece$event]))
+  if (!is.finite(piece$p) || piece$p <= 0 || piece$p > 1 || !is.finite(piece$q) || piece$q <= 0) {
+    .invalid("The region needs positive prior and sampled posterior support.")
+  }
+  piece$complement <- if (length(op) == 2L) paste0("not (", piece$label, ")") else
+    paste(terms[1L], switch(op, ">" = "<=", ">=" = "<", "<" = ">=", "<=" = ">"), terms[2L])
+  piece$parameter <- "tau_total"
+  piece$groups <- unname(gate)
+  piece$score <- log(piece$q) - log(piece$p)
+  piece$method <- "region"
+  piece
 }

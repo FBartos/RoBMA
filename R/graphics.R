@@ -57,6 +57,7 @@
   }
   parameter <- gsub("__xXx__", ":", parameter, fixed = TRUE)
   if (parameter == "weightfunction") parameter <- "omega"
+  if (length(a$mv$switches) && parameter == "tau_total") parameter <- "tau"
   if (component == "bias" || parameter %in% c("PET","PEESE","omega","bias")) {
     .plot_require(component %in% c("auto", "bias") && !is.null(a$bias) &&
                   (parameter == "bias" || parameter %in% a$bias$kind ||
@@ -104,6 +105,17 @@
 }
 
 .plot_values <- function(object, fit, parameter, standardized = FALSE) {
+  if (parameter == "tau" && length(fit$mv$switches)) {
+    events <- fit$events[, fit$mv$switches, drop = FALSE]
+    n <- rowSums(events)
+    values <- .total_sd(fit, fit$draws[, "tau"])
+    law <- fit$priors$tau
+    # A fixed slab remains an atom when both terms are included. With
+    # just one term the allocation is continuous.
+    atom <- n == 0L | (n == 2L & law$distribution == "point")
+    return(list(labels = "tau_total", values = matrix(values, ncol = 1L), atom = matrix(atom, ncol = 1L),
+                bounds = list(c(0, law$upper)), included = matrix(n > 0L, ncol = 1L)))
+  }
   if (!is.null(.random_id(fit, parameter))) {
     target <- .target(object, parameter, standardized)
     result <- bt_project(fit$fit, target$weights, event = target$gate)
@@ -132,6 +144,9 @@
 }
 
 .plot_prior_overlay <- function(object, parameter, conditional, standardized) {
+  if (parameter == "tau" && length(.analysis(object, allow_prior = TRUE)$mv$switches)) {
+    .unsupported("A prior overlay on the independently gated total SD")
+  }
   scale <- startsWith(parameter, "scale:")
   if (scale) parameter <- substring(parameter, 7L)
   .prior_panel(object, parameter, list(conditional = conditional, standardized_coefficients = standardized,
@@ -162,17 +177,22 @@
   .plot_choice(options$component, c("auto","mods","location","scale","random","bias"), "component")
   events <- fit$events
   terms <- colnames(events)
+  switches <- fit$mv$switches
+  if (is.null(parameter) && length(fit$mv$structure$laws)) {
+    terms <- setdiff(terms, names(fit$mv$structure$laws))
+  }
+  if (length(switches)) events[, "tau"] <- .heterogeneity_event(fit)
   selected <- if (is.null(parameter)) {
     switch(options$component,
       auto = terms, scale = intersect(terms, c("tau", paste0("scale:", fit$scale$terms))),
       mods = , location = intersect(terms, fit$design$terms),
-      random = intersect(terms, "rho"), bias = intersect(terms, "bias"))
+      random = intersect(terms, c("rho", switches)), bias = intersect(terms, "bias"))
   } else vapply(parameter, function(key) {
     .plot_selector(fit, key, component = options$component)
   }, "", USE.NAMES = FALSE)
   .plot_require(length(selected) > 0L && !anyDuplicated(selected) && all(selected %in% terms),
                 "Select distinct fitted model terms.")
-  components <- intersect(selected, c("intercept","tau","rho","bias"))
+  components <- intersect(selected, c("intercept","tau","rho","bias", switches))
   component_view <- .model_views(fit, components, options$component_view,
                                  c("inclusion","individual","type"), "component_view")
   predictor_view <- .model_views(fit, setdiff(selected, components), options$predictor_view,
@@ -193,7 +213,7 @@
   states <- .model_states(fit)[first, , drop = FALSE]
   ordered <- character()
   for (term in selected) {
-    individual <- term %in% components && component_view[[term]] == "individual"
+    individual <- term %in% components && component_view[[term]] == "individual" && !(term == "tau" && length(switches))
     grouped <- term == "bias" && component_view[[term]] == "type"
     if (!individual && !grouped) {
       ordered <- c(ordered, term)
@@ -214,7 +234,7 @@
   }
   rows <- list()
   for (term in ordered) {
-    branch <- term == "bias" || term %in% names(member_labels)
+    branch <- term == "bias" || term %in% c(names(member_labels), switches) || (term == "tau" && length(switches) > 0)
     display <- if (!branch) .plot_values(object, fit, term, standardized = TRUE)
     whole <- branch || (term %in% names(predictor_view) && predictor_view[[term]] == "terms" &&
                         ncol(display$values) > 1L)
@@ -229,6 +249,7 @@
       label <- if (term %in% names(member_labels)) member_labels[[term]] else switch(term,
         intercept = "Effect", tau = "Heterogeneity", bias = "Publication bias",
         if (startsWith(term, "scale:")) paste0("Scale: ", labels[j]) else labels[j])
+      if (term %in% switches) label <- paste0("tau(", names(switches)[match(term, switches)], ")")
       rows[[length(rows) + 1L]] <- data.frame(term = term, label = label,
                                              model = names(groups), state = unname(state))
     }
@@ -480,7 +501,8 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
         .density_panel(object, fit, parameter, conditional, standardized)
       } else {
         if (standardized || parameter %in% c("PET","PEESE","omega","bias") ||
-            (parameter == "tau" && !is.null(fit$scale) &&
+            (parameter == "tau" && length(fit$mv$switches) > 0L) ||
+          (parameter == "tau" && !is.null(fit$scale) &&
              any(bt_basis(fit$scale)[1L, -1L] != 0))) {
           .unsupported("A conditional-density estimator on this predictor basis")
         }

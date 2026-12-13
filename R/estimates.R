@@ -19,7 +19,11 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   if (!.flag(conditional, "conditional")) return(rep(TRUE, nrow(a$draws)))
   if (!a$averaged) .invalid("Conditional estimates require a model-averaged analysis.")
   if (term == "intercept" && !term %in% colnames(a$events)) term <- unique(a$design$terms)
-  if (identical(term, "tau") && length(a$mv$switches)) term <- a$mv$switches
+  if (identical(term, "tau")) {
+    keep <- .heterogeneity_event(a)
+    if (!any(keep)) .invalid("No sampled model includes heterogeneity.")
+    return(keep)
+  }
   if (!all(term %in% colnames(a$events))) .unsupported(paste("Conditional estimates for", term))
   keep <- rowSums(a$events[, term, drop = FALSE]) > 0L
   if (!any(keep)) .invalid("No sampled model satisfies this condition.")
@@ -548,7 +552,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
     list(tau_common = sqrt(common), tau2_common = common)
   } else list(tau = sqrt(common), tau2 = common)
   p <- length(plan$labels)
-  basis <- if (standardized || is.null(plan$design)) diag(p) else bt_basis(plan$design)
+  basis <- if (standardized || is.null(plan$design)) diag(p) else .random_basis(plan$design)
   indicator <- all(plan$Z %in% c(0, 1)) && all(rowSums(plan$Z) == 1)
   label <- function(name, j) paste0(name, "(", plan$labels[j], ")")
   marginal <- matrix(0, nrow(tau), p)
@@ -740,4 +744,34 @@ as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, o
   names(tables) <- names(x)
   if (match.arg(format) == "list") return(tables)
   .stack_diagnostic_frames(tables, row.names)
+}
+
+.heterogeneity_event <- function(a) {
+  if (length(a$mv$switches)) return(rowSums(a$events[, a$mv$switches, drop = FALSE]) > 0)
+  if (a$priors$tau$distribution == "point" && a$priors$tau$lower == 0 && is.null(a$nulls$tau)) {
+    return(rep(FALSE, nrow(a$draws)))
+  }
+  a$events[, "tau"]
+}
+
+# For an incomplete interaction hierarchy the full original-scale model
+# requires extra lower-order terms. Retain the coefficients of the declared
+# monomials by expanding each product directly. No missing row is treated as
+# an intercept, and fitted predictions always use the full training design.
+.random_basis <- function(design) {
+  tryCatch(bt_basis(design), BayesTools_design_basis_unavailable = function(e) {
+    columns <- design$columns
+    n <- nrow(columns)
+    result <- matrix(1, n, n)
+    for (v in design$variables) {
+      ranks <- columns[, v]
+      if (!v %in% names(design$center)) {
+        result <- result * outer(ranks, ranks, "==")
+      } else {
+        H <- rbind(c(1, -design$center[[v]] / design$scale[[v]]), c(0, 1 / design$scale[[v]]))
+        result <- result * H[ranks + 1L, ranks + 1L, drop = FALSE]
+      }
+    }
+    result
+  })
 }

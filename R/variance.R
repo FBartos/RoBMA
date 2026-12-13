@@ -55,11 +55,12 @@
 
 .random_design <- function(block, data, kernel, config, defaults, standardize, coding) {
   expr <- block$expr
-  correlation <- config$cor
-  if (is.null(correlation)) correlation <- config$covariance$cor
-  if (is.null(correlation)) correlation <- defaults$cor
-  if (is.null(correlation)) correlation <- defaults$covariance$cor
+  # A local covariance is a complete replacement. An explicit local
+  # scalar law can also replace a default scalar law.
   cov <- if (!is.null(config$covariance)) config$covariance else defaults$covariance
+  correlation <- config$cor
+  if (is.null(correlation)) correlation <- cov$cor
+  if (is.null(correlation) && is.null(config$covariance)) correlation <- defaults$cor
   cor_scale <- if (is.null(cov$cor_scale)) "fisher_z" else cov$cor_scale
   if (!is.null(cov$structure) && !identical(cov$structure,block$kind)) {
     .invalid("The prior covariance structure does not match the formula.")
@@ -84,7 +85,10 @@
   } else {
     f <- stats::as.formula(call("~",expr), env=baseenv())
     if (!is.null(config$contrasts)) coding <- config$contrasts
-    if (!is.null(names(coding))) coding <- coding[intersect(names(coding), all.vars(f))]
+    if (!is.null(names(coding))) {
+      coding <- coding[intersect(names(coding), all.vars(f))]
+      if (!length(coding)) coding <- "treatment"
+    }
     d <- bt_design(f,data,scale=standardize,contrast=coding)
     Z <- d$matrix
     exchangeable <- names(d$contrast)[d$contrast %in% c("meandif", "orthonormal")]
@@ -150,7 +154,8 @@
   if (length(blocks)==1L) {
     config <- settings$blocks[[names(terms)[1L]]]
     if (is.null(config)) config <- random_block()
-    for (law in list(config$sd,config$covariance$sd,settings$covariance$sd,settings$allocation$sd)) {
+    covariance <- if (!is.null(config$covariance)) config$covariance else settings$covariance
+    for (law in list(config$sd, covariance$sd, settings$allocation$sd)) {
       if (!is.null(law)) {
         if (!is.null(root)) .invalid("Duplicate SD prior.")
         root <- law
@@ -176,7 +181,8 @@
 
 .attach_variance <- function(priors, nulls, group, mv, cluster, scale, get_arg, averaged, args) {
   if (!is.null(scale)) {
-    if (!is.null(nulls$tau)) {
+    if (isTRUE(mv$independent)) .invalid("A common scale is ambiguous for separate random formulas.")
+    if (!is.null(nulls$tau) && is.null(mv)) {
       if (nulls$tau$distribution != "point" || nulls$tau$parameters$location != 0) {
         .unsupported("A nonzero scale intercept null")
       }
@@ -243,7 +249,7 @@
   ids <- a$scale$ids[a$scale$terms != "intercept"]
   if (!length(ids)) return(matrix(tau, nrow(draws), n))
   value <- tau * exp(draws[, ids, drop = FALSE] %*% t(X[, ids, drop = FALSE]))
-  if (any(!is.finite(value) | value <= 0)) .invalid("The fitted SD is outside representable range.")
+  if (any(!is.finite(value) | value < 0 | (value == 0 & tau > 0))) .invalid("The fitted SD is outside representable range.")
   value
 }
 
@@ -274,7 +280,7 @@
     .unsupported("A new design without its group covariance")
   }
   plan <- a$mv$structure
-  if (is.null(plan)) return(tau)
+  if (is.null(plan)) return(.total_sd(a, tau))
   if (is.null(plan$design)) .unsupported("New indexed covariance rows")
   Z <- bt_design_at(plan$design, newdata)
   i <- plan$pairs[, 1L]

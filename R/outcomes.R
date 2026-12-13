@@ -114,17 +114,7 @@ known_v_factor <- function(diagonal, loading) {
 .scale_plan <- function(formula, data, multiplier, get_arg, scale, coding, multiple) {
   if (is.null(formula)) return(NULL)
   if (!inherits(formula, "formula")) .invalid("Supply scale as a one-sided formula.")
-  factors <- intersect(all.vars(formula), names(data)[vapply(data, function(x) {
-    is.factor(x) || is.character(x) || is.logical(x)
-  }, logical(1))])
-  if (length(factors)) {
-    if (length(coding) == 1L && is.null(names(coding))) coding <- setNames(rep(coding, length(factors)), factors)
-    input <- get_arg("prior_scale")
-    for (v in factors) {
-      law <- if (inherits(input, "bt_law")) input else input[[v]]
-      if (!is.null(law$contrast)) coding[v] <- law$contrast
-    }
-  }
+  coding <- .resolve_contrasts(formula, data, coding, get_arg("prior_scale"), get_arg("prior_scale_null"))
   design <- bt_design(formula, data, prefix = "log_tau", scale = scale, contrast = coding)
   if (!"intercept" %in% design$terms) .invalid("Scale regression needs a positive scale intercept.")
   slopes <- which(design$terms != "intercept")
@@ -137,6 +127,7 @@ known_v_factor <- function(diagonal, loading) {
     result <- setNames(lapply(slopes, function(i) {
       key <- design$terms[i]
       law <- if (inherits(input, "bt_law")) input else input[[key]]
+      if (!null && key %in% names(input) && (is.null(law) || identical(law, FALSE))) return(NULL)
       if (null && (identical(law, FALSE) || (is.null(law) && key %in% names(input)))) return(NULL)
       if (is.null(law)) law <- if (null) prior("point", list(0)) else prior("normal", list(0, RoBMA.get_option("default_UISD.scale")))
       if (!inherits(law, "bt_law")) .invalid("Expected a prior for each scale term.")
@@ -144,6 +135,44 @@ known_v_factor <- function(diagonal, loading) {
     }), design$ids[slopes])
     Filter(Negate(is.null), result)
   }
-  list(design = design, priors = laws(FALSE), nulls = if (multiple) laws(TRUE) else list(),
+  priors <- laws(FALSE)
+  nulls <- if (multiple) laws(TRUE) else list()
+  for (id in setdiff(design$ids[slopes], names(priors))) {
+    if (multiple && is.null(nulls[[id]])) .invalid("A scale term needs an alternative or null prior.")
+    priors[[id]] <- if (multiple) nulls[[id]] else prior("point", list(0))
+    nulls[[id]] <- NULL
+  }
+  list(design = design, priors = priors[design$ids[slopes]], nulls = nulls,
        group = if (length(slopes)) paste0("scale:",design$terms[slopes]) else character())
+}
+
+.categorical <- function(x) is.factor(x) || is.character(x) || is.logical(x)
+
+.resolve_contrasts <- function(formula, data, coding, alternative, null) {
+  factors <- intersect(all.vars(formula), names(data)[vapply(data, .categorical, logical(1))])
+  if (!length(factors)) return("treatment")
+  if (is.null(names(coding))) {
+    if (length(coding) != 1L) .invalid("Use a single coding or name each categorical predictor.")
+    coding <- setNames(rep(coding, length(factors)), factors)
+  }
+  declared <- list()
+  for (input in list(alternative, null)) {
+    if (is.null(input)) next
+    if (inherits(input, "bt_law")) input <- setNames(rep(list(input), length(factors)), factors)
+    for (term in names(input)) {
+      law <- input[[term]]
+      if (!inherits(law, "bt_law") || is.null(law$contrast)) next
+      keys <- if (is.null(law$terms)) term else law$terms
+      axes <- intersect(factors, unlist(strsplit(keys, ":", fixed = TRUE)))
+      for (key in axes) {
+        if (!is.null(declared[[key]]) && !identical(declared[[key]], law$contrast)) {
+          .invalid(paste("Conflicting prior contrasts for", key))
+        }
+        declared[[key]] <- law$contrast
+        coding[key] <- law$contrast
+      }
+    }
+  }
+  if (!all(factors %in% names(coding))) .invalid("Name each categorical predictor's coding.")
+  coding[factors]
 }

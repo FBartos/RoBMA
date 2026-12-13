@@ -116,37 +116,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   contrast <- get_arg("set_contrast_factor_predictors", if (averaged) "meandif" else "treatment")
   disabled <- function(key) key %in% names(args) && (is.null(get_arg(key)) || identical(get_arg(key), FALSE))
   if (mv && disabled("prior_heterogeneity")) assign("prior_heterogeneity", NULL, resolved)
-  random <- if (mv) .mv_plan(get_arg("random"), data, get_arg("R"), get_arg("Rscale", "cor"),
-                            V, get_arg("known_v_parameterization", "auto"), get_arg("prior_heterogeneity"),
-                            get_arg("standardize_continuous_predictors", TRUE), contrast)
-  if (mv) {
-    kernels <- .mv_kernel(list(mv=random))
-    random$rank_one <- .rank_one_plan(V, kernels$kernel, outcome$factor, use)
-    if (!is.null(outcome$factor)) {
-      random$factor <- list(diagonal = outcome$factor$diagonal[use],
-                            loading = outcome$factor$loading[use, , drop = FALSE])
-    }
-    random$backend <- if (random$mode != "auto") random$mode else
-      if (!is.null(random$rank_one)) "rank_one" else "block_mvn"
-    random$kernel <- kernels$kernel
-    random$expr <- kernels$expr
-    random$partition <- .dependency_blocks(Reduce("+",lapply(kernels$kernel,abs),init=abs(V)))
-  }
   counts <- if (glmm) outcome$counts[use, , drop = FALSE]
-  if (get_arg("only_data", FALSE)) {
-    if (get_arg("only_priors", FALSE)) .invalid("Choose either data or priors.")
-    data$yi <- y
-    data$sei <- as.numeric(se)
-    data$vi <- as.numeric(se)^2
-    data$slab <- slab[use]
-    if (!is.null(ni)) data$ni <- ni[use]
-    if (!is.null(weights)) data$weights <- weights
-    if (!is.null(cluster)) data$cluster <- column("cluster")[use]
-    if (!is.null(counts)) data[names(counts)] <- counts
-    if (!is.null(V)) attr(data, "V") <- V
-    return(list(only_data = TRUE, raw_data = data))
-  }
-  midpoint <- .midpoint(counts, outcome$family, get_arg)
   if (!is.null(ni)) {
     ni <- ni[use]
     if (!is.numeric(ni) || any(!is.finite(ni) | ni <= 0)) .invalid("Use positive sample sizes.")
@@ -177,25 +147,64 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       .invalid("Specify the location intercept once and consistently with the formula.")
     }
     if (attr(stats::terms(formula), "intercept") == 1L) {
+      if ("prior_effect_null" %in% names(args)) .invalid("A named intercept already supplies its complete law.")
+      args["prior_effect_null"] <- list(NULL)
+      assign("prior_effect_null", NULL, resolved)
       args$prior_effect <- fixed
       assign("prior_effect", fixed, resolved)
     }
     moderator$intercept <- NULL
     if (!length(moderator)) moderator <- NULL
   }
-  factor_names <- intersect(variables, names(data)[vapply(data, function(x) is.factor(x) || is.character(x) || is.logical(x),logical(1))])
-  if (length(factor_names)) {
-    override <- if (length(contrast)==1L && is.null(names(contrast))) {
-      setNames(rep(contrast,length(factor_names)),factor_names)
-    } else contrast
-    for (v in factor_names) {
-      law <- if (inherits(moderator, "bt_law")) moderator else moderator[[v]]
-      if (!is.null(law$contrast)) override[v] <- law$contrast
-    }
-    location_contrast <- override
-  } else location_contrast <- contrast
+  location_contrast <- .resolve_contrasts(formula, data, contrast, moderator, get_arg("prior_mods_null"))
   design <- bt_design(formula, data, scale = get_arg("standardize_continuous_predictors", TRUE),
                       contrast = location_contrast)
+  random_coding <- contrast
+  if (mv && length(design$contrast)) {
+    random_vars <- unique(unlist(lapply(if (inherits(get_arg("random"), "formula")) list(get_arg("random")) else get_arg("random"),
+                                        all.vars)))
+    categorical <- intersect(random_vars, names(data)[vapply(data, .categorical, logical(1))])
+    if (length(categorical)) {
+      random_coding <- if (is.null(names(contrast))) setNames(rep(contrast, length(categorical)), categorical) else contrast
+      inherit <- intersect(categorical, names(design$contrast))
+      random_coding[inherit] <- design$contrast[inherit]
+    }
+  }
+  random <- if (mv) .mv_plan(get_arg("random"), data, get_arg("R"), get_arg("Rscale", "cor"),
+                            V, get_arg("known_v_parameterization", "auto"), get_arg("prior_heterogeneity"),
+                            get_arg("standardize_continuous_predictors", TRUE), random_coding)
+  if (mv) {
+    kernels <- .mv_kernel(list(mv=random))
+    random$rank_one <- .rank_one_plan(V, kernels$kernel, outcome$factor, use)
+    if (!is.null(outcome$factor)) {
+      random$factor <- list(diagonal = outcome$factor$diagonal[use],
+                            loading = outcome$factor$loading[use, , drop = FALSE])
+    }
+    random$backend <- if (random$mode != "auto") random$mode else
+      if (!is.null(random$rank_one)) "rank_one" else "block_mvn"
+    random$kernel <- kernels$kernel
+    random$expr <- kernels$expr
+    random$partition <- .dependency_blocks(Reduce("+",lapply(kernels$kernel,abs),init=abs(V)))
+  }
+  if (get_arg("only_data", FALSE)) {
+    if (get_arg("only_priors", FALSE)) .invalid("Choose either data or priors.")
+    if (!is.null(scale_formula)) {
+      coding <- .resolve_contrasts(scale_formula, data, contrast, NULL, NULL)
+      bt_design(scale_formula, data, prefix = "log_tau", contrast = coding,
+                scale = get_arg("standardize_continuous_predictors", TRUE))
+    }
+    data$yi <- y
+    data$sei <- as.numeric(se)
+    data$vi <- as.numeric(se)^2
+    data$slab <- slab[use]
+    if (!is.null(ni)) data$ni <- ni
+    if (!is.null(weights)) data$weights <- weights
+    if (!is.null(cluster)) data$cluster <- column("cluster")[use]
+    if (!is.null(counts)) data[names(counts)] <- counts
+    if (!is.null(V)) attr(data, "V") <- V
+    return(list(only_data = TRUE, raw_data = data))
+  }
+  midpoint <- .midpoint(counts, outcome$family, get_arg)
   if (!is.null(moderator) && !inherits(moderator, "bt_law") && is.list(moderator) &&
       any(vapply(moderator, inherits, logical(1), "structured_law"))) {
     expanded <- BayesTools::bt_expand_priors(design, moderator)
@@ -238,6 +247,15 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
                             if (term=="tau") "heterogeneity" else "effect",type)
       if (!term %in% c("tau", "intercept")) {
         law$parameters$scale <- law$parameters$scale * RoBMA.get_option("default_informed_priors.mods")
+      }
+      if (sum(design$terms == term) > 1L &&
+          any(design$contrast[strsplit(term, ":", fixed = TRUE)[[1L]]] %in% c("meandif", "orthonormal"))) {
+        # The radial scale is shared, so the prior is invariant under
+        # rotations of a centered factor contrast basis.
+        s <- prior("invchi", list(law$parameters$scale * multiplier, law$parameters$df))
+        group_law <- prior_regularized("ridge", s, terms = term)
+        attr(group_law, "provenance") <- attr(law, "provenance")
+        return(group_law)
       }
       return(law)
     }
@@ -282,6 +300,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       warning("The heterogeneity prior was truncated at zero.", call. = FALSE)
       law$lower <- 0
     }
+    if (inherits(law, "structured_law") && !is.null(attr(law, "provenance"))) return(law)
     .rescale_law(law, multiplier)
   }
   priors <- setNames(lapply(group, choose), ids)

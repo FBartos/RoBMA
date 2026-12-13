@@ -99,6 +99,9 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   } else BayesTools::bt_formula_at(a$fit, newdata)
   colnames(mu) <- NULL
   if (!bias_adjusted) mu <- .observed_location(a,mu)
+  if (type == "scale" && isTRUE(newdata) && length(a$mv$blocks)) {
+    return(pooled_heterogeneity(object, probs = probs, conditional = conditional))
+  }
   tau <- .tau_draws(a,newdata)
   if (type == "terms") value <- mu
   else if (type == "scale") {
@@ -146,14 +149,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       value <- value + matrix(stats::rnorm(nrow(value) * nrow(root)), nrow(value)) %*% root
     }
   } else .unsupported(paste("Prediction type",type))
-  key <- if (type=="scale") "tau" else "intercept"
-  keep <- rep(TRUE, nrow(value))
-  if (.flag(conditional,"conditional")) {
-    keys <- if (key == "intercept" && !key %in% colnames(a$events)) unique(a$design$terms) else key
-    if (!all(keys %in% colnames(a$events))) .invalid("The fitted model has no requested gate.")
-    if (key == "tau" && length(a$mv$switches)) keys <- a$mv$switches
-    keep <- rowSums(a$events[, keys, drop = FALSE]) > 0L
-  }
+  key <- if (type == "scale") "tau" else "intercept"
+  keep <- .estimate_rows(a, conditional, key)
   if (!any(keep)) .invalid("No sampled model satisfies this condition.")
   if (as_measure) {
     value <- .effect_transform(value,a$measure,output_measure,transform)
@@ -248,11 +245,18 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     layout <- layout[!hidden & !names(layout) %in% names(a$latent$laws)]
   }
   draws <- do.call(cbind, lapply(layout, function(row) {
-    if (row$gate) return(1 + a$events[, row$key])
+    if (row$gate) {
+      if (row$key %in% a$mv$switches) return(as.numeric(a$events[, row$key]))
+      return(1 + a$events[, row$key])
+    }
     x <- a$draws[, row$key]
     defined <- .correlation_defined(a, row$key)
     if (!is.null(defined)) x[!defined] <- NA_real_
-    if (row$name == "log_tau_intercept") log(x) else x
+    if (row$name == "log_tau_intercept") {
+      x[x == 0] <- NA_real_
+      return(log(x))
+    }
+    x
   }))
   if (!is.null(a$mv$structure) || length(a$mv$blocks) > 1L) {
     measures <- .random_quantities(a)

@@ -93,6 +93,17 @@ test_that("component switches remove their own variance without redistributing i
   expect_equal(as.numeric(predict(f, type = "terms.scale")[,1]), total)
   expect_equal(as.numeric(as_draws_matrix(f)[, "tau_total"]), total)
   expect_equal(nrow(summary(f)$inclusion_random), 2L)
+  expect_equal(as.numeric(as_draws_matrix(f)[, "tau(study)_indicator"]), as.numeric(active[,1]))
+  expect_equal(as.numeric(predict(f, type = "terms.scale", newdata = d[1, , drop = FALSE])), total)
+  expect_setequal(names(predict(f, type = "terms.scale", newdata = TRUE)), c("study", "obs"))
+  expect_true(all(c("tau(study)", "tau(obs)") %in% prepare_plot(f, "models")$payload$labels))
+  h <- hypothesis(f, c("tau > .1", ".1 < tau_total"), conditional = FALSE, include_probabilities = TRUE)
+  # Half the prior has one component on, with its share uniform. Both
+  # components together are always above .1. Neither component is below it.
+  expect_equal(h$prior_prob_alt, rep(.25 + .5 * .75, 2))
+  expect_equal(h$posterior_prob_alt, rep(mean(total > .1), 2))
+  density <- prepare_plot(f, "posterior", "tau_total")$payload
+  expect_equal(sum(density$spikes$mass), mean(total == 0 | total == .2), tolerance = 1e-5)
   expect_equal(nrow(pooled_heterogeneity(f, component = "study", conditional = TRUE)), sum(active[,1]))
   expect_equal(nrow(predict(f, type = "terms.scale", conditional = TRUE)), sum(rowSums(active) > 0))
 })
@@ -160,4 +171,65 @@ test_that("autofit keeps warm-up out of the posterior and observes extension bud
     expect_equal(nrow(as_draws_matrix(update(f, sample_extend = 5L))), 100L)
   }
   expect_error(set_autofit_control(sample_extend = 2.5), class = "RoBMA_input_error")
+})
+
+test_that("a prior binds its coding and intercept once across predictors", {
+  d <- data.frame(y = 1:9/10, se = rep(.25, 9), g = factor(rep(letters[1:3], 3)), x = 1:9,
+                  study = rep(1:3, each = 3))
+  independent <- prior_factor("normal", list(0, .3), contrast = "independent")
+  treatment <- prior_factor("normal", list(0, .2), contrast = "treatment")
+  a <- brma.mv(yi = y, sei = se, data = d, mods = ~0 + g, prior_mods = list(g = independent),
+               random = ~us(0 + g | study), measure = "SMD", only_priors = TRUE)$analysis
+  expect_equal(a$design$matrix, a$mv$structure$Z)
+  a <- BMA(yi = y, sei = se, data = d, measure = "SMD", mods = ~x,
+           prior_mods = list(intercept = prior("point", list(.25))), scale = ~g + g:x,
+           prior_scale = list("g:x" = independent), prior_heterogeneity_null = NULL,
+           only_priors = TRUE)$analysis
+  expect_equal(unname(a$model$inclusion["intercept"]), 1)
+  expect_equal(sum(a$scale$terms == "g:x"), 3)
+  expect_error(BMA(yi = y, sei = se, data = d, measure = "SMD", scale = ~g,
+                   prior_scale = list(g = independent), prior_scale_null = list(g = treatment),
+                   only_priors = TRUE), "Conflicting prior contrasts")
+  a <- BMA(yi = y, sei = se, data = d, measure = "SMD", scale = ~x, prior_scale = list(x = NULL),
+           prior_heterogeneity_null = NULL, only_priors = TRUE)$analysis
+  expect_equal(a$priors$log_tau_x$lower, 0)
+  expect_equal(a$priors$log_tau_x$upper, 0)
+  expect_null(a$nulls$log_tau_x)
+  expect_error(brma.norm(yi = y, sei = se, ni = rep(Inf, 9), only_data = TRUE, data = d),
+               class = "RoBMA_input_error")
+  expect_error(brma.norm(yi = y, sei = se, mods = ~absent, only_data = TRUE, data = d),
+               class = "RoBMA_input_error")
+})
+
+test_that("nested scale models keep a shared gate and local covariance replaces its parent", {
+  d <- data.frame(y = rep(c(.1, -.15, .12), 3), se = rep(.25, 9), g = factor(rep(letters[1:3],3)),
+                  study = rep(1:3, each = 3), x = 1:9)
+  run <- function(...) BMA.mv(yi = y, sei = se, data = d, measure = "SMD", ...,
+    chains = 2L, sample = 180L, adapt = 1000L, burnin = 150L, seed = 41L, convergence_checks = NULL, silent = TRUE)
+  f <- run(random = ~1 | study / g, scale = ~x, prior_heterogeneity = prior("point", list(.2)))
+  off <- !.analysis(f)$events[, "tau"]
+  expect_true(any(off) && any(!off))
+  expect_true(all(predict(f, type = "terms.scale")[off,] == 0))
+  expect_true(all(is.na(as_draws_matrix(f)[off, "log_tau_intercept"])))
+  expect_error(run(random = list(~1 | study, ~1 | study:g), scale = ~x), "ambiguous")
+  law <- prior_random(covariance = random_covariance(cor = prior("point", list(.8)), cor_scale = "cor"),
+                      study = random_block(covariance = random_covariance()))
+  a <- run(random = ~ar1(g | study), prior_heterogeneity = law, only_priors = TRUE)$analysis
+  expect_equal(a$priors$correlation$distribution, "uniform")
+  f <- run(random = ~us(1 + g:x | study), set_contrast_factor_predictors = "treatment")
+  expect_true("tau(g:x)" %in% colnames(as_draws_matrix(f)))
+  expect_true("tau(g:x)" %in% rownames(summary(f)$estimates_random))
+})
+
+test_that("an informed centered factor uses a single Student scale", {
+  d <- data.frame(y = rep(c(.1,-.15,.12),3), se = rep(.25, 9), g = factor(rep(letters[1:3], 3)))
+  a <- BMA(yi = y, sei = se, data = d, measure = "SMD", mods = ~g, prior_informed_field = "medicine",
+           only_priors = TRUE)$analysis
+  expect_length(a$model$structured$globals, 1)
+  s <- a$priors[["mu_g[1]"]]$scale
+  expect_equal(s$distribution, "invchi")
+  expect_equal(s$parameters$df, 5)
+  joint <- integrate(function(x) dnorm(.6, sd = x)^2 * exp(BayesTools::bt_log_density(s, x)), 0, Inf,
+                     rel.tol = 1e-8)$value
+  expect_equal(joint, (1 + 2 * (.6/.215)^2 / 5)^(-3.5) / (2*pi*.215^2), tolerance = 1e-5)
 })

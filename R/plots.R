@@ -680,7 +680,7 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
       mu <- as.numeric(stats::predict(object, newdata = newdata, type = "terms", conditional = conditional,
                                       bias_adjusted = bias_adjusted, quiet = TRUE))
       tau <- as.numeric(.chart_new_scale(a, newdata))
-      if (conditional) tau <- tau[a$events[, "intercept"]]
+      if (conditional) tau <- tau[.estimate_rows(a, TRUE)]
     }
     prediction <- stats(mu)
     interval <- .chart_quantile(probs, mu, tau)
