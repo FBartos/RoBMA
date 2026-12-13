@@ -17,12 +17,12 @@
 .observed_location <- function(a, mu) .bias_shift(a, a$draws, mu)
 
 .within <- function(a, draws, tau) {
-  if (a$multilevel) sqrt(1 - draws[, "rho"]) * tau else tau
+  if (a$multilevel) sqrt(.within_share(a, draws)) * tau else tau
 }
 
 .cluster_location <- function(a, draws, location, tau) {
   if (!a$multilevel) return(location)
-  location + tau * sqrt(draws[, "rho"]) * draws[, .auxiliary_names(a,"gamma")[a$cluster], drop = FALSE]
+  location + tau * sqrt(.between_share(a, draws)) * draws[, .auxiliary_names(a,"gamma")[a$cluster], drop = FALSE]
 }
 
 .selection_parts <- function(a, draws, mu, sigma, values = NULL, normalizer = FALSE) {

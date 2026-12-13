@@ -18,7 +18,7 @@
              a$draws[, .auxiliary_names(a,"theta"), drop = FALSE])
   }
   baseline <- if (bias_adjusted) mu else observed
-  if (!is.null(a$V)) {
+  if (!is.null(a$V) && !.selected(a)) {
     values <- baseline
     for (i in seq_len(nrow(mu))) {
       G <- .latent_cov(a,i)
@@ -48,7 +48,7 @@
 .marginal_effects <- function(a, mu, tau, newdata, depth) {
   S <- nrow(mu)
   K <- ncol(mu)
-  if (!is.null(a$mv) && length(a$mv$blocks)) {
+  if (!.selected(a) && !is.null(a$mv) && length(a$mv$blocks)) {
     if (!is.null(newdata) && !identical(newdata, a$raw_data)) .unsupported("New random-effect designs")
     for (i in seq_len(S)) mu[i,] <- mu[i,] + .gaussian_sample(.latent_cov(a,i))
     return(mu)
@@ -57,7 +57,7 @@
     if (!is.null(newdata)) .unsupported("New clustered rows without cluster identity")
     z <- if (depth == "cluster") a$draws[, .auxiliary_names(a,"gamma"), drop = FALSE] else
       matrix(stats::rnorm(S*max(a$cluster)),S)
-    mu <- mu + sqrt(a$draws[,"rho"]) * tau * z[,a$cluster,drop=FALSE]
+    mu <- mu + sqrt(.between_share(a, a$draws)) * tau * z[,a$cluster,drop=FALSE]
     tau <- .within(a,a$draws,tau)
   }
   mu + tau * stats::rnorm(S*K)
@@ -121,7 +121,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
           .cluster_location(a,a$draws,mu,tau)
         } else {
           new <- matrix(stats::rnorm(nrow(mu)*max(a$cluster)),nrow(mu))
-          mu + sqrt(a$draws[,"rho"])*tau*new[,a$cluster,drop=FALSE]
+          mu + sqrt(.between_share(a, a$draws))*tau*new[,a$cluster,drop=FALSE]
         }
         value <- .selected_prediction(a, base, .within(a,a$draws,tau), type=="response")
       }
@@ -151,6 +151,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   if (.flag(conditional,"conditional")) {
     keys <- if (key == "intercept" && !key %in% colnames(a$events)) unique(a$design$terms) else key
     if (!all(keys %in% colnames(a$events))) .invalid("The fitted model has no requested gate.")
+    if (key == "tau" && length(a$mv$switches)) keys <- a$mv$switches
     keep <- rowSums(a$events[, keys, drop = FALSE]) > 0L
   }
   if (!any(keep)) .invalid("No sampled model satisfies this condition.")
@@ -196,6 +197,13 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     label <- ids[j]
     if (label == "mu_intercept" && !spec$has_mods && !length(spec$mv$blocks)) label <- "mu"
     if (label == "tau" && !is.null(spec$scale)) label <- "log_tau_intercept"
+    if (label == "tau" && length(spec$mv$switches)) label <- "tau_slab"
+    if (label %in% spec$mv$switches) {
+      key <- names(spec$mv$switches)[match(label, spec$mv$switches)]
+      layout[[length(layout) + 1L]] <- list(name = paste0("tau(", key, ")_indicator"),
+                                            key = keys[j], gate = TRUE)
+      next
+    }
     if (keys[j] %in% names(model$gates) && !duplicated(keys)[j]) {
       name <- paste0(sub("\\[[0-9]+\\]$", "", label), "_indicator")
       layout[[length(layout) + 1L]] <- list(name = name, key = keys[j], gate = TRUE)

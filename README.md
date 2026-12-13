@@ -24,9 +24,9 @@ The probability of all observations together is the input to bridge sampling. A 
 
 ## Limits of this draft
 
-- Selection with dependent sampling errors, grouped selection integration and custom sampler instrumentation are outside the current backend. Direct JAGS sampling exposes no coarse-correction acceptance rates.
+- Selection with dependent sampling errors, grouped selection integration and custom sampler instrumentation are outside the current backend. Selection with diagonal sampling errors supports an integrated estimate effect and one retained group. Direct JAGS sampling exposes no coarse-correction acceptance rates.
 - Random structures include two nested or crossed intercepts and individual structured blocks. More general allocation trees and custom latent parameterizations require further work.
 - Evidence for mixtures is limited to the supported integrated families. The density estimators report unavailable targets and diagnostic failures. Inspect Monte Carlo errors, particularly for rare events and distant point hypotheses.
 - Auxiliary monitor names and counts depend on the sampled representation. Marginalized random effects do not have latent chain columns. Use `ranef()`, `blup()` or `predict()` for fitted effects.
 
-Run the installed tests and the analyses under `tests/scenarios/rewrite` with the matching BayesTools build. Original scenarios, vignettes and historical output are migration references. They require separate review before release.
+Run the installed tests and the analyses under `tests/scenarios/rewrite` with the matching BayesTools build. Some comparisons additionally require metadat, metafor and statmod. Original scenarios, vignettes and historical output are migration references. They require separate review before release.

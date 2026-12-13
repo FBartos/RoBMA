@@ -163,6 +163,7 @@
   }
   for (term in c(unique(a$design$terms), if (is.null(a$scale)) "tau")) {
     display <- .display(object, term, standardized = standardized)
+    if (term == "tau" && length(a$mv$switches)) display$labels <- "tau_slab"
     section <- if (a$has_mods && term != "tau") "location" else "common"
     blocks[[term]] <- list(values = display$values, labels = display$labels,
                            event = a$events[, term], section = section)
@@ -344,7 +345,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
     .invalid("Supply distinct, finite interval probabilities between zero and one.")
   }
 
-  component <- moderator <- scale_terms <- list()
+  component <- moderator <- scale_terms <- random_terms <- list()
   if (a$averaged) {
     mass <- a$fit$model$inclusion
     if (!is.null(a$bias)) mass["bias"] <- sum(a$bias$prior[a$bias$alternative])
@@ -353,6 +354,8 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
       row <- .inclusion_row(a$events[, key], mass[[key]], a$chain, diagnostics, bounded = TRUE)
       if (key %in% c("intercept", "tau", "bias")) {
         component[[.component_name(key)]] <- row
+      } else if (key %in% a$mv$switches) {
+        random_terms[[names(a$mv$switches)[match(key, a$mv$switches)]]] <- row
       } else if (startsWith(key, "scale:")) scale_terms[[substring(key,7L)]] <- row else moderator[[key]] <- row
     }
   }
@@ -369,7 +372,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
                            known_v_effective_backend = a$mv$backend, known_v_parameterization_requested = a$mv$mode),
     inclusion_components = .inclusion_table(component, "Component Inclusion", diagnostics, logBF, BF01),
     inclusion_mods = .inclusion_table(moderator, "Meta-Regression Inclusion", diagnostics, logBF, BF01),
-    inclusion_scale = .inclusion_table(scale_terms, "Scale Inclusion", diagnostics, logBF, BF01), inclusion_random = list(),
+    inclusion_scale = .inclusion_table(scale_terms, "Scale Inclusion", diagnostics, logBF, BF01), inclusion_random = .inclusion_table(random_terms, "Random Effects Inclusion", diagnostics, logBF, BF01),
     estimates = estimates("common", common),
     estimates_conditional = estimates("common", common, TRUE),
     estimates_mods = estimates("location", "Meta-Regression"),
@@ -389,6 +392,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
 # Model summaries are over the declared model space. In particular a
 # component has a probability even if the sampler never visited it.
 .law_label <- function(law, contrast = NULL) {
+  if (inherits(law, "bt_correlation")) return(paste(law$parameters$link, .law_label(law$parameters$base)))
   if (inherits(law,"structured_law")) return(if (law$distribution=="ordered") "Ordered" else law$family)
   number <- function(x) format(signif(x, 2), trim = TRUE)
   family <- switch(law$distribution, point = "Spike", normal = "Normal", t = "t",

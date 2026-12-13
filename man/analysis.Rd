@@ -224,9 +224,9 @@ set_convergence_checks(max_Rhat = 1.05, min_ESS = 500, max_error = NULL, max_SD_
 \item{x1i, x2i, t1i, t2i}{Treated and control events and corresponding exposures for incidence rates.}
 \item{prior_baserate, prior_lograte}{Probability or log-rate prior for the common arm midpoint.}
 \item{V}{Known sampling covariance, variance vector or a \code{known_v_factor()} declaration.}
-\item{random}{A random formula such as \code{~1 | study} or \code{~us(1 + x | study)} or a list of intercept formulas.}
+\item{random}{A random formula such as \code{~1 | study} or \code{~us(1 + x | study)} or a list of intercept formulas. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch.}
 \item{R, Rscale}{Known group covariances by block and whether to standardize them to correlations.}
-\item{known_v_parameterization}{Sampling representation. The automatic setting selects a marginal Gaussian calculation.}
+\item{known_v_parameterization}{Sampling representation. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, whitened for orthogonal rotation with scalar extra variance, or latent for an explicit sampling factor.}
 \item{weights}{Positive likelihood powers per estimate.}
 \item{scale, prior_scale, prior_scale_null}{One-sided log SD formula, slope laws and optional null laws. The intercept uses the heterogeneity SD prior.}
 \item{cluster}{Group identifier shared by related estimates.}

@@ -12,9 +12,15 @@
   if (is.null(spec$scale)) code <- c(code, "for(i in 1:N){ spread[i] <- tau }")
   if (spec$multilevel) {
     data$membership <- spec$cluster
+    between <- "rho"
+    within <- "1 - rho"
+    if (!is.null(spec$mv$between)) {
+      between <- spec$mv$expr[spec$mv$between]
+      within <- if (length(spec$mv$blocks) == 1L) "0" else spec$mv$expr[3L - spec$mv$between]
+    }
     code <- c(code, "for(i in 1:N){",
-      "  linear[i] <- eta[i] + spread[i] * sqrt(rho) * gamma[membership[i]]",
-      "  within[i] <- spread[i] * sqrt(1 - rho)", "}")
+      sprintf("  linear[i] <- eta[i] + spread[i] * sqrt(%s) * gamma[membership[i]]", between),
+      sprintf("  within[i] <- spread[i] * sqrt(%s)", within), "}")
   } else {
     code <- c(code, "for(i in 1:N){ linear[i] <- eta[i]; within[i] <- spread[i] }")
   }
@@ -25,7 +31,7 @@
   if (spec$family != "normal") {
     data <- c(data, as.list(spec$counts))
     code <- c(code, .count_graph(spec$family, !is.null(spec$weights)))
-  } else if (!is.null(spec$V) && (length(spec$mv$blocks) || any(spec$V[row(spec$V) != col(spec$V)] != 0))) {
+  } else if (!.selected(spec) && !is.null(spec$V) && (length(spec$mv$blocks) || any(spec$V[row(spec$V) != col(spec$V)] != 0))) {
     graph <- .multivariate_graph(spec)
     code <- c(code, graph$code)
     data <- c(data, graph$data)
@@ -103,7 +109,11 @@
 
 .mv_weights <- function(a, draws) {
   if (!is.null(a$mv$structure)) return(BayesTools::bt_covariance_at(a$mv$structure, draws)$weights)
-  if (length(a$mv$blocks)==2L) return(cbind(1-draws[,"rho"],draws[,"rho"]))
+  if (length(a$mv$blocks) == 2L) {
+    shares <- cbind(1 - draws[, "rho"], draws[, "rho"])
+    if (length(a$mv$switches)) shares <- shares * draws[, a$mv$switches, drop = FALSE]
+    return(shares)
+  }
   matrix(as.numeric(length(a$mv$blocks)>0),nrow(draws),1L)
 }
 

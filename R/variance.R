@@ -170,6 +170,7 @@
   }
   if (!is.null(root) && !inherits(root,"bt_law")) .invalid("Specify a scalar prior on the SD.")
   list(blocks = blocks, terms = terms, mode = mode, structure = structure, root = root,
+       independent = length(forms) > 1L,
        singular = min(ev) <= max(ev) * nrow(V) * .Machine$double.eps * 10)
 }
 
@@ -195,7 +196,8 @@
     nulls$tau <- NULL
   }
   if (!is.null(cluster) || length(mv$blocks) == 2L) {
-    rho <- get_arg("prior_heterogeneity_allocation", prior("beta",list(1,1)))
+    rho <- get_arg("prior_heterogeneity_allocation")
+    if (is.null(rho)) rho <- prior("beta", list(1,1))
     if (!inherits(rho,"bt_law") || rho$lower < 0 || rho$upper > 1) .invalid("Allocation must lie in [0,1].")
     priors$rho <- rho
     group <- c(group,"rho")
@@ -256,7 +258,7 @@
   draw <- a$draws[i, , drop = FALSE]
   tau <- as.numeric(.study_scales(a, draw))
   if (a$multilevel) {
-    rho <- draw[1L,"rho"]
+    rho <- .between_share(a, draw)
     cross <- outer(a$cluster,a$cluster,"==") * rho
     diag(cross) <- 1
   } else if (!is.null(a$V)) {
@@ -281,4 +283,56 @@
   variance <- .mv_weights(a, a$draws) %*% t(basis)
   if (any(variance < 0)) .invalid("Negative variance at the new random design.")
   tau * sqrt(variance)
+}
+
+# Allocate the slab first. Separate formulas have independent switches,
+# whereas levels in a nested formula share their parent's switch.
+.component_switches <- function(mv, variance) {
+  null <- variance$nulls$tau
+  if (is.null(null) || !isTRUE(mv$independent)) return(list(mv = mv, variance = variance))
+  if (null$distribution != "point" || null$lower != 0) .invalid("Component exclusion needs a zero null.")
+  ids <- paste0("randomGate", seq_along(mv$blocks))
+  mv$switches <- setNames(ids, names(mv$blocks))
+  mv$expr <- sprintf("(%s) * %s", mv$expr, ids)
+  variance$nulls$tau <- NULL
+  for (id in ids) {
+    variance$priors[[id]] <- prior("point", list(1), prior_weights = variance$priors$tau$weight)
+    variance$nulls[[id]] <- null
+  }
+  variance$group <- c(variance$group, ids)
+  list(mv = mv, variance = variance)
+}
+
+.selection_sources <- function(mv, V) {
+  if (any(V[row(V) != col(V)] != 0)) .unsupported("A joint normalizer for correlated sampling errors")
+  if (!is.null(mv$structure)) .unsupported("Selection on random slopes")
+  mv$backend <- "independent"
+  if (!length(mv$blocks)) return(mv)
+  for (j in seq_along(mv$blocks)) {
+    g <- as.integer(mv$terms[[j]])
+    if (any(mv$blocks[[j]] != outer(g, g, "=="))) .unsupported("Selection with a custom group covariance")
+    if (anyDuplicated(g)) {
+      if (!is.null(mv$between)) .unsupported("More than one retained group in a selection model")
+      mv$between <- j
+    }
+  }
+  if (length(mv$blocks) == 2L && is.null(mv$between)) .unsupported("Two simultaneous estimate-specific selection terms")
+  mv$backend <- if (is.null(mv$between)) "independent" else "conditional"
+  mv
+}
+
+.between_share <- function(a, draws) {
+  if (is.null(a$mv$between)) return(draws[, "rho"])
+  .mv_weights(a, draws)[, a$mv$between]
+}
+
+.within_share <- function(a, draws) {
+  if (is.null(a$mv$between)) return(1 - draws[, "rho"])
+  if (length(a$mv$blocks) == 1L) return(rep(0, nrow(draws)))
+  .mv_weights(a, draws)[, 3L - a$mv$between]
+}
+
+.total_sd <- function(a, tau) {
+  if (!length(a$mv$switches)) return(tau)
+  tau * sqrt(rowSums(.mv_weights(a, a$draws)))
 }

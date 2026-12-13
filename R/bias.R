@@ -67,7 +67,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 }
 
 .branches <- function(x) {
-  if (is.null(x)) return(list())
+  if (is.null(x) || identical(x, FALSE)) return(list())
   if (inherits(x, "bias_mechanism")) x <- list(x)
   if (!is.list(x) || !all(vapply(x, inherits, logical(1), "bias_mechanism"))) {
     .invalid("Supply declared publication bias mechanisms.")

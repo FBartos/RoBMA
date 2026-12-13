@@ -74,3 +74,56 @@ test_that("a likelihood power includes the selection normalizer", {
   truth <- integrate(function(x) x * posterior(x), -4, 4)$value / integrate(posterior, -4, 4)$value
   expect_lt(abs(mean(mu) - truth), 6 * sd(mu) / sqrt(coda::effectiveSize(mu)))
 })
+
+test_that("component switches remove their own variance without redistributing it", {
+  d <- data.frame(y = c(.2, -.1, .05, .3, -.25, .02), study = rep(1:3, each = 2), obs = 1:6)
+  shared <- BMA.mv(yi = y, vi = rep(.04,6), data = d, measure = "SMD", random = ~1 | study / obs,
+                   only_priors = TRUE)
+  expect_null(shared$analysis$mv$switches)
+  f <- BMA.mv(yi = y, vi = rep(.04,6), data = d, measure = "SMD",
+              random = list(~1 | study, ~1 | obs), prior_heterogeneity = prior("point", list(.2)),
+              chains = 2L, sample = 500L, burnin = 100L, adapt = 1000L, seed = 41L,
+              convergence_checks = NULL, silent = TRUE)
+  a <- .analysis(f)
+  active <- a$events[, a$mv$switches]
+  expect_true(all(table(active[, 1], active[, 2]) > 0))
+  share <- a$draws[, "rho"]
+  total <- .2 * sqrt(active[, 1] * (1-share) + active[, 2] * share)
+  expect_equal(as.numeric(pooled_heterogeneity(f, component = "total")), total)
+  expect_equal(as.numeric(predict(f, type = "terms.scale")[,1]), total)
+  expect_equal(as.numeric(as_draws_matrix(f)[, "tau_total"]), total)
+  expect_equal(nrow(summary(f)$inclusion_random), 2L)
+  expect_equal(nrow(pooled_heterogeneity(f, component = "study", conditional = TRUE)), sum(active[,1]))
+  expect_equal(nrow(predict(f, type = "terms.scale", conditional = TRUE)), sum(rowSums(active) > 0))
+})
+
+test_that("conditional selection separates retained and integrated random sources", {
+  d <- data.frame(y = c(.12, -.3, .04, .28, -.1, .4), study = rep(1:3, each = 2), obs = 1:6)
+  for (random in list(~1 | study, ~1 | study / obs, list(~1 | study, ~1 | obs))) {
+    f <- bselmodel.mv(yi = y, vi = rep(.04,6), data = d, measure = "SMD", effect_direction = "positive",
+      prior_effect = prior("point", list(.1)), prior_heterogeneity = prior("point", list(.2)),
+      prior_bias = prior_weightfunction(steps = .05, weights = wf_fixed(c(1,.3))), random = random,
+      chains = 1L, sample = 100L, burnin = 100L, adapt = 1000L, seed = 21L,
+      convergence_checks = NULL, silent = TRUE)
+    a <- .analysis(f)
+    share <- if (is.list(random)) 1 - a$draws[, "rho"] else
+      if (length(a$mv$blocks) == 1L) 1 else a$draws[, "rho"]
+    mean <- .1 + .2 * sqrt(share) * a$draws[, "gamma[1]"]
+    sd <- sqrt(.04 + .04 * (1 - share))
+    norm <- .3 + .7 * pnorm(mean - qnorm(.95) * .2, sd = sd)
+    expected <- dnorm(d$y[1], mean, sd, log = TRUE) + log(.3 / norm)
+    expect_equal(as.numeric(log_lik(f)[,1]), expected, tolerance = 1e-5)
+    expect_equal(as.numeric(blup(f)[,1]), mean + (d$y[1] - mean) * (1 - .04 / sd^2), tolerance = 1e-5)
+  }
+})
+
+test_that("explicitly absent heterogeneity stays absent in multivariate models", {
+  dat <- data.frame(y = c(.1,.2,.3), id = 1:3)
+  for (fn in list(brma.mv, BMA.mv)) {
+    a <- fn(yi = y, V = diag(.04,3), random = ~1 | id, prior_heterogeneity = NULL,
+            data = dat, only_priors = TRUE, measure = "SMD")$analysis
+    expect_equal(a$priors$tau$lower, 0)
+    expect_equal(a$priors$tau$upper, 0)
+    expect_null(a$nulls$tau)
+  }
+})

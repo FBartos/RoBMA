@@ -260,7 +260,7 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   mu <- draws[, a$design$ids, drop = FALSE] %*% t(a$design$matrix)
   tau <- .study_scales(a, draws)
   within <- sqrt(sweep(.within(a, draws, tau)^2, 2L, a$se^2, "+"))
-  between <- tau * sqrt(draws[, "rho"])
+  between <- tau * sqrt(.between_share(a, draws))
   omega <- sprintf("omega[%d]", seq_len(length(a$bias$cuts) - 1L))
   for (i in seq_along(rows)) {
     if (a$bias$kind[draws[i, "bias_indicator"]] != "selection" || all(between[i, ] == 0)) next

@@ -43,7 +43,13 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   kind <- sub("[.](glmm|mv|norm)$", "", kind)
   args <- as.list(call)[-1L]
   if (anyDuplicated(names(args)) || any(!nzchar(names(args)))) .invalid("Name each additional argument once.")
-  get_arg <- function(key, default = NULL) if (key %in% names(args)) eval(args[[key]], env) else default
+  # Force each supplied argument once, as an ordinary R promise would.
+  resolved <- new.env(parent = emptyenv())
+  get_arg <- function(key, default = NULL) {
+    if (!key %in% names(args)) return(default)
+    if (!exists(key, resolved, inherits = FALSE)) assign(key, eval(args[[key]], env), resolved)
+    resolved[[key]]
+  }
   data <- get_arg("data", data.frame())
   if (is.null(data)) data <- data.frame()
   if (!is.data.frame(data)) .invalid("Supply a data frame.")
@@ -108,6 +114,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   V <- if (mv) unname(outcome$V[use, use, drop = FALSE])
   averaged <- kind %in% c("BMA", "RoBMA")
   contrast <- get_arg("set_contrast_factor_predictors", if (averaged) "meandif" else "treatment")
+  disabled <- function(key) key %in% names(args) && (is.null(get_arg(key)) || identical(get_arg(key), FALSE))
+  if (mv && disabled("prior_heterogeneity")) assign("prior_heterogeneity", NULL, resolved)
   random <- if (mv) .mv_plan(get_arg("random"), data, get_arg("R"), get_arg("Rscale", "cor"),
                             V, get_arg("known_v_parameterization", "auto"), get_arg("prior_heterogeneity"),
                             get_arg("standardize_continuous_predictors", TRUE), contrast)
@@ -159,6 +167,22 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     data[[nm]] <- value[use]
   }
   moderator <- get_arg("prior_mods")
+  if (!length(variables) && !is.null(moderator) && !"intercept" %in% names(moderator)) {
+    .invalid("Specify moderators before assigning their priors.")
+  }
+  if (is.list(moderator) && !inherits(moderator, "bt_law") && "intercept" %in% names(moderator)) {
+    fixed <- moderator$intercept
+    if ("prior_effect" %in% names(args) || !inherits(fixed, "bt_law") ||
+        (!attr(stats::terms(formula), "intercept") && (fixed$distribution != "point" || fixed$lower != 0))) {
+      .invalid("Specify the location intercept once and consistently with the formula.")
+    }
+    if (attr(stats::terms(formula), "intercept") == 1L) {
+      args$prior_effect <- fixed
+      assign("prior_effect", fixed, resolved)
+    }
+    moderator$intercept <- NULL
+    if (!length(moderator)) moderator <- NULL
+  }
   factor_names <- intersect(variables, names(data)[vapply(data, function(x) is.factor(x) || is.character(x) || is.logical(x),logical(1))])
   if (length(factor_names)) {
     override <- if (length(contrast)==1L && is.null(names(contrast))) {
@@ -205,6 +229,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     if (key %in% names(x)) x[[key]] else default
   }
   field <- get_arg("prior_informed_field")
+  if (is.null(field) && "prior_informed_subfield" %in% names(args)) .invalid("Supply prior_informed_field.")
   if (!is.null(field) && !identical(tolower(field),"medicine")) .unsupported("This informed field")
   default <- function(term) {
     if (!is.null(field)) {
@@ -222,6 +247,24 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     if (term == "tau") prior("normal", list(0, sd), list(0, Inf)) else prior("normal", list(0, sd))
   }
   choose <- function(key, null = FALSE) {
+    if (key == "tau" && disabled("prior_heterogeneity")) {
+      if (null) return(NULL)
+      if (averaged) {
+        fixed <- get_arg("prior_heterogeneity_null", prior("point", list(0)))
+        if (!inherits(fixed, "bt_law") || fixed$lower < 0 ||
+            (mv && (fixed$distribution != "point" || fixed$lower != 0))) {
+          .invalid("Specify a valid heterogeneity null if the alternative is disabled.")
+        }
+        return(fixed)
+      }
+      return(prior("point", list(0)))
+    }
+    if (key == "intercept" && averaged && disabled("prior_effect")) {
+      if (null) return(NULL)
+      fixed <- get_arg("prior_effect_null", prior("point", list(0)))
+      if (!inherits(fixed, "bt_law")) .invalid("Specify an effect prior or its null.")
+      return(fixed)
+    }
     suffix <- if (null) "_null" else ""
     natural <- function() if (null) prior("point", list(0)) else default(key)
     law <- if (key=="tau" && mv && !length(random$blocks)) {
@@ -251,7 +294,11 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       }
     }
   }
-  latent <- .latent_plan(outcome$family, cluster, counts, midpoint)
+  if (isTRUE(random$independent)) {
+    plan <- .component_switches(random, variance)
+    random <- plan$mv
+    variance <- plan$variance
+  }
   if (is.null(unit) && kind %in% c("bPEESE", "RoBMA") && !"prior_bias" %in% names(args)) {
     .invalid("Supply ni or prior_unit_information_sd to set the default PEESE scale.")
   }
@@ -264,6 +311,10 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
               .branches(get_arg("prior_bias", .psma(unit, get_arg("model_type", "PSMA"))))),
     list()
   )
+  if (kind == "bselmodel" && all(c("prior_bias","steps") %in% names(args)) &&
+      !identical(as.numeric(get_arg("steps")), as.numeric(branches[[1L]]$steps))) {
+    .invalid("The specified steps disagree with the weight function prior.")
+  }
   if (kind %in% c("bPET","bPEESE","bselmodel") &&
       (length(branches) != 1L || branches[[1L]]$kind != switch(kind, bPET = "PET", bPEESE = "PEESE", bselmodel = "selection"))) {
     .invalid("The prior must match the specified bias model.")
@@ -271,10 +322,11 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (kind == "RoBMA" && !length(branches)) .invalid("RoBMA needs at least one declared branch.")
   bias <- .bias_plan(branches, y, se, get_arg("effect_direction", "detect"), exempt[use],
                      alternative = seq_along(branches) > length(bias_null))
-  if (length(bias$cuts) > 2L && !is.null(V) &&
-      (any(V[row(V) != col(V)] != 0) || length(random$blocks))) {
-    .unsupported("Dependent selection likelihoods")
+  if (length(bias$cuts) > 2L && !is.null(V)) {
+    random <- .selection_sources(random, V)
+    if (!is.null(random$between)) cluster <- as.integer(random$terms[[random$between]])
   }
+  latent <- .latent_plan(outcome$family, cluster, counts, midpoint)
   controls <- list(chains = get_arg("chains", 3L), sample = get_arg("sample", 5000L),
                    burnin = get_arg("burnin", 2000L), adapt = get_arg("adapt", 500L),
                    thin = get_arg("thin", 1L), seed = get_arg("seed"), silent = get_arg("silent", RoBMA.get_option("silent")))
@@ -291,12 +343,15 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 }
 
 .rescale_law <- function(law, multiplier) {
-    if (inherits(law,"structured_law") && multiplier != 1) .unsupported("Rescaling a shared shrinkage declaration")
-    if (!is.null(attr(law, "multiply_by"))) .unsupported("Stochastic prior modifiers")
-    if (multiplier != 1 && law$distribution != "point") {
-      field <- switch(law$distribution, normal = "sd", t = , cauchy = , invgamma = "scale",
-                      .unsupported(paste("Rescaling", law$distribution)))
-      law$parameters[[field]] <- law$parameters[[field]] * multiplier
-    }
-    law
+  if (!is.null(attr(law, "multiply_by"))) .unsupported("Stochastic prior modifiers")
+  if (multiplier == 1 || law$distribution == "point") return(law)
+  if (inherits(law, "structured_law")) .unsupported("Rescaling a shared shrinkage declaration")
+  if (law$distribution %in% c("moment", "invmoment")) {
+    law$parameters$tau <- law$parameters$tau * multiplier^2
+  } else {
+    field <- switch(law$distribution, normal = "sd", t = , cauchy = , invgamma = "scale",
+                    .unsupported(paste("Rescaling", law$distribution)))
+    law$parameters[[field]] <- law$parameters[[field]] * multiplier
+  }
+  law
 }
