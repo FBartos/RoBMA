@@ -60,7 +60,11 @@
 
 .normal_log_rows <- function(a, draws, mu, tau) {
   location <- .bias_shift(a, draws, .cluster_location(a, draws, mu, tau))
-  sd <- sqrt(sweep(.within(a,draws,tau)^2, 2L, a$se^2, "+"))
+  .normal_conditional(a, draws, location, .within(a, draws, tau))
+}
+
+.normal_conditional <- function(a, draws, location, within) {
+  sd <- sqrt(sweep(within^2, 2L, a$se^2, "+"))
   ll <- matrix(stats::dnorm(rep(a$y, each = nrow(draws)), location, sd, log = TRUE), nrow(draws))
   if (length(a$bias$cuts) > 2L) ll <- ll + .selection_parts(a, draws, location, sd)
   if (is.null(a$weights)) ll else sweep(ll, 2L, a$weights, "*")
@@ -221,10 +225,12 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
   a <- .analysis(object)
   .no_dots(...)
   if (!unit %in% c("estimate","cluster")) .invalid("Choose estimate or cluster scores.")
-  if (unit == "cluster" && (!a$multilevel || a$family != "normal" || .selected(a))) {
-    .unsupported("Cluster deletion for this observation model")
+  if (unit == "cluster" && (!a$multilevel || !is.null(a$mv))) {
+    .unsupported("Cluster deletion without an explicit cluster argument")
   }
-  if (a$family != "normal") {
+  if (unit == "cluster" && (a$family != "normal" || .selected(a))) {
+    ll <- .new_cluster_scores(a)
+  } else if (a$family != "normal") {
     ll <- .count_scores(a)
   } else if (a$multilevel && !.selected(a)) {
     ll <- .cluster_terms(a, unit, TRUE)

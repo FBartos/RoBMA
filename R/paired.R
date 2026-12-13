@@ -20,7 +20,10 @@
 .count_scores <- function(a) {
   tau <- .tau_draws(a)
   location <- .cluster_location(a,a$draws,.location(a),tau)
-  within <- .within(a,a$draws,tau)
+  .pair_marginal(a, location, .within(a, a$draws, tau))
+}
+
+.pair_marginal <- function(a, location, within) {
   bin <- identical(a$family, "binomial")
   fixed <- a$midpoint$distribution == "point"
   p <- a$midpoint$parameters

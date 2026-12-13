@@ -47,7 +47,7 @@ hypothesis(object, ...)
 }
 \arguments{
 \item{object}{Current fitted analysis or marginal result, as applicable.}
-\item{unit}{Estimate-level scores, or cluster-level scores for Gaussian cluster models without selection.}
+\item{unit}{Estimate-level scores or, with the cluster argument, joint scores for deleting a whole cluster. Gaussian cluster scores use analytic integration. For count and selection models the cluster score integrates a fresh common deviation over the product of conditional likelihoods. Refined quadrature must agree within 1e-5 log units. An unresolved score raises an integration error.}
 \item{newdata}{A new data frame or TRUE to average the design rows.}
 \item{type}{Choose terms, scale, location, estimate or response for prediction. For marginal results select averaged or conditional.}
 \item{as_measure, output_measure, transform}{For count responses, use as_measure = FALSE for raw counts. Where applicable change between SMD, OR (log odds), COR and ZCOR, and use EXP for log-ratio measures. Marginal summaries convert each draw and plot densities include the Jacobian. Marginal hypotheses and null values use fitted units.}
