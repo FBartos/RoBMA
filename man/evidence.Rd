@@ -3,82 +3,127 @@
 \alias{add_marglik.brma}
 \alias{logml}
 \alias{logml.brma}
+\alias{bridge_sampler}
+\alias{bridge_sampler.brma}
 \alias{add_loo}
 \alias{add_loo.brma}
+\alias{add_waic}
+\alias{add_waic.brma}
 \alias{loo}
 \alias{loo.brma}
 \alias{waic}
 \alias{waic.brma}
-\title{Marginal likelihood and predictive comparison}
+\alias{loo_weights}
+\alias{loo_weights.brma}
+\alias{check_loo}
+\alias{check_loo.brma}
+\title{Joint marginal likelihood and predictive scores}
+\description{
+Evaluate marginal evidence for a fitted model or compute leave-one-out
+cross-validation and the widely applicable information criterion (WAIC).
+The joint evidence integrates the fitted density against its priors.
+The predictive criteria use the deletion targets of \code{\link{log_lik}()}.
+}
 \usage{
 add_marglik(object, ...)
 
 \method{add_marglik}{brma}(object, parallel = NULL, cores = NULL,
-  repetitions = 1L, method = "quadrature", maxiter = NULL,
+  repetitions = 1L, method = c("normal", "warp3"), maxiter = 10000L,
   silent = TRUE, ...)
 
 logml(x, ...)
 
 \method{logml}{brma}(x, ...)
 
+bridge_sampler(samples, ...)
+
+\method{bridge_sampler}{brma}(samples, ...)
+
 add_loo(object, ...)
 
 \method{add_loo}{brma}(object, unit = "estimate", r_eff = NULL,
   parallel = FALSE, ...)
 
+add_waic(object, ...)
+
+\method{add_waic}{brma}(object, unit = "estimate", ...)
+
 \method{loo}{brma}(x, unit = "estimate", ...)
 
 \method{waic}{brma}(x, unit = "estimate", ...)
+
+loo_weights(object, ...)
+
+\method{loo_weights}{brma}(object, unit = "estimate", ...)
+
+check_loo(object, ...)
+
+\method{check_loo}{brma}(object, unit = "estimate", ...)
 }
 \arguments{
-  \item{object, x}{A fitted meta-analysis.}
-  \item{unit}{The predictive unit. Only \code{"estimate"} is available.}
-  \item{r_eff}{Optional positive relative efficiency, either one number or
-    one per estimate. By default this is estimated from the likelihood draws
-    within the fitted chains. Constant likelihood columns use one.}
-  \item{parallel}{Only serial evaluation is available.}
-  \item{cores, repetitions, maxiter}{Bridge-sampling controls. Only the
-    indicated defaults are supported by deterministic integration.}
-  \item{method}{Use \code{"quadrature"} for deterministic integration.}
-  \item{silent}{Logical. The calculation produces no progress messages.}
+  \item{object, x, samples}{A current fitted analysis.}
+  \item{unit}{Use \code{"estimate"} for one effect or pair of counts at
+    a time, or \code{"cluster"} to delete a declared cluster.}
+  \item{r_eff}{One positive relative efficiency or one value per deletion
+    unit. The default uses the likelihood draws within the fitted chains.
+    A constant likelihood has exact uniform importance weights.}
+  \item{parallel}{Logical. Enable parallel evaluation.}
+  \item{cores}{Positive number of workers to request for bridge sampling
+    when parallel evaluation is enabled.}
+  \item{repetitions}{Number of independent sets of bridge proposals.}
+  \item{method}{Use \code{"normal"} for a Gaussian bridge proposal or
+    \code{"warp3"} for the warp transformation. Explicit
+    \code{"quadrature"} selects deterministic Gaussian integration.}
+  \item{maxiter}{Maximum iterations per bridge.}
+  \item{silent}{Suppress bridge progress output.}
   \item{...}{Arguments passed to methods. For \code{loo()}, supplying
     \code{r_eff} or \code{parallel} requests a fresh computation.}
 }
-\description{
-Evaluate a model's log marginal likelihood, Pareto-smoothed leave-one-out
-cross-validation or widely applicable information criterion (WAIC).
-}
 \details{
-For normal outcomes without publication bias, each location coefficient
-must have an independent untruncated normal or point prior conditional on
-the model. The coefficient integral is Gaussian. The remaining integral
-over heterogeneity uses the normalized prior on its full nonnegative
-support. A point prior fixes heterogeneity exactly, including at zero.
-Numerical quadrature splits at prior and observation scales, requests a
-relative tolerance of \eqn{10^{-8}} on each interval and rejects a total
-estimated relative integration error above \eqn{10^{-6}}.
+Bridge sampling uses continuous coordinates from a single fitted model.
+Posterior draws are split within chains. Point priors remain at their
+declared values and deterministic reported coordinates are reconstructed.
+Cumulative selection weights use independent ratios of successive
+Dirichlet tail sums. Independent weights use the prior's declared scale,
+including log weights when specified. For count and cluster models the
+bridge includes all declared auxiliary effects and their densities.
+Correlated Gaussian observations contribute their full joint likelihood.
+Fully fixed models have an exact likelihood and no bridge object. Product-space models do not have a single continuous bridge.
+Set a random seed before calling \code{add_marglik()} for reproducible
+proposal simulation.
 
-In a model average, all combinations of up to eight inclusion gates
-contribute according to their prior probabilities. A gate shared by several
-factor coefficients contributes one inclusion probability. Joint densities
-for each model use the fitted design and sampling variances.
+For independent normal observations, deterministic quadrature supports
+independent untruncated Gaussian or constant location coefficients and a
+single heterogeneity scale. The coefficient integral is Gaussian. The
+scale integral uses the normalized prior over its entire nonnegative
+support, including exact zero under a point prior. Each interval uses
+relative tolerance \eqn{10^{-8}}. An aggregate estimated relative error
+above \eqn{10^{-6}} causes a refusal. In eligible model averages, all
+combinations of up to eight gates contribute according to their prior
+probabilities. Each gate contributes once for its entire coefficient group.
 
-Predictive comparison uses the per-estimate marginal log likelihood returned
-by \code{log_lik()}. The \pkg{loo} package computes the scores and their
-diagnostics. The methods preserve its warnings.
+When no evidence is stored, \code{logml()} attempts this deterministic
+calculation. Use \code{add_marglik()} before evidence comparisons.
+LOO and WAIC are computed on demand unless the requested unit has
+already been stored. Updating an analysis recomputes stored results
+under their recorded settings or drops them, according to \code{recompute}.
 }
 \value{
-\code{add_marglik()} and \code{add_loo()} return a new analysis with the
-computed result stored. \code{logml()} returns one natural log marginal
-likelihood. \code{loo()} and \code{waic()} return the corresponding
-\pkg{loo} result objects. A stored result is reused when available and
-no new controls are supplied.
+Each \code{add_*} function returns an analysis with the new result attached.
+\code{logml()} returns a natural log marginal likelihood, using the median
+of repeated log estimates. \code{bridge_sampler()} extracts the stored
+\pkg{bridgesampling} bridge or bridge list. \code{loo()} and
+\code{waic()} return \pkg{loo} results with target metadata.
+\code{loo_weights()} returns a draw-by-unit matrix of normalized PSIS weights.
+\code{check_loo()} returns invisible \code{NULL} and warns for problematic
+Pareto diagnostics.
 }
 \examples{
 \dontrun{
 fit <- brma(yi = c(.1, -.2, .3), sei = rep(.2, 3),
             measure = "SMD", seed = 12L)
-scored <- add_marglik(add_loo(fit))
+set.seed(12L)
+scored <- add_marglik(add_waic(add_loo(fit)))
 logml(scored)
 loo(scored)
 waic(scored)

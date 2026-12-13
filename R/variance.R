@@ -1,0 +1,238 @@
+# Resolve random grouping once. The same row covariance expressions are
+# used in the sampled graph, the prediction law and conditional scoring.
+.random_groups <- function(expr, data, env) {
+  if (is.call(expr) && as.character(expr[[1L]]) %in% c("/",":")) {
+    parent <- .random_groups(expr[[2L]], data, env)
+    child <- .random_groups(expr[[3L]], data, env)
+    if (length(child) != 1L) .invalid("Use a left-associated grouping expression.")
+    name <- paste(names(child), names(parent)[1L], sep = "_")
+    nested <- interaction(parent[[1L]], child[[1L]], drop = TRUE)
+    return(c(setNames(list(nested), name), if (identical(expr[[1L]],as.name("/"))) parent))
+  }
+  if (!is.name(expr)) .unsupported("A computed random grouping variable")
+  x <- eval(expr, data, env)
+  if (length(x) != nrow(data) || anyNA(x) || !is.atomic(x)) .invalid("Unknown or incomplete grouping variable.")
+  setNames(list(factor(x)), as.character(expr))
+}
+
+.group_kernel <- function(group, K, Rscale) {
+  if (is.null(K)) return(outer(as.integer(group),as.integer(group),"==") * 1)
+  if (!is.matrix(K) || !is.numeric(K) || any(!is.finite(K)) || !isSymmetric(K) ||
+      anyDuplicated(rownames(K)) || !all(levels(group) %in% rownames(K)) || any(diag(K)<=0)) {
+    .invalid("Supply a named symmetric positive group covariance.")
+  }
+  if (min(eigen(K,symmetric=TRUE,only.values=TRUE)$values) < -1e-10) .invalid("Invalid random group covariance.")
+  if (isTRUE(Rscale) || identical(Rscale,"cor")) K <- stats::cov2cor(K)
+  else if (!identical(Rscale,FALSE) && !identical(Rscale,"none")) .unsupported("This R scaling")
+  unname(K[as.character(group), as.character(group), drop=FALSE])
+}
+
+.random_declaration <- function(formula, data, name) {
+  if (!inherits(formula,"formula") || length(formula)!=2L) .invalid("Supply a one-sided random formula.")
+  block <- formula[[2L]]
+  if (!is.call(block)) .invalid("Specify the coefficients and grouping factor.")
+  kind <- as.character(block[[1L]])
+  if (kind %in% c("|","||")) {
+    kind <- if (kind == "|") "us" else "diag"
+  } else {
+    if (length(block)!=2L || !kind %in% c("id","diag","us","un","cs","hcs","ar1","ar","har","car")) {
+      .unsupported("This random covariance formula")
+    }
+    kind <- switch(kind, un="us", ar1="ar", kind)
+    block <- block[[2L]]
+  }
+  if (!is.call(block) || length(block)!=3L || !as.character(block[[1L]]) %in% c("|","||")) {
+    .invalid("Expected a random formula of the form ~ coefficient | group.")
+  }
+  groups <- .random_groups(block[[3L]],data,environment(formula))
+  if (nzchar(name)) {
+    if (length(groups)!=1L) .invalid("Name each nested component separately.")
+    names(groups) <- name
+  }
+  list(kind=kind, expr=block[[2L]], groups=groups)
+}
+
+.random_design <- function(block, data, kernel, config, defaults, standardize) {
+  expr <- block$expr
+  correlation <- config$cor
+  if (is.null(correlation)) correlation <- config$covariance$cor
+  if (is.null(correlation)) correlation <- defaults$cor
+  if (is.null(correlation)) correlation <- defaults$covariance$cor
+  if (!is.null(config$covariance$structure) && !identical(config$covariance$structure,block$kind)) {
+    .invalid("The prior covariance structure does not match the formula.")
+  }
+  if (!is.null(config$sd_source) || !is.null(config$terms) || !is.null(config$covariance$cor_scale)) {
+    .unsupported("Custom coefficient scale sources or correlation transforms")
+  }
+  index <- NULL
+  if (block$kind %in% c("cs","hcs","ar","har","car")) {
+    if (!is.symbol(expr) || !is.null(config$contrasts)) .invalid("Use one index and no contrasts in this structure.")
+    var <- as.character(expr)
+    x <- data[[var]]
+    if (!length(x) || anyNA(x)) .invalid("Supply complete index values.")
+    levels <- if (is.factor(x)) levels(x) else sort(unique(x))
+    if (length(levels)<2L) .invalid("An index correlation requires at least two levels.")
+    if (block$kind=="car") {
+      index <- suppressWarnings(as.numeric(levels))
+      if (any(!is.finite(index)) || anyDuplicated(index)) .invalid("Continuous AR requires distinct numeric distances.")
+    }
+    Z <- diag(length(levels))[match(as.character(x),as.character(levels)),,drop=FALSE]
+    labels <- paste0(var,"[",levels,"]")
+  } else {
+    f <- stats::as.formula(call("~",expr), env=baseenv())
+    coding <- if (is.null(config$contrasts)) "treatment" else config$contrasts
+    d <- bt_design(f,data,scale=standardize,contrast=coding)
+    Z <- d$matrix
+    labels <- d$terms
+    for (v in names(d$levels)) {
+      i <- which(d$terms == v)
+      if (length(i)) {
+        lv <- if (d$contrast[v]=="treatment") d$levels[[v]][-1L] else d$levels[[v]]
+        if (length(lv)==length(i)) labels[i] <- paste0(v,"[",lv,"]")
+      }
+    }
+    labels <- make.unique(labels)
+  }
+  allocation <- defaults$allocation
+  if (!is.null(allocation) && (!inherits(allocation,"bt_allocation") ||
+      allocation$target!="sd_component" || !is.null(allocation$parent) || !is.null(allocation$inclusion) ||
+      !is.null(allocation$sd_source) || allocation$scale!="mean_variance")) .unsupported("This random allocation")
+  BayesTools::bt_covariance(Z,kernel,block$kind,correlation,labels,index,allocation$weights)
+}
+
+.mv_plan <- function(random, data, R, Rscale, V, mode, prior, standardize) {
+  if (!mode %in% c("auto","marginal","latent","whitened")) .invalid("Unknown known-V parameterization.")
+  if (!isSymmetric(unname(V)) || any(!is.finite(V))) .invalid("V must be symmetric and finite.")
+  ev <- eigen(V, symmetric = TRUE, only.values = TRUE)$values
+  if (min(ev) < -max(ev) * nrow(V) * .Machine$double.eps * 10) .invalid("V must be positive semidefinite.")
+  if (!is.null(random) && inherits(random,"formula")) random <- list(random)
+  if (!is.null(random) && (!is.list(random) || !length(random))) .invalid("Expected random formulas.")
+  aliases <- names(random)
+  if (is.null(aliases)) aliases <- rep("", length(random))
+  forms <- lapply(seq_along(random),function(i) .random_declaration(random[[i]],data,aliases[i]))
+  terms <- do.call(c, lapply(forms,function(f) f$groups))
+  if (anyDuplicated(names(terms))) .invalid("Each random block requires a distinct group.")
+  if (!is.null(R) && (!is.list(R) || is.null(names(R)) || anyDuplicated(names(R)) ||
+                      !all(names(R) %in% names(terms)))) .invalid("Name the group covariance by random block.")
+  blocks <- lapply(names(terms),function(key) .group_kernel(terms[[key]],R[[key]],Rscale))
+  names(blocks) <- names(terms)
+  if (!length(blocks) && min(ev) <= 0) .invalid("Without random effects V must be positive definite.")
+  settings <- if (inherits(prior,"bt_random")) prior else prior_random()
+  if (!all(names(settings$blocks) %in% names(terms))) .invalid("Unknown block in prior_random().")
+  structure <- NULL
+  root <- if (inherits(prior,"bt_random")) settings$sd else prior
+  if (length(blocks)==1L) {
+    config <- settings$blocks[[names(terms)[1L]]]
+    if (is.null(config)) config <- random_block()
+    for (law in list(config$sd,config$covariance$sd,settings$covariance$sd,settings$allocation$sd)) {
+      if (!is.null(law)) {
+        if (!is.null(root)) .invalid("Duplicate SD prior.")
+        root <- law
+      }
+    }
+    if (!identical(forms[[1L]]$expr,1)) {
+      structure <- .random_design(forms[[1L]], data, blocks[[1L]], config, settings, standardize)
+    } else if (!is.null(config$cor) || !is.null(settings$cor) || !is.null(config$sd_source) ||
+               !is.null(settings$allocation) || !is.null(config$terms) || !is.null(config$covariance$cor)) {
+      .invalid("An intercept block needs one SD source and no coefficient correlation.")
+    }
+  } else if (length(blocks)>1L) {
+    if (length(blocks)>2L || any(!vapply(forms,function(f) identical(f$expr,1),logical(1))) ||
+        length(settings$blocks) || !is.null(settings$cor) || !is.null(settings$covariance) ||
+        !is.null(settings$allocation)) .unsupported("This multi-block random specification")
+  }
+  if (!is.null(root) && !inherits(root,"bt_law")) .invalid("Specify a scalar prior on the SD.")
+  list(blocks = blocks, terms = terms, mode = mode, structure = structure, root = root)
+}
+
+.attach_variance <- function(priors, nulls, group, mv, cluster, scale, get_arg, averaged, args) {
+  if (!is.null(scale)) {
+    if (!is.null(nulls$tau)) {
+      if (nulls$tau$distribution != "point" || nulls$tau$parameters$location != 0) {
+        .unsupported("A nonzero scale intercept null")
+      }
+      nulls$tau <- NULL
+      warning("Spike(0) removed because a scale regression requires a positive SD intercept.", call. = FALSE)
+    }
+    if (priors$tau$upper <= 0) .invalid("A scale regression needs a positive heterogeneity intercept.")
+    priors <- c(priors, scale$priors)
+    group <- c(group, scale$group)
+    nulls <- c(nulls, scale$nulls)
+  }
+  if (!is.null(mv) && !length(mv$blocks)) {
+    if (!is.null(scale) || any(c("prior_heterogeneity","prior_heterogeneity_null") %in% names(args))) {
+      .invalid("Specify a random structure before assigning its heterogeneity.")
+    }
+    priors$tau <- prior("point", list(0))
+    nulls$tau <- NULL
+  }
+  if (!is.null(cluster) || length(mv$blocks) == 2L) {
+    rho <- get_arg("prior_heterogeneity_allocation", prior("beta",list(1,1)))
+    if (!inherits(rho,"bt_law") || rho$lower < 0 || rho$upper > 1) .invalid("Allocation must lie in [0,1].")
+    priors$rho <- rho
+    group <- c(group,"rho")
+    if (averaged) {
+      law <- get_arg("prior_heterogeneity_allocation_null")
+      if (!is.null(law) && (!inherits(law,"bt_law") || law$lower < 0 || law$upper > 1)) .invalid("Invalid allocation null.")
+      nulls$rho <- law
+    }
+  } else if (any(c("prior_heterogeneity_allocation","prior_heterogeneity_allocation_null") %in% names(args))) {
+    .invalid("An allocation prior needs a cluster model.")
+  }
+  if (!is.null(mv$structure)) {
+    priors <- c(priors,mv$structure$laws)
+    group <- c(group,names(mv$structure$laws))
+  }
+  list(priors = priors, group = group, nulls = nulls)
+}
+
+.latent_plan <- function(family, cluster, counts, midpoint) {
+  k <- nrow(counts)
+  laws <- list()
+  fields <- list()
+  add <- function(id, size, law) {
+    fields[[id]] <<- length(laws) + seq_len(size)
+    laws <<- c(laws, setNames(rep(list(law), size), sprintf("%s[%d]", id, seq_len(size))))
+  }
+  standard <- prior("normal", list(0,1))
+  if (!is.null(cluster)) add("gamma", max(cluster), standard)
+  if (family != "normal") {
+    add(if (family == "binomial") "pi" else "phi", k, midpoint)
+    add("theta", k, standard)
+  }
+  list(laws = laws, indices = fields)
+}
+
+.auxiliary_names <- function(a, key) names(a$latent$laws)[a$latent$indices[[key]]]
+
+.study_scales <- function(a, draws, newdata = NULL) {
+  n <- if (is.null(newdata)) length(a$y) else nrow(newdata)
+  tau <- draws[, "tau"]
+  if (is.null(a$scale)) return(matrix(tau, nrow(draws), n))
+  X <- if (is.null(newdata)) a$scale$matrix else bt_design_at(a$scale, newdata)
+  ids <- a$scale$ids[a$scale$terms != "intercept"]
+  if (!length(ids)) return(matrix(tau, nrow(draws), n))
+  value <- tau * exp(draws[, ids, drop = FALSE] %*% t(X[, ids, drop = FALSE]))
+  if (any(!is.finite(value) | value <= 0)) .invalid("The fitted SD is outside representable range.")
+  value
+}
+
+.tau_draws <- function(a, newdata = NULL) {
+  if (isTRUE(newdata)) return(matrix(rowMeans(.study_scales(a, a$draws)), ncol = 1L))
+  .study_scales(a, a$draws, newdata)
+}
+
+.sampling_cov <- function(a) if (is.null(a$V)) diag(a$se^2, length(a$se)) else a$V
+
+.latent_cov <- function(a, i) {
+  draw <- a$draws[i, , drop = FALSE]
+  tau <- as.numeric(.study_scales(a, draw))
+  if (a$multilevel) {
+    rho <- draw[1L,"rho"]
+    cross <- outer(a$cluster,a$cluster,"==") * rho
+    diag(cross) <- 1
+  } else if (!is.null(a$V)) {
+    return(.mv_covariance(a,tau,.mv_weights(a,draw)[1L,],seq_along(a$y),sampling=FALSE))
+  } else return(diag(tau^2, length(tau)))
+  tcrossprod(tau) * cross
+}

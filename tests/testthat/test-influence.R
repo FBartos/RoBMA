@@ -1,0 +1,100 @@
+test_that("weighted GLS residuals use the observation law for variance", {
+  d <- data.frame(y = c(-.2,.3,.04,.18,-.15,.22), se = c(.1,.2,.3,.1,.2,.3),
+                  x = 1:6, w = c(.5,1.2,1.5,2,.75,1.75))
+  fit <- brma(yi = y, sei = se, data = d, weights = w, mods = ~x, measure = "SMD",
+              prior_heterogeneity = prior("point", list(.15)), sample = 100L, chains = 2L,
+              burnin = 100L, adapt = 500L, seed = 17L, convergence_checks = NULL, silent = TRUE)
+  M <- diag(d$se^2 + .15^2)
+  W <- diag(d$w / diag(M))
+  X <- cbind(1, d$x)
+  H <- X %*% solve(t(X) %*% W %*% X, t(X) %*% W)
+  A <- diag(nrow(d)) - H
+  expected <- drop(A %*% d$y)
+  se <- sqrt(diag(A %*% M %*% t(A)))
+  expect_equal(unname(stats::hatvalues(fit)), diag(H), tolerance = 1e-5)
+  z <- stats::rstandard(fit)
+  expect_equal(z$resid, expected, tolerance = 1e-5)
+  expect_equal(z$se, se, tolerance = 1e-5)
+  expect_equal(z$z, expected / se, tolerance = 1e-5)
+  expect_equal(stats::residuals(fit, type = "rstandard"), z$z)
+  expect_equal(stats::residuals(fit, type = "pearson"),
+               (d$y - unname(stats::fitted(fit))) / sqrt(diag(M)), tolerance = 1e-5)
+})
+
+test_that("predictive PIT and deletion diagnostics have distinct estimands", {
+  y <- c(.1,.04,.2,-.12,.28,-.16,.22,.05,.35,-.01,-.05,.14)
+  se <- rep(c(.1,.2,.3), 4)
+  fit <- brma(yi = y, sei = se, measure = "SMD", prior_heterogeneity = prior("point", list(.2)),
+              sample = 400L, chains = 2L, adapt = 500L, burnin = 200L, seed = 11L,
+              convergence_checks = NULL, silent = TRUE)
+  expect_error(stats::rstudent(fit), "add_loo")
+  fit <- add_loo(fit)
+  location <- as.numeric(pooled_effect(fit))
+  w <- loo_weights(fit)
+  m <- as.numeric(crossprod(w, location))
+  variance <- unname(colSums(w * outer(location, m, "-")^2))
+  contrast <- mean(location) - m
+  expect_identical(names(dffits(fit)), as.character(seq_along(y)))
+  expect_equal(unname(dffits(fit)), contrast / sqrt(variance), tolerance = 1e-5)
+  expect_equal(unname(stats::cooks.distance(fit)), contrast^2 / stats::var(location),
+               tolerance = 1e-5)
+  expect_equal(as.numeric(covratio(fit)), variance / mean((location - mean(location))^2),
+               tolerance = 1e-5)
+  shifts <- stats::dfbetas(fit)
+  expect_equal(shifts[[1L]], contrast / sqrt(variance), tolerance = 1e-5)
+  expect_equal(stats::dfbetas(fit, return_loo_estimates = TRUE)[[1L]], m, tolerance = 1e-5)
+  pit <- vapply(seq_along(y), function(i) {
+    sum(w[, i] * stats::pnorm(y[i], location, sqrt(.2^2 + se[i]^2)))
+  }, numeric(1))
+  deleted <- stats::rstudent(fit)
+  expect_equal(deleted$z, stats::qnorm(pit), tolerance = 1e-5)
+  expect_equal(deleted$resid, y - m, tolerance = 1e-5)
+  expect_equal(deleted$se, sqrt(variance + .2^2 + se^2), tolerance = 1e-5)
+  diagnostics <- stats::influence(fit)
+  expect_equal(diagnostics$inf$rstudent, deleted$z)
+  expect_equal(diagnostics$inf$tau.del, rep(.2, length(y)))
+  expect_equal(unique(as.data.frame(diagnostics)$component), c("influence", "dfbetas"))
+  expect_equal(as.data.frame(covratio(fit))$parameter, as.character(seq_along(y)))
+})
+
+test_that("selected Gaussian PIT integrates both tails and reports the selected mean", {
+  y <- c(.12, -.1, .2, .37, .1, .5)
+  se <- rep(.2, 6)
+  f <- bselmodel(yi = y, sei = se, measure = "SMD", prior_effect = prior("point", list(.1)),
+                 prior_heterogeneity = prior("point", list(.2)),
+                 prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .3))),
+                 effect_direction = "negative", bias_exempt = c(TRUE, rep(FALSE,5)),
+                 sample = 100L, chains = 2L, adapt = 100L, burnin = 50L, seed = 13L,
+                 convergence_checks = NULL, silent = TRUE)
+  f <- add_loo(f)
+  z <- stats::rstudent(f)
+  cut <- -stats::qnorm(.975) * .2
+  pdf <- function(x) stats::dnorm(x, .1, sqrt(.08))
+  mass <- function(a,b) stats::integrate(pdf, a,b)$value
+  normalizer <- mass(-Inf,cut) + .3 * mass(cut, Inf)
+  mean_integral <- function(a,b) stats::integrate(function(x) x * pdf(x), a,b)$value
+  mean <- (mean_integral(-Inf, cut) + .3 * mean_integral(cut, Inf)) / normalizer
+  expected <- (mass(-Inf, cut) + .3 * mass(cut, y[2L])) / normalizer
+  expect_equal(z$resid[2L], y[2L] - mean, tolerance = 1e-5)
+  expect_equal(z$z[2L], stats::qnorm(expected), tolerance = 1e-5)
+  expect_equal(z$z[1L], (y[1L] - .1) / sqrt(.08), tolerance = 1e-5)
+  expect_error(stats::hatvalues(f), class = "RoBMA_unavailable")
+})
+
+test_that("generalized VIF averages draw-specific values and roots independently", {
+  d <- data.frame(y = c(.3,-.4,.15,.25,-.3,.25,.3,.2,-.4,.1,.2,-.2),
+                  se = rep(c(.1,.25,.4),4), x = 1:12, z = c(1:6, 12:7))
+  fit <- brma(yi = y, sei = se, mods = ~ x + z, data = d, measure = "SMD",
+              chains = 2L, sample = 300L, adapt = 500L, burnin = 200L,
+              seed = 31L, convergence_checks = NULL, silent = TRUE)
+  tau <- .analysis(fit)$draws[, "tau"]
+  expected <- vapply(tau, function(t) {
+    R <- stats::cov.wt(d[c("x","z")], wt = 1 / (t^2 + d$se^2), cor = TRUE)$cor
+    1 / (1 - R[1L, 2L]^2)
+  }, numeric(1))
+  out <- vif(fit, probs = c(.025,.975), include_samples = TRUE)
+  expect_equal(out$vif$GVIF, rep(mean(expected), 2L), tolerance = 1e-5)
+  expect_equal(out$vif[["GVIF^(1/(2*df))"]], rep(mean(sqrt(expected)), 2L), tolerance = 1e-5)
+  expect_equal(out$samples$GVIF, rep(expected, 2L), tolerance = 1e-5)
+  expect_equal(unique(as.data.frame(out)$component), c("vif", "posterior correlation"))
+})

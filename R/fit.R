@@ -1,11 +1,162 @@
-# Only the compiler knows JAGS identifiers. All downstream operations use
-# design coordinates and branch metadata in the fitted record.
+# One compiler maps the declared scale, latent sources and observation block.
+# Parameter names in the public record are independent of JAGS array names.
 .compile <- function(spec) {
   bias <- .bias_code(spec$bias)
-  obs <- .observation_code(spec$bias, spec$y, spec$se)
-  data <- c(list(se = spec$se), bias$data, obs$data)
-  program <- c(bias$code, "for(i in 1:N){ prec[i] <- 1 / (se[i]^2 + tau^2) }", obs$code)
-  BayesTools::bt_regression(spec$design, program, data, spec$priors, spec$nulls, bias$monitor)
+  latent <- spec$latent
+  code <- bias$code
+  data <- bias$data
+  for (key in names(latent$indices)) {
+    ids <- latent$indices[[key]]
+    code <- c(code, sprintf("%s[%d] <- auxiliary%d", key, seq_along(ids), ids))
+  }
+  if (is.null(spec$scale)) code <- c(code, "for(i in 1:N){ spread[i] <- tau }")
+  if (spec$multilevel) {
+    data$membership <- spec$cluster
+    code <- c(code, "for(i in 1:N){",
+      "  linear[i] <- eta[i] + spread[i] * sqrt(rho) * gamma[membership[i]]",
+      "  within[i] <- spread[i] * sqrt(1 - rho)", "}")
+  } else {
+    code <- c(code, "for(i in 1:N){ linear[i] <- eta[i]; within[i] <- spread[i] }")
+  }
+  if (!is.null(spec$weights)) {
+    data$power <- spec$weights
+    data$zeros <- numeric(length(spec$y))
+  }
+  if (spec$family != "normal") {
+    data <- c(data, as.list(spec$counts))
+    code <- c(code, .count_graph(spec$family, !is.null(spec$weights)))
+  } else if (!is.null(spec$V) && (length(spec$mv$blocks) || any(spec$V[row(spec$V) != col(spec$V)] != 0))) {
+    graph <- .multivariate_graph(spec)
+    code <- c(code, graph$code)
+    data <- c(data, graph$data)
+  } else {
+    data$se <- spec$se
+    code <- c(code, "for(i in 1:N){ prec[i] <- 1 / (se[i]^2 + within[i]^2) }")
+    if (!is.null(spec$weights)) {
+      data$y <- spec$y
+      mean <- "linear[i]"
+      if (!is.null(spec$bias)) {
+        data$eligible <- as.numeric(!spec$bias$exempt)
+        mean <- sprintf("linear[i] + %d * eligible[i] * (PET * se[i] + PEESE * se[i]^2)", spec$bias$sign)
+      }
+      # Relative to the known upper bound 1/(sqrt(2*pi)*se_i).
+      code <- c(code, "for(i in 1:N){", paste0("weightedMean[i] <- ", mean),
+        "zeros[i] ~ dpois(0.5 * power[i] * (log(1 + (within[i]/se[i])^2) + (y[i] - weightedMean[i])^2 * prec[i]))", "}")
+    } else {
+      obs <- .observation_code(spec$bias, spec$y, spec$se)
+      data <- c(data, obs$data)
+      code <- c(code, obs$code)
+    }
+  }
+  BayesTools::bt_regression(spec$design, code, data, spec$priors, spec$nulls, bias$monitor,
+                            scale = spec$scale, auxiliary = latent$laws)
+}
+
+.count_graph <- function(family, weighted) {
+  bin <- family == "binomial"
+  code <- c("for(i in 1:N){", "half[i] <- (linear[i] + within[i] * theta[i]) / 2")
+  terms <- character()
+  for (j in 1:2) {
+    location <- paste(if (bin) "logit(pi[i])" else "phi[i]", if (j == 1) "+" else "-", "half[i]")
+    parameter <- if (bin) sprintf("ilogit(%s)", location) else sprintf("n%d[i] * exp(%s)", j, location)
+    parameters <- if (bin) sprintf("%s, n%d[i]", parameter, j) else parameter
+    family_name <- if (bin) "bin" else "pois"
+    if (!weighted) code <- c(code, sprintf("x%d[i] ~ d%s(%s)", j, family_name, parameters))
+    else terms <- c(terms, sprintf("logdensity.%s(x%d[i], %s)", family_name, j, parameters))
+  }
+  if (weighted) code <- c(code, sprintf("zeros[i] ~ dpois(-power[i] * (%s))", paste(terms, collapse = " + ")))
+  c(code, "}")
+}
+
+# Sparsity follows from the declared covariance kernels, including terms
+# with zero occupancy in the current chain.
+.dependency_blocks <- function(M) {
+  n <- nrow(M)
+  left <- seq_len(n)
+  sets <- list()
+  while (length(left)) {
+    part <- left[1L]
+    repeat {
+      next_part <- union(part, which(colSums(M[part,,drop=FALSE] != 0)>0))
+      if (length(next_part)==length(part)) break
+      part <- next_part
+    }
+    sets[[length(sets)+1L]] <- sort(part)
+    left <- setdiff(left,part)
+  }
+  sets
+}
+
+.mv_kernel <- function(spec) {
+  blocks <- spec$mv$blocks
+  structure <- spec$mv$structure
+  if (!is.null(structure)) {
+    return(list(kernel=structure$kernels, expr=BayesTools::bt_covariance_code(structure)))
+  }
+  if (!length(blocks)) return(list(kernel=list(), expr=character()))
+  list(kernel = blocks, expr = if (length(blocks)==1L) "1" else c("1-rho","rho"))
+}
+
+.mv_weights <- function(a, draws) {
+  if (!is.null(a$mv$structure)) return(BayesTools::bt_covariance_at(a$mv$structure, draws)$weights)
+  if (length(a$mv$blocks)==2L) return(cbind(1-draws[,"rho"],draws[,"rho"]))
+  matrix(as.numeric(length(a$mv$blocks)>0),nrow(draws),1L)
+}
+
+.mv_covariance <- function(a, tau, weights, rows, sampling = TRUE) {
+  M <- if (sampling) a$V[rows,rows,drop=FALSE] else matrix(0,length(rows),length(rows))
+  kernels <- a$mv$kernel
+  if (!length(kernels)) return(M)
+  shape <- weights[1L] * kernels[[1L]][rows, rows, drop=FALSE]
+  if (length(kernels)>1L) for (j in 2:length(kernels)) {
+    shape <- shape + weights[j] * kernels[[j]][rows, rows, drop=FALSE]
+  }
+  M + tcrossprod(tau[rows]) * shape
+}
+
+.multivariate_graph <- function(spec) {
+  data <- list()
+  code <- "for(i in 1:N){ meanY[i] <- linear[i] }"
+  if (!is.null(spec$bias)) {
+    data$se <- spec$se
+    data$eligible <- as.numeric(!spec$bias$exempt)
+    code <- sprintf("for(i in 1:N){ meanY[i] <- linear[i] + %d * eligible[i] * (PET * se[i] + PEESE * se[i]^2) }", spec$bias$sign)
+  }
+  if (!length(spec$mv$kernel)) {
+    data$y <- spec$y
+    data$fixedPrecision <- chol2inv(chol(spec$V))
+    return(list(data = data, code = c(code,"y[1:N] ~ dmnorm(meanY[],fixedPrecision[,])")))
+  }
+  expr <- spec$mv$expr
+  code <- c(code,sprintf("kernelWeight[%d] <- %s",seq_along(expr),expr))
+  for (h in seq_along(spec$mv$partition)) {
+    rows <- spec$mv$partition[[h]]
+    size <- length(rows)
+    key <- function(prefix) paste0(prefix, h)
+    data[[key("obs")]] <- spec$y[rows]
+    data[[key("idx")]] <- rows
+    data[[key("known")]] <- spec$V[rows,rows,drop=FALSE]
+    data[[key("kernel")]] <- array(unlist(lapply(spec$mv$kernel, function(M) M[rows,rows,drop=FALSE])),
+                                    c(size,size,length(expr)))
+    # Refer to local indices only. Each block contains a complete set
+    # of observations whose joint law is independent of every other block.
+    code <- c(code, sprintf("for(i in 1:%d){",size),
+              sprintf("  center%d[i] <- meanY[idx%d[i]]",h,h),
+              sprintf("  for(j in 1:%d){",size),
+              sprintf("    total%d[i,j] <- known%d[i,j] + spread[idx%d[i]]*spread[idx%d[j]]*inprod(kernelWeight[], kernel%d[i,j,])", h,h,h,h,h),
+              "  }","}")
+    code <- c(code, if (size==1L) {
+      sprintf("obs%d[1] ~ dnorm(center%d[1],1/total%d[1,1])",h,h,h)
+    } else c(sprintf("precBlock%d[1:%d,1:%d] <- inverse(total%d[,])",h,size,size,h),
+             sprintf("obs%d[1:%d] ~ dmnorm(center%d[],precBlock%d[,])",h,size,h,h)))
+  }
+  list(data=data, code=code)
+}
+
+.classes <- function(spec) {
+  base <- if (spec$family != "normal") "brma.glmm" else "brma.norm"
+  name <- if (spec$constructor %in% c("BMA","brma")) paste0(spec$kind,".norm") else spec$constructor
+  unique(c(name, if (spec$averaged) "RoBMA", if (!is.null(spec$mv)) "brma.mv", base, "brma"))
 }
 
 .new_analysis <- function(spec, fit, results = list()) {
@@ -17,47 +168,72 @@
     if (!all(branch %in% seq_along(spec$bias$kind))) .invalid("Invalid fitted bias indicator.")
     events <- cbind(events, bias = spec$bias$alternative[branch])
   }
-  record <- bt_record("analysis_record", c(spec, list(fit = fit, draws = draws, events = events,
+  record <- bt_record("analysis_record", c(spec, list(fit = fit, spec = spec, draws = draws, events = events,
     source = fit$source, chain = info$chain, iteration = info$iteration, results = results)))
-  classes <- unique(c(if (spec$kind == "BMA") "BMA.norm" else if (spec$kind == "brma") "brma.norm" else spec$kind,
-                      if (spec$averaged) "RoBMA", "brma"))
-  out <- bt_record(classes[1L], list(schema = 1L, analysis = record))
+  classes <- .classes(spec)
+  out <- bt_record(classes[1L], list(schema = 2L, analysis = record))
   class(out) <- classes
   out
 }
 
-.analysis <- function(object) {
-  if (!is.environment(object) || !environmentIsLocked(object) || !identical(object$schema, 1L) ||
+.analysis <- function(object, allow_prior = FALSE) {
+  if (!is.environment(object) || !environmentIsLocked(object) || !identical(object$schema, 2L) ||
       !inherits(object$analysis, "analysis_record") || !environmentIsLocked(object$analysis) ||
-      is.null(object$analysis$layout) ||
-      !identical(object$analysis$source, object$analysis$fit$source)) {
+      is.null(object$analysis$layout) || !identical(object$analysis$source, object$analysis$fit$source)) {
     stop(errorCondition("Refit this analysis with the matched BayesTools and RoBMA builds.",
                         class = "RoBMA_refit_required", call = NULL))
   }
+  if (is.null(object$analysis$fit) && !allow_prior) .invalid("Fit the model before requesting posterior results.")
   object$analysis
 }
 
 .fit_request <- function(kind, call, env) {
   spec <- .resolve(kind, call, env)
-  model <- .compile(spec)
-  spec$layout <- .draw_layout(spec$design, spec$has_mods, model)
-  fit <- do.call(bt_fit, c(list(model = model), spec$controls))
+  if (spec$only_data) return(structure(spec$raw_data, class = c("RoBMA_data","data.frame")))
+  spec$model <- .compile(spec)
+  spec$layout <- .draw_layout(spec, spec$model)
+  if (spec$only_priors) {
+    a <- bt_record("analysis_record", c(spec, list(fit = NULL, source = NULL)))
+    out <- bt_record("only_priors.brma", list(schema = 2L, analysis = a))
+    class(out) <- c("only_priors.brma", .classes(spec))
+    return(out)
+  }
+  controls <- spec$controls
+  if (spec$parallel) controls$cores <- .cores(spec$cores, controls$chains)
+  fit <- do.call(bt_fit, c(list(model = spec$model), controls))
   object <- .new_analysis(spec, fit)
+  if (spec$autofit) object <- .extend_until(object, spec$autofit_control)
   .check_chains(.analysis(object), spec$checks)
-  object
+  .autocompute(object)
 }
 
-.spec <- function(record) {
-  keys <- c("y","se","measure","slab","design","group","priors","nulls","bias",
-            "kind","averaged","has_mods","checks","controls","layout")
-  mget(keys, envir = record, inherits = FALSE)
-}
+.spec <- function(record) record$spec
 
 .with_result <- function(object, name, value) {
   a <- .analysis(object)
   results <- a$results
   results[[name]] <- value
   .new_analysis(.spec(a), a$fit, results)
+}
+
+.cores <- function(cores, chains) {
+  if (is.null(cores)) cores <- min(chains, RoBMA.get_option("max_cores"))
+  if (!.positive(cores) || cores != floor(cores)) .invalid("Use a positive integer core count.")
+  as.integer(min(chains, cores))
+}
+
+.extend_until <- function(object, controls) {
+  thresholds <- controls[intersect(names(controls),names(formals(set_convergence_checks)))]
+  start <- Sys.time()
+  for (i in seq_len(controls$max_extend)) {
+    a <- .analysis(object)
+    ready <- tryCatch({.check_chains(a, thresholds); TRUE}, warning = function(w) FALSE)
+    if (ready || as.numeric(difftime(Sys.time(),start, units=controls$max_time$unit)) >= controls$max_time$time) break
+    n <- controls$sample_extend
+    if (identical(n, "auto")) n <- a$controls$sample
+    object <- .new_analysis(a$spec, bt_refit(a$fit, n, a$controls$adapt))
+  }
+  object
 }
 
 update.brma <- function(object, formula. = NULL, ..., sample_extend = NULL, adapt = NULL,
@@ -67,20 +243,32 @@ update.brma <- function(object, formula. = NULL, ..., sample_extend = NULL, adap
   a <- .analysis(object)
   .no_dots(...)
   recompute <- match.arg(recompute)
-  if (!is.null(formula.) || !is.null(autofit_control) || !is.null(slab) ||
-      isTRUE(parallel) || !isTRUE(evaluate)) .unsupported("Changing the fitted model in update()")
-  if (is.null(sample_extend)) .invalid("Specify sample_extend.")
-  next_fit <- bt_refit(a$fit, sample_extend, if (is.null(adapt)) 0L else adapt)
-  spec <- .spec(a)
+  if (!is.null(formula.) || !isTRUE(evaluate)) .unsupported("Changing the fitted model in update()")
+  spec <- a$spec
   if (!is.null(convergence_checks)) spec$checks <- convergence_checks
-  fresh <- .new_analysis(spec, next_fit)
+  if (!is.null(slab)) {
+    if (length(slab) != length(a$y)) .invalid("Supply one label per estimate.")
+    spec$slab <- slab
+  }
+  if (is.null(sample_extend) && is.null(autofit_control) && is.null(slab)) .invalid("Specify sample_extend.")
+  fit <- a$fit
+  if (!is.null(sample_extend)) {
+    workers <- if (isTRUE(parallel)) .cores(cores, length(fit$execution$chains)) else 1L
+    fit <- bt_refit(fit, sample_extend, if (is.null(adapt)) 0L else adapt, cores = workers)
+  }
+  fresh <- .new_analysis(spec, fit)
+  if (!is.null(autofit_control)) fresh <- .extend_until(fresh, autofit_control)
   .check_chains(.analysis(fresh), spec$checks)
   if (recompute == "all") {
-    if (!is.null(a$results[["logml"]])) fresh <- add_marglik(fresh)
-    if (!is.null(a$results[["loo"]])) fresh <- add_loo(fresh)
+    fresh <- .refresh_evidence(fresh, a$results)
+    if (inherits(object, "zplot_brma")) fresh <- .refresh_zplot(object, fresh)
   }
   fresh
 }
 
 plot_models <- function(x, ...) UseMethod("plot_models")
 plot_diagnostic <- function(x, ...) UseMethod("plot_diagnostic")
+print.RoBMA_data <- function(x, n = 6, ...) {
+  print.data.frame(utils::head(as.data.frame(x),n), ...)
+  invisible(x)
+}

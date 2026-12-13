@@ -10,7 +10,7 @@
 \alias{hypothesis.marginal_means.brma}
 \alias{update.brma}
 \title{Evaluate an analysis and construct marginal contrasts}
-\description{Prediction evaluates the fitted linear predictor. Marginal means use a common grid. Hypotheses compare one named coefficient or level against a number or another level. Explicitly select KDE for a fitted model. The default qCMDE target is unavailable in this build.}
+\description{Prediction evaluates the fitted linear predictor. Marginal means use a common grid. Hypotheses compare one named coefficient or level against a number or another level. Point-null tests on fitted models use qCMDE by default. Marginal means use the method selected when preparing them.}
 \usage{
 log_lik(object, ...)
 
@@ -59,16 +59,16 @@ hypothesis(object, ...)
 \item{parameter}{Term to evaluate.}
 \item{null_hypothesis}{Point-null value for marginal means.}
 \item{bf}{Include marginal Bayes factors.}
-\item{normal_approximation, levels}{Reserved for additional approximation and grid settings.}
-\item{density_method, density_control}{KDE uses Gaussian kernel ordinates. Other estimators and custom controls are unavailable.}
-\item{hypothesis}{A comparison such as g[a] = g[b].}
+\item{normal_approximation, levels}{Use a Normal approximation to a continuous marginal, or select a subset of named levels.}
+\item{density_method, density_control}{Select KDE, normal approximation, qCMDE or IWMDE. See \code{\link{density_diagnostics}} for supported controls and limitations.}
+\item{hypothesis}{One or more affine comparisons such as g[a] = g[b], mu = 0 or -0.1 <= mu <= 0.1.}
 \item{component}{Parameter component.}
 \item{standardized_coefficients}{Use fitted standardized coordinates.}
 \item{logBF}{Report logarithmic Bayes factors.}
 \item{BF01}{Reverse the Bayes factor.}
 \item{seed}{Reserved for stochastic methods.}
 \item{n_samples}{Reserved for simulation-based prior estimation.}
-\item{include_densities, include_probabilities, include_method, include_pairwise}{Optional detail fields are not yet available.}
+\item{include_densities, include_probabilities, include_method, include_pairwise}{Show the densities, region probabilities or selected method. Pairwise tables for multiway comparisons are unavailable.}
 \item{sample_extend}{Additional draws per chain.}
 \item{adapt}{Adaptation when rebuilding chains.}
 \item{recompute}{Recompute stored results or drop them.}

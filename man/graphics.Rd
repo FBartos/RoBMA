@@ -3,24 +3,31 @@
 \alias{draw_plot}
 \alias{plot.brma}
 \alias{plot.marginal_means.brma}
+\alias{lines.brma}
+\alias{lines.marginal_means.brma}
 \alias{plot_models}
 \alias{plot_models.brma}
+\alias{plot_models.RoBMA}
+\alias{plot_models.default}
 \alias{plot_diagnostic}
 \alias{plot_diagnostic.brma}
+\alias{plot_diagnostic_trace}
+\alias{plot_diagnostic_trace.brma}
+\alias{plot_diagnostic_density}
+\alias{plot_diagnostic_density.brma}
+\alias{plot_diagnostic_autocorrelation}
+\alias{plot_diagnostic_autocorrelation.brma}
 \alias{plot_weightfunction}
 \alias{plot_weightfunction.brma}
-\alias{plot_pet_peese.brma}
 \alias{plot_pet_peese}
-\title{Prepare and display posterior plots}
-\description{
-Compute the coordinates of a model matrix, density plot, bias curve or chain trace.
-A saved plot record can be drawn in another R session without the original fit.
-}
+\alias{plot_pet_peese.brma}
+\title{Prepare, save and redraw posterior displays}
+\description{Resolve a display against a fitted model once, then render the resulting tables without the analysis in memory.}
 \usage{
 prepare_plot(object, kind, parameter = NULL, ...)
 
-draw_plot(data, plot_type = "base", ..., main = NULL, xlab = NULL, ylab = NULL, col = NULL,
-    legend = NULL, xlim = NULL, ylim = NULL)
+draw_plot(data, plot_type = "base", ..., main = NULL, xlab = NULL, ylab = NULL,
+    col = NULL, legend = NULL, xlim = NULL, ylim = NULL)
 
 \method{plot}{brma}(x, parameter, parameter_mods, parameter_scale, prior = FALSE, standardized_coefficients = FALSE,
     conditional = FALSE, output_measure = NULL, transform = NULL, plot_type = "base",
@@ -31,16 +38,47 @@ draw_plot(data, plot_type = "base", ..., main = NULL, xlab = NULL, ylab = NULL, 
     output_measure = NULL, transform = NULL, density_method = NULL, density_control = NULL,
     add = FALSE, ...)
 
+\method{lines}{brma}(x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
+    prior = FALSE, standardized_coefficients = FALSE, conditional = FALSE, output_measure = NULL,
+    transform = NULL, plot_type = "base", dots_prior = NULL, density_method = c("KDE",
+        "qCMDE", "IWMDE"), density_control = NULL, component = "auto", ..., level = NULL)
+
+\method{lines}{marginal_means.brma}(x, parameter, prior = FALSE, ...)
+
 plot_models(x, ...)
 
 \method{plot_models}{brma}(x, parameter = NULL, ..., predictor_view = "levels", decreasing = TRUE,
     plot_type = "base")
 
+\method{plot_models}{RoBMA}(x, parameter = NULL, component = "auto", predictor_view = "levels",
+    component_view = "inclusion", group_labels = FALSE, labels = NULL, decreasing = TRUE,
+    separator_probability, model_ticks = TRUE, col = NULL, col_bias = NULL, legend = FALSE,
+    legend_position = "bottom", plot_type = "base", ...)
+
+\method{plot_models}{default}(x, ...)
+
 plot_diagnostic(x, ...)
 
-\method{plot_diagnostic}{brma}(x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL, type,
-    plot_type = "base", lags = 30, component = "auto", ..., statistic = "value",
+\method{plot_diagnostic}{brma}(x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
+    type, plot_type = "base", lags = 30, component = "auto", ..., statistic = "value",
     batch_size = NULL)
+
+plot_diagnostic_trace(x, ...)
+
+\method{plot_diagnostic_trace}{brma}(x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
+    type = "trace", plot_type = "base", lags = 30, component = "auto", ..., statistic = "value",
+    batch_size = NULL)
+
+plot_diagnostic_density(x, ...)
+
+\method{plot_diagnostic_density}{brma}(x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
+    type = "density", plot_type = "base", lags = 30, component = "auto", ...)
+
+plot_diagnostic_autocorrelation(x, ...)
+
+\method{plot_diagnostic_autocorrelation}{brma}(x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
+    type = "autocorrelation", plot_type = "base", lags = 30, component = "auto",
+    ...)
 
 plot_weightfunction(x, ...)
 
@@ -53,74 +91,28 @@ plot_pet_peese(x, ...)
     ...)
 }
 \arguments{
-\item{parameter_mods}{A moderator name in place of parameter.}
-\item{parameter_scale, component, level, individual, standardized_coefficients}{The current density display supports model-scale estimates of whole terms on the original predictor basis.}
-\item{transform, output_measure, density_control, dots_prior, dots_data, add, lags}{Reserved for additional plot modes. Currently unavailable.}
-\item{object, x}{A fitted model or, for marginal means, a result of
-\code{marginal_means()}.}
-\item{kind}{One of \code{"models"}, \code{"posterior"}, \code{"diagnostic"}
-\code{"marginal_means"}, \code{"weightfunction"} or \code{"pet_peese"}.}
-\item{parameter}{The effect \code{"mu"}, heterogeneity \code{"tau"} or a
-moderator name. For marginal means use a term in the result. For model plots
-select one or more fitted terms. The default shows all inclusion indicators
-for models and uses \code{"mu"} for densities and traces. Omit this argument for bias plots.}
-\item{...}{Named statistical options of the corresponding method when
-preparing data. Named drawing options of \code{draw_plot()} when using a
-plot method. The generics pass their arguments on to the methods.}
-\item{data}{The result of \code{prepare_plot()}, optionally saved and
-reloaded using \code{saveRDS()} and \code{readRDS()}.}
-\item{plot_type}{Use \code{"base"} or \code{"ggplot"}.}
-\item{main, xlab, ylab}{Optional title and axis labels.}
-\item{col}{One colour or a colour per series. Model colours are named by
-state using \code{positive}, \code{negative}, \code{included} and \code{excluded}.}
-\item{legend}{Show a legend. The default shows one for multiple series
-and hides it in the model matrix.}
-\item{xlim, ylim}{Display limits for density plots and traces. Model plots
-use fixed limits.}
-\item{conditional}{Condition a posterior density on inclusion.}
-\item{rescale_p_values}{Give the intervals of the weight function equal display widths.}
-\item{show_data}{Include observed p-values or effect sizes.}
-\item{prior}{Only \code{FALSE} is supported.}
-\item{density_method}{Only kernel density estimation (\code{"KDE"}) is supported.}
-\item{type}{For marginal means choose \code{"averaged"} (the default) or
-\code{"conditional"}. For diagnostics only \code{"trace"} is supported.}
-\item{predictor_view}{Display factor \code{"levels"} separately or show
-\code{"terms"} with one inclusion row per predictor.}
+\item{object, x}{A fitted model or marginal result. The prior route also accepts a prior law.}
+\item{kind}{One of models, prior, posterior, marginal_means, diagnostic, weightfunction, pet_peese, qqnorm, radial, funnel, bfunnel, regplot, forest, zplot, zplot_hist or zplot_lines.}
+\item{parameter}{The requested parameter. Model panels can select several terms. Omit for bias curves and study-level plots.}
+\item{parameter_mods}{An alternative moderator selector.}
+\item{parameter_scale, component, level, individual, standardized_coefficients}{Use parameter_scale to select a scale slope. Alternatively use the prefix scale: or log_tau_. The location prefix is mu_. Parameter names present in both designs require a selector. A density can display fitted standardized coordinates or the original predictor basis.}
+\item{transform, output_measure, dots_prior, dots_data, add}{Reserved for additional layer and display settings.}
+\item{prior}{Show a prior overlay where the prior for this target is available. For lines, draw the prior alone.}
+\item{density_method, density_control}{Kernel density estimation (KDE) or a supported qCMDE or IWMDE estimator and its controls.}
+\item{data}{A versioned display returned by \code{prepare_plot()}.}
+\item{main, xlab, ylab, xlim, ylim}{Optional title, labels and display limits.}
+\item{col, legend}{Series colours and legend visibility.}
+\item{plot_type}{Either base or ggplot. Forest plots use metafor on a base device.}
+\item{type}{For diagnostics choose trace, density or autocorrelation. For marginal results use averaged or conditional.}
+\item{statistic}{Value or batch inclusion proportion on a trace.}
+\item{batch_size}{Positive number of rows per batch within each chain.}
+\item{lags}{Maximum autocorrelation lag.}
+\item{conditional}{Retain the inclusion event defined by the reported target.}
+\item{predictor_view}{Show separate factor levels or a single row per term.}
 \item{decreasing}{Order occupied models by decreasing probability.}
-\item{statistic}{Show parameter \code{"value"} draws or batch
-\code{"inclusion"} probabilities.}
-\item{batch_size}{A positive integer giving the number of retained draws
-per batch of an inclusion trace. The default uses approximately the square
-root of the shortest chain length. Batches do not cross chains.}
+\item{component_view, group_labels, labels, separator_probability, model_ticks, col_bias, legend_position}{Use component_view = 'individual' for one row per bias branch, 'type' for mechanism categories or 'inclusion' for the declared hypothesis. Other layout settings use defaults.}
+\item{show_data, rescale_p_values}{Add observations, or give each weight interval equal horizontal width.}
+\item{...}{Named options of the corresponding statistical method during preparation or graphical overrides during drawing.}
 }
-\details{
-Model plots require a model-averaged analysis. Each column spans the
-posterior probability of an occupied joint model. Selecting rows keeps
-the full model probabilities. Directional colours show the signs of
-within-model coefficient medians. Factor levels share a term indicator.
-
-Densities show declared point masses separately. The continuous curve
-is weighted by its posterior mass. A continuous component needs at least
-two distinct draws. The heterogeneity density reflects at zero.
-
-Weight plots show bin means and type 7 central 95 percent intervals across
-posterior draws. A single two-sided selection model uses its own two-sided
-p-values. Ensembles use the common one-sided grid.
-The PET-PEESE plot requires a fit without moderators. It shows pointwise
-Harrell-Davis medians and central 95 percent intervals for the effect
-at each standard error on the requested \code{xlim} grid. All branches
-contribute to both displays.
-}
-\value{
-\code{prepare_plot()} returns a versioned \code{RoBMA_plot_data} list
-with the fitted source ID, plot kind, parameter selection and numeric
-display data. Plot methods and \code{draw_plot()} return invisible
-\code{NULL} for base graphics and a ggplot object otherwise. The ggplot
-model matrix includes an integer \code{n_rows} attribute.
-}
-\examples{
-\dontrun{
-panel <- prepare_plot(fit, "models", parameter = "g1")
-draw_plot(panel, plot_type = "ggplot")
-}
-}
+\value{A plain RoBMA_plot_data record for preparation. The renderer returns a ggplot object or an invisible base result. The model chart retains the number of rows in its n_rows attribute.}
+\details{Posterior masses remain separate from continuous density. The model panel indexes all sampled indicators before restricting the displayed terms. Inclusion batches never cross chains. PET and PEESE lines retain pointwise Harrell-Davis bands, and weight steps retain empirical intervals. The PET-PEESE display accepts transformation = 'exp' for both effects and the observed points. Use saveRDS and readRDS to transfer a prepared plot.}

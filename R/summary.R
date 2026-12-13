@@ -58,7 +58,12 @@
       if (b$kind != "selection") return(1)
       k <- a$bias$map[[i]][bin]
       if (k == 1L) return(1)
-      if (b$weights$type == "fixed") b$weights$omega[k] else NA_real_
+      if (b$weights$type == "fixed") return(b$weights$omega[k])
+      if (b$weights$type == "independent") {
+        x <- fixed(b$weights$prior)
+        return(if (b$weights$scale == "log_omega") exp(x) else x)
+      }
+      NA_real_
     }, numeric(1))
   }
   !anyNA(values) && length(unique(values)) == 1L
@@ -71,7 +76,7 @@
     .invalid("Supply convergence checks from set_convergence_checks().")
   }
   checks <- do.call(set_convergence_checks, checks)
-  ids <- setdiff(colnames(record$draws), "bias_indicator")
+  ids <- setdiff(colnames(record$draws), c("bias_indicator", names(record$latent$laws)))
   requested <- checks$monitor
   if (!is.null(requested)) {
     if (!is.character(requested) || !length(requested) || anyNA(requested) || any(!nzchar(requested))) {
@@ -132,11 +137,27 @@
 # slopes and weights use their own branch-specific conditioning events.
 .summary_blocks <- function(object, a, standardized) {
   blocks <- list()
-  for (term in c(unique(a$design$terms), "tau")) {
+  for (term in c(unique(a$design$terms), if (is.null(a$scale)) "tau")) {
     display <- .display(object, term, standardized = standardized)
     section <- if (a$has_mods && term != "tau") "location" else "common"
     blocks[[term]] <- list(values = display$values, labels = display$labels,
                            event = a$events[, term], section = section)
+  }
+  if ("rho" %in% names(a$priors)) {
+    blocks$rho <- list(values = a$draws[,"rho",drop=FALSE], labels = "rho",
+                       event = a$events[,"rho"], section = "common")
+  }
+  if (!is.null(a$scale)) blocks <- c(blocks, .scale_display(a, standardized))
+  if (!is.null(a$mv$structure)) {
+    structure <- a$mv$structure
+    components <- BayesTools::bt_covariance_at(structure, a$draws)
+    values <- components$sd * a$draws[, "tau"]
+    labels <- paste0("tau(", structure$labels, ")")
+    if (!is.null(structure$cor_id)) {
+      values <- cbind(values, a$draws[, structure$cor_id])
+      labels <- c(labels,structure$cor_label)
+    }
+    blocks$random <- list(values=values, labels=labels, event=a$events[,"tau"], section="random")
   }
   if (!is.null(a$bias)) {
     branch <- a$bias$kind[a$draws[, "bias_indicator"]]
@@ -167,9 +188,10 @@ coef.brma <- function(object, ...) {
   bias_added <- FALSE
   for (term in names(blocks)) {
     block <- blocks[[term]]
-    prefix <- if (block$section == "location") "(mu) " else ""
+    prefix <- switch(block$section, location = "(mu) ", scale = "(log_tau) ", "")
     if (term %in% names(a$fit$model$gates)) {
-      name <- if (!a$has_mods && term == "intercept") "mu" else term
+      name <- if (block$section == "scale") sub("^scale:", "", term) else
+        if (!a$has_mods && term == "intercept") "mu" else term
       result[paste0(prefix, name, " (inclusion)")] <- mean(block$event)
     }
     if (block$section == "bias" && a$averaged && !bias_added &&
@@ -278,7 +300,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
     .invalid("Supply distinct, finite interval probabilities between zero and one.")
   }
 
-  component <- moderator <- list()
+  component <- moderator <- scale_terms <- list()
   if (a$averaged) {
     mass <- a$fit$model$inclusion
     if (!is.null(a$bias)) mass["bias"] <- sum(a$bias$prior[a$bias$alternative])
@@ -287,7 +309,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
       row <- .inclusion_row(a$events[, key], mass[[key]], a$chain, diagnostics, bounded = TRUE)
       if (key %in% c("intercept", "tau", "bias")) {
         component[[.component_name(key)]] <- row
-      } else moderator[[key]] <- row
+      } else if (startsWith(key, "scale:")) scale_terms[[substring(key,7L)]] <- row else moderator[[key]] <- row
     }
   }
   blocks <- .summary_blocks(object, a, standardized_coefficients)
@@ -299,17 +321,17 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
   common <- if (a$has_mods) "Common Estimates" else "Estimates"
   structure(list(
     name = .analysis_title(a),
-    known_v_backend = list(known_v = FALSE, known_v_parameterization = NULL,
-                           known_v_effective_backend = NULL, known_v_parameterization_requested = NULL),
+    known_v_backend = list(known_v = !is.null(a$V), known_v_parameterization = a$mv$mode,
+                           known_v_effective_backend = if (!is.null(a$V)) "marginal", known_v_parameterization_requested = a$mv$mode),
     inclusion_components = .inclusion_table(component, "Component Inclusion", diagnostics, logBF, BF01),
     inclusion_mods = .inclusion_table(moderator, "Meta-Regression Inclusion", diagnostics, logBF, BF01),
-    inclusion_scale = list(), inclusion_random = list(),
+    inclusion_scale = .inclusion_table(scale_terms, "Scale Inclusion", diagnostics, logBF, BF01), inclusion_random = list(),
     estimates = estimates("common", common),
     estimates_conditional = estimates("common", common, TRUE),
     estimates_mods = estimates("location", "Meta-Regression"),
     estimates_mods_conditional = estimates("location", "Meta-Regression", TRUE),
-    estimates_scale = list(), estimates_scale_conditional = list(),
-    estimates_random = list(), estimates_random_conditional = list(),
+    estimates_scale = estimates("scale", "Scale Regression"), estimates_scale_conditional = estimates("scale", "Scale Regression", TRUE),
+    estimates_random = estimates("random", "Random Effects"), estimates_random_conditional = estimates("random", "Random Effects", TRUE),
     estimates_bias = estimates("bias", "Publication Bias"),
     estimates_bias_conditional = estimates("bias", "Publication Bias", TRUE)
   ), class = "summary.brma")
@@ -318,6 +340,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
 # Model summaries are over the declared model space. In particular a
 # component has a probability even if the sampler never visited it.
 .law_label <- function(law, contrast = NULL) {
+  if (inherits(law,"structured_law")) return(if (law$distribution=="ordered") "Ordered" else law$family)
   number <- function(x) format(signif(x, 2), trim = TRUE)
   family <- switch(law$distribution, point = "Spike", normal = "Normal", t = "t",
                    cauchy = "Cauchy", gamma = "Gamma", invgamma = "Inverse-gamma",
@@ -455,7 +478,10 @@ as.data.frame.summary.brma <- function(x, row.names = NULL, optional = FALSE,
   .no_dots(...)
   .flag(optional, "optional")
   tables <- list(inclusion = x$inclusion_components, "inclusion location" = x$inclusion_mods,
+                 "inclusion scale" = x$inclusion_scale, "inclusion random" = x$inclusion_random,
                  common = x$estimates, "conditional common" = x$estimates_conditional,
+                 scale = x$estimates_scale, "conditional scale" = x$estimates_scale_conditional,
+                 random = x$estimates_random, "conditional random" = x$estimates_random_conditional,
                  location = x$estimates_mods, "conditional location" = x$estimates_mods_conditional,
                  bias = x$estimates_bias, "conditional bias" = x$estimates_bias_conditional)
   .summary_frame(tables, row.names, stringsAsFactors)
@@ -507,4 +533,29 @@ print.brma <- function(x, ...) {
   .no_dots(...)
   print(summary(x))
   invisible(x)
+}
+
+
+.scale_display <- function(a, standardized) {
+  design <- a$scale
+  ids <- design$ids
+  Z <- a$draws[, c("tau", ids[-1L]), drop = FALSE]
+  Z[,1L] <- log(Z[,1L])
+  if (!standardized) Z <- Z %*% t(bt_basis(design))
+  Z[,1L] <- exp(Z[,1L])
+  blocks <- list()
+  for (term in unique(design$terms)) {
+    idx <- which(design$terms == term)
+    key <- if (term == "intercept") "tau" else paste0("scale:",term)
+    vals <- Z[,idx,drop=FALSE]
+    labels <- if (term == "intercept") "exp(intercept)" else rep(term,length(idx))
+    if (term %in% names(design$levels)) {
+      C <- design$contrasts[[term]]
+      keep <- rowSums(abs(C)) != 0
+      vals <- vals %*% t(C[keep,,drop=FALSE])
+      labels <- paste0(term,"[",design$levels[[term]][keep],"]")
+    } else if (length(idx) > 1L) labels <- ids[idx]
+    blocks[[key]] <- list(values=vals, labels=labels, event=a$events[,key], section="scale")
+  }
+  blocks
 }

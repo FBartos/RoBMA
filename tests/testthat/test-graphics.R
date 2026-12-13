@@ -43,8 +43,13 @@ test_that("model widths and trace batches use the full joint event record", {
   expect_equal(panels[[4L]]$payload$spikes$mass, rep(mean(both_off), 2L))
 
   expect_error(prepare_plot(fit, "models", unknown = TRUE), class = "RoBMA_unsupported_plot")
-  expect_error(prepare_plot(fit, "posterior", "g1", prior = TRUE), class = "RoBMA_unsupported_plot")
-  expect_error(prepare_plot(fit, "diagnostic", "g1", type = "density"), class = "RoBMA_unsupported_plot")
+  overlay <- prepare_plot(fit, "posterior", "g1", prior = TRUE)
+  expect_true(nrow(overlay$payload$prior$curves) > 0L)
+  expect_identical(overlay$payload$ratio, overlay$payload$prior$ratio)
+  density <- prepare_plot(fit, "diagnostic", "g1", type = "density")
+  expect_equal(length(unique(density$payload$values$group)), 4L)
+  expect_true(all(density$payload$values$y >= 0))
+  expect_error(prepare_plot(fit, "diagnostic", "g1", type = "unknown"), class = "RoBMA_unsupported_plot")
   expect_error(draw_plot(panels[[1L]], parameter = "tau"), class = "RoBMA_unsupported_plot")
   bad <- panels[[1L]]
   bad$version <- 0L
@@ -101,4 +106,27 @@ test_that("bias bands use the complete posterior on the declared side", {
   two <- .bias_panel(fit, TRUE, options)
   expect_equal(two$studies$p, 2 * stats::pnorm(-abs(fit$y / fit$se)))
   expect_equal(two$cuts, c(0, .1, 1))
+})
+
+test_that("similarly named location and scale terms retain separate populations", {
+  d <- data.frame(yi = c(.21,-.19,.25,.49,-.13,.14,.42,-.01,.26,.4,-.14,.02),
+                  sei = rep(c(.15,.21,.24), 4), g = factor(rep(c("a","b"), 6)), x = 1:12)
+  fit <- BMA(yi = yi, sei = sei, data = d, mods = ~ x * g, scale = ~ x + g,
+             measure = "GEN", prior_unit_information_sd = 1, prior_heterogeneity_null = NULL,
+             chains = 2L, sample = 300L, seed = 35L, burnin = 250L, adapt = 1000L,
+             silent = TRUE, convergence_checks = NULL)
+  a <- .analysis(fit)
+  expect_error(prepare_plot(fit, "posterior", "x"), class = "RoBMA_plot_data_error")
+  loc <- prepare_plot(fit, "posterior", parameter_mods = "x", conditional = TRUE)
+  scale <- prepare_plot(fit, "posterior", parameter_scale = "x", conditional = TRUE)
+  expect_equal(loc$payload$retained, sum(a$events[, "x"]))
+  expect_equal(scale$payload$retained, sum(a$events[, "scale:x"]))
+  expect_equal(scale, prepare_plot(fit, "posterior", "log_tau_x", conditional = TRUE))
+  trace <- prepare_plot(fit, "diagnostic", parameter_scale = "x", statistic = "inclusion", batch_size = 100L)
+  expect_equal(trace$payload$values$y, colMeans(matrix(a$events[, "scale:x"], nrow = 100L)))
+  expect_s3_class(plot_diagnostic_trace(fit, parameter_scale = "g", plot_type = "ggplot"), "ggplot")
+  expect_s3_class(plot(fit, parameter_scale = "g", prior = TRUE, plot_type = "ggplot"), "ggplot")
+  expect_s3_class(plot_models(fit, "scale:g", plot_type = "ggplot"), "ggplot")
+  expect_equal(prepare_plot(fit, "models")$payload$models,
+               prepare_plot(fit, "models", parameter = "scale:g")$payload$models)
 })

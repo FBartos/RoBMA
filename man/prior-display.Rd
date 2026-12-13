@@ -1,0 +1,79 @@
+\name{plot_prior}
+\alias{plot_prior}
+\alias{plot_prior.brma}
+\alias{plot_prior.bt_law}
+\alias{plot_prior.bias_mechanism}
+\alias{print_prior}
+\alias{print_prior.brma}
+\alias{print_prior.bt_law}
+\alias{print_prior.bias_mechanism}
+\alias{plot.only_priors.brma}
+\alias{print.only_priors.brma}
+\alias{plot.bt_law}
+\alias{plot.bias_mechanism}
+\alias{print.bt_law}
+\alias{print.bias_mechanism}
+\title{Inspect declared and projected prior laws}
+\description{
+Plot a standalone law or a model term. An analysis created with
+\code{only_priors = TRUE} supports the same prior queries without any
+posterior draws.
+}
+\usage{
+plot_prior(x, ...)
+\method{plot_prior}{brma}(x, parameter = "mu", parameter_mods, parameter_scale,
+  standardized_coefficients = TRUE, output_measure = NULL, transform = NULL,
+  plot_type = "base", component = "auto", ...)
+\method{plot_prior}{bt_law}(x, plot_type = "base", ...)
+\method{plot_prior}{bias_mechanism}(x, plot_type = "base", ...)
+print_prior(x, ...)
+\method{print_prior}{brma}(x, parameter, parameter_mods, parameter_scale,
+  component = "auto", ..., standardized_coefficients = TRUE)
+\method{print_prior}{bt_law}(x, ...)
+\method{print_prior}{bias_mechanism}(x, ...)
+\method{plot}{bt_law}(x, ...)
+\method{plot}{bias_mechanism}(x, ...)
+\method{print}{bt_law}(x, ...)
+\method{print}{bias_mechanism}(x, ...)
+\method{plot}{only_priors.brma}(x, ...)
+\method{print}{only_priors.brma}(x, ...)
+}
+\arguments{
+\item{x}{Fitted analysis, prior-only analysis or declared prior.}
+\item{parameter}{One or more terms. Printing with no selection shows
+the available priors.}
+\item{parameter_mods, parameter_scale}{A term in the location or scale
+predictor, respectively.}
+\item{component}{Choose \code{"auto"}, \code{"mods"}, \code{"location"},
+\code{"scale"}, \code{"bias"} or \code{"random"} to resolve names.}
+\item{standardized_coefficients}{Use the fitted design coordinates. False
+projects supported terms to the original predictor basis.}
+\item{output_measure}{Reserved for future changes of effect measure.}
+\item{transform}{Use \code{"exp"} or \code{"tanh"} to change the display
+scale. The density includes the change of variables.}
+\item{plot_type}{Either \code{"base"} or \code{"ggplot"}.}
+\item{...}{For printing, \code{silent = TRUE} retrieves the selected law
+without writing to the console. For plotting, supply \code{n_points},
+\code{prior_range} in source units, or display arguments to
+\code{\link{draw_plot}}.}
+}
+\details{
+Prepare an independent plot record with
+\code{prepare_plot(x, "prior", parameter)}. The continuous curve includes its
+probability weight, while point masses appear separately. The location prior
+of a factor uses its fitted contrasts. Linear combinations of untruncated
+Normal and point laws use their exact mixture distribution. A cumulative
+weight prior uses the marginal beta law of a Dirichlet tail sum.
+}
+\value{
+Printing returns the selected law or projected components invisibly. A
+weightfunction projection gives the cuts and marginal summaries. Plotting
+returns an invisible base result or a ggplot object. A multiple-term request
+returns a named list.
+}
+\examples{
+law <- prior("normal", list(0, 1))
+print_prior(law)
+panel <- prepare_plot(law, "prior")
+draw_plot(panel)
+}

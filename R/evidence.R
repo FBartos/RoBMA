@@ -1,4 +1,3 @@
-logml <- function(x, ...) UseMethod("logml")
 add_marglik <- function(object, ...) UseMethod("add_marglik")
 add_loo <- function(object, ...) UseMethod("add_loo")
 
@@ -89,7 +88,11 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 }
 
 .log_evidence <- function(analysis) {
-  if (!is.null(analysis$bias)) .unsupported("Marginal likelihood for publication-bias models")
+  if ((!is.null(analysis$family) && analysis$family != "normal") || !is.null(analysis$bias) ||
+      !is.null(analysis$scale) || !is.null(analysis$V) || !is.null(analysis$weights) ||
+      isTRUE(analysis$multilevel) || !is.null(analysis$cluster)) {
+    .unsupported("Gaussian quadrature for this model. Use add_marglik() where a joint bridge is available")
+  }
   model <- analysis$fit$model
   ids <- analysis$design$ids
   if (!identical(names(model$priors), c(ids, "tau"))) {
@@ -114,6 +117,118 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   peak + log(sum(exp(terms - peak)))
 }
 
+# BayesTools binds the model and auxiliary priors. Publication models add
+# coordinates on the original prior scale. By Dirichlet neutrality the
+# successive ratios of tail masses are independent Betas, even when two
+# observed intervals share the same local publication weight.
+.bias_bridge_spec <- function(a) {
+  if (a$averaged || length(a$fit$model$gates)) {
+    .unsupported("Bridge sampling for a product-space ensemble")
+  }
+  b <- a$bias
+  if (is.null(b)) return(NULL)
+  if (length(b$branches) != 1L) .unsupported("A joint bridge over multiple bias mechanisms")
+  mechanism <- b$branches[[1L]]
+  if (mechanism$kind %in% c("PET", "PEESE")) {
+    return(list(type = "coefficient", laws = stats::setNames(list(mechanism$law), mechanism$kind)))
+  }
+  if (mechanism$kind == "none") return(NULL)
+  if (mechanism$kind != "selection") .unsupported("This publication mechanism in a joint bridge")
+  bins <- b$map[[1L]]
+  local <- seq_len(length(mechanism$steps) + 1L)
+  omega <- sprintf("omega[%d]", seq_along(bins))
+  if (anyNA(match(local, bins)) || !all(omega %in% colnames(a$draws))) {
+    .evidence_error("Selection coordinates do not cover the declared weight intervals.")
+  }
+  weights <- mechanism$weights
+  plan <- list(type = weights$type, map = bins, omega = omega, local = omega[match(local, bins)])
+  if (weights$type == "fixed") {
+    plan$fixed <- weights$omega
+  } else if (weights$type == "cumulative") {
+    alpha <- weights$alpha
+    plan$laws <- lapply(local[-length(local)], function(j) {
+      BayesTools::prior("beta", list(sum(alpha[-seq_len(j)]), alpha[j]))
+    })
+    names(plan$laws) <- paste0("weight_ratio", local[-1L])
+  } else if (weights$type == "independent") {
+    law <- weights$prior
+    plan$log_scale <- identical(weights$scale, "log_omega")
+    if (!plan$log_scale && law$lower < 0) .evidence_error("A weight prior requires nonnegative support.")
+    if (law$distribution == "point") {
+      value <- if (plan$log_scale) exp(law$parameters$location) else law$parameters$location
+      if (!is.finite(value) || (plan$log_scale && value == 0)) .evidence_error("Invalid fixed selection weight.")
+      plan$fixed <- c(1, rep(value, length(local) - 1L))
+    } else {
+      plan$laws <- stats::setNames(rep(list(law), length(local) - 1L), paste0("weight_coordinate", local[-1L]))
+    }
+  } else .unsupported("This selection prior in a joint bridge")
+  plan
+}
+
+.bias_bridge_coordinates <- function(draws, plan) {
+  if (plan$type == "coefficient") {
+    block <- draws[, names(plan$laws), drop = FALSE]
+  } else if (plan$type == "cumulative") {
+    active <- draws[, plan$local, drop = FALSE]
+    if (any(!is.finite(active) | active <= 0)) {
+      .evidence_error("Cumulative weights must be positive to identify the bridge ratios.")
+    }
+    block <- active[, -1L, drop = FALSE] / active[, -ncol(active), drop = FALSE]
+  } else {
+    block <- draws[, plan$local[-1L], drop = FALSE]
+    if (plan$log_scale) {
+      if (any(block <= 0)) .evidence_error("A log weight cannot be recovered from zero.")
+      block <- log(block)
+    }
+  }
+  colnames(block) <- names(plan$laws)
+  list(values = block, laws = plan$laws)
+}
+
+.bridge_likelihood <- function(a, plan) {
+  force(a)
+  force(plan)
+  function(theta) {
+    if (length(plan$omega)) {
+      weights <- plan$fixed
+      if (is.null(weights)) {
+        free <- theta[names(plan$laws)]
+        if (isTRUE(plan$log_scale)) {
+          free <- exp(free)
+          if (any(!is.finite(free) | free == 0)) .evidence_error("A proposed log weight cannot be represented.")
+        }
+        weights <- c(1, free)
+        if (plan$type == "cumulative") weights <- cumprod(weights)
+      }
+      theta[plan$omega] <- weights[plan$map]
+    }
+    .joint_log_lik(a, matrix(theta, nrow = 1L, dimnames = list(NULL, names(theta))))
+  }
+}
+
+.bridge_count <- function(x, name) {
+  if (!.positive(x) || !is.null(dim(x)) || x != floor(x) || x > .Machine$integer.max) {
+    .invalid(paste("Supply a positive integer for", name))
+  }
+  as.integer(x)
+}
+
+.bridge_estimate <- function(a, parallel, cores, repetitions, method, maxiter, silent) {
+  plan <- .bias_bridge_spec(a)
+  extra <- if (length(plan$laws)) function(draws) .bias_bridge_coordinates(draws, plan)
+  result <- tryCatch(
+    BayesTools::bt_bridge(a$fit, .bridge_likelihood(a, plan), extra = extra,
+      method = method, repetitions = repetitions, maxiter = maxiter,
+      cores = if (parallel) cores else 1L, silent = silent),
+    bt_bridge_repetition_failure = function(e) {
+      stop(errorCondition(conditionMessage(e),
+        class = c("RoBMA_marglik_repetition_failure", "RoBMA_marglik_error"), call = NULL))
+    },
+    bt_bridge_error = function(e) .evidence_error(conditionMessage(e))
+  )
+  list(value = result$logml, bridge = result$bridge)
+}
+
 logml.brma <- function(x, ...) {
   analysis <- .analysis(x)
   .no_dots(...)
@@ -123,65 +238,51 @@ logml.brma <- function(x, ...) {
 }
 
 add_marglik.brma <- function(object, parallel = NULL, cores = NULL, repetitions = 1L,
-                             method = "quadrature", maxiter = NULL, silent = TRUE, ...) {
-  analysis <- .analysis(object)
+                             method = c("normal", "warp3"), maxiter = 10000L,
+                             silent = TRUE, ...) {
+  a <- .analysis(object)
   .no_dots(...)
+  method <- if (missing(method)) "normal" else match.arg(method, c("normal", "warp3", "quadrature"))
+  if (is.null(parallel)) parallel <- isTRUE(a$parallel)
+  if (is.null(cores)) cores <- a$cores
+  .flag(parallel, "parallel")
   .flag(silent, "silent")
-  if ((!is.null(parallel) && .flag(parallel, "parallel")) || !is.null(cores) ||
-      !identical(method, "quadrature") || !.positive(repetitions) || repetitions != 1L ||
-      !is.null(maxiter)) .unsupported("Parallel or bridge-sampling controls")
-  .with_result(object, "logml", .log_evidence(analysis))
+  cores <- .cores(cores, RoBMA.get_option("max_cores"))
+  repetitions <- .bridge_count(repetitions, "repetitions")
+  maxiter <- .bridge_count(maxiter, "maxiter")
+  settings <- list(parallel = parallel, cores = cores, repetitions = repetitions,
+                   method = method, maxiter = maxiter, silent = silent)
+  result <- if (method == "quadrature") {
+    if (parallel || repetitions != 1L) .unsupported("Parallel or repeated deterministic quadrature")
+    list(value = .log_evidence(a), bridge = NULL)
+  } else do.call(.bridge_estimate, c(list(a = a), settings))
+  updated <- .with_result(object, "logml", result$value)
+  updated <- .with_result(updated, "bridge", result$bridge)
+  .with_result(updated, "evidence_control", settings)
 }
 
-.evidence_likelihood <- function(object, unit) {
-  if (!identical(unit, "estimate")) .unsupported("A predictive comparison unit other than 'estimate'")
-  values <- log_lik(object)
-  if (!is.matrix(values) || !is.numeric(values) || any(!is.finite(values)) ||
-      ncol(values) != length(.analysis(object)$y)) {
-    .evidence_error("Predictive comparison requires a finite log likelihood per draw and estimate.")
-  }
-  values
-}
-
-.compute_loo <- function(object, unit, r_eff = NULL, parallel = FALSE, ...) {
+bridge_sampler.brma <- function(samples, ...) {
+  a <- .analysis(samples)
   .no_dots(...)
-  if (.flag(parallel, "parallel")) .unsupported("Parallel leave-one-out evaluation")
-  values <- .evidence_likelihood(object, unit)
-  if (is.null(r_eff)) {
-    chain <- .analysis(object)$chain
-    if (length(chain) != nrow(values)) .evidence_error("Chain labels and likelihood draws do not align.")
-    # Relative efficiency is invariant to a per-study scale factor. An
-    # exactly constant likelihood has no Monte Carlo variation.
-    variable <- apply(values, 2L, function(x) any(x != x[1L]))
-    r_eff <- rep(1, ncol(values))
-    if (any(variable)) {
-      block <- values[, variable, drop = FALSE]
-      centered <- sweep(block, 2L, apply(block, 2L, max), "-")
-      r_eff[variable] <- loo::relative_eff(exp(centered), chain_id = chain, cores = 1L)
-    }
+  result <- a$results[["bridge"]]
+  if (is.null(result)) {
+    if (is.null(a$results[["logml"]])) .evidence_error("Call add_marglik() to compute a bridge first.")
+    .evidence_error("No bridge object exists for deterministic integration or a fully fixed model.")
   }
-  if (!is.numeric(r_eff) || !is.null(dim(r_eff)) || !length(r_eff) %in% c(1L, ncol(values)) ||
-      any(!is.finite(r_eff) | r_eff <= 0)) {
-    .invalid("Use one positive finite relative efficiency or one per estimate.")
+  result
+}
+
+.refresh_evidence <- function(fresh, results) {
+  for (key in intersect(c("loo", "waic", "loo_cluster", "waic_cluster"), names(results))) {
+    method <- if (startsWith(key, "loo")) add_loo else add_waic
+    unit <- if (endsWith(key, "_cluster")) "cluster" else "estimate"
+    controls <- attr(results[[key]], "RoBMA_controls", exact = TRUE)
+    fresh <- do.call(method, c(list(object = fresh, unit = unit), controls))
   }
-  loo::loo(values, r_eff = r_eff, save_psis = TRUE, cores = 1L)
-}
-
-add_loo.brma <- function(object, unit = "estimate", r_eff = NULL, parallel = FALSE, ...) {
-  .analysis(object)
-  .with_result(object, "loo", .compute_loo(object, unit, r_eff, parallel, ...))
-}
-
-loo.brma <- function(x, unit = "estimate", ...) {
-  analysis <- .analysis(x)
-  if (!identical(unit, "estimate")) .unsupported("A predictive comparison unit other than 'estimate'")
-  cached <- analysis$results[["loo"]]
-  if (!is.null(cached) && ...length() == 0L) return(cached)
-  .compute_loo(x, unit, ...)
-}
-
-waic.brma <- function(x, unit = "estimate", ...) {
-  .analysis(x)
-  .no_dots(...)
-  loo::waic(.evidence_likelihood(x, unit))
+  if (!is.null(results[["logml"]])) {
+    fresh <- do.call(add_marglik, c(list(object = fresh), results[["evidence_control"]]))
+  }
+  stored <- results[["selection_sensitivity"]]
+  if (!is.null(stored)) fresh <- .refresh_sensitivity(fresh, stored)
+  fresh
 }

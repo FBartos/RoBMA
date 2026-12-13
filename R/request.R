@@ -33,10 +33,14 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (measure == "ZCOR") return(1)
   if (measure %in% c("OR", "RR", "IRR", "HR")) return(2)
   if (is.null(ni)) return(NULL)
-  sqrt(sum(ni) / sum(se^-2))
+  estimate_unit_information_sd(se,ni)
 }
 
 .resolve <- function(kind, call, env) {
+  constructor <- kind
+  glmm <- endsWith(kind, ".glmm")
+  mv <- endsWith(kind, ".mv")
+  kind <- sub("[.](glmm|mv|norm)$", "", kind)
   args <- as.list(call)[-1L]
   if (anyDuplicated(names(args)) || any(!nzchar(names(args)))) .invalid("Name each additional argument once.")
   get_arg <- function(key, default = NULL) if (key %in% names(args)) eval(args[[key]], env) else default
@@ -46,9 +50,10 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   column <- function(key, default = NULL) {
     if (key %in% names(args)) eval(args[[key]], data, env) else default
   }
-  disabled <- c("scale", "cluster", "weights", "prior_scale", "prior_scale_null",
-                "prior_heterogeneity_allocation", "prior_heterogeneity_allocation_null",
-                "prior_informed_field", "prior_informed_subfield", "autofit_control")
+  disabled <- character()
+  for (key in c("only_data", "only_priors")) {
+    if (key %in% names(args)) .flag(get_arg(key), key)
+  }
   if ("selection" %in% names(args) && !identical(get_arg("selection"), selection_model())) {
     .unsupported("A dependent selection model")
   }
@@ -56,28 +61,34 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       !identical(get_arg("selection_control"), set_selection_likelihood_control())) {
     .unsupported("Custom grouped integration controls")
   }
-  keys <- setdiff(names(formals(get(kind, mode = "function"))), "...")
+  keys <- setdiff(c(names(formals(get(constructor, mode = "function"))), "only_data", "only_priors", "cores"), "...")
   unavailable <- union(intersect(names(args), disabled), setdiff(names(args), keys))
   if (length(unavailable)) .unsupported(paste(unavailable, collapse = ", "))
-  for (key in c("parallel", "autofit")) if (.flag(get_arg(key, FALSE), key)) .unsupported(key)
+  parallel <- .flag(get_arg("parallel", FALSE), "parallel")
+  autofit <- .flag(get_arg("autofit", FALSE), "autofit")
   if (!identical(get_arg("formula_parsing", "declared"), "declared")) .unsupported("Alternate formula parsing")
-  measure <- get_arg("measure")
+  measure <- get_arg("measure", if (glmm) "OR" else if (get_arg("only_data", FALSE)) "GEN")
   if (!is.character(measure) || length(measure) != 1L ||
       !measure %in% c("GEN","SMD","ZCOR","RR","OR","IRR","HR","RD")) {
     .invalid("Supply a supported effect measure.")
   }
-  y <- column("yi")
-  if (!is.numeric(y) || !is.null(dim(y)) || !length(y)) .invalid("Supply numeric effect sizes.")
+  if (glmm) {
+    extra <- if (measure == "OR") c("x1i","x2i","t1i","t2i","prior_lograte") else
+      c("ai","bi","ci","di","n1i","n2i","prior_baserate")
+    if (length(intersect(names(args), extra))) .invalid("Incompatible arm data or prior for the requested measure.")
+  }
+  outcome <- .outcomes(column, measure, glmm, mv)
+  y <- outcome$y
   n <- length(y)
   if (!ncol(data)) data <- data.frame(row.names = seq_len(n))
   if (nrow(data) != n) .invalid("The data and response lengths differ.")
-  if (sum(c("sei", "vi") %in% names(args)) != 1L) .invalid("Supply exactly one of sei and vi.")
-  variance <- "vi" %in% names(args)
-  se <- column(if (variance) "vi" else "sei")
+  se <- outcome$se
+  cluster <- column("cluster")
+  weights <- column("weights")
   ni <- column("ni")
   exempt <- column("bias_exempt", rep(FALSE, n))
   slab <- column("slab", as.character(seq_len(n)))
-  for (x in list(se, ni, exempt, slab)) {
+  for (x in list(se, ni, exempt, slab, cluster, weights)) {
     if (!is.null(x) && (!is.null(dim(x)) || length(x) != n)) .invalid("Each data column needs one value per study.")
   }
   use <- column("subset", rep(TRUE, n))
@@ -86,7 +97,27 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   data <- droplevels(data[use, , drop = FALSE])
   se <- se[use]
   if (!is.numeric(se) || any(!is.finite(y) | !is.finite(se) | se <= 0)) .invalid("Use finite effects and positive sampling errors.")
-  if (variance) se <- sqrt(se)
+  if (!is.null(weights)) {
+    weights <- .numeric_rows(weights[use], length(y), "likelihood powers", positive = TRUE)
+    if (any(weights > 1 / .Machine$double.eps)) .invalid("Likelihood powers exceed numeric limits.")
+  }
+  if (!is.null(cluster)) {
+    cluster <- cluster[use]
+    if (anyNA(cluster)) .invalid("Missing cluster membership.")
+    cluster <- match(cluster, unique(cluster))
+  }
+  V <- if (mv) unname(outcome$V[use, use, drop = FALSE])
+  random <- if (mv) .mv_plan(get_arg("random"), data, get_arg("R"), get_arg("Rscale", "cor"),
+                            V, get_arg("known_v_parameterization", "auto"), get_arg("prior_heterogeneity"),
+                            get_arg("standardize_continuous_predictors", TRUE))
+  if (mv) {
+    kernels <- .mv_kernel(list(mv=random))
+    random$kernel <- kernels$kernel
+    random$expr <- kernels$expr
+    random$partition <- .dependency_blocks(Reduce("+",lapply(kernels$kernel,abs),init=abs(V)))
+  }
+  counts <- if (glmm) outcome$counts[use, , drop = FALSE]
+  midpoint <- .midpoint(counts, outcome$family, get_arg)
   if (!is.null(ni)) {
     ni <- ni[use]
     if (!is.numeric(ni) || any(!is.finite(ni) | ni <= 0)) .invalid("Use positive sample sizes.")
@@ -97,22 +128,41 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   averaged <- kind %in% c("BMA", "RoBMA")
   contrast <- get_arg("set_contrast_factor_predictors", if (averaged) "meandif" else "treatment")
   formula <- get_arg("mods", ~ 1)
+  scale_formula <- get_arg("scale")
+  if (is.null(scale_formula) && length(intersect(names(args), c("prior_scale","prior_scale_null")))) {
+    .invalid("Specify a scale predictor before assigning scale priors.")
+  }
   if (!inherits(formula, "formula")) .invalid("Supply mods as a one-sided formula.")
   variables <- all.vars(formula)
-  for (nm in setdiff(variables, names(data))) {
+  for (nm in setdiff(union(variables, all.vars(scale_formula)), names(data))) {
     value <- get0(nm, envir = env, inherits = TRUE)
     if (is.null(value) || length(value) != n) .invalid(paste("Unknown moderator", nm))
     data[[nm]] <- value[use]
   }
+  moderator <- get_arg("prior_mods")
+  factor_names <- intersect(variables, names(data)[vapply(data, function(x) is.factor(x) || is.character(x) || is.logical(x),logical(1))])
+  if (length(factor_names)) {
+    override <- if (length(contrast)==1L && is.null(names(contrast))) {
+      setNames(rep(contrast,length(factor_names)),factor_names)
+    } else contrast
+    for (v in factor_names) {
+      law <- if (inherits(moderator, "bt_law")) moderator else moderator[[v]]
+      if (!is.null(law$contrast)) override[v] <- law$contrast
+    }
+    location_contrast <- override
+  } else location_contrast <- contrast
   design <- bt_design(formula, data, scale = get_arg("standardize_continuous_predictors", TRUE),
-                      contrast = contrast)
-  if (!"intercept" %in% design$terms) .unsupported("A location model without an intercept")
+                      contrast = location_contrast)
+  if (!"intercept" %in% design$terms && !is.null(get_arg("prior_effect"))) {
+    .invalid("A location model without an intercept cannot use an effect prior.")
+  }
   reserved <- intersect(design$variables, c("bias", "effect", "mu", "mu_intercept", "heterogeneity",
                                            "tau", "PET", "PEESE", "omega", "bias_indicator"))
   if (length(reserved)) .invalid(paste("Rename reserved moderator names:", paste(reserved, collapse = ", ")))
+  scale <- .scale_plan(scale_formula, data, NULL, get_arg, get_arg("standardize_continuous_predictors", TRUE),
+                       contrast, averaged)
   group <- c(design$terms, "tau")
   ids <- c(design$ids, "tau")
-  moderator <- get_arg("prior_mods")
   mod_null <- get_arg("prior_mods_null")
   resolve_term <- function(x, key, default) {
     if (is.null(x)) return(default)
@@ -121,20 +171,34 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
         !all(names(x) %in% setdiff(group, c("intercept","tau")))) .invalid("Unknown moderator prior name.")
     if (key %in% names(x)) x[[key]] else default
   }
+  field <- get_arg("prior_informed_field")
+  if (!is.null(field) && !identical(tolower(field),"medicine")) .unsupported("This informed field")
   default <- function(term) {
+    if (!is.null(field) && term %in% c("tau","intercept")) {
+      type <- switch(measure,SMD="smd",OR="logor",RR="logrr",RD="rd",HR="loghr",.unsupported("Medical priors for this measure"))
+      return(prior_informed(get_arg("prior_informed_subfield","Cochrane"),
+                            if (term=="tau") "heterogeneity" else "effect",type))
+    }
     if (is.null(unit)) .invalid("Supply ni or prior_unit_information_sd to set default priors.")
-    sd <- unit * if (term == "intercept") .5 else .25
+    option <- switch(term, intercept = "effect", tau = "heterogeneity", "mods")
+    sd <- unit * RoBMA.get_option(paste0("default_UISD.", option))
     if (term == "tau") prior("normal", list(0, sd), list(0, Inf)) else prior("normal", list(0, sd))
   }
   choose <- function(key, null = FALSE) {
     suffix <- if (null) "_null" else ""
     natural <- function() if (null) prior("point", list(0)) else default(key)
-    law <- if (key == "tau") get_arg(paste0("prior_heterogeneity", suffix), natural()) else
+    law <- if (key=="tau" && mv && !length(random$blocks)) {
+      if (null) NULL else prior("point", list(0))
+    } else if (key=="tau" && mv && !null) {
+      if (is.null(random$root)) natural() else random$root
+    } else if (key == "tau") get_arg(paste0("prior_heterogeneity", suffix), natural()) else
       if (key == "intercept") get_arg(paste0("prior_effect", suffix), natural()) else
         resolve_term(if (null) mod_null else moderator, key, natural())
-    if (is.null(law) && null) return(NULL)
+    if ((is.null(law) || identical(law,FALSE)) && null) return(NULL)
+    if (is.null(law) && !averaged) law <- prior("point", list(0))
     if (!inherits(law, "bt_law")) .invalid(paste("Expected a prior for", key))
     if (key == "tau" && law$lower < 0) .invalid("Heterogeneity needs a nonnegative prior.")
+    if (inherits(law,"structured_law") && multiplier != 1) .unsupported("Rescaling a shared shrinkage declaration")
     if (!is.null(attr(law, "multiply_by"))) .unsupported("Stochastic prior modifiers")
     if (multiplier != 1 && law$distribution != "point") {
       field <- switch(law$distribution, normal = "sd", t = , cauchy = , invgamma = "scale",
@@ -145,13 +209,15 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   }
   priors <- setNames(lapply(group, choose), ids)
   nulls <- if (averaged) Filter(Negate(is.null), setNames(lapply(group, choose, null = TRUE), ids)) else list()
+  variance <- .attach_variance(priors, nulls, group, random, cluster, scale, get_arg, averaged, args)
+  latent <- .latent_plan(outcome$family, cluster, counts, midpoint)
   if (is.null(unit) && kind %in% c("bPEESE", "RoBMA") && !"prior_bias" %in% names(args)) {
     .invalid("Supply ni or prior_unit_information_sd to set the default PEESE scale.")
   }
   bias_null <- if (kind == "RoBMA") .branches(get_arg("prior_bias_null", prior_none())) else list()
   branches <- switch(kind,
-    bPET = .branches(get_arg("prior_bias", prior_PET("cauchy", list(0, 1)))),
-    bPEESE = .branches(get_arg("prior_bias", prior_PEESE("cauchy", list(0, 5 * sqrt(2) / unit)))),
+    bPET = .branches(get_arg("prior_bias", prior_PET("cauchy", list(0, RoBMA.get_option("default_bias_PET.scale"))))),
+    bPEESE = .branches(get_arg("prior_bias", prior_PEESE("cauchy", list(0, RoBMA.get_option("default_bias_PEESE.scale") * sqrt(2) / unit)))),
     bselmodel = .branches(get_arg("prior_bias", prior_weightfunction(steps = get_arg("steps", .025)))),
     RoBMA = c(bias_null,
               .branches(get_arg("prior_bias", .psma(unit, get_arg("model_type", "PSMA"))))),
@@ -164,11 +230,21 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (kind == "RoBMA" && !length(branches)) .invalid("RoBMA needs at least one declared branch.")
   bias <- .bias_plan(branches, y, se, get_arg("effect_direction", "detect"), exempt[use],
                      alternative = seq_along(branches) > length(bias_null))
+  if (!is.null(bias) && length(bias$cuts) > 2L && (!is.null(weights) || (!is.null(V) &&
+      (any(V[row(V) != col(V)] != 0) || length(random$blocks))))) {
+    .unsupported("Powered or dependent selection likelihoods")
+  }
   controls <- list(chains = get_arg("chains", 3L), sample = get_arg("sample", 5000L),
                    burnin = get_arg("burnin", 2000L), adapt = get_arg("adapt", 500L),
-                   thin = get_arg("thin", 1L), seed = get_arg("seed"), silent = get_arg("silent", TRUE))
+                   thin = get_arg("thin", 1L), seed = get_arg("seed"), silent = get_arg("silent", RoBMA.get_option("silent")))
   list(y = y, se = as.numeric(se), measure = measure, slab = slab[use], design = design,
-       group = group, priors = priors, nulls = nulls, bias = bias, kind = kind,
+       group = variance$group, priors = variance$priors, nulls = variance$nulls, bias = bias, kind = kind,
+       constructor = constructor, family = outcome$family, raw_data = data, weights = weights,
+       cluster = cluster, multilevel = !is.null(cluster), V = V, mv = random, counts = counts,
+       midpoint = midpoint, latent = latent, scale = scale$design, unit = unit, ni = ni,
+       parallel = parallel, cores = get_arg("cores"), autofit = autofit,
+       autofit_control = if (autofit) get_arg("autofit_control", set_autofit_control()),
+       only_priors = get_arg("only_priors", FALSE), only_data = get_arg("only_data", FALSE),
        averaged = averaged, has_mods = length(variables) > 0L,
        checks = get_arg("convergence_checks", set_convergence_checks()), controls = controls)
 }

@@ -23,14 +23,23 @@ test_that("public factor operations share one fitted population", {
   expect_identical(as_draws_array(fresh), as_draws_array(update(fit, sample_extend = 50L, adapt = 100L)))
   expect_equal(nrow(as_draws_matrix(fit)), 1000L)
   expect_equal(nrow(as_draws_matrix(fresh)), 1100L)
-  expect_error(hypothesis(fit, "g1[a] = g1[b]"), class = "RoBMA_unavailable")
+  # This is deliberately a short run. Keep the low-information diagnostic
+  # and verify that both public calls request the same target.
+  small <- function(object) {
+    withCallingHandlers(hypothesis(object, "g1[a] = g1[b]", density_method = "qCMDE"),
+      RoBMA_density_ordinate_warning = function(w) {
+        expect_true(nzchar(conditionMessage(w)))
+        invokeRestart("muffleWarning")
+      })
+  }
+  expect_equal(attr(small(fit), "raw_log_BF"), attr(small(means), "raw_log_BF"), tolerance = 1e-5)
 })
 
 test_that("unimplemented scientific choices cannot fall through to simpler models", {
-  for (call in list(quote(brma(1:4, sei = rep(.2, 4), scale = ~1, measure = "SMD")),
-                    quote(BMA(1:4, sei = rep(.2, 4), cluster = 1:4, measure = "SMD")),
-                    quote(brma(1:4, sei = rep(.2, 4), weights = rep(1:2, 2), measure = "SMD")))) {
-    expect_error(eval(call), class = "RoBMA_unavailable")
+  for (call in list(quote(brma(1:4, sei = rep(.2, 4), scale = 0, measure = "SMD")),
+                    quote(BMA(1:4, sei = rep(.2, 4), cluster = c(1,2,3,NA), measure = "SMD")),
+                    quote(brma(1:4, sei = rep(.2, 4), weights = c(1,2,-1,1), measure = "SMD")))) {
+    expect_error(eval(call), class = "RoBMA_input_error")
   }
   old <- structure(list(fit = list()), class = "brma")
   for (method in list(summary, coef, predict, log_lik, marginal_means, add_loo, update)) {

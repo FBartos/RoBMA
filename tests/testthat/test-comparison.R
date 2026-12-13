@@ -1,0 +1,93 @@
+comparison_fit <- function(effect = .05, sample = 150L, y = c(.1, -.2, .15, .12, -.04, .09)) {
+  brma(yi = y, sei = rep(.25, length(y)), measure = "GEN",
+       prior_effect = prior("point", list(effect)),
+       prior_heterogeneity = prior("point", list(0)),
+       chains = 2L, sample = sample, burnin = 50L, adapt = 100L, seed = 41L,
+       silent = TRUE, convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))
+}
+
+test_that("constant predictive scores use exact uniform deletion weights", {
+  a <- comparison_fit()
+  x <- add_waic(add_loo(a))
+  expect_null(.analysis(a)$results$loo)
+  expect_identical(waic(x), .analysis(x)$results$waic)
+  expect_identical(loo(x), .analysis(x)$results$loo)
+  expect_equal(stats::nobs(x), 6L)
+  expect_equal(dim(stats::logLik(x)), c(300L, 6L))
+  expect_equal(as.numeric(stats::logLik(x)), as.numeric(log_lik(x)))
+  expect_error(stats::AIC(x), "AIC.*not defined")
+  expect_error(stats::BIC(x), "BIC.*not defined")
+  expect_equal(loo(x)$diagnostics$pareto_k, rep(0, 6L))
+  expect_equal(loo(x)$diagnostics$n_eff, rep(300, 6L))
+  expect_equal(unname(loo_weights(x)), matrix(1 / 300, 300, 6L))
+  expect_invisible(check_loo(x))
+  expect_equal(loo(x)$estimates["elpd_loo", "Estimate"], sum(log_lik(x)[1L, ]))
+  expect_equal(waic(x)$estimates["elpd_waic", "Estimate"], loo(x)$estimates["elpd_loo", "Estimate"])
+  expect_error(loo_weights(x, x), "loo_model_weights")
+  expect_error(add_loo(a, r_eff = c(1, 1)), "relative efficiency")
+  # Updating creates a fresh PSIS object on all draws. The original weights remain unchanged.
+  next_fit <- update(x, sample_extend = 20L, adapt = 50L)
+  expect_equal(dim(loo_weights(next_fit)), c(340L, 6L))
+  expect_equal(dim(loo_weights(x)), c(300L, 6L))
+  expect_equal(dim(.analysis(next_fit)$results$waic), c(340L, 6L))
+  expect_length(.analysis(update(x, sample_extend = 20L, adapt = 50L, recompute = "drop"))$results, 0)
+})
+
+test_that("score comparisons require identical target, data and metric", {
+  a <- add_loo(comparison_fit())
+  b <- add_loo(comparison_fit(-.08, sample = 200L))
+  changed <- comparison_fit(y = rep(.2, 6))
+  lpd <- cbind(log_lik(a)[1L, ], log_lik(b)[1L, ])
+  expected <- loo::stacking_weights(lpd)
+  expect_equal(as.numeric(loo_model_weights(a, b)), as.numeric(expected))
+  expect_equal(as.numeric(loo::loo_model_weights(a, b)), as.numeric(expected))
+  weights <- loo_model_weights(a, b, method = "pseudobma", BB = FALSE)
+  expect_identical(names(weights), c("a", "b"))
+  expect_equal(as.numeric(weights), as.numeric(loo::pseudobma_weights(lpd, BB = FALSE)))
+  compare <- loo_compare(a, b)
+  expect_equal(min(compare[, "elpd_diff"]), -abs(sum(lpd[, 1] - lpd[, 2])))
+  expect_equal(loo_compare(loo(a), loo(b)), compare)
+  expect_equal(loo::loo_compare(a, b), compare)
+  expect_error(loo_compare(a, changed), "same outcome data")
+  expect_error(loo_model_weights(a, changed), "same outcome data")
+  expect_error(loo_compare(a, waic(b)), "separate")
+  score <- loo(a)
+  attr(score, "RoBMA_target") <- NULL
+  expect_error(loo_compare(score, loo(b)), "same outcome data")
+  score <- loo(a)
+  attr(score, "RoBMA_target")$retained_context <- "another"
+  expect_error(loo_compare(score, loo(b)), "same outcome data")
+})
+
+test_that("Bayes factors and model probabilities operate on complete joint evidence", {
+  a <- add_marglik(comparison_fit())
+  b <- add_marglik(comparison_fit(-.10))
+  exact <- sum(log_lik(a)[1L, ] - log_lik(b)[1L, ])
+  expect_equal(bridgesampling::logml(a) - logml(b), exact)
+  expect_equal(bridgesampling::bf(a, b, log = TRUE)$bf, exact)
+  expect_equal(bayes_factor(a, b)$bf, exp(exact))
+  expect_equal(post_prob(a, b, prior_prob = c(3, 1)), c(a = plogis(exact + log(3)), b = plogis(-exact - log(3))))
+  expect_identical(bridgesampling::post_prob(a, b, prior_prob = c(0, 1)), c(a = 0, b = 1))
+  expect_error(post_prob(a, b, prior_prob = c(0, 0)), "positive total")
+  expect_error(bf(a, comparison_fit()), "add_marglik")
+  expect_error(bf(a, add_marglik(comparison_fit(y = rep(1, 6)))), "same outcome data")
+  expect_error(bridge_sampler(a), "No bridge")
+})
+
+test_that("cluster comparison checks partitions and retains both score caches", {
+  fixed <- prior("point", list(0))
+  fit <- function(id) {
+    brma(yi = c(-.14, -.1, .08, .11, -.04, .11), sei = rep(.25, 6),
+         cluster = id, measure = "SMD", prior_effect = fixed, prior_heterogeneity = fixed,
+         prior_heterogeneity_allocation = prior("point", list(.5)),
+         chains = 2L, sample = 150L, burnin = 100L, adapt = 200L, seed = 71L,
+         silent = TRUE, convergence_checks = NULL)
+  }
+  a <- add_loo(add_loo(fit(rep(1:3, each = 2L))), unit = "cluster")
+  b <- add_loo(fit(rep(1:3, 2L)), unit = "cluster")
+  expect_equal(dim(loo_weights(a)), c(300L, 6L))
+  expect_equal(dim(loo_weights(a, unit = "cluster")), c(300L, 3L))
+  expect_equal(attr(loo(a, unit = "cluster"), "RoBMA_target")$partition, rep(1:3, each = 2L))
+  expect_error(loo_compare(a, b, unit = "cluster"), "partition")
+  expect_error(loo_compare(loo(a, unit = "cluster"), loo(a)), "same outcome data")
+})

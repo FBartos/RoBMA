@@ -1,0 +1,263 @@
+# New latent outcomes and fitted latent effects have different laws. Explicit
+# same-row data never promote a marginal prediction to a conditional one.
+.gaussian_sample <- function(cov) {
+  if (all(cov == 0)) return(numeric(nrow(cov)))
+  decomposition <- eigen(cov, symmetric = TRUE)
+  if (min(decomposition$values) < -max(1,max(abs(cov))) * 1e-10) .invalid("Indefinite prediction covariance.")
+  positive <- decomposition$values > 0
+  drop(decomposition$vectors[,positive,drop=FALSE] %*%
+       (sqrt(decomposition$values[positive]) * stats::rnorm(sum(positive))))
+}
+
+.true_draws <- function(a, bias_adjusted = TRUE) {
+  tau <- .tau_draws(a)
+  mu <- .location(a)
+  observed <- .observed_location(a, mu)
+  if (a$family != "normal") {
+    return(.cluster_location(a,a$draws,mu,tau) + .within(a,a$draws,tau) *
+             a$draws[, .auxiliary_names(a,"theta"), drop = FALSE])
+  }
+  baseline <- if (bias_adjusted) mu else observed
+  if (!is.null(a$V)) {
+    values <- baseline
+    for (i in seq_len(nrow(mu))) {
+      G <- .latent_cov(a,i)
+      K <- G %*% solve(G + a$V)
+      # Conditional simulation by a joint draw and residual correction avoids
+      # subtracting nearly equal posterior variances.
+      u <- .gaussian_sample(G)
+      values[i,] <- baseline[i,] + u + K %*% (a$y - observed[i,] - u - .gaussian_sample(a$V))
+    }
+    return(values)
+  }
+  base <- .cluster_location(a,a$draws,baseline,tau)
+  within <- .within(a,a$draws,tau)^2
+  se2 <- a$se^2
+  if (!is.null(a$weights)) se2 <- se2 / a$weights
+  gain <- within / sweep(within, 2L, se2, "+")
+  residual <- rep(a$y, each=nrow(mu)) - .cluster_location(a,a$draws,observed,tau)
+  base + gain * residual + sqrt(sweep(gain,2L,se2,"*")) * stats::rnorm(length(mu))
+}
+
+.prediction <- function(values, chains, probs) {
+  if (is.null(colnames(values))) colnames(values) <- sprintf("mu[%d]", seq_len(ncol(values)))
+  rownames(values) <- NULL
+  .new_brma_samples(values, chains, probs, component = "prediction")
+}
+
+.marginal_effects <- function(a, mu, tau, newdata, depth) {
+  S <- nrow(mu)
+  K <- ncol(mu)
+  if (!is.null(a$mv) && length(a$mv$blocks)) {
+    if (!is.null(newdata) && !identical(newdata, a$raw_data)) .unsupported("New random-effect designs")
+    for (i in seq_len(S)) mu[i,] <- mu[i,] + .gaussian_sample(.latent_cov(a,i))
+    return(mu)
+  }
+  if (a$multilevel) {
+    if (!is.null(newdata)) .unsupported("New clustered rows without cluster identity")
+    z <- if (depth == "cluster") a$draws[, .auxiliary_names(a,"gamma"), drop = FALSE] else
+      matrix(stats::rnorm(S*max(a$cluster)),S)
+    mu <- mu + sqrt(a$draws[,"rho"]) * tau * z[,a$cluster,drop=FALSE]
+    tau <- .within(a,a$draws,tau)
+  }
+  mu + tau * stats::rnorm(S*K)
+}
+
+predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TRUE,
+                         output_measure = NULL, transform = NULL, probs = c(.025, .975),
+                         bias_adjusted = TRUE, quiet = FALSE, conditional = FALSE, V_new = NULL,
+                         conditioning_depth = "marginal", ...) {
+  a <- .analysis(object)
+  .no_dots(...)
+  .flag(as_measure,"as_measure")
+  if (!is.character(type) || length(type)!=1L || is.na(type)) .invalid("Supply a prediction type.")
+  if (type %in% c("blup","cluster")) {
+    depth <- if (type=="blup") "estimate" else "cluster"
+    if (!missing(conditioning_depth) && conditioning_depth != depth) .invalid("Conflicting prediction depth.")
+    conditioning_depth <- depth
+  }
+  type <- switch(type, marginal="terms", effect="estimate", outcome="response",
+                 terms.scale="scale", blup="location", cluster="location", type)
+  if (type %in% c("terms","scale") && conditioning_depth != "marginal") {
+    .invalid("Terms are marginal predictors. Select a location or estimate for fitted effects.")
+  }
+  if (!is.null(newdata) && is.list(newdata) && !is.data.frame(newdata)) newdata <- as.data.frame(newdata)
+  if (!is.null(newdata) && !isTRUE(newdata) && !is.data.frame(newdata)) .invalid("Supply data or TRUE for newdata.")
+  if (type=="scale" && (!is.null(output_measure) || !is.null(transform))) .invalid("Scale predictions are standard deviations.")
+  if (conditional && !a$averaged) .invalid("Conditioning requires an averaged model.")
+  if (!as_measure && (a$family=="normal" || type!="response" || !is.null(output_measure) || !is.null(transform))) {
+    .invalid("Raw counts require an untransformed count response.")
+  }
+  if (!conditioning_depth %in% c("marginal","cluster","estimate")) .invalid("Unknown conditioning depth.")
+  if (conditioning_depth == "cluster" && !a$multilevel) .invalid("Cluster depth needs a cluster model.")
+  if (conditioning_depth != "marginal" && !is.null(newdata)) .unsupported("Conditional predictions without fitted row identities")
+  if (!is.null(V_new) && (is.null(newdata) || type != "response" || a$family != "normal")) .invalid("V_new needs new Gaussian response rows.")
+  if (identical(type,"true")) {
+    type <- "estimate"
+    conditioning_depth <- "estimate"
+  }
+  .flag(bias_adjusted,"bias_adjusted")
+  if (!bias_adjusted && !is.null(newdata) && !is.null(a$bias)) .unsupported("Sampling bias on new rows")
+  mu <- if (isTRUE(newdata)) {
+    .location(a, matrix(colMeans(a$design$matrix), nrow = 1L))
+  } else BayesTools::bt_formula_at(a$fit, newdata)
+  colnames(mu) <- NULL
+  if (!bias_adjusted) mu <- .observed_location(a,mu)
+  tau <- .tau_draws(a,newdata)
+  if (type == "terms") value <- mu
+  else if (type == "scale") value <- tau
+  else if (type == "location") {
+    value <- if (conditioning_depth=="marginal") mu else
+      .blup_draws(a, bias_adjusted, if (conditioning_depth=="cluster") "cluster" else "all")
+  } else if (type %in% c("estimate","response")) {
+    value <- if (conditioning_depth == "estimate") .true_draws(a,bias_adjusted) else
+      .marginal_effects(a,mu,tau,newdata,conditioning_depth)
+    if (a$family != "normal" && type=="response") {
+      value <- .count_response(a, value, conditioning_depth, as_measure, newdata)
+    } else if (.selected(a) && !bias_adjusted) {
+      if (conditioning_depth=="estimate") {
+        if (type=="response") value <- .selected_prediction(a,value,0*tau,TRUE)
+      } else {
+        base <- if (!a$multilevel) mu else if (conditioning_depth=="cluster") {
+          .cluster_location(a,a$draws,mu,tau)
+        } else {
+          new <- matrix(stats::rnorm(nrow(mu)*max(a$cluster)),nrow(mu))
+          mu + sqrt(a$draws[,"rho"])*tau*new[,a$cluster,drop=FALSE]
+        }
+        value <- .selected_prediction(a, base, .within(a,a$draws,tau), type=="response")
+      }
+    } else if (type=="response") {
+      M <- if (is.null(newdata)) .sampling_cov(a) else V_new
+      if (is.null(M) && is.data.frame(newdata)) {
+        variance <- if (!is.null(newdata[["vi"]])) newdata[["vi"]] else newdata[["sei"]]^2
+        if (length(variance) == ncol(mu)) M <- diag(variance, ncol(mu))
+      }
+      if (!is.matrix(M) || !identical(dim(M),rep(ncol(mu),2L)) || !isSymmetric(M) ||
+          any(!is.finite(M))) .invalid("Provide the aligned sampling covariance for response predictions.")
+      value <- value + matrix(stats::rnorm(length(value)),nrow(value)) %*% chol(M)
+    }
+  } else .unsupported(paste("Prediction type",type))
+  key <- if (type=="scale") "tau" else "intercept"
+  if (conditional && !key %in% colnames(a$events)) .invalid("The fitted model has no requested gate.")
+  keep <- if (.flag(conditional,"conditional")) a$events[, key] else rep(TRUE,nrow(value))
+  if (!any(keep)) .invalid("No sampled model satisfies this condition.")
+  if (as_measure) {
+    value <- .effect_transform(value,a$measure,output_measure,transform)
+    colnames(value) <- sprintf(if (type == "scale") "tau[%d]" else "mu[%d]", seq_len(ncol(value)))
+  }
+  .prediction(value[keep,,drop=FALSE], if (conditional) rep(1L,sum(keep)) else a$chain, probs)
+}
+
+.draw_layout <- function(spec, model) {
+  layout <- list()
+  keys <- unname(model$groups)
+  ids <- names(model$groups)
+  for (j in seq_along(ids)) {
+    label <- ids[j]
+    if (label == "mu_intercept" && !spec$has_mods && !length(spec$mv$blocks)) label <- "mu"
+    if (label == "tau" && !is.null(spec$scale)) label <- "log_tau_intercept"
+    if (keys[j] %in% names(model$gates) && !duplicated(keys)[j]) {
+      name <- paste0(sub("\\[[0-9]+\\]$", "", label), "_indicator")
+      layout[[length(layout) + 1L]] <- list(name = name, key = keys[j], gate = TRUE)
+    }
+    layout[[length(layout) + 1L]] <- list(name = label, key = ids[j], gate = FALSE)
+  }
+  for (id in setdiff(names(model$bindings), ids)) {
+    layout[[length(layout) + 1L]] <- list(name = id, key = id, gate = FALSE)
+  }
+  labels <- vapply(layout, function(row) row$name, "")
+  if (anyDuplicated(labels)) .invalid(paste("Rename the moderator that collides with", labels[anyDuplicated(labels)]))
+  setNames(layout, labels)
+}
+
+.public_draws <- function(a, include_auxiliary = FALSE) {
+  layout <- a$layout
+  if (!include_auxiliary) layout <- layout[!names(layout) %in% c(names(a$latent$laws),
+                                                                names(a$fit$model$structured$monitor))]
+  do.call(cbind, lapply(layout, function(row) {
+    if (row$gate) return(1 + a$events[, row$key])
+    x <- a$draws[, row$key]
+    if (row$name == "log_tau_intercept") log(x) else x
+  }))
+}
+
+
+.count_response <- function(a, effect, depth, as_measure, newdata) {
+  bin <- a$family == "binomial"
+  S <- nrow(effect)
+  K <- ncol(effect)
+  if (is.null(newdata)) {
+    n1 <- a$counts$n1
+    n2 <- a$counts$n2
+  } else {
+    n1 <- newdata[[if (bin) "n1i" else "t1i"]]
+    n2 <- newdata[[if (bin) "n2i" else "t2i"]]
+    .numeric_rows(n1,K,"first arm",positive=TRUE,counts=bin)
+    .numeric_rows(n2,K,"second arm",positive=TRUE,counts=bin)
+  }
+  n1 <- matrix(n1,S,K,byrow=TRUE)
+  n2 <- matrix(n2,S,K,byrow=TRUE)
+  center <- if (depth == "estimate") {
+    a$draws[,.auxiliary_names(a,if (bin) "pi" else "phi"),drop=FALSE]
+  } else matrix(BayesTools::bt_rng(a$midpoint,S*K),S,K)
+  if (bin) {
+    eta <- stats::qlogis(center)
+    x1 <- matrix(stats::rbinom(S*K, n1, stats::plogis(eta+effect/2)),S,K)
+    x2 <- matrix(stats::rbinom(S*K, n2, stats::plogis(eta-effect/2)),S,K)
+    if (as_measure) {
+      adjust <- .5 * (x1==0 | x1==n1 | x2==0 | x2==n2)
+      return(log((x1+adjust)/(n1-x1+adjust)) - log((x2+adjust)/(n2-x2+adjust)))
+    }
+  } else {
+    x1 <- matrix(stats::rpois(S*K, n1 * exp(center+effect/2)),S,K)
+    x2 <- matrix(stats::rpois(S*K, n2 * exp(center-effect/2)),S,K)
+    if (as_measure) {
+      adjust <- .5 * (x1==0 | x2==0)
+      return(log((x1+adjust)/n1) - log((x2+adjust)/n2))
+    }
+  }
+  pair <- cbind(x1,x2)[,as.vector(rbind(seq_len(K),K+seq_len(K))),drop=FALSE]
+  colnames(pair) <- paste0(rep(if (bin) c("ai","ci") else c("x1i","x2i"), K),
+                           "[",rep(seq_len(K),each=2L),"]")
+  pair
+}
+
+# Simulate a published observation by first selecting an interval, then
+# sampling inside it. The latent truth conditional on this observed value
+# follows the ordinary Gaussian conditional law.
+.selected_prediction <- function(a, center, tau, response) {
+  b <- a$bias
+  S <- nrow(center)
+  weights <- a$draws[,sprintf("omega[%d]", seq_len(length(b$cuts)-1L)),drop=FALSE]
+  output <- center
+  for (i in seq_along(a$se)) {
+    mu <- b$sign * center[,i]
+    sd <- sqrt(tau[,i]^2 + a$se[i]^2)
+    if (b$exempt[i]) {
+      y <- stats::rnorm(S,mu,sd)
+    } else {
+      limits <- outer(mu,b$z*a$se[i],function(m,z) z-m)/sd
+      hi <- limits[,-ncol(limits),drop=FALSE]
+      lo <- limits[,-1L,drop=FALSE]
+      right <- lo>0
+      F <- stats::pnorm(lo)
+      F[right] <- stats::pnorm(-hi[right])
+      upper <- stats::pnorm(hi)
+      upper[right] <- stats::pnorm(-lo[right])
+      prob <- (upper-F)*weights
+      if (any(rowSums(prob)<=0)) .unsupported("A selection normalizer outside numeric range")
+      cdf <- prob/rowSums(prob)
+      for (j in 2:ncol(cdf)) cdf[,j] <- cdf[,j]+cdf[,j-1L]
+      selected <- cbind(seq_len(S),1L+rowSums(cdf < stats::runif(S)))
+      if (any(selected[,2L]>ncol(cdf))) .invalid("Could not select an occupied interval.")
+      q <- F[selected]+stats::runif(S)*(upper[selected]-F[selected])
+      y <- mu+sd*ifelse(right[selected],-1,1)*stats::qnorm(q)
+    }
+    if (!response) {
+      gain <- (tau[,i]/sd)^2
+      y <- stats::rnorm(S, mu+gain*(y-mu), sqrt(gain)*a$se[i])
+    }
+    output[,i] <- b$sign*y
+  }
+  output
+}

@@ -1,17 +1,217 @@
-# Predictions and scores read the same physical rows used in fitting.
+# All paths below start on the physical coefficient scale. Likelihood
+# weights apply to the observed factor, never to the predictive variance.
 .location <- function(a, matrix = a$design$matrix) {
-  if (missing(matrix)) return(BayesTools::bt_formula_at(a$fit))
-  as.matrix(bt_samples(a$fit$population, a$design$ids)) %*% t(matrix)
+  a$draws[, a$design$ids, drop = FALSE] %*% t(matrix)
 }
 
-.observed_location <- function(a, mu) {
+.bias_shift <- function(a, draws, location) {
   b <- a$bias
-  if (is.null(b)) return(mu)
+  if (is.null(b)) return(location)
   for (term in intersect(c("PET", "PEESE"), b$kind)) {
     offset <- if (term == "PET") a$se else a$se^2
-    mu <- mu + b$sign * outer(a$draws[, term], offset * !b$exempt)
+    location <- location + b$sign * outer(draws[, term], offset * !b$exempt)
   }
-  mu
+  location
+}
+
+.observed_location <- function(a, mu) .bias_shift(a, a$draws, mu)
+
+.within <- function(a, draws, tau) {
+  if (a$multilevel) sqrt(1 - draws[, "rho"]) * tau else tau
+}
+
+.cluster_location <- function(a, draws, location, tau) {
+  if (!a$multilevel) return(location)
+  location + tau * sqrt(draws[, "rho"]) * draws[, .auxiliary_names(a,"gamma")[a$cluster], drop = FALSE]
+}
+
+.selection_parts <- function(a, draws, mu, sigma, values = NULL, normalizer = FALSE) {
+  b <- a$bias
+  weights <- draws[, sprintf("omega[%d]", seq_len(length(b$cuts)-1L)), drop = FALSE]
+  result <- matrix(if (is.null(values)) 0 else NA_real_, nrow(draws), length(a$y))
+  for (i in seq_along(a$y)) {
+    if (b$exempt[i]) {
+      if (!is.null(values)) result[,i] <- stats::pnorm(values[i], mu[,i], sigma[,i])
+      next
+    }
+    limits <- b$z * a$se[i]
+    interval <- function(hi, lo) {
+      lower <- outer(b$sign * mu[,i], lo, function(m,c) c-m) / sigma[,i]
+      upper <- outer(b$sign * mu[,i], hi, function(m,c) c-m) / sigma[,i]
+      prob <- stats::pnorm(upper) - stats::pnorm(lower)
+      right <- lower > 0
+      prob[right] <- stats::pnorm(-lower[right]) - stats::pnorm(-upper[right])
+      rowSums(weights * prob)
+    }
+    hi <- limits[-length(limits)]
+    lo <- limits[-1L]
+    norm <- interval(hi, lo)
+    if (any(norm <= 0)) .unsupported("A selection normalizer outside numeric range")
+    if (is.null(values)) {
+      result[,i] <- if (normalizer) log(norm) else log(weights[,b$region[i]]) - log(norm)
+    } else {
+      target <- b$sign * values[i]
+      if (b$sign == 1) result[,i] <- interval(pmax(lo, pmin(hi, target)), lo) / norm
+      else result[,i] <- interval(hi, pmin(hi, pmax(lo, target))) / norm
+    }
+  }
+  result
+}
+
+.normal_log_rows <- function(a, draws, mu, tau) {
+  location <- .bias_shift(a, draws, .cluster_location(a, draws, mu, tau))
+  sd <- sqrt(sweep(.within(a,draws,tau)^2, 2L, a$se^2, "+"))
+  ll <- matrix(stats::dnorm(rep(a$y, each = nrow(draws)), location, sd, log = TRUE), nrow(draws))
+  if (length(a$bias$cuts) > 2L) ll <- ll + .selection_parts(a, draws, location, sd)
+  if (is.null(a$weights)) ll else sweep(ll, 2L, a$weights, "*")
+}
+
+.pair_log_rows <- function(a, draws, mu, tau) {
+  half <- (.cluster_location(a, draws, mu, tau) + .within(a,draws,tau) *
+           draws[, .auxiliary_names(a, "theta"), drop = FALSE]) / 2
+  bin <- a$family == "binomial"
+  midpoint <- draws[, .auxiliary_names(a, if (bin) "pi" else "phi"), drop = FALSE]
+  if (bin) midpoint <- stats::qlogis(midpoint)
+  arm <- function(x, n, value) {
+    y <- rep(x, each = nrow(draws))
+    total <- rep(n, each = nrow(draws))
+    if (bin) stats::dbinom(y, total, stats::plogis(value), log = TRUE)
+    else stats::dpois(y, total * exp(value), log = TRUE)
+  }
+  c <- a$counts
+  ll <- matrix(arm(c$x1, c$n1, midpoint + half) + arm(c$x2, c$n2, midpoint - half), nrow(draws))
+  if (is.null(a$weights)) ll else sweep(ll, 2L, a$weights, "*")
+}
+
+.mv_terms <- function(a, draws, location, tau, target) {
+  location <- .bias_shift(a,draws,location)
+  n <- nrow(draws)
+  log_joint <- numeric(n)
+  variance <- mean <- matrix(0,n,length(a$y))
+  weights <- .mv_weights(a,draws)
+  for (rows in a$mv$partition) {
+    k <- length(rows)
+    residuals <- sweep(-location[,rows,drop=FALSE],2L,a$y[rows],"+")
+    # For exchangeable or single-row blocks use a rank-one update.
+    if (k == 1L) {
+      shape <- numeric(n)
+      for (j in seq_along(a$mv$kernel)) shape <- shape + weights[,j] * a$mv$kernel[[j]][rows,rows]
+      v <- a$V[rows,rows]+tau[,rows]^2*shape
+      if (target=="joint") log_joint <- log_joint + stats::dnorm(residuals[,1L],sd=sqrt(v),log=TRUE)
+      else {
+        variance[,rows] <- v
+        mean[,rows] <- location[,rows]
+      }
+      next
+    }
+    for (i in seq_len(n)) {
+      M <- .mv_covariance(a,tau[i,],weights[i,],rows)
+      L <- tryCatch(chol(M),error=function(e) .invalid("The marginal covariance is singular."))
+      residual <- residuals[i,]
+      if (target=="joint") {
+        u <- forwardsolve(t(L),residual)
+        log_joint[i] <- log_joint[i] - .5*(k*log(2*pi)+sum(u^2)) - sum(log(diag(L)))
+      } else {
+        Q <- chol2inv(L)
+        variance[i,rows] <- 1 / diag(Q)
+        mean[i,rows] <- a$y[rows] - drop(Q %*% residual) * variance[i,rows]
+      }
+    }
+  }
+  if (target=="joint") unname(log_joint) else list(mean=mean,variance=variance)
+}
+
+.target_log_lik <- function(a, draws, location, tau) {
+  if (a$family != "normal") return(rowSums(.pair_log_rows(a, draws, location, tau)))
+  if (!is.null(a$V) && !.selected(a)) return(.mv_terms(a, draws, location, tau, "joint"))
+  rowSums(.normal_log_rows(a, draws, location, tau))
+}
+
+.selected <- function(a) length(a$bias$cuts) > 2L
+
+.joint_log_lik <- function(a, draws) {
+  if (!is.matrix(draws) || !all(c(a$design$ids, "tau") %in% colnames(draws))) .invalid("Missing likelihood coordinates.")
+  location <- draws[, a$design$ids, drop = FALSE] %*% t(a$design$matrix)
+  .target_log_lik(a, draws, location, .study_scales(a, draws))
+}
+
+.conditional_loglik <- function(a, rows, location, tau, draws = NULL) {
+  if (!identical(dim(location),dim(tau)) || ncol(location) != length(a$y) || nrow(location) != length(rows)) {
+    .invalid("Unaligned conditional likelihood inputs.")
+  }
+  if (is.null(draws)) draws <- a$draws[rows,,drop=FALSE]
+  if (!is.matrix(draws) || nrow(draws)!=length(rows)) .invalid("Invalid conditional proposal block.")
+  .target_log_lik(a, draws, location, tau)
+}
+
+# For one shared Gaussian intercept, use the retained rows' conjugate
+# posterior to integrate the held-out factor. Never subtract large log scores.
+.cluster_terms <- function(a, unit, score) {
+  tau <- .tau_draws(a)
+  location <- .observed_location(a, .location(a))
+  v <- sweep(.within(a,a$draws,tau)^2, 2L, a$se^2, "+")
+  b <- tau * sqrt(a$draws[,"rho"])
+  powers <- if (is.null(a$weights)) rep(1,ncol(v)) else a$weights
+  precision <- sweep(1/v, 2L, powers, "*")
+  r <- rep(a$y, each=nrow(v)) - location
+  residual <- r
+  var <- if (score) 1/precision else v
+  offsets <- .5 * (sweep(log(2*pi*v), 2L, 1-powers, "*") - rep(log(powers), each=nrow(v)))
+  sets <- split(seq_along(a$cluster),a$cluster)
+  joint <- matrix(0, nrow(v), length(sets))
+  for (g in seq_along(sets)) {
+    j <- sets[[g]]
+    cross <- precision[,j,drop=FALSE] * b[,j,drop=FALSE]
+    diag_part <- cross * b[,j,drop=FALSE]
+    rhs <- cross * r[,j,drop=FALSE]
+    if (unit == "cluster") {
+      q <- 1 + rowSums(diag_part)
+      gamma <- rowSums(rhs)/q
+      adjusted <- r[,j,drop=FALSE] - b[,j,drop=FALSE] * gamma
+      joint[,g] <- -.5 * (log(q) + gamma^2 + rowSums(precision[,j,drop=FALSE] * adjusted^2 +
+                         sweep(log(2*pi*v[,j,drop=FALSE]),2L,powers[j],"*")))
+    } else {
+      for (t in seq_along(j)) {
+        i <- j[t]
+        q <- 1 + rowSums(diag_part[,-t,drop=FALSE])
+        residual[,i] <- r[,i] - b[,i] * rowSums(rhs[,-t,drop=FALSE]) / q
+        var[,i] <- var[,i] + b[,i]^2 / q
+      }
+    }
+  }
+  if (unit == "cluster") return(joint)
+  if (!score) return(list(mean = rep(a$y,each=nrow(v)) - residual, variance = var))
+  stats::dnorm(residual, sd = sqrt(var), log = TRUE) + offsets
+}
+
+.loo_predictive_normal <- function(a) {
+  if (a$family != "normal") .unsupported("Gaussian predictions for counts")
+  loc <- .location(a)
+  tau <- .tau_draws(a)
+  if (!is.null(a$V) && !.selected(a)) return(.mv_terms(a,a$draws,loc,tau,"estimate"))
+  if (a$multilevel && !.selected(a)) return(.cluster_terms(a,"estimate",FALSE))
+  center <- .observed_location(a, .cluster_location(a,a$draws,loc,tau))
+  list(mean = center, variance = sweep(.within(a,a$draws,tau)^2, 2L, a$se^2, "+"))
+}
+
+.gaussian_cdf <- function(a,y) {
+  y <- rep_len(y,length(a$y))
+  frame <- .loo_predictive_normal(a)
+  if (.selected(a)) return(.selection_parts(a,a$draws,frame$mean,sqrt(frame$variance),y))
+  matrix(stats::pnorm(rep(y,each=nrow(a$draws)),frame$mean,sqrt(frame$variance)),nrow(a$draws))
+}
+
+.gaussian_density <- function(a,y) {
+  y <- rep_len(y,length(a$y))
+  frame <- .loo_predictive_normal(a)
+  sd <- sqrt(frame$variance)
+  answer <- matrix(stats::dnorm(rep(y,each=nrow(a$draws)),frame$mean,sd),nrow(a$draws))
+  if (.selected(a)) {
+    plan <- a$bias
+    plan$region <- .selection_regions(plan,y,a$se)
+    answer <- answer * exp(.selection_parts(list(bias=plan,se=a$se,y=y),a$draws,frame$mean,sd))
+  }
+  answer
 }
 
 log_lik <- function(object, ...) UseMethod("log_lik")
@@ -19,125 +219,22 @@ log_lik <- function(object, ...) UseMethod("log_lik")
 log_lik.brma <- function(object, unit = "estimate", ...) {
   a <- .analysis(object)
   .no_dots(...)
-  if (!identical(unit, "estimate")) .unsupported("A grouped score")
-  mu <- .observed_location(a, .location(a))
-  sigma <- sqrt(outer(a$draws[, "tau"]^2, a$se^2, "+"))
-  ll <- stats::dnorm(rep(a$y, each = nrow(mu)), mu, sigma, log = TRUE)
-  dim(ll) <- dim(mu)
-  b <- a$bias
-  if (!is.null(b) && length(b$cuts) > 2L) {
-    weights <- a$draws[, sprintf("omega[%d]", seq_len(length(b$cuts) - 1L)), drop = FALSE]
-    for (i in which(!b$exempt)) {
-      z <- outer(b$sign * mu[, i], b$z * a$se[i], function(m, c) c - m) / sigma[, i]
-      upper <- z[, -ncol(z), drop = FALSE]
-      lower <- z[, -1L, drop = FALSE]
-      prob <- stats::pnorm(upper) - stats::pnorm(lower)
-      right <- lower > 0
-      prob[right] <- stats::pnorm(-lower[right]) - stats::pnorm(-upper[right])
-      denominator <- rowSums(weights * prob)
-      if (any(denominator <= 0)) .unsupported("A selection normalizer beyond the numerical range")
-      ll[, i] <- ll[, i] + log(weights[, b$region[i]]) - log(denominator)
-    }
+  if (!unit %in% c("estimate","cluster")) .invalid("Choose estimate or cluster scores.")
+  if (unit == "cluster" && (!a$multilevel || a$family != "normal" || .selected(a))) {
+    .unsupported("Cluster deletion for this observation model")
   }
-  colnames(ll) <- paste0("yi[", seq_len(ncol(ll)), "]")
+  if (a$family != "normal") {
+    ll <- .count_scores(a)
+  } else if (a$multilevel && !.selected(a)) {
+    ll <- .cluster_terms(a, unit, TRUE)
+  } else if (!is.null(a$V) && !.selected(a)) {
+    frame <- .loo_predictive_normal(a)
+    ll <- matrix(stats::dnorm(rep(a$y,each=nrow(a$draws)), frame$mean, sqrt(frame$variance), log=TRUE),nrow(a$draws))
+  } else {
+    ll <- .normal_log_rows(a, a$draws, .location(a), .tau_draws(a))
+  }
+  colnames(ll) <- sprintf(if (unit=="cluster") "cluster[%d]" else "yi[%d]", seq_len(ncol(ll)))
+  if (a$multilevel || !is.null(a$V)) attr(ll,"retained_context") <-
+    if (unit == "cluster") "new_cluster" else if (a$family != "normal" || .selected(a)) "fitted_cluster" else "other_estimates"
   ll
 }
-
-.prediction <- function(values, chains, probs) {
-  colnames(values) <- sprintf("mu[%d]", seq_len(ncol(values)))
-  rownames(values) <- NULL
-  structure(values, class = c("brma_samples", "matrix", "array"), chains = chains, probs = probs)
-}
-
-predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TRUE,
-                         output_measure = NULL, transform = NULL, probs = c(.025, .975),
-                         bias_adjusted = TRUE, quiet = FALSE, conditional = FALSE, V_new = NULL,
-                         conditioning_depth = "marginal", ...) {
-  a <- .analysis(object)
-  .no_dots(...)
-  if (!is.null(V_new) || !is.null(output_measure) || !is.null(transform) ||
-      !identical(conditioning_depth, "marginal") || !identical(as_measure, TRUE)) {
-    .unsupported("That prediction scale or conditioning target")
-  }
-  if (!identical(type, "terms")) .unsupported(paste("Prediction type", type))
-  if (!.flag(bias_adjusted, "bias_adjusted") && !is.null(newdata) && !is.null(a$bias)) {
-    .unsupported("New-data predictions with sampling bias")
-  }
-  value <- if (isTRUE(newdata)) {
-    .location(a, matrix(colMeans(a$design$matrix), nrow = 1L))
-  } else BayesTools::bt_formula_at(a$fit, newdata)
-  if (!bias_adjusted) value <- .observed_location(a, value)
-  keep <- if (.flag(conditional, "conditional")) a$events[, "intercept"] else rep(TRUE, nrow(value))
-  if (!any(keep)) .invalid("No sampled model satisfies this condition.")
-  .prediction(value[keep, , drop = FALSE], if (conditional) rep(1L, sum(keep)) else a$chain, probs)
-}
-
-as.data.frame.brma_samples <- function(x, row.names = NULL, optional = FALSE, ...) {
-  as.data.frame.matrix(unclass(x), row.names = row.names, optional = optional, ...)
-}
-
-summary.brma_samples <- function(object, probs = NULL, ...) {
-  .no_dots(...)
-  if (is.null(probs)) probs <- attr(object, "probs", exact = TRUE)
-  values <- unclass(object)
-  if (!is.numeric(probs) || !length(probs) || any(!is.finite(probs) | probs < 0 | probs > 1)) {
-    .invalid("Supply quantile probabilities in [0,1].")
-  }
-  ci <- vapply(seq_len(ncol(values)), function(i) {
-    unname(stats::quantile(values[, i], probs))
-  }, numeric(length(probs)))
-  ci <- t(matrix(ci, nrow = length(probs), ncol = ncol(values)))
-  colnames(ci) <- paste0("CI_", probs)
-  data.frame(component = "prediction", parameter = colnames(values),
-             Mean = colMeans(values), Median = apply(values, 2L, stats::median),
-             ci, row.names = NULL, check.names = FALSE)
-}
-
-# Allocate public names once, before the sampler runs. A moderator must
-# never overwrite a model indicator, even if its own values are binary.
-.draw_layout <- function(design, has_mods, model) {
-  layout <- list()
-  keys <- c(design$terms, "tau")
-  ids <- c(design$ids, "tau")
-  for (j in seq_along(ids)) {
-    label <- if (has_mods || ids[j] != "mu_intercept") ids[j] else "mu"
-    if (keys[j] %in% names(model$gates) && !duplicated(keys)[j]) {
-      name <- paste0(sub("\\[[0-9]+\\]$", "", label), "_indicator")
-      layout[[length(layout) + 1L]] <- list(name = name, key = keys[j], gate = TRUE)
-    }
-    layout[[length(layout) + 1L]] <- list(name = label, key = ids[j], gate = FALSE)
-  }
-  for (id in setdiff(names(model$bindings), ids)) {
-    layout[[length(layout) + 1L]] <- list(name = id, key = id, gate = FALSE)
-  }
-  labels <- vapply(layout, function(row) row$name, "")
-  if (anyDuplicated(labels)) {
-    .invalid(paste("Rename the moderator that collides with", labels[anyDuplicated(labels)]))
-  }
-  setNames(layout, labels)
-}
-
-.public_draws <- function(a) {
-  do.call(cbind, lapply(a$layout, function(row) {
-    if (row$gate) 1 + a$events[, row$key] else a$draws[, row$key]
-  }))
-}
-
-.draw_array <- function(x, chains) {
-  size <- table(chains)
-  if (!length(size) || length(unique(size)) != 1L || length(chains) != nrow(x)) {
-    .invalid("The retained rows do not form complete chains.")
-  }
-  posterior::as_draws_array(array(as.numeric(x), c(as.integer(size[1L]), length(size), ncol(x)),
-    dimnames = list(NULL, NULL, colnames(x))))
-}
-as_draws_array.brma <- function(x, include_auxiliary = FALSE, ...) {
-  a <- .analysis(x)
-  .no_dots(...)
-  .draw_array(.public_draws(a), a$chain)
-}
-as_draws_matrix.brma <- function(x, include_auxiliary = FALSE, ...) {
-  posterior::as_draws_matrix(as_draws_array.brma(x, include_auxiliary, ...))
-}
-as_draws_array.brma_samples <- function(x, ...) .draw_array(x, attr(x, "chains", exact = TRUE))
-as_draws_matrix.brma_samples <- function(x, ...) posterior::as_draws_matrix(as_draws_array.brma_samples(x))

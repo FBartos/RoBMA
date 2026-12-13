@@ -1,0 +1,89 @@
+\name{radial}
+\alias{radial}
+\alias{radial.brma}
+\alias{galbraith}
+\alias{galbraith.brma}
+\alias{qqnorm.brma}
+\alias{funnel}
+\alias{funnel.brma}
+\alias{bfunnel}
+\alias{bfunnel.brma}
+\alias{bfunnel.default}
+\alias{regplot}
+\alias{regplot.brma}
+\alias{as_metafor_forest}
+\alias{as_metafor_forest.brma}
+\alias{forest.brma}
+\alias{forest.metafor_forest.brma}
+\title{Study-level plots and predictive contours}
+\description{View residual quantiles, radial coordinates, outcome or residual funnels, regression predictions or forest summaries.}
+\usage{
+radial(x, ...)
+
+\method{radial}{brma}(x, center = FALSE, xlim, zlim, xlab, zlab, atz, aty, steps = 7, level = 95,
+    digits = 2, transf, targs, plot_type = "base", ...)
+
+galbraith(x, ...)
+
+\method{galbraith}{brma}(x, ...)
+
+\method{qqnorm}{brma}(y, type = "rstudent", unit = "estimate", conditioning_depth = "marginal",
+    envelope = TRUE, conf_level = 95, bonferroni = FALSE, reps = 1000, smooth = TRUE,
+    xlim, ylim, xlab, ylab, plot_type = "base", max_samples = Inf, ...)
+
+funnel(x, ...)
+
+\method{funnel}{brma}(x, residual, type = "LOO-PIT", unit = "estimate", conditioning_depth = "marginal",
+    sampling_heterogeneity = TRUE, sampling_bias = TRUE, max_samples = 10000,
+    plot_type = "base", ...)
+
+bfunnel(x, ...)
+
+\method{bfunnel}{brma}(x, sampling_heterogeneity = TRUE, sampling_bias = TRUE, max_samples = 10000,
+    plot_type = "base", ...)
+
+\method{bfunnel}{default}(x, ...)
+
+regplot(x, ...)
+
+\method{regplot}{brma}(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si = FALSE, level = 95,
+    at = NULL, digits = 2, transf = NULL, atransf = NULL, targs = NULL, refline = NULL,
+    psize = NULL, plim = c(0.5, 3), by = NULL, legend = TRUE, xlab = NULL, ylab = NULL,
+    xlim = NULL, ylim = NULL, sampling_bias = TRUE, sei = NULL, max_samples = 10000,
+    plot_type = "base", as_data = FALSE, ...)
+
+as_metafor_forest(x, ...)
+
+\method{as_metafor_forest}{brma}(x, level = 95, addpred = FALSE, newdata = NULL, bias_adjusted = TRUE,
+    conditional = FALSE, ...)
+
+\method{forest}{brma}(x, addfit = TRUE, addpred = FALSE, newdata = NULL, predstyle = "line",
+    mlab = NULL, row = -1, level = 95, bias_adjusted = TRUE, conditional = FALSE,
+    as_data = FALSE, predlim, border, constarea, ...)
+
+\method{forest}{metafor_forest.brma}(x, addfit = TRUE, predstyle = "line", mlab = NULL, row = -1, predlim,
+    border, constarea, ...)
+}
+\arguments{
+\item{x, y}{A fitted brma object, or a prepared forest result for the metafor forest method.}
+\item{center, atz, aty, steps}{Center the radial slopes at the pooled mean. Supply standardized or effect-size ticks, or a target tick count.}
+\item{level, conf_level}{Interval level as a percentage.}
+\item{xlim, ylim, zlim, xlab, ylab, zlab}{Plot limits and labels.}
+\item{transf, atransf, targs, digits}{Transform the values or axis labels, with optional arguments and rounding.}
+\item{residual, type, unit, conditioning_depth}{Choose residual mode and the residual target. LOO-PIT uses deletion conditioning and requires a fitted LOO result.}
+\item{envelope, bonferroni, smooth, reps}{Draw an analytic normal order-statistic envelope. Optionally adjust simultaneous coverage or smooth the bounds. Reps is accepted for compatibility.}
+\item{sampling_heterogeneity, sampling_bias}{Include heterogeneity or the fitted publication-bias mechanisms in the sampling law.}
+\item{max_samples}{Maximum number of posterior draws for predictive summaries.}
+\item{mod, at, by}{The moderator, prediction grid and optional grouping moderator.}
+\item{pred, ci, pi, si}{Display the mean, credible interval, new true-effect interval or sampling interval.}
+\item{sei}{Reference standard error. Defaults to the median observed standard error.}
+\item{refline, psize, plim, legend}{Reference line, point sizes, point-size range and group legend.}
+\item{newdata, addfit, addpred}{Optional single prediction row and forest overlay controls.}
+\item{bias_adjusted, conditional}{Remove bias adjustments or condition the forest summary on effect inclusion.}
+\item{predstyle, mlab, row, predlim, border, constarea}{Forest summary settings for metafor.}
+\item{as_data}{Return the computed data without drawing.}
+\item{plot_type}{Either base or ggplot.}
+\item{...}{Extra graphical arguments. The QQ, radial and funnel routes accept as_data = TRUE here.}
+}
+\value{With as_data, the plot tables. Otherwise a ggplot object or an invisible base result. Base QQ returns the x and y quantiles. The forest converter returns a metafor_forest.brma object.}
+\details{The plug-in funnel first estimates location and root mean square heterogeneity within each occupied joint model. Posterior predictive funnels use individual rows. Both invert the mixture of sampling distributions. Continuous regression credible limits use Harrell-Davis quantiles. Prediction intervals integrate newly realized effects. GLMM sampling intervals are a descriptive approximation on the effect-size scale. Study-level plots also support \code{prepare_plot()} and \code{draw_plot()}.}

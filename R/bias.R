@@ -21,6 +21,12 @@ prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, u
 
 wf_cumulative <- function(alpha = NULL) list(type = "cumulative", alpha = alpha)
 wf_fixed <- function(omega) list(type = "fixed", omega = omega)
+wf_independent <- function(prior, scale = "omega") {
+  if (!inherits(prior,"bt_law") || !is.character(scale) || length(scale) != 1L ||
+      !scale %in% c("omega","log_omega")) .invalid("Specify a scalar weight law on omega or log_omega.")
+  if (scale == "omega" && prior$lower < 0) .invalid("Publication weights must have nonnegative support.")
+  list(type = "independent", prior = prior, scale = scale)
+}
 
 prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
                                  weights = wf_cumulative(), reference = "most_significant",
@@ -31,7 +37,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
       any(diff(c(0, steps, 1)) <= 0)) .invalid("Supply increasing p-value cuts inside (0, 1).")
   size <- length(steps) + 1L
   if (identical(weights$type, "cumulative")) {
-    if (is.null(weights$alpha)) weights$alpha <- rep(1, size)
+    if (is.null(weights$alpha)) weights$alpha <- rep(RoBMA.get_option("default_bias_weightfunction.alpha"), size)
     if (!is.numeric(weights$alpha) || length(weights$alpha) != size ||
         any(!is.finite(weights$alpha) | weights$alpha <= 0)) .invalid("Invalid Dirichlet concentrations.")
   } else if (identical(weights$type, "fixed")) {
@@ -39,6 +45,8 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
     if (!is.numeric(w) || length(w) != size || any(!is.finite(w) | w < 0) || w[1L] != 1) {
       .invalid("Supply one nonnegative weight per bin with first weight one.")
     }
+  } else if (identical(weights$type, "independent")) {
+    weights <- wf_independent(weights$prior, weights$scale)
   } else .unsupported("This weight law")
   .mechanism("selection", prior_weights, side = side, steps = steps, weights = weights)
 }
@@ -54,8 +62,8 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
     })
   }
   weight <- if (type == "PP") .5 else .25
-  c(selection, list(prior_PET("cauchy", list(0, 1), prior_weights = weight),
-                    prior_PEESE("cauchy", list(0, 5 * sqrt(2) / unit), prior_weights = weight)))
+  c(selection, list(prior_PET("cauchy", list(0, RoBMA.get_option("default_bias_PET.scale")), prior_weights = weight),
+                    prior_PEESE("cauchy", list(0, RoBMA.get_option("default_bias_PEESE.scale") * sqrt(2) / unit), prior_weights = weight)))
 }
 
 .branches <- function(x) {
@@ -108,6 +116,20 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   if (any(diff(z) >= 0) || (length(z) > 2L && any(!is.finite(z[-c(1L, length(z))])))) {
     .invalid("A selection cut is beyond the available probability range.")
   }
+  plan <- list(branches = branches, kind = kind, alternative = alternative,
+       prior = mass / sum(mass), sign = sign,
+       cuts = cuts, map = map, z = z, direct = direct, reflected = reflected, exempt = exempt)
+  plan$region <- .selection_regions(plan,y,se)
+  plan
+}
+
+.selection_regions <- function(plan,y,se) {
+  z <- plan$z
+  sign <- plan$sign
+  cuts <- plan$cuts
+  direct <- plan$direct
+  reflected <- plan$reflected
+  exempt <- plan$exempt
   region <- rep(1L, length(y))
   for (j in which(is.finite(z))) {
     value <- sign * y
@@ -118,9 +140,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
     }
     region <- region + (value < limit | (boundary & cuts[j] %in% reflected))
   }
-  list(branches = branches, kind = kind, alternative = alternative,
-       prior = mass / sum(mass), sign = sign,
-       cuts = cuts, map = map, z = z, region = region, exempt = exempt)
+  region
 }
 
 .bias_code <- function(plan) {
@@ -148,6 +168,11 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
       k <- length(p$steps) + 1L
       if (p$weights$type == "fixed") {
         weights <- sprintf("%.17g", p$weights$omega[plan$map[[j]]])
+      } else if (p$weights$type == "independent") {
+        names <- paste0("weight", j, "bin", seq.int(2L,k))
+        code <- c(code, vapply(names, function(name) bt_law_jags(p$weights$prior, name), ""))
+        if (p$weights$scale == "log_omega") names <- paste0("exp(", names, ")")
+        weights <- c("1", names)[plan$map[[j]]]
       } else {
         alpha <- paste0("alpha", j)
         data[[alpha]] <- p$weights$alpha
@@ -180,10 +205,10 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 # or artificial bound on the model parameters enters the graph.
 .observation_code <- function(plan, y, se) {
   if (is.null(plan)) {
-    return(list(code = "for(i in 1:N){ y[i] ~ dnorm(eta[i], prec[i]) }", data = list(y = y)))
+    return(list(code = "for(i in 1:N){ y[i] ~ dnorm(linear[i], prec[i]) }", data = list(y = y)))
   }
   data <- list(y = plan$sign * y, eligible = as.numeric(!plan$exempt))
-  code <- sprintf("for(i in 1:N){ loc[i] <- %d * eta[i] + eligible[i] * (PET * se[i] + PEESE * pow(se[i], 2)) }", plan$sign)
+  code <- sprintf("for(i in 1:N){ loc[i] <- %d * linear[i] + eligible[i] * (PET * se[i] + PEESE * pow(se[i], 2)) }", plan$sign)
   bins <- length(plan$cuts) - 1L
   if (bins == 1L || all(plan$exempt)) {
     return(list(code = c(code, "for(i in 1:N){ y[i] ~ dnorm(loc[i], prec[i]) }"), data = data))

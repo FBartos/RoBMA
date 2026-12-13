@@ -1,0 +1,362 @@
+interpret <- function(object, ...) UseMethod("interpret")
+interpret.default <- function(object, ...) .invalid("Supply a fitted brma analysis.")
+
+.interpret_record <- function(section, item, kind, source = NA_character_, row = NA_character_,
+                              label = NA_character_, text = NA_character_, parameter = NA_character_,
+                              units = NA_character_, conditioning = NA_character_,
+                              central = NA_character_, value = NA_real_, limits = c(NA_real_, NA_real_),
+                              probs = c(NA_real_, NA_real_), bf = NA_real_,
+                              name = NA_character_, bound = NA_character_) {
+  evidence <- kind == "evidence"
+  data.frame(record_id = paste(section, item, kind, sep = "."), kind = kind, section = section,
+    item_id = item, source = source, row = row, order = 0, label = label, text = text,
+    parameter = parameter, units = units, conditioning = conditioning, central_name = central,
+    central_value = value, lower_value = limits[1L], upper_value = limits[2L], lower_prob = probs[1L],
+    upper_prob = probs[2L], interval_level = diff(probs), BF_value = bf, BF_name = name,
+    BF_scale = if (evidence) "linear" else NA_character_,
+    BF_orientation = if (evidence) "inclusion_over_exclusion" else NA_character_,
+    BF_bound_operator = bound, BF_canonical_value = bf, BF_canonical_bound_operator = bound,
+    BF_canonical_orientation = if (evidence) "target_over_complement" else NA_character_,
+    BF_target = NA_character_, BF_complement = NA_character_, stringsAsFactors = FALSE)
+}
+
+.interpret_text <- function(records, digits, averaged) {
+  format_value <- function(x) formatC(x, format = "f", digits = digits)
+  vapply(seq_len(nrow(records)), function(i) {
+    r <- records[i, ]
+    if (r$kind == "header") return(r$text)
+    if (r$kind == "evidence") {
+      bf <- r$BF_value
+      if (is.na(bf)) return(paste("Evidence is unavailable for", r$label))
+      if (bf == 1 && is.na(r$BF_bound_operator)) return(paste("No evidence for or against", r$label))
+      strength <- if (abs(log(bf)) > log(10)) "Strong" else if (abs(log(bf)) > log(3)) "Moderate" else "Weak"
+      operator <- if (is.na(r$BF_bound_operator)) "=" else r$BF_bound_operator
+      name <- r$BF_name
+      if (bf < 1 || (bf == 1 && operator == "<")) {
+        direction <- "against"
+        bf <- 1 / bf
+        name <- switch(name, BF10 = "BF01", BFrf = "BFfr", BFpb = "BFbp", "Exclusion BF")
+        operator <- switch(operator, "<" = ">", ">" = "<", "=")
+      } else direction <- "in favor of"
+      return(sprintf("%s evidence %s %s (%s %s %s).", strength, direction, r$label, name,
+                     operator, format_value(bf)))
+    }
+    if (!is.finite(r$central_value)) return(paste("No eligible draws for", r$label))
+    conditional <- if (is.na(r$conditioning)) "" else paste0(" (", r$conditioning, ")")
+    sprintf("%s%s %s %s = %s, %g%% CrI [%s, %s]%s.", r$label,
+            if (averaged) " model-averaged" else "", r$central_name, r$parameter,
+            format_value(r$central_value), 100 * r$interval_level,
+            format_value(r$lower_value), format_value(r$upper_value), conditional)
+  }, "")
+}
+
+.interpret_effect <- function(x, central) {
+  if (!length(x)) return(NA_real_)
+  if (central == "mean") return(mean(x))
+  if (central == "median") return(stats::median(x))
+  if (all(x == x[1L])) return(x[1L])
+  d <- stats::density(x)
+  d$x[which.max(d$y)]
+}
+
+interpret.brma <- function(object, output_measure = NULL, transform = NULL, conditional = FALSE,
+                           scope = "core", probs = c(.025, .975), central = NULL,
+                           priors = FALSE, digits = 3, ...) {
+  a <- .analysis(object)
+  dots <- list(...)
+  if (length(dots)) {
+    if (!identical(names(dots), "output_scale") || !is.null(output_measure)) {
+      .invalid("Supply only supported interpretation settings.")
+    }
+    warning("The output_scale argument is deprecated. Use output_measure.", call. = FALSE)
+    output_measure <- dots$output_scale
+  }
+  .flag(priors, "priors")
+  if (.flag(conditional, "conditional") && !a$averaged) {
+    .invalid("Conditional interpretation requires a model-averaged fit.")
+  }
+  sections <- c("components", "estimates", "moderators", "scale", "bias")
+  if (!is.character(scope) || !length(scope) || any(!scope %in% c("all", "core", sections))) {
+    .invalid("Choose core, all, components, estimates, moderators, scale or bias.")
+  }
+  if ("all" %in% scope) scope <- sections
+  if ("core" %in% scope) scope <- c(setdiff(scope, "core"), "components", "estimates")
+  scope <- unique(scope)
+  if (length(.estimate_probs(probs)) != 2L) .invalid("Choose two distinct interval probabilities.")
+  probs <- sort(probs)
+  if (!is.numeric(digits) || length(digits) != 1L || !is.finite(digits) ||
+      digits != floor(digits) || digits < 0 || digits > 50) .invalid("Choose 0 to 50 decimal places.")
+  effect_mode <- is.null(central) && identical(toupper(transform), "EXP")
+  central <- if (is.null(central)) "mean" else match.arg(central, c("mean", "median"))
+  summary <- summary(object, probs = unique(c(probs[1L], .5, probs[2L])), conditional = conditional,
+                     include_mcmc_diagnostics = FALSE)
+  rows <- list(.interpret_record("model", "header", "header", text = paste0(summary$name, ".")))
+  key <- function(x) gsub("[^[:alnum:]]+", "_", x)
+  # Evidence always has the inclusion orientation in the numerical record.
+  # A bound and its direction are carried into the displayed reciprocal.
+  for (section in intersect(c("components", "moderators", "scale", "bias"), scope)) {
+    table <- switch(section, moderators = summary$inclusion_mods, scale = summary$inclusion_scale,
+                    summary$inclusion_components)
+    if (!length(table) || (section == "bias" && "components" %in% scope)) next
+    for (i in seq_len(nrow(table))) {
+      row <- rownames(table)[i]
+      if (section == "bias" && row != "Publication Bias") next
+      type <- if (section == "moderators") "location" else section
+      label <- if (section %in% c("components", "bias")) {
+        if (row == "Effect") "the effect" else tolower(row)
+      } else paste(type, "term", row)
+      item <- if (section %in% c("components", "bias")) key(tolower(row)) else
+        paste0(type, "_inclusion.", key(row))
+      bound <- attr(table$inclusion_BF, "bound_operator")
+      rows[[length(rows) + 1L]] <- .interpret_record(section, item, "evidence",
+        source = paste0(type, "_tests"), row = row, label = label,
+        bf = as.numeric(table$inclusion_BF[i]),
+        name = switch(row, Effect = "BF10", Heterogeneity = "BFrf", "Publication Bias" = "BFpb", "BF"),
+        bound = if (length(bound)) bound[i] else NA_character_)
+    }
+  }
+  estimate <- function(x, item, label, parameter, source, section = "estimates", center = central,
+                       event = NULL, row = parameter) {
+    x <- as.numeric(x)
+    limits <- if (length(x)) stats::quantile(x, probs, names = FALSE) else c(NA_real_, NA_real_)
+    .interpret_record(section, item, "estimate", source, row, label, parameter = parameter,
+      conditioning = if (conditional && !is.null(event)) paste("conditional on", event, "inclusion") else NA_character_,
+      central = center, value = .interpret_effect(x, center), limits = limits, probs = probs)
+  }
+  if ("estimates" %in% scope) {
+    pooled <- pooled_effect(object, output_measure = output_measure, transform = transform,
+                            probs = probs, conditional = conditional)
+    measure <- if (is.null(output_measure)) a$measure else output_measure
+    units <- switch(measure, SMD = "standardized mean difference", ZCOR = "Fisher's z",
+                    COR = "correlation", GEN = "effect", RD = "risk difference",
+                    if (identical(toupper(transform), "EXP")) measure else paste("log", measure))
+    rows[[length(rows) + 1L]] <- estimate(pooled, "effect", "Pooled effect", units, "pooled_effect",
+      center = if (effect_mode) "mode" else central, event = "effect")
+    tau <- pooled_heterogeneity(object, probs = probs, conditional = conditional)
+    if (!inherits(tau, "brma_samples_list")) tau <- list(heterogeneity = tau)
+    for (id in names(tau)) {
+      item <- if (length(tau) == 1L) "heterogeneity" else paste("heterogeneity", key(id), sep = ".")
+      label <- if (length(tau) == 1L) "Pooled heterogeneity" else paste("Pooled heterogeneity for", id)
+      rows[[length(rows) + 1L]] <- estimate(tau[[id]], item, label, "tau", "pooled_heterogeneity",
+                                           event = "heterogeneity")
+    }
+  }
+  for (block in .summary_blocks(object, a, FALSE)) {
+    section <- switch(block$section, location = "moderators", common = "estimates", block$section)
+    if (!section %in% scope || (section == "estimates" && !identical(block$labels, "rho"))) next
+    index <- if (conditional) block$event else rep(TRUE, nrow(block$values))
+    for (j in seq_along(block$labels)) {
+      id <- block$labels[j]
+      prefix <- switch(section, moderators = "Location", scale = "Scale", bias = "Publication-bias", "Allocation")
+      item <- if (section == "estimates") "rho" else paste0(key(tolower(prefix)), "_estimate.", key(id))
+      rows[[length(rows) + 1L]] <- estimate(block$values[index, j], item, paste(prefix, "estimate"),
+        id, paste0(section, "_estimates"), section, event = id)
+    }
+  }
+  records <- do.call(rbind, rows)
+  records$order <- seq_len(nrow(records)) - 1
+  records$record_id <- make.unique(records$record_id)
+  class(records) <- c("BayesTools_interpret_records", "data.frame")
+  value <- .interpret_text(records, digits, a$averaged)
+  names(value) <- make.unique(ifelse(records$kind == "header", "model",
+                                    paste(records$section, records$item_id, sep = ".")))
+  prior_text <- if (priors) c("Prior distributions", utils::capture.output(print_prior(object)))
+  structure(value, class = c("interpret.brma", "character"), scope = scope,
+            conditional = conditional, priors = prior_text, records = records)
+}
+
+print.interpret.brma <- function(x, ...) {
+  .no_dots(...)
+  cat(c(as.character(x), attr(x, "priors")), sep = "\n")
+  invisible(x)
+}
+
+# This runtime uses JAGS nodes directly. There is no process-level RoBMA
+# normalizer cache and no corrected native sampler instrumentation.
+selection_cache_info <- function(clear = FALSE, component = c("all", "exact", "coarse")) {
+  .flag(clear, "clear")
+  component <- match.arg(component)
+  parts <- if (component == "all") c("total", "exact", "coarse") else component
+  bytes <- ifelse(parts == "total", 0, NA_real_)
+  out <- data.frame(component = parts, capacity_bytes = bytes, allocated_bytes = bytes,
+                    peak_bytes = bytes, entries = 0, hits = NA_real_, misses = NA_real_,
+                    evictions = NA_real_, resets = NA_real_, allocation_failures = NA_real_)
+  attr(out, "available") <- FALSE
+  out
+}
+
+remove_selection_cache <- function(object) {
+  .analysis(object)
+  object
+}
+
+selection_sampler_info <- function(clear = FALSE, fit = NULL) {
+  .flag(clear, "clear")
+  if (is.null(fit)) {
+    return(data.frame(component = "coarse_corrected", proposed = NA_real_, accepted = NA_real_,
+                      correction_rejected = NA_real_, acceptance_rate = NA_real_))
+  }
+  .analysis(fit)
+  if (clear) .invalid("A fitted sampler record cannot be cleared.")
+  data.frame(sampler = NA_character_, min_acceptance = NA_real_, samplers = NA_real_,
+             fallback_samplers = NA_real_, fallback_low_acceptance = NA_real_,
+             sampling_proposed = NA_real_, sampling_accepted = NA_real_, sampling_judged = NA_real_,
+             acceptance_rate = NA_real_, min_sampler_rate = NA_real_, complete = FALSE)
+}
+
+.sensitivity_settings <- function(max_posterior_samples = 256L, latent_samples = 512L,
+                                  seed = 1L, integration_control = NULL) {
+  if (!identical(max_posterior_samples, Inf)) {
+    max_posterior_samples <- .bridge_count(max_posterior_samples, "max_posterior_samples")
+    if (max_posterior_samples < 10L) .invalid("Use at least ten posterior samples.")
+  }
+  latent_samples <- .bridge_count(latent_samples, "latent_samples")
+  if (latent_samples < 2L) .invalid("Use at least two latent samples.")
+  if (!is.numeric(seed) || length(seed) != 1L || !is.null(dim(seed)) || !is.finite(seed) ||
+      seed < 0 || seed > .Machine$integer.max || seed != floor(seed)) .invalid("Use a nonnegative integer seed.")
+  if (!is.null(integration_control)) {
+    if (!is.list(integration_control) || !length(integration_control) ||
+        anyDuplicated(names(integration_control)) ||
+        !all(names(integration_control) %in% names(formals(set_selection_likelihood_control)))) {
+      .invalid("Supply the settings from set_selection_likelihood_control().")
+    }
+    integration_control <- do.call(set_selection_likelihood_control, integration_control)
+  }
+  list(max_posterior_samples = max_posterior_samples, latent_samples = latent_samples,
+       seed = as.integer(seed), integration_control = integration_control)
+}
+
+# Normalize the context weights around their empirical mean. The delta
+# method for both statistics includes uncertainty in this normalizer.
+.context_distances <- function(log_mass) {
+  w <- exp(log_mass - max(log_mass))
+  w <- w / mean(w)
+  ess <- 1 / mean(w^2)
+  tv <- mean(abs(w - 1)) / 2
+  se <- function(x) stats::sd(x) / sqrt(length(w))
+  ess_se <- se(2 * ess * w - ess^2 * w^2)
+  tv_se <- se((abs(w - 1) - w * mean(w * sign(w - 1))) / 2)
+  c(ess_fraction = ess, total_variation = tv, log_weight_iqr = stats::IQR(log_mass, type = 8),
+    ess_fraction_mcse = ess_se, total_variation_mcse = tv_se)
+}
+
+.context_draws <- function(a, rows, groups, settings) {
+  n <- settings$latent_samples
+  blank <- c(ess_fraction = 1, total_variation = 0, log_weight_iqr = 0,
+             ess_fraction_mcse = 0, total_variation_mcse = 0)
+  distances <- array(rep(blank, length(rows) * length(groups)),
+                     dim = c(length(blank), length(rows), length(groups)),
+                     dimnames = list(names(blank), NULL, NULL))
+  if (!isTRUE(a$multilevel)) return(distances)
+  had_seed <- exists(".Random.seed", .GlobalEnv, inherits = FALSE)
+  if (had_seed) before <- get(".Random.seed", .GlobalEnv, inherits = FALSE)
+  kinds <- RNGkind()
+  on.exit({
+    do.call(RNGkind, as.list(kinds))
+    if (had_seed) assign(".Random.seed", before, .GlobalEnv) else rm(".Random.seed", envir = .GlobalEnv)
+  })
+  set.seed(settings$seed, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+  draws <- a$draws[rows, , drop = FALSE]
+  mu <- draws[, a$design$ids, drop = FALSE] %*% t(a$design$matrix)
+  tau <- .study_scales(a, draws)
+  within <- sqrt(sweep(.within(a, draws, tau)^2, 2L, a$se^2, "+"))
+  between <- tau * sqrt(draws[, "rho"])
+  omega <- sprintf("omega[%d]", seq_len(length(a$bias$cuts) - 1L))
+  for (i in seq_along(rows)) {
+    if (a$bias$kind[draws[i, "bias_indicator"]] != "selection" || all(between[i, ] == 0)) next
+    # Draw one context per cluster, shared by every row within the cluster.
+    gamma <- matrix(stats::rnorm(n * length(groups)), nrow = n)
+    mean <- sweep(gamma[, a$cluster, drop = FALSE], 2L, between[i, ], "*")
+    mean <- sweep(mean, 2L, mu[i, ], "+")
+    sd <- matrix(within[i, ], nrow = n, ncol = length(a$y), byrow = TRUE)
+    selection <- draws[rep(i, n), omega, drop = FALSE]
+    logs <- .selection_parts(a, selection, mean, sd, normalizer = TRUE)
+    for (j in seq_along(groups)) {
+      masses <- rowSums(logs[, groups[[j]], drop = FALSE])
+      if (any(!is.finite(masses))) {
+        stop(errorCondition("A context normalizer is not representable.",
+          class = c("RoBMA_selection_sensitivity_normalizer_unavailable",
+                    "RoBMA_selection_sensitivity_error", "simpleError"),
+          reason = "nonfinite_normalizer", posterior_draw = rows[i],
+          latent_draw = which(!is.finite(masses))[1L], event = j, log_mass = masses, call = NULL))
+      }
+      distances[, i, j] <- .context_distances(masses)
+    }
+  }
+  distances
+}
+
+.sensitivity <- function(a, settings) {
+  if (!.selected(a) || a$family != "normal") .invalid("A fitted Gaussian selection model is required.")
+  if (length(a$mv$blocks) || (!is.null(a$V) && any(a$V[row(a$V) != col(a$V)] != 0))) {
+    .unsupported("Retained-context diagnostics for correlated sampling errors")
+  }
+  total <- nrow(a$draws)
+  rows <- unique(round(seq(1, total, length.out = min(total, settings$max_posterior_samples))))
+  groups <- if (a$multilevel) unname(split(seq_along(a$y), a$cluster)) else as.list(seq_along(a$y))
+  distance <- .context_draws(a, rows, groups, settings)
+  out <- data.frame(block = seq_along(groups),
+                    rows = vapply(groups, paste, "", collapse = ","), n_estimates = lengths(groups))
+  for (key in c("ess_fraction", "total_variation", "log_weight_iqr")) {
+    values <- vapply(seq_along(groups), function(j) {
+      stats::quantile(distance[key, , j], c(.05, .5, .95), names = FALSE, type = 8L)
+    }, numeric(3))
+    out[paste0(key, c("_q05", "_median", "_q95"))] <- as.data.frame(t(values))
+  }
+  for (key in c("ess_fraction_mcse", "total_variation_mcse")) {
+    out[[paste0(key, "_median")]] <- vapply(seq_along(groups), function(j) stats::median(distance[key, , j]), 0)
+    out[[paste0(key, "_max")]] <- vapply(seq_along(groups), function(j) max(distance[key, , j]), 0)
+  }
+  # The eligible independent Normal interval masses use analytic CDFs.
+  out$integration_relative_mcse_max <- 0
+  out$integration_relative_quadrature_error_max <- 0
+  out$posterior_samples <- length(rows)
+  out$total_posterior_samples <- total
+  out$latent_samples <- settings$latent_samples
+  model <- selection_model()
+  reference <- model
+  reference$other_random_effects <- "integrate"
+  target <- list(comparison = "retained_context_reweighting", applicable = a$multilevel,
+                 fitted = model, reference = reference, row_blocks = groups,
+                 source_roles = list(random = if (a$multilevel) list(cluster = list(retained = TRUE)) else list(),
+                                     sampling = NULL),
+                 publication_groups = NULL, likelihood_unit = "connected_source_and_publication_event",
+                 integration_control = settings$integration_control)
+  structure(out, class = c("selection_sensitivity_diagnostics", "data.frame"),
+            settings = settings, target = target)
+}
+
+.sensitivity_notify <- function(result) {
+  if (inherits(result, "error")) stop(result)
+  value <- max(result$total_variation_median)
+  note <- sprintf("Selection conditioning changes the context distribution by up to %.1f%% median total variation.", 100 * value)
+  if (value >= .10) {
+    warning(warningCondition(note, class = c("RoBMA_selection_sensitivity_warning", "simpleWarning"),
+      maximum_total_variation = value, threshold = .10, comparison = "retained_context_reweighting", call = NULL))
+  } else if (value > .05) message(note)
+  result
+}
+
+selection_sensitivity_diagnostics <- function(object, max_posterior_samples = 256L,
+                                              latent_samples = 512L, seed = 1L, integration_control = NULL) {
+  a <- .analysis(object)
+  stored <- a$results[["selection_sensitivity"]]
+  if (!is.null(stored) && missing(max_posterior_samples) && missing(latent_samples) &&
+      missing(seed) && missing(integration_control)) return(.sensitivity_notify(stored))
+  settings <- .sensitivity_settings(max_posterior_samples, latent_samples, seed, integration_control)
+  if (!identical(settings, attr(stored, "settings"))) stored <- .sensitivity(a, settings)
+  .sensitivity_notify(stored)
+}
+
+add_selection_sensitivity_diagnostics <- function(object, ...) {
+  a <- .analysis(object)
+  result <- .sensitivity(a, .sensitivity_settings(...))
+  .with_result(object, "selection_sensitivity", .sensitivity_notify(result))
+}
+
+.refresh_sensitivity <- function(fresh, stored) {
+  settings <- attr(stored, "settings")
+  result <- tryCatch(.sensitivity(.analysis(fresh), settings),
+                     error = function(e) structure(e, settings = settings))
+  .with_result(fresh, "selection_sensitivity", result)
+}

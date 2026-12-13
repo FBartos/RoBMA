@@ -13,7 +13,7 @@ test_that("a normal effect and half-normal heterogeneity integrate on the fitted
                 prior_effect = BayesTools::prior("normal", list(.1, .6)),
                 prior_heterogeneity = BayesTools::prior("normal", list(0, .35), list(0, Inf)),
                 seed = 12L, sample = 1000L, burnin = 200L, adapt = 500L, chains = 2L,
-                convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))
+                silent = TRUE, convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))
   reference <- stats::integrate(function(tau) {
     vapply(tau, function(t) {
       cov <- diag(se^2 + t^2) + .6^2
@@ -22,7 +22,15 @@ test_that("a normal effect and half-normal heterogeneity integrate on the fitted
   }, 0, Inf, rel.tol = 1e-10)
   expect_equal(logml(model), log(reference$value), tolerance = 1e-8)
   scored <- add_loo(model)
+  set.seed(220L)
   completed <- add_marglik(scored)
+  bridge <- bridgesampling::bridge_sampler(completed)
+  expect_s3_class(bridge, "bridge")
+  expect_equal(logml(completed), bridgesampling::logml(bridge))
+  expect_lt(abs(logml(completed) - log(reference$value)), .12)
+  exact <- add_marglik(completed, method = "quadrature")
+  expect_equal(logml(exact), log(reference$value), tolerance = 1e-8)
+  expect_error(bridge_sampler(exact), "No bridge")
   expect_null(.analysis(model)$results$loo)
   expect_null(.analysis(scored)$results$logml)
   expect_identical(logml(completed), .analysis(completed)$results$logml)
@@ -35,7 +43,20 @@ test_that("a normal effect and half-normal heterogeneity integrate on the fitted
   expect_equal(waic(model)$estimates, loo::waic(ll)$estimates)
   expect_equal(logml(unserialize(serialize(completed, NULL))), logml(completed))
   expect_error(loo(completed, unit = "cluster"), class = "RoBMA_unavailable")
-  expect_error(add_marglik(model, method = "warp3"), class = "RoBMA_unavailable")
+  warped <- add_marglik(scored, method = "warp3", repetitions = 2L)
+  expect_s3_class(bridge_sampler(warped), "bridge_list")
+  expect_lt(max(abs(bridge_sampler(warped)$logml - log(reference$value))), .12)
+  # Recompute the same evidence settings after extending the chains.
+  refitted <- update(warped, sample_extend = 50L, adapt = 100L)
+  expect_equal(bridge_sampler(refitted)$method, "warp3")
+  expect_equal(bridge_sampler(refitted)$repetitions, 2L)
+  comparison <- bf(warped, refitted, log = TRUE)
+  expect_equal(comparison$bf, bridge_sampler(warped)$logml - bridge_sampler(refitted)$logml)
+  expect_equal(comparison$bf_median_based, logml(warped) - logml(refitted))
+  expect_equal(nrow(as.data.frame(comparison)), 6L)
+  weights <- post_prob(warped, refitted)
+  expect_equal(as.numeric(weights[, 1L]), plogis(comparison$bf))
+  expect_equal(unname(rowSums(weights)), rep(1, 2L))
 })
 
 test_that("the marginal density carries the response-unit Jacobian", {
@@ -61,7 +82,7 @@ test_that("a shared factor gate contributes its prior probability once", {
     prior_heterogeneity = BayesTools::prior("point", list(.25)),
     prior_heterogeneity_null = BayesTools::prior("point", list(0), prior_weights = 4),
     chains = 1L, sample = 200L, burnin = 100L, adapt = 100L, seed = 3L,
-    convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))
+    silent = TRUE, convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))
   x <- .analysis(model)$design$matrix[, -1L, drop = FALSE]
   expect_identical(ncol(x), 2L)
   terms <- numeric()
@@ -82,10 +103,129 @@ test_that("fixed models use their exact likelihood and unsupported laws fail clo
     brma(yi = y, sei = se, measure = "GEN",
          prior_effect = effect, prior_heterogeneity = BayesTools::prior("point", list(0)),
          chains = 1L, sample = 100L, burnin = 50L, adapt = 100L, seed = 23L,
-         convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))
+         silent = TRUE, convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))
   }
   fixed <- fit(BayesTools::prior("point", list(.15)))
   expect_equal(logml(fixed), sum(stats::dnorm(y, .15, se, log = TRUE)), tolerance = 1e-12)
   truncated <- fit(BayesTools::prior("normal", list(0, .5), list(0, Inf)))
   expect_error(logml(truncated), class = "RoBMA_unavailable")
+})
+
+test_that("a one-dimensional bridge ignores fixed coordinates and uses normalized truncated priors", {
+  y <- c(.02, .12, -.15, .13)
+  scale <- .55
+  fit <- brma(yi = y, sei = rep(.3, 4L), measure = "GEN",
+              prior_effect = prior("normal", list(0, scale), list(0, Inf)),
+              prior_heterogeneity = prior("point", list(0)),
+              chains = 2L, sample = 1000L, burnin = 150L, adapt = 500L, seed = 15L,
+              silent = TRUE, convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))
+  reference <- integrate(function(x) {
+    vapply(x, function(mu) 2 * dnorm(mu, 0, scale) * prod(dnorm(y, mu, .3)), numeric(1))
+  }, 0, Inf)$value
+  set.seed(32L)
+  for (method in c("normal", "warp3")) {
+    value <- logml(add_marglik(fit, method = method))
+    expect_lt(abs(value - log(reference)), .12)
+  }
+})
+
+# Evaluate a single bound draw independently of proposal construction.
+.single_draw_score <- function(a, plan, extras = NULL) {
+  laws <- c(a$fit$model$priors, a$fit$model$auxiliary)
+  theta <- c(a$draws[1L, names(laws)], extras)
+  laws <- c(laws, plan$laws)
+  log_prior <- sum(vapply(names(theta), function(id) {
+    BayesTools::bt_log_density(laws[[id]], theta[[id]])
+  }, numeric(1)))
+  unname(.bridge_likelihood(a, plan)(theta) + log_prior)
+}
+
+test_that("cumulative weights have one bridge coordinate per local free ratio", {
+  model <- bselmodel(yi = c(-.1, .2, .4, -.05, .6), sei = rep(.2, 5L), measure = "SMD",
+    prior_effect = prior("point", list(.05)), prior_heterogeneity = prior("point", list(0)),
+    prior_bias = prior_weightfunction("two-sided", c(.05, .2), wf_cumulative(c(2, 3, 1))),
+    chains = 2L, sample = 500L, burnin = 200L, adapt = 1000L, seed = 13L,
+    silent = TRUE, convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))
+  a <- .analysis(model)
+  plan <- .bias_bridge_spec(a)
+  block <- .bias_bridge_coordinates(a$draws, plan)
+  expect_identical(colnames(block$values), c("weight_ratio2", "weight_ratio3"))
+  values <- block$values[1L, ]
+  expect_equal(values[[1]], unname(a$draws[1L, "omega[2]"]))
+  expect_equal(values[[2]], unname(a$draws[1L, "omega[3]"] / a$draws[1L, "omega[2]"]))
+  expected <- sum(log_lik(model)[1L, ]) + dbeta(values[1], 4, 2, log = TRUE) + dbeta(values[2], 1, 3, log = TRUE)
+  expect_equal(.single_draw_score(a, plan, values), unname(expected), tolerance = 1e-5)
+  set.seed(58L)
+  expect_true(is.finite(logml(add_marglik(model))))
+})
+
+test_that("a joint bridge uses absolute multivariate and powered likelihoods", {
+  y <- c(.1, -.2, .15, .12)
+  se <- c(.1, .2, .15, .22)
+  V <- diag(se^2) + .003
+  fixed <- prior("point", list(.05))
+  controls <- list(chains = 2L, sample = 150L, burnin = 100L, adapt = 200L, seed = 12L,
+                   measure = "SMD", silent = TRUE, convergence_checks = NULL)
+  known <- do.call(brma.mv, c(list(yi = y, V = V, prior_effect = fixed), controls))
+  truth <- .reference_normal(y, rep(.05, length(y)), V)
+  expect_equal(logml(add_marglik(known)), truth, tolerance = 1e-5)
+  expect_gt(abs(sum(log_lik(known)[1L, ]) - truth), 1e-4)
+  powers <- c(.5, 1, 2, 1.5)
+  powered <- do.call(brma, c(list(yi = y, sei = se, weights = powers,
+    prior_effect = fixed, prior_heterogeneity = prior("point", list(.1))), controls))
+  expected <- sum(powers * dnorm(y, .05, sqrt(se^2 + .1^2), log = TRUE))
+  expect_equal(logml(add_marglik(powered)), expected, tolerance = 1e-5)
+})
+
+test_that("count proposals retain all observed-count constants and auxiliary priors", {
+  controls <- list(chains = 2L, sample = 300L, burnin = 100L, adapt = 500L,
+                   seed = 17L, silent = TRUE, convergence_checks = NULL)
+  n1 <- c(11, 14, 16)
+  n2 <- c(12, 14, 16)
+  y1 <- c(5, 2, 7)
+  y2 <- c(1, 2, 5)
+  for (bin in c(TRUE, FALSE)) {
+    data <- if (bin) list(measure = "OR", ai = y1, ci = y2, n1i = n1, n2i = n2) else
+      list(measure = "IRR", x1i = y1, x2i = y2, t1i = n1, t2i = n2)
+    object <- do.call(brma.glmm, c(data, controls))
+    a <- .analysis(object)
+    plan <- .bias_bridge_spec(a)
+    laws <- c(a$fit$model$priors, a$fit$model$auxiliary)
+    x <- a$draws[1L, names(laws)]
+    midpoint <- if (bin) qlogis(x[sprintf("pi[%d]", 1:3)]) else x[sprintf("phi[%d]", 1:3)]
+    half <- (x[["mu_intercept"]] + x[["tau"]] * x[sprintf("theta[%d]", 1:3)]) / 2
+    ll <- if (bin) {
+      dbinom(y1, n1, plogis(midpoint + half), log = TRUE) +
+        dbinom(y2, n2, plogis(midpoint - half), log = TRUE)
+    } else {
+      dpois(y1, n1 * exp(midpoint + half), log = TRUE) +
+        dpois(y2, n2 * exp(midpoint - half), log = TRUE)
+    }
+    lp <- sum(vapply(names(x), function(id) {
+      BayesTools::bt_log_density(laws[[id]], x[[id]])
+    }, numeric(1)))
+    expect_length(x, 8L)
+    expect_equal(.single_draw_score(a, plan), sum(ll) + lp, tolerance = 1e-5)
+  }
+})
+
+test_that("independent publication weights are integrated on the prior scale", {
+  for (scale in c("omega", "log_omega")) {
+    law <- if (scale == "omega") prior("beta", list(3, 2)) else prior("normal", list(0, .5))
+    selection <- prior_weightfunction("two-sided", c(.05, .2), wf_independent(law, scale))
+    f <- bselmodel(yi = c(-.1, .2, .4, -.05, .6), sei = rep(.2, 5L), measure = "SMD",
+      prior_effect = prior("point", list(.05)), prior_heterogeneity = prior("point", list(0)),
+      prior_bias = selection, chains = 2L, sample = 350L, burnin = 200L, adapt = 1000L,
+      seed = 13L, silent = TRUE, convergence_checks = NULL)
+    a <- .analysis(f)
+    plan <- .bias_bridge_spec(a)
+    values <- .bias_bridge_coordinates(a$draws, plan)$values[1L, ]
+    raw <- a$draws[1L, c("omega[2]", "omega[3]")]
+    expected <- if (scale == "omega") raw else log(raw)
+    expect_equal(unname(values), unname(expected))
+    score <- sum(log_lik(f)[1L, ]) + sum(BayesTools::bt_log_density(law, expected))
+    expect_equal(.single_draw_score(a, plan, values), score, tolerance = 1e-5)
+    set.seed(18L)
+    expect_true(is.finite(logml(add_marglik(f))))
+  }
 })
