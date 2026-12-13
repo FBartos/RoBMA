@@ -58,4 +58,17 @@ test_that("the joint factor contrast is resolved before inclusion and survives r
   expect_false(identical(first, BayesTools::bt_source_id(extended$fit)))
   expect_equal(dim(posterior::as_draws_array(extended))[1:2], c(550, 2), ignore_attr = TRUE)
   expect_error(BayesTools::bt_marginal_grid(extended$fit, block), class = "BayesTools_population_error")
+  substituted <- means
+  substituted$source_object <- extended
+  expect_error(summary(substituted, bf = FALSE), class = "RoBMA_refit_required")
+  expect_error(log_bf(substituted), class = "RoBMA_refit_required")
+  expect_error(marginal_grid(substituted, "g1"), class = "RoBMA_refit_required")
+  z <- as_zplot(fit, max_samples = Inf, significance_level = 1.8)
+  fresh <- update(z, sample_extend = 50L, adapt = 100L)
+  expect_length(fresh$zplot$estimates$EDR, 1100L)
+  expect_equal(fresh$zplot$estimates, as_zplot(extended, max_samples = Inf,
+                                             significance_level = 1.8)$zplot$estimates)
+  dropped <- update(z, sample_extend = 50L, adapt = 100L, recompute = "drop")
+  expect_null(dropped$zplot)
+  expect_false(inherits(dropped, "zplot_brma"))
 })

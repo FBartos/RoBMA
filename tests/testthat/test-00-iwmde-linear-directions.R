@@ -93,7 +93,8 @@ test_that("affine joint grids reuse unchanged blocks and preserve the original l
       prior_mods = BayesTools::prior_factor("t", list(0, .6, 4), contrast = "treatment"),
       prior_heterogeneity = BayesTools::prior("point", list(location = .2)),
       prior_bias = bias, effect_direction = sign, only_priors = TRUE, silent = TRUE)
-    design <- object$formula_design$mu
+    replay <- review_compile_object(object)
+    design <- replay$compiled$mu$formula_design
     map <- design$name_map
     intercept <- map$jags_name[map$kind == "fixed" & map$term == "intercept"]
     factor_name <- map$jags_name[map$kind == "fixed" & map$term == "group"]
@@ -110,14 +111,7 @@ test_that("affine joint grids reuse unchanged blocks and preserve the original l
       samples <- cbind(samples, c(-.1, .2) + index / 20)
       colnames(samples)[ncol(samples)] <- latent[[index]]
     }
-    fit <- list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = nrow(samples))
-    class(fit) <- "BayesTools_fit"
-    attr(fit, "formula_design") <- object$formula_design
-    attr(fit, "prior_list") <- c(design$prior_list, .create_fit_priors(object$data, object$priors))
-    fit <- BayesTools:::.bt_attach_parameter_map(fit)
-    fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-    fit <- BayesTools:::.bt_attach_fit_contract(fit)
-    object$fit <- fit
+    object <- review_attach_replay(replay, samples)
     context <- .iwmde_context(object)
     spec <- .iwmde_linear_conditioning_spec(context,
       list(type = "primitive", parameter = intercept), "qCMDE")

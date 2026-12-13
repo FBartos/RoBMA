@@ -160,7 +160,7 @@ review_scaled_allocation_replay <- function(shift = 0, standardized = TRUE) {
   object <- review_attach_replay(setup, samples)
   BayesTools::JAGS_validate_fit_contract(object$fit,
     requires = c("name_encoding", "formula_name_map", "formula_design", "parameter_map", "draw_geometry"))
-  list(object = object, samples = samples)
+  list(object = object, samples = samples, prior_object = setup$object)
 }
 
 review_random_mean_dependency_replay <- function(factor = FALSE, dependent = TRUE) {

@@ -104,6 +104,27 @@ test_that("only unmodified numeric scalar priors use the direct density shortcut
   expect_false(.density_literal_prior(prior("normal", list(expression(m), .4))))
 })
 
+test_that("mixture display windows retain all component weights without normalizing visible tails", {
+
+  spike <- prior("point", list(-2), prior_weights = 1)
+  normal <- prior("normal", list(.2, .35), prior_weights = 3)
+  mixture <- BayesTools::prior_mixture(list(spike, normal), is_null = c(TRUE, FALSE))
+  law <- BayesTools::transformed_prior_density(list(x = mixture), "x", parameter = "x")
+  window <- range(c(range(spike), range(normal)))
+  overlay <- .density_prior_law_curve(law, NULL, display_prior = mixture)
+  panel <- .density_prior_law_curve(law, NULL, display_prior = mixture, prior_only = TRUE)
+  clipped <- .density_prior_law_curve(law, NULL, c(-.1, .5), display_prior = mixture)
+  expect_equal(range(overlay$x), window)
+  expect_equal(range(panel$x), range(pretty(window)))
+  expect_length(panel$x, 500L)
+  expect_equal(range(clipped$x), c(-.1, .5))
+  for (curve in list(overlay, panel, clipped)) {
+    expect_equal(curve$atoms, data.frame(x = -2, mass = .25))
+    expect_equal(curve$continuous_mass, .75)
+    expect_equal(curve$y, .75 * stats::dnorm(curve$x, .2, .35), tolerance = 1e-8)
+  }
+})
+
 test_that("density plots retain requested prior windows and replay accepted diagnostics", {
   skip_if_not_certification("Fresh analyses run in the analysis-record case.")
   d <- data.frame(yi = c(.21, -.19, .25, .49, -.13, .14, .42, -.01, .26, .4, -.14, .02),

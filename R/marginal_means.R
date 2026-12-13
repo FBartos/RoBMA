@@ -337,6 +337,7 @@ marginal_means.brma <- function(object, null_hypothesis = 0,
     source_object            = object
   )
 
+  attr(output, "analysis") <- .require_analysis(object)
   class(output) <- c("marginal_means.brma", "marginal_means")
 
   if (precompute_density) {
@@ -864,7 +865,8 @@ plot.marginal_means.brma <- function(x, parameter, type = NULL,
     if (!missing(output_measure)) args["output_measure"] <- list(output_measure)
     if (!missing(transform)) args["transform"] <- list(transform)
     prepared <- do.call(prepare_plot, args)
-    return(do.call(draw_plot, c(list(data = prepared, plot_type = plot_type, dots_prior = dots_prior), dots_raw)))
+    return(do.call(draw_plot, c(list(data = prepared, plot_type = plot_type, dots_prior = dots_prior), dots_raw),
+                   quote = TRUE))
   }
 
   inputs <- .marginal_plot_inputs(x, parameter, type, output_measure, transform,

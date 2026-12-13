@@ -99,5 +99,6 @@
   if (is.null(dots$legend_title)) dots$legend_title <- payload$component
   count <- length(payload$levels)
   styles <- .set_dots_prior_marginal_means(dots_prior, count, rep(1L, count))
-  do.call(.draw_plot_posterior, c(list(payload = payload, plot_type = plot_type, dots_prior = styles), dots))
+  do.call(.draw_plot_posterior, c(list(payload = payload, plot_type = plot_type, dots_prior = styles), dots),
+          quote = TRUE)
 }

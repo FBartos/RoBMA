@@ -12,7 +12,10 @@
       if (length(scales[[other]])) BayesTools::JAGS_formula_coefficient_transform(object[["fit"]], other)
     }
   }
-  if (is.null(formula) || is.na(formula) || !length(scales[[formula]])) return(FALSE)
+  # A factor-cell map can transform its fitted coordinates even when no
+  # predictor needs standardization. Check that map before using raw draws.
+  cell <- posterior && !is.null(entry[["parent_parameter"]])
+  if (is.null(formula) || is.na(formula) || (!cell && !length(scales[[formula]]))) return(FALSE)
   map <- BayesTools::JAGS_formula_coefficient_transform(object[["fit"]], formula)$targets
   dependencies <- unique(unlist(lapply(targets$selections, function(sel) {
     sel$quantities$extraction_key[[1L]]$dependencies

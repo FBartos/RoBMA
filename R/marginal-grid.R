@@ -12,7 +12,7 @@ marginal_grid <- function(object, parameter) {
     stop("Supply a RoBMA marginal means result.", call. = FALSE)
   }
   source <- object[["source_object"]]
-  .require_analysis(source)
+  .require_analysis(object)
   selected <- .marginal_means_select_parameter(object, parameter)
   levels <- object[["inference"]][["averaged"]][[selected$parameter]]
   grid <- attr(levels, "level_at", exact = TRUE)

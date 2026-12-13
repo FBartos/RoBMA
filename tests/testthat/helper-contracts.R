@@ -272,6 +272,21 @@ as_bayestools_fit <- function(fit, end_state = NULL) {
   BayesTools:::.bt_seal_source(BayesTools:::.bt_attach_fit_contract(fit))
 }
 
+# Synthetic controls with mocked posterior results need only a source identity.
+.synthetic_constant_fit <- function() {
+
+  as_bayestools_fit(coda::mcmc.list(coda::mcmc(matrix(numeric(), 1L, 0L))))
+}
+
+.test_bind_synthetic_fit <- function(object, fit) {
+
+  stopifnot(is.null(object[["fit"]]), !is.null(object[["priors"]]),
+            identical(BayesTools::bt_execution(fit)$backend$kind, "synthetic_projection"))
+  class(object) <- setdiff(class(object), "only_priors.brma")
+  object[["fit"]] <- fit
+  .bind_analysis(object, "fitted")
+}
+
 # Recompute the map, geometry and source for changed synthetic coordinates.
 # Validate the old source first. A cached object cannot acquire a current
 # format by being passed through a replay.

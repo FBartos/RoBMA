@@ -821,7 +821,8 @@ test_that("each random-effect level prints its scalar SD prior", {
 
 test_that("original-scale print requests distinguish fitted laws and declarations", {
 
-  object <- review_scaled_allocation_replay(1)$object
+  replay <- review_scaled_allocation_replay(1)
+  object <- replay$object
   expect_error(print_prior(object, "tau(x)", standardized = FALSE),
     "Use the full argument name 'standardized_coefficients'", fixed = TRUE)
   prior <- print_prior(object, parameter_mods = "x", standardized_coefficients = FALSE, silent = TRUE)
@@ -833,8 +834,7 @@ test_that("original-scale print requests distinguish fitted laws and declaration
                           quote(print_prior(object, standardized_coefficients = FALSE)))) {
     expect_error(eval(expression), "Select an individual random-effect quantity", fixed = TRUE)
   }
-  object$fit <- NULL
-  unfitted <- print_prior(object, parameter_mods = "x", standardized_coefficients = FALSE, silent = TRUE)
+  unfitted <- print_prior(replay$prior_object, parameter_mods = "x", standardized_coefficients = FALSE, silent = TRUE)
   expect_equal(BayesTools::prior_density_ordinate(unfitted, .5)$log_density,
     BayesTools::prior_density_ordinate(prior, .5)$log_density)
 })

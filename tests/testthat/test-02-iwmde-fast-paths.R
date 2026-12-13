@@ -3105,15 +3105,12 @@ test_that("fixed formula coordinates materialize an exact location basis", {
     dimnames = list(NULL, c(columns, "irrelevant"))
   )
   fit <- list(mcmc = coda::mcmc.list(coda::mcmc(posterior_samples)), sample = nrow(posterior_samples))
-  class(fit) <- "BayesTools_fit"
   attr(fit, "prior_list") <- c(
     formula_result$prior_list,
     list(irrelevant = BayesTools::prior("normal", list(mean = 0, sd = 1)))
   )
   attr(fit, "formula_design") <- list(mu = formula_result$formula_design)
-  fit <- BayesTools:::.bt_attach_parameter_map(fit)
-  fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  fit <- BayesTools:::.bt_attach_fit_contract(fit)
+  fit <- as_bayestools_fit(fit)
 
   data <- list(
     outcome = data.frame(yi = rep(0, nrow(mods)), sei = rep(1, nrow(mods))),
@@ -3177,7 +3174,6 @@ test_that("fixed-mu reuse follows persisted indirect formula dependencies", {
     dimnames = list(NULL, c("mu_x", "tau", "irrelevant"))
   )
   fit <- list(mcmc = coda::mcmc.list(coda::mcmc(posterior_samples)), sample = nrow(posterior_samples))
-  class(fit) <- "BayesTools_fit"
   attr(fit, "prior_list") <- c(
     formula_result$prior_list,
     list(
@@ -3186,9 +3182,7 @@ test_that("fixed-mu reuse follows persisted indirect formula dependencies", {
     )
   )
   attr(fit, "formula_design") <- list(mu = formula_result$formula_design)
-  fit <- BayesTools:::.bt_attach_parameter_map(fit)
-  fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  fit <- BayesTools:::.bt_attach_fit_contract(fit)
+  fit <- as_bayestools_fit(fit)
   context <- list(formula_fit = fit)
 
   expect_false(.iwmde_q_grid_fixed_mu_is_invariant(
@@ -3664,12 +3658,9 @@ test_that("metadata-declared non-affine formula locations retain evaluation", {
     dimnames = list(NULL, "mu_intercept")
   )
   fit <- list(mcmc = coda::mcmc.list(coda::mcmc(posterior_samples)), sample = nrow(posterior_samples))
-  class(fit) <- "BayesTools_fit"
   attr(fit, "prior_list") <- formula_result$prior_list
   attr(fit, "formula_design") <- list(mu = formula_result$formula_design)
-  fit <- BayesTools:::.bt_attach_parameter_map(fit)
-  fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  fit <- BayesTools:::.bt_attach_fit_contract(fit)
+  fit <- as_bayestools_fit(fit)
 
   data <- list(
     outcome = data.frame(yi = c(0, 0), sei = c(1, 1))

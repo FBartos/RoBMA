@@ -586,15 +586,11 @@ test_that("formula coefficient routes follow the fitted coefficient transform", 
     fixed_compiled[["prior_list"]], owner_scope = "fit"
   )
   fixed_design[["formula_scale"]] <- fixed_scale
-  fixed_fit <- structure(list(), class = "BayesTools_fit")
+  fixed_fit <- coda::mcmc.list(coda::mcmc(matrix(numeric(), 1L, 0L)))
   attr(fixed_fit, "prior_list") <- fixed_compiled[["prior_list"]]
   attr(fixed_fit, "formula_design") <- list(mu = fixed_design)
   attr(fixed_fit, "formula_scale") <- list(mu = fixed_scale)
-  attr(fixed_fit, "parameter_map") <- BayesTools:::.bt_build_parameter_map(
-    columns = character(), prior_list = fixed_compiled[["prior_list"]],
-    formula_design = list(mu = fixed_design), formula_scale = list(mu = fixed_scale)
-  )
-  fixed_fit <- BayesTools:::.bt_attach_fit_contract(fixed_fit)
+  fixed_fit <- as_bayestools_fit(fixed_fit)
   # Use the genuine producer saved before mocking the unsupported branch.
   transform <- coefficient_transform(fixed_fit, "mu")
   expect_identical(

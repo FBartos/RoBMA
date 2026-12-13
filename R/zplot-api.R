@@ -189,6 +189,8 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(0.975),
 
   # store the complete public summary object
   object[["zplot"]] <- list(
+    source = .require_analysis(object)$source,
+    max_samples = prepared[["max_samples"]],
     estimates = list(
       EDR     = out_estimates[["EDR"]],
       weights = if (prepared[["target"]][["missing_count"]] == "unavailable") {

@@ -171,6 +171,18 @@ plot_prior.prior <- function(x, plot_type = "base", ...) {
 }
 
 #' @export
+.check_plot_prior_output <- function(effect, target) {
+
+  if (.effect_output_requested(effect) && !.is_effect_location_parameter(target)) {
+    stop(
+      "'output_measure' and 'transform' are only available for effect-size ",
+      "location priors ('mu' or the meta-regression intercept).",
+      call. = FALSE
+    )
+  }
+}
+
+
 #' @rdname plot_prior
 plot_prior.brma <- function(
     x, parameter = "mu", parameter_mods, parameter_scale,
@@ -221,6 +233,17 @@ plot_prior.brma <- function(
     }
   }
 
+  # Resolve the public prior selector before choosing a renderer. Individual
+  # cells available in prepared data do not identify a whole prior term.
+  selected <- .select_plot_prior_parameter(
+    object           = x,
+    parameter        = if (has_parameter) parameter else NULL,
+    parameter_mods   = if (has_parameter_mods) parameter_mods else NULL,
+    parameter_scale  = if (has_parameter_scale) parameter_scale else NULL,
+    component        = component,
+    standardized_coefficients = standardized_coefficients
+  )
+
   if (all(names(list(...)) %in% .plot_dots_allowed()) &&
       (!has_parameter || !parameter %in% c("bias", .plot_prior_auxiliary_outcome_priors()))) {
     prepared <- tryCatch(prepare_plot(
@@ -234,9 +257,6 @@ plot_prior.brma <- function(
       # A direct random-effect prior gets the distribution's plotmath label
       # from its own plot method. Derived laws have a plain quantity label.
       if (identical(prepared$payload$component, "random") && is.null(list(...)[["xlab"]])) {
-        selected <- .select_plot_prior_parameter(x, if (has_parameter) parameter else NULL,
-          if (has_parameter_mods) parameter_mods else NULL, if (has_parameter_scale) parameter_scale else NULL,
-          component = component, standardized_coefficients = standardized_coefficients)
         if (!inherits(selected$prior, "prior_linear_density")) {
           dots <- list(...)
           if (is.null(dots$par_name)) dots$par_name <- selected$label
@@ -247,27 +267,12 @@ plot_prior.brma <- function(
     }
   }
 
-  selected <- .select_plot_prior_parameter(
-    object           = x,
-    parameter        = if (has_parameter) parameter else NULL,
-    parameter_mods   = if (has_parameter_mods) parameter_mods else NULL,
-    parameter_scale  = if (has_parameter_scale) parameter_scale else NULL,
-    component        = component,
-    standardized_coefficients = standardized_coefficients
-  )
   effect_transform <- .effect_output_setup(
     object         = x,
     output_measure = output_measure,
     transform      = transform
   )
-  if (.effect_output_requested(effect_transform) &&
-      !.is_effect_location_parameter(selected[["label"]])) {
-    stop(
-      "'output_measure' and 'transform' are only available for effect-size ",
-      "location priors ('mu' or the meta-regression intercept).",
-      call. = FALSE
-    )
-  }
+  .check_plot_prior_output(effect_transform, selected[["label"]])
 
   dots <- list(...)
   if (is.null(dots[["par_name"]])) {

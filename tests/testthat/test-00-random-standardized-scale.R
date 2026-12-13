@@ -40,10 +40,7 @@ context("Random-effect quantities of standardized coefficients")
   attr(fit, "formula_design") <- list(mu = compiled[["formula_design"]])
   attr(fit, "formula_scale")  <- list(mu = compiled[["formula_scale"]])
 
-  structure(list(
-    fit  = as_bayestools_fit(fit),
-    data = structure(list(), random = TRUE)
-  ), class = c("brma.mv", "brma"))
+  .synthetic_random_analysis(fit, averaged = FALSE)
 }
 
 # The log Bayes factor of 'q = value' for the draws of a quantity with the prior
@@ -192,10 +189,7 @@ test_that("the scales of the random-effect quantities of unscaled predictors agr
   attr(fit, "formula_design") <- list(mu = compiled[["formula_design"]])
   attr(fit, "formula_scale")  <- list(mu = compiled[["formula_scale"]])
 
-  structure(list(
-    fit  = as_bayestools_fit(fit),
-    data = structure(list(), random = TRUE)
-  ), class = c("brma.mv", "brma"))
+  .synthetic_random_analysis(fit, averaged = FALSE)
 }
 
 
@@ -300,22 +294,7 @@ test_that("standardized random-effect quantities are classified on the fitted sc
   attr(chains, "prior_list")     <- compiled[["prior_list"]]
   attr(chains, "formula_design") <- list(mu = compiled[["formula_design"]])
   attr(chains, "formula_scale")  <- list(mu = compiled[["formula_scale"]])
-  carrier <- as_bayestools_fit(chains)
-  fit <- structure(
-    list(mcmc = chains, sample = nrow(draws),
-         monitor = colnames(draws)),
-    class = "BayesTools_fit"
-  )
-  for (name in c("prior_list", "formula_design", "formula_scale", "parameter_map")) {
-    attr(fit, name) <- attr(carrier, name)
-  }
-  fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  fit <- BayesTools:::.bt_attach_fit_contract(fit)
-
-  structure(list(
-    fit  = fit,
-    data = structure(list(), random = TRUE)
-  ), class = c("brma.mv", "brma"))
+  .synthetic_random_analysis(chains, averaged = FALSE)
 }
 
 

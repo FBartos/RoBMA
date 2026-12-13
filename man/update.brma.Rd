@@ -56,7 +56,10 @@ merged with the existing settings and used to re-check the fit.}
 
 \item{recompute}{whether cached \code{loo}, \code{waic}, and
 \code{marglik} values already stored in \code{object} should be recomputed
-after extension (\code{"all"}) or dropped with a warning (\code{"drop"}).}
+after extension (\code{"all"}) or dropped with a warning (\code{"drop"}).
+For a z-curve object, \code{"all"} also recomputes its estimates using
+the original settings. With \code{"drop"}, the result is the updated
+analysis without the z-curve estimates.}
 
 \item{parallel}{logical. Whether to extend chains in parallel.}
 

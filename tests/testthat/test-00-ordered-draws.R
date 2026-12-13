@@ -24,8 +24,7 @@ context("Ordered fitted-source draw exports")
     draw_values[, "mu_intercept"] <- draw_values[, "mu_intercept"] * chain
     coda::mcmc(draw_values, start = 11, thin = 2)
   })
-  fit <- structure(list(mcmc = coda::mcmc.list(chains), sample = 12L),
-    class = "BayesTools_fit")
+  fit <- coda::mcmc.list(chains)
   # Promote this declared compiler recipe to the fitted owner, as the current
   # source-complete test builders do; no primitive declaration is reconstructed.
   design <- compiled[["formula_design"]]
@@ -37,10 +36,8 @@ context("Ordered fitted-source draw exports")
   attr(fit, "prior_list") <- compiled[["prior_list"]]
   attr(fit, "formula_design") <- list(mu = design)
   attr(fit, "formula_scale") <- list(mu = scale)
-  fit <- BayesTools:::.bt_attach_parameter_map(fit)
-  fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  fit <- BayesTools:::.bt_attach_fit_contract(fit)
-  structure(list(fit = fit), class = "brma")
+  .test_bind_synthetic_fit(structure(list(priors = list()), class = "brma"),
+                           as_bayestools_fit(fit))
 }
 
 .ordered_draws_columns <- function(total = c(0, 2, 3)) {
@@ -361,7 +358,9 @@ test_that("rvars restore scalar allocation labels while preserving genuine vecto
     coda::mcmc(values + 1000, start = 11, thin = 2))
   attr(extracted, "ordered_allocation_names") <- tail(names, 3L)
   local_mocked_bindings(.brma_to_mcmc.list = function(...) extracted, .package = "RoBMA")
-  draws <- as_draws_rvars(structure(list(), class = "brma"))
+  object <- .test_bind_synthetic_fit(structure(list(priors = list()), class = "brma"),
+                                    .synthetic_constant_fit())
+  draws <- as_draws_rvars(object)
   expect_identical(dim(draws[["ordinary"]]), 2L)
   expect_identical(dim(draws[["RoBMAorderedAllocation2"]]), 2L)
   expect_identical(dim(draws[["ordered_total"]]), 2L)

@@ -20,19 +20,10 @@ context("Summary heterogeneity helpers")
     only_priors               = TRUE
   )
   design <- RoBMA:::.fitted_formula_design(object, "mu", required = TRUE)
-  fit <- list(mcmc = coda::mcmc.list(coda::mcmc(posterior_samples)), sample = nrow(posterior_samples))
-  class(fit) <- "BayesTools_fit"
+  fit <- coda::mcmc.list(coda::mcmc(posterior_samples))
   attr(fit, "prior_list")     <- design[["prior_list"]]
   attr(fit, "formula_design") <- list(mu = design)
-  attr(fit, "parameter_map") <- BayesTools:::.bt_build_parameter_map(
-    columns        = colnames(posterior_samples),
-    prior_list     = design[["prior_list"]],
-    formula_design = list(mu = design)
-  )
-  fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  object[["fit"]] <- BayesTools:::.bt_attach_fit_contract(fit)
-
-  return(object)
+  .test_bind_synthetic_fit(object, as_bayestools_fit(fit))
 }
 
 
@@ -290,6 +281,7 @@ test_that("fixed rho summaries use evaluated allocation samples", {
     )
   ), class = "brma")
 
+  object <- .test_bind_synthetic_fit(object, .synthetic_constant_fit())
   summary_heterogeneity.brma(object)
 
   expect_identical(observed_rho, c(1, 1))
@@ -545,6 +537,7 @@ test_that("saturated meta-regressions report tau without relative heterogeneity"
     priors = list(outcome = list(), scale = NULL)
   ), class = "brma")
 
+  object <- .test_bind_synthetic_fit(object, .synthetic_constant_fit())
   summary <- summary_heterogeneity.brma(object)
   expect_identical(rownames(summary$estimates), c("tau", "tau2"))
 })

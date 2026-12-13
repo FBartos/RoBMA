@@ -25,16 +25,10 @@ test_that("a random inclusion gate belongs only to its declared block", {
     gate = c(0, 1, 0, 1), sd = c(.6, .7, .8, .9)
   )
   colnames(samples)[2:4] <- c(source, gate, sd_name)
-  fit <- list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = nrow(samples))
-  class(fit) <- "BayesTools_fit"
+  fit <- coda::mcmc.list(coda::mcmc(samples))
   attr(fit, "prior_list") <- result[["prior_list"]]
   attr(fit, "formula_design") <- list(mu = design)
-  fit <- BayesTools:::.bt_attach_parameter_map(fit)
-  fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  fit <- BayesTools:::.bt_attach_fit_contract(fit)
-  object <- structure(list(
-    fit = fit, data = structure(list(), random = TRUE)
-  ), class = c("RoBMA", "brma.mv", "brma"))
+  object <- .synthetic_random_analysis(fit)
 
   for (quantity in c("tau", "tau2")) {
     study_parameter <- paste0("study: ", quantity)
@@ -79,7 +73,7 @@ test_that("variance proportions require a possible positive parent allocation", 
   )
   selected <- .brma_random_parameter_select(object, "(mu) split: tau2_prop(study)")
   state <- .iwmde_gate_states(
-    list(object = object, posterior_samples = as.matrix(object[["fit"]][[1L]])),
+    list(object = object, posterior_samples = as.matrix(coda::as.mcmc.list(object[["fit"]]))),
     list(gate_selection = .brma_random_parameter_gate_selection(object, selected))
   )
   expect_identical(state[["defined"]], c(FALSE, FALSE, TRUE, TRUE))

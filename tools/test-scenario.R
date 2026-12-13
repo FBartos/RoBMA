@@ -6,9 +6,10 @@ refit      <- regenerate || "--refit" %in% args
 update     <- regenerate || "--update" %in% args
 update_timings <- "--update-timings" %in% args
 list_only  <- "--list" %in% args
+installed  <- "--installed" %in% args
 requested  <- setdiff(
   args,
-  c("--regenerate", "--refit", "--update", "--update-timings", "--list")
+  c("--regenerate", "--refit", "--update", "--update-timings", "--list", "--installed")
 )
 
 cmd      <- commandArgs(trailingOnly = FALSE)
@@ -85,15 +86,29 @@ Sys.setenv(
 )
 
 setwd(project_root)
-# Load the release-flag DLL, not pkgbuild's default -O0 debug build: the
-# timings this runner records are meant to describe the package users install.
-source(file.path(project_root, "tools", "optimized-dll.R"))
-preparation <- ensure_optimized_dll(project_root, quiet = TRUE)
-pkgload::load_all(project_root, quiet = TRUE, compile = FALSE,
-                 helpers = FALSE, debug = FALSE)
-message("Scenario package build: ",
-        if (identical(preparation, "debug")) "debug opt-out" else "release",
-        " (", preparation, ").")
+if (installed) {
+  # Exercise the exact same installed implementation in the main session
+  # and PSOCK workers, including the native modules.
+  for (pkg in c("BayesTools", "RoBMA")) {
+    path <- find.package(pkg)
+    message("Using installed ", pkg, " ", utils::packageVersion(pkg), " in ", path)
+  }
+  expected <- read.dcf(file.path(project_root, "DESCRIPTION"))[1L, "Version"]
+  if (utils::packageVersion("RoBMA") != expected) {
+    stop("Install this RoBMA revision before running its scenarios.", call. = FALSE)
+  }
+  library(RoBMA)
+} else {
+  # Load the release-flag DLL, not pkgbuild's default -O0 debug build: the
+  # timings this runner records are meant to describe the package users install.
+  source(file.path(project_root, "tools", "optimized-dll.R"))
+  preparation <- ensure_optimized_dll(project_root, quiet = TRUE)
+  pkgload::load_all(project_root, quiet = TRUE, compile = FALSE,
+                   helpers = FALSE, debug = FALSE)
+  message("Scenario package build: ",
+          if (identical(preparation, "debug")) "debug opt-out" else "release",
+          " (", preparation, ").")
+}
 
 restore_snapshots <- .scenario_keep_locked_snapshots(scenario_dir)
 tryCatch(

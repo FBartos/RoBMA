@@ -159,6 +159,13 @@ validate_native_test_symbols <- function(
 standard_required_tests <- function() {
 
   rbind(
+    .required_tests("test-00-density-plotmath.R",
+      "live plotmath titles and axis labels stay unevaluated in density plots"),
+    .required_tests("test-00-standalone-prior.R", c(
+      "a standalone prior renders without a fitted model or a retained prior object",
+      "standalone prior curves preserve mixed measures and transformed units",
+      "standalone prior requests refuse unavailable laws and ambiguous arguments"
+    )),
     .required_tests("test-00-shared-generics.R", c(
       "RoBMA methods dispatch through the BayesTools generics",
       "shared model generics preserve the RoBMA default refusals"

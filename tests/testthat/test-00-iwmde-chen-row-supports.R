@@ -468,7 +468,7 @@ test_that("missing allocated bounds and all-invalid row populations fail without
   nested <- shared_gate_random_object(root_gate = rep(1, 4))
   selected <- .brma_random_parameter_density_target(nested, "(mu) study: tau(intercept)")
   nested_context <- .iwmde_context_ensure_caches(list(object = nested,
-    posterior_samples = as.matrix(nested$fit[[1L]]),
+    posterior_samples = as.matrix(coda::as.mcmc.list(nested$fit)[[1L]]),
     flat_prior_list = attr(nested$fit, "prior_list"), indicator_names = character()))
   expect_equal(.iwmde_parameter_row_supports(nested_context, selected$parameter,
     c(4L, 1L), selected$parameter_spec), matrix(c(0, Inf), 2L, 2L, byrow = TRUE))
@@ -482,7 +482,7 @@ test_that("admitted SD-component allocations retain their nonunit source multipl
   object <- sd_component_allocation_object(list(source = source, weight = shares, eta = 2 * shares),
     source_prior = BayesTools::prior("uniform", list(.2, 2)))
   target <- .brma_random_parameter_density_target(object, "tau(intercept)")
-  samples <- as.matrix(object$fit[[1L]])
+  samples <- as.matrix(coda::as.mcmc.list(object$fit)[[1L]])
   context <- .iwmde_context_ensure_caches(list(object = object, posterior_samples = samples,
     flat_prior_list = attr(object$fit, "prior_list"), indicator_names = character()))
   spec <- .iwmde_parameter_spec(context, target$parameter, target$parameter_spec)

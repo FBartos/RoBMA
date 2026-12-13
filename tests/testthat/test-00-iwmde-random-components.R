@@ -1,7 +1,7 @@
 test_that("shared random inclusion preserves SD atoms and defined proportions", {
 
   object  <- shared_gate_random_object()
-  samples <- as.matrix(object[["fit"]][[1L]])
+  samples <- as.matrix(coda::as.mcmc.list(object[["fit"]])[[1L]])
   context <- list(
     object            = object,
     posterior_samples = samples,
@@ -90,12 +90,9 @@ test_that("shared-gate allocation grids use declared continuous covariance plans
                     dimnames = list(NULL, c("mu_intercept", source, gate,
                                             paste0(weight, "[", 1:2, "]"))))
   fit <- list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = nrow(samples))
-  class(fit) <- "BayesTools_fit"
   attr(fit, "prior_list") <- result$prior_list
   attr(fit, "formula_design") <- list(mu = design)
-  fit <- BayesTools:::.bt_attach_parameter_map(fit)
-  fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  fit <- BayesTools:::.bt_attach_fit_contract(fit)
+  fit <- as_bayestools_fit(fit)
   catalog <- BayesTools::parameter_catalog(fit)
   prior_selection <- BayesTools::parameter_catalog_resolve(
     catalog, "(mu) split: var_prop(study)"
@@ -527,7 +524,7 @@ test_that("allocated SDs of scalar sources are the BayesTools nodes of the fit",
   allocation <- term[["sd_binding"]][["allocations"]][[1L]]
   source     <- allocation[["source"]][["name"]]
   weights    <- paste0(allocation[["weight_name"]], "[", 1:2, "]")
-  samples    <- as.matrix(fit[[1L]])[, c(source, weights)]
+  samples    <- as.matrix(coda::as.mcmc.list(fit)[[1L]])[, c(source, weights)]
 
   nodes <- .marginalized_random_effect_allocated_sd_nodes(term)
   expect_identical(nodes, c("mu__xREx__g_intercept", "mu__xREx__g_x"))
@@ -570,7 +567,7 @@ test_that("allocated SDs of scalar sources are the BayesTools nodes of the fit",
 test_that("IWMDE SD synchronization recomputes the BayesTools SD nodes", {
 
   object  <- shared_gate_random_object()
-  samples <- as.matrix(object[["fit"]][[1L]])
+  samples <- as.matrix(coda::as.mcmc.list(object[["fit"]])[[1L]])
   source  <- colnames(samples)[[2L]]
   weights <- colnames(samples)[4:5]
   sds     <- c("mu__xREx__study_intercept", "mu__xREx__esid_intercept")
@@ -1393,7 +1390,7 @@ test_that("positive point sources with stochastic shares refuse source density c
 test_that("allocated SD metadata preserves evaluator failures and numeric refusals", {
 
   object <- shared_gate_random_object()
-  samples <- as.matrix(object$fit[[1L]])
+  samples <- as.matrix(coda::as.mcmc.list(object$fit)[[1L]])
   context <- list(object = object, posterior_samples = samples,
     flat_prior_list = list(), evaluator_cache = new.env(parent = emptyenv()))
   target <- .brma_random_parameter_density_target(object, "(mu) study: tau(intercept)")

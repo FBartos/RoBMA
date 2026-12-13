@@ -1,14 +1,10 @@
-# a BayesTools fit carrying only the current fitted-object contract
-.bridge_repetition_test_bt_fit <- function() {
-
-  BayesTools:::.bt_attach_fit_contract(structure(list(), class = "BayesTools_fit"))
-}
-
 .bridge_repetition_test_fit <- function(marglik) {
 
   data <- list(outcome = data.frame(yi = c(.1, -.2), sei = c(.2, .3)))
   attr(data, "outcome_type") <- "norm"
-  fit <- structure(list(data = data, fit = .bridge_repetition_test_bt_fit()), class = "brma")
+  fit <- .test_bind_synthetic_fit(
+    structure(list(data = data, priors = list()), class = "brma"), .synthetic_constant_fit()
+  )
   if (!is.null(marglik)) {
     attr(marglik, "RoBMA_marglik_identity") <- .marglik_identity(fit)
     fit[["marglik"]] <- marglik
@@ -641,7 +637,7 @@ test_that("stored marginal likelihoods are bound to the data, priors, and model"
 
   object <- brma(yi = c(.1, -.2, .3), sei = c(.2, .3, .25), measure = "GEN",
     prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE)
-  object[["fit"]] <- .bridge_repetition_test_bt_fit()
+  object <- .test_bind_synthetic_fit(object, .synthetic_constant_fit())
   stored <- .bridge_repetition_test_stored(.bridge_repetition_test_raw(-2))
   testthat::local_mocked_bindings(
     .marglik = function(...) stored,

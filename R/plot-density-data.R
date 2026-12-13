@@ -24,11 +24,16 @@
   rows <- match(ids, q[["quantity_id"]])
   if (!length(rows) || anyNA(rows) || anyDuplicated(rows)) unsupported()
   if (group) {
-    # Reference cells remain addressable directly but do not enter the term plot.
+    # Centered projections include every joint cell, including structural
+    # zeros from a treatment-coded axis of a crossed interaction.
     reference <- vapply(q[["extraction_key"]][rows], function(key) {
       identical(key$type, "factor_level") && !length(key$dependencies)
     }, logical(1))
-    rows <- rows[!reference]
+    if (any(reference)) {
+      prior <- attr(object[["fit"]], "prior_list", exact = TRUE)[[entry[["parameter"]]]]
+      if (is.null(prior)) unsupported()
+      if (is.null(BayesTools::factor_display_contrast(prior))) rows <- rows[!reference]
+    }
     if (!length(rows)) unsupported()
   }
   levels <- NULL
@@ -60,9 +65,9 @@
 
 # Only a fully numeric, unmodified prior can be drawn directly. A prior
 # attached to a term may instead describe just one input to its law.
-.density_literal_prior <- function(prior) {
-  BayesTools::is.prior.simple(prior) &&
-    !BayesTools::is.prior.point(prior) && !BayesTools::is.prior.discrete(prior) &&
+.density_literal_prior <- function(prior, allow_atoms = FALSE) {
+  BayesTools::is.prior.simple(prior) && !BayesTools::is.prior.improper(prior) &&
+    (allow_atoms || (!BayesTools::is.prior.point(prior) && !BayesTools::is.prior.discrete(prior))) &&
     !BayesTools::is.prior.mixture(prior) && !BayesTools::is.prior.spike_and_slab(prior) &&
     !BayesTools::is.prior.regularized(prior) && !BayesTools::is.prior.regularized_term(prior) &&
     is.null(attr(prior, "multiply_by", exact = TRUE)) &&
@@ -101,17 +106,36 @@
     support <- range(c(law$density$x, law$points$x))
     if (all(is.finite(support)) && diff(support) > 0) prior_range <- range(pretty(support))
   }
-  .density_prior_law_curve(law, transformation, prior_range)
+  .density_prior_law_curve(law, transformation, prior_range,
+    display_prior = if (!conditional && is.null(key[["modifier"]]) && !random) declared,
+    prior_only = prior_only)
 }
 
-.density_prior_law_curve <- function(law, transformation, prior_range = NULL) {
+.density_prior_law_curve <- function(law, transformation, prior_range = NULL, n_points = 1000L,
+                                     transformation_arguments = NULL, transformation_settings = TRUE,
+                                     display_prior = NULL, prior_only = FALSE) {
 
   if (is.null(law)) {
     stop(errorCondition("A prior curve is unavailable for this quantity.",
       class = "RoBMA_detached_density_unavailable", call = NULL))
   }
-  tryCatch(BayesTools::posterior_curve(density = law, transformation = transformation, prior_range = prior_range),
-           BayesTools_prior_display_unavailable = function(e) .density_target_unavailable(conditionMessage(e)))
+  # A model's scalar mixture overlay uses the component window. Standalone
+  # prior panels use the rounded window and grid of plot_prior_list(). The
+  # law always supplies the weights, including atoms outside the curve.
+  if (is.null(prior_range) && is.null(transformation) && !is.null(display_prior) &&
+      BayesTools::is.prior.mixture(display_prior) &&
+      !BayesTools::is.prior.spike_and_slab(display_prior) &&
+      .standalone_prior_scalar(display_prior)) {
+    window <- .density_declared_window(display_prior, prior_only)
+    if (diff(window) > 0) prior_range <- window
+    if (prior_only) n_points <- 500L
+  }
+  tryCatch(
+    BayesTools::posterior_curve(density = law, transformation = transformation, prior_range = prior_range,
+                                n_points = n_points, transformation_arguments = transformation_arguments,
+                                transformation_settings = transformation_settings),
+    BayesTools_prior_display_unavailable = function(e) .density_target_unavailable(conditionMessage(e))
+  )
 }
 
 .density_estimated_curve <- function(object, selection, event, method, control, spec = NULL,
@@ -147,12 +171,43 @@
        warning = .iwmde_diagnostics_density_warning(diagnostic[["diagnostics"]]))
 }
 
+# A correlation can be undefined at a zero SD even without an atom or an
+# inclusion event. Only the selected quantity's declared NAs are eligible.
+.density_defined_draws <- function(fit, quantity, samples, values) {
+
+  if (all(is.finite(values))) return(rep(TRUE, length(values)))
+  name <- quantity[["canonical_name"]]
+  reason <- quantity[["definedness"]]
+  declared <- BayesTools::posterior_metadata(samples, "undefined_draws")
+  if (any(is.nan(values) | is.infinite(values)) || identical(reason, "always") ||
+      !identical(declared, stats::setNames(reason, name))) {
+    .prepared_plot_error(paste0("Unexpected missing or nonfinite posterior draws for '", name, "'."))
+  }
+
+  # Missing primitives can propagate to a derived NA, including on rows
+  # with both SDs positive. Never discard such a row as a structural zero.
+  dependencies <- quantity[["extraction_key"]][[1L]][["dependencies"]]
+  for (chain in coda::as.mcmc.list(fit)) {
+    for (column in intersect(dependencies, colnames(chain))) {
+      if (any(!is.finite(chain[, column]))) {
+        .prepared_plot_error(paste0("Nonfinite source draws of '", column, "' for '", name, "'."))
+      }
+    }
+  }
+  if (all(is.na(values))) {
+    .density_target_unavailable(paste0("No posterior draw defines '", name, "'."))
+  }
+  .brma_random_parameter_defined_draws(values, samples, name)
+}
+
 .density_posterior_curve <- function(object, selection, conditional, owner, transformation,
                                      method, control, target = NULL, level = NULL) {
 
   fit <- object[["fit"]]
   q <- selection[["quantities"]]
-  draws <- as.numeric(as.matrix(BayesTools::parameter_draws(fit, selection)))
+  samples <- BayesTools::parameter_draws(fit, selection)
+  draws <- as.numeric(as.matrix(samples))
+  defined <- .density_defined_draws(fit, q, samples, draws)
   state <- BayesTools::parameter_gate_states(fit, selection)
   if (is.null(state)) {
     fixed <- identical(q[["status"]], "structural") && is.finite(q[["fixed_value"]])
@@ -169,7 +224,12 @@
       class = "RoBMA_detached_density_unavailable", call = NULL))
   }
   event <- if (conditional) state[["event"]]
-  keep <- state[["defined"]]
+  if (conditional && is.null(event) && identical(q[["extraction_key"]][[1L]][["type"]], "random_summary")) {
+    # Ask the provider for its structural refusal (e.g. no inclusion gate).
+    BayesTools::parameter_support(fit, selection, conditional = TRUE)
+    .density_target_unavailable("The requested random-effect inclusion event is unavailable on these draws.")
+  }
+  keep <- defined & state[["defined"]]
   if (!is.null(event)) {
     if (length(event) != length(draws) || anyNA(event)) stop("Invalid inclusion event.", call. = FALSE)
     keep <- keep & event
@@ -198,8 +258,12 @@
     atoms <- estimate[["atoms"]][, c("x", "mass"), drop = FALSE]
     warnings <- estimate[["warning"]]
   }
+  # An inexact support hull constrains display only. In particular, do not
+  # reflect an original-scale correlation at either end of the plot.
+  range_bounds <- if (is.null(density) && any(continuous) && !isTRUE(support[["exact"]]) &&
+                      isTRUE(support[["type"]] %in% c("interval", "mixed"))) support[["bounds"]]
   curve <- BayesTools::posterior_curve(draws = draws[continuous], atoms = atoms, bounds = bounds,
-    density = density, transformation = transformation)
+    density = density, transformation = transformation, range_bounds = range_bounds)
   list(curve = curve, source_rows = length(draws), retained_rows = sum(keep),
        event = if (is.null(event)) NULL else owner,
        event_probability = if (is.null(event)) 1 else mean(event), warnings = warnings)
@@ -241,9 +305,7 @@
                                    output_measure, transform, component, level, individual, prior_range))
   }
   effect <- .plot_output_setup(object, entry[["parameter"]], entry, output_measure, transform)
-  if (!posterior && .effect_output_requested(effect) && !.is_effect_location_parameter(entry[["parameter"]])) {
-    stop("'output_measure' and 'transform' are only available for effect-size location priors.", call. = FALSE)
-  }
+  if (!posterior) .check_plot_prior_output(effect, entry[["parameter"]])
   transformation <- .effect_plot_transformation(effect)
   owner <- if (is.null(entry[["parent_parameter"]])) entry[["parameter"]] else entry[["parent_parameter"]]
   layers <- if (original) {

@@ -92,15 +92,10 @@ test_that("ordered plot ownership validates only selected bound terms", {
     list(intercept = normal, f = ordered, h = ordered, x = normal))
   columns <- c("mu_intercept", "mu_f[1]", "mu_f[2]", "mu_h[1]", "mu_h[2]", "mu_x")
   values <- matrix(1, 4L, length(columns), dimnames = list(NULL, columns))
-  fit <- structure(list(mcmc = coda::mcmc.list(coda::mcmc(values)), sample = 4L),
-    class = "BayesTools_fit")
+  fit <- coda::mcmc.list(coda::mcmc(values))
   attr(fit, "prior_list") <- compiled[["prior_list"]]
   attr(fit, "formula_design") <- list(mu = compiled[["formula_design"]])
-  attr(fit, "parameter_map") <- BayesTools:::.bt_build_parameter_map(
-    columns = columns, prior_list = compiled[["prior_list"]],
-    formula_design = list(mu = compiled[["formula_design"]]))
-  fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  fit <- BayesTools:::.bt_attach_fit_contract(fit)
+  fit <- as_bayestools_fit(fit)
   quantities <- BayesTools::parameter_catalog(fit)[["quantities"]]
   priors <- attr(fit, "prior_list", exact = TRUE)
   metadata <- attr(priors[["mu_h"]], "ordered_metadata", exact = TRUE)
@@ -126,10 +121,16 @@ test_that("plot dispatch forwards matched ordered styles and ordinary prior defa
   quantities[["extraction_key"]] <- I(list(list(dependencies = "mu_f[1]")))
   entry <- list(parameter = "selected", component = "mods",
     selection = list(quantities = quantities))
-  fit <- list()
-  attr(fit, "prior_list") <- list(mu_f = BayesTools::prior_ordered(
-    BayesTools::prior("normal", list(0, 1))), mu_x = BayesTools::prior("normal", list(0, 1)))
-  object <- structure(list(fit = fit), class = "brma")
+  normal <- BayesTools::prior("normal", list(0, 1))
+  compiled <- BayesTools::JAGS_formula(~ f + x, "mu",
+    data.frame(f = ordered(c("base", "high", "base", "high")), x = 1:4),
+    list(intercept = normal, f = BayesTools::prior_ordered(normal), x = normal))
+  fit <- coda::mcmc.list(coda::mcmc(cbind(mu_intercept = c(0, 1),
+    "mu_f[1]" = c(0, 1), mu_x = c(1, 0))))
+  attr(fit, "prior_list") <- compiled$prior_list
+  attr(fit, "formula_design") <- list(mu = compiled$formula_design)
+  object <- .test_bind_synthetic_fit(structure(list(priors = list()), class = "brma"),
+                                    as_bayestools_fit(fit))
   captured <- NULL
   local_mocked_bindings(
     .check_and_select_plot_parameter = function(...) entry,

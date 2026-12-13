@@ -12,6 +12,14 @@ outputs. Use `--update` to reuse valid fit caches and replace exercised text and
 plot baselines. `--regenerate` does both. Use `--update-timings` to explicitly
 accept current timings, including slower timings. Review all resulting Git
 diffs.
+
+Use `--installed` to test a specific installed build. Install BayesTools
+and RoBMA into the same isolated library and start a fresh process with
+that library first. The runner prints both paths. This lets parallel
+scenarios load the same implementation on the main process and all workers
+even while the development sources change. Without this flag the runner
+loads the checkout.
+
 Use `scenario_agreement_plot()` for reference-versus-RoBMA difference plots so
 their finite-value filtering, agreement band, and axes stay consistent. Set
 `reference_label` and `estimate_label` for comparisons that are not

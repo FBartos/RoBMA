@@ -251,6 +251,57 @@ test_that("qCMDE/IWMDE stops for the correlation name the requested operation", 
 })
 
 
+test_that("prepared correlations omit only declared undefined rows", {
+
+  skip_on_cran()
+  fit <- .random_correlation_gated_fit()
+  chain <- BayesTools::bt_execution(fit[["fit"]])$mcmc[[1L]]
+  gate <- chain[, "mu__xRE_ALLOCx_heterogeneity__include_component_1_indicator"] == 1
+  expect_true(any(gate) && any(!gate))
+  name <- "rho(intercept,x)"
+  for (standardized in c(FALSE, TRUE)) {
+    selection <- BayesTools::parameter_catalog_resolve(
+      BayesTools::parameter_catalog(fit[["fit"]], transform_scaled = !standardized, apply_modifiers = FALSE),
+      "(mu) cor(intercept,x)", namespace = "mu"
+    )
+    samples <- as.numeric(as.matrix(BayesTools::parameter_draws(fit[["fit"]], selection)))
+    expect_identical(is.na(samples), !as.logical(gate))
+    prepared <- prepare_plot(fit, "posterior", name, standardized_coefficients = standardized)
+    posterior <- prepared$payload$layers[[1L]]$posterior
+    expect_equal(posterior$source_rows, nrow(chain))
+    expect_equal(posterior$retained_rows, sum(gate))
+    expect_null(posterior$event)
+    expect_equal(posterior$curve$continuous_mass, 1)
+    expect_equal(range(posterior$curve$x), c(-1, 1))
+    if (standardized) {
+      expect_equal(posterior$curve, BayesTools::posterior_curve(samples[gate], bounds = c(-1, 1)))
+    } else {
+      # The original-scale hull limits display without a reflection correction.
+      reference <- stats::density(samples[gate], from = -1, to = 1, n = 1000L)
+      expect_false(posterior$curve$reflected)
+      expect_equal(posterior$curve$x, reference$x)
+      expect_equal(posterior$curve$y, reference$y)
+    }
+    expect_s3_class(draw_plot(prepared, "ggplot"), "ggplot")
+  }
+
+  closed <- .test_replay_rows(fit, chain[!gate, , drop = FALSE])
+  expect_error(prepare_plot(closed, "posterior", name), class = "RoBMA_detached_density_unavailable")
+  expect_error(plot(closed, name, plot_type = "ggplot"), class = "BayesTools_no_defined_posterior_draws")
+
+  # Missing input on a gate-on row must fail before KDE.
+  missing <- chain
+  missing[which(gate)[1L], "mu__xREx__study_xRE_CORx_lkj_u[1]"] <- NA_real_
+  expect_error(prepare_plot(.test_replay_rows(fit, missing), "posterior", name,
+                            standardized_coefficients = TRUE), class = "RoBMA_plot_data_error")
+  missing <- chain
+  missing[1L, "mu_intercept"] <- NA_real_
+  expect_error(prepare_plot(.test_replay_rows(fit, missing), "posterior", "mu",
+                            standardized_coefficients = TRUE), class = "RoBMA_plot_data_error")
+  expect_error(prepare_plot(fit, "posterior", name, conditional = TRUE),
+               class = "BayesTools_no_inclusion_event")
+})
+
 test_that("original-scale correlations of allocated blocks are atom-free and plot", {
 
   skip_on_cran()

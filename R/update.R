@@ -33,6 +33,9 @@
 #' @param recompute whether cached \code{loo}, \code{waic}, and
 #'   \code{marglik} values already stored in \code{object} should be recomputed
 #'   after extension (\code{"all"}) or dropped with a warning (\code{"drop"}).
+#'   For a z-curve object, \code{"all"} also recomputes its estimates using
+#'   the original settings. With \code{"drop"}, the result is the updated
+#'   analysis without the z-curve estimates.
 #' @param parallel logical. Whether to extend chains in parallel.
 #' @param cores integer. Number of cores to use when \code{parallel = TRUE}.
 #' @param silent logical. Whether to suppress progress and some diagnostic
@@ -178,6 +181,14 @@ update.brma <- function(
   cached       <- .collect_brma_fit_cache(object)
 
   if (fit_extended) {
+    # Z-curve estimates depend on every draw. Discard them before extension,
+    # including during calls made by the cache refresh itself.
+    z_request <- NULL
+    if (inherits(object, "zplot_brma")) {
+      z_request <- object[["zplot"]]
+      object[["zplot"]] <- NULL
+      class(object) <- setdiff(class(object), "zplot_brma")
+    }
     object <- .extend_brma_fit_once(object, adapt = extension_adapt)
     object[["summary"]]      <- .object_summary(object)
     object[["coefficients"]] <- .object_coefficients(object)
@@ -187,6 +198,13 @@ update.brma <- function(
       cached    = cached,
       recompute = recompute
     )
+    if (!is.null(z_request) && identical(recompute, "all")) {
+      object <- as_zplot(object,
+        significance_level = z_request$data$significance_level,
+        max_samples = z_request$max_samples,
+        conditioning_depth = z_request$data$conditioning_depth,
+        integration_control = z_request$data$integration_control)
+    }
   } else if (!is.null(convergence_checks)) {
     object[["fit"]] <- .recheck_brma_fit(object)
   }

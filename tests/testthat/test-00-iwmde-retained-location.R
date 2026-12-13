@@ -291,7 +291,8 @@ test_that("constructor metadata routes iid allocations and excludes known-R cond
       arguments$Rscale <- "none"
     }
     object <- do.call(bselmodel.mv, arguments)
-    design <- object$formula_design$mu
+    replay <- review_compile_object(object)
+    design <- replay$compiled$mu$formula_design
     target <- design$name_map$jags_name[design$name_map$kind == "fixed" &
       design$name_map$term == "intercept"]
     stopifnot(length(target) == 1L, length(design$random_allocations) == 1L)
@@ -335,14 +336,7 @@ test_that("constructor metadata routes iid allocations and excludes known-R cond
     }
     # Materialize the real constructor's map/design around injected draws;
     # no JAGS model is fitted, compiled, adapted, or sampled.
-    fit <- list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = nrow(samples))
-    class(fit) <- "BayesTools_fit"
-    attr(fit, "formula_design") <- object$formula_design
-    attr(fit, "prior_list") <- c(design$prior_list, .create_fit_priors(object$data, object$priors))
-    fit <- BayesTools:::.bt_attach_parameter_map(fit)
-    fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-    fit <- BayesTools:::.bt_attach_fit_contract(fit)
-    object$fit <- fit
+    object <- review_attach_replay(replay, samples)
     context <- .iwmde_context(object)
     expect_false(any(nzchar(.random_allocation_inclusion_indicators(context$flat_prior_list))))
     if (sampling_kind == "known_R") {
@@ -409,7 +403,8 @@ test_that("constructor metadata routes iid allocations and excludes known-R cond
       BayesTools::prior_PEESE("normal", list(0, 1))),
     prior_bias_null = BayesTools::prior_none(),
     only_priors = TRUE, silent = TRUE, effect_direction = sign)
-  design <- object$formula_design$mu
+  replay <- review_compile_object(object)
+  design <- replay$compiled$mu$formula_design
   target <- design$name_map$jags_name[design$name_map$kind == "fixed" &
     design$name_map$term == "intercept"]
   prior_list <- c(design$prior_list, .create_fit_priors(object$data, object$priors))
@@ -447,14 +442,7 @@ test_that("constructor metadata routes iid allocations and excludes known-R cond
     logical(1L))[branches$bias])
   append_column("PEESE", .1 * vapply(prior_list$bias, BayesTools::is.prior.PEESE,
     logical(1L))[branches$bias])
-  fit <- list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = nrow(samples))
-  class(fit) <- "BayesTools_fit"
-  attr(fit, "formula_design") <- object$formula_design
-  attr(fit, "prior_list") <- prior_list
-  fit <- BayesTools:::.bt_attach_parameter_map(fit)
-  fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  fit <- BayesTools:::.bt_attach_fit_contract(fit)
-  object$fit <- fit
+  object <- review_attach_replay(replay, samples)
   list(context = .iwmde_context(object), target = target, latent = latent,
     gate = gate, V = V)
 }

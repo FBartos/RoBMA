@@ -110,7 +110,7 @@
   args <- list(curves = curves, priors = if (!prior_only) priors, levels = payload$levels,
                selected = payload$selected, individual = payload$individual, plot_type = plot_type,
                dots_prior = .set_dots_prior(dots_prior))
-  do.call(BayesTools::draw_density_curves, c(args, dots))
+  do.call(BayesTools::draw_density_curves, c(args, dots), quote = TRUE)
 }
 
 .draw_plot_prior <- .draw_plot_posterior

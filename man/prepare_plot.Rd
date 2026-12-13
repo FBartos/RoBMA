@@ -10,7 +10,7 @@ prepare_plot(object, kind, ...)
 draw_plot(data, plot_type = "base", ...)
 }
 \arguments{
-\item{object}{A RoBMA analysis or its marginal means result.}
+\item{object}{A RoBMA analysis, its marginal means result or a standalone prior.}
 
 \item{kind}{One of \code{"models"}, \code{"posterior"}, \code{"prior"}, \code{"qqnorm"},
 \code{"radial"}, \code{"funnel"}, \code{"bfunnel"}, \code{"regplot"}, \code{"forest"},
@@ -19,9 +19,9 @@ draw_plot(data, plot_type = "base", ...)
 \item{...}{During preparation, arguments of the corresponding plot method,
 excluding \code{as_data} and \code{plot_type}. During drawing, named style overrides.}
 
-\item{data}{A plot prepared by [prepare_plot()].}
+\item{data}{A plot prepared by \code{\link[=prepare_plot]{prepare_plot()}}.}
 
-\item{plot_type}{`"base"` or `"ggplot"`.}
+\item{plot_type}{\code{"base"} or \code{"ggplot"}.}
 }
 \value{
 \code{prepare_plot()} returns a versioned \code{RoBMA_plot_data} list.
@@ -50,8 +50,26 @@ overrides. A point prior has no diagnostic panels and drawing returns
 Density diagnostics can produce a \code{RoBMA_density_plot_warning}, which
 inherits from \code{RoBMA_density_warning}. A live drawing call may supply
 plotmath labels. Store plain values in the prepared result.
+
+For \code{"prior"}, an analysis is optional. Supply a numeric scalar prior,
+a point mass, a scalar mixture (including spike-and-slab), or a
+\code{prior_linear_density} from BayesTools. The plot uses the declared units
+and component probabilities. Use \code{par_name} for a text label and
+\code{n_points} for the grid size. A standalone prior accepts the named
+transformations \code{"exp"}, \code{"tanh"} and \code{"lin"}. For \code{"lin"}, specify
+\code{transformation_arguments = list(a = 0, b = 1)} for \code{a + b*x} with
+nonzero slope. To select a grid window, supply \code{prior_range} in displayed
+units or \code{xlim} in source units. Set \code{transformation_settings} explicitly
+to \code{TRUE} for displayed units or \code{FALSE} for source units. The window
+leaves point probabilities unchanged. Supply graphical styles at drawing.
+Priors requiring a fitted design, unresolved expressions, specialized
+selection plots and custom transformation callbacks are unavailable
+for standalone preparation (\code{RoBMA_detached_density_unavailable}).
+Use \code{plot_prior()} for specialized live plots.
 }
 \examples{
+p <- prepare_plot(prior("normal", list(0, 1)), "prior", par_name = "Effect")
+draw_plot(p, col = "navy")
 \dontrun{
 fit <- RoBMA(yi = d, sei = se, data = Bem2011, measure = "SMD", seed = 1)
 p <- prepare_plot(fit, "models", parameter = "bias", component_view = "type")

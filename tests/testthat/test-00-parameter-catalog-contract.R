@@ -16,6 +16,11 @@ context("BayesTools parameter catalog contract")
         type         = "coordinate",
         dependencies = canonical_name
       )
+      if (owner_type == "random_block") {
+        extraction_key$evaluator <- switch(quantity_name, sd = "sd", cor = "correlation")
+        extraction_key$formula_parameter <- formula_parameter
+        extraction_key$random_block <- owner_name
+      }
     }
     BayesTools:::.bt_parameter_catalog_quantity(
       canonical_name    = canonical_name,
@@ -147,7 +152,7 @@ test_that("fitted parameter discovery is metadata-only and component-aware", {
   attr(data, "scale")  <- TRUE
   object <- list(
     data   = data,
-    fit    = structure(list(sentinel = TRUE), class = "BayesTools_fit"),
+    fit    = .synthetic_constant_fit(),
     priors = list(outcome = list(
       bias = BayesTools::prior_PET("normal", list(mean = 0, sd = 1))
     ))
@@ -320,6 +325,7 @@ test_that("fitted parameter discovery is metadata-only and component-aware", {
     .package = "BayesTools"
   )
   class(object) <- "brma"
+  object <- .bind_analysis(object, "fitted")
   expect_identical(
     BayesTools::parameter_draws(object, factor[["selection"]]),
     "draws"
@@ -370,8 +376,7 @@ test_that("indexed factor plots retain semantic cells without cached fits", {
       samples <- cbind(samples, rep(0, 24L))
       colnames(samples)[ncol(samples)] <- column
     }
-    fit <- list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = nrow(samples))
-    class(fit) <- "BayesTools_fit"
+    fit <- coda::mcmc.list(coda::mcmc(samples))
     fit_priors <- c(design$prior_list, .create_fit_priors(object$data, object$priors))
     model_data <- .create_fit_data(object$data, object$priors)
     design <- BayesTools:::.bt_formula_point_finalize(design, fit_priors,
@@ -382,27 +387,43 @@ test_that("indexed factor plots retain semantic cells without cached fits", {
     attr(fit, "formula_design") <- object$formula_design
     attr(fit, "formula_scale") <- list(mu = design$formula_scale)
     attr(fit, "prior_list") <- fit_priors
-    fit <- BayesTools:::.bt_attach_parameter_map(fit)
-    fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-    fit <- BayesTools:::.bt_attach_fit_contract(fit)
-    object$fit <- fit
-    class(object) <- setdiff(class(object), "only_priors.brma")
+    object <- .test_bind_synthetic_fit(object, as_bayestools_fit(fit))
     list(object = object, samples = samples, factor_name = factor_name,
       factor_columns = factor_columns)
   }
 
+  # The live renderer consumes the same fitted coordinates when a detached
+  # density cannot be prepared. Verify the default path independently below.
+  fallback_plot <- function(...) {
+    testthat::with_mocked_bindings(
+      plot(...),
+      prepare_plot = function(...) stop(errorCondition(
+        "Detached density unavailable for this test.", class = "RoBMA_detached_density_unavailable")),
+      .package = "RoBMA"
+    )
+  }
   rendered <- NULL
   attached <- NULL
+  estimated <- NULL
+  # The 24 synthetic rows test the requested contrast and its prior. Supply
+  # the same controlled density to both rendering paths.
+  density <- BayesTools::posterior_density_attribute(
+    x = c(-1, 1), y = c(.5, .5), method = "test", density_method = "qCMDE"
+  )
   testthat::local_mocked_bindings(
+    .iwmde_estimate_density = function(parameter, parameter_spec, ...) {
+      estimated <<- list(parameter = parameter, spec = parameter_spec)
+      list(posterior_density = density, diagnostics = list(density = list(
+        status = "ok", point_masses = data.frame(x = numeric(), mass = numeric())
+      )))
+    },
     .plot_brma_attach_iwmde = function(object, samples, parameter,
         sample_parameter, parameter_spec, ...) {
       attached <<- list(parameter = parameter, spec = parameter_spec)
       BayesTools::posterior_metadata(
         samples[[sample_parameter]],
         "posterior_density"
-      ) <- BayesTools::posterior_density_attribute(
-        x = c(-1, 1), y = c(.5, .5), method = "test", density_method = "qCMDE"
-      )
+      ) <- density
       samples
     }, .package = "RoBMA")
   testthat::local_mocked_bindings(
@@ -433,8 +454,16 @@ test_that("indexed factor plots retain semantic cells without cached fits", {
         if (level == "a") 0 else 1
       } else sign(key$weights[[1L]]) / sqrt(2)
       expected <- manual_weight * fixture$samples[, fixture$factor_columns[[1L]]]
+      estimated <- NULL
+      prepared <- prepare_plot(object, "posterior", parameter = selector, component = "mods",
+        prior = TRUE, standardized_coefficients = TRUE, density_method = "qCMDE")
+      expect_identical(prepared$payload$parameter, entry$parameter)
+      expect_identical(prepared$payload$layers[[1L]]$id, entry$selection$quantities$quantity_id)
+      expect_equal(prepared$payload$layers[[1L]]$posterior$retained_rows, length(expected))
+      expect_s3_class(plot(object, selector, component = "mods", prior = TRUE,
+        standardized_coefficients = TRUE, density_method = "qCMDE", plot_type = "ggplot"), "ggplot")
       attached <- NULL
-      plot(object, selector, component = "mods", prior = TRUE,
+      fallback_plot(object, selector, component = "mods", prior = TRUE,
         standardized_coefficients = TRUE, density_method = "qCMDE", plot_type = "ggplot")
       expect_identical(rendered$renderer, "cell")
       expect_identical(names(rendered$samples), entry$parameter)
@@ -445,22 +474,28 @@ test_that("indexed factor plots retain semantic cells without cached fits", {
       prior <- BayesTools::posterior_metadata(sample, "prior_density")
       expect_s3_class(prior, "prior_linear_density")
       if (manual_weight == 0) {
+        expect_null(estimated)
         expect_null(attached)
         expect_identical(BayesTools::prior_density_ordinate(prior, 0)$point_mass, 1)
       } else {
+        expect_identical(estimated$parameter, entry$parameter)
+        expect_identical(estimated$spec$weights, attached$spec$weights)
         expect_identical(names(attached$spec$weights), fixture$factor_columns[[1L]])
         expect_equal(unname(attached$spec$weights), manual_weight, tolerance = 1e-14)
         expect_identical(rendered$args$density_method, "precomputed")
         expect_equal(BayesTools::prior_density_ordinate(prior, .3)$log_density,
           stats::dnorm(.3, sd = .6 * abs(manual_weight), log = TRUE), tolerance = 1e-12)
       }
+      prior_data <- prepare_plot(object, "prior", parameter = selector, component = "mods")
+      expect_identical(prior_data$payload$layers[[1L]]$id, entry$selection$quantities$quantity_id)
       error <- tryCatch(plot_prior(object, selector, component = "mods"), error = function(e) e)
       expect_identical(conditionMessage(error), paste0(
         "Individual factor-cell selection is unavailable for this method. ",
         "Use 'parameter = \"group\"' to select the whole factor term."))
       expect_null(conditionCall(error))
     }
-    plot(object, "group", prior = TRUE, plot_type = "ggplot")
+    expect_s3_class(plot(object, "group", prior = TRUE, plot_type = "ggplot"), "ggplot")
+    fallback_plot(object, "group", prior = TRUE, plot_type = "ggplot")
     expect_identical(rendered$renderer, "term")
     expect_identical(rendered$parameter, fixture$factor_name)
     expect_s3_class(rendered$samples[[fixture$factor_name]], "mixed_posteriors.factor")
@@ -479,10 +514,18 @@ test_that("indexed factor plots retain semantic cells without cached fits", {
         transform <- real_transform(...)
         cells     <- grepl("group", names(transform[[field]]), fixed = TRUE)
         transform[[field]][cells] <- nonlinear[[field]]
+        # A single exp output or log source cannot have an identity target map.
+        rows <- transform$targets$target %in% names(transform[[field]])[cells]
+        transform$targets$map_type[rows] <- if (field == "output_transforms") "exp_affine" else "unsupported"
         transform
       },
       .package = "BayesTools",
       code = for (method in c("qCMDE", "IWMDE")) {
+        expect_error(
+          prepare_plot(object, "posterior", parameter = "group[b]", component = "mods",
+                       density_method = method),
+          class = "RoBMA_detached_density_unavailable"
+        )
         for (class in c("RoBMA_density_method_original_scale",
                         "RoBMA_density_method_unavailable")) {
           expect_error(

@@ -17,8 +17,10 @@
     )
   }
   if (inherits(object, "marginal_means.brma")) {
+    expected <- attr(object, "analysis", exact = TRUE)
     object <- object[["source_object"]]
-    if (!inherits(object, "brma")) invalid()
+    if (!inherits(object, "brma") || is.null(expected) ||
+        !identical(expected, attr(object, "analysis", exact = TRUE))) invalid()
   }
   if (!inherits(object, "brma")) return(invisible(NULL))
   stamp <- attr(object, "analysis", exact = TRUE)
@@ -37,5 +39,7 @@
     FALSE
   )
   if (!isTRUE(valid)) invalid()
+  if (inherits(object, "zplot_brma") &&
+      !identical(object[["zplot"]][["source"]], stamp$source)) invalid()
   invisible(stamp)
 }

@@ -37,14 +37,10 @@
     samples <- cbind(samples, c(-.1, .2) + index / 20)
     colnames(samples)[ncol(samples)] <- latent[[index]]
   }
-  fit <- list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = nrow(samples))
-  class(fit) <- "BayesTools_fit"
+  fit <- coda::mcmc.list(coda::mcmc(samples))
   attr(fit, "formula_design") <- object$formula_design
   attr(fit, "prior_list") <- c(design$prior_list, .create_fit_priors(object$data, object$priors))
-  fit <- BayesTools:::.bt_attach_parameter_map(fit)
-  fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  fit <- BayesTools:::.bt_attach_fit_contract(fit)
-  object$fit <- fit
+  object <- .test_bind_synthetic_fit(object, as_bayestools_fit(fit))
   context <- .iwmde_context(object)
   spec <- .iwmde_linear_conditioning_spec(context,
     list(type = "primitive", parameter = intercept), "qCMDE")

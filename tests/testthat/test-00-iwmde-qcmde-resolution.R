@@ -41,6 +41,7 @@
   attr(fit, "formula_design") <- object[["formula_design"]]
   attr(fit, "prior_list")     <- priors
   object[["fit"]] <- as_bayestools_fit(fit)
+  object <- .bind_analysis(object, "fitted")
   list(object = object, control = control, S = S, K = K, ybar = ybar, sei = sei, tau_broad = tau_broad,
        value = conditional_means[[1L]], step = step, sds = conditional_sds)
 }

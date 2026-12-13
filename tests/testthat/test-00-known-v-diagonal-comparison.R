@@ -59,8 +59,7 @@ test_that("an ordinary fit and an identical diagonal known-V fit compare", {
     )
   }
   with_marglik <- function(object, logml) {
-    fit <- structure(list(data = object[["data"]], fit = BayesTools:::.bt_attach_fit_contract(
-      structure(list(), class = "BayesTools_fit"))), class = "brma")
+    fit <- .test_bind_synthetic_fit(object, .synthetic_constant_fit())
     marglik <- stored_marglik(logml)
     attr(marglik, "RoBMA_marglik_identity") <- .marglik_identity(fit)
     fit[["marglik"]] <- marglik

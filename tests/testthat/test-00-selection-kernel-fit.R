@@ -1850,15 +1850,12 @@ test_that("unmonitored selection weights come from the BayesTools omega node", {
     )
   ), is_null = c(FALSE, TRUE))
   samples <- cbind(mu = c(0.1, 0.2, 0.3), bias_indicator = c(1, 2, 1))
-  fit <- list(mcmc = coda::mcmc.list(coda::mcmc(samples)), sample = nrow(samples))
-  class(fit) <- "BayesTools_fit"
+  fit <- coda::mcmc.list(coda::mcmc(samples))
   attr(fit, "prior_list") <- list(
     mu   = BayesTools::prior("normal", list(0, 1)),
     bias = bias
   )
-  fit <- BayesTools:::.bt_attach_parameter_map(fit)
-  fit <- BayesTools:::.bt_attach_draw_geometry(fit)
-  fit <- BayesTools:::.bt_attach_fit_contract(fit)
+  fit <- as_bayestools_fit(fit)
   selection_spec <- list(n_bins = 2L, jags_omega = "omega")
 
   expect_equal(

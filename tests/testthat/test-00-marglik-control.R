@@ -75,11 +75,12 @@ test_that("add_marglik forwards bridge and parallel controls", {
   object <- structure(
     list(
       fit_control = list(parallel = TRUE, cores = 3L),
-      fit         = BayesTools:::.bt_attach_fit_contract(structure(list(), class = "BayesTools_fit"))
+      priors      = list()
     ),
     class = c("brma.norm", "brma")
   )
 
+  object <- .test_bind_synthetic_fit(object, .synthetic_constant_fit())
   inherited <- add_marglik(object)
   expect_identical(
     seen$controls,
