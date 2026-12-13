@@ -100,12 +100,17 @@
 
 .draw_plot_posterior <- function(payload, plot_type, ..., dots_prior = NULL) {
 
-  .prepared_styles(list(), list(...), .plot_dots_allowed())
+  .draw_density_layers(payload, plot_type, list(...), dots_prior, share_atoms = TRUE)
+}
+
+.draw_density_layers <- function(payload, plot_type, dots, dots_prior, share_atoms) {
+
+  .prepared_styles(list(), dots, .plot_dots_allowed())
   if (!is.null(dots_prior)) {
     if (!is.list(dots_prior)) .prepared_plot_error("Prior styles must be a named list.")
     .prepared_styles(list(), dots_prior, .plot_dots_allowed())
   }
-  styles <- .plot_density_styles(list(...), dots_prior, max(1L, length(payload$levels)), payload$prior_style)
+  styles <- .plot_density_styles(dots, dots_prior, max(1L, length(payload$levels)), payload$prior_style)
   dots <- styles$posterior
   if (is.null(dots$par_name)) dots$par_name <- payload$label
   prior_only <- identical(payload$method, "prior")
@@ -114,7 +119,7 @@
   curves <- if (prior_only) priors else lapply(payload$layers, function(x) x$posterior$curve)
   args <- list(curves = curves, priors = if (!prior_only) priors, levels = payload$levels,
                selected = payload$selected, individual = payload$individual, plot_type = plot_type,
-               dots_prior = styles$prior,
+               dots_prior = styles$prior, share_atoms = share_atoms,
                ordered = identical(payload$prior_style, "ordered_term") && !is.null(payload$levels))
   do.call(BayesTools::draw_density_curves, c(args, dots), quote = TRUE)
 }

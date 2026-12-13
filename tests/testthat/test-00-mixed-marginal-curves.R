@@ -41,6 +41,24 @@ test_that("a mixed density grid needs declared atoms while KDE also needs row me
   expect_identical(as.numeric(BayesTools::posterior_metadata(changed, "atoms")$locations), .4)
 })
 
+test_that("coincident marginal spikes retain a marker in each level's colour", {
+  d <- data.frame(yi = c(.1, .2, .3, .2, .1, .4), sei = .15, g = factor(rep(c("a", "b"), 3)))
+  fit <- review_prior_replay(BMA(yi = yi, sei = sei, mods = ~ g, data = d, measure = "SMD",
+                                 only_priors = TRUE, silent = TRUE))
+  means <- marginal_means(fit, bf = FALSE, density_method = "KDE")
+  colours <- c("red", "green4")
+  for (prior in c(FALSE, TRUE)) {
+    prepared <- prepare_plot(means, "marginal_means", "g", prior = prior)
+    atoms <- lapply(prepared$payload$layers, function(layer) layer$posterior$curve$atoms)
+    expect_equal(nrow(atoms[[1L]]), 1L)
+    expect_identical(atoms[[1L]], atoms[[2L]])
+    plot <- draw_plot(prepared, "ggplot", col = colours, dots_prior = list(col = colours))
+    markers <- Filter(function(x) "xend" %in% names(x), ggplot2::ggplot_build(plot)$data)
+    expect_identical(unlist(lapply(markers, "[[", "colour"), use.names = FALSE),
+                     rep(colours, if (prior) 2L else 1L))
+  }
+})
+
 test_that("accepted qCMDE and IWMDE marginal plots preserve mixed measures", {
   skip_if_not_certification("Fresh BMA analysis with both density estimators.")
   skip_on_cran()

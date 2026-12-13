@@ -3,27 +3,6 @@ context("Hypothesis Bayes factors")
 source(testthat::test_path("common-functions.R"))
 
 
-.mock_random_non_known_v_brma_mv <- function() {
-
-  data <- structure(list(), random = TRUE)
-  structure(
-    list(
-      fit    = list(dummy = TRUE),
-      data   = data,
-      priors = list()
-    ),
-    class = c("brma.mv", "brma")
-  )
-}
-
-
-.mock_hypothesis_mu_catalog_metadata <- function(...) {
-
-  coordinates <- BayesTools:::.bt_build_parameter_coordinates(columns = "mu")
-  list(catalog = BayesTools:::.bt_build_parameter_catalog(coordinates))
-}
-
-
 .hypothesis_expect_bridge_ready <- function(object) {
 
   mcse <- .hypothesis_bridge_mcse(object)
@@ -69,37 +48,27 @@ test_that("hypothesis does not warn about the conditioning it uses", {
     prior_list = list(alternative_prior),
     is_null    = FALSE
   )
-  make_object <- function(prior, classes) {
+  make_object <- function(prior, rows, classes) {
 
-    fit <- list(dummy = TRUE)
+    fit <- coda::mcmc.list(coda::mcmc(rows))
     attr(fit, "prior_list") <- list(mu = prior)
-    structure(list(fit = fit), class = classes)
+    object <- structure(list(priors = list(), data = list()), class = classes)
+    .test_bind_synthetic_fit(object, as_bayestools_fit(fit))
   }
-  product_space_object <- make_object(
-    mixture_prior,
-    c("BMA.norm", "RoBMA", "brma")
-  )
-  alternative_only_object <- make_object(
-    alternative_only_prior,
-    c("BMA.norm", "RoBMA", "brma")
-  )
-  single_model_object <- make_object(mixture_prior, "brma")
+  product_classes <- c("BMA.norm", "RoBMA", "brma")
+  mixture_rows <- cbind(mu = c(0, .1, -.2), mu_indicator = c(1, 2, 2))
+  alternative_rows <- cbind(mu = c(.2, .1, -.2), mu_indicator = c(1, 1, 1))
+  product_space_object <- make_object(mixture_prior, mixture_rows, product_classes)
+  alternative_only_object <- make_object(alternative_only_prior, alternative_rows, product_classes)
+  single_model_object <- make_object(mixture_prior, mixture_rows, "brma")
 
+  expect_true(.hypothesis_brma_full_ensemble(product_space_object, "mu"))
+  expect_false(.hypothesis_brma_full_ensemble(alternative_only_object, "mu"))
+  expect_false(.hypothesis_brma_full_ensemble(single_model_object, "mu"))
+
+  # Exercise the actual provider, stopping before any density calculation.
   statement <- BayesTools::hypothesis_parse("mu > 0")
-  # The provider of a stand-in object: the default provider of a small
-  # BayesTools fit with the object, the catalog, and the full-ensemble
-  # predicate of hypothesis_provider.brma().
-  base_provider <- BayesTools::hypothesis_provider(gated_random_object()[["fit"]])
   testthat::local_mocked_bindings(
-    hypothesis_provider = function(object, ...) {
-      utils::modifyList(base_provider, list(
-        object        = object,
-        metadata      = .mock_hypothesis_mu_catalog_metadata,
-        full_ensemble = function(parameter) {
-          .hypothesis_brma_full_ensemble(object, parameter)
-        }
-      ))
-    },
     .hypothesis_model_plans = function(...) {
       list(list(
         parameter = "mu", label = "mu", route = "scalar",

@@ -1135,40 +1135,22 @@ test_that("marginal_means forwards the normal approximation and hides it as a de
 
   captured <- NULL
   bf_calls <- list()
+  infer <- BayesTools::as_marginal_inference
+  evaluate_bf <- BayesTools::Savage_Dickey_BF
   testthat::local_mocked_bindings(
-    Savage_Dickey_BF = function(posterior, null_hypothesis,
-                                normal_approximation, silent, density_method) {
+    Savage_Dickey_BF = function(..., normal_approximation) {
 
       bf_calls[[length(bf_calls) + 1L]] <<- normal_approximation
-      return(1)
+      evaluate_bf(..., normal_approximation = normal_approximation)
     },
-    as_marginal_inference = function(model, marginal_parameters, parameters,
-                                     conditional_list, conditional_rule,
-                                     formula, null_hypothesis,
-                                     normal_approximation, n_samples, silent,
-                                     force_plots, density_method, compute_BF) {
+    as_marginal_inference = function(..., normal_approximation, parameters) {
 
       captured <<- list(
         normal_approximation = normal_approximation,
         parameters           = parameters
       )
-      samples <- stats::setNames(
-        lapply(parameters, function(parameter) {
-          structure(
-            list(level = stats::rnorm(20)),
-            class = c("marginal_posterior.factor", "marginal_posterior")
-          )
-        }),
-        parameters
-      )
-      inference <- list(
-        averaged    = samples,
-        conditional = samples,
-        inference   = stats::setNames(vector("list", length(parameters)), parameters)
-      )
-      class(inference) <- c("marginal_inference", "list")
-
-      return(inference)
+      # Keep the levels, source owner and conditioning of the fitted model.
+      infer(..., normal_approximation = normal_approximation, parameters = parameters)
     },
     .package = "BayesTools"
   )
@@ -1199,6 +1181,7 @@ test_that("marginal_means forwards the normal approximation and hides it as a de
     bf                   = TRUE
   )
   expect_true(captured[["normal_approximation"]])
+  expect_identical(captured[["parameters"]], mm[["parameters"]])
   expect_true(mm[["normal_approximation"]])
   expect_true(length(bf_calls) > 0L)
   expect_true(all(unlist(bf_calls)))

@@ -9,7 +9,7 @@
     .025, BayesTools::wf_fixed(c(1, .2)))
   object <- do.call(if (selected) bselmodel else brma, args)
   replay <- .plot_range_point_replay(object)
-  stopifnot(identical(class(replay$object), class(object)))
+  stopifnot(identical(class(replay$object), setdiff(class(object), "only_priors.brma")))
   replay$object
 }
 

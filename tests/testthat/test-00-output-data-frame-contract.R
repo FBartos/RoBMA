@@ -339,9 +339,9 @@ test_that("print-delegating result objects match their summary data frames", {
 
   fit <- .output_contract_fit()
   stamp <- .require_analysis(fit)
-  marginal_means_result <- structure(
-    list(source_object = fit), analysis = stamp, class = c("marginal_means.brma", "marginal_means")
-  )
+  marginal_means_result <- .bind_marginal_analysis(structure(
+    list(source_object = fit, inference = list()), class = c("marginal_means.brma", "marginal_means")
+  ))
   zplot_result <- fit
   zplot_result[["zplot"]] <- list(source = stamp$source)
   class(zplot_result) <- c("zplot_brma", class(fit))

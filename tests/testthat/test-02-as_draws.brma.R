@@ -211,9 +211,8 @@ test_that("default draw extraction filters auxiliary variables only", {
   )
   chain <- coda::mcmc(values, start = 5, thin = 2)
   materialized <- coda::mcmc.list(chain)
-  fit <- structure(list(mcmc = materialized), class = "BayesTools_fit")
-  attr(fit, "prior_list") <- list()
-  object <- structure(list(fit = fit), class = "brma")
+  fit <- as_bayestools_fit(materialized)
+  object <- .test_bind_synthetic_fit(structure(list(priors = list()), class = "brma"), fit)
   testthat::local_mocked_bindings(
     JAGS_validate_fit_contract = function(...) invisible(TRUE),
     parameter_coordinates = function(...) data.frame(

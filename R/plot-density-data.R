@@ -68,11 +68,37 @@
 .density_literal_prior <- function(prior, allow_atoms = FALSE) {
   BayesTools::is.prior.simple(prior) && !BayesTools::is.prior.improper(prior) &&
     (allow_atoms || (!BayesTools::is.prior.point(prior) && !BayesTools::is.prior.discrete(prior))) &&
-    !BayesTools::is.prior.mixture(prior) && !BayesTools::is.prior.spike_and_slab(prior) &&
+    .density_unmodified_prior(prior) &&
+    all(vapply(prior[["parameters"]], is.numeric, logical(1)))
+}
+
+.density_unmodified_prior <- function(prior) {
+  !BayesTools::is.prior.mixture(prior) && !BayesTools::is.prior.spike_and_slab(prior) &&
     !BayesTools::is.prior.regularized(prior) && !BayesTools::is.prior.regularized_term(prior) &&
     is.null(attr(prior, "multiply_by", exact = TRUE)) &&
-    all(vapply(prior[["parameters"]], is.numeric, logical(1))) &&
+    is.null(attr(prior, "formula_inclusion", exact = TRUE)) &&
     all(vapply(prior[["truncation"]], is.numeric, logical(1)))
+}
+
+# On unchanged coordinates a spherical factor can have one marginal for
+# every level. BayesTools checks the fitted axes, including structural zero
+# cells in crossed interactions. Equal-looking grids do not establish this.
+.density_shared_factor_prior <- function(fit, owner, prior_range) {
+
+  declared <- attr(fit, "prior_list", exact = TRUE)[[owner]]
+  if (!BayesTools::is.prior.factor(declared) || !.density_unmodified_prior(declared) ||
+      !declared$distribution %in% c("mnormal", "mt") ||
+      is.null(BayesTools::factor_display_contrast(declared))) return(NULL)
+  # K may be unspecified. The compiled design owns the dimension.
+  parameters <- declared$parameters
+  parameters$K <- NULL
+  if (!all(vapply(parameters, is.numeric, logical(1)))) return(NULL)
+  projected <- BayesTools::transformed_prior_density(
+    stats::setNames(list(declared), owner), BayesTools::parameter_coordinates(fit)$coordinate_name,
+    parameter = owner, factor_levels = TRUE, omit_identity = TRUE
+  )
+  if (!is.null(projected)) return(NULL)
+  BayesTools::posterior_curve(density = stats::density(declared, x_range = prior_range, n_points = 1000L))
 }
 
 .density_prior_curve <- function(fit, selection, conditional, transformation, prior_range, owner, prior_only) {
@@ -317,6 +343,10 @@
   diagnostic_parameter <- if (random) {
     .brma_random_parameter_io_labels(targets$selections[[1L]]$quantities, "label")
   } else entry[["parameter"]]
+  shared_prior <- if (posterior && prior && !conditional && !original &&
+                      !is.null(targets$levels) && is.null(transformation)) {
+    .density_shared_factor_prior(object[["fit"]], owner, prior_range)
+  }
   layers <- if (original) {
     .density_original_layers(object, entry, targets, owner, conditional, prior, transformation, method, control, prior_range)
   } else lapply(seq_along(targets$selections), function(i) {
@@ -324,8 +354,10 @@
     q <- sel[["quantities"]]
     post <- if (posterior) .density_posterior_curve(object, sel, conditional, owner, transformation, method,
       control, diagnostic_parameter, target = target, level = targets$levels[targets$selected[i]])
-    prior_curve <- if (prior) .density_prior_curve(object[["fit"]], sel, conditional, transformation,
-                                                  prior_range, owner, prior_only = !posterior)
+    prior_curve <- if (!is.null(shared_prior)) shared_prior else if (prior) {
+      .density_prior_curve(object[["fit"]], sel, conditional, transformation,
+                           prior_range, owner, prior_only = !posterior)
+    }
     list(id = q[["quantity_id"]], name = q[["canonical_name"]], scale = q[["display_scale"]],
          posterior = post, prior = prior_curve)
   })

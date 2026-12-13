@@ -36,6 +36,44 @@
   return(.level_prior_replay_cache[["default"]])
 }
 
+test_that("a mean-difference factor overlays one declared marginal on the requested window", {
+
+  dat <- data.frame(group = factor(rep(c("a", "b", "c"), 4)), yi = seq(-.2, .2, length.out = 12))
+  withr::local_seed(173L)
+  for (normal in c(TRUE, FALSE)) {
+    prior_group <- if (normal) {
+      prior_factor("mnormal", list(0, .35), contrast = "meandif")
+    } else {
+      prior_factor("mt", list(0, .35, 4), contrast = "meandif")
+    }
+    object <- brma(yi = yi, sei = rep(.5, nrow(dat)), mods = ~ group,
+      data = dat, measure = "GEN", prior_unit_information_sd = 1,
+      prior_mods = list(group = prior_group), prior_heterogeneity = prior("point", list(0)),
+      only_priors = TRUE, silent = TRUE)
+    setup <- review_compile_object(object)
+    cols <- review_prior_columns(c(setup$compiled$mu$prior_list, .create_fit_priors(object$data, object$priors)))
+    samples <- matrix(stats::rnorm(80 * length(cols)), 80, dimnames = list(NULL, cols))
+    samples[, "tau"] <- 0
+    fit <- review_attach_replay(setup, samples)
+
+    # The rows of this mean-difference design have unit norm. Each marginal
+    # retains the declared scale, independently of the posterior draws.
+    limits <- if (normal) stats::qnorm(c(.005, .995), sd = .35) else .35 * stats::qt(c(.01, .99), df = 4)
+    for (window in list(NULL, c(-.1, .2))) {
+      plot <- prepare_plot(fit, "posterior", parameter_mods = "group", prior = TRUE, prior_range = window)
+      layers <- plot$payload$layers
+      expect_length(layers, 3L)
+      common <- layers[[1L]]$prior
+      for (layer in layers) expect_identical(layer$prior, common)
+      expect_length(common$x, 1000L)
+      expect_equal(range(common$x), if (is.null(window)) limits else window, tolerance = 1e-12)
+      y <- if (normal) stats::dnorm(common$x, sd = .35) else stats::dt(common$x / .35, df = 4) / .35
+      expect_equal(common$y, y, tolerance = 1e-12)
+      expect_identical(common$continuous_mass, 1)
+    }
+  }
+})
+
 test_that("scaled whole-factor priors use the same level marginals as posterior overlays", {
 
   model <- .default_level_prior_replay()

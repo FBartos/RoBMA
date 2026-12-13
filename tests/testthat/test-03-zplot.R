@@ -136,7 +136,9 @@ test_that("zplot creates reusable objects and plots directly", {
   zp  <- .test_as_zplot(fit, max_samples = zplot_smoke_samples)
 
   expect_s3_class(zp, "zplot_brma")
-  expect_named(zp[["zplot"]], c("estimates", "data", "target"))
+  expect_named(zp[["zplot"]], c("source", "max_samples", "estimates", "data", "target"))
+  expect_identical(zp[["zplot"]][["source"]], BayesTools::bt_source_id(fit[["fit"]]))
+  expect_equal(zp[["zplot"]][["max_samples"]], zplot_smoke_samples)
   expect_identical(zp[["zplot"]][["target"]], list(
     fitted               = NULL,
     reference            = "univariate_extrapolation",
@@ -822,6 +824,3 @@ test_that("zplot for multilevel model renders base output", {
   })
 
 })
-
-
-
