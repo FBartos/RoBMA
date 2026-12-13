@@ -77,8 +77,12 @@ test_that("public density hypotheses and plots match conjugate Gaussian inferenc
     curve_allowance <- max(curve_allowance, rounding)
     expect_lte(abs(log(attr(result, "raw_BF")[[1L]]) - log(oracle_bf)), allowance)
 
-    plot <- plot(fit, parameter = "mu", density_method = method,
-      density_control = control, plot_type = "ggplot")
+    # Both displays must report the deliberately small estimator budget.
+    expect_warning(
+      plot <- plot(fit, parameter = "mu", density_method = method,
+                   density_control = control, plot_type = "ggplot"),
+      "Density uses only 240 estimator rows", class = "RoBMA_density_plot_warning"
+    )
     expect_s3_class(plot, "ggplot")
     line <- which(vapply(plot[["layers"]], function(layer) {
       inherits(layer[["geom"]], "GeomLine")
