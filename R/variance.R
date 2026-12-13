@@ -31,6 +31,7 @@
   if (!inherits(formula,"formula") || length(formula)!=2L) .invalid("Supply a one-sided random formula.")
   block <- formula[[2L]]
   if (!is.call(block)) .invalid("Specify the coefficients and grouping factor.")
+  while (is.call(block) && identical(block[[1L]], as.name("("))) block <- block[[2L]]
   kind <- as.character(block[[1L]])
   if (kind %in% c("|","||")) {
     kind <- if (kind == "|") "us" else "diag"
@@ -52,19 +53,21 @@
   list(kind=kind, expr=block[[2L]], groups=groups)
 }
 
-.random_design <- function(block, data, kernel, config, defaults, standardize) {
+.random_design <- function(block, data, kernel, config, defaults, standardize, coding) {
   expr <- block$expr
   correlation <- config$cor
   if (is.null(correlation)) correlation <- config$covariance$cor
   if (is.null(correlation)) correlation <- defaults$cor
   if (is.null(correlation)) correlation <- defaults$covariance$cor
-  if (!is.null(config$covariance$structure) && !identical(config$covariance$structure,block$kind)) {
+  cov <- if (!is.null(config$covariance)) config$covariance else defaults$covariance
+  cor_scale <- if (is.null(cov$cor_scale)) "fisher_z" else cov$cor_scale
+  if (!is.null(cov$structure) && !identical(cov$structure,block$kind)) {
     .invalid("The prior covariance structure does not match the formula.")
   }
-  if (!is.null(config$sd_source) || !is.null(config$terms) || !is.null(config$covariance$cor_scale)) {
-    .unsupported("Custom coefficient scale sources or correlation transforms")
+  if (!is.null(config$sd_source) || !is.null(config$terms)) {
+    .unsupported("Custom coefficient scale sources")
   }
-  index <- NULL
+  d <- index <- NULL
   if (block$kind %in% c("cs","hcs","ar","har","car")) {
     if (!is.symbol(expr) || !is.null(config$contrasts)) .invalid("Use one index and no contrasts in this structure.")
     var <- as.character(expr)
@@ -80,9 +83,18 @@
     labels <- paste0(var,"[",levels,"]")
   } else {
     f <- stats::as.formula(call("~",expr), env=baseenv())
-    coding <- if (is.null(config$contrasts)) "treatment" else config$contrasts
+    if (!is.null(config$contrasts)) coding <- config$contrasts
+    if (!is.null(names(coding))) coding <- coding[intersect(names(coding), all.vars(f))]
     d <- bt_design(f,data,scale=standardize,contrast=coding)
     Z <- d$matrix
+    exchangeable <- names(d$contrast)[d$contrast %in% c("meandif", "orthonormal")]
+    if (length(exchangeable) && ncol(Z) > 1L) {
+      if (length(unique(d$terms)) != 1L || !all(d$terms %in% exchangeable)) {
+        .unsupported("Mixed random terms with exchangeable factor coordinates")
+      }
+      # Rotating an exchangeable factor basis leaves its prior unchanged.
+      block$kind <- "id"
+    }
     labels <- d$terms
     for (v in names(d$levels)) {
       i <- which(d$terms == v)
@@ -97,11 +109,11 @@
   if (!is.null(allocation) && (!inherits(allocation,"bt_allocation") ||
       allocation$target!="sd_component" || !is.null(allocation$parent) || !is.null(allocation$inclusion) ||
       !is.null(allocation$sd_source) || allocation$scale!="mean_variance")) .unsupported("This random allocation")
-  BayesTools::bt_covariance(Z,kernel,block$kind,correlation,labels,index,allocation$weights)
+  BayesTools::bt_covariance(Z,kernel,block$kind,correlation,labels,index,allocation$weights,d,cor_scale)
 }
 
-.mv_plan <- function(random, data, R, Rscale, V, mode, prior, standardize) {
-  if (!mode %in% c("auto","marginal","latent","whitened")) .invalid("Unknown known-V parameterization.")
+.mv_plan <- function(random, data, R, Rscale, V, mode, prior, standardize, coding) {
+  if (!is.character(mode) || length(mode) != 1L || !mode %in% c("auto","marginal","block_mvn","latent","whitened")) .invalid("Unknown known-V parameterization.")
   if (!isSymmetric(unname(V)) || any(!is.finite(V))) .invalid("V must be symmetric and finite.")
   ev <- eigen(V, symmetric = TRUE, only.values = TRUE)$values
   if (min(ev) < -max(ev) * nrow(V) * .Machine$double.eps * 10) .invalid("V must be positive semidefinite.")
@@ -114,11 +126,25 @@
   if (anyDuplicated(names(terms))) .invalid("Each random block requires a distinct group.")
   if (!is.null(R) && (!is.list(R) || is.null(names(R)) || anyDuplicated(names(R)) ||
                       !all(names(R) %in% names(terms)))) .invalid("Name the group covariance by random block.")
-  blocks <- lapply(names(terms),function(key) .group_kernel(terms[[key]],R[[key]],Rscale))
+  if (!is.null(R) && (length(Rscale) != 1L || !is.null(names(Rscale))) &&
+      (!setequal(names(Rscale), names(R)) || anyDuplicated(names(Rscale)))) {
+    .invalid("Name each scaling choice by its covariance matrix.")
+  }
+  blocks <- lapply(names(terms), function(key) {
+    scaling <- if (is.null(R[[key]])) FALSE else if (is.null(names(Rscale))) Rscale[[1L]] else Rscale[[key]]
+    .group_kernel(terms[[key]], R[[key]], scaling)
+  })
   names(blocks) <- names(terms)
   if (!length(blocks) && min(ev) <= 0) .invalid("Without random effects V must be positive definite.")
   settings <- if (inherits(prior,"bt_random")) prior else prior_random()
   if (!all(names(settings$blocks) %in% names(terms))) .invalid("Unknown block in prior_random().")
+  if (!identical(settings$monitor, random_monitor()) || !identical(settings$new_levels, random_new_levels()) ||
+      !is.null(settings$parameterization)) .unsupported("Custom random monitoring, sampling or new-level settings")
+  for (block in settings$blocks) {
+    if (!is.null(block$monitor) || !is.null(block$new_levels) || !is.null(block$parameterization)) {
+      .unsupported("Custom block monitoring, sampling or new-level settings")
+    }
+  }
   structure <- NULL
   root <- if (inherits(prior,"bt_random")) settings$sd else prior
   if (length(blocks)==1L) {
@@ -131,9 +157,10 @@
       }
     }
     if (!identical(forms[[1L]]$expr,1)) {
-      structure <- .random_design(forms[[1L]], data, blocks[[1L]], config, settings, standardize)
+      structure <- .random_design(forms[[1L]], data, blocks[[1L]], config, settings, standardize, coding)
     } else if (!is.null(config$cor) || !is.null(settings$cor) || !is.null(config$sd_source) ||
-               !is.null(settings$allocation) || !is.null(config$terms) || !is.null(config$covariance$cor)) {
+               !is.null(settings$allocation) || !is.null(config$terms) || !is.null(config$covariance$cor) ||
+               !is.null(settings$covariance$cor) || !is.null(config$contrasts)) {
       .invalid("An intercept block needs one SD source and no coefficient correlation.")
     }
   } else if (length(blocks)>1L) {
@@ -142,7 +169,8 @@
         !is.null(settings$allocation)) .unsupported("This multi-block random specification")
   }
   if (!is.null(root) && !inherits(root,"bt_law")) .invalid("Specify a scalar prior on the SD.")
-  list(blocks = blocks, terms = terms, mode = mode, structure = structure, root = root)
+  list(blocks = blocks, terms = terms, mode = mode, structure = structure, root = root,
+       singular = min(ev) <= max(ev) * nrow(V) * .Machine$double.eps * 10)
 }
 
 .attach_variance <- function(priors, nulls, group, mv, cluster, scale, get_arg, averaged, args) {
@@ -235,4 +263,22 @@
     return(.mv_covariance(a,tau,.mv_weights(a,draw)[1L,],seq_along(a$y),sampling=FALSE))
   } else return(diag(tau^2, length(tau)))
   tcrossprod(tau) * cross
+}
+
+.new_random_scale <- function(a, newdata, tau) {
+  if (is.null(a$mv) || !length(a$mv$blocks)) return(tau)
+  if (identical(newdata, a$raw_data)) return(.row_scale(a))
+  if (any(vapply(a$mv$blocks, function(K) any(diag(K) != 1), logical(1)))) {
+    .unsupported("A new design without its group covariance")
+  }
+  plan <- a$mv$structure
+  if (is.null(plan)) return(tau)
+  if (is.null(plan$design)) .unsupported("New indexed covariance rows")
+  Z <- bt_design_at(plan$design, newdata)
+  i <- plan$pairs[, 1L]
+  j <- plan$pairs[, 2L]
+  basis <- sweep(Z[, i, drop = FALSE] * Z[, j, drop = FALSE], 2L, 1 + (i != j), "*")
+  variance <- .mv_weights(a, a$draws) %*% t(basis)
+  if (any(variance < 0)) .invalid("Negative variance at the new random design.")
+  tau * sqrt(variance)
 }

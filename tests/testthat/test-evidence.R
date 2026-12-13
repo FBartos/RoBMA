@@ -229,3 +229,59 @@ test_that("independent publication weights are integrated on the prior scale", {
     expect_true(is.finite(logml(add_marglik(f))))
   }
 })
+
+test_that("heterogeneity integration resolves the tails of concentrated priors", {
+  y <- c(.05, .047, .054, .05, .049)
+  se <- rep(.03, length(y))
+  score <- function(effect, center, width, upper) {
+    law <- prior("normal", list(center, width), list(0, upper))
+    likelihood <- .gaussian_evidence(y, se, matrix(1, length(y), 1),
+                                     list(prior("point", list(effect))))
+    # Independent reference on the standard normal scale, with the exact
+    # truncation event and normalization in those coordinates.
+    mass <- pnorm((upper - center) / width) - pnorm(-center / width)
+    integrand <- function(z) {
+      tau <- center + z * width
+      vapply(tau, function(t) {
+        if (t < 0 || t > upper) return(0)
+        prod(dnorm(y, effect, sqrt(se^2 + t^2)))
+      }, 0) * dnorm(z) / mass
+    }
+    reference <- integrate(integrand, -Inf, Inf, rel.tol = 1e-10, abs.tol = 0)
+    actual <- .integrate_heterogeneity(likelihood, law, y, se)
+    expect_lt(abs(actual - log(reference$value)), 1e-5)
+  }
+  # The first posterior peak lies beyond the prior's 99.9th percentile.
+  score(-.2, 0, .01, 100)
+  score(.1, .3, .0001, 1)
+  score(.1, .3, .0001, Inf)
+})
+
+test_that("a bridge follows the resolved gates and publication branches", {
+  y <- c(.05, -.17, -.23, .21, -.19)
+  se <- c(.21, .22, .17, .24, .20)
+  controls <- list(yi = y, sei = se, measure = "GEN", prior_effect_null = NULL,
+                   prior_heterogeneity_null = NULL, chains = 2L, sample = 1000L,
+                   burnin = 150L, adapt = 500L, seed = 41L, silent = TRUE, convergence_checks = NULL)
+  priors <- list(prior_effect = prior("normal", list(0, .3)),
+                 prior_heterogeneity = prior("normal", list(0, .2), list(0, Inf)))
+  continuous <- do.call(BMA, c(controls, priors))
+  expect_length(.analysis(continuous)$fit$model$gates, 0)
+  set.seed(73)
+  expect_lt(abs(logml(add_marglik(continuous)) - logml(continuous)), .12)
+  gated <- controls
+  gated$prior_effect_null <- prior("point", list(0))
+  expect_error(add_marglik(do.call(BMA, c(gated, priors))), class = "RoBMA_unavailable")
+
+  exempt <- c(TRUE, rep(FALSE, 4L))
+  pet <- list(prior_effect = prior("point", list(.1)), prior_heterogeneity = prior("point", list(0)),
+              prior_bias = prior_PET("point", list(.4)), prior_bias_null = NULL,
+              bias_exempt = exempt, effect_direction = "negative")
+  single <- do.call(RoBMA, c(controls, pet))
+  expected <- sum(dnorm(y, .1 - .4 * se * !exempt, se, log = TRUE))
+  expect_equal(logml(add_marglik(single)), expected, tolerance = 1e-5)
+  pet$prior_bias_null <- prior_none()
+  multiple <- do.call(RoBMA, c(controls, pet))
+  expect_length(.analysis(multiple)$fit$model$gates, 0)
+  expect_error(add_marglik(multiple), class = "RoBMA_unavailable")
+})

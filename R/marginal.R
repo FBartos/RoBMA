@@ -49,6 +49,9 @@
       }
       labels <- paste0(labels, if (v == axes[1L]) "" else ":", label)
     }
+    if (keep_reference) {
+      labels <- paste0(term, "[", do.call(paste, c(as.list(cells[factors]), sep = ",")), "]")
+    }
     keep <- keep_reference | rowSums(abs(block)) > 0
     W <- block[keep, , drop = FALSE] %*% W
     rownames(W) <- labels[keep]
@@ -66,13 +69,20 @@
   NULL
 }
 
+.transformed_correlation <- function(a, id) {
+  plan <- a$mv$structure
+  if (is.null(id) || is.null(plan$cor_id) || !identical(plan$type, "us") ||
+      is.null(plan$design) || !identical(.random_id(a, id), plan$cor_id)) return(FALSE)
+  basis <- bt_basis(plan$design)
+  any(basis[row(basis) != col(basis)] != 0)
+}
+
 .correlation_defined <- function(a, id) {
   if (is.null(a$mv$structure$cor_id) || !identical(id, a$mv$structure$cor_id)) return(NULL)
   zero <- function(law) !is.null(law) && law$distribution == "point" && law$parameters$location == 0
   model <- a$fit$model
   on <- a$fit$events[, model$groups[["tau"]]]
   defined <- ifelse(on, !zero(model$priors$tau), !zero(model$nulls$tau))
-  if (!any(defined)) .density_stop("The correlation is undefined in every retained state.", kind = "method")
   defined
 }
 
@@ -85,6 +95,10 @@
   id <- .random_id(a, parameter)
   if (!marginal && !is.null(id)) {
     if (!component %in% c("random", "auto")) .invalid("This parameter belongs to the random component.")
+    if (!standardized && .transformed_correlation(a, id)) {
+      .density_stop("The original-scale correlation depends on other covariance parameters. Use standardized_coefficients = TRUE to test the fitted correlation.",
+                    kind = "method")
+    }
     gate <- a$fit$model$groups[[id]]
     return(list(weights = matrix(1, 1, 1, dimnames = list(parameter, id)),
                 gate = gate, term = parameter, component = "random",
@@ -161,7 +175,7 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
                                 density_method = c("KDE","qCMDE","IWMDE"), density_control = NULL, ...) {
   a <- .analysis(object)
   .no_dots(...)
-  if (!is.null(output_measure) || !is.null(transform)) .unsupported("Marginal output transformations")
+  .effect_transform(0, a$measure, output_measure, transform)
   if (!is.numeric(null_hypothesis) || length(null_hypothesis) != 1L || !is.finite(null_hypothesis)) {
     .invalid("Supply a finite marginal null value.")
   }
@@ -193,7 +207,8 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
   }
   bt_record("marginal_means.brma", list(schema = 2L, analysis = a, terms = parameter,
     null = null_hypothesis, type = type, bf = .flag(bf, "bf"),
-    density_method = method, density_control = control, levels = levels))
+    density_method = method, density_control = control, levels = levels,
+    output_measure = output_measure, transform = transform))
 }
 
 marginal_grid <- function(object, parameter) {
@@ -209,10 +224,18 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
                                         BF01 = FALSE, bf = NULL, output_measure = NULL, transform = NULL, ...) {
   a <- .analysis(object)
   .no_dots(...)
-  if (!is.null(output_measure) || !is.null(transform)) .unsupported("Marginal output transformations")
+  if (is.null(output_measure) && is.null(transform)) {
+    output_measure <- object$output_measure
+    transform <- object$transform
+  }
+  if (!is.numeric(probs) || !length(probs) || any(!is.finite(probs) | probs < 0 | probs > 1) ||
+      anyDuplicated(probs)) .invalid("Use distinct finite quantile probabilities in [0,1].")
   if (is.null(type)) type <- object$type
   if (is.null(bf)) bf <- object$bf
-  if (!type %in% c("conditional","averaged")) .invalid("Unknown marginal conditioning type.")
+  if (length(type) != 1L || !type %in% c("conditional","averaged")) .invalid("Unknown marginal conditioning type.")
+  .flag(logBF, "logBF")
+  .flag(BF01, "BF01")
+  .flag(bf, "bf")
   out <- lapply(object$terms, function(term) {
     X <- .target(object, term)$weights
     do.call(rbind, lapply(seq_len(nrow(X)), function(i) {
@@ -223,6 +246,8 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
         z <- bt_project(a$fit, X[i, , drop = FALSE], conditional = type == "conditional")
         as.numeric(z$values)
       }
+      # The displayed summaries change scale, the evidence below uses the fitted link.
+      x <- .effect_transform(x, a$measure, output_measure, transform)
       ci <- setNames(as.list(unname(stats::quantile(x, probs))), paste0("CI_", probs))
       row <- data.frame(component = "marginal means", parameter = rownames(X)[i],
                         Mean = mean(x), SD = stats::sd(x), ci, check.names = FALSE)
@@ -299,31 +324,51 @@ print.marginal_means.brma <- function(x, ...) {
   target
 }
 
+# Accumulate the coefficient vector separately for each reported term.
+# Centering can make an interaction contribute to a slope without making
+# the interaction's gate part of the hypothesis on that slope.
+.affine_scale <- function(x, multiple) {
+  x$weights <- x$weights * multiple
+  x$parts <- lapply(x$parts, function(w) w * multiple)
+  x$offset <- x$offset * multiple
+  x
+}
+
+.affine_sum <- function(a, b) {
+  if (!length(a$weights)) {
+    b$offset <- b$offset + a$offset
+    return(b)
+  }
+  if (!length(b$weights)) {
+    a$offset <- a$offset + b$offset
+    return(a)
+  }
+  if (!identical(names(a$weights), names(b$weights))) .invalid("These targets use different coordinate systems.")
+  a$offset <- a$offset + b$offset
+  if (!length(a$parts) || !length(b$parts)) {
+    # Marginal levels use inclusion of the final projected coefficients.
+    a$weights <- a$weights + b$weights
+    return(a)
+  }
+  for (key in names(b$parts)) {
+    old <- a$parts[[key]]
+    a$parts[[key]] <- if (is.null(old)) b$parts[[key]] else old + b$parts[[key]]
+  }
+  a$weights <- Reduce("+", a$parts)
+  used <- names(a$parts)[vapply(a$parts, function(w) any(w != 0), logical(1))]
+  a$gate <- if (length(used) == 1L) used else NULL
+  a
+}
+
 # Parse the expression but never evaluate it in R. Only affine arithmetic
 # and literal scalar references can become target coordinates.
 .affine <- function(text, object, standardized, component) {
   scalar <- function(value) list(weights = numeric(), offset = value)
-  subtract <- function(x, multiple) {
-    x$weights <- x$weights * multiple
-    x$offset <- x$offset * multiple
-    x
+  label <- function(name) {
+    item <- .operand(object, name, standardized, component)
+    if (!is.null(item$gate)) item$parts <- setNames(list(item$weights), item$gate)
+    item
   }
-  combine <- function(a, b) {
-    if (!length(a$weights)) {
-      b$offset <- b$offset + a$offset
-      return(b)
-    }
-    if (!length(b$weights)) {
-      a$offset <- a$offset + b$offset
-      return(a)
-    }
-    if (!identical(names(a$weights), names(b$weights))) .invalid("These targets use different coordinate systems.")
-    a$weights <- a$weights + b$weights
-    a$offset <- a$offset + b$offset
-    if (!identical(a$gate, b$gate)) a$gate <- NULL
-    a
-  }
-  label <- function(name) .operand(object, name, standardized, component)
   visit <- function(node) {
     if (is.numeric(node) && length(node) == 1L && is.finite(node)) return(scalar(node))
     if (is.symbol(node)) return(label(as.character(node)))
@@ -339,15 +384,15 @@ print.marginal_means.brma <- function(x, ...) {
       .invalid("Only affine expressions are supported in this comparison.")
     }
     a <- visit(node[[2L]])
-    if (length(node) == 2L) return(subtract(a, if (operator == "-") -1 else 1))
+    if (length(node) == 2L) return(.affine_scale(a, if (operator == "-") -1 else 1))
     b <- visit(node[[3L]])
-    if (operator == "+") return(combine(a, b))
-    if (operator == "-") return(combine(a, subtract(b, -1)))
+    if (operator == "+") return(.affine_sum(a, b))
+    if (operator == "-") return(.affine_sum(a, .affine_scale(b, -1)))
     if (!length(b$weights)) {
       if (operator == "/" && b$offset == 0) .invalid("Cannot divide by zero.")
-      return(subtract(a, if (operator == "/") 1 / b$offset else b$offset))
+      return(.affine_scale(a, if (operator == "/") 1 / b$offset else b$offset))
     }
-    if (!length(a$weights) && operator == "*") return(subtract(b, a$offset))
+    if (!length(a$weights) && operator == "*") return(.affine_scale(b, a$offset))
     .invalid("One factor must be a scalar constant.")
   }
   text <- trimws(text)
@@ -412,7 +457,8 @@ print.marginal_means.brma <- function(x, ...) {
     if (!is.finite(density) || density <= 0) .density_stop("The posterior density is unavailable at the point.")
   }
   list(log_bf = log(prior$density) - log(density), prior_density = prior$density,
-       posterior_density = density, diagnostics = diagnostics, event = z$event)
+       posterior_density = density, diagnostics = diagnostics, event = z$event,
+       contributors = z$contributors[[1L]])
 }
 
 .test_piece <- function(object, lhs, standardized, conditional, method, control, component, parameter) {
@@ -437,20 +483,9 @@ print.marginal_means.brma <- function(x, ...) {
     target <- parse_side(terms[1L])
     right <- parse_side(terms[2L])
     label <- terms[1L]
-    if (length(right$weights)) {
-      if (!length(target$weights)) {
-        target$weights <- -right$weights
-        target$gate <- right$gate
-        target$term <- right$term
-        target$component <- right$component
-        label <- terms[2L]
-      } else {
-        if (!identical(names(target$weights), names(right$weights))) .invalid("These targets use different coordinates.")
-        target$weights <- target$weights - right$weights
-        if (!identical(target$gate, right$gate)) target$gate <- NULL
-      }
-    }
-    bounds <- right$offset - target$offset
+    if (!length(target$weights) && length(right$weights)) label <- terms[2L]
+    target <- .affine_sum(target, .affine_scale(right, -1))
+    bounds <- -target$offset
   }
   if (!length(target$weights) || !any(target$weights != 0)) {
     stop(errorCondition("The statement must test a nonconstant target.",
@@ -485,6 +520,7 @@ print.marginal_means.brma <- function(x, ...) {
                 range = range, inclusive = inclusive)
   if (point) {
     result <- .point_evidence(a, target, bounds, conditional, method, control, label)
+    if (is.null(target$gate)) piece$groups <- result$contributors
     piece$event <- result$event
     piece$score <- -result$log_bf
     piece$diagnostics <- result$diagnostics
@@ -517,6 +553,7 @@ print.marginal_means.brma <- function(x, ...) {
     if (!is.finite(p) || p <= 0 || p > 1 || q <= 0) {
       .invalid("The region needs positive prior and sampled posterior support.")
     }
+    if (is.null(target$gate)) piece$groups <- z$contributors[[1L]]
     piece$event <- z$event
     piece$score <- log(q) - log(p)
     piece$method <- "region"
@@ -655,6 +692,7 @@ print.marginal_means.brma <- function(x, ...) {
   log_values <- column("log_bf") * if (BF01) -1 else 1
   label <- paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")
   table[[label]] <- if (logBF) log_values else exp(log_values)
+  table$BF <- table[[label]]
   table$BF_error <- vapply(tests, function(test) {
     if (is.null(test$diagnostics) || nrow(test$diagnostics) != 1L) NA_real_ else 100 * test$diagnostics$relative_mcse
   }, numeric(1L), USE.NAMES = FALSE)
@@ -668,8 +706,8 @@ print.marginal_means.brma <- function(x, ...) {
     }
   }
   if (methods) table$method <- column("method", "")
-  attr(table, "raw_log_BF") <- log_values
-  attr(table, "raw_BF") <- exp(log_values)
+  attr(table, "raw_log_BF") <- column("log_bf")
+  attr(table, "raw_BF") <- exp(column("log_bf"))
   attr(table, "density_diagnostics") <- do.call(rbind, unname(lapply(tests, function(x) x$diagnostics)))
   if (conditional) {
     attr(table, "footnotes") <- vapply(tests, function(test) {
@@ -680,6 +718,26 @@ print.marginal_means.brma <- function(x, ...) {
   }
   class(table) <- c("BayesTools_hypothesis_BF","data.frame")
   table
+}
+
+as.data.frame.BayesTools_hypothesis_BF <- function(x, row.names = NULL, optional = FALSE, ...) {
+  .no_dots(...)
+  # Preserve the short BF selector on the hypothesis object. A plain frame
+  # exports only the oriented column and includes requested pairwise rows.
+  frame <- function(table, component) {
+    n <- nrow(table)
+    columns <- unclass(table)
+    attributes(columns) <- list(names = names(columns))
+    columns[["BF"]] <- NULL
+    names(columns) <- sub("^log_BF", "logBF", names(columns))
+    columns$component <- rep(component, n)
+    as.data.frame(columns, optional = optional, stringsAsFactors = FALSE)
+  }
+  out <- frame(x, "hypothesis")
+  pairwise <- attr(x, "pairwise", exact = TRUE)
+  if (!is.null(pairwise)) out <- rbind(out, frame(pairwise, "hypothesis/pairwise"))
+  rownames(out) <- row.names
+  out
 }
 
 hypothesis <- function(object, ...) UseMethod("hypothesis")
@@ -724,6 +782,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
   standardized <- !.flag(transform_scaled, "transform_scaled")
   nonlinear <- !standardized && !is.null(a$scale) && any(bt_basis(a$scale)[1L, -1L] != 0)
   random <- intersect(c("rho", a$mv$structure$cor_id), names(a$fit$model$priors))
+  if (!standardized) random <- random[!vapply(random, function(id) .transformed_correlation(a, id), logical(1))]
   terms <- unique(c(a$design$terms, if (!nonlinear) "tau", random,
                     if (length(setdiff(a$scale$terms, "intercept"))) {
     paste0("log_tau_", setdiff(unique(a$scale$terms), "intercept"))
@@ -747,7 +806,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
         all(!is.na(bounds)) && law$atom == 0
       }, error = function(e) FALSE)
     }, logical(1))
-    point <- all(available)
+    point <- any(available) && (is.null(target$defined) || any(target$defined))
     names <- paste(methods, collapse = ", ")
     data.frame(alias = alias, parameter = if (term %in% c("tau", random)) term else {
       if (term == "intercept" && !a$has_mods) "mu" else paste0(design$prefix, "_", gsub(":", "__xXx__", target$term))
@@ -755,7 +814,11 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     direction_test = point, contrast_test = if (bracket) point else NA,
     point_test_methods = if (point) names else "",
     contrast_test_methods = if (!bracket) NA_character_ else if (point) names else "",
-    reason = if (point) "" else "No supported atom-free conditional law.")
+    reason = if (point && !all(available)) {
+      paste("Only available levels:", paste(rownames(map)[available], collapse = ", "))
+    } else if (point) "" else if (!is.null(target$defined) && !any(target$defined)) {
+      "The correlation is undefined in every retained state."
+    } else "No supported atom-free conditional law.")
   })
   do.call(rbind, result)
 }

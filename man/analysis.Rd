@@ -1,71 +1,210 @@
 \name{analysis}
-\alias{brma}
 \alias{BMA}
-\alias{bPET}
-\alias{bPEESE}
-\alias{bselmodel}
+\alias{BMA.glmm}
+\alias{BMA.mv}
+\alias{BMA.norm}
 \alias{RoBMA}
+\alias{RoBMA.mv}
+\alias{bPEESE}
+\alias{bPEESE.mv}
+\alias{bPET}
+\alias{bPET.mv}
+\alias{brma}
+\alias{brma.glmm}
+\alias{brma.mv}
+\alias{brma.norm}
+\alias{bselmodel}
+\alias{bselmodel.mv}
 \alias{set_convergence_checks}
-\title{Fit Gaussian meta-analyses and publication bias models}
-\description{These constructors share a fitted design, grouped coefficient priors and a JAGS sampler. BMA averages effect, heterogeneity and moderator terms. RoBMA also averages publication bias mechanisms. The rewrite currently handles independent normal outcomes and fixed-effect moderators. Unported specifications raise an error.}
+\title{Fit meta-analyses and publication bias models}
+\description{Gaussian, paired-arm and multivariate models share one fitted design. BMA averages effect, heterogeneity and moderator terms. RoBMA also averages publication bias mechanisms. The paired models use one underlying midpoint per pair with opposite half-effect offsets. Multivariate Gaussian models integrate the random effects jointly.}
 \usage{
-brma(yi, vi, sei, weights, ni, mods, scale, cluster, data, slab, subset, measure,
-    prior_effect, prior_heterogeneity, prior_mods, prior_scale, prior_heterogeneity_allocation,
-    standardize_continuous_predictors = TRUE, set_contrast_factor_predictors = "treatment",
+BMA(
+    yi, vi, sei, weights, ni, mods, scale, cluster, data, slab, subset, measure,
+    prior_effect, prior_heterogeneity, prior_mods, prior_scale,
+    prior_heterogeneity_allocation, prior_effect_null, prior_heterogeneity_null,
+    prior_mods_null, prior_scale_null, prior_heterogeneity_allocation_null,
+    standardize_continuous_predictors = TRUE, set_contrast_factor_predictors = "meandif",
     formula_parsing = "declared", prior_unit_information_sd, rescale_priors = 1,
-    prior_informed_field, prior_informed_subfield, sample = 5000, burnin = 2000,
-    adapt = 500, chains = 3, thin = 1, parallel = FALSE, autofit = FALSE, autofit_control = set_autofit_control(),
-    convergence_checks = set_convergence_checks(), seed = NULL, silent, ...)
-
-BMA(yi, vi, sei, weights, ni, mods, scale, cluster, data, slab, subset, measure,
-    prior_effect, prior_heterogeneity, prior_mods, prior_scale, prior_heterogeneity_allocation,
-    prior_effect_null, prior_heterogeneity_null, prior_mods_null, prior_scale_null,
-    prior_heterogeneity_allocation_null, standardize_continuous_predictors = TRUE,
-    set_contrast_factor_predictors = "meandif", formula_parsing = "declared", prior_unit_information_sd,
-    rescale_priors = 1, prior_informed_field, prior_informed_subfield, sample = 5000,
-    burnin = 2000, adapt = 500, chains = 3, thin = 1, parallel = FALSE, autofit = FALSE,
+    prior_informed_field, prior_informed_subfield, sample = 5000, burnin = 2000, adapt = 500,
+    chains = 3, thin = 1, parallel = FALSE, autofit = FALSE,
     autofit_control = set_autofit_control(), convergence_checks = set_convergence_checks(),
     seed = NULL, silent, ...)
 
-bPET(yi, vi, sei, weights, ni, mods, scale, cluster, bias_exempt, data, slab,
-    subset, measure, prior_effect, prior_heterogeneity, prior_mods, prior_scale,
-    prior_heterogeneity_allocation, prior_bias, standardize_continuous_predictors = TRUE,
-    set_contrast_factor_predictors = "treatment", formula_parsing = "declared", prior_unit_information_sd,
-    rescale_priors = 1, prior_informed_field, prior_informed_subfield, effect_direction = "detect",
+BMA.glmm(
+    ai, bi, ci, di, n1i, n2i, x1i, x2i, t1i, t2i, weights, mods, scale, cluster, data, slab,
+    subset, measure = "OR", prior_effect, prior_heterogeneity, prior_mods, prior_scale,
+    prior_heterogeneity_allocation, prior_baserate, prior_lograte, prior_effect_null,
+    prior_heterogeneity_null, prior_mods_null, prior_scale_null,
+    prior_heterogeneity_allocation_null, standardize_continuous_predictors = TRUE,
+    set_contrast_factor_predictors = "meandif", formula_parsing = "declared",
+    prior_unit_information_sd, rescale_priors = 1, prior_informed_field,
+    prior_informed_subfield, sample = 5000, burnin = 2000, adapt = 500, chains = 3, thin = 1,
+    parallel = FALSE, autofit = FALSE, autofit_control = set_autofit_control(),
+    convergence_checks = set_convergence_checks(), seed = NULL, silent, ...)
+
+BMA.mv(
+    yi, V, ni, mods, scale, random, R = NULL, Rscale = "cor", data, slab, subset, measure,
+    prior_effect, prior_heterogeneity, prior_mods, prior_scale, prior_effect_null,
+    prior_heterogeneity_null, prior_mods_null, prior_scale_null,
+    standardize_continuous_predictors = TRUE, set_contrast_factor_predictors = "meandif",
+    formula_parsing = "declared", prior_unit_information_sd, rescale_priors = 1,
+    prior_informed_field, prior_informed_subfield, known_v_parameterization = "auto",
     sample = 5000, burnin = 2000, adapt = 500, chains = 3, thin = 1, parallel = FALSE,
-    autofit = FALSE, autofit_control = set_autofit_control(), convergence_checks = set_convergence_checks(),
+    autofit = FALSE, autofit_control = set_autofit_control(),
+    convergence_checks = set_convergence_checks(), seed = NULL, silent, ..., vi = NULL,
+    sei = NULL)
+
+BMA.norm(
+    yi, vi, sei, weights, ni, mods, scale, cluster, data, slab, subset, measure,
+    prior_effect, prior_heterogeneity, prior_mods, prior_scale,
+    prior_heterogeneity_allocation, prior_effect_null, prior_heterogeneity_null,
+    prior_mods_null, prior_scale_null, prior_heterogeneity_allocation_null,
+    standardize_continuous_predictors = TRUE, set_contrast_factor_predictors = "meandif",
+    formula_parsing = "declared", prior_unit_information_sd, rescale_priors = 1,
+    prior_informed_field, prior_informed_subfield, sample = 5000, burnin = 2000, adapt = 500,
+    chains = 3, thin = 1, parallel = FALSE, autofit = FALSE,
+    autofit_control = set_autofit_control(), convergence_checks = set_convergence_checks(),
     seed = NULL, silent, ...)
 
-bPEESE(yi, vi, sei, weights, ni, mods, scale, cluster, bias_exempt, data, slab,
-    subset, measure, prior_effect, prior_heterogeneity, prior_mods, prior_scale,
-    prior_heterogeneity_allocation, prior_bias, standardize_continuous_predictors = TRUE,
-    set_contrast_factor_predictors = "treatment", formula_parsing = "declared", prior_unit_information_sd,
-    rescale_priors = 1, prior_informed_field, prior_informed_subfield, effect_direction = "detect",
-    sample = 5000, burnin = 2000, adapt = 500, chains = 3, thin = 1, parallel = FALSE,
-    autofit = FALSE, autofit_control = set_autofit_control(), convergence_checks = set_convergence_checks(),
-    seed = NULL, silent, ...)
-
-bselmodel(yi, vi, sei, weights, ni, mods, scale, cluster, bias_exempt, data, slab,
-    subset, measure, prior_effect, prior_heterogeneity, prior_mods, prior_scale,
-    prior_heterogeneity_allocation, prior_bias, standardize_continuous_predictors = TRUE,
-    set_contrast_factor_predictors = "treatment", formula_parsing = "declared", prior_unit_information_sd,
-    rescale_priors = 1, prior_informed_field, prior_informed_subfield, effect_direction = "detect",
-    steps, sample = 5000, burnin = 2000, adapt = 500, chains = 3, thin = 1, parallel = FALSE,
-    autofit = FALSE, autofit_control = set_autofit_control(), convergence_checks = set_convergence_checks(),
-    seed = NULL, silent, selection = BayesTools::selection_model(), selection_control = set_selection_likelihood_control(),
-    ...)
-
-RoBMA(yi, vi, sei, weights, ni, mods, scale, cluster, bias_exempt, data, slab,
-    subset, measure, effect_direction = "detect", prior_effect, prior_heterogeneity,
-    prior_mods, prior_scale, prior_heterogeneity_allocation, prior_bias, prior_effect_null,
-    prior_heterogeneity_null, prior_mods_null, prior_scale_null, prior_heterogeneity_allocation_null,
-    prior_bias_null, standardize_continuous_predictors = TRUE, set_contrast_factor_predictors = "meandif",
+RoBMA(
+    yi, vi, sei, weights, ni, mods, scale, cluster, bias_exempt, data, slab, subset, measure,
+    effect_direction = "detect", prior_effect, prior_heterogeneity, prior_mods, prior_scale,
+    prior_heterogeneity_allocation, prior_bias, prior_effect_null, prior_heterogeneity_null,
+    prior_mods_null, prior_scale_null, prior_heterogeneity_allocation_null, prior_bias_null,
+    standardize_continuous_predictors = TRUE, set_contrast_factor_predictors = "meandif",
     formula_parsing = "declared", prior_unit_information_sd, rescale_priors = 1,
     prior_informed_field, prior_informed_subfield, model_type = "PSMA", sample = 5000,
     burnin = 2000, adapt = 500, chains = 3, thin = 1, parallel = FALSE, autofit = FALSE,
     autofit_control = set_autofit_control(), convergence_checks = set_convergence_checks(),
-    seed = NULL, silent, selection = BayesTools::selection_model(), selection_control = set_selection_likelihood_control(),
-    ...)
+    seed = NULL, silent, selection = BayesTools::selection_model(),
+    selection_control = set_selection_likelihood_control(), ...)
+
+RoBMA.mv(
+    yi, V, ni, mods, scale, random, bias_exempt, R = NULL, Rscale = "cor", data, slab,
+    subset, measure, effect_direction = "detect", prior_effect, prior_heterogeneity,
+    prior_mods, prior_scale, prior_bias, prior_effect_null, prior_heterogeneity_null,
+    prior_mods_null, prior_scale_null, prior_bias_null,
+    standardize_continuous_predictors = TRUE, set_contrast_factor_predictors = "meandif",
+    formula_parsing = "declared", prior_unit_information_sd, rescale_priors = 1,
+    prior_informed_field, prior_informed_subfield, model_type = "PSMA",
+    selection = BayesTools::selection_model(),
+    selection_control = set_selection_likelihood_control(),
+    known_v_parameterization = "auto", sample = 5000, burnin = 2000, adapt = 500, chains = 3,
+    thin = 1, parallel = FALSE, autofit = FALSE, autofit_control = set_autofit_control(),
+    convergence_checks = set_convergence_checks(), seed = NULL, silent, ..., vi = NULL,
+    sei = NULL)
+
+bPEESE(
+    yi, vi, sei, weights, ni, mods, scale, cluster, bias_exempt, data, slab, subset, measure,
+    prior_effect, prior_heterogeneity, prior_mods, prior_scale,
+    prior_heterogeneity_allocation, prior_bias, standardize_continuous_predictors = TRUE,
+    set_contrast_factor_predictors = "treatment", formula_parsing = "declared",
+    prior_unit_information_sd, rescale_priors = 1, prior_informed_field,
+    prior_informed_subfield, effect_direction = "detect", sample = 5000, burnin = 2000,
+    adapt = 500, chains = 3, thin = 1, parallel = FALSE, autofit = FALSE,
+    autofit_control = set_autofit_control(), convergence_checks = set_convergence_checks(),
+    seed = NULL, silent, ...)
+
+bPEESE.mv(
+    yi, V, ni, mods, scale, random, bias_exempt, R = NULL, Rscale = "cor", data, slab,
+    subset, measure, prior_effect, prior_heterogeneity, prior_mods, prior_scale, prior_bias,
+    standardize_continuous_predictors = TRUE, set_contrast_factor_predictors = "treatment",
+    formula_parsing = "declared", prior_unit_information_sd, rescale_priors = 1,
+    prior_informed_field, prior_informed_subfield, effect_direction = "detect",
+    known_v_parameterization = "auto", sample = 5000, burnin = 2000, adapt = 500, chains = 3,
+    thin = 1, parallel = FALSE, autofit = FALSE, autofit_control = set_autofit_control(),
+    convergence_checks = set_convergence_checks(), seed = NULL, silent, ..., vi = NULL,
+    sei = NULL)
+
+bPET(
+    yi, vi, sei, weights, ni, mods, scale, cluster, bias_exempt, data, slab, subset, measure,
+    prior_effect, prior_heterogeneity, prior_mods, prior_scale,
+    prior_heterogeneity_allocation, prior_bias, standardize_continuous_predictors = TRUE,
+    set_contrast_factor_predictors = "treatment", formula_parsing = "declared",
+    prior_unit_information_sd, rescale_priors = 1, prior_informed_field,
+    prior_informed_subfield, effect_direction = "detect", sample = 5000, burnin = 2000,
+    adapt = 500, chains = 3, thin = 1, parallel = FALSE, autofit = FALSE,
+    autofit_control = set_autofit_control(), convergence_checks = set_convergence_checks(),
+    seed = NULL, silent, ...)
+
+bPET.mv(
+    yi, V, ni, mods, scale, random, bias_exempt, R = NULL, Rscale = "cor", data, slab,
+    subset, measure, prior_effect, prior_heterogeneity, prior_mods, prior_scale, prior_bias,
+    standardize_continuous_predictors = TRUE, set_contrast_factor_predictors = "treatment",
+    formula_parsing = "declared", prior_unit_information_sd, rescale_priors = 1,
+    prior_informed_field, prior_informed_subfield, effect_direction = "detect",
+    known_v_parameterization = "auto", sample = 5000, burnin = 2000, adapt = 500, chains = 3,
+    thin = 1, parallel = FALSE, autofit = FALSE, autofit_control = set_autofit_control(),
+    convergence_checks = set_convergence_checks(), seed = NULL, silent, ..., vi = NULL,
+    sei = NULL)
+
+brma(
+    yi, vi, sei, weights, ni, mods, scale, cluster, data, slab, subset, measure,
+    prior_effect, prior_heterogeneity, prior_mods, prior_scale,
+    prior_heterogeneity_allocation, standardize_continuous_predictors = TRUE,
+    set_contrast_factor_predictors = "treatment", formula_parsing = "declared",
+    prior_unit_information_sd, rescale_priors = 1, prior_informed_field,
+    prior_informed_subfield, sample = 5000, burnin = 2000, adapt = 500, chains = 3, thin = 1,
+    parallel = FALSE, autofit = FALSE, autofit_control = set_autofit_control(),
+    convergence_checks = set_convergence_checks(), seed = NULL, silent, ...)
+
+brma.glmm(
+    ai, bi, ci, di, n1i, n2i, x1i, x2i, t1i, t2i, weights, mods, scale, cluster, data, slab,
+    subset, measure = "OR", prior_effect, prior_heterogeneity, prior_mods, prior_scale,
+    prior_heterogeneity_allocation, prior_baserate, prior_lograte,
+    standardize_continuous_predictors = TRUE, set_contrast_factor_predictors = "treatment",
+    formula_parsing = "declared", prior_unit_information_sd, rescale_priors = 1,
+    prior_informed_field, prior_informed_subfield, sample = 5000, burnin = 2000, adapt = 500,
+    chains = 3, thin = 1, parallel = FALSE, autofit = FALSE,
+    autofit_control = set_autofit_control(), convergence_checks = set_convergence_checks(),
+    seed = NULL, silent, ...)
+
+brma.mv(
+    yi, V, ni, mods, scale, random, R = NULL, Rscale = "cor", data, slab, subset, measure,
+    prior_effect, prior_heterogeneity, prior_mods, prior_scale,
+    standardize_continuous_predictors = TRUE, set_contrast_factor_predictors = "treatment",
+    formula_parsing = "declared", prior_unit_information_sd, rescale_priors = 1,
+    prior_informed_field, prior_informed_subfield, known_v_parameterization = "auto",
+    sample = 5000, burnin = 2000, adapt = 500, chains = 3, thin = 1, parallel = FALSE,
+    autofit = FALSE, autofit_control = set_autofit_control(),
+    convergence_checks = set_convergence_checks(), seed = NULL, silent, ..., vi = NULL,
+    sei = NULL)
+
+brma.norm(
+    yi, vi, sei, weights, ni, mods, scale, cluster, data, slab, subset, measure,
+    prior_effect, prior_heterogeneity, prior_mods, prior_scale,
+    prior_heterogeneity_allocation, standardize_continuous_predictors = TRUE,
+    set_contrast_factor_predictors = "treatment", formula_parsing = "declared",
+    prior_unit_information_sd, rescale_priors = 1, prior_informed_field,
+    prior_informed_subfield, sample = 5000, burnin = 2000, adapt = 500, chains = 3, thin = 1,
+    parallel = FALSE, autofit = FALSE, autofit_control = set_autofit_control(),
+    convergence_checks = set_convergence_checks(), seed = NULL, silent, ...)
+
+bselmodel(
+    yi, vi, sei, weights, ni, mods, scale, cluster, bias_exempt, data, slab, subset, measure,
+    prior_effect, prior_heterogeneity, prior_mods, prior_scale,
+    prior_heterogeneity_allocation, prior_bias, standardize_continuous_predictors = TRUE,
+    set_contrast_factor_predictors = "treatment", formula_parsing = "declared",
+    prior_unit_information_sd, rescale_priors = 1, prior_informed_field,
+    prior_informed_subfield, effect_direction = "detect", steps, sample = 5000,
+    burnin = 2000, adapt = 500, chains = 3, thin = 1, parallel = FALSE, autofit = FALSE,
+    autofit_control = set_autofit_control(), convergence_checks = set_convergence_checks(),
+    seed = NULL, silent, selection = BayesTools::selection_model(),
+    selection_control = set_selection_likelihood_control(), ...)
+
+bselmodel.mv(
+    yi, V, ni, mods, scale, random, bias_exempt, R = NULL, Rscale = "cor", data, slab,
+    subset, measure, prior_effect, prior_heterogeneity, prior_mods, prior_scale, prior_bias,
+    standardize_continuous_predictors = TRUE, set_contrast_factor_predictors = "treatment",
+    formula_parsing = "declared", prior_unit_information_sd, rescale_priors = 1,
+    prior_informed_field, prior_informed_subfield, effect_direction = "detect", steps,
+    selection = BayesTools::selection_model(),
+    selection_control = set_selection_likelihood_control(),
+    known_v_parameterization = "auto", sample = 5000, burnin = 2000, adapt = 500, chains = 3,
+    thin = 1, parallel = FALSE, autofit = FALSE, autofit_control = set_autofit_control(),
+    convergence_checks = set_convergence_checks(), seed = NULL, silent, ..., vi = NULL,
+    sei = NULL)
 
 set_convergence_checks(max_Rhat = 1.05, min_ESS = 500, max_error = NULL, max_SD_error = NULL,
     check_indicators = FALSE, monitor = NULL, allow_not_assessable = FALSE)
@@ -80,7 +219,18 @@ set_convergence_checks(max_Rhat = 1.05, min_ESS = 500, max_error = NULL, max_SD_
 \item{slab}{Study labels.}
 \item{subset}{Logical mask of retained rows.}
 \item{measure}{Effect measure, for example SMD, OR, RR, HR, IRR, ZCOR, RD or GEN.}
-\item{weights, scale, cluster, prior_scale, prior_scale_null, prior_heterogeneity_allocation, prior_heterogeneity_allocation_null}{Reserved for additional model families. Not implemented in this development version.}
+\item{ai, bi, ci, di}{Treated events, treated non-events, control events and control non-events.}
+\item{n1i, n2i}{Treated and control sample sizes when using totals instead of non-events.}
+\item{x1i, x2i, t1i, t2i}{Treated and control events and corresponding exposures for incidence rates.}
+\item{prior_baserate, prior_lograte}{Probability or log-rate prior for the common arm midpoint.}
+\item{V}{Known sampling covariance, variance vector or a \code{known_v_factor()} declaration.}
+\item{random}{A random formula such as \code{~1 | study} or \code{~us(1 + x | study)} or a list of intercept formulas.}
+\item{R, Rscale}{Known group covariances by block and whether to standardize them to correlations.}
+\item{known_v_parameterization}{Sampling representation. The automatic setting selects a marginal Gaussian calculation.}
+\item{weights}{Positive likelihood powers per estimate.}
+\item{scale, prior_scale, prior_scale_null}{One-sided log SD formula, slope laws and optional null laws. The intercept uses the heterogeneity SD prior.}
+\item{cluster}{Group identifier shared by related estimates.}
+\item{prior_heterogeneity_allocation, prior_heterogeneity_allocation_null}{Prior and optional null law for the between-cluster variance proportion.}
 \item{prior_effect, prior_heterogeneity, prior_mods}{Effect, heterogeneity and moderator priors. For moderators a named list can specify laws by term.}
 \item{prior_effect_null, prior_heterogeneity_null, prior_mods_null}{Corresponding null laws for averaging. Defaults to a point at zero.}
 \item{prior_bias}{One or more bias mechanisms appropriate to the model.}
@@ -90,22 +240,22 @@ set_convergence_checks(max_Rhat = 1.05, min_ESS = 500, max_error = NULL, max_SD_
 \item{formula_parsing}{Currently declared terms only.}
 \item{prior_unit_information_sd}{Scale of a single observation for the prior defaults.}
 \item{rescale_priors}{Multiplier for the scale of supported default and explicit effect, moderator and heterogeneity priors. Point values and bias mechanisms retain their declared units.}
-\item{prior_informed_field, prior_informed_subfield}{Reserved for informed priors, currently unavailable.}
+\item{prior_informed_field, prior_informed_subfield}{Medical prior field and calibration subgroup.}
 \item{effect_direction}{Positive, negative or detect from the sign of the median effect.}
 \item{bias_exempt}{Logical vector of rows whose reporting did not depend on significance.}
 \item{steps}{One-sided p-value cuts for a selection model.}
 \item{model_type}{PSMA for the default ensemble or PP for regression adjustments.}
 \item{selection, selection_control}{Reserved for additional selection specifications. The independent step likelihood is built in.}
 \item{sample, burnin, adapt, chains, thin}{Retained draws, burn-in draws, adaptation draws, number of chains and thinning.}
-\item{parallel, autofit, autofit_control}{This build runs sequential chains with fixed sampling controls.}
+\item{parallel, autofit, autofit_control}{Run chains in separate processes, extend sampling on failed convergence checks and specify the extension limits.}
 \item{convergence_checks}{Thresholds supplied by \code{set_convergence_checks()}.}
 \item{max_Rhat, min_ESS, max_error, max_SD_error}{Maximum scale reduction statistic, minimum effective sample size, maximum absolute and relative Monte Carlo error. NULL disables the corresponding check.}
 \item{check_indicators, monitor, allow_not_assessable}{Check gates, select coordinates or tolerate unavailable diagnostics.}
 \item{seed}{Optional integer seed.}
 \item{silent}{Suppress sampler progress.}
-\item{...}{Additional model arguments are currently unavailable.}
+\item{...}{Use only_data or only_priors to inspect the request, or cores to limit parallel workers.}
 }
-\value{A fitted analysis or a list of convergence checks.}
+\value{A fitted analysis, prepared data, prior-only record or a list of convergence checks.}
 \examples{
 fit <- brma(yi = c(.1,.2,-.1,.4), sei = rep(.2,4), measure = "SMD", seed = 41)
 coef(fit)

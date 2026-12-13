@@ -43,6 +43,31 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   }
 }
 
+.heterogeneity_grid <- function(lo, hi, interior, quantiles) {
+  # A wide finite interval beyond the last prior quantile can contain
+  # most of the posterior. All initial integration nodes may miss the
+  # peak and report exactly zero error. Keep adjacent positive pilot
+  # scales within a factor of four, including the final finite endpoint.
+  # A narrow prior away from zero needs local cuts around its median as
+  # well. Continue from each outer quantile up to one prior-median unit.
+  for (edge in quantiles[c(1L, 3L)]) {
+    step <- edge - 1
+    while (step != 0 && abs(step) < .25) {
+      step <- 4 * step
+      next_cut <- 1 + step
+      if (next_cut > lo && next_cut < hi) interior <- c(interior, next_cut)
+    }
+  }
+  cuts <- sort(unique(c(lo, interior, hi)))
+  positive <- log(cuts[is.finite(cuts) & cuts > 0])
+  for (j in which(diff(positive) > log(4))) {
+    gap <- positive[c(j, j + 1L)]
+    n <- max(2L, ceiling(diff(gap) / log(4)))
+    cuts <- c(cuts, exp(seq(gap[1L], gap[2L], length.out = n + 1L)[2:n]))
+  }
+  sort(unique(cuts))
+}
+
 .integrate_heterogeneity <- function(likelihood, law, y, se) {
   if (law$lower < 0) .unsupported("Marginal likelihood with negative heterogeneity support")
   if (law$distribution == "point") return(likelihood(law$parameters$location))
@@ -67,11 +92,16 @@ add_loo <- function(object, ...) UseMethod("add_loo")
     if (any(!is.finite(tau))) .evidence_error("Rescale the heterogeneity prior and study effects.")
     BayesTools::bt_log_density(law, tau) + vapply(tau, likelihood, numeric(1)) + log(unit)
   }
-  mode <- stats::optimize(kernel, c(lo, max(interior)), maximum = TRUE)$maximum
-  cuts <- sort(unique(c(lo, interior, mode, hi)))
-  heights <- kernel(cuts[is.finite(cuts)])
+  cuts <- .heterogeneity_grid(lo, hi, interior, quantiles / unit)
+  finite <- cuts[is.finite(cuts)]
+  heights <- kernel(finite)
+  heights[!is.finite(heights)] <- -Inf
   if (!any(is.finite(heights))) .evidence_error("The marginal likelihood cannot be scaled.")
-  shift <- max(heights[is.finite(heights)])
+  peak <- which.max(heights)
+  bounds <- finite[c(max(1L, peak - 1L), min(length(finite), peak + 1L))]
+  mode <- stats::optimize(kernel, bounds, maximum = TRUE)
+  shift <- max(heights, mode$objective)
+  cuts <- sort(unique(c(cuts, mode$maximum)))
   integrand <- function(x) exp(kernel(x) - shift)
   total <- error <- 0
   for (i in seq_len(length(cuts) - 1L)) {
@@ -122,7 +152,7 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 # successive ratios of tail masses are independent Betas, even when two
 # observed intervals share the same local publication weight.
 .bias_bridge_spec <- function(a) {
-  if (a$averaged || length(a$fit$model$gates)) {
+  if (length(a$fit$model$gates)) {
     .unsupported("Bridge sampling for a product-space ensemble")
   }
   b <- a$bias

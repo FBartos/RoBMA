@@ -220,7 +220,7 @@ radial.brma <- function(x, center = FALSE, xlim, zlim, xlab, zlab, atz, aty, ste
   .chart_number(steps, "steps", 2)
   .chart_number(digits, "digits", 0, 15)
   probs <- .chart_probs(level)
-  tau <- colMeans(.tau_draws(a))
+  tau <- colMeans(.row_scale(a))
   x <- 1 / sqrt(a$se^2 + tau^2)
   pooled <- .location(a)[, 1L]
   mu <- mean(pooled)
@@ -358,8 +358,12 @@ radial.brma <- function(x, center = FALSE, xlim, zlim, xlab, zlab, atz, aty, ste
   numeric(length(rows))
 }
 
+.chart_new_scale <- function(a, newdata) {
+  .new_random_scale(a, newdata, .tau_draws(a, newdata = newdata))
+}
+
 .chart_funnel_bands <- function(a, grid, predictive, heterogeneity, sampling_bias, max_samples) {
-  tau <- .tau_draws(a)
+  tau <- .row_scale(a)
   if (a$has_mods || !is.null(a$scale) || any(tau != tau[, 1L])) {
     .unsupported("An outcome funnel with study-specific location or heterogeneity")
   }
@@ -415,7 +419,7 @@ bfunnel.brma <- function(x, sampling_heterogeneity = TRUE, sampling_bias = TRUE,
   normal <- identical(a$family, "normal")
   if (predictive && !normal) .unsupported("Posterior predictive funnels for discrete outcomes")
   if (is.null(residual)) {
-    tau <- .tau_draws(a)
+    tau <- .row_scale(a)
     residual <- !predictive && (a$has_mods || !is.null(a$scale) || any(tau != tau[, 1L]))
   }
   .plot_flag(residual, "residual")
@@ -555,7 +559,7 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
   mu <- mu + reference * .chart_slope(a, draw, "PET", sampling_bias) +
     reference^2 * .chart_slope(a, draw, "PEESE", sampling_bias)
   if (pi || si) {
-    tau <- .tau_draws(a, newdata = newdata)[draw, , drop = FALSE]
+    tau <- .chart_new_scale(a, newdata)[draw, , drop = FALSE]
     .plot_require(identical(dim(mu), dim(tau)), "Prediction and heterogeneity grids do not align.")
     if (!identical(a$family, "normal")) {
       warning("The GLMM intervals are descriptive normal approximations on the effect-size scale.", call. = FALSE)
@@ -675,7 +679,7 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
       .plot_require(is.data.frame(newdata) && nrow(newdata) == 1L, "Supply exactly one new prediction row.")
       mu <- as.numeric(stats::predict(object, newdata = newdata, type = "terms", conditional = conditional,
                                       bias_adjusted = bias_adjusted, quiet = TRUE))
-      tau <- as.numeric(.tau_draws(a, newdata = newdata))
+      tau <- as.numeric(.chart_new_scale(a, newdata))
       if (conditional) tau <- tau[a$events[, "intercept"]]
     }
     prediction <- stats(mu)
@@ -715,6 +719,13 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
                 "Invalid forest plot data.")
   .plot_choice(p$axis, c("exp","identity"), "axis")
   .plot_flag(p$addpred, "addpred")
+  .plot_flag(p$plot_defaults$addfit, "addfit")
+  .plot_require(identical(p$forest_args$slab, p$studies$slab) && !anyNA(p$studies$slab) &&
+                is.character(p$studies$slab) && is.character(p$addpoly_args$mlab) &&
+                length(p$addpoly_args$mlab) == 1L && !is.na(p$addpoly_args$mlab),
+                "Invalid forest labels.")
+  .chart_number(p$addpoly_args$rows, "row")
+  if (p$addpred) .plot_choice(p$addpoly_args$predstyle, c("line", "bar", "polygon"), "predstyle")
   row <- .chart_or(p$prediction, p$pooled)
   .plot_require(is.data.frame(row) && nrow(row) == 1L && identical(p$addpoly_args$x, row$estimate) &&
                   identical(p$addpoly_args$ci.lb, row$ci.lb) && identical(p$addpoly_args$ci.ub, row$ci.ub) &&
@@ -765,12 +776,91 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
   .draw_forest(x, list(...))
 }
 
+# Layout only. The study intervals and posterior interval endpoints belong
+# to the detached record, including the result for a new prediction row.
+.forest_gg <- function(p, args, overlay) {
+  .data <- NULL
+  allowed <- c("x", "ci.lb", "ci.ub", "slab", "level", "ylim", "xlim", "xlab", "ylab",
+               "main", "col", "refline")
+  .plot_require(all(names(args) %in% allowed) &&
+                !any(c("border", "constarea", "predlim") %in% names(overlay)),
+                "Use the base renderer for additional metafor layout controls.")
+  ink <- .chart_or(args$col, "#225879")
+  .plot_require(length(ink) == 1L, "Specify one forest colour.")
+  fitted <- p$plot_defaults$addfit
+  studies <- p$studies
+  studies$position <- rev(seq_len(nrow(studies)))
+  positions <- studies$position
+  labels <- studies$slab
+  at <- overlay$rows
+  value <- if (p$axis == "exp") exp else identity
+  number <- function(x) formatC(value(x), digits = 3L, format = "fg", flag = "#")
+  interval <- function(center, lower, upper) {
+    paste0(number(center), "  [", number(lower), ", ", number(upper), "]")
+  }
+  estimates <- interval(studies$yi, studies$ci.lb, studies$ci.ub)
+  chart <- ggplot2::ggplot() +
+    ggplot2::geom_vline(xintercept = .chart_or(args$refline, 0), linetype = 2,
+                        colour = "#81919C", linewidth = .4) +
+    ggplot2::geom_segment(data = studies, ggplot2::aes(x = .data$ci.lb, xend = .data$ci.ub,
+                           y = .data$position, yend = .data$position), colour = ink) +
+    ggplot2::geom_point(data = studies, ggplot2::aes(x = .data$yi, y = .data$position),
+                        colour = ink, shape = 15, size = 2.7)
+  if (fitted) {
+    positions <- c(positions, at)
+    labels <- c(labels, overlay$mlab)
+    estimates <- c(estimates, interval(overlay$x, overlay$ci.lb, overlay$ci.ub))
+    diamond <- function(lower, upper, y, alpha) {
+      shape <- data.frame(x = c(lower, overlay$x, upper, overlay$x), y = y + c(0, .28, 0, -.28))
+      ggplot2::geom_polygon(data = shape, ggplot2::aes(x = .data$x, y = .data$y),
+                            fill = ink, colour = ink, alpha = alpha, linewidth = .5)
+    }
+    if (p$addpred) {
+      style <- overlay$predstyle
+      lo <- overlay$pi.lb
+      hi <- overlay$pi.ub
+      y <- if (style == "line") at else at - 1
+      if (style != "line") {
+        positions <- c(positions, y)
+        labels <- c(labels, "Prediction interval")
+        estimates <- c(estimates, paste0("[", number(lo), ", ", number(hi), "]"))
+      }
+      if (style == "polygon") {
+        chart <- chart + diamond(lo, hi, y, .2)
+      } else {
+        chart <- chart + ggplot2::annotate("segment", x = lo, xend = hi, y = y, yend = y,
+                        linewidth = if (style == "bar") 2.4 else .6, colour = ink,
+                        linetype = if (style == "line") 2 else 1)
+        if (style == "line") chart <- chart + ggplot2::annotate("segment", x = c(lo, hi),
+          xend = c(lo, hi), y = y - .12, yend = y + .12, colour = ink)
+      }
+    }
+    chart <- chart + diamond(overlay$ci.lb, overlay$ci.ub, at, .95)
+    if (overlay$ci.lb == overlay$ci.ub) {
+      chart <- chart + ggplot2::annotate("point", x = overlay$x, y = at, shape = 18, size = 3, colour = ink)
+    }
+  }
+  .plot_require(!anyDuplicated(positions), "Place the forest summary outside the study rows.")
+  if (p$axis == "exp") chart <- chart + ggplot2::scale_x_continuous(labels = number)
+  label <- if (p$axis == "exp") paste0("exp(", p$measure, ")") else p$measure
+  chart + ggplot2::scale_y_continuous(breaks = positions, labels = labels,
+    sec.axis = ggplot2::dup_axis(name = NULL, breaks = positions, labels = estimates)) +
+    ggplot2::coord_cartesian(xlim = args$xlim, ylim = args$ylim) +
+    ggplot2::labs(x = .chart_or(args$xlab, label), y = args$ylab, title = args$main) +
+    ggplot2::theme_minimal() + ggplot2::theme(panel.grid.minor = ggplot2::element_blank(),
+      panel.grid.major.y = ggplot2::element_blank(), axis.text.y.right = ggplot2::element_text(hjust = 0))
+}
+
 .draw_forest <- function(p, overrides) {
-  if (!requireNamespace("metafor", quietly = TRUE)) .unsupported("A forest plot without metafor")
   .validate_forest(p)
   studies <- p$forest_args
   studies[names(overrides)] <- overrides
   overlay <- p$addpoly_args
+  plot_type <- .chart_or(studies[["plot_type"]], "base")
+  studies$plot_type <- NULL
+  .plot_choice(plot_type, c("base","ggplot"), "plot_type")
+  if (plot_type == "ggplot") return(.forest_gg(p, studies, overlay))
+  if (!requireNamespace("metafor", quietly = TRUE)) .unsupported("A forest plot without metafor")
   if (p$axis == "exp") studies$atransf <- overlay$atransf <- exp
   do.call(metafor::forest, studies, quote = TRUE)
   if (p$plot_defaults$addfit) do.call(metafor::addpoly, overlay, quote = TRUE)
@@ -783,8 +873,8 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
     return(.draw_zchart(kind, p, gg, main, xlab, ylab, col, xlim, ylim, dots))
   }
   if (kind == "forest") {
-    if (gg) .unsupported("A ggplot forest renderer")
-    fields <- Filter(Negate(is.null), list(main = main, xlab = xlab, ylab = ylab, col = col, xlim = xlim, ylim = ylim))
+    .plot_require(is.null(legend), "A forest display has no legend.")
+    fields <- Filter(Negate(is.null), list(plot_type = plot_type, main = main, xlab = xlab, ylab = ylab, col = col, xlim = xlim, ylim = ylim))
     return(.draw_forest(p, c(fields, dots)))
   }
   .plot_require(!length(dots) || (!is.null(names(dots)) && !anyDuplicated(names(dots)) &&

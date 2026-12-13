@@ -33,6 +33,7 @@ vif <- function(object, ...) UseMethod("vif")
   tau <- .tau_draws(a)
   k <- length(a$se)
   V <- .sampling_cov(a)
+  weights <- if (!is.null(a$V)) .mv_weights(a, a$draws)
   w <- .case_power(a)
   independent <- is.null(a$cluster) && is.null(a$V)
   identity <- diag(k)
@@ -59,8 +60,8 @@ vif <- function(object, ...) UseMethod("vif")
         scale <- sqrt(w / variance)
         transformed <- scale * basis
       } else {
-        cov <- .covariance_frame(a, i, tau, V)
-        R <- chol(cov$P)
+        cov <- .covariance_frame(a, i, tau, V, weights)
+        R <- cov$R
         transformed <- R %*% basis
       }
       factor <- qr(transformed, tol = 1e-12)
@@ -69,8 +70,9 @@ vif <- function(object, ...) UseMethod("vif")
       if (independent) {
         leverage <- rowSums(Q^2)
       } else {
-        H <- backsolve(R, Q) %*% crossprod(Q, R)
-        leverage <- diag(H)
+        X <- backsolve(R, Q)
+        PX <- crossprod(R, Q)
+        leverage <- rowSums(X * PX)
       }
       totals[, "hat"] <- totals[, "hat"] + leverage
       if (!residuals) next
@@ -86,8 +88,23 @@ vif <- function(object, ...) UseMethod("vif")
           v <- multiplier^2 * v
         }
         exact <- rows_exact
+      } else if (!is.null(a$V)) {
+        # X here is a marginal-precision orthonormal basis. Its fitted
+        # part has covariance X X', so only a low-rank update is needed.
+        residual <- drop(a$y - X %*% crossprod(PX, a$y))
+        v <- diag(cov$M) - rowSums(X^2)
+        if (depth == "estimate") {
+          residual <- drop(V %*% crossprod(R, R %*% residual))
+          v <- numeric(k)
+          for (block in a$mv$partition) {
+            S <- V[block, block, drop = FALSE]
+            v[block] <- colSums((R[block, block, drop = FALSE] %*% S)^2) -
+              rowSums((S %*% PX[block, , drop = FALSE])^2)
+          }
+        }
+        exact <- rows_exact & (rank == k | rowSums(cov$M != 0) == 1L)
       } else {
-        A <- identity - H
+        A <- identity - tcrossprod(X, PX)
         if (depth == "estimate") A <- cov$V %*% cov$P %*% A
         if (depth == "cluster") A <- (identity - cov$between %*% cov$P) %*% A
         residual <- drop(A %*% a$y)
@@ -143,7 +160,7 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
   variance <- matrix(diag(.sampling_cov(a)), nrow = length(rows), ncol = length(a$y), byrow = TRUE)
   if (conditioning_depth != "estimate") {
     if (!is.null(a$V)) {
-      for (j in seq_along(rows)) variance[j, ] <- variance[j, ] + diag(.latent_cov(a, rows[j]))
+      variance <- variance + .row_scale(a)[rows, , drop = FALSE]^2
     } else {
       tau2 <- .tau_draws(a)[rows, , drop = FALSE]^2
       if (conditioning_depth == "cluster") tau2 <- tau2 * (1 - a$draws[rows, "rho"])
@@ -299,27 +316,63 @@ dffits.brma <- function(model, ...) {
   .dffits_value(.location_moments(a, .deletion_weights(model, a)), .study_names(a))
 }
 
-.coefficient_block <- function(model, a, type, standardized, transform_factors, parameter = NULL) {
-  if (type == "random") {
-    if (is.null(parameter) || !parameter %in% c("tau", "rho") ||
-        !parameter %in% colnames(a$draws)) .unsupported("That random coefficient")
-    return(a$draws[, parameter, drop = FALSE])
+.named_coefficient_matrix <- function(blocks) {
+  do.call(cbind, unname(lapply(blocks, function(x) {
+    colnames(x$values) <- x$labels
+    x$values
+  })))
+}
+
+.influence_random <- function(a, parameter, standardized) {
+  X <- .random_quantities(a, standardized)
+  if (!is.null(parameter)) {
+    if (!is.character(parameter) || length(parameter) != 1L || is.na(parameter)) {
+      .invalid("Select a single random-effect quantity.")
+    }
+    parameter <- sub("^[(]mu[)] ", "", parameter)
+    if (parameter == "rho" && !is.null(a$mv$structure$cor_id)) parameter <- a$mv$structure$cor_label
+    if (!parameter %in% colnames(X)) .invalid("Unknown random-effect quantity.")
+    X <- X[, parameter, drop = FALSE]
   }
+  labels <- paste0("(mu) ", colnames(X))
+  share <- startsWith(colnames(X), "tau2_prop(")
+  colnames(X) <- labels
+  n <- colSums(is.finite(X))
+  omit <- n < nrow(X) & share & is.null(parameter)
+  incomplete <- n < nrow(X) & !omit
+  describe <- function(i) paste0("'", labels[i], "' (", n[i], " of ", nrow(X), " posterior draws defined)")
+  if (any(incomplete)) {
+    stop(errorCondition(paste("Cannot estimate deletion effects for",
+                              paste(describe(incomplete), collapse = ", ")),
+                        class = "RoBMA_influence_undefined_quantity", parameters = labels[incomplete],
+                        n_defined = n[incomplete], call = NULL))
+  }
+  if (any(omit)) {
+    X <- X[, !omit, drop = FALSE]
+    attr(X, "note") <- paste("Undefined variance shares omitted:", paste(describe(omit), collapse = ", "))
+  }
+  X
+}
+
+.coefficient_block <- function(model, a, type, standardized, transform_factors, parameter = NULL) {
+  if (type == "random") return(.influence_random(a, parameter, standardized))
   if (!is.null(parameter)) .invalid("Use parameter only with the random component.")
   if (type == "bias") {
     if (is.null(a$bias)) .invalid("No publication-bias coefficients were fitted.")
-    ids <- grep("^(PET$|PEESE$|omega\\[)", colnames(a$draws), value = TRUE)
-    if (!length(ids)) .invalid("The fitted bias model has no free bias parameters.")
-    return(a$draws[, ids, drop = FALSE])
+    return(.named_coefficient_matrix(.bias_blocks(a)))
   }
   if (type == "scale") {
     if (is.null(a$scale)) return(a$draws[, "tau", drop = FALSE])
+    if (transform_factors) return(.named_coefficient_matrix(.scale_display(a, standardized)))
     X <- a$scale
     block <- matrix(log(a$draws[, "tau"]), ncol = 1L)
     slopes <- X$ids[X$terms != "intercept"]
     out <- cbind(block, a$draws[, slopes, drop = FALSE])
     colnames(out) <- X$ids
     if (!standardized) out <- out %*% t(BayesTools::bt_basis(X))
+    out[, 1L] <- exp(out[, 1L])
+    colnames(out)[1L] <- "exp(intercept)"
+    if (any(!is.finite(out))) .unsupported("Scale coefficients beyond the representable range")
     return(out)
   }
   if (!type %in% c("mods", "location")) .invalid("Select a location, scale, bias or random component.")
@@ -328,10 +381,8 @@ dffits.brma <- function(model, ...) {
     if (!standardized) out <- out %*% t(BayesTools::bt_basis(a$design))
     return(out)
   }
-  do.call(cbind, lapply(unique(a$design$terms), function(key) {
-    x <- .display(model, key, standardized = standardized)
-    colnames(x$values) <- x$labels
-    x$values
+  .named_coefficient_matrix(lapply(unique(a$design$terms), function(key) {
+    .display(model, key, standardized = standardized)
   }))
 }
 
@@ -359,8 +410,11 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
   if (!is.null(component)) type <- component
   X <- .coefficient_block(model, a, type, .flag(standardized_coefficients, "standardized_coefficients"),
                           .flag(transform_factors, "transform_factors"), parameter)
-  .dfbetas_table(X, .deletion_weights(model, a), .study_names(a),
-                 .flag(return_loo_estimates, "return_loo_estimates"))
+  out <- .dfbetas_table(X, .deletion_weights(model, a), .study_names(a),
+                        .flag(return_loo_estimates, "return_loo_estimates"))
+  notes <- c(attr(X, "note"), attr(out, "note"))
+  if (length(notes)) attr(out, "note") <- paste(notes, collapse = " ")
+  out
 }
 
 .covratio_values <- function(X, w, labels) {
@@ -393,7 +447,8 @@ covratio.brma <- function(model, type = "mods", component = NULL, parameter = NU
   if (!is.null(component) && !missing(type)) .invalid("Choose either type or component.")
   if (!is.null(component)) type <- component
   if (type == "bias") .unsupported("Covariance ratios for bias components")
-  X <- .coefficient_block(model, a, type, TRUE, FALSE, parameter)
+  if (type == "random" && is.null(parameter)) .invalid("Select one random effect for COVRATIO.")
+  X <- .coefficient_block(model, a, type, type != "random", FALSE, parameter)
   .covratio_values(X, .deletion_weights(model, a), .study_names(a))
 }
 
@@ -482,6 +537,7 @@ vif.brma <- function(object, posterior_correlation = TRUE, max_samples = Inf, ..
   rows <- .diagnostic_rows(a, max_samples)
   tau <- .tau_draws(a)
   V <- .sampling_cov(a)
+  weights <- if (!is.null(a$V)) .mv_weights(a, a$draws)
   classes <- .design_classes(a, rows, omit_fixed_intercept = TRUE)
   bias <- intersect(c("PET", "PEESE"), a$bias$kind)
   names <- c(setdiff(unique(a$design$terms), "intercept"), bias)
@@ -495,8 +551,8 @@ vif.brma <- function(object, posterior_correlation = TRUE, max_samples = Inf, ..
       Z <- if (independent) {
         group$X * sqrt(.case_power(a) / (a$se^2 + tau[i, ]^2))
       } else {
-        frame <- .covariance_frame(a, i, tau, V)
-        chol(frame$P) %*% group$X
+        frame <- .covariance_frame(a, i, tau, V, weights)
+        frame$R %*% group$X
       }
       for (item in plan) gvif[j, item$key] <- .vif_value(Z, item)
     }

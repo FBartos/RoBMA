@@ -40,7 +40,10 @@
     parameter <- mods
     component <- "mods"
   }
-  if (is.null(parameter)) parameter <- if (component == "scale") "tau" else "mu"
+  if (is.null(parameter)) {
+    parameter <- switch(component, scale = , random = "tau", bias = "bias", a$design$terms[1L])
+    if (component == "auto") component <- "mods"
+  }
   .plot_require(is.character(parameter) && length(parameter) == 1L && !is.na(parameter),
                 "Specify one named plot parameter.")
   if (startsWith(parameter, "log_tau_") || startsWith(parameter, "scale:")) {
@@ -53,6 +56,22 @@
     component <- "mods"
   }
   parameter <- gsub("__xXx__", ":", parameter, fixed = TRUE)
+  if (parameter == "weightfunction") parameter <- "omega"
+  if (component == "bias" || parameter %in% c("PET","PEESE","omega","bias")) {
+    .plot_require(component %in% c("auto", "bias") && !is.null(a$bias) &&
+                  (parameter == "bias" || parameter %in% a$bias$kind ||
+                   (parameter == "omega" && "selection" %in% a$bias$kind)),
+                  "Choose a declared bias coefficient or the bias indicator.")
+    return(parameter)
+  }
+  if (component == "random") {
+    .plot_require(.random_coordinate(parameter) || !is.null(.random_id(a, parameter)) ||
+                  parameter %in% c("tau", "heterogeneity"),
+                  "Unknown random-effect target.")
+  }
+  if (component %in% c("mods", "location")) {
+    .plot_require(.plot_term(parameter) %in% a$design$terms, "Unknown moderator term.")
+  }
   if (component == "scale") {
     if (parameter %in% c("intercept","tau","heterogeneity")) return("tau")
     .plot_require(parameter %in% a$scale$terms, "Unknown scale term.")
@@ -66,14 +85,36 @@
   .plot_term(parameter)
 }
 
+.bias_values <- function(fit, parameter) {
+  block <- .bias_blocks(fit)[[parameter]]
+  .plot_require(!is.null(block), "This bias parameter is not present.")
+  branch <- fit$draws[, "bias_indicator"]
+  support <- lapply(colnames(block$values), function(key) .bias_support(fit$bias, key))
+  atom <- vapply(support, function(s) !is.na(s[branch, "point"]), logical(length(branch)))
+  bounds <- lapply(support, function(s) {
+    intervals <- s[is.na(s[, "point"]), c("lower", "upper"), drop = FALSE]
+    if (!nrow(intervals)) return(NULL)
+    ordered <- intervals[order(intervals[, 1L]), , drop = FALSE]
+    .plot_require(all(ordered[-1L, 1L] <= cummax(ordered[, 2L])[-nrow(ordered)]),
+                  "A kernel cannot span gaps in a bias coefficient's continuous support.")
+    range(ordered)
+  })
+  list(labels = block$labels, values = block$values, atom = matrix(atom, nrow(block$values)),
+       bounds = bounds, included = matrix(block$event, nrow(block$values), ncol(block$values)))
+}
+
 .plot_values <- function(object, fit, parameter, standardized = FALSE) {
-  if (parameter == "rho" && "rho" %in% names(fit$priors)) {
-    W <- matrix(1, 1, 1, dimnames = list("rho","rho"))
-    out <- bt_project(fit$fit, W, event = "rho")
-    out$weights <- W
-    out$gate <- out$labels <- "rho"
-    return(out)
+  if (!is.null(.random_id(fit, parameter))) {
+    target <- .target(object, parameter, standardized)
+    result <- bt_project(fit$fit, target$weights, event = target$gate)
+    result$labels <- rownames(target$weights)
+    result$weights <- target$weights
+    result$gate <- target$gate
+    result$defined <- target$defined
+    return(result)
   }
+  if (parameter %in% c("PET","PEESE","omega")) return(.bias_values(fit, parameter))
+  if (parameter == "bias") .plot_error("Select a bias coefficient or use a bias indicator trace.")
   shifted <- parameter == "tau" && !is.null(fit$scale) && !standardized &&
     any(bt_basis(fit$scale)[1L, -1L] != 0)
   result <- .display(object, parameter, standardized = standardized || shifted)
@@ -85,7 +126,7 @@
     coefficients <- bt_basis(fit$scale)[1L, , drop = FALSE]
     colnames(coefficients)[1L] <- "tau"
     result$atom <- bt_project(fit$fit, coefficients)$atom
-    result$bounds <- c(0, Inf)
+    result$bounds <- list(c(0, Inf))
   }
   result
 }
@@ -94,23 +135,48 @@
   scale <- startsWith(parameter, "scale:")
   if (scale) parameter <- substring(parameter, 7L)
   .prior_panel(object, parameter, list(conditional = conditional, standardized_coefficients = standardized,
-                                      component = if (scale) "scale" else if (parameter == "rho") "random" else if (parameter == "tau") "auto" else "mods"))
+                                      component = if (scale) "scale" else if (parameter %in% c("PET","PEESE","omega")) "bias" else
+                                        if (parameter == "rho") "random" else if (parameter == "tau") "auto" else "mods"))
 }
 
 # Group before choosing any display rows. Even visually identical columns
 # can represent different joint models through a hidden indicator.
+.model_views <- function(fit, selected, choice, allowed, name) {
+  .plot_require(is.character(choice) && length(choice) > 0L && all(choice %in% allowed),
+                paste("Invalid", name))
+  if (is.null(names(choice))) {
+    .plot_require(length(choice) == 1L, paste("Name each", name, "override."))
+    return(setNames(rep(choice, length(selected)), selected))
+  }
+  keys <- vapply(names(choice), function(key) .plot_selector(fit, key), "", USE.NAMES = FALSE)
+  .plot_require(all(keys %in% selected) && !anyDuplicated(keys),
+                paste("Specify", name, "once per selected component."))
+  result <- setNames(rep(allowed[1L], length(selected)), selected)
+  result[keys] <- choice
+  result
+}
+
 .model_panel <- function(object, fit, parameter, options) {
   .plot_require(fit$averaged, "Model probabilities require a model-averaged fit.")
-  .plot_choice(options$predictor_view, c("levels", "terms"), "predictor_view")
   .plot_flag(options$decreasing, "decreasing")
+  .plot_choice(options$component, c("auto","mods","location","scale","random","bias"), "component")
   events <- fit$events
   terms <- colnames(events)
-  if (is.null(parameter)) parameter <- terms
-  selected <- vapply(parameter, function(key) {
-    if (key %in% terms) key else .plot_selector(fit, key)
+  selected <- if (is.null(parameter)) {
+    switch(options$component,
+      auto = terms, scale = intersect(terms, c("tau", paste0("scale:", fit$scale$terms))),
+      mods = , location = intersect(terms, fit$design$terms),
+      random = intersect(terms, "rho"), bias = intersect(terms, "bias"))
+  } else vapply(parameter, function(key) {
+    .plot_selector(fit, key, component = options$component)
   }, "", USE.NAMES = FALSE)
-  .plot_require(!anyDuplicated(selected) && all(selected %in% terms),
+  .plot_require(length(selected) > 0L && !anyDuplicated(selected) && all(selected %in% terms),
                 "Select distinct fitted model terms.")
+  components <- intersect(selected, c("intercept","tau","rho","bias"))
+  component_view <- .model_views(fit, components, options$component_view,
+                                 c("inclusion","individual","type"), "component_view")
+  predictor_view <- .model_views(fit, setdiff(selected, components), options$predictor_view,
+                                 c("levels", "terms"), "predictor_view")
   groups <- .model_groups(fit)
   if (!options$decreasing) groups <- groups[order(lengths(groups), method = "radix")]
   first <- vapply(groups, function(i) i[1L], integer(1))
@@ -122,29 +188,40 @@
   models <- data.frame(id = names(groups), count = unname(lengths(groups)),
                        probability = probability, left = left, right = right)
 
-  .plot_choice(options$component_view, c("inclusion","individual","type"), "component_view")
   member_labels <- character()
-  if ("bias" %in% selected && options$component_view != "inclusion") {
-    mechanism <- fit$bias$kind
-    member <- fit$draws[first, "bias_indicator"]
-    categories <- if (options$component_view == "individual") .model_axes(fit)$bias$labels else mechanism
+  axes <- .model_axes(fit)
+  states <- .model_states(fit)[first, , drop = FALSE]
+  ordered <- character()
+  for (term in selected) {
+    individual <- term %in% components && component_view[[term]] == "individual"
+    grouped <- term == "bias" && component_view[[term]] == "type"
+    if (!individual && !grouped) {
+      ordered <- c(ordered, term)
+      next
+    }
+    categories <- if (grouped) {
+      ifelse(fit$bias$kind %in% c("PET","PEESE"), "PET/PEESE", fit$bias$kind)
+    } else axes[[term]]$labels
     targets <- unique(categories)
-    ids <- paste0("bias:", seq_along(targets))
-    member_labels <- setNames(targets, ids)
-    active <- outer(categories[member], targets, "==")
+    ids <- paste0(term, ":", seq_along(targets))
+    current <- match(states[, term], axes[[term]]$states)
+    active <- outer(categories[current], targets, "==")
     colnames(active) <- ids
     occupied <- cbind(occupied, active)
-    selected <- c(selected[selected != "bias"], ids)
+    label <- switch(term, intercept = "Effect", tau = "Heterogeneity", rho = "Allocation", "Bias")
+    member_labels <- c(member_labels, setNames(paste0(label, ": ", targets), ids))
+    ordered <- c(ordered, ids)
   }
   rows <- list()
-  for (term in selected) {
+  for (term in ordered) {
     branch <- term == "bias" || term %in% names(member_labels)
-    display <- if (!branch) .plot_values(object, fit, term)
-    whole <- branch || (options$predictor_view == "terms" && ncol(display$values) > 1L)
+    display <- if (!branch) .plot_values(object, fit, term, standardized = TRUE)
+    whole <- branch || (term %in% names(predictor_view) && predictor_view[[term]] == "terms" &&
+                        ncol(display$values) > 1L)
     labels <- if (whole) term else display$labels
     for (j in seq_along(labels)) {
       state <- ifelse(occupied[, term], "included", "excluded")
-      if (!whole && term != "tau") {
+      if (!whole && !term %in% c("tau", "rho") && !(term %in% components && component_view[[term]] == "type")) {
         med <- vapply(groups, function(i) stats::median(display$values[i, j]), numeric(1))
         state[occupied[, term] & med > 0] <- "positive"
         state[occupied[, term] & med < 0] <- "negative"
@@ -193,6 +270,7 @@
   lines <- spikes <- list()
   for (j in seq_along(display$labels)) {
     keep <- if (conditional) display$included[, j] else rep(TRUE, nrow(display$values))
+    if (!is.null(display$defined)) keep <- keep & display$defined
     n <- retained[j] <- sum(keep)
     .plot_require(n > 0, "No valid posterior rows for this condition.")
     values <- display$values[keep, j]
@@ -209,8 +287,8 @@
     if (!length(continuous)) next
     .plot_require(length(unique(continuous)) > 1L,
                   "A continuous density requires at least two distinct continuous draws.")
-    bounds <- if (!is.null(display$bounds)) display$bounds else BayesTools::bt_continuous_support(fit$fit$model,
-      .contrast_row(display$weights, j), conditional, display$gate)
+    bounds <- if (!is.null(display$bounds)) display$bounds[[j]] else BayesTools::bt_continuous_support(
+      fit$fit$model, .contrast_row(display$weights, j), conditional, display$gate)
     grid <- .kernel_grid(continuous, bounds)
     lines[[length(lines) + 1L]] <- data.frame(x = grid$x, y = grid$y * (length(continuous) / n),
                                              group = label)
@@ -220,46 +298,92 @@
   ratio <- if (length(lines) && length(spikes)) max(curves$y) / max(points$mass) else 1
   if (length(spikes)) points$y <- ratio * points$mass
   list(labels = display$labels, curves = curves, spikes = points, ratio = ratio,
-       conditional = conditional, retained = if (length(unique(retained)) == 1L) retained[1L] else retained,
+       conditional = conditional || (!is.null(display$defined) && !all(display$defined)),
+       retained = if (length(unique(retained)) == 1L) retained[1L] else retained,
        total = nrow(fit$draws))
 }
 
-# Inclusion probabilities are within-chain batch means. An explicit width
-# leaves the last, possibly shorter batch in the trace.
+# Indicators describe joint model states. A switch is a change between
+# consecutive rows of the same chain and batch, including switches between
+# two mechanisms in the same inclusion class.
+.indicator_traces <- function(fit, term, statistic, width) {
+  .plot_require(fit$averaged && term %in% colnames(fit$events),
+                "Indicator traces require a model-averaged term.")
+  axis <- .model_axes(fit)[[term]]
+  .plot_require(length(axis$states) > 1L, "This term has no sampled indicator.")
+  state <- .model_states(fit)[, term]
+  switching <- statistic == "switching"
+  minimum <- if (switching) 2L else 1L
+  if (!is.null(width)) {
+    .plot_require(is.numeric(width) && length(width) == 1L && is.finite(width) &&
+                  width >= minimum && width == floor(width),
+                  paste("Supply an integer batch_size of at least", minimum))
+  }
+  chains <- split(seq_along(fit$chain), fit$chain)
+  shortest <- min(lengths(chains))
+  .plot_require(shortest >= minimum, "At least two draws per chain are needed to measure switches.")
+  target <- shortest / min(shortest %/% minimum, max(2, round(sqrt(shortest))))
+  binary <- length(axis$states) == 2L && (term != "bias" || sum(fit$bias$alternative) == 1L)
+  individual <- statistic == "component" && !binary
+  traces <- lapply(chains, function(rows) {
+    n <- length(rows)
+    index <- seq_len(n) - 1L
+    count <- max(1L, min(n %/% minimum, round(n / target)))
+    batch <- if (is.null(width)) floor(index * count / n) else index %/% width
+    sets <- split(rows, batch)
+    sets <- sets[lengths(sets) >= minimum]
+    x <- vapply(sets, function(i) mean(fit$iteration[i]), 0)
+    label <- paste("Chain", fit$chain[rows[1L]])
+    series <- function(event, group) {
+      y <- vapply(sets, function(i) {
+        if (switching) mean(diff(state[i]) != 0L) else mean(event[i])
+      }, 0)
+      data.frame(x = unname(x), y = unname(y), group = group)
+    }
+    if (!individual) return(series(fit$events[, term], label))
+    do.call(rbind, lapply(seq_along(axis$states), function(j) {
+      series(state == axis$states[j], paste(axis$labels[j], label))
+    }))
+  })
+  do.call(rbind, traces)
+}
+
+.random_coordinate <- function(parameter) {
+  startsWith(parameter, "tau(") || startsWith(parameter, "rho(")
+}
+
+.diagnostic_values <- function(object, fit, parameter) {
+  id <- .random_id(fit, parameter)
+  if (!.random_coordinate(parameter) && is.null(id)) return(.plot_values(object, fit, parameter))
+  coordinates <- .random_quantities(fit)
+  label <- if (is.null(id) || is.null(fit$mv$structure$cor_label)) parameter else fit$mv$structure$cor_label
+  .plot_require(label %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
+  value <- coordinates[, label, drop = FALSE]
+  if (anyNA(value)) .unsupported("A trace with undefined correlations outside the positive-SD branches")
+  list(labels = label, values = value)
+}
+
 .trace_panel <- function(object, fit, parameter, options) {
   .plot_choice(options$type, c("trace","density","autocorrelation"), "type")
-  .plot_choice(options$statistic, c("inclusion", "value"), "statistic")
-  chains <- split(seq_along(fit$chain), fit$chain)
-  if (options$statistic == "inclusion") {
-    term <- .plot_term(parameter)
-    .plot_require(fit$averaged && term %in% colnames(fit$events),
-                  "An inclusion trace needs a model-averaged term.")
-    width <- options$batch_size
-    if (!is.null(width)) {
-      .plot_require(is.numeric(width) && length(width) == 1L && is.finite(width) &&
-                    width >= 1 && width == floor(width), "Supply a positive integer batch_size.")
-    }
-    shortest <- min(lengths(chains))
-    target <- shortest / min(shortest, max(2, round(sqrt(shortest))))
-    traces <- lapply(chains, function(rows) {
-      n <- length(rows)
-      index <- seq_len(n) - 1L
-      batch <- if (is.null(width)) floor(index * round(n / target) / n) else index %/% width
-      data.frame(x = as.numeric(tapply(fit$iteration[rows], batch, mean)),
-                 y = as.numeric(tapply(fit$events[rows, term], batch, mean)),
-                 group = paste("Chain", fit$chain[rows[1L]]))
-    })
-    values <- do.call(rbind, traces)
+  .plot_choice(options$statistic, c("inclusion", "component", "switching", "value"), "statistic")
+  if (options$statistic != "value") {
+    .plot_require(options$type == "trace", "Only traces support indicator statistics.")
+    values <- .indicator_traces(fit, .plot_term(parameter), options$statistic, options$batch_size)
   } else {
-    .plot_require(is.null(options$batch_size), "batch_size applies only to inclusion traces.")
-    display <- .plot_values(object, fit, parameter)
-    values <- do.call(rbind, lapply(seq_along(display$labels), function(j) {
+    .plot_require(is.null(options$batch_size), "batch_size applies only to indicator traces.")
+    display <- .diagnostic_values(object, fit, parameter)
+    coordinates <- seq_along(display$labels)
+    if (parameter == "omega" && options$type != "trace") {
+      fixed <- vapply(colnames(display$values), function(id) .fixed_coordinate(fit, id), logical(1))
+      coordinates <- coordinates[!fixed]
+      .plot_require(length(coordinates) > 0L, "All selection weights are fixed.")
+    }
+    values <- do.call(rbind, lapply(coordinates, function(j) {
       data.frame(x = fit$iteration, y = display$values[, j],
                  group = paste(display$labels[j], "chain", fit$chain))
     }))
   }
   if (options$type != "trace") {
-    .plot_require(options$statistic == "value", "Only traces support the inclusion statistic.")
     values <- do.call(rbind, lapply(split(values, values$group), function(series) {
       y <- series$y
       .plot_require(length(y) >= 2L && length(unique(y)) > 1L,
@@ -268,9 +392,10 @@
         curve <- stats::density(y)
         return(data.frame(x = curve$x, y = curve$y, group = series$group[1L]))
       }
-      .chart_number(options$lags, "lags", 1)
-      .plot_require(options$lags == floor(options$lags), "Use an integer lag count.")
-      ac <- stats::acf(y, lag.max = min(options$lags, length(y) - 1L), plot = FALSE)
+      .chart_number(options$lags, "lags", 0)
+      .plot_require(options$lags == floor(options$lags) && options$lags < length(y),
+                    "Use a nonnegative integer lag count shorter than each retained chain.")
+      ac <- stats::acf(y, lag.max = options$lags, plot = FALSE)
       data.frame(x = as.numeric(ac$lag), y = as.numeric(ac$acf), group = series$group[1L])
     }))
   }
@@ -304,12 +429,14 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
   options <- switch(kind,
     weightfunction = list(prior = FALSE, show_data = TRUE, rescale_p_values = TRUE),
     pet_peese = list(prior = FALSE, show_data = TRUE, transformation = NULL, xlim = c(0, 1)),
-    models = list(predictor_view = "levels", decreasing = TRUE, component_view = "inclusion"),
+    models = list(predictor_view = "levels", decreasing = TRUE, component_view = "inclusion", component = "auto"),
     diagnostic = list(type = "trace", statistic = "value", batch_size = NULL, lags = 30, component = "auto",
                       parameter_mods = NULL, parameter_scale = NULL),
     posterior = list(conditional = FALSE, density_method = "KDE", prior = FALSE, density_control = NULL,
+                     output_measure = NULL, transform = NULL, level = NULL, individual = FALSE,
                      component = "auto", parameter_mods = NULL, parameter_scale = NULL, standardized_coefficients = FALSE),
-    marginal_means = list(type = NULL, density_method = "KDE", prior = FALSE, density_control = NULL)
+    marginal_means = list(type = NULL, density_method = "KDE", prior = FALSE, density_control = NULL,
+                          output_measure = NULL, transform = NULL)
   )
   supplied <- list(...)
   if (length(supplied)) {
@@ -352,8 +479,8 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
         if (!is.null(options$density_control)) .unsupported("Controls for kernel density estimation")
         .density_panel(object, fit, parameter, conditional, standardized)
       } else {
-        if ((standardized && parameter != "tau") ||
-            (!standardized && parameter == "tau" && !is.null(fit$scale) &&
+        if (standardized || parameter %in% c("PET","PEESE","omega","bias") ||
+            (parameter == "tau" && !is.null(fit$scale) &&
              any(bt_basis(fit$scale)[1L, -1L] != 0))) {
           .unsupported("A conditional-density estimator on this predictor basis")
         }
@@ -362,13 +489,46 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
         .posterior_density(object, id, conditional, options$density_method, options$density_control)
       }
       if (options$prior) {
+        if (parameter == "omega") .unsupported("A prior on the weight density. Use plot_weightfunction(prior = TRUE)")
         prior <- .plot_prior_overlay(object, parameter, conditional, standardized)
         result <- .overlay_prior(result, prior)
       }
-      result
+      if (!marginal) result <- .factor_series(result, fit, parameter, options$level, options$individual)
+      .transform_posterior(result, object, parameter, options$output_measure, options$transform)
     }
   )
   .plot_record(fit$source, kind, parameter, payload)
+}
+
+.density_subset <- function(panel, index) {
+  if (length(panel$retained) > 1L) panel$retained <- panel$retained[index]
+  panel$labels <- panel$labels[index]
+  if (!is.null(panel$levels)) panel$levels <- panel$levels[index]
+  for (field in c("curves", "spikes")) {
+    block <- panel[[field]]
+    if (is.null(block)) next
+    block <- block[block$group %in% panel$labels, , drop = FALSE]
+    panel[[field]] <- if (nrow(block)) block
+  }
+  if (!is.null(panel$prior)) panel$prior <- .density_subset(panel$prior, index)
+  panel
+}
+
+.factor_series <- function(panel, fit, parameter, level, individual) {
+  .plot_flag(individual, "individual")
+  if (is.null(level) && !individual) return(panel)
+  scale <- startsWith(parameter, "scale:")
+  design <- if (scale) fit$scale else fit$design
+  term <- if (scale) substring(parameter, 7L) else parameter
+  available <- design$levels[[term]]
+  .plot_require(length(available) > 0L, "Use a factor term to select levels or separate figures.")
+  panel$levels <- available[rowSums(abs(design$contrasts[[term]])) > 0]
+  .plot_require(length(panel$levels) == length(panel$labels), "The factor display needs a single factor term.")
+  panel$individual <- individual
+  if (is.null(level)) return(panel)
+  .plot_require(is.character(level) && length(level) > 0L && !anyDuplicated(level) &&
+                all(level %in% panel$levels), "Select distinct, estimable factor levels.")
+  .density_subset(panel, match(level, panel$levels))
 }
 
 .plot_record <- function(source, kind, parameter, payload) {
@@ -452,13 +612,23 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
   .plot_require(is.character(data$parameter) && length(data$parameter) == 1L &&
                 !is.na(data$parameter), "Missing plot parameter.")
   if (data$kind == "diagnostic") {
-    .plot_choice(p$statistic, c("value", "inclusion"), "statistic")
-    .plot_require(valid_xy(p$values) &&
+    .plot_choice(p$statistic, c("value", "inclusion", "component", "switching"), "statistic")
+    .plot_choice(p$type, c("trace", "density", "autocorrelation"), "type")
+    .plot_require(valid_xy(p$values) && (p$type == "trace" || p$statistic == "value") &&
+                  (p$type != "density" || all(p$values$y >= 0)) &&
                   (p$statistic == "value" || all(p$values$y >= 0 & p$values$y <= 1)),
                   "Invalid diagnostic trace.")
   } else {
     .plot_flag(p$conditional, "conditional")
-    if (!is.null(p$prior)) .validate_prior_panel(p$prior)
+    if (!is.null(p$prior)) {
+      .validate_prior_panel(p$prior)
+      .plot_require(identical(p$ratio, p$prior$ratio), "The prior and posterior must share an atom scale.")
+    }
+    if (!is.null(p$levels)) {
+      .plot_flag(p$individual, "individual")
+      .plot_require(is.character(p$levels) && !anyNA(p$levels) && !anyDuplicated(p$levels) &&
+                    length(p$levels) == length(p$labels), "Invalid factor levels.")
+    }
     .plot_require(finite(p$total) && finite(p$retained) &&
                   length(p$retained) %in% c(1L, length(p$labels)) &&
                   all(p$retained > 0 & p$retained <= p$total) && (p$conditional || all(p$retained == p$total)) &&
@@ -516,7 +686,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
   colours <- stats::setNames(rep_len(col, length(p$labels)), p$labels)
   if (is.null(xlim)) xlim <- range(xy$x, points$x, p$prior$curves$x, p$prior$spikes$x)
   if (is.null(ylim)) ylim <- if (trace) {
-    if (p$statistic == "inclusion") c(0, 1) else range(xy$y)
+    if (p$statistic != "value") c(0, 1) else range(xy$y)
   } else c(0, max(1.05 * c(xy$y, points$y, p$prior$curves$y, p$prior$spikes$y)))
   if (gg) {
     .data <- NULL
@@ -561,10 +731,31 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
   invisible(NULL)
 }
 
+# Explicit axis limits let independently prepared overlays use the same
+# probability scale without reading or mutating the active graphics device.
+.shared_scale <- function(panel, ylim, ylim2) {
+  valid <- function(x) is.numeric(x) && length(x) == 2L && all(is.finite(x)) && x[1L] == 0 && x[2L] > 0
+  .plot_require(valid(ylim) && valid(ylim2),
+                "Supply matching ylim and ylim2 starting at zero for mixed-density overlays.")
+  panel$ratio <- ylim[2L] / ylim2[2L]
+  .plot_require(is.finite(panel$ratio) && panel$ratio > 0, "Invalid secondary probability scale.")
+  if (!is.null(panel$spikes)) panel$spikes$y <- panel$spikes$mass * panel$ratio
+  if (!is.null(panel$prior)) panel$prior <- .shared_scale(panel$prior, ylim, ylim2)
+  panel
+}
+
 draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, ylab = NULL,
-                      col = NULL, legend = NULL, xlim = NULL, ylim = NULL) {
+                      col = NULL, legend = NULL, xlim = NULL, ylim = NULL, add = FALSE) {
   .validate_panel(data)
   .plot_choice(plot_type, c("base", "ggplot"), "plot_type")
+  .plot_flag(add, "add")
+  if (add) {
+    .plot_require(data$kind %in% c("posterior", "prior", "marginal_means") &&
+                  !isTRUE(data$payload$individual), "Only a single coefficient display can be overlaid.")
+    .plot_require(is.null(main) && is.null(xlab) && is.null(ylab) && is.null(xlim) && is.null(legend),
+                  "Apply titles, labels, horizontal limits and legends to the main plot.")
+    return(.overlay_series(data, plot_type, col = .chart_or(col, "black"), ylim = ylim, ...))
+  }
   if (data$kind %in% .chart_kinds) {
     return(.chart_draw(data$kind, data$payload, plot_type, main, xlab, ylab, col, legend, xlim, ylim, list(...)))
   }
@@ -572,9 +763,27 @@ draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, y
     return(.draw_prior_panel(data$payload, plot_type, main = main, xlab = xlab, ylab = ylab,
       col = col, legend = legend, xlim = xlim, ylim = ylim, ...))
   }
-  if (...length()) .plot_error("Unsupported drawing option.", "RoBMA_unsupported_plot")
   p <- data$payload
   gg <- plot_type == "ggplot"
+  if (...length()) {
+    extra <- list(...)
+    if (!data$kind %in% c("posterior","marginal_means") || !identical(names(extra), "ylim2")) {
+      .plot_error("Unsupported drawing option.", "RoBMA_unsupported_plot")
+    }
+    p <- .shared_scale(p, ylim, extra$ylim2)
+  }
+  if (isTRUE(p$individual)) {
+    .plot_require(is.null(col) || length(col) %in% c(1L, length(p$levels)), "Supply one colour or one per level.")
+    charts <- lapply(seq_along(p$levels), function(i) {
+      selected <- data
+      selected$payload <- .density_subset(p, i)
+      selected$payload$individual <- FALSE
+      draw_plot(selected, plot_type, main = .chart_or(main, p$levels[i]), xlab = xlab, ylab = ylab,
+                col = if (length(col) > 1L) col[i] else col, legend = legend, xlim = xlim, ylim = ylim)
+    })
+    if (gg) return(setNames(charts, p$levels))
+    return(invisible(NULL))
+  }
   if (data$kind %in% c("weightfunction", "pet_peese")) {
     .plot_require(is.null(legend), "Bias plots have no legend option.")
     return(.draw_bias_panel(p, data$kind == "weightfunction", gg, col, main, xlab, ylab, xlim, ylim))
@@ -593,7 +802,8 @@ draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, y
   } else data$parameter
   if (is.null(ylab)) ylab <- if (trace) {
     switch(p$type, density = "Density", autocorrelation = "Autocorrelation",
-           if (p$statistic == "inclusion") "Inclusion probability" else data$parameter)
+           switch(p$statistic, inclusion = "Inclusion probability", component = "Component probability",
+                  switching = "Fraction switching", data$parameter))
   } else if (is.null(p$curves)) "Probability" else "Density"
   .draw_series(p, trace, gg, legend, col, main, xlab, ylab, xlim, ylim)
 }
@@ -607,10 +817,10 @@ plot.brma <- function(x, parameter, parameter_mods, parameter_scale, prior = FAL
   if (missing(parameter)) parameter <- NULL
   if (missing(parameter_mods)) parameter_mods <- NULL
   if (missing(parameter_scale)) parameter_scale <- NULL
-  if (!is.null(output_measure) || !is.null(transform) || !is.null(dots_prior) ||
-      !is.null(level) || individual) .unsupported("This density display")
+  if (!is.null(dots_prior)) .unsupported("Custom prior styles")
   data <- prepare_plot(x, "posterior", parameter, conditional = conditional, component = component,
-                       parameter_mods = parameter_mods, parameter_scale = parameter_scale,
+                       output_measure = output_measure, transform = transform,
+                       level = level, individual = individual, parameter_mods = parameter_mods, parameter_scale = parameter_scale,
                        standardized_coefficients = standardized_coefficients,
                        prior = prior, density_method = match.arg(density_method), density_control = density_control)
   draw_plot(data, plot_type, ...)
@@ -622,11 +832,12 @@ plot.marginal_means.brma <- function(x, parameter, type = NULL, prior = FALSE, p
   .analysis(x)
   if (missing(parameter)) parameter <- x$terms[1L]
   if (is.null(density_method)) density_method <- "KDE"
-  if (!is.null(dots_prior) || !is.null(output_measure) || !is.null(transform) ||
-      add) .unsupported("This marginal display")
+  .plot_flag(add, "add")
+  if (!is.null(dots_prior) || (add && prior)) .unsupported("This marginal display")
   data <- prepare_plot(x, "marginal_means", parameter, type = type,
+                       output_measure = output_measure, transform = transform,
                        prior = prior, density_method = density_method, density_control = density_control)
-  draw_plot(data, plot_type, ...)
+  draw_plot(data, plot_type, ..., add = add)
 }
 
 plot_models.brma <- function(x, parameter = NULL, ..., predictor_view = "levels",
@@ -826,14 +1037,20 @@ plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = 
   invisible(NULL)
 }
 
-.overlay_series <- function(record, plot_type = "base", col = "black", lty = 1, lwd = 1, ...) {
+.overlay_series <- function(record, plot_type = "base", col = "black", lty = 1, lwd = 1, ...,
+                            ylim = NULL, ylim2 = NULL) {
   .no_dots(...)
   .plot_choice(plot_type, c("base","ggplot"), "plot_type")
   p <- record$payload
-  if (!is.null(p$spikes) && !is.null(p$curves)) {
-    .unsupported("A mixed-density overlay without a shared secondary probability scale")
-  }
-  .series_layers(p, plot_type == "ggplot", col, lty, lwd)
+  .plot_require(!is.null(p$spikes) || !is.null(p$curves), "Select a coefficient distribution to overlay.")
+  mixed <- (!is.null(p$spikes) || !is.null(p$prior$spikes)) &&
+    (!is.null(p$curves) || !is.null(p$prior$curves))
+  if (mixed || !is.null(ylim2)) p <- .shared_scale(p, ylim, ylim2)
+  gg <- plot_type == "ggplot"
+  before <- if (!is.null(p$prior)) .series_layers(p$prior, gg, "grey55", 2)
+  after <- .series_layers(p, gg, col, lty, lwd)
+  if (gg) return(c(before, after))
+  invisible(NULL)
 }
 
 lines.brma <- function(x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL, prior = FALSE,
@@ -842,25 +1059,30 @@ lines.brma <- function(x, parameter = NULL, parameter_mods = NULL, parameter_sca
                        density_method = c("KDE","qCMDE","IWMDE"), density_control = NULL,
                        component = "auto", ..., level = NULL) {
   .analysis(x)
-  if (!is.null(output_measure) ||
-      !is.null(transform) || !is.null(dots_prior) || !is.null(level)) {
+  if (!is.null(dots_prior)) {
     .unsupported("This overlay selection")
   }
   parameter <- .plot_selector(.analysis(x), parameter, parameter_mods, parameter_scale, component)
   if (!is.null(parameter_mods)) component <- "mods"
   record <- if (prior) {
-    list(payload = .plot_prior_overlay(x, parameter, conditional, standardized_coefficients))
-  } else prepare_plot(x, "posterior", parameter, conditional = conditional,
+    prior_panel <- .plot_prior_overlay(x, parameter, conditional, standardized_coefficients)
+    prior_panel <- .factor_series(prior_panel, .analysis(x), parameter, level, FALSE)
+    prior_panel <- .transform_posterior(prior_panel, x, parameter, output_measure, transform)
+    .plot_record(.analysis(x)$source, "prior", parameter, prior_panel)
+  } else prepare_plot(x, "posterior", parameter, conditional = conditional, level = level,
+                      output_measure = output_measure, transform = transform,
                       component = if (startsWith(parameter, "scale:")) "scale" else component,
                       standardized_coefficients = standardized_coefficients,
                       density_method = match.arg(density_method), density_control = density_control)
-  .overlay_series(record, plot_type, ...)
+  draw_plot(record, plot_type, ..., add = TRUE)
 }
 
 lines.marginal_means.brma <- function(x, parameter, prior = FALSE, ...) {
   .analysis(x)
   if (missing(parameter)) parameter <- x$terms[1L]
-  .overlay_series(prepare_plot(x, if (prior) "prior" else "marginal_means", parameter), ...)
+  record <- prepare_plot(x, if (prior) "prior" else "marginal_means", parameter)
+  if (prior) record$payload <- .transform_posterior(record$payload, x, parameter)
+  draw_plot(record, ..., add = TRUE)
 }
 
 plot_diagnostic_trace <- function(x, ...) UseMethod("plot_diagnostic_trace")
@@ -896,11 +1118,7 @@ plot_models.RoBMA <- function(x, parameter = NULL, component = "auto", predictor
       !missing(separator_probability) || !model_ticks || !is.null(col_bias) || legend_position != "bottom") {
     .unsupported("This model panel layout")
   }
-  if (component != "auto" && !is.null(parameter)) {
-    fit <- .analysis(x)
-    parameter <- vapply(parameter, function(key) .plot_selector(fit, key, component = component), "")
-  }
-  panel <- prepare_plot(x, "models", parameter, component_view = component_view,
+  panel <- prepare_plot(x, "models", parameter, component = component, component_view = component_view,
                         predictor_view = predictor_view, decreasing = decreasing)
   draw_plot(panel, plot_type, ..., legend = legend, col = col)
 }

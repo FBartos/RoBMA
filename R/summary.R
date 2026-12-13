@@ -47,26 +47,42 @@
   if (id %in% names(a$priors)) {
     values <- fixed(a$priors[[id]])
     if (id %in% names(a$nulls)) values <- c(values, fixed(a$nulls[[id]]))
-  } else if (id %in% c("PET", "PEESE")) {
-    values <- vapply(a$bias$branches, function(b) if (b$kind == id) fixed(b$law) else 0, numeric(1))
   } else {
-    bins <- seq_len(length(a$bias$cuts) - 1L)
-    bin <- match(id, sprintf("omega[%d]", bins))
-    if (is.na(bin)) return(FALSE)
-    values <- vapply(seq_along(a$bias$branches), function(i) {
-      b <- a$bias$branches[[i]]
-      if (b$kind != "selection") return(1)
-      k <- a$bias$map[[i]][bin]
-      if (k == 1L) return(1)
-      if (b$weights$type == "fixed") return(b$weights$omega[k])
-      if (b$weights$type == "independent") {
-        x <- fixed(b$weights$prior)
-        return(if (b$weights$scale == "log_omega") exp(x) else x)
-      }
-      NA_real_
-    }, numeric(1))
+    support <- .bias_support(a$bias, id)
+    if (is.null(support)) return(FALSE)
+    values <- support[, "point"]
   }
   !anyNA(values) && length(unique(values)) == 1L
+}
+
+# One row per branch, on the coefficient scale retained by JAGS. A missing
+# point value denotes a continuous law, including a draw tied with an atom.
+.bias_support <- function(bias, id) {
+  if (is.null(bias)) return(NULL)
+  slope <- id %in% c("PET", "PEESE")
+  if (!slope) {
+    bin <- match(id, sprintf("omega[%d]", seq_len(length(bias$cuts) - 1L)))
+    if (is.na(bin)) return(NULL)
+  }
+  point <- function(x) c(point = x, lower = x, upper = x)
+  law <- function(x) {
+    if (x$distribution == "point") point(x$parameters$location)
+    else c(point = NA_real_, lower = x$lower, upper = x$upper)
+  }
+  support <- vapply(seq_along(bias$branches), function(i) {
+    b <- bias$branches[[i]]
+    if (slope) return(if (b$kind == id) law(b$law) else point(0))
+    if (b$kind != "selection") return(point(1))
+    k <- bias$map[[i]][bin]
+    if (k == 1L) return(point(1))
+    if (b$weights$type == "fixed") return(point(b$weights$omega[k]))
+    if (b$weights$type == "independent") {
+      limits <- law(b$weights$prior)
+      return(if (b$weights$scale == "log_omega") exp(limits) else limits)
+    }
+    c(point = NA_real_, lower = 0, upper = 1)
+  }, c(point = 0, lower = 0, upper = 0))
+  t(support)
 }
 
 .check_chains <- function(record, checks) {
@@ -137,6 +153,14 @@
 # slopes and weights use their own branch-specific conditioning events.
 .summary_blocks <- function(object, a, standardized) {
   blocks <- list()
+  if (!standardized && !"intercept" %in% a$design$terms) {
+    basis <- bt_basis(a$design)
+    if (nrow(basis) > ncol(basis)) {
+      shift <- BayesTools::bt_project(a$fit, basis[nrow(basis), , drop = FALSE])
+      blocks$intercept <- list(values = shift$values, labels = "intercept",
+                               event = shift$included[, 1L], section = "location")
+    }
+  }
   for (term in c(unique(a$design$terms), if (is.null(a$scale)) "tau")) {
     display <- .display(object, term, standardized = standardized)
     section <- if (a$has_mods && term != "tau") "location" else "common"
@@ -149,16 +173,17 @@
   }
   if (!is.null(a$scale)) blocks <- c(blocks, .scale_display(a, standardized))
   if (!is.null(a$mv$structure)) {
-    structure <- a$mv$structure
-    components <- BayesTools::bt_covariance_at(structure, a$draws)
-    values <- components$sd * a$draws[, "tau"]
-    labels <- paste0("tau(", structure$labels, ")")
-    if (!is.null(structure$cor_id)) {
-      values <- cbind(values, a$draws[, structure$cor_id])
-      labels <- c(labels,structure$cor_label)
-    }
-    blocks$random <- list(values=values, labels=labels, event=a$events[,"tau"], section="random")
+    coordinates <- .random_quantities(a, standardized)
+    labels <- colnames(coordinates)
+    selected <- startsWith(labels, "tau(") | startsWith(labels, "rho(") | labels == "rho"
+    blocks$random <- list(values = coordinates[, selected, drop = FALSE], labels = labels[selected],
+                          event = a$events[, "tau"], section = "random")
   }
+  c(blocks, .bias_blocks(a))
+}
+
+.bias_blocks <- function(a) {
+  blocks <- list()
   if (!is.null(a$bias)) {
     branch <- a$bias$kind[a$draws[, "bias_indicator"]]
     if ("selection" %in% a$bias$kind) {
@@ -199,7 +224,9 @@ coef.brma <- function(object, ...) {
       result["bias (inclusion)"] <- mean(a$events[, "bias"])
       bias_added <- TRUE
     }
-    result <- c(result, stats::setNames(colMeans(block$values), paste0(prefix, block$labels)))
+    means <- colMeans(block$values, na.rm = block$section == "random")
+    means[is.nan(means)] <- NA_real_
+    result <- c(result, stats::setNames(means, paste0(prefix, block$labels)))
   }
   result
 }
@@ -213,13 +240,19 @@ coef.brma <- function(object, ...) {
     if (condition) values <- values[block$event, , drop = FALSE]
     do.call(rbind, lapply(seq_len(ncol(values)), function(i) {
       x <- values[, i]
+      defined <- if (block$section == "random") !is.na(x) else rep(TRUE, length(x))
+      if (!all(defined)) x <- x[defined]
       row <- if (length(x)) {
         c(Mean = mean(x), SD = stats::sd(x), stats::setNames(
           stats::quantile(x, probs, names = FALSE, type = 7), as.character(probs)))
       } else {
         stats::setNames(rep(NA_real_, 2L + length(probs)), c("Mean", "SD", as.character(probs)))
       }
-      if (!condition && diagnostics) row <- c(row, .chain_stats(x, chain))
+      if (!condition && diagnostics) {
+        # The retained subsequence is not a trace on the original MCMC time grid.
+        stats <- if (all(defined)) .chain_stats(x, chain) else .chain_stats(numeric(), integer())
+        row <- c(row, stats)
+      }
       row
     }))
   })
@@ -231,6 +264,17 @@ coef.brma <- function(object, ...) {
   if (anyNA(table$Mean)) {
     attr(table, "warnings") <- paste("No draws satisfy the inclusion event for",
                                       paste(labels[is.na(table$Mean)], collapse = ", "))
+  }
+  for (block in blocks) {
+    if (block$section != "random") next
+    values <- if (condition) block$values[block$event, , drop = FALSE] else block$values
+    counts <- colSums(!is.na(values))
+    partial <- counts < nrow(values)
+    if (any(partial)) {
+      notes <- paste(block$labels[partial], "defined for", counts[partial], "of", nrow(values),
+                     "draws with both random-effect SDs positive.")
+      attr(table, "warnings") <- c(attr(table, "warnings"), notes)
+    }
   }
   table
 }
@@ -319,10 +363,10 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
     .estimate_table(blocks[keep], probs, a$chain, given, diagnostics, title)
   }
   common <- if (a$has_mods) "Common Estimates" else "Estimates"
-  structure(list(
+  result <- structure(list(
     name = .analysis_title(a),
     known_v_backend = list(known_v = !is.null(a$V), known_v_parameterization = a$mv$mode,
-                           known_v_effective_backend = if (!is.null(a$V)) "marginal", known_v_parameterization_requested = a$mv$mode),
+                           known_v_effective_backend = a$mv$backend, known_v_parameterization_requested = a$mv$mode),
     inclusion_components = .inclusion_table(component, "Component Inclusion", diagnostics, logBF, BF01),
     inclusion_mods = .inclusion_table(moderator, "Meta-Regression Inclusion", diagnostics, logBF, BF01),
     inclusion_scale = .inclusion_table(scale_terms, "Scale Inclusion", diagnostics, logBF, BF01), inclusion_random = list(),
@@ -335,6 +379,11 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
     estimates_bias = estimates("bias", "Publication Bias"),
     estimates_bias_conditional = estimates("bias", "Publication Bias", TRUE)
   ), class = "summary.brma")
+  if (.selected(a)) {
+    result$selection_model <- selection_model()
+    result$selection_sampling <- selection_sampler_info(fit = object)
+  }
+  result
 }
 
 # Model summaries are over the declared model space. In particular a

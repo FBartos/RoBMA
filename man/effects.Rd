@@ -47,28 +47,28 @@ hypothesis(object, ...)
 }
 \arguments{
 \item{object}{Current fitted analysis or marginal result, as applicable.}
-\item{unit}{Estimate-level likelihood.}
+\item{unit}{Estimate-level scores, or cluster-level scores for Gaussian cluster models without selection.}
 \item{newdata}{A new data frame or TRUE to average the design rows.}
-\item{type}{Use terms for prediction. For marginal results select averaged or conditional.}
-\item{as_measure, output_measure, transform}{This version reports the original model scale.}
+\item{type}{Choose terms, scale, location, estimate or response for prediction. For marginal results select averaged or conditional.}
+\item{as_measure, output_measure, transform}{For count responses, use as_measure = FALSE for raw counts. Where applicable change between SMD, OR (log odds), COR and ZCOR, and use EXP for log-ratio measures. Marginal summaries convert each draw and plot densities include the Jacobian. Marginal hypotheses and null values use fitted units.}
 \item{probs}{Requested quantile probabilities.}
 \item{bias_adjusted}{Remove the regression bias adjustment from the predictor.}
 \item{quiet}{Suppress optional messages.}
 \item{conditional}{Condition on the effect for prediction or on the final contrast event for inference.}
-\item{V_new, conditioning_depth}{Only the marginal target for independent studies is currently available.}
+\item{V_new, conditioning_depth}{Sampling covariance for new Gaussian responses and conditioning at marginal, cluster or estimate depth for fitted observations.}
 \item{parameter}{Term to evaluate.}
 \item{null_hypothesis}{Point-null value for marginal means.}
 \item{bf}{Include marginal Bayes factors.}
 \item{normal_approximation, levels}{Use a Normal approximation to a continuous marginal, or select a subset of named levels.}
 \item{density_method, density_control}{Select KDE, normal approximation, qCMDE or IWMDE. See \code{\link{density_diagnostics}} for supported controls and limitations.}
 \item{hypothesis}{One or more affine comparisons such as g[a] = g[b], mu = 0 or -0.1 <= mu <= 0.1.}
-\item{component}{Parameter component.}
-\item{standardized_coefficients}{Use fitted standardized coordinates.}
+\item{component}{Use auto, mods (or location), scale or random. Specify a component or prefix when names overlap.}
+\item{standardized_coefficients}{Use fitted standardized coordinates. Required for a direct test of the fitted SD intercept if the original intercept also depends on log-scale slopes.}
 \item{logBF}{Report logarithmic Bayes factors.}
 \item{BF01}{Reverse the Bayes factor.}
 \item{seed}{Reserved for stochastic methods.}
 \item{n_samples}{Reserved for simulation-based prior estimation.}
-\item{include_densities, include_probabilities, include_method, include_pairwise}{Show the densities, region probabilities or selected method. Pairwise tables for multiway comparisons are unavailable.}
+\item{include_densities, include_probabilities, include_method, include_pairwise}{Show the densities, region probabilities or selected method. For three or more disjoint hypotheses separated by vs, compare each with an equally weighted mixture of the others. The pairwise option adds all pairwise comparisons as an attribute named pairwise.}
 \item{sample_extend}{Additional draws per chain.}
 \item{adapt}{Adaptation when rebuilding chains.}
 \item{recompute}{Recompute stored results or drop them.}
@@ -76,4 +76,4 @@ hypothesis(object, ...)
 \item{formula., slab, autofit_control, parallel, cores, silent, evaluate}{Update supports extension of the existing model in a single process.}
 \item{...}{Arguments passed to the specific method.}
 }
-\value{A matrix of log scores or predictions, a marginal analysis, a grid with its joint draws, a hypothesis table or an extended fit.}
+\value{A matrix of log scores or predictions, a marginal analysis, a grid with its joint draws, a hypothesis table or an extended fit. A hypothesis table reports the requested orientation and logarithmic scale in BF and an explicitly labelled column. Its raw_BF and raw_log_BF attributes retain the evidence in favor of the alternative before reorientation. Conversion with as.data.frame retains one oriented column (BF10, BF01, logBF10 or logBF01) and appends any pairwise comparisons.}

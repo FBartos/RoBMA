@@ -78,7 +78,10 @@ diagnostics. Finite budgets below the draw count select evenly spaced rows.}
 \item{transform_factors}{Report location factors as displayed level effects.}
 \item{return_loo_estimates}{Return the deleted estimates instead of their standardized change.}
 \item{component, parameter}{Alternative parameter block and optional name
-for a specific random coordinate.}
+for a specific random coordinate. Use \code{component = "random"}
+with a named SD, variance, share or correlation. COVRATIO requires one
+coordinate. Bulk DFBETAS omits undefined allocation shares with a note.
+A correlation or explicitly selected share must be defined in every draw.}
 \item{posterior_correlation}{Include empirical correlations of fitted coefficients.}
 \item{probs}{Optional posterior quantile probabilities for GVIF.}
 \item{include_samples}{Keep each diagnostic value by draw and term.}
@@ -94,7 +97,9 @@ covariance to calculate its variance even when the fitted likelihood
 uses study weights. Internally standardized residuals average the
 draw-specific ratios. Hat values are posterior mean leverages. GVIF and
 its adjusted root are each averaged over draws. PET and PEESE columns
-appear only in draws from the corresponding branch.
+appear only in draws from the corresponding branch. Deletion estimates
+of the scale intercept are expressed as SDs after translating the predictors
+to the requested scale.
 
 Studentized diagnostics transform the leave-one-out predictive probability
 through the standard Normal quantile function. For count data this is a

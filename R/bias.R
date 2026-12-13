@@ -203,7 +203,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 # Normal conditional on that bin. Multiplication cancels the bin mass,
 # leaving f(y) * weight(y) / sum_j(weight_j * P_j). No likelihood constant
 # or artificial bound on the model parameters enters the graph.
-.observation_code <- function(plan, y, se) {
+.observation_code <- function(plan, y, se, powered = FALSE) {
   if (is.null(plan)) {
     return(list(code = "for(i in 1:N){ y[i] ~ dnorm(linear[i], prec[i]) }", data = list(y = y)))
   }
@@ -227,6 +227,23 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
     }
   }
   code <- c(code, sprintf("prob[i,%d] <- omega%d * phi(z[i,%d])", bins, bins, bins - 1L), "}")
+  if (powered) {
+    # The bin extends by d from y toward the mean, with d at most se.
+    # Throughout that interval f(t) >= f(y) exp(-1/2), including when
+    # the mean is inside it. Thus the normalized selected density at y
+    # is bounded by exp(1/2)/d, independently of the weights and mean.
+    j <- plan$region
+    d <- pmin(se, data$y - plan$z[j + 1L] * se, plan$z[j] * se - data$y)
+    d[plan$exempt] <- se[plan$exempt]
+    if (any(d <= 0)) .unsupported("Likelihood powers at an exact selection cutoff")
+    data$region <- j
+    data$logBound <- .5 - log(d)
+    code <- c(code, "for(i in 1:N){",
+      "  ratio[i] <- ifelse(eligible[i], w[branch,region[i]] / sum(prob[i,]), 1)",
+      "  ll[i] <- logdensity.norm(y[i],loc[i],prec[i]) + log(ratio[i])",
+      "  zeros[i] ~ dpois(power[i] * (logBound[i] - ll[i]))", "}")
+    return(list(code = code, data = data))
+  }
   index <- 0L
   for (i in seq_along(y)) {
     obs <- sprintf("y[%d] ~ dnorm(loc[%d],prec[%d])", i, i, i)

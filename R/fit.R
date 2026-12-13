@@ -32,7 +32,11 @@
   } else {
     data$se <- spec$se
     code <- c(code, "for(i in 1:N){ prec[i] <- 1 / (se[i]^2 + within[i]^2) }")
-    if (!is.null(spec$weights)) {
+    if (!is.null(spec$weights) && .selected(spec) && !all(spec$bias$exempt)) {
+      obs <- .observation_code(spec$bias, spec$y, spec$se, powered = TRUE)
+      data <- c(data, obs$data)
+      code <- c(code, obs$code)
+    } else if (!is.null(spec$weights)) {
       data$y <- spec$y
       mean <- "linear[i]"
       if (!is.null(spec$bias)) {
@@ -122,6 +126,18 @@
     data$eligible <- as.numeric(!spec$bias$exempt)
     code <- sprintf("for(i in 1:N){ meanY[i] <- linear[i] + %d * eligible[i] * (PET * se[i] + PEESE * se[i]^2) }", spec$bias$sign)
   }
+  if (!is.null(spec$mv$rank_one) && spec$mv$mode == "auto") return(.rank_one_graph(spec, code, data))
+  if (spec$mv$mode == "whitened") return(.rotated_graph(spec, code, data))
+  if (spec$mv$mode == "latent") {
+    decomposition <- .sampling_factor(spec)
+    data$loadings <- decomposition$loading
+    q <- ncol(data$loadings)
+    if (!q) .invalid("Latent sampling requires a nonempty loading matrix.")
+    code <- c(sub("meanY", "fixedY", code, fixed = TRUE),
+              sprintf("for(j in 1:%d){ sharedNoise[j] ~ dnorm(0,1) }", q),
+              "for(i in 1:N){ meanY[i] <- fixedY[i] + inprod(loadings[i,], sharedNoise[]) }")
+    spec$V <- diag(decomposition$diagonal, length(spec$y))
+  }
   if (!length(spec$mv$kernel)) {
     data$y <- spec$y
     data$fixedPrecision <- chol2inv(chol(spec$V))
@@ -154,6 +170,7 @@
 }
 
 .classes <- function(spec) {
+  if (spec$constructor == "RoBMA") return(c("RoBMA", "brma"))
   base <- if (spec$family != "normal") "brma.glmm" else "brma.norm"
   name <- if (spec$constructor %in% c("BMA","brma")) paste0(spec$kind,".norm") else spec$constructor
   unique(c(name, if (spec$averaged) "RoBMA", if (!is.null(spec$mv)) "brma.mv", base, "brma"))
@@ -271,4 +288,39 @@ plot_diagnostic <- function(x, ...) UseMethod("plot_diagnostic")
 print.RoBMA_data <- function(x, n = 6, ...) {
   print.data.frame(utils::head(as.data.frame(x),n), ...)
   invisible(x)
+}
+
+# Rotation is orthogonal, so the data density has a unit Jacobian. A scalar
+# extra covariance commutes with the sampling basis in every posterior state.
+.rotated_graph <- function(spec, code, data) {
+  K <- spec$mv$kernel
+  if (length(K) > 1L || !is.null(spec$scale) ||
+      (length(K) && any(K[[1L]] != diag(K[[1L]][1L,1L], length(spec$y))))) {
+    .unsupported("Whitening with non-scalar extra variance. Use block_mvn")
+  }
+  e <- eigen(spec$V, symmetric = TRUE)
+  data$rotate <- t(e$vectors)
+  data$eigenvalue <- e$values
+  if (spec$mv$singular) {
+    data$eigenvalue[abs(e$values) <= max(e$values) * length(e$values) * .Machine$double.eps * 10] <- 0
+  }
+  data$rotated <- drop(data$rotate %*% spec$y)
+  data$extra <- if (length(K)) K[[1L]][1L,1L] else 0
+  code <- c(code, "for(i in 1:N){",
+            "rotated[i] ~ dnorm(inprod(rotate[i,],meanY[]),1/(eigenvalue[i]+extra*tau^2))", "}")
+  list(code = code, data = data)
+}
+
+.sampling_factor <- function(spec) {
+  if (!is.null(spec$mv$factor)) {
+    if (!length(spec$mv$kernel) && any(spec$mv$factor$diagonal <= 0)) {
+      .invalid("Latent sampling needs a positive conditional variance on every estimate.")
+    }
+    return(spec$mv$factor)
+  }
+  e <- eigen(spec$V, symmetric = TRUE)
+  d <- if (spec$mv$singular) 0 else min(e$values) / 2
+  positive <- e$values > d
+  list(diagonal = rep(d, length(spec$y)),
+       loading = sweep(e$vectors[,positive,drop=FALSE], 2L, sqrt(e$values[positive] - d), "*"))
 }

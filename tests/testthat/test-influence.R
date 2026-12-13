@@ -98,3 +98,47 @@ test_that("generalized VIF averages draw-specific values and roots independently
   expect_equal(out$samples$GVIF, rep(expected, 2L), tolerance = 1e-5)
   expect_equal(unique(as.data.frame(out)$component), c("vif", "posterior correlation"))
 })
+
+
+test_that("known correlated sampling errors retain cross-row GLS uncertainty", {
+  d <- data.frame(y = c(.3, -.12, .15, -.07, .1, .41), x = c(1, 3, 5, 6, 8, 11),
+                  g = c(2L, 1L, 3L, 1L, 3L, 2L))
+  pairs <- outer(d$g, d$g, "==")
+  V <- .009 * pairs + diag(seq(.01, .06, length.out = 6L))
+  f <- brma.mv(yi = y, V = V, mods = ~ x, random = ~1 | g, data = d, measure = "SMD",
+               prior_heterogeneity = prior("point", list(.2)), sample = 150L, chains = 2L,
+               burnin = 100L, adapt = 500L, seed = 41L, convergence_checks = NULL, silent = TRUE)
+  M <- V + .2^2 * pairs
+  X <- cbind(1, d$x)
+  P <- solve(M)
+  H <- X %*% solve(t(X) %*% P %*% X, t(X) %*% P)
+  expect_lt(max(abs(stats::hatvalues(f) - diag(H))), 1e-5)
+  for (depth in c("marginal", "estimate")) {
+    A <- diag(6L) - H
+    if (depth == "estimate") A <- V %*% P %*% A
+    expected <- drop(A %*% d$y)
+    sd <- sqrt(diag(A %*% M %*% t(A)))
+    out <- stats::rstandard(f, conditioning_depth = depth)
+    expect_lt(max(abs(out$resid - expected)), 1e-5)
+    expect_lt(max(abs(out$se - sd)), 1e-5)
+    expect_lt(max(abs(out$z - expected / sd)), 1e-5)
+  }
+})
+
+test_that("scale deletion estimates retain the positive SD intercept in both bases", {
+  d <- data.frame(y = c(.1,.04,.2,-.12,.28,-.16,.22,.05,.35,-.01,-.05,.14),
+                  se = rep(c(.1,.2,.3), 4L), x = rep(1:4, 3L))
+  fit <- brma(yi = y, sei = se, data = d, scale = ~x, measure = "SMD", sample = 400L, chains = 2L,
+              adapt = 500L, burnin = 200L, seed = 19L, convergence_checks = NULL, silent = TRUE)
+  fit <- add_loo(fit)
+  w <- loo_weights(fit)
+  a <- .analysis(fit)
+  intercept <- a$draws[, "tau"]
+  slope <- a$draws[, a$scale$ids[2L]]
+  expected <- cbind(intercept * exp(-slope * mean(d$x) / stats::sd(d$x)), slope / stats::sd(d$x))
+  raw <- stats::dfbetas(fit, type = "scale", return_loo_estimates = TRUE)
+  standardized <- stats::dfbetas(fit, type = "scale", return_loo_estimates = TRUE,
+                                 standardized_coefficients = TRUE)
+  expect_lt(max(abs(as.matrix(raw) - crossprod(w, expected))), 1e-5)
+  expect_lt(max(abs(as.matrix(standardized) - crossprod(w, cbind(intercept, slope)))), 1e-5)
+})

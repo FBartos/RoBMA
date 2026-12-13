@@ -86,6 +86,7 @@
 .mv_terms <- function(a, draws, location, tau, target) {
   location <- .bias_shift(a,draws,location)
   n <- nrow(draws)
+  if (!is.null(a$mv$rank_one)) return(.rank_one_terms(a, location, tau, target))
   log_joint <- numeric(n)
   variance <- mean <- matrix(0,n,length(a$y))
   weights <- .mv_weights(a,draws)
@@ -233,7 +234,7 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
   } else {
     ll <- .normal_log_rows(a, a$draws, .location(a), .tau_draws(a))
   }
-  colnames(ll) <- sprintf(if (unit=="cluster") "cluster[%d]" else "yi[%d]", seq_len(ncol(ll)))
+  colnames(ll) <- sprintf(if (unit=="cluster") "cluster[%d]" else "log_lik[%d]", seq_len(ncol(ll)))
   if (a$multilevel || !is.null(a$V)) attr(ll,"retained_context") <-
     if (unit == "cluster") "new_cluster" else if (a$family != "normal" || .selected(a)) "fitted_cluster" else "other_estimates"
   ll

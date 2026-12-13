@@ -71,13 +71,13 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   .no_dots(...)
   .flag(as_measure,"as_measure")
   if (!is.character(type) || length(type)!=1L || is.na(type)) .invalid("Supply a prediction type.")
-  if (type %in% c("blup","cluster")) {
-    depth <- if (type=="blup") "estimate" else "cluster"
+  if (type %in% c("blup","cluster","true")) {
+    depth <- if (type=="cluster") "cluster" else "estimate"
     if (!missing(conditioning_depth) && conditioning_depth != depth) .invalid("Conflicting prediction depth.")
     conditioning_depth <- depth
   }
   type <- switch(type, marginal="terms", effect="estimate", outcome="response",
-                 terms.scale="scale", blup="location", cluster="location", type)
+                 terms.scale="scale", blup="location", cluster="location", true="estimate", type)
   if (type %in% c("terms","scale") && conditioning_depth != "marginal") {
     .invalid("Terms are marginal predictors. Select a location or estimate for fitted effects.")
   }
@@ -92,20 +92,19 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   if (conditioning_depth == "cluster" && !a$multilevel) .invalid("Cluster depth needs a cluster model.")
   if (conditioning_depth != "marginal" && !is.null(newdata)) .unsupported("Conditional predictions without fitted row identities")
   if (!is.null(V_new) && (is.null(newdata) || type != "response" || a$family != "normal")) .invalid("V_new needs new Gaussian response rows.")
-  if (identical(type,"true")) {
-    type <- "estimate"
-    conditioning_depth <- "estimate"
-  }
   .flag(bias_adjusted,"bias_adjusted")
   if (!bias_adjusted && !is.null(newdata) && !is.null(a$bias)) .unsupported("Sampling bias on new rows")
   mu <- if (isTRUE(newdata)) {
-    .location(a, matrix(colMeans(a$design$matrix), nrow = 1L))
+    matrix(rowMeans(.location(a)), ncol = 1L)
   } else BayesTools::bt_formula_at(a$fit, newdata)
   colnames(mu) <- NULL
   if (!bias_adjusted) mu <- .observed_location(a,mu)
   tau <- .tau_draws(a,newdata)
   if (type == "terms") value <- mu
-  else if (type == "scale") value <- tau
+  else if (type == "scale") {
+    value <- if (is.null(newdata)) .row_scale(a) else if (isTRUE(newdata)) .pooled_scale(a) else
+      .new_random_scale(a, newdata, tau)
+  }
   else if (type == "location") {
     value <- if (conditioning_depth=="marginal") mu else
       .blup_draws(a, bias_adjusted, if (conditioning_depth=="cluster") "cluster" else "all")
@@ -134,12 +133,26 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       }
       if (!is.matrix(M) || !identical(dim(M),rep(ncol(mu),2L)) || !isSymmetric(M) ||
           any(!is.finite(M))) .invalid("Provide the aligned sampling covariance for response predictions.")
-      value <- value + matrix(stats::rnorm(length(value)),nrow(value)) %*% chol(M)
+      if (!is.numeric(M)) .invalid("Sampling covariance must be numeric.")
+      root <- tryCatch(chol(M), error = function(e) NULL)
+      if (is.null(root)) {
+        eig <- eigen(M, symmetric = TRUE)
+        if (min(eig$values) < -max(abs(eig$values)) * ncol(M) * 10 * .Machine$double.eps) {
+          .invalid("Sampling covariance must be positive semidefinite.")
+        }
+        active <- eig$values > 0
+        root <- sqrt(eig$values[active]) * t(eig$vectors[, active, drop = FALSE])
+      }
+      value <- value + matrix(stats::rnorm(nrow(value) * nrow(root)), nrow(value)) %*% root
     }
   } else .unsupported(paste("Prediction type",type))
   key <- if (type=="scale") "tau" else "intercept"
-  if (conditional && !key %in% colnames(a$events)) .invalid("The fitted model has no requested gate.")
-  keep <- if (.flag(conditional,"conditional")) a$events[, key] else rep(TRUE,nrow(value))
+  keep <- rep(TRUE, nrow(value))
+  if (.flag(conditional,"conditional")) {
+    keys <- if (key == "intercept" && !key %in% colnames(a$events)) unique(a$design$terms) else key
+    if (!all(keys %in% colnames(a$events))) .invalid("The fitted model has no requested gate.")
+    keep <- rowSums(a$events[, keys, drop = FALSE]) > 0L
+  }
   if (!any(keep)) .invalid("No sampled model satisfies this condition.")
   if (as_measure) {
     value <- .effect_transform(value,a$measure,output_measure,transform)
@@ -148,10 +161,37 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   .prediction(value[keep,,drop=FALSE], if (conditional) rep(1L,sum(keep)) else a$chain, probs)
 }
 
+# Ordered increments are derived. Export each fitted total and the
+# declared shares, including draws in which an inclusion gate was closed.
+.ordered_layout <- function(design, units, term) {
+  slices <- Filter(function(unit) unit$term == term, units)
+  prefix <- paste0(design$prefix, "_", gsub(":", "__xXx__", term, fixed = TRUE), "_ordered_")
+  entry <- function(name, key) list(name = name, key = key, gate = FALSE)
+  totals <- allocations <- list()
+  for (j in seq_along(slices)) {
+    unit <- slices[[j]]
+    index <- if (length(slices) > 1L) paste0("[", j, "]") else ""
+    totals[[j]] <- entry(paste0(prefix, "total", index), unit$total)
+    if (!is.null(unit$shares)) {
+      if (!is.null(unit$law$id)) {
+        if (j > 1L) next
+        index <- ""
+      }
+      levels <- design$levels[[unit$axis]]
+      levels <- levels[length(levels) - length(unit$shares) + seq_along(unit$shares)]
+      names <- paste0(prefix, "allocation", index, "[", levels, "]")
+      allocations <- c(allocations, Map(entry, names, unit$shares))
+    }
+  }
+  c(totals, allocations)
+}
+
 .draw_layout <- function(spec, model) {
   layout <- list()
   keys <- unname(model$groups)
   ids <- names(model$groups)
+  units <- Filter(function(unit) unit$law$distribution == "ordered", model$structured$units)
+  ordered <- unique(vapply(units, function(unit) unit$term, ""))
   for (j in seq_along(ids)) {
     label <- ids[j]
     if (label == "mu_intercept" && !spec$has_mods && !length(spec$mv$blocks)) label <- "mu"
@@ -160,27 +200,59 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       name <- paste0(sub("\\[[0-9]+\\]$", "", label), "_indicator")
       layout[[length(layout) + 1L]] <- list(name = name, key = keys[j], gate = TRUE)
     }
-    layout[[length(layout) + 1L]] <- list(name = label, key = ids[j], gate = FALSE)
+    increment <- keys[j] %in% ordered
+    if (increment && !duplicated(keys)[j]) {
+      layout <- c(layout, .ordered_layout(model$design, units, keys[j]))
+    }
+    layout[[length(layout) + 1L]] <- list(name = label, key = ids[j], gate = FALSE, auxiliary = increment)
   }
   for (id in setdiff(names(model$bindings), ids)) {
-    layout[[length(layout) + 1L]] <- list(name = id, key = id, gate = FALSE)
+    layout[[length(layout) + 1L]] <- list(name = id, key = id, gate = FALSE,
+                                          auxiliary = id %in% names(model$structured$monitor))
   }
   labels <- vapply(layout, function(row) row$name, "")
-  if (anyDuplicated(labels)) .invalid(paste("Rename the moderator that collides with", labels[anyDuplicated(labels)]))
-  setNames(layout, labels)
+  if (anyDuplicated(labels)) {
+    label <- labels[anyDuplicated(labels)]
+    if (length(ordered)) stop(errorCondition(paste0("Ordered sampled parameter '", label,
+      "' conflicts with existing fitted draws. Rename the conflicting predictor."),
+      class = c("RoBMA_ordered_draws_conflict", "RoBMA_ordered_draws_unavailable", "RoBMA_input_error")))
+    .invalid(paste("Rename the moderator that collides with", label))
+  }
+  # Public parameter order follows the declared terms, independent of how
+  # the compiler groups stochastic and derived monitors.
+  layout <- setNames(layout, labels)
+  if ("log_tau_intercept" %in% labels) {
+    at <- which(startsWith(labels, "log_tau_"))
+    layout[at] <- layout[c("log_tau_intercept", setdiff(labels[at], "log_tau_intercept"))]
+    names(layout)[at] <- c("log_tau_intercept", setdiff(labels[at], "log_tau_intercept"))
+  }
+  bias <- c(grep("^omega\\[", labels, value = TRUE), intersect(c("PET","PEESE"), labels))
+  at <- which(labels %in% bias)
+  layout[at] <- layout[bias]
+  names(layout)[at] <- bias
+  layout
 }
 
 .public_draws <- function(a, include_auxiliary = FALSE) {
   layout <- a$layout
-  if (!include_auxiliary) layout <- layout[!names(layout) %in% c(names(a$latent$laws),
-                                                                names(a$fit$model$structured$monitor))]
-  do.call(cbind, lapply(layout, function(row) {
+  if (!include_auxiliary) {
+    hidden <- vapply(layout, function(row) isTRUE(row$auxiliary), logical(1))
+    layout <- layout[!hidden & !names(layout) %in% names(a$latent$laws)]
+  }
+  draws <- do.call(cbind, lapply(layout, function(row) {
     if (row$gate) return(1 + a$events[, row$key])
     x <- a$draws[, row$key]
+    defined <- .correlation_defined(a, row$key)
+    if (!is.null(defined)) x[!defined] <- NA_real_
     if (row$name == "log_tau_intercept") log(x) else x
   }))
+  if (!is.null(a$mv$structure) || length(a$mv$blocks) > 1L) {
+    measures <- .random_quantities(a)
+    columns <- setdiff(colnames(measures), colnames(draws))
+    draws <- cbind(draws, measures[, columns, drop = FALSE])
+  }
+  draws
 }
-
 
 .count_response <- function(a, effect, depth, as_measure, newdata) {
   bin <- a$family == "binomial"
@@ -190,6 +262,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     n1 <- a$counts$n1
     n2 <- a$counts$n2
   } else {
+    if (isTRUE(newdata)) .invalid("Supply arm sizes or exposures for a new count response.")
     n1 <- newdata[[if (bin) "n1i" else "t1i"]]
     n2 <- newdata[[if (bin) "n2i" else "t2i"]]
     .numeric_rows(n1,K,"first arm",positive=TRUE,counts=bin)

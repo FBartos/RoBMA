@@ -80,10 +80,10 @@ as_metafor_forest(x, ...)
 \item{refline, psize, plim, legend}{Reference line, point sizes, point-size range and group legend.}
 \item{newdata, addfit, addpred}{Optional single prediction row and forest overlay controls.}
 \item{bias_adjusted, conditional}{Remove bias adjustments or condition the forest summary on effect inclusion.}
-\item{predstyle, mlab, row, predlim, border, constarea}{Forest summary settings for metafor.}
+\item{predstyle, mlab, row, predlim, border, constarea}{Forest summary settings. Both backends support a line, bar or polygon prediction interval. The predlim, border and constarea controls use the metafor backend.}
 \item{as_data}{Return the computed data without drawing.}
 \item{plot_type}{Either base or ggplot.}
 \item{...}{Extra graphical arguments. The QQ, radial and funnel routes accept as_data = TRUE here.}
 }
-\value{With as_data, the plot tables. Otherwise a ggplot object or an invisible base result. Base QQ returns the x and y quantiles. The forest converter returns a metafor_forest.brma object.}
-\details{The plug-in funnel first estimates location and root mean square heterogeneity within each occupied joint model. Posterior predictive funnels use individual rows. Both invert the mixture of sampling distributions. Continuous regression credible limits use Harrell-Davis quantiles. Prediction intervals integrate newly realized effects. GLMM sampling intervals are a descriptive approximation on the effect-size scale. Study-level plots also support \code{prepare_plot()} and \code{draw_plot()}.}
+\value{With as_data, the plot tables. Otherwise a ggplot object or an invisible base result. Base QQ returns the x and y quantiles. The forest converter returns a metafor_forest.brma object. Draw a saved forest record with draw_plot on either backend, or use plot_type = 'ggplot' in the forest method.}
+\details{The plug-in funnel first estimates location and root mean square heterogeneity within each occupied joint model. Posterior predictive funnels use individual rows. Both invert the mixture of sampling distributions. Radial and residual displays use observation-specific variances for random slopes. An outcome funnel requires a common location and heterogeneity distribution. New prediction intervals require a supported random-effect design. Continuous regression credible limits use Harrell-Davis quantiles. Prediction intervals integrate newly realized effects. GLMM sampling intervals are a descriptive approximation on the effect-size scale. Study-level plots also support \code{prepare_plot()} and \code{draw_plot()}.}

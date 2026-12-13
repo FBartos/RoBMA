@@ -196,9 +196,9 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
     return(data.frame(component = "coarse_corrected", proposed = NA_real_, accepted = NA_real_,
                       correction_rejected = NA_real_, acceptance_rate = NA_real_))
   }
-  .analysis(fit)
+  a <- .analysis(fit)
   if (clear) .invalid("A fitted sampler record cannot be cleared.")
-  data.frame(sampler = NA_character_, min_acceptance = NA_real_, samplers = NA_real_,
+  data.frame(sampler = if (.selected(a)) "JAGS" else NA_character_, min_acceptance = NA_real_, samplers = NA_real_,
              fallback_samplers = NA_real_, fallback_low_acceptance = NA_real_,
              sampling_proposed = NA_real_, sampling_accepted = NA_real_, sampling_judged = NA_real_,
              acceptance_rate = NA_real_, min_sampler_rate = NA_real_, complete = FALSE)

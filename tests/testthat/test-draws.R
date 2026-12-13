@@ -104,3 +104,58 @@ test_that("paired binomial quantities are retained only on explicit auxiliary re
   expect_setequal(posterior::variables(as_draws_rvars(fit, include_auxiliary = TRUE)),
                   c("mu", "tau", "pi", "theta"))
 })
+
+test_that("ordered exports expose allocation labels and exact totals even in closed components", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15,.08,-.06,.22), se = .25,
+                  g = ordered(rep(c("a", "b [middle]", "c"), 3)))
+  law <- prior_ordered(prior("normal", list(0, .3)))
+  fit <- BMA(yi = y, sei = se, data = d, mods = ~g, prior_mods = list(g = law), measure = "SMD",
+             chains = 2L, sample = 200L, burnin = 100L, adapt = 2000L, silent = TRUE,
+             seed = 35L, convergence_checks = NULL)
+  full <- as_draws_matrix(fit, include_auxiliary = TRUE)
+  out <- as_draws_matrix(fit)
+  labels <- c("mu_g_ordered_allocation[b [middle]]", "mu_g_ordered_allocation[c]")
+  expect_true(all(c("mu_g_ordered_total", labels, "mu_g_indicator") %in% colnames(out)))
+  expect_false(any(c("mu_g[1]", "mu_g[2]", "ordered_share_1[1]", "ordered_total[1]") %in% colnames(out)))
+  off <- as.numeric(out[, "mu_g_indicator"]) == 1
+  expect_true(any(off) && any(!off))
+  expect_true(all(out[off, "mu_g_ordered_total"] == 0))
+  expect_gt(sd(out[off, labels[1]]), .05)
+  expect_equal(as.numeric(out[, labels[1]]), as.numeric(full[, "ordered_share_1[1]"]))
+  expect_equal(as.numeric(out[, "mu_g_ordered_total"]), as.numeric(full[, "mu_g[1]"] + full[, "mu_g[2]"]))
+  for (convert in list(as_draws_array, as_draws_df, as_draws_list, as_draws_rvars)) {
+    recovered <- posterior::as_draws_matrix(convert(fit))
+    expect_identical(colnames(out), colnames(recovered))
+    expect_identical(as.numeric(out), as.numeric(recovered))
+  }
+})
+
+test_that("a gated correlation is undefined precisely when its variance is absent", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15,.08,-.06,.22), id = rep(1:3, each = 3),
+                  g = ordered(rep(letters[1:3], 3)))
+  fit <- BMA.mv(yi = y, V = diag(.25^2, 9L), data = d, random = ~cs(g | id),
+                prior_heterogeneity = prior("point", list(.3)), measure = "SMD",
+                chains = 2L, sample = 300L, burnin = 100L, adapt = 500L,
+                silent = TRUE, seed = 35L, convergence_checks = NULL)
+  on <- fit$analysis$events[, "tau"]
+  expect_true(any(on) && any(!on))
+  for (aux in c(FALSE, TRUE)) {
+    result <- as_draws_matrix(fit, include_auxiliary = aux)
+    for (name in c("correlation", "rho")) {
+      expect_identical(is.na(as.numeric(result[, name])), !on)
+      expect_equal(as.numeric(result[on, name]), fit$analysis$draws[on, "correlation"])
+    }
+  }
+})
+
+test_that("no-intercept summaries include the offset induced by slope centering", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15,.08,-.06,.22), x = 1:9)
+  fit <- brma(yi = y, sei = rep(.25, 9L), data = d, mods = ~0 + x, measure = "SMD",
+              chains = 2L, sample = 200L, burnin = 100L, adapt = 500L,
+              silent = TRUE, seed = 35L, convergence_checks = NULL)
+  raw <- summary(fit, include_mcmc_diagnostics = FALSE)$estimates_mods
+  standardized <- summary(fit, standardized_coefficients = TRUE, include_mcmc_diagnostics = FALSE)$estimates_mods
+  expect_identical(rownames(standardized), "x")
+  expect_equal(raw["x", "Mean"], standardized["x", "Mean"] / sd(d$x))
+  expect_equal(raw["intercept", "Mean"], -mean(d$x) * raw["x", "Mean"])
+})

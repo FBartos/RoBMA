@@ -75,7 +75,9 @@ Transform each effect and its predictive quantiles, leaving the heterogeneity sc
 component of a model-averaged fit.}
 \item{probs}{Probabilities for posterior quantiles.}
 \item{simplify}{Return the sole random component directly.}
-\item{expand}{Return group contributions in observation order.}
+\item{expand}{Return group contributions in observation order. The default
+for a fitted random formula is one contribution per observed group and
+indicator combination. Use \code{TRUE} for varying slopes or scales.}
 \item{x}{A heterogeneity summary.}
 \item{row.names, optional, stringsAsFactors}{Data-frame conversion settings.}
 \item{format}{One combined long data frame or a named list of tables.}
@@ -88,6 +90,16 @@ Its predictive interval inverts the mixture of Normal distributions with
 these locations and the corresponding arithmetic means of the study SDs.
 Zero SDs contribute point masses. A heterogeneity summary instead gives the
 root mean square SD and the mean variance across rows.
+
+For a random formula with heterogeneous coefficients, the default pooled
+SD is the common scale anchor. To obtain the SD at the average coefficient
+design, including all covariance cross terms, request
+\code{component = "total"}. Pooled predictive intervals use this latter
+scale. Fitted scales include row-specific loadings and the diagonal of
+any given group covariance. A heterogeneity summary reports fitted
+variance shares or level-specific SDs and the correlations of the fitted
+structure. Shares or correlations undefined at zero variance are omitted
+from the corresponding summaries and noted.
 
 The relative heterogeneity measures use the typical sampling variance of
 the fitted location design. They are omitted for a saturated design or a

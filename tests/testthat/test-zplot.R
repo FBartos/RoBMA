@@ -72,3 +72,30 @@ test_that("a selected zplot retains jumps, exemption weights and inverse selecti
   expect_equal(p$payload$thresholds, stats::qnorm(.975))
   expect_true(any(abs(p$payload$histogram$x + p$payload$histogram$breaks/2 - stats::qnorm(.975)) < 1e-12))
 })
+
+test_that("a random slope changes marginal discovery and precision at each observed design", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15,.08,-.06,.22), se = .25,
+                  x = 1:9, id = rep(1:3, each = 3))
+  fit <- brma.mv(yi = y, V = diag(d$se^2), data = d, measure = "SMD", random = ~id(0 + x | id),
+                 prior_effect = prior("point", list(.1)), prior_heterogeneity = prior("point", list(.3)),
+                 chains = 1L, sample = 300L, burnin = 100L, adapt = 500L, silent = TRUE,
+                 seed = 35L, convergence_checks = NULL)
+  slope <- prepare_plot(fit, "diagnostic", "tau(x)", component = "random")$payload$values
+  expect_equal(slope$y, rep(.3 / stats::sd(d$x), 300L), tolerance = 1e-5)
+  sd <- sqrt(d$se^2 + (.3 * as.numeric(scale(d$x)))^2)
+  threshold <- stats::qnorm(.975) * d$se
+  expected <- mean(stats::pnorm(-threshold, .1, sd) + stats::pnorm(threshold, .1, sd, lower.tail = FALSE))
+  z <- as_zplot(fit)
+  expect_equal(z$zplot$estimates$EDR, rep(expected, 300L), tolerance = 1e-5)
+  curve <- prepare_plot(z, "zplot_lines", from = -1, to = 1, by = 1)
+  height <- vapply(-1:1, function(x) mean(d$se * stats::dnorm(x * d$se, .1, sd)), 0)
+  expect_equal(curve$payload$curve$y, height, tolerance = 1e-5)
+  expect_equal(prepare_plot(fit, "radial")$payload$points$x, 1 / sd, tolerance = 1e-5)
+  expect_error(prepare_plot(fit, "bfunnel"), class = "RoBMA_unavailable")
+  forest <- prepare_plot(fit, "forest", addpred = TRUE)
+  expect_equal(forest$payload$prediction$pi.lb, .1, tolerance = 1e-5)
+  expect_equal(forest$payload$prediction$pi.ub, .1, tolerance = 1e-5)
+  other <- prepare_plot(fit, "forest", addpred = TRUE, newdata = data.frame(x = 9))
+  expected_sd <- .3 * (9 - mean(d$x)) / stats::sd(d$x)
+  expect_equal(other$payload$prediction$pi.ub, .1 + stats::qnorm(.975) * expected_sd, tolerance = 1e-5)
+})

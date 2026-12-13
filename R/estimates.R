@@ -14,7 +14,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   make.unique(ids)
 }
 
-.estimate_family <- function(a) is.null(a$family) || identical(a$family, "normal")
+.estimate_family <- function(a) identical(a$family, "normal")
 .estimate_rows <- function(a, conditional, term = "intercept") {
   if (!.flag(conditional, "conditional")) return(rep(TRUE, nrow(a$draws)))
   if (!a$averaged) .invalid("Conditional estimates require a model-averaged analysis.")
@@ -114,12 +114,13 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
     if (!component %in% c("tau", "total", "all")) .invalid("Unknown heterogeneity component.")
     return(list(heterogeneity = tau))
   }
-  shares <- if (length(blocks) == 1L) list(1) else {
-    rho <- a$draws[, "rho"]
-    list(1 - rho, rho)
-  }
-  parts <- stats::setNames(lapply(shares, function(s) tau * sqrt(s)), names(blocks))
   if (component == "total") return(list(total = tau))
+  if (length(blocks) == 1L) {
+    parts <- stats::setNames(list(tau), names(blocks))
+  } else {
+    shares <- .mv_weights(a, a$draws)
+    parts <- stats::setNames(lapply(seq_along(blocks), function(j) tau * sqrt(shares[, j])), names(blocks))
+  }
   if (component == "all") return(parts)
   if (component == "tau" && length(parts) == 1L) return(parts)
   if (!component %in% names(parts)) .invalid("Unknown heterogeneity component.")
@@ -127,7 +128,31 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 }
 
 .pooled_scale <- function(a) {
-  matrix(rowMeans(.tau_draws(a)), ncol = 1L, dimnames = list(NULL, "tau"))
+  scale <- rowMeans(.tau_draws(a))
+  structure <- a$mv$structure
+  if (!is.null(structure)) {
+    # The pooled design is a single linear combination of coefficients.
+    # Average the design first, then include every covariance cross term.
+    q <- colMeans(structure$Z)
+    variance <- .covariance_product(.mv_weights(a, a$draws), structure$pairs, q)
+    if (any(variance < 0)) .unsupported("Negative variance at the pooled random design")
+    scale <- scale * sqrt(variance)
+  }
+  matrix(scale, ncol = 1L, dimnames = list(NULL, "tau"))
+}
+
+.row_scale <- function(a) {
+  tau <- .tau_draws(a)
+  if (is.null(a$V) || !length(a$mv$kernel)) return(tau)
+  diagonal <- matrix(unlist(lapply(a$mv$kernel, diag), use.names = FALSE), nrow = ncol(tau))
+  variance <- .mv_weights(a, a$draws) %*% t(diagonal)
+  if (any(variance < 0)) .unsupported("Negative variance at a fitted random design")
+  tau * sqrt(variance)
+}
+
+.mean_variance_anchor <- function(a) {
+  plan <- a$mv$structure
+  !is.null(plan) && length(plan$labels) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
 }
 
 pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NULL,
@@ -151,8 +176,11 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .975), conditional
   .no_dots(...)
   scales <- .sd_components(a, component)
   result <- lapply(names(scales), function(id) {
-    label <- if (id == "total" && length(a$mv$blocks) > 1L) "tau_total" else "tau"
-    .estimate_result(a, matrix(rowMeans(scales[[id]]), ncol = 1L), label, "heterogeneity",
+    explicit <- id == "total"
+    label <- if (explicit && length(a$mv$blocks) > 1L) "tau_total" else if (!explicit &&
+      .mean_variance_anchor(a)) "tau_common" else "tau"
+    values <- if (explicit) .pooled_scale(a) else matrix(rowMeans(scales[[id]]), ncol = 1L)
+    .estimate_result(a, values, label, "heterogeneity",
                      "Pooled Heterogeneity", probs, conditional, "tau")
   })
   names(result) <- names(scales)
@@ -177,13 +205,19 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .975), conditional
 
 # One conditional normal system serves BLUPs and GLS diagnostics. The
 # observation law remains unpowered even when the precision is weighted.
-.covariance_frame <- function(a, i, tau, V) {
+.covariance_frame <- function(a, i, tau, V, weights) {
   k <- length(a$se)
   w <- .case_power(a)
   if (!is.null(a$V)) {
     if (any(w != 1)) .unsupported("Weighted known-covariance diagnostics")
-    G <- .latent_cov(a, i)
-    return(list(M = V + G, P = .precision(V + G, i), V = V, between = NULL))
+    M <- V
+    R <- matrix(0, k, k)
+    for (rows in a$mv$partition) {
+      block <- .mv_covariance(a, tau[i, ], weights[i, ], rows)
+      M[rows, rows] <- block
+      R[rows, rows] <- chol(.precision(block, i))
+    }
+    return(list(M = M, R = R, V = V))
   }
   within <- tau[i, ]^2
   between <- matrix(0, k, k)
@@ -195,7 +229,89 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .975), conditional
   variance <- a$se^2 + within
   M <- between + diag(variance, k)
   precision <- .precision(between + diag(variance / w, k), i)
-  list(M = M, P = precision, V = diag(a$se^2 / w, k), between = between)
+  list(M = M, P = precision, R = chol(precision), V = diag(a$se^2 / w, k), between = between)
+}
+
+# D + l l' is the marginal covariance, with D including the diagonal
+# random-effect kernel. A matrix tau provides one SD vector per RHS.
+.rank_one_solve <- function(plan, tau, rhs) {
+  loading <- plan$loading
+  if (!is.matrix(rhs) || nrow(rhs) != length(loading) ||
+      (is.matrix(tau) && !identical(dim(tau), dim(rhs))) ||
+      (!is.matrix(tau) && length(tau) != length(loading))) .invalid("Incompatible shared-error solve.")
+  noise <- plan$diagonal + plan$kernel * tau^2
+  if (any(!is.finite(noise) | noise <= 0)) .precision_unavailable(seq_len(ncol(rhs)), 0)
+  bound <- max(noise) + sum(loading^2)
+  if (min(noise) <= 2e-10 * bound) {
+    # The simple eigenvalue bound can be conservative. Check the actual
+    # condition of those columns, retaining the identical covariance.
+    check <- if (is.matrix(noise)) which(colSums(noise <= 2e-10 * bound) > 0) else 1L
+    for (j in check) {
+      d <- if (is.matrix(noise)) noise[, j] else noise
+      .precision(diag(d, length(d)) + tcrossprod(loading), j)
+    }
+  }
+  scaled <- loading / noise
+  denominator <- if (is.matrix(noise)) 1 + colSums(loading * scaled) else 1 + sum(loading * scaled)
+  center <- colSums(scaled * rhs) / denominator
+  (rhs - tcrossprod(loading, center)) / noise
+}
+
+# Condition on each connected covariance block. For a paired design, solve
+# all posterior systems together and guard their reciprocal condition numbers.
+.mv_block_score <- function(a, delta, tau, weights, rows) {
+  k <- length(rows)
+  n <- nrow(delta)
+  residual <- delta[, rows, drop = FALSE]
+  if (k <= 2L) {
+    entry <- function(i, j) {
+      x <- rows[i]
+      y <- rows[j]
+      g <- vapply(a$mv$kernel, function(kernel) kernel[x, y], numeric(1L))
+      a$V[x, y] + tau[, x] * tau[, y] * drop(weights %*% g)
+    }
+    v <- entry(1L, 1L)
+    if (k == 1L) {
+      if (any(v <= 0)) .precision_unavailable(which(v <= 0), 0)
+      return(residual / v)
+    }
+    u <- entry(2L, 2L)
+    b <- entry(2L, 1L)
+    det <- u * v - b^2
+    rc <- det / (pmax(u, v) + abs(b))^2
+    bad <- which(!is.finite(rc) | rc <= 2e-10)
+    if (length(bad)) .precision_unavailable(bad, rc[bad])
+    return(cbind((u * residual[, 1L] - b * residual[, 2L]) / det,
+                 (v * residual[, 2L] - b * residual[, 1L]) / det))
+  }
+  for (i in seq_len(n)) {
+    M <- .mv_covariance(a, tau[i, ], weights[i, ], rows)
+    residual[i, ] <- drop(.precision(M, i) %*% residual[i, ])
+  }
+  residual
+}
+
+.mv_random_shifts <- function(a, delta, tau) {
+  blocks <- a$mv$blocks
+  plan <- a$mv$rank_one
+  if (!is.null(plan)) {
+    score <- .rank_one_solve(plan, t(tau), t(delta))
+    shift <- t((plan$kernel * t(tau)^2) * score)
+    return(stats::setNames(list(shift), names(blocks)))
+  }
+  out <- lapply(blocks, function(block) matrix(0, nrow(delta), ncol(delta)))
+  weights <- .mv_weights(a, a$draws)
+  for (rows in a$mv$partition) {
+    sd <- tau[, rows, drop = FALSE]
+    score <- sd * .mv_block_score(a, delta, tau, weights, rows)
+    for (j in seq_along(a$mv$kernel)) {
+      index <- if (length(blocks) == 1L) 1L else j
+      shape <- a$mv$kernel[[j]][rows, rows, drop = FALSE]
+      shift <- sd * weights[, j] * (score %*% shape)
+      out[[index]][, rows] <- out[[index]][, rows, drop = FALSE] + shift
+    }
+  }
+  out
 }
 
 .blup_draws <- function(a, bias_adjusted = FALSE, component = "all") {
@@ -228,13 +344,8 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .975), conditional
     if (component == "cluster") return(base + between)
     return(base + between + (within / variance) * (delta - between))
   }
-  V <- .sampling_cov(a)
-  for (i in seq_len(nrow(delta))) {
-    latent <- .latent_cov(a, i)
-    innovation <- .precision(latent + V, i) %*% delta[i, ]
-    delta[i, ] <- as.numeric(latent %*% innovation)
-  }
-  base + delta
+  if (!length(a$mv$blocks)) return(base)
+  base + Reduce("+", .mv_random_shifts(a, delta, tau))
 }
 
 fitted.brma <- function(object, unit = "estimate", conditioning_depth = "marginal",
@@ -262,7 +373,7 @@ fitted.brma <- function(object, unit = "estimate", conditioning_depth = "margina
     transformed <- .est_effect(.blup_draws(a, bias_adjusted, depth), a, output_measure, transform)
     out$location <- average(transformed, "intercept")
   }
-  if (component != "location") out$scale <- average(.tau_draws(a), "tau")
+  if (component != "location") out$scale <- average(.row_scale(a), "tau")
   if (component == "all") out else out[[1L]]
 }
 
@@ -282,57 +393,82 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
        transform = transform, probs = probs, ...)
 }
 
+.require_expansion <- function() {
+  stop(errorCondition("A grouping level has several contributions. Use expand = TRUE.",
+                      class = c("RoBMA_ranef_expand_required", "RoBMA_unsupported_request"), call = NULL))
+}
+
+.group_output <- function(a, group, expand) {
+  labels <- as.character(group)
+  if (expand) {
+    labels <- if (is.null(a$cluster)) .study_names(a) else paste(labels, .study_names(a), sep = "|")
+    return(list(rows = seq_along(group), labels = labels))
+  }
+  plan <- a$mv$structure
+  group_id <- as.integer(group)
+  if (!is.null(plan)) {
+    Z <- plan$Z
+    if (all(Z %in% c(0, 1)) && all(rowSums(Z) == 1)) {
+      id <- max.col(Z, ties.method = "first")
+      group_id <- (group_id - 1L) * ncol(Z) + id
+      labels <- paste(labels, plan$labels[id], sep = "|")
+    }
+  }
+  rows <- match(sort(unique(group_id)), group_id)
+  reference <- rows[match(group_id, group_id[rows])]
+  for (X in list(plan$Z, a$scale$matrix)) {
+    if (!is.null(X) && any(X != X[reference, , drop = FALSE])) .require_expansion()
+  }
+  list(rows = rows, labels = labels[rows])
+}
+
 ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
                        component = "all", simplify = TRUE, expand = TRUE, ...) {
   a <- .analysis(object)
   dots <- list(...)
   if (length(dots) && !identical(names(dots), "conditional")) .unsupported("Additional random-effect settings")
   conditional <- if (length(dots)) dots$conditional else FALSE
+  if (missing(expand)) expand <- !length(a$mv$blocks)
   .flag(expand, "expand")
   .flag(simplify, "simplify")
-  fixed <- .blup_draws(a, bias_adjusted, "fixed")
-  total <- .blup_draws(a, bias_adjusted) - fixed
+  .flag(bias_adjusted, "bias_adjusted")
+  if (!is.character(component) || length(component) != 1L || is.na(component)) {
+    .invalid("Select a single random-effect component.")
+  }
   component_draws <- function(x, prefix, labels = .study_names(a)) {
     .estimate_result(a, x, paste0(prefix, "[", labels, "]"), "random", "Random Effects", probs, conditional)
   }
   if (length(a$mv$blocks)) {
-    names <- names(a$mv$blocks)
-    tau <- .tau_draws(a)
-    shifts <- stats::setNames(lapply(names, function(key) total * 0), names)
+    keys <- names(a$mv$blocks)
+    if (!component %in% c("all", "total", keys)) .invalid("Unknown random-effect component.")
+    if (!expand && component == "total" && length(keys) > 1L) .require_expansion()
     residual <- sweep(-.observed_location(a, .location(a)), 2L, a$y, "+")
-    for (i in seq_len(nrow(total))) {
-      score <- .precision(a$V + .latent_cov(a, i), i) %*% residual[i, ]
-      shares <- if (length(names) == 1L) 1 else c(1 - a$draws[i, "rho"], a$draws[i, "rho"])
-      for (j in seq_along(names)) {
-        shifts[[j]][i, ] <- as.numeric(shares[j] * tau[i, ] * (a$mv$blocks[[j]] %*% (tau[i, ] * score)))
-      }
-    }
-    if (!expand && !is.null(a$scale)) .unsupported("Unexpanded scale-dependent random components")
-    if (!expand && component == "total" && length(names) > 1L) {
-      .unsupported("An unexpanded total with multiple grouping levels")
-    }
-    parts <- lapply(names, function(key) {
-      group <- a$mv$terms[[key]]
-      ids <- if (expand) seq_along(group) else which(!duplicated(group))
-      labels <- if (expand) .study_names(a) else as.character(group[ids])
-      component_draws(shifts[[key]][, ids, drop = FALSE], paste0("u_", key), labels)
+    shifts <- .mv_random_shifts(a, residual, .tau_draws(a))
+    if (component == "total" && expand) return(component_draws(Reduce("+", shifts), "u"))
+    if (!component %in% c("all", "total")) keys <- component
+    parts <- lapply(keys, function(key) {
+      index <- .group_output(a, a$mv$terms[[key]], expand)
+      component_draws(shifts[[key]][, index$rows, drop = FALSE], paste0("u_", key), index$labels)
     })
-    names(parts) <- names
-    if (!expand && component == "total") return(parts[[1L]])
-  } else if (is.null(a$cluster)) {
-    parts <- list(estimate = component_draws(total, "u"))
+    names(parts) <- keys
+    if (component == "total") return(parts[[1L]])
   } else {
-    between <- .blup_draws(a, bias_adjusted, "cluster") - fixed
-    if (!expand && component == "total") .unsupported("An unexpanded total with clustered effects")
-    ids <- if (expand) seq_along(a$y) else which(!duplicated(a$cluster))
-    names <- if (expand) .study_names(a) else as.character(a$cluster[ids])
-    if (!expand && any(vapply(split(seq_along(a$y), a$cluster), function(rows) {
-      any(vapply(rows, function(i) !isTRUE(all.equal(between[, i], between[, rows[1L]], tolerance = 1e-10)), logical(1)))
-    }, logical(1)))) .unsupported("Distinct within-cluster conditional means without expansion")
-    parts <- list(cluster = component_draws(between[, ids, drop = FALSE], "u_cluster", names),
-                  estimate = component_draws(total - between, "u_estimate"))
+    fixed <- .blup_draws(a, bias_adjusted, "fixed")
+    total <- .blup_draws(a, bias_adjusted) - fixed
+    if (component == "total") {
+      if (!expand && !is.null(a$cluster)) .require_expansion()
+      return(component_draws(total, "u"))
+    }
+    if (is.null(a$cluster)) {
+      parts <- list(estimate = component_draws(total, "u"))
+    } else {
+      between <- .blup_draws(a, bias_adjusted, "cluster") - fixed
+      if (component == "estimate") return(component_draws(total - between, "u_estimate"))
+      index <- .group_output(a, factor(a$cluster), expand)
+      parts <- list(cluster = component_draws(between[, index$rows, drop = FALSE], "u_cluster", index$labels),
+                    estimate = component_draws(total - between, "u_estimate"))
+    }
   }
-  if (component == "total") return(component_draws(total, "u"))
   if (component != "all") {
     if (!component %in% names(parts)) .invalid("Unknown random-effect component.")
     return(parts[[component]])
@@ -381,6 +517,110 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
   reference
 }
 
+# Covariance entries are indexed by (i,j), including diagonal entries
+# exactly once. Bilinear forms recover the original basis after centering.
+.covariance_product <- function(weights, pairs, left, right = left) {
+  i <- pairs[, 1L]
+  j <- pairs[, 2L]
+  coefficient <- left[i] * right[j] + (i != j) * left[j] * right[i]
+  drop(weights %*% coefficient)
+}
+
+.random_measures <- function(a, tau, standardized = FALSE, all_coordinates = FALSE) {
+  plan <- a$mv$structure
+  law <- BayesTools::bt_covariance_at(plan, a$draws)
+  heterogeneous <- .mean_variance_anchor(a)
+  common <- rowMeans(tau^2)
+  result <- if (heterogeneous) {
+    list(tau_common = sqrt(common), tau2_common = common)
+  } else list(tau = sqrt(common), tau2 = common)
+  p <- length(plan$labels)
+  basis <- if (standardized || is.null(plan$design)) diag(p) else bt_basis(plan$design)
+  indicator <- all(plan$Z %in% c(0, 1)) && all(rowSums(plan$Z) == 1)
+  label <- function(name, j) paste0(name, "(", plan$labels[j], ")")
+  marginal <- matrix(0, nrow(tau), p)
+  for (j in seq_len(p)) {
+    variance <- .covariance_product(law$weights, plan$pairs, basis[j, ])
+    if (any(variance < 0)) .unsupported("Negative random coefficient variance on the original scale")
+    marginal[, j] <- sqrt(variance)
+  }
+  if ((heterogeneous && indicator) || all_coordinates) {
+    variances <- lapply(seq_len(p), function(j) {
+      rows <- if (indicator) which(plan$Z[, j] == 1) else seq_len(ncol(tau))
+      if (!length(rows)) .unsupported("A random coefficient with no observed design rows")
+      rowMeans(tau[, rows, drop = FALSE]^2) * marginal[, j]^2
+    })
+    for (j in seq_len(p)) result[[label("tau", j)]] <- sqrt(variances[[j]])
+    for (j in seq_len(p)) result[[label("tau2", j)]] <- variances[[j]]
+    if (heterogeneous) {
+      for (j in seq_len(p)) result[[label("tau_mult", j)]] <- law$sd[, j]
+      for (j in seq_len(p)) result[[label("tau2_mult", j)]] <- law$sd[, j]^2
+    }
+  }
+  if (heterogeneous && (!indicator || all_coordinates)) {
+    for (j in seq_len(p)) {
+      share <- law$sd[, j]^2 / p
+      share[common == 0] <- NA_real_
+      result[[label("tau2_prop", j)]] <- share
+    }
+  }
+  defined <- if (is.null(plan$cor_id)) common > 0 else .correlation_defined(a, plan$cor_id)
+  if (!is.null(plan$cor_id) && plan$type != "us") {
+    rho <- a$draws[, plan$cor_id]
+    rho[!defined] <- NA_real_
+    result[[plan$cor_label]] <- rho
+  } else if (plan$type == "us" && p > 1L) {
+    for (i in 2:p) for (j in seq_len(i - 1L)) {
+      covariance <- .covariance_product(law$weights, plan$pairs, basis[i, ], basis[j, ])
+      rho <- covariance / (marginal[, i] * marginal[, j])
+      rho[!defined | marginal[, i] == 0 | marginal[, j] == 0] <- NA_real_
+      result[[paste0("rho(", plan$labels[j], ",", plan$labels[i], ")")]] <- rho
+    }
+  }
+  result
+}
+
+.allocation_measures <- function(a, tau2) {
+  result <- list(tau_total = sqrt(tau2), tau2_total = tau2)
+  shares <- .mv_weights(a, a$draws)
+  keys <- names(a$mv$blocks)
+  for (j in seq_along(keys)) {
+    share <- shares[, j]
+    share[tau2 == 0] <- NA_real_
+    result[[paste0("tau2_prop(", keys[j], ")")]] <- share
+  }
+  result
+}
+
+# One sample matrix exposes the coordinate names used by influence,
+# plotting and posterior views. Undefined shares and correlations remain
+# missing in the original rows. The caller chooses its conditioning event.
+.random_quantities <- function(a, standardized = FALSE) {
+  tau <- .tau_draws(a)
+  common <- rowMeans(tau^2)
+  keys <- names(a$mv$blocks)
+  if (!is.null(a$mv$structure)) {
+    result <- .random_measures(a, tau, standardized, all_coordinates = TRUE)
+  } else if (length(keys) > 1L) {
+    result <- .allocation_measures(a, common)
+    shares <- .mv_weights(a, a$draws)
+    for (j in seq_along(keys)) {
+      variance <- shares[, j] * common
+      result[[paste0("tau(", keys[j], ")")]] <- sqrt(variance)
+      result[[paste0("tau2(", keys[j], ")")]] <- variance
+    }
+  } else {
+    result <- list(tau = sqrt(common), tau2 = common)
+    if (!is.null(a$cluster)) {
+      rho <- a$draws[, "rho"]
+      result[["tau(within)"]] <- sqrt(common * (1 - rho))
+      result[["tau(between)"]] <- sqrt(common * rho)
+      result$rho <- rho
+    }
+  }
+  do.call(cbind, result)
+}
+
 summary_heterogeneity.brma <- function(object, probs = c(.025, .975), component = "all", ...) {
   a <- .analysis(object)
   .no_dots(...)
@@ -388,7 +628,11 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .975), component 
   scales <- .sd_components(a, component)
   if (!is.null(a$V)) {
     result <- lapply(names(scales), function(id) {
-      tau2 <- rowMeans(scales[[id]]^2)
+      if (!is.null(a$mv$structure) && id != "total") {
+        return(.heterogeneity_table(.random_measures(a, scales[[id]]), probs, id))
+      }
+      variance <- if (!is.null(a$mv$structure)) .row_scale(a)^2 else scales[[id]]^2
+      tau2 <- rowMeans(variance)
       measures <- if (id == "total" && length(a$mv$blocks) > 1L) {
         list(tau_total = sqrt(tau2), tau2_total = tau2)
       } else list(tau = sqrt(tau2), tau2 = tau2)
@@ -396,6 +640,10 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .975), component 
     })
     names(result) <- names(scales)
     if (length(result) == 1L) return(result[[1L]])
+    tau2 <- rowMeans(.tau_draws(a)^2)
+    allocation <- .allocation_measures(a, tau2)
+    name <- paste(names(scales), collapse = "/")
+    result[[name]] <- .heterogeneity_table(allocation, probs, name)
     return(structure(result, class = c("summary_heterogeneity.brma_list", "list")))
   }
   variance <- scales[[1L]]^2
@@ -421,19 +669,28 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .975), component 
 
 .heterogeneity_table <- function(measures, probs, component) {
   result <- do.call(rbind, lapply(measures, function(x) {
-    values <- c(Mean = mean(x), SD = stats::sd(x))
+    x <- x[!is.na(x)]
+    values <- c(Mean = if (length(x)) mean(x) else NA_real_, SD = stats::sd(x))
     if (length(probs)) values <- c(values, stats::setNames(stats::quantile(x, probs, names = FALSE),
                                                           as.character(probs)))
     values
   }))
   estimates <- as.data.frame(result, optional = TRUE)
   attr(estimates, "intervals") <- as.character(probs)
+  undefined <- vapply(measures, function(x) sum(is.na(x)), integer(1L))
+  if (any(undefined > 0L)) {
+    ids <- names(undefined)[undefined > 0L]
+    attr(estimates, "footnotes") <- stats::setNames(paste(
+      ids, "omits", undefined[ids], "draws with zero variance."), ids)
+  }
   structure(list(estimates = estimates, component = component),
             class = "summary_heterogeneity.brma")
 }
 
 print.summary_heterogeneity.brma <- function(x, ...) {
   print(x$estimates, ...)
+  notes <- attr(x$estimates, "footnotes", exact = TRUE)
+  if (length(notes)) cat(notes, sep = "\n")
   invisible(x)
 }
 

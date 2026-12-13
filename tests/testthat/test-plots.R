@@ -33,6 +33,8 @@ test_that("quantile envelopes and centered radial coordinates have independent r
   ac <- prepare_plot(fit, "diagnostic", "mu", type = "autocorrelation", lags = 4)
   expect_equal(ac$payload$values$x, rep(0:4, 2L))
   expect_equal(ac$payload$values$y[1L], 1)
+  expect_error(prepare_plot(fit, "diagnostic", "mu", type = "autocorrelation", lags = 250L),
+               class = "RoBMA_plot_data_error")
   expect_s3_class(plot_diagnostic_autocorrelation(fit, "mu", lags = 5, plot_type = "ggplot"), "ggplot")
 })
 
@@ -118,4 +120,38 @@ test_that("forest conversion stores study limits and pooled summaries", {
   expect_invisible(draw_plot(p))
   expect_invisible(metafor::forest(data))
   expect_error(prepare_plot(fit, "forest", atransf = function(x) x))
+})
+
+test_that("a detached forest uses the stored study and posterior intervals on ggplot", {
+  fit <- .plot_fixture()
+  records <- lapply(c("line", "bar", "polygon"), function(style) {
+    prepare_plot(fit, "forest", addpred = TRUE, predstyle = style, atransf = exp)
+  })
+  bare <- prepare_plot(fit, "forest", addfit = FALSE)
+  bad <- records[[1L]]
+  bad$payload$forest_args$slab[1L] <- "changed"
+  expect_error(draw_plot(bad, "ggplot"), class = "RoBMA_plot_data_error")
+  rm(fit)
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  set.seed(917)
+  before <- .Random.seed
+  for (record in unserialize(serialize(records, NULL))) {
+    p <- record$payload
+    chart <- draw_plot(record, "ggplot")
+    expect_s3_class(chart, "ggplot")
+    layers <- ggplot2::ggplot_build(chart)$data
+    expect_equal(layers[[2L]]$x, p$studies$ci.lb)
+    expect_equal(layers[[2L]]$xend, p$studies$ci.ub)
+    expect_equal(layers[[3L]]$x, p$studies$yi)
+    expect_equal(layers[[3L]]$y, rev(seq_len(nrow(p$studies))))
+    pi <- layers[[4L]]
+    expect_equal(range(pi$x, pi$xend), c(p$prediction$pi.lb, p$prediction$pi.ub))
+    ci <- layers[[length(layers)]]
+    expect_equal(range(ci$x), c(p$prediction$ci.lb, p$prediction$ci.ub))
+    expect_equal(as.numeric(chart$scales$get_scales("x")$labels(0)), 1)
+    print(chart)
+  }
+  expect_length(ggplot2::ggplot_build(draw_plot(bare, "ggplot"))$data, 3L)
+  expect_identical(before, .Random.seed)
 })

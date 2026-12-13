@@ -37,6 +37,13 @@ test_that("model widths and trace batches use the full joint event record", {
   expect_equal(trace$y, batch_means(active))
   expect_equal(trace$x, batch_means(record$iteration))
   expect_equal(length(unique(trace$group)), 2L)
+  component <- prepare_plot(fit, "diagnostic", "g1", statistic = "component", batch_size = 100L)
+  expect_equal(component$payload$values, trace)
+  switching <- prepare_plot(fit, "diagnostic", "g1", statistic = "switching", batch_size = 100L)
+  changes <- apply(matrix(active, 100L), 2L, function(v) mean(diff(v) != 0))
+  expect_equal(switching$payload$values$y, changes)
+  expect_error(prepare_plot(fit, "diagnostic", "g1", statistic = "switching", batch_size = 1L),
+               class = "RoBMA_plot_data_error")
   expect_equal(panels[[3L]]$payload$retained, sum(active))
   expect_null(panels[[3L]]$payload$spikes)
   both_off <- !active & !record$events[, "intercept"]
@@ -46,6 +53,18 @@ test_that("model widths and trace batches use the full joint event record", {
   overlay <- prepare_plot(fit, "posterior", "g1", prior = TRUE)
   expect_true(nrow(overlay$payload$prior$curves) > 0L)
   expect_identical(overlay$payload$ratio, overlay$payload$prior$ratio)
+  separate <- prepare_plot(fit, "posterior", "g1", prior = TRUE, level = c("b", "a"), individual = TRUE)
+  figures <- draw_plot(unserialize(serialize(separate, NULL)), "ggplot")
+  expect_named(figures, c("b","a"))
+  expect_true(all(vapply(figures, inherits, logical(1), what = "ggplot")))
+  one <- prepare_plot(fit, "posterior", "g1", level = "b", prior = TRUE)
+  expect_length(unique(one$payload$curves$group), 1L)
+  expect_identical(one$payload$prior$labels, one$payload$labels)
+  expect_error(prepare_plot(fit, "posterior", "g1", level = "c"), class = "RoBMA_plot_data_error")
+  axes <- draw_plot(one, "ggplot", ylim = c(0, 7), ylim2 = c(0, 1))
+  scatter <- ggplot2::ggplot_build(axes)$data
+  spikes <- Filter(function(layer) "yend" %in% names(layer), scatter)
+  expect_equal(spikes[[length(spikes)]]$yend, one$payload$spikes$mass * 7)
   density <- prepare_plot(fit, "diagnostic", "g1", type = "density")
   expect_equal(length(unique(density$payload$values$group)), 4L)
   expect_true(all(density$payload$values$y >= 0))
@@ -66,6 +85,12 @@ test_that("model widths and trace batches use the full joint event record", {
   expect_identical(attr(plot_models(fit, "g1", plot_type = "ggplot"), "n_rows"), 2L)
   expect_invisible(plot_diagnostic(fit, "g1", type = "trace", statistic = "inclusion"))
   expect_invisible(graphics::plot(fit, "g1", conditional = TRUE))
+  expect_invisible(draw_plot(one, ylim = c(0, 7), ylim2 = c(0, 1)))
+  expect_invisible(draw_plot(one, add = TRUE, ylim = c(0, 7), ylim2 = c(0, 1)))
+  expect_error(draw_plot(one, add = TRUE), class = "RoBMA_plot_data_error")
+  layers <- draw_plot(unserialize(serialize(one, NULL)), "ggplot", add = TRUE,
+                      col = "blue", ylim = c(0, 7), ylim2 = c(0, 1))
+  expect_length(ggplot2::ggplot_build(axes + layers)$data, 2L * length(scatter))
   expect_invisible(graphics::plot(means, "g1"))
 
   saved <- serialize(panels, NULL)
@@ -127,6 +152,113 @@ test_that("similarly named location and scale terms retain separate populations"
   expect_s3_class(plot_diagnostic_trace(fit, parameter_scale = "g", plot_type = "ggplot"), "ggplot")
   expect_s3_class(plot(fit, parameter_scale = "g", prior = TRUE, plot_type = "ggplot"), "ggplot")
   expect_s3_class(plot_models(fit, "scale:g", plot_type = "ggplot"), "ggplot")
+  slopes <- prepare_plot(fit, "posterior", "scale:x", transform = "EXP")$payload
+  log_slopes <- prepare_plot(fit, "posterior", "scale:x")$payload
+  expect_equal(slopes$curves$x, exp(log_slopes$curves$x))
+  expect_equal(slopes$curves$y, log_slopes$curves$y / slopes$curves$x)
+  expect_equal(slopes$spikes$x, 1)
+  expect_error(prepare_plot(fit, "models", "x"), class = "RoBMA_plot_data_error")
+  model_data <- prepare_plot(fit, "models", component = "scale",
+                             predictor_view = c(log_tau_g = "terms"))$payload
+  expect_setequal(model_data$cells$term, c("tau", "scale:g", "scale:x"))
+  expect_length(model_data$labels, 3L)
+  tau <- prepare_plot(fit, "diagnostic", "tau")$payload$values
+  expected <- a$draws[, "tau"] * exp(-mean(d$x) / stats::sd(d$x) * a$draws[, "log_tau_x"])
+  expect_equal(tau$y, unname(expected))
+  expect_error(prepare_plot(fit, "posterior", "tau", density_method = "qCMDE"),
+               class = "RoBMA_unavailable")
   expect_equal(prepare_plot(fit, "models")$payload$models,
                prepare_plot(fit, "models", parameter = "scale:g")$payload$models)
+})
+
+test_that("a reported density transforms with its Jacobian and its atomic mass", {
+  fit <- RoBMA(yi = c(.12, -.18, .2, .4, -.1, .2, .1, .15), sei = rep(c(.1, .2), 4L),
+               measure = "SMD", model_type = "PP", chains = 2L, sample = 300L, seed = 47L,
+               adapt = 500L, burnin = 250L, silent = TRUE, convergence_checks = NULL)
+  a <- .analysis(fit)
+  original <- prepare_plot(fit, "posterior", "mu", prior = TRUE)$payload
+  converted <- prepare_plot(fit, "posterior", "mu", prior = TRUE,
+                            output_measure = "OR", transform = "EXP")$payload
+  k <- pi / sqrt(3)
+  for (i in 1:2) {
+    before <- if (i == 1L) original else original$prior
+    after <- if (i == 1L) converted else converted$prior
+    expect_equal(after$curves$x, exp(k * before$curves$x))
+    expect_equal(after$curves$y, before$curves$y / (k * after$curves$x))
+    expect_equal(after$spikes$x, 1)
+    expect_equal(after$spikes$mass, before$spikes$mass)
+  }
+  expect_equal(converted$ratio, converted$prior$ratio)
+  members <- prepare_plot(fit, "models", c("effect", "bias"),
+                          component_view = c(effect = "individual", bias = "type"))$payload
+  expect_length(members$labels, 4L)
+  expect_equal(rowSums(members$events[,grepl("^(intercept|bias):", colnames(members$events))]),
+               setNames(rep(2L, nrow(members$models)), members$models$id))
+  expect_equal(members$models, prepare_plot(fit, "models")$payload$models)
+  traces <- prepare_plot(fit, "diagnostic", "bias", statistic = "component", batch_size = 100L)
+  z <- traces$payload$values
+  expect_length(unique(z$group), 2L * length(a$bias$kind))
+  expect_equal(as.numeric(tapply(z$y, z$x, sum)), rep(2, 3L))
+  state <- a$draws[, "bias_indicator"]
+  for (term in c("PET","PEESE")) {
+    included <- a$bias$kind[state] == term
+    density <- prepare_plot(fit, "posterior", term, prior = TRUE)$payload
+    expect_equal(density$spikes$mass, mean(!included))
+    expect_equal(density$spikes$x, 0)
+    conditional <- prepare_plot(fit, "posterior", term, conditional = TRUE)$payload
+    expect_equal(conditional$retained, sum(included))
+    expect_null(conditional$spikes)
+    expect_true(all(conditional$curves$x >= 0))
+    traced <- prepare_plot(fit, "diagnostic", term, component = "bias")
+    expect_equal(traced$payload$values$y, unname(a$draws[, term]))
+  }
+  rate <- prepare_plot(fit, "diagnostic", "bias", statistic = "switching", batch_size = 100L)
+  expect_equal(rate$payload$values$y, apply(matrix(state, 100L), 2L, function(v) mean(diff(v) != 0)))
+})
+
+test_that("a selection diagnostic uses the fitted scale and declared fixed coordinates", {
+  fit <- bselmodel(yi = c(.12, -.18, .2, .4, -.1, .2, .1, .15), sei = rep(c(.1, .2), 4L),
+                   measure = "SMD", prior_bias = prior_weightfunction("two-sided", .05),
+                   chains = 2L, sample = 300L, seed = 43L, adapt = 500L, burnin = 250L,
+                   silent = TRUE, convergence_checks = NULL)
+  a <- .analysis(fit)
+  trace <- prepare_plot(fit, "diagnostic", "weightfunction")
+  expect_equal(trace$payload$values$y, as.numeric(a$draws[, c("omega[1]", "omega[2]")]))
+  density <- prepare_plot(fit, "diagnostic", "omega", type = "density")
+  expect_length(density$payload$labels, 2L)
+  result <- prepare_plot(fit, "posterior", "omega")$payload
+  expect_equal(result$spikes$x, 1)
+  expect_equal(result$spikes$mass, 1)
+  expect_equal(result$spikes$group, "omega[0,0.05]")
+  expect_true(all(result$curves$x >= 0 & result$curves$x <= 1))
+})
+
+test_that("model direction refers to the fitted intercept before back transformation", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15,.08,-.06,.22), se = .25, x = 1:9)
+  fit <- BMA(yi = y, sei = se, data = d, measure = "SMD", mods = ~ x,
+             prior_effect = prior("point", list(.1)), prior_effect_null = NULL,
+             prior_mods = prior("point", list(.25)), prior_mods_null = list(x = NULL),
+             prior_heterogeneity = prior("point", list(.3)), prior_heterogeneity_null = NULL,
+             chains = 1L, sample = 300L, burnin = 100L, adapt = 500L, silent = TRUE,
+             seed = 35L, convergence_checks = NULL)
+  expect_lt(.1 - mean(d$x) / stats::sd(d$x) * .25, 0)
+  cells <- prepare_plot(fit, "models")$payload$cells
+  expect_identical(cells$state[cells$term == "intercept"], "positive")
+})
+
+test_that("a correlation density excludes states where its SD is zero", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15,.08,-.06,.22), se = .25,
+                  g = ordered(rep(letters[1:3], 3)), id = rep(1:3, each = 3))
+  fit <- BMA.mv(yi = y, V = diag(d$se^2), data = d, measure = "SMD", random = ~cs(g | id),
+                prior_heterogeneity = prior("point", list(.3)),
+                chains = 1L, sample = 300L, burnin = 100L, adapt = 500L, silent = TRUE,
+                seed = 35L, convergence_checks = NULL)
+  positive <- .analysis(fit)$events[, "tau"]
+  expect_true(any(positive) && !all(positive))
+  panel <- prepare_plot(fit, "posterior", "rho", component = "random")$payload
+  expect_true(panel$conditional)
+  expect_equal(panel$retained, sum(positive))
+  expect_null(panel$spikes)
+  expect_error(prepare_plot(fit, "diagnostic", "rho", component = "random"),
+               class = "RoBMA_unavailable")
 })

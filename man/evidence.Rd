@@ -88,7 +88,10 @@ Dirichlet tail sums. Independent weights use the prior's declared scale,
 including log weights when specified. For count and cluster models the
 bridge includes all declared auxiliary effects and their densities.
 Correlated Gaussian observations contribute their full joint likelihood.
-Fully fixed models have an exact likelihood and no bridge object. Product-space models do not have a single continuous bridge.
+Fully fixed models have an exact likelihood and no bridge object. The
+resolved model must have no inclusion gates and at most one publication
+mechanism. This also permits \code{BMA()} and \code{RoBMA()} fits where
+the null components have been explicitly removed.
 Set a random seed before calling \code{add_marglik()} for reproducible
 proposal simulation.
 
@@ -96,7 +99,9 @@ For independent normal observations, deterministic quadrature supports
 independent untruncated Gaussian or constant location coefficients and a
 single heterogeneity scale. The coefficient integral is Gaussian. The
 scale integral uses the normalized prior over its entire nonnegative
-support, including exact zero under a point prior. Each interval uses
+support, including exact zero under a point prior. The integration mesh
+spans the prior quantiles and data scales, with additional intervals
+around concentrated priors and across wide ranges. Each interval uses
 relative tolerance \eqn{10^{-8}}. An aggregate estimated relative error
 above \eqn{10^{-6}} causes a refusal. In eligible model averages, all
 combinations of up to eight gates contribute according to their prior

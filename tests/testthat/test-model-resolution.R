@@ -1,0 +1,76 @@
+test_that("declarations apply to the fitted terms and the intended shared scales", {
+  d <- data.frame(y = 1:9/10, se = rep(.25, 9), g = factor(rep(letters[1:3], 3)),
+                  x = 1:9, z = rep(1:3, 3), id = rep(1:3, each = 3))
+  request <- function(..., fn = brma) {
+    fn(yi = y, sei = se, data = d, measure = "SMD", ..., only_priors = TRUE)$analysis
+  }
+  ridge <- prior_regularized("ridge", prior("normal", list(0, .3), list(0, Inf)))
+  a <- request(mods = ~x + z, prior_mods = ridge)
+  expect_setequal(a$priors$mu_x$terms, c("x", "z"))
+  expect_false(grepl("bsGlobal2", a$model$program))
+  law <- request(mods = ~x, prior_informed_field = "medicine")$priors$mu_x
+  expect_equal(law$parameters$scale, .215)
+  expect_equal(law$parameters$df, 5)
+  scalar <- prior_factor("normal", list(0, .3), contrast = "independent")
+  a <- request(scale = ~g, prior_scale = list(g = scalar), rescale_priors = 2)
+  expect_length(a$scale$ids, 4)
+  expect_equal(a$priors[["log_tau_g[1]"]]$parameters$sd, .6)
+  a <- request(scale = ~x, prior_scale_null = list(x = NULL), prior_heterogeneity_null = NULL, fn = BMA)
+  expect_equal(unname(a$model$inclusion["scale:x"]), 1)
+  a <- request(mods = ~g, random = ~us(0 + g | id), fn = BMA.mv)
+  expect_equal(unname(a$design$matrix[, -1]), unname(a$mv$structure$Z))
+  expect_length(a$mv$structure$laws, 0L)
+})
+
+test_that("data preparation precedes prior lookup and prediction aliases respect row identity", {
+  d <- brma.norm(yi = c(1,2,3), sei = c(.2,.3,.4), subset = c(TRUE,FALSE,TRUE), only_data = TRUE)
+  expect_equal(d$yi, c(1,3))
+  expect_equal(d$vi, c(.04,.16))
+  d$x <- c(-1,1)
+  f <- brma(yi = yi, vi = vi, mods = ~0 + x, measure = "SMD", data = d,
+            sample = 25L, burnin = 5L, adapt = 0L, chains = 1L, silent = TRUE, convergence_checks = NULL)
+  expect_error(predict(f, newdata = data.frame(x = 1), type = "true"), class = "RoBMA_unavailable")
+})
+
+test_that("one shared sampling source reproduces dense joint and deletion scores", {
+  d <- data.frame(y = c(.1,.15,.4,-.08), id = 1:4)
+  for (V in list(matrix(.03, 4, 4), known_v_factor(rep(.04,4), matrix(c(1,-2,.25,1)/10)))) {
+    fit <- brma.mv(yi = y, V = V, random = ~1 | id, data = d, measure = "SMD",
+      prior_effect = prior("point", list(.1)), prior_heterogeneity = prior("point", list(.15)),
+      sample = 5L, burnin = 0L, adapt = 0L, chains = 1L, silent = TRUE, convergence_checks = NULL)
+    a <- .analysis(fit)
+    expect_true(!is.null(a$mv$rank_one))
+    M <- a$V + diag(.15^2, 4)
+    Q <- solve(M)
+    u <- d$y - .1
+    expected <- -.5 * (4 * log(2*pi) + log(det(M)) + drop(crossprod(u, Q %*% u)))
+    expect_equal(.joint_log_lik(a, a$draws), rep(expected, 5), tolerance = 1e-5)
+    expected <- dnorm(drop(Q %*% u) / diag(Q), sd = sqrt(1 / diag(Q)), log = TRUE)
+    expect_equal(as.numeric(log_lik(fit)[1, ]), expected, tolerance = 1e-5)
+  }
+})
+
+test_that("a likelihood power includes the selection normalizer", {
+  y <- c(.07, -.15, .55, .22)
+  se <- c(.13, .25, .18, .22)
+  w <- c(.2, 1, 1.5, 2)
+  exempt <- c(FALSE, TRUE, FALSE, FALSE)
+  law <- prior_weightfunction(steps = .05, weights = wf_fixed(c(1, .2)))
+  f <- bselmodel(yi = y, sei = se, weights = w, bias_exempt = exempt, prior_bias = law,
+                 prior_heterogeneity = prior("point", list(.12)), effect_direction = "positive",
+                 prior_effect = prior("normal", list(.1, .4)), measure = "SMD", silent = TRUE,
+                 sample = 3500L, chains = 2L, burnin = 500L, adapt = 500L, seed = 120L,
+                 convergence_checks = NULL)
+  density <- function(mu) {
+    sd <- sqrt(se^2 + .12^2)
+    cut <- qnorm(.95) * se
+    normalizer <- .2 + .8 * pnorm(mu - cut, sd = sd)
+    adjustment <- ifelse(exempt, 0, log(ifelse(y >= cut, 1, .2)) - log(normalizer))
+    w * (dnorm(y, mu, sd, log = TRUE) + adjustment)
+  }
+  mu <- as.numeric(pooled_effect(f))
+  expect_equal(as.numeric(log_lik(f)[1, ]), density(mu[1]), tolerance = 1e-5)
+  posterior <- function(m) exp(vapply(m, function(x) sum(density(x)), 0)) * dnorm(m, .1, .4)
+  truth <- integrate(function(x) x * posterior(x), -4, 4)$value / integrate(posterior, -4, 4)$value
+  expect_lt(abs(mean(mu) - truth), 6 * sd(mu) / sqrt(coda::effectiveSize(mu)))
+})

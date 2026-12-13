@@ -1,4 +1,4 @@
-# Resolve the six public constructors to a common request. Only data arguments
+# Resolve the public constructors to a common request. Only data arguments
 # are evaluated with columns visible. No caller environment is saved in a fit.
 .invalid <- function(message) stop(errorCondition(message, class = "RoBMA_input_error", call = NULL))
 .unsupported <- function(operation) {
@@ -50,7 +50,6 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   column <- function(key, default = NULL) {
     if (key %in% names(args)) eval(args[[key]], data, env) else default
   }
-  disabled <- character()
   for (key in c("only_data", "only_priors")) {
     if (key %in% names(args)) .flag(get_arg(key), key)
   }
@@ -62,7 +61,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     .unsupported("Custom grouped integration controls")
   }
   keys <- setdiff(c(names(formals(get(constructor, mode = "function"))), "only_data", "only_priors", "cores"), "...")
-  unavailable <- union(intersect(names(args), disabled), setdiff(names(args), keys))
+  unavailable <- setdiff(names(args), keys)
   if (length(unavailable)) .unsupported(paste(unavailable, collapse = ", "))
   parallel <- .flag(get_arg("parallel", FALSE), "parallel")
   autofit <- .flag(get_arg("autofit", FALSE), "autofit")
@@ -107,16 +106,38 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     cluster <- match(cluster, unique(cluster))
   }
   V <- if (mv) unname(outcome$V[use, use, drop = FALSE])
+  averaged <- kind %in% c("BMA", "RoBMA")
+  contrast <- get_arg("set_contrast_factor_predictors", if (averaged) "meandif" else "treatment")
   random <- if (mv) .mv_plan(get_arg("random"), data, get_arg("R"), get_arg("Rscale", "cor"),
                             V, get_arg("known_v_parameterization", "auto"), get_arg("prior_heterogeneity"),
-                            get_arg("standardize_continuous_predictors", TRUE))
+                            get_arg("standardize_continuous_predictors", TRUE), contrast)
   if (mv) {
     kernels <- .mv_kernel(list(mv=random))
+    random$rank_one <- .rank_one_plan(V, kernels$kernel, outcome$factor, use)
+    if (!is.null(outcome$factor)) {
+      random$factor <- list(diagonal = outcome$factor$diagonal[use],
+                            loading = outcome$factor$loading[use, , drop = FALSE])
+    }
+    random$backend <- if (random$mode != "auto") random$mode else
+      if (!is.null(random$rank_one)) "rank_one" else "block_mvn"
     random$kernel <- kernels$kernel
     random$expr <- kernels$expr
     random$partition <- .dependency_blocks(Reduce("+",lapply(kernels$kernel,abs),init=abs(V)))
   }
   counts <- if (glmm) outcome$counts[use, , drop = FALSE]
+  if (get_arg("only_data", FALSE)) {
+    if (get_arg("only_priors", FALSE)) .invalid("Choose either data or priors.")
+    data$yi <- y
+    data$sei <- as.numeric(se)
+    data$vi <- as.numeric(se)^2
+    data$slab <- slab[use]
+    if (!is.null(ni)) data$ni <- ni[use]
+    if (!is.null(weights)) data$weights <- weights
+    if (!is.null(cluster)) data$cluster <- column("cluster")[use]
+    if (!is.null(counts)) data[names(counts)] <- counts
+    if (!is.null(V)) attr(data, "V") <- V
+    return(list(only_data = TRUE, raw_data = data))
+  }
   midpoint <- .midpoint(counts, outcome$family, get_arg)
   if (!is.null(ni)) {
     ni <- ni[use]
@@ -125,8 +146,6 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   unit <- .unit_sd(measure, get_arg("prior_unit_information_sd"), se, ni)
   multiplier <- get_arg("rescale_priors", 1)
   if (!.positive(multiplier)) .invalid("Use a positive rescale_priors.")
-  averaged <- kind %in% c("BMA", "RoBMA")
-  contrast <- get_arg("set_contrast_factor_predictors", if (averaged) "meandif" else "treatment")
   formula <- get_arg("mods", ~ 1)
   scale_formula <- get_arg("scale")
   if (is.null(scale_formula) && length(intersect(names(args), c("prior_scale","prior_scale_null")))) {
@@ -153,13 +172,27 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   } else location_contrast <- contrast
   design <- bt_design(formula, data, scale = get_arg("standardize_continuous_predictors", TRUE),
                       contrast = location_contrast)
+  if (!is.null(moderator) && !inherits(moderator, "bt_law") && is.list(moderator) &&
+      any(vapply(moderator, inherits, logical(1), "structured_law"))) {
+    expanded <- BayesTools::bt_expand_priors(design, moderator)
+    assigned <- unique(design$terms[design$ids %in% names(expanded)])
+    if (!all(names(expanded) %in% design$ids)) .invalid("Unknown term in prior_mods.")
+    moderator <- setNames(lapply(assigned, function(term) {
+      expanded[[design$ids[match(term, design$terms)]]]
+    }), assigned)
+  }
+  if (inherits(moderator, "structured_law") && identical(moderator$distribution, "regularized")) {
+    if (is.null(moderator$terms)) moderator$terms <- setdiff(unique(design$terms), "intercept")
+    BayesTools::bt_expand_priors(design, list(.shared = moderator))
+    moderator <- setNames(rep(list(moderator), length(moderator$terms)), moderator$terms)
+  }
   if (!"intercept" %in% design$terms && !is.null(get_arg("prior_effect"))) {
     .invalid("A location model without an intercept cannot use an effect prior.")
   }
   reserved <- intersect(design$variables, c("bias", "effect", "mu", "mu_intercept", "heterogeneity",
                                            "tau", "PET", "PEESE", "omega", "bias_indicator"))
   if (length(reserved)) .invalid(paste("Rename reserved moderator names:", paste(reserved, collapse = ", ")))
-  scale <- .scale_plan(scale_formula, data, NULL, get_arg, get_arg("standardize_continuous_predictors", TRUE),
+  scale <- .scale_plan(scale_formula, data, multiplier, get_arg, get_arg("standardize_continuous_predictors", TRUE),
                        contrast, averaged)
   group <- c(design$terms, "tau")
   ids <- c(design$ids, "tau")
@@ -174,10 +207,14 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   field <- get_arg("prior_informed_field")
   if (!is.null(field) && !identical(tolower(field),"medicine")) .unsupported("This informed field")
   default <- function(term) {
-    if (!is.null(field) && term %in% c("tau","intercept")) {
+    if (!is.null(field)) {
       type <- switch(measure,SMD="smd",OR="logor",RR="logrr",RD="rd",HR="loghr",.unsupported("Medical priors for this measure"))
-      return(prior_informed(get_arg("prior_informed_subfield","Cochrane"),
-                            if (term=="tau") "heterogeneity" else "effect",type))
+      law <- prior_informed(get_arg("prior_informed_subfield","Cochrane"),
+                            if (term=="tau") "heterogeneity" else "effect",type)
+      if (!term %in% c("tau", "intercept")) {
+        law$parameters$scale <- law$parameters$scale * RoBMA.get_option("default_informed_priors.mods")
+      }
+      return(law)
     }
     if (is.null(unit)) .invalid("Supply ni or prior_unit_information_sd to set default priors.")
     option <- switch(term, intercept = "effect", tau = "heterogeneity", "mods")
@@ -195,21 +232,25 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       if (key == "intercept") get_arg(paste0("prior_effect", suffix), natural()) else
         resolve_term(if (null) mod_null else moderator, key, natural())
     if ((is.null(law) || identical(law,FALSE)) && null) return(NULL)
-    if (is.null(law) && !averaged) law <- prior("point", list(0))
+    if ((is.null(law) || identical(law, FALSE)) && !averaged) law <- prior("point", list(0))
     if (!inherits(law, "bt_law")) .invalid(paste("Expected a prior for", key))
-    if (key == "tau" && law$lower < 0) .invalid("Heterogeneity needs a nonnegative prior.")
-    if (inherits(law,"structured_law") && multiplier != 1) .unsupported("Rescaling a shared shrinkage declaration")
-    if (!is.null(attr(law, "multiply_by"))) .unsupported("Stochastic prior modifiers")
-    if (multiplier != 1 && law$distribution != "point") {
-      field <- switch(law$distribution, normal = "sd", t = , cauchy = , invgamma = "scale",
-                      .unsupported(paste("Rescaling", law$distribution)))
-      law$parameters[[field]] <- law$parameters[[field]] * multiplier
+    if (key == "tau" && law$lower < 0) {
+      if (is.finite(law$lower) || law$upper <= 0) .invalid("Heterogeneity needs a nonnegative prior.")
+      warning("The heterogeneity prior was truncated at zero.", call. = FALSE)
+      law$lower <- 0
     }
-    law
+    .rescale_law(law, multiplier)
   }
   priors <- setNames(lapply(group, choose), ids)
   nulls <- if (averaged) Filter(Negate(is.null), setNames(lapply(group, choose, null = TRUE), ids)) else list()
   variance <- .attach_variance(priors, nulls, group, random, cluster, scale, get_arg, averaged, args)
+  if (isTRUE(random$singular)) {
+    for (law in list(variance$priors$tau, variance$nulls$tau)) {
+      if (!is.null(law) && law$distribution == "point" && law$parameters$location == 0) {
+        .invalid("Zero heterogeneity requires nonsingular sampling covariance.")
+      }
+    }
+  }
   latent <- .latent_plan(outcome$family, cluster, counts, midpoint)
   if (is.null(unit) && kind %in% c("bPEESE", "RoBMA") && !"prior_bias" %in% names(args)) {
     .invalid("Supply ni or prior_unit_information_sd to set the default PEESE scale.")
@@ -230,9 +271,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (kind == "RoBMA" && !length(branches)) .invalid("RoBMA needs at least one declared branch.")
   bias <- .bias_plan(branches, y, se, get_arg("effect_direction", "detect"), exempt[use],
                      alternative = seq_along(branches) > length(bias_null))
-  if (!is.null(bias) && length(bias$cuts) > 2L && (!is.null(weights) || (!is.null(V) &&
-      (any(V[row(V) != col(V)] != 0) || length(random$blocks))))) {
-    .unsupported("Powered or dependent selection likelihoods")
+  if (length(bias$cuts) > 2L && !is.null(V) &&
+      (any(V[row(V) != col(V)] != 0) || length(random$blocks))) {
+    .unsupported("Dependent selection likelihoods")
   }
   controls <- list(chains = get_arg("chains", 3L), sample = get_arg("sample", 5000L),
                    burnin = get_arg("burnin", 2000L), adapt = get_arg("adapt", 500L),
@@ -247,4 +288,15 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
        only_priors = get_arg("only_priors", FALSE), only_data = get_arg("only_data", FALSE),
        averaged = averaged, has_mods = length(variables) > 0L,
        checks = get_arg("convergence_checks", set_convergence_checks()), controls = controls)
+}
+
+.rescale_law <- function(law, multiplier) {
+    if (inherits(law,"structured_law") && multiplier != 1) .unsupported("Rescaling a shared shrinkage declaration")
+    if (!is.null(attr(law, "multiply_by"))) .unsupported("Stochastic prior modifiers")
+    if (multiplier != 1 && law$distribution != "point") {
+      field <- switch(law$distribution, normal = "sd", t = , cauchy = , invgamma = "scale",
+                      .unsupported(paste("Rescaling", law$distribution)))
+      law$parameters[[field]] <- law$parameters[[field]] * multiplier
+    }
+    law
 }

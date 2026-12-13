@@ -41,11 +41,24 @@
 .as_rvars <- function(values, ...) {
 
   ids <- dimnames(values)[[3L]]
+  # Posterior interprets brackets as array indices. Ordered level labels
+  # and covariance labels can contain arbitrary brackets, even numeric
+  # levels. Encode those as opaque scalar names until grouping finishes.
+  scalar <- grepl("_ordered_allocation\\[", ids) | grepl("\\(.*\\[", ids)
+  if (any(scalar)) {
+    originals <- ids[scalar]
+    encoded <- make.unique(c(ids, rep(".label", length(originals))))
+    safe <- encoded[length(ids) + seq_along(originals)]
+    ids[scalar] <- safe
+    dimnames(values)[[3L]] <- ids
+  }
   base <- sub("\\[[^][]+\\]$", "", ids)
   if (any(ids %in% base[ids != base])) {
     .invalid("Scalar and indexed variable names conflict in the rvars format.")
   }
-  posterior::as_draws_rvars(posterior::as_draws_array(values), ...)
+  result <- posterior::as_draws_rvars(posterior::as_draws_array(values), ...)
+  if (any(scalar)) names(result)[match(safe, names(result))] <- originals
+  result
 }
 
 as_draws.brma <- function(x, include_auxiliary = FALSE, ...) {

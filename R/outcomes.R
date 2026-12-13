@@ -48,7 +48,9 @@
 .midpoint <- function(counts, family, get_arg) {
   if (family == "normal") return(NULL)
   if (family == "binomial") {
-    law <- get_arg("prior_baserate", prior("beta", list(1,1)))
+    law <- get_arg("prior_baserate")
+    if (is.null(law) || (inherits(law, "bt_law") && law$distribution == "uniform" &&
+                         identical(c(law$lower, law$upper), c(0,1)))) law <- prior("beta", list(1,1))
     if (!inherits(law,"bt_law") || !law$distribution %in% c("beta","point") ||
         (law$distribution == "point" && !.positive(law$parameters$location * (1-law$parameters$location)))) {
       .invalid("Supply a Beta baseline or a fixed probability strictly between zero and one.")
@@ -88,7 +90,8 @@ known_v_factor <- function(diagonal, loading) {
   vi <- column("vi")
   se <- column("sei")
   if (sum(!vapply(list(V, vi, se), is.null, logical(1))) != 1L) .invalid("Supply one sampling variance source.")
-  if (inherits(V, "known_v_factor")) V <- diag(V$diagonal, nrow = length(V$diagonal)) + tcrossprod(V$loading)
+  factor <- if (inherits(V, "known_v_factor")) V
+  if (!is.null(factor)) V <- diag(V$diagonal, nrow = length(V$diagonal)) + tcrossprod(V$loading)
   if (!is.null(V) && !is.matrix(V)) {
     vi <- V
     V <- NULL
@@ -102,12 +105,26 @@ known_v_factor <- function(diagonal, loading) {
     se <- suppressWarnings(sqrt(vi))
   }
   if (mv && is.null(V)) V <- diag(se^2, nrow = n)
-  list(y = as.numeric(y), se = se, V = V, family = "normal")
+  # vcalc matrices may carry a data-source class. Only their numeric entries
+  # and dimensions are part of the sampling law.
+  if (!is.null(V)) V <- matrix(as.numeric(V), n, n)
+  list(y = as.numeric(y), se = se, V = V, family = "normal", factor = factor)
 }
 
-.scale_plan <- function(formula, data, settings, get_arg, scale, coding, multiple) {
+.scale_plan <- function(formula, data, multiplier, get_arg, scale, coding, multiple) {
   if (is.null(formula)) return(NULL)
   if (!inherits(formula, "formula")) .invalid("Supply scale as a one-sided formula.")
+  factors <- intersect(all.vars(formula), names(data)[vapply(data, function(x) {
+    is.factor(x) || is.character(x) || is.logical(x)
+  }, logical(1))])
+  if (length(factors)) {
+    if (length(coding) == 1L && is.null(names(coding))) coding <- setNames(rep(coding, length(factors)), factors)
+    input <- get_arg("prior_scale")
+    for (v in factors) {
+      law <- if (inherits(input, "bt_law")) input else input[[v]]
+      if (!is.null(law$contrast)) coding[v] <- law$contrast
+    }
+  }
   design <- bt_design(formula, data, prefix = "log_tau", scale = scale, contrast = coding)
   if (!"intercept" %in% design$terms) .invalid("Scale regression needs a positive scale intercept.")
   slopes <- which(design$terms != "intercept")
@@ -117,13 +134,15 @@ known_v_factor <- function(diagonal, loading) {
         anyDuplicated(names(input)) || !all(names(input) %in% design$terms[slopes]))) {
       .invalid("Specify prior_scale by scale term.")
     }
-    setNames(lapply(slopes, function(i) {
+    result <- setNames(lapply(slopes, function(i) {
       key <- design$terms[i]
       law <- if (inherits(input, "bt_law")) input else input[[key]]
+      if (null && (identical(law, FALSE) || (is.null(law) && key %in% names(input)))) return(NULL)
       if (is.null(law)) law <- if (null) prior("point", list(0)) else prior("normal", list(0, RoBMA.get_option("default_UISD.scale")))
       if (!inherits(law, "bt_law")) .invalid("Expected a prior for each scale term.")
-      law
+      .rescale_law(law, multiplier)
     }), design$ids[slopes])
+    Filter(Negate(is.null), result)
   }
   list(design = design, priors = laws(FALSE), nulls = if (multiple) laws(TRUE) else list(),
        group = if (length(slopes)) paste0("scale:",design$terms[slopes]) else character())

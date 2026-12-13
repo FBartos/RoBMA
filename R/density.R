@@ -37,20 +37,21 @@
 
 .ordinate_plan <- function(a, weights, rows, method) {
   .density_check_family(a, method)
-  weights <- weights[weights != 0]
-  ids <- names(weights)
   model <- a$fit$model
+  chart <- BayesTools::bt_linear_coordinates(model, weights)
+  weights <- chart$weights
+  ids <- names(weights)
   z <- a$draws[rows, ids, drop = FALSE]
   n <- length(rows)
   x <- drop(z %*% weights)
-  active <- a$fit$events[rows, model$groups[ids], drop = FALSE]
+  active <- a$fit$events[rows, chart$groups[ids], drop = FALSE]
   moving <- matrix(FALSE, n, length(ids))
   laws <- list()
   for (j in seq_along(ids)) {
     for (state in c(TRUE, FALSE)) {
       use <- active[, j] == state
       if (!any(use)) next
-      law <- if (state) model$priors[[ids[j]]] else model$nulls[[ids[j]]]
+      law <- if (state) chart$priors[[ids[j]]] else chart$nulls[[ids[j]]]
       if (law$distribution != "point") {
         moving[use, j] <- TRUE
         laws[[length(laws) + 1L]] <- list(column = j, use = use, law = law)
@@ -93,8 +94,19 @@
   theta <- time <- NULL
   change_tau <- identical(ids, "tau")
   random <- length(ids) == 1L && ids %in% c("rho", a$mv$structure$cor_id)
-  if (all(ids %in% a$design$ids)) {
-    theta <- direction %*% t(a$design$matrix[, ids, drop = FALSE])
+  ordinary <- setdiff(ids, names(chart$ordered))
+  if (all(ordinary %in% a$design$ids)) {
+    X <- a$design$matrix
+    theta <- direction[, match(ordinary, ids), drop = FALSE] %*% t(X[, ordinary, drop = FALSE])
+    # A total changes every increment in its slice in the retained share
+    # proportions. Shared allocation coordinates are never re-sampled.
+    for (unit in chart$ordered) {
+      shares <- if (is.null(unit$fixed)) a$draws[rows, unit$shares, drop = FALSE] else {
+        matrix(unit$fixed, n, length(unit$ids), byrow = TRUE)
+      }
+      effect <- shares %*% t(X[, unit$ids, drop = FALSE])
+      theta <- theta + direction[, match(unit$total, ids)] * effect
+    }
   } else if (!change_tau && !is.null(a$scale) && all(ids %in% a$scale$ids)) {
     time <- direction %*% t(a$scale$matrix[, ids, drop = FALSE])
   } else if (!change_tau && !random) {
@@ -120,6 +132,11 @@
       if (!is.null(a$weights)) inv <- sweep(inv, 2L, a$weights, "*")
       precision <- precision + rowSums(theta^2 * inv)
       gradient <- gradient + rowSums(residual * theta * inv)
+    } else if (!is.null(a$mv$rank_one)) {
+      # Solve against the same one-factor covariance as the joint likelihood.
+      slope <- t(.rank_one_solve(a$mv$rank_one, t(tau), t(theta)))
+      precision <- precision + rowSums(theta * slope)
+      gradient <- gradient + rowSums(residual * slope)
     } else {
       # The full response covariance changes by draw. Keep the cross terms
       # by whitening the residual and the replacement slope together.
@@ -172,7 +189,8 @@
   if (method == "IWMDE") {
     # Never fit a weight against any column that contains the focal draw.
     # Multi-term residuals may have deficient rank, handled by QR.
-    stable <- setdiff(names(model$priors), ids)
+    moving_ids <- unlist(lapply(chart$ordered, function(u) u$ids), use.names = FALSE)
+    stable <- setdiff(names(model$priors), c(ids, moving_ids))
     stable <- intersect(stable, colnames(a$draws))
     nuisance <- a$draws[rows, stable, drop = FALSE]
     if (length(ids) > 1L) nuisance <- cbind(nuisance, (z - x * direction)[, -1L, drop = FALSE])
@@ -355,6 +373,7 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
   control <- .density_controls(method, control)
   .density_check_family(a, method)
   target <- .target(object, parameter)
+  if (!is.null(target$defined) && !all(target$defined)) conditional <- TRUE
   labels <- rownames(target$weights)
   curves <- spikes <- list()
   retained <- integer(length(labels))
@@ -395,4 +414,49 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
   list(labels = labels, curves = lines, spikes = points, ratio = ratio, conditional = conditional,
        retained = if (length(unique(retained)) == 1L) retained[1L] else retained,
        total = nrow(a$draws))
+}
+
+.transform_posterior <- function(result, object, parameter, output_measure = NULL, transform = NULL) {
+  marginal <- inherits(object, "marginal_means.brma")
+  if (marginal && is.null(output_measure) && is.null(transform)) {
+    output_measure <- object$output_measure
+    transform <- object$transform
+  }
+  if (is.null(output_measure) && is.null(transform)) return(result)
+  measure <- .analysis(object)$measure
+  if (!marginal && grepl("^(scale:|log_tau[._])", parameter)) {
+    if (!is.null(output_measure) || length(transform) != 1L || !identical(toupper(transform), "EXP")) {
+      .invalid("A log-scale slope can only be exponentiated.")
+    }
+    measure <- "log_sd_ratio"
+  } else if (!marginal && !parameter %in% c("mu", "effect", "intercept", "mu_intercept")) {
+    .invalid("Conversion requires a location intercept or marginal effect.")
+  }
+  convert <- function(panel) {
+    curves <- panel$curves
+    spikes <- panel$spikes
+    if (!is.null(curves)) {
+      map <- .effect_transform(curves$x, measure, output_measure, transform, derivative = TRUE)
+      curves$x <- map$value
+      curves$y <- curves$y / map$derivative
+      if (any(!is.finite(curves$y)) || anyDuplicated(curves[c("group", "x")])) {
+        .density_stop("The transformed grid is numerically unresolved.", kind = "plot")
+      }
+    }
+    if (!is.null(spikes)) {
+      spikes$x <- .effect_transform(spikes$x, measure, output_measure, transform)
+      if (anyDuplicated(spikes[c("group", "x")])) {
+        .density_stop("The transformed point masses are numerically unresolved.", kind = "plot")
+      }
+    }
+    ratio <- if (!is.null(curves) && !is.null(spikes) && any(curves$y > 0)) {
+      max(curves$y) / max(spikes$mass)
+    } else 1
+    if (!is.null(spikes)) spikes$y <- ratio * spikes$mass
+    panel[c("curves", "spikes", "ratio")] <- list(curves, spikes, ratio)
+    panel
+  }
+  result <- convert(result)
+  if (!is.null(result$prior)) result <- .overlay_prior(result, convert(result$prior))
+  result
 }
