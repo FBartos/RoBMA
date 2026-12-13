@@ -283,9 +283,7 @@ review_attach_replay <- function(setup, samples) {
   attr(fit, "prior_list") <- c(
     compiled_priors, .create_fit_priors(object[["data"]], object[["priors"]])
   )
-  object[["fit"]] <- as_bayestools_fit(fit)
-
-  .bind_analysis(object, "fitted")
+  .test_bind_synthetic_fit(object, as_bayestools_fit(fit))
 }
 
 # A replay of a model with one factor 'g' (6 estimates, 'levels' repeated in
@@ -399,7 +397,7 @@ review_allocated_source_replay <- function(kind, constant_weights = FALSE,
     max(abs(samples[, auxiliaries] / rowSums(samples[, auxiliaries]) - samples[, weights])) < 1e-15)
   object <- review_attach_replay(setup, samples)
   BayesTools::JAGS_validate_fit_contract(object$fit, requires = c("name_encoding", "formula_name_map", "formula_design", "parameter_map", "draw_geometry"))
-  stopifnot(identical(class(object), class(setup$object)))
+  stopifnot(identical(class(object), setdiff(class(setup$object), "only_priors.brma")))
   list(object = object, samples = samples, allocation = allocation,
     source_parameter = source_parameter, weights = weights)
 }

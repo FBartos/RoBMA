@@ -31,6 +31,55 @@ test_that("plot.brma clears stale posterior density before qCMDE attach", {
 })
 
 
+# Record the estimator and renderer inputs without replacing the public
+# plot with a mock result. The detached payload must carry the actual grid.
+.capture_density_plot <- function(fit, ..., estimator = NULL) {
+
+  renderer <- .draw_plot_posterior
+  if (is.null(estimator)) estimator <- .iwmde_estimate
+  estimates <- list()
+  data <- dots <- NULL
+  plot <- testthat::with_mocked_bindings(
+    plot(fit, ..., plot_type = "ggplot"),
+    .iwmde_estimate = function(..., parameter_spec = NULL, metadata = NULL) {
+      result <- estimator(..., parameter_spec = parameter_spec, metadata = metadata)
+      estimates[[length(estimates) + 1L]] <<- list(
+        target = parameter_spec, metadata = metadata, density = result$posterior_density
+      )
+      result
+    },
+    .draw_plot_posterior = function(payload, plot_type, ...) {
+      data <<- payload
+      dots <<- list(...)
+      renderer(payload, plot_type, ...)
+    },
+    .package = "RoBMA"
+  )
+  expect_s3_class(plot, "ggplot")
+  expect_false(is.null(data))
+  list(plot = plot, data = data, dots = dots, estimates = estimates)
+}
+
+.expect_estimated_layers <- function(captured, method) {
+
+  expected <- if (method == "qCMDE") "q_grid_cmde" else "iwmde"
+  expect_identical(captured$data$method, method)
+  expect_gt(length(captured$estimates), 0L)
+  expect_length(captured$estimates, length(captured$data$layers))
+  for (i in seq_along(captured$estimates)) {
+    record <- captured$estimates[[i]]
+    layer <- captured$data$layers[[i]]
+    density <- record$density
+    expect_identical(density$status, "ok")
+    expect_identical(density$density_method, method)
+    expect_identical(density$method, expected)
+    expect_true(all(is.finite(density$x)))
+    expect_true(all(is.finite(density$y)))
+    expect_equal(layer$posterior$curve$x, as.numeric(density$x))
+    expect_equal(layer$posterior$curve$y, as.numeric(density$y))
+  }
+}
+
 test_that("plot.brma qCMDE supports marginalized random SDs", {
 
   fit_name <- "brma.mv_block_mvn_random"
@@ -42,81 +91,25 @@ test_that("plot.brma qCMDE supports marginalized random SDs", {
     skip(paste0("Raw cached fit unavailable: ", fit_name))
   }
 
-  captured <- NULL
-  testthat::local_mocked_bindings(
-    plot_posterior = function(samples, parameter, ...) {
-
-      captured <<- list(samples = samples, parameter = parameter)
-      return(structure(list(), class = "mock_plot"))
-    },
-    .package = "BayesTools"
+  warnings <- list()
+  captured <- withCallingHandlers(
+    .capture_density_plot(fit, parameter = "mu", density_method = "qCMDE",
+                          density_control = list(n_points = 20, samples = 20)),
+    RoBMA_density_plot_warning = function(w) {
+      warnings[[length(warnings) + 1L]] <<- w
+      invokeRestart("muffleWarning")
+    }
   )
-
-  out <- plot(
-    fit,
-    parameter       = "mu",
-    plot_type       = "ggplot",
-    density_method  = "qCMDE",
-    density_control = list(n_points = 20, samples = 20)
-  )
-  posterior_density <- BayesTools::posterior_metadata(
-    captured[["samples"]][[captured[["parameter"]]]],
-    "posterior_density"
-  )
-
-  expect_s3_class(out, "mock_plot")
-  expect_equal(posterior_density[["method"]], "q_grid_cmde")
-  expect_true(all(is.finite(posterior_density[["y"]])))
+  .expect_estimated_layers(captured, "qCMDE")
+  messages <- vapply(warnings, conditionMessage, character(1))
+  expect_true(any(grepl("20 estimator rows", messages, fixed = TRUE)))
+  expect_identical(messages, captured$data$layers[[1L]]$posterior$warnings)
 })
-
 
 # list cached fits lazily
 skip_if_no_fits()
 fit_names <- list_fits()
 fits      <- lazy_fits(fit_names, validate = FALSE)
-
-
-factor_plot_density_methods <- function(captured) {
-
-  plot_data_samples_factor <- get(
-    ".plot_data_samples.factor",
-    envir    = asNamespace("BayesTools"),
-    inherits = FALSE
-  )
-  plot_data <- plot_data_samples_factor(
-    samples                  = captured[["samples"]],
-    parameter                = captured[["parameter"]],
-    n_points                 = 20,
-    transformation           = NULL,
-    transformation_arguments = NULL,
-    transformation_settings  = FALSE,
-    density_method           = "precomputed"
-  )
-  density_names <- grep("^density[0-9]+$", names(plot_data), value = TRUE)
-
-  return(vapply(plot_data[density_names], function(x) {
-    method <- attr(x, "posterior_density_method", exact = TRUE)
-    if (is.null(method)) {
-      return(NA_character_)
-    }
-    return(method)
-  }, character(1)))
-}
-
-
-expect_factor_precomputed_densities <- function(captured, density_method) {
-
-  expected_method <- if (identical(density_method, "qCMDE")) {
-    "q_grid_cmde"
-  } else {
-    "iwmde"
-  }
-  methods <- factor_plot_density_methods(captured)
-
-  expect_gt(length(methods), 0L)
-  expect_false(anyNA(methods))
-  expect_true(all(methods == expected_method))
-}
 
 
 test_that("plot.brma uses parameter x-axis labels by default", {
@@ -145,78 +138,40 @@ test_that("plot.brma uses parameter x-axis labels by default", {
 
 test_that("plot.brma transforms coefficients and heterogeneity intercepts", {
 
-  skip_if_missing_fits(c(
-    "bcg_meta-regression",
-    "bangertdrowns2004_location-scale"
-  ))
-
-  captured <- NULL
+  skip_if_missing_fits(c("bcg_meta-regression", "bangertdrowns2004_location-scale"))
+  curve <- BayesTools::posterior_curve
+  observed <- NULL
   testthat::local_mocked_bindings(
-    plot_posterior = function(samples, parameter, ...) {
-
-      captured <<- list(samples = samples, parameter = parameter, dots = list(...))
-      return(structure(list(), class = "mock_plot"))
+    posterior_curve = function(..., transformation = NULL) {
+      observed <<- transformation
+      curve(..., transformation = transformation)
     },
     .package = "BayesTools"
   )
-
-  out <- plot(
-    fits[["bcg_meta-regression"]],
-    parameter = "ablat",
-    component = "mods",
-    transform = "EXP",
-    plot_type = "ggplot"
-  )
-  transformation <- captured[["dots"]][["transformation"]]
-
-  expect_s3_class(out, "mock_plot")
-  expect_identical(captured[["parameter"]], "mu_ablat")
-  expect_equal(transformation[["fun"]](c(0, log(2))), c(1, 2))
-  expect_equal(transformation[["jac"]](c(0, log(2))), c(1, 2))
-  expect_identical(
-    captured[["dots"]][["par_name"]],
-    "Effect Size: ablat (risk ratio)"
-  )
-
-  out <- plot(
-    fits[["bangertdrowns2004_location-scale"]],
-    parameter = "ni100",
-    component = "scale",
-    transform = "EXP",
-    plot_type = "ggplot"
-  )
-  transformation <- captured[["dots"]][["transformation"]]
-
-  expect_s3_class(out, "mock_plot")
-  expect_identical(captured[["parameter"]], "log_tau_ni100")
-  expect_equal(transformation[["fun"]](c(0, log(2))), c(1, 2))
-  expect_equal(transformation[["jac"]](c(0, log(2))), c(1, 2))
-  expect_true(captured[["dots"]][["transformation_settings"]])
-  expect_identical(
-    captured[["dots"]][["par_name"]],
-    "Heterogeneity: ni100 (multiplicative scale)"
-  )
-
-  out <- plot(
-    fits[["bangertdrowns2004_location-scale"]],
-    parameter                 = "intercept",
-    component                 = "scale",
-    standardized_coefficients = TRUE,
-    transform                 = "LOG",
-    plot_type                 = "ggplot"
-  )
-  transformation <- captured[["dots"]][["transformation"]]
-
-  expect_s3_class(out, "mock_plot")
-  expect_identical(captured[["parameter"]], "log_tau_intercept")
-  expect_equal(transformation[["fun"]](c(.5, 1, 2)), log(c(.5, 1, 2)))
-  expect_equal(transformation[["jac"]](c(.5, 1, 2)), c(2, 1, .5))
-  expect_identical(
-    captured[["dots"]][["par_name"]],
-    "Heterogeneity (log scale)"
-  )
+  for (case in list(
+    list("bcg_meta-regression", "ablat", "mods", "EXP", "mu_ablat", "Effect Size: ablat (risk ratio)"),
+    list("bangertdrowns2004_location-scale", "ni100", "scale", "EXP", "log_tau_ni100",
+         "Heterogeneity: ni100 (multiplicative scale)"),
+    list("bangertdrowns2004_location-scale", "intercept", "scale", "LOG", "log_tau_intercept",
+         "Heterogeneity (log scale)")
+  )) {
+    observed <- NULL
+    captured <- .capture_density_plot(fits[[case[[1]]]], parameter = case[[2]], component = case[[3]],
+      transform = case[[4]], standardized_coefficients = case[[4]] == "LOG")
+    expect_identical(captured$data$parameter, case[[5]])
+    expect_identical(captured$data$transform, case[[4]])
+    expect_identical(captured$data$label, case[[6]])
+    expect_identical(ggplot2::get_labs(captured$plot)$x, case[[6]])
+    if (case[[4]] == "EXP") {
+      expect_equal(observed$fun(c(0, log(2))), c(1, 2))
+      expect_equal(observed$jac(c(0, log(2))), c(1, 2))
+      expect_true(all(captured$data$layers[[1]]$posterior$curve$x > 0))
+    } else {
+      expect_equal(observed$fun(c(.5, 1, 2)), log(c(.5, 1, 2)))
+      expect_equal(observed$jac(c(.5, 1, 2)), c(2, 1, .5))
+    }
+  }
 })
-
 
 test_that("plot.brma limits parameter-specific transformations", {
 
@@ -258,49 +213,14 @@ test_that("plot.brma limits parameter-specific transformations", {
 test_that("plot.brma component disambiguates shared location-scale terms", {
 
   skip_if_missing_fits("dat.lehmann2018_RoBMA_3lvl_mods_scale")
-
-  captured <- NULL
-  testthat::local_mocked_bindings(
-    plot_posterior = function(samples, parameter, ...) {
-      captured <<- list(samples = samples, parameter = parameter, dots = list(...))
-      return(structure(list(), class = "mock_plot"))
-    },
-    .package = "BayesTools"
-  )
-
   fit <- fits[["dat.lehmann2018_RoBMA_3lvl_mods_scale"]]
-
-  expect_error(
-    plot(fit, parameter = "Preregistered", plot_type = "ggplot"),
-    "ambiguous"
-  )
-
-  out <- plot(
-    fit,
-    parameter = "Preregistered",
-    component = "scale",
-    plot_type = "ggplot"
-  )
-  expect_s3_class(out, "mock_plot")
-  expect_equal(captured[["parameter"]], "log_tau_Preregistered")
-
-  out <- plot(
-    fit,
-    parameter = "Preregistered",
-    component = "mods",
-    plot_type = "ggplot"
-  )
-  expect_s3_class(out, "mock_plot")
-  expect_equal(captured[["parameter"]], "mu_Preregistered")
-
-  out <- plot(
-    fit,
-    parameter = "Preregistered",
-    component = "location",
-    plot_type = "ggplot"
-  )
-  expect_s3_class(out, "mock_plot")
-  expect_equal(captured[["parameter"]], "mu_Preregistered")
+  expect_error(plot(fit, parameter = "Preregistered", plot_type = "ggplot"), "ambiguous")
+  for (component in c("scale", "mods", "location")) {
+    captured <- .capture_density_plot(fit, parameter = "Preregistered", component = component)
+    expected <- if (component == "scale") "log_tau_Preregistered" else "mu_Preregistered"
+    expect_identical(captured$data$parameter, expected)
+    expect_true(all(vapply(captured$data$layers, function(layer) startsWith(layer$name, expected), logical(1))))
+  }
 })
 
 test_that("default location-scale plots and diagnostics retain the selected quantity", {
@@ -354,125 +274,38 @@ test_that("lines.brma forwards posterior overlays", {
 
 test_that("plot.brma forwards secondary probability-axis controls", {
 
-  captured <- NULL
-  testthat::local_mocked_bindings(
-    plot_posterior = function(samples, parameter, ...) {
-      captured <<- list(parameter = parameter, dots = list(...))
-      return(structure(list(), class = "mock_plot"))
-    },
-    .package = "BayesTools"
-  )
-
-  out <- plot(
-    fits[["bcg_meta-analysis"]],
-    parameter = "mu",
-    plot_type = "ggplot",
-    ylim      = c(0, 12.5),
-    ylim2     = c(0, 1),
-    ylab2     = "Probability mass"
-  )
-
-  expect_s3_class(out, "mock_plot")
-  expect_equal(captured[["dots"]][["ylim"]], c(0, 12.5))
-  expect_equal(captured[["dots"]][["ylim2"]], c(0, 1))
-  expect_identical(captured[["dots"]][["ylab2"]], "Probability mass")
+  captured <- .capture_density_plot(fits[["bcg_meta-analysis"]], parameter = "mu",
+    ylim = c(0, 12.5), ylim2 = c(0, 1), ylab2 = "Probability mass")
+  expect_equal(captured$dots$ylim, c(0, 12.5))
+  expect_equal(captured$dots$ylim2, c(0, 1))
+  expect_identical(captured$dots$ylab2, "Probability mass")
 })
-
 
 test_that("plot.brma uses KDE by default", {
 
-  captured <- NULL
-  testthat::local_mocked_bindings(
-    plot_posterior = function(samples, parameter, ...) {
-      captured <<- list(samples = samples, parameter = parameter, dots = list(...))
-      return(structure(list(), class = "mock_plot"))
-    },
-    .package = "BayesTools"
-  )
-
-  out <- plot(
-    fits[["bcg_meta-analysis"]],
-    parameter = "mu",
-    plot_type = "ggplot"
-  )
-
-  expect_s3_class(out, "mock_plot")
-  expect_equal(captured[["dots"]][["density_method"]], "KDE")
-  expect_null(BayesTools::posterior_metadata(
-    captured[["samples"]][["mu"]],
-    "posterior_density"
-  ))
+  fit <- fits[["bcg_meta-analysis"]]
+  captured <- .capture_density_plot(fit, parameter = "mu")
+  expect_identical(captured$data$method, "KDE")
+  expect_length(captured$estimates, 0L)
+  reference <- stats::density(as.numeric(coda::as.mcmc(fit$fit)[, "mu"]), n = 1000L)
+  expect_equal(captured$data$layers[[1L]]$posterior$curve$x, reference$x)
+  expect_equal(captured$data$layers[[1L]]$posterior$curve$y, reference$y)
 })
 
+test_that("plot.brma retains the requested qCMDE and IWMDE grids", {
 
-test_that("plot.brma forwards attached qCMDE posterior density", {
-
-  captured <- NULL
-  .local_mock_iwmde_estimate_success()
-  testthat::local_mocked_bindings(
-    plot_posterior = function(samples, parameter, ...) {
-      captured <<- list(samples = samples, parameter = parameter, dots = list(...))
-      return(structure(list(), class = "mock_plot"))
-    },
-    .package = "BayesTools"
-  )
-
-  out <- plot(
-    fits[["bcg_meta-analysis"]],
-    parameter          = "mu",
-    plot_type          = "ggplot",
-    density_method     = "qCMDE",
-    density_control    = list(n_points = 20, samples = 20)
-  )
-
-  posterior_density <- BayesTools::posterior_metadata(
-    captured[["samples"]][["mu"]],
-    "posterior_density"
-  )
-
-  expect_s3_class(out, "mock_plot")
-  expect_equal(captured[["parameter"]], "mu")
-  expect_equal(captured[["dots"]][["density_method"]], "precomputed")
-  expect_equal(posterior_density[["status"]], "ok")
-  expect_equal(posterior_density[["density_method"]], "qCMDE")
-  expect_true(all(is.finite(posterior_density[["x"]])))
-  expect_true(all(is.finite(posterior_density[["y"]])))
+  for (method in c("qCMDE", "IWMDE")) {
+    captured <- .capture_density_plot(
+      fits[["bcg_meta-analysis"]], parameter = "mu", density_method = method,
+      density_control = list(n_points = 20, samples = if (method == "qCMDE") 20 else 50),
+      estimator = .mock_iwmde_estimate_success()
+    )
+    .expect_estimated_layers(captured, method)
+    expect_identical(captured$data$parameter, "mu")
+    expect_identical(captured$estimates[[1L]]$density$diagnostics$estimator,
+                     if (method == "qCMDE") "q_grid_cmde" else "iwmde")
+  }
 })
-
-
-test_that("plot.brma forwards attached IWMDE posterior density", {
-
-  captured <- NULL
-  .local_mock_iwmde_estimate_success()
-  testthat::local_mocked_bindings(
-    plot_posterior = function(samples, parameter, ...) {
-      captured <<- list(samples = samples, parameter = parameter, dots = list(...))
-      return(structure(list(), class = "mock_plot"))
-    },
-    .package = "BayesTools"
-  )
-
-  out <- plot(
-    fits[["bcg_meta-analysis"]],
-    parameter          = "mu",
-    plot_type          = "ggplot",
-    density_method     = "IWMDE",
-    density_control    = list(n_points = 20, samples = 50)
-  )
-
-  posterior_density <- BayesTools::posterior_metadata(
-    captured[["samples"]][["mu"]],
-    "posterior_density"
-  )
-
-  expect_s3_class(out, "mock_plot")
-  expect_equal(captured[["parameter"]], "mu")
-  expect_equal(captured[["dots"]][["density_method"]], "precomputed")
-  expect_equal(posterior_density[["status"]], "ok")
-  expect_equal(posterior_density[["density_method"]], "IWMDE")
-  expect_equal(posterior_density[["diagnostics"]][["estimator"]], "iwmde")
-})
-
 
 test_that("plot.brma fails closed when an explicit estimator is rejected", {
 
@@ -503,251 +336,100 @@ test_that("plot.brma fails closed when an explicit estimator is rejected", {
 })
 
 
-test_that("plot.brma forwards qCMDE density on the fitted coefficient scale", {
+test_that("plot.brma uses exact fitted and original-scale coefficient targets", {
 
-  captured <- NULL
-  .local_mock_iwmde_estimate_success()
-  testthat::local_mocked_bindings(
-    plot_posterior = function(samples, parameter, ...) {
-      captured <<- list(samples = samples, parameter = parameter, dots = list(...))
-      return(structure(list(), class = "mock_plot"))
-    },
-    .package = "BayesTools"
-  )
-
-  plot(
-    fits[["bcg_meta-regression"]],
-    parameter_mods            = "year",
-    standardized_coefficients = TRUE,
-    plot_type                 = "ggplot",
-    density_method            = "qCMDE",
-    density_control           = list(n_points = 20, samples = 20)
-  )
-
-  plotted_samples   <- captured[["samples"]][[captured[["parameter"]]]]
-  posterior_density <- BayesTools::posterior_metadata(
-    plotted_samples,
-    "posterior_density"
-  )
-
-  expect_equal(captured[["dots"]][["density_method"]], "precomputed")
-  expect_null(posterior_density[["diagnostics"]][["plot_scale_transform"]])
-  expect_lte(
-    max(abs(posterior_density[["x"]])),
-    max(abs(as.numeric(plotted_samples))) + .05
-  )
+  fit <- fits[["bcg_meta-regression"]]
+  draws <- as.numeric(coda::as.mcmc(fit$fit)[, "mu_year"])
+  scale <- BayesTools::JAGS_formula_design(fit$fit, "mu")$formula_scale$mu_year$sd
+  for (standardized in c(TRUE, FALSE)) {
+    captured <- .capture_density_plot(
+      fit, parameter_mods = "year", standardized_coefficients = standardized,
+      density_method = "qCMDE", density_control = list(n_points = 20, samples = 20),
+      estimator = .mock_iwmde_estimate_success()
+    )
+    .expect_estimated_layers(captured, "qCMDE")
+    estimate <- captured$estimates[[1L]]
+    if (standardized) {
+      expect_null(estimate$density$diagnostics$plot_scale_transform)
+      expect_lte(max(abs(estimate$density$x)), max(abs(draws)) + .05)
+      expect_equal(range(estimate$density$x), range(draws), tolerance = 1e-12)
+    } else {
+      expect_identical(estimate$target$type, "linear")
+      expect_equal(range(estimate$density$x), range(draws / scale), tolerance = 1e-12)
+    }
+  }
 })
 
+.expect_factor_grids <- function(captured, method) {
+  .expect_estimated_layers(captured, method)
+  expect_length(captured$data$levels, length(captured$estimates))
+  for (i in seq_along(captured$estimates)) {
+    record <- captured$estimates[[i]]
+    layer <- captured$data$layers[[i]]
+    expect_identical(record$metadata$level, captured$data$levels[[i]])
+    expect_identical(record$metadata$parameter, layer$name)
+    expect_identical(record$target[["conditional"]], layer$posterior$event)
+  }
+}
 
-test_that("plot.brma uses exact original-scale coefficient targets", {
-
-  captured                <- NULL
-  captured_parameter_spec <- NULL
-  estimate                <- .mock_iwmde_estimate_success()
-  testthat::local_mocked_bindings(
-    .iwmde_estimate = function(..., parameter_spec) {
-      captured_parameter_spec <<- parameter_spec
-      estimate(..., parameter_spec = parameter_spec)
-    },
-    .package = "RoBMA"
-  )
-  testthat::local_mocked_bindings(
-    plot_posterior = function(samples, parameter, ...) {
-      captured <<- list(samples = samples, parameter = parameter, dots = list(...))
-      return(structure(list(), class = "mock_plot"))
-    },
-    .package = "BayesTools"
-  )
-
-  out <- plot(
-    fits[["bcg_meta-regression"]],
-    parameter_mods   = "year",
-    plot_type        = "ggplot",
-    density_method   = "qCMDE",
-    density_control  = list(n_points = 20, samples = 20)
-  )
-
-  plotted_samples   <- captured[["samples"]][[captured[["parameter"]]]]
-  posterior_density <- BayesTools::posterior_metadata(
-    plotted_samples,
-    "posterior_density"
-  )
-
-  expect_s3_class(out, "mock_plot")
-  expect_identical(captured_parameter_spec[["type"]], "linear")
-  expect_equal(
-    range(posterior_density[["x"]]),
-    range(as.numeric(plotted_samples)),
-    tolerance = 1e-12
-  )
-  expect_equal(captured[["dots"]][["density_method"]], "precomputed")
-})
-
-
-test_that("plot.brma forwards attached qCMDE/IWMDE densities for factor terms", {
+test_that("plot.brma uses precomputed qCMDE/IWMDE densities for factor terms", {
 
   skip_if_missing_fits("bcg_meta-regression2")
-
-  for (case in list(
-    list(method = "qCMDE", samples = 20L, standardized = FALSE),
-    list(method = "IWMDE", samples = 50L, standardized = FALSE),
-    list(method = "qCMDE", samples = 20L, standardized = TRUE),
-    list(method = "IWMDE", samples = 50L, standardized = TRUE)
-  )) {
-    captured <- NULL
-    .local_mock_iwmde_estimate_success()
-    testthat::local_mocked_bindings(
-      plot_posterior = function(samples, parameter, ...) {
-        captured <<- list(samples = samples, parameter = parameter, dots = list(...))
-        return(structure(list(), class = "mock_plot"))
-      },
-      .package = "BayesTools"
-    )
-
-    expect_warning(
-      out <- plot(
-        fits[["bcg_meta-regression2"]],
-        parameter_mods            = "alloc",
-        plot_type                 = "ggplot",
-        density_method            = case[["method"]],
-        standardized_coefficients = case[["standardized"]],
-        density_control           = list(
-          n_points = 20,
-          samples  = case[["samples"]]
-        )
-      ),
-      NA
-    )
-
-    posterior_densities <- BayesTools::posterior_metadata(
-      captured[["samples"]][[captured[["parameter"]]]],
-      "posterior_densities"
-    )
-
-    expect_s3_class(out, "mock_plot")
-    expect_equal(captured[["dots"]][["density_method"]], "precomputed")
-    expect_false("alternate" %in% names(posterior_densities))
-    expect_true(all(vapply(posterior_densities, function(density) {
-      identical(density[["status"]], "ok") &&
-        identical(density[["density_method"]], case[["method"]])
-    }, logical(1))))
-    expect_factor_precomputed_densities(captured, case[["method"]])
+  for (method in c("qCMDE", "IWMDE")) {
+    for (standardized in c(FALSE, TRUE)) {
+      expect_no_warning(captured <- .capture_density_plot(
+        fits[["bcg_meta-regression2"]], parameter_mods = "alloc",
+        density_method = method, standardized_coefficients = standardized,
+        density_control = list(n_points = 20, samples = if (method == "qCMDE") 20L else 50L),
+        estimator = .mock_iwmde_estimate_success()
+      ))
+      expect_identical(captured$data$levels, c("random", "systematic"))
+      expect_false("alternate" %in% captured$data$levels)
+      .expect_factor_grids(captured, method)
+    }
   }
 })
 
-
-test_that("plot.brma forwards qCMDE/IWMDE densities for single-column factor terms", {
+test_that("single-column factor density estimates and plotted draws share the same event", {
 
   skip_if_missing_fits("dat.lehmann2018_RoBMA_mods")
-
-  for (case in list(
-    list(method = "qCMDE", samples = 20L, conditional = FALSE),
-    list(method = "IWMDE", samples = 50L, conditional = FALSE),
-    list(method = "qCMDE", samples = 20L, conditional = TRUE),
-    list(method = "IWMDE", samples = 50L, conditional = TRUE)
-  )) {
-    captured <- NULL
-    .local_mock_iwmde_estimate_success()
-    testthat::local_mocked_bindings(
-      plot_posterior = function(samples, parameter, ...) {
-        captured <<- list(samples = samples, parameter = parameter, dots = list(...))
-        return(structure(list(), class = "mock_plot"))
-      },
-      .package = "BayesTools"
-    )
-
-    expect_warning(
-      out <- plot(
-        fits[["dat.lehmann2018_RoBMA_mods"]],
-        parameter_mods  = "Preregistered",
-        conditional     = case[["conditional"]],
-        plot_type       = "ggplot",
-        density_method  = case[["method"]],
-        density_control = list(
-          n_points = 20,
-          samples  = case[["samples"]]
-        )
-      ),
-      NA
-    )
-
-    sample              <- captured[["samples"]][[captured[["parameter"]]]]
-    posterior_densities <- BayesTools::posterior_metadata(sample, "posterior_densities")
-
-    expect_s3_class(out, "mock_plot")
-    expect_equal(captured[["dots"]][["density_method"]], "precomputed")
-    expect_true(length(posterior_densities) > 0L)
-    expect_true(all(vapply(posterior_densities, function(density) {
-      identical(density[["status"]], "ok") &&
-        identical(density[["density_method"]], case[["method"]])
-    }, logical(1))))
-    if (isTRUE(case[["conditional"]])) {
-      condition_keys <- unique(vapply(posterior_densities, function(density) {
-        key <- density[["condition_key"]]
-        if (is.null(key)) {
-          return(NA_character_)
-        }
-        return(as.character(key))
-      }, character(1)))
-      condition <- BayesTools::posterior_metadata(sample, "condition")
-      expect_true(condition[["condition_key"]] %in% condition_keys)
+  fit <- fits[["dat.lehmann2018_RoBMA_mods"]]
+  catalog <- BayesTools::parameter_catalog(fit$fit, apply_modifiers = FALSE)
+  for (method in c("qCMDE", "IWMDE")) {
+    for (conditional in c(FALSE, TRUE)) {
+      expect_no_warning(captured <- .capture_density_plot(
+        fit, parameter_mods = "Preregistered", conditional = conditional, density_method = method,
+        density_control = list(n_points = 20, samples = if (method == "qCMDE") 20L else 50L),
+        estimator = .mock_iwmde_estimate_success()
+      ))
+      .expect_factor_grids(captured, method)
+      for (layer in captured$data$layers) {
+        selection <- BayesTools::parameter_catalog_resolve(catalog, layer$name, namespace = "mu")
+        event <- BayesTools::parameter_gate_states(fit$fit, selection)$event
+        expect_identical(layer$posterior$event, if (conditional) "mu_Preregistered" else NULL)
+        expect_equal(layer$posterior$retained_rows, if (conditional) sum(event) else length(event))
+      }
     }
-    expect_factor_precomputed_densities(captured, case[["method"]])
   }
 })
-
 
 test_that("plot.brma forwards fitted-scale densities under BayesTools aliases", {
 
-  skip_if_missing_fits(c(
-    "bcg_meta-regression3b",
-    "bcg_meta-regression4",
-    "dat.lehmann2018_RoBMA_mods2"
-  ))
-
-  cases <- data.frame(
-    name = c(
-      "bcg_meta-regression3b",
-      "bcg_meta-regression4",
-      "dat.lehmann2018_RoBMA_mods2"
-    ),
-    parameter_mods = c(
-      "alloc:year",
-      "alloc:year_before1969",
-      "Preregistered:Gender"
-    ),
-    stringsAsFactors = FALSE
+  terms <- c(
+    "bcg_meta-regression3b" = "alloc:year",
+    "bcg_meta-regression4" = "alloc:year_before1969",
+    "dat.lehmann2018_RoBMA_mods2" = "Preregistered:Gender"
   )
-
-  for (i in seq_len(nrow(cases))) {
-    captured <- NULL
-    .local_mock_iwmde_estimate_success()
-    testthat::local_mocked_bindings(
-      plot_posterior = function(samples, parameter, ...) {
-        captured <<- list(samples = samples, parameter = parameter, dots = list(...))
-        return(structure(list(), class = "mock_plot"))
-      },
-      .package = "BayesTools"
-    )
-
-    expect_warning(
-      out <- plot(
-        fits[[cases[["name"]][[i]]]],
-        parameter_mods           = cases[["parameter_mods"]][[i]],
-        standardized_coefficients = TRUE,
-        plot_type                = "ggplot",
-        density_method           = "qCMDE",
-        density_control          = list(n_points = 20, samples = 20)
-      ),
-      NA
-    )
-
-    expect_s3_class(out, "mock_plot")
-    expect_equal(captured[["dots"]][["density_method"]], "precomputed")
-    expect_factor_precomputed_densities(captured, "qCMDE")
+  skip_if_missing_fits(names(terms))
+  for (name in names(terms)) {
+    expect_no_warning(captured <- .capture_density_plot(
+      fits[[name]], parameter_mods = terms[[name]], standardized_coefficients = TRUE,
+      density_method = "qCMDE", density_control = list(n_points = 20, samples = 20),
+      estimator = .mock_iwmde_estimate_success()
+    ))
+    .expect_factor_grids(captured, "qCMDE")
   }
 })
-
 
 test_that("plot.brma drops qCMDE density when sample scales differ", {
 

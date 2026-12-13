@@ -17,7 +17,7 @@ test_that("conditional selection accepts equivalent covariance representations w
 
   # Exercise the real pre-fit boundary without running a sampler.
   testthat::local_mocked_bindings(
-    .fit = function(object) list(),
+    .fit = function(object) .synthetic_constant_fit(),
     .stop_fit_errors = function(...) NULL,
     .object_summary = function(...) list(),
     .object_coefficients = function(...) list(),
@@ -1173,7 +1173,7 @@ test_that("JAGS instantiates the certified factor distribution", {
 test_that("the early dense rule stays outside rank-one and sampling-conditioned plans", {
 
   testthat::local_mocked_bindings(
-    .fit = function(object) list(),
+    .fit = function(object) .synthetic_constant_fit(),
     .stop_fit_errors = function(...) NULL,
     .object_summary = function(...) list(),
     .object_coefficients = function(...) list(),

@@ -123,11 +123,7 @@ test_that("summary routes omit the fixed-zero location intercept", {
     ~ mod,
     prior_effect = .fixed_zero_intercept_point
   )
-  object[["fit"]] <- structure(
-    list(),
-    class      = "BayesTools_fit",
-    prior_list = list()
-  )
+  object <- .test_bind_synthetic_fit(object, .synthetic_constant_fit())
   observed <- NULL
 
   testthat::local_mocked_bindings(

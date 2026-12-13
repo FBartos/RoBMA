@@ -348,13 +348,7 @@ test_that("targeted convergence controls retain product-space indicator checks",
     mu_indicator = 1,
     mu_inclusion = 1
   )
-  fit <- list(
-    mcmc = coda::mcmc.list(
-      coda::mcmc(chain_1),
-      coda::mcmc(chain_2)
-    )
-  )
-  class(fit) <- "BayesTools_fit"
+  fit <- coda::mcmc.list(coda::mcmc(chain_1), coda::mcmc(chain_2))
   attr(fit, "prior_list") <- list(mu = BayesTools::prior_spike_and_slab(
     BayesTools::prior("normal", list(0, 1)),
     prior_inclusion = BayesTools::prior("beta", list(1, 1))
@@ -391,10 +385,7 @@ test_that("convergence rechecks leave structural weights to BayesTools", {
       "omega[3]" = stats::runif(200, 0.2, 0.5)
     )
   }
-  fit <- list(
-    mcmc = coda::mcmc.list(coda::mcmc(make_chain()), coda::mcmc(make_chain()))
-  )
-  class(fit) <- "BayesTools_fit"
+  fit <- coda::mcmc.list(coda::mcmc(make_chain()), coda::mcmc(make_chain()))
   weightfunction <- BayesTools::prior_weightfunction(
     "one-sided", c(.025, .05), BayesTools::wf_cumulative(c(1, 1, 1))
   )
@@ -573,25 +564,20 @@ test_that("brma_samples metadata must match sample rows", {
 
 test_that("brma_samples chain info preserves only balanced chains", {
 
-  balanced_fit <- list(
-    mcmc = list(
-      matrix(seq_len(4), nrow = 2),
-      matrix(seq_len(4), nrow = 2)
-    )
-  )
-  unequal_fit <- list(
-    mcmc = list(
-      matrix(seq_len(2), nrow = 1),
-      matrix(seq_len(4), nrow = 2)
-    )
-  )
+  chain <- coda::mcmc(cbind(alpha = 1:2, beta = 3:4))
+  balanced_fit <- as_bayestools_fit(coda::mcmc.list(chain, chain))
+
+  # A sealed fit requires balanced chains. Exercise the fallback with a
+  # truncated chain in the coda input, without constructing an invalid fit.
+  unequal_chains <- coda::as.mcmc.list(balanced_fit)
+  unequal_chains[[1L]] <- coda::mcmc(cbind(alpha = 1L, beta = 2L))
 
   expect_equal(
     RoBMA:::.brma_samples_chain_info(balanced_fit, n_samples = 4),
     list(n_chains = 2L, n_iter = 2L)
   )
   expect_equal(
-    RoBMA:::.brma_samples_chain_info(unequal_fit, n_samples = 3),
+    RoBMA:::.brma_samples_chain_info(unequal_chains, n_samples = 3),
     list(n_chains = 1L, n_iter = 3L)
   )
 })

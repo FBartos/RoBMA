@@ -278,7 +278,7 @@
   location <- combine(location, "inner_log_odds_max")
   if (!is.null(location)) location[["inner_log_odds_max"]][!is.finite(location[["inner_log_odds_max"]])] <- NA_real_
   screened <- .sampler_screened_combine(screened)
-  sojourns <- .sampler_bias_sojourn_record(fit, declarations, indicator)
+  sojourns <- .sampler_bias_sojourn_record(BayesTools::bt_execution(fit), declarations, indicator)
   if (is.null(location) && is.null(screened) && is.null(bias) && is.null(sojourns)) return(NULL)
   out <- list(location = location, screened = screened)
   if (!is.null(bias)) out[c("bias", "bias_labels")] <- list(bias, bias_labels)
@@ -292,13 +292,12 @@
 # the block's bias declaration), per chain from all retained draws of the
 # indicator in the fit; NULL without the declaration or when the indicator is
 # not monitored.
-.sampler_bias_sojourn_record <- function(fit, declarations, indicator) {
+.sampler_bias_sojourn_record <- function(execution, declarations, indicator) {
 
   declared <- any(vapply(declarations[["joint"]][["markers"]], function(marker) {
     identical(marker[["tag"]], "robma_location_bias")
   }, logical(1L)))
   if (!declared) return(NULL)
-  execution <- BayesTools::bt_execution(fit)
   codes <- execution[["data"]][["RoBMA_location_bias_codes"]]
   if (is.null(codes)) return(NULL)
   chains <- execution[["mcmc"]]

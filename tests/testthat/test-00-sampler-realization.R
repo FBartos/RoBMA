@@ -9,8 +9,10 @@ test_that("a replayed sampler report resolves singleton aliases on each worker",
   requested <- list(joint = "gaussian", specialized = TRUE, nested_weights = FALSE,
                     probabilities = c(" gate [ 1 ] ", normalized[-1L]))
   state <- list(gate = 2, vector = c(1, 2), matrix = matrix(1, 1L, 1L))
-  fit <- structure(list(samplers = first, end_state = list(state, state)),
-                   sampler_declarations = list(joint = list(), probabilities = data.frame(node = normalized)))
+  chain <- coda::mcmc(cbind(gate = c(1, 2)))
+  fit <- as_bayestools_fit(coda::mcmc.list(chain, chain), end_state = list(state, state))
+  fit$samplers <- first
+  attr(fit, "sampler_declarations") <- list(joint = list(), probabilities = data.frame(node = normalized))
   fitted <- .sampler_request_record(fit, requested)
 
   second[["Sampler"]][[1L]] <- "base::Finite"

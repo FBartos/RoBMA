@@ -286,6 +286,13 @@ test_that("known-V BLUP helper rejects unsolvable covariance blocks", {
 
 test_that("LOO chain IDs require retained MCMC draws", {
 
+  chains <- coda::mcmc.list(coda::mcmc(cbind(mu = 1:3)), coda::mcmc(cbind(mu = 4:6)))
+  fit <- as_bayestools_fit(chains)
+  expected <- rep(1:2, each = 3L)
+  expect_identical(.loo_chain_id(fit, 6L), expected)
+  expect_identical(.loo_chain_id(chains, 6L), expected)
+  expect_identical(.loo_chain_id(chains[[1L]], 3L), rep(1L, 3L))
+  expect_error(.loo_chain_id(fit, 5L), "expected 5 posterior rows but got 6", fixed = TRUE)
   expect_error(
     .loo_chain_id(list(sample = 10), n_samples = 10),
     "fitted MCMC draws are missing"

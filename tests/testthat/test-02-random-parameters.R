@@ -854,7 +854,7 @@ test_that("allocated component SD targets retain their replacement structure", {
     weight = cbind(0.25, 0.75),
     eta    = cbind(1, 3)
   ))
-  samples    <- as.matrix(object[["fit"]][[1L]])
+  samples    <- as.matrix(coda::as.mcmc.list(object[["fit"]])[[1L]])
   term       <- attr(object[["fit"]], "formula_design")[["mu"]][["random_effects"]][[1L]]
   allocation <- term[["sd_binding"]][["allocations"]][[1L]]
   source     <- allocation[["source"]][["name"]]

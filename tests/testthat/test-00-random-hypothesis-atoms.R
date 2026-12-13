@@ -173,7 +173,7 @@ test_that("realized allocation gates define aggregate and proportion states", {
 
   # The study share is gated (gate 0, 1, 0, 1); the esid share is not.
   object  <- gated_random_object(n = 4L)
-  samples <- as.matrix(object[["fit"]][[1L]])
+  samples <- as.matrix(BayesTools::bt_execution(object[["fit"]])$mcmc[[1L]])
   gate    <- samples[, "mu__xRE_ALLOCx_split__include_study_indicator"] == 1
   context <- list(object = object, posterior_samples = samples)
   states  <- function(parameter) {

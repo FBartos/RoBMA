@@ -43,20 +43,22 @@ test_that("scalar multivariate coefficients use the public mu label", {
   data <- structure(list(), mods = FALSE)
   for (intercept in c("intercept", "(mu) intercept")) {
     object <- structure(
-      list(data = data, coefficients = stats::setNames(.25, intercept)),
+      list(priors = list(), data = data, coefficients = stats::setNames(.25, intercept)),
       class = c("brma.mv", "brma")
     )
+    object <- .test_bind_synthetic_fit(object, .synthetic_constant_fit())
     expect_identical(coef(object), c(mu = .25))
     expect_identical(names(object[["coefficients"]]), intercept)
   }
 
   moderated <- structure(
     list(
-      data = structure(list(), mods = TRUE),
+      priors = list(), data = structure(list(), mods = TRUE),
       coefficients = c("(mu) intercept" = .1, ablat = .2, "alloc[systematic]" = .3)
     ),
     class = c("brma.mv", "brma")
   )
+  moderated <- .test_bind_synthetic_fit(moderated, .synthetic_constant_fit())
   expect_identical(
     coef(moderated),
     c("(mu) intercept" = .1, ablat = .2, "alloc[systematic]" = .3)

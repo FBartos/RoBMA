@@ -29,11 +29,13 @@
 .validate_density_plot <- function(payload, posterior) {
 
   keys <- c("parameter", "component", "label", "conditional", "method", "transform", "input_measure",
-            "output_measure", "levels", "selected", "individual", "layers")
+            "output_measure", "prior_style", "levels", "selected", "individual", "layers")
   methods <- if (posterior) c("KDE", "qCMDE", "IWMDE") else "prior"
   if (!is.list(payload) || !identical(names(payload), keys) ||
       !all(vapply(payload[c("parameter", "component", "label", "method", "transform",
                            "input_measure", "output_measure")], .density_plot_string, logical(1))) ||
+      !.density_plot_string(payload$prior_style) ||
+      !payload$prior_style %in% c("ordinary", "ordered_cell", "ordered_term") ||
       !payload$method %in% methods || !.density_plot_flag(payload$conditional) ||
       (!posterior && payload$conditional) || !.density_plot_flag(payload$individual)) {
     .prepared_plot_error("Invalid density plot specification.")
@@ -53,6 +55,8 @@
     if (!is.list(layer) || !identical(names(layer), c("id", "name", "scale", "posterior", "prior")) ||
         !all(vapply(layer[1:3], .density_plot_string, logical(1))) || layer$id %in% ids ||
         is.null(layer$posterior) == posterior || (!posterior && is.null(layer$prior)) ||
+        (payload$prior_style != "ordinary" && (!posterior || is.null(layer$prior))) ||
+        (payload$prior_style == "ordered_cell" && !is.null(levels)) ||
         is.null(layer$prior) != is.null(layers[[1]]$prior)) {
       .prepared_plot_error("Invalid density layer.")
     }
@@ -101,7 +105,8 @@
     if (!is.list(dots_prior)) .prepared_plot_error("Prior styles must be a named list.")
     .prepared_styles(list(), dots_prior, .plot_dots_allowed())
   }
-  dots <- .set_dots_plot(..., n_levels = max(1L, length(payload$levels)))
+  styles <- .plot_density_styles(list(...), dots_prior, max(1L, length(payload$levels)), payload$prior_style)
+  dots <- styles$posterior
   if (is.null(dots$par_name)) dots$par_name <- payload$label
   prior_only <- identical(payload$method, "prior")
   if (!prior_only) .warn_density_plot(payload)
@@ -109,7 +114,8 @@
   curves <- if (prior_only) priors else lapply(payload$layers, function(x) x$posterior$curve)
   args <- list(curves = curves, priors = if (!prior_only) priors, levels = payload$levels,
                selected = payload$selected, individual = payload$individual, plot_type = plot_type,
-               dots_prior = .set_dots_prior(dots_prior))
+               dots_prior = styles$prior,
+               ordered = identical(payload$prior_style, "ordered_term") && !is.null(payload$levels))
   do.call(BayesTools::draw_density_curves, c(args, dots), quote = TRUE)
 }
 

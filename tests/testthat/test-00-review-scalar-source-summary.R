@@ -40,7 +40,7 @@
   object <- review_attach_replay(setup, samples)
   BayesTools::JAGS_validate_fit_contract(object$fit, requires = c(
     "name_encoding", "formula_name_map", "formula_design", "parameter_map", "draw_geometry"))
-  stopifnot(identical(class(object), class(setup$object)))
+  stopifnot(identical(class(object), setdiff(class(setup$object), "only_priors.brma")))
   list(object = object, setup = setup, samples = samples, allocation = allocation,
     weights = weights, required = required)
 }

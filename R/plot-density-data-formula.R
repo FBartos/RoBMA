@@ -43,7 +43,8 @@
   }
   estimate <- if (.density_method_uses_precomputed(method)) {
     spec <- .plot_brma_formula_parameter_spec(object, owner, entry, FALSE)
-    .density_estimated_curve(object, sel, if (conditional) owner, method, control, spec)
+    .density_estimated_curve(object, sel, if (conditional) owner, method, control, spec,
+                             diagnostic_parameter = entry[["parameter"]])
   }
   post <- .density_projected_curve(leaf, as.numeric(leaf), nrow(coda::as.mcmc(fit)), transformation,
                                     estimate$density, estimate$warning, reflect = TRUE,

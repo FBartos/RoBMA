@@ -10,13 +10,15 @@ test_that("cache retention is opt-in and removal only drops the object's referen
     "Option 'selection.cache_retain' must be TRUE or FALSE.")
   expect_null(conditionCall(error))
 
-  fit <- list(draws = matrix(seq_len(6L), ncol = 2L))
+  draws <- cbind(mu = 1:3, tau = 4:6)
+  fit <- as_bayestools_fit(coda::mcmc.list(coda::mcmc(draws)))
   attr(fit, "runtime_state") <- list(list(payload = as.raw(1:16)))
-  object <- structure(list(fit = fit, summary = "unchanged"), class = "brma")
+  object <- .test_bind_synthetic_fit(
+    structure(list(priors = list(), summary = "unchanged"), class = "brma"), fit)
   before <- selection_cache_info()
   cleared <- remove_selection_cache(object)
   expect_null(attr(cleared[["fit"]], "runtime_state", exact = TRUE))
-  expect_identical(cleared[["fit"]][["draws"]], object[["fit"]][["draws"]])
+  expect_identical(coda::as.mcmc.list(cleared[["fit"]]), coda::as.mcmc.list(object[["fit"]]))
   expect_identical(cleared[["summary"]], object[["summary"]])
   expect_identical(attr(object[["fit"]], "runtime_state"), attr(fit, "runtime_state"))
   expect_identical(selection_cache_info(), before)

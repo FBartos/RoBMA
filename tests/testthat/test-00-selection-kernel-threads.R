@@ -363,9 +363,9 @@ test_that("object-facing post-fit entry points inherit a parallel fit budget", {
   on.exit(do.call(RoBMA.options, previous_options), add = TRUE)
   RoBMA.options(native_threads = NA_integer_, max_cores = 3L)
   .native_threads_configure(5L)
-  object <- structure(
-    list(fit_control = list(parallel = TRUE), fit = list()),
-    class = "brma"
+  object <- .test_bind_synthetic_fit(
+    structure(list(fit_control = list(parallel = TRUE), priors = list()), class = "brma"),
+    .synthetic_constant_fit()
   )
 
   testthat::local_mocked_bindings(

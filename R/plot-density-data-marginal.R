@@ -80,7 +80,7 @@
   list(parameter = target, component = input$selected$label, label = .plot_parameter_label("mu", effect),
        conditional = input$type == "conditional", method = input$method,
        transform = effect$transform, input_measure = effect$input_measure, output_measure = effect$output_measure,
-       levels = names(values), selected = seq_along(values), individual = FALSE, layers = layers)
+       prior_style = "ordinary", levels = names(values), selected = seq_along(values), individual = FALSE, layers = layers)
 }
 
 .validate_plot_marginal_means <- function(payload) {

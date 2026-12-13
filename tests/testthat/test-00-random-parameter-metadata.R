@@ -126,28 +126,40 @@ test_that("bulk and single random share draws check optional replay monitors", {
     original <- review_attach_replay(setup, if(monitored) valid else draws)
     selected <- .brma_parameter_select_entry(original, "tau2_prop(x)", component = "random")$selection
     expect_identical(source %in% selected$quantities$extraction_key[[1L]]$dependencies, monitored)
-    replay <- function(samples){
-      object <- original
-      object$fit <- BayesTools::JAGS_with_draws(original$fit, coda::mcmc(samples))
-      object
-    }
-    for(samples in list(valid, draws)){
-      object <- replay(samples)
-      expect_equal(as.numeric(as.matrix(BayesTools::parameter_draws(object, selected))), weights)
-      bulk <- .brma_random_parameter_extract_fit(object$fit)$samples
+    # A view can omit optional monitors while retaining the original map.
+    # Public analysis methods require a complete, freshly bound source.
+    replay <- function(samples) BayesTools::JAGS_with_draws(original$fit, coda::mcmc(samples))
+    for (samples in list(valid, draws)) {
+      view <- replay(samples)
+      expect_equal(as.numeric(as.matrix(BayesTools::parameter_draws(view, selected))), weights)
+      expect_equal(as.numeric(as.matrix(BayesTools::parameter_draws(
+        original, selected, model_samples = samples))), weights)
+      bulk <- .brma_random_parameter_extract_fit(view)$samples
       expect_equal(as.numeric(bulk[, "(mu) tau2_prop(x)"]), weights)
+      object <- review_attach_replay(setup, samples)
       expect_equal(as.numeric(as_draws_matrix(object)[, "tau2_prop(x)"]), weights)
+      expect_identical(source %in% colnames(as_draws_matrix(object, include_auxiliary = TRUE)),
+                       source %in% colnames(samples))
     }
-    object <- replay(invalid)
-    expect_error(BayesTools::parameter_draws(object, selected), class = "BayesTools_random_effect_allocation_out_of_support")
-    expect_error(.brma_random_parameter_extract_fit(object$fit), class = "BayesTools_random_effect_allocation_out_of_support")
-    expect_error(as_draws_matrix(object), class = "BayesTools_random_effect_allocation_out_of_support")
+    invalid_view <- replay(invalid)
+    expect_error(BayesTools::parameter_draws(invalid_view, selected),
+                 class = "BayesTools_random_effect_allocation_out_of_support")
+    expect_error(BayesTools::parameter_draws(original, selected, model_samples = invalid),
+                 class = "BayesTools_random_effect_allocation_out_of_support")
+    expect_error(.brma_random_parameter_extract_fit(invalid_view),
+                 class = "BayesTools_random_effect_allocation_out_of_support")
+    expect_error(as_draws_matrix(review_attach_replay(setup, invalid)),
+                 class = "BayesTools_random_effect_allocation_out_of_support")
     if (monitored) {
-      expect_true(source %in% colnames(as_draws_matrix(replay(valid), include_auxiliary = TRUE)))
-      expect_false(source %in% colnames(as_draws_matrix(replay(draws), include_auxiliary = TRUE)))
+      expect_true(source %in% colnames(as.matrix(.brma_materialize_export_draws(replay(valid), TRUE))))
+      expect_false(source %in% colnames(as.matrix(.brma_materialize_export_draws(replay(draws), TRUE))))
       incomplete <- replay(draws[, colnames(draws) != "mu_x", drop = FALSE])
-      expect_error(as_draws_matrix(incomplete), "mu_x", fixed = TRUE,
+      expect_error(.brma_materialize_export_draws(incomplete, FALSE), "mu_x", fixed = TRUE,
                    class = "BayesTools_draws_view_coordinate_unavailable")
+      swapped <- original
+      swapped$fit <- incomplete
+      expect_error(as_draws_matrix(swapped), class = "RoBMA_refit_required")
+      expect_error(BayesTools::parameter_draws(swapped, selected), class = "RoBMA_refit_required")
     }
   }
 })
@@ -215,9 +227,10 @@ test_that("RoBMA renders BayesTools random quantities by its I/O names", {
     .brma_random_parameter_io_aliases(catalog, study_sd),
     data.frame(
       alias      = c(
-        "study: tau(intercept)", "(mu) study: tau", "study: tau", "tau"
+        "study: tau(intercept)", "tau(1 | study)", "tau(1|study)",
+        "(mu) study: tau", "study: tau", "tau"
       ),
-      simplified = c(FALSE, TRUE, TRUE, TRUE),
+      simplified = c(FALSE, FALSE, FALSE, TRUE, TRUE, TRUE),
       stringsAsFactors = FALSE
     )
   )
@@ -245,10 +258,7 @@ test_that("cs() correlations are selectable by their pairwise aliases", {
   ))
   attr(fit, "prior_list")     <- result[["prior_list"]]
   attr(fit, "formula_design") <- list(mu = result[["formula_design"]])
-  object <- structure(
-    list(fit = as_bayestools_fit(fit), data = structure(list(), random = TRUE)),
-    class = c("RoBMA", "brma.mv", "brma")
-  )
+  object <- .synthetic_random_analysis(fit)
   catalog    <- BayesTools::parameter_catalog(object[["fit"]])
   quantities <- catalog[["quantities"]]
   correlation <- quantities[["quantity_id"]][

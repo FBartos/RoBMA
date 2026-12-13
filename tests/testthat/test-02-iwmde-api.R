@@ -861,8 +861,8 @@ test_that("density gates use bulk and 5/95 tail checkpoints", {
 
 test_that("plot density errors retain semantic targets and computed diagnostics", {
 
-  parameter <- "(mu) study: tau"
-  fit <- structure(list(fit = list()), class = "brma")
+  fit <- review_allocated_source_replay("uniform")$object
+  class(fit) <- setdiff(class(fit), "only_priors.brma")
   diagnostic <- list(
     parameter   = "allocation_sd",
     status      = "ok",
@@ -882,30 +882,20 @@ test_that("plot density errors retain semantic targets and computed diagnostics"
     ),
     plan = list(row_states = list(list(prior_evaluator = function(...) fit)))
   )
-  samples <- stats::setNames(list(c(.1, .2)), parameter)
-  attr(samples, "random_parameter_label") <- "study: tau"
-  attr(samples, "iwmde_diagnostics") <- list(parameter = diagnostic)
-  supplied_target <- NULL
+  supplied_target <- character()
   testthat::local_mocked_bindings(
-    .iwmde_check_density_method_supported = function(...) invisible(NULL),
-    .check_and_select_plot_parameter = function(...) list(
-      parameter = parameter, component = "random"),
-    .brma_parameter_select_entry = function(...) list(component = "random"),
-    .plot_output_setup = function(...) NULL,
-    .brma_random_parameter_mixed_posterior = function(...) samples,
     .brma_random_parameter_density_target = function(...) {
-
       list(parameter = "allocation_sd", parameter_spec = list(type = "primitive"))
     },
-    .plot_brma_attach_iwmde = function(object, samples, parameter, ...) {
-
-      supplied_target <<- parameter
-      samples
+    .iwmde_estimate_density = function(parameter, ...) {
+      supplied_target <<- c(supplied_target, parameter)
+      list(diagnostics = list(density = diagnostic))
     },
     .package = "RoBMA"
   )
 
   errors <- list(
+    tryCatch(prepare_plot(fit, "posterior", "study: tau", density_method = "qCMDE"), error = identity),
     tryCatch(plot(fit, "study: tau", density_method = "qCMDE"), error = identity),
     tryCatch(lines(fit, "study: tau", density_method = "qCMDE",
                    plot_type = "ggplot"), error = identity)
@@ -925,10 +915,34 @@ test_that("plot density errors retain semantic targets and computed diagnostics"
     expect_identical(error[["density_diagnostics"]], list(parameter = expected))
     expect_identical(unserialize(serialize(error, NULL)), error)
   }
-  expect_identical(supplied_target, "allocation_sd")
+  expect_identical(supplied_target, rep("allocation_sd", length(errors)))
   expect_true(is.function(
     diagnostic[["plan"]][["row_states"]][[1L]][["prior_evaluator"]]
   ))
+})
+
+
+test_that("a rejected scaled SD grid names the public quantity and retains the estimator scale", {
+  fit <- review_scaled_allocation_replay()$object
+  class(fit) <- setdiff(class(fit), "only_priors.brma")
+  target <- .brma_random_parameter_density_target(fit, "tau(x)", operation = "plots")
+  expect_false(identical(target$parameter, "tau(x)"))
+  errors <- list(
+    tryCatch(prepare_plot(fit, "posterior", "tau(x)", density_method = "qCMDE"), error = identity),
+    tryCatch(plot(fit, "tau(x)", density_method = "qCMDE", plot_type = "ggplot"), error = identity),
+    tryCatch(lines(fit, "tau(x)", density_method = "qCMDE", plot_type = "ggplot"), error = identity)
+  )
+  for (error in errors) {
+    expect_s3_class(error, "RoBMA_density_plot_error")
+    expect_identical(error$parameter, "tau(x)")
+    expect_match(conditionMessage(error), "qCMDE density for 'tau(x)' was rejected by diagnostics", fixed = TRUE)
+    expect_named(error$density_diagnostics, "parameter")
+    details <- error$density_diagnostics$parameter
+    expect_identical(details$display_transform, target$display_transform)
+    expect_identical(details$estimator_scale$parameter, target$parameter)
+    expect_null(details$estimator_scale$plan)
+  }
+  expect_identical(conditionMessage(errors[[1L]]), conditionMessage(errors[[3L]]))
 })
 
 

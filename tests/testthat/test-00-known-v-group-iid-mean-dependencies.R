@@ -41,7 +41,7 @@ test_that("group-IID q shortcuts require declared fixed-mean invariance", {
     object <- helpers$review_attach_replay(setup, samples)
     BayesTools::JAGS_validate_fit_contract(object$fit, requires = c('name_encoding', 'formula_name_map',
       'formula_design', 'parameter_map', 'draw_geometry'))
-    stopifnot(identical(class(object), class(setup$object)), all(is.finite(samples)))
+    stopifnot(identical(class(object), setdiff(class(setup$object), "only_priors.brma")), all(is.finite(samples)))
     quantities <- BayesTools::parameter_catalog(object$fit)$quantities
     selected <- quantities[quantities$role == 'random_sd', , drop = FALSE]
     selected <- selected[vapply(selected$extraction_key, function(key) identical(key$source_parameter, source), logical(1)), , drop = FALSE]

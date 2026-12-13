@@ -139,7 +139,7 @@
 }
 
 .density_estimated_curve <- function(object, selection, event, method, control, spec = NULL,
-                                     target = NULL, level = NULL) {
+                                     target = NULL, level = NULL, diagnostic_parameter) {
 
   q <- selection[["quantities"]]
   key <- q[["extraction_key"]][[1L]]
@@ -158,8 +158,11 @@
   diagnostic <- result[["diagnostics"]][["density"]]
   if (!identical(diagnostic[["status"]], "ok") || is.null(result[["posterior_density"]])) {
     diagnostic <- .plot_brma_display_iwmde_diagnostic(diagnostic, target$display_transform)
-    details <- structure(list(), iwmde_diagnostics = stats::setNames(list(diagnostic), parameter))
-    stop(.plot_brma_iwmde_unavailable_error(details, method, parameter))
+    # The estimator may operate on a different coordinate from the plotted
+    # quantity. Keep that coordinate inside the diagnostic for inspection.
+    key <- if (is.null(level)) "parameter" else parameter
+    details <- structure(list(), iwmde_diagnostics = stats::setNames(list(diagnostic), key))
+    stop(.plot_brma_iwmde_unavailable_error(details, method, diagnostic_parameter))
   }
   density <- result[["posterior_density"]]
   atoms <- diagnostic[["point_masses"]]
@@ -201,7 +204,7 @@
 }
 
 .density_posterior_curve <- function(object, selection, conditional, owner, transformation,
-                                     method, control, target = NULL, level = NULL) {
+                                     method, control, diagnostic_parameter, target = NULL, level = NULL) {
 
   fit <- object[["fit"]]
   q <- selection[["quantities"]]
@@ -253,7 +256,7 @@
   warnings <- character()
   if (any(continuous) && .density_method_uses_precomputed(method)) {
     estimate <- .density_estimated_curve(object, selection, if (!is.null(event)) owner, method, control,
-                                          target = target, level = level)
+                                          target = target, level = level, diagnostic_parameter = diagnostic_parameter)
     density <- estimate[["density"]]
     atoms <- estimate[["atoms"]][, c("x", "mass"), drop = FALSE]
     warnings <- estimate[["warning"]]
@@ -279,15 +282,17 @@
   }
   if (conditional && !.is_RoBMA(object)) stop("'conditional' plots are available only for RoBMA objects.", call. = FALSE)
   method <- .density_method_normalize(density_method)
-  if (.density_method_uses_precomputed(method)) .iwmde_check_density_method_supported(object, method)
-  control <- if (.density_method_uses_precomputed(method) || !is.null(density_control)) {
+  precomputed <- .density_method_uses_precomputed(method)
+  if (precomputed) .iwmde_check_density_method_supported(object, method)
+  control <- if (precomputed || !is.null(density_control)) {
     .density_control_normalize(method, density_control)
   }
   entry <- .check_and_select_plot_parameter(parameter, parameter_mods, parameter_scale,
                                             object = object, component = component)
   target <- NULL
-  if (.density_method_uses_precomputed(method)) {
-    if (identical(entry[["component"]], "random")) {
+  random <- identical(entry[["component"]], "random")
+  if (precomputed) {
+    if (random) {
       if (conditional) .iwmde_stop_unavailable(.iwmde_unavailable(
         reason = "Conditional random-effect plots support 'density_method = \"KDE\"' only.",
         type = "conditional_random"))
@@ -298,6 +303,7 @@
       .density_target_unavailable("This density method requires the dedicated ordered estimator.")
     }
   }
+  prior_style <- .plot_brma_prior_style(object, entry, posterior && prior && !random && !precomputed)
   targets <- .density_plot_targets(object, entry, standardized_coefficients, level, individual)
   original <- .density_original_basis(object, entry, targets, standardized_coefficients, posterior)
   if (original && !posterior) {
@@ -308,20 +314,23 @@
   if (!posterior) .check_plot_prior_output(effect, entry[["parameter"]])
   transformation <- .effect_plot_transformation(effect)
   owner <- if (is.null(entry[["parent_parameter"]])) entry[["parameter"]] else entry[["parent_parameter"]]
+  diagnostic_parameter <- if (random) {
+    .brma_random_parameter_io_labels(targets$selections[[1L]]$quantities, "label")
+  } else entry[["parameter"]]
   layers <- if (original) {
     .density_original_layers(object, entry, targets, owner, conditional, prior, transformation, method, control, prior_range)
   } else lapply(seq_along(targets$selections), function(i) {
     sel <- targets$selections[[i]]
     q <- sel[["quantities"]]
     post <- if (posterior) .density_posterior_curve(object, sel, conditional, owner, transformation, method,
-      control, target = target, level = targets$levels[targets$selected[i]])
+      control, diagnostic_parameter, target = target, level = targets$levels[targets$selected[i]])
     prior_curve <- if (prior) .density_prior_curve(object[["fit"]], sel, conditional, transformation,
                                                   prior_range, owner, prior_only = !posterior)
     list(id = q[["quantity_id"]], name = q[["canonical_name"]], scale = q[["display_scale"]],
          posterior = post, prior = prior_curve)
   })
-  label <- if (identical(entry[["component"]], "random")) {
-    label <- .brma_random_parameter_specs(targets$selections[[1L]]$quantities)$label
+  label <- if (random) {
+    label <- diagnostic_parameter
     if (.effect_output_active(effect)) paste0(label, " (", effect[["label"]], ")") else label
   } else if (is.null(entry[["parent_parameter"]])) {
     .plot_parameter_label(entry[["parameter"]], effect, entry, object)
@@ -332,7 +341,7 @@
   list(parameter = entry[["parameter"]], component = entry[["component"]], label = label,
        conditional = conditional, method = if (posterior) method else "prior",
        transform = effect[["transform"]], input_measure = effect[["input_measure"]],
-       output_measure = effect[["output_measure"]], levels = targets$levels,
+       output_measure = effect[["output_measure"]], prior_style = prior_style, levels = targets$levels,
        selected = targets$selected, individual = individual, layers = layers)
 }
 

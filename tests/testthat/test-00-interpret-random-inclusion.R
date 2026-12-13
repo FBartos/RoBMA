@@ -20,9 +20,10 @@ test_that("interpret includes multivariate heterogeneity inclusion evidence", {
   )
   original <- summary_object
   object <- structure(
-    list(fit = list(1), data = structure(list(), measure = "GEN")),
+    list(priors = list(), data = structure(list(), measure = "GEN")),
     class = c("RoBMA", "brma")
   )
+  object <- .test_bind_synthetic_fit(object, .synthetic_constant_fit())
   testthat::local_mocked_bindings(
     summary.brma = function(...) summary_object,
     .package = "RoBMA"
@@ -51,9 +52,10 @@ test_that("interpret includes multivariate heterogeneity inclusion evidence", {
 test_that("interpret surfaces errors of the pooled summaries", {
 
   object <- structure(
-    list(fit = list(1), data = structure(list(), measure = "GEN")),
+    list(priors = list(), data = structure(list(), measure = "GEN")),
     class = c("brma.norm", "brma")
   )
+  object <- .test_bind_synthetic_fit(object, .synthetic_constant_fit())
   testthat::local_mocked_bindings(
     summary.brma = function(...) list(name = "Bayesian Random-Effects Model"),
     pooled_effect = function(...) stop("pooled effect failed", call. = FALSE),

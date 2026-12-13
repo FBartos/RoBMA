@@ -36,8 +36,11 @@ test_that("shared zplot preparation preserves complete summaries and target meta
       integration_control = control)
     expected <- original
     vector_target <- .zplot_vector_selection_target(object)
-    expected[["zplot"]] <- list(estimates = list(EDR = estimates$EDR,
-      weights = if (vector_target) NULL else estimates$weights),
+    expected[["zplot"]] <- list(
+      source = attr(original, "analysis", exact = TRUE)$source,
+      max_samples = 10L,
+      estimates = list(EDR = estimates$EDR,
+        weights = if (vector_target) NULL else estimates$weights),
       data = prepared$data, target = prepared$target)
     class(expected) <- c("zplot_brma", class(original))
     expect_identical(result, expected, info = kind)
@@ -215,9 +218,10 @@ test_that("direct zplot retains validation and density failures but skips summar
   for (args in invalid) {
     expect_error(do.call(zplot, c(list(object = object), args)))
   }
-  glmm <- object
-  attr(glmm$data, "outcome_type") <- "bin"
-  class(glmm) <- c("brma.glmm", "brma")
+  glmm <- brma.glmm(
+    ai = 1:3, ci = 2:4, n1i = rep(10, 3), n2i = rep(12, 3), measure = "OR",
+    prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE
+  )
   expect_error(zplot(glmm), "GLMM objects are not supported", fixed = TRUE)
   expect_identical(computations, 0L)
   expect_error(as_zplot(object, max_samples = 10), "Summary-only integration failure.", fixed = TRUE)
@@ -255,8 +259,9 @@ test_that("direct zplot preserves registered and global subclass conversions", {
   )
   control <- set_selection_likelihood_control(seed = 31L)
   for (subclass in c("zplot_preparation_custom", "zplot_preparation_global")) {
-    object <- structure(list(marker = "custom model"),
-      class = c("zplot_preparation_no_override", subclass, "brma"))
+    object <- .zplot_preparation_object()
+    object[["marker"]] <- "custom model"
+    class(object) <- c("zplot_preparation_no_override", subclass, class(object))
     result <- zplot(object, significance_level = 1.5, summary_max_samples = 13L,
       conditioning_depth = "estimate", integration_control = control,
       plot_type = "custom backend", custom_argument = 17L)

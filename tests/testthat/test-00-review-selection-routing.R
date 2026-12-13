@@ -23,7 +23,7 @@ test_that("F3-4 sole bias branches use complete backend monitors without an indi
     object <- review_attach_replay(setup, samples)
     expect_silent(BayesTools::JAGS_validate_fit_contract(object$fit,
       requires = c("name_encoding", "formula_name_map", "formula_design", "parameter_map", "draw_geometry")))
-    expect_identical(class(object), class(setup$object))
+    expect_identical(class(object), setdiff(class(setup$object), "only_priors.brma"))
     route <- .selection_row_routing(object$priors, samples)
     expect_identical(route$bias_indicator, if (kind == "two") as.integer(samples[, "bias_indicator"]) else rep(1L, 24))
     withr::local_seed(26010)

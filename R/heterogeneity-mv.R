@@ -618,7 +618,19 @@
       !length(attr(fit, "formula_scale", exact = TRUE))) {
     return(character())
   }
-  BayesTools::bt_random_availability(fit)$unavailable
+  # The backend also tracks raw SD and Cholesky coordinates. Only catalog
+  # quantities have rows in the public heterogeneity table.
+  status <- BayesTools::bt_random_availability(fit)
+  ids <- status[["unavailable_quantity_ids"]]
+  if (!length(ids)) return(character())
+  quantities <- BayesTools::parameter_catalog(fit, apply_modifiers = FALSE)[["quantities"]]
+  rows <- match(ids, quantities[["quantity_id"]])
+  if (anyNA(rows)) {
+    .stop_refit_required("The unavailable random-effect quantities are missing from the fitted catalog.")
+  }
+  rows <- rows[!quantities[["internal"]][rows]]
+  labels <- quantities[["canonical_name"]][rows]
+  status[["unavailable"]][labels]
 }
 
 

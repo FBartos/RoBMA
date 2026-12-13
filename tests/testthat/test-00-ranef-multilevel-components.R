@@ -35,13 +35,14 @@ test_that("ordinary-normal multilevel ranef uses one coherent joint BLUP", {
   )
 
   object <- structure(
-    list(data = list(outcome = data.frame(
+    list(priors = list(mods = list()), data = list(outcome = data.frame(
       yi      = yi,
       sei     = sqrt(vi),
       cluster = cluster
     ))),
     class = "brma"
   )
+  object <- .test_bind_synthetic_fit(object, .synthetic_constant_fit())
   context <- list(
     object              = object,
     type                = "location",
@@ -185,7 +186,8 @@ test_that("selected-normal multilevel ranef retains sampled latent components", 
   cluster <- matrix(c(-0.1, 0.0, 0.1), nrow = S, ncol = K)
   estimate <- matrix(c(0.05, -0.02, 0.03), nrow = S, ncol = K)
   data <- list(outcome = data.frame(cluster = c(1L, 1L)))
-  object <- structure(list(data = data), class = "brma")
+  object <- structure(list(data = data, priors = list()), class = "brma")
+  object <- .test_bind_synthetic_fit(object, .synthetic_constant_fit())
 
   make_samples <- function(samples) {
     .new_brma_samples(

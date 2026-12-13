@@ -66,9 +66,13 @@ test_that("an ordered random SD and its variance trace the total's monitored ind
     expect_named(components, names(mixture))
     expect_equal(lapply(unname(components), y), list(c(1/3, 2/3), c(2/3, 0), c(0, 1/3)))
   }
+  # A restricted view cannot stand in for its source. Use it only to
+  # exercise the refusal, then create a new incomplete synthetic source.
   missing <- fit
-  missing$fit <- BayesTools::JAGS_with_draws(fit$fit, coda::mcmc.list(coda::mcmc(
-    draws[, colnames(draws) != indicator, drop = FALSE])))
+  incomplete <- draws[, colnames(draws) != indicator, drop = FALSE]
+  missing$fit <- BayesTools::JAGS_with_draws(fit$fit, coda::mcmc.list(coda::mcmc(incomplete)))
+  expect_error(trace("tau(f)", "inclusion", missing), class = "RoBMA_refit_required")
+  missing <- .test_replay_rows(fit, incomplete)
   expect_error(trace("tau(f)", "inclusion", missing), indicator, fixed = TRUE,
                class = "BayesTools_plot_condition")
 })

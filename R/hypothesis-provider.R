@@ -299,6 +299,13 @@ hypothesis_provider.marginal_means.brma <- function(object, ...) {
     select                = function(hypothesis, parameter) {
       .hypothesis_marginal_means_select_parameter(object, hypothesis, parameter)
     },
+    check_plans           = function(plans) {
+      types <- vapply(plans, function(plan) plan[["inference_type"]], character(1))
+      for (type in unique(types)) {
+        parameters <- vapply(plans[types == type], function(plan) plan[["parameter"]], character(1))
+        .require_marginal_values(object, type, parameters)
+      }
+    },
     density_method_default = function() {
       .marginal_means_density_method(object, NULL)
     },

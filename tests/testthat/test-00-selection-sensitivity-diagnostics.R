@@ -1,3 +1,18 @@
+# A distinct sealed source on extension makes stale diagnostic reuse observable.
+.sensitivity_probe_fit <- function(object, extend = FALSE, adapt = NULL) {
+
+  fit <- if (extend) {
+    total <- BayesTools::bt_execution(object[["fit"]])$sample + object[["autofit_control"]]$sample_extend
+    as_bayestools_fit(coda::mcmc.list(coda::mcmc(matrix(numeric(), total, 0L))))
+  } else {
+    .synthetic_constant_fit()
+  }
+  fit$has_posterior <- TRUE
+  fit$generation <- if (extend) 2L else 1L
+  fit
+}
+
+
 test_that("selection conditioning comparisons are requested explicitly", {
 
   calls <- list()
@@ -8,9 +23,7 @@ test_that("selection conditioning comparisons are requested explicitly", {
     "Inspect 'selection_sensitivity_diagnostics()' for the fitted and reference specifications."
   )
   testthat::local_mocked_bindings(
-    .fit = function(object, extend = FALSE, adapt = NULL) {
-      list(has_posterior = TRUE, generation = if (extend) 2L else 1L)
-    },
+    .fit = .sensitivity_probe_fit,
     .object_summary = function(object) data.frame(Mean = 1, row.names = "mu"),
     .autocompute_brma = function(object) object,
     .summary_estimates_pair = function(...) list(estimates = list(), conditional = list()),
@@ -103,9 +116,7 @@ test_that("explicitly stored clustered diagnostics refresh without expanding aut
 
   calls <- list()
   testthat::local_mocked_bindings(
-    .fit = function(object, extend = FALSE, adapt = NULL) {
-      list(has_posterior = TRUE, generation = if (extend) 2L else 1L)
-    },
+    .fit = .sensitivity_probe_fit,
     .object_summary = function(object) data.frame(Mean = 1, row.names = "mu"),
     .object_coefficients = function(object) c(mu = 1),
     .autocompute_brma = function(object) object,
@@ -160,7 +171,7 @@ test_that("unavailable refreshed comparisons preserve the fitted posterior", {
 
   fail <- FALSE
   testthat::local_mocked_bindings(
-    .fit = function(object, extend = FALSE, adapt = NULL) list(has_posterior = TRUE),
+    .fit = .sensitivity_probe_fit,
     .object_summary = function(object) data.frame(Mean = 1, row.names = "mu"),
     .autocompute_brma = function(object) object,
     .summary_estimates_pair = function(...) list(estimates = list(), conditional = list()),
@@ -223,7 +234,7 @@ test_that("diagnostics integrate fresh sampling effects and preserve the RNG", {
     effect_direction          = "positive",
     only_priors               = TRUE
   )
-  object[["fit"]] <- list(has_posterior = TRUE)
+  object <- .test_bind_synthetic_fit(object, as_bayestools_fit(coda::mcmc.list(coda::mcmc(samples))))
   withr::local_seed(123)
   rng_before <- .Random.seed
   baseline <- .compute_selection_sensitivity_diagnostics(object, latent_samples = 32L)
@@ -414,7 +425,10 @@ test_that("latent simulation budgets have one truthful finite-integer validation
     },
     .package = "RoBMA"
   )
-  object <- structure(list(data = list(), fit = list()), class = "brma")
+  object <- .test_bind_synthetic_fit(
+    structure(list(data = list(), priors = list()), class = "brma"),
+    .synthetic_constant_fit()
+  )
   for (bad in list(NULL, numeric(), c(2, 3), "2", TRUE, NA_real_, NaN,
                    Inf, -Inf, -1, 0, 1, 1.5, 2 + 1i)) {
     condition <- tryCatch(selection_sensitivity_diagnostics(

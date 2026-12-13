@@ -217,13 +217,10 @@ test_that("qCMDE factor point guards use display aliases", {
   means  <- list(mu_alloc = list(random = level(0), systematic = level(1)))
   object <- structure(list(
     density_method = "qCMDE",
-    source_object  = structure(
-      list(fit = list(fitted = TRUE)),
-      class = c("RoBMA", "brma")
-    ),
     term_map  = data.frame(term = "alloc", parameter = "mu_alloc"),
     inference = list(averaged = means, conditional = means)
   ), class = "marginal_means.brma")
+  object <- .test_marginal_analysis(object, c("RoBMA", "brma"))
   plan <- engine_plan_marginal_means(object, "alloc = 0")
   expect_null(engine_plan_status(plan, object, "KDE"))
   for (method in c("qCMDE", "IWMDE")) {
@@ -1576,10 +1573,10 @@ test_that("marginal means qCMDE hypotheses compute missing ordinates on demand",
       stringsAsFactors = FALSE
     ),
     conditional_rule = "OR",
-    density_method   = "KDE",
-    source_object    = structure(list(fit = list()), class = c("RoBMA", "brma"))
+    density_method   = "KDE"
   )
   class(object) <- "marginal_means.brma"
+  object <- .test_marginal_analysis(object, c("RoBMA", "brma"))
 
   captured <- NULL
   minimal_context <- function(object, integration_control = NULL) {
@@ -1728,10 +1725,10 @@ test_that("marginal means qCMDE hypotheses reuse only compatible ordinates", {
         stringsAsFactors = FALSE
       ),
       conditional_rule = "OR",
-      density_method   = "KDE",
-      source_object    = structure(list(fit = list()), class = c("RoBMA", "brma"))
+      density_method   = "KDE"
     )
     class(object) <- "marginal_means.brma"
+    object <- .test_marginal_analysis(object, c("RoBMA", "brma"))
 
     return(object)
   }
@@ -1956,10 +1953,10 @@ test_that("marginal means hypotheses select averaged or conditioned marginals", 
       stringsAsFactors = FALSE
     ),
     density_method = "KDE",
-    model_averaged = TRUE,
-    source_object  = structure(list(), class = c("RoBMA", "brma"))
+    model_averaged = TRUE
   )
   class(object) <- "marginal_means.brma"
+  object <- .test_marginal_analysis(object, c("RoBMA", "brma"), fitted = FALSE)
 
   captured <- list()
   testthat::local_mocked_bindings(
@@ -2054,10 +2051,10 @@ test_that("marginal means routes level-contrast KDE through the certified target
       label            = "alloc",
       stringsAsFactors = FALSE
     ),
-    density_method = "KDE",
-    source_object  = structure(list(fit = list()), class = "brma")
+    density_method = "KDE"
   )
   class(object) <- "marginal_means.brma"
+  object <- .test_marginal_analysis(object)
 
   captured <- NULL
   target_posterior <- with_draw_metadata(
@@ -2102,7 +2099,8 @@ test_that("marginal means routes level-contrast KDE through the certified target
   )
   expect_equal(attr(out, "raw_BF"), attr(reference, "raw_BF"))
   expect_identical(out[["method"]], "transitive Savage-Dickey (KDE)")
-  expect_identical(captured[["posterior"]], level_posterior)
+  expect_identical(captured[["posterior"]], object$inference$averaged$mu_alloc)
+  expect_identical(lapply(captured[["posterior"]], as.numeric), lapply(level_posterior, as.numeric))
   expect_identical(captured[["parameter"]], "mu_alloc")
   expect_s3_class(captured[["hypothesis"]], "BayesTools_hypothesis_ast")
 })
@@ -2134,6 +2132,7 @@ test_that("marginal means region hypotheses use KDE with stored density methods"
     density_method = "qCMDE"
   )
   class(object) <- "marginal_means.brma"
+  object <- .test_marginal_analysis(object, fitted = FALSE)
 
   captured <- character()
   testthat::local_mocked_bindings(
@@ -2266,15 +2265,12 @@ test_that("qCMDE/IWMDE infer the sole marginal-means factor level", {
 
   captured_level <- NULL
   object <- list(
-    source_object = structure(
-      list(fit = list()),
-      class = "brma"
-    ),
     inference = list(
       conditional = list(mu_alloc = list(random = stats::rnorm(20)))
     )
   )
   class(object) <- "marginal_means.brma"
+  object <- .test_marginal_analysis(object)
   testthat::local_mocked_bindings(
     .check_iwmde_available = function(...) invisible(TRUE),
     .iwmde_check_point_ordinate_supported = function(...) invisible(TRUE),

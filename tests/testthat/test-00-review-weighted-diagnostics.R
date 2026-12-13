@@ -8,9 +8,8 @@
     measure = "GEN", only_data = TRUE)
   object$priors <- list(outcome = list(tau = NULL, rho = NULL, bias = NULL), scale = NULL)
   samples <- if (multilevel) cbind(tau = 0.5, rho = 0.64) else cbind(tau = 0.3)
-  object$fit <- coda::mcmc.list(coda::mcmc(samples))
   class(object) <- c("brma.norm", "brma")
-  object
+  .test_bind_synthetic_fit(object, as_bayestools_fit(coda::mcmc.list(coda::mcmc(samples))))
 }
 
 test_that("weighted residual scaling separates fit weights from outcome covariance", {

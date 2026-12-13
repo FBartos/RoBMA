@@ -552,18 +552,12 @@ lines.brma <- function(
   }
 
   ### set up plotting arguments
-  ordered_target <- isTRUE(prior) && .plot_brma_ordered_target(x, parameter_entry)
-  ordered_cell <- ordered_target && is_factor_cell
-  if (ordered_cell && !is.null(dots_raw[["linetype"]])) {
-    dots_raw[["lty"]] <- dots_raw[["linetype"]]
-  }
-  n_levels   <- .get_samples_n_levels(samples, parameter)
-  dots       <- do.call(.set_dots_plot, c(dots_raw, list(n_levels = n_levels)))
-  dots_prior <- .set_dots_prior(
-    dots_prior,
-    ordered = ordered_target,
-    posterior_col = if (ordered_cell) dots[["col"]]
+  styles <- .plot_density_styles(
+    dots_raw, dots_prior, .get_samples_n_levels(samples, parameter),
+    .plot_brma_prior_style(x, parameter_entry, prior)
   )
+  dots <- styles$posterior
+  dots_prior <- styles$prior
   if (is.null(dots[["par_name"]])) {
     dots[["par_name"]] <- if (is_random) random_label else if (is_factor_cell) {
       parameter_entry[["selection"]][["quantities"]][["display_label"]]

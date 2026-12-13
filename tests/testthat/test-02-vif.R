@@ -452,7 +452,7 @@ test_that("posterior VIF aligns model-specific draws and conditions bias interva
   expect_equal(result$vif$CI_0.25, unname(apply(expected, 2, stats::quantile, .25, na.rm = TRUE)), tolerance = 1e-10)
   expect_equal(result$vif$CI_0.75, unname(apply(expected, 2, stats::quantile, .75, na.rm = TRUE)), tolerance = 1e-10)
   samples[classes == 3L, "bias_indicator"] <- match(1L, .bias_design_member_classes(object$priors))
-  object$fit <- BayesTools::JAGS_with_draws(object$fit, samples)
+  object <- .test_replay_rows(object, samples)
   absent <- vif(object, posterior_correlation = FALSE, probs = .5, include_samples = TRUE)
   expect_true(all(is.na(absent$samples$GVIF[absent$samples$term == "PEESE"])))
   expect_true(all(is.na(as.matrix(absent$vif[absent$vif$term == "PEESE", c("GVIF", "GVIF^(1/(2*df))", "CI_0.5")]))))

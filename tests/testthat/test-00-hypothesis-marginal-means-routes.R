@@ -44,7 +44,7 @@
 }
 
 
-.marginal_means_route_test_object <- function(model_averaged = TRUE) {
+.marginal_means_route_test_object <- function(model_averaged = TRUE, two = FALSE) {
 
   averaged <- .marginal_means_route_test_parameter(
     a = c(rep(1, 75), rep(-1, 25)),
@@ -63,6 +63,8 @@
     ),
     class = c("marginal_inference", "list")
   )
+  # This fixture intentionally has only stored marginal draws. There is no
+  # fitted model from which to rebuild a combination under another event.
   source_class <- if (model_averaged) c("RoBMA", "brma") else "brma"
   object <- list(
     inference      = inference,
@@ -73,21 +75,23 @@
       stringsAsFactors = FALSE
     ),
     density_method = "KDE",
-    model_averaged = model_averaged,
-    source_object  = structure(list(), class = source_class)
+    model_averaged = model_averaged
   )
   class(object) <- "marginal_means.brma"
-
-  return(object)
+  if (two) object <- .marginal_means_route_add_parameter(object)
+  .test_marginal_analysis(object, classes = source_class, fitted = FALSE)
 }
 
 
-# The object above with a second marginal-means parameter, 'other', that has
-# the same levels: 40% of the averaged draws of its level A lie above zero
-# (75% for 'alloc').
 .marginal_means_route_two_parameter_object <- function(model_averaged = TRUE) {
+  .marginal_means_route_test_object(model_averaged, two = TRUE)
+}
 
-  object <- .marginal_means_route_test_object(model_averaged = model_averaged)
+
+# A second parameter has the same levels but 40% of the averaged draws of
+# level A above zero, compared to 75% for alloc.
+.marginal_means_route_add_parameter <- function(object) {
+
   object[["inference"]][["averaged"]][["mu_other"]] <-
     .marginal_means_route_test_parameter(
       a         = c(rep(1, 40), rep(-1, 60)),
@@ -600,4 +604,54 @@ test_that("the settings of a density method are validated after the statements o
                density_control = list(foo = 1)),
     class = "BayesTools_hypothesis_statement"
   )
+})
+
+test_that("a marginal inference, its level blocks and its source stay together", {
+
+  set.seed(12)
+  means <- function(independent) {
+    source <- review_factor_replay(c("a", "b"), "treatment", independent = independent,
+                                   distribution = "normal")
+    marginal_means(source, bf = FALSE, n_samples = 128L, density_method = "KDE")
+  }
+  first <- means(FALSE)
+  other <- means(TRUE)
+  restored <- unserialize(serialize(first, NULL))
+  test <- function(x) hypothesis(x, "g[a] > g[b]", conditional = FALSE,
+                                 density_method = "KDE", seed = 49)
+  expect_identical(attr(test(restored), "raw_log_BF"), attr(test(first), "raw_log_BF"))
+  expect_identical(marginal_grid(restored, "g"), marginal_grid(first, "g"))
+
+  # Serializing a whole result keeps its links. A separately loaded source
+  # has the same numerical generation but cannot vouch for these draws.
+  swapped <- first
+  swapped$source_object <- restored$source_object
+  expect_error(test(swapped), class = "RoBMA_refit_required")
+  swapped <- first
+  swapped$inference <- other$inference
+  expect_error(test(swapped), class = "RoBMA_refit_required")
+  expect_error(summary(swapped, bf = FALSE), class = "RoBMA_refit_required")
+  expect_error(prepare_plot(swapped, "marginal_means", parameter = "g"), class = "RoBMA_refit_required")
+  swapped <- first
+  swapped$inference$inference$mu_g$b <- 123
+  expect_error(summary(swapped, bf = TRUE), class = "RoBMA_refit_required")
+  swapped <- first
+  swapped$inference$averaged$mu_g <- other$inference$averaged$mu_g
+  expect_error(test(swapped), class = "RoBMA_refit_required")
+  swapped <- first
+  swapped$inference$conditional$mu_g$b <- other$inference$conditional$mu_g$b
+  expect_error(BayesTools::hypothesis_provider(swapped), class = "RoBMA_refit_required")
+
+  # In-place edits retain the level's metadata. Verify the numeric payload
+  # when computing a statistic for this term, even for a single-level test.
+  changed <- first
+  leaf <- changed$inference$averaged$mu_g$b
+  leaf[] <- rev(as.numeric(leaf))
+  changed$inference$averaged$mu_g$b <- leaf
+  # Planning reads the atom metadata before execution and catches this edit.
+  expect_error(hypothesis(changed, "g[b] > 0", density_method = "KDE"),
+               class = "BayesTools_stale_metadata")
+  expect_error(summary(changed, bf = FALSE), class = "BayesTools_incompatible_population")
+  expect_error(prepare_plot(changed, "marginal_means", parameter = "g"),
+               class = "BayesTools_incompatible_population")
 })

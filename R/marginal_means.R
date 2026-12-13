@@ -153,6 +153,10 @@ marginal_means <- BayesTools::marginal_means
 #' \code{name}, and \code{source_object}. qCMDE/IWMDE objects additionally
 #' contain \code{density_diagnostics}, \code{ordinate_diagnostics},
 #' \code{density_settings}, and \code{ordinate_settings}.
+#' Keep the result and its source together when saving or loading it.
+#' Recompute marginal means after changing the fitted model. The stored
+#' inference, parameter blocks and individual levels belong to the source
+#' that produced them.
 #'
 #' @examples \dontrun{
 #' if (requireNamespace("metadat", quietly = TRUE) &&
@@ -337,7 +341,6 @@ marginal_means.brma <- function(object, null_hypothesis = 0,
     source_object            = object
   )
 
-  attr(output, "analysis") <- .require_analysis(object)
   class(output) <- c("marginal_means.brma", "marginal_means")
 
   if (precompute_density) {
@@ -362,7 +365,7 @@ marginal_means.brma <- function(object, null_hypothesis = 0,
     )
   }
 
-  return(output)
+  .bind_marginal_analysis(output)
 }
 
 
@@ -600,6 +603,7 @@ summary.marginal_means.brma <- function(object, type = NULL,
     )
   }
 
+  .require_marginal_values(object, c(type, if (isTRUE(bf)) "conditional"), object[["parameters"]])
   inference_object <- if (isTRUE(bf)) .marginal_means_refresh_iwmde_bf(
     inference            = object[["inference"]],
     parameters           = object[["parameters"]],
@@ -1246,6 +1250,7 @@ lines.marginal_means.brma <- function(x, parameter, prior = FALSE, ...) {
   }
 
   selected <- .marginal_means_select_parameter(x, parameter)
+  .require_marginal_values(x, type, selected[["parameter"]])
   samples  <- x[["inference"]][[type]]
 
   if (!selected[["parameter"]] %in% names(samples)) {

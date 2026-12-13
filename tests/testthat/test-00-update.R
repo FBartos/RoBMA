@@ -1,6 +1,6 @@
 context("update.brma")
 
-mock_update_object <- function() {
+mock_update_object <- function(fitted = TRUE) {
 
   object <- brma.norm(
     yi        = c(0.10, 0.20, 0.05),
@@ -9,8 +9,12 @@ mock_update_object <- function() {
     silent    = TRUE
   )
 
-  object[["priors"]]       <- list(outcome = list())
-  object[["fit"]]          <- structure(list(has_posterior = TRUE), class = "BayesTools_fit")
+  if (!fitted) return(object)
+
+  object[["priors"]] <- list(outcome = list())
+  fit <- .synthetic_constant_fit()
+  fit[["has_posterior"]] <- TRUE
+  object <- .test_bind_synthetic_fit(object, fit)
   object[["summary"]]      <- data.frame(Mean = 1, row.names = "mu")
   object[["coefficients"]] <- c(mu = 1)
 
@@ -262,8 +266,7 @@ test_that("update.brma rejects adversarial extension inputs before fitting", {
 
 test_that("update.brma rejects extension when no fit is stored", {
 
-  object <- mock_update_object()
-  object[["fit"]] <- NULL
+  object <- mock_update_object(fitted = FALSE)
 
   expect_error(
     update(object, sample_extend = 1),

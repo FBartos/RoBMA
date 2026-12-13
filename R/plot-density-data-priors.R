@@ -75,7 +75,7 @@
   layer <- list(id = "prior", name = par_name, scale = scale, posterior = NULL, prior = curve)
   list(parameter = par_name, component = "standalone", label = par_name,
        conditional = FALSE, method = "prior", transform = if (is.null(transformation)) "identity" else transformation,
-       input_measure = "declared", output_measure = scale, levels = NULL, selected = 1L,
+       input_measure = "declared", output_measure = scale, prior_style = "ordinary", levels = NULL, selected = 1L,
        individual = FALSE, layers = list(layer))
 }
 
@@ -135,5 +135,5 @@
        label = if (.effect_output_active(effect)) effect$label else target,
        conditional = FALSE, method = "prior", transform = effect$transform,
        input_measure = effect$input_measure, output_measure = effect$output_measure,
-       levels = levels, selected = indices, individual = individual, layers = layers)
+       prior_style = "ordinary", levels = levels, selected = indices, individual = individual, layers = layers)
 }

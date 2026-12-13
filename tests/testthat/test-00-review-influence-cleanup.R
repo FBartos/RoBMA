@@ -169,7 +169,7 @@ test_that("joint and covariance registry rows have no false estimate deletion", 
   object <- review_attach_replay(setup, samples)
   BayesTools::JAGS_validate_fit_contract(object$fit, requires = c("name_encoding",
     "formula_name_map", "formula_design", "parameter_map", "draw_geometry"))
-  stopifnot(identical(class(object), class(setup$object)))
+  stopifnot(identical(class(object), setdiff(class(setup$object), "only_priors.brma")))
   list(object = object, samples = samples, witness = witness,
     gate = primitive[, 6L])
 }
@@ -210,9 +210,7 @@ test_that("declared undefined correlations refuse the complete influence request
   expect_error(covratio(object, component = "random", parameter = parameter,
     .weights = weights), message("COVRATIO"), fixed = TRUE)
 
-  on <- object
-  on$fit <- BayesTools::JAGS_with_draws(object$fit,
-    coda::mcmc.list(coda::mcmc(fixture$samples[fixture$gate == 1, , drop = FALSE])))
+  on <- .test_replay_rows(object, fixture$samples[fixture$gate == 1, , drop = FALSE])
   BayesTools::JAGS_validate_fit_contract(on$fit, requires = c("name_encoding",
     "formula_name_map", "formula_design", "parameter_map", "draw_geometry"))
   expect_equal(as.numeric(as.matrix(dfbetas(on, component = "random",
@@ -229,9 +227,7 @@ test_that("random influence preserves full-population targets when block varianc
 
   fixture <- .review_cleanup_gated_correlation(diagonal = TRUE)
   for (rows in list(1:24, 1:12, 13:24)) {
-    object <- fixture$object
-    object$fit <- BayesTools::JAGS_with_draws(object$fit,
-      coda::mcmc.list(coda::mcmc(fixture$samples[rows, , drop = FALSE])))
+    object <- .test_replay_rows(fixture$object, fixture$samples[rows, , drop = FALSE])
     n <- length(rows)
     defined <- sum(fixture$gate[rows] == 1)
     weights <- matrix(1/n, n, 6L)
@@ -283,8 +279,7 @@ test_that("between-block share influence uses the declared active-component even
     expect_identical(unname(error$n_defined), 3)
     expect_match(conditionMessage(error), "when no allocation component is active", fixed = TRUE)
   }
-  on <- replay$object
-  on$fit <- BayesTools::JAGS_with_draws(on$fit, coda::mcmc.list(coda::mcmc(replay$samples[-1L, , drop = FALSE])))
+  on <- .test_replay_rows(replay$object, replay$samples[-1L, , drop = FALSE])
   weights <- matrix(1/3, 3L, 4L)
   expect_true(target %in% names(dfbetas(on, component = "random", .weights = weights)))
   expect_s3_class(covratio(on, component = "random", parameter = target, .weights = weights), "covratio.brma")

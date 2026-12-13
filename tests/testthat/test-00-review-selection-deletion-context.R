@@ -191,7 +191,7 @@ test_that("correlated sampling deletion is continuous at constant selection weig
     })), extras)
     expect_true(all(required %in% colnames(samples)))
     object <- review_attach_replay(setup, samples)
-    expect_identical(class(object), class(setup$object))
+    expect_identical(class(object), setdiff(class(setup$object), "only_priors.brma"))
     BayesTools::JAGS_validate_fit_contract(object$fit, requires = c("name_encoding", "formula_name_map",
       "formula_design", "parameter_map", "draw_geometry"))
     likelihood <- .estimate_likelihood_setup.brma(object)

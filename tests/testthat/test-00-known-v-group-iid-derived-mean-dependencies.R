@@ -132,7 +132,7 @@ test_that("allocated SD updates carry declared fixed-mean dependencies", {
     object <- helpers$review_attach_replay(setup, samples)
     BayesTools::JAGS_validate_fit_contract(object$fit, requires = c("name_encoding",
       "formula_name_map", "formula_design", "parameter_map", "draw_geometry"))
-    stopifnot(identical(class(object), class(setup$object)))
+    stopifnot(identical(class(object), setdiff(class(setup$object), "only_priors.brma")))
     selection <- BayesTools::parameter_catalog_resolve(
       BayesTools::parameter_catalog(object$fit), "(mu) split: sd_total", "mu")
     stopifnot(nrow(selection$quantities) == 1L, !selection$quantities$internal)

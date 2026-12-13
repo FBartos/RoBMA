@@ -6,7 +6,7 @@ test_that("outcome-mode funnels reject study-specific fitted quantities", {
     data <- list(outcome = data.frame(yi = c(.1, .2), sei = c(.2, .3)))
     attr(data, "mods")  <- mods
     attr(data, "scale") <- scale
-    structure(list(data = data), class = classes)
+    .bind_analysis(structure(list(data = data), class = classes), "data")
   }
 
   expected <- paste0(
@@ -33,7 +33,7 @@ test_that("intercept-only outcome funnels and automatic residual routing remain"
     data <- list(outcome = data.frame(yi = c(.1, .2), sei = c(.2, .3)))
     attr(data, "mods")  <- mods
     attr(data, "scale") <- scale
-    structure(list(data = data), class = classes)
+    .bind_analysis(structure(list(data = data), class = classes), "data")
   }
 
   testthat::local_mocked_bindings(

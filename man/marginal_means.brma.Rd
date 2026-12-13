@@ -157,6 +157,10 @@ A list of class \code{marginal_means.brma}. Its stable fields are
 \code{name}, and \code{source_object}. qCMDE/IWMDE objects additionally
 contain \code{density_diagnostics}, \code{ordinate_diagnostics},
 \code{density_settings}, and \code{ordinate_settings}.
+Keep the result and its source together when saving or loading it.
+Recompute marginal means after changing the fitted model. The stored
+inference, parameter blocks and individual levels belong to the source
+that produced them.
 }
 \description{
 Computes estimated marginal means for a fitted \code{brma}

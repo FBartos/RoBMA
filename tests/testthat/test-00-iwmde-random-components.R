@@ -1352,7 +1352,7 @@ test_that("positive point sources with stochastic shares refuse source density c
     expected <- fixture$samples[, fixture$source_parameter] * sqrt(fixture$samples[, fixture$weights[1L]])
     public <- as.numeric(.brma_random_parameter_mixed_posterior(object, selector)[[1L]])
     expect_lt(max(abs(public - expected)), 1e-14)
-    expect_s3_class(object, "only_priors.brma")
+    expect_identical(class(object), c("brma.mv", "brma.norm", "brma"))
     target <- .brma_random_parameter_density_target(object, selector)
     if (kind %in% c("mixture", "point")) {
       expect_false(target$available)
@@ -1376,13 +1376,12 @@ test_that("positive point sources with stochastic shares refuse source density c
       }
     }
     if (kind == "mixture") {
-      # A direct registered method on an unchanged synthetic prior-only carrier,
-      # not ordinary generic posterior dispatch or fitted posterior samples.
-      outcome <- tryCatch(getS3method("plot", "brma")(object, parameter = selector,
+      # Dispatch from the fitted replay while preserving its class hierarchy.
+      outcome <- tryCatch(plot(object, parameter = selector,
         component = "random", prior = FALSE, density_method = "IWMDE", plot_type = "ggplot"), error = identity)
       expect_s3_class(outcome, "RoBMA_density_method_random_target")
       expect_s3_class(outcome, "RoBMA_density_method_unavailable")
-      expect_s3_class(object, "only_priors.brma")
+      expect_identical(class(object), c("brma.mv", "brma.norm", "brma"))
     }
   }
 })

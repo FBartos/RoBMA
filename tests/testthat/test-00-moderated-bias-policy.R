@@ -31,7 +31,7 @@ test_that("selection meta-regression binds the exact additive moderator offset o
   expect_identical(marker[["tag"]], "robma_joint_bias_moderated")
   expect_identical(marker[["arguments"]][[5L]], -1)
   expect_identical(marker[["arguments"]][[10L]], c("mu_group[1]", "mu_group[2]", "mu_age"))
-  data <- fitted[["data"]]
+  data <- BayesTools::bt_execution(fitted)[["data"]]
   emitted <- cbind(data[["mu_data_group"]], data[["mu_data_age"]])
   expect_identical(data[["RoBMA_joint_moderator_design"]],
                    as.numeric(t(emitted[data[["sel_joint_singleton_row"]], , drop = FALSE])))

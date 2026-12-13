@@ -187,6 +187,7 @@ test_that("influence mv branch uses fixed-location availability guard", {
     list(data = structure(list(), outcome_type = "norm"), priors = list()),
     class = c("brma.mv", "brma.norm", "brma")
   )
+  model <- .test_bind_synthetic_fit(model, .synthetic_constant_fit())
 
   testthat::local_mocked_bindings(
     .outcome_type = function(model) {
@@ -215,10 +216,11 @@ test_that("Standalone DFBETAS and COVRATIO check Pareto k diagnostics", {
           slab = c("a", "b")
         )
       ),
-      fit = list()
+      priors = list()
     ),
     class = "brma"
   )
+  model <- .test_bind_synthetic_fit(model, .synthetic_constant_fit())
   attr(model[["data"]], "outcome_type") <- "norm"
 
   psis_weights <- matrix(

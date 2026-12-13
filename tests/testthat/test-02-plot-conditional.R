@@ -1,80 +1,39 @@
 context("Conditional posterior plots")
 
-mock_plot_fit <- function(class = c("BMA.norm", "RoBMA", "brma")) {
+mock_plot_fit <- function(averaged = TRUE) {
 
-  data <- structure(
-    list(),
-    measure      = "SMD",
-    outcome_type = "norm"
-  )
-
-  fit <- structure(list(), class = "BayesTools_fit")
-
-  structure(
-    list(
-      data   = data,
-      priors = list(outcome = list()),
-      fit    = fit
-    ),
-    class = class
-  )
+  constructor <- if (averaged) BMA.norm else brma.norm
+  object <- constructor(yi = c(.1, -.2, .4), sei = rep(.2, 3), measure = "SMD",
+                        only_priors = TRUE, silent = TRUE)
+  draws <- cbind(mu = c(0, -.2, 0, 0, 0, .4), tau = rep(.1, 6L))
+  if (averaged) draws <- cbind(draws, mu_indicator = rep(1:2, 3L), tau_indicator = 2)
+  review_attach_replay(review_compile_object(object), draws)
 }
 
-test_that("plot.brma forwards conditional parameter for RoBMA objects", {
+test_that("conditional plots use the declared effect component, including its zero draw", {
 
-  calls <- list()
+  fit <- mock_plot_fit()
+  data <- prepare_plot(fit, "posterior", parameter = "mu", conditional = TRUE)
+  layer <- data$payload$layers[[1L]]
+  expect_identical(data$payload$parameter, "mu")
+  expect_identical(layer$posterior$event, "mu")
+  expect_equal(layer$posterior$retained_rows, 3L)
+  expect_equal(layer$posterior$event_probability, .5)
+  expect_equal(layer$posterior$curve$continuous_mass, 1)
+  expected <- stats::density(c(-.2, 0, .4), n = 1000L)
+  expect_equal(layer$posterior$curve$x, expected$x)
+  expect_equal(layer$posterior$curve$y, expected$y)
 
-  testthat::local_mocked_bindings(
-    .brma_parameter_select_entry = function(object, parameter, ...) {
-      list(parameter = parameter, component = "mods")
-    },
-    .package = "RoBMA"
-  )
-
-  testthat::local_mocked_bindings(
-    as_mixed_posteriors = function(model, parameters, conditional = NULL,
-                                   transform_scaled = FALSE, ...) {
-      calls[["as_mixed_posteriors"]] <<- list(
-        parameters       = parameters,
-        conditional      = conditional,
-        transform_scaled = transform_scaled
-      )
-
-      samples <- list()
-      samples[[parameters]] <- structure(c(0, 1), class = "mixed_posteriors")
-
-      return(samples)
-    },
-    plot_posterior = function(samples, parameter, ...) {
-      calls[["plot_posterior"]] <<- list(
-        samples   = samples,
-        parameter = parameter
-      )
-
-      return(structure(list(), class = "mock_plot"))
-    },
-    .package = "BayesTools"
-  )
-
-  out <- plot(
-    mock_plot_fit(),
-    parameter   = "mu",
-    conditional = TRUE,
-    plot_type   = "ggplot"
-  )
-
-  expect_s3_class(out, "mock_plot")
-  expect_equal(calls[["as_mixed_posteriors"]][["parameters"]], "mu")
-  expect_equal(calls[["as_mixed_posteriors"]][["conditional"]], "mu")
-  expect_true(calls[["as_mixed_posteriors"]][["transform_scaled"]])
-  expect_equal(calls[["plot_posterior"]][["parameter"]], "mu")
+  out <- plot(fit, parameter = "mu", conditional = TRUE, plot_type = "ggplot")
+  expect_s3_class(out, "ggplot")
+  expect_identical(ggplot2::ggplot_build(out)$data, ggplot2::ggplot_build(draw_plot(data, "ggplot"))$data)
 })
 
 test_that("plot.brma rejects conditional parameter for non-RoBMA objects", {
 
   expect_error(
     plot(
-      mock_plot_fit(class = c("brma.norm", "brma")),
+      mock_plot_fit(averaged = FALSE),
       parameter   = "mu",
       conditional = TRUE
     ),

@@ -335,7 +335,7 @@ zplot.brma <- function(object, significance_level = stats::qnorm(0.975),
                        summary_max_samples = 10000,
                        conditioning_depth = "marginal",
                        integration_control = set_selection_likelihood_control(), ...) {
-  .require_analysis(object)
+  stamp <- .require_analysis(object)
 
   # Preserve subclass conversions before using the default preparation path.
   for (model_class in class(object)) {
@@ -362,7 +362,11 @@ zplot.brma <- function(object, significance_level = stats::qnorm(0.975),
     integration_control = integration_control
   )
 
-  object[["zplot"]] <- prepared[c("data", "target")]
+  # Direct calls on an existing zplot retain its validated source even
+  # though this panel omits the summary estimates.
+  object[["zplot"]] <- list(
+    source = stamp$source, data = prepared[["data"]], target = prepared[["target"]]
+  )
 
   return(plot.zplot_brma(object, ...))
 }

@@ -125,7 +125,10 @@ test_that("parallel zplot validates RoBMA's memory option before starting worker
 test_that("density dispatch thins once and keeps summaries and reference curves serial", {
 
   samples <- matrix(c(11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67), ncol = 1L)
-  object <- structure(list(fit = list()), class = c("brma.mv", "brma"))
+  object <- .test_bind_synthetic_fit(
+    structure(list(priors = list()), class = c("brma.mv", "brma")),
+    as_bayestools_fit(coda::mcmc.list(coda::mcmc(cbind(draw_id = samples[, 1L]))))
+  )
   calls <- list()
   evaluate <- function(route, posterior_samples, z, cores = NULL){
 

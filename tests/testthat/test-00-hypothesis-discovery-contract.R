@@ -177,7 +177,9 @@ test_that("hypothesis discovery shares the runtime qCMDE/IWMDE capability", {
   )
 
   # Objects without a fit cannot be tested.
-  unfitted <- hypothesis_quantities(structure(list(), class = "brma"))
+  unbound <- structure(list(data = list()), class = "brma")
+  expect_error(hypothesis_quantities(unbound), class = "RoBMA_refit_required")
+  unfitted <- hypothesis_quantities(.bind_analysis(unbound, "data"))
   expect_false(any(unfitted[["point_test"]]))
   expect_identical(unique(unfitted[["reason"]]), "'hypothesis' requires a fitted brma object.")
 })
@@ -188,10 +190,13 @@ test_that("the RoBMA providers name 'component' as the argument of their compone
   # The engine words its messages with the argument through which the caller
   # selects a component (the default of a BayesTools fit is 'namespace').
   model <- single_sd_random_object(BayesTools::prior("gamma", list(2, 2)))
-  means <- structure(
-    list(inference = list(), source_object = NULL, term_map = NULL),
-    class = c("marginal_means.brma", "marginal_means")
+  means <- marginal_means(
+    review_factor_replay(c("a", "b"), "treatment", distribution = "normal"),
+    bf = FALSE, n_samples = 128L, density_method = "KDE"
   )
+  detached <- means
+  detached[["source_object"]] <- NULL
+  expect_error(BayesTools::hypothesis_provider(detached), class = "RoBMA_refit_required")
   expect_identical(BayesTools::hypothesis_provider(model)[["component_argument"]], "component")
   expect_identical(BayesTools::hypothesis_provider(means)[["component_argument"]], "component")
   for (object in list(model, means)) {
@@ -212,6 +217,7 @@ test_that("only RoBMA providers offer qCMDE/IWMDE", {
 
   model <- single_sd_random_object(BayesTools::prior("gamma", list(2, 2)))
   fit   <- model[["fit"]]
+  expect_s3_class(fit, "bt_fit")
   expect_s3_class(fit, "BayesTools_fit")
   expect_false(inherits(fit, "brma"))
   expect_identical(BayesTools:::.hypothesis_model_quantities_methods(engine_provider(fit)), "KDE")
@@ -239,7 +245,7 @@ test_that("only RoBMA providers offer qCMDE/IWMDE", {
       )
     }
     expect_match(backend[["available"]](fit, plan, NULL)[["reason"]],
-                 "class 'BayesTools_fit'", fixed = TRUE, info = method)
+                 "class 'bt_fit'", fixed = TRUE, info = method)
     # The default provider does not have a RoBMA method to dispatch to.
     expect_error(
       BayesTools::hypothesis_BF(fit, "mu_intercept = 0", density_method = method, seed = 1),
@@ -425,36 +431,28 @@ test_that("random discovery uses the authoritative likelihood-aware target", {
 }
 
 
-.discovery_marginal_intercept <- function() {
+.discovery_marginal_object <- function(term_map, means, classes = "brma", data = list(), fitted = TRUE) {
 
-  object <- review_factor_replay(c("a", "b"), "treatment", distribution = "normal")
-  means <- marginal_means(object, bf = FALSE, n_samples = 128L)
-  means[["inference"]][["averaged"]][["mu_intercept"]]
-}
-
-
-.discovery_marginal_object <- function(term_map, means, source_object) {
-
-  structure(list(
-    term_map      = term_map,
-    inference     = list(averaged = means, conditional = means),
-    source_object = source_object
+  object <- structure(list(
+    term_map = term_map,
+    inference = list(averaged = means, conditional = means)
   ), class = "marginal_means.brma")
+  .test_marginal_analysis(object, classes, data, fitted)
 }
 
 
 test_that("marginal discovery shares its source-model IWMDE capability", {
 
-  source_object <- structure(
-    list(data = structure(list(), random = TRUE)),
-    class = c("brma.mv", "brma")
-  )
-  object <- .discovery_marginal_object(
-    term_map      = data.frame(term = "intercept", parameter = "mu_intercept"),
-    means         = list(mu_intercept = .discovery_marginal_intercept()),
-    source_object = source_object
-  )
-
+  make_means <- function(fitted) {
+    .discovery_marginal_object(
+      term_map = data.frame(term = "intercept", parameter = "mu_intercept"),
+      means    = list(mu_intercept = list(intercept = .discovery_marginal_mean(c(-1, 0, 1)))),
+      classes  = c("brma.mv", "brma"),
+      data     = structure(list(), random = TRUE),
+      fitted   = fitted
+    )
+  }
+  object <- make_means(FALSE)
   out <- hypothesis_quantities(object)
 
   # A source object without a fit cannot compute qCMDE/IWMDE ordinates; that
@@ -463,10 +461,12 @@ test_that("marginal discovery shares its source-model IWMDE capability", {
   expect_identical(out[["point_test_methods"]], "KDE")
   expect_match(out[["reason"]], "does not contain the source fitted brma", fixed = TRUE)
 
-  source_object[["fit"]] <- list(fitted = TRUE)
-  object[["source_object"]] <- source_object
-  out <- hypothesis_quantities(object)
-  capability <- .iwmde_capability(object = source_object, density_method = "IWMDE")
+  fitted <- make_means(TRUE)
+  stale <- object
+  stale[["source_object"]] <- fitted[["source_object"]]
+  expect_error(hypothesis_quantities(stale), class = "RoBMA_refit_required")
+  out <- hypothesis_quantities(fitted)
+  capability <- .iwmde_capability(object = fitted$source_object, density_method = "IWMDE")
   expect_identical(out[["point_test_methods"]], "KDE")
   expect_identical(out[["reason"]], capability[["reason"]])
 })
@@ -480,13 +480,13 @@ test_that("marginal-means discovery reports selectable levels", {
       parameter = c("mu_intercept", "mu_group")
     ),
     means = list(
-      mu_intercept = .discovery_marginal_intercept(),
+      mu_intercept = list(intercept = .discovery_marginal_mean(c(-1, 0))),
       mu_group     = list(
         a = .discovery_marginal_mean(c(-1, 0)),
         b = .discovery_marginal_mean(c(0, 1))
       )
     ),
-    source_object = structure(list(fit = list(fitted = TRUE)), class = c("brma.glmm", "brma"))
+    classes = c("brma.glmm", "brma")
   )
 
   out <- hypothesis_quantities(object)
@@ -507,8 +507,7 @@ test_that("marginal-means discovery rejects a fixed no-intercept scalar", {
     term_map = data.frame(term = "intercept", parameter = "mu_intercept"),
     means    = list(mu_intercept = list(
       intercept = .discovery_marginal_mean(rep(0, 20L), fixed = TRUE)
-    )),
-    source_object = structure(list(fit = list(fitted = TRUE)), class = "brma")
+    ))
   )
 
   out <- hypothesis_quantities(object)
@@ -535,8 +534,7 @@ test_that("marginal-means discovery keeps sampled siblings of a fixed level", {
       `-1SD` = .discovery_marginal_mean(c(-1, -2, -3)),
       `0SD`  = .discovery_marginal_mean(c(0, 0, 0), fixed = TRUE),
       `1SD`  = .discovery_marginal_mean(c(1, 1, 1))
-    )),
-    source_object = structure(list(fit = list(fitted = TRUE)), class = "brma")
+    ))
   )
 
   out <- hypothesis_quantities(object)

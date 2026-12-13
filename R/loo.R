@@ -541,7 +541,9 @@ add_loo.brma <- function(object, unit = "estimate", r_eff = NULL, parallel = FAL
 # ---------------------------------------------------------------------------- #
 .loo_chain_id <- function(fit, n_samples) {
 
-  chains <- coda::as.mcmc.list(fit)
+  chains <- if (inherits(fit, c("BayesTools_fit", "mcmc.list", "mcmc"))) {
+    coda::as.mcmc.list(fit)
+  }
   if (!length(chains)) {
     stop(
       "Cannot infer LOO chain IDs because fitted MCMC draws are missing. ",

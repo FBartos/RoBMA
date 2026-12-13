@@ -441,7 +441,9 @@ test_that("posterior-predictive contours integrate continuous uncertainty", {
 
 test_that("funnel routes study-specific heterogeneity to residual mode", {
 
-  object <- structure(list(), class = "brma")
+  object <- .test_bind_synthetic_fit(
+    structure(list(priors = list()), class = "brma"), .synthetic_constant_fit()
+  )
   testthat::local_mocked_bindings(
     .is_mods  = function(object) FALSE,
     .is_scale = function(object) FALSE,
@@ -464,7 +466,9 @@ test_that("funnel routes study-specific heterogeneity to residual mode", {
 
 test_that("bfunnel rejects targets without a common normal outcome scale", {
 
-  object <- structure(list(), class = "brma")
+  object <- .test_bind_synthetic_fit(
+    structure(list(priors = list()), class = "brma"), .synthetic_constant_fit()
+  )
   testthat::local_mocked_bindings(
     .outcome_type = function(object) "norm",
     .is_mods      = function(object) FALSE,

@@ -214,9 +214,9 @@ test_that("public marginal-means hypotheses distinguish unavailable point comput
     inference = structure(list(averaged = list(mu_alloc = levels), conditional = list(mu_alloc = levels)),
       class = "marginal_inference"),
     term_map = data.frame(term = "alloc", parameter = "mu_alloc", label = "alloc"),
-    density_method = "qCMDE", model_averaged = FALSE,
-    source_object = structure(list(fit = list(TRUE)), class = "brma")
+    density_method = "qCMDE", model_averaged = FALSE
   ), class = "marginal_means.brma")
+  object <- .test_marginal_analysis(object)
   estimate <- .iwmde_estimate_result(.pr82_failure_plan(3),
     ordinate_diagnostic = .pr82_failure_diagnostic(3))
   testthat::local_mocked_bindings(

@@ -1567,6 +1567,27 @@
   return(any(dependencies %in% coefficients))
 }
 
+.plot_brma_prior_style <- function(object, entry, prior) {
+
+  if (!isTRUE(prior) || !.plot_brma_ordered_target(object, entry)) return("ordinary")
+  if (is.null(entry[["parent_parameter"]])) "ordered_term" else "ordered_cell"
+}
+
+# Resolve scalar colours at drawing time. A whole ordered term delegates
+# matching level colours to BayesTools, even if a single level was selected.
+.plot_density_styles <- function(dots, dots_prior, n_levels, prior_style) {
+
+  cell <- identical(prior_style, "ordered_cell")
+  if (cell && !is.null(dots[["linetype"]])) dots[["lty"]] <- dots[["linetype"]]
+  posterior <- do.call(.set_dots_plot, c(dots, list(n_levels = n_levels)), quote = TRUE)
+  prior <- .set_dots_prior(
+    dots_prior,
+    ordered = !identical(prior_style, "ordinary"),
+    posterior_col = if (cell) posterior[["col"]]
+  )
+  list(posterior = posterior, prior = prior)
+}
+
 .set_dots_prior       <- function(dots_prior, ordered = FALSE, posterior_col = NULL) {
 
   if (is.null(dots_prior)) {

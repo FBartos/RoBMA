@@ -35,7 +35,7 @@ marginal_means_large_bf_integer <- function(lines) {
 }
 
 
-.marginal_means_test_object <- function() {
+.marginal_means_test_object <- function(inclusion = list()) {
 
   p <- stats::ppoints(200)
 
@@ -50,7 +50,7 @@ marginal_means_large_bf_integer <- function(lines) {
   class(levels) <- c("marginal_posterior.factor", "marginal_posterior")
 
   samples   <- list(mu_alloc = levels)
-  inference <- list(averaged = samples, conditional = samples, inference = list())
+  inference <- list(averaged = samples, conditional = samples, inference = inclusion)
   class(inference) <- c("marginal_inference", "list")
 
   emm <- list(
@@ -69,7 +69,7 @@ marginal_means_large_bf_integer <- function(lines) {
   )
   class(emm) <- "marginal_means.brma"
 
-  return(emm)
+  .test_marginal_analysis(emm)
 }
 
 
@@ -200,15 +200,6 @@ test_that("plot.marginal_means treats limits as transformed settings", {
   emm                       <- .marginal_means_test_object()
   emm[["input_measure"]]    <- "RR"
   emm[["effect_transform"]] <- .effect_output_setup_measure("RR")
-  captured                  <- NULL
-  testthat::local_mocked_bindings(
-    plot_marginal = function(...) {
-      captured <<- list(...)
-      return(structure(list(), class = "mock_plot"))
-    },
-    .package = "BayesTools"
-  )
-
   out <- plot(
     emm,
     parameter = "alloc",
@@ -217,9 +208,10 @@ test_that("plot.marginal_means treats limits as transformed settings", {
     plot_type = "ggplot"
   )
 
-  expect_s3_class(out, "mock_plot")
-  expect_true(captured[["transformation_settings"]])
-  expect_equal(captured[["xlim"]], c(0, 2))
+  expect_s3_class(out, "ggplot")
+  built <- ggplot2::ggplot_build(out)
+  expect_equal(built$layout$panel_params[[1L]]$x$limits, c(0, 2))
+  expect_true(all(built$data[[1L]]$x > 0))
 })
 
 
@@ -254,10 +246,9 @@ test_that("lines.marginal_means adds posterior densities", {
 
 test_that("marginal_means print contracts preserve the original objects", {
 
-  emm <- .marginal_means_test_object()
+  emm <- .marginal_means_test_object(inclusion = list(mu_alloc = 1))
   emm[["density_method"]] <- "KDE"
   emm[["point_ordinate_supported"]] <- TRUE
-  emm[["inference"]][["inference"]] <- list(mu_alloc = 1)
 
   testthat::local_mocked_bindings(
     marginal_estimates_table = function(...) {
@@ -479,6 +470,26 @@ test_that("marginal means qCMDE/IWMDE attach checks availability directly", {
 })
 
 
+# Observe which stored ordinates enter the actual plot preparation. Keep the
+# normal renderer so these assertions also cover the public plot result.
+.capture_marginal_plot_input <- function(env = parent.frame()) {
+
+  captured <- new.env(parent = emptyenv())
+  original <- .marginal_plot_inputs
+  testthat::local_mocked_bindings(
+    .marginal_plot_inputs = function(...) {
+      input <- original(...)
+      captured$parameter <- input$selected$parameter
+      captured$method <- input$method
+      captured$samples <- input$samples
+      input
+    },
+    .package = "RoBMA", .env = env
+  )
+  captured
+}
+
+
 test_that("marginal_means plot inherits and can override the stored density method", {
 
   emm <- .marginal_means_test_object()
@@ -491,29 +502,27 @@ test_that("marginal_means plot inherits and can override the stored density meth
     method         = "q_grid_cmde",
     diagnostics    = .marginal_means_iwmde_density_diagnostics("q_grid_cmde")
   )
-  BayesTools::posterior_metadata(
-    emm[["inference"]][["averaged"]][["mu_alloc"]][["alternate"]],
-    "posterior_density"
-  ) <- as_posterior_density(density)
+  for (level in names(emm$inference$averaged$mu_alloc)) {
+    BayesTools::posterior_metadata(
+      emm[["inference"]][["averaged"]][["mu_alloc"]][[level]],
+      "posterior_density"
+    ) <- as_posterior_density(density)
+  }
 
-  captured <- NULL
-  testthat::local_mocked_bindings(
-    plot_marginal = function(samples, parameter, ...) {
-      captured <<- list(samples = samples, parameter = parameter, dots = list(...))
-      return(structure(list(), class = "mock_plot"))
-    },
-    .package = "BayesTools"
-  )
+  captured <- .capture_marginal_plot_input()
   testthat::local_mocked_bindings(
     .marginal_means_plot_prepare_iwmde = function(x, ...) x,
     .package = "RoBMA"
   )
 
-  out <- plot(emm, parameter = "alloc", plot_type = "ggplot")
+  expect_warning(
+    out <- plot(emm, parameter = "alloc", plot_type = "ggplot"),
+    class = "RoBMA_density_plot_warning"
+  )
 
-  expect_s3_class(out, "mock_plot")
+  expect_s3_class(out, "ggplot")
   expect_equal(captured[["parameter"]], "mu_alloc")
-  expect_equal(captured[["dots"]][["density_method"]], "precomputed")
+  expect_equal(captured[["method"]], "qCMDE")
   expect_identical(
     BayesTools::posterior_metadata(
       captured[["samples"]][["mu_alloc"]][["alternate"]],
@@ -528,14 +537,13 @@ test_that("marginal_means plot inherits and can override the stored density meth
     plot_type      = "ggplot",
     density_method = "KDE"
   )
-  expect_equal(captured[["dots"]][["density_method"]], "KDE")
+  expect_equal(captured[["method"]], "KDE")
 })
 
 
 test_that("marginal_means plot computes missing explicit qCMDE densities", {
 
   emm <- .marginal_means_test_object()
-  emm[["source_object"]] <- structure(list(fit = TRUE), class = "brma")
   levels <- names(emm[["inference"]][["averaged"]][["mu_alloc"]])
   provenance <- stats::setNames(lapply(levels, function(level) {
     list(
@@ -562,7 +570,6 @@ test_that("marginal_means plot computes missing explicit qCMDE densities", {
   }
 
   attached <- NULL
-  captured <- NULL
   testthat::local_mocked_bindings(
     .iwmde_marginal_means_source_object = function(marginal_means_object) {
       marginal_means_object[["source_object"]]
@@ -601,15 +608,9 @@ test_that("marginal_means plot computes missing explicit qCMDE densities", {
     },
     .package = "RoBMA"
   )
-  testthat::local_mocked_bindings(
-    plot_marginal = function(samples, parameter, ...) {
-      captured <<- list(samples = samples, parameter = parameter, dots = list(...))
-      return(structure(list(), class = "mock_plot"))
-    },
-    .package = "BayesTools"
-  )
+  captured <- .capture_marginal_plot_input()
 
-  out <- expect_message(
+  expect_warning(out <- expect_message(
     plot(
       emm,
       parameter       = "alloc",
@@ -617,15 +618,15 @@ test_that("marginal_means plot computes missing explicit qCMDE densities", {
       density_method  = "qCMDE"
     ),
     "Computing qCMDE density for 3 marginal-means levels"
-  )
+  ), class = "RoBMA_density_plot_warning")
 
-  expect_s3_class(out, "mock_plot")
+  expect_s3_class(out, "ggplot")
   expect_equal(attached[["density_method"]], "qCMDE")
   expect_equal(attached[["parameter"]], "alloc")
   expect_equal(attached[["type"]], "averaged")
   expect_equal(attached[["levels"]], levels)
   expect_false(attached[["include_ordinates"]])
-  expect_equal(captured[["dots"]][["density_method"]], "precomputed")
+  expect_equal(captured[["method"]], "qCMDE")
   expect_true(all(vapply(
     levels,
     function(level) {
@@ -799,7 +800,6 @@ test_that("marginal_means BF refresh requires ordinate provenance", {
 test_that("marginal_means plot does not reuse qCMDE density for explicit IWMDE", {
 
   emm <- .marginal_means_test_object()
-  emm[["source_object"]] <- structure(list(fit = TRUE), class = "brma")
   levels <- names(emm[["inference"]][["averaged"]][["mu_alloc"]])
   provenance <- stats::setNames(lapply(levels, function(level) {
     list(
@@ -829,7 +829,6 @@ test_that("marginal_means plot does not reuse qCMDE density for explicit IWMDE",
   }
 
   attached <- NULL
-  captured <- NULL
   testthat::local_mocked_bindings(
     .iwmde_marginal_means_source_object = function(marginal_means_object) {
       marginal_means_object[["source_object"]]
@@ -864,15 +863,9 @@ test_that("marginal_means plot does not reuse qCMDE density for explicit IWMDE",
     },
     .package = "RoBMA"
   )
-  testthat::local_mocked_bindings(
-    plot_marginal = function(samples, parameter, ...) {
-      captured <<- list(samples = samples, parameter = parameter, dots = list(...))
-      return(structure(list(), class = "mock_plot"))
-    },
-    .package = "BayesTools"
-  )
+  captured <- .capture_marginal_plot_input()
 
-  out <- expect_message(
+  expect_warning(out <- expect_message(
     plot(
       emm,
       parameter       = "alloc",
@@ -881,15 +874,15 @@ test_that("marginal_means plot does not reuse qCMDE density for explicit IWMDE",
       density_control = list(n_points = 20, samples = 20)
     ),
     "because 'density_control' was supplied"
-  )
+  ), class = "RoBMA_density_plot_warning")
 
-  expect_s3_class(out, "mock_plot")
+  expect_s3_class(out, "ggplot")
   expect_equal(attached[["density_method"]], "IWMDE")
   expect_equal(
     attached[["levels"]],
     levels
   )
-  expect_equal(captured[["dots"]][["density_method"]], "precomputed")
+  expect_equal(captured[["method"]], "IWMDE")
   expect_true(all(vapply(
     captured[["samples"]][["mu_alloc"]],
     function(sample) {
@@ -906,7 +899,6 @@ test_that("marginal_means plot does not reuse qCMDE density for explicit IWMDE",
 test_that("marginal_means plot errors when explicit IWMDE density is unavailable", {
 
   emm <- .marginal_means_test_object()
-  emm[["source_object"]] <- structure(list(fit = TRUE), class = "brma")
   levels <- names(emm[["inference"]][["averaged"]][["mu_alloc"]])
   provenance <- stats::setNames(lapply(levels, function(level) {
     list(

@@ -113,7 +113,8 @@ test_that("unused-dot warning helper reports ignored arguments", {
 
 test_that("predict.brma warns about unused dots before prediction setup", {
 
-  object <- structure(list(), class = "brma")
+  object <- brma(yi = c(.1, .2, .15), sei = c(.05, .06, .07),
+                 only_data = TRUE, silent = TRUE)
 
   expect_warning(
     expect_error(

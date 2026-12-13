@@ -208,6 +208,14 @@ test_that("the record sums the runs of every process and adds the input record o
 
 
 # A fitted object as .selection_sampler_warn() reads it.
+.fallback_sampler_analysis <- function(record = NULL, settings = NULL) {
+
+  fit <- .synthetic_constant_fit()
+  attr(fit, "selection_sampler") <- record
+  attr(fit, "selection_runtime") <- settings
+  .test_bind_synthetic_fit(structure(list(priors = list()), class = "brma"), fit)
+}
+
 .fallback_warning_fit <- function(record, warnings = NULL) {
 
   structure(list(), selection_sampler = record, warnings = warnings)
@@ -316,7 +324,7 @@ test_that("the warning judges a block per direction, pooled with the scalar samp
   extended <- .selection_sampler_record(list(list(.fallback_report_value(1, 0, 1000, 640, judged = 800))),
                                         .fallback_settings, previous = input, extension = TRUE)
   expect_identical(extended[["sampling_judged"]], 1590 + 800)
-  fitted <- structure(list(fit = structure(list(), selection_sampler = input)), class = "brma")
+  fitted <- .fallback_sampler_analysis(input)
   expect_identical(selection_sampler_info(fit = fitted)[["sampling_judged"]], 1590)
 })
 
@@ -353,14 +361,14 @@ test_that("selection_sampler_info() reports a fit's record, or the process count
 
   record <- .selection_sampler_record(list(list(.fallback_report_value(2, 1, 1200, 1100, .9))),
                                       .fallback_settings)
-  fitted <- structure(list(fit = structure(list(), selection_sampler = record)), class = "brma")
+  fitted <- .fallback_sampler_analysis(record)
   info   <- selection_sampler_info(fit = fitted)
   expect_identical(info, as.data.frame(record, stringsAsFactors = FALSE))
   expect_identical(names(info), .fallback_record_names)
   expect_identical(nrow(info), 1L)
 
   # a fit without a record: its frozen settings and NA counts, incomplete
-  bare <- structure(list(fit = structure(list(), selection_runtime = list(sampler = "default"))), class = "brma")
+  bare <- .fallback_sampler_analysis(settings = list(sampler = "default"))
   info <- selection_sampler_info(fit = bare)
   expect_identical(names(info), .fallback_record_names)
   expect_identical(info[["sampler"]], "default")
@@ -374,7 +382,7 @@ test_that("selection_sampler_info() reports a fit's record, or the process count
                   record[c("samplers", "fallback_samplers")],
                   list(fallback_few_proposals = 0, fallback_surrogate_exact = 0),
                   record[setdiff(names(record), c("sampler", "min_acceptance", "samplers", "fallback_samplers"))])
-  dev_fit <- structure(list(fit = structure(list(), selection_sampler = dev_record)), class = "brma")
+  dev_fit <- .fallback_sampler_analysis(dev_record)
   expect_identical(selection_sampler_info(fit = dev_fit), as.data.frame(record, stringsAsFactors = FALSE))
 
   expect_error(selection_sampler_info(clear = TRUE, fit = fitted),

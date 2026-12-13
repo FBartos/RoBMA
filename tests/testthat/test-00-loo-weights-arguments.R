@@ -1,7 +1,13 @@
+# These tests replace the scoring method with a stored LOO result.
+.loo_weights_object <- function(result = NULL) {
+  object <- structure(list(priors = list(), stored_loo = result), class = "brma")
+  .test_bind_synthetic_fit(object, .synthetic_constant_fit())
+}
+
 test_that("loo_weights rejects additional models with an actionable error", {
 
-  fit_1 <- structure(list(), class = "brma")
-  fit_2 <- structure(list(), class = "brma")
+  fit_1 <- .loo_weights_object()
+  fit_2 <- .loo_weights_object()
 
   expect_error(
     loo_weights(fit_1, fit_2),
@@ -35,8 +41,8 @@ test_that("loo_model_weights delegates stored brma LOO results", {
 
   loo_1 <- .make_loo_model_weights_fixture(0)
   loo_2 <- .make_loo_model_weights_fixture(0.3)
-  fit_1 <- structure(list(stored_loo = loo_1), class = "brma")
-  fit_2 <- structure(list(stored_loo = loo_2), class = "brma")
+  fit_1 <- .loo_weights_object(loo_1)
+  fit_2 <- .loo_weights_object(loo_2)
 
   testthat::local_mocked_bindings(
     loo.brma = function(x, unit = "estimate", ...) {
@@ -71,8 +77,8 @@ test_that("loo_model_weights accepts unequal posterior draw counts", {
 
   loo_1 <- .make_loo_model_weights_fixture(0, n_draws = 200L)
   loo_2 <- .make_loo_model_weights_fixture(0.3, n_draws = 300L)
-  fit_1 <- structure(list(stored_loo = loo_1), class = "brma")
-  fit_2 <- structure(list(stored_loo = loo_2), class = "brma")
+  fit_1 <- .loo_weights_object(loo_1)
+  fit_2 <- .loo_weights_object(loo_2)
 
   testthat::local_mocked_bindings(
     loo.brma = function(x, unit = "estimate", ...) x[["stored_loo"]],
@@ -101,14 +107,8 @@ test_that("loo_model_weights accepts unequal posterior draw counts", {
 
 test_that("loo_model_weights rejects incompatible stored targets", {
 
-  fit_1 <- structure(
-    list(stored_loo = .make_loo_model_weights_fixture(0)),
-    class = "brma"
-  )
-  fit_2 <- structure(
-    list(stored_loo = .make_loo_model_weights_fixture(0.3, "other-data")),
-    class = "brma"
-  )
+  fit_1 <- .loo_weights_object(.make_loo_model_weights_fixture(0))
+  fit_2 <- .loo_weights_object(.make_loo_model_weights_fixture(0.3, "other-data"))
 
   testthat::local_mocked_bindings(
     loo.brma = function(x, unit = "estimate", ...) x[["stored_loo"]],

@@ -2,6 +2,35 @@ source(testthat::test_path("common-functions.R"))
 
 context("Factor-level hypothesis targets and plots")
 
+test_that("detached ordered plots retain semantic styles and accept drawing overrides", {
+
+  skip_on_cran()
+  fit <- load_fit("lane_factor_ordered_labels")
+  cell <- prepare_plot(fit, "posterior", parameter = "g[hi]", prior = TRUE)
+  saved <- unserialize(serialize(cell, NULL))
+  graph <- draw_plot(saved, "ggplot", colour = "purple", lty = 1, linetype = "dotdash")
+  layers <- ggplot2::ggplot_build(graph)$data
+  expect_identical(unique(layers[[1L]]$colour), "purple")
+  expect_identical(unique(layers[[1L]]$linetype), 2)
+  expect_identical(unique(layers[[2L]]$colour), "purple")
+  expect_identical(unique(layers[[2L]]$linetype), "dotdash")
+  graph <- draw_plot(saved, "ggplot", color = "purple", dots_prior = list(colour = "blue", lty = 4))
+  layers <- ggplot2::ggplot_build(graph)$data
+  expect_identical(unique(layers[[1L]]$colour), "blue")
+  expect_identical(unique(layers[[1L]]$linetype), 4)
+
+  term <- prepare_plot(fit, "posterior", parameter = "g", prior = TRUE)
+  graph <- draw_plot(unserialize(serialize(term, NULL)), "ggplot", col = c("red", "green4"))
+  layers <- ggplot2::ggplot_build(graph)$data
+  expect_identical(unique(layers[[1L]]$colour), "red")
+  expect_identical(unique(layers[[2L]]$colour), "green4")
+  expect_identical(unique(layers[[1L]]$linetype), 2)
+  expect_identical(unique(layers[[2L]]$linetype), 2)
+  saved$payload$prior_style <- "unknown"
+  expect_error(draw_plot(saved, "ggplot"), class = "RoBMA_plot_data_error")
+})
+
+
 # Level labels are selectors, never JAGS coordinate positions. The labels
 # 5/10/20 differ from every coordinate name, and the labels 1:4 coincide with
 # the coordinate names of other levels (treatment level 3 is coordinate 2).

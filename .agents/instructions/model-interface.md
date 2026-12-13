@@ -21,6 +21,12 @@ owns the terminal RNG and execution state. Forward JASP progress settings.
 Progress ticks within a sampling run share its adaptation and its selection
 sampler report, including when chains run on parallel workers.
 
+Marginal means bind their stored inference to the fitted source after any
+density precomputation. Keep this binding when serializing the result. Check
+the source, scalar Bayes factors and level identities before use. Verify the
+selected numerical values with `BayesTools::bt_marginal_values()` for summaries,
+hypotheses and plots. Distinct conditional levels can use different rows.
+
 ## Formula ownership
 
 Cook's distance uses the unscaled squared posterior Mahalanobis distance,

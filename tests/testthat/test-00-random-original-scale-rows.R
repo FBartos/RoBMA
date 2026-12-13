@@ -84,8 +84,7 @@ context("Random-effect rows without an original-scale value")
   return(.random_na_rows_env[["bma"]])
 }
 
-# The unavailable rows as the table of all draws gives them (the rule before the
-# set was read from a few draws): catalog name -> row label.
+# Independent all-draw table reference, indexed by catalog name.
 .random_na_rows_reference <- function(object) {
 
   table <- .summary_estimates_table(
@@ -192,7 +191,7 @@ test_that("summary_heterogeneity() reports the rows that summary() shows as NA a
 })
 
 
-test_that("the unavailable rows are read from a few draws and equal those of the table of all draws", {
+test_that("design-based unavailable rows agree with both one draw and the full summary table", {
 
   skip_on_cran()
   expected <- list(
@@ -206,11 +205,15 @@ test_that("the unavailable rows are read from a few draws and equal those of the
     unavailable <- .brma_mv_original_scale_unavailable(fit)
     reference <- .random_na_rows_reference(fit)
     expect_identical(sort(as.character(names(unavailable))), sort(expected[[key]]), info = key)
-    expect_identical(sort(as.character(names(unavailable))),
-                     sort(as.character(names(reference))), info = key)
-    # one draw reads the same design
-    expect_identical(sort(as.character(names(.brma_mv_original_scale_unavailable(fit, n_draws = 1L)))),
-                     sort(expected[[key]]), info = key)
+    expect_identical(as.character(names(unavailable)),
+                     as.character(names(reference)), info = key)
+    # The same design with one retained row gives the same keys and reasons.
+    first <- BayesTools::bt_execution(fit$fit)$mcmc[[1L]]
+    chains <- coda::mcmc.list(coda::mcmc(as.matrix(first)[1L, , drop = FALSE]))
+    one <- fit
+    one$fit <- .test_replay_chains(fit$fit, chains)
+    one <- .bind_analysis(one, "fitted")
+    expect_identical(.brma_mv_original_scale_unavailable(one), unavailable, info = key)
   }
 
   # the fit with an exact block (nothing unavailable) has no NA row in either table

@@ -45,9 +45,20 @@ test_that("zplot density defaults follow the model class and preserve explicit b
     c("bselmodel.mv", "bselmodel", "brma.mv", "brma.norm", "brma"))
   default_budgets <- c(10000, 1000, 1000)
   for(model_index in seq_along(model_classes)){
-    x <- structure(list(priors = list(), zplot = list(data = list(
-      conditioning_depth = "marginal", integration_control = set_selection_likelihood_control()))),
-      class = c("zplot_brma", model_classes[[model_index]]))
+    model <- .test_bind_synthetic_fit(
+      structure(list(priors = list()), class = model_classes[[model_index]]),
+      .synthetic_constant_fit()
+    )
+    x <- model
+    x[["zplot"]] <- list(
+      source = BayesTools::bt_source_id(model[["fit"]]),
+      data = list(conditioning_depth = "marginal", integration_control = set_selection_likelihood_control())
+    )
+    class(x) <- c("zplot_brma", class(model))
+    stale <- x
+    stale[["zplot"]][["source"]] <- "different-fit"
+    expect_error(zplot(stale), class = "RoBMA_refit_required")
+    expect_error(zplot.brma(stale), class = "RoBMA_refit_required")
     expected <- default_budgets[[model_index]]
     calls <- list()
     plot.zplot_brma(x)

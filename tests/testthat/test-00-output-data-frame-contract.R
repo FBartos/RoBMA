@@ -1,5 +1,10 @@
 context("User-facing output data-frame contract")
 
+.output_contract_fit <- function() {
+  .test_bind_synthetic_fit(structure(list(priors = list()), class = "brma"), .synthetic_constant_fit())
+}
+
+
 .output_contract_table <- function(parameters = c("alpha", "beta")) {
 
   data.frame(
@@ -169,8 +174,7 @@ test_that("summary result families satisfy the output contract", {
     .package     = "RoBMA"
   )
   fit_frame <- .expect_output_data_frame(
-    structure(list(fit = structure(list(), class = "BayesTools_fit")),
-              class = "brma"),
+    .output_contract_fit(),
     components = c("inclusion location", "location"),
     intervals  = TRUE
   )
@@ -333,8 +337,14 @@ test_that("print-delegating result objects match their summary data frames", {
     .package = "RoBMA"
   )
 
-  marginal_means_result <- structure(list(), class = "marginal_means.brma")
-  zplot_result          <- structure(list(), class = "zplot_brma")
+  fit <- .output_contract_fit()
+  stamp <- .require_analysis(fit)
+  marginal_means_result <- structure(
+    list(source_object = fit), analysis = stamp, class = c("marginal_means.brma", "marginal_means")
+  )
+  zplot_result <- fit
+  zplot_result[["zplot"]] <- list(source = stamp$source)
+  class(zplot_result) <- c("zplot_brma", class(fit))
 
   expect_identical(
     as.data.frame(marginal_means_result),

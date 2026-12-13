@@ -14,9 +14,8 @@ test_that("brma draw conversion delegates structural geometry to BayesTools", {
     start = 7,
     thin  = 3
   ))
-  fit <- structure(list(mcmc = materialized), class = "BayesTools_fit")
-  attr(fit, "prior_list") <- list()
-  object <- structure(list(fit = fit), class = "brma")
+  fit <- as_bayestools_fit(materialized)
+  object <- .test_bind_synthetic_fit(structure(list(priors = list()), class = "brma"), fit)
   checked <- NULL
   materialize_calls <- list()
   testthat::local_mocked_bindings(
@@ -58,8 +57,8 @@ test_that("zero-coordinate fits retain draws and chain timing", {
     start = 5,
     thin  = 2
   ))
-  fit <- structure(list(sentinel = TRUE), class = "BayesTools_fit")
-  object <- structure(list(fit = fit), class = "brma")
+  fit <- as_bayestools_fit(materialized)
+  object <- .test_bind_synthetic_fit(structure(list(priors = list()), class = "brma"), fit)
   testthat::local_mocked_bindings(
     JAGS_validate_fit_contract = function(...) invisible(TRUE),
     JAGS_ordered_parameter_spec = function(...) list(),

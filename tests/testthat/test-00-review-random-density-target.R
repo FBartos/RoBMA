@@ -6,7 +6,7 @@ test_that("scaled allocation SDs use the fitted target in original units only fo
     replay <- review_scaled_allocation_replay(shift)
     object <- replay$object
     expect_identical(dim(replay$samples), c(24L, 17L))
-    expect_s3_class(object, "only_priors.brma")
+    expect_identical(class(object), setdiff(class(replay$prior_object), "only_priors.brma"))
     for (selector in c("tau(x)", "tau(intercept)")) {
       info <- paste("shift", shift, selector)
       standardized <- .brma_random_parameter_density_target(object, selector, standardized_coefficients = TRUE)
@@ -163,8 +163,7 @@ test_that("random SD plots build their density target on the plotted coefficient
 
   replay <- .review_random_slope_shared()
   object <- replay[["object"]]
-  # the replayed posterior is a fitted posterior, plotted by the posterior method
-  class(object) <- setdiff(class(object), "only_priors.brma")
+  expect_false(inherits(object, "only_priors.brma"))
 
   for (standardized in c(FALSE, TRUE)) {
     attached <- NULL
@@ -180,10 +179,10 @@ test_that("random SD plots build their density target on the plotted coefficient
              density_method = "qCMDE"),
         review_plot_target_built = identity
       ),
-      .iwmde_check_density_method_supported = function(...) invisible(NULL),
-      .plot_brma_attach_iwmde = function(object, samples, parameter,
-                                         display_transform = NULL, ...) {
-        attached <<- list(parameter = parameter, display_transform = display_transform)
+      # Capture the declared target at the estimator boundary. The short
+      # synthetic projection is for testing the scale, not MCSE acceptance.
+      .density_estimated_curve = function(..., target) {
+        attached <<- target
         stop_after_attach()
       },
       .package = "RoBMA"

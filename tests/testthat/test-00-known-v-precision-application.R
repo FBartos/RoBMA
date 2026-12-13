@@ -479,7 +479,8 @@ test_that("rstandard keeps the tight GLS residual variance of a known-V factor",
       yi = c(0, sqrt(d)), V = known_v_factor(rep(d, 2L), matrix(1, 2L, 1L)),
       measure = "GEN", prior_unit_information_sd = 1, only_priors = TRUE
     )
-    object$fit <- coda::mcmc(matrix(c(0, 0), 2L, dimnames = list(NULL, "mu")))
+    draws <- coda::mcmc(matrix(c(0, 0), 2L, dimnames = list(NULL, "mu")))
+    object <- .test_bind_synthetic_fit(object, as_bayestools_fit(coda::mcmc.list(draws)))
     standardized <- rstandard(object)
     expect_equal(unname(standardized[, "se"]), rep(sqrt(d / 2), 2L),
       tolerance = 1e-12, info = paste("d =", d))
