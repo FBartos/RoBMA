@@ -771,6 +771,10 @@ draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, y
   .validate_panel(data)
   .plot_choice(plot_type, c("base", "ggplot"), "plot_type")
   .plot_flag(add, "add")
+  if (data$kind %in% c("zplot", "zplot_hist", "zplot_lines")) {
+    return(.chart_draw(data$kind, data$payload, plot_type, main, xlab, ylab, col, legend,
+                       xlim, ylim, list(add = add, ...)))
+  }
   if (add) {
     .plot_require(data$kind %in% c("posterior", "prior", "marginal_means") &&
                   !isTRUE(data$payload$individual), "Only a single coefficient display can be overlaid.")

@@ -26,6 +26,13 @@ test_that("a zplot is a design-weighted density with threshold summaries", {
   expect_equal(sum(bars$density * bars$breaks), mean(abs(y/se) <= 1))
   data <- prepare_plot(z, "zplot", plot_extrapolation = TRUE, by.lines = .5)
   expect_equal(data$payload$fitted, line)
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  graphics::hist(z, from = -4)
+  expect_no_error(graphics::lines(z, col = "blue"))
+  detached <- prepare_plot(z, "zplot_lines", from = -1, to = 1, by = .5)
+  expect_no_error(draw_plot(detached, add = TRUE))
+  expect_no_error(draw_plot(detached, "ggplot", add = TRUE))
   expect_equal(data$payload$extrapolated, line)
   bad <- data
   bad$payload$fitted$y[1L] <- NA_real_
