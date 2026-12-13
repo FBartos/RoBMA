@@ -24,8 +24,8 @@ wf_fixed <- function(omega) list(type = "fixed", omega = omega)
 
 prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
                                  weights = wf_cumulative(), reference = "most_significant",
-                                 prior_weights = 1, ...) {
-  .no_dots(...)
+                                 prior_weights = 1, model = selection_model()) {
+  if (!identical(model, selection_model())) .unsupported("A dependent selection model")
   if (!side %in% c("one-sided","two-sided") || !identical(reference, "most_significant") ||
       !is.numeric(steps) || !length(steps) || any(!is.finite(steps)) ||
       any(diff(c(0, steps, 1)) <= 0)) .invalid("Supply increasing p-value cuts inside (0, 1).")

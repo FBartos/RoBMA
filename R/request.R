@@ -47,8 +47,14 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   }
   disabled <- c("scale", "cluster", "weights", "prior_scale", "prior_scale_null",
                 "prior_heterogeneity_allocation", "prior_heterogeneity_allocation_null",
-                "prior_informed_field", "prior_informed_subfield", "autofit_control",
-                "selection_control", "selection")
+                "prior_informed_field", "prior_informed_subfield", "autofit_control")
+  if ("selection" %in% names(args) && !identical(get_arg("selection"), selection_model())) {
+    .unsupported("A dependent selection model")
+  }
+  if ("selection_control" %in% names(args) &&
+      !identical(get_arg("selection_control"), set_selection_likelihood_control())) {
+    .unsupported("Custom grouped integration controls")
+  }
   keys <- setdiff(names(formals(get(kind, mode = "function"))), "...")
   unavailable <- union(intersect(names(args), disabled), setdiff(names(args), keys))
   if (length(unavailable)) .unsupported(paste(unavailable, collapse = ", "))
