@@ -1,5 +1,16 @@
 # RoBMA
 
+## Rewrite branch
+
+This checkout contains an independent implementation. Start with README.md
+and the current R files for the implemented scope. The historical method
+contracts and scenario references describe targets for ports. Do not load
+earlier package code to implement a missing operation. Keep the two package
+versions paired and verify the loaded library in fresh processes. Run the new
+testthat suite through R CMD check and run migrated scenarios in
+tests/scenarios/rewrite separately. The older vignettes are reference
+material until their code and cached analyses have been replaced.
+
 RoBMA owns Bayesian meta-analysis, publication-bias adjustment, model averaging,
 meta-regression, multilevel and multivariate models, GLMMs, and their post-fit
 interfaces. BayesTools owns the reusable Bayesian and formula infrastructure.

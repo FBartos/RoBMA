@@ -51,6 +51,8 @@ jobs:
       - name: Resolve BayesTools source
         id: bayestools
         uses: FBartos/BayesTools/.github/actions/bayestools-source@development
+        with:
+          development-spec: ${{ github.head_ref == 'feature/rewrite' && 'github::FBartos/BayesTools@feature/rewrite' || 'github::FBartos/BayesTools@development' }}
 
       - name: Install R dependencies
         uses: r-lib/actions/setup-r-dependencies@v2
@@ -62,6 +64,7 @@ jobs:
             ${{ steps.bayestools.outputs.pak-spec }}
             any::rcmdcheck
             any::posterior
+            any::pkgbuild
 
       - name: Verify rjags JAGS runtime (macOS)
         if: runner.os == 'macOS'

@@ -1,0 +1,190 @@
+# Bias mechanisms are mutually exclusive. Branch weights are prior model
+# masses. Selection weights are conditional publication probabilities.
+prior_none <- function(prior_weights = 1) {
+  .mechanism("none", prior_weights)
+}
+
+.mechanism <- function(kind, mass, ...) {
+  if (!.positive(mass)) .invalid("Supply a finite positive prior model weight.")
+  structure(list(kind = kind, weight = mass, ...), class = "bias_mechanism")
+}
+
+prior_PET <- function(distribution, parameters, truncation = list(lower = 0, upper = Inf),
+                      prior_weights = 1) {
+  .mechanism("PET", prior_weights, law = prior(distribution, parameters, truncation))
+}
+
+prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, upper = Inf),
+                        prior_weights = 1) {
+  .mechanism("PEESE", prior_weights, law = prior(distribution, parameters, truncation))
+}
+
+wf_cumulative <- function(alpha = NULL) list(type = "cumulative", alpha = alpha)
+wf_fixed <- function(omega) list(type = "fixed", omega = omega)
+
+prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
+                                 weights = wf_cumulative(), reference = "most_significant",
+                                 prior_weights = 1, ...) {
+  .no_dots(...)
+  if (!side %in% c("one-sided","two-sided") || !identical(reference, "most_significant") ||
+      !is.numeric(steps) || !length(steps) || any(!is.finite(steps)) ||
+      any(diff(c(0, steps, 1)) <= 0)) .invalid("Supply increasing p-value cuts inside (0, 1).")
+  size <- length(steps) + 1L
+  if (identical(weights$type, "cumulative")) {
+    if (is.null(weights$alpha)) weights$alpha <- rep(1, size)
+    if (!is.numeric(weights$alpha) || length(weights$alpha) != size ||
+        any(!is.finite(weights$alpha) | weights$alpha <= 0)) .invalid("Invalid Dirichlet concentrations.")
+  } else if (identical(weights$type, "fixed")) {
+    w <- weights$omega
+    if (!is.numeric(w) || length(w) != size || any(!is.finite(w) | w < 0) || w[1L] != 1) {
+      .invalid("Supply one nonnegative weight per bin with first weight one.")
+    }
+  } else .unsupported("This weight law")
+  .mechanism("selection", prior_weights, side = side, steps = steps, weights = weights)
+}
+
+.psma <- function(unit, type) {
+  if (!type %in% c("PSMA", "PP")) .unsupported(paste("Model type", type))
+  selection <- list()
+  if (type == "PSMA") {
+    cuts <- list(.05, c(.05, .1), .05, c(.025, .05), c(.05, .5), c(.025, .05, .5))
+    selection <- lapply(seq_along(cuts), function(i) {
+      side <- if (i <= 2L) "two-sided" else "one-sided"
+      prior_weightfunction(side, cuts[[i]], prior_weights = 1 / 12)
+    })
+  }
+  weight <- if (type == "PP") .5 else .25
+  c(selection, list(prior_PET("cauchy", list(0, 1), prior_weights = weight),
+                    prior_PEESE("cauchy", list(0, 5 * sqrt(2) / unit), prior_weights = weight)))
+}
+
+.branches <- function(x) {
+  if (is.null(x)) return(list())
+  if (inherits(x, "bias_mechanism")) x <- list(x)
+  if (!is.list(x) || !all(vapply(x, inherits, logical(1), "bias_mechanism"))) {
+    .invalid("Supply declared publication bias mechanisms.")
+  }
+  unname(x)
+}
+
+.bias_plan <- function(branches, y, se, direction, exempt) {
+  if (!length(branches)) return(NULL)
+  if (!direction %in% c("positive","negative","detect")) .invalid("Unknown effect direction.")
+  sign <- if (direction == "negative" || (direction == "detect" && stats::median(y) < 0)) -1 else 1
+  if (!is.logical(exempt) || length(exempt) != length(y) || anyNA(exempt)) {
+    .invalid("bias_exempt must give one logical flag per observation.")
+  }
+  kind <- vapply(branches, function(x) x$kind, "")
+  mass <- vapply(branches, function(x) x$weight, numeric(1))
+  if (!is.finite(sum(mass))) .invalid("Prior model masses must have a finite sum.")
+  cuts <- sort(unique(c(0, unlist(lapply(branches, function(x) {
+    if (x$kind != "selection") return(NULL)
+    if (x$side == "one-sided") x$steps else c(x$steps / 2, 1 - x$steps / 2)
+  })), 1)))
+  map <- lapply(branches, function(x) {
+    if (x$kind != "selection") return(NULL)
+    p <- (cuts[-1] + cuts[-length(cuts)]) / 2
+    if (x$side == "two-sided") p <- 2 * pmin(p, 1 - p)
+    findInterval(p, x$steps) + 1L
+  })
+  z <- stats::qnorm(cuts, lower.tail = FALSE)
+  p <- stats::pnorm(sign * y / se, lower.tail = FALSE)
+  region <- findInterval(p, cuts, left.open = TRUE, all.inside = TRUE)
+  list(branches = branches, kind = kind, prior = mass / sum(mass), sign = sign,
+       cuts = cuts, map = map, z = z, region = region, exempt = exempt)
+}
+
+.bias_code <- function(plan) {
+  if (is.null(plan)) return(list(code = character(), monitor = character(), data = list()))
+  n <- length(plan$kind)
+  code <- character()
+  data <- list()
+  if (n > 1L) {
+    data$branchmass <- plan$prior
+    code <- "branch ~ dcat(branchmass)"
+  } else code <- "branch <- 1"
+  monitor <- c(bias_indicator = "branch")
+  slopes <- list(PET = character(), PEESE = character())
+  bins <- length(plan$cuts) - 1L
+  for (j in seq_len(n)) {
+    p <- plan$branches[[j]]
+    if (p$kind %in% names(slopes)) {
+      raw <- paste0("slope", j)
+      code <- c(code, bt_law_jags(p$law, raw))
+      slopes[[p$kind]] <- c(slopes[[p$kind]], sprintf("%s * equals(branch, %d)", raw, j))
+    }
+    if (bins == 1L) next
+    weights <- rep("1", bins)
+    if (p$kind == "selection") {
+      k <- length(p$steps) + 1L
+      if (p$weights$type == "fixed") {
+        weights <- sprintf("%.17g", p$weights$omega[plan$map[[j]]])
+      } else {
+        alpha <- paste0("alpha", j)
+        data[[alpha]] <- p$weights$alpha
+        code <- c(code, sprintf("part%d[1:%d] ~ ddirch(%s[])", j, k, alpha))
+        weights <- vapply(plan$map[[j]], function(i) {
+          if (i == 1L) "1" else sprintf("sum(part%d[%d:%d])", j, i, k)
+        }, "")
+      }
+    }
+    code <- c(code, sprintf("w[%d,%d] <- %s", j, seq_len(bins), weights))
+  }
+  for (term in names(slopes)) {
+    rhs <- if (length(slopes[[term]])) paste(slopes[[term]], collapse = " + ") else "0"
+    code <- c(code, paste(term, "<-", rhs))
+    if (length(slopes[[term]])) monitor[term] <- term
+  }
+  if (bins > 1L) {
+    for (j in seq_len(bins)) {
+      id <- paste0("omega", j)
+      code <- c(code, sprintf("%s <- w[branch,%d]", id, j))
+      monitor[sprintf("omega[%d]", j)] <- id
+    }
+  }
+  list(code = code, monitor = monitor, data = data)
+}
+
+# A selected observation factors into its bin probability and a truncated
+# Normal conditional on that bin. Multiplication cancels the bin mass,
+# leaving f(y) * weight(y) / sum_j(weight_j * P_j). No likelihood constant
+# or artificial bound on the model parameters enters the graph.
+.observation_code <- function(plan, y, se) {
+  if (is.null(plan)) {
+    return(list(code = "for(i in 1:N){ y[i] ~ dnorm(eta[i], prec[i]) }", data = list(y = y)))
+  }
+  data <- list(y = plan$sign * y, eligible = as.numeric(!plan$exempt))
+  code <- sprintf("for(i in 1:N){ loc[i] <- %d * eta[i] + eligible[i] * (PET * se[i] + PEESE * pow(se[i], 2)) }", plan$sign)
+  bins <- length(plan$cuts) - 1L
+  if (bins == 1L || all(plan$exempt)) {
+    return(list(code = c(code, "for(i in 1:N){ y[i] ~ dnorm(loc[i], prec[i]) }"), data = data))
+  }
+  data$cutoff <- plan$z[2:bins]
+  data$region <- plan$region[!plan$exempt]
+  code <- c(code, "for(i in 1:N){",
+            sprintf("for(j in 1:%d){ z[i,j] <- (cutoff[j] * se[i] - loc[i]) * sqrt(prec[i]) }", bins - 1L),
+            "prob[i,1] <- omega1 * phi(-z[i,1])")
+  if (bins > 2L) {
+    for (j in 2:(bins - 1L)) {
+      hi <- sprintf("z[i,%d]", j - 1L)
+      lo <- sprintf("z[i,%d]", j)
+      code <- c(code, sprintf("prob[i,%d] <- omega%d * ifelse(%s>0,phi(-%s)-phi(-%s),phi(%s)-phi(%s))",
+                              j, j, lo, lo, hi, hi, lo))
+    }
+  }
+  code <- c(code, sprintf("prob[i,%d] <- omega%d * phi(z[i,%d])", bins, bins, bins - 1L), "}")
+  index <- 0L
+  for (i in seq_along(y)) {
+    obs <- sprintf("y[%d] ~ dnorm(loc[%d],prec[%d])", i, i, i)
+    if (!plan$exempt[i]) {
+      index <- index + 1L
+      j <- plan$region[i]
+      lower <- if (j == bins) "" else sprintf("cutoff[%d]*se[%d]", j, i)
+      upper <- if (j == 1L) "" else sprintf("cutoff[%d]*se[%d]", j - 1L, i)
+      code <- c(code, sprintf("region[%d] ~ dcat(prob[%d,])", index, i))
+      obs <- paste0(obs, " T(", lower, ",", upper, ")")
+    }
+    code <- c(code, obs)
+  }
+  list(code = code, data = data)
+}

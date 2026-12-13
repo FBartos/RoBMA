@@ -1,0 +1,201 @@
+# Reporting, marginal grids and hypothesis tests share the same linear map.
+.term <- function(a, parameter) {
+  if (!is.character(parameter) || length(parameter) != 1L || is.na(parameter)) .invalid("Select a single term.")
+  if (parameter %in% c("mu", "mu_intercept", "effect")) parameter <- "intercept"
+  if (!parameter %in% c(a$design$terms, "tau")) .invalid(paste("Unknown term", parameter))
+  parameter
+}
+
+.grid <- function(a, term) {
+  term <- .term(a, term)
+  design <- a$design
+  if (term == "tau") .invalid("Heterogeneity has no moderator grid.")
+  data <- bt_grid(design, term)
+  X <- bt_design_at(design, data)
+  # Average nuisance categorical predictors over their declared levels.
+  nuisance <- setdiff(names(design$levels), strsplit(term, ":", fixed = TRUE)[[1L]])
+  if (length(nuisance)) {
+    values <- expand.grid(design$levels[nuisance], KEEP.OUT.ATTRS = FALSE)
+    X <- Reduce("+", lapply(seq_len(nrow(values)), function(i) {
+      at <- data
+      for (v in nuisance) at[[v]] <- factor(rep(as.character(values[i, v]), nrow(data)), levels = design$levels[[v]])
+      bt_design_at(design, at)
+    })) / nrow(values)
+  }
+  labels <- term
+  if (term != "intercept") {
+    variables <- strsplit(term, ":", fixed = TRUE)[[1L]]
+    labels <- paste0(term, "[", do.call(paste, c(as.list(data[variables]), sep = ",")), "]")
+  }
+  rownames(X) <- labels
+  list(data = data, matrix = X, labels = labels)
+}
+
+.term_matrix <- function(a, term, standardized = FALSE) {
+  d <- a$design
+  if (term == "tau") return(matrix(1, 1L, 1L, dimnames = list("tau", "tau")))
+  index <- which(d$terms == term)
+  basis <- if (standardized) {
+    I <- diag(length(d$ids))
+    dimnames(I) <- list(d$ids, d$ids)
+    I
+  } else bt_basis(d)
+  W <- basis[index, , drop = FALSE]
+  if (term %in% names(d$levels)) {
+    codes <- d$contrasts[[term]]
+    keep <- rowSums(abs(codes)) != 0
+    W <- codes[keep, , drop = FALSE] %*% W
+    prefix <- if (d$contrast[[term]] == "meandif") "dif: " else ""
+    rownames(W) <- paste0(term, "[", prefix, d$levels[[term]][keep], "]")
+  } else if (nrow(W) == 1L) {
+    rownames(W) <- if (!a$has_mods && term == "intercept") "mu" else term
+  }
+  W
+}
+
+.display <- function(object, parameter, conditional = FALSE, standardized = FALSE) {
+  a <- .analysis(object)
+  term <- .term(a, parameter)
+  marginal <- inherits(object, "marginal_means.brma")
+  W <- if (marginal) .grid(a, term)$matrix else .term_matrix(a, term, standardized)
+  projection <- bt_project(a$fit, W, conditional = conditional, event = if (!marginal) term)
+  projection$labels <- rownames(W)
+  projection$weights <- W
+  projection
+}
+
+marginal_means <- function(object, ...) UseMethod("marginal_means")
+marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximation = FALSE,
+                                n_samples = 10000, output_measure = NULL, transform = NULL,
+                                bf = NULL, parameter = NULL, type = NULL, levels = NULL,
+                                density_method = c("KDE","qCMDE","IWMDE"), density_control = NULL, ...) {
+  a <- .analysis(object)
+  .no_dots(...)
+  if (match.arg(density_method) != "KDE" || normal_approximation || !is.null(density_control) ||
+      !is.null(output_measure) || !is.null(transform) || !is.null(levels)) .unsupported("This marginal method")
+  if (is.null(parameter)) parameter <- unique(a$design$terms)
+  if (is.null(bf)) bf <- a$averaged
+  if (is.null(type)) type <- "averaged"
+  if (!type %in% c("averaged","conditional") || !all(parameter %in% a$design$terms)) {
+    .invalid("Unknown marginal term or conditioning type.")
+  }
+  bt_record("marginal_means.brma", list(schema = 1L, analysis = a, terms = parameter,
+    null = null_hypothesis, type = type, bf = .flag(bf, "bf")))
+}
+
+marginal_grid <- function(object, parameter) {
+  a <- .analysis(object)
+  grid <- .grid(a, parameter)
+  if (length(setdiff(names(a$design$levels), strsplit(parameter, ":", fixed = TRUE)[[1L]]))) {
+    .unsupported("A single prediction row for an average over nuisance levels")
+  }
+  list(data = grid$data, draws = bt_project(a$fit, grid$matrix)$values)
+}
+
+summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.975), logBF = FALSE,
+                                        BF01 = FALSE, bf = NULL, output_measure = NULL, transform = NULL, ...) {
+  a <- .analysis(object)
+  .no_dots(...)
+  if (!is.null(output_measure) || !is.null(transform)) .unsupported("Marginal output transformations")
+  if (is.null(type)) type <- object$type
+  if (is.null(bf)) bf <- object$bf
+  if (!type %in% c("conditional","averaged")) .invalid("Unknown marginal conditioning type.")
+  out <- lapply(object$terms, function(term) {
+    X <- .grid(a, term)$matrix
+    do.call(rbind, lapply(seq_len(nrow(X)), function(i) {
+      z <- bt_project(a$fit, X[i, , drop = FALSE], conditional = type == "conditional")
+      x <- as.numeric(z$values)
+      ci <- setNames(as.list(unname(stats::quantile(x, probs))), paste0("CI_", probs))
+      row <- data.frame(component = "marginal means", parameter = rownames(X)[i],
+                        Mean = mean(x), SD = stats::sd(x), ci, check.names = FALSE)
+      if (bf) {
+        result <- bt_test(a$fit, X[i, ], "=", object$null, TRUE)
+        effect <- if (BF01) -result$log_bf else result$log_bf
+        row[[paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")]] <- if (logBF) effect else exp(effect)
+      }
+      row
+    }))
+  })
+  do.call(rbind, out)
+}
+
+as.data.frame.marginal_means.brma <- function(x, ...) summary(x, ...)
+print.marginal_means.brma <- function(x, ...) {
+  print(summary(x, ...), row.names = FALSE)
+  invisible(x)
+}
+
+# Parse only the intentionally supported language, without evaluating text.
+.operand <- function(a, label, standardized) {
+  if (grepl("^[^][]+\\[[^][]+\\]$", label)) {
+    term <- sub("\\[.*$", "", label)
+    map <- .grid(a, term)$matrix
+    if (!label %in% rownames(map)) .invalid(paste("Unknown marginal level", label))
+    return(map[label, ])
+  }
+  term <- .term(a, label)
+  map <- .term_matrix(a, term, standardized)
+  if (nrow(map) != 1L) .invalid("Use a named factor level.")
+  map[1L, ]
+}
+
+hypothesis <- function(object, hypothesis, ...) UseMethod("hypothesis")
+
+.test_statement <- function(object, statement, standardized, conditional, logBF, BF01, method) {
+  a <- .analysis(object)
+  if (!identical(method, "KDE")) .unsupported(paste("Density method", method))
+  if (!is.character(statement) || length(statement) != 1L || is.na(statement)) .invalid("Supply a scalar hypothesis.")
+  match <- regmatches(statement, regexec("^\\s*([^<>=!]+?)\\s*([=<>])\\s*([^<>=!]+?)\\s*$", statement, perl = TRUE))[[1L]]
+  if (!length(match)) .invalid("Use a single =, < or > comparison.")
+  left <- .operand(a, match[2L], standardized)
+  rhs <- suppressWarnings(as.numeric(match[4L]))
+  if (!is.finite(rhs)) {
+    right <- .operand(a, match[4L], standardized)
+    if (!identical(names(left), names(right))) .invalid("These targets use different coordinates.")
+    left <- left - right
+    rhs <- 0
+  }
+  test <- bt_test(a$fit, left, match[3L], rhs, conditional)
+  log_value <- if (BF01) -test$log_bf else test$log_bf
+  label <- paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")
+  complement <- switch(match[3L], "=" = "!=", ">" = "<=", "<" = ">=")
+  pair <- c(statement, paste(match[2L], complement, match[4L]))
+  null <- if (match[3L] == "=") 1L else 2L
+  result <- data.frame(component = "location", parameter = match[2L], warning = NA_character_,
+                       Alternative = pair[3L - null], Null = pair[null])
+  result[[label]] <- if (logBF) log_value else exp(log_value)
+  result$BF_error <- NA_real_
+  attr(result, "raw_log_BF") <- log_value
+  attr(result, "raw_BF") <- exp(log_value)
+  if (conditional) {
+    text <- if (length(test$groups) == 1L) "its inclusion" else "inclusion of at least one of the contributing terms"
+    attr(result, "footnotes") <- sprintf("%s: conditional on %s (posterior probability %.3f).",
+      paste(test$groups, collapse = ", "), text, mean(test$event))
+  }
+  class(result) <- c("BayesTools_hypothesis_BF","data.frame")
+  result
+}
+
+hypothesis.brma <- function(object, hypothesis, component = "auto", standardized_coefficients = FALSE,
+                            conditional = TRUE, logBF = FALSE, BF01 = FALSE, seed = NULL,
+                            density_method = "qCMDE", density_control = NULL, n_samples = 10000,
+                            include_densities = FALSE, include_probabilities = FALSE, include_method = FALSE,
+                            include_pairwise = FALSE, ...) {
+  .analysis(object)
+  .no_dots(...)
+  if (!component %in% c("auto","mods") || !is.null(density_control) || include_densities ||
+      include_probabilities || include_method || include_pairwise) .unsupported("This hypothesis option")
+  .test_statement(object, hypothesis, standardized_coefficients, conditional, logBF, BF01, density_method)
+}
+
+hypothesis.marginal_means.brma <- function(object, hypothesis, parameter = NULL, conditional = TRUE,
+                                             logBF = FALSE, BF01 = FALSE, seed = NULL, density_method = NULL,
+                                             density_control = NULL, include_densities = FALSE,
+                                             include_probabilities = FALSE, include_method = FALSE,
+                                             include_pairwise = FALSE, ...) {
+  .analysis(object)
+  .no_dots(...)
+  if (!is.null(parameter) || !is.null(density_control) || include_densities ||
+      include_probabilities || include_method || include_pairwise) .unsupported("This marginal hypothesis option")
+  .test_statement(object, hypothesis, FALSE, conditional, logBF, BF01, if (is.null(density_method)) "KDE" else density_method)
+}
