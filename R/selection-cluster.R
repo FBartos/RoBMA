@@ -62,11 +62,11 @@
 
 # Each expectation is positive. Average on a common log scale, with a
 # separate convergence check for each factor of a partial-event ratio.
-.cluster_log_average <- function(dimension, evaluate, control, design) {
+.cluster_log_average <- function(dimension, evaluate, control, design, hermite = TRUE) {
   average <- function(x) max(x) + log(sum(exp(x - max(x))))
   if (dimension == 0L) return(evaluate(matrix(numeric(), 1L, 0L)))
   previous <- NULL
-  if (dimension <= 2L) {
+  if (hermite && dimension <= 2L) {
     for (rule in .paired_rules) {
       if (nrow(rule)^dimension > control$max_points_per_scramble) break
       x <- rule[, 1L]
@@ -88,7 +88,8 @@
     value <- peak + log(mean(estimates))
     error <- stats::sd(estimates) / (sqrt(control$scrambles) * mean(estimates))
     if (!is.null(previous)) error <- max(error, abs(expm1(value - previous)))
-    if (is.finite(value) && is.finite(error) && error <= control$relative_tolerance) return(value)
+    checked <- hermite || !is.null(previous) || points == control$max_points_per_scramble
+    if (checked && is.finite(value) && is.finite(error) && error <= control$relative_tolerance) return(value)
     if (points >= control$max_points_per_scramble) {
       .cluster_selection_error(sprintf(paste0("Selection deletion had relative integration error %.4g. ",
         "Increase 'max_points_per_scramble' in 'selection_control' when fitting."), error))
@@ -115,6 +116,117 @@
   list(location = location, loading = loading)
 }
 
+# The observed numerator is the Gaussian log density plus the log
+# publication weight. Exempt rows have region zero. For a partial best
+# event the arguments already encode the cap from retained siblings.
+.cluster_observed_kernel <- function(y, mu, covariance, args) {
+  U <- tryCatch(chol(covariance), error = function(e) {
+    .cluster_selection_error("The deleted cluster has no nonsingular Gaussian density.")
+  })
+  z <- backsolve(U, y - mu, transpose = TRUE)
+  density <- sum(stats::dnorm(z, log = TRUE) - log(diag(U)))
+  bins <- args[[7L]]
+  eligible <- which(bins > 0)
+  if (!length(eligible)) return(density)
+  rule <- args[[8L]][2L]
+  if (rule != 0) {
+    ranks <- args[[6L]][bins[eligible]]
+    groups <- if (rule == 1) list(seq_along(eligible)) else
+      split(seq_along(eligible), args[[8L]][7L + eligible])
+    winner <- vapply(groups, function(j) j[which.min(ranks[j])], 1L)
+    eligible <- eligible[winner]
+  }
+  density + sum(log(args[[5L]][bins[eligible]]))
+}
+
+# Standard Normal integration coordinates shared by estimate and cluster
+# deletion. Include can add the evaluation threshold of a CDF.
+.selection_knots <- function(centers, width, include = numeric()) {
+  transitions <- outer(centers[is.finite(centers)], c(-8, -3, 0, 3, 8) * width, "+")
+  sort(unique(c(-Inf, -8, -4, 0, 4, 8, Inf, transitions, include[is.finite(include)])))
+}
+
+# In a best event crossing cluster boundaries, the prior error can put
+# very little mass above a publication threshold. The integrand can still
+# change substantially there. Mark each transition and its Gaussian width
+# before integrating the full real line, including both tails.
+.cluster_scalar_denominator <- function(log_ratio, location, se, variance, cuts, control) {
+  knots <- .selection_knots(cuts - location/se, sqrt(variance)/se)
+  integrand <- function(z) exp(log_ratio(cbind(z)) + stats::dnorm(z, log = TRUE))
+  value <- error <- 0
+  for (j in seq_len(length(knots) - 1L)) {
+    part <- tryCatch(stats::integrate(integrand, knots[j], knots[j+1L],
+                                      rel.tol = min(1e-7, control$relative_tolerance), abs.tol = 1e-14),
+      error = function(e) .cluster_selection_error(paste("Cluster publication integral failed.", conditionMessage(e))))
+    value <- value + part$value
+    error <- error + part$abs.error
+  }
+  if (!is.finite(value) || value <= 0 || !is.finite(error) || error > control$relative_tolerance*value) {
+    .cluster_selection_error("The cluster publication integral could not be resolved.")
+  }
+  log(value)
+}
+
+# Use a product rule for pairs when it fits the budget. The transition
+# intervals are in prior probability units, so constant factors integrate
+# exactly even when nearly the entire mass lies below one cut.
+.cluster_prior_average <- function(log_ratio, location, se, variance, cuts, control, design) {
+  dimension <- length(se)
+  grid <- lapply(seq_along(se), function(j) {
+    transitions <- .selection_knots(cuts - location[j]/se[j], sqrt(variance[j])/se[j])
+    unique(stats::pnorm(transitions))
+  })
+  if (dimension == 2L) {
+    previous <- NULL
+    for (order in c(3L, 5L, 7L)) {
+      if (prod(lengths(grid)-1) * order^2 > control$max_points_per_scramble) break
+      rule <- .midpoint_rule(order)
+      samples <- lapply(grid, function(p) {
+        width <- diff(p)
+        lower <- p[-length(p)] + outer(width, rule$probability)
+        upper <- 1 - p[-1L] + outer(width, 1-rule$probability)
+        z <- stats::qnorm(pmin(lower, upper))
+        z[lower > .5] <- -z[lower > .5]
+        list(node = as.numeric(z), log_weight = log(as.numeric(outer(width, rule$weight))))
+      })
+      z <- as.matrix(expand.grid(samples[[1L]]$node, samples[[2L]]$node))
+      if (any(!is.finite(z))) break
+      log_weight <- as.numeric(outer(samples[[1L]]$log_weight, samples[[2L]]$log_weight, "+"))
+      values <- log_ratio(z) + log_weight
+      value <- max(values) + log(sum(exp(values - max(values))))
+      if (!is.null(previous) && is.finite(value) &&
+          abs(value-previous) <= min(1e-5, control$relative_tolerance)) return(value)
+      previous <- value
+    }
+  }
+
+  # Give every transition interval part of the Halton budget. The
+  # piecewise-linear map of probabilities has a known Jacobian.
+  share <- min(.5, 1 / dimension)
+  knots <- lapply(grid, function(probability) {
+    proposal <- (1-share) * probability + share * seq(0, 1, length.out = length(probability))
+    list(probability = probability, proposal = proposal, slope = diff(probability)/diff(proposal))
+  })
+  weighted <- function(z) {
+    adjustment <- numeric(nrow(z))
+    for (j in seq_len(ncol(z))) {
+      rule <- knots[[j]]
+      u <- stats::pnorm(z[, j])
+      interval <- findInterval(u, rule$proposal)
+      slope <- rule$slope[interval]
+      p <- rule$probability[interval] + slope * (u - rule$proposal[interval])
+      right <- p > .5
+      q <- (1-rule$probability[interval+1L]) + slope * (rule$proposal[interval+1L] - u)
+      z[!right, j] <- stats::qnorm(p[!right])
+      z[right, j] <- stats::qnorm(q[right], lower.tail = FALSE)
+      adjustment <- adjustment + log(slope)
+    }
+    if (any(!is.finite(z))) .cluster_selection_error("Unresolved cluster probability node.")
+    log_ratio(z) + adjustment
+  }
+  .cluster_log_average(dimension, weighted, control, design, hermite = FALSE)
+}
+
 # In a sampling-conditioned model the likelihood for the deleted
 # observations is the marginal Gaussian density times their observed
 # weight and E[1/A(e) | y]. For a partial publication event, normalize
@@ -124,18 +236,17 @@
   member <- a$draws[i, "bias_indicator"]
   if (!s$best[member]) event <- rows
   outside <- setdiff(event, rows)
-  G <- frame$G[[i]][rows, rows, drop = FALSE]
+  G <- .covariance_slice(frame$G, i, rows)
   mu <- frame$mean[i, rows]
-  base <- .cluster_event_args(a, i, rows, outside, mu, frame$total[[i]][rows,rows,drop = FALSE])
+  total <- .covariance_slice(frame$total, i, rows)
+  base <- .cluster_event_args(a, i, rows, outside, mu, total)
   y <- a$y[rows]
   if (all(G == 0) || a$bias$kind[member] != "selection" || all(a$bias$exempt[rows])) {
     base[[5L]][] <- 1
-    return(.selection_native(y, base, FALSE))
+    return(.cluster_observed_kernel(y, mu, total, base))
   }
-  # The observed weight is known exactly. Recover log Gaussian plus log
-  # weight using the same capped event for the density and normalizer.
-  log_kernel <- .selection_native(y, base, FALSE) + .selection_native(y, base)
-  full <- .selection_args(a, a$draws, i, event, frame$location[i,event], frame$G[[i]][event,event,drop=FALSE])
+  log_kernel <- .cluster_observed_kernel(y, mu, total, base)
+  full <- .selection_args(a, a$draws, i, event, frame$location[i,event], .covariance_slice(frame$G, i, event))
   at <- match(rows, event)
   normalizer <- function(location) {
     full[[1L]][at] <- location
@@ -148,14 +259,19 @@
     -vapply(seq_len(nrow(z)), function(j) normalizer(locations[j, ]), 0)
   }, s$control, design)
   denominator <- 0
-  if (length(outside)) {
+  if (length(outside) && any(!a$bias$exempt[outside])) {
     base[[2L]] <- as.numeric(G)
-    denominator <- .cluster_log_average(length(rows), function(z) {
+    log_ratio <- function(z) {
       vapply(seq_len(nrow(z)), function(j) {
         base[[1L]] <- mu + se * z[j, ]
         .selection_native(y, base) - normalizer(base[[1L]])
       }, 0)
-    }, s$control, design)
+    }
+    denominator <- if (length(rows) == 1L) {
+      .cluster_scalar_denominator(log_ratio, mu, se, G[1,1], a$bias$sign * a$bias$z, s$control)
+    } else {
+      .cluster_prior_average(log_ratio, mu, se, diag(G), a$bias$sign * a$bias$z, s$control, design)
+    }
   }
   log_kernel + numerator - denominator
 }
@@ -194,7 +310,7 @@
           .cluster_sampling_score(a, frame, i, event, rows, design)
         } else {
           args <- .cluster_event_args(a, i, rows, outside, frame$location[i,rows],
-                                     frame$cov[[i]][rows,rows,drop=FALSE])
+                                     .covariance_slice(frame$cov, i, rows))
           .selection_native(a$y[rows], args, FALSE)
         }
         if (!is.finite(score)) .cluster_selection_error("A cluster selection score is not finite.")

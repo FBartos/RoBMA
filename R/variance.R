@@ -156,6 +156,14 @@
   settings <- if (inherits(prior,"bt_random")) prior else prior_random()
   if (!all(names(settings$blocks) %in% names(terms))) .invalid("Unknown block in prior_random().")
   controls <- .block_controls(settings, names(terms))
+  # An explicit scale binding names a source already owned by a predictor.
+  # Keep the declaration separate from covariance priors and resolve it
+  # against the final scale layout before building the observation graph.
+  sources <- Filter(Negate(is.null), lapply(settings$blocks, function(block) block$sd_source))
+  for (key in names(sources)) {
+    if (!inherits(sources[[key]], "bt_sd_source")) .invalid("Use random_sd_source for a scale binding.")
+    settings$blocks[[key]]["sd_source"] <- list(NULL)
+  }
   has_sd <- function(x) !is.null(x$sd) || !is.null(x$covariance$sd)
   complete <- is.null(settings$allocation) && (has_sd(settings) ||
     any(vapply(settings$blocks, has_sd, logical(1))))
@@ -202,7 +210,7 @@
   }
   if (!is.null(root) && !inherits(root,"bt_law")) .invalid("Specify a scalar prior on the SD.")
   c(list(blocks = blocks, terms = terms, controls = controls, mode = mode, structure = structure, root = root,
-       settings = settings, complete = complete, component_names = component_names,
+       settings = settings, sources = sources, complete = complete, component_names = component_names,
        independent = length(forms) > 1L, components = components,
        component_plan = component_plan, owner = owner,
        singular = min(ev) <= max(ev) * nrow(V) * .Machine$double.eps * 10),

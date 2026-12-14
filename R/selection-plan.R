@@ -187,5 +187,15 @@
       if (s$sampling) "drmconditioned" else "drmselected", h,h,h,h,control,extra))
   }
   if (!any(grepl("selOptions",code,fixed=TRUE))) args$selOptions <- NULL
+  workers <- if (a$parallel) .cores(a$cores, a$controls$chains) else 1L
+  budget <- floor(.cache_budget() / workers)
+  for (name in grep("^(selOptions|publicationControl)",names(args),value=TRUE)) {
+    if (name != "selOptions") {
+      # Rows for the non-best branches must have the same width.
+      # Use publication ID zero to indicate an inactive rule.
+      args[[name]][!s$best, 2L] <- 3
+    }
+    args[[name]] <- cbind(args[[name]], budget)
+  }
   list(data = args, code = code)
 }

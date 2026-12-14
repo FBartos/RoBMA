@@ -210,3 +210,68 @@ test_that("a best-result z projection retains both members of the publication ev
   expect_equal(prepare_plot(fit, "funnel", sampling_bias = FALSE)$payload$refline$x, rep(0,100L),
                tolerance = 1e-5)
 })
+
+test_that("a zero reporting step vetoes a product row but a sibling may win", {
+  d <- data.frame(id = factor(1:2), y = c(.6,.55), paper = c(1L,1L))
+  V <- matrix(c(.04,.01,.01,.04), 2L)
+  threshold <- stats::qnorm(.975)
+  sd <- sqrt(.08)
+  cut <- threshold * .2
+  rho <- .01 / sd^2
+  marginal <- function(y) stats::dnorm(y, .5, sd)
+  sibling <- function(y) stats::pnorm(cut, .5 + rho * (y - .5), sd * sqrt(1 - rho^2), lower.tail = FALSE)
+  both <- stats::integrate(function(y) marginal(y) * sibling(y), cut, Inf, rel.tol = 1e-10)$value
+  either <- 2 * stats::pnorm(cut, .5, sd, lower.tail = FALSE) - both
+  for (rule in c("product", "best")) {
+    plan <- if (rule == "best") selection_model(weight_rule = "best", group = "paper") else selection_model()
+    fit <- bselmodel.mv(yi = y, V = V, random = ~1 | id, data = d, measure = "SMD",
+      prior_effect = prior("point", list(.5)), prior_heterogeneity = prior("point", list(.2)),
+      prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1,0)), model = plan),
+      effect_direction = "positive", chains = 1L, adapt = 20L, burnin = 20L, sample = 20L,
+      seed = 1L, parallel = FALSE, silent = TRUE, convergence_checks = NULL)
+    panel <- prepare_plot(fit, "zplot", max_samples = 2L)
+    line <- panel$payload$fitted
+    y <- line$x * .2
+    right <- line$x > threshold | (line$x == threshold & duplicated(line$x))
+    probability <- if (rule == "product") right * sibling(y) / both else ifelse(right, 1, sibling(y)) / either
+    expect_equal(line$y, .2 * marginal(y) * probability, tolerance = 1e-5)
+    expect_equal(sum(line$x == threshold), 2L)
+    if (rule == "product") expect_true(all(line$y[!right] == 0)) else expect_true(any(line$y[!right] > 0))
+    expect_s3_class(draw_plot(panel, "ggplot"), "ggplot")
+  }
+})
+
+test_that("a two-cluster zplot shares normalization and preserves the conditional event", {
+  d <- data.frame(id = factor(1:4), pub = factor(c(1,1,2,2)), y = c(.5,.1,.4,.2))
+  V <- diag(.036, 4L) + .004
+  fit <- bselmodel.mv(yi = y, V = V, random = ~1 | pub / id, data = d, measure = "SMD",
+    prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1,.2))),
+    effect_direction = "positive", chains = 1L, adapt = 500L, burnin = 100L, sample = 2L,
+    seed = 1L, parallel = FALSE, silent = TRUE, convergence_checks = NULL)
+  a <- .analysis(fit)
+  grid <- c(-1,0,1,2,3)
+  line <- prepare_plot(fit, "zplot_lines", from = -1, to = 3, by = 1)$payload$curve
+  # Independent normal integration. For retained contexts u and v, the
+  # common sampling factor t is inside one four-outcome denominator.
+  reference <- function(i) {
+    nodes <- seq(-8, 8, by = .2)
+    mass <- stats::dnorm(nodes) * .2
+    tau <- a$draws[i, "tau"]
+    shares <- c(1 - a$draws[i, "rho"], a$draws[i, "rho"])
+    between <- match("pub", names(a$mv$blocks))
+    loading <- tau * sqrt(shares[between])
+    sd <- sqrt(.036 + tau^2 * shares[3L - between])
+    means <- a$draws[i, "mu_intercept"] + outer(nodes * loading, nodes * sqrt(.004), "+")
+    cut <- stats::qnorm(.95)
+    weight <- .2 + .8 * stats::pnorm(cut * .2, means, sd, lower.tail = FALSE)
+    rest <- mass * t(weight^2)
+    normalizer <- weight^2 %*% rest
+    vapply(grid, function(z) {
+      at <- stats::dnorm(z*.2, means, sd) * .2 * if (z > cut) 1 else .2
+      numerator <- (weight * at) %*% rest
+      sum(outer(mass, mass) * numerator / normalizer)
+    }, 0)
+  }
+  expect_equal(line$y[match(grid, line$x)], (reference(1L) + reference(2L)) / 2, tolerance = 1e-5)
+  expect_true(all(is.finite(line$y)))
+})

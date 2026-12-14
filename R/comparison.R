@@ -26,6 +26,24 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   .unsupported(paste("Predictive comparison unit", unit))
 }
 
+# Record the declared source and its grouping in observation order. The
+# independent product kernel and a joint event can retain the same source
+# even though one of them does not require an explicit selection plan.
+.retained_memberships <- function(a, context) {
+  if (!is.null(a$selection)) {
+    roles <- a$selection$source_roles
+    keys <- sort(names(roles)[roles == "condition"])
+  } else if (identical(context, "fitted_cluster") && isTRUE(a$multilevel)) {
+    keys <- if (is.null(a$mv$between)) "cluster" else names(a$mv$terms)[a$mv$between]
+  } else return(list())
+  setNames(lapply(keys, function(key) {
+    labels <- if (!is.null(a$mv)) a$mv$terms[[key]] else
+      if (key == "cluster") a$cluster else seq_along(a$y)
+    if (length(labels) != length(a$y)) .invalid("Incomplete retained random-effect membership.")
+    match(labels, unique(labels))
+  }), keys)
+}
+
 .score_target <- function(a, values, unit) {
   group <- if (unit == "cluster") as.integer(a$cluster)
   labels <- if (unit == "cluster") unique(group) else seq_len(.observation_count(a))
@@ -36,11 +54,9 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   # deleted observations conditional on the remaining data. A sampled
   # cluster effect imposes an additional conditioning context.
   context <- attr(values, "retained_context", exact = TRUE)
-  conditional <- identical(context, "fitted_cluster") && isTRUE(a$multilevel)
+  identity <- .retained_memberships(a, context)
   plan <- a$selection
-  retained <- if (!is.null(plan)) which(plan$source_roles == "condition") else integer()
-  if (!is.null(plan)) conditional <- length(retained) > 0L
-  if (conditional && a$multilevel) group <- match(a$cluster, unique(a$cluster))
+  if (unit == "estimate" && length(identity) == 1L) group <- identity[[1L]]
   if (is.null(context) || context %in% c("independent", "new_cluster", "other_estimates",
                                        "fitted_cluster", "retained_random", "sampling_conditioned")) {
     context <- "remaining_data"
@@ -50,14 +66,9 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
       any(vapply(plan$partition, function(rows) length(unique(group[rows])) > 1L, logical(1)))
     if (crossing) context <- "remaining_data_and_remaining_sampling_errors"
   }
-  identity <- if (length(retained)) {
-    keys <- sort(names(plan$source_roles)[retained])
-    memberships <- lapply(a$mv$terms[intersect(keys, names(a$mv$terms))], function(x) match(x, unique(x)))
-    list(group = group, sources = keys, memberships = memberships)
-  } else group
   target <- list(version = 1L, data_hash = .outcome_id(a), unit = unit, partition = group,
     retained_context = context, target = if (unit == "cluster") "cluster_joint" else "estimate_log_score",
-    retained_random_context = if (conditional) digest::digest(identity, algo = "xxhash64") else "none",
+    retained_random_context = if (length(identity)) digest::digest(identity, algo = "xxhash64") else "none",
     n = length(labels), targets = labels)
   if (unit == "cluster") {
     target$cluster_partition <- unname(split(seq_along(group), group))

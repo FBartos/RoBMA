@@ -225,7 +225,8 @@
   sentinel <- new.env(parent = emptyenv())
   supplied <- get_arg("prior_heterogeneity", sentinel)
   disabled <- is.null(supplied) || identical(supplied, FALSE)
-  enabled <- !disabled && !identical(supplied, sentinel)
+  enabled <- !disabled && !identical(supplied, sentinel) &&
+    (!inherits(supplied,"bt_random") || !is.null(mv$root))
   claimed <- logical(length(roots))
   priors <- nulls <- list()
   group <- character()
@@ -247,7 +248,11 @@
           inherits(intercept, "bt_dirichlet") || intercept$lower < 0 || !is.null(intercept$contrast)) {
         .invalid(paste("Supply a nonnegative scalar SD prior or an intercept for", root$label))
       }
-      if (averaged && !is.null(base_sd)) intercept$weight <- base_sd$weight
+      if (averaged && !is.null(base_sd) && enabled) {
+        # An explicit global slab supplies the common inclusion odds.
+        # A generated default must never erase the local declaration.
+        intercept$weight <- base_sd$weight
+      }
     }
     if (averaged && !disabled && !is.null(base_null)) {
       if (base_null$distribution != "point" || base_null$lower != 0) {
@@ -364,4 +369,30 @@
   fields$expressions <- weights
   fields$laws <- c(setNames(rep(list(law),p), ids), shape$laws[!startsWith(names(shape$laws),"share")])
   bt_record("bt_covariance", fields)
+}
+
+.validate_scale_sources <- function(mv, scale, components) {
+  for (key in names(mv$sources)) {
+    source <- mv$sources[[key]]
+    if (isTRUE(mv$complete) || length(mv$settings$allocation)) {
+      .invalid("A block with a scale binding cannot also inherit a separate SD or allocation.")
+    }
+    if (is.null(components)) {
+      expected <- "tau"
+      active <- !is.null(scale)
+      if (length(mv$blocks) != 1L) {
+        .invalid("Bind a common scale to the allocation root or specify a named component scale.")
+      }
+    } else {
+      j <- match(key, names(mv$blocks))
+      root <- components$roots[[components$block_root[j]]]
+      if (length(root$blocks) != 1L) .invalid("A shared scale belongs to the allocation root.")
+      expected <- root$id
+      active <- root$targeted
+    }
+    if (!active || source$shape != "row" || !identical(source$source, expected)) {
+      stop(errorCondition(paste("The scale binding for",key,"requires a scale predictor with row source",expected),
+                          class=c("RoBMA_prior_scale_source_target","RoBMA_prior_error","RoBMA_input_error")))
+    }
+  }
 }

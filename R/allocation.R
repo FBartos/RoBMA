@@ -113,6 +113,8 @@
                           identical(d$parent$component, children[k]), block)
         if (length(nested) > 1L) .invalid("Only one child can consume an allocated variance.")
         step <- split$children[[k]]
+        step$name <- node$name
+        step$label <- children[[k]]
         step$multiplier <- multiplier
         next_path <- c(path, list(step))
         if (length(nested)) walk(nested[[1L]], amount, next_path) else {

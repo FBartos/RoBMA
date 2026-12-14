@@ -124,9 +124,14 @@ For conditioned sampling errors, deletion removes those belonging to the
 deleted cluster. The calculation averages reciprocal normalizers under
 the Gaussian error law given the outcomes. For partial events it also
 integrates the retained event probability over fresh deleted errors.
-Low-dimensional rules use Gauss-Hermite integration, with randomized
-Halton integration under the fitted selection budget for higher dimensions
-or unresolved integrals. Unresolved scores raise a
+For partial best-rule events, the integration intervals split around each
+publication threshold. Scalar and bivariate integrals use adaptive and
+product quadrature, respectively. Higher-dimensional or unresolved
+integrals use shifted Halton points under the fitted selection budget,
+with exact probability corrections for extra sampling near transitions.
+The score checks relative error across shifts and successive estimates
+against \code{relative_tolerance}. This diagnostic estimates numerical
+uncertainty. Unresolved scores raise a
 \code{RoBMA_cluster_integration_error} or
 \code{RoBMA_selection_integration_error}.
 

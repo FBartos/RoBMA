@@ -309,15 +309,23 @@
   as.integer(min(chains, cores))
 }
 
+# Follow the public automatic extension policy in retained draws per chain.
+.extension_draws <- function(n, growth) {
+  target <- round(as.double(n) * (growth - 1) * 1.1, 6)
+  max(1000, min(ceiling(target / 100), floor(2 * n / 100)) * 100)
+}
+
 .extend_until <- function(object, controls, start = Sys.time(), cores = 1L) {
   thresholds <- controls[intersect(names(controls),names(formals(set_convergence_checks)))]
   force(start)
   for (i in seq_len(controls$max_extend)) {
     a <- .analysis(object)
-    ready <- tryCatch({.check_chains(a, thresholds); TRUE}, RoBMA_convergence_warning = function(w) FALSE)
-    if (ready || .time_exhausted(start, controls)) break
+    check <- .check_chains(a, thresholds, report = FALSE)
+    if (!length(check$failed) || .time_exhausted(start, controls)) break
     n <- controls$sample_extend
-    if (identical(n, "auto")) n <- a$controls$sample
+    if (identical(n, "auto")) {
+      n <- .extension_draws(a$fit$execution$sample, check$growth)
+    }
     object <- .new_analysis(a$spec, bt_refit(a$fit, n, a$controls$adapt, cores = cores))
   }
   object
@@ -339,12 +347,26 @@ update.brma <- function(object, formula. = NULL, ..., sample_extend = NULL, adap
   }
   if (is.null(sample_extend) && is.null(autofit_control) && is.null(slab)) .invalid("Specify sample_extend.")
   fit <- a$fit
-  workers <- if (isTRUE(parallel)) .cores(cores, length(fit$execution$chains)) else 1L
+  if (!is.null(parallel)) spec$parallel <- .flag(parallel, "parallel")
+  if (!is.null(cores)) spec$cores <- .cores(cores, length(fit$execution$chains))
+  if (!is.null(silent)) spec$controls$silent <- .flag(silent, "silent")
+  workers <- if (spec$parallel) .cores(spec$cores, length(fit$execution$chains)) else 1L
+  if (!is.null(autofit_control)) spec$autofit_control <- .autofit_settings(autofit_control)
   if (!is.null(sample_extend)) {
-    fit <- bt_refit(fit, sample_extend, if (is.null(adapt)) 0L else adapt, cores = workers)
-  }
+    if (identical(sample_extend, "auto")) {
+      settings <- spec$autofit_control
+      if (is.null(settings)) settings <- set_autofit_control()
+      thresholds <- settings[intersect(names(settings), names(formals(set_convergence_checks)))]
+      check <- .check_chains(a, thresholds, report = FALSE)
+      sample_extend <- .extension_draws(fit$execution$sample, check$growth)
+    }
+    fit <- bt_refit(fit, sample_extend, if (is.null(adapt)) spec$controls$adapt else adapt, cores = workers,
+                    silent = spec$controls$silent)
+  } else if (!is.null(adapt)) .invalid("An adaptation override requires sample_extend.")
   fresh <- .new_analysis(spec, fit)
-  if (!is.null(autofit_control)) fresh <- .extend_until(fresh, .autofit_settings(autofit_control), cores = workers)
+  if (is.null(sample_extend) && !is.null(autofit_control)) {
+    fresh <- .extend_until(fresh, spec$autofit_control, cores = workers)
+  }
   .check_chains(.analysis(fresh), spec$checks)
   if (recompute == "all") {
     fresh <- .refresh_evidence(fresh, a$results)

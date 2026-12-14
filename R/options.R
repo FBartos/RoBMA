@@ -30,6 +30,12 @@
 .option_value <- function(name, value, old) {
   if (identical(old, value)) return(value)
   fail <- function(message) .invalid(paste0("Option '", name, "' ", message))
+  if (name == "selection.cache_max_bytes") {
+    if (identical(value,"auto")) return(value)
+    if (!is.numeric(value) || length(value)!=1L || !is.finite(value) || value<0 ||
+        value!=floor(value) || value > 2^53-1) fail("must be a nonnegative byte count or auto.")
+    return(as.numeric(value))
+  }
   if (name %in% c("silent", "autocompute.loo", "autocompute.waic", "autocompute.marglik")) {
     if (!is.logical(value) || length(value) != 1L || !is.null(dim(value)) || is.na(value)) {
       fail("must be TRUE or FALSE.")
@@ -75,6 +81,10 @@ RoBMA.options <- function(...) {
       values[[key]] <- .option_value(key, updates[[key]], values[[key]])
     }
     .option_state$settings <- values
+    if ("selection.cache_max_bytes" %in% keys) {
+      .option_state$budget <- NULL
+      selection_cache_info(clear = TRUE)
+    }
   }
   invisible(values)
 }

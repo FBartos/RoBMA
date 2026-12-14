@@ -51,11 +51,29 @@
   rank <- 1L + vapply(seq_along(z), function(j) {
     sum(sign*z[j] < cuts | (sign*z[j] == cuts & sign*side[j] < 0))
   }, 0L)
+  # In product selection a zero-weight step contributes exactly zero.
+  # For a best-result rule another eligible sibling can still win, but
+  # only at a better rank in the same publication.
+  possible <- rep(TRUE, length(z))
+  if (args[[7L]][axis] != 0) {
+    possible <- args[[5L]][rank] > 0
+    if (args[[8L]][2L] > 0) {
+      other <- which(args[[7L]] != 0 & seq_along(m) != axis)
+      if (args[[8L]][2L] == 2) {
+        group <- args[[8L]][7L + seq_along(m)]
+        other <- other[group[other] == group[axis]]
+      }
+      if (length(other)) {
+        best <- min(args[[6L]][args[[5L]] > 0])
+        possible <- possible | args[[6L]][rank] >= best
+      }
+    }
+  }
+  if (!any(possible)) return(numeric(length(z)))
   # Fixing a row at its bin representative avoids losing a one-sided limit
   # when the outcome is mapped from z back into the original units.
   representatives <- c(cuts[1L] + 1, (cuts[-1L] + cuts[-length(cuts)]) / 2, cuts[length(cuts)] - 1)
   fixed <- sign * se * representatives[rank]
-  values <- matrix(0, length(m), length(z))
   center <- m + tcrossprod(H[,axis]/total, y-m[axis])
   residual <- H - tcrossprod(H[,axis])/total
   e <- eigen(residual, symmetric = TRUE)
@@ -76,7 +94,7 @@
       candidate <- context + tcrossprod(ratio, y-context[axis,])
       candidate[axis,] <- fixed
       if (I[axis,axis] == 0) context[axis,] <- fixed
-      for (j in seq_along(z)) {
+      for (j in which(possible)) {
         args[[1L]] <- context[,j]
         inner[[1L]] <- candidate[,j]
         result[j] <- result[j] + rule$weights[q] * exp(.selection_native(point, inner) -
@@ -111,14 +129,25 @@
   draws <- a$draws[rows,,drop=FALSE]
   mu <- BayesTools::bt_contributions(a$model,draws) %*% t(a$design$matrix)
   loc <- .bias_shift(a,draws,mu)
-  frame <- .selection_frame(a, draws, mu, .study_scales(a, draws))
+  frame <- .selection_frame(a, draws, mu, .study_scales(a, draws), skip_reconstruction = TRUE)
   out <- matrix(0, length(rows), length(z))
   for (part in a$selection$partition) for (i in seq_along(rows)) {
-    H <- frame$retained_cov[[i]][part,part,drop=FALSE]
+    H <- .covariance_slice(frame$retained_cov, i, part)
     if (a$selection$sampling) H <- H + a$selection$known[part,part,drop=FALSE]
-    I <- frame$cov[[i]][part,part,drop=FALSE]
+    I <- .covariance_slice(frame$cov, i, part)
     args <- .selection_args(a, draws, i, part, loc[i,part], I)
-    for (j in seq_along(part)) out[i,] <- out[i,] + .project_event(args, H, I, j, z, side, control)
+    args[[8L]][3:7] <- c(control$points_per_scramble, control$max_points_per_scramble,
+                         control$scrambles, control$relative_tolerance, control$seed)
+    projected <- tryCatch(.Call(C_rm_projection, args, H, as.numeric(z), as.integer(side)),
+      error = function(e) stop(errorCondition(conditionMessage(e),
+        class = c("RoBMA_selection_integration_error", "RoBMA_numerical_unavailable"), call = NULL)))
+    if (is.null(projected)) {
+      projected <- numeric(length(z))
+      for (j in seq_along(part)) {
+        projected <- projected + .project_event(args, H, I, j, z, side, control)
+      }
+    }
+    out[i,] <- out[i,] + projected
   }
   out / length(a$y)
 }

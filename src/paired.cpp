@@ -170,9 +170,13 @@ extern "C" SEXP rm_pair_scores(SEXP mean, SEXP sd, SEXP data, SEXP prior, SEXP r
   return ans;
 }
 
+extern "C" SEXP rm_selection_cache(SEXP, SEXP);
+extern "C" SEXP rm_projection(SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_project(SEXP, SEXP);
 extern "C" SEXP rm_selection(SEXP, SEXP, SEXP);
 static const R_CallMethodDef routines[] = {
+  {"rm_selection_cache", reinterpret_cast<DL_FUNC>(&rm_selection_cache), 2},
+  {"rm_projection", reinterpret_cast<DL_FUNC>(&rm_projection), 4},
   {"rm_project", reinterpret_cast<DL_FUNC>(&rm_project), 2},
   {"rm_selection", reinterpret_cast<DL_FUNC>(&rm_selection), 3},
   {"rm_pair_scores", reinterpret_cast<DL_FUNC>(&rm_pair_scores), 5},

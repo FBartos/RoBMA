@@ -200,6 +200,27 @@
 # innovations. The omitted conditional normalizers depend on the earlier
 # draws and must enter the rejection correction. Constant normalizers cancel.
 .publication_product <- function(mu, M, se, b, weight, eligible, budget) {
+  # A deterministic coordinate contributes a constant to the product.
+  # Keep the support check, then cancel its positive weight before
+  # constructing a proposal for the remaining Gaussian coordinates.
+  fixed <- diag(M) == 0
+  if (any(fixed)) {
+    if (any(M[fixed, , drop = FALSE] != 0)) .publication_error("A fixed outcome has nonzero covariance.")
+    check <- fixed & eligible
+    if (any(check) && any(weight == 0)) {
+      local <- b
+      local$exempt <- rep(FALSE, sum(check))
+      bin <- .selection_regions(local, mu[check], se[check])
+      if (any(weight[bin] == 0)) .publication_error("A deterministic outcome rules out the publication event.")
+    }
+    keep <- !fixed
+    if (!any(keep)) return(mu)
+    V <- M[keep, keep, drop = FALSE]
+    mu[keep] <- if (any(eligible[keep])) {
+      .publication_product(mu[keep], V, se[keep], b, weight, eligible[keep], budget)
+    } else mu[keep] + .gaussian_sample(V)
+    return(mu)
+  }
   factor <- .publication_factor(M)
   if (!is.null(factor)) return(.publication_tilt(mu, factor, se, b, weight, eligible, budget))
   order <- c(which(eligible), which(!eligible))
@@ -277,7 +298,11 @@
       V <- M[indices, indices, drop = FALSE]
       se <- a$se[indices]
       active <- !b$exempt[indices]
-      output[i, indices] <- if (!any(active) || all(weights == 1)) {
+      # With no remaining randomness, conditioning on a positive
+      # publication event leaves the fixed outcome unchanged.
+      output[i, indices] <- if (all(V == 0) && all(weights > 0)) {
+        mean
+      } else if (!any(active) || all(weights == 1)) {
         mean + .gaussian_sample(V)
       } else if (best) {
         .publication_anchor(mean, V, se, b, weights, active, plan$ranks[id, ], budget)

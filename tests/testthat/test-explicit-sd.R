@@ -81,8 +81,13 @@ test_that("an explicit heterogeneous block exposes the prior of each physical co
   variance <- prepare_plot(fit, "prior", "tau2(visit[2])", prior_range = c(.01,.5))$payload$curves
   expect_lt(max(abs(variance$y - stats::dnorm(sqrt(variance$x), sd = .3) / sqrt(variance$x))), 1e-5)
   expect_identical(print_prior(fit, "tau(visit[2])", silent = TRUE), law)
-  expect_error(prepare_plot(fit, "prior", "tau2_prop(visit[2])"), "no allocation prior")
-  expect_error(prepare_plot(fit, "prior", "tau_mult(visit[2])"), "no allocation prior")
+  share <- prepare_plot(fit, "prior", "tau2_prop(visit[2])")$payload$curves
+  expect_equal(share$y, stats::dbeta(share$x, .5, 1), tolerance = 1e-5)
+  multiplier <- prepare_plot(fit, "prior", "tau_mult(visit[2])")$payload$curves
+  expect_true(all(multiplier$x >= 0 & multiplier$x <= sqrt(3)))
+  expect_equal(multiplier$y, rep(1 / sqrt(3), nrow(multiplier)), tolerance = 1e-5)
+  squared <- prepare_plot(fit, "prior", "tau2_mult(visit[2])")$payload$curves
+  expect_equal(squared$y, stats::dbeta(squared$x / 3, .5, 1) / 3, tolerance = 1e-5)
   shared <- prepare_plot(fit, "prior", "tau_common")$payload$curves
   expected <- 2*shared$x * stats::dgamma(shared$x^2, 1.5, 1.5/.3^2)
   expect_lt(max(abs(shared$y - expected)), 1e-5)

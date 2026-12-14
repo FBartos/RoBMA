@@ -106,8 +106,13 @@ through the standard Normal quantile function. For count data this is a
 descriptive Gaussian approximation on the effect scale. In a clustered
 count model the approximation retains each fitted cluster contribution
 and combines its within-cluster heterogeneity with the approximate sampling
-variance. Selection diagnostics condition on the original publication event. Cook's distance
-uses the unscaled quadratic form for changes in fitted values under
+variance. Selection diagnostics condition on the original publication
+event. When sampling errors are retained, estimate deletion integrates
+over the deleted error conditional on the other errors. The two predictive
+tails are accumulated separately on a log scale. The predictive variance
+is calculated around the conditional location.
+
+Cook's distance uses the unscaled quadratic form for changes in fitted values under
 deletion. DFFITS standardizes the matching change by the deleted posterior
 SD. These two diagnostics, leverage and internally standardized residuals
 require Gaussian outcomes without selection weights.

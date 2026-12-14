@@ -327,6 +327,11 @@ test_that("declared random-effect aliases preserve gate ownership, spike masses 
   share <- prepare_plot(fit, "posterior", "tau2_prop(study)")$payload
   expect_equal(share$retained, sum(rowSums(on) > 0L))
   expect_equal(sum(share$spikes$mass), sum(rowSums(on) == 1L) / share$retained)
+  conditional <- prepare_plot(fit, "posterior", "tau2_prop(study)", conditional = TRUE, prior = TRUE)$payload
+  expect_equal(conditional$retained, sum(rowSums(on) == 2L))
+  expect_null(conditional$spikes)
+  expect_null(conditional$prior$spikes)
+  expect_equal(conditional$prior$curves$y, rep(1, nrow(conditional$prior$curves)))
   trace <- prepare_plot(fit, "diagnostic", "study: tau", statistic = "inclusion", batch_size = 100L)
   expect_equal(trace$payload$values$y, colMeans(matrix(on[,1L], nrow = 100L)))
   expect_identical(prepare_plot(fit, "models", "study: tau")$payload$labels, "tau(study)")
@@ -405,6 +410,16 @@ test_that("model displays index the switched components of a declared split", {
   keep <- rowSums(on) > 0L
   expect_equal(share$retained, sum(keep))
   expect_equal(sum(share$spikes$mass), mean(!on[keep, 1L] | rowSums(on[keep, ]) == 1L))
+  all_on <- rowSums(on) == 3L
+  given <- prepare_plot(fit, "posterior", "tau2_prop(group)", conditional = TRUE, prior = TRUE)$payload
+  expect_equal(given$retained, sum(all_on))
+  expect_null(given$spikes)
+  expect_null(given$prior$spikes)
+  expect_equal(given$prior$curves$y, stats::dbeta(given$prior$curves$x, 3, 3), tolerance = 1e-5)
+  target <- hypothesis(fit, "tau2_prop(group) > .3", conditional = TRUE, include_probabilities = TRUE)
+  observed <- .random_quantities(.analysis(fit))[all_on, "tau2_prop(group)"]
+  expect_equal(target$posterior_prob_alt, mean(observed > .3))
+  expect_equal(target$prior_prob_alt, stats::pbeta(.3, 3, 3, lower.tail = FALSE))
 })
 
 test_that("a named scale formula retains its own gate and design on all plot paths", {
@@ -422,6 +437,15 @@ test_that("a named scale formula retains its own gate and design on all plot pat
   intercept <- a$draws[, "tau_group"] * exp(-mean(d$x) * slope)
   expect_equal(prepare_plot(fit, "diagnostic", "group: x")$payload$values$y, unname(slope))
   expect_equal(prepare_plot(fit, "diagnostic", "tau_group")$payload$values$y, unname(intercept))
+  origin <- prepare_plot(fit, "posterior", "tau_group", prior = TRUE, conditional = TRUE)$payload$prior
+  shift <- .1 * mean(d$x) / stats::sd(d$x)
+  expect_equal(origin$spikes$x, .3)
+  expect_equal(origin$spikes$mass, .5)
+  expect_equal(origin$curves$y, .5 * stats::dlnorm(origin$curves$x, log(.3), shift), tolerance = 1e-5)
+  logged <- prepare_plot(fit, "posterior", "log_tau_group_intercept", prior = TRUE)$payload$prior
+  expect_equal(logged$spikes$x, log(.3))
+  expect_equal(logged$spikes$mass, .5)
+  expect_equal(logged$curves$y, .5 * stats::dnorm(logged$curves$x, log(.3), shift), tolerance = 1e-5)
   expect_equal(prepare_plot(fit, "posterior", "log_tau_group_intercept")$payload$retained,
                sum(a$events[, "tau_group"]))
   reported <- prepare_plot(fit, "posterior", "scale:group:x", conditional = TRUE)
@@ -439,4 +463,39 @@ test_that("a named scale formula retains its own gate and design on all plot pat
   expect_gte(cdf, .975 - 1e-5)
   lower <- mean(ifelse(sd == 0, mu < upper, stats::pnorm(upper, mu, sd)))
   expect_lte(lower, .975 + 1e-5)
+})
+
+test_that("qualified random slopes keep their own scale and gate in every plot", {
+  d <- data.frame(lab = factor(rep(1:3,each = 4)), study = factor(rep(1:6,each = 2)),
+                  x = seq(-1,1,length.out = 12), yi = c(.4,.2,.6,.3,-.1,.1,.2,0,.5,.7,.3,.4),
+                  sei = seq(.15,.28,length.out = 12))
+  V <- diag(d$sei^2)
+  for (i in seq(1,11,2)) V[i,i+1] <- V[i+1,i] <- .3 * d$sei[i] * d$sei[i+1]
+  fit <- RoBMA.mv(yi = yi, V = V, random = list(~1 + x | lab, ~1 + x | study),
+                  data = d, measure = "SMD", prior_bias = prior_none(), prior_bias_null = NULL,
+                  chains = 1L, adapt = 1000L, burnin = 100L, sample = 300L, seed = 31L,
+                  parallel = FALSE, silent = TRUE, convergence_checks = NULL)
+  a <- .analysis(fit)
+  for (j in 1:2) {
+    owner <- c("lab","study")[j]
+    label <- paste0(owner, ": tau(x)")
+    active <- a$events[, a$mv$switches[j]]
+    split <- a$draws[, "topshare1"]
+    if (j == 2L) split <- 1 - split
+    local <- 1 - a$draws[, paste0("block", j, "_share1")]
+    sd <- a$draws[, "tau"] * active * sqrt(2 * split * local) / stats::sd(d$x)
+    trace <- prepare_plot(fit, "diagnostic", label, component = "random")$payload
+    expect_equal(trace$values$y, unname(sd), tolerance = 1e-5)
+    on <- prepare_plot(fit, "diagnostic", label, statistic = "inclusion", batch_size = 100L)
+    expect_equal(on$payload$values$y, colMeans(matrix(active, 100L)))
+    data <- prepare_plot(fit, "posterior", label, prior = TRUE)
+    expect_identical(data$payload$labels, label)
+    expect_equal(data$payload$spikes$mass, mean(!active))
+    expect_equal(data$payload$prior$spikes$mass, .5)
+    given <- prepare_plot(fit, "posterior", label, conditional = TRUE)$payload
+    expect_equal(given$retained, sum(active))
+    expect_null(given$spikes)
+    expect_s3_class(draw_plot(unserialize(serialize(data, NULL)), "ggplot"), "ggplot")
+  }
+  expect_error(prepare_plot(fit, "posterior", "missing: tau(x)"), class = "RoBMA_plot_data_error")
 })

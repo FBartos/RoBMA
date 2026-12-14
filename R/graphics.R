@@ -170,19 +170,39 @@
 # remain separate coordinates even if their realized paths agree.
 .plot_random_name <- function(a, label) {
   key <- sub("^\\(mu\\) ", "", label)
+  block <- .block_label(a, key)
+  if (!is.null(block)) {
+    if (!is.null(a$mv$components[[block$index]])) return(paste0(block$key, ": ", block$field))
+    if (!is.null(a$mv$structure)) return(block$field)
+    if (block$field %in% c("tau(intercept)", "tau2(intercept)")) {
+      return(sub("intercept", block$key, block$field, fixed = TRUE))
+    }
+    .plot_error("The named random block has no such coefficient.")
+  }
   if (grepl(": (tau|tau2)$", key)) {
     owner <- sub(": (tau|tau2)$", "", key)
     if (owner %in% names(a$mv$blocks)) return(paste0(sub("^.*: ", "", key), "(", owner, ")"))
   }
-  sub("^.+: ((tau|rho).+\\))$", "\\1", key)
+  if (grepl("^.+: (tau|rho)", key)) {
+    owner <- sub(": .*", "", key)
+    if (owner %in% names(a$mv$blocks) && endsWith(key, "_common")) {
+      return(paste0(if (endsWith(key, "tau2_common")) "tau2(" else "tau(", owner, ")"))
+    }
+    .plot_require(owner %in% c("split","allocation",a$mv$component_plan$labels),
+                  "Unknown random-effect owner.")
+    key <- sub("^[^:]+: ", "", key)
+  }
+  key
 }
 
 .random_coordinate <- function(parameter) {
-  grepl("^(tau2?(_prop|_mult)?|rho)\\(", parameter) ||
+  grepl("^(.*: )?(tau2?(_prop|_mult)?|rho)\\(", parameter) ||
     parameter %in% c("tau_total", "tau_common", "tau2_total", "tau2_common", "tau2")
 }
 
 .random_gate <- function(a, quantity) {
+  block <- .block_label(a, quantity)
+  if (!is.null(block)) return(.scale_event(a, block$key))
   key <- sub("^tau2?\\((.*)\\)$", "\\1", quantity)
   target <- .scale_reference(a, quantity)
   if (!is.null(target)) return(if (target$logged) target$root$id else target$key)
@@ -241,14 +261,64 @@
     if (startsWith(parameter, "tau2_prop(")) {
       bounds <- c(0, 1)
       atom <- zero[, owner] | (!split & (rowSums(!zero) == 1L | rowSums(!fixed) == 0L))
-      included <- included & (split | rowSums(active) > 1L)
+      included <- rowSums(active) == ncol(active)
     } else atom <- zero[, owner] | (!split & fixed[, owner])
   }
   list(values = value, labels = parameter, atom = matrix(atom, ncol = 1L),
        included = matrix(included, ncol = 1L), defined = defined, bounds = list(bounds))
 }
 
+# A qualified SD and its variance are gated by the enclosing block.
+# Coefficient shares, multipliers and correlations are conditional on that
+# block having positive scale. The displayed coordinates are the same ones
+# used in the random-effects tables, including the predictor-basis change.
+.block_display <- function(a, block, standardized) {
+  label <- paste0(block$key, ": ", block$field)
+  coordinates <- .random_quantities(a, standardized)
+  .plot_require(label %in% colnames(coordinates), "The requested random coefficient is absent.")
+  value <- coordinates[, label, drop = FALSE]
+  plan <- a$mv$components[[block$index]]
+  gate <- .scale_event(a, block$key)
+  active <- a$events[, gate]
+  base <- .random_quantities(a, TRUE)[, paste0("tau(", block$key, ")")]
+  defined <- !is.na(value[, 1L])
+  positive <- base > 0
+  bounds <- c(0, Inf)
+  if (startsWith(block$field, "rho(")) {
+    bounds <- c(-1, 1)
+    atom <- rep(FALSE, length(base))
+    if (!is.null(plan$cor_id)) {
+      law <- plan$laws[[plan$cor_id]]
+      mixed <- !standardized && plan$type == "us" && !is.null(plan$design) &&
+        any(rowSums(.random_basis(plan$design) != 0) > 1L)
+      if (!mixed) {
+        bounds <- c(law$lower, law$upper)
+        atom[] <- law$distribution == "point"
+      }
+    }
+  } else if (startsWith(block$field, "tau2_prop(") || grepl("_mult", block$field, fixed = TRUE)) {
+    defined <- defined & positive
+    upper <- if (startsWith(block$field, "tau2_prop(")) 1 else if (startsWith(block$field, "tau2_mult(")) {
+      length(plan$labels)
+    } else sqrt(length(plan$labels))
+    bounds <- c(0, upper)
+    atom <- rep(FALSE, length(base))
+  } else {
+    # With a local Dirichlet split the SD varies within every positive
+    # state, even for a deterministic overall heterogeneity parameter.
+    atom <- !positive
+    if (!.mean_variance_anchor(a, block$index)) {
+      parent <- .random_display(a, paste0("tau(", block$key, ")"), standardized)
+      atom <- as.logical(parent$atom)
+    }
+  }
+  list(values = value, labels = label, atom = matrix(atom, ncol = 1L),
+       included = matrix(active, ncol = 1L), defined = defined, bounds = list(bounds))
+}
+
 .random_display <- function(a, parameter, standardized) {
+  block <- .block_label(a, parameter)
+  if (!is.null(block)) return(.block_display(a, block, standardized))
   if (!is.null(a$component_scale)) return(.component_display(a, parameter, standardized))
   coordinates <- .random_quantities(a, standardized)
   .plot_require(parameter %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
@@ -276,7 +346,10 @@
     if (key %in% names(paths)) {
       include <- active[, match(key, names(paths))]
       atom <- !include | zero
-      if (proportion) atom <- !include | counts == 1L
+      if (proportion) {
+        atom <- !include | counts == 1L
+        include <- counts == ncol(active)
+      }
     } else if (parameter %in% c("tau_total","tau2_total")) {
       # A complete split preserves its root variance only when each
       # root-to-leaf path has the same deterministic multiplier.
@@ -293,7 +366,10 @@
         on <- a$events[, a$mv$switches, drop = FALSE]
         include <- on[, match(key, ids)]
         atom <- !include | zero | (fixed_share & (fixed | allocation == 0))
-        if (proportion) atom <- rowSums(on) == 1L | fixed_share
+        if (proportion) {
+          atom <- rowSums(on) == 1L | fixed_share
+          include <- rowSums(on) == ncol(on)
+        }
       } else {
         atom <- if (proportion) fixed_share else zero | (fixed_share & (fixed | allocation == 0))
       }
@@ -586,6 +662,18 @@
   if (use && !standardized && !is.null(fit$mv$structure$design)) {
     j <- match(sub("^tau2", "tau", parameter), paste0("tau(", fit$mv$structure$labels, ")"))
     if (!is.na(j) && any(.random_basis(fit$mv$structure$design)[j, -j] != 0)) use <- FALSE
+  }
+  block <- .block_label(fit, parameter)
+  if (!is.null(block)) {
+    plan <- fit$mv$components[[block$index]]
+    if (length(plan$axis_ids)) {
+      use <- TRUE
+    } else if (!is.null(fit$scale) || is.null(.allocation_axis(fit))) {
+      use <- FALSE
+    } else if (!standardized && !is.null(plan$design)) {
+      j <- match(sub("^tau2", "tau", block$field), paste0("tau(", plan$labels, ")"))
+      if (!is.na(j) && any(.random_basis(plan$design)[j, -j] != 0)) use <- FALSE
+    }
   }
   target <- if (use) .scalar_target(fit, parameter, standardized)
   if (is.null(target)) return(.plot_values(object, fit, parameter, standardized))

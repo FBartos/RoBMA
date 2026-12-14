@@ -130,6 +130,96 @@
   .weight_parts(parts, 1 / sum(vapply(parts, function(part) part$mass, 0)))
 }
 
+# The coefficient and the enclosing block use independent allocation
+# coordinates. Form their joint multiplier before integrating the root
+# SD law, so each gate and each split enters the display exactly once.
+.block_prior <- function(a, block, standardized, conditional) {
+  j <- block$index
+  plan <- a$mv$components[[j]]
+  if (is.null(plan) || length(plan$axis_ids)) return(NULL)
+  field <- block$field
+  if (startsWith(field, "rho(") || field == "rho") {
+    return(.correlation_prior(plan, field, standardized))
+  }
+  variance <- startsWith(field, "tau2(")
+  pos <- match(sub("^[^(]+\\((.*)\\)$", "\\1", field), plan$labels)
+  if (is.na(pos)) .invalid("The named random coefficient is absent from this block.")
+  p <- length(plan$labels)
+  share <- NULL
+  if (.mean_variance_anchor(a, j)) {
+    share <- .dirichlet_margin(plan$laws[paste0("share", seq_len(p-1L))], pos)
+    if (startsWith(field, "tau2_prop(")) return(list(.prior_component(share)))
+    if (startsWith(field, "tau2_mult(")) return(list(.prior_component(share, multiplier = p)))
+    if (startsWith(field, "tau_mult(")) {
+      return(list(.prior_component(.mapped_prior(share, "sqrt", sqrt(p)))))
+    }
+  }
+  if (!variance && !startsWith(field, "tau(")) .invalid("This coefficient has no such allocation.")
+  path <- a$mv$component_plan$paths[[j]]
+  if (!is.null(share)) {
+    path <- c(path, list(list(alpha = share$parameters$alpha, beta = share$parameters$beta, multiplier = p)))
+  }
+  multiplier <- sqrt(prod(vapply(path, function(step) step$multiplier, 0)))
+  if (!standardized && !is.null(plan$design)) {
+    basis <- .random_basis(plan$design)[pos, ]
+    if (any(basis[-pos] != 0)) .unsupported("A prior for a random SD mixing several centered slopes")
+    multiplier <- multiplier * abs(basis[pos])
+  }
+  if (!is.null(a$scale)) .unsupported("A block RMS prior with a varying scale")
+  if (!is.null(a$component_scale)) {
+    root <- a$component_scale$roots[[a$component_scale$block_root[j]]]
+    if (length(root$ids)) .unsupported("A block RMS prior with a varying component scale")
+    total <- .coordinate_prior(a, root$id, conditional)
+  } else total <- .coordinate_prior(a, "tau", conditional)
+  parts <- .allocated_sd(total, .path_fraction(path), multiplier)
+  if (variance) parts <- .square_sd(parts)
+  if (!conditional && length(a$mv$switches)) {
+    active <- a$model$inclusion[[a$mv$switches[[j]]]]
+    parts <- c(.weight_parts(list(.prior_component(prior("point", list(0)))), 1-active),
+               .weight_parts(parts, active))
+  }
+  parts
+}
+
+.square_sd <- function(parts) {
+  lapply(parts, function(part) {
+    source <- part$law
+    if (source$distribution == "mapped" && source$type == "sqrt" && source$offset == 0) {
+      return(.prior_component(source$law, part$mass, (part$multiplier * source$multiplier)^2))
+    }
+    .prior_component(.mapped_prior(source, "square"), part$mass, part$multiplier^2)
+  })
+}
+
+.correlation_prior <- function(plan, label, standardized) {
+  # Use a block-local prior specification. Global parameter names can
+  # coincide across multiple random slopes.
+  p <- length(plan$labels)
+  local <- list(mv = list(structure = plan), priors = plan$laws)
+  rotation <- .rotated_correlation(local, label, standardized)
+  if (!is.null(rotation)) {
+    law <- list(distribution = "rotation", label = "original-unit correlation",
+                state = rotation$cases[[1L]], lower = -1, upper = 1)
+    return(list(.prior_component(law)))
+  }
+  if (!standardized && plan$type == "us" && !is.null(plan$design) &&
+      any(rowSums(.random_basis(plan$design) != 0) > 1L)) {
+    .unsupported("A correlation involving a shifted random intercept")
+  }
+  if (!is.null(plan$cor_id) && label %in% c(plan$cor_label, "rho", "correlation")) {
+    return(list(.prior_component(plan$laws[[plan$cor_id]])))
+  }
+  if (plan$type == "us" && p > 1L && is.null(plan$cor_id)) {
+    pair <- which(lower.tri(diag(p)), arr.ind = TRUE)
+    choices <- paste0("rho(", plan$labels[pair[, 2L]], ",", plan$labels[pair[, 1L]], ")")
+    if (label %in% choices || (p == 2L && label == "rho")) {
+      law <- .mapped_prior(plan$laws$cpc2x1, "affine", 2, -1)
+      return(list(.prior_component(law)))
+    }
+  }
+  NULL
+}
+
 .random_prior <- function(a, label, standardized, conditional) {
   plan <- a$mv$structure
   keys <- names(a$mv$blocks)
@@ -139,9 +229,7 @@
     parts <- if (sd_label == "tau") .scale_prior(a, "tau", standardized, conditional) else
       .random_prior(a, sd_label, standardized, conditional)
     if (is.null(parts)) return(NULL)
-    return(lapply(parts, function(part) {
-      .prior_component(.mapped_prior(part$law, "square"), part$mass, part$multiplier^2)
-    }))
+    return(.square_sd(parts))
   }
   total <- .coordinate_prior(a, "tau", conditional)
   if (a$multilevel && is.null(a$mv) && label %in% c("tau(between)", "tau(within)")) {
@@ -157,28 +245,7 @@
     p <- length(plan$labels)
     if (label == "tau_common" && .mean_variance_anchor(a)) return(total)
     if (startsWith(label, "rho(") || label %in% c("rho", "correlation")) {
-      rotation <- .rotated_correlation(a, label, standardized)
-      if (!is.null(rotation)) {
-        law <- list(distribution = "rotation", label = "original-unit correlation",
-                    state = rotation$cases[[1L]], lower = -1, upper = 1)
-        return(list(.prior_component(law)))
-      }
-      if (!standardized && plan$type == "us" && !is.null(plan$design) &&
-          any(rowSums(.random_basis(plan$design) != 0) > 1L)) {
-        .unsupported("A correlation involving a shifted random intercept")
-      }
-      if (!is.null(plan$cor_id) && label %in% c(plan$cor_label, "rho")) {
-        return(.coordinate_prior(a, plan$cor_id, conditional))
-      }
-      if (plan$type == "us" && p > 1L && is.null(plan$cor_id)) {
-        pair <- which(lower.tri(diag(p)), arr.ind = TRUE)
-        choices <- paste0("rho(", plan$labels[pair[, 2L]], ",", plan$labels[pair[, 1L]], ")")
-        if (label %in% choices || (p == 2L && label == "rho")) {
-          law <- .mapped_prior(plan$laws$cpc2x1, "affine", 2, -1)
-          return(list(.prior_component(law)))
-        }
-      }
-      return(NULL)
+      return(.correlation_prior(plan, label, standardized))
     }
     if (plan$type == "id" && length(unique(plan$design$terms)) == 1L &&
         label == paste0("tau(", unique(plan$design$terms), ")")) return(total)
@@ -289,7 +356,15 @@
     answer <- function(law, multiplier = 1) setNames(list(list(.prior_component(law, multiplier = multiplier))), requested)
     if (label %in% axis) return(answer(laws[[label]]))
     if (startsWith(label, "tau2_prop(") || startsWith(label, "tau_mult(") || startsWith(label, "tau2_mult(")) {
-      .invalid("This block has independent standard deviations and no allocation prior.")
+      index <- match(sub("^[^(]+\\((.*)\\)$", "\\1", label), plan$labels)
+      if (is.na(index)) .invalid("Unknown random-effect coefficient.")
+      # A share is a derived coordinate even when the model draws
+      # independent SDs. Its law need not be a declared allocation prior.
+      split <- .independent_share(a, plan, index)
+      if (is.null(split)) .unsupported("A normalized share of these independent SD laws")
+      if (startsWith(label, "tau2_prop(")) return(answer(split$law))
+      if (startsWith(label, "tau2_mult(")) return(answer(split$law, length(axis)))
+      return(answer(.mapped_prior(split$law, "sqrt", sqrt(length(axis)))))
     }
     variance <- startsWith(label, "tau2")
     key <- sub("^tau2", "tau", label)

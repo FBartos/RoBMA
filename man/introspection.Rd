@@ -63,8 +63,10 @@ independent Gaussian event probabilities use analytic Normal CDFs.}
 \item{...}{Interpretation method arguments or sensitivity simulation settings.}
 }
 \details{
-The current backend stores no native selection-normalizer cache. The cache
-summary reports zero entries and an \code{available} attribute of \code{FALSE}.
+The process-local exact normalizer cache reuses only identical event inputs.
+An automatic byte budget uses the smaller of one quarter of available memory
+and 4 GiB. Set \code{selection.cache_max_bytes} to zero to disable caching.
+The coarse sampler is unavailable. Its counters remain missing.
 Sampler counters are unavailable and marked \code{NA}. A fit has no complete
 corrected-sampler record. Removing an absent cache leaves the original fit intact.
 

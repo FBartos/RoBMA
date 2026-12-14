@@ -123,3 +123,31 @@ test_that("stacking is stable for very small joint predictive densities", {
   expect_warning(p <- post_prob(a, NULL, b), "ignored")
   expect_equal(p, post_prob(a, b))
 })
+
+test_that("product and best selection share a retained source identity", {
+  d <- data.frame(y = c(.15, .12, -.04, .09, .18, .07, .1, -.02), se = rep(.2, 8),
+                  cl = factor(rep(1:4, each = 2L)), other = factor(rep(1:4, 2L)))
+  point <- function(x) prior("point", list(x))
+  fit <- function(rule, clusters = d$cl, condition = "condition") {
+    model <- selection_model(other_random_effects = condition, weight_rule = rule)
+    bselmodel(yi = y, sei = se, data = d, cluster = clusters, measure = "SMD",
+      prior_effect = point(.1), prior_heterogeneity = point(.1),
+      prior_heterogeneity_allocation = point(.25),
+      prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, .6)), model = model),
+      chains = 2L, sample = 350L, burnin = 150L, adapt = 500L, seed = 41L,
+      silent = TRUE, convergence_checks = NULL)
+  }
+  product <- fit("product")
+  best <- fit("best")
+  for (unit in c("estimate", "cluster")) {
+    a <- add_loo(product, unit = unit)
+    b <- add_loo(best, unit = unit)
+    expect_identical(attr(loo(a, unit = unit), "RoBMA_target"), attr(loo(b, unit = unit), "RoBMA_target"))
+    expect_equal(nrow(loo_compare(a, b, unit = unit)), 2L)
+  }
+  target <- attr(log_lik(product), "RoBMA_target")
+  different <- fit("best", d$other)
+  expect_false(identical(target, attr(log_lik(different), "RoBMA_target")))
+  integrated <- fit("best", condition = "integrate")
+  expect_false(identical(target, attr(log_lik(integrated), "RoBMA_target")))
+})

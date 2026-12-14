@@ -11,8 +11,8 @@
   do.call(paste, c(columns, list(sep = ":")))
 }
 
-.model_groups <- function(record) {
-  key <- .model_keys(.model_states(record))
+.model_groups <- function(record, axes = colnames(record$events)) {
+  key <- .model_keys(.model_states(record)[, axes, drop = FALSE])
   groups <- split(seq_along(key), factor(key, levels = unique(key)))
   groups[order(lengths(groups), decreasing = TRUE, method = "radix")]
 }
@@ -85,7 +85,7 @@
   t(support)
 }
 
-.check_chains <- function(record, checks) {
+.check_chains <- function(record, checks, report = TRUE) {
   if (is.null(checks)) return(invisible(NULL))
   if (!is.list(checks) || anyDuplicated(names(checks)) || length(names(checks)) != length(checks) ||
       !all(names(checks) %in% names(formals(set_convergence_checks)))) {
@@ -110,7 +110,7 @@
   }
   limits <- c(MCMC_error = checks$max_error, MCMC_SD_error = checks$max_SD_error,
               ESS = checks$min_ESS, R_hat = checks$max_Rhat)
-  if (!length(limits)) return(invisible(NULL))
+  if (!length(limits)) return(if (!report) list(failed=character(), growth=1) else invisible(NULL))
   ids <- ids[!vapply(ids, function(id) .fixed_coordinate(record, id), logical(1))]
   traces <- stats::setNames(lapply(ids, function(id) record$draws[, id]), ids)
   if (checks$check_indicators) {
@@ -122,16 +122,25 @@
       for (i in sort(unique(branch))) traces[[paste0("bias_indicator[", i, "]")]] <- branch == i
     }
   }
+  growth <- 1
   failed <- character()
   for (id in names(traces)) {
     values <- .chain_stats(traces[[id]], record$chain)[names(limits)]
     wrong <- ifelse(names(limits) == "ESS", values < limits, values > limits)
+    if (!report) {
+      # ESS scales with sample size, while both MC errors scale with
+      # the reciprocal square root. A high R-hat calls for doubling.
+      required <- ifelse(names(limits) == "ESS", limits / values,
+                         ifelse(names(limits) == "R_hat", 1 + wrong, (values / limits)^2))
+      growth <- max(growth, required, na.rm = TRUE)
+    }
     wrong[is.na(wrong)] <- !checks$allow_not_assessable
     if (any(wrong)) {
       labels <- paste0(names(limits)[wrong], ifelse(is.na(values[wrong]), " unavailable", ""))
       failed[id] <- paste(labels, collapse = ", ")
     }
   }
+  if (!report) return(list(failed=failed, growth=growth))
   if (length(failed)) {
     detail <- paste0(names(failed), " (", failed, ")", collapse = ", ")
     warning(warningCondition(paste0("Convergence checks failed for ", detail,
@@ -382,7 +391,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
       row <- .inclusion_row(a$events[, key], mass[[key]], a$chain, diagnostics, bounded = TRUE)
       if (key %in% c("intercept", "tau", "bias")) {
         component[[.component_name(key)]] <- row
-      } else if (!is.null(a$component_scale) && startsWith(key, "tau_")) {
+      } else if (key %in% vapply(a$component_scale$roots, function(x) x$id, "")) {
         random_terms[[substring(key,5L)]] <- row
       } else if (key %in% names(a$mv$gate_labels)) {
         random_terms[[.gate_label(a$mv,key)]] <- row
@@ -475,9 +484,15 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
     .invalid("Choose either 'marginal' or 'individual' model probabilities.")
   }
   axes <- .model_axes(a)
+  hidden <- unique(c(names(a$mv$component_plan$laws), names(a$mv$structure$laws)))
+  axes <- axes[!names(axes) %in% hidden]
   title <- function(key) {
     if (key %in% names(a$mv$gate_labels)) return(paste0("Random effect (", .gate_label(a$mv,key), ")"))
     if (key == "rho") return("Heterogeneity allocation")
+    if (startsWith(key, "scale:")) return(paste0("Scale: ", substring(key,7L)))
+    if (key %in% vapply(a$component_scale$roots, function(root) root$id, "")) {
+      return(paste0("Random effect (", substring(key,5L), ")"))
+    }
     if (key == "tau" && length(a$mv$switches)) return("Heterogeneity slab")
     .component_name(key)
   }
@@ -514,7 +529,7 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
       labels[[titles[j]]] <- axis$labels[index]
     }
     if (any(mass == 0)) .unsupported("Individual model probabilities below numerical range")
-    groups <- .model_groups(a)
+    groups <- .model_groups(a, names(axes))
     keys <- .model_keys(as.matrix(grid))
     occupied <- match(names(groups), keys)
     if (anyNA(occupied)) .invalid("A sampled state was not declared in the fitted model.")

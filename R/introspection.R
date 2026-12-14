@@ -181,17 +181,36 @@ print.interpret.brma <- function(x, ...) {
   invisible(x)
 }
 
-# This runtime uses JAGS nodes directly. There is no process-level RoBMA
-# normalizer cache and no corrected native sampler instrumentation.
+# Resolve the budget on demand and share it across the chains of a fit.
+.cache_budget <- function() {
+  size <- RoBMA.get_option("selection.cache_max_bytes")
+  if (!identical(size, "auto")) return(size)
+  if (is.null(.option_state$budget)) {
+    available <- tryCatch({
+      memory <- ps::ps_system_memory()
+      if (is.null(memory[["avail"]])) memory[["available"]] else memory[["avail"]]
+    }, error = function(e) NULL)
+    if (!.positive(available)) {
+      warning("Available RAM was unavailable. Specify selection.cache_max_bytes to enable caching.", call.=FALSE)
+      available <- 0
+    }
+    .option_state$budget <- floor(min(2^32, available/4))
+  }
+  .option_state$budget
+}
+
 selection_cache_info <- function(clear = FALSE, component = c("all", "exact", "coarse")) {
   .flag(clear, "clear")
   component <- match.arg(component)
-  parts <- if (component == "all") c("total", "exact", "coarse") else component
-  bytes <- ifelse(parts == "total", 0, NA_real_)
-  out <- data.frame(component = parts, capacity_bytes = bytes, allocated_bytes = bytes,
-                    peak_bytes = bytes, entries = 0, hits = NA_real_, misses = NA_real_,
-                    evictions = NA_real_, resets = NA_real_, allocation_failures = NA_real_)
-  attr(out, "available") <- FALSE
+  stats <- .Call(C_rm_selection_cache, as.numeric(.cache_budget()), clear && component != "coarse")
+  fields <- c("capacity_bytes","allocated_bytes","peak_bytes","entries","hits","misses",
+              "evictions","resets","allocation_failures")
+  values <- rbind(total = stats, exact = stats, coarse = rep(NA_real_,length(fields)))
+  colnames(values) <- fields
+  values["coarse",c("allocated_bytes","peak_bytes","entries")] <- 0
+  if (component != "all") values <- values[component,,drop=FALSE]
+  out <- data.frame(component = rownames(values), values, row.names=NULL)
+  attr(out, "available") <- component != "coarse"
   out
 }
 

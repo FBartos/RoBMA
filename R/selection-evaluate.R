@@ -118,6 +118,7 @@
 
 .selection_log_norm <- function(a, draws, location, covariance) {
   s <- a$selection
+  selection_cache_info(component = "exact")
   out <- matrix(0, nrow(draws), length(s$partition))
   for (h in seq_along(s$partition)) {
     j <- s$partition[[h]]

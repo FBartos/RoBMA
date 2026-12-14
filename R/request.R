@@ -325,7 +325,16 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     variance <- list(priors = c(priors,component_scale$priors), nulls = c(nulls,component_scale$nulls),
                      group = c(group, unname(component_scale$group)))
   } else variance <- .attach_variance(priors, nulls, group, random, cluster, scale, get_arg, averaged, args)
+  .validate_scale_sources(random, scale, component_scale)
   if (isTRUE(random$singular)) {
+    roots <- vapply(component_scale$roots, function(x) x$id, "")
+    if (length(roots)) {
+      can_zero <- function(law) !is.null(law) && law$distribution == "point" && law$lower == 0
+      if (all(vapply(roots, function(key) can_zero(variance$priors[[key]]) ||
+                              can_zero(variance$nulls[[key]]), logical(1)))) {
+        .invalid("A joint zero-heterogeneity state requires nonsingular sampling covariance.")
+      }
+    }
     for (law in list(variance$priors$tau, variance$nulls$tau)) {
       if (!is.null(law) && law$distribution == "point" && law$parameters$location == 0) {
         .invalid("Zero heterogeneity requires nonsingular sampling covariance.")

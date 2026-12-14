@@ -47,6 +47,13 @@
 
   # Intercepts on the scale predictor have a positive SD law. They are
   # distinct from the Normal laws on its log-scale slopes.
+  if (component %in% c("random", "auto")) {
+    block <- .block_label(a, parameter)
+    if (!is.null(block)) {
+      parts <- .block_prior(a, block, standardized, conditional)
+      if (!is.null(parts)) return(setNames(list(parts), paste0(block$key, ": ", block$field)))
+    }
+  }
   if (isTRUE(a$component_scale$explicit) && component %in% c("scale", "random", "auto")) {
     parts <- .axis_prior(a, parameter, standardized)
     if (!is.null(parts)) return(parts)

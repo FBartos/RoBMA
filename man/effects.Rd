@@ -82,7 +82,7 @@ inequalities on the same scalar quantity.}
 \item{seed}{Reserved for stochastic methods.}
 \item{n_samples}{Reserved for simulation-based prior estimation.}
 \item{include_densities, include_probabilities, include_method, include_pairwise}{Show the densities, region probabilities or selected method. For three or more disjoint hypotheses separated by vs, compare each with an equally weighted mixture of the others. The pairwise option adds all pairwise comparisons as an attribute named pairwise.}
-\item{sample_extend}{Additional draws per chain.}
+\item{sample_extend}{Additional draws per chain or \code{"auto"} for one extension sized from current convergence diagnostics.}
 \item{adapt}{Adaptation when rebuilding chains.}
 \item{recompute}{Recompute stored results or drop them.}
 \item{convergence_checks}{Optional new convergence thresholds.}

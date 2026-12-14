@@ -507,7 +507,10 @@
     target$mv$partition <- .dependency_blocks(network)
     event$kernels <- geometry$kernel
   }
-  network <- Reduce("+", lapply(event$kernels[event$integrated], abs), init = abs(context$V))
+  # A conditioned error may cross publication groups. It still has to
+  # be generated jointly before the publication event is sampled.
+  network <- Reduce("+", lapply(event$kernels[event$integrated], abs), init = matrix(0, n, n))
+  if (!event$sampling) network <- network + abs(context$V)
   groups <- seq_len(n)
   if (any(event$best) && any(!target$bias$exempt)) {
     key <- event$publication_variable
@@ -529,7 +532,7 @@
     network <- network + outer(groups, groups, "==")
   }
   event$publication_groups <- groups
-  event$partition <- .dependency_blocks(network)
+  event$partition <- .dependency_blocks(network + abs(context$V))
   target$selection <- event
   target
 }
@@ -638,6 +641,11 @@
   noise <- NULL
   if (a$selection$sampling) {
     noise <- .gaussian_rows(n, V)
+    # After conditioning on both the truth and the fresh sampling error
+    # every response is fixed, so the positive selection factor cancels.
+    if (fitted || a$selection$roles[["estimate"]] == "condition") {
+      return(if (response) mu + noise else mu)
+    }
     V[] <- 0
   }
   center <- if (is.null(noise)) mu else mu + noise

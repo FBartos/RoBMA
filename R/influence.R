@@ -204,32 +204,20 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
   largest + log(sum(exp(x - largest)))
 }
 
-# The selected distribution is a mixture over intervals. Two truncated
-# standard-normal moment identities give its conditional mean and variance.
+# Evaluate the selected moments and both PIT tails from one interval law.
 .selected_predictive <- function(a, i, mu, sigma, weights, conditional_weights = NULL) {
-  z <- (a$y[i] - mu) / sigma
-  lower <- upper <- numeric()
-  normalizer <- first <- second <- numeric(length(mu))
-  for (j in seq_len(length(a$bias$cuts) - 1L)) {
-    endpoints <- a$bias$sign * a$se[i] * a$bias$z[c(j, j + 1L)]
-    lo <- (min(endpoints) - mu) / sigma
-    hi <- (max(endpoints) - mu) / sigma
-    wt <- if (is.null(conditional_weights)) a$draws[, paste0("omega[", j, "]")] else conditional_weights[, j]
-    logwt <- log(weights) + log(wt)
-    mass <- exp(.log_interval_mass(lo, hi))
-    first <- first + wt * (stats::dnorm(lo) - stats::dnorm(hi))
-    edge <- function(x) if (is.infinite(x[1L])) numeric(length(x)) else x * stats::dnorm(x)
-    second <- second + wt * (mass + edge(lo) - edge(hi))
-    normalizer <- normalizer + mass * wt
-    lower <- cbind(lower, logwt + .log_interval_mass(lo, pmin(hi, z)))
-    upper <- cbind(upper, logwt + .log_interval_mass(pmax(lo, z), hi))
+  sign <- a$bias$sign
+  if (is.null(conditional_weights)) {
+    ids <- sprintf("omega[%d]", seq_len(length(a$bias$z) - 1L))
+    conditional_weights <- a$draws[, ids, drop = FALSE]
   }
-  if (any(normalizer <= 0)) .unsupported("A selection normalizer outside numeric range")
-  first <- first / normalizer
-  variance <- sigma^2 * (second / normalizer - first^2)
-  if (any(!is.finite(variance) | variance <= 0)) .unsupported("Unresolved selection variance")
-  list(lower = .log_total(lower - log(normalizer)), upper = .log_total(upper - log(normalizer)),
-       mean = mu + sigma * first, variance = variance)
+  step <- .selection_step(sign * mu, sigma, a$se[i] * a$bias$z, conditional_weights, sign * a$y[i])
+  if (any(!is.finite(step$variance) | step$variance <= 0)) .unsupported("Unresolved selection variance")
+  log_weights <- log(weights) - step$log_mass
+  lower <- .log_total(log_weights + step$lower)
+  upper <- .log_total(log_weights + step$upper)
+  list(lower = if (sign == 1) lower else upper, upper = if (sign == 1) upper else lower,
+       mean = sign * step$mean, variance = step$variance)
 }
 
 .studentized <- function(a, weights) {
@@ -240,7 +228,6 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
     moments <- list(mean = center, variance = sweep(.within(a, a$draws, tau)^2, 2L, a$se^2, "+"))
   } else moments <- .loo_predictive_normal(a)
   integrated <- isTRUE(moments$integrated)
-  if (integrated) cdf <- moments$cdf
   values <- t(vapply(seq_along(a$y), function(i) {
     mu <- moments$mean[, i]
     variance <- moments$variance[, i]
@@ -248,8 +235,8 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
     sigma <- sqrt(variance)
     w <- weights[, i]
     if (integrated) {
-      lo <- .log_total(log(w) + log(cdf[, i]))
-      hi <- .log_total(log(w) + log1p(-cdf[, i]))
+      lo <- .log_total(log(w) + moments$log_lower[, i])
+      hi <- .log_total(log(w) + moments$log_upper[, i])
     } else if (.selected(a) && !a$bias$exempt[i]) {
       selected <- .selected_predictive(a, i, mu, sigma, w, moments$conditional_weights[[i]])
       lo <- selected$lower
@@ -263,7 +250,7 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
     }
     if (!is.finite(min(lo, hi))) .unsupported("An unresolved predictive tail")
     z <- if (lo <= hi) stats::qnorm(lo, log.p = TRUE) else -stats::qnorm(hi, log.p = TRUE)
-    center <- sum(w * mu)
+    center <- mu[1L] + sum(w * (mu - mu[1L]))
     c(resid = a$y[i] - center, se = sqrt(sum(w * (variance + (mu - center)^2))), z = z)
   }, numeric(3)))
   dimnames(values) <- list(.study_names(a), c("resid", "se", "z"))

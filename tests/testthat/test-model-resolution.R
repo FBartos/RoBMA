@@ -316,3 +316,15 @@ test_that("auxiliary Gaussian intercepts are joint posterior draws on the standa
     expect_lt(abs(cor(innovation, aux[,"mu_intercept"])), .1)
   }
 })
+
+test_that("automatic extension sizes follow the diagnostics and respect chain units", {
+  expect_equal(.extension_draws(9000,500/450),1100)
+  expect_equal(.extension_draws(1000,Inf),2000)
+  expect_equal(.extension_draws(125,1),1000)
+  f <- brma(yi=c(.1,-.15,.22,.07), sei=rep(.2,4), measure="SMD",
+    chains=1,sample=50,adapt=0,burnin=10,seed=423,silent=TRUE,
+    prior_heterogeneity=prior("point",list(.1)), convergence_checks=NULL)
+  grown <- update(f,sample_extend="auto",adapt=0)
+  expect_equal(nrow(as_draws_matrix(grown)),1050)
+  expect_error(update(f,slab=letters[1:4],adapt=5),class="RoBMA_input_error")
+})

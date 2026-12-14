@@ -48,41 +48,199 @@
   c(sum(coef * r[-j]), v)
 }
 
-# Moments and interval probability for the unnormalized scalar row law.
-.step_integral <- function(mu, sd, edges, w, limit = Inf) {
-  if (sd == 0) {
-    value <- w[1L + sum(mu < edges[-c(1L,length(edges))])]
-    return(c(value, value*mu, value*mu^2, value*(mu <= limit)))
+# Add interval masses in log space. A zero-weight bin contributes -Inf.
+.log_pair_sum <- function(x, y) {
+  largest <- pmax(x, y)
+  keep <- is.finite(largest)
+  largest[keep] <- largest[keep] + log1p(exp(-abs(x[keep] - y[keep])))
+  largest
+}
+
+# One signed Gaussian row, possibly evaluated at several error offsets.
+# Normalize on its standard Normal scale before translating the mean.
+# Neither the upper tail nor the variance is a subtraction on the raw
+# outcome scale.
+.selection_step <- function(mu, sd, edges, w, limit = NULL, mass_only = FALSE) {
+  n <- length(mu)
+  bins <- length(edges) - 1L
+  if (!is.matrix(w)) w <- matrix(w, n, bins, byrow = TRUE)
+  log_w <- log(w)
+  if (length(sd) == 1L && sd == 0) {
+    index <- 1L + vapply(mu, function(x) sum(x < edges[-c(1L, length(edges))]), integer(1L))
+    mass <- log_w[cbind(seq_len(n), index)]
+    if (mass_only) return(mass)
+    return(list(log_mass = mass, mean = mu, variance = numeric(n),
+                lower = ifelse(mu <= limit, mass, -Inf), upper = ifelse(mu > limit, mass, -Inf)))
   }
-  z <- (edges - mu)/sd
-  hi <- z[-length(z)]
-  lo <- z[-1L]
-  p <- exp(.log_interval_mass(lo, hi))
-  q <- exp(.log_interval_mass(lo, pmax(lo, pmin(hi, (limit - mu)/sd))))
-  phi <- stats::dnorm(z)
-  term <- z * phi
-  term[is.infinite(z)] <- 0
-  first <- sum(w * diff(phi))
-  second <- sum(w * (p + diff(term)))
-  m <- sum(w * p)
-  c(m, mu*m + sd*first, mu^2*m + 2*mu*sd*first + sd^2*second, sum(w*q))
+  mass <- lower <- upper <- rep(-Inf, n)
+  if (!is.null(limit)) z <- (limit - mu) / sd
+  standardized <- outer(mu, edges, function(m, x) x - m) / sd
+  for (j in seq_len(bins)) {
+    lo <- standardized[, j + 1L]
+    hi <- standardized[, j]
+    mass <- .log_pair_sum(mass, log_w[, j] + .log_interval_mass(lo, hi))
+    if (!is.null(limit)) {
+      lower <- .log_pair_sum(lower, log_w[, j] + .log_interval_mass(lo, pmin(hi, z)))
+      upper <- .log_pair_sum(upper, log_w[, j] + .log_interval_mass(pmax(lo, z), hi))
+    }
+  }
+  if (mass_only) return(mass)
+  if (any(!is.finite(mass))) .unsupported("A selection normalizer outside numeric range")
+  first <- second <- numeric(n)
+  # Adjacent interval endpoints cancel except for changes in weight.
+  for (j in seq_len(bins - 1L)) {
+    x <- standardized[, j + 1L]
+    change <- w[, j] - w[, j + 1L]
+    delta <- sign(change) * exp(log(abs(change)) + stats::dnorm(x, log = TRUE) - mass)
+    first <- first + delta
+    second <- second + x * delta
+  }
+  list(log_mass = mass, mean = mu + sd * first, variance = sd^2 * (1 + second - first^2),
+       lower = lower, upper = upper)
 }
 
 .selected_moments <- function(a, frame) {
   if (isTRUE(frame$integrated)) return(frame)
+  sign <- a$bias$sign
   for (j in seq_along(a$y)) {
-    w <- frame$conditional_weights[[j]]
-    if (is.null(w)) w <- .conditional_weights(a, a$draws, j)
     if (a$bias$exempt[j]) next
-    for (i in seq_len(nrow(w))) {
-      v <- .step_integral(a$bias$sign * frame$mean[i,j], sqrt(frame$variance[i,j]),
-                          a$se[j] * a$bias$z, w[i,])
-      frame$mean[i,j] <- a$bias$sign * v[2L]/v[1L]
-      frame$variance[i,j] <- v[3L]/v[1L] - frame$mean[i,j]^2
-    }
+    w <- frame$conditional_weights[[j]]
+    if (is.null(w)) w <- a$draws[, sprintf("omega[%d]", seq_len(length(a$bias$z)-1L)), drop = FALSE]
+    step <- .selection_step(sign * frame$mean[, j], sqrt(frame$variance[, j]), a$se[j] * a$bias$z, w)
+    frame$mean[, j] <- sign * step$mean
+    frame$variance[, j] <- step$variance
   }
   if (any(!is.finite(frame$variance) | frame$variance <= 0)) .unsupported("Unresolved selected moments")
   frame
+}
+
+# Work in offsets from the ordinary conditional mean. The density uses
+# the conditional error given the candidate outcome. The moments and CDF
+# use its distribution given the other observed errors. In both integrals
+# the reciprocal publication probability is a log weight.
+.selection_error_integral <- function(z, error_var, effect_var, edges, weight, log_normalizer,
+                                      score_only = FALSE, normalizer_edges = edges,
+                                      normalizer_sd = sqrt(effect_var)) {
+  total <- error_var + effect_var
+  noise <- sqrt(error_var)
+  spread <- sqrt(effect_var)
+  given <- error_var / total * z
+  scale <- sqrt(effect_var * (error_var / total))
+  independent <- is.null(log_normalizer)
+  if (independent) {
+    log_normalizer <- function(t) .selection_step(t, spread, edges, weight, mass_only = TRUE)
+  }
+  result <- function(density, mean = NA_real_, variance = NA_real_, lower = NA_real_, upper = NA_real_) {
+    c(density, mean, variance, lower, upper)
+  }
+  if (noise == 0) {
+    p <- .selection_step(0, spread, edges, weight, z)
+    return(result(-p$log_mass, p$mean, p$variance, p$lower - p$log_mass, p$upper - p$log_mass))
+  }
+  step_at <- function(t) {
+    p <- .selection_step(t, spread, edges, weight, z)
+    p$logZ <- if (independent) p$log_mass else log_normalizer(t)
+    p
+  }
+  evaluate <- function(rule) {
+    x <- rule[, 1L]
+    log_q <- rule[, 2L] + stats::dnorm(x, log = TRUE)
+    if (!score_only) {
+      # A narrow conditional CDF can alias consecutive Hermite grids.
+      # Require the same grid to recover the unweighted Gaussian tail,
+      # whose convolution is known analytically.
+      shift <- if (abs(z) > 4 * sqrt(total)) abs(given) / noise else 0
+      tail <- stats::pnorm(noise*(x + shift) - abs(z), sd = spread, log.p = TRUE)
+      check <- .log_total(log_q - shift*(x + shift/2) + tail)
+      exact <- stats::pnorm(-abs(z), sd = sqrt(total), log.p = TRUE)
+      if (!is.finite(check) || abs(check - exact) > 1e-6) return(result(NA_real_))
+    }
+    numerator <- .log_total(log_q - log_normalizer(given + scale*x))
+    if (score_only && independent) return(result(numerator))
+    step <- step_at(noise * x)
+    log_mass <- log_q + step$log_mass - step$logZ
+    denominator <- if (independent) 0 else .log_total(log_mass)
+    if (score_only) return(result(numerator - denominator))
+    prob <- exp(log_mass - denominator)
+    center <- sum(step$mean * prob)
+    variance <- sum((step$variance + (step$mean - center)^2) * prob)
+    lower <- .log_total(log_q + step$lower - step$logZ)
+    upper <- .log_total(log_q + step$upper - step$logZ)
+    if (abs(z) > 4 * sqrt(total)) {
+      # Far outliers can put the smaller tail beyond the central nodes.
+      # Shift the Gaussian proposal to E[error | y] with the exact ratio.
+      shift <- given / noise
+      tail <- step_at(given + noise*x)
+      weighted <- log_q - shift*(x + shift/2) - tail$logZ
+      if (z < 0) lower <- .log_total(weighted + tail$lower)
+      else upper <- .log_total(weighted + tail$upper)
+    }
+    result(numerator - denominator, center, variance, lower - denominator, upper - denominator)
+  }
+  # When a conditional transition is narrower than the central node
+  # spacing of the finest rule, split around its actual width instead.
+  spacing <- pi / sqrt(nrow(.paired_rules[[length(.paired_rules)]]))
+  if (spread > 0 && (spread >= spacing * noise || (independent && score_only))) {
+    last <- NULL
+    for (rule in .paired_rules[-1L]) {
+      next_value <- evaluate(rule)
+      compare <- if (score_only) next_value[1L] else next_value
+      if (!is.null(last) && all(is.finite(c(last, compare))) && max(abs(compare - last)) < 1e-5) {
+        return(next_value)
+      }
+      last <- compare
+    }
+  }
+
+  # Resolve narrow transitions by splitting at the observed value and
+  # all interval walls. Integrate both unbounded tails, using a local
+  # scale for the reciprocal normalizer and the analytically known Normal
+  # tail mass. A large constant in logZ cancels before exponentiation.
+  average <- function(location, sigma, fun) {
+    if (sigma == 0) return(fun(location))
+    knots <- .selection_knots((c(z, edges) - location)/sigma, spread/sigma)
+    if (!independent && (normalizer_sd != spread || !identical(edges, normalizer_edges))) {
+      # The event normalizer integrates the original latent law. Its
+      # transitions can differ from the conditional row's Schur law.
+      extra <- .selection_knots((normalizer_edges - location)/sigma, normalizer_sd/sigma)
+      knots <- sort(unique(c(knots, extra)))
+    }
+    sum(vapply(seq_len(length(knots) - 1L), function(j) {
+      stats::integrate(function(x) fun(location + sigma*x) * stats::dnorm(x),
+                       knots[j], knots[j+1L], rel.tol = 1e-7, abs.tol = 1e-12)$value
+    }, numeric(1L)))
+  }
+  anchor <- log_normalizer(given)
+  numerator <- log(average(given, scale, function(t) exp(anchor - log_normalizer(t)))) - anchor
+  normalizer <- log_normalizer(0)
+  denominator <- if (independent) 0 else {
+    mass <- average(0, noise, function(t) {
+      p <- step_at(t)
+      exp(p$log_mass + normalizer - p$logZ)
+    })
+    log(mass) - normalizer
+  }
+  if (score_only) return(result(numerator - denominator))
+  center <- average(0, noise, function(t) {
+    p <- step_at(t)
+    p$mean * exp(p$log_mass - p$logZ - denominator)
+  })
+  variance <- average(0, noise, function(t) {
+    p <- step_at(t)
+    (p$variance + (p$mean - center)^2) * exp(p$log_mass - p$logZ - denominator)
+  })
+  tail <- function(lower) {
+    shift <- if (lower == (z < 0)) given else 0
+    base <- stats::pnorm(z, sd = sqrt(total), lower.tail = lower, log.p = TRUE)
+    value <- average(shift, noise, function(t) {
+      p <- step_at(t)
+      correction <- -(shift / noise) * ((t - shift / 2) / noise)
+      log_tail <- if (lower) p$lower else p$upper
+      exp(correction + log_tail - base - p$logZ - denominator)
+    })
+    base + log(value)
+  }
+  result(numerator - denominator, center, variance, tail(TRUE), tail(FALSE))
 }
 
 # On deleting i, the previously stored e_i is removed with y_i. Integrate
@@ -93,7 +251,7 @@
   s <- a$selection
   n <- nrow(a$draws)
   k <- length(a$y)
-  log_score <- probability <- center <- variance <- matrix(0, n, k)
+  log_score <- log_lower <- log_upper <- center <- variance <- matrix(0, n, k)
   weights <- a$draws[, sprintf("omega[%d]", seq_len(ncol(s$ranks))), drop = FALSE]
   ordinary <- vapply(seq_len(n), function(i) {
     all(diag(source$G[[i]])[!b$exempt] == 0) || all(weights[i, ] == weights[i, 1L])
@@ -114,98 +272,48 @@
       v <- error[2L] + effect[2L]
       if (v <= 0) .unsupported("A deterministic held-out outcome")
       y <- values[column]
-      if (all(G == 0) || a$bias$kind[a$draws[i,"bias_indicator"]] != "selection") {
-        center[i,column] <- m + error[1L]
+      origin <- m + error[1L]
+      delta <- (y - m) - error[1L]
+      member <- a$draws[i, "bias_indicator"]
+      if (ordinary[i] || all(G == 0) || b$exempt[column] || b$kind[member] != "selection") {
+        center[i,column] <- origin
         variance[i,column] <- v
-        log_score[i,column] <- stats::dnorm(y, center[i,column], sqrt(v), log=TRUE)
-        probability[i,column] <- stats::pnorm(y, center[i,column], sqrt(v))
+        log_score[i,column] <- stats::dnorm(delta, sd = sqrt(v), log = TRUE)
+        log_lower[i,column] <- stats::pnorm(delta, sd = sqrt(v), log.p = TRUE)
+        log_upper[i,column] <- stats::pnorm(-delta, sd = sqrt(v), log.p = TRUE)
         next
       }
-      args <- .selection_args(a, a$draws, i, h, source$location[i,h], G)
-      weight <- capped[i,]
-      edges <- b$z * a$se[column]
       sign <- b$sign
-      z <- y - m - error[1L]
-      log_normalizer <- function(ei) {
-        args[[1L]][j] <- source$mean[i,column] + ei
-        .selection_native(a$y[h], args)
-      }
-      given <- error[1L] + error[2L]/v * z
-      scale <- sqrt(effect[2L]*error[2L]/v)
+      weight <- capped[i, ]
+      edges <- (b$z * a$se[column] - sign*m) - sign*error[1L]
       bin <- .selection_regions(b, replace(a$y, column, y), a$se)[column]
-      # The marginal density of y uses e_i | y_i. The mass, moments
-      # and CDF use e_i | e_-i. Both calculations integrate the same event.
-      independent <- all(G[j,-j] == 0) && !s$best[a$draws[i,"bias_indicator"]]
-      if (independent) {
-        # The integrals for the retained rows cancel. For each value of
-        # e_i the normalized scalar response has unit mass.
-        log_normalizer <- function(ei) {
-          if (b$exempt[column]) return(0)
-          log(.step_integral(sign*(m+ei), sqrt(effect[2L]), edges, weight)[1L])
-        }
+      # For a product with independent integrated effects the factors
+      # from other rows cancel. Otherwise retain the complete event.
+      log_normalizer <- NULL
+      if (any(G[j, -j] != 0) || s$best[member]) {
+        args <- .selection_args(a, a$draws, i, h, source$location[i,h], G)
+        log_normalizer <- function(offset) vapply(offset, function(t) {
+          args[[1L]][j] <- source$mean[i,column] + error[1L] + sign*t
+          .selection_native(a$y[h], args)
+        }, numeric(1L))
       }
-      last <- NULL
-      converged <- FALSE
-      rules <- if (effect[2L] == 0) list() else .paired_rules[-1L]
-      for (rule in rules) {
-        x <- rule[, 1L]
-        q <- exp(rule[, 2L] + stats::dnorm(x, log = TRUE))
-        ei <- error[1L] + sqrt(error[2L])*x
-        numer <- sum(q * exp(-vapply(given + scale*x, log_normalizer, 0)))
-        if (score_only && independent) {
-          out <- c(log(numer), NA_real_, NA_real_, NA_real_)
-          if (!is.null(last) && is.finite(out[1L]) && abs(out[1L] - last[1L]) < 1e-5) {
-            converged <- TRUE
-            break
-          }
-          last <- out
-          next
-        }
-        pieces <- vapply(ei, function(t) {
-          .step_integral(sign*(m+t), sqrt(effect[2L]), edges, weight, sign*y) *
-            exp(-log_normalizer(t))
-        }, numeric(4))
-        v0 <- drop(pieces %*% q)
-        out <- c(log(numer/v0[1L]), v0[2:4]/v0[1L])
-        if (!is.null(last) && all(is.finite(out)) && max(abs(out-last)) < 1e-5) {
-          converged <- TRUE
-          break
-        }
-        last <- out
+      out <- .selection_error_integral(sign*delta, error[2L], effect[2L], edges, weight,
+                                       log_normalizer, score_only,
+                                       normalizer_edges = edges + sign*effect[1L],
+                                       normalizer_sd = sqrt(G[j, j]))
+      if (!is.finite(out[1L]) || (!score_only && any(!is.finite(out)))) {
+        .unsupported("Unresolved sampling-conditioned deletion integral")
       }
-      if (!converged) {
-        # Resolve sharp walls on the original outcome scale, including
-        # deterministic residuals where the bin probabilities jump.
-        average <- function(location, sigma, fun) {
-          if (sigma == 0) return(fun(location))
-          split <- (c(y, sign*edges) - m - location)/sigma
-          knots <- sort(unique(c(-12, 0, 12, split[is.finite(split) & abs(split) < 12])))
-          sum(vapply(seq_len(length(knots)-1L), function(l) {
-            stats::integrate(function(t) stats::dnorm(t) * vapply(location+sigma*t, fun, 0),
-                             knots[l], knots[l+1L], rel.tol=1e-7, abs.tol=1e-12)$value
-          }, 0))
-        }
-        numer <- average(given, scale, function(t) exp(-log_normalizer(t)))
-        den <- if (independent) 1 else average(error[1L], sqrt(error[2L]), function(t) {
-          .step_integral(sign*(m+t), sqrt(effect[2L]), edges, weight)[1L]*exp(-log_normalizer(t))
-        })
-        out <- c(log(numer/den), rep(NA_real_, 3L))
-        if (!score_only) for (component in 2:4) out[component] <-
-          average(error[1L], sqrt(error[2L]), function(t) {
-            .step_integral(sign*(m+t), sqrt(effect[2L]), edges, weight, sign*y)[component] *
-              exp(-log_normalizer(t))
-          }) / den
-        if (!is.finite(out[1L]) || (!score_only && any(!is.finite(out)))) {
-          .unsupported("Unresolved sampling-conditioned deletion integral")
-        }
-      }
-      log_score[i,column] <- stats::dnorm(z, sd = sqrt(v), log = TRUE) + log(weight[bin]) + out[1L]
-      center[i,column] <- sign*out[2L]
-      variance[i,column] <- out[3L] - out[2L]^2
-      probability[i,column] <- if (sign == 1) out[4L] else 1-out[4L]
+      log_score[i,column] <- stats::dnorm(delta, sd = sqrt(v), log = TRUE) + log(weight[bin]) + out[1L]
+      center[i,column] <- origin + sign*out[2L]
+      variance[i,column] <- out[3L]
+      log_lower[i,column] <- if (sign == 1) out[4L] else out[5L]
+      log_upper[i,column] <- if (sign == 1) out[5L] else out[4L]
     }
   }
-  list(mean = center, variance = variance, integrated = TRUE, log_score = log_score, cdf = probability)
+  probability <- ifelse(log_lower <= log_upper, exp(log_lower), -expm1(log_upper))
+  list(mean = center, variance = variance, integrated = TRUE, log_score = log_score,
+       cdf = probability, log_lower = log_lower, log_upper = log_upper)
 }
 
 .selection_deletion <- function(a, values = a$y, score_only = FALSE) {
@@ -219,7 +327,7 @@
     bind <- function(key) do.call(rbind, unname(lapply(parts, "[[", key)))
     if (a$selection$sampling) {
       return(list(mean=bind("mean"), variance=bind("variance"), log_score=bind("log_score"),
-                  cdf=bind("cdf"), integrated=TRUE))
+                  cdf=bind("cdf"), log_lower=bind("log_lower"), log_upper=bind("log_upper"), integrated=TRUE))
     }
     weights <- lapply(seq_along(a$y), function(i) {
       do.call(rbind, unname(lapply(parts, function(x) x$conditional_weights[[i]])))

@@ -95,3 +95,51 @@ test_that("explicit independent SDs are repeated on random coefficient axes", {
   expect_false(any(startsWith(names(a$priors),"share")))
   expect_true(all(is.finite(log_lik(f))))
 })
+
+test_that("a nondefault component prior keeps its weight and its own model axis", {
+  d <- data.frame(lab=rep(1:3,each=4),study=rep(1:6,each=2),z=rep(c(-.5,.5),6),
+                  tau_mod=1:12,y=seq(-.2,.6,length.out=12))
+  fit <- BMA.mv(y,diag(.04,12),data=d,measure="SMD",mods=~tau_mod,
+    random=list(~1|lab,~1|study),scale=list(lab=~z,study=~1),
+    prior_scale=list(lab=list(intercept=prior("normal",list(0,.5),list(0,Inf),prior_weights=5)),
+                     study=list()),
+    chains=1,sample=60,burnin=50,adapt=500,seed=211,silent=TRUE,convergence_checks=NULL)
+  expect_equal(.analysis(fit)$priors$tau_lab$weight,5)
+  expect_true("tau_mod" %in% rownames(summary(fit)$inclusion_mods))
+  labels <- names(summary_models(fit)$marginal)
+  expect_true("Random effect (lab)" %in% labels)
+  expect_false(any(startsWith(labels,"Location: scale:")))
+  expect_s3_class(summary_models(fit,type="individual")$individual,"data.frame")
+})
+
+test_that("large products and nested transitions retain their logarithmic mass", {
+  log_mass <- function(mu,se,cov,w) {
+    n <- length(se)
+    args <- list(rep(mu,n),as.numeric(cov),se,qnorm(.975),c(1,w),c(1,2),rep(2,n),
+                 c(1,0,512,8192,8,.005,1))
+    .selection_native(rep(-1,n),args,TRUE)
+  }
+  expect_lt(abs(log_mass(-1,rep(.2,160),diag(.01,160),.005)-160*log(.005)),1e-5)
+  group <- rep(1:2,each=3)
+  S <- .05 + .05*outer(group,group,"==") + .005*diag(6)
+  # Integrate each lab conditional on the common factor. Independent lab
+  # probabilities multiply before integrating over the common factor.
+  lab <- function(x) integrate(function(t) {
+    p <- pnorm((sqrt(.05)*(x+t)-.2*qnorm(.975))/sqrt(.005))
+    dnorm(t)*(.01+.99*p)^3
+  }, -12,12,rel.tol=1e-9,abs.tol=1e-13)$value
+  ref <- log(integrate(function(x) dnorm(x)*vapply(x,lab,0)^2, -12,12,rel.tol=1e-8)$value)
+  expect_lt(abs(log_mass(0,rep(.2,6),S,.01)-ref),1e-5)
+})
+
+test_that("a row source is bound only to its declared predictor", {
+  d <- data.frame(y=1:6/20,z=1:6,lab=rep(1:3,each=2),study=1:6)
+  block <- function(key) random_block(sd_source=random_sd_source(key,shape="row",positive=TRUE))
+  fit <- function(id) brma.mv(y,diag(.04,6),measure="SMD",data=d,random=list(~1|lab,~1|study),
+    scale=list(lab=~z,study=~1),prior_heterogeneity=prior_random(lab=block(id)),
+    chains=1,sample=30,burnin=20,adapt=500,seed=10,silent=TRUE,convergence_checks=NULL)
+  expect_error(fit("tau_study"),class="RoBMA_prior_scale_source_target")
+  f <- fit("tau_lab")
+  expect_true(all(is.finite(log_lik(f))))
+  expect_identical(.analysis(f)$mv$sources$lab$source,"tau_lab")
+})

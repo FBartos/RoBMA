@@ -201,3 +201,125 @@ test_that("a multirow best event integrates sampled errors using the fitted budg
   expect_error(.cluster_log_average(3L, rowSums, control, .cluster_designs(control)),
                class = "RoBMA_cluster_integration_error")
 })
+
+test_that("an ordinary branch retains context for estimates and integrates it for a cluster", {
+  d <- data.frame(y = c(.22, -.07, .19, .12), se = c(.1, .23, .25, .16), group = c(1,1,2,2))
+  point <- function(x) prior("point", list(x))
+  model <- selection_model(known_sampling_variance = "condition")
+  fit <- RoBMA(yi = y, sei = se, data = d, cluster = group, measure = "SMD",
+    prior_effect = point(.1), prior_heterogeneity = point(.2), prior_heterogeneity_allocation = point(.5),
+    prior_effect_null = NULL, prior_heterogeneity_null = NULL, prior_bias_null = prior_none(),
+    prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, .6)), model = model),
+    chains = 1L, sample = 24L, burnin = 100L, adapt = 500L, seed = 61L,
+    silent = TRUE, convergence_checks = NULL)
+  a <- .analysis(fit)
+  ordinary <- a$bias$kind[a$draws[, "bias_indicator"]] == "none"
+  expect_true(any(ordinary) && any(!ordinary))
+  loc <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))$mean
+  estimate <- log_lik(fit)
+  cluster <- log_lik(fit, unit = "cluster")
+  for (j in 1:2) {
+    rows <- which(d$group == j)
+    V <- diag(d$se[rows]^2 + .5*.2^2) + .5*.2^2
+    r <- d$y[rows] - .1
+    joint <- -.5 * (2*log(2*pi) + as.numeric(determinant(V)$modulus) + sum(r*solve(V,r)))
+    expect_lt(max(abs(cluster[ordinary,j] - joint)), 1e-5)
+    for (i in rows) {
+      conditional <- dnorm(d$y[i], loc[ordinary,i], sqrt(d$se[i]^2 + .5*.2^2), log = TRUE)
+      expect_lt(max(abs(estimate[ordinary,i] - conditional)), 1e-5)
+    }
+  }
+})
+
+test_that("observed publication weights use ranks and exclude exempt rows", {
+  y <- c(.25, .12, -.1, .15)
+  mu <- c(.05, 0, -.05, .01)
+  M <- diag(c(.04, .11, .13, .08)) + .005
+  args <- list(NULL, NULL, NULL, NULL, c(1, .6, .2, .6, 1),
+               c(1,2,3,2,1), c(0,3,4,3), c(1, 0))
+  r <- y-mu
+  normal <- -.5 * (length(y)*log(2*pi) + as.numeric(determinant(M)$modulus) + sum(r*solve(M,r)))
+  expect_equal(.cluster_observed_kernel(y, mu, M, args), normal + log(.2*.6*.2))
+  args[[8L]][2L] <- 1
+  expect_equal(.cluster_observed_kernel(y, mu, M, args), normal + log(.6))
+  args[[8L]] <- c(1, 2, 0, 0, 0, 0, 0, 1, 1, 2, 2)
+  expect_equal(.cluster_observed_kernel(y, mu, M, args), normal + log(.2*.6))
+})
+
+test_that("a rare crossing can control a partial best event", {
+  d <- data.frame(y = c(.25, .39198), se = c(.2, .2), group = 1:2, publication = 1)
+  prior_point <- function(x) prior("point", list(x))
+  model <- selection_model(known_sampling_variance = "condition", weight_rule = "best", group = "publication")
+  tau <- .001
+  mu <- -.4
+  low <- .0005
+  fit <- bselmodel(yi = y, sei = se, cluster = group, data = d, measure = "SMD",
+    effect_direction = "positive", prior_effect = prior_point(mu), prior_heterogeneity = prior_point(tau),
+    prior_heterogeneity_allocation = prior_point(0),
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, low)), model = model),
+    chains = 1L, sample = 4L, burnin = 5L, adapt = 0L, seed = 43L,
+    convergence_checks = NULL, silent = TRUE)
+  a <- .analysis(fit)
+  frame <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))
+  cut <- .2 * qnorm(.975)
+  score <- log_lik(fit, unit = "cluster")[,1]
+  for (i in seq_along(score)) {
+    alpha <- pnorm(cut, frame$location[i,2], tau)
+    prob <- function(e) pnorm(cut, mu+e, tau)
+    mass <- function(e) 1 - (1-low) * alpha * prob(e)
+    # Integrate the prior-error expectation as a constant background
+    # plus a localized correction, independently of the fitted grid.
+    below <- low / (1 - (1-low)*alpha)
+    reference <- below * pnorm(cut-mu, sd=.2) + pnorm(cut-mu, sd=.2, lower.tail=FALSE)
+    correction <- function(e) {
+      f <- (1 - (1-low)*prob(e))/mass(e)
+      dnorm(e, sd=.2) * (f - ifelse(e < cut-mu, below, 1))
+    }
+    reference <- reference + integrate(correction, cut-mu - 12*tau, cut-mu, abs.tol = 1e-14)$value +
+      integrate(correction, cut-mu, cut-mu + 12*tau, abs.tol = 1e-14)$value
+    variance <- .2^2 + tau^2
+    m <- .2^2 * (d$y[1]-mu)/variance
+    sd <- .2*tau / sqrt(variance)
+    numerator <- integrate(function(z) dnorm(z)/mass(m + sd*z), -Inf, Inf, rel.tol=1e-10)$value
+    exact <- dnorm(d$y[1], mu, sqrt(variance), log=TRUE) + log(low*numerator/reference)
+    expect_lt(abs(score[i] - exact), 1e-5)
+  }
+})
+
+test_that("a multidimensional crossing resolves the prior-error tails", {
+  # The retained sibling has conditional probability 1/2 of being below
+  # the publication threshold, and the observed sibling is below it.
+  # For independent errors, expand the denominator geometrically. Each
+  # term factors into powers of a scalar integral.
+  mu <- -.4
+  se <- .2
+  tau <- .001
+  low <- .0005
+  cut <- qnorm(.975)
+  center <- cut*se-mu
+  coefficient <- (1-low)/2
+  moment <- function(k) {
+    difference <- function(e) {
+      tail <- pnorm(center, e, tau)^k
+      dnorm(e, sd = se) * (tail - (e < center))
+    }
+    pnorm(center, sd = se) +
+      integrate(difference, center-12*tau, center, abs.tol = 1e-14)$value +
+      integrate(difference, center, center+12*tau, abs.tol = 1e-14)$value
+  }
+  moments <- vapply(1:60, moment, 0)
+  log_ratio <- function(z) {
+    below <- apply(pnorm((center - se*z)/tau), 1L, prod)
+    log1p(-(1-low)*below) - log1p(-coefficient*below)
+  }
+  for (dimension in 2:3) {
+    truth <- log1p(-sum(coefficient^(1:60) * moments^dimension))
+    for (tolerance in c(.005, .001)) {
+      control <- set_selection_likelihood_control(relative_tolerance = tolerance)
+      value <- .cluster_prior_average(log_ratio, rep(mu, dimension), rep(se, dimension),
+        rep(tau^2, dimension), c(Inf, cut, -Inf), control, .cluster_designs(control))
+      expect_lt(abs(value - truth), tolerance)
+      if (dimension == 2L) expect_lt(abs(value - truth), 1e-5)
+    }
+  }
+})
