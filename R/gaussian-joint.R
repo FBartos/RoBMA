@@ -31,9 +31,26 @@
       ncol(X) != length(ids) || nrow(X) != length(spec$y) ||
       !identical(as.numeric(model$data$y), as.numeric(spec$y)) ||
       any(ids %in% model$structured$ids)) return(NULL)
-  index <- match(ids, names(model$priors))
-  if (anyNA(index)) return(NULL)
-  laws <- model$priors[index]
+  if (!all(ids %in% names(model$priors))) return(NULL)
+  laws <- model$priors[ids]
+
+  # Ungated points contribute their known linear predictor at every
+  # iteration. A point behind a gate is a changing coefficient and cannot
+  # be moved into the offset. Keep only the free columns in design order.
+  fixed <- vapply(laws, function(x) {
+    identical(x$distribution, "point") && is.null(attr(x, "multiply_by", exact = TRUE))
+  }, logical(1), USE.NAMES = FALSE)
+  index <- which(!fixed)
+  if (!length(index) || any(ids[fixed] %in% names(model$nulls))) return(NULL)
+  fixed_offset <- numeric(nrow(X))
+  if (any(fixed)) {
+    values <- vapply(laws[fixed], function(x) x$parameters$location, 0)
+    fixed_offset <- as.vector(X[, fixed, drop = FALSE] %*% values)
+    if (any(!is.finite(fixed_offset))) return(NULL)
+    X <- X[, index, drop = FALSE]
+    ids <- ids[index]
+    laws <- laws[index]
+  }
   normal <- function(x) {
     identical(x$distribution, "normal") && identical(x$lower, -Inf) && identical(x$upper, Inf) &&
       is.null(attr(x, "multiply_by", exact = TRUE))
@@ -68,5 +85,5 @@
   list(ids = ids, index = index, nodes = nodes, groups = groups, gate_index = gate_index, group = group,
        mean = unname(vapply(laws, function(x) x$parameters$mean, 0)),
        sd = unname(vapply(laws, function(x) x$parameters$sd, 0)),
-       inclusion = unname(model$inclusion[groups]), X = X)
+       inclusion = unname(model$inclusion[groups]), X = X, fixed_offset = fixed_offset)
 }

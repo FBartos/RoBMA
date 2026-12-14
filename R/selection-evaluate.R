@@ -117,8 +117,7 @@
 }
 
 .selection_rows <- function(a, y, indices, parameters, normalizer) {
-  threads <- RoBMA.get_option("native_threads")
-  if (is.na(threads)) threads <- if (isTRUE(a$parallel)) RoBMA.get_option("max_cores") else 1L
+  threads <- .selection_threads(a)
   # Cap working storage for bound argument arrays even when callers
   # pass the whole posterior. No reduction changes order across threads.
   step <- max(1L, min(2048L, floor(2^22 / (3*length(y)^2))))

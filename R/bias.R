@@ -182,7 +182,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
     if (p$kind %in% names(slopes)) {
       raw <- paste0("slope", j)
       code <- c(code, bt_law_jags(p$law, raw))
-      register(raw, "bias_slope", .bias_proposal_scale(p$law), p$law$distribution, j)
+      register(raw, "bias_slope", BayesTools::bt_sampler_scale(p$law), p$law$distribution, j)
       slopes[[p$kind]] <- c(slopes[[p$kind]], sprintf("%s * equals(branch, %d)", raw, j))
     }
     if (bins == 1L) next
@@ -196,7 +196,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
       } else if (p$weights$type == "independent") {
         nodes <- paste0("weight", j, "bin", seq.int(2L,k))
         code <- c(code, vapply(nodes, function(name) bt_law_jags(p$weights$prior, name), ""))
-        scale <- .bias_proposal_scale(p$weights$prior)
+        scale <- BayesTools::bt_sampler_scale(p$weights$prior)
         for (node in nodes) register(node, "weight", scale, p$weights$prior$distribution, j)
         if (p$weights$scale == "log_omega") nodes <- paste0("exp(", nodes, ")")
         weights <- c("1", nodes)[plan$map[[j]]]

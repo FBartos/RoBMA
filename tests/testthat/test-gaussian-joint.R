@@ -95,6 +95,7 @@ test_that("a joint declaration follows compiled slab sites and whole-factor indi
   expect_equal(plan$mean, c(.12, -.06, .08, .08))
   expect_equal(plan$sd, c(.35, .22, .27, .27))
   expect_identical(plan$X, unname(a$design$matrix))
+  expect_identical(plan$fixed_offset, numeric(nrow(plan$X)))
   for (j in seq_along(plan$nodes)) {
     site <- a$model$sites[[plan$nodes[j]]]
     expect_identical(site$id, plan$ids[j])
@@ -119,6 +120,11 @@ test_that("changed conditional laws remain outside the Gaussian block", {
   other <- BMA(yi = y, sei = se, data = data, measure = "SMD",
                prior_effect_null = prior("point", list(.05)), only_priors = TRUE)
   expect_null(.gaussian_joint_plan(other$analysis))
+  expect_null(.gaussian_joint_plan(normal(prior_effect = prior("point", list(.2)))$analysis))
+  gated_point <- BMA(yi = y, sei = se, data = data, measure = "SMD", mods = ~ x,
+                     prior_effect = prior("point", list(.2)), prior_effect_null = prior("point", list(0)),
+                     prior_mods = prior("normal", list(0, .35)), only_priors = TRUE)
+  expect_null(.gaussian_joint_plan(gated_point$analysis))
   selected <- bselmodel(yi = y, sei = se, data = data, measure = "SMD", only_priors = TRUE)
   expect_null(.gaussian_joint_plan(selected$analysis))
   V <- diag(data$se^2) + .002
@@ -237,4 +243,87 @@ test_that("a cluster SD gate updates the offset and variance together", {
     .joint_reference(X, d$y, V + tau^2 * kernel, c(.1, -.07), c(.32,.24), c(0L,0L), numeric())$moments
   }
   .joint_check(fit, list(moments = (1-p)*expected(0) + p*expected(.24)), character())
+})
+
+test_that("a fixed intercept allows exact switching of a six-slope indicator", {
+  previous <- RoBMA.options()[c("sampler.joint","sampler.gates","sampler.blocks","selection.sampler")]
+  on.exit(do.call(RoBMA.options, previous), add = TRUE)
+  RoBMA.options(sampler.gates = TRUE, sampler.blocks = TRUE, selection.sampler = "slice.coarse")
+  d <- data.frame(g = factor(rep(letters[1:7], each = 5L)), se = .05)
+  # With known variance v, choose each non-reference group mean so that
+  # its evidence ratio for N(0, s^2) against zero is exactly one.
+  s <- .25
+  v <- .05^2 / .9
+  lambda <- 5 * s^2 / v
+  avg <- sqrt(v / 5 * (1 + lambda) / lambda * log1p(lambda))
+  d$y <- rep(c(0, rep(c(avg, -avg), 3L)), each = 5L) + rep(c(-.06,.04,0,-.02,.04), 7L)
+  means <- tapply(d$y, d$g, mean)[-1L]
+  log_bf <- sum(stats::dnorm(means, 0, sqrt(s^2 + v/5), log = TRUE) -
+                stats::dnorm(means, 0, sqrt(v/5), log = TRUE))
+  expect_equal(stats::plogis(log_bf), .5, tolerance = 1e-12)
+
+  for (policy in c("auto", "clustered")) {
+    RoBMA.options(sampler.joint = policy)
+    fit <- BMA(yi = y, sei = se / sqrt(.9), mods = ~g, data = d, measure = "SMD",
+               set_contrast_factor_predictors = "treatment",
+               prior_effect = prior("point", list(0)), prior_effect_null = NULL,
+               prior_mods = prior_factor("normal", list(0, s), contrast = "treatment"),
+               prior_mods_null = prior("point", list(0)),
+               prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL,
+               chains = 2L, sample = 1000L, adapt = 200L, burnin = 100L, seed = 421L,
+               silent = TRUE, parallel = FALSE)
+    a <- .analysis(fit)
+    plan <- .gaussian_joint_plan(a)
+    expect_identical(plan$index, 2:7)
+    expect_identical(plan$group, rep(1L, 6L))
+    expect_identical(plan$X, a$model$data$X[, 2:7, drop = FALSE])
+    expect_identical(plan$fixed_offset, numeric(nrow(d)))
+    expect_identical(a$fit$execution$samplers[["RoBMA::GaussianJoint"]],
+                     c(plan$nodes, unname(a$model$gates["g"])))
+    # With this single gate and no other random sources the collapsed
+    # updates are independent fair coins. Both inclusion counts and change
+    # counts have binomial margins. Check each chain within six SDs.
+    chains <- split(a$events[, "g"], a$chain)
+    expect_length(chains, 2L)
+    for (events in chains) {
+      n <- length(events)
+      expect_equal(n, 1000L)
+      expect_lte(abs(sum(events) - n/2), 3 * sqrt(n))
+      expect_lte(abs(sum(diff(events) != 0) - (n-1)/2), 3 * sqrt(n-1))
+    }
+  }
+})
+
+.joint_fixed_cluster <- function(only = FALSE) {
+  d <- .joint_fixture()
+  d$z <- rep(c(0, 1, 2), each = 3L)
+  brma(yi = y, sei = se, data = d, measure = "SMD", cluster = g, mods = ~ x + z,
+       standardize_continuous_predictors = FALSE, prior_effect = prior("point", list(.16)),
+       prior_mods = list(x = prior("normal", list(-.07, .24)), z = prior("point", list(.12))),
+       prior_heterogeneity = prior("point", list(.24)),
+       prior_heterogeneity_allocation = prior("point", list(.65)),
+       only_priors = only, sample = 2500L, burnin = 250L, adapt = 500L, chains = 2L,
+       parallel = FALSE, seed = 134L, convergence_checks = NULL, silent = TRUE)
+}
+
+test_that("fixed intercept and slope add to the sampled cluster offset", {
+  previous <- RoBMA.options()[c("sampler.joint","sampler.blocks","selection.sampler")]
+  on.exit(do.call(RoBMA.options, previous), add = TRUE)
+  RoBMA.options(sampler.joint = "clustered", sampler.blocks = TRUE, selection.sampler = "slice.coarse")
+  fit <- .joint_fixed_cluster()
+  a <- .analysis(fit)
+  d <- .joint_fixture()
+  offset <- .16 + .12 * rep(0:2, each = 3L)
+  plan <- .gaussian_joint_plan(a)
+  expect_identical(plan$index, 2L)
+  expect_identical(plan$ids, a$design$ids[2L])
+  expect_identical(plan$fixed_offset, offset)
+  expect_identical(plan$X, a$model$data$X[, 2L, drop = FALSE])
+  expect_identical(a$fit$execution$samplers[["RoBMA::GaussianJoint"]], plan$nodes)
+  # Integrate random cluster effects by a dense covariance and subtract
+  # the fixed predictor from y before conditioning on the free coefficient.
+  V <- diag(d$se^2 + .24^2 * .35) + .24^2 * .65 * outer(d$g, d$g, "==")
+  expected <- .joint_reference(cbind(d$x), d$y - offset, V, -.07, .24, 0L, numeric())
+  x <- a$draws[, plan$ids]
+  .joint_mcse(cbind(x, x^2), expected$moments)
 })

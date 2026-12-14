@@ -21,7 +21,7 @@
     role <- if (gate) "indicator" else if (location) {
       if (key=="intercept") "intercept" else "coefficient"
     } else if (id=="tau") "scale" else "parameter"
-    width <- if (gate) 1 else .bias_proposal_scale(site$law)
+    width <- if (gate) 1 else BayesTools::bt_sampler_scale(site$law)
     if (is.null(width)) next
     z[[site$node]] <- list(node=site$node,id=id,term=key,role=role,gate=site$gate,
       active=site$active,scale=width,dimension=1L,distribution=if (gate) "bernoulli" else site$law$distribution)
@@ -45,7 +45,42 @@
       }
     }
   }
+  if (!spec$sampler_policy$sampler.gates) {
+    for (key in names(z)) z[[key]]$active <- NULL
+  }
   z
+}
+
+# A working Gaussian calculation supplies a fixed change of variables
+# for a gate move. It is never used as the posterior probability itself.
+.location_transport <- function(spec, sites, groups) {
+  eligible <- unlist(lapply(groups,function(group) {
+    if (group$method %in% c("LocationBlock","JointCluster","IndependentBiasJoint")) group$nodes
+  }),use.names=FALSE)
+  if (!length(eligible) || length(spec$model$modifiers) || length(spec$model$aliases)) return(sites)
+  model <- spec$model
+  X <- spec$design$matrix
+  ids <- spec$design$ids
+  laws <- model$priors[ids]
+  normal <- vapply(laws,function(p) p$distribution=="normal" && p$lower == -Inf && p$upper == Inf,logical(1))
+  if (!any(normal)) return(sites)
+  fixed <- vapply(laws,function(p) if (p$distribution=="point") p$lower else 0,0)
+  mean <- vapply(laws[normal],function(p) p$parameters$mean,0)
+  sigma <- vapply(laws[normal],function(p) p$parameters$sd,0)
+  y <- (spec$y-drop(X %*% fixed))/spec$se
+  A <- X[,normal,drop=FALSE]/spec$se
+  # The transformation is optional if the working scale is ill-conditioned.
+  G <- crossprod(A)+diag(1/sigma^2,length(sigma))
+  if (!all(is.finite(G)) || rcond(G)<1e-10) return(sites)
+  S <- chol2inv(chol(G))
+  center <- drop(S %*% (crossprod(A,y)+mean/sigma^2))
+  for (key in eligible) {
+    s <- sites[[key]]
+    if (!isTRUE(s$id %in% ids[normal]) || !identical(s$active,1L) || !s$gate %in% eligible) next
+    j <- match(s$id,ids[normal])
+    sites[[key]]$transport <- unname(c(mean[j],center[j],sqrt(S[j,j])/sigma[j]))
+  }
+  sites
 }
 
 .sampler_groups <- function(spec, sites, gaussian) {
@@ -103,6 +138,13 @@
     }
   }
   if (policy$sampler.blocks) {
+    # A single selection model has one global continuous block. In a
+    # mixture, gate and branch updates have distinct active populations.
+    if (.selected(spec) && !spec$averaged && !policy$all_sources_conditioned &&
+        any(roles=="scale")) {
+      global <- intersect(available,names(sites)[!roles %in% c("innovation","indicator","branch")])
+      if (length(global)>1L) assign_group(if (corrected) "CorrectedBlock" else "FactorSlice",global)
+    }
     for (term in unique(terms[roles=="coefficient"])) {
       keys <- intersect(available,names(sites)[terms==term & roles=="coefficient"])
       if (length(keys)>1L) assign_group(if (corrected) "CorrectedBlock" else "FactorSlice",keys)
@@ -161,6 +203,7 @@
     gaussian$y <- spec$y
     gaussian$offset <- if (spec$multilevel) "spread[i]*sqrt(rho)*gamma[membership[i]]" else "0"
   }
+  sites <- .location_transport(spec,sites,groups)
   spec$model <- BayesTools::bt_sampler_program(model,groups,sites,gaussian=gaussian,
     domain=TRUE,branches=length(spec$bias$kind),grid=policy$selection.coarse_grid,
     rules=policy$selection.coarse_max_rules,min_acceptance=policy$selection.coarse_min_acceptance)

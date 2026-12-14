@@ -242,9 +242,26 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   structure(scalar, bt_batch = batch)
 }
 
-.bridge_likelihood <- function(a, plan) {
-  force(a)
+# Resolve the caller policy once for a bridge. A separately serialized
+# callback can also land in a fresh process outside bt_bridge's own pool.
+.selection_threads <- function(a) {
+  policy <- a$bridge_execution
+  if (!is.null(policy)) {
+    if (!identical(policy$controller, Sys.getpid())) return(1L)
+    return(policy$threads)
+  }
+  threads <- RoBMA.get_option("native_threads")
+  if (!is.na(threads)) return(threads)
+  if (isTRUE(a$parallel)) RoBMA.get_option("max_cores") else 1L
+}
+
+.bridge_likelihood <- function(a, plan, workers = 1L) {
   force(plan)
+  threads <- if (workers > 1L) 1L else .selection_threads(a)
+  # Only the declaration and supplied proposal rows define this evaluation.
+  # Keep the chains, previous estimates and sampler state off the socket.
+  a <- a$spec
+  a$bridge_execution <- list(controller = Sys.getpid(), threads = threads)
   .bridge_callback(function(draws) {
     if (length(plan$omega)) {
       if (is.null(plan$fixed)) {
@@ -281,11 +298,12 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   plan <- .bias_bridge_spec(a)
   extra <- if (length(plan$laws)) function(draws) .bias_bridge_coordinates(draws, plan)
   integrated <- if (.integrated_cluster(a)) .auxiliary_names(a, "gamma") else character()
+  workers <- if (parallel) cores else 1L
   result <- tryCatch(
-    BayesTools::bt_bridge(a$fit, .bridge_likelihood(a, plan), extra = extra,
+    BayesTools::bt_bridge(a$fit, .bridge_likelihood(a, plan, workers), extra = extra,
       integrated_auxiliary = integrated, seed = a$controls$seed,
       method = method, repetitions = repetitions, maxiter = maxiter,
-      cores = if (parallel) cores else 1L, silent = silent),
+      cores = workers, silent = silent),
     bt_bridge_repetition_failure = function(e) {
       stop(errorCondition(conditionMessage(e),
         class = c("RoBMA_marglik_repetition_failure", "RoBMA_marglik_error"), parent = e, call = NULL))

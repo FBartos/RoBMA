@@ -45,13 +45,3 @@
   weights <- list(c("1", shared), c("1", "nestedA + (1 - nestedA) * nestedU", shared))
   list(code = code, weights = weights)
 }
-
-# A proposal scale is advisory. Compound priors with private auxiliary
-# nodes are left to their ordinary samplers.
-.bias_proposal_scale <- function(law) {
-  direct <- c("normal", "t", "cauchy", "laplace", "gamma", "beta", "uniform", "exponential", "lognormal")
-  if (!law$distribution %in% direct) return(NULL)
-  width <- diff(BayesTools::bt_quantile(law, c(.25, .75))) / (2 * stats::qnorm(.75))
-  if (!is.finite(width) || width <= 0) return(NULL)
-  unname(width)
-}
