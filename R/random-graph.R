@@ -55,6 +55,22 @@
   controls
 }
 
+# In a centered chart the latent density at its mean grows as the
+# scale approaches zero. Start a directly sampled SD in the interior
+# of its prior before the first latent update. Extensions use saved state.
+.centered_starts <- function(spec) {
+  starts <- list()
+  for (block in spec$random_backend) {
+    if (!isTRUE(block$mode %in% c("centered","mean_centered")) ||
+        is.null(block$root) || !block$root %in% names(spec$model$priors)) next
+    node <- spec$model$bindings[[block$root]]
+    site <- spec$model$sites[[node]]
+    if (is.null(site) || !is.null(site$gate)) next
+    starts[[node]] <- BayesTools::bt_quantile(site$law, .5)
+  }
+  starts
+}
+
 .random_graph <- function(a) {
   mv <- a$mv
   data <- list()

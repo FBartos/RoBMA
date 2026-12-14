@@ -463,3 +463,33 @@ test_that("a mean-centered random effect keeps a reversible gate proposal", {
     expect_lt(abs(mean(a$events[,"intercept"]) - odds/(1+odds)), .085)
   }
 })
+
+test_that("centered random effects start with positive prior scales", {
+  previous <- RoBMA.options()
+  on.exit(do.call(RoBMA.options, previous), add = TRUE)
+  RoBMA.options(selection.sampler="slice.coarse", sampler.joint="auto")
+  centers <- seq(-.55,.55,length.out=15) + .14
+  d <- data.frame(cl=factor(rep(seq_along(centers),each=4)),
+                  y=rep(centers,each=4) + rep(c(-.12,-.04,.04,.12),15))
+  fit <- function(fun, ...) fun(yi=y, V=diag(.02,nrow(d)), data=d, random=~1|cl,
+    measure="SMD", prior_effect=prior("normal",list(0,.5)), prior_effect_null=prior("point",list(0)),
+    prior_heterogeneity=prior_random(cl=random_block(parameterization="mean_centered")),
+    prior_heterogeneity_null=NULL, ..., chains=2L, sample=1200L, adapt=500L, burnin=500L,
+    seed=101L, silent=TRUE, parallel=FALSE, convergence_checks=NULL)
+  neutral <- prior_weightfunction("one-sided", .025, wf_fixed(c(1,1)))
+  for (model in list(fit(BMA.mv),fit(RoBMA.mv, prior_bias=neutral, prior_bias_null=NULL))) {
+    a <- model$analysis
+    expect_equal(.centered_starts(a)$tau, BayesTools::bt_quantile(a$priors$tau,.5))
+    # Integrate the common location analytically using the covariance
+    # of the 15 group means. Their within-group contrasts cancel.
+    mass <- function(tau) {
+      v <- tau^2 + .02/4
+      lp <- -.5 * (length(centers)*log(v) + sum(centers^2)/v)
+      ratio <- .25 * length(centers)/v
+      log_bf <- -.5*log1p(ratio) + .5*.25*sum(centers)^2 / (v^2*(1+ratio))
+      exp(lp + log1p(exp(log_bf)) + BayesTools::bt_log_density(a$priors$tau,tau))
+    }
+    reference <- integrate(function(x) x*mass(x),0,Inf)$value / integrate(mass,0,Inf)$value
+    for (x in split(a$draws[,"tau"],a$chain)) expect_lt(abs(mean(x)-reference), .05)
+  }
+})

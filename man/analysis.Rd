@@ -227,7 +227,7 @@ with a named response. Omit \code{mods} when using the formula.}
 \item{V}{Known sampling covariance, variance vector or a \code{known_v_factor()} declaration.}
 \item{random}{A random formula such as \code{~1 | study} or \code{~us(1 + x | study)} or a list of intercept formulas. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch. In a model with two separate switches, tau_slab denotes the common SD before switching and tau_total the realized SD. Regional hypotheses about tau use tau_total. A requested point comparison on the gated total requires an explicit alternative model.}
 \item{R, Rscale}{Known group covariances by block and whether to standardize them to correlations.}
-\item{known_v_parameterization}{Sampling representation. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, whitened for an orthogonal rotation of the outcome, mean and covariance blocks without scale regression, or latent for an explicit sampling factor.}
+\item{known_v_parameterization}{Sampling representation. For centered and mean-centered random effects, directly sampled SDs without an inclusion gate start at their prior median. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, whitened for an orthogonal rotation of the outcome, mean and covariance blocks without scale regression, or latent for an explicit sampling factor.}
 \item{weights}{Positive likelihood powers per estimate.}
 \item{scale, prior_scale, prior_scale_null}{One-sided log-SD formula,
 slope laws and optional null laws. The intercept uses the heterogeneity

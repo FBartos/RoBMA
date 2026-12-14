@@ -313,6 +313,7 @@
     return(out)
   }
   controls <- spec$controls
+  if (length(spec$random_backend)) controls$inits <- .centered_starts(spec)
   controls$worker_output <- RoBMA.get_option("jags.worker_output")
   controls$module_control <- .selection_lifecycle(spec)
   if (!is.null(spec$selection) || !is.null(spec$random_backend)) controls$modules <- "RoBMA"
