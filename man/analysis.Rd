@@ -215,7 +215,14 @@ with a named response. Omit \code{mods} when using the formula.}
 \item{vi}{Sampling variances. When both vi and sei are supplied, observed pairs must agree.}
 \item{sei}{Positive sampling standard errors.}
 \item{ni}{Sample sizes for unit-information scaling.}
-\item{mods}{One-sided moderator formula.}
+\item{mods}{One-sided moderator formula, matrix or data frame. Each table
+column is a raw additive predictor. Retain one row per observation before
+subsetting. Unnamed matrix columns are called \code{V1}, \code{V2}, and so
+on. Use these names in a data frame or named list for prediction. A table
+can be supplied outside \code{data} or constructed from its columns.
+Use distinct names for distinct predictors across tables. Regression
+plots use one grid for location and scale and reserve \code{sei} and
+\code{vi} for the observed sampling errors and variances.}
 \item{data}{Study data frame.}
 \item{slab}{Study labels. The default numbers retained rows in their original order.}
 \item{subset}{Logical mask or positive row indices. Repeated indices retain
@@ -240,13 +247,14 @@ Compound symmetry can index observed cells of multiple columns with
 \item{R, Rscale}{Known group covariances by block and whether to standardize them to correlations.}
 \item{known_v_parameterization}{Sampling representation. For centered and mean-centered random effects, directly sampled SDs without an inclusion gate start at their prior median. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, whitened for an orthogonal rotation of the outcome, mean and covariance blocks without scale regression, or latent for an explicit sampling factor.}
 \item{weights}{Positive likelihood powers per estimate.}
-\item{scale, prior_scale, prior_scale_null}{One-sided log-SD formula,
+\item{scale, prior_scale, prior_scale_null}{One-sided log-SD formula or
+additive predictor table as for \code{mods},
 slope laws and optional null laws. The intercept uses the heterogeneity
 SD prior. A named \code{intercept} in \code{prior_scale} supplies that
 positive SD law directly. For a common scale, omit the global
 heterogeneity declarations when supplying the intercept this way.
 
-For multivariate models, a named list of formulas assigns separate SDs
+For multivariate models, a named list of formulas or tables assigns separate SDs
 to random components, for example
 \code{scale = list(study = ~ year, observation = ~ 1)}. Use a declared
 block label or an unambiguous grouping name. If supplied, the scale

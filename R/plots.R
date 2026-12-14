@@ -674,6 +674,17 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
   if (is.null(by)) by <- .regplot_partner(a, mod)
   if (!is.null(by)) .plot_choice(by, setdiff(variables, mod), "by")
   d <- a$raw_data
+  if (length(a$plot_data$conflicts)) {
+    .invalid(sprintf("The regression grid needs one value per predictor. Rename distinct columns sharing the name %s.",
+                     paste(a$plot_data$conflicts, collapse = ", ")))
+  }
+  for (id in names(a$plot_data$values)) d[[id]] <- a$plot_data$values[[id]]
+  for (id in intersect(c("sei", "vi"), variables)) {
+    expected <- if (id == "sei") a$se else a$se^2
+    if (!is.numeric(d[[id]]) || !isTRUE(all.equal(as.numeric(d[[id]]), expected, tolerance = 1e-12))) {
+      .invalid(sprintf("Regression plots use '%s' for sampling precision. Rename the unrelated predictor.", id))
+    }
+  }
   levels_of <- function(key) {
     for (design in c(list(a$design, a$scale), lapply(a$component_scale$roots, "[[", "design"))) {
       if (!is.null(design$levels[[key]])) return(design$levels[[key]])

@@ -76,12 +76,18 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   parallel <- .flag(get_arg("parallel", FALSE), "parallel")
   autofit <- .flag(get_arg("autofit", FALSE), "autofit")
   parsing <- .formula_choice(get_arg("formula_parsing", "declared"))
+  predictor <- function(key) {
+    tryCatch(column(key), error = function(e) {
+      .invalid(sprintf("Cannot evaluate '%s'. %s", key, conditionMessage(e)))
+    })
+  }
+  mods <- predictor("mods")
   outcome_formula <- NULL
   if (!glmm && "yi" %in% names(args)) {
     outcome <- column("yi")
     if (inherits(outcome, "formula")) {
       .check_formula_source(outcome, "yi", parsing)
-      if (length(outcome) != 3L || !is.symbol(outcome[[2L]]) || !is.null(get_arg("mods"))) {
+      if (length(outcome) != 3L || !is.symbol(outcome[[2L]]) || !is.null(mods)) {
         .invalid("Use a named response in a yi formula and omit mods.")
       }
       outcome_formula <- stats::as.formula(call("~", outcome[[3L]]), env = environment(outcome))
@@ -89,7 +95,6 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     }
     columns$yi <- outcome
   }
-  .check_formula_source(get_arg("scale"), "scale", parsing)
   if (mv) .check_formula_source(get_arg("random"), "random", parsing)
   measure <- get_arg("measure", if (glmm) "OR" else if (get_arg("only_data", FALSE)) "GEN")
   if (!is.character(measure) || length(measure) != 1L ||
@@ -101,24 +106,24 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       c("ai","bi","ci","di","n1i","n2i","prior_baserate")
     if (length(intersect(names(args), extra))) .invalid("Incompatible arm data or prior for the requested measure.")
   }
-  formula <- if (!is.null(outcome_formula)) outcome_formula else get_arg("mods")
-  if (is.null(formula)) formula <- ~1
-  if (!inherits(formula, "formula")) .invalid("Supply mods as a one-sided formula.")
-  .check_formula_source(formula, "mods", parsing)
-  scale_formula <- get_arg("scale")
-  separate <- !is.null(scale_formula) && is.list(scale_formula) && !inherits(scale_formula,"formula")
-  if (separate && !mv) .invalid("Named component scales require a random formula.")
+  response <- if (glmm) column(if (measure=="OR") "ai" else "x1i") else column("yi")
+  n <- length(response)
+  if (!n || !is.numeric(response) || !is.null(dim(response))) .invalid("Supply a numeric response vector.")
+  if (!is.null(outcome_formula)) mods <- outcome_formula
+  predictors <- .predictor_inputs(mods, predictor("scale"), n, mv, parsing)
+  formula <- predictors$location$formula
+  separate <- predictors$separate
+  scale_formula <- if (separate) lapply(predictors$scales, "[[", "formula") else
+    if (length(predictors$scales)) predictors$scales[[1L]]$formula
   if (is.null(scale_formula) && length(intersect(names(args), c("prior_scale","prior_scale_null")))) {
     .invalid("Specify a scale predictor before assigning scale priors.")
   }
   variables <- all.vars(formula)
-  response <- if (glmm) column(if (measure=="OR") "ai" else "x1i") else column("yi")
-  n <- length(response)
-  if (!n || !is.numeric(response) || !is.null(dim(response))) .invalid("Supply a numeric response vector.")
   inputs <- if (glmm) .count_inputs(column,n,measure) else .gaussian_inputs(column,n)
   frame <- .training_frame(data, n, .row_selection(column("subset"), n),
-                           inputs$missing | is.na(response), formula, scale_formula,
+                           inputs$missing | is.na(response), predictors,
                            if (mv) get_arg("random"), env)
+  scale_data <- if (!separate && length(frame$scales)) frame$scales[[1L]]
   use <- frame$use
   outcome <- if (glmm) .count_data(function(key) inputs$values[[key]][use], measure) else
     .retained_gaussian_rows(response, inputs, use, measure, mv)
@@ -187,7 +192,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     moderator$intercept <- NULL
     if (!length(moderator)) moderator <- NULL
   }
-  design <- .fixed_design(formula, data, "mu", get_arg("standardize_continuous_predictors", TRUE),
+  design <- .fixed_design(formula, frame$location, "mu", get_arg("standardize_continuous_predictors", TRUE),
                           contrast, moderator, get_arg("prior_mods_null"), parsing,
                           if (is.null(outcome_formula)) "'mods'" else "the 'yi' formula",
                           validate = !get_arg("only_data", FALSE))
@@ -246,16 +251,18 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     if (get_arg("only_priors", FALSE)) .invalid("Choose either data or priors.")
     if (separate && !is.null(scale_formula)) {
       .component_scale_components(random, scale_formula, averaged)
-      for (form in scale_formula) {
-        coding <- .resolve_contrasts(form, data, contrast, NULL, NULL)
-        .fixed_design(form, data, "log_tau", get_arg("standardize_continuous_predictors", TRUE),
+      for (name in names(scale_formula)) {
+        form <- scale_formula[[name]]
+        coding <- .resolve_contrasts(form, frame$scales[[name]], contrast, NULL, NULL)
+        .fixed_design(form, frame$scales[[name]], "log_tau", get_arg("standardize_continuous_predictors", TRUE),
                       coding, NULL, NULL, parsing, "'scale'", validate = FALSE)
       }
     } else if (!is.null(scale_formula)) {
-      coding <- .resolve_contrasts(scale_formula, data, contrast, NULL, NULL)
-      .fixed_design(scale_formula, data, "log_tau", get_arg("standardize_continuous_predictors", TRUE),
+      coding <- .resolve_contrasts(scale_formula, scale_data, contrast, NULL, NULL)
+      .fixed_design(scale_formula, scale_data, "log_tau", get_arg("standardize_continuous_predictors", TRUE),
                     coding, NULL, NULL, parsing, "'scale'", validate = FALSE)
     }
+    for (id in names(frame$plot_data$values)) data[[id]] <- frame$plot_data$values[[id]]
     data$yi <- y
     data$sei <- as.numeric(se)
     data$vi <- as.numeric(se)^2
@@ -276,7 +283,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   reserved <- intersect(design$variables, c("bias", "effect", "mu", "mu_intercept", "heterogeneity",
                                            "tau", "PET", "PEESE", "omega", "bias_indicator"))
   if (length(reserved)) .invalid(paste("Rename reserved moderator names:", paste(reserved, collapse = ", ")))
-  scale <- if (!separate) .scale_plan(scale_formula, data, multiplier, get_arg, get_arg("standardize_continuous_predictors", TRUE),
+  scale <- if (!separate) .scale_plan(scale_formula, scale_data, multiplier, get_arg, get_arg("standardize_continuous_predictors", TRUE),
                        contrast, averaged)
   group <- c(design$terms, if (!separate) "tau")
   ids <- c(design$ids, if (!separate) "tau")
@@ -384,7 +391,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       .explicit_scale_plan(random, data, get_arg, get_arg("standardize_continuous_predictors", TRUE),
                            contrast, averaged, multiplier)
     } else .component_scale_plan(random, scale_formula, data, get_arg,
-      get_arg("standardize_continuous_predictors", TRUE), contrast, averaged, multiplier, base, base_null)
+      get_arg("standardize_continuous_predictors", TRUE), contrast, averaged, multiplier, base, base_null, frame$scales)
     random <- component_scale$mv
     component_scale$mv <- NULL
     random$rank_one <- NULL
@@ -462,6 +469,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
        group = variance$group, priors = variance$priors, nulls = variance$nulls, bias = bias, kind = kind,
        selection = selection, selection_control = selection_control,
        constructor = constructor, family = outcome$family, raw_data = data, weights = weights,
+       plot_data = frame$plot_data,
        cluster = cluster, multilevel = !is.null(cluster), V = V, mv = random, counts = counts,
        cluster_label = cluster_label,
        cluster_variable = if (is.name(args$cluster)) as.character(args$cluster),

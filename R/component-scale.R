@@ -213,7 +213,7 @@
 }
 
 .component_scale_plan <- function(mv, formula, data, get_arg, standardize, contrast, averaged,
-                                  multiplier, base_sd, base_null) {
+                                  multiplier, base_sd, base_null, frames) {
   ownership <- .component_scale_components(mv, formula, averaged)
   roots <- ownership$roots
   alt <- .component_scale_priors(get_arg("prior_scale"), names(formula), "prior_scale")
@@ -265,7 +265,8 @@
       if (key == "prior_scale") input else if (key == "prior_scale_null") exclude else default
     }
     f <- if (root$targeted) formula[[root$target]] else ~1
-    plan <- .scale_plan(f, data, multiplier, slope_inputs, standardize, contrast, averaged,
+    source <- if (root$targeted) frames[[root$target]] else data
+    plan <- .scale_plan(f, source, multiplier, slope_inputs, standardize, contrast, averaged,
                         prefix = paste0("log_", root$id))
     root$design <- plan$design
     root$ids <- root$design$ids[-1L]

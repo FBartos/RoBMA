@@ -10,14 +10,77 @@
   .invalid("Supply a complete logical mask or positive row indices in 'subset'.")
 }
 
-.training_frame <- function(data, n, use, missing, formula, scale, random, env) {
+# Normalize each predictor source independently. A table supplies raw
+# variables for an additive model and is never a pre-expanded design.
+.predictor_input <- function(value, key, n, parsing) {
+  if (inherits(value, "formula")) {
+    .check_formula_source(value, key, parsing)
+    if (length(value) == 3L) {
+      warning(warningCondition(sprintf("The left-hand side of '%s' was ignored. Use a one-sided formula.", key),
+                               class = "RoBMA_predictor_response_ignored", call = NULL))
+      value <- stats::as.formula(call("~", value[[3L]]), env = environment(value))
+    }
+    return(list(formula = value))
+  }
+  if (!is.matrix(value) && !is.data.frame(value)) {
+    .invalid(sprintf("Supply a formula, matrix or data frame for '%s'.", key))
+  }
+  if (nrow(value) != n) {
+    .invalid(sprintf("The number of rows in '%s' must equal the number of input observations.", key))
+  }
+  if (is.matrix(value)) value <- as.data.frame(value, optional = FALSE)
+  ids <- names(value)
+  if (anyNA(ids) || any(!nzchar(ids)) || anyDuplicated(ids) || "." %in% ids) {
+    .invalid(sprintf("Use distinct, nonempty predictor names in '%s' and avoid '.'.", key))
+  }
+  if (!all(vapply(value, function(x) is.atomic(x) && is.null(dim(x)), logical(1)))) {
+    .invalid(sprintf("Use one vector per predictor column in '%s'.", key))
+  }
+  # Construct symbols directly. An operator in a column name must not
+  # implicitly create a transformation or interaction.
+  rhs <- if (length(ids)) Reduce(function(left, right) call("+", left, right),
+                                 lapply(ids, as.name)) else 1
+  list(formula = stats::as.formula(call("~", rhs), env = baseenv()), table = value)
+}
+
+.predictor_inputs <- function(mods, scale, n, mv, parsing) {
+  location <- .predictor_input(if (is.null(mods)) ~1 else mods, "mods", n, parsing)
+  separate <- is.list(scale) && !is.null(scale) && !is.data.frame(scale) && !inherits(scale, "formula")
+  if (separate) {
+    if (!mv) .invalid("Named component scales require a random formula.")
+    if (!length(scale) || is.null(names(scale)) || anyNA(names(scale)) ||
+        any(!nzchar(names(scale))) || anyDuplicated(names(scale))) {
+      .invalid("Supply distinct, nonempty names for the scale components.")
+    }
+    scales <- setNames(lapply(names(scale), function(key) {
+      .predictor_input(scale[[key]], paste0("scale$", key), n, parsing)
+    }), names(scale))
+  } else scales <- if (is.null(scale)) list() else list(.predictor_input(scale, "scale", n, parsing))
+  list(location = location, scales = scales, separate = separate)
+}
+
+.same_predictor <- function(x, y) {
+  if (is.numeric(x) && is.numeric(y)) return(identical(as.numeric(x), as.numeric(y)))
+  identical(unname(x), unname(y))
+}
+
+.training_frame <- function(data, n, use, missing, predictors, random, env) {
   if (!ncol(data)) data <- data.frame(row.names = seq_len(n))
   if (nrow(data) != n) .invalid("The data and response lengths differ.")
   formulas <- function(x) if (inherits(x, "formula")) list(x) else x
   random <- formulas(random)
-  fixed <- c(list(formula), formulas(scale))
-  variables <- unique(unlist(lapply(fixed, all.vars), use.names = FALSE))
-  required <- variables
+  fixed <- c(list(predictors$location), predictors$scales)
+  variables <- required <- character()
+  for (input in fixed) {
+    ids <- all.vars(input$formula)
+    variables <- union(variables, ids)
+    if (is.null(input$table)) {
+      required <- union(required, ids)
+    } else {
+      for (x in input$table) missing <- missing | is.na(x)
+    }
+  }
+  random_names <- character()
   indices <- character()
   if (!is.null(random) && !is.list(random)) .invalid("Supply random formulas.")
   for (f in random) {
@@ -25,8 +88,9 @@
     if (parsed$kind %in% c("ar", "cs", "hcs", "har") && is.name(parsed$expr)) {
       indices <- union(indices, as.character(parsed$expr))
     }
-    required <- union(required, all.vars(f))
+    random_names <- union(random_names, all.vars(f))
   }
+  required <- union(required, random_names)
   for (nm in setdiff(required, names(data))) {
     value <- get0(nm, envir = env, inherits = TRUE)
     if (is.null(value) || length(value) != n || !is.null(dim(value)) || !is.atomic(value)) {
@@ -59,7 +123,37 @@
   if (dropped) warning(warningCondition(
     sprintf("%d observation(s) removed due to missing values.", dropped),
     class = "RoBMA_missing_rows", rows = omitted, call = NULL))
-  list(data = result, use = use)
+  # Every design sees the same retained observations but draws named
+  # variables from its own source. In particular a table in mods cannot
+  # overwrite a scale variable of the same name, or vice versa.
+  retained <- function(input) {
+    if (is.null(input$table)) return(result)
+    droplevels(input$table[use, , drop = FALSE])
+  }
+  location <- retained(predictors$location)
+  for (id in intersect(random_names, names(predictors$location$table))) {
+    if (!.same_predictor(location[[id]], result[[id]])) {
+      .invalid(sprintf("'%s' has different values in 'mods' and 'random'. Use distinct names.", id))
+    }
+  }
+  scales <- lapply(predictors$scales, retained)
+  # A regression grid uses one column per name. Detect incompatible
+  # axes here while the retained role-specific covariates are available.
+  plot_data <- NULL
+  if (any(vapply(fixed, function(input) !is.null(input$table), logical(1)))) {
+    frames <- c(list(location), scales)
+    values <- list()
+    conflicts <- character()
+    for (i in seq_along(fixed)) {
+      for (id in all.vars(fixed[[i]]$formula)) {
+        x <- frames[[i]][[id]]
+        if (is.null(values[[id]])) values[[id]] <- x
+        else if (!.same_predictor(values[[id]], x)) conflicts <- union(conflicts, id)
+      }
+    }
+    plot_data <- list(values = values, conflicts = conflicts)
+  }
+  list(data = result, use = use, location = location, scales = scales, plot_data = plot_data)
 }
 
 .gaussian_inputs <- function(column, n) {
