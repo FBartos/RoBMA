@@ -58,6 +58,11 @@ warnings report small effective sample size, concentrated contributions,
 or poor Monte Carlo precision. Increasing the budget or using all rows can
 reduce the subsampling component of this uncertainty. A failed numerical
 stability check yields a typed error with a diagnostic record.
+The hypothesis table retains precision warnings for the point ordinates on
+both sides of each comparison. In \code{density_diagnostics()},
+\code{bf_grade_met} requires both precision targets, an available estimate,
+no reliability warnings and a directly assessed uncertainty rather than
+a bound for a subset of active mixture rows.
 For a region, \code{BF_error} is a percentage obtained from the joint
 delta-method scores on the original chains. Rows outside the conditioning
 event have zero influence. \code{\link[BayesTools]{bt_mean_mcse}} accounts

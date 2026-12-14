@@ -511,8 +511,6 @@
   }
   target <- is.finite(error) & error <= control$target_relative_mcse
   sample_target <- is.finite(sampling) & sampling <= control$target_relative_mcse
-  grade <- status == "ok" & target & sample_target &
-    value("uncertainty_scope", "") != "selected_active_rows_with_mass_bound"
   warnings <- if (!success) "" else vapply(seq_along(at), function(i) {
     notes <- character()
     if (!target[i]) notes <- c(notes, "relative MCSE target not reached")
@@ -525,8 +523,10 @@
     if (result$n_weight_fallbacks) notes <- c(notes, "marginal proposal used for an unidentified conditional fit")
     if (length(notes)) paste("Posterior ordinate:", paste(notes, collapse = ", ")) else ""
   }, "")
+  grade <- status == "ok" & target & sample_target & !nzchar(warnings) &
+    value("uncertainty_scope", "") != "selected_active_rows_with_mass_bound"
   data.frame(
-    schema_version = 1L, algorithm_version = "rewrite-1", source_fingerprint = a$source,
+    schema_version = 1L, algorithm_version = "rewrite-2", source_fingerprint = a$source,
     estimator = if (q) "q_grid_cmde" else "iwmde",
     internal_method = if (q) "conditional_density" else "chen_ratio",
     working_distribution = if (q) NA_character_ else "conditional_normal",

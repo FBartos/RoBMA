@@ -24,3 +24,24 @@ test_that("sorting posterior observations affects precision and leaves odds inta
   expect_equal(alternate$BF_error, 200 / sqrt(399))
   expect_gt(clustered$BF_error, 5 * alternate$BF_error)
 })
+
+test_that("a reported Bayes factor retains warnings from either side", {
+  fit <- brma(yi = c(-.2,.1,.25,.35), sei = rep(.4, 4), measure = "GEN",
+              prior_effect = prior("normal", list(0, .8)),
+              prior_heterogeneity = prior("point", list(0)), chains = 2L,
+              sample = 300L, burnin = 200L, adapt = 500L, seed = 6L,
+              silent = TRUE, convergence_checks = NULL)
+  run <- function(n) hypothesis(fit, "mu < 0 vs mu = 0 vs mu > 0",
+                               density_control = list(samples = n), include_pairwise = FALSE)
+  expect_warning(h <- run(50L), class = "RoBMA_density_ordinate_warning")
+  d <- density_diagnostics(h)
+  expect_equal(nrow(d), 3L)
+  expect_true(all(d$target_met & !d$bf_grade_met))
+  expect_true(all(grepl("fewer than 100", h$warning)))
+  expect_identical(h$warning, d$warnings)
+  expect_equal(nrow(density_diagnostics(h[3L, , drop = FALSE])), 1L)
+  full <- run(500L)
+  expect_true(all(density_diagnostics(full)$bf_grade_met))
+  expect_true(all(is.na(full$warning)))
+  expect_equal(full$BF10, h$BF10, tolerance = 1e-5)
+})

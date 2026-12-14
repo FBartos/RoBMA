@@ -511,7 +511,12 @@
     .hypothesis_invalid("Compare the same target and inclusion event.")
   }
   target <- if (left$kind == "full") right else left
-  point <- if (left$kind == "point") left else right
+  members <- if (right$kind == "others") right$members else list(right)
+  parts <- c(list(left), members)
+  points <- Filter(function(part) part$kind == "point", parts)
+  point <- if (length(points)) points[[1L]] else right
+  diagnostics <- do.call(rbind, unname(lapply(points, function(part) part$diagnostics)))
+  notes <- unique(diagnostics$warnings[nzchar(diagnostics$warnings)])
   list(log_bf = left$score - right$score, parameter = target$parameter, component = target$component,
        method = if (point$kind == "point") {
          indirect <- !left$kind %in% c("full", "others") && !right$kind %in% c("full", "others")
@@ -522,7 +527,8 @@
        prior_prob_alt = left[["p"]], posterior_prob_alt = left[["q"]],
        prior_prob_null = right[["p"]], posterior_prob_null = right[["q"]],
        prior_density = point$prior_density, posterior_density = point$posterior_density,
-       diagnostics = rbind(left$diagnostics, right$diagnostics))
+       warning = if (length(notes)) paste(notes, collapse = " / ") else NA_character_,
+       diagnostics = diagnostics)
 }
 
 # Expand a whole factor through the same level selectors as an explicit
