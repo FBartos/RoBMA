@@ -68,11 +68,15 @@ zplot <- function(object, ...) UseMethod("zplot")
   variance
 }
 
-.z_bin <- function(grid, side, bias) {
+.z_bin <- function(grid, side, bias, branch = NULL) {
   cuts <- bias$z[is.finite(bias$z)]
   k <- length(cuts)
   sign <- bias$sign
-  reflected <- bias$reflected_flags
+  reflected <- if (!is.null(branch) && !is.null(bias$reflected_by_branch)) {
+    bias$reflected_by_branch[branch, ]
+  } else {
+    bias$reflected_flags
+  }
   if (is.null(reflected)) reflected <- numeric(k)
   raw <- 1L + vapply(seq_along(grid), function(j) {
     score <- sign * grid[j]
@@ -81,6 +85,27 @@ zplot <- function(object, ...) UseMethod("zplot")
     sum(score < cuts | (eq & tie))
   }, 0L)
   if (sign > 0) (k + 2L) - raw else raw
+}
+
+# Build per-draw grid weight multipliers, preserving branch-specific reflected
+# cutoff ownership when multiple selection branches share a boundary with
+# different inclusion conventions.
+.z_grid_weights <- function(grid, side, bias, draws_branch, weights_mat) {
+  m <- nrow(weights_mat)
+  k <- length(grid)
+  rbb <- bias$reflected_by_branch
+  if (is.null(rbb) || is.null(draws_branch) || !any(side == 0L) || nrow(rbb) <= 1L ||
+      nrow(unique(rbb)) <= 1L) {
+    bin <- .z_bin(grid, side, bias)
+    return(weights_mat[, bin, drop = FALSE])
+  }
+  out <- matrix(1, m, k)
+  for (br in unique(draws_branch)) {
+    idx <- which(draws_branch == br)
+    bin_br <- .z_bin(grid, side, bias, branch = br)
+    out[idx, ] <- weights_mat[idx, bin_br, drop = FALSE]
+  }
+  out
 }
 
 .z_population <- function(a, rows, reference, depth, pre_selection) {
@@ -119,7 +144,7 @@ zplot <- function(object, ...) UseMethod("zplot")
   is.null(a$selection) && .selected(a) && isTRUE(a$multilevel)
 }
 
-.z_cluster_rule <- function(mu, outer_sd, inner_sd, cuts, weights, rule, grid, bin, threshold) {
+.z_cluster_rule <- function(mu, outer_sd, inner_sd, cuts, weights, rule, grid, w_grid, threshold) {
   m <- length(mu)
   u <- rule[, 1L]
   probability <- exp(rule[, 2L] + stats::dnorm(u, log = TRUE))
@@ -143,7 +168,7 @@ zplot <- function(object, ...) UseMethod("zplot")
     w <- weighted(center)
     band <- vapply(seq_along(grid), function(j) {
       y <- collapse(w * stats::dnorm(grid[j], center, scale))
-      if (is.null(bin)) y else y * weights[, bin[j]]
+      if (is.null(w_grid)) y else y * w_grid[, j]
     }, numeric(m))
   } else {
     # When a cluster dominates the variance, condition its Gaussian
@@ -156,7 +181,7 @@ zplot <- function(object, ...) UseMethod("zplot")
       center <- mu + gain * (grid[j] - mu)
       inverse <- collapse(weighted(as.numeric(center + offsets)))
       y <- stats::dnorm(grid[j], mu, sd) * inverse
-      if (is.null(bin)) y else y * weights[, bin[j]]
+      if (is.null(w_grid)) y else y * w_grid[, j]
     }, numeric(m))
   }
   matrix(band, nrow = m)
@@ -169,7 +194,8 @@ zplot <- function(object, ...) UseMethod("zplot")
   tau <- .tau_draws(a)
   outer_sd <- tau * sqrt(.between_share(a, a$draws))
   inner_sd <- .within(a, a$draws, tau)
-  bin <- if (!reference) .z_bin(grid, side, a$bias)
+  br <- if ("bias_indicator" %in% colnames(a$draws)) as.integer(a$draws[rows, "bias_indicator"]) else NULL
+  w_grid <- if (!reference) .z_grid_weights(grid, side, a$bias, br, selection$weights)
   result <- matrix(0, length(rows), if (is.null(grid)) 2L else length(grid))
   affected <- rowSums(selection$weights != 1) != 0
   for (j in seq_along(a$y)) {
@@ -185,7 +211,8 @@ zplot <- function(object, ...) UseMethod("zplot")
     for (rule in .paired_rules) {
       if (!length(pending)) break
       current <- .z_cluster_rule(center[pending], outer[pending], inner[pending], selection$cuts,
-        selection$weights[pending, , drop = FALSE], rule, grid, bin, threshold)
+        selection$weights[pending, , drop = FALSE], rule, grid,
+        if (is.null(w_grid)) NULL else w_grid[pending, , drop = FALSE], threshold)
       if (!is.null(previous)) {
         error <- abs(current - previous)
         scale <- if (is.null(grid)) current else apply(current, 1L, max)
@@ -218,7 +245,8 @@ zplot <- function(object, ...) UseMethod("zplot")
   observed <- .bias_shift(a, draws, mu_loc)
   center_cluster <- .cluster_location(a, draws, observed, tau)
   within <- .within(a, draws, tau)
-  bin <- .z_bin(grid, side, a$bias)
+  br <- if ("bias_indicator" %in% colnames(draws)) as.integer(draws[, "bias_indicator"]) else NULL
+  w_grid <- .z_grid_weights(grid, side, a$bias, br, selection$weights)
   affected <- rowSums(selection$weights != 1) != 0
   m <- length(rows)
   k <- length(grid)
@@ -231,9 +259,7 @@ zplot <- function(object, ...) UseMethod("zplot")
       if (!a$bias$exempt[j] && any(affected)) {
         norm <- .chart_selection(center[affected], sd[affected], 1, selection$cuts,
                                  selection$weights[affected, , drop = FALSE])$norm
-        for (g in seq_len(k)) {
-          plain[affected, g] <- plain[affected, g] * selection$weights[affected, bin[g]] / norm
-        }
+        plain[affected, ] <- plain[affected, , drop = FALSE] * w_grid[affected, , drop = FALSE] / norm
       }
       result <- result + plain
     }
@@ -256,16 +282,15 @@ zplot <- function(object, ...) UseMethod("zplot")
       if (length(zero_outer)) {
         norm <- .chart_selection(center[zero_outer], inner_all[zero_outer], 1, selection$cuts,
                                  selection$weights[zero_outer, , drop = FALSE])$norm
-        for (g in seq_len(k)) {
-          plain[zero_outer, g] <- plain[zero_outer, g] * selection$weights[zero_outer, bin[g]] / norm
-        }
+        plain[zero_outer, ] <- plain[zero_outer, , drop = FALSE] * w_grid[zero_outer, , drop = FALSE] / norm
       }
       pending <- which(affected & outer > 0)
       previous <- NULL
       for (rule in .paired_rules) {
         if (!length(pending)) break
         current <- .z_cluster_rule(center[pending], outer[pending], inner_all[pending], selection$cuts,
-          selection$weights[pending, , drop = FALSE], rule, grid, bin, NULL)
+          selection$weights[pending, , drop = FALSE], rule, grid,
+          w_grid[pending, , drop = FALSE], NULL)
         if (!is.null(previous)) {
           error <- abs(current - previous)
           scale <- apply(current, 1L, max)
@@ -460,13 +485,14 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   pop <- .z_population(a, rows, extrapolate, depth, (vector || conditional_selected) && extrapolate)
   selected <- !extrapolate && !is.null(pop$selection)
   if (selected) {
-    bin <- .z_bin(grid, side, a$bias)
+    br <- if ("bias_indicator" %in% colnames(a$draws)) as.integer(a$draws[rows, "bias_indicator"]) else NULL
+    w_grid <- .z_grid_weights(grid, side, a$bias, br, pop$selection$weights)
     studies <- which(!a$bias$exempt)
   }
   slices <- vapply(seq_along(grid), function(j) {
     values <- stats::dnorm(grid[j], pop$mu, pop$sd) * pop$inverse
     if (selected && length(studies)) {
-      values[, studies] <- values[, studies, drop = FALSE] * pop$selection$weights[, bin[j]]
+      values[, studies] <- values[, studies, drop = FALSE] * w_grid[, j]
     }
     rowMeans(values)
   }, numeric(length(rows)))

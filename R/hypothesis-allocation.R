@@ -186,32 +186,40 @@
 }
 
 # Products of independent uniform shares have minus-log Gamma laws. With
-# a continuous scale T, condition on T and integrate on its probability
-# axis. This avoids a separate nested integral for each virtual scale.
+# a continuous affine scale T = shift + slope * R, condition on T and integrate
+# on its probability axis.
 .uniform_product <- function(state, at, n) {
   if (at < 0) return(list(density = 0, below = 0, above = 1, atom = 0))
   if (at == 0) {
-    density <- if (state$slope == 0) 0 else {
-      exp(BayesTools::bt_log_density(state$law, 0) + n * log(2) - log(state$slope))
-    }
-    return(list(density = density, below = 0, above = 1, atom = 0))
+    return(list(density = .multi_split_zero_density(state, 1L), below = 0, above = 1, atom = 0))
   }
   if (state$slope == 0) {
+    if (at >= state$shift) return(list(density = 0, below = 1, above = 0, atom = 0))
     h <- 2 * log(state$shift / at)
     return(list(density = 2 * stats::dgamma(h, n) / at,
                 below = stats::pgamma(h, n, lower.tail = FALSE), above = stats::pgamma(h, n), atom = 0))
   }
-  boundary <- BayesTools::bt_cdf(state$law, at / state$slope)
-  if (boundary == 1) return(list(density = 0, below = 1, above = 0, atom = 0))
+  r_cut <- (at - state$shift) / state$slope
+  if (state$slope > 0) {
+    p_lo <- BayesTools::bt_cdf(state$law, r_cut)
+    p_hi <- 1
+    base_below <- p_lo
+  } else {
+    p_lo <- 0
+    p_hi <- BayesTools::bt_cdf(state$law, r_cut)
+    base_below <- 1 - p_hi
+  }
+  if (p_hi <= p_lo) return(list(density = 0, below = 1, above = 0, atom = 0))
   moment <- function(what) {
     f <- function(p) {
-      h <- 2 * log(state$slope * BayesTools::bt_quantile(state$law, p) / at)
+      T_val <- state$shift + state$slope * BayesTools::bt_quantile(state$law, p)
+      h <- 2 * log(T_val / at)
       if (what == "density") 2 * stats::dgamma(h, n) / at else stats::pgamma(h, n, lower.tail = what == "above")
     }
-    tryCatch(stats::integrate(f, boundary, 1, rel.tol = 1e-7, abs.tol = 1e-11)$value,
+    tryCatch(stats::integrate(f, p_lo, p_hi, rel.tol = 1e-7, abs.tol = 1e-11)$value,
              error = function(e) .density_stop("The nested SD integral could not be resolved.", kind = "method"))
   }
-  list(density = moment("density"), below = boundary + moment("below"), above = moment("above"), atom = 0)
+  list(density = moment("density"), below = base_below + moment("below"), above = moment("above"), atom = 0)
 }
 
 .gl_unit_rule <- function(n) {
@@ -237,20 +245,34 @@
   list(alpha = alpha, beta = beta)
 }
 
+.is_iid_beta_one <- function(alpha, beta) {
+  length(alpha) >= 2L &&
+    all(abs(beta - 1) <= 1e-13) &&
+    all(abs(alpha - alpha[1L]) <= 1e-12 * max(1, alpha[1L]))
+}
+
 .beta_product_interval_mass <- function(alpha, beta, lo, hi, n = 48L) {
   if (hi <= lo) return(0)
+  if (.is_iid_beta_one(alpha, beta)) {
+    d <- length(alpha)
+    a <- alpha[1L]
+    s_hi <- if (lo <= 0) Inf else -log(lo)
+    s_lo <- if (hi >= 1) 0 else -log(hi)
+    return(stats::pgamma(s_hi, shape = d, rate = a) - stats::pgamma(s_lo, shape = d, rate = a))
+  }
   gl <- .gl_unit_rule(n)
   a_min <- min(alpha)
+  a_mult <- sum(abs(alpha - a_min) <= 1e-12 * max(1, a_min))
   b_sum <- sum(beta)
   eval_half <- function(a, b, warp_left, warp_right) {
     if (b <= a) return(0)
     span <- b - a
     if (warp_left) {
-      p <- max(1, 1 / a_min)
+      p <- min(16, max(2, (a_mult + 1.5) / a_min))
       u <- a + span * gl$x^p
       log_du <- log(span) + log(p) + (p - 1) * log(gl$x)
     } else if (warp_right) {
-      q <- max(1, 1 / min(1, b_sum))
+      q <- min(16, max(1, 2 / b_sum))
       u <- b - span * gl$x^q
       log_du <- log(span) + log(q) + (q - 1) * log(gl$x)
     } else {
@@ -267,25 +289,39 @@
 }
 
 .beta_product_nodes <- function(alpha, beta, n_half = 48L) {
-  gl <- .gl_unit_rule(n_half)
+  if (.is_iid_beta_one(alpha, beta)) {
+    d <- length(alpha)
+    a <- alpha[1L]
+    gl <- .gl_unit_rule(2L * n_half)
+    u <- exp(-stats::qgamma(1 - gl$x, shape = d, rate = a))
+    return(list(x = u, mass = gl$w))
+  }
   a_min <- min(alpha)
+  a_mult <- sum(abs(alpha - a_min) <= 1e-12 * max(1, a_min))
   b_sum <- sum(beta)
-  p <- max(1, 1 / a_min)
-  q <- max(1, 1 / min(1, b_sum))
-  u_l <- 0.5 * gl$x^p
-  log_du_l <- log(0.5 * p) + (p - 1) * log(gl$x)
-  u_r <- 1 - 0.5 * gl$x^q
-  log_du_r <- log(0.5 * q) + (q - 1) * log(gl$x)
-  u <- c(u_l, u_r)
-  log_du <- c(log_du_l, log_du_r)
-  w <- c(gl$w, gl$w)
-  lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, u)
-  mass <- ifelse(is.finite(lp), exp(lp + log_du) * w, 0)
-  total <- sum(mass)
-  if (!is.finite(total) || total <= 0 || abs(total - 1) > 1e-4) {
+  p <- min(16, max(2, (a_mult + 1.5) / a_min))
+  q <- min(16, max(1, 2 / b_sum))
+  build <- function(nh) {
+    gl <- .gl_unit_rule(nh)
+    u_l <- 0.5 * gl$x^p
+    log_du_l <- log(0.5 * p) + (p - 1) * log(gl$x)
+    u_r <- 1 - 0.5 * gl$x^q
+    log_du_r <- log(0.5 * q) + (q - 1) * log(gl$x)
+    u <- c(u_l, u_r)
+    log_du <- c(log_du_l, log_du_r)
+    w <- c(gl$w, gl$w)
+    lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, u)
+    mass <- ifelse(is.finite(lp), exp(lp + log_du) * w, 0)
+    list(u = u, mass = mass, total = sum(mass))
+  }
+  res <- build(n_half)
+  if (!is.finite(res$total) || res$total <= 0 || abs(res$total - 1) > 1e-4) {
+    res <- build(max(128L, 2L * n_half))
+  }
+  if (!is.finite(res$total) || res$total <= 0 || abs(res$total - 1) > 1e-4) {
     .density_stop("The nested Beta product quadrature failed normalization checks.", kind = "method")
   }
-  list(x = u, mass = mass / total)
+  list(x = res$u, mass = res$mass / res$total)
 }
 
 # Exact 1D C++20 log-Beta convolution for arbitrary nested allocation depth.
@@ -307,6 +343,13 @@
       if (u0 >= 1) return(list(density = 0, below = 1, above = 0, atom = 0))
       lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, u0)
       dens <- if (is.finite(lp)) exp(lp + log(2 * at) - 2 * log(k)) else 0
+      if (.is_iid_beta_one(alpha, beta)) {
+        d <- length(alpha)
+        a <- alpha[1L]
+        s0 <- -log(u0)
+        return(list(density = dens, below = stats::pgamma(s0, d, a, lower.tail = FALSE),
+                    above = stats::pgamma(s0, d, a), atom = 0))
+      }
       below_c <- .beta_product_interval_mass(alpha, beta, 0, u0, 48L)
       above_c <- .beta_product_interval_mass(alpha, beta, u0, 1, 48L)
       below_f <- .beta_product_interval_mass(alpha, beta, 0, u0, 96L)
@@ -335,7 +378,7 @@
     }
     if (p_hi <= p_lo) return(list(density = 0, below = 1, above = 0, atom = 0))
     b_sum <- sum(beta)
-    q_warp <- max(1, 1 / min(1, b_sum))
+    q_warp <- min(16, max(1, 2 / b_sum))
     eval_density <- function(n) {
       gl <- .gl_unit_rule(n)
       span <- p_hi - p_lo

@@ -463,18 +463,16 @@
 # sqrt(v) times the allocated block SD. Integrate the prior exactly in
 # that chart and retain the sampled fraction on the posterior side.
 .secondary_probability <- function(state, at) {
-  law <- state$secondary$law
+  sec <- state$secondary
+  law <- sec$law
   state$secondary <- NULL
   if (at < 0) return(list(density = 0, below = 0, above = 1, atom = 0))
   maximum <- state$shift
   if (at >= maximum) return(list(density = 0, below = 1, above = 0, atom = 0))
   low <- (at / maximum)^2
   if (at == 0) {
-    base <- .scalar_probability(state, 0)
-    p <- law$parameters
-    if (p$alpha <= .5) .density_stop("The nested SD limit at zero is not regular.", kind = "method")
-    base$density <- base$density * exp(lbeta(p$alpha - .5, p$beta) - lbeta(p$alpha, p$beta))
-    return(base)
+    state$secondary <- sec
+    return(list(density = .multi_split_zero_density(state, 1L), below = 0, above = 1, atom = 0))
   }
   moment <- function(field) {
     integrand <- function(v) {
@@ -846,20 +844,24 @@
   )
 }
 
-.law_inv_moment <- function(law, power) {
-  # Evaluate E[T^(-power)] for a positive continuous law with leading order > power.
+.law_inv_moment <- function(law, power, slope = 1, shift = 0) {
+  # Evaluate E[(shift + slope * R)^(-power)] for a positive affine root.
   lo <- law$lower
   hi <- law$upper
   if (is.finite(hi)) {
-    f <- function(t) exp(BayesTools::bt_log_density(law, t) - power * log(t))
+    f <- function(r) {
+      t_val <- shift + slope * r
+      ifelse(t_val > 0, exp(BayesTools::bt_log_density(law, r) - power * log(t_val)), 0)
+    }
     return(stats::integrate(f, lo, hi, rel.tol = 1e-8, abs.tol = 1e-12, subdivisions = 500L)$value)
   }
   unit <- BayesTools::bt_quantile(law, 0.5)
   if (!is.finite(unit) || unit <= 0) unit <- 1
   g <- function(u) {
-    t <- lo + unit * u / (1 - u)
+    r <- lo + unit * u / (1 - u)
     jac <- unit / (1 - u)^2
-    exp(BayesTools::bt_log_density(law, t) - power * log(t)) * jac
+    t_val <- shift + slope * r
+    ifelse(t_val > 0, exp(BayesTools::bt_log_density(law, r) - power * log(t_val)) * jac, 0)
   }
   stats::integrate(g, 0, 1, rel.tol = 1e-8, abs.tol = 1e-12, subdivisions = 500L)$value
 }
@@ -1023,7 +1025,7 @@
       return(fv0 * prod(vapply(splits, inv_moment_split, 0, p = 1)))
     }
     m <- which.min(alphas)
-    t_inv2 <- if (state$slope == 0) 1 / k^2 else .law_inv_moment(state$law, 2) / k^2
+    t_inv2 <- if (state$slope == 0) 1 / k^2 else .law_inv_moment(state$law, 2, state$slope, state$shift)
     others <- if (length(splits) > 1L) prod(vapply(splits[-m], inv_moment_split, 0, p = 1)) else 1
     return(coeffs[m] * t_inv2 * others)
   }
@@ -1039,7 +1041,7 @@
     return((f0 / k) * prod(vapply(splits, inv_moment_split, 0, p = 0.5)))
   }
   m <- which.min(alphas)
-  t_inv1 <- if (state$slope == 0) 1 / k else .law_inv_moment(state$law, 1) / k
+  t_inv1 <- if (state$slope == 0) 1 / k else .law_inv_moment(state$law, 1, state$slope, state$shift)
   others <- if (length(splits) > 1L) prod(vapply(splits[-m], inv_moment_split, 0, p = 0.5)) else 1
   2 * coeffs[m] * t_inv1 * others
 }

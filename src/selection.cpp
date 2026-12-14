@@ -14,7 +14,7 @@
 
 #include "hermite.h"
 #include "surrogate.h"
-#include "rm_selection_batch.hpp"
+#include "rm_selection_batch.h"
 #include <list>
 #include <thread>
 #include <exception>
@@ -1279,7 +1279,6 @@ extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP th
   if (TYPEOF(y_s) != REALSXP || XLENGTH(y_s) < 1 ||
       TYPEOF(se_s) != REALSXP || XLENGTH(se_s) != XLENGTH(y_s) ||
       TYPEOF(cuts_s) != REALSXP || TYPEOF(refl_s) != REALSXP ||
-      XLENGTH(refl_s) != XLENGTH(cuts_s) ||
       TYPEOF(bin_s) != REALSXP || XLENGTH(bin_s) != XLENGTH(y_s) ||
       TYPEOF(best_s) != LGLSXP || !Rf_isMatrix(ranks_s) || TYPEOF(ranks_s) != REALSXP ||
       TYPEOF(opt_s) != REALSXP || XLENGTH(opt_s) != 7 ||
@@ -1298,6 +1297,12 @@ extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP th
   const bool normalizer = LOGICAL(normalizer_sexp)[0] == TRUE;
   const bool has_pub = (pub_s != R_NilValue && TYPEOF(pub_s) == REALSXP && XLENGTH(pub_s) == m);
   const bool conditioned = (!normalizer && known_s != R_NilValue);
+  const bool refl_by_branch = Rf_isMatrix(refl_s) && TYPEOF(refl_s) == REALSXP &&
+                              Rf_nrows(refl_s) == n_branches && Rf_ncols(refl_s) == (bins - 1);
+  const bool refl_vec = !Rf_isMatrix(refl_s) && TYPEOF(refl_s) == REALSXP && XLENGTH(refl_s) == (bins - 1);
+  if (!refl_by_branch && !refl_vec) {
+    Rf_error("Mismatched reflected cutoff specification in batched selection block.");
+  }
 
   if (Rf_nrows(ranks_s) != n_branches || Rf_ncols(ranks_s) != bins ||
       Rf_nrows(omega_s) != n_rows || Rf_ncols(omega_s) != bins ||
@@ -1349,6 +1354,11 @@ extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP th
       CovSpec cs;
       cs.fixed = fx ? REAL(fx) : nullptr;
       cs.n_cols = static_cast<int>(XLENGTH(ks));
+      if (!Rf_isMatrix(ws) || TYPEOF(ws) != REALSXP ||
+          Rf_nrows(ws) != n_rows || Rf_ncols(ws) != cs.n_cols ||
+          TYPEOF(ris) != INTSXP || XLENGTH(ris) != cs.n_cols) {
+        throw std::invalid_argument("Mismatched selection covariance weights or root indices.");
+      }
       cs.weights = REAL(ws);
       cs.kernels.reserve(static_cast<std::size_t>(cs.n_cols));
       for (int c = 0; c < cs.n_cols; ++c) {
@@ -1414,13 +1424,20 @@ extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP th
     }
 
     auto eval_one = [&](int i, Vec& loc_row, Vec& cov_buf, Vec& omega_row, Vec& rank_row,
-                        Vec& opt_buf, Vec& g_buf, Vec& eps_row) -> double {
+                        Vec& opt_buf, Vec& refl_row, Vec& g_buf, Vec& eps_row) -> double {
       const int br = branch_ptr[i] - 1;
       for (int j = 0; j < m; ++j) loc_row[static_cast<std::size_t>(j)] = loc_ptr[static_cast<std::size_t>(j) * n_rows + i];
       cov_spec.assemble(i, n_rows, m, cov_buf.data());
       for (int b = 0; b < bins; ++b) {
         omega_row[static_cast<std::size_t>(b)] = omega_ptr[static_cast<std::size_t>(b) * n_rows + i];
         rank_row[static_cast<std::size_t>(b)] = ranks_ptr[static_cast<std::size_t>(b) * n_branches + br];
+      }
+      const double* row_refl_ptr = refl_ptr;
+      if (refl_by_branch) {
+        for (int c = 0; c < bins - 1; ++c) {
+          refl_row[static_cast<std::size_t>(c)] = refl_ptr[static_cast<std::size_t>(c) * n_branches + br];
+        }
+        row_refl_ptr = refl_row.data();
       }
       const bool is_best = best_ptr[br] == TRUE;
       const int opt_len = (is_best && has_pub) ? (7 + m) : 7;
@@ -1434,21 +1451,21 @@ extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP th
       args.reserve(conditioned ? 12 : 9);
       lengths.reserve(conditioned ? 12 : 9);
       args.push_back(loc_row.data()); lengths.push_back(static_cast<unsigned long>(m));
-      args.push_back(cov_buf.data()); lengths.push_back(static_cast<unsigned long>(m * m));
+      args.push_back(cov_buf.data()); lengths.push_back(static_cast<unsigned long>(m) * static_cast<unsigned long>(m));
       args.push_back(se_ptr); lengths.push_back(static_cast<unsigned long>(m));
       args.push_back(cuts_ptr); lengths.push_back(static_cast<unsigned long>(bins - 1));
       args.push_back(omega_row.data()); lengths.push_back(static_cast<unsigned long>(bins));
       args.push_back(rank_row.data()); lengths.push_back(static_cast<unsigned long>(bins));
       args.push_back(bin_ptr); lengths.push_back(static_cast<unsigned long>(m));
       args.push_back(opt_buf.data()); lengths.push_back(static_cast<unsigned long>(opt_len));
-      args.push_back(refl_ptr); lengths.push_back(static_cast<unsigned long>(bins - 1));
+      args.push_back(row_refl_ptr); lengths.push_back(static_cast<unsigned long>(bins - 1));
       if (conditioned) {
         g_spec.assemble(i, n_rows, m, g_buf.data());
         for (int j = 0; j < 2 * m; ++j) {
           eps_row[static_cast<std::size_t>(j)] = eps_ptr[static_cast<std::size_t>(j) * n_rows + i];
         }
-        args.push_back(known_ptr); lengths.push_back(static_cast<unsigned long>(m * m));
-        args.push_back(g_buf.data()); lengths.push_back(static_cast<unsigned long>(m * m));
+        args.push_back(known_ptr); lengths.push_back(static_cast<unsigned long>(m) * static_cast<unsigned long>(m));
+        args.push_back(g_buf.data()); lengths.push_back(static_cast<unsigned long>(m) * static_cast<unsigned long>(m));
         args.push_back(eps_row.data()); lengths.push_back(static_cast<unsigned long>(2 * m));
       }
       Selected check;
@@ -1460,25 +1477,29 @@ extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP th
       return event.logpdf(y_ptr, args);
     };
 
+    const std::size_t mm = static_cast<std::size_t>(m) * static_cast<std::size_t>(m);
     const int threads = std::min(INTEGER(threads_sexp)[0], n_rows);
     if (threads <= 1) {
-      Vec loc_row(m), cov_buf(m * m), omega_row(bins), rank_row(bins), opt_buf(7 + m),
-          g_buf(conditioned ? m * m : 0), eps_row(conditioned ? 2 * m : 0);
+      Vec loc_row(static_cast<std::size_t>(m)), cov_buf(mm), omega_row(static_cast<std::size_t>(bins)),
+          rank_row(static_cast<std::size_t>(bins)), opt_buf(static_cast<std::size_t>(7 + m)),
+          refl_row(static_cast<std::size_t>(std::max(0, bins - 1))),
+          g_buf(conditioned ? mm : 0), eps_row(conditioned ? static_cast<std::size_t>(2 * m) : 0);
       for (int i = 0; i < n_rows; ++i) {
-        out_ptr[i] = eval_one(i, loc_row, cov_buf, omega_row, rank_row, opt_buf, g_buf, eps_row);
+        out_ptr[i] = eval_one(i, loc_row, cov_buf, omega_row, rank_row, opt_buf, refl_row, g_buf, eps_row);
       }
     } else {
-      std::vector<std::exception_ptr> errors(static_cast<std::size_t>(n_rows));
+      std::vector<std::exception_ptr> errors(static_cast<std::size_t>(threads));
       auto work = [&](int start) {
-        Vec loc_row(m), cov_buf(m * m), omega_row(bins), rank_row(bins), opt_buf(7 + m),
-            g_buf(conditioned ? m * m : 0), eps_row(conditioned ? 2 * m : 0);
-        for (int i = start; i < n_rows; i += threads) {
-          try {
-            out_ptr[i] = eval_one(i, loc_row, cov_buf, omega_row, rank_row, opt_buf, g_buf, eps_row);
-          } catch (...) {
-            errors[static_cast<std::size_t>(i)] = std::current_exception();
-            break;
+        try {
+          Vec loc_row(static_cast<std::size_t>(m)), cov_buf(mm), omega_row(static_cast<std::size_t>(bins)),
+              rank_row(static_cast<std::size_t>(bins)), opt_buf(static_cast<std::size_t>(7 + m)),
+              refl_row(static_cast<std::size_t>(std::max(0, bins - 1))),
+              g_buf(conditioned ? mm : 0), eps_row(conditioned ? static_cast<std::size_t>(2 * m) : 0);
+          for (int i = start; i < n_rows; i += threads) {
+            out_ptr[i] = eval_one(i, loc_row, cov_buf, omega_row, rank_row, opt_buf, refl_row, g_buf, eps_row);
           }
+        } catch (...) {
+          errors[static_cast<std::size_t>(start)] = std::current_exception();
         }
       };
       std::vector<std::thread> pool;

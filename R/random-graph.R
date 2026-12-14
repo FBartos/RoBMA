@@ -226,7 +226,7 @@
     k0 <- if (length(ones_col)) ones_col[[1L]] else NA_integer_
 
     for (ti in seq_along(term_names)) {
-      if (absorbed_term[ti]) next
+      if (if (direct_j) direct_absorbed_term[ti] else absorbed_term[ti]) next
       cols <- term_cols[[ti]]
       Xt <- X[, cols, drop = FALSE]
       cmap <- .random_mean_constant_map(b$Z, Xt)
@@ -260,11 +260,12 @@
     }
 
     # Check if an earlier mean-centered parent block nests inside block j.
-    # Only omit the parent from sampledMean when BOTH parent and child are
-    # direct_centered (constant scale), so the child's B vector truly carries
-    # the full parent contribution. When direct_j is FALSE, the child's Unit
-    # subtracts blockMean, so the parent remains in sampledMean unchanged.
+    # A direct-centered child (constant scale) enters sampledMean via its raw B
+    # vector without subtracting blockMean, so it may ONLY absorb a parent that
+    # is ALSO direct_centered (otherwise the parent's varying-scale Unit stays
+    # in sampledMean and would be double-counted alongside its fixed mean).
     prior_mc <- mc_order[seq_len(match(j, mc_order) - 1L)]
+    nested_non_direct <- list()
     for (pj in prior_mc) {
       if (absorbed_parent[pj]) next
       pb <- block_info[[pj]]
@@ -272,6 +273,10 @@
       if (is.null(parent_of)) next
       pmap <- .random_mean_constant_map(b$Z, pb$Z)
       if (all(pmap$in_span) && max(abs(pmap$residual)) <= 1e-12) {
+        if (direct_j && !direct_centered[pj]) {
+          nested_non_direct[[length(nested_non_direct) + 1L]] <- list(pj = pj, pb = pb, parent_of = parent_of, pmap = pmap)
+          next
+        }
         if (direct_j && direct_centered[pj]) absorbed_parent[pj] <- TRUE
         absorbed_any <- TRUE
         pbase <- paste0("block", pj, "B")
@@ -281,6 +286,24 @@
             for (pc in seq_len(pb$p)) {
               w <- pmap$map[c, pc]
               if (w != 0) add_loc(g, c, w, sprintf("%s[%d]", pbase, (pg - 1L) * pb$p + pc))
+            }
+          }
+        }
+      }
+    }
+    if (!absorbed_any && direct_j && length(nested_non_direct)) {
+      # No direct fixed term or constant-scale parent was available; center on
+      # the varying-scale parent via Unit subtraction so nothing is duplicated.
+      direct_centered[j] <- FALSE
+      for (item in nested_non_direct) {
+        absorbed_any <- TRUE
+        pbase <- paste0("block", item$pj, "B")
+        for (g in seq_len(b$n_groups)) {
+          pg <- item$parent_of[g]
+          for (c in seq_len(b$p)) {
+            for (pc in seq_len(item$pb$p)) {
+              w <- item$pmap$map[c, pc]
+              if (w != 0) add_loc(g, c, w, sprintf("%s[%d]", pbase, (pg - 1L) * item$pb$p + pc))
             }
           }
         }

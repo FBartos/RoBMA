@@ -1,0 +1,289 @@
+test_that("P1.1: hierarchical mean centering matches exact analytic Gaussian posterior across all four scale combinations", {
+  d <- data.frame(
+    study = factor(rep(1:5, each = 3L)),
+    obs = factor(1:15),
+    x = rep(c(-1, 0, 1), 5L),
+    se = rep(0.15, 15L)
+  )
+  d$y <- 0.6 + rep(c(-0.1, 0.1, 0.05, -0.05, 0), each = 3L) + rep(c(0.02, -0.05, 0.03), 5L)
+  V <- diag(d$se^2)
+  pt <- function(v) prior("point", list(v))
+
+  combos <- list(
+    list(name = "const_const", scale = list(study = ~1, obs = ~1),
+         p_scale = list(study = list(intercept = pt(0.15)), obs = list(intercept = pt(0.10))),
+         s_st = rep(0.15, 15L), s_ob = rep(0.10, 15L)),
+    list(name = "vary_const", scale = list(study = ~x, obs = ~1),
+         p_scale = list(study = list(intercept = pt(0.15), x = pt(0.30)), obs = list(intercept = pt(0.10))),
+         s_st = 0.15 * exp(0.30 * d$x), s_ob = rep(0.10, 15L)),
+    list(name = "const_vary", scale = list(study = ~1, obs = ~x),
+         p_scale = list(study = list(intercept = pt(0.15)), obs = list(intercept = pt(0.10), x = pt(0.25))),
+         s_st = rep(0.15, 15L), s_ob = 0.10 * exp(0.25 * d$x)),
+    list(name = "vary_vary", scale = list(study = ~x, obs = ~x),
+         p_scale = list(study = list(intercept = pt(0.15), x = pt(0.30)), obs = list(intercept = pt(0.10), x = pt(0.25))),
+         s_st = 0.15 * exp(0.30 * d$x), s_ob = 0.10 * exp(0.25 * d$x))
+  )
+
+  for (cb in combos) {
+    # Exact conjugate Normal posterior for mu | y under N(0, 1) prior
+    K_st <- outer(d$study, d$study, "==") * 1
+    Sigma <- V + (tcrossprod(cb$s_st) * K_st) + diag(cb$s_ob^2)
+    P <- solve(Sigma)
+    ones <- rep(1, 15L)
+    post_var <- 1 / (1 + as.numeric(t(ones) %*% P %*% ones))
+    post_mean <- post_var * as.numeric(t(ones) %*% P %*% d$y)
+    post_sd <- sqrt(post_var)
+
+    fit <- brma.mv(
+      yi = y, sei = se, data = d, measure = "SMD",
+      random = list(study = ~1 | study, obs = ~1 | obs),
+      scale = cb$scale,
+      standardize_continuous_predictors = FALSE,
+      prior_effect = prior("normal", list(0, 1)),
+      prior_heterogeneity = prior_random(parameterization = "mean_centered"),
+      prior_scale = cb$p_scale,
+      chains = 2L, adapt = 500L, burnin = 500L, sample = 2000L, seed = 314L,
+      silent = TRUE, convergence_checks = NULL
+    )
+    draws_mu <- RoBMA:::.analysis(fit)$draws[, "mu_intercept"]
+    expect_lt(abs(mean(draws_mu) - post_mean), 0.015)
+    expect_lt(abs(stats::sd(draws_mu) - post_sd), 0.01)
+  }
+})
+
+test_that("P1.2: RoBMA product-space bridge flags stuck correlated-moderator gates as unusable", {
+  pt <- function(x) prior("point", list(x))
+  x <- c(-1, -.8, -.4, -.2, .2, .4, .8, 1)
+  z <- x + c(.04, -.03, .02, -.05, .05, -.02, .03, -.04)
+  dat <- data.frame(x = x, z = z, y = .2 * (x + z) + c(.05, -.04, .02, -.06, -.06, .02, -.04, .05), se = .08)
+  law <- prior("normal", list(.4, .05))
+  f <- BMA(
+    yi = y, sei = se, data = dat, measure = "SMD", mods = ~ x + z,
+    prior_mods = law, prior_mods_null = pt(0),
+    prior_effect = pt(0), prior_effect_null = NULL,
+    prior_heterogeneity = pt(0), prior_heterogeneity_null = NULL,
+    standardize_continuous_predictors = FALSE,
+    chains = 3L, sample = 600L, burnin = 200L, adapt = 300L, seed = 2L,
+    silent = TRUE, convergence_checks = NULL
+  )
+  ev <- RoBMA:::.analysis(f)$events
+  if (length(unique(ev[, "x"])) == 1L || length(unique(ev[, "z"])) == 1L) {
+    br <- NULL
+    expect_warning(br <- add_marglik(f), class = "BayesTools_marglik_unexplored_states")
+    expect_false(isTRUE(bridge_sampler(br)$usable_evidence))
+    expect_error(logml(br), class = "BayesTools_marglik_unusable")
+  }
+})
+
+test_that("P1.3 and P2.1: concentrated Beta-product overlays and repeated-shape nested allocations stay exact", {
+  # P1.3: fixed unit root + two Beta(30, 30) allocations at u = 0.25
+  d <- data.frame(y = 1:6 / 20, x = c(-1, 0, 1, -1, 0, 1), study = rep(1:2, each = 3), drug = rep(1:3, 2))
+  law30 <- prior_random(
+    root = random_variance_allocation("root", terms = c(study = "study", drug = "drug"),
+                                      sd = prior("point", list(1)), weights = c(30, 30)),
+    split = random_variance_allocation("split", terms = "study", target = "sd_component",
+                                       scale = "total_variance", parent = allocation_ref("root", "study"),
+                                       weights = c(30, 30))
+  )
+  fit30 <- brma.mv(yi = y, V = diag(.04, 6), random = list(~diag(1 + x | study), ~1 | drug),
+                   measure = "SMD", data = d, prior_heterogeneity = law30, only_priors = TRUE)
+  cur30 <- prepare_plot(fit30, "prior", "study: tau2(x)", n_points = 3L, prior_range = c(0.15, 0.35))$payload$curves
+  ref25 <- 2 * stats::integrate(function(u) stats::dbeta(u, 30, 30) * stats::dbeta(0.25 / u, 30, 30) / u,
+                                sqrt(0.25), 1, rel.tol = 1e-10, abs.tol = 0)$value
+  expect_equal(cur30$y[2L], ref25, tolerance = 1e-5)
+
+  # P2.1: three Beta(0.5, 1) shares (repeated min alpha = 0.5) on fixed unit root
+  d3s <- data.frame(
+    y = c(.18, -.12, .25, .04, -.09, .14, .22, -.05),
+    x = rep(c(-1, 1), 4L),
+    lab = factor(rep(1:2, each = 4L)),
+    study = factor(rep(1:4, each = 2L)),
+    drug = factor(rep(1:2, 4L))
+  )
+  law_3b05 <- prior_random(
+    top = random_variance_allocation("top", terms = c(lab = "lab", drug = "drug"), sd = prior("point", list(1)), weights = c(.5, 1)),
+    mid = random_variance_allocation("mid", terms = c("study", "lab"), parent = allocation_ref("top", "lab"), weights = c(.5, 1)),
+    bot = random_variance_allocation("bot", terms = "study", target = "sd_component", scale = "total_variance",
+                                     parent = allocation_ref("mid", "study"), weights = c(1, .5))
+  )
+  fit_b05 <- brma.mv(
+    yi = y, V = diag(.04, 8), data = d3s, measure = "SMD",
+    random = list(~1 | lab, ~diag(1 + x | study), ~1 | drug),
+    prior_effect = prior("point", list(0)),
+    prior_heterogeneity = law_3b05,
+    chains = 2L, adapt = 300L, burnin = 100L, sample = 300L, seed = 61L,
+    silent = TRUE, convergence_checks = NULL
+  )
+  h_pt <- hypothesis(fit_b05, "study: tau(x) = 0.3", density_method = "KDE",
+                     include_densities = TRUE, standardized_coefficients = TRUE)
+  h_dir <- hypothesis(fit_b05, "study: tau(x) < 0.08",
+                      include_probabilities = TRUE, standardized_coefficients = TRUE)
+  exact_dens <- stats::dgamma(-log(0.3), shape = 3, rate = 1) / 0.3
+  exact_below <- stats::pgamma(-log(0.08), shape = 3, rate = 1, lower.tail = FALSE)
+  expect_equal(as.data.frame(h_pt)$prior_density, exact_dens, tolerance = 1e-6)
+  expect_equal(as.data.frame(h_dir)$prior_prob_alt, exact_below, tolerance = 1e-6)
+
+  # P2.1 + P2.2: three-share terminal Beta(2, 1), Beta(2, 1), Beta(0.5, 1) at SD = 0 (prior = 16/9)
+  law_3term <- prior_random(
+    top = random_variance_allocation("top", terms = c(lab = "lab", drug = "drug"), sd = prior("point", list(1)), weights = c(2, 1)),
+    mid = random_variance_allocation("mid", terms = c("study", "lab"), parent = allocation_ref("top", "lab"), weights = c(2, 1)),
+    bot = random_variance_allocation("bot", terms = "study", target = "sd_component", scale = "total_variance",
+                                     parent = allocation_ref("mid", "study"), weights = c(1, .5))
+  )
+  fit_3term <- brma.mv(
+    yi = y, V = diag(.04, 8), data = d3s, measure = "SMD",
+    random = list(~1 | lab, ~diag(1 + x | study), ~1 | drug),
+    prior_effect = prior("point", list(0)),
+    prior_heterogeneity = law_3term,
+    chains = 2L, adapt = 300L, burnin = 100L, sample = 300L, seed = 67L,
+    silent = TRUE, convergence_checks = NULL
+  )
+  h_3t_kde <- as.data.frame(hypothesis(fit_3term, "study: tau(x) = 0", density_method = "KDE",
+                                       include_densities = TRUE, standardized_coefficients = TRUE))
+  h_3t_q <- suppressWarnings(as.data.frame(
+    hypothesis(fit_3term, "study: tau(x) = 0", density_method = "qCMDE",
+               include_densities = TRUE, standardized_coefficients = TRUE)
+  ))
+  expect_equal(h_3t_kde$prior_density, 16 / 9, tolerance = 1e-6)
+  expect_equal(h_3t_q$prior_density, 16 / 9, tolerance = 1e-6)
+  expect_true(is.finite(h_3t_q$posterior_density) && h_3t_q$posterior_density > 0)
+})
+
+test_that("P3.2: shifted continuous roots in multi-split zero density, uniform product, and deep probability match exact integration", {
+  sp <- function(a, b = 1) list(id = "s", law = prior("beta", list(a, b)), reverse = FALSE)
+  for (pw in 1:2) {
+    s <- list(fixed = FALSE, shift = 1, slope = 2, law = prior("gamma", list(3, 3)),
+              split = sp(pw / 2), secondary = sp(2), additional = list(sp(2)))
+    ref <- (2 / (2 - pw / 2))^2 * stats::integrate(function(t) stats::dgamma(t, 3, 3) / (1 + 2 * t)^pw,
+                                                    0, Inf, rel.tol = 1e-10)$value
+    expect_equal(RoBMA:::.multi_split_zero_density(s, pw), ref, tolerance = 1e-7)
+  }
+  s_unif <- list(fixed = FALSE, shift = 1, slope = 2, law = prior("gamma", list(3, 3)),
+                 split = sp(1), secondary = sp(1), additional = list(sp(1)))
+  for (at in c(0.2, 1.5)) {
+    ref <- stats::integrate(function(t) 2 * stats::dgamma(t, 3, 3) * stats::dgamma(2 * log((1 + 2 * t) / at), 3) / at,
+                            max(0, (at - 1) / 2), Inf, rel.tol = 1e-10)$value
+    expect_equal(RoBMA:::.scalar_probability(s_unif, at)$density, ref, tolerance = 1e-6)
+  }
+  s_deep <- list(fixed = FALSE, shift = 1, slope = 2, law = prior("gamma", list(3, 3)),
+                 split = sp(0.5, 1.5), secondary = sp(1.3, 0.5), additional = list(sp(0.9, 0.6)))
+  ref_deep <- stats::integrate(function(t) {
+    u <- (0.4 / (1 + 2 * t))^2
+    stats::dgamma(t, 3, 3) * 2 * 0.4 / (1 + 2 * t)^2 *
+      exp(BayesTools::bt_beta_product_log_pdf(c(0.5, 1.3, 0.9), c(1.5, 0.5, 0.6), u))
+  }, 0, Inf, rel.tol = 1e-9)$value
+  expect_equal(RoBMA:::.scalar_probability(s_deep, 0.4)$density, ref_deep, tolerance = 1e-5)
+})
+
+test_that("P2.2: finite share-determined zero-endpoint ordinates succeed under qCMDE for continuous, two-share, three-share, and truncated Gamma splits", {
+  d <- data.frame(y = c(.1, .2, -.1, .3), se = .2, id = factor(c("a", "a", "b", "b")))
+  # 1. Continuous root Gamma(3, 3) + Beta(0.5, 1) at SD = 0, and + Beta(1, 1) at var = 0
+  fit_c1 <- brma(
+    yi = y, sei = se, measure = "GEN", cluster = id, data = d,
+    prior_effect = prior("point", list(0)),
+    prior_heterogeneity = prior("gamma", list(3, 3)),
+    prior_heterogeneity_allocation = prior("beta", list(.5, 1)),
+    chains = 2L, adapt = 300L, burnin = 100L, sample = 600L, seed = 62L,
+    silent = TRUE, convergence_checks = NULL
+  )
+  h_c1 <- suppressWarnings(as.data.frame(
+    hypothesis(fit_c1, "tau(between) = 0", density_method = "qCMDE", include_densities = TRUE)
+  ))
+  expect_equal(h_c1$prior_density, 1.5, tolerance = 1e-5)
+  expect_true(is.finite(h_c1$posterior_density) && h_c1$posterior_density > 0)
+
+  fit_c2 <- brma(
+    yi = y, sei = se, measure = "GEN", cluster = id, data = d,
+    prior_effect = prior("point", list(0)),
+    prior_heterogeneity = prior("gamma", list(3, 3)),
+    prior_heterogeneity_allocation = prior("beta", list(1, 1)),
+    chains = 2L, adapt = 300L, burnin = 100L, sample = 600L, seed = 63L,
+    silent = TRUE, convergence_checks = NULL
+  )
+  h_c2 <- suppressWarnings(as.data.frame(
+    hypothesis(fit_c2, "tau2(between) = 0", density_method = "qCMDE", include_densities = TRUE)
+  ))
+  expect_equal(h_c2$prior_density, 4.5, tolerance = 1e-5)
+  expect_true(is.finite(h_c2$posterior_density) && h_c2$posterior_density > 0)
+
+  # 2. Fixed root 0.4 + truncated Gamma(0.5, 1) on [0, 1] under qCMDE
+  fit_tg <- brma(
+    yi = y, sei = se, measure = "GEN", cluster = id, data = d,
+    prior_effect = prior("point", list(0)),
+    prior_heterogeneity = prior("point", list(.4)),
+    prior_heterogeneity_allocation = prior("gamma", list(.5, 1), list(0, 1)),
+    chains = 2L, adapt = 300L, burnin = 100L, sample = 400L, seed = 64L,
+    silent = TRUE, convergence_checks = NULL
+  )
+  h_tg <- suppressWarnings(as.data.frame(
+    hypothesis(fit_tg, "tau(between) = 0", density_method = "qCMDE", include_densities = TRUE)
+  ))
+  exact_tg <- 2 / (0.4 * gamma(0.5) * stats::pgamma(1, 0.5, 1))
+  expect_equal(h_tg$prior_density, exact_tg, tolerance = 1e-5)
+  expect_true(is.finite(h_tg$posterior_density) && h_tg$posterior_density > 0)
+
+  # 3. Fixed unit root + two shares Beta(2, 1) and Beta(0.5, 1): SD = 0 ordinate is 4/3 under both KDE and qCMDE
+  d2s <- data.frame(y = c(.1, .2, -.1, .3, .05, -.15), x = c(-1, 0, 1, -1, 0, 1),
+                    study = rep(1:2, each = 3), drug = rep(1:3, 2))
+  law_2s <- prior_random(
+    root = random_variance_allocation("root", terms = c(study = "study", drug = "drug"),
+                                      sd = prior("point", list(1)), weights = c(2, 1)),
+    split = random_variance_allocation("split", terms = "study", target = "sd_component",
+                                       scale = "total_variance", parent = allocation_ref("root", "study"),
+                                       weights = c(1, .5))
+  )
+  fit_2s <- brma.mv(
+    yi = y, V = diag(.04, 6), data = d2s, measure = "SMD",
+    random = list(~diag(1 + x | study), ~1 | drug),
+    prior_effect = prior("point", list(0)), prior_heterogeneity = law_2s,
+    chains = 2L, adapt = 300L, burnin = 100L, sample = 400L, seed = 65L,
+    silent = TRUE, convergence_checks = NULL
+  )
+  h_2s_kde <- as.data.frame(hypothesis(fit_2s, "study: tau(x) = 0", density_method = "KDE",
+                                       include_densities = TRUE, standardized_coefficients = TRUE))
+  h_2s_q <- suppressWarnings(as.data.frame(hypothesis(fit_2s, "study: tau(x) = 0", density_method = "qCMDE",
+                                                      include_densities = TRUE, standardized_coefficients = TRUE)))
+  expect_equal(h_2s_kde$prior_density, 4 / 3, tolerance = 1e-6)
+  expect_equal(h_2s_q$prior_density, 4 / 3, tolerance = 1e-6)
+  expect_true(is.finite(h_2s_q$posterior_density) && h_2s_q$posterior_density > 0)
+})
+
+test_that("P2.4 and P2.5: conflicting branch cutoff ownership and documented wf_independent/side aliases work", {
+  # P2.5: documented scale = 'log' and side = 'one'/'two' aliases
+  w_log <- wf_independent(prior("normal", list(0, 1)), scale = "log")
+  expect_identical(w_log$scale, "log_omega")
+  p_one <- prior_weightfunction("one", .025, wf_fixed(c(1, .5)))
+  p_two <- prior_weightfunction("two", .05, wf_fixed(c(1, .5)))
+  expect_identical(p_one$side, "one-sided")
+  expect_identical(p_two$side, "two-sided")
+
+  # P2.4: ensemble mixing one-sided c(.025, .975) and two-sided .05 at exact -qnorm(.975)
+  z_cut <- -stats::qnorm(.975)
+  y <- c(.25, -.1, .35, .05)
+  se <- rep(.2, 4)
+  b1 <- prior_weightfunction("one-sided", c(.025, .975), wf_fixed(c(1, .8, .1)))
+  b2 <- prior_weightfunction("two-sided", .05, wf_fixed(c(1, .2)))
+  fit <- RoBMA(
+    yi = y, sei = se, measure = "SMD", effect_direction = "positive",
+    prior_effect = prior("point", list(0)), prior_effect_null = NULL,
+    prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL,
+    prior_bias = list(b1, b2), prior_bias_null = NULL,
+    chains = 2L, adapt = 200L, burnin = 50L, sample = 200L, seed = 66L,
+    silent = TRUE, convergence_checks = NULL
+  )
+  a <- RoBMA:::.analysis(fit)
+  ind <- a$draws[, "bias_indicator"]
+  # Branch 1 (one-sided): at -qnorm(.975), direct cut owns middle bin (weight 0.8), norm = 0.025*1 + 0.95*0.8 + 0.025*0.1
+  n1 <- .025 * 1 + .95 * .8 + .025 * .1
+  d1 <- stats::dnorm(z_cut) * .8 / n1
+  # Branch 2 (two-sided): at -qnorm(.975), reflected cut owns significant bin (weight 1.0), norm = 0.05*1 + 0.95*0.2
+  n2 <- .05 * 1 + .95 * .2
+  d2 <- stats::dnorm(z_cut) * 1.0 / n2
+  expected <- mean(ifelse(ind == 1, d1, d2))
+
+  for (depth in c("marginal", "estimate")) {
+    curve <- prepare_plot(fit, "zplot_lines", conditioning_depth = depth,
+                          from = z_cut, to = 3, length.out = 10L)$payload$curve
+    expect_equal(curve$y[1L], expected, tolerance = 1e-6)
+  }
+})

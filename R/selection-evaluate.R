@@ -114,8 +114,9 @@
     settings[2L] <- 2
     settings <- c(settings, s$publication_groups[rows])
   }
+  refl <- if (!is.null(b$reflected_by_branch)) b$reflected_by_branch[member, ] else b$reflected_flags
   lapply(list(location, covariance, a$se[rows], b$z[-c(1L,length(b$z))],
-              omega, s$ranks[member, ], bin, settings, b$reflected_flags), as.numeric)
+              omega, s$ranks[member, ], bin, settings, refl), as.numeric)
 }
 
 .selection_native <- function(y, args, normalizer = TRUE) {
@@ -179,7 +180,7 @@
       y = as.numeric(a$y[rows]),
       se = as.numeric(a$se[rows]),
       cuts = as.numeric(b$z[-c(1L, length(b$z))]),
-      reflected = as.numeric(b$reflected_flags),
+      reflected = if (!is.null(b$reflected_by_branch)) as_dbl_mat(b$reflected_by_branch) else as.numeric(b$reflected_flags),
       bin = as.numeric(bin),
       pub_groups = pub_groups,
       best = as.logical(s$best),

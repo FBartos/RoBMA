@@ -8,8 +8,11 @@ test_that("a selection zplot names the supported marginal target", {
     chains = 1L, sample = 25L, adapt = 500L, burnin = 100L,
     seed = 41L, silent = TRUE, convergence_checks = NULL)
   for (depth in c("cluster", "estimate")) {
-    expect_error(as_zplot(fit, conditioning_depth = depth),
-                 'conditioning_depth = "marginal"', class = "RoBMA_unavailable")
+    cond <- as_zplot(fit, conditioning_depth = depth)
+    expect_true(all(is.finite(cond$zplot$estimates$EDR)))
+    expect_null(cond$zplot$estimates$weights)
+    expect_identical(cond$zplot$target$missing_count, "unavailable")
+    expect_identical(cond$zplot$target$conditioning_depth, depth)
   }
   marginal <- as_zplot(fit, conditioning_depth = "marginal")
   expect_true(all(is.finite(marginal$zplot$estimates$EDR)))

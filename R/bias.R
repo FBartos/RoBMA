@@ -22,6 +22,7 @@ prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, u
 wf_cumulative <- function(alpha = NULL) list(type = "cumulative", alpha = alpha)
 wf_fixed <- function(omega) list(type = "fixed", omega = omega)
 wf_independent <- function(prior, scale = "omega") {
+  if (is.character(scale) && length(scale) == 1L && identical(scale, "log")) scale <- "log_omega"
   if (!inherits(prior,"bt_law") || !is.character(scale) || length(scale) != 1L ||
       !scale %in% c("omega","log_omega")) .invalid("Specify a scalar weight law on omega or log_omega.")
   if (scale == "omega" && prior$lower < 0) .invalid("Publication weights must have nonnegative support.")
@@ -32,6 +33,10 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
                                  weights = wf_cumulative(), reference = "most_significant",
                                  prior_weights = 1, model = selection_model()) {
   if (!inherits(model, "bt_selection")) .invalid("Supply a selection_model declaration.")
+  if (is.character(side) && length(side) == 1L) {
+    if (identical(side, "one")) side <- "one-sided"
+    if (identical(side, "two")) side <- "two-sided"
+  }
   if (!side %in% c("one-sided","two-sided") || !identical(reference, "most_significant") ||
       !is.numeric(steps) || !length(steps) || any(!is.finite(steps)) ||
       any(diff(c(0, steps, 1)) <= 0)) .invalid("Supply increasing p-value cuts inside (0, 1).")
@@ -128,10 +133,18 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   }
   interior_cuts <- cuts[-c(1L, length(cuts))]
   reflected_flags <- as.numeric(interior_cuts %in% reflected)
+  reflected_by_branch <- matrix(0, length(branches), length(interior_cuts))
+  for (bi in seq_along(branches)) {
+    br <- branches[[bi]]
+    if (br$kind == "selection" && br$side == "two-sided" && length(interior_cuts)) {
+      reflected_by_branch[bi, ] <- as.numeric(interior_cuts %in% (1 - br$steps / 2))
+    }
+  }
   plan <- list(branches = branches, kind = kind, alternative = alternative,
        prior = mass / sum(mass), sign = sign,
        cuts = cuts, map = map, z = z, direct = direct, reflected = reflected,
-       reflected_flags = reflected_flags, exempt = exempt)
+       reflected_flags = reflected_flags, reflected_by_branch = reflected_by_branch,
+       exempt = exempt)
   plan$region <- .selection_regions(plan,y,se)
   plan
 }

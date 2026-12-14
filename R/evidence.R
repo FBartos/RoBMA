@@ -240,12 +240,21 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   if (is.null(b)) return(NULL)
   plans <- lapply(seq_along(b$branches), function(j) .bias_branch_spec(a, j))
   names(plans) <- as.character(seq_along(b$branches))
-  list(branches = plans, prior = b$prior, multi = length(plans) > 1L)
+  if (length(plans) == 1L) {
+    return(c(plans[[1L]], list(branches = plans, prior = b$prior, multi = FALSE)))
+  }
+  list(branches = plans, prior = b$prior, multi = TRUE)
 }
 
 .bias_bridge_coordinates <- function(draws, plan, chains_raw = NULL, rows = NULL) {
   if (!length(plan$laws)) {
     return(list(laws = list(), values = matrix(numeric(0), nrow(draws), 0L),
+                constants = plan$constants))
+  }
+  if (!nrow(draws)) {
+    empty <- matrix(numeric(0), 0L, length(plan$laws), dimnames = list(NULL, names(plan$laws)))
+    return(list(values = empty, laws = plan$laws,
+                logits = if (length(plan$odds)) names(plan$laws) else character(),
                 constants = plan$constants))
   }
   if (length(plan$odds)) {

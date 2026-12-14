@@ -295,7 +295,8 @@ test_that("a bridge follows the resolved gates and publication branches", {
   expect_lt(abs(logml(add_marglik(continuous)) - logml(continuous)), .12)
   gated <- controls
   gated$prior_effect_null <- prior("point", list(0))
-  expect_error(add_marglik(do.call(BMA, c(gated, priors))), class = "RoBMA_unavailable")
+  gated_fit <- do.call(BMA, c(gated, priors))
+  expect_lt(abs(logml(add_marglik(gated_fit)) - logml(gated_fit)), .12)
 
   exempt <- c(TRUE, rep(FALSE, 4L))
   pet <- list(prior_effect = prior("point", list(.1)), prior_heterogeneity = prior("point", list(0)),
@@ -307,7 +308,9 @@ test_that("a bridge follows the resolved gates and publication branches", {
   pet$prior_bias_null <- prior_none()
   multiple <- do.call(RoBMA, c(controls, pet))
   expect_length(.analysis(multiple)$fit$model$gates, 0)
-  expect_error(add_marglik(multiple), class = "RoBMA_unavailable")
+  expected_none <- sum(dnorm(y, .1, se, log = TRUE))
+  expected_mix <- max(expected, expected_none) + log(0.5 + 0.5 * exp(-abs(expected - expected_none)))
+  expect_equal(logml(add_marglik(multiple)), expected_mix, tolerance = 1e-5)
 })
 
 test_that("a weighted cluster bridge integrates shared effects before forming a proposal", {

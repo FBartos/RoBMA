@@ -76,7 +76,7 @@
   .joint_log_lik(a, draws)
 }
 
-.split_beta_log_density_combined <- function(split, value, total, variance_scale = FALSE) {
+.split_log_density_combined <- function(split, value, total, variance_scale = FALSE) {
   law <- split$law
   rev_flag <- isTRUE(split$reverse)
   limits <- if (rev_flag) 1 - c(law$upper, law$lower) else c(law$lower, law$upper)
@@ -103,6 +103,22 @@
     }
     return(out)
   }
+  if (identical(law$distribution, "gamma") && !rev_flag) {
+    a <- law$parameters$shape
+    rate <- law$parameters$rate
+    x0 <- 0.5 * (law$lower + law$upper)
+    log_c <- BayesTools::bt_log_density(law, x0) - (a - 1) * log(x0) + rate * x0
+    if (variance_scale) {
+      u <- p[in_dom]
+      t1 <- if (abs(a - 1) <= 1e-12) rep(0, length(u)) else ifelse(u == 0, if (a > 1) -Inf else Inf, (a - 1) * log(u))
+      out[in_dom] <- log_c + t1 - rate * u - log(total[in_dom])
+    } else {
+      r <- value[in_dom] / total[in_dom]
+      t1 <- if (abs(2 * a - 1) <= 1e-12) rep(0, length(r)) else ifelse(r == 0, if (2 * a > 1) -Inf else Inf, (2 * a - 1) * log(r))
+      out[in_dom] <- log_c + log(2 / total[in_dom]) + t1 - rate * (r^2)
+    }
+    return(out)
+  }
   if (variance_scale) {
     out[in_dom] <- log(.split_law(split, p[in_dom])$density) - log(total[in_dom])
   } else {
@@ -111,10 +127,48 @@
   out
 }
 
+# Choose which split coordinate (1..length(splits), or 0 for the root) should
+# serve as the conditional replacement coordinate for qCMDE/IWMDE. When testing
+# at zero, pick the factor that supplies the unique leading exponent = 1 so the
+# conditional ordinate captures the exact marginal limit.
+.select_varying_split <- function(s, at, variance_scale) {
+  splits <- Filter(Negate(is.null), c(list(s$split, s$secondary), s$additional))
+  if (!length(splits)) return(0L)
+  at_zero <- !is.null(at) && length(at) == 1L && isTRUE(at == 0)
+  if (s$slope == 0) {
+    if (at_zero && length(splits) > 1L) {
+      exps <- vapply(splits, function(sp) {
+        ord <- .split_zero_asymptotic(sp)$order
+        if (variance_scale) ord else 2 * ord
+      }, 0)
+      hit <- which(abs(exps - 1) <= 1e-12)
+      if (length(hit) == 1L && all(exps[-hit] > 1)) return(hit)
+    }
+    return(1L)
+  }
+  if (at_zero && is.null(s$correlation) && is.null(s$scale_shift) && is.null(s$rotation)) {
+    a_T <- if (s$shift == 0) .law_zero_order(s$law) else {
+      r0 <- -s$shift / s$slope
+      if (r0 < s$law$lower || r0 > s$law$upper) Inf
+      else if (is.finite(BayesTools::bt_log_density(s$law, r0))) 1 else Inf
+    }
+    root_exp <- if (variance_scale) a_T / 2 else a_T
+    sp_exps <- vapply(splits, function(sp) {
+      ord <- .split_zero_asymptotic(sp)$order
+      if (variance_scale) ord else 2 * ord
+    }, 0)
+    hit <- which(abs(sp_exps - 1) <= 1e-12)
+    if (length(hit) == 1L && root_exp > 1 && all(sp_exps[-hit] > 1)) return(hit)
+  }
+  0L
+}
+
 # Condition on all nuisance draws, including allocations shared across
 # coefficients. A fixed SD with a random share is sampled through the
-# allocation. Otherwise vary the SD, retaining the realized share.
-.scalar_plan <- function(a, projection, rows, method, variance_scale = FALSE) {
+# allocation. When evaluating a finite zero-endpoint ordinate driven by a share,
+# vary that share while retaining the root and other shares. Otherwise vary the
+# SD, retaining the realized shares.
+.scalar_plan <- function(a, projection, rows, method, variance_scale = FALSE, at = NULL) {
   if (any(vapply(projection$branches, function(s) !is.null(s$exchange), logical(1)))) {
     .density_stop("A projected correlation has no single conditional coordinate. Use 'density_method = \"KDE\"'.",
                   kind = "method")
@@ -170,28 +224,37 @@
   lower <- upper <- numeric(n)
   moving <- character()
   shift <- scale <- numeric(n)
+  vary_splits <- vector("list", length(branches))
   for (j in unique(index)) {
     s <- branches[[j]]
     use <- index == j
-    secondary <- if (is.null(s$secondary)) 1 else {
-      sqrt(.split_values(s$secondary, draws[use, , drop = FALSE]))
-    }
-    for (extra in s$additional) secondary <- secondary * sqrt(.split_values(extra, draws[use, , drop = FALSE]))
-    if (s$slope == 0) {
+    splits <- Filter(Negate(is.null), c(list(s$split, s$secondary), s$additional))
+    v_idx <- .select_varying_split(s, at, variance_scale)
+    if (v_idx > 0L) {
       if (!is.null(s$scale_shift)) .density_stop("A fixed scale with stochastic slopes needs a slope-coordinate density. Use KDE.", kind = "method")
-      id <- s$split$id
-      limits <- c(s$split$law$lower, s$split$law$upper)
-      if (s$split$reverse) limits <- 1 - rev(limits)
+      sp <- splits[[v_idx]]
+      vary_splits[[j]] <- sp
+      id <- sp$id
+      other <- if (s$slope == 0) rep(s$shift, sum(use)) else (s$shift + s$slope * draws[use, s$id])
+      for (k in seq_along(splits)) {
+        if (k != v_idx) other <- other * sqrt(.split_values(splits[[k]], draws[use, , drop = FALSE]))
+      }
+      limits <- c(sp$law$lower, sp$law$upper)
+      if (isTRUE(sp$reverse)) limits <- 1 - rev(limits)
       if (variance_scale) {
-        shift[use] <- (s$shift * secondary)^2
+        shift[use] <- other^2
         lower[use] <- shift[use] * limits[1L]
         upper[use] <- shift[use] * limits[2L]
       } else {
-        shift[use] <- s$shift * secondary
+        shift[use] <- abs(other)
         lower[use] <- shift[use] * sqrt(limits[1L])
         upper[use] <- shift[use] * sqrt(limits[2L])
       }
     } else {
+      secondary <- if (is.null(s$secondary)) 1 else {
+        sqrt(.split_values(s$secondary, draws[use, , drop = FALSE]))
+      }
+      for (extra in s$additional) secondary <- secondary * sqrt(.split_values(extra, draws[use, , drop = FALSE]))
       id <- s$id
       shift[use] <- s$shift
       scale[use] <- s$slope
@@ -228,11 +291,12 @@
       s <- branches[[j]]
       use <- which(index[i] == j)
       value <- candidate[use]
-      if (s$slope == 0) {
+      sp <- vary_splits[[j]]
+      if (!is.null(sp)) {
         total <- shift[i[use]]
         p <- if (variance_scale) value / total else (value / total)^2
-        selected <- .replace_share(selected, use, s$split, p)
-        log_density[use] <- .split_beta_log_density_combined(s$split, value, total, variance_scale)
+        selected <- .replace_share(selected, use, sp, p)
+        log_density[use] <- .split_log_density_combined(sp, value, total, variance_scale)
       } else if (variance_scale) {
         multiplier <- scale[i[use]]
         sd_val <- sqrt(pmax(0, value))
@@ -517,7 +581,7 @@
   rows <- which(keep)[active]
   tag <- if (plot) "plot" else "ordinate"
   result <- tryCatch({
-    plan <- if (!is.null(target$cases)) .scalar_plan(a, projected, rows, method, variance_scale = variance_scale) else {
+    plan <- if (!is.null(target$cases)) .scalar_plan(a, projected, rows, method, variance_scale = variance_scale, at = at) else {
       .ordinate_plan(a, target$weights, rows, method)
     }
     out <- BayesTools::bt_ordinate(
