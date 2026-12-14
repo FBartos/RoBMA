@@ -89,3 +89,101 @@ test_that("unchanged finite proposals cannot mask poor correction acceptance", {
   expect_equal(record$sampling_proposed,0)
   expect_equal(attr(record,"details")$warm,50)
 })
+
+test_that("joint switches respect both likelihood powers and heterogeneity", {
+  previous <- RoBMA.options()
+  on.exit(do.call(RoBMA.options,previous),add=TRUE)
+  d <- data.frame(g=factor(rep(letters[1:9],each=10)))
+  v <- (.015^2+.2^2)/.9
+  lambda <- 10*.5^2/v
+  center <- sqrt(v/10*(1+lambda)/lambda*log1p(lambda))
+  d$y <- rep(c(0,rep(c(center,-center),4)),each=10) +
+    rep(as.numeric(scale(qnorm((seq_len(10)-.5)/10)))*sqrt(.015^2+.2^2),9)
+  run <- function(se,tau) {
+    f <- BMA(yi=y,sei=rep(se,90),weights=rep(.9,90),mods=~g,data=d,measure="SMD",
+      set_contrast_factor_predictors="treatment",prior_effect=prior("point",list(0)),prior_effect_null=NULL,
+      prior_mods=prior_factor("normal",list(0,.5),contrast="treatment"),
+      prior_mods_null=prior("point",list(0)),
+      prior_heterogeneity=prior("point",list(tau)),prior_heterogeneity_null=NULL,
+      chains=2,sample=800,adapt=250,burnin=100,seed=3,silent=TRUE,convergence_checks=NULL)
+    a <- f$analysis
+    for (states in split(a$events[,"g"],a$chain)) {
+      expect_gt(sum(diff(states)!=0),150L)
+      expect_lt(abs(mean(states)-.5),.09)
+    }
+    mean(a$events[,"g"])
+  }
+  for (method in c("auto","clustered")) {
+    RoBMA.options(sampler.joint=method)
+    expect_lt(abs(run(.015,.2)-run(sqrt(.015^2+.2^2),0)),.09)
+  }
+})
+
+test_that("the global block remains mobile with sparse cumulative weights", {
+  previous <- RoBMA.options()
+  on.exit(do.call(RoBMA.options,previous),add=TRUE)
+  RoBMA.options(selection.sampler="slice.coarse",sampler.blocks=TRUE)
+  f <- bselmodel(yi=c(.12,.2,-.1,.4,.45,.01,.05,.22),sei=rep(c(.15,.16),4),measure="SMD",
+    prior_bias=prior_weightfunction("one-sided",c(.025,.05,.1,.5),wf_cumulative(rep(.1,5))),
+    effect_direction="positive",prior_effect=prior("normal",list(0,.35)),
+    prior_heterogeneity=prior("normal",list(0,.2),list(0,Inf)),sample=800,chains=2,adapt=500,
+    burnin=100,seed=822,silent=TRUE,convergence_checks=NULL)
+  a <- f$analysis
+  tau <- split(a$draws[,"tau"],a$chain)
+  expect_true(all(vapply(tau,function(x) diff(range(x))>.15,TRUE)))
+  # Independent prior importance integration (320,000 draws) gives
+  # .127885 with MCSE .000259. Include autocorrelation in the fit error.
+  ess <- unname(coda::effectiveSize(coda::mcmc.list(lapply(tau,coda::mcmc))))
+  expect_gt(ess,100)
+  expect_lt(abs(mean(unlist(tau))-.127885),6*sqrt(var(unlist(tau))/ess+.000259^2))
+})
+
+test_that("exact branches cannot inflate screened proposal acceptance", {
+  previous <- RoBMA.options()
+  on.exit(do.call(RoBMA.options,previous),add=TRUE)
+  RoBMA.options(sampler.joint="off",selection.coarse_min_acceptance=.9,
+                selection.coarse_grid=c(mean=4,variance=.3,log_weight=.15))
+  fit <- RoBMA.mv(yi=y,V=matrix(c(.04,.01,.01,.04),2),random=~1|id,
+    data=data.frame(y=c(.52,-.04),id=1:2),measure="SMD",
+    prior_effect=prior("point",list(.18)),prior_effect_null=NULL,
+    prior_heterogeneity=prior("point",list(.12)),prior_heterogeneity_null=NULL,
+    prior_bias=list(prior_weightfunction("one-sided",.025,wf_fixed(c(1,.15)),prior_weights=.03),
+                    prior_PET("point",list(.15))),effect_direction="positive",
+    chains=1,sample=900,adapt=0,burnin=0,seed=421,silent=TRUE,convergence_checks=NULL)
+  report <- selection_sampler_info(fit=fit)
+  old <- fit$analysis$draws[,"bias_indicator"]
+  changed <- sum(diff(old==2)!=0)
+  expect_lte(abs(report$sampling_accepted-changed),1)
+  expect_lt(report$sampling_proposed,sum(diff(old)!=0))
+})
+
+test_that("a marked domain graph owns its modules in a clean process", {
+  d <- data.frame(y=c(.52,-.04),id=1:2)
+  f <- bselmodel.mv(y,matrix(c(.04,.01,.01,.04),2),random=~1|id,data=d,measure="SMD",
+    prior_effect=prior("normal",list(0,.35)),prior_heterogeneity=prior("point",list(.12)),
+    prior_bias=prior_weightfunction("one-sided",.025,wf_fixed(c(1,.15))),effect_direction="positive",
+    chains=1,sample=100,adapt=500,burnin=0,seed=421,silent=TRUE,convergence_checks=NULL)
+  cluster <- parallel::makePSOCKcluster(1)
+  on.exit(parallel::stopCluster(cluster))
+  parallel::clusterCall(cluster,function(paths){.libPaths(paths);NULL},.libPaths())
+  refit <- parallel::clusterCall(cluster,function(model) {
+    g <- BayesTools::bt_fit(model,chains=1,sample=100,adapt=500,burnin=0,seed=421)
+    g$execution
+  },f$analysis$fit$model)[[1L]]
+  expect_identical(refit$modules,f$analysis$fit$execution$modules)
+  expect_identical(refit$chains,f$analysis$fit$execution$chains)
+})
+
+test_that("a free scale slope participates even with a fixed SD intercept", {
+  previous <- RoBMA.options()
+  on.exit(do.call(RoBMA.options,previous),add=TRUE)
+  d <- data.frame(y=c(.12,.2,-.1,.4,.45,.01,.05,.22),se=rep(c(.15,.16),4),x=rep(-1:2,2))
+  for (policy in c("slice","slice.coarse")) {
+    RoBMA.options(selection.sampler=policy,sampler.blocks=TRUE)
+    f <- bselmodel(y,sei=se,data=d,measure="SMD",scale=~x,
+      prior_heterogeneity=prior("point",list(.15)),prior_scale=prior("normal",list(0,.35)),
+      sample=80,chains=1,adapt=500,burnin=20,seed=822,silent=TRUE,convergence_checks=NULL)
+    blocks <- attr(selection_sampler_info(fit=f),"assignments")
+    expect_true(any(vapply(blocks,function(s) all(c("scaleB1","coefficient1") %in% s),TRUE)))
+  }
+})

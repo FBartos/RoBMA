@@ -74,6 +74,13 @@ require compatible sources. The Gaussian update integrates the active
 slabs when drawing indicators and the common SD. A location and bias
 update can translate the intercept on a branch switch. A joint scale move
 can rescale the standardized group innovations inversely with the SD.
+A gate move can transport its whole slab between the prior and working
+conditional coordinates. The map uses the current precision, likelihood
+powers and other fitted coefficients. Its determinant enters the
+indicator probabilities. The full graph evaluates the target on each
+side, including any selection factors. For a block with simplex weights,
+a state-independent mixture of joint directions and separate updates
+protects the other coordinates from short steps near the boundary.
 
 \code{sampler.nested.weights} permits a shared mass and two independent
 fractions for a compatible pair of cumulative Dirichlet weight functions.

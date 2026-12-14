@@ -51,8 +51,7 @@ loo_compare(x, ...)
 
 \method{print}{bf.brma}(x, digits = max(3L, getOption("digits") - 3L), ...)
 
-\method{as.data.frame}{bf.brma}(x, row.names = NULL, optional = FALSE,
-  stringsAsFactors = FALSE, ...)
+\method{as.data.frame}{bf.brma}(x, row.names = NULL, optional = FALSE, ...)
 
 \method{post_prob}{brma}(x, ..., prior_prob = NULL, model_names = NULL)
 }
@@ -71,7 +70,7 @@ Set relative efficiencies and parallel execution in \code{\link{add_loo}()}.}
 \item{k}{Penalty parameter of the AIC generic. AIC is unavailable.}
 \item{log}{Whether to express the Bayes factor in natural logarithms.}
 \item{digits}{Significant digits for the printed Bayes factor summary.}
-\item{row.names, optional, stringsAsFactors}{Data-frame coercion settings.}
+\item{row.names, optional}{Data-frame coercion settings. The \code{stringsAsFactors} option can be supplied through \code{...}.}
 \item{prior_prob}{Nonnegative prior model weights in model order.
 Omitting them assigns equal prior mass to each model.}
 \item{model_names}{Optional names in model order.}

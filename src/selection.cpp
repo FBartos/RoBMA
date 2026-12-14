@@ -944,7 +944,7 @@ class Module final: public jags::Module {
 public:
   Module(): jags::Module("RoBMA") { insert(new Selected); insert(new Selected(true)); insert(new Project); }
   ~Module() override {
-      unload();
+    unload();
     for(auto f:functions()) delete f;
     for(auto d:distributions()) delete d;
   }

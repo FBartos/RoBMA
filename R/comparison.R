@@ -356,8 +356,7 @@ print.bf.brma <- function(x, digits = max(3L, getOption("digits") - 3L), ...) {
   invisible(x)
 }
 
-as.data.frame.bf.brma <- function(x, row.names = NULL, optional = FALSE,
-                                  stringsAsFactors = FALSE, ...) {
+as.data.frame.bf.brma <- function(x, row.names = NULL, optional = FALSE, ...) {
   NextMethod("as.data.frame")
 }
 
