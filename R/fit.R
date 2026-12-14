@@ -2,7 +2,7 @@
 # Parameter names in the public record are independent of JAGS array names.
 .compile <- function(spec) {
   aliases <- if (!is.null(spec$mv$shared_sd)) c(tau=spec$mv$shared_sd)
-  bias <- .bias_code(spec$bias)
+  bias <- spec$bias_graph
   latent <- spec$latent
   code <- bias$code
   data <- bias$data
@@ -281,8 +281,8 @@
 .fit_request <- function(kind, call, env) {
   spec <- .resolve(kind, call, env)
   if (spec$only_data) return(structure(spec$raw_data, class = c("RoBMA_data","data.frame")))
-  spec$sampler_policy <- RoBMA.options()[c("selection.sampler","sampler.gates","sampler.blocks",
-                                           "sampler.joint","sampler.nested.weights")]
+  spec$sampler_policy <- .sampler_policy(spec)
+  spec$bias_graph <- .bias_code(spec$bias,spec$sampler_policy)
   spec$random_backend <- .random_backend(spec)
   if (!is.null(spec$selection) && !is.null(spec$random_backend)) {
     spec$selection$coordinates <- .selection_coordinates(spec)
@@ -291,6 +291,9 @@
     spec$random_monitors <- if (!is.null(spec$random_backend)) .random_graph(spec)$monitor else .gaussian_intercept_monitors(spec)
   }
   spec$model <- .compile(spec)
+  spec <- .declare_samplers(spec)
+  spec$nested_weights <- spec$bias_graph$nested_weights
+  spec$bias_graph <- NULL
   spec$layout <- .draw_layout(spec, spec$model)
   if (spec$only_priors) {
     a <- bt_record("analysis_record", c(spec, list(fit = NULL, source = NULL)))
@@ -302,6 +305,7 @@
   controls$worker_output <- RoBMA.get_option("jags.worker_output")
   controls$module_control <- .selection_lifecycle(spec)
   if (!is.null(spec$selection) || !is.null(spec$random_backend)) controls$modules <- "RoBMA"
+  if (length(spec$sampler_plan)) controls$modules <- c(controls$modules,"BayesTools")
   controls$cores <- if (spec$parallel) .cores(spec$cores, controls$chains) else 1L
   start <- Sys.time()
   if (spec$autofit) {
@@ -311,6 +315,7 @@
   object <- .new_analysis(spec, fit)
   if (spec$autofit) object <- .extend_until(object, spec$autofit_control, start, controls$cores)
   .check_chains(.analysis(object), spec$checks)
+  .check_sampler(object)
   .autocompute(object)
 }
 
@@ -398,6 +403,7 @@ update.brma <- function(object, formula. = NULL, ..., sample_extend = NULL, adap
   }
   fresh <- .new_analysis(spec, fit)
   .check_chains(.analysis(fresh), spec$checks)
+  .check_sampler(fresh)
   if (recompute == "all") {
     fresh <- .refresh_evidence(fresh, a$results)
     if (inherits(object, "zplot_brma")) fresh <- .refresh_zplot(object, fresh)

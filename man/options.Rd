@@ -42,13 +42,46 @@ Default prior scales and concentrations can be modified through the
 \code{default_UISD}, \code{default_lograte} and \code{default_bias} settings.
 The \code{default_informed_priors.mods} and \code{default_informed_priors.scale}
 settings control the moderator multiplier and scale slope SD with informed priors.
-The factory options in \code{RoBMA.options()} describe requested policies.
-This build uses the samplers assigned by JAGS. To request those explicitly
-set \code{selection.sampler = "jags.default"}, \code{sampler.joint = "off"}
-and \code{sampler.gates}, \code{sampler.blocks} and \code{sampler.nested.weights}
-to false. Restoring the historical policy values does not install a custom
-factory. Inspect the actual assignments with \code{\link{selection_sampler_info}}.
-A request for an unavailable specialized sampler setting raises a typed error.
+The options below are captured in the compiled model and persist on
+extension. Inspect actual assignments via \code{\link{selection_sampler_info}}.
+
+\code{selection.sampler = "jags.default"} uses stock JAGS without
+specialized declarations. The \code{"slice"} policy enables prior refreshes
+for dormant coordinates (\code{sampler.gates}) and directional slice
+updates for groups (\code{sampler.blocks}). The default \code{"slice.coarse"}
+also allows joint updates and Metropolis-corrected proposals for dependent
+selection likelihoods. Independent selection rows use exact updates.
+The values \code{"default"} and \code{"coarse_corrected"} are deprecated
+aliases for \code{"jags.default"} and \code{"slice.coarse"}.
+
+For a proposal only, \code{selection.coarse_grid} controls the mean,
+variance and log weight spacings, in units of the largest sampling SE,
+its square and natural log units. Zero retains the original coordinate.
+\code{selection.coarse_max_rules} limits the candidate quadrature rules.
+An unresolved proposal can use a unit normalizer. Each proposal is corrected
+against the declared full target. A sampler with per-direction acceptance
+below \code{selection.coarse_min_acceptance} after 50 correction attempts
+during adaptation uses exact updates thereafter. Width and fallback
+adaptation stop before burn-in.
+
+\code{sampler.joint} accepts \code{"off"}, \code{"auto"}, \code{"bias"},
+\code{"gaussian"}, \code{"location"}, \code{"clustered"} and
+\code{"clustered.scale"}. Automatic assignment considers a collapsed
+Gaussian block in eligible averaged regressions up to 800 observations,
+a bias and location block for independent unmoderated mixtures and a
+location block for grouped or moderated analyses. Explicit requests still
+require compatible sources. The Gaussian update integrates the active
+slabs when drawing indicators and the common SD. A location and bias
+update can translate the intercept on a branch switch. A joint scale move
+can rescale the standardized group innovations inversely with the SD.
+
+\code{sampler.nested.weights} permits a shared mass and two independent
+fractions for a compatible pair of cumulative Dirichlet weight functions.
+The mass has a branch-dependent beta distribution. Its density is part of
+the branch update. \code{sampler.probabilities} requests individual
+indicator names, such as \code{"bias_indicator"}. These use exact finite
+enumeration and are kept out of joint updates. Incompatible indicator
+requests give an error.
 
 The unit information standard deviation is
 \eqn{\sqrt{\sum_i n_i / \sum_i se_i^{-2}}}.

@@ -16,6 +16,7 @@
 \alias{bayes_factor}
 \alias{bayes_factor.brma}
 \alias{as.data.frame.bf.brma}
+\alias{print.bf.brma}
 \title{Compare fitted models by predictive performance or marginal evidence}
 \description{
 Compare compatible analyses using predictive log scores or stored
@@ -48,7 +49,10 @@ loo_compare(x, ...)
 
 \method{bayes_factor}{brma}(x1, x2, log = FALSE, ...)
 
-\method{as.data.frame}{bf.brma}(x, row.names = NULL, optional = FALSE, ...)
+\method{print}{bf.brma}(x, digits = max(3L, getOption("digits") - 3L), ...)
+
+\method{as.data.frame}{bf.brma}(x, row.names = NULL, optional = FALSE,
+  stringsAsFactors = FALSE, ...)
 
 \method{post_prob}{brma}(x, ..., prior_prob = NULL, model_names = NULL)
 }
@@ -66,7 +70,8 @@ The optimizer ignores these when using stored scores.\cr
 Set relative efficiencies and parallel execution in \code{\link{add_loo}()}.}
 \item{k}{Penalty parameter of the AIC generic. AIC is unavailable.}
 \item{log}{Whether to express the Bayes factor in natural logarithms.}
-\item{row.names, optional}{Data-frame coercion settings.}
+\item{digits}{Significant digits for the printed Bayes factor summary.}
+\item{row.names, optional, stringsAsFactors}{Data-frame coercion settings.}
 \item{prior_prob}{Nonnegative prior model weights in model order.
 Omitting them assigns equal prior mass to each model.}
 \item{model_names}{Optional names in model order.}
@@ -83,7 +88,8 @@ conditioning context. Do not mix LOO
 and WAIC scores. The weight optimizer uses the aligned pointwise scores
 even when sample counts differ.
 
-For Bayes factors the first model is in the numerator. Repeated bridge
+The evidence generics are shared with \pkg{BayesTools}. For Bayes
+factors the first model is in the numerator. Repeated bridge
 estimates produce paired log differences as well as a difference between
 the two medians. Shorter sets of repetitions are recycled with a warning.
 Posterior model probabilities use the declared model weights and compare
@@ -96,7 +102,8 @@ a matrix and its print method returns the matrix invisibly.
 \code{loo_compare()} returns the comparison from \pkg{loo}.
 \code{loo_model_weights()} returns named predictive model weights.
 \code{bf()} and \code{bayes_factor()} return a Bayes factor object.
-For repeated estimates \code{as.data.frame()} reports the estimates and
-a summary. \code{post_prob()} returns a vector of posterior model
+For repeated estimates the print method reports the median-based
+comparison and dispersion and returns its input invisibly. The
+\code{as.data.frame()} method also includes individual repetitions. \code{post_prob()} returns a vector of posterior model
 probabilities or a matrix with one row per repetition.
 }

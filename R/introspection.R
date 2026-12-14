@@ -202,15 +202,14 @@ print.interpret.brma <- function(x, ...) {
 selection_cache_info <- function(clear = FALSE, component = c("all", "exact", "coarse")) {
   .flag(clear, "clear")
   component <- match.arg(component)
-  stats <- .Call(C_rm_selection_cache, as.numeric(.cache_budget()), clear && component != "coarse")
+  mask <- if (!clear) 0L else switch(component,all=3L,exact=1L,coarse=2L)
+  stats <- .Call(C_rm_selection_cache, as.numeric(.cache_budget()), mask)
   fields <- c("capacity_bytes","allocated_bytes","peak_bytes","entries","hits","misses",
               "evictions","resets","allocation_failures")
-  values <- rbind(total = stats, exact = stats, coarse = rep(NA_real_,length(fields)))
-  colnames(values) <- fields
-  values["coarse",c("allocated_bytes","peak_bytes","entries")] <- 0
+  values <- matrix(stats,3L,byrow=TRUE,dimnames=list(c("total","exact","coarse"),fields))
   if (component != "all") values <- values[component,,drop=FALSE]
   out <- data.frame(component = rownames(values), values, row.names=NULL)
-  attr(out, "available") <- component != "coarse"
+  attr(out, "available") <- TRUE
   out
 }
 
@@ -242,25 +241,6 @@ remove_selection_cache <- function(object) {
   a <- .analysis(object)
   if (!any(lengths(a$fit$execution$module_state))) return(object)
   .same_population(object,a$spec,BayesTools::bt_drop_module_cache(a$fit))
-}
-
-selection_sampler_info <- function(clear = FALSE, fit = NULL) {
-  .flag(clear, "clear")
-  if (is.null(fit)) {
-    return(data.frame(component = "coarse_corrected", proposed = NA_real_, accepted = NA_real_,
-                      correction_rejected = NA_real_, acceptance_rate = NA_real_))
-  }
-  a <- .analysis(fit)
-  if (clear) .invalid("A fitted sampler record cannot be cleared.")
-  info <- data.frame(sampler = if (.selected(a)) "JAGS" else NA_character_, min_acceptance = NA_real_,
-             samplers = if (.selected(a)) length(a$fit$execution$samplers) else NA_integer_,
-             fallback_samplers = NA_real_, fallback_low_acceptance = NA_real_,
-             sampling_proposed = NA_real_, sampling_accepted = NA_real_, sampling_judged = NA_real_,
-             acceptance_rate = NA_real_, min_sampler_rate = NA_real_, complete = FALSE)
-  attr(info,"requested") <- a$sampler_policy
-  attr(info,"effective") <- "jags.default"
-  attr(info,"assignments") <- a$fit$execution$samplers
-  info
 }
 
 .sensitivity_settings <- function(max_posterior_samples = 256L, latent_samples = 512L,

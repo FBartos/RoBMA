@@ -63,18 +63,28 @@ independent Gaussian event probabilities use analytic Normal CDFs.}
 \item{...}{Interpretation method arguments or sensitivity simulation settings.}
 }
 \details{
-The process-local exact normalizer cache reuses only identical event inputs.
-An automatic byte budget uses the smaller of one quarter of available memory
-and 4 GiB. Set \code{selection.cache_max_bytes} to zero to disable caching.
+Exact likelihoods and coarse proposals use distinct keys in one bounded
+process-local cache. Each component may use the available budget. The
+automatic limit is the smaller of one quarter of available memory and
+4 GiB. Set \code{selection.cache_max_bytes} to zero to disable caching.
 With \code{selection.cache_retain = TRUE}, the fitted object stores the
-exact cache from each worker. The saved entries can substantially increase
-memory use and file size. Compatible entries are restored when extending a
-fit, within the current byte limit. Removing the saved cache leaves the
-draws and derived results intact. The sampler count describes the fitted
-JAGS graph. The \code{requested} attribute gives the original policy,
-\code{effective} names the active backend and \code{assignments} lists
-the JAGS samplers and their nodes. Corrected coarse sampler counters
-are unavailable and remain missing.
+cache from each worker. Saved entries increase memory use and file size.
+Compatible entries are restored when extending a fit, within the current
+byte limit. Removing the saved cache preserves the posterior and sampler
+reports.
+
+Without a fit, the sampler report counts process-local corrections since
+the last reset. With a fit it aggregates corrected samplers over chains
+and extensions. Counts for sampling exclude adaptation and include burn-in
+and iterations between thinned draws. For a block of d directions, the
+judged rate is the acceptance fraction to the power 1/d. The minimum
+covers samplers with at least 1,000 proposals. Undefined rates are missing.
+The \code{requested}, \code{effective} and \code{assignments} attributes
+separate settings from actual sampler ownership. \code{details} records
+the individual samplers, adaptation outcomes, exact updates and prior
+refreshes. \code{probabilities} contains the requested transition-time
+probabilities aligned with the retained draws. The \code{nested_weights}
+attribute describes any shared weight coordinates.
 
 The sensitivity calculation draws fresh values from the pre-selection
 distribution of each retained Gaussian source. Connected groups share the

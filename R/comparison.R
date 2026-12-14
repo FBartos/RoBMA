@@ -317,56 +317,48 @@ BIC.brma <- function(object, ...) {
 # Model odds compare the same observations under independent model fits.
 # A repeated bridge retains every paired estimate, separate from the
 # difference of the two per-model medians.
-.evidence_matrix <- function(models) {
-  if (length(models) < 2L) .invalid("Supply at least two fitted models.")
+.evidence_values <- function(models) {
   analyses <- lapply(models, .analysis)
   if (length(unique(vapply(analyses, .outcome_id, ""))) != 1L) {
     .invalid("Compare models fitted to the same outcome data.")
   }
-  values <- lapply(analyses, function(a) {
-    logml <- a$results[["bridge"]]$logml
-    if (is.null(logml)) logml <- a$results[["logml"]]
-    if (!length(logml)) .evidence_error("Call add_marglik() on each model before comparing evidence.")
-    if (!is.numeric(logml) || any(!is.finite(logml))) .evidence_error("Invalid stored marginal likelihood.")
-    logml
+  lapply(analyses, function(a) {
+    evidence <- a$results[["bridge"]]
+    if (is.null(evidence)) evidence <- a$results[["logml"]]
+    if (is.null(evidence)) .evidence_error("Call add_marglik() on each model before comparing evidence.")
+    evidence
   })
-  n <- max(lengths(values))
-  if (any(lengths(values) != n)) {
-    warning("Unequal numbers of marginal likelihoods. Shorter sets of repetitions are recycled.", call. = FALSE)
-  }
-  list(values = matrix(unlist(lapply(values, rep_len, length.out = n), use.names = FALSE),
-                       nrow = n, ncol = length(models)),
-       medians = vapply(values, stats::median, numeric(1)))
-}
-
-.compare_bf <- function(x1, x2, logarithm, labels) {
-  .flag(logarithm, "log")
-  if (!inherits(x2, "brma")) .invalid("The second model must be a brma analysis.")
-  logml <- .evidence_matrix(list(x1, x2))
-  report <- if (logarithm) identity else exp
-  value <- report(logml$values[, 1L] - logml$values[, 2L])
-  if (length(value) == 1L) return(structure(list(bf = value, log = logarithm), class = "bf_default"))
-  structure(list(bf = value, bf_median_based = report(logml$medians[1L] - logml$medians[2L]),
-                 log = logarithm), class = c("bf.brma", "bf_bridge_list"), model_names = labels)
 }
 
 bf.brma <- function(x1, x2, log = FALSE, ...) {
   .analysis(x1)
   .no_dots(...)
-  .compare_bf(x1, x2, log, c(deparse1(substitute(x1)), deparse1(substitute(x2))))
+  if (!inherits(x2, "brma")) .invalid("The second model must be a brma analysis.")
+  values <- .evidence_values(list(x1, x2))
+  result <- BayesTools::bf(values[[1L]], values[[2L]], log = log)
+  if (inherits(result, "bf_bridge_list")) {
+    class(result) <- c("bf.brma", class(result))
+    attr(result, "model_names") <- c(deparse1(substitute(x1)), deparse1(substitute(x2)))
+  }
+  result
 }
 
 bayes_factor.brma <- bf.brma
 
-as.data.frame.bf.brma <- function(x, row.names = NULL, optional = FALSE, ...) {
+print.bf.brma <- function(x, digits = max(3L, getOption("digits") - 3L), ...) {
   .no_dots(...)
-  n <- length(x$bf)
-  key <- if (x$log) "log_BF" else "BF"
-  data.frame(component = rep(c("repetitions", "summary"), c(n, 4L)),
-    parameter = c(sprintf("%s[%d]", key, seq_len(n)),
-                  paste0(key, c("_median_based", "_minimum", "_maximum", "_IQR"))),
-    value = c(x$bf, x$bf_median_based, range(x$bf), stats::IQR(x$bf)),
-    row.names = row.names, stringsAsFactors = FALSE)
+  labels <- attr(x, "model_names", exact = TRUE)
+  cat(if (x$log) "Log Bayes factor" else "Bayes factor", " for ", labels[1L], " over ", labels[2L],
+      " from ", length(x$bf), " repetitions\n", sep = "")
+  values <- as.data.frame(x)
+  print(values[values$component == "summary", c("parameter", "value")],
+        row.names = FALSE, digits = digits)
+  invisible(x)
+}
+
+as.data.frame.bf.brma <- function(x, row.names = NULL, optional = FALSE,
+                                  stringsAsFactors = FALSE, ...) {
+  NextMethod("as.data.frame")
 }
 
 post_prob.brma <- function(x, ..., prior_prob = NULL, model_names = NULL) {
@@ -375,26 +367,10 @@ post_prob.brma <- function(x, ..., prior_prob = NULL, model_names = NULL) {
   keep <- vapply(models, inherits, logical(1), "brma")
   if (sum(keep) < 2L) .invalid("Supply at least two fitted brma models.")
   if (any(!keep)) warning("Objects not of class 'brma' are ignored.", call. = FALSE)
-  n <- sum(keep)
-  logml <- .evidence_matrix(models[keep])$values
+  values <- .evidence_values(models[keep])
   if (is.null(model_names)) {
     expressions <- as.list(substitute(list(x, ...)))[-1L][keep]
     model_names <- vapply(expressions, deparse1, "", USE.NAMES = FALSE)
   }
-  if (!is.character(model_names) || anyNA(model_names) || !is.null(dim(model_names)) ||
-      length(model_names) != n || any(!nzchar(model_names))) .invalid("Supply one name per model.")
-  if (is.null(prior_prob)) prior_prob <- rep(1, n)
-  if (!is.numeric(prior_prob) || length(prior_prob) != n || !is.null(dim(prior_prob)) ||
-      any(!is.finite(prior_prob) | prior_prob < 0) || !any(prior_prob > 0)) {
-    .invalid("Supply one nonnegative finite weight per model, with positive total mass.")
-  }
-  active <- prior_prob > 0
-  probability <- matrix(0, nrow(logml), n, dimnames = list(NULL, make.unique(model_names)))
-  for (i in seq_len(nrow(logml))) {
-    z <- logml[i, active]
-    z <- (z - max(z)) + log(prior_prob[active])
-    mass <- exp(z - max(z))
-    probability[i, active] <- mass / sum(mass)
-  }
-  if (nrow(probability) == 1L) probability[1L, ] else probability
+  do.call(BayesTools::post_prob, c(unname(values), list(prior_prob = prior_prob, model_names = model_names)))
 }

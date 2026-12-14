@@ -170,6 +170,7 @@ extern "C" SEXP rm_pair_scores(SEXP mean, SEXP sd, SEXP data, SEXP prior, SEXP r
   return ans;
 }
 
+#include "surrogate.h"
 extern "C" SEXP rm_selection_batch(SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_selection_snapshot(SEXP);
 extern "C" SEXP rm_selection_cache(SEXP, SEXP);
@@ -187,6 +188,7 @@ static const R_CallMethodDef routines[] = {
   {nullptr, nullptr, 0}
 };
 extern "C" void attribute_visible R_init_RoBMA(DllInfo *dll) {
+  rm::active_proposal=reinterpret_cast<rm::Proposal>(R_GetCCallable("BayesTools","bt_current_proposal_v1"));
   R_registerRoutines(dll, nullptr, routines, nullptr, nullptr);
   R_useDynamicSymbols(dll, FALSE);
   R_forceSymbols(dll, TRUE);

@@ -63,11 +63,13 @@ test_that("Bayes factors and model probabilities operate on complete joint evide
   a <- add_marglik(comparison_fit())
   b <- add_marglik(comparison_fit(-.10))
   exact <- sum(log_lik(a)[1L, ] - log_lik(b)[1L, ])
-  expect_equal(bridgesampling::logml(a) - logml(b), exact)
-  expect_equal(bridgesampling::bf(a, b, log = TRUE)$bf, exact)
+  expect_equal(BayesTools::logml(a) - logml(b), exact)
+  expect_equal(BayesTools::bf(a, b, log = TRUE)$bf, exact)
   expect_equal(bayes_factor(a, b)$bf, exp(exact))
+  expect_s3_class(bf(a, b), "bf_default")
+  expect_equal(BayesTools::bayes_factor(a, b)$bf, exp(exact))
   expect_equal(post_prob(a, b, prior_prob = c(3, 1)), c(a = plogis(exact + log(3)), b = plogis(-exact - log(3))))
-  expect_identical(bridgesampling::post_prob(a, b, prior_prob = c(0, 1)), c(a = 0, b = 1))
+  expect_identical(BayesTools::post_prob(a, b, prior_prob = c(0, 1)), c(a = 0, b = 1))
   expect_error(post_prob(a, b, prior_prob = c(0, 0)), "positive total")
   expect_error(bf(a, comparison_fit()), "add_marglik")
   expect_error(bf(a, add_marglik(comparison_fit(y = rep(1, 6)))), "same outcome data")
@@ -150,4 +152,33 @@ test_that("product and best selection share a retained source identity", {
   expect_false(identical(target, attr(log_lik(different), "RoBMA_target")))
   integrated <- fit("best", condition = "integrate")
   expect_false(identical(target, attr(log_lik(integrated), "RoBMA_target")))
+})
+
+test_that("evidence generics are shared between the paired packages", {
+  for (generic in c("bridge_sampler", "bf", "bayes_factor", "logml", "post_prob")) {
+    expect_identical(getExportedValue("RoBMA", generic), getExportedValue("BayesTools", generic))
+  }
+})
+
+test_that("a scalar numeric evidence comparison has a full-precision tabular value", {
+  for (logarithm in c(FALSE, TRUE)) {
+    value <- bf(.5, -1, log = logarithm)
+    table <- as.data.frame(value)
+    expect_identical(names(table), c("component", "parameter", "value"))
+    expect_identical(as.character(table$parameter), if (logarithm) "log_BF" else "BF")
+    expect_equal(table$value, if (logarithm) 1.5 else exp(1.5))
+    expect_equal(data.frame(value), table)
+  }
+})
+
+test_that("numeric repetitions keep the same estimate and summary layout as fitted models", {
+  numerator <- c(-1, -3, -2)
+  denominator <- c(-3, -4, -7)
+  value <- bayes_factor(numerator, denominator, log = TRUE)
+  table <- as.data.frame(value)
+  expect_equal(data.frame(value), table)
+  expect_identical(as.character(table$component), c(rep("repetitions", 3), rep("summary", 4)))
+  expect_equal(table$value[1:3], numerator - denominator)
+  expect_equal(table$value[4], median(numerator) - median(denominator))
+  expect_equal(table$value[5:7], c(range(numerator - denominator), IQR(numerator - denominator)))
 })

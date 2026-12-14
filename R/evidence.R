@@ -231,28 +231,43 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   isTRUE(a$multilevel) && a$family == "normal" && !.selected(a) && is.null(a$V)
 }
 
+# Every proposal, including the scalar path for fixed models, passes
+# through the same map from bridge coordinates to the fitted target.
+.bridge_callback <- function(batch) {
+  force(batch)
+  scalar <- function(theta) {
+    draws <- matrix(theta, nrow = 1L, dimnames = list(NULL, names(theta)))
+    batch(draws)[[1L]]
+  }
+  structure(scalar, bt_batch = batch)
+}
+
 .bridge_likelihood <- function(a, plan) {
   force(a)
   force(plan)
-  function(theta) {
+  .bridge_callback(function(draws) {
     if (length(plan$omega)) {
-      weights <- plan$fixed
-      if (is.null(weights)) {
-        free <- theta[names(plan$laws)]
+      if (is.null(plan$fixed)) {
+        free <- draws[, names(plan$laws), drop = FALSE]
         if (isTRUE(plan$log_scale)) {
           free <- exp(free)
           if (any(!is.finite(free) | free == 0)) .evidence_error("A proposed log weight cannot be represented.")
         }
-        weights <- c(1, free)
-        if (plan$type == "cumulative") weights <- cumprod(weights)
+        if (plan$type == "cumulative") {
+          for (j in seq_len(ncol(free))[-1L]) free[, j] <- free[, j-1L] * free[, j]
+        }
+        weights <- cbind(1, free)
+      } else {
+        weights <- matrix(plan$fixed, nrow(draws), length(plan$fixed), byrow = TRUE)
       }
-      theta[plan$omega] <- weights[plan$map]
+      omega <- weights[, plan$map, drop = FALSE]
+      colnames(omega) <- plan$omega
+      draws <- cbind(draws, omega)
     }
-    if (!is.null(a$bias)) theta["bias_indicator"] <- 1
-    draws <- matrix(theta, nrow = 1L, dimnames = list(NULL, names(theta)))
-    if (.integrated_cluster(a)) return(sum(.cluster_terms(a, "cluster", TRUE, draws)))
+    if (!is.null(a$bias)) draws <- cbind(draws, bias_indicator = 1)
+    if (.integrated_cluster(a)) return(rowSums(.cluster_terms(a, "cluster", TRUE, draws)))
     .joint_log_lik(a, draws)
-  }
+  })
 }
 
 .bridge_count <- function(x, name) {

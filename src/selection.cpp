@@ -13,6 +13,7 @@
 #include <JRmath.h>
 
 #include "hermite.h"
+#include "surrogate.h"
 #include <list>
 #include <thread>
 #include <exception>
@@ -22,34 +23,55 @@
 #include <string>
 
 namespace {
-// Process-local, exact memoization. Keys own the complete statistical
-// inputs. A hit never borrows a different quadrature budget or seed.
+// Exact and rounded normalizers share an eviction order and one budget.
+// The first key byte identifies the namespace. No caller can request a
+// rounded value through the exact likelihood, including after restore.
 class NormalizerCache {
   using Order = std::list<std::string>;
   struct Value { double result; Order::iterator key; };
+  struct Counts {
+    std::size_t bytes=0, peak=0, entries=0;
+    double hits=0, misses=0, evictions=0, failures=0;
+    void report(double *out) const {
+      out[1]=double(bytes); out[2]=double(peak); out[3]=double(entries);
+      out[4]=hits; out[5]=misses; out[6]=evictions; out[7]=0; out[8]=failures;
+    }
+  };
+  Counts counts[2];
   Order order;
   std::unordered_map<std::string,Value> values;
   std::mutex guard;
-  std::size_t limit=0, bytes=0, peak=0;
-  double hits=0, misses=0, evictions=0, failures=0;
+  std::size_t limit=0, peak=0;
+  static int component(const std::string& key) {return key.front()=='C' ? 1 : 0;}
+  std::size_t bytes() const {return counts[0].bytes+counts[1].bytes;}
   static std::size_t charge(const std::string& key) {
     return 2*(key.size()+1+sizeof(std::string))+sizeof(Value)+10*sizeof(void*);
   }
-  void clear() {
-    order.clear();
-    decltype(values)().swap(values);
-    bytes=peak=0; hits=misses=evictions=failures=0;
+  void clear(int mask) {
+    if(mask==3) {
+      order.clear();
+      decltype(values)().swap(values);
+    } else {
+      for(auto i=order.begin();i!=order.end();) {
+        if(mask & (1<<component(*i))) {
+          values.erase(*i);
+          i=order.erase(i);
+        } else ++i;
+      }
+    }
+    for(int j=0;j<2;++j) if(mask & (1<<j)) counts[j]=Counts{};
+    peak=std::max(counts[0].peak,counts[1].peak);
   }
 public:
-  void configure(double size,bool reset,double *report=nullptr) {
+  void configure(double size,int mask,double *report) {
     std::lock_guard<std::mutex> lock(guard);
-    if(size>=0 && double(limit)!=size) {limit=std::size_t(size); reset=true;}
-    if(reset) clear();
-    if(report) {
-      report[0]=double(limit);report[1]=double(bytes);report[2]=double(peak);
-      report[3]=double(values.size());report[4]=hits;report[5]=misses;
-      report[6]=evictions;report[7]=0;report[8]=failures;
-    }
+    if(size>=0 && double(limit)!=size) {limit=std::size_t(size); mask=3;}
+    if(mask) clear(mask);
+    counts[0].report(report+9);
+    counts[1].report(report+18);
+    for(int j=1;j<9;++j) report[j]=report[9+j]+report[18+j];
+    report[0]=report[9]=report[18]=double(limit);
+    report[2]=double(peak);
   }
   // Serialize least recent entries first. No language-runtime calls are
   // made with the cache locked. Keys and results have value semantics.
@@ -80,7 +102,12 @@ public:
       src+=sizeof(size);
       std::memcpy(&result,src+size,sizeof(result));
       if(!std::isfinite(result)) throw std::runtime_error("Invalid cached normalizer");
-      remember(std::string(reinterpret_cast<const char*>(src),size),result);
+      std::string key(reinterpret_cast<const char*>(src),size);
+      // Earlier exact-only snapshots contain just the packed doubles.
+      if(size % sizeof(double)==0) key.insert(key.begin(),'E');
+      else if(size % sizeof(double)!=1 || (key.front()!='E' && key.front()!='C'))
+        throw std::runtime_error("Unknown cache component");
+      remember(key,result);
       src+=size+sizeof(result);
       length-=size;
     }
@@ -91,27 +118,34 @@ public:
   }
   bool lookup(const std::string& key,double& result) {
     std::lock_guard<std::mutex> lock(guard);
+    auto& tally=counts[component(key)];
     auto found=values.find(key);
-    if(found==values.end()){++misses; return false;}
-    ++hits;
+    if(found==values.end()){++tally.misses; return false;}
+    ++tally.hits;
     order.splice(order.begin(),order,found->second.key);
     result=found->second.result;
     return true;
   }
   void remember(const std::string& key,double result) {
     std::lock_guard<std::mutex> lock(guard);
-    if(charge(key)>limit || values.find(key)!=values.end()) return;
-    while(!order.empty() && charge(key)>limit-bytes) {
-      bytes-=charge(order.back());
-      values.erase(order.back()); order.pop_back(); ++evictions;
+    const std::size_t cost=charge(key);
+    if(cost>limit || values.find(key)!=values.end()) return;
+    while(!order.empty() && cost>limit-bytes()) {
+      auto& victim=counts[component(order.back())];
+      victim.bytes-=charge(order.back());
+      --victim.entries; ++victim.evictions;
+      values.erase(order.back()); order.pop_back();
     }
+    auto& tally=counts[component(key)];
     try {
       order.push_front(key);
       try { values.emplace(key,Value{result,order.begin()}); }
       catch(...) {order.pop_front();throw;}
-      bytes+=charge(key);
-      peak=std::max(peak,bytes);
-    } catch(const std::bad_alloc&) {++failures;}
+      ++tally.entries;
+      tally.bytes+=cost;
+      tally.peak=std::max(tally.peak,tally.bytes);
+      peak=std::max(peak,bytes());
+    } catch(const std::bad_alloc&) {++tally.failures;}
   }
 };
 NormalizerCache cache;
@@ -385,6 +419,25 @@ struct Event {
     int count=best?1:int(std::count_if(region,region+n,[](double v){return v!=0;}));
     double bound=count*std::log(*std::max_element(weights,weights+bins));
     double low=count*std::log(*std::min_element(weights,weights+bins));
+    // A broad transition is smooth on the Hermite mesh. Certify the
+    // omitted tail relative to the estimated event mass, and use the
+    // split integral below for narrow, zero-weight or unresolved cases.
+    if(n<=32 && knots.empty() && std::isfinite(low) && absolute==-infinity) {
+      double previous=-infinity;
+      int spent=0;
+      for(const auto& rule:schedule) {
+        spent+=rule.n;
+        if(spent>opt[3]*opt[4]) break;
+        double value=-infinity;
+        for(int k=0;k<rule.n;++k) {
+          value=logadd(value,std::log(rule.p[k][1])+conditional(mu,load,sd,rule.p[k][0]));
+        }
+        const double tail=bound+std::log(2*cdf(-std::abs(rule.p[0][0])));
+        const double tol=std::min(1.e-9,opt[5]*.01);
+        if(rule.n>=25 && tail<value+std::log(tol) && std::abs(previous-value)<=tol) return value;
+        previous=value;
+      }
+    }
     return normal_integral([&](double z){return conditional(mu,load,sd,z);},knots,bound,low,absolute);
   }
   // Draw from the tilted one-row law. Each successive normalizing mass
@@ -464,10 +517,33 @@ struct Event {
     }
     throw std::runtime_error("Dense selection normalizer did not meet the integration tolerance");
   }
+  struct Rule {int n;const double (*p)[2];};
+  inline static constexpr Rule schedule[]={
+    {9,gh9},{15,gh15},{25,gh25},{41,gh41},{67,gh67},{105,gh105}
+  };
+
+  // Coarse work is a property of the event, never of previous calls.
+  // Choose the highest affordable rung up to the configured cap.
+  const Rule* proposal_rule(int max_rules,int dimension,bool uniforms=false) const {
+    const Rule* selected=nullptr;
+    for(const Rule& rule:schedule) {
+      if(max_rules--<=0) break;
+      double cost=1.;
+      for(int k=0;k<dimension;++k) {
+        cost*=rule.n;
+        if(cost>(uniforms?opt[2]:opt[3])*opt[4]) return selected;
+      }
+      // The dense transform needs strictly interior probabilities.
+      if(uniforms && !(cdf(rule.p[0][0])<1. && cdf(rule.p[rule.n-1][0])>0.)) break;
+      selected=&rule;
+    }
+    return selected;
+  }
+
   // A covariance with a common factor and disjoint exchangeable children
   // has an exact one-dimensional integral at each internal node. Verify
   // every entry of the supplied matrix before using this representation.
-  double nested(const double* mu, const double* cov, bool scaled) const {
+  double nested(const double* mu, const double* cov, bool scaled,int max_rules=0) const {
     Vec unit(n,1.);
     if(scaled) std::copy(se,se+n,unit.begin());
     if(n<3) return std::numeric_limits<double>::quiet_NaN();
@@ -546,10 +622,19 @@ struct Event {
       }
       return total;
     };
-    struct Rule {int n;const double (*p)[2];};
+    if(max_rules>0) {
+      const auto* rule=proposal_rule(max_rules,2);
+      if(!rule) return 0.;
+      double value;
+      if(best) {
+        value=W[1];
+        for(int j=2;j<=levels;++j) value+=(W[j]-W[j-1])*integrate(rule->p,rule->n,j);
+      } else value=integrate(rule->p,rule->n,0);
+      return value>0 && std::isfinite(value) ? std::log(value) : 0.;
+    }
     double previous=0;
     int cost=0;
-    for(auto rule:{Rule{9,gh9},Rule{15,gh15},Rule{25,gh25},Rule{41,gh41},Rule{67,gh67},Rule{105,gh105}}) {
+    for(auto rule:schedule) {
       cost+=rule.n*rule.n;
       if(common==0. || cost>opt[3]*opt[4] || min_width<.32) break;
       double val;
@@ -632,20 +717,131 @@ struct Event {
     int count=best?1:int(std::count_if(region,region+n,[](double v){return v!=0;}));
     return normal_integral(outer,knots,count*upper,count*lower);
   }
+  std::string cache_key(const double* mu,const double* cov,const rm::Grid* grid) const {
+    std::string key(1,grid?'C':'E');
+    auto append=[&](const double* values,std::size_t count) {
+      key.append(reinterpret_cast<const char*>(values),sizeof(double)*count);
+    };
+    double dimensions[]={double(n),double(bins),double(best)};
+    append(dimensions,3); append(mu,n); append(cov,std::size_t(n)*n); append(se,n); append(region,n);
+    append(cuts,bins-1); append(weights,bins); append(rank,bins); append(opt,7);
+    if(grid) {
+      double controls[]={grid->mean,grid->variance,grid->log_weight,double(grid->max_rules)};
+      append(controls,4);
+    }
+    return key;
+  }
+
+  // Tensor integration of the same conditional Gaussian construction
+  // as the full evaluator. No quasi-random fallback is used in proposals.
+  double proposal_dense(const double* mu,const double* cov,int max_rules) const {
+    const Rule* rule=proposal_rule(max_rules,n-1,true);
+    if(!rule) return 0.;
+    const Gaussian g(n,cov,true);
+    Vec u(n-1);
+    std::size_t points=1;
+    for(int k=1;k<n;++k) points*=rule->n;
+    double sum=-infinity;
+    for(std::size_t index=0;index<points;++index) {
+      auto code=index;
+      double term=0.;
+      for(double& x:u) {
+        auto node=rule->p[code%rule->n];
+        x=cdf(node[0]);
+        term+=std::log(node[1]);
+        code/=rule->n;
+      }
+      if(best) {
+        double value=W[1];
+        for(int j=2;j<=levels;++j) value+=(W[j]-W[j-1])*std::exp(sequence(mu,g,u,j));
+        if(value<0) return 0.;
+        term+=std::log(value);
+      } else term+=sequence(mu,g,u,0);
+      sum=logadd(sum,term);
+    }
+    return sum;
+  }
+
+  double proposal_integral(const double* mu,const double* cov,int max_rules) const {
+    Vec load(n),sd(n);
+    if(factor(cov,load,sd)) {
+      if(std::all_of(load.begin(),load.end(),[](double x){return x==0.;}))
+        return conditional(mu,load,sd,0.);
+      const auto* rule=proposal_rule(max_rules,1);
+      if(!rule) return 0.;
+      double sum=-infinity;
+      for(int i=0;i<rule->n;++i) {
+        const auto node=rule->p[i];
+        sum=logadd(sum,std::log(node[1])+conditional(mu,load,sd,node[0]));
+      }
+      return sum;
+    }
+    double result=nested(mu,cov,true,max_rules);
+    if(std::isnan(result)) result=nested(mu,cov,false,max_rules);
+    if(std::isnan(result)) result=proposal_dense(mu,cov,max_rules);
+    return result;
+  }
+
+  static double grid_point(double x,double step,double origin=0.,bool upward=false) {
+    if(!(step>0.) || !std::isfinite(step)) return x;
+    double index=(x-origin)/step;
+    if(!std::isfinite(index)) return x;
+    double value=origin+step*(upward ? std::ceil(index) : std::round(index));
+    // A nonrepresentable grid coordinate retains its original value.
+    return std::isfinite(value) && (!upward || value>=x) ? value : x;
+  }
+
+  double proposal(const double* mu,const double* cov,const Gaussian& g,rm::Surrogate& request) const {
+    if(publication) return publications([&](const Event& e){return e.proposal(mu,cov,g,request);});
+    const auto& grid=request.grid;
+    if(n==1 || grid.max_rules<3 ||
+       std::all_of(weights,weights+bins,[](double w){return w==1.;})) return normalizer(mu,cov,g);
+    bool random=false;
+    for(int i=0;i<n;++i) if(region[i] && cov[i*n+i]>0.) random=true;
+    if(!random) return normalizer(mu,cov,g);
+    request.used=true;
+    const double unit=*std::max_element(se,se+n);
+    Vec center(mu,mu+n), variance(cov,cov+std::size_t(n)*n), w(weights,weights+bins);
+    for(int i=0;i<n;++i) {
+      auto& diagonal=variance[i*n+i];
+      if(diagonal==0.) continue;
+      center[i]=grid_point(mu[i],grid.mean*unit);
+      // The perturbation is diagonal and nonnegative. Every
+      // off-diagonal covariance and deterministic coordinate survives.
+      diagonal=grid_point(diagonal,grid.variance*unit*unit,se[i]*se[i],true);
+    }
+    Event anchor=*this;
+    for(int j=0;j<bins;++j) if(w[j]>0. && grid.log_weight>0.) {
+      double value=std::exp(grid_point(std::log(w[j]),grid.log_weight));
+      if(value>0. && std::isfinite(value)) w[j]=value;
+      anchor.W[int(rank[j])]=w[j];
+    }
+    anchor.weights=w.data();
+    std::string key;
+    if(cache.enabled()) {
+      key=anchor.cache_key(center.data(),variance.data(),&grid);
+      double cached;
+      if(cache.lookup(key,cached)) return cached;
+    }
+    // A failed numerical rule has a unit normalizer. This finite
+    // surrogate changes neither the Gaussian factor nor observed bins.
+    double result=0.;
+    try {
+      result=anchor.proposal_integral(center.data(),variance.data(),grid.max_rules);
+      if(!std::isfinite(result)) result=0.;
+    } catch(const std::domain_error&) { result=0.; }
+      catch(const std::runtime_error&) { result=0.; }
+    if(!key.empty()) cache.remember(key,result);
+    return result;
+  }
+
   double normalizer(const double *mu,const double *cov,const Gaussian& g) const {
     if(publication) return publications([&](const Event& e){return e.normalizer(mu,cov,g);});
     if (std::all_of(region,region+n,[](double i){return i==0;})) return 0.;
     if (std::all_of(weights,weights+bins,[](double w){return w==1.;})) return 0.;
     std::string key;
     if(n>1 && cache.enabled()) {
-      // No rounded coordinates. Include every effective event input, even
-      // threshold orientation, seed, tolerance and the exempt-row mask.
-      auto append=[&](const double* values,std::size_t count) {
-        key.append(reinterpret_cast<const char*>(values),sizeof(double)*count);
-      };
-      double dimensions[]={double(n),double(bins),double(best)};
-      append(dimensions,3); append(mu,n); append(cov,n*n); append(se,n); append(region,n);
-      append(cuts,bins-1); append(weights,bins); append(rank,bins); append(opt,7);
+      key=cache_key(mu,cov,nullptr);
       double cached;
       if(cache.lookup(key,cached)) return cached;
     }
@@ -673,9 +869,10 @@ struct Event {
     for(int i=0;i<n;++i) for(int j=0;j<n;++j) e[i]+=p[8][i+n*j]*delta[j];
     return e;
   }
-  double logpdf(const double *y, const Args& p) const {
+  template<class Normalize>
+  double evaluate(const double *y,const Args& p,Normalize normalize) const {
     Gaussian g(n,p[1]);
-    if(p.size()==8) return g.logpdf(y,p[0])+observed()-normalizer(p[0],p[1],g);
+    if(p.size()==8) return g.logpdf(y,p[0])+observed()-normalize(p[0],p[1],g);
     Vec location=sampling_error(y,p,g);
     bool random=false;
     for(int i=0;i<n;++i) {
@@ -684,7 +881,12 @@ struct Event {
     }
     double ll=g.logpdf(y,p[0]);
     if(!random) return ll;
-    return ll+observed()-normalizer(location.data(),p[9],Gaussian(n,p[9],true));
+    return ll+observed()-normalize(location.data(),p[9],Gaussian(n,p[9],true));
+  }
+  double logpdf(const double *y,const Args& p) const {
+    return evaluate(y,p,[&](const double* m,const double* v,const Gaussian& g) {
+      return normalizer(m,v,g);
+    });
   }
 };
 
@@ -706,7 +908,15 @@ public:
   }
   unsigned long length(const Index& len) const override { return len[0]; }
   double logDensity(const double *x,jags::PDFType,const Args& p,const Index& len) const override {
-    return Event(int(len[0]),int(len[4]),p).logpdf(x,p);
+    const Event event(int(len[0]),int(len[4]),p);
+    double* options=rm::active_proposal ? rm::active_proposal() : nullptr;
+    if(!options) return event.logpdf(x,p);
+    rm::Surrogate request{{options[0],options[1],options[2],int(options[3])}};
+    double result=event.evaluate(x,p,[&](const double* m,const double* v,const Gaussian& g) {
+      return event.proposal(m,v,g,request);
+    });
+    if(request.used) options[4]=1.;
+    return result;
   }
   void randomSample(double*,const Args&,const Index&,jags::RNG*) const override {
     throw std::logic_error("drmselected requires observed outcomes");
@@ -734,6 +944,7 @@ class Module final: public jags::Module {
 public:
   Module(): jags::Module("RoBMA") { insert(new Selected); insert(new Selected(true)); insert(new Project); }
   ~Module() override {
+      unload();
     for(auto f:functions()) delete f;
     for(auto d:distributions()) delete d;
   }
@@ -858,10 +1069,13 @@ extern "C" SEXP rm_project(SEXP covariance, SEXP noise) {
 extern "C" SEXP rm_selection_cache(SEXP budget, SEXP clear) {
   if(TYPEOF(budget)!=REALSXP || XLENGTH(budget)!=1 || !std::isfinite(REAL(budget)[0]) ||
      REAL(budget)[0]<-1 || REAL(budget)[0]>9007199254740991. ||
-     TYPEOF(clear)!=LGLSXP || XLENGTH(clear)!=1 || LOGICAL(clear)[0]==NA_LOGICAL)
+     XLENGTH(clear)!=1 || (TYPEOF(clear)!=INTSXP && TYPEOF(clear)!=LGLSXP))
     Rf_error("Invalid selection cache settings");
-  SEXP out=PROTECT(Rf_allocVector(REALSXP,9));
-  cache.configure(REAL(budget)[0],LOGICAL(clear)[0],REAL(out));
+  const int mask=TYPEOF(clear)==INTSXP ? INTEGER(clear)[0] :
+    (LOGICAL(clear)[0]==NA_LOGICAL ? -1 : (LOGICAL(clear)[0] ? 3 : 0));
+  if(mask<0 || mask>3) Rf_error("Invalid selection cache component");
+  SEXP out=PROTECT(Rf_allocVector(REALSXP,27));
+  cache.configure(REAL(budget)[0],mask,REAL(out));
   UNPROTECT(1);
   return out;
 }

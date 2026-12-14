@@ -30,17 +30,48 @@
 .option_value <- function(name, value, old) {
   if (identical(old, value)) return(value)
   fail <- function(message) .invalid(paste0("Option '", name, "' ", message))
-  # Distinguish the requested optimization policy from the actual
-  # sampler assignment. Disabling an optional factory is always possible.
-  if (name == "selection.sampler") {
-    if (identical(value,"jags.default") || identical(value,"slice.coarse")) return(value)
-    if (!identical(value,"slice")) fail("must be jags.default, slice or slice.coarse.")
+  if (name=="selection.sampler") {
+    if (!is.character(value) || length(value)!=1L || is.na(value)) fail("must name one sampler.")
+    deprecated <- c(default="jags.default",coarse_corrected="slice.coarse")
+    if (value %in% names(deprecated)) {
+      warning(warningCondition(paste("Use",deprecated[[value]],"in place of",value),
+        class=c("RoBMA_deprecated_option_value","RoBMA_deprecated"),call=NULL))
+      value <- deprecated[[value]]
+    }
+    if (!value %in% c("jags.default","slice","slice.coarse")) fail("must be jags.default, slice or slice.coarse.")
+    return(unname(value))
+  }
+  if (name=="sampler.joint") {
+    if (!is.character(value) || length(value)!=1L ||
+        !value %in% c("auto","off","gaussian","location","bias","clustered","clustered.scale")) {
+      fail("must name a supported joint sampling policy.")
+    }
+    return(unname(value))
+  }
+  if (name=="sampler.probabilities") {
+    if (!is.character(value) || !is.null(dim(value)) || anyNA(value) ||
+        any(!nzchar(value)) || anyDuplicated(value)) fail("needs distinct indicator names.")
+    return(unname(value))
+  }
+  if (name=="selection.coarse_min_acceptance") {
+    if (!is.numeric(value) || length(value)!=1L || !is.finite(value) || value<0 || value>1) fail("must be in [0,1].")
+    return(as.numeric(value))
+  }
+  if (name=="selection.coarse_grid") {
+    if (!is.numeric(value) || !is.null(dim(value)) || length(value)!=3L ||
+        !setequal(names(value),names(old)) || any(!is.finite(value) | value<0)) {
+      fail("needs nonnegative mean, variance and log_weight steps.")
+    }
+    return(value[names(old)])
+  }
+  if (name=="selection.coarse_max_rules") {
+    if (!.positive(value) || value!=floor(value) || value<3 || value>.Machine$integer.max) fail("needs at least three rules.")
+    return(as.integer(value))
   }
   if (name %in% c("sampler.gates","sampler.blocks","sampler.nested.weights")) {
     if (!isTRUE(value) && !isFALSE(value)) fail("must be TRUE or FALSE.")
     return(isTRUE(value))
   }
-  if (name=="sampler.joint" && (identical(value,"auto") || identical(value,"off"))) return(value)
   if (name == "selection.cache_max_bytes") {
     if (identical(value,"auto")) return(value)
     if (!is.numeric(value) || length(value)!=1L || !is.finite(value) || value<0 ||

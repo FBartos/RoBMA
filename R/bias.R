@@ -148,15 +148,32 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   region
 }
 
-.bias_code <- function(plan) {
-  if (is.null(plan)) return(list(code = character(), monitor = character(), data = list()))
+.bias_code <- function(plan, policy = NULL) {
+  nested <- .nested_weights(plan, policy)
+  code <- monitor <- character()
+  data <- samplers <- list()
   n <- length(plan$kind)
-  code <- character()
-  data <- list()
+  if (!n) return(list(code = code, monitor = monitor, data = data, samplers = samplers, nested_weights = nested))
+  register <- function(node, role, scale, distribution, branches = NULL, dimension = 1L, dependent = FALSE) {
+    if (is.null(scale)) return(invisible(NULL))
+    gated <- n > 1L && length(branches) > 0L
+    samplers[[length(samplers) + 1L]] <<- list(
+      node = unname(node), role = role, gate = if (gated) "branch",
+      active = if (gated) as.numeric(branches), scale = unname(scale),
+      dimension = as.integer(dimension), dependent = dependent, distribution = distribution)
+  }
   if (n > 1L) {
     data$branchmass <- plan$prior
     code <- "branch ~ dcat(branchmass)"
+    register("branch", "branch", 1, "categorical")
   } else code <- "branch <- 1"
+  if (nested$realized) {
+    layout <- .nested_graph(nested$branches)
+    code <- c(code, layout$code)
+    register("nestedA", "weight", .25, "beta", nested$branches, dependent = TRUE)
+    register("nestedV", "weight", 1/sqrt(12), "beta", nested$branches)
+    register("nestedU", "weight", 1/sqrt(12), "beta", nested$branches[["fine"]])
+  }
   monitor <- c(bias_indicator = "branch")
   slopes <- list(PET = character(), PEESE = character())
   bins <- length(plan$cuts) - 1L
@@ -165,23 +182,33 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
     if (p$kind %in% names(slopes)) {
       raw <- paste0("slope", j)
       code <- c(code, bt_law_jags(p$law, raw))
+      register(raw, "bias_slope", .bias_proposal_scale(p$law), p$law$distribution, j)
       slopes[[p$kind]] <- c(slopes[[p$kind]], sprintf("%s * equals(branch, %d)", raw, j))
     }
     if (bins == 1L) next
     weights <- rep("1", bins)
     if (p$kind == "selection") {
       k <- length(p$steps) + 1L
-      if (p$weights$type == "fixed") {
+      if (j %in% nested$branches) {
+        weights <- layout$weights[[match(j, nested$branches)]][plan$map[[j]]]
+      } else if (p$weights$type == "fixed") {
         weights <- sprintf("%.17g", p$weights$omega[plan$map[[j]]])
       } else if (p$weights$type == "independent") {
-        names <- paste0("weight", j, "bin", seq.int(2L,k))
-        code <- c(code, vapply(names, function(name) bt_law_jags(p$weights$prior, name), ""))
-        if (p$weights$scale == "log_omega") names <- paste0("exp(", names, ")")
-        weights <- c("1", names)[plan$map[[j]]]
+        nodes <- paste0("weight", j, "bin", seq.int(2L,k))
+        code <- c(code, vapply(nodes, function(name) bt_law_jags(p$weights$prior, name), ""))
+        scale <- .bias_proposal_scale(p$weights$prior)
+        for (node in nodes) register(node, "weight", scale, p$weights$prior$distribution, j)
+        if (p$weights$scale == "log_omega") nodes <- paste0("exp(", nodes, ")")
+        weights <- c("1", nodes)[plan$map[[j]]]
       } else {
         alpha <- paste0("alpha", j)
         data[[alpha]] <- p$weights$alpha
-        code <- c(code, sprintf("part%d[1:%d] ~ ddirch(%s[])", j, k, alpha))
+        node <- sprintf("part%d[1:%d]", j, k)
+        code <- c(code, sprintf("%s ~ ddirch(%s[])", node, alpha))
+        total <- sum(p$weights$alpha)
+        fraction <- p$weights$alpha / total
+        scale <- sqrt(max(fraction * (1-fraction)) / (1 + total))
+        if (is.finite(scale) && scale > 0) register(node, "weight", scale, "dirichlet", j, dimension = k)
         weights <- vapply(plan$map[[j]], function(i) {
           if (i == 1L) "1" else sprintf("sum(part%d[%d:%d])", j, i, k)
         }, "")
@@ -201,7 +228,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
       monitor[sprintf("omega[%d]", j)] <- id
     }
   }
-  list(code = code, monitor = monitor, data = data)
+  list(code = code, monitor = monitor, data = data, samplers = samplers, nested_weights = nested)
 }
 
 # A selected observation factors into its bin probability and a truncated

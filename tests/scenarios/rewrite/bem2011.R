@@ -51,8 +51,7 @@ point_test <- function(fit, mu, method, samples = NULL) {
 }
 compare <- function(kind) {
   fit <- single[[kind]]
-  if (!requireNamespace("bridgesampling", quietly = TRUE)) stop("Install bridgesampling.")
-  cv <- function(x) 100 * bridgesampling::error_measures(bridge_sampler(x))[["cv"]]
+  cv <- function(x) 100 * BayesTools::bt_bridge_error_measures(bridge_sampler(x))[["cv"]]
   full_cv <- cv(fit)
   do.call(rbind, lapply(seq_along(nulls), function(i) {
     mu <- nulls[i]
@@ -90,6 +89,53 @@ evidence <- function(null, variance) {
 pet_bf$quadrature <- evidence(0, .5) / vapply(nulls, evidence, numeric(1), variance = 0)
 stopifnot(all(is.finite(pet_bf$quadrature)), all(pet_bf$bridge > 0),
           all(is.finite(selection_bf$bridge)), all(selection_bf$bridge > 0))
+# Independent selection evidence under the historical single-model defaults.
+# Assume a positive-direction one-sided .025 cut, weight 1 above the cut,
+# a Uniform(0,1) weight below it, a half-Normal SD sqrt(1/8) for tau
+# and a Normal(0, sqrt(.5)) location prior except at the three fixed nulls.
+# At fixed tau the unselected model is conjugate. Integrate the selection
+# correction over its Gaussian conditional for mu using Gauss-Hermite.
+# Gauss-Legendre integrates tau on its prior probability scale and omega
+# as u^6, with the Jacobian 6*u^5 resolving the near-zero tail.
+selection_reference <- function(order) {
+  uniform <- statmod::gauss.quad.prob(order, dist = "uniform")
+  normal <- statmod::gauss.quad.prob(order, dist = "normal")
+  spread <- qnorm(.5 + uniform$nodes/2, sd = sqrt(1/8))
+  omega <- uniform$nodes^6
+  threshold <- qnorm(.975) * d$se
+  count <- sum(d$d < threshold)
+  log_weights <- log(uniform$weights) + log(6) + 5*log(uniform$nodes) + count*log(omega)
+  log_sum <- function(x) max(x) + log(sum(exp(x - max(x))))
+  integrate_location <- function(t) {
+    sigma <- sqrt(d$se^2 + t^2)
+    sd <- 1/sqrt(2 + sum(sigma^-2))
+    center <- sd^2 * sum(d$d/sigma^2)
+    marginal <- sum(dnorm(d$d, center, sigma, log = TRUE)) +
+      dnorm(center, 0, sqrt(.5), log = TRUE) + log(sqrt(2*pi)*sd)
+    mu <- c(nulls, center + sd * normal$nodes)
+    terms <- matrix(log_weights, length(mu), length(omega), byrow = TRUE)
+    for (j in seq_len(nrow(d))) {
+      p <- pnorm(threshold[j], mu, sigma[j], lower.tail = FALSE)
+      terms <- terms - log(p + outer(1-p, omega))
+    }
+    correction <- apply(terms, 1, log_sum)
+    fixed <- seq_along(nulls)
+    c(marginal + log_sum(correction[-fixed] + log(normal$weights)),
+      correction[fixed] + vapply(nulls, function(m) sum(dnorm(d$d, m, sigma, log = TRUE)), 0))
+  }
+  values <- t(vapply(spread, integrate_location, numeric(length(nulls)+1L)))
+  apply(values + log(uniform$weights), 2L, log_sum)
+}
+# Require absolute log evidences to agree between rules within 1e-5.
+# Each bridge must agree with the finer rule within five estimated
+# Monte Carlo standard errors on the log scale plus .001 numerical slack.
+selection_logml <- selection_reference(144L)
+selection_delta <- abs(selection_logml - selection_reference(96L))
+selection_estimate <- c(logml(single$Selection), vapply(null_fits$Selection, logml, 0))
+selection_error <- abs(selection_estimate - selection_logml)
+selection_limit <- .001 + 5 * c(selection_bf$full_cv[1L], selection_bf$null_cv) / 100
+selection_bf$quadrature <- exp(selection_logml[1L] - selection_logml[-1L])
+stopifnot(all(selection_delta < 1e-5), all(selection_error < selection_limit))
 print(selection_bf)
 print(pet_bf)
 # Allow five combined Monte Carlo standard errors on the log scale

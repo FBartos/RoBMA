@@ -80,7 +80,8 @@ check_loo(object, ...)
     \code{r_eff} or \code{parallel} requests a fresh computation.}
 }
 \details{
-Bridge sampling uses continuous coordinates from a single fitted model.
+Bridge sampling uses \code{BayesTools::bt_bridge()} on the continuous
+coordinates of a single fitted model.
 Posterior draws are split within chains. Point priors remain at their
 declared values and deterministic reported coordinates are reconstructed.
 Cumulative selection weights use independent ratios of successive
@@ -96,8 +97,8 @@ mechanism. This also permits \code{BMA()} and \code{RoBMA()} fits where
 the null components have been explicitly removed.
 Proposal simulation uses the seed recorded at fitting, restoring the
 caller's random-number state after a seeded call. With a null fit seed it
-uses the current random stream. A finite result that exceeded the iteration
-limit remains available with a \code{BayesTools_marglik_iteration_limit}
+uses the current random stream. A finite estimate at the iteration
+limit can remain available with a \code{BayesTools_marglik_iteration_limit}
 warning. A non-finite result raises \code{RoBMA_marglik_repetition_failure}
 and a rank-deficient proposal raises \code{RoBMA_marglik_rank_deficiency}.
 
@@ -156,7 +157,15 @@ under their recorded settings or drops them, according to \code{recompute}.
 Each \code{add_*} function returns an analysis with the new result attached.
 \code{logml()} returns a natural log marginal likelihood, using the median
 of repeated log estimates. \code{bridge_sampler()} extracts the stored
-\pkg{bridgesampling} bridge or bridge list. \code{loo()} and
+\pkg{BayesTools} bridge record. Its \code{logml} and \code{niter}
+fields give one log estimate and iteration count per repetition. The
+\code{diagnostics} data frame contains the corresponding convergence
+and Monte Carlo summaries. Use
+\code{BayesTools::bt_bridge_error_measures(bridge_sampler(object))}
+to inspect estimated uncertainty. The normal method reports a coefficient
+of variation. The warp3 method reports a Monte Carlo standard error on
+the log scale and leaves the coefficient of variation missing. For a fixed or deterministically
+integrated fit, use \code{logml()} directly. \code{loo()} and
 \code{waic()} return \pkg{loo} results with target metadata.
 \code{loo_weights()} returns a draw-by-unit matrix of normalized PSIS weights.
 \code{check_loo()} returns invisible \code{NULL} and warns for problematic
@@ -169,6 +178,7 @@ fit <- brma(yi = c(.1, -.2, .3), sei = rep(.2, 3),
 set.seed(12L)
 scored <- add_marglik(add_waic(add_loo(fit)))
 logml(scored)
+BayesTools::bt_bridge_error_measures(bridge_sampler(scored))
 loo(scored)
 waic(scored)
 }

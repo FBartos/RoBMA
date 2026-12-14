@@ -31,7 +31,7 @@ The probability of all observations together is the input to bridge sampling. A 
 
 ## Limits of this draft
 
-- Inspect the selected sampler with `selection_sampler_info(fit = fit)`. The current direct JAGS backend cannot report corrected coarse sampler acceptance. Some specialized sampler policies remain unavailable.
+- Inspect the selection sampler, correction diagnostics and actual node assignments with `selection_sampler_info(fit = fit)`. A custom update requires eligible model declarations. Set `RoBMA.options(selection.sampler = "jags.default")` for a stock-JAGS comparison.
 - Use bridge sampling for single models. The integrated Gaussian evidence route also covers some mixtures. Conditional z curves for selection models and changing the model formula through `update()` are outside the supported interface.
 - A numerical target can be unavailable at the requested precision. Inspect Monte Carlo errors, particularly for rare events and distant point hypotheses. Deep variance trees can support region tests without a point density.
 - Auxiliary monitors depend on the sampled representation. Use `ranef()`, `blup()` or `predict()` for fitted effects.

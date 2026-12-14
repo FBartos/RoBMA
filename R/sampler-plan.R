@@ -1,0 +1,169 @@
+# Sampling decisions refer to declarations, never to the names of
+# sampled columns or a reconstruction of a JAGS expression.
+.sampler_policy <- function(spec) {
+  opt <- RoBMA.options()
+  keys <- c("selection.sampler","sampler.gates","sampler.blocks","sampler.joint",
+            "sampler.nested.weights","sampler.probabilities","selection.coarse_grid",
+            "selection.coarse_min_acceptance","selection.coarse_max_rules")
+  policy <- opt[keys]
+  policy$all_sources_conditioned <- isTRUE(spec$selection$sampling) && !length(spec$selection$integrated)
+  policy
+}
+
+.sampler_sites <- function(spec) {
+  model <- spec$model
+  z <- list()
+  for (site in model$sites) {
+    id <- site$id
+    gate <- is.null(site$law)
+    key <- if (gate) id else model$groups[[id]]
+    location <- key %in% spec$design$terms
+    role <- if (gate) "indicator" else if (location) {
+      if (key=="intercept") "intercept" else "coefficient"
+    } else if (id=="tau") "scale" else "parameter"
+    width <- if (gate) 1 else .bias_proposal_scale(site$law)
+    if (is.null(width)) next
+    z[[site$node]] <- list(node=site$node,id=id,term=key,role=role,gate=site$gate,
+      active=site$active,scale=width,dimension=1L,distribution=if (gate) "bernoulli" else site$law$distribution)
+  }
+  for (entry in spec$bias_graph$samplers) {
+    if (entry$role=="bias_slope") {
+      kind <- if (length(entry$active)) spec$bias$kind[entry$active[1L]] else spec$bias$kind[1L]
+      entry$shift <- spec$bias$sign * mean((!spec$bias$exempt)*spec$se^if (kind=="PET") 1 else 2)
+    }
+    z[[entry$node]] <- entry
+  }
+  # The physical coefficient charts have a different conditional law.
+  # Only direct independent innovations admit an inverse rescaling.
+  if (is.null(spec$random_backend) && spec$family=="normal") {
+    for (field in names(spec$latent$indices)) {
+      if (field=="samplingContext") next
+      for (j in spec$latent$indices[[field]]) {
+        node <- paste0("auxiliary",j)
+        z[[node]] <- list(node=node,term=field,role="innovation",scale=1,
+                          dimension=1L,distribution="normal")
+      }
+    }
+  }
+  z
+}
+
+.sampler_groups <- function(spec, sites, gaussian) {
+  policy <- spec$sampler_policy
+  if (policy$selection.sampler=="jags.default") return(list())
+  corrected <- policy$selection.sampler=="slice.coarse" && .selected(spec) && !policy$all_sources_conditioned
+  joint <- policy$sampler.joint
+  available <- names(sites)
+  roles <- vapply(sites,function(x) x$role,"")
+  terms <- vapply(sites,function(x) if (is.null(x$term)) "" else x$term,"")
+  trace <- policy$sampler.probabilities
+  groups <- list()
+  assign_group <- function(method, nodes, coarse=corrected) {
+    keys <- intersect(nodes,available)
+    if (!length(keys)) return()
+    coarse <- coarse && !is.null(spec$selection) && any(lengths(spec$selection$partition)>1L)
+    groups[[length(groups)+1L]] <<- list(method=method,nodes=keys,coarse=coarse)
+    available <<- setdiff(available,keys)
+  }
+  if (length(trace)) for (key in trace) assign_group("FiniteReadout",key,FALSE)
+  if (!is.null(gaussian)) {
+    slab <- gaussian$nodes
+    gates <- unname(spec$model$gates[gaussian$groups])
+    # All coefficient indicators are updated on the collapsed likelihood.
+    # An eligible scalar SD and its gate can use the same marginal target.
+    extra <- names(sites)[terms=="tau"]
+    if (!is.null(spec$scale) || !all(extra %in% available) ||
+        any(vapply(sites[extra],function(s) identical(s$active,0L),logical(1)))) extra <- character()
+    if (all(c(slab,gates) %in% available)) assign_group("GaussianJoint",c(slab,gates,extra),FALSE)
+  }
+  location <- names(sites)[terms %in% spec$design$terms]
+  blocked <- length(intersect(trace,location))>0L
+  bias <- names(sites)[roles %in% c("bias_slope","branch")]
+  clustered <- isTRUE(spec$multilevel) || !is.null(spec$mv)
+  automatic <- joint=="auto" && spec$averaged
+  if (policy$selection.sampler=="slice.coarse" && spec$family=="normal" && !blocked) {
+    bias_move <- "branch" %in% available && !clustered && (joint=="bias" ||
+      (automatic && !spec$has_mods)) && any(roles=="intercept")
+    if (bias_move) {
+      assign_group("IndependentBiasJoint",c(location,bias))
+    } else if (joint %in% c("location","clustered","clustered.scale") ||
+               (automatic && (clustered || spec$has_mods))) {
+      method <- if (joint %in% c("clustered","clustered.scale")) "JointCluster" else "LocationBlock"
+      if (!"branch" %in% trace) location <- c(location,bias)
+      assign_group(method,location)
+    }
+    innovations <- names(sites)[roles=="innovation"]
+    if (length(innovations) && (joint %in% c("location","clustered.scale") || automatic) &&
+        length(innovations)<=256L && is.null(spec$component_scale) && !length(spec$model$aliases)) {
+      scale <- names(sites)[roles=="scale"]
+      if (length(scale)==1L && scale %in% available) {
+        allocation <- names(sites)[terms=="rho" & roles=="parameter"]
+        assign_group("LocationScale",c(scale,allocation,innovations))
+      }
+    }
+  }
+  if (policy$sampler.blocks) {
+    for (term in unique(terms[roles=="coefficient"])) {
+      keys <- intersect(available,names(sites)[terms==term & roles=="coefficient"])
+      if (length(keys)>1L) assign_group(if (corrected) "CorrectedBlock" else "FactorSlice",keys)
+    }
+  }
+  for (key in available) {
+    s <- sites[[key]]
+    finite <- s$role %in% c("indicator","branch")
+    if (finite) {
+      if (corrected) assign_group("ScreenedFinite",key)
+    } else if (!is.null(s$gate) && policy$sampler.gates) {
+      same <- key
+      if (s$role=="weight" && policy$sampler.blocks) {
+        same <- names(Filter(function(b) b$role=="weight" && identical(b$active,s$active),sites))
+      }
+      assign_group(if (corrected) "GatedCorrectedBlock" else "GatedSlice",same)
+    } else if (corrected && s$role!="innovation") {
+      assign_group(if (s$dimension>1L) "CorrectedBlock" else "CorrectedSlice",key)
+    }
+  }
+  groups
+}
+
+.declare_samplers <- function(spec) {
+  policy <- spec$sampler_policy
+  model <- spec$model
+  sites <- .sampler_sites(spec)
+  finite <- vapply(sites,function(s) s$role %in% c("indicator","branch"),logical(1))
+  keys <- names(sites)[finite]
+  public <- vapply(sites[finite],function(s) {
+    if (s$role=="branch") return("bias_indicator")
+    if (s$id %in% names(spec$mv$gate_labels)) return(paste0("tau(",.gate_label(spec$mv,s$id),")_indicator"))
+    id <- names(model$groups)[match(s$id,model$groups)]
+    paste0(sub("\\[[0-9]+\\]$","",id),"_indicator")
+  },"")
+  short <- ifelse(public=="mu_intercept_indicator","mu_indicator",public)
+  requested <- policy$sampler.probabilities
+  if (length(requested)) {
+    if (policy$selection.sampler=="jags.default") .invalid("Indicator traces need an enabled finite sampler.")
+    which <- match(requested,c(keys,public,short))
+    if (anyNA(which)) .invalid(paste("Unknown indicator:",paste(requested[is.na(which)],collapse=", ")))
+    trace <- c(keys,keys,keys)[which]
+    if (anyDuplicated(trace)) .invalid("Request each indicator only once.")
+    spec$readouts <- setNames(trace,requested)
+    spec$sampler_policy$sampler.probabilities <- trace
+  }
+  gaussian <- NULL
+  if (policy$selection.sampler=="slice.coarse" &&
+      (policy$sampler.joint %in% c("gaussian","location","clustered","clustered.scale") ||
+       (policy$sampler.joint=="auto" && spec$averaged && spec$has_mods && length(spec$y)<=800L))) {
+    gaussian <- .gaussian_joint_plan(spec)
+  }
+  groups <- .sampler_groups(spec,sites,gaussian)
+  if (!length(groups)) return(spec)
+  if (!is.null(gaussian)) {
+    gaussian$y <- spec$y
+    gaussian$offset <- if (spec$multilevel) "spread[i]*sqrt(rho)*gamma[membership[i]]" else "0"
+  }
+  spec$model <- BayesTools::bt_sampler_program(model,groups,sites,gaussian=gaussian,
+    domain=TRUE,branches=length(spec$bias$kind),grid=policy$selection.coarse_grid,
+    rules=policy$selection.coarse_max_rules,min_acceptance=policy$selection.coarse_min_acceptance)
+  spec$sampler_plan <- groups
+  spec
+}
