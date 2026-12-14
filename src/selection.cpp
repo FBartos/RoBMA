@@ -14,6 +14,7 @@
 
 #include "hermite.h"
 #include "surrogate.h"
+#include "rm_selection_batch.hpp"
 #include <list>
 #include <thread>
 #include <exception>
@@ -1119,6 +1120,384 @@ extern "C" SEXP rm_selection_snapshot(SEXP state) {
     catch(const std::exception& e) {std::snprintf(problem,sizeof(problem),"%s",e.what());}
   }
   if(problem[0]) Rf_error("%s",problem);
+  return result;
+}
+
+extern "C" SEXP rm_reconstruct_retained(SEXP k_sexp, SEXP kernels_sexp, SEXP weights_sexp,
+                                        SEXP scales_sexp, SEXP innov_sexp) {
+  if (TYPEOF(k_sexp) != INTSXP || XLENGTH(k_sexp) != 1 || INTEGER(k_sexp)[0] < 1 ||
+      TYPEOF(kernels_sexp) != VECSXP ||
+      !Rf_isMatrix(weights_sexp) || TYPEOF(weights_sexp) != REALSXP ||
+      !Rf_isMatrix(scales_sexp) || TYPEOF(scales_sexp) != REALSXP ||
+      !Rf_isMatrix(innov_sexp) || TYPEOF(innov_sexp) != REALSXP) {
+    Rf_error("Invalid retained block reconstruction arguments.");
+  }
+  const int k = INTEGER(k_sexp)[0];
+  const R_xlen_t n = Rf_nrows(weights_sexp);
+  const R_xlen_t M = XLENGTH(kernels_sexp);
+  SEXP out = PROTECT(Rf_allocMatrix(REALSXP, static_cast<int>(n), k));
+  char problem[512] = {};
+  try {
+    std::vector<const double*> kernels;
+    kernels.reserve(static_cast<std::size_t>(M));
+    for (R_xlen_t m = 0; m < M; ++m) {
+      SEXP km = VECTOR_ELT(kernels_sexp, m);
+      if (!Rf_isMatrix(km) || TYPEOF(km) != REALSXP || Rf_nrows(km) != k || Rf_ncols(km) != k) {
+        throw std::invalid_argument("Invalid retained block kernel matrix.");
+      }
+      kernels.push_back(REAL(km));
+    }
+    bt_matrix_view_v1 wv{REAL(weights_sexp), n, Rf_ncols(weights_sexp), n};
+    bt_matrix_view_v1 sv{REAL(scales_sexp), Rf_nrows(scales_sexp), Rf_ncols(scales_sexp), Rf_nrows(scales_sexp)};
+    bt_matrix_view_v1 iv{REAL(innov_sexp), Rf_nrows(innov_sexp), Rf_ncols(innov_sexp), Rf_nrows(innov_sexp)};
+    bt_matrix_mut_v1 ov{REAL(out), n, k, n};
+    bt::MatConst wm(wv), sm(sv), im(iv);
+    bt::MatMut om(ov);
+    rm::reconstruct_retained_block_batch(k, kernels, wm, sm, im, om);
+  } catch (const std::exception& e) {
+    std::snprintf(problem, sizeof(problem), "%s", e.what());
+  }
+  UNPROTECT(1);
+  if (problem[0]) Rf_error("%s", problem);
+  return out;
+}
+
+extern "C" SEXP rm_reconstruct_sampling(SEXP V_sexp, SEXP y_sexp, SEXP G_kernels_sexp,
+                                        SEXP G_weights_sexp, SEXP G_roots_sexp, SEXP G_root_idx_sexp,
+                                        SEXP loc_sexp, SEXP eps1_sexp, SEXP eps2_sexp,
+                                        SEXP observed_sexp) {
+  if (!Rf_isMatrix(V_sexp) || TYPEOF(V_sexp) != REALSXP ||
+      TYPEOF(y_sexp) != REALSXP || TYPEOF(G_kernels_sexp) != VECSXP ||
+      !Rf_isMatrix(G_weights_sexp) || TYPEOF(G_weights_sexp) != REALSXP ||
+      TYPEOF(G_roots_sexp) != VECSXP || TYPEOF(G_root_idx_sexp) != INTSXP ||
+      !Rf_isMatrix(loc_sexp) || TYPEOF(loc_sexp) != REALSXP ||
+      !Rf_isMatrix(eps1_sexp) || TYPEOF(eps1_sexp) != REALSXP ||
+      !Rf_isMatrix(eps2_sexp) || TYPEOF(eps2_sexp) != REALSXP ||
+      TYPEOF(observed_sexp) != LGLSXP || XLENGTH(observed_sexp) != 1 ||
+      LOGICAL(observed_sexp)[0] == NA_LOGICAL) {
+    Rf_error("Invalid sampling error reconstruction arguments.");
+  }
+  const int m = Rf_nrows(V_sexp);
+  const R_xlen_t n = Rf_nrows(loc_sexp);
+  SEXP e_mat = PROTECT(Rf_allocMatrix(REALSXP, static_cast<int>(n), m));
+  SEXP cand_mat = PROTECT(Rf_allocMatrix(REALSXP, static_cast<int>(n), m));
+  SEXP res = PROTECT(Rf_allocVector(VECSXP, 2));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 2));
+  SET_STRING_ELT(names, 0, Rf_mkChar("e"));
+  SET_STRING_ELT(names, 1, Rf_mkChar("candidate"));
+  SET_VECTOR_ELT(res, 0, e_mat);
+  SET_VECTOR_ELT(res, 1, cand_mat);
+  Rf_setAttrib(res, R_NamesSymbol, names);
+  char problem[512] = {};
+  try {
+    const R_xlen_t C = XLENGTH(G_kernels_sexp);
+    std::vector<const double*> kernels;
+    kernels.reserve(static_cast<std::size_t>(C));
+    for (R_xlen_t c = 0; c < C; ++c) {
+      SEXP kc = VECTOR_ELT(G_kernels_sexp, c);
+      if (!Rf_isMatrix(kc) || TYPEOF(kc) != REALSXP || Rf_nrows(kc) != m || Rf_ncols(kc) != m) {
+        throw std::invalid_argument("Invalid integrated covariance kernel matrix.");
+      }
+      kernels.push_back(REAL(kc));
+    }
+    const R_xlen_t R = XLENGTH(G_roots_sexp);
+    std::vector<bt::MatConst> roots;
+    roots.reserve(static_cast<std::size_t>(R));
+    for (R_xlen_t r = 0; r < R; ++r) {
+      SEXP rr = VECTOR_ELT(G_roots_sexp, r);
+      if (!Rf_isMatrix(rr) || TYPEOF(rr) != REALSXP || Rf_nrows(rr) != n || Rf_ncols(rr) != m) {
+        throw std::invalid_argument("Invalid integrated root scale matrix.");
+      }
+      bt_matrix_view_v1 rv{REAL(rr), n, m, n};
+      roots.emplace_back(rv);
+    }
+    std::vector<int> ridx(static_cast<std::size_t>(XLENGTH(G_root_idx_sexp)));
+    const int* rptr = INTEGER(G_root_idx_sexp);
+    for (R_xlen_t c = 0; c < XLENGTH(G_root_idx_sexp); ++c) {
+      if (rptr[c] < 0 || rptr[c] >= R) throw std::invalid_argument("Root index out of range.");
+      ridx[static_cast<std::size_t>(c)] = rptr[c];
+    }
+    bt_matrix_view_v1 vv{REAL(V_sexp), m, Rf_ncols(V_sexp), m};
+    bt_matrix_view_v1 wv{REAL(G_weights_sexp), Rf_nrows(G_weights_sexp), Rf_ncols(G_weights_sexp), Rf_nrows(G_weights_sexp)};
+    bt_matrix_view_v1 lv{REAL(loc_sexp), n, Rf_ncols(loc_sexp), n};
+    bt_matrix_view_v1 e1v{REAL(eps1_sexp), Rf_nrows(eps1_sexp), Rf_ncols(eps1_sexp), Rf_nrows(eps1_sexp)};
+    bt_matrix_view_v1 e2v{REAL(eps2_sexp), Rf_nrows(eps2_sexp), Rf_ncols(eps2_sexp), Rf_nrows(eps2_sexp)};
+    bt_matrix_mut_v1 eov{REAL(e_mat), n, m, n};
+    bt_matrix_mut_v1 cov{REAL(cand_mat), n, m, n};
+    bt::MatConst Vm(vv), wm(wv), lm(lv), e1m(e1v), e2m(e2v);
+    bt::MatMut eom(eov), com(cov);
+    rm::reconstruct_sampling_block_batch(
+        m, Vm, std::span<const double>(REAL(y_sexp), static_cast<std::size_t>(XLENGTH(y_sexp))),
+        kernels, wm, roots, ridx, lm, e1m, e2m, LOGICAL(observed_sexp)[0] == TRUE, eom, com);
+  } catch (const std::exception& e) {
+    std::snprintf(problem, sizeof(problem), "%s", e.what());
+  }
+  UNPROTECT(4);
+  if (problem[0]) Rf_error("%s", problem);
+  return res;
+}
+
+extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP threads_sexp) {
+  if (TYPEOF(spec) != VECSXP ||
+      TYPEOF(normalizer_sexp) != LGLSXP || XLENGTH(normalizer_sexp) != 1 ||
+      LOGICAL(normalizer_sexp)[0] == NA_LOGICAL ||
+      TYPEOF(threads_sexp) != INTSXP || XLENGTH(threads_sexp) != 1 || INTEGER(threads_sexp)[0] < 1) {
+    Rf_error("Invalid batched selection block arguments.");
+  }
+  auto field = [&](const char* name) -> SEXP {
+    SEXP names = Rf_getAttrib(spec, R_NamesSymbol);
+    if (TYPEOF(names) != STRSXP) return R_NilValue;
+    for (R_xlen_t i = 0; i < XLENGTH(spec); ++i) {
+      if (std::strcmp(CHAR(STRING_ELT(names, i)), name) == 0) return VECTOR_ELT(spec, i);
+    }
+    return R_NilValue;
+  };
+  SEXP y_s = field("y");
+  SEXP se_s = field("se");
+  SEXP cuts_s = field("cuts");
+  SEXP refl_s = field("reflected");
+  SEXP bin_s = field("bin");
+  SEXP pub_s = field("pub_groups");
+  SEXP best_s = field("best");
+  SEXP ranks_s = field("ranks");
+  SEXP opt_s = field("opt_base");
+  SEXP branch_s = field("branch");
+  SEXP omega_s = field("omega");
+  SEXP loc_s = field("loc");
+  SEXP fixed_s = field("fixed");
+  SEXP ker_s = field("kernels");
+  SEXP w_s = field("weights");
+  SEXP roots_s = field("roots");
+  SEXP ridx_s = field("root_index");
+  SEXP known_s = field("known");
+  SEXP gker_s = field("g_kernels");
+  SEXP gw_s = field("g_weights");
+  SEXP groots_s = field("g_roots");
+  SEXP gridx_s = field("g_root_index");
+  SEXP eps_s = field("eps");
+
+  if (TYPEOF(y_s) != REALSXP || XLENGTH(y_s) < 1 ||
+      TYPEOF(se_s) != REALSXP || XLENGTH(se_s) != XLENGTH(y_s) ||
+      TYPEOF(cuts_s) != REALSXP || TYPEOF(refl_s) != REALSXP ||
+      XLENGTH(refl_s) != XLENGTH(cuts_s) ||
+      TYPEOF(bin_s) != REALSXP || XLENGTH(bin_s) != XLENGTH(y_s) ||
+      TYPEOF(best_s) != LGLSXP || !Rf_isMatrix(ranks_s) || TYPEOF(ranks_s) != REALSXP ||
+      TYPEOF(opt_s) != REALSXP || XLENGTH(opt_s) != 7 ||
+      TYPEOF(branch_s) != INTSXP || !Rf_isMatrix(omega_s) || TYPEOF(omega_s) != REALSXP ||
+      !Rf_isMatrix(loc_s) || TYPEOF(loc_s) != REALSXP ||
+      !Rf_isMatrix(fixed_s) || TYPEOF(fixed_s) != REALSXP ||
+      TYPEOF(ker_s) != VECSXP || !Rf_isMatrix(w_s) || TYPEOF(w_s) != REALSXP ||
+      TYPEOF(roots_s) != VECSXP || TYPEOF(ridx_s) != INTSXP) {
+    Rf_error("Incomplete batched selection block specification.");
+  }
+
+  const int m = static_cast<int>(XLENGTH(y_s));
+  const int bins = static_cast<int>(XLENGTH(cuts_s)) + 1;
+  const int n_rows = static_cast<int>(XLENGTH(branch_s));
+  const int n_branches = static_cast<int>(XLENGTH(best_s));
+  const bool normalizer = LOGICAL(normalizer_sexp)[0] == TRUE;
+  const bool has_pub = (pub_s != R_NilValue && TYPEOF(pub_s) == REALSXP && XLENGTH(pub_s) == m);
+  const bool conditioned = (!normalizer && known_s != R_NilValue);
+
+  if (Rf_nrows(ranks_s) != n_branches || Rf_ncols(ranks_s) != bins ||
+      Rf_nrows(omega_s) != n_rows || Rf_ncols(omega_s) != bins ||
+      Rf_nrows(loc_s) != n_rows || Rf_ncols(loc_s) != m ||
+      Rf_nrows(fixed_s) != m || Rf_ncols(fixed_s) != m ||
+      Rf_nrows(w_s) != n_rows || Rf_ncols(w_s) != XLENGTH(ker_s) ||
+      XLENGTH(ridx_s) != XLENGTH(ker_s)) {
+    Rf_error("Mismatched dimensions in batched selection block.");
+  }
+
+  SEXP result = PROTECT(Rf_allocVector(REALSXP, n_rows));
+  if (n_rows == 0) {
+    UNPROTECT(1);
+    return result;
+  }
+
+  char problem[512] = {};
+  try {
+    struct CovSpec {
+      const double* fixed = nullptr;
+      std::vector<const double*> kernels;
+      const double* weights = nullptr;
+      int n_cols = 0;
+      std::vector<const double*> roots;
+      std::vector<int> root_index;
+      void assemble(int row, int n_rows_tot, int dim, double* out) const {
+        if (fixed) {
+          std::copy_n(fixed, static_cast<std::size_t>(dim * dim), out);
+        } else {
+          std::fill_n(out, static_cast<std::size_t>(dim * dim), 0.0);
+        }
+        for (int col = 0; col < n_cols; ++col) {
+          const double w = weights[static_cast<std::size_t>(col) * n_rows_tot + row];
+          if (w == 0.0) continue;
+          const double* root = roots[static_cast<std::size_t>(root_index[static_cast<std::size_t>(col)])];
+          const double* ker = kernels[static_cast<std::size_t>(col)];
+          for (int c = 0; c < dim; ++c) {
+            const double sdc = root[static_cast<std::size_t>(c) * n_rows_tot + row];
+            for (int r = 0; r < dim; ++r) {
+              const double sdr = root[static_cast<std::size_t>(r) * n_rows_tot + row];
+              out[static_cast<std::size_t>(c * dim + r)] += w * sdr * sdc * ker[static_cast<std::size_t>(c * dim + r)];
+            }
+          }
+        }
+      }
+    };
+
+    auto build_cov = [&](SEXP fx, SEXP ks, SEXP ws, SEXP rs, SEXP ris) -> CovSpec {
+      CovSpec cs;
+      cs.fixed = fx ? REAL(fx) : nullptr;
+      cs.n_cols = static_cast<int>(XLENGTH(ks));
+      cs.weights = REAL(ws);
+      cs.kernels.reserve(static_cast<std::size_t>(cs.n_cols));
+      for (int c = 0; c < cs.n_cols; ++c) {
+        SEXP kc = VECTOR_ELT(ks, c);
+        if (!Rf_isMatrix(kc) || TYPEOF(kc) != REALSXP || Rf_nrows(kc) != m || Rf_ncols(kc) != m) {
+          throw std::invalid_argument("Invalid selection covariance kernel.");
+        }
+        cs.kernels.push_back(REAL(kc));
+      }
+      const int n_r = static_cast<int>(XLENGTH(rs));
+      cs.roots.reserve(static_cast<std::size_t>(n_r));
+      for (int r = 0; r < n_r; ++r) {
+        SEXP rr = VECTOR_ELT(rs, r);
+        if (!Rf_isMatrix(rr) || TYPEOF(rr) != REALSXP || Rf_nrows(rr) != n_rows || Rf_ncols(rr) != m) {
+          throw std::invalid_argument("Invalid selection root scale matrix.");
+        }
+        cs.roots.push_back(REAL(rr));
+      }
+      cs.root_index.resize(static_cast<std::size_t>(cs.n_cols));
+      const int* rip = INTEGER(ris);
+      for (int c = 0; c < cs.n_cols; ++c) {
+        if (rip[c] < 0 || rip[c] >= n_r) throw std::invalid_argument("Root index out of range.");
+        cs.root_index[static_cast<std::size_t>(c)] = rip[c];
+      }
+      return cs;
+    };
+
+    CovSpec cov_spec = build_cov(fixed_s, ker_s, w_s, roots_s, ridx_s);
+    CovSpec g_spec;
+    const double* known_ptr = nullptr;
+    const double* eps_ptr = nullptr;
+    if (conditioned) {
+      if (!Rf_isMatrix(known_s) || TYPEOF(known_s) != REALSXP || Rf_nrows(known_s) != m || Rf_ncols(known_s) != m ||
+          TYPEOF(gker_s) != VECSXP || !Rf_isMatrix(gw_s) || TYPEOF(gw_s) != REALSXP ||
+          TYPEOF(groots_s) != VECSXP || TYPEOF(gridx_s) != INTSXP ||
+          !Rf_isMatrix(eps_s) || TYPEOF(eps_s) != REALSXP ||
+          Rf_nrows(eps_s) != n_rows || Rf_ncols(eps_s) != 2 * m) {
+        throw std::invalid_argument("Invalid conditioned sampling block specification.");
+      }
+      known_ptr = REAL(known_s);
+      eps_ptr = REAL(eps_s);
+      g_spec = build_cov(nullptr, gker_s, gw_s, groots_s, gridx_s);
+    }
+
+    const double* y_ptr = REAL(y_s);
+    const double* se_ptr = REAL(se_s);
+    const double* cuts_ptr = REAL(cuts_s);
+    const double* refl_ptr = REAL(refl_s);
+    const double* bin_ptr = REAL(bin_s);
+    const double* pub_ptr = has_pub ? REAL(pub_s) : nullptr;
+    const int* best_ptr = LOGICAL(best_s);
+    const double* ranks_ptr = REAL(ranks_s);
+    const double* opt_base_ptr = REAL(opt_s);
+    const int* branch_ptr = INTEGER(branch_s);
+    const double* omega_ptr = REAL(omega_s);
+    const double* loc_ptr = REAL(loc_s);
+    double* out_ptr = REAL(result);
+
+    for (int i = 0; i < n_rows; ++i) {
+      if (branch_ptr[i] < 1 || branch_ptr[i] > n_branches) {
+        throw std::invalid_argument("Branch index out of range in selection batch.");
+      }
+    }
+
+    auto eval_one = [&](int i, Vec& loc_row, Vec& cov_buf, Vec& omega_row, Vec& rank_row,
+                        Vec& opt_buf, Vec& g_buf, Vec& eps_row) -> double {
+      const int br = branch_ptr[i] - 1;
+      for (int j = 0; j < m; ++j) loc_row[static_cast<std::size_t>(j)] = loc_ptr[static_cast<std::size_t>(j) * n_rows + i];
+      cov_spec.assemble(i, n_rows, m, cov_buf.data());
+      for (int b = 0; b < bins; ++b) {
+        omega_row[static_cast<std::size_t>(b)] = omega_ptr[static_cast<std::size_t>(b) * n_rows + i];
+        rank_row[static_cast<std::size_t>(b)] = ranks_ptr[static_cast<std::size_t>(b) * n_branches + br];
+      }
+      const bool is_best = best_ptr[br] == TRUE;
+      const int opt_len = (is_best && has_pub) ? (7 + m) : 7;
+      opt_buf.resize(static_cast<std::size_t>(opt_len));
+      std::copy_n(opt_base_ptr, 7, opt_buf.data());
+      opt_buf[1] = is_best ? (has_pub ? 2.0 : 1.0) : 0.0;
+      if (is_best && has_pub) std::copy_n(pub_ptr, m, opt_buf.data() + 7);
+
+      Args args;
+      Index lengths;
+      args.reserve(conditioned ? 12 : 9);
+      lengths.reserve(conditioned ? 12 : 9);
+      args.push_back(loc_row.data()); lengths.push_back(static_cast<unsigned long>(m));
+      args.push_back(cov_buf.data()); lengths.push_back(static_cast<unsigned long>(m * m));
+      args.push_back(se_ptr); lengths.push_back(static_cast<unsigned long>(m));
+      args.push_back(cuts_ptr); lengths.push_back(static_cast<unsigned long>(bins - 1));
+      args.push_back(omega_row.data()); lengths.push_back(static_cast<unsigned long>(bins));
+      args.push_back(rank_row.data()); lengths.push_back(static_cast<unsigned long>(bins));
+      args.push_back(bin_ptr); lengths.push_back(static_cast<unsigned long>(m));
+      args.push_back(opt_buf.data()); lengths.push_back(static_cast<unsigned long>(opt_len));
+      args.push_back(refl_ptr); lengths.push_back(static_cast<unsigned long>(bins - 1));
+      if (conditioned) {
+        g_spec.assemble(i, n_rows, m, g_buf.data());
+        for (int j = 0; j < 2 * m; ++j) {
+          eps_row[static_cast<std::size_t>(j)] = eps_ptr[static_cast<std::size_t>(j) * n_rows + i];
+        }
+        args.push_back(known_ptr); lengths.push_back(static_cast<unsigned long>(m * m));
+        args.push_back(g_buf.data()); lengths.push_back(static_cast<unsigned long>(m * m));
+        args.push_back(eps_row.data()); lengths.push_back(static_cast<unsigned long>(2 * m));
+      }
+      Selected check;
+      if (!check.checkParameterLength(lengths) || !check.checkParameterValue(args, lengths)) {
+        throw std::invalid_argument("Invalid selection inputs");
+      }
+      Event event(m, bins, args);
+      if (normalizer) return event.normalizer(args[0], args[1], Gaussian(m, args[1], true));
+      return event.logpdf(y_ptr, args);
+    };
+
+    const int threads = std::min(INTEGER(threads_sexp)[0], n_rows);
+    if (threads <= 1) {
+      Vec loc_row(m), cov_buf(m * m), omega_row(bins), rank_row(bins), opt_buf(7 + m),
+          g_buf(conditioned ? m * m : 0), eps_row(conditioned ? 2 * m : 0);
+      for (int i = 0; i < n_rows; ++i) {
+        out_ptr[i] = eval_one(i, loc_row, cov_buf, omega_row, rank_row, opt_buf, g_buf, eps_row);
+      }
+    } else {
+      std::vector<std::exception_ptr> errors(static_cast<std::size_t>(n_rows));
+      auto work = [&](int start) {
+        Vec loc_row(m), cov_buf(m * m), omega_row(bins), rank_row(bins), opt_buf(7 + m),
+            g_buf(conditioned ? m * m : 0), eps_row(conditioned ? 2 * m : 0);
+        for (int i = start; i < n_rows; i += threads) {
+          try {
+            out_ptr[i] = eval_one(i, loc_row, cov_buf, omega_row, rank_row, opt_buf, g_buf, eps_row);
+          } catch (...) {
+            errors[static_cast<std::size_t>(i)] = std::current_exception();
+            break;
+          }
+        }
+      };
+      std::vector<std::thread> pool;
+      pool.reserve(static_cast<std::size_t>(threads - 1));
+      try {
+        for (int k = 1; k < threads; ++k) pool.emplace_back(work, k);
+        work(0);
+      } catch (...) {
+        for (auto& t : pool) t.join();
+        throw;
+      }
+      for (auto& t : pool) t.join();
+      for (auto& err : errors) if (err) std::rethrow_exception(err);
+    }
+  } catch (const std::exception& e) {
+    std::snprintf(problem, sizeof(problem), "%s", e.what());
+  }
+  UNPROTECT(1);
+  if (problem[0]) Rf_error("%s", problem);
   return result;
 }
 

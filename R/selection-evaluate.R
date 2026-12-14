@@ -45,15 +45,18 @@
     columns <- which(s$owner == j)
     index <- if (observed) s$membership[[j]]
     innovation <- noise(paste0("context",j), if (is.null(index)) k else max(index))
+    scale_mat <- if (is.null(scales)) tau else scales[[j]]
     if (is.null(index)) {
-      z <- matrix(0, n, k)
-      for (i in seq_len(n)) {
-        shape <- zero
-        for (m in columns) shape <- shape + weights[i, m] * kernels[[m]]
-        z[i,] <- .Call(C_rm_project, shape, innovation[i, ])
-      }
-    } else z <- sqrt(weights[,columns]) * innovation[, index, drop = FALSE]
-    retained[[j]] <- z * if (is.null(scales)) tau else scales[[j]]
+      if (!is.double(weights)) storage.mode(weights) <- "double"
+      if (!is.double(scale_mat)) storage.mode(scale_mat) <- "double"
+      if (!is.double(innovation)) storage.mode(innovation) <- "double"
+      retained[[j]] <- .Call(C_rm_reconstruct_retained, as.integer(k),
+                             kernels[columns], weights[, columns, drop = FALSE],
+                             scale_mat, innovation)
+    } else {
+      z <- sqrt(weights[, columns]) * innovation[, index, drop = FALSE]
+      retained[[j]] <- z * scale_mat
+    }
     location <- location + retained[[j]]
   }
   integrated <- which(s$source_roles == "integrate")
@@ -63,30 +66,35 @@
   location <- .bias_shift(a, draws, location)
   total <- covariance(integrated, V)
   sampled_error <- NULL
+  candidate <- location
   if (s$sampling && !skip_reconstruction) {
     eps <- noise("samplingContext", 2*k)
+    if (!is.double(eps)) storage.mode(eps) <- "double"
     sampled_error <- matrix(0, n, k)
+    candidate <- matrix(0, n, k)
     for (j in s$partition) {
-      v <- V[j,j,drop = FALSE]
-      for (i in seq_len(n)) {
-        e <- .Call(C_rm_project, v, eps[i,j])
-        if (observed) {
-          g <- .covariance_slice(G, i, j)
-          u <- .Call(C_rm_project, g, eps[i,k+j])
-          r <- a$y[j] - location[i,j] - e - u
-          e <- e + drop(v %*% solve(v + g, r))
-          fixed <- diag(g) == 0
-          if (any(fixed)) e[fixed] <- (a$y[j] - location[i,j])[fixed]
-        }
-        sampled_error[i,j] <- e
-      }
-    }
-  }
-  candidate <- if (!is.null(sampled_error)) location + sampled_error else location
-  if (!is.null(sampled_error) && observed) {
-    for (i in seq_len(n)) {
-      fixed <- diag(G[[i]]) == 0
-      candidate[i,fixed] <- a$y[fixed]
+      v <- V[j, j, drop = FALSE]
+      g_kernels <- lapply(G$kernels, function(km) {
+        sub <- km[j, j, drop = FALSE]
+        if (!is.double(sub)) storage.mode(sub) <- "double"
+        sub
+      })
+      g_roots <- lapply(G$roots, function(rm) {
+        sub <- rm[, j, drop = FALSE]
+        if (!is.double(sub)) storage.mode(sub) <- "double"
+        sub
+      })
+      g_w <- G$weights
+      if (!is.double(g_w)) storage.mode(g_w) <- "double"
+      loc_j <- location[, j, drop = FALSE]
+      if (!is.double(loc_j)) storage.mode(loc_j) <- "double"
+      part <- .Call(C_rm_reconstruct_sampling,
+                    v, as.numeric(a$y[j]), g_kernels, g_w, g_roots,
+                    as.integer(G$index - 1L), loc_j,
+                    eps[, j, drop = FALSE], eps[, k + j, drop = FALSE],
+                    isTRUE(observed))
+      sampled_error[, j] <- part$e
+      candidate[, j] <- part$candidate
     }
   }
   list(location = candidate, cov = if (s$sampling) G else total,
@@ -133,16 +141,93 @@
   out
 }
 
+.selection_eval_block <- function(a, draws, rows, indices, loc_mat, covariance,
+                                  normalizer, known = NULL, G_cov = NULL, eps = NULL) {
+  if (!length(indices)) return(numeric(0))
+  s <- a$selection
+  b <- a$bias
+  threads <- .selection_threads(a)
+  bins <- ncol(s$ranks)
+  bin <- b$region[rows]
+  bin[b$exempt[rows]] <- 0L
+  pub_groups <- if (length(unique(s$publication_groups[rows])) > 1L) {
+    as.numeric(s$publication_groups[rows])
+  } else NULL
+  as_dbl_mat <- function(x) {
+    if (!is.double(x)) storage.mode(x) <- "double"
+    x
+  }
+  cov_sub <- function(cov_obj, idx) {
+    list(
+      fixed = as_dbl_mat(cov_obj$fixed[rows, rows, drop = FALSE]),
+      kernels = lapply(cov_obj$kernels, function(km) as_dbl_mat(km[rows, rows, drop = FALSE])),
+      weights = as_dbl_mat(cov_obj$weights[idx, , drop = FALSE]),
+      roots = lapply(cov_obj$roots, function(rm) as_dbl_mat(rm[idx, rows, drop = FALSE])),
+      root_index = as.integer(cov_obj$index - 1L)
+    )
+  }
+  step <- max(1L, min(4096L, floor(2^24 / max(1, length(rows)^2))))
+  out <- numeric(length(indices))
+  omega_cols <- sprintf("omega[%d]", seq_len(bins))
+  opt_base <- as.numeric(.selection_options(a, FALSE))
+  ranks_mat <- as_dbl_mat(s$ranks)
+  for (start in seq(1L, length(out), by = step)) {
+    batch <- start:min(length(out), start + step - 1L)
+    idx <- indices[batch]
+    cs <- cov_sub(covariance, idx)
+    spec <- list(
+      y = as.numeric(a$y[rows]),
+      se = as.numeric(a$se[rows]),
+      cuts = as.numeric(b$z[-c(1L, length(b$z))]),
+      reflected = as.numeric(b$reflected_flags),
+      bin = as.numeric(bin),
+      pub_groups = pub_groups,
+      best = as.logical(s$best),
+      ranks = ranks_mat,
+      opt_base = opt_base,
+      branch = as.integer(draws[idx, "bias_indicator"]),
+      omega = as_dbl_mat(draws[idx, omega_cols, drop = FALSE]),
+      loc = as_dbl_mat(loc_mat[idx, rows, drop = FALSE]),
+      fixed = cs$fixed,
+      kernels = cs$kernels,
+      weights = cs$weights,
+      roots = cs$roots,
+      root_index = cs$root_index,
+      known = if (!normalizer && !is.null(known)) as_dbl_mat(known) else NULL,
+      g_kernels = NULL, g_weights = NULL, g_roots = NULL, g_root_index = NULL,
+      eps = NULL
+    )
+    if (!normalizer && !is.null(known)) {
+      gs <- cov_sub(G_cov, idx)
+      spec$g_kernels <- gs$kernels
+      spec$g_weights <- gs$weights
+      spec$g_roots <- gs$roots
+      spec$g_root_index <- gs$root_index
+      spec$eps <- as_dbl_mat(eps[idx, , drop = FALSE])
+    }
+    out[batch] <- tryCatch(
+      .Call(C_rm_selection_eval_block, spec, isTRUE(normalizer), as.integer(threads)),
+      error = function(e) stop(errorCondition(conditionMessage(e),
+        class = c("RoBMA_selection_integration_error", "RoBMA_numerical_unavailable"), call = NULL))
+    )
+  }
+  out
+}
+
 .selection_log_norm <- function(a, draws, location, covariance) {
   s <- a$selection
   selection_cache_info(component = "exact")
   out <- matrix(0, nrow(draws), length(s$partition))
+  at <- which(a$bias$kind[draws[, "bias_indicator"]] == "selection")
   for (h in seq_along(s$partition)) {
     j <- s$partition[[h]]
-    at <- which(a$bias$kind[draws[, "bias_indicator"]] == "selection")
-    out[at,h] <- .selection_rows(a, a$y[j], at, function(i) {
-      .selection_args(a, draws, i, j, location[i,j], .covariance_slice(covariance, i, j))
-    }, TRUE)
+    if (inherits(covariance, "selection_covariances")) {
+      out[at, h] <- .selection_eval_block(a, draws, j, at, location, covariance, TRUE)
+    } else {
+      out[at, h] <- .selection_rows(a, a$y[j], at, function(i) {
+        .selection_args(a, draws, i, j, location[i, j], .covariance_slice(covariance, i, j))
+      }, TRUE)
+    }
   }
   out
 }
@@ -168,14 +253,15 @@
   frame <- .selection_frame(a, draws, location, tau, skip_reconstruction = TRUE)
   out <- numeric(nrow(draws))
   k <- ncol(location)
+  all_rows <- seq_len(nrow(draws))
   if (s$sampling) innovation <- draws[, .auxiliary_names(a, "samplingContext"), drop = FALSE]
   for (j in s$partition) {
-    out <- out + .selection_rows(a, a$y[j], seq_len(nrow(draws)), function(i) {
-      args <- .selection_args(a, draws, i, j, frame$mean[i,j], .covariance_slice(frame$total, i, j))
-      if (s$sampling) args <- c(args, list(as.numeric(s$known[j,j,drop=FALSE]),
-        as.numeric(.covariance_slice(frame$G, i, j)), as.numeric(innovation[i,c(j,k+j)])))
-      args
-    }, FALSE)
+    out <- out + .selection_eval_block(
+      a, draws, j, all_rows, frame$mean, frame$total, FALSE,
+      known = if (s$sampling) s$known[j, j, drop = FALSE] else NULL,
+      G_cov = if (s$sampling) frame$G else NULL,
+      eps = if (s$sampling) innovation[, c(j, k + j), drop = FALSE] else NULL
+    )
   }
   out
 }

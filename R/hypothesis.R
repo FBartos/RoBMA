@@ -221,10 +221,8 @@
         BayesTools::bt_continuous_support(a$fit$model, target$weights, conditional, target$gate)
       }
       bw <- stats::bw.nrd0(x)
-      reflected <- x
-      if (is.finite(bounds[1L])) reflected <- c(reflected, 2 * bounds[1L] - x)
-      if (is.finite(bounds[2L])) reflected <- c(reflected, 2 * bounds[2L] - x)
-      density <- sum(stats::dnorm(threshold, reflected, bw)) / length(z$values)
+      density <- BayesTools::bt_reflect_kde(x, threshold, bounds = bounds, bw = bw) *
+        (length(x) / length(z$values))
     }
     if (!is.finite(density) || density <= 0) .density_stop("The posterior density is unavailable at the point.")
   }
