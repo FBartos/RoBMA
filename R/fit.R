@@ -14,10 +14,12 @@
   if (!is.null(spec$selection)) {
     graph <- .selection_graph(spec)
     coordinates <- spec$selection$coordinates
-    return(BayesTools::bt_regression(spec$design, c(code, coordinates$code, graph$code), c(data, graph$data),
+    model <- BayesTools::bt_regression(spec$design, c(code, coordinates$code, graph$code), c(data, graph$data),
       spec$priors, spec$nulls, c(bias$monitor, coordinates$monitor), scale = spec$scale,
-      auxiliary = latent$laws, component_scales = spec$component_scale$roots, auxiliary_charts = coordinates$charts, aliases = aliases))
+      auxiliary = latent$laws, component_scales = spec$component_scale$roots, auxiliary_charts = coordinates$charts, aliases = aliases)
+    return(list(model=model, working=graph$working))
   }
+  working <- NULL
   if (!is.null(spec$component_scale)) {
     code <- c(code, "for(i in 1:N){ linear[i] <- eta[i] }")
   } else if (spec$multilevel) {
@@ -43,6 +45,7 @@
     code <- c(code, .count_graph(spec$family, !is.null(spec$weights)))
   } else if (!.selected(spec) && !is.null(spec$V) && (length(spec$mv$blocks) || any(spec$V[row(spec$V) != col(spec$V)] != 0))) {
     graph <- if (!is.null(spec$random_backend)) .random_graph(spec) else .multivariate_graph(spec)
+    working <- graph$working
     bias$monitor <- c(bias$monitor, graph$monitor)
     code <- c(code, graph$code)
     data <- c(data, graph$data)
@@ -87,8 +90,9 @@
     }
     bias$monitor <- c(bias$monitor, spec$random_monitors)
   }
-  BayesTools::bt_regression(spec$design, code, data, spec$priors, spec$nulls, bias$monitor,
+  model <- BayesTools::bt_regression(spec$design, code, data, spec$priors, spec$nulls, bias$monitor,
                             scale = spec$scale, auxiliary = latent$laws, component_scales = spec$component_scale$roots, aliases = aliases)
+  list(model=model, working=working)
 }
 
 .count_graph <- function(family, weighted) {
@@ -203,7 +207,8 @@
   if (!length(spec$mv$kernel)) {
     data$y <- spec$y
     data$fixedPrecision <- chol2inv(chol(spec$V))
-    return(list(data = data, code = c(code,"y[1:N] ~ dmnorm(meanY[],fixedPrecision[,])")))
+    return(list(data = data, code = c(code,"y[1:N] ~ dmnorm(meanY[],fixedPrecision[,])"),
+                working = list(blocks=list(seq_along(spec$y)), covariance=spec$V, predictor="meanY")))
   }
   .covariance_graph(spec, code, data)
 }
@@ -240,7 +245,9 @@
     } else c(sprintf("precBlock%d[1:%d,1:%d] <- inverse(total%d[,])",h,size,size,h),
              sprintf("obs%d[1:%d] ~ dmnorm(center%d[],precBlock%d[,])",h,size,h,h)))
   }
-  list(data=data, code=code)
+  working <- list(blocks=spec$mv$partition, predictor="meanY", rotation=data$rotate,
+                  covariance=sprintf("total%d[,]", seq_along(spec$mv$partition)))
+  list(data=data, code=code, working=working)
 }
 
 .classes <- function(spec) {
@@ -290,8 +297,9 @@
   } else {
     spec$random_monitors <- if (!is.null(spec$random_backend)) .random_graph(spec)$monitor else .gaussian_intercept_monitors(spec)
   }
-  spec$model <- .compile(spec)
-  spec <- .declare_samplers(spec)
+  graph <- .compile(spec)
+  spec$model <- graph$model
+  spec <- .declare_samplers(spec, graph$working)
   spec$nested_weights <- spec$bias_graph$nested_weights
   spec$bias_graph <- NULL
   spec$layout <- .draw_layout(spec, spec$model)
@@ -440,7 +448,9 @@ print.RoBMA_data <- function(x, n = 6, ...) {
     data$extra <- if (length(K)) K[[1L]][1L,1L] else 0
     code <- c(code,"for(i in 1:N){",
               "rotated[i] ~ dnorm(inprod(rotate[i,],meanY[]),1/(eigenvalue[i]+extra*tau^2))","}")
-    return(list(code=code,data=data))
+    return(list(code=code, data=data,
+                working=list(blocks=as.list(seq_len(n)), rotation=data$rotate, predictor="meanY",
+                             covariance=sprintf("eigenvalue[%d]+extra*tau^2",seq_len(n)))))
   }
   Q <- diag(n)
   for (rows in spec$mv$partition) {

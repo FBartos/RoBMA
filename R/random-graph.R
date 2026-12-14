@@ -136,7 +136,8 @@
   data$samplePrecision <- chol2inv(chol(a$V))
   code <- c(code,sprintf("for(i in 1:N){ sampledMean[i] <- %s }",eta),
             "sampleY[1:N] ~ dmnorm(sampledMean[],samplePrecision[,])")
-  list(code=code, data=data, monitor=monitor)
+  list(code=code, data=data, monitor=monitor,
+       working=list(blocks=list(seq_along(a$y)), covariance=a$V, predictor="sampledMean"))
 }
 
 # Selection fixes the integration boundary before any choice of sampler.

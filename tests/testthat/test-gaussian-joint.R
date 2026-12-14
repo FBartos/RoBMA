@@ -319,11 +319,77 @@ test_that("fixed intercept and slope add to the sampled cluster offset", {
   expect_identical(plan$ids, a$design$ids[2L])
   expect_identical(plan$fixed_offset, offset)
   expect_identical(plan$X, a$model$data$X[, 2L, drop = FALSE])
-  expect_identical(a$fit$execution$samplers[["RoBMA::GaussianJoint"]], plan$nodes)
+  expect_identical(a$fit$execution$samplers[["RoBMA::GaussianJoint"]],
+                   c(plan$nodes, paste0("auxiliary", a$latent$indices$gamma)))
   # Integrate random cluster effects by a dense covariance and subtract
   # the fixed predictor from y before conditioning on the free coefficient.
   V <- diag(d$se^2 + .24^2 * .35) + .24^2 * .65 * outer(d$g, d$g, "==")
   expected <- .joint_reference(cbind(d$x), d$y - offset, V, -.07, .24, 0L, numeric())
   x <- a$draws[, plan$ids]
   .joint_mcse(cbind(x, x^2), expected$moments)
+})
+
+test_that("a cluster-level factor can switch under equivalent Gaussian representations", {
+  old <- RoBMA.options()
+  on.exit(do.call(RoBMA.options, old), add = TRUE)
+  RoBMA.options(selection.sampler = "slice.coarse", sampler.joint = "auto")
+  n <- 10L
+  k <- 9L
+  d <- data.frame(g = factor(rep(seq_len(k), n)), id = seq_len(k*n))
+  se <- .05
+  tau <- .25
+  rho <- .85
+  shared <- tau^2 * rho
+  within <- se^2 + tau^2 * (1-rho)
+  # The eight non-reference group means each give unit marginal odds.
+  v <- shared + within/n
+  lambda <- .5^2/v
+  center <- sqrt(v * (1+lambda)/lambda * log1p(lambda))
+  d$y <- rep(c(0, rep(c(center,-center), 4)), n) +
+    rep(as.numeric(scale(qnorm((seq_len(n)-.5)/n))) * sqrt(within), each = k)
+  V <- diag(within,nrow(d)) + shared * outer(d$g, d$g, "==")
+  X <- model.matrix(~g, d)[,-1,drop=FALSE]
+  logp <- function(M) {
+    -.5 * (as.numeric(determinant(M, logarithm = TRUE)$modulus) + sum(d$y * solve(M, d$y)))
+  }
+  exact <- plogis(logp(V + .25 * tcrossprod(X)) - logp(V))
+  expect_equal(exact, .5, tolerance = 1e-8)
+  point <- function(x) prior("point", list(x))
+  check <- function(fun, ...) {
+    f <- fun(yi = d$y, data = d, mods = ~g, measure = "SMD", ...,
+      set_contrast_factor_predictors = "treatment",
+      prior_effect = point(0), prior_effect_null = NULL,
+      prior_mods = prior_factor("normal", list(0, .5), contrast = "treatment"),
+      prior_mods_null = point(0),
+      chains = 2L, sample = 500L, adapt = 250L, burnin = 100L, seed = 17L,
+      parallel = FALSE, silent = TRUE, convergence_checks = NULL)
+    a <- f$analysis
+    for (gate in split(a$events[, "g"], a$chain)) {
+      expect_gt(sum(diff(gate) != 0), 90L)
+      expect_lt(abs(mean(gate) - exact), .13)
+    }
+    invisible(a)
+  }
+  check(BMA.mv, V = V, random = NULL)
+  check(BMA.mv, V = diag(within,nrow(d)), random = ~1|g, prior_heterogeneity_null = NULL,
+        prior_heterogeneity = point(sqrt(shared)))
+  check(BMA.mv, V = diag(se^2,nrow(d)), random = list(group = ~1|g, row = ~1|id),
+        prior_heterogeneity_null = NULL, scale = list(group = ~1, row = ~1),
+        prior_scale = list(group = list(intercept = point(sqrt(shared))),
+                           row = list(intercept = point(sqrt(within - se^2)))))
+  a <- check(BMA, sei = rep(se,nrow(d)), cluster = d$g, prior_heterogeneity_null = NULL,
+             prior_heterogeneity = point(tau), prior_heterogeneity_allocation = point(rho))
+  b <- check(RoBMA, sei = rep(se,nrow(d)), cluster = d$g, prior_heterogeneity_null = NULL, prior_heterogeneity = point(tau),
+        prior_heterogeneity_allocation = point(rho), prior_bias_null = NULL,
+        prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1,1))))
+  # The restored innovations have a known conditional Normal law, given
+  # the selected coefficient and observed group mean.
+  for (fit in list(a,b)) {
+    beta <- fit$draws[, "mu_g[1]"]
+    variance <- within / (within + n*shared)
+    conditional <- (center-beta) * sqrt(shared) / v
+    noise <- (fit$draws[, "gamma[2]"] - conditional) / sqrt(variance)
+    expect_lt(abs(mean(noise)), .15)
+    expect_lt(abs(mean(noise^2)-1), .25)
+  }
 })

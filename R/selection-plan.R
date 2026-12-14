@@ -192,5 +192,8 @@
   for (name in grep("^publicationControl",names(args),value=TRUE)) {
     args[[name]][!s$best, 2L] <- 3
   }
-  list(data = args, code = code)
+  working <- if (!s$sampling) {
+    list(blocks=s$partition, predictor="selectedMean", covariance=sprintf("M%d[,]",seq_along(s$partition)))
+  }
+  list(data = args, code = code, working = working)
 }

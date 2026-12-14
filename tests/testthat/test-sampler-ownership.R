@@ -187,3 +187,53 @@ test_that("a free scale slope participates even with a fixed SD intercept", {
     expect_true(any(vapply(blocks,function(s) all(c("scaleB1","coefficient1") %in% s),TRUE)))
   }
 })
+
+test_that("free variance sources activate selection blocks with fixed or separate scales", {
+  old <- RoBMA.options()
+  on.exit(do.call(RoBMA.options, old), add = TRUE)
+  d <- data.frame(y = c(.12,.2,-.1,.4,.45,.01,.05,.22), id = rep(1:4, each=2),
+                  row = 1:8, visit = rep(1:2,4))
+  pair <- list(group = ~1|id, observation = ~1|row)
+  half <- prior("normal", list(0, .2), list(0, Inf))
+  fixed <- prior("point", list(.2))
+  ar <- random_covariance(cor = prior("normal", list(0,.5)), cor_scale = "fisher_z")
+  run <- function(...) {
+    f <- bselmodel.mv(yi=y, V=diag(.04,8), data=d, measure="SMD", ...,
+                      chains=1L, sample=60L, adapt=500L, burnin=20L, seed=822L,
+                      silent=TRUE, parallel=FALSE, convergence_checks=NULL)
+    assignment <- attr(selection_sampler_info(fit=f), "assignments")
+    expect_true(method %in% names(assignment))
+    expect_gte(length(assignment[[method]]), 3L)
+    if (!is.null(f$analysis$mv$structure)) {
+      expect_true("correlationPrimitive" %in% assignment[[method]])
+    }
+  }
+  for (policy in c("slice", "slice.coarse")) {
+    RoBMA.options(selection.sampler=policy, sampler.blocks=TRUE, sampler.joint="off")
+    method <- if (policy=="slice") "RoBMA::FactorSlice" else "RoBMA::CorrectedBlock"
+    run(random=pair, prior_heterogeneity=fixed)
+    run(random=pair, scale=list(group=~1, observation=~1),
+        prior_scale=list(group=list(intercept=half), observation=list(intercept=half)))
+    run(random=~ar1(visit|id), prior_heterogeneity=prior_random(sd=fixed, covariance=ar))
+  }
+})
+
+test_that("session counts include each worker's corrections once", {
+  old <- RoBMA.options()
+  on.exit(do.call(RoBMA.options, old), add = TRUE)
+  RoBMA.options(selection.sampler="slice.coarse", sampler.joint="off", max_cores=2L)
+  selection_sampler_info(clear=TRUE)
+  on.exit(selection_sampler_info(clear=TRUE), add=TRUE)
+  f <- bselmodel.mv(yi=y, V=matrix(c(.04,.01,.01,.04),2), random=~1|id,
+    data=data.frame(y=c(.52,-.04), id=1:2), measure="SMD",
+    prior_effect=prior("normal",list(0,.35)), prior_heterogeneity=prior("point",list(.12)),
+    prior_bias=prior_weightfunction("one-sided",.025,wf_fixed(c(1,.15))),
+    effect_direction="positive", chains=2L, sample=50L, adapt=100L, burnin=10L,
+    seed=421L, silent=TRUE, parallel=TRUE, cores=2L, convergence_checks=NULL)
+  details <- attr(selection_sampler_info(fit=f), "details")
+  counts <- selection_sampler_info()
+  expect_equal(length(f$analysis$fit$execution$reports[[1L]]$workers), 2L)
+  expect_gt(counts$proposed, 0)
+  expect_equal(counts$proposed, sum(details$warm + details$proposed))
+  expect_equal(counts$accepted, sum(details$warm_accepted + details$accepted))
+})

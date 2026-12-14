@@ -55,7 +55,7 @@
 # Supply the working precision and current predictor as graph parents.
 # They are used for proposing only. The final density is always the
 # one specified by the fitted model, including any selection weights.
-.location_transport <- function(spec, sites, groups) {
+.location_transport <- function(spec, sites, groups, working) {
   model <- spec$model
   if (length(model$modifiers) || length(model$aliases)) return(sites)
   ids <- model$design$ids
@@ -80,6 +80,23 @@
         weight=if (is.null(spec$weights)) rep(1,length(spec$y)) else spec$weights,
         se=if (!scalar) spec$se, spread=!scalar && is.null(spec$component_scale),
         predictor=if (scalar) "linear" else "eta")
+      if (scalar && isTRUE(spec$multilevel) && is.null(spec$mv) &&
+          length(spec$latent$indices$gamma) &&
+          all(paste0("auxiliary",spec$latent$indices$gamma) %in% group$nodes)) {
+        sites[[gate]]$working$loading <- "spread[i]*sqrt(rho)"
+        sites[[gate]]$working$membership <- "membership[]"
+      }
+      if (!is.null(working) && is.null(spec$weights)) {
+        w <- sites[[gate]]$working
+        if (!is.null(working$rotation)) {
+          w$X <- working$rotation %*% w$X
+          w$y <- drop(working$rotation %*% w$y)
+        }
+        w$blocks <- working$blocks
+        w$covariance <- working$covariance
+        w$predictor <- working$predictor
+        sites[[gate]]$working <- w
+      }
     }
   }
   sites
@@ -111,7 +128,8 @@
     extra <- names(sites)[terms=="tau"]
     if (!is.null(spec$scale) || !all(extra %in% available) ||
         any(vapply(sites[extra],function(s) identical(s$active,0L),logical(1)))) extra <- character()
-    if (all(c(slab,gates) %in% available)) assign_group("GaussianJoint",c(slab,gates,extra),FALSE)
+    nodes <- c(slab,gates,extra,gaussian$innovations)
+    if (all(nodes %in% available)) assign_group("GaussianJoint",nodes,FALSE)
   }
   location <- names(sites)[terms %in% spec$design$terms]
   blocked <- length(intersect(trace,location))>0L
@@ -127,9 +145,14 @@
                (automatic && (clustered || spec$has_mods))) {
       method <- if (joint %in% c("clustered","clustered.scale")) "JointCluster" else "LocationBlock"
       if (!"branch" %in% trace) location <- c(location,bias)
+      if (isTRUE(spec$multilevel) && is.null(spec$mv) && is.null(spec$selection) &&
+          spec$has_mods && length(intersect(location,unname(spec$model$gates))) &&
+          length(spec$latent$indices$gamma)) {
+        location <- c(location,paste0("auxiliary",spec$latent$indices$gamma))
+      }
       assign_group(method,location)
     }
-    innovations <- names(sites)[roles=="innovation"]
+    innovations <- intersect(available,names(sites)[roles=="innovation"])
     if (length(innovations) && (joint %in% c("location","clustered.scale") || automatic) &&
         length(innovations)<=256L && is.null(spec$component_scale) && !length(spec$model$aliases)) {
       scale <- names(sites)[roles=="scale"]
@@ -142,9 +165,14 @@
   if (policy$sampler.blocks) {
     # A single selection model has one global continuous block. In a
     # mixture, gate and branch updates have distinct active populations.
-    if (.selected(spec) && !spec$averaged && !policy$all_sources_conditioned &&
-        (any(roles=="scale") || any(startsWith(terms,"scale:")) ||
-         any(terms %in% names(spec$mv$component_plan$laws)))) {
+    # All non-location scalar priors on the Gaussian model belong to
+    # its variance structure. Bias sites and auxiliary innovations come
+    # from separate declarations. Count only live stochastic sources.
+    variance_ids <- c(setdiff(names(spec$model$priors),spec$design$ids),spec$mv$shared_sd)
+    estimated <- any(vapply(sites, function(site) {
+      length(site$id)==1L && site$id %in% variance_ids && site$role!="indicator"
+    }, logical(1)))
+    if (.selected(spec) && !spec$averaged && !policy$all_sources_conditioned && estimated) {
       global <- intersect(available,names(sites)[!roles %in% c("innovation","indicator","branch")])
       if (length(global)>1L) assign_group(if (corrected) "CorrectedBlock" else "FactorSlice",global)
     }
@@ -171,7 +199,7 @@
   groups
 }
 
-.declare_samplers <- function(spec) {
+.declare_samplers <- function(spec, working = NULL) {
   policy <- spec$sampler_policy
   model <- spec$model
   sites <- .sampler_sites(spec)
@@ -199,14 +227,19 @@
       (policy$sampler.joint %in% c("gaussian","location","clustered","clustered.scale") ||
        (policy$sampler.joint=="auto" && spec$averaged && spec$has_mods && length(spec$y)<=800L))) {
     gaussian <- .gaussian_joint_plan(spec)
+    if (!is.null(gaussian) && spec$multilevel) {
+      gaussian$innovations <- paste0("auxiliary", spec$latent$indices$gamma)
+      gaussian$loading <- "spread[i]*sqrt(rho)"
+      gaussian$membership <- "membership[]"
+    }
   }
   groups <- .sampler_groups(spec,sites,gaussian)
   if (!length(groups)) return(spec)
   if (!is.null(gaussian)) {
     gaussian$y <- spec$y
-    gaussian$offset <- if (spec$multilevel) "spread[i]*sqrt(rho)*gamma[membership[i]]" else "0"
+    gaussian$offset <- "0"
   }
-  sites <- .location_transport(spec,sites,groups)
+  sites <- .location_transport(spec,sites,groups,working)
   spec$model <- BayesTools::bt_sampler_program(model,groups,sites,gaussian=gaussian,
     domain=TRUE,branches=length(spec$bias$kind),grid=policy$selection.coarse_grid,
     rules=policy$selection.coarse_max_rules,min_acceptance=policy$selection.coarse_min_acceptance)
