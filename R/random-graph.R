@@ -260,15 +260,19 @@
     }
 
     # Check if an earlier mean-centered parent block nests inside block j.
+    # Only omit the parent from sampledMean when BOTH parent and child are
+    # direct_centered (constant scale), so the child's B vector truly carries
+    # the full parent contribution. When direct_j is FALSE, the child's Unit
+    # subtracts blockMean, so the parent remains in sampledMean unchanged.
     prior_mc <- mc_order[seq_len(match(j, mc_order) - 1L)]
     for (pj in prior_mc) {
-      if (absorbed_parent[pj] || direct_centered[pj] != direct_j) next
+      if (absorbed_parent[pj]) next
       pb <- block_info[[pj]]
       parent_of <- .random_group_nesting(b$group, b$n_groups, pb$group)
       if (is.null(parent_of)) next
       pmap <- .random_mean_constant_map(b$Z, pb$Z)
       if (all(pmap$in_span) && max(abs(pmap$residual)) <= 1e-12) {
-        absorbed_parent[pj] <- TRUE
+        if (direct_j && direct_centered[pj]) absorbed_parent[pj] <- TRUE
         absorbed_any <- TRUE
         pbase <- paste0("block", pj, "B")
         for (g in seq_len(b$n_groups)) {
@@ -331,8 +335,10 @@
     centered <- kind$mode != "noncentered"
     diag_K <- all(K[row(K) != col(K)] == 0)
     if (!(centered && diag_K)) data[[node("G")]] <- K
-    data[[node("Z")]] <- Z
-    data[[node("Group")]] <- group
+    if (!absorbed_parent[j]) {
+      data[[node("Z")]] <- Z
+      data[[node("Group")]] <- group
+    }
     axes <- which(.block_owner(a) == j)
     matrix_ids <- matrix("0", p, p)
     matrix_ids[pairs] <- mv$expr[axes]

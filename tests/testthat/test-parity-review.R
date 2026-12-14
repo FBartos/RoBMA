@@ -120,7 +120,7 @@ test_that("large products and nested transitions retain their logarithmic mass",
   log_mass <- function(mu,se,cov,w) {
     n <- length(se)
     args <- list(rep(mu,n),as.numeric(cov),se,qnorm(.975),c(1,w),c(1,2),rep(2,n),
-                 c(1,0,512,8192,8,.005,1))
+                 c(1,0,512,8192,8,.005,1),0)
     .selection_native(rep(-1,n),args,TRUE)
   }
   expect_lt(abs(log_mass(-1,rep(.2,160),diag(.01,160),.005)-160*log(.005)),1e-5)
@@ -177,7 +177,7 @@ test_that("best selection integrates winning ranks directly in both tails", {
   pair <- rep(1:2,each=2)
   cut <- qnorm(.975)
   score <- function(mu,V,w) {
-    args <- list(rep(mu,4),as.numeric(V),rep(.2,4),cut,c(1,w),c(1,2),rep(2,4),c(1,1,512,8192,8,.005,1))
+    args <- list(rep(mu,4),as.numeric(V),rep(.2,4),cut,c(1,w),c(1,2),rep(2,4),c(1,1,512,8192,8,.005,1),0)
     .selection_native(rep(0,4),args)
   }
   r <- .3
@@ -202,7 +202,7 @@ test_that("dense correlated selection respects a small-probability bound", {
   V <- .01*toeplitz(rho^(0:(n-1)))
   w <- .005
   args <- list(rep(-.5,n),as.numeric(V),rep(.1,n),qnorm(.975),c(1,w),
-               c(1,2),rep(2,n),c(1,0,512,8192,8,.005,1))
+               c(1,2),rep(2,n),c(1,0,512,8192,8,.005,1),0)
   # A k-way simultaneous threshold crossing implies a crossing by the
   # sum. The AR(1) row sum bounds its variance even for nonadjacent rows.
   k <- seq_len(n)
@@ -243,7 +243,7 @@ test_that("a disconnected product has additive log probability below machine ran
     V <- kronecker(diag(m),pair)
     n <- nrow(V)
     args <- list(rep(0,n),as.numeric(V),rep(.2,n),qnorm(.975),c(1,.005),
-                 c(1,2),rep(1,n),c(1,0,512,8192,8,.005,1))
+                 c(1,2),rep(1,n),c(1,0,512,8192,8,.005,1),0)
     .selection_native(rep(0,n),args)
   }
   expect_lt(abs(log_mass(150)-150*log_mass(1)),1e-5)

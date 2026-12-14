@@ -53,7 +53,7 @@ test_that("a nested sampling covariance integrates one shared and two child fact
   group <- rep(1:2, each=3)
   V <- .4 + .25 * outer(group, group, "==") + .35 * diag(n)
   mu <- c(.2,-.1,.1,.4,.1,-.3)
-  p <- list(mu, as.numeric(V), rep(1,n), .25, c(1,.2), c(1,2), rep(1,n), c(1,0,512,8192,8,.005,1))
+  p <- list(mu, as.numeric(V), rep(1,n), .25, c(1,.2), c(1,2), rep(1,n), c(1,0,512,8192,8,.005,1), 0)
   block <- function(x, idx) {
     inner <- function(u) {
       loc <- mu[idx] + sqrt(.4)*x + .5*u

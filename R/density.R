@@ -437,6 +437,7 @@
     ic <- bt_control$integration_control
     bt_control$integration_control <- NULL
     if (!is.null(ic) && !is.null(a$selection)) {
+      a <- as.list.environment(a, all.names = TRUE)
       a$selection$control <- ic
     }
   }

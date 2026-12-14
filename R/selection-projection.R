@@ -48,8 +48,11 @@
   if (all(args[[5L]] == 1) || all(diag(I)[args[[7L]] != 0] == 0)) return(base)
   sign <- args[[8L]][1L]
   cuts <- args[[4L]]
+  reflected <- args[[9L]]
   rank <- 1L + vapply(seq_along(z), function(j) {
-    sum(sign*z[j] < cuts | (sign*z[j] == cuts & sign*side[j] < 0))
+    eq <- sign * z[j] == cuts
+    tie <- if (side[j] != 0L) (sign * side[j] < 0L) else (reflected != 0)
+    sum(sign * z[j] < cuts | (eq & tie))
   }, 0L)
   # In product selection a zero-weight step contributes exactly zero.
   # For a best-result rule another eligible sibling can still win, but

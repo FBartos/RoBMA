@@ -23,7 +23,8 @@ struct Projection {
       double score = event.sign * grid[j];
       while (bin[j]+1 < event.bins &&
              (score < event.cuts[bin[j]] ||
-              (score == event.cuts[bin[j]] && event.sign * side[j] < 0))) ++bin[j];
+              (score == event.cuts[bin[j]] &&
+               (side[j] != 0 ? (event.sign * side[j] < 0) : (event.reflected[bin[j]] != 0.))))) ++bin[j];
     }
   }
 

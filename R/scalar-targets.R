@@ -875,6 +875,43 @@
   slope / (2 * scale^2)
 }
 
+.split_zero_asymptotic <- function(split) {
+  law <- split$law
+  rev_flag <- isTRUE(split$reverse)
+  if (!rev_flag) {
+    if (law$lower > 0) return(list(order = Inf, coeff = 0))
+    if (law$distribution == "beta") {
+      a <- law$parameters$alpha
+      b <- law$parameters$beta
+      x0 <- min(0.5, 0.5 * law$upper)
+      log_c <- BayesTools::bt_log_density(law, x0) - (a - 1) * log(x0) - (b - 1) * log1p(-x0)
+      return(list(order = a, coeff = exp(log_c)))
+    }
+    if (law$distribution == "gamma") {
+      a <- law$parameters$shape
+      r <- law$parameters$rate
+      x0 <- min(0.5, 0.5 * law$upper)
+      log_c <- BayesTools::bt_log_density(law, x0) - (a - 1) * log(x0) + r * x0
+      return(list(order = a, coeff = exp(log_c)))
+    }
+    ord <- .law_zero_order(law)
+    if (ord == 1) return(list(order = 1, coeff = exp(BayesTools::bt_log_density(law, 0))))
+    return(list(order = ord, coeff = 0))
+  }
+  if (law$upper < 1) return(list(order = Inf, coeff = 0))
+  if (law$distribution == "beta") {
+    a <- law$parameters$alpha
+    b <- law$parameters$beta
+    x0 <- max(0.5, 0.5 * (law$lower + 1))
+    log_c <- BayesTools::bt_log_density(law, x0) - (a - 1) * log(x0) - (b - 1) * log1p(-x0)
+    return(list(order = b, coeff = exp(log_c)))
+  }
+  if (law$distribution == "moment" && law$parameters$location == 1) {
+    return(list(order = 2 * law$parameters$order + 1, coeff = 0))
+  }
+  list(order = 1, coeff = exp(BayesTools::bt_log_density(law, 1)))
+}
+
 .split_zero_density <- function(state, power = 1L) {
   split <- state$split
   law <- state$law
@@ -895,23 +932,19 @@
                            limits[1L], limits[2L], rel.tol = 1e-8, abs.tol = 1e-12)$value
     return(fv0 * eu)
   }
-  alpha <- if (split$law$distribution == "beta") {
-    shape <- split$law$parameters
-    if (split$reverse) shape[[2L]] else shape[[1L]]
-  } else 1
+  asymp <- .split_zero_asymptotic(split)
+  alpha <- asymp$order
+  coeff <- asymp$coeff
   if (state$slope == 0) {
     # Fixed positive root T = k: Y = k * sqrt(U), V = Y^2 = k^2 * U.
     if (power == 2L) {
       if (alpha < 1) return(Inf)
       if (alpha > 1) return(0)
-      return(.split_law(split, 0)$density / k^2)
+      return(coeff / k^2)
     }
     if (alpha < 0.5) return(Inf)
     if (alpha > 0.5) return(0)
-    shape <- split$law$parameters
-    if (split$reverse) shape <- rev(shape)
-    mass <- BayesTools::bt_cdf(split$law, split$law$upper) - BayesTools::bt_cdf(split$law, split$law$lower)
-    return(2 / (k * beta(shape[[1L]], shape[[2L]]) * mass))
+    return(2 * coeff / k)
   }
   a_T <- .law_zero_order(law)
   if (power == 1L) {
@@ -920,11 +953,7 @@
     if (lead > 1) return(0)
     if (a_T == 1 && 2 * alpha == 1) return(Inf)
     if (2 * alpha == 1) {
-      shape <- split$law$parameters
-      if (split$reverse) shape <- rev(shape)
-      mass <- BayesTools::bt_cdf(split$law, split$law$upper) - BayesTools::bt_cdf(split$law, split$law$lower)
-      f_sqrt_u0 <- 2 / (beta(shape[[1L]], shape[[2L]]) * mass)
-      return(f_sqrt_u0 * .law_inv_moment(law, 1) / k)
+      return(2 * coeff * .law_inv_moment(law, 1) / k)
     }
     f0 <- exp(BayesTools::bt_log_density(law, 0))
     eu <- if (split$law$distribution == "beta" && limits[2L] == 1) {
@@ -932,8 +961,10 @@
       if (split$reverse) shape <- rev(shape)
       exp(lbeta(shape[[1L]] - 0.5, shape[[2L]]) - lbeta(shape[[1L]], shape[[2L]]))
     } else {
-      stats::integrate(function(u) .split_law(split, u)$density / sqrt(u),
-                       0, limits[2L], rel.tol = 1e-8, abs.tol = 1e-12)$value
+      stats::integrate(function(t) {
+        u <- limits[2L] * t^2
+        2 * sqrt(limits[2L]) * .split_law(split, u)$density
+      }, 0, 1, rel.tol = 1e-8, abs.tol = 1e-12)$value
     }
     return(f0 * eu / k)
   }
@@ -942,8 +973,7 @@
   if (lead > 1) return(0)
   if (a_T == 2 && alpha == 1) return(Inf)
   if (alpha == 1) {
-    f_u0 <- .split_law(split, 0)$density
-    return(f_u0 * .law_inv_moment(law, 2) / k^2)
+    return(coeff * .law_inv_moment(law, 2) / k^2)
   }
   fv0 <- .law_variance_zero_density(law, k)
   eu <- if (split$law$distribution == "beta" && limits[2L] == 1) {
@@ -1035,6 +1065,20 @@
         if (!is.null(s$split) && is.null(s$secondary) && is.null(s$exchange) &&
             is.null(s$rotation) && is.null(s$scale_shift)) {
           p$density <- .split_zero_density(s, 2L)
+        } else if (!is.null(s$split) && !is.null(s$secondary) && is.null(s$exchange) &&
+                   is.null(s$rotation) && is.null(s$scale_shift)) {
+          # Product of >= 2 independent Beta shares on variance scale V = T^2 * prod U_j:
+          # f_V(0+) diverges whenever min(a_T/2, alpha_j) < 1 OR there is a tie at 1.
+          splits <- c(list(s$split, s$secondary), s$additional)
+          alphas <- vapply(splits, function(sp) .split_zero_asymptotic(sp)$order, 0)
+          a_t <- if (s$slope == 0) Inf else .law_zero_order(s$law) / 2
+          exps <- c(a_t, alphas)
+          lead <- min(exps)
+          if (lead < 1 || (lead == 1 && sum(exps == 1) > 1L)) {
+            p$density <- Inf
+          } else if (lead > 1) {
+            p$density <- 0
+          }
         } else if (is.null(s$split) && is.null(s$secondary) && is.null(s$exchange) &&
                    is.null(s$rotation) && is.null(s$scale_shift) && s$shift == 0 && s$slope > 0) {
           p$density <- .law_variance_zero_density(s$law, s$slope)

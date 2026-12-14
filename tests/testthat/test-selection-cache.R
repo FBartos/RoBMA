@@ -3,7 +3,7 @@ test_that("normalizer caching is exact across thresholds, weights, budgets and r
   on.exit(RoBMA.options(selection.cache_max_bytes = previous), add = TRUE)
   RoBMA.options(selection.cache_max_bytes = 16384)
   V <- matrix(c(.04,.01,.01,.04),2)
-  args <- list(c(.1,.2), as.numeric(V), c(.2,.2), 1.96, c(1,.25), c(1,2), c(1,2), c(1,0,512,8192,8,.005,1))
+  args <- list(c(.1,.2), as.numeric(V), c(.2,.2), 1.96, c(1,.25), c(1,2), c(1,2), c(1,0,512,8192,8,.005,1), 0)
   y <- c(.25,-.2)
   first <- .selection_native(y, args)
   expect_identical(first, .selection_native(y,args))
@@ -46,7 +46,7 @@ test_that("parallel posterior replay preserves row order and surfaces worker err
   on.exit(do.call(RoBMA.options,previous),add=TRUE)
   y <- c(.25,-.2)
   params <- function(i) list(c(.1+i/100,.2),c(.04,.01,.01,.04),c(.2,.2),1.96,
-                             c(1,.25),c(1,2),c(1,2),c(1,0,512,8192,8,.005,1))
+                             c(1,.25),c(1,2),c(1,2),c(1,0,512,8192,8,.005,1),0)
   RoBMA.options(native_threads=2L,selection.cache_max_bytes=0)
   for (norm in c(FALSE,TRUE)) {
     serial <- vapply(1:24,function(i) .selection_native(y,params(i),norm),0)

@@ -150,3 +150,100 @@ test_that("unconverged cached RoBMA bridges remain inspectable but fail logml/bf
   expect_error(logml(fit_bad), class = "BayesTools_marglik_unconverged")
   expect_error(bf(fit_bad, fit_bad), class = "BayesTools_marglik_unconverged")
 })
+
+test_that("truncated Beta and Gamma allocation zero-endpoint densities are exact (Astra CP1 P1)", {
+  d <- data.frame(y = c(0.1, 0.2, -0.1, 0.3), se = rep(0.2, 4), cl = c(1, 1, 2, 2))
+  nc <- set_convergence_checks(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL)
+
+  # Fixed T = 0.4, U ~ Beta(0.5, 1) | (0, 0.25) -> Y ~ Uniform(0, 0.2) -> f_Y(0+) = 5.0
+  fit_fixed <- brma(
+    yi = y, sei = se, cluster = cl, measure = "GEN", data = d,
+    prior_effect = prior("point", list(0)),
+    prior_heterogeneity = prior("point", list(0.4)),
+    prior_heterogeneity_allocation = prior("beta", list(0.5, 1), list(0, 0.25)),
+    chains = 2L, adapt = 200L, burnin = 100L, sample = 300L, seed = 601L,
+    convergence_checks = nc, silent = TRUE
+  )
+  h_fixed <- hypothesis(fit_fixed, "tau(between) = 0", density_method = "KDE", include_densities = TRUE)
+  expect_equal(h_fixed$prior_density, 5.0, tolerance = 1e-10)
+
+  # T ~ Uniform(0.2, 0.6), U ~ Beta(0.5, 1) | (0, 0.25) -> f_Y(0+) = 2 * log(3) / 0.4
+  fit_unif <- brma(
+    yi = y, sei = se, cluster = cl, measure = "GEN", data = d,
+    prior_effect = prior("point", list(0)),
+    prior_heterogeneity = prior("uniform", list(0.2, 0.6)),
+    prior_heterogeneity_allocation = prior("beta", list(0.5, 1), list(0, 0.25)),
+    chains = 2L, adapt = 200L, burnin = 100L, sample = 300L, seed = 602L,
+    convergence_checks = nc, silent = TRUE
+  )
+  h_unif <- hypothesis(fit_unif, "tau(between) = 0", density_method = "KDE", include_densities = TRUE)
+  expect_equal(h_unif$prior_density, 2 * log(3) / 0.4, tolerance = 1e-6)
+
+  # Gamma(0.5, 1) truncated to (0, 1) with T = 0.4 -> f_Y(0+) = 2 / (0.4 * sqrt(pi) * pgamma(1, 0.5, 1))
+  fit_gam <- brma(
+    yi = y, sei = se, cluster = cl, measure = "GEN", data = d,
+    prior_effect = prior("point", list(0)),
+    prior_heterogeneity = prior("point", list(0.4)),
+    prior_heterogeneity_allocation = prior("gamma", list(0.5, 1), list(0, 1)),
+    chains = 2L, adapt = 200L, burnin = 100L, sample = 300L, seed = 603L,
+    convergence_checks = nc, silent = TRUE
+  )
+  h_gam <- hypothesis(fit_gam, "tau(between) = 0", density_method = "KDE", include_densities = TRUE)
+  expected_gam <- 2 / (0.4 * gamma(0.5) * stats::pgamma(1, 0.5, 1))
+  expect_equal(h_gam$prior_density, expected_gam, tolerance = 1e-6)
+})
+
+test_that("exact reflected endpoint at zplot boundary matches left limit (Astra CP1 P2)", {
+  d <- data.frame(y = c(0.1, -0.1, 0.2), se = rep(0.2, 3), pub = 1:3)
+  nc <- set_convergence_checks(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL)
+  fit <- bselmodel.mv(
+    yi = y, sei = se, random = ~ 1 | pub, measure = "GEN", data = d,
+    prior_effect = prior("point", list(0)),
+    prior_heterogeneity = prior("point", list(0.2)),
+    prior_bias = prior_weightfunction(
+      side = "two-sided", steps = 0.05, weights = wf_fixed(c(1, 0.1)),
+      model = selection_model(weight_rule = "best", group = "pub")
+    ),
+    chains = 1L, adapt = 50L, burnin = 10L, sample = 10L, seed = 604L,
+    convergence_checks = nc, silent = TRUE
+  )
+  z_cut <- -stats::qnorm(0.975)
+  p_exact <- prepare_plot(fit, "zplot_lines", from = z_cut, to = 3, length.out = 20L)$payload$curve
+  p_wide <- prepare_plot(fit, "zplot_lines", from = -3, to = 3, by = 0.5)$payload$curve
+  left_idx <- which(abs(p_wide$x - z_cut) < 1e-12)[1L]
+  expect_equal(p_exact$y[1L], p_wide$y[left_idx], tolerance = 1e-5)
+})
+
+test_that("rho and tau2_prop prior overlays remain available under stochastic scale slopes (Astra CP1 P2)", {
+  d <- data.frame(
+    y = c(0.1, 0.2, -0.1, 0.3, 0.15, -0.05),
+    se = rep(0.2, 6),
+    x = c(-1, 1, -1, 1, -1, 1),
+    cl = c(1, 1, 2, 2, 3, 3),
+    id = 1:6
+  )
+  nc <- set_convergence_checks(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL)
+  fit_cl <- brma(
+    yi = y, sei = se, cluster = cl, scale = ~ x, measure = "GEN", data = d,
+    prior_effect = prior("normal", list(0, 1)),
+    prior_heterogeneity = prior("normal", list(0, 0.5), list(0, Inf)),
+    prior_scale = list(x = prior("normal", list(0, 0.5))),
+    prior_heterogeneity_allocation = prior("beta", list(2, 2)),
+    chains = 2L, adapt = 200L, burnin = 100L, sample = 200L, seed = 605L,
+    convergence_checks = nc, silent = TRUE
+  )
+  p_rho <- prepare_plot(fit_cl, "posterior", parameter = "rho", prior = TRUE)
+  expect_true(is.data.frame(p_rho$payload$prior$curves))
+
+  fit_mv <- brma.mv(
+    yi = y, sei = se, random = ~ 1 | cl/id, scale = ~ x,
+    measure = "GEN", data = d,
+    prior_effect = prior("normal", list(0, 1)),
+    prior_heterogeneity = prior("normal", list(0, 0.5), list(0, Inf)),
+    prior_scale = list(x = prior("normal", list(0, 0.5))),
+    chains = 2L, adapt = 200L, burnin = 100L, sample = 200L, seed = 606L,
+    convergence_checks = nc, silent = TRUE
+  )
+  p_prop <- prepare_plot(fit_mv, "posterior", parameter = "tau2_prop(cl)", prior = TRUE)
+  expect_true(is.data.frame(p_prop$payload$prior$curves))
+})

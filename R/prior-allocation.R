@@ -426,8 +426,7 @@
       return(.allocated_sd(total, share, factor * sqrt(dimension)))
     }
   }
-  total <- .rms_scale_prior(a, conditional)
-  if (length(keys) == 1L && label == paste0("tau(", keys, ")")) return(total)
+  if (length(keys) == 1L && label == paste0("tau(", keys, ")")) return(.rms_scale_prior(a, conditional))
   if (length(keys) < 2L || !is.null(plan)) return(NULL)
   if (!is.null(a$mv$component_plan)) {
     if (!label %in% names(.allocation_axis(a)$selectors)) return(NULL)
@@ -444,6 +443,7 @@
   share_id <- match(label, paste0("tau2_prop(", keys, ")"))
   sd_id <- match(label, paste0("tau(", keys, ")"))
   if (label != "tau_total" && is.na(share_id) && is.na(sd_id)) return(NULL)
+  total <- if (is.na(share_id)) .rms_scale_prior(a, conditional) else NULL
   zero <- list(.prior_component(prior("point", list(0))))
   one <- list(.prior_component(prior("point", list(1))))
   if (conditional && label == "tau_total" && weights[1L] > 0) weights <- c(0, weights[-1L] / sum(weights[-1L]))
