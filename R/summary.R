@@ -125,9 +125,13 @@
     for (term in names(record$fit$model$gates)) {
       traces[[paste0(term, "_indicator")]] <- record$events[, term]
     }
-    if (length(record$bias$kind) > 1L) {
-      branch <- record$draws[, "bias_indicator"]
-      for (i in sort(unique(branch))) traces[[paste0("bias_indicator[", i, "]")]] <- branch == i
+    components <- c(unname(record$model$groups[names(record$model$mixtures)]),
+                    if (length(record$bias$kind)>1L) "bias")
+    if (length(components)) {
+      states <- .model_states(record)
+      for (key in components) for (i in .component_states(record,key)) {
+        traces[[paste0(key,"_indicator[",i,"]")]] <- states[,key]==i
+      }
     }
   }
   growth <- 1
@@ -541,7 +545,6 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
   axes[colnames(a$events)]
 }
 
-summary_models <- function(object, ...) UseMethod("summary_models")
 
 summary_models.default <- function(object, ...) {
   .invalid("Model probabilities require a model-averaged analysis.")

@@ -431,8 +431,6 @@ update.brma <- function(object, formula. = NULL, ..., sample_extend = NULL, adap
   fresh
 }
 
-plot_models <- function(x, ...) UseMethod("plot_models")
-plot_diagnostic <- function(x, ...) UseMethod("plot_diagnostic")
 print.RoBMA_data <- function(x, n = 6, ...) {
   print.data.frame(utils::head(as.data.frame(x),n), ...)
   invisible(x)

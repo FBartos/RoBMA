@@ -20,7 +20,7 @@
 
 .normalize_effect_transform <- function(value) {
   if (is.null(value)) return("IDENTITY")
-  switch(.effect_key(value, "transform"),
+  switch(EXPR = .effect_key(value, "transform"),
     ID = , NONE = , IDENTITY = "IDENTITY", EXP = "EXP", LOG = "LOG",
     .invalid("Unknown effect transformation.")
   )

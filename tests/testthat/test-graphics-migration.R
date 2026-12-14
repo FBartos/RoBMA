@@ -109,7 +109,11 @@ test_that("a portable forest carries transformed intervals, weights and callback
   expect_equal(after$density, before$density / (1 - after$x^2))
   expect_equal(after$pi.lb, tanh(before$pi.lb))
   expect_equal(axis$payload$studies$yi, plain$payload$studies$yi)
-  adapter <- metafor::forest(fit, addpred = TRUE, atransf = tanh, as_data = TRUE, digits = 3)
+  detached <- metafor::forest(fit, addpred = TRUE, atransf = tanh, as_data = TRUE, digits = 3)
+  expect_identical(detached$axis,"tanh")
+  expect_equal(detached$addpoly_args$digits,3)
+  expect_true(.plot_plain(unclass(detached)))
+  adapter <- as_metafor_forest(fit, addpred = TRUE, atransf = tanh, digits = 3)
   expect_identical(adapter$forest_args$atransf, tanh)
   expect_identical(adapter$addpoly_args$atransf, tanh)
   expect_equal(adapter$addpoly_args$digits, 3)
@@ -290,4 +294,20 @@ test_that("exchangeable SD axes and level correlations are distinct plot targets
   variance <- prepare_plot(fit, "diagnostic", "tau2(group)")$payload$values$y
   expect_equal(sd^2, variance, tolerance=1e-8)
   expect_s3_class(draw_plot(unserialize(serialize(panel,NULL)), "ggplot"), "ggplot")
+})
+
+test_that("the forest as_data route also detaches transformation functions", {
+  skip_if_not_installed("metafor")
+  f <- brma(c(.1,-.15,.22,.32), sei=rep(.2,4L), measure="SMD", seed=72,
+            sample=160, adapt=500, burnin=100, chains=1, silent=TRUE, convergence_checks=NULL)
+  p <- metafor::forest(f,as_data=TRUE,atransf=exp)
+  q <- metafor::forest(f,as_data=TRUE,transf=tanh)
+  expect_identical(p$axis,"exp")
+  expect_equal(q$studies$yi,tanh(p$studies$yi))
+  for (record in list(p,q)) {
+    expect_true(.plot_plain(unclass(record)))
+    expect_identical(unserialize(serialize(record,NULL)),record)
+    expect_null(record$forest_args$atransf)
+    expect_null(record$addpoly_args$transf)
+  }
 })

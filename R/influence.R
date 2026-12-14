@@ -1,5 +1,4 @@
 covratio <- function(model, ...) UseMethod("covratio")
-dffits <- function(model, ...) UseMethod("dffits")
 vif <- function(object, ...) UseMethod("vif")
 
 .check_depth <- function(a, unit, depth) {

@@ -573,7 +573,12 @@ bfunnel.brma <- function(x, sampling_heterogeneity = TRUE, sampling_bias = TRUE,
     }
     label <- "Residual"
   } else {
-    if (unit != "estimate" || conditioning_depth != "marginal") .unsupported("Non-marginal outcome funnel")
+    .plot_choice(unit, c("estimate","cluster"), "unit")
+    if (conditioning_depth != "marginal") .unsupported("Non-marginal outcome funnel")
+    if (unit == "cluster") {
+      warning(warningCondition("An outcome funnel displays observed estimates. 'unit' applies only to residuals.",
+                               class="RoBMA_funnel_unit", call=NULL))
+    }
     value <- a$y
     se <- a$se
     label <- if (normal) "Observed Effect Size" else "Observed Effect Size (Descriptive Normal Approximation)"
@@ -1192,7 +1197,22 @@ forest.brma <- function(x, addfit = TRUE, addpred = FALSE, newdata = NULL, preds
   if (!missing(predlim)) data$addpoly_args$predlim <- predlim
   if (!missing(border)) data$addpoly_args$border <- border
   if (!missing(constarea)) data$addpoly_args$constarea <- constarea
-  if (as_data) return(data)
+  if (as_data) {
+    # Preserve the metafor argument layout without retaining callbacks.
+    # as_metafor_forest() remains the explicit R callback adapter.
+    args <- data$forest_args
+    if (!is.null(args$atransf) && !is.null(args$transf)) .invalid("Choose either transf or atransf.")
+    if (!is.null(args$atransf)) {
+      data$axis <- .forest_axis(args$atransf,args$targs)
+      if (data$axis=="lookup") data$axis_labels <- .forest_labels(data,args$atransf,args$targs)
+    }
+    if (!is.null(args$transf)) data <- .forest_transform(data,args$transf,args$targs)
+    for (field in c("forest_args","addpoly_args")) {
+      data[[field]][c("transf","atransf","targs")] <- NULL
+    }
+    .plot_require(.plot_plain(unclass(data)), "The forest result contains unsupported non-data fields.")
+    return(data)
+  }
   forest.metafor_forest.brma(data)
 }
 

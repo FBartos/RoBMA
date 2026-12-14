@@ -588,8 +588,9 @@ test_that("a three-axis correlation conditions on the other partial correlations
   d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), group = rep(1:2, each = 3),
                   visit = ordered(rep(1:3, 2)))
   fit <- brma.mv(yi = y, V = diag(.25^2, 6), data = d, measure = "SMD",
-                 random = ~us(0 + visit | group), set_contrast_factor_predictors = "independent",
-                 prior_heterogeneity = prior_random(sd = prior("point", list(.3))),
+                 random = ~us(0 + visit | group),
+                 prior_heterogeneity = prior_random(sd = prior("point", list(.3)),
+                   group = random_block(contrasts = c(visit="independent"))),
                  prior_effect = prior("point", list(.1)), seed = 35L, chains = 2L, sample = 250L,
                  burnin = 100L, adapt = 500L, silent = TRUE, convergence_checks = NULL)
   z <- as_draws_matrix(fit)
@@ -716,8 +717,9 @@ test_that("independent axis SDs retain their own prior and their derived share l
   d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), group = rep(1:2, each = 3),
                   visit = ordered(rep(1:3, 2)))
   fit <- brma.mv(yi = y, V = diag(.25^2, 6), data = d, measure = "SMD",
-                 random = ~us(0 + visit | group), set_contrast_factor_predictors = "independent",
-                 prior_heterogeneity = prior_random(sd = prior("normal", list(0, .3), list(0, Inf))),
+                 random = ~us(0 + visit | group),
+                 prior_heterogeneity = prior_random(sd = prior("normal", list(0, .3), list(0, Inf)),
+                   group = random_block(contrasts = c(visit="independent"))),
                  prior_effect = prior("point", list(.1)), seed = 35L, chains = 2L, sample = 250L,
                  burnin = 100L, adapt = 500L, silent = TRUE, convergence_checks = NULL)
   z <- as_draws_matrix(fit)

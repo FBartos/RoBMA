@@ -232,6 +232,8 @@ lose a level of such an index.}
 \item{prior_baserate, prior_lograte}{Probability or log-rate prior for the common arm midpoint.}
 \item{V}{Known sampling covariance, variance vector or a \code{known_v_factor()} declaration.}
 \item{random}{A random formula such as \code{~1 | study} or \code{~us(1 + x | study)} or a list of intercept formulas.
+A random-only factor defaults to treatment coding. Set
+\code{random_block(contrasts = ...)} to change that block explicitly.
 The wrappers \code{random()} and \code{re()} accept a block name.
 Compound symmetry can index observed cells of multiple columns with
 \code{cs(outcome + arm | study)} or \code{hcs(outcome + arm | study)}. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch. In a model with two separate switches, tau_slab denotes the common SD before switching and tau_total the realized SD. Regional hypotheses about tau use tau_total. A requested point comparison on the gated total requires an explicit alternative model.}

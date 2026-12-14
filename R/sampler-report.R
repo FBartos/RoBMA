@@ -70,6 +70,7 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   attr(info,"effective") <- effective
   attr(info,"assignments") <- a$fit$execution$samplers
   attr(info,"details") <- d
+  attr(info,"movement") <- .indicator_movement(a)
   attr(info,"probabilities") <- reports$probabilities
   attr(info,"nested_weights") <- a$nested_weights
   info
@@ -85,4 +86,33 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
       class="RoBMA_selection_sampler_low_acceptance",call=NULL))
   }
   invisible(NULL)
+}
+
+# A trace of an active slab can mix while its inclusion indicator never
+# moves. Enumerate the declared states, including those absent in a chain.
+.indicator_movement <- function(a) {
+  groups <- unique(c(names(a$model$gates), unname(a$model$groups[names(a$model$mixtures)]),
+                     if (length(a$bias$kind)>1L) "bias"))
+  if (!length(groups)) return(NULL)
+  states <- .model_states(a)
+  chains <- split(seq_along(a$chain),a$chain)
+  pieces <- lapply(groups, function(key) {
+    levels <- .component_states(a,key)
+    do.call(rbind, lapply(seq_along(chains), function(i) {
+      selected <- states[chains[[i]],key]
+      count <- tabulate(match(selected,levels),length(levels))
+      if (sum(count)!=length(selected)) .invalid("A sampled state has no component declaration.")
+      data.frame(component=key,chain=i,state=levels,draws=count,
+        switches=sum(diff(selected)!=0),visited=count>0,constant=length(unique(selected))==1L)
+    }))
+  })
+  do.call(rbind,pieces)
+}
+
+.component_states <- function(a, key) {
+  if (key=="bias") return(seq_along(a$bias$kind))
+  id <- names(a$model$groups)[match(key, a$model$groups)]
+  n <- function(law) if (is.null(law)) 0L else max(1L,length(law$laws))
+  if (id %in% names(a$model$mixtures)) return(seq_len(n(a$priors[[id]])+n(a$nulls[[id]])))
+  1:2
 }

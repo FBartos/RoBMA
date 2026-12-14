@@ -939,7 +939,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       }
       next
     }
-    if (keys[j] %in% names(model$gates) && !duplicated(keys)[j]) {
+    if ((keys[j] %in% names(model$gates) || ids[j] %in% names(model$mixtures)) && !duplicated(keys)[j]) {
       name <- paste0(sub("\\[[0-9]+\\]$", "", label), "_indicator")
       layout[[length(layout) + 1L]] <- list(name = name, key = keys[j], gate = TRUE)
     }
@@ -991,7 +991,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     hidden <- vapply(layout, function(row) isTRUE(row$auxiliary), logical(1))
     layout <- layout[!hidden & !names(layout) %in% names(a$latent$laws)]
   }
-  states <- if (length(a$fit$model$gates)) .model_states(a)
+  states <- if (length(a$fit$model$gates) || length(a$fit$model$mixtures)) .model_states(a)
   draws <- do.call(cbind, lapply(layout, function(row) {
     if (row$gate) {
       if (row$key %in% names(a$mv$gate_labels)) return(as.numeric(a$events[, row$key]))

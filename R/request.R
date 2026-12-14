@@ -193,7 +193,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
                           validate = !get_arg("only_data", FALSE))
   # A variable absent from the fixed design has no inherited contrast.
   # Use treatment coding unless its block provides a local override.
-  random_coding <- if (!is.null(names(contrast)) || identical(contrast,"independent")) contrast else "treatment"
+  random_coding <- if (!is.null(names(contrast))) contrast else "treatment"
   if (mv && length(design$contrast)) {
     random_vars <- unique(unlist(lapply(if (inherits(get_arg("random"), "formula")) list(get_arg("random")) else get_arg("random"),
                                         all.vars)))

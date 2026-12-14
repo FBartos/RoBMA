@@ -84,7 +84,11 @@ among several partners. Continuous grid values are sorted with duplicates retain
 \item{newdata, addfit, addpred}{Optional single prediction row and forest overlay controls.}
 \item{bias_adjusted, conditional}{Remove bias adjustments or condition the forest summary on effect inclusion.}
 \item{predstyle, mlab, row, predlim, border, constarea}{Forest summary settings. Both backends support \code{"line"}, \code{"bar"}, \code{"polygon"}, \code{"shade"} and \code{"dist"}. Shading and density styles require a nondegenerate predictive distribution. The predlim, border and constarea controls use the metafor backend.}
-\item{as_data}{Return the computed data without drawing.}
+\item{as_data}{Return the computed data without drawing.
+For a forest plot this applies numeric transformations to the panel
+and stores the axis transformation by name or as values on supplied
+ticks. To obtain the R callback arguments explicitly use
+\code{as_metafor_forest()}.}
 \item{plot_type}{Either base or ggplot.}
 \item{...}{Extra graphical arguments. The QQ, radial and funnel routes accept \code{as_data = TRUE} here. Choose \code{arc.res} for the number of radial arc segments and \code{back} for the band or funnel background. Regression plots accept \code{lcol}, \code{lwd}, \code{shade}, \code{col.ci}, \code{col.pi}, \code{col.si} and the corresponding \code{alpha.*} settings. Categorical bands use \code{box.width}. The point spread set by \code{jitter} is deterministic. The forest adapter accepts \code{rows}, \code{top}, \code{ilab}, \code{ilab.lab}, \code{ilab.xpos}, \code{ilab.pos}, \code{header}, \code{at}, \code{alim} and \code{cex}.}
 }

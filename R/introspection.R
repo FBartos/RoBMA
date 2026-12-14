@@ -1,4 +1,3 @@
-interpret <- function(object, ...) UseMethod("interpret")
 interpret.default <- function(object, ...) .invalid("Supply a fitted brma analysis.")
 
 .interpret_record <- function(section, item, kind, source = NA_character_, row = NA_character_,

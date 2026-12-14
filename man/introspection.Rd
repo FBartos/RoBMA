@@ -63,6 +63,13 @@ independent Gaussian event probabilities use analytic Normal CDFs.}
 \item{...}{Interpretation method arguments or sensitivity simulation settings.}
 }
 \details{
+With a fitted object the sampler report includes a \code{movement}
+attribute for discrete model choices. It gives the number of draws
+in each declared state and total switch count per component and chain,
+including unvisited states. A constant chain can reflect overwhelming
+evidence or poor mixing. Inspect the other chains and try alternative
+parameterizations before interpreting a boundary estimate.
+
 Exact likelihoods and coarse proposals use distinct keys in one bounded
 process-local cache. Each component may use the available budget. The
 automatic limit is the smaller of one quarter of available memory and

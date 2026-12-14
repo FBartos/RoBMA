@@ -73,3 +73,23 @@ test_that("a nonzero scale null is retained in the predictor", {
   expect_true(any(off) && any(!off))
   expect_true(all(a$draws[off,"tau"]==.2))
 })
+
+test_that("a random-only factor takes its coding from the declared block", {
+  d <- data.frame(y=1:12/100, arm=factor(rep(letters[1:3],4)), study=rep(1:4,each=3))
+  build <- function(...) brma.mv(y,V=diag(.04,12),data=d,measure="SMD",random=~1+arm|study,
+    set_contrast_factor_predictors="independent", only_priors=TRUE, ...)$analysis$mv$structure
+  expect_identical(build()$labels,c("intercept","arm[b]","arm[c]"))
+  full <- build(prior_heterogeneity=prior_random(study=random_block(contrasts=c(arm="independent"))))
+  expect_identical(full$labels,c("intercept","arm[a]","arm[b]","arm[c]"))
+})
+
+test_that("legacy repeated intervals and outcome funnels preserve the requested data", {
+  d <- data.frame(y=1:8/20, g=rep(1:4,each=2))
+  f <- brma(y,sei=rep(.25,8),measure="SMD",data=d,cluster=g,sample=120,adapt=500,burnin=100,
+            chains=1,seed=82,convergence_checks=NULL,silent=TRUE)
+  h <- as.data.frame(summary_heterogeneity(f,probs=c(.1,.1)))
+  expect_identical(ncol(h),6L)
+  expect_equal(h[[5L]],h[[6L]])
+  expect_warning(p <- prepare_plot(f,"funnel",unit="cluster"),class="RoBMA_funnel_unit")
+  expect_equal(p$payload,prepare_plot(f,"funnel")$payload)
+})

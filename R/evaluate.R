@@ -229,7 +229,6 @@
   answer
 }
 
-log_lik <- function(object, ...) UseMethod("log_lik")
 
 .cluster_labels <- function(a) {
   labels <- if (is.null(a$cluster_label)) a$cluster else a$cluster_label

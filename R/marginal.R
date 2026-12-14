@@ -257,7 +257,6 @@
   projection
 }
 
-marginal_means <- function(object, ...) UseMethod("marginal_means")
 marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximation = FALSE,
                                 n_samples = 10000, output_measure = NULL, transform = NULL,
                                 bf = NULL, parameter = NULL, type = NULL, levels = NULL,

@@ -1924,9 +1924,6 @@ lines.marginal_means.brma <- function(x, parameter, prior = FALSE, ...) {
   .live_overlay(record, ...)
 }
 
-plot_diagnostic_trace <- function(x, ...) UseMethod("plot_diagnostic_trace")
-plot_diagnostic_density <- function(x, ...) UseMethod("plot_diagnostic_density")
-plot_diagnostic_autocorrelation <- function(x, ...) UseMethod("plot_diagnostic_autocorrelation")
 
 plot_diagnostic_trace.brma <- function(x, parameter = NULL, parameter_mods = NULL, parameter_scale = NULL,
                                        type = "trace", plot_type = "base", lags = 30, component = "auto", ...,

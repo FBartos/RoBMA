@@ -79,10 +79,10 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   keep
 }
 
-.estimate_probs <- function(probs) {
+.estimate_probs <- function(probs, allow_repeated = FALSE) {
   if (is.null(probs)) return(numeric())
   if (!is.numeric(probs) || !is.null(dim(probs)) || any(!is.finite(probs) | probs < 0 | probs > 1) ||
-      anyDuplicated(probs)) .invalid("Supply distinct, finite probabilities between zero and one.")
+      (!allow_repeated && anyDuplicated(probs))) .invalid("Supply distinct, finite probabilities between zero and one.")
   probs
 }
 
@@ -811,7 +811,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
 summary_heterogeneity.brma <- function(object, probs = c(.025, .975), component = "all", ...) {
   a <- .analysis(object)
   .no_dots(...)
-  probs <- .estimate_probs(probs)
+  probs <- .estimate_probs(probs, allow_repeated=TRUE)
   scales <- .sd_components(a, component)
   if (!is.null(a$V)) {
     result <- lapply(names(scales), function(id) {
