@@ -66,6 +66,10 @@
 # coefficients. A fixed SD with a random share is sampled through the
 # allocation. Otherwise vary the SD, retaining the realized share.
 .scalar_plan <- function(a, projection, rows, method) {
+  if (any(vapply(projection$branches, function(s) !is.null(s$exchange), logical(1)))) {
+    .density_stop("A projected correlation has no single conditional coordinate. Use 'density_method = \"KDE\"'.",
+                  kind = "method")
+  }
   draws <- a$draws[rows, , drop = FALSE]
   n <- length(rows)
   index <- projection$index[rows]
@@ -208,17 +212,25 @@
       use <- active[, j] == state
       if (!any(use)) next
       law <- if (state) chart$priors[[ids[j]]] else chart$nulls[[ids[j]]]
-      if (inherits(law, "structured_law")) {
-        .density_stop("The active shrinkage law requires joint prior integration.", kind = "method")
-      }
-      if (law$distribution != "point") {
-        moving[use, j] <- TRUE
-        monitors <- if (state) chart$scale_ids else chart$null_scale_ids
-        multiplier <- if (state) chart$multipliers else chart$null_multipliers
-        conditional_sd <- if (ids[j] %in% names(monitors)) {
-          a$draws[rows, monitors[[ids[j]]]] * multiplier[[ids[j]]]
+      indicator <- a$fit$choices[[ids[j]]][[if (state) "on" else "off"]]
+      components <- if (inherits(law,"bt_mixture")) law$laws else list(law)
+      selected <- use
+      for (k in seq_along(components)) {
+        law <- components[[k]]
+        if (length(indicator)) use <- selected & indicator[rows]==k
+        if (!any(use)) next
+        if (inherits(law, "structured_law")) {
+          .density_stop("The active shrinkage law requires joint prior integration.", kind = "method")
         }
-        laws[[length(laws) + 1L]] <- list(column = j, use = use, law = law, sd = conditional_sd)
+        if (law$distribution != "point") {
+          moving[use, j] <- TRUE
+          monitors <- if (state) chart$scale_ids else chart$null_scale_ids
+          multiplier <- if (state) chart$multipliers else chart$null_multipliers
+          conditional_sd <- if (ids[j] %in% names(monitors)) {
+            a$draws[rows, monitors[[ids[j]]]] * multiplier[[ids[j]]]
+          }
+          laws[[length(laws) + 1L]] <- list(column = j, use = use, law = law, sd = conditional_sd)
+        }
       }
     }
   }
@@ -591,7 +603,9 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
     labels <- target$term
   }
   if (!is.null(level)) {
-    key <- sub("^[^[]+\\[(dif: )?([^]]+)\\]$", "\\2", labels)
+    design <- if (!is.null(target$design)) target$design else if (identical(target$component, "scale")) a$scale else a$design
+    key <- .term_cells(design, target$term)$level
+    if (length(key) != length(labels)) .invalid("Select a level of a fitted factor.")
     use <- match(level, key)
     if (anyNA(use) || anyDuplicated(use) || is.null(dim(target$weights))) .invalid("Unknown or repeated density level.")
     target$weights <- target$weights[use, , drop = FALSE]

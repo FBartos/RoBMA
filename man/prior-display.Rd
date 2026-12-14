@@ -58,12 +58,20 @@ intercept. Conversion includes the density Jacobian.}
 scale. The density includes the change of variables.}
 \item{plot_type}{Either \code{"base"} or \code{"ggplot"}.}
 \item{...}{For printing, \code{silent = TRUE} retrieves the selected law
-without writing to the console. Both plots and overlays accept
+without writing to the console. Set \code{digits} to an integer from
+1 through 22 for the number of significant digits in printed scalar laws. Both plots and overlays accept
 \code{as_data = TRUE} to prepare the numerical payload only. For plotting, supply \code{n_points},
 \code{prior_range} in source units, or display arguments to
 \code{\link{draw_plot}}.}
 }
 \details{
+For \code{parameter = "bias"}, selection branches give the weight band and
+PET or PEESE branches give the effect-size shift as a function of the standard
+error, measured from zero. When both mechanisms are present they use separate
+panels. Select PET or PEESE directly for the scalar coefficient distribution.
+\code{prepare_plot(x, "prior", c("mu", "tau"))} stores both prior panels
+in the same detached record.
+
 Student factor contrasts use the joint radial scale, including its
 degrees of freedom. The displayed prior of a partial ordered level
 integrates over the corresponding beta sum of Dirichlet increments.

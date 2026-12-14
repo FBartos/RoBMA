@@ -231,10 +231,15 @@
 
 log_lik <- function(object, ...) UseMethod("log_lik")
 
+.cluster_labels <- function(a) {
+  labels <- if (is.null(a$cluster_label)) a$cluster else a$cluster_label
+  as.character(labels[!duplicated(a$cluster)])
+}
+
 log_lik.brma <- function(object, unit = "estimate", ...) {
   a <- .analysis(object)
-  .no_dots(...)
-  if (!unit %in% c("estimate","cluster")) .invalid("Choose estimate or cluster scores.")
+  .postfit_dots(list(...), "log_lik()", character())
+  unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
   if (unit == "cluster" && (!a$multilevel || !is.null(a$mv))) {
     .unsupported("Cluster deletion without an explicit cluster argument")
   }
@@ -259,7 +264,9 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
   } else {
     ll <- .normal_log_rows(a, a$draws, .location(a), .tau_draws(a))
   }
-  colnames(ll) <- sprintf(if (unit=="cluster") "cluster[%d]" else "log_lik[%d]", seq_len(ncol(ll)))
+  colnames(ll) <- if (unit == "cluster") {
+    paste0("log_lik_cluster[", .cluster_labels(a), "]")
+  } else sprintf("log_lik[%d]", seq_len(ncol(ll)))
   if (a$multilevel || !is.null(a$V)) attr(ll,"retained_context") <-
     if (unit == "cluster") "new_cluster" else if (a$family != "normal" || .selected(a)) "fitted_cluster" else "other_estimates"
   if (.selected(a) && unit == "cluster" && (is.null(a$selection) ||

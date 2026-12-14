@@ -1,14 +1,50 @@
+# Normalize public output aliases once. The internal SD and log-SD ratio
+# scales used for density Jacobians are never input effect measures.
+.effect_key <- function(value, argument) {
+  if (!is.character(value) || length(value) != 1L || is.na(value) || !nzchar(value)) {
+    .invalid(paste("Supply one name for", argument))
+  }
+  toupper(gsub("[^A-Za-z0-9]", "", value))
+}
+
+.normalize_effect_measure <- function(value, argument = "output_measure") {
+  key <- .effect_key(value, argument)
+  switch(key,
+    D = , COHENSD = "SMD", R = , CORRELATION = "COR",
+    FISHERSZ = , FISHERZ = , Z = "ZCOR",
+    LOGOR = "OR", LOGRR = "RR", LOGHR = "HR", LOGIRR = "IRR", NONE = "GEN",
+    if (key %in% c("SMD", "COR", "ZCOR", "OR", "RR", "HR", "IRR", "RD", "GEN")) key else
+      .invalid(paste("Unknown effect-size measure in", argument))
+  )
+}
+
+.normalize_effect_transform <- function(value) {
+  if (is.null(value)) return("IDENTITY")
+  switch(.effect_key(value, "transform"),
+    ID = , NONE = , IDENTITY = "IDENTITY", EXP = "EXP", LOG = "LOG",
+    .invalid("Unknown effect transformation.")
+  )
+}
+
+# Keep output units in the printed title as well as in transformed draws.
+.effect_title <- function(title, measure, output_measure = NULL, transform = NULL) {
+  to <- if (is.null(output_measure)) measure else .normalize_effect_measure(output_measure)
+  link <- .normalize_effect_transform(transform)
+  if (to == measure && link == "IDENTITY") return(title)
+  label <- if (link == "EXP") {
+    switch(to, OR = "odds ratio", RR = "risk ratio", HR = "hazard ratio", IRR = "incidence rate ratio")
+  } else {
+    switch(to, SMD = "standardized mean difference", COR = "correlation", ZCOR = "Fisher's z",
+           OR = "log odds ratio", RR = "log risk ratio", HR = "log hazard ratio",
+           IRR = "log incidence rate ratio", RD = "risk difference", GEN = "effect size")
+  }
+  paste0(sub(":$", "", title), " (", label, ")", if (endsWith(title, ":")) ":")
+}
+
 .effect_transform <- function(x, measure, output_measure = NULL, transform = NULL,
                               derivative = FALSE) {
-  key <- function(value, default, argument) {
-    if (is.null(value)) return(default)
-    if (!is.character(value) || length(value) != 1L || is.na(value) || !nzchar(value)) {
-      .invalid(paste("Supply one name for", argument))
-    }
-    toupper(value)
-  }
-  to <- key(output_measure, measure, "output_measure")
-  link <- key(transform, "IDENTITY", "transform")
+  to <- if (is.null(output_measure)) measure else .normalize_effect_measure(output_measure)
+  link <- .normalize_effect_transform(transform)
   slope <- if (derivative) 1 + x * 0
   if (!identical(measure, to)) {
     allowed <- c("SMD", "ZCOR", "COR", "OR")

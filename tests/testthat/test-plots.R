@@ -89,7 +89,7 @@ test_that("regression bands honor covariates, conditional means and predictive v
   expect_lt(abs(prob - .975), 1e-5)
   expect_error(radial(fit))
   expect_error(bfunnel(fit))
-  cat <- prepare_plot(fit, "regplot", mod = "g")
+  cat <- prepare_plot(.plot_fixture(~g), "regplot", mod = "g")
   expect_identical(cat$payload$levels, c("a","b"))
   expect_identical(cat$payload$mod_type, "categorical")
   set.seed(87L)

@@ -253,13 +253,13 @@
   plan <- a$mv$components[[j]]
   if (is.null(plan) || length(plan$axis_ids)) return(NULL)
   field <- block$field
-  if (startsWith(field, "rho(") || field == "rho") {
+  if (startsWith(field, "rho(") || startsWith(field,"rho_total(") || field == "rho") {
     return(.correlation_prior(plan, field, standardized))
   }
   variance <- startsWith(field, "tau2(")
-  pos <- match(sub("^[^(]+\\((.*)\\)$", "\\1", field), plan$labels)
+  pos <- match(sub("^[^(]+\\((.*)\\)$", "\\1", field), .sd_labels(plan))
   if (is.na(pos)) .invalid("The named random coefficient is absent from this block.")
-  p <- length(plan$labels)
+  p <- length(.sd_labels(plan))
   share <- NULL
   if (.mean_variance_anchor(a, j)) {
     share <- .dirichlet_margin(plan$laws[paste0("share", seq_len(p-1L))], pos)
@@ -278,9 +278,10 @@
   multiplier <- sqrt(prod(vapply(path, function(step) step$multiplier, 0)))
   mixed <- FALSE
   if (!standardized && !is.null(plan$design)) {
-    basis <- .random_basis(plan$design)[pos, ]
-    mixed <- any(basis[-pos] != 0)
-    if (!mixed) multiplier <- multiplier * abs(basis[pos])
+    column <- .sd_columns(plan)[pos]
+    basis <- .random_basis(plan$design)[column, ]
+    mixed <- any(basis[-column] != 0)
+    if (!mixed) multiplier <- multiplier * abs(basis[column])
   }
   if (!is.null(a$scale)) .unsupported("A block RMS prior with a varying scale")
   if (!mixed && is.null(a$component_scale) && !is.null(.allocation_axis(a))) {
@@ -314,6 +315,10 @@
 }
 
 .correlation_prior <- function(plan, label, standardized) {
+  if (length(plan$units)) {
+    if (!label %in% .exchangeable_labels(plan)) return(NULL)
+    return(list(.prior_component(.unit_prior(plan,label,standardized))))
+  }
   # Use a block-local prior specification. Global parameter names can
   # coincide across multiple random slopes.
   p <- length(plan$labels)
@@ -364,15 +369,15 @@
   }
   if (is.null(plan) && !length(keys) && !a$multilevel) return(NULL)
   if (!is.null(plan)) {
-    p <- length(plan$labels)
+    p <- length(.sd_labels(plan))
     if (label == "tau_common" && .mean_variance_anchor(a)) return(total)
-    if (startsWith(label, "rho(") || label %in% c("rho", "correlation")) {
+    if (startsWith(label, "rho(") || startsWith(label,"rho_total(") || label %in% c("rho", "correlation")) {
       return(.correlation_prior(plan, label, standardized))
     }
     if (plan$type == "id" && length(unique(plan$design$terms)) == 1L &&
         label == paste0("tau(", unique(plan$design$terms), ")")) return(total)
     for (j in seq_len(p)) {
-      target <- paste0("(", plan$labels[j], ")")
+      target <- paste0("(", .sd_labels(plan)[j], ")")
       if (!label %in% paste0(c("tau", "tau2_prop", "tau2_mult", "tau_mult"), target)) next
       heterogeneous <- .mean_variance_anchor(a)
       share <- if (heterogeneous) .dirichlet_margin(plan$laws[paste0("share", seq_len(p-1L))], j) else
@@ -388,9 +393,10 @@
       }
       factor <- 1
       if (!standardized && !is.null(plan$design)) {
-        row <- .random_basis(plan$design)[j, ]
+        column <- .sd_columns(plan)[j]
+        row <- .random_basis(plan$design)[column, ]
         if (sum(row != 0) != 1L) return(.shifted_axis(plan, row, total))
-        factor <- abs(row[j])
+        factor <- abs(row[column])
       }
       return(.allocated_sd(total, share, factor * sqrt(dimension)))
     }
@@ -456,7 +462,8 @@
 # A complete random-block declaration owns physical SDs. Multiplier and
 # Dirichlet-share summaries from the automatic allocation do not apply.
 .axis_prior_labels <- function(plan, prefix) {
-  parameters <- paste0("tau(", plan$labels, ")")
+  parameters <- paste0("tau(", .sd_labels(plan), ")")
+  if (length(plan$units)) return(paste0(prefix,c(parameters,.exchangeable_labels(plan))))
   if (!is.null(plan$cor_id)) {
     parameters <- c(parameters, plan$cor_label)
   } else if (plan$type == "us" && length(plan$labels) > 1L) {
@@ -506,7 +513,7 @@
     answer <- function(law, multiplier = 1) setNames(list(list(.prior_component(law, multiplier = multiplier))), requested)
     if (label %in% axis) return(answer(laws[[label]]))
     if (startsWith(label, "tau2_prop(") || startsWith(label, "tau_mult(") || startsWith(label, "tau2_mult(")) {
-      index <- match(sub("^[^(]+\\((.*)\\)$", "\\1", label), plan$labels)
+      index <- match(sub("^[^(]+\\((.*)\\)$", "\\1", label), .sd_labels(plan))
       if (is.na(index)) .invalid("Unknown random-effect coefficient.")
       # A share is a derived coordinate even when the model draws
       # independent SDs. Its law need not be a declared allocation prior.
@@ -532,18 +539,20 @@
       v <- prior("gamma", list(shape, shape / laws[[1L]]$parameters$sd^2))
       return(answer(if (variance) v else .mapped_prior(v, "sqrt")))
     }
-    position <- match(key, paste0("tau(", plan$labels, ")"))
+    position <- match(key, paste0("tau(", .sd_labels(plan), ")"))
     if (!is.na(position)) {
       law <- laws[[position]]
       factor <- 1
       if (!standardized && !is.null(plan$design)) {
-        row <- .random_basis(plan$design)[position, ]
+        column <- .sd_columns(plan)[position]
+        row <- .random_basis(plan$design)[column, ]
         if (sum(row != 0) != 1L) return(answer(.independent_rotation(plan, row, laws, iid_half_normal, variance)))
-        factor <- abs(row[position])
+        factor <- abs(row[column])
       }
       if (variance) return(answer(.mapped_prior(law, "square"), factor^2))
       return(answer(law, factor))
     }
+    if (label %in% .exchangeable_labels(plan)) return(answer(.unit_prior(plan,label,standardized)))
     if (!startsWith(label, "rho(") && !label %in% c("rho", "correlation")) next
     if (!standardized && plan$type == "us" && !is.null(plan$design) &&
         any(rowSums(.random_basis(plan$design) != 0) > 1L)) {

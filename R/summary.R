@@ -2,6 +2,14 @@
 # A model may have no draws, or share an inclusion pattern with another one.
 .model_states <- function(record) {
   states <- 1L + record$events
+  for (id in names(record$fit$choices)) {
+    term <- record$model$groups[[id]]
+    active <- record$events[,term]
+    choices <- record$fit$choices[[id]]
+    if (length(choices$off)) states[!active,term] <- choices$off[!active]
+    n_null <- if (is.null(record$nulls[[id]])) 0L else max(1L,length(record$nulls[[id]]$laws))
+    states[active,term] <- n_null + if (length(choices$on)) choices$on[active] else 1L
+  }
   if (!is.null(record$bias)) states[, "bias"] <- record$draws[, "bias_indicator"]
   states
 }
@@ -218,14 +226,52 @@
   if (!is.null(a$mv$structure)) {
     coordinates <- .random_quantities(a, standardized)
     labels <- colnames(coordinates)
-    selected <- startsWith(labels, "tau(") | startsWith(labels, "rho(") | labels == "rho"
+    selected <- startsWith(labels, "tau(") | startsWith(labels, "rho(") |
+      startsWith(labels,"rho_total(") | labels == "rho"
     id <- if (is.null(a$component_scale)) "tau" else a$component_scale$roots[[1L]]$id
     blocks$random <- list(values = coordinates[, selected, drop = FALSE], labels = labels[selected],
                           event = a$events[, id], section = "random")
   }
+  blocks <- .variance_summary_blocks(blocks, a, standardized)
   result <- c(blocks, .bias_blocks(a))
   if (!standardized && length(fallback)) attr(result, "standardized") <- fallback
   result
+}
+
+# Fitted variance shares and indexed multipliers are native model
+# quantities. Absolute SDs on a transformed predictor basis are additional
+# derived estimates, conditional on their own component event.
+.variance_summary_blocks <- function(blocks, a, standardized) {
+  if (!length(a$mv$blocks) || !is.null(a$scale) || !is.null(a$component_scale) ||
+      length(a$mv$switches) || !is.null(a$mv$component_plan)) return(blocks)
+  plan <- a$mv$structure
+  if (is.null(plan) && length(a$mv$blocks)==1L) return(blocks)
+  coordinates <- .random_quantities(a, standardized)
+  labels <- colnames(coordinates)
+  if (is.null(plan)) {
+    display <- c("tau_total",grep("^tau2_prop[(]",labels,value=TRUE))
+    blocks$rho <- NULL
+  } else {
+    indexed <- plan$type %in% c("cs","hcs","ar","har","car")
+    root <- if ("tau_common" %in% labels) "tau_common" else "tau"
+    split <- if (indexed) "^tau2_mult[(]" else "^tau2_prop[(]"
+    display <- c(root, grep(split,labels,value=TRUE))
+    if (length(plan$units)) {
+      if (length(.sd_labels(plan))==1L) display <- paste0("tau(",.sd_labels(plan),")")
+      display <- c(display, intersect(.exchangeable_labels(plan), labels))
+      blocks$random <- NULL
+    } else if (indexed && !"tau" %in% names(a$model$gates)) {
+      display <- c(display, intersect("rho",labels))
+      blocks$random <- NULL
+    } else if (indexed) {
+      selected <- intersect("rho",labels)
+      if (length(selected)) blocks$random <- list(values=coordinates[,selected,drop=FALSE],
+        labels=selected,event=a$events[,"tau"],section="random")
+    }
+  }
+  blocks$tau <- list(values=coordinates[,display,drop=FALSE],labels=display,
+                     event=a$events[,"tau"],section="common",variance=TRUE)
+  blocks
 }
 
 .bias_blocks <- function(a) {
@@ -273,7 +319,7 @@ coef.brma <- function(object, ...) {
       result["bias (inclusion)"] <- mean(a$events[, "bias"])
       bias_added <- TRUE
     }
-    means <- colMeans(block$values, na.rm = block$section == "random")
+    means <- colMeans(block$values, na.rm = block$section == "random" || isTRUE(block$variance))
     means[is.nan(means)] <- NA_real_
     result <- c(result, stats::setNames(means, paste0(prefix, block$labels)))
   }
@@ -290,7 +336,7 @@ coef.brma <- function(object, ...) {
     if (condition) values <- values[block$event, , drop = FALSE]
     do.call(rbind, lapply(seq_len(ncol(values)), function(i) {
       x <- values[, i]
-      defined <- if (block$section == "random") !is.na(x) else rep(TRUE, length(x))
+      defined <- if (block$section == "random" || isTRUE(block$variance)) !is.na(x) else rep(TRUE, length(x))
       if (!all(defined)) x <- x[defined]
       row <- if (length(x)) {
         c(Mean = mean(x), SD = stats::sd(x), stats::setNames(
@@ -316,7 +362,7 @@ coef.brma <- function(object, ...) {
                                       paste(labels[is.na(table$Mean)], collapse = ", "))
   }
   for (block in blocks) {
-    if (block$section != "random") next
+    if (block$section != "random" && !isTRUE(block$variance)) next
     values <- if (condition) block$values[block$event, , drop = FALSE] else block$values
     counts <- colSums(!is.na(values))
     partial <- counts < nrow(values)
@@ -444,10 +490,13 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
 
 # Model summaries are over the declared model space. In particular a
 # component has a probability even if the sampler never visited it.
-.law_label <- function(law, contrast = NULL) {
-  if (inherits(law, "bt_correlation")) return(paste(law$parameters$link, .law_label(law$parameters$base)))
+.law_label <- function(law, contrast = NULL, digits = 2) {
+  if (inherits(law,"bt_mixture")) {
+    return(paste(vapply(law$laws,.law_label,"",contrast=contrast,digits=digits), collapse=" / "))
+  }
+  if (inherits(law, "bt_correlation")) return(paste(law$parameters$link, .law_label(law$parameters$base, digits = digits)))
   if (inherits(law,"structured_law")) return(if (law$distribution=="ordered") "Ordered" else law$family)
-  number <- function(x) format(signif(x, 2), trim = TRUE)
+  number <- function(x) format(signif(x, digits), trim = TRUE)
   family <- switch(law$distribution, point = "Spike", normal = "Normal", t = "t",
                    cauchy = "Cauchy", laplace = "Laplace", gamma = "Gamma", invgamma = "Inverse-gamma",
                    beta = "Beta", uniform = "Uniform", law$distribution)
@@ -466,6 +515,15 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
     id <- names(a$priors)[match(term, a$group)]
     contrast <- if (term %in% names(a$design$contrast)) a$design$contrast[[term]]
     p <- a$fit$model$inclusion[[term]]
+    if (id %in% names(a$model$mixtures)) {
+      components <- .coordinate_prior(a,id)
+      labels <- vapply(components,function(z) .law_label(z$law,contrast),"")
+      mass <- vapply(components,function(z) z$mass,0)
+      n_null <- if (is.null(a$nulls[[id]])) 0L else max(1L,length(a$nulls[[id]]$laws))
+      axes[[term]] <- list(states=seq_along(labels), prior=mass, labels=make.unique(labels),
+                           null=seq_along(labels)<=n_null)
+      next
+    }
     labels <- .law_label(a$priors[[id]], contrast)
     if (p < 1) labels <- c(.law_label(a$nulls[[id]], contrast), labels)
     axes[[term]] <- list(states = if (p < 1) 1:2 else 2L,
@@ -519,7 +577,7 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
         .inclusion_row(states[, key] == axis$states[i], axis$prior[i], a$chain, diagnostics)
       })
       names(rows) <- make.unique(axis$labels)
-      null <- if (key == "bias") !a$bias$alternative else axis$states == 1L
+      null <- if (key == "bias") !a$bias$alternative else if (!is.null(axis$null)) axis$null else axis$states == 1L
       table <- .inclusion_table(rows, title(key), diagnostics)
       table$Hypothesis <- ifelse(null, "Null", "Alternative")
       table <- table[c("Hypothesis", setdiff(names(table), "Hypothesis"))]

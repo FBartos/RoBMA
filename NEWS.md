@@ -7,3 +7,8 @@
 - Inspect fitted JAGS sampler assignments, corrections and indicator probabilities with selection_sampler_info().
 - Estimate marginal likelihoods and compare models using BayesTools' built-in bridge methods.
 - Auxiliary posterior draws now reflect the parameters sampled by each model.
+
+- Use a shared observation selection for paired counts, sampling covariance, formulas and study labels.
+- Fit scalar prior mixtures and retain component membership in individual model summaries.
+- Use multiple columns for compound-symmetry indices and declared random block names.
+- Compute evidence for sparse cumulative selection weights from the original simplex spacings.

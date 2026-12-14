@@ -34,7 +34,7 @@ test_that("predictive PIT and deletion diagnostics have distinct estimands", {
   m <- as.numeric(crossprod(w, location))
   variance <- unname(colSums(w * outer(location, m, "-")^2))
   contrast <- mean(location) - m
-  expect_identical(names(dffits(fit)), as.character(seq_along(y)))
+  expect_identical(names(dffits(fit)), paste("Study", seq_along(y)))
   expect_equal(unname(dffits(fit)), contrast / sqrt(variance), tolerance = 1e-5)
   expect_equal(unname(stats::cooks.distance(fit)), contrast^2 / stats::var(location),
                tolerance = 1e-5)
@@ -54,7 +54,7 @@ test_that("predictive PIT and deletion diagnostics have distinct estimands", {
   expect_equal(diagnostics$inf$rstudent, deleted$z)
   expect_equal(diagnostics$inf$tau.del, rep(.2, length(y)))
   expect_equal(unique(as.data.frame(diagnostics)$component), c("influence", "dfbetas"))
-  expect_equal(as.data.frame(covratio(fit))$parameter, as.character(seq_along(y)))
+  expect_equal(as.data.frame(covratio(fit))$parameter, paste("Study", seq_along(y)))
 })
 
 test_that("selected Gaussian PIT integrates both tails and reports the selected mean", {

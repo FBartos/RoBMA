@@ -86,36 +86,6 @@ known_v_factor <- function(diagonal, loading) {
   structure(list(diagonal = diagonal, loading = loading), class = "known_v_factor")
 }
 
-.outcomes <- function(column, measure, glmm, mv) {
-  if (glmm) return(.count_data(column, measure))
-  y <- column("yi")
-  n <- length(y)
-  if (!n || !is.numeric(y) || !is.null(dim(y))) .invalid("Supply a numeric effect vector.")
-  V <- column("V")
-  vi <- column("vi")
-  se <- column("sei")
-  if (sum(!vapply(list(V, vi, se), is.null, logical(1))) != 1L) .invalid("Supply one sampling variance source.")
-  factor <- if (inherits(V, "known_v_factor")) V
-  if (!is.null(factor)) V <- diag(V$diagonal, nrow = length(V$diagonal)) + tcrossprod(V$loading)
-  if (!is.null(V) && !is.matrix(V)) {
-    vi <- V
-    V <- NULL
-  }
-  if (!is.null(V)) {
-    if (!is.numeric(V) || !identical(dim(V),c(n,n))) .invalid("Supply a square V aligned with yi.")
-    vi <- diag(V)
-  }
-  if (!is.null(vi)) {
-    if (!is.numeric(vi) || !is.null(dim(vi)) || length(vi) != n) .invalid("Supply one variance per study.")
-    se <- suppressWarnings(sqrt(vi))
-  }
-  if (mv && is.null(V)) V <- diag(se^2, nrow = n)
-  # vcalc matrices may carry a data-source class. Only their numeric entries
-  # and dimensions are part of the sampling law.
-  if (!is.null(V)) V <- matrix(as.numeric(V), n, n)
-  list(y = as.numeric(y), se = se, V = V, family = "normal", factor = factor)
-}
-
 # Freeze a declaration once per term. A named pool takes all unassigned
 # slopes or its declared set. Explicit omissions still own the named term.
 .group_priors <- function(design, input) {

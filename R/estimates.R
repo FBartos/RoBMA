@@ -6,9 +6,47 @@ pooled_effect <- function(object, ...) UseMethod("pooled_effect")
 pooled_heterogeneity <- function(object, ...) UseMethod("pooled_heterogeneity")
 summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity")
 
+# Accept the same unique abbreviations as the public match.arg selectors
+# and keep failures in the package condition hierarchy.
+.postfit_choice <- function(value, allowed, argument) {
+  if (is.character(value) && length(value) == 1L && !is.na(value)) {
+    i <- pmatch(value, allowed)
+    if (!is.na(i)) return(allowed[i])
+  }
+  .invalid(paste("Select a unique", argument, "from", paste(allowed, collapse = ", ")))
+}
+
+# Fitted values, random effects and pooled effects specialize predict().
+# Accept their forwarded settings once and warn about unused public dots.
+.postfit_dots <- function(dots, caller, allowed, depth = NULL, fixed = FALSE) {
+  if (!length(dots)) return(list())
+  keys <- names(dots)
+  if (is.null(keys)) keys <- rep("", length(dots))
+  if (anyDuplicated(keys[nzchar(keys)])) .invalid("Specify each argument once.")
+  if (fixed && any(keys %in% c("newdata", "type", "quiet"))) {
+    .invalid(paste(caller, "sets its own prediction rows, type and verbosity."))
+  }
+  if (!is.null(depth)) allowed <- c(allowed, "as_measure", "V_new", "conditioning_depth")
+  unused <- !keys %in% allowed
+  if (any(unused)) {
+    labels <- ifelse(nzchar(keys), keys, "<unnamed>")
+    warning(warningCondition(
+      paste(caller, "ignored unused arguments", paste(sQuote(labels[unused]), collapse = ", ")),
+      class = "RoBMA_unused_argument", call = NULL))
+  }
+  dots <- dots[!unused]
+  if ("as_measure" %in% names(dots)) .flag(dots$as_measure, "as_measure")
+  if (!is.null(dots$V_new)) .invalid("V_new requires explicit, sampling-dependent predictions.")
+  if ("conditioning_depth" %in% names(dots)) {
+    requested <- .postfit_choice(dots$conditioning_depth, c("marginal", "cluster", "estimate"), "conditioning_depth")
+    if (requested != depth) .invalid(paste(caller, "requires conditioning_depth =", depth))
+  }
+  dots
+}
+
 .study_names <- function(a) {
   ids <- as.character(a$slab)
-  if (!length(ids)) ids <- as.character(seq_along(a$y))
+  if (!length(ids)) ids <- paste("Study", seq_along(a$y))
   blank <- is.na(ids) | !nzchar(ids)
   ids[blank] <- as.character(which(blank))
   make.unique(ids)
@@ -61,6 +99,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
       selected
     })
   }
+  if (conditional) title <- paste("Conditional", title)
   .new_brma_samples(samples = values, chains = if (conditional) rep(1L, sum(keep)) else a$chain,
                     probs = probs, component = component, title = title, prediction_mixture = mixture)
 }
@@ -127,6 +166,10 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   }
   blocks <- a$mv$blocks
   if (!length(blocks)) {
+    if (!is.null(a$V) && component %in% c("all", "estimate", "tau", "total")) {
+      key <- if (component == "total") "total" else "estimate"
+      return(setNames(list(.tau_draws(a)), key))
+    }
     if (!component %in% c("tau", "total", "all")) .invalid("Unknown heterogeneity component.")
     return(list(heterogeneity = .tau_draws(a)))
   }
@@ -179,13 +222,13 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 .mean_variance_anchor <- function(a, j = 1L) {
   if (is.na(j)) return(FALSE)
   plan <- .effect_plan(a, j)
-  !is.null(plan) && length(plan$labels) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
+  !is.null(plan) && length(.sd_labels(plan)) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
 }
 
 pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NULL,
                                transform = NULL, probs = c(.025, .975), conditional = FALSE, ...) {
   a <- .analysis(object)
-  .no_dots(...)
+  .postfit_dots(list(...), "pooled_effect.brma()", character(), depth = "marginal", fixed = TRUE)
   mu <- .location(a)
   if (!.flag(bias_adjusted, "bias_adjusted")) mu <- .observed_location(a, mu)
   pooled <- matrix(rowMeans(mu), ncol = 1L, dimnames = list(NULL, "mu"))
@@ -193,14 +236,15 @@ pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NU
     list(measure = a$measure, output_measure = output_measure, transform = transform)
   }
   .estimate_result(a, .est_effect(pooled, a, output_measure, transform),
-                   "mu", "location", "Pooled Effect Size", probs, conditional,
+                   "mu", "location", .effect_title("Pooled Effect Size", a$measure, output_measure, transform),
+                   probs, conditional,
                    mixture = list(location = pooled, scale = .pooled_scale(a), transform = conversion))
 }
 
 pooled_heterogeneity.brma <- function(object, probs = c(.025, .975), conditional = FALSE,
                                       component = "all", ...) {
   a <- .analysis(object)
-  .no_dots(...)
+  .postfit_dots(list(...), "pooled_heterogeneity.brma()", character(), depth = "marginal", fixed = TRUE)
   scales <- .sd_components(a, component)
   result <- lapply(names(scales), function(id) {
     explicit <- id == "total"
@@ -208,8 +252,9 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .975), conditional
       .mean_variance_anchor(a, match(id, names(a$mv$blocks)))) "tau_common" else "tau"
     values <- if (explicit) .pooled_scale(a) else matrix(rowMeans(scales[[id]]), ncol = 1L)
     event <- if (explicit) "tau" else .block_active(a, .scale_groups(a)[[id]])
-    .estimate_result(a, values, label, "heterogeneity",
-                     "Pooled Heterogeneity", probs, conditional, event)
+    title <- switch(id, heterogeneity = "Pooled Heterogeneity", total = "Total Pooled Heterogeneity",
+                    paste0("Pooled Heterogeneity (", id, ")"))
+    .estimate_result(a, values, label, id, title, probs, conditional, event)
   })
   names(result) <- names(scales)
   if (length(result) == 1L) result[[1L]] else .new_brma_samples_list(result)
@@ -393,26 +438,20 @@ fitted.brma <- function(object, unit = "estimate", conditioning_depth = "margina
                         component = "location", bias_adjusted = FALSE, output_measure = NULL,
                         transform = NULL, conditional = FALSE, ...) {
   a <- .analysis(object)
-  dots <- list(...)
-  if (length(dots) && !identical(names(dots), "quiet")) .unsupported("Additional fitted settings")
-  if (!identical(unit, "estimate")) .unsupported("Cluster-level fitted summaries")
-  if (length(dots)) .flag(dots$quiet, "quiet")
+  dots <- .postfit_dots(list(...), "fitted()", "quiet")
+  if (.postfit_choice(unit, c("estimate", "cluster"), "unit") != "estimate") .unsupported("Cluster-level fitted summaries")
+  if (!is.null(dots$quiet)) .flag(dots$quiet, "quiet")
   .flag(bias_adjusted, "bias_adjusted")
-  if (!is.character(conditioning_depth) || length(conditioning_depth) != 1L || is.na(conditioning_depth)) {
-    .invalid("Supply one conditioning depth.")
-  }
+  conditioning_depth <- .postfit_choice(conditioning_depth, c("marginal", "cluster", "estimate"), "conditioning_depth")
   if (conditioning_depth == "cluster" && (!a$multilevel || !is.null(a$mv))) {
     .invalid("Cluster depth requires a model fitted with cluster.")
   }
-  if (!is.null(component) && (!is.character(component) || length(component) != 1L || is.na(component))) {
-    .invalid("Supply one fitted component.")
-  }
+  component <- if (is.null(component)) "location" else
+    .postfit_choice(component, c("location", "mods", "scale", "all"), "component")
   if (identical(component, "scale") && (!is.null(output_measure) || !is.null(transform))) {
     .invalid("Effect transformations are not available for a heterogeneity scale.")
   }
-  if (is.null(component)) component <- "location"
   if (component == "mods") component <- "location"
-  if (!component %in% c("location", "scale", "all")) .invalid("Unknown fitted component.")
   depth <- switch(conditioning_depth, marginal = "fixed", cluster = "cluster", estimate = "all",
                   .invalid("Unknown conditioning depth."))
   average <- function(x, term) {
@@ -437,11 +476,11 @@ fitted.brma <- function(object, unit = "estimate", conditioning_depth = "margina
 blup.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, transform = NULL,
                       probs = c(.025, .975), ...) {
   a <- .analysis(object)
-  dots <- list(...)
-  if (length(dots) && !identical(names(dots), "conditional")) .unsupported("Additional BLUP settings")
+  dots <- .postfit_dots(list(...), "blup()", "conditional", depth = "estimate", fixed = TRUE)
   values <- .est_effect(.blup_draws(a, bias_adjusted), a, output_measure, transform)
-  .estimate_result(a, values, paste0("theta[", seq_along(a$se), "]"), "estimate",
-                   "True Effects (BLUP Means)", probs, if (length(dots)) dots$conditional else FALSE)
+  .estimate_result(a, values, paste0("theta[", seq_along(a$se), "]"), "location",
+                   .effect_title("True Effects (BLUP Means)", a$measure, output_measure, transform),
+                   probs, if ("conditional" %in% names(dots)) dots$conditional else FALSE)
 }
 
 true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, transform = NULL,
@@ -461,6 +500,12 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
     a$component_scale$roots[[a$component_scale$block_root[block]]]$design
   }
   labels <- as.character(group)
+  if (!is.null(block)) {
+    columns <- a$mv$prediction_groups[[block]]$columns
+    if (length(columns) > 1L && all(columns %in% names(a$raw_data))) {
+      labels <- do.call(paste, c(unname(as.list(a$raw_data[columns])), sep = ":"))
+    }
+  }
   if (expand) {
     labels <- if (is.null(a$cluster)) .study_names(a) else paste(labels, .study_names(a), sep = "|")
     return(list(rows = seq_along(group), labels = labels))
@@ -468,10 +513,16 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
   group_id <- as.integer(group)
   if (!is.null(plan)) {
     Z <- plan$Z
-    if (all(Z %in% c(0, 1)) && all(rowSums(Z) == 1)) {
+    if (ncol(Z) > 1L && all(Z %in% c(0, 1)) && all(rowSums(Z) == 1)) {
       id <- max.col(Z, ties.method = "first")
-      group_id <- (group_id - 1L) * ncol(Z) + id
-      labels <- paste(labels, plan$labels[id], sep = "|")
+      cells <- (group_id - 1L) * ncol(Z) + id
+      group_id <- match(cells, unique(cells))
+      descriptor <- a$mv$prediction_groups[[block]]
+      coefficient <- if (length(descriptor$axis)) {
+        variable <- paste(descriptor$axis, collapse = "_")
+        paste0(variable, if (plan$type == "car") "_" else "", descriptor$levels[id])
+      } else plan$labels[id]
+      labels <- paste(coefficient, labels, sep = " | ")
     }
   }
   rows <- match(sort(unique(group_id)), group_id)
@@ -485,9 +536,8 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
 ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
                        component = "all", simplify = TRUE, expand = TRUE, ...) {
   a <- .analysis(object)
-  dots <- list(...)
-  if (length(dots) && !identical(names(dots), "conditional")) .unsupported("Additional random-effect settings")
-  conditional <- if (length(dots)) dots$conditional else FALSE
+  dots <- .postfit_dots(list(...), "ranef()", "conditional")
+  conditional <- if ("conditional" %in% names(dots)) dots$conditional else FALSE
   if (missing(expand)) expand <- !length(a$mv$blocks)
   .flag(expand, "expand")
   .flag(simplify, "simplify")
@@ -495,8 +545,12 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
   if (!is.character(component) || length(component) != 1L || is.na(component)) {
     .invalid("Select a single random-effect component.")
   }
-  component_draws <- function(x, prefix, labels = .study_names(a)) {
-    .estimate_result(a, x, paste0(prefix, "[", labels, "]"), "random", "Random Effects", probs, conditional)
+  component_draws <- function(x, prefix, labels = .study_names(a), key = NULL) {
+    component <- if (is.null(key)) "random" else paste0("random/", key)
+    title <- if (is.null(key)) "Random Effects:" else if (is.null(a$mv)) {
+      if (key == "cluster") "Cluster-Level Random Effects:" else "Estimate-Level Random Effects:"
+    } else paste("Random Effects:", key)
+    .estimate_result(a, x, paste0(prefix, "[", labels, "]"), component, title, probs, conditional)
   }
   if (length(a$mv$blocks)) {
     keys <- names(a$mv$blocks)
@@ -516,14 +570,17 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
         shifts[[3L - a$mv$between]] <- total - between
       }
     } else shifts <- .mv_random_shifts(a, residual, .prediction_scales(a))
-    if (component == "total" && expand) return(component_draws(Reduce("+", shifts), "u"))
-    if (!component %in% c("all", "total")) keys <- component
+    if (component == "total") {
+      if (expand) return(component_draws(Reduce("+", shifts), "u"))
+      index <- .group_output(a, a$mv$terms[[1L]], FALSE, 1L)
+      return(component_draws(shifts[[1L]][, index$rows, drop = FALSE], "u", index$labels))
+    }
+    if (component != "all") keys <- component
     parts <- lapply(keys, function(key) {
       index <- .group_output(a, a$mv$terms[[key]], expand, match(key, names(a$mv$terms)))
-      component_draws(shifts[[key]][, index$rows, drop = FALSE], paste0("u_", key), index$labels)
+      component_draws(shifts[[key]][, index$rows, drop = FALSE], paste0("u_", key), index$labels, key)
     })
     names(parts) <- keys
-    if (component == "total") return(parts[[1L]])
   } else {
     fixed <- .blup_draws(a, bias_adjusted, "fixed")
     total <- .blup_draws(a, bias_adjusted) - fixed
@@ -535,11 +592,11 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
       parts <- list(estimate = component_draws(total, "u"))
     } else {
       between <- .blup_draws(a, bias_adjusted, "cluster") - fixed
-      if (component == "estimate") return(component_draws(total - between, "u_estimate"))
+      if (component == "estimate") return(component_draws(total - between, "u_estimate", key = "estimate"))
       labels <- if (is.null(a$cluster_label)) a$cluster else a$cluster_label
       index <- .group_output(a, factor(labels, levels = unique(labels)), expand)
-      parts <- list(cluster = component_draws(between[, index$rows, drop = FALSE], "u_cluster", index$labels),
-                    estimate = component_draws(total - between, "u_estimate"))
+      parts <- list(cluster = component_draws(between[, index$rows, drop = FALSE], "u_cluster", index$labels, "cluster"),
+                    estimate = component_draws(total - between, "u_estimate", key = "estimate"))
     }
   }
   if (component != "all") {
@@ -617,7 +674,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
     result[["tau2(intercept)"]] <- common * derived
   }
   indicator <- all(plan$Z %in% c(0, 1)) && all(rowSums(plan$Z) == 1)
-  label <- function(name, j) paste0(name, "(", plan$labels[j], ")")
+  label <- function(name, j) paste0(name, "(", .sd_labels(plan)[j], ")")
   marginal <- matrix(0, nrow(tau), p)
   for (j in seq_len(p)) {
     variance <- .covariance_product(law$weights, plan$pairs, basis[j, ])
@@ -633,30 +690,36 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
     result[[paste0("tau2(", key, ")")]] <- common
     return(result)
   }
-  if ((heterogeneous && indicator) || all_coordinates) {
-    variances <- lapply(seq_len(p), function(j) {
+  # Project the coefficient covariance onto one reported SD per
+  # exchangeable unit. A change of continuous predictor units must
+  # preserve that common scale across the whole subspace.
+  columns <- .sd_columns(plan)
+  for (unit in plan$units) {
+    values <- marginal[,unit$columns,drop=FALSE]
+    if (any(abs(values - values[,1L]) > 1e-8 * pmax(1,abs(values)))) {
+      .unsupported("A change of basis giving distinct SDs to one exchangeable factor")
+    }
+  }
+  if (heterogeneous || all_coordinates || length(plan$units)) {
+    variances <- lapply(columns, function(j) {
       rows <- if (indicator) which(plan$Z[, j] == 1) else seq_len(ncol(tau))
       if (!length(rows)) .unsupported("A random coefficient with no observed design rows")
       rowMeans(tau[, rows, drop = FALSE]^2) * marginal[, j]^2
     })
-    for (j in seq_len(p)) result[[label("tau", j)]] <- sqrt(variances[[j]])
-    for (j in seq_len(p)) result[[label("tau2", j)]] <- variances[[j]]
-    if (heterogeneous) {
-      for (j in seq_len(p)) result[[label("tau_mult", j)]] <- law$sd[, j]
-      for (j in seq_len(p)) result[[label("tau2_mult", j)]] <- law$sd[, j]^2
-    }
-  }
-  if (heterogeneous && (!indicator || all_coordinates)) {
-    for (j in seq_len(p)) {
-      share <- law$sd[, j]^2 / plan$variance_multiplier
-      share[common == 0] <- NA_real_
-      result[[label("tau2_prop", j)]] <- share
-    }
+    for (j in seq_along(columns)) result[[label("tau", j)]] <- sqrt(variances[[j]])
+    for (j in seq_along(columns)) result[[label("tau2", j)]] <- variances[[j]]
   }
   defined <- if (is.null(plan$cor_id) || !is.null(a$mv$components) || !is.null(a$component_scale)) {
     common > 0
   } else .correlation_defined(a, plan$cor_id)
-  if (!is.null(plan$cor_id) && plan$type != "us") {
+  if (length(plan$units)) {
+    correlations <- .exchangeable_pairs(plan)
+    for (field in names(correlations)) {
+      rho <- .unit_correlation(plan, law$weights, basis, correlations[[field]])
+      rho[!defined] <- NA_real_
+      result[[field]] <- rho
+    }
+  } else if (!is.null(plan$cor_id) && plan$type != "us") {
     rho <- draws[, plan$cor_id]
     rho[!defined] <- NA_real_
     result[[plan$cor_label]] <- rho
@@ -666,6 +729,26 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
       rho <- covariance / (marginal[, i] * marginal[, j])
       rho[!defined | marginal[, i] == 0 | marginal[, j] == 0] <- NA_real_
       result[[paste0("rho(", plan$labels[j], ",", plan$labels[i], ")")]] <- rho
+    }
+  }
+  if (!all_coordinates && length(plan$units)) {
+    if (length(plan$axis_ids)) {
+      # Independent SDs define no allocation. Report the RMS for this
+      # block and only its invariant correlations in this summary.
+      result <- c(list(tau=sqrt(common), tau2=common), result[.exchangeable_labels(plan)])
+      return(result)
+    }
+    if (!heterogeneous) return(result[c("tau","tau2")])
+  }
+  if (heterogeneous && (indicator || all_coordinates)) {
+    for (j in seq_along(columns)) result[[label("tau_mult", j)]] <- law$sd[,columns[j]]
+    for (j in seq_along(columns)) result[[label("tau2_mult", j)]] <- law$sd[,columns[j]]^2
+  }
+  if (heterogeneous && (!indicator || all_coordinates)) {
+    for (j in seq_along(columns)) {
+      share <- law$sd[,columns[j]]^2 / plan$variance_multiplier
+      share[common == 0] <- NA_real_
+      result[[label("tau2_prop", j)]] <- share
     }
   }
   result
@@ -742,13 +825,21 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .975), component 
       measures <- if (id == "total" && length(a$mv$blocks) > 1L) {
         list(tau_total = sqrt(tau2), tau2_total = tau2)
       } else list(tau = sqrt(tau2), tau2 = tau2)
+      # A total for one structured block retains its identifiable
+      # correlations. A sum of independent components has no single rho.
+      if (id == "total" && length(a$mv$blocks) == 1L && !is.null(a$mv$structure)) {
+        block <- .random_measures(a, scales[[id]])
+        measures <- c(measures, block[startsWith(names(block), "rho")])
+      }
       .heterogeneity_table(measures, probs, id)
     })
     names(result) <- names(scales)
     if (length(result) == 1L) return(result[[1L]])
     allocation <- .allocation_measures(a, .block_variances(a, .prediction_scales(a)))
-    name <- paste(names(scales), collapse = "/")
-    result[[name]] <- .heterogeneity_table(allocation, probs, name)
+    name <- if (!a$mv$independent && length(a$mv$prediction_groups[[1L]]$columns) > 1L) {
+      paste(a$mv$prediction_groups[[1L]]$columns, collapse = "/")
+    } else paste(names(scales), collapse = "+")
+    result <- c(setNames(list(.heterogeneity_table(allocation, probs, name)), name), result)
     return(structure(result, class = c("summary_heterogeneity.brma_list", "list")))
   }
   variance <- scales[[1L]]^2
@@ -775,7 +866,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .975), component 
 .heterogeneity_table <- function(measures, probs, component) {
   result <- do.call(rbind, lapply(measures, function(x) {
     x <- x[!is.na(x)]
-    values <- c(Mean = if (length(x)) mean(x) else NA_real_, SD = stats::sd(x))
+    values <- c(Mean = if (length(x)) mean(x) else NA_real_, Median = stats::median(x))
     if (length(probs)) values <- c(values, stats::setNames(stats::quantile(x, probs, names = FALSE),
                                                           as.character(probs)))
     values
@@ -809,7 +900,7 @@ print.summary_heterogeneity.brma_list <- function(x, ...) {
 
 as.data.frame.summary_heterogeneity.brma <- function(x, row.names = NULL, optional = FALSE,
                                                       stringsAsFactors = FALSE, ...) {
-  .no_dots(...)
+  .postfit_dots(list(...), "as.data.frame.summary_heterogeneity.brma()", character())
   tab <- x$estimates
   interval <- names(tab) %in% attr(tab, "intervals", exact = TRUE)
   if (any(interval)) names(tab)[interval] <- paste0("CI_", names(tab)[interval])
@@ -821,13 +912,15 @@ as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, o
                                                            format = c("long", "list"),
                                                            stringsAsFactors = FALSE, ...) {
   .no_dots(...)
+  format <- match.arg(format)
+  if (format == "list" && !is.null(row.names)) .invalid("Row names require a single data frame.")
   tables <- lapply(names(x), function(id) {
     tab <- as.data.frame(x[[id]], optional = optional, stringsAsFactors = stringsAsFactors)
     tab$component <- id
     tab
   })
   names(tables) <- names(x)
-  if (match.arg(format) == "list") return(tables)
+  if (format == "list") return(tables)
   .stack_diagnostic_frames(tables, row.names)
 }
 

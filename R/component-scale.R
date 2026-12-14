@@ -350,19 +350,20 @@
 
 
 .heterogeneous_axes <- function(shape) {
-  length(shape$labels) > 1L && shape$type %in% c("us", "diag", "hcs", "har")
+  length(.sd_labels(shape)) > 1L && shape$type %in% c("us", "diag", "hcs", "har")
 }
 
 # A complete SD law is repeated independently across the axes. Use the
 # RMS only as a derived unit for presenting the coefficient covariance.
 # The zero vector has zero covariance and no defined variance proportions.
 .independent_axis_plan <- function(shape, law, owner) {
-  p <- length(shape$labels)
+  p <- length(.sd_labels(shape))
   ids <- paste0("axisSD",owner,"x",seq_len(p))
   square <- lapply(ids,function(id) substitute(x^2,list(x=as.name(id))))
   total <- Reduce(function(x,y) substitute(a+b,list(a=x,b=y)),square)
   rms <- substitute(sqrt(s/n+(s==0)), list(s=total,n=p))
   axis <- lapply(ids,function(id) substitute(a/b,list(a=as.name(id),b=rms)))
+  if (length(shape$units)) axis <- axis[shape$sd_index]
   weights <- lapply(seq_len(nrow(shape$pairs)), function(k) {
     i <- shape$pairs[k,1L]
     j <- shape$pairs[k,2L]

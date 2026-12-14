@@ -8,10 +8,13 @@
   alt <- a$priors[[key]]
   null <- a$nulls[[key]]
   if (!inherits(alt, "bt_law")) .invalid(paste("Unknown prior coordinate", key))
-  if (is.null(null) || conditional) return(list(.prior_component(alt, 1, multiplier)))
+  expand <- function(law, mass) {
+    lapply(BayesTools::bt_components(list(law)),function(part)
+      .prior_component(part$laws[[1L]], mass * part$probability, multiplier))
+  }
+  if (is.null(null) || conditional) return(expand(alt,1))
   probability <- a$model$inclusion[[a$model$groups[[key]]]]
-  list(.prior_component(null, 1 - probability, multiplier),
-       .prior_component(alt, probability, multiplier))
+  c(expand(null,1-probability), expand(alt,probability))
 }
 
 # Deterministic integration in prior probability. Each dimension is an

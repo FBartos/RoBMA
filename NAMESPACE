@@ -294,3 +294,8 @@ importFrom(rjags,list.modules)
 S3method("[",BayesTools_hypothesis_BF)
 S3method(length,selection_covariances)
 S3method("[[",selection_covariances)
+
+importFrom(BayesTools,bt_prepare_plot,bt_draw_plot)
+S3method(bt_prepare_plot,brma)
+S3method(bt_prepare_plot,marginal_means.brma)
+S3method(bt_draw_plot,RoBMA_plot_data)

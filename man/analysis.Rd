@@ -212,20 +212,29 @@ set_convergence_checks(max_Rhat = 1.05, min_ESS = 500, max_error = NULL, max_SD_
 \arguments{
 \item{yi}{Effect sizes, or a formula such as \code{yi ~ group + group:x}
 with a named response. Omit \code{mods} when using the formula.}
-\item{vi}{Sampling variances. Specify either vi or sei.}
+\item{vi}{Sampling variances. When both vi and sei are supplied, observed pairs must agree.}
 \item{sei}{Positive sampling standard errors.}
 \item{ni}{Sample sizes for unit-information scaling.}
 \item{mods}{One-sided moderator formula.}
 \item{data}{Study data frame.}
-\item{slab}{Study labels.}
-\item{subset}{Logical mask of retained rows.}
+\item{slab}{Study labels. The default numbers retained rows in their original order.}
+\item{subset}{Logical mask or positive row indices. Repeated indices retain
+a row once, in its original order. After subsetting, missing outcomes,
+sampling uncertainties and required predictors remove the entire row,
+including both axes of a supplied covariance matrix. An unused column
+with missing values does not remove a row. Structured factor indices
+retain their original levels. A shared moderator or scale term cannot
+lose a level of such an index.}
 \item{measure}{Effect measure, for example SMD, OR, RR, HR, IRR, ZCOR, RD or GEN.}
 \item{ai, bi, ci, di}{Treated events, treated non-events, control events and control non-events.}
 \item{n1i, n2i}{Treated and control sample sizes when using totals instead of non-events.}
 \item{x1i, x2i, t1i, t2i}{Treated and control events and corresponding exposures for incidence rates.}
 \item{prior_baserate, prior_lograte}{Probability or log-rate prior for the common arm midpoint.}
 \item{V}{Known sampling covariance, variance vector or a \code{known_v_factor()} declaration.}
-\item{random}{A random formula such as \code{~1 | study} or \code{~us(1 + x | study)} or a list of intercept formulas. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch. In a model with two separate switches, tau_slab denotes the common SD before switching and tau_total the realized SD. Regional hypotheses about tau use tau_total. A requested point comparison on the gated total requires an explicit alternative model.}
+\item{random}{A random formula such as \code{~1 | study} or \code{~us(1 + x | study)} or a list of intercept formulas.
+The wrappers \code{random()} and \code{re()} accept a block name.
+Compound symmetry can index observed cells of multiple columns with
+\code{cs(outcome + arm | study)} or \code{hcs(outcome + arm | study)}. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch. In a model with two separate switches, tau_slab denotes the common SD before switching and tau_total the realized SD. Regional hypotheses about tau use tau_total. A requested point comparison on the gated total requires an explicit alternative model.}
 \item{R, Rscale}{Known group covariances by block and whether to standardize them to correlations.}
 \item{known_v_parameterization}{Sampling representation. For centered and mean-centered random effects, directly sampled SDs without an inclusion gate start at their prior median. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, whitened for an orthogonal rotation of the outcome, mean and covariance blocks without scale regression, or latent for an explicit sampling factor.}
 \item{weights}{Positive likelihood powers per estimate.}
@@ -270,7 +279,10 @@ inclusion decision. Supply separate random formulas for independently
 gated blocks.}
 \item{cluster}{Group identifier shared by related estimates.}
 \item{prior_heterogeneity_allocation, prior_heterogeneity_allocation_null}{Prior and optional null law for the between-cluster variance proportion.}
-\item{prior_effect, prior_heterogeneity, prior_mods}{Effect, heterogeneity and moderator priors. For moderators a named list can specify laws by term.}
+\item{prior_effect, prior_heterogeneity, prior_mods}{Effect, heterogeneity and moderator priors. For moderators a named list can specify laws by term.
+Model-averaged scalar effects and heterogeneity accept lists of alternative
+laws with relative prior weights. The indicator records the selected law,
+while the inclusion probability sums the mass over all alternatives.}
 \item{prior_effect_null, prior_heterogeneity_null, prior_mods_null}{Corresponding null laws for averaging. Defaults to a point at zero.}
 \item{prior_bias}{One or more bias mechanisms appropriate to the model.}
 \item{prior_bias_null}{Null bias mechanism, by default no adjustment.}

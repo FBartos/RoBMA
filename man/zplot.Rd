@@ -65,7 +65,12 @@ zplot(object, ...)
 \item{plot_fit, plot_extrapolation, plot_ci, plot_thresholds}{Show the fitted or extrapolated distribution, credible bands or selection thresholds.}
 \item{from, to, by, by.hist, by.lines}{Grid limits and histogram or density spacing.}
 \item{length.out, length.out.hist, length.out.lines}{Alternative grid lengths.}
-\item{dots_hist, dots_fit, dots_extrapolation, dots_thresholds, dots_all}{Additional layer settings. Local colour, line type and line width override global aliases. The fitted and extrapolated curves can specify their own integration controls.}
+\item{dots_hist, dots_fit, dots_extrapolation, dots_thresholds, dots_all}{Additional layer settings. Local colour, line type and line width override global aliases. The fitted and extrapolated curves can specify their own integration
+controls, \code{probs}, \code{plot_ci}, \code{max_samples}, parallel settings
+and grid arguments \code{from}, \code{to}, \code{by} and \code{length.out}.
+The prepared panel records the number of draws, predictive reference and
+interval probabilities separately for each layer. Histogram counts include
+only the displayed range, with a separate count of omitted observations.}
 \item{col, add}{Line colour and overlay flag.}
 \item{extrapolate}{Display the reference density with publication bias removed.}
 \item{parallel, cores}{By default the density is evaluated serially. With parallel execution, a socket cluster evaluates disjoint ranges of posterior draws in the original order, up to the requested worker count.}

@@ -51,10 +51,15 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   .mechanism("selection", prior_weights, side = side, steps = steps, weights = weights, model = model)
 }
 
-.psma <- function(unit, type, model = selection_model()) {
+.check_bias_type <- function(type) {
   if (!is.character(type) || length(type) != 1L || !type %in% c("2w", "6w", "PSMA", "PP")) {
     .invalid("Choose 2w, 6w, PSMA or PP.")
   }
+  invisible(type)
+}
+
+.psma <- function(unit, type, model = selection_model()) {
+  .check_bias_type(type)
   selection <- list()
   if (type != "PP") {
     cuts <- list(.05, c(.05, .1), .05, c(.025, .05), c(.05, .5), c(.025, .05, .5))
@@ -153,6 +158,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   code <- monitor <- character()
   data <- samplers <- list()
   n <- length(plan$kind)
+  odds <- character()
   if (!n) return(list(code = code, monitor = monitor, data = data, samplers = samplers, nested_weights = nested))
   register <- function(node, role, scale, distribution, branches = NULL, dimension = 1L, dependent = FALSE) {
     if (is.null(scale)) return(invisible(NULL))
@@ -205,6 +211,13 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
         data[[alpha]] <- p$weights$alpha
         node <- sprintf("part%d[1:%d]", j, k)
         code <- c(code, sprintf("%s ~ ddirch(%s[])", node, alpha))
+        if (n==1L && min(p$weights$alpha)<.5) {
+          # The simplex cells still contain both tails after a cumulative
+          # weight has rounded to one. Preserve the log ratios directly.
+          odds <- paste0("weightOdds",seq_len(k-1L))
+          code <- c(code,sprintf("%s <- log(sum(part%d[%d:%d])) - log(part%d[%d])",
+                                 odds,j,2:k,k,j,seq_len(k-1L)))
+        }
         total <- sum(p$weights$alpha)
         fraction <- p$weights$alpha / total
         scale <- sqrt(max(fraction * (1-fraction)) / (1 + total))
@@ -228,7 +241,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
       monitor[sprintf("omega[%d]", j)] <- id
     }
   }
-  list(code = code, monitor = monitor, data = data, samplers = samplers, nested_weights = nested)
+  list(code = code, monitor = monitor, data = data, samplers = samplers, nested_weights = nested, odds=odds)
 }
 
 # A selected observation factors into its bin probability and a truncated

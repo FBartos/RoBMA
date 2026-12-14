@@ -1,38 +1,3 @@
-# Find operators outside level selectors and quoted display labels. In
-# particular the equals sign in g:h[g=A,h=B] belongs to the selector.
-.statement_tokens <- function(statement, pattern, outside = FALSE) {
-  chars <- strsplit(statement, "", fixed = TRUE)[[1L]]
-  masked <- chars
-  quote <- ""
-  depth <- parentheses <- 0L
-  for (i in seq_along(chars)) {
-    ch <- chars[i]
-    if (nzchar(quote)) {
-      masked[i] <- "_"
-      if (ch == quote) quote <- ""
-    } else if (ch %in% c("'", '"', "\u0060")) {
-      if (depth == 0L) quote <- ch
-      masked[i] <- "_"
-    } else if (ch == "[") {
-      depth <- depth + 1L
-    } else if (ch == "]") {
-      depth <- depth - 1L
-      if (depth < 0L) .hypothesis_invalid("Unmatched level selector.")
-    } else if (depth) masked[i] <- "_" else if (outside) {
-      if (ch == "(") parentheses <- parentheses + 1L
-      if (ch == ")") parentheses <- parentheses - 1L
-      if (parentheses < 0L) .hypothesis_invalid("Unmatched parenthesis.")
-      if (parentheses) masked[i] <- "_"
-    }
-  }
-  if (depth || parentheses || nzchar(quote)) .hypothesis_invalid("Unclosed selector or quoted parameter.")
-  pos <- gregexpr(pattern, paste0(masked, collapse = ""), perl = TRUE)[[1L]]
-  if (pos[1L] < 0L) return(list(op = character(), terms = trimws(statement)))
-  end <- as.integer(pos) + attr(pos, "match.length")
-  list(op = substring(statement, pos, end - 1L),
-       terms = trimws(substring(statement, c(1L, end), c(pos - 1L, nchar(statement)))))
-}
-
 .level_selector <- function(name, level, labels) {
   parts <- trimws(strsplit(level, ",", fixed = TRUE)[[1L]])
   if (length(parts) > 1L && all(grepl("=", parts, fixed = TRUE))) {
@@ -158,51 +123,19 @@
 # Parse the expression but never evaluate it in R. Only affine arithmetic
 # and literal scalar references can become target coordinates.
 .affine <- function(text, object, standardized, component) {
-  scalar <- function(value) list(weights = numeric(), offset = value)
   label <- function(name) {
     item <- .operand(object, name, standardized, component)
     if (!is.null(item$gate)) item$parts <- setNames(list(item$weights), item$gate)
     item
   }
-  visit <- function(node) {
-    if (is.numeric(node) && length(node) == 1L && is.finite(node)) return(scalar(node))
-    if (is.symbol(node)) return(label(as.character(node)))
-    if (!is.call(node) || !is.symbol(node[[1L]])) .invalid("Use a parameter or an affine expression.")
-    operator <- as.character(node[[1L]])
-    if (operator %in% c("tau","tau2","tau2_prop","tau_mult","tau2_mult","rho")) {
-      return(label(gsub(", ", ",", deparse1(node), fixed = TRUE)))
-    }
-    if (operator == "(" && length(node) == 2L) return(visit(node[[2L]]))
-    if (operator == ":" && length(node) == 3L) return(label(deparse1(node)))
-    if (operator == "[" && length(node) == 3L && is.symbol(node[[2L]]) &&
-        (is.symbol(node[[3L]]) || is.character(node[[3L]]) || is.numeric(node[[3L]]))) {
-      return(label(paste0(node[[2L]], "[", node[[3L]], "]")))
-    }
-    if (!operator %in% c("+", "-", "*", "/") || !length(node) %in% 2:3) {
-      .invalid("Only affine expressions are supported in this comparison.")
-    }
-    a <- visit(node[[2L]])
-    if (length(node) == 2L) return(.affine_scale(a, if (operator == "-") -1 else 1))
-    b <- visit(node[[3L]])
-    if (operator == "+") return(.affine_sum(a, b))
-    if (operator == "-") return(.affine_sum(a, .affine_scale(b, -1)))
-    if (!length(b$weights)) {
-      if (operator == "/" && b$offset == 0) .invalid("Cannot divide by zero.")
-      return(.affine_scale(a, if (operator == "/") 1 / b$offset else b$offset))
-    }
-    if (!length(a$weights) && operator == "*") return(.affine_scale(b, a$offset))
-    .invalid("One factor must be a scalar constant.")
-  }
   text <- trimws(text)
-  if (grepl("^[[:alnum:]_.:]+\\[[^][]+\\]$", text) && !grepl("[\"']", text)) return(label(text))
-  if (grepl("^[[:alnum:]_.:]+\\{[1-9][0-9]*\\}$", text)) return(label(text))
   context <- .inference_context(object)
   if (!is.null(context$component_scale) && !is.null(.scale_reference(context, text))) return(label(text))
   if (grepl("^\\((mu|log_tau)\\) ", text)) return(label(text))
   if (text %in% .scalar_catalog(context) || !is.null(.random_id(.inference_context(object), text))) return(label(text))
-  expr <- tryCatch(parse(text = text, keep.source = FALSE), error = function(e) .invalid("Invalid hypothesis expression."))
-  if (length(expr) != 1L || grepl("#", text, fixed = TRUE)) .invalid("Specify a single expression on each side.")
-  visit(expr[[1L]])
+  tryCatch(BayesTools::bt_affine(text, label, .affine_scale, .affine_sum,
+    calls=c("tau","tau2","tau2_prop","tau_mult","tau2_mult","rho","rho_total")),
+    BayesTools_hypothesis_statement=function(e) .invalid(conditionMessage(e)))
 }
 
 .project_target <- function(a, target, conditional) {
@@ -310,7 +243,7 @@
   visit <- function(text) {
     text <- trimws(text)
     for (symbol in c("\\|", "&")) {
-      pieces <- .statement_tokens(text, symbol, outside = TRUE)
+      pieces <- BayesTools::bt_tokens(text, symbol, outside = TRUE)
       if (length(pieces$op)) {
         if (any(!nzchar(pieces$terms))) .hypothesis_invalid("Use one & or | between two regions.")
         return(list(op = pieces$op[1L], children = lapply(pieces$terms, visit)))
@@ -318,7 +251,7 @@
     }
     if (startsWith(text, "!")) return(list(op = "!", children = list(visit(substring(text, 2L)))))
     if (startsWith(text, "(") && endsWith(text, ")") &&
-        !length(.statement_tokens(text, "[<>=]", outside = TRUE)$op)) {
+        !length(BayesTools::bt_tokens(text, "[<>=]", outside = TRUE)$op)) {
       return(visit(substr(text, 2L, nchar(text) - 1L)))
     }
     if (grepl("[&|]", text)) .hypothesis_invalid("Use parentheses around complete region expressions.")
@@ -371,14 +304,14 @@
 
 .test_piece <- function(object, lhs, standardized, conditional, method, control, component, parameter,
                         leaf = FALSE) {
-  if (!leaf && (length(.statement_tokens(lhs, "[&|]")$op) || startsWith(lhs, "!") ||
-      (startsWith(lhs, "(") && endsWith(lhs, ")") && !length(.statement_tokens(lhs, "[<>=]", TRUE)$op)))) {
+  if (!leaf && (length(BayesTools::bt_tokens(lhs, "[&|]")$op) || startsWith(lhs, "!") ||
+      (startsWith(lhs, "(") && endsWith(lhs, ")") && !length(BayesTools::bt_tokens(lhs, "[<>=]", TRUE)$op)))) {
     return(.region_expression(object, lhs, standardized, conditional, method, control, component, parameter))
   }
   a <- .inference_context(object)
   if (identical(lhs, "unconstrained")) return(list(label = lhs, score = 0, kind = "full", p = 1, q = 1))
   inequality <- "(<=|>=|==|!=|=|<|>)"
-  parsed <- .statement_tokens(lhs, inequality)
+  parsed <- BayesTools::bt_tokens(lhs, inequality)
   op <- parsed$op
   terms <- parsed$terms
   if (!length(op) || length(op) > 2L || length(terms) != length(op) + 1L || any(!nzchar(terms))) {
@@ -587,8 +520,8 @@
   factors <- union(names(a$design$levels), names(a$scale$levels))
   if (!length(factors)) return(NULL)
   terms <- terms[vapply(strsplit(terms, ":", fixed = TRUE), function(x) any(x %in% factors), logical(1))]
-  sides <- .statement_tokens(statement, "\\s+vs\\s+")$terms
-  operands <- lapply(sides, function(x) .statement_tokens(x, "(<=|>=|==|!=|=|<|>)"))
+  sides <- BayesTools::bt_tokens(statement, "\\s+vs\\s+")$terms
+  operands <- lapply(sides, function(x) BayesTools::bt_tokens(x, "(<=|>=|==|!=|=|<|>)"))
   bare <- unique(unlist(lapply(operands, function(x) x$terms), use.names = FALSE))
   clean <- gsub("__xXx__", ":", sub("^(mu_|scale:|log_tau_)", "", bare), fixed = TRUE)
   which_term <- which(clean %in% terms)
@@ -617,7 +550,7 @@
 
 .test_statement <- function(object, statement, standardized, conditional, method, control,
                             component, parameter, pairwise) {
-  parts <- .statement_tokens(statement, "\\s+vs\\s+")$terms
+  parts <- BayesTools::bt_tokens(statement, "\\s+vs\\s+")$terms
   if (length(parts) == 2L && grepl("!=", parts[1L], fixed = TRUE) &&
       identical(gsub("\\s", "", sub("!=", "=", parts[1L], fixed = TRUE)), gsub("\\s", "", parts[2L]))) {
     parts <- parts[2L]
@@ -817,6 +750,13 @@ hypothesis.brma <- function(object, hypothesis, component = "auto", standardized
                             include_densities = FALSE, include_probabilities = FALSE, include_method = FALSE,
                             include_pairwise = FALSE, ...) {
   .no_dots(...)
+  if (!.positive(n_samples) || n_samples < 2 || n_samples != floor(n_samples) || n_samples > .Machine$integer.max) {
+    .invalid("Use a whole number of at least two for 'n_samples'.")
+  }
+  if (!is.null(seed) && (!is.numeric(seed) || length(seed)!=1L || !is.finite(seed) ||
+                        seed<0 || seed!=floor(seed) || seed>.Machine$integer.max)) {
+    .invalid("Supply a nonnegative integer for 'seed'.")
+  }
   .hypothesis_table(object, hypothesis, standardized_coefficients, conditional, logBF, BF01,
                     density_method, density_control, component, NULL, include_densities,
                     include_probabilities, include_method, include_pairwise)
@@ -898,6 +838,9 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     }, logical(1)))
     methods <- c("KDE", "normal", "qCMDE", if (identical(a$family, "normal")) "IWMDE")
     nested <- any(vapply(t$cases, function(s) length(s$additional) > 0L, logical(1)))
+    if (any(vapply(t$cases, function(s) !is.null(s$exchange), logical(1)))) {
+      methods <- c("KDE","normal")
+    }
     point <- cont && !nested
     selector <- if (t$component == "random" && grepl(": ", name, fixed = TRUE)) paste0("(mu) ", name) else name
     result[[length(result) + 1L]] <- data.frame(alias = name, parameter = selector, component = t$component,

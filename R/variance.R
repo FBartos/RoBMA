@@ -39,13 +39,62 @@
   unname(K[as.character(group), as.character(group), drop=FALSE])
 }
 
-.random_declaration <- function(formula, data, name) {
+# Resolve the same cell labels at fit and prediction time. CS works on
+# observed combinations; a one-axis AR instead preserves every factor level.
+.index_values <- function(data, axis) {
+  if (!length(axis) || !all(axis %in% names(data))) .invalid("Supply every predictor of the random index.")
+  if (length(axis)==1L) return(data[[axis]])
+  x <- data[axis]
+  if (anyNA(x)) .invalid("Supply complete index values.")
+  cells <- interaction(x, drop=TRUE, lex.order=TRUE)
+  if (nlevels(cells)!=nrow(unique(x))) .invalid("Use distinct labels for the observed random index cells.")
+  cells
+}
+
+.index_axes <- function(expr) {
+  if (is.symbol(expr)) return(as.character(expr))
+  if (!is.call(expr) || length(expr)!=3L || !identical(expr[[1L]], as.name("+"))) {
+    .invalid("Use a sum of named columns for a compound-symmetry index.")
+  }
+  c(.index_axes(expr[[2L]]), .index_axes(expr[[3L]]))
+}
+
+.random_wrapper <- function(block) {
+  fields <- as.list(block)[-1L]
+  opts <- fields[-1L]
+  if (!length(fields) || (length(opts) && (is.null(names(opts)) || anyDuplicated(names(opts)) ||
+      !all(names(opts) %in% c("name","covariance","hom"))))) {
+    .invalid("Specify one random effect and name each wrapper option.")
+  }
+  label <- opts$name
+  if (!is.null(label) && (!is.character(label) || length(label)!=1L || is.na(label) || !nzchar(label))) {
+    .invalid("Supply a nonempty random block name.")
+  }
+  kind <- if (is.null(opts$covariance)) "us" else opts$covariance
+  if (!is.character(kind) || length(kind)!=1L || !kind %in% c("id","diag","us","un","cs","hcs","ar","ar1","har","car")) {
+    .invalid("Specify a known random covariance type.")
+  }
+  kind <- switch(kind, un="us", ar1="ar", kind)
+  if (!is.null(opts$hom)) {
+    if (!kind %in% c("cs","ar")) .invalid("Use 'hom' only with cs or ar1.")
+    if (!.flag(opts$hom,"hom")) kind <- paste0("h", kind)
+  }
+  list(block=fields[[1L]], kind=kind, label=label)
+}
+
+.random_syntax <- function(formula) {
   if (!inherits(formula,"formula") || length(formula)!=2L) .invalid("Supply a one-sided random formula.")
   block <- formula[[2L]]
   if (!is.call(block)) .invalid("Specify the coefficients and grouping factor.")
   while (is.call(block) && identical(block[[1L]], as.name("("))) block <- block[[2L]]
   kind <- as.character(block[[1L]])
-  if (kind %in% c("|","||")) {
+  label <- NULL
+  if (kind %in% c("random","re")) {
+    wrapper <- .random_wrapper(block)
+    kind <- wrapper$kind
+    block <- wrapper$block
+    label <- wrapper$label
+  } else if (kind %in% c("|","||")) {
     kind <- if (kind == "|") "us" else "diag"
   } else {
     if (length(block)!=2L || !kind %in% c("id","diag","us","un","cs","hcs","ar1","ar","har","car")) {
@@ -57,11 +106,17 @@
   if (!is.call(block) || length(block)!=3L || !as.character(block[[1L]]) %in% c("|","||")) {
     .invalid("Expected a random formula of the form ~ coefficient | group.")
   }
-  groups <- .random_groups(block[[3L]],data,environment(formula))
+  list(kind=kind, expr=block[[2L]], grouping=block[[3L]], label=label)
+}
+
+.random_declaration <- function(formula, data, name) {
+  parsed <- .random_syntax(formula)
+  groups <- .random_groups(parsed$grouping,data,environment(formula))
+  if (!is.null(parsed$label)) name <- parsed$label
   if (nzchar(name)) {
     names(groups) <- if (length(groups)==1L) name else paste0(name, "_", names(groups))
   }
-  list(kind=kind, expr=block[[2L]], groups=groups, grouping=block[[3L]], name=name)
+  c(parsed, list(groups=groups, name=name))
 }
 
 .random_design <- function(block, data, kernel, config, defaults, standardize, coding) {
@@ -81,9 +136,11 @@
   }
   d <- index <- NULL
   if (block$kind %in% c("cs","hcs","ar","har","car")) {
-    if (!is.symbol(expr) || !is.null(config$contrasts)) .invalid("Use one index and no contrasts in this structure.")
-    var <- as.character(expr)
-    x <- data[[var]]
+    axes <- .index_axes(expr)
+    if (anyDuplicated(axes) || (!block$kind %in% c("cs","hcs") && length(axes)!=1L) ||
+        !is.null(config$contrasts)) .invalid("Use distinct index columns and no contrasts in this structure.")
+    var <- paste(axes,collapse=":")
+    x <- .index_values(data,axes)
     if (!length(x) || anyNA(x)) .invalid("Supply complete index values.")
     levels <- if (is.factor(x)) levels(x) else sort(unique(x))
     if (length(levels)<2L) .invalid("An index correlation requires at least two levels.")
@@ -95,24 +152,25 @@
     labels <- paste0(var,"[",levels,"]")
   } else {
     f <- stats::as.formula(call("~",expr), env=baseenv())
-    if (!is.null(config$contrasts)) coding <- config$contrasts
-    if (!is.null(names(coding))) {
-      coding <- coding[intersect(names(coding), all.vars(f))]
-      if (!length(coding)) coding <- "treatment"
+    axes <- intersect(all.vars(f),names(data)[vapply(data,.categorical,TRUE)])
+    base <- setNames(rep("treatment",length(axes)),axes)
+    if (is.null(names(coding))) base[] <- coding else {
+      shared <- intersect(names(coding),axes)
+      base[shared] <- coding[shared]
     }
+    local <- config$contrasts
+    if (!is.null(local)) {
+      if (!is.character(local) || !length(local) || anyNA(local) ||
+          (is.null(names(local)) && length(local)!=1L) || anyDuplicated(names(local)) ||
+          !all(names(local) %in% axes) || !length(axes)) {
+        .invalid("Use one contrast or name a contrast for each selected random factor.")
+      }
+      if (is.null(names(local))) base[] <- local else base[names(local)] <- local
+    }
+    coding <- if (length(axes)) base else "treatment"
     d <- bt_design(f, data, scale = standardize, contrast = coding,
                    formula_parsing = if (is.null(block$parsing)) "declared" else block$parsing, random = TRUE)
     Z <- d$matrix
-    exchangeable <- unique(unlist(lapply(d$term_contrast, function(x) {
-      names(x)[x %in% c("meandif", "orthonormal")]
-    })))
-    if (length(exchangeable) && ncol(Z) > 1L) {
-      if (length(unique(d$terms)) != 1L || !all(d$terms %in% exchangeable)) {
-        .unsupported("Mixed random terms with exchangeable factor coordinates")
-      }
-      # Rotating an exchangeable factor basis leaves its prior unchanged.
-      block$kind <- "id"
-    }
     labels <- d$terms
     for (v in names(d$levels)) {
       i <- which(d$terms == v)
@@ -131,8 +189,11 @@
   if (!is.null(allocation) && (!inherits(allocation,"bt_allocation") ||
       allocation$target!="sd_component" || !is.null(allocation$parent) || !is.null(allocation$inclusion) ||
       !is.null(allocation$sd_source))) .unsupported("This random allocation")
-  weights <- if (!is.null(allocation$weights)) .allocation_alpha(allocation$weights, labels)
-  BayesTools::bt_covariance(Z,kernel,block$kind,correlation,labels,index,weights,d,cor_scale,allocation)
+  units <- .factor_units(d, block$kind)
+  leaves <- labels
+  for (unit in units) leaves[unit$columns] <- unit$label
+  weights <- if (!is.null(allocation$weights)) .allocation_alpha(allocation$weights,unique(leaves))
+  BayesTools::bt_covariance(Z,kernel,block$kind,correlation,labels,index,weights,d,cor_scale,allocation,units)
 }
 
 .mv_plan <- function(random, data, R, Rscale, V, mode, prior, standardize, coding, parsing = "declared") {
@@ -261,10 +322,8 @@
 .attach_variance <- function(priors, nulls, group, mv, cluster, scale, get_arg, averaged, args) {
   if (!is.null(scale)) {
     if (isTRUE(mv$independent)) .invalid("A common scale is ambiguous for separate random formulas.")
-    if (!is.null(nulls$tau) && is.null(mv)) {
-      if (nulls$tau$distribution != "point" || nulls$tau$parameters$location != 0) {
-        .unsupported("A nonzero scale intercept null")
-      }
+    if (!is.null(nulls$tau) && is.null(mv) && nulls$tau$distribution == "point" &&
+        nulls$tau$parameters$location == 0) {
       nulls$tau <- NULL
       warning("Spike(0) removed because a scale regression requires a positive SD intercept.", call. = FALSE)
     }

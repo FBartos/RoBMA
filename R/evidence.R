@@ -150,8 +150,11 @@ add_loo <- function(object, ...) UseMethod("add_loo")
       }
       design[, id] <- multiplier * design[, id]
     }
-    likelihood <- .gaussian_evidence(analysis$y, analysis$se, design, laws[ids])
-    value <- .integrate_heterogeneity(likelihood, laws[["tau"]], analysis$y, analysis$se)
+    component <- vapply(BayesTools::bt_components(laws),function(branch) {
+      likelihood <- .gaussian_evidence(analysis$y, analysis$se, design, branch$laws[ids])
+      log(branch$probability) + .integrate_heterogeneity(likelihood, branch$laws[["tau"]], analysis$y, analysis$se)
+    },0)
+    value <- max(component) + log(sum(exp(component-max(component))))
     value + sum(log(probabilities[on])) + sum(log1p(-probabilities[!on]))
   }, numeric(1))
   if (any(!is.finite(terms))) .evidence_error("A model's log marginal likelihood is not finite.")
@@ -192,6 +195,7 @@ add_loo <- function(object, ...) UseMethod("add_loo")
       BayesTools::prior("beta", list(sum(alpha[-seq_len(j)]), alpha[j]))
     })
     names(plan$laws) <- paste0("weight_ratio", local[-1L])
+    plan$odds <- b$odds
   } else if (weights$type == "independent") {
     law <- weights$prior
     plan$log_scale <- identical(weights$scale, "log_omega")
@@ -296,7 +300,15 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 
 .bridge_estimate <- function(a, parallel, cores, repetitions, method, maxiter, silent) {
   plan <- .bias_bridge_spec(a)
-  extra <- if (length(plan$laws)) function(draws) .bias_bridge_coordinates(draws, plan)
+  extra <- if (length(plan$odds)) {
+    function(draws) {
+      z <- do.call(rbind, lapply(a$fit$execution$chains, function(chain) {
+        as.matrix(chain)[,plan$odds,drop=FALSE]
+      }))
+      colnames(z) <- names(plan$laws)
+      list(values=z, laws=plan$laws, logits=names(plan$laws))
+    }
+  } else if (length(plan$laws)) function(draws) .bias_bridge_coordinates(draws, plan)
   integrated <- if (.integrated_cluster(a)) .auxiliary_names(a, "gamma") else character()
   workers <- if (parallel) cores else 1L
   result <- tryCatch(

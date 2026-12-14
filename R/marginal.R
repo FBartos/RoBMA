@@ -76,6 +76,36 @@
   list(data = data, matrix = X, labels = labels)
 }
 
+# One cell declaration drives coefficient, prior, plot and point-density
+# projections. Treatment reference levels are structural zero contributions
+# in an interaction with an exchangeable factor. They still have labels,
+# assigned mass and a place in the complete grid.
+.term_cells <- function(d, term, keep_reference = FALSE) {
+  axes <- strsplit(term, ":", fixed = TRUE)[[1L]]
+  factors <- intersect(axes, names(d$levels))
+  if (!length(factors)) return(NULL)
+  index <- which(d$terms == term)
+  cells <- expand.grid(d$levels[factors], stringsAsFactors = FALSE, KEEP.OUT.ATTRS = FALSE)
+  labels <- rep("", nrow(cells))
+  block <- matrix(1, nrow(cells), length(index))
+  contrast <- d$term_contrast[[term]]
+  for (v in axes) {
+    label <- v
+    if (v %in% factors) {
+      row <- match(cells[[v]], d$levels[[v]])
+      block <- block * d$contrasts[[v]][row, d$columns[index, v], drop = FALSE]
+      prefix <- if (contrast[[v]] == "meandif") "dif: " else ""
+      label <- paste0(v, "[", prefix, cells[[v]], "]")
+    }
+    labels <- paste0(labels, if (v == axes[1L]) "" else ":", label)
+  }
+  full <- keep_reference || any(contrast %in% c("orthonormal","meandif"))
+  keep <- full | rowSums(abs(block)) > 0
+  levels <- do.call(paste, c(as.list(cells[factors]), sep = ","))
+  if (keep_reference) labels <- paste0(term, "[", levels, "]")
+  list(block = block[keep,,drop=FALSE], labels = labels[keep], level = levels[keep])
+}
+
 .term_matrix <- function(a, term, standardized = FALSE, d = a$design, keep_reference = FALSE) {
   if (term == "tau") return(matrix(1, 1L, 1L, dimnames = list("tau", "tau")))
   index <- which(d$terms == term)
@@ -85,28 +115,10 @@
     I
   } else bt_basis(d)
   W <- basis[index, , drop = FALSE]
-  axes <- strsplit(term, ":", fixed = TRUE)[[1L]]
-  factors <- intersect(axes, names(d$levels))
-  if (length(factors)) {
-    cells <- expand.grid(d$levels[factors], stringsAsFactors = FALSE, KEEP.OUT.ATTRS = FALSE)
-    labels <- rep("", nrow(cells))
-    block <- matrix(1, nrow(cells), nrow(W))
-    for (v in axes) {
-      label <- v
-      if (v %in% factors) {
-        row <- match(cells[[v]], d$levels[[v]])
-        block <- block * d$contrasts[[v]][row, d$columns[index, v], drop = FALSE]
-        prefix <- if (d$term_contrast[[term]][[v]] == "meandif") "dif: " else ""
-        label <- paste0(v, "[", prefix, cells[[v]], "]")
-      }
-      labels <- paste0(labels, if (v == axes[1L]) "" else ":", label)
-    }
-    if (keep_reference) {
-      labels <- paste0(term, "[", do.call(paste, c(as.list(cells[factors]), sep = ",")), "]")
-    }
-    keep <- keep_reference | rowSums(abs(block)) > 0
-    W <- block[keep, , drop = FALSE] %*% W
-    rownames(W) <- labels[keep]
+  cells <- .term_cells(d, term, keep_reference)
+  if (!is.null(cells)) {
+    W <- cells$block %*% W
+    rownames(W) <- cells$labels
   } else if (nrow(W) == 1L) {
     rownames(W) <- if (!a$has_mods && term == "intercept") "mu" else term
   }
@@ -252,6 +264,10 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
                                 density_method = c("KDE","qCMDE","IWMDE"), density_control = NULL, ...) {
   a <- .analysis(object)
   .no_dots(...)
+  if (!.positive(n_samples) || !is.null(dim(n_samples)) || n_samples < 2 ||
+      n_samples != floor(n_samples) || n_samples > .Machine$integer.max) {
+    .invalid("Use a whole number of at least two for 'n_samples'.")
+  }
   .effect_transform(0, a$measure, output_measure, transform)
   if (!is.numeric(null_hypothesis) || length(null_hypothesis) != 1L || !is.finite(null_hypothesis)) {
     .invalid("Supply a finite marginal null value.")

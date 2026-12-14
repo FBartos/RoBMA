@@ -261,15 +261,16 @@
 }
 
 .new_analysis <- function(spec, fit, results = list()) {
-  draws <- as.matrix(fit$population)
-  info <- bt_sample_info(fit$population)
+  population <- BayesTools::bt_samples(fit$population)
+  draws <- as.matrix(population)
+  info <- bt_sample_info(population)
   events <- fit$events
   if (!is.null(spec$bias)) {
     branch <- draws[, "bias_indicator"]
     if (!all(branch %in% seq_along(spec$bias$kind))) .invalid("Invalid fitted bias indicator.")
     events <- cbind(events, bias = spec$bias$alternative[branch])
   }
-  record <- bt_record("analysis_record", c(spec, list(fit = fit, spec = spec, draws = draws, events = events,
+  record <- bt_record("analysis_record", c(spec, list(fit = fit, spec = spec, population = population, draws = draws, events = events,
     source = fit$source, chain = info$chain, iteration = info$iteration, results = results)))
   classes <- .classes(spec)
   out <- bt_record(classes[1L], list(schema = 2L, analysis = record))
@@ -302,6 +303,13 @@
   }
   graph <- .compile(spec)
   spec$model <- graph$model
+  if (length(spec$bias_graph$odds)) {
+    spec$bias$odds <- spec$bias_graph$odds
+    fields <- as.list.environment(spec$model, all.names=TRUE)
+    fields$monitor <- c(fields$monitor,spec$bias$odds)
+    if (anyDuplicated(fields$monitor)) .invalid("Duplicate weight monitor.")
+    spec$model <- bt_record("bt_model",fields)
+  }
   spec <- .declare_samplers(spec, graph$working)
   spec$nested_weights <- spec$bias_graph$nested_weights
   spec$bias_graph <- NULL

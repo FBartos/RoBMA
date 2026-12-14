@@ -1,6 +1,18 @@
 .public_random_draws <- function(a, include_auxiliary) {
   draws <- .random_quantities(a)
   if (include_auxiliary) return(draws)
+  # A single coefficient block reports its independent SDs or its
+  # allocation, never both. Projection to levels conceals the arbitrary
+  # choice of contrast coordinates in the fitted graph.
+  plan <- a$mv$structure
+  if (length(plan$units)) {
+    labels <- .sd_labels(plan)
+    cor <- .exchangeable_labels(plan)
+    visible <- if (length(plan$axis_ids) || length(labels)==1L) {
+      c(paste0("tau(",labels,")"),cor)
+    } else c(cor,"tau_common",paste0("tau2_prop(",labels,")"))
+    return(draws[,visible,drop=FALSE])
+  }
   # Show variance shares on the fitted coefficient basis and variance
   # multipliers for indexed SDs. The complementary coordinates and absolute
   # variances are auxiliary views of the same sampled population.
@@ -13,8 +25,8 @@
     if (is.null(plan)) next
     if (all(plan$Z %in% c(0, 1)) && all(rowSums(plan$Z) == 1)) {
       prefix <- if (length(keys) > 1L) paste0(keys[j], ": ") else ""
-      visible[names %in% paste0(prefix, "tau2_mult(", plan$labels, ")")] <- TRUE
-      visible[names %in% paste0(prefix, "tau2_prop(", plan$labels, ")")] <- FALSE
+      visible[names %in% paste0(prefix, "tau2_mult(", .sd_labels(plan), ")")] <- TRUE
+      visible[names %in% paste0(prefix, "tau2_prop(", .sd_labels(plan), ")")] <- FALSE
     }
   }
   draws[, visible, drop = FALSE]

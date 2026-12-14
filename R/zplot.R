@@ -313,6 +313,8 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
                         plot_thresholds = TRUE, dots_thresholds = NULL, dots_hist = NULL,
                         dots_all = NULL) {
   a <- .analysis(object)
+  .plot_require(identical(a$family, "normal") && all(is.finite(a$y/a$se)),
+                "Z histograms require normal outcomes with finite z-statistics.")
   .plot_flag(plot_thresholds, "plot_thresholds")
   grid <- .z_axis(from, to, by, length.out)
   threshold <- .z_thresholds(a)
@@ -334,6 +336,7 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   bars <- data.frame(x = grid[-1L] - diff(grid) / 2, density = counts / (length(z) * diff(grid)),
                      breaks = diff(grid))
   list(histogram = bars, thresholds = if (plot_thresholds) interior else numeric(),
+       counts = counts, n_observed = length(z), n_outside = length(z) - sum(counts),
        style = list(histogram = dots_hist, thresholds = dots_thresholds, all = dots_all))
 }
 
@@ -363,10 +366,11 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   matrix(slices, nrow = length(rows))
 }
 
-.chart_zlines <- function(object, probs = c(.025, .975), max_samples = 10000, plot_ci = TRUE,
+.chart_zlines <- function(object, probs = c(.025, .975),
+                          max_samples = if (inherits(object, "brma.mv")) 1000 else 10000, plot_ci = TRUE,
                           extrapolate = FALSE, from = -6, to = 6, by = .05, length.out = NULL,
                           col = "black", integration_control = set_selection_likelihood_control(),
-                          parallel = FALSE, cores = 1L, conditioning_depth = "marginal") {
+                          parallel = FALSE, cores = min(4, RoBMA.get_option("max_cores")), conditioning_depth = "marginal") {
   a <- .analysis(object)
   .plot_flag(plot_ci, "plot_ci")
   .plot_flag(extrapolate, "extrapolate")
@@ -406,16 +410,20 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   }
   bound <- .chart_hd(slices, probs)
   line <- data.frame(x = grid, y = colMeans(slices), y_lCI = bound[1L, ], y_uCI = bound[2L, ])
-  list(curve = line, plot_ci = plot_ci, col = col, extrapolate = extrapolate)
+  list(curve = line, plot_ci = plot_ci, col = col, extrapolate = extrapolate,
+       target = list(probs = probs, depth = conditioning_depth, draws = length(rows),
+                     reference = if (!extrapolate) "fitted" else if (vector) "pre_selection_gaussian"
+                       else "univariate_extrapolation"))
 }
 
-.chart_zplot <- function(object, probs = c(.025, .975), max_samples = 10000,
+.chart_zplot <- function(object, probs = c(.025, .975),
+                         max_samples = if (inherits(object, "brma.mv")) 1000 else 10000,
                          plot_fit = TRUE, plot_extrapolation = FALSE, plot_ci = TRUE,
                          plot_thresholds = TRUE, from = -6, to = 6, by.hist = .5,
                          length.out.hist = NULL, by.lines = .05, length.out.lines = NULL,
                          dots_hist = NULL, dots_fit = NULL, dots_extrapolation = NULL,
                          dots_thresholds = NULL, integration_control = set_selection_likelihood_control(),
-                         parallel = FALSE, cores = 1L, significance_level = stats::qnorm(.975),
+                         parallel = FALSE, cores = min(4, RoBMA.get_option("max_cores")), significance_level = stats::qnorm(.975),
                          summary_max_samples = 10000, conditioning_depth = "marginal") {
   .plot_flag(plot_fit, "plot_fit")
   .plot_flag(plot_extrapolation, "plot_extrapolation")
@@ -428,22 +436,35 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   }
   .z_design(object, significance_level, conditioning_depth, integration_control)
   .chart_rows(nrow(.analysis(object)$draws), summary_max_samples)
-  resolve <- function(extrapolate) {
-    layer <- if (extrapolate) dots_extrapolation else dots_fit
-    control <- if ("integration_control" %in% names(layer)) layer$integration_control else integration_control
-    .chart_zlines(object, probs, max_samples, plot_ci, extrapolate, from, to, by.lines,
-                  length.out.lines, "black", control, parallel, cores, conditioning_depth)$curve
-  }
   panel <- .chart_hist(object, from, to, by.hist, length.out.hist, plot_thresholds, dots_thresholds, dots_hist)
-  panel$fitted <- if (plot_fit) resolve(FALSE)
-  panel$extrapolated <- if (plot_extrapolation) resolve(TRUE)
   panel$plot_ci <- plot_ci
-  dots_fit$integration_control <- NULL
-  dots_extrapolation$integration_control <- NULL
-  panel$style$fit <- dots_fit
-  panel$style$extrapolation <- dots_extrapolation
+  panel$target <- list(significance_level = significance_level, depth = conditioning_depth)
+  defaults <- list(probs = probs, max_samples = max_samples, plot_ci = plot_ci,
+                   from = from, to = to, by = by.lines, length.out = length.out.lines,
+                   integration_control = integration_control, parallel = parallel, cores = cores)
+  # Resolve numerical layer overrides before rendering. Keep the two
+  # estimands explicit even when their grid and draw budget coincide.
+  for (key in c("fitted", "extrapolated")) {
+    reference <- key == "extrapolated"
+    if (if (reference) !plot_extrapolation else !plot_fit) next
+    layer <- if (reference) dots_extrapolation else dots_fit
+    if (length(layer)) {
+      .plot_require(is.list(layer) && !is.null(names(layer)) && all(nzchar(names(layer))) &&
+                    !anyDuplicated(names(layer)), "Name each z-curve setting once.")
+    }
+    names_for_values <- intersect(names(layer), names(defaults))
+    args <- defaults
+    args[names_for_values] <- layer[names_for_values]
+    result <- do.call(.chart_zlines, c(list(object, extrapolate = reference,
+      conditioning_depth = conditioning_depth), args), quote = TRUE)
+    panel[[key]] <- result$curve
+    panel$target[[key]] <- c(result$target, list(plot_ci = result$plot_ci))
+    style <- layer[setdiff(names(layer), names_for_values)]
+    panel$style[[if (reference) "extrapolation" else "fit"]] <- .layer_style(style)
+  }
   panel
 }
+
 
 .validate_zchart <- function(kind, p) {
   finite <- function(tab, keys) {
@@ -455,8 +476,30 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
     .plot_require(finite(p$histogram, c("x", "density", "breaks")) &&
                     all(p$histogram$breaks > 0 & p$histogram$density >= 0) &&
                     is.numeric(p$thresholds) && all(is.finite(p$thresholds)), "Invalid z histogram.")
+    counts <- p$counts
+    .plot_require(is.numeric(counts) && length(counts) == nrow(p$histogram) &&
+                  all(is.finite(counts) & counts >= 0 & counts == floor(counts)) &&
+                  .positive(p$n_observed) && p$n_observed == floor(p$n_observed) &&
+                  is.numeric(p$n_outside) && length(p$n_outside) == 1L && p$n_outside >= 0 &&
+                  sum(counts) + p$n_outside == p$n_observed &&
+                  all(p$histogram$density == counts / (p$n_observed * p$histogram$breaks)),
+                  "Invalid z histogram counts.")
   }
-  if (kind == "zplot_lines") .plot_require(!is.null(p$curve), "Missing z density.")
+  if (kind == "zplot_lines") {
+    .plot_require(!is.null(p$curve), "Missing z density.")
+    .plot_flag(p$extrapolate, "extrapolate")
+  }
+  if (kind == "zplot") {
+    for (key in c("fitted","extrapolated")) {
+      if (is.null(p[[key]])) next
+      layer <- p$target[[key]]
+      .plot_require(is.list(layer) && .positive(layer$draws) && is.numeric(layer$probs) &&
+                    length(layer$probs) == 2L && all(layer$probs > 0 & layer$probs < 1) &&
+                    diff(layer$probs) > 0 && identical(layer$depth, p$target$depth),
+                    "Invalid z-curve target.")
+      .plot_flag(layer$plot_ci, "plot_ci")
+    }
+  }
   if (kind != "zplot_hist") .plot_flag(p$plot_ci, "plot_ci")
   for (curve in list(p$fitted, p$extrapolated, p$curve)) {
     if (is.null(curve)) next
@@ -479,7 +522,13 @@ zplot.brma <- function(object, significance_level = stats::qnorm(.975),
 zplot.zplot_brma <- function(object, ...) plot.zplot_brma(object, ...)
 
 .z_live <- function(object, kind, supplied, dots, plot_type = "base", add = FALSE) {
+  .plot_flag(add, "add")
+  if (length(dots)) {
+    .plot_require(!is.null(names(dots)) && all(nzchar(names(dots))) && !anyDuplicated(names(dots)),
+                  "Supply each zplot argument once by name.")
+  }
   if ("plot_type" %in% names(dots)) plot_type <- dots$plot_type
+  .plot_choice(plot_type, c("base", "ggplot"), "plot_type")
   dots$plot_type <- NULL
   data_only <- .chart_or(dots$as_data, FALSE)
   .plot_flag(data_only, "as_data")
@@ -564,6 +613,8 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
     return(.z_layers(p$curve, gg, p$plot_ci, global, p$col))
   }
   bars <- p$histogram
+  fitted_ci <- isTRUE(p$target$fitted$plot_ci)
+  extrapolated_ci <- isTRUE(p$target$extrapolated$plot_ci)
   if (is.null(xlim)) xlim <- range(bars$x - bars$breaks/2, bars$x + bars$breaks/2)
   if (is.null(xlab)) xlab <- "Z statistic"
   if (is.null(ylab)) ylab <- "Density"
@@ -589,7 +640,7 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
   } else {
     if (!add) {
       if (is.null(ylim)) ylim <- c(0, 1.05 * max(c(bars$density, p$fitted$y, p$extrapolated$y,
-        if (isTRUE(p$plot_ci)) c(p$fitted$y_uCI, p$extrapolated$y_uCI))))
+        if (fitted_ci) p$fitted$y_uCI, if (extrapolated_ci) p$extrapolated$y_uCI)))
       graphics::plot(xlim, ylim, type = "n", xlab = xlab, ylab = ylab, main = main, yaxs = "i")
     }
     graphics::rect(bars$x - bars$breaks/2, 0, bars$x + bars$breaks/2, bars$density,
@@ -597,11 +648,11 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
     if (length(p$thresholds)) graphics::abline(v = p$thresholds, col = limits, lty = type, lwd = width)
   }
   if (!is.null(p$fitted)) {
-    layers <- .z_layers(p$fitted, gg, p$plot_ci, .layer_style(p$style$fit, global), "#245A87")
+    layers <- .z_layers(p$fitted, gg, fitted_ci, .layer_style(p$style$fit, global), "#245A87")
     if (gg) chart <- chart + layers
   }
   if (!is.null(p$extrapolated)) {
-    layers <- .z_layers(p$extrapolated, gg, p$plot_ci, .layer_style(p$style$extrapolation, global), "#B75030")
+    layers <- .z_layers(p$extrapolated, gg, extrapolated_ci, .layer_style(p$style$extrapolation, global), "#B75030")
     if (gg) chart <- chart + layers
   }
   if (gg) return(chart)

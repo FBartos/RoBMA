@@ -46,7 +46,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 
 .score_target <- function(a, values, unit) {
   group <- if (unit == "cluster") as.integer(a$cluster)
-  labels <- if (unit == "cluster") unique(group) else seq_len(.observation_count(a))
+  labels <- if (unit == "cluster") .cluster_labels(a) else seq_len(.observation_count(a))
   if (ncol(values) != length(labels) || nrow(values) != length(a$chain)) {
     .evidence_error("Scores must align with the fitted chains and deletion units.")
   }
@@ -135,6 +135,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 
 .score <- function(object, unit, method, controls = list(), cache = FALSE) {
   a <- .analysis(object)
+  unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
   name <- .score_key(a, unit, method)
   if (!cache && !length(controls) && !is.null(a$results[[name]])) return(a$results[[name]])
   values <- log_lik(object, unit = unit)
@@ -210,6 +211,7 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 }
 
 .comparable_scores <- function(models, unit) {
+  unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
   if (length(models) < 2L) .invalid("Supply at least two models for comparison.")
   scores <- lapply(models, function(model) {
     if (inherits(model, "brma")) return(loo.brma(model, unit))
@@ -245,7 +247,11 @@ loo_compare.brma <- function(x, ..., unit = "estimate") {
 }
 
 loo_compare.loo <- function(x, ..., unit = "estimate") {
-  if (missing(unit)) unit <- attr(x, "RoBMA_target", exact = TRUE)$unit
+  if (missing(unit)) {
+    target <- attr(x, "RoBMA_target", exact = TRUE)
+    if (is.null(target$unit)) .invalid("Compare scores on the same outcome data with declared targets.")
+    unit <- target$unit
+  }
   loo::loo_compare(.comparable_scores(c(list(x), list(...)), unit))
 }
 

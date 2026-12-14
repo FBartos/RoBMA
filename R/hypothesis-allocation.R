@@ -290,7 +290,7 @@
       field <- paste0(sd, if (.mean_variance_anchor(a, j)) "_common" else "")
       result[[paste0(prefix, sd, "_total")]] <- list(key = keys[j], index = j, field = field)
     }
-    for (field in paste0("tau2_prop(", plan$labels, ")")) {
+    for (field in paste0("tau2_prop(", .sd_labels(plan), ")")) {
       result[[paste0(prefix, field)]] <- list(key = keys[j], index = j, field = field)
     }
   }
@@ -301,6 +301,7 @@
 # local primitive IDs to fitted draw columns. Equal labels in two blocks
 # never imply equal random effects.
 .correlation_aliases <- function(plan) {
+  if (length(plan$units)) return(.exchangeable_labels(plan))
   if (!is.null(plan$cor_id)) {
     labels <- c(plan$cor_label, "rho")
     if (plan$type %in% c("cs", "hcs")) {
@@ -317,6 +318,7 @@
   if (!block$field %in% .correlation_aliases(plan)) .invalid("No such correlation in the named random block.")
   ids <- a$mv$component_plan$ids[[block$index]]
   name <- paste0(block$key, ": ", block$field)
+  if (length(plan$units)) return(.unit_target(a,plan,block$field,name,standardized,block$index))
   rows <- if (!is.null(a$draws)) {
     root <- if (is.null(a$component_scale)) "tau" else {
       a$component_scale$roots[[a$component_scale$block_root[block$index]]]$id

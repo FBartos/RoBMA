@@ -26,6 +26,12 @@
 
 .prior_request <- function(object, parameter, component, standardized, conditional) {
   if (inherits(object, "bt_law")) {
+    if (inherits(object, "bt_mixture")) {
+      components <- BayesTools::bt_components(list(object))
+      return(list(prior = lapply(components, function(part) {
+        .prior_component(part$laws[[1L]], part$probability)
+      })))
+    }
     if (!is.null(object$factor_law)) return(list(prior = list(.prior_component(object$factor_law))))
     if (inherits(object, "structured_law") || inherits(object, "bt_dirichlet")) {
       .unsupported("An unbound structured prior display")
@@ -201,6 +207,40 @@
   list(curves = curves, spikes = spikes)
 }
 
+.prior_record <- function(object, parameter, options) {
+  analysis <- inherits(object, "brma")
+  source <- if (analysis) .analysis(object, allow_prior = TRUE)$source
+  if (analysis) {
+    .plot_require(!anyDuplicated(names(options)), "Specify prior options only once.")
+    select <- .prior_selector(parameter, options$parameter_mods, options$parameter_scale,
+                              .chart_or(options$component, "auto"))
+    parameter <- .chart_or(select$parameter, switch(select$component, scale = "tau", bias = "bias", "mu"))
+    options$parameter_mods <- options$parameter_scale <- NULL
+    options$component <- select$component
+  }
+  one <- function(id) {
+    if (analysis && identical(id, "bias") && options$component %in% c("bias", "auto")) {
+      a <- .analysis(object, allow_prior = TRUE)
+      if (is.null(a$bias)) .invalid("The model has no publication bias component.")
+      families <- c(if ("selection" %in% a$bias$kind) "omega",
+                    if (any(a$bias$kind %in% c("PET","PEESE"))) "pet_peese")
+      .plot_require(length(families) > 0L, "This model has no publication bias parameters.")
+      # An averaged bias model can contain both a probability step function
+      # and an effect-size shift. The two axes must never be merged.
+      if (length(families) > 1L) {
+        panels <- setNames(lapply(families, one), families)
+        return(.plot_record(.chart_or(source, "prior"), "prior", families, list(panels = panels)))
+      }
+      id <- families[1L]
+    }
+    .plot_record(.chart_or(source, "prior"), "prior", id, .prior_panel(object, id, options))
+  }
+  if (length(parameter) <= 1L) return(one(parameter))
+  .plot_require(analysis, "Select a single prior law.")
+  panels <- setNames(lapply(parameter, one), parameter)
+  .plot_record(.chart_or(source, "prior"), "prior", parameter, list(panels = panels))
+}
+
 .prior_panel <- function(object, parameter, options) {
   defaults <- list(conditional = FALSE, standardized_coefficients = TRUE, component = "auto",
                    n_points = 1000L, prior_range = NULL, transform = NULL, output_measure = NULL,
@@ -234,6 +274,15 @@
   if (!is.null(limits)) {
     .plot_require(is.numeric(limits) && length(limits) == 2L && all(is.finite(limits)) &&
                   diff(limits) > 0, "Use an increasing, finite prior display range.")
+  }
+  if (identical(parameter, "pet_peese") && opts$component %in% c("bias", "auto")) {
+    a <- .analysis(object, allow_prior = TRUE)
+    .plot_require(any(a$bias$kind %in% c("PET","PEESE")), "The model has no PET or PEESE terms.")
+    .plot_require(identical(transform, "identity"), "Plot the PET-PEESE shift in the fitted effect units.")
+    if (is.null(limits)) limits <- c(0,1)
+    .plot_require(limits[1L] >= 0, "Standard errors must be nonnegative.")
+    return(.bias_prior_curve(a, seq(limits[1L], limits[2L], length.out = n), NULL,
+                             shift_only = TRUE, conditional = opts$conditional))
   }
   selected <- .prior_selector(parameter, NULL, NULL, opts$component)
   parts <- .prior_request(object, selected$parameter, selected$component,
@@ -270,6 +319,13 @@
   finite <- function(x) is.numeric(x) && !is.object(x) && is.null(dim(x)) && all(is.finite(x))
   if (!is.null(payload$line)) {
     line <- payload$line
+    if (identical(payload$curve_type, "pet_peese")) {
+      .plot_require(is.data.frame(line) && identical(names(line), c("x", "low", "y", "high")) &&
+                    nrow(line) >= 2L && all(vapply(line, finite, logical(1))) &&
+                    line$x[1L] >= 0 && all(diff(line$x) > 0) &&
+                    all(line$low <= line$y & line$y <= line$high), "Invalid PET-PEESE prior curve.")
+      return(invisible(NULL))
+    }
     .plot_require(is.data.frame(line) && identical(names(line), c("x", "low", "y", "high")) &&
                   all(vapply(line, finite, logical(1))) && all(line$low >= 0 & line$high >= line$low) &&
                   all(line$y >= 0) && finite(payload$cuts) && finite(payload$ticks) &&
@@ -300,25 +356,39 @@
 
 .draw_prior_panel <- function(payload, plot_type, ..., main = NULL, xlab = NULL, ylab = NULL,
                               col = NULL, legend = NULL, xlim = NULL, ylim = NULL) {
-  .no_dots(...)
   gg <- identical(plot_type, "ggplot")
-  if (!is.null(payload$line)) return(.draw_bias_panel(payload, TRUE, gg, col, main, xlab, ylab, xlim, ylim))
+  if (!is.null(payload$line)) {
+    weights <- !identical(payload$curve_type, "pet_peese")
+    if (!weights && is.null(ylab)) ylab <- "Effect-size shift"
+    return(.draw_bias_panel(payload, weights, gg, col, main, xlab, ylab, xlim, ylim, ...))
+  }
   if (is.null(xlab)) xlab <- if (length(payload$labels) == 1L) payload$labels else "Value"
   if (is.null(ylab)) ylab <- if (is.null(payload$curves)) "Probability" else "Density"
   if (is.null(legend)) legend <- length(payload$labels) > 1L
   .plot_flag(legend, "legend")
-  .draw_series(payload, FALSE, gg, legend, col, main, xlab, ylab, xlim, ylim)
+  .draw_series(payload, FALSE, gg, legend, col, main, xlab, ylab, xlim, ylim, ...)
 }
 
 print_prior <- function(x, ...) UseMethod("print_prior")
 plot_prior <- function(x, ...) UseMethod("plot_prior")
 
-.prior_label <- function(x) {
+.prior_print_options <- function(options) {
+  if (length(options) && (is.null(names(options)) || anyDuplicated(names(options)) ||
+      !all(names(options) %in% c("silent", "digits")))) .unsupported("This prior display setting")
+  silent <- .chart_or(options$silent, FALSE)
+  .plot_flag(silent, "silent")
+  digits <- .chart_or(options$digits, 2L)
+  .chart_number(digits, "digits", 1, 22)
+  .plot_require(digits == floor(digits), "Use a whole number of significant digits.")
+  list(silent = silent, digits = digits)
+}
+
+.prior_label <- function(x, digits = 2L) {
   if (inherits(x, "bias_mechanism")) {
     if (x$kind == "selection") {
-      return(paste(x$side, "weights", paste(x$steps, collapse = ", ")))
+      return(paste(x$side, "weights", paste(signif(x$steps, digits), collapse = ", ")))
     }
-    return(if (x$kind == "none") "None" else paste(x$kind, .law_label(x$law)))
+    return(if (x$kind == "none") "None" else paste(x$kind, .law_label(x$law, digits = digits)))
   }
   if (x$distribution %in% c("integrated", "mapped", "product", "rotation", "direction")) return(x$label)
   if (inherits(x, "bt_dirichlet")) return(paste("Dirichlet", paste(x$parameters$alpha, collapse = ", ")))
@@ -327,47 +397,46 @@ plot_prior <- function(x, ...) UseMethod("plot_prior")
       allocation <- if (is.null(x$allocation)) "flat Dirichlet" else if (is.numeric(x$allocation)) {
         paste("fixed shares", paste(x$allocation, collapse = ", "))
       } else paste("Dirichlet", paste(x$allocation$alpha, collapse = ", "))
-      return(paste(x$contrast, "total", .law_label(x$total), allocation))
+      return(paste(x$contrast, "total", .law_label(x$total, digits = digits), allocation))
     }
     if (!is.null(x$factor_law)) {
       scalar <- x$factor_law
       scalar$parameters$scale <- scalar$parameters$scale * x$multiplier
-      return(paste(x$contrast, "multivariate", .law_label(scalar)))
+      return(paste(x$contrast, "multivariate", .law_label(scalar, digits = digits)))
     }
-    scale <- if (is.numeric(x$scale)) x$scale else .law_label(x$scale)
+    scale <- if (is.numeric(x$scale)) x$scale else .law_label(x$scale, digits = digits)
     if (x$multiplier != 1) scale <- paste(scale, "coefficient multiplier", x$multiplier)
     return(paste(x$family, "global scale", scale,
                  if (!is.null(x$slab_scale)) paste("slab scale", x$slab_scale, "df", x$slab_df) else ""))
   }
-  .law_label(x, x$contrast)
+  .law_label(x, x$contrast, digits)
 }
 
 print_prior.bt_law <- function(x, ...) {
-  options <- list(...)
-  if (length(options) && !identical(names(options), "silent")) .unsupported("This prior display setting")
-  if (is.null(options$silent) || !.flag(options$silent, "silent")) cat(.prior_label(x), "\n")
+  settings <- .prior_print_options(list(...))
+  if (!settings$silent) cat(.prior_label(x, settings$digits), "\n")
   invisible(x)
 }
 
 print_prior.bias_mechanism <- print_prior.bt_law
 
-.print_measure <- function(parts, silent) {
+.print_measure <- function(parts, silent, digits = 2L) {
   if (inherits(parts, "bias_prior_band")) {
     if (!silent) print(data.frame(from = parts$cuts[-length(parts$cuts)],
-                                  to = parts$cuts[-1L], parts$bins), row.names = FALSE)
+                                  to = parts$cuts[-1L], parts$bins), row.names = FALSE, digits = digits)
     return(parts)
   }
   if (is.null(names(parts))) {
-    if (!silent) for (x in parts) cat(.prior_label(x), "\n")
+    if (!silent) for (x in parts) cat(.prior_label(x, digits), "\n")
     return(parts)
   }
   out <- lapply(names(parts), function(label) {
     terms <- parts[[label]]
     if (!silent) {
       text <- vapply(terms, function(p) {
-        factor <- if (p$multiplier != 1) paste0(p$multiplier, " * ") else ""
-        mass <- if (p$mass != 1) paste0("(", signif(p$mass, 6), ") ") else ""
-        paste0(mass, factor, .prior_label(p$law))
+        factor <- if (p$multiplier != 1) paste0(signif(p$multiplier, digits), " * ") else ""
+        mass <- if (p$mass != 1) paste0("(", signif(p$mass, digits), ") ") else ""
+        paste0(mass, factor, .prior_label(p$law, digits))
       }, "")
       cat(label, paste(text, collapse = " + "), "\n")
     }
@@ -380,9 +449,7 @@ print_prior.bias_mechanism <- print_prior.bt_law
 print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, component = "auto",
                              ..., standardized_coefficients = TRUE) {
   a <- .analysis(x, allow_prior = TRUE)
-  options <- list(...)
-  if (length(options) && !identical(names(options), "silent")) .unsupported("This prior display setting")
-  silent <- if (is.null(options$silent)) FALSE else .flag(options$silent, "silent")
+  settings <- .prior_print_options(list(...))
   .flag(standardized_coefficients, "standardized_coefficients")
   select <- .prior_selector(if (!missing(parameter)) parameter, if (!missing(parameter_mods)) parameter_mods,
                             if (!missing(parameter_scale)) parameter_scale, component)
@@ -443,11 +510,11 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
     if (standardized_coefficients && term %in% design$terms) {
       id <- design$ids[match(term, design$terms)]
       if (inherits(a$priors[[id]], "structured_law")) {
-        return(.print_measure(setNames(list(.coordinate_prior(a, id)), term), silent))
+        return(.print_measure(setNames(list(.coordinate_prior(a, id)), term), settings$silent, settings$digits))
       }
     }
     parts <- .prior_request(x, term, owner[i], standardized_coefficients, FALSE)
-    .print_measure(parts, silent)
+    .print_measure(parts, settings$silent, settings$digits)
   })
   if (length(out) == 1L && !is.null(select$parameter)) return(invisible(out[[1L]]))
   invisible(setNames(out, names(requests)))
@@ -469,7 +536,10 @@ plot.only_priors.brma <- function(x, ...) plot_prior(x, ...)
                        transform = transform, transformation = transformation,
                        n_points = n_points, prior_range = prior_range, par_name = par_name,
                        rescale_p_values = rescale_p_values)
-  if (.flag(as_data,"as_data")) return(data$payload)
+  if (.flag(as_data,"as_data")) {
+    if (!is.null(data$payload$panels)) return(lapply(data$payload$panels, "[[", "payload"))
+    return(data$payload)
+  }
   draw_plot(data, plot_type, ...)
 }
 
@@ -483,7 +553,7 @@ plot_prior.brma <- function(x, parameter = "mu", parameter_mods, parameter_scale
   select <- .prior_selector(if (!missing(parameter)) parameter, if (!missing(parameter_mods)) parameter_mods,
                             if (!missing(parameter_scale)) parameter_scale, component)
   ids <- select$parameter
-  if (is.null(ids)) ids <- if (select$component == "scale") "tau" else "mu"
+  if (is.null(ids)) ids <- switch(select$component, scale = "tau", bias = "bias", "mu")
   render <- function(id) .plot_prior_request(x, id, plot_type, ..., component = select$component,
     standardized_coefficients = standardized_coefficients, output_measure = output_measure, transform = transform)
   if (length(ids) == 1L) return(render(ids))
