@@ -135,7 +135,12 @@
   if (.component_coordinate(context$mv, text) %in% .scalar_catalog(context) || !is.null(.random_id(context, text))) return(label(text))
   tryCatch(BayesTools::bt_affine(text, label, .affine_scale, .affine_sum,
     calls=c("tau","tau2","tau2_prop","tau_mult","tau2_mult","rho","rho_total")),
-    BayesTools_hypothesis_statement=function(e) .invalid(conditionMessage(e)))
+    BayesTools_hypothesis_statement = function(e) {
+      # Only convert syntax failures from the shared parser. A condition
+      # raised by the domain resolver already identifies the target error.
+      if (inherits(e, "bt_error")) .invalid(conditionMessage(e))
+      stop(e)
+    })
 }
 
 .project_target <- function(a, target, conditional) {

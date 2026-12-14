@@ -45,3 +45,18 @@ test_that("a reported Bayes factor retains warnings from either side", {
   expect_true(all(is.na(full$warning)))
   expect_equal(full$BF10, h$BF10, tolerance = 1e-5)
 })
+
+test_that("a resolver ambiguity survives parsing with its public condition classes", {
+  d <- data.frame(y = c(.21, -.19, .25, .49, -.13, .14, .42, -.01, .26, .4, -.14, .02),
+                  x = seq(-1, 1, length.out = 12))
+  fit <- brma(yi = y, sei = rep(.2, 12), data = d, mods = ~ x, scale = ~ x, measure = "GEN",
+              prior_unit_information_sd = 1, chains = 1L, sample = 120L, burnin = 100L,
+              adapt = 500L, seed = 35L, silent = TRUE, convergence_checks = NULL)
+  for (statement in c("x > 0", "2 * x > 0")) {
+    issue <- tryCatch(hypothesis(fit, statement), error = identity)
+    expect_s3_class(issue, "BayesTools_hypothesis_ambiguous")
+    expect_s3_class(issue, "BayesTools_hypothesis_statement")
+    expect_match(conditionMessage(issue), "mu_x.*log_tau_x")
+  }
+  expect_error(hypothesis(fit, "mu_x * mu_x > 0"), class = "RoBMA_input_error")
+})
