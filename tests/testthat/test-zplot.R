@@ -106,3 +106,107 @@ test_that("a random slope changes marginal discovery and precision at each obser
   expected_sd <- .3 * (9 - mean(d$x)) / stats::sd(d$x)
   expect_equal(other$payload$prediction$pi.ub, .1 + stats::qnorm(.975) * expected_sd, tolerance = 1e-5)
 })
+
+test_that("a replicated estimate integrates conditional variability before adding sampling noise", {
+  y <- c(.23,-.02,.08,.04,.18,-.21)
+  se <- c(.20,.15,.13,.18,.23,.22)
+  fit <- brma(yi = y, sei = se, measure = "SMD", prior_effect = prior("point", list(.1)),
+              prior_heterogeneity = prior("point", list(.3)), sample = 25L, chains = 1L,
+              adapt = 0L, burnin = 0L, silent = TRUE, seed = 12L, convergence_checks = NULL)
+  control <- set_selection_likelihood_control(relative_tolerance = .02)
+  z <- as_zplot(fit, conditioning_depth = "estimate", integration_control = control)
+  gain <- .3^2 / (.3^2 + se^2)
+  center <- .1 + gain * (y - .1)
+  sd <- se * sqrt(1 + gain)
+  q <- stats::qnorm(.975) * se
+  p <- mean(stats::pnorm(-q, center, sd) + stats::pnorm(q, center, sd, lower.tail = FALSE))
+  expect_equal(z$zplot$estimates$EDR, rep(p, 25L), tolerance = 1e-5)
+  expect_identical(z$zplot$data$integration_control, control)
+  expect_s3_class(print(z), "summary.zplot_brma")
+  raw <- prepare_plot(z, "zplot_lines", from = -1, to = 1, by = 1, parallel = TRUE, cores = 1L)
+  expect_equal(raw$payload$curve$y[2L], mean(se * stats::dnorm(0, center, sd)), tolerance = 1e-5)
+  whole <- prepare_plot(fit, "zplot", conditioning_depth = "estimate",
+                        from = -1, to = 1, by.lines = 1, dots_fit = list(integration_control = control))
+  expect_equal(whole$payload$fitted, raw$payload$curve)
+  expect_error(prepare_plot(z, "zplot_lines", integration_control = list()), class = "RoBMA_plot_data_error")
+  expect_error(prepare_plot(z, "zplot", dots_fit = list(integration_control = NULL)), class = "RoBMA_plot_data_error")
+  expect_error(as_zplot(fit, conditioning_depth = "cluster"))
+  style <- prepare_plot(z, "zplot", plot_ci = FALSE, plot_extrapolation = TRUE,
+                        dots_fit = list(color = "red", col = "orange", lty = 5, linetype = 2, lwd = 2),
+                        dots_extrapolation = list(col = "blue", lty = 3, lwd = 3))
+  chart <- draw_plot(style, "ggplot", color = "purple", linewidth = .5)
+  layers <- ggplot2::ggplot_build(chart)$data
+  expect_identical(unique(layers[[2L]]$colour), "red")
+  expect_equal(unique(layers[[2L]]$linetype), 2)
+  expect_equal(unique(layers[[3L]]$linewidth), 3)
+})
+
+test_that("a retained cluster normalizes selection inside a fresh-context integral", {
+  d <- data.frame(y = c(.12, -.3, .04, .28, -.1, .4), study = rep(1:3, each = 2), obs = 1:6)
+  common <- list(yi = d$y, vi = rep(.04,6), data = d, measure = "SMD", effect_direction = "positive",
+                 prior_effect = prior("point", list(.1)), prior_heterogeneity = prior("point", list(.2)),
+                 prior_bias = prior_weightfunction(steps = .05, weights = wf_fixed(c(1,.3))),
+                 chains = 1L, sample = 100L, burnin = 100L, adapt = 1000L, seed = 21L,
+                 convergence_checks = NULL, silent = TRUE)
+  cluster <- do.call(bselmodel, c(common, list(cluster = d$study,
+    prior_heterogeneity_allocation = prior("point", list(.5)))))
+  mv <- do.call(bselmodel.mv, c(common, list(random = ~1 | study)))
+  control <- set_selection_likelihood_control(relative_tolerance = 1e-6)
+  first <- as_zplot(cluster, integration_control = control)
+  second <- as_zplot(mv, integration_control = control)
+  shift <- function(u) .5 + sqrt(.5) * u
+  within <- sqrt(1.5)
+  cut <- stats::qnorm(.95)
+  sig <- stats::qnorm(.975)
+  inverse <- function(u) stats::dnorm(u) / (.3 + .7 * stats::pnorm(cut, shift(u), within, lower.tail = FALSE))
+  integrate <- function(f) stats::integrate(f, -Inf, Inf, rel.tol = 1e-9)$value
+  avg <- integrate(inverse)
+  expected <- integrate(function(u) inverse(u) * (stats::pnorm(-sig, shift(u), within) +
+    stats::pnorm(sig, shift(u), within, lower.tail = FALSE))) / avg
+  expect_equal(mean(first$zplot$estimates$EDR), expected, tolerance = 1e-5)
+  expect_equal(mean(first$zplot$estimates$weights), avg, tolerance = 1e-5)
+  expect_null(second$zplot$estimates$weights)
+  expect_identical(second$zplot$target$missing_count, "unavailable")
+  expect_equal(mean(second$zplot$estimates$EDR), stats::pnorm(-sig,.5,sqrt(2)) +
+                 stats::pnorm(sig,.5,sqrt(2),lower.tail=FALSE), tolerance = 1e-5)
+  fitted <- function(x) prepare_plot(x, "zplot_lines", from = -1, to = 2, by = 1)$payload$curve
+  line <- fitted(first)
+  reference <- integrate(function(u) inverse(u) * stats::dnorm(0, shift(u), within))
+  expect_equal(line$y[line$x == 0], .3 * reference, tolerance = 1e-5)
+  # For one MV intercept all random variance is between studies.
+  mv_y <- vapply(line$x, function(x) integrate(function(u) {
+    stats::dnorm(u) * stats::dnorm(x, .5 + u, 1) /
+      (.3 + .7 * stats::pnorm(cut, .5 + u, 1, lower.tail = FALSE))
+  }), 0)
+  mass <- ifelse(line$x < cut | (line$x == cut & duplicated(line$x, fromLast = TRUE)), .3, 1)
+  expect_equal(mv_y * mass, fitted(second)$y, tolerance = 1e-5)
+  unweighted <- prepare_plot(first, "zplot_lines", from = -1, to = 1, by = 1,
+                             extrapolate = TRUE)$payload$curve
+  expect_equal(unweighted$y[2L], reference, tolerance = 1e-5)
+})
+
+test_that("a best-result z projection retains both members of the publication event", {
+  d <- data.frame(y = c(.48, -.07, .35, .02), sei = .2, paper = rep(1:2, each = 2L))
+  plan <- selection_model(weight_rule = "best", group = "paper")
+  fit <- bselmodel(yi = y, sei = sei, data = d, measure = "SMD", effect_direction = "positive",
+                   prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1,.3)), model = plan),
+                   prior_effect = prior("point", list(0)), prior_heterogeneity = prior("point", list(0)),
+                   chains = 1L, sample = 10L, adapt = 0L, burnin = 0L, seed = 41L,
+                   convergence_checks = NULL, silent = TRUE)
+  z <- as_zplot(fit)
+  expect_null(z$zplot$estimates$weights)
+  expect_equal(z$zplot$estimates$EDR, rep(.05, 10L))
+  expect_identical(z$zplot$target$fitted, "best")
+  p <- prepare_plot(z, "zplot", plot_extrapolation = TRUE, from = -2, to = 2, by.lines = .5,
+                    max_samples = 2L)$payload
+  normalizer <- 1 - .7 * .95^2
+  x <- p$fitted$x
+  cut <- p$thresholds
+  right <- x > cut | (x == cut & duplicated(x))
+  expect_equal(p$fitted$y, stats::dnorm(x) * ifelse(right, 1, .05 + .3 * .95) / normalizer,
+               tolerance = 1e-5)
+  expect_equal(p$extrapolated$y, stats::dnorm(p$extrapolated$x))
+  expect_error(prepare_plot(fit, "funnel"), class = "RoBMA_unavailable")
+  expect_equal(prepare_plot(fit, "funnel", sampling_bias = FALSE)$payload$refline$x, rep(0,100L),
+               tolerance = 1e-5)
+})

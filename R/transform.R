@@ -29,7 +29,11 @@
     }
     x <- switch(to, COR = tanh(z), ZCOR = z, SMD = 2 * sinh(z), OR = 2 * sinh(z) * pi / sqrt(3))
   }
-  if (link != "IDENTITY") {
+  if (link == "LOG" && to == "sd") {
+    if (any(x <= 0)) .invalid("Taking a logarithm requires positive heterogeneity.")
+    if (derivative) slope <- slope / x
+    x <- log(x)
+  } else if (link != "IDENTITY") {
     if (link != "EXP" || !to %in% c("OR", "HR", "RR", "IRR", "log_sd_ratio")) {
       .invalid("Use EXP only for a log-ratio measure.")
     }

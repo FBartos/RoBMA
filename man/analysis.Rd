@@ -228,7 +228,23 @@ set_convergence_checks(max_Rhat = 1.05, min_ESS = 500, max_error = NULL, max_SD_
 \item{R, Rscale}{Known group covariances by block and whether to standardize them to correlations.}
 \item{known_v_parameterization}{Sampling representation. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, whitened for orthogonal rotation with scalar extra variance, or latent for an explicit sampling factor.}
 \item{weights}{Positive likelihood powers per estimate.}
-\item{scale, prior_scale, prior_scale_null}{One-sided log SD formula, slope laws and optional null laws. The intercept uses the heterogeneity SD prior.}
+\item{scale, prior_scale, prior_scale_null}{One-sided log-SD formula,
+slope laws and optional null laws. The intercept uses the heterogeneity
+SD prior. A named \code{intercept} in \code{prior_scale} supplies that
+positive SD law directly. For a common scale, omit the global
+heterogeneity declarations when supplying the intercept this way.
+
+For multivariate models, a named list of formulas assigns separate SDs
+to random components, for example
+\code{scale = list(study = ~ year, observation = ~ 1)}. Use a declared
+block label or an unambiguous grouping name. If supplied, the scale
+prior lists use the same names, with one list per component, for example
+\code{list(study = list(year = prior("normal", list(0, .2))),
+observation = list())}. A component can supply its own positive
+\code{intercept}. Untargeted blocks retain their ordinary SD priors.
+In model averaging, a grouped component needs a single shared
+inclusion decision. Supply separate random formulas for independently
+gated blocks.}
 \item{cluster}{Group identifier shared by related estimates.}
 \item{prior_heterogeneity_allocation, prior_heterogeneity_allocation_null}{Prior and optional null law for the between-cluster variance proportion.}
 \item{prior_effect, prior_heterogeneity, prior_mods}{Effect, heterogeneity and moderator priors. For moderators a named list can specify laws by term.}
@@ -245,7 +261,7 @@ set_convergence_checks(max_Rhat = 1.05, min_ESS = 500, max_error = NULL, max_SD_
 \item{bias_exempt}{Logical vector of rows whose reporting did not depend on significance.}
 \item{steps}{One-sided p-value cuts for a selection model.}
 \item{model_type}{PSMA for the combined ensemble, PP for regression adjustments, 2w for the two two-sided selection mechanisms or 6w for all six selection mechanisms.}
-\item{selection, selection_control}{Reserved for additional selection specifications. The independent step likelihood is built in.}
+\item{selection, selection_control}{Selection source roles, publication rule and numerical controls. Explicit weight-function priors carry their own declaration. Best selection uses the smallest eligible p-value within a publication.}
 \item{sample, burnin, adapt, chains, thin}{Retained draws, burn-in draws, adaptation draws, number of chains and thinning.}
 \item{parallel, autofit, autofit_control}{Run chains in separate processes, extend sampling on failed convergence checks and specify the extension limits.}
 \item{convergence_checks}{Thresholds supplied by \code{set_convergence_checks()}.}

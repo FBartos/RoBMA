@@ -87,8 +87,15 @@ RoBMA.get_option <- function(name) {
 
 .autocompute <- function(object) {
   opts <- RoBMA.options()
-  if (opts$autocompute.loo) object <- add_loo(object)
-  if (opts$autocompute.waic) object <- add_waic(object)
+  predictive <- function(fit, compute) {
+    tryCatch(compute(fit), RoBMA_glmm_numerical_error = function(err) {
+      warning(paste("The model was fitted but predictive scores were unavailable.", conditionMessage(err)),
+              call. = FALSE)
+      fit
+    })
+  }
+  if (opts$autocompute.loo) object <- predictive(object, add_loo)
+  if (opts$autocompute.waic) object <- predictive(object, add_waic)
   if (opts$autocompute.marglik) object <- add_marglik(object)
   object
 }

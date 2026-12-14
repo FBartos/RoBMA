@@ -58,18 +58,54 @@ warnings report small effective sample size, concentrated contributions,
 or poor Monte Carlo precision. Increasing the budget or using all rows can
 reduce the subsampling component of this uncertainty. A failed numerical
 stability check yields a typed error with a diagnostic record.
-The reported error excludes prior uncertainty and uncertainty from fitting
+For a region, \code{BF_error} uses the delta method on indicators from
+the same retained draws. This approximation assumes independent draws.
+A point-versus-region comparison combines the two available error
+estimates in quadrature. These estimates omit cross-covariance with the
+density estimator. The reported error excludes prior uncertainty and uncertainty from fitting
 the IWMDE proposal. The continuous density excludes structural point masses.
 A prior atom at the tested point precludes a Savage-Dickey comparison.
-Fixed-scale ridge coefficients use a Normal law. For an ordered factor
+
+Fixed-scale ridge coefficients use a Normal law. A ridge group with an
+inverse-chi scale has a shared Student distribution and conditional Normal
+coefficients. The posterior ordinate conditions on the scale sampled for
+that group. For an ordered factor
 the total or a fixed-share contrast changes all of the corresponding
 increments together. Tests depending on random intermediate shares
-or on learned shrinkage scales require a joint prior and are unavailable.
+or other learned shrinkage scales require a joint prior and are unavailable.
 Direct scalar correlations use the correlation scale even if a prior is
 declared on Fisher z or logit units. Rows with structurally zero random
-variation do not define a correlation. When centering mixes covariance
-coordinates, use \code{standardized_coefficients = TRUE} to test the
-correlation in the fitted basis.
+variation do not define a correlation. For a two-axis unrestricted covariance,
+a centered intercept and slope induce a nonlinear original correlation.
+Its prior integrates over the fitted correlation. Posterior ordinates
+transform the intercept variance share with a conditional Jacobian.
+Use \code{standardized_coefficients = TRUE} to test the fitted correlation.
+For more than two axes a correlation involving a shifted intercept
+requires the fitted basis.
+
+For a variance split, use \code{tau2_prop(study)} for the realized
+proportion of variation and \code{tau_total} for the overall SD.
+A flat Dirichlet allocation induces beta marginals. Changing a share
+keeps the relative weights of its siblings fixed. Independently excluded
+components can create exact atoms at zero and one. Their masses remain
+part of an unconditional test. Proportions are undefined if all components
+are absent. Positive variance tests use the SD and transform the reported
+densities by the Jacobian. Pairwise correlations in an unrestricted
+matrix use the fitted partial correlations and the marginal correlation
+law. Arbitrary nested allocation trees are outside this calculation.
+
+For a centered log-SD regression, \code{tau} and \code{exp(intercept)}
+denote the SD at the original predictor origin. The prior ordinate integrates
+over the declared Normal mixture of slope shifts. The reported log-scale
+intercept omits states where the SD is zero. With
+\code{standardized_coefficients = TRUE}, the fitted origin is used instead.
+For component-specific
+scale models, names such as \code{tau_study}, \code{log_tau_study_intercept}
+and \code{log_tau_study_x} identify the SD intercept, its logarithm and the
+slope of the named predictor. A fixed SD at the fitted origin can still
+induce a continuous prior at the original origin. Use \code{PET} and \code{PEESE} for bias slopes. Unconditional tests
+include the structural zero mass of branches lacking the requested slope.
+
 For a continuous point-null hypothesis the null nuisance prior must be
 the conditional prior induced by the unrestricted model at that point.
 The density ratio is not valid for an independently chosen nuisance prior.

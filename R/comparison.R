@@ -16,7 +16,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   if (!is.null(covariance) && all(covariance[row(covariance) != col(covariance)] == 0) &&
       identical(sqrt(unname(diag(covariance))), observed$se)) covariance <- NULL
   digest::digest(list(family = a$family, measure = a$measure, observed = observed,
-                      powers = as.numeric(a$weights), covariance = unname(covariance)),
+                      powers = if (any(a$weights != 1)) as.numeric(a$weights), covariance = unname(covariance)),
                  algo = "xxhash64", serializeVersion = 2L)
 }
 
@@ -32,11 +32,39 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   if (ncol(values) != length(labels) || nrow(values) != length(a$chain)) {
     .evidence_error("Scores must align with the fitted chains and deletion units.")
   }
+  # Independent and analytically integrated Gaussian scores both predict
+  # deleted observations conditional on the remaining data. A sampled
+  # cluster effect imposes an additional conditioning context.
   context <- attr(values, "retained_context", exact = TRUE)
-  if (is.null(context)) context <- "independent"
-  if (identical(context, "fitted_cluster")) group <- as.integer(a$cluster)
-  list(version = 1L, data_hash = .outcome_id(a), unit = unit, partition = group,
-       retained_context = context, targets = labels)
+  conditional <- identical(context, "fitted_cluster") && isTRUE(a$multilevel)
+  plan <- a$selection
+  retained <- if (!is.null(plan)) which(plan$source_roles == "condition") else integer()
+  if (!is.null(plan)) conditional <- length(retained) > 0L
+  if (conditional && a$multilevel) group <- match(a$cluster, unique(a$cluster))
+  if (is.null(context) || context %in% c("independent", "new_cluster", "other_estimates",
+                                       "fitted_cluster", "retained_random", "sampling_conditioned")) {
+    context <- "remaining_data"
+  }
+  if (isTRUE(plan$sampling)) {
+    crossing <- if (unit == "estimate") any(lengths(plan$partition) > 1L) else
+      any(vapply(plan$partition, function(rows) length(unique(group[rows])) > 1L, logical(1)))
+    if (crossing) context <- "remaining_data_and_remaining_sampling_errors"
+  }
+  identity <- if (length(retained)) {
+    keys <- sort(names(plan$source_roles)[retained])
+    memberships <- lapply(a$mv$terms[intersect(keys, names(a$mv$terms))], function(x) match(x, unique(x)))
+    list(group = group, sources = keys, memberships = memberships)
+  } else group
+  target <- list(version = 1L, data_hash = .outcome_id(a), unit = unit, partition = group,
+    retained_context = context, target = if (unit == "cluster") "cluster_joint" else "estimate_log_score",
+    retained_random_context = if (conditional) digest::digest(identity, algo = "xxhash64") else "none",
+    n = length(labels), targets = labels)
+  if (unit == "cluster") {
+    target$cluster_partition <- unname(split(seq_along(group), group))
+  } else if (isTRUE(plan$sampling)) {
+    target$sampling_deletion_policy <- "declared_retained_context"
+  }
+  target
 }
 
 # Uniform importance weights are exact for a constant likelihood. Only
@@ -55,13 +83,13 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
       r_eff[varying] <- loo::relative_eff(exp(centered), chain_id = chain, cores = cores)
     }
   }
-  if (!is.numeric(r_eff) || !is.null(dim(r_eff)) || !length(r_eff) %in% c(1L, k) ||
-      any(!is.finite(r_eff) | r_eff <= 0)) {
+  if (!is.numeric(r_eff) || !is.null(dim(r_eff)) || !length(r_eff) %in% c(1L, k)) {
     .invalid("Use one positive finite relative efficiency or one per deletion unit.")
   }
   r_eff <- rep_len(r_eff, k)
   exact <- setdiff(seq_len(k), varying)
   r_eff[exact] <- 1
+  if (any(!is.finite(r_eff) | r_eff <= 0)) .invalid("Use a positive relative efficiency for each varying score.")
   point <- matrix(0, k, 5L, dimnames = list(colnames(values),
     c("elpd_loo", "mcse_elpd_loo", "p_loo", "looic", "influence_pareto_k")))
   diagnostics <- list(pareto_k = numeric(k), n_eff = rep(as.numeric(n), k), r_eff = r_eff)
@@ -102,7 +130,8 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   if (!is.matrix(values) || !is.numeric(values) || any(!is.finite(values))) {
     .evidence_error("Predictive comparison requires a finite score for every draw and deletion unit.")
   }
-  target <- .score_target(a, values, unit)
+  target <- attr(values, "RoBMA_target", exact = TRUE)
+  if (is.null(target)) target <- .score_target(a, values, unit)
   if (method == "loo") {
     unknown <- setdiff(names(controls), c("r_eff", "parallel"))
     if (length(unknown) || length(names(controls)) != length(controls) || anyDuplicated(names(controls))) {
@@ -177,10 +206,18 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
     .invalid("Supply analyses or predictive scores from RoBMA.")
   })
   targets <- lapply(scores, function(x) attr(x, "RoBMA_target", exact = TRUE))
+  targets <- lapply(targets, function(target) {
+    # Policy metadata is descriptive. Only actual extra conditioning
+    # changes a deletion target, for example retained sampling neighbors.
+    target$sampling_deletion_policy <- NULL
+    target
+  })
   first <- targets[[1L]]
   if (!identical(first$version, 1L) || is.null(first$data_hash) || is.null(first$retained_context) ||
       !identical(first$unit, unit) || is.null(first$targets) ||
-      (unit == "cluster" && is.null(first$partition)) ||
+      is.null(first$target) || is.null(first$n) || first$n != length(first$targets) ||
+      is.null(first$retained_random_context) ||
+      (unit == "cluster" && (is.null(first$partition) || is.null(first$cluster_partition))) ||
       !all(vapply(targets, identical, logical(1), first)) ||
       !all(vapply(scores, function(x) nrow(x$pointwise) == length(first$targets), logical(1)))) {
     .invalid("Compare scores on the same outcome data, deletion unit, partition and retained context.")
@@ -206,12 +243,18 @@ loo_model_weights.brma <- function(
     optim_method = "BFGS", optim_control = list(), BB = TRUE, BB_n = 1000,
     alpha = 1, r_eff_list = NULL, cores = getOption("mc.cores", 1)) {
   .analysis(x)
-  if (!is.null(r_eff_list)) .invalid("Set relative efficiency when computing each score with add_loo().")
-  scores <- .comparable_scores(c(list(x), list(...)), unit)
+  # Input efficiencies already entered the individual PSIS calculations.
+  # The optimizer uses the stored scores, including for unequal draw counts.
+  models <- c(list(x), list(...))
+  names(models)[1L] <- if ("x" %in% names(sys.call())) "x" else ""
+  scores <- .comparable_scores(models, unit)
+  if (!all(vapply(scores, inherits, logical(1), "psis_loo"))) {
+    .invalid("Predictive model weights require PSIS-LOO scores.")
+  }
   expressions <- as.list(substitute(list(x, ...)))[-1L]
   labels <- names(scores)
   if (is.null(labels)) labels <- rep("", length(scores))
-  for (i in which(!nzchar(labels))) {
+  for (i in which(is.na(labels) | !nzchar(labels))) {
     expr <- expressions[[i]]
     labels[i] <- if (is.symbol(expr)) as.character(expr) else paste0("model", i)
   }
@@ -219,6 +262,11 @@ loo_model_weights.brma <- function(
   # optimizer only requires the aligned pointwise predictive scores.
   elpd <- do.call(cbind, lapply(scores, function(z) z$pointwise[, "elpd_loo"]))
   weights <- if (match.arg(method) == "stacking") {
+    # Subtracting a row constant leaves the objective's maximizer unchanged.
+    # This avoids zero predictive densities when all models fit a row poorly.
+    if (any(elpd < log(.Machine$double.xmin) | elpd > log(.Machine$double.xmax) - log(ncol(elpd)))) {
+      elpd <- elpd - apply(elpd, 1L, max)
+    }
     loo::stacking_weights(elpd, optim_method = optim_method, optim_control = optim_control)
   } else loo::pseudobma_weights(elpd, BB = BB, BB_n = BB_n, alpha = alpha)
   setNames(weights, make.unique(labels))
@@ -313,11 +361,13 @@ as.data.frame.bf.brma <- function(x, row.names = NULL, optional = FALSE, ...) {
 post_prob.brma <- function(x, ..., prior_prob = NULL, model_names = NULL) {
   .analysis(x)
   models <- c(list(x), list(...))
-  n <- length(models)
-  if (!all(vapply(models, inherits, logical(1), "brma"))) .invalid("Supply fitted brma models.")
-  logml <- .evidence_matrix(models)$values
+  keep <- vapply(models, inherits, logical(1), "brma")
+  if (sum(keep) < 2L) .invalid("Supply at least two fitted brma models.")
+  if (any(!keep)) warning("Objects not of class 'brma' are ignored.", call. = FALSE)
+  n <- sum(keep)
+  logml <- .evidence_matrix(models[keep])$values
   if (is.null(model_names)) {
-    expressions <- as.list(substitute(list(x, ...)))[-1L]
+    expressions <- as.list(substitute(list(x, ...)))[-1L][keep]
     model_names <- vapply(expressions, deparse1, "", USE.NAMES = FALSE)
   }
   if (!is.character(model_names) || anyNA(model_names) || !is.null(dim(model_names)) ||

@@ -1,7 +1,7 @@
 # All paths below start on the physical coefficient scale. Likelihood
 # weights apply to the observed factor, never to the predictive variance.
 .location <- function(a, matrix = a$design$matrix) {
-  a$draws[, a$design$ids, drop = FALSE] %*% t(matrix)
+  BayesTools::bt_contributions(a$model, a$draws) %*% t(matrix)
 }
 
 .bias_shift <- function(a, draws, location) {
@@ -25,7 +25,7 @@
   location + tau * sqrt(.between_share(a, draws)) * draws[, .auxiliary_names(a,"gamma")[a$cluster], drop = FALSE]
 }
 
-.selection_parts <- function(a, draws, mu, sigma, values = NULL, normalizer = FALSE) {
+.selection_parts <- function(a, draws, mu, sigma, values = NULL, normalizer = FALSE, conditional_weights = NULL) {
   b <- a$bias
   weights <- draws[, sprintf("omega[%d]", seq_len(length(b$cuts)-1L)), drop = FALSE]
   result <- matrix(if (is.null(values)) 0 else NA_real_, nrow(draws), length(a$y))
@@ -34,6 +34,7 @@
       if (!is.null(values)) result[,i] <- stats::pnorm(values[i], mu[,i], sigma[,i])
       next
     }
+    if (!is.null(conditional_weights)) weights <- conditional_weights[[i]]
     limits <- b$z * a$se[i]
     interval <- function(hi, lo) {
       lower <- outer(b$sign * mu[,i], lo, function(m,c) c-m) / sigma[,i]
@@ -90,6 +91,7 @@
 .mv_terms <- function(a, draws, location, tau, target) {
   location <- .bias_shift(a,draws,location)
   n <- nrow(draws)
+  if (!is.null(a$component_scale)) tau <- .component_scales(a, draws)
   if (!is.null(a$mv$rank_one)) return(.rank_one_terms(a, location, tau, target))
   log_joint <- numeric(n)
   variance <- mean <- matrix(0,n,length(a$y))
@@ -98,7 +100,7 @@
     k <- length(rows)
     residuals <- sweep(-location[,rows,drop=FALSE],2L,a$y[rows],"+")
     # For exchangeable or single-row blocks use a rank-one update.
-    if (k == 1L) {
+    if (k == 1L && !is.list(tau)) {
       shape <- numeric(n)
       for (j in seq_along(a$mv$kernel)) shape <- shape + weights[,j] * a$mv$kernel[[j]][rows,rows]
       v <- a$V[rows,rows]+tau[,rows]^2*shape
@@ -110,7 +112,7 @@
       next
     }
     for (i in seq_len(n)) {
-      M <- .mv_covariance(a,tau[i,],weights[i,],rows)
+      M <- .mv_covariance(a,.mv_row_scales(tau,i),weights[i,],rows)
       L <- tryCatch(chol(M),error=function(e) .invalid("The marginal covariance is singular."))
       residual <- residuals[i,]
       if (target=="joint") {
@@ -127,6 +129,7 @@
 }
 
 .target_log_lik <- function(a, draws, location, tau) {
+  if (!is.null(a$selection)) return(.selection_joint(a, draws, location, tau))
   if (a$family != "normal") return(rowSums(.pair_log_rows(a, draws, location, tau)))
   if (!is.null(a$V) && !.selected(a)) return(.mv_terms(a, draws, location, tau, "joint"))
   rowSums(.normal_log_rows(a, draws, location, tau))
@@ -135,8 +138,8 @@
 .selected <- function(a) length(a$bias$cuts) > 2L
 
 .joint_log_lik <- function(a, draws) {
-  if (!is.matrix(draws) || !all(c(a$design$ids, "tau") %in% colnames(draws))) .invalid("Missing likelihood coordinates.")
-  location <- draws[, a$design$ids, drop = FALSE] %*% t(a$design$matrix)
+  if (!is.matrix(draws) || !all(c(a$design$ids, if (is.null(a$component_scale)) "tau") %in% colnames(draws))) .invalid("Missing likelihood coordinates.")
+  location <- BayesTools::bt_contributions(a$model, draws) %*% t(a$design$matrix)
   .target_log_lik(a, draws, location, .study_scales(a, draws))
 }
 
@@ -151,11 +154,11 @@
 
 # For one shared Gaussian intercept, use the retained rows' conjugate
 # posterior to integrate the held-out factor. Never subtract large log scores.
-.cluster_terms <- function(a, unit, score) {
-  tau <- .tau_draws(a)
-  location <- .observed_location(a, .location(a))
-  v <- sweep(.within(a,a$draws,tau)^2, 2L, a$se^2, "+")
-  b <- tau * sqrt(a$draws[,"rho"])
+.cluster_terms <- function(a, unit, score, draws = a$draws) {
+  tau <- .study_scales(a, draws)
+  location <- .bias_shift(a, draws, BayesTools::bt_contributions(a$model, draws) %*% t(a$design$matrix))
+  v <- sweep(.within(a,draws,tau)^2, 2L, a$se^2, "+")
+  b <- tau * sqrt(.between_share(a, draws))
   powers <- if (is.null(a$weights)) rep(1,ncol(v)) else a$weights
   precision <- sweep(1/v, 2L, powers, "*")
   r <- rep(a$y, each=nrow(v)) - location
@@ -190,6 +193,7 @@
 }
 
 .loo_predictive_normal <- function(a) {
+  if (!is.null(a$selection)) return(.selection_deletion(a))
   if (a$family != "normal") .unsupported("Gaussian predictions for counts")
   loc <- .location(a)
   tau <- .tau_draws(a)
@@ -202,19 +206,25 @@
 .gaussian_cdf <- function(a,y) {
   y <- rep_len(y,length(a$y))
   frame <- .loo_predictive_normal(a)
-  if (.selected(a)) return(.selection_parts(a,a$draws,frame$mean,sqrt(frame$variance),y))
+  if (isTRUE(frame$integrated)) return(if (identical(y,a$y)) frame$cdf else .selection_deletion(a,y)$cdf)
+  if (.selected(a)) return(.selection_parts(a,a$draws,frame$mean,sqrt(frame$variance),y,
+                                            conditional_weights = frame$conditional_weights))
   matrix(stats::pnorm(rep(y,each=nrow(a$draws)),frame$mean,sqrt(frame$variance)),nrow(a$draws))
 }
 
 .gaussian_density <- function(a,y) {
   y <- rep_len(y,length(a$y))
   frame <- .loo_predictive_normal(a)
+  if (isTRUE(frame$integrated)) {
+    if (!identical(y,a$y)) frame <- .selection_deletion(a,y)
+    return(exp(frame$log_score))
+  }
   sd <- sqrt(frame$variance)
   answer <- matrix(stats::dnorm(rep(y,each=nrow(a$draws)),frame$mean,sd),nrow(a$draws))
   if (.selected(a)) {
     plan <- a$bias
     plan$region <- .selection_regions(plan,y,a$se)
-    answer <- answer * exp(.selection_parts(list(bias=plan,se=a$se,y=y),a$draws,frame$mean,sd))
+    answer <- answer * exp(.selection_parts(list(bias=plan,se=a$se,y=y),a$draws,frame$mean,sd,conditional_weights = frame$conditional_weights))
   }
   answer
 }
@@ -228,7 +238,16 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
   if (unit == "cluster" && (!a$multilevel || !is.null(a$mv))) {
     .unsupported("Cluster deletion without an explicit cluster argument")
   }
-  if (unit == "cluster" && (a$family != "normal" || .selected(a))) {
+  if (.selected(a) && unit == "cluster") {
+    ll <- .selection_cluster_score(a)
+  } else if (!is.null(a$selection)) {
+    frame <- .selection_deletion(a, score_only = TRUE)
+    if (isTRUE(frame$integrated)) ll <- frame$log_score else {
+      sd <- sqrt(frame$variance)
+      ll <- matrix(stats::dnorm(rep(a$y, each=nrow(a$draws)), frame$mean, sd, log=TRUE),nrow(a$draws))
+      ll <- ll + .selection_parts(a,a$draws,frame$mean,sd,conditional_weights = frame$conditional_weights)
+    }
+  } else if (unit == "cluster" && (a$family != "normal" || .selected(a))) {
     ll <- .new_cluster_scores(a)
   } else if (a$family != "normal") {
     ll <- .count_scores(a)
@@ -243,5 +262,14 @@ log_lik.brma <- function(object, unit = "estimate", ...) {
   colnames(ll) <- sprintf(if (unit=="cluster") "cluster[%d]" else "log_lik[%d]", seq_len(ncol(ll)))
   if (a$multilevel || !is.null(a$V)) attr(ll,"retained_context") <-
     if (unit == "cluster") "new_cluster" else if (a$family != "normal" || .selected(a)) "fitted_cluster" else "other_estimates"
+  if (.selected(a) && unit == "cluster" && (is.null(a$selection) ||
+      (!a$selection$sampling && a$selection$roles[["other"]] == "condition"))) {
+    attr(ll, "retained_context") <- "fitted_cluster"
+  }
+  if (!is.null(a$selection) && unit == "estimate") {
+    attr(ll, "retained_context") <- if (a$selection$sampling) "sampling_conditioned" else
+      if (length(a$selection$retained)) "retained_random" else "other_estimates"
+  }
+  attr(ll, "RoBMA_target") <- .score_target(a, ll, unit)
   ll
 }

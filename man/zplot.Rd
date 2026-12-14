@@ -59,20 +59,20 @@ zplot(object, ...)
 \item{object, x}{A fitted normal model or a zplot result.}
 \item{significance_level}{Positive two-sided threshold in standard-normal units.}
 \item{max_samples, summary_max_samples}{Draw budgets for densities or summaries.}
-\item{conditioning_depth}{The predictive target. This version supports marginal replication.}
-\item{integration_control}{Use the default controls for independent studies.}
+\item{conditioning_depth}{Use \code{"marginal"} for a new literature, \code{"cluster"} to retain fitted clusters, or \code{"estimate"} to replicate the fitted latent effects with their conditional uncertainty and new sampling error. Selected models require marginal replication.}
+\item{integration_control}{Numerical projection settings from \code{set_selection_likelihood_control()}. The stored controls apply to curves unless overridden.}
 \item{probs}{Probabilities for intervals.}
 \item{plot_fit, plot_extrapolation, plot_ci, plot_thresholds}{Show the fitted or extrapolated distribution, credible bands or selection thresholds.}
 \item{from, to, by, by.hist, by.lines}{Grid limits and histogram or density spacing.}
 \item{length.out, length.out.hist, length.out.lines}{Alternative grid lengths.}
-\item{dots_hist, dots_fit, dots_extrapolation, dots_thresholds, dots_all}{Additional layer settings.}
+\item{dots_hist, dots_fit, dots_extrapolation, dots_thresholds, dots_all}{Additional layer settings. Local colour, line type and line width override global aliases. The fitted and extrapolated curves can specify their own integration controls.}
 \item{col, add}{Line colour and overlay flag.}
-\item{extrapolate}{Display the inverse-reporting-weight reference density.}
-\item{parallel, cores}{The current implementation evaluates serially.}
+\item{extrapolate}{Display the reference density with publication bias removed.}
+\item{parallel, cores}{By default the density is evaluated serially. With parallel execution, a socket cluster evaluates disjoint ranges of posterior draws in the original order, up to the requested worker count.}
 \item{row.names, optional, stringsAsFactors}{Data frame arguments.}
 \item{plot_type}{Either base or ggplot.}
 \item{as_data}{Return the numerical curve.}
 \item{...}{Named drawing or summary options. The histogram also accepts as_data = TRUE.}
 }
 \value{A zplot_brma result, summary or data frame. Plot calls return invisible base results or ggplot objects. The line method can provide ggplot layers.}
-\details{Each observed effect contributes the same weight. On the z scale the standard error is absorbed into the normal mean and standard deviation. For random coefficients each observation uses its marginal variance at the fitted design row. Selection-adjusted predictions retain the reporting event. An extrapolated density under independent publication selection omits the numerator weight and need not integrate to one. The expected discovery rate normalizes this reference. The missing-count statistic depends on an assumed reference-bin reporting probability and does not identify a literal number of missing studies. Plot limits do not truncate these summary integrals.}
+\details{Each observed effect contributes the same weight. On the z scale the standard error is absorbed into the normal mean and standard deviation. For random coefficients each observation uses its marginal variance at the fitted design row. Selection-adjusted predictions retain the reporting event. For ordinary product selection, including the specialized cluster model, the extrapolated density omits the numerator weight and need not integrate to one. Conditional cluster selection averages the normalized law over a fresh Gaussian context. For multivariate selection, grouped best-result selection and other vector events the reference is the normalized pre-selection Gaussian marginal, and no missing count is reported. The expected discovery rate normalizes this reference. The missing-count statistic depends on an assumed reference-bin reporting probability and does not identify a literal number of missing studies. Plot limits do not truncate these summary integrals.}

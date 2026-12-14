@@ -285,3 +285,57 @@ test_that("a bridge follows the resolved gates and publication branches", {
   expect_length(.analysis(multiple)$fit$model$gates, 0)
   expect_error(add_marglik(multiple), class = "RoBMA_unavailable")
 })
+
+test_that("a weighted cluster bridge integrates shared effects before forming a proposal", {
+  d <- data.frame(y = c(.21, -.19, .06, -.1, .12, .02), se = c(.11, .23, .22, .12, .14, .21),
+    w = c(.8, 2, 1.3, .5, 1.2, .7), g = c("a", "b", "a", "b", "c", "c"),
+    x = c(-.6, .3, .2, -.4, .15, .25))
+  fixed <- function(x) prior("point", list(x))
+  fit <- function(effect) {
+    brma(yi = y, sei = se, weights = w, scale = ~x, cluster = g, data = d, measure = "GEN",
+      standardize_continuous_predictors = FALSE, prior_effect = effect, prior_scale = fixed(.4),
+      prior_heterogeneity = fixed(.15), prior_heterogeneity_allocation = fixed(.6),
+      chains = 2L, sample = 600L, burnin = 150L, adapt = 500L, seed = 12L, silent = TRUE,
+      convergence_checks = NULL)
+  }
+  tau <- .15 * exp(.4 * d$x)
+  v <- d$se^2 + .4 * tau^2
+  M <- diag(v/d$w) + .6 * tcrossprod(tau) * outer(d$g, d$g, "==")
+  offset <- .5 * sum((1 - d$w) * log(2*pi*v) - log(d$w))
+  truth <- function(variance) .reference_normal(d$y, rep(.1, 6), M + variance) + offset
+  exact <- add_marglik(fit(fixed(.1)))
+  expect_equal(logml(exact), truth(0), tolerance = 1e-5)
+  expect_null(.analysis(exact)$results[["bridge"]])
+  expect_length(.analysis(exact)$results$marglik_diagnostics$integrated_auxiliary, 3L)
+  model <- fit(prior("normal", list(.1, .2)))
+  set.seed(54L)
+  state <- .Random.seed
+  scored <- add_marglik(model)
+  expect_identical(.Random.seed, state)
+  set.seed(74L)
+  expect_identical(logml(add_marglik(model)), logml(scored))
+  expect_lt(abs(logml(scored) - truth(.2^2)), .08)
+})
+
+test_that("a slope multiplier belongs to the design for evidence calculations", {
+  d <- data.frame(y = c(.08, -.12, .16, .04, -.11), x = c(-1, .2, .5, .15, -.4))
+  fit <- function(multiplier, heterogeneity) {
+    effect <- prior("normal", list(.1, .2))
+    attr(effect, "multiply_by") <- multiplier
+    brma(yi = y, sei = rep(.25, 5), mods = ~ x, data = d, measure = "GEN",
+      prior_effect = prior("point", list(.05)), prior_mods = effect, prior_heterogeneity = heterogeneity,
+      standardize_continuous_predictors = FALSE, chains = 2L, sample = 600L, burnin = 150L,
+      adapt = 500L, seed = 12L, silent = TRUE, convergence_checks = NULL)
+  }
+  for (multiplier in list(-2, "tau")) {
+    model <- fit(multiplier, prior("point", list(.15)))
+    scale <- if (is.character(multiplier)) .15 else multiplier
+    M <- diag(.25^2 + .15^2, 5L) + (.2 * scale)^2 * tcrossprod(d$x)
+    truth <- .reference_normal(d$y, .05 + .1 * scale * d$x, M)
+    expect_equal(logml(model), truth, tolerance = 1e-5)
+    expect_lt(abs(logml(add_marglik(model)) - truth), .06)
+  }
+  stochastic <- fit("tau", prior("normal", list(0, .15), list(0, Inf)))
+  expect_error(logml(stochastic), class = "RoBMA_unavailable")
+  expect_true(is.finite(logml(add_marglik(stochastic))))
+})

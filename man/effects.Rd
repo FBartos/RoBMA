@@ -31,6 +31,11 @@ marginal_means(object, ...)
 
 hypothesis(object, ...)
 
+\method{hypothesis}{default}(object, hypothesis, prior = NULL, parameter = NULL,
+    logBF = FALSE, BF01 = FALSE, seed = NULL, density_method = "KDE",
+    include_densities = FALSE, include_probabilities = FALSE, include_method = FALSE,
+    include_pairwise = FALSE, ...)
+
 \method{hypothesis}{brma}(object, hypothesis, component = "auto", standardized_coefficients = FALSE,
     conditional = TRUE, logBF = FALSE, BF01 = FALSE, seed = NULL, density_method = "qCMDE",
     density_control = NULL, n_samples = 10000, include_densities = FALSE, include_probabilities = FALSE,
@@ -46,8 +51,8 @@ hypothesis(object, ...)
     parallel = NULL, cores = NULL, silent = NULL, evaluate = TRUE)
 }
 \arguments{
-\item{object}{Current fitted analysis or marginal result, as applicable.}
-\item{unit}{Estimate-level scores or, with the cluster argument, joint scores for deleting a whole cluster. Gaussian cluster scores use analytic integration. For count and selection models the cluster score integrates a fresh common deviation over the product of conditional likelihoods. Refined quadrature must agree within 1e-5 log units. An unresolved score raises an integration error.}
+\item{object}{Current fitted analysis or marginal result. A vector or single-column matrix of posterior draws can be used with a matching scalar prior.}
+\item{unit}{Estimate-level scores or, with the cluster argument, joint scores for deleting a whole cluster. Gaussian cluster scores use analytic integration. For counts the cluster score integrates a fresh common deviation over the product of conditional likelihoods. Selection scores retain sources declared conditional and integrate the declared population sources. Deleting a sampling-conditioned observation also removes its realized error. Refined count quadrature must agree within 1e-5 log units. An unresolved score raises an integration error.}
 \item{newdata}{A new data frame or TRUE to average the design rows.}
 \item{type}{Choose terms, scale, location, estimate or response for prediction. For marginal results select averaged or conditional.}
 \item{as_measure, output_measure, transform}{For count responses, use as_measure = FALSE for raw counts. Where applicable change between SMD, OR (log odds), COR and ZCOR, and use EXP for log-ratio measures. Marginal summaries convert each draw and plot densities include the Jacobian. Marginal hypotheses and null values use fitted units.}
@@ -56,14 +61,21 @@ hypothesis(object, ...)
 \item{quiet}{Suppress optional messages.}
 \item{conditional}{Condition on the effect for prediction or on the final contrast event for inference.}
 \item{V_new, conditioning_depth}{Sampling covariance for new Gaussian responses and conditioning at marginal, cluster or estimate depth for fitted observations.}
-\item{parameter}{Term to evaluate.}
+\item{prior}{A scalar law for a standalone posterior sample. These tests use KDE or a Normal approximation.}
+\item{parameter}{Term to evaluate or name of a standalone sample.}
 \item{null_hypothesis}{Point-null value for marginal means.}
 \item{bf}{Include marginal Bayes factors.}
 \item{normal_approximation, levels}{Use a Normal approximation to a continuous marginal, or select a subset of named levels.}
 \item{density_method, density_control}{Select KDE, normal approximation, qCMDE or IWMDE. See \code{\link{density_diagnostics}} for supported controls and limitations.}
-\item{hypothesis}{One or more affine comparisons such as g[a] = g[b], mu = 0 or -0.1 <= mu <= 0.1.}
-\item{component}{Use auto, mods (or location), scale or random. Specify a component or prefix when names overlap.}
-\item{standardized_coefficients}{Use fitted standardized coordinates. Required for a direct test of the fitted SD intercept if the original intercept also depends on log-scale slopes.}
+\item{hypothesis}{One or more affine comparisons such as \code{g[a] = g[b]},
+\code{mu = 0} or \code{-0.1 <= mu <= 0.1}. A whole factor expands to
+its constituent levels. A structural reference without a testable density
+produces an unavailable row. Explicit indices such as \code{g\{1\}}
+refer to contrast coordinates. Named cells such as \code{g:f[g=a,f=v]}
+select interaction levels. Use \code{!}, \code{&} or \code{|} to combine
+inequalities on the same scalar quantity.}
+\item{component}{Use auto, mods (or location), scale, random or bias. Specify a component or prefix when names overlap.}
+\item{standardized_coefficients}{Use fitted standardized coordinates, including the fitted origin of a scale regression. On the original basis, log-SD intercept tests integrate Normal slope shifts. Multipliers enter marginal predictions once per draw. Products with stochastic modifiers require a joint prior for inference.}
 \item{logBF}{Report logarithmic Bayes factors.}
 \item{BF01}{Reverse the Bayes factor.}
 \item{seed}{Reserved for stochastic methods.}
@@ -75,5 +87,49 @@ hypothesis(object, ...)
 \item{convergence_checks}{Optional new convergence thresholds.}
 \item{formula., slab, autofit_control, parallel, cores, silent, evaluate}{Update supports extension of the existing model in a single process.}
 \item{...}{Arguments passed to the specific method.}
+}
+\details{
+For predictions, \code{type = "terms"} evaluates fixed location effects.
+For random formulas, \code{terms.scale} and
+\code{fitted(component = "scale")} return named components. The
+\code{scale} shortcut returns their variance-additive total at each row.
+Use \code{"terms.scale"} for row-specific heterogeneity, \code{"estimate"}
+for a true effect including latent uncertainty and \code{"response"} to
+simulate observations. \code{newdata = TRUE} evaluates a pooled target
+and excludes responses. A pooled random-effect scale can contain several
+components. Explicit prediction data can be a data frame or a named list.
+
+Marginal predictions generate fresh random effects. Repeated grouping
+labels share effects even when the labels match fitted groups. An omitted
+ordinary grouping variable gives each row a new level. Supply all group
+labels for known \code{R} and use fitted levels of an indexed covariance.
+Cluster depth retains a fitted cluster effect and draws a new estimate
+within it. Estimate depth reconstructs the fitted latent effect.
+These conditional depths require fitted rows. Use \code{blup()} for
+conditional means. Conditional inclusion filters posterior draws and
+flattens the retained draws to one chain.
+
+For explicit Gaussian response rows supply \code{sei} or \code{vi}.
+For known sampling covariance supply \code{V_new} as a variance vector,
+a covariance matrix, a list of square covariance blocks or a
+\code{known_v_factor} object. The sampling errors must agree with the
+diagonal of that covariance. This sampling error remains on the original
+observation scale even for a weighted fit.
+
+For binomial responses supply \code{n1i} and \code{n2i}, or the four
+cells \code{ai}, \code{bi}, \code{ci} and \code{di}. For Poisson responses
+supply \code{t1i} and \code{t2i}. Marginal and cluster predictions draw
+baseline rates from the prior. Estimate depth uses their fitted posterior
+draws. Set \code{as_measure = FALSE} to return both arm counts per row.
+
+With \code{bias_adjusted = FALSE}, regression offsets depend on the
+target sampling errors. A fit with exempt rows requires logical
+\code{bias_exempt} flags in new data when applying the bias mechanism.
+Unadjusted selection predictions sample a fresh publication event,
+then reconstruct its latent effects conditional on the selected response.
+Grouped best-result selection uses the declared publication identifier.
+The joint sampler corrects weighted Gaussian proposals by rejection,
+with a per-block budget equal to \code{max_points_per_scramble} times
+\code{scrambles} from the selection controls.
 }
 \value{A matrix of log scores or predictions, a marginal analysis, a grid with its joint draws, a hypothesis table or an extended fit. A hypothesis table reports the requested orientation and logarithmic scale in BF and an explicitly labelled column. Its raw_BF and raw_log_BF attributes retain the evidence in favor of the alternative before reorientation. Conversion with as.data.frame retains one oriented column (BF10, BF01, logBF10 or logBF01) and appends any pairwise comparisons.}

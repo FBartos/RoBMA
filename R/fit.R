@@ -9,8 +9,15 @@
     ids <- latent$indices[[key]]
     code <- c(code, sprintf("%s[%d] <- auxiliary%d", key, seq_along(ids), ids))
   }
-  if (is.null(spec$scale)) code <- c(code, "for(i in 1:N){ spread[i] <- tau }")
-  if (spec$multilevel) {
+  if (is.null(spec$scale) && is.null(spec$component_scale)) code <- c(code, "for(i in 1:N){ spread[i] <- tau }")
+  if (!is.null(spec$selection)) {
+    graph <- .selection_graph(spec)
+    return(BayesTools::bt_regression(spec$design, c(code, graph$code), c(data, graph$data),
+      spec$priors, spec$nulls, bias$monitor, scale = spec$scale, auxiliary = latent$laws, component_scales = spec$component_scale$roots))
+  }
+  if (!is.null(spec$component_scale)) {
+    code <- c(code, "for(i in 1:N){ linear[i] <- eta[i] }")
+  } else if (spec$multilevel) {
     data$membership <- spec$cluster
     between <- "rho"
     within <- "1 - rho"
@@ -59,7 +66,7 @@
     }
   }
   BayesTools::bt_regression(spec$design, code, data, spec$priors, spec$nulls, bias$monitor,
-                            scale = spec$scale, auxiliary = latent$laws)
+                            scale = spec$scale, auxiliary = latent$laws, component_scales = spec$component_scale$roots)
 }
 
 .count_graph <- function(family, weighted) {
@@ -98,6 +105,11 @@
 }
 
 .mv_kernel <- function(spec) {
+  plan <- spec$mv$component_plan
+  if (!is.null(plan)) {
+    text <- vapply(plan$expressions, function(x) paste(deparse(x, width.cutoff=500L, control="keepNA"), collapse=" "), "")
+    return(list(kernel = plan$kernels, expr = text))
+  }
   blocks <- spec$mv$blocks
   structure <- spec$mv$structure
   if (!is.null(structure)) {
@@ -108,7 +120,13 @@
 }
 
 .mv_weights <- function(a, draws) {
+  if (!is.null(a$mv$component_plan)) return(.evaluate_components(a$mv, draws, TRUE))
   if (!is.null(a$mv$structure)) return(BayesTools::bt_covariance_at(a$mv$structure, draws)$weights)
+  .mv_shares(a, draws)
+}
+
+.mv_shares <- function(a, draws) {
+  if (!is.null(a$mv$component_plan)) return(.evaluate_components(a$mv, draws, FALSE))
   if (length(a$mv$blocks) == 2L) {
     shares <- cbind(1 - draws[, "rho"], draws[, "rho"])
     if (length(a$mv$switches)) shares <- shares * draws[, a$mv$switches, drop = FALSE]
@@ -121,6 +139,13 @@
   M <- if (sampling) a$V[rows,rows,drop=FALSE] else matrix(0,length(rows),length(rows))
   kernels <- a$mv$kernel
   if (!length(kernels)) return(M)
+  if (is.list(tau)) {
+    for (j in seq_along(kernels)) {
+      sd <- tau[[a$mv$owner[j]]][rows]
+      M <- M + weights[j] * kernels[[j]][rows,rows,drop=FALSE] * tcrossprod(sd)
+    }
+    return(M)
+  }
   shape <- weights[1L] * kernels[[1L]][rows, rows, drop=FALSE]
   if (length(kernels)>1L) for (j in 2:length(kernels)) {
     shape <- shape + weights[j] * kernels[[j]][rows, rows, drop=FALSE]
@@ -137,6 +162,7 @@
     code <- sprintf("for(i in 1:N){ meanY[i] <- linear[i] + %d * eligible[i] * (PET * se[i] + PEESE * se[i]^2) }", spec$bias$sign)
   }
   if (!is.null(spec$mv$rank_one) && spec$mv$mode == "auto") return(.rank_one_graph(spec, code, data))
+  if (spec$mv$mode == "whitened" && !is.null(spec$component_scale)) .invalid("Independent row scales cannot be whitened.")
   if (spec$mv$mode == "whitened") return(.rotated_graph(spec, code, data))
   if (spec$mv$mode == "latent") {
     decomposition <- .sampling_factor(spec)
@@ -164,12 +190,20 @@
     data[[key("known")]] <- spec$V[rows,rows,drop=FALSE]
     data[[key("kernel")]] <- array(unlist(lapply(spec$mv$kernel, function(M) M[rows,rows,drop=FALSE])),
                                     c(size,size,length(expr)))
+    if (is.null(spec$component_scale)) {
+      field <- sprintf("spread[idx%d[i]]*spread[idx%d[j]]*inprod(kernelWeight[], kernel%d[i,j,])", h,h,h)
+    } else {
+      nodes <- vapply(spec$component_scale$roots, function(root) root$node, "")
+      node <- nodes[spec$component_scale$kernel_root]
+      field <- paste(sprintf("%s[idx%d[i]]*%s[idx%d[j]]*kernelWeight[%d]*kernel%d[i,j,%d]",
+                             node,h,node,h,seq_along(node),h,seq_along(node)),collapse=" + ")
+    }
     # Refer to local indices only. Each block contains a complete set
     # of observations whose joint law is independent of every other block.
     code <- c(code, sprintf("for(i in 1:%d){",size),
               sprintf("  center%d[i] <- meanY[idx%d[i]]",h,h),
               sprintf("  for(j in 1:%d){",size),
-              sprintf("    total%d[i,j] <- known%d[i,j] + spread[idx%d[i]]*spread[idx%d[j]]*inprod(kernelWeight[], kernel%d[i,j,])", h,h,h,h,h),
+              sprintf("    total%d[i,j] <- known%d[i,j] + %s", h,h,field),
               "  }","}")
     code <- c(code, if (size==1L) {
       sprintf("obs%d[1] ~ dnorm(center%d[1],1/total%d[1,1])",h,h,h)
@@ -226,6 +260,7 @@
     return(out)
   }
   controls <- spec$controls
+  if (!is.null(spec$selection)) controls$modules <- "RoBMA"
   controls$cores <- if (spec$parallel) .cores(spec$cores, controls$chains) else 1L
   start <- Sys.time()
   if (spec$autofit) {

@@ -58,7 +58,9 @@ galbraith.brma <- function(x, ...) radial(x, ...)
   }, numeric(length(probs))), nrow = length(probs))
 }
 
-.chart_styles <- c("col", "pch", "bg", "cex", "main", "lwd", "lty", "shade", "colref")
+.chart_styles <- c("col", "pch", "bg", "cex", "size", "las", "main", "lwd", "lty", "shade",
+                   "colref", "back", "col.line", "col.refline", "col.envelope", "lcol", "col.ci",
+                   "col.pi", "col.si", "alpha.ci", "alpha.pi", "alpha.si", "jitter", "box.width")
 
 .chart_live <- function(object, kind, matched, frame, dots) {
   names <- setdiff(names(as.list(matched)[-1L]), c("x", "y", "plot_type", "...", "as_data"))
@@ -213,12 +215,16 @@ radial.brma <- function(x, center = FALSE, xlim, zlim, xlab, zlab, atz, aty, ste
 
 .chart_radial <- function(object, center = FALSE, xlim = NULL, zlim = NULL, xlab = "Precision",
                           zlab = NULL, atz = NULL, aty = NULL, steps = 7, level = 95,
-                          digits = 2, transf = NULL, targs = NULL) {
+                          digits = 2, transf = NULL, targs = NULL, arc.res = 100L) {
   a <- .analysis(object)
-  if (a$has_mods || !is.null(a$scale) || !is.null(a$weights)) .unsupported("A radial plot for this design")
+  if (a$has_mods || !is.null(a$scale) || length(.chart_scale_variables(a)) > 0L || !is.null(a$weights)) .unsupported("A radial plot for this design")
   .plot_flag(center, "center")
   .chart_number(steps, "steps", 2)
   .chart_number(digits, "digits", 0, 15)
+  .chart_number(arc.res, "arc.res", 2)
+  .plot_require(all(c(steps, digits, arc.res) == floor(c(steps, digits, arc.res))),
+                "Use integer steps, digits and arc.res.")
+  if (!is.null(targs)) .plot_require(is.list(targs) && is.function(transf), "Supply targs with a transformation.")
   probs <- .chart_probs(level)
   tau <- colMeans(.row_scale(a))
   x <- 1 / sqrt(a$se^2 + tau^2)
@@ -236,14 +242,19 @@ radial.brma <- function(x, center = FALSE, xlim, zlim, xlab, zlab, atz, aty, ste
   original <- .chart_or(aty, pretty(a$y, n = steps))
   aty <- original - shift
   ci <- unname(c(stats::quantile(pooled, probs[1L]), mu, stats::quantile(pooled, probs[2L]))) - shift
-  lab <- if (is.null(transf)) original else do.call(transf, c(list(original), targs))
+  lab <- if (is.null(transf)) original else if (is.null(targs)) transf(original) else transf(original, targs)
   .plot_require(length(lab) == length(aty) && all(is.finite(lab)), "Invalid radial label transform.")
   span <- diff(range(xlim))
   tick <- function(value, radius) {
-    x <- radius / sqrt(1 + value^2)
-    data.frame(x = x, z = x * value, x_end = x * 1.012, z_end = x * value * 1.012, value = value)
+    scale <- pmax(1, abs(value))
+    x <- (radius / scale) / sqrt((1 / scale)^2 + (value / scale)^2)
+    z <- x * value
+    if (any(!is.finite(x) | x <= 0 | !is.finite(z))) {
+      .plot_error("The requested arc coordinates exceed the representable range.", "RoBMA_radial_range_unavailable")
+    }
+    data.frame(x = x, z = z, x_end = x * 1.012, z_end = z * 1.012, value = value)
   }
-  arc <- function(values, radius) tick(seq(min(values), max(values), length.out = 121L), radius)[c("x","z")]
+  arc <- function(values, radius) tick(seq(min(values), max(values), length.out = arc.res + 1L), radius)[c("x","z")]
   outer <- end + .14 * span
   inner <- end + .12 * span
   tick_text <- formatC(lab, digits = digits, format = "f")
@@ -258,7 +269,7 @@ radial.brma <- function(x, center = FALSE, xlim, zlim, xlab, zlab, atz, aty, ste
        xlim = xlim, zlim = zlim, xlab = xlab, zlab = .chart_or(zlab, "Standardized effect"),
        zlab_auto = is.null(zlab), atz = .chart_or(atz, pretty(zlim)), aty = aty, aty_labels = tick_text,
        ci_values = ci, beta_plot = beta, z_crit = crit, xaxismax = end,
-       ci.xpos = inner, ya.xpos = outer, arc_res = 121L, level = level, center = center)
+       ci.xpos = inner, ya.xpos = outer, arc_res = arc.res, level = level, center = center)
 }
 
 # Invert the posterior mixture, retaining deterministic outcomes as atoms.
@@ -359,12 +370,65 @@ radial.brma <- function(x, center = FALSE, xlim, zlim, xlab, zlab, atz, aty, ste
 }
 
 .chart_new_scale <- function(a, newdata) {
-  .new_random_scale(a, newdata, .tau_draws(a, newdata = newdata))
+  .new_random_scale(a, newdata, .prediction_scales(a, newdata))
+}
+
+.chart_scale_variables <- function(a) {
+  unique(c(a$scale$variables, unlist(lapply(a$component_scale$roots, function(root) {
+    root$design$variables
+  }), use.names = FALSE)))
+}
+
+# A scalar hypothetical observation retains the fitted source ordering.
+# Methods with a genuine multivariate event need a new publication design.
+.chart_event <- function(a, rows, sampling_bias) {
+  selection <- .chart_weights(a, rows, sampling_bias)
+  if (is.null(selection) || all(selection$weights == 1)) return(NULL)
+  plan <- a$selection
+  if (is.null(plan)) return(selection)
+  if (plan$sampling && !length(plan$integrated) && all(selection$weights > 0)) return(NULL)
+  if (any(plan$best) || plan$sampling || length(plan$retained) ||
+      any(plan$known[row(plan$known) != col(plan$known)] != 0)) {
+    .unsupported("A scalar contour for this joint publication event. Use sampling_bias = FALSE")
+  }
+  selection
+}
+
+# The ordinary and selected components stay in one mixture. An outer
+# Gaussian source is realized before the reporting law is normalized.
+.chart_conditioned <- function(probs, mu, tau, se, mass, selection, context = NULL) {
+  omega <- selection$weights
+  if (!is.null(omega) && se == 0 && any(tau == 0 & rowSums(omega == 0) > 0)) {
+    .unsupported("A zero-variance outcome with zero reporting weight")
+  }
+  if (is.null(selection) || is.null(context) || !any(context > 0)) {
+    return(.chart_quantile(probs, mu, tau, se, mass, omega, selection$cuts))
+  }
+  if (is.null(mass)) mass <- rep(1 / length(mu), length(mu))
+  deterministic <- tau == 0 & se == 0
+  integrate <- context > 0 & !deterministic & rowSums(omega != 1) != 0
+  plain <- !integrate
+  total <- sqrt(tau^2 + context^2)
+  omega[deterministic, ] <- 1
+  if (!any(integrate)) return(.chart_quantile(probs, mu, total, se, mass, omega, selection$cuts))
+  last <- NULL
+  for (rule in .paired_rules) {
+    nodes <- rule[, 1L]
+    probability <- exp(rule[, 2L] + stats::dnorm(nodes, log = TRUE))
+    index <- c(which(plain), rep(which(integrate), length(nodes)))
+    centers <- c(mu[plain], mu[integrate] + outer(context[integrate], nodes))
+    spread <- c(total[plain], rep(tau[integrate], length(nodes)))
+    weights <- c(mass[plain], outer(mass[integrate], probability))
+    value <- .chart_quantile(probs, centers, spread, se, weights, omega[index, , drop = FALSE], selection$cuts)
+    if (!is.null(last) && all(abs(value - last) <= 1e-5 * pmax(1, abs(value)))) return(value)
+    last <- value
+  }
+  .plot_error("The conditioned publication quantiles did not converge.", "RoBMA_plot_integration_error")
 }
 
 .chart_funnel_bands <- function(a, grid, predictive, heterogeneity, sampling_bias, max_samples) {
   tau <- .row_scale(a)
-  if (a$has_mods || !is.null(a$scale) || any(tau != tau[, 1L])) {
+  if (a$has_mods || !is.null(a$scale) || length(.chart_scale_variables(a)) > 0L || any(tau != tau[, 1L])) {
     .unsupported("An outcome funnel with study-specific location or heterogeneity")
   }
   n <- nrow(a$draws)
@@ -373,25 +437,32 @@ radial.brma <- function(x, center = FALSE, xlim, zlim, xlab, zlab, atz, aty, ste
   sd <- if (heterogeneity) tau[rows, 1L] else numeric(length(rows))
   pet <- .chart_slope(a, rows, "PET", sampling_bias)
   peese <- .chart_slope(a, rows, "PEESE", sampling_bias)
-  selection <- .chart_weights(a, rows, sampling_bias)
+  selection <- .chart_event(a, rows, sampling_bias)
   omega <- selection$weights
+  context <- NULL
+  if (!is.null(selection) && heterogeneity && .z_retained(a)) {
+    root <- .tau_draws(a)[, 1L]
+    context <- (root * sqrt(.between_share(a, a$draws)))[rows]
+    sd <- (root * sqrt(.within_share(a, a$draws)))[rows]
+  }
   mass <- NULL
   if (!predictive) {
     groups <- .model_groups(a)
     combine <- function(x) unname(vapply(groups, function(i) mean(x[i]), numeric(1)))
     mu <- combine(mu)
     sd <- sqrt(combine(sd^2))
+    if (!is.null(context)) context <- sqrt(combine(context^2))
     pet <- combine(pet)
     peese <- combine(peese)
     mass <- unname(lengths(groups)) / n
     if (!is.null(omega)) {
-      omega <- matrix(vapply(seq_len(ncol(omega)), function(j) combine(omega[, j]),
+      selection$weights <- matrix(vapply(seq_len(ncol(omega)), function(j) combine(omega[, j]),
                              numeric(length(groups))), nrow = length(groups))
     }
   }
   vapply(grid, function(se) {
-    .chart_quantile(c(.025,.5,.975), mu + se * pet + se^2 * peese, sd, se, mass,
-                    omega, selection$cuts)
+    .chart_conditioned(c(.025,.5,.975), mu + se * pet + se^2 * peese, sd, se, mass,
+                       selection, context)
   }, numeric(3L))
 }
 
@@ -420,7 +491,7 @@ bfunnel.brma <- function(x, sampling_heterogeneity = TRUE, sampling_bias = TRUE,
   if (predictive && !normal) .unsupported("Posterior predictive funnels for discrete outcomes")
   if (is.null(residual)) {
     tau <- .row_scale(a)
-    residual <- !predictive && (a$has_mods || !is.null(a$scale) || any(tau != tau[, 1L]))
+    residual <- !predictive && (a$has_mods || !is.null(a$scale) || length(.chart_scale_variables(a)) > 0L || any(tau != tau[, 1L]))
   }
   .plot_flag(residual, "residual")
   if (residual) {
@@ -498,14 +569,19 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
   for (key in c("pred","ci","pi","si","legend","sampling_bias")) .plot_flag(get(key), key)
   .chart_number(digits, "digits", 0, 15)
   probs <- .chart_probs(level)
-  variables <- unique(c(a$design$variables, a$scale$variables))
+  variables <- unique(c(a$design$variables, .chart_scale_variables(a)))
   .plot_require(length(variables) > 0L, "A regression plot requires a moderator.")
   if (is.null(mod)) mod <- variables[1L]
   if (is.numeric(mod) && length(mod) == 1L && mod %in% seq_along(variables)) mod <- variables[mod]
   .plot_choice(mod, variables, "mod")
   if (!is.null(by)) .plot_choice(by, setdiff(variables, mod), "by")
   d <- a$raw_data
-  levels_of <- function(key) .chart_or(a$design$levels[[key]], a$scale$levels[[key]])
+  levels_of <- function(key) {
+    for (design in c(list(a$design, a$scale), lapply(a$component_scale$roots, "[[", "design"))) {
+      if (!is.null(design$levels[[key]])) return(design$levels[[key]])
+    }
+    NULL
+  }
   groups <- "All"
   observed <- rep(1L, nrow(d))
   if (!is.null(by)) {
@@ -552,12 +628,27 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
   })
   names(at_data) <- variables
   newdata <- as.data.frame(at_data, check.names = FALSE)
-  reference <- .chart_or(sei, stats::median(a$se))
-  .chart_number(reference, "sei", 0)
+  precision_axes <- intersect(c(mod, by), c("sei", "vi"))
+  if (length(precision_axes) > 1L || (length(precision_axes) && !is.null(sei))) {
+    .invalid("A plotted standard error or variance determines precision. Supply only one source.")
+  }
+  if (!is.null(sei)) .chart_number(sei, "sei", 0)
+  reference <- if (length(precision_axes)) {
+    if (precision_axes == "vi") {
+      .plot_require(all(newdata$vi >= 0), "Variance grid values must be nonnegative.")
+      sqrt(newdata$vi)
+    } else newdata$sei
+  } else if (!is.null(sei)) rep(sei, nrow(newdata)) else if ("sei" %in% variables) {
+    newdata$sei
+  } else if ("vi" %in% variables) sqrt(newdata$vi) else rep(stats::median(a$se), nrow(newdata))
+  .plot_require(is.numeric(reference) && all(is.finite(reference) & reference >= 0),
+                "The moderator grid needs finite nonnegative standard errors.")
+  if ("sei" %in% variables) newdata$sei <- reference
+  if ("vi" %in% variables) newdata$vi <- reference^2
   draw <- .chart_rows(nrow(a$draws), max_samples)
   mu <- BayesTools::bt_formula_at(a$fit, newdata)[draw, , drop = FALSE]
-  mu <- mu + reference * .chart_slope(a, draw, "PET", sampling_bias) +
-    reference^2 * .chart_slope(a, draw, "PEESE", sampling_bias)
+  mu <- mu + outer(.chart_slope(a, draw, "PET", sampling_bias), reference) +
+    outer(.chart_slope(a, draw, "PEESE", sampling_bias), reference^2)
   if (pi || si) {
     tau <- .chart_new_scale(a, newdata)[draw, , drop = FALSE]
     .plot_require(identical(dim(mu), dim(tau)), "Prediction and heterogeneity grids do not align.")
@@ -611,15 +702,27 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
     } else .chart_hd(mu, probs)
     interval(bounds)
   }
-  predict_band <- function(error) {
-    selected <- .chart_weights(a, draw, sampling_bias && error > 0)
+  predict_band <- function(sampling) {
+    selected <- .chart_event(a, draw, sampling_bias && sampling)
+    if (!is.null(selected) && any(reference == 0)) {
+      .invalid("Selected sampling intervals require positive standard errors.")
+    }
+    context <- NULL
+    inside <- tau
+    if (!is.null(selected) && .z_retained(a)) {
+      raw <- .tau_draws(a, newdata)[draw, , drop = FALSE]
+      context <- raw * sqrt(.between_share(a, a$draws)[draw])
+      inside <- raw * sqrt(.within_share(a, a$draws)[draw])
+    }
     bounds <- vapply(seq_len(ncol(mu)), function(j) {
-      .chart_quantile(probs, mu[,j], tau[,j], error, omega = selected$weights, cuts = selected$cuts)
+      .chart_conditioned(probs, mu[,j], inside[,j], if (sampling) reference[j] else 0,
+                         NULL, selected, if (!is.null(context)) context[,j])
     }, numeric(2L))
     interval(bounds)
   }
-  predictive <- if (pi) predict_band(0)
-  sampling <- if (si) predict_band(reference)
+  predictive <- if (pi) predict_band(FALSE)
+  sampling <- if (si) predict_band(TRUE)
+  if (categorical && is.null(xlim)) xlim <- range(position, observed_x) + c(-.5, .5)
   xlim <- .chart_range(c(position, observed_x), xlim)
   ylim <- .chart_range(c(points$y, mid, credible$lower, credible$upper, predictive$lower, predictive$upper,
                          sampling$lower, sampling$upper), ylim)
@@ -641,18 +744,67 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
   out
 }
 
+.forest_limits <- function(k, row, rows, style, top) {
+  .chart_number(row, "summary row")
+  .chart_number(top, "top", 0)
+  if (is.null(rows)) rows <- rev(seq_len(k))
+  if (length(rows) == 1L) rows <- rows - seq_len(k) + 1L
+  .plot_require(is.numeric(rows) && length(rows) == k && !anyDuplicated(rows) && all(is.finite(rows)),
+                "Specify one initial row or distinct row positions for every study.")
+  lower <- row - switch(style, line = 1, dist = 3, 2)
+  c(min(lower, rows - 1), max(row + 1, rows + top))
+}
+
+# The display convolution leaves reported quantiles untouched. Its exact CDF
+# gives the mass in every plotting interval, including narrow components
+# and point masses blurred by the plotting bandwidth.
+.forest_mixture <- function(mu, tau, interval, level) {
+  n <- length(mu)
+  sd <- sqrt(mean(tau^2 + (mu - mean(mu))^2))
+  if (sd == 0) return(NULL)
+  iqr <- diff(.chart_quantile(c(.25,.75), mu, tau))
+  width <- .9 * (if (iqr > 0) min(sd, iqr / 1.34) else sd) * n^(-.2)
+  spread <- sqrt(tau^2 + width^2)
+  limits <- .chart_quantile(c(.0005, .9995), mu, spread)
+  at <- function(x) {
+    y <- vapply(x, function(t) mean(stats::dnorm(t, mu, spread)), 0)
+    p <- vapply(x, function(t) mean(stats::pnorm(t, mu, spread)), 0)
+    data.frame(x = x, y = y, p = p)
+  }
+  grid <- at(seq(limits[1L], limits[2L], length.out = 512L))
+  repeat {
+    m <- nrow(grid)
+    area <- diff(grid$x) * (grid$y[-1L] + grid$y[-m]) / 2
+    error <- abs(area - diff(grid$p))
+    if (sum(error) < .00075) break
+    if (m >= 2049L) .plot_error("The predictive density needs a finer grid to preserve its probability mass.")
+    refine <- order(error, decreasing = TRUE)
+    count <- which(cumsum(error[refine]) >= .9 * sum(error))[1L]
+    i <- refine[seq_len(min(count, 2049L - m))]
+    grid <- rbind(grid, at((grid$x[i] + grid$x[i + 1L]) / 2))
+    grid <- grid[order(grid$x), ]
+  }
+  list(x = grid$x, density = grid$y, pi.lb = interval[1L], pi.ub = interval[2L], level = level)
+}
+
+.forest_styles <- c("line", "bar", "polygon", "shade", "dist")
+
 # Detach both the study intervals and the pooled overlay. The optional
 # metafor renderer receives explicit limits so it does not refit the model.
 .chart_forest <- function(object, level = 95, addpred = FALSE, newdata = NULL, bias_adjusted = TRUE,
                           conditional = FALSE, addfit = TRUE, predstyle = "line", mlab = NULL,
-                          row = -1, atransf = NULL, slab = NULL, ylim = NULL, xlim = NULL) {
+                          row = -1, atransf = NULL, slab = NULL, ylim = NULL, xlim = NULL,
+                          ilab = NULL, ilab.lab = NULL, ilab.xpos = NULL, ilab.pos = NULL,
+                          header = NULL, alim = NULL, at = NULL, top = 3, rows = NULL, cex = NULL) {
   a <- .analysis(object)
   .plot_flag(addpred, "addpred")
   .plot_flag(addfit, "addfit")
   if (!is.null(atransf) && !identical(atransf, exp)) .unsupported("A forest tick transform other than exp")
   if (!is.null(newdata) && !addpred) .invalid("Specify addpred = TRUE when using newdata.")
   if (addpred && !addfit) .invalid("A prediction interval requires a summary row.")
-  .plot_choice(predstyle, c("line", "bar", "polygon"), "predstyle")
+  .plot_choice(predstyle, .forest_styles, "predstyle")
+  if (!addpred && predstyle != "line") .invalid("Prediction styles require 'addpred = TRUE'.")
+  .chart_number(level, "level")
   if (level > 0 && level < 1) level <- level * 100
   probs <- .chart_probs(level)
   k <- length(a$y)
@@ -690,16 +842,32 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
   }
   summary <- .chart_or(prediction, pooled)
   label <- .chart_or(mlab, if (is.null(newdata)) "Pooled Effect" else "Predicted Effect")
-  limits <- if (is.null(ylim)) c(min(row - 2, -1), k + 3) else ylim
-  forest_args <- list(x = a$y, ci.lb = studies$ci.lb, ci.ub = studies$ci.ub, slab = studies$slab,
-                      level = level, ylim = limits)
-  if (!is.null(xlim)) forest_args$xlim <- xlim
+  limits <- .forest_limits(k, row, rows, predstyle, top)
+  if (!is.null(ylim)) limits <- .chart_range(NULL, ylim)
+  if (!is.null(xlim)) .chart_range(NULL, xlim)
+  if (is.data.frame(ilab)) ilab <- as.matrix(ilab)
+  if (!is.null(ilab)) {
+    if (is.atomic(ilab) && is.null(dim(ilab))) ilab <- matrix(ilab, ncol = 1L)
+    .plot_require(is.matrix(ilab) && nrow(ilab) == k && ncol(ilab) > 0 &&
+                  (is.null(ilab.lab) || length(ilab.lab) == ncol(ilab)) &&
+                  (is.null(ilab.xpos) || (is.numeric(ilab.xpos) && length(ilab.xpos) == ncol(ilab) &&
+                    all(is.finite(ilab.xpos)))) && (is.null(ilab.pos) ||
+                    (length(ilab.pos) %in% c(1L,ncol(ilab)) && all(ilab.pos %in% 1:4))),
+                  "Match study annotations to the rows and columns of ilab.")
+  } else if (!is.null(ilab.lab) || !is.null(ilab.xpos) || !is.null(ilab.pos)) {
+    .invalid("Supply ilab for study annotations.")
+  }
+  extras <- list(ilab = ilab, ilab.lab = ilab.lab, ilab.xpos = ilab.xpos, ilab.pos = ilab.pos,
+                 header = header, alim = alim, at = at, top = top, rows = rows, cex = cex, xlim = xlim)
+  forest_args <- c(list(x = a$y, sei = a$se, ci.lb = studies$ci.lb, ci.ub = studies$ci.ub,
+                        slab = studies$slab, level = level, ylim = limits), Filter(Negate(is.null), extras))
   overlay <- list(x = summary$estimate, ci.lb = summary$ci.lb, ci.ub = summary$ci.ub,
                   rows = row, level = level, mlab = label)
   if (addpred) {
     overlay$pi.lb <- summary$pi.lb
     overlay$pi.ub <- summary$pi.ub
     overlay$predstyle <- predstyle
+    overlay$preddist <- .forest_mixture(mu, tau, interval, level)
   }
   list(studies = studies, pooled = pooled, prediction = prediction, forest_args = forest_args,
        addpoly_args = overlay, measure = a$measure, level = level, addpred = addpred,
@@ -711,7 +879,8 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
   .plot_require(is.data.frame(p$studies) && nrow(p$studies) > 0L &&
                   all(c("yi","sei","vi","ci.lb","ci.ub","slab") %in% names(p$studies)) &&
                   is.list(p$forest_args) && is.list(p$addpoly_args) &&
-                  identical(p$studies$yi, p$forest_args$x) &&
+                  identical(as.numeric(p$studies$yi), as.numeric(p$forest_args$x)) &&
+                  identical(p$studies$sei, p$forest_args$sei) &&
                   identical(p$studies$ci.lb, p$forest_args$ci.lb) &&
                   identical(p$studies$ci.ub, p$forest_args$ci.ub) &&
                   all(is.finite(p$studies$yi) & is.finite(p$studies$sei) & p$studies$sei >= 0) &&
@@ -725,7 +894,19 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
                 length(p$addpoly_args$mlab) == 1L && !is.na(p$addpoly_args$mlab),
                 "Invalid forest labels.")
   .chart_number(p$addpoly_args$rows, "row")
-  if (p$addpred) .plot_choice(p$addpoly_args$predstyle, c("line", "bar", "polygon"), "predstyle")
+  if (p$addpred) {
+    .plot_choice(p$addpoly_args$predstyle, .forest_styles, "predstyle")
+    d <- p$addpoly_args$preddist
+    if (!is.null(d)) {
+      .plot_require(is.numeric(d$x) && length(d$x) > 1L && all(is.finite(d$x)) &&
+                    all(diff(d$x) > 0) && is.numeric(d$density) && length(d$density) == length(d$x) &&
+                    all(is.finite(d$density) & d$density >= 0) &&
+                    identical(d$pi.lb, p$prediction$pi.lb) && identical(d$pi.ub, p$prediction$pi.ub),
+                    "Invalid forest prediction density.")
+    } else if (p$addpoly_args$predstyle %in% c("shade","dist")) {
+      .plot_error("A point prediction has no continuous density. Choose a line or bar.")
+    }
+  }
   row <- .chart_or(p$prediction, p$pooled)
   .plot_require(is.data.frame(row) && nrow(row) == 1L && identical(p$addpoly_args$x, row$estimate) &&
                   identical(p$addpoly_args$ci.lb, row$ci.lb) && identical(p$addpoly_args$ci.ub, row$ci.ub) &&
@@ -741,7 +922,10 @@ as_metafor_forest.brma <- function(x, level = 95, addpred = FALSE, newdata = NUL
                                    bias_adjusted = TRUE, conditional = FALSE, ...) {
   panel <- prepare_plot(x, "forest", level = level, addpred = addpred, newdata = newdata,
                         bias_adjusted = bias_adjusted, conditional = conditional, ...)
-  structure(panel$payload, class = c("metafor_forest.brma","list"))
+  out <- panel$payload
+  attr(out$forest_args$x, "measure") <- out$measure
+  if (out$axis == "exp") out$forest_args$atransf <- out$addpoly_args$atransf <- exp
+  structure(out, class = c("metafor_forest.brma","list"))
 }
 
 forest.brma <- function(x, addfit = TRUE, addpred = FALSE, newdata = NULL, predstyle = "line",
@@ -767,7 +951,10 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
   args <- x$addpoly_args
   if (!missing(row)) args$rows <- row
   if (!is.null(mlab)) args$mlab <- mlab
-  if (!missing(predstyle)) args$predstyle <- predstyle
+  if (!missing(predstyle)) {
+    if (!x$addpred && predstyle != "line") .invalid("Use a forest created with 'addpred = TRUE'.")
+    args$predstyle <- predstyle
+  }
   if (!missing(predlim)) args$predlim <- predlim
   if (!missing(border)) args$border <- border
   if (!missing(constarea)) args$constarea <- constarea
@@ -780,8 +967,9 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
 # to the detached record, including the result for a new prediction row.
 .forest_gg <- function(p, args, overlay) {
   .data <- NULL
-  allowed <- c("x", "ci.lb", "ci.ub", "slab", "level", "ylim", "xlim", "xlab", "ylab",
-               "main", "col", "refline")
+  allowed <- c("x", "sei", "ci.lb", "ci.ub", "slab", "level", "ylim", "xlim", "xlab", "ylab",
+               "main", "col", "refline", "top", "rows", "cex", "ilab", "ilab.xpos", "ilab.pos",
+               "ilab.lab", "header", "alim", "at")
   .plot_require(all(names(args) %in% allowed) &&
                 !any(c("border", "constarea", "predlim") %in% names(overlay)),
                 "Use the base renderer for additional metafor layout controls.")
@@ -789,9 +977,12 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
   .plot_require(length(ink) == 1L, "Specify one forest colour.")
   fitted <- p$plot_defaults$addfit
   studies <- p$studies
-  studies$position <- rev(seq_len(nrow(studies)))
+  studies$position <- if (length(args$rows) == 1L) args$rows - seq_len(nrow(studies)) + 1 else
+    .chart_or(args$rows, rev(seq_len(nrow(studies))))
   positions <- studies$position
-  labels <- studies$slab
+  labels <- args$slab
+  size <- .chart_or(args$cex, 1)
+  .chart_number(size, "cex", 0)
   at <- overlay$rows
   value <- if (p$axis == "exp") exp else identity
   number <- function(x) formatC(value(x), digits = 3L, format = "fg", flag = "#")
@@ -799,13 +990,46 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
     paste0(number(center), "  [", number(lower), ", ", number(upper), "]")
   }
   estimates <- interval(studies$yi, studies$ci.lb, studies$ci.ub)
+  if (!is.null(args$alim)) {
+    domain <- .chart_range(NULL, args$alim)
+    studies$ci.lb <- pmax(studies$ci.lb, min(domain))
+    studies$ci.ub <- pmin(studies$ci.ub, max(domain))
+    studies <- studies[studies$ci.lb <= studies$ci.ub, , drop = FALSE]
+  }
   chart <- ggplot2::ggplot() +
     ggplot2::geom_vline(xintercept = .chart_or(args$refline, 0), linetype = 2,
                         colour = "#81919C", linewidth = .4) +
     ggplot2::geom_segment(data = studies, ggplot2::aes(x = .data$ci.lb, xend = .data$ci.ub,
                            y = .data$position, yend = .data$position), colour = ink) +
     ggplot2::geom_point(data = studies, ggplot2::aes(x = .data$yi, y = .data$position),
-                        colour = ink, shape = 15, size = 2.7)
+                        colour = ink, shape = 15, size = 2.7 * size)
+  heading <- max(positions) + 1
+  if (!is.null(args$ilab)) {
+    cols <- ncol(args$ilab)
+    xpos <- args$ilab.xpos
+    if (is.null(xpos)) {
+      span <- range(args$ci.lb, args$ci.ub)
+      xpos <- span[1L] - rev(seq_len(cols)) * max(diff(span), .1) / 5
+    }
+    align <- rep_len(.chart_or(args$ilab.pos, 2), cols)
+    for (j in seq_len(cols)) {
+      cells <- data.frame(x = xpos[j], y = positions, label = as.character(args$ilab[, j]))
+      cells$label[is.na(cells$label)] <- ""
+      align_j <- c(.5, 1, .5, 0)[align[j]]
+      chart <- chart + ggplot2::geom_text(data = cells, mapping = ggplot2::aes(
+        x = .data$x, y = .data$y, label = .data$label), hjust = align_j, size = 3 * size)
+      if (!is.null(args$ilab.lab)) chart <- chart + ggplot2::annotate(
+        "text", x = xpos[j], y = heading, label = args$ilab.lab[j], hjust = align_j,
+        size = 3 * size, fontface = "bold")
+    }
+  }
+  if (!is.null(args$header) && !identical(args$header, FALSE)) {
+    header <- if (isTRUE(args$header)) "Study" else args$header
+    .plot_require(is.character(header) && length(header) %in% 1:2, "Supply one or two headers.")
+    positions <- c(positions, heading)
+    labels <- c(labels, header[1L])
+    estimates <- c(estimates, if (length(header) == 2L) header[2L] else paste0(p$level, "% interval"))
+  }
   if (fitted) {
     positions <- c(positions, at)
     labels <- c(labels, overlay$mlab)
@@ -827,6 +1051,22 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
       }
       if (style == "polygon") {
         chart <- chart + diamond(lo, hi, y, .2)
+      } else if (style %in% c("shade", "dist")) {
+        dist <- overlay$preddist
+        shape <- data.frame(x = dist$x, height = dist$density / max(dist$density))
+        if (style == "shade") {
+          shape$to <- c(shape$x[-1L], max(shape$x))
+          chart <- chart + ggplot2::geom_rect(data = shape, mapping = ggplot2::aes(
+            xmin = .data$x, xmax = .data$to, alpha = .data$height),
+            ymin = y - .23, ymax = y + .23, fill = ink, colour = NA) +
+            ggplot2::scale_alpha_identity()
+        } else {
+          shape$upper <- y + .8 * shape$height
+          chart <- chart + ggplot2::geom_ribbon(data = shape, mapping = ggplot2::aes(
+            x = .data$x, ymax = .data$upper), ymin = y, fill = ink, alpha = .35)
+        }
+        chart <- chart + ggplot2::annotate("segment", x = c(lo, hi), xend = c(lo, hi),
+          y = y - .25, yend = y + .25, colour = ink, linewidth = .5)
       } else {
         chart <- chart + ggplot2::annotate("segment", x = lo, xend = hi, y = y, yend = y,
                         linewidth = if (style == "bar") 2.4 else .6, colour = ink,
@@ -841,7 +1081,8 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
     }
   }
   .plot_require(!anyDuplicated(positions), "Place the forest summary outside the study rows.")
-  if (p$axis == "exp") chart <- chart + ggplot2::scale_x_continuous(labels = number)
+  if (p$axis == "exp" || !is.null(args$at)) chart <- chart + ggplot2::scale_x_continuous(
+    breaks = .chart_or(args$at, ggplot2::waiver()), labels = number)
   label <- if (p$axis == "exp") paste0("exp(", p$measure, ")") else p$measure
   chart + ggplot2::scale_y_continuous(breaks = positions, labels = labels,
     sec.axis = ggplot2::dup_axis(name = NULL, breaks = positions, labels = estimates)) +
@@ -856,12 +1097,22 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
   studies <- p$forest_args
   studies[names(overrides)] <- overrides
   overlay <- p$addpoly_args
+  if (isTRUE(p$default_ylim) && is.null(overrides$ylim)) {
+    studies$ylim <- .forest_limits(nrow(p$studies), overlay$rows, studies$rows,
+                                   .chart_or(overlay$predstyle, "line"), .chart_or(studies$top, 3))
+  }
+  if (!is.null(studies$atransf)) {
+    if (!identical(studies$atransf, exp)) .unsupported("A forest transform other than exp")
+    p$axis <- "exp"
+    studies$atransf <- overlay$atransf <- NULL
+  }
   plot_type <- .chart_or(studies[["plot_type"]], "base")
   studies$plot_type <- NULL
   .plot_choice(plot_type, c("base","ggplot"), "plot_type")
   if (plot_type == "ggplot") return(.forest_gg(p, studies, overlay))
   if (!requireNamespace("metafor", quietly = TRUE)) .unsupported("A forest plot without metafor")
   if (p$axis == "exp") studies$atransf <- overlay$atransf <- exp
+  studies$sei <- NULL
   do.call(metafor::forest, studies, quote = TRUE)
   if (p$plot_defaults$addfit) do.call(metafor::addpoly, overlay, quote = TRUE)
   invisible(NULL)
@@ -887,14 +1138,17 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
   if (funnel) ylim <- rev(range(ylim))
   xlab <- .chart_or(xlab, p$xlab)
   ylab <- .chart_or(ylab, if (radial) p$zlab else p$ylab)
+  group_colour <- is.null(col)
+  group_fill <- is.null(dots$bg)
   col <- .chart_or(col, "#225879")
-  shade <- .chart_or(dots$shade, "#E4EDF2")
-  ink <- .chart_or(dots$colref, "#1B3344")
-  line_width <- .chart_or(dots$lwd, 1)
+  shade <- if (radial) .chart_or(dots$back, "#E4EDF2") else .chart_or(dots$shade, "#E4EDF2")
+  ink <- .chart_or(dots$col.refline, .chart_or(dots$colref, "#1B3344"))
+  line_width <- .chart_or(dots$lwd, if (regression) 2 else 1)
   line_type <- .chart_or(dots$lty, 2)
   pch <- .chart_or(dots$pch, 21)
   bg <- .chart_or(dots$bg, "#A8CFE2")
-  size <- .chart_or(dots$cex, 1)
+  size <- if (gg) .chart_or(dots$size, 2) else .chart_or(dots$cex, 1)
+  las <- .chart_or(dots$las, 1)
   if (kind == "qqnorm") {
     order_style <- function(x) {
       .plot_require(length(x) %in% c(1L, p$n_rows), "Use one style or one per original observation.")
@@ -921,9 +1175,29 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
   if (regression) {
     legend <- .chart_or(legend, p$legend)
     size <- points$size * size
-    palette <- if (length(p$groups) == 1L) col else grDevices::hcl.colors(length(p$groups), "Dark 3")
-    col <- palette[points$group_id]
-    bg <- grDevices::adjustcolor(col, alpha.f = .4)
+    palette <- .chart_or(dots$lcol, if (length(p$groups) == 1L) "#225879" else
+      grDevices::hcl.colors(length(p$groups), "Dark 3"))
+    .plot_require(length(palette) %in% c(1L, length(p$groups)), "Use one line colour or one per group.")
+    palette <- rep_len(palette, length(p$groups))
+    if (group_colour) col <- palette[points$group_id]
+    if (group_fill) bg <- grDevices::adjustcolor(col, alpha.f = .4)
+    if (!is.null(p$levels)) {
+      jitter <- .chart_or(dots$jitter, .2)
+      width <- .chart_or(dots$box.width, .5)
+      .chart_number(jitter, "jitter", 0, .5)
+      .chart_number(width, "box.width", 0, 1)
+      groups <- length(p$groups)
+      dodge <- function(id) (id - (groups + 1) / 2) * .8 / groups
+      # Keep every draw replay deterministic. Equal-level points are
+      # spread symmetrically in retained study order within each group.
+      offset <- stats::ave(seq_len(nrow(points)), points$x, points$group_id, FUN = function(rows) {
+        if (length(rows) > 1L) seq(-jitter, jitter, length.out = length(rows)) else 0
+      })
+      points$x <- points$x + dodge(points$group_id) + offset / groups
+      for (part in c("pred","ci","pi","si")) {
+        if (!is.null(p[[part]])) p[[part]]$x <- p[[part]]$x + dodge(p[[part]]$group_id)
+      }
+    }
   }
   if (gg) {
     .data <- NULL
@@ -935,10 +1209,16 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
     # Explicit limits preserve reversed axes. Supplying only the two end
     # points as data makes plot.default sort them back into increasing order.
     graphics::plot(NA_real_, NA_real_, xlim = xlim, ylim = ylim, type = "n",
-                   xlab = xlab, ylab = ylab, main = main,
+                   xlab = xlab, ylab = ylab, main = main, las = las,
                    xaxt = if (regression && !is.null(p$levels)) "n" else "s",
                    yaxt = if (radial || (regression && !is.null(p$axis))) "n" else "s")
     if (radial) graphics::axis(2, at = p$atz)
+  }
+  if (funnel && !is.null(dots$back)) {
+    if (gg) {
+      chart <- chart + ggplot2::geom_polygon(data = p$background, ggplot2::aes(x = .data$x, y = .data$y),
+                                              fill = dots$back)
+    } else graphics::polygon(p$background$x, p$background$y, col = dots$back, border = NA)
   }
   if (!is.null(polygon)) {
     if (gg) {
@@ -952,8 +1232,13 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
     } else graphics::lines(data$x, data$y, lty = type, col = colour, lwd = width)
   }
   if (funnel) {
-    paths(p$funnel_edge1, ink, 1, line_width)
-    paths(p$funnel_edge2, ink, 1, line_width)
+    paths(p$funnel_edge1, .chart_or(dots$col.line, ink), line_type, line_width)
+    paths(p$funnel_edge2, .chart_or(dots$col.line, ink), line_type, line_width)
+  }
+  if (kind == "qqnorm" && !is.null(p$envelope)) {
+    edge <- .chart_or(dots$col.envelope, "grey50")
+    paths(data.frame(x = e$x, y = e$lower), edge, 1, line_width)
+    paths(data.frame(x = e$x, y = e$upper), edge, 1, line_width)
   }
   if (radial) {
     for (arc in list(p$arc, p$ci_arc)) paths(data.frame(x = arc$x, y = arc$z), ink, 1, line_width)
@@ -985,30 +1270,40 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
         b <- p[[band]]
         if (is.null(b)) next
         z <- b[b$group_id == j, ]
-        alpha <- switch(band, si = .08, pi = .13, ci = .22)
+        alpha <- .chart_or(dots[[paste0("alpha.", band)]], switch(band, si = .15, pi = .2, ci = .4))
+        .chart_number(alpha, "interval transparency", 0, 1)
+        colour <- .chart_or(dots[[paste0("col.", band)]], palette[j])
+        fill <- .chart_or(dots$shade, TRUE)
+        .plot_flag(fill, "shade")
         if (!is.null(p$levels)) {
+          half <- width / (2 * groups)
           if (gg) {
-            chart <- chart + ggplot2::geom_errorbar(data = z, ggplot2::aes(
-              x = .data$x, ymin = .data$lower, ymax = .data$upper),
-              width = alpha, colour = palette[j])
-          } else graphics::segments(z$x, z$lower, z$x, z$upper, col = palette[j])
+            chart <- chart + ggplot2::geom_rect(data = z, ggplot2::aes(
+              xmin = .data$x - half, xmax = .data$x + half, ymin = .data$lower, ymax = .data$upper),
+              fill = if (fill) colour else NA, colour = colour, alpha = alpha)
+          } else graphics::rect(z$x - half, z$lower, z$x + half, z$upper,
+            col = if (fill) grDevices::adjustcolor(colour, alpha.f = alpha) else NA, border = colour)
+        } else if (!fill) {
+          paths(z, colour, 2, line_width)
         } else if (gg) {
           chart <- chart + ggplot2::geom_polygon(data = z, ggplot2::aes(x = .data$x, y = .data$y),
-                                               fill = palette[j], alpha = alpha)
-        } else graphics::polygon(z$x, z$y, col = grDevices::adjustcolor(palette[j], alpha.f = alpha), border = NA)
+                                               fill = colour, alpha = alpha)
+        } else graphics::polygon(z$x, z$y, col = grDevices::adjustcolor(colour, alpha.f = alpha), border = NA)
       }
     }
     if (!is.null(p$pred)) {
       if (gg) {
-        geom <- if (is.null(p$levels)) ggplot2::geom_line else ggplot2::geom_point
-        chart <- chart + geom(data = p$pred, ggplot2::aes(x = .data$x, y = .data$y, colour = .data$group)) +
+        map <- ggplot2::aes(x = .data$x, y = .data$y, colour = .data$group)
+        geom <- if (is.null(p$levels)) ggplot2::geom_line(data = p$pred, map, linewidth = line_width / 2) else
+          ggplot2::geom_point(data = p$pred, map, shape = 18, size = 2.5)
+        chart <- chart + geom +
           ggplot2::scale_colour_manual(values = stats::setNames(palette, p$groups), name = p$by_name) +
           ggplot2::theme(legend.position = if (legend && length(p$groups) > 1L) "bottom" else "none")
       } else {
         for (j in seq_along(p$groups)) {
           z <- p$pred[p$pred$group_id == j, ]
           graphics::lines(z$x, z$y, type = if (is.null(p$levels)) "l" else "p", col = palette[j],
-                          lwd = 2, pch = 18)
+                          lwd = line_width, pch = 18)
         }
         if (legend && length(p$groups) > 1L) {
           graphics::legend("topright", legend = p$groups, col = palette, lty = 1, bty = "n")
@@ -1018,7 +1313,7 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
   }
   if (gg) {
     return(chart + ggplot2::geom_point(data = points, ggplot2::aes(x = .data$x, y = .data$y),
-      size = size * 2, shape = pch, colour = col, fill = bg))
+      size = size, shape = pch, colour = col, fill = bg))
   }
   graphics::points(points$x, points$y, pch = pch, cex = size, col = col, bg = bg)
   if (kind == "qqnorm") return(invisible(p[c("x","y")]))

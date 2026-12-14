@@ -138,7 +138,19 @@ add_loo <- function(object, ...) UseMethod("add_loo")
     inactive <- names(model$groups)[model$groups %in% gates[!on]]
     laws <- model$priors
     if (length(inactive)) laws[inactive] <- model$nulls[inactive]
-    likelihood <- .gaussian_evidence(analysis$y, analysis$se, analysis$design$matrix, laws[ids])
+    design <- analysis$design$matrix
+    for (id in names(model$modifiers)) {
+      multiplier <- model$modifiers[[id]]
+      if (is.character(multiplier)) {
+        source <- laws[[multiplier]]
+        if (source$distribution != "point") {
+          .unsupported("Deterministic quadrature with stochastic coefficient multipliers. Use add_marglik()")
+        }
+        multiplier <- source$lower
+      }
+      design[, id] <- multiplier * design[, id]
+    }
+    likelihood <- .gaussian_evidence(analysis$y, analysis$se, design, laws[ids])
     value <- .integrate_heterogeneity(likelihood, laws[["tau"]], analysis$y, analysis$se)
     value + sum(log(probabilities[on])) + sum(log1p(-probabilities[!on]))
   }, numeric(1))
@@ -215,6 +227,10 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   list(values = block, laws = plan$laws)
 }
 
+.integrated_cluster <- function(a) {
+  isTRUE(a$multilevel) && a$family == "normal" && !.selected(a) && is.null(a$V)
+}
+
 .bridge_likelihood <- function(a, plan) {
   force(a)
   force(plan)
@@ -232,7 +248,10 @@ add_loo <- function(object, ...) UseMethod("add_loo")
       }
       theta[plan$omega] <- weights[plan$map]
     }
-    .joint_log_lik(a, matrix(theta, nrow = 1L, dimnames = list(NULL, names(theta))))
+    if (!is.null(a$bias)) theta["bias_indicator"] <- 1
+    draws <- matrix(theta, nrow = 1L, dimnames = list(NULL, names(theta)))
+    if (.integrated_cluster(a)) return(sum(.cluster_terms(a, "cluster", TRUE, draws)))
+    .joint_log_lik(a, draws)
   }
 }
 
@@ -246,17 +265,26 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 .bridge_estimate <- function(a, parallel, cores, repetitions, method, maxiter, silent) {
   plan <- .bias_bridge_spec(a)
   extra <- if (length(plan$laws)) function(draws) .bias_bridge_coordinates(draws, plan)
+  integrated <- if (.integrated_cluster(a)) .auxiliary_names(a, "gamma") else character()
   result <- tryCatch(
     BayesTools::bt_bridge(a$fit, .bridge_likelihood(a, plan), extra = extra,
+      integrated_auxiliary = integrated, seed = a$controls$seed,
       method = method, repetitions = repetitions, maxiter = maxiter,
       cores = if (parallel) cores else 1L, silent = silent),
     bt_bridge_repetition_failure = function(e) {
       stop(errorCondition(conditionMessage(e),
-        class = c("RoBMA_marglik_repetition_failure", "RoBMA_marglik_error"), call = NULL))
+        class = c("RoBMA_marglik_repetition_failure", "RoBMA_marglik_error"), parent = e, call = NULL))
+    },
+    BayesTools_marglik_rank_deficiency = function(e) {
+      stop(errorCondition(conditionMessage(e),
+        class = c("RoBMA_marglik_rank_deficiency", "RoBMA_marglik_error"), parent = e, call = NULL,
+        reason = e$reason, rank = e$rank, n_coordinates = e$n_coordinates, n_draws = e$n_draws,
+        dependent_coordinates = e$dependent_coordinates))
     },
     bt_bridge_error = function(e) .evidence_error(conditionMessage(e))
   )
-  list(value = result$logml, bridge = result$bridge)
+  list(value = result$logml, bridge = result$bridge,
+       diagnostics = result[setdiff(names(result), c("bridge", "logml"))])
 }
 
 logml.brma <- function(x, ...) {
@@ -288,6 +316,7 @@ add_marglik.brma <- function(object, parallel = NULL, cores = NULL, repetitions 
   } else do.call(.bridge_estimate, c(list(a = a), settings))
   updated <- .with_result(object, "logml", result$value)
   updated <- .with_result(updated, "bridge", result$bridge)
+  updated <- .with_result(updated, "marglik_diagnostics", result$diagnostics)
   .with_result(updated, "evidence_control", settings)
 }
 

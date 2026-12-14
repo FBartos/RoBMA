@@ -48,7 +48,8 @@ predictor, respectively.}
 \code{"scale"}, \code{"bias"} or \code{"random"} to resolve names.}
 \item{standardized_coefficients}{Use the fitted design coordinates. False
 projects supported terms to the original predictor basis.}
-\item{output_measure}{Reserved for future changes of effect measure.}
+\item{output_measure}{Optional output units for a fitted location
+intercept. Conversion includes the density Jacobian.}
 \item{transform}{Use \code{"exp"} or \code{"tanh"} to change the display
 scale. The density includes the change of variables.}
 \item{plot_type}{Either \code{"base"} or \code{"ggplot"}.}
@@ -58,6 +59,21 @@ without writing to the console. For plotting, supply \code{n_points},
 \code{\link{draw_plot}}.}
 }
 \details{
+Student factor contrasts use the joint radial scale, including its
+degrees of freedom. The displayed prior of a partial ordered level
+integrates over the corresponding beta sum of Dirichlet increments.
+The smooth portions of hierarchical shrinkage and allocated SD priors
+are computed by deterministic quadrature over their declared scale laws.
+This display approximation does not enter posterior inference. The
+plot omits exact singularities at zero and represents atoms separately.
+
+For a scale regression, \code{"log_tau_intercept"} returns the log-SD
+intercept. \code{"exp(intercept)"} and \code{"tau"} display its natural
+scale. With \code{standardized_coefficients = FALSE} the distribution
+includes the shift from centering of Gaussian slopes.
+For random effects, select the quantity by name, e.g.
+\code{"tau(x)"}, \code{"tau2_prop(x)"} or \code{"rho(intercept,x)"}.
+Use \code{component = "random"} to disambiguate a selection.
 Prepare an independent plot record with
 \code{prepare_plot(x, "prior", parameter)}. The continuous curve includes its
 probability weight, while point masses appear separately. The location prior

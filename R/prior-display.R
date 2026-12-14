@@ -1,63 +1,4 @@
-# Every reported law is a mixture of scaled scalar components. An exact
-# point is always separate from the continuous density of the same term.
-.prior_component <- function(law, mass = 1, multiplier = 1) {
-  list(law = law, mass = unname(mass), multiplier = unname(multiplier))
-}
-
-.coordinate_prior <- function(a, key, conditional = FALSE, multiplier = 1) {
-  alt <- a$priors[[key]]
-  null <- a$nulls[[key]]
-  if (!inherits(alt, "bt_law")) .invalid(paste("Unknown prior coordinate", key))
-  if (is.null(null) || conditional) return(list(.prior_component(alt, 1, multiplier)))
-  probability <- a$model$inclusion[[a$model$groups[[key]]]]
-  list(.prior_component(null, 1 - probability, multiplier),
-       .prior_component(alt, probability, multiplier))
-}
-
-.linear_prior <- function(a, W, event, conditional) {
-  result <- lapply(seq_len(nrow(W)), function(i) {
-    weights <- .contrast_row(W, i)
-    active <- weights[weights != 0]
-    if (!length(active)) return(list(.prior_component(prior("point", list(0)))))
-    structured <- vapply(a$priors[names(active)], inherits, logical(1), "structured_law")
-    if (any(structured)) {
-      if (!all(structured)) .unsupported("A mixed structured and scalar prior projection")
-      owners <- unique(a$model$groups[names(active)])
-      if (length(owners) != 1L) .unsupported("A projection over several structured priors")
-      law <- a$priors[[names(active)[1L]]]
-      if (law$distribution == "regularized" && law$family == "ridge" && is.numeric(law$scale)) {
-        total <- prior("normal", list(0, law$scale * sqrt(sum(active^2))))
-      } else if (law$distribution == "ordered") {
-        units <- Filter(function(unit) unit$term == owners && any(unit$ids %in% names(active)), a$model$structured$units)
-        if (length(units) != 1L) .unsupported("A contrast across ordered slices")
-        unit <- units[[1L]]
-        w <- weights[unit$ids]
-        w[!unit$ids %in% names(weights)] <- 0
-        if (is.null(unit$fixed) && length(unique(w)) != 1L) {
-          .unsupported("Intermediate ordered levels with a random allocation")
-        }
-        multiplier <- if (is.null(unit$fixed)) w[[1L]] else sum(w * unit$fixed)
-        if (multiplier == 0) return(list(.prior_component(prior("point", list(0)))))
-        total <- law$total
-      } else .unsupported("This structured marginal density")
-      parts <- .coordinate_prior(a, names(active)[1L], conditional)
-      parts[[length(parts)]] <- .prior_component(total, parts[[length(parts)]]$mass,
-        if (law$distribution == "ordered") multiplier else 1)
-      return(parts)
-    }
-    if (length(active) == 1L) {
-      return(.coordinate_prior(a, names(active), conditional, active[[1L]]))
-    }
-    law <- BayesTools::bt_linear_law(a$model, active, conditional = conditional, event = event)
-    lapply(seq_len(nrow(law)), function(j) {
-      component <- if (law$sd[j] == 0) prior("point", list(law$mean[j])) else
-        prior("normal", list(law$mean[j], law$sd[j]))
-      .prior_component(component, law$probability[j])
-    })
-  })
-  setNames(result, rownames(W))
-}
-
+# Resolve public selectors before preparing plot data or printed laws.
 .prior_selector <- function(parameter, parameter_mods, parameter_scale, component) {
   if (!is.character(component) || length(component) != 1L ||
       !component %in% c("auto", "mods", "location", "scale", "bias", "random")) {
@@ -85,7 +26,10 @@
 
 .prior_request <- function(object, parameter, component, standardized, conditional) {
   if (inherits(object, "bt_law")) {
-    if (inherits(object, "structured_law")) .unsupported("An unbound structured prior display")
+    if (!is.null(object$factor_law)) return(list(prior = list(.prior_component(object$factor_law))))
+    if (inherits(object, "structured_law") || inherits(object, "bt_dirichlet")) {
+      .unsupported("An unbound structured prior display")
+    }
     return(list(prior = list(.prior_component(object))))
   }
   if (inherits(object, "bias_mechanism")) {
@@ -103,13 +47,46 @@
 
   # Intercepts on the scale predictor have a positive SD law. They are
   # distinct from the Normal laws on its log-scale slopes.
-  if (parameter == "weightfunction") parameter <- "omega"
-  if (parameter %in% c("tau", "heterogeneity", "log_tau_intercept")) {
-    if (!component %in% c("auto", "scale", "random")) .invalid("Heterogeneity is not a location term.")
-    if (!standardized && !is.null(a$scale) && any(a$scale$center != 0)) {
-      .unsupported("A shifted scale intercept law")
+  if (!is.null(a$component_scale) && component %in% c("scale", "random", "auto")) {
+    if (parameter %in% c("tau", "heterogeneity", "exp(intercept)", "log_tau_intercept")) {
+      .invalid("Select a component scale by its fitted name.")
     }
-    return(list(tau = .coordinate_prior(a, "tau", conditional)))
+    label <- if (endsWith(parameter, ": tau")) sub(": tau$", ": exp(intercept)", parameter) else parameter
+    target <- .scale_reference(a, label)
+    if (!is.null(target)) {
+      d <- target$root$design
+      if (target$term == "intercept") {
+        id <- if (isTRUE(target$logged)) "log_tau_intercept" else "tau"
+        return(setNames(list(.scale_prior(a, id, standardized, conditional, target$root)), target$key))
+      }
+      W <- .term_matrix(a, target$term, standardized, d = d)[, -1L, drop = FALSE]
+      rownames(W) <- paste0(target$root$label, ": ", rownames(W))
+      return(.linear_prior(a, W, paste0(target$root$prefix, target$term), conditional))
+    }
+    if (startsWith(label, "tau(")) {
+      block <- match(label, paste0("tau(", names(a$mv$blocks), ")"))
+      if (!is.na(block)) {
+        root <- a$component_scale$roots[[a$component_scale$block_root[block]]]
+        total <- .scale_prior(a, "tau", standardized, conditional, root)
+        if (length(root$blocks) == 1L) return(setNames(list(total), label))
+        if (!standardized) .unsupported("A shifted log scale with nested variance allocation")
+        fraction <- .path_fraction(a$mv$component_plan$paths[[block]])
+        return(setNames(list(.allocated_sd(total, fraction)), label))
+      }
+    }
+  }
+  if (parameter == "weightfunction") parameter <- "omega"
+  if (parameter %in% c("tau", "heterogeneity", "log_tau_intercept", "exp(intercept)")) {
+    if (!component %in% c("auto", "scale", "random")) .invalid("Heterogeneity is not a location term.")
+    label <- if (parameter == "heterogeneity") "tau" else parameter
+    return(setNames(list(.scale_prior(a, label, standardized, conditional)), label))
+  }
+  if (component %in% c("random", "auto") &&
+      !parameter %in% c(a$design$terms, a$scale$terms) &&
+      (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" || endsWith(parameter, ": tau"))) {
+    label <- if (endsWith(parameter, ": tau")) paste0("tau(", sub(": tau$", "", parameter), ")") else parameter
+    parts <- .random_prior(a, label, standardized, conditional)
+    if (!is.null(parts)) return(setNames(list(parts), label))
   }
   if (component == "auto") {
     in_scale <- parameter %in% a$scale$terms
@@ -155,82 +132,50 @@
   if (parameter %in% a$design$ids) parameter <- a$design$terms[match(parameter, a$design$ids)]
   if (inherits(object, "marginal_means.brma")) {
     target <- .target(object, parameter, standardized)
-    return(.linear_prior(a, target$weights, target$gate, conditional))
+    return(.linear_prior(a, target$weights, target$gate, conditional, target$dynamic))
   }
   term <- .term(a, parameter)
-  .linear_prior(a, .term_matrix(a, term, standardized), term, conditional)
-}
-
-# A tail sum of Dirichlet probabilities has a beta marginal. Quantile
-# inversion includes the unit-weight branches of the full prior mixture.
-.prior_weights <- function(bias, local, conditional = FALSE) {
-  if (!"selection" %in% bias$kind) .invalid("The model has no selection branch.")
-  one <- local && length(bias$branches) == 1L
-  cuts <- if (one) c(0, bias$branches[[1L]]$steps, 1) else bias$cuts
-  keep <- if (conditional) which(bias$kind == "selection") else seq_along(bias$kind)
-  mass <- bias$prior[keep] / sum(bias$prior[keep])
-  rows <- lapply(seq_len(length(cuts) - 1L), function(i) {
-    laws <- lapply(seq_along(keep), function(j) {
-      k <- keep[j]
-      branch <- bias$branches[[k]]
-      bin <- if (branch$kind != "selection") 1L else if (one) i else bias$map[[k]][i]
-      if (bin == 1L || branch$weights$type == "fixed") {
-        value <- if (bin == 1L) 1 else branch$weights$omega[bin]
-        return(prior("point", list(value)))
-      }
-      if (branch$weights$type != "cumulative") .unsupported("This selection-weight law")
-      alpha <- branch$weights$alpha
-      left <- sum(alpha[seq_len(bin - 1L)])
-      right <- sum(alpha[bin:length(alpha)])
-      prior("beta", list(right, left))
-    })
-    means <- vapply(laws, function(law) {
-      if (law$distribution == "point") law$lower else
-        law$parameters$alpha / (law$parameters$alpha + law$parameters$beta)
-    }, numeric(1))
-    q <- function(p) {
-      left <- 0
-      right <- max(vapply(laws, function(law) law$upper, 0))
-      for (iteration in seq_len(65L)) {
-        mid <- left + (right-left) / 2
-        if (sum(mass * vapply(laws, BayesTools::bt_cdf, 0, x = mid)) >= p) right <- mid else left <- mid
-      }
-      right
-    }
-    c(low = q(.025), y = sum(mass * means), high = q(.975))
-  })
-  structure(list(cuts = cuts, bins = do.call(rbind, rows)), class = "bias_prior_band")
+  mapped <- .map_contributions(a, .term_matrix(a, term, standardized), term)
+  .linear_prior(a, mapped$weights, term, conditional, mapped$dynamic)
 }
 
 .prior_density_parts <- function(components, label, n, transform, window) {
   point <- vapply(components, function(part) part$law$distribution == "point", logical(1))
   spikes <- curves <- NULL
-  apply_transform <- switch(transform, identity = identity, exp = exp, tanh = tanh)
+  convert <- function(x) {
+    if (is.list(transform)) {
+      return(.effect_transform(x, transform$source, transform$to, transform$link, derivative = TRUE))
+    }
+    value <- switch(transform, identity = x, exp = exp(x), tanh = tanh(x))
+    list(value = value, derivative = switch(transform, identity = 1, exp = value, tanh = 1 - value^2))
+  }
   if (any(point)) {
     x <- vapply(components[point], function(p) p$multiplier * p$law$lower, 0)
     mass <- vapply(components[point], function(p) p$mass, 0)
     support <- unique(x)
     probability <- vapply(support, function(at) sum(mass[x == at]), 0)
-    spikes <- data.frame(x = apply_transform(support), mass = probability, group = label)
+    spikes <- data.frame(x = convert(support)$value, mass = probability, group = label)
   }
   if (any(!point)) {
     smooth <- components[!point]
+    singular <- any(vapply(smooth, function(p) isTRUE(p$law$singular), logical(1)))
+    if (singular && n %% 2L) n <- n + 1L
     grid <- lapply(smooth, function(p) {
-      limits <- BayesTools::bt_quantile(p$law, c(.001, .999))
-      for (i in 1:2) {
-        bound <- c(p$law$lower, p$law$upper)[i]
-        if (is.finite(bound) && is.finite(BayesTools::bt_log_density(p$law, bound))) limits[i] <- bound
-      }
+      limits <- .curve_range(p$law)
       p$multiplier * seq(limits[1L], limits[2L], length.out = n)
     })
     x <- if (is.null(window)) sort(unique(unlist(grid, use.names = FALSE))) else
       seq(window[1L], window[2L], length.out = n)
+    if (singular) x <- x[x != 0]
     y <- numeric(length(x))
     for (p in smooth) {
-      y <- y + p$mass * exp(BayesTools::bt_log_density(p$law, x / p$multiplier)) / abs(p$multiplier)
+      at <- x / p$multiplier
+      density <- .prior_pdf(p$law, at)
+      y <- y + p$mass * density / abs(p$multiplier)
     }
-    image <- apply_transform(x)
-    jacobian <- switch(transform, identity = 1, exp = image, tanh = 1 - image^2)
+    result <- convert(x)
+    image <- result$value
+    jacobian <- result$derivative
     if (any(!is.finite(image)) || any(!is.finite(y)) || any(jacobian <= 0)) {
       .plot_error("The requested prior grid is not finite. Supply a narrower prior_range.")
     }
@@ -252,11 +197,20 @@
   .plot_flag(opts$conditional, "conditional")
   .plot_flag(opts$standardized_coefficients, "standardized_coefficients")
   .plot_flag(opts$rescale_p_values, "rescale_p_values")
-  if (!is.null(opts$output_measure)) .unsupported("Changing the prior measurement scale")
+  if (!is.null(opts$output_measure) && (!inherits(object, "brma") ||
+      (!is.null(parameter) && !parameter %in% c("mu", "effect", "intercept", "mu_intercept")))) {
+    .invalid("A measurement conversion requires the location intercept of an analysis.")
+  }
   if (!is.null(opts$transform) && !is.null(opts$transformation)) .invalid("Select a single transformation.")
   transform <- if (is.null(opts$transform)) opts$transformation else opts$transform
   if (is.null(transform)) transform <- "identity"
+  if (is.character(transform)) transform <- tolower(transform)
   .plot_choice(transform, c("identity", "exp", "tanh"), "transform")
+  if (!is.null(opts$output_measure)) {
+    if (transform == "tanh") .invalid("Specify either output_measure or a tanh transformation.")
+    measure <- .analysis(object, allow_prior = TRUE)$measure
+    transform <- list(source = measure, to = opts$output_measure, link = transform)
+  }
   n <- opts$n_points
   .plot_require(.positive(n) && n == floor(n) && n >= 2L, "Supply at least two prior grid points.")
   limits <- opts$prior_range
@@ -268,7 +222,7 @@
   parts <- .prior_request(object, selected$parameter, selected$component,
                           opts$standardized_coefficients, opts$conditional)
   if (inherits(parts, "bias_prior_band")) {
-    if (transform != "identity" || !is.null(limits)) .unsupported("Transforming a weightfunction")
+    if (!identical(transform, "identity") || !is.null(limits)) .unsupported("Transforming a weightfunction")
     cuts <- parts$cuts
     ticks <- if (opts$rescale_p_values) seq(0, 1, length.out = length(cuts)) else cuts
     line <- data.frame(x = as.vector(rbind(ticks[-length(ticks)], ticks[-1L])),
@@ -349,6 +303,8 @@ plot_prior <- function(x, ...) UseMethod("plot_prior")
     }
     return(if (x$kind == "none") "None" else paste(x$kind, .law_label(x$law)))
   }
+  if (x$distribution %in% c("integrated", "mapped", "product", "rotation")) return(x$label)
+  if (inherits(x, "bt_dirichlet")) return(paste("Dirichlet", paste(x$parameters$alpha, collapse = ", ")))
   if (inherits(x, "structured_law")) {
     if (x$distribution == "ordered") {
       allocation <- if (is.null(x$allocation)) "flat Dirichlet" else if (is.numeric(x$allocation)) {
@@ -356,7 +312,13 @@ plot_prior <- function(x, ...) UseMethod("plot_prior")
       } else paste("Dirichlet", paste(x$allocation$alpha, collapse = ", "))
       return(paste(x$contrast, "total", .law_label(x$total), allocation))
     }
+    if (!is.null(x$factor_law)) {
+      scalar <- x$factor_law
+      scalar$parameters$scale <- scalar$parameters$scale * x$multiplier
+      return(paste(x$contrast, "multivariate", .law_label(scalar)))
+    }
     scale <- if (is.numeric(x$scale)) x$scale else .law_label(x$scale)
+    if (x$multiplier != 1) scale <- paste(scale, "coefficient multiplier", x$multiplier)
     return(paste(x$family, "global scale", scale,
                  if (!is.null(x$slab_scale)) paste("slab scale", x$slab_scale, "df", x$slab_df) else ""))
   }
@@ -411,12 +373,19 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
     location <- unique(a$design$terms)
     location[location == "intercept"] <- "mu"
     scales <- setdiff(unique(a$scale$terms), "intercept")
-    requests <- c(setNames(as.list(location), location),
-                  setNames(list("tau"), "tau"))
-    if (length(scales)) {
-      requests <- c(requests, setNames(as.list(scales), paste0("scale:", scales)))
+    requests <- setNames(as.list(location), location)
+    consumed <- c(a$design$ids, a$scale$ids, "tau")
+    if (is.null(a$component_scale)) {
+      requests$tau <- "tau"
+      if (length(scales)) {
+        requests <- c(requests, setNames(as.list(scales), paste0("scale:", scales)))
+      }
+    } else for (root in a$component_scale$roots) {
+      consumed <- c(consumed, root$id, root$ids)
+      requests[[paste0("scale:", root$id)]] <- root$id
+      for (key in unique(root$groups)) requests[[key]] <- key
     }
-    for (id in setdiff(names(a$priors), c(a$design$ids, a$scale$ids, "tau"))) requests[[id]] <- id
+    for (id in setdiff(names(a$priors), consumed)) requests[[id]] <- id
     if (!is.null(a$midpoint)) {
       id <- if (a$family == "binomial") "pi" else "phi"
       requests[[id]] <- id
@@ -437,10 +406,10 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
   }
   out <- lapply(seq_along(requests), function(i) {
     term <- requests[[i]]
-    if (owner[i] %in% c("mods", "auto") && term %in% a$design$terms) {
-      id <- a$design$ids[match(term, a$design$terms)]
+    design <- if (owner[i] == "scale") a$scale else a$design
+    if (standardized_coefficients && term %in% design$terms) {
+      id <- design$ids[match(term, design$terms)]
       if (inherits(a$priors[[id]], "structured_law")) {
-        if (!standardized_coefficients) .unsupported("Re-expressing a structured prior on another basis")
         return(.print_measure(setNames(list(.coordinate_prior(a, id)), term), silent))
       }
     }
@@ -461,8 +430,8 @@ plot.only_priors.brma <- function(x, ...) plot_prior(x, ...)
 .plot_prior_request <- function(x, parameter, plot_type, ..., component = "auto",
                                 standardized_coefficients = TRUE, output_measure = NULL, transform = NULL,
                                 transformation = NULL, n_points = 1000L, prior_range = NULL, par_name = NULL,
-                                rescale_p_values = TRUE) {
-  data <- prepare_plot(x, "prior", parameter = parameter, component = component,
+                                rescale_p_values = TRUE, conditional = FALSE) {
+  data <- prepare_plot(x, "prior", parameter = parameter, component = component, conditional = conditional,
                        standardized_coefficients = standardized_coefficients, output_measure = output_measure,
                        transform = transform, transformation = transformation,
                        n_points = n_points, prior_range = prior_range, par_name = par_name,

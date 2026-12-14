@@ -35,6 +35,104 @@
   }
 }
 
+# Condition on all nuisance draws, including allocations shared across
+# coefficients. A fixed SD with a random share is sampled through the
+# allocation. Otherwise vary the SD, retaining the realized share.
+.scalar_plan <- function(a, projection, rows, method) {
+  draws <- a$draws[rows, , drop = FALSE]
+  n <- length(rows)
+  index <- projection$index[rows]
+  x <- projection$raw[!as.logical(projection$atom)]
+  branches <- projection$branches
+  active <- branches[unique(index)]
+  if (all(vapply(active, function(s) s$fixed && !is.null(s$scale_shift), logical(1)))) {
+    # With a positive fixed intercept the entire moving coordinate is
+    # the affine log-SD shift. Normalize it directly on the log scale.
+    plan <- .ordinate_plan(a, active[[1L]]$scale_shift$weights, rows, method)
+    intercept <- log(vapply(branches, function(s) s$shift, 0)[index])
+    plan$inverse <- function(i, at) {
+      use <- at > 0
+      jac <- rep(-Inf, length(at))
+      jac[use] <- -log(at[use])
+      list(value = -jac - intercept[i], log_jacobian = jac)
+    }
+    plan$display <- x
+    return(plan)
+  }
+  inverse <- NULL
+  if (length(branches) == 1L && !is.null(branches[[1L]]$rotation)) {
+    rot <- branches[[1L]]$rotation
+    r <- rot$shift + rot$slope * draws[, rot$id]
+    x <- draws[, branches[[1L]]$id]
+    inverse <- function(i, at) .rotation_inverse(at, r[i], rot$c)
+  }
+  lower <- upper <- numeric(n)
+  moving <- character()
+  shift <- scale <- numeric(n)
+  for (j in unique(index)) {
+    s <- branches[[j]]
+    use <- index == j
+    if (s$slope == 0) {
+      if (!is.null(s$scale_shift)) .density_stop("A fixed scale with stochastic slopes needs a slope-coordinate density. Use KDE.", kind = "method")
+      id <- s$split$id
+      limits <- c(s$split$law$lower, s$split$law$upper)
+      if (s$split$reverse) limits <- 1 - rev(limits)
+      lower[use] <- s$shift * sqrt(limits[1L])
+      upper[use] <- s$shift * sqrt(limits[2L])
+    } else {
+      id <- s$id
+      shift[use] <- s$shift
+      scale[use] <- s$slope
+      if (!is.null(s$correlation)) {
+        shift[use] <- s$correlation$lower[rows[use]]
+        scale[use] <- s$correlation$upper[rows[use]] - shift[use]
+      }
+      if (!is.null(s$scale_shift)) scale[use] <- scale[use] * s$scale_shift$multiplier[rows[use]]
+      if (!is.null(s$split)) {
+        scale[use] <- s$slope * sqrt(.split_values(s$split, draws[use, , drop = FALSE]))
+      }
+      bounds <- sort(s$slope * c(s$law$lower, s$law$upper))
+      lower[use] <- shift[use] + bounds[1L] * (scale[use] / s$slope)
+      upper[use] <- shift[use] + bounds[2L] * (scale[use] / s$slope)
+    }
+    moving <- c(moving, id)
+  }
+  location <- .location(a)[rows, , drop = FALSE]
+  kernel <- function(i, candidate) {
+    selected <- draws[i, , drop = FALSE]
+    log_density <- numeric(length(i))
+    for (j in unique(index[i])) {
+      s <- branches[[j]]
+      use <- which(index[i] == j)
+      value <- candidate[use]
+      if (s$slope == 0) {
+        p <- (value / s$shift)^2
+        selected <- .replace_share(selected, use, s$split, p)
+        log_density[use] <- log(.split_law(s$split, p)$density) + log(2 * value / s$shift^2)
+      } else {
+        multiplier <- scale[i[use]]
+        raw <- (value - shift[i[use]]) / multiplier
+        if (!is.null(s$allocation)) {
+          selected <- .replace_share(selected, use, s$allocation, raw)
+        } else selected[use, s$id] <- raw
+        log_density[use] <- BayesTools::bt_log_density(s$law, raw) - log(abs(multiplier))
+      }
+    }
+    eta <- location[i, , drop = FALSE]
+    if (any(moving %in% unlist(Filter(is.character, a$model$modifiers), use.names = FALSE))) {
+      eta <- BayesTools::bt_contributions(a$model, selected) %*% t(a$design$matrix)
+    }
+    log_density + .conditional_loglik(a, rows[i], eta,
+                                       .study_scales(a, selected), draws = selected)
+  }
+  nuisance <- if (method == "IWMDE") {
+    stable <- setdiff(names(a$priors), moving)
+    draws[, stable, drop = FALSE]
+  }
+  list(x = x, log_kernel = kernel, gaussian = NULL, lower = lower, upper = upper, nuisance = nuisance,
+       inverse = inverse, display = projection$raw[!as.logical(projection$atom)])
+}
+
 .ordinate_plan <- function(a, weights, rows, method) {
   .density_check_family(a, method)
   model <- a$fit$model
@@ -52,9 +150,17 @@
       use <- active[, j] == state
       if (!any(use)) next
       law <- if (state) chart$priors[[ids[j]]] else chart$nulls[[ids[j]]]
+      if (inherits(law, "structured_law")) {
+        .density_stop("The active shrinkage law requires joint prior integration.", kind = "method")
+      }
       if (law$distribution != "point") {
         moving[use, j] <- TRUE
-        laws[[length(laws) + 1L]] <- list(column = j, use = use, law = law)
+        monitors <- if (state) chart$scale_ids else chart$null_scale_ids
+        multiplier <- if (state) chart$multipliers else chart$null_multipliers
+        conditional_sd <- if (ids[j] %in% names(monitors)) {
+          a$draws[rows, monitors[[ids[j]]]] * multiplier[[ids[j]]]
+        }
+        laws[[length(laws) + 1L]] <- list(column = j, use = use, law = law, sd = conditional_sd)
       }
     }
   }
@@ -76,7 +182,11 @@
     high <- x[use] + (law$upper - from) / v
     left[use] <- pmax(left[use], pmin(low, high))
     right[use] <- pmin(right[use], pmax(low, high))
-    if (law$distribution == "normal") {
+    if (!is.null(component$sd)) {
+      var <- component$sd[use]^2
+      gradient[use] <- gradient[use] - from * v / var
+      precision[use] <- precision[use] + v^2 / var
+    } else if (law$distribution == "normal") {
       p <- law$parameters
       gradient[use] <- gradient[use] + (p$mean - from) * v / p$sd^2
       precision[use] <- precision[use] + (v / p$sd)^2
@@ -93,11 +203,19 @@
   }
   theta <- time <- NULL
   change_tau <- identical(ids, "tau")
+  component_slope <- all(ids %in% unlist(lapply(a$component_scale$roots, "[[", "ids"), use.names = FALSE))
   random <- length(ids) == 1L && ids %in% c("rho", a$mv$structure$cor_id)
   ordinary <- setdiff(ids, names(chart$ordered))
   if (all(ordinary %in% a$design$ids)) {
     X <- a$design$matrix
-    theta <- direction[, match(ordinary, ids), drop = FALSE] %*% t(X[, ordinary, drop = FALSE])
+    rate <- direction[, match(ordinary, ids), drop = FALSE]
+    for (id in intersect(ordinary, names(model$modifiers))) {
+      multiplier <- model$modifiers[[id]]
+      if (is.character(multiplier)) multiplier <- a$draws[rows, multiplier]
+      k <- match(id, ordinary)
+      rate[, k] <- rate[, k] * multiplier
+    }
+    theta <- rate %*% t(X[, ordinary, drop = FALSE])
     # A total changes every increment in its slice in the retained share
     # proportions. Shared allocation coordinates are never re-sampled.
     for (unit in chart$ordered) {
@@ -109,7 +227,7 @@
     }
   } else if (!change_tau && !is.null(a$scale) && all(ids %in% a$scale$ids)) {
     time <- direction %*% t(a$scale$matrix[, ids, drop = FALSE])
-  } else if (!change_tau && !random) {
+  } else if (!change_tau && !random && !component_slope) {
     .density_stop("Unsupported replacement coordinate.", kind = "method")
   }
 
@@ -117,7 +235,7 @@
   location <- mu_all[rows, , drop = FALSE]
   tau <- .tau_draws(a)[rows, , drop = FALSE]
   gaussian <- matrix(NA_real_, n, 2L)
-  if (identical(a$family, "normal") && !is.null(theta)) {
+  if (identical(a$family, "normal") && !is.null(theta) && is.null(a$selection)) {
     if (!is.null(a$bias)) {
       mechanism <- a$bias$kind[a$draws[rows, "bias_indicator"]]
       normal <- normal & mechanism != "selection"
@@ -163,12 +281,18 @@
       }
     } else if (!is.null(time)) {
       scale <- scale * exp(delta * time[i, , drop = FALSE])
-    } else if (!random) {
+    } else if (!random && !component_slope) {
       eta <- eta + delta * theta[i, , drop = FALSE]
     }
-    if (random) {
+    if (any(ids %in% unlist(Filter(is.character, model$modifiers), use.names = FALSE))) {
       changed <- a$draws[rows[i], , drop = FALSE]
       changed[, ids] <- candidate / weights[1L]
+      eta <- BayesTools::bt_contributions(model, changed) %*% t(a$design$matrix)
+    }
+    if (component_slope || random) {
+      changed <- a$draws[rows[i], , drop = FALSE]
+      changed[, ids] <- z[i, , drop = FALSE] + delta * direction[i, , drop = FALSE]
+      if (component_slope) scale <- .study_scales(a, changed)
       value <- .conditional_loglik(a, rows[i], eta, scale, draws = changed)
     } else {
       value <- .conditional_loglik(a, rows[i], eta, scale)
@@ -180,7 +304,10 @@
       changed <- if (length(ids) == 1L) candidate[use] / weights[1L] else {
         z[i[use], j] + delta[use] * direction[i[use], j]
       }
-      value[use] <- value[use] + BayesTools::bt_log_density(component$law, changed)
+      increment <- if (is.null(component$sd)) BayesTools::bt_log_density(component$law, changed) else {
+        stats::dnorm(changed, 0, component$sd[i[use]], log = TRUE)
+      }
+      value[use] <- value[use] + increment
     }
     value
   }
@@ -190,7 +317,7 @@
     # Never fit a weight against any column that contains the focal draw.
     # Multi-term residuals may have deficient rank, handled by QR.
     moving_ids <- unlist(lapply(chart$ordered, function(u) u$ids), use.names = FALSE)
-    stable <- setdiff(names(model$priors), c(ids, moving_ids))
+    stable <- setdiff(c(names(model$priors), unique(unname(c(chart$scale_ids, chart$null_scale_ids)))), c(ids, moving_ids))
     stable <- intersect(stable, colnames(a$draws))
     nuisance <- a$draws[rows, stable, drop = FALSE]
     if (length(ids) > 1L) nuisance <- cbind(nuisance, (z - x * direction)[, -1L, drop = FALSE])
@@ -200,7 +327,8 @@
     }
   }
   list(x = x, log_kernel = log_kernel, gaussian = gaussian,
-       lower = left, upper = right, nuisance = nuisance)
+       lower = left, upper = right, nuisance = nuisance,
+       log_link = !is.null(time) || component_slope)
 }
 
 .ordinate_result <- function(a, target, projected, at, method, control, label, plot = FALSE) {
@@ -210,13 +338,17 @@
   rows <- which(keep)[active]
   tag <- if (plot) "plot" else "ordinate"
   result <- tryCatch({
-    plan <- .ordinate_plan(a, target$weights, rows, method)
-    BayesTools::bt_ordinate(
+    plan <- if (!is.null(target$cases)) .scalar_plan(a, projected, rows, method) else {
+      .ordinate_plan(a, target$weights, rows, method)
+    }
+    out <- BayesTools::bt_ordinate(
       x = plan$x, at = at, log_kernel = plan$log_kernel,
       lower = plan$lower, upper = plan$upper, gaussian = plan$gaussian, nuisance = plan$nuisance,
       ids = rows, chain = a$chain[rows], method = method, control = control,
-      population = list(chain = a$chain[keep], active = active)
+      population = list(chain = a$chain[keep], active = active), inverse = plan$inverse,
+      normalization_chart = if (isTRUE(plan$log_link)) "logistic" else "tangent"
     )
+    out
   }, error = function(e) {
     reason <- conditionMessage(e)
     failure <- .density_diagnostics_row(a, method, label, at[1L], control, length(rows), reason = reason)
@@ -224,7 +356,8 @@
   })
   diagnostic <- .density_diagnostics_row(a, method, label, at, control, length(rows), result)
   if (plot) {
-    .density_check_curve(diagnostic, plan$x, a$events[rows, , drop = FALSE])
+    .density_check_curve(diagnostic, if (is.null(plan$display)) plan$x else plan$display,
+                         a$events[rows, , drop = FALSE])
   } else {
     if (diagnostic$status != "ok") .density_stop(diagnostic$failure_reason, diagnostic, tag)
     if (nzchar(diagnostic$warnings)) {
@@ -312,7 +445,9 @@
     estimator = if (q) "q_grid_cmde" else "iwmde",
     internal_method = if (q) "conditional_density" else "chen_ratio",
     working_distribution = if (q) NA_character_ else "conditional_normal",
-    normalization_basis = if (closed) "exact_gaussian" else "transformed_quadrature",
+    normalization_basis = if (closed) "exact_gaussian" else if (identical(result$normalization_chart, "logistic")) {
+      "logistic_quadrature"
+    } else "transformed_quadrature",
     ordered_error_status = NA_character_, block_numerator_relative_error = NA_real_,
     block_denominator_relative_error = NA_real_, block_max_order = NA_integer_,
     block_max_panels = NA_integer_, block_native_nodes = NA_integer_,
@@ -367,22 +502,36 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
   x
 }
 
-.posterior_density <- function(object, parameter, conditional, method, control = NULL) {
+.posterior_density <- function(object, parameter, conditional, method, control = NULL,
+                               standardized = FALSE, level = NULL) {
   a <- .analysis(object)
   method <- .density_method(method)
   control <- .density_controls(method, control)
   .density_check_family(a, method)
-  target <- .target(object, parameter)
-  if (!is.null(target$defined) && !all(target$defined)) conditional <- TRUE
-  labels <- rownames(target$weights)
+  scalar <- if (!inherits(object, "marginal_means.brma")) .scalar_target(a, parameter, standardized)
+  if (is.null(scalar)) {
+    target <- .target(object, parameter, standardized)
+    .require_affine(target)
+    labels <- rownames(target$weights)
+  } else {
+    target <- scalar
+    labels <- target$term
+  }
+  if (!is.null(level)) {
+    key <- sub("^[^[]+\\[(dif: )?([^]]+)\\]$", "\\2", labels)
+    use <- match(level, key)
+    if (anyNA(use) || anyDuplicated(use) || is.null(dim(target$weights))) .invalid("Unknown or repeated density level.")
+    target$weights <- target$weights[use, , drop = FALSE]
+    labels <- labels[use]
+  }
   curves <- spikes <- list()
   retained <- integer(length(labels))
   for (j in seq_along(labels)) {
     t <- target
-    t$weights <- .contrast_row(target$weights, j)
+    if (is.null(scalar)) t$weights <- .contrast_row(target$weights, j)
     z <- .project_target(a, t, conditional && any(t$weights != 0))
     retained[j] <- nrow(z$values)
-    x <- as.numeric(z$values)
+    x <- if (is.null(scalar)) as.numeric(z$values) else z$raw
     atoms <- as.logical(z$atom)
     if (any(atoms)) {
       points <- unique(x[atoms])
@@ -391,7 +540,9 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
     }
     if (all(atoms)) next
     active <- x[!atoms]
-    bounds <- BayesTools::bt_continuous_support(a$fit$model, t$weights, conditional, t$gate)
+    bounds <- if (!is.null(scalar)) .scalar_bounds(z) else {
+      BayesTools::bt_continuous_support(a$fit$model, t$weights, conditional, t$gate)
+    }
     spread <- stats::sd(active)
     if (!is.finite(spread) || spread <= 0) .density_stop("Insufficient variation for a curve.", kind = "plot")
     lo <- max(bounds[1L], min(active) - spread)
@@ -404,14 +555,30 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
       at <- center + spread * sinh(seq(outer[1L], outer[2L], length.out = control$n_points))
       at[c(1L, length(at))] <- c(lo, hi)
     }
+    if (identical(target$power, 2L) || isTRUE(target$logged)) at <- at[at > 0]
     estimate <- .ordinate_result(a, t, z, at, method, control, labels[j], plot = TRUE)
     curves[[length(curves) + 1L]] <- data.frame(x = at, y = estimate$density, group = labels[j])
   }
   lines <- do.call(rbind, curves)
   points <- do.call(rbind, spikes)
+  if (isTRUE(target$logged)) {
+    if (!is.null(lines)) {
+      lines$y <- lines$y * lines$x
+      lines$x <- log(lines$x)
+    }
+    if (!is.null(points)) points$x <- log(points$x)
+  }
+  if (identical(target$power, 2L)) {
+    if (!is.null(lines)) {
+      lines$y <- lines$y / (2 * lines$x)
+      lines$x <- lines$x^2
+    }
+    if (!is.null(points)) points$x <- points$x^2
+  }
+  if (any(retained < nrow(a$draws))) conditional <- TRUE
   ratio <- if (length(curves) && length(spikes)) max(lines$y) / max(points$mass) else 1
   if (length(spikes)) points$y <- ratio * points$mass
-  list(labels = labels, curves = lines, spikes = points, ratio = ratio, conditional = conditional,
+  list(labels = labels, levels = level, curves = lines, spikes = points, ratio = ratio, conditional = conditional,
        retained = if (length(unique(retained)) == 1L) retained[1L] else retained,
        total = nrow(a$draws))
 }
@@ -423,19 +590,29 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
     transform <- object$transform
   }
   if (is.null(output_measure) && is.null(transform)) return(result)
-  measure <- .analysis(object)$measure
-  if (!marginal && grepl("^(scale:|log_tau[._])", parameter)) {
+  analysis <- .analysis(object)
+  measure <- analysis$measure
+  log_sd <- !marginal && grepl("^tau2?($|_|[(])", parameter) && identical(toupper(transform), "LOG")
+  if (log_sd) {
+    if (!is.null(output_measure)) .invalid("A heterogeneity quantity has no change of outcome measure.")
+    measure <- "sd"
+  } else if (!marginal && grepl("^(scale:|log_tau[._])", parameter)) {
     if (!is.null(output_measure) || length(transform) != 1L || !identical(toupper(transform), "EXP")) {
       .invalid("A log-scale slope can only be exponentiated.")
     }
     measure <- "log_sd_ratio"
   } else if (!marginal && !parameter %in% c("mu", "effect", "intercept", "mu_intercept")) {
-    .invalid("Conversion requires a location intercept or marginal effect.")
+    if (!parameter %in% analysis$design$terms || !is.null(output_measure) ||
+        !identical(toupper(transform), "EXP")) .invalid("Only log-ratio location coefficients can be exponentiated.")
   }
   convert <- function(panel) {
     curves <- panel$curves
     spikes <- panel$spikes
     if (!is.null(curves)) {
+      if (log_sd) {
+        curves <- curves[curves$x != 0, , drop = FALSE]
+        if (!nrow(curves)) .density_stop("The SD grid contains no positive coordinates.", kind = "plot")
+      }
       map <- .effect_transform(curves$x, measure, output_measure, transform, derivative = TRUE)
       curves$x <- map$value
       curves$y <- curves$y / map$derivative
@@ -444,6 +621,9 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
       }
     }
     if (!is.null(spikes)) {
+      if (log_sd && any(spikes$x <= 0)) {
+        .density_stop("A structural zero has no finite logarithm. Request the positive conditional component.", kind = "plot")
+      }
       spikes$x <- .effect_transform(spikes$x, measure, output_measure, transform)
       if (anyDuplicated(spikes[c("group", "x")])) {
         .density_stop("The transformed point masses are numerically unresolved.", kind = "plot")

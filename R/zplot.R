@@ -5,19 +5,36 @@
 as_zplot <- function(object, ...) UseMethod("as_zplot")
 zplot <- function(object, ...) UseMethod("zplot")
 
+.z_control <- function(control) {
+  .plot_require(is.list(control) && !anyDuplicated(names(control)) &&
+                setequal(names(control), names(formals(set_selection_likelihood_control))),
+                "Use integration_control from set_selection_likelihood_control().")
+  do.call(set_selection_likelihood_control, control)
+}
+
+.z_vector_target <- function(a) {
+  if (!is.null(a$selection)) return(.selection_z_target(a))
+  if (!.selected(a) || is.null(a$mv)) return(NULL)
+  # A multivariate selection fit retains the pre-selection Gaussian
+  # reference even for a diagonal sampling covariance and product weights.
+  source <- if (is.null(a$mv$between)) rep("integrate", length(a$mv$terms)) else
+    ifelse(seq_along(a$mv$terms) == a$mv$between, "condition", "integrate")
+  list(fitted = "product", publication_groups = NULL, row_index = seq_along(a$y),
+       sampling_structure = "diagonal", source_roles = setNames(source, names(a$mv$terms)))
+}
+
 .z_design <- function(object, threshold, depth, control) {
   a <- .analysis(object)
   .plot_require(identical(a$family, "normal"), "Zplot requires normal outcomes.")
-  if (depth != "marginal") .unsupported("A non-marginal zplot")
-  if (!identical(control, set_selection_likelihood_control())) .unsupported("A custom zplot integration budget")
+  .plot_choice(depth, c("marginal", "cluster", "estimate"), "conditioning_depth")
+  if (depth == "cluster" && !a$multilevel) .invalid("Cluster conditioning requires a multilevel model.")
+  if (depth != "marginal" && .selected(a)) .unsupported("Conditioning a selected zplot on latent effects")
+  control <- .z_control(control)
   .chart_number(threshold, "significance threshold", 0)
   alpha <- 2 * stats::pnorm(-threshold)
   .plot_require(alpha > 0 && alpha < 1, "Use a threshold with a two-sided probability between zero and one.")
   observed <- a$y / a$se
   .plot_require(all(is.finite(observed)), "The observed z-statistics are not finite.")
-  if (isTRUE(a$multilevel) && "selection" %in% a$bias$kind) {
-    .unsupported("A zplot with dependent selection events")
-  }
   list(significance_level = threshold, conditioning_depth = depth, integration_control = control,
        z = observed, N_significant = sum(abs(observed) > threshold), N_observed = length(observed))
 }
@@ -27,15 +44,20 @@ zplot <- function(object, ...) UseMethod("zplot")
   sort(a$bias$sign * a$bias$z[is.finite(a$bias$z)])
 }
 
-.z_population <- function(a, max_samples, reference) {
-  rows <- .chart_rows(nrow(a$draws), max_samples)
-  mu <- .location(a)
-  if (!reference) mu <- .observed_location(a, mu)
+.z_population <- function(a, rows, reference, depth, vector) {
+  if (depth == "marginal") {
+    mu <- .location(a)
+    if (!reference) mu <- .observed_location(a, mu)
+    variance <- .row_scale(a)^2
+  } else {
+    moments <- .conditional_effect_moments(a, bias_adjusted = reference, depth = depth)
+    mu <- moments$mean
+    variance <- moments$variance
+  }
   mu <- sweep(mu[rows, , drop = FALSE], 2L, a$se, "/")
-  tau <- sweep(.row_scale(a)[rows, , drop = FALSE], 2L, a$se, "/")
-  sd <- sqrt(1 + tau^2)
-  .plot_require(all(is.finite(mu)) && all(is.finite(sd)), "The predictive z law is not finite.")
-  selection <- .chart_weights(a, rows, TRUE)
+  sd <- sqrt(1 + sweep(variance[rows, , drop = FALSE], 2L, a$se^2, "/"))
+  .plot_require(all(is.finite(mu)) && all(is.finite(sd) & sd >= 1), "The predictive z law is not finite.")
+  selection <- if (!vector) .chart_weights(a, rows, TRUE)
   inverse <- matrix(1, nrow(mu), ncol(mu))
   if (!is.null(selection)) {
     for (j in which(!a$bias$exempt)) {
@@ -46,22 +68,131 @@ zplot <- function(object, ...) UseMethod("zplot")
   list(mu = mu, sd = sd, inverse = inverse, selection = selection)
 }
 
+# For conditional product selection the cluster effect is outside the
+# reporting normalizer. A new cluster must be integrated after weighting.
+# This projection is univariate even when many estimates share a cluster:
+# the other normalized conditional laws integrate to one for every context.
+.z_retained <- function(a) {
+  is.null(a$selection) && .selected(a) && isTRUE(a$multilevel)
+}
+
+.z_cluster_rule <- function(mu, outer_sd, inner_sd, cuts, weights, rule, grid, bin, threshold) {
+  m <- length(mu)
+  u <- rule[, 1L]
+  probability <- exp(rule[, 2L] + stats::dnorm(u, log = TRUE))
+  scale <- rep(inner_sd, length(u))
+  omega <- weights[rep(seq_len(m), length(u)), , drop = FALSE]
+  weighted <- function(location) {
+    norm <- .chart_selection(location, scale, 1, cuts, omega)$norm
+    rep(probability, each = m) / norm
+  }
+  collapse <- function(values) rowSums(matrix(values, nrow = m))
+  if (is.null(grid)) {
+    center <- as.numeric(mu + outer(outer_sd, u))
+    w <- weighted(center)
+    detected <- stats::pnorm(-threshold, center, scale) +
+      stats::pnorm(threshold, center, scale, lower.tail = FALSE)
+    return(cbind(collapse(w), collapse(w * detected)))
+  }
+  if (all(outer_sd <= inner_sd)) {
+    # Here even the outer prior resolves the conditional Gaussian peak.
+    center <- as.numeric(mu + outer(outer_sd, u))
+    w <- weighted(center)
+    band <- vapply(seq_along(grid), function(j) {
+      y <- collapse(w * stats::dnorm(grid[j], center, scale))
+      if (is.null(bin)) y else y * weights[, bin[j]]
+    }, numeric(m))
+  } else {
+    # When a cluster dominates the variance, condition its Gaussian
+    # coordinate on the displayed z. Only the reciprocal normalizer
+    # remains inside the integral, with no narrow Gaussian peak.
+    sd <- sqrt(inner_sd^2 + outer_sd^2)
+    gain <- (outer_sd / sd)^2
+    offsets <- outer(outer_sd * inner_sd / sd, u)
+    band <- vapply(seq_along(grid), function(j) {
+      center <- mu + gain * (grid[j] - mu)
+      inverse <- collapse(weighted(as.numeric(center + offsets)))
+      y <- stats::dnorm(grid[j], mu, sd) * inverse
+      if (is.null(bin)) y else y * weights[, bin[j]]
+    }, numeric(m))
+  }
+  matrix(band, nrow = m)
+}
+
+.z_cluster <- function(a, rows, reference, control, grid = NULL, side = NULL, threshold = NULL) {
+  selection <- .chart_weights(a, rows, TRUE)
+  mu <- .location(a)
+  if (!reference) mu <- .observed_location(a, mu)
+  tau <- .tau_draws(a)
+  outer_sd <- tau * sqrt(.between_share(a, a$draws))
+  inner_sd <- .within(a, a$draws, tau)
+  bin <- if (!reference) 1L + findInterval(grid, selection$cuts) - as.integer(side < 0L)
+  result <- matrix(0, length(rows), if (is.null(grid)) 2L else length(grid))
+  affected <- rowSums(selection$weights != 1) != 0
+  for (j in seq_along(a$y)) {
+    center <- mu[rows, j] / a$se[j]
+    outer <- outer_sd[rows, j] / a$se[j]
+    inner <- sqrt(1 + (inner_sd[rows, j] / a$se[j])^2)
+    sd <- sqrt(inner^2 + outer^2)
+    plain <- if (is.null(grid)) cbind(1, stats::pnorm(-threshold, center, sd) +
+      stats::pnorm(threshold, center, sd, lower.tail = FALSE)) else
+      matrix(stats::dnorm(rep(grid, each = length(rows)), center, sd), nrow = length(rows))
+    pending <- if (a$bias$exempt[j]) integer() else which(affected)
+    previous <- NULL
+    for (rule in .paired_rules) {
+      if (!length(pending)) break
+      current <- .z_cluster_rule(center[pending], outer[pending], inner[pending], selection$cuts,
+        selection$weights[pending, , drop = FALSE], rule, grid, bin, threshold)
+      if (!is.null(previous)) {
+        error <- abs(current - previous)
+        scale <- if (is.null(grid)) current else apply(current, 1L, max)
+        ok <- rowSums(error > control$relative_tolerance * scale) == 0L
+        plain[pending[ok], ] <- current[ok, , drop = FALSE]
+        pending <- pending[!ok]
+        current <- current[!ok, , drop = FALSE]
+      }
+      previous <- current
+    }
+    if (length(pending)) {
+      .plot_error(sprintf("The cluster selection integral did not converge for study %d, draw %d.",
+                          j, rows[pending[1L]]), "RoBMA_zplot_integration_error")
+    }
+    result <- result + plain
+  }
+  result / length(a$y)
+}
+
 as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_samples = 10000,
                           conditioning_depth = "marginal",
                           integration_control = set_selection_likelihood_control(), ...) {
   .no_dots(...)
   a <- .analysis(object)
   data <- .z_design(object, significance_level, conditioning_depth, integration_control)
-  pop <- .z_population(a, max_samples, TRUE)
-  discovery <- stats::pnorm(-significance_level, pop$mu, pop$sd) +
-    stats::pnorm(significance_level, pop$mu, pop$sd, lower.tail = FALSE)
-  weight <- rowMeans(pop$inverse)
-  edr <- rowMeans(pop$inverse * discovery) / weight
+  projection <- .z_vector_target(a)
+  rows <- .chart_rows(nrow(a$draws), max_samples)
+  if (.z_retained(a) && is.null(projection)) {
+    terms <- .z_cluster(a, rows, TRUE, data$integration_control, threshold = significance_level)
+    weight <- terms[, 1L]
+    edr <- terms[, 2L] / weight
+  } else {
+    pop <- .z_population(a, rows, TRUE, conditioning_depth, !is.null(projection))
+    discovery <- stats::pnorm(-significance_level, pop$mu, pop$sd) +
+      stats::pnorm(significance_level, pop$mu, pop$sd, lower.tail = FALSE)
+    weight <- rowMeans(pop$inverse)
+    edr <- rowMeans(pop$inverse * discovery) / weight
+  }
   .plot_require(all(is.finite(weight)) && all(is.finite(edr)), "Invalid extrapolation probabilities.")
   target <- list(fitted = NULL, reference = "univariate_extrapolation",
                  conditioning_depth = conditioning_depth, publication_groups = NULL,
                  source_roles = NULL, sampling_structure = NULL, row_index = NULL,
                  missing_count = "univariate_convention", missing_count_reason = NULL)
+  if (!is.null(projection)) {
+    target[names(projection)] <- projection
+    target$reference <- "pre_selection_gaussian"
+    target$missing_count <- "unavailable"
+    target$missing_count_reason <- "Relative selection weights do not identify an absolute publication probability."
+    weight <- NULL
+  }
   z <- list(source = a$source, max_samples = max_samples,
             estimates = list(EDR = edr, weights = weight), data = data, target = target)
   result <- BayesTools::bt_record("zplot_brma", list(schema = object$schema, analysis = a, zplot = z))
@@ -109,12 +240,13 @@ print.summary.zplot_brma <- function(x, ...) {
   observed <- attr(x$estimates, "observed")
   cat("Zplot estimates\n", observed[["significant"]], " of ", observed[["observed"]],
       " observed estimates are significant.\n", sep = "")
+  if (!is.null(x$target$missing_count_reason)) cat(x$target$missing_count_reason, "\n")
+  cat("Predictive conditioning depth: ", x$target$conditioning_depth, ".\n", sep = "")
   print(x$estimates, ...)
   invisible(x)
 }
 print.zplot_brma <- function(x, ...) {
   print(summary(x), ...)
-  invisible(x)
 }
 as.data.frame.zplot_brma <- function(x, row.names = NULL, optional = FALSE, stringsAsFactors = FALSE, ...) {
   as.data.frame(summary(x, ...), row.names = row.names, optional = optional,
@@ -173,39 +305,73 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
        style = list(histogram = dots_hist, thresholds = dots_thresholds, all = dots_all))
 }
 
-.chart_zlines <- function(object, probs = c(.025, .975), max_samples = 10000, plot_ci = TRUE,
-                          extrapolate = FALSE, from = -6, to = 6, by = .05, length.out = NULL,
-                          col = "black", integration_control = set_selection_likelihood_control(),
-                          parallel = FALSE, cores = 1L) {
-  a <- .analysis(object)
-  .plot_flag(plot_ci, "plot_ci")
-  .plot_flag(extrapolate, "extrapolate")
-  if (parallel) .unsupported("Parallel zplot evaluation")
-  if (!identical(integration_control, set_selection_likelihood_control())) .unsupported("Custom integration controls")
-  .plot_require(is.numeric(probs) && length(probs) == 2L && all(is.finite(probs)) &&
-                  probs[1L] > 0 && probs[2L] < 1 && diff(probs) > 0, "Use two ordered interval probabilities.")
-  pop <- .z_population(a, max_samples, extrapolate)
-  grid <- .z_axis(from, to, by, length.out)
-  if (!extrapolate && !is.null(pop$selection)) {
-    edges <- pop$selection$cuts
-    edges <- edges[edges > from & edges < to]
-    # Two evaluations at each endpoint give the distinct left and right
-    # limiting densities, without interpolating across a selection jump.
-    grid <- sort(c(setdiff(grid, edges), edges, edges))
-    interval <- findInterval(grid, pop$selection$cuts)
-    bin <- 1L + interval - as.integer(duplicated(grid, fromLast = TRUE))
+.z_slices <- function(rows, a, grid, side, control, depth, extrapolate, vector) {
+  if (.z_retained(a) && (!extrapolate || !vector)) {
+    return(.z_cluster(a, rows, extrapolate, control, grid, side))
+  }
+  if (!is.null(a$selection) && vector && !extrapolate) {
+    values <- .selection_z_density(a, rows, grid, side, control)
+    .plot_require(is.matrix(values) && nrow(values) == length(rows) && ncol(values) == length(grid) &&
+                  all(is.finite(values) & values >= 0), "Invalid joint-selection projection.")
+    return(values)
+  }
+  pop <- .z_population(a, rows, extrapolate, depth, vector && extrapolate)
+  selected <- !extrapolate && !is.null(pop$selection)
+  if (selected) {
+    bin <- 1L + findInterval(grid, pop$selection$cuts) - as.integer(side < 0L)
+    studies <- which(!a$bias$exempt)
   }
   slices <- vapply(seq_along(grid), function(j) {
     values <- stats::dnorm(grid[j], pop$mu, pop$sd) * pop$inverse
-    if (!extrapolate && !is.null(pop$selection)) {
-      studies <- which(!a$bias$exempt)
-      if (length(studies)) {
-        values[, studies] <- values[, studies, drop = FALSE] * pop$selection$weights[, bin[j]]
-      }
+    if (selected && length(studies)) {
+      values[, studies] <- values[, studies, drop = FALSE] * pop$selection$weights[, bin[j]]
     }
     rowMeans(values)
-  }, numeric(nrow(pop$mu)))
-  dim(slices) <- c(nrow(pop$mu), length(grid))
+  }, numeric(length(rows)))
+  matrix(slices, nrow = length(rows))
+}
+
+.chart_zlines <- function(object, probs = c(.025, .975), max_samples = 10000, plot_ci = TRUE,
+                          extrapolate = FALSE, from = -6, to = 6, by = .05, length.out = NULL,
+                          col = "black", integration_control = set_selection_likelihood_control(),
+                          parallel = FALSE, cores = 1L, conditioning_depth = "marginal") {
+  a <- .analysis(object)
+  .plot_flag(plot_ci, "plot_ci")
+  .plot_flag(extrapolate, "extrapolate")
+  .plot_flag(parallel, "parallel")
+  .chart_number(cores, "cores", 1, RoBMA.get_option("max_cores"))
+  .plot_require(cores == floor(cores), "Use a whole number of cores.")
+  if (inherits(object, "zplot_brma")) {
+    record <- .z_record(object)
+    conditioning_depth <- record$data$conditioning_depth
+    if (missing(integration_control)) integration_control <- record$data$integration_control
+  }
+  design <- .z_design(object, stats::qnorm(.975), conditioning_depth, integration_control)
+  .plot_require(is.numeric(probs) && length(probs) == 2L && all(is.finite(probs)) &&
+                  probs[1L] > 0 && probs[2L] < 1 && diff(probs) > 0, "Use two ordered interval probabilities.")
+  rows <- .chart_rows(nrow(a$draws), max_samples)
+  grid <- .z_axis(from, to, by, length.out)
+  if (!extrapolate) {
+    edges <- .z_thresholds(a)
+    edges <- edges[edges > from & edges < to]
+    grid <- sort(c(setdiff(grid, edges), edges, edges))
+  }
+  # Keep both one-sided limits even if a cut lies exactly on a requested tick.
+  side <- as.integer(duplicated(grid)) - as.integer(duplicated(grid, fromLast = TRUE))
+  vector <- !is.null(.z_vector_target(a))
+  workers <- if (parallel) min(length(rows), cores) else 1L
+  if (workers > 1L) {
+    pool <- parallel::makePSOCKcluster(workers)
+    on.exit(parallel::stopCluster(pool), add = TRUE)
+    parallel::clusterCall(pool, .libPaths, .libPaths())
+    jobs <- lapply(parallel::splitIndices(length(rows), workers), function(i) rows[i])
+    parts <- parallel::parLapply(pool, jobs, .z_slices, a, grid, side, design$integration_control,
+                                 conditioning_depth, extrapolate, vector)
+    slices <- do.call(rbind, parts)
+  } else {
+    slices <- .z_slices(rows, a, grid, side, design$integration_control,
+                        conditioning_depth, extrapolate, vector)
+  }
   bound <- .chart_hd(slices, probs)
   line <- data.frame(x = grid, y = colMeans(slices), y_lCI = bound[1L, ], y_uCI = bound[2L, ])
   list(curve = line, plot_ci = plot_ci, col = col, extrapolate = extrapolate)
@@ -226,16 +392,22 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
     record <- .z_record(object)
     conditioning_depth <- record$data$conditioning_depth
     significance_level <- record$data$significance_level
+    if (missing(integration_control)) integration_control <- record$data$integration_control
   }
   .z_design(object, significance_level, conditioning_depth, integration_control)
+  .chart_rows(nrow(.analysis(object)$draws), summary_max_samples)
   resolve <- function(extrapolate) {
+    layer <- if (extrapolate) dots_extrapolation else dots_fit
+    control <- if ("integration_control" %in% names(layer)) layer$integration_control else integration_control
     .chart_zlines(object, probs, max_samples, plot_ci, extrapolate, from, to, by.lines,
-                  length.out.lines, "black", integration_control, parallel, cores)$curve
+                  length.out.lines, "black", control, parallel, cores, conditioning_depth)$curve
   }
   panel <- .chart_hist(object, from, to, by.hist, length.out.hist, plot_thresholds, dots_thresholds, dots_hist)
   panel$fitted <- if (plot_fit) resolve(FALSE)
   panel$extrapolated <- if (plot_extrapolation) resolve(TRUE)
   panel$plot_ci <- plot_ci
+  dots_fit$integration_control <- NULL
+  dots_extrapolation$integration_control <- NULL
   panel$style$fit <- dots_fit
   panel$style$extrapolation <- dots_extrapolation
   panel
@@ -280,7 +452,8 @@ zplot.zplot_brma <- function(object, ...) plot.zplot_brma(object, ...)
   data_only <- .chart_or(dots$as_data, FALSE)
   .plot_flag(data_only, "as_data")
   dots$as_data <- NULL
-  style <- c("main","xlab","ylab","xlim","ylim","lty","lwd","col.fill","col")
+  style <- c("main","xlab","ylab","xlim","ylim","lty","lwd","col.fill","col","color","colour",
+             "linewidth","linetype","fill","alpha")
   options <- dots[setdiff(names(dots), style)]
   args <- c(list(object, kind), supplied, options)
   panel <- do.call(prepare_plot, args, quote = TRUE)
@@ -330,16 +503,16 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
 
 .z_layers <- function(values, gg, interval, style, default) {
   .data <- NULL
-  ink <- .chart_or(style$col, default)
-  fill <- .chart_or(style$col.fill, grDevices::adjustcolor(ink, alpha.f = .18))
+  ink <- .chart_or(style[["col"]], default)
+  fill <- .chart_or(style$col.fill, grDevices::adjustcolor(ink, alpha.f = .chart_or(style$alpha, .18)))
   type <- .chart_or(style$lty, 1)
-  width <- .chart_or(style$lwd, 1)
+  width <- .chart_or(style$lwd, if (gg) .5 else 1)
   if (gg) {
     ribbon <- if (interval) ggplot2::geom_ribbon(data = values,
       mapping = ggplot2::aes(x = .data$x, ymin = .data$y_lCI, ymax = .data$y_uCI),
       fill = fill, inherit.aes = FALSE)
-    line <- ggplot2::geom_path(data = values, mapping = ggplot2::aes(x = .data$x, y = .data$y),
-                              colour = ink, linewidth = width/2, linetype = type, inherit.aes = FALSE)
+    line <- ggplot2::geom_line(data = values, mapping = ggplot2::aes(x = .data$x, y = .data$y),
+                              colour = ink, linewidth = width, linetype = type, inherit.aes = FALSE)
     return(Filter(Negate(is.null), list(ribbon, line)))
   }
   if (interval) graphics::polygon(c(values$x, rev(values$x)), c(values$y_lCI, rev(values$y_uCI)),
@@ -349,31 +522,38 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
 }
 
 .draw_zchart <- function(kind, p, gg, main, xlab, ylab, col, xlim, ylim, dots) {
-  .plot_require(!length(dots) || all(names(dots) %in% c("add","lty","lwd","col.fill")),
-                "Unsupported zplot drawing option.")
   add <- .chart_or(dots$add, FALSE)
   .plot_flag(add, "add")
+  if (add && gg && kind == "zplot_hist") .plot_error("Combine ggplot histogram and line layers with '+'.")
+  dots$add <- NULL
+  if (!is.null(col)) dots$col <- col
+  global <- .layer_style(dots, .layer_style(p$style$all))
   if (kind == "zplot_lines") {
-    dots$col <- .chart_or(col, p$col)
-    return(.z_layers(p$curve, gg, p$plot_ci, dots, "#245A87"))
+    return(.z_layers(p$curve, gg, p$plot_ci, global, p$col))
   }
   bars <- p$histogram
   if (is.null(xlim)) xlim <- range(bars$x - bars$breaks/2, bars$x + bars$breaks/2)
   if (is.null(xlab)) xlab <- "Z statistic"
   if (is.null(ylab)) ylab <- "Density"
-  boundary <- .chart_or(p$style$histogram$col, "white")
-  fill <- .chart_or(p$style$histogram$fill, .chart_or(col, "#ADC5D3"))
-  limits <- .chart_or(p$style$thresholds$col, "#A24537")
+  hist <- .layer_style(p$style$histogram, global)
+  boundary <- .chart_or(hist[["col"]], "white")
+  fill <- .chart_or(hist$col.fill, "#ADC5D3")
+  if (!is.null(hist$alpha)) fill <- grDevices::adjustcolor(fill, alpha.f = hist$alpha)
+  style <- .layer_style(p$style$thresholds, global)
+  limits <- .chart_or(style[["col"]], "#A24537")
+  type <- .chart_or(style$lty, 2)
+  width <- .chart_or(style$lwd, if (gg) .5 else 1)
   if (gg) {
     .data <- NULL
     chart <- ggplot2::ggplot() +
       ggplot2::geom_rect(data = bars, ggplot2::aes(xmin = .data$x - .data$breaks/2,
         xmax = .data$x + .data$breaks/2, ymax = .data$density), ymin = 0,
-        colour = boundary, fill = fill) +
+        colour = boundary, fill = fill, linewidth = .chart_or(hist$lwd, .5),
+        linetype = .chart_or(hist$lty, 1)) +
       ggplot2::coord_cartesian(xlim = xlim, ylim = ylim) +
       ggplot2::labs(x = xlab, y = ylab, title = main) + ggplot2::theme_minimal()
     if (length(p$thresholds)) chart <- chart +
-      ggplot2::geom_vline(xintercept = p$thresholds, colour = limits, linetype = 2)
+      ggplot2::geom_vline(xintercept = p$thresholds, colour = limits, linetype = type, linewidth = width)
   } else {
     if (!add) {
       if (is.null(ylim)) ylim <- c(0, 1.05 * max(c(bars$density, p$fitted$y, p$extrapolated$y,
@@ -381,15 +561,15 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
       graphics::plot(xlim, ylim, type = "n", xlab = xlab, ylab = ylab, main = main, yaxs = "i")
     }
     graphics::rect(bars$x - bars$breaks/2, 0, bars$x + bars$breaks/2, bars$density,
-                   border = boundary, col = fill)
-    if (length(p$thresholds)) graphics::abline(v = p$thresholds, col = limits, lty = 2)
+                   border = boundary, col = fill, lty = .chart_or(hist$lty, 1), lwd = .chart_or(hist$lwd, 1))
+    if (length(p$thresholds)) graphics::abline(v = p$thresholds, col = limits, lty = type, lwd = width)
   }
   if (!is.null(p$fitted)) {
-    layers <- .z_layers(p$fitted, gg, p$plot_ci, p$style$fit, "#245A87")
+    layers <- .z_layers(p$fitted, gg, p$plot_ci, .layer_style(p$style$fit, global), "#245A87")
     if (gg) chart <- chart + layers
   }
   if (!is.null(p$extrapolated)) {
-    layers <- .z_layers(p$extrapolated, gg, p$plot_ci, p$style$extrapolation, "#B75030")
+    layers <- .z_layers(p$extrapolated, gg, p$plot_ci, .layer_style(p$style$extrapolation, global), "#B75030")
     if (gg) chart <- chart + layers
   }
   if (gg) return(chart)

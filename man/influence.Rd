@@ -103,7 +103,10 @@ to the requested scale.
 
 Studentized diagnostics transform the leave-one-out predictive probability
 through the standard Normal quantile function. For count data this is a
-descriptive Gaussian approximation on the effect scale. Cook's distance
+descriptive Gaussian approximation on the effect scale. In a clustered
+count model the approximation retains each fitted cluster contribution
+and combines its within-cluster heterogeneity with the approximate sampling
+variance. Selection diagnostics condition on the original publication event. Cook's distance
 uses the unscaled quadratic form for changes in fitted values under
 deletion. DFFITS standardizes the matching change by the deleted posterior
 SD. These two diagnostics, leverage and internally standardized residuals

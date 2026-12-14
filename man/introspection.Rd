@@ -68,14 +68,17 @@ summary reports zero entries and an \code{available} attribute of \code{FALSE}.
 Sampler counters are unavailable and marked \code{NA}. A fit has no complete
 corrected-sampler record. Removing an absent cache leaves the original fit intact.
 
-The sensitivity calculation simulates one shared standard Normal effect per
-cluster and multiplies the selection normalizers of its eligible rows. The
-resulting weights \eqn{W} give the ratio of reporting laws up to normalization.
+The sensitivity calculation draws fresh values from the pre-selection
+distribution of each retained Gaussian source. Connected groups share the
+same source draws. Each normalization event contributes once to its
+connected block, preserving its fitted publication rule. The resulting
+weights \eqn{W} give the ratio of reporting laws up to normalization.
 The reported effective sample fraction is \eqn{E(W)^2/E(W^2)}. Total variation
 is half the mean absolute deviation of the normalized weights from one.
 The diagnostic also reports the interquartile range of log weights and
 conditional Monte Carlo uncertainty. With no retained context, reweighting is
-constant and the comparison is marked inapplicable.
+constant and the comparison is marked inapplicable. Unreported numerical
+integration diagnostics are marked missing.
 
 A maximum posterior-median total variation above 0.05 produces a message,
 and a value of at least 0.10 produces a warning. A stored comparison is

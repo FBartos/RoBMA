@@ -91,3 +91,84 @@ test_that("the context weight is the product of selection normalizers within a c
   expect_equal(result$rows, c("1,2", "3,4", "5,6", "7,8"))
   expect_true(all(result$ess_fraction_median < 1))
 })
+
+test_that("deprecated interpretation aliases request the same transformed estimates", {
+  fit <- introspection_fit()
+  expect_warning(old <- interpret(fit, output_scale = "Cohen's d"), "deprecated")
+  expect_equal(attr(old, "records"), attr(interpret(fit, output_measure = "SMD"), "records"))
+  expect_equal(attr(interpret(fit, output_measure = "cor"), "records"),
+               attr(interpret(fit, output_measure = "COR"), "records"))
+})
+
+test_that("a retained random intercept in a multivariate fit contributes to sensitivity", {
+  d <- data.frame(y = c(.1, -.2, .15, .12, -.04, .09), group = rep(1:3, each = 2))
+  fit <- bselmodel.mv(yi = y, V = diag(.2^2, 6), random = ~ 1 | group, data = d, measure = "SMD",
+    prior_heterogeneity = prior("point", list(.12)), prior_effect = prior("point", list(.05)),
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .9))),
+    chains = 1L, sample = 50L, burnin = 150L, adapt = 500L, seed = 43L,
+    silent = TRUE, convergence_checks = NULL)
+  diagnostic <- selection_sensitivity_diagnostics(fit, 10L, 500L)
+  expect_true(attr(diagnostic, "target")$applicable)
+  expect_identical(diagnostic$rows, c("1,2", "3,4", "5,6"))
+  expect_true(all(diagnostic$total_variation_median > 0))
+  expect_error(selection_sensitivity_diagnostics(fit, integration_control = list(12L)), "settings")
+})
+
+test_that("a best rule contributes one publication normalizer per group", {
+  d <- data.frame(y = c(.45, .05, -.13, .12), se = rep(.2, 4L), block = c(1,1,2,2))
+  fit <- bselmodel(yi = y, sei = se, data = d, measure = "SMD", effect_direction = "positive",
+    prior_effect = prior("point", list(.05)), prior_heterogeneity = prior("point", list(0)),
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .7)),
+      model = selection_model(weight_rule = "best", group = "block")),
+    chains = 1L, sample = 50L, burnin = 100L, adapt = 200L, seed = 43L,
+    convergence_checks = NULL, silent = TRUE)
+  p <- pnorm(qnorm(.975)*.2, .05, .2)
+  joint <- sum(dnorm(d$y, .05, .2, log = TRUE)) + log(.7) - 2*log(1 - .3*p^2)
+  expect_equal(logml(add_marglik(fit)), joint, tolerance = 1e-5)
+  result <- selection_sensitivity_diagnostics(fit, 10L, 300L)
+  expect_false(attr(result, "target")$applicable)
+  expect_equal(result$rows, c("1,2", "3,4"))
+  expect_equal(result$ess_fraction_median, c(1,1))
+})
+
+test_that("a conditioned estimate effect is redrawn from its pre-selection law", {
+  fit <- bselmodel(yi = c(.4, -.1), sei = rep(.2, 2L), measure = "SMD", effect_direction = "positive",
+    prior_effect = prior("point", list(.05)), prior_heterogeneity = prior("point", list(.15)),
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .8)),
+      model = selection_model(estimate_random_effects = "condition")),
+    chains = 1L, sample = 100L, burnin = 100L, adapt = 400L, seed = 43L, convergence_checks = NULL, silent = TRUE)
+  mass <- function(z) .8 + .2 * pnorm(qnorm(.975)*.2, .05+.15*z, .2, lower.tail=FALSE)
+  mean_mass <- integrate(function(z) dnorm(z)*mass(z), -Inf, Inf)$value
+  tv <- integrate(function(z) dnorm(z)*abs(mass(z)/mean_mass-1)/2, -Inf, Inf, rel.tol=1e-8)$value
+  settings <- set_selection_likelihood_control(relative_tolerance = .01)
+  set.seed(87L)
+  before <- .Random.seed
+  result <- selection_sensitivity_diagnostics(fit, 10L, 300L, integration_control = settings)
+  expect_identical(before, .Random.seed)
+  expect_true(attr(result, "target")$applicable)
+  expect_identical(attr(result, "target")$integration_control, settings)
+  expect_lt(max(abs(result$total_variation_median - tv)), .003)
+  expect_true(all(is.na(result$integration_relative_mcse_max)))
+  expect_true(is.finite(logml(add_marglik(fit))))
+})
+
+test_that("a conditioned sampling error is drawn once and has the declared variance", {
+  y <- c(.4, -.1)
+  se <- c(.2, .2)
+  fit <- bselmodel(yi = y, sei = se, measure = "SMD", effect_direction = "positive",
+    prior_effect = prior("point", list(.05)), prior_heterogeneity = prior("point", list(0)),
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .8)),
+      model = selection_model(known_sampling_variance = "condition")),
+    chains = 2L, sample = 600L, burnin = 150L, adapt = 500L, seed = 43L,
+    convergence_checks = NULL, silent = TRUE)
+  # No integrated random variance remains here. The conditional selection
+  # probability for an observed value then cancels its own weight exactly.
+  truth <- sum(dnorm(y, .05, se, log = TRUE))
+  expect_lt(abs(logml(add_marglik(fit)) - truth), .06)
+  eligible <- pnorm(qnorm(.975)*.2, .05, .2, lower.tail = FALSE)
+  tv <- .2 * eligible * (1-eligible)/(.8 + .2*eligible)
+  diagnostic <- selection_sensitivity_diagnostics(fit, 10L, 500L)
+  expect_true(attr(diagnostic, "target")$applicable)
+  expect_true(attr(diagnostic, "target")$source_roles$sampling$retained)
+  expect_lt(max(abs(diagnostic$total_variation_median - tv)), .003)
+})

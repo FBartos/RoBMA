@@ -4,8 +4,12 @@ vif <- function(object, ...) UseMethod("vif")
 
 .check_depth <- function(a, unit, depth) {
   if (!identical(unit, "estimate")) .unsupported("Cluster-level residuals")
-  if (!depth %in% c("marginal", "cluster", "estimate")) .invalid("Unknown conditioning depth.")
-  if (depth == "cluster" && is.null(a$cluster)) .unsupported("Cluster residuals without cluster effects")
+  if (!is.character(depth) || length(depth) != 1L || !depth %in% c("marginal", "cluster", "estimate")) {
+    .invalid("Unknown conditioning depth.")
+  }
+  if (depth == "cluster" && (!a$multilevel || !is.null(a$mv))) {
+    .unsupported("Cluster residuals without a specialized cluster effect")
+  }
 }
 
 .require_gls <- function(a) {
@@ -30,7 +34,7 @@ vif <- function(object, ...) UseMethod("vif")
 # whitened space. Return to outcome coordinates for leverage and residuals.
 .gls_geometry <- function(a, rows, depth = "marginal", residuals = FALSE) {
   .require_gls(a)
-  tau <- .tau_draws(a)
+  tau <- .prediction_scales(a)
   k <- length(a$se)
   V <- .sampling_cov(a)
   weights <- if (!is.null(a$V)) .mv_weights(a, a$draws)
@@ -142,6 +146,7 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
   a <- .analysis(object)
   .no_dots(...)
   .check_depth(a, unit, conditioning_depth)
+  if (!is.character(type) || length(type) != 1L || is.na(type)) .invalid("Supply a residual type.")
   if (type %in% c("rstudent", "LOO-PIT")) {
     if (!missing(conditioning_depth)) .invalid("LOO-PIT has its own deletion target. Omit conditioning_depth.")
     return(unname(stats::rstudent(object, unit = unit)$z))
@@ -201,7 +206,7 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
 
 # The selected distribution is a mixture over intervals. Two truncated
 # standard-normal moment identities give its conditional mean and variance.
-.selected_predictive <- function(a, i, mu, sigma, weights) {
+.selected_predictive <- function(a, i, mu, sigma, weights, conditional_weights = NULL) {
   z <- (a$y[i] - mu) / sigma
   lower <- upper <- numeric()
   normalizer <- first <- second <- numeric(length(mu))
@@ -209,7 +214,7 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
     endpoints <- a$bias$sign * a$se[i] * a$bias$z[c(j, j + 1L)]
     lo <- (min(endpoints) - mu) / sigma
     hi <- (max(endpoints) - mu) / sigma
-    wt <- a$draws[, paste0("omega[", j, "]")]
+    wt <- if (is.null(conditional_weights)) a$draws[, paste0("omega[", j, "]")] else conditional_weights[, j]
     logwt <- log(weights) + log(wt)
     mass <- exp(.log_interval_mass(lo, hi))
     first <- first + wt * (stats::dnorm(lo) - stats::dnorm(hi))
@@ -230,16 +235,23 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
 .studentized <- function(a, weights) {
   if (!.estimate_family(a)) {
     message("Count-model LOO-PIT uses a descriptive normal approximation on the effect-size scale.")
-    moments <- list(mean = .location(a), variance = sweep(.tau_draws(a)^2, 2L, a$se^2, "+"))
+    tau <- .tau_draws(a)
+    center <- .cluster_location(a, a$draws, .location(a), tau)
+    moments <- list(mean = center, variance = sweep(.within(a, a$draws, tau)^2, 2L, a$se^2, "+"))
   } else moments <- .loo_predictive_normal(a)
+  integrated <- isTRUE(moments$integrated)
+  if (integrated) cdf <- moments$cdf
   values <- t(vapply(seq_along(a$y), function(i) {
     mu <- moments$mean[, i]
     variance <- moments$variance[, i]
     if (any(!is.finite(variance) | variance <= 0)) .unsupported("A nonpositive predictive variance")
     sigma <- sqrt(variance)
     w <- weights[, i]
-    if (.selected(a) && !a$bias$exempt[i]) {
-      selected <- .selected_predictive(a, i, mu, sigma, w)
+    if (integrated) {
+      lo <- .log_total(log(w) + log(cdf[, i]))
+      hi <- .log_total(log(w) + log1p(-cdf[, i]))
+    } else if (.selected(a) && !a$bias$exempt[i]) {
+      selected <- .selected_predictive(a, i, mu, sigma, w, moments$conditional_weights[[i]])
       lo <- selected$lower
       hi <- selected$upper
       mu <- selected$mean
@@ -362,6 +374,22 @@ dffits.brma <- function(model, ...) {
     return(.named_coefficient_matrix(.bias_blocks(a)))
   }
   if (type == "scale") {
+    if (!is.null(a$component_scale)) {
+      if (transform_factors) return(.named_coefficient_matrix(.component_scale_display(a, standardized)))
+      pieces <- lapply(a$component_scale$roots, function(root) {
+        values <- a$draws[, c(root$id, root$ids), drop = FALSE]
+        if (standardized) return(values)
+        sd <- values[, 1L]
+        values[, 1L] <- 0
+        raw <- values %*% t(BayesTools::bt_basis(root$design))
+        raw[sd == 0, 1L] <- 0
+        raw[, 1L] <- sd * exp(raw[, 1L])
+        colnames(raw)[1L] <- root$id
+        if (any(!is.finite(raw))) .unsupported("Component scales outside representable range")
+        raw
+      })
+      return(do.call(cbind, unname(pieces)))
+    }
     if (is.null(a$scale)) return(a$draws[, "tau", drop = FALSE])
     if (transform_factors) return(.named_coefficient_matrix(.scale_display(a, standardized)))
     out <- .scale_coordinates(a, standardized)
@@ -373,8 +401,8 @@ dffits.brma <- function(model, ...) {
   if (!transform_factors) {
     out <- a$draws[, a$design$ids, drop = FALSE]
     if (!standardized) {
-      map <- BayesTools::bt_basis(a$design)
-      out <- out %*% t(map[a$design$ids, , drop = FALSE])
+      original <- BayesTools::bt_basis_inputs(a$fit$model, a$draws)
+      out <- original[, a$design$ids, drop = FALSE]
     }
     return(out)
   }
@@ -532,7 +560,7 @@ vif.brma <- function(object, posterior_correlation = TRUE, max_samples = Inf, ..
   if (!is.null(probs)) .estimate_probs(probs)
   if (!a$has_mods) .invalid("VIF requires moderators.")
   rows <- .diagnostic_rows(a, max_samples)
-  tau <- .tau_draws(a)
+  tau <- .prediction_scales(a)
   V <- .sampling_cov(a)
   weights <- if (!is.null(a$V)) .mv_weights(a, a$draws)
   classes <- .design_classes(a, rows, omit_fixed_intercept = TRUE)

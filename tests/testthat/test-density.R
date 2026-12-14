@@ -338,14 +338,28 @@ test_that("the inclusion event follows the simplified expression and excludes fi
   expect_equal(h$BF10[1L], h$BF10[2L])
 })
 
-test_that("a centered random slope does not expose a fitted correlation on original units", {
+test_that("a centered random slope uses a change of variables for the original correlation", {
   d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15, .08, -.06, .22),
                   x = 1:9, id = rep(1:3, each = 3))
   fit <- brma.mv(yi = y, V = diag(.25^2, 9L), data = d, random = ~us(1 + x | id),
                  measure = "SMD", chains = 1L, sample = 300L, burnin = 100L, adapt = 500L,
                  silent = TRUE, seed = 35L, convergence_checks = NULL)
-  expect_error(hypothesis(fit, "rho > 0"), "standardized_coefficients",
-               class = "RoBMA_density_method_unavailable")
+  # Independently integrate in the opposite order. For fixed intercept
+  # share u, zero occurs at fitted rho k * sqrt((1-u)/u). The inverse
+  # derivative there is sqrt(1 - rho^2).
+  k <- mean(d$x) / stats::sd(d$x)
+  boundary <- function(u) k * sqrt((1 - u) / u)
+  lo <- k^2 / (1 + k^2)
+  probability <- stats::integrate(function(u) (1 - boundary(u)) / 2, lo, 1, rel.tol = 1e-9)$value
+  density <- stats::integrate(function(u) sqrt(1 - boundary(u)^2) / 2, lo, 1, rel.tol = 1e-9)$value
+  raw <- hypothesis(fit, "rho > 0", include_probabilities = TRUE)
+  expect_equal(raw$prior_prob_alt, probability, tolerance = 1e-5)
+  expect_equal(raw$posterior_prob_alt, mean(as_draws_matrix(fit)[, "rho(intercept,x)"] > 0))
+  expect_warning(q <- hypothesis(fit, "rho(intercept,x) = 0", include_densities = TRUE,
+                                 density_control = list(samples = 20L)),
+                 class = "RoBMA_density_ordinate_warning")
+  expect_equal(q$prior_density, density, tolerance = 1e-5)
+  expect_true(is.finite(q$BF10))
   z <- hypothesis(fit, "rho > 0", standardized_coefficients = TRUE, include_probabilities = TRUE)
   expect_equal(z$posterior_prob_alt, mean(fit$analysis$draws[, "correlation"] > 0))
 })
@@ -380,4 +394,242 @@ test_that("a transformed correlation retains its prior tails and density Jacobia
     expect_equal(h$prior_density, prior_density, tolerance = 1e-5)
     expect_equal(h$posterior_density, prior_density * likelihood(.2) / normalizer, tolerance = 1e-5)
   }
+})
+
+test_that("a reported allocation follows its block orientation, atoms and the variance Jacobian", {
+  d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), group = rep(1:2, each = 3), obs = 1:6)
+  fit <- BMA.mv(yi = y, V = diag(.25^2, 6L), data = d, random = list(~1 | group, ~1 | obs),
+                measure = "SMD", chains = 2L, sample = 500L, burnin = 150L, adapt = 1000L,
+                seed = 35L, silent = TRUE, convergence_checks = NULL)
+  z <- as_draws_matrix(fit)
+  h <- hypothesis(fit, c("tau2_prop(group) > .3", "tau_total > .1"),
+                  conditional = FALSE, include_probabilities = TRUE)
+  expect_equal(h$posterior_prob_alt[1], mean(z[, "tau2_prop(group)"] > .3, na.rm = TRUE))
+  expect_equal(h$posterior_prob_alt[2], mean(z[, "tau_total"] > .1))
+  expect_equal(h$prior_prob_alt[1], (1 + .7) / 3)
+  expect_error(hypothesis(fit, "tau2_prop(group) = 0", conditional = FALSE),
+               class = "BayesTools_point_mass_at_null")
+  h <- hypothesis(fit, c("tau(group) = .1", "tau2(group) = .01"),
+                  conditional = FALSE, include_densities = TRUE, density_method = "KDE")
+  expect_equal(h$BF10[1], h$BF10[2], tolerance = 1e-5)
+  sd <- fit$analysis$priors$tau$parameters$sd
+  exact <- stats::integrate(function(u) stats::dnorm(.1 / sqrt(u), 0, sd) / sqrt(u),
+                            0, 1, rel.tol = 1e-9)$value
+  expect_equal(h$prior_density, c(exact, exact / .2), tolerance = 1e-5)
+  expect_equal(h$posterior_density[2], h$posterior_density[1] / .2, tolerance = 1e-5)
+  h <- hypothesis(fit, c("tau2_prop(group) = 0", "tau2_prop(obs) = 1"), density_method = "KDE")
+  expect_equal(h$BF10[1], h$BF10[2], tolerance = 1e-5)
+})
+
+test_that("the scalar allocation likelihood includes both variance kernels", {
+  d <- data.frame(y = c(.21, -.19, .25, .06), group = rep(1:2, each = 2), obs = 1:4)
+  V <- diag(.25^2, 4L)
+  fit <- brma.mv(yi = y, V = V, data = d, random = list(~1 | group, ~1 | obs),
+                 measure = "SMD", prior_heterogeneity = prior("point", list(.3)),
+                 prior_effect = prior("point", list(.1)), chains = 2L, sample = 250L,
+                 burnin = 150L, adapt = 1000L, seed = 35L, silent = TRUE, convergence_checks = NULL)
+  K <- outer(d$group, d$group, "==")
+  kernel <- function(u) vapply(u, function(p) {
+    M <- V + .3^2 * (p * K + (1 - p) * diag(4))
+    exp(-.5 * sum((d$y - .1) * solve(M, d$y - .1))) / sqrt(det(M))
+  }, numeric(1L))
+  expected <- kernel(0) / stats::integrate(kernel, 0, 1, rel.tol = 1e-9)$value
+  expect_warning(h <- hypothesis(fit, "tau2_prop(group) = 0", include_densities = TRUE,
+                                 density_control = list(samples = 20L)),
+                 class = "RoBMA_density_ordinate_warning")
+  expect_equal(h$posterior_density, expected, tolerance = 1e-5)
+  expect_equal(h$BF10, 1 / expected, tolerance = 1e-5)
+})
+
+test_that("the multivariate t contrast retains the shared scale and multiplier", {
+  d <- data.frame(y = 1:12 / 20, se = .25, g = factor(rep(letters[1:3], 4)))
+  fit <- brma(yi = y, sei = se, data = d, measure = "SMD", mods = ~g,
+              prior_mods = prior_factor("mt", list(0, .3, 4), contrast = "meandif"), rescale_priors = 2,
+              chains = 2L, sample = 300L, burnin = 100L, adapt = 1500L, silent = TRUE,
+              seed = 12L, convergence_checks = NULL)
+  h <- hypothesis(fit, "g[a] = g[c]", include_densities = TRUE)
+  prior_sd <- sqrt(3) * .6
+  expect_equal(h$prior_density, stats::dt(0, 4) / prior_sd, tolerance = 1e-5)
+  expect_identical(density_diagnostics(h)$normalization_basis, "exact_gaussian")
+})
+
+test_that("a formula multiplier enters marginal predictions once and stays paired by draw", {
+  d <- data.frame(y = 1:12 / 20, se = .25, x = 1:12)
+  for (v in list("tau", 3)) {
+    slope <- prior("point", list(2))
+    attr(slope, "multiply_by") <- v
+    fit <- brma(yi = y, sei = se, data = d, measure = "SMD", mods = ~x,
+                prior_effect = prior("point", list(5)), prior_mods = list(x = slope),
+                chains = 2L, sample = 300L, burnin = 100L, adapt = 1500L,
+                silent = TRUE, seed = 12L, convergence_checks = NULL)
+    multiplier <- if (is.character(v)) fit$analysis$draws[, "tau"] else v
+    grid <- marginal_grid(fit, "x")
+    expect_equal(unname(grid$draws[, 1]), rep_len(5 - 2 * multiplier, nrow(grid$draws)))
+    expect_equal(unname(grid$draws[, 3]), rep_len(5 + 2 * multiplier, nrow(grid$draws)))
+    mean_raw <- 5 - 2 * mean(d$x) / stats::sd(d$x) * mean(multiplier)
+    estimates <- summary(fit, include_mcmc_diagnostics = FALSE)$estimates_mods
+    expect_equal(unname(estimates["intercept", "Mean"]), mean_raw, tolerance = 1e-5)
+  }
+})
+
+test_that("a centered scale intercept carries both its shift and log Jacobian", {
+  d <- data.frame(y = 1:12 / 20, se = .25, x = 1:12)
+  fit <- brma(yi = y, sei = se, data = d, measure = "SMD", scale = ~x,
+              prior_heterogeneity = prior("normal", list(0, .35), list(0, Inf)),
+              prior_scale = prior("normal", list(0, .5)),
+              chains = 2L, sample = 300L, burnin = 100L, adapt = 1500L,
+              silent = TRUE, seed = 12L, convergence_checks = NULL)
+  natural <- "exp(intercept) = .1"
+  logarithm <- "log_tau_intercept = -2.302585092994046"
+  h <- hypothesis(fit, c(natural, logarithm), include_densities = TRUE, density_method = "KDE")
+  k <- mean(d$x) / stats::sd(d$x)
+  expected <- stats::integrate(function(z) {
+    u <- exp(k * z)
+    stats::dnorm(z, 0, .5) * 2 * stats::dnorm(.1 * u, 0, .35) * u
+  }, -6, 6, rel.tol = 1e-10)$value
+  expect_equal(h$prior_density, c(expected, expected * .1), tolerance = 1e-5)
+  expect_equal(h$BF10[1], h$BF10[2], tolerance = 1e-5)
+  z <- as_draws_matrix(fit)
+  actual <- hypothesis(fit, "tau > .1", include_probabilities = TRUE)
+  expect_equal(actual$posterior_prob_alt, mean(z[, "log_tau_intercept"] - k * z[, "log_tau_x"] > log(.1)))
+  expect_warning(q <- hypothesis(fit, natural, include_densities = TRUE, density_control = list(samples = 20L)),
+                 class = "RoBMA_density_ordinate_warning")
+  expect_equal(q$prior_density, expected, tolerance = 1e-5)
+})
+
+test_that("interaction levels and coordinate selectors refer to fitted contrasts", {
+  d <- expand.grid(g = factor(letters[1:3]), f = factor(c("u", "v")), repeat_id = 1:4)
+  d$y <- seq(-.2, .2, length.out = nrow(d))
+  fit <- brma(yi = y, sei = rep(.25, nrow(d)), data = d, measure = "SMD", mods = ~g*f,
+              set_contrast_factor_predictors = "meandif",
+              chains = 2L, sample = 300L, burnin = 150L, adapt = 1200L,
+              silent = TRUE, seed = 12L, convergence_checks = NULL)
+  cell <- hypothesis(fit, c("g:f[f=v, g=a] > 0", "g:f[a,v] > 0"), include_probabilities = TRUE)
+  expect_equal(cell$BF10[1], cell$BF10[2], tolerance = 1e-5)
+  direct <- hypothesis(fit, "g{1} > 0", include_probabilities = TRUE)
+  expect_equal(direct$posterior_prob_alt, mean(fit$analysis$draws[, "mu_g[1]"] > 0))
+  transitive <- hypothesis(fit, "g[a] - g[b] < 0 vs g[a] = g[b]", include_method = TRUE)
+  expect_identical(transitive$method, "transitive Savage-Dickey (qCMDE)")
+})
+
+test_that("logical regions include exact atoms and retain correlated indicator errors", {
+  fit <- BMA(yi = c(-.2,.1,.25,.35), sei = rep(.4, 4), measure = "GEN",
+             prior_effect = prior("normal", list(0, .8)), prior_heterogeneity = prior("point", list(0)),
+             prior_heterogeneity_null = NULL, chains = 2L, sample = 1000L,
+             burnin = 200L, adapt = 500L, seed = 6L, silent = TRUE, convergence_checks = NULL)
+  x <- as.numeric(as_draws_matrix(fit)[, "mu"])
+  tests <- c("mu < -.1 | mu > .1", "!(-.1 <= mu <= .1)", "(mu < 0 | mu > 0) & mu <= .1")
+  h <- hypothesis(fit, tests, conditional = FALSE, include_probabilities = TRUE, include_method = TRUE)
+  p <- stats::pnorm(-.1, 0, .8)
+  expect_equal(h$prior_prob_alt, c(p, p, .5 * (1 - p)))
+  expect_equal(h$posterior_prob_alt, c(rep(mean(abs(x) > .1), 2), mean(x != 0 & x <= .1)))
+  expect_true(all(h$method == "prior-posterior odds"))
+  h <- hypothesis(fit, "mu > -.1 vs mu > 0", conditional = FALSE)
+  score <- (x > -.1) / mean(x > -.1) - (x > 0) / mean(x > 0)
+  expect_equal(h$BF_error, 100 * stats::sd(score) / sqrt(length(x)), tolerance = 1e-5)
+  both <- hypothesis(fit, "mu = 0 vs mu > 0")
+  q <- hypothesis(fit, "mu = 0")
+  active <- as_draws_matrix(fit)[, "mu_indicator"] == 2
+  r <- x[active] > 0
+  expected <- sqrt(q$BF_error^2 + 1e4 * stats::var(r) / (mean(r)^2 * length(r)))
+  expect_equal(both$BF_error, expected, tolerance = 1e-5)
+})
+
+test_that("a complete factor localizes a non-estimable reference", {
+  d <- data.frame(y = 1:12 / 20, se = .25, g = factor(rep(letters[1:3], 4)))
+  fit <- brma(yi = y, sei = se, data = d, measure = "SMD", mods = ~g,
+              set_contrast_factor_predictors = "treatment", chains = 2L,
+              sample = 300L, burnin = 150L, adapt = 1000L, silent = TRUE,
+              seed = 12L, convergence_checks = NULL)
+  h <- hypothesis(fit, "g = 0", density_method = "KDE", include_method = TRUE)
+  expect_identical(h$parameter, c("g[a]", "g[b]", "g[c]"))
+  expect_identical(h$method[1L], "unavailable")
+  expect_true(is.na(h$BF10[1L]) && !is.na(h$warning[1L]))
+  expect_equal(h$BF10[-1L], hypothesis(fit, c("g[b] = 0", "g[c] = 0"), density_method = "KDE")$BF10)
+  expect_error(hypothesis(fit, "g[a] = 0"), class = "BayesTools_linear_target_unavailable")
+})
+
+test_that("standalone scalar draws use an explicit prior declaration", {
+  x <- stats::qnorm((seq_len(400) - .5) / 400, .3, .25)
+  law <- prior("normal", list(0, .8))
+  h <- hypothesis(x, c("b = 0", "b > 0"), prior = law, parameter = "b", density_method = "normal")
+  expect_equal(h$BF10[1L], stats::dnorm(0, 0, .8) / stats::dnorm(0, mean(x), stats::sd(x)))
+  expect_equal(h$BF10[2L], mean(x > 0) / mean(x <= 0))
+  expect_error(hypothesis(x, "b > 0", parameter = "b"), class = "RoBMA_input_error")
+})
+
+test_that("a reordered Dirichlet allocation uses the declared child and the renormalized gate population", {
+  d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), group = rep(1:2, each = 3),
+                  visit = rep(1:3, 2), obs = 1:6)
+  split <- random_variance_allocation("split", terms = c("visit", "obs", "group"), weights = c(1, 2, 3))
+  fit <- BMA.mv(yi = y, V = diag(.25^2, 6), data = d, measure = "SMD",
+                random = list(~1 | group, ~1 | visit, ~1 | obs),
+                prior_heterogeneity = prior_random(sd = prior("point", list(.3)), allocation = split),
+                prior_effect = prior("point", list(.1)), seed = 35L, chains = 2L,
+                sample = 250L, burnin = 100L, adapt = 500L, silent = TRUE, convergence_checks = NULL)
+  z <- as_draws_matrix(fit)
+  h <- hypothesis(fit, "tau2_prop(group) > .3", conditional = FALSE, include_probabilities = TRUE)
+  expect_equal(h$posterior_prob_alt, mean(z[, "tau2_prop(group)"] > .3, na.rm = TRUE))
+  # Of seven nonempty states the group appears alone once and together
+  # with other active concentrations 1, 2 or 3 in the remaining cases.
+  p <- (1 + sum(stats::pbeta(.3, 3, 1:3, lower.tail = FALSE))) / 7
+  expect_equal(h$prior_prob_alt, p)
+  h <- hypothesis(fit, "tau(group) > .1", include_probabilities = TRUE)
+  expect_equal(h$prior_prob_alt, stats::pbeta(1 / 9, 3, 3, lower.tail = FALSE))
+  expect_warning(q <- hypothesis(fit, "tau2_prop(group) = .2", include_densities = TRUE,
+                                 density_control = list(samples = 20L)),
+                 class = "RoBMA_density_ordinate_warning")
+  expect_equal(q$prior_density, stats::dbeta(.2, 3, 3))
+})
+
+test_that("a three-axis correlation conditions on the other partial correlations", {
+  d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), group = rep(1:2, each = 3),
+                  visit = ordered(rep(1:3, 2)))
+  fit <- brma.mv(yi = y, V = diag(.25^2, 6), data = d, measure = "SMD",
+                 random = ~us(0 + visit | group), set_contrast_factor_predictors = "independent",
+                 prior_heterogeneity = prior_random(sd = prior("point", list(.3))),
+                 prior_effect = prior("point", list(.1)), seed = 35L, chains = 2L, sample = 250L,
+                 burnin = 100L, adapt = 500L, silent = TRUE, convergence_checks = NULL)
+  z <- as_draws_matrix(fit)
+  h <- hypothesis(fit, "rho(visit[2],visit[3]) > .1", include_probabilities = TRUE)
+  expect_equal(h$posterior_prob_alt, mean(z[, "rho(visit[2],visit[3])"] > .1))
+  expect_equal(h$prior_prob_alt, stats::pbeta(.55, 1.5, 1.5, lower.tail = FALSE))
+  expect_warning(q <- hypothesis(fit, "rho(visit[2],visit[3]) = .1", include_densities = TRUE,
+                                 density_control = list(samples = 20L)),
+                 class = "RoBMA_density_ordinate_warning")
+  expect_equal(q$prior_density, stats::dbeta(.55, 1.5, 1.5) / 2)
+  expect_true(is.finite(q$BF10))
+})
+
+test_that("a component scale slope and a shifted fixed intercept share one posterior law", {
+  d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), x = 1:6,
+                  study = rep(1:3, each = 2L), obs = 1:6)
+  V <- diag(.04, nrow(d))
+  fit <- brma.mv(yi = y, V = V, data = d, measure = "SMD",
+    random = list(study = ~1 | study, obs = ~1 | obs), scale = list(study = ~x, obs = ~1),
+    prior_effect = prior("point", list(0)),
+    prior_scale = list(study = list(intercept = prior("point", list(.3)), x = prior("normal", list(0, .1))),
+                       obs = list(intercept = prior("point", list(.2)))),
+    chains = 2L, sample = 250L, burnin = 100L, adapt = 1000L,
+    seed = 81L, silent = TRUE, convergence_checks = NULL)
+  density <- function(slope) vapply(slope, function(b) {
+    u <- .3 * exp(as.numeric(scale(d$x)) * b)
+    M <- V + diag(.2^2, 6L) + tcrossprod(u) * outer(d$study, d$study, "==")
+    stats::dnorm(b, 0, .1) * exp(-.5 * sum(d$y * solve(M, d$y))) / sqrt(det(M))
+  }, numeric(1L))
+  point <- density(0) / stats::integrate(density, -1, 1, rel.tol = 1e-10)$value
+  test <- function(label) {
+    expect_warning(h <- hypothesis(fit, label, include_densities = TRUE,
+                                   density_control = list(samples = 20L)),
+                   class = "RoBMA_density_ordinate_warning")
+    h
+  }
+  shift <- test("tau_study = .3")
+  slope <- test("log_tau_study_x = 0")
+  expect_equal(slope$posterior_density, point * stats::sd(d$x), tolerance = 1e-5)
+  expect_equal(shift$posterior_density, point * stats::sd(d$x) / (.3 * mean(d$x)), tolerance = 1e-5)
+  expect_equal(shift$BF10, slope$BF10, tolerance = 1e-5)
+  labels <- hypothesis_quantities(fit)
+  expect_true(labels$point_test[labels$alias == "tau_study"])
+  expect_false(labels$point_test[labels$alias == "tau_obs"])
 })

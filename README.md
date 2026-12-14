@@ -24,8 +24,8 @@ The probability of all observations together is the input to bridge sampling. A 
 
 ## Limits of this draft
 
-- Selection with dependent sampling errors, grouped selection integration and custom sampler instrumentation are outside the current backend. Selection with diagonal sampling errors supports an integrated estimate effect and one retained group. Direct JAGS sampling exposes no coarse-correction acceptance rates.
-- Random structures include two nested or crossed intercepts and individual structured blocks. More general allocation trees and custom latent parameterizations require further work.
+- Selection integrates the known sampling covariance or conditions on the full sampling error. Product and best publication rules share a compiled JAGS and R likelihood. Refined integration can refuse unresolved blocks. Direct JAGS sampling exposes no coarse-correction acceptance rates.
+- Random formulas can use nested and crossed blocks, structured slopes, hierarchical variance splits and named component scales. Some external SD sources and sampler-specific settings still require work.
 - Evidence for mixtures is limited to the supported integrated families. The density estimators report unavailable targets and diagnostic failures. Inspect Monte Carlo errors, particularly for rare events and distant point hypotheses.
 - Auxiliary monitor names and counts depend on the sampled representation. Marginalized random effects do not have latent chain columns. Use `ranef()`, `blup()` or `predict()` for fitted effects.
 

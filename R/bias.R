@@ -31,7 +31,7 @@ wf_independent <- function(prior, scale = "omega") {
 prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
                                  weights = wf_cumulative(), reference = "most_significant",
                                  prior_weights = 1, model = selection_model()) {
-  if (!identical(model, selection_model())) .unsupported("A dependent selection model")
+  if (!inherits(model, "bt_selection")) .invalid("Supply a selection_model declaration.")
   if (!side %in% c("one-sided","two-sided") || !identical(reference, "most_significant") ||
       !is.numeric(steps) || !length(steps) || any(!is.finite(steps)) ||
       any(diff(c(0, steps, 1)) <= 0)) .invalid("Supply increasing p-value cuts inside (0, 1).")
@@ -48,10 +48,10 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   } else if (identical(weights$type, "independent")) {
     weights <- wf_independent(weights$prior, weights$scale)
   } else .unsupported("This weight law")
-  .mechanism("selection", prior_weights, side = side, steps = steps, weights = weights)
+  .mechanism("selection", prior_weights, side = side, steps = steps, weights = weights, model = model)
 }
 
-.psma <- function(unit, type) {
+.psma <- function(unit, type, model = selection_model()) {
   if (!is.character(type) || length(type) != 1L || !type %in% c("2w", "6w", "PSMA", "PP")) {
     .invalid("Choose 2w, 6w, PSMA or PP.")
   }
@@ -62,7 +62,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
     mass <- if (type == "PSMA") .5 else 1
     selection <- lapply(seq_along(cuts), function(i) {
       side <- if (i <= 2L) "two-sided" else "one-sided"
-      prior_weightfunction(side, cuts[[i]], prior_weights = mass / length(cuts))
+      prior_weightfunction(side, cuts[[i]], prior_weights = mass / length(cuts), model = model)
     })
   }
   if (type %in% c("2w","6w")) return(selection)

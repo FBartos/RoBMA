@@ -91,3 +91,35 @@ test_that("cluster comparison checks partitions and retains both score caches", 
   expect_error(loo_compare(a, b, unit = "cluster"), "partition")
   expect_error(loo_compare(loo(a, unit = "cluster"), loo(a)), "same outcome data")
 })
+
+test_that("comparison metadata tracks the deletion target, not a Gaussian backend", {
+  a <- comparison_fit()
+  aa <- .analysis(a)
+  b <- brma.mv(yi = aa$y, V = diag(aa$se^2), measure = "GEN",
+    prior_effect = prior("point", list(-.10)), chains = 2L, sample = 80L,
+    burnin = 50L, adapt = 100L, seed = 41L, silent = TRUE, convergence_checks = NULL)
+  sa <- loo(a)
+  sb <- loo(b)
+  expect_identical(attr(sa, "RoBMA_target"), attr(sb, "RoBMA_target"))
+  expect_identical(attr(sa, "RoBMA_target")$target, "estimate_log_score")
+  expect_equal(nrow(loo_compare(sa, sb)), 2L)
+  expect_equal(loo(a, r_eff = NA_real_)$diagnostics$r_eff, rep(1, nobs(a)))
+  weights <- loo_model_weights(x = a, other = b, r_eff_list = list(1, 1))
+  expect_identical(names(weights), c("x", "other"))
+  expect_equal(sum(weights), 1)
+  tampered <- sb
+  attr(tampered, "RoBMA_target")$retained_random_context <- "other"
+  expect_error(loo_compare(sa, tampered), "retained context")
+})
+
+test_that("stacking is stable for very small joint predictive densities", {
+  y <- c(200, -200, 201, -201, 202, -202)
+  a <- comparison_fit(.05, y = y)
+  b <- comparison_fit(-.05, y = y)
+  weights <- loo_model_weights(a, b)
+  expect_equal(as.numeric(weights), c(.5, .5), tolerance = 1e-5)
+  a <- add_marglik(a)
+  b <- add_marglik(b)
+  expect_warning(p <- post_prob(a, NULL, b), "ignored")
+  expect_equal(p, post_prob(a, b))
+})

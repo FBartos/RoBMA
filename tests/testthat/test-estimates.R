@@ -113,7 +113,9 @@ test_that("a paired structure uses its coefficient covariance in BLUPs and predi
   table <- summary_heterogeneity(f)$estimates
   expect_equal(table["tau(arm[a])", "Mean"], mean(sd_a), tolerance = 1e-5)
   expect_equal(table["tau2(arm[b])", "Mean"], mean(sd_b^2), tolerance = 1e-5)
-  scales <- stats::fitted(f, component = "scale")
+  estimates <- stats::fitted(f, component = "scale")
+  expect_named(estimates, "group")
+  scales <- estimates$group
   expect_equal(unname(scales), rep(c(mean(sd_a), mean(sd_b)), 3L), tolerance = 1e-5)
   deviation <- as.matrix(ranef(f, expand = TRUE))
   expect_lt(max(abs(as.matrix(blup(f)) - deviation - fixed)), 1e-5)
@@ -153,7 +155,7 @@ test_that("a centered random slope has zero pooled variance and nonzero row unce
   expect_lt(max(abs(as.matrix(blup(fit))[1L, ] - .1 - expected)), 1e-5)
   expect_lt(max(abs(as.numeric(pooled_heterogeneity(fit, component = "total")))), 1e-5)
   expect_lt(max(abs(attr(pooled_effect(fit), "prediction_mixture")$scale)), 1e-5)
-  expect_lt(max(abs(stats::fitted(fit, component = "scale") - sqrt(diag(G)))), 1e-5)
+  expect_lt(max(abs(stats::fitted(fit, component = "scale")$g - sqrt(diag(G)))), 1e-5)
   expect_error(ranef(fit, expand = FALSE), class = "RoBMA_ranef_expand_required")
 })
 

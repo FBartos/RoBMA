@@ -1,3 +1,25 @@
+.public_random_draws <- function(a, include_auxiliary) {
+  draws <- .random_quantities(a)
+  if (include_auxiliary) return(draws)
+  # Show variance shares on the fitted coefficient basis and variance
+  # multipliers for indexed SDs. The complementary coordinates and absolute
+  # variances are auxiliary views of the same sampled population.
+  keys <- names(a$mv$blocks)
+  names <- colnames(draws)
+  labels <- sub("^.*: ", "", names)
+  visible <- !grepl("^tau2($|[(]|_common$|_total$)|^tau_mult[(]|^tau2_mult[(]", labels)
+  for (j in seq_along(keys)) {
+    plan <- .effect_plan(a, j)
+    if (is.null(plan)) next
+    if (all(plan$Z %in% c(0, 1)) && all(rowSums(plan$Z) == 1)) {
+      prefix <- if (length(keys) > 1L) paste0(keys[j], ": ") else ""
+      visible[names %in% paste0(prefix, "tau2_mult(", plan$labels, ")")] <- TRUE
+      visible[names %in% paste0(prefix, "tau2_prop(", plan$labels, ")")] <- FALSE
+    }
+  }
+  draws[, visible, drop = FALSE]
+}
+
 # The fitted layout supplies public variables. The row plan supplies chain
 # identity. A conditional prediction declares its flattened chain at creation.
 .draw_shape <- function(x, chains) {

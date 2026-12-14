@@ -157,11 +157,12 @@
     basis <- bt_basis(a$design)
     if (nrow(basis) > ncol(basis)) {
       shift <- BayesTools::bt_project(a$fit, basis[nrow(basis), , drop = FALSE])
-      blocks$intercept <- list(values = shift$values, labels = "intercept",
+      original <- BayesTools::bt_basis_inputs(a$model, a$draws)
+      blocks$intercept <- list(values = original[, nrow(basis), drop = FALSE], labels = "intercept",
                                event = shift$included[, 1L], section = "location")
     }
   }
-  for (term in c(unique(a$design$terms), if (is.null(a$scale)) "tau")) {
+  for (term in c(unique(a$design$terms), if (is.null(a$scale) && is.null(a$component_scale)) "tau")) {
     display <- .display(object, term, standardized = standardized)
     if (term == "tau" && length(a$mv$switches)) display$labels <- "tau_slab"
     section <- if (a$has_mods && term != "tau") "location" else "common"
@@ -177,16 +178,26 @@
                        section = if (is.null(defined)) "common" else "random")
   }
   if (!is.null(a$scale)) blocks <- c(blocks, .scale_display(a, standardized))
-  if (length(a$mv$switches)) {
+  if (!is.null(a$component_scale)) blocks <- c(blocks, .component_scale_display(a, standardized))
+  if ((length(a$mv$switches) || !is.null(a$mv$component_plan)) && length(a$mv$blocks) > 1L) {
     coordinates <- .random_quantities(a, standardized)
-    for (key in names(a$mv$switches)) {
+    for (key in names(a$mv$blocks)) {
       label <- paste0("tau(", key, ")")
-      id <- a$mv$switches[[key]]
-      blocks[[id]] <- list(values = coordinates[, label, drop = FALSE], labels = label,
-                           event = a$events[, id], section = "random")
+      id <- if (!is.null(a$component_scale)) {
+        j <- match(key, names(a$mv$blocks))
+        a$component_scale$roots[[a$component_scale$block_root[j]]]$id
+      } else if (length(a$mv$switches)) a$mv$switches[[key]] else "tau"
+      selected <- colnames(coordinates) == label | startsWith(colnames(coordinates), paste0(key, ": tau(")) |
+        startsWith(colnames(coordinates), paste0(key, ": rho"))
+      if (!any(selected)) next
+      tag <- if (id %in% names(blocks)) paste0("block:",key) else id
+      blocks[[tag]] <- list(values = coordinates[, selected, drop = FALSE], labels = colnames(coordinates)[selected],
+                            event = a$events[, id], section = "random")
     }
     blocks$total <- list(values = coordinates[, "tau_total", drop = FALSE], labels = "tau_total",
-                         event = .heterogeneity_event(a), section = "random")
+                         event = if (is.null(a$component_scale)) .heterogeneity_event(a) else
+                           rowSums(a$events[, vapply(a$component_scale$roots, function(x) x$id, ""), drop = FALSE]) > 0,
+                         section = "random")
   }
   if (!is.null(a$mv$structure)) {
     coordinates <- .random_quantities(a, standardized)
@@ -370,6 +381,8 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
       row <- .inclusion_row(a$events[, key], mass[[key]], a$chain, diagnostics, bounded = TRUE)
       if (key %in% c("intercept", "tau", "bias")) {
         component[[.component_name(key)]] <- row
+      } else if (!is.null(a$component_scale) && startsWith(key, "tau_")) {
+        random_terms[[substring(key,5L)]] <- row
       } else if (key %in% a$mv$switches) {
         random_terms[[names(a$mv$switches)[match(key, a$mv$switches)]]] <- row
       } else if (startsWith(key, "scale:")) scale_terms[[substring(key,7L)]] <- row else moderator[[key]] <- row
@@ -399,7 +412,8 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
     estimates_bias_conditional = estimates("bias", "Publication Bias", TRUE)
   ), class = "summary.brma")
   if (.selected(a)) {
-    result$selection_model <- selection_model()
+    declarations <- lapply(Filter(function(b) b$kind == "selection", a$bias$branches), function(b) b$model)
+    result$selection_model <- if (length(unique(declarations)) == 1L) declarations[[1L]] else declarations
     result$selection_sampling <- selection_sampler_info(fit = object)
   }
   result
@@ -412,7 +426,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
   if (inherits(law,"structured_law")) return(if (law$distribution=="ordered") "Ordered" else law$family)
   number <- function(x) format(signif(x, 2), trim = TRUE)
   family <- switch(law$distribution, point = "Spike", normal = "Normal", t = "t",
-                   cauchy = "Cauchy", gamma = "Gamma", invgamma = "Inverse-gamma",
+                   cauchy = "Cauchy", laplace = "Laplace", gamma = "Gamma", invgamma = "Inverse-gamma",
                    beta = "Beta", uniform = "Uniform", law$distribution)
   prefix <- if (is.null(contrast)) "" else switch(contrast,
     meandif = "mean difference contrast: m", orthonormal = "orthonormal contrast: m",

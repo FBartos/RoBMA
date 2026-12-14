@@ -65,7 +65,13 @@ do not create sampled shares. Use \code{include_auxiliary = TRUE} to retain
 the underlying increments and monitored coordinates.
 Correlation and variance-share columns for formula random effects can
 contain \code{NA} when the relevant variance is zero. Summarize them on
-defined rows. Use \code{as_draws_rvars()} to group indexed variables into
+defined rows. A continuous random slope exposes its variance share by
+default. Indexed levels expose variance multipliers. Auxiliary exports
+add the remaining shares, multipliers, absolute variances, and sampled
+latent coordinates when present. Integrating out a latent effect does
+not create a posterior monitor for it. To obtain fitted conditional draws
+use \code{predict(type = "estimate", conditioning_depth = "estimate")}.
+Use \code{as_draws_rvars()} to group indexed variables into
 random vectors. Named level allocations remain separate scalar variables.
 }
 \value{

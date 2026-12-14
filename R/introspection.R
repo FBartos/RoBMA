@@ -69,7 +69,17 @@ interpret.brma <- function(object, output_measure = NULL, transform = NULL, cond
       .invalid("Supply only supported interpretation settings.")
     }
     warning("The output_scale argument is deprecated. Use output_measure.", call. = FALSE)
-    output_measure <- dots$output_scale
+    if (!is.null(dots$output_scale)) {
+      if (!is.character(dots$output_scale) || length(dots$output_scale) != 1L || is.na(dots$output_scale)) {
+        .invalid("Use one output scale.")
+      }
+      aliases <- c(D = "SMD", COHENSD = "SMD", SMD = "SMD", R = "COR", COR = "COR",
+                   CORRELATION = "COR", Z = "ZCOR", ZCOR = "ZCOR", FISHERSZ = "ZCOR",
+                   LOGOR = "OR", OR = "OR", Y = "GEN", NONE = "GEN")
+      key <- toupper(gsub("[^A-Za-z0-9]", "", dots$output_scale))
+      if (!key %in% names(aliases)) .invalid("Unknown deprecated 'output_scale'.")
+      output_measure <- aliases[[key]]
+    }
   }
   .flag(priors, "priors")
   if (.flag(conditional, "conditional") && !a$averaged) {
@@ -126,7 +136,7 @@ interpret.brma <- function(object, output_measure = NULL, transform = NULL, cond
   if ("estimates" %in% scope) {
     pooled <- pooled_effect(object, output_measure = output_measure, transform = transform,
                             probs = probs, conditional = conditional)
-    measure <- if (is.null(output_measure)) a$measure else output_measure
+    measure <- if (is.null(output_measure)) a$measure else toupper(output_measure)
     units <- switch(measure, SMD = "standardized mean difference", ZCOR = "Fisher's z",
                     COR = "correlation", GEN = "effect", RD = "risk difference",
                     if (identical(toupper(transform), "EXP")) measure else paste("log", measure))
@@ -216,7 +226,7 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
       seed < 0 || seed > .Machine$integer.max || seed != floor(seed)) .invalid("Use a nonnegative integer seed.")
   if (!is.null(integration_control)) {
     if (!is.list(integration_control) || !length(integration_control) ||
-        anyDuplicated(names(integration_control)) ||
+        is.null(names(integration_control)) || anyDuplicated(names(integration_control)) ||
         !all(names(integration_control) %in% names(formals(set_selection_likelihood_control)))) {
       .invalid("Supply the settings from set_selection_likelihood_control().")
     }
@@ -240,6 +250,67 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
     ess_fraction_mcse = ess_se, total_variation_mcse = tv_se)
 }
 
+# An event cannot be split across diagnostics. Join its rows with the
+# full dependency blocks, including shared effects that were conditioned on.
+.context_groups <- function(a) {
+  groups <- if (a$multilevel) unname(split(seq_along(a$y), a$cluster)) else as.list(seq_along(a$y))
+  plan <- a$selection
+  if (is.null(plan)) return(groups)
+  publications <- if (!is.null(plan$publication_groups)) split(seq_along(a$y), plan$publication_groups)
+  label <- seq_along(a$y)
+  for (rows in c(groups, a$mv$partition, publications, plan$partition)) {
+    if (length(rows) < 2L) next
+    joined <- unique(label[rows])
+    label[label %in% joined] <- min(joined)
+  }
+  unname(split(seq_along(label), label))
+}
+
+.context_active <- function(a) {
+  if (is.null(a$selection)) return(isTRUE(a$multilevel))
+  any(a$selection$source_roles == "condition") || a$selection$roles[["sampling"]] == "condition"
+}
+
+.grouped_context <- function(a, rows, groups, settings, distances) {
+  plan <- a$selection
+  if (!is.null(settings$integration_control)) {
+    # Diagnostic controls are local. Never replace the fitted normalization plan.
+    a <- as.list.environment(a, all.names = TRUE)
+    a$selection$control <- settings$integration_control
+  }
+  events <- lapply(groups, function(block) {
+    which(vapply(plan$partition, function(indices) all(indices %in% block), logical(1)))
+  })
+  if (!all(lengths(events)) || sum(lengths(events)) != length(plan$partition)) {
+    .invalid("Sensitivity blocks must contain complete publication events.")
+  }
+  n <- settings$latent_samples
+  for (i in seq_along(rows)) {
+    row <- rows[i]
+    if (a$bias$kind[a$draws[row, "bias_indicator"]] != "selection") next
+    draws <- a$draws[rep(row, n), , drop = FALSE]
+    location <- BayesTools::bt_contributions(a$model, draws) %*% t(a$design$matrix)
+    frame <- .selection_frame(a, draws, location, .study_scales(a, draws), observed = FALSE)
+    logs <- .selection_log_norm(a, draws, frame$location, frame$cov)
+    if (!is.matrix(logs) || !identical(dim(logs), c(n, length(plan$partition)))) {
+      .invalid("Publication normalizers must align with the simulated contexts and events.")
+    }
+    bad <- which(!is.finite(logs), arr.ind = TRUE)
+    if (nrow(bad)) {
+      stop(errorCondition("A context normalizer is not representable.",
+        class = c("RoBMA_selection_sensitivity_normalizer_unavailable",
+                  "RoBMA_selection_sensitivity_error", "simpleError"),
+        reason = "nonfinite_normalizer", posterior_draw = row, latent_draw = bad[1L,1L],
+        event = bad[1L,2L], log_mass = logs[bad], call = NULL))
+    }
+    for (j in seq_along(events)) {
+      event <- events[[j]]
+      distances[, i, j] <- .context_distances(rowSums(logs[, event, drop = FALSE]))
+    }
+  }
+  distances
+}
+
 .context_draws <- function(a, rows, groups, settings) {
   n <- settings$latent_samples
   blank <- c(ess_fraction = 1, total_variation = 0, log_weight_iqr = 0,
@@ -247,7 +318,7 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   distances <- array(rep(blank, length(rows) * length(groups)),
                      dim = c(length(blank), length(rows), length(groups)),
                      dimnames = list(names(blank), NULL, NULL))
-  if (!isTRUE(a$multilevel)) return(distances)
+  if (!.context_active(a)) return(distances)
   had_seed <- exists(".Random.seed", .GlobalEnv, inherits = FALSE)
   if (had_seed) before <- get(".Random.seed", .GlobalEnv, inherits = FALSE)
   kinds <- RNGkind()
@@ -256,8 +327,9 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
     if (had_seed) assign(".Random.seed", before, .GlobalEnv) else rm(".Random.seed", envir = .GlobalEnv)
   })
   set.seed(settings$seed, kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
+  if (!is.null(a$selection)) return(.grouped_context(a, rows, groups, settings, distances))
   draws <- a$draws[rows, , drop = FALSE]
-  mu <- draws[, a$design$ids, drop = FALSE] %*% t(a$design$matrix)
+  mu <- BayesTools::bt_contributions(a$model, draws) %*% t(a$design$matrix)
   tau <- .study_scales(a, draws)
   within <- sqrt(sweep(.within(a, draws, tau)^2, 2L, a$se^2, "+"))
   between <- tau * sqrt(.between_share(a, draws))
@@ -288,12 +360,12 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
 
 .sensitivity <- function(a, settings) {
   if (!.selected(a) || a$family != "normal") .invalid("A fitted Gaussian selection model is required.")
-  if (length(a$mv$blocks) || (!is.null(a$V) && any(a$V[row(a$V) != col(a$V)] != 0))) {
+  if (is.null(a$selection) && !is.null(a$V) && any(a$V[row(a$V) != col(a$V)] != 0)) {
     .unsupported("Retained-context diagnostics for correlated sampling errors")
   }
   total <- nrow(a$draws)
   rows <- unique(round(seq(1, total, length.out = min(total, settings$max_posterior_samples))))
-  groups <- if (a$multilevel) unname(split(seq_along(a$y), a$cluster)) else as.list(seq_along(a$y))
+  groups <- .context_groups(a)
   distance <- .context_draws(a, rows, groups, settings)
   out <- data.frame(block = seq_along(groups),
                     rows = vapply(groups, paste, "", collapse = ","), n_estimates = lengths(groups))
@@ -307,21 +379,37 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
     out[[paste0(key, "_median")]] <- vapply(seq_along(groups), function(j) stats::median(distance[key, , j]), 0)
     out[[paste0(key, "_max")]] <- vapply(seq_along(groups), function(j) max(distance[key, , j]), 0)
   }
-  # The eligible independent Normal interval masses use analytic CDFs.
-  out$integration_relative_mcse_max <- 0
-  out$integration_relative_quadrature_error_max <- 0
+  # Independent CDFs are analytic. The joint evaluator checks convergence
+  # internally and does not report a numerical error per retained event.
+  error <- if (!is.null(a$selection) && .context_active(a)) NA_real_ else 0
+  out$integration_relative_mcse_max <- error
+  out$integration_relative_quadrature_error_max <- error
   out$posterior_samples <- length(rows)
   out$total_posterior_samples <- total
   out$latent_samples <- settings$latent_samples
-  model <- selection_model()
-  reference <- model
-  reference$other_random_effects <- "integrate"
-  target <- list(comparison = "retained_context_reweighting", applicable = a$multilevel,
+  branches <- a$bias$branches[a$bias$kind == "selection"]
+  models <- lapply(branches, function(x) if (is.null(x$model)) selection_model() else x$model)
+  model <- models[[1L]]
+  if (length(models) > 1L) model$branches <- models
+  integrate <- function(model) {
+    model$estimate_random_effects <- model$other_random_effects <- model$known_sampling_variance <- "integrate"
+    model
+  }
+  reference <- integrate(model)
+  if (length(models) > 1L) reference$branches <- lapply(models, integrate)
+  plan <- a$selection
+  roles <- if (is.null(plan)) {
+    list(random = if (a$multilevel) list(cluster = list(retained = TRUE)) else list(),
+         sampling = NULL)
+  } else {
+    list(random = lapply(plan$source_roles, function(mode) list(retained = mode == "condition")),
+         sampling = list(retained = plan$roles[["sampling"]] == "condition"))
+  }
+  control <- if (is.null(settings$integration_control)) plan$control else settings$integration_control
+  target <- list(comparison = "retained_context_reweighting", applicable = .context_active(a),
                  fitted = model, reference = reference, row_blocks = groups,
-                 source_roles = list(random = if (a$multilevel) list(cluster = list(retained = TRUE)) else list(),
-                                     sampling = NULL),
-                 publication_groups = NULL, likelihood_unit = "connected_source_and_publication_event",
-                 integration_control = settings$integration_control)
+                 source_roles = roles, publication_groups = plan$publication_groups,
+                 likelihood_unit = "connected_source_and_publication_event", integration_control = control)
   structure(out, class = c("selection_sensitivity_diagnostics", "data.frame"),
             settings = settings, target = target)
 }

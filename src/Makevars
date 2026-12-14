@@ -1,0 +1,5 @@
+CXX_STD = CXX17
+R_JAGS = "$(R_HOME)/bin$(R_ARCH_BIN)/Rscript" --vanilla
+PKG_CPPFLAGS = `$(R_JAGS) -e "rjags::pkg.compile.flags('CPPFLAGS')"`
+PKG_CXXFLAGS = `$(R_JAGS) -e "rjags::pkg.compile.flags('CXXFLAGS')"`
+PKG_LIBS = `$(R_JAGS) -e "rjags::pkg.compile.flags('LIBS')"` -ljrmath

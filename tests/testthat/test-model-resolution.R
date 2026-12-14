@@ -90,14 +90,21 @@ test_that("component switches remove their own variance without redistributing i
   share <- a$draws[, "rho"]
   total <- .2 * sqrt(active[, 1] * (1-share) + active[, 2] * share)
   expect_equal(as.numeric(pooled_heterogeneity(f, component = "total")), total)
-  expect_equal(as.numeric(predict(f, type = "terms.scale")[,1]), total)
+  parts <- predict(f, type = "terms.scale")
+  expect_named(parts, c("study", "obs"))
+  expect_equal(as.numeric(parts$study[,1]), .2 * sqrt(active[,1] * (1-share)))
+  expect_equal(as.numeric(parts$obs[,1]), .2 * sqrt(active[,2] * share))
+  expect_equal(as.numeric(predict(f, type = "scale")[,1]), total)
   expect_equal(as.numeric(as_draws_matrix(f)[, "tau_total"]), total)
   expect_equal(nrow(summary(f)$inclusion_random), 2L)
   expect_equal(unname(coef(f)["tau(study) (inclusion)"]), mean(active[,1]))
   expect_false(any(grepl("randomGate", names(coef(f)))))
   expect_true(all(c("Random effect (study)", "Random effect (obs)") %in% names(summary_models(f)$marginal)))
   expect_equal(as.numeric(as_draws_matrix(f)[, "tau(study)_indicator"]), as.numeric(active[,1]))
-  expect_equal(as.numeric(predict(f, type = "terms.scale", newdata = d[1, , drop = FALSE])), total)
+  first <- predict(f, type = "terms.scale", newdata = d[1, , drop = FALSE])
+  expect_equal(as.numeric(first$study), as.numeric(parts$study[,1]))
+  expect_equal(as.numeric(first$obs), as.numeric(parts$obs[,1]))
+  expect_equal(as.numeric(predict(f, type = "scale", newdata = d[1, , drop = FALSE])), total)
   expect_setequal(names(predict(f, type = "terms.scale", newdata = TRUE)), c("study", "obs"))
   expect_true(all(c("tau(study)", "tau(obs)") %in% prepare_plot(f, "models")$payload$labels))
   h <- hypothesis(f, c("tau > .1", ".1 < tau_total"), conditional = FALSE, include_probabilities = TRUE)
@@ -108,7 +115,10 @@ test_that("component switches remove their own variance without redistributing i
   density <- prepare_plot(f, "posterior", "tau_total")$payload
   expect_equal(sum(density$spikes$mass), mean(total == 0 | total == .2), tolerance = 1e-5)
   expect_equal(nrow(pooled_heterogeneity(f, component = "study", conditional = TRUE)), sum(active[,1]))
-  expect_equal(nrow(predict(f, type = "terms.scale", conditional = TRUE)), sum(rowSums(active) > 0))
+  selected <- predict(f, type = "terms.scale", conditional = TRUE, quiet = TRUE)
+  expect_equal(nrow(selected$study), sum(active[,1]))
+  expect_equal(nrow(selected$obs), sum(active[,2]))
+  expect_equal(nrow(predict(f, type = "scale", conditional = TRUE, quiet = TRUE)), sum(rowSums(active) > 0))
 })
 
 test_that("conditional selection separates retained and integrated random sources", {
@@ -213,7 +223,9 @@ test_that("nested scale models keep a shared gate and local covariance replaces 
   f <- run(random = ~1 | study / g, scale = ~x, prior_heterogeneity = prior("point", list(.2)))
   off <- !.analysis(f)$events[, "tau"]
   expect_true(any(off) && any(!off))
-  expect_true(all(predict(f, type = "terms.scale")[off,] == 0))
+  scales <- predict(f, type = "terms.scale")
+  expect_true(all(vapply(scales, function(s) all(s[off,] == 0), logical(1L))))
+  expect_true(all(predict(f, type = "scale")[off,] == 0))
   expect_true(all(is.na(as_draws_matrix(f)[off, "log_tau_intercept"])))
   expect_error(run(random = list(~1 | study, ~1 | study:g), scale = ~x), "ambiguous")
   law <- prior_random(covariance = random_covariance(cor = prior("point", list(.8)), cor_scale = "cor"),

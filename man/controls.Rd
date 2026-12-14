@@ -2,7 +2,7 @@
 \alias{set_selection_likelihood_control}
 \alias{set_autofit_control}
 \title{Validate fitting and integration controls}
-\description{These constructors describe extension and integration settings. Autofit can extend retained samples under time and iteration limits. Grouped selection integration is unavailable.}
+\description{These constructors describe extension and integration settings. Autofit can extend retained samples under time and iteration limits. Grouped selection uses the same integration controls in the sampled graph and posterior replay. The maximum node budget bounds numerical refinement. An unresolved block is reported as an error.}
 \usage{
 set_selection_likelihood_control(points_per_scramble = 512L, max_points_per_scramble = 8192L, scrambles = 8L,
     relative_tolerance = 0.005, seed = 1L)

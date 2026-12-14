@@ -62,6 +62,7 @@ predictive comparison result, log-likelihood matrix or repeated Bayes factor.}
 \item{optim_method, optim_control}{Stacking optimization settings.}
 \item{BB, BB_n, alpha}{Bayesian bootstrap settings for pseudo-BMA.}
 \item{r_eff_list, cores}{Retained for compatibility with \pkg{loo}.
+The optimizer ignores these when using stored scores.\cr
 Set relative efficiencies and parallel execution in \code{\link{add_loo}()}.}
 \item{k}{Penalty parameter of the AIC generic. AIC is unavailable.}
 \item{log}{Whether to express the Bayes factor in natural logarithms.}
@@ -74,7 +75,11 @@ Omitting them assigns equal prior mass to each model.}
 \code{logLik()} provides posterior pointwise log likelihoods. Neither
 AIC nor BIC is defined because there is no maximized scalar likelihood.
 For predictive comparisons all models must share the same deletion unit,
-retained conditioning context and cluster partition. Do not mix LOO
+retained conditioning context and cluster partition. Estimate-level
+scores that integrate Gaussian effects analytically and those of
+independent Gaussian fits both condition on the remaining data.
+Scores retaining latent effects additionally require the same declared
+conditioning context. Do not mix LOO
 and WAIC scores. The weight optimizer uses the aligned pointwise scores
 even when sample counts differ.
 
@@ -82,7 +87,8 @@ For Bayes factors the first model is in the numerator. Repeated bridge
 estimates produce paired log differences as well as a difference between
 the two medians. Shorter sets of repetitions are recycled with a warning.
 Posterior model probabilities use the declared model weights and compare
-log marginal likelihoods within each repetition.
+log marginal likelihoods within each repetition. Additional objects of
+other classes are ignored by \code{post_prob()} with a warning.
 }
 \value{
 \code{nobs()} returns the observation count. \code{logLik()} returns

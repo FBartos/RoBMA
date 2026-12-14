@@ -16,11 +16,23 @@ test_that("model widths and trace batches use the full joint event record", {
     prepare_plot(fit, "posterior", "g1", conditional = TRUE),
     prepare_plot(means, "marginal_means", "g1")
   )
+  expect_equal(graphics::plot(fit, "g1", conditional = TRUE, as_data = TRUE), panels[[3L]]$payload)
+  expect_equal(graphics::lines(fit, "g1", conditional = TRUE, as_data = TRUE), panels[[3L]]$payload)
+  expect_equal(graphics::lines(means, "g1", density_method = "KDE", as_data = TRUE), panels[[4L]]$payload)
+  expect_equal(plot_models(fit, "g1", as_data = TRUE), panels[[1L]]$payload)
   expect_identical(grDevices::dev.cur(), device)
 
   panel <- panels[[1L]]$payload
   expect_identical(colnames(panel$events), colnames(record$events))
   expect_length(panel$labels, 2L)
+  specific <- prepare_plot(fit, "models", c("mu_g1[b]", "mu"), labels = c("mu_g1[b]" = "Group B"))
+  expect_equal(specific$payload$labels, c("Effect", "Group B"))
+  expect_equal(specific$payload$models, panel$models)
+  expect_error(prepare_plot(fit, "models", "mu_g1[missing]"), class = "RoBMA_plot_data_error")
+  chart <- draw_plot(specific, "ggplot", group_labels = TRUE, model_ticks = FALSE,
+                     separator_probability = 0, legend = TRUE, legend_position = "left")
+  expect_identical(attr(chart, "n_rows"), 2L)
+  expect_equal(length(ggplot2::ggplot_build(chart)$data), 2L)
   expect_identical(panel$models, prepare_plot(fit, "models")$payload$models)
   expected <- apply(panel$events, 1L, function(state) {
     mean(apply(record$events, 1L, function(row) all(row == state)))
@@ -59,6 +71,9 @@ test_that("model widths and trace batches use the full joint event record", {
   expect_true(all(vapply(figures, inherits, logical(1), what = "ggplot")))
   one <- prepare_plot(fit, "posterior", "g1", level = "b", prior = TRUE)
   expect_length(unique(one$payload$curves$group), 1L)
+  expect_equal(one, prepare_plot(fit, "posterior", "mu_g1[b]", prior = TRUE))
+  diagnostic <- prepare_plot(fit, "diagnostic", "g1[b]")
+  expect_length(diagnostic$payload$labels, 2L)
   expect_identical(one$payload$prior$labels, one$payload$labels)
   expect_error(prepare_plot(fit, "posterior", "g1", level = "c"), class = "RoBMA_plot_data_error")
   axes <- draw_plot(one, "ggplot", ylim = c(0, 7), ylim2 = c(0, 1))
@@ -85,6 +100,17 @@ test_that("model widths and trace batches use the full joint event record", {
   expect_identical(attr(plot_models(fit, "g1", plot_type = "ggplot"), "n_rows"), 2L)
   expect_invisible(plot_diagnostic(fit, "g1", type = "trace", statistic = "inclusion"))
   expect_invisible(graphics::plot(fit, "g1", conditional = TRUE))
+  expect_invisible(graphics::plot(fit, "g1", prior = TRUE, level = "b", individual = TRUE, col = "blue",
+                                  lwd = 2, dots_prior = list(col = "grey55", lty = 2, lwd = 1)))
+  expect_invisible(graphics::lines(fit, "g1", level = "b", col = "red", lty = 2, legend = FALSE))
+  customised <- draw_plot(one, "ggplot", color = "blue", lty = 3, lwd = 2,
+                          dots_prior = list(colour = "red", linetype = 2, linewidth = 1),
+                          legend_title = "Level", ylab2 = "Point mass")
+  layers <- ggplot2::ggplot_build(customised)$data
+  expect_identical(unique(layers[[1L]]$colour), "red")
+  expect_equal(unique(layers[[1L]]$linetype), 2)
+  expect_identical(unique(layers[[3L]]$colour), "blue")
+  expect_equal(unique(layers[[3L]]$linewidth), 2)
   expect_invisible(draw_plot(one, ylim = c(0, 7), ylim2 = c(0, 1)))
   expect_invisible(draw_plot(one, add = TRUE, ylim = c(0, 7), ylim2 = c(0, 1)))
   expect_error(draw_plot(one, add = TRUE), class = "RoBMA_plot_data_error")
@@ -165,8 +191,13 @@ test_that("similarly named location and scale terms retain separate populations"
   tau <- prepare_plot(fit, "diagnostic", "tau")$payload$values
   expected <- a$draws[, "tau"] * exp(-mean(d$x) / stats::sd(d$x) * a$draws[, "log_tau_x"])
   expect_equal(tau$y, unname(expected))
-  expect_error(prepare_plot(fit, "posterior", "tau", density_method = "qCMDE"),
-               class = "RoBMA_unavailable")
+  log_trace <- prepare_plot(fit, "diagnostic", "log_tau_intercept")$payload$values
+  expect_equal(log_trace$y, log(tau$y))
+  expect_warning(original <- prepare_plot(fit, "posterior", "tau", density_method = "qCMDE",
+                                          density_control = list(samples = 400L)),
+                 class = "RoBMA_density_plot_warning")
+  expect_true(all(original$payload$curves$x >= 0))
+  expect_identical(original$payload$labels, "tau")
   expect_equal(prepare_plot(fit, "models")$payload$models,
                prepare_plot(fit, "models", parameter = "scale:g")$payload$models)
 })
@@ -191,10 +222,20 @@ test_that("a reported density transforms with its Jacobian and its atomic mass",
   expect_equal(converted$ratio, converted$prior$ratio)
   members <- prepare_plot(fit, "models", c("effect", "bias"),
                           component_view = c(effect = "individual", bias = "type"))$payload
-  expect_length(members$labels, 4L)
+  expect_length(members$labels, 3L)
+  expect_identical(members$labels[1L], "Publication bias")
+  expect_setequal(members$bias$category, c("no_bias", "pet_peese"))
   expect_equal(rowSums(members$events[,grepl("^(intercept|bias):", colnames(members$events))]),
                setNames(rep(2L, nrow(members$models)), members$models$id))
   expect_equal(members$models, prepare_plot(fit, "models")$payload$models)
+  typed <- prepare_plot(fit, "models", "bias", component_view = "type")
+  chart <- draw_plot(typed, "ggplot", col_bias = c(no_bias = "grey90", pet_peese = "orange"))
+  expect_setequal(ggplot2::layer_data(chart)$fill, c("grey90", "orange"))
+  individual <- prepare_plot(fit, "models", "bias", component_view = "individual",
+                             labels = c("bias[PET]" = "PET fitted"))
+  expect_true("PET fitted" %in% individual$payload$labels)
+  expect_s3_class(draw_plot(individual, "ggplot", col_bias = c(PET = "blue")), "ggplot")
+  expect_error(draw_plot(individual, "ggplot", col_bias = c(PETT = "green")), class = "RoBMA_plot_data_error")
   traces <- prepare_plot(fit, "diagnostic", "bias", statistic = "component", batch_size = 100L)
   z <- traces$payload$values
   expect_length(unique(z$group), 2L * length(a$bias$kind))
@@ -230,6 +271,11 @@ test_that("a selection diagnostic uses the fitted scale and declared fixed coord
   expect_equal(result$spikes$x, 1)
   expect_equal(result$spikes$mass, 1)
   expect_equal(result$spikes$group, "omega[0,0.05]")
+  overlay <- prepare_plot(fit, "posterior", "omega", prior = TRUE)$payload
+  expect_identical(overlay$labels, overlay$prior$labels)
+  expect_equal(overlay$prior$spikes$x, 1)
+  expect_equal(overlay$prior$spikes$mass, 1)
+  expect_equal(overlay$prior$curves$y, rep(1, nrow(overlay$prior$curves)))
   expect_true(all(result$curves$x >= 0 & result$curves$x <= 1))
 })
 
@@ -261,4 +307,131 @@ test_that("a correlation density excludes states where its SD is zero", {
   expect_null(panel$spikes)
   expect_error(prepare_plot(fit, "diagnostic", "rho", component = "random"),
                class = "RoBMA_unavailable")
+})
+
+test_that("declared random-effect aliases preserve gate ownership, spike masses and undefined shares", {
+  d <- data.frame(y = c(.2, -.1, .05, .3, -.25, .02), study = rep(1:3, each = 2), obs = 1:6)
+  fit <- BMA.mv(yi = y, vi = rep(.04,6), data = d, measure = "SMD",
+                random = list(~1 | study, ~1 | obs), prior_heterogeneity = prior("point", list(.2)),
+                chains = 2L, sample = 500L, burnin = 100L, adapt = 1000L,
+                seed = 41L, convergence_checks = NULL, silent = TRUE)
+  a <- .analysis(fit)
+  on <- a$events[, a$mv$switches]
+  total <- prepare_plot(fit, "posterior", "tau_total")$payload
+  expect_equal(sum(total$spikes$mass), mean(rowSums(on) != 1L))
+  expect_equal(total, prepare_plot(fit, "posterior", "tau")$payload)
+  component <- prepare_plot(fit, "posterior", "study: tau", component = "random")$payload
+  expect_equal(component$spikes$x, 0)
+  expect_equal(component$spikes$mass, mean(!on[, 1L]))
+  expect_null(prepare_plot(fit, "posterior", "tau(study)", conditional = TRUE)$payload$spikes)
+  share <- prepare_plot(fit, "posterior", "tau2_prop(study)")$payload
+  expect_equal(share$retained, sum(rowSums(on) > 0L))
+  expect_equal(sum(share$spikes$mass), sum(rowSums(on) == 1L) / share$retained)
+  trace <- prepare_plot(fit, "diagnostic", "study: tau", statistic = "inclusion", batch_size = 100L)
+  expect_equal(trace$payload$values$y, colMeans(matrix(on[,1L], nrow = 100L)))
+  expect_identical(prepare_plot(fit, "models", "study: tau")$payload$labels, "tau(study)")
+})
+
+test_that("publication bias overlays retain prior directions and custom layer styles", {
+  y <- c(.3, .15, -.2, .4, .21, -.1)
+  common <- list(yi = y, sei = rep(.2, 6), measure = "SMD", effect_direction = "negative",
+                 prior_effect = prior("point", list(.1)), prior_heterogeneity = prior("point", list(0)),
+                 sample = 25L, chains = 1L, adapt = 0L, burnin = 0L,
+                 silent = TRUE, seed = 12L, convergence_checks = NULL)
+  pet <- do.call(bPET, c(common, list(prior_bias = prior_PET("point", list(.2)))))
+  sel <- do.call(bselmodel, c(common, list(prior_bias = prior_weightfunction(
+    "one-sided", .025, wf_fixed(c(1, .4))))))
+  panel <- prepare_plot(pet, "pet_peese", prior = TRUE)
+  line <- panel$payload$prior$line
+  expect_equal(line$low, .1 - line$x * .2)
+  expect_equal(line$high, line$low)
+  expect_equal(line$y, panel$payload$line$y)
+  prior <- list(lty = 2, lwd = 2, col = "red", col.fill = "pink")
+  chart <- draw_plot(panel, "ggplot", lwd = 3, lty = 3, col = "blue", dots_prior = prior)
+  layers <- ggplot2::ggplot_build(chart)$data
+  expect_equal(unique(layers[[2L]]$colour), "red")
+  expect_equal(unique(layers[[4L]]$linewidth), 3)
+  rug <- list(rug_side = "top", color = "purple", alpha = .5, linewidth = .4)
+  chart <- plot_weightfunction(sel, plot_type = "ggplot", prior = TRUE, dots_data = rug)
+  layers <- ggplot2::ggplot_build(chart)$data
+  expect_identical(unique(layers[[5L]]$colour), "purple")
+  expect_equal(unique(layers[[5L]]$linewidth), .4)
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  expect_invisible(plot_weightfunction(sel, prior = TRUE, dots_prior = prior, dots_data = rug))
+  expect_invisible(plot_pet_peese(pet, prior = TRUE, dots_prior = prior, pch = 21, bg = "grey90"))
+})
+
+test_that("a reported multiplicative SD and log-ratio moderator use change of variables", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15,.08,-.06,.22), id = rep(1:3, each = 3), x = 1:9)
+  fit <- brma.mv(yi = y, vi = rep(.25^2, 9L), data = d, measure = "OR", random = ~1 + x | id,
+                 mods = ~ x, prior_heterogeneity = prior("point", list(.3)),
+                 chains = 1L, sample = 350L, burnin = 150L, adapt = 1000L,
+                 silent = TRUE, seed = 35L, convergence_checks = NULL)
+  effect <- prepare_plot(fit, "posterior", "mu_x")$payload$curves
+  ratio <- prepare_plot(fit, "posterior", "mu_x", transform = "EXP")$payload$curves
+  expect_equal(ratio$x, exp(effect$x))
+  expect_equal(ratio$y, effect$y / ratio$x)
+  raw <- prepare_plot(fit, "posterior", "tau_mult(x)", prior = TRUE)$payload
+  logsd <- prepare_plot(fit, "posterior", "tau_mult(x)", prior = TRUE, transform = "LOG")$payload
+  keep <- raw$curves$x > 0
+  expect_equal(logsd$curves$x, log(raw$curves$x[keep]))
+  expect_equal(logsd$curves$y, raw$curves$y[keep] * raw$curves$x[keep])
+  expect_true(all(is.finite(logsd$prior$curves$y)))
+})
+
+test_that("model displays index the switched components of a declared split", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15), group = rep(1:2,each = 3),
+                  visit = rep(1:3,2), obs = 1:6)
+  split <- random_variance_allocation("split", terms = c("visit", "obs", "group"), weights = c(1,2,3))
+  fit <- BMA.mv(yi = y, V = diag(.25^2, 6), data = d, measure = "SMD",
+                random = list(~1 | group, ~1 | visit, ~1 | obs),
+                prior_heterogeneity = prior_random(sd = prior("point", list(.3)), allocation = split),
+                prior_effect = prior("point", list(.1)), seed = 35L, chains = 2L,
+                sample = 250L, burnin = 100L, adapt = 500L, silent = TRUE, convergence_checks = NULL)
+  panel <- prepare_plot(fit, "models")$payload
+  expect_true(all(c("tau(group)","tau(obs)","tau(visit)") %in% panel$labels))
+  expect_false(any(grepl("share[12]", panel$labels)))
+  selected <- prepare_plot(fit, "models", "group: tau")$payload
+  expect_identical(selected$labels, "tau(group)")
+  expect_equal(selected$models, panel$models)
+  on <- .analysis(fit)$events[, .analysis(fit)$mv$switches]
+  share <- prepare_plot(fit, "posterior", "tau2_prop(group)")$payload
+  keep <- rowSums(on) > 0L
+  expect_equal(share$retained, sum(keep))
+  expect_equal(sum(share$spikes$mass), mean(!on[keep, 1L] | rowSums(on[keep, ]) == 1L))
+})
+
+test_that("a named scale formula retains its own gate and design on all plot paths", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15), x = 1:6,
+                  group = rep(1:2, each = 3), obs = 1:6)
+  fit <- BMA.mv(yi = y, V = diag(.25^2, 6), data = d, measure = "SMD",
+                random = list(group = ~1 | group, obs = ~1 | obs), scale = list(group = ~x, obs = ~1),
+                prior_scale = list(group = list(intercept = prior("point", list(.3)),
+                                                x = prior("normal", list(0, .1))),
+                                   obs = list(intercept = prior("point", list(.2)))),
+                seed = 35L, chains = 2L, sample = 250L, burnin = 100L, adapt = 500L,
+                silent = TRUE, convergence_checks = NULL)
+  a <- .analysis(fit)
+  slope <- a$draws[, "log_tau_group_x"] / stats::sd(d$x)
+  intercept <- a$draws[, "tau_group"] * exp(-mean(d$x) * slope)
+  expect_equal(prepare_plot(fit, "diagnostic", "group: x")$payload$values$y, unname(slope))
+  expect_equal(prepare_plot(fit, "diagnostic", "tau_group")$payload$values$y, unname(intercept))
+  expect_equal(prepare_plot(fit, "posterior", "log_tau_group_intercept")$payload$retained,
+               sum(a$events[, "tau_group"]))
+  reported <- prepare_plot(fit, "posterior", "scale:group:x", conditional = TRUE)
+  expect_equal(reported$payload$retained, sum(a$events[, "scale:group:x"]))
+  expect_equal(reported, prepare_plot(fit, "posterior", "log_tau_group_x", conditional = TRUE))
+  expect_equal(prepare_plot(fit, "posterior", "tau_total")$payload$total, nrow(a$draws))
+  labels <- prepare_plot(fit, "models")$payload$labels
+  expect_true(all(c("group: exp(intercept)", "obs: exp(intercept)") %in% labels))
+  panel <- prepare_plot(fit, "regplot", mod = "x", at = c(1,4,6), pi = TRUE, max_samples = Inf)
+  at <- panel$payload$pi$xpred[2L]
+  sd <- sqrt((intercept * exp(slope * at))^2 + a$draws[, "tau_obs"]^2)
+  mu <- a$draws[, "mu_intercept"]
+  upper <- panel$payload$pi$upper[2L]
+  cdf <- mean(ifelse(sd == 0, mu <= upper, stats::pnorm(upper, mu, sd)))
+  expect_gte(cdf, .975 - 1e-5)
+  lower <- mean(ifelse(sd == 0, mu < upper, stats::pnorm(upper, mu, sd)))
+  expect_lte(lower, .975 + 1e-5)
 })

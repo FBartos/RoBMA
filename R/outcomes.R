@@ -51,9 +51,17 @@
     law <- get_arg("prior_baserate")
     if (is.null(law) || (inherits(law, "bt_law") && law$distribution == "uniform" &&
                          identical(c(law$lower, law$upper), c(0,1)))) law <- prior("beta", list(1,1))
-    if (!inherits(law,"bt_law") || !law$distribution %in% c("beta","point") ||
-        (law$distribution == "point" && !.positive(law$parameters$location * (1-law$parameters$location)))) {
-      .invalid("Supply a Beta baseline or a fixed probability strictly between zero and one.")
+    if (!inherits(law, "bt_law") || inherits(law, "structured_law") ||
+        (law$distribution == "point" && !.positive(law$lower * (1-law$lower)))) {
+      .invalid("Supply a scalar baseline probability prior with any fixed value strictly inside (0,1).")
+    }
+    if (law$lower < 0 || law$upper > 1) {
+      if ((law$lower < 0 && is.finite(law$lower)) || (law$upper > 1 && is.finite(law$upper))) {
+        .invalid("Finite baseline probability bounds must be inside [0,1].")
+      }
+      warning("The baseline probability prior was restricted to [0,1].", call. = FALSE)
+      law$lower <- max(0, law$lower)
+      law$upper <- min(1, law$upper)
     }
   } else {
     law <- get_arg("prior_lograte")
@@ -63,12 +71,9 @@
       center <- log(total) - log(sum(counts$n1 + counts$n2))
       law <- prior("normal", list(center, RoBMA.get_option("default_lograte.sd")))
     }
-    if (!inherits(law, "bt_law") || !law$distribution %in% c("normal","point")) {
-      .invalid("Supply a Normal or fixed log-rate prior.")
-    }
+    if (!inherits(law, "bt_law") || inherits(law, "structured_law")) .invalid("Supply a scalar log-rate prior.")
   }
-  if (law$distribution != "point" && !identical(c(law$lower, law$upper),
-      if (family == "binomial") c(0,1) else c(-Inf,Inf))) .unsupported("Truncated midpoint priors")
+  bt_law_jags(law, "midpoint")
   law
 }
 
@@ -111,19 +116,111 @@ known_v_factor <- function(diagonal, loading) {
   list(y = as.numeric(y), se = se, V = V, family = "normal", factor = factor)
 }
 
-.scale_plan <- function(formula, data, multiplier, get_arg, scale, coding, multiple) {
+# Freeze a declaration once per term. A named pool takes all unassigned
+# slopes or its declared set. Explicit omissions still own the named term.
+.group_priors <- function(design, input) {
+  if (is.null(input)) return(NULL)
+  terms <- setdiff(unique(design$terms), "intercept")
+  scalar <- inherits(input, "bt_law")
+  if (scalar) {
+    if (!length(terms)) .invalid("A slope prior needs at least one fitted slope.")
+    if (identical(input$distribution, "regularized") && is.null(input$factor_law)) {
+      if (is.null(input$terms)) input$terms <- terms
+      if (!all(input$terms %in% terms)) .invalid("Unknown member of a shrinkage group.")
+      input <- setNames(rep(list(input), length(input$terms)), input$terms)
+    } else {
+      input <- setNames(rep(list(input), length(terms)), terms)
+    }
+  }
+  if (!is.list(input) || (length(input) && (is.null(names(input)) || anyNA(names(input)) ||
+      any(!nzchar(names(input))) || anyDuplicated(names(input))))) {
+    .invalid("Supply a scalar law or distinct named term and pool declarations.")
+  }
+  if (!length(input)) return(NULL)
+  omitted <- vapply(input, function(x) is.null(x) || identical(x, FALSE), logical(1))
+  if (!all(names(input)[omitted] %in% terms)) .invalid("Unknown omitted formula term.")
+  declared <- input
+  declared[omitted] <- list(prior("point", list(0)))
+  expanded <- BayesTools::bt_expand_priors(design, declared)
+  if (!all(names(expanded) %in% design$ids)) .invalid("Unknown formula prior or shrinkage group.")
+  assigned <- unique(design$terms[design$ids %in% names(expanded)])
+  setNames(lapply(assigned, function(term) {
+    if (term %in% names(input)[omitted]) return(NULL)
+    coordinates <- design$ids[design$terms == term]
+    law <- expanded[[coordinates[1L]]]
+    if (is.null(law) || !all(vapply(expanded[coordinates], identical, logical(1), law))) {
+      .invalid("Declare one prior for the whole formula term.")
+    }
+    axes <- strsplit(term, ":", fixed = TRUE)[[1L]]
+    centered <- intersect(axes, names(design$contrast)[design$contrast %in% c("orthonormal", "meandif")])
+    if (length(centered) && is.null(law$contrast) && !inherits(law, "structured_law")) {
+      if (law$distribution == "laplace") {
+        .invalid('Use prior_regularized("lasso", scale = ...) for a centered factor.')
+      }
+      if (law$distribution %in% c("t", "cauchy")) {
+        converted <- prior_factor(if (law$distribution == "t") "mt" else "mcauchy",
+          law$parameters, list(law$lower, law$upper), law$weight, design$contrast[[centered[1L]]])
+        attr(converted, "multiply_by") <- attr(law, "multiply_by", exact = TRUE)
+        return(converted)
+      }
+      if (!law$distribution %in% c("normal", "point") || law$parameters[[1L]] != 0 ||
+          (law$distribution == "normal" && (law$lower != -Inf || law$upper != Inf))) {
+        .invalid("Use a zero-centered joint factor prior for a centered contrast.")
+      }
+    }
+    if (!is.null(law$contrast) && !any(axes %in% names(design$levels))) {
+      if (!scalar && !identical(law$distribution, "regularized")) .invalid("A factor prior needs a categorical axis.")
+      if (identical(law$distribution, "ordered")) .invalid("Use a named ordered term and separate numeric priors.")
+      if (!is.null(law$factor_law)) return(law$factor_law)
+      if (!identical(law$distribution, "regularized")) law$contrast <- NULL
+    }
+    law
+  }), assigned)
+}
+
+.scale_intercept <- function(law, multiplier) {
+  if (!inherits(law, "bt_law") || inherits(law, "structured_law") ||
+      inherits(law, "bt_dirichlet") || !is.null(law$contrast) || law$upper <= 0 ||
+      (is.finite(law$lower) && law$lower < 0)) {
+    stop(errorCondition("A prior_scale intercept must be a strictly positive SD prior.",
+                        class = c("RoBMA_prior_error", "RoBMA_input_error"), call = NULL))
+  }
+  if (law$lower < 0) {
+    warning("The prior_scale intercept was truncated to positive standard deviations.", call. = FALSE)
+    law$lower <- 0
+  }
+  .rescale_law(law, multiplier)
+}
+
+.scale_plan <- function(formula, data, multiplier, get_arg, scale, coding, multiple, prefix = "log_tau") {
   if (is.null(formula)) return(NULL)
   if (!inherits(formula, "formula")) .invalid("Supply scale as a one-sided formula.")
-  coding <- .resolve_contrasts(formula, data, coding, get_arg("prior_scale"), get_arg("prior_scale_null"))
-  design <- bt_design(formula, data, prefix = "log_tau", scale = scale, contrast = coding)
+  if (attr(stats::terms(formula), "intercept") == 0L) {
+    warning("Intercept cannot be omitted from the scale regression. Adding the scale intercept.", call. = FALSE)
+    formula <- stats::update.formula(formula, ~ . + 1)
+  }
+  supplied <- get_arg("prior_scale")
+  excluded <- get_arg("prior_scale_null")
+  conflict <- function(key) {
+    stop(errorCondition(paste("The scale intercept conflicts with", key),
+                        class = c("RoBMA_prior_intercept_conflict", "RoBMA_input_error"), call = NULL))
+  }
+  intercept <- NULL
+  if ("intercept" %in% names(excluded)) conflict("prior_scale_null")
+  if ("intercept" %in% names(supplied)) {
+    sentinel <- new.env(parent = emptyenv())
+    for (key in c("prior_heterogeneity", "prior_heterogeneity_null")) {
+      if (!identical(get_arg(key, sentinel), sentinel)) conflict(key)
+    }
+    intercept <- .scale_intercept(supplied$intercept, multiplier)
+    supplied$intercept <- NULL
+  }
+  coding <- .resolve_contrasts(formula, data, coding, supplied, excluded)
+  design <- bt_design(formula, data, prefix = prefix, scale = scale, contrast = coding)
   if (!"intercept" %in% design$terms) .invalid("Scale regression needs a positive scale intercept.")
   slopes <- which(design$terms != "intercept")
   laws <- function(null) {
-    input <- get_arg(if (null) "prior_scale_null" else "prior_scale")
-    if (!is.null(input) && !inherits(input, "bt_law") && (!is.list(input) || is.null(names(input)) ||
-        anyDuplicated(names(input)) || !all(names(input) %in% design$terms[slopes]))) {
-      .invalid("Specify prior_scale by scale term.")
-    }
+    input <- .group_priors(design, if (null) excluded else supplied)
     result <- setNames(lapply(slopes, function(i) {
       key <- design$terms[i]
       law <- if (inherits(input, "bt_law")) input else input[[key]]
@@ -142,7 +239,7 @@ known_v_factor <- function(diagonal, loading) {
     priors[[id]] <- if (multiple) nulls[[id]] else prior("point", list(0))
     nulls[[id]] <- NULL
   }
-  list(design = design, priors = priors[design$ids[slopes]], nulls = nulls,
+  list(design = design, intercept = intercept, priors = priors[design$ids[slopes]], nulls = nulls,
        group = if (length(slopes)) paste0("scale:",design$terms[slopes]) else character())
 }
 
@@ -155,7 +252,11 @@ known_v_factor <- function(diagonal, loading) {
     if (length(coding) != 1L) .invalid("Use a single coding or name each categorical predictor.")
     coding <- setNames(rep(coding, length(factors)), factors)
   }
+  # A main effect owns its own axis. A mixed interaction may carry
+  # either factor's scalar law without recoding the other factor.
   declared <- list()
+  interactions <- list()
+  labels <- attr(stats::terms(formula), "term.labels")
   for (input in list(alternative, null)) {
     if (is.null(input)) next
     if (inherits(input, "bt_law")) input <- setNames(rep(list(input), length(factors)), factors)
@@ -163,16 +264,33 @@ known_v_factor <- function(diagonal, loading) {
       law <- input[[term]]
       if (!inherits(law, "bt_law") || is.null(law$contrast)) next
       keys <- if (!is.null(law$terms)) law$terms else if (identical(law$distribution, "regularized") &&
-          !term %in% attr(stats::terms(formula), "term.labels")) setdiff(factors, names(input)) else term
-      axes <- intersect(factors, unlist(strsplit(keys, ":", fixed = TRUE)))
-      for (key in axes) {
-        if (!is.null(declared[[key]]) && !identical(declared[[key]], law$contrast)) {
-          .invalid(paste("Conflicting prior contrasts for", key))
+          !term %in% labels) setdiff(factors, names(input)) else term
+      for (key in keys) {
+        axes <- intersect(factors, strsplit(key, ":", fixed = TRUE)[[1L]])
+        if (!length(axes)) next
+        if (length(axes) > 1L) {
+          interactions[[length(interactions) + 1L]] <- list(axes = axes, law = law)
+          next
         }
-        declared[[key]] <- law$contrast
-        coding[key] <- law$contrast
+        axis <- axes[[1L]]
+        if (!is.null(declared[[axis]]) && !identical(declared[[axis]], law$contrast)) {
+          .invalid(paste("Conflicting prior contrasts for", axis))
+        }
+        declared[[axis]] <- law$contrast
+        coding[axis] <- law$contrast
       }
     }
+  }
+  for (entry in interactions) {
+    law <- entry$law
+    fitted <- coding[entry$axes]
+    if (identical(law$distribution, "regularized") && is.null(law$factor_law) &&
+        any(fitted != law$contrast)) {
+      stop(errorCondition("A pooled interaction must preserve its fitted factor contrasts.",
+        class = c("BayesTools_formula_transform_unavailable", "RoBMA_input_error"),
+        reason = "regularized_contrast_conflict", call = NULL))
+    }
+    if (!law$contrast %in% fitted) .invalid("The interaction prior conflicts with both fitted axes.")
   }
   if (!all(factors %in% names(coding))) .invalid("Name each categorical predictor's coding.")
   coding[factors]

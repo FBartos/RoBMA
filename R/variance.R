@@ -50,7 +50,7 @@
     if (length(groups)!=1L) .invalid("Name each nested component separately.")
     names(groups) <- name
   }
-  list(kind=kind, expr=block[[2L]], groups=groups)
+  list(kind=kind, expr=block[[2L]], groups=groups, grouping=block[[3L]])
 }
 
 .random_design <- function(block, data, kernel, config, defaults, standardize, coding) {
@@ -113,7 +113,8 @@
   if (!is.null(allocation) && (!inherits(allocation,"bt_allocation") ||
       allocation$target!="sd_component" || !is.null(allocation$parent) || !is.null(allocation$inclusion) ||
       !is.null(allocation$sd_source) || allocation$scale!="mean_variance")) .unsupported("This random allocation")
-  BayesTools::bt_covariance(Z,kernel,block$kind,correlation,labels,index,allocation$weights,d,cor_scale)
+  weights <- if (!is.null(allocation$weights)) .allocation_alpha(allocation$weights, labels)
+  BayesTools::bt_covariance(Z,kernel,block$kind,correlation,labels,index,weights,d,cor_scale)
 }
 
 .mv_plan <- function(random, data, R, Rscale, V, mode, prior, standardize, coding) {
@@ -128,6 +129,7 @@
   forms <- lapply(seq_along(random),function(i) .random_declaration(random[[i]],data,aliases[i]))
   terms <- do.call(c, lapply(forms,function(f) f$groups))
   if (anyDuplicated(names(terms))) .invalid("Each random block requires a distinct group.")
+  if (is.matrix(R) && length(terms) == 1L) R <- setNames(list(R), names(terms))
   if (!is.null(R) && (!is.list(R) || is.null(names(R)) || anyDuplicated(names(R)) ||
                       !all(names(R) %in% names(terms)))) .invalid("Name the group covariance by random block.")
   if (!is.null(R) && (length(Rscale) != 1L || !is.null(names(Rscale))) &&
@@ -149,7 +151,7 @@
       .unsupported("Custom block monitoring, sampling or new-level settings")
     }
   }
-  structure <- NULL
+  components <- component_plan <- owner <- structure <- NULL
   root <- if (inherits(prior,"bt_random")) settings$sd else prior
   if (length(blocks)==1L) {
     config <- settings$blocks[[names(terms)[1L]]]
@@ -168,15 +170,24 @@
                !is.null(settings$covariance$cor) || !is.null(config$contrasts)) {
       .invalid("An intercept block needs one SD source and no coefficient correlation.")
     }
-  } else if (length(blocks)>1L) {
-    if (length(blocks)>2L || any(!vapply(forms,function(f) identical(f$expr,1),logical(1))) ||
-        length(settings$blocks) || !is.null(settings$cor) || !is.null(settings$covariance) ||
-        !is.null(settings$allocation)) .unsupported("This multi-block random specification")
+  } else if (length(blocks) > 1L) {
+    extended <- length(blocks) > 2L || !all(vapply(forms, function(f) identical(f$expr, 1), logical(1))) ||
+      length(settings$blocks) || !is.null(settings$cor) || !is.null(settings$covariance) ||
+      !is.null(settings$allocation)
+    if (extended) {
+      result <- .kernel_plan(forms, blocks, settings, data, standardize, coding)
+      if (!is.null(result$root)) root <- result$root
+      components <- result$components
+      owner <- result$owner
+      component_plan <- result$component_plan
+    }
   }
   if (!is.null(root) && !inherits(root,"bt_law")) .invalid("Specify a scalar prior on the SD.")
-  list(blocks = blocks, terms = terms, mode = mode, structure = structure, root = root,
-       independent = length(forms) > 1L,
-       singular = min(ev) <= max(ev) * nrow(V) * .Machine$double.eps * 10)
+  c(list(blocks = blocks, terms = terms, mode = mode, structure = structure, root = root,
+       independent = length(forms) > 1L, components = components,
+       component_plan = component_plan, owner = owner,
+       singular = min(ev) <= max(ev) * nrow(V) * .Machine$double.eps * 10),
+    .mv_metadata(forms, terms, data, R, Rscale, structure))
 }
 
 .attach_variance <- function(priors, nulls, group, mv, cluster, scale, get_arg, averaged, args) {
@@ -201,7 +212,7 @@
     priors$tau <- prior("point", list(0))
     nulls$tau <- NULL
   }
-  if (!is.null(cluster) || length(mv$blocks) == 2L) {
+  if (!is.null(cluster) || (length(mv$blocks) == 2L && is.null(mv$component_plan))) {
     rho <- get_arg("prior_heterogeneity_allocation")
     if (is.null(rho)) rho <- prior("beta", list(1,1))
     if (!inherits(rho,"bt_law") || rho$lower < 0 || rho$upper > 1) .invalid("Allocation must lie in [0,1].")
@@ -214,6 +225,10 @@
     }
   } else if (any(c("prior_heterogeneity_allocation","prior_heterogeneity_allocation_null") %in% names(args))) {
     .invalid("An allocation prior needs a cluster model.")
+  }
+  if (!is.null(mv$component_plan)) {
+    priors <- c(priors, mv$component_plan$laws)
+    group <- c(group, names(mv$component_plan$laws))
   }
   if (!is.null(mv$structure)) {
     priors <- c(priors,mv$structure$laws)
@@ -243,6 +258,10 @@
 
 .study_scales <- function(a, draws, newdata = NULL) {
   n <- if (is.null(newdata)) length(a$y) else nrow(newdata)
+  if (!is.null(a$component_scale)) {
+    blocks <- .component_scales(a, draws, newdata)
+    return(sqrt(Reduce("+", lapply(blocks, function(v) v^2))))
+  }
   tau <- draws[, "tau"]
   if (is.null(a$scale)) return(matrix(tau, nrow(draws), n))
   X <- if (is.null(newdata)) a$scale$matrix else bt_design_at(a$scale, newdata)
@@ -262,6 +281,10 @@
 
 .latent_cov <- function(a, i) {
   draw <- a$draws[i, , drop = FALSE]
+  if (!is.null(a$component_scale)) {
+    sd <- .component_scales(a,draw)
+    return(.mv_covariance(a,.mv_row_scales(sd,1L),.mv_weights(a,draw)[1L,],seq_along(a$y),sampling=FALSE))
+  }
   tau <- as.numeric(.study_scales(a, draw))
   if (a$multilevel) {
     rho <- .between_share(a, draw)
@@ -273,33 +296,17 @@
   tcrossprod(tau) * cross
 }
 
-.new_random_scale <- function(a, newdata, tau) {
-  if (is.null(a$mv) || !length(a$mv$blocks)) return(tau)
-  if (identical(newdata, a$raw_data)) return(.row_scale(a))
-  if (any(vapply(a$mv$blocks, function(K) any(diag(K) != 1), logical(1)))) {
-    .unsupported("A new design without its group covariance")
-  }
-  plan <- a$mv$structure
-  if (is.null(plan)) return(.total_sd(a, tau))
-  if (is.null(plan$design)) .unsupported("New indexed covariance rows")
-  Z <- bt_design_at(plan$design, newdata)
-  i <- plan$pairs[, 1L]
-  j <- plan$pairs[, 2L]
-  basis <- sweep(Z[, i, drop = FALSE] * Z[, j, drop = FALSE], 2L, 1 + (i != j), "*")
-  variance <- .mv_weights(a, a$draws) %*% t(basis)
-  if (any(variance < 0)) .invalid("Negative variance at the new random design.")
-  tau * sqrt(variance)
-}
-
 # Allocate the slab first. Separate formulas have independent switches,
 # whereas levels in a nested formula share their parent's switch.
 .component_switches <- function(mv, variance) {
   null <- variance$nulls$tau
   if (is.null(null) || !isTRUE(mv$independent)) return(list(mv = mv, variance = variance))
   if (null$distribution != "point" || null$lower != 0) .invalid("Component exclusion needs a zero null.")
-  ids <- paste0("randomGate", seq_along(mv$blocks))
-  mv$switches <- setNames(ids, names(mv$blocks))
-  mv$expr <- sprintf("(%s) * %s", mv$expr, ids)
+  owners <- if (is.null(mv$component_plan)) seq_along(mv$blocks) else mv$component_plan$owners
+  ids <- paste0("randomGate", seq_len(max(owners)))
+  mv$switches <- setNames(ids[owners], names(mv$blocks))
+  kernel_index <- if (is.null(mv$owner)) seq_along(owners) else mv$owner
+  mv$expr <- sprintf("(%s) * %s", mv$expr, mv$switches[kernel_index])
   variance$nulls$tau <- NULL
   for (id in ids) {
     variance$priors[[id]] <- prior("point", list(1), prior_weights = variance$priors$tau$weight)
@@ -340,5 +347,5 @@
 
 .total_sd <- function(a, tau) {
   if (!length(a$mv$switches)) return(tau)
-  tau * sqrt(rowSums(.mv_weights(a, a$draws)))
+  tau * sqrt(rowSums(.mv_shares(a, a$draws)))
 }

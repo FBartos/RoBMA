@@ -3,7 +3,9 @@ set_selection_likelihood_control <- function(points_per_scramble = 512L, max_poi
   counts <- c(points_per_scramble, max_points_per_scramble, scrambles)
   if (length(counts) != 3L || !is.numeric(counts) || any(!is.finite(counts)) ||
       any(counts != floor(counts) | counts < 1) || points_per_scramble > max_points_per_scramble ||
-      !.positive(relative_tolerance) || !.positive(seed)) .invalid("Invalid integration controls.")
+      scrambles < 2 || scrambles > 1024 || max_points_per_scramble > 1e7 ||
+      !.positive(relative_tolerance) || !.positive(seed) || seed != floor(seed) ||
+      seed > .Machine$integer.max) .invalid("Invalid integration controls.")
   list(points_per_scramble = points_per_scramble, max_points_per_scramble = max_points_per_scramble,
        scrambles = scrambles, relative_tolerance = relative_tolerance, seed = seed)
 }

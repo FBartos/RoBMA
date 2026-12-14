@@ -85,19 +85,26 @@ Posterior draws are split within chains. Point priors remain at their
 declared values and deterministic reported coordinates are reconstructed.
 Cumulative selection weights use independent ratios of successive
 Dirichlet tail sums. Independent weights use the prior's declared scale,
-including log weights when specified. For count and cluster models the
-bridge includes all declared auxiliary effects and their densities.
+including log weights when specified. For count models the bridge includes all
+declared auxiliary effects and their densities. Gaussian cluster effects
+are integrated analytically, including differing study scales and
+likelihood powers. Selection models retain their conditioning effects.
 Correlated Gaussian observations contribute their full joint likelihood.
 Fully fixed models have an exact likelihood and no bridge object. The
 resolved model must have no inclusion gates and at most one publication
 mechanism. This also permits \code{BMA()} and \code{RoBMA()} fits where
 the null components have been explicitly removed.
-Set a random seed before calling \code{add_marglik()} for reproducible
-proposal simulation.
+Proposal simulation uses the seed recorded at fitting, restoring the
+caller's random-number state after a seeded call. With a null fit seed it
+uses the current random stream. A finite result that exceeded the iteration
+limit remains available with a \code{BayesTools_marglik_iteration_limit}
+warning. A non-finite result raises \code{RoBMA_marglik_repetition_failure}
+and a rank-deficient proposal raises \code{RoBMA_marglik_rank_deficiency}.
 
 For independent normal observations, deterministic quadrature supports
 independent untruncated Gaussian or constant location coefficients and a
-single heterogeneity scale. The coefficient integral is Gaussian. The
+single heterogeneity scale. Numeric prior multipliers rescale the design
+columns. Use a bridge for stochastic multipliers. The coefficient integral is Gaussian. The
 scale integral uses the normalized prior over its entire nonnegative
 support, including exact zero under a point prior. The integration mesh
 spans the prior quantiles and data scales, with additional intervals
@@ -106,6 +113,33 @@ relative tolerance \eqn{10^{-8}}. An aggregate estimated relative error
 above \eqn{10^{-6}} causes a refusal. In eligible model averages, all
 combinations of up to eight gates contribute according to their prior
 probabilities. Each gate contributes once for its entire coefficient group.
+
+For cluster deletion in a selection model, random effects declared as
+conditions remain fixed at each draw. In particular, the default product
+rule retains the shared cluster effect and sums normalized row scores
+with their observation powers. Random effects declared for integration
+enter the joint covariance before publication. A best-rule event crossing
+the deletion boundary retains the observed ranks outside the cluster.
+For conditioned sampling errors, deletion removes those belonging to the
+deleted cluster. The calculation averages reciprocal normalizers under
+the Gaussian error law given the outcomes. For partial events it also
+integrates the retained event probability over fresh deleted errors.
+Low-dimensional rules use Gauss-Hermite integration, with randomized
+Halton integration under the fitted selection budget for higher dimensions
+or unresolved integrals. Unresolved scores raise a
+\code{RoBMA_cluster_integration_error} or
+\code{RoBMA_selection_integration_error}.
+
+For count-model deletion scores, both arms share one midpoint. Point
+midpoints, untruncated binomial beta laws and untruncated Poisson normal
+log-rate laws use adaptive quadrature. Other midpoint laws use
+Gauss-Legendre integration on their normalized prior-CDF scale, with a
+second endpoint-focused rule for gamma, lognormal and inverse-gamma
+priors if needed. The last two refinements must each change the log
+score by at most \code{1e-6}. An unresolved grid raises
+\code{RoBMA_glmm_grid_nonconvergence}, also a
+\code{RoBMA_glmm_numerical_error}. Automatic predictive checks can
+leave these results unavailable while retaining the fitted model.
 
 When no evidence is stored, \code{logml()} attempts this deterministic
 calculation. Use \code{add_marglik()} before evidence comparisons.

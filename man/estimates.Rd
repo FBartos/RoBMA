@@ -114,6 +114,9 @@ models, fitted latent effects are available in the chains.
 }
 \value{
 \code{fitted()} returns named posterior means, or a list of both components.
+For multivariate random formulas its scale result is a named list of
+posterior means by component. To predict total marginal SDs per row use
+\code{predict(object, type = "scale")}.
 \code{summary_heterogeneity()} returns a summary with an estimates table
 or component summaries. Other estimators return \code{brma_samples} matrices
 or a named list of them. Print methods return their argument invisibly.
