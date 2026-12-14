@@ -88,10 +88,120 @@
   .publication_error("Joint publication sampling exhausted its proposal budget. Increase max_points_per_scramble or check the publication event.")
 }
 
+# Identify D + u u' only when every off-diagonal entry agrees. A dense
+# residual is never discarded. Solving on the correlation scale avoids
+# using the units of any one outcome as a tolerance.
+.publication_factor <- function(M) {
+  k <- nrow(M)
+  if (k < 3L || any(diag(M) <= 0)) return(NULL)
+  sd <- sqrt(diag(M))
+  C <- M / tcrossprod(sd)
+  diag(C) <- 0
+  pivot <- which.max(abs(C))
+  if (!length(pivot) || C[pivot] == 0) return(NULL)
+  i <- 1L + (pivot - 1L) %% k
+  j <- 1L + (pivot - 1L) %/% k
+  h <- which.max(pmin(abs(C[i, ]), abs(C[j, ])))
+  if (C[j, h] == 0) return(NULL)
+  v <- C[i, j] * (C[i, h] / C[j, h])
+  if (!is.finite(v) || v <= 0 || v >= 1) return(NULL)
+  u <- C[i, ] / sqrt(v)
+  u[i] <- sqrt(v)
+  if (any(!is.finite(u)) || any(abs(u) >= 1)) return(NULL)
+  actual <- tcrossprod(u)
+  diag(actual) <- 0
+  if (any(abs(actual - C) > (64 * .Machine$double.eps) * abs(C))) return(NULL)
+  list(loading = u * sd, residual = sd * sqrt(1 - u^2))
+}
+
+# The selected common factor has density proportional to phi(z) times
+# the product of selection normalizers at z. Over a stratum each Gaussian
+# bin probability is largest at the attainable mean nearest its midpoint.
+# Summing these individual upper bounds provides an envelope for any
+# nonnegative step weights, including non-monotone and two-sided rules.
+.factor_envelope <- function(left, right, center, loading, residual, se, cuts, weight) {
+  start <- center + outer(loading, left)
+  end <- center + outer(loading, right)
+  small <- pmin(start, end)
+  large <- pmax(start, end)
+  baseline <- min(weight)
+  top <- matrix(log(baseline), length(center), length(left))
+  for (j in which(weight > baseline)) {
+    lo <- se * cuts[j + 1L]
+    hi <- se * cuts[j]
+    midpoint <- (lo + hi) / 2
+    mode <- pmin(large, pmax(small, midpoint))
+    unbounded <- !is.finite(mode)
+    mode[unbounded] <- 0
+    value <- .log_interval_mass((lo - mode) / residual, (hi - mode) / residual)
+    value[unbounded] <- 0
+    dim(value) <- dim(top)
+    value <- value + log(weight[j] - baseline)
+    peak <- pmax(top, value)
+    present <- is.finite(peak)
+    top[present] <- peak[present] + log(exp(top[present] - peak[present]) +
+                                           exp(value[present] - peak[present]))
+  }
+  # The weights have already been divided by their largest value.
+  colSums(pmin(top, 0))
+}
+
+.publication_tilt <- function(mu, plan, se, b, weight, eligible, budget) {
+  loading <- plan$loading
+  sd <- plan$residual
+  varying <- which(eligible & loading != 0)
+  event <- function(z, j) .publication_intervals(mu[j] + z * loading[j], sd[j], se[j], b, weight)
+  if (!length(varying)) {
+    z <- stats::rnorm(1L)
+  } else {
+    envelope <- function(left, right) {
+      .factor_envelope(left, right, b$sign * mu[varying], b$sign * loading[varying],
+                       sd[varying], se[varying], b$z, weight)
+    }
+    # The two unbounded outer strata are part of the proposal. Refine
+    # only a rejected stratum, preserving the target at every attempt.
+    left <- c(-Inf, -6:6)
+    right <- c(-6:6, Inf)
+    bound <- envelope(left, right)
+    area <- .log_interval_mass(left, right) + bound
+    accepted <- FALSE
+    for (attempt in seq_len(budget)) {
+      if (!any(is.finite(area))) .publication_error("No resolvable probability for the common publication factor.")
+      cell <- .publication_index(area)
+      interval <- list(lo = left[cell], hi = right[cell], mass = 0)
+      z <- .publication_innovation(interval, 1)
+      events <- lapply(varying, function(j) event(z, j))
+      density <- sum(vapply(events, function(s) s$total, 0))
+      if (density > bound[cell] + 1e-10) .publication_error("The publication factor envelope is unresolved.")
+      if (log(stats::runif(1L)) < density - bound[cell]) {
+        accepted <- TRUE
+        break
+      }
+      indices <- c(cell, length(left) + 1L)
+      right[indices] <- c(z, right[cell])
+      left[indices] <- c(left[cell], z)
+      bound[indices] <- envelope(left[indices], right[indices])
+      area[indices] <- .log_interval_mass(left[indices], right[indices]) + bound[indices]
+    }
+    if (!accepted) .publication_error("Selected common-factor sampling exhausted its proposal budget.")
+  }
+  innovation <- numeric(length(mu))
+  if (length(varying)) {
+    innovation[varying] <- vapply(events, .publication_innovation, 0, sign = b$sign)
+  }
+  for (j in which(eligible & loading == 0)) {
+    innovation[j] <- .publication_innovation(event(z, j), b$sign)
+  }
+  innovation[!eligible] <- stats::rnorm(sum(!eligible))
+  mu + loading * z + sd * innovation
+}
+
 # For a nonsingular product block, sample successive selected conditional
 # innovations. The omitted conditional normalizers depend on the earlier
 # draws and must enter the rejection correction. Constant normalizers cancel.
 .publication_product <- function(mu, M, se, b, weight, eligible, budget) {
+  factor <- .publication_factor(M)
+  if (!is.null(factor)) return(.publication_tilt(mu, factor, se, b, weight, eligible, budget))
   order <- c(which(eligible), which(!eligible))
   reordered <- M[order, order, drop = FALSE]
   L <- tryCatch(t(chol(reordered)), error = function(e) NULL)

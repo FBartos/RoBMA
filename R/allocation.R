@@ -52,6 +52,7 @@
   labels <- vapply(forms, function(f) names(f$groups)[length(f$groups)], "")
   paths <- values <- setNames(vector("list", length(keys)), keys)
   laws <- list()
+  gates <- list()
   root <- settings$sd
   if (!length(block)) {
     top <- .split_variance(labels, NULL, "top")
@@ -76,12 +77,35 @@
     walk <- function(node, weight, path = list()) {
       if (node$name %in% visited) .invalid("Cycle in variance allocations.")
       visited <<- c(visited, node$name)
-      if (!is.null(node$inclusion) || !is.null(node$sd_source)) .unsupported("An external variance or inclusion source")
+      if (!is.null(node$sd_source)) .unsupported("An external variance source")
       terms <- if (is.null(node$terms)) keys else node$terms
       children <- if (is.null(names(terms))) terms else names(terms)
       if (!length(children) || anyNA(children) || anyDuplicated(children)) .invalid("Name each component once.")
       split <- .split_variance(children, node$weights, paste0("allocation", length(visited)))
       laws <<- c(laws, split$laws)
+      if (!is.null(node$inclusion)) {
+        inc <- node$inclusion
+        if (!is.list(inc) || !length(inc) || is.null(names(inc)) || anyDuplicated(names(inc)) ||
+            !all(names(inc) %in% children)) .invalid("Name each inclusion law by its allocation child.")
+        for (key in names(inc)) {
+          law <- inc[[key]]
+          if (!inherits(law,"bt_law") || !law$distribution %in% c("point","beta") ||
+              law$lower < 0 || law$upper > 1) .invalid("Use a Bernoulli probability or a beta prior for inclusion.")
+          probability <- if (law$distribution == "point") law$lower else {
+            if (law$lower > 0 || law$upper < 1) .unsupported("Truncated inclusion-probability priors")
+            law$parameters$alpha / (law$parameters$alpha + law$parameters$beta)
+          }
+          if (probability <= 0 || probability >= 1) .invalid("Use inclusion probabilities strictly between zero and one.")
+          id <- paste0("allocationGate", length(gates) + 1L)
+          gates[[id]] <<- list(label=key, probability=probability, law=law, action=node$gate_action)
+          split$values[[key]] <- substitute(a*g, list(a=split$values[[key]],g=as.name(id)))
+          split$children[[key]]$gate <- id
+        }
+        if (node$gate_action == "redistribute") {
+          total <- Reduce(function(a,b) substitute(x+y, list(x=a,y=b)),split$values)
+          split$values <- lapply(split$values, function(x) substitute(w/(z+(z==0)), list(w=x,z=total)))
+        }
+      }
       multiplier <- if (node$scale == "mean_variance") length(children) else 1
       for (k in seq_along(terms)) {
         amount <- substitute(a * b * n, list(a = weight, b = split$values[[k]], n = multiplier))
@@ -104,7 +128,7 @@
       .invalid("The allocation must connect every declared random block to its root.")
     }
   }
-  list(values = values, paths = paths, laws = laws, root = root, within = within, owners = owners, labels = labels)
+  list(values = values, paths = paths, laws = laws, root = root, within = within, owners = owners, labels = labels, gates = gates)
 }
 
 .kernel_plan <- function(forms, blocks, settings, data, standardize, coding) {
@@ -128,7 +152,9 @@
       node$parent <- NULL
       node
     }
-    if (!is.null(config$sd) || !is.null(config$covariance$sd)) .unsupported("Independent block SD roots")
+    if (length(settings$allocation) && (!is.null(config$sd) || !is.null(config$covariance$sd))) {
+      .invalid("An allocated block already has an SD source. Remove its local SD or the allocation.")
+    }
     if (identical(form$expr, 1)) {
       if (length(allocation) || !is.null(config$cor) || !is.null(config$sd_source) || !is.null(config$terms)) {
         .invalid("An intercept has a single SD component.")
@@ -156,7 +182,7 @@
     .invalid("Assign each SD-component split to one declared block.")
   }
   list(components = terms, owner = owner, root = tree$root,
-       component_plan = list(laws = laws, shares = tree$values, paths = tree$paths, owners = tree$owners,
+       component_plan = list(laws = laws, shares = tree$values, paths = tree$paths, owners = tree$owners, gates = tree$gates,
                              labels = tree$labels, ids = ids, kernels = kernels, expressions = expressions))
 }
 
@@ -171,12 +197,35 @@
 .evaluate_components <- function(mv, draws, expanded) {
   plan <- mv$component_plan
   terms <- if (expanded) plan$expressions else plan$shares
-  scope <- as.list(as.data.frame(draws[, names(plan$laws), drop = FALSE]))
+  scope <- as.list(as.data.frame(draws[, c(names(plan$laws), names(plan$gates)), drop = FALSE]))
   result <- matrix(0, nrow(draws), length(terms))
   for (j in seq_along(terms)) result[,j] <- eval(terms[[j]], scope, baseenv())
-  if (length(mv$switches)) {
+  if (length(mv$switches) && !length(plan$gates)) {
     id <- if (expanded) mv$owner else seq_along(mv$blocks)
     result <- result * draws[, mv$switches[id], drop = FALSE]
   }
   result
+}
+
+
+.bind_allocation_gates <- function(mv, variance) {
+  gates <- mv$component_plan$gates
+  labels <- vapply(gates, function(g) g$label, "")
+  if (anyDuplicated(labels)) .invalid("Use distinct names for gated allocation children.")
+  mv$gate_labels <- labels
+  mv$gate_paths <- lapply(mv$component_plan$paths, function(path) {
+    unlist(lapply(path, function(step) step$gate), use.names = FALSE)
+  })
+  keys <- names(mv$gate_paths)[lengths(mv$gate_paths) > 0L]
+  mv$switches <- setNames(vapply(keys, function(key) {
+    path <- mv$gate_paths[[key]]
+    path[[length(path)]]
+  }, ""), keys)
+  for (id in names(gates)) {
+    p <- gates[[id]]$probability
+    variance$priors[[id]] <- prior("point", list(1), prior_weights = p)
+    variance$nulls[[id]] <- prior("point", list(0), prior_weights = 1-p)
+    variance$group <- c(variance$group, id)
+  }
+  list(mv=mv, variance=variance)
 }

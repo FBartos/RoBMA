@@ -520,7 +520,7 @@
         intercept = "Effect", tau = "Heterogeneity", bias = "Publication bias",
         if (startsWith(term, "scale:")) paste0("Scale: ", labels[j]) else labels[j])
       if (term %in% roots) label <- display$labels[j]
-      if (term %in% switches) label <- paste0("tau(", names(switches)[match(term, switches)], ")")
+      if (term %in% switches) label <- paste0("tau(", .gate_label(fit$mv, term), ")")
       owner <- if (term %in% names(member_owner)) member_owner[[term]] else term
       group <- if (owner %in% components) "Components" else if (startsWith(owner, "scale:")) "Scale" else "Location"
       key <- owner

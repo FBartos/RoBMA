@@ -179,6 +179,11 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
                             V, get_arg("known_v_parameterization", "auto"), get_arg("prior_heterogeneity"),
                             get_arg("standardize_continuous_predictors", TRUE), random_coding)
   if (mv) {
+    if (isTRUE(random$complete)) {
+      if (averaged) .invalid("Model averaging owns the heterogeneity scale. Supply a scalar slab or a partial random prior.")
+      if (!is.null(scale_formula)) .invalid("A complete SD declaration already controls the scale.")
+      if (length(random$blocks) > 1L || .heterogeneous_axes(random$structure)) separate <- TRUE
+    }
     kernels <- .mv_kernel(list(mv=random))
     random$rank_one <- .rank_one_plan(V, kernels$kernel, outcome$factor, use)
     if (!is.null(outcome$factor)) {
@@ -193,7 +198,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   }
   if (get_arg("only_data", FALSE)) {
     if (get_arg("only_priors", FALSE)) .invalid("Choose either data or priors.")
-    if (separate) {
+    if (separate && !is.null(scale_formula)) {
       .component_scale_components(random, scale_formula, averaged)
       for (form in scale_formula) {
         coding <- .resolve_contrasts(form, data, contrast, NULL, NULL)
@@ -263,6 +268,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     if (term == "tau") prior("normal", list(0, sd), list(0, Inf)) else prior("normal", list(0, sd))
   }
   choose <- function(key, null = FALSE) {
+    if (key == "tau" && isTRUE(random$complete) && !null) return(.explicit_sd_laws(random)[[1L]])
     if (key == "tau" && !is.null(scale$intercept)) return(if (!null) scale$intercept)
     if (key == "tau" && disabled("prior_heterogeneity")) {
       if (null) return(NULL)
@@ -308,7 +314,10 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (separate) {
     base <- if (!is.null(unit) || !is.null(field) || !is.null(random$root)) choose("tau")
     base_null <- if (averaged) choose("tau", TRUE)
-    component_scale <- .component_scale_plan(random, scale_formula, data, get_arg,
+    component_scale <- if (isTRUE(random$complete)) {
+      .explicit_scale_plan(random, data, get_arg, get_arg("standardize_continuous_predictors", TRUE),
+                           contrast, averaged, multiplier)
+    } else .component_scale_plan(random, scale_formula, data, get_arg,
       get_arg("standardize_continuous_predictors", TRUE), contrast, averaged, multiplier, base, base_null)
     random <- component_scale$mv
     component_scale$mv <- NULL
@@ -323,7 +332,13 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       }
     }
   }
-  if (!separate && isTRUE(random$independent)) {
+  if (length(random$component_plan$gates)) {
+    if (averaged) .invalid("Model averaging already supplies the component inclusion gates.")
+    plan <- .bind_allocation_gates(random, variance)
+    random <- plan$mv
+    variance <- plan$variance
+    averaged <- TRUE
+  } else if (!separate && isTRUE(random$independent)) {
     plan <- .component_switches(random, variance)
     random <- plan$mv
     variance <- plan$variance

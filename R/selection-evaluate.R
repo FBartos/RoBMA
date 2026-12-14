@@ -1,6 +1,6 @@
 # All inputs are on the physical scale. Retained sources shift the
 # conditional mean. Only integrated variation enters the normalizer.
-.selection_frame <- function(a, draws, location, tau, observed = TRUE) {
+.selection_frame <- function(a, draws, location, tau, observed = TRUE, skip_reconstruction = FALSE) {
   s <- a$selection
   n <- nrow(draws)
   k <- ncol(location)
@@ -26,41 +26,44 @@
     if (length(ids) != size || !all(ids %in% colnames(draws))) .invalid("Missing retained selection sources.")
     draws[, ids, drop = FALSE]
   }
-  retained <- G_blocks <- setNames(vector("list", length(s$keys)), s$keys)
-  G <- retained_cov <- rep(list(zero), n)
-  for (j in seq_along(s$keys)) {
-    columns <- which(s$owner == j)
-    if (!is.null(scales)) tau <- scales[[j]]
-    condition <- s$source_roles[j] == "condition"
-    if (condition) {
-      index <- if (observed) s$membership[[j]]
-      innovation <- noise(paste0("context",j), if (is.null(index)) k else max(index))
-      effect <- matrix(0, n, k)
-    } else G_blocks[[j]] <- vector("list", n)
-    for (i in seq_len(n)) {
-      shape <- zero
-      for (m in columns) shape <- shape + weights[i, m] * kernels[[m]]
-      if (condition) {
-        u <- if (is.null(index)) .Call(C_rm_project, shape, innovation[i, ]) else
-          sqrt(weights[i, columns]) * innovation[i,index]
-        effect[i, ] <- tau[i, ] * u
-        retained_cov[[i]] <- retained_cov[[i]] + shape * tcrossprod(tau[i, ])
-      } else {
-        value <- shape * tcrossprod(tau[i, ])
-        G_blocks[[j]][[i]] <- value
-        G[[i]] <- G[[i]] + value
-      }
-    }
-    if (condition) {
-      retained[[j]] <- effect
-      location <- location + effect
-    }
+  # Store only fixed kernels and the draw-specific loading columns.
+  # Each consumer requests the block it needs, without copying K by K
+  # covariances for every retained draw.
+  covariance <- function(blocks, fixed = zero) {
+    columns <- which(s$owner %in% blocks)
+    roots <- if (is.null(scales)) list(tau) else scales
+    index <- if (is.null(scales)) rep(1L,length(columns)) else s$owner[columns]
+    structure(list(kernels=kernels[columns], weights=weights[, columns, drop=FALSE],
+                   roots=roots, index=index, fixed=fixed), class = "selection_covariances")
   }
+  retained <- G_blocks <- setNames(vector("list", length(s$keys)), s$keys)
+  for (j in seq_along(s$keys)) {
+    if (s$source_roles[j] == "integrate") {
+      G_blocks[[j]] <- covariance(j)
+      next
+    }
+    columns <- which(s$owner == j)
+    index <- if (observed) s$membership[[j]]
+    innovation <- noise(paste0("context",j), if (is.null(index)) k else max(index))
+    if (is.null(index)) {
+      z <- matrix(0, n, k)
+      for (i in seq_len(n)) {
+        shape <- zero
+        for (m in columns) shape <- shape + weights[i, m] * kernels[[m]]
+        z[i,] <- .Call(C_rm_project, shape, innovation[i, ])
+      }
+    } else z <- sqrt(weights[,columns]) * innovation[, index, drop = FALSE]
+    retained[[j]] <- z * if (is.null(scales)) tau else scales[[j]]
+    location <- location + retained[[j]]
+  }
+  integrated <- which(s$source_roles == "integrate")
+  G <- covariance(integrated)
+  retained_cov <- covariance(s$retained)
   latent <- location
   location <- .bias_shift(a, draws, location)
-  total <- lapply(G, function(g) V + g)
+  total <- covariance(integrated, V)
   sampled_error <- NULL
-  if (s$sampling) {
+  if (s$sampling && !skip_reconstruction) {
     eps <- noise("samplingContext", 2*k)
     sampled_error <- matrix(0, n, k)
     for (j in s$partition) {
@@ -68,7 +71,7 @@
       for (i in seq_len(n)) {
         e <- .Call(C_rm_project, v, eps[i,j])
         if (observed) {
-          g <- G[[i]][j,j,drop=FALSE]
+          g <- .covariance_slice(G, i, j)
           u <- .Call(C_rm_project, g, eps[i,k+j])
           r <- a$y[j] - location[i,j] - e - u
           e <- e + drop(v %*% solve(v + g, r))
@@ -79,8 +82,8 @@
       }
     }
   }
-  candidate <- if (s$sampling) location + sampled_error else location
-  if (s$sampling && observed) {
+  candidate <- if (!is.null(sampled_error)) location + sampled_error else location
+  if (!is.null(sampled_error) && observed) {
     for (i in seq_len(n)) {
       fixed <- diag(G[[i]]) == 0
       candidate[i,fixed] <- a$y[fixed]
@@ -98,8 +101,13 @@
   omega <- draws[i, sprintf("omega[%d]", seq_len(ncol(s$ranks)))]
   bin <- b$region[rows]
   bin[b$exempt[rows]] <- 0L
+  settings <- .selection_options(a, s$best[member])
+  if (s$best[member] && length(unique(s$publication_groups[rows])) > 1L) {
+    settings[2L] <- 2
+    settings <- c(settings, s$publication_groups[rows])
+  }
   lapply(list(location, covariance, a$se[rows], b$z[-c(1L,length(b$z))],
-              omega, s$ranks[member, ], bin, .selection_options(a, s$best[member])), as.numeric)
+              omega, s$ranks[member, ], bin, settings), as.numeric)
 }
 
 .selection_native <- function(y, args, normalizer = TRUE) {
@@ -115,7 +123,7 @@
     j <- s$partition[[h]]
     for (i in seq_len(nrow(draws))) {
       if (a$bias$kind[draws[i, "bias_indicator"]] != "selection") next
-      args <- .selection_args(a, draws, i, j, location[i,j], covariance[[i]][j,j,drop = FALSE])
+      args <- .selection_args(a, draws, i, j, location[i,j], .covariance_slice(covariance, i, j))
       out[i,h] <- .selection_native(a$y[j], args)
     }
   }
@@ -140,17 +148,31 @@
     }), use.names = FALSE))
   }
   s <- a$selection
-  frame <- .selection_frame(a, draws, location, tau)
+  frame <- .selection_frame(a, draws, location, tau, skip_reconstruction = TRUE)
   out <- numeric(nrow(draws))
   k <- ncol(location)
   if (s$sampling) innovation <- draws[, .auxiliary_names(a, "samplingContext"), drop = FALSE]
   for (j in s$partition) {
     for (i in seq_len(nrow(draws))) {
-      args <- .selection_args(a, draws, i, j, frame$mean[i,j], frame$total[[i]][j,j,drop=FALSE])
+      args <- .selection_args(a, draws, i, j, frame$mean[i,j], .covariance_slice(frame$total, i, j))
       if (s$sampling) args <- c(args, list(as.numeric(s$known[j,j,drop=FALSE]),
-        as.numeric(frame$G[[i]][j,j,drop=FALSE]), as.numeric(innovation[i,c(j,k+j)])))
+        as.numeric(.covariance_slice(frame$G, i, j)), as.numeric(innovation[i,c(j,k+j)])))
       out[i] <- out[i] + .selection_native(a$y[j], args, FALSE)
     }
   }
   out
+}
+
+length.selection_covariances <- function(x) nrow(x$weights)
+
+`[[.selection_covariances` <- function(x, i, ...) .covariance_slice(x, i, seq_len(nrow(x$fixed)))
+
+.covariance_slice <- function(x, i, j) {
+  if (!inherits(x, "selection_covariances")) return(x[[i]][j,j,drop=FALSE])
+  M <- x$fixed[j,j,drop=FALSE]
+  for (column in seq_along(x$kernels)) {
+    sd <- x$roots[[x$index[column]]][i,j]
+    M <- M + x$weights[i,column] * tcrossprod(sd) * x$kernels[[column]][j,j,drop=FALSE]
+  }
+  M
 }

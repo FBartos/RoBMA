@@ -74,6 +74,11 @@ includes the shift from centering of Gaussian slopes.
 For random effects, select the quantity by name, e.g.
 \code{"tau(x)"}, \code{"tau2_prop(x)"} or \code{"rho(intercept,x)"}.
 Use \code{component = "random"} to disambiguate a selection.
+Explicit independent SD priors apply to each coefficient axis. With
+several random blocks, qualify the selector, for example
+\code{"study: tau(intercept)"}. For identical independent half-normal
+SD laws, the squared root-mean-square SD has a gamma law. Prior
+multipliers and variance shares require a declared allocation.
 Prepare an independent plot record with
 \code{prepare_plot(x, "prior", parameter)}. The continuous curve includes its
 probability weight, while point masses appear separately. The location prior

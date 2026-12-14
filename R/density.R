@@ -63,7 +63,9 @@
   if (length(branches) == 1L && !is.null(branches[[1L]]$rotation)) {
     rot <- branches[[1L]]$rotation
     r <- rot$shift + rot$slope * draws[, rot$id]
-    x <- draws[, branches[[1L]]$id]
+    x <- if (is.null(branches[[1L]]$allocation)) draws[, branches[[1L]]$id] else {
+      .split_values(branches[[1L]]$allocation, draws)
+    }
     inverse <- function(i, at) .rotation_inverse(at, r[i], rot$c)
   }
   lower <- upper <- numeric(n)
@@ -72,13 +74,17 @@
   for (j in unique(index)) {
     s <- branches[[j]]
     use <- index == j
+    secondary <- if (is.null(s$secondary)) 1 else {
+      sqrt(.split_values(s$secondary, draws[use, , drop = FALSE]))
+    }
     if (s$slope == 0) {
       if (!is.null(s$scale_shift)) .density_stop("A fixed scale with stochastic slopes needs a slope-coordinate density. Use KDE.", kind = "method")
       id <- s$split$id
       limits <- c(s$split$law$lower, s$split$law$upper)
       if (s$split$reverse) limits <- 1 - rev(limits)
-      lower[use] <- s$shift * sqrt(limits[1L])
-      upper[use] <- s$shift * sqrt(limits[2L])
+      shift[use] <- s$shift * secondary
+      lower[use] <- shift[use] * sqrt(limits[1L])
+      upper[use] <- shift[use] * sqrt(limits[2L])
     } else {
       id <- s$id
       shift[use] <- s$shift
@@ -91,6 +97,7 @@
       if (!is.null(s$split)) {
         scale[use] <- s$slope * sqrt(.split_values(s$split, draws[use, , drop = FALSE]))
       }
+      scale[use] <- scale[use] * secondary
       bounds <- sort(s$slope * c(s$law$lower, s$law$upper))
       lower[use] <- shift[use] + bounds[1L] * (scale[use] / s$slope)
       upper[use] <- shift[use] + bounds[2L] * (scale[use] / s$slope)
@@ -106,9 +113,10 @@
       use <- which(index[i] == j)
       value <- candidate[use]
       if (s$slope == 0) {
-        p <- (value / s$shift)^2
+        total <- shift[i[use]]
+        p <- (value / total)^2
         selected <- .replace_share(selected, use, s$split, p)
-        log_density[use] <- log(.split_law(s$split, p)$density) + log(2 * value / s$shift^2)
+        log_density[use] <- log(.split_law(s$split, p)$density) + log(2 * value / total^2)
       } else {
         multiplier <- scale[i[use]]
         raw <- (value - shift[i[use]]) / multiplier

@@ -83,6 +83,12 @@ Use \code{standardized_coefficients = TRUE} to test the fitted correlation.
 For more than two axes a correlation involving a shifted intercept
 requires the fitted basis.
 
+Explicit independent SD declarations retain the separate SD law on
+every coefficient axis. For independent half-Normal SDs with a common
+scale, the squared proportions have a Dirichlet law with concentration
+one half per axis. Tests of such a proportion preserve the sampled sum
+of squares and the relative proportions among the other coordinates.
+
 For a variance split, use \code{tau2_prop(study)} for the realized
 proportion of variation and \code{tau_total} for the overall SD.
 A flat Dirichlet allocation induces beta marginals. Changing a share
@@ -92,7 +98,12 @@ part of an unconditional test. Proportions are undefined if all components
 are absent. Positive variance tests use the SD and transform the reported
 densities by the Jacobian. Pairwise correlations in an unrestricted
 matrix use the fitted partial correlations and the marginal correlation
-law. Arbitrary nested allocation trees are outside this calculation.
+law. With a random intercept and slope in one of several independent
+blocks, \code{study: tau(intercept)} uses both the study's allocation and
+the intercept's share within the study. The label \code{tau(study)}
+measures the SD of the entire block. Use the fitted basis when centering
+mixes axes. More deeply nested allocation trees need a separate prior
+calculation.
 
 For a centered log-SD regression, \code{tau} and \code{exp(intercept)}
 denote the SD at the original predictor origin. The prior ordinate integrates

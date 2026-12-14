@@ -47,6 +47,10 @@
 
   # Intercepts on the scale predictor have a positive SD law. They are
   # distinct from the Normal laws on its log-scale slopes.
+  if (isTRUE(a$component_scale$explicit) && component %in% c("scale", "random", "auto")) {
+    parts <- .axis_prior(a, parameter, standardized)
+    if (!is.null(parts)) return(parts)
+  }
   if (!is.null(a$component_scale) && component %in% c("scale", "random", "auto")) {
     if (parameter %in% c("tau", "heterogeneity", "exp(intercept)", "log_tau_intercept")) {
       .invalid("Select a component scale by its fitted name.")
@@ -380,6 +384,21 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
       if (length(scales)) {
         requests <- c(requests, setNames(as.list(scales), paste0("scale:", scales)))
       }
+    } else if (isTRUE(a$component_scale$explicit)) {
+      for (j in seq_along(a$component_scale$roots)) {
+        root <- a$component_scale$roots[[j]]
+        plan <- .effect_plan(a, j)
+        if (length(root$axis_ids)) {
+          prefix <- if (length(a$mv$blocks) == 1L) "" else paste0(root$label, ": ")
+          labels <- .axis_prior_labels(plan, prefix)
+          for (label in labels) requests[[label]] <- label
+          consumed <- c(consumed, unname(a$mv$component_plan$ids[[j]]))
+        } else {
+          label <- paste0("tau(", root$label, ")")
+          requests[[label]] <- label
+          consumed <- c(consumed, root$id)
+        }
+      }
     } else for (root in a$component_scale$roots) {
       consumed <- c(consumed, root$id, root$ids)
       requests[[paste0("scale:", root$id)]] <- root$id
@@ -394,6 +413,7 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
     fields <- names(requests)
     owner <- ifelse(startsWith(fields, "scale:") | fields == "tau", "scale",
                     ifelse(fields %in% location, "mods", ifelse(fields == "bias", "bias", "auto")))
+    if (isTRUE(a$component_scale$explicit)) owner[owner == "auto"] <- "random"
     if (select$component != "auto") {
       use <- owner == select$component
       requests <- requests[use]

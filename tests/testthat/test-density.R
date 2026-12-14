@@ -661,3 +661,74 @@ test_that("a nonzero allocation null contributes to component SD laws", {
   expect_equal(h$posterior_prob_alt, mean(fit$analysis$draws[, "rho"] <= .25))
   expect_error(hypothesis(fit, "tau(between) = .15"), class = "BayesTools_point_mass_at_null")
 })
+
+test_that("a qualified coefficient includes both variance splits and never aliases its block", {
+  d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), x = 1:6,
+                  study = rep(1:3, each = 2L), obs = 1:6)
+  fit <- brma.mv(yi = y, V = diag(.04, 6), data = d, measure = "SMD",
+                 random = list(study = ~1 + x | study, obs = ~1 | obs),
+                 prior_effect = prior("point", list(.1)), prior_heterogeneity = prior("point", list(.3)),
+                 chains = 1L, sample = 50L, burnin = 30L, adapt = 200L, seed = 35L,
+                 silent = TRUE, convergence_checks = NULL)
+  z <- fit$analysis$draws
+  u <- z[, "topshare1"]
+  v <- z[, "block1_share1"]
+  labels <- c("`(mu) study: tau(intercept)` > .2", "study: tau2(intercept) > .04",
+              "study: tau(x) > .2", "tau(study) > .2")
+  h <- hypothesis(fit, labels, standardized_coefficients = TRUE, component = "random", include_probabilities = TRUE)
+  cut <- (.2 / .3)^2 / 2
+  # The product of two independent uniform shares has CDF t - t * log(t).
+  expect_equal(h$prior_prob_alt, c(rep(1 - cut + cut * log(cut), 3L), 1 - 2 * cut), tolerance = 1e-5)
+  expect_equal(h$posterior_prob_alt,
+               c(rep(mean(u * v > cut), 2L), mean(u * (1 - v) > cut), mean(u > 2 * cut)))
+  expect_error(hypothesis(fit, "`(mu) other: tau(intercept)` > .2"), class = "RoBMA_input_error")
+  expect_error(hypothesis(fit, "`(mu) obs: tau(x)` > .2"), class = "RoBMA_input_error")
+  expect_error(hypothesis(fit, "`(mu) study: tau(intercept)` > .2"), class = "RoBMA_density_method_unavailable")
+  evaluate <- function(label) {
+    expect_warning(q <- hypothesis(fit, label, standardized_coefficients = TRUE, include_densities = TRUE,
+                                   density_control = list(samples = 20L)), class = "RoBMA_density_ordinate_warning")
+    q
+  }
+  sd <- evaluate("study: tau(intercept) = .2")
+  variance <- evaluate("study: tau2(intercept) = .04")
+  expect_equal(sd$prior_density, -log(cut) * .2 / .3^2, tolerance = 1e-5)
+  expect_equal(variance$prior_density, sd$prior_density / .4, tolerance = 1e-5)
+  expect_equal(variance$BF10, sd$BF10, tolerance = 1e-5)
+})
+
+test_that("a zero allocation null is part of the unconditioned SD population", {
+  d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), study = rep(1:3, each = 2L))
+  fit <- BMA(yi = y, sei = rep(.2, 6L), data = d, cluster = study, measure = "SMD",
+             prior_effect = prior("point", list(.1)), prior_heterogeneity = prior("point", list(.3)),
+             prior_heterogeneity_null = NULL, prior_heterogeneity_allocation = prior("beta", list(1, 1)),
+             prior_heterogeneity_allocation_null = prior("point", list(0)),
+             chains = 1L, sample = 120L, burnin = 50L, adapt = 200L, seed = 35L,
+             silent = TRUE, convergence_checks = NULL)
+  h <- hypothesis(fit, "tau(between) > .15", conditional = FALSE, include_probabilities = TRUE)
+  expect_equal(h$prior_prob_alt, .375)
+  expect_equal(h$posterior_prob_alt, mean(.3 * sqrt(fit$analysis$draws[, "rho"]) > .15))
+  expect_error(hypothesis(fit, "tau(between) = 0", conditional = FALSE), class = "BayesTools_point_mass_at_null")
+})
+
+test_that("independent axis SDs retain their own prior and their derived share law", {
+  d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), group = rep(1:2, each = 3),
+                  visit = ordered(rep(1:3, 2)))
+  fit <- brma.mv(yi = y, V = diag(.25^2, 6), data = d, measure = "SMD",
+                 random = ~us(0 + visit | group), set_contrast_factor_predictors = "independent",
+                 prior_heterogeneity = prior_random(sd = prior("normal", list(0, .3), list(0, Inf))),
+                 prior_effect = prior("point", list(.1)), seed = 35L, chains = 2L, sample = 250L,
+                 burnin = 100L, adapt = 500L, silent = TRUE, convergence_checks = NULL)
+  z <- as_draws_matrix(fit)
+  axes <- as.matrix(z[, paste0("tau(visit[", 1:3, "])")])
+  share <- axes[, 2L]^2 / rowSums(axes^2)
+  h <- hypothesis(fit, c("tau(visit[2]) > .1", "tau2(visit[2]) > .01", "tau2_prop(visit[2]) > .1"),
+                  include_probabilities = TRUE)
+  p <- 2 * stats::pnorm(-.1 / .3)
+  expect_equal(h$prior_prob_alt, c(p, p, stats::pbeta(.1, .5, 1, lower.tail = FALSE)))
+  expect_equal(h$posterior_prob_alt, c(rep(mean(axes[, 2L] > .1), 2), mean(share > .1)))
+  expect_warning(q <- hypothesis(fit, "tau(visit[2]) = .1", include_densities = TRUE,
+                                 density_control = list(samples = 20L)),
+                 class = "RoBMA_density_ordinate_warning")
+  expect_equal(q$prior_density, 2 * stats::dnorm(.1, 0, .3))
+  expect_true(is.finite(q$BF10))
+})

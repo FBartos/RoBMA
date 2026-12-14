@@ -129,7 +129,11 @@ target sampling errors. A fit with exempt rows requires logical
 Unadjusted selection predictions sample a fresh publication event,
 then reconstruct its latent effects conditional on the selected response.
 Grouped best-result selection uses the declared publication identifier.
-The joint sampler corrects weighted Gaussian proposals by rejection,
+For a product event with a common Gaussian factor and independent residuals,
+the sampler tilts the common factor by all eligible interval normalizers
+before drawing conditionally independent outcomes. Exempt outcomes retain
+the same factor without contributing a weight. The joint sampler corrects
+weighted Gaussian proposals by rejection,
 with a per-block budget equal to \code{max_points_per_scramble} times
 \code{scrambles} from the selection controls.
 }

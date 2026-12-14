@@ -104,9 +104,10 @@ struct Event {
   const double *se, *cuts, *weights, *rank, *region, *opt;
   Vec W;
   bool best;
+  const double *publication;
   Event(int k, int m, const Args& p) : n(k),bins(m),sign(int(p[7][0])),
     levels(0),se(p[2]),cuts(p[3]),weights(p[4]),rank(p[5]),region(p[6]),opt(p[7]),
-    W(m+1, 0), best(opt[1]!=0) {
+    W(m+1, 0), best(opt[1]!=0), publication(best && p.size() && opt[1]==2 ? opt+7 : nullptr) {
     for (int j=0;j<bins;++j) {
       if (!(rank[j]>=1 && rank[j]<=bins && rank[j]==std::floor(rank[j])) ||
           !std::isfinite(weights[j]) || weights[j]<0)
@@ -123,7 +124,23 @@ struct Event {
           opt[5]>0 && opt[6]>=0 && opt[6]<=2147483647.))
       throw std::domain_error("Invalid selection integration controls");
   }
+  // Correlated retained errors can connect independent publication
+  // events. Each group contributes one winner and one normalizer.
+  template<class F> double publications(F calculate) const {
+    Vec mask(n);
+    double out=0;
+    for(int i=0;i<n;++i) {
+      if(std::find(publication,publication+i,publication[i])!=publication+i) continue;
+      for(int j=0;j<n;++j) mask[j]=publication[i]==publication[j]?region[j]:0.;
+      Event single=*this;
+      single.publication=nullptr;
+      single.region=mask.data();
+      out+=calculate(single);
+    }
+    return out;
+  }
   double observed() const {
+    if(publication) return publications([](const Event& e){return e.observed();});
     double out=0;
     int winner=levels+1;
     for(int i=0;i<n;++i) if(region[i]) {
@@ -342,6 +359,7 @@ struct Event {
       extra.push_back(level-common);
     }
     Vec mean(n), sd(n);
+    double min_width=infinity;
     for(int i=0;i<n;++i) {
       for(int j=0;j<i;++j) {
         double prediction=common+(owner[i]==owner[j] ? extra[owner[i]] : 0);
@@ -352,10 +370,41 @@ struct Event {
       // Below this ratio a fixed-node rule can miss a jump in every
       // refinement. Keep such blocks on the general integration route.
       if(v<.04*(common+extra[owner[i]])) return -1.;
+      min_width=std::min(min_width,std::sqrt(v/(common+extra[owner[i]])));
       sd[i]=std::sqrt(v);
       mean[i]=sign*mu[i]/se[i];
     }
     if(groups.size()==1 || groups.size()==std::size_t(n)) return -1.;
+    // Disconnected subgroups within a single publication have independent
+    // Gaussian errors. Factor their conditional probabilities, preserving
+    // the publication rule across the groups.
+    if(common==0.) {
+      auto subset_product=[&](int threshold) {
+        double product=1.;
+        for(auto const& child:groups) {
+          Vec child_region(n), child_weights(bins);
+          for(int i:child) child_region[i]=region[i];
+          if(std::none_of(child.begin(),child.end(),[&](int i){return region[i]!=0;})) continue;
+          for(int b=0;b<bins;++b) child_weights[b]=best?double(rank[b]>=threshold):weights[b];
+          Event sub=*this;
+          sub.region=child_region.data();
+          sub.weights=child_weights.data();
+          sub.best=false;
+          Vec l(n), noise(n);
+          if(!sub.factor(cov,l,noise)) return -1.;
+          product*=sub.factor_integral(mu,l,noise);
+        }
+        return product;
+      };
+      if(!best) return subset_product(0);
+      double value=W[1];
+      for(int j=2;j<=levels;++j) {
+        double p=subset_product(j);
+        if(p<0) return -1.;
+        value+=(W[j]-W[j-1])*p;
+      }
+      return value;
+    }
     double parent=std::sqrt(common);
     for(double &v:extra) v=std::sqrt(v);
     auto integrate=[&](const double (*rule)[2],int m,int threshold) {
@@ -406,12 +455,17 @@ struct Event {
         val=W[1];
         for(int j=2;j<=levels;++j) val+=(W[j]-W[j-1])*integrate(rule.p,rule.n,j);
       }
-      if(val>0 && std::abs(previous-val)<=std::min(opt[5]*.2,1.e-5)*val) return val;
+      // Two coarse grids can agree while missing the same transition.
+      // Demand resolution in standard-normal coordinates before comparing.
+      double gap=pi/std::sqrt(rule.n+.5);
+      if(min_width>=.8*gap && val>0 &&
+         std::abs(previous-val)<=std::min(opt[5]*.2,1.e-5)*val) return val;
       previous=val;
     }
     return -1.;
   }
   double normalizer(const double *mu,const double *cov,const Gaussian& g) const {
+    if(publication) return publications([&](const Event& e){return e.normalizer(mu,cov,g);});
     if (std::all_of(region,region+n,[](double i){return i==0;})) return 0.;
     if (std::all_of(weights,weights+bins,[](double w){return w==1.;})) return 0.;
     Vec load(n),sd(n);
@@ -454,9 +508,10 @@ public:
   bool checkParameterLength(const Index& len) const override {
     bool shape=len.size()==8 || (len.size()==11 && len[8]==len[1] && len[9]==len[1] && len[10]==2*len[0]);
     return shape && len[0]>0 && len[1]==len[0]*len[0] && len[2]==len[0] &&
-      len[4]>=2 && len[3]+1==len[4] && len[5]==len[4] && len[6]==len[0] && len[7]==7;
+      len[4]>=2 && len[3]+1==len[4] && len[5]==len[4] && len[6]==len[0] && (len[7]==7 || len[7]==7+len[0]);
   }
   bool checkParameterValue(const Args& p,const Index& len) const override {
+    if (p[7][1]==2 && len[7]!=len[0]+7) return false;
     for(std::size_t k=0;k<len.size();++k) for(unsigned long i=0;i<len[k];++i)
       if(!std::isfinite(p[k][i])) return false;
     return true;

@@ -44,6 +44,10 @@
       .invalid("Centered random coefficients require an active, strictly positive SD.")
     }
     control$root <- key
+    if (!is.null(spec$component_scale)) {
+      root <- spec$component_scale$roots[[spec$component_scale$block_root[j]]]
+      if (length(root$axis_ids)) control$root <- paste0(root$node,"[1]")
+    }
     control$spread <- if (is.null(spec$component_scale)) "spread" else
       spec$component_scale$roots[[spec$component_scale$block_root[j]]]$node
     controls[[j]] <- control

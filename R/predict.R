@@ -104,7 +104,14 @@
 
 .scale_groups <- function(a) {
   keys <- names(a$mv$blocks)
-  if (is.null(a$component_scale)) return(setNames(as.list(keys), keys))
+  if (is.null(a$component_scale)) {
+    if (length(a$mv$component_names) > 1L && length(a$mv$component_names) < length(keys)) {
+      owners <- a$mv$component_plan$owners
+      return(setNames(lapply(seq_along(a$mv$component_names), function(j) keys[owners == j]),
+                      a$mv$component_names))
+    }
+    return(setNames(as.list(keys), keys))
+  }
   roots <- a$component_scale$roots
   setNames(lapply(roots, function(root) root$blocks), vapply(roots, function(root) root$label, ""))
 }
@@ -842,8 +849,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       if (log_sd) label <- root$design$ids[1L]
     }
     if (label == "tau" && length(spec$mv$switches)) label <- "tau_slab"
-    if (label %in% spec$mv$switches) {
-      for (key in names(spec$mv$switches)[spec$mv$switches == label]) {
+    if (label %in% names(spec$mv$gate_labels)) {
+      for (key in .gate_label(spec$mv, label)) {
         layout[[length(layout) + 1L]] <- list(name = paste0("tau(", key, ")_indicator"),
                                               key = keys[j], gate = TRUE)
       }

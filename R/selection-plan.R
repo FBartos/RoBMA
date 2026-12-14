@@ -73,9 +73,6 @@
   links <- dependence + abs(known)
   if (any(best)) links <- links + outer(publication, publication, "==")
   partition <- .dependency_blocks(links)
-  if (any(best) && any(vapply(partition, function(rows) length(unique(publication[rows])) > 1L, logical(1)))) {
-    .unsupported("A sampling-conditioned best event spanning dependent publication groups")
-  }
   # A single membership kernel has one independent standard Normal
   # per group. Restrict its graph dependencies to those groups.
   membership <- setNames(vector("list", length(keys)), keys)
@@ -171,6 +168,13 @@
       sprintf("se%d[i] <- selectSE[whichRow%d[i]]", h,h),
       sprintf("for(k in 1:%d){inner%d[i,k] <- %s",size,h,element),
       sprintf("M%d[i,k] <- V%d[i,k] + inner%d[i,k]", h,h,h), "}}")
+    control <- "selOptions"
+    if (any(s$best) && length(unique(s$publication_groups[rows])) > 1L) {
+      control <- key("publicationControl")
+      settings <- args$selOptions
+      settings[s$best, 2L] <- 2
+      args[[control]] <- cbind(settings, matrix(s$publication_groups[rows], nrow(settings), length(rows), byrow=TRUE))
+    }
     extra <- ""
     if (s$sampling) {
       code <- c(code, sprintf("for(i in 1:%d){",size),
@@ -179,8 +183,9 @@
       extra <- sprintf(", V%d[,],inner%d[,],innovation%d[]", h,h,h)
     }
     code <- c(code, sprintf(paste0("obs%d[1:%d] ~ %s(mean%d[],M%d[,],se%d[],threshold[],w[branch,],",
-      "selectionRanks[branch,],bin%d[],selOptions[branch,]%s)"), h,size,
-      if (s$sampling) "drmconditioned" else "drmselected", h,h,h,h,extra))
+      "selectionRanks[branch,],bin%d[],%s[branch,]%s)"), h,size,
+      if (s$sampling) "drmconditioned" else "drmselected", h,h,h,h,control,extra))
   }
+  if (!any(grepl("selOptions",code,fixed=TRUE))) args$selOptions <- NULL
   list(data = args, code = code)
 }

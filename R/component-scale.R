@@ -1,5 +1,14 @@
 # Freeze ownership before fitting. Component labels may contain spaces.
 # Only normalized IDs, never a user-supplied expression, become JAGS nodes.
+.scale_descriptor <- function(label, index, blocks, target = NULL) {
+  suffix <- gsub("[^A-Za-z0-9_]+", "_", label)
+  suffix <- sub("_+$", "", sub("^_+", "", suffix))
+  if (!nzchar(suffix)) .invalid("Use a scale name with letters or digits.")
+  list(label = label, id = paste0("tau_", suffix), node = paste0("componentSpread", index),
+       prefix = paste0("scale:", suffix, ":"), blocks = blocks,
+       target = target, targeted = !is.null(target))
+}
+
 .component_scale_components <- function(mv, formula, averaged) {
   blocks <- names(mv$blocks)
   if (!length(blocks)) .invalid("A component scale needs a random formula.")
@@ -18,17 +27,15 @@
   roots <- list()
   insert <- function(label, covered, target = NULL) {
     if (any(assigned[covered] != 0L)) .invalid(paste("Overlapping scale declarations for", label))
-    suffix <- gsub("[^A-Za-z0-9_]+", "_", label)
-    suffix <- sub("_+$", "", sub("^_+", "", suffix))
-    if (!nzchar(suffix) || suffix %in% names(roots)) .invalid("Scale names must have distinct normalized IDs.")
-    roots[[suffix]] <<- list(label = label, id = paste0("tau_", suffix),
-                             node = paste0("componentSpread", length(roots) + 1L),
-                             prefix = paste0("scale:", suffix, ":"),
-                             blocks = blocks[covered], target = target, targeted = !is.null(target))
+    root <- .scale_descriptor(label, length(roots) + 1L, blocks[covered], target)
+    suffix <- sub("^tau_", "", root$id)
+    if (suffix %in% names(roots)) .invalid("Scale names must have distinct normalized IDs.")
+    roots[[suffix]] <<- root
     assigned[covered] <<- length(roots)
   }
   for (name in names(formula)) {
-    j <- match(name, paste("component", unique(owners)))
+    j <- match(name, mv$component_names)
+    if (is.na(j)) j <- match(name, paste("component", unique(owners)))
     if (!is.na(j)) {
       insert(name, which(owners == unique(owners)[j]), name)
     } else {
@@ -48,7 +55,8 @@
     unbound <- group[assigned[group] == 0L]
     if (!length(unbound)) next
     if (length(unbound) > 1L && length(unbound) == length(group)) {
-      insert(paste("component", j), unbound)
+      label <- if (length(mv$component_names)) mv$component_names[j] else paste("component", j)
+      insert(label, unbound)
     } else for (i in unbound) insert(blocks[i], i)
   }
   list(roots = roots, block_root = assigned)
@@ -90,7 +98,12 @@
       terms <- list(1)
     } else {
       mapped <- previous$ids[[j]]
-      if (!length(mapped)) mapped <- setNames(names(plan$laws), names(plan$laws))
+      if (!is.null(plan$axis_ids)) {
+        fields <- names(plan$laws)
+        mapped <- setNames(fields, fields)
+        other <- setdiff(fields, plan$axis_ids)
+        if (length(other) && length(previous$ids[[j]])) mapped[other] <- previous$ids[[j]][other]
+      } else if (!length(mapped)) mapped <- setNames(names(plan$laws), names(plan$laws))
       ids[j] <- list(mapped)
       laws <- c(laws, setNames(plan$laws, unname(mapped)))
       substitutions <- lapply(mapped, as.name)
@@ -110,6 +123,93 @@
                             ids = ids, kernels = mv$kernel, expressions = expressions, paths = paths)
   mv$owner <- owner
   mv
+}
+
+# An explicit block SD replaces the inherited default, including one
+# inherited through covariance. A local covariance is itself a complete
+# replacement of the default covariance, irrespective of its SD field.
+.explicit_sd_laws <- function(mv) {
+  settings <- mv$settings
+  if (!inherits(settings, "bt_random") || length(settings$allocation)) {
+    .invalid("Independent SD priors require an unallocated prior_random specification.")
+  }
+  keys <- names(mv$blocks)
+  if (!length(keys)) .invalid("An explicit SD prior needs at least one random block.")
+  if (!is.null(settings$covariance) && !inherits(settings$covariance, "bt_random_covariance")) {
+    .invalid("Supply a random_covariance declaration for the covariance default.")
+  }
+  setNames(lapply(keys, function(key) {
+    config <- settings$blocks[[key]]
+    if (!is.null(config$sd_source) || length(config$terms)) {
+      .unsupported("A custom SD source or term-specific override in an independent random block")
+    }
+    local <- config[["sd"]]
+    local_cov <- config$covariance[["sd"]]
+    if (!is.null(local) && !is.null(local_cov)) {
+      .invalid(paste("The same random block declares both sd and covariance$sd:", key))
+    }
+    if (is.null(local)) local <- local_cov
+    if (is.null(local)) {
+      inherited <- if (is.null(config$covariance)) settings$covariance[["sd"]]
+      if (!is.null(inherited) && !is.null(settings[["sd"]])) {
+        .invalid(paste("Conflicting SD defaults apply to random block", key))
+      }
+      local <- if (is.null(inherited)) settings[["sd"]] else inherited
+    }
+    if (is.null(local)) {
+      .invalid(paste("Missing SD for random block", key,
+                     "in a complete prior_random declaration. Supply its SD or a global default."))
+    }
+    if (!inherits(local, "bt_law") || inherits(local, "structured_law") ||
+        inherits(local, "bt_dirichlet") || !is.null(local$contrast) || local$lower < 0 ||
+        !is.null(attr(local, "multiply_by", exact = TRUE))) {
+      .invalid(paste("Use a nonnegative scalar SD law for random block", key))
+    }
+    local
+  }), keys)
+}
+
+# Each homogeneous block draws its own SD. Reusing the same law does not
+# couple the draws and does not create an allocation or inclusion gate.
+.explicit_scale_plan <- function(mv, data, get_arg, standardize, contrast, averaged, multiplier) {
+  if (averaged) {
+    .invalid("A complete prior_random SD specification cannot acquire automatic model-averaging gates.")
+  }
+  if (!is.null(get_arg("scale")) || !is.null(get_arg("prior_scale")) ||
+      !is.null(get_arg("prior_scale_null"))) {
+    .invalid("A complete prior_random specification already owns the block scales. Omit scale predictors.")
+  }
+  if (!is.null(get_arg("prior_heterogeneity_allocation")) ||
+      !is.null(get_arg("prior_heterogeneity_allocation_null"))) {
+    .invalid("Independent SD priors cannot be combined with a common variance-allocation prior.")
+  }
+  laws <- .explicit_sd_laws(mv)
+  keys <- names(laws)
+  roots <- list()
+  priors <- list()
+  for (j in seq_along(keys)) {
+    key <- keys[j]
+    shape <- if (is.null(mv$components)) mv$structure else mv$components[[j]]
+    root <- .scale_descriptor(key, j, key)
+    if (.heterogeneous_axes(shape)) {
+      shape <- .independent_axis_plan(shape, laws[[j]], j)
+      root$axis_ids <- shape$axis_ids
+      root$id <- root$axis_ids[1L]
+      if (is.null(mv$components)) mv$structure <- shape else mv$components[[j]] <- shape
+    }
+    if (root$id %in% names(priors)) .invalid("Use distinct normalized names for random blocks.")
+    root$design <- bt_design(~1, data, prefix = paste0("log_", root$id), scale = FALSE)
+    root$ids <- root$groups <- character()
+    roots[[sub("^tau_", "", root$id)]] <- root
+    if (!length(root$axis_ids)) priors[[root$id]] <- laws[[j]]
+  }
+  block_root <- seq_along(keys)
+  mv <- .component_scale_kernels(mv, roots, block_root)
+  priors <- c(priors, mv$component_plan$laws)
+  if (anyDuplicated(names(priors))) .invalid("Random block SDs overlap covariance coordinates.")
+  list(roots = roots, block_root = block_root, kernel_root = block_root[mv$owner],
+       priors = priors, nulls = list(), group = setNames(names(priors), names(priors)),
+       explicit = TRUE, mv = mv)
 }
 
 .component_scale_plan <- function(mv, formula, data, get_arg, standardize, contrast, averaged,
@@ -196,6 +296,7 @@
 # names of each separately fitted scale formula.
 .scale_reference <- function(a, label) {
   for (root in a$component_scale$roots) {
+    if (length(root$axis_ids)) next
     suffix <- sub("^tau_", "", root$id)
     for (term in unique(root$design$terms)) {
       intercept <- term == "intercept"
@@ -214,6 +315,7 @@
 }
 
 .component_scale_display <- function(a, standardized) {
+  if (isTRUE(a$component_scale$explicit)) return(list())
   result <- list()
   for (root in a$component_scale$roots) {
     d <- root$design
@@ -234,4 +336,32 @@
     }
   }
   result
+}
+
+
+.heterogeneous_axes <- function(shape) {
+  length(shape$labels) > 1L && shape$type %in% c("us", "diag", "hcs", "har")
+}
+
+# A complete SD law is repeated independently across the axes. Use the
+# RMS only as a derived unit for presenting the coefficient covariance.
+# The zero vector has zero covariance and no defined variance proportions.
+.independent_axis_plan <- function(shape, law, owner) {
+  p <- length(shape$labels)
+  ids <- paste0("axisSD",owner,"x",seq_len(p))
+  square <- lapply(ids,function(id) substitute(x^2,list(x=as.name(id))))
+  total <- Reduce(function(x,y) substitute(a+b,list(a=x,b=y)),square)
+  rms <- substitute(sqrt(s/n+(s==0)), list(s=total,n=p))
+  axis <- lapply(ids,function(id) substitute(a/b,list(a=as.name(id),b=rms)))
+  weights <- lapply(seq_len(nrow(shape$pairs)), function(k) {
+    i <- shape$pairs[k,1L]
+    j <- shape$pairs[k,2L]
+    substitute(a*b*r,list(a=axis[[i]],b=axis[[j]],r=shape$correlation[[i,j]]))
+  })
+  fields <- as.list.environment(shape, all.names=TRUE)
+  fields$axis_ids <- ids
+  fields$multipliers <- axis
+  fields$expressions <- weights
+  fields$laws <- c(setNames(rep(list(law),p), ids), shape$laws[!startsWith(names(shape$laws),"share")])
+  bt_record("bt_covariance", fields)
 }

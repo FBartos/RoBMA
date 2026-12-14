@@ -135,7 +135,9 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   } else {
     if (component == "total") return(list(total = .total_sd(a, sd)))
     shares <- .mv_shares(a, a$draws)
-    parts <- stats::setNames(lapply(seq_along(blocks), function(j) sd * sqrt(shares[, j])), names(blocks))
+    parts <- lapply(.scale_groups(a), function(keys) {
+      sd * sqrt(rowSums(shares[, match(keys, names(blocks)), drop = FALSE]))
+    })
   }
   if (component == "all") return(parts)
   if (component == "tau" && length(parts) == 1L) return(parts)
@@ -830,6 +832,13 @@ as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, o
     ids <- vapply(a$component_scale$roots, function(root) root$id, "")
     active <- ids[vapply(ids, function(id) a$priors[[id]]$upper > 0, logical(1L))]
     return(rowSums(a$events[, active, drop = FALSE]) > 0)
+  }
+  if (length(a$mv$gate_paths)) {
+    present <- vapply(a$mv$gate_paths, function(keys) {
+      if (!length(keys)) rep(TRUE,nrow(a$events)) else
+        rowSums(a$events[,keys,drop=FALSE]) == length(keys)
+    },logical(nrow(a$events)))
+    return(rowSums(present)>0)
   }
   if (length(a$mv$switches)) return(rowSums(a$events[, a$mv$switches, drop = FALSE]) > 0)
   if (a$priors$tau$distribution == "point" && a$priors$tau$lower == 0 && is.null(a$nulls$tau)) {

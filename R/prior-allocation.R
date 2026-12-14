@@ -118,8 +118,8 @@
       fraction <- if (rest == 0) prior("point", list(1)) else prior("beta", list(selected, rest))
       return(.weight_parts(.allocated_sd(total, fraction, sqrt(dimension)), probability))
     }
+    if (conditional && !all(chosen)) return(list())
     if (!chosen[fraction_id]) {
-      if (conditional) return(list())
       return(.weight_parts(zero, probability))
     }
     path <- paths[[fraction_id]]
@@ -148,13 +148,7 @@
     fractions <- .coordinate_prior(a, "rho")
     return(do.call(c, lapply(fractions, function(part) {
       law <- part$law
-      if (label == "tau(within)") {
-        if (law$distribution == "point") law <- prior("point", list(1-law$lower)) else {
-          if (law$distribution != "beta") .unsupported("A non-beta within-cluster allocation")
-          law <- prior("beta", list(law$parameters$beta, law$parameters$alpha),
-                       list(1-law$upper, 1-law$lower))
-        }
-      }
+      if (label == "tau(within)") law <- .complement_fraction(law)
       .weight_parts(.allocated_sd(total, law), part$mass)
     })))
   }
@@ -223,32 +217,124 @@
   if (length(a$mv$switches)) probability <- a$model$inclusion[unname(a$mv$switches)]
   weights <- c((1-probability[1L])*(1-probability[2L]), probability[1L]*(1-probability[2L]),
                probability[2L]*(1-probability[1L]), prod(probability))
-  if (!is.null(a$nulls$rho)) .unsupported("A mixture on the allocation fraction")
-  second <- a$priors$rho
-  first <- if (second$distribution == "point") prior("point", list(1 - second$lower)) else {
-    if (second$distribution != "beta" || second$lower != 0 || second$upper != 1) {
-      .unsupported("This allocation fraction")
-    }
-    prior("beta", list(second$parameters$beta, second$parameters$alpha))
-  }
-  shares <- list(first, second)
+  share_id <- match(label, paste0("tau2_prop(", keys, ")"))
+  sd_id <- match(label, paste0("tau(", keys, ")"))
+  if (label != "tau_total" && is.na(share_id) && is.na(sd_id)) return(NULL)
   zero <- list(.prior_component(prior("point", list(0))))
-  if (label == "tau_total") {
-    if (conditional && weights[1L] > 0) weights <- c(0, weights[-1L] / sum(weights[-1L]))
-    return(c(.weight_parts(zero, weights[1L]), .weight_parts(.allocated_sd(total, first), weights[2L]),
-             .weight_parts(.allocated_sd(total, second), weights[3L]), .weight_parts(total, weights[4L])))
-  }
-  for (j in 1:2) {
-    if (label == paste0("tau(", keys[j], ")")) {
-      active <- if (conditional) 1 else probability[j]
-      return(c(.weight_parts(zero, 1-active), .weight_parts(.allocated_sd(total, shares[[j]]), active)))
+  one <- list(.prior_component(prior("point", list(1))))
+  if (conditional && label == "tau_total" && weights[1L] > 0) weights <- c(0, weights[-1L] / sum(weights[-1L]))
+  if (conditional && !is.na(share_id)) weights <- c(0, 0, 0, 1)
+  fractions <- .coordinate_prior(a, "rho", conditional && !is.na(share_id))
+  parts <- do.call(c, lapply(fractions, function(fraction) {
+    shares <- list(.complement_fraction(fraction$law), fraction$law)
+    if (label == "tau_total") {
+      branches <- c(.weight_parts(zero, weights[1L]),
+                    .weight_parts(.allocated_sd(total, shares[[1L]]), weights[2L]),
+                    .weight_parts(.allocated_sd(total, shares[[2L]]), weights[3L]),
+                    .weight_parts(total, weights[4L]))
+    } else if (!is.na(sd_id)) {
+      active <- if (conditional) 1 else probability[sd_id]
+      branches <- c(.weight_parts(zero, 1-active),
+                    .weight_parts(.allocated_sd(total, shares[[sd_id]]), active))
+    } else {
+      # If the sole open block has a fixed zero share, the normalized
+      # quantity is undefined in that state, just as when both gates close.
+      positive <- vapply(shares, function(law) law$upper > 0, logical(1))
+      available <- weights[2:3] * positive
+      branches <- c(.weight_parts(zero, available[3L-share_id]), .weight_parts(one, available[share_id]),
+                    .weight_parts(list(.prior_component(shares[[share_id]])), weights[4L]))
     }
-    if (label == paste0("tau2_prop(", keys[j], ")")) {
-      prob <- weights[-1L]
-      if (conditional) prob[3L - j] <- 0
-      prob <- prob / sum(prob)
-      return(c(.weight_parts(zero, prob[3L-j]), .weight_parts(list(.prior_component(prior("point",list(1)))), prob[j]),
-               .weight_parts(list(.prior_component(shares[[j]])), prob[3L])))
+    .weight_parts(branches, fraction$mass)
+  }))
+  if (!length(parts)) .invalid("No gate state defines the requested variance fraction.")
+  .weight_parts(parts, 1 / sum(vapply(parts, function(part) part$mass, 0)))
+}
+
+.complement_fraction <- function(law) {
+  limits <- list(1 - law$upper, 1 - law$lower)
+  switch(law$distribution,
+    point = prior("point", list(1 - law$lower)),
+    beta = prior("beta", list(law$parameters$beta, law$parameters$alpha), limits),
+    uniform = prior("uniform", limits),
+    normal = prior("normal", list(1-law$parameters$mean, law$parameters$sd), limits),
+    .unsupported("A transformed nonstandard allocation prior")
+  )
+}
+
+# A complete random-block declaration owns physical SDs. Multiplier and
+# Dirichlet-share summaries from the automatic allocation do not apply.
+.axis_prior_labels <- function(plan, prefix) {
+  parameters <- paste0("tau(", plan$labels, ")")
+  if (!is.null(plan$cor_id)) {
+    parameters <- c(parameters, plan$cor_label)
+  } else if (plan$type == "us" && length(plan$labels) > 1L) {
+    pair <- which(lower.tri(diag(length(plan$labels))), arr.ind = TRUE)
+    parameters <- c(parameters, paste0("rho(", plan$labels[pair[,2L]], ",", plan$labels[pair[,1L]], ")"))
+  }
+  paste0(prefix, parameters)
+}
+
+.axis_prior <- function(a, parameter, standardized) {
+  blocks <- names(a$mv$blocks)
+  requested <- sub("^\\(mu\\) ", "", parameter)
+  for (j in seq_along(blocks)) {
+    plan <- .effect_plan(a, j)
+    if (!length(plan$axis_ids)) next
+    prefix <- paste0(blocks[j], ": ")
+    label <- if (startsWith(requested, prefix)) substring(requested, nchar(prefix) + 1L) else requested
+    if (length(blocks) > 1L && identical(label, requested) && !label %in%
+        c(paste0("tau(", blocks[j], ")"), paste0("tau2(", blocks[j], ")"), plan$axis_ids)) next
+    axis <- plan$axis_ids
+    laws <- plan$laws[axis]
+    answer <- function(law, multiplier = 1) setNames(list(list(.prior_component(law, multiplier = multiplier))), requested)
+    if (label %in% axis) return(answer(laws[[label]]))
+    if (startsWith(label, "tau2_prop(") || startsWith(label, "tau_mult(") || startsWith(label, "tau2_mult(")) {
+      .invalid("This block has independent standard deviations and no allocation prior.")
+    }
+    variance <- startsWith(label, "tau2")
+    key <- sub("^tau2", "tau", label)
+    normal <- function(law) law$distribution == "normal" && law$parameters$mean == 0 &&
+      law$lower == 0 && law$upper == Inf
+    iid_half_normal <- normal(laws[[1L]]) && all(vapply(laws, identical, logical(1), laws[[1L]]))
+    if (key %in% c("tau", "tau_common", "exp(intercept)", paste0("tau(", blocks[j], ")"))) {
+      if (all(vapply(laws, function(law) law$distribution == "point", logical(1)))) {
+        v <- mean(vapply(laws, function(law) law$lower^2, 0))
+        return(answer(prior("point", list(if (variance) v else sqrt(v)))))
+      }
+      if (!iid_half_normal) .unsupported("A derived RMS from these independent coefficient SDs")
+      shape <- length(axis) / 2
+      v <- prior("gamma", list(shape, shape / laws[[1L]]$parameters$sd^2))
+      return(answer(if (variance) v else .mapped_prior(v, "sqrt")))
+    }
+    position <- match(key, paste0("tau(", plan$labels, ")"))
+    if (!is.na(position)) {
+      law <- laws[[position]]
+      factor <- 1
+      if (!standardized && !is.null(plan$design)) {
+        row <- .random_basis(plan$design)[position, ]
+        if (sum(row != 0) != 1L) .unsupported("An original random SD mixing several independent coefficient scales")
+        factor <- abs(row[position])
+      }
+      if (variance) return(answer(.mapped_prior(law, "square"), factor^2))
+      return(answer(law, factor))
+    }
+    if (!startsWith(label, "rho(") && !label %in% c("rho", "correlation")) next
+    if (!standardized && plan$type == "us" && !is.null(plan$design) &&
+        any(rowSums(.random_basis(plan$design) != 0) > 1L)) {
+      if (!iid_half_normal) .unsupported("A correlation involving a shifted random intercept and non-Gaussian SDs")
+      # Squared independent half-normals give Beta(1/2,1/2) for the share.
+      data <- list(mv = list(structure = plan), priors = c(plan$laws, list(share1 = prior("beta", list(.5,.5)))))
+      rotation <- .rotated_correlation(data, label, FALSE)
+      if (is.null(rotation)) .unsupported("A rotation involving multiple random slopes")
+      return(answer(list(distribution = "rotation", label = "original-unit correlation",
+                         state = rotation$cases[[1L]], lower = -1, upper = 1)))
+    }
+    if (!is.null(plan$cor_id) && label %in% c("rho", "correlation", plan$cor_label)) {
+      return(answer(plan$laws[[plan$cor_id]]))
+    }
+    if (plan$type == "us" && is.null(plan$cor_id) &&
+        (label %in% .axis_prior_labels(plan, "") || (length(axis) == 2L && label == "rho"))) {
+      return(answer(.mapped_prior(plan$laws$cpc2x1, "affine", 2, -1)))
     }
   }
   NULL

@@ -242,6 +242,14 @@ prior lists use the same names, with one list per component, for example
 \code{list(study = list(year = prior("normal", list(0, .2))),
 observation = list())}. A component can supply its own positive
 \code{intercept}. Untargeted blocks retain their ordinary SD priors.
+The same distinction applies to explicit random-effect priors. Without
+an allocation, \code{prior_random(sd = ...)} supplies a default SD law
+to each block. Those SDs are independent draws, including when blocks
+inherit their law from \code{random_covariance(sd = ...)}. A local
+\code{random_block()} SD or covariance SD overrides an inherited one.
+Once specified, this scale architecture must cover every random block.
+RoBMA does not add variance shares or model-averaging gates to it.
+
 In model averaging, a grouped component needs a single shared
 inclusion decision. Supply separate random formulas for independently
 gated blocks.}

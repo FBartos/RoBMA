@@ -24,7 +24,7 @@
   variance <- matrix(0, n, length(a$y))
   for (rows in a$selection$partition) {
     for (i in seq_len(n)) {
-      M <- source$cov[[i]][rows,rows,drop = FALSE]
+      M <- .covariance_slice(source$cov, i, rows)
       Q <- .precision(M, i)
       variance[i,rows] <- 1 / diag(Q)
       mu[i,rows] <- a$y[rows] - drop(Q %*% (a$y[rows] - mu[i,rows])) * variance[i,rows]
@@ -98,24 +98,15 @@
   ordinary <- vapply(seq_len(n), function(i) {
     all(diag(source$G[[i]])[!b$exempt] == 0) || all(weights[i, ] == weights[i, 1L])
   }, logical(1))
-  # If the acceptance factor cancels, integrate all latent sources before
-  # deletion. A retained random source may connect different publications.
-  if (any(ordinary)) {
-    mu <- .observed_location(a, .location(a))
-    for (i in which(ordinary)) {
-      P <- .precision(source$total[[i]] + source$retained_cov[[i]], i)
-      variance[i, ] <- 1/diag(P)
-      center[i, ] <- a$y - drop(P %*% (a$y - mu[i, ])) * variance[i, ]
-      probability[i, ] <- stats::pnorm(values, center[i, ], sqrt(variance[i, ]))
-      log_score[i, ] <- stats::dnorm(values, center[i, ], sqrt(variance[i, ]), log=TRUE)
-    }
-  }
+  # Estimate deletion retains the other realized errors and conditioned
+  # random sources even on a branch where the selection tilt cancels.
+  # Whole-cluster deletion has a different context.
   for (h in s$partition) for (j in seq_along(h)) {
     column <- h[j]
     capped <- .conditional_weights(a, a$draws, column)
-    for (i in which(!ordinary)) {
+    for (i in seq_len(n)) {
       e <- source$sampled_error[i,h]
-      G <- source$G[[i]][h,h,drop=FALSE]
+      G <- .covariance_slice(source$G, i, h)
       error <- .condition_one(s$known[h,h,drop=FALSE], e, j)
       residual <- a$y[h] - source$location[i,h]
       effect <- .condition_one(G, residual, j)

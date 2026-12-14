@@ -106,6 +106,9 @@ test_that("a gate tree normalizes variance fractions on the defined population",
   # Three exclude id, one includes only id, and three split with others.
   expect_equal(share$spikes$mass[match(c(0,1),share$spikes$x)], c(3,1) / 7)
   expect_lt(max(abs(share$curves$y - (2 + 2*(1-share$curves$x)) / 7)), 1e-5)
+  given <- prepare_plot(h, "prior", "tau2_prop(id)", conditional = TRUE)$payload
+  expect_null(given$spikes)
+  expect_lt(max(abs(given$curves$y - 2*(1-given$curves$x))), 1e-5)
 })
 
 test_that("original log-SD shifts use the correct distribution on both scales", {
@@ -158,4 +161,22 @@ test_that("a random variance uses the SD Jacobian and a rotated correlation has 
   }
   difference <- vapply(rotated$x, function(x) (cdf(x+1e-5) - cdf(x-1e-5)) / 2e-5, 0)
   expect_lt(max(abs(rotated$y - difference)), 1e-5)
+})
+
+test_that("a null allocation law survives conditioning on the block SD", {
+  d <- data.frame(y = 1:6/10, id = rep(1:3,each = 2L), obs = 1:6)
+  h <- BMA(yi = y, sei = rep(.2, 6), data = d, measure = "SMD",
+              cluster = id, only_priors = TRUE, prior_heterogeneity_null = NULL,
+              prior_heterogeneity = prior("point", list(.3)),
+              prior_heterogeneity_allocation = prior("beta", list(1,1)),
+              prior_heterogeneity_allocation_null = prior("point", list(0)))
+  p <- prepare_plot(h, "prior", "tau(between)", conditional = TRUE)$payload
+  expect_equal(p$spikes$x, 0)
+  expect_equal(p$spikes$mass, .5)
+  expect_lt(max(abs(p$curves$y - p$curves$x / .3^2)), 1e-5)
+  independent <- BMA.mv(yi = y, V = diag(.04, 6), data = d, measure = "SMD",
+                        random = list(~1|id, ~1|obs), only_priors = TRUE)
+  q <- prepare_plot(independent, "prior", "tau2_prop(obs)", conditional = TRUE)$payload
+  expect_null(q$spikes)
+  expect_lt(max(abs(q$curves$y - 1)), 1e-5)
 })

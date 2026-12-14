@@ -140,6 +140,7 @@
     return(.heterogeneity_event(a))
   }
   if (is.null(a$mv$structure$cor_id) || !identical(id, a$mv$structure$cor_id)) return(NULL)
+  if (!is.null(a$component_scale)) return(.heterogeneity_event(a))
   zero <- function(law) !is.null(law) && law$distribution == "point" && law$parameters$location == 0
   model <- a$fit$model
   on <- a$fit$events[, model$groups[["tau"]]]

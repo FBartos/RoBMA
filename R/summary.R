@@ -186,7 +186,7 @@
       id <- if (!is.null(a$component_scale)) {
         j <- match(key, names(a$mv$blocks))
         a$component_scale$roots[[a$component_scale$block_root[j]]]$id
-      } else if (length(a$mv$switches)) a$mv$switches[[key]] else "tau"
+      } else if (key %in% names(a$mv$switches)) a$mv$switches[[key]] else "tau"
       selected <- colnames(coordinates) == label | startsWith(colnames(coordinates), paste0(key, ": tau(")) |
         startsWith(colnames(coordinates), paste0(key, ": rho"))
       if (!any(selected)) next
@@ -203,8 +203,9 @@
     coordinates <- .random_quantities(a, standardized)
     labels <- colnames(coordinates)
     selected <- startsWith(labels, "tau(") | startsWith(labels, "rho(") | labels == "rho"
+    id <- if (is.null(a$component_scale)) "tau" else a$component_scale$roots[[1L]]$id
     blocks$random <- list(values = coordinates[, selected, drop = FALSE], labels = labels[selected],
-                          event = a$events[, "tau"], section = "random")
+                          event = a$events[, id], section = "random")
   }
   c(blocks, .bias_blocks(a))
 }
@@ -242,7 +243,7 @@ coef.brma <- function(object, ...) {
     block <- blocks[[term]]
     prefix <- switch(block$section, location = "(mu) ", scale = "(log_tau) ", "")
     if (term %in% names(a$fit$model$gates)) {
-      name <- if (term %in% a$mv$switches) block$labels else
+      name <- if (term %in% a$mv$switches) paste0("tau(", .gate_label(a$mv,term), ")") else
         if (block$section == "scale") sub("^scale:", "", term) else
         if (!a$has_mods && term == "intercept") "mu" else term
       result[paste0(prefix, name, " (inclusion)")] <- mean(block$event)
@@ -383,8 +384,8 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
         component[[.component_name(key)]] <- row
       } else if (!is.null(a$component_scale) && startsWith(key, "tau_")) {
         random_terms[[substring(key,5L)]] <- row
-      } else if (key %in% a$mv$switches) {
-        random_terms[[names(a$mv$switches)[match(key, a$mv$switches)]]] <- row
+      } else if (key %in% names(a$mv$gate_labels)) {
+        random_terms[[.gate_label(a$mv,key)]] <- row
       } else if (startsWith(key, "scale:")) scale_terms[[substring(key,7L)]] <- row else moderator[[key]] <- row
     }
   }
@@ -475,7 +476,7 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
   }
   axes <- .model_axes(a)
   title <- function(key) {
-    if (key %in% a$mv$switches) return(paste0("Random effect (", names(a$mv$switches)[match(key, a$mv$switches)], ")"))
+    if (key %in% names(a$mv$gate_labels)) return(paste0("Random effect (", .gate_label(a$mv,key), ")"))
     if (key == "rho") return("Heterogeneity allocation")
     if (key == "tau" && length(a$mv$switches)) return("Heterogeneity slab")
     .component_name(key)

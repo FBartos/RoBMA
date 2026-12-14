@@ -180,7 +180,7 @@
     weights <- a$draws[, sprintf("omega[%d]", seq_len(ncol(s$ranks))), drop = FALSE]
     ordinary <- a$bias$kind[a$draws[, "bias_indicator"]] != "selection" |
       apply(weights, 1L, function(w) all(w == w[1L])) |
-      vapply(frame$G, function(G) all(diag(G)[!a$bias$exempt] == 0), logical(1))
+      vapply(seq_len(nrow(a$draws)), function(i) all(diag(frame$G[[i]])[!a$bias$exempt] == 0), logical(1))
     if (any(ordinary)) out[ordinary, ] <- .cluster_terms(a, "cluster", TRUE,
       a$draws[ordinary, , drop = FALSE])
     use <- use[!ordinary]

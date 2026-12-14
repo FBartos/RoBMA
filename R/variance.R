@@ -59,10 +59,9 @@
   }
   groups <- .random_groups(block[[3L]],data,environment(formula))
   if (nzchar(name)) {
-    if (length(groups)!=1L) .invalid("Name each nested component separately.")
-    names(groups) <- name
+    names(groups) <- if (length(groups)==1L) name else paste0(name, "_", names(groups))
   }
-  list(kind=kind, expr=block[[2L]], groups=groups, grouping=block[[3L]])
+  list(kind=kind, expr=block[[2L]], groups=groups, grouping=block[[3L]], name=name)
 }
 
 .random_design <- function(block, data, kernel, config, defaults, standardize, coding) {
@@ -157,16 +156,29 @@
   settings <- if (inherits(prior,"bt_random")) prior else prior_random()
   if (!all(names(settings$blocks) %in% names(terms))) .invalid("Unknown block in prior_random().")
   controls <- .block_controls(settings, names(terms))
+  has_sd <- function(x) !is.null(x$sd) || !is.null(x$covariance$sd)
+  complete <- is.null(settings$allocation) && (has_sd(settings) ||
+    any(vapply(settings$blocks, has_sd, logical(1))))
+  component_names <- vapply(seq_along(forms), function(i) {
+    f <- forms[[i]]
+    if (nzchar(f$name)) f$name else if (length(f$groups)>1L) paste("component", i) else names(f$groups)[1L]
+  }, "")
+  if (anyDuplicated(component_names)) .invalid("Use distinct component names.")
   components <- component_plan <- owner <- structure <- NULL
   root <- if (inherits(prior,"bt_random")) settings$sd else prior
   if (length(blocks)==1L) {
     config <- settings$blocks[[names(terms)[1L]]]
     if (is.null(config)) config <- random_block()
     covariance <- if (!is.null(config$covariance)) config$covariance else settings$covariance
-    for (law in list(config$sd, covariance$sd, settings$allocation$sd)) {
-      if (!is.null(law)) {
-        if (!is.null(root)) .invalid("Duplicate SD prior.")
-        root <- law
+    if (!complete) {
+      allocations <- settings$allocation
+      if (inherits(allocations, "bt_allocation")) allocations <- list(allocations)
+      if (length(allocations) == 1L) settings$allocation <- allocations[[1L]]
+      for (law in list(config$sd, covariance$sd, settings$allocation$sd)) {
+        if (!is.null(law)) {
+          if (!is.null(root)) .invalid("Duplicate SD prior.")
+          root <- law
+        }
       }
     }
     if (!identical(forms[[1L]]$expr,1)) {
@@ -190,6 +202,7 @@
   }
   if (!is.null(root) && !inherits(root,"bt_law")) .invalid("Specify a scalar prior on the SD.")
   c(list(blocks = blocks, terms = terms, controls = controls, mode = mode, structure = structure, root = root,
+       settings = settings, complete = complete, component_names = component_names,
        independent = length(forms) > 1L, components = components,
        component_plan = component_plan, owner = owner,
        singular = min(ev) <= max(ev) * nrow(V) * .Machine$double.eps * 10),
@@ -311,6 +324,7 @@
   owners <- if (is.null(mv$component_plan)) seq_along(mv$blocks) else mv$component_plan$owners
   ids <- paste0("randomGate", seq_len(max(owners)))
   mv$switches <- setNames(ids[owners], names(mv$blocks))
+  mv$gate_labels <- setNames(mv$component_names, ids)
   kernel_index <- if (is.null(mv$owner)) seq_along(owners) else mv$owner
   mv$expr <- sprintf("(%s) * %s", mv$expr, mv$switches[kernel_index])
   variance$nulls$tau <- NULL
@@ -354,4 +368,9 @@
 .total_sd <- function(a, tau) {
   if (!length(a$mv$switches)) return(tau)
   tau * sqrt(rowSums(.mv_shares(a, a$draws)))
+}
+
+.gate_label <- function(mv, key) {
+  if (key %in% names(mv$gate_labels)) mv$gate_labels[[key]] else
+    names(mv$switches)[match(key, mv$switches)]
 }
