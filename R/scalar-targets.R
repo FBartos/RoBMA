@@ -833,6 +833,130 @@
   if (split$reverse) 1 - u else u
 }
 
+.law_zero_order <- function(law) {
+  if (law$lower > 0) return(Inf)
+  if (law$lower < 0) return(1)
+  switch(law$distribution,
+    gamma = law$parameters$shape,
+    beta = law$parameters$alpha,
+    exponential = , uniform = , normal = , t = , cauchy = 1,
+    lognormal = , invgamma = , invchi = , invmoment = Inf,
+    moment = if (law$parameters$location == 0) 2 * law$parameters$order + 1 else 1,
+    if (is.finite(BayesTools::bt_log_density(law, 0))) 1 else Inf
+  )
+}
+
+.law_inv_moment <- function(law, power) {
+  # Evaluate E[T^(-power)] for a positive continuous law with leading order > power.
+  lo <- law$lower
+  hi <- law$upper
+  if (is.finite(hi)) {
+    f <- function(t) exp(BayesTools::bt_log_density(law, t) - power * log(t))
+    return(stats::integrate(f, lo, hi, rel.tol = 1e-8, abs.tol = 1e-12, subdivisions = 500L)$value)
+  }
+  unit <- BayesTools::bt_quantile(law, 0.5)
+  if (!is.finite(unit) || unit <= 0) unit <- 1
+  g <- function(u) {
+    t <- lo + unit * u / (1 - u)
+    jac <- unit / (1 - u)^2
+    exp(BayesTools::bt_log_density(law, t) - power * log(t)) * jac
+  }
+  stats::integrate(g, 0, 1, rel.tol = 1e-8, abs.tol = 1e-12, subdivisions = 500L)$value
+}
+
+.law_variance_zero_density <- function(law, scale = 1) {
+  # Density of V = (scale * T)^2 at v = 0+, i.e. lim_{x -> 0+} f_T(x / scale) / (2 * scale * x).
+  order <- .law_zero_order(law)
+  if (order < 2) return(Inf)
+  if (order > 2) return(0)
+  eps <- 1e-8
+  if (is.finite(law$upper)) eps <- min(eps, 1e-4 * law$upper)
+  slope <- exp(BayesTools::bt_log_density(law, eps) - log(eps))
+  slope / (2 * scale^2)
+}
+
+.split_zero_density <- function(state, power = 1L) {
+  split <- state$split
+  law <- state$law
+  k <- if (state$slope == 0) state$shift else state$slope
+  limits <- if (split$reverse) 1 - c(split$law$upper, split$law$lower) else c(split$law$lower, split$law$upper)
+  if (limits[1L] > 0) {
+    if (state$slope == 0) return(0)
+    if (power == 1L) {
+      f0 <- exp(BayesTools::bt_log_density(law, 0))
+      if (f0 == 0) return(0)
+      eu <- stats::integrate(function(u) .split_law(split, u)$density / sqrt(u),
+                             limits[1L], limits[2L], rel.tol = 1e-8, abs.tol = 1e-12)$value
+      return(f0 * eu / k)
+    }
+    fv0 <- .law_variance_zero_density(law, k)
+    if (fv0 == 0 || is.infinite(fv0)) return(fv0)
+    eu <- stats::integrate(function(u) .split_law(split, u)$density / u,
+                           limits[1L], limits[2L], rel.tol = 1e-8, abs.tol = 1e-12)$value
+    return(fv0 * eu)
+  }
+  alpha <- if (split$law$distribution == "beta") {
+    shape <- split$law$parameters
+    if (split$reverse) shape[[2L]] else shape[[1L]]
+  } else 1
+  if (state$slope == 0) {
+    # Fixed positive root T = k: Y = k * sqrt(U), V = Y^2 = k^2 * U.
+    if (power == 2L) {
+      if (alpha < 1) return(Inf)
+      if (alpha > 1) return(0)
+      return(.split_law(split, 0)$density / k^2)
+    }
+    if (alpha < 0.5) return(Inf)
+    if (alpha > 0.5) return(0)
+    shape <- split$law$parameters
+    if (split$reverse) shape <- rev(shape)
+    mass <- BayesTools::bt_cdf(split$law, split$law$upper) - BayesTools::bt_cdf(split$law, split$law$lower)
+    return(2 / (k * beta(shape[[1L]], shape[[2L]]) * mass))
+  }
+  a_T <- .law_zero_order(law)
+  if (power == 1L) {
+    lead <- min(a_T, 2 * alpha)
+    if (lead < 1) return(Inf)
+    if (lead > 1) return(0)
+    if (a_T == 1 && 2 * alpha == 1) return(Inf)
+    if (2 * alpha == 1) {
+      shape <- split$law$parameters
+      if (split$reverse) shape <- rev(shape)
+      mass <- BayesTools::bt_cdf(split$law, split$law$upper) - BayesTools::bt_cdf(split$law, split$law$lower)
+      f_sqrt_u0 <- 2 / (beta(shape[[1L]], shape[[2L]]) * mass)
+      return(f_sqrt_u0 * .law_inv_moment(law, 1) / k)
+    }
+    f0 <- exp(BayesTools::bt_log_density(law, 0))
+    eu <- if (split$law$distribution == "beta" && limits[2L] == 1) {
+      shape <- split$law$parameters
+      if (split$reverse) shape <- rev(shape)
+      exp(lbeta(shape[[1L]] - 0.5, shape[[2L]]) - lbeta(shape[[1L]], shape[[2L]]))
+    } else {
+      stats::integrate(function(u) .split_law(split, u)$density / sqrt(u),
+                       0, limits[2L], rel.tol = 1e-8, abs.tol = 1e-12)$value
+    }
+    return(f0 * eu / k)
+  }
+  lead <- min(a_T / 2, alpha)
+  if (lead < 1) return(Inf)
+  if (lead > 1) return(0)
+  if (a_T == 2 && alpha == 1) return(Inf)
+  if (alpha == 1) {
+    f_u0 <- .split_law(split, 0)$density
+    return(f_u0 * .law_inv_moment(law, 2) / k^2)
+  }
+  fv0 <- .law_variance_zero_density(law, k)
+  eu <- if (split$law$distribution == "beta" && limits[2L] == 1) {
+    shape <- split$law$parameters
+    if (split$reverse) shape <- rev(shape)
+    exp(lbeta(shape[[1L]] - 1, shape[[2L]]) - lbeta(shape[[1L]], shape[[2L]]))
+  } else {
+    stats::integrate(function(u) .split_law(split, u)$density / u,
+                     0, limits[2L], rel.tol = 1e-8, abs.tol = 1e-12)$value
+  }
+  fv0 * eu
+}
+
 # Work on the SD scale even when reporting a variance. A positive point
 # has the same BF on either scale, with a Jacobian on both densities.
 .scalar_probability <- function(state, at) {
@@ -859,16 +983,12 @@
   split <- state$split
   if (at < 0) return(list(density = 0, below = 0, above = 1, atom = 0))
   if (state$slope == 0) {
+    if (at == 0) {
+      return(list(density = .split_zero_density(state, 1L), below = 0, above = 1, atom = 0))
+    }
     value <- (at / state$shift)^2
     p <- .split_law(split, value)
     p$density <- p$density * 2 * at / state$shift^2
-    if (at == 0 && !is.finite(p$density)) {
-      shape <- split$law$parameters
-      if (split$reverse) shape <- rev(shape)
-      p$density <- if (split$law$distribution != "beta" || shape[[1]] < .5) Inf else {
-        if (shape[[1]] == .5) 2 / (state$shift * beta(shape[[1]], shape[[2]])) else 0
-      }
-    }
     return(p)
   }
   # Conditional on U, Y = k * T * sqrt(U). Split at the points where
@@ -879,10 +999,8 @@
   if (at >= k * law$upper * sqrt(limits[2L]) && is.finite(law$upper)) {
     return(list(density = 0, below = 1, above = 0, atom = 0))
   }
-  if (at == 0 && limits[1L] == 0 && split$law$distribution == "beta") {
-    shape <- split$law$parameters
-    if (split$reverse) shape <- rev(shape)
-    if (shape[[1L]] <= .5) return(list(density = Inf, below = 0, above = 1, atom = 0))
+  if (at == 0) {
+    return(list(density = .split_zero_density(state, 1L), below = 0, above = 1, atom = 0))
   }
   edges <- (at / (k * c(law$upper, law$lower)))^2
   if (law$lower == 0) edges[2L] <- Inf
@@ -913,7 +1031,17 @@
     p <- .scalar_probability(s, x)
     if (isTRUE(target$logged)) p$density <- p$density * y
     if (target$power == 2L && y >= 0) {
-      if (y == 0 && !s$fixed && p$density > 0) p$density <- Inf
+      if (y == 0 && !s$fixed) {
+        if (!is.null(s$split) && is.null(s$secondary) && is.null(s$exchange) &&
+            is.null(s$rotation) && is.null(s$scale_shift)) {
+          p$density <- .split_zero_density(s, 2L)
+        } else if (is.null(s$split) && is.null(s$secondary) && is.null(s$exchange) &&
+                   is.null(s$rotation) && is.null(s$scale_shift) && s$shift == 0 && s$slope > 0) {
+          p$density <- .law_variance_zero_density(s$law, s$slope)
+        } else if (p$density > 0) {
+          p$density <- Inf
+        }
+      }
       if (y > 0) p$density <- p$density / (2 * x)
     }
     c(density = unname(p$density) / abs(w), below = if (w > 0) p$below else p$above,

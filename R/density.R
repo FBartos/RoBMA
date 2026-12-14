@@ -13,7 +13,21 @@
     if (length(control)) .invalid("Density controls require qCMDE or IWMDE.")
     return(NULL)
   }
-  BayesTools::bt_density_control(method, control)
+  integration_control <- NULL
+  if (is.list(control) && "integration_control" %in% names(control)) {
+    ic <- control$integration_control
+    control$integration_control <- NULL
+    if (!is.null(ic)) {
+      if (!is.list(ic) || !length(ic) || is.null(names(ic)) || anyDuplicated(names(ic)) ||
+          !all(names(ic) %in% names(formals(set_selection_likelihood_control)))) {
+        .invalid("Use integration_control from set_selection_likelihood_control().")
+      }
+      integration_control <- do.call(set_selection_likelihood_control, ic)
+    }
+  }
+  out <- BayesTools::bt_density_control(method, control)
+  out$integration_control <- integration_control
+  out
 }
 
 .density_stop <- function(message, diagnostic = NULL, kind = "ordinate") {
@@ -418,6 +432,14 @@
 
 .ordinate_result <- function(a, target, projected, at, method, control, label, plot = FALSE) {
   .density_check_family(a, method)
+  bt_control <- control
+  if (is.list(bt_control) && "integration_control" %in% names(bt_control)) {
+    ic <- bt_control$integration_control
+    bt_control$integration_control <- NULL
+    if (!is.null(ic) && !is.null(a$selection)) {
+      a$selection$control <- ic
+    }
+  }
   keep <- projected$event
   active <- !as.numeric(projected$atom)
   rows <- which(keep)[active]
@@ -429,17 +451,17 @@
     out <- BayesTools::bt_ordinate(
       x = plan$x, at = at, log_kernel = plan$log_kernel,
       lower = plan$lower, upper = plan$upper, gaussian = plan$gaussian, nuisance = plan$nuisance,
-      ids = rows, chain = a$chain[rows], method = method, control = control,
+      ids = rows, chain = a$chain[rows], method = method, control = bt_control,
       population = list(chain = a$chain[keep], active = active), inverse = plan$inverse,
       normalization_chart = if (isTRUE(plan$log_link)) "logistic" else "tangent"
     )
     out
   }, error = function(e) {
     reason <- conditionMessage(e)
-    failure <- .density_diagnostics_row(a, method, label, at[1L], control, length(rows), reason = reason)
+    failure <- .density_diagnostics_row(a, method, label, at[1L], bt_control, length(rows), reason = reason)
     .density_stop(reason, failure, tag)
   })
-  diagnostic <- .density_diagnostics_row(a, method, label, at, control, length(rows), result)
+  diagnostic <- .density_diagnostics_row(a, method, label, at, bt_control, length(rows), result)
   if (plot) {
     .density_check_curve(diagnostic, if (is.null(plan$display)) plan$x else plan$display,
                          a$events[rows, , drop = FALSE])

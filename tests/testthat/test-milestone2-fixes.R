@@ -1,0 +1,152 @@
+test_that("exact reflected two-sided selection cutoffs match between R and C++ (P1.1)", {
+  se <- c(0.2, 0.2, 0.2, 0.2)
+  cut_z <- stats::qnorm(0.975)
+  make_fit <- function(first_y) {
+    d <- data.frame(
+      y = c(first_y, 0.1, -0.05, 0.12),
+      se = se,
+      x = c(0, 1, 1, 1),
+      study = factor(c("s1", "s2", "s3", "s4")),
+      pub = factor(c("p1", "p1", "p2", "p2"))
+    )
+    bselmodel.mv(
+      yi = y, sei = se, measure = "GEN",
+      random = ~ 0 + x | study,
+      data = d,
+      prior_effect = prior("point", list(0)),
+      prior_heterogeneity = prior("point", list(0.3)),
+      prior_bias = prior_weightfunction(
+        side = "two-sided",
+        steps = 0.05,
+        weights = wf_fixed(c(1, 0.1)),
+        model = selection_model(
+          estimate_random_effects = "integrate",
+          known_sampling_variance = "condition",
+          weight_rule = "best",
+          group = "pub"
+        )
+      ),
+      chains = 1L, adapt = 500L, burnin = 10L, sample = 20L, seed = 1L,
+      convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL),
+      silent = TRUE
+    )
+  }
+  fit_pos <- make_fit(cut_z * se[1])
+  fit_neg <- make_fit(-cut_z * se[1])
+
+  eval_at_zero <- function(fit) {
+    a <- .analysis(fit)
+    row <- a$draws[1L, , drop = FALSE]
+    ctx_cols <- grep("^samplingContext\\[", colnames(row))
+    row[, ctx_cols] <- 0
+    .joint_log_lik(a, row)
+  }
+  ll_pos <- eval_at_zero(fit_pos)
+  ll_neg <- eval_at_zero(fit_neg)
+  expect_equal(ll_pos, ll_neg, tolerance = 1e-10)
+})
+
+test_that("cluster + scale regression prior overlay matches RMS heterogeneity support (P1.6)", {
+  set.seed(12)
+  d <- data.frame(
+    y = rnorm(8, 0, 0.3),
+    se = rep(0.2, 8),
+    x = rep(c(-1, 1), each = 4),
+    cluster = factor(rep(1:4, each = 2))
+  )
+  no_check <- set_convergence_checks(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL)
+  fit_fixed <- brma(
+    yi = y, sei = se, measure = "GEN", scale = ~ x, cluster = cluster, data = d,
+    prior_effect = prior("point", list(0)),
+    prior_heterogeneity = prior("uniform", list(0.2, 0.4)),
+    prior_scale = list(x = prior("point", list(0.7))),
+    prior_heterogeneity_allocation = prior("point", list(0.5)),
+    chains = 1L, adapt = 100L, burnin = 20L, sample = 40L, seed = 3L,
+    convergence_checks = no_check, silent = TRUE
+  )
+  a <- .analysis(fit_fixed)
+  rms <- sqrt(mean(exp(2 * 0.7 * a$scale$matrix[, "log_tau_x"])))
+  expected_lo <- 0.2 * rms * sqrt(0.5)
+  expected_hi <- 0.4 * rms * sqrt(0.5)
+  panel <- prepare_plot(fit_fixed, kind = "posterior", parameter = "tau(between)", prior = TRUE)
+  prior_x <- panel$payload$prior$curves$x
+  expect_equal(min(prior_x), expected_lo, tolerance = 1e-4)
+  expect_equal(max(prior_x), expected_hi, tolerance = 1e-4)
+
+  fit_stoch <- brma(
+    yi = y, sei = se, measure = "GEN", scale = ~ x, cluster = cluster, data = d,
+    prior_effect = prior("point", list(0)),
+    prior_heterogeneity = prior("uniform", list(0.2, 0.4)),
+    prior_scale = list(x = prior("normal", list(0, 0.5))),
+    prior_heterogeneity_allocation = prior("point", list(0.5)),
+    chains = 1L, adapt = 100L, burnin = 20L, sample = 40L, seed = 3L,
+    convergence_checks = no_check, silent = TRUE
+  )
+  expect_error(
+    prepare_plot(fit_stoch, kind = "posterior", parameter = "tau(between)", prior = TRUE),
+    class = "RoBMA_unsupported_plot"
+  )
+})
+
+test_that("allocation prior density at zero is classified accurately on SD and variance scales (P2.5)", {
+  d <- data.frame(
+    y = c(0.1, 0.2, -0.1, 0.3),
+    se = rep(0.2, 4),
+    cluster = factor(c("a", "a", "b", "b"))
+  )
+  no_check <- set_convergence_checks(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL)
+  fit_u <- brma(
+    yi = y, sei = se, measure = "GEN", cluster = cluster, data = d,
+    prior_effect = prior("point", list(0)),
+    prior_heterogeneity = prior("uniform", list(0.2, 0.6)),
+    prior_heterogeneity_allocation = prior("beta", list(0.5, 1)),
+    chains = 1L, adapt = 100L, burnin = 20L, sample = 40L, seed = 4L,
+    convergence_checks = no_check, silent = TRUE
+  )
+  a_u <- .analysis(fit_u)
+  t_u <- .scalar_target(a_u, "tau(between)", standardized = FALSE)
+  p_u <- .scalar_prior(t_u, 0, conditional = TRUE)
+  expect_equal(p_u$density, log(3) / 0.4, tolerance = 1e-6)
+
+  fit_g <- brma(
+    yi = y, sei = se, measure = "GEN", cluster = cluster, data = d,
+    prior_effect = prior("point", list(0)),
+    prior_heterogeneity = prior("gamma", list(2, 2)),
+    prior_heterogeneity_allocation = prior("beta", list(0.5, 1)),
+    chains = 1L, adapt = 100L, burnin = 20L, sample = 40L, seed = 4L,
+    convergence_checks = no_check, silent = TRUE
+  )
+  a_g <- .analysis(fit_g)
+  t_g <- .scalar_target(a_g, "tau(between)", standardized = FALSE)
+  p_g <- .scalar_prior(t_g, 0, conditional = TRUE)
+  expect_equal(p_g$density, 2, tolerance = 1e-6)
+
+  fit_v <- brma(
+    yi = y, sei = se, measure = "GEN", cluster = cluster, data = d,
+    prior_effect = prior("point", list(0)),
+    prior_heterogeneity = prior("point", list(0.4)),
+    prior_heterogeneity_allocation = prior("beta", list(1, 1)),
+    chains = 1L, adapt = 100L, burnin = 20L, sample = 40L, seed = 4L,
+    convergence_checks = no_check, silent = TRUE
+  )
+  a_v <- .analysis(fit_v)
+  t_v <- .scalar_target(a_v, "tau2(between)", standardized = FALSE)
+  p_v <- .scalar_prior(t_v, 0, conditional = TRUE)
+  expect_equal(p_v$density, 6.25, tolerance = 1e-6)
+})
+
+test_that("unconverged cached RoBMA bridges remain inspectable but fail logml/bf comparisons (P2.6)", {
+  d <- data.frame(y = c(0.1, 0.3, -0.1, 0.2), se = rep(0.2, 4))
+  no_check <- set_convergence_checks(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL)
+  fit <- brma(
+    yi = y, sei = se, measure = "GEN", data = d,
+    prior_effect = prior("normal", list(0, 1)),
+    prior_heterogeneity = prior("normal", list(0, 0.5), list(0, Inf)),
+    chains = 2L, adapt = 200L, burnin = 50L, sample = 200L, seed = 5L,
+    convergence_checks = no_check, silent = TRUE
+  )
+  fit_bad <- suppressWarnings(add_marglik(fit, maxiter = 1L))
+  expect_s3_class(bridge_sampler(fit_bad), "bt_bridge_result")
+  expect_error(logml(fit_bad), class = "BayesTools_marglik_unconverged")
+  expect_error(bf(fit_bad, fit_bad), class = "BayesTools_marglik_unconverged")
+})

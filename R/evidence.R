@@ -335,6 +335,8 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 logml.brma <- function(x, ...) {
   analysis <- .analysis(x)
   .no_dots(...)
+  bridge <- analysis$results[["bridge"]]
+  if (!is.null(bridge)) return(BayesTools::logml(bridge))
   cached <- analysis$results[["logml"]]
   if (!is.null(cached)) return(cached)
   .log_evidence(analysis)

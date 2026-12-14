@@ -126,9 +126,12 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   if (any(diff(z) >= 0) || (length(z) > 2L && any(!is.finite(z[-c(1L, length(z))])))) {
     .invalid("A selection cut is beyond the available probability range.")
   }
+  interior_cuts <- cuts[-c(1L, length(cuts))]
+  reflected_flags <- as.numeric(interior_cuts %in% reflected)
   plan <- list(branches = branches, kind = kind, alternative = alternative,
        prior = mass / sum(mass), sign = sign,
-       cuts = cuts, map = map, z = z, direct = direct, reflected = reflected, exempt = exempt)
+       cuts = cuts, map = map, z = z, direct = direct, reflected = reflected,
+       reflected_flags = reflected_flags, exempt = exempt)
   plan$region <- .selection_regions(plan,y,se)
   plan
 }

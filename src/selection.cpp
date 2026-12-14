@@ -239,19 +239,26 @@ std::vector<int> bases(int n) {
 
 struct Event {
   int n, bins, sign, levels;
-  const double *se, *cuts, *weights, *rank, *region, *opt;
+  const double *se, *cuts, *weights, *rank, *region, *opt, *reflected;
   Vec W;
   bool best;
   const double *publication;
+  const int *forced_bin;
   Event(int k, int m, const Args& p) : n(k),bins(m),sign(int(p[7][0])),
     levels(0),se(p[2]),cuts(p[3]),weights(p[4]),rank(p[5]),region(p[6]),opt(p[7]),
-    W(m+1, 0), best(opt[1]==1 || opt[1]==2), publication(best && p.size() && opt[1]==2 ? opt+7 : nullptr) {
+    reflected(p[8]),
+    W(m+1, 0), best(opt[1]==1 || opt[1]==2), publication(best && p.size() && opt[1]==2 ? opt+7 : nullptr),
+    forced_bin(nullptr) {
     for (int j=0;j<bins;++j) {
       if (!(rank[j]>=1 && rank[j]<=bins && rank[j]==std::floor(rank[j])) ||
           !std::isfinite(weights[j]) || weights[j]<0)
         throw std::domain_error("Invalid publication weights or ranks");
       levels=std::max(levels,int(rank[j]));
       W[int(rank[j])]=weights[j];
+    }
+    for (int j=0;j<bins-1;++j) {
+      if (reflected[j]!=0. && reflected[j]!=1.)
+        throw std::domain_error("Invalid selection endpoint reflection flag");
     }
     if (sign!=1 && sign!=-1) throw std::domain_error("Invalid outcome orientation");
     for(int i=0;i<n;++i) {
@@ -291,7 +298,11 @@ struct Event {
   void probabilities(int i,double mu,double sd,Vec& v) const {
     if (sd==0.) {
       int b=0;
-      while (b<bins-1 && mu<cuts[b]*se[i]) ++b;
+      if (forced_bin && forced_bin[i]>=0) {
+        b=forced_bin[i];
+      } else {
+        while (b<bins-1 && (reflected[b]!=0. ? mu<=cuts[b]*se[i] : mu<cuts[b]*se[i])) ++b;
+      }
       std::fill(v.begin(),v.end(),0.);
       v[b]=1;
       return;
@@ -724,7 +735,7 @@ struct Event {
     };
     double dimensions[]={double(n),double(bins),double(best)};
     append(dimensions,3); append(mu,n); append(cov,std::size_t(n)*n); append(se,n); append(region,n);
-    append(cuts,bins-1); append(weights,bins); append(rank,bins); append(opt,7);
+    append(cuts,bins-1); append(reflected,bins-1); append(weights,bins); append(rank,bins); append(opt,7);
     if(grid) {
       double controls[]={grid->mean,grid->variance,grid->log_weight,double(grid->max_rules)};
       append(controls,4);
@@ -861,49 +872,57 @@ struct Event {
   // the other candidate sources. Draw from the joint Gaussian conditional
   // using independent prior innovations and a residual correction.
   Vec sampling_error(const double *y,const Args& p,const Gaussian& total) const {
-    Vec e=Gaussian(n,p[8],true).transform(p[10]);
-    Vec u=Gaussian(n,p[9],true).transform(p[10]+n);
+    Vec e=Gaussian(n,p[9],true).transform(p[11]);
+    Vec u=Gaussian(n,p[10],true).transform(p[11]+n);
     Vec delta(n);
     for(int i=0;i<n;++i) delta[i]=y[i]-p[0][i]-e[i]-u[i];
     delta=total.solve(delta);
-    for(int i=0;i<n;++i) for(int j=0;j<n;++j) e[i]+=p[8][i+n*j]*delta[j];
+    for(int i=0;i<n;++i) for(int j=0;j<n;++j) e[i]+=p[9][i+n*j]*delta[j];
     return e;
   }
   template<class Normalize>
   double evaluate(const double *y,const Args& p,Normalize normalize) const {
     Gaussian g(n,p[1]);
-    if(p.size()==8) return g.logpdf(y,p[0])+observed()-normalize(p[0],p[1],g);
+    if(p.size()==9) return g.logpdf(y,p[0])+observed()-normalize(*this,p[0],p[1],g);
     Vec location=sampling_error(y,p,g);
+    std::vector<int> det_bins(n,-1);
     bool random=false;
     for(int i=0;i<n;++i) {
-      if(p[9][i*n+i]==0.) location[i]=y[i];
-      else {location[i]+=p[0][i];random=true;}
+      if(p[10][i*n+i]==0.) {
+        location[i]=y[i];
+        if(region[i]>0.) det_bins[i]=int(region[i])-1;
+      } else {location[i]+=p[0][i];random=true;}
     }
     double ll=g.logpdf(y,p[0]);
     if(!random) return ll;
-    return ll+observed()-normalize(location.data(),p[9],Gaussian(n,p[9],true));
+    Event det_event=*this;
+    det_event.forced_bin=det_bins.data();
+    return ll+observed()-normalize(det_event,location.data(),p[10],Gaussian(n,p[10],true));
   }
   double logpdf(const double *y,const Args& p) const {
-    return evaluate(y,p,[&](const double* m,const double* v,const Gaussian& g) {
-      return normalizer(m,v,g);
+    return evaluate(y,p,[&](const Event& ev,const double* m,const double* v,const Gaussian& g) {
+      return ev.normalizer(m,v,g);
     });
   }
 };
 
 class Selected final: public jags::VectorDist {
 public:
-  explicit Selected(bool conditioned=false): VectorDist(conditioned?"drmconditioned":"drmselected",conditioned?11:8) {}
+  explicit Selected(bool conditioned=false): VectorDist(conditioned?"drmconditioned":"drmselected",conditioned?12:9) {}
   bool isSupportFixed(std::vector<bool> const&) const override { return true; }
   bool checkParameterLength(const Index& len) const override {
-    bool shape=len.size()==8 || (len.size()==11 && len[8]==len[1] && len[9]==len[1] && len[10]==2*len[0]);
+    bool shape=len.size()==9 || (len.size()==12 && len[9]==len[1] && len[10]==len[1] && len[11]==2*len[0]);
     return shape && len[0]>0 && len[1]==len[0]*len[0] && len[2]==len[0] &&
-      len[4]>=2 && len[3]+1==len[4] && len[5]==len[4] && len[6]==len[0] && (len[7]==7 || len[7]==7+len[0]);
+      len[4]>=2 && len[3]+1==len[4] && len[5]==len[4] && len[6]==len[0] &&
+      (len[7]==7 || len[7]==7+len[0]) && len[8]==len[3];
   }
   bool checkParameterValue(const Args& p,const Index& len) const override {
     unsigned long width=7+(p[7][1]>=2 ? len[0] : 0);
     if(len[7]!=width) return false;
     for(std::size_t k=0;k<len.size();++k) for(unsigned long i=0;i<len[k];++i)
       if(!std::isfinite(p[k][i])) return false;
+    for(unsigned long i=0;i<len[8];++i)
+      if(p[8][i]!=0. && p[8][i]!=1.) return false;
     return true;
   }
   unsigned long length(const Index& len) const override { return len[0]; }
@@ -912,8 +931,8 @@ public:
     double* options=rm::active_proposal ? rm::active_proposal() : nullptr;
     if(!options) return event.logpdf(x,p);
     rm::Surrogate request{{options[0],options[1],options[2],int(options[3])}};
-    double result=event.evaluate(x,p,[&](const double* m,const double* v,const Gaussian& g) {
-      return event.proposal(m,v,g,request);
+    double result=event.evaluate(x,p,[&](const Event& ev,const double* m,const double* v,const Gaussian& g) {
+      return ev.proposal(m,v,g,request);
     });
     if(request.used) options[4]=1.;
     return result;
@@ -966,7 +985,7 @@ struct Evaluation {
   Args args;
   int n, bins;
   Evaluation(SEXP par, R_xlen_t size) {
-    if(TYPEOF(par)!=VECSXP || (XLENGTH(par)!=8 && XLENGTH(par)!=11))
+    if(TYPEOF(par)!=VECSXP || (XLENGTH(par)!=9 && XLENGTH(par)!=12))
       throw std::invalid_argument("Invalid selection parameter set");
     Index lengths;
     for(int k=0;k<XLENGTH(par);++k) {

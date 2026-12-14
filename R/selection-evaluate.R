@@ -107,7 +107,7 @@
     settings <- c(settings, s$publication_groups[rows])
   }
   lapply(list(location, covariance, a$se[rows], b$z[-c(1L,length(b$z))],
-              omega, s$ranks[member, ], bin, settings), as.numeric)
+              omega, s$ranks[member, ], bin, settings, b$reflected_flags), as.numeric)
 }
 
 .selection_native <- function(y, args, normalizer = TRUE) {

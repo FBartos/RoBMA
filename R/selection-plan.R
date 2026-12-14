@@ -119,6 +119,7 @@
   region <- a$bias$region
   region[a$bias$exempt] <- 0L
   args <- list(selectionRanks = s$ranks, threshold = a$bias$z[-c(1L,length(a$bias$z))],
+               thresholdReflected = as.numeric(a$bias$reflected_flags),
                selectSE = a$se, selectEligible = as.numeric(!a$bias$exempt),
                selOptions = t(vapply(s$best, function(b) .selection_options(a, b), numeric(7))))
   code <- character()
@@ -192,7 +193,7 @@
       extra <- sprintf(", V%d[,],inner%d[,],innovation%d[]", h,h,h)
     }
     code <- c(code, sprintf(paste0("obs%d[1:%d] ~ %s(mean%d[],M%d[,],se%d[],threshold[],w[branch,],",
-      "selectionRanks[branch,],bin%d[],%s[branch,]%s)"), h,size,
+      "selectionRanks[branch,],bin%d[],%s[branch,],thresholdReflected[]%s)"), h,size,
       if (s$sampling) "drmconditioned" else "drmselected", h,h,h,h,control,extra))
   }
   if (!any(grepl("selOptions",code,fixed=TRUE))) args$selOptions <- NULL

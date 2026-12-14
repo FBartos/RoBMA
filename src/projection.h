@@ -191,7 +191,7 @@ struct Projection {
 // A null return asks R for the general conditional projection. A native
 // integration failure is still a failure, with the original diagnostic.
 extern "C" SEXP rm_projection(SEXP par, SEXP H, SEXP z, SEXP side) {
-  if(TYPEOF(par)!=VECSXP || XLENGTH(par)!=8 || TYPEOF(H)!=REALSXP ||
+  if(TYPEOF(par)!=VECSXP || XLENGTH(par)!=9 || TYPEOF(H)!=REALSXP ||
      TYPEOF(z)!=REALSXP || TYPEOF(side)!=INTSXP || !XLENGTH(z) ||
      XLENGTH(z)!=XLENGTH(side) || XLENGTH(z)>100000000)
     Rf_error("Invalid selection projection inputs");
@@ -201,7 +201,7 @@ extern "C" SEXP rm_projection(SEXP par, SEXP H, SEXP z, SEXP side) {
   try {
     Args p;
     Index lengths;
-    for (int k=0; k<8; ++k) {
+    for (int k=0; k<9; ++k) {
       SEXP part=VECTOR_ELT(par,k);
       if (TYPEOF(part)!=REALSXP || XLENGTH(part)>100000000)
         throw std::invalid_argument("Invalid projection parameter");

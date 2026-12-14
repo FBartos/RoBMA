@@ -60,15 +60,90 @@
 # of its prior before the first latent update. Extensions use saved state.
 .centered_starts <- function(spec) {
   starts <- list()
-  for (block in spec$random_backend) {
-    if (!isTRUE(block$mode %in% c("centered","mean_centered")) ||
-        is.null(block$root) || !block$root %in% names(spec$model$priors)) next
-    node <- spec$model$bindings[[block$root]]
+  add_start <- function(id) {
+    if (is.null(id) || !id %in% names(spec$model$priors)) return(invisible(NULL))
+    node <- spec$model$bindings[[id]]
     site <- spec$model$sites[[node]]
-    if (is.null(site) || !is.null(site$gate)) next
-    starts[[node]] <- BayesTools::bt_quantile(site$law, .5)
+    if (is.null(site) || !is.null(site$gate)) return(invisible(NULL))
+    starts[[node]] <<- BayesTools::bt_quantile(site$law, .5)
+  }
+  for (j in seq_along(spec$random_backend)) {
+    block <- spec$random_backend[[j]]
+    if (!isTRUE(block$mode %in% c("centered","mean_centered"))) next
+    add_start(block$root)
+    if (!is.null(spec$component_scale)) {
+      root <- spec$component_scale$roots[[spec$component_scale$block_root[j]]]
+      for (id in root$axis_ids) add_start(id)
+    }
   }
   starts
+}
+
+.random_group_nesting <- function(child_group, n_child, parent_group) {
+  parent_of <- lapply(split(parent_group, factor(child_group, levels = seq_len(n_child))), unique)
+  if (any(lengths(parent_of) != 1L)) return(NULL)
+  as.integer(unlist(parent_of, use.names = FALSE))
+}
+
+.random_mean_constant_map <- function(Z, X) {
+  A <- qr.coef(qr(Z), X)
+  A[is.na(A)] <- 0
+  A <- matrix(A, nrow = ncol(Z), ncol = ncol(X))
+  near <- abs(A - round(A)) <= 1e-12 * pmax(1, abs(A))
+  A[near] <- round(A[near])
+  residual <- X - Z %*% A
+  scale <- pmax(1, apply(abs(X), 2L, max))
+  list(map = A, residual = residual, in_span = apply(abs(residual), 2L, max) <= 1e-9 * scale)
+}
+
+.random_mean_group_values <- function(X, group, n_groups) {
+  rows <- split(seq_len(nrow(X)), factor(group, levels = seq_len(n_groups)))
+  if (any(lengths(rows) == 0L)) return(NULL)
+  constant <- all(vapply(rows, function(r) {
+    base <- X[r[[1L]], , drop = FALSE]
+    all(abs(X[r, , drop = FALSE] - base[rep(1L, length(r)), , drop = FALSE]) <=
+          1e-12 * pmax(1, abs(base[rep(1L, length(r)), , drop = FALSE])))
+  }, logical(1)))
+  if (!constant) return(NULL)
+  X[vapply(rows, `[[`, integer(1), 1L), , drop = FALSE]
+}
+
+.random_weighted_sum <- function(weights, expressions) {
+  parts <- character()
+  for (j in seq_along(weights)) {
+    w <- weights[[j]]
+    if (w == 0) next
+    term <- if (w == 1) {
+      expressions[[j]]
+    } else if (w == -1) {
+      paste0("-(", expressions[[j]], ")")
+    } else {
+      sprintf("%.17g * (%s)", w, expressions[[j]])
+    }
+    parts <- c(parts, term)
+  }
+  if (!length(parts)) return("0")
+  out <- parts[[1L]]
+  for (part in parts[-1L]) {
+    out <- if (startsWith(part, "-")) paste0(out, " - ", substring(part, 2L)) else paste0(out, " + ", part)
+  }
+  out
+}
+
+.random_fixed_contributions <- function(a) {
+  ids <- a$design$ids
+  nodes <- paste0("coefficient", seq_along(ids))
+  contrib <- nodes
+  for (j in seq_along(ids)) {
+    id <- ids[j]
+    mult <- attr(a$priors[[id]], "multiply_by", exact = TRUE)
+    if (is.null(mult) && id %in% names(a$nulls)) mult <- attr(a$nulls[[id]], "multiply_by", exact = TRUE)
+    if (!is.null(mult) && (!is.numeric(mult) || mult != 1)) {
+      m <- if (is.character(mult)) mult else sprintf("%.17g", mult)
+      contrib[j] <- sprintf("(%s) * %s", m, nodes[j])
+    }
+  }
+  contrib
 }
 
 .random_graph <- function(a) {
@@ -76,72 +151,277 @@
   data <- list()
   code <- character()
   monitor <- character()
-  eta <- "linear[i]"
-  for (j in seq_along(mv$blocks)) {
+  n_obs <- length(a$y)
+  n_blocks <- length(mv$blocks)
+  block_info <- lapply(seq_len(n_blocks), function(j) {
     kind <- a$random_backend[[j]]
     group <- as.integer(mv$terms[[j]])
-    rows <- match(seq_len(max(group)), group)
-    K <- mv$blocks[[j]][rows,rows,drop=FALSE]
+    n_groups <- max(group)
+    rows <- match(seq_len(n_groups), group)
+    K <- mv$blocks[[j]][rows, rows, drop = FALSE]
     plan <- .effect_plan(a, j)
-    Z <- if (is.null(plan)) matrix(1, length(group), 1L) else plan$Z
+    Z <- if (is.null(plan)) matrix(1, length(group), 1L) else unname(plan$Z)
     pairs <- if (is.null(plan)) matrix(1L, 1, 2) else plan$pairs
-    p <- ncol(Z)
-    size <- p*nrow(K)
+    list(j = j, kind = kind, group = group, n_groups = n_groups, K = K,
+         Z = Z, pairs = pairs, p = ncol(Z), size = ncol(Z) * n_groups)
+  })
+
+  # Resolve hierarchical linear absorption for mean_centered blocks in topological
+  # order (nested parents before children), preserving partial column matches,
+  # group-constant covariates, and any rounding residual so the semantic predictor
+  # X %*% c + sum(Z_j %*% b_j) is unchanged.
+  X <- unname(a$design$matrix)
+  contrib <- .random_fixed_contributions(a)
+  term_names <- unique(a$design$terms)
+  term_cols <- lapply(term_names, function(t) which(a$design$terms == t))
+  absorbed_term <- logical(length(term_names))
+  residual_X <- matrix(0, n_obs, ncol(X))
+
+  mc_indices <- which(vapply(block_info, function(b) identical(b$kind$mode, "mean_centered"), logical(1)))
+  mc_order <- integer()
+  if (length(mc_indices)) {
+    m <- length(mc_indices)
+    nested_in <- matrix(FALSE, m, m)
+    for (ci in seq_len(m)) for (pi in seq_len(m)[-ci]) {
+      child <- block_info[[mc_indices[ci]]]
+      parent <- block_info[[mc_indices[pi]]]
+      nested_in[ci, pi] <- !is.null(.random_group_nesting(child$group, child$n_groups, parent$group))
+    }
+    strict <- nested_in & !t(nested_in)
+    rem <- seq_len(m)
+    while (length(rem)) {
+      ready <- rem[vapply(rem, function(idx) !any(strict[idx, setdiff(rem, idx)]), logical(1))]
+      mc_order <- c(mc_order, mc_indices[ready[[1L]]])
+      rem <- setdiff(rem, ready[[1L]])
+    }
+  }
+
+  mean_exprs <- vector("list", n_blocks)
+  absorbed_parent <- logical(n_blocks)
+  direct_centered <- logical(n_blocks)
+  direct_absorbed_term <- logical(length(term_names))
+
+  for (j in mc_order) {
+    b <- block_info[[j]]
+    if (qr(b$Z)$rank < b$p) {
+      .invalid("Mean centering requires a full-rank random-effect design.")
+    }
+    direct_j <- if (is.null(a$component_scale)) {
+      is.null(a$scale)
+    } else {
+      length(a$component_scale$roots[[a$component_scale$block_root[j]]]$ids) == 0L
+    }
+    direct_centered[j] <- direct_j
+    # Group-by-column matrix of location expressions for block j.
+    loc_terms <- vector("list", b$size)
+    loc_weights <- vector("list", b$size)
+    add_loc <- function(g, c, w, expr) {
+      if (w == 0) return(invisible(NULL))
+      idx <- (g - 1L) * b$p + c
+      loc_weights[[idx]] <<- c(loc_weights[[idx]], w)
+      loc_terms[[idx]] <<- c(loc_terms[[idx]], expr)
+    }
+    absorbed_any <- FALSE
+    ones_col <- which(vapply(seq_len(b$p), function(c) all(abs(b$Z[, c] - 1) <= 1e-12), logical(1)))
+    k0 <- if (length(ones_col)) ones_col[[1L]] else NA_integer_
+
+    for (ti in seq_along(term_names)) {
+      if (absorbed_term[ti]) next
+      cols <- term_cols[[ti]]
+      Xt <- X[, cols, drop = FALSE]
+      cmap <- .random_mean_constant_map(b$Z, Xt)
+      if (all(cmap$in_span)) {
+        absorbed_term[ti] <- TRUE
+        if (direct_j) direct_absorbed_term[ti] <- TRUE
+        absorbed_any <- TRUE
+        if (direct_j) residual_X[, cols] <- residual_X[, cols] + cmap$residual
+        for (c in seq_len(b$p)) {
+          for (ci in seq_along(cols)) {
+            w <- cmap$map[c, ci]
+            if (w != 0) {
+              for (g in seq_len(b$n_groups)) add_loc(g, c, w, contrib[cols[ci]])
+            }
+          }
+        }
+      } else if (!is.na(k0)) {
+        gv <- .random_mean_group_values(Xt, b$group, b$n_groups)
+        if (!is.null(gv)) {
+          absorbed_term[ti] <- TRUE
+          if (direct_j) direct_absorbed_term[ti] <- TRUE
+          absorbed_any <- TRUE
+          for (g in seq_len(b$n_groups)) {
+            for (ci in seq_along(cols)) {
+              w <- gv[g, ci]
+              if (w != 0) add_loc(g, k0, w, contrib[cols[ci]])
+            }
+          }
+        }
+      }
+    }
+
+    # Check if an earlier mean-centered parent block nests inside block j.
+    prior_mc <- mc_order[seq_len(match(j, mc_order) - 1L)]
+    for (pj in prior_mc) {
+      if (absorbed_parent[pj] || direct_centered[pj] != direct_j) next
+      pb <- block_info[[pj]]
+      parent_of <- .random_group_nesting(b$group, b$n_groups, pb$group)
+      if (is.null(parent_of)) next
+      pmap <- .random_mean_constant_map(b$Z, pb$Z)
+      if (all(pmap$in_span) && max(abs(pmap$residual)) <= 1e-12) {
+        absorbed_parent[pj] <- TRUE
+        absorbed_any <- TRUE
+        pbase <- paste0("block", pj, "B")
+        for (g in seq_len(b$n_groups)) {
+          pg <- parent_of[g]
+          for (c in seq_len(b$p)) {
+            for (pc in seq_len(pb$p)) {
+              w <- pmap$map[c, pc]
+              if (w != 0) add_loc(g, c, w, sprintf("%s[%d]", pbase, (pg - 1L) * pb$p + pc))
+            }
+          }
+        }
+      }
+    }
+
+    if (!absorbed_any) {
+      .invalid("Mean centering requires at least one matching fixed term or nested parent block.")
+    }
+    mean_exprs[[j]] <- vapply(seq_len(b$size), function(idx) {
+      .random_weighted_sum(loc_weights[[idx]], loc_terms[[idx]])
+    }, character(1))
+  }
+
+  # Build the observation predictor: when any block directly absorbs fixed terms,
+  # omit those directly absorbed terms from the predictor (keeping unabsorbed
+  # terms and any rounding residual) so absorbed coefficients truly center the
+  # random block in JAGS.
+  use_direct <- any(direct_absorbed_term)
+  if (use_direct) {
+    rem_X <- matrix(0, n_obs, ncol(X))
+    for (ti in seq_along(term_names)) {
+      cols <- term_cols[[ti]]
+      if (!direct_absorbed_term[ti]) {
+        rem_X[, cols] <- X[, cols, drop = FALSE]
+      } else {
+        rem_X[, cols] <- residual_X[, cols, drop = FALSE]
+      }
+    }
+    keep_cols <- which(colSums(abs(rem_X)) > 0)
+    if (length(keep_cols)) {
+      data$remX <- rem_X[, keep_cols, drop = FALSE]
+      eta <- paste(sprintf("%s * remX[i,%d]", contrib[keep_cols], seq_along(keep_cols)), collapse = " + ")
+    } else {
+      eta <- "0"
+    }
+  } else {
+    eta <- "linear[i]"
+  }
+
+  for (j in seq_len(n_blocks)) {
+    b <- block_info[[j]]
+    kind <- b$kind
+    K <- b$K
+    Z <- b$Z
+    group <- b$group
+    pairs <- b$pairs
+    p <- b$p
+    size <- b$size
     base <- paste0("block", j)
-    node <- function(id) paste0(base,id)
-    data[[node("G")]] <- K
-    data[[node("Z")]] <- unname(Z)
+    node <- function(id) paste0(base, id)
+    centered <- kind$mode != "noncentered"
+    diag_K <- all(K[row(K) != col(K)] == 0)
+    if (!(centered && diag_K)) data[[node("G")]] <- K
+    data[[node("Z")]] <- Z
     data[[node("Group")]] <- group
     axes <- which(.block_owner(a) == j)
-    matrix_ids <- matrix("0",p,p)
+    matrix_ids <- matrix("0", p, p)
     matrix_ids[pairs] <- mv$expr[axes]
     matrix_ids[upper.tri(matrix_ids)] <- t(matrix_ids)[upper.tri(matrix_ids)]
     for (r in seq_len(p)) for (s in seq_len(p)) code <- c(code,
-      sprintf("%s[%d,%d] <- (%s)", node("C"),r,s,matrix_ids[r,s]))
-    centered <- kind$mode != "noncentered"
-    scaling <- if (centered) paste0("*", kind$root, "^2") else ""
-    code <- c(code, sprintf("for(g in 1:%d){ for(h in 1:%d){", nrow(K), nrow(K)),
-      sprintf("for(c1 in 1:%d){ for(c2 in 1:%d){", p,p),
-      sprintf("%s[(g-1)*%d+c1,(h-1)*%d+c2] <- %s[g,h]*%s[c1,c2]%s",
-        node("Cov"), p,p,node("G"),node("C"),scaling), "}}}}")
+      sprintf("%s[%d,%d] <- (%s)", node("C"), r, s, matrix_ids[r, s]))
     if (centered) {
-      if (inherits(try(chol(K),silent=TRUE),"try-error")) .invalid("Centered random sampling needs a positive definite group covariance.")
-      center <- rep("0", p)
-      if (kind$mode == "mean_centered") {
-        for (c in seq_len(p)) {
-          match_column <- which(vapply(seq_len(ncol(a$design$matrix)), function(idx)
-            all(a$design$matrix[,idx] == Z[,c]), logical(1)))
-          if (length(match_column)!=1L) .invalid("Mean centering requires one matching location column per random coefficient.")
-          center[c] <- paste0("coefficient", match_column)
-        }
+      if (inherits(try(chol(K), silent = TRUE), "try-error")) {
+        .invalid("Centered random sampling needs a positive definite group covariance.")
       }
-      code <- c(code, sprintf("%s[%d] <- %s", node("Mean"), seq_len(size), rep(center,nrow(K))),
-        sprintf("%s[1:%d,1:%d] <- inverse(%s[,])", node("Precision"),size,size,node("Cov")),
-        if (size==1L) sprintf("%s[1] ~ dnorm(%s[1], %s[1,1])", node("B"),node("Mean"), node("Precision")) else
-          sprintf("%s[1:%d] ~ dmnorm(%s[], %s[,])", node("B"),size,node("Mean"),node("Precision")),
+      means <- if (kind$mode == "mean_centered") mean_exprs[[j]] else rep("0", size)
+      code <- c(code, sprintf("%s[%d] <- %s", node("Mean"), seq_len(size), means))
+      if (diag_K) {
+        # Independent groups: factor the Kronecker covariance per group so JAGS
+        # inverts only a p x p matrix once instead of a dense (G*p) x (G*p) block.
+        g_diag <- diag(K)
+        if (p == 1L) {
+          data[[node("Gdiag")]] <- g_diag
+          code <- c(code,
+            sprintf("for(g in 1:%d){ %s[g] ~ dnorm(%s[g], 1 / (%s[g] * %s[1,1] * %s^2)) }",
+                    nrow(K), node("B"), node("Mean"), node("Gdiag"), node("C"), kind$root))
+        } else {
+          code <- c(code,
+            sprintf("for(c1 in 1:%d){ for(c2 in 1:%d){ %s[c1,c2] <- %s[c1,c2] * %s^2 }}",
+                    p, p, node("CovC"), node("C"), kind$root),
+            sprintf("%s[1:%d,1:%d] <- inverse(%s[,])", node("PrecC"), p, p, node("CovC")),
+            sprintf("for(g in 1:%d){ for(c in 1:%d){ %s[g,c] <- %s[(g-1)*%d+c] }}",
+                    nrow(K), p, node("MeanMat"), node("Mean"), p))
+          if (all(abs(g_diag - 1) <= 1e-12)) {
+            code <- c(code,
+              sprintf("for(g in 1:%d){ %s[g,1:%d] ~ dmnorm(%s[g,1:%d], %s[,]) }",
+                      nrow(K), node("BMat"), p, node("MeanMat"), p, node("PrecC")))
+          } else {
+            data[[node("Gdiag")]] <- g_diag
+            code <- c(code,
+              sprintf("for(g in 1:%d){ for(c1 in 1:%d){ for(c2 in 1:%d){ %s[g,c1,c2] <- %s[c1,c2] / %s[g] }}",
+                      nrow(K), p, p, node("PrecG"), node("PrecC"), node("Gdiag")),
+              sprintf("  %s[g,1:%d] ~ dmnorm(%s[g,1:%d], %s[g,,]) }",
+                      node("BMat"), p, node("MeanMat"), p, node("PrecG")))
+          }
+          code <- c(code,
+            sprintf("for(g in 1:%d){ for(c in 1:%d){ %s[(g-1)*%d+c] <- %s[g,c] }}",
+                    nrow(K), p, node("B"), p, node("BMat")))
+        }
+      } else {
+        code <- c(code, sprintf("for(g in 1:%d){ for(h in 1:%d){", nrow(K), nrow(K)),
+          sprintf("for(c1 in 1:%d){ for(c2 in 1:%d){", p, p),
+          sprintf("%s[(g-1)*%d+c1,(h-1)*%d+c2] <- %s[g,h]*%s[c1,c2]*%s^2",
+            node("Cov"), p, p, node("G"), node("C"), kind$root), "}}}}",
+          sprintf("%s[1:%d,1:%d] <- inverse(%s[,])", node("Precision"), size, size, node("Cov")),
+          if (size == 1L) sprintf("%s[1] ~ dnorm(%s[1], %s[1,1])", node("B"), node("Mean"), node("Precision")) else
+            sprintf("%s[1:%d] ~ dmnorm(%s[], %s[,])", node("B"), size, node("Mean"), node("Precision")))
+      }
+      code <- c(code,
         sprintf("for(l in 1:%d){ %s[l] <- (%s[l] - %s[l]) / %s }",
-                size,node("Unit"),node("B"),node("Mean"),kind$root))
+                size, node("Unit"), node("B"), node("Mean"), kind$root))
     } else {
-      code <- c(code, sprintf("for(l in 1:%d){ %s[l] ~ dnorm(0,1) }", size,node("Raw")),
-                sprintf("%s[1:%d] <- rmproject(%s[,],%s[])", node("Unit"),size,node("Cov"),node("Raw")))
+      code <- c(code, sprintf("for(g in 1:%d){ for(h in 1:%d){", nrow(K), nrow(K)),
+        sprintf("for(c1 in 1:%d){ for(c2 in 1:%d){", p, p),
+        sprintf("%s[(g-1)*%d+c1,(h-1)*%d+c2] <- %s[g,h]*%s[c1,c2]",
+          node("Cov"), p, p, node("G"), node("C")), "}}}}",
+        sprintf("for(l in 1:%d){ %s[l] ~ dnorm(0,1) }", size, node("Raw")),
+        sprintf("%s[1:%d] <- rmproject(%s[,],%s[])", node("Unit"), size, node("Cov"), node("Raw")))
     }
     for (h in seq_len(size)) {
-      label <- sprintf("mu__xREx__%s",names(mv$blocks)[j])
+      label <- sprintf("mu__xREx__%s", names(mv$blocks)[j])
       append <- function(field, value) {
-        id <- sprintf("%s_xRE_%sx[%d,%d]",label,field,(h-1L)%/%p+1L,(h-1L)%%p+1L)
-        binding <- paste0(node(field),h)
+        id <- sprintf("%s_xRE_%sx[%d,%d]", label, field, (h - 1L) %/% p + 1L, (h - 1L) %% p + 1L)
+        binding <- paste0(node(field), h)
         monitor[id] <<- binding
-        code <<- c(code, paste(binding,"<-",value))
+        code <<- c(code, paste(binding, "<-", value))
       }
       if (kind$monitor$latent) {
-        if (centered) append("center",sprintf("%s[%d]",node("B"),h))
-        else append("Z",sprintf("%s[%d]",node("Raw"),h))
+        if (centered) append("center", sprintf("%s[%d]", node("B"), h))
+        else append("Z", sprintf("%s[%d]", node("Raw"), h))
       }
-      if (kind$monitor$coefficients) append("coef",sprintf("%s * %s[%d]",kind$root,node("Unit"),h))
+      if (kind$monitor$coefficients) append("coef", sprintf("%s * %s[%d]", kind$root, node("Unit"), h))
     }
-    terms <- sprintf("%s[i,%d] * %s[(%s[i]-1)*%d+%d]", node("Z"),seq_len(p),node("Unit"),
-                     node("Group"),p,seq_len(p))
-    eta <- paste0(eta," + ",kind$spread,"[i] * (",paste(terms,collapse=" + "),")")
+    if (!absorbed_parent[j]) {
+      if (direct_centered[j]) {
+        terms <- sprintf("%s[i,%d] * %s[(%s[i]-1)*%d+%d]", node("Z"), seq_len(p), node("B"),
+                         node("Group"), p, seq_len(p))
+        eta <- paste0(eta, " + (", paste(terms, collapse = " + "), ")")
+      } else {
+        terms <- sprintf("%s[i,%d] * %s[(%s[i]-1)*%d+%d]", node("Z"), seq_len(p), node("Unit"),
+                         node("Group"), p, seq_len(p))
+        eta <- paste0(eta, " + ", kind$spread, "[i] * (", paste(terms, collapse = " + "), ")")
+      }
+    }
   }
   if (!is.null(a$bias)) {
     data$se <- a$se
@@ -150,10 +430,10 @@
   }
   data$sampleY <- a$y
   data$samplePrecision <- chol2inv(chol(a$V))
-  code <- c(code,sprintf("for(i in 1:N){ sampledMean[i] <- %s }",eta),
+  code <- c(code, sprintf("for(i in 1:N){ sampledMean[i] <- %s }", eta),
             "sampleY[1:N] ~ dmnorm(sampledMean[],samplePrecision[,])")
-  list(code=code, data=data, monitor=monitor,
-       working=list(blocks=list(seq_along(a$y)), covariance=a$V, predictor="sampledMean"))
+  list(code = code, data = data, monitor = monitor,
+       working = list(blocks = list(seq_along(a$y)), covariance = a$V, predictor = "sampledMean"))
 }
 
 # Selection fixes the integration boundary before any choice of sampler.

@@ -347,6 +347,30 @@
   NULL
 }
 
+.rms_scale_prior <- function(a, conditional) {
+  total <- .coordinate_prior(a, "tau", conditional)
+  if (is.null(a$scale)) return(total)
+  slope_ids <- a$scale$ids[a$scale$terms != "intercept"]
+  if (!length(slope_ids)) return(total)
+  # Posterior RMS heterogeneity scales tau by sqrt(mean(exp(2 * X_slope %*% slope))).
+  # Apply the exact multiplier when all scale slopes are fixed points; otherwise
+  # refuse rather than overlaying the unmodified intercept prior on a different quantity.
+  fixed <- vapply(slope_ids, function(id) {
+    !(id %in% names(a$nulls)) && !is.null(a$priors[[id]]) &&
+      identical(a$priors[[id]]$distribution, "point")
+  }, logical(1))
+  if (!all(fixed)) {
+    .plot_error("Prior overlay for RMS heterogeneity with stochastic scale slopes is unavailable.",
+                "RoBMA_unsupported_plot")
+  }
+  values <- vapply(slope_ids, function(id) a$priors[[id]]$parameters$location, numeric(1))
+  rms <- sqrt(mean(exp(2 * drop(a$scale$matrix[, slope_ids, drop = FALSE] %*% values))))
+  lapply(total, function(part) {
+    part$multiplier <- part$multiplier * rms
+    part
+  })
+}
+
 .random_prior <- function(a, label, standardized, conditional) {
   plan <- a$mv$structure
   keys <- names(a$mv$blocks)
@@ -358,8 +382,8 @@
     if (is.null(parts)) return(NULL)
     return(.square_sd(parts))
   }
-  total <- .coordinate_prior(a, "tau", conditional)
   if (a$multilevel && is.null(a$mv) && label %in% c("tau(between)", "tau(within)")) {
+    total <- .rms_scale_prior(a, conditional)
     fractions <- .coordinate_prior(a, "rho")
     return(do.call(c, lapply(fractions, function(part) {
       law <- part$law
@@ -370,12 +394,12 @@
   if (is.null(plan) && !length(keys) && !a$multilevel) return(NULL)
   if (!is.null(plan)) {
     p <- length(.sd_labels(plan))
-    if (label == "tau_common" && .mean_variance_anchor(a)) return(total)
     if (startsWith(label, "rho(") || startsWith(label,"rho_total(") || label %in% c("rho", "correlation")) {
       return(.correlation_prior(plan, label, standardized))
     }
+    if (label == "tau_common" && .mean_variance_anchor(a)) return(.rms_scale_prior(a, conditional))
     if (plan$type == "id" && length(unique(plan$design$terms)) == 1L &&
-        label == paste0("tau(", unique(plan$design$terms), ")")) return(total)
+        label == paste0("tau(", unique(plan$design$terms), ")")) return(.rms_scale_prior(a, conditional))
     for (j in seq_len(p)) {
       target <- paste0("(", .sd_labels(plan)[j], ")")
       if (!label %in% paste0(c("tau", "tau2_prop", "tau2_mult", "tau_mult"), target)) next
@@ -391,6 +415,7 @@
       if (label == paste0("tau_mult", target)) {
         return(list(.prior_component(.mapped_prior(share, "sqrt", sqrt(dimension)))))
       }
+      total <- .rms_scale_prior(a, conditional)
       factor <- 1
       if (!standardized && !is.null(plan$design)) {
         column <- .sd_columns(plan)[j]
@@ -401,6 +426,7 @@
       return(.allocated_sd(total, share, factor * sqrt(dimension)))
     }
   }
+  total <- .rms_scale_prior(a, conditional)
   if (length(keys) == 1L && label == paste0("tau(", keys, ")")) return(total)
   if (length(keys) < 2L || !is.null(plan)) return(NULL)
   if (!is.null(a$mv$component_plan)) {
