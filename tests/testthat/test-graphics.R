@@ -312,7 +312,7 @@ test_that("a correlation density excludes states where its SD is zero", {
 test_that("declared random-effect aliases preserve gate ownership, spike masses and undefined shares", {
   d <- data.frame(y = c(.2, -.1, .05, .3, -.25, .02), study = rep(1:3, each = 2), obs = 1:6)
   fit <- BMA.mv(yi = y, vi = rep(.04,6), data = d, measure = "SMD",
-                random = list(~1 | study, ~1 | obs), prior_heterogeneity = prior("point", list(.2)),
+                random = list(study = ~1 | study, obs = ~1 | obs), prior_heterogeneity = prior("point", list(.2)),
                 chains = 2L, sample = 500L, burnin = 100L, adapt = 1000L,
                 seed = 41L, convergence_checks = NULL, silent = TRUE)
   a <- .analysis(fit)
@@ -397,7 +397,7 @@ test_that("model displays index the switched components of a declared split", {
   split <- random_variance_allocation("split", terms = c("visit", "obs", "group"), weights = c(1,2,3),
                                       inclusion = list(visit = gate, obs = gate, group = gate))
   fit <- brma.mv(yi = y, V = diag(.25^2, 6), data = d, measure = "SMD",
-                random = list(~1 | group, ~1 | visit, ~1 | obs),
+                random = list(group = ~1 | group, visit = ~1 | visit, obs = ~1 | obs),
                 prior_heterogeneity = prior_random(sd = prior("point", list(.3)), allocation = split),
                 prior_effect = prior("point", list(.1)), seed = 35L, chains = 2L,
                 sample = 250L, burnin = 100L, adapt = 500L, silent = TRUE, convergence_checks = NULL)

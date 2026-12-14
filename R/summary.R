@@ -246,11 +246,19 @@
 # quantities. Absolute SDs on a transformed predictor basis are additional
 # derived estimates, conditional on their own component event.
 .variance_summary_blocks <- function(blocks, a, standardized) {
+  if (isTRUE(a$mv$independent)) {
+    for (id in names(blocks)) {
+      if (blocks[[id]]$section != "random") next
+      blocks[[id]]$labels <- vapply(blocks[[id]]$labels, function(label) {
+        .component_coordinate(a$mv, label, public = TRUE)
+      }, "", USE.NAMES = FALSE)
+    }
+  }
   if (!length(a$mv$blocks) || !is.null(a$scale) || !is.null(a$component_scale) ||
       length(a$mv$switches) || !is.null(a$mv$component_plan)) return(blocks)
   plan <- a$mv$structure
   if (is.null(plan) && length(a$mv$blocks)==1L) return(blocks)
-  coordinates <- .random_quantities(a, standardized)
+  coordinates <- .random_quantities(a, standardized, public = TRUE)
   labels <- colnames(coordinates)
   if (is.null(plan)) {
     display <- c("tau_total",grep("^tau2_prop[(]",labels,value=TRUE))

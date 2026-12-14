@@ -38,7 +38,7 @@ test_that("conditional selection separates retained errors and integrated covari
   for (sampling in c("integrate","condition")) {
     law <- selection_model(other_random_effects = "integrate", known_sampling_variance = sampling,
                            weight_rule = "best", group = "paper")
-    fit <- bselmodel.mv(yi = y, V = V, random = list(~1 | paper, ~1 | obs), data = d, measure = "SMD",
+    fit <- bselmodel.mv(yi = y, V = V, random = list(paper = ~1 | paper, obs = ~1 | obs), data = d, measure = "SMD",
       prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1,.4)), model = law),
       prior_effect = prior("point", list(.1)), prior_heterogeneity = prior("point", list(.2)),
       effect_direction = "positive", chains = 1L, sample = 75L, adapt = 500L, burnin = 100L,

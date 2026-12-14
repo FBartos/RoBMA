@@ -169,6 +169,7 @@
 # one resolver. Publication gates, variance gates and derived coefficients
 # remain separate coordinates even if their realized paths agree.
 .plot_random_name <- function(a, label) {
+  label <- .component_coordinate(a$mv, label)
   key <- sub("^\\(mu\\) ", "", label)
   if (key %in% names(.allocation_axis(a)$selectors) || key %in% names(.component_fields(a))) return(key)
   block <- .block_label(a, key)

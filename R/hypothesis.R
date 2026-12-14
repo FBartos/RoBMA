@@ -132,7 +132,7 @@
   context <- .inference_context(object)
   if (!is.null(context$component_scale) && !is.null(.scale_reference(context, text))) return(label(text))
   if (grepl("^\\((mu|log_tau)\\) ", text)) return(label(text))
-  if (text %in% .scalar_catalog(context) || !is.null(.random_id(.inference_context(object), text))) return(label(text))
+  if (.component_coordinate(context$mv, text) %in% .scalar_catalog(context) || !is.null(.random_id(context, text))) return(label(text))
   tryCatch(BayesTools::bt_affine(text, label, .affine_scale, .affine_sum,
     calls=c("tau","tau2","tau2_prop","tau_mult","tau2_mult","rho","rho_total")),
     BayesTools_hypothesis_statement=function(e) .invalid(conditionMessage(e)))
@@ -410,6 +410,7 @@
     }
     q <- mean(inside)
     piece$indicator <- inside
+    piece$chain <- a$chain
     if (!leaf && (!is.finite(p) || p <= 0 || p > 1 || q <= 0)) {
       .invalid("The region needs positive prior and sampled posterior support.")
     }
@@ -474,19 +475,33 @@
     parts <- c(list(left), right$members)
     weights <- c(1, -right$weights)
   }
-  score <- 0
-  variance <- 0
+  score <- NULL
+  chain <- NULL
+  error <- 0
   for (j in seq_along(parts)) {
     part <- parts[[j]]
     if (part$kind == "point") {
       if (is.null(part$diagnostics)) return(NA_real_)
-      variance <- variance + (weights[j] * part$diagnostics$relative_mcse)^2
+      # Point estimates lack paired influence scores. Add their weighted
+      # standard errors as a bound without assuming independence.
+      error <- error + abs(weights[j]) * part$diagnostics$relative_mcse
     } else if (!is.null(part$indicator)) {
-      score <- score + weights[j] * (part$indicator / part$q - 1)
+      if (is.null(score)) {
+        score <- numeric(length(part$event))
+        chain <- part$chain
+      }
+      keep <- part$event
+      if (length(keep) != length(score) || !identical(chain, part$chain) ||
+          sum(keep) != length(part$indicator)) {
+        .hypothesis_invalid("The region scores need aligned posterior draws.")
+      }
+      # Linearize log P(region | event) on the original timeline. Rows
+      # outside the event have zero influence, preserving distances and lags.
+      score[keep] <- score[keep] + weights[j] * (part$indicator / part$q - 1) / mean(keep)
     }
   }
-  if (length(score) > 1L) variance <- variance + stats::var(score) / length(score)
-  100 * sqrt(variance)
+  if (!is.null(score)) error <- error + BayesTools::bt_mean_mcse(score, chain)
+  100 * error
 }
 
 .test_ratio <- function(left, right) {
@@ -567,7 +582,8 @@
     } else {
       if (first$p >= 1 || first$q >= 1) .invalid("The complement needs positive prior and posterior support.")
       other <- list(kind = "full", label = first$complement, score = log1p(-first$q) - log1p(-first$p),
-                    p = 1 - first$p, q = 1 - first$q, indicator = !first$indicator)
+                    p = 1 - first$p, q = 1 - first$q, indicator = !first$indicator,
+                    event = first$event, chain = first$chain)
       test <- .test_ratio(first, other)
     }
   } else {

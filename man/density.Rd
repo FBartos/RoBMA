@@ -58,11 +58,13 @@ warnings report small effective sample size, concentrated contributions,
 or poor Monte Carlo precision. Increasing the budget or using all rows can
 reduce the subsampling component of this uncertainty. A failed numerical
 stability check yields a typed error with a diagnostic record.
-For a region, \code{BF_error} uses the delta method on indicators from
-the same retained draws. This approximation assumes independent draws.
-A point-versus-region comparison combines the two available error
-estimates in quadrature. These estimates omit cross-covariance with the
-density estimator. The reported error excludes prior uncertainty and uncertainty from fitting
+For a region, \code{BF_error} is a percentage obtained from the joint
+delta-method scores on the original chains. Rows outside the conditioning
+event have zero influence. \code{\link[BayesTools]{bt_mean_mcse}} accounts
+for serial correlation and disagreement among chain means. A bare vector
+is treated as one ordered chain. For comparisons involving points, the
+weighted standard errors of point estimates are added to the region
+error as a conservative bound when covariance is unknown. The reported error excludes prior uncertainty and uncertainty from fitting
 the IWMDE proposal. The continuous density excludes structural point masses.
 A prior atom at the tested point precludes a Savage-Dickey comparison.
 

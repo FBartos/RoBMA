@@ -615,7 +615,31 @@
   as.list(drop(parts %*% mixture$probability))
 }
 
+# Resolve the whole owner or the whole scalar name. Substituting
+# fragments would also rename predictors or levels containing that text.
+.component_coordinate <- function(mv, label, public = FALSE) {
+  map <- mv$component_map
+  if (is.null(map) || !length(label)) return(label)
+  plain <- sub("^\\(mu\\) ", "", label)
+  prefix <- if (identical(label, plain)) "" else "(mu) "
+  for (j in which(map$label != map$key)) {
+    source <- if (public) map$key[j] else c(map$id[j], map$label[j])
+    target <- if (public) map$label[j] else map$key[j]
+    for (alias in source) {
+      owner <- paste0(alias, ": ")
+      if (startsWith(plain, owner)) {
+        return(paste0(prefix, target, ": ", substring(plain, nchar(owner) + 1L)))
+      }
+      fields <- c("tau", "tau2", "tau2_prop")
+      field <- match(plain, paste0(fields, "(", alias, ")"))
+      if (!is.na(field)) return(paste0(prefix, fields[field], "(", target, ")"))
+    }
+  }
+  label
+}
+
 .scalar_target <- function(a, label, standardized, component = "auto") {
+  if (is.null(.scale_reference(a, label))) label <- .component_coordinate(a$mv, label)
   plain <- sub("^\\(mu\\) ", "", label)
   tree <- .allocation_axis(a)
   if (!is.null(tree)) {

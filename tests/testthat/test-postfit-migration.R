@@ -182,3 +182,67 @@ test_that("display punctuation cannot alias two distinct index tuples", {
   expect_error(predict(f, type = "terms.scale", newdata = data.frame(a="a", b="b.c")),
                class = "RoBMA_input_error")
 })
+
+test_that("anonymous formulas have stable positional names across public outputs", {
+  d <- data.frame(y = seq_len(12)/100, a = factor(rep(letters[1:3],4)), g = factor(rep(1:4,each=3)))
+  fit <- function(random) brma.mv(yi=y, V=diag(.04,12), data=d, random=random, measure="SMD",
+    prior_heterogeneity=prior("point", list(.2)), sample=150L, chains=1L,
+    adapt=500L, burnin=100L, seed=72L, parallel=FALSE, silent=TRUE, convergence_checks=NULL)
+  f <- fit(list(~1|a, ~1|g))
+  ids <- c("component_1","component_2")
+  labels <- c("component 1","component 2")
+  pooled <- pooled_heterogeneity(f)
+  scales <- predict(f, type="terms.scale")
+  random <- ranef(f)
+  expect_named(pooled, ids)
+  expect_named(scales, labels)
+  expect_named(fitted(f, component="scale"), labels)
+  expect_named(predict(f, type="terms.scale", newdata=TRUE), ids)
+  expect_named(random, ids)
+  expect_identical(colnames(random[[1]]), paste0("u_component_1[", levels(d$a), "]"))
+  expect_identical(attr(random[[1]], "component"), "random/component_1")
+  expect_identical(attr(scales[[1]], "component"), "scale/component 1")
+  shares <- paste0("tau2_prop(", labels, ")")
+  tab <- as.data.frame(summary_heterogeneity(f))
+  expect_identical(unique(tab$component), c("component_1+component_2", ids))
+  expect_identical(tab$parameter, c("tau_total", "tau2_total", shares, "tau", "tau2", "tau", "tau2"))
+  expect_true(all(shares %in% as.data.frame(summary(f))$parameter))
+  draws <- as.matrix(as_draws_matrix(f))
+  expect_true(all(shares %in% colnames(draws)))
+  for (j in 1:2) {
+    expect_equal(as.numeric(draws[,shares[j]]), (as.numeric(pooled[[j]])/.2)^2, tolerance=1e-6)
+    expect_equal(as.numeric(scales[[j]][,1]), as.numeric(pooled[[j]]), tolerance=1e-6)
+    for (selector in c(ids[j], labels[j], c("a","g")[j])) {
+      expect_equal(ranef(f, component=selector), random[[j]])
+      expect_equal(pooled_heterogeneity(f, component=selector), pooled[[j]])
+      expect_equal(summary_heterogeneity(f, component=selector), summary_heterogeneity(f)[[ids[j]]])
+    }
+  }
+  # Public parameter labels and original grouping aliases resolve to
+  # the same variance coordinate in each posterior row.
+  test <- function(name) hypothesis(f, paste0(name, " > .25"), conditional = FALSE,
+                                    include_probabilities = TRUE)$posterior_prob_alt
+  expect_equal(test("tau2_prop(component_1)"), test("tau2_prop(a)"))
+  expect_equal(test("tau2_prop(component 1)"), test("tau2_prop(a)"))
+  expect_equal(test("`tau2_prop(component 1)`"), mean(draws[,shares[1]] > .25))
+  panel <- function(name, kind) prepare_plot(f, kind, name)$payload
+  expect_equal(panel("tau(component 1)", "posterior"), panel("tau(a)", "posterior"))
+  expect_equal(panel("tau2_prop(component_1)", "prior"), panel("tau2_prop(a)", "prior"))
+  bma <- BMA.mv(yi=y, V=diag(.04,12), data=d, random=list(~1|a, ~1|g), measure="SMD",
+    prior_heterogeneity=prior("point", list(.2)), sample=150L, chains=1L,
+    adapt=500L, burnin=100L, seed=72L, parallel=FALSE, silent=TRUE, convergence_checks=NULL)
+  expect_true(all(paste0("tau(", labels, ")") %in% as.data.frame(summary(bma))$parameter))
+  expect_true(all(paste0("tau(", labels, ")_indicator") %in% colnames(as_draws_matrix(bma))))
+  expect_identical(prepare_plot(bma, "models", "component 1: tau")$payload$labels, "tau(component 1)")
+  scaled <- brma.mv(yi=y, V=diag(.04,12), data=d, random=list(~1|a, ~1|g), measure="SMD",
+    scale=list("component 1"=~1, "component 2"=~1), sample=150L, chains=1L,
+    adapt=500L, burnin=100L, seed=72L, parallel=FALSE, silent=TRUE, convergence_checks=NULL)
+  expect_named(pooled_heterogeneity(scaled), ids)
+  expect_equal(pooled_heterogeneity(scaled, component="a"),
+               pooled_heterogeneity(scaled, component="component 1"))
+  reversed <- fit(list(first=~1|g, ~1|a))
+  expect_named(ranef(reversed), c("first","component_2"))
+  expect_named(predict(reversed, type="terms.scale"), c("first","component 2"))
+  expect_named(ranef(fit(list(~1|a)), simplify=FALSE), "a")
+  expect_error(fit(list(~1|a, component_1=~1|g)), class="RoBMA_input_error")
+})

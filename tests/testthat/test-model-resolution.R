@@ -81,7 +81,7 @@ test_that("component switches remove their own variance without redistributing i
                    only_priors = TRUE)
   expect_null(shared$analysis$mv$switches)
   f <- BMA.mv(yi = y, vi = rep(.04,6), data = d, measure = "SMD",
-              random = list(~1 | study, ~1 | obs), prior_heterogeneity = prior("point", list(.2)),
+              random = list(study = ~1 | study, obs = ~1 | obs), prior_heterogeneity = prior("point", list(.2)),
               chains = 2L, sample = 500L, burnin = 100L, adapt = 1000L, seed = 41L,
               convergence_checks = NULL, silent = TRUE)
   a <- .analysis(f)

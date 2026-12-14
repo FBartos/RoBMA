@@ -1,5 +1,5 @@
 .public_random_draws <- function(a, include_auxiliary) {
-  draws <- .random_quantities(a)
+  draws <- .random_quantities(a, public = TRUE)
   if (include_auxiliary) return(draws)
   # A single coefficient block reports its independent SDs or its
   # allocation, never both. Projection to levels conceals the arbitrary
@@ -16,7 +16,7 @@
   # Show variance shares on the fitted coefficient basis and variance
   # multipliers for indexed SDs. The complementary coordinates and absolute
   # variances are auxiliary views of the same sampled population.
-  keys <- names(a$mv$blocks)
+  keys <- .component_labels(a$mv, names(a$mv$blocks))
   names <- colnames(draws)
   labels <- sub("^.*: ", "", names)
   visible <- !grepl("^tau2($|[(]|_common$|_total$)|^tau_mult[(]|^tau2_mult[(]", labels)

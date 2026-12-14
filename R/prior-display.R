@@ -50,6 +50,9 @@
   a <- .analysis(object, allow_prior = TRUE)
   if (is.null(parameter)) parameter <- if (component == "scale") "tau" else "mu"
   if (length(parameter) != 1L) .invalid("Select one prior for a single panel.")
+  if (component %in% c("random", "auto") && is.null(.scale_reference(a, parameter))) {
+    parameter <- .component_coordinate(a$mv, parameter)
+  }
 
   # Intercepts on the scale predictor have a positive SD law. They are
   # distinct from the Normal laws on its log-scale slopes.

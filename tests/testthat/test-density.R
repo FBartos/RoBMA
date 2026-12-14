@@ -398,7 +398,7 @@ test_that("a transformed correlation retains its prior tails and density Jacobia
 
 test_that("a reported allocation follows its block orientation, atoms and the variance Jacobian", {
   d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), group = rep(1:2, each = 3), obs = 1:6)
-  fit <- BMA.mv(yi = y, V = diag(.25^2, 6L), data = d, random = list(~1 | group, ~1 | obs),
+  fit <- BMA.mv(yi = y, V = diag(.25^2, 6L), data = d, random = list(group = ~1 | group, obs = ~1 | obs),
                 measure = "SMD", chains = 2L, sample = 500L, burnin = 150L, adapt = 1000L,
                 seed = 35L, silent = TRUE, convergence_checks = NULL)
   z <- as_draws_matrix(fit)
@@ -424,7 +424,7 @@ test_that("a reported allocation follows its block orientation, atoms and the va
 test_that("the scalar allocation likelihood includes both variance kernels", {
   d <- data.frame(y = c(.21, -.19, .25, .06), group = rep(1:2, each = 2), obs = 1:4)
   V <- diag(.25^2, 4L)
-  fit <- brma.mv(yi = y, V = V, data = d, random = list(~1 | group, ~1 | obs),
+  fit <- brma.mv(yi = y, V = V, data = d, random = list(group = ~1 | group, obs = ~1 | obs),
                  measure = "SMD", prior_heterogeneity = prior("point", list(.3)),
                  prior_effect = prior("point", list(.1)), chains = 2L, sample = 250L,
                  burnin = 150L, adapt = 1000L, seed = 35L, silent = TRUE, convergence_checks = NULL)
@@ -526,12 +526,15 @@ test_that("logical regions include exact atoms and retain correlated indicator e
   expect_true(all(h$method == "prior-posterior odds"))
   h <- hypothesis(fit, "mu > -.1 vs mu > 0", conditional = FALSE)
   score <- (x > -.1) / mean(x > -.1) - (x > 0) / mean(x > 0)
-  expect_equal(h$BF_error, 100 * stats::sd(score) / sqrt(length(x)), tolerance = 1e-5)
+  chain <- rep(1:2, each = 1000)
+  expect_equal(h$BF_error, 100 * BayesTools::bt_mean_mcse(score, chain), tolerance = 1e-5)
   both <- hypothesis(fit, "mu = 0 vs mu > 0")
   q <- hypothesis(fit, "mu = 0")
   active <- as_draws_matrix(fit)[, "mu_indicator"] == 2
   r <- x[active] > 0
-  expected <- sqrt(q$BF_error^2 + 1e4 * stats::var(r) / (mean(r)^2 * length(r)))
+  contribution <- numeric(length(x))
+  contribution[active] <- (r / mean(r) - 1) / mean(active)
+  expected <- q$BF_error + 100 * BayesTools::bt_mean_mcse(contribution, chain)
   expect_equal(both$BF_error, expected, tolerance = 1e-5)
 })
 
@@ -565,7 +568,7 @@ test_that("a reordered Dirichlet allocation uses the declared child and the reno
   split <- random_variance_allocation("split", terms = labels, weights = c(1, 2, 3),
                                       inclusion = setNames(rep(list(prior("point", list(.5))), 3L), labels))
   fit <- brma.mv(yi = y, V = diag(.25^2, 6), data = d, measure = "SMD",
-                random = list(~1 | group, ~1 | visit, ~1 | obs),
+                random = list(group = ~1 | group, visit = ~1 | visit, obs = ~1 | obs),
                 prior_heterogeneity = prior_random(sd = prior("point", list(.3)), allocation = split),
                 prior_effect = prior("point", list(.1)), seed = 35L, chains = 2L,
                 sample = 250L, burnin = 100L, adapt = 500L, silent = TRUE, convergence_checks = NULL)

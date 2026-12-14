@@ -196,6 +196,32 @@
   BayesTools::bt_covariance(Z,kernel,block$kind,correlation,labels,index,weights,d,cor_scale,allocation,units)
 }
 
+# Keep the likelihood keyed by grouping terms. Only anonymous entries
+# in a multi-formula list acquire positional public names. A nested
+# formula still owns separate block IDs and just one inclusion event.
+.component_names <- function(forms) {
+  parts <- lapply(seq_along(forms), function(i) {
+    form <- forms[[i]]
+    keys <- names(form$groups)
+    generated <- length(forms) > 1L && !nzchar(form$name)
+    label <- if (generated) paste("component", i) else form$name
+    ids <- display <- keys
+    if (generated) {
+      id <- paste0("component_", i)
+      ids <- if (length(keys) == 1L) id else paste0(id, "_", keys)
+      display <- if (length(keys) == 1L) label else paste0(label, ": ", keys)
+    }
+    data.frame(key = keys, id = ids, label = display, owner = i)
+  })
+  if (!length(parts)) return(NULL)
+  map <- do.call(rbind, parts)
+  aliases <- unique(data.frame(alias = c(map$id, map$label, map$key), key = map$key))
+  if (anyDuplicated(aliases$alias)) {
+    .invalid("Name each random formula explicitly to distinguish its generated component label.")
+  }
+  map
+}
+
 .mv_plan <- function(random, data, R, Rscale, V, mode, prior, standardize, coding, parsing = "declared") {
   if (!is.character(mode) || length(mode) != 1L || !mode %in% c("auto","marginal","block_mvn","latent","whitened")) .invalid("Unknown known-V parameterization.")
   if (!isSymmetric(unname(V)) || any(!is.finite(V))) .invalid("V must be symmetric and finite.")
@@ -262,9 +288,11 @@
   has_sd <- function(x) !is.null(x$sd) || !is.null(x$covariance$sd)
   complete <- is.null(settings$allocation) && (has_sd(settings) ||
     any(vapply(settings$blocks, has_sd, logical(1))))
+  component_map <- .component_names(forms)
   component_names <- vapply(seq_along(forms), function(i) {
     f <- forms[[i]]
-    if (nzchar(f$name)) f$name else if (length(f$groups)>1L) paste("component", i) else names(f$groups)[1L]
+    if (length(f$groups) == 1L) return(component_map$label[component_map$owner == i])
+    if (nzchar(f$name)) f$name else paste("component", i)
   }, "")
   if (anyDuplicated(component_names)) .invalid("Use distinct component names.")
   components <- component_plan <- owner <- structure <- NULL
@@ -312,7 +340,7 @@
   if (!is.null(root) && !inherits(root,"bt_law")) .invalid("Specify a scalar prior on the SD.")
   c(list(blocks = blocks, terms = terms, controls = controls, mode = mode, structure = structure, root = root,
        settings = settings, sources = sources, allocation_source = allocation_source,
-       complete = complete, component_names = component_names,
+       complete = complete, component_names = component_names, component_map = component_map,
        independent = length(forms) > 1L, components = components,
        component_plan = component_plan, owner = owner,
        singular = min(ev) <= max(ev) * nrow(V) * .Machine$double.eps * 10),

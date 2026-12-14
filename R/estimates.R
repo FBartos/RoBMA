@@ -188,6 +188,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   }
   if (component == "all") return(parts)
   if (component == "tau" && length(parts) == 1L) return(parts)
+  if (!component %in% names(parts)) component <- .component_key(a$mv, component)
   if (!component %in% names(parts)) .invalid("Unknown heterogeneity component.")
   parts[component]
 }
@@ -252,11 +253,12 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .975), conditional
       .mean_variance_anchor(a, match(id, names(a$mv$blocks)))) "tau_common" else "tau"
     values <- if (explicit) .pooled_scale(a) else matrix(rowMeans(scales[[id]]), ncol = 1L)
     event <- if (explicit) "tau" else .block_active(a, .scale_groups(a)[[id]])
-    title <- switch(id, heterogeneity = "Pooled Heterogeneity", total = "Total Pooled Heterogeneity",
-                    paste0("Pooled Heterogeneity (", id, ")"))
-    .estimate_result(a, values, label, id, title, probs, conditional, event)
+    public <- .component_labels(a$mv, id, "id")
+    title <- switch(public, heterogeneity = "Pooled Heterogeneity", total = "Total Pooled Heterogeneity",
+                    paste0("Pooled Heterogeneity (", public, ")"))
+    .estimate_result(a, values, label, public, title, probs, conditional, event)
   })
-  names(result) <- names(scales)
+  names(result) <- .component_labels(a$mv, names(scales), "id")
   if (length(result) == 1L) result[[1L]] else .new_brma_samples_list(result)
 }
 
@@ -554,6 +556,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
   }
   if (length(a$mv$blocks)) {
     keys <- names(a$mv$blocks)
+    component <- .component_key(a$mv, component)
     if (!component %in% c("all", "total", keys)) .invalid("Unknown random-effect component.")
     if (!expand && component == "total" && length(keys) > 1L) .require_expansion()
     residual <- sweep(-.observed_location(a, .location(a)), 2L, a$y, "+")
@@ -578,9 +581,11 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
     if (component != "all") keys <- component
     parts <- lapply(keys, function(key) {
       index <- .group_output(a, a$mv$terms[[key]], expand, match(key, names(a$mv$terms)))
-      component_draws(shifts[[key]][, index$rows, drop = FALSE], paste0("u_", key), index$labels, key)
+      id <- .component_labels(a$mv, key, "id")
+      component_draws(shifts[[key]][, index$rows, drop = FALSE], paste0("u_", id), index$labels, id)
     })
-    names(parts) <- keys
+    names(parts) <- .component_labels(a$mv, keys, "id")
+    if (component != "all") return(parts[[1L]])
   } else {
     fixed <- .blup_draws(a, bias_adjusted, "fixed")
     total <- .blup_draws(a, bias_adjusted) - fixed
@@ -759,11 +764,10 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
   .mv_shares(a, a$draws) * rowMeans(tau^2)
 }
 
-.allocation_measures <- function(a, variances) {
+.allocation_measures <- function(a, variances, keys = names(a$mv$blocks)) {
   tau2 <- rowSums(variances)
   result <- list(tau_total = sqrt(tau2), tau2_total = tau2)
   shares <- variances / tau2
-  keys <- names(a$mv$blocks)
   for (j in seq_along(keys)) {
     share <- shares[, j]
     share[tau2 == 0] <- NA_real_
@@ -775,14 +779,15 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
 # One sample matrix exposes the coordinate names used by influence,
 # plotting and posterior views. Undefined shares and correlations remain
 # missing in the original rows. The caller chooses its conditioning event.
-.random_quantities <- function(a, standardized = FALSE) {
+.random_quantities <- function(a, standardized = FALSE, public = FALSE) {
   tau <- .prediction_scales(a)
   keys <- names(a$mv$blocks)
+  if (public) keys <- .component_labels(a$mv, keys)
   if (!is.null(a$mv$structure)) {
     result <- .random_measures(a, .block_sd(tau, 1L), standardized, all_coordinates = TRUE)
   } else if (length(keys) > 1L) {
     variances <- .block_variances(a, tau)
-    result <- .allocation_measures(a, variances)
+    result <- .allocation_measures(a, variances, keys)
     shares <- if (!is.list(tau)) .mv_shares(a, a$draws)
     for (j in seq_along(keys)) {
       variance <- variances[, j]
@@ -816,8 +821,9 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .975), component 
   if (!is.null(a$V)) {
     result <- lapply(names(scales), function(id) {
       j <- match(id, names(a$mv$blocks))
+      public <- .component_labels(a$mv, id, "id")
       if (id != "total" && !is.na(j) && !is.null(.effect_plan(a, j))) {
-        return(.heterogeneity_table(.random_measures(a, scales[[id]], block = j), probs, id))
+        return(.heterogeneity_table(.random_measures(a, scales[[id]], block = j), probs, public))
       }
       projected <- !is.null(a$mv$structure) || any(!vapply(a$mv$components, is.null, logical(1)))
       variance <- if (id == "total" && projected) .row_scale(a)^2 else scales[[id]]^2
@@ -831,14 +837,15 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .975), component 
         block <- .random_measures(a, scales[[id]])
         measures <- c(measures, block[startsWith(names(block), "rho")])
       }
-      .heterogeneity_table(measures, probs, id)
+      .heterogeneity_table(measures, probs, public)
     })
-    names(result) <- names(scales)
+    names(result) <- .component_labels(a$mv, names(scales), "id")
     if (length(result) == 1L) return(result[[1L]])
-    allocation <- .allocation_measures(a, .block_variances(a, .prediction_scales(a)))
+    labels <- .component_labels(a$mv, names(a$mv$blocks))
+    allocation <- .allocation_measures(a, .block_variances(a, .prediction_scales(a)), labels)
     name <- if (!a$mv$independent && length(a$mv$prediction_groups[[1L]]$columns) > 1L) {
       paste(a$mv$prediction_groups[[1L]]$columns, collapse = "/")
-    } else paste(names(scales), collapse = "+")
+    } else paste(names(result), collapse = "+")
     result <- c(setNames(list(.heterogeneity_table(allocation, probs, name)), name), result)
     return(structure(result, class = c("summary_heterogeneity.brma_list", "list")))
   }

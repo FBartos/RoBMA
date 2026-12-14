@@ -115,6 +115,25 @@
 
 .block_sd <- function(tau, j) if (is.list(tau)) tau[[j]] else tau
 
+# Match a public selector to the stored owner before evaluating its
+# variance. Retain the grouping name as an alias when it is unambiguous.
+.component_key <- function(mv, selector) {
+  if (selector %in% c("all", "total")) return(selector)
+  map <- mv$component_map
+  hits <- which(map$id == selector | map$label == selector | map$key == selector)
+  if (length(hits) > 1L) .invalid("Ambiguous random component. Name the formulas explicitly.")
+  if (length(hits)) map$key[hits] else selector
+}
+
+.component_labels <- function(mv, keys, field = "label") {
+  map <- mv$component_map
+  if (is.null(map)) return(keys)
+  index <- match(keys, map$key)
+  present <- !is.na(index)
+  keys[present] <- map[[field]][index[present]]
+  keys
+}
+
 .scale_groups <- function(a) {
   keys <- names(a$mv$blocks)
   if (is.null(a$component_scale)) {
@@ -126,7 +145,8 @@
     return(setNames(as.list(keys), keys))
   }
   roots <- a$component_scale$roots
-  setNames(lapply(roots, function(root) root$blocks), vapply(roots, function(root) root$label, ""))
+  labels <- vapply(roots, function(root) .component_key(a$mv, root$label), "")
+  setNames(lapply(roots, function(root) root$blocks), labels)
 }
 
 # Inclusion of a block requires every switch between that block and its
@@ -184,14 +204,15 @@
 .scale_predictions <- function(a, newdata, probs, conditional) {
   variance <- .prediction_variances(a, newdata, .prediction_scales(a, newdata))
   groups <- .scale_groups(a)
-  parts <- lapply(names(groups), function(id) {
-    keys <- groups[[id]]
+  labels <- .component_labels(a$mv, names(groups))
+  parts <- lapply(seq_along(groups), function(i) {
+    keys <- groups[[i]]
     value <- sqrt(Reduce("+", variance[keys]))
-    .estimate_result(a, value, sprintf("tau[%d]", seq_len(ncol(value))), paste0("scale/", id),
-                     paste0("Scale Term Posterior Prediction (", id, "):"), probs, conditional,
+    .estimate_result(a, value, sprintf("tau[%d]", seq_len(ncol(value))), paste0("scale/", labels[i]),
+                     paste0("Scale Term Posterior Prediction (", labels[i], "):"), probs, conditional,
                      .block_active(a, keys))
   })
-  .new_brma_samples_list(setNames(parts, names(groups)))
+  .new_brma_samples_list(setNames(parts, labels))
 }
 
 # Draw every block afresh, with one shared value for repeated grouping
