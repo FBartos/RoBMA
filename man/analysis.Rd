@@ -335,7 +335,11 @@ or use \code{"centered"} or \code{"noncentered"}.}
 \item{check_indicators, monitor, allow_not_assessable}{Check gates, select coordinates or tolerate unavailable diagnostics.}
 \item{seed}{Optional integer seed.}
 \item{silent}{Suppress sampler progress.}
-\item{...}{Use only_data or only_priors to inspect the request, or cores to limit parallel workers.}
+\item{...}{Use only_data or only_priors to inspect the request, or cores to limit parallel workers.
+When predictor tables share a name with different values, the flat
+\code{only_data} result gives precedence to outcome fields, then moderators.
+A warning identifies conflicts. Inspect the \code{predictor_inputs} attribute
+for the retained columns by role, including each scale component.}
 }
 \value{A fitted analysis, prepared data, prior-only record or a list of convergence checks.}
 \examples{

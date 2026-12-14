@@ -103,3 +103,23 @@ test_that("ambiguous or malformed predictor sources produce classed failures", {
   expect_error(brma.mv(y,V=diag(.04,12),data=d,random=~1|study,mods=data.frame(study=1:12),
                        measure="SMD",only_priors=TRUE), class="RoBMA_input_error")
 })
+
+test_that("a flat data inspection flags distinct predictor values under one name", {
+  d <- data.frame(y = 1:8 / 10, se = .2, x = 1:8)
+  m <- data.frame(x = d$x)
+  s <- data.frame(x = rev(d$x))
+  inspect <- function(scale) brma(y, sei = se, data = d, mods = m, scale = scale,
+                                  subset = x > 2, measure = "SMD", only_data = TRUE)
+  expect_silent(same <- inspect(m))
+  expect_null(attr(same, "predictor_inputs"))
+  expect_warning(view <- inspect(s), class = "RoBMA_predictor_name_conflict")
+  roles <- attr(view, "predictor_inputs")
+  expect_equal(view$x, m$x[3:8])
+  expect_equal(roles$mods$x, m$x[3:8])
+  expect_equal(roles$scale[[1L]]$x, s$x[3:8])
+  expect_warning(precision <- brma(y, sei = se, data = d, mods = data.frame(sei = x),
+                                   measure = "SMD", only_data = TRUE),
+                 class = "RoBMA_predictor_name_conflict")
+  expect_equal(precision$sei, d$se)
+  expect_equal(attr(precision, "predictor_inputs")$mods$sei, d$x)
+})

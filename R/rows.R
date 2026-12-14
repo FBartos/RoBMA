@@ -156,6 +156,25 @@
   list(data = result, use = use, location = location, scales = scales, plot_data = plot_data)
 }
 
+# A flat inspection table cannot show two different columns under one
+# name. Keep the aligned inputs by role when the flat view loses values.
+.inspect_predictors <- function(data, frame, predictors) {
+  plotted <- frame$plot_data
+  if (is.null(plotted)) return(data)
+  replaced <- Filter(function(id) !.same_predictor(data[[id]], plotted$values[[id]]),
+                     names(plotted$values))
+  conflicts <- union(plotted$conflicts, replaced)
+  if (!length(conflicts)) return(data)
+  select <- function(input, rows) rows[intersect(conflicts, all.vars(input$formula))]
+  attr(data, "predictor_inputs") <- list(
+    mods = select(predictors$location, frame$location),
+    scale = Map(select, predictors$scales, frame$scales))
+  warning(warningCondition(paste0("Distinct inputs share the name(s) ", paste(conflicts, collapse = ", "),
+    ". Inspect attr(result, 'predictor_inputs') for the retained moderator and scale values."),
+    class = "RoBMA_predictor_name_conflict", call = NULL))
+  data
+}
+
 .gaussian_inputs <- function(column, n) {
   V <- column("V")
   vi <- column("vi")

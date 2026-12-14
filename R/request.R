@@ -273,7 +273,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     if (!is.null(counts)) data[names(counts)] <- counts
     if (!is.null(V)) attr(data, "V") <- V
     if (parsing == "R") attr(data, "formula_parsing") <- parsing
-    return(list(only_data = TRUE, raw_data = data))
+    return(list(only_data = TRUE, raw_data = .inspect_predictors(data, frame, predictors)))
   }
   midpoint <- .midpoint(counts, outcome$family, get_arg)
   moderator <- .group_priors(design, moderator)
