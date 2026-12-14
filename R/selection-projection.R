@@ -127,60 +127,174 @@
   .unsupported("A selection projection outside the requested integration tolerance")
 }
 
-.selection_z_density <- function(a, rows, z, side, control) {
-  if (is.null(control)) control <- a$selection$control
-  draws <- a$draws[rows,,drop=FALSE]
-  mu <- BayesTools::bt_contributions(a$model,draws) %*% t(a$design$matrix)
-  loc <- .bias_shift(a,draws,mu)
-  frame <- .selection_frame(a, draws, mu, .study_scales(a, draws), skip_reconstruction = TRUE)
-  out <- matrix(0, length(rows), length(z))
-  for (i in seq_along(rows)) {
-    s <- a$selection
-    partitions <- s$partition
-    if (s$best[draws[i,"bias_indicator"]]) {
-      # Integrated covariance never links distinct best-result events.
-      # Conditional on retained error their normalized laws factor, so all
-      # unrelated events cancel. Retain the complete marginal covariance
-      # of the requested publication, including known sampling error.
-      partitions <- split(seq_along(a$y), s$publication_groups)
-    } else {
-      # For a product event only integrated covariance connects the
-      # factors inside a normalizer. Crossed retained errors can be
-      # marginalized separately for each connected component.
-      groups <- lapply(partitions, function(part) {
-        I <- .covariance_slice(frame$cov, i, part)
-        lapply(.dependency_blocks(I), function(index) part[index])
-      })
-      partitions <- do.call(c, groups)
+.project_part <- function(a, draws, i, part, loc_part, H, I, z, side, control) {
+  args <- .selection_args(a, draws, i, part, loc_part, I)
+  # The publication law cancels for ordinary rows and for complete
+  # conditioning with positive weights. Integrate their Gaussian marginal
+  # directly, preserving the unconditional variance of every coordinate.
+  if (all(args[[5L]] == 1) || all(diag(I)[args[[7L]] != 0] == 0)) {
+    sd <- sqrt(diag(H) + diag(I))
+    out <- numeric(length(z))
+    for (j in seq_along(part)) {
+      se <- args[[3L]][j]
+      out <- out + se * stats::dnorm(se * z, args[[1L]][j], sd[j])
     }
-    for (part in partitions) {
-      H <- .covariance_slice(frame$retained_cov, i, part)
-      if (a$selection$sampling) H <- H + a$selection$known[part,part,drop=FALSE]
-      I <- .covariance_slice(frame$cov, i, part)
-      args <- .selection_args(a, draws, i, part, loc[i,part], I)
-      # The publication law cancels for ordinary rows and for complete
-      # conditioning with positive weights. Integrate their Gaussian marginal
-      # directly, preserving the unconditional variance of every coordinate.
-      if (all(args[[5L]] == 1) || all(diag(I)[args[[7L]] != 0] == 0)) {
-        sd <- sqrt(diag(H) + diag(I))
-        for (j in seq_along(part)) {
-          se <- args[[3L]][j]
-          out[i,] <- out[i,] + se * stats::dnorm(se * z, args[[1L]][j], sd[j])
+    return(out)
+  }
+  args[[8L]][3:7] <- c(control$points_per_scramble, control$max_points_per_scramble,
+                       control$scrambles, control$relative_tolerance, control$seed)
+  projected <- tryCatch(.Call(C_rm_projection, args, H, as.numeric(z), as.integer(side)),
+    error = function(e) stop(errorCondition(conditionMessage(e),
+      class = c("RoBMA_selection_integration_error", "RoBMA_numerical_unavailable"), call = NULL)))
+  if (is.null(projected)) {
+    projected <- numeric(length(z))
+    for (j in seq_along(part)) {
+      projected <- projected + .project_event(args, H, I, j, z, side, control)
+    }
+  }
+  projected
+}
+
+.selection_z_density <- function(a, rows, z, side, control, depth = "marginal") {
+  if (is.null(control)) control <- a$selection$control
+  draws <- a$draws[rows, , drop = FALSE]
+  mu <- BayesTools::bt_contributions(a$model, draws) %*% t(a$design$matrix)
+  loc <- .bias_shift(a, draws, mu)
+  tau <- .study_scales(a, draws)
+  s <- a$selection
+  if (depth == "marginal") {
+    frame <- .selection_frame(a, draws, mu, tau, skip_reconstruction = TRUE)
+    out <- matrix(0, length(rows), length(z))
+    for (i in seq_along(rows)) {
+      partitions <- s$partition
+      if (s$best[draws[i, "bias_indicator"]]) {
+        # Integrated covariance never links distinct best-result events.
+        # Conditional on retained error their normalized laws factor, so all
+        # unrelated events cancel. Retain the complete marginal covariance
+        # of the requested publication, including known sampling error.
+        partitions <- split(seq_along(a$y), s$publication_groups)
+      } else {
+        # For a product event only integrated covariance connects the
+        # factors inside a normalizer. Crossed retained errors can be
+        # marginalized separately for each connected component.
+        groups <- lapply(partitions, function(part) {
+          I <- .covariance_slice(frame$cov, i, part)
+          lapply(.dependency_blocks(I), function(index) part[index])
+        })
+        partitions <- do.call(c, groups)
+      }
+      for (part in partitions) {
+        H <- .covariance_slice(frame$retained_cov, i, part)
+        if (s$sampling) H <- H + s$known[part, part, drop = FALSE]
+        I <- .covariance_slice(frame$cov, i, part)
+        out[i, ] <- out[i, ] + .project_part(a, draws, i, part, loc[i, part], H, I, z, side, control)
+      }
+    }
+    return(out / length(a$y))
+  }
+
+  frame <- .selection_frame(a, draws, mu, tau, skip_reconstruction = FALSE)
+  out <- matrix(0, length(rows), length(z))
+  if (depth == "estimate") {
+    for (i in seq_along(rows)) {
+      if (s$sampling) {
+        # Conditional on realized sampling error e and retained blocks, the
+        # fitted true effect is y - e deterministically. A fresh sampling-
+        # conditioned replicate fixes the outcome outside positive selection,
+        # so the selection factor cancels identically.
+        theta <- a$y - frame$sampled_error[i, ]
+        for (j in seq_along(a$y)) {
+          out[i, ] <- out[i, ] + stats::dnorm(z, theta[j] / a$se[j], 1)
         }
         next
       }
-      args[[8L]][3:7] <- c(control$points_per_scramble, control$max_points_per_scramble,
-                           control$scrambles, control$relative_tolerance, control$seed)
-      projected <- tryCatch(.Call(C_rm_projection, args, H, as.numeric(z), as.integer(side)),
-        error = function(e) stop(errorCondition(conditionMessage(e),
-          class = c("RoBMA_selection_integration_error", "RoBMA_numerical_unavailable"), call = NULL)))
-      if (is.null(projected)) {
-        projected <- numeric(length(z))
-        for (j in seq_along(part)) {
-          projected <- projected + .project_event(args, H, I, j, z, side, control)
+      is_best <- s$best[draws[i, "bias_indicator"]]
+      for (blk in s$partition) {
+        m <- length(blk)
+        G_blk <- .covariance_slice(frame$G, i, blk)
+        V_blk <- s$known[blk, blk, drop = FALSE]
+        mu_blk <- frame$mean[i, blk]
+        if (any(G_blk != 0)) {
+          P <- .precision(G_blk + V_blk, rows[i])
+          K_gain <- G_blk %*% P
+          comp <- diag(m) - K_gain
+          mu_post <- as.numeric(mu_blk + K_gain %*% (a$y[blk] - mu_blk))
+          H_post <- comp %*% G_blk %*% t(comp) + K_gain %*% V_blk %*% t(K_gain)
+          H_post <- 0.5 * (H_post + t(H_post))
+        } else {
+          mu_post <- mu_blk
+          H_post <- matrix(0, m, m)
+        }
+        I_blk <- V_blk
+        subparts <- if (is_best) {
+          split(seq_len(m), s$publication_groups[blk])
+        } else {
+          .dependency_blocks(I_blk)
+        }
+        for (sub in subparts) {
+          part <- blk[sub]
+          H <- H_post[sub, sub, drop = FALSE]
+          I <- I_blk[sub, sub, drop = FALSE]
+          out[i, ] <- out[i, ] + .project_part(a, draws, i, part, mu_post[sub], H, I, z, side, control)
         }
       }
-      out[i,] <- out[i,] + projected
+    }
+    return(out / length(a$y))
+  }
+
+  # depth == "cluster" (specialized clustered model with joint selection plan)
+  within_mat <- .within(a, draws, tau)
+  retained_cluster <- frame$retained_blocks$cluster
+  for (i in seq_along(rows)) {
+    is_best <- s$best[draws[i, "bias_indicator"]]
+    for (blk in s$partition) {
+      m <- length(blk)
+      if (!is.null(retained_cluster)) {
+        mu_cl <- loc[i, blk] + retained_cluster[i, blk]
+        H_cl <- matrix(0, m, m)
+      } else {
+        C_blk <- .covariance_slice(frame$G_blocks$cluster, i, blk)
+        if (!any(C_blk != 0)) {
+          mu_cl <- loc[i, blk]
+          H_cl <- matrix(0, m, m)
+        } else {
+          E_blk <- if (!is.null(frame$G_blocks$estimate)) {
+            .covariance_slice(frame$G_blocks$estimate, i, blk)
+          } else {
+            matrix(0, m, m)
+          }
+          N_blk <- (if (s$sampling) matrix(0, m, m) else s$known[blk, blk, drop = FALSE]) + E_blk
+          r_blk <- a$y[blk] - frame$location[i, blk]
+          if (!any(N_blk != 0)) {
+            mu_cl <- loc[i, blk] + r_blk
+            H_cl <- matrix(0, m, m)
+          } else {
+            P <- .precision(C_blk + N_blk, rows[i])
+            K_gain <- C_blk %*% P
+            comp <- diag(m) - K_gain
+            mu_cl <- as.numeric(loc[i, blk] + K_gain %*% r_blk)
+            H_cl <- comp %*% C_blk %*% t(comp) + K_gain %*% N_blk %*% t(K_gain)
+            H_cl <- 0.5 * (H_cl + t(H_cl))
+          }
+        }
+      }
+      W_blk <- diag(as.numeric(within_mat[i, blk]^2), nrow = m, ncol = m)
+      V_blk <- s$known[blk, blk, drop = FALSE]
+      H_blk <- H_cl
+      I_blk <- matrix(0, m, m)
+      if (s$roles[["estimate"]] == "condition") H_blk <- H_blk + W_blk else I_blk <- I_blk + W_blk
+      if (s$sampling) H_blk <- H_blk + V_blk else I_blk <- I_blk + V_blk
+      subparts <- if (is_best) {
+        split(seq_len(m), s$publication_groups[blk])
+      } else {
+        .dependency_blocks(I_blk)
+      }
+      for (sub in subparts) {
+        part <- blk[sub]
+        H <- H_blk[sub, sub, drop = FALSE]
+        I <- I_blk[sub, sub, drop = FALSE]
+        out[i, ] <- out[i, ] + .project_part(a, draws, i, part, mu_cl[sub], H, I, z, side, control)
+      }
     }
   }
   out / length(a$y)

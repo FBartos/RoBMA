@@ -27,10 +27,6 @@ zplot <- function(object, ...) UseMethod("zplot")
   a <- .analysis(object)
   .plot_require(identical(a$family, "normal"), "Zplot requires normal outcomes.")
   .plot_choice(depth, c("marginal", "cluster", "estimate"), "conditioning_depth")
-  if (depth != "marginal" && .selected(a)) {
-    stop(errorCondition("Conditional zplot selection targets are unavailable. Use 'conditioning_depth = \"marginal\"'.",
-                        class = "RoBMA_unavailable", call = NULL))
-  }
   if (depth == "cluster" && (!a$multilevel || !is.null(a$mv))) {
     .invalid("Cluster conditioning requires a model fitted with cluster.")
   }
@@ -72,12 +68,27 @@ zplot <- function(object, ...) UseMethod("zplot")
   variance
 }
 
-.z_population <- function(a, rows, reference, depth, vector) {
+.z_bin <- function(grid, side, bias) {
+  cuts <- bias$z[is.finite(bias$z)]
+  k <- length(cuts)
+  sign <- bias$sign
+  reflected <- bias$reflected_flags
+  if (is.null(reflected)) reflected <- numeric(k)
+  raw <- 1L + vapply(seq_along(grid), function(j) {
+    score <- sign * grid[j]
+    eq <- score == cuts
+    tie <- if (side[j] != 0L) (sign * side[j] < 0L) else (reflected != 0)
+    sum(score < cuts | (eq & tie))
+  }, 0L)
+  if (sign > 0) (k + 2L) - raw else raw
+}
+
+.z_population <- function(a, rows, reference, depth, pre_selection) {
   if (depth == "marginal") {
     mu <- .location(a)
     if (!reference) mu <- .observed_location(a, mu)
     variance <- .row_scale(a)^2
-  } else if (a$multilevel) {
+  } else if (a$multilevel && !.selected(a)) {
     component <- if (depth == "cluster") "cluster" else "all"
     mu <- .blup_draws(a, bias_adjusted = reference, component = component)
     variance <- .z_cluster_variance(a, depth)
@@ -89,7 +100,7 @@ zplot <- function(object, ...) UseMethod("zplot")
   mu <- sweep(mu[rows, , drop = FALSE], 2L, a$se, "/")
   sd <- sqrt(1 + sweep(variance[rows, , drop = FALSE], 2L, a$se^2, "/"))
   .plot_require(all(is.finite(mu)) && all(is.finite(sd) & sd >= 1), "The predictive z law is not finite.")
-  selection <- if (!vector) .chart_weights(a, rows, TRUE)
+  selection <- if (!pre_selection) .chart_weights(a, rows, TRUE)
   inverse <- matrix(1, nrow(mu), ncol(mu))
   if (!is.null(selection)) {
     for (j in which(!a$bias$exempt)) {
@@ -158,7 +169,7 @@ zplot <- function(object, ...) UseMethod("zplot")
   tau <- .tau_draws(a)
   outer_sd <- tau * sqrt(.between_share(a, a$draws))
   inner_sd <- .within(a, a$draws, tau)
-  bin <- if (!reference) 1L + findInterval(grid, selection$cuts) - as.integer(side < 0L)
+  bin <- if (!reference) .z_bin(grid, side, a$bias)
   result <- matrix(0, length(rows), if (is.null(grid)) 2L else length(grid))
   affected <- rowSums(selection$weights != 1) != 0
   for (j in seq_along(a$y)) {
@@ -194,6 +205,87 @@ zplot <- function(object, ...) UseMethod("zplot")
   result / length(a$y)
 }
 
+# For conditional depth on an independent-product selection model, any retained
+# cluster effect is already sampled from its selected posterior (no extra 1/A),
+# while an integrated within-cluster or study effect has an exact Gaussian
+# conditional posterior whose uncertainty is integrated through the fresh
+# replicate's selection normalizer.
+.z_conditional_selected <- function(a, rows, depth, control, grid, side) {
+  selection <- .chart_weights(a, rows, TRUE)
+  draws <- a$draws[rows, , drop = FALSE]
+  tau <- .study_scales(a, draws)
+  mu_loc <- BayesTools::bt_contributions(a$model, draws) %*% t(a$design$matrix)
+  observed <- .bias_shift(a, draws, mu_loc)
+  center_cluster <- .cluster_location(a, draws, observed, tau)
+  within <- .within(a, draws, tau)
+  bin <- .z_bin(grid, side, a$bias)
+  affected <- rowSums(selection$weights != 1) != 0
+  m <- length(rows)
+  k <- length(grid)
+  result <- matrix(0, m, k)
+  if (depth == "cluster") {
+    for (j in seq_along(a$y)) {
+      center <- center_cluster[, j] / a$se[j]
+      sd <- sqrt(1 + (within[, j] / a$se[j])^2)
+      plain <- matrix(stats::dnorm(rep(grid, each = m), center, sd), nrow = m, ncol = k)
+      if (!a$bias$exempt[j] && any(affected)) {
+        norm <- .chart_selection(center[affected], sd[affected], 1, selection$cuts,
+                                 selection$weights[affected, , drop = FALSE])$norm
+        for (g in seq_len(k)) {
+          plain[affected, g] <- plain[affected, g] * selection$weights[affected, bin[g]] / norm
+        }
+      }
+      result <- result + plain
+    }
+    return(result / length(a$y))
+  }
+  sampling_obs <- a$se^2 / .case_power(a)
+  if (any(sampling_obs <= 0 | !is.finite(sampling_obs))) .unsupported("Unrepresentable powered sampling variance")
+  inner_all <- rep(1, m)
+  for (j in seq_along(a$y)) {
+    w2 <- within[, j]^2
+    gain <- w2 / (w2 + sampling_obs[j])
+    mu_post <- center_cluster[, j] + gain * (a$y[j] - center_cluster[, j])
+    v_post <- gain * sampling_obs[j]
+    center <- mu_post / a$se[j]
+    outer <- sqrt(v_post) / a$se[j]
+    sd <- sqrt(1 + outer^2)
+    plain <- matrix(stats::dnorm(rep(grid, each = m), center, sd), nrow = m, ncol = k)
+    if (!a$bias$exempt[j] && any(affected)) {
+      zero_outer <- which(affected & outer == 0)
+      if (length(zero_outer)) {
+        norm <- .chart_selection(center[zero_outer], inner_all[zero_outer], 1, selection$cuts,
+                                 selection$weights[zero_outer, , drop = FALSE])$norm
+        for (g in seq_len(k)) {
+          plain[zero_outer, g] <- plain[zero_outer, g] * selection$weights[zero_outer, bin[g]] / norm
+        }
+      }
+      pending <- which(affected & outer > 0)
+      previous <- NULL
+      for (rule in .paired_rules) {
+        if (!length(pending)) break
+        current <- .z_cluster_rule(center[pending], outer[pending], inner_all[pending], selection$cuts,
+          selection$weights[pending, , drop = FALSE], rule, grid, bin, NULL)
+        if (!is.null(previous)) {
+          error <- abs(current - previous)
+          scale <- apply(current, 1L, max)
+          ok <- rowSums(error > control$relative_tolerance * scale) == 0L
+          plain[pending[ok], ] <- current[ok, , drop = FALSE]
+          pending <- pending[!ok]
+          current <- current[!ok, , drop = FALSE]
+        }
+        previous <- current
+      }
+      if (length(pending)) {
+        .plot_error(sprintf("The conditional selection integral did not converge for study %d, draw %d.",
+                            j, rows[pending[1L]]), "RoBMA_zplot_integration_error")
+      }
+    }
+    result <- result + plain
+  }
+  result / length(a$y)
+}
+
 as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_samples = 10000,
                           conditioning_depth = "marginal",
                           integration_control = set_selection_likelihood_control(), ...) {
@@ -202,12 +294,13 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_s
   data <- .z_design(object, significance_level, conditioning_depth, integration_control)
   projection <- .z_vector_target(a)
   rows <- .chart_rows(nrow(a$draws), max_samples)
-  if (.z_retained(a) && is.null(projection)) {
+  conditional_selected <- conditioning_depth != "marginal" && .selected(a)
+  if (.z_retained(a) && is.null(projection) && conditioning_depth == "marginal") {
     terms <- .z_cluster(a, rows, TRUE, data$integration_control, threshold = significance_level)
     weight <- terms[, 1L]
     edr <- terms[, 2L] / weight
   } else {
-    pop <- .z_population(a, rows, TRUE, conditioning_depth, !is.null(projection))
+    pop <- .z_population(a, rows, TRUE, conditioning_depth, !is.null(projection) || conditional_selected)
     discovery <- stats::pnorm(-significance_level, pop$mu, pop$sd) +
       stats::pnorm(significance_level, pop$mu, pop$sd, lower.tail = FALSE)
     weight <- rowMeans(pop$inverse)
@@ -220,9 +313,19 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_s
                  missing_count = "univariate_convention", missing_count_reason = NULL)
   if (!is.null(projection)) {
     target[names(projection)] <- projection
-    target$reference <- "pre_selection_gaussian"
+    target$reference <- if (conditional_selected) "conditional_pre_selection_gaussian" else "pre_selection_gaussian"
     target$missing_count <- "unavailable"
-    target$missing_count_reason <- "Relative selection weights do not identify an absolute publication probability."
+    target$missing_count_reason <- if (conditional_selected) {
+      "Relative selection weights and conditional selection targets do not identify an absolute missing-study count."
+    } else {
+      "Relative selection weights do not identify an absolute publication probability."
+    }
+    weight <- NULL
+  } else if (conditional_selected) {
+    target$fitted <- "product"
+    target$reference <- "conditional_pre_selection_gaussian"
+    target$missing_count <- "unavailable"
+    target$missing_count_reason <- "Conditional selection targets do not identify an absolute missing-study count."
     weight <- NULL
   }
   z <- list(source = a$source, max_samples = max_samples,
@@ -341,19 +444,23 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
 }
 
 .z_slices <- function(rows, a, grid, side, control, depth, extrapolate, vector) {
-  if (.z_retained(a) && (!extrapolate || !vector)) {
-    return(.z_cluster(a, rows, extrapolate, control, grid, side))
-  }
-  if (!is.null(a$selection) && vector && !extrapolate) {
-    values <- .selection_z_density(a, rows, grid, side, control)
+  conditional_selected <- depth != "marginal" && .selected(a)
+  if (!extrapolate && !is.null(a$selection)) {
+    values <- .selection_z_density(a, rows, grid, side, control, depth = depth)
     .plot_require(is.matrix(values) && nrow(values) == length(rows) && ncol(values) == length(grid) &&
                   all(is.finite(values) & values >= 0), "Invalid joint-selection projection.")
     return(values)
   }
-  pop <- .z_population(a, rows, extrapolate, depth, vector && extrapolate)
+  if (!extrapolate && conditional_selected) {
+    return(.z_conditional_selected(a, rows, depth, control, grid, side))
+  }
+  if (.z_retained(a) && depth == "marginal" && (!extrapolate || !vector)) {
+    return(.z_cluster(a, rows, extrapolate, control, grid, side))
+  }
+  pop <- .z_population(a, rows, extrapolate, depth, (vector || conditional_selected) && extrapolate)
   selected <- !extrapolate && !is.null(pop$selection)
   if (selected) {
-    bin <- 1L + findInterval(grid, pop$selection$cuts) - as.integer(side < 0L)
+    bin <- .z_bin(grid, side, a$bias)
     studies <- which(!a$bias$exempt)
   }
   slices <- vapply(seq_along(grid), function(j) {
@@ -412,7 +519,8 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   line <- data.frame(x = grid, y = colMeans(slices), y_lCI = bound[1L, ], y_uCI = bound[2L, ])
   list(curve = line, plot_ci = plot_ci, col = col, extrapolate = extrapolate,
        target = list(probs = probs, depth = conditioning_depth, draws = length(rows),
-                     reference = if (!extrapolate) "fitted" else if (vector) "pre_selection_gaussian"
+                     reference = if (!extrapolate) "fitted" else if (conditioning_depth != "marginal" && .selected(a))
+                       "conditional_pre_selection_gaussian" else if (vector) "pre_selection_gaussian"
                        else "univariate_extrapolation"))
 }
 
