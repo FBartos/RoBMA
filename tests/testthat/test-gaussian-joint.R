@@ -382,6 +382,15 @@ test_that("a cluster-level factor can switch under equivalent Gaussian represent
   b <- check(RoBMA, sei = rep(se,nrow(d)), cluster = d$g, prior_heterogeneity_null = NULL, prior_heterogeneity = point(tau),
         prior_heterogeneity_allocation = point(rho), prior_bias_null = NULL,
         prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1,1))))
+  neutral <- prior_weightfunction("one-sided", .025, wf_fixed(c(1,1)))
+  check(RoBMA.mv, V=diag(within,nrow(d)), random=~1|g,
+        prior_heterogeneity=point(sqrt(shared)), prior_heterogeneity_null=NULL,
+        prior_bias=neutral, prior_bias_null=NULL)
+  check(RoBMA.mv, V=diag(se^2,nrow(d)), random=list(group=~1|g,row=~1|id),
+        prior_heterogeneity_null=NULL, scale=list(group=~1,row=~1),
+        prior_scale=list(group=list(intercept=point(sqrt(shared))),
+                         row=list(intercept=point(sqrt(within - se^2)))),
+        prior_bias=neutral, prior_bias_null=NULL)
   # The restored innovations have a known conditional Normal law, given
   # the selected coefficient and observed group mean.
   for (fit in list(a,b)) {
@@ -391,5 +400,66 @@ test_that("a cluster-level factor can switch under equivalent Gaussian represent
     noise <- (fit$draws[, "gamma[2]"] - conditional) / sqrt(variance)
     expect_lt(abs(mean(noise)), .15)
     expect_lt(abs(mean(noise^2)-1), .25)
+  }
+})
+
+test_that("whitened gate proposals use the observation basis for every column", {
+  previous <- RoBMA.options()
+  on.exit(do.call(RoBMA.options, previous), add = TRUE)
+  RoBMA.options(selection.sampler="slice.coarse", sampler.joint="auto")
+  d <- data.frame(id = seq_len(12), cl = rep(1:4, each=3),
+                  y = c(.45,.30,.50,-.10,.05,0,.35,.25,.40,.60,.55,.45))
+  V <- diag(.04,12) + .03 * outer(d$cl,d$cl,"==")
+  logp <- function(M) {
+    -.5 * (as.numeric(determinant(M, logarithm = TRUE)$modulus) + sum(d$y * solve(M, d$y)))
+  }
+  for (tau in c(0,.2)) {
+    S <- V + diag(tau^2, 12)
+    inclusion <- plogis(logp(S + .5^2) - logp(S))
+    center <- sum(solve(S, d$y)) / (1/.5^2 + sum(solve(S)))
+    fit <- function(...) BMA.mv(yi=y, V=V, data=d, measure="SMD", ...,
+      prior_effect=prior("normal",list(0,.5)), prior_effect_null=prior("point",list(0)),
+      known_v_parameterization="whitened", chains=2L, sample=1800L, adapt=400L, burnin=150L,
+      parallel=FALSE, seed=42L, silent=TRUE, convergence_checks=NULL)
+    f <- if (tau==0) fit(random=NULL) else fit(random=~1|id,
+      prior_heterogeneity=prior("point",list(tau)), prior_heterogeneity_null=NULL)
+    expect_lt(abs(mean(f$analysis$events[, "intercept"]) - inclusion), .05)
+    expect_lt(abs(mean(f$analysis$draws[, "mu_intercept"]) - inclusion * center), .025)
+  }
+})
+
+test_that("a mean-centered random effect keeps a reversible gate proposal", {
+  previous <- RoBMA.options()
+  on.exit(do.call(RoBMA.options, previous), add = TRUE)
+  RoBMA.options(selection.sampler="slice.coarse", sampler.joint="auto")
+  d <- data.frame(cl=rep(1:4, each=3),
+                  y=c(.45,.30,.50,-.10,.05,0,.35,.25,.40,.60,.55,.45))
+  K <- outer(d$cl,d$cl,"==")
+  V <- diag(.04,12) + .03*K
+  # The latent intercept prior is centered on mu. Its observation
+  # contribution subtracts mu, so the complete predictor is unsuitable
+  # for constructing a reversible shift of that same mu.
+  fit <- function(fun, ...) fun(yi=y, V=V, random=~1|cl, data=d, measure="SMD", ...,
+    prior_effect=prior("normal",list(0,.5)), prior_effect_null=prior("point",list(0)),
+    prior_heterogeneity=prior_random(cl=random_block(parameterization="mean_centered")),
+    prior_heterogeneity_null=NULL, chains=2L, sample=4000L, adapt=500L, burnin=500L,
+    parallel=FALSE, seed=42L, silent=TRUE, convergence_checks=NULL)
+  neutral <- prior_weightfunction("one-sided", .025, wf_fixed(c(1,1)))
+  for (f in list(fit(BMA.mv), fit(RoBMA.mv, prior_bias=neutral, prior_bias_null=NULL))) {
+    a <- f$analysis
+    gate <- a$model$gates[["intercept"]]
+    sites <- a$model$sampler_sites
+    index <- match(gate, vapply(sites, function(s) s$node, ""))
+    expect_identical(sites[[index]]$working$predictor, "eta")
+    evidence <- function(on) {
+      density <- function(tau) {
+        S <- V + tau^2*K + on*.5^2
+        logp <- -.5 * (as.numeric(determinant(S, logarithm=TRUE)$modulus) + sum(d$y * solve(S,d$y)))
+        exp(logp + BayesTools::bt_log_density(a$priors$tau,tau))
+      }
+      integrate(Vectorize(density), 0, Inf, rel.tol=1e-8)$value
+    }
+    odds <- evidence(1) / evidence(0)
+    expect_lt(abs(mean(a$events[,"intercept"]) - odds/(1+odds)), .085)
   }
 })

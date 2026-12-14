@@ -59,6 +59,13 @@
   model <- spec$model
   if (length(model$modifiers) || length(model$aliases)) return(sites)
   ids <- model$design$ids
+  # The working offset must be unchanged in both directions. In a
+  # mean-centered block the observation predictor subtracts a coefficient
+  # that also enters the latent prior. Use only the fixed predictor for
+  # proposing in that chart. Both factors remain in the acceptance ratio.
+  centered_mean <- any(vapply(spec$random_backend, function(block) {
+    identical(block$mode, "mean_centered")
+  }, logical(1)))
   for (group in groups) {
     if (!group$method %in% c("LocationBlock","JointCluster","IndependentBiasJoint")) next
     for (gate in intersect(group$nodes,unname(model$gates))) {
@@ -80,13 +87,14 @@
         weight=if (is.null(spec$weights)) rep(1,length(spec$y)) else spec$weights,
         se=if (!scalar) spec$se, spread=!scalar && is.null(spec$component_scale),
         predictor=if (scalar) "linear" else "eta")
-      if (scalar && isTRUE(spec$multilevel) && is.null(spec$mv) &&
-          length(spec$latent$indices$gamma) &&
-          all(paste0("auxiliary",spec$latent$indices$gamma) %in% group$nodes)) {
-        sites[[gate]]$working$loading <- "spread[i]*sqrt(rho)"
-        sites[[gate]]$working$membership <- "membership[]"
-      }
-      if (!is.null(working) && is.null(spec$weights)) {
+      if (length(working$innovations) && all(working$innovations %in% group$nodes)) {
+        w <- sites[[gate]]$working
+        w$loading <- working$loading
+        w$membership <- working$membership
+        w$se <- NULL
+        w$predictor <- working$predictor
+        sites[[gate]]$working <- w
+      } else if (length(working$blocks) && is.null(spec$weights) && !centered_mean) {
         w <- sites[[gate]]$working
         if (!is.null(working$rotation)) {
           w$X <- working$rotation %*% w$X
@@ -102,7 +110,7 @@
   sites
 }
 
-.sampler_groups <- function(spec, sites, gaussian) {
+.sampler_groups <- function(spec, sites, gaussian, working) {
   policy <- spec$sampler_policy
   if (policy$selection.sampler=="jags.default") return(list())
   corrected <- policy$selection.sampler=="slice.coarse" && .selected(spec) && !policy$all_sources_conditioned
@@ -145,10 +153,9 @@
                (automatic && (clustered || spec$has_mods))) {
       method <- if (joint %in% c("clustered","clustered.scale")) "JointCluster" else "LocationBlock"
       if (!"branch" %in% trace) location <- c(location,bias)
-      if (isTRUE(spec$multilevel) && is.null(spec$mv) && is.null(spec$selection) &&
-          spec$has_mods && length(intersect(location,unname(spec$model$gates))) &&
-          length(spec$latent$indices$gamma)) {
-        location <- c(location,paste0("auxiliary",spec$latent$indices$gamma))
+      if (spec$has_mods && length(intersect(location,unname(spec$model$gates))) &&
+          length(working$innovations) && all(working$innovations %in% available)) {
+        location <- c(location,working$innovations)
       }
       assign_group(method,location)
     }
@@ -229,11 +236,11 @@
     gaussian <- .gaussian_joint_plan(spec)
     if (!is.null(gaussian) && spec$multilevel) {
       gaussian$innovations <- paste0("auxiliary", spec$latent$indices$gamma)
-      gaussian$loading <- "spread[i]*sqrt(rho)"
-      gaussian$membership <- "membership[]"
+      gaussian$loading <- working$loading
+      gaussian$membership <- working$membership
     }
   }
-  groups <- .sampler_groups(spec,sites,gaussian)
+  groups <- .sampler_groups(spec,sites,gaussian,working)
   if (!length(groups)) return(spec)
   if (!is.null(gaussian)) {
     gaussian$y <- spec$y

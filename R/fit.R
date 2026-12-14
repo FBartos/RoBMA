@@ -30,8 +30,11 @@
       between <- spec$mv$expr[spec$mv$between]
       within <- if (length(spec$mv$blocks) == 1L) "0" else spec$mv$expr[3L - spec$mv$between]
     }
+    loading <- sprintf("spread[i] * sqrt(%s)", between)
+    working <- list(predictor="linear", loading=loading, membership="membership[]",
+                    innovations=paste0("auxiliary",latent$indices$gamma))
     code <- c(code, "for(i in 1:N){",
-      sprintf("  linear[i] <- eta[i] + spread[i] * sqrt(%s) * gamma[membership[i]]", between),
+      sprintf("  linear[i] <- eta[i] + %s * gamma[membership[i]]", loading),
       sprintf("  within[i] <- spread[i] * sqrt(%s)", within), "}")
   } else {
     code <- c(code, "for(i in 1:N){ linear[i] <- eta[i]; within[i] <- spread[i] }")
@@ -446,8 +449,9 @@ print.RoBMA_data <- function(x, n = 6, ...) {
     data$eigenvalue <- e$values
     data$rotated <- drop(data$rotate %*% spec$y)
     data$extra <- if (length(K)) K[[1L]][1L,1L] else 0
-    code <- c(code,"for(i in 1:N){",
-              "rotated[i] ~ dnorm(inprod(rotate[i,],meanY[]),1/(eigenvalue[i]+extra*tau^2))","}")
+    code <- c(sub("meanY","unrotated",code,fixed=TRUE), "for(i in 1:N){",
+              "meanY[i] <- inprod(rotate[i,],unrotated[])",
+              "rotated[i] ~ dnorm(meanY[i],1/(eigenvalue[i]+extra*tau^2))","}")
     return(list(code=code, data=data,
                 working=list(blocks=as.list(seq_len(n)), rotation=data$rotate, predictor="meanY",
                              covariance=sprintf("eigenvalue[%d]+extra*tau^2",seq_len(n)))))
