@@ -164,11 +164,6 @@
 }
 
 .point_evidence <- function(a, target, threshold, conditional, method, control, label) {
-  if (any(vapply(target$cases, function(s) length(s$additional) > 0L, logical(1)))) {
-    stop(errorCondition("A nested variance allocation with more than two random shares supports region tests only.",
-                        class = c("BayesTools_inexact_ordinate", "BayesTools_hypothesis_ordinate",
-                                  "BayesTools_hypothesis_unavailable"), call = NULL))
-  }
   prior <- .prior_at(a, target, threshold, conditional)
   if (prior$atom > 0) {
     stop(errorCondition("A point mass at this null precludes a Savage-Dickey comparison. Resolve inclusion first.",
@@ -188,6 +183,7 @@
   active <- !as.logical(z$atom)
   requested <- threshold
   jacobian <- 1
+  variance_zero <- FALSE
   if (is.null(target$cases)) {
     x <- as.numeric(z$values)[active]
   } else {
@@ -200,14 +196,20 @@
       jacobian <- jacobian / threshold
     }
     if (target$power == 2L) {
-      threshold <- sqrt(threshold)
-      jacobian <- jacobian * 2 * threshold
+      if (threshold == 0) {
+        variance_zero <- TRUE
+        x <- x^2
+      } else {
+        threshold <- sqrt(threshold)
+        jacobian <- jacobian * 2 * threshold
+      }
     }
   }
   if (!length(x)) .density_stop("No continuous draws under the requested event.")
   diagnostics <- NULL
   if (method %in% c("qCMDE", "IWMDE")) {
-    estimate <- .ordinate_result(a, target, z, threshold, method, control, label)
+    estimate <- .ordinate_result(a, target, z, threshold, method, control, label,
+                                 variance_scale = variance_zero)
     density <- estimate$density
     diagnostics <- estimate$diagnostics
   } else {
@@ -220,6 +222,7 @@
       bounds <- if (!is.null(target$cases)) .scalar_bounds(z) else {
         BayesTools::bt_continuous_support(a$fit$model, target$weights, conditional, target$gate)
       }
+      if (variance_zero) bounds <- pmax(0, bounds)^2
       bw <- stats::bw.nrd0(x)
       density <- BayesTools::bt_reflect_kde(x, threshold, bounds = bounds, bw = bw) *
         (length(x) / length(z$values))
@@ -862,16 +865,18 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
       s$include && (!s$fixed || any(s$scale_shift$prior$sd > 0))
     }, logical(1)))
     methods <- c("KDE", "normal", "qCMDE", if (identical(a$family, "normal")) "IWMDE")
-    nested <- any(vapply(t$cases, function(s) length(s$additional) > 0L, logical(1)))
+    nested_nonbeta <- any(vapply(t$cases, function(s) {
+      length(s$additional) > 0L && is.null(.extract_beta_shapes(c(list(s$split, s$secondary), s$additional)))
+    }, logical(1)))
     if (any(vapply(t$cases, function(s) !is.null(s$exchange), logical(1)))) {
       methods <- c("KDE","normal")
     }
-    point <- cont && !nested
+    point <- cont && !nested_nonbeta
     selector <- if (t$component == "random" && grepl(": ", name, fixed = TRUE)) paste0("(mu) ", name) else name
     result[[length(result) + 1L]] <- data.frame(alias = name, parameter = selector, component = t$component,
       term = name, bracket = FALSE, point_test = point, direction_test = cont, contrast_test = NA,
       point_test_methods = if (point) paste(methods, collapse = ", ") else "",
-      contrast_test_methods = NA_character_, reason = if (nested) "Only regions are available for this nested variance allocation." else if (cont) "" else "The quantity is fixed.")
+      contrast_test_methods = NA_character_, reason = if (nested_nonbeta) "Only regions are available for this nested variance allocation." else if (cont) "" else "The quantity is fixed.")
   }
   do.call(rbind, result)
 }

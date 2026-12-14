@@ -76,10 +76,45 @@
   .joint_log_lik(a, draws)
 }
 
+.split_beta_log_density_combined <- function(split, value, total, variance_scale = FALSE) {
+  law <- split$law
+  rev_flag <- isTRUE(split$reverse)
+  limits <- if (rev_flag) 1 - c(law$upper, law$lower) else c(law$lower, law$upper)
+  p <- if (variance_scale) value / total else (value / total)^2
+  out <- rep(-Inf, length(value))
+  in_dom <- is.finite(p) & p >= limits[1L] & p <= limits[2L] & value >= 0
+  if (!any(in_dom)) return(out)
+  if (identical(law$distribution, "beta")) {
+    a <- if (rev_flag) law$parameters$beta else law$parameters$alpha
+    b <- if (rev_flag) law$parameters$alpha else law$parameters$beta
+    x0 <- 0.5 * (law$lower + law$upper)
+    log_c <- BayesTools::bt_log_density(law, x0) -
+      (law$parameters$alpha - 1) * log(x0) - (law$parameters$beta - 1) * log1p(-x0)
+    if (variance_scale) {
+      u <- p[in_dom]
+      t1 <- if (abs(a - 1) <= 1e-12) rep(0, length(u)) else ifelse(u == 0, if (a > 1) -Inf else Inf, (a - 1) * log(u))
+      t2 <- if (abs(b - 1) <= 1e-12) rep(0, length(u)) else ifelse(u == 1, if (b > 1) -Inf else Inf, (b - 1) * log1p(-u))
+      out[in_dom] <- log_c + t1 + t2 - log(total[in_dom])
+    } else {
+      r <- value[in_dom] / total[in_dom]
+      t1 <- if (abs(2 * a - 1) <= 1e-12) rep(0, length(r)) else ifelse(r == 0, if (2 * a > 1) -Inf else Inf, (2 * a - 1) * log(r))
+      t2 <- if (abs(b - 1) <= 1e-12) rep(0, length(r)) else ifelse(r == 1, if (b > 1) -Inf else Inf, (b - 1) * log1p(-r^2))
+      out[in_dom] <- log_c + log(2 / total[in_dom]) + t1 + t2
+    }
+    return(out)
+  }
+  if (variance_scale) {
+    out[in_dom] <- log(.split_law(split, p[in_dom])$density) - log(total[in_dom])
+  } else {
+    out[in_dom] <- log(.split_law(split, p[in_dom])$density) + log(2 * value[in_dom] / total[in_dom]^2)
+  }
+  out
+}
+
 # Condition on all nuisance draws, including allocations shared across
 # coefficients. A fixed SD with a random share is sampled through the
 # allocation. Otherwise vary the SD, retaining the realized share.
-.scalar_plan <- function(a, projection, rows, method) {
+.scalar_plan <- function(a, projection, rows, method, variance_scale = FALSE) {
   if (any(vapply(projection$branches, function(s) !is.null(s$exchange), logical(1)))) {
     .density_stop("A projected correlation has no single conditional coordinate. Use 'density_method = \"KDE\"'.",
                   kind = "method")
@@ -147,9 +182,15 @@
       id <- s$split$id
       limits <- c(s$split$law$lower, s$split$law$upper)
       if (s$split$reverse) limits <- 1 - rev(limits)
-      shift[use] <- s$shift * secondary
-      lower[use] <- shift[use] * sqrt(limits[1L])
-      upper[use] <- shift[use] * sqrt(limits[2L])
+      if (variance_scale) {
+        shift[use] <- (s$shift * secondary)^2
+        lower[use] <- shift[use] * limits[1L]
+        upper[use] <- shift[use] * limits[2L]
+      } else {
+        shift[use] <- s$shift * secondary
+        lower[use] <- shift[use] * sqrt(limits[1L])
+        upper[use] <- shift[use] * sqrt(limits[2L])
+      }
     } else {
       id <- s$id
       shift[use] <- s$shift
@@ -164,11 +205,20 @@
       }
       scale[use] <- scale[use] * secondary
       bounds <- sort(s$slope * c(s$law$lower, s$law$upper))
-      lower[use] <- shift[use] + bounds[1L] * (scale[use] / s$slope)
-      upper[use] <- shift[use] + bounds[2L] * (scale[use] / s$slope)
+      lo_sd <- shift[use] + bounds[1L] * (scale[use] / s$slope)
+      hi_sd <- shift[use] + bounds[2L] * (scale[use] / s$slope)
+      if (variance_scale) {
+        if (any(lo_sd < 0)) .density_stop("Variance-coordinate evaluation requires nonnegative SD support.", kind = "method")
+        lower[use] <- lo_sd^2
+        upper[use] <- hi_sd^2
+      } else {
+        lower[use] <- lo_sd
+        upper[use] <- hi_sd
+      }
     }
     moving <- c(moving, id)
   }
+  if (variance_scale) x <- x^2
   shared <- .shared_sd_axes(a, moving)
   location <- if (is.null(shared)) .location(a)[rows, , drop = FALSE]
   kernel <- function(i, candidate) {
@@ -180,9 +230,29 @@
       value <- candidate[use]
       if (s$slope == 0) {
         total <- shift[i[use]]
-        p <- (value / total)^2
+        p <- if (variance_scale) value / total else (value / total)^2
         selected <- .replace_share(selected, use, s$split, p)
-        log_density[use] <- log(.split_law(s$split, p)$density) + log(2 * value / total^2)
+        log_density[use] <- .split_beta_log_density_combined(s$split, value, total, variance_scale)
+      } else if (variance_scale) {
+        multiplier <- scale[i[use]]
+        sd_val <- sqrt(pmax(0, value))
+        raw <- (sd_val - shift[i[use]]) / multiplier
+        if (!is.null(s$allocation)) {
+          selected <- .replace_share(selected, use, s$allocation, raw)
+        } else selected[use, s$id] <- raw
+        ld <- rep(-Inf, length(value))
+        pos <- value > 0
+        if (any(pos)) {
+          ld[pos] <- BayesTools::bt_log_density(s$law, raw[pos]) - log(2 * abs(multiplier[pos]) * sd_val[pos])
+        }
+        zero_pt <- value == 0
+        if (any(zero_pt)) {
+          if (all(shift[i[use]][zero_pt] == 0)) {
+            fv0 <- vapply(abs(multiplier[zero_pt]), function(m) .law_variance_zero_density(s$law, m), 0)
+            ld[zero_pt] <- log(fv0)
+          }
+        }
+        log_density[use] <- ld
       } else {
         multiplier <- scale[i[use]]
         raw <- (value - shift[i[use]]) / multiplier
@@ -430,7 +500,8 @@
        log_link = !is.null(time) || component_slope)
 }
 
-.ordinate_result <- function(a, target, projected, at, method, control, label, plot = FALSE) {
+.ordinate_result <- function(a, target, projected, at, method, control, label, plot = FALSE,
+                             variance_scale = FALSE) {
   .density_check_family(a, method)
   bt_control <- control
   if (is.list(bt_control) && "integration_control" %in% names(bt_control)) {
@@ -446,7 +517,7 @@
   rows <- which(keep)[active]
   tag <- if (plot) "plot" else "ordinate"
   result <- tryCatch({
-    plan <- if (!is.null(target$cases)) .scalar_plan(a, projected, rows, method) else {
+    plan <- if (!is.null(target$cases)) .scalar_plan(a, projected, rows, method, variance_scale = variance_scale) else {
       .ordinate_plan(a, target$weights, rows, method)
     }
     out <- BayesTools::bt_ordinate(

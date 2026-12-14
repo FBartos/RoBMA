@@ -125,16 +125,22 @@ test_that("a nested SD uses each ancestor once and respects the allocation scale
     quantities <- hypothesis_quantities(fit, transform_scaled = FALSE)
     axis <- quantities[quantities$parameter == "(mu) study: tau(x)", ]
     expect_true(axis$direction_test)
-    expect_identical(axis$point_test, depth == 2L)
+    expect_true(axis$point_test)
     test <- function(label) hypothesis(fit, paste(label, "= .2"), density_method = "KDE",
                                        standardized_coefficients = TRUE, include_densities = TRUE)
     expect_true(is.finite(test(total)$BF10))
-    if (depth == 2L) {
-      exact <- stats::integrate(function(t) {
+    exact <- if (depth == 2L) {
+      stats::integrate(function(t) {
         .4 / t^2 * (2 * log(t / .2)) * stats::dgamma(t, 2, 2)
       }, .2, Inf, rel.tol = 1e-10)$value
-      expect_equal(test(slopes)$prior_density, exact, tolerance = 1e-5)
-    } else expect_error(test(slopes), "nested variance allocation", class = "BayesTools_inexact_ordinate")
+    } else {
+      stats::integrate(function(t) {
+        h <- 2 * log(t / .2)
+        (2 / .2) * stats::dgamma(h, 3) * stats::dgamma(t, 2, 2)
+      }, .2, Inf, rel.tol = 1e-10)$value
+    }
+    expect_equal(test(slopes)$prior_density, exact, tolerance = 1e-5)
+    expect_true(is.finite(test(slopes)$BF10))
   }
 })
 

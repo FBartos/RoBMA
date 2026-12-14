@@ -987,6 +987,63 @@
   fv0 * eu
 }
 
+.multi_split_zero_density <- function(state, power = 1L) {
+  splits <- c(list(state$split, state$secondary), state$additional)
+  asymps <- lapply(splits, .split_zero_asymptotic)
+  alphas <- vapply(asymps, function(x) x$order, 0)
+  coeffs <- vapply(asymps, function(x) x$coeff, 0)
+  k <- if (state$slope == 0) state$shift else abs(state$slope)
+  a_T <- if (state$slope == 0) {
+    Inf
+  } else if (state$shift == 0) {
+    .law_zero_order(state$law)
+  } else {
+    r0 <- -state$shift / state$slope
+    if (r0 < state$law$lower || r0 > state$law$upper) Inf
+    else if (is.finite(BayesTools::bt_log_density(state$law, r0))) 1 else Inf
+  }
+  inv_moment_split <- function(sp, p) {
+    limits <- if (isTRUE(sp$reverse)) 1 - c(sp$law$upper, sp$law$lower) else c(sp$law$lower, sp$law$upper)
+    if (sp$law$distribution == "beta" && limits[1L] == 0 && limits[2L] == 1) {
+      sh <- sp$law$parameters
+      if (isTRUE(sp$reverse)) sh <- rev(sh)
+      return(exp(lbeta(sh[[1L]] - p, sh[[2L]]) - lbeta(sh[[1L]], sh[[2L]])))
+    }
+    stats::integrate(function(u) .split_law(sp, u)$density * u^(-p),
+                     limits[1L], limits[2L], rel.tol = 1e-8, abs.tol = 1e-12)$value
+  }
+  if (power == 2L) {
+    exps <- c(a_T / 2, alphas)
+    lead <- min(exps)
+    mult <- sum(abs(exps - lead) <= 1e-12)
+    if (lead < 1 || (lead == 1 && mult > 1L)) return(Inf)
+    if (lead > 1) return(0)
+    if (abs(a_T / 2 - 1) <= 1e-12) {
+      fv0 <- .law_variance_zero_density(state$law, k)
+      return(fv0 * prod(vapply(splits, inv_moment_split, 0, p = 1)))
+    }
+    m <- which.min(alphas)
+    t_inv2 <- if (state$slope == 0) 1 / k^2 else .law_inv_moment(state$law, 2) / k^2
+    others <- if (length(splits) > 1L) prod(vapply(splits[-m], inv_moment_split, 0, p = 1)) else 1
+    return(coeffs[m] * t_inv2 * others)
+  }
+  exps <- c(a_T, 2 * alphas)
+  lead <- min(exps)
+  mult <- sum(abs(exps - lead) <= 1e-12)
+  if (lead < 1 || (lead == 1 && mult > 1L)) return(Inf)
+  if (lead > 1) return(0)
+  if (abs(a_T - 1) <= 1e-12) {
+    f0 <- if (state$shift == 0) exp(BayesTools::bt_log_density(state$law, 0)) else {
+      exp(BayesTools::bt_log_density(state$law, -state$shift / state$slope))
+    }
+    return((f0 / k) * prod(vapply(splits, inv_moment_split, 0, p = 0.5)))
+  }
+  m <- which.min(alphas)
+  t_inv1 <- if (state$slope == 0) 1 / k else .law_inv_moment(state$law, 1) / k
+  others <- if (length(splits) > 1L) prod(vapply(splits[-m], inv_moment_split, 0, p = 0.5)) else 1
+  2 * coeffs[m] * t_inv1 * others
+}
+
 # Work on the SD scale even when reporting a variance. A positive point
 # has the same BF on either scale, with a Jacobian on both densities.
 .scalar_probability <- function(state, at) {
@@ -1067,18 +1124,7 @@
           p$density <- .split_zero_density(s, 2L)
         } else if (!is.null(s$split) && !is.null(s$secondary) && is.null(s$exchange) &&
                    is.null(s$rotation) && is.null(s$scale_shift)) {
-          # Product of >= 2 independent Beta shares on variance scale V = T^2 * prod U_j:
-          # f_V(0+) diverges whenever min(a_T/2, alpha_j) < 1 OR there is a tie at 1.
-          splits <- c(list(s$split, s$secondary), s$additional)
-          alphas <- vapply(splits, function(sp) .split_zero_asymptotic(sp)$order, 0)
-          a_t <- if (s$slope == 0) Inf else .law_zero_order(s$law) / 2
-          exps <- c(a_t, alphas)
-          lead <- min(exps)
-          if (lead < 1 || (lead == 1 && sum(exps == 1) > 1L)) {
-            p$density <- Inf
-          } else if (lead > 1) {
-            p$density <- 0
-          }
+          p$density <- .multi_split_zero_density(s, 2L)
         } else if (is.null(s$split) && is.null(s$secondary) && is.null(s$exchange) &&
                    is.null(s$rotation) && is.null(s$scale_shift) && s$shift == 0 && s$slope > 0) {
           p$density <- .law_variance_zero_density(s$law, s$slope)

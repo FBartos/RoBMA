@@ -165,37 +165,60 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 # BayesTools binds the model and auxiliary priors. Publication models add
 # coordinates on the original prior scale. By Dirichlet neutrality the
 # successive ratios of tail masses are independent Betas, even when two
-# observed intervals share the same local publication weight.
-.bias_bridge_spec <- function(a) {
-  if (length(a$fit$model$gates)) {
-    .unsupported("Bridge sampling for a product-space ensemble")
-  }
+# observed intervals share the same local publication weight or when a
+# coarse/fine pair uses the nested weight parameterization.
+.bias_branch_spec <- function(a, j) {
   b <- a$bias
-  if (is.null(b)) return(NULL)
-  if (length(b$branches) != 1L) .unsupported("A joint bridge over multiple bias mechanisms")
-  mechanism <- b$branches[[1L]]
-  if (mechanism$kind %in% c("PET", "PEESE")) {
-    return(list(type = "coefficient", laws = stats::setNames(list(mechanism$law), mechanism$kind)))
+  mechanism <- b$branches[[j]]
+  slope_terms <- intersect(c("PET", "PEESE"), b$kind)
+  n_bins <- length(b$cuts) - 1L
+  omega_names <- if (n_bins > 1L) sprintf("omega[%d]", seq_len(n_bins)) else character()
+
+  zero_slopes <- function(active = character()) {
+    inactive <- setdiff(slope_terms, active)
+    if (length(inactive)) stats::setNames(rep(0, length(inactive)), inactive) else numeric(0)
   }
-  if (mechanism$kind == "none") return(NULL)
+
+  if (mechanism$kind == "none") {
+    return(list(type = "none", branch = j, laws = list(), omega = omega_names,
+                fixed = if (length(omega_names)) rep(1, length(omega_names)) else NULL,
+                map = if (length(omega_names)) seq_along(omega_names) else NULL,
+                constants = c(bias_indicator = as.numeric(j), zero_slopes())))
+  }
+  if (mechanism$kind %in% c("PET", "PEESE")) {
+    return(list(type = "coefficient", branch = j,
+                laws = stats::setNames(list(mechanism$law), mechanism$kind),
+                omega = omega_names,
+                fixed = if (length(omega_names)) rep(1, length(omega_names)) else NULL,
+                map = if (length(omega_names)) seq_along(omega_names) else NULL,
+                constants = c(bias_indicator = as.numeric(j), zero_slopes(mechanism$kind))))
+  }
   if (mechanism$kind != "selection") .unsupported("This publication mechanism in a joint bridge")
-  bins <- b$map[[1L]]
+  bins <- b$map[[j]]
   local <- seq_len(length(mechanism$steps) + 1L)
   omega <- sprintf("omega[%d]", seq_along(bins))
   if (anyNA(match(local, bins)) || !all(omega %in% colnames(a$draws))) {
     .evidence_error("Selection coordinates do not cover the declared weight intervals.")
   }
   weights <- mechanism$weights
-  plan <- list(type = weights$type, map = bins, omega = omega, local = omega[match(local, bins)])
+  plan <- list(type = weights$type, branch = j, map = bins, omega = omega,
+               local = omega[match(local, bins)],
+               constants = c(bias_indicator = as.numeric(j), zero_slopes()))
   if (weights$type == "fixed") {
     plan$fixed <- weights$omega
+    plan$laws <- list()
   } else if (weights$type == "cumulative") {
     alpha <- weights$alpha
-    plan$laws <- lapply(local[-length(local)], function(j) {
-      BayesTools::prior("beta", list(sum(alpha[-seq_len(j)]), alpha[j]))
+    plan$laws <- lapply(local[-length(local)], function(k) {
+      BayesTools::prior("beta", list(sum(alpha[-seq_len(k)]), alpha[k]))
     })
     names(plan$laws) <- paste0("weight_ratio", local[-1L])
-    plan$odds <- b$odds
+    branch_odds <- if (length(b$odds_by_branch) >= j) b$odds_by_branch[[j]] else NULL
+    if (is.null(branch_odds) && length(b$branches) == 1L) branch_odds <- b$odds
+    if (min(alpha) < 0.5 && is.null(branch_odds)) {
+      .evidence_error("Sparse cumulative selection weights require monitored raw logit coordinates.")
+    }
+    plan$odds <- branch_odds
   } else if (weights$type == "independent") {
     law <- weights$prior
     plan$log_scale <- identical(weights$scale, "log_omega")
@@ -204,6 +227,7 @@ add_loo <- function(object, ...) UseMethod("add_loo")
       value <- if (plan$log_scale) exp(law$parameters$location) else law$parameters$location
       if (!is.finite(value) || (plan$log_scale && value == 0)) .evidence_error("Invalid fixed selection weight.")
       plan$fixed <- c(1, rep(value, length(local) - 1L))
+      plan$laws <- list()
     } else {
       plan$laws <- stats::setNames(rep(list(law), length(local) - 1L), paste0("weight_coordinate", local[-1L]))
     }
@@ -211,7 +235,24 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   plan
 }
 
-.bias_bridge_coordinates <- function(draws, plan) {
+.bias_bridge_spec <- function(a) {
+  b <- a$bias
+  if (is.null(b)) return(NULL)
+  plans <- lapply(seq_along(b$branches), function(j) .bias_branch_spec(a, j))
+  names(plans) <- as.character(seq_along(b$branches))
+  list(branches = plans, prior = b$prior, multi = length(plans) > 1L)
+}
+
+.bias_bridge_coordinates <- function(draws, plan, chains_raw = NULL, rows = NULL) {
+  if (!length(plan$laws)) {
+    return(list(laws = list(), values = matrix(numeric(0), nrow(draws), 0L),
+                constants = plan$constants))
+  }
+  if (length(plan$odds)) {
+    z <- chains_raw[rows, plan$odds, drop = FALSE]
+    colnames(z) <- names(plan$laws)
+    return(list(values = z, laws = plan$laws, logits = names(plan$laws), constants = plan$constants))
+  }
   if (plan$type == "coefficient") {
     block <- draws[, names(plan$laws), drop = FALSE]
   } else if (plan$type == "cumulative") {
@@ -228,7 +269,7 @@ add_loo <- function(object, ...) UseMethod("add_loo")
     }
   }
   colnames(block) <- names(plan$laws)
-  list(values = block, laws = plan$laws)
+  list(values = block, laws = plan$laws, constants = plan$constants)
 }
 
 .integrated_cluster <- function(a) {
@@ -259,33 +300,40 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   if (isTRUE(a$parallel)) RoBMA.get_option("max_cores") else 1L
 }
 
-.bridge_likelihood <- function(a, plan, workers = 1L) {
-  force(plan)
+.bridge_likelihood <- function(a, spec, workers = 1L) {
+  force(spec)
   threads <- if (workers > 1L) 1L else .selection_threads(a)
   # Only the declaration and supplied proposal rows define this evaluation.
   # Keep the chains, previous estimates and sampler state off the socket.
   a <- a$spec
   a$bridge_execution <- list(controller = Sys.getpid(), threads = threads)
   .bridge_callback(function(draws) {
-    if (length(plan$omega)) {
-      if (is.null(plan$fixed)) {
-        free <- draws[, names(plan$laws), drop = FALSE]
-        if (isTRUE(plan$log_scale)) {
-          free <- exp(free)
-          if (any(!is.finite(free) | free == 0)) .evidence_error("A proposed log weight cannot be represented.")
-        }
-        if (plan$type == "cumulative") {
-          for (j in seq_len(ncol(free))[-1L]) free[, j] <- free[, j-1L] * free[, j]
-        }
-        weights <- cbind(1, free)
-      } else {
-        weights <- matrix(plan$fixed, nrow(draws), length(plan$fixed), byrow = TRUE)
+    if (!is.null(spec)) {
+      if (!"bias_indicator" %in% colnames(draws)) {
+        draws <- cbind(draws, bias_indicator = 1)
       }
-      omega <- weights[, plan$map, drop = FALSE]
-      colnames(omega) <- plan$omega
-      draws <- cbind(draws, omega)
+      branch_id <- unique(as.integer(draws[, "bias_indicator"]))
+      if (length(branch_id) != 1L) .evidence_error("Bridge likelihood batch must share one bias branch.")
+      plan <- spec$branches[[as.character(branch_id)]]
+      if (length(plan$omega)) {
+        if (is.null(plan$fixed)) {
+          free <- draws[, names(plan$laws), drop = FALSE]
+          if (isTRUE(plan$log_scale)) {
+            free <- exp(free)
+            if (any(!is.finite(free) | free == 0)) .evidence_error("A proposed log weight cannot be represented.")
+          }
+          if (plan$type == "cumulative") {
+            for (j in seq_len(ncol(free))[-1L]) free[, j] <- free[, j - 1L] * free[, j]
+          }
+          weights <- cbind(1, free)
+        } else {
+          weights <- matrix(plan$fixed, nrow(draws), length(plan$fixed), byrow = TRUE)
+        }
+        omega <- weights[, plan$map, drop = FALSE]
+        colnames(omega) <- plan$omega
+        draws <- cbind(draws, omega)
+      }
     }
-    if (!is.null(a$bias)) draws <- cbind(draws, bias_indicator = 1)
     if (.integrated_cluster(a)) return(rowSums(.cluster_terms(a, "cluster", TRUE, draws)))
     .joint_log_lik(a, draws)
   })
@@ -299,21 +347,39 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 }
 
 .bridge_estimate <- function(a, parallel, cores, repetitions, method, maxiter, silent) {
-  plan <- .bias_bridge_spec(a)
-  extra <- if (length(plan$odds)) {
-    function(draws) {
-      z <- do.call(rbind, lapply(a$fit$execution$chains, function(chain) {
-        as.matrix(chain)[,plan$odds,drop=FALSE]
-      }))
-      colnames(z) <- names(plan$laws)
-      list(values=z, laws=plan$laws, logits=names(plan$laws))
+  spec <- .bias_bridge_spec(a)
+  is_product <- length(a$fit$model$gates) > 0L || length(a$fit$model$mixtures) > 0L ||
+    (!is.null(spec) && isTRUE(spec$multi))
+  chains_raw <- if (!is.null(spec) && any(vapply(spec$branches, function(bp) length(bp$odds) > 0L, logical(1)))) {
+    do.call(rbind, lapply(a$fit$execution$chains, as.matrix))
+  } else NULL
+
+  extra <- NULL
+  discrete <- NULL
+  if (is_product && !is.null(spec)) {
+    discrete <- list(
+      state = as.character(as.integer(a$draws[, "bias_indicator"])),
+      log_prior = stats::setNames(log(spec$prior), names(spec$branches)),
+      extra = function(state_key, rows, physical) {
+        bp <- spec$branches[[state_key]]
+        .bias_bridge_coordinates(physical[rows, , drop = FALSE], bp, chains_raw = chains_raw, rows = rows)
+      }
+    )
+  } else if (!is.null(spec)) {
+    bp <- spec$branches[[1L]]
+    if (length(bp$laws)) {
+      extra <- function(draws) {
+        res <- .bias_bridge_coordinates(draws, bp, chains_raw = chains_raw, rows = seq_len(nrow(draws)))
+        res$constants <- NULL
+        res
+      }
     }
-  } else if (length(plan$laws)) function(draws) .bias_bridge_coordinates(draws, plan)
+  }
   integrated <- if (.integrated_cluster(a)) .auxiliary_names(a, "gamma") else character()
   workers <- if (parallel) cores else 1L
   result <- tryCatch(
-    BayesTools::bt_bridge(a$fit, .bridge_likelihood(a, plan, workers), extra = extra,
-      integrated_auxiliary = integrated, seed = a$controls$seed,
+    BayesTools::bt_bridge(a$fit, .bridge_likelihood(a, spec, workers), extra = extra,
+      integrated_auxiliary = integrated, discrete = discrete, seed = a$controls$seed,
       method = method, repetitions = repetitions, maxiter = maxiter,
       cores = workers, silent = silent),
     bt_bridge_repetition_failure = function(e) {

@@ -305,6 +305,7 @@
   spec$model <- graph$model
   if (length(spec$bias_graph$odds)) {
     spec$bias$odds <- spec$bias_graph$odds
+    spec$bias$odds_by_branch <- spec$bias_graph$odds_by_branch
     spec$model <- BayesTools::bt_model_add_monitors(spec$model, spec$bias$odds)
   }
   spec <- .declare_samplers(spec, graph$working)

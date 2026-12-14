@@ -7,6 +7,19 @@
   prior("beta", list(alpha[j], sum(alpha[-j])))
 }
 
+.product_beta_shapes <- function(law) {
+  if (identical(law$distribution, "beta") && law$lower == 0 && law$upper == 1) {
+    return(list(alpha = law$parameters$alpha, beta = law$parameters$beta))
+  }
+  if (identical(law$distribution, "product")) {
+    l <- .product_beta_shapes(law$left)
+    r <- .product_beta_shapes(law$right)
+    if (is.null(l) || is.null(r)) return(NULL)
+    return(list(alpha = c(l$alpha, r$alpha), beta = c(l$beta, r$beta)))
+  }
+  NULL
+}
+
 .allocated_sd <- function(parts, share, multiplier = 1) {
   lapply(parts, function(part) {
     multiplier <- multiplier * part$multiplier
@@ -20,8 +33,13 @@
       return(.prior_component(.mapped_prior(share, "sqrt", multiplier * total$lower), part$mass))
     }
     nodes <- if (share$distribution == "product") {
-      if (share$left$distribution == "product") .unsupported("An SD with more than two nested beta splits")
-      .cross_nodes(.prior_nodes(share$left), .prior_nodes(share$right), "*")
+      shapes <- .product_beta_shapes(share)
+      if (!is.null(shapes)) {
+        .beta_product_nodes(shapes$alpha, shapes$beta, 48L)
+      } else {
+        if (share$left$distribution == "product") .unsupported("An SD with more than two nested non-beta splits")
+        .cross_nodes(.prior_nodes(share$left), .prior_nodes(share$right), "*")
+      }
     } else .prior_nodes(share, 128L)
     nodes$x <- sqrt(nodes$x)
     .prior_component(.scale_curve(total, nodes, "allocated standard deviation"), part$mass, multiplier)
@@ -53,7 +71,13 @@
   result <- numeric(length(x))
   use <- x > 0 & x < 1
   if (!any(use)) return(result)
-  if (law$left$distribution == "product") .unsupported("A density with more than two nested beta splits")
+  shapes <- .product_beta_shapes(law)
+  if (!is.null(shapes)) {
+    lp <- BayesTools::bt_beta_product_log_pdf(shapes$alpha, shapes$beta, x[use])
+    result[use] <- ifelse(is.finite(lp), exp(lp), 0)
+    return(result)
+  }
+  if (law$left$distribution == "product") .unsupported("A density with more than two nested non-beta splits")
   rule <- .prior_nodes(prior("uniform", list(0, 1)), 128L)
   p <- BayesTools::bt_cdf(law$right, x[use])
   probs <- outer(p, rule$x, function(a, b) a + (1-a)*b)

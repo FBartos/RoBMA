@@ -214,38 +214,177 @@
   list(density = moment("density"), below = boundary + moment("below"), above = moment("above"), atom = 0)
 }
 
-# Condition on each product of retained fractions and integrate the root
-# distribution in its own units. A smooth endpoint map resolves both tails
-# of the beta quantiles. Compare resolutions before using the integral.
+.gl_unit_rule <- function(n) {
+  j <- seq_len(n - 1L)
+  J <- matrix(0, n, n)
+  J[cbind(j, j + 1L)] <- j / sqrt(4 * j^2 - 1)
+  rule <- eigen(J + t(J), symmetric = TRUE)
+  list(x = (rule$values + 1) / 2, w = rule$vectors[1L, ]^2)
+}
+
+.extract_beta_shapes <- function(splits) {
+  ok <- vapply(splits, function(sp) {
+    law <- sp$law
+    identical(law$distribution, "beta") && law$lower == 0 && law$upper == 1
+  }, logical(1))
+  if (!all(ok)) return(NULL)
+  alpha <- vapply(splits, function(sp) {
+    if (isTRUE(sp$reverse)) sp$law$parameters$beta else sp$law$parameters$alpha
+  }, 0)
+  beta <- vapply(splits, function(sp) {
+    if (isTRUE(sp$reverse)) sp$law$parameters$alpha else sp$law$parameters$beta
+  }, 0)
+  list(alpha = alpha, beta = beta)
+}
+
+.beta_product_interval_mass <- function(alpha, beta, lo, hi, n = 48L) {
+  if (hi <= lo) return(0)
+  gl <- .gl_unit_rule(n)
+  a_min <- min(alpha)
+  b_sum <- sum(beta)
+  eval_half <- function(a, b, warp_left, warp_right) {
+    if (b <= a) return(0)
+    span <- b - a
+    if (warp_left) {
+      p <- max(1, 1 / a_min)
+      u <- a + span * gl$x^p
+      log_du <- log(span) + log(p) + (p - 1) * log(gl$x)
+    } else if (warp_right) {
+      q <- max(1, 1 / min(1, b_sum))
+      u <- b - span * gl$x^q
+      log_du <- log(span) + log(q) + (q - 1) * log(gl$x)
+    } else {
+      u <- a + span * gl$x
+      log_du <- rep(log(span), length(gl$x))
+    }
+    lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, u)
+    use <- is.finite(lp)
+    if (!any(use)) return(0)
+    sum(exp(lp[use] + log_du[use]) * gl$w[use])
+  }
+  mid <- 0.5 * (lo + hi)
+  eval_half(lo, mid, lo == 0, FALSE) + eval_half(mid, hi, FALSE, hi == 1)
+}
+
+.beta_product_nodes <- function(alpha, beta, n_half = 48L) {
+  gl <- .gl_unit_rule(n_half)
+  a_min <- min(alpha)
+  b_sum <- sum(beta)
+  p <- max(1, 1 / a_min)
+  q <- max(1, 1 / min(1, b_sum))
+  u_l <- 0.5 * gl$x^p
+  log_du_l <- log(0.5 * p) + (p - 1) * log(gl$x)
+  u_r <- 1 - 0.5 * gl$x^q
+  log_du_r <- log(0.5 * q) + (q - 1) * log(gl$x)
+  u <- c(u_l, u_r)
+  log_du <- c(log_du_l, log_du_r)
+  w <- c(gl$w, gl$w)
+  lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, u)
+  mass <- ifelse(is.finite(lp), exp(lp + log_du) * w, 0)
+  total <- sum(mass)
+  if (!is.finite(total) || total <= 0 || abs(total - 1) > 1e-4) {
+    .density_stop("The nested Beta product quadrature failed normalization checks.", kind = "method")
+  }
+  list(x = u, mass = mass / total)
+}
+
+# Exact 1D C++20 log-Beta convolution for arbitrary nested allocation depth.
 .deep_probability <- function(state, at) {
   parts <- c(list(state$split, state$secondary), state$additional)
   count <- length(parts)
   if (at < 0) return(list(density = 0, below = 0, above = 1, atom = 0))
   fixed <- state$slope == 0
+  if (at == 0) {
+    return(list(density = .multi_split_zero_density(state, 1L), below = 0, above = 1, atom = 0))
+  }
+  shapes <- .extract_beta_shapes(parts)
+  if (!is.null(shapes)) {
+    alpha <- shapes$alpha
+    beta <- shapes$beta
+    if (fixed) {
+      k <- state$shift
+      u0 <- (at / k)^2
+      if (u0 >= 1) return(list(density = 0, below = 1, above = 0, atom = 0))
+      lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, u0)
+      dens <- if (is.finite(lp)) exp(lp + log(2 * at) - 2 * log(k)) else 0
+      below_c <- .beta_product_interval_mass(alpha, beta, 0, u0, 48L)
+      above_c <- .beta_product_interval_mass(alpha, beta, u0, 1, 48L)
+      below_f <- .beta_product_interval_mass(alpha, beta, 0, u0, 96L)
+      above_f <- .beta_product_interval_mass(alpha, beta, u0, 1, 96L)
+      if (max(abs(below_f - below_c), abs(above_f - above_c)) > 1e-6 ||
+          abs((below_f + above_f) - 1) > 1e-5) {
+        below_c <- below_f; above_c <- above_f
+        below_f <- .beta_product_interval_mass(alpha, beta, 0, u0, 192L)
+        above_f <- .beta_product_interval_mass(alpha, beta, u0, 1, 192L)
+        if (max(abs(below_f - below_c), abs(above_f - above_c)) > 1e-5 ||
+            abs((below_f + above_f) - 1) > 1e-4) {
+          .density_stop("A nested prior probability is unstable across resolutions.", kind = "method")
+        }
+      }
+      norm <- below_f + above_f
+      return(list(density = dens, below = below_f / norm, above = above_f / norm, atom = 0))
+    }
+    # Continuous (possibly shifted or negatively scaled) root T = shift + slope * R.
+    r_cut <- (at - state$shift) / state$slope
+    if (state$slope > 0) {
+      p_lo <- BayesTools::bt_cdf(state$law, r_cut)
+      p_hi <- 1
+    } else {
+      p_lo <- 0
+      p_hi <- BayesTools::bt_cdf(state$law, r_cut)
+    }
+    if (p_hi <= p_lo) return(list(density = 0, below = 1, above = 0, atom = 0))
+    b_sum <- sum(beta)
+    q_warp <- max(1, 1 / min(1, b_sum))
+    eval_density <- function(n) {
+      gl <- .gl_unit_rule(n)
+      span <- p_hi - p_lo
+      if (state$slope > 0) {
+        p_grid <- p_lo + span * gl$x^q_warp
+      } else {
+        p_grid <- p_hi - span * gl$x^q_warp
+      }
+      jac_p <- span * q_warp * gl$x^(q_warp - 1)
+      T_val <- state$shift + state$slope * BayesTools::bt_quantile(state$law, p_grid)
+      ok <- is.finite(T_val) & T_val > at
+      if (!any(ok)) return(0)
+      u_val <- (at / T_val[ok])^2
+      lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, u_val)
+      use <- is.finite(lp)
+      if (!any(use)) return(0)
+      sum(exp(lp[use] + log(2 * at) - 2 * log(T_val[ok][use])) * jac_p[ok][use] * gl$w[ok][use])
+    }
+    eval_cdf <- function(n_half) {
+      nodes <- .beta_product_nodes(alpha, beta, n_half)
+      p_res <- BayesTools::bt_law_probability(state$law, at / sqrt(nodes$x), state$slope, state$shift)
+      c(below = sum(nodes$mass * p_res$below), above = sum(nodes$mass * p_res$above))
+    }
+    d_c <- eval_density(64L); d_f <- eval_density(128L)
+    if (!is.finite(d_f) || abs(d_f - d_c) > 1e-6 * max(1, abs(d_f))) {
+      d_c <- d_f; d_f <- eval_density(256L)
+      if (!is.finite(d_f) || abs(d_f - d_c) > 1e-5 * max(1, abs(d_f))) {
+        .density_stop("A nested prior density is unstable across resolutions.", kind = "method")
+      }
+    }
+    c_c <- eval_cdf(48L); c_f <- eval_cdf(96L)
+    if (any(!is.finite(c_f)) || any(abs(c_f - c_c) > 1e-6)) {
+      c_c <- c_f; c_f <- eval_cdf(192L)
+      if (any(!is.finite(c_f)) || any(abs(c_f - c_c) > 1e-5)) {
+        .density_stop("A nested prior probability is unstable across resolutions.", kind = "method")
+      }
+    }
+    return(list(density = d_f, below = unname(c_f["below"]), above = unname(c_f["above"]), atom = 0))
+  }
+
+  # Fallback for truncated or non-Beta splits (up to 4 dimensions).
   threshold <- at / if (fixed) state$shift else state$slope
   if (fixed && threshold >= 1) return(list(density = 0, below = 1, above = 0, atom = 0))
-  if (at == 0) {
-    density <- NA_real_
-    if (!fixed && count == 2L) {
-      moments <- vapply(parts, function(s) {
-        p <- s$law$parameters
-        if (p$alpha <= .5) return(Inf)
-        lbeta(p$alpha - .5, p$beta) - lbeta(p$alpha, p$beta)
-      }, 0)
-      base <- BayesTools::bt_log_density(state$law, 0)
-      density <- if (any(is.infinite(moments))) Inf else exp(base + sum(moments) - log(state$slope))
-    }
-    return(list(density = density, below = 0, above = 1, atom = 0))
-  }
   dimension <- count - as.integer(fixed)
   if (dimension > 4L) .density_stop("The nested region needs more than four numerical dimensions.", kind = "method")
   compute <- function(n) {
-    j <- seq_len(n - 1L)
-    J <- matrix(0, n, n)
-    J[cbind(j, j + 1L)] <- j / sqrt(4 * j^2 - 1)
-    rule <- eigen(J + t(J), symmetric = TRUE)
-    u <- (rule$values + 1) / 2
-    mass <- 6 * u * (1 - u) * rule$vectors[1L, ]^2
+    gl <- .gl_unit_rule(n)
+    u <- gl$x
+    mass <- 6 * u * (1 - u) * gl$w
     product <- weight <- 1
     for (i in seq_len(dimension)) {
       x <- BayesTools::bt_quantile(parts[[i]]$law, u^2 * (3 - 2 * u))
