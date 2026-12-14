@@ -42,7 +42,13 @@ Default prior scales and concentrations can be modified through the
 \code{default_UISD}, \code{default_lograte} and \code{default_bias} settings.
 The \code{default_informed_priors.mods} and \code{default_informed_priors.scale}
 settings control the moderator multiplier and scale slope SD with informed priors.
-Changing unavailable backend settings raises a typed error.
+The factory options in \code{RoBMA.options()} describe requested policies.
+This build uses the samplers assigned by JAGS. To request those explicitly
+set \code{selection.sampler = "jags.default"}, \code{sampler.joint = "off"}
+and \code{sampler.gates}, \code{sampler.blocks} and \code{sampler.nested.weights}
+to false. Restoring the historical policy values does not install a custom
+factory. Inspect the actual assignments with \code{\link{selection_sampler_info}}.
+A request for an unavailable specialized sampler setting raises a typed error.
 
 The unit information standard deviation is
 \eqn{\sqrt{\sum_i n_i / \sum_i se_i^{-2}}}.

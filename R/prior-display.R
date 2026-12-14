@@ -463,12 +463,13 @@ plot.only_priors.brma <- function(x, ...) plot_prior(x, ...)
 .plot_prior_request <- function(x, parameter, plot_type, ..., component = "auto",
                                 standardized_coefficients = TRUE, output_measure = NULL, transform = NULL,
                                 transformation = NULL, n_points = 1000L, prior_range = NULL, par_name = NULL,
-                                rescale_p_values = TRUE, conditional = FALSE) {
+                                rescale_p_values = TRUE, conditional = FALSE, as_data = FALSE) {
   data <- prepare_plot(x, "prior", parameter = parameter, component = component, conditional = conditional,
                        standardized_coefficients = standardized_coefficients, output_measure = output_measure,
                        transform = transform, transformation = transformation,
                        n_points = n_points, prior_range = prior_range, par_name = par_name,
                        rescale_p_values = rescale_p_values)
+  if (.flag(as_data,"as_data")) return(data$payload)
   draw_plot(data, plot_type, ...)
 }
 
@@ -492,6 +493,8 @@ plot_prior.brma <- function(x, parameter = "mu", parameter_mods, parameter_scale
 
 plot.bt_law <- function(x, ...) plot_prior(x, ...)
 plot.bias_mechanism <- plot.bt_law
+lines.bt_law <- function(x, ...) plot_prior(x, ..., add = TRUE)
+lines.bias_mechanism <- lines.bt_law
 
 print.bt_law <- function(x, ...) {
   print_prior(x, ...)

@@ -281,6 +281,8 @@
 .fit_request <- function(kind, call, env) {
   spec <- .resolve(kind, call, env)
   if (spec$only_data) return(structure(spec$raw_data, class = c("RoBMA_data","data.frame")))
+  spec$sampler_policy <- RoBMA.options()[c("selection.sampler","sampler.gates","sampler.blocks",
+                                           "sampler.joint","sampler.nested.weights")]
   spec$random_backend <- .random_backend(spec)
   if (!is.null(spec$selection) && !is.null(spec$random_backend)) {
     spec$selection$coordinates <- .selection_coordinates(spec)

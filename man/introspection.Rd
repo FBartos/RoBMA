@@ -71,7 +71,10 @@ exact cache from each worker. The saved entries can substantially increase
 memory use and file size. Compatible entries are restored when extending a
 fit, within the current byte limit. Removing the saved cache leaves the
 draws and derived results intact. The sampler count describes the fitted
-JAGS graph. Corrected coarse sampler counters are unavailable and remain missing.
+JAGS graph. The \code{requested} attribute gives the original policy,
+\code{effective} names the active backend and \code{assignments} lists
+the JAGS samplers and their nodes. Corrected coarse sampler counters
+are unavailable and remain missing.
 
 The sensitivity calculation draws fresh values from the pre-selection
 distribution of each retained Gaussian source. Connected groups share the

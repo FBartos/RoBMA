@@ -1367,6 +1367,10 @@ draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, y
     .plot_require(is.null(main) && is.null(xlab) && is.null(ylab) && is.null(xlim) &&
                   (is.null(legend) || identical(legend, FALSE)),
                   "Apply titles, labels, horizontal limits and legends to the main plot.")
+    if (data$kind == "prior" && !is.null(data$payload$line)) {
+      return(.draw_bias_panel(data$payload, TRUE, plot_type=="ggplot", col, NULL, NULL, NULL,
+                              NULL, ylim, ..., overlay=TRUE))
+    }
     return(.overlay_series(data, plot_type, col = .chart_or(col, "black"), ylim = ylim, ...))
   }
   if (data$kind %in% .chart_kinds) {
@@ -1574,7 +1578,7 @@ plot_diagnostic.brma <- function(x, parameter = NULL, parameter_mods = NULL, par
 }
 
 .draw_bias_panel <- function(p, weights, gg, col, main, xlab, ylab, xlim, ylim, ...,
-                             dots_data = NULL, dots_prior = NULL, pch = 16, bg = NULL, cex = 1, size = 1.8) {
+                             dots_data = NULL, dots_prior = NULL, pch = 16, bg = NULL, cex = 1, size = 1.8, overlay = FALSE) {
   .data <- NULL
   line <- p$line
   studies <- p$studies
@@ -1606,6 +1610,7 @@ plot_diagnostic.brma <- function(x, parameter = NULL, parameter_mods = NULL, par
     graphics::polygon(c(tab$x, rev(tab$x)), c(tab$low, rev(tab$high)), col = fill, border = NA)
     graphics::lines(tab$x, tab$y, col = style$col, lwd = style$lwd, lty = style$lty)
   }
+  if (overlay) return(invisible(layer(line,style)))
   if (gg) {
     chart <- ggplot2::ggplot(line)
     if (!is.null(p$prior)) chart <- chart + layer(p$prior$line, prior)

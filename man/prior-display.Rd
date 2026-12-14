@@ -10,6 +10,8 @@
 \alias{plot.only_priors.brma}
 \alias{print.only_priors.brma}
 \alias{plot.bt_law}
+\alias{lines.bt_law}
+\alias{lines.bias_mechanism}
 \alias{plot.bias_mechanism}
 \alias{print.bt_law}
 \alias{print.bias_mechanism}
@@ -32,6 +34,8 @@ print_prior(x, ...)
 \method{print_prior}{bt_law}(x, ...)
 \method{print_prior}{bias_mechanism}(x, ...)
 \method{plot}{bt_law}(x, ...)
+\method{lines}{bt_law}(x, ...)
+\method{lines}{bias_mechanism}(x, ...)
 \method{plot}{bias_mechanism}(x, ...)
 \method{print}{bt_law}(x, ...)
 \method{print}{bias_mechanism}(x, ...)
@@ -54,7 +58,8 @@ intercept. Conversion includes the density Jacobian.}
 scale. The density includes the change of variables.}
 \item{plot_type}{Either \code{"base"} or \code{"ggplot"}.}
 \item{...}{For printing, \code{silent = TRUE} retrieves the selected law
-without writing to the console. For plotting, supply \code{n_points},
+without writing to the console. Both plots and overlays accept
+\code{as_data = TRUE} to prepare the numerical payload only. For plotting, supply \code{n_points},
 \code{prior_range} in source units, or display arguments to
 \code{\link{draw_plot}}.}
 }

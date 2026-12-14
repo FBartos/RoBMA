@@ -252,11 +252,15 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   }
   a <- .analysis(fit)
   if (clear) .invalid("A fitted sampler record cannot be cleared.")
-  data.frame(sampler = if (.selected(a)) "JAGS" else NA_character_, min_acceptance = NA_real_,
+  info <- data.frame(sampler = if (.selected(a)) "JAGS" else NA_character_, min_acceptance = NA_real_,
              samplers = if (.selected(a)) length(a$fit$execution$samplers) else NA_integer_,
              fallback_samplers = NA_real_, fallback_low_acceptance = NA_real_,
              sampling_proposed = NA_real_, sampling_accepted = NA_real_, sampling_judged = NA_real_,
              acceptance_rate = NA_real_, min_sampler_rate = NA_real_, complete = FALSE)
+  attr(info,"requested") <- a$sampler_policy
+  attr(info,"effective") <- "jags.default"
+  attr(info,"assignments") <- a$fit$execution$samplers
+  info
 }
 
 .sensitivity_settings <- function(max_posterior_samples = 256L, latent_samples = 512L,

@@ -30,6 +30,17 @@
 .option_value <- function(name, value, old) {
   if (identical(old, value)) return(value)
   fail <- function(message) .invalid(paste0("Option '", name, "' ", message))
+  # Distinguish the requested optimization policy from the actual
+  # sampler assignment. Disabling an optional factory is always possible.
+  if (name == "selection.sampler") {
+    if (identical(value,"jags.default") || identical(value,"slice.coarse")) return(value)
+    if (!identical(value,"slice")) fail("must be jags.default, slice or slice.coarse.")
+  }
+  if (name %in% c("sampler.gates","sampler.blocks","sampler.nested.weights")) {
+    if (!isTRUE(value) && !isFALSE(value)) fail("must be TRUE or FALSE.")
+    return(isTRUE(value))
+  }
+  if (name=="sampler.joint" && (identical(value,"auto") || identical(value,"off"))) return(value)
   if (name == "selection.cache_max_bytes") {
     if (identical(value,"auto")) return(value)
     if (!is.numeric(value) || length(value)!=1L || !is.finite(value) || value<0 ||

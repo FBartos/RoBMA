@@ -71,3 +71,19 @@ test_that("weight priors use the fixed steps and Dirichlet tail law", {
   expect_equal(c(line$low[3L], line$high[3L]), stats::qbeta(c(.025,.975), 1, 2))
   expect_s3_class(plot_prior(random, plot_type = "ggplot"), "ggplot")
 })
+
+test_that("standalone prior overlays share the serializable data path", {
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(),add=TRUE)
+  for (law in list(prior("normal",list(0,1)),prior_PET("normal",list(0,1)),
+                   prior_weightfunction(steps=.025,weights=wf_fixed(c(1,.3))))) {
+    p <- prepare_plot(law,"prior")
+    expect_equal(lines(law,as_data=TRUE),p$payload)
+    expect_equal(plot(law,as_data=TRUE),p$payload)
+    plot(law)
+    expect_silent(lines(law,col="red"))
+    overlay <- lines(law,plot_type="ggplot")
+    expect_true(length(overlay)>0L)
+    expect_silent(ggplot2::ggplot_build(plot(law,plot_type="ggplot")+overlay))
+  }
+})

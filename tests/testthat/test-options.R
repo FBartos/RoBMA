@@ -9,7 +9,8 @@ test_that("session option changes are exact and commit only after full validatio
   expect_identical(RoBMA.options(), old)
   expect_error(RoBMA.options(default_UISD.effect = -1), class = "RoBMA_input_error")
   expect_error(RoBMA.options(default_lograte.sd = NA_real_), class = "RoBMA_input_error")
-  expect_error(RoBMA.options(sampler.gates = FALSE), class = "RoBMA_unavailable")
+  expect_error(RoBMA.options(sampler.gates = 0), class = "RoBMA_input_error")
+  expect_error(RoBMA.options(sampler.joint = "clustered"), class = "RoBMA_unavailable")
   expect_error(RoBMA.options(native_threads = 0L), class = "RoBMA_input_error")
   expect_error(RoBMA.options(cluster_likelihood.n_gamma=2),class="RoBMA_input_error")
   expect_invisible(RoBMA.options(silent = TRUE, max_cores = 1))
@@ -60,4 +61,21 @@ test_that("public contrast matrices agree with the fitted design across axes", {
   }
   expect_error(contr.meandif(1), class = "RoBMA_input_error")
   expect_error(contr.independent(3, NA), class = "RoBMA_input_error")
+})
+
+test_that("the fit remembers requested and effective sampler policies independently", {
+  old <- RoBMA.options()
+  on.exit(do.call(RoBMA.options,old),add=TRUE)
+  RoBMA.options(selection.sampler="jags.default",sampler.gates=FALSE,sampler.blocks=FALSE,
+                sampler.joint="off",sampler.nested.weights=FALSE)
+  f <- bselmodel(yi=c(.1,.2,-.12),sei=rep(.2,3),measure="SMD",sample=50,adapt=500,
+                 burnin=100,chains=1,seed=12,silent=TRUE,convergence_checks=NULL)
+  do.call(RoBMA.options,old)
+  info <- selection_sampler_info(fit=f)
+  expect_identical(attr(info,"effective"),"jags.default")
+  expect_identical(attr(info,"requested")$sampler.joint,"off")
+  expect_false(attr(info,"requested")$sampler.gates)
+  expect_identical(attr(info,"assignments"),f$analysis$fit$execution$samplers)
+  expect_gt(info$samplers,0L)
+  expect_true(is.na(info$acceptance_rate))
 })
