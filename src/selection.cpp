@@ -928,13 +928,17 @@ public:
   unsigned long length(const Index& len) const override { return len[0]; }
   double logDensity(const double *x,jags::PDFType,const Args& p,const Index& len) const override {
     const Event event(int(len[0]),int(len[4]),p);
-    double* options=rm::active_proposal ? rm::active_proposal() : nullptr;
-    if(!options) return event.logpdf(x,p);
-    rm::Surrogate request{{options[0],options[1],options[2],int(options[3])}};
+    bt_proposal_grid_v1* grid_req = (rm::bt_api && rm::bt_api->current_proposal_grid)
+        ? rm::bt_api->current_proposal_grid() : nullptr;
+    if(!grid_req) return event.logpdf(x,p);
+    if(grid_req->struct_size < sizeof(bt_proposal_grid_v1)) {
+      throw std::runtime_error("Incompatible BayesTools proposal grid ABI.");
+    }
+    rm::Surrogate request{{grid_req->mean_step,grid_req->var_step,grid_req->log_weight_step,grid_req->max_rules}};
     double result=event.evaluate(x,p,[&](const Event& ev,const double* m,const double* v,const Gaussian& g) {
       return ev.proposal(m,v,g,request);
     });
-    if(request.used) options[4]=1.;
+    if(request.used) grid_req->used_surrogate=1;
     return result;
   }
   void randomSample(double*,const Args&,const Index&,jags::RNG*) const override {

@@ -1,6 +1,8 @@
 #ifndef ROBMA_SURROGATE_H
 #define ROBMA_SURROGATE_H
 
+#include <BayesTools_api.h>
+
 namespace rm {
 
 struct Grid {
@@ -13,10 +15,8 @@ struct Surrogate {
   bool used = false;
 };
 
-// Bound once on package load. During JAGS callbacks this is a pure
-// native lookup of the current proposal in the sampler's thread.
-using Proposal = double* (*)();
-inline Proposal active_proposal=nullptr;
+// Versioned BayesTools C ABI table validated once on package load.
+inline const bt_api_v1* bt_api = nullptr;
 
-} // namespace rm
+}  // namespace rm
 #endif

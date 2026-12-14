@@ -305,10 +305,7 @@
   spec$model <- graph$model
   if (length(spec$bias_graph$odds)) {
     spec$bias$odds <- spec$bias_graph$odds
-    fields <- as.list.environment(spec$model, all.names=TRUE)
-    fields$monitor <- c(fields$monitor,spec$bias$odds)
-    if (anyDuplicated(fields$monitor)) .invalid("Duplicate weight monitor.")
-    spec$model <- bt_record("bt_model",fields)
+    spec$model <- BayesTools::bt_model_add_monitors(spec$model, spec$bias$odds)
   }
   spec <- .declare_samplers(spec, graph$working)
   spec$nested_weights <- spec$bias_graph$nested_weights

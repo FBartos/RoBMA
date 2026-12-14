@@ -247,9 +247,10 @@
     gaussian$offset <- "0"
   }
   sites <- .location_transport(spec,sites,groups,working)
-  spec$model <- BayesTools::bt_sampler_program(model,groups,sites,gaussian=gaussian,
-    domain=TRUE,branches=length(spec$bias$kind),grid=policy$selection.coarse_grid,
-    rules=policy$selection.coarse_max_rules,min_acceptance=policy$selection.coarse_min_acceptance)
+  spec$model <- BayesTools::bt_sampler_program(model, groups, sites, gaussian = gaussian,
+    namespace = "RoBMA", modules = "RoBMA", inactive_likelihood_invariant = TRUE,
+    branches = length(spec$bias$kind), grid = policy$selection.coarse_grid,
+    rules = policy$selection.coarse_max_rules, min_acceptance = policy$selection.coarse_min_acceptance)
   spec$sampler_plan <- groups
   spec
 }

@@ -188,7 +188,13 @@ static const R_CallMethodDef routines[] = {
   {nullptr, nullptr, 0}
 };
 extern "C" void attribute_visible R_init_RoBMA(DllInfo *dll) {
-  rm::active_proposal=reinterpret_cast<rm::Proposal>(R_GetCCallable("BayesTools","bt_current_proposal_v1"));
+  auto getter = reinterpret_cast<bt_get_api_v1_fn>(R_GetCCallable("BayesTools", "bt_get_api_v1"));
+  const bt_api_v1* api = getter ? getter() : nullptr;
+  bt_error_v1 err{};
+  if (bt_validate_api_v1(api, static_cast<uint32_t>(sizeof(bt_api_v1)), &err) != BT_OK) {
+    Rf_error("%s", err.message[0] ? err.message : "BayesTools C ABI mismatch.");
+  }
+  rm::bt_api = api;
   R_registerRoutines(dll, nullptr, routines, nullptr, nullptr);
   R_useDynamicSymbols(dll, FALSE);
   R_forceSymbols(dll, TRUE);

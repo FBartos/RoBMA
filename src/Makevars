@@ -1,4 +1,4 @@
-CXX_STD = CXX17
+CXX_STD = CXX20
 R_JAGS = "$(R_HOME)/bin$(R_ARCH_BIN)/Rscript" --vanilla
 PKG_CPPFLAGS = `$(R_JAGS) -e "rjags::pkg.compile.flags('CPPFLAGS')"`
 PKG_CXXFLAGS = `$(R_JAGS) -e "rjags::pkg.compile.flags('CXXFLAGS')"`
