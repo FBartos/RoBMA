@@ -59,7 +59,7 @@ zplot(object, ...)
 \item{object, x}{A fitted normal model or a zplot result.}
 \item{significance_level}{Positive two-sided threshold in standard-normal units.}
 \item{max_samples, summary_max_samples}{Draw budgets for densities or summaries.}
-\item{conditioning_depth}{Use \code{"marginal"} for a new literature, \code{"cluster"} to retain fitted clusters, or \code{"estimate"} to replicate the fitted latent effects with their conditional uncertainty and new sampling error. Selected models require marginal replication.}
+\item{conditioning_depth}{Use \code{"marginal"} for a new literature, \code{"cluster"} to retain fitted clusters, or \code{"estimate"} to replicate the fitted latent effects with their conditional uncertainty and new sampling error. For a weight-function selection model, use \code{conditioning_depth = "marginal"}.}
 \item{integration_control}{Numerical projection settings from \code{set_selection_likelihood_control()}. The stored controls apply to curves unless overridden.}
 \item{probs}{Probabilities for intervals.}
 \item{plot_fit, plot_extrapolation, plot_ci, plot_thresholds}{Show the fitted or extrapolated distribution, credible bands or selection thresholds.}
@@ -75,4 +75,18 @@ zplot(object, ...)
 \item{...}{Named drawing or summary options. The histogram also accepts as_data = TRUE.}
 }
 \value{A zplot_brma result, summary or data frame. Plot calls return invisible base results or ggplot objects. The line method can provide ggplot layers.}
-\details{Each observed effect contributes the same weight. On the z scale the standard error is absorbed into the normal mean and standard deviation. For random coefficients each observation uses its marginal variance at the fitted design row. Selection-adjusted predictions retain the reporting event. For ordinary product selection, including the specialized cluster model, the extrapolated density omits the numerator weight and need not integrate to one. Conditional cluster selection averages the normalized law over a fresh Gaussian context. For multivariate selection, grouped best-result selection and other vector events the reference is the normalized pre-selection Gaussian marginal, and no missing count is reported. The expected discovery rate normalizes this reference. The missing-count statistic depends on an assumed reference-bin reporting probability and does not identify a literal number of missing studies. Plot limits do not truncate these summary integrals.}
+\details{Each observed effect contributes the same weight. On the z scale the standard error is absorbed into the normal mean and standard deviation. For random coefficients each observation uses its marginal variance at the fitted design row.
+A Gaussian cluster model uses the fitted cluster mean and a new within-cluster
+deviation at cluster depth. At estimate depth it uses the conditional
+mean of each fitted latent effect and integrates uncertainty from both
+its cluster and estimate deviations. Likelihood weights enter these
+conditional updates. Replication adds the original sampling variance. Selection-adjusted predictions retain the reporting event.
+For product weights, only outcomes connected by integrated covariance
+enter a given marginal normalizer. For best-result selection, all
+eligible siblings in the same publication compete to determine the weight.
+An outcome in a zero-weight interval therefore has zero fitted density
+under product selection, but a sibling may still win under the best rule.
+Where the Gaussian event has one integrated factor and up to two retained
+Gaussian coordinates, the projection reuses its normalizer across displayed
+outcomes and grid points during Gauss-Hermite refinement. Remaining cases
+use direct Gaussian conditioning and numerical integration. For ordinary product selection, including the specialized cluster model, the extrapolated density omits the numerator weight and need not integrate to one. Conditional cluster selection averages the normalized law over a fresh Gaussian context. For multivariate selection, grouped best-result selection and other vector events the reference is the normalized pre-selection Gaussian marginal, and no missing count is reported. The expected discovery rate normalizes this reference. The missing-count statistic depends on an assumed reference-bin reporting probability and does not identify a literal number of missing studies. Plot limits do not truncate these summary integrals.}

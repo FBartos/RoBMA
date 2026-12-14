@@ -162,7 +162,9 @@
 # slopes and weights use their own branch-specific conditioning events.
 .summary_blocks <- function(object, a, standardized) {
   blocks <- list()
-  if (!standardized && !"intercept" %in% a$design$terms) {
+  location_basis <- .report_standardized(a$design, standardized)
+  scale_basis <- .report_standardized(a$scale, standardized)
+  if (!location_basis && !"intercept" %in% a$design$terms) {
     basis <- bt_basis(a$design)
     if (nrow(basis) > ncol(basis)) {
       shift <- BayesTools::bt_project(a$fit, basis[nrow(basis), , drop = FALSE])
@@ -172,7 +174,7 @@
     }
   }
   for (term in c(unique(a$design$terms), if (is.null(a$scale) && is.null(a$component_scale)) "tau")) {
-    display <- .display(object, term, standardized = standardized)
+    display <- .display(object, term, standardized = location_basis)
     if (term == "tau" && length(a$mv$switches)) display$labels <- "tau_slab"
     section <- if (a$has_mods && term != "tau") "location" else "common"
     blocks[[term]] <- list(values = display$values, labels = display$labels,
@@ -186,8 +188,13 @@
                        event = if (is.null(defined)) a$events[, "rho"] else defined,
                        section = if (is.null(defined)) "common" else "random")
   }
-  if (!is.null(a$scale)) blocks <- c(blocks, .scale_display(a, standardized))
-  if (!is.null(a$component_scale)) blocks <- c(blocks, .component_scale_display(a, standardized))
+  fallback <- c(if (location_basis) "mods", if (scale_basis) "scale")
+  if (!is.null(a$scale)) blocks <- c(blocks, .scale_display(a, scale_basis))
+  if (!is.null(a$component_scale)) {
+    components <- .component_scale_display(a, standardized)
+    fallback <- c(fallback, attr(components, "standardized", exact = TRUE))
+    blocks <- c(blocks, components)
+  }
   if ((length(a$mv$switches) || !is.null(a$mv$component_plan)) && length(a$mv$blocks) > 1L) {
     coordinates <- .random_quantities(a, standardized)
     for (key in names(a$mv$blocks)) {
@@ -201,7 +208,7 @@
       if (!any(selected)) next
       tag <- if (id %in% names(blocks)) paste0("block:",key) else id
       blocks[[tag]] <- list(values = coordinates[, selected, drop = FALSE], labels = colnames(coordinates)[selected],
-                            event = a$events[, id], section = "random")
+                            event = .block_active(a,key), section = "random")
     }
     blocks$total <- list(values = coordinates[, "tau_total", drop = FALSE], labels = "tau_total",
                          event = if (is.null(a$component_scale)) .heterogeneity_event(a) else
@@ -216,7 +223,9 @@
     blocks$random <- list(values = coordinates[, selected, drop = FALSE], labels = labels[selected],
                           event = a$events[, id], section = "random")
   }
-  c(blocks, .bias_blocks(a))
+  result <- c(blocks, .bias_blocks(a))
+  if (!standardized && length(fallback)) attr(result, "standardized") <- fallback
+  result
 }
 
 .bias_blocks <- function(a) {
@@ -248,12 +257,14 @@ coef.brma <- function(object, ...) {
   blocks <- .summary_blocks(object, a, FALSE)
   result <- numeric()
   bias_added <- FALSE
+  for (key in names(a$mv$gate_labels)) {
+    result[paste0("tau(",.gate_label(a$mv,key),") (inclusion)")] <- mean(a$events[,key])
+  }
   for (term in names(blocks)) {
     block <- blocks[[term]]
     prefix <- switch(block$section, location = "(mu) ", scale = "(log_tau) ", "")
-    if (term %in% names(a$fit$model$gates)) {
-      name <- if (term %in% a$mv$switches) paste0("tau(", .gate_label(a$mv,term), ")") else
-        if (block$section == "scale") sub("^scale:", "", term) else
+    if (term %in% names(a$fit$model$gates) && !term %in% names(a$mv$gate_labels)) {
+      name <- if (block$section == "scale") sub("^scale:", "", term) else
         if (!a$has_mods && term == "intercept") "mu" else term
       result[paste0(prefix, name, " (inclusion)")] <- mean(block$event)
     }
@@ -266,6 +277,7 @@ coef.brma <- function(object, ...) {
     means[is.nan(means)] <- NA_real_
     result <- c(result, stats::setNames(means, paste0(prefix, block$labels)))
   }
+  attr(result, "warnings") <- .report_note(blocks)
   result
 }
 
@@ -421,6 +433,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
     estimates_bias = estimates("bias", "Publication Bias"),
     estimates_bias_conditional = estimates("bias", "Publication Bias", TRUE)
   ), class = "summary.brma")
+  attr(result, "original_scale_unavailable") <- .report_note(blocks)
   if (.selected(a)) {
     declarations <- lapply(Filter(function(b) b$kind == "selection", a$bias$branches), function(b) b$model)
     result$selection_model <- if (length(unique(declarations)) == 1L) declarations[[1L]] else declarations
@@ -589,7 +602,13 @@ as.data.frame.summary.brma <- function(x, row.names = NULL, optional = FALSE,
                  random = x$estimates_random, "conditional random" = x$estimates_random_conditional,
                  location = x$estimates_mods, "conditional location" = x$estimates_mods_conditional,
                  bias = x$estimates_bias, "conditional bias" = x$estimates_bias_conditional)
-  .summary_frame(tables, row.names, stringsAsFactors)
+  result <- .summary_frame(tables, row.names, stringsAsFactors)
+  note <- attr(x, "original_scale_unavailable", exact = TRUE)
+  if (!is.null(note)) {
+    attr(result, "original_scale_unavailable") <- note
+    warning(warningCondition(note, class = "RoBMA_original_scale_unavailable", call = NULL))
+  }
+  result
 }
 
 as.data.frame.brma <- function(x, row.names = NULL, optional = FALSE, stringsAsFactors = FALSE, ...) {
@@ -623,6 +642,8 @@ as.data.frame.summary_models.RoBMA <- function(x, row.names = NULL, optional = F
 print.summary.brma <- function(x, ...) {
   .no_dots(...)
   cat(x$name, "\n")
+  note <- attr(x, "original_scale_unavailable", exact = TRUE)
+  if (!is.null(note)) cat(note, "\n")
   for (table in Filter(is.data.frame, x)) .print_estimates(table)
   invisible(x)
 }
@@ -665,7 +686,7 @@ print.brma <- function(x, ...) {
     vals <- Z[,idx,drop=FALSE]
     labels <- if (term == "intercept") "exp(intercept)" else rep(term,length(idx))
     if (term %in% names(design$levels)) {
-      C <- design$contrasts[[term]]
+      C <- design$contrasts[[term]][, design$columns[idx, term], drop = FALSE]
       keep <- rowSums(abs(C)) != 0
       vals <- vals %*% t(C[keep,,drop=FALSE])
       labels <- paste0(term,"[",design$levels[[term]][keep],"]")

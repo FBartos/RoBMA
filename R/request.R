@@ -71,7 +71,22 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (length(unavailable)) .unsupported(paste(unavailable, collapse = ", "))
   parallel <- .flag(get_arg("parallel", FALSE), "parallel")
   autofit <- .flag(get_arg("autofit", FALSE), "autofit")
-  if (!identical(get_arg("formula_parsing", "declared"), "declared")) .unsupported("Alternate formula parsing")
+  parsing <- .formula_choice(get_arg("formula_parsing", "declared"))
+  outcome_formula <- NULL
+  if (!glmm && "yi" %in% names(args)) {
+    outcome <- column("yi")
+    if (inherits(outcome, "formula")) {
+      .check_formula_source(outcome, "yi", parsing)
+      if (length(outcome) != 3L || !is.symbol(outcome[[2L]]) || "mods" %in% names(args)) {
+        .invalid("Use a named response in a yi formula and omit mods.")
+      }
+      outcome_formula <- stats::as.formula(call("~", outcome[[3L]]), env = environment(outcome))
+      outcome <- eval(outcome[[2L]], data, env)
+    }
+    args["yi"] <- list(outcome)
+  }
+  .check_formula_source(get_arg("scale"), "scale", parsing)
+  if (mv) .check_formula_source(get_arg("random"), "random", parsing)
   measure <- get_arg("measure", if (glmm) "OR" else if (get_arg("only_data", FALSE)) "GEN")
   if (!is.character(measure) || length(measure) != 1L ||
       !measure %in% c("GEN","SMD","ZCOR","RR","OR","IRR","HR","RD")) {
@@ -126,7 +141,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   unit <- .unit_sd(measure, get_arg("prior_unit_information_sd"), se, ni)
   multiplier <- get_arg("rescale_priors", 1)
   if (!.positive(multiplier)) .invalid("Use a positive rescale_priors.")
-  formula <- get_arg("mods", ~ 1)
+  formula <- if (!is.null(outcome_formula)) outcome_formula else get_arg("mods", ~ 1)
+  .check_formula_source(formula, "mods", parsing)
   scale_formula <- get_arg("scale")
   separate <- !is.null(scale_formula) && is.list(scale_formula) && !inherits(scale_formula,"formula")
   if (separate && !mv) .invalid("Named component scales require a random formula.")
@@ -161,24 +177,42 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     moderator$intercept <- NULL
     if (!length(moderator)) moderator <- NULL
   }
-  location_contrast <- .resolve_contrasts(formula, data, contrast, moderator, get_arg("prior_mods_null"))
-  design <- bt_design(formula, data, scale = get_arg("standardize_continuous_predictors", TRUE),
-                      contrast = location_contrast)
-  random_coding <- contrast
+  design <- .fixed_design(formula, data, "mu", get_arg("standardize_continuous_predictors", TRUE),
+                          contrast, moderator, get_arg("prior_mods_null"), parsing,
+                          if (is.null(outcome_formula)) "'mods'" else "the 'yi' formula",
+                          validate = !get_arg("only_data", FALSE))
+  random_coding <- if (parsing == "R") "treatment" else contrast
   if (mv && length(design$contrast)) {
     random_vars <- unique(unlist(lapply(if (inherits(get_arg("random"), "formula")) list(get_arg("random")) else get_arg("random"),
                                         all.vars)))
     categorical <- intersect(random_vars, names(data)[vapply(data, .categorical, logical(1))])
     if (length(categorical)) {
-      random_coding <- if (is.null(names(contrast))) setNames(rep(contrast, length(categorical)), categorical) else contrast
+      if (is.null(names(random_coding))) {
+        random_coding <- setNames(rep(random_coding, length(categorical)), categorical)
+      }
       inherit <- intersect(categorical, names(design$contrast))
       random_coding[inherit] <- design$contrast[inherit]
     }
   }
+  if (mv) .validate_random_ownership(get_arg("prior_heterogeneity"), averaged)
   random <- if (mv) .mv_plan(get_arg("random"), data, get_arg("R"), get_arg("Rscale", "cor"),
                             V, get_arg("known_v_parameterization", "auto"), get_arg("prior_heterogeneity"),
-                            get_arg("standardize_continuous_predictors", TRUE), random_coding)
+                            get_arg("standardize_continuous_predictors", TRUE), random_coding, parsing)
   if (mv) {
+    source <- random$allocation_source
+    if (!is.null(source)) {
+      if (!is.null(random$root) || random$complete) .invalid("An SD source already supplies the scale.")
+      if (source$shape == "row") {
+        if (is.null(scale_formula) || separate || source$source != "tau") {
+          .invalid("A row allocation source requires the matching common scale predictor tau.")
+        }
+      } else {
+        if (!is.null(scale_formula) || !source$source %in% design$ids) {
+          .invalid("Use a nonnegative location coefficient as a scalar allocation SD.")
+        }
+        random$shared_sd <- source$source
+      }
+    }
     if (isTRUE(random$complete)) {
       if (averaged) .invalid("Model averaging owns the heterogeneity scale. Supply a scalar slab or a partial random prior.")
       if (!is.null(scale_formula)) .invalid("A complete SD declaration already controls the scale.")
@@ -202,12 +236,13 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       .component_scale_components(random, scale_formula, averaged)
       for (form in scale_formula) {
         coding <- .resolve_contrasts(form, data, contrast, NULL, NULL)
-        bt_design(form, data, scale = get_arg("standardize_continuous_predictors", TRUE), contrast = coding)
+        .fixed_design(form, data, "log_tau", get_arg("standardize_continuous_predictors", TRUE),
+                      coding, NULL, NULL, parsing, "'scale'", validate = FALSE)
       }
     } else if (!is.null(scale_formula)) {
       coding <- .resolve_contrasts(scale_formula, data, contrast, NULL, NULL)
-      bt_design(scale_formula, data, prefix = "log_tau", contrast = coding,
-                scale = get_arg("standardize_continuous_predictors", TRUE))
+      .fixed_design(scale_formula, data, "log_tau", get_arg("standardize_continuous_predictors", TRUE),
+                    coding, NULL, NULL, parsing, "'scale'", validate = FALSE)
     }
     data$yi <- y
     data$sei <- as.numeric(se)
@@ -218,6 +253,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     if (!is.null(cluster)) data$cluster <- column("cluster")[use]
     if (!is.null(counts)) data[names(counts)] <- counts
     if (!is.null(V)) attr(data, "V") <- V
+    if (parsing == "R") attr(data, "formula_parsing") <- parsing
     return(list(only_data = TRUE, raw_data = data))
   }
   midpoint <- .midpoint(counts, outcome$family, get_arg)
@@ -252,7 +288,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
         law$parameters$scale <- law$parameters$scale * RoBMA.get_option("default_informed_priors.mods")
       }
       if (sum(design$terms == term) > 1L &&
-          any(design$contrast[strsplit(term, ":", fixed = TRUE)[[1L]]] %in% c("meandif", "orthonormal"))) {
+          any(design$term_contrast[[term]] %in% c("meandif", "orthonormal"))) {
         # The radial scale is shared, so the prior is invariant under
         # rotations of a centered factor contrast basis.
         s <- prior("invchi", list(law$parameters$scale * multiplier, law$parameters$df))
@@ -308,7 +344,18 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     if (inherits(law, "structured_law") && !is.null(attr(law, "provenance"))) return(law)
     .rescale_law(law, multiplier)
   }
-  priors <- setNames(lapply(group, choose), ids)
+  priors <- setNames(lapply(group, function(term) {
+    if (term=="tau" && !is.null(random$shared_sd)) return(NULL)
+    choose(term)
+  }), ids)
+  if (!is.null(random$shared_sd)) {
+    owner <- priors[[random$shared_sd]]
+    if (!inherits(owner,"bt_law") || inherits(owner,"structured_law") ||
+        owner$lower < 0 || !is.null(attr(owner,"multiply_by",exact=TRUE))) {
+      .invalid("The shared SD coefficient must have a nonnegative scalar prior.")
+    }
+    priors$tau <- owner
+  }
   nulls <- if (averaged) Filter(Negate(is.null), setNames(lapply(group, choose, null = TRUE), ids)) else list()
   component_scale <- NULL
   if (separate) {
@@ -381,7 +428,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (length(bias$cuts) > 2L) {
     selection <- .selection_plan(bias, data, V, se, random, cluster, selection_control, weights, force = separate)
     if (is.null(selection) && !is.null(V)) {
-      random <- .selection_sources(random, V)
+      random <- .selection_sources(random)
       if (!is.null(random$between)) cluster <- as.integer(random$terms[[random$between]])
     }
   }
@@ -390,7 +437,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   controls <- list(chains = get_arg("chains", 3L), sample = get_arg("sample", 5000L),
                    burnin = get_arg("burnin", 2000L), adapt = get_arg("adapt", 500L),
                    thin = get_arg("thin", 1L), seed = get_arg("seed"), silent = get_arg("silent", RoBMA.get_option("silent")))
-  list(y = y, se = as.numeric(se), measure = measure, slab = slab[use], design = design,
+  if (parsing == "R") attr(data, "formula_parsing") <- parsing
+  list(y = y, se = as.numeric(se), measure = measure, slab = slab[use], design = design, formula_parsing = parsing,
        group = variance$group, priors = variance$priors, nulls = variance$nulls, bias = bias, kind = kind,
        selection = selection, selection_control = selection_control,
        constructor = constructor, family = outcome$family, raw_data = data, weights = weights,

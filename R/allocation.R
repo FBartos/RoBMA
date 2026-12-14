@@ -92,18 +92,26 @@
           if (!inherits(law,"bt_law") || !law$distribution %in% c("point","beta") ||
               law$lower < 0 || law$upper > 1) .invalid("Use a Bernoulli probability or a beta prior for inclusion.")
           probability <- if (law$distribution == "point") law$lower else {
-            if (law$lower > 0 || law$upper < 1) .unsupported("Truncated inclusion-probability priors")
-            law$parameters$alpha / (law$parameters$alpha + law$parameters$beta)
+            # Integrate the Bernoulli probability analytically before
+            # sampling its one switch. Multiplication by p increments
+            # the beta shape and changes the truncation normalizer.
+            a <- law$parameters$alpha
+            b <- law$parameters$beta
+            mass <- function(shape) {
+              lo <- stats::pbeta(law$lower,shape,b)
+              if (lo < .5) stats::pbeta(law$upper,shape,b) - lo else
+                stats::pbeta(law$lower,shape,b,lower.tail=FALSE) -
+                  stats::pbeta(law$upper,shape,b,lower.tail=FALSE)
+            }
+            p <- (a/(a+b)) * mass(a+1)/mass(a)
+            if (!is.finite(p)) .invalid("The inclusion probability cannot be represented. Widen its beta truncation.")
+            p
           }
           if (probability <= 0 || probability >= 1) .invalid("Use inclusion probabilities strictly between zero and one.")
           id <- paste0("allocationGate", length(gates) + 1L)
           gates[[id]] <<- list(label=key, probability=probability, law=law, action=node$gate_action)
           split$values[[key]] <- substitute(a*g, list(a=split$values[[key]],g=as.name(id)))
           split$children[[key]]$gate <- id
-        }
-        if (node$gate_action == "redistribute") {
-          total <- Reduce(function(a,b) substitute(x+y, list(x=a,y=b)),split$values)
-          split$values <- lapply(split$values, function(x) substitute(w/(z+(z==0)), list(w=x,z=total)))
         }
       }
       multiplier <- if (node$scale == "mean_variance") length(children) else 1
@@ -151,6 +159,12 @@
     local$allocation <- if (length(allocation)) {
       node <- allocation[[1L]]
       if (!is.null(node$sd) || !is.null(node$sd_source)) .invalid("A coefficient split already has an SD.")
+      if (!is.null(node$parent)) {
+        step <- tree$paths[[key]][[length(tree$paths[[key]])]]
+        if (!identical(node$parent$name,step$name) || !identical(node$parent$component,step$label)) {
+          .invalid("The parent reference must resolve to the variance of the targeted random block.")
+        }
+      }
       node$parent <- NULL
       node
     }
@@ -230,4 +244,24 @@
     variance$group <- c(variance$group, id)
   }
   list(mv=mv, variance=variance)
+}
+
+.validate_random_ownership <- function(prior, averaged) {
+  if (!inherits(prior,"bt_random")) return(invisible(NULL))
+  nodes <- prior$allocation
+  if (inherits(nodes,"bt_allocation")) nodes <- list(nodes)
+  for (node in nodes) {
+    if (!inherits(node,"bt_allocation")) .invalid("Use random_variance_allocation declarations.")
+    if (node$gate_action != "remove") {
+      stop(errorCondition("Use gate_action = 'remove'. Closed random components lose their variance.",
+        class=c("RoBMA_prior_gate_action","RoBMA_prior_error","RoBMA_input_error"),call=NULL))
+    }
+  }
+  bound <- any(vapply(prior$blocks,function(b) !is.null(b$sd_source),logical(1)))
+  if (averaged && (length(nodes) || bound)) {
+    stop(errorCondition(paste("The model cannot add component gates to a user-supplied",
+      "random-effect scale architecture. Supply a scalar slab or use brma.mv()."),
+      class=c("RoBMA_prior_error","RoBMA_input_error"),call=NULL))
+  }
+  invisible(NULL)
 }

@@ -35,6 +35,33 @@
   }
 }
 
+# A moderator may supply the common random-effect SD. The graph samples
+# its primitive once. A replacement must update both views of the same
+# coordinate before evaluating the joint likelihood, and neither view
+# may be used as an importance-weight nuisance predictor.
+.shared_sd_axes <- function(a, ids) {
+  source <- a$mv$shared_sd
+  if (is.null(source)) return(NULL)
+  aliases <- c(source, "tau")
+  changed <- intersect(aliases, ids)
+  if (!length(changed)) return(NULL)
+  if (length(changed) != 1L) {
+    .density_stop("The SD and its source refer to the same coefficient. Combine their weights first.", kind = "method")
+  }
+  c(changed, setdiff(aliases, changed))
+}
+
+.shared_sd_likelihood <- function(a, draws, axes, ordered = NULL) {
+  draws[, axes[2L]] <- draws[, axes[1L]]
+  for (unit in ordered) {
+    shares <- if (is.null(unit$fixed)) draws[, unit$shares, drop = FALSE] else {
+      matrix(unit$fixed, nrow(draws), length(unit$ids), byrow = TRUE)
+    }
+    draws[, unit$ids] <- draws[, unit$total] * shares
+  }
+  .joint_log_lik(a, draws)
+}
+
 # Condition on all nuisance draws, including allocations shared across
 # coefficients. A fixed SD with a random share is sampled through the
 # allocation. Otherwise vary the SD, retaining the realized share.
@@ -66,6 +93,25 @@
     x <- if (is.null(branches[[1L]]$allocation)) draws[, branches[[1L]]$id] else {
       .split_values(branches[[1L]]$allocation, draws)
     }
+    if (.condition_on_share(rot)) {
+      # Condition on the monotone branch in addition to the retained
+      # variance share. Each restricted kernel is normalized separately.
+      t <- rot$c * sqrt((1 - x) / x)
+      increasing <- 1 + t * r >= 0
+      alternative <- projection
+      alternative$branches <- list(.scalar_case(rot$id, rot$law, rep(TRUE, n), 1,
+                                               slope = rot$slope, shift = rot$shift))
+      alternative$raw <- r
+      alternative$atom <- matrix(FALSE, n, 1L)
+      plan <- .scalar_plan(a, alternative, rows, method)
+      lower <- abs(t) > 1 & (increasing == (t > 0))
+      upper <- abs(t) > 1 & !lower
+      plan$lower[lower] <- pmax(plan$lower[lower], -1 / t[lower])
+      plan$upper[upper] <- pmin(plan$upper[upper], -1 / t[upper])
+      plan$inverse <- function(i, at) .correlation_root(at, t[i], increasing[i])
+      plan$display <- projection$raw[!as.logical(projection$atom)]
+      return(plan)
+    }
     inverse <- function(i, at) .rotation_inverse(at, r[i], rot$c)
   }
   lower <- upper <- numeric(n)
@@ -77,6 +123,7 @@
     secondary <- if (is.null(s$secondary)) 1 else {
       sqrt(.split_values(s$secondary, draws[use, , drop = FALSE]))
     }
+    for (extra in s$additional) secondary <- secondary * sqrt(.split_values(extra, draws[use, , drop = FALSE]))
     if (s$slope == 0) {
       if (!is.null(s$scale_shift)) .density_stop("A fixed scale with stochastic slopes needs a slope-coordinate density. Use KDE.", kind = "method")
       id <- s$split$id
@@ -104,7 +151,8 @@
     }
     moving <- c(moving, id)
   }
-  location <- .location(a)[rows, , drop = FALSE]
+  shared <- .shared_sd_axes(a, moving)
+  location <- if (is.null(shared)) .location(a)[rows, , drop = FALSE]
   kernel <- function(i, candidate) {
     selected <- draws[i, , drop = FALSE]
     log_density <- numeric(length(i))
@@ -126,6 +174,7 @@
         log_density[use] <- BayesTools::bt_log_density(s$law, raw) - log(abs(multiplier))
       }
     }
+    if (!is.null(shared)) return(log_density + .shared_sd_likelihood(a, selected, shared))
     eta <- location[i, , drop = FALSE]
     if (any(moving %in% unlist(Filter(is.character, a$model$modifiers), use.names = FALSE))) {
       eta <- BayesTools::bt_contributions(a$model, selected) %*% t(a$design$matrix)
@@ -134,7 +183,7 @@
                                        .study_scales(a, selected), draws = selected)
   }
   nuisance <- if (method == "IWMDE") {
-    stable <- setdiff(names(a$priors), moving)
+    stable <- setdiff(names(a$priors), c(moving, shared))
     draws[, stable, drop = FALSE]
   }
   list(x = x, log_kernel = kernel, gaussian = NULL, lower = lower, upper = upper, nuisance = nuisance,
@@ -147,6 +196,7 @@
   chart <- BayesTools::bt_linear_coordinates(model, weights)
   weights <- chart$weights
   ids <- names(weights)
+  shared <- .shared_sd_axes(a, ids)
   z <- a$draws[rows, ids, drop = FALSE]
   n <- length(rows)
   x <- drop(z %*% weights)
@@ -214,7 +264,11 @@
   component_slope <- all(ids %in% unlist(lapply(a$component_scale$roots, "[[", "ids"), use.names = FALSE))
   random <- length(ids) == 1L && ids %in% c("rho", a$mv$structure$cor_id)
   ordinary <- setdiff(ids, names(chart$ordered))
-  if (all(ordinary %in% a$design$ids)) {
+  if (!is.null(shared)) {
+    # The covariance varies along this chart. The fixed-variance Gaussian
+    # shortcut does not apply, even if every moving prior is Normal.
+    normal[] <- FALSE
+  } else if (all(ordinary %in% a$design$ids)) {
     X <- a$design$matrix
     rate <- direction[, match(ordinary, ids), drop = FALSE]
     for (id in intersect(ordinary, names(model$modifiers))) {
@@ -239,9 +293,10 @@
     .density_stop("Unsupported replacement coordinate.", kind = "method")
   }
 
-  mu_all <- .location(a)
-  location <- mu_all[rows, , drop = FALSE]
-  tau <- .tau_draws(a)[rows, , drop = FALSE]
+  if (is.null(shared)) {
+    location <- .location(a)[rows, , drop = FALSE]
+    tau <- .tau_draws(a)[rows, , drop = FALSE]
+  }
   gaussian <- matrix(NA_real_, n, 2L)
   if (identical(a$family, "normal") && !is.null(theta) && is.null(a$selection)) {
     if (!is.null(a$bias)) {
@@ -277,8 +332,7 @@
     gaussian[normal, 2L] <- 1 / sqrt(precision[normal])
   }
 
-  log_kernel <- function(i, candidate) {
-    delta <- candidate - x[i]
+  ordinary_likelihood <- function(i, candidate, delta) {
     eta <- location[i, , drop = FALSE]
     scale <- tau[i, , drop = FALSE]
     if (change_tau) {
@@ -301,9 +355,20 @@
       changed <- a$draws[rows[i], , drop = FALSE]
       changed[, ids] <- z[i, , drop = FALSE] + delta * direction[i, , drop = FALSE]
       if (component_slope) scale <- .study_scales(a, changed)
-      value <- .conditional_loglik(a, rows[i], eta, scale, draws = changed)
+      .conditional_loglik(a, rows[i], eta, scale, draws = changed)
     } else {
-      value <- .conditional_loglik(a, rows[i], eta, scale)
+      .conditional_loglik(a, rows[i], eta, scale)
+    }
+  }
+
+  log_kernel <- function(i, candidate) {
+    delta <- candidate - x[i]
+    value <- if (is.null(shared)) ordinary_likelihood(i, candidate, delta) else {
+      proposed <- a$draws[rows[i], , drop = FALSE]
+      proposed[, ids] <- if (length(ids) == 1L) candidate / weights[1L] else {
+        z[i, , drop = FALSE] + delta * direction[i, , drop = FALSE]
+      }
+      .shared_sd_likelihood(a, proposed, shared, chart$ordered)
     }
     for (component in laws) {
       use <- component$use[i]
@@ -325,7 +390,7 @@
     # Never fit a weight against any column that contains the focal draw.
     # Multi-term residuals may have deficient rank, handled by QR.
     moving_ids <- unlist(lapply(chart$ordered, function(u) u$ids), use.names = FALSE)
-    stable <- setdiff(c(names(model$priors), unique(unname(c(chart$scale_ids, chart$null_scale_ids)))), c(ids, moving_ids))
+    stable <- setdiff(c(names(model$priors), unique(unname(c(chart$scale_ids, chart$null_scale_ids)))), c(ids, moving_ids, shared))
     stable <- intersect(stable, colnames(a$draws))
     nuisance <- a$draws[rows, stable, drop = FALSE]
     if (length(ids) > 1L) nuisance <- cbind(nuisance, (z - x * direction)[, -1L, drop = FALSE])

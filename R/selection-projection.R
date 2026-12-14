@@ -131,23 +131,54 @@
   loc <- .bias_shift(a,draws,mu)
   frame <- .selection_frame(a, draws, mu, .study_scales(a, draws), skip_reconstruction = TRUE)
   out <- matrix(0, length(rows), length(z))
-  for (part in a$selection$partition) for (i in seq_along(rows)) {
-    H <- .covariance_slice(frame$retained_cov, i, part)
-    if (a$selection$sampling) H <- H + a$selection$known[part,part,drop=FALSE]
-    I <- .covariance_slice(frame$cov, i, part)
-    args <- .selection_args(a, draws, i, part, loc[i,part], I)
-    args[[8L]][3:7] <- c(control$points_per_scramble, control$max_points_per_scramble,
-                         control$scrambles, control$relative_tolerance, control$seed)
-    projected <- tryCatch(.Call(C_rm_projection, args, H, as.numeric(z), as.integer(side)),
-      error = function(e) stop(errorCondition(conditionMessage(e),
-        class = c("RoBMA_selection_integration_error", "RoBMA_numerical_unavailable"), call = NULL)))
-    if (is.null(projected)) {
-      projected <- numeric(length(z))
-      for (j in seq_along(part)) {
-        projected <- projected + .project_event(args, H, I, j, z, side, control)
-      }
+  for (i in seq_along(rows)) {
+    s <- a$selection
+    partitions <- s$partition
+    if (s$best[draws[i,"bias_indicator"]]) {
+      # Integrated covariance never links distinct best-result events.
+      # Conditional on retained error their normalized laws factor, so all
+      # unrelated events cancel. Retain the complete marginal covariance
+      # of the requested publication, including known sampling error.
+      partitions <- split(seq_along(a$y), s$publication_groups)
+    } else {
+      # For a product event only integrated covariance connects the
+      # factors inside a normalizer. Crossed retained errors can be
+      # marginalized separately for each connected component.
+      groups <- lapply(partitions, function(part) {
+        I <- .covariance_slice(frame$cov, i, part)
+        lapply(.dependency_blocks(I), function(index) part[index])
+      })
+      partitions <- do.call(c, groups)
     }
-    out[i,] <- out[i,] + projected
+    for (part in partitions) {
+      H <- .covariance_slice(frame$retained_cov, i, part)
+      if (a$selection$sampling) H <- H + a$selection$known[part,part,drop=FALSE]
+      I <- .covariance_slice(frame$cov, i, part)
+      args <- .selection_args(a, draws, i, part, loc[i,part], I)
+      # The publication law cancels for ordinary rows and for complete
+      # conditioning with positive weights. Integrate their Gaussian marginal
+      # directly, preserving the unconditional variance of every coordinate.
+      if (all(args[[5L]] == 1) || all(diag(I)[args[[7L]] != 0] == 0)) {
+        sd <- sqrt(diag(H) + diag(I))
+        for (j in seq_along(part)) {
+          se <- args[[3L]][j]
+          out[i,] <- out[i,] + se * stats::dnorm(se * z, args[[1L]][j], sd[j])
+        }
+        next
+      }
+      args[[8L]][3:7] <- c(control$points_per_scramble, control$max_points_per_scramble,
+                           control$scrambles, control$relative_tolerance, control$seed)
+      projected <- tryCatch(.Call(C_rm_projection, args, H, as.numeric(z), as.integer(side)),
+        error = function(e) stop(errorCondition(conditionMessage(e),
+          class = c("RoBMA_selection_integration_error", "RoBMA_numerical_unavailable"), call = NULL)))
+      if (is.null(projected)) {
+        projected <- numeric(length(z))
+        for (j in seq_along(part)) {
+          projected <- projected + .project_event(args, H, I, j, z, side, control)
+        }
+      }
+      out[i,] <- out[i,] + projected
+    }
   }
   out / length(a$y)
 }

@@ -71,6 +71,11 @@ test_that("a declared inclusion acts on its assigned share", {
   for (action in c("remove", "redistribute")) {
     law <- prior_random(allocation=random_variance_allocation(name="split",terms=c("study","obs"),
       sd=point(.3), inclusion=list(study=point(.5)), gate_action=action))
+    if (action == "redistribute") {
+      expect_error(brma.mv(y,V,data=d,measure="SMD",random=list(study=~1|study,obs=~1|obs),
+        prior_heterogeneity=law,only_priors=TRUE),class="RoBMA_prior_gate_action")
+      next
+    }
     f <- brma.mv(y,V,data=d,measure="SMD",random=list(study=~1|study,obs=~1|obs),
       prior_heterogeneity=law,sample=150,adapt=1000,burnin=100,chains=1,
       convergence_checks=NULL,seed=35,silent=TRUE)
@@ -79,7 +84,6 @@ test_that("a declared inclusion acts on its assigned share", {
     expect_true(any(gate) && any(!gate))
     shares <- .mv_shares(a,a$draws)
     expected <- cbind(a$draws[,"allocation1share1"] * gate, 1-a$draws[,"allocation1share1"])
-    if (action == "redistribute") expected <- expected / rowSums(expected)
     expect_equal(shares, expected, ignore_attr=TRUE)
     expect_equal(as.numeric(pooled_heterogeneity(f, component="total")), .3 * sqrt(rowSums(expected)))
   }
@@ -142,4 +146,160 @@ test_that("a row source is bound only to its declared predictor", {
   f <- fit("tau_lab")
   expect_true(all(is.finite(log_lik(f))))
   expect_identical(.analysis(f)$mv$sources$lab$source,"tau_lab")
+})
+
+test_that("a coefficient split uses its declared parent and variance convention", {
+  d <- data.frame(y=1:6/20,x=c(-1,0,1,-1,0,1),study=rep(1:2,each=3),drug=rep(1:3,2))
+  fit <- function(scale,child="study") {
+    law <- prior_random(
+      root=random_variance_allocation("root",terms=c(study="study",drug="drug"),sd=prior("point",list(.3))),
+      split=random_variance_allocation("split",terms="study",target="sd_component",scale=scale,
+                                       parent=allocation_ref("root",child)))
+    brma.mv(y,diag(.04,6),random=list(~diag(1+x|study),~1|drug),measure="SMD",data=d,
+      prior_heterogeneity=law,chains=1,sample=30,burnin=20,adapt=500,seed=10,
+      silent=TRUE,convergence_checks=NULL)
+  }
+  expect_error(fit("total_variance","drug"),class="RoBMA_input_error")
+  for (scale in c("total_variance","mean_variance")) {
+    a <- .analysis(fit(scale))
+    x <- .random_quantities(a,standardized=TRUE)
+    k <- if (scale=="total_variance") 1 else 2
+    expect_equal(x[,"study: tau2(intercept)"] + x[,"study: tau2(x)"], k*x[,"tau2(study)"])
+    expect_equal(x[,"study: tau2_prop(intercept)"]+x[,"study: tau2_prop(x)"],rep(1,30))
+    Z <- a$mv$components[[1]]$Z
+    S <- Z %*% diag(x[1,c("study: tau2(intercept)","study: tau2(x)")]) %*% t(Z)
+    ref <- S*outer(d$study,d$study,"==") + x[1,"tau2(drug)"]*outer(d$drug,d$drug,"==")
+    expect_equal(.latent_cov(a,1),ref,ignore_attr=TRUE,tolerance=1e-5)
+  }
+})
+
+test_that("best selection integrates winning ranks directly in both tails", {
+  pair <- rep(1:2,each=2)
+  cut <- qnorm(.975)
+  score <- function(mu,V,w) {
+    args <- list(rep(mu,4),as.numeric(V),rep(.2,4),cut,c(1,w),c(1,2),rep(2,4),c(1,1,512,8192,8,.005,1))
+    .selection_native(rep(0,4),args)
+  }
+  r <- .3
+  V <- .04*((1-r)*diag(4)+r*outer(pair,pair,"=="))
+  mu <- -1.2
+  hit <- integrate(function(x) {
+    log_miss <- pnorm((cut-mu/.2-sqrt(r)*x)/sqrt(1-r),log.p=TRUE)
+    dnorm(x)*(-expm1(2*log_miss))
+  }, -14,14,abs.tol=1e-35,rel.tol=1e-10)$value
+  expect_lt(abs(score(mu,V,0)-log(2*hit-hit^2)),1e-5)
+  V <- .04*(.93+.05*outer(pair,pair,"==")+.02*diag(4))
+  x <- seq(-10,10,.05)
+  weight <- .05*dnorm(x)
+  miss <- pnorm((cut-.5-outer(sqrt(.93)*x,sqrt(.05)*x,"+"))/sqrt(.02))
+  joint <- sum(weight*(miss^2 %*% weight)^2)
+  expect_lt(abs(score(.1,V,.2)-log1p(-.8*joint)),1e-5)
+})
+
+test_that("dense correlated selection respects a small-probability bound", {
+  n <- 160
+  rho <- .1
+  V <- .01*toeplitz(rho^(0:(n-1)))
+  w <- .005
+  args <- list(rep(-.5,n),as.numeric(V),rep(.1,n),qnorm(.975),c(1,w),
+               c(1,2),rep(2,n),c(1,0,512,8192,8,.005,1))
+  # A k-way simultaneous threshold crossing implies a crossing by the
+  # sum. The AR(1) row sum bounds its variance even for nonadjacent rows.
+  k <- seq_len(n)
+  z <- qnorm(.975)+5
+  lp <- pnorm(-sqrt(k*(1-rho)/(1+rho))*z,log.p=TRUE)
+  lp[1] <- pnorm(-z,log.p=TRUE)
+  margin <- log1p(sum(exp(lchoose(n,k)+k*log(1/w-1)+lp)))
+  expect_lt(margin,1e-5)
+  expect_lt(abs(.selection_native(rep(0,n),args)-n*log(w)),1e-5)
+})
+
+test_that("nested conditional summaries intersect all declared ancestor switches", {
+  d <- data.frame(y=c(.21,-.19,.25,.06,-.12,.15),a=rep(1:3,each=2),b=rep(1:2,3),c=1:6)
+  point <- function(x) prior("point",list(x))
+  top <- random_variance_allocation("top",terms=c("inner","c"),sd=point(.3),inclusion=list(inner=point(.5)))
+  branch <- random_variance_allocation("inner",terms=c("a","b"),parent=allocation_ref("top","inner"),
+                                        inclusion=list(a=point(.5)))
+  f <- brma.mv(y,diag(.04,6),data=d,measure="SMD",random=list(a=~1|a,b=~1|b,c=~1|c),
+    prior_heterogeneity=prior_random(top,branch),sample=180,adapt=500,burnin=100,chains=1,
+    seed=11,silent=TRUE,convergence_checks=NULL)
+  a <- .analysis(f)
+  parent <- a$events[,"allocationGate1"]
+  child <- a$events[,"allocationGate2"]
+  expect_true(any(!parent & child) && any(parent & child))
+  sizes <- .random_quantities(a)
+  table <- summary(f,conditional=TRUE)$estimates_random_conditional
+  expect_equal(table["tau(a)","Mean"],mean(sizes[parent & child,"tau(a)"]))
+  expect_equal(table["tau(b)","Mean"],mean(sizes[parent,"tau(b)"]))
+  expect_equal(as.numeric(pooled_heterogeneity(f,conditional=TRUE,component="a")),
+               unname(sizes[parent & child,"tau(a)"]))
+  expect_equal(unname(coef(f)["tau(a) (inclusion)"]),mean(child))
+  expect_true(all(.heterogeneity_event(a)))
+})
+
+test_that("a disconnected product has additive log probability below machine range", {
+  pair <- matrix(c(.04,.02,.02,.04),2)
+  log_mass <- function(m) {
+    V <- kronecker(diag(m),pair)
+    n <- nrow(V)
+    args <- list(rep(0,n),as.numeric(V),rep(.2,n),qnorm(.975),c(1,.005),
+                 c(1,2),rep(1,n),c(1,0,512,8192,8,.005,1))
+    .selection_native(rep(0,n),args)
+  }
+  expect_lt(abs(log_mass(150)-150*log_mass(1)),1e-5)
+})
+
+test_that("a beta inclusion law integrates over its declared interval", {
+  d <- data.frame(y=1:6/20,a=rep(1:3,each=2),b=1:6)
+  top <- random_variance_allocation("top",terms=c("a","b"),sd=prior("point",list(.3)),
+    inclusion=list(b=prior("beta",list(2,1),list(.5,1))))
+  f <- brma.mv(y,diag(.04,6),data=d,measure="SMD",random=list(a=~1|a,b=~1|b),
+    prior_heterogeneity=prior_random(top),only_priors=TRUE)
+  expect_equal(f$analysis$model$inclusion[["allocationGate1"]],7/9)
+})
+
+test_that("a moderator can own an allocation root without a second prior", {
+  d <- data.frame(y=c(.10,.12,-.11,.03),group=c(1,1,2,2),obs=1:4,x=c(-1,1,-1,1))
+  root <- random_variance_allocation("root",terms=c("group","obs"),
+                                   sd_source=random_sd_source("mu_x",positive=TRUE))
+  fit <- function(law) brma.mv(y,diag(.04,4),mods=~x,random=list(group=~1|group,obs=~1|obs),
+    data=d,measure="SMD",prior_effect=prior("point",list(0)),prior_mods=list(x=law),
+    standardize_continuous_predictors=FALSE,prior_heterogeneity=prior_random(root),
+    sample=1500,chains=2,adapt=500,burnin=500,seed=12,silent=TRUE,convergence_checks=NULL)
+  expect_error(fit(prior("normal",list(0,.1))),class="RoBMA_input_error")
+  h <- fit(prior("gamma",list(3,10)))
+  a <- .analysis(h)
+  expect_identical(a$draws[,"tau"],a$draws[,"mu_x"])
+  # Integrate the common slope and its conditional random variance split.
+  # Each 2x2 covariance diagonalizes into the sum and difference axes.
+  y <- d$y
+  u <- (y[c(1,3)]+y[c(2,4)])/sqrt(2)
+  v <- (y[c(2,4)]-y[c(1,3)])/sqrt(2)
+  kernel <- function(t) {
+    integrand <- function(p) {
+      plus <- sqrt(.04+t^2*(1+p))
+      minus <- sqrt(.04+t^2*(1-p))
+      dnorm(u[1],0,plus)*dnorm(u[2],0,plus)*
+        dnorm(v[1],sqrt(2)*t,minus)*dnorm(v[2],sqrt(2)*t,minus)
+    }
+    dgamma(t,3,10)*integrate(integrand,0,1,rel.tol=1e-8)$value
+  }
+  truth <- log(integrate(function(x) vapply(x,kernel,0),0,Inf,rel.tol=1e-7)$value)
+  expect_lt(abs(logml(add_marglik(h))-truth),.06)
+})
+
+test_that("whitening also rotates the random covariance in every dependency block", {
+  d <- data.frame(y=c(.2,.25,-.3,-.25,.04),study=c(1,1,2,2,3))
+  V <- diag(c(.02,.07,.06,.03,.04))
+  V[1,2] <- V[2,1] <- .01
+  V[3,4] <- V[4,3] <- -.015
+  f <- brma.mv(y,V,data=d,measure="SMD",random=~1|study,known_v_parameterization="whitened",
+    prior_heterogeneity=prior("point",list(.25)),prior_effect=prior("normal",list(0,.5)),
+    seed=17,chains=2,adapt=500,burnin=100,sample=3000,silent=TRUE,convergence_checks=NULL)
+  P <- solve(V+.25^2*outer(d$study,d$study,"=="))
+  variance <- 1/(sum(P)+1/.5^2)
+  mu <- as.numeric(as_draws_matrix(f)[,"mu_intercept"])
+  expect_lt(abs(mean(mu)-variance*sum(P %*% d$y)),5*sqrt(variance/coda::effectiveSize(mu)))
+  expect_lt(abs(sd(mu)/sqrt(variance)-1),.065)
+  expect_true(all(is.finite(log_lik(f))))
 })

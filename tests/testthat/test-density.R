@@ -561,8 +561,10 @@ test_that("standalone scalar draws use an explicit prior declaration", {
 test_that("a reordered Dirichlet allocation uses the declared child and the renormalized gate population", {
   d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), group = rep(1:2, each = 3),
                   visit = rep(1:3, 2), obs = 1:6)
-  split <- random_variance_allocation("split", terms = c("visit", "obs", "group"), weights = c(1, 2, 3))
-  fit <- BMA.mv(yi = y, V = diag(.25^2, 6), data = d, measure = "SMD",
+  labels <- c("visit", "obs", "group")
+  split <- random_variance_allocation("split", terms = labels, weights = c(1, 2, 3),
+                                      inclusion = setNames(rep(list(prior("point", list(.5))), 3L), labels))
+  fit <- brma.mv(yi = y, V = diag(.25^2, 6), data = d, measure = "SMD",
                 random = list(~1 | group, ~1 | visit, ~1 | obs),
                 prior_heterogeneity = prior_random(sd = prior("point", list(.3)), allocation = split),
                 prior_effect = prior("point", list(.1)), seed = 35L, chains = 2L,

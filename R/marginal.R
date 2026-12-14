@@ -96,7 +96,7 @@
       if (v %in% factors) {
         row <- match(cells[[v]], d$levels[[v]])
         block <- block * d$contrasts[[v]][row, d$columns[index, v], drop = FALSE]
-        prefix <- if (d$contrast[[v]] == "meandif") "dif: " else ""
+        prefix <- if (d$term_contrast[[term]][[v]] == "meandif") "dif: " else ""
         label <- paste0(v, "[", prefix, cells[[v]], "]")
       }
       labels <- paste0(labels, if (v == axes[1L]) "" else ":", label)

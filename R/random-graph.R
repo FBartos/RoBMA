@@ -26,7 +26,7 @@
   controls <- mv$controls
   explicit <- vapply(controls, function(x) !is.null(x$mode) || x$monitor$coefficients, logical(1))
   if (!any(explicit)) return(NULL)
-  if (.selected(spec)) .unsupported("A latent parameterization override in a selection model")
+  if (.selected(spec)) return(.selection_backend(spec, controls))
   if (mv$singular) .invalid("Latent coefficient sampling needs nonsingular sampling errors.")
   if (mv$mode %in% c("latent", "whitened")) .invalid("Do not combine two sampling representation overrides.")
   for (j in seq_along(controls)) {
@@ -137,4 +137,88 @@
   code <- c(code,sprintf("for(i in 1:N){ sampledMean[i] <- %s }",eta),
             "sampleY[1:N] ~ dmnorm(sampledMean[],samplePrecision[,])")
   list(code=code, data=data, monitor=monitor)
+}
+
+# Selection fixes the integration boundary before any choice of sampler.
+# Integrated sources have no latent coordinate to translate. For a retained
+# membership intercept, translate the sampled Gaussian, then recover the
+# standard-normal innovation consumed by every existing likelihood path.
+.selection_backend <- function(a, controls) {
+  s <- a$selection
+  if (is.null(s)) .invalid("A retained random sampling request needs an explicit selection plan.")
+  for (j in seq_along(controls)) {
+    control <- controls[[j]]
+    key <- s$keys[j]
+    control$retained <- j %in% s$retained
+    if (!control$retained) {
+      if (identical(control$mode, "mean_centered")) {
+        .invalid(paste0("Mean-centered parameterization is unavailable for integrated selection source '",
+          key, "'. Use 'random_block(parameterization = \"centered\")' or ",
+          "'random_block(parameterization = \"noncentered\")' in 'prior_heterogeneity'."))
+      }
+      if (control$monitor$coefficients) .unsupported("Coefficient monitors for integrated selection sources")
+      controls[[j]] <- control
+      next
+    }
+    mode <- control$mode
+    if (is.null(mode) || mode == "auto") mode <- "noncentered"
+    control$mode <- mode
+    if (mode != "noncentered" || control$monitor$coefficients) {
+      if (is.null(s$membership[[j]]) || !is.null(.effect_plan(a, j))) {
+        .unsupported("Centered sampling or coefficient monitors outside retained selection intercepts")
+      }
+      root <- if (is.null(a$component_scale)) "tau" else {
+        a$component_scale$roots[[a$component_scale$block_root[j]]]$id
+      }
+      control$root <- root
+      control$mean <- "0"
+      if (mode == "mean_centered") {
+        intercept <- which(a$design$terms == "intercept")
+        if (length(intercept) != 1L) .invalid("Mean centering requires one matching location intercept.")
+        control$mean <- paste0("coefficient", intercept)
+      }
+      if (mode != "noncentered") {
+        positive <- function(law) is.null(law) || (law$lower >= 0 && law$upper > 0)
+        valid <- !is.null(a$priors[[root]]) && positive(a$priors[[root]]) &&
+          positive(a$nulls[[root]]) && !key %in% names(a$mv$switches)
+        if (length(a$mv$blocks) == 2L && is.null(a$mv$component_plan)) {
+          for (law in list(a$priors$rho, a$nulls$rho)) {
+            if (!is.null(law)) valid <- valid && if (j == 1L) law$lower < 1 else law$upper > 0
+          }
+        }
+        if (!valid) .invalid(paste("Centered sampling needs a strictly positive SD in every model for", key))
+      }
+    }
+    controls[[j]] <- control
+  }
+  controls
+}
+
+.selection_coordinates <- function(a) {
+  code <- character()
+  monitor <- character()
+  charts <- list()
+  for (j in a$selection$retained) {
+    control <- a$random_backend[[j]]
+    if (is.null(control$root)) next
+    groups <- seq_len(max(a$selection$membership[[j]]))
+    axis <- which(a$selection$owner == j)
+    sd <- paste0("contextSD", j)
+    code <- c(code, sprintf("%s <- %s * sqrt(shape[%d])", sd, control$root, axis))
+    for (g in groups) {
+      node <- paste0("contextB", j, "g", g)
+      id <- sprintf("context%d[%d]", j, g)
+      label <- paste0("mu__xREx__", a$selection$keys[j], "_xRE_")
+      if (control$mode != "noncentered") {
+        charts[[id]] <- list(node = node, mean = control$mean, sd = sd)
+        if (control$monitor$latent) monitor[sprintf("%scenterx[%d,1]", label, g)] <- node
+      }
+      if (control$monitor$coefficients) {
+        effect <- paste0("contextEffect", j, "g", g)
+        code <- c(code, sprintf("%s <- %s * %s", effect, sd, id))
+        monitor[sprintf("%scoefx[%d,1]", label, g)] <- effect
+      }
+    }
+  }
+  list(code = code, monitor = monitor, charts = charts)
 }

@@ -275,3 +275,59 @@ test_that("a two-cluster zplot shares normalization and preserves the conditiona
   expect_equal(line$y[match(grid, line$x)], (reference(1L) + reference(2L)) / 2, tolerance = 1e-5)
   expect_true(all(is.finite(line$y)))
 })
+
+test_that("a retained correlation crossing best groups cancels outside each publication", {
+  d <- data.frame(id = 1:4, pub = rep(1:2,each = 2L), y = c(.45,.1,.4,.2))
+  V <- .036 * diag(4) + .004
+  plan <- selection_model(known_sampling_variance = "condition", weight_rule = "best", group = "pub")
+  fit <- bselmodel.mv(y, V, data = d, random = ~1 | id, measure = "SMD",
+    prior_effect = prior("point", list(.1)), prior_heterogeneity = prior("point", list(.2)),
+    effect_direction = "positive", prior_bias = prior_weightfunction(steps = .025,
+      weights = wf_fixed(c(1,.2)), model = plan), chains = 1L, sample = 4L, burnin = 10L,
+    adapt = 500L, seed = 30L, silent = TRUE, convergence_checks = NULL)
+  line <- prepare_plot(fit, "zplot_lines", from = -2, to = 3, by = .5, max_samples = 1L)$payload$curve
+  # The two known errors in one publication have correlation .1. Given
+  # those errors the two estimates have independent Normal innovations.
+  nodes <- seq(-8,8,by = .1)
+  mass <- stats::dnorm(nodes) * .1
+  first <- .1 + .2 * nodes
+  second <- .1 + .2 * outer(.1 * nodes, sqrt(.99) * nodes, "+")
+  cut <- stats::qnorm(.975)
+  missed <- stats::pnorm(cut * .2, second, .2)
+  event <- 1 - .8 * stats::pnorm(cut * .2, first, .2) * missed
+  published <- outer(mass,mass) / event
+  right <- line$x > cut | (line$x == cut & duplicated(line$x))
+  expected <- vapply(seq_along(right), function(i) {
+    numerator <- if (right[i]) 1 else 1 - .8 * missed
+    sum(published * numerator * .2 * stats::dnorm(.2 * line$x[i], first, .2))
+  }, 0)
+  expect_equal(line$y, expected, tolerance = 1e-5)
+})
+
+test_that("a product zplot with correlated retained sampling errors has scalar marginals", {
+  V <- diag(.04,4)
+  V[1,2] <- V[2,1] <- V[3,4] <- V[4,3] <- .02
+  V[2,3] <- V[3,2] <- .01
+  d <- data.frame(y = c(.45,.25,.50,.15), id = 1:4)
+  plan <- selection_model(known_sampling_variance = "condition")
+  fit <- bselmodel.mv(y, V, data = d, random = ~1 | id, measure = "SMD",
+    effect_direction = "positive", prior_effect = prior("normal", list(0,1)),
+    prior_heterogeneity = prior("point", list(.15)),
+    prior_bias = prior_weightfunction(steps = .025, weights = wf_fixed(c(1,.2)), model = plan),
+    chains = 1L, adapt = 500L, burnin = 50L, sample = 10L, seed = 12L, silent = TRUE,
+    convergence_checks = NULL)
+  a <- .analysis(fit)
+  grid <- seq(-2,3,length.out = 5L)
+  actual <- .selection_z_density(a, 1L, grid, rep(0L,5), NULL)
+  mu <- a$draws[1L, "mu_intercept"]
+  cut <- stats::qnorm(.975)
+  expected <- vapply(grid, function(z) {
+    stats::integrate(function(u) {
+      center <- mu + .2*u
+      weight <- if (z > cut) 1 else .2
+      prob <- .2 + .8 * stats::pnorm(cut * .2, center, .15, lower.tail = FALSE)
+      stats::dnorm(u) * weight * .2 * stats::dnorm(z*.2, center, .15) / prob
+    }, -Inf, Inf, rel.tol = 1e-8)$value
+  }, 0)
+  expect_equal(as.numeric(actual), expected, tolerance = 1e-5)
+})

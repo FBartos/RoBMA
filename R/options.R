@@ -36,11 +36,17 @@
         value!=floor(value) || value > 2^53-1) fail("must be a nonnegative byte count or auto.")
     return(as.numeric(value))
   }
-  if (name %in% c("silent", "autocompute.loo", "autocompute.waic", "autocompute.marglik")) {
+  if (name %in% c("silent", "selection.cache_retain", "check_scaling", "autocompute.loo", "autocompute.waic", "autocompute.marglik")) {
     if (!is.logical(value) || length(value) != 1L || !is.null(dim(value)) || is.na(value)) {
       fail("must be TRUE or FALSE.")
     }
     return(unname(value))
+  }
+  if (name == "cluster_likelihood.n_gamma") {
+    if (!.positive(value) || value < 3 || value > .Machine$integer.max || value != floor(value)) {
+      fail("must be an integer of at least three.")
+    }
+    return(as.integer(value))
   }
   if (name %in% c("max_cores", "native_threads")) {
     if (name == "native_threads" && length(value) == 1L &&
@@ -48,22 +54,21 @@
     if (!.positive(value) || !is.null(dim(value)) || value > .Machine$integer.max || value != floor(value)) {
       fail("must be an integer greater than zero.")
     }
-    if (name == "native_threads" && value > 1L) .unsupported("Multi-threaded native evaluation")
     return(as.integer(value))
   }
   if (name == "jags.worker_output" && (!is.character(value) || length(value) != 1L ||
                                       is.na(value) || (nzchar(value) && !dir.exists(dirname(value))))) {
     fail("must be a file path or an empty string.")
   }
-  if (startsWith(name, "default_") && !startsWith(name, "default_informed_priors.")) {
+  if (name == "jags.worker_output") return(value)
+  if (startsWith(name, "default_")) {
     if (!is.numeric(value) || !is.null(dim(value)) || length(value) != 1L || !is.finite(value)) {
       fail("must be a finite number.")
     }
     if (value <= 0) fail("must be > 0.")
     return(unname(value))
   }
-  # The independent runtime has no native sampler or normalizer caches.
-  # Preserve inspectable baseline values, never claim to configure them.
+  # A sampler option is actionable only if the graph can honor it.
   .unsupported(paste("Changing option", name))
 }
 

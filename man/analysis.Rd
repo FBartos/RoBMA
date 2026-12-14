@@ -210,7 +210,8 @@ set_convergence_checks(max_Rhat = 1.05, min_ESS = 500, max_error = NULL, max_SD_
     check_indicators = FALSE, monitor = NULL, allow_not_assessable = FALSE)
 }
 \arguments{
-\item{yi}{Effect sizes.}
+\item{yi}{Effect sizes, or a formula such as \code{yi ~ group + group:x}
+with a named response. Omit \code{mods} when using the formula.}
 \item{vi}{Sampling variances. Specify either vi or sei.}
 \item{sei}{Positive sampling standard errors.}
 \item{ni}{Sample sizes for unit-information scaling.}
@@ -226,7 +227,7 @@ set_convergence_checks(max_Rhat = 1.05, min_ESS = 500, max_error = NULL, max_SD_
 \item{V}{Known sampling covariance, variance vector or a \code{known_v_factor()} declaration.}
 \item{random}{A random formula such as \code{~1 | study} or \code{~us(1 + x | study)} or a list of intercept formulas. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch. In a model with two separate switches, tau_slab denotes the common SD before switching and tau_total the realized SD. Regional hypotheses about tau use tau_total. A requested point comparison on the gated total requires an explicit alternative model.}
 \item{R, Rscale}{Known group covariances by block and whether to standardize them to correlations.}
-\item{known_v_parameterization}{Sampling representation. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, whitened for orthogonal rotation with scalar extra variance, or latent for an explicit sampling factor.}
+\item{known_v_parameterization}{Sampling representation. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, whitened for an orthogonal rotation of the outcome, mean and covariance blocks without scale regression, or latent for an explicit sampling factor.}
 \item{weights}{Positive likelihood powers per estimate.}
 \item{scale, prior_scale, prior_scale_null}{One-sided log-SD formula,
 slope laws and optional null laws. The intercept uses the heterogeneity
@@ -250,6 +251,20 @@ inherit their law from \code{random_covariance(sd = ...)}. A local
 Once specified, this scale architecture must cover every random block.
 RoBMA does not add variance shares or model-averaging gates to it.
 
+Use \code{brma.mv()} to specify a complete allocation with named
+\code{random_variance_allocation()} splits. A closed gate removes that
+component's variance. Conditional summaries require all gates along
+the path to the component. A coefficient split can distribute total
+variance or apply multipliers of mean square one. The sampling and
+reporting scales follow the declared convention.
+
+With \code{sd_source = random_sd_source("mu_x", positive = TRUE)}
+an allocation can reuse a nonnegative location slope on the fitted
+scale. The slope contributes one prior density to the evidence integral.
+A row source \code{random_sd_source("tau", shape = "row")} binds the
+predictor supplied in \code{scale}. Named component predictors require
+a matching row source for each explicit binding.
+
 In model averaging, a grouped component needs a single shared
 inclusion decision. Supply separate random formulas for independently
 gated blocks.}
@@ -261,7 +276,22 @@ gated blocks.}
 \item{prior_bias_null}{Null bias mechanism, by default no adjustment.}
 \item{standardize_continuous_predictors}{Center and scale numeric moderators in the fitted design.}
 \item{set_contrast_factor_predictors}{Coding for categorical moderators.}
-\item{formula_parsing}{Currently declared terms only.}
+\item{formula_parsing}{Use \code{"declared"} (the default) for the
+declared contrast basis on each term, or \code{"R"} for the level
+indicators and contrast columns of \code{\link[stats]{model.matrix}}.
+This choice applies to location, scale and random coefficient formulas.
+For example, under R coding, \code{~ 0 + group} fits one coefficient per
+level. In \code{~ group + group:x}, \code{group} has contrast columns
+and \code{group:x} has one slope per level. Scale formulas always retain
+a positive SD intercept. Random logical predictors keep a single TRUE
+column. In fixed formulas, standardized logical predictors are numeric.
+
+Give level-coded terms a treatment or independent prior. Centered and
+ordered priors on those terms are unavailable, except for a point at
+zero. For model averaging, a treatment default can be set with
+\code{set_contrast_factor_predictors = "treatment"}. If a change to
+original units has no unique representation, the summary retains the
+affected formula on its fitted scale and records the reason.}
 \item{prior_unit_information_sd}{Scale of a single observation for the prior defaults.}
 \item{rescale_priors}{Multiplier for the scale of supported default and explicit effect, moderator and heterogeneity priors. Point values and bias mechanisms retain their declared units.}
 \item{prior_informed_field, prior_informed_subfield}{Medical prior field and calibration subgroup.}
@@ -269,7 +299,13 @@ gated blocks.}
 \item{bias_exempt}{Logical vector of rows whose reporting did not depend on significance.}
 \item{steps}{One-sided p-value cuts for a selection model.}
 \item{model_type}{PSMA for the combined ensemble, PP for regression adjustments, 2w for the two two-sided selection mechanisms or 6w for all six selection mechanisms.}
-\item{selection, selection_control}{Selection source roles, publication rule and numerical controls. Explicit weight-function priors carry their own declaration. Best selection uses the smallest eligible p-value within a publication.}
+\item{selection, selection_control}{Selection source roles, publication rule and numerical controls. Explicit weight-function priors carry their own declaration. Best selection uses the smallest eligible p-value within a publication.
+A retained membership intercept can use \code{parameterization = "mean_centered"}
+in \code{random_block()} when it has a matching location intercept and a
+strictly positive SD in every model. Its standardized innovation remains
+available to likelihood and evidence calculations. Integrated random
+effects have no sampled group means. For those sources omit the override
+or use \code{"centered"} or \code{"noncentered"}.}
 \item{sample, burnin, adapt, chains, thin}{Retained draws, burn-in draws, adaptation draws, number of chains and thinning.}
 \item{parallel, autofit, autofit_control}{Run chains in separate processes, extend sampling on failed convergence checks and specify the extension limits.}
 \item{convergence_checks}{Thresholds supplied by \code{set_convergence_checks()}.}

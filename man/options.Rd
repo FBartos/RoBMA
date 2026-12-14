@@ -27,13 +27,22 @@ contr.independent(n, contrasts = TRUE)
 }
 \details{
 A call validates all supplied options before changing session defaults.
-\code{silent} controls fitting progress. \code{max_cores} limits parallel
-analysis. \code{native_threads} accepts one or the default \code{NA}.
+\code{silent} controls fitting progress. Set \code{jags.worker_output}
+to an existing directory's log file path to append parallel worker output.
+\code{selection.cache_retain} stores compatible exact normalizers with
+the fit for subsequent extension. See \code{\link{selection_cache_info}}. \code{max_cores} limits parallel
+analysis. \code{native_threads} limits simultaneous posterior rows in
+compiled dependent selection batches. The default \code{NA} uses one
+thread unless fitting was parallel, in which case it follows \code{max_cores}.
+The historical \code{cluster_likelihood.n_gamma} accepts integers from three
+upward. Gaussian cluster densities use the closed form.
 Automatic LOO, WAIC and marginal likelihood evaluation is requested through
 \code{autocompute.loo}, \code{autocompute.waic} and \code{autocompute.marglik}.
 Default prior scales and concentrations can be modified through the
 \code{default_UISD}, \code{default_lograte} and \code{default_bias} settings.
-Changing unavailable backend or informed-prior settings raises a typed error.
+The \code{default_informed_priors.mods} and \code{default_informed_priors.scale}
+settings control the moderator multiplier and scale slope SD with informed priors.
+Changing unavailable backend settings raises a typed error.
 
 The unit information standard deviation is
 \eqn{\sqrt{\sum_i n_i / \sum_i se_i^{-2}}}.

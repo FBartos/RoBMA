@@ -100,9 +100,12 @@
       coding <- coding[intersect(names(coding), all.vars(f))]
       if (!length(coding)) coding <- "treatment"
     }
-    d <- bt_design(f,data,scale=standardize,contrast=coding)
+    d <- bt_design(f, data, scale = standardize, contrast = coding,
+                   formula_parsing = if (is.null(block$parsing)) "declared" else block$parsing, random = TRUE)
     Z <- d$matrix
-    exchangeable <- names(d$contrast)[d$contrast %in% c("meandif", "orthonormal")]
+    exchangeable <- unique(unlist(lapply(d$term_contrast, function(x) {
+      names(x)[x %in% c("meandif", "orthonormal")]
+    })))
     if (length(exchangeable) && ncol(Z) > 1L) {
       if (length(unique(d$terms)) != 1L || !all(d$terms %in% exchangeable)) {
         .unsupported("Mixed random terms with exchangeable factor coordinates")
@@ -114,21 +117,25 @@
     for (v in names(d$levels)) {
       i <- which(d$terms == v)
       if (length(i)) {
-        lv <- if (d$contrast[v]=="treatment") d$levels[[v]][-1L] else d$levels[[v]]
+        lv <- if (d$term_contrast[[v]][[v]] == "treatment") d$levels[[v]][-1L] else d$levels[[v]]
         if (length(lv)==length(i)) labels[i] <- paste0(v,"[",lv,"]")
       }
+    }
+    if (d$coding == "R") {
+      crossed <- grepl(":", d$terms, fixed = TRUE)
+      labels[crossed] <- d$raw_column_names[crossed]
     }
     labels <- make.unique(labels)
   }
   allocation <- defaults$allocation
   if (!is.null(allocation) && (!inherits(allocation,"bt_allocation") ||
       allocation$target!="sd_component" || !is.null(allocation$parent) || !is.null(allocation$inclusion) ||
-      !is.null(allocation$sd_source) || allocation$scale!="mean_variance")) .unsupported("This random allocation")
+      !is.null(allocation$sd_source))) .unsupported("This random allocation")
   weights <- if (!is.null(allocation$weights)) .allocation_alpha(allocation$weights, labels)
-  BayesTools::bt_covariance(Z,kernel,block$kind,correlation,labels,index,weights,d,cor_scale)
+  BayesTools::bt_covariance(Z,kernel,block$kind,correlation,labels,index,weights,d,cor_scale,allocation)
 }
 
-.mv_plan <- function(random, data, R, Rscale, V, mode, prior, standardize, coding) {
+.mv_plan <- function(random, data, R, Rscale, V, mode, prior, standardize, coding, parsing = "declared") {
   if (!is.character(mode) || length(mode) != 1L || !mode %in% c("auto","marginal","block_mvn","latent","whitened")) .invalid("Unknown known-V parameterization.")
   if (!isSymmetric(unname(V)) || any(!is.finite(V))) .invalid("V must be symmetric and finite.")
   ev <- eigen(V, symmetric = TRUE, only.values = TRUE)$values
@@ -137,7 +144,11 @@
   if (!is.null(random) && (!is.list(random) || !length(random))) .invalid("Expected random formulas.")
   aliases <- names(random)
   if (is.null(aliases)) aliases <- rep("", length(random))
-  forms <- lapply(seq_along(random),function(i) .random_declaration(random[[i]],data,aliases[i]))
+  forms <- lapply(seq_along(random), function(i) {
+    block <- .random_declaration(random[[i]], data, aliases[i])
+    block$parsing <- parsing
+    block
+  })
   terms <- do.call(c, lapply(forms,function(f) f$groups))
   if (anyDuplicated(names(terms))) .invalid("Each random block requires a distinct group.")
   if (is.matrix(R) && length(terms) == 1L) R <- setNames(list(R), names(terms))
@@ -164,6 +175,29 @@
     if (!inherits(sources[[key]], "bt_sd_source")) .invalid("Use random_sd_source for a scale binding.")
     settings$blocks[[key]]["sd_source"] <- list(NULL)
   }
+  # Bind an allocation root to a single existing parameter. Its source is
+  # validated after the location and scale designs have been resolved.
+  allocation_source <- NULL
+  nodes <- settings$allocation
+  single <- inherits(nodes,"bt_allocation")
+  if (single) nodes <- list(nodes)
+  for (i in seq_along(nodes)) {
+    node <- nodes[[i]]
+    if (is.null(node$sd_source)) next
+    if (!inherits(node$sd_source,"bt_sd_source") || !is.null(node$parent) ||
+        !is.null(allocation_source) || length(sources) || !is.null(settings$sd) ||
+        (length(terms)>1L && node$target!="block")) {
+      .invalid("An allocation must have one unambiguous root SD source.")
+    }
+    allocation_source <- node$sd_source
+    nodes[[i]]["sd_source"] <- list(NULL)
+  }
+  if (length(nodes)) settings$allocation <- if (single) nodes[[1L]] else nodes
+  if (length(terms)==1L && length(sources) && sources[[1L]]$shape=="scalar") {
+    if (length(nodes)) .invalid("A local coefficient source cannot override an allocation.")
+    allocation_source <- sources[[1L]]
+    sources <- list()
+  }
   has_sd <- function(x) !is.null(x$sd) || !is.null(x$covariance$sd)
   complete <- is.null(settings$allocation) && (has_sd(settings) ||
     any(vapply(settings$blocks, has_sd, logical(1))))
@@ -181,7 +215,13 @@
     if (!complete) {
       allocations <- settings$allocation
       if (inherits(allocations, "bt_allocation")) allocations <- list(allocations)
-      if (length(allocations) == 1L) settings$allocation <- allocations[[1L]]
+      if (length(allocations) == 1L) {
+        settings$allocation <- allocations[[1L]]
+        target <- settings$allocation$terms
+        if (!is.null(target) && !identical(unname(target), names(terms))) {
+          .invalid("The coefficient allocation must target the fitted random block.")
+        }
+      }
       for (law in list(config$sd, covariance$sd, settings$allocation$sd)) {
         if (!is.null(law)) {
           if (!is.null(root)) .invalid("Duplicate SD prior.")
@@ -210,7 +250,8 @@
   }
   if (!is.null(root) && !inherits(root,"bt_law")) .invalid("Specify a scalar prior on the SD.")
   c(list(blocks = blocks, terms = terms, controls = controls, mode = mode, structure = structure, root = root,
-       settings = settings, sources = sources, complete = complete, component_names = component_names,
+       settings = settings, sources = sources, allocation_source = allocation_source,
+       complete = complete, component_names = component_names,
        independent = length(forms) > 1L, components = components,
        component_plan = component_plan, owner = owner,
        singular = min(ev) <= max(ev) * nrow(V) * .Machine$double.eps * 10),
@@ -344,21 +385,11 @@
   list(mv = mv, variance = variance)
 }
 
-.selection_sources <- function(mv, V) {
-  if (any(V[row(V) != col(V)] != 0)) .unsupported("A joint normalizer for correlated sampling errors")
-  if (!is.null(mv$structure)) .unsupported("Selection on random slopes")
-  mv$backend <- "independent"
-  if (!length(mv$blocks)) return(mv)
-  for (j in seq_along(mv$blocks)) {
-    g <- as.integer(mv$terms[[j]])
-    if (any(mv$blocks[[j]] != outer(g, g, "=="))) .unsupported("Selection with a custom group covariance")
-    if (anyDuplicated(g)) {
-      if (!is.null(mv$between)) .unsupported("More than one retained group in a selection model")
-      mv$between <- j
-    }
-  }
-  if (length(mv$blocks) == 2L && is.null(mv$between)) .unsupported("Two simultaneous estimate-specific selection terms")
-  mv$backend <- if (is.null(mv$between)) "independent" else "conditional"
+# Called only on the independent product path selected by .selection_plan.
+.selection_sources <- function(mv) {
+  grouped <- which(vapply(mv$terms,anyDuplicated,integer(1)) > 0L)
+  if (length(grouped)) mv$between <- unname(grouped[[1L]])
+  mv$backend <- if (length(grouped)) "conditional" else "independent"
   mv
 }
 

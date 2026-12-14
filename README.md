@@ -22,11 +22,18 @@ The analysis record contains the fitted design, declared priors, events and sour
 
 The probability of all observations together is the input to bridge sampling. A pointwise deletion score for correlated estimates conditions on the remaining estimates. Multiplying those scores does not recover the joint likelihood. For eligible selection outcomes, the graph uses interval probabilities and truncated normals or a normalized powered density. Exempt outcomes retain the ordinary Gaussian law.
 
+## Sampling and inference
+
+- `formula_parsing = "R"` uses R's term-specific coding. Declared contrast coding remains the default. The stored design supplies moderator, scale and random-slope predictions.
+- `brma.mv()` accepts independent coefficient SDs, nested allocations, explicit variance removals and named scale predictors. A nonnegative moderator can supply an allocation's total SD. `BMA.mv()` and `RoBMA.mv()` assign inclusion gates themselves and reject a second complete allocation.
+- Selection can integrate known sampling covariance or condition on the sampling error. Product and best publication rules share a compiled JAGS and R likelihood. Posterior prediction, deletion and z curves use the same fitted publication groups. The exact cache can be retained across an extension. Set `selection.cache_max_bytes` before fitting to limit memory.
+- Extension with `update(fit, sample_extend = "auto")` uses the monitored convergence criteria. Metadata updates leave posterior draws and derived results intact.
+
 ## Limits of this draft
 
-- Selection integrates the known sampling covariance or conditions on the full sampling error. Product and best publication rules share a compiled JAGS and R likelihood. Refined integration can refuse unresolved blocks. Direct JAGS sampling exposes no coarse-correction acceptance rates.
-- Random formulas can use nested and crossed blocks, structured slopes, hierarchical variance splits and named component scales. Some external SD sources and sampler-specific settings still require work.
-- Evidence for mixtures is limited to the supported integrated families. The density estimators report unavailable targets and diagnostic failures. Inspect Monte Carlo errors, particularly for rare events and distant point hypotheses.
-- Auxiliary monitor names and counts depend on the sampled representation. Marginalized random effects do not have latent chain columns. Use `ranef()`, `blup()` or `predict()` for fitted effects.
+- Inspect the selected sampler with `selection_sampler_info(fit = fit)`. The current direct JAGS backend cannot report corrected coarse sampler acceptance. Some specialized sampler policies remain unavailable.
+- Use bridge sampling for single models. The integrated Gaussian evidence route also covers some mixtures. Conditional z curves for selection models and changing the model formula through `update()` are outside the supported interface.
+- A numerical target can be unavailable at the requested precision. Inspect Monte Carlo errors, particularly for rare events and distant point hypotheses. Deep variance trees can support region tests without a point density.
+- Auxiliary monitors depend on the sampled representation. Use `ranef()`, `blup()` or `predict()` for fitted effects.
 
 Run the installed tests and the analyses under `tests/scenarios/rewrite` with the matching BayesTools build. Some comparisons additionally require metadat, metafor and statmod. Original scenarios, vignettes and historical output are migration references. They require separate review before release.

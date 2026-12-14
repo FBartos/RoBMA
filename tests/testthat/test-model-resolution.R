@@ -328,3 +328,21 @@ test_that("automatic extension sizes follow the diagnostics and respect chain un
   expect_equal(nrow(as_draws_matrix(grown)),1050)
   expect_error(update(f,slab=letters[1:4],adapt=5),class="RoBMA_input_error")
 })
+
+test_that("a control or label update never starts a sampler", {
+  f <- brma(yi=c(.1,-.15,.22,.07), sei=rep(.2,4), measure="SMD",
+    chains=1,sample=50,adapt=0,burnin=10,seed=423,silent=TRUE,
+    prior_heterogeneity=prior("point",list(.1)), convergence_checks=NULL)
+  f <- add_waic(f)
+  old <- .analysis(f)
+  changed <- update(f,slab=letters[1:4],autofit_control=list(min_ESS=1e6,max_extend=2L),silent=FALSE)
+  a <- .analysis(changed)
+  expect_identical(a$fit$execution,old$fit$execution)
+  expect_identical(a$results,old$results)
+  expect_identical(a$slab,letters[1:4])
+  expect_false(a$controls$silent)
+  expect_true(.analysis(f)$controls$silent)
+  again <- update(changed,autofit_control=list(max_extend=1L))
+  expect_equal(.analysis(again)$autofit_control$min_ESS,1e6)
+  expect_identical(as_draws_matrix(again),as_draws_matrix(f))
+})

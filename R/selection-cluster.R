@@ -212,13 +212,20 @@
     for (j in seq_len(ncol(z))) {
       rule <- knots[[j]]
       u <- stats::pnorm(z[, j])
-      interval <- findInterval(u, rule$proposal)
+      interval <- findInterval(u, rule$proposal, rightmost.closed = TRUE)
       slope <- rule$slope[interval]
       p <- rule$probability[interval] + slope * (u - rule$proposal[interval])
       right <- p > .5
       q <- (1-rule$probability[interval+1L]) + slope * (rule$proposal[interval+1L] - u)
-      z[!right, j] <- stats::qnorm(p[!right])
-      z[right, j] <- stats::qnorm(q[right], lower.tail = FALSE)
+      # On either outer interval the appropriate tail probability is
+      # multiplied by the slope. Retain the original Gaussian log tail
+      # even when pnorm has rounded u to zero or one.
+      first <- !right & interval == 1L
+      last <- right & interval == length(rule$slope)
+      log_tail <- log(ifelse(right, q, p))
+      log_tail[first] <- log(slope[first]) + stats::pnorm(z[first, j], log.p = TRUE)
+      log_tail[last] <- log(slope[last]) + stats::pnorm(z[last, j], lower.tail = FALSE, log.p = TRUE)
+      z[, j] <- ifelse(right, -1, 1) * stats::qnorm(log_tail, log.p = TRUE)
       adjustment <- adjustment + log(slope)
     }
     if (any(!is.finite(z))) .cluster_selection_error("Unresolved cluster probability node.")

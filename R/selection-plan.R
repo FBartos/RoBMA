@@ -57,7 +57,8 @@
       all(mv$blocks[[j]] == outer(ids,ids,"=="))
     }, logical(1)))
   }
-  if (simple && !force) return(NULL)
+  overrides <- vapply(mv$controls, function(x) !is.null(x$mode) || x$monitor$coefficients, logical(1))
+  if (simple && !force && !any(overrides)) return(NULL)
   if (any(weights != 1)) .invalid("Non-unit selection weights need independent product normalization.")
   if (sampling && any(vapply(branches[active], function(b) {
     isTRUE(b$weights$type == "fixed") && any(b$weights$omega == 0)
@@ -187,15 +188,9 @@
       if (s$sampling) "drmconditioned" else "drmselected", h,h,h,h,control,extra))
   }
   if (!any(grepl("selOptions",code,fixed=TRUE))) args$selOptions <- NULL
-  workers <- if (a$parallel) .cores(a$cores, a$controls$chains) else 1L
-  budget <- floor(.cache_budget() / workers)
-  for (name in grep("^(selOptions|publicationControl)",names(args),value=TRUE)) {
-    if (name != "selOptions") {
-      # Rows for the non-best branches must have the same width.
-      # Use publication ID zero to indicate an inactive rule.
-      args[[name]][!s$best, 2L] <- 3
-    }
-    args[[name]] <- cbind(args[[name]], budget)
+  # A non-best branch shares the data matrix but ignores group IDs.
+  for (name in grep("^publicationControl",names(args),value=TRUE)) {
+    args[[name]][!s$best, 2L] <- 3
   }
   list(data = args, code = code)
 }

@@ -77,8 +77,11 @@ Direct scalar correlations use the correlation scale even if a prior is
 declared on Fisher z or logit units. Rows with structurally zero random
 variation do not define a correlation. For a two-axis unrestricted covariance,
 a centered intercept and slope induce a nonlinear original correlation.
-Its prior integrates over the fitted correlation. Posterior ordinates
-transform the intercept variance share with a conditional Jacobian.
+The calculation conditions on one fitted coordinate and applies
+the corresponding density Jacobian. For weak centering shifts it
+conditions on the intercept variance share and accounts for both
+monotone branches of the correlation map. For larger shifts it
+conditions on the fitted correlation.
 Use \code{standardized_coefficients = TRUE} to test the fitted correlation.
 For more than two axes a correlation involving a shifted intercept
 requires the fitted basis.
@@ -102,8 +105,22 @@ law. With a random intercept and slope in one of several independent
 blocks, \code{study: tau(intercept)} uses both the study's allocation and
 the intercept's share within the study. The label \code{tau(study)}
 measures the SD of the entire block. Use the fitted basis when centering
-mixes axes. More deeply nested allocation trees need a separate prior
-calculation.
+mixes axes. For example, \code{lab: rho(intercept,x)} selects the
+correlation within a named block even if other blocks have correlations.
+A coefficient multiplier remains defined when its block closes. Its
+proportion of the block variance requires a positive block SD.
+
+For nested allocations, \code{split: tau_total} denotes the SD at the
+named split. \code{split: tau2_prop(study)} denotes the fraction local
+to that split. The unqualified \code{tau2_prop(study)} reports a share
+of the full retained variance. For conditional proportions all relevant
+allocation gates must be open. Block SDs depend only on gates along
+their own paths. An ungated sibling remains active when its neighbour
+closes. The prior integrates each independent fraction once, using the
+Gamma law of the negative log product for uniform fractions. With more
+than two independent fractions, only region tests are available.
+A global share that mixes distinct scale paths or lower-level exclusions
+requires a different calculation. Use a block SD or a local share.
 
 For a centered log-SD regression, \code{tau} and \code{exp(intercept)}
 denote the SD at the original predictor origin. The prior ordinate integrates

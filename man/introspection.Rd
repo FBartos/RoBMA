@@ -66,9 +66,12 @@ independent Gaussian event probabilities use analytic Normal CDFs.}
 The process-local exact normalizer cache reuses only identical event inputs.
 An automatic byte budget uses the smaller of one quarter of available memory
 and 4 GiB. Set \code{selection.cache_max_bytes} to zero to disable caching.
-The coarse sampler is unavailable. Its counters remain missing.
-Sampler counters are unavailable and marked \code{NA}. A fit has no complete
-corrected-sampler record. Removing an absent cache leaves the original fit intact.
+With \code{selection.cache_retain = TRUE}, the fitted object stores the
+exact cache from each worker. The saved entries can substantially increase
+memory use and file size. Compatible entries are restored when extending a
+fit, within the current byte limit. Removing the saved cache leaves the
+draws and derived results intact. The sampler count describes the fitted
+JAGS graph. Corrected coarse sampler counters are unavailable and remain missing.
 
 The sensitivity calculation draws fresh values from the pre-selection
 distribution of each retained Gaussian source. Connected groups share the

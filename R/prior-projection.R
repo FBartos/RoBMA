@@ -59,6 +59,7 @@
 }
 
 .curve_range <- function(law) {
+  if (law$distribution == "direction") return(c(.001, .999))
   if (law$distribution == "rotation") return(c(-.999, .999))
   if (law$distribution == "product") return(c(.001, .999))
   if (law$distribution == "mapped") {
@@ -213,6 +214,7 @@
 
 .prior_pdf <- function(law, x) {
   switch(law$distribution, integrated = .integrated_values(law, x, TRUE),
+         direction = .direction_density(law, x),
          rotation = vapply(x, function(at) .rotation_probability(law$state, at)$density, 0),
          mapped = .mapped_density(law, x), product = .fraction_density(law, x),
          exp(BayesTools::bt_log_density(law, x)))

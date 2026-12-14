@@ -18,6 +18,10 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 .estimate_rows <- function(a, conditional, term = "intercept") {
   if (!.flag(conditional, "conditional")) return(rep(TRUE, nrow(a$draws)))
   if (!a$averaged) .invalid("Conditional estimates require a model-averaged analysis.")
+  if (is.logical(term)) {
+    if (length(term) != nrow(a$draws) || anyNA(term) || !any(term)) .invalid("No sampled model satisfies this condition.")
+    return(term)
+  }
   if (identical(term, "intercept") && !term %in% colnames(a$events)) term <- unique(a$design$terms)
   if (identical(term, "tau")) {
     keep <- .heterogeneity_event(a)
@@ -203,7 +207,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .975), conditional
     label <- if (explicit && length(a$mv$blocks) > 1L) "tau_total" else if (!explicit &&
       .mean_variance_anchor(a, match(id, names(a$mv$blocks)))) "tau_common" else "tau"
     values <- if (explicit) .pooled_scale(a) else matrix(rowMeans(scales[[id]]), ncol = 1L)
-    event <- if (explicit) "tau" else .scale_event(a, .scale_groups(a)[[id]])
+    event <- if (explicit) "tau" else .block_active(a, .scale_groups(a)[[id]])
     .estimate_result(a, values, label, "heterogeneity",
                      "Pooled Heterogeneity", probs, conditional, event)
   })
@@ -644,7 +648,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
   }
   if (heterogeneous && (!indicator || all_coordinates)) {
     for (j in seq_len(p)) {
-      share <- law$sd[, j]^2 / p
+      share <- law$sd[, j]^2 / plan$variance_multiplier
       share[common == 0] <- NA_real_
       result[[label("tau2_prop", j)]] <- share
     }
@@ -833,14 +837,7 @@ as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, o
     active <- ids[vapply(ids, function(id) a$priors[[id]]$upper > 0, logical(1L))]
     return(rowSums(a$events[, active, drop = FALSE]) > 0)
   }
-  if (length(a$mv$gate_paths)) {
-    present <- vapply(a$mv$gate_paths, function(keys) {
-      if (!length(keys)) rep(TRUE,nrow(a$events)) else
-        rowSums(a$events[,keys,drop=FALSE]) == length(keys)
-    },logical(nrow(a$events)))
-    return(rowSums(present)>0)
-  }
-  if (length(a$mv$switches)) return(rowSums(a$events[, a$mv$switches, drop = FALSE]) > 0)
+  if (length(a$mv$switches)) return(.block_active(a,names(a$mv$blocks)))
   if (a$priors$tau$distribution == "point" && a$priors$tau$lower == 0 && is.null(a$nulls$tau)) {
     return(rep(FALSE, nrow(a$draws)))
   }

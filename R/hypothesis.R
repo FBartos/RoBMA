@@ -198,6 +198,7 @@
   if (grepl("^[[:alnum:]_.:]+\\{[1-9][0-9]*\\}$", text)) return(label(text))
   context <- .inference_context(object)
   if (!is.null(context$component_scale) && !is.null(.scale_reference(context, text))) return(label(text))
+  if (grepl("^\\((mu|log_tau)\\) ", text)) return(label(text))
   if (text %in% .scalar_catalog(context) || !is.null(.random_id(.inference_context(object), text))) return(label(text))
   expr <- tryCatch(parse(text = text, keep.source = FALSE), error = function(e) .invalid("Invalid hypothesis expression."))
   if (length(expr) != 1L || grepl("#", text, fixed = TRUE)) .invalid("Specify a single expression on each side.")
@@ -225,6 +226,11 @@
 }
 
 .point_evidence <- function(a, target, threshold, conditional, method, control, label) {
+  if (any(vapply(target$cases, function(s) length(s$additional) > 0L, logical(1)))) {
+    stop(errorCondition("A nested variance allocation with more than two random shares supports region tests only.",
+                        class = c("BayesTools_inexact_ordinate", "BayesTools_hypothesis_ordinate",
+                                  "BayesTools_hypothesis_unavailable"), call = NULL))
+  }
   prior <- .prior_at(a, target, threshold, conditional)
   if (prior$atom > 0) {
     stop(errorCondition("A point mass at this null precludes a Savage-Dickey comparison. Resolve inclusion first.",
@@ -774,7 +780,11 @@ as.data.frame.BayesTools_hypothesis_BF <- function(x, row.names = NULL, optional
 }
 
 hypothesis <- function(object, ...) UseMethod("hypothesis")
-hypothesis.default <- function(object, hypothesis, prior = NULL, parameter = NULL,
+hypothesis.default <- function(object, hypothesis, ...) {
+  .scalar_hypothesis(object, hypothesis, ...)
+}
+
+.scalar_hypothesis <- function(object, hypothesis, prior = NULL, parameter = NULL,
                                logBF = FALSE, BF01 = FALSE, seed = NULL, density_method = "KDE",
                                include_densities = FALSE, include_probabilities = FALSE,
                                include_method = FALSE, include_pairwise = FALSE, ...) {
@@ -887,10 +897,13 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
       s$include && (!s$fixed || any(s$scale_shift$prior$sd > 0))
     }, logical(1)))
     methods <- c("KDE", "normal", "qCMDE", if (identical(a$family, "normal")) "IWMDE")
-    result[[length(result) + 1L]] <- data.frame(alias = name, parameter = name, component = t$component,
-      term = name, bracket = FALSE, point_test = cont, direction_test = cont, contrast_test = NA,
-      point_test_methods = if (cont) paste(methods, collapse = ", ") else "",
-      contrast_test_methods = NA_character_, reason = if (cont) "" else "The quantity is fixed.")
+    nested <- any(vapply(t$cases, function(s) length(s$additional) > 0L, logical(1)))
+    point <- cont && !nested
+    selector <- if (t$component == "random" && grepl(": ", name, fixed = TRUE)) paste0("(mu) ", name) else name
+    result[[length(result) + 1L]] <- data.frame(alias = name, parameter = selector, component = t$component,
+      term = name, bracket = FALSE, point_test = point, direction_test = cont, contrast_test = NA,
+      point_test_methods = if (point) paste(methods, collapse = ", ") else "",
+      contrast_test_methods = NA_character_, reason = if (nested) "Only regions are available for this nested variance allocation." else if (cont) "" else "The quantity is fixed.")
   }
   do.call(rbind, result)
 }

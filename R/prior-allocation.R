@@ -9,6 +9,7 @@
 
 .allocated_sd <- function(parts, share, multiplier = 1) {
   lapply(parts, function(part) {
+    multiplier <- multiplier * part$multiplier
     total <- part$law
     if (share$distribution == "point") {
       if (share$lower == 0) return(.prior_component(prior("point", list(0)), part$mass))
@@ -71,63 +72,177 @@
   })
 }
 
-.tree_prior <- function(a, target, total, conditional) {
-  paths <- a$mv$component_plan$paths
-  labels <- names(paths)
-  sd_id <- match(target, paste0("tau(", labels, ")"))
-  fraction_id <- match(target, paste0("tau2_prop(", labels, ")"))
-  if (target != "tau_total" && is.na(sd_id) && is.na(fraction_id)) return(NULL)
-  zero <- list(.prior_component(prior("point", list(0))))
-  multipliers <- vapply(paths, function(path) prod(vapply(path, function(s) s$multiplier, 0)), 0)
-  switches <- a$mv$switches
-  if (!is.na(sd_id)) {
-    fraction <- .path_fraction(paths[[sd_id]])
-    parts <- .allocated_sd(total, fraction, sqrt(multipliers[sd_id]))
-    active <- if (conditional || !length(switches)) 1 else a$model$inclusion[[switches[[sd_id]]]]
-    return(c(.weight_parts(zero, 1-active), .weight_parts(parts, active)))
-  }
-  if (length(unique(multipliers)) != 1L) .unsupported("A total over differently scaled allocation paths")
-  dimension <- multipliers[[1L]]
-  if (!length(switches)) {
-    if (!is.na(fraction_id)) return(list(.prior_component(.path_fraction(paths[[fraction_id]]))))
-    return(lapply(total, function(part) .prior_component(part$law, part$mass, sqrt(dimension))))
-  }
-  # Whole-branch gates leave the total active mass beta distributed.
-  # The relative proportions of the retained branches are independent
-  # of that mass, with only the active concentrations in their denominator.
-  top <- vapply(paths, function(path) path[[1L]]$index, 0)
-  if (any(vapply(split(switches, top), function(ids) length(unique(ids)) != 1L, logical(1)))) {
-    .unsupported("Separate gates below a common allocation split")
-  }
-  first <- !duplicated(top)
-  alpha <- vapply(paths[first], function(path) path[[1L]]$alpha, 0)
-  gates <- unique(switches)
-  if (length(gates) > 12L) .unsupported("Prior display with more than twelve independent switches")
-  inclusion <- a$model$inclusion[gates]
-  states <- lapply(0:(2^length(gates)-1L), function(state) {
-    active <- as.logical(intToBits(state)[seq_along(gates)])
-    probability <- prod(ifelse(active, inclusion, 1-inclusion))
-    chosen <- active[match(switches, gates)]
-    if (!any(chosen)) {
-      if (conditional || !is.na(fraction_id)) return(list())
-      return(.weight_parts(zero, probability))
+# Convert the same branch declarations as hypothesis() and the posterior
+# density. The probability of a state and its conditional fraction laws
+# must use the same named gates, including the always-active children.
+.allocation_prior_cases <- function(a, label, conditional, standardized = FALSE) {
+  target <- .scalar_target(a, label, standardized, "random")
+  if (is.null(target)) .unsupported(paste("A marginal prior for", label))
+  cases <- .scalar_case_set(target, conditional)
+  denominator <- sum(vapply(cases, function(s) s$probability, 0))
+  parts <- lapply(cases, function(s) {
+    mass <- s$probability / denominator
+    if (s$fixed) return(.prior_component(prior("point", list(s$shift)), mass))
+    if (s$slope == 0) {
+      source <- prior("point", list(s$shift))
+      factor <- 1
+    } else {
+      source <- if (s$shift == 0) s$law else .mapped_prior(s$law, "affine", s$slope, s$shift)
+      factor <- if (s$shift == 0) s$slope else 1
     }
-    selected <- sum(alpha[chosen[first]])
-    if (is.na(fraction_id)) {
-      rest <- sum(alpha[!chosen[first]])
-      fraction <- if (rest == 0) prior("point", list(1)) else prior("beta", list(selected, rest))
-      return(.weight_parts(.allocated_sd(total, fraction, sqrt(dimension)), probability))
-    }
-    if (conditional && !all(chosen)) return(list())
-    if (!chosen[fraction_id]) {
-      return(.weight_parts(zero, probability))
-    }
-    path <- paths[[fraction_id]]
-    path[[1L]]$beta <- sum(alpha[chosen[first] & top[first] != top[fraction_id]])
-    list(.prior_component(.path_fraction(path), probability))
+    splits <- Filter(Negate(is.null), c(list(s$split, s$secondary), s$additional))
+    if (!length(splits)) return(.prior_component(source, mass, factor))
+    path <- lapply(splits, function(part) {
+      fraction <- if (isTRUE(part$reverse)) .complement_fraction(part$law) else part$law
+      if (fraction$distribution != "beta") .unsupported("A non-beta fraction of an allocation prior")
+      list(alpha = fraction$parameters$alpha, beta = fraction$parameters$beta)
+    })
+    fraction <- .path_fraction(path)
+    .allocated_sd(list(.prior_component(source, mass)), fraction, factor)[[1L]]
   })
-  parts <- do.call(c, states)
-  .weight_parts(parts, 1 / sum(vapply(parts, function(part) part$mass, 0)))
+  if (target$power == 2L) .square_sd(parts) else parts
+}
+
+# For two random axes let u be the first variance fraction and r their
+# correlation. A change of basis to (a, b) produces the variance fraction
+# q = a^2*u + b^2*(1-u) + 2*a*b*r*sqrt(u*(1-u)), with a^2 + b^2 = 1.
+# At fixed q the allowed interval of u has center b^2+(a^2-b^2)*q
+# and half-width 2*abs(a*b)*sqrt(q*(1-q)). Integrating on that interval
+# avoids resolving a narrow density peak on the original correlation grid.
+.direction_density <- function(law, x) {
+  inside <- x > 0 & x < 1
+  result <- numeric(length(x))
+  if (!any(inside)) return(result)
+  q <- x[inside]
+  h <- sqrt(q * (1-q))
+  share <- law$share
+  cor <- law$correlation
+  cross <- 2*law$a*law$b
+  delta <- law$a^2 - law$b^2
+  if (cor$distribution == "point") {
+    slope <- cross * cor$lower
+    if (slope == 0) {
+      if (delta == 0) .invalid("A constant rotated variance has no density.")
+      result[inside] <- .prior_pdf(share, (q - law$b^2) / delta) / abs(delta)
+      return(result)
+    }
+    value <- 2*q - 1
+    norm <- delta^2 + slope^2
+    roots <- norm - value^2
+    out <- numeric(length(q))
+    for (sign in c(-1,1)) {
+      ok <- roots > 0
+      u <- numeric(length(q))
+      u[ok] <- (delta * value[ok] + sign * slope * sqrt(roots[ok])) / norm
+      ok <- ok & abs(u) < 1 & (value - delta * u) * slope >= 0
+      z <- u[ok]
+      derivative <- delta - slope * z / sqrt(1 - z^2)
+      out[ok] <- out[ok] + .prior_pdf(share, (z+1)/2) / abs(derivative)
+    }
+    result[inside] <- out
+    return(result)
+  }
+  if (.uniform_direction(law)) {
+    # Under a uniform share and correlation the integral is an arc length.
+    angle <- atan2(abs(cross), abs(delta))
+    result[inside] <- pmin(angle, acos(abs(2*q-1))) / abs(cross)
+    return(result)
+  }
+  nodes <- .prior_nodes(prior("uniform", list(0,1)), 96L)
+  u <- as.numeric(law$b^2 + delta*q + outer(abs(cross)*h, 2*nodes$x-1))
+  v <- sqrt(u * (1-u))
+  if (any(!is.finite(v) | v <= 0)) .unsupported("A numerically unresolved rotation of random axes")
+  # Expanded numerator eliminates subtraction of nearly coincident slopes.
+  r <- as.numeric(cross*(q-.5) - outer(sign(cross)*delta*h, 2*nodes$x-1)) / v
+  density <- .prior_pdf(share, u) * .prior_pdf(cor, r) * (2*h/v)
+  result[inside] <- drop(matrix(density, nrow = length(q)) %*% nodes$mass)
+  result
+}
+
+.uniform_direction <- function(law) {
+  law$share$parameters$alpha == 1 && law$share$parameters$beta == 1 &&
+    law$correlation$distribution == "uniform" && law$correlation$lower == -1 && law$correlation$upper == 1
+}
+
+.direction_nodes <- function(law, n) {
+  a <- law$a
+  b <- law$b
+  if (.uniform_direction(law)) {
+    # Under a uniform share and correlation, the two edges of the law
+    # become smooth after substituting q = sin(theta / 2)^2.
+    cross <- abs(2*a*b)
+    angle <- atan2(cross, abs(a^2 - b^2))
+    rule <- .prior_nodes(prior("uniform", list(0,1)), 64L)
+    theta <- angle * rule$x
+    x <- sin(theta / 2)^2
+    mass <- rule$mass * theta * sin(theta) * (angle / (2*cross))
+    width <- abs(a^2 - b^2)
+    if (width == 0) return(list(x = c(x, 1-x), mass = rep(mass, 2)))
+    middle <- sin(angle / 2)^2 + width * rule$x
+    list(x = c(x, middle, 1-x), mass = c(mass, rule$mass * width * angle / cross, mass))
+  } else {
+    correlation <- law$correlation
+    r <- if (correlation$distribution == "mapped") {
+      nodes <- .prior_nodes(correlation$law, n)
+      nodes$x <- correlation$offset + correlation$multiplier * nodes$x
+      nodes
+    } else .prior_nodes(correlation, n)
+    .cross_nodes(.prior_nodes(law$share, n), r, function(u, rho) {
+      # A sum of squares respects positive semidefiniteness near cancellation.
+      (a*sqrt(u) + b*sqrt(1-u)*rho)^2 + b^2*(1-u)*(1-rho^2)
+    })
+  }
+}
+
+.axis_correlation <- function(plan) {
+  if (plan$type == "diag") return(prior("point", list(0)))
+  if (!is.null(plan$cor_id)) return(plan$laws[[plan$cor_id]])
+  .mapped_prior(plan$laws$cpc2x1, "affine", 2, -1)
+}
+
+.constant_rotation <- function(plan, row) {
+  if (length(row) != 2L || !all(row != 0) || abs(row[1L]) != abs(row[2L]) ||
+      !plan$type %in% c("diag", "us")) return(FALSE)
+  rho <- .axis_correlation(plan)
+  rho$distribution == "point" && rho$lower == 0
+}
+
+.shifted_axis <- function(plan, row, total, path = list()) {
+  if (length(row) != 2L || !all(row != 0) || !plan$type %in% c("diag", "us")) {
+    .unsupported("An original random SD mixing more than two axes or a constrained covariance")
+  }
+  share <- plan$laws$share1
+  if (is.null(share)) .unsupported("A transformed SD without an allocation law")
+  correlation <- .axis_correlation(plan)
+  scale <- sqrt(sum(row^2))
+  a <- row[1L] / scale
+  b <- row[2L] / scale
+  multiple <- .allocation_multiplier(plan)
+  factor <- scale * sqrt(multiple * prod(vapply(path, function(step) step$multiplier, 0)))
+  fraction <- .path_fraction(path)
+  if (.constant_rotation(plan, row)) {
+    return(.allocated_sd(total, fraction, factor / sqrt(2)))
+  }
+  direction <- list(distribution = "direction", share = share, correlation = correlation,
+                    a = a, b = b, lower = 0, upper = 1, label = "projected variance fraction")
+  # A continuous root law provides the smoothing variable. For a fixed
+  # root, use the outer block split or the exact direction law instead.
+  q <- .direction_nodes(direction, if (fraction$distribution == "point") 72L else 24L)
+  lapply(total, function(part) {
+    base <- part$law
+    weight <- part$multiplier * factor
+    if (base$distribution == "point") {
+      if (base$lower == 0) return(part)
+      value <- if (fraction$distribution == "point") direction else {
+        if (fraction$distribution == "product") .unsupported("A fixed shifted SD with two allocation parents")
+        .scale_curve(fraction, q, "projected block variance")
+      }
+      return(.prior_component(.mapped_prior(value, "sqrt"), part$mass, weight * base$lower))
+    }
+    if (fraction$distribution == "product") .unsupported("A shifted SD with two allocation parents")
+    nodes <- .cross_nodes(q, .prior_nodes(fraction, 48L), function(v, s) sqrt(v*s))
+    .prior_component(.scale_curve(base, nodes, "original-unit random SD"), part$mass, weight)
+  })
 }
 
 # The coefficient and the enclosing block use independent allocation
@@ -149,32 +264,39 @@
   if (.mean_variance_anchor(a, j)) {
     share <- .dirichlet_margin(plan$laws[paste0("share", seq_len(p-1L))], pos)
     if (startsWith(field, "tau2_prop(")) return(list(.prior_component(share)))
-    if (startsWith(field, "tau2_mult(")) return(list(.prior_component(share, multiplier = p)))
+    size <- .allocation_multiplier(plan)
+    if (startsWith(field, "tau2_mult(")) return(list(.prior_component(share, multiplier = size)))
     if (startsWith(field, "tau_mult(")) {
-      return(list(.prior_component(.mapped_prior(share, "sqrt", sqrt(p)))))
+      return(list(.prior_component(.mapped_prior(share, "sqrt", sqrt(size)))))
     }
   }
   if (!variance && !startsWith(field, "tau(")) .invalid("This coefficient has no such allocation.")
   path <- a$mv$component_plan$paths[[j]]
   if (!is.null(share)) {
-    path <- c(path, list(list(alpha = share$parameters$alpha, beta = share$parameters$beta, multiplier = p)))
+    path <- c(path, list(list(alpha = share$parameters$alpha, beta = share$parameters$beta, multiplier = size)))
   }
   multiplier <- sqrt(prod(vapply(path, function(step) step$multiplier, 0)))
+  mixed <- FALSE
   if (!standardized && !is.null(plan$design)) {
     basis <- .random_basis(plan$design)[pos, ]
-    if (any(basis[-pos] != 0)) .unsupported("A prior for a random SD mixing several centered slopes")
-    multiplier <- multiplier * abs(basis[pos])
+    mixed <- any(basis[-pos] != 0)
+    if (!mixed) multiplier <- multiplier * abs(basis[pos])
   }
   if (!is.null(a$scale)) .unsupported("A block RMS prior with a varying scale")
+  if (!mixed && is.null(a$component_scale) && !is.null(.allocation_axis(a))) {
+    return(.allocation_prior_cases(a, paste0(block$key, ": ", field), conditional, standardized))
+  }
   if (!is.null(a$component_scale)) {
     root <- a$component_scale$roots[[a$component_scale$block_root[j]]]
     if (length(root$ids)) .unsupported("A block RMS prior with a varying component scale")
     total <- .coordinate_prior(a, root$id, conditional)
   } else total <- .coordinate_prior(a, "tau", conditional)
-  parts <- .allocated_sd(total, .path_fraction(path), multiplier)
+  parts <- if (mixed) .shifted_axis(plan, basis, total, a$mv$component_plan$paths[[j]]) else
+    .allocated_sd(total, .path_fraction(path), multiplier)
   if (variance) parts <- .square_sd(parts)
   if (!conditional && length(a$mv$switches)) {
-    active <- a$model$inclusion[[a$mv$switches[[j]]]]
+    gates <- if (length(a$mv$gate_paths)) a$mv$gate_paths[[block$key]] else a$mv$switches[block$key]
+    active <- prod(a$model$inclusion[gates[!is.na(gates)]])
     parts <- c(.weight_parts(list(.prior_component(prior("point", list(0)))), 1-active),
                .weight_parts(parts, active))
   }
@@ -255,7 +377,7 @@
       heterogeneous <- .mean_variance_anchor(a)
       share <- if (heterogeneous) .dirichlet_margin(plan$laws[paste0("share", seq_len(p-1L))], j) else
         prior("point", list(1))
-      dimension <- if (heterogeneous) p else 1
+      dimension <- if (!heterogeneous) 1 else .allocation_multiplier(plan)
       if (label == paste0("tau2_prop", target)) {
         if (!heterogeneous) .invalid("No variance share was allocated to this coefficient.")
         return(list(.prior_component(share)))
@@ -267,7 +389,7 @@
       factor <- 1
       if (!standardized && !is.null(plan$design)) {
         row <- .random_basis(plan$design)[j, ]
-        if (sum(row != 0) != 1L) .unsupported("A random intercept mixing several centered slopes")
+        if (sum(row != 0) != 1L) return(.shifted_axis(plan, row, total))
         factor <- abs(row[j])
       }
       return(.allocated_sd(total, share, factor * sqrt(dimension)))
@@ -275,7 +397,10 @@
   }
   if (length(keys) == 1L && label == paste0("tau(", keys, ")")) return(total)
   if (length(keys) < 2L || !is.null(plan)) return(NULL)
-  if (!is.null(a$mv$component_plan)) return(.tree_prior(a, label, total, conditional))
+  if (!is.null(a$mv$component_plan)) {
+    if (!label %in% names(.allocation_axis(a)$selectors)) return(NULL)
+    return(.allocation_prior_cases(a, label, conditional, standardized))
+  }
   if (length(keys) > 2L) .unsupported("A component allocation without a declared tree")
 
   # For two independently gated intercepts, split the slab first.
@@ -341,6 +466,31 @@
   paste0(prefix, parameters)
 }
 
+.independent_rotation <- function(plan, row, laws, iid_half_normal, variance) {
+  if (length(row) != 2L || !plan$type %in% c("diag", "us")) {
+    .unsupported("A shift across more than two independent coefficient scales")
+  }
+  rho <- .axis_correlation(plan)
+  if (all(vapply(laws, function(law) law$distribution == "point", logical(1)))) {
+    sd <- vapply(laws, function(law) law$lower, 0) * row
+    intercept <- sum(sd^2)
+    slope <- 2 * prod(sd)
+    projected <- if (slope == 0) prior("point", list(intercept)) else
+      .mapped_prior(rho, "affine", slope, intercept)
+  } else if (iid_half_normal) {
+    # Sum of two equal-scale half-normal squares is independent of their
+    # beta(1/2,1/2) fraction. Condition on that fraction and the correlation.
+    size <- sqrt(sum(row^2))
+    direction <- list(a = row[1L]/size, b = row[2L]/size, correlation = rho,
+                      share = prior("beta", list(.5,.5)))
+    nodes <- .direction_nodes(direction, 80L)
+    nodes$x <- nodes$x * size^2
+    total <- prior("gamma", list(1, .5 / laws[[1L]]$parameters$sd^2))
+    projected <- .scale_curve(total, nodes, "original-unit random variance")
+  } else .unsupported("An original random SD mixing distinct independent scale laws")
+  if (variance) projected else .mapped_prior(projected, "sqrt")
+}
+
 .axis_prior <- function(a, parameter, standardized) {
   blocks <- names(a$mv$blocks)
   requested <- sub("^\\(mu\\) ", "", parameter)
@@ -363,8 +513,9 @@
       split <- .independent_share(a, plan, index)
       if (is.null(split)) .unsupported("A normalized share of these independent SD laws")
       if (startsWith(label, "tau2_prop(")) return(answer(split$law))
-      if (startsWith(label, "tau2_mult(")) return(answer(split$law, length(axis)))
-      return(answer(.mapped_prior(split$law, "sqrt", sqrt(length(axis)))))
+      dimension <- .allocation_multiplier(plan)
+      if (startsWith(label, "tau2_mult(")) return(answer(split$law, dimension))
+      return(answer(.mapped_prior(split$law, "sqrt", sqrt(dimension))))
     }
     variance <- startsWith(label, "tau2")
     key <- sub("^tau2", "tau", label)
@@ -387,7 +538,7 @@
       factor <- 1
       if (!standardized && !is.null(plan$design)) {
         row <- .random_basis(plan$design)[position, ]
-        if (sum(row != 0) != 1L) .unsupported("An original random SD mixing several independent coefficient scales")
+        if (sum(row != 0) != 1L) return(answer(.independent_rotation(plan, row, laws, iid_half_normal, variance)))
         factor <- abs(row[position])
       }
       if (variance) return(answer(.mapped_prior(law, "square"), factor^2))

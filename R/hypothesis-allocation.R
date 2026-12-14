@@ -1,0 +1,348 @@
+# Compile a scalar selector from the same declared paths as the fitted
+# covariance. A step refers to one member of a Dirichlet split. Never infer
+# its sibling set, parent or inclusion event from posterior values.
+.allocation_axis <- function(a) {
+  path <- a$mv$component_plan$paths
+  if (!length(path) || !is.null(a$component_scale)) return(NULL)
+  mv <- a$mv
+  axes <- list()
+  for (key in names(path)) {
+    steps <- path[[key]]
+    for (i in seq_along(steps)) {
+      s <- steps[[i]]
+      gate <- s$gate
+      if (!length(mv$component_plan$gates) && key %in% names(mv$switches)) {
+        # An automatic nested formula switches as a whole. A user-defined
+        # allocation across independent blocks keeps a gate at each leaf.
+        at <- if (steps[[1L]]$id == "top") 1L else length(steps)
+        if (i == at) gate <- mv$switches[[key]]
+      }
+      entry <- axes[[s$id]]
+      if (is.null(entry)) {
+        entry <- list(id = s$id, name = s$name, prefix = steps[seq_len(i - 1L)],
+                      multiplier = s$multiplier, alpha = numeric(), gates = character(),
+                      labels = character(), redistribute = FALSE)
+      }
+      label <- s$label
+      if (is.null(label)) label <- if (s$id == "top") mv$component_names[s$index] else key
+      entry$labels[s$index] <- label
+      entry$alpha[s$index] <- s$alpha
+      entry$gates[s$index] <- if (is.null(gate)) "" else gate
+      if (!is.null(gate) && identical(mv$component_plan$gates[[gate]]$action, "redistribute")) {
+        entry$redistribute <- TRUE
+      }
+      axes[[s$id]] <- entry
+    }
+  }
+  for (id in names(axes)) {
+    k <- length(axes[[id]]$alpha)
+    axes[[id]]$order <- seq_len(k)
+    axes[[id]]$ids <- if (k > 1L) paste0(id, "share", seq_len(k - 1L)) else character()
+  }
+
+  # A split's total includes the shares allocated by its ancestors.
+  # A split-qualified proportion is local to that split. Unqualified
+  # block proportions instead refer to the full retained variance.
+  selectors <- list()
+  add <- function(name, path, total = NULL, proportion = FALSE, local = FALSE, global = FALSE) {
+    selectors[[name]] <<- list(path = path, total = total, proportion = proportion,
+                               local = local, global = global)
+  }
+  root <- names(axes)[1L]
+  add("tau_total", list(), root, global = TRUE)
+  add("tau2_total", list(), root, global = TRUE)
+  for (key in names(path)) {
+    for (field in c("tau", "tau2", "tau2_prop")) {
+      add(paste0(field, "(", key, ")"), path[[key]], proportion = field == "tau2_prop",
+          global = field == "tau2_prop")
+    }
+  }
+  for (entry in axes) {
+    if (!is.null(entry$name)) {
+      for (field in c("tau_total", "tau2_total")) {
+        add(paste0(entry$name, ": ", field), entry$prefix, entry$id)
+      }
+      for (j in seq_along(entry$labels)) {
+        step <- list(id = entry$id, index = j)
+        add(paste0(entry$name, ": tau2_prop(", entry$labels[j], ")"),
+            c(entry$prefix, list(step)), proportion = TRUE, local = TRUE)
+      }
+    }
+    # Expose an intermediate or named parent without confusing it with
+    # a leaf that happens to have the same spelling.
+    for (j in seq_along(entry$labels)) {
+      label <- entry$labels[j]
+      if (is.na(label) || label %in% names(path)) next
+      step <- list(id = entry$id, index = j)
+      for (field in c("tau", "tau2", "tau2_prop")) {
+        add(paste0(field, "(", label, ")"), c(entry$prefix, list(step)),
+            proportion = field == "tau2_prop", global = field == "tau2_prop")
+      }
+    }
+  }
+  list(path = path, axes = axes, root = root, selectors = selectors)
+}
+
+# Multiplying independent variance shares leaves one SD coordinate for
+# replacement. All other shares retain their fitted values. The third
+# split and deeper support region tests without claiming a point density.
+.append_share <- function(state, share) {
+  if (is.null(share) || state$fixed && state$shift == 0) return(state)
+  if (is.null(state$split)) state$split <- share else if (is.null(state$secondary)) {
+    state$secondary <- share
+  } else state$additional <- c(state$additional, list(share))
+  state$fixed <- FALSE
+  state
+}
+
+.allocation_cases <- function(a, tree, selector) {
+  definition <- tree$selectors[[selector]]
+  if (is.null(definition)) .invalid("Unknown variance allocation target.")
+  axes <- tree$axes
+  prop <- definition$proportion
+  steps <- definition$path
+  terminal <- definition$total
+  root <- tree$root
+  ids <- vapply(steps, function(s) s$id, "")
+  relevant <- unique(c(ids, terminal))
+  if (definition$global) {
+    dimensions <- vapply(tree$path, function(path) prod(vapply(path, function(s) s$multiplier, 0)), 0)
+    # Sums of shares over a partition are beta distributed. A partially
+    # removed descendant changes the denominator by a random amount.
+    child_gate <- any(vapply(axes[setdiff(names(axes), root)], function(x) any(nzchar(x$gates)), logical(1)))
+    if (length(unique(dimensions)) != 1L || child_gate) {
+      .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
+    }
+  }
+  gates <- unlist(lapply(axes[relevant], function(x) x$gates), use.names = FALSE)
+  gates <- unique(gates[nzchar(gates)])
+  if (!is.null(a$nulls$tau)) gates <- c(gates, "tau")
+  if (length(gates) > 12L) .density_stop("More than 4096 allocation states require a smaller target.", kind = "method")
+  inclusion <- a$model$inclusion[gates]
+  zero <- prior("point", list(0))
+  active_axis <- function(axis, enabled) !nzchar(axis$gates) | axis$gates %in% enabled
+  cases <- lapply(seq_len(2^length(gates)), function(k) {
+    on <- bitwAnd(k - 1L, bitwShiftL(1L, seq_along(gates) - 1L)) != 0L
+    enabled <- gates[on]
+    probability <- prod(ifelse(on, inclusion, 1 - inclusion))
+    rows <- if (is.null(a$draws)) logical() else if (!length(gates)) rep(TRUE, nrow(a$draws)) else {
+      rowSums(sweep(a$events[, gates, drop = FALSE], 2L, on, "!=")) == 0L
+    }
+    included <- !"tau" %in% gates || "tau" %in% enabled
+    law <- if (included) a$priors$tau else a$nulls$tau
+    if (prop && law$upper == 0) return(NULL)
+    value <- if (prop) prior("point", list(1)) else law
+    multiplier <- if (definition$global && !prop) dimensions[1L] else 1
+    shares <- list()
+    positive <- TRUE
+    for (j in seq_along(steps)) {
+      step <- steps[[j]]
+      axis <- axes[[step$id]]
+      active <- active_axis(axis, enabled)
+      if (!any(active) && prop) return(NULL)
+      if (!active[step$index]) {
+        if (prop && definition$local && j < length(steps)) return(NULL)
+        positive <- FALSE
+        break
+      }
+      if (prop && definition$local && j < length(steps)) next
+      if (!prop) multiplier <- multiplier * axis$multiplier
+      normalize <- axis$redistribute || (prop && (definition$local || step$id == root))
+      subset <- if (normalize) which(active) else seq_along(active)
+      if (length(subset) > 1L) {
+        shares[[length(shares) + 1L]] <- .allocation_share(axis, step$index, subset)
+      }
+    }
+    if (positive && !is.null(terminal)) {
+      axis <- axes[[terminal]]
+      active <- active_axis(axis, enabled)
+      positive <- any(active)
+      if (!definition$global) multiplier <- multiplier * axis$multiplier
+      if (positive && !all(active) && !axis$redistribute) {
+        shares[[length(shares) + 1L]] <- .allocation_share(axis, which(active))
+      }
+    }
+    if (!positive) value <- zero
+    condition <- if (prop) all(on) else included && positive
+    state <- .scalar_case("tau", value, rows, probability, condition, slope = sqrt(unname(multiplier)))
+    for (split in shares) state <- .append_share(state, split)
+    state
+  })
+  cases <- Filter(Negate(is.null), cases)
+  # A single proportion is directly beta-distributed, including its
+  # correct one-sided density at either boundary.
+  squared <- startsWith(sub("^.*: ", "", selector), "tau2")
+  if (prop && all(vapply(cases, function(s) is.null(s$secondary), logical(1)))) {
+    squared <- FALSE
+    cases <- lapply(cases, function(s) {
+      if (s$fixed) return(s)
+      part <- .scalar_case(s$split$id, s$split$law, s$rows, s$probability, s$include)
+      part$allocation <- s$split
+      part
+    })
+  }
+  list(weights = setNames(1, selector), gate = selector, term = selector, component = "random",
+       power = if (squared) 2L else 1L, cases = cases, offset = 0)
+}
+
+# Products of independent uniform shares have minus-log Gamma laws. With
+# a continuous scale T, condition on T and integrate on its probability
+# axis. This avoids a separate nested integral for each virtual scale.
+.uniform_product <- function(state, at, n) {
+  if (at < 0) return(list(density = 0, below = 0, above = 1, atom = 0))
+  if (at == 0) {
+    density <- if (state$slope == 0) 0 else {
+      exp(BayesTools::bt_log_density(state$law, 0) + n * log(2) - log(state$slope))
+    }
+    return(list(density = density, below = 0, above = 1, atom = 0))
+  }
+  if (state$slope == 0) {
+    h <- 2 * log(state$shift / at)
+    return(list(density = 2 * stats::dgamma(h, n) / at,
+                below = stats::pgamma(h, n, lower.tail = FALSE), above = stats::pgamma(h, n), atom = 0))
+  }
+  boundary <- BayesTools::bt_cdf(state$law, at / state$slope)
+  if (boundary == 1) return(list(density = 0, below = 1, above = 0, atom = 0))
+  moment <- function(what) {
+    f <- function(p) {
+      h <- 2 * log(state$slope * BayesTools::bt_quantile(state$law, p) / at)
+      if (what == "density") 2 * stats::dgamma(h, n) / at else stats::pgamma(h, n, lower.tail = what == "above")
+    }
+    tryCatch(stats::integrate(f, boundary, 1, rel.tol = 1e-7, abs.tol = 1e-11)$value,
+             error = function(e) .density_stop("The nested SD integral could not be resolved.", kind = "method"))
+  }
+  list(density = moment("density"), below = boundary + moment("below"), above = moment("above"), atom = 0)
+}
+
+# Condition on each product of retained fractions and integrate the root
+# distribution in its own units. A smooth endpoint map resolves both tails
+# of the beta quantiles. Compare resolutions before using the integral.
+.deep_probability <- function(state, at) {
+  parts <- c(list(state$split, state$secondary), state$additional)
+  count <- length(parts)
+  if (at < 0) return(list(density = 0, below = 0, above = 1, atom = 0))
+  fixed <- state$slope == 0
+  threshold <- at / if (fixed) state$shift else state$slope
+  if (fixed && threshold >= 1) return(list(density = 0, below = 1, above = 0, atom = 0))
+  if (at == 0) {
+    density <- NA_real_
+    if (!fixed && count == 2L) {
+      moments <- vapply(parts, function(s) {
+        p <- s$law$parameters
+        if (p$alpha <= .5) return(Inf)
+        lbeta(p$alpha - .5, p$beta) - lbeta(p$alpha, p$beta)
+      }, 0)
+      base <- BayesTools::bt_log_density(state$law, 0)
+      density <- if (any(is.infinite(moments))) Inf else exp(base + sum(moments) - log(state$slope))
+    }
+    return(list(density = density, below = 0, above = 1, atom = 0))
+  }
+  dimension <- count - as.integer(fixed)
+  if (dimension > 4L) .density_stop("The nested region needs more than four numerical dimensions.", kind = "method")
+  compute <- function(n) {
+    j <- seq_len(n - 1L)
+    J <- matrix(0, n, n)
+    J[cbind(j, j + 1L)] <- j / sqrt(4 * j^2 - 1)
+    rule <- eigen(J + t(J), symmetric = TRUE)
+    u <- (rule$values + 1) / 2
+    mass <- 6 * u * (1 - u) * rule$vectors[1L, ]^2
+    product <- weight <- 1
+    for (i in seq_len(dimension)) {
+      x <- BayesTools::bt_quantile(parts[[i]]$law, u^2 * (3 - 2 * u))
+      product <- as.vector(outer(product, x))
+      weight <- as.vector(outer(weight, mass))
+    }
+    if (!fixed && count == 2L) {
+      scale <- state$slope * sqrt(product)
+      p <- BayesTools::bt_law_probability(state$law, at / scale)
+      return(c(below = sum(weight * p$below), above = sum(weight * p$above),
+               density = sum(weight * p$density / scale)))
+    }
+    p <- if (fixed) BayesTools::bt_cdf(parts[[count]]$law, threshold^2 / product) else {
+      BayesTools::bt_cdf(state$law, threshold / sqrt(product))
+    }
+    c(below = sum(weight * p), above = sum(weight * (1 - p)))
+  }
+  n <- if (dimension == 4L) 24L else 48L
+  coarse <- compute(n)
+  fine <- compute(2L * n)
+  resolved <- function(x, y) all(is.finite(y) & abs(y - x) <= 1e-6 * pmax(1, abs(y)))
+  if (!resolved(coarse, fine) && dimension <= 2L) {
+    coarse <- fine
+    fine <- compute(4L * n)
+  }
+  if (!resolved(coarse, fine)) {
+    .density_stop("A nested prior probability is unstable across resolutions.", kind = "method")
+  }
+  list(density = unname(fine["density"]), below = unname(fine["below"]), above = unname(fine["above"]), atom = 0)
+}
+
+# Names on the within-block split are distinct from the label of the
+# random formula. Resolve the parent's total before its children.
+.component_fields <- function(a) {
+  result <- list()
+  keys <- names(a$mv$blocks)
+  for (j in seq_along(a$mv$components)) {
+    plan <- a$mv$components[[j]]
+    if (is.null(plan$allocation_name)) next
+    prefix <- paste0(plan$allocation_name, ": ")
+    for (sd in c("tau", "tau2")) {
+      field <- paste0(sd, if (.mean_variance_anchor(a, j)) "_common" else "")
+      result[[paste0(prefix, sd, "_total")]] <- list(key = keys[j], index = j, field = field)
+    }
+    for (field in paste0("tau2_prop(", plan$labels, ")")) {
+      result[[paste0(prefix, field)]] <- list(key = keys[j], index = j, field = field)
+    }
+  }
+  result
+}
+
+# Resolve aliases within one declared covariance block before mapping the
+# local primitive IDs to fitted draw columns. Equal labels in two blocks
+# never imply equal random effects.
+.correlation_aliases <- function(plan) {
+  if (!is.null(plan$cor_id)) {
+    labels <- c(plan$cor_label, "rho")
+    if (plan$type %in% c("cs", "hcs")) {
+      pairs <- which(lower.tri(diag(length(plan$labels))), arr.ind = TRUE)
+      labels <- c(labels, paste0("rho(", plan$labels[pairs[, 2L]], ",", plan$labels[pairs[, 1L]], ")"))
+    }
+    return(unique(labels))
+  }
+  names(.cpc_labels(plan))
+}
+
+.block_correlation <- function(a, block, standardized) {
+  plan <- a$mv$components[[block$index]]
+  if (!block$field %in% .correlation_aliases(plan)) .invalid("No such correlation in the named random block.")
+  ids <- a$mv$component_plan$ids[[block$index]]
+  name <- paste0(block$key, ": ", block$field)
+  rows <- if (!is.null(a$draws)) {
+    root <- if (is.null(a$component_scale)) "tau" else {
+      a$component_scale$roots[[a$component_scale$block_root[block$index]]]$id
+    }
+    gate <- if (length(a$mv$gate_paths)) a$mv$gate_paths[[block$key]] else a$mv$switches[block$key]
+    gate <- gate[!is.na(gate)]
+    enabled <- if (length(gate)) rowSums(a$events[, gate, drop = FALSE]) == length(gate) else TRUE
+    enabled & a$events[, root] & (a$priors[[root]]$upper > 0)
+  }
+  context <- list(mv = list(structure = plan), priors = plan$laws)
+  rotated <- .rotated_correlation(context, block$field, standardized)
+  if (!is.null(rotated)) {
+    s <- rotated$cases[[1L]]
+    s$id <- unname(ids[s$id])
+    s$rotation$id <- ids[[s$rotation$id]]
+    if (!is.null(s$allocation)) s$allocation$id <- s$id
+    s$rows <- rows
+  } else if (!is.null(plan$cor_id)) {
+    id <- ids[[plan$cor_id]]
+    s <- .scalar_case(id, a$priors[[id]], rows, 1)
+  } else {
+    context$draws <- if (!is.null(a$draws)) .mv_block_draws(a, a$draws, block$index)
+    if (is.null(context$draws)) .density_stop("Conditional correlations need fitted draws.", kind = "method")
+    s <- .cpc_target(context, block$field, standardized, rows)$cases[[1L]]
+    s$id <- ids[[s$id]]
+  }
+  list(weights = setNames(1, name), gate = name, term = name, component = "random",
+       cases = list(s), power = 1L, offset = 0)
+}

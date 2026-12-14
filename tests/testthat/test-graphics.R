@@ -393,8 +393,10 @@ test_that("a reported multiplicative SD and log-ratio moderator use change of va
 test_that("model displays index the switched components of a declared split", {
   d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15), group = rep(1:2,each = 3),
                   visit = rep(1:3,2), obs = 1:6)
-  split <- random_variance_allocation("split", terms = c("visit", "obs", "group"), weights = c(1,2,3))
-  fit <- BMA.mv(yi = y, V = diag(.25^2, 6), data = d, measure = "SMD",
+  gate <- prior("point", list(.5))
+  split <- random_variance_allocation("split", terms = c("visit", "obs", "group"), weights = c(1,2,3),
+                                      inclusion = list(visit = gate, obs = gate, group = gate))
+  fit <- brma.mv(yi = y, V = diag(.25^2, 6), data = d, measure = "SMD",
                 random = list(~1 | group, ~1 | visit, ~1 | obs),
                 prior_heterogeneity = prior_random(sd = prior("point", list(.3)), allocation = split),
                 prior_effect = prior("point", list(.1)), seed = 35L, chains = 2L,
@@ -498,4 +500,138 @@ test_that("qualified random slopes keep their own scale and gate in every plot",
     expect_s3_class(draw_plot(unserialize(serialize(data, NULL)), "ggplot"), "ggplot")
   }
   expect_error(prepare_plot(fit, "posterior", "missing: tau(x)"), class = "RoBMA_plot_data_error")
+})
+
+test_that("a shifted intercept includes the covariance and both variance fractions", {
+  d <- data.frame(y = 1:9/10, x = c(0,0,0,0,1,2,2,2,2), id = rep(1:3,each = 3))
+  build <- function(law) brma.mv(yi = y, V = diag(.04,9), data = d, measure = "SMD",
+    random = ~1 + x | id, prior_heterogeneity = law, only_priors = TRUE)
+  curve <- function(fit) prepare_plot(fit, "prior", "tau(intercept)", standardized_coefficients = FALSE,
+                                      n_points = 9L, prior_range = c(.04,.58))$payload$curves
+  # The design has mean and sample SD one. For uniform correlation
+  # and variance share, q = (1 - 2*r*sqrt(u*(1-u)))/2 has arc density.
+  density <- function(q) acos(abs(2*q - 1))
+  fixed <- curve(build(prior("point", list(.3))))
+  expect_equal(fixed$y, fixed$x / (2*.3^2) * density(fixed$x^2 / (4*.3^2)), tolerance = 1e-5)
+  spread <- curve(build(prior("normal", list(0,.3), list(0,Inf))))
+  expected <- vapply(spread$x, function(x) stats::integrate(function(q) {
+    density(q) * stats::dnorm(x / (2*sqrt(q)), sd = .3) / sqrt(q)
+  }, 0, 1, rel.tol = 1e-8)$value, 0)
+  expect_equal(spread$y, expected, tolerance = 1e-5)
+  # For independent equal-scale half-normal SDs and zero correlation,
+  # the transformed intercept SD is Rayleigh with the original scale.
+  iid <- brma.mv(yi = y, V = diag(.04,9), data = d, measure = "SMD", random = ~diag(1 + x | id),
+                 prior_heterogeneity = prior_random(sd = prior("normal", list(0,.3), list(0,Inf))),
+                 only_priors = TRUE)
+  rayleigh <- curve(iid)
+  expect_equal(rayleigh$y, rayleigh$x/.3^2 * exp(-rayleigh$x^2/(2*.3^2)), tolerance = 1e-5)
+  fit <- brma.mv(yi = y, V = diag(.04,9), data = d, measure = "SMD", random = ~diag(1 + x | id),
+                 prior_heterogeneity = prior_random(sd = prior("normal", list(0,.3), list(0,Inf))),
+                 sample = 150L, burnin = 100L, adapt = 500L, chains = 1L, silent = TRUE,
+                 seed = 113L, convergence_checks = NULL)
+  panel <- prepare_plot(fit, "posterior", "tau(intercept)", prior = TRUE)$payload
+  expect_equal(panel$retained, 150L)
+  expect_null(panel$spikes)
+  expect_equal(panel$prior$curves$y, panel$prior$curves$x / .3^2 *
+                 exp(-panel$prior$curves$x^2 / (2*.3^2)), tolerance = 1e-5)
+})
+
+test_that("a partly gated allocation keeps every ungated child in both distributions", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15), study = rep(1:3,each = 2L), obs = 1:6)
+  point <- function(x) prior("point", list(x))
+  for (target in c("study", "obs")) {
+    law <- prior_random(allocation = random_variance_allocation(name = "split", terms = c("study","obs"),
+      sd = point(.3), inclusion = setNames(list(point(.5)), target), gate_action = "remove"))
+    fit <- brma.mv(yi = y, V = diag(.04,6L), data = d, measure = "SMD",
+      random = list(study = ~1 | study, obs = ~1 | obs), prior_heterogeneity = law,
+      sample = 150L, adapt = 1000L, burnin = 100L, chains = 1L,
+      convergence_checks = NULL, seed = 35L, silent = TRUE)
+    gate <- .analysis(fit)$events[, "allocationGate1"]
+    key <- paste0("tau2_prop(", target, ")")
+    share <- prepare_plot(fit, "posterior", key, prior = TRUE)$payload
+    expect_equal(share$spikes$mass, mean(!gate))
+    expect_equal(share$prior$spikes$x, 0)
+    expect_equal(share$prior$spikes$mass, .5)
+    active <- prepare_plot(fit, "posterior", key, prior = TRUE, conditional = TRUE)$payload
+    expect_equal(active$retained, sum(gate))
+    expect_null(active$prior$spikes)
+    expect_equal(active$prior$curves$y, rep(1, nrow(active$prior$curves)))
+    other <- prepare_plot(fit, "posterior", if (target == "study") "tau(obs)" else "tau(study)",
+                          prior = TRUE)$payload
+    total <- prepare_plot(fit, "posterior", "tau_total", prior = TRUE)$payload
+    expect_null(other$prior$spikes)
+    expect_equal(other$prior$curves$y, 2 * other$prior$curves$x / .3^2)
+    expect_equal(total$prior$spikes$mass, .5)
+    expect_equal(total$spikes$mass, mean(gate))
+  }
+})
+
+test_that("a qualified coefficient prior retains the declared variance convention", {
+  d <- data.frame(y = 1:6/20, x = c(-1,0,1,-1,0,1), study = rep(1:2,each = 3), drug = rep(1:3,2))
+  for (scale in c("total_variance","mean_variance")) {
+    law <- prior_random(
+      root = random_variance_allocation("root", terms = c(study = "study", drug = "drug"),
+                                        sd = prior("point", list(.3))),
+      split = random_variance_allocation("split", terms = "study", target = "sd_component", scale = scale,
+                                         parent = allocation_ref("root", "study")))
+    fit <- brma.mv(yi = y, V = diag(.04,6), random = list(~diag(1+x|study), ~1|drug),
+                   measure = "SMD", data = d, prior_heterogeneity = law, only_priors = TRUE)
+    k <- if (scale == "total_variance") 1 else 2
+    multiplier <- prepare_plot(fit, "prior", "study: tau2_mult(x)")$payload$curves
+    expect_equal(multiplier$y, rep(1/k, nrow(multiplier)), tolerance = 1e-5)
+    expect_equal(range(multiplier$x), c(0, k))
+    # Two independent uniform splits have product density -log(u).
+    variance <- prepare_plot(fit, "prior", "study: tau2(x)", n_points = 9L,
+                             prior_range = c(.01,.08))$payload$curves
+    expect_equal(variance$y, -log(variance$x / (.09*k)) / (.09*k), tolerance = 1e-5)
+  }
+})
+
+test_that("a single random-slope block accepts both summary and qualified labels", {
+  d <- data.frame(y = c(.21,-.19,.25,.06,-.12,.15), x = 1:6, study = rep(1:3,each = 2))
+  for (explicit in c(TRUE,FALSE)) {
+    law <- if (explicit) prior_random(sd = prior("normal",list(0,.3),list(0,Inf))) else prior("point",list(.2))
+    fit <- brma.mv(y,diag(.04,6),data = d,random = list(study = ~1+x | study),measure = "SMD",
+                    prior_effect = prior("point",list(.1)), prior_heterogeneity = law,
+                    scale = if (!explicit) list(study = ~x), chains = 1L, sample = 120L, burnin = 100L,
+                    adapt = 500L, seed = 35L, silent = TRUE, convergence_checks = NULL)
+    for (field in c("tau(x)", "tau(intercept)")) {
+      unqualified <- prepare_plot(fit, "posterior", field, component = "random",
+                                  standardized_coefficients = TRUE)$payload
+      qualified <- prepare_plot(fit, "posterior", paste0("study: ", field), component = "random",
+                                standardized_coefficients = TRUE)$payload
+      expect_equal(qualified, unqualified)
+      expect_equal(qualified$retained, 120L)
+      expect_true(all(qualified$curves$x >= 0))
+    }
+  }
+})
+
+test_that("coefficient multipliers remain defined when the SD gate is closed", {
+  d <- data.frame(y = rep(c(.1,-.12,.11,-.1), each = 3L), x = rep(-1:1,4L),
+                  study = rep(1:4,each = 3L), obs = 1:12)
+  fit <- BMA.mv(y, diag(.1^2,12), data = d, measure = "SMD",
+                random = list(study = ~1 + x | study, obs = ~1 | obs),
+                prior_heterogeneity = prior("point", list(.3)),
+                sample = 700L, adapt = 500L, burnin = 100L, chains = 1L,
+                convergence_checks = NULL, seed = 35L, silent = TRUE)
+  a <- .analysis(fit)
+  active <- a$events[, a$mv$switches[["study"]]]
+  expect_true(any(active) && !all(active))
+  for (field in c("tau_mult(x)","tau2_mult(x)")) {
+    name <- paste0("study: ", field)
+    panel <- prepare_plot(fit, "posterior", name, standardized_coefficients = TRUE,
+                          conditional = FALSE, prior = TRUE)$payload
+    expect_equal(panel$retained, nrow(a$draws))
+    expect_false(panel$conditional)
+    expect_null(panel$spikes)
+    given <- prepare_plot(fit, "posterior", name, conditional = TRUE)$payload
+    expect_equal(given$retained, nrow(a$draws))
+    expected <- 2*(1-a$draws[, "block1_share1"])
+    if (field == "tau_mult(x)") expected <- sqrt(expected)
+    trace <- prepare_plot(fit, "diagnostic", name)$payload$values
+    expect_equal(trace$y, unname(expected))
+  }
+  fraction <- prepare_plot(fit, "posterior", "study: tau2_prop(x)")$payload
+  expect_equal(fraction$retained, sum(active))
 })

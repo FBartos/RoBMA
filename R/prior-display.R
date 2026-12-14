@@ -48,8 +48,14 @@
   # Intercepts on the scale predictor have a positive SD law. They are
   # distinct from the Normal laws on its log-scale slopes.
   if (component %in% c("random", "auto")) {
+    field <- sub("^\\(mu\\) ", "", parameter)
+    if ((field %in% names(.allocation_axis(a)$selectors) || field %in% names(.component_fields(a))) &&
+        grepl(": ", field, fixed = TRUE)) {
+      parts <- .allocation_prior_cases(a, field, conditional, standardized)
+      return(setNames(list(parts), field))
+    }
     block <- .block_label(a, parameter)
-    if (!is.null(block)) {
+    if (!is.null(block) && !block$field %in% c("tau","tau2","tau_common","tau2_common")) {
       parts <- .block_prior(a, block, standardized, conditional)
       if (!is.null(parts)) return(setNames(list(parts), paste0(block$key, ": ", block$field)))
     }
@@ -314,7 +320,7 @@ plot_prior <- function(x, ...) UseMethod("plot_prior")
     }
     return(if (x$kind == "none") "None" else paste(x$kind, .law_label(x$law)))
   }
-  if (x$distribution %in% c("integrated", "mapped", "product", "rotation")) return(x$label)
+  if (x$distribution %in% c("integrated", "mapped", "product", "rotation", "direction")) return(x$label)
   if (inherits(x, "bt_dirichlet")) return(paste("Dirichlet", paste(x$parameters$alpha, collapse = ", ")))
   if (inherits(x, "structured_law")) {
     if (x$distribution == "ordered") {

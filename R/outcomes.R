@@ -152,14 +152,15 @@ known_v_factor <- function(diagonal, loading) {
       .invalid("Declare one prior for the whole formula term.")
     }
     axes <- strsplit(term, ":", fixed = TRUE)[[1L]]
-    centered <- intersect(axes, names(design$contrast)[design$contrast %in% c("orthonormal", "meandif")])
+    coding <- design$term_contrast[[term]]
+    centered <- intersect(axes, names(coding)[coding %in% c("orthonormal", "meandif")])
     if (length(centered) && is.null(law$contrast) && !inherits(law, "structured_law")) {
       if (law$distribution == "laplace") {
         .invalid('Use prior_regularized("lasso", scale = ...) for a centered factor.')
       }
       if (law$distribution %in% c("t", "cauchy")) {
         converted <- prior_factor(if (law$distribution == "t") "mt" else "mcauchy",
-          law$parameters, list(law$lower, law$upper), law$weight, design$contrast[[centered[1L]]])
+          law$parameters, list(law$lower, law$upper), law$weight, coding[[centered[1L]]])
         attr(converted, "multiply_by") <- attr(law, "multiply_by", exact = TRUE)
         return(converted)
       }
@@ -215,8 +216,8 @@ known_v_factor <- function(diagonal, loading) {
     intercept <- .scale_intercept(supplied$intercept, multiplier)
     supplied$intercept <- NULL
   }
-  coding <- .resolve_contrasts(formula, data, coding, supplied, excluded)
-  design <- bt_design(formula, data, prefix = prefix, scale = scale, contrast = coding)
+  design <- .fixed_design(formula, data, prefix, scale, coding, supplied, excluded,
+                          get_arg("formula_parsing", "declared"), "'scale'")
   if (!"intercept" %in% design$terms) .invalid("Scale regression needs a positive scale intercept.")
   slopes <- which(design$terms != "intercept")
   laws <- function(null) {
@@ -226,7 +227,10 @@ known_v_factor <- function(diagonal, loading) {
       law <- if (inherits(input, "bt_law")) input else input[[key]]
       if (!null && key %in% names(input) && (is.null(law) || identical(law, FALSE))) return(NULL)
       if (null && (identical(law, FALSE) || (is.null(law) && key %in% names(input)))) return(NULL)
-      if (is.null(law)) law <- if (null) prior("point", list(0)) else prior("normal", list(0, RoBMA.get_option("default_UISD.scale")))
+      if (is.null(law)) {
+        setting <- if (is.null(get_arg("prior_informed_field"))) "default_UISD.scale" else "default_informed_priors.scale"
+        law <- if (null) prior("point", list(0)) else prior("normal", list(0, RoBMA.get_option(setting)))
+      }
       if (!inherits(law, "bt_law")) .invalid("Expected a prior for each scale term.")
       .rescale_law(law, multiplier)
     }), design$ids[slopes])

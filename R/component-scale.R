@@ -261,6 +261,7 @@
       nulls[[root$id]] <- base_null
     }
     slope_inputs <- function(key, default = NULL) {
+      if (key %in% c("formula_parsing","prior_informed_field")) return(get_arg(key, default))
       if (key == "prior_scale") input else if (key == "prior_scale_null") exclude else default
     }
     f <- if (root$targeted) formula[[root$target]] else ~1
@@ -327,7 +328,11 @@
     Z <- a$draws[, c(root$id, root$ids), drop = FALSE]
     sd <- Z[, 1L]
     Z[, 1L] <- 0
-    if (!standardized) Z <- Z %*% t(bt_basis(d))
+    use_fitted <- .report_standardized(d, standardized)
+    if (!use_fitted) Z <- Z %*% t(bt_basis(d))
+    if (use_fitted && !standardized) {
+      attr(result, "standardized") <- c(attr(result, "standardized", exact = TRUE), root$label)
+    }
     Z[sd == 0, 1L] <- 0
     Z[, 1L] <- sd * exp(Z[, 1L])
     if (any(!is.finite(Z))) .invalid("Request standardized component scales at the fitted reference.")

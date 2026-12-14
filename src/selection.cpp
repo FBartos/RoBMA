@@ -14,8 +14,11 @@
 
 #include "hermite.h"
 #include <list>
+#include <thread>
+#include <exception>
 #include <unordered_map>
 #include <mutex>
+#include <cstring>
 #include <string>
 
 namespace {
@@ -46,6 +49,40 @@ public:
       report[0]=double(limit);report[1]=double(bytes);report[2]=double(peak);
       report[3]=double(values.size());report[4]=hits;report[5]=misses;
       report[6]=evictions;report[7]=0;report[8]=failures;
+    }
+  }
+  // Serialize least recent entries first. No language-runtime calls are
+  // made with the cache locked. Keys and results have value semantics.
+  std::size_t snapshot(unsigned char* dest=nullptr, std::size_t capacity=0) {
+    std::lock_guard<std::mutex> lock(guard);
+    std::size_t pos=0;
+    for(auto i=order.rbegin();i!=order.rend();++i) {
+      std::uint64_t size=i->size();
+      std::size_t next=pos+sizeof(size)+size+sizeof(double);
+      if(dest) {
+        if(next>capacity) throw std::runtime_error("Cache changed during capture");
+        std::memcpy(dest+pos,&size,sizeof(size));
+        std::memcpy(dest+pos+sizeof(size),i->data(),size);
+        std::memcpy(dest+next-sizeof(double),&values.at(*i).result,sizeof(double));
+      }
+      pos=next;
+    }
+    return pos;
+  }
+  void restore(const unsigned char* src,std::size_t length) {
+    while(length>0) {
+      std::uint64_t size;
+      double result;
+      if(length<sizeof(size)+sizeof(result)) throw std::runtime_error("Incomplete cache record");
+      std::memcpy(&size,src,sizeof(size));
+      length-=sizeof(size)+sizeof(result);
+      if(!size || size>length) throw std::runtime_error("Invalid cache record");
+      src+=sizeof(size);
+      std::memcpy(&result,src+size,sizeof(result));
+      if(!std::isfinite(result)) throw std::runtime_error("Invalid cached normalizer");
+      remember(std::string(reinterpret_cast<const char*>(src),size),result);
+      src+=size+sizeof(result);
+      length-=size;
     }
   }
   bool enabled() {
@@ -285,7 +322,7 @@ struct Event {
   // Composite Gauss-Legendre on the real normal axis. Integrate in log
   // space, with explicit transition knots and a bound on omitted mass.
   template<class Function> double normal_integral(Function log_weight,Vec knots,
-                                                   double log_bound, double low) const {
+                                                   double log_bound, double low, double absolute=-infinity) const {
     const double x[]={.1834346424956498,.5255324099163290,.7966664774136267,.9602898564975363};
     const double w[]={.3626837833783620,.3137066458778873,.2223810344533745,.1012285362903763};
     const double tolerance=std::min(opt[5]*.2,1.e-7);
@@ -312,9 +349,13 @@ struct Event {
             used+=8;
           }
         }
+        // For an inner probability, its entire remaining contribution
+        // can be immaterial to the bounded outer integral.
+        if(div>1 && std::isfinite(absolute) && std::max(val,previous)<absolute &&
+           log_bound-.5*limit*limit<absolute) return val;
         if(!std::isfinite(val) && div>=2) break;
         if(div>1 && std::abs(previous-val)<=tolerance) {
-          if(log_bound-.5*limit*limit<=val+std::log(tolerance)) return val;
+          if(log_bound-.5*limit*limit<=std::max(absolute,val+std::log(tolerance))) return val;
           break;
         }
         previous=val;
@@ -333,7 +374,7 @@ struct Event {
     if(width>.6) return;
     for(double multiple:{-8.,-3.,0.,3.,8.}) knots.push_back(center+multiple*width);
   }
-  double factor_integral(const double *mu,const Vec& load,const Vec& sd) const {
+  double factor_integral(const double *mu,const Vec& load,const Vec& sd,double absolute=-infinity) const {
     if (std::all_of(load.begin(),load.end(),[](double x){return x==0.;}))
       return conditional(mu,load,sd,0.);
     Vec knots;
@@ -344,13 +385,13 @@ struct Event {
     int count=best?1:int(std::count_if(region,region+n,[](double v){return v!=0;}));
     double bound=count*std::log(*std::max_element(weights,weights+bins));
     double low=count*std::log(*std::min_element(weights,weights+bins));
-    return normal_integral([&](double z){return conditional(mu,load,sd,z);},knots,bound,low);
+    return normal_integral([&](double z){return conditional(mu,load,sd,z);},knots,bound,low,absolute);
   }
   // Draw from the tilted one-row law. Each successive normalizing mass
   // is the conditional importance weight. The last row is integrated.
   double sequence(const double *mu,const Gaussian& g,const Vec& uniforms,int at_least) const {
     Vec z(n), probs(bins);
-    double product=1.;
+    double product=0.;
     for(int i=0;i<n;++i) {
       const double* row=g.L.data()+i*n;
       double m=sign*mu[i]+std::inner_product(z.begin(),z.begin()+i,row,0.);
@@ -364,8 +405,8 @@ struct Event {
         probs[j]*=best ? double(rank[j]>=at_least) : weights[j];
         total+=probs[j];
       }
-      if(total==0) return 0.;
-      product*=total;
+      if(total==0) return -infinity;
+      product+=std::log(total);
       if(i==n-1) break;
       if(row[i]==0.) continue;
       double u=uniforms[i]*total;
@@ -385,8 +426,8 @@ struct Event {
   double dense(const double *mu,const Gaussian& g) const {
     const auto primes=bases(n-1);
     int rep=int(opt[4]), count=0;
-    Vec acc(rep),u(n-1);
-    double prev=0;
+    Vec acc(rep,-infinity),u(n-1);
+    double prev=-infinity;
     for(int end=int(opt[2]);;end=std::min(end*2,int(opt[3]))) {
       for(int r=0;r<rep;++r) for(int k=count;k<end;++k) {
         for(int i=0;i<n-1;++i) {
@@ -399,19 +440,27 @@ struct Event {
         else {
           // W(min rank) = W(1) + sum_j [W(j)-W(j-1)] I(min rank >= j).
           val=W[1];
-          for(int j=2;j<=levels;++j) val+=(W[j]-W[j-1])*sequence(mu,g,u,j);
+          for(int j=2;j<=levels;++j) val+=(W[j]-W[j-1])*std::exp(sequence(mu,g,u,j));
+          if(val<0) throw std::runtime_error("Unresolved dense best-event probability");
+          val=std::log(val);
         }
-        acc[r]+=val;
+        acc[r]=logadd(acc[r],val);
       }
       count=end;
-      double mean=std::accumulate(acc.begin(),acc.end(),0.)/(rep*double(end));
-      double ss=0;
-      for(double sum:acc) ss+=std::pow(sum/end-mean,2);
-      double se_est=std::sqrt(ss/(rep*double(rep-1)));
-      if(mean>0 && 2.36*se_est<=opt[5]*mean &&
-         (prev>0 ? std::abs(prev-mean)<=opt[5]*mean : end==int(opt[3]))) return mean;
+      const double shift=*std::max_element(acc.begin(),acc.end());
+      if(std::isfinite(shift)) {
+        double mean=0, ss=0;
+        for(double sum:acc) mean+=std::exp(sum-shift)/rep;
+        for(double sum:acc) ss+=std::pow(std::exp(sum-shift)-mean,2);
+        double se_est=std::sqrt(ss/(rep*double(rep-1)));
+        double log_mean=shift+std::log(mean/end);
+        if(2.36*se_est<=opt[5]*mean &&
+           (std::isfinite(prev) ? std::abs(std::expm1(prev-log_mean))<=opt[5] : end==int(opt[3]))) {
+          return log_mean;
+        }
+        prev=log_mean;
+      }
       if(end==int(opt[3])) break;
-      prev=mean;
     }
     throw std::runtime_error("Dense selection normalizer did not meet the integration tolerance");
   }
@@ -454,44 +503,11 @@ struct Event {
       }
       double v=entry(i,i)-common-extra[owner[i]];
       if(!(v>0)) return std::numeric_limits<double>::quiet_NaN();
-      // Below this ratio a fixed-node rule can miss a jump in every
-      // refinement. Keep such blocks on the general integration route.
-      if(v<.04*(common+extra[owner[i]])) min_width=0;
       min_width=std::min(min_width,std::sqrt(v/(common+extra[owner[i]])));
       sd[i]=std::sqrt(v);
       mean[i]=sign*mu[i]/unit[i];
     }
     if(groups.size()==1 || groups.size()==std::size_t(n)) return std::numeric_limits<double>::quiet_NaN();
-    // Disconnected subgroups within a single publication have independent
-    // Gaussian errors. Factor their conditional probabilities, preserving
-    // the publication rule across the groups.
-    if(common==0.) {
-      auto subset_product=[&](int threshold) {
-        double product=1.;
-        for(auto const& child:groups) {
-          Vec child_region(n), child_weights(bins);
-          for(int i:child) child_region[i]=region[i];
-          if(std::none_of(child.begin(),child.end(),[&](int i){return region[i]!=0;})) continue;
-          for(int b=0;b<bins;++b) child_weights[b]=best?double(rank[b]>=threshold):weights[b];
-          Event sub=*this;
-          sub.region=child_region.data();
-          sub.weights=child_weights.data();
-          sub.best=false;
-          Vec l(n), noise(n);
-          if(!sub.factor(cov,l,noise)) return std::numeric_limits<double>::quiet_NaN();
-          product*=std::exp(sub.factor_integral(mu,l,noise));
-        }
-        return product;
-      };
-      if(!best) return std::log(subset_product(0));
-      double value=W[1];
-      for(int j=2;j<=levels;++j) {
-        double p=subset_product(j);
-        if(p<0) return std::numeric_limits<double>::quiet_NaN();
-        value+=(W[j]-W[j-1])*p;
-      }
-      return std::log(value);
-    }
     double parent=std::sqrt(common);
     for(double &v:extra) v=std::sqrt(v);
     auto integrate=[&](const double (*rule)[2],int m,int threshold) {
@@ -535,7 +551,7 @@ struct Event {
     int cost=0;
     for(auto rule:{Rule{9,gh9},Rule{15,gh15},Rule{25,gh25},Rule{41,gh41},Rule{67,gh67},Rule{105,gh105}}) {
       cost+=rule.n*rule.n;
-      if(cost>opt[3]*opt[4] || min_width<.32) break;
+      if(common==0. || cost>opt[3]*opt[4] || min_width<.32) break;
       double val;
       if(!best) val=integrate(rule.p,rule.n,0);
       else {
@@ -548,56 +564,73 @@ struct Event {
       double far=std::abs(rule.p[0][0]);
       double upper=std::max(1.,*std::max_element(weights,weights+bins));
       double tail=(best?1:n)*std::log(upper)+std::log(2.*(groups.size()+1)*cdf(-far));
-      if(min_width>=.8*gap && val>0 && tail<std::log(val*opt[5]*.2) &&
+      if(min_width>=.8*gap && val>(best?1.e-7:0.) && tail<std::log(val*opt[5]*.2) &&
          std::abs(previous-val)<=std::min(opt[5]*.2,1.e-6)*val) return std::log(val);
       previous=val;
     }
-    // Independent child integrals given the parent. Use this route
-    // when the Hermite mesh cannot resolve an edge or a tail mode.
-    auto refine=[&](int threshold) {
-      double log_hi=best ? 0. : std::log(*std::max_element(weights,weights+bins));
-      double log_lo=best ? -infinity : std::log(*std::min_element(weights,weights+bins));
-      Vec knots;
-      for(int i=0;i<n;++i) if(region[i]) for(int b=0;b<bins-1;++b) {
+    // Given the parent, children are independent. Compute the mass of
+    // each winning rank directly. Subtracting a near-unit miss probability
+    // loses even the leading digits for strong one-sided selection.
+    Vec knots;
+    const double upper=std::log(*std::max_element(weights,weights+bins));
+    double lower=std::log(*std::min_element(weights,weights+bins));
+    for(int i=0;i<n;++i) if(region[i]) {
+      if(parent>0) for(int b=0;b<bins-1;++b) {
         transition(knots,(cuts[b]*se[i]/unit[i]-mean[i])/parent,
                    std::hypot(sd[i],extra[owner[i]])/parent);
       }
-      auto outer=[&](double z) {
-        double product=0;
-        for(std::size_t j=0;j<groups.size();++j) {
-          Vec inner_knots;
-          int count=0;
-          for(int i:groups[j]) if(region[i]) {
-            ++count;
-            if(extra[j]>0) for(int b=0;b<bins-1;++b) {
-              transition(inner_knots,(cuts[b]*se[i]/unit[i]-mean[i]-parent*z)/extra[j],sd[i]/extra[j]);
-            }
-          }
-          if(!count) continue;
-          auto child=[&](double x) {
-            double ans=0;
-            for(int i:groups[j]) if(region[i]) {
-              const double m=mean[i]+parent*z+extra[j]*x;
-              double hi=infinity, weight=0;
-              for(int b=0;b<bins;++b) {
-                double lo=b==bins-1 ? -infinity : (cuts[b]*se[i]/unit[i]-m)/sd[i];
-                weight+=(best?double(rank[b]>=threshold):weights[b])*mass(lo,hi);
-                hi=lo;
-              }
-              ans+=std::log(weight);
-            }
-            return ans;
-          };
-          product+=extra[j]==0?child(0.):normal_integral(child,inner_knots,count*log_hi,count*log_lo);
+      if(best && W[1]>0) {
+        // Any single row in rank one guarantees that winning rank.
+        Vec prob(bins);
+        probabilities(i,sign*mu[i],std::sqrt(cov[i*n+i]),prob);
+        for(int b=0;b<bins;++b) if(rank[b]==1) lower=std::max(lower,std::log(W[1]*prob[b]));
+      }
+    }
+    const double absolute=lower-upper+std::log(std::min(1.e-9,opt[5]*.01)/(n*double(levels)));
+    auto outer=[&](double z) {
+      double product=0;
+      Vec state(levels+2,-infinity);
+      state[levels+1]=0;
+      for(std::size_t j=0;j<groups.size();++j) {
+        Vec center(n),load(n),noise(n),mask(n);
+        bool active=false;
+        for(int i:groups[j]) if(region[i]) {
+          active=true;
+          mask[i]=region[i];
+          center[i]=mu[i]+sign*parent*z*unit[i];
+          load[i]=extra[j]*unit[i];
+          noise[i]=sd[i]*unit[i];
         }
-        return product;
-      };
-      return normal_integral(outer,knots,n*log_hi,n*log_lo);
+        if(!active) continue;
+        Event sub=*this;
+        sub.region=mask.data();
+        if(!best) {
+          product+=sub.factor_integral(center.data(),load,noise);
+          continue;
+        }
+        Vec next(levels+2,-infinity),indicator(bins);
+        for(int l=1;l<=levels;++l) {
+          for(int b=0;b<bins;++b) indicator[b]=double(rank[b]==l);
+          if(std::none_of(indicator.begin(),indicator.end(),[](double x){return x>0;})) continue;
+          sub.weights=indicator.data();
+          std::fill(sub.W.begin(),sub.W.end(),0.);
+          sub.W[l]=1.;
+          double lp=sub.factor_integral(center.data(),load,noise,absolute);
+          for(int h=1;h<=levels+1;++h) {
+            int target=std::min(l,h);
+            next[target]=logadd(next[target],state[h]+lp);
+          }
+        }
+        state.swap(next);
+      }
+      if(!best) return product;
+      double result=-infinity;
+      for(int l=1;l<=levels;++l) result=logadd(result,std::log(W[l])+state[l]);
+      return result;
     };
-    if (!best) return refine(0);
-    double p=W[1];
-    for(int j=2;j<=levels;++j) p+=(W[j]-W[j-1])*std::exp(refine(j));
-    return std::log(p);
+    if(parent==0.) return outer(0.);
+    int count=best?1:int(std::count_if(region,region+n,[](double v){return v!=0;}));
+    return normal_integral(outer,knots,count*upper,count*lower);
   }
   double normalizer(const double *mu,const double *cov,const Gaussian& g) const {
     if(publication) return publications([&](const Event& e){return e.normalizer(mu,cov,g);});
@@ -622,7 +655,7 @@ struct Event {
     else {
       result=nested(mu,cov,true);
       if(std::isnan(result)) result=nested(mu,cov,false);
-      if(std::isnan(result)) result=std::log(dense(mu,g));
+      if(std::isnan(result)) result=dense(mu,g);
     }
     if(!std::isfinite(result)) throw std::runtime_error("Invalid publication probability");
     if(!key.empty()) cache.remember(key,result);
@@ -662,20 +695,17 @@ public:
   bool checkParameterLength(const Index& len) const override {
     bool shape=len.size()==8 || (len.size()==11 && len[8]==len[1] && len[9]==len[1] && len[10]==2*len[0]);
     return shape && len[0]>0 && len[1]==len[0]*len[0] && len[2]==len[0] &&
-      len[4]>=2 && len[3]+1==len[4] && len[5]==len[4] && len[6]==len[0] && (len[7]==7 || len[7]==8 || len[7]==7+len[0] || len[7]==8+len[0]);
+      len[4]>=2 && len[3]+1==len[4] && len[5]==len[4] && len[6]==len[0] && (len[7]==7 || len[7]==7+len[0]);
   }
   bool checkParameterValue(const Args& p,const Index& len) const override {
     unsigned long width=7+(p[7][1]>=2 ? len[0] : 0);
-    if(len[7]!=width && len[7]!=width+1) return false;
-    if(len[7]>width && (p[7][width]<0 || p[7][width]>9007199254740991.)) return false;
+    if(len[7]!=width) return false;
     for(std::size_t k=0;k<len.size();++k) for(unsigned long i=0;i<len[k];++i)
       if(!std::isfinite(p[k][i])) return false;
     return true;
   }
   unsigned long length(const Index& len) const override { return len[0]; }
   double logDensity(const double *x,jags::PDFType,const Args& p,const Index& len) const override {
-    unsigned long width=7+(p[7][1]>=2 ? len[0] : 0);
-    if(len[7]>width) cache.configure(p[7][width],false);
     return Event(int(len[0]),int(len[4]),p).logpdf(x,p);
   }
   void randomSample(double*,const Args&,const Index&,jags::RNG*) const override {
@@ -718,33 +748,96 @@ Module module;
 #include <Rinternals.h>
 #include <R_ext/Rdynload.h>
 
-extern "C" SEXP rm_selection(SEXP y, SEXP par, SEXP normalizer) {
-  if(TYPEOF(y)!=REALSXP || !XLENGTH(y) || TYPEOF(par)!=VECSXP || (XLENGTH(par)!=8 && XLENGTH(par)!=11) ||
-     TYPEOF(normalizer)!=LGLSXP || XLENGTH(normalizer)!=1)
-    Rf_error("Invalid selection arguments");
-  double value=0;
-  char problem[512]={};
-  try {
-    Args p;
+// Materialize and validate all R inputs on the calling thread. Worker
+// jobs only see read-only double arrays and independent output slots.
+namespace {
+struct Evaluation {
+  Args args;
+  int n, bins;
+  Evaluation(SEXP par, R_xlen_t size) {
+    if(TYPEOF(par)!=VECSXP || (XLENGTH(par)!=8 && XLENGTH(par)!=11))
+      throw std::invalid_argument("Invalid selection parameter set");
     Index lengths;
     for(int k=0;k<XLENGTH(par);++k) {
       SEXP part=VECTOR_ELT(par,k);
       if(TYPEOF(part)!=REALSXP || XLENGTH(part)>100000000)
         throw std::invalid_argument("Invalid selection parameter");
-      p.push_back(REAL(part));
+      args.push_back(REAL(part));
       lengths.push_back(XLENGTH(part));
     }
     Selected check;
-    if(!check.checkParameterLength(lengths) || XLENGTH(y)!=lengths[0] ||
-       !check.checkParameterValue(p,lengths)) throw std::invalid_argument("Invalid selection inputs");
-    Event event(int(lengths[0]),int(lengths[4]),p);
-    if(LOGICAL(normalizer)[0]) value=event.normalizer(p[0],p[1],Gaussian(int(lengths[0]),p[1],true));
-    else value=event.logpdf(REAL(y),p);
-  } catch(const std::exception& e) {std::snprintf(problem,sizeof(problem),"%s",e.what());}
-  if(problem[0]) Rf_error("%s",problem);
-  return Rf_ScalarReal(value);
+    if(!check.checkParameterLength(lengths) || size!=lengths[0] ||
+       !check.checkParameterValue(args,lengths)) throw std::invalid_argument("Invalid selection inputs");
+    n=int(size);
+    bins=int(lengths[4]);
+  }
+  double operator()(const double *y,bool normalizer) const {
+    Event event(n,bins,args);
+    if(normalizer) return event.normalizer(args[0],args[1],Gaussian(n,args[1],true));
+    return event.logpdf(y,args);
+  }
+};
+
+void evaluate_rows(const std::vector<Evaluation>& rows, const double* y, bool normalizer,
+                   int threads, double* output) {
+  const int count=int(rows.size());
+  threads=std::min(threads,count);
+  if(threads<=1) {
+    for(int i=0;i<count;++i) output[i]=rows[i](y,normalizer);
+    return;
+  }
+  std::vector<std::exception_ptr> errors(count);
+  auto work=[&](int start) {
+    for(int i=start;i<count;i+=threads) {
+      try { output[i]=rows[i](y,normalizer); }
+      catch(...) {errors[i]=std::current_exception();break;}
+    }
+  };
+  std::vector<std::thread> pool;
+  pool.reserve(threads-1);
+  try {
+    for(int k=1;k<threads;++k) pool.emplace_back(work,k);
+    work(0);
+  } catch(...) {
+    for(auto& thread:pool) thread.join();
+    throw;
+  }
+  for(auto& thread:pool) thread.join();
+  for(auto& error:errors) if(error) std::rethrow_exception(error);
+}
 }
 
+extern "C" SEXP rm_selection_batch(SEXP y, SEXP batch, SEXP normalizer, SEXP threads) {
+  if(TYPEOF(y)!=REALSXP || !XLENGTH(y) || TYPEOF(batch)!=VECSXP || XLENGTH(batch)>1000000 ||
+     TYPEOF(normalizer)!=LGLSXP || XLENGTH(normalizer)!=1 || LOGICAL(normalizer)[0]==NA_LOGICAL ||
+     TYPEOF(threads)!=INTSXP || XLENGTH(threads)!=1 || INTEGER(threads)[0]<1)
+    Rf_error("Invalid selection arguments");
+  SEXP result=PROTECT(Rf_allocVector(REALSXP,XLENGTH(batch)));
+  char problem[512]={};
+  try {
+    std::vector<Evaluation> rows;
+    rows.reserve(XLENGTH(batch));
+    for(int i=0;i<XLENGTH(batch);++i) rows.emplace_back(VECTOR_ELT(batch,i),XLENGTH(y));
+    evaluate_rows(rows,REAL(y),LOGICAL(normalizer)[0],INTEGER(threads)[0],REAL(result));
+  } catch(const std::exception& e) {std::snprintf(problem,sizeof(problem),"%s",e.what());}
+  UNPROTECT(1);
+  if(problem[0]) Rf_error("%s",problem);
+  return result;
+}
+
+extern "C" SEXP rm_selection(SEXP y, SEXP par, SEXP normalizer) {
+  if(TYPEOF(y)!=REALSXP || !XLENGTH(y) || TYPEOF(normalizer)!=LGLSXP ||
+     XLENGTH(normalizer)!=1 || LOGICAL(normalizer)[0]==NA_LOGICAL)
+    Rf_error("Invalid selection arguments");
+  char problem[512]={};
+  double result=0;
+  try {
+    Evaluation row(par,XLENGTH(y));
+    result=row(REAL(y),LOGICAL(normalizer)[0]);
+  } catch(const std::exception& e) {std::snprintf(problem,sizeof(problem),"%s",e.what());}
+  if(problem[0]) Rf_error("%s",problem);
+  return Rf_ScalarReal(result);
+}
 
 extern "C" SEXP rm_project(SEXP covariance, SEXP noise) {
   if(TYPEOF(covariance)!=REALSXP || TYPEOF(noise)!=REALSXP || !XLENGTH(noise) ||
@@ -771,6 +864,25 @@ extern "C" SEXP rm_selection_cache(SEXP budget, SEXP clear) {
   cache.configure(REAL(budget)[0],LOGICAL(clear)[0],REAL(out));
   UNPROTECT(1);
   return out;
+}
+
+extern "C" SEXP rm_selection_snapshot(SEXP state) {
+  if(state!=R_NilValue && TYPEOF(state)!=RAWSXP) Rf_error("Invalid cache representation");
+  SEXP result=R_NilValue;
+  char problem[512]={};
+  if(state==R_NilValue) {
+    std::size_t size=cache.snapshot();
+    result=PROTECT(Rf_allocVector(RAWSXP,size));
+    try {
+      if(cache.snapshot(RAW(result),size)!=size) throw std::runtime_error("Cache changed during capture");
+    } catch(const std::exception& e) {std::snprintf(problem,sizeof(problem),"%s",e.what());}
+    UNPROTECT(1);
+  } else {
+    try {cache.restore(RAW(state),XLENGTH(state));}
+    catch(const std::exception& e) {std::snprintf(problem,sizeof(problem),"%s",e.what());}
+  }
+  if(problem[0]) Rf_error("%s",problem);
+  return result;
 }
 
 #include "projection.h"

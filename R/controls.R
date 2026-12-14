@@ -70,7 +70,8 @@ set_autofit_control <- function(max_Rhat = 1.05, min_ESS = 500, max_error = NULL
   if (!pilot) return(fit)
   screen <- set_convergence_checks(max_Rhat = target, min_ESS = NULL,
                                    monitor = settings$monitor, allow_not_assessable = TRUE)
-  advance <- function(n) bt_refit(fit, n, controls$adapt, cores = controls$cores, discard_previous = TRUE)
+  advance <- function(n) bt_refit(fit, n, controls$adapt, cores = controls$cores, discard_previous = TRUE,
+                                    worker_output=controls$worker_output, module_control=controls$module_control)
   for (i in seq_len(settings$burnin_max_extend + 1)) {
     failed <- suppressWarnings(.check_chains(.new_analysis(spec, fit)$analysis, screen))
     if (!length(failed)) break

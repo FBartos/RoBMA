@@ -114,6 +114,36 @@
   frame
 }
 
+# Normalize each adaptive subintegral locally, including the Gaussian
+# factor. If a later node reveals a much larger peak, restart that piece
+# so every evaluation contributing to its integral uses the same scale.
+.selection_log_piece <- function(log_density, left, right, reference) {
+  peak <- reference
+  scaled <- function(x) {
+    value <- log_density(x)
+    largest <- max(value)
+    if (is.na(largest) || largest == Inf) .unsupported("A nonfinite selection integrand")
+    if (largest == -Inf) return(numeric(length(x)))
+    if (peak == -Inf) peak <<- largest
+    if (largest - peak > 64) {
+      peak <<- largest
+      stop(errorCondition("A higher local integration scale is needed.",
+                          class = "RoBMA_rescale_integral", call = NULL))
+    }
+    exp(value - peak)
+  }
+  repeat {
+    part <- tryCatch(stats::integrate(scaled, left, right, rel.tol = 1e-7,
+                                      abs.tol = 1e-12, stop.on.error = FALSE),
+                     RoBMA_rescale_integral = function(e) NULL)
+    if (!is.null(part)) break
+  }
+  if (part$message != "OK" || !is.finite(part$value) || part$value < 0) {
+    .unsupported("An unresolved selection integral on a transition interval")
+  }
+  peak + log(part$value)
+}
+
 # Work in offsets from the ordinary conditional mean. The density uses
 # the conditional error given the candidate outcome. The moments and CDF
 # use its distribution given the other observed errors. In both integrals
@@ -192,12 +222,10 @@
     }
   }
 
-  # Resolve narrow transitions by splitting at the observed value and
-  # all interval walls. Integrate both unbounded tails, using a local
-  # scale for the reciprocal normalizer and the analytically known Normal
-  # tail mass. A large constant in logZ cancels before exponentiation.
-  average <- function(location, sigma, fun) {
-    if (sigma == 0) return(fun(location))
+  # Resolve narrow transitions between the observed value and every
+  # publication cutoff. Include both unbounded tails.
+  log_average <- function(location, sigma, log_value) {
+    if (sigma == 0) return(log_value(location))
     knots <- .selection_knots((c(z, edges) - location)/sigma, spread/sigma)
     if (!independent && (normalizer_sd != spread || !identical(edges, normalizer_edges))) {
       # The event normalizer integrates the original latent law. Its
@@ -205,42 +233,50 @@
       extra <- .selection_knots((normalizer_edges - location)/sigma, normalizer_sd/sigma)
       knots <- sort(unique(c(knots, extra)))
     }
-    sum(vapply(seq_len(length(knots) - 1L), function(j) {
-      stats::integrate(function(x) fun(location + sigma*x) * stats::dnorm(x),
-                       knots[j], knots[j+1L], rel.tol = 1e-7, abs.tol = 1e-12)$value
-    }, numeric(1L)))
+    integrand <- function(x) stats::dnorm(x, log = TRUE) + log_value(location + sigma*x)
+    # Start near the center of this Gaussian. Use accumulated mass
+    # to scale the absolute tolerance on distant intervals, while
+    # allowing any new dominant interval to choose its own higher peak.
+    left <- knots[-length(knots)]
+    right <- knots[-1L]
+    log_mass <- -Inf
+    for (j in order(pmin(abs(left), abs(right)))) {
+      piece <- .selection_log_piece(integrand, left[j], right[j], log_mass)
+      log_mass <- .log_pair_sum(log_mass, piece)
+    }
+    log_mass
   }
-  anchor <- log_normalizer(given)
-  numerator <- log(average(given, scale, function(t) exp(anchor - log_normalizer(t)))) - anchor
-  normalizer <- log_normalizer(0)
-  denominator <- if (independent) 0 else {
-    mass <- average(0, noise, function(t) {
-      p <- step_at(t)
-      exp(p$log_mass + normalizer - p$logZ)
-    })
-    log(mass) - normalizer
-  }
-  if (score_only) return(result(numerator - denominator))
-  center <- average(0, noise, function(t) {
+  numerator <- log_average(given, scale, function(t) -log_normalizer(t))
+  denominator <- if (independent) 0 else log_average(0, noise, function(t) {
     p <- step_at(t)
-    p$mean * exp(p$log_mass - p$logZ - denominator)
+    p$log_mass - p$logZ
   })
-  variance <- average(0, noise, function(t) {
+  if (score_only) return(result(numerator - denominator))
+  # Integrate the positive and negative first moments separately. No
+  # unnormalized probability or unnormalized moment needs to fit in a double.
+  first <- function(sign) {
+    value <- log_average(0, noise, function(t) {
+      p <- step_at(t)
+      log(pmax(0, sign*p$mean)) + p$log_mass - p$logZ
+    })
+    exp(value - denominator)
+  }
+  center <- first(1) - first(-1)
+  log_variance <- log_average(0, noise, function(t) {
     p <- step_at(t)
-    (p$variance + (p$mean - center)^2) * exp(p$log_mass - p$logZ - denominator)
+    log(p$variance + (p$mean - center)^2) + p$log_mass - p$logZ
   })
   tail <- function(lower) {
     shift <- if (lower == (z < 0)) given else 0
-    base <- stats::pnorm(z, sd = sqrt(total), lower.tail = lower, log.p = TRUE)
-    value <- average(shift, noise, function(t) {
+    value <- log_average(shift, noise, function(t) {
       p <- step_at(t)
       correction <- -(shift / noise) * ((t - shift / 2) / noise)
       log_tail <- if (lower) p$lower else p$upper
-      exp(correction + log_tail - base - p$logZ - denominator)
+      correction + log_tail - p$logZ
     })
-    base + log(value)
+    value - denominator
   }
-  result(numerator - denominator, center, variance, tail(TRUE), tail(FALSE))
+  result(numerator - denominator, center, exp(log_variance - denominator), tail(TRUE), tail(FALSE))
 }
 
 # On deleting i, the previously stored e_i is removed with y_i. Integrate

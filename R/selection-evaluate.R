@@ -116,17 +116,34 @@
       class = c("RoBMA_selection_integration_error", "RoBMA_numerical_unavailable"), call = NULL)))
 }
 
+.selection_rows <- function(a, y, indices, parameters, normalizer) {
+  threads <- RoBMA.get_option("native_threads")
+  if (is.na(threads)) threads <- if (isTRUE(a$parallel)) RoBMA.get_option("max_cores") else 1L
+  # Cap working storage for bound argument arrays even when callers
+  # pass the whole posterior. No reduction changes order across threads.
+  step <- max(1L, min(2048L, floor(2^22 / (3*length(y)^2))))
+  out <- numeric(length(indices))
+  if (!length(out)) return(out)
+  for (start in seq(1L, length(out), by=step)) {
+    batch <- start:min(length(out),start+step-1L)
+    args <- lapply(indices[batch], parameters)
+    out[batch] <- tryCatch(.Call(C_rm_selection_batch, as.numeric(y), args, normalizer, as.integer(threads)),
+      error=function(e) stop(errorCondition(conditionMessage(e),
+        class=c("RoBMA_selection_integration_error","RoBMA_numerical_unavailable"),call=NULL)))
+  }
+  out
+}
+
 .selection_log_norm <- function(a, draws, location, covariance) {
   s <- a$selection
   selection_cache_info(component = "exact")
   out <- matrix(0, nrow(draws), length(s$partition))
   for (h in seq_along(s$partition)) {
     j <- s$partition[[h]]
-    for (i in seq_len(nrow(draws))) {
-      if (a$bias$kind[draws[i, "bias_indicator"]] != "selection") next
-      args <- .selection_args(a, draws, i, j, location[i,j], .covariance_slice(covariance, i, j))
-      out[i,h] <- .selection_native(a$y[j], args)
-    }
+    at <- which(a$bias$kind[draws[, "bias_indicator"]] == "selection")
+    out[at,h] <- .selection_rows(a, a$y[j], at, function(i) {
+      .selection_args(a, draws, i, j, location[i,j], .covariance_slice(covariance, i, j))
+    }, TRUE)
   }
   out
 }
@@ -154,12 +171,12 @@
   k <- ncol(location)
   if (s$sampling) innovation <- draws[, .auxiliary_names(a, "samplingContext"), drop = FALSE]
   for (j in s$partition) {
-    for (i in seq_len(nrow(draws))) {
+    out <- out + .selection_rows(a, a$y[j], seq_len(nrow(draws)), function(i) {
       args <- .selection_args(a, draws, i, j, frame$mean[i,j], .covariance_slice(frame$total, i, j))
       if (s$sampling) args <- c(args, list(as.numeric(s$known[j,j,drop=FALSE]),
         as.numeric(.covariance_slice(frame$G, i, j)), as.numeric(innovation[i,c(j,k+j)])))
-      out[i] <- out[i] + .selection_native(a$y[j], args, FALSE)
-    }
+      args
+    }, FALSE)
   }
   out
 }

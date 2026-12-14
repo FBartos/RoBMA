@@ -1,6 +1,7 @@
 # One compiler maps the declared scale, latent sources and observation block.
 # Parameter names in the public record are independent of JAGS array names.
 .compile <- function(spec) {
+  aliases <- if (!is.null(spec$mv$shared_sd)) c(tau=spec$mv$shared_sd)
   bias <- .bias_code(spec$bias)
   latent <- spec$latent
   code <- bias$code
@@ -12,8 +13,10 @@
   if (is.null(spec$scale) && is.null(spec$component_scale)) code <- c(code, "for(i in 1:N){ spread[i] <- tau }")
   if (!is.null(spec$selection)) {
     graph <- .selection_graph(spec)
-    return(BayesTools::bt_regression(spec$design, c(code, graph$code), c(data, graph$data),
-      spec$priors, spec$nulls, bias$monitor, scale = spec$scale, auxiliary = latent$laws, component_scales = spec$component_scale$roots))
+    coordinates <- spec$selection$coordinates
+    return(BayesTools::bt_regression(spec$design, c(code, coordinates$code, graph$code), c(data, graph$data),
+      spec$priors, spec$nulls, c(bias$monitor, coordinates$monitor), scale = spec$scale,
+      auxiliary = latent$laws, component_scales = spec$component_scale$roots, auxiliary_charts = coordinates$charts, aliases = aliases))
   }
   if (!is.null(spec$component_scale)) {
     code <- c(code, "for(i in 1:N){ linear[i] <- eta[i] }")
@@ -85,7 +88,7 @@
     bias$monitor <- c(bias$monitor, spec$random_monitors)
   }
   BayesTools::bt_regression(spec$design, code, data, spec$priors, spec$nulls, bias$monitor,
-                            scale = spec$scale, auxiliary = latent$laws, component_scales = spec$component_scale$roots)
+                            scale = spec$scale, auxiliary = latent$laws, component_scales = spec$component_scale$roots, aliases = aliases)
 }
 
 .count_graph <- function(family, weighted) {
@@ -181,8 +184,12 @@
     code <- sprintf("for(i in 1:N){ meanY[i] <- linear[i] + %d * eligible[i] * (PET * se[i] + PEESE * se[i]^2) }", spec$bias$sign)
   }
   if (!is.null(spec$mv$rank_one) && spec$mv$mode == "auto") return(.rank_one_graph(spec, code, data))
-  if (spec$mv$mode == "whitened" && !is.null(spec$component_scale)) .invalid("Independent row scales cannot be whitened.")
-  if (spec$mv$mode == "whitened") return(.rotated_graph(spec, code, data))
+  if (spec$mv$mode == "whitened" && any(spec$V[row(spec$V)!=col(spec$V)]!=0)) {
+    if (!is.null(spec$component_scale) || !is.null(spec$scale)) {
+      .invalid("Whitening correlated sampling errors requires constant row scales. Use block_mvn for a scale regression.")
+    }
+    return(.rotated_graph(spec, code, data))
+  }
   if (spec$mv$mode == "latent") {
     decomposition <- .sampling_factor(spec)
     data$loadings <- decomposition$loading
@@ -198,6 +205,10 @@
     data$fixedPrecision <- chol2inv(chol(spec$V))
     return(list(data = data, code = c(code,"y[1:N] ~ dmnorm(meanY[],fixedPrecision[,])")))
   }
+  .covariance_graph(spec, code, data)
+}
+
+.covariance_graph <- function(spec, code, data) {
   expr <- spec$mv$expr
   code <- c(code,sprintf("kernelWeight[%d] <- %s",seq_along(expr),expr))
   for (h in seq_along(spec$mv$partition)) {
@@ -271,7 +282,12 @@
   spec <- .resolve(kind, call, env)
   if (spec$only_data) return(structure(spec$raw_data, class = c("RoBMA_data","data.frame")))
   spec$random_backend <- .random_backend(spec)
-  spec$random_monitors <- if (!is.null(spec$random_backend)) .random_graph(spec)$monitor else .gaussian_intercept_monitors(spec)
+  if (!is.null(spec$selection) && !is.null(spec$random_backend)) {
+    spec$selection$coordinates <- .selection_coordinates(spec)
+    spec$random_monitors <- spec$selection$coordinates$monitor
+  } else {
+    spec$random_monitors <- if (!is.null(spec$random_backend)) .random_graph(spec)$monitor else .gaussian_intercept_monitors(spec)
+  }
   spec$model <- .compile(spec)
   spec$layout <- .draw_layout(spec, spec$model)
   if (spec$only_priors) {
@@ -281,6 +297,8 @@
     return(out)
   }
   controls <- spec$controls
+  controls$worker_output <- RoBMA.get_option("jags.worker_output")
+  controls$module_control <- .selection_lifecycle(spec)
   if (!is.null(spec$selection) || !is.null(spec$random_backend)) controls$modules <- "RoBMA"
   controls$cores <- if (spec$parallel) .cores(spec$cores, controls$chains) else 1L
   start <- Sys.time()
@@ -326,7 +344,8 @@
     if (identical(n, "auto")) {
       n <- .extension_draws(a$fit$execution$sample, check$growth)
     }
-    object <- .new_analysis(a$spec, bt_refit(a$fit, n, a$controls$adapt, cores = cores))
+    object <- .new_analysis(a$spec, bt_refit(a$fit, n, a$controls$adapt, cores = cores,
+      worker_output = RoBMA.get_option("jags.worker_output"), module_control = .selection_lifecycle(a)))
   }
   object
 }
@@ -340,33 +359,42 @@ update.brma <- function(object, formula. = NULL, ..., sample_extend = NULL, adap
   recompute <- match.arg(recompute)
   if (!is.null(formula.) || !isTRUE(evaluate)) .unsupported("Changing the fitted model in update()")
   spec <- a$spec
-  if (!is.null(convergence_checks)) spec$checks <- convergence_checks
+  if (!is.null(convergence_checks)) {
+    checks <- .merge_controls(spec$checks, convergence_checks)
+    if (!all(names(checks) %in% names(formals(set_convergence_checks)))) .invalid("Unknown convergence setting.")
+    spec$checks <- do.call(set_convergence_checks, checks)
+  }
   if (!is.null(slab)) {
     if (length(slab) != length(a$y)) .invalid("Supply one label per estimate.")
-    spec$slab <- slab
+    spec$slab <- as.character(slab)
   }
-  if (is.null(sample_extend) && is.null(autofit_control) && is.null(slab)) .invalid("Specify sample_extend.")
   fit <- a$fit
   if (!is.null(parallel)) spec$parallel <- .flag(parallel, "parallel")
   if (!is.null(cores)) spec$cores <- .cores(cores, length(fit$execution$chains))
   if (!is.null(silent)) spec$controls$silent <- .flag(silent, "silent")
   workers <- if (spec$parallel) .cores(spec$cores, length(fit$execution$chains)) else 1L
-  if (!is.null(autofit_control)) spec$autofit_control <- .autofit_settings(autofit_control)
+  if (!is.null(autofit_control) || !is.null(sample_extend)) {
+    settings <- .merge_controls(spec$autofit_control,autofit_control)
+    if (!is.null(sample_extend)) settings$sample_extend <- sample_extend
+    spec$autofit_control <- .autofit_settings(settings)
+  }
   if (!is.null(sample_extend)) {
     if (identical(sample_extend, "auto")) {
       settings <- spec$autofit_control
-      if (is.null(settings)) settings <- set_autofit_control()
       thresholds <- settings[intersect(names(settings), names(formals(set_convergence_checks)))]
       check <- .check_chains(a, thresholds, report = FALSE)
       sample_extend <- .extension_draws(fit$execution$sample, check$growth)
     }
     fit <- bt_refit(fit, sample_extend, if (is.null(adapt)) spec$controls$adapt else adapt, cores = workers,
-                    silent = spec$controls$silent)
-  } else if (!is.null(adapt)) .invalid("An adaptation override requires sample_extend.")
-  fresh <- .new_analysis(spec, fit)
-  if (is.null(sample_extend) && !is.null(autofit_control)) {
-    fresh <- .extend_until(fresh, spec$autofit_control, cores = workers)
+                    silent = spec$controls$silent, worker_output = RoBMA.get_option("jags.worker_output"),
+                    module_control = .selection_lifecycle(spec))
+  } else {
+    if (!is.null(adapt)) .invalid("An adaptation override requires sample_extend.")
+    fresh <- .same_population(object, spec, fit)
+    if (!is.null(convergence_checks)) .check_chains(.analysis(fresh),spec$checks)
+    return(fresh)
   }
+  fresh <- .new_analysis(spec, fit)
   .check_chains(.analysis(fresh), spec$checks)
   if (recompute == "all") {
     fresh <- .refresh_evidence(fresh, a$results)
@@ -382,25 +410,45 @@ print.RoBMA_data <- function(x, n = 6, ...) {
   invisible(x)
 }
 
-# Rotation is orthogonal, so the data density has a unit Jacobian. A scalar
-# extra covariance commutes with the sampling basis in every posterior state.
+# Orthogonal rotation preserves the likelihood's reference measure. A
+# general random covariance must rotate with the outcome and location.
 .rotated_graph <- function(spec, code, data) {
   K <- spec$mv$kernel
-  if (length(K) > 1L || !is.null(spec$scale) ||
-      (length(K) && any(K[[1L]] != diag(K[[1L]][1L,1L], length(spec$y))))) {
-    .unsupported("Whitening with non-scalar extra variance. Use block_mvn")
+  n <- length(spec$y)
+  decompose <- function(V) {
+    e <- eigen(V,symmetric=TRUE)
+    if (spec$mv$singular) {
+      tolerance <- max(e$values) * length(e$values) * .Machine$double.eps * 10
+      e$values[abs(e$values)<=tolerance] <- 0
+    }
+    e
   }
-  e <- eigen(spec$V, symmetric = TRUE)
-  data$rotate <- t(e$vectors)
-  data$eigenvalue <- e$values
-  if (spec$mv$singular) {
-    data$eigenvalue[abs(e$values) <= max(e$values) * length(e$values) * .Machine$double.eps * 10] <- 0
+  if (!length(K) || (length(K)==1L && identical(spec$mv$expr,"1") &&
+                     all(K[[1L]]==diag(K[[1L]][1L,1L],n)))) {
+    e <- decompose(spec$V)
+    data$rotate <- t(e$vectors)
+    data$eigenvalue <- e$values
+    data$rotated <- drop(data$rotate %*% spec$y)
+    data$extra <- if (length(K)) K[[1L]][1L,1L] else 0
+    code <- c(code,"for(i in 1:N){",
+              "rotated[i] ~ dnorm(inprod(rotate[i,],meanY[]),1/(eigenvalue[i]+extra*tau^2))","}")
+    return(list(code=code,data=data))
   }
-  data$rotated <- drop(data$rotate %*% spec$y)
-  data$extra <- if (length(K)) K[[1L]][1L,1L] else 0
-  code <- c(code, "for(i in 1:N){",
-            "rotated[i] ~ dnorm(inprod(rotate[i,],meanY[]),1/(eigenvalue[i]+extra*tau^2))", "}")
-  list(code = code, data = data)
+  Q <- diag(n)
+  for (rows in spec$mv$partition) {
+    e <- decompose(spec$V[rows,rows,drop=FALSE])
+    Q[rows,rows] <- t(e$vectors)
+    spec$V[rows,rows] <- diag(e$values,length(rows))
+    for (j in seq_along(K)) {
+      B <- K[[j]][rows,rows,drop=FALSE]
+      spec$mv$kernel[[j]][rows,rows] <- crossprod(e$vectors,B %*% e$vectors)
+    }
+  }
+  spec$y <- drop(Q %*% spec$y)
+  data$rotate <- Q
+  code <- c(sub("meanY","unrotated",code,fixed=TRUE),
+            "for(i in 1:N){ meanY[i] <- inprod(rotate[i,],unrotated[]) }")
+  .covariance_graph(spec,code,data)
 }
 
 .sampling_factor <- function(spec) {
@@ -427,4 +475,25 @@ print.RoBMA_data <- function(x, n = 6, ...) {
   j <- seq_len(max(ids))
   label <- sprintf("mu__xREx__%s_xRE_Zx[%d,1]", names(mv$terms)[1L], j)
   setNames(paste0("conditionalZ", j), label)
+}
+
+# Updating metadata or removing an accelerator leaves the inferential
+# population, source key, diagnostics and detached plot design intact.
+.same_population <- function(object,spec,fit) {
+  a <- .analysis(object)
+  if (!identical(fit$source,a$source)) .invalid("The fitted population changed.")
+  fresh <- .new_analysis(spec,fit,a$results)
+  if (!inherits(object,"zplot_brma")) return(fresh)
+  out <- BayesTools::bt_record("zplot_brma",list(schema=object$schema,analysis=fresh$analysis,zplot=object$zplot))
+  class(out) <- class(object)
+  out
+}
+
+.merge_controls <- function(previous, changes) {
+  if (is.null(previous)) previous <- list()
+  if (is.null(changes)) return(previous)
+  if (!is.list(changes) || (length(changes) && (is.null(names(changes)) || anyNA(names(changes)) ||
+      any(!nzchar(names(changes))) || anyDuplicated(names(changes))))) .invalid("Use named control values.")
+  previous[names(changes)] <- changes
+  previous
 }

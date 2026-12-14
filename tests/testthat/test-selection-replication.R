@@ -140,3 +140,65 @@ test_that("a mixed product event cancels only its positive deterministic factors
   expect_equal(result, c(fixed,scalar))
   expect_error(simulate(0), class = "RoBMA_publication_rng_error")
 })
+
+test_that("a deep normalizer transition is resolved on each integration interval", {
+  # The joint event probability is the product of 160 equal factors.
+  # Each factor lies in [.005,1], so their product may be below the
+  # smallest positive double. Remove the common power of .005 exactly
+  # for the independent one-dimensional reference.
+  weight <- .005
+  n <- 160
+  sd <- .05
+  cutoff <- .2
+  y <- .5
+  wall <- c(Inf, cutoff, -Inf)
+  log_normalizer <- function(e) {
+    n * .selection_step(e, sd, wall, c(1, weight), mass_only = TRUE)
+  }
+  calculate <- function(score) .selection_error_integral(y, 1, sd^2, wall, c(1, weight),
+                                                          log_normalizer, score_only = score)
+  ratio <- function(t) log1p((1-weight)/weight * stats::pnorm(t-cutoff, sd = sd))
+  integrate <- function(f) {
+    cuts <- c(-Inf, -1, -.2, 0, .1, .2, .3, .5, 1, Inf)
+    sum(vapply(seq_len(length(cuts)-1L), function(j) {
+      stats::integrate(f, cuts[j], cuts[j+1L], rel.tol = 1e-10, abs.tol = 1e-45)$value
+    }, numeric(1L)))
+  }
+  density <- function(t) exp(-n*ratio(t)) * stats::dnorm(t)
+  mass <- function(t) weight * exp(ratio(t))
+  increment <- function(t) sd * (1-weight) * stats::dnorm((cutoff-t)/sd)
+  prior <- integrate(function(t) density(t)*mass(t))
+  posterior <- integrate(function(t) {
+    exp(-n*ratio(t)) * stats::dnorm(t, y/(1+sd^2), sd/sqrt(1+sd^2))
+  })
+  mean <- integrate(function(t) density(t) * (t*mass(t) + increment(t))) / prior
+  second <- integrate(function(t) {
+    density(t) * ((t^2 + sd^2)*mass(t) + (t + cutoff)*increment(t))
+  }) / prior
+  upper <- integrate(function(t) density(t)*stats::pnorm(y, t, sd, lower.tail = FALSE)) / prior
+  expected <- c(log(posterior/prior), mean, second - mean^2, log1p(-upper), log(upper))
+  expect_lt(max(abs(calculate(FALSE) - expected)), 1e-5)
+  expect_lt(abs(calculate(TRUE)[1L] - expected[1L]), 1e-5)
+})
+
+test_that("the cluster probability transform keeps both rounded endpoint tails finite", {
+  control <- list(points_per_scramble = 2L, max_points_per_scramble = 2L,
+                  scrambles = 2L, relative_tolerance = .001)
+  grid <- stats::pnorm(.selection_knots(numeric(), 0))
+  proposal <- .5 * grid + .5 * seq(0, 1, length.out = length(grid))
+  slopes <- diff(grid)/diff(proposal)
+  for (z in c(-40, 9, 40)) {
+    design <- function(d, points) matrix(z, points * control$scrambles, d)
+    nodes <- NULL
+    log_ratio <- function(x) {
+      nodes <<- x[, 1L]
+      numeric(nrow(x))
+    }
+    value <- .cluster_prior_average(log_ratio, 0, 1, 0, numeric(), control, design)
+    slope <- if (z < 0) slopes[1L] else slopes[length(slopes)]
+    target <- log(slope) + stats::pnorm(-abs(z), log.p = TRUE)
+    expect_equal(value, log(slope), tolerance = 1e-5)
+    expect_true(all(is.finite(nodes)))
+    expect_lt(max(abs(stats::pnorm(nodes, lower.tail = z < 0, log.p = TRUE) - target)), 1e-5)
+  }
+})

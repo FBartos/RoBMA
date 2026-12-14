@@ -116,6 +116,27 @@
   setNames(lapply(roots, function(root) root$blocks), vapply(roots, function(root) root$label, ""))
 }
 
+# Inclusion of a block requires every switch between that block and its
+# root. A collection contributes if at least one of its blocks is active.
+.block_active <- function(a, keys) {
+  n <- nrow(a$events)
+  if (!length(keys)) return(.heterogeneity_event(a))
+  if (!all(keys %in% names(a$mv$blocks))) .invalid("Unknown random block in conditional inference.")
+  active <- rep(FALSE,n)
+  for (key in keys) {
+    if (length(a$mv$gate_paths)) {
+      path <- a$mv$gate_paths[[key]]
+      if (!length(path)) return(rep(TRUE,n))
+      active <- active | (rowSums(a$events[,path,drop=FALSE]) == length(path))
+    } else {
+      id <- .scale_event(a,key)
+      if (!is.null(a$component_scale) && a$priors[[id]]$upper==0) next
+      active <- active | a$events[,id]
+    }
+  }
+  active
+}
+
 .scale_event <- function(a, keys) {
   if (!is.null(a$component_scale) && length(keys)) {
     roots <- Filter(function(root) any(root$blocks %in% keys), a$component_scale$roots)
@@ -152,7 +173,7 @@
   .new_brma_samples_list(lapply(.scale_groups(a), function(keys) {
     value <- sqrt(Reduce("+", variance[keys]))
     .estimate_result(a, value, sprintf("tau[%d]", seq_len(ncol(value))), "heterogeneity",
-                     "Fitted heterogeneity", probs, conditional, .scale_event(a, keys))
+                     "Fitted heterogeneity", probs, conditional, .block_active(a, keys))
   }))
 }
 
@@ -915,7 +936,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   }
   draws <- do.call(cbind, lapply(layout, function(row) {
     if (row$gate) {
-      if (row$key %in% a$mv$switches) return(as.numeric(a$events[, row$key]))
+      if (row$key %in% names(a$mv$gate_labels)) return(as.numeric(a$events[, row$key]))
       return(1 + a$events[, row$key])
     }
     x <- a$draws[, row$key]

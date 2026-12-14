@@ -27,8 +27,13 @@ zplot <- function(object, ...) UseMethod("zplot")
   a <- .analysis(object)
   .plot_require(identical(a$family, "normal"), "Zplot requires normal outcomes.")
   .plot_choice(depth, c("marginal", "cluster", "estimate"), "conditioning_depth")
-  if (depth == "cluster" && !a$multilevel) .invalid("Cluster conditioning requires a multilevel model.")
-  if (depth != "marginal" && .selected(a)) .unsupported("Conditioning a selected zplot on latent effects")
+  if (depth != "marginal" && .selected(a)) {
+    stop(errorCondition("Conditional zplot selection targets are unavailable. Use 'conditioning_depth = \"marginal\"'.",
+                        class = "RoBMA_unavailable", call = NULL))
+  }
+  if (depth == "cluster" && (!a$multilevel || !is.null(a$mv))) {
+    .invalid("Cluster conditioning requires a model fitted with cluster.")
+  }
   control <- .z_control(control)
   .chart_number(threshold, "significance threshold", 0)
   alpha <- 2 * stats::pnorm(-threshold)
@@ -44,11 +49,38 @@ zplot <- function(object, ...) UseMethod("zplot")
   sort(a$bias$sign * a$bias$z[is.finite(a$bias$z)])
 }
 
+# Cluster replication fixes the fitted cluster location and generates
+# a new within-cluster deviation. For the fitted estimate, conditioning
+# first on the shared deviation leaves independent scalar updates. The
+# variance of their conditional means supplies the remaining uncertainty.
+.z_cluster_variance <- function(a, depth) {
+  tau <- .tau_draws(a)
+  within <- .within(a, a$draws, tau)^2
+  if (depth == "cluster") return(within)
+  sampling <- a$se^2 / .case_power(a)
+  total <- sweep(within, 2L, sampling, "+")
+  if (any(!is.finite(total) | total <= 0)) .unsupported("Unresolved cluster predictive variance")
+  fraction <- rep(sampling, each = nrow(total)) / total
+  between <- tau^2 * .between_share(a, a$draws)
+  information <- between / total
+  variance <- within * fraction
+  for (group in split(seq_along(a$cluster), a$cluster)) {
+    precision <- 1 + rowSums(information[, group, drop = FALSE])
+    variance[, group] <- variance[, group, drop = FALSE] +
+      between[, group, drop = FALSE] * fraction[, group, drop = FALSE]^2 / precision
+  }
+  variance
+}
+
 .z_population <- function(a, rows, reference, depth, vector) {
   if (depth == "marginal") {
     mu <- .location(a)
     if (!reference) mu <- .observed_location(a, mu)
     variance <- .row_scale(a)^2
+  } else if (a$multilevel) {
+    component <- if (depth == "cluster") "cluster" else "all"
+    mu <- .blup_draws(a, bias_adjusted = reference, component = component)
+    variance <- .z_cluster_variance(a, depth)
   } else {
     moments <- .conditional_effect_moments(a, bias_adjusted = reference, depth = depth)
     mu <- moments$mean

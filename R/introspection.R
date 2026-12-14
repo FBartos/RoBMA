@@ -214,9 +214,34 @@ selection_cache_info <- function(clear = FALSE, component = c("all", "exact", "c
   out
 }
 
+# Fit-scoped state is exchanged separately from the graph and its
+# parameters. Each PSOCK worker gets its own share of the byte budget.
+.selection_lifecycle <- function(spec) {
+  if (is.null(spec$selection)) return(NULL)
+  list(begin=.begin_normalizers, end=.end_normalizers,
+       config=list(bytes=.cache_budget(), retain=RoBMA.get_option("selection.cache_retain")))
+}
+
+.begin_normalizers <- function(previous, config, workers) {
+  .Call(C_rm_selection_cache, floor(config$bytes/workers), TRUE)
+  for (state in previous) {
+    if (!is.null(state) && identical(state$format,1L) &&
+        identical(state$endian,.Platform$endian) && config$bytes > 0) {
+      .Call(C_rm_selection_snapshot, state$entries)
+    }
+  }
+  invisible(NULL)
+}
+
+.end_normalizers <- function(config) {
+  if (!config$retain) return(NULL)
+  list(format=1L, endian=.Platform$endian, entries=.Call(C_rm_selection_snapshot,NULL))
+}
+
 remove_selection_cache <- function(object) {
-  .analysis(object)
-  object
+  a <- .analysis(object)
+  if (!any(lengths(a$fit$execution$module_state))) return(object)
+  .same_population(object,a$spec,BayesTools::bt_drop_module_cache(a$fit))
 }
 
 selection_sampler_info <- function(clear = FALSE, fit = NULL) {
@@ -227,7 +252,8 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   }
   a <- .analysis(fit)
   if (clear) .invalid("A fitted sampler record cannot be cleared.")
-  data.frame(sampler = if (.selected(a)) "JAGS" else NA_character_, min_acceptance = NA_real_, samplers = NA_real_,
+  data.frame(sampler = if (.selected(a)) "JAGS" else NA_character_, min_acceptance = NA_real_,
+             samplers = if (.selected(a)) length(a$fit$execution$samplers) else NA_integer_,
              fallback_samplers = NA_real_, fallback_low_acceptance = NA_real_,
              sampling_proposed = NA_real_, sampling_accepted = NA_real_, sampling_judged = NA_real_,
              acceptance_rate = NA_real_, min_sampler_rate = NA_real_, complete = FALSE)

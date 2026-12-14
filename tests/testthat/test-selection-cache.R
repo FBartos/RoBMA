@@ -40,3 +40,47 @@ test_that("retained sampling covariance can cross best publication groups", {
   },0)
   expect_equal(as.numeric(computed), reference, tolerance=1e-5)
 })
+
+test_that("parallel posterior replay preserves row order and surfaces worker errors", {
+  previous <- RoBMA.options()
+  on.exit(do.call(RoBMA.options,previous),add=TRUE)
+  y <- c(.25,-.2)
+  params <- function(i) list(c(.1+i/100,.2),c(.04,.01,.01,.04),c(.2,.2),1.96,
+                             c(1,.25),c(1,2),c(1,2),c(1,0,512,8192,8,.005,1))
+  RoBMA.options(native_threads=2L,selection.cache_max_bytes=0)
+  for (norm in c(FALSE,TRUE)) {
+    serial <- vapply(1:24,function(i) .selection_native(y,params(i),norm),0)
+    expect_identical(.selection_rows(list(),y,1:24,params,norm),serial)
+  }
+  expect_error(.selection_rows(list(),y,1:24,function(i) {
+    p <- params(i)
+    if(i==6L) p[[5]][1] <- -.1
+    p
+  },TRUE),class="RoBMA_selection_integration_error")
+})
+
+test_that("a portable cache is optional and disposable across chain extension", {
+  previous <- RoBMA.options()
+  on.exit(do.call(RoBMA.options,previous),add=TRUE)
+  RoBMA.options(selection.cache_max_bytes=65536,selection.cache_retain=TRUE)
+  f <- bselmodel.mv(c(.2,.3),matrix(c(.04,.01,.01,.04),2),measure="SMD",
+    prior_bias=prior_weightfunction(steps=.025,weights=wf_fixed(c(1,.2))),
+    prior_effect=prior("normal",list(.2,.25)),sample=5L,adapt=0L,chains=1L,burnin=0L,
+    seed=21L,convergence_checks=NULL,silent=TRUE)
+  saved <- unserialize(serialize(f,NULL))
+  state <- .analysis(saved)$fit$execution$module_state
+  # A fully fixed model has no JAGS sampler and needs no normalizers.
+  expect_gt(selection_sampler_info(fit=f)$samplers,0)
+  expect_gt(length(state[[1L]]$entries),0)
+  original <- selection_cache_info(component="exact")$entries
+  .begin_normalizers(state,list(bytes=65536),1)
+  expect_equal(selection_cache_info(component="exact")$entries,original)
+  stripped <- remove_selection_cache(saved)
+  expect_null(.analysis(stripped)$fit$execution$module_state)
+  expect_identical(as_draws_matrix(stripped),as_draws_matrix(f))
+  selection_cache_info(clear=TRUE)
+  restored <- update(saved,sample_extend=5L)
+  expect_equal(nrow(as_draws_matrix(restored)),10L)
+  expect_gt(selection_cache_info(component="exact")$entries,0)
+  expect_identical(as_draws_matrix(update(stripped,sample_extend=5L)),as_draws_matrix(restored))
+})

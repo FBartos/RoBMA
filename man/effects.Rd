@@ -32,10 +32,7 @@ marginal_means(object, ...)
 
 hypothesis(object, ...)
 
-\method{hypothesis}{default}(object, hypothesis, prior = NULL, parameter = NULL,
-    logBF = FALSE, BF01 = FALSE, seed = NULL, density_method = "KDE",
-    include_densities = FALSE, include_probabilities = FALSE, include_method = FALSE,
-    include_pairwise = FALSE, ...)
+\method{hypothesis}{default}(object, hypothesis, ...)
 
 \method{hypothesis}{brma}(object, hypothesis, component = "auto", standardized_coefficients = FALSE,
     conditional = TRUE, logBF = FALSE, BF01 = FALSE, seed = NULL, density_method = "qCMDE",
@@ -62,7 +59,6 @@ hypothesis(object, ...)
 \item{quiet}{Suppress optional messages.}
 \item{conditional}{Condition on the effect for prediction or on the final contrast event for inference.}
 \item{V_new, conditioning_depth}{Sampling covariance for new Gaussian responses and conditioning at marginal, cluster or estimate depth for fitted observations.}
-\item{prior}{A scalar law for a standalone posterior sample. These tests use KDE or a Normal approximation.}
 \item{parameter}{Term to evaluate or name of a standalone sample.}
 \item{null_hypothesis}{Point-null value for marginal means.}
 \item{bf}{Include marginal Bayes factors.}
@@ -86,8 +82,14 @@ inequalities on the same scalar quantity.}
 \item{adapt}{Adaptation when rebuilding chains.}
 \item{recompute}{Recompute stored results or drop them.}
 \item{convergence_checks}{Optional new convergence thresholds.}
-\item{formula., slab, autofit_control, parallel, cores, silent, evaluate}{Update supports extension of the existing model in a single process.}
-\item{...}{Arguments passed to the specific method.}
+\item{formula., slab, autofit_control, parallel, cores, silent, evaluate}{Update study labels and execution settings or extend the existing
+fit in one process or on parallel workers. Without \code{sample_extend},
+settings changes leave the draws and existing results intact. Partial
+control lists override only the named settings. Keep \code{formula.}
+null and \code{evaluate} true.}
+\item{...}{Arguments passed to the specific method. For standalone posterior draws,
+supply a scalar law via \code{prior} and the name via \code{parameter}.
+These tests use KDE or a Normal approximation.}
 }
 \details{
 For predictions, \code{type = "terms"} evaluates fixed location effects.

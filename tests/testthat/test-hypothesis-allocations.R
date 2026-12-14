@@ -1,0 +1,168 @@
+test_that("a nearly centered slope preserves the correlation density and posterior chart", {
+  d <- data.frame(y = seq(-.12, .24, length.out = 12L), x = seq(-1, 1, length.out = 12L),
+                  id = rep(1:4, each = 3L))
+  fit <- brma.mv(yi = y, V = diag(.09, 12L), data = d, measure = "SMD", random = ~us(1 + x | id),
+                 sample = 200L, chains = 1L, burnin = 100L, adapt = 500L,
+                 seed = 35L, silent = TRUE, convergence_checks = NULL)
+  h <- hypothesis(fit, "rho > .1", include_probabilities = TRUE)
+  expect_equal(h$prior_prob_alt, .45, tolerance = 1e-5)
+  compare <- function(standardized) {
+    expect_warning(out <- hypothesis(fit, "rho = 0", include_densities = TRUE,
+                                     standardized_coefficients = standardized,
+                                     density_control = list(samples = 20L)),
+                   class = "RoBMA_density_ordinate_warning")
+    out
+  }
+  original <- compare(FALSE)
+  fitted <- compare(TRUE)
+  expect_equal(original$prior_density, .5, tolerance = 1e-5)
+  expect_equal(original$posterior_density, fitted$posterior_density, tolerance = 1e-5)
+})
+
+test_that("the two correlation roots give the small-shift prior density at zero", {
+  # At fixed share the fitted correlation that maps to zero is
+  # -c * sqrt((1-u)/u). Switching the integration order gives this reference.
+  for (shift in c(-.04, .04)) {
+    s <- list(law = prior("beta", list(1, 1)), rotation = list(c = shift, slope = 1, shift = 0,
+              law = prior("uniform", list(-1, 1))))
+    low <- shift^2 / (1 + shift^2)
+    ref <- stats::integrate(function(u) .5 * sqrt(1 - shift^2 * (1 - u) / u),
+                            low, 1, rel.tol = 1e-10)$value
+    expect_equal(.rotation_probability(s, 0)$density, ref, tolerance = 1e-5)
+  }
+})
+
+test_that("a complete variance allocation does not acquire automatic gates", {
+  d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), group = rep(1:2, each = 3), obs = 1:6)
+  alloc <- random_variance_allocation("split", terms = c("obs", "group"), weights = c(1, 3))
+  expect_error(BMA.mv(yi = y, V = diag(.04, 6), data = d, measure = "SMD",
+                      random = list(~1 | group, ~1 | obs), only_priors = TRUE,
+                      prior_heterogeneity = prior_random(sd = prior("point", list(.3)), allocation = alloc)),
+               class = "RoBMA_input_error")
+})
+
+test_that("a single inclusion gate belongs to its named child in either position", {
+  d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), study = rep(1:3, each = 2L), obs = 1:6)
+  labels <- c("study", "obs")
+  targets <- c("tau(study)", "tau(obs)", "tau_total", "tau2_prop(study)", "tau2_prop(obs)")
+  cut <- c(.15, .15, .15, .25, .25)
+  for (key in labels) {
+    alloc <- random_variance_allocation("split", terms = labels, sd = prior("point", list(.3)),
+      inclusion = setNames(list(prior("point", list(.5))), key))
+    fit <- brma.mv(yi = y, V = diag(.04, 6), data = d, measure = "SMD",
+                   random = list(study = ~1 | study, obs = ~1 | obs),
+                   prior_heterogeneity = prior_random(allocation = alloc),
+                   sample = 150L, adapt = 1000L, burnin = 100L, chains = 1L,
+                   convergence_checks = NULL, seed = 35L, silent = TRUE)
+    z <- as_draws_matrix(fit)
+    h <- hypothesis(fit, paste(targets, ">", cut), conditional = FALSE, include_probabilities = TRUE)
+    expected <- vapply(seq_along(targets), function(i) mean(z[, targets[i]] > cut[i]), 0)
+    expect_equal(h$posterior_prob_alt, expected)
+    expect_equal(h$prior_prob_alt, c(ifelse(key == labels, .375, .75), .875, ifelse(key == labels, .375, .875)))
+    given <- hypothesis(fit, "tau2_prop(obs) > .25", conditional = TRUE, include_probabilities = TRUE)
+    expect_equal(given$prior_prob_alt, .75)
+    expect_equal(given$posterior_prob_alt, mean(z[fit$analysis$events[, "allocationGate1"], "tau2_prop(obs)"] > .25))
+  }
+})
+
+test_that("a closed parent leaves the local multiplier defined and the proportion undefined", {
+  d <- data.frame(y = rep(c(.10, -.12, .11, -.10), each = 3L), x = rep(-1:1, 4L),
+                  study = rep(1:4, each = 3L), obs = 1:12)
+  fit <- BMA.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD",
+                random = list(study = ~1 + x | study, obs = ~1 | obs),
+                prior_heterogeneity = prior("point", list(.3)), sample = 700L,
+                adapt = 500L, burnin = 100L, chains = 1L, convergence_checks = NULL, seed = 35L, silent = TRUE)
+  a <- fit$analysis
+  on <- a$events[, a$mv$switches[["study"]]]
+  raw <- 1 - a$draws[, "block1_share1"]
+  expect_true(any(on) && any(!on))
+  h <- hypothesis(fit, c("study: tau2_mult(x) > 1", "study: tau_mult(x) > 1",
+                         "study: tau2_prop(x) > .5"),
+                  conditional = FALSE, standardized_coefficients = TRUE, include_probabilities = TRUE)
+  expect_equal(h$posterior_prob_alt, c(rep(mean(raw > .5), 2), mean(raw[on] > .5)))
+  expect_equal(h$prior_prob_alt, rep(.5, 3))
+})
+
+test_that("a nested SD uses each ancestor once and respects the allocation scale", {
+  d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), x = 1:6,
+                  study = rep(1:3, each = 2L), site = rep(1:2, 3L), obs = 1:6)
+
+  # At fixed root t, P(t * sqrt(product(U)) > .2) for independent
+  # uniform shares is the finite-series expression below.
+  reference <- function(k) {
+    stats::integrate(function(t) {
+      h <- 2 * log(t / .2)
+      series <- Reduce("+", lapply(0:(k - 1L), function(j) h^j / factorial(j)))
+      (1 - exp(-h) * series) * stats::dgamma(t, 2, 2)
+    }, .2, Inf, rel.tol = 1e-10)$value
+  }
+  for (depth in 2:3) {
+    terms <- if (depth == 2L) c(study = "study", obs = "obs") else c(branch = "branch", site = "site")
+    upper <- random_variance_allocation("root", terms = terms, sd = prior("gamma", list(2, 2)))
+    declarations <- list(upper)
+    random <- list(study = ~diag(1 + x | study), obs = ~1 | obs)
+    if (depth == 3L) {
+      random$site <- ~1 | site
+      declarations[[2L]] <- random_variance_allocation("middle", terms = c("study", "obs"),
+                                                       parent = allocation_ref("root", "branch"))
+    }
+    declarations[[depth]] <- random_variance_allocation("split", terms = "study", target = "sd_component",
+      parent = allocation_ref(if (depth == 2L) "root" else "middle", "study"))
+    fit <- brma.mv(yi = y, V = diag(.04, 6), data = d, measure = "SMD", random = random,
+                   prior_effect = prior("point", list(.1)), prior_heterogeneity = prior_random(allocation = declarations),
+                   chains = 1L, sample = 150L, burnin = 50L, adapt = 500L,
+                   seed = 35L, silent = TRUE, convergence_checks = NULL)
+    slopes <- "`(mu) study: tau(x)`"
+    total <- "`(mu) split: tau_total`"
+    h <- hypothesis(fit, paste(c(slopes, total, "tau(study)"), "> .2"),
+                    standardized_coefficients = TRUE, include_probabilities = TRUE)
+    z <- fit$analysis$draws
+    variance <- z[, "tau"]^2 * z[, "allocation1share1"]
+    if (depth == 3L) variance <- variance * z[, "allocation2share1"]
+    slope <- sqrt(variance * (1 - z[, "block1_share1"]))
+    expect_equal(h$posterior_prob_alt, c(mean(slope > .2), rep(mean(variance > .04), 2)))
+    expect_equal(h$prior_prob_alt, c(reference(depth), rep(reference(depth - 1L), 2)), tolerance = 1e-5)
+    quantities <- hypothesis_quantities(fit, transform_scaled = FALSE)
+    axis <- quantities[quantities$parameter == "(mu) study: tau(x)", ]
+    expect_true(axis$direction_test)
+    expect_identical(axis$point_test, depth == 2L)
+    test <- function(label) hypothesis(fit, paste(label, "= .2"), density_method = "KDE",
+                                       standardized_coefficients = TRUE, include_densities = TRUE)
+    expect_true(is.finite(test(total)$BF10))
+    if (depth == 2L) {
+      exact <- stats::integrate(function(t) {
+        .4 / t^2 * (2 * log(t / .2)) * stats::dgamma(t, 2, 2)
+      }, .2, Inf, rel.tol = 1e-10)$value
+      expect_equal(test(slopes)$prior_density, exact, tolerance = 1e-5)
+    } else expect_error(test(slopes), "nested variance allocation", class = "BayesTools_inexact_ordinate")
+  }
+})
+
+test_that("a named nested formula conditions through its common parent", {
+  d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), study = rep(1:3, each = 2L),
+                  site = rep(1:2, 3L), obs = 1:6)
+  fit <- BMA.mv(yi = y, V = diag(.04, 6), data = d, measure = "SMD",
+                random = list(nested = ~1 | study / obs, site = ~1 | site),
+                prior_heterogeneity = prior("point", list(.25)), sample = 150L, chains = 1L,
+                burnin = 50L, adapt = 500L, seed = 35L, silent = TRUE, convergence_checks = NULL)
+  z <- as_draws_matrix(fit)
+  labels <- c("tau(nested)", "tau(nested_study)", "tau_total")
+  h <- hypothesis(fit, paste(labels, "> .1"), conditional = FALSE, include_probabilities = TRUE)
+  parent <- sqrt(z[, "tau(nested_obs_study)"]^2 + z[, "tau(nested_study)"]^2)
+  expect_equal(h$posterior_prob_alt, c(mean(parent > .1), mean(z[, labels[2]] > .1), mean(z[, labels[3]] > .1)))
+  cut <- (.1 / .25)^2
+  expect_equal(h$prior_prob_alt, c(.5 * (1 - cut), .5 * (1 - cut + cut * log(cut)), .75 - .5 * cut))
+})
+
+test_that("qualified random correlations resolve the fitted block, independent of order", {
+  d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), x = 1:6, lab = rep(1:3, each = 2L), site = rep(1:2, 3L))
+  fit <- brma.mv(yi = y, V = diag(.04, 6), data = d, measure = "SMD",
+                 random = list(site = ~1 | site, lab = ~1 + x | lab), prior_heterogeneity = prior("point", list(.3)),
+                 prior_effect = prior("point", list(.1)), sample = 150L, chains = 1L, burnin = 50L,
+                 adapt = 500L, seed = 35L, silent = TRUE, convergence_checks = NULL)
+  h <- hypothesis(fit, c("lab: rho(intercept,x) > 0", "lab: rho > 0"),
+                  standardized_coefficients = TRUE, include_probabilities = TRUE)
+  expect_equal(h$posterior_prob_alt, rep(mean(fit$analysis$draws[, "block2_correlation"] > 0), 2))
+  expect_equal(h$prior_prob_alt, c(.5, .5))
+  expect_error(hypothesis(fit, "site: rho(intercept,x) > 0"), class = "RoBMA_input_error")
+})
