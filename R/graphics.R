@@ -409,11 +409,13 @@
 .plot_cell <- function(a, label, component = "auto") {
   # Only an outer level suffix belongs to the selector. Brackets inside
   # random-coefficient names identify the coefficient itself.
-  if (!is.null(.scale_reference(a, label))) return(list(term = .plot_selector(a, label, component = component), level = NULL))
+  if (!is.null(.scale_reference(a, label))) {
+    return(list(term = .plot_selector(a, label, component = component), level = NULL))
+  }
   label <- .plot_random_name(a, label)
   if (grepl("^[^][]+\\[.+\\]$", label) && !startsWith(label, "omega[")) {
     term <- sub("\\[.*$", "", label)
-    level <- sub("^.*\\[([^]]+)\\]$", "\\1", label)
+    level <- substring(label, nchar(term) + 2L, nchar(label) - 1L)
     return(list(term = .plot_selector(a, term, component = component), level = level))
   }
   list(term = .plot_selector(a, label, component = component), level = NULL)
@@ -582,11 +584,11 @@
   use <- !inherits(object, "marginal_means.brma") && is.null(fit$component_scale) &&
     parameter %in% .scalar_catalog(fit)
   if (use && !standardized && !is.null(fit$mv$structure$design)) {
-    j <- match(parameter, paste0("tau(", fit$mv$structure$labels, ")"))
+    j <- match(sub("^tau2", "tau", parameter), paste0("tau(", fit$mv$structure$labels, ")"))
     if (!is.na(j) && any(.random_basis(fit$mv$structure$design)[j, -j] != 0)) use <- FALSE
   }
-  if (!use) return(.plot_values(object, fit, parameter, standardized))
-  target <- .scalar_target(fit, parameter, standardized)
+  target <- if (use) .scalar_target(fit, parameter, standardized)
+  if (is.null(target)) return(.plot_values(object, fit, parameter, standardized))
   projection <- .scalar_projection(fit, target, conditional)
   bounds <- if (!all(projection$atom)) .scalar_bounds(projection)^target$power
   if (isTRUE(target$logged) && !is.null(bounds)) bounds <- log(bounds)

@@ -394,7 +394,24 @@
   if (key == "rho") return(.cpc_target(a, label, standardized))
   power <- if (key %in% c("tau2", "tau2_total", "tau2_common", "tau2_mult")) 2L else 1L
   branches <- list()
-  add <- function(...) branches[[length(branches) + 1L]] <<- .scalar_case(...)
+  add <- function(id, law, rows, probability, include = TRUE, slope = 1, shift = 0, split = NULL) {
+    # A separately gated allocation can have a nonzero null. It remains
+    # a nuisance law for a component SD even when that SD is conditioned.
+    direct <- identical(id, "rho") && identical(law, a$priors$rho)
+    allocation <- identical(split$id, "rho")
+    if (!is.null(a$nulls$rho) && (direct || allocation)) {
+      gate <- a$events[, "rho"]
+      mass <- a$model$inclusion[["rho"]]
+      for (on in c(TRUE, FALSE)) {
+        selected <- if (on) a$priors$rho else a$nulls$rho
+        if (allocation) split$law <- selected else law <- selected
+        branches[[length(branches) + 1L]] <<- .scalar_case(id, law, rows & (gate == on),
+          probability * if (on) mass else (1 - mass), include && (!direct || on), slope, shift, split)
+      }
+    } else {
+      branches[[length(branches) + 1L]] <<- .scalar_case(id, law, rows, probability, include, slope, shift, split)
+    }
+  }
   all_rows <- rep(TRUE, nrow(a$draws))
   zero <- prior("point", list(0))
   gates <- a$mv$switches

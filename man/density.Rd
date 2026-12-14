@@ -7,8 +7,8 @@
 \alias{hypothesis_quantities.brma}
 \alias{bf_hypothesis}
 \alias{BF_hypothesis}
-\alias{hypothesis.default}
 \alias{as.data.frame.BayesTools_hypothesis_BF}
+\alias{[.BayesTools_hypothesis_BF}
 \alias{summary.marginal_means.brma}
 \alias{print.summary.marginal_means.brma}
 \alias{as.data.frame.summary.marginal_means.brma}
@@ -120,6 +120,7 @@ resolution as it approaches one.
 \value{
 A data frame of diagnostics or quantity availability, a hypothesis result
 or a table of estimates and optional Bayes factors. KDE and pure directional
-comparisons have no likelihood-aware diagnostics.
+comparisons have no likelihood-aware diagnostics. Row subsetting preserves the
+order and multiplicity of the corresponding ordinate records.
 }
 \seealso{\code{\link{hypothesis}}, \code{\link[BayesTools]{bt_ordinate}}}

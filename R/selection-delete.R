@@ -218,6 +218,23 @@
 }
 
 .selection_deletion <- function(a, values = a$y, score_only = FALSE) {
+  batches <- .selection_batches(a, nrow(a$draws))
+  if (length(batches)) {
+    parts <- lapply(batches, function(ix) {
+      view <- if (is.environment(a)) as.list.environment(a, all.names = TRUE) else a
+      view$draws <- a$draws[ix,,drop=FALSE]
+      .selection_deletion(view, values, score_only)
+    })
+    bind <- function(key) do.call(rbind, unname(lapply(parts, "[[", key)))
+    if (a$selection$sampling) {
+      return(list(mean=bind("mean"), variance=bind("variance"), log_score=bind("log_score"),
+                  cdf=bind("cdf"), integrated=TRUE))
+    }
+    weights <- lapply(seq_along(a$y), function(i) {
+      do.call(rbind, unname(lapply(parts, function(x) x$conditional_weights[[i]])))
+    })
+    return(list(mean=bind("mean"), variance=bind("variance"), conditional_weights=weights))
+  }
   source <- .selection_frame(a, a$draws, .location(a), .tau_draws(a))
   if (a$selection$sampling) return(.sampling_deletion(a, source, values, score_only))
   .selection_conditional(a, source)

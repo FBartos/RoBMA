@@ -92,7 +92,7 @@
     .invalid("Supply convergence checks from set_convergence_checks().")
   }
   checks <- do.call(set_convergence_checks, checks)
-  ids <- setdiff(colnames(record$draws), c("bias_indicator", names(record$latent$laws)))
+  ids <- setdiff(colnames(record$draws), c("bias_indicator", names(record$latent$laws), names(record$random_monitors)))
   requested <- checks$monitor
   if (!is.null(requested)) {
     if (!is.character(requested) || !length(requested) || anyNA(requested) || any(!nzchar(requested))) {

@@ -708,9 +708,11 @@
     }
   }
   if (methods) table$method <- column("method", "")
+  attr(table, "bf_label") <- label
   attr(table, "raw_log_BF") <- column("log_bf")
   attr(table, "raw_BF") <- exp(column("log_bf"))
-  attr(table, "density_diagnostics") <- do.call(rbind, unname(lapply(tests, function(x) x$diagnostics)))
+  attr(table, "density_rows") <- unname(lapply(tests, function(x) x$diagnostics))
+  attr(table, "density_diagnostics") <- do.call(rbind, attr(table, "density_rows"))
   if (conditional) {
     attr(table, "footnotes") <- vapply(tests, function(test) {
       if (is.null(test$event)) return("")
@@ -723,6 +725,31 @@
   table
 }
 
+# A row may contribute no likelihood-aware ordinate, one point, or both
+# sides of a comparison. Preserve that grouping on repeated row indices.
+`[.BayesTools_hypothesis_BF` <- function(x, i, j, ..., drop) {
+  count <- nargs() - !missing(drop)
+  result <- NextMethod("[")
+  if (!is.data.frame(result)) return(result)
+  rows <- seq_len(nrow(x))
+  if (count > 2L && !missing(i)) {
+    if (is.character(i)) names(rows) <- rownames(x)
+    rows <- unname(rows[i])
+  }
+  label <- attr(x, "bf_label", exact = TRUE)
+  has_bf <- any(c("BF", label) %in% names(result))
+  attr(result, "bf_label") <- if (has_bf) label
+  for (field in c("raw_BF", "raw_log_BF")) {
+    attr(result, field) <- if (has_bf) attr(x, field, exact = TRUE)[rows]
+  }
+  records <- attr(x, "density_rows", exact = TRUE)[rows]
+  attr(result, "density_rows") <- records
+  attr(result, "density_diagnostics") <- do.call(rbind, records)
+  attr(result, "footnotes") <- attr(x, "footnotes", exact = TRUE)[rows]
+  if (!identical(rows, seq_len(nrow(x)))) attr(result, "pairwise") <- NULL
+  result
+}
+
 as.data.frame.BayesTools_hypothesis_BF <- function(x, row.names = NULL, optional = FALSE, ...) {
   .no_dots(...)
   # Preserve the short BF selector on the hypothesis object. A plain frame
@@ -731,9 +758,12 @@ as.data.frame.BayesTools_hypothesis_BF <- function(x, row.names = NULL, optional
     n <- nrow(table)
     columns <- unclass(table)
     attributes(columns) <- list(names = names(columns))
-    columns[["BF"]] <- NULL
+    label <- attr(table, "bf_label", exact = TRUE)
+    if ("BF" %in% names(columns) && length(label) && !label %in% names(columns)) {
+      names(columns)[names(columns) == "BF"] <- label
+    } else columns[["BF"]] <- NULL
     names(columns) <- sub("^log_BF", "logBF", names(columns))
-    columns$component <- rep(component, n)
+    if ("component" %in% names(columns)) columns$component <- rep(component, n)
     as.data.frame(columns, optional = optional, stringsAsFactors = FALSE)
   }
   out <- frame(x, "hypothesis")

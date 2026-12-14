@@ -39,7 +39,8 @@
     data <- c(data, as.list(spec$counts))
     code <- c(code, .count_graph(spec$family, !is.null(spec$weights)))
   } else if (!.selected(spec) && !is.null(spec$V) && (length(spec$mv$blocks) || any(spec$V[row(spec$V) != col(spec$V)] != 0))) {
-    graph <- .multivariate_graph(spec)
+    graph <- if (!is.null(spec$random_backend)) .random_graph(spec) else .multivariate_graph(spec)
+    bias$monitor <- c(bias$monitor, graph$monitor)
     code <- c(code, graph$code)
     data <- c(data, graph$data)
   } else {
@@ -64,6 +65,24 @@
       data <- c(data, obs$data)
       code <- c(code, obs$code)
     }
+  }
+  if (is.null(spec$random_backend) && length(spec$random_monitors)) {
+    # Normalized conditional children do not change the marginal law.
+    # Retain their actual sampled values for auxiliary draw consumers.
+    group <- as.integer(spec$mv$terms[[1L]])
+    data$monitorResidual <- spec$y
+    data$monitorPrecision <- 1 / spec$se^2
+    code <- c(code, "for(i in 1:N){",
+      "  randomInfo[i] <- spread[i]^2 * monitorPrecision[i]",
+      "  randomScore[i] <- (monitorResidual[i]-meanY[i])*spread[i]*monitorPrecision[i]", "}")
+    for (j in seq_along(spec$random_monitors)) {
+      rows <- which(group == j)
+      sum_rows <- function(x) paste0(x, "[", rows, "]", collapse = " + ")
+      code <- c(code, sprintf("randomPrecision%d <- 1 + %s",j,sum_rows("randomInfo")),
+        sprintf("%s ~ dnorm((%s)/randomPrecision%d,randomPrecision%d)",
+                spec$random_monitors[[j]],sum_rows("randomScore"),j,j))
+    }
+    bias$monitor <- c(bias$monitor, spec$random_monitors)
   }
   BayesTools::bt_regression(spec$design, code, data, spec$priors, spec$nulls, bias$monitor,
                             scale = spec$scale, auxiliary = latent$laws, component_scales = spec$component_scale$roots)
@@ -251,6 +270,8 @@
 .fit_request <- function(kind, call, env) {
   spec <- .resolve(kind, call, env)
   if (spec$only_data) return(structure(spec$raw_data, class = c("RoBMA_data","data.frame")))
+  spec$random_backend <- .random_backend(spec)
+  spec$random_monitors <- if (!is.null(spec$random_backend)) .random_graph(spec)$monitor else .gaussian_intercept_monitors(spec)
   spec$model <- .compile(spec)
   spec$layout <- .draw_layout(spec, spec$model)
   if (spec$only_priors) {
@@ -260,7 +281,7 @@
     return(out)
   }
   controls <- spec$controls
-  if (!is.null(spec$selection)) controls$modules <- "RoBMA"
+  if (!is.null(spec$selection) || !is.null(spec$random_backend)) controls$modules <- "RoBMA"
   controls$cores <- if (spec$parallel) .cores(spec$cores, controls$chains) else 1L
   start <- Sys.time()
   if (spec$autofit) {
@@ -372,4 +393,16 @@ print.RoBMA_data <- function(x, n = 6, ...) {
   positive <- e$values > d
   list(diagonal = rep(d, length(spec$y)),
        loading = sweep(e$vectors[,positive,drop=FALSE], 2L, sqrt(e$values[positive] - d), "*"))
+}
+
+.gaussian_intercept_monitors <- function(spec) {
+  mv <- spec$mv
+  if (length(mv$blocks) != 1L || !is.null(mv$structure) || !is.null(spec$component_scale) ||
+      .selected(spec) || any(spec$V[row(spec$V) != col(spec$V)] != 0)) return(character())
+  if (!mv$controls[[1L]]$monitor$latent) return(character())
+  ids <- as.integer(mv$terms[[1L]])
+  if (!all(mv$blocks[[1L]] == outer(ids,ids,"=="))) return(character())
+  j <- seq_len(max(ids))
+  label <- sprintf("mu__xREx__%s_xRE_Zx[%d,1]", names(mv$terms)[1L], j)
+  setNames(paste0("conditionalZ", j), label)
 }

@@ -122,7 +122,23 @@
   out
 }
 
+# Bound the dense working set without changing the order or number of
+# draws. A fit with many estimates must not retain one covariance per
+# posterior row for every random source throughout a deletion or bridge.
+.selection_batches <- function(a, n) {
+  k <- length(a$y)
+  step <- max(1, floor(2^25 / (k^2 * (3 + length(a$selection$keys)))))
+  if (n <= step) return(NULL)
+  split(seq_len(n), ceiling(seq_len(n) / step))
+}
+
 .selection_joint <- function(a, draws, location, tau) {
+  batches <- .selection_batches(a, nrow(draws))
+  if (length(batches)) {
+    return(unlist(lapply(batches, function(ix) {
+      .selection_joint(a, draws[ix,,drop=FALSE], location[ix,,drop=FALSE], tau[ix,,drop=FALSE])
+    }), use.names = FALSE))
+  }
   s <- a$selection
   frame <- .selection_frame(a, draws, location, tau)
   out <- numeric(nrow(draws))

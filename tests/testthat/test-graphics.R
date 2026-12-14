@@ -378,6 +378,11 @@ test_that("a reported multiplicative SD and log-ratio moderator use change of va
   expect_equal(logsd$curves$x, log(raw$curves$x[keep]))
   expect_equal(logsd$curves$y, raw$curves$y[keep] * raw$curves$x[keep])
   expect_true(all(is.finite(logsd$prior$curves$y)))
+  for (standardized in c(TRUE,FALSE)) {
+    rho <- prepare_plot(fit, "posterior", "rho(intercept,x)", standardized_coefficients = standardized)
+    expect_true(all(abs(rho$payload$curves$x) <= 1))
+    expect_equal(rho$payload$retained, 350L)
+  }
 })
 
 test_that("model displays index the switched components of a declared split", {

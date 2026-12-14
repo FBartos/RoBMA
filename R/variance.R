@@ -17,13 +17,25 @@
 
 .group_kernel <- function(group, K, Rscale) {
   if (is.null(K)) return(outer(as.integer(group),as.integer(group),"==") * 1)
-  if (!is.matrix(K) || !is.numeric(K) || any(!is.finite(K)) || !isSymmetric(K) ||
-      anyDuplicated(rownames(K)) || !all(levels(group) %in% rownames(K)) || any(diag(K)<=0)) {
-    .invalid("Supply a named symmetric positive group covariance.")
+  if (!is.matrix(K) || !is.numeric(K) || any(!is.finite(K)) || nrow(K) != ncol(K) ||
+      is.null(rownames(K)) || is.null(colnames(K)) || anyDuplicated(rownames(K)) ||
+      anyDuplicated(colnames(K)) || !setequal(rownames(K), colnames(K)) ||
+      !all(levels(group) %in% rownames(K))) .invalid("Use matching row and column names for the group covariance.")
+  K <- K[, rownames(K), drop = FALSE]
+  if (!isSymmetric(K) || any(diag(K) <= 0)) .invalid("Supply a symmetric group covariance with positive diagonal.")
+  if (length(Rscale) != 1L || anyNA(Rscale)) .invalid("Supply one scaling convention per known R.")
+  if (is.logical(Rscale)) Rscale <- as.integer(Rscale)
+  if (is.numeric(Rscale) && Rscale %in% 0:3) Rscale <- c("none","cor","cor0","cov0")[Rscale+1L]
+  if (!Rscale %in% c("none","cor","cor0","cov0")) .invalid("Unknown group covariance scaling.")
+  if (Rscale %in% c("cor","cor0")) K <- stats::cov2cor(K)
+  if (Rscale == "cor0") {
+    lower <- min(K)
+    if (lower >= 1) .invalid("cor0 needs a correlation below one.")
+    K <- (K - lower) / (1 - lower)
   }
-  if (min(eigen(K,symmetric=TRUE,only.values=TRUE)$values) < -1e-10) .invalid("Invalid random group covariance.")
-  if (isTRUE(Rscale) || identical(Rscale,"cor")) K <- stats::cov2cor(K)
-  else if (!identical(Rscale,FALSE) && !identical(Rscale,"none")) .unsupported("This R scaling")
+  if (Rscale == "cov0") K <- K - min(K)
+  ev <- eigen(K,symmetric=TRUE,only.values=TRUE)$values
+  if (min(ev) < -max(ev)*length(ev)*1e-12 || any(diag(K)<=0)) .invalid("Invalid scaled random group covariance.")
   unname(K[as.character(group), as.character(group), drop=FALSE])
 }
 
@@ -144,13 +156,7 @@
   if (!length(blocks) && min(ev) <= 0) .invalid("Without random effects V must be positive definite.")
   settings <- if (inherits(prior,"bt_random")) prior else prior_random()
   if (!all(names(settings$blocks) %in% names(terms))) .invalid("Unknown block in prior_random().")
-  if (!identical(settings$monitor, random_monitor()) || !identical(settings$new_levels, random_new_levels()) ||
-      !is.null(settings$parameterization)) .unsupported("Custom random monitoring, sampling or new-level settings")
-  for (block in settings$blocks) {
-    if (!is.null(block$monitor) || !is.null(block$new_levels) || !is.null(block$parameterization)) {
-      .unsupported("Custom block monitoring, sampling or new-level settings")
-    }
-  }
+  controls <- .block_controls(settings, names(terms))
   components <- component_plan <- owner <- structure <- NULL
   root <- if (inherits(prior,"bt_random")) settings$sd else prior
   if (length(blocks)==1L) {
@@ -183,7 +189,7 @@
     }
   }
   if (!is.null(root) && !inherits(root,"bt_law")) .invalid("Specify a scalar prior on the SD.")
-  c(list(blocks = blocks, terms = terms, mode = mode, structure = structure, root = root,
+  c(list(blocks = blocks, terms = terms, controls = controls, mode = mode, structure = structure, root = root,
        independent = length(forms) > 1L, components = components,
        component_plan = component_plan, owner = owner,
        singular = min(ev) <= max(ev) * nrow(V) * .Machine$double.eps * 10),

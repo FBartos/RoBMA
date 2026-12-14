@@ -6,6 +6,7 @@
 \alias{marginal_means}
 \alias{marginal_means.brma}
 \alias{hypothesis}
+\alias{hypothesis.default}
 \alias{hypothesis.brma}
 \alias{hypothesis.marginal_means.brma}
 \alias{update.brma}

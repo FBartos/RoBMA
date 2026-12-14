@@ -297,3 +297,22 @@ test_that("named cross-formula contrasts apply to their own predictors", {
   expect_equal(unname(a$scale$contrast), "independent")
   expect_equal(unname(a$mv$structure$design$contrast), "independent")
 })
+test_that("auxiliary Gaussian intercepts are joint posterior draws on the standardized scale", {
+  d <- data.frame(y = c(.4,.1,-.2,.3), se = c(.1,.2,.3,.2), g = c(1,1,2,2))
+  f <- brma.mv(yi = y, sei = se, random = ~1 | g, data = d, measure = "SMD",
+      chains = 2L, sample = 1200L, burnin = 200L, adapt = 500L, seed = 42L,
+      convergence_checks = NULL, silent = TRUE)
+  aux <- as.matrix(as_draws_matrix(f, include_auxiliary = TRUE))
+  expect_identical(colnames(aux), c("mu_intercept", "mu__xREx__g_xRE_Zx[1,1]",
+                                    "mu__xREx__g_xRE_Zx[2,1]", "tau", "tau2"))
+  expect_identical(colnames(as_draws_matrix(f)), c("mu_intercept", "tau"))
+  for (j in 1:2) {
+    keep <- d$g == j
+    precision <- 1 + aux[, "tau"]^2 * sum(d$se[keep]^-2)
+    score <- aux[, "tau"] * (sum(d$y[keep]/d$se[keep]^2) - aux[, "mu_intercept"]*sum(d$se[keep]^-2))
+    innovation <- (aux[, j+1] - score/precision) * sqrt(precision)
+    expect_lt(abs(mean(innovation)), 5 / sqrt(length(innovation)))
+    expect_lt(abs(sd(innovation) - 1), 5 / sqrt(2*length(innovation)))
+    expect_lt(abs(cor(innovation, aux[,"mu_intercept"])), .1)
+  }
+})

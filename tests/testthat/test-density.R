@@ -633,3 +633,31 @@ test_that("a component scale slope and a shifted fixed intercept share one poste
   expect_true(labels$point_test[labels$alias == "tau_study"])
   expect_false(labels$point_test[labels$alias == "tau_obs"])
 })
+
+test_that("a subset preserves the witnesses of each reported hypothesis", {
+  fit <- .ordinate_fit()
+  h <- hypothesis(fit, c("mu = 0", "mu > 0", "mu = .1"))
+  rows <- c(3L, 2L, 3L, 1L)
+  selected <- h[rows, c("BF", "BF_error"), drop = FALSE]
+  expect_identical(attr(selected, "raw_log_BF"), attr(h, "raw_log_BF")[rows])
+  expect_equal(density_diagnostics(selected)$requested_value, c(.1, .1, 0))
+  expect_identical(names(as.data.frame(selected)), c("BF10", "BF_error"))
+  expect_error(density_diagnostics(h[2, , drop = FALSE]), class = "RoBMA_density_diagnostics_unavailable")
+  expect_null(attr(h[, "BF_error", drop = FALSE], "raw_BF"))
+  expect_equal(density_diagnostics(h["BF"])$requested_value, c(0, .1))
+})
+
+test_that("a nonzero allocation null contributes to component SD laws", {
+  d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), group = rep(1:2, each = 3))
+  fit <- BMA(yi = y, sei = rep(.25, 6), cluster = group, data = d, measure = "SMD",
+             prior_effect = prior("point", list(.1)), prior_effect_null = NULL,
+             prior_heterogeneity = prior("point", list(.3)), prior_heterogeneity_null = NULL,
+             prior_heterogeneity_allocation = prior("beta", list(1, 1)),
+             prior_heterogeneity_allocation_null = prior("point", list(.25)),
+             seed = 35L, chains = 2L, sample = 350L, burnin = 150L, adapt = 1000L,
+             silent = TRUE, convergence_checks = NULL)
+  h <- hypothesis(fit, "tau(between) <= .15", include_probabilities = TRUE)
+  expect_equal(h$prior_prob_alt, .625)
+  expect_equal(h$posterior_prob_alt, mean(fit$analysis$draws[, "rho"] <= .25))
+  expect_error(hypothesis(fit, "tau(between) = .15"), class = "BayesTools_point_mass_at_null")
+})

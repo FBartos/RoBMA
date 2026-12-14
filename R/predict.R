@@ -224,9 +224,27 @@
   list(mean = center, variance = matrix(0, nrow(base), ncol(base)))
 }
 
+# Conditional Gaussian update used for known sampling covariance, retained
+# selection sources, and cluster effects. Keep the two uncertainty terms
+# separate to avoid subtracting nearly equal posterior variances.
+.gaussian_update <- function(G, V, residual, draw, simulate, error = NULL) {
+  gain <- G %*% .precision(G + V, draw)
+  complement <- diag(ncol(G)) - gain
+  shift <- drop(gain %*% residual)
+  if (simulate) {
+    effect <- .gaussian_sample(G)
+    if (is.null(error)) error <- .gaussian_sample(V)
+    shift <- shift + drop(complement %*% effect - gain %*% error)
+    variance <- numeric(ncol(G))
+  } else {
+    variance <- rowSums((gain %*% V) * gain) + rowSums((complement %*% G) * complement)
+    if (any(!is.finite(variance) | variance < 0)) .unsupported("Unresolved conditional variance")
+  }
+  list(shift = shift, variance = variance)
+}
+
 # Condition on each draw's retained latent coordinates. For a known V,
-# add a joint Gaussian innovation to the conditional mean. Keeping the two
-# noise sources separate avoids cancellation of nearly equal variances.
+# add a joint Gaussian innovation to the conditional mean.
 .conditional_effect_moments <- function(a, bias_adjusted = FALSE, depth = "estimate", simulate = FALSE) {
   if (!depth %in% c("estimate", "cluster")) .invalid("Expected estimate or cluster conditioning.")
   if (depth == "cluster" && (!a$multilevel || !is.null(a$mv))) {
@@ -265,17 +283,11 @@
       error <- if (simulate) .gaussian_rows(nrow(base), V)
       for (i in seq_len(nrow(base))) {
         G <- .mv_covariance(a, .mv_row_scales(tau, i), weights[i, ], rows, sampling = FALSE)
-        gain <- G %*% .precision(G + V, i)
-        H <- diag(length(rows)) - gain
-        result[i, rows] <- base[i, rows] + drop(gain %*% delta[i, rows])
-        if (simulate) {
-          result[i, rows] <- result[i, rows] + drop(H %*% .gaussian_sample(G) - gain %*% error[i, ])
-        } else {
-          variance[i, rows] <- rowSums((gain %*% V) * gain) + rowSums((H %*% G) * H)
-        }
+        update <- .gaussian_update(G, V, delta[i, rows], i, simulate, if (simulate) error[i, ])
+        result[i, rows] <- base[i, rows] + update$shift
+        variance[i, rows] <- update$variance
       }
     }
-    if (any(variance < 0)) .unsupported("A numerically unresolved conditional variance")
     return(list(mean = result, variance = variance))
   }
   center <- .cluster_location(a, a$draws, base, tau)
@@ -553,26 +565,19 @@
       parts[[index]][i, ] <- residual[i, ]
       next
     }
-    P <- .precision(G + V, i)
     if (decompose) {
-      score <- P %*% residual[i, ]
+      score <- .precision(G + V, i) %*% residual[i, ]
       for (key in names(parts)) {
         block <- frame$G_blocks[[key]][[i]]
         if (!is.null(block)) parts[[key]][i, ] <- parts[[key]][i, ] + drop(block %*% score)
       }
     } else {
-      gain <- G %*% P
-      H <- diag(ncol(base)) - gain
-      output[i, ] <- base[i, ] + drop(gain %*% residual[i, ])
-      if (simulate) {
-        output[i, ] <- output[i, ] + drop(H %*% .gaussian_sample(G) - gain %*% .gaussian_sample(V))
-      } else {
-        variance[i, ] <- rowSums((gain %*% V) * gain) + rowSums((H %*% G) * H)
-      }
+      update <- .gaussian_update(G, V, residual[i, ], i, simulate)
+      output[i, ] <- base[i, ] + update$shift
+      variance[i, ] <- update$variance
     }
   }
   if (decompose) return(parts)
-  if (any(variance < 0)) .unsupported("Unresolved conditional variance in selected effects")
   list(mean = output, variance = variance)
 }
 
@@ -602,12 +607,9 @@
       center[i, ] <- center[i, ] + r
       next
     }
-    K <- C %*% .precision(C + N, i)
-    H <- diag(ncol(mu)) - K
-    center[i, ] <- center[i, ] + drop(K %*% r)
-    if (simulate) {
-      center[i, ] <- center[i, ] + drop(H %*% .gaussian_sample(C) - K %*% .gaussian_sample(N))
-    } else variance[i, ] <- rowSums((H %*% C) * H) + rowSums((K %*% N) * K)
+    update <- .gaussian_update(C, N, r, i, simulate)
+    center[i, ] <- center[i, ] + update$shift
+    variance[i, ] <- update$variance
   }
   list(mean = center, variance = variance)
 }
@@ -823,6 +825,11 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   root_ids <- vapply(roots, function(root) root$id, "")
   for (j in seq_along(ids)) {
     label <- ids[j]
+    if (j == length(spec$design$ids) + 1L && length(spec$random_monitors)) {
+      for (id in names(spec$random_monitors)) {
+        layout[[length(layout) + 1L]] <- list(name = id, key = id, gate = FALSE, auxiliary = TRUE)
+      }
+    }
     if (label == "mu_intercept" && !spec$has_mods && !length(spec$mv$blocks)) label <- "mu"
     log_sd <- label == "tau" && !is.null(spec$scale)
     if (log_sd) label <- "log_tau_intercept"
@@ -858,7 +865,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     layout[[length(layout) + 1L]] <- list(name = label, key = ids[j], gate = FALSE,
                                           auxiliary = increment || primitive, log_sd = log_sd)
   }
-  for (id in setdiff(names(model$bindings), ids)) {
+  for (id in setdiff(names(model$bindings), c(ids,names(spec$random_monitors)))) {
     layout[[length(layout) + 1L]] <- list(name = id, key = id, gate = FALSE,
                                           auxiliary = id %in% names(model$structured$monitor))
   }
