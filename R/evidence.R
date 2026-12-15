@@ -117,6 +117,57 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   shift + log(total)
 }
 
+.can_gaussian_evidence <- function(analysis, allow_none_bias = FALSE) {
+  if ((!is.null(analysis$family) && analysis$family != "normal") ||
+      !is.null(analysis$scale) || !is.null(analysis$V) || !is.null(analysis$weights) ||
+      isTRUE(analysis$multilevel) || !is.null(analysis$cluster)) {
+    return(FALSE)
+  }
+  if (!is.null(analysis$bias) && (!allow_none_bias || !any(analysis$bias$kind == "none"))) {
+    return(FALSE)
+  }
+  model <- analysis$fit$model
+  ids <- analysis$design$ids
+  identical(names(model$priors), c(ids, "tau"))
+}
+
+.gaussian_state_log_evidence <- function(analysis, gate_on, mix_choice = NULL) {
+  model <- analysis$fit$model
+  ids <- analysis$design$ids
+  gates <- names(model$gates)
+  laws <- model$priors
+  if (length(gates)) {
+    on <- unname(as.logical(gate_on[gates]))
+    inactive <- names(model$groups)[model$groups %in% gates[!on]]
+    if (length(inactive)) laws[inactive] <- model$nulls[inactive]
+  }
+  if (length(mix_choice)) {
+    for (id in names(mix_choice)) {
+      ch <- mix_choice[[id]]
+      if (!is.na(ch) && ch > 0L && inherits(laws[[id]], "bt_mixture")) {
+        laws[[id]] <- laws[[id]]$laws[[ch]]
+      }
+    }
+  }
+  design <- analysis$design$matrix
+  for (id in names(model$modifiers)) {
+    multiplier <- model$modifiers[[id]]
+    if (is.character(multiplier)) {
+      source <- laws[[multiplier]]
+      if (source$distribution != "point") {
+        .unsupported("Deterministic quadrature with stochastic coefficient multipliers. Use add_marglik()")
+      }
+      multiplier <- source$lower
+    }
+    design[, id] <- multiplier * design[, id]
+  }
+  component <- vapply(BayesTools::bt_components(laws), function(branch) {
+    likelihood <- .gaussian_evidence(analysis$y, analysis$se, design, branch$laws[ids])
+    log(branch$probability) + .integrate_heterogeneity(likelihood, branch$laws[["tau"]], analysis$y, analysis$se)
+  }, 0)
+  max(component) + log(sum(exp(component - max(component))))
+}
+
 .log_evidence <- function(analysis) {
   if ((!is.null(analysis$family) && analysis$family != "normal") || !is.null(analysis$bias) ||
       !is.null(analysis$scale) || !is.null(analysis$V) || !is.null(analysis$weights) ||
@@ -135,26 +186,8 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   probabilities <- model$inclusion[gates]
   terms <- vapply(seq_len(2^length(gates)) - 1L, function(index) {
     on <- as.logical(intToBits(index)[seq_along(gates)])
-    inactive <- names(model$groups)[model$groups %in% gates[!on]]
-    laws <- model$priors
-    if (length(inactive)) laws[inactive] <- model$nulls[inactive]
-    design <- analysis$design$matrix
-    for (id in names(model$modifiers)) {
-      multiplier <- model$modifiers[[id]]
-      if (is.character(multiplier)) {
-        source <- laws[[multiplier]]
-        if (source$distribution != "point") {
-          .unsupported("Deterministic quadrature with stochastic coefficient multipliers. Use add_marglik()")
-        }
-        multiplier <- source$lower
-      }
-      design[, id] <- multiplier * design[, id]
-    }
-    component <- vapply(BayesTools::bt_components(laws),function(branch) {
-      likelihood <- .gaussian_evidence(analysis$y, analysis$se, design, branch$laws[ids])
-      log(branch$probability) + .integrate_heterogeneity(likelihood, branch$laws[["tau"]], analysis$y, analysis$se)
-    },0)
-    value <- max(component) + log(sum(exp(component-max(component))))
+    names(on) <- gates
+    value <- .gaussian_state_log_evidence(analysis, on)
     value + sum(log(probabilities[on])) + sum(log1p(-probabilities[!on]))
   }, numeric(1))
   if (any(!is.finite(terms))) .evidence_error("A model's log marginal likelihood is not finite.")
@@ -385,10 +418,24 @@ add_loo <- function(object, ...) UseMethod("add_loo")
     }
   }
   integrated <- if (.integrated_cluster(a)) .auxiliary_names(a, "gamma") else character()
+  state_log_evidence <- if (.can_gaussian_evidence(a, allow_none_bias = TRUE)) {
+    function(desc) {
+      if (!is.null(a$bias)) {
+        b_idx <- suppressWarnings(as.integer(desc$domain_key))
+        if (is.na(b_idx) || b_idx < 1L || b_idx > length(a$bias$kind) ||
+            !identical(a$bias$kind[b_idx], "none")) {
+          return(NA_real_)
+        }
+      }
+      tryCatch(.gaussian_state_log_evidence(a, desc$gate_on, desc$mix_choice),
+               error = function(e) NA_real_)
+    }
+  } else NULL
   workers <- if (parallel) cores else 1L
   result <- tryCatch(
     BayesTools::bt_bridge(a$fit, .bridge_likelihood(a, spec, workers), extra = extra,
-      integrated_auxiliary = integrated, discrete = discrete, seed = a$controls$seed,
+      integrated_auxiliary = integrated, discrete = discrete,
+      state_log_evidence = state_log_evidence, seed = a$controls$seed,
       method = method, repetitions = repetitions, maxiter = maxiter,
       cores = workers, silent = silent),
     bt_bridge_repetition_failure = function(e) {

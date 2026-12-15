@@ -1672,3 +1672,33 @@ test_that("Deterministic scale_shift expansion, rounded draws, and distributed d
     class = "BayesTools_infinite_ordinate"
   )
 })
+
+test_that("Fable P1-1: qCMDE tau point tests adaptively normalize tail draws under invgamma and gamma priors", {
+  d <- data.frame(
+    y = c(0.31, 0.12, 0.45, -0.05, 0.22, 0.38, 0.02, 0.27, 0.15, 0.40, 0.33, 0.08),
+    se = c(.12, .15, .10, .20, .14, .11, .18, .13, .16, .12, .15, .17),
+    cl = factor(rep(1:6, each = 2))
+  )
+  cases <- list(
+    list(cluster = FALSE, prior = prior("invgamma", list(1, 0.15)), seed = 2L),
+    list(cluster = TRUE,  prior = prior("invgamma", list(1, 0.15)), seed = 2L),
+    list(cluster = FALSE, prior = prior("gamma", list(2, 4)),       seed = 2L),
+    list(cluster = TRUE,  prior = prior("gamma", list(2, 4)),       seed = 1L)
+  )
+  for (cc in cases) {
+    args <- list(
+      yi = quote(y), sei = quote(se), measure = "GEN", data = d,
+      prior_effect = prior("normal", list(0, 1)),
+      prior_heterogeneity = cc$prior,
+      chains = 3L, sample = 1500L, burnin = 400L, adapt = 400L,
+      seed = cc$seed, silent = TRUE, convergence_checks = NULL
+    )
+    if (cc$cluster) args$cluster <- quote(cl)
+    fit <- do.call(brma, args)
+    h1 <- suppressWarnings(hypothesis(fit, "tau = 0.2", density_method = "qCMDE"))
+    h2 <- suppressWarnings(hypothesis(fit, "tau2 = 0.04", density_method = "qCMDE"))
+    expect_true(is.finite(as.data.frame(h1)$BF10[1]))
+    expect_true(is.finite(as.data.frame(h2)$BF10[1]))
+    expect_lt(attr(h1, "density_diagnostics")$normalization_relative_error, 0.05)
+  }
+})

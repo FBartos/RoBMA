@@ -213,7 +213,7 @@ extern "C" SEXP rm_projection(SEXP par, SEXP H, SEXP z, SEXP side) {
     if (!check.checkParameterLength(lengths) || !check.checkParameterValue(p,lengths) ||
         XLENGTH(H)!=XLENGTH(VECTOR_ELT(par,1)) || lengths[0]*double(XLENGTH(z))>100000000.)
       throw std::invalid_argument("Invalid dimensions for the selection projection");
-    Event event(int(lengths[0]),int(lengths[4]),p);
+    Event event{static_cast<int>(lengths[0]), static_cast<int>(lengths[4]), p};
     Projection task(event,p[0],REAL(z),int(XLENGTH(z)),INTEGER(side));
     complete=task.setup(REAL(H),p[1]) && task.run(REAL(result));
   } catch(const std::exception& e) {std::snprintf(problem,sizeof(problem),"%s",e.what());}

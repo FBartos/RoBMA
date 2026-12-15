@@ -928,7 +928,7 @@ public:
   }
   unsigned long length(const Index& len) const override { return len[0]; }
   double logDensity(const double *x,jags::PDFType,const Args& p,const Index& len) const override {
-    const Event event(int(len[0]),int(len[4]),p);
+    const Event event{static_cast<int>(len[0]), static_cast<int>(len[4]), p};
     bt_proposal_grid_v1* grid_req = (rm::bt_api && rm::bt_api->current_proposal_grid)
         ? rm::bt_api->current_proposal_grid() : nullptr;
     if(!grid_req) return event.logpdf(x,p);

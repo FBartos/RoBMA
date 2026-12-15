@@ -118,3 +118,30 @@ test_that("product-space bridge supports sparse cumulative selection weights in 
   expect_true(is.finite(logml(fit)))
   expect_true(isTRUE(fit$analysis$results$bridge$product_space))
 })
+
+test_that("Fable P2-1: add_marglik certifies negligible unvisited Gaussian states on BCG without poisoning logml()", {
+  bcg <- data.frame(
+    tpos = c(4, 6, 3, 62, 33, 180, 8, 505, 29, 17, 186, 5, 27),
+    tneg = c(119, 300, 228, 13536, 5036, 1361, 2537, 87886, 7470, 1699, 50448, 2493, 16886),
+    cpos = c(11, 29, 11, 248, 47, 372, 10, 499, 45, 65, 141, 3, 29),
+    cneg = c(128, 274, 209, 12619, 5761, 1079, 619, 87892, 7232, 1600, 27197, 2338, 17825)
+  )
+  bcg$yi <- with(bcg, log((tpos / (tpos + tneg)) / (cpos / (cpos + cneg))))
+  bcg$sei <- with(bcg, sqrt(1 / tpos - 1 / (tpos + tneg) + 1 / cpos - 1 / (cpos + cneg)))
+  fit <- BMA(
+    yi = yi, sei = sei, data = bcg, measure = "GEN",
+    prior_effect = prior("normal", list(0, 1)),
+    prior_heterogeneity = prior("normal", list(0, 0.5), truncation = list(0, Inf)),
+    chains = 3L, sample = 2000L, burnin = 500L, adapt = 400L,
+    seed = 1L, silent = TRUE, autofit = FALSE, convergence_checks = NULL
+  )
+  lm_exact <- logml(fit)
+  expect_true(is.finite(lm_exact))
+  fit_b <- add_marglik(fit)
+  br <- fit_b$analysis$results$bridge
+  expect_true(isTRUE(br$product_space))
+  expect_true(isTRUE(br$usable_evidence))
+  expect_lt(br$n_states_visited, br$n_states_declared)
+  expect_lt(abs(logml(fit_b) - lm_exact), max(0.05, 5 * br$mcse_logml))
+  expect_equal(bf(fit_b, fit_b)$bf, 1, tolerance = 1e-12)
+})
