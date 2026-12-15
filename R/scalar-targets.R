@@ -63,13 +63,8 @@
         sub <- s
         sub$probability <- s$probability * mix$probability[k]
         if (mix$sd[k] == 0) {
-          mu_k <- mix$mean[k]
-          mult <- exp(mu_k)
-          base_slope <- if (is.null(sub$log_slope)) sub$slope else sub$log_slope
-          sub$log_slope <- base_slope
-          sub$log_shift <- (if (is.null(sub$log_shift)) 0 else sub$log_shift) + mu_k
-          sub$slope_exp <- .exp_scale(if (is.null(sub$slope_exp)) sub$slope else sub$slope_exp, mult)
-          sub$slope <- sub$slope_exp[length(sub$slope_exp)]
+          mult <- exp(mix$mean[k])
+          sub$slope <- sub$slope * mult
           sub$shift <- sub$shift * mult
           sub$scale_shift <- NULL
           return(expand_one(.normalize_scalar_branch(sub)))
@@ -1549,162 +1544,19 @@
   list(density = moment("density"), below = moment("below"), above = moment("above"), atom = 0)
 }
 
-# Exact affine-residual evaluation for plain continuous scalar branches
-# across power = 1, power = 2 (variance targets), and log-transformed scales.
-.scalar_plain_branch_prob <- function(s, target, at, off, need = "all") {
-  if (isTRUE(s$fixed) || !is.null(s$split) || !is.null(s$secondary) ||
-      !is.null(s$exchange) || !is.null(s$rotation) || !is.null(s$scale_shift) ||
-      !is.null(s$correlation)) {
-    return(NULL)
-  }
-  w_exp <- .target_weight_exp(target, 1L)
-  w <- w_exp[length(w_exp)]
-  sl_exp <- if (is.null(s$slope_exp)) s$slope else s$slope_exp
-  if (!isTRUE(target$logged) && target$power == 1L) {
-    off_s <- if (s$shift == 0) off else list(w = c(off$w, w_exp), x = c(off$x, rep(s$shift, length(w_exp))))
-    scale_arg <- list(w = rep(w_exp, each = length(sl_exp)), x = rep(sl_exp, times = length(w_exp)))
-    p <- BayesTools::bt_law_probability(s$law, at, scale = scale_arg, offset = off_s)
-    return(c(density = unname(p$density[1L]), below = unname(p$below[1L]),
-             above = unname(p$above[1L]), atom = unname(p$atom[1L])))
-  }
-  if (s$shift != 0 || s$slope <= 0 || !is.finite(s$law$lower) || s$law$lower < 0) return(NULL)
-  L <- s$law$lower
-  U <- s$law$upper
-  y_ex <- -.exact_sum_prods(c(off$w, -1), c(off$x, at)) / w
-  if (length(w_exp) > 1L && is.finite(y_ex) && y_ex != 0) {
-    y_ex <- y_ex - .exact_sum_prods(c(w_exp, off$w, -1), c(rep(y_ex, length(w_exp)), off$x, at)) / w
-  }
-  if (!isTRUE(target$logged) && target$power == 2L) {
-    if (y_ex < 0) {
-      return(c(density = 0, below = if (w > 0) 0 else 1, above = if (w > 0) 1 else 0, atom = 0))
-    }
-    if (y_ex == 0) {
-      d0 <- if (identical(need, "probability")) 0 else .law_variance_zero_density(s$law, s$slope) / abs(w)
-      return(c(density = d0, below = if (w > 0) 0 else 1, above = if (w > 0) 1 else 0, atom = 0))
-    }
-    two_prod <- function(a, b) {
-      split_c <- 134217729
-      p_ab <- a * b
-      ca <- split_c * a; ah <- ca - (ca - a); al <- a - ah
-      cb <- split_c * b; bh <- cb - (cb - b); bl <- b - bh
-      ep <- ((ah * bh - p_ab) + ah * bl + al * bh) + al * bl
-      if (!is.finite(ep)) ep <- 0
-      c(p_ab, ep)
-    }
-    L_s <- s$slope * L
-    U_s <- s$slope * U
-    w4 <- rep(w_exp, each = 4L)
-    dy_lo <- if (L > 0) {
-      ls <- if (length(sl_exp) > 1L) .exact_sum_prods_dd(sl_exp, rep(L, length(sl_exp))) else two_prod(s$slope, L)
-      l2 <- two_prod(ls[1L], ls[1L])
-      l_cross <- 2 * ls[1L] * ls[2L]
-      l_tail <- ls[2L] * ls[2L]
-      -.exact_sum_prods(c(w4, off$w, -1), c(rep(c(l2[1L], l2[2L], l_cross, l_tail), times = length(w_exp)), off$x, at)) / w
-    } else y_ex
-    dy_hi <- if (is.finite(U)) {
-      us <- if (length(sl_exp) > 1L) .exact_sum_prods_dd(sl_exp, rep(U, length(sl_exp))) else two_prod(s$slope, U)
-      u2 <- two_prod(us[1L], us[1L])
-      u_cross <- 2 * us[1L] * us[2L]
-      u_tail <- us[2L] * us[2L]
-      .exact_sum_prods(c(w4, off$w, -1), c(rep(c(u2[1L], u2[2L], u_cross, u_tail), times = length(w_exp)), off$x, at)) / w
-    } else Inf
-    if (L > 0 && dy_lo <= 0) {
-      d_end <- if (dy_lo == 0 && !identical(need, "probability")) {
-        exp(BayesTools::bt_log_density(s$law, L)) / (abs(w) * 2 * s$slope^2 * L)
-      } else 0
-      return(c(density = d_end, below = if (w > 0) 0 else 1, above = if (w > 0) 1 else 0, atom = 0))
-    }
-    if (is.finite(U) && dy_hi <= 0) {
-      d_end <- if (dy_hi == 0 && !identical(need, "probability")) {
-        exp(BayesTools::bt_log_density(s$law, U)) / (abs(w) * 2 * s$slope^2 * U)
-      } else 0
-      return(c(density = d_end, below = if (w > 0) 1 else 0, above = if (w > 0) 0 else 1, atom = 0))
-    }
-    sy <- sqrt(y_ex)
-    t_val <- sy / s$slope
-    d_hi <- if (is.finite(U)) dy_hi / (s$slope * (U_s + sy)) else Inf
-    d_lo <- if (L > 0) dy_lo / (s$slope * (sy + L_s)) else t_val
-    span_t <- U - L
-    if (is.finite(U) && d_hi < 0.25 * span_t) {
-      p <- BayesTools::bt_law_probability(s$law, 0, scale = 1, offset = list(w = c(-1, 1), x = c(U, d_hi)))
-    } else if (L > 0 && d_lo < 0.25 * span_t) {
-      p <- BayesTools::bt_law_probability(s$law, 0, scale = 1, offset = list(w = c(-1, -1), x = c(L, d_lo)))
-    } else {
-      p <- BayesTools::bt_law_probability(s$law, t_val)
-    }
-    return(c(density = unname(p$density[1L]) / (abs(w) * 2 * s$slope^2 * t_val),
-             below = if (w > 0) p$below[1L] else p$above[1L],
-             above = if (w > 0) p$above[1L] else p$below[1L],
-             atom = unname(p$atom[1L])))
-  }
-  if (isTRUE(target$logged)) {
-    sl <- if (is.null(s$log_slope)) s$slope else s$log_slope
-    lshift <- if (is.null(s$log_shift)) 0 else s$log_shift
-    y_lg <- if (lshift != 0) {
-      y0 <- -.exact_sum_prods(c(off$w, w_exp, -1), c(off$x, rep(lshift, length(w_exp)), at)) / w
-      if (length(w_exp) > 1L && is.finite(y0) && y0 != 0) {
-        y0 <- y0 - .exact_sum_prods(c(w_exp, off$w, w_exp, -1),
-                                    c(rep(y0, length(w_exp)), off$x, rep(lshift, length(w_exp)), at)) / w
-      }
-      y0
-    } else y_ex
-    U_s <- sl * U
-    L_s <- sl * L
-    dy_hi <- if (is.finite(U)) {
-      if (U_s == 1) -y_lg else log(U_s) - y_lg
-    } else Inf
-    dy_lo <- if (L > 0) {
-      if (L_s == 1) y_lg else y_lg - log(L_s)
-    } else Inf
-    if (is.finite(U) && dy_hi <= 0) {
-      d_end <- if (dy_hi == 0 && !identical(need, "probability")) {
-        exp(BayesTools::bt_log_density(s$law, U)) * U / abs(w)
-      } else 0
-      return(c(density = d_end, below = if (w > 0) 1 else 0, above = if (w > 0) 0 else 1, atom = 0))
-    }
-    if (L > 0 && dy_lo <= 0) {
-      d_end <- if (dy_lo == 0 && !identical(need, "probability")) {
-        exp(BayesTools::bt_log_density(s$law, L)) * L / abs(w)
-      } else 0
-      return(c(density = d_end, below = if (w > 0) 0 else 1, above = if (w > 0) 1 else 0, atom = 0))
-    }
-    if (is.finite(U) && dy_hi < 1e-4) {
-      d_hi <- U * (-expm1(-dy_hi))
-      p <- BayesTools::bt_law_probability(s$law, 0, scale = 1, offset = list(w = c(-1, 1), x = c(U, d_hi)))
-    } else if (L > 0 && dy_lo < 1e-4) {
-      d_lo <- L * expm1(dy_lo)
-      p <- BayesTools::bt_law_probability(s$law, 0, scale = 1, offset = list(w = c(-1, -1), x = c(L, d_lo)))
-    } else {
-      p <- BayesTools::bt_law_probability(s$law, exp(y_lg) / sl)
-    }
-    return(c(density = unname(p$density[1L]) * exp(y_lg) / (abs(w) * sl),
-             below = if (w > 0) p$below[1L] else p$above[1L],
-             above = if (w > 0) p$above[1L] else p$below[1L],
-             atom = unname(p$atom[1L])))
-  }
-  NULL
-}
-
-.scalar_prior <- function(target, threshold, conditional, need = "all", offset = 0) {
-  w_exp <- .target_weight_exp(target, 1L)
-  w <- w_exp[length(w_exp)]
-  off <- .offset_parts_norm(offset)
-  y <- -.exact_sum_prods(c(off$w, -1), c(off$x, threshold)) / w
-  if (length(w_exp) > 1L && is.finite(y) && y != 0) {
-    y <- y - .exact_sum_prods(c(w_exp, off$w, -1), c(rep(y, length(w_exp)), off$x, threshold)) / w
-  }
+.scalar_prior <- function(target, threshold, conditional, need = "all") {
+  w <- unname(target$weights[1L])
+  y <- threshold / w
   if (isTRUE(target$logged)) y <- exp(y)
   branches <- .scalar_prior_cases(target, conditional, expand_scale_shift = TRUE)
   probability <- vapply(branches, function(x) x$probability, 0)
   values <- vapply(branches, function(s) {
     raw_val <- .scalar_raw_point_value(s)
     if (!is.null(raw_val)) {
-      out_val <- .add_const_offset(.scalar_forward_value(raw_val, target), off)
+      out_val <- .scalar_forward_value(raw_val, target)
       return(c(density = 0, below = as.numeric(out_val < threshold),
                above = as.numeric(out_val > threshold), atom = as.numeric(out_val == threshold)))
     }
-    p_exact <- .scalar_plain_branch_prob(s, target, threshold, off, need = need)
-    if (!is.null(p_exact)) return(p_exact)
     x <- if (target$power == 2L && y >= 0) sqrt(y) else y
     p <- .scalar_probability(s, x, need = need)
     if (isTRUE(target$logged)) p$density <- p$density * y

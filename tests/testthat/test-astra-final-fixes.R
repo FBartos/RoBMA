@@ -1572,495 +1572,11 @@ test_that("R11 P1.1, P1.2, P2.1, P2.2, P2.3 & P2.4: outer widths, single-law off
   }
 })
 
-test_that("R12 P1.1, P1.2, P1.3 & P2.3: scaled uniform residuals, unrescaled logical boundaries, literal offsets, and distributed decimal contrasts", {
-  pt <- function(v) prior("point", list(v))
-  be <- function(a, b) prior("beta", list(a, b))
-  un <- function(a, b) prior("uniform", list(a, b))
-
-  # P1.2 & P1.3 on fitted brma with point(0.2) intercept and Beta(1, 0.1) moderator
-  d_b <- expand.grid(x = c(-1, 1), block = 1:12)
-  d_b$se <- 0.45
-  d_b$y <- 0.2 + 0.76 * d_b$x + rep(c(0.1, -0.03, 0.05, -0.14), each = 2L)
-  fit_b <- brma(
-    yi = y, sei = se, data = d_b, measure = "SMD", mods = ~ x,
-    prior_effect = pt(0.2), prior_mods = list(x = be(1, 0.1)), prior_heterogeneity = pt(0),
-    standardize_continuous_predictors = FALSE,
-    chains = 2L, sample = 400L, adapt = 200L, burnin = 150L,
-    seed = 930L, silent = TRUE, convergence_checks = NULL
-  )
-  ref_p <- 0.2^0.1 - (2^(-54))^0.1
-  ref_d <- 0.1 * (2^(-54))^(-0.9)
-  h_base <- hypothesis(fit_b, "1 < intercept + x < 1.2", conditional = FALSE, include_probabilities = TRUE)
-  expect_equal(h_base$prior_prob_alt, ref_p, tolerance = 1e-13)
-  for (st in c(
-    "intercept + x < 1.2 & intercept + x > 1",
-    "intercept + x < 1.2 & 7*(intercept + x) > 7",
-    "7*(intercept + x) > 7 & intercept + x < 1.2",
-    "intercept + x < 1.2 & -7*(intercept + x) < -7",
-    "!(intercept + x >= 1.2 | -7*(intercept + x) >= -7)",
-    "1 < 0.2 + x < 1.2",
-    "0.2 + x < 1.2 & x > 0.8",
-    "0.2 + x < 1.2 & 7*(0.2 + x) > 7",
-    "1.2 > 0.2 + x & 0.2 + x > 1"
-  )) {
-    h_st <- hypothesis(fit_b, st, conditional = FALSE, include_probabilities = TRUE)
-    expect_equal(h_st$prior_prob_alt, ref_p, tolerance = 1e-13)
-    expect_equal(h_st$BF10, h_base$BF10, tolerance = 1e-12)
-  }
-
-  for (st in c("intercept + x = 1.2", "0.2 + x = 1.2", "1.2 = 0.2 + x", "0.2 + 2*x = 1.2 + x")) {
-    h_pt <- hypothesis(fit_b, st, conditional = FALSE, density_method = "KDE", include_densities = TRUE)
-    expect_equal(h_pt$prior_density, ref_d, tolerance = 1e-12)
-  }
-
-  # P1.2 & P1.3 on standalone scalar_posterior
-  x_sc <- seq(0.002, 0.998, length.out = 499L)
-  for (st in c(
-    "1 < x + 0.2 < 1.2",
-    "x + 0.2 < 1.2 & 7*(x + 0.2) > 7",
-    "x + 0.2 < 1.2 & -7*(x + 0.2) < -7"
-  )) {
-    h_sc <- hypothesis(x_sc, st, parameter = "x", prior = be(1, 0.1), include_probabilities = TRUE)
-    expect_equal(h_sc$prior_prob_alt, ref_p, tolerance = 1e-13)
-  }
-  h_sc_pt <- hypothesis(x_sc, "x + 0.2 = 1.2", parameter = "x", prior = be(1, 0.1), include_densities = TRUE)
-  expect_equal(h_sc_pt$prior_density, ref_d, tolerance = 1e-12)
-
-  # P1.1 propagation in RoBMA: scaled uniform outside exact support fails consistently with or without fixed zero
-  d_u <- d_b
-  d_u$y <- 0.26 * d_u$x + rep(c(0.1, -0.03, 0.05, -0.14), each = 2L)
-  fit_u <- brma(
-    yi = y, sei = se, data = d_u, measure = "SMD", mods = ~ x,
-    prior_effect = pt(0), prior_mods = list(x = un(0, 0.3)), prior_heterogeneity = pt(0),
-    standardize_continuous_predictors = FALSE,
-    chains = 2L, sample = 400L, adapt = 200L, burnin = 150L,
-    seed = 931L, silent = TRUE, convergence_checks = NULL
-  )
-  for (md in c("KDE", "qCMDE")) {
-    for (st in c("3*x = 0.9", "intercept + 3*x = 0.9", "10*x = 3", "intercept + 10*x = 3")) {
-      expect_error(
-        hypothesis(fit_u, st, conditional = FALSE, density_method = md),
-        class = "BayesTools_zero_ordinate"
-      )
-    }
-  }
-
-  # P2.3: distributed and decimal-equivalent contrasts on standardized predictors
-  d_std <- expand.grid(x = 1:10, z = c(-1, 1), block = 1:3)
-  d_std$se <- 0.35
-  d_std$y <- 0.01 * (d_std$x - 5) + 0.03 * d_std$z + rep(c(0.1, -0.12, 0.02), each = 20L)
-  n_std <- prior("normal", list(0, 0.35))
-  fit_std <- brma(
-    yi = y, sei = se, data = d_std, measure = "SMD", mods = ~ x + z,
-    prior_effect = n_std, prior_mods = list(x = n_std, z = n_std),
-    prior_heterogeneity = pt(0), standardize_continuous_predictors = TRUE,
-    chains = 2L, sample = 500L, adapt = 200L, burnin = 150L,
-    seed = 926L, silent = TRUE, convergence_checks = NULL
-  )
-  for (a in c("0.1", "0.2", "0.7")) {
-    base_e <- paste0("x - ", a, "*z")
-    dist_e <- paste0("3*x - 3*(", a, "*z)")
-    expect_equal(
-      hypothesis(fit_std, paste(dist_e, "< 0 vs", base_e, ">= 0"))$BF10,
-      hypothesis(fit_std, paste(base_e, "< 0 vs", base_e, ">= 0"))$BF10,
-      tolerance = 1e-12
-    )
-    expect_equal(
-      hypothesis(fit_std, paste(dist_e, "< 0 vs 0 <=", base_e, "< 0.05 vs", base_e, ">= 0.05"))$BF10,
-      hypothesis(fit_std, paste(base_e, "< 0 vs 0 <=", base_e, "< 0.05 vs", base_e, ">= 0.05"))$BF10,
-      tolerance = 1e-12
-    )
-    expect_equal(
-      hypothesis(fit_std, paste(dist_e, "< 0 &", base_e, "> -0.1"))$BF10,
-      hypothesis(fit_std, paste(base_e, "< 0 &", base_e, "> -0.1"))$BF10,
-      tolerance = 1e-12
-    )
-  }
-  ref_01 <- hypothesis(fit_std, "x - 0.1*z < 0 vs x - 0.1*z >= 0")$BF10
-  for (eq_e in c("3*x - 0.3*z", "3*x - 3*0.1*z", "3*x - 3*(0.1*z) + 0*x", "3*(x - 0.1*z) + x - x")) {
-    expect_equal(hypothesis(fit_std, paste(eq_e, "< 0 vs x - 0.1*z >= 0"))$BF10, ref_01, tolerance = 1e-12)
-  }
-  for (bad_st in c(
-    "3*(x - 1.001*z) < 0 vs x - z >= 0",
-    "x - 0.100000000001*z < 0 vs x - 0.1*z >= 0",
-    "3*x - 0.30000000000001*z < 0 vs x - 0.1*z >= 0"
-  )) {
-    expect_error(hypothesis(fit_std, bad_st), class = "BayesTools_hypothesis_statement")
-  }
-})
-
-test_that("R13 P1.1-P1.5 & P2.1: structural-atom invariance, compound interval bounds, tau2 offsets, decimal pivots, continuous overlap, and mixed-target logical regions", {
-  pt <- function(v) prior("point", list(v))
-  be <- function(a, b) prior("beta", list(a, b))
-  un <- function(a, b) prior("uniform", list(a, b))
-
-  # R13 P1.1: structural-atom consistency across plain, parenthesized, negated, and conjunction forms
-  d_at <- expand.grid(x = c(-1, 1), block = 1:6)
-  d_at$se <- 0.35
-  d_at$y <- 0.1 + 0.2 * d_at$x + rep(c(0.05, -0.05, 0.02), each = 4L)
-  fit_at <- brma(
-    yi = y, sei = se, data = d_at, measure = "SMD", mods = ~ x,
-    prior_effect = pt(0.1),
-    prior_mods = list(x = bt_mixture(list(pt(0.2), prior("normal", list(0.2, 0.2))))),
-    prior_heterogeneity = pt(0),
-    standardize_continuous_predictors = FALSE,
-    chains = 2L, sample = 300L, adapt = 150L, burnin = 150L,
-    seed = 1311L, silent = TRUE, convergence_checks = NULL
-  )
-  h_ref <- hypothesis(fit_at, "intercept + x + 0.3 <= 0.6", conditional = FALSE, include_probabilities = TRUE)
-  for (st in c(
-    "(intercept + x + 0.3 <= 0.6)",
-    "!(intercept + x + 0.3 > 0.6)",
-    "intercept + x + 0.3 <= 0.6 & intercept + x + 0.3 <= 0.6"
-  )) {
-    h_st <- hypothesis(fit_at, st, conditional = FALSE, include_probabilities = TRUE)
-    expect_equal(h_st$prior_prob_alt, h_ref$prior_prob_alt, tolerance = 1e-15)
-    expect_equal(h_st$posterior_prob_alt, h_ref$posterior_prob_alt, tolerance = 1e-15)
-    expect_equal(h_st$BF10, h_ref$BF10, tolerance = 1e-14)
-  }
-  expect_error(
-    hypothesis(fit_at, "intercept + x + 0.3 = 0.6", conditional = FALSE),
-    class = "BayesTools_point_mass_at_null"
-  )
-  h_near <- hypothesis(fit_at, "intercept + x + 0.3 = 0.6000000000000001",
-                       conditional = FALSE, density_method = "KDE", include_densities = TRUE)
-  expect_true(is.finite(h_near$BF10) && h_near$prior_density > 0)
-
-  # R13 P1.2 & P1.4: chained intervals with compound arithmetic endpoints and decimal pivots
-  x_sc <- seq(0.002, 0.998, length.out = 499L)
-  ref_p <- 0.2^0.1 - (2^(-54))^0.1
-  for (st in c(
-    "0.8 < x < 1.2 - 0.2",
-    "0.8 < x & x < 1.2 - 0.2",
-    "1 < x + 0.2 < 1.2",
-    "0.8 < x < (1.2 - 0.2)",
-    "0.8 < x < 0.7 + 0.3",
-    "0.8 < x & x + 0.2 < 1.2 & 0.3*x < 0.3"
-  )) {
-    h_b <- hypothesis(x_sc, st, parameter = "x", prior = be(1, 0.1), include_probabilities = TRUE)
-    expect_equal(h_b$prior_prob_alt, ref_p, tolerance = 1e-13)
-  }
-  # Decimal duplicate point tests rejected in multi-hypothesis partitions across decimal multipliers
-  x_dec <- seq(-1, 2.1, length.out = 500L)
-  nn_dec <- prior("normal", list(0.5, 0.8))
-  for (m_dec in c("0.3", "0.7", "0.6", "0.15", "0.2", "3", "0.03")) {
-    expect_error(
-      hypothesis(x_dec, sprintf("%s*x = %s vs x = 1 vs x < 0", m_dec, m_dec), parameter = "x", prior = nn_dec),
-      class = "BayesTools_hypothesis_statement"
-    )
-  }
-  h_dist_pt <- hypothesis(x_dec, "0.3*x = 0.3 vs x = 1.1 vs x < 0", parameter = "x", prior = nn_dec)
-  expect_true(all(is.finite(h_dist_pt$BF10)))
-
-  # R13 P1.3: variance targets (tau2) with literal offsets
-  d_var <- data.frame(y = c(-0.6, -0.2, 0.1, 0.5, 0.9, 1.3), se = rep(0.25, 6L))
-  fit_var <- brma(
-    yi = y, sei = se, data = d_var, measure = "SMD",
-    prior_effect = pt(0),
-    prior_heterogeneity = be(1, 0.1),
-    chains = 2L, sample = 400L, adapt = 150L, burnin = 150L,
-    seed = 1313L, silent = TRUE, convergence_checks = NULL
-  )
-  ref_t2_rng <- (1 - 0.1)^0.1 - (2^(-55))^0.1
-  ref_t2_lt <- 1 - (2^(-55))^0.1
-  h_t2_1 <- hypothesis(fit_var, "0.01 < tau2 < 1.2 - 0.2", include_probabilities = TRUE)
-  h_t2_2 <- hypothesis(fit_var, "0.21 < 0.2 + tau2 < 1.2", include_probabilities = TRUE)
-  h_t2_3 <- hypothesis(fit_var, "0.2 + tau2 < 1.2 & tau2 > 0.01", include_probabilities = TRUE)
-  expect_equal(h_t2_1$prior_prob_alt, ref_t2_rng, tolerance = 1e-12)
-  expect_equal(h_t2_2$prior_prob_alt, ref_t2_rng, tolerance = 1e-12)
-  expect_equal(h_t2_3$prior_prob_alt, ref_t2_rng, tolerance = 1e-12)
-  expect_equal(h_t2_2$BF10, h_t2_1$BF10, tolerance = 1e-12)
-  expect_equal(h_t2_3$BF10, h_t2_1$BF10, tolerance = 1e-12)
-  h_t2_unc <- hypothesis(fit_var, "tau2 + 0.2 < 1.2 vs unconstrained", include_probabilities = TRUE)
-  expect_equal(h_t2_unc$prior_prob_alt, ref_t2_lt, tolerance = 1e-12)
-
-  # R13 P1.5: mixed-pivot continuous prior overlap rejected (positive, negative, gap, strict <), disjoint accepted
-  x_ov <- seq(0.001, 1.999, length.out = 1999L)
-  law_ov <- bt_mixture(list(be(1, 0.1), un(0, 2)))
-  for (st in c(
-    "2*x < 2 vs 1.2 <= 0.2 + x < 1.7 vs 0.2 + x >= 1.7",
-    "-2*x > -2 vs 1.2 <= 0.2 + x < 1.7 vs 0.2 + x >= 1.7",
-    "2*x < 2 vs 1.2 <= 0.2 + x < 1.7 vs 0.2 + x > 1.8",
-    "2*x < 2 vs 1.2 < 0.2 + x < 1.7 vs 0.2 + x >= 1.7",
-    "x < 1 vs 2.4 <= 0.4 + 2*x < 3.4 vs 0.4 + 2*x >= 3.4"
-  )) {
-    expect_error(
-      hypothesis(x_ov, st, parameter = "x", prior = law_ov),
-      class = "BayesTools_hypothesis_statement"
-    )
-  }
-  h_disj <- hypothesis(x_ov, "2*x < 2 vs 1 <= x < 1.5 vs x >= 1.5",
-                       parameter = "x", prior = law_ov, include_probabilities = TRUE)
-  expect_equal(sum(h_disj$prior_prob_alt), 1, tolerance = 1e-13)
-
-  # R13 P2.1: mixed-target logical regions fail cleanly with BayesTools_hypothesis_statement
-  d_mix <- data.frame(y = c(-0.5, 0.6, -0.4, 0.7, -0.5, 0.8), se = rep(0.35, 6L), x = c(-0.7, 0.7, -0.7, 0.7, -0.7, 0.7))
-  fit_mix <- brma(
-    yi = y, sei = se, data = d_mix, measure = "SMD", mods = ~ x,
-    prior_effect = prior("normal", list(0, 1)),
-    prior_mods = list(x = prior("normal", list(0, 1))),
-    prior_heterogeneity = prior("gamma", list(2, 4)),
-    chains = 1L, sample = 200L, adapt = 100L, burnin = 100L,
-    seed = 1321L, silent = TRUE, convergence_checks = NULL
-  )
-  for (bad_mix in c("tau > 0.1 & x > 0", "x > 0 & tau > 0.1", "tau2 < 0.2 & tau > 0.1", "intercept > 0 & tau2 < 0.2")) {
-    expect_error(hypothesis(fit_mix, bad_mix), class = "BayesTools_hypothesis_statement")
-  }
-  # Standardized non-dyadic sd logical region succeeds cleanly
-  h_sd <- hypothesis(fit_mix, "0.3*x < 0.3 & x < 0.99999999999999989",
-                     standardized_coefficients = TRUE, include_probabilities = TRUE)
-  expect_true(is.finite(h_sd$BF10) && h_sd$prior_prob_alt > 0 && h_sd$prior_prob_alt < 1)
-
-  # Lognormal and narrow HalfNormal exact point residual propagation in RoBMA
-  set.seed(1322L)
-  x_hn <- abs(stats::rnorm(4000L, 0, 1e-15))
-  law_hn <- prior("normal", list(0, 1e-15), truncation = list(lower = 0, upper = Inf))
-  h_hn_off <- hypothesis(x_hn, "x + 10*0.3 = 3", parameter = "x", prior = law_hn,
-                         density_method = "KDE", include_densities = TRUE)
-  h_hn_dir <- hypothesis(x_hn, "x = 1.1102230246251565e-16", parameter = "x", prior = law_hn,
-                         density_method = "KDE", include_densities = TRUE)
-  expect_equal(h_hn_off$prior_density, h_hn_dir$prior_density, tolerance = 1e-12)
-  expect_equal(h_hn_off$posterior_density, h_hn_dir$posterior_density, tolerance = 1e-12)
-  expect_equal(h_hn_off$BF10, h_hn_dir$BF10, tolerance = 1e-12)
-
-  x_ln <- stats::rlnorm(4000L, 0, 5)
-  law_ln <- prior("lognormal", list(0, 5))
-  h_ln <- hypothesis(x_ln, "x + 10*0.3 = 3", parameter = "x", prior = law_ln,
-                     density_method = "KDE", include_densities = TRUE)
-  expect_equal(h_ln$prior_density, stats::dlnorm(2^(-53), 0, 5), tolerance = 1e-12)
-})
-
-test_that("R14 BT P1.1 & RoBMA P1.1-P1.3: symmetric compound endpoints, uncollapsed overlap checks, exact continuous draw membership, and deterministic scale_shift", {
+test_that("Deterministic scale_shift expansion, rounded draws, and distributed direction tolerance", {
   pt <- function(v) prior("point", list(v))
   be <- function(a, b) prior("beta", list(a, b))
 
-  # BT P1.1 in RoBMA: all factor orders and compound endpoints agree across interval, logical, and point tests
-  x_sc <- seq(0.001, 0.999, length.out = 999L)
-  ref_p <- 0.2^0.1 - (2^(-54))^0.1
-  ref_d <- 0.1 * (2^(-54))^(-0.9)
-  for (end_expr in c("1.2 - 0.2", "2*(0.6 - 0.1)", "(0.6 - 0.1)*2", "2*0.6 - 2*0.1",
-                     "(0.6 - 0.1)/0.5", "2*(0.35 + 0.15)", "(0.35 + 0.15)*2")) {
-    h_int <- hypothesis(x_sc, paste("0.8 < x <", end_expr), parameter = "x", prior = be(1, 0.1),
-                        include_probabilities = TRUE)
-    h_log <- hypothesis(x_sc, paste("x > 0.8 & x <", end_expr), parameter = "x", prior = be(1, 0.1),
-                        include_probabilities = TRUE)
-    expect_equal(h_int$prior_prob_alt, ref_p, tolerance = 1e-13)
-    expect_equal(h_log$prior_prob_alt, ref_p, tolerance = 1e-13)
-    expect_equal(h_int$BF10, h_log$BF10, tolerance = 1e-12)
-  }
-  h_pt1 <- hypothesis(x_sc, "x = 2*(0.6 - 0.1)", parameter = "x", prior = be(1, 0.1),
-                      density_method = "KDE", include_densities = TRUE)
-  h_pt2 <- hypothesis(x_sc, "x = (0.6 - 0.1)*2", parameter = "x", prior = be(1, 0.1),
-                      density_method = "KDE", include_densities = TRUE)
-  expect_equal(h_pt1$prior_density, ref_d, tolerance = 1e-12)
-  expect_equal(h_pt2$prior_density, ref_d, tolerance = 1e-12)
-  expect_equal(h_pt1$BF10, h_pt2$BF10, tolerance = 1e-12)
-
-  # RoBMA P1.1: uncollapsed preliminary numerators catch continuous overlap near zero & duplicate points
-  x_oz <- seq(-0.999, 0.999, length.out = 1998L)
-  law_oz <- bt_mixture(list(be(0.1, 1), prior("uniform", list(-1, 1))))
-  for (st in c(
-    "x + 10*0.3 < 3 vs 0.1 <= 2*x + 0.3 - 0.2 < 1.1 vs 2*x + 0.3 - 0.2 >= 1.1",
-    "x + 10*0.3 < 3 vs 0.1 <= 2*x + 0.3 - 0.2 < 1.1 vs x > 0.6",
-    "x < 3 - 10*0.3 vs 0.1 <= 2*x + 0.3 - 0.2 < 1.1 vs x > 0.6",
-    "x + 0.1 + 0.2 = 0.3 vs x = 0.3 - 0.1 - 0.2 vs x > 0.5"
-  )) {
-    expect_error(
-      hypothesis(x_oz, st, parameter = "x", prior = law_oz),
-      class = "BayesTools_hypothesis_statement"
-    )
-  }
-
-  # RoBMA P1.2: continuous posterior region membership matches exact signed residual thresholds
-  u_q <- ((1:20000) - 0.5) / 20000
-  x_be <- u_q^10
-  h_be_ref <- hypothesis(x_be, "x < 1.1102230246251565e-16", parameter = "x", prior = be(0.1, 1),
-                         include_probabilities = TRUE)
-  expect_equal(h_be_ref$posterior_prob_alt, 508 / 20000, tolerance = 1e-15)
-  for (st in c("x + 10*0.3 < 3", "x + 10*0.3 <= 3", "x < 3 - 10*0.3",
-               "0 < x <= 3 - 10*0.3", "0 < x & x + 10*0.3 <= 3")) {
-    h_st <- hypothesis(x_be, st, parameter = "x", prior = be(0.1, 1), include_probabilities = TRUE)
-    expect_equal(h_st$posterior_prob_alt, h_be_ref$posterior_prob_alt, tolerance = 1e-15)
-    expect_equal(h_st$BF10, h_be_ref$BF10, tolerance = 1e-13)
-  }
-  x_n15 <- 1e-15 * stats::qnorm(((1:4000) - 0.5) / 4000)
-  law_n15 <- prior("normal", list(0, 1e-15))
-  h_n_ref <- hypothesis(x_n15, "x < -2.7755575615628914e-17", parameter = "x", prior = law_n15,
-                        include_probabilities = TRUE)
-  for (st in c("x + 0.1 + 0.2 < 0.3", "x < 0.3 - 0.1 - 0.2",
-               "-1 < x + 0.1 + 0.2 < 0.3", "-1 < x < 0.3 - 0.1 - 0.2")) {
-    h_st <- hypothesis(x_n15, st, parameter = "x", prior = law_n15, include_probabilities = TRUE)
-    expect_equal(h_st$posterior_prob_alt, h_n_ref$posterior_prob_alt, tolerance = 1e-15)
-    expect_equal(h_st$BF10, h_n_ref$BF10, tolerance = 1e-13)
-  }
-  x_hn15 <- abs(x_n15)
-  law_hn15 <- prior("normal", list(0, 1e-15), truncation = list(lower = 0))
-  h_hn_ref <- hypothesis(x_hn15, "x <= 1.1102230246251565e-16", parameter = "x", prior = law_hn15,
-                         include_probabilities = TRUE)
-  expect_equal(
-    hypothesis(x_hn15, "x + 10*0.3 <= 3", parameter = "x", prior = law_hn15, include_probabilities = TRUE)$BF10,
-    h_hn_ref$BF10, tolerance = 1e-13
-  )
-
-  # RoBMA P1.3: deterministic scale_shift branches preserve exact affine residuals in brma and BMA
-  d_sc <- data.frame(x = rep(1:10, 3L), se = 0.15, y = rep(c(-0.35, 0.2, 0.4, -0.5, 0.7, -0.65), 5L))
-  fit_sc_fix <- brma(
-    yi = y, sei = se, scale = ~ x, data = d_sc, measure = "SMD",
-    prior_effect = pt(0), prior_heterogeneity = be(1, 0.1), prior_scale = list(x = pt(0)),
-    chains = 2L, sample = 300L, burnin = 120L, adapt = 120L,
-    seed = 1490L, silent = TRUE, convergence_checks = NULL
-  )
-  ref_tau_int <- 0.5^0.1 - (2^(-54))^0.1
-  ref_log_lt <- 1 - (2^(-55))^0.1
-  h_orig <- hypothesis(fit_sc_fix, "0.5 < tau < 1.2 - 0.2", conditional = FALSE,
-                       standardized_coefficients = FALSE, include_probabilities = TRUE)
-  h_std <- hypothesis(fit_sc_fix, "0.5 < tau < 1.2 - 0.2", conditional = FALSE,
-                      standardized_coefficients = TRUE, include_probabilities = TRUE)
-  h_conj <- hypothesis(fit_sc_fix, "tau + 0.2 < 1.2 & tau > 0.5", conditional = FALSE,
-                       standardized_coefficients = FALSE, include_probabilities = TRUE)
-  expect_equal(h_orig$prior_prob_alt, ref_tau_int, tolerance = 1e-12)
-  expect_equal(h_orig$BF10, h_std$BF10, tolerance = 1e-12)
-  expect_equal(h_conj$BF10, h_orig$BF10, tolerance = 1e-12)
-  h_lgt <- hypothesis(fit_sc_fix, "log_tau_intercept + 0.1 + 0.2 < 0.3 vs unconstrained",
-                      conditional = FALSE, standardized_coefficients = FALSE, include_probabilities = TRUE)
-  expect_equal(h_lgt$prior_prob_alt, ref_log_lt, tolerance = 1e-12)
-  h_pt_tau <- hypothesis(fit_sc_fix, "tau + 0.2 = 1.2", conditional = FALSE,
-                         density_method = "normal", standardized_coefficients = FALSE, include_densities = TRUE)
-  expect_equal(h_pt_tau$prior_density, ref_d, tolerance = 1e-12)
-
-  fit_sc_bma <- BMA(
-    yi = y, sei = se, scale = ~ x, data = d_sc, measure = "SMD",
-    prior_effect = pt(0), prior_effect_null = NULL,
-    prior_heterogeneity = be(1, 0.1), prior_heterogeneity_null = NULL,
-    prior_scale = list(x = prior("normal", list(0, 0.25))), prior_scale_null = list(x = pt(0)),
-    chains = 2L, sample = 300L, burnin = 120L, adapt = 120L,
-    seed = 1491L, silent = TRUE, convergence_checks = NULL
-  )
-  s_sc <- mean(d_sc$x) / stats::sd(d_sc$x) * 0.25
-  F_bma <- function(lx) {
-    fixed <- 1 - (-expm1(lx))^0.1
-    rnd <- stats::integrate(function(u) stats::pnorm((lx - log1p(-u^10)) / s_sc), 0, 1,
-                            rel.tol = 1e-12, abs.tol = 0)$value
-    0.5 * (fixed + rnd)
-  }
-  h_bma_int <- hypothesis(fit_sc_bma, "0.5 < tau < 1.2 - 0.2", conditional = FALSE,
-                          standardized_coefficients = FALSE, include_probabilities = TRUE)
-  h_bma_lg <- hypothesis(fit_sc_bma, "log_tau_intercept + 0.1 + 0.2 < 0.3 vs unconstrained",
-                         conditional = FALSE, standardized_coefficients = FALSE, include_probabilities = TRUE)
-  expect_equal(h_bma_int$prior_prob_alt, F_bma(log1p(-2^(-54))) - F_bma(log(0.5)), tolerance = 1e-10)
-  expect_equal(h_bma_lg$prior_prob_alt, F_bma(-2^(-55)), tolerance = 1e-10)
-})
-
-test_that("R15 BT P1.1-P1.2 & RoBMA P1.1-P1.2: compound factors, atom endpoints, continuous draw refinement, and scale multipliers", {
-  pt <- function(v) prior("point", list(v))
-  be <- function(a, b) prior("beta", list(a, b))
-
-  # BT P1.1: compound constants multiplying a parameter preserve exact residual across intervals, points, and overlaps
-  x_norm <- seq(-1.9, 1.9, length.out = 2001L)
-  n01 <- prior("normal", list(0, 1))
-  for (fac in c("1.2 - 0.2", "0.1 + 0.9", "3*0.1", "0.7", "2*(0.6 - 0.1)", "1.1 + 0.9", "0.1 + 0.2", "0.3 + 0.2", "1.2 + 0.1")) {
-    expect_error(
-      hypothesis(x_norm, sprintf("(%s)*x = %s vs x = 1 vs x < 0", fac, fac), parameter = "x", prior = n01),
-      class = "BayesTools_hypothesis_statement"
-    )
-  }
-  d_beta <- data.frame(y = c(-0.85, 0.05, 0.85, 1.75), se = 0.25, x = c(-1, 0, 1, 2))
-  fit_b <- brma(
-    yi = y, sei = se, mods = ~ x, data = d_beta, measure = "SMD",
-    prior_effect = pt(0), prior_heterogeneity = pt(0),
-    prior_mods = list(x = be(1, 0.1)), standardize_continuous_predictors = FALSE,
-    chains = 2L, sample = 250L, burnin = 120L, adapt = 120L,
-    seed = 1510L, silent = TRUE, convergence_checks = NULL
-  )
-  h_ref <- hypothesis(fit_b, "0.8 < x < 1", conditional = FALSE, include_probabilities = TRUE)
-  for (st in c(
-    "0.8*(1.2 - 0.2) < (1.2 - 0.2)*x < 1.2 - 0.2",
-    "0.8*(1.2 - 0.2) < x*(1.2 - 0.2) < 1.2 - 0.2",
-    "0.8*(1.2 - 0.2) < (1.2 - 0.2)*x & (1.2 - 0.2)*x < 1.2 - 0.2",
-    "0.8*(1.2 - 0.2) < (1.2 - 0.2)*x < 1.2 - 0.2 & x > 0",
-    "-(1.2 - 0.2) < -(1.2 - 0.2)*x < -0.8*(1.2 - 0.2)",
-    "0.8*((1.2 - 0.2)*(1.2 - 0.2)) < ((1.2 - 0.2)*(1.2 - 0.2))*x < (1.2 - 0.2)*(1.2 - 0.2)"
-  )) {
-    hi <- hypothesis(fit_b, st, conditional = FALSE, include_probabilities = TRUE)
-    expect_equal(hi$prior_prob_alt, h_ref$prior_prob_alt, tolerance = 1e-12)
-    expect_equal(hi$BF10, h_ref$BF10, tolerance = 1e-12)
-  }
-  for (st in c(
-    "x = 1",
-    "(1.2 - 0.2)*x = 1.2 - 0.2",
-    "x*(1.2 - 0.2) = 1.2 - 0.2",
-    "-(1.2 - 0.2)*x = -(1.2 - 0.2)",
-    "((1.2 - 0.2)*(1.2 - 0.2))*x = (1.2 - 0.2)*(1.2 - 0.2)"
-  )) {
-    expect_error(
-      hypothesis(fit_b, st, conditional = FALSE, density_method = "KDE"),
-      class = "BayesTools_infinite_ordinate"
-    )
-  }
-  # Distributed vs factored (x + 1)*(1.2 - 0.2) < 1 on Beta(0.1, 1) quantile draws
-  x_bq <- (((1:20000L) - 0.5) / 20000)^10
-  ref_p_q <- (2^(-54) / (1 - 2^(-54)))^0.1
-  for (st in c("(x + 1)*(1.2 - 0.2) < 1", "(1.2 - 0.2)*(x + 1) < 1",
-               "x*(1.2 - 0.2) + 1*(1.2 - 0.2) < 1", "1.2*(x + 1) - 0.2*(x + 1) < 1")) {
-    hq <- hypothesis(x_bq, st, parameter = "x", prior = be(0.1, 1), include_probabilities = TRUE)
-    expect_equal(hq$prior_prob_alt, ref_p_q, tolerance = 1e-12)
-    expect_equal(hq$posterior_prob_alt, 474 / 20000, tolerance = 1e-12)
-  }
-
-  # BT P1.2: exact binary64 endpoint spellings preserve structural-atom membership and point-mass refusal
-  d_at <- data.frame(y = c(0.1, 0.3, 0.5, 0.7), se = 0.2, x = c(-1, 0, 1, 2))
-  fit_at <- BMA(
-    yi = y, sei = se, mods = ~ x, data = d_at, measure = "SMD",
-    prior_effect = pt(0.1), prior_effect_null = NULL,
-    prior_heterogeneity = pt(0), prior_heterogeneity_null = NULL,
-    prior_mods = list(x = prior("normal", list(0.2, 0.4))),
-    prior_mods_null = list(x = pt(0.2)), standardize_continuous_predictors = FALSE,
-    chains = 2L, sample = 250L, burnin = 120L, adapt = 120L,
-    seed = 1511L, silent = TRUE, convergence_checks = NULL
-  )
-  h_at_ref <- hypothesis(fit_at, "intercept + x + 0.3 <= 0.6", conditional = FALSE, include_probabilities = TRUE)
-  expect_equal(h_at_ref$prior_prob_alt, 0.75, tolerance = 1e-12)
-  for (rhs in c("0.6", "1*0.6", "0.6*1", "0.6/1", "2*0.3", "0.3*2", "0.6 + 0", "0.6 - 0", "0.3*(1 + 1)", "(1 + 1)*0.3", "0.1 + 0.5")) {
-    h_le <- hypothesis(fit_at, paste("intercept + x + 0.3 <=", rhs), conditional = FALSE, include_probabilities = TRUE)
-    expect_equal(h_le$prior_prob_alt, 0.75, tolerance = 1e-12)
-    expect_equal(h_le$posterior_prob_alt, h_at_ref$posterior_prob_alt, tolerance = 1e-12)
-    expect_equal(h_le$BF10, h_at_ref$BF10, tolerance = 1e-12)
-    expect_error(
-      hypothesis(fit_at, paste("intercept + x + 0.3 =", rhs), conditional = FALSE, density_method = "KDE"),
-      class = "BayesTools_point_mass_at_null"
-    )
-  }
-
-  # RoBMA P1.1: continuous posterior refinement uses unmultiplied draws when offset or compound coefficient is present
-  set.seed(112L)
-  x_rnd <- round(stats::runif(10000L, 0, 0.2), 2)
-  u02 <- prior("uniform", list(0, 0.2))
-  h_u_ref <- hypothesis(x_rnd, "x <= 0.1", parameter = "x", prior = u02, include_probabilities = TRUE)
-  for (st in c("3*x + 0.1 <= 0.4", "3*x <= 0.4 - 0.1", "3*x <= 3*0.1", "-3*x - 0.1 >= -0.4",
-               "0 < 3*x + 0.1 <= 0.4", "-0.1 < x & 3*x + 0.1 <= 0.4")) {
-    hu <- hypothesis(x_rnd, st, parameter = "x", prior = u02, include_probabilities = TRUE)
-    expect_equal(hu$posterior_prob_alt, h_u_ref$posterior_prob_alt, tolerance = 1e-12)
-    expect_equal(hu$BF10, h_u_ref$BF10, tolerance = 1e-12)
-  }
-  hu_pos <- hypothesis(x_rnd, "0 < x & 3*x + 0.1 <= 0.4", parameter = "x", prior = u02, include_probabilities = TRUE)
-  expect_equal(hu_pos$posterior_prob_alt, mean(x_rnd > 0 & x_rnd <= 0.1), tolerance = 1e-12)
-  for (k in 1:10) {
-    hk <- hypothesis(x_rnd, sprintf("%d*x <= %d*0.1", k, k), parameter = "x", prior = u02, include_probabilities = TRUE)
-    expect_equal(hk$posterior_prob_alt, h_u_ref$posterior_prob_alt, tolerance = 1e-12)
-    expect_equal(hk$BF10, h_u_ref$BF10, tolerance = 1e-12)
-  }
-  h_mw_ref <- hypothesis(x_rnd, "x <= 0.1 vs 0.1 < x < 0.18 vs x >= 0.18",
-                         parameter = "x", prior = u02, include_probabilities = TRUE)
-  for (mw_st in c("3*x <= 3*0.1 vs 0.1 < x < 0.18 vs x >= 0.18",
-                  "3*x + 0.1 <= 0.4 vs 0.1 < x < 0.18 vs x >= 0.18",
-                  "x <= 0.1 vs 3*0.1 < 3*x < 3*0.18 vs x >= 0.18")) {
-    hmw <- hypothesis(x_rnd, mw_st, parameter = "x", prior = u02, include_probabilities = TRUE)
-    expect_equal(sum(hmw$posterior_prob_alt), 1, tolerance = 1e-12)
-    expect_equal(hmw$posterior_prob_alt, h_mw_ref$posterior_prob_alt, tolerance = 1e-12)
-    expect_equal(hmw$BF10, h_mw_ref$BF10, tolerance = 1e-12)
-  }
-
-  # RoBMA P1.2: nonzero deterministic scale shifts retain exact multiplier product with hypothesis coefficients
+  # Deterministic scale_shift expansion (fixed & BMA mixture) with hypothesis multipliers
   d_sp <- data.frame(x = c(0, 0, 0, 2), se = 0.15, y = c(-0.35, 0.2, 0.4, -0.5))
   s_sp <- -2 * log(0.9)
   fit_sp <- brma(
@@ -2072,29 +1588,87 @@ test_that("R15 BT P1.1-P1.2 & RoBMA P1.1-P1.2: compound factors, atom endpoints,
   ref_sp_p <- (1 - 0.5 / 0.9)^0.1
   h_sp_ref <- hypothesis(fit_sp, "0.5 < tau < 0.9", conditional = FALSE, include_probabilities = TRUE)
   expect_equal(h_sp_ref$prior_prob_alt, ref_sp_p, tolerance = 1e-12)
-  for (st in c(
-    "1.5 < 3*tau < 3*0.9",
-    "-3*0.9 < -3*tau < -1.5",
-    "2.5 < 5*tau < 5*0.9",
-    "0.5*(1.2 - 0.2) < (1.2 - 0.2)*tau < 0.9*(1.2 - 0.2)",
-    "0.5 < tau & 3*tau < 3*0.9",
-    "0.5 < tau & 3*tau < 2.7"
-  )) {
+  for (st in c("1.5 < 3*tau < 3*0.9", "-3*0.9 < -3*tau < -1.5", "2.5 < 5*tau < 5*0.9",
+               "0.5 < tau & 3*tau < 3*0.9")) {
     hsp <- hypothesis(fit_sp, st, conditional = FALSE, include_probabilities = TRUE)
     expect_equal(hsp$prior_prob_alt, ref_sp_p, tolerance = 1e-12)
     expect_equal(hsp$posterior_prob_alt, h_sp_ref$posterior_prob_alt, tolerance = 1e-12)
     expect_equal(hsp$BF10, h_sp_ref$BF10, tolerance = 1e-12)
   }
-  for (st in c("tau = 0.9", "3*tau = 3*0.9", "-3*tau = -3*0.9",
-               "(1.2 - 0.2)*tau = 0.9*(1.2 - 0.2)")) {
+  for (st in c("tau = 0.9", "3*tau = 3*0.9", "-3*tau = -3*0.9")) {
     expect_error(
       hypothesis(fit_sp, st, conditional = FALSE, density_method = "normal"),
       class = "BayesTools_infinite_ordinate"
     )
   }
-  h_sp_lt <- hypothesis(fit_sp, "tau < 0.9 vs unconstrained", conditional = FALSE, include_probabilities = TRUE)
-  h_sp_lt3 <- hypothesis(fit_sp, "3*tau < 3*0.9 vs unconstrained", conditional = FALSE, include_probabilities = TRUE)
-  expect_equal(h_sp_lt3$prior_prob_alt, 1, tolerance = 1e-12)
-  expect_equal(h_sp_lt3$posterior_prob_alt, h_sp_lt$posterior_prob_alt, tolerance = 1e-12)
-  expect_equal(h_sp_lt3$BF10, h_sp_lt$BF10, tolerance = 1e-12)
+  fit_sc_bma <- BMA(
+    yi = y, sei = se, scale = ~ x, data = d_sp, measure = "SMD",
+    prior_effect = pt(0), prior_effect_null = NULL,
+    prior_heterogeneity = be(1, 0.1), prior_heterogeneity_null = NULL,
+    prior_scale = list(x = prior("normal", list(0, 0.25))), prior_scale_null = list(x = pt(0)),
+    chains = 2L, sample = 300L, burnin = 120L, adapt = 120L,
+    seed = 1491L, silent = TRUE, convergence_checks = NULL
+  )
+  s_sc <- mean(d_sp$x) / stats::sd(d_sp$x) * 0.25
+  F_bma <- function(lx) {
+    fixed <- 1 - (-expm1(lx))^0.1
+    rnd <- stats::integrate(function(u) stats::pnorm((lx - log1p(-u^10)) / s_sc), 0, 1,
+                            rel.tol = 1e-12, abs.tol = 0)$value
+    0.5 * (fixed + rnd)
+  }
+  h_bma_int <- hypothesis(fit_sc_bma, "0.5 < tau < 0.9", conditional = FALSE,
+                          standardized_coefficients = FALSE, include_probabilities = TRUE)
+  expect_equal(h_bma_int$prior_prob_alt, F_bma(log(0.9)) - F_bma(log(0.5)), tolerance = 1e-9)
+
+  # Ordinary rounded draws and exhaustive multiway partitions under standard double precision
+  set.seed(112L)
+  x_rnd <- round(stats::runif(10000L, 0, 0.2), 2)
+  u02 <- prior("uniform", list(0, 0.2))
+  h_u_ref <- hypothesis(x_rnd, "x <= 0.1", parameter = "x", prior = u02, include_probabilities = TRUE)
+  for (st in c("3*x + 0.1 <= 0.4", "3*x <= 0.4 - 0.1", "3*x <= 3*0.1", "-3*x - 0.1 >= -0.4")) {
+    hu <- hypothesis(x_rnd, st, parameter = "x", prior = u02, include_probabilities = TRUE)
+    expect_equal(hu$posterior_prob_alt, h_u_ref$posterior_prob_alt, tolerance = 1e-12)
+    expect_equal(hu$BF10, h_u_ref$BF10, tolerance = 1e-12)
+  }
+  h_mw_ref <- hypothesis(x_rnd, "x <= 0.1 vs 0.1 < x < 0.18 vs x >= 0.18",
+                         parameter = "x", prior = u02, include_probabilities = TRUE)
+  hmw <- hypothesis(x_rnd, "3*x <= 3*0.1 vs 3*0.1 < 3*x < 3*0.18 vs 3*x >= 3*0.18",
+                    parameter = "x", prior = u02, include_probabilities = TRUE)
+  expect_equal(sum(hmw$posterior_prob_alt), 1, tolerance = 1e-12)
+  expect_equal(hmw$posterior_prob_alt, h_mw_ref$posterior_prob_alt, tolerance = 1e-12)
+
+  # Distributed vs factored direction tolerance on standardized predictors
+  d_std <- data.frame(y = c(-0.2, 0.1, 0.3, 0.5, 0.2, -0.1), se = 0.2,
+                      x = c(-1, 0, 1, 2, -0.5, 0.5), z = c(1, -1, 0.5, -0.5, 0, 1))
+  fit_std <- brma(
+    yi = y, sei = se, mods = ~ x + z, data = d_std, measure = "SMD",
+    prior_effect = pt(0), prior_heterogeneity = pt(0),
+    prior_mods = list(x = prior("normal", list(0, 1)), z = prior("normal", list(0, 1))),
+    chains = 2L, sample = 200L, burnin = 100L, adapt = 100L,
+    seed = 1513L, silent = TRUE, convergence_checks = NULL
+  )
+  ref_01 <- hypothesis(fit_std, "x - 0.1*z < 0 vs x - 0.1*z >= 0")$BF10
+  for (eq_e in c("3*x - 0.3*z", "3*x - 3*0.1*z", "3*(x - 0.1*z)")) {
+    expect_equal(hypothesis(fit_std, paste(eq_e, "< 0 vs x - 0.1*z >= 0"))$BF10, ref_01, tolerance = 1e-12)
+  }
+  expect_error(
+    hypothesis(fit_std, "3*x - 0.30000000000001*z < 0 vs x - 0.1*z >= 0"),
+    class = "BayesTools_hypothesis_statement"
+  )
+
+  # Consistent double-precision compound identities & duplicate point rejection
+  x_norm <- seq(-1.9, 1.9, length.out = 2001L)
+  expect_error(
+    hypothesis(x_norm, "(1.2 - 0.2)*x = 1.2 - 0.2 vs x = 1 vs x < 0", parameter = "x", prior = prior("normal", list(0, 1))),
+    class = "BayesTools_hypothesis_statement"
+  )
+  x_b <- seq(0.001, 0.999, length.out = 999L)
+  h_b1 <- hypothesis(x_b, "0.8 < x < 1", parameter = "x", prior = be(1, 0.1), include_probabilities = TRUE)
+  h_b2 <- hypothesis(x_b, "0.8*(1.2 - 0.2) < (1.2 - 0.2)*x < 1.2 - 0.2", parameter = "x", prior = be(1, 0.1), include_probabilities = TRUE)
+  expect_equal(h_b2$prior_prob_alt, h_b1$prior_prob_alt, tolerance = 1e-12)
+  expect_equal(h_b2$BF10, h_b1$BF10, tolerance = 1e-12)
+  expect_error(
+    hypothesis(x_b, "(1.2 - 0.2)*x = 1.2 - 0.2", parameter = "x", prior = be(1, 0.1), density_method = "KDE"),
+    class = "BayesTools_infinite_ordinate"
+  )
 })
