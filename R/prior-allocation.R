@@ -8,8 +8,13 @@
 }
 
 .product_beta_shapes <- function(law) {
-  if (identical(law$distribution, "beta") && law$lower == 0 && law$upper == 1) {
-    return(list(alpha = law$parameters$alpha, beta = law$parameters$beta))
+  if (law$lower == 0 && law$upper == 1) {
+    if (identical(law$distribution, "beta")) {
+      return(list(alpha = law$parameters$alpha, beta = law$parameters$beta))
+    }
+    if (identical(law$distribution, "uniform")) {
+      return(list(alpha = 1, beta = 1))
+    }
   }
   if (identical(law$distribution, "product")) {
     l <- .product_beta_shapes(law$left)
@@ -32,14 +37,34 @@
       if (total$lower == 0) return(part)
       return(.prior_component(.mapped_prior(share, "sqrt", multiplier * total$lower), part$mass))
     }
-    nodes <- if (share$distribution == "product") {
-      shapes <- .product_beta_shapes(share)
-      if (!is.null(shapes)) {
-        .beta_product_nodes(shapes$alpha, shapes$beta, 48L)
-      } else {
-        if (share$left$distribution == "product") .unsupported("An SD with more than two nested non-beta splits")
-        .cross_nodes(.prior_nodes(share$left), .prior_nodes(share$right), "*")
+    shapes <- .product_beta_shapes(share)
+    if (!is.null(shapes)) {
+      root_law <- total
+      root_slope <- 1
+      root_shift <- 0
+      if (identical(total$distribution, "mapped") && identical(total$type, "affine")) {
+        root_law <- total$law
+        root_slope <- total$multiplier
+        root_shift <- total$offset
       }
+      if (inherits(root_law, "bt_law") && !identical(root_law$distribution, "point")) {
+        law <- list(
+          distribution = "beta_product_scale",
+          root = root_law,
+          slope = root_slope,
+          shift = root_shift,
+          alpha = shapes$alpha,
+          beta = shapes$beta,
+          label = "allocated standard deviation",
+          lower = 0,
+          upper = max(0, root_shift + root_slope * c(root_law$lower, root_law$upper))
+        )
+        return(.prior_component(law, part$mass, multiplier))
+      }
+    }
+    nodes <- if (share$distribution == "product") {
+      if (share$left$distribution == "product") .unsupported("An SD with more than two nested non-beta splits")
+      .cross_nodes(.prior_nodes(share$left), .prior_nodes(share$right), "*")
     } else .prior_nodes(share, 128L)
     nodes$x <- sqrt(nodes$x)
     .prior_component(.scale_curve(total, nodes, "allocated standard deviation"), part$mass, multiplier)

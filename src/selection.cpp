@@ -1329,21 +1329,29 @@ extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP th
       std::vector<const double*> roots;
       std::vector<int> root_index;
       void assemble(int row, int n_rows_tot, int dim, double* out) const {
+        const std::size_t dim_sz = static_cast<std::size_t>(dim);
+        const std::size_t n_rows_sz = static_cast<std::size_t>(n_rows_tot);
+        const std::size_t row_sz = static_cast<std::size_t>(row);
+        if (dim < 0 || (dim_sz > 0 && dim_sz > std::numeric_limits<std::size_t>::max() / dim_sz)) {
+          throw std::overflow_error("Selection covariance dimension overflows buffer size.");
+        }
+        const std::size_t dim2 = dim_sz * dim_sz;
         if (fixed) {
-          std::copy_n(fixed, static_cast<std::size_t>(dim * dim), out);
+          std::copy_n(fixed, dim2, out);
         } else {
-          std::fill_n(out, static_cast<std::size_t>(dim * dim), 0.0);
+          std::fill_n(out, dim2, 0.0);
         }
         for (int col = 0; col < n_cols; ++col) {
-          const double w = weights[static_cast<std::size_t>(col) * n_rows_tot + row];
+          const double w = weights[static_cast<std::size_t>(col) * n_rows_sz + row_sz];
           if (w == 0.0) continue;
           const double* root = roots[static_cast<std::size_t>(root_index[static_cast<std::size_t>(col)])];
           const double* ker = kernels[static_cast<std::size_t>(col)];
-          for (int c = 0; c < dim; ++c) {
-            const double sdc = root[static_cast<std::size_t>(c) * n_rows_tot + row];
-            for (int r = 0; r < dim; ++r) {
-              const double sdr = root[static_cast<std::size_t>(r) * n_rows_tot + row];
-              out[static_cast<std::size_t>(c * dim + r)] += w * sdr * sdc * ker[static_cast<std::size_t>(c * dim + r)];
+          for (std::size_t c = 0; c < dim_sz; ++c) {
+            const double sdc = root[c * n_rows_sz + row_sz];
+            const std::size_t col_off = c * dim_sz;
+            for (std::size_t r = 0; r < dim_sz; ++r) {
+              const double sdr = root[r * n_rows_sz + row_sz];
+              out[col_off + r] += w * sdr * sdc * ker[col_off + r];
             }
           }
         }

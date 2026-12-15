@@ -233,13 +233,15 @@
 .extract_beta_shapes <- function(splits) {
   ok <- vapply(splits, function(sp) {
     law <- sp$law
-    identical(law$distribution, "beta") && law$lower == 0 && law$upper == 1
+    law$lower == 0 && law$upper == 1 && (identical(law$distribution, "beta") || identical(law$distribution, "uniform"))
   }, logical(1))
   if (!all(ok)) return(NULL)
   alpha <- vapply(splits, function(sp) {
+    if (identical(sp$law$distribution, "uniform")) return(1)
     if (isTRUE(sp$reverse)) sp$law$parameters$beta else sp$law$parameters$alpha
   }, 0)
   beta <- vapply(splits, function(sp) {
+    if (identical(sp$law$distribution, "uniform")) return(1)
     if (isTRUE(sp$reverse)) sp$law$parameters$alpha else sp$law$parameters$beta
   }, 0)
   list(alpha = alpha, beta = beta)
@@ -398,9 +400,73 @@
       sum(exp(lp[use] + log(2 * at) - 2 * log(T_val[ok][use])) * jac_p[ok][use] * gl$w[ok][use])
     }
     eval_cdf <- function(n_half) {
-      nodes <- .beta_product_nodes(alpha, beta, n_half)
-      p_res <- BayesTools::bt_law_probability(state$law, at / sqrt(nodes$x), state$slope, state$shift)
-      c(below = sum(nodes$mass * p_res$below), above = sum(nodes$mass * p_res$above))
+      # For repeated Beta(a, 1) shares, -log(U) ~ Gamma(d, a) has an exact
+      # closed-form CDF, so conditioning on the continuous root T avoids any
+      # moving support discontinuities from bounded/truncated roots.
+      if (.is_iid_beta_one(alpha, beta)) {
+        d <- length(alpha)
+        a_sh <- alpha[1L]
+        gl <- .gl_unit_rule(2L * n_half)
+        span <- p_hi - p_lo
+        p_grid <- if (state$slope > 0) p_lo + span * gl$x else p_hi - span * gl$x
+        T_val <- state$shift + state$slope * BayesTools::bt_quantile(state$law, p_grid)
+        # P(T * sqrt(U) < at | T > at) = P(-log(U) > 2 * log(T / at))
+        ok <- is.finite(T_val) & T_val > at
+        base_below <- if (state$slope > 0) p_lo else (1 - p_hi)
+        add_below <- if (any(ok)) {
+          s_cut <- 2 * (log(T_val[ok]) - log(at))
+          sum(stats::pgamma(s_cut, shape = d, rate = a_sh, lower.tail = FALSE) * span * gl$w[ok])
+        } else 0
+        bel <- min(1, max(0, base_below + add_below))
+        return(c(below = bel, above = 1 - bel))
+      }
+      # For general Beta products with bounded or truncated roots T in [T_lo, T_hi],
+      # split u in [0, 1] at the exact support-transition knots u1 = (at / T_hi)^2
+      # and u2 = (at / T_lo)^2 so P(T < at / sqrt(u)) is smooth on every panel.
+      t_ends <- sort(state$shift + state$slope * c(state$law$lower, state$law$upper))
+      t_lo <- t_ends[1L]
+      t_hi <- t_ends[2L]
+      u1 <- if (is.finite(t_hi) && t_hi > at) min(1, (at / t_hi)^2) else if (is.finite(t_hi) && t_hi <= at) 1 else 0
+      u2 <- if (t_lo > at) min(1, (at / t_lo)^2) else 1
+      if (u1 >= 1) return(c(below = 1, above = 0))
+      bel <- if (u1 > 0) .beta_product_interval_mass(alpha, beta, 0, u1, n_half) else 0
+      abv <- if (u2 < 1) .beta_product_interval_mass(alpha, beta, u2, 1, n_half) else 0
+      if (u2 > u1) {
+        gl <- .gl_unit_rule(n_half)
+        a_min <- min(alpha)
+        a_mult <- sum(abs(alpha - a_min) <= 1e-12 * max(1, a_min))
+        b_sum <- sum(beta)
+        mid <- 0.5 * (u1 + u2)
+        panel_contrib <- function(lo_p, hi_p, warp_l, warp_r) {
+          if (hi_p <= lo_p) return(c(0, 0))
+          sp_w <- hi_p - lo_p
+          if (warp_l) {
+            pw <- min(16, max(2, (a_mult + 1.5) / a_min))
+            uu <- lo_p + sp_w * gl$x^pw
+            ldu <- log(sp_w) + log(pw) + (pw - 1) * log(gl$x)
+          } else if (warp_r) {
+            qw <- min(16, max(1, 2 / b_sum))
+            uu <- hi_p - sp_w * gl$x^qw
+            ldu <- log(sp_w) + log(qw) + (qw - 1) * log(gl$x)
+          } else {
+            uu <- lo_p + sp_w * gl$x
+            ldu <- rep(log(sp_w), length(gl$x))
+          }
+          lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, uu)
+          use <- is.finite(lp)
+          if (!any(use)) return(c(0, 0))
+          wt <- exp(lp[use] + ldu[use]) * gl$w[use]
+          p_res <- BayesTools::bt_law_probability(state$law, at / sqrt(uu[use]), state$slope, state$shift)
+          c(sum(wt * p_res$below), sum(wt * p_res$above))
+        }
+        p1 <- panel_contrib(u1, mid, u1 == 0, FALSE)
+        p2 <- panel_contrib(mid, u2, FALSE, u2 == 1)
+        bel <- bel + p1[1L] + p2[1L]
+        abv <- abv + p1[2L] + p2[2L]
+      }
+      tot <- bel + abv
+      if (!is.finite(tot) || tot <= 0) return(c(below = NA_real_, above = NA_real_))
+      c(below = bel / tot, above = abv / tot)
     }
     d_c <- eval_density(64L); d_f <- eval_density(128L)
     if (!is.finite(d_f) || abs(d_f - d_c) > 1e-6 * max(1, abs(d_f))) {
@@ -420,8 +486,7 @@
   }
 
   # Fallback for truncated or non-Beta splits (up to 4 dimensions).
-  threshold <- at / if (fixed) state$shift else state$slope
-  if (fixed && threshold >= 1) return(list(density = 0, below = 1, above = 0, atom = 0))
+  if (fixed && at / state$shift >= 1) return(list(density = 0, below = 1, above = 0, atom = 0))
   dimension <- count - as.integer(fixed)
   if (dimension > 4L) .density_stop("The nested region needs more than four numerical dimensions.", kind = "method")
   compute <- function(n) {
@@ -435,15 +500,17 @@
       weight <- as.vector(outer(weight, mass))
     }
     if (!fixed && count == 2L) {
-      scale <- state$slope * sqrt(product)
-      p <- BayesTools::bt_law_probability(state$law, at / scale)
+      rt <- sqrt(product)
+      p <- BayesTools::bt_law_probability(state$law, at / rt, state$slope, state$shift)
       return(c(below = sum(weight * p$below), above = sum(weight * p$above),
-               density = sum(weight * p$density / scale)))
+               density = sum(weight * p$density / rt)))
     }
-    p <- if (fixed) BayesTools::bt_cdf(parts[[count]]$law, threshold^2 / product) else {
-      BayesTools::bt_cdf(state$law, threshold / sqrt(product))
+    if (fixed) {
+      p_bel <- BayesTools::bt_cdf(parts[[count]]$law, (at / state$shift)^2 / product)
+      return(c(below = sum(weight * p_bel), above = sum(weight * (1 - p_bel))))
     }
-    c(below = sum(weight * p), above = sum(weight * (1 - p)))
+    p <- BayesTools::bt_law_probability(state$law, at / sqrt(product), state$slope, state$shift)
+    c(below = sum(weight * p$below), above = sum(weight * p$above))
   }
   n <- if (dimension == 4L) 24L else 48L
   coarse <- compute(n)

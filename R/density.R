@@ -76,6 +76,42 @@
   .joint_log_lik(a, draws)
 }
 
+.split_oriented_law <- function(split) {
+  law <- split$law
+  if (!isTRUE(split$reverse)) return(list(law = law, flip = FALSE))
+  if (identical(law$distribution, "beta")) {
+    return(list(
+      law = prior("beta", list(law$parameters$beta, law$parameters$alpha),
+                  list(1 - law$upper, 1 - law$lower)),
+      flip = FALSE
+    ))
+  }
+  list(law = law, flip = TRUE)
+}
+
+.split_cdf <- function(split, u) {
+  spec <- .split_oriented_law(split)
+  if (!spec$flip) {
+    val <- BayesTools::bt_cdf(spec$law, pmin(spec$law$upper, pmax(spec$law$lower, u)))
+  } else {
+    u_raw <- pmin(spec$law$upper, pmax(spec$law$lower, 1 - u))
+    val <- 1 - BayesTools::bt_cdf(spec$law, u_raw)
+  }
+  pmin(1, pmax(0, val))
+}
+
+.split_quantile <- function(split, q) {
+  q <- pmin(1, pmax(0, q))
+  spec <- .split_oriented_law(split)
+  if (!spec$flip) {
+    u <- BayesTools::bt_quantile(spec$law, q)
+  } else {
+    u <- 1 - BayesTools::bt_quantile(spec$law, 1 - q)
+  }
+  limits <- if (isTRUE(split$reverse)) 1 - c(split$law$upper, split$law$lower) else c(split$law$lower, split$law$upper)
+  pmin(limits[2L], pmax(limits[1L], u))
+}
+
 .split_log_density_combined <- function(split, value, total, variance_scale = FALSE) {
   law <- split$law
   rev_flag <- isTRUE(split$reverse)
@@ -239,17 +275,13 @@
       for (k in seq_along(splits)) {
         if (k != v_idx) other <- other * sqrt(.split_values(splits[[k]], draws[use, , drop = FALSE]))
       }
-      limits <- c(sp$law$lower, sp$law$upper)
-      if (isTRUE(sp$reverse)) limits <- 1 - rev(limits)
-      if (variance_scale) {
-        shift[use] <- other^2
-        lower[use] <- shift[use] * limits[1L]
-        upper[use] <- shift[use] * limits[2L]
-      } else {
-        shift[use] <- abs(other)
-        lower[use] <- shift[use] * sqrt(limits[1L])
-        upper[use] <- shift[use] * sqrt(limits[2L])
-      }
+      # Normalize in the exact prior-CDF chart q = F_U(U) in [0, 1], where the
+      # share prior density is identically 1. This eliminates both lower (a < 1)
+      # and upper (b < 1) boundary singularities as well as per-row total scaling.
+      shift[use] <- if (variance_scale) other^2 else abs(other)
+      lower[use] <- 0
+      upper[use] <- 1
+      x[use] <- .split_cdf(sp, .split_values(sp, draws[use, , drop = FALSE]))
     } else {
       secondary <- if (is.null(s$secondary)) 1 else {
         sqrt(.split_values(s$secondary, draws[use, , drop = FALSE]))
@@ -281,7 +313,31 @@
     }
     moving <- c(moving, id)
   }
-  if (variance_scale) x <- x^2
+  if (variance_scale) {
+    non_vary <- vapply(index, function(j) is.null(vary_splits[[j]]), logical(1))
+    if (any(non_vary)) x[non_vary] <- x[non_vary]^2
+  }
+  if (any(vapply(vary_splits, Negate(is.null), logical(1)))) {
+    inverse <- function(i, target_at) {
+      val <- target_at
+      ljac <- numeric(length(i))
+      for (j in unique(index[i])) {
+        sp <- vary_splits[[j]]
+        if (is.null(sp)) next
+        use <- which(index[i] == j)
+        total <- shift[i[use]]
+        t_u <- target_at[use]
+        lj <- .split_log_density_combined(sp, t_u, total, variance_scale)
+        p_at <- if (variance_scale) t_u / total else (t_u / total)^2
+        q_at <- rep(0.5, length(use))
+        ok <- is.finite(lj)
+        if (any(ok)) q_at[ok] <- .split_cdf(sp, p_at[ok])
+        val[use] <- q_at
+        ljac[use] <- lj
+      }
+      list(value = val, log_jacobian = ljac)
+    }
+  }
   shared <- .shared_sd_axes(a, moving)
   location <- if (is.null(shared)) .location(a)[rows, , drop = FALSE]
   kernel <- function(i, candidate) {
@@ -293,10 +349,9 @@
       value <- candidate[use]
       sp <- vary_splits[[j]]
       if (!is.null(sp)) {
-        total <- shift[i[use]]
-        p <- if (variance_scale) value / total else (value / total)^2
+        p <- .split_quantile(sp, value)
         selected <- .replace_share(selected, use, sp, p)
-        log_density[use] <- .split_log_density_combined(sp, value, total, variance_scale)
+        log_density[use] <- 0
       } else if (variance_scale) {
         multiplier <- scale[i[use]]
         sd_val <- sqrt(pmax(0, value))
@@ -580,6 +635,57 @@
   active <- !as.numeric(projected$atom)
   rows <- which(keep)[active]
   tag <- if (plot) "plot" else "ordinate"
+
+  # When evaluating a grid that includes a finite share-determined zero endpoint
+  # (e.g., qCMDE posterior curves), evaluate zero on its share-quantile chart and
+  # interior points on the standard chart, then merge densities and diagnostics.
+  split_zero <- length(at) > 1L && any(at == 0) && !is.null(target$cases) && any(vapply(
+    projected$branches[unique(projected$index[rows])],
+    function(s) .select_varying_split(s, 0, variance_scale) != .select_varying_split(s, 1, variance_scale),
+    logical(1)
+  ))
+  if (split_zero) {
+    zero_idx <- which(at == 0)
+    pos_idx <- which(at != 0)
+    run_part <- function(at_sub) {
+      plan_sub <- .scalar_plan(a, projected, rows, method, variance_scale = variance_scale, at = at_sub)
+      out_sub <- BayesTools::bt_ordinate(
+        x = plan_sub$x, at = at_sub, log_kernel = plan_sub$log_kernel,
+        lower = plan_sub$lower, upper = plan_sub$upper, gaussian = plan_sub$gaussian, nuisance = plan_sub$nuisance,
+        ids = rows, chain = a$chain[rows], method = method, control = bt_control,
+        population = list(chain = a$chain[keep], active = active), inverse = plan_sub$inverse,
+        normalization_chart = if (isTRUE(plan_sub$log_link)) "logistic" else "tangent"
+      )
+      list(plan = plan_sub, result = out_sub,
+           diagnostic = .density_diagnostics_row(a, method, label, at_sub, bt_control, length(rows), out_sub))
+    }
+    parts <- tryCatch(list(z = run_part(at[zero_idx]), p = run_part(at[pos_idx])), error = function(e) {
+      reason <- conditionMessage(e)
+      failure <- .density_diagnostics_row(a, method, label, at[1L], bt_control, length(rows), reason = reason)
+      .density_stop(reason, failure, tag)
+    })
+    values <- numeric(length(at))
+    values[zero_idx] <- parts$z$result$values
+    values[pos_idx] <- parts$p$result$values
+    diagnostic <- rbind(parts$z$diagnostic, parts$p$diagnostic)
+    ord <- order(c(zero_idx, pos_idx))
+    diagnostic <- diagnostic[ord, , drop = FALSE]
+    rownames(diagnostic) <- NULL
+    if (plot) {
+      display <- if (is.null(parts$p$plan$display)) parts$p$plan$x else parts$p$plan$display
+      .density_check_curve(diagnostic, display, a$events[rows, , drop = FALSE])
+    } else {
+      bad <- diagnostic$status != "ok"
+      if (any(bad)) .density_stop(diagnostic$failure_reason[which(bad)[1L]], diagnostic, tag)
+      warns <- unique(diagnostic$warnings[nzchar(diagnostic$warnings)])
+      if (length(warns)) {
+        warning(warningCondition(paste(warns, collapse = " / "), class = c("RoBMA_density_ordinate_warning",
+          "RoBMA_density_warning"), call = NULL, diagnostics = diagnostic))
+      }
+    }
+    return(list(density = values, diagnostics = diagnostic))
+  }
+
   result <- tryCatch({
     plan <- if (!is.null(target$cases)) .scalar_plan(a, projected, rows, method, variance_scale = variance_scale, at = at) else {
       .ordinate_plan(a, target$weights, rows, method)

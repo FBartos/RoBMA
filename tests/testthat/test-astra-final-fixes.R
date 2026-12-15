@@ -287,3 +287,132 @@ test_that("P2.4 and P2.5: conflicting branch cutoff ownership and documented wf_
     expect_equal(curve$y[1L], expected, tolerance = 1e-6)
   }
 })
+
+test_that("R2 P2.1: RoBMA exact bridge accepts legitimate zero publication weight branch", {
+  y <- c(0.05, -0.04, 0.02)
+  se <- rep(0.2, 3L)
+  fit <- RoBMA(
+    yi = y, sei = se, measure = "SMD",
+    prior_effect = prior("point", list(0)), prior_effect_null = NULL,
+    prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL,
+    prior_bias = prior_weightfunction("two-sided", 0.05, wf_fixed(c(1, 0))),
+    prior_bias_null = prior_none(),
+    chains = 2L, adapt = 200L, burnin = 50L, sample = 200L, seed = 71L,
+    silent = TRUE, convergence_checks = NULL
+  )
+  br <- add_marglik(fit)
+  exact_logml <- log(0.5) + sum(stats::dnorm(y, 0, se, log = TRUE))
+  expect_equal(logml(br), exact_logml, tolerance = 1e-8)
+})
+
+test_that("R2 P2.2: qCMDE zero-endpoint Bayes factors stay unbiased for singular upper share boundaries (b < 1)", {
+  d <- data.frame(y = c(.12, -.05, .20, .08, -.10, .15), x = rep(c(-1, 1), 3L),
+                  study = 1:6, drug = rep(1:3, each = 2L))
+  pt <- function(v) prior("point", list(v))
+  ll <- function(u) {
+    sd1 <- sqrt(.04 + .16 * (2 - u)); sd2 <- sqrt(.04 + .16 * u)
+    ym <- matrix(d$y, 2L)
+    Reduce("+", lapply(1:3, function(j) {
+      stats::dnorm(sum(ym[, j]) / sqrt(2), 0, sd1, log = TRUE) +
+        stats::dnorm(diff(ym[, j]) / sqrt(2), 0, sd2, log = TRUE)
+    }))
+  }
+  z_int <- stats::integrate(function(u) exp(ll(u)) * stats::dbeta(u, 4, 1), 0, 1, rel.tol = 1e-10)$value
+  bf_exact <- (4 / 3.5) / (stats::integrate(function(u) exp(ll(u)) * stats::dbeta(u, 4, 1) / sqrt(u),
+                                            0, 1, rel.tol = 1e-10)$value / z_int)
+  for (b in c(0.25, 0.15)) {
+    law <- prior_random(
+      root = random_variance_allocation("root", terms = c(study = "study", drug = "drug"), sd = pt(.4), weights = c(4, 1)),
+      split = random_variance_allocation("split", terms = "study", target = "sd_component",
+                                         weights = c(b, .5), scale = "total_variance",
+                                         parent = allocation_ref("root", "study"))
+    )
+    fit <- brma.mv(
+      yi = y, V = diag(.04, 6), random = list(~diag(1 + x | study), ~1 | drug),
+      measure = "SMD", data = d, prior_heterogeneity = law, prior_effect = pt(0),
+      standardize_continuous_predictors = FALSE,
+      chains = 2L, sample = 600L, burnin = 100L, adapt = 300L, seed = 51L,
+      silent = TRUE, convergence_checks = NULL
+    )
+    h <- suppressWarnings(hypothesis(fit, "study: tau(x) = 0", density_method = "qCMDE",
+                    include_densities = TRUE, standardized_coefficients = TRUE))
+    dg <- attr(h, "density_diagnostics")
+    expect_lt(dg$normalization_relative_error, 1e-6)
+    expect_lt(abs(as.data.frame(h)$BF10 - bf_exact), 0.025)
+  }
+})
+
+test_that("R2 P2.4: qCMDE posterior curves evaluate finite share-determined zero endpoint without dropping to zero", {
+  d <- data.frame(y = c(.12, -.05, .20, .08, -.10, .15), se = .20, study = rep(1:3, each = 2L))
+  fit <- brma(
+    yi = y, sei = se, data = d, measure = "SMD", cluster = study,
+    prior_effect = prior("point", list(0)),
+    prior_heterogeneity = prior("beta", list(2, 2)),
+    prior_heterogeneity_allocation = prior("beta", list(.5, 1)),
+    chains = 2L, sample = 600L, burnin = 200L, adapt = 300L, seed = 51L,
+    silent = TRUE, convergence_checks = NULL
+  )
+  h0 <- suppressWarnings(as.data.frame(hypothesis(fit, "tau(between) = 0", density_method = "qCMDE",
+                                 density_control = list(samples = 1200L), include_densities = TRUE)))
+  panel <- prepare_plot(fit, "posterior", "tau(between)", density_method = "qCMDE",
+                        density_control = list(n_points = 20L, samples = 1200L))$payload$curves
+  expect_equal(panel$x[1L], 0, tolerance = 0)
+  expect_equal(panel$y[1L], h0$posterior_density, tolerance = 1e-6)
+  expect_gt(panel$y[1L], 5)
+})
+
+test_that("R2 P2.5 & P3.1: bounded continuous roots with repeated Beta shares and shifted non-Beta fallback match exact integrals", {
+  d <- data.frame(y = 1:6 / 20, x = c(-1, 0, 1, -1, 0, 1), study = rep(1:2, each = 3L), drug = rep(1:3, 2L))
+  # R2 P2.5A: prior overlay on bounded Uniform(0.9, 1.1) root + two uniform shares
+  law_u <- prior_random(
+    root = random_variance_allocation("root", terms = c(study = "study", drug = "drug"),
+                                      sd = prior("uniform", list(.9, 1.1)), weights = c(1, 1)),
+    split = random_variance_allocation("split", terms = "study", target = "sd_component",
+                                       weights = c(1, 1), scale = "total_variance",
+                                       parent = allocation_ref("root", "study"))
+  )
+  fit_u <- brma.mv(yi = y, V = diag(.04, 6), random = list(~diag(1 + x | study), ~1 | drug),
+                   measure = "SMD", data = d, prior_heterogeneity = law_u, only_priors = TRUE)
+  cur <- prepare_plot(fit_u, "prior", "study: tau(x)", n_points = 25L,
+                      prior_range = c(0.01, 1), standardized_coefficients = TRUE)$payload$curves
+  ref <- vapply(cur$x, function(yv) {
+    stats::integrate(function(t) stats::dgamma(log(t / yv), 2, 2) / yv, max(yv, 0.9), 1.1, rel.tol = 1e-10)$value / 0.2
+  }, numeric(1))
+  expect_equal(cur$y, ref, tolerance = 1e-5)
+
+  # R2 P2.5B: inference on bounded Uniform(0.9, 1.1) root + two Beta(2, 1) shares
+  law_b2 <- prior_random(
+    root = random_variance_allocation("root", terms = c(study = "study", drug = "drug"),
+                                      sd = prior("uniform", list(.9, 1.1)), weights = c(2, 1)),
+    split = random_variance_allocation("split", terms = "study", target = "sd_component",
+                                       weights = c(1, 2), scale = "total_variance",
+                                       parent = allocation_ref("root", "study"))
+  )
+  fit_b2 <- brma.mv(
+    yi = y, V = diag(.04, 6), random = list(~diag(1 + x | study), ~1 | drug),
+    measure = "SMD", data = d, prior_effect = prior("point", list(0)),
+    prior_heterogeneity = law_b2, chains = 2L, adapt = 300L, burnin = 100L, sample = 300L,
+    seed = 72L, silent = TRUE, convergence_checks = NULL
+  )
+  h_pt <- as.data.frame(hypothesis(fit_b2, "study: tau(x) = 0.3", density_method = "KDE",
+                                   include_densities = TRUE, standardized_coefficients = TRUE))
+  h_lt <- as.data.frame(hypothesis(fit_b2, "study: tau(x) < 0.3",
+                                   include_probabilities = TRUE, standardized_coefficients = TRUE))
+  ref_d <- stats::integrate(function(t) stats::dgamma(log(t / 0.3), 2, 4) / 0.3, 0.9, 1.1, rel.tol = 1e-10)$value / 0.2
+  ref_p <- stats::integrate(function(t) stats::pgamma(2 * log(t / 0.3), 2, 2, lower.tail = FALSE),
+                            0.9, 1.1, rel.tol = 1e-10)$value / 0.2
+  expect_equal(h_pt$prior_density, ref_d, tolerance = 1e-6)
+  expect_equal(h_lt$prior_prob_alt, ref_p, tolerance = 1e-6)
+
+  # R2 P3.1: shifted continuous root in non-Beta fallback matches Beta(1, 1) and exact integral
+  s_unif <- list(
+    fixed = FALSE, shift = 1, slope = 1, law = prior("gamma", list(3, 3)),
+    split = list(law = prior("uniform", list(0, 1)), reverse = FALSE),
+    secondary = list(law = prior("uniform", list(0, 1)), reverse = FALSE)
+  )
+  for (at in c(0.2, 0.8)) {
+    ref_s <- stats::integrate(function(r) stats::dgamma(r, 3, 3) * stats::dgamma(log((1 + r) / at), 2, 2) / at,
+                              0, Inf, rel.tol = 1e-10)$value
+    expect_equal(RoBMA:::.scalar_probability(s_unif, at)$density, ref_s, tolerance = 1e-5)
+  }
+})

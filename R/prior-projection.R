@@ -61,7 +61,76 @@
   result
 }
 
+.beta_product_scale_density <- function(law, x) {
+  root <- law$root
+  slope <- law$slope
+  shift <- law$shift
+  alpha <- law$alpha
+  beta <- law$beta
+  b_sum <- sum(beta)
+  q_warp <- min(16, max(1, 2 / b_sum))
+  gl <- .gl_unit_rule(64L)
+  gl_fine <- .gl_unit_rule(128L)
+  eval_one <- function(at) {
+    if (!is.finite(at) || at < 0) return(0)
+    if (at == 0) {
+      splits <- Map(function(a, b) list(law = prior("beta", list(a, b)), reverse = FALSE), alpha, beta)
+      state <- list(fixed = FALSE, law = root, slope = slope, shift = shift,
+                    split = splits[[1L]],
+                    secondary = if (length(splits) >= 2L) splits[[2L]] else NULL,
+                    additional = if (length(splits) > 2L) splits[-(1:2)] else list())
+      val <- if (length(splits) == 1L) .split_zero_density(state, 1L) else .multi_split_zero_density(state, 1L)
+      return(if (is.finite(val)) val else 0)
+    }
+    r_cut <- (at - shift) / slope
+    if (slope > 0) {
+      p_lo <- BayesTools::bt_cdf(root, r_cut)
+      p_hi <- 1
+    } else {
+      p_lo <- 0
+      p_hi <- BayesTools::bt_cdf(root, r_cut)
+    }
+    if (p_hi <= p_lo) return(0)
+    span <- p_hi - p_lo
+    run_rule <- function(rule) {
+      p_grid <- if (slope > 0) p_lo + span * rule$x^q_warp else p_hi - span * rule$x^q_warp
+      jac_p <- span * q_warp * rule$x^(q_warp - 1)
+      T_val <- shift + slope * BayesTools::bt_quantile(root, p_grid)
+      ok <- is.finite(T_val) & T_val > at
+      if (!any(ok)) return(0)
+      u_val <- (at / T_val[ok])^2
+      lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, u_val)
+      use <- is.finite(lp)
+      if (!any(use)) return(0)
+      sum(exp(lp[use] + log(2 * at) - 2 * log(T_val[ok][use])) * jac_p[ok][use] * rule$w[ok][use])
+    }
+    d1 <- run_rule(gl)
+    d2 <- run_rule(gl_fine)
+    if (is.finite(d2) && abs(d2 - d1) <= 1e-5 * max(1, abs(d2))) return(d2)
+    run_rule(.gl_unit_rule(256L))
+  }
+  vapply(x, eval_one, numeric(1))
+}
+
+.beta_product_scale_range <- function(law) {
+  root <- law$root
+  slope <- law$slope
+  shift <- law$shift
+  t_q <- sort(shift + slope * BayesTools::bt_quantile(root, c(0.001, 0.999)))
+  hi <- max(0, t_q[2L])
+  if (!is.finite(hi) || hi <= 0) return(c(0, 1))
+  lo <- if (length(law$alpha) == 1L) {
+    max(0, t_q[1L]) * sqrt(stats::qbeta(0.001, law$alpha[1L], law$beta[1L]))
+  } else if (.is_iid_beta_one(law$alpha, law$beta)) {
+    max(0, t_q[1L]) * exp(-0.5 * stats::qgamma(0.999, length(law$alpha), law$alpha[1L]))
+  } else {
+    max(0, t_q[1L]) * sqrt(prod(stats::qbeta(0.01, law$alpha, law$beta)))
+  }
+  c(max(0, lo), hi)
+}
+
 .curve_range <- function(law) {
+  if (law$distribution == "beta_product_scale") return(.beta_product_scale_range(law))
   if (law$distribution == "direction") return(c(.001, .999))
   if (law$distribution == "rotation") return(c(-.999, .999))
   if (law$distribution == "product") return(c(.001, .999))
@@ -217,6 +286,7 @@
 
 .prior_pdf <- function(law, x) {
   switch(law$distribution, integrated = .integrated_values(law, x, TRUE),
+         beta_product_scale = .beta_product_scale_density(law, x),
          direction = .direction_density(law, x),
          rotation = vapply(x, function(at) .rotation_probability(law$state, at)$density, 0),
          mapped = .mapped_density(law, x), product = .fraction_density(law, x),
