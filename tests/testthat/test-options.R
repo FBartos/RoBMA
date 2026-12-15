@@ -59,8 +59,8 @@ test_that("public contrast matrices agree with the fitted design across axes", {
     d <- BayesTools::bt_design(~group, data.frame(group = factor(levels)))
     expect_identical(unname(d$matrix[, -1L, drop = FALSE]), centered)
   }
-  expect_error(contr.meandif(1), class = "RoBMA_input_error")
-  expect_error(contr.independent(3, NA), class = "RoBMA_input_error")
+  expect_error(contr.meandif(1), class = "bt_error")
+  expect_error(contr.independent(3, NA), class = "bt_error")
 })
 
 test_that("the fit remembers requested and effective sampler policies independently", {

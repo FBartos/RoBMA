@@ -170,19 +170,3 @@ estimate_unit_information_sd <- function(sei, ni) {
   if (!is.finite(result) || result == 0) .invalid("The unit information SD cannot be represented. Rescale the response.")
   result
 }
-
-.factor_contrast <- function(n, contrasts, type) {
-  .flag(contrasts, "contrasts")
-  if (!is.null(dim(n))) .invalid("Supply a level count or a vector of levels.")
-  k <- if (length(n) == 1L) n else length(n)
-  if (!is.numeric(k) || !is.finite(k) || k != floor(k) || k < 2L) {
-    .invalid("Not enough degrees of freedom to define contrasts.")
-  }
-  if (!contrasts || type == "independent") return(diag(k))
-  plan <- BayesTools::bt_design(~group, data.frame(group = factor(seq_len(k))), contrast = type)
-  plan$contrasts$group
-}
-
-contr.meandif <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "meandif")
-contr.orthonormal <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "orthonormal")
-contr.independent <- function(n, contrasts = TRUE) .factor_contrast(n, contrasts, "independent")

@@ -1,6 +1,6 @@
 useDynLib(RoBMA, .registration=TRUE, .fixes="C_")
 importFrom(BayesTools,bt_fit,bt_refit,bt_model,bt_record,bt_samples,bt_sample_info,bt_project,bt_test)
-importFrom(BayesTools,bt_design,bt_design_at,bt_basis,bt_grid,bt_law_jags,prior,prior_factor)
+importFrom(BayesTools,bt_design,bt_design_at,bt_basis,bt_grid,bt_law_jags,prior,prior_factor,contr.independent,contr.meandif,contr.orthonormal)
 importFrom(stats,setNames,coef,predict,update)
 importFrom(loo,loo,waic)
 importFrom(posterior,as_draws_matrix,as_draws_array)
