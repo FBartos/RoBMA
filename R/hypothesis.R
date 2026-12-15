@@ -1,3 +1,626 @@
+# Exact floating-point expansion sum of products sum(ws * xs) using
+# Veltkamp-Dekker TwoProd and Shewchuk Grow-Expansion + Compress.
+.exact_sum_prods <- function(ws, xs) {
+  split_c <- 134217729
+  grow <- function(exp_vec, b) {
+    if (b == 0) return(exp_vec)
+    n_e <- length(exp_vec)
+    if (n_e == 0L) return(b)
+    q <- b
+    out <- numeric(n_e + 1L)
+    k <- 0L
+    for (i in seq_len(n_e)) {
+      a <- exp_vec[i]
+      s <- q + a
+      bv <- s - q
+      err <- (q - (s - bv)) + (a - bv)
+      if (!is.finite(err)) err <- 0
+      if (err != 0) {
+        k <- k + 1L
+        out[k] <- err
+      }
+      q <- s
+    }
+    if (q != 0 || k == 0L) {
+      k <- k + 1L
+      out[k] <- q
+    }
+    out[seq_len(k)]
+  }
+  e <- numeric(0)
+  for (i in seq_along(ws)) {
+    wi <- unname(ws[i])
+    xi <- unname(xs[i])
+    if (wi == 0 || xi == 0) next
+    p <- wi * xi
+    cw <- split_c * wi
+    wh <- cw - (cw - wi)
+    wl <- wi - wh
+    cx <- split_c * xi
+    xh <- cx - (cx - xi)
+    xl <- xi - xh
+    ep <- ((wh * xh - p) + wh * xl + wl * xh) + wl * xl
+    if (!is.finite(ep)) ep <- 0
+    e <- grow(e, ep)
+    e <- grow(e, p)
+  }
+  if (!length(e)) return(0)
+  if (length(e) > 1L) {
+    q <- e[length(e)]
+    top <- numeric(length(e))
+    b_idx <- length(e)
+    for (i in seq.int(length(e) - 1L, 1L, by = -1L)) {
+      s <- q + e[i]
+      bv <- s - q
+      err <- (q - (s - bv)) + (e[i] - bv)
+      if (!is.finite(err)) err <- 0
+      if (err != 0) {
+        top[b_idx] <- s
+        b_idx <- b_idx - 1L
+        q <- err
+      } else {
+        q <- s
+      }
+    }
+    top[b_idx] <- q
+    e2 <- top[b_idx:length(e)]
+    k <- 0L
+    out <- numeric(length(e2))
+    q <- e2[1L]
+    if (length(e2) > 1L) {
+      for (i in 2L:length(e2)) {
+        s <- q + e2[i]
+        bv <- s - q
+        err <- (q - (s - bv)) + (e2[i] - bv)
+        if (!is.finite(err)) err <- 0
+        if (err != 0) {
+          k <- k + 1L
+          out[k] <- err
+        }
+        q <- s
+      }
+    }
+    k <- k + 1L
+    out[k] <- q
+    e <- out[seq_len(k)]
+  }
+  e[length(e)]
+}
+
+.offset_parts <- function(x) {
+  if (!is.null(x$offset_w)) {
+    keep <- x$offset_w != 0 & x$offset_x != 0
+    return(list(w = unname(as.numeric(x$offset_w[keep])), x = unname(as.numeric(x$offset_x[keep]))))
+  }
+  val <- if (is.null(x$offset)) 0 else x$offset
+  if (val == 0) list(w = numeric(0), x = numeric(0)) else list(w = 1, x = unname(as.numeric(val)))
+}
+
+.offset_parts_norm <- function(offset) {
+  if (is.null(offset)) return(list(w = numeric(0), x = numeric(0)))
+  if (is.list(offset) && all(c("w", "x") %in% names(offset))) {
+    keep <- offset$w != 0 & offset$x != 0
+    return(list(w = unname(as.numeric(offset$w[keep])), x = unname(as.numeric(offset$x[keep]))))
+  }
+  keep <- offset != 0
+  list(w = rep(1, sum(keep)), x = unname(as.numeric(offset[keep])))
+}
+
+.offset_value <- function(off) {
+  off <- .offset_parts_norm(off)
+  if (!length(off$w)) return(0)
+  .add_const_offset(0, off)
+}
+
+# Add exact offset terms to a vector of linear projections using Knuth TwoSum
+# (matching bt_project's compensated projection arithmetic).
+.add_const_offset <- function(values, off) {
+  off <- .offset_parts_norm(off)
+  if (!length(off$w)) return(values)
+  s <- as.numeric(values)
+  err <- numeric(length(s))
+  for (i in seq_along(off$w)) {
+    p <- off$w[i] * off$x[i]
+    t_s <- s + p
+    v <- t_s - s
+    es <- (s - (t_s - v)) + (p - v)
+    es[!is.finite(es)] <- 0
+    s <- t_s
+    err <- err + es
+  }
+  s + err
+}
+
+# Exact comparison of two canonical boundaries b1, b2:
+# sign((at1 - sum(w1 * x1)) / piv1 - (at2 - sum(w2 * x2)) / piv2).
+# Rescales pivots and values by exact powers of 2 and uses TwoProd splitting
+# so triple products never suffer intermediate rounding, overflow, or underflow.
+.exact_boundary_cmp <- function(b1, b2) {
+  p1 <- abs(b1$piv); p2 <- abs(b2$piv)
+  s1 <- sign(b1$piv); s2 <- sign(b2$piv)
+  ep <- floor(log2(max(p1, p2)))
+  sp <- 2^(-ep)
+  p1s <- p1 * sp; p2s <- p2 * sp
+  o1 <- .offset_parts_norm(b1$offset)
+  o2 <- .offset_parts_norm(b2$offset)
+  all_vals <- abs(c(b1$at, b2$at, o1$w * o1$x, o2$w * o2$x))
+  all_vals <- all_vals[is.finite(all_vals) & all_vals > 0]
+  sv <- if (length(all_vals)) 2^(-floor(log2(max(all_vals)))) else 1
+  split_c <- 134217729
+  ws <- c(s1 * p2s, -s2 * p1s)
+  xs <- c(b1$at * sv, b2$at * sv)
+  add_scaled <- function(mult, ow, ox) {
+    if (!length(ow)) return(NULL)
+    for (k in seq_along(ow)) {
+      ak <- mult; bk <- ow[k]
+      # Scale bk and xk cleanly so ak * bk cannot overflow/underflow before TwoProd.
+      eb <- if (bk != 0) floor(log2(abs(bk))) else 0
+      bks <- bk * 2^(-eb)
+      xks <- ox[k] * (sv * 2^eb)
+      prod_ab <- ak * bks
+      ca <- split_c * ak; ah <- ca - (ca - ak); al <- ak - ah
+      cb <- split_c * bks; bh <- cb - (cb - bks); bl <- bks - bh
+      ep_ab <- ((ah * bh - prod_ab) + ah * bl + al * bh) + al * bl
+      if (!is.finite(ep_ab)) ep_ab <- 0
+      ws <<- c(ws, prod_ab, ep_ab)
+      xs <<- c(xs, xks, xks)
+    }
+  }
+  add_scaled(-s1 * p2s, o1$w, o1$x)
+  add_scaled(s2 * p1s, o2$w, o2$x)
+  .exact_sum_prods(ws, xs)
+}
+
+# Exact decimal rational arithmetic (base 2^24 limbs + power-of-10 exponent)
+# for exact declared target-direction equivalence across factored, distributed,
+# and decimal-equivalent affine expressions.
+.bi_trim <- function(a) {
+  k <- length(a)
+  while (k > 1L && a[k] == 0) k <- k - 1L
+  a[seq_len(k)]
+}
+
+.bi_cmp <- function(a, b) {
+  a <- .bi_trim(a); b <- .bi_trim(b)
+  if (length(a) != length(b)) return(if (length(a) > length(b)) 1L else -1L)
+  for (i in seq.int(length(a), 1L, by = -1L)) {
+    if (a[i] != b[i]) return(if (a[i] > b[i]) 1L else -1L)
+  }
+  0L
+}
+
+.bi_add <- function(a, b) {
+  B <- 16777216
+  n <- max(length(a), length(b))
+  out <- numeric(n + 1L)
+  carry <- 0
+  for (i in seq_len(n)) {
+    s <- (if (i <= length(a)) a[i] else 0) + (if (i <= length(b)) b[i] else 0) + carry
+    if (s >= B) {
+      out[i] <- s - B
+      carry <- 1
+    } else {
+      out[i] <- s
+      carry <- 0
+    }
+  }
+  out[n + 1L] <- carry
+  .bi_trim(out)
+}
+
+.bi_sub <- function(a, b) {
+  B <- 16777216
+  n <- length(a)
+  out <- numeric(n)
+  borrow <- 0
+  for (i in seq_len(n)) {
+    d <- a[i] - (if (i <= length(b)) b[i] else 0) - borrow
+    if (d < 0) {
+      out[i] <- d + B
+      borrow <- 1
+    } else {
+      out[i] <- d
+      borrow <- 0
+    }
+  }
+  .bi_trim(out)
+}
+
+.bi_mul <- function(a, b) {
+  a <- .bi_trim(a); b <- .bi_trim(b)
+  if ((length(a) == 1L && a[1L] == 0) || (length(b) == 1L && b[1L] == 0)) return(0)
+  B <- 16777216
+  na <- length(a); nb <- length(b)
+  out <- numeric(na + nb)
+  for (i in seq_len(na)) {
+    ai <- a[i]
+    if (ai == 0) next
+    carry <- 0
+    for (j in seq_len(nb)) {
+      k <- i + j - 1L
+      p <- ai * b[j] + out[k] + carry
+      carry <- floor(p / B)
+      out[k] <- p - carry * B
+    }
+    out[i + nb] <- out[i + nb] + carry
+  }
+  .bi_trim(out)
+}
+
+.bi_mul_small <- function(a, m) {
+  if (m == 0 || (length(a) == 1L && a[1L] == 0)) return(0)
+  if (m == 1) return(a)
+  B <- 16777216
+  out <- numeric(length(a) + 1L)
+  carry <- 0
+  for (i in seq_along(a)) {
+    p <- a[i] * m + carry
+    carry <- floor(p / B)
+    out[i] <- p - carry * B
+  }
+  out[length(a) + 1L] <- carry
+  .bi_trim(out)
+}
+
+.bi_div_small <- function(a, m) {
+  B <- 16777216
+  n <- length(a)
+  q <- numeric(n)
+  rem <- 0
+  for (i in seq.int(n, 1L, by = -1L)) {
+    cur <- rem * B + a[i]
+    qi <- floor(cur / m)
+    q[i] <- qi
+    rem <- cur - qi * m
+  }
+  list(q = .bi_trim(q), r = rem)
+}
+
+.bi_mul_pow10 <- function(a, k) {
+  if (k <= 0L || (length(a) == 1L && a[1L] == 0)) return(a)
+  while (k >= 6L) {
+    a <- .bi_mul_small(a, 1000000)
+    k <- k - 6L
+  }
+  if (k > 0L) a <- .bi_mul_small(a, 10^k)
+  a
+}
+
+.rat_zero <- function() list(s = 0L, n = 0, d = 1, e = 0L)
+
+.rat_norm <- function(s, n, d, e) {
+  n <- .bi_trim(n); d <- .bi_trim(d)
+  if (s == 0L || (length(n) == 1L && n[1L] == 0)) return(.rat_zero())
+  repeat {
+    dv <- .bi_div_small(n, 10)
+    if (dv$r != 0) break
+    n <- dv$q
+    e <- e + 1L
+  }
+  repeat {
+    dv <- .bi_div_small(d, 10)
+    if (dv$r != 0) break
+    d <- dv$q
+    e <- e - 1L
+  }
+  if (length(n) == 1L && length(d) == 1L) {
+    x <- n[1L]; y <- d[1L]
+    while (y != 0) {
+      r <- x %% y
+      x <- y
+      y <- r
+    }
+    if (x > 1) {
+      n <- n[1L] / x
+      d <- d[1L] / x
+    }
+  } else {
+    repeat {
+      if ((n[1L] %% 2) == 0 && (d[1L] %% 2) == 0) {
+        n <- .bi_div_small(n, 2)$q
+        d <- .bi_div_small(d, 2)$q
+      } else break
+    }
+    repeat {
+      dn <- .bi_div_small(n, 5); dd <- .bi_div_small(d, 5)
+      if (dn$r == 0 && dd$r == 0) {
+        n <- dn$q; d <- dd$q
+      } else break
+    }
+  }
+  list(s = as.integer(sign(s)), n = n, d = d, e = as.integer(e))
+}
+
+.rat_int <- function(k) {
+  if (k == 0) return(.rat_zero())
+  .rat_norm(if (k > 0) 1L else -1L, abs(k), 1, 0L)
+}
+
+.rat_parse <- function(str) {
+  s <- trimws(str)
+  sgn <- 1L
+  if (startsWith(s, "-")) {
+    sgn <- -1L
+    s <- substring(s, 2L)
+  } else if (startsWith(s, "+")) {
+    s <- substring(s, 2L)
+  }
+  parts <- strsplit(s, "[eE]", perl = TRUE)[[1L]]
+  mant <- parts[1L]
+  exp_p <- if (length(parts) == 2L) as.integer(parts[2L]) else 0L
+  if (is.na(exp_p)) return(NULL)
+  dot_p <- strsplit(mant, ".", fixed = TRUE)[[1L]]
+  int_s <- dot_p[1L]
+  frac_s <- if (length(dot_p) == 2L) dot_p[2L] else ""
+  digs <- paste0(int_s, frac_s)
+  e <- exp_p - nchar(frac_s)
+  digs <- sub("^0+", "", digs)
+  if (!nzchar(digs)) return(.rat_zero())
+  n <- 0
+  pos <- 1L
+  len <- nchar(digs)
+  while (pos <= len) {
+    end <- min(len, pos + 5L)
+    chunk <- substr(digs, pos, end)
+    n <- .bi_add(.bi_mul_small(n, 10^(end - pos + 1L)), as.numeric(chunk))
+    pos <- end + 1L
+  }
+  .rat_norm(sgn, n, 1, e)
+}
+
+.rat_neg <- function(a) {
+  if (a$s == 0L) return(a)
+  a$s <- -a$s
+  a
+}
+
+.rat_add <- function(a, b) {
+  if (is.null(a) || is.null(b)) return(NULL)
+  if (a$s == 0L) return(b)
+  if (b$s == 0L) return(a)
+  de <- a$e - b$e
+  if (abs(de) > 200L) return(NULL)
+  e_lo <- min(a$e, b$e)
+  na <- if (de > 0L) .bi_mul_pow10(a$n, de) else a$n
+  nb <- if (de < 0L) .bi_mul_pow10(b$n, -de) else b$n
+  if (identical(a$d, b$d)) {
+    t1 <- na; t2 <- nb; den <- a$d
+  } else {
+    t1 <- .bi_mul(na, b$d)
+    t2 <- .bi_mul(nb, a$d)
+    den <- .bi_mul(a$d, b$d)
+  }
+  if (a$s == b$s) {
+    .rat_norm(a$s, .bi_add(t1, t2), den, e_lo)
+  } else {
+    cmp <- .bi_cmp(t1, t2)
+    if (cmp == 0L) return(.rat_zero())
+    if (cmp > 0L) .rat_norm(a$s, .bi_sub(t1, t2), den, e_lo)
+    else .rat_norm(b$s, .bi_sub(t2, t1), den, e_lo)
+  }
+}
+
+.rat_mul <- function(a, b) {
+  if (is.null(a) || is.null(b)) return(NULL)
+  if (a$s == 0L || b$s == 0L) return(.rat_zero())
+  .rat_norm(a$s * b$s, .bi_mul(a$n, b$n), .bi_mul(a$d, b$d), a$e + b$e)
+}
+
+.rat_div <- function(a, b) {
+  if (is.null(a) || is.null(b) || b$s == 0L) return(NULL)
+  if (a$s == 0L) return(.rat_zero())
+  .rat_norm(a$s * b$s, .bi_mul(a$n, b$d), .bi_mul(a$d, b$n), a$e - b$e)
+}
+
+.rat_eq <- function(a, b) {
+  if (is.null(a) || is.null(b) || a$s != b$s) return(FALSE)
+  if (a$s == 0L) return(TRUE)
+  de <- a$e - b$e
+  if (abs(de) > 200L) return(FALSE)
+  na <- if (de > 0L) .bi_mul_pow10(a$n, de) else a$n
+  nb <- if (de < 0L) .bi_mul_pow10(b$n, -de) else b$n
+  .bi_cmp(.bi_mul(na, b$d), .bi_mul(nb, a$d)) == 0L
+}
+
+.bi_to_double_scaled <- function(a) {
+  a <- .bi_trim(a)
+  k <- length(a)
+  if (k == 1L) return(list(val = a[1L], exp2 = 0L))
+  # Keep top 3 limbs (> 72 bits > 53-bit double precision) with power-of-2 shift.
+  take <- seq.int(max(1L, k - 2L), k)
+  v <- 0
+  for (i in rev(take)) v <- v * 16777216 + a[i]
+  list(val = v, exp2 = 24L * (take[1L] - 1L))
+}
+
+.rat_to_double <- function(a) {
+  if (is.null(a) || a$s == 0L) return(0)
+  ns <- .bi_to_double_scaled(a$n)
+  ds <- .bi_to_double_scaled(a$d)
+  v <- (ns$val / ds$val) * 2^(ns$exp2 - ds$exp2)
+  if (a$e != 0L) {
+    if (abs(a$e) <= 300L) {
+      v <- v * 10^a$e
+    } else {
+      v <- exp(log(v) + a$e * log(10))
+    }
+  }
+  a$s * v
+}
+
+.rat_proportional <- function(u, v) {
+  if (is.null(u) || is.null(v) || !length(u) || !identical(names(u), names(v))) return(FALSE)
+  if (length(u) == 1L) return(TRUE)
+  u1 <- u[[1L]]; v1 <- v[[1L]]
+  for (k in 2L:length(u)) {
+    if (!.rat_eq(.rat_mul(u1, v[[k]]), .rat_mul(u[[k]], v1))) return(FALSE)
+  }
+  TRUE
+}
+
+.wrap_num_literals <- function(text) {
+  chars <- strsplit(text, "", fixed = TRUE)[[1L]]
+  n <- length(chars)
+  out <- character(0)
+  i <- 1L
+  is_dig <- function(ch) ch >= "0" && ch <= "9"
+  is_id_start <- function(ch) (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || ch == "_"
+  is_id_cont <- function(ch) is_id_start(ch) || is_dig(ch) || ch == "."
+  while (i <= n) {
+    ch <- chars[i]
+    if (ch %in% c("'", '"', "\u0060")) {
+      q <- ch
+      j <- i + 1L
+      while (j <= n && chars[j] != q) j <- j + 1L
+      if (j <= n) j <- j + 1L
+      out <- c(out, paste0(chars[i:(j - 1L)], collapse = ""))
+      i <- j
+    } else if (ch == "[" || ch == "{") {
+      close_ch <- if (ch == "[") "]" else "}"
+      depth <- 1L
+      j <- i + 1L
+      while (j <= n && depth > 0L) {
+        if (chars[j] == ch) depth <- depth + 1L
+        else if (chars[j] == close_ch) depth <- depth - 1L
+        j <- j + 1L
+      }
+      out <- c(out, paste0(chars[i:(j - 1L)], collapse = ""))
+      i <- j
+    } else if (is_id_start(ch) || (ch == "." && (i == n || !is_dig(chars[i + 1L])))) {
+      j <- i + 1L
+      while (j <= n && is_id_cont(chars[j])) j <- j + 1L
+      out <- c(out, paste0(chars[i:(j - 1L)], collapse = ""))
+      i <- j
+    } else if (is_dig(ch) || (ch == "." && i < n && is_dig(chars[i + 1L]))) {
+      j <- i
+      while (j <= n && is_dig(chars[j])) j <- j + 1L
+      if (j <= n && chars[j] == ".") {
+        j <- j + 1L
+        while (j <= n && is_dig(chars[j])) j <- j + 1L
+      }
+      if (j <= n && (chars[j] == "e" || chars[j] == "E")) {
+        k <- j + 1L
+        if (k <= n && (chars[k] == "+" || chars[k] == "-")) k <- k + 1L
+        if (k <= n && is_dig(chars[k])) {
+          j <- k
+          while (j <= n && is_dig(chars[j])) j <- j + 1L
+        }
+      }
+      lit <- paste0(chars[i:(j - 1L)], collapse = "")
+      out <- c(out, paste0(".__num__(\"", lit, "\")"))
+      i <- j
+    } else {
+      out <- c(out, ch)
+      i <- i + 1L
+    }
+  }
+  paste0(out, collapse = "")
+}
+
+.local_affine_labels <- function(text) {
+  pattern <- paste0("(\u0060[^\u0060]*\u0060)|",
+    "([[:alpha:]_.][[:alnum:]_.:]*(?:\\[[^][]+\\]|\\{[1-9][0-9]*\\}))")
+  at <- gregexpr(pattern, text, perl = TRUE)
+  tokens <- regmatches(text, at)[[1L]]
+  if (!length(tokens)) return(text)
+  wrap <- !startsWith(tokens, "\u0060")
+  tokens[wrap] <- gsub("\\[(['\"])([^'\"]+)\\1\\]$", "[\\2]", tokens[wrap], perl = TRUE)
+  if (any(wrap)) tokens[wrap] <- paste0("\u0060", tokens[wrap], "\u0060")
+  regmatches(text, at) <- list(tokens)
+  text
+}
+
+.parse_declared_exact <- function(text, leaf_map, calls) {
+  tryCatch({
+    text <- trimws(text)
+    if (text %in% names(leaf_map)) {
+      return(setNames(list(.rat_int(1L)), leaf_map[[text]]))
+    }
+    wrapped <- .wrap_num_literals(.local_affine_labels(text))
+    expr <- parse(text = wrapped, keep.source = FALSE)
+    if (length(expr) != 1L) return(NULL)
+    unwrap_node <- function(nd) {
+      if (is.call(nd) && is.symbol(nd[[1L]]) && identical(as.character(nd[[1L]]), ".__num__")) {
+        return(as.numeric(nd[[2L]]))
+      }
+      if (is.call(nd)) {
+        for (k in seq_along(nd)) nd[[k]] <- unwrap_node(nd[[k]])
+      }
+      nd
+    }
+    mk_scalar <- function(r) list(terms = list(), scalar = r)
+    mk_leaf <- function(name) {
+      id <- leaf_map[[name]]
+      if (is.null(id)) stop("unmapped")
+      list(terms = setNames(list(.rat_int(1L)), id), scalar = .rat_zero())
+    }
+    scale_e <- function(x, r) {
+      if (is.null(r)) stop("bad")
+      if (r$s == 0L) return(mk_scalar(.rat_zero()))
+      ts <- lapply(x$terms, .rat_mul, b = r)
+      if (any(vapply(ts, is.null, logical(1)))) stop("bad")
+      sc <- .rat_mul(x$scalar, r)
+      if (is.null(sc)) stop("bad")
+      list(terms = ts, scalar = sc)
+    }
+    add_e <- function(a, b) {
+      keys <- sort(union(names(a$terms), names(b$terms)))
+      ts <- list()
+      for (k in keys) {
+        va <- a$terms[[k]]; vb <- b$terms[[k]]
+        v <- if (is.null(va)) vb else if (is.null(vb)) va else .rat_add(va, vb)
+        if (is.null(v)) stop("bad")
+        if (v$s != 0L) ts[[k]] <- v
+      }
+      sc <- .rat_add(a$scalar, b$scalar)
+      if (is.null(sc)) stop("bad")
+      list(terms = ts, scalar = sc)
+    }
+    visit <- function(node) {
+      if (is.call(node) && is.symbol(node[[1L]]) && identical(as.character(node[[1L]]), ".__num__")) {
+        r <- .rat_parse(node[[2L]])
+        if (is.null(r)) stop("bad")
+        return(mk_scalar(r))
+      }
+      if (is.numeric(node) && length(node) == 1L && is.finite(node)) {
+        r <- .rat_parse(sprintf("%.17g", node))
+        if (is.null(r)) stop("bad")
+        return(mk_scalar(r))
+      }
+      if (is.symbol(node)) return(mk_leaf(as.character(node)))
+      if (!is.call(node) || !is.symbol(node[[1L]])) stop("bad")
+      op <- as.character(node[[1L]])
+      if (op %in% calls) {
+        return(mk_leaf(gsub(", ", ",", deparse1(unwrap_node(node)), fixed = TRUE)))
+      }
+      if (op == "(" && length(node) == 2L) return(visit(node[[2L]]))
+      if (op == ":" && length(node) == 3L) return(mk_leaf(deparse1(unwrap_node(node))))
+      if (op == "[" && length(node) == 3L) {
+        nd <- unwrap_node(node)
+        return(mk_leaf(paste0(nd[[2L]], "[", nd[[3L]], "]")))
+      }
+      a <- visit(node[[2L]])
+      if (length(node) == 2L) return(if (op == "-") scale_e(a, .rat_int(-1L)) else a)
+      b <- visit(node[[3L]])
+      if (op == "+") return(add_e(a, b))
+      if (op == "-") return(add_e(a, scale_e(b, .rat_int(-1L))))
+      if (!length(b$terms)) {
+        if (op == "/") {
+          inv <- .rat_div(.rat_int(1L), b$scalar)
+          if (is.null(inv)) stop("bad")
+          return(scale_e(a, inv))
+        }
+        return(scale_e(a, b$scalar))
+      }
+      if (!length(a$terms) && op == "*") return(scale_e(b, a$scalar))
+      stop("bad")
+    }
+    res <- visit(expr[[1L]])
+    if (!length(res$terms)) return(list())
+    res$terms[order(names(res$terms))]
+  }, error = function(e) NULL)
+}
+
 .level_selector <- function(name, level, labels) {
   parts <- trimws(strsplit(level, ",", fixed = TRUE)[[1L]])
   if (length(parts) > 1L && all(grepl("=", parts, fixed = TRUE))) {
@@ -88,7 +711,25 @@
       x$declared_scale <- x$declared_scale * multiple
     }
   }
+  if (!is.null(x$declared_exact)) {
+    if (multiple == 0) {
+      x$declared_exact <- list()
+    } else if (multiple == -1) {
+      x$declared_exact <- lapply(x$declared_exact, .rat_neg)
+    } else if (multiple != 1) {
+      rm <- .rat_parse(sprintf("%.17g", multiple))
+      x$declared_exact <- if (is.null(rm)) NULL else lapply(x$declared_exact, .rat_mul, b = rm)
+    }
+  }
+  off <- .offset_parts(x)
   x$offset <- x$offset * multiple
+  if (multiple == 0 || !length(off$w)) {
+    x$offset_w <- numeric(0)
+    x$offset_x <- numeric(0)
+  } else {
+    x$offset_w <- off$w * multiple
+    x$offset_x <- off$x
+  }
   x
 }
 
@@ -102,16 +743,41 @@
 }
 
 .affine_sum <- function(a, b) {
+  oa <- .offset_parts(a)
+  ob <- .offset_parts(b)
   if (!length(a$weights)) {
     b$offset <- b$offset + a$offset
+    b$offset_w <- c(ob$w, oa$w)
+    b$offset_x <- c(ob$x, oa$x)
     return(b)
   }
   if (!length(b$weights)) {
     a$offset <- a$offset + b$offset
+    a$offset_w <- c(oa$w, ob$w)
+    a$offset_x <- c(oa$x, ob$x)
     return(a)
   }
   if (!identical(names(a$weights), names(b$weights))) .invalid("These targets use different coordinate systems.")
   a$offset <- a$offset + b$offset
+  a$offset_w <- c(oa$w, ob$w)
+  a$offset_x <- c(oa$x, ob$x)
+  if (!is.null(a$declared_exact) && !is.null(b$declared_exact)) {
+    keys <- sort(union(names(a$declared_exact), names(b$declared_exact)))
+    ts <- list()
+    ok_ex <- TRUE
+    for (k in keys) {
+      va <- a$declared_exact[[k]]; vb <- b$declared_exact[[k]]
+      v <- if (is.null(va)) vb else if (is.null(vb)) va else .rat_add(va, vb)
+      if (is.null(v)) {
+        ok_ex <- FALSE
+        break
+      }
+      if (v$s != 0L) ts[[k]] <- v
+    }
+    a$declared_exact <- if (ok_ex) ts else NULL
+  } else {
+    a$declared_exact <- NULL
+  }
   if (!is.null(a$declared_base) && !is.null(b$declared_base)) {
     if (!length(a$declared_base)) {
       a$declared_base <- b$declared_base
@@ -160,6 +826,7 @@
 # Parse the expression but never evaluate it in R. Only affine arithmetic
 # and literal scalar references can become target coordinates.
 .affine <- function(text, object, standardized, component) {
+  leaf_map <- list()
   label <- function(name) {
     item <- .operand(object, name, standardized, component)
     if (!is.null(item$gate)) item$parts <- setNames(list(item$weights), item$gate)
@@ -169,8 +836,12 @@
       if (!is.null(item$cases)) paste0("scalar:", item$term) else "",
       sep = "|"
     )
+    leaf_map[[name]] <<- leaf_id
     item$declared_base <- setNames(1, leaf_id)
     item$declared_scale <- 1
+    item$declared_exact <- setNames(list(.rat_int(1L)), leaf_id)
+    item$offset_w <- numeric(0)
+    item$offset_x <- numeric(0)
     item
   }
   text <- trimws(text)
@@ -178,14 +849,19 @@
   if (!is.null(context$component_scale) && !is.null(.scale_reference(context, text))) return(label(text))
   if (grepl("^\\((mu|log_tau)\\) ", text)) return(label(text))
   if (.component_coordinate(context$mv, text) %in% .scalar_catalog(context) || !is.null(.random_id(context, text))) return(label(text))
-  tryCatch(BayesTools::bt_affine(text, label, .affine_scale, .affine_sum,
-    calls=c("tau","tau2","tau2_prop","tau_mult","tau2_mult","rho","rho_total")),
+  calls <- c("tau", "tau2", "tau2_prop", "tau_mult", "tau2_mult", "rho", "rho_total")
+  res <- tryCatch(BayesTools::bt_affine(text, label, .affine_scale, .affine_sum, calls = calls),
     BayesTools_hypothesis_statement = function(e) {
       # Only convert syntax failures from the shared parser. A condition
       # raised by the domain resolver already identifies the target error.
       if (inherits(e, "bt_error")) .invalid(conditionMessage(e))
       stop(e)
     })
+  if (length(res$weights)) {
+    exact_decl <- .parse_declared_exact(text, leaf_map, calls)
+    if (!is.null(exact_decl)) res$declared_exact <- exact_decl
+  }
+  res
 }
 
 .project_target <- function(a, target, conditional) {
@@ -203,9 +879,9 @@
   result
 }
 
-.prior_at <- function(a, target, threshold, conditional, need = "all") {
-  if (!is.null(target$cases)) return(.scalar_prior(target, threshold, conditional, need = need))
-  BayesTools::bt_linear_probability(a$fit$model, target$weights, threshold, conditional, target$gate)
+.prior_at <- function(a, target, threshold, conditional, need = "all", offset = 0) {
+  if (!is.null(target$cases)) return(.scalar_prior(target, threshold, conditional, need = need, offset = offset))
+  BayesTools::bt_linear_probability(a$fit$model, target$weights, threshold, conditional, target$gate, offset = offset)
 }
 
 # Partition probabilities for a single atomic prior component (point mass or
@@ -231,23 +907,32 @@
 }
 
 # Partition probabilities on target's OWN raw scale at strictly increasing
-# thresholds t_1 < ... < t_m (no /pivot * pivot round-trip). Deterministic
-# scalar branches are evaluated forward in output coordinates without threshold
-# inversion. When separate_atoms = TRUE, continuous cells and discrete atoms
-# are returned separately so logical regions can test atoms per leaf.
+# thresholds t_1 < ... < t_m (no /pivot * pivot round-trip), or at explicit
+# per-leaf boundary specifications without rescaling or offset collapsing.
+# Deterministic scalar branches are evaluated forward in output coordinates.
 .prior_partition_masses <- function(a, target, thresholds, conditional, separate_atoms = FALSE,
-                                    eval_weights = NULL) {
-  m_b <- length(thresholds)
+                                    eval_weights = NULL, offset = 0, boundary_specs = NULL) {
+  use_specs <- !is.null(boundary_specs)
+  m_b <- if (use_specs) length(boundary_specs) else length(thresholds)
   if (m_b == 0L && !separate_atoms) return(1)
   if (!is.null(target$cases)) {
     branches <- .scalar_prior_cases(target, conditional, expand_scale_shift = TRUE)
     probs <- vapply(branches, function(x) x$probability, 0)
     wt_vec <- probs / sum(probs)
+    off <- .offset_parts_norm(offset)
+    off_val <- .offset_value(off)
     w <- unname(target$weights[1L])
     pos_w <- w > 0
-    y_vec <- thresholds / w
-    if (isTRUE(target$logged)) y_vec <- exp(y_vec)
-    x_vec <- if (target$power == 2L) ifelse(y_vec >= 0, sqrt(pmax(0, y_vec)), y_vec) else y_vec
+    is_plain_scalar <- function(s, tgt) {
+      !isTRUE(s$fixed) && is.null(s$split) && is.null(s$secondary) && is.null(s$exchange) &&
+        is.null(s$rotation) && is.null(s$scale_shift) && is.null(s$correlation) &&
+        !isTRUE(tgt$logged) && tgt$power == 1L
+    }
+    if (!use_specs) {
+      y_vec <- (thresholds - off_val) / w
+      if (isTRUE(target$logged)) y_vec <- exp(y_vec)
+      x_vec <- if (target$power == 2L) ifelse(y_vec >= 0, sqrt(pmax(0, y_vec)), y_vec) else y_vec
+    }
     mass <- numeric(2L * m_b + 1L)
     atoms <- list()
     for (k in seq_along(branches)) {
@@ -256,8 +941,20 @@
       if (!is.null(raw_val)) {
         if (separate_atoms) {
           atoms[[length(atoms) + 1L]] <- list(probability = wt_vec[k], raw_value = raw_val)
+        } else if (use_specs) {
+          bel_v <- abv_v <- atm_v <- numeric(m_b)
+          for (i in seq_len(m_b)) {
+            sp <- boundary_specs[[i]]
+            out_val <- .add_const_offset(.scalar_forward_value(raw_val, sp$target), sp$offset)
+            b_i <- as.numeric(out_val < sp$at)
+            a_i <- as.numeric(out_val > sp$at)
+            atm_v[i] <- as.numeric(out_val == sp$at)
+            bel_v[i] <- if (isTRUE(sp$flip)) a_i else b_i
+            abv_v[i] <- if (isTRUE(sp$flip)) b_i else a_i
+          }
+          mass <- mass + wt_vec[k] * .cells_from_component(bel_v, abv_v, atm_v)
         } else {
-          out_val <- .scalar_forward_value(raw_val, target)
+          out_val <- .add_const_offset(.scalar_forward_value(raw_val, target), off)
           mass <- mass + wt_vec[k] * .cells_from_component(
             as.numeric(out_val < thresholds),
             as.numeric(out_val > thresholds),
@@ -270,24 +967,56 @@
         mass[1L] <- mass[1L] + wt_vec[k]
         next
       }
-      bel_v <- abv_v <- atm_v <- numeric(m_b)
-      for (i in seq_len(m_b)) {
-        p <- .scalar_probability(s, x_vec[i], need = "probability")
-        bel_v[i] <- if (pos_w) p$below else p$above
-        abv_v[i] <- if (pos_w) p$above else p$below
-        atm_v[i] <- p$atom
+      if (use_specs) {
+        bel_v <- abv_v <- atm_v <- numeric(m_b)
+        for (i in seq_len(m_b)) {
+          sp <- boundary_specs[[i]]
+          t_sp <- sp$target
+          w_sp <- unname(t_sp$weights[1L])
+          off_sp <- .offset_parts_norm(sp$offset)
+          if (is_plain_scalar(s, t_sp)) {
+            off_s <- if (s$shift == 0) off_sp else list(w = c(off_sp$w, w_sp), x = c(off_sp$x, s$shift))
+            p <- BayesTools::bt_law_probability(s$law, sp$at, scale = w_sp * s$slope, offset = off_s)
+            b_i <- p$below[1L]; a_i <- p$above[1L]; atm_i <- p$atom[1L]
+          } else {
+            y_i <- (sp$at - .offset_value(off_sp)) / w_sp
+            if (isTRUE(t_sp$logged)) y_i <- exp(y_i)
+            x_i <- if (t_sp$power == 2L && y_i >= 0) sqrt(y_i) else y_i
+            p <- .scalar_probability(s, x_i, need = "probability")
+            b_i <- if (w_sp > 0) p$below else p$above
+            a_i <- if (w_sp > 0) p$above else p$below
+            atm_i <- p$atom
+          }
+          bel_v[i] <- if (isTRUE(sp$flip)) a_i else b_i
+          abv_v[i] <- if (isTRUE(sp$flip)) b_i else a_i
+          atm_v[i] <- atm_i
+        }
+        mass <- mass + wt_vec[k] * .cells_from_component(bel_v, abv_v, atm_v)
+      } else if (is_plain_scalar(s, target)) {
+        off_s <- if (s$shift == 0) off else list(w = c(off$w, w), x = c(off$x, s$shift))
+        p <- BayesTools::bt_law_probability(s$law, thresholds, scale = w * s$slope, offset = off_s)
+        mass <- mass + wt_vec[k] * .cells_from_component(p$below, p$above, p$atom)
+      } else {
+        bel_v <- abv_v <- atm_v <- numeric(m_b)
+        for (i in seq_len(m_b)) {
+          p <- .scalar_probability(s, x_vec[i], need = "probability")
+          bel_v[i] <- if (pos_w) p$below else p$above
+          abv_v[i] <- if (pos_w) p$above else p$below
+          atm_v[i] <- p$atom
+        }
+        mass <- mass + wt_vec[k] * .cells_from_component(bel_v, abv_v, atm_v)
       }
-      mass <- mass + wt_vec[k] * .cells_from_component(bel_v, abv_v, atm_v)
     }
     if (separate_atoms) return(list(continuous = mass, atoms = atoms))
     return(mass)
   }
   BayesTools::bt_linear_partition(a$fit$model, target$weights, thresholds, conditional, target$gate,
-                                  separate_atoms = separate_atoms, eval_weights = eval_weights)
+                                  separate_atoms = separate_atoms, eval_weights = eval_weights,
+                                  offset = offset, boundary_specs = boundary_specs)
 }
 
-.point_evidence <- function(a, target, threshold, conditional, method, control, label) {
-  prior <- .prior_at(a, target, threshold, conditional, need = "density")
+.point_evidence <- function(a, target, threshold, conditional, method, control, label, offset = 0) {
+  prior <- .prior_at(a, target, threshold, conditional, need = "density", offset = offset)
   if (prior$atom > 0) {
     stop(errorCondition("A point mass at this null precludes a Savage-Dickey comparison. Resolve inclusion first.",
       class = c("BayesTools_point_mass_at_null", "BayesTools_linear_target_unavailable", "BayesTools_hypothesis_ordinate",
@@ -305,6 +1034,7 @@
   z <- .project_target(a, target, conditional)
   active <- !as.logical(z$atom)
   requested <- threshold
+  threshold <- threshold - .offset_value(offset)
   jacobian <- 1
   variance_zero <- FALSE
   if (is.null(target$cases)) {
@@ -391,55 +1121,96 @@
   }
   tree <- visit(lhs)
   use_decl <- all(vapply(parts, function(p) .same_target_direction(p, parts[[1L]])$declared, logical(1)))
-  piv_of <- function(p) if (use_decl) p$declared_pivot else p$pivot
+  piv_of <- .common_pivot_fn(parts, use_decl)
   ref_idx <- which.max(abs(vapply(parts, piv_of, 0)))
   ref <- parts[[ref_idx]]
   for (part in parts) {
     if (!.same_target_direction(part, ref)$ok || !setequal(part$groups, ref$groups) ||
         !identical(part$event, ref$event)) .hypothesis_invalid("Logical regions need one scalar target and inclusion event.")
   }
-  # Project each leaf onto ref$target's OWN raw scale, avoiding /pivot * pivot
-  # rounding when pivots match up to sign so exact structural atoms are preserved.
-  ref_ranges <- vector("list", length(parts))
-  ref_incs <- vector("list", length(parts))
-  ref_piv <- piv_of(ref)
-  for (i in seq_along(parts)) {
-    part <- parts[[i]]
-    part_piv <- piv_of(part)
-    if (part_piv == ref_piv) {
-      ref_ranges[[i]] <- part$raw_range
-      ref_incs[[i]] <- part$raw_inclusive
-    } else if (part_piv == -ref_piv) {
-      ref_ranges[[i]] <- rev(-part$raw_range)
-      ref_incs[[i]] <- rev(part$raw_inclusive)
-    } else {
-      sc <- ref_piv / part_piv
-      rr <- part$raw_range * sc
-      if (sc < 0) {
-        ref_ranges[[i]] <- rev(rr)
-        ref_incs[[i]] <- rev(part$raw_inclusive)
-      } else {
-        ref_ranges[[i]] <- rr
-        ref_incs[[i]] <- part$raw_inclusive
+  # Keep every leaf boundary in its own unrescaled coordinates and uncollapsed
+  # offset, ordered on the positively oriented canonical axis u without ever
+  # multiplying a boundary by ref_piv / part_piv.
+  unique_specs <- list()
+  insert_spec <- function(sp) {
+    n_u <- length(unique_specs)
+    if (n_u == 0L) {
+      unique_specs[[1L]] <<- sp
+      return(invisible(NULL))
+    }
+    pos <- n_u + 1L
+    for (k in seq_len(n_u)) {
+      cmp <- .exact_boundary_cmp(sp, unique_specs[[k]])
+      if (cmp == 0) return(invisible(NULL))
+      if (cmp < 0) {
+        pos <- k
+        break
       }
     }
+    if (pos == n_u + 1L) {
+      unique_specs[[n_u + 1L]] <<- sp
+    } else {
+      unique_specs <<- c(unique_specs[seq_len(pos - 1L)], list(sp), unique_specs[pos:n_u])
+    }
+    invisible(NULL)
   }
-  boundaries <- sort(unique(unlist(lapply(ref_ranges, function(rr) rr[is.finite(rr)]))))
+  leaf_lo_rec <- vector("list", length(parts))
+  leaf_hi_rec <- vector("list", length(parts))
+  leaf_u_inc <- vector("list", length(parts))
+  for (i in seq_along(parts)) {
+    part <- parts[[i]]
+    piv_i <- piv_of(part)
+    rr <- part$orig_range
+    ii <- part$orig_inclusive
+    if (piv_i > 0) {
+      lo_at <- rr[1L]; lo_inc <- ii[1L]
+      hi_at <- rr[2L]; hi_inc <- ii[2L]
+      flip_i <- FALSE
+    } else {
+      lo_at <- rr[2L]; lo_inc <- ii[2L]
+      hi_at <- rr[1L]; hi_inc <- ii[1L]
+      flip_i <- TRUE
+    }
+    leaf_u_inc[[i]] <- c(lo_inc, hi_inc)
+    if (is.finite(lo_at)) {
+      sp <- list(weights = part$target$weights, target = part$target, at = lo_at,
+                 offset = part$const_offset, piv = piv_i, flip = flip_i)
+      leaf_lo_rec[[i]] <- sp
+      insert_spec(sp)
+    }
+    if (is.finite(hi_at)) {
+      sp <- list(weights = part$target$weights, target = part$target, at = hi_at,
+                 offset = part$const_offset, piv = piv_i, flip = flip_i)
+      leaf_hi_rec[[i]] <- sp
+      insert_spec(sp)
+    }
+  }
+  find_spec_idx <- function(sp) {
+    if (is.null(sp)) return(0L)
+    for (k in seq_along(unique_specs)) {
+      if (.exact_boundary_cmp(sp, unique_specs[[k]]) == 0) return(k)
+    }
+    0L
+  }
+  leaf_lo_idx <- vapply(leaf_lo_rec, find_spec_idx, integer(1))
+  leaf_hi_idx <- vapply(leaf_hi_rec, find_spec_idx, integer(1))
+  m_u <- length(unique_specs)
   a <- .inference_context(object)
   is_linear <- is.null(ref$target$cases)
   eval_w <- if (is_linear) lapply(parts, function(part) part$target$weights) else NULL
-  part_res <- .prior_partition_masses(a, ref$target, boundaries, conditional,
-                                      separate_atoms = TRUE, eval_weights = eval_w)
+  part_res <- .prior_partition_masses(a, ref$target, numeric(0), conditional,
+                                      separate_atoms = TRUE, eval_weights = eval_w,
+                                      boundary_specs = unique_specs)
   mass_cont <- part_res$continuous
   cells <- seq_along(mass_cont)
   evaluate <- function(node, sample) {
     if (!is.null(node$index)) {
-      part <- parts[[node$index]]
+      idx <- node$index
+      part <- parts[[idx]]
       if (sample) return(part$indicator)
-      rr <- ref_ranges[[node$index]]
-      ii <- ref_incs[[node$index]]
-      lower <- 2L * match(rr[1L], boundaries, nomatch = 0L)
-      upper <- 2L * match(rr[2L], boundaries, nomatch = length(boundaries) + 1L)
+      ii <- leaf_u_inc[[idx]]
+      lower <- if (leaf_lo_idx[idx] == 0L) 0L else 2L * leaf_lo_idx[idx]
+      upper <- if (leaf_hi_idx[idx] == 0L) 2L * (m_u + 1L) else 2L * leaf_hi_idx[idx]
       return((cells > lower | (ii[1L] & cells == lower)) &
              (cells < upper | (ii[2L] & cells == upper)))
     }
@@ -463,8 +1234,9 @@
         } else {
           .scalar_forward_value(atom$raw_value, part$target)
         }
-        rr <- part$raw_range
-        ii <- part$raw_inclusive
+        val <- .add_const_offset(val, part$const_offset)
+        rr <- part$orig_range
+        ii <- part$orig_inclusive
         (val > rr[1L] || (ii[1L] && val == rr[1L])) &&
           (val < rr[2L] || (ii[2L] && val == rr[2L]))
       }, logical(1))
@@ -514,14 +1286,33 @@
     if (length(lower$weights) || length(upper$weights) || !all(op %in% c("<", "<=")) ||
         lower$offset >= upper$offset) .invalid("Specify an increasing interval with numeric endpoints.")
     label <- terms[2L]
-    bounds <- c(lower$offset, upper$offset) - target$offset
+    orig_bounds <- c(lower$offset, upper$offset)
+    const_offset <- .offset_parts(target)
+    bounds <- orig_bounds - target$offset
   } else {
-    target <- parse_side(terms[1L])
+    left <- parse_side(terms[1L])
     right <- parse_side(terms[2L])
     label <- terms[1L]
-    if (!length(target$weights) && length(right$weights)) label <- terms[2L]
-    target <- .affine_sum(target, .affine_scale(right, -1))
-    bounds <- -target$offset
+    if (!length(left$weights) && length(right$weights)) label <- terms[2L]
+    lo_off <- .offset_parts(left)
+    ro_off <- .offset_parts(right)
+    simple_const <- function(off) !length(off$w) || (length(off$w) == 1L && abs(off$w[1L]) == 1)
+    if (!length(right$weights) && simple_const(ro_off)) {
+      target <- left
+      orig_bounds <- right$offset
+      const_offset <- lo_off
+      bounds <- orig_bounds - target$offset
+    } else if (!length(left$weights) && length(right$weights) && simple_const(lo_off)) {
+      target <- .affine_scale(right, -1)
+      orig_bounds <- -left$offset
+      const_offset <- .offset_parts(target)
+      bounds <- orig_bounds - target$offset
+    } else {
+      target <- .affine_sum(left, .affine_scale(right, -1))
+      orig_bounds <- 0
+      const_offset <- .offset_parts(target)
+      bounds <- -target$offset
+    }
   }
   if (length(target$dynamic)) {
     target$dynamic <- target$dynamic[names(target$dynamic) %in% names(target$weights)[target$weights != 0]]
@@ -537,19 +1328,23 @@
   kind <- if (point) "point" else "region"
   if (point) {
     range <- rep(bounds, 2L)
+    orig_range <- rep(orig_bounds, 2L)
     inclusive <- c(TRUE, TRUE)
   } else if (length(op) == 2L) {
     range <- bounds
+    orig_range <- orig_bounds
     inclusive <- op == "<="
   } else {
     lower <- startsWith(op, ">")
     range <- if (lower) c(bounds, Inf) else c(-Inf, bounds)
+    orig_range <- if (lower) c(orig_bounds, Inf) else c(-Inf, orig_bounds)
     inclusive <- rep(endsWith(op, "="), 2L)
   }
-  # Preserve exact raw bounds/inclusivity for atom-exact partitions while also
-  # keeping the canonical axis for cross-statement disjointness checks.
+  # Preserve exact uncollapsed bounds/offsets and inclusivity for prior
+  # evaluation and atom-exact partitions while keeping the canonical axis.
   raw_range <- range
   raw_inclusive <- inclusive
+  orig_inclusive <- inclusive
   pivot <- unname(target$weights[which.max(abs(target$weights))])
   range <- range / pivot
   if (pivot < 0) {
@@ -564,7 +1359,15 @@
   pos_inclusive <- if (pivot < 0) rev(raw_inclusive) else raw_inclusive
   decl_pivot <- NULL
   decl_dir <- NULL
-  if (!is.null(target$declared_base) && length(target$declared_base)) {
+  decl_exact <- target$declared_exact
+  if (!is.null(decl_exact) && length(decl_exact)) {
+    decl_exact <- decl_exact[order(names(decl_exact))]
+    decl_vals <- vapply(decl_exact, .rat_to_double, numeric(1))
+    pk <- names(decl_vals)[which.max(abs(decl_vals))]
+    piv_r <- decl_exact[[pk]]
+    decl_pivot <- unname(decl_vals[[pk]])
+    decl_dir <- setNames(vapply(decl_exact, function(r) .rat_to_double(.rat_div(r, piv_r)), numeric(1)), names(decl_exact))
+  } else if (!is.null(target$declared_base) && length(target$declared_base)) {
     decl <- target$declared_base[order(names(target$declared_base))]
     base_piv <- unname(decl[which.max(abs(decl))])
     decl_dir <- decl / base_piv
@@ -575,10 +1378,14 @@
                 range = range, inclusive = inclusive,
                 pivot = pivot, target = target,
                 raw_range = raw_range, raw_inclusive = raw_inclusive,
+                orig_range = orig_range, orig_inclusive = orig_inclusive,
+                const_offset = const_offset,
                 pos_pivot = pos_pivot, pos_range = pos_range, pos_inclusive = pos_inclusive,
-                declared_pivot = decl_pivot, declared_direction = decl_dir)
+                declared_pivot = decl_pivot, declared_direction = decl_dir,
+                declared_exact = decl_exact)
   if (point) {
-    result <- .point_evidence(a, target, bounds, conditional, method, control, label)
+    result <- .point_evidence(a, target, orig_bounds, conditional, method, control, label,
+                              offset = const_offset)
     if (is.null(target$gate)) piece$groups <- result$contributors
     piece$event <- result$event
     piece$score <- -result$log_bf
@@ -591,10 +1398,10 @@
     piece$negated <- op[1L] == "!="
   } else {
     z <- .project_target(a, target, conditional)
-    x <- as.numeric(z$values)
+    x <- .add_const_offset(as.numeric(z$values), const_offset)
     if (length(op) == 2L) {
       if (!leaf) {
-        mass <- .prior_partition_masses(a, target, bounds, conditional)
+        mass <- .prior_partition_masses(a, target, orig_bounds, conditional, offset = const_offset)
         sel <- c(FALSE, op[1L] == "<=", TRUE, op[2L] == "<=", FALSE)
         p <- sum(mass[sel])
         p_comp <- sum(mass[!sel])
@@ -602,12 +1409,12 @@
         p <- NA_real_
         p_comp <- NA_real_
       }
-      inside <- (x > bounds[1L] | op[1L] == "<=" & x == bounds[1L]) &
-                (x < bounds[2L] | op[2L] == "<=" & x == bounds[2L])
+      inside <- (x > orig_bounds[1L] | op[1L] == "<=" & x == orig_bounds[1L]) &
+                (x < orig_bounds[2L] | op[2L] == "<=" & x == orig_bounds[2L])
       other <- paste0("not (", lhs, ")")
     } else {
       if (!leaf) {
-        mass <- .prior_partition_masses(a, target, bounds, conditional)
+        mass <- .prior_partition_masses(a, target, orig_bounds, conditional, offset = const_offset)
         p <- if (startsWith(op, ">")) mass[3L] else mass[1L]
         p_comp <- if (startsWith(op, ">")) mass[1L] else mass[3L]
         if (endsWith(op, "=")) p <- p + mass[2L] else p_comp <- p_comp + mass[2L]
@@ -615,8 +1422,8 @@
         p <- NA_real_
         p_comp <- NA_real_
       }
-      inside <- switch(op, ">" = x > bounds, ">=" = x >= bounds,
-                           "<" = x < bounds, "<=" = x <= bounds)
+      inside <- switch(op, ">" = x > orig_bounds, ">=" = x >= orig_bounds,
+                           "<" = x < orig_bounds, "<=" = x <= orig_bounds)
       inverse <- switch(op, ">" = "<=", ">=" = "<", "<" = ">=", "<=" = ">")
       other <- paste(terms[1L], inverse, terms[2L])
     }
@@ -642,32 +1449,25 @@
   stop(errorCondition(message, class = "BayesTools_hypothesis_statement", call = NULL))
 }
 
-.exact_cross_diff <- function(a1, b1, a2, b2) {
-  if (a1 == 0 || b1 == 0) return(-sign(a2) * sign(b2))
-  if (a2 == 0 || b2 == 0) return(sign(a1) * sign(b1))
-  ea <- floor(log2(max(abs(a1), abs(a2))))
-  eb <- floor(log2(max(abs(b1), abs(b2))))
-  sa <- 2^(-ea)
-  sb <- 2^(-eb)
-  x1 <- a1 * sa; y1 <- b1 * sb
-  x2 <- a2 * sa; y2 <- b2 * sb
-  split_c <- 134217729
-  p1 <- x1 * y1
-  cx1 <- split_c * x1; x1h <- cx1 - (cx1 - x1); x1l <- x1 - x1h
-  cy1 <- split_c * y1; y1h <- cy1 - (cy1 - y1); y1l <- y1 - y1h
-  e1 <- ((x1h * y1h - p1) + x1h * y1l + x1l * y1h) + x1l * y1l
-  p2 <- x2 * y2
-  cx2 <- split_c * x2; x2h <- cx2 - (cx2 - x2); x2l <- x2 - x2h
-  cy2 <- split_c * y2; y2h <- cy2 - (cy2 - y2); y2l <- y2 - y2h
-  e2 <- ((x2h * y2h - p2) + x2h * y2l + x2l * y2h) + x2l * y2l
-  dp <- p1 - p2
-  if (abs(dp) > 4 * .Machine$double.eps * max(abs(p1), abs(p2))) return(dp)
-  dp + (e1 - e2)
+.common_pivot_fn <- function(parts, use_decl) {
+  first <- parts[[1L]]
+  if (use_decl && !is.null(first$declared_exact) && length(first$declared_exact)) {
+    vals <- vapply(first$declared_exact, .rat_to_double, numeric(1))
+    pk <- names(vals)[which.max(abs(vals))]
+    return(function(p) .rat_to_double(p$declared_exact[[pk]]))
+  }
+  if (use_decl) return(function(p) p$declared_pivot)
+  pk <- names(first$target$weights)[which.max(abs(first$target$weights))]
+  function(p) unname(p$target$weights[[pk]])
 }
 
 .same_target_direction <- function(a, b) {
-  same_decl <- !is.null(a$declared_direction) && !is.null(b$declared_direction) &&
-    identical(a$declared_direction, b$declared_direction)
+  same_decl <- if (!is.null(a$declared_exact) && !is.null(b$declared_exact)) {
+    .rat_proportional(a$declared_exact, b$declared_exact)
+  } else {
+    !is.null(a$declared_direction) && !is.null(b$declared_direction) &&
+      identical(a$declared_direction, b$declared_direction)
+  }
   list(ok = identical(a$direction, b$direction) || same_decl, declared = same_decl)
 }
 
@@ -684,29 +1484,31 @@
       b <- pieces[[j]]
       separated <- function(left, right) {
         use_decl <- .same_target_direction(left, right)$declared
-        p_l_s <- if (use_decl) left$declared_pivot else left$pivot
-        p_r_s <- if (use_decl) right$declared_pivot else right$pivot
-        r_l <- if (p_l_s < 0) -left$raw_range[1L] else left$raw_range[2L]
-        l_r <- if (p_r_s < 0) -right$raw_range[2L] else right$raw_range[1L]
-        if (!is.finite(r_l) || !is.finite(l_r)) return(FALSE)
-        inc_l <- if (p_l_s < 0) left$raw_inclusive[1L] else left$raw_inclusive[2L]
-        inc_r <- if (p_r_s < 0) right$raw_inclusive[2L] else right$raw_inclusive[1L]
-        q_l <- r_l / abs(p_l_s)
-        q_r <- l_r / abs(p_r_s)
+        piv_fn <- .common_pivot_fn(list(left, right), use_decl)
+        p_l_s <- piv_fn(left)
+        p_r_s <- piv_fn(right)
+        at_l <- if (p_l_s < 0) left$orig_range[1L] else left$orig_range[2L]
+        at_r <- if (p_r_s < 0) right$orig_range[2L] else right$orig_range[1L]
+        if (!is.finite(at_l) || !is.finite(at_r)) return(FALSE)
+        inc_l <- if (p_l_s < 0) left$orig_inclusive[1L] else left$orig_inclusive[2L]
+        inc_r <- if (p_r_s < 0) right$orig_inclusive[2L] else right$orig_inclusive[1L]
+        num_l <- at_l - .offset_value(left$const_offset)
+        num_r <- at_r - .offset_value(right$const_offset)
+        q_l <- num_l / p_l_s
+        q_r <- num_r / p_r_s
         if (!is.finite(q_l) || !is.finite(q_r) ||
-            (r_l != 0 && q_l == 0) || (l_r != 0 && q_r == 0)) {
+            (num_l != 0 && q_l == 0) || (num_r != 0 && q_r == 0)) {
           .hypothesis_invalid("Hypothesis bounds are outside representable floating-point range.")
         }
         scale_q <- max(abs(q_l), abs(q_r))
         tol_q <- if (scale_q == 0) 0 else 8 * .Machine$double.eps * scale_q
         if (q_l < q_r - tol_q) return(TRUE)
         if (q_l > q_r + tol_q) return(FALSE)
-        if (p_l_s == p_r_s) {
-          return(r_l < l_r || (r_l == l_r && !(inc_l && inc_r)))
-        }
-        if (left$kind == "point" || right$kind == "point") {
-          cd <- .exact_cross_diff(r_l, abs(p_r_s), l_r, abs(p_l_s))
-          return(cd < 0 || (cd == 0 && !(inc_l && inc_r)))
+        if (left$kind == "point" || right$kind == "point" || p_l_s == p_r_s) {
+          b_l <- list(at = at_l, offset = left$const_offset, piv = p_l_s)
+          b_r <- list(at = at_r, offset = right$const_offset, piv = p_r_s)
+          cmp <- .exact_boundary_cmp(b_l, b_r)
+          return(cmp < 0 || (cmp == 0 && !(inc_l && inc_r)))
         }
         # Within a few ULPs across distinct pivots: verify disjointness directly
         # under the exact forward IEEE-754 inequalities on neighboring doubles.
@@ -719,14 +1521,31 @@
           q_r + (-4:4) * ulp_of(q_r)
         ))
         in_piece <- function(pk, p_s, u) {
-          v <- p_s * u
-          if (any(!is.finite(v))) {
-            .hypothesis_invalid("Hypothesis bounds are outside representable floating-point range.")
+          off <- .offset_parts_norm(pk$const_offset)
+          rr <- pk$orig_range
+          ii <- pk$orig_inclusive
+          if (!length(off$w)) {
+            v <- p_s * u
+            if (any(!is.finite(v))) {
+              .hypothesis_invalid("Hypothesis bounds are outside representable floating-point range.")
+            }
+            return((v > rr[1L] | (ii[1L] & v == rr[1L])) &
+                   (v < rr[2L] | (ii[2L] & v == rr[2L])))
           }
-          rr <- pk$raw_range
-          ii <- pk$raw_inclusive
-          (v > rr[1L] | (ii[1L] & v == rr[1L])) &
-            (v < rr[2L] | (ii[2L] & v == rr[2L]))
+          vapply(u, function(ui) {
+            if (!is.finite(p_s * ui)) {
+              .hypothesis_invalid("Hypothesis bounds are outside representable floating-point range.")
+            }
+            ok_lo <- if (is.finite(rr[1L])) {
+              d <- .exact_sum_prods(c(p_s, off$w, -1), c(ui, off$x, rr[1L]))
+              d > 0 || (ii[1L] && d == 0)
+            } else TRUE
+            ok_hi <- if (is.finite(rr[2L])) {
+              d <- .exact_sum_prods(c(p_s, off$w, -1), c(ui, off$x, rr[2L]))
+              d < 0 || (ii[2L] && d == 0)
+            } else TRUE
+            ok_lo && ok_hi
+          }, logical(1))
         }
         !any(in_piece(left, p_l_s, u_grid) & in_piece(right, p_r_s, u_grid))
       }
@@ -747,8 +1566,9 @@
       hits <- vapply(seq_along(pieces), function(k) {
         pk <- pieces[[k]]
         val <- if (is_linear) atom$values[k] else .scalar_forward_value(atom$raw_value, pk$target)
-        rr <- pk$raw_range
-        ii <- pk$raw_inclusive
+        val <- .add_const_offset(val, pk$const_offset)
+        rr <- pk$orig_range
+        ii <- pk$orig_inclusive
         (val > rr[1L] || (ii[1L] && val == rr[1L])) &&
           (val < rr[2L] || (ii[2L] && val == rr[2L]))
       }, logical(1))

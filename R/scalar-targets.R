@@ -1527,18 +1527,28 @@
   list(density = moment("density"), below = moment("below"), above = moment("above"), atom = 0)
 }
 
-.scalar_prior <- function(target, threshold, conditional, need = "all") {
+.scalar_prior <- function(target, threshold, conditional, need = "all", offset = 0) {
   w <- unname(target$weights[1L])
-  y <- threshold / w
+  off <- .offset_parts_norm(offset)
+  off_val <- .offset_value(off)
+  y <- (threshold - off_val) / w
   if (isTRUE(target$logged)) y <- exp(y)
   branches <- .scalar_prior_cases(target, conditional, expand_scale_shift = TRUE)
   probability <- vapply(branches, function(x) x$probability, 0)
   values <- vapply(branches, function(s) {
     raw_val <- .scalar_raw_point_value(s)
     if (!is.null(raw_val)) {
-      out_val <- .scalar_forward_value(raw_val, target)
+      out_val <- .add_const_offset(.scalar_forward_value(raw_val, target), off)
       return(c(density = 0, below = as.numeric(out_val < threshold),
                above = as.numeric(out_val > threshold), atom = as.numeric(out_val == threshold)))
+    }
+    if (!isTRUE(s$fixed) && is.null(s$split) && is.null(s$secondary) && is.null(s$exchange) &&
+        is.null(s$rotation) && is.null(s$scale_shift) && is.null(s$correlation) &&
+        !isTRUE(target$logged) && target$power == 1L) {
+      off_s <- if (s$shift == 0) off else list(w = c(off$w, w), x = c(off$x, s$shift))
+      p <- BayesTools::bt_law_probability(s$law, threshold, scale = w * s$slope, offset = off_s)
+      return(c(density = unname(p$density[1L]), below = unname(p$below[1L]),
+               above = unname(p$above[1L]), atom = unname(p$atom[1L])))
     }
     x <- if (target$power == 2L && y >= 0) sqrt(y) else y
     p <- .scalar_probability(s, x, need = need)

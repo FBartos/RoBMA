@@ -1571,3 +1571,120 @@ test_that("R11 P1.1, P1.2, P2.1, P2.2, P2.3 & P2.4: outer widths, single-law off
     )
   }
 })
+
+test_that("R12 P1.1, P1.2, P1.3 & P2.3: scaled uniform residuals, unrescaled logical boundaries, literal offsets, and distributed decimal contrasts", {
+  pt <- function(v) prior("point", list(v))
+  be <- function(a, b) prior("beta", list(a, b))
+  un <- function(a, b) prior("uniform", list(a, b))
+
+  # P1.2 & P1.3 on fitted brma with point(0.2) intercept and Beta(1, 0.1) moderator
+  d_b <- expand.grid(x = c(-1, 1), block = 1:12)
+  d_b$se <- 0.45
+  d_b$y <- 0.2 + 0.76 * d_b$x + rep(c(0.1, -0.03, 0.05, -0.14), each = 2L)
+  fit_b <- brma(
+    yi = y, sei = se, data = d_b, measure = "SMD", mods = ~ x,
+    prior_effect = pt(0.2), prior_mods = list(x = be(1, 0.1)), prior_heterogeneity = pt(0),
+    standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 400L, adapt = 200L, burnin = 150L,
+    seed = 930L, silent = TRUE, convergence_checks = NULL
+  )
+  ref_p <- 0.2^0.1 - (2^(-54))^0.1
+  ref_d <- 0.1 * (2^(-54))^(-0.9)
+  h_base <- hypothesis(fit_b, "1 < intercept + x < 1.2", conditional = FALSE, include_probabilities = TRUE)
+  expect_equal(h_base$prior_prob_alt, ref_p, tolerance = 1e-13)
+  for (st in c(
+    "intercept + x < 1.2 & intercept + x > 1",
+    "intercept + x < 1.2 & 7*(intercept + x) > 7",
+    "7*(intercept + x) > 7 & intercept + x < 1.2",
+    "intercept + x < 1.2 & -7*(intercept + x) < -7",
+    "!(intercept + x >= 1.2 | -7*(intercept + x) >= -7)",
+    "1 < 0.2 + x < 1.2",
+    "0.2 + x < 1.2 & x > 0.8",
+    "0.2 + x < 1.2 & 7*(0.2 + x) > 7",
+    "1.2 > 0.2 + x & 0.2 + x > 1"
+  )) {
+    h_st <- hypothesis(fit_b, st, conditional = FALSE, include_probabilities = TRUE)
+    expect_equal(h_st$prior_prob_alt, ref_p, tolerance = 1e-13)
+    expect_equal(h_st$BF10, h_base$BF10, tolerance = 1e-12)
+  }
+
+  for (st in c("intercept + x = 1.2", "0.2 + x = 1.2", "1.2 = 0.2 + x", "0.2 + 2*x = 1.2 + x")) {
+    h_pt <- hypothesis(fit_b, st, conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+    expect_equal(h_pt$prior_density, ref_d, tolerance = 1e-12)
+  }
+
+  # P1.2 & P1.3 on standalone scalar_posterior
+  x_sc <- seq(0.002, 0.998, length.out = 499L)
+  for (st in c(
+    "1 < x + 0.2 < 1.2",
+    "x + 0.2 < 1.2 & 7*(x + 0.2) > 7",
+    "x + 0.2 < 1.2 & -7*(x + 0.2) < -7"
+  )) {
+    h_sc <- hypothesis(x_sc, st, parameter = "x", prior = be(1, 0.1), include_probabilities = TRUE)
+    expect_equal(h_sc$prior_prob_alt, ref_p, tolerance = 1e-13)
+  }
+  h_sc_pt <- hypothesis(x_sc, "x + 0.2 = 1.2", parameter = "x", prior = be(1, 0.1), include_densities = TRUE)
+  expect_equal(h_sc_pt$prior_density, ref_d, tolerance = 1e-12)
+
+  # P1.1 propagation in RoBMA: scaled uniform outside exact support fails consistently with or without fixed zero
+  d_u <- d_b
+  d_u$y <- 0.26 * d_u$x + rep(c(0.1, -0.03, 0.05, -0.14), each = 2L)
+  fit_u <- brma(
+    yi = y, sei = se, data = d_u, measure = "SMD", mods = ~ x,
+    prior_effect = pt(0), prior_mods = list(x = un(0, 0.3)), prior_heterogeneity = pt(0),
+    standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 400L, adapt = 200L, burnin = 150L,
+    seed = 931L, silent = TRUE, convergence_checks = NULL
+  )
+  for (md in c("KDE", "qCMDE")) {
+    for (st in c("3*x = 0.9", "intercept + 3*x = 0.9", "10*x = 3", "intercept + 10*x = 3")) {
+      expect_error(
+        hypothesis(fit_u, st, conditional = FALSE, density_method = md),
+        class = "BayesTools_zero_ordinate"
+      )
+    }
+  }
+
+  # P2.3: distributed and decimal-equivalent contrasts on standardized predictors
+  d_std <- expand.grid(x = 1:10, z = c(-1, 1), block = 1:3)
+  d_std$se <- 0.35
+  d_std$y <- 0.01 * (d_std$x - 5) + 0.03 * d_std$z + rep(c(0.1, -0.12, 0.02), each = 20L)
+  n_std <- prior("normal", list(0, 0.35))
+  fit_std <- brma(
+    yi = y, sei = se, data = d_std, measure = "SMD", mods = ~ x + z,
+    prior_effect = n_std, prior_mods = list(x = n_std, z = n_std),
+    prior_heterogeneity = pt(0), standardize_continuous_predictors = TRUE,
+    chains = 2L, sample = 500L, adapt = 200L, burnin = 150L,
+    seed = 926L, silent = TRUE, convergence_checks = NULL
+  )
+  for (a in c("0.1", "0.2", "0.7")) {
+    base_e <- paste0("x - ", a, "*z")
+    dist_e <- paste0("3*x - 3*(", a, "*z)")
+    expect_equal(
+      hypothesis(fit_std, paste(dist_e, "< 0 vs", base_e, ">= 0"))$BF10,
+      hypothesis(fit_std, paste(base_e, "< 0 vs", base_e, ">= 0"))$BF10,
+      tolerance = 1e-12
+    )
+    expect_equal(
+      hypothesis(fit_std, paste(dist_e, "< 0 vs 0 <=", base_e, "< 0.05 vs", base_e, ">= 0.05"))$BF10,
+      hypothesis(fit_std, paste(base_e, "< 0 vs 0 <=", base_e, "< 0.05 vs", base_e, ">= 0.05"))$BF10,
+      tolerance = 1e-12
+    )
+    expect_equal(
+      hypothesis(fit_std, paste(dist_e, "< 0 &", base_e, "> -0.1"))$BF10,
+      hypothesis(fit_std, paste(base_e, "< 0 &", base_e, "> -0.1"))$BF10,
+      tolerance = 1e-12
+    )
+  }
+  ref_01 <- hypothesis(fit_std, "x - 0.1*z < 0 vs x - 0.1*z >= 0")$BF10
+  for (eq_e in c("3*x - 0.3*z", "3*x - 3*0.1*z", "3*x - 3*(0.1*z) + 0*x", "3*(x - 0.1*z) + x - x")) {
+    expect_equal(hypothesis(fit_std, paste(eq_e, "< 0 vs x - 0.1*z >= 0"))$BF10, ref_01, tolerance = 1e-12)
+  }
+  for (bad_st in c(
+    "3*(x - 1.001*z) < 0 vs x - z >= 0",
+    "x - 0.100000000001*z < 0 vs x - 0.1*z >= 0",
+    "3*x - 0.30000000000001*z < 0 vs x - 0.1*z >= 0"
+  )) {
+    expect_error(hypothesis(fit_std, bad_st), class = "BayesTools_hypothesis_statement")
+  }
+})
