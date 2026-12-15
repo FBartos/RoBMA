@@ -1220,3 +1220,112 @@ test_that("R8 P1.3, P2.1 & P2.2: nearly centered scale_shift, singular upper bou
   h_g25 <- hypothesis(fit_g25, "x + z = 0.3", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
   expect_equal(h_g25$prior_density, stats::dgamma(0.3, 0.5, 1), tolerance = 1e-6)
 })
+
+test_that("R9 P1.1, P2.1, P2.2 & P2.3: multi-coordinate atoms, multiway validation, boundary limits, and weighted decimal singular contrasts", {
+  pt <- function(v) prior("point", list(v))
+
+  # P1.1: multi-coordinate fixed atom 0.1 + 0.2 + 0.3 == 0.6 agrees across prior & posterior under unequal pivots
+  d_m <- expand.grid(x = c(-1, 1), z = c(-1, 1), u = c(-1, 1), rep = 1:4)
+  d_m$se <- 0.35
+  d_m$y <- 0.1 + 0.2 * d_m$x + 0.3 * d_m$z - 0.07 * d_m$u + rep(c(-0.1, 0.12, -0.17, 0.15), each = 8L)
+  fit_m <- BMA(
+    yi = y, sei = se, data = d_m, measure = "SMD", mods = ~ x + z + u,
+    prior_effect = pt(0.1), prior_effect_null = NULL,
+    prior_mods = list(x = pt(0.2), z = pt(0.3), u = prior("normal", list(0, 0.2))),
+    prior_mods_null = list(x = NULL, z = NULL, u = pt(0)),
+    prior_heterogeneity = pt(0), prior_heterogeneity_null = NULL,
+    standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 600L, adapt = 200L, burnin = 150L,
+    seed = 901L, silent = TRUE, convergence_checks = NULL
+  )
+  h_a <- hypothesis(fit_m, "3*intercept + 3*x + 3*z + 3*u > -3 & intercept + x + z + u <= 0.6",
+                    conditional = FALSE, include_probabilities = TRUE)
+  h_b <- hypothesis(fit_m, "intercept + x + z + u > -1 & 10*intercept + 10*x + 10*z + 10*u <= 6",
+                    conditional = FALSE, include_probabilities = TRUE)
+  h_c <- hypothesis(fit_m, "!(intercept + x + z + u > 0.6 | 3*intercept + 3*x + 3*z + 3*u <= -3)",
+                    conditional = FALSE, include_probabilities = TRUE)
+  expect_equal(h_a$prior_prob_alt, h_b$prior_prob_alt, tolerance = 1e-12)
+  expect_equal(h_a$posterior_prob_alt, h_b$posterior_prob_alt, tolerance = 1e-12)
+  expect_equal(h_a$BF10, h_b$BF10, tolerance = 1e-12)
+  expect_equal(h_c$BF10, h_b$BF10, tolerance = 1e-12)
+
+  # P2.1: multiway validation rejects overlapping scaled atoms and accepts valid mixed-pivot partitions
+  set.seed(902)
+  d_mw <- data.frame(x = rep(1:10, 6L), se = 0.1)
+  d_mw$y <- stats::rnorm(nrow(d_mw), 0, 0.15)
+  fit_39 <- BMA(
+    yi = y, sei = se, data = d_mw, measure = "SMD", scale = ~ x,
+    prior_effect = pt(0), prior_effect_null = NULL,
+    prior_scale = list(x = prior("normal", list(0, 0.25))), prior_scale_null = list(x = pt(0)),
+    prior_heterogeneity = pt(0.39), prior_heterogeneity_null = NULL,
+    chains = 2L, sample = 600L, adapt = 200L, burnin = 150L,
+    seed = 902L, silent = TRUE, convergence_checks = NULL
+  )
+  expect_error(
+    hypothesis(fit_39, "3*tau <= 1.17 vs 0.39 <= tau < 0.42 vs tau >= 0.42", conditional = FALSE),
+    class = "BayesTools_hypothesis_statement"
+  )
+  h_valid39 <- hypothesis(fit_39, "3*tau < 1.17 vs 0.39 <= tau < 0.42 vs tau >= 0.42",
+                          conditional = FALSE, include_probabilities = TRUE)
+  expect_equal(sum(h_valid39$prior_prob_alt), 1, tolerance = 1e-12)
+  expect_equal(sum(h_valid39$posterior_prob_alt), 1, tolerance = 1e-12)
+
+  fit_11 <- BMA(
+    yi = y, sei = se, data = d_mw, measure = "SMD", scale = ~ x,
+    prior_effect = pt(0), prior_effect_null = NULL,
+    prior_scale = list(x = prior("normal", list(0, 0.25))), prior_scale_null = list(x = pt(0)),
+    prior_heterogeneity = pt(0.11), prior_heterogeneity_null = NULL,
+    chains = 2L, sample = 600L, adapt = 200L, burnin = 150L,
+    seed = 903L, silent = TRUE, convergence_checks = NULL
+  )
+  h_valid11 <- hypothesis(fit_11, "10*tau < 1.1 vs 0.11 <= tau < 0.12 vs tau >= 0.12",
+                          conditional = FALSE, include_probabilities = TRUE)
+  expect_equal(sum(h_valid11$prior_prob_alt), 1, tolerance = 1e-12)
+  expect_equal(sum(h_valid11$posterior_prob_alt), 1, tolerance = 1e-12)
+  expect_error(
+    hypothesis(fit_11, "tau <= 0.11 vs 1.1 <= 10*tau < 1.2 vs tau >= 0.12", conditional = FALSE),
+    class = "BayesTools_hypothesis_statement"
+  )
+
+  # P2.2: Gamma(0.5, 2) + Gamma(0.5, 2) at exact boundary 0 has prior density 2; Gamma(0.25, 2) raises infinite ordinate
+  d_b <- expand.grid(x = c(-1, 1), z = c(-1, 1), rep = 1:6)
+  d_b$se <- 0.35
+  d_b$y <- 0.05 * d_b$x + 0.03 * d_b$z + rep(c(-0.1, 0.2, -0.18, 0.15, -0.02, -0.05), each = 4L)
+  fit_g5 <- brma(
+    yi = y, sei = se, data = d_b, measure = "SMD", mods = ~ x + z,
+    prior_effect = pt(0), prior_mods = list(x = prior("gamma", list(0.5, 2)), z = prior("gamma", list(0.5, 2))),
+    prior_heterogeneity = pt(0), standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 500L, adapt = 200L, burnin = 150L,
+    seed = 904L, silent = TRUE, convergence_checks = NULL
+  )
+  h_g5_0 <- hypothesis(fit_g5, "x + z = 0", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  expect_equal(h_g5_0$prior_density, 2, tolerance = 1e-12)
+
+  fit_g25b <- brma(
+    yi = y, sei = se, data = d_b, measure = "SMD", mods = ~ x + z,
+    prior_effect = pt(0), prior_mods = list(x = prior("gamma", list(0.25, 2)), z = prior("gamma", list(0.25, 2))),
+    prior_heterogeneity = pt(0), standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 500L, adapt = 200L, burnin = 150L,
+    seed = 905L, silent = TRUE, convergence_checks = NULL
+  )
+  expect_error(
+    hypothesis(fit_g25b, "x + z = 0", conditional = FALSE, density_method = "KDE"),
+    class = "BayesTools_infinite_ordinate"
+  )
+
+  # P2.3: weighted singular Beta(1, 0.25) - 0.3 * Uniform(0, 1) = 0.7 resolves cleanly
+  d_bu <- expand.grid(x = c(-1, 1), z = c(-1, 1), rep = 1:6)
+  d_bu$se <- 0.35
+  d_bu$y <- 0.9 * d_bu$x + 0.62 * d_bu$z + rep(c(-0.1, 0.2, -0.18, 0.15, -0.02, -0.05), each = 4L)
+  fit_bu <- brma(
+    yi = y, sei = se, data = d_bu, measure = "SMD", mods = ~ x + z,
+    prior_effect = pt(0), prior_mods = list(x = prior("beta", list(1, 0.25)), z = prior("uniform", list(0, 1))),
+    prior_heterogeneity = pt(0), standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 500L, adapt = 200L, burnin = 150L,
+    seed = 906L, silent = TRUE, convergence_checks = NULL
+  )
+  h_dec <- hypothesis(fit_bu, "x - 0.3*z = 0.7", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  h_int <- hypothesis(fit_bu, "10*x - 3*z = 7", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  expect_equal(h_dec$prior_density, ((1 - 0.7)^0.25 - (2^(-54))^0.25) / 0.3, tolerance = 1e-6)
+  expect_equal(h_int$prior_density * 10, 0.3^(-0.75), tolerance = 1e-6)
+})

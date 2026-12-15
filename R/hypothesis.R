@@ -190,7 +190,8 @@
 # scalar branches are evaluated forward in output coordinates without threshold
 # inversion. When separate_atoms = TRUE, continuous cells and discrete atoms
 # are returned separately so logical regions can test atoms per leaf.
-.prior_partition_masses <- function(a, target, thresholds, conditional, separate_atoms = FALSE) {
+.prior_partition_masses <- function(a, target, thresholds, conditional, separate_atoms = FALSE,
+                                    eval_weights = NULL) {
   m_b <- length(thresholds)
   if (m_b == 0L && !separate_atoms) return(1)
   if (!is.null(target$cases)) {
@@ -237,7 +238,7 @@
     return(mass)
   }
   BayesTools::bt_linear_partition(a$fit$model, target$weights, thresholds, conditional, target$gate,
-                                  separate_atoms = separate_atoms)
+                                  separate_atoms = separate_atoms, eval_weights = eval_weights)
 }
 
 .point_evidence <- function(a, target, threshold, conditional, method, control, label) {
@@ -376,7 +377,10 @@
   }
   boundaries <- sort(unique(unlist(lapply(ref_ranges, function(rr) rr[is.finite(rr)]))))
   a <- .inference_context(object)
-  part_res <- .prior_partition_masses(a, ref$target, boundaries, conditional, separate_atoms = TRUE)
+  is_linear <- is.null(ref$target$cases)
+  eval_w <- if (is_linear) lapply(parts, function(part) part$target$weights) else NULL
+  part_res <- .prior_partition_masses(a, ref$target, boundaries, conditional,
+                                      separate_atoms = TRUE, eval_weights = eval_w)
   mass_cont <- part_res$continuous
   cells <- seq_along(mass_cont)
   evaluate <- function(node, sample) {
@@ -397,10 +401,6 @@
   p <- sum(mass_cont[selected])
   p_comp <- sum(mass_cont[!selected])
   if (length(part_res$atoms)) {
-    is_linear <- is.null(ref$target$cases)
-    leaf_weights <- if (is_linear) {
-      lapply(parts, function(part) BayesTools::bt_linear_coordinates(a$fit$model, part$target$weights)$weights)
-    }
     eval_atom <- function(node, leaf_bools) {
       if (!is.null(node$index)) return(leaf_bools[node$index])
       children <- lapply(node$children, eval_atom, leaf_bools = leaf_bools)
@@ -410,8 +410,7 @@
       leaf_bools <- vapply(seq_along(parts), function(i) {
         part <- parts[[i]]
         val <- if (is_linear) {
-          wi <- leaf_weights[[i]]
-          sum(wi * atom$locations[names(wi)])
+          atom$values[i]
         } else {
           .scalar_forward_value(atom$raw_value, part$target)
         }
@@ -511,15 +510,15 @@
   groups <- if (!is.null(target$gate)) target$gate else {
     unique(unname(a$fit$model$groups[names(target$weights)[target$weights != 0]]))
   }
+  pos_pivot <- abs(pivot)
+  pos_range <- if (pivot < 0) rev(-raw_range) else raw_range
+  pos_inclusive <- if (pivot < 0) rev(raw_inclusive) else raw_inclusive
   piece <- list(label = lhs, kind = kind, parameter = label, component = target$component,
                 direction = target$weights / pivot, groups = groups,
-                range = range, inclusive = inclusive)
-  if (leaf) {
-    piece$pivot <- pivot
-    piece$target <- target
-    piece$raw_range <- raw_range
-    piece$raw_inclusive <- raw_inclusive
-  }
+                range = range, inclusive = inclusive,
+                pivot = pivot, target = target,
+                raw_range = raw_range, raw_inclusive = raw_inclusive,
+                pos_pivot = pos_pivot, pos_range = pos_range, pos_inclusive = pos_inclusive)
   if (point) {
     result <- .point_evidence(a, target, bounds, conditional, method, control, label)
     if (is.null(target$gate)) piece$groups <- result$contributors
@@ -585,21 +584,52 @@
   stop(errorCondition(message, class = "BayesTools_hypothesis_statement", call = NULL))
 }
 
-.test_partition <- function(pieces, pairwise) {
+.test_partition <- function(pieces, pairwise, ctx = NULL, conditional = TRUE) {
   ref <- pieces[[1L]]
   for (i in seq_along(pieces)) {
     a <- pieces[[i]]
     if (a$kind == "full" || isTRUE(a$negated) || isTRUE(a$logical)) .hypothesis_invalid("Use disjoint points and regions.")
-    if (!identical(a$direction, ref$direction) || !setequal(a$groups, ref$groups)) {
+    if (!identical(a$direction, ref$direction) || !setequal(a$groups, ref$groups) ||
+        (!is.null(a$event) && !is.null(ref$event) && !identical(a$event, ref$event))) {
       .hypothesis_invalid("Compare hypotheses on the same target and inclusion event.")
     }
     for (j in seq_len(i - 1L)) {
       b <- pieces[[j]]
       separated <- function(left, right) {
-        left$range[2L] < right$range[1L] ||
-          (left$range[2L] == right$range[1L] && !(left$inclusive[2L] && right$inclusive[1L]))
+        r_l <- left$pos_range[2L]
+        l_r <- right$pos_range[1L]
+        if (!is.finite(r_l) || !is.finite(l_r)) return(FALSE)
+        if (left$pos_pivot == right$pos_pivot) {
+          lhs_v <- r_l
+          rhs_v <- l_r
+        } else {
+          lhs_v <- r_l * right$pos_pivot
+          rhs_v <- l_r * left$pos_pivot
+          if (!is.finite(lhs_v) || !is.finite(rhs_v)) {
+            lhs_v <- left$range[2L]
+            rhs_v <- right$range[1L]
+          }
+        }
+        lhs_v < rhs_v || (lhs_v == rhs_v && !(left$pos_inclusive[2L] && right$pos_inclusive[1L]))
       }
-      if (!separated(a,b) && !separated(b,a)) .hypothesis_invalid("The specified hypotheses overlap.")
+      if (!separated(a, b) && !separated(b, a)) .hypothesis_invalid("The specified hypotheses overlap.")
+    }
+  }
+  if (!is.null(ctx) && !is.null(ref$target)) {
+    is_linear <- is.null(ref$target$cases)
+    eval_w <- if (is_linear) lapply(pieces, function(p) p$target$weights) else NULL
+    atoms <- .prior_partition_masses(ctx, ref$target, numeric(0), conditional,
+                                     separate_atoms = TRUE, eval_weights = eval_w)$atoms
+    for (atom in atoms) {
+      hits <- vapply(seq_along(pieces), function(k) {
+        pk <- pieces[[k]]
+        val <- if (is_linear) atom$values[k] else .scalar_forward_value(atom$raw_value, pk$target)
+        rr <- pk$raw_range
+        ii <- pk$raw_inclusive
+        (val > rr[1L] || (ii[1L] && val == rr[1L])) &&
+          (val < rr[2L] || (ii[2L] && val == rr[2L]))
+      }, logical(1))
+      if (sum(hits) > 1L) .hypothesis_invalid("The specified hypotheses overlap.")
     }
   }
   score <- vapply(pieces, function(x) x$score, numeric(1L))
@@ -735,7 +765,7 @@
   pieces <- lapply(parts, function(x) {
     .test_piece(object, x, standardized, conditional, method, control, component, parameter)
   })
-  if (length(pieces) > 2L) return(.test_partition(pieces, pairwise))
+  if (length(pieces) > 2L) return(.test_partition(pieces, pairwise, .inference_context(object), conditional))
   first <- pieces[[1L]]
   if (length(pieces) == 1L) {
     if (first$kind == "full") .hypothesis_invalid("Supply a point or region.")
