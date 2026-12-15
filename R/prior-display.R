@@ -193,6 +193,13 @@
     x <- if (is.null(window)) sort(unique(unlist(grid, use.names = FALSE))) else
       seq(window[1L], window[2L], length.out = n)
     if (singular) x <- x[x != 0]
+    omit_upper <- unlist(lapply(smooth, function(p) {
+      if (isTRUE(p$law$singular_upper) && is.finite(p$law$upper)) p$multiplier * p$law$upper
+    }), use.names = FALSE)
+    if (length(omit_upper)) {
+      keep_x <- vapply(x, function(v) all(abs(v - omit_upper) > 1e-15 * pmax(1, abs(omit_upper))), logical(1))
+      x <- x[keep_x]
+    }
     y <- numeric(length(x))
     for (p in smooth) {
       at <- x / p$multiplier

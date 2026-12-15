@@ -1080,6 +1080,8 @@
     p$density <- p$density * 2 * at / state$shift^2
     return(p)
   }
+  shapes <- .extract_beta_shapes(list(split))
+  if (!is.null(shapes)) return(.beta_product_probability(state, shapes, at))
   # Conditional on U, Y = k * T * sqrt(U). Split at the points where
   # support changes so a truncated SD has exact zero tail contributions.
   law <- state$law

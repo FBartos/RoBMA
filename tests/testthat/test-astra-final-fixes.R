@@ -510,3 +510,75 @@ test_that("R3 P2.2, P2.3 & P3.2: singular upper-tail allocation CDFs, root-condi
   }), 0.5, 0.9, rel.tol = 1e-9)$value / 0.4
   expect_equal(got_rev$below, ref_rev_p, tolerance = 1e-5)
 })
+
+test_that("R4 P2.1, P2.2 & P2.3: concentrated roots, extreme reduced-product upper tails, and bounded singular endpoints are exact", {
+  pt <- function(v) prior("point", list(v))
+  d_small <- data.frame(y = c(.12, -.05, .20, .08, -.10, .15), se = .20, study = rep(1:3, each = 2L))
+
+  # R4 P2.1: concentrated truncated Normal root + singular Beta(1.5, 0.05) share
+  root_conc <- prior("normal", list(0.7, 0.01), truncation = list(0, 1))
+  fit_conc <- brma(yi = y, sei = se, data = d_small, measure = "SMD", cluster = study,
+                   prior_effect = pt(0), prior_heterogeneity = root_conc,
+                   prior_heterogeneity_allocation = prior("beta", list(1.5, 0.05)),
+                   only_priors = TRUE)
+  cur_conc <- prepare_plot(fit_conc, "prior", "tau(between)", n_points = 11L, prior_range = c(0.38, 0.43))$payload$curves
+  ref_conc <- vapply(cur_conc$x, function(y0) {
+    stats::integrate(function(z) {
+      t <- 0.7 + 0.01 * z
+      stats::dnorm(z) * 2 * y0 * stats::dbeta((y0 / t)^2, 1.5, 0.05) / t^2
+    }, -9, 9, rel.tol = 1e-11)$value / diff(stats::pnorm(c(0, 1), 0.7, 0.01))
+  }, numeric(1))
+  expect_equal(cur_conc$y, ref_conc, tolerance = 1e-6)
+
+  # Same concentrated root via equivalent reducible 2-split nested hypothesis()
+  s_conc <- list(
+    fixed = FALSE, shift = 0, slope = 1, law = root_conc,
+    split = list(law = prior("beta", list(1.525, 0.025)), reverse = FALSE),
+    secondary = list(law = prior("beta", list(1.5, 0.025)), reverse = FALSE)
+  )
+  got_conc <- RoBMA:::.scalar_probability(s_conc, 0.395)
+  ref_395 <- stats::integrate(function(z) {
+    t <- 0.7 + 0.01 * z
+    stats::dnorm(z) * 2 * 0.395 * stats::dbeta((0.395 / t)^2, 1.5, 0.05) / t^2
+  }, -9, 9, rel.tol = 1e-11)$value / diff(stats::pnorm(c(0, 1), 0.7, 0.01))
+  expect_equal(got_conc$density, ref_395, tolerance = 1e-7)
+
+  # R4 P2.2: reduced Beta(13, 12) * Beta(1, 12) = Beta(1, 24) preserves tiny upper tails down to 1e-20
+  s_tail <- list(
+    fixed = FALSE, shift = 0, slope = 1, law = prior("uniform", list(0.9, 1.1)),
+    split = list(law = prior("beta", list(13, 12)), reverse = FALSE),
+    secondary = list(law = prior("beta", list(1, 12)), reverse = FALSE)
+  )
+  for (y0 in c(0.94, 0.97, 1.00)) {
+    ref_abv <- stats::integrate(function(t) (1 - (y0 / t)^2)^24, max(0.9, y0), 1.1,
+                                rel.tol = 1e-12, abs.tol = 0)$value / 0.2
+    got_t <- RoBMA:::.scalar_probability(s_tail, y0)
+    expect_equal(got_t$above / ref_abv, 1, tolerance = 1e-8)
+  }
+
+  # R4 P2.3A: bounded singular root Beta(2, 0.5) + singular share Beta(1, 0.5) has finite upper limit 3*pi/(4*sqrt(2))
+  fit_bnd <- brma(yi = y, sei = se, data = d_small, measure = "SMD", cluster = study,
+                  prior_effect = pt(0),
+                  prior_heterogeneity = prior("beta", list(2, 0.5)),
+                  prior_heterogeneity_allocation = prior("beta", list(1, 0.5)),
+                  only_priors = TRUE)
+  cur_auto <- prepare_plot(fit_bnd, "prior", "tau(between)", n_points = 21L)$payload$curves
+  cur_end <- prepare_plot(fit_bnd, "prior", "tau(between)", n_points = 21L, prior_range = c(0, 1))$payload$curves
+  ref_bnd <- function(y0) {
+    if (y0 == 1) return(3 * pi / (4 * sqrt(2)))
+    1.5 * y0 * stats::integrate(function(v) 1 / sqrt(2 * y0 + (1 - y0) * sin(v)^2), 0, pi / 2, rel.tol = 1e-12)$value
+  }
+  expect_equal(tail(cur_auto$y, 1L), ref_bnd(tail(cur_auto$x, 1L)), tolerance = 1e-6)
+  expect_equal(tail(cur_end$y, 1L), 3 * pi / (4 * sqrt(2)), tolerance = 1e-8)
+
+  # R4 P2.3B: divergent upper endpoint Beta(2, 0.3) + Beta(1, 0.5) omits x = 1 cleanly instead of erroring or plotting 0
+  fit_div <- brma(yi = y, sei = se, data = d_small, measure = "SMD", cluster = study,
+                  prior_effect = pt(0),
+                  prior_heterogeneity = prior("beta", list(2, 0.3)),
+                  prior_heterogeneity_allocation = prior("beta", list(1, 0.5)),
+                  only_priors = TRUE)
+  cur_div <- prepare_plot(fit_div, "prior", "tau(between)", n_points = 21L, prior_range = c(0, 1))$payload$curves
+  expect_true(all(cur_div$x < 1))
+  expect_true(all(is.finite(cur_div$y) & cur_div$y >= 0))
+  expect_true(all(cur_div$y[cur_div$x > 0] > 0))
+})

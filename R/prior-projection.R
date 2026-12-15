@@ -61,136 +61,410 @@
   result
 }
 
-# Evaluate the exact density of Y = T * sqrt(U) at a single point at >= 0, where
+# Asymptotic behavior f_T(t) ~ coeff * |t - t_end|^(order - 1) at the finite
+# lower or upper support endpoint of T = shift + slope * R.
+.root_endpoint_asymptotic <- function(root, slope, shift, side = c("lower", "upper")) {
+  side <- match.arg(side)
+  raw_side <- if ((side == "upper") == (slope > 0)) "upper" else "lower"
+  r_end <- if (raw_side == "upper") root$upper else root$lower
+  if (!is.finite(r_end)) return(list(order = Inf, coeff = 0, raw_side = raw_side, r_end = r_end, log_c = NA_real_))
+  dist <- root$distribution
+  ord <- 1
+  coeff <- NA_real_
+  log_c <- NA_real_
+  if (identical(dist, "beta") && ((raw_side == "upper" && r_end == 1) || (raw_side == "lower" && r_end == 0))) {
+    a <- root$parameters$alpha
+    b <- root$parameters$beta
+    x0 <- 0.5 * (root$lower + root$upper)
+    log_c <- BayesTools::bt_log_density(root, x0) - (a - 1) * log(x0) - (b - 1) * log1p(-x0)
+    ord <- if (raw_side == "upper") b else a
+    coeff <- exp(log_c)
+  } else if (identical(dist, "gamma") && raw_side == "lower" && r_end == 0) {
+    a <- root$parameters$shape
+    rate <- root$parameters$rate
+    x0 <- min(1, if (is.finite(root$upper)) 0.5 * root$upper else 1)
+    log_c <- BayesTools::bt_log_density(root, x0) - (a - 1) * log(x0) + rate * x0
+    ord <- a
+    coeff <- exp(log_c)
+  } else if (identical(dist, "weibull") && raw_side == "lower" && r_end == 0) {
+    kw <- root$parameters$shape
+    sc <- root$parameters$scale
+    x0 <- min(1, if (is.finite(root$upper)) 0.5 * root$upper else 1)
+    log_c <- BayesTools::bt_log_density(root, x0) - (kw - 1) * log(x0) + (x0 / sc)^kw
+    ord <- kw
+    coeff <- exp(log_c)
+  } else if (identical(dist, "moment") && r_end == root$parameters$location) {
+    ord <- 2 * root$parameters$order + 1
+    coeff <- 0
+  } else {
+    ld <- BayesTools::bt_log_density(root, r_end)
+    if (is.finite(ld)) {
+      ord <- 1
+      coeff <- exp(ld)
+    } else if (ld == -Inf) {
+      ord <- Inf
+      coeff <- 0
+    } else {
+      ord <- 0.5
+      coeff <- Inf
+    }
+  }
+  scale_pow <- if (is.finite(ord)) abs(slope)^ord else 1
+  list(order = ord, coeff = if (is.finite(ord)) coeff / scale_pow else 0,
+       raw_side = raw_side, r_end = r_end, log_c = log_c)
+}
+
+# Exact one-sided upper limit lim_{y -> t_hi^-} f_Y(y) for Y = T * sqrt(U),
+# where T ~ C_T (t_hi - t)^(gamma_T - 1) and -log(U) ~ C_S s^(b_sum - 1).
+.beta_product_scale_upper_density <- function(root, slope, shift, alpha, beta) {
+  t_ends <- sort(shift + slope * c(root$lower, root$upper))
+  t_hi <- t_ends[2L]
+  if (!is.finite(t_hi) || t_hi <= 0) return(0)
+  asymp <- .root_endpoint_asymptotic(root, slope, shift, "upper")
+  gamma_t <- asymp$order
+  if (!is.finite(gamma_t)) return(0)
+  b_sum <- sum(beta)
+  expo <- gamma_t + b_sum - 1
+  if (expo < -1e-12) return(Inf)
+  if (expo > 1e-12) return(0)
+  c_t <- asymp$coeff
+  if (!is.finite(c_t)) return(if (is.infinite(c_t) && c_t > 0) Inf else 0)
+  if (c_t <= 0) return(0)
+  log_lim <- log(c_t) + b_sum * log(2 / t_hi) +
+    sum(lgamma(alpha + beta) - lgamma(alpha)) + lgamma(gamma_t) - lgamma(gamma_t + b_sum)
+  exp(log_lim)
+}
+
+# Exact root log density in t = shift + slope * r, avoiding 1 - delta cancellation
+# at Beta endpoints when approaching a finite upper or lower support bound.
+.eval_root_log_density_t <- function(root, slope, shift, t_val, asymp_hi = NULL,
+                                     delta_hi = NULL, asymp_lo = NULL, delta_lo = NULL) {
+  r_val <- (t_val - shift) / slope
+  lt <- BayesTools::bt_log_density(root, r_val) - log(abs(slope))
+  if (identical(root$distribution, "beta")) {
+    a <- root$parameters$alpha
+    b <- root$parameters$beta
+    if (!is.null(delta_hi) && !is.null(asymp_hi) && is.finite(asymp_hi$log_c)) {
+      use <- is.finite(delta_hi) & delta_hi > 0 & delta_hi < 1e-3 * abs(slope)
+      if (any(use)) {
+        dr <- delta_hi[use] / abs(slope)
+        if (asymp_hi$raw_side == "upper" && asymp_hi$r_end == 1) {
+          lt[use] <- asymp_hi$log_c + (a - 1) * log1p(-dr) + (b - 1) * log(dr) - log(abs(slope))
+        } else if (asymp_hi$raw_side == "lower" && asymp_hi$r_end == 0) {
+          lt[use] <- asymp_hi$log_c + (a - 1) * log(dr) + (b - 1) * log1p(-dr) - log(abs(slope))
+        }
+      }
+    }
+    if (!is.null(delta_lo) && !is.null(asymp_lo) && is.finite(asymp_lo$log_c)) {
+      use <- is.finite(delta_lo) & delta_lo > 0 & delta_lo < 1e-3 * abs(slope)
+      if (any(use)) {
+        dr <- delta_lo[use] / abs(slope)
+        if (asymp_lo$raw_side == "lower" && asymp_lo$r_end == 0) {
+          lt[use] <- asymp_lo$log_c + (a - 1) * log(dr) + (b - 1) * log1p(-dr) - log(abs(slope))
+        } else if (asymp_lo$raw_side == "upper" && asymp_lo$r_end == 1) {
+          lt[use] <- asymp_lo$log_c + (a - 1) * log1p(-dr) + (b - 1) * log(dr) - log(abs(slope))
+        }
+      }
+    }
+  }
+  lt
+}
+
+# Evaluate the exact density of Y = T * sqrt(U) across a vector x >= 0, where
 # T = shift + slope * R has continuous law `root` and U = prod Beta(alpha, beta).
 # Integrating in s = 2 * log(T / at) = -log(u) gives
-#   f_Y(at) = int_{s_lo}^{s_hi} exp(s / 2) * f_T(at * exp(s / 2)) * f_S(s) ds,
-# which preserves full upper-tail precision as s -> 0+ (u -> 1-) and resolves
-# small evaluation points at << T_hi across logarithmic scales without losing nodes.
-.beta_product_scale_density_one <- function(law, at) {
-  if (!is.finite(at) || at < 0) return(0)
+#   f_Y(at) = int_{s_lo}^{s_hi} exp(s / 2) * f_T(at * exp(s / 2)) * f_S(s) ds.
+# Panels are always anchored at root prior quantiles (resolving concentrated
+# roots regardless of total panel span), split when both endpoints are finite so
+# left and right singularities are warped on separate panels, and batched across
+# all evaluation points so the C++20 LogPhiSpline is built once per resolution.
+.beta_product_scale_density <- function(law, x) {
+  out <- numeric(length(x))
+  if (!length(x)) return(out)
   root <- law$root
   slope <- law$slope
   shift <- law$shift
   red <- .reduce_beta_shapes(law$alpha, law$beta)
   alpha <- red$alpha
   beta <- red$beta
-  if (at == 0) {
+
+  t_ends <- sort(shift + slope * c(root$lower, root$upper))
+  t_lo <- t_ends[1L]
+  t_hi <- t_ends[2L]
+
+  is_zero <- is.finite(x) & x == 0
+  if (any(is_zero)) {
     splits <- Map(function(a, b) list(law = prior("beta", list(a, b)), reverse = FALSE), alpha, beta)
     state <- list(fixed = FALSE, law = root, slope = slope, shift = shift,
                   split = splits[[1L]],
                   secondary = if (length(splits) >= 2L) splits[[2L]] else NULL,
                   additional = if (length(splits) > 2L) splits[-(1:2)] else list())
-    return(if (length(splits) == 1L) .split_zero_density(state, 1L) else .multi_split_zero_density(state, 1L))
+    out[is_zero] <- if (length(splits) == 1L) .split_zero_density(state, 1L) else .multi_split_zero_density(state, 1L)
   }
-  t_ends <- sort(shift + slope * c(root$lower, root$upper))
-  t_lo <- t_ends[1L]
-  t_hi <- t_ends[2L]
-  if (t_hi <= at) return(0)
-  s_lo <- if (t_lo > at) 2 * (log(t_lo) - log(at)) else 0
-  s_hi <- if (is.finite(t_hi)) 2 * (log(t_hi) - log(at)) else Inf
-  if (s_hi <= s_lo) return(0)
+
+  is_upper <- is.finite(t_hi) & is.finite(x) & x == t_hi
+  if (any(is_upper)) {
+    out[is_upper] <- .beta_product_scale_upper_density(root, slope, shift, alpha, beta)
+  }
+
+  idx_pos <- which(is.finite(x) & x > 0 & x < t_hi)
+  if (!length(idx_pos)) return(out)
 
   b_sum <- sum(beta)
   q_s0 <- min(64, max(1, 2 / b_sum))
+  asymp_lo <- .root_endpoint_asymptotic(root, slope, shift, "lower")
+  asymp_hi <- .root_endpoint_asymptotic(root, slope, shift, "upper")
+  q_lo <- if (is.finite(asymp_lo$order) && asymp_lo$order < 1) min(64, max(2, 2 / asymp_lo$order)) else 2
+  q_hi <- if (is.finite(asymp_hi$order) && asymp_hi$order < 1) min(64, max(2, 2 / asymp_hi$order)) else 2
 
-  # Construct smooth panels in s covering [s_lo, s_hi] across scale decades.
-  t_ref <- sort(shift + slope * BayesTools::bt_quantile(root, c(0.05, 0.5, 0.999)))
-  finite_cap <- if (is.finite(s_hi)) s_hi else {
-    s_999 <- if (t_ref[3L] > at) 2 * (log(t_ref[3L]) - log(at)) else s_lo + 4
-    max(s_lo + 4, s_999)
-  }
-  breaks <- c(s_lo, finite_cap)
-  if (finite_cap - s_lo > 2) {
-    extra <- s_lo + c(0.5, 2, 6, 16)
-    if (t_ref[2L] > at) extra <- c(extra, 2 * (log(t_ref[2L]) - log(at)))
-    extra <- extra[extra > s_lo + 1e-8 & extra < finite_cap - 1e-8]
+  q_base <- c(1e-9, 1e-6, 1e-4, 1e-2, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99, 1 - 1e-4, 1 - 1e-6, 1 - 1e-9)
+  t_q_base <- sort(unique(shift + slope * BayesTools::bt_quantile(root, q_base)))
+  t_q_base <- t_q_base[is.finite(t_q_base) & t_q_base > t_lo & t_q_base < t_hi]
+  t_999 <- sort(shift + slope * BayesTools::bt_quantile(root, c(0.001, 0.999)))[2L]
+
+  build_spec <- function(at) {
+    s_lo <- if (t_lo > at) 2 * (log(t_lo) - log(at)) else 0
+    s_hi <- if (is.finite(t_hi)) 2 * (log(t_hi) - log(at)) else Inf
+    finite_cap <- if (is.finite(s_hi)) s_hi else {
+      s_999 <- if (is.finite(t_999) && t_999 > at) 2 * (log(t_999) - log(at)) else s_lo + 4
+      max(s_lo + 4, s_999)
+    }
+    t_cut <- max(at, t_lo)
+    t_knots <- t_q_base[t_q_base > t_cut & t_q_base < t_hi]
+    if (length(t_knots) < 3L) {
+      p_cut <- BayesTools::bt_cdf(root, (t_cut - shift) / slope)
+      p_ext <- if (slope > 0 && p_cut < 1 - 1e-15) {
+        p_cut + (1 - p_cut) * c(0.05, 0.25, 0.5, 0.75, 0.95)
+      } else if (slope < 0 && p_cut > 1e-15) {
+        p_cut * c(0.05, 0.25, 0.5, 0.75, 0.95)
+      } else numeric(0)
+      if (length(p_ext)) {
+        t_ext <- sort(unique(shift + slope * BayesTools::bt_quantile(root, p_ext)))
+        t_knots <- sort(unique(c(t_knots, t_ext[is.finite(t_ext) & t_ext > t_cut & t_ext < t_hi])))
+      }
+    }
+    extra <- if (length(t_knots)) 2 * (log(t_knots) - log(at)) else numeric(0)
+    if (finite_cap - s_lo > 2) extra <- c(extra, s_lo + c(0.5, 2, 6, 16))
+    tol_b <- 1e-12 * max(1, finite_cap - s_lo)
+    extra <- extra[is.finite(extra) & extra > s_lo + tol_b & extra < finite_cap - tol_b]
     breaks <- sort(unique(c(s_lo, extra, finite_cap)))
+    if (length(breaks) == 2L && is.finite(s_hi)) {
+      breaks <- c(s_lo, 0.5 * (s_lo + s_hi), s_hi)
+    }
+    list(at = at, s_lo = s_lo, s_hi = s_hi, finite_cap = finite_cap, breaks = breaks)
   }
 
-  eval_s_integrand <- function(s) {
-    out <- numeric(length(s))
-    t_val <- at * exp(0.5 * s)
-    ok <- is.finite(t_val) & t_val >= t_lo & t_val <= t_hi
-    if (!any(ok)) return(out)
-    r_val <- (t_val[ok] - shift) / slope
-    lt <- BayesTools::bt_log_density(root, r_val) - log(abs(slope))
-    keep <- is.finite(lt) & (0.5 * s[ok] + lt > -740)
-    if (!any(keep)) return(out)
-    idx <- which(ok)[keep]
-    ls <- BayesTools::bt_beta_product_log_pdf(alpha, beta, s[idx], log_scale = TRUE)
-    val <- 0.5 * s[idx] + lt[keep] + ls
-    fin <- is.finite(val)
-    if (any(fin)) out[idx[fin]] <- exp(val[fin])
-    out
-  }
+  specs <- lapply(x[idx_pos], build_spec)
 
-  eval_rule <- function(n) {
+  collect_nodes <- function(sub_ids, n) {
     gl <- .gl_unit_rule(n)
-    total <- 0
-    for (k in seq_len(length(breaks) - 1L)) {
-      a_p <- breaks[k]
-      b_p <- breaks[k + 1L]
-      span <- b_p - a_p
-      if (span <= 0) next
-      if (k == 1L && s_lo == 0 && q_s0 > 1) {
-        s <- span * gl$x^q_s0
-        ds <- span * q_s0 * gl$x^(q_s0 - 1)
-      } else if (k == 1L && s_lo > 0) {
-        # Smoothly resolve possible root endpoint singularity at T = t_lo.
-        s <- a_p + span * gl$x^2
-        ds <- span * 2 * gl$x
-      } else if (k == length(breaks) - 1L && is.finite(s_hi)) {
-        # Smoothly resolve possible root endpoint singularity at T = t_hi.
-        s <- b_p - span * gl$x^2
-        ds <- span * 2 * gl$x
-      } else {
-        s <- a_p + span * gl$x
-        ds <- rep(span, length(gl$x))
+    m <- length(sub_ids)
+    s_list <- vector("list", m)
+    w_list <- vector("list", m)
+    pos_list <- vector("list", m)
+    at_list <- vector("list", m)
+    dhi_list <- vector("list", m)
+    dlo_list <- vector("list", m)
+    for (j in seq_len(m)) {
+      sp <- specs[[sub_ids[j]]]
+      br <- sp$breaks
+      nb <- length(br) - 1L
+      has_inf <- !is.finite(sp$s_hi)
+      n_pan <- nb + as.integer(has_inf)
+      s_p <- numeric(n_pan * n)
+      w_p <- numeric(n_pan * n)
+      dhi_p <- rep(NA_real_, n_pan * n)
+      dlo_p <- rep(NA_real_, n_pan * n)
+      off <- 0L
+      for (k in seq_len(nb)) {
+        a_p <- br[k]
+        b_p <- br[k + 1L]
+        span <- b_p - a_p
+        if (span <= 0) next
+        slot <- (off + 1L):(off + n)
+        if (k == 1L && sp$s_lo == 0 && q_s0 > 1) {
+          s_k <- span * gl$x^q_s0
+          ds_k <- span * q_s0 * gl$x^(q_s0 - 1)
+        } else if (k == 1L && sp$s_lo > 0) {
+          d_s <- span * gl$x^q_lo
+          s_k <- a_p + d_s
+          ds_k <- span * q_lo * gl$x^(q_lo - 1)
+          dlo_p[slot] <- t_lo * expm1(0.5 * d_s)
+        } else if (k == nb && is.finite(sp$s_hi)) {
+          d_s <- span * gl$x^q_hi
+          s_k <- b_p - d_s
+          ds_k <- span * q_hi * gl$x^(q_hi - 1)
+          dhi_p[slot] <- t_hi * (-expm1(-0.5 * d_s))
+        } else {
+          s_k <- a_p + span * gl$x
+          ds_k <- rep(span, n)
+        }
+        s_p[slot] <- s_k
+        w_p[slot] <- ds_k * gl$w
+        off <- off + n
       }
-      total <- total + sum(eval_s_integrand(s) * ds * gl$w)
+      if (has_inf) {
+        slot <- (off + 1L):(off + n)
+        u <- gl$x
+        s_p[slot] <- sp$finite_cap + 2 * u / (1 - u)
+        w_p[slot] <- (2 / (1 - u)^2) * gl$w
+        off <- off + n
+      }
+      if (off > 0L) {
+        s_list[[j]] <- s_p[seq_len(off)]
+        w_list[[j]] <- w_p[seq_len(off)]
+        pos_list[[j]] <- rep.int(j, off)
+        at_list[[j]] <- rep.int(sp$at, off)
+        dhi_list[[j]] <- dhi_p[seq_len(off)]
+        dlo_list[[j]] <- dlo_p[seq_len(off)]
+      }
     }
-    if (!is.finite(s_hi)) {
-      # Infinite upper tail s in [finite_cap, Inf): s = finite_cap + 2 * t / (1 - t).
-      t <- gl$x
-      s <- finite_cap + 2 * t / (1 - t)
-      ds <- 2 / (1 - t)^2
-      total <- total + sum(eval_s_integrand(s) * ds * gl$w)
+    s_all <- unlist(s_list, use.names = FALSE)
+    if (!length(s_all)) {
+      return(list(s = numeric(0), base_log = numeric(0), pos = integer(0), m = m))
     }
-    total
+    w_all <- unlist(w_list, use.names = FALSE)
+    pos_all <- unlist(pos_list, use.names = FALSE)
+    at_all <- unlist(at_list, use.names = FALSE)
+    dhi_all <- unlist(dhi_list, use.names = FALSE)
+    dlo_all <- unlist(dlo_list, use.names = FALSE)
+    t_val <- at_all * exp(0.5 * s_all)
+    ok <- is.finite(s_all) & s_all > 0 & is.finite(t_val) & t_val >= t_lo & t_val <= t_hi & w_all > 0
+    if (!any(ok)) {
+      return(list(s = numeric(0), base_log = numeric(0), pos = integer(0), m = m))
+    }
+    lt <- .eval_root_log_density_t(root, slope, shift, t_val[ok],
+                                   asymp_hi = asymp_hi, delta_hi = dhi_all[ok],
+                                   asymp_lo = asymp_lo, delta_lo = dlo_all[ok])
+    base <- 0.5 * s_all[ok] + lt
+    keep <- is.finite(base) & (base > -740)
+    if (!any(keep)) {
+      return(list(s = numeric(0), base_log = numeric(0), pos = integer(0), m = m))
+    }
+    idx <- which(ok)[keep]
+    list(s = s_all[idx], base_log = base[keep] + log(w_all[idx]), pos = pos_all[idx], m = m)
   }
 
-  d1 <- eval_rule(48L)
-  d2 <- eval_rule(96L)
-  if (is.finite(d2) && abs(d2 - d1) <= 1e-6 * max(1, abs(d2))) return(d2)
-  d3 <- eval_rule(192L)
-  if (is.finite(d3) && abs(d3 - d2) <= 1e-5 * max(1, abs(d3))) return(d3)
+  sum_by_pos <- function(val, pos, m) {
+    res <- numeric(m)
+    if (!length(val)) return(res)
+    fin <- is.finite(val)
+    if (!any(fin)) return(res)
+    agg <- rowsum(val[fin], pos[fin], reorder = FALSE)
+    res[as.integer(rownames(agg))] <- agg[, 1L]
+    res
+  }
 
-  # Adaptive quadrature fallback in the warped s-coordinate if fixed panels did not settle.
-  fallback <- tryCatch({
-    acc <- 0
-    for (k in seq_len(length(breaks) - 1L)) {
-      a_p <- breaks[k]; b_p <- breaks[k + 1L]; span <- b_p - a_p
-      if (k == 1L && s_lo == 0 && q_s0 > 1) {
-        acc <- acc + stats::integrate(function(x) eval_s_integrand(span * x^q_s0) * span * q_s0 * x^(q_s0 - 1),
-                                      0, 1, rel.tol = 1e-8, abs.tol = 1e-12, subdivisions = 200L)$value
-      } else {
-        acc <- acc + stats::integrate(eval_s_integrand, a_p, b_p,
-                                      rel.tol = 1e-8, abs.tol = 1e-12, subdivisions = 200L)$value
+  # Evaluate 24-node and 48-node rules across all interior points in ONE C++ call,
+  # escalating to 96 and 192 only for any points not yet settled within 1e-6.
+  all_sub <- seq_along(idx_pos)
+  b24 <- collect_nodes(all_sub, 24L)
+  b48 <- collect_nodes(all_sub, 48L)
+  n24 <- length(b24$s)
+  n48 <- length(b48$s)
+  if (n24 + n48 > 0L) {
+    lp_both <- BayesTools::bt_beta_product_log_pdf(alpha, beta, c(b24$s, b48$s), log_scale = TRUE)
+    d1 <- if (n24 > 0L) sum_by_pos(exp(b24$base_log + lp_both[seq_len(n24)]), b24$pos, length(all_sub)) else numeric(length(all_sub))
+    d2 <- if (n48 > 0L) sum_by_pos(exp(b48$base_log + lp_both[(n24 + 1L):(n24 + n48)]), b48$pos, length(all_sub)) else numeric(length(all_sub))
+  } else {
+    d1 <- d2 <- numeric(length(all_sub))
+  }
+
+  ok12 <- is.finite(d1) & is.finite(d2) & abs(d2 - d1) <= 1e-6 * pmax(1, abs(d2))
+  out[idx_pos[ok12]] <- d2[ok12]
+
+  rem1_sub <- which(!ok12)
+  if (length(rem1_sub)) {
+    b96 <- collect_nodes(rem1_sub, 96L)
+    d3 <- if (length(b96$s) > 0L) {
+      lp96 <- BayesTools::bt_beta_product_log_pdf(alpha, beta, b96$s, log_scale = TRUE)
+      sum_by_pos(exp(b96$base_log + lp96), b96$pos, length(rem1_sub))
+    } else numeric(length(rem1_sub))
+    ok23 <- is.finite(d3) & abs(d3 - d2[rem1_sub]) <= 1e-6 * pmax(1, abs(d3))
+    out[idx_pos[rem1_sub[ok23]]] <- d3[ok23]
+
+    rem2_sub <- rem1_sub[!ok23]
+    d_prev <- d3[!ok23]
+    if (length(rem2_sub)) {
+      b192 <- collect_nodes(rem2_sub, 192L)
+      d4 <- if (length(b192$s) > 0L) {
+        lp192 <- BayesTools::bt_beta_product_log_pdf(alpha, beta, b192$s, log_scale = TRUE)
+        sum_by_pos(exp(b192$base_log + lp192), b192$pos, length(rem2_sub))
+      } else numeric(length(rem2_sub))
+      ok34 <- is.finite(d4) & abs(d4 - d_prev) <= 1e-5 * pmax(1, abs(d4))
+      out[idx_pos[rem2_sub[ok34]]] <- d4[ok34]
+      rem2_sub <- rem2_sub[!ok34]
+    }
+    for (j in rem2_sub) {
+      sp <- specs[[j]]
+      at <- sp$at
+      eval_s_one <- function(s, delta_hi = NULL, delta_lo = NULL) {
+        res <- numeric(length(s))
+        t_val <- at * exp(0.5 * s)
+        ok <- is.finite(s) & s > 0 & is.finite(t_val) & t_val >= t_lo & t_val <= t_hi
+        if (!any(ok)) return(res)
+        lt <- .eval_root_log_density_t(root, slope, shift, t_val[ok],
+                                       asymp_hi = asymp_hi, delta_hi = if (!is.null(delta_hi)) delta_hi[ok],
+                                       asymp_lo = asymp_lo, delta_lo = if (!is.null(delta_lo)) delta_lo[ok])
+        keep <- is.finite(lt) & (0.5 * s[ok] + lt > -740)
+        if (!any(keep)) return(res)
+        idx <- which(ok)[keep]
+        ls <- BayesTools::bt_beta_product_log_pdf(alpha, beta, s[idx], log_scale = TRUE)
+        val <- 0.5 * s[idx] + lt[keep] + ls
+        fin <- is.finite(val)
+        if (any(fin)) res[idx[fin]] <- exp(val[fin])
+        res
       }
+      verify_panel <- function(fn, lo, hi) {
+        mid <- 0.5 * (lo + hi)
+        v_whole <- stats::integrate(fn, lo, hi, rel.tol = 1e-8, abs.tol = 1e-12, subdivisions = 200L)$value
+        v_split <- stats::integrate(fn, lo, mid, rel.tol = 1e-8, abs.tol = 1e-12, subdivisions = 200L)$value +
+          stats::integrate(fn, mid, hi, rel.tol = 1e-8, abs.tol = 1e-12, subdivisions = 200L)$value
+        if (!is.finite(v_whole) || !is.finite(v_split) ||
+            abs(v_whole - v_split) > 1e-5 * max(1, abs(v_split))) {
+          stop("panel_mismatch")
+        }
+        v_split
+      }
+      fallback <- tryCatch({
+        br <- sp$breaks
+        nb <- length(br) - 1L
+        acc <- 0
+        for (k in seq_len(nb)) {
+          a_p <- br[k]; b_p <- br[k + 1L]; span <- b_p - a_p
+          if (span <= 0) next
+          if (k == 1L && sp$s_lo == 0 && q_s0 > 1) {
+            acc <- acc + verify_panel(function(u) eval_s_one(span * u^q_s0) * span * q_s0 * u^(q_s0 - 1), 0, 1)
+          } else if (k == 1L && sp$s_lo > 0) {
+            acc <- acc + verify_panel(function(u) {
+              d_s <- span * u^q_lo
+              eval_s_one(a_p + d_s, delta_lo = t_lo * expm1(0.5 * d_s)) * span * q_lo * u^(q_lo - 1)
+            }, 0, 1)
+          } else if (k == nb && is.finite(sp$s_hi)) {
+            acc <- acc + verify_panel(function(u) {
+              d_s <- span * u^q_hi
+              eval_s_one(b_p - d_s, delta_hi = t_hi * (-expm1(-0.5 * d_s))) * span * q_hi * u^(q_hi - 1)
+            }, 0, 1)
+          } else {
+            acc <- acc + verify_panel(function(s) eval_s_one(s), a_p, b_p)
+          }
+        }
+        if (!is.finite(sp$s_hi)) {
+          acc <- acc + verify_panel(function(u) eval_s_one(sp$finite_cap + 2 * u / (1 - u)) * 2 / (1 - u)^2, 0, 1)
+        }
+        acc
+      }, error = function(e) NA_real_)
+      if (!is.finite(fallback)) {
+        .density_stop("A nested prior density did not converge across resolutions.", kind = "method")
+      }
+      out[idx_pos[j]] <- fallback
     }
-    if (!is.finite(s_hi)) {
-      acc <- acc + stats::integrate(function(t) eval_s_integrand(finite_cap + 2 * t / (1 - t)) * 2 / (1 - t)^2,
-                                    0, 1, rel.tol = 1e-8, abs.tol = 1e-12, subdivisions = 200L)$value
-    }
-    acc
-  }, error = function(e) NA_real_)
-  if (is.finite(fallback)) return(fallback)
-  .density_stop("A nested prior density did not converge across resolutions.", kind = "method")
+  }
+  out
 }
 
-.beta_product_scale_density <- function(law, x) {
-  vapply(x, function(at) .beta_product_scale_density_one(law, at), numeric(1))
+.beta_product_scale_density_one <- function(law, at) {
+  .beta_product_scale_density(law, at)[1L]
 }
 
 .beta_product_scale_range <- function(law) {
@@ -217,7 +491,7 @@
   if (law$distribution == "product") return(c(.001, .999))
   if (law$distribution == "mapped") {
     limits <- .curve_range(law$law)
-    if (law$type %in% c("log", "square") && limits[1L] == 0) {
+    if (law$type %in% c("log", "square") && limits[1L] == 0 && inherits(law$law, "bt_law")) {
       limits[1L] <- BayesTools::bt_quantile(law$law, .001)
     }
     forward <- switch(law$type, sqrt = sqrt, exp = exp, log = log, square = function(v) v^2, affine = identity)
@@ -349,7 +623,16 @@
   forward <- switch(type, sqrt = sqrt, exp = exp, log = log, affine = identity, square = function(v) v^2)
   limits <- offset + multiplier * forward(c(law$lower, law$upper))
   if (law$distribution == "point") return(prior("point", list(limits[1L])))
+  singular <- if (identical(type, "square") && identical(law$distribution, "beta_product_scale")) {
+    isTRUE(is.infinite(law$zero_d2))
+  } else {
+    isTRUE(law$singular)
+  }
+  singular_upper <- if (multiplier > 0 && type %in% c("sqrt", "square", "affine", "exp", "log")) {
+    isTRUE(law$singular_upper)
+  } else FALSE
   list(distribution = "mapped", law = law, type = type, multiplier = multiplier, offset = offset,
+       singular = singular, singular_upper = singular_upper,
        lower = min(limits), upper = max(limits), label = paste(type, "of", .prior_label(law)))
 }
 
@@ -358,9 +641,22 @@
   y <- numeric(length(u))
   use <- x >= law$lower & x <= law$upper
   if (law$type == "exp") use <- use & u > 0
-  u <- u[use]
-  inverse <- switch(law$type, sqrt = u^2, exp = log(u), log = exp(u), square = sqrt(u), affine = u)
-  jacobian <- switch(law$type, sqrt = 2*u, exp = 1/u, log = exp(u), square = 1/(2*sqrt(u)), affine = 1)
+  if (!any(use)) return(y)
+  u_use <- u[use]
+  if (identical(law$type, "square") && identical(law$law$distribution, "beta_product_scale") && any(u_use == 0)) {
+    zero_u <- u_use == 0
+    out_u <- numeric(length(u_use))
+    out_u[zero_u] <- law$law$zero_d2 / abs(law$multiplier)
+    pos_u <- !zero_u
+    if (any(pos_u)) {
+      inv <- sqrt(u_use[pos_u])
+      out_u[pos_u] <- .prior_pdf(law$law, inv) / (2 * inv * abs(law$multiplier))
+    }
+    y[use] <- out_u
+    return(y)
+  }
+  inverse <- switch(law$type, sqrt = u_use^2, exp = log(u_use), log = exp(u_use), square = sqrt(u_use), affine = u_use)
+  jacobian <- switch(law$type, sqrt = 2*u_use, exp = 1/u_use, log = exp(u_use), square = 1/(2*sqrt(u_use)), affine = 1)
   y[use] <- .prior_pdf(law$law, inverse) * jacobian / abs(law$multiplier)
   y
 }

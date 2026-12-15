@@ -58,6 +58,14 @@
           if (length(splits_0) == 1L) .split_zero_density(st_0, 1L) else .multi_split_zero_density(st_0, 1L),
           error = function(e) NA_real_
         )
+        zero_d2 <- tryCatch(
+          if (length(splits_0) == 1L) .split_zero_density(st_0, 2L) else .multi_split_zero_density(st_0, 2L),
+          error = function(e) NA_real_
+        )
+        upper_d <- tryCatch(
+          .beta_product_scale_upper_density(root_law, root_slope, root_shift, red$alpha, red$beta),
+          error = function(e) NA_real_
+        )
         law <- list(
           distribution = "beta_product_scale",
           root = root_law,
@@ -65,7 +73,9 @@
           shift = root_shift,
           alpha = red$alpha,
           beta = red$beta,
+          zero_d2 = zero_d2,
           singular = isTRUE(is.infinite(zero_d)),
+          singular_upper = isTRUE(is.infinite(upper_d)),
           label = "allocated standard deviation",
           lower = 0,
           upper = max(0, root_shift + root_slope * c(root_law$lower, root_law$upper))

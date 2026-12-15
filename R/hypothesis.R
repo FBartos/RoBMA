@@ -402,13 +402,15 @@
       high <- .prior_at(a, target, bounds[2L], conditional)
       excluded <- low$below + high$above + (op[1L] == "<") * low$atom + (op[2L] == "<") * high$atom
       p <- 1 - excluded
+      p_comp <- excluded
       inside <- (x > bounds[1L] | op[1L] == "<=" & x == bounds[1L]) &
                 (x < bounds[2L] | op[2L] == "<=" & x == bounds[2L])
       other <- paste0("not (", lhs, ")")
     } else {
       prior <- .prior_at(a, target, bounds, conditional)
       p <- if (startsWith(op, ">")) prior$above else prior$below
-      if (endsWith(op, "=")) p <- p + prior$atom
+      p_comp <- if (startsWith(op, ">")) prior$below else prior$above
+      if (endsWith(op, "=")) p <- p + prior$atom else p_comp <- p_comp + prior$atom
       inside <- switch(op, ">" = x > bounds, ">=" = x >= bounds,
                            "<" = x < bounds, "<=" = x <= bounds)
       inverse <- switch(op, ">" = "<=", ">=" = "<", "<" = ">=", "<=" = ">")
@@ -425,6 +427,7 @@
     if (!leaf) piece$score <- log(q) - log(p)
     piece$method <- "region"
     piece$p <- p
+    piece$p_comp <- p_comp
     piece$q <- q
     piece$complement <- other
   }
@@ -592,9 +595,12 @@
     if (first$kind == "point") {
       test <- .test_ratio(list(kind = "full", score = 0, label = first$complement), first)
     } else {
-      if (first$p >= 1 || first$q >= 1) .invalid("The complement needs positive prior and posterior support.")
-      other <- list(kind = "full", label = first$complement, score = log1p(-first$q) - log1p(-first$p),
-                    p = 1 - first$p, q = 1 - first$q, indicator = !first$indicator,
+      p_comp <- if (!is.null(first$p_comp)) first$p_comp else 1 - first$p
+      if (!is.finite(p_comp) || p_comp <= 0 || first$q >= 1) {
+        .invalid("The complement needs positive prior and posterior support.")
+      }
+      other <- list(kind = "full", label = first$complement, score = log1p(-first$q) - log(p_comp),
+                    p = p_comp, q = 1 - first$q, indicator = !first$indicator,
                     event = first$event, chain = first$chain)
       test <- .test_ratio(first, other)
     }
