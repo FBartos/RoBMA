@@ -107,7 +107,7 @@
 }
 
 # Order-independent compressed Shewchuk expansion sum of IEEE-754 doubles
-# matching BayesTools::.exact_sum_terms() for structural-atom projections.
+# matching BayesTools internal .exact_sum_terms() for structural-atom projections.
 .exact_sum_terms <- function(vals) {
   vals <- unname(vals[vals != 0])
   n <- length(vals)
