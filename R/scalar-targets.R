@@ -57,6 +57,37 @@
 .scalar_prior_cases <- function(target, conditional, expand_scale_shift = FALSE) {
   branches <- .scalar_case_set(target, conditional)
   expand_one <- function(s) {
+    if (expand_scale_shift && !is.null(s$scale_shift)) {
+      mix <- s$scale_shift$prior
+      parts <- lapply(seq_len(nrow(mix)), function(k) {
+        sub <- s
+        sub$probability <- s$probability * mix$probability[k]
+        if (mix$sd[k] == 0) {
+          mu_k <- mix$mean[k]
+          mult <- exp(mu_k)
+          base_slope <- if (is.null(sub$log_slope)) sub$slope else sub$log_slope
+          sub$log_slope <- base_slope
+          sub$log_shift <- (if (is.null(sub$log_shift)) 0 else sub$log_shift) + mu_k
+          sub$slope <- sub$slope * mult
+          sub$shift <- sub$shift * mult
+          sub$scale_shift <- NULL
+          return(expand_one(.normalize_scalar_branch(sub)))
+        }
+        sub$scale_shift$prior <- mix[k, , drop = FALSE]
+        sub$scale_shift$prior$probability <- 1
+        if (inherits(sub$law, "bt_mixture") && is.null(sub$exchange) && is.null(sub$rotation) &&
+            is.null(sub$correlation)) {
+          return(unlist(lapply(seq_along(sub$law$laws), function(m_i) {
+            sub2 <- sub
+            sub2$law <- sub$law$laws[[m_i]]
+            sub2$probability <- sub$probability * sub$law$probability[m_i]
+            list(.normalize_scalar_branch(sub2))
+          }), recursive = FALSE))
+        }
+        list(.normalize_scalar_branch(sub))
+      })
+      return(unlist(parts, recursive = FALSE))
+    }
     if (inherits(s$law, "bt_mixture") && is.null(s$exchange) && is.null(s$rotation) &&
         is.null(s$correlation) && is.null(s$scale_shift)) {
       parts <- lapply(seq_along(s$law$laws), function(k) {
@@ -66,16 +97,6 @@
         expand_one(.normalize_scalar_branch(sub))
       })
       return(unlist(parts, recursive = FALSE))
-    }
-    if (expand_scale_shift && !is.null(s$scale_shift) && nrow(s$scale_shift$prior) > 1L) {
-      mix <- s$scale_shift$prior
-      return(lapply(seq_len(nrow(mix)), function(k) {
-        sub <- s
-        sub$scale_shift$prior <- mix[k, , drop = FALSE]
-        sub$scale_shift$prior$probability <- 1
-        sub$probability <- s$probability * mix$probability[k]
-        sub
-      }))
     }
     list(.normalize_scalar_branch(s))
   }
@@ -1609,13 +1630,18 @@
              atom = unname(p$atom[1L])))
   }
   if (isTRUE(target$logged)) {
-    U_s <- s$slope * U
-    L_s <- s$slope * L
+    sl <- if (is.null(s$log_slope)) s$slope else s$log_slope
+    lshift <- if (is.null(s$log_shift)) 0 else s$log_shift
+    y_lg <- if (lshift != 0) {
+      -.exact_sum_prods(c(off$w, w, -1), c(off$x, lshift, at)) / w
+    } else y_ex
+    U_s <- sl * U
+    L_s <- sl * L
     dy_hi <- if (is.finite(U)) {
-      if (U_s == 1) -y_ex else log(U_s) - y_ex
+      if (U_s == 1) -y_lg else log(U_s) - y_lg
     } else Inf
     dy_lo <- if (L > 0) {
-      if (L_s == 1) y_ex else y_ex - log(L_s)
+      if (L_s == 1) y_lg else y_lg - log(L_s)
     } else Inf
     if (is.finite(U) && dy_hi <= 0) {
       d_end <- if (dy_hi == 0 && !identical(need, "probability")) {
@@ -1636,9 +1662,9 @@
       d_lo <- L * expm1(dy_lo)
       p <- BayesTools::bt_law_probability(s$law, 0, scale = 1, offset = list(w = c(-1, -1), x = c(L, d_lo)))
     } else {
-      p <- BayesTools::bt_law_probability(s$law, exp(y_ex) / s$slope)
+      p <- BayesTools::bt_law_probability(s$law, exp(y_lg) / sl)
     }
-    return(c(density = unname(p$density[1L]) * exp(y_ex) / (abs(w) * s$slope),
+    return(c(density = unname(p$density[1L]) * exp(y_lg) / (abs(w) * sl),
              below = if (w > 0) p$below[1L] else p$above[1L],
              above = if (w > 0) p$above[1L] else p$below[1L],
              atom = unname(p$atom[1L])))
@@ -1649,8 +1675,7 @@
 .scalar_prior <- function(target, threshold, conditional, need = "all", offset = 0) {
   w <- unname(target$weights[1L])
   off <- .offset_parts_norm(offset)
-  off_val <- .offset_value(off)
-  y <- (threshold - off_val) / w
+  y <- -.exact_sum_prods(c(off$w, -1), c(off$x, threshold)) / w
   if (isTRUE(target$logged)) y <- exp(y)
   branches <- .scalar_prior_cases(target, conditional, expand_scale_shift = TRUE)
   probability <- vapply(branches, function(x) x$probability, 0)

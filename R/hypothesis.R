@@ -106,6 +106,8 @@
   list(w = rep(1, sum(keep)), x = unname(as.numeric(offset[keep])))
 }
 
+# Order-independent compressed Shewchuk expansion sum of IEEE-754 doubles
+# matching BayesTools::.exact_sum_terms() for structural-atom projections.
 .exact_sum_terms <- function(vals) {
   vals <- unname(vals[vals != 0])
   n <- length(vals)
@@ -797,8 +799,31 @@
     x$offset_w <- numeric(0)
     x$offset_x <- numeric(0)
   } else {
-    x$offset_w <- off$w * multiple
-    x$offset_x <- off$x
+    split_c <- 134217729
+    cm <- split_c * multiple
+    mh <- cm - (cm - multiple)
+    ml <- multiple - mh
+    nw <- numeric(0)
+    nx <- numeric(0)
+    for (k in seq_along(off$w)) {
+      wk <- off$w[k]
+      xk <- off$x[k]
+      p <- wk * multiple
+      cw <- split_c * wk
+      wh <- cw - (cw - wk)
+      wl <- wk - wh
+      ep <- ((wh * mh - p) + wh * ml + wl * mh) + wl * ml
+      if (!is.finite(ep)) ep <- 0
+      if (ep != 0) {
+        nw <- c(nw, p, ep)
+        nx <- c(nx, xk, xk)
+      } else {
+        nw <- c(nw, p)
+        nx <- c(nx, xk)
+      }
+    }
+    x$offset_w <- nw
+    x$offset_x <- nx
   }
   x
 }
@@ -1011,11 +1036,10 @@
     probs <- vapply(branches, function(x) x$probability, 0)
     wt_vec <- probs / sum(probs)
     off <- .offset_parts_norm(offset)
-    off_val <- .offset_value(off)
     w <- unname(target$weights[1L])
     pos_w <- w > 0
     if (!use_specs) {
-      y_vec <- (thresholds - off_val) / w
+      y_vec <- vapply(thresholds, function(ti) -.exact_sum_prods(c(off$w, -1), c(off$x, ti)) / w, numeric(1))
       if (isTRUE(target$logged)) y_vec <- exp(y_vec)
       x_vec <- if (target$power == 2L) ifelse(y_vec >= 0, sqrt(pmax(0, y_vec)), y_vec) else y_vec
     }
@@ -1064,7 +1088,7 @@
           if (!is.null(p_exact)) {
             b_i <- p_exact[["below"]]; a_i <- p_exact[["above"]]; atm_i <- p_exact[["atom"]]
           } else {
-            y_i <- (sp$at - .offset_value(off_sp)) / w_sp
+            y_i <- -.exact_sum_prods(c(off_sp$w, -1), c(off_sp$x, sp$at)) / w_sp
             if (isTRUE(t_sp$logged)) y_i <- exp(y_i)
             x_i <- if (t_sp$power == 2L && y_i >= 0) sqrt(y_i) else y_i
             p <- .scalar_probability(s, x_i, need = "probability")
@@ -1555,13 +1579,85 @@
     piece$complement <- paste(terms[1L], "!=", terms[2L])
     piece$negated <- op[1L] == "!="
   } else {
+    # Evaluate posterior draw membership using exact signed affine residuals on
+    # continuous draws while preserving canonical forward projection on structural atoms.
+    eval_bound <- function(z0, bnd, side) {
+      off <- .offset_parts_norm(bnd$offset)
+      at <- bnd$at
+      inc <- isTRUE(bnd$inc)
+      is_atom <- as.logical(z0$atom)
+      v0 <- as.numeric(z0$values)
+      out <- logical(length(v0))
+      if (any(is_atom)) {
+        z_off <- if (length(off$w)) .project_target(a, target, conditional, offset = off) else z0
+        va <- as.numeric(z_off$values)[is_atom]
+        out[is_atom] <- if (side == "lower") (va > at | (inc & va == at)) else (va < at | (inc & va == at))
+      }
+      if (any(!is_atom)) {
+        ci <- which(!is_atom)
+        vc <- v0[ci]
+        rhs <- -.exact_sum_prods(c(off$w, -1), c(off$x, at))
+        res_c <- if (side == "lower") (vc > rhs | (inc & vc == rhs)) else (vc < rhs | (inc & vc == rhs))
+        raw_mat <- NULL
+        w_act <- if (is.null(target$cases)) target$weights[target$weights != 0] else numeric(0)
+        can_raw <- is.null(target$cases) && length(w_act) > 0L &&
+          all(names(w_act) %in% names(a$fit$model$groups)) &&
+          (is.null(a$fit$model$aliases) || !any(names(w_act) %in% names(a$fit$model$aliases)))
+        if (can_raw && length(w_act) > 1L) {
+          raw_mat <- as.matrix(BayesTools::bt_samples(a$fit$population, names(w_act), event = z0$event))
+          row_mag <- as.numeric(abs(raw_mat[ci, , drop = FALSE]) %*% abs(unname(w_act)))
+          near <- abs(vc - rhs) <= 16 * .Machine$double.eps * pmax(abs(vc), abs(rhs), row_mag)
+        } else {
+          near <- abs(vc - rhs) <= 16 * .Machine$double.eps * pmax(abs(vc), abs(rhs))
+        }
+        if (any(near)) {
+          ni <- which(near)
+          rows_n <- ci[ni]
+          if (!is.null(target$cases)) {
+            w1 <- unname(target$weights[1L])
+            raw_n <- z0$raw[rows_n]
+            if (!isTRUE(target$logged) && target$power == 2L) {
+              split_c <- 134217729
+              for (k in seq_along(ni)) {
+                rv <- raw_n[k]
+                p2 <- rv * rv
+                cr <- split_c * rv; rh <- cr - (cr - rv); rl <- rv - rh
+                e2 <- ((rh * rh - p2) + 2 * rh * rl) + rl * rl
+                if (!is.finite(e2)) e2 <- 0
+                d <- .exact_sum_prods(c(w1, w1, off$w, -1), c(p2, e2, off$x, at))
+                res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
+              }
+            } else {
+              rep_n <- if (isTRUE(target$logged)) log(raw_n) else raw_n
+              for (k in seq_along(ni)) {
+                d <- .exact_sum_prods(c(w1, off$w, -1), c(rep_n[k], off$x, at))
+                res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
+              }
+            }
+          } else {
+            if (can_raw) {
+              if (is.null(raw_mat)) {
+                raw_mat <- as.matrix(BayesTools::bt_samples(a$fit$population, names(w_act), event = z0$event))
+              }
+              for (k in seq_along(ni)) {
+                d <- .exact_sum_prods(c(unname(w_act), off$w, -1), c(raw_mat[rows_n[k], ], off$x, at))
+                res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
+              }
+            } else {
+              for (k in seq_along(ni)) {
+                d <- .exact_sum_prods(c(1, off$w, -1), c(vc[ni[k]], off$x, at))
+                res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
+              }
+            }
+          }
+        }
+        out[ci] <- res_c
+      }
+      out
+    }
+    z <- .project_target(a, target, conditional, offset = 0)
     if (length(op) == 2L) {
       same_off <- identical(lo_bound$offset, hi_bound$offset)
-      z <- .project_target(a, target, conditional, offset = lo_bound$offset)
-      x_lo <- as.numeric(z$values)
-      x_hi <- if (same_off) x_lo else {
-        as.numeric(.project_target(a, target, conditional, offset = hi_bound$offset)$values)
-      }
       if (!leaf) {
         mass <- if (same_off) {
           .prior_partition_masses(a, target, c(lo_bound$at, hi_bound$at), conditional,
@@ -1581,12 +1677,9 @@
         p <- NA_real_
         p_comp <- NA_real_
       }
-      inside <- (x_lo > lo_bound$at | (lo_bound$inc & x_lo == lo_bound$at)) &
-                (x_hi < hi_bound$at | (hi_bound$inc & x_hi == hi_bound$at))
+      inside <- eval_bound(z, lo_bound, "lower") & eval_bound(z, hi_bound, "upper")
       other <- paste0("not (", lhs, ")")
     } else {
-      z <- .project_target(a, target, conditional, offset = const_offset)
-      x <- as.numeric(z$values)
       if (!leaf) {
         mass <- .prior_partition_masses(a, target, orig_bounds, conditional, offset = const_offset)
         p <- if (startsWith(op, ">")) mass[3L] else mass[1L]
@@ -1596,8 +1689,7 @@
         p <- NA_real_
         p_comp <- NA_real_
       }
-      inside <- switch(op, ">" = x > orig_bounds, ">=" = x >= orig_bounds,
-                           "<" = x < orig_bounds, "<=" = x <= orig_bounds)
+      inside <- if (startsWith(op, ">")) eval_bound(z, lo_bound, "lower") else eval_bound(z, hi_bound, "upper")
       inverse <- switch(op, ">" = "<=", ">=" = "<", "<" = ">=", "<=" = ">")
       other <- paste(terms[1L], inverse, terms[2L])
     }
@@ -1671,24 +1763,26 @@
         if (is.null(ub_l) || is.null(lb_r)) return(FALSE)
         at_l <- ub_l$at; inc_l <- ub_l$inc; off_l <- ub_l$offset
         at_r <- lb_r$at; inc_r <- lb_r$inc; off_r <- lb_r$offset
-        num_l <- at_l - .offset_value(off_l)
-        num_r <- at_r - .offset_value(off_r)
+        ol_p <- .offset_parts_norm(off_l)
+        or_p <- .offset_parts_norm(off_r)
+        num_l <- -.exact_sum_prods(c(ol_p$w, -1), c(ol_p$x, at_l))
+        num_r <- -.exact_sum_prods(c(or_p$w, -1), c(or_p$x, at_r))
         q_l <- num_l / p_l_s
         q_r <- num_r / p_r_s
         if (!is.finite(q_l) || !is.finite(q_r) ||
             (num_l != 0 && q_l == 0) || (num_r != 0 && q_r == 0)) {
           .hypothesis_invalid("Hypothesis bounds are outside representable floating-point range.")
         }
-        scale_q <- max(abs(q_l), abs(q_r))
-        tol_q <- if (scale_q == 0) 0 else 8 * .Machine$double.eps * scale_q
-        if (q_l < q_r - tol_q) return(TRUE)
-        if (q_l > q_r + tol_q) return(FALSE)
         b_l <- list(at = at_l, offset = off_l, piv = p_l_s)
         b_r <- list(at = at_r, offset = off_r, piv = p_r_s)
         cmp <- .exact_boundary_cmp(b_l, b_r)
         if (left$kind == "point" || right$kind == "point" || p_l_s == p_r_s) {
           return(cmp < 0 || (cmp == 0 && !(inc_l && inc_r)))
         }
+        scale_q <- max(abs(q_l), abs(q_r))
+        tol_q <- if (scale_q == 0) 0 else 8 * .Machine$double.eps * scale_q
+        if (cmp < 0 && q_l < q_r - tol_q) return(TRUE)
+        if (cmp > 0 && q_l > q_r + tol_q) return(FALSE)
         # Within a few ULPs across distinct pivots: verify disjointness on
         # neighboring doubles AND check continuous prior mass on any positive
         # sub-ULP overlap interval (b_r, b_l).
