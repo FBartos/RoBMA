@@ -416,3 +416,97 @@ test_that("R2 P2.5 & P3.1: bounded continuous roots with repeated Beta shares an
     expect_equal(RoBMA:::.scalar_probability(s_unif, at)$density, ref_s, tolerance = 1e-5)
   }
 })
+
+test_that("R3 P2.1: qCMDE preserves physical evaluation coordinate in extreme Beta tails", {
+  d <- data.frame(y = c(.25, 0, .20, -.05, -.10, .15), study = rep(1:3, each = 2L), obs = 1:6)
+  pt <- function(v) prior("point", list(v))
+  alloc <- random_variance_allocation("root", terms = c("study", "obs"), sd = pt(0.5), weights = c(study = 1, obs = 24))
+  fit <- brma.mv(
+    yi = y, V = diag(0.01, 6L), data = d, measure = "SMD",
+    random = list(study = ~1 | study, obs = ~1 | obs),
+    prior_effect = pt(0), prior_heterogeneity = prior_random(allocation = alloc),
+    chains = 2L, sample = 400L, burnin = 100L, adapt = 200L, seed = 81L,
+    silent = TRUE, convergence_checks = NULL
+  )
+  ll <- function(u) {
+    sd1 <- sqrt(0.01 + 0.25 * (1 + u)); sd2 <- sqrt(0.01 + 0.25 * (1 - u))
+    ym <- matrix(d$y, 2L)
+    Reduce("+", lapply(1:3, function(j) {
+      stats::dnorm(sum(ym[, j]) / sqrt(2), 0, sd1, log = TRUE) +
+        stats::dnorm(diff(ym[, j]) / sqrt(2), 0, sd2, log = TRUE)
+    }))
+  }
+  z_int <- stats::integrate(function(u) exp(ll(u)) * stats::dbeta(u, 1, 24), 0, 1, rel.tol = 1e-10)$value
+  bf_exact <- z_int / exp(ll((0.45 / 0.5)^2))
+
+  h_study <- as.data.frame(hypothesis(fit, "tau(study) = 0.45", density_method = "qCMDE",
+                                      include_densities = TRUE, standardized_coefficients = TRUE))
+  tau_obs <- sqrt(0.5^2 - 0.45^2)
+  h_obs <- as.data.frame(hypothesis(fit, sprintf("tau(obs) = %.15f", tau_obs), density_method = "qCMDE",
+                                    include_densities = TRUE, standardized_coefficients = TRUE))
+  expect_equal(h_study$BF10, bf_exact, tolerance = 1e-3)
+  expect_equal(h_obs$BF10, bf_exact, tolerance = 1e-3)
+  expect_equal(h_study$BF10, h_obs$BF10, tolerance = 1e-3)
+})
+
+test_that("R3 P2.2, P2.3 & P3.2: singular upper-tail allocation CDFs, root-conditioned overlays, singular origin omission, and reversed non-Beta fallback are accurate", {
+  # R3 P2.2: reducible Beta(0.5 + b, b) * Beta(0.5, b) and non-reducible Beta(0.7, b) * Beta(0.5, b) at b = 0.025
+  b <- 0.025
+  s_red <- list(
+    fixed = FALSE, shift = 0, slope = 1, law = prior("uniform", list(0.9, 1.1)),
+    split = list(law = prior("beta", list(0.5 + b, b)), reverse = FALSE),
+    secondary = list(law = prior("beta", list(0.5, b)), reverse = FALSE)
+  )
+  ref_red <- stats::integrate(function(t) stats::pbeta((0.84 / t)^2, 0.5, 2 * b), 0.9, 1.1, rel.tol = 1e-10)$value / 0.2
+  got_red <- RoBMA:::.scalar_probability(s_red, 0.84)
+  expect_equal(got_red$below, ref_red, tolerance = 1e-6)
+
+  s_nonred <- list(
+    fixed = FALSE, shift = 0, slope = 1, law = prior("uniform", list(0.9, 1.1)),
+    split = list(law = prior("beta", list(0.7, b)), reverse = FALSE),
+    secondary = list(law = prior("beta", list(0.5, b)), reverse = FALSE)
+  )
+  got_nr <- RoBMA:::.scalar_probability(s_nonred, 0.84)
+  expect_true(is.finite(got_nr$below) && is.finite(got_nr$above) && abs(got_nr$below + got_nr$above - 1) < 1e-10)
+
+  # R3 P2.3A: singular upper boundary Beta(1.5, 0.05) on Uniform(0, 1)
+  d <- data.frame(y = c(.1, .2, -.1, .3), se = .2, id = factor(c("a", "a", "b", "b")))
+  f_sing <- brma(yi = y, sei = se, data = d, measure = "SMD", cluster = id,
+                 prior_heterogeneity = prior("uniform", list(0, 1)),
+                 prior_heterogeneity_allocation = prior("beta", list(1.5, 0.05)),
+                 only_priors = TRUE)
+  cur_s <- prepare_plot(f_sing, "prior", "tau(between)", n_points = 5L, prior_range = c(0.3, 0.9))$payload$curves
+  ref_s <- (1 - cur_s$x^2)^0.05 / (0.05 * beta(1.5, 0.05))
+  expect_equal(cur_s$y, ref_s, tolerance = 1e-5)
+
+  # R3 P2.3B: automatic near-zero grid point on Beta(1, 4) has no spurious peak
+  f_b14 <- brma(yi = y, sei = se, data = d, measure = "SMD", cluster = id,
+                prior_heterogeneity = prior("uniform", list(0, 1)),
+                prior_heterogeneity_allocation = prior("beta", list(1, 4)),
+                only_priors = TRUE)
+  cur_b14 <- prepare_plot(f_b14, "prior", "tau(between)", n_points = 50L)$payload$curves
+  x0 <- cur_b14$x[1L]
+  ref_b14 <- stats::integrate(function(t) 2 * stats::dbeta(t^2, 1, 4), x0, 1, rel.tol = 1e-12)$value
+  expect_equal(cur_b14$y[1L], ref_b14, tolerance = 1e-8)
+
+  # R3 P2.3C: singular origin (-log(y)) omits x = 0 instead of returning 0
+  f_inf <- brma(yi = y, sei = se, data = d, measure = "SMD", cluster = id,
+                prior_heterogeneity = prior("uniform", list(0, 1)),
+                prior_heterogeneity_allocation = prior("beta", list(0.5, 1)),
+                only_priors = TRUE)
+  cur_inf <- prepare_plot(f_inf, "prior", "tau(between)", n_points = 20L, prior_range = c(0, 0.9))$payload$curves
+  expect_true(all(cur_inf$x > 0))
+  expect_equal(cur_inf$y, -log(cur_inf$x), tolerance = 1e-5)
+
+  # R3 P3.2: reversed non-Beta nested fallback matches exact integral
+  s_rev <- list(
+    fixed = FALSE, shift = 0.4, slope = 1.3, law = prior("gamma", list(3, 3)),
+    split = list(law = prior("uniform", list(0.1, 0.5)), reverse = TRUE),
+    secondary = list(law = prior("uniform", list(0.3, 0.9)), reverse = FALSE)
+  )
+  got_rev <- RoBMA:::.scalar_probability(s_rev, 0.5)
+  ref_rev_p <- stats::integrate(Vectorize(function(u1) {
+    stats::integrate(function(u2) stats::pgamma((0.5 / sqrt(u1 * u2) - 0.4) / 1.3, 3, 3), 0.3, 0.9, rel.tol = 1e-9)$value / 0.6
+  }), 0.5, 0.9, rel.tol = 1e-9)$value / 0.4
+  expect_equal(got_rev$below, ref_rev_p, tolerance = 1e-5)
+})

@@ -247,6 +247,29 @@
   list(alpha = alpha, beta = beta)
 }
 
+.reduce_beta_shapes <- function(alpha, beta) {
+  changed <- TRUE
+  while (changed && length(alpha) > 1L) {
+    changed <- FALSE
+    n <- length(alpha)
+    for (i in seq_len(n)) {
+      for (j in seq_len(n)) {
+        if (i == j) next
+        if (abs(alpha[i] - (alpha[j] + beta[j])) <= 1e-12 * max(1, alpha[i])) {
+          alpha[i] <- alpha[j]
+          beta[i] <- beta[i] + beta[j]
+          alpha <- alpha[-j]
+          beta <- beta[-j]
+          changed <- TRUE
+          break
+        }
+      }
+      if (changed) break
+    }
+  }
+  list(alpha = alpha, beta = beta)
+}
+
 .is_iid_beta_one <- function(alpha, beta) {
   length(alpha) >= 2L &&
     all(abs(beta - 1) <= 1e-13) &&
@@ -255,6 +278,12 @@
 
 .beta_product_interval_mass <- function(alpha, beta, lo, hi, n = 48L) {
   if (hi <= lo) return(0)
+  red <- .reduce_beta_shapes(alpha, beta)
+  alpha <- red$alpha
+  beta <- red$beta
+  if (length(alpha) == 1L) {
+    return(stats::pbeta(hi, alpha[1L], beta[1L]) - stats::pbeta(lo, alpha[1L], beta[1L]))
+  }
   if (.is_iid_beta_one(alpha, beta)) {
     d <- length(alpha)
     a <- alpha[1L]
@@ -268,15 +297,23 @@
   b_sum <- sum(beta)
   eval_half <- function(a, b, warp_left, warp_right) {
     if (b <= a) return(0)
+    if (warp_right && b == 1) {
+      # Integrate the upper tail u in [a, 1] directly in s = -log(u) in [0, -log(a)]
+      # so nodes near u = 1 never round to 1.0 even for arbitrarily small b_sum.
+      s_hi <- -log(a)
+      q <- min(64, max(1, 2 / b_sum))
+      s <- s_hi * gl$x^q
+      log_ds <- log(s_hi) + log(q) + (q - 1) * log(gl$x)
+      lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, s, log_scale = TRUE)
+      use <- is.finite(lp)
+      if (!any(use)) return(0)
+      return(sum(exp(lp[use] + log_ds[use]) * gl$w[use]))
+    }
     span <- b - a
     if (warp_left) {
-      p <- min(16, max(2, (a_mult + 1.5) / a_min))
+      p <- min(32, max(2, (a_mult + 1.5) / a_min))
       u <- a + span * gl$x^p
       log_du <- log(span) + log(p) + (p - 1) * log(gl$x)
-    } else if (warp_right) {
-      q <- min(16, max(1, 2 / b_sum))
-      u <- b - span * gl$x^q
-      log_du <- log(span) + log(q) + (q - 1) * log(gl$x)
     } else {
       u <- a + span * gl$x
       log_du <- rep(log(span), length(gl$x))
@@ -337,14 +374,19 @@
   }
   shapes <- .extract_beta_shapes(parts)
   if (!is.null(shapes)) {
-    alpha <- shapes$alpha
-    beta <- shapes$beta
+    red <- .reduce_beta_shapes(shapes$alpha, shapes$beta)
+    alpha <- red$alpha
+    beta <- red$beta
     if (fixed) {
       k <- state$shift
       u0 <- (at / k)^2
       if (u0 >= 1) return(list(density = 0, below = 1, above = 0, atom = 0))
       lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, u0)
       dens <- if (is.finite(lp)) exp(lp + log(2 * at) - 2 * log(k)) else 0
+      if (length(alpha) == 1L) {
+        bel <- stats::pbeta(u0, alpha[1L], beta[1L])
+        return(list(density = dens, below = bel, above = 1 - bel, atom = 0))
+      }
       if (.is_iid_beta_one(alpha, beta)) {
         d <- length(alpha)
         a <- alpha[1L]
@@ -379,50 +421,34 @@
       p_hi <- BayesTools::bt_cdf(state$law, r_cut)
     }
     if (p_hi <= p_lo) return(list(density = 0, below = 1, above = 0, atom = 0))
-    b_sum <- sum(beta)
-    q_warp <- min(16, max(1, 2 / b_sum))
-    eval_density <- function(n) {
-      gl <- .gl_unit_rule(n)
-      span <- p_hi - p_lo
-      if (state$slope > 0) {
-        p_grid <- p_lo + span * gl$x^q_warp
-      } else {
-        p_grid <- p_hi - span * gl$x^q_warp
-      }
-      jac_p <- span * q_warp * gl$x^(q_warp - 1)
-      T_val <- state$shift + state$slope * BayesTools::bt_quantile(state$law, p_grid)
-      ok <- is.finite(T_val) & T_val > at
-      if (!any(ok)) return(0)
-      u_val <- (at / T_val[ok])^2
-      lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, u_val)
-      use <- is.finite(lp)
-      if (!any(use)) return(0)
-      sum(exp(lp[use] + log(2 * at) - 2 * log(T_val[ok][use])) * jac_p[ok][use] * gl$w[ok][use])
-    }
+    law_s <- list(root = state$law, slope = state$slope, shift = state$shift, alpha = alpha, beta = beta)
+    d_f <- .beta_product_scale_density_one(law_s, at)
     eval_cdf <- function(n_half) {
-      # For repeated Beta(a, 1) shares, -log(U) ~ Gamma(d, a) has an exact
-      # closed-form CDF, so conditioning on the continuous root T avoids any
-      # moving support discontinuities from bounded/truncated roots.
-      if (.is_iid_beta_one(alpha, beta)) {
-        d <- length(alpha)
-        a_sh <- alpha[1L]
+      # When Dirichlet neutrality collapses the product to a single Beta, or
+      # repeated Beta(a, 1) collapses -log(U) to Gamma(d, a), condition on T.
+      if (length(alpha) == 1L || .is_iid_beta_one(alpha, beta)) {
         gl <- .gl_unit_rule(2L * n_half)
         span <- p_hi - p_lo
         p_grid <- if (state$slope > 0) p_lo + span * gl$x else p_hi - span * gl$x
         T_val <- state$shift + state$slope * BayesTools::bt_quantile(state$law, p_grid)
-        # P(T * sqrt(U) < at | T > at) = P(-log(U) > 2 * log(T / at))
         ok <- is.finite(T_val) & T_val > at
         base_below <- if (state$slope > 0) p_lo else (1 - p_hi)
         add_below <- if (any(ok)) {
-          s_cut <- 2 * (log(T_val[ok]) - log(at))
-          sum(stats::pgamma(s_cut, shape = d, rate = a_sh, lower.tail = FALSE) * span * gl$w[ok])
+          if (length(alpha) == 1L) {
+            u_cut <- (at / T_val[ok])^2
+            sum(stats::pbeta(u_cut, alpha[1L], beta[1L]) * span * gl$w[ok])
+          } else {
+            s_cut <- 2 * (log(T_val[ok]) - log(at))
+            sum(stats::pgamma(s_cut, shape = length(alpha), rate = alpha[1L], lower.tail = FALSE) * span * gl$w[ok])
+          }
         } else 0
         bel <- min(1, max(0, base_below + add_below))
         return(c(below = bel, above = 1 - bel))
       }
       # For general Beta products with bounded or truncated roots T in [T_lo, T_hi],
       # split u in [0, 1] at the exact support-transition knots u1 = (at / T_hi)^2
-      # and u2 = (at / T_lo)^2 so P(T < at / sqrt(u)) is smooth on every panel.
+      # and u2 = (at / T_lo)^2, integrating the upper tail near u = 1 in s = -log(u)
+      # and returning UNNORMALIZED (below, above) so mass conservation is verified.
       t_ends <- sort(state$shift + state$slope * c(state$law$lower, state$law$upper))
       t_lo <- t_ends[1L]
       t_hi <- t_ends[2L]
@@ -439,15 +465,24 @@
         mid <- 0.5 * (u1 + u2)
         panel_contrib <- function(lo_p, hi_p, warp_l, warp_r) {
           if (hi_p <= lo_p) return(c(0, 0))
+          if (warp_r && hi_p == 1) {
+            s_hi <- -log(lo_p)
+            qw <- min(64, max(1, 2 / b_sum))
+            ss <- s_hi * gl$x^qw
+            lds <- log(s_hi) + log(qw) + (qw - 1) * log(gl$x)
+            lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, ss, log_scale = TRUE)
+            use <- is.finite(lp)
+            if (!any(use)) return(c(0, 0))
+            wt <- exp(lp[use] + lds[use]) * gl$w[use]
+            t_arg <- at * exp(0.5 * ss[use])
+            p_res <- BayesTools::bt_law_probability(state$law, t_arg, state$slope, state$shift)
+            return(c(sum(wt * p_res$below), sum(wt * p_res$above)))
+          }
           sp_w <- hi_p - lo_p
           if (warp_l) {
-            pw <- min(16, max(2, (a_mult + 1.5) / a_min))
+            pw <- min(32, max(2, (a_mult + 1.5) / a_min))
             uu <- lo_p + sp_w * gl$x^pw
             ldu <- log(sp_w) + log(pw) + (pw - 1) * log(gl$x)
-          } else if (warp_r) {
-            qw <- min(16, max(1, 2 / b_sum))
-            uu <- hi_p - sp_w * gl$x^qw
-            ldu <- log(sp_w) + log(qw) + (qw - 1) * log(gl$x)
           } else {
             uu <- lo_p + sp_w * gl$x
             ldu <- rep(log(sp_w), length(gl$x))
@@ -464,25 +499,18 @@
         bel <- bel + p1[1L] + p2[1L]
         abv <- abv + p1[2L] + p2[2L]
       }
-      tot <- bel + abv
-      if (!is.finite(tot) || tot <= 0) return(c(below = NA_real_, above = NA_real_))
-      c(below = bel / tot, above = abv / tot)
-    }
-    d_c <- eval_density(64L); d_f <- eval_density(128L)
-    if (!is.finite(d_f) || abs(d_f - d_c) > 1e-6 * max(1, abs(d_f))) {
-      d_c <- d_f; d_f <- eval_density(256L)
-      if (!is.finite(d_f) || abs(d_f - d_c) > 1e-5 * max(1, abs(d_f))) {
-        .density_stop("A nested prior density is unstable across resolutions.", kind = "method")
-      }
+      c(below = bel, above = abv)
     }
     c_c <- eval_cdf(48L); c_f <- eval_cdf(96L)
-    if (any(!is.finite(c_f)) || any(abs(c_f - c_c) > 1e-6)) {
-      c_c <- c_f; c_f <- eval_cdf(192L)
-      if (any(!is.finite(c_f)) || any(abs(c_f - c_c) > 1e-5)) {
-        .density_stop("A nested prior probability is unstable across resolutions.", kind = "method")
+    tot_f <- sum(c_f)
+    if (any(!is.finite(c_f)) || any(abs(c_f - c_c) > 1e-6) || abs(tot_f - 1) > 1e-5) {
+      c_c <- c_f; c_f <- eval_cdf(192L); tot_f <- sum(c_f)
+      if (any(!is.finite(c_f)) || any(abs(c_f - c_c) > 1e-5) || abs(tot_f - 1) > 1e-4) {
+        .density_stop("A nested prior probability failed convergence or mass-conservation checks.", kind = "method")
       }
     }
-    return(list(density = d_f, below = unname(c_f["below"]), above = unname(c_f["above"]), atom = 0))
+    return(list(density = d_f, below = unname(c_f["below"]) / tot_f,
+                above = unname(c_f["above"]) / tot_f, atom = 0))
   }
 
   # Fallback for truncated or non-Beta splits (up to 4 dimensions).
@@ -495,7 +523,10 @@
     mass <- 6 * u * (1 - u) * gl$w
     product <- weight <- 1
     for (i in seq_len(dimension)) {
-      x <- BayesTools::bt_quantile(parts[[i]]$law, u^2 * (3 - 2 * u))
+      q_p <- u^2 * (3 - 2 * u)
+      x <- if (isTRUE(parts[[i]]$reverse)) 1 - BayesTools::bt_quantile(parts[[i]]$law, 1 - q_p) else {
+        BayesTools::bt_quantile(parts[[i]]$law, q_p)
+      }
       product <- as.vector(outer(product, x))
       weight <- as.vector(outer(weight, mass))
     }
@@ -506,7 +537,12 @@
                density = sum(weight * p$density / rt)))
     }
     if (fixed) {
-      p_bel <- BayesTools::bt_cdf(parts[[count]]$law, (at / state$shift)^2 / product)
+      val <- (at / state$shift)^2 / product
+      p_bel <- if (isTRUE(parts[[count]]$reverse)) {
+        1 - BayesTools::bt_cdf(parts[[count]]$law, 1 - val)
+      } else {
+        BayesTools::bt_cdf(parts[[count]]$law, val)
+      }
       return(c(below = sum(weight * p_bel), above = sum(weight * (1 - p_bel))))
     }
     p <- BayesTools::bt_law_probability(state$law, at / sqrt(product), state$slope, state$shift)

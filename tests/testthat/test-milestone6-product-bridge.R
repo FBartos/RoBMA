@@ -1,10 +1,35 @@
-test_that("product-space bridge on gated BMA ensemble matches exact quadrature", {
-  dat <- data.frame(
+test_that("product-space bridge on gated BMA ensemble matches exact quadrature and flags unvisited rare null", {
+  # Adequately explored gated BMA where all 4 discrete states mix across chains
+  dat_ok <- data.frame(
+    y = c(0.05, 0.22, -0.04, 0.31, 0.08, 0.19),
+    se = c(0.19, 0.21, 0.16, 0.22, 0.18, 0.20)
+  )
+  fit_ok <- BMA(
+    yi = y, sei = se, data = dat_ok, measure = "SMD",
+    prior_effect = prior("normal", list(0, 1)),
+    prior_heterogeneity = prior("normal", list(0, 0.5), truncation = list(0, Inf)),
+    prior_effect_null = prior("point", list(0)),
+    prior_heterogeneity_null = prior("point", list(0)),
+    chains = 2L, sample = 1500L, burnin = 300L, adapt = 300L,
+    seed = 201L, silent = TRUE, autofit = FALSE, convergence_checks = NULL
+  )
+  quad_ok <- add_marglik(fit_ok, method = "quadrature")
+  br_n <- add_marglik(fit_ok, method = "normal")
+  br_w <- add_marglik(fit_ok, method = "warp3")
+
+  expect_true(isTRUE(br_n$analysis$results$bridge$product_space))
+  expect_true(isTRUE(br_n$analysis$results$bridge$usable_evidence))
+  expect_lt(abs(logml(br_n) - logml(quad_ok)), max(0.05, 4 * br_n$analysis$results$bridge$mcse_logml))
+  expect_lt(abs(logml(br_w) - logml(quad_ok)), max(0.05, 4 * br_w$analysis$results$bridge$mcse_logml))
+
+  # Rejection regression: stronger signal where the 0-D (0, 0) null carries
+  # ~0.16% exact mass (> 1e-6) but receives 0 MCMC visits -> flagged unusable.
+  dat_rare <- data.frame(
     y = c(0.18, 0.42, 0.31, 0.55, 0.22, 0.37),
     se = c(0.19, 0.21, 0.16, 0.22, 0.18, 0.20)
   )
-  fit <- BMA(
-    yi = y, sei = se, data = dat, measure = "SMD",
+  fit_rare <- BMA(
+    yi = y, sei = se, data = dat_rare, measure = "SMD",
     prior_effect = prior("normal", list(0, 1)),
     prior_heterogeneity = prior("normal", list(0, 0.5), truncation = list(0, Inf)),
     prior_effect_null = prior("point", list(0)),
@@ -12,13 +37,10 @@ test_that("product-space bridge on gated BMA ensemble matches exact quadrature",
     chains = 2L, sample = 1200L, burnin = 300L, adapt = 300L,
     seed = 201L, silent = TRUE, autofit = FALSE, convergence_checks = NULL
   )
-  quad <- add_marglik(fit, method = "quadrature")
-  br_n <- add_marglik(fit, method = "normal")
-  br_w <- add_marglik(fit, method = "warp3")
-
-  expect_true(isTRUE(br_n$analysis$results$bridge$product_space))
-  expect_lt(abs(logml(br_n) - logml(quad)), max(0.05, 4 * br_n$analysis$results$bridge$mcse_logml))
-  expect_lt(abs(logml(br_w) - logml(quad)), max(0.05, 4 * br_w$analysis$results$bridge$mcse_logml))
+  expect_warning(br_rare <- add_marglik(fit_rare, method = "normal"),
+                 class = "BayesTools_marglik_unexplored_states")
+  expect_false(isTRUE(br_rare$analysis$results$bridge$usable_evidence))
+  expect_error(logml(br_rare), class = "BayesTools_marglik_unusable")
 })
 
 test_that("product-space bridge on multi-branch RoBMA (none + PET + coarse/fine nested selection) matches exact branch enumeration", {

@@ -48,13 +48,24 @@
         root_shift <- total$offset
       }
       if (inherits(root_law, "bt_law") && !identical(root_law$distribution, "point")) {
+        red <- .reduce_beta_shapes(shapes$alpha, shapes$beta)
+        splits_0 <- Map(function(a, b) list(law = prior("beta", list(a, b)), reverse = FALSE), red$alpha, red$beta)
+        st_0 <- list(fixed = FALSE, law = root_law, slope = root_slope, shift = root_shift,
+                     split = splits_0[[1L]],
+                     secondary = if (length(splits_0) >= 2L) splits_0[[2L]] else NULL,
+                     additional = if (length(splits_0) > 2L) splits_0[-(1:2)] else list())
+        zero_d <- tryCatch(
+          if (length(splits_0) == 1L) .split_zero_density(st_0, 1L) else .multi_split_zero_density(st_0, 1L),
+          error = function(e) NA_real_
+        )
         law <- list(
           distribution = "beta_product_scale",
           root = root_law,
           slope = root_slope,
           shift = root_shift,
-          alpha = shapes$alpha,
-          beta = shapes$beta,
+          alpha = red$alpha,
+          beta = red$beta,
+          singular = isTRUE(is.infinite(zero_d)),
           label = "allocated standard deviation",
           lower = 0,
           upper = max(0, root_shift + root_slope * c(root_law$lower, root_law$upper))

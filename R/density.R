@@ -317,29 +317,16 @@
     non_vary <- vapply(index, function(j) is.null(vary_splits[[j]]), logical(1))
     if (any(non_vary)) x[non_vary] <- x[non_vary]^2
   }
-  if (any(vapply(vary_splits, Negate(is.null), logical(1)))) {
-    inverse <- function(i, target_at) {
-      val <- target_at
-      ljac <- numeric(length(i))
-      for (j in unique(index[i])) {
-        sp <- vary_splits[[j]]
-        if (is.null(sp)) next
-        use <- which(index[i] == j)
-        total <- shift[i[use]]
-        t_u <- target_at[use]
-        lj <- .split_log_density_combined(sp, t_u, total, variance_scale)
-        p_at <- if (variance_scale) t_u / total else (t_u / total)^2
-        q_at <- rep(0.5, length(use))
-        ok <- is.finite(lj)
-        if (any(ok)) q_at[ok] <- .split_cdf(sp, p_at[ok])
-        val[use] <- q_at
-        ljac[use] <- lj
-      }
-      list(value = val, log_jacobian = ljac)
-    }
-  }
   shared <- .shared_sd_axes(a, moving)
   location <- if (is.null(shared)) .location(a)[rows, , drop = FALSE]
+  eval_loglik <- function(sel, row_idx) {
+    if (!is.null(shared)) return(.shared_sd_likelihood(a, sel, shared))
+    eta <- location[row_idx, , drop = FALSE]
+    if (any(moving %in% unlist(Filter(is.character, a$model$modifiers), use.names = FALSE))) {
+      eta <- BayesTools::bt_contributions(a$model, sel) %*% t(a$design$matrix)
+    }
+    .conditional_loglik(a, rows[row_idx], eta, .study_scales(a, sel), draws = sel)
+  }
   kernel <- function(i, candidate) {
     selected <- draws[i, , drop = FALSE]
     log_density <- numeric(length(i))
@@ -381,13 +368,40 @@
         log_density[use] <- BayesTools::bt_log_density(s$law, raw) - log(abs(multiplier))
       }
     }
-    if (!is.null(shared)) return(log_density + .shared_sd_likelihood(a, selected, shared))
-    eta <- location[i, , drop = FALSE]
-    if (any(moving %in% unlist(Filter(is.character, a$model$modifiers), use.names = FALSE))) {
-      eta <- BayesTools::bt_contributions(a$model, selected) %*% t(a$design$matrix)
+    log_density + eval_loglik(selected, i)
+  }
+  if (any(vapply(vary_splits, Negate(is.null), logical(1)))) {
+    # Evaluate the likelihood directly at the exact requested physical share p_at
+    # without round-tripping through q = F_U(p_at) -> F_U^{-1}(q), preventing
+    # tail probabilities that round to 1 from snapping interior shares to 1.
+    inverse <- function(i, at) {
+      val <- at
+      ljac <- numeric(length(i))
+      lk <- rep(-Inf, length(i))
+      for (j in unique(index[i])) {
+        use <- which(index[i] == j)
+        sp <- vary_splits[[j]]
+        if (is.null(sp)) {
+          lk[use] <- kernel(i[use], at[use])
+          next
+        }
+        total <- shift[i[use]]
+        t_u <- at[use]
+        lj <- .split_log_density_combined(sp, t_u, total, variance_scale)
+        p_at <- if (variance_scale) t_u / total else (t_u / total)^2
+        q_at <- rep(0.5, length(use))
+        ok <- is.finite(lj)
+        if (any(ok)) {
+          q_at[ok] <- .split_cdf(sp, p_at[ok])
+          sel <- draws[i[use[ok]], , drop = FALSE]
+          sel <- .replace_share(sel, seq_len(sum(ok)), sp, p_at[ok])
+          lk[use[ok]] <- eval_loglik(sel, i[use[ok]])
+        }
+        val[use] <- q_at
+        ljac[use] <- lj
+      }
+      list(value = val, log_jacobian = ljac, log_kernel = lk)
     }
-    log_density + .conditional_loglik(a, rows[i], eta,
-                                       .study_scales(a, selected), draws = selected)
   }
   nuisance <- if (method == "IWMDE") {
     stable <- setdiff(names(a$priors), c(moving, shared))
