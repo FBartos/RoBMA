@@ -80,9 +80,13 @@
 .affine_scale <- function(x, multiple) {
   x$weights <- x$weights * multiple
   x$parts <- lapply(x$parts, function(w) w * multiple)
-  if (!is.null(x$declared)) {
-    decl <- x$declared * multiple
-    x$declared <- decl[decl != 0]
+  if (!is.null(x$declared_base)) {
+    if (multiple == 0) {
+      x$declared_base <- numeric(0)
+      x$declared_scale <- 1
+    } else {
+      x$declared_scale <- x$declared_scale * multiple
+    }
   }
   x$offset <- x$offset * multiple
   x
@@ -108,15 +112,34 @@
   }
   if (!identical(names(a$weights), names(b$weights))) .invalid("These targets use different coordinate systems.")
   a$offset <- a$offset + b$offset
-  if (!is.null(a$declared) && !is.null(b$declared)) {
-    keys <- union(names(a$declared), names(b$declared))
-    va <- setNames(numeric(length(keys)), keys); va[names(a$declared)] <- a$declared
-    vb <- setNames(numeric(length(keys)), keys); vb[names(b$declared)] <- b$declared
-    decl <- .add_coordinates(va, vb)
-    decl <- decl[decl != 0]
-    a$declared <- if (length(decl)) decl[order(names(decl))] else numeric(0)
+  if (!is.null(a$declared_base) && !is.null(b$declared_base)) {
+    if (!length(a$declared_base)) {
+      a$declared_base <- b$declared_base
+      a$declared_scale <- b$declared_scale
+    } else if (length(b$declared_base)) {
+      if (identical(a$declared_base, b$declared_base)) {
+        sc_sum <- a$declared_scale + b$declared_scale
+        if (abs(sc_sum) <= 4 * .Machine$double.eps * max(abs(a$declared_scale), abs(b$declared_scale))) {
+          a$declared_base <- numeric(0)
+          a$declared_scale <- 1
+        } else {
+          a$declared_scale <- sc_sum
+        }
+      } else {
+        keys <- union(names(a$declared_base), names(b$declared_base))
+        va <- setNames(numeric(length(keys)), keys)
+        va[names(a$declared_base)] <- a$declared_base * a$declared_scale
+        vb <- setNames(numeric(length(keys)), keys)
+        vb[names(b$declared_base)] <- b$declared_base * b$declared_scale
+        decl <- .add_coordinates(va, vb)
+        decl <- decl[decl != 0]
+        a$declared_base <- if (length(decl)) decl[order(names(decl))] else numeric(0)
+        a$declared_scale <- 1
+      }
+    }
   } else {
-    a$declared <- NULL
+    a$declared_base <- NULL
+    a$declared_scale <- NULL
   }
   if (!length(a$parts) || !length(b$parts)) {
     # Marginal levels use inclusion of the final projected coefficients.
@@ -146,7 +169,8 @@
       if (!is.null(item$cases)) paste0("scalar:", item$term) else "",
       sep = "|"
     )
-    item$declared <- setNames(1, leaf_id)
+    item$declared_base <- setNames(1, leaf_id)
+    item$declared_scale <- 1
     item
   }
   text <- trimws(text)
@@ -540,10 +564,11 @@
   pos_inclusive <- if (pivot < 0) rev(raw_inclusive) else raw_inclusive
   decl_pivot <- NULL
   decl_dir <- NULL
-  if (!is.null(target$declared) && length(target$declared)) {
-    decl <- target$declared[order(names(target$declared))]
-    decl_pivot <- unname(decl[which.max(abs(decl))])
-    decl_dir <- decl / decl_pivot
+  if (!is.null(target$declared_base) && length(target$declared_base)) {
+    decl <- target$declared_base[order(names(target$declared_base))]
+    base_piv <- unname(decl[which.max(abs(decl))])
+    decl_dir <- decl / base_piv
+    decl_pivot <- target$declared_scale * base_piv
   }
   piece <- list(label = lhs, kind = kind, parameter = label, component = target$component,
                 direction = target$weights / pivot, groups = groups,
@@ -617,6 +642,29 @@
   stop(errorCondition(message, class = "BayesTools_hypothesis_statement", call = NULL))
 }
 
+.exact_cross_diff <- function(a1, b1, a2, b2) {
+  if (a1 == 0 || b1 == 0) return(-sign(a2) * sign(b2))
+  if (a2 == 0 || b2 == 0) return(sign(a1) * sign(b1))
+  ea <- floor(log2(max(abs(a1), abs(a2))))
+  eb <- floor(log2(max(abs(b1), abs(b2))))
+  sa <- 2^(-ea)
+  sb <- 2^(-eb)
+  x1 <- a1 * sa; y1 <- b1 * sb
+  x2 <- a2 * sa; y2 <- b2 * sb
+  split_c <- 134217729
+  p1 <- x1 * y1
+  cx1 <- split_c * x1; x1h <- cx1 - (cx1 - x1); x1l <- x1 - x1h
+  cy1 <- split_c * y1; y1h <- cy1 - (cy1 - y1); y1l <- y1 - y1h
+  e1 <- ((x1h * y1h - p1) + x1h * y1l + x1l * y1h) + x1l * y1l
+  p2 <- x2 * y2
+  cx2 <- split_c * x2; x2h <- cx2 - (cx2 - x2); x2l <- x2 - x2h
+  cy2 <- split_c * y2; y2h <- cy2 - (cy2 - y2); y2l <- y2 - y2h
+  e2 <- ((x2h * y2h - p2) + x2h * y2l + x2l * y2h) + x2l * y2l
+  dp <- p1 - p2
+  if (abs(dp) > 4 * .Machine$double.eps * max(abs(p1), abs(p2))) return(dp)
+  dp + (e1 - e2)
+}
+
 .same_target_direction <- function(a, b) {
   same_decl <- !is.null(a$declared_direction) && !is.null(b$declared_direction) &&
     identical(a$declared_direction, b$declared_direction)
@@ -655,6 +703,10 @@
         if (q_l > q_r + tol_q) return(FALSE)
         if (p_l_s == p_r_s) {
           return(r_l < l_r || (r_l == l_r && !(inc_l && inc_r)))
+        }
+        if (left$kind == "point" || right$kind == "point") {
+          cd <- .exact_cross_diff(r_l, abs(p_r_s), l_r, abs(p_l_s))
+          return(cd < 0 || (cd == 0 && !(inc_l && inc_r)))
         }
         # Within a few ULPs across distinct pivots: verify disjointness directly
         # under the exact forward IEEE-754 inequalities on neighboring doubles.
@@ -764,7 +816,7 @@
 .test_ratio <- function(left, right) {
   if (left$kind == "full" && right$kind == "full") .hypothesis_invalid("Both sides are unconstrained.")
   if (left$kind != "full" && !right$kind %in% c("full", "others") &&
-      (!identical(left$direction, right$direction) || !setequal(left$groups, right$groups))) {
+      (!.same_target_direction(left, right)$ok || !setequal(left$groups, right$groups))) {
     .hypothesis_invalid("Compare the same target and inclusion event.")
   }
   target <- if (left$kind == "full") right else left

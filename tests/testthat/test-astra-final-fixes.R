@@ -1439,3 +1439,135 @@ test_that("R10 P1.1, P1.2, P2.1, P2.2, P2.4 & P3.1: offset ordinates, posterior-
     class = "BayesTools_hypothesis_statement"
   )
 })
+
+test_that("R11 P1.1, P1.2, P2.1, P2.2, P2.3 & P2.4: outer widths, single-law offsets, exact order sums, duplicate scaled points, pairwise and decimal standardized contrasts", {
+  pt <- function(v) prior("point", list(v))
+  be <- function(s) prior("beta", list(1, s))
+  ga <- function(a) prior("gamma", list(a, 2))
+
+  # P1.1 & P1.2 in fitted brma models
+  d_b <- expand.grid(x = c(-1, 1), z = c(-1, 1), block = 1:6)
+  d_b$se <- 0.4
+  d_b$y <- 0.3 + 0.82 * d_b$x + 0.79 * d_b$z + rep(c(-0.1, 0.05, -0.02, 0.08, 0.07, -0.09), each = 4L)
+  fit_b25 <- brma(
+    yi = y, sei = se, data = d_b, measure = "SMD", mods = ~ x + z,
+    prior_effect = pt(0.3), prior_mods = list(x = be(0.25), z = be(0.25)),
+    prior_heterogeneity = pt(0), standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 400L, adapt = 200L, burnin = 150L,
+    seed = 920L, silent = TRUE, convergence_checks = NULL
+  )
+  h_82 <- hypothesis(fit_b25, "0.8*x + 0.2*z = 1", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  expect_equal(h_82$prior_density, 0.25^2 * beta(0.25, 0.25) * (2^(-54))^(-0.5) / (0.8 * 0.2)^0.25, tolerance = 1e-10)
+  h_23 <- hypothesis(fit_b25, "intercept + x + z = 2.3", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  expect_equal(h_23$prior_density, 0.25^2 * beta(0.25, 0.25) * (3 * 2^(-54))^(-0.5), tolerance = 1e-10)
+
+  fit_s1 <- brma(
+    yi = y, sei = se, data = d_b, measure = "SMD", mods = ~ x + z,
+    prior_effect = pt(0.2), prior_mods = list(x = be(0.1), z = be(0.25)),
+    prior_heterogeneity = pt(0), standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 400L, adapt = 200L, burnin = 150L,
+    seed = 921L, silent = TRUE, convergence_checks = NULL
+  )
+  h_s12 <- hypothesis(fit_s1, "intercept + x = 1.2", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  expect_equal(h_s12$prior_density, 0.1 * (2^(-54))^(-0.9), tolerance = 1e-10)
+
+  fit_su <- brma(
+    yi = y, sei = se, data = d_b, measure = "SMD", mods = ~ x,
+    prior_effect = pt(0.3), prior_mods = list(x = prior("uniform", list(0, 1))),
+    prior_heterogeneity = pt(0), standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 400L, adapt = 200L, burnin = 150L,
+    seed = 922L, silent = TRUE, convergence_checks = NULL
+  )
+  expect_error(
+    hypothesis(fit_su, "intercept + x = 1.3", conditional = FALSE, density_method = "KDE"),
+    class = "BayesTools_zero_ordinate"
+  )
+
+  # P2.1: exact binary64 Gamma shape sums in fitted brma
+  d_g <- expand.grid(x = c(-1, 1), z = c(-1, 1), block = 1:6)
+  d_g$se <- 0.35
+  d_g$y <- 0.05 * d_g$x + 0.03 * d_g$z + rep(c(-0.1, 0.2, -0.18, 0.15, -0.02, -0.05), each = 4L)
+  fit_g28 <- brma(
+    yi = y, sei = se, data = d_g, measure = "SMD", mods = ~ x + z,
+    prior_effect = pt(0), prior_mods = list(x = ga(0.2), z = ga(0.8)),
+    prior_heterogeneity = pt(0), standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 300L, adapt = 150L, burnin = 100L,
+    seed = 923L, silent = TRUE, convergence_checks = NULL
+  )
+  expect_error(
+    hypothesis(fit_g28, "x + z = 0", conditional = FALSE, density_method = "KDE"),
+    class = "BayesTools_zero_ordinate"
+  )
+  fit_g37 <- brma(
+    yi = y, sei = se, data = d_g, measure = "SMD", mods = ~ x + z,
+    prior_effect = pt(0), prior_mods = list(x = ga(0.3), z = ga(0.7)),
+    prior_heterogeneity = pt(0), standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 300L, adapt = 150L, burnin = 100L,
+    seed = 924L, silent = TRUE, convergence_checks = NULL
+  )
+  expect_error(
+    hypothesis(fit_g37, "x + z = 0", conditional = FALSE, density_method = "KDE"),
+    class = "BayesTools_infinite_ordinate"
+  )
+  fit_g46 <- brma(
+    yi = y, sei = se, data = d_g, measure = "SMD", mods = ~ x + z,
+    prior_effect = pt(0), prior_mods = list(x = ga(0.4), z = ga(0.6)),
+    prior_heterogeneity = pt(0), standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 300L, adapt = 150L, burnin = 100L,
+    seed = 925L, silent = TRUE, convergence_checks = NULL
+  )
+  h_g46 <- hypothesis(fit_g46, "x + z = 0", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  expect_equal(h_g46$prior_density, 2, tolerance = 1e-12)
+
+  # P2.2: duplicate scaled point hypotheses are rejected while distinct points pass
+  set.seed(941)
+  x_pts <- round(stats::rnorm(2000L, 0.12, 0.1), 2)
+  law_n <- prior("normal", list(0, 0.3))
+  for (dup_st in c(
+    "3*x = 0.21 vs 6*x = 0.42 vs x < 0",
+    "5*x = 0.11 vs 10*x = 0.22 vs x < 0",
+    "7*x = 0.03 vs 14*x = 0.06 vs x < 0",
+    "3*x = 0.21 vs 6*x >= 0.42 vs x < 0"
+  )) {
+    expect_error(
+      hypothesis(x_pts, dup_st, prior = law_n, parameter = "x"),
+      class = "BayesTools_hypothesis_statement"
+    )
+  }
+  h_ok_pts <- hypothesis(x_pts, "3*x = 0.21 vs 6*x = 0.44 vs x < 0", prior = law_n, parameter = "x")
+  expect_equal(nrow(h_ok_pts), 3L)
+
+  # P2.3 & P2.4: pairwise, two-sided, and scaled decimal-weight contrasts on standardized predictors
+  d_std <- expand.grid(x = 1:10, z = c(-1, 1), block = 1:3)
+  d_std$se <- 0.35
+  d_std$y <- 0.01 * (d_std$x - 5) + 0.03 * d_std$z + rep(c(0.1, -0.12, 0.02), each = 20L)
+  n_std <- prior("normal", list(0, 0.35))
+  fit_std <- brma(
+    yi = y, sei = se, data = d_std, measure = "SMD", mods = ~ x + z,
+    prior_effect = n_std, prior_mods = list(x = n_std, z = n_std),
+    prior_heterogeneity = pt(0), standardize_continuous_predictors = TRUE,
+    chains = 2L, sample = 500L, adapt = 200L, burnin = 150L,
+    seed = 926L, silent = TRUE, convergence_checks = NULL
+  )
+  h_2ref <- hypothesis(fit_std, "x - z < 0 vs x - z >= 0")
+  h_2s3 <- hypothesis(fit_std, "3*(x - z) < 0 vs x - z >= 0")
+  h_2s7 <- hypothesis(fit_std, "7*(x - z) < 0 vs x - z >= 0")
+  expect_equal(h_2s3$BF10, h_2ref$BF10, tolerance = 1e-12)
+  expect_equal(h_2s7$BF10, h_2ref$BF10, tolerance = 1e-12)
+
+  h_pw_ref <- hypothesis(fit_std, "x - z < 0 vs 0 <= x - z < 0.05 vs x - z >= 0.05", include_pairwise = TRUE)
+  h_pw_3 <- hypothesis(fit_std, "3*(x - z) < 0 vs 0 <= x - z < 0.05 vs x - z >= 0.05", include_pairwise = TRUE)
+  expect_equal(h_pw_3$BF10, h_pw_ref$BF10, tolerance = 1e-12)
+  expect_equal(attr(h_pw_3, "pairwise")$BF10, attr(h_pw_ref, "pairwise")$BF10, tolerance = 1e-12)
+
+  for (expr in c("x - 0.1*z", "x - 0.2*z", "x - 0.7*z")) {
+    st_ref <- sprintf("%s < 0 vs 0 <= %s < 0.05 vs %s >= 0.05", expr, expr, expr)
+    st_3 <- sprintf("3*(%s) < 0 vs 0 <= %s < 0.05 vs %s >= 0.05", expr, expr, expr)
+    expect_equal(hypothesis(fit_std, st_3)$BF10, hypothesis(fit_std, st_ref)$BF10, tolerance = 1e-12)
+    expect_equal(
+      hypothesis(fit_std, sprintf("3*(%s) < 0 & %s > -0.1", expr, expr))$BF10,
+      hypothesis(fit_std, sprintf("%s < 0 & %s > -0.1", expr, expr))$BF10,
+      tolerance = 1e-12
+    )
+  }
+})
