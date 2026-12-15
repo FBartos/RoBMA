@@ -25,6 +25,6 @@ SystemRequirements: JAGS (>= 5.0.0)
 Depends: R (>= 4.3.0)
 Imports: ps, rjags (>= 5-5), utils, parallel, digest, BayesTools (>= 1.0.0.9000), coda, posterior, stats, graphics, grDevices, ggplot2, grid, loo, Rdpack
 LinkingTo: BayesTools
-Suggests: testthat (>= 3.3.0), metadat, metafor, bridgesampling
+Suggests: testthat (>= 3.3.0), metadat, metafor
 RdMacros: Rdpack
 Config/testthat/edition: 3

@@ -1,5 +1,4 @@
-test_that("external bridgesampling generics dispatch on brma and bt_bridge_result in both load orders (P2.10)", {
-  skip_if_not_installed("bridgesampling")
+test_that("in-house bridge generics work and onLoad hooks stay registered for masking safety", {
   d <- data.frame(y = c(0.1, 0.3, -0.1, 0.25), se = rep(0.2, 4))
   no_check <- set_convergence_checks(max_Rhat = NULL, min_ESS = NULL, max_error = NULL, max_SD_error = NULL)
   fit1 <- brma(
@@ -19,17 +18,21 @@ test_that("external bridgesampling generics dispatch on brma and bt_bridge_resul
   fit1 <- add_marglik(fit1)
   fit2 <- add_marglik(fit2)
 
-  # Direct calls via bridgesampling namespace
-  expect_equal(bridgesampling::logml(fit1), RoBMA::logml(fit1), tolerance = 1e-12)
-  expect_s3_class(bridgesampling::bridge_sampler(fit1), "bt_bridge_result")
-  expect_equal(bridgesampling::bf(fit1, fit2, log = TRUE)$bf,
+  expect_true(is.finite(RoBMA::logml(fit1)))
+  expect_s3_class(RoBMA::bridge_sampler(fit1), "bt_bridge_result")
+  expect_equal(RoBMA::logml(RoBMA::bridge_sampler(fit1)), RoBMA::logml(fit1), tolerance = 1e-12)
+  expect_equal(RoBMA::bf(fit1, fit2, log = TRUE)$bf,
+               RoBMA::logml(fit1) - RoBMA::logml(fit2), tolerance = 1e-12)
+  expect_equal(RoBMA::bayes_factor(fit1, fit2, log = TRUE)$bf,
                RoBMA::bf(fit1, fit2, log = TRUE)$bf, tolerance = 1e-12)
-  expect_equal(bridgesampling::bayes_factor(fit1, fit2, log = TRUE)$bf,
-               RoBMA::bayes_factor(fit1, fit2, log = TRUE)$bf, tolerance = 1e-12)
-  expect_equal(bridgesampling::post_prob(fit1, fit2),
-               RoBMA::post_prob(fit1, fit2), tolerance = 1e-12)
-  expect_equal(bridgesampling::logml(bridge_sampler(fit1)),
-               RoBMA::logml(fit1), tolerance = 1e-12)
+  pp <- RoBMA::post_prob(fit1, fit2)
+  expect_equal(sum(pp), 1, tolerance = 1e-12)
+
+  # Dormant onLoad hooks remain registered so attaching a masking package
+  # still dispatches brma and bt_bridge_result objects to our own methods.
+  hooks <- getHook(packageEvent("bridgesampling", "onLoad"))
+  expect_gte(length(hooks), 11L)
+  expect_false(isNamespaceLoaded("bridgesampling"))
 })
 
 test_that("density, hypothesis, and marginal_means accept selection integration_control (P2.11a)", {
