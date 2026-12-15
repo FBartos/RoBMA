@@ -1950,3 +1950,151 @@ test_that("R14 BT P1.1 & RoBMA P1.1-P1.3: symmetric compound endpoints, uncollap
   expect_equal(h_bma_int$prior_prob_alt, F_bma(log1p(-2^(-54))) - F_bma(log(0.5)), tolerance = 1e-10)
   expect_equal(h_bma_lg$prior_prob_alt, F_bma(-2^(-55)), tolerance = 1e-10)
 })
+
+test_that("R15 BT P1.1-P1.2 & RoBMA P1.1-P1.2: compound factors, atom endpoints, continuous draw refinement, and scale multipliers", {
+  pt <- function(v) prior("point", list(v))
+  be <- function(a, b) prior("beta", list(a, b))
+
+  # BT P1.1: compound constants multiplying a parameter preserve exact residual across intervals, points, and overlaps
+  x_norm <- seq(-1.9, 1.9, length.out = 2001L)
+  n01 <- prior("normal", list(0, 1))
+  for (fac in c("1.2 - 0.2", "0.1 + 0.9", "3*0.1", "0.7", "2*(0.6 - 0.1)", "1.1 + 0.9", "0.1 + 0.2", "0.3 + 0.2", "1.2 + 0.1")) {
+    expect_error(
+      hypothesis(x_norm, sprintf("(%s)*x = %s vs x = 1 vs x < 0", fac, fac), parameter = "x", prior = n01),
+      class = "BayesTools_hypothesis_statement"
+    )
+  }
+  d_beta <- data.frame(y = c(-0.85, 0.05, 0.85, 1.75), se = 0.25, x = c(-1, 0, 1, 2))
+  fit_b <- brma(
+    yi = y, sei = se, mods = ~ x, data = d_beta, measure = "SMD",
+    prior_effect = pt(0), prior_heterogeneity = pt(0),
+    prior_mods = list(x = be(1, 0.1)), standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 250L, burnin = 120L, adapt = 120L,
+    seed = 1510L, silent = TRUE, convergence_checks = NULL
+  )
+  h_ref <- hypothesis(fit_b, "0.8 < x < 1", conditional = FALSE, include_probabilities = TRUE)
+  for (st in c(
+    "0.8*(1.2 - 0.2) < (1.2 - 0.2)*x < 1.2 - 0.2",
+    "0.8*(1.2 - 0.2) < x*(1.2 - 0.2) < 1.2 - 0.2",
+    "0.8*(1.2 - 0.2) < (1.2 - 0.2)*x & (1.2 - 0.2)*x < 1.2 - 0.2",
+    "0.8*(1.2 - 0.2) < (1.2 - 0.2)*x < 1.2 - 0.2 & x > 0",
+    "-(1.2 - 0.2) < -(1.2 - 0.2)*x < -0.8*(1.2 - 0.2)",
+    "0.8*((1.2 - 0.2)*(1.2 - 0.2)) < ((1.2 - 0.2)*(1.2 - 0.2))*x < (1.2 - 0.2)*(1.2 - 0.2)"
+  )) {
+    hi <- hypothesis(fit_b, st, conditional = FALSE, include_probabilities = TRUE)
+    expect_equal(hi$prior_prob_alt, h_ref$prior_prob_alt, tolerance = 1e-12)
+    expect_equal(hi$BF10, h_ref$BF10, tolerance = 1e-12)
+  }
+  for (st in c(
+    "x = 1",
+    "(1.2 - 0.2)*x = 1.2 - 0.2",
+    "x*(1.2 - 0.2) = 1.2 - 0.2",
+    "-(1.2 - 0.2)*x = -(1.2 - 0.2)",
+    "((1.2 - 0.2)*(1.2 - 0.2))*x = (1.2 - 0.2)*(1.2 - 0.2)"
+  )) {
+    expect_error(
+      hypothesis(fit_b, st, conditional = FALSE, density_method = "KDE"),
+      class = "BayesTools_infinite_ordinate"
+    )
+  }
+  # Distributed vs factored (x + 1)*(1.2 - 0.2) < 1 on Beta(0.1, 1) quantile draws
+  x_bq <- (((1:20000L) - 0.5) / 20000)^10
+  ref_p_q <- (2^(-54) / (1 - 2^(-54)))^0.1
+  for (st in c("(x + 1)*(1.2 - 0.2) < 1", "(1.2 - 0.2)*(x + 1) < 1",
+               "x*(1.2 - 0.2) + 1*(1.2 - 0.2) < 1", "1.2*(x + 1) - 0.2*(x + 1) < 1")) {
+    hq <- hypothesis(x_bq, st, parameter = "x", prior = be(0.1, 1), include_probabilities = TRUE)
+    expect_equal(hq$prior_prob_alt, ref_p_q, tolerance = 1e-12)
+    expect_equal(hq$posterior_prob_alt, 474 / 20000, tolerance = 1e-12)
+  }
+
+  # BT P1.2: exact binary64 endpoint spellings preserve structural-atom membership and point-mass refusal
+  d_at <- data.frame(y = c(0.1, 0.3, 0.5, 0.7), se = 0.2, x = c(-1, 0, 1, 2))
+  fit_at <- BMA(
+    yi = y, sei = se, mods = ~ x, data = d_at, measure = "SMD",
+    prior_effect = pt(0.1), prior_effect_null = NULL,
+    prior_heterogeneity = pt(0), prior_heterogeneity_null = NULL,
+    prior_mods = list(x = prior("normal", list(0.2, 0.4))),
+    prior_mods_null = list(x = pt(0.2)), standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 250L, burnin = 120L, adapt = 120L,
+    seed = 1511L, silent = TRUE, convergence_checks = NULL
+  )
+  h_at_ref <- hypothesis(fit_at, "intercept + x + 0.3 <= 0.6", conditional = FALSE, include_probabilities = TRUE)
+  expect_equal(h_at_ref$prior_prob_alt, 0.75, tolerance = 1e-12)
+  for (rhs in c("0.6", "1*0.6", "0.6*1", "0.6/1", "2*0.3", "0.3*2", "0.6 + 0", "0.6 - 0", "0.3*(1 + 1)", "(1 + 1)*0.3", "0.1 + 0.5")) {
+    h_le <- hypothesis(fit_at, paste("intercept + x + 0.3 <=", rhs), conditional = FALSE, include_probabilities = TRUE)
+    expect_equal(h_le$prior_prob_alt, 0.75, tolerance = 1e-12)
+    expect_equal(h_le$posterior_prob_alt, h_at_ref$posterior_prob_alt, tolerance = 1e-12)
+    expect_equal(h_le$BF10, h_at_ref$BF10, tolerance = 1e-12)
+    expect_error(
+      hypothesis(fit_at, paste("intercept + x + 0.3 =", rhs), conditional = FALSE, density_method = "KDE"),
+      class = "BayesTools_point_mass_at_null"
+    )
+  }
+
+  # RoBMA P1.1: continuous posterior refinement uses unmultiplied draws when offset or compound coefficient is present
+  set.seed(112L)
+  x_rnd <- round(stats::runif(10000L, 0, 0.2), 2)
+  u02 <- prior("uniform", list(0, 0.2))
+  h_u_ref <- hypothesis(x_rnd, "x <= 0.1", parameter = "x", prior = u02, include_probabilities = TRUE)
+  for (st in c("3*x + 0.1 <= 0.4", "3*x <= 0.4 - 0.1", "3*x <= 3*0.1", "-3*x - 0.1 >= -0.4",
+               "0 < 3*x + 0.1 <= 0.4", "-0.1 < x & 3*x + 0.1 <= 0.4")) {
+    hu <- hypothesis(x_rnd, st, parameter = "x", prior = u02, include_probabilities = TRUE)
+    expect_equal(hu$posterior_prob_alt, h_u_ref$posterior_prob_alt, tolerance = 1e-12)
+    expect_equal(hu$BF10, h_u_ref$BF10, tolerance = 1e-12)
+  }
+  hu_pos <- hypothesis(x_rnd, "0 < x & 3*x + 0.1 <= 0.4", parameter = "x", prior = u02, include_probabilities = TRUE)
+  expect_equal(hu_pos$posterior_prob_alt, mean(x_rnd > 0 & x_rnd <= 0.1), tolerance = 1e-12)
+  for (k in 1:10) {
+    hk <- hypothesis(x_rnd, sprintf("%d*x <= %d*0.1", k, k), parameter = "x", prior = u02, include_probabilities = TRUE)
+    expect_equal(hk$posterior_prob_alt, h_u_ref$posterior_prob_alt, tolerance = 1e-12)
+    expect_equal(hk$BF10, h_u_ref$BF10, tolerance = 1e-12)
+  }
+  h_mw_ref <- hypothesis(x_rnd, "x <= 0.1 vs 0.1 < x < 0.18 vs x >= 0.18",
+                         parameter = "x", prior = u02, include_probabilities = TRUE)
+  for (mw_st in c("3*x <= 3*0.1 vs 0.1 < x < 0.18 vs x >= 0.18",
+                  "3*x + 0.1 <= 0.4 vs 0.1 < x < 0.18 vs x >= 0.18",
+                  "x <= 0.1 vs 3*0.1 < 3*x < 3*0.18 vs x >= 0.18")) {
+    hmw <- hypothesis(x_rnd, mw_st, parameter = "x", prior = u02, include_probabilities = TRUE)
+    expect_equal(sum(hmw$posterior_prob_alt), 1, tolerance = 1e-12)
+    expect_equal(hmw$posterior_prob_alt, h_mw_ref$posterior_prob_alt, tolerance = 1e-12)
+    expect_equal(hmw$BF10, h_mw_ref$BF10, tolerance = 1e-12)
+  }
+
+  # RoBMA P1.2: nonzero deterministic scale shifts retain exact multiplier product with hypothesis coefficients
+  d_sp <- data.frame(x = c(0, 0, 0, 2), se = 0.15, y = c(-0.35, 0.2, 0.4, -0.5))
+  s_sp <- -2 * log(0.9)
+  fit_sp <- brma(
+    yi = y, sei = se, scale = ~ x, data = d_sp, measure = "SMD",
+    prior_effect = pt(0), prior_heterogeneity = be(1, 0.1), prior_scale = list(x = pt(s_sp)),
+    chains = 2L, sample = 300L, burnin = 120L, adapt = 120L,
+    seed = 1512L, silent = TRUE, convergence_checks = NULL
+  )
+  ref_sp_p <- (1 - 0.5 / 0.9)^0.1
+  h_sp_ref <- hypothesis(fit_sp, "0.5 < tau < 0.9", conditional = FALSE, include_probabilities = TRUE)
+  expect_equal(h_sp_ref$prior_prob_alt, ref_sp_p, tolerance = 1e-12)
+  for (st in c(
+    "1.5 < 3*tau < 3*0.9",
+    "-3*0.9 < -3*tau < -1.5",
+    "2.5 < 5*tau < 5*0.9",
+    "0.5*(1.2 - 0.2) < (1.2 - 0.2)*tau < 0.9*(1.2 - 0.2)",
+    "0.5 < tau & 3*tau < 3*0.9",
+    "0.5 < tau & 3*tau < 2.7"
+  )) {
+    hsp <- hypothesis(fit_sp, st, conditional = FALSE, include_probabilities = TRUE)
+    expect_equal(hsp$prior_prob_alt, ref_sp_p, tolerance = 1e-12)
+    expect_equal(hsp$posterior_prob_alt, h_sp_ref$posterior_prob_alt, tolerance = 1e-12)
+    expect_equal(hsp$BF10, h_sp_ref$BF10, tolerance = 1e-12)
+  }
+  for (st in c("tau = 0.9", "3*tau = 3*0.9", "-3*tau = -3*0.9",
+               "(1.2 - 0.2)*tau = 0.9*(1.2 - 0.2)")) {
+    expect_error(
+      hypothesis(fit_sp, st, conditional = FALSE, density_method = "normal"),
+      class = "BayesTools_infinite_ordinate"
+    )
+  }
+  h_sp_lt <- hypothesis(fit_sp, "tau < 0.9 vs unconstrained", conditional = FALSE, include_probabilities = TRUE)
+  h_sp_lt3 <- hypothesis(fit_sp, "3*tau < 3*0.9 vs unconstrained", conditional = FALSE, include_probabilities = TRUE)
+  expect_equal(h_sp_lt3$prior_prob_alt, 1, tolerance = 1e-12)
+  expect_equal(h_sp_lt3$posterior_prob_alt, h_sp_lt$posterior_prob_alt, tolerance = 1e-12)
+  expect_equal(h_sp_lt3$BF10, h_sp_lt$BF10, tolerance = 1e-12)
+})

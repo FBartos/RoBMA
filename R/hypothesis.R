@@ -1,6 +1,7 @@
 # Exact floating-point expansion sum of products sum(ws * xs) using
-# Veltkamp-Dekker TwoProd and Shewchuk Grow-Expansion + Compress.
-.exact_sum_prods <- function(ws, xs) {
+# Veltkamp-Dekker TwoProd and Shewchuk Grow-Expansion + Compress. Returns
+# the compressed non-overlapping expansion (leading double last).
+.exact_sum_prods_exp <- function(ws, xs) {
   split_c <- 134217729
   grow <- function(exp_vec, b) {
     if (b == 0) return(exp_vec)
@@ -84,7 +85,93 @@
     out[k] <- q
     e <- out[seq_len(k)]
   }
+  nz <- e != 0
+  if (!any(nz)) return(0)
+  e[nz]
+}
+
+.exact_sum_prods <- function(ws, xs) {
+  e <- .exact_sum_prods_exp(ws, xs)
   e[length(e)]
+}
+
+.exact_sum_prods_dd <- function(ws, xs) {
+  e <- .exact_sum_prods_exp(ws, xs)
+  k <- length(e)
+  c(e[k], if (k > 1L) e[k - 1L] else 0)
+}
+
+.exp_scale <- function(e, mult) {
+  if (mult == 0 || (length(e) == 1L && e[1L] == 0)) return(0)
+  if (mult == 1) return(e)
+  if (mult == -1) return(-e)
+  .exact_sum_prods_exp(e, rep(mult, length(e)))
+}
+
+.exp_add <- function(e1, e2) {
+  if (length(e1) == 1L && e1[1L] == 0) return(e2)
+  if (length(e2) == 1L && e2[1L] == 0) return(e1)
+  if (length(e1) == 1L && length(e2) == 1L) {
+    s <- e1 + e2
+    bv <- s - e1
+    err <- (e1 - (s - bv)) + (e2 - bv)
+    if (!is.finite(err)) err <- 0
+    return(if (err == 0) s else c(err, s))
+  }
+  vals <- c(e1, e2)
+  .exact_sum_prods_exp(rep(1, length(vals)), vals)
+}
+
+.exp_add_cancel <- function(e1, e2) {
+  s1 <- e1[length(e1)]
+  s2 <- e2[length(e2)]
+  e <- .exp_add(e1, e2)
+  s <- e[length(e)]
+  if (s1 != 0 && s2 != 0 && sign(s1) != sign(s2) &&
+      abs(s) <= 4 * .Machine$double.eps * max(abs(s1), abs(s2))) {
+    return(0)
+  }
+  e
+}
+
+.exp_lead <- function(exp_list) {
+  setNames(vapply(exp_list, function(e) e[length(e)], numeric(1)), names(exp_list))
+}
+
+.exp_err <- function(exp_list) {
+  setNames(vapply(exp_list, function(e) if (length(e) > 1L) e[length(e) - 1L] else 0, numeric(1)), names(exp_list))
+}
+
+.target_weight_exp <- function(target, idx = NULL) {
+  we <- target$weight_exp
+  if (is.null(we)) {
+    w <- target$weights
+    if (!is.null(idx)) return(unname(w[idx]))
+    return(setNames(lapply(unname(w), function(v) v), names(w)))
+  }
+  if (!is.null(idx)) return(we[[idx]])
+  we
+}
+
+.has_weight_err <- function(target) {
+  !is.null(target$weights_err) && any(target$weights_err != 0)
+}
+
+.target_weight_err_arg <- function(target) {
+  if (!.has_weight_err(target)) return(NULL)
+  we <- target$weight_exp
+  if (!is.null(we) && any(lengths(we) > 2L)) {
+    return(lapply(we, function(e) if (length(e) > 1L) e[-length(e)] else numeric(0)))
+  }
+  target$weights_err
+}
+
+.negate_target <- function(target) {
+  target$weights <- -target$weights
+  if (!is.null(target$weights_err)) target$weights_err <- -target$weights_err
+  if (!is.null(target$weight_exp)) target$weight_exp <- lapply(target$weight_exp, `-`)
+  if (!is.null(target$declared_exp)) target$declared_exp <- lapply(target$declared_exp, `-`)
+  target
 }
 
 .offset_parts <- function(x) {
@@ -202,14 +289,19 @@
 
 # Exact comparison of two canonical boundaries b1, b2:
 # sign((at1 - sum(w1 * x1)) / piv1 - (at2 - sum(w2 * x2)) / piv2).
-# Rescales pivots and values by exact powers of 2 and uses TwoProd splitting
-# so triple products never suffer intermediate rounding, overflow, or underflow.
+# Supports exact expansion pivots (piv_exp) and rescales by exact powers of 2
+# with TwoProd splitting so triple products never lose precision, overflow, or underflow.
 .exact_boundary_cmp <- function(b1, b2) {
-  p1 <- abs(b1$piv); p2 <- abs(b2$piv)
-  s1 <- sign(b1$piv); s2 <- sign(b2$piv)
-  ep <- floor(log2(max(p1, p2)))
+  p1_exp <- if (!is.null(b1$piv_exp)) unname(b1$piv_exp) else unname(b1$piv)
+  p2_exp <- if (!is.null(b2$piv_exp)) unname(b2$piv_exp) else unname(b2$piv)
+  s1 <- sign(p1_exp[length(p1_exp)])
+  s2 <- sign(p2_exp[length(p2_exp)])
+  p1_abs <- s1 * p1_exp
+  p2_abs <- s2 * p2_exp
+  ep <- floor(log2(max(p1_abs[length(p1_abs)], p2_abs[length(p2_abs)])))
   sp <- 2^(-ep)
-  p1s <- p1 * sp; p2s <- p2 * sp
+  p1s <- p1_abs * sp
+  p2s <- p2_abs * sp
   o1 <- .offset_parts_norm(b1$offset)
   o2 <- .offset_parts_norm(b2$offset)
   all_vals <- abs(c(b1$at, b2$at, o1$w * o1$x, o2$w * o2$x))
@@ -217,22 +309,25 @@
   sv <- if (length(all_vals)) 2^(-floor(log2(max(all_vals)))) else 1
   split_c <- 134217729
   ws <- c(s1 * p2s, -s2 * p1s)
-  xs <- c(b1$at * sv, b2$at * sv)
-  add_scaled <- function(mult, ow, ox) {
+  xs <- c(rep(b1$at * sv, length(p2s)), rep(b2$at * sv, length(p1s)))
+  add_scaled <- function(mult_vec, ow, ox) {
     if (!length(ow)) return(NULL)
-    for (k in seq_along(ow)) {
-      ak <- mult; bk <- ow[k]
-      # Scale bk and xk cleanly so ak * bk cannot overflow/underflow before TwoProd.
-      eb <- if (bk != 0) floor(log2(abs(bk))) else 0
-      bks <- bk * 2^(-eb)
-      xks <- ox[k] * (sv * 2^eb)
-      prod_ab <- ak * bks
-      ca <- split_c * ak; ah <- ca - (ca - ak); al <- ak - ah
-      cb <- split_c * bks; bh <- cb - (cb - bks); bl <- bks - bh
-      ep_ab <- ((ah * bh - prod_ab) + ah * bl + al * bh) + al * bl
-      if (!is.finite(ep_ab)) ep_ab <- 0
-      ws <<- c(ws, prod_ab, ep_ab)
-      xs <<- c(xs, xks, xks)
+    for (ak in mult_vec) {
+      if (ak == 0) next
+      for (k in seq_along(ow)) {
+        bk <- ow[k]
+        # Scale bk and xk cleanly so ak * bk cannot overflow/underflow before TwoProd.
+        eb <- if (bk != 0) floor(log2(abs(bk))) else 0
+        bks <- bk * 2^(-eb)
+        xks <- ox[k] * (sv * 2^eb)
+        prod_ab <- ak * bks
+        ca <- split_c * ak; ah <- ca - (ca - ak); al <- ak - ah
+        cb <- split_c * bks; bh <- cb - (cb - bks); bl <- bks - bh
+        ep_ab <- ((ah * bh - prod_ab) + ah * bl + al * bh) + al * bl
+        if (!is.finite(ep_ab)) ep_ab <- 0
+        ws <<- c(ws, prod_ab, ep_ab)
+        xs <<- c(xs, xks, xks)
+      }
     }
   }
   add_scaled(-s1 * p2s, o1$w, o1$x)
@@ -773,8 +868,26 @@
 # Centering can make an interaction contribute to a slope without making
 # the interaction's gate part of the hypothesis on that slope.
 .affine_scale <- function(x, multiple) {
-  x$weights <- x$weights * multiple
-  x$parts <- lapply(x$parts, function(w) w * multiple)
+  if (!is.null(x$weight_exp)) {
+    x$weight_exp <- lapply(x$weight_exp, .exp_scale, mult = multiple)
+    x$weights <- .exp_lead(x$weight_exp)
+    x$weights_err <- .exp_err(x$weight_exp)
+  } else {
+    x$weights <- x$weights * multiple
+  }
+  if (!is.null(x$parts_exp)) {
+    x$parts_exp <- lapply(x$parts_exp, function(pe) lapply(pe, .exp_scale, mult = multiple))
+    x$parts <- lapply(x$parts_exp, .exp_lead)
+  } else {
+    x$parts <- lapply(x$parts, function(w) w * multiple)
+  }
+  if (!is.null(x$declared_exp)) {
+    if (multiple == 0) {
+      x$declared_exp <- list()
+    } else {
+      x$declared_exp <- lapply(x$declared_exp, .exp_scale, mult = multiple)
+    }
+  }
   if (!is.null(x$declared_base)) {
     if (multiple == 0) {
       x$declared_base <- numeric(0)
@@ -837,6 +950,16 @@
   z
 }
 
+.add_weight_exp <- function(ea, eb) {
+  nms <- names(ea)
+  out <- vector("list", length(nms))
+  names(out) <- nms
+  for (i in seq_along(nms)) {
+    out[[i]] <- .exp_add_cancel(ea[[i]], eb[[i]])
+  }
+  out
+}
+
 .affine_sum <- function(a, b) {
   oa <- .offset_parts(a)
   ob <- .offset_parts(b)
@@ -856,6 +979,18 @@
   a$offset <- a$offset + b$offset
   a$offset_w <- c(oa$w, ob$w)
   a$offset_x <- c(oa$x, ob$x)
+  if (!is.null(a$declared_exp) && !is.null(b$declared_exp)) {
+    keys <- sort(union(names(a$declared_exp), names(b$declared_exp)))
+    de <- list()
+    for (k in keys) {
+      va <- a$declared_exp[[k]]; vb <- b$declared_exp[[k]]
+      v <- if (is.null(va)) vb else if (is.null(vb)) va else .exp_add_cancel(va, vb)
+      if (!(length(v) == 1L && v[1L] == 0)) de[[k]] <- v
+    }
+    a$declared_exp <- de
+  } else {
+    a$declared_exp <- NULL
+  }
   if (!is.null(a$declared_exact) && !is.null(b$declared_exact)) {
     keys <- sort(union(names(a$declared_exact), names(b$declared_exact)))
     ts <- list()
@@ -905,14 +1040,37 @@
   if (!length(a$parts) || !length(b$parts)) {
     # Marginal levels use inclusion of the final projected coefficients.
     a$dynamic <- c(a$dynamic, b$dynamic)
-    a$weights <- .add_coordinates(a$weights, b$weights)
+    if (!is.null(a$weight_exp) && !is.null(b$weight_exp)) {
+      a$weight_exp <- .add_weight_exp(a$weight_exp, b$weight_exp)
+      a$weights <- .exp_lead(a$weight_exp)
+      a$weights_err <- .exp_err(a$weight_exp)
+    } else {
+      a$weights <- .add_coordinates(a$weights, b$weights)
+      a$weight_exp <- NULL
+      a$weights_err <- NULL
+    }
+    a$parts_exp <- NULL
     return(a)
   }
-  for (key in names(b$parts)) {
-    old <- a$parts[[key]]
-    a$parts[[key]] <- if (is.null(old)) b$parts[[key]] else .add_coordinates(old, b$parts[[key]])
+  if (!is.null(a$parts_exp) && !is.null(b$parts_exp)) {
+    for (key in names(b$parts_exp)) {
+      old <- a$parts_exp[[key]]
+      a$parts_exp[[key]] <- if (is.null(old)) b$parts_exp[[key]] else .add_weight_exp(old, b$parts_exp[[key]])
+      a$parts[[key]] <- .exp_lead(a$parts_exp[[key]])
+    }
+    a$weight_exp <- Reduce(.add_weight_exp, a$parts_exp)
+    a$weights <- .exp_lead(a$weight_exp)
+    a$weights_err <- .exp_err(a$weight_exp)
+  } else {
+    for (key in names(b$parts)) {
+      old <- a$parts[[key]]
+      a$parts[[key]] <- if (is.null(old)) b$parts[[key]] else .add_coordinates(old, b$parts[[key]])
+    }
+    a$weights <- Reduce(.add_coordinates, a$parts)
+    a$weight_exp <- NULL
+    a$weights_err <- NULL
+    a$parts_exp <- NULL
   }
-  a$weights <- Reduce(.add_coordinates, a$parts)
   used <- names(a$parts)[vapply(a$parts, function(w) any(w != 0), logical(1))]
   a$gate <- if (length(used) == 1L) used else NULL
   a
@@ -924,7 +1082,12 @@
   leaf_map <- list()
   label <- function(name) {
     item <- .operand(object, name, standardized, component)
-    if (!is.null(item$gate)) item$parts <- setNames(list(item$weights), item$gate)
+    item$weight_exp <- setNames(lapply(unname(item$weights), function(v) v), names(item$weights))
+    item$weights_err <- setNames(numeric(length(item$weights)), names(item$weights))
+    if (!is.null(item$gate)) {
+      item$parts <- setNames(list(item$weights), item$gate)
+      item$parts_exp <- setNames(list(item$weight_exp), item$gate)
+    }
     leaf_id <- paste(
       if (is.null(item$component)) "" else item$component,
       paste(names(item$weights), sprintf("%.17g", unname(item$weights)), sep = "=", collapse = ","),
@@ -934,6 +1097,7 @@
     leaf_map[[name]] <<- leaf_id
     item$declared_base <- setNames(1, leaf_id)
     item$declared_scale <- 1
+    item$declared_exp <- setNames(list(1), leaf_id)
     item$declared_exact <- setNames(list(.rat_int(1L)), leaf_id)
     item$offset_w <- numeric(0)
     item$offset_x <- numeric(0)
@@ -983,7 +1147,8 @@
 
 .prior_at <- function(a, target, threshold, conditional, need = "all", offset = 0) {
   if (!is.null(target$cases)) return(.scalar_prior(target, threshold, conditional, need = need, offset = offset))
-  BayesTools::bt_linear_probability(a$fit$model, target$weights, threshold, conditional, target$gate, offset = offset)
+  BayesTools::bt_linear_probability(a$fit$model, target$weights, threshold, conditional, target$gate,
+                                    offset = offset, weight_err = .target_weight_err_arg(target))
 }
 
 # Partition probabilities for a single atomic prior component (point mass or
@@ -1036,10 +1201,17 @@
     probs <- vapply(branches, function(x) x$probability, 0)
     wt_vec <- probs / sum(probs)
     off <- .offset_parts_norm(offset)
-    w <- unname(target$weights[1L])
+    w_exp <- .target_weight_exp(target, 1L)
+    w <- w_exp[length(w_exp)]
     pos_w <- w > 0
     if (!use_specs) {
-      y_vec <- vapply(thresholds, function(ti) -.exact_sum_prods(c(off$w, -1), c(off$x, ti)) / w, numeric(1))
+      y_vec <- vapply(thresholds, function(ti) {
+        yi <- -.exact_sum_prods(c(off$w, -1), c(off$x, ti)) / w
+        if (length(w_exp) > 1L && is.finite(yi) && yi != 0) {
+          yi <- yi - .exact_sum_prods(c(w_exp, off$w, -1), c(rep(yi, length(w_exp)), off$x, ti)) / w
+        }
+        yi
+      }, numeric(1))
       if (isTRUE(target$logged)) y_vec <- exp(y_vec)
       x_vec <- if (target$power == 2L) ifelse(y_vec >= 0, sqrt(pmax(0, y_vec)), y_vec) else y_vec
     }
@@ -1088,7 +1260,12 @@
           if (!is.null(p_exact)) {
             b_i <- p_exact[["below"]]; a_i <- p_exact[["above"]]; atm_i <- p_exact[["atom"]]
           } else {
+            w_sp_exp <- .target_weight_exp(t_sp, 1L)
             y_i <- -.exact_sum_prods(c(off_sp$w, -1), c(off_sp$x, sp$at)) / w_sp
+            if (length(w_sp_exp) > 1L && is.finite(y_i) && y_i != 0) {
+              y_i <- y_i - .exact_sum_prods(c(w_sp_exp, off_sp$w, -1),
+                                            c(rep(y_i, length(w_sp_exp)), off_sp$x, sp$at)) / w_sp
+            }
             if (isTRUE(t_sp$logged)) y_i <- exp(y_i)
             x_i <- if (t_sp$power == 2L && y_i >= 0) sqrt(y_i) else y_i
             p <- .scalar_probability(s, x_i, need = "probability")
@@ -1122,10 +1299,18 @@
     if (separate_atoms) return(list(continuous = mass, atoms = atoms))
     return(mass)
   }
+  bt_specs <- if (use_specs) {
+    lapply(boundary_specs, function(sp) {
+      out <- list(weights = sp$weights, at = sp$at, offset = sp$offset, flip = sp$flip)
+      sp_we <- if (!is.null(sp$target)) .target_weight_err_arg(sp$target) else sp$weight_err
+      if (!is.null(sp_we) && (is.list(sp_we) || any(sp_we != 0))) out$weight_err <- sp_we
+      out
+    })
+  }
   BayesTools::bt_linear_partition(a$fit$model, target$weights, thresholds, conditional, target$gate,
                                   separate_atoms = separate_atoms, eval_weights = eval_weights,
-                                  offset = offset, boundary_specs = boundary_specs,
-                                  eval_offsets = eval_offsets)
+                                  offset = offset, boundary_specs = bt_specs,
+                                  eval_offsets = eval_offsets, weight_err = .target_weight_err_arg(target))
 }
 
 .point_evidence <- function(a, target, threshold, conditional, method, control, label, offset = 0) {
@@ -1155,8 +1340,13 @@
     x <- as.numeric(z$values)[active]
   } else {
     x <- z$raw[active]
-    multiplier <- unname(target$weights[1L])
+    w_exp <- .target_weight_exp(target, 1L)
+    multiplier <- w_exp[length(w_exp)]
     threshold <- threshold / multiplier
+    if (length(w_exp) > 1L && is.finite(threshold) && threshold != 0) {
+      threshold <- threshold - .exact_sum_prods(c(w_exp, off_p$w, -1),
+                                                c(rep(threshold, length(w_exp)), off_p$x, requested)) / multiplier
+    }
     jacobian <- abs(multiplier)
     if (isTRUE(target$logged)) {
       threshold <- exp(threshold)
@@ -1208,6 +1398,32 @@
        contributors = z$contributors[[1L]])
 }
 
+.atom_satisfies_bound <- function(atom, target, bnd, slot, is_linear, side) {
+  if (is.null(bnd)) return(TRUE)
+  if (.has_weight_err(target)) {
+    off <- .offset_parts_norm(bnd$offset)
+    if (is_linear) {
+      w_nz <- target$weights != 0 | target$weights_err != 0
+      nms <- names(target$weights)[w_nz]
+      if (length(nms) && all(nms %in% names(atom$locations))) {
+        w_exps <- .target_weight_exp(target)[nms]
+        ws_a <- unlist(w_exps, use.names = FALSE)
+        xs_a <- rep(unname(atom$locations[nms]), lengths(w_exps))
+        d <- .exact_sum_prods(c(ws_a, off$w, -1), c(xs_a, off$x, bnd$at))
+        return(if (side == "lower") (d > 0 || (bnd$inc && d == 0)) else (d < 0 || (bnd$inc && d == 0)))
+      }
+    } else if (!isTRUE(target$logged) && target$power == 1L) {
+      w_exp <- .target_weight_exp(target, 1L)
+      d <- .exact_sum_prods(c(w_exp, off$w, -1), c(rep(atom$raw_value, length(w_exp)), off$x, bnd$at))
+      return(if (side == "lower") (d > 0 || (bnd$inc && d == 0)) else (d < 0 || (bnd$inc && d == 0)))
+    }
+  }
+  v <- if (is_linear) atom$values[slot] else {
+    .add_const_offset(.scalar_forward_value(atom$raw_value, target), bnd$offset)
+  }
+  if (side == "lower") (v > bnd$at || (bnd$inc && v == bnd$at)) else (v < bnd$at || (bnd$inc && v == bnd$at))
+}
+
 # Partition a scalar axis at the distinct thresholds. The open intervals
 # and individual endpoints are separate cells, so complements and unions
 # preserve spikes instead of assigning all boundary mass to one side.
@@ -1245,10 +1461,12 @@
   use_decl <- if (is_linear) FALSE else {
     all(vapply(parts, function(p) .same_target_direction(p, first)$declared, logical(1)))
   }
-  piv_of <- .common_pivot_fn(parts, use_decl)
-  ref_idx <- which.max(abs(vapply(parts, piv_of, 0)))
+  piv_exp_of <- .common_pivot_exp_fn(parts, use_decl)
+  piv_exps <- lapply(parts, piv_exp_of)
+  piv_leads <- vapply(piv_exps, function(e) e[length(e)], numeric(1))
+  ref_idx <- which.max(abs(piv_leads))
   ref <- parts[[ref_idx]]
-  ref_piv <- piv_of(ref)
+  ref_piv <- piv_leads[ref_idx]
   # Keep every leaf boundary in its own unrescaled coordinates and uncollapsed
   # offset, ordered on the positively oriented canonical axis u without ever
   # multiplying a boundary by ref_piv / part_piv.
@@ -1280,7 +1498,8 @@
   leaf_u_inc <- vector("list", length(parts))
   for (i in seq_along(parts)) {
     part <- parts[[i]]
-    piv_i <- piv_of(part)
+    piv_exp_i <- piv_exps[[i]]
+    piv_i <- piv_leads[i]
     if (piv_i > 0) {
       lo_b <- part$lo_bound
       hi_b <- part$hi_bound
@@ -1293,14 +1512,16 @@
     leaf_u_inc[[i]] <- c(if (!is.null(lo_b)) lo_b$inc else FALSE,
                          if (!is.null(hi_b)) hi_b$inc else FALSE)
     if (!is.null(lo_b)) {
-      sp <- list(weights = part$target$weights, target = part$target, at = lo_b$at,
-                 offset = lo_b$offset, piv = piv_i, flip = flip_i)
+      sp <- list(weights = part$target$weights, weight_err = part$target$weights_err,
+                 target = part$target, at = lo_b$at,
+                 offset = lo_b$offset, piv = piv_i, piv_exp = piv_exp_i, flip = flip_i)
       leaf_lo_rec[[i]] <- sp
       insert_spec(sp)
     }
     if (!is.null(hi_b)) {
-      sp <- list(weights = part$target$weights, target = part$target, at = hi_b$at,
-                 offset = hi_b$offset, piv = piv_i, flip = flip_i)
+      sp <- list(weights = part$target$weights, weight_err = part$target$weights_err,
+                 target = part$target, at = hi_b$at,
+                 offset = hi_b$offset, piv = piv_i, piv_exp = piv_exp_i, flip = flip_i)
       leaf_hi_rec[[i]] <- sp
       insert_spec(sp)
     }
@@ -1317,8 +1538,7 @@
   m_u <- length(unique_specs)
   a <- .inference_context(object)
   is_linear <- is.null(ref$target$cases)
-  pos_ref_target <- ref$target
-  if (ref_piv < 0) pos_ref_target$weights <- -pos_ref_target$weights
+  pos_ref_target <- if (ref_piv < 0) .negate_target(ref$target) else ref$target
   eval_w <- list()
   eval_off <- list()
   atom_lo_slot <- integer(length(parts))
@@ -1377,18 +1597,8 @@
     for (atom in part_res$atoms) {
       leaf_bools <- vapply(seq_along(parts), function(i) {
         part <- parts[[i]]
-        ok_lo <- if (is.null(part$lo_bound)) TRUE else {
-          v_lo <- if (is_linear) atom$values[atom_lo_slot[i]] else {
-            .add_const_offset(.scalar_forward_value(atom$raw_value, part$target), part$lo_bound$offset)
-          }
-          v_lo > part$lo_bound$at || (part$lo_bound$inc && v_lo == part$lo_bound$at)
-        }
-        ok_hi <- if (is.null(part$hi_bound)) TRUE else {
-          v_hi <- if (is_linear) atom$values[atom_hi_slot[i]] else {
-            .add_const_offset(.scalar_forward_value(atom$raw_value, part$target), part$hi_bound$offset)
-          }
-          v_hi < part$hi_bound$at || (part$hi_bound$inc && v_hi == part$hi_bound$at)
-        }
+        ok_lo <- .atom_satisfies_bound(atom, part$target, part$lo_bound, atom_lo_slot[i], is_linear, "lower")
+        ok_hi <- .atom_satisfies_bound(atom, part$target, part$hi_bound, atom_hi_slot[i], is_linear, "upper")
         ok_lo && ok_hi
       }, logical(1))
       if (eval_atom(tree, leaf_bools)) {
@@ -1430,7 +1640,19 @@
   parse_side <- function(x) {
     .affine(x, object, standardized, component)
   }
-  simple_const <- function(off) !length(off$w) || (length(off$w) == 1L && abs(off$w[1L]) == 1)
+  exact_double <- function(off) {
+    if (!length(off$w)) return(list(ok = TRUE, val = 0))
+    if (length(off$w) == 1L && abs(off$w[1L]) == 1) {
+      return(list(ok = TRUE, val = unname(off$w[1L] * off$x[1L])))
+    }
+    if (any(!is.finite(134217729 * off$w)) || any(!is.finite(134217729 * off$x)) ||
+        any(!is.finite(off$w * off$x)) ||
+        any(off$w != 0 & off$x != 0 & abs(off$w * off$x) < 1e-290)) {
+      return(list(ok = FALSE, val = NA_real_))
+    }
+    e <- .exact_sum_prods_exp(off$w, off$x)
+    list(ok = (length(e) == 1L && is.finite(e[1L])), val = e[length(e)])
+  }
   lo_bound <- NULL
   hi_bound <- NULL
   if (length(op) == 2L) {
@@ -1445,17 +1667,20 @@
       .invalid("Specify an increasing interval with numeric endpoints.")
     }
     label <- terms[2L]
-    orig_bounds <- c(lower$offset, upper$offset)
+    lo_ex <- exact_double(lo_off)
+    hi_ex <- exact_double(hi_off)
+    orig_bounds <- c(if (lo_ex$ok) lo_ex$val else lower$offset,
+                     if (hi_ex$ok) hi_ex$val else upper$offset)
     const_offset <- tgt_off
     bounds <- orig_bounds - target$offset
-    lo_bound <- if (simple_const(lo_off)) {
-      list(at = lower$offset, offset = tgt_off, inc = op[1L] == "<=")
+    lo_bound <- if (lo_ex$ok) {
+      list(at = lo_ex$val, offset = tgt_off, inc = op[1L] == "<=")
     } else {
       list(at = 0, offset = .offset_parts_norm(list(w = c(tgt_off$w, -lo_off$w), x = c(tgt_off$x, lo_off$x))),
            inc = op[1L] == "<=")
     }
-    hi_bound <- if (simple_const(hi_off)) {
-      list(at = upper$offset, offset = tgt_off, inc = op[2L] == "<=")
+    hi_bound <- if (hi_ex$ok) {
+      list(at = hi_ex$val, offset = tgt_off, inc = op[2L] == "<=")
     } else {
       list(at = 0, offset = .offset_parts_norm(list(w = c(tgt_off$w, -hi_off$w), x = c(tgt_off$x, hi_off$x))),
            inc = op[2L] == "<=")
@@ -1467,14 +1692,16 @@
     if (!length(left$weights) && length(right$weights)) label <- terms[2L]
     lo_off <- .offset_parts(left)
     ro_off <- .offset_parts(right)
-    if (!length(right$weights) && simple_const(ro_off)) {
+    ro_ex <- if (!length(right$weights)) exact_double(ro_off) else list(ok = FALSE, val = NA_real_)
+    lo_ex <- if (!length(left$weights)) exact_double(lo_off) else list(ok = FALSE, val = NA_real_)
+    if (!length(right$weights) && ro_ex$ok) {
       target <- left
-      orig_bounds <- right$offset
+      orig_bounds <- ro_ex$val
       const_offset <- lo_off
       bounds <- orig_bounds - target$offset
-    } else if (!length(left$weights) && length(right$weights) && simple_const(lo_off)) {
+    } else if (!length(left$weights) && length(right$weights) && lo_ex$ok) {
       target <- .affine_scale(right, -1)
-      orig_bounds <- -left$offset
+      orig_bounds <- -lo_ex$val
       const_offset <- .offset_parts(target)
       bounds <- orig_bounds - target$offset
     } else {
@@ -1588,62 +1815,104 @@
       is_atom <- as.logical(z0$atom)
       v0 <- as.numeric(z0$values)
       out <- logical(length(v0))
+      has_we <- .has_weight_err(target)
+      w_act <- if (is.null(target$cases)) {
+        nz_w <- target$weights != 0 | (if (is.null(target$weights_err)) FALSE else target$weights_err != 0)
+        target$weights[nz_w]
+      } else numeric(0)
+      can_raw <- is.null(target$cases) && length(w_act) > 0L &&
+        all(names(w_act) %in% names(a$fit$model$groups)) &&
+        (is.null(a$fit$model$aliases) || !any(names(w_act) %in% names(a$fit$model$aliases)))
+      raw_mat <- NULL
       if (any(is_atom)) {
-        z_off <- if (length(off$w)) .project_target(a, target, conditional, offset = off) else z0
-        va <- as.numeric(z_off$values)[is_atom]
-        out[is_atom] <- if (side == "lower") (va > at | (inc & va == at)) else (va < at | (inc & va == at))
+        ai <- which(is_atom)
+        if (has_we && can_raw) {
+          raw_mat <- as.matrix(BayesTools::bt_samples(a$fit$population, names(w_act), event = z0$event))
+          w_exps <- .target_weight_exp(target)[names(w_act)]
+          ws_raw <- unlist(w_exps, use.names = FALSE)
+          idx_raw <- rep(seq_along(w_act), lengths(w_exps))
+          out[ai] <- vapply(ai, function(r) {
+            d <- .exact_sum_prods(c(ws_raw, off$w, -1), c(raw_mat[r, idx_raw], off$x, at))
+            if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
+          }, logical(1))
+        } else if (has_we && !is.null(target$cases) && !isTRUE(target$logged) && target$power == 1L) {
+          w_exp <- .target_weight_exp(target, 1L)
+          raw_a <- z0$raw[ai]
+          out[ai] <- vapply(raw_a, function(rv) {
+            d <- .exact_sum_prods(c(w_exp, off$w, -1), c(rep(rv, length(w_exp)), off$x, at))
+            if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
+          }, logical(1))
+        } else {
+          z_off <- if (length(off$w)) .project_target(a, target, conditional, offset = off) else z0
+          va <- as.numeric(z_off$values)[ai]
+          out[ai] <- if (side == "lower") (va > at | (inc & va == at)) else (va < at | (inc & va == at))
+        }
       }
       if (any(!is_atom)) {
         ci <- which(!is_atom)
         vc <- v0[ci]
         rhs <- -.exact_sum_prods(c(off$w, -1), c(off$x, at))
         res_c <- if (side == "lower") (vc > rhs | (inc & vc == rhs)) else (vc < rhs | (inc & vc == rhs))
-        raw_mat <- NULL
-        w_act <- if (is.null(target$cases)) target$weights[target$weights != 0] else numeric(0)
-        can_raw <- is.null(target$cases) && length(w_act) > 0L &&
-          all(names(w_act) %in% names(a$fit$model$groups)) &&
-          (is.null(a$fit$model$aliases) || !any(names(w_act) %in% names(a$fit$model$aliases)))
-        if (can_raw && length(w_act) > 1L) {
-          raw_mat <- as.matrix(BayesTools::bt_samples(a$fit$population, names(w_act), event = z0$event))
-          row_mag <- as.numeric(abs(raw_mat[ci, , drop = FALSE]) %*% abs(unname(w_act)))
-          near <- abs(vc - rhs) <= 16 * .Machine$double.eps * pmax(abs(vc), abs(rhs), row_mag)
-        } else {
-          near <- abs(vc - rhs) <= 16 * .Machine$double.eps * pmax(abs(vc), abs(rhs))
-        }
-        if (any(near)) {
-          ni <- which(near)
-          rows_n <- ci[ni]
-          if (!is.null(target$cases)) {
-            if (length(off$w) > 0L) {
-              w1 <- unname(target$weights[1L])
-              if (!isTRUE(target$logged) && target$power == 2L && abs(w1) == 1) {
-                raw_n <- z0$raw[rows_n]
+        need_refine <- length(off$w) > 0L || has_we || (can_raw && length(w_act) > 1L)
+        if (need_refine) {
+          if (can_raw && length(w_act) > 1L) {
+            if (is.null(raw_mat)) {
+              raw_mat <- as.matrix(BayesTools::bt_samples(a$fit$population, names(w_act), event = z0$event))
+            }
+            row_mag <- as.numeric(abs(raw_mat[ci, , drop = FALSE]) %*% abs(unname(w_act)))
+            near <- abs(vc - rhs) <= 32 * .Machine$double.eps * pmax(abs(vc), abs(rhs), row_mag)
+          } else {
+            near <- abs(vc - rhs) <= 32 * .Machine$double.eps * pmax(abs(vc), abs(rhs))
+          }
+          if (any(near)) {
+            ni <- which(near)
+            rows_n <- ci[ni]
+            if (!is.null(target$cases)) {
+              w_exp <- .target_weight_exp(target, 1L)
+              n_we <- length(w_exp)
+              raw_n <- z0$raw[rows_n]
+              if (!isTRUE(target$logged) && target$power == 2L) {
                 split_c <- 134217729
+                ws_sq <- c(w_exp, w_exp, off$w, -1)
                 for (k in seq_along(ni)) {
                   rv <- raw_n[k]
                   p2 <- rv * rv
                   cr <- split_c * rv; rh <- cr - (cr - rv); rl <- rv - rh
                   e2 <- ((rh * rh - p2) + 2 * rh * rl) + rl * rl
                   if (!is.finite(e2)) e2 <- 0
-                  d <- .exact_sum_prods(c(w1, w1, off$w, -1), c(p2, e2, off$x, at))
+                  d <- .exact_sum_prods(ws_sq, c(rep(p2, n_we), rep(e2, n_we), off$x, at))
+                  res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
+                }
+              } else if (!isTRUE(target$logged) && target$power == 1L) {
+                ws_sc <- c(w_exp, off$w, -1)
+                for (k in seq_along(ni)) {
+                  d <- .exact_sum_prods(ws_sc, c(rep(raw_n[k], n_we), off$x, at))
                   res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
                 }
               } else {
+                ws_sc <- c(w_exp, off$w, -1)
                 for (k in seq_along(ni)) {
-                  d <- .exact_sum_prods(c(1, off$w, -1), c(vc[ni[k]], off$x, at))
+                  lv <- log(raw_n[k])
+                  d <- .exact_sum_prods(ws_sc, c(rep(lv, n_we), off$x, at))
                   res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
                 }
               }
-            }
-          } else if (can_raw && length(w_act) > 1L) {
-            for (k in seq_along(ni)) {
-              d <- .exact_sum_prods(c(unname(w_act), off$w, -1), c(raw_mat[rows_n[k], ], off$x, at))
-              res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
-            }
-          } else if (length(off$w) > 0L) {
-            for (k in seq_along(ni)) {
-              d <- .exact_sum_prods(c(1, off$w, -1), c(vc[ni[k]], off$x, at))
-              res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
+            } else if (can_raw) {
+              if (is.null(raw_mat)) {
+                raw_mat <- as.matrix(BayesTools::bt_samples(a$fit$population, names(w_act), event = z0$event))
+              }
+              w_exps <- .target_weight_exp(target)[names(w_act)]
+              ws_raw <- c(unlist(w_exps, use.names = FALSE), off$w, -1)
+              idx_raw <- rep(seq_along(w_act), lengths(w_exps))
+              for (k in seq_along(ni)) {
+                d <- .exact_sum_prods(ws_raw, c(raw_mat[rows_n[k], idx_raw], off$x, at))
+                res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
+              }
+            } else if (length(off$w) > 0L) {
+              for (k in seq_along(ni)) {
+                d <- .exact_sum_prods(c(1, off$w, -1), c(vc[ni[k]], off$x, at))
+                res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
+              }
             }
           }
         }
@@ -1659,9 +1928,11 @@
           .prior_partition_masses(a, target, c(lo_bound$at, hi_bound$at), conditional,
                                   offset = lo_bound$offset)
         } else {
-          sp_lo <- list(weights = target$weights, target = target, at = lo_bound$at,
+          sp_lo <- list(weights = target$weights, weight_err = target$weights_err,
+                        target = target, at = lo_bound$at,
                         offset = lo_bound$offset, flip = FALSE)
-          sp_hi <- list(weights = target$weights, target = target, at = hi_bound$at,
+          sp_hi <- list(weights = target$weights, weight_err = target$weights_err,
+                        target = target, at = hi_bound$at,
                         offset = hi_bound$offset, flip = FALSE)
           .prior_partition_masses(a, target, numeric(0), conditional,
                                   boundary_specs = list(sp_lo, sp_hi))
@@ -1711,21 +1982,41 @@
   stop(errorCondition(message, class = "BayesTools_hypothesis_statement", call = NULL))
 }
 
-.common_pivot_fn <- function(parts, use_decl) {
+.common_pivot_exp_fn <- function(parts, use_decl) {
   first <- parts[[1L]]
   if (use_decl && !is.null(first$declared_exact) && length(first$declared_exact)) {
     vals <- vapply(first$declared_exact, .rat_to_double, numeric(1))
     pk <- names(vals)[which.max(abs(vals))]
     return(function(p) {
+      if (!is.null(p$target$declared_exp) && pk %in% names(p$target$declared_exp)) {
+        return(p$target$declared_exp[[pk]])
+      }
       if (!is.null(p$target$declared_base) && pk %in% names(p$target$declared_base)) {
         return(unname(p$target$declared_base[[pk]]) * p$target$declared_scale)
       }
       .rat_to_double(p$declared_exact[[pk]])
     })
   }
-  if (use_decl) return(function(p) p$declared_pivot)
+  if (use_decl) {
+    if (!is.null(first$target$declared_exp) && length(first$target$declared_exp)) {
+      leads <- vapply(first$target$declared_exp, function(e) e[length(e)], numeric(1))
+      pk <- names(leads)[which.max(abs(leads))]
+      return(function(p) {
+        if (!is.null(p$target$declared_exp) && pk %in% names(p$target$declared_exp)) {
+          return(p$target$declared_exp[[pk]])
+        }
+        p$declared_pivot
+      })
+    }
+    return(function(p) p$declared_pivot)
+  }
   pk <- names(first$target$weights)[which.max(abs(first$target$weights))]
-  function(p) unname(p$target$weights[[pk]])
+  function(p) {
+    if (!is.null(p$target$weight_exp) && pk %in% names(p$target$weight_exp)) {
+      return(p$target$weight_exp[[pk]])
+    }
+    unname(p$target$weights[[pk]])
+  }
 }
 
 .same_target_direction <- function(a, b) {
@@ -1751,9 +2042,11 @@
       b <- pieces[[j]]
       separated <- function(left, right) {
         use_decl <- .same_target_direction(left, right)$declared
-        piv_fn <- .common_pivot_fn(list(left, right), use_decl)
-        p_l_s <- piv_fn(left)
-        p_r_s <- piv_fn(right)
+        piv_fn <- .common_pivot_exp_fn(list(left, right), use_decl)
+        p_l_exp <- piv_fn(left)
+        p_r_exp <- piv_fn(right)
+        p_l_s <- p_l_exp[length(p_l_exp)]
+        p_r_s <- p_r_exp[length(p_r_exp)]
         ub_l <- if (p_l_s < 0) left$lo_bound else left$hi_bound
         lb_r <- if (p_r_s < 0) right$hi_bound else right$lo_bound
         if (is.null(ub_l) || is.null(lb_r)) return(FALSE)
@@ -1769,10 +2062,10 @@
             (num_l != 0 && q_l == 0) || (num_r != 0 && q_r == 0)) {
           .hypothesis_invalid("Hypothesis bounds are outside representable floating-point range.")
         }
-        b_l <- list(at = at_l, offset = off_l, piv = p_l_s)
-        b_r <- list(at = at_r, offset = off_r, piv = p_r_s)
+        b_l <- list(at = at_l, offset = off_l, piv = p_l_s, piv_exp = p_l_exp)
+        b_r <- list(at = at_r, offset = off_r, piv = p_r_s, piv_exp = p_r_exp)
         cmp <- .exact_boundary_cmp(b_l, b_r)
-        if (left$kind == "point" || right$kind == "point" || p_l_s == p_r_s) {
+        if (left$kind == "point" || right$kind == "point" || identical(p_l_exp, p_r_exp)) {
           return(cmp < 0 || (cmp == 0 && !(inc_l && inc_r)))
         }
         scale_q <- max(abs(q_l), abs(q_r))
@@ -1790,13 +2083,15 @@
           q_l + (-4:4) * ulp_of(q_l),
           q_r + (-4:4) * ulp_of(q_r)
         ))
-        in_piece <- function(pk, p_s, u) {
+        in_piece <- function(pk, p_exp, u) {
           lb <- pk$lo_bound
           ub <- pk$hi_bound
+          p_s <- p_exp[length(p_exp)]
+          n_pe <- length(p_exp)
           check_side <- function(bnd, is_lower) {
             if (is.null(bnd)) return(rep(TRUE, length(u)))
             off <- .offset_parts_norm(bnd$offset)
-            if (!length(off$w)) {
+            if (!length(off$w) && n_pe == 1L) {
               v <- p_s * u
               if (any(!is.finite(v))) {
                 .hypothesis_invalid("Hypothesis bounds are outside representable floating-point range.")
@@ -1808,39 +2103,40 @@
               if (!is.finite(p_s * ui)) {
                 .hypothesis_invalid("Hypothesis bounds are outside representable floating-point range.")
               }
-              d <- .exact_sum_prods(c(p_s, off$w, -1), c(ui, off$x, bnd$at))
+              d <- .exact_sum_prods(c(p_exp, off$w, -1), c(rep(ui, n_pe), off$x, bnd$at))
               if (is_lower) d > 0 || (bnd$inc && d == 0) else d < 0 || (bnd$inc && d == 0)
             }, logical(1))
           }
           check_side(lb, TRUE) & check_side(ub, FALSE)
         }
-        if (any(in_piece(left, p_l_s, u_grid) & in_piece(right, p_r_s, u_grid))) return(FALSE)
+        if (any(in_piece(left, p_l_exp, u_grid) & in_piece(right, p_r_exp, u_grid))) return(FALSE)
         if (!is.null(ctx) && !is.null(ref$target)) {
           if (is.null(left$target$cases)) {
             w_l <- left$target$weights
-            w_r <- right$target$weights
             pk_w <- names(w_l)[which.max(abs(w_l))]
-            wl_p <- unname(w_l[[pk_w]])
-            wr_p <- unname(w_r[[pk_w]])
+            wl_exp <- .target_weight_exp(left$target)[[pk_w]]
+            wr_exp <- .target_weight_exp(right$target)[[pk_w]]
+            wl_p <- wl_exp[length(wl_exp)]
+            wr_p <- wr_exp[length(wr_exp)]
             cmp_w <- .exact_boundary_cmp(
-              list(at = at_l, offset = off_l, piv = wl_p),
-              list(at = at_r, offset = off_r, piv = wr_p)
+              list(at = at_l, offset = off_l, piv = wl_p, piv_exp = wl_exp),
+              list(at = at_r, offset = off_r, piv = wr_p, piv_exp = wr_exp)
             )
-            pos_t <- left$target
-            if (wl_p < 0) pos_t$weights <- -pos_t$weights
+            pos_t <- if (wl_p < 0) .negate_target(left$target) else left$target
             flip_r <- wr_p < 0
             flip_l <- wl_p < 0
           } else {
             cmp_w <- cmp
-            pos_t <- left$target
-            if (p_l_s < 0) pos_t$weights <- -pos_t$weights
+            pos_t <- if (p_l_s < 0) .negate_target(left$target) else left$target
             flip_r <- p_r_s < 0
             flip_l <- p_l_s < 0
           }
           if (cmp_w > 0) {
-            sp_r <- list(weights = right$target$weights, target = right$target, at = at_r,
+            sp_r <- list(weights = right$target$weights, weight_err = right$target$weights_err,
+                         target = right$target, at = at_r,
                          offset = off_r, flip = flip_r)
-            sp_l <- list(weights = left$target$weights, target = left$target, at = at_l,
+            sp_l <- list(weights = left$target$weights, weight_err = left$target$weights_err,
+                         target = left$target, at = at_l,
                          offset = off_l, flip = flip_l)
             p_ov <- .prior_partition_masses(ctx, pos_t, numeric(0), conditional,
                                             separate_atoms = TRUE,
@@ -1891,18 +2187,8 @@
     for (atom in atoms) {
       hits <- vapply(seq_along(pieces), function(k) {
         pk <- pieces[[k]]
-        ok_lo <- if (is.null(pk$lo_bound)) TRUE else {
-          v_lo <- if (is_linear) atom$values[atom_lo_slot[k]] else {
-            .add_const_offset(.scalar_forward_value(atom$raw_value, pk$target), pk$lo_bound$offset)
-          }
-          v_lo > pk$lo_bound$at || (pk$lo_bound$inc && v_lo == pk$lo_bound$at)
-        }
-        ok_hi <- if (is.null(pk$hi_bound)) TRUE else {
-          v_hi <- if (is_linear) atom$values[atom_hi_slot[k]] else {
-            .add_const_offset(.scalar_forward_value(atom$raw_value, pk$target), pk$hi_bound$offset)
-          }
-          v_hi < pk$hi_bound$at || (pk$hi_bound$inc && v_hi == pk$hi_bound$at)
-        }
+        ok_lo <- .atom_satisfies_bound(atom, pk$target, pk$lo_bound, atom_lo_slot[k], is_linear, "lower")
+        ok_hi <- .atom_satisfies_bound(atom, pk$target, pk$hi_bound, atom_hi_slot[k], is_linear, "upper")
         ok_lo && ok_hi
       }, logical(1))
       if (sum(hits) > 1L) .hypothesis_invalid("The specified hypotheses overlap.")

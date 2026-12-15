@@ -68,7 +68,8 @@
           base_slope <- if (is.null(sub$log_slope)) sub$slope else sub$log_slope
           sub$log_slope <- base_slope
           sub$log_shift <- (if (is.null(sub$log_shift)) 0 else sub$log_shift) + mu_k
-          sub$slope <- sub$slope * mult
+          sub$slope_exp <- .exp_scale(if (is.null(sub$slope_exp)) sub$slope else sub$slope_exp, mult)
+          sub$slope <- sub$slope_exp[length(sub$slope_exp)]
           sub$shift <- sub$shift * mult
           sub$scale_shift <- NULL
           return(expand_one(.normalize_scalar_branch(sub)))
@@ -1556,10 +1557,13 @@
       !is.null(s$correlation)) {
     return(NULL)
   }
-  w <- unname(target$weights[1L])
+  w_exp <- .target_weight_exp(target, 1L)
+  w <- w_exp[length(w_exp)]
+  sl_exp <- if (is.null(s$slope_exp)) s$slope else s$slope_exp
   if (!isTRUE(target$logged) && target$power == 1L) {
-    off_s <- if (s$shift == 0) off else list(w = c(off$w, w), x = c(off$x, s$shift))
-    p <- BayesTools::bt_law_probability(s$law, at, scale = w * s$slope, offset = off_s)
+    off_s <- if (s$shift == 0) off else list(w = c(off$w, w_exp), x = c(off$x, rep(s$shift, length(w_exp))))
+    scale_arg <- list(w = rep(w_exp, each = length(sl_exp)), x = rep(sl_exp, times = length(w_exp)))
+    p <- BayesTools::bt_law_probability(s$law, at, scale = scale_arg, offset = off_s)
     return(c(density = unname(p$density[1L]), below = unname(p$below[1L]),
              above = unname(p$above[1L]), atom = unname(p$atom[1L])))
   }
@@ -1567,6 +1571,9 @@
   L <- s$law$lower
   U <- s$law$upper
   y_ex <- -.exact_sum_prods(c(off$w, -1), c(off$x, at)) / w
+  if (length(w_exp) > 1L && is.finite(y_ex) && y_ex != 0) {
+    y_ex <- y_ex - .exact_sum_prods(c(w_exp, off$w, -1), c(rep(y_ex, length(w_exp)), off$x, at)) / w
+  }
   if (!isTRUE(target$logged) && target$power == 2L) {
     if (y_ex < 0) {
       return(c(density = 0, below = if (w > 0) 0 else 1, above = if (w > 0) 1 else 0, atom = 0))
@@ -1586,19 +1593,20 @@
     }
     L_s <- s$slope * L
     U_s <- s$slope * U
+    w4 <- rep(w_exp, each = 4L)
     dy_lo <- if (L > 0) {
-      ls <- two_prod(s$slope, L)
+      ls <- if (length(sl_exp) > 1L) .exact_sum_prods_dd(sl_exp, rep(L, length(sl_exp))) else two_prod(s$slope, L)
       l2 <- two_prod(ls[1L], ls[1L])
       l_cross <- 2 * ls[1L] * ls[2L]
       l_tail <- ls[2L] * ls[2L]
-      -.exact_sum_prods(c(w, w, w, w, off$w, -1), c(l2[1L], l2[2L], l_cross, l_tail, off$x, at)) / w
+      -.exact_sum_prods(c(w4, off$w, -1), c(rep(c(l2[1L], l2[2L], l_cross, l_tail), times = length(w_exp)), off$x, at)) / w
     } else y_ex
     dy_hi <- if (is.finite(U)) {
-      us <- two_prod(s$slope, U)
+      us <- if (length(sl_exp) > 1L) .exact_sum_prods_dd(sl_exp, rep(U, length(sl_exp))) else two_prod(s$slope, U)
       u2 <- two_prod(us[1L], us[1L])
       u_cross <- 2 * us[1L] * us[2L]
       u_tail <- us[2L] * us[2L]
-      .exact_sum_prods(c(w, w, w, w, off$w, -1), c(u2[1L], u2[2L], u_cross, u_tail, off$x, at)) / w
+      .exact_sum_prods(c(w4, off$w, -1), c(rep(c(u2[1L], u2[2L], u_cross, u_tail), times = length(w_exp)), off$x, at)) / w
     } else Inf
     if (L > 0 && dy_lo <= 0) {
       d_end <- if (dy_lo == 0 && !identical(need, "probability")) {
@@ -1633,7 +1641,12 @@
     sl <- if (is.null(s$log_slope)) s$slope else s$log_slope
     lshift <- if (is.null(s$log_shift)) 0 else s$log_shift
     y_lg <- if (lshift != 0) {
-      -.exact_sum_prods(c(off$w, w, -1), c(off$x, lshift, at)) / w
+      y0 <- -.exact_sum_prods(c(off$w, w_exp, -1), c(off$x, rep(lshift, length(w_exp)), at)) / w
+      if (length(w_exp) > 1L && is.finite(y0) && y0 != 0) {
+        y0 <- y0 - .exact_sum_prods(c(w_exp, off$w, w_exp, -1),
+                                    c(rep(y0, length(w_exp)), off$x, rep(lshift, length(w_exp)), at)) / w
+      }
+      y0
     } else y_ex
     U_s <- sl * U
     L_s <- sl * L
@@ -1673,9 +1686,13 @@
 }
 
 .scalar_prior <- function(target, threshold, conditional, need = "all", offset = 0) {
-  w <- unname(target$weights[1L])
+  w_exp <- .target_weight_exp(target, 1L)
+  w <- w_exp[length(w_exp)]
   off <- .offset_parts_norm(offset)
   y <- -.exact_sum_prods(c(off$w, -1), c(off$x, threshold)) / w
+  if (length(w_exp) > 1L && is.finite(y) && y != 0) {
+    y <- y - .exact_sum_prods(c(w_exp, off$w, -1), c(rep(y, length(w_exp)), off$x, threshold)) / w
+  }
   if (isTRUE(target$logged)) y <- exp(y)
   branches <- .scalar_prior_cases(target, conditional, expand_scale_shift = TRUE)
   probability <- vapply(branches, function(x) x$probability, 0)
