@@ -163,6 +163,253 @@
   BayesTools::bt_linear_probability(a$fit$model, target$weights, threshold, conditional, target$gate)
 }
 
+# Partition probabilities for a single atomic prior component (point mass or
+# pure continuous law) at sorted canonical boundaries b_1 < ... < b_m.
+# Computing cell differences inside each component before applying mixture
+# weights prevents an unrelated structural atom from wiping out small adjacent
+# continuous probabilities in IEEE-754 arithmetic.
+.cells_from_component <- function(bel_v, abv_v, atm_v) {
+  m_b <- length(bel_v)
+  mass <- numeric(2L * m_b + 1L)
+  mass[1L] <- bel_v[1L]
+  for (i in seq_len(m_b)) {
+    mass[2L * i] <- atm_v[i]
+    if (i < m_b) {
+      left_diff <- bel_v[i + 1L] - (bel_v[i] + atm_v[i])
+      right_diff <- abv_v[i] - (abv_v[i + 1L] + atm_v[i + 1L])
+      cell <- if (abv_v[i] < bel_v[i + 1L]) right_diff else left_diff
+      mass[2L * i + 1L] <- max(0, cell)
+    }
+  }
+  mass[2L * m_b + 1L] <- abv_v[m_b]
+  mass
+}
+
+.linear_fold_aliases <- function(model, weights) {
+  if (!length(model$aliases)) return(weights)
+  for (key in intersect(names(weights), names(model$aliases))) {
+    owner <- model$aliases[[key]]
+    if (owner %in% names(weights)) {
+      weights[[owner]] <- weights[[owner]] + weights[[key]]
+      weights[[key]] <- 0
+    } else {
+      names(weights)[match(key, names(weights))] <- owner
+    }
+  }
+  weights
+}
+
+.linear_convolve_pair_prob <- function(laws, w, at) {
+  span <- vapply(laws, function(law) diff(BayesTools::bt_quantile(law, c(0.1, 0.9))), 0)
+  large <- which.max(abs(w) * span)
+  small <- 3L - large
+  selected <- laws[[large]]
+  mixture <- laws[[small]]
+  breaks <- (at - w[large] * c(selected$lower, selected$upper)) / w[small]
+  if (any(is.nan(breaks))) return(NULL)
+  cuts <- sort(unique(c(0, 1, BayesTools::bt_cdf(mixture, breaks))))
+  moment <- function(key) {
+    f <- function(u) {
+      y <- at - w[small] * BayesTools::bt_quantile(mixture, u)
+      BayesTools::bt_law_probability(selected, y, w[large])[[key]]
+    }
+    sum(vapply(seq_len(length(cuts) - 1L), function(i) {
+      tryCatch(
+        stats::integrate(f, cuts[i], cuts[i + 1L], rel.tol = 1e-7, abs.tol = 0)$value,
+        error = function(e) stats::integrate(f, cuts[i], cuts[i + 1L], rel.tol = 1e-7, abs.tol = 1e-12)$value
+      )
+    }, 0))
+  }
+  tryCatch(list(below = moment("below"), above = moment("above"), atom = 0), error = function(e) NULL)
+}
+
+.prior_partition_masses <- function(a, target, boundaries, pivot, conditional) {
+  m_b <- length(boundaries)
+  if (m_b == 0L) return(1)
+  thr <- boundaries * pivot
+  mass <- numeric(2L * m_b + 1L)
+
+  if (!is.null(target$cases)) {
+    branches <- .scalar_case_set(target, conditional)
+    expand_scalar <- function(s) {
+      if (inherits(s$law, "bt_mixture") && is.null(s$exchange) && is.null(s$rotation) &&
+          is.null(s$correlation) && is.null(s$scale_shift)) {
+        parts <- lapply(seq_along(s$law$laws), function(k) {
+          sub <- s
+          sub$law <- s$law$laws[[k]]
+          sub$probability <- s$probability * s$law$probability[k]
+          if (sub$law$distribution == "point") {
+            sub$shift <- sub$shift + sub$slope * sub$law$lower
+            sub$slope <- 0
+            if (sub$slope == 0 && sub$shift == 0) sub$split <- NULL
+            sub$fixed <- sub$slope == 0 && is.null(sub$split)
+          }
+          expand_scalar(sub)
+        })
+        return(unlist(parts, recursive = FALSE))
+      }
+      if (!is.null(s$scale_shift) && nrow(s$scale_shift$prior) > 1L) {
+        mix <- s$scale_shift$prior
+        return(lapply(seq_len(nrow(mix)), function(k) {
+          sub <- s
+          sub$scale_shift$prior <- mix[k, , drop = FALSE]
+          sub$scale_shift$prior$probability <- 1
+          sub$probability <- s$probability * mix$probability[k]
+          sub
+        }))
+      }
+      list(s)
+    }
+    branches <- unlist(lapply(branches, expand_scalar), recursive = FALSE)
+    probs <- vapply(branches, function(x) x$probability, 0)
+    wt_vec <- probs / sum(probs)
+    w <- unname(target$weights[1L])
+    same_sign <- (pivot * w) > 0
+    y_vec <- thr / w
+    if (isTRUE(target$logged)) y_vec <- exp(y_vec)
+    x_vec <- if (target$power == 2L) ifelse(y_vec >= 0, sqrt(pmax(0, y_vec)), y_vec) else y_vec
+    for (k in seq_along(branches)) {
+      s <- branches[[k]]
+      bel_v <- abv_v <- atm_v <- numeric(m_b)
+      for (i in seq_len(m_b)) {
+        p <- .scalar_probability(s, x_vec[i], need = "probability")
+        bel_v[i] <- if (same_sign) p$below else p$above
+        abv_v[i] <- if (same_sign) p$above else p$below
+        atm_v[i] <- p$atom
+      }
+      mass <- mass + wt_vec[k] * .cells_from_component(bel_v, abv_v, atm_v)
+    }
+    return(mass)
+  }
+
+  model <- a$fit$model
+  event <- target$gate
+  if (length(event) == 1L && event %in% names(model$aliases)) {
+    event <- unname(model$groups[[model$aliases[[event]]]])
+  }
+  weights <- .linear_fold_aliases(model, target$weights)
+  if (any(!is.finite(weights))) {
+    BayesTools::bt_linear_probability(model, target$weights, thr[1L], conditional, target$gate)
+  }
+  weights <- weights[weights != 0]
+  if (!length(weights)) {
+    BayesTools::bt_linear_probability(model, target$weights, thr[1L], conditional, target$gate)
+  }
+  groups <- model$groups[names(weights)]
+  active <- unique(unname(groups))
+  gated <- intersect(active, names(model$gates))
+  if (length(gated) > 14L || (!is.null(event) && (length(event) != 1L || !event %in% active))) {
+    BayesTools::bt_linear_probability(model, target$weights, thr[1L], conditional, target$gate)
+  }
+  components <- seq_len(2^length(gated))
+  open <- matrix(TRUE, length(components), length(active), dimnames = list(NULL, active))
+  state_prob <- rep(1, nrow(open))
+  for (i in seq_along(gated)) {
+    key <- gated[i]
+    open[, key] <- bitwAnd(components - 1L, bitwShiftL(1L, i - 1L)) != 0L
+    p_inc <- model$inclusion[[key]]
+    state_prob <- state_prob * ifelse(open[, key], p_inc, 1 - p_inc)
+  }
+  ids_w <- names(weights)
+  keys_w <- unname(model$groups[ids_w])
+  variable <- vapply(ids_w, function(id) {
+    if (id %in% model$structured$ids) return(!model$structured$atom[[id]])
+    !identical(model$priors[[id]]$distribution, "point")
+  }, logical(1))
+  contributors <- unique(keys_w[variable | keys_w %in% names(model$gates)])
+  keep <- if (!conditional || (is.null(event) && !length(contributors))) {
+    rep(TRUE, nrow(open))
+  } else if (is.null(event)) {
+    rowSums(open[, contributors, drop = FALSE]) > 0
+  } else open[, event]
+  if (!any(keep)) {
+    BayesTools::bt_linear_probability(model, target$weights, thr[1L], conditional, target$gate)
+  }
+  open <- open[keep, , drop = FALSE]
+  state_prob <- state_prob[keep] / sum(state_prob[keep])
+  chart <- BayesTools::bt_linear_coordinates(model, weights)
+  w <- chart$weights
+  ids <- names(w)
+  pos_pivot <- pivot > 0
+
+  for (j in seq_len(nrow(open))) {
+    on <- open[j, chart$groups[ids]]
+    laws <- lapply(seq_along(w), function(k) {
+      if (on[k]) chart$priors[[ids[k]]] else chart$nulls[[ids[k]]]
+    })
+    cases <- BayesTools::bt_components(laws)
+    for (case in cases) {
+      wt <- state_prob[j] * case$probability
+      if (wt <= 0) next
+      c_laws <- case$laws
+      if (any(vapply(c_laws, inherits, logical(1), "structured_law"))) {
+        BayesTools::bt_linear_probability(model, target$weights, thr[1L], conditional, target$gate)
+      }
+      fixed <- vapply(c_laws, function(law) identical(law$distribution, "point"), logical(1))
+      offset <- sum(w[fixed] * vapply(c_laws[fixed], function(law) law$parameters$location, numeric(1)))
+      if (all(fixed)) {
+        bel_x <- as.numeric(offset < thr)
+        abv_x <- as.numeric(offset > thr)
+        atm_x <- as.numeric(offset == thr)
+        bel_v <- if (pos_pivot) bel_x else abv_x
+        abv_v <- if (pos_pivot) abv_x else bel_x
+        mass <- mass + wt * .cells_from_component(bel_v, abv_v, atm_x)
+        next
+      }
+      rem_laws <- c_laws[!fixed]
+      rem_active <- w[!fixed]
+      keys <- names(rem_active)
+      owners <- chart$scale_ids[keys]
+      is_null <- !on[!fixed]
+      owners[is_null] <- chart$null_scale_ids[keys[is_null]]
+      gaussian <- vapply(rem_laws, function(law) identical(law$distribution, "normal") &&
+        law$lower == -Inf && law$upper == Inf, logical(1))
+      owners[gaussian] <- "gaussian"
+      for (owner in unique(owners[!is.na(owners)])) {
+        group <- which(owners == owner)
+        if (length(group) == 1L) next
+        index <- group[1L]
+        if (owner == "gaussian") {
+          mu <- vapply(rem_laws[group], function(law) law$parameters$mean, 0)
+          sd <- vapply(rem_laws[group], function(law) law$parameters$sd, 0)
+          reduced <- BayesTools::prior("normal", list(sum(rem_active[group] * mu),
+                                                      sqrt(sum((rem_active[group] * sd)^2))))
+        } else {
+          sd <- vapply(rem_laws[group], function(law) law$parameters$scale, 0)
+          reduced <- BayesTools::prior("t", list(0, sqrt(sum((rem_active[group] * sd)^2)),
+                                                 rem_laws[[index]]$parameters$df))
+        }
+        rem_laws[[index]] <- reduced
+        rem_active[index] <- 1
+        rem_active[group[-1L]] <- 0
+      }
+      rem_laws <- rem_laws[rem_active != 0]
+      rem_active <- rem_active[rem_active != 0]
+      if (length(rem_laws) == 1L) {
+        p <- BayesTools::bt_law_probability(rem_laws[[1L]], thr, unname(rem_active), offset)
+        bel_v <- if (pos_pivot) p$below else p$above
+        abv_v <- if (pos_pivot) p$above else p$below
+        mass <- mass + wt * .cells_from_component(bel_v, abv_v, p$atom)
+      } else if (length(rem_laws) == 2L) {
+        bel_v <- abv_v <- atm_v <- numeric(m_b)
+        for (i in seq_len(m_b)) {
+          p <- .linear_convolve_pair_prob(rem_laws, rem_active, thr[i] - offset)
+          if (is.null(p)) {
+            BayesTools::bt_linear_probability(model, target$weights, thr[i], conditional, target$gate)
+          }
+          bel_v[i] <- if (pos_pivot) p$below else p$above
+          abv_v[i] <- if (pos_pivot) p$above else p$below
+          atm_v[i] <- p$atom
+        }
+        mass <- mass + wt * .cells_from_component(bel_v, abv_v, atm_v)
+      } else {
+        BayesTools::bt_linear_probability(model, target$weights, thr[1L], conditional, target$gate)
+      }
+    }
+  }
+  mass
+}
+
 .point_evidence <- function(a, target, threshold, conditional, method, control, label) {
   prior <- .prior_at(a, target, threshold, conditional, need = "density")
   if (prior$atom > 0) {
@@ -273,33 +520,8 @@
         !identical(part$event, ref$event)) .hypothesis_invalid("Logical regions need one scalar target and inclusion event.")
   }
   boundaries <- sort(unique(unlist(lapply(parts, function(p) p$range[is.finite(p$range)]))))
-  m_b <- length(boundaries)
-  mass <- numeric(2L * m_b + 1L)
   a <- .inference_context(object)
-  if (m_b == 0L) {
-    mass[1L] <- 1
-  } else {
-    bel_v <- abv_v <- atm_v <- numeric(m_b)
-    for (i in seq_len(m_b)) {
-      prior <- .prior_at(a, ref$target, boundaries[i] * ref$pivot, conditional, need = "probability")
-      bel_v[i] <- if (ref$pivot > 0) prior$below else prior$above
-      abv_v[i] <- if (ref$pivot > 0) prior$above else prior$below
-      atm_v[i] <- prior$atom
-    }
-    # Preserve directly computed lower and upper outer-tail probabilities and
-    # evaluate each interior cell from whichever tail avoids 1 - (1 - eps) loss.
-    mass[1L] <- bel_v[1L]
-    for (i in seq_len(m_b)) {
-      mass[2L * i] <- atm_v[i]
-      if (i < m_b) {
-        left_diff <- bel_v[i + 1L] - (bel_v[i] + atm_v[i])
-        right_diff <- abv_v[i] - (abv_v[i + 1L] + atm_v[i + 1L])
-        cell <- if (abv_v[i] < bel_v[i + 1L]) right_diff else left_diff
-        mass[2L * i + 1L] <- max(0, cell)
-      }
-    }
-    mass[2L * m_b + 1L] <- abv_v[m_b]
-  }
+  mass <- .prior_partition_masses(a, ref$target, boundaries, ref$pivot, conditional)
   cells <- seq_along(mass)
   evaluate <- function(node, sample) {
     if (!is.null(node$index)) {
@@ -418,21 +640,28 @@
     z <- .project_target(a, target, conditional)
     x <- as.numeric(z$values)
     if (length(op) == 2L) {
-      low <- .prior_at(a, target, bounds[1L], conditional, need = "probability")
-      high <- .prior_at(a, target, bounds[2L], conditional, need = "probability")
-      excluded <- low$below + high$above + (op[1L] == "<") * low$atom + (op[2L] == "<") * high$atom
-      p_left <- (high$below + (op[2L] == "<=") * high$atom) - (low$below + (op[1L] == "<") * low$atom)
-      p_right <- (low$above + (op[1L] == "<=") * low$atom) - (high$above + (op[2L] == "<") * high$atom)
-      p <- max(0, min(1, if (low$above < high$below) p_right else p_left))
-      p_comp <- excluded
+      if (!leaf) {
+        mass <- .prior_partition_masses(a, target, range, pivot, conditional)
+        sel <- c(FALSE, inclusive[1L], TRUE, inclusive[2L], FALSE)
+        p <- sum(mass[sel])
+        p_comp <- sum(mass[!sel])
+      } else {
+        p <- NA_real_
+        p_comp <- NA_real_
+      }
       inside <- (x > bounds[1L] | op[1L] == "<=" & x == bounds[1L]) &
                 (x < bounds[2L] | op[2L] == "<=" & x == bounds[2L])
       other <- paste0("not (", lhs, ")")
     } else {
-      prior <- .prior_at(a, target, bounds, conditional, need = "probability")
-      p <- if (startsWith(op, ">")) prior$above else prior$below
-      p_comp <- if (startsWith(op, ">")) prior$below else prior$above
-      if (endsWith(op, "=")) p <- p + prior$atom else p_comp <- p_comp + prior$atom
+      if (!leaf) {
+        prior <- .prior_at(a, target, bounds, conditional, need = "probability")
+        p <- if (startsWith(op, ">")) prior$above else prior$below
+        p_comp <- if (startsWith(op, ">")) prior$below else prior$above
+        if (endsWith(op, "=")) p <- p + prior$atom else p_comp <- p_comp + prior$atom
+      } else {
+        p <- NA_real_
+        p_comp <- NA_real_
+      }
       inside <- switch(op, ">" = x > bounds, ">=" = x >= bounds,
                            "<" = x < bounds, "<=" = x <= bounds)
       inverse <- switch(op, ">" = "<=", ">=" = "<", "<" = ">=", "<=" = ">")

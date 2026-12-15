@@ -677,3 +677,136 @@ test_that("R5 P1.1, P2.1 & P2.2: logical complements, bounded Beta roots across 
   expect_equal(h_hn_gt$BF10 * h_hn_le$BF10, 1, tolerance = 1e-8)
   expect_true(is.finite(h_hn_eq$BF10))
 })
+
+test_that("R6 P1: lower-tail Beta-product probabilities match exact analytic and independent references", {
+  pt <- function(v) prior("point", list(v))
+
+  # 1. Closed-form bounded Beta root: T ~ Beta(8, 1), U ~ Beta(15, 1) at x = 0.05
+  x_cut <- 0.05
+  exact_beta_p <- (30 * x_cut^8 - 8 * x_cut^30) / 22
+  set.seed(61)
+  n_b <- 40L
+  d_b <- data.frame(
+    y = rep(stats::rnorm(n_b, sd = 0.045), each = 2L) + stats::rnorm(2L * n_b, sd = 0.03),
+    se = rep(0.03, 2L * n_b),
+    study = rep(seq_len(n_b), each = 2L)
+  )
+  fit_b <- brma(
+    yi = y, sei = se, data = d_b, measure = "SMD", cluster = study,
+    prior_effect = pt(0),
+    prior_heterogeneity = prior("beta", list(8, 1)),
+    prior_heterogeneity_allocation = prior("beta", list(15, 1)),
+    chains = 2L, sample = 600L, burnin = 150L, adapt = 150L,
+    seed = 61L, silent = TRUE, convergence_checks = NULL
+  )
+  h_le <- hypothesis(fit_b, "tau(between) <= 0.05", include_probabilities = TRUE)
+  h_not <- hypothesis(fit_b, "!(tau(between) > 0.05)", include_probabilities = TRUE)
+  h_iv <- hypothesis(fit_b, "0 < tau(between) <= 0.05", include_probabilities = TRUE)
+  h_and <- hypothesis(fit_b, "tau(between) > 0 & tau(between) <= 0.05", include_probabilities = TRUE)
+  h_var <- hypothesis(fit_b, "tau2(between) <= 0.0025", include_probabilities = TRUE)
+
+  expect_equal(h_le$prior_prob_alt, exact_beta_p, tolerance = 1e-9)
+  expect_equal(h_not$prior_prob_alt, exact_beta_p, tolerance = 1e-9)
+  expect_equal(h_iv$prior_prob_alt, exact_beta_p, tolerance = 1e-9)
+  expect_equal(h_and$prior_prob_alt, exact_beta_p, tolerance = 1e-9)
+  expect_equal(h_var$prior_prob_alt, exact_beta_p, tolerance = 1e-9)
+  ref_bf_b <- (h_le$posterior_prob_alt / (1 - h_le$posterior_prob_alt)) / (exact_beta_p / (1 - exact_beta_p))
+  expect_equal(h_le$BF10, ref_bf_b, tolerance = 1e-8)
+  expect_equal(h_not$BF10, h_le$BF10, tolerance = 1e-10)
+  expect_equal(h_iv$BF10, h_le$BF10, tolerance = 1e-10)
+  expect_equal(h_and$BF10, h_le$BF10, tolerance = 1e-10)
+  expect_equal(h_var$BF10, h_le$BF10, tolerance = 1e-10)
+
+  # 2. Concentrated Gamma root: T ~ Gamma(25, 50), U ~ Beta(30, 10) adjacent-region contrast
+  ref_g <- function(x) {
+    stats::integrate(function(u) stats::dbeta(u, 30, 10) * stats::pgamma(x / sqrt(u), 25, 50),
+                     0, 1, rel.tol = 1e-12, abs.tol = 0)$value
+  }
+  p_05 <- ref_g(0.05)
+  p_055 <- ref_g(0.055)
+  set.seed(62)
+  n_g <- 120L
+  d_g <- data.frame(
+    y = rep(stats::rnorm(n_g, sd = 0.045), each = 2L) + stats::rnorm(2L * n_g, sd = 0.03),
+    se = rep(0.03, 2L * n_g),
+    study = rep(seq_len(n_g), each = 2L)
+  )
+  fit_g <- brma(
+    yi = y, sei = se, data = d_g, measure = "SMD", cluster = study,
+    prior_effect = pt(0),
+    prior_heterogeneity = prior("gamma", list(25, 50)),
+    prior_heterogeneity_allocation = prior("beta", list(30, 10)),
+    chains = 2L, sample = 800L, burnin = 200L, adapt = 200L,
+    seed = 62L, silent = TRUE, convergence_checks = NULL
+  )
+  h_adj <- hypothesis(fit_g, "tau(between) <= 0.05 vs 0.05 < tau(between) <= 0.055",
+                      include_probabilities = TRUE)
+  expect_equal(h_adj$prior_prob_alt, p_05, tolerance = 1e-8)
+  expect_equal(h_adj$prior_prob_null, p_055 - p_05, tolerance = 1e-8)
+  ref_bf_adj <- (h_adj$posterior_prob_alt / h_adj$posterior_prob_null) / (p_05 / (p_055 - p_05))
+  expect_equal(h_adj$BF10, ref_bf_adj, tolerance = 1e-7)
+
+  # 3. 2-level iid Uniform(0,1) nested allocation with concentrated Gamma(25, 50) root at x = 0.05
+  sp1 <- list(id = "s", law = prior("beta", list(1, 1)), reverse = FALSE)
+  st_u2 <- list(fixed = FALSE, shift = 0, slope = 1, law = prior("gamma", list(25, 50)),
+                split = sp1, secondary = sp1, additional = list())
+  ref_u2 <- stats::integrate(function(s) stats::dgamma(s, 2, 1) * stats::pgamma(0.05 * exp(0.5 * s), 25, 50),
+                             0, Inf, rel.tol = 1e-12, abs.tol = 0)$value
+  res_u2 <- RoBMA:::.scalar_probability(st_u2, 0.05, need = "probability")
+  expect_equal(res_u2$below, ref_u2, tolerance = 1e-8)
+})
+
+test_that("R6 P2: two-sided and logical regions preserve small continuous probabilities beside a structural atom", {
+  set.seed(63)
+  n_s <- 60L
+  d_sp <- data.frame(
+    y = stats::rnorm(n_s, mean = 0, sd = sqrt(0.01^2 + 0.04^2)),
+    se = rep(0.01, n_s)
+  )
+  fit_sp <- BMA(
+    yi = y, sei = se, data = d_sp, measure = "SMD",
+    prior_effect = prior("point", list(0)), prior_effect_null = NULL,
+    prior_heterogeneity = prior("gamma", list(25, 50)),
+    prior_heterogeneity_null = prior("point", list(0)),
+    chains = 2L, sample = 800L, burnin = 200L, adapt = 200L,
+    seed = 63L, silent = TRUE, convergence_checks = NULL
+  )
+  exact_05 <- 0.5 * stats::pgamma(0.05, 25, 50)
+  exact_052 <- 0.5 * stats::pgamma(0.052, 25, 50)
+
+  # SD scale (linear target)
+  h_iv <- hypothesis(fit_sp, "0 < tau <= 0.05", conditional = FALSE, include_probabilities = TRUE)
+  h_and <- hypothesis(fit_sp, "tau > 0 & tau <= 0.05", conditional = FALSE, include_probabilities = TRUE)
+  h_not <- hypothesis(fit_sp, "!(tau <= 0 | tau > 0.05)", conditional = FALSE, include_probabilities = TRUE)
+  h_comp <- hypothesis(fit_sp, "tau <= 0 | tau > 0.05", conditional = FALSE, include_probabilities = TRUE)
+  h_052 <- hypothesis(fit_sp, "0 < tau <= 0.052", conditional = FALSE, include_probabilities = TRUE)
+
+  expect_equal(h_iv$prior_prob_alt, exact_05, tolerance = 1e-10)
+  expect_equal(h_and$prior_prob_alt, exact_05, tolerance = 1e-10)
+  expect_equal(h_not$prior_prob_alt, exact_05, tolerance = 1e-10)
+  expect_equal(h_comp$prior_prob_null, exact_05, tolerance = 1e-10)
+  expect_equal(h_052$prior_prob_alt, exact_052, tolerance = 1e-10)
+  expect_equal(h_and$BF10, h_iv$BF10, tolerance = 1e-10)
+  expect_equal(h_not$BF10, h_iv$BF10, tolerance = 1e-10)
+  expect_equal(h_comp$BF10 * h_iv$BF10, 1, tolerance = 1e-10)
+  ref_bf_052 <- (h_052$posterior_prob_alt / (1 - h_052$posterior_prob_alt)) / (exact_052 / (1 - exact_052))
+  expect_equal(h_052$BF10, ref_bf_052, tolerance = 1e-10)
+
+  # Variance scale (scalar target)
+  hv_iv <- hypothesis(fit_sp, "0 < tau2 <= 0.0025", conditional = FALSE, include_probabilities = TRUE)
+  hv_and <- hypothesis(fit_sp, "tau2 > 0 & tau2 <= 0.0025", conditional = FALSE, include_probabilities = TRUE)
+  hv_not <- hypothesis(fit_sp, "!(tau2 <= 0 | tau2 > 0.0025)", conditional = FALSE, include_probabilities = TRUE)
+  hv_comp <- hypothesis(fit_sp, "tau2 <= 0 | tau2 > 0.0025", conditional = FALSE, include_probabilities = TRUE)
+  hv_052 <- hypothesis(fit_sp, "0 < tau2 <= 0.002704", conditional = FALSE, include_probabilities = TRUE)
+
+  expect_equal(hv_iv$prior_prob_alt, exact_05, tolerance = 1e-10)
+  expect_equal(hv_and$prior_prob_alt, exact_05, tolerance = 1e-10)
+  expect_equal(hv_not$prior_prob_alt, exact_05, tolerance = 1e-10)
+  expect_equal(hv_comp$prior_prob_null, exact_05, tolerance = 1e-10)
+  expect_equal(hv_052$prior_prob_alt, exact_052, tolerance = 1e-10)
+  expect_equal(hv_iv$BF10, h_iv$BF10, tolerance = 1e-10)
+  expect_equal(hv_and$BF10, h_iv$BF10, tolerance = 1e-10)
+  expect_equal(hv_not$BF10, h_iv$BF10, tolerance = 1e-10)
+  expect_equal(hv_comp$BF10 * hv_iv$BF10, 1, tolerance = 1e-10)
+  expect_equal(hv_052$BF10, h_052$BF10, tolerance = 1e-10)
+})

@@ -1051,18 +1051,14 @@
 .scalar_probability <- function(state, at, need = "all") {
   if (!is.null(state$exchange)) return(.unit_probability(state$exchange$info,at))
   if (!is.null(state$secondary)) {
-    splits <- c(list(state$split, state$secondary), state$additional)
-    uniform <- vapply(splits, function(part) {
-      law <- part$law
-      law$distribution == "beta" && law$parameters$alpha == 1 && law$parameters$beta == 1 &&
-        law$lower == 0 && law$upper == 1
-    }, logical(1))
-    if (all(uniform)) return(.uniform_product(state, at, length(splits)))
+    parts <- c(list(state$split, state$secondary), state$additional)
+    shapes <- .extract_beta_shapes(parts)
+    if (!is.null(shapes)) return(.beta_product_probability(state, shapes, at, need = need))
+    if (length(state$additional) || state$slope != 0) {
+      return(.deep_probability(state, at, need = need))
+    }
+    return(.secondary_probability(state, at))
   }
-  if (length(state$additional) || (!is.null(state$secondary) && state$slope != 0)) {
-    return(.deep_probability(state, at, need = need))
-  }
-  if (!is.null(state$secondary)) return(.secondary_probability(state, at))
   if (!is.null(state$rotation)) return(.rotation_probability(state, at))
   if (!is.null(state$correlation)) return(BayesTools::bt_law_probability(state$correlation$marginal, at, 2, -1))
   if (!is.null(state$scale_shift)) return(.scale_probability(state, at))
