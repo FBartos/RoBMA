@@ -167,6 +167,28 @@
     if (all(nodes %in% available)) assign_group("GaussianJoint",nodes,FALSE)
   }
   location <- names(sites)[terms %in% spec$design$terms]
+  zero_sites <- character()
+  if (is.null(spec$selection) && any(vapply(spec$random_backend, function(block) {
+    identical(block$mode, "mean_centered")
+  }, logical(1)))) {
+    X_mat <- spec$model$design$matrix
+    zero_cols <- colSums(abs(X_mat)) == 0
+    if (any(zero_cols)) {
+      zero_ids <- spec$model$design$ids[zero_cols]
+      zero_terms <- unique(spec$model$design$terms[zero_cols])
+      fully_zero_terms <- zero_terms[vapply(zero_terms, function(tm) {
+        all(spec$model$design$ids[spec$model$design$terms == tm] %in% zero_ids)
+      }, logical(1))]
+      zero_sites <- names(sites)[vapply(sites, function(s) {
+        if (s$role == "indicator") {
+          !is.null(s$id) && s$id %in% fully_zero_terms
+        } else {
+          !is.null(s$id) && s$id %in% zero_ids
+        }
+      }, logical(1))]
+      location <- setdiff(location, zero_sites)
+    }
+  }
   blocked <- length(intersect(trace,location))>0L
   prior_only_branch <- !is.null(spec$bias) && all(spec$bias$exempt) &&
     is.null(spec$selection) && !any(spec$bias$kind %in% c("PET","PEESE"))
@@ -210,10 +232,13 @@
     }, logical(1)))
     if (.selected(spec) && !spec$averaged && !policy$all_sources_conditioned && estimated) {
       global <- intersect(available,names(sites)[!roles %in% c("innovation","indicator","branch")])
+      if (!is.null(spec$bias) && all(spec$bias$exempt) && is.null(spec$selection)) {
+        global <- setdiff(global, names(sites)[roles == "weight"])
+      }
       if (length(global)>1L) assign_group(if (corrected) "CorrectedBlock" else "FactorSlice",global)
     }
     for (term in unique(terms[roles=="coefficient"])) {
-      keys <- intersect(available,names(sites)[terms==term & roles=="coefficient"])
+      keys <- setdiff(intersect(available,names(sites)[terms==term & roles=="coefficient"]), zero_sites)
       if (length(keys)>1L) assign_group(if (corrected) "CorrectedBlock" else "FactorSlice",keys)
     }
   }
