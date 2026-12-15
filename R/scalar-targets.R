@@ -39,6 +39,21 @@
   lapply(branches, .normalize_scalar_branch)
 }
 
+.scalar_raw_point_value <- function(s) {
+  if (!is.null(s$exchange) || !is.null(s$rotation) || !is.null(s$correlation)) return(NULL)
+  if (!isTRUE(s$fixed)) return(NULL)
+  if (is.null(s$scale_shift)) return(s$shift)
+  if (s$shift == 0) return(0)
+  mix <- s$scale_shift$prior
+  if (nrow(mix) == 1L && mix$sd[1L] == 0) return(s$shift * exp(mix$mean[1L]))
+  NULL
+}
+
+.scalar_forward_value <- function(raw_val, target) {
+  report <- if (isTRUE(target$logged)) log(raw_val) else raw_val^target$power
+  unname(target$weights[1L]) * report
+}
+
 .scalar_prior_cases <- function(target, conditional, expand_scale_shift = FALSE) {
   branches <- .scalar_case_set(target, conditional)
   expand_one <- function(s) {
@@ -673,9 +688,20 @@
   t_q <- t_q[is.finite(t_q) & t_q > 0]
   s_t <- log(at) - log(t_q)
   s_n <- mu + sd * c(-10, -8, -6, -4, -2.5, -1, 0, 1, 2.5, 4, 6, 8, 10)
+  s_tail <- numeric(0)
+  h_lo <- Inf
+  h_hi <- Inf
+  if (is.finite(s_lo) && mu < s_lo) {
+    h_lo <- min(sd, sd^2 / (s_lo - mu))
+    s_tail <- c(s_tail, s_lo + h_lo * c(0.25, 1, 2.5, 6, 15, 35))
+  }
+  if (is.finite(s_hi) && mu > s_hi) {
+    h_hi <- min(sd, sd^2 / (mu - s_hi))
+    s_tail <- c(s_tail, s_hi - h_hi * c(0.25, 1, 2.5, 6, 15, 35))
+  }
   t_med <- BayesTools::bt_quantile(law, 0.5)
   s_mid <- if (is.finite(t_med) && t_med > 0) 0.5 * (mu + log(at) - log(t_med)) else mu
-  s_raw <- c(s_t, s_n, s_mid)
+  s_raw <- c(s_t, s_n, s_tail, s_mid)
   s_in <- s_raw[is.finite(s_raw) & s_raw > s_lo & s_raw < s_hi]
 
   tail_sc <- max(sd, 1)
@@ -698,15 +724,20 @@
 
   span_fin <- cap_hi - cap_lo
   tol_b <- 1e-12 * max(1, span_fin)
-  lo_g <- if (q_l > 1) cap_lo + 0.15 * min(1, span_fin) else cap_lo + tol_b
-  hi_g <- if (q_r > 1) cap_hi - 0.15 * min(1, span_fin) else cap_hi - tol_b
+  guard_l <- min(0.15 * min(1, span_fin), 0.1 * sd, 0.1 * h_lo)
+  guard_r <- min(0.15 * min(1, span_fin), 0.1 * sd, 0.1 * h_hi)
+  lo_g <- if (q_l > 1) cap_lo + guard_l else cap_lo + tol_b
+  hi_g <- if (q_r > 1) cap_hi - guard_r else cap_hi - tol_b
   s_mid_br <- sort(unique(s_in[s_in > lo_g & s_in < hi_g]))
   raw_br <- c(cap_lo, s_mid_br, cap_hi)
   if (length(raw_br) > 2L) {
     keep_br <- rep(TRUE, length(raw_br))
     last_k <- raw_br[1L]
+    min_sd <- min(sd, h_lo, h_hi)
     for (idx in 2L:(length(raw_br) - 1L)) {
-      if (raw_br[idx] - last_k <= 1e-12 * max(1, abs(raw_br[idx]))) {
+      step_tol <- max(1e-14 * max(1, abs(raw_br[idx])),
+                      min(1e-12 * max(1, abs(raw_br[idx])), 0.05 * min_sd))
+      if (raw_br[idx] - last_k <= step_tol) {
         keep_br[idx] <- FALSE
       } else {
         last_k <- raw_br[idx]
@@ -718,33 +749,87 @@
     raw_br <- c(cap_lo, 0.5 * (cap_lo + cap_hi), cap_hi)
   }
 
-  eval_pts <- function(s_pts) {
+  neg_log_mass_lo <- NA_real_
+  neg_log_mass_hi <- NA_real_
+  if (identical(law$distribution, "beta")) {
+    lb_ab <- lbeta(law$parameters$alpha, law$parameters$beta)
+    if (t_lo == 0 && is.finite(asymp_lo$log_c)) neg_log_mass_lo <- asymp_lo$log_c + lb_ab
+    if (t_hi == 1 && is.finite(asymp_hi$log_c)) neg_log_mass_hi <- asymp_hi$log_c + lb_ab
+  } else if (identical(law$distribution, "gamma") && t_lo == 0 && is.finite(asymp_lo$log_c)) {
+    neg_log_mass_lo <- asymp_lo$log_c - law$parameters$shape * log(law$parameters$rate) +
+      lgamma(law$parameters$shape)
+  }
+  span_t <- t_hi - t_lo
+
+  eval_pts <- function(s_pts, d_s_lo, d_s_hi) {
     n_s <- length(s_pts)
-    dens <- bel <- abv <- numeric(n_s)
-    ok <- is.finite(s_pts) & s_pts > s_lo & s_pts < s_hi
-    if (!any(ok)) return(list(density = dens, below = bel, above = abv))
+    dens <- bel <- abv <- norm_d <- numeric(n_s)
+    ok <- is.finite(s_pts) & d_s_lo > 0 & d_s_hi > 0
+    if (!any(ok)) return(list(density = dens, below = bel, above = abv, norm = norm_d))
     idx <- which(ok)
     sv <- s_pts[idx]
-    y_val <- at * exp(-sv)
-    in_y <- is.finite(y_val) & y_val > t_lo & y_val < t_hi
-    if (!any(in_y)) return(list(density = dens, below = bel, above = abv))
-    idx <- idx[in_y]; sv <- sv[in_y]; y_val <- y_val[in_y]
+    dlo_s <- d_s_lo[idx]
+    dhi_s <- d_s_hi[idx]
     ln <- stats::dnorm(sv, mu, sd, log = TRUE)
+    norm_d[idx] <- exp(ln)
+    y_val <- at * exp(-sv)
+    delta_hi <- if (is.finite(t_hi)) t_hi * (-expm1(-dlo_s)) else rep(Inf, length(sv))
+    delta_lo <- if (t_lo > 0) t_lo * expm1(dhi_s) else y_val
+    in_y <- is.finite(y_val) &
+      (if (t_lo > 0) is.finite(delta_lo) & delta_lo > 0 else y_val > 0) &
+      (!is.finite(t_hi) | (is.finite(delta_hi) & delta_hi > 0))
+    if (!any(in_y)) return(list(density = dens, below = bel, above = abv, norm = norm_d))
+    idx <- idx[in_y]; sv <- sv[in_y]; ln <- ln[in_y]
+    y_val <- y_val[in_y]; delta_hi <- delta_hi[in_y]; delta_lo <- delta_lo[in_y]
+    y_c <- pmin(t_hi, pmax(t_lo, y_val))
     if (!identical(need, "probability")) {
-      lt <- BayesTools::bt_log_density(law, y_val)
+      lt <- .eval_root_log_density_t(
+        law, 1, 0, y_c,
+        asymp_hi = asymp_hi, delta_hi = delta_hi,
+        asymp_lo = asymp_lo, delta_lo = delta_lo
+      )
       ld <- ln - sv + lt
       ok_d <- is.finite(ld)
       if (any(ok_d)) dens[idx[ok_d]] <- exp(ld[ok_d])
     }
     if (!identical(need, "density")) {
-      pt <- BayesTools::bt_law_probability(law, y_val)
-      lb <- ln + ifelse(pt$below > 0, log(pt$below), -Inf)
-      la <- ln + ifelse(pt$above > 0, log(pt$above), -Inf)
+      pt <- BayesTools::bt_law_probability(law, y_c)
+      pt_b <- pt$below
+      pt_a <- pt$above
+      if (identical(law$distribution, "beta")) {
+        a_b <- law$parameters$alpha; b_b <- law$parameters$beta
+        if (is.finite(neg_log_mass_lo)) {
+          use <- is.finite(delta_lo) & delta_lo > 0 & (delta_lo < 1e-6 * span_t | y_val <= 0)
+          if (any(use)) {
+            lp <- stats::pbeta(delta_lo[use], a_b, b_b, lower.tail = TRUE, log.p = TRUE) + neg_log_mass_lo
+            pt_b[use] <- pmin(1, exp(lp))
+            pt_a[use] <- pmax(0, -expm1(pmin(0, lp)))
+          }
+        }
+        if (is.finite(neg_log_mass_hi)) {
+          use <- is.finite(delta_hi) & delta_hi > 0 & (delta_hi < 1e-6 * span_t | y_val >= 1)
+          if (any(use)) {
+            lp <- stats::pbeta(delta_hi[use], b_b, a_b, lower.tail = TRUE, log.p = TRUE) + neg_log_mass_hi
+            pt_a[use] <- pmin(1, exp(lp))
+            pt_b[use] <- pmax(0, -expm1(pmin(0, lp)))
+          }
+        }
+      } else if (identical(law$distribution, "gamma") && is.finite(neg_log_mass_lo)) {
+        use <- is.finite(delta_lo) & delta_lo > 0 & (delta_lo < 1e-6 * min(1, t_hi) | y_val <= 0)
+        if (any(use)) {
+          lp <- stats::pgamma(delta_lo[use], law$parameters$shape, rate = law$parameters$rate,
+                              lower.tail = TRUE, log.p = TRUE) + neg_log_mass_lo
+          pt_b[use] <- pmin(1, exp(lp))
+          pt_a[use] <- pmax(0, -expm1(pmin(0, lp)))
+        }
+      }
+      lb <- ln + ifelse(pt_b > 0, log(pt_b), -Inf)
+      la <- ln + ifelse(pt_a > 0, log(pt_a), -Inf)
       ok_b <- is.finite(lb); ok_a <- is.finite(la)
       if (any(ok_b)) bel[idx[ok_b]] <- exp(lb[ok_b])
       if (any(ok_a)) abv[idx[ok_a]] <- exp(la[ok_a])
     }
-    list(density = dens, below = bel, above = abv)
+    list(density = dens, below = bel, above = abv, norm = norm_d)
   }
 
   nb <- length(raw_br) - 1L
@@ -754,13 +839,15 @@
   eval_gl <- function(n_half) {
     gl <- .gl_unit_rule(n_half)
     n_tot <- nb + as.integer(has_l) + as.integer(has_r)
-    s_list <- vector("list", n_tot)
-    w_list <- vector("list", n_tot)
+    s_list <- dlo_list <- dhi_list <- w_list <- vector("list", n_tot)
     pos <- 0L
     if (has_l) {
       pos <- pos + 1L
       u <- gl$x
-      s_list[[pos]] <- cap_lo - tail_sc * u / (1 - u)
+      sh <- tail_sc * u / (1 - u)
+      s_list[[pos]] <- cap_lo - sh
+      dlo_list[[pos]] <- rep(Inf, length(u))
+      dhi_list[[pos]] <- if (is.finite(s_hi)) (s_hi - cap_lo) + sh else rep(Inf, length(u))
       w_list[[pos]] <- (tail_sc / (1 - u)^2) * gl$w
     }
     for (k in seq_len(nb)) {
@@ -768,29 +855,45 @@
       if (sp_k <= 0) next
       pos <- pos + 1L
       if (k == 1L && is.finite(s_lo) && q_l > 1) {
-        s_list[[pos]] <- a_p + sp_k * gl$x^q_l
+        dlo_k <- sp_k * gl$x^q_l
+        s_list[[pos]] <- a_p + dlo_k
+        dlo_list[[pos]] <- dlo_k
+        dhi_list[[pos]] <- if (is.finite(s_hi)) (s_hi - a_p) - dlo_k else rep(Inf, length(dlo_k))
         w_list[[pos]] <- sp_k * q_l * gl$x^(q_l - 1) * gl$w
       } else if (k == nb && is.finite(s_hi) && q_r > 1) {
-        s_list[[pos]] <- b_p - sp_k * gl$x^q_r
+        dhi_k <- sp_k * gl$x^q_r
+        s_list[[pos]] <- b_p - dhi_k
+        dlo_list[[pos]] <- if (is.finite(s_lo)) (b_p - s_lo) - dhi_k else rep(Inf, length(dhi_k))
+        dhi_list[[pos]] <- dhi_k
         w_list[[pos]] <- sp_k * q_r * gl$x^(q_r - 1) * gl$w
       } else {
-        s_list[[pos]] <- a_p + sp_k * gl$x
+        u <- gl$x
+        s_list[[pos]] <- a_p + sp_k * u
+        dlo_list[[pos]] <- if (is.finite(s_lo)) (a_p - s_lo) + sp_k * u else rep(Inf, length(u))
+        dhi_list[[pos]] <- if (is.finite(s_hi)) (s_hi - b_p) + sp_k * (1 - u) else rep(Inf, length(u))
         w_list[[pos]] <- sp_k * gl$w
       }
     }
     if (has_r) {
       pos <- pos + 1L
       u <- gl$x
-      s_list[[pos]] <- cap_hi + tail_sc * u / (1 - u)
+      sh <- tail_sc * u / (1 - u)
+      s_list[[pos]] <- cap_hi + sh
+      dlo_list[[pos]] <- if (is.finite(s_lo)) (cap_hi - s_lo) + sh else rep(Inf, length(u))
+      dhi_list[[pos]] <- rep(Inf, length(u))
       w_list[[pos]] <- (tail_sc / (1 - u)^2) * gl$w
     }
     s_all <- unlist(s_list[seq_len(pos)], use.names = FALSE)
+    dlo_all <- unlist(dlo_list[seq_len(pos)], use.names = FALSE)
+    dhi_all <- unlist(dhi_list[seq_len(pos)], use.names = FALSE)
     w_all <- unlist(w_list[seq_len(pos)], use.names = FALSE)
-    vals <- eval_pts(s_all)
+    vals <- eval_pts(s_all, dlo_all, dhi_all)
     add_d <- sum(vals$density * w_all)
     add_bel <- sum(vals$below * w_all)
     add_abv <- sum(vals$above * w_all)
-    c(density = add_d, below = base_bel + add_bel, above = base_abv + add_abv, add_sum = add_bel + add_abv)
+    norm_mass <- sum(vals$norm * w_all)
+    c(density = add_d, below = base_bel + add_bel, above = base_abv + add_abv,
+      add_sum = add_bel + add_abv, norm_mass = norm_mass)
   }
 
   eval_ad <- function() {
@@ -811,7 +914,10 @@
       }
       if (has_l) {
         add_p(eval_panel(function(u) {
-          eval_pts(cap_lo - tail_sc * u / (1 - u))[[field]] * tail_sc / (1 - u)^2
+          sh <- tail_sc * u / (1 - u)
+          dlo_u <- rep(Inf, length(u))
+          dhi_u <- if (is.finite(s_hi)) (s_hi - cap_lo) + sh else rep(Inf, length(u))
+          eval_pts(cap_lo - sh, dlo_u, dhi_u)[[field]] * tail_sc / (1 - u)^2
         }, 0, 1))
       }
       for (k in seq_len(nb)) {
@@ -819,19 +925,30 @@
         if (sp_k <= 0) next
         if (k == 1L && is.finite(s_lo) && q_l > 1) {
           add_p(eval_panel(function(u) {
-            eval_pts(a_p + sp_k * u^q_l)[[field]] * sp_k * q_l * u^(q_l - 1)
+            dlo_u <- sp_k * u^q_l
+            dhi_u <- if (is.finite(s_hi)) (s_hi - a_p) - dlo_u else rep(Inf, length(u))
+            eval_pts(a_p + dlo_u, dlo_u, dhi_u)[[field]] * sp_k * q_l * u^(q_l - 1)
           }, 0, 1))
         } else if (k == nb && is.finite(s_hi) && q_r > 1) {
           add_p(eval_panel(function(u) {
-            eval_pts(b_p - sp_k * u^q_r)[[field]] * sp_k * q_r * u^(q_r - 1)
+            dhi_u <- sp_k * u^q_r
+            dlo_u <- if (is.finite(s_lo)) (b_p - s_lo) - dhi_u else rep(Inf, length(u))
+            eval_pts(b_p - dhi_u, dlo_u, dhi_u)[[field]] * sp_k * q_r * u^(q_r - 1)
           }, 0, 1))
         } else {
-          add_p(eval_panel(function(s) eval_pts(s)[[field]], a_p, b_p))
+          add_p(eval_panel(function(u) {
+            dlo_u <- if (is.finite(s_lo)) (a_p - s_lo) + sp_k * u else rep(Inf, length(u))
+            dhi_u <- if (is.finite(s_hi)) (s_hi - b_p) + sp_k * (1 - u) else rep(Inf, length(u))
+            eval_pts(a_p + sp_k * u, dlo_u, dhi_u)[[field]] * sp_k
+          }, 0, 1))
         }
       }
       if (has_r) {
         add_p(eval_panel(function(u) {
-          eval_pts(cap_hi + tail_sc * u / (1 - u))[[field]] * tail_sc / (1 - u)^2
+          sh <- tail_sc * u / (1 - u)
+          dlo_u <- if (is.finite(s_lo)) (cap_hi - s_lo) + sh else rep(Inf, length(u))
+          dhi_u <- rep(Inf, length(u))
+          eval_pts(cap_hi + sh, dlo_u, dhi_u)[[field]] * tail_sc / (1 - u)^2
         }, 0, 1))
       }
       if (!is.finite(tot_split) || tot_err > 1e-5 * max(1e-290, abs(tot_split))) stop("panel_mismatch")
@@ -841,11 +958,18 @@
       d_val <- if (identical(need, "probability")) 0 else integrate_field("density")
       bel_add <- if (identical(need, "density")) 0 else integrate_field("below")
       abv_add <- if (identical(need, "density")) 0 else integrate_field("above")
-      c(density = d_val, below = base_bel + bel_add, above = base_abv + abv_add, add_sum = bel_add + abv_add)
-    }, error = function(e) c(density = NA_real_, below = NA_real_, above = NA_real_, add_sum = NA_real_))
+      norm_m <- if (identical(need, "density") && active_mass > 1e-280) integrate_field("norm") else bel_add + abv_add
+      c(density = d_val, below = base_bel + bel_add, above = base_abv + abv_add,
+        add_sum = bel_add + abv_add, norm_mass = norm_m)
+    }, error = function(e) c(density = NA_real_, below = NA_real_, above = NA_real_,
+                             add_sum = NA_real_, norm_mass = NA_real_))
   }
 
   ok_check <- function(old, new, tol) {
+    if (active_mass > 1e-280 &&
+        (!is.finite(new[["norm_mass"]]) || abs(new[["norm_mass"]] - active_mass) > max(10 * tol, 1e-4) * active_mass)) {
+      return(FALSE)
+    }
     if (!identical(need, "probability")) {
       d_new <- new[["density"]]; d_old <- old[["density"]]
       if (!is.finite(d_new) || abs(d_new - d_old) > tol * max(1e-290, abs(d_new))) return(FALSE)
@@ -873,7 +997,9 @@
   }
   if (!settled) {
     c_ad <- eval_ad()
-    dens_ok <- identical(need, "probability") || is.finite(c_ad[["density"]])
+    mass_ok <- active_mass <= 1e-280 || (is.finite(c_ad[["norm_mass"]]) &&
+      abs(c_ad[["norm_mass"]] - active_mass) <= 1e-4 * active_mass)
+    dens_ok <- identical(need, "probability") || (is.finite(c_ad[["density"]]) && mass_ok)
     prob_ok <- identical(need, "density") ||
       (is.finite(c_ad[["below"]]) && is.finite(c_ad[["above"]]) &&
        abs(c_ad[["below"]] + c_ad[["above"]] - 1) <= 1e-4 &&
@@ -1405,9 +1531,15 @@
   w <- unname(target$weights[1L])
   y <- threshold / w
   if (isTRUE(target$logged)) y <- exp(y)
-  branches <- .scalar_prior_cases(target, conditional)
+  branches <- .scalar_prior_cases(target, conditional, expand_scale_shift = TRUE)
   probability <- vapply(branches, function(x) x$probability, 0)
   values <- vapply(branches, function(s) {
+    raw_val <- .scalar_raw_point_value(s)
+    if (!is.null(raw_val)) {
+      out_val <- .scalar_forward_value(raw_val, target)
+      return(c(density = 0, below = as.numeric(out_val < threshold),
+               above = as.numeric(out_val > threshold), atom = as.numeric(out_val == threshold)))
+    }
     x <- if (target$power == 2L && y >= 0) sqrt(y) else y
     p <- .scalar_probability(s, x, need = need)
     if (isTRUE(target$logged)) p$density <- p$density * y

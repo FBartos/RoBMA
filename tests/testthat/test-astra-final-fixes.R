@@ -1034,3 +1034,189 @@ test_that("R7 P2.1 & P2.2: adaptive fallbacks preserve unnamed fields and fixed-
     expect_equal(got_f$below + got_f$above, 1, tolerance = 1e-10)
   }
 })
+
+test_that("R8 P1.1 & P1.2: unequal-pivot logical regions and transformed scalar targets preserve exact atoms", {
+  # P1.1: unequal positive/negative pivots, strict/inclusive bounds, and negations
+  set.seed(801)
+  n <- 20L
+  d_mp <- data.frame(x = rep(c(-1, 1), length.out = n), se = rep(0.2, n))
+  d_mp$y <- 0.45 + 0.05 * d_mp$x + stats::rnorm(n, sd = 0.2)
+  fit_mp <- BMA(
+    yi = y, sei = se, mods = ~ x, data = d_mp, measure = "SMD",
+    standardize_continuous_predictors = FALSE,
+    prior_effect = prior("point", list(0.45)), prior_effect_null = NULL,
+    prior_mods = list(x = prior("normal", list(0, 0.2))),
+    prior_mods_null = list(x = prior("point", list(0))),
+    prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL,
+    chains = 2L, sample = 600L, burnin = 150L, adapt = 150L,
+    seed = 801L, silent = TRUE, convergence_checks = NULL
+  )
+  h_53 <- hypothesis(fit_mp, "5*intercept + 5*x > -5 & 3*intercept + 3*x <= 1.35",
+                     conditional = FALSE, include_probabilities = TRUE)
+  h_65 <- hypothesis(fit_mp, "6*intercept + 6*x > -6 & 5*intercept + 5*x <= 2.25",
+                     conditional = FALSE, include_probabilities = TRUE)
+  h_strict <- hypothesis(fit_mp, "5*intercept + 5*x > -5 & 3*intercept + 3*x < 1.35",
+                         conditional = FALSE, include_probabilities = TRUE)
+  h_neg_piv <- hypothesis(fit_mp, "-5*intercept - 5*x < 5 & -3*intercept - 3*x >= -1.35",
+                          conditional = FALSE, include_probabilities = TRUE)
+  h_not <- hypothesis(fit_mp, "!(6*intercept + 6*x > -6 & 5*intercept + 5*x <= 2.25)",
+                      conditional = FALSE, include_probabilities = TRUE)
+  p_cont <- 0.5 * (stats::pnorm(0, 0, 0.2) - stats::pnorm(-1.45, 0, 0.2))
+  expect_equal(h_53$prior_prob_alt, 0.5 + p_cont, tolerance = 1e-12)
+  expect_equal(h_65$prior_prob_alt, 0.5 + p_cont, tolerance = 1e-12)
+  expect_equal(h_65$BF10, h_53$BF10, tolerance = 1e-12)
+  expect_equal(h_strict$prior_prob_alt, p_cont, tolerance = 1e-12)
+  expect_equal(h_neg_piv$prior_prob_alt, 0.5 + p_cont, tolerance = 1e-12)
+  expect_equal(h_not$prior_prob_alt, 1 - (0.5 + p_cont), tolerance = 1e-12)
+
+  # P1.2: transformed scalar targets (10*tau and log_tau_intercept) preserve atoms and refuse point tests
+  set.seed(802)
+  d_sc <- data.frame(x = rep(1:10, 6L), se = 0.05)
+  d_sc$y <- stats::rnorm(nrow(d_sc), 0, sqrt(d_sc$se^2 + 0.11^2))
+  fit_sc11 <- BMA(
+    yi = y, sei = se, scale = ~ x, data = d_sc, measure = "SMD",
+    prior_effect = prior("point", list(0)), prior_effect_null = NULL,
+    prior_heterogeneity = prior("point", list(0.11)), prior_heterogeneity_null = NULL,
+    prior_scale = list(x = prior("normal", list(0, 0.25))),
+    prior_scale_null = list(x = prior("point", list(0))),
+    chains = 2L, sample = 500L, burnin = 150L, adapt = 150L,
+    seed = 802L, silent = TRUE, convergence_checks = NULL
+  )
+  h_t0 <- hypothesis(fit_sc11, "tau < 0.11", conditional = FALSE, include_probabilities = TRUE)
+  h_t10 <- hypothesis(fit_sc11, "10*tau < 1.1", conditional = FALSE, include_probabilities = TRUE)
+  h_t10_int <- hypothesis(fit_sc11, "0 < 10*tau < 1.1", conditional = FALSE, include_probabilities = TRUE)
+  h_t_logi <- hypothesis(fit_sc11, "10*tau > 0.5 & 3*tau <= 0.33", conditional = FALSE, include_probabilities = TRUE)
+  expect_equal(h_t0$prior_prob_alt, 0.25, tolerance = 1e-12)
+  expect_equal(h_t10$prior_prob_alt, 0.25, tolerance = 1e-12)
+  expect_equal(h_t10_int$prior_prob_alt, 0.25, tolerance = 1e-12)
+  expect_equal(h_t10$BF10, h_t0$BF10, tolerance = 1e-12)
+  expect_true(h_t_logi$prior_prob_alt > 0.5 && h_t_logi$prior_prob_alt < 0.75)
+  expect_error(hypothesis(fit_sc11, "tau = 0.11", conditional = FALSE), class = "BayesTools_point_mass_at_null")
+  expect_error(hypothesis(fit_sc11, "10*tau = 1.1", conditional = FALSE), class = "BayesTools_point_mass_at_null")
+
+  fit_sc10 <- BMA(
+    yi = y, sei = se, scale = ~ x, data = d_sc, measure = "SMD",
+    prior_effect = prior("point", list(0)), prior_effect_null = NULL,
+    prior_heterogeneity = prior("point", list(0.1)), prior_heterogeneity_null = NULL,
+    prior_scale = list(x = prior("normal", list(0, 0.25))),
+    prior_scale_null = list(x = prior("point", list(0))),
+    chains = 2L, sample = 500L, burnin = 150L, adapt = 150L,
+    seed = 803L, silent = TRUE, convergence_checks = NULL
+  )
+  l10 <- sprintf("%.17g", log(0.1))
+  h_log_lt <- hypothesis(fit_sc10, paste("log_tau_intercept <", l10),
+                         conditional = FALSE, include_probabilities = TRUE)
+  expect_equal(h_log_lt$prior_prob_alt, 0.25, tolerance = 1e-12)
+  expect_error(hypothesis(fit_sc10, paste("log_tau_intercept =", l10), conditional = FALSE),
+               class = "BayesTools_point_mass_at_null")
+})
+
+test_that("R8 P1.3, P2.1 & P2.2: nearly centered scale_shift, singular upper bounded scale_shift, and singular convolutions resolve", {
+  # P1.3: nearly centered predictor with Beta(0.5, 0.5) root on unlogged and logged scales
+  set.seed(804)
+  x_nc <- rep(c(-0.9996, 1.0004), 30L)
+  d_nc <- data.frame(x = x_nc, se = 0.05)
+  d_nc$y <- stats::rnorm(nrow(d_nc), 0, sqrt(d_nc$se^2 + 0.5^2))
+  fit_nc <- BMA(
+    yi = y, sei = se, scale = ~ x, data = d_nc, measure = "SMD",
+    prior_effect = prior("point", list(0)), prior_effect_null = NULL,
+    prior_heterogeneity = prior("beta", list(0.5, 0.5)), prior_heterogeneity_null = NULL,
+    prior_scale = list(x = prior("normal", list(0, 0.25))),
+    prior_scale_null = list(x = NULL),
+    chains = 2L, sample = 500L, burnin = 150L, adapt = 150L,
+    seed = 804L, silent = TRUE, convergence_checks = NULL
+  )
+  sig_nc <- mean(x_nc) / stats::sd(x_nc) * 0.25
+  ref_nc <- stats::integrate(function(z) {
+    s <- sig_nc * z
+    y <- 0.94 * exp(-s)
+    ifelse(y < 1, stats::dnorm(z) * exp(-s) * stats::dbeta(y, 0.5, 0.5), 0)
+  }, log(0.94) / sig_nc, 12, rel.tol = 1e-11, abs.tol = 0)$value
+  h_nc <- hypothesis(fit_nc, "tau = 0.94", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  h_nc_log <- hypothesis(fit_nc, sprintf("log_tau_intercept = %.17g", log(0.94)),
+                         conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  expect_equal(h_nc$prior_density, ref_nc, tolerance = 1e-7)
+  expect_equal(h_nc_log$prior_density, 0.94 * ref_nc, tolerance = 1e-7)
+
+  # P2.2: centered Beta(1, 0.25) root point tests and prepare_plot()
+  set.seed(805)
+  x_b <- rep(1:10, 6L)
+  d_b <- data.frame(x = x_b, se = 0.05)
+  d_b$y <- stats::rnorm(nrow(d_b), 0, sqrt(d_b$se^2 + 0.6^2))
+  fit_b125 <- BMA(
+    yi = y, sei = se, scale = ~ x, data = d_b, measure = "SMD",
+    prior_effect = prior("point", list(0)), prior_effect_null = NULL,
+    prior_heterogeneity = prior("beta", list(1, 0.25)), prior_heterogeneity_null = NULL,
+    prior_scale = list(x = prior("normal", list(0, 0.25))),
+    prior_scale_null = list(x = NULL),
+    chains = 2L, sample = 500L, burnin = 150L, adapt = 150L,
+    seed = 805L, silent = TRUE, convergence_checks = NULL
+  )
+  sig_b <- mean(x_b) / stats::sd(x_b) * 0.25
+  ref_b125 <- function(at) {
+    stats::integrate(function(u) {
+      t_val <- 1 - u^4
+      stats::dlnorm(at, log(t_val), sig_b)
+    }, 0, 1, rel.tol = 1e-11, abs.tol = 0)$value
+  }
+  for (at in c(0.55, 0.60, 1.00)) {
+    hb <- hypothesis(fit_b125, sprintf("tau = %.2f", at),
+                     conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+    expect_equal(hb$prior_density, ref_b125(at), tolerance = 1e-6)
+  }
+  pl_tau <- prepare_plot(fit_b125, "prior", "tau", standardized_coefficients = FALSE, n_points = 31L)
+  pl_log <- prepare_plot(fit_b125, "prior", "log_tau_intercept", standardized_coefficients = FALSE, n_points = 31L)
+  expect_true(all(is.finite(pl_tau$payload$curves$y)))
+  expect_true(all(is.finite(pl_log$payload$curves$y)))
+
+  # P2.1: singular Beta(0.25, 0.25), Beta(0.6, 0.6) meeting, and Gamma(0.25, 1) convolutions via hypothesis()
+  set.seed(806)
+  d_c <- data.frame(x = rep(c(-1, 1), 15L), z = rep(c(-1, 0, 1), 10L), se = 0.2)
+  d_c$y <- 0.6 * d_c$x + 0.6 * d_c$z + stats::rnorm(nrow(d_c), sd = 0.2)
+  fit_b25 <- BMA(
+    yi = y, sei = se, mods = ~ x + z, data = d_c, measure = "SMD",
+    standardize_continuous_predictors = FALSE,
+    prior_effect = prior("point", list(0)), prior_effect_null = NULL,
+    prior_mods = list(x = prior("beta", list(0.25, 0.25)), z = prior("beta", list(0.25, 0.25))),
+    prior_mods_null = list(x = NULL, z = NULL),
+    prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL,
+    chains = 2L, sample = 500L, burnin = 150L, adapt = 150L,
+    seed = 806L, silent = TRUE, convergence_checks = NULL
+  )
+  ref_b25 <- stats::integrate(function(u) {
+    d <- 0.75 * u^4
+    exp(-lbeta(0.25, 0.25) - 0.75 * log(d) - 0.75 * log1p(-d)) *
+      stats::pbeta(0.25 + d, 0.25, 0.25, lower.tail = FALSE) * 3 * u^3
+  }, 0, 1, rel.tol = 1e-11, abs.tol = 0)$value
+  h_b25 <- hypothesis(fit_b25, "x + z > 1.25", conditional = FALSE, include_probabilities = TRUE)
+  expect_equal(h_b25$prior_prob_alt, ref_b25, tolerance = 1e-7)
+
+  fit_b6 <- BMA(
+    yi = y, sei = se, mods = ~ x + z, data = d_c, measure = "SMD",
+    standardize_continuous_predictors = FALSE,
+    prior_effect = prior("point", list(0)), prior_effect_null = NULL,
+    prior_mods = list(x = prior("beta", list(0.6, 0.6)), z = prior("beta", list(0.6, 0.6))),
+    prior_mods_null = list(x = NULL, z = NULL),
+    prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL,
+    chains = 2L, sample = 500L, burnin = 150L, adapt = 150L,
+    seed = 807L, silent = TRUE, convergence_checks = NULL
+  )
+  exact_b6 <- exp(lbeta(0.2, 0.2) - 2 * lbeta(0.6, 0.6))
+  h_b6 <- hypothesis(fit_b6, "x + z = 1", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  expect_equal(h_b6$prior_density, exact_b6, tolerance = 1e-6)
+
+  d_g <- data.frame(x = rep(c(-1, 1), 15L), z = rep(c(-1, 0, 1), 10L), se = 0.2)
+  d_g$y <- 0.15 * d_g$x + 0.15 * d_g$z + stats::rnorm(nrow(d_g), sd = 0.2)
+  fit_g25 <- BMA(
+    yi = y, sei = se, mods = ~ x + z, data = d_g, measure = "SMD",
+    standardize_continuous_predictors = FALSE,
+    prior_effect = prior("point", list(0)), prior_effect_null = NULL,
+    prior_mods = list(x = prior("gamma", list(0.25, 1)), z = prior("gamma", list(0.25, 1))),
+    prior_mods_null = list(x = NULL, z = NULL),
+    prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL,
+    chains = 2L, sample = 500L, burnin = 150L, adapt = 150L,
+    seed = 808L, silent = TRUE, convergence_checks = NULL
+  )
+  h_g25 <- hypothesis(fit_g25, "x + z = 0.3", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  expect_equal(h_g25$prior_density, stats::dgamma(0.3, 0.5, 1), tolerance = 1e-6)
+})

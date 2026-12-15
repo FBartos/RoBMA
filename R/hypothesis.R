@@ -186,11 +186,13 @@
 }
 
 # Partition probabilities on target's OWN raw scale at strictly increasing
-# thresholds t_1 < ... < t_m (no /pivot * pivot round-trip). Linear targets
-# delegate directly to BayesTools::bt_linear_partition().
-.prior_partition_masses <- function(a, target, thresholds, conditional) {
+# thresholds t_1 < ... < t_m (no /pivot * pivot round-trip). Deterministic
+# scalar branches are evaluated forward in output coordinates without threshold
+# inversion. When separate_atoms = TRUE, continuous cells and discrete atoms
+# are returned separately so logical regions can test atoms per leaf.
+.prior_partition_masses <- function(a, target, thresholds, conditional, separate_atoms = FALSE) {
   m_b <- length(thresholds)
-  if (m_b == 0L) return(1)
+  if (m_b == 0L && !separate_atoms) return(1)
   if (!is.null(target$cases)) {
     branches <- .scalar_prior_cases(target, conditional, expand_scale_shift = TRUE)
     probs <- vapply(branches, function(x) x$probability, 0)
@@ -201,8 +203,27 @@
     if (isTRUE(target$logged)) y_vec <- exp(y_vec)
     x_vec <- if (target$power == 2L) ifelse(y_vec >= 0, sqrt(pmax(0, y_vec)), y_vec) else y_vec
     mass <- numeric(2L * m_b + 1L)
+    atoms <- list()
     for (k in seq_along(branches)) {
       s <- branches[[k]]
+      raw_val <- .scalar_raw_point_value(s)
+      if (!is.null(raw_val)) {
+        if (separate_atoms) {
+          atoms[[length(atoms) + 1L]] <- list(probability = wt_vec[k], raw_value = raw_val)
+        } else {
+          out_val <- .scalar_forward_value(raw_val, target)
+          mass <- mass + wt_vec[k] * .cells_from_component(
+            as.numeric(out_val < thresholds),
+            as.numeric(out_val > thresholds),
+            as.numeric(out_val == thresholds)
+          )
+        }
+        next
+      }
+      if (m_b == 0L) {
+        mass[1L] <- mass[1L] + wt_vec[k]
+        next
+      }
       bel_v <- abv_v <- atm_v <- numeric(m_b)
       for (i in seq_len(m_b)) {
         p <- .scalar_probability(s, x_vec[i], need = "probability")
@@ -212,9 +233,11 @@
       }
       mass <- mass + wt_vec[k] * .cells_from_component(bel_v, abv_v, atm_v)
     }
+    if (separate_atoms) return(list(continuous = mass, atoms = atoms))
     return(mass)
   }
-  BayesTools::bt_linear_partition(a$fit$model, target$weights, thresholds, conditional, target$gate)
+  BayesTools::bt_linear_partition(a$fit$model, target$weights, thresholds, conditional, target$gate,
+                                  separate_atoms = separate_atoms)
 }
 
 .point_evidence <- function(a, target, threshold, conditional, method, control, label) {
@@ -353,8 +376,9 @@
   }
   boundaries <- sort(unique(unlist(lapply(ref_ranges, function(rr) rr[is.finite(rr)]))))
   a <- .inference_context(object)
-  mass <- .prior_partition_masses(a, ref$target, boundaries, conditional)
-  cells <- seq_along(mass)
+  part_res <- .prior_partition_masses(a, ref$target, boundaries, conditional, separate_atoms = TRUE)
+  mass_cont <- part_res$continuous
+  cells <- seq_along(mass_cont)
   evaluate <- function(node, sample) {
     if (!is.null(node$index)) {
       part <- parts[[node$index]]
@@ -370,11 +394,44 @@
     switch(node$op, "!" = !children[[1L]], "&" = Reduce("&", children), "|" = Reduce("|", children))
   }
   selected <- evaluate(tree, FALSE)
+  p <- sum(mass_cont[selected])
+  p_comp <- sum(mass_cont[!selected])
+  if (length(part_res$atoms)) {
+    is_linear <- is.null(ref$target$cases)
+    leaf_weights <- if (is_linear) {
+      lapply(parts, function(part) BayesTools::bt_linear_coordinates(a$fit$model, part$target$weights)$weights)
+    }
+    eval_atom <- function(node, leaf_bools) {
+      if (!is.null(node$index)) return(leaf_bools[node$index])
+      children <- lapply(node$children, eval_atom, leaf_bools = leaf_bools)
+      switch(node$op, "!" = !children[[1L]], "&" = Reduce("&", children), "|" = Reduce("|", children))
+    }
+    for (atom in part_res$atoms) {
+      leaf_bools <- vapply(seq_along(parts), function(i) {
+        part <- parts[[i]]
+        val <- if (is_linear) {
+          wi <- leaf_weights[[i]]
+          sum(wi * atom$locations[names(wi)])
+        } else {
+          .scalar_forward_value(atom$raw_value, part$target)
+        }
+        rr <- part$raw_range
+        ii <- part$raw_inclusive
+        (val > rr[1L] || (ii[1L] && val == rr[1L])) &&
+          (val < rr[2L] || (ii[2L] && val == rr[2L]))
+      }, logical(1))
+      if (eval_atom(tree, leaf_bools)) {
+        p <- p + atom$probability
+      } else {
+        p_comp <- p_comp + atom$probability
+      }
+    }
+  }
   ref$label <- lhs
   ref$complement <- paste0("!(", lhs, ")")
   ref$indicator <- evaluate(tree, TRUE)
-  ref$p <- sum(mass[selected])
-  ref$p_comp <- sum(mass[!selected])
+  ref$p <- p
+  ref$p_comp <- p_comp
   ref$q <- mean(ref$indicator)
   if (!is.finite(ref$p) || ref$p <= 0 || ref$p > 1 || ref$q <= 0) {
     .invalid("The region needs positive prior and sampled posterior support.")
