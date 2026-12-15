@@ -1614,40 +1614,36 @@
           ni <- which(near)
           rows_n <- ci[ni]
           if (!is.null(target$cases)) {
-            w1 <- unname(target$weights[1L])
-            raw_n <- z0$raw[rows_n]
-            if (!isTRUE(target$logged) && target$power == 2L) {
-              split_c <- 134217729
-              for (k in seq_along(ni)) {
-                rv <- raw_n[k]
-                p2 <- rv * rv
-                cr <- split_c * rv; rh <- cr - (cr - rv); rl <- rv - rh
-                e2 <- ((rh * rh - p2) + 2 * rh * rl) + rl * rl
-                if (!is.finite(e2)) e2 <- 0
-                d <- .exact_sum_prods(c(w1, w1, off$w, -1), c(p2, e2, off$x, at))
-                res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
-              }
-            } else {
-              rep_n <- if (isTRUE(target$logged)) log(raw_n) else raw_n
-              for (k in seq_along(ni)) {
-                d <- .exact_sum_prods(c(w1, off$w, -1), c(rep_n[k], off$x, at))
-                res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
+            if (length(off$w) > 0L) {
+              w1 <- unname(target$weights[1L])
+              if (!isTRUE(target$logged) && target$power == 2L && abs(w1) == 1) {
+                raw_n <- z0$raw[rows_n]
+                split_c <- 134217729
+                for (k in seq_along(ni)) {
+                  rv <- raw_n[k]
+                  p2 <- rv * rv
+                  cr <- split_c * rv; rh <- cr - (cr - rv); rl <- rv - rh
+                  e2 <- ((rh * rh - p2) + 2 * rh * rl) + rl * rl
+                  if (!is.finite(e2)) e2 <- 0
+                  d <- .exact_sum_prods(c(w1, w1, off$w, -1), c(p2, e2, off$x, at))
+                  res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
+                }
+              } else {
+                for (k in seq_along(ni)) {
+                  d <- .exact_sum_prods(c(1, off$w, -1), c(vc[ni[k]], off$x, at))
+                  res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
+                }
               }
             }
-          } else {
-            if (can_raw) {
-              if (is.null(raw_mat)) {
-                raw_mat <- as.matrix(BayesTools::bt_samples(a$fit$population, names(w_act), event = z0$event))
-              }
-              for (k in seq_along(ni)) {
-                d <- .exact_sum_prods(c(unname(w_act), off$w, -1), c(raw_mat[rows_n[k], ], off$x, at))
-                res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
-              }
-            } else {
-              for (k in seq_along(ni)) {
-                d <- .exact_sum_prods(c(1, off$w, -1), c(vc[ni[k]], off$x, at))
-                res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
-              }
+          } else if (can_raw && length(w_act) > 1L) {
+            for (k in seq_along(ni)) {
+              d <- .exact_sum_prods(c(unname(w_act), off$w, -1), c(raw_mat[rows_n[k], ], off$x, at))
+              res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
+            }
+          } else if (length(off$w) > 0L) {
+            for (k in seq_along(ni)) {
+              d <- .exact_sum_prods(c(1, off$w, -1), c(vc[ni[k]], off$x, at))
+              res_c[ni[k]] <- if (side == "lower") (d > 0 || (inc && d == 0)) else (d < 0 || (inc && d == 0))
             }
           }
         }
