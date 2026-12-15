@@ -1048,7 +1048,7 @@
 
 # Work on the SD scale even when reporting a variance. A positive point
 # has the same BF on either scale, with a Jacobian on both densities.
-.scalar_probability <- function(state, at) {
+.scalar_probability <- function(state, at, need = "all") {
   if (!is.null(state$exchange)) return(.unit_probability(state$exchange$info,at))
   if (!is.null(state$secondary)) {
     splits <- c(list(state$split, state$secondary), state$additional)
@@ -1060,7 +1060,7 @@
     if (all(uniform)) return(.uniform_product(state, at, length(splits)))
   }
   if (length(state$additional) || (!is.null(state$secondary) && state$slope != 0)) {
-    return(.deep_probability(state, at))
+    return(.deep_probability(state, at, need = need))
   }
   if (!is.null(state$secondary)) return(.secondary_probability(state, at))
   if (!is.null(state$rotation)) return(.rotation_probability(state, at))
@@ -1081,7 +1081,7 @@
     return(p)
   }
   shapes <- .extract_beta_shapes(list(split))
-  if (!is.null(shapes)) return(.beta_product_probability(state, shapes, at))
+  if (!is.null(shapes)) return(.beta_product_probability(state, shapes, at, need = need))
   # Conditional on U, Y = k * T * sqrt(U). Split at the points where
   # support changes so a truncated SD has exact zero tail contributions.
   law <- state$law
@@ -1111,7 +1111,7 @@
   list(density = moment("density"), below = moment("below"), above = moment("above"), atom = 0)
 }
 
-.scalar_prior <- function(target, threshold, conditional) {
+.scalar_prior <- function(target, threshold, conditional, need = "all") {
   w <- unname(target$weights[1L])
   y <- threshold / w
   if (isTRUE(target$logged)) y <- exp(y)
@@ -1119,7 +1119,7 @@
   probability <- vapply(branches, function(x) x$probability, 0)
   values <- vapply(branches, function(s) {
     x <- if (target$power == 2L && y >= 0) sqrt(y) else y
-    p <- .scalar_probability(s, x)
+    p <- .scalar_probability(s, x, need = need)
     if (isTRUE(target$logged)) p$density <- p$density * y
     if (target$power == 2L && y >= 0) {
       if (y == 0 && !s$fixed) {

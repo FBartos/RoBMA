@@ -365,12 +365,12 @@
 
 # Exact 1D C++20 log-Beta convolution for arbitrary Beta/Uniform allocation depth
 # (including single-split and reduced multi-split allocations).
-.beta_product_probability <- function(state, shapes, at) {
+.beta_product_probability <- function(state, shapes, at, need = "all") {
   parts <- Filter(Negate(is.null), c(list(state$split, state$secondary), state$additional))
   if (at < 0) return(list(density = 0, below = 0, above = 1, atom = 0))
   fixed <- state$slope == 0
   if (at == 0) {
-    d0 <- if (length(parts) == 1L) .split_zero_density(state, 1L) else .multi_split_zero_density(state, 1L)
+    d0 <- if (identical(need, "probability")) 0 else if (length(parts) == 1L) .split_zero_density(state, 1L) else .multi_split_zero_density(state, 1L)
     return(list(density = d0, below = 0, above = 1, atom = 0))
   }
   red <- .reduce_beta_shapes(shapes$alpha, shapes$beta)
@@ -388,8 +388,13 @@
     }
     u0 <- (at / k)^2
     om_u0 <- ((k - at) * (k + at)) / (k^2)
-    lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, u0)
-    dens <- if (is.finite(lp)) exp(lp + log(2 * at) - 2 * log(k)) else 0
+    dens <- if (identical(need, "probability")) 0 else {
+      lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, u0)
+      if (is.finite(lp)) exp(lp + log(2 * at) - 2 * log(k)) else 0
+    }
+    if (identical(need, "density")) {
+      return(list(density = dens, below = 0, above = 0, atom = 0))
+    }
     if (length(alpha) == 1L) {
       return(list(density = dens,
                   below = stats::pbeta(u0, alpha[1L], beta[1L], lower.tail = TRUE),
@@ -434,7 +439,9 @@
   t_hi <- t_ends[2L]
   if (at > t_hi) return(list(density = 0, below = 1, above = 0, atom = 0))
   if (is.finite(t_hi) && at == t_hi) {
-    d_hi <- .beta_product_scale_upper_density(state$law, state$slope, state$shift, alpha, beta)
+    d_hi <- if (identical(need, "probability")) 0 else {
+      .beta_product_scale_upper_density(state$law, state$slope, state$shift, alpha, beta)
+    }
     return(list(density = d_hi, below = 1, above = 0, atom = 0))
   }
   base_p <- BayesTools::bt_law_probability(state$law, at, state$slope, state$shift)
@@ -442,89 +449,222 @@
   mass_above_t <- base_p$above
   if (mass_above_t <= 0) return(list(density = 0, below = 1, above = 0, atom = 0))
 
-  law_s <- list(root = state$law, slope = state$slope, shift = state$shift, alpha = alpha, beta = beta)
-  d_f <- .beta_product_scale_density_one(law_s, at)
+  d_f <- if (identical(need, "probability")) 0 else {
+    law_s <- list(root = state$law, slope = state$slope, shift = state$shift, alpha = alpha, beta = beta)
+    .beta_product_scale_density_one(law_s, at)
+  }
+  if (identical(need, "density")) {
+    return(list(density = d_f, below = 0, above = 0, atom = 0))
+  }
 
-  q_base <- c(1e-6, 1e-4, 1e-2, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99, 1 - 1e-4, 1 - 1e-6)
+  q_base <- c(1e-9, 1e-6, 1e-4, 1e-2, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99, 1 - 1e-4, 1 - 1e-6, 1 - 1e-9)
   t_q_base <- sort(unique(state$shift + state$slope * BayesTools::bt_quantile(state$law, q_base)))
   t_q_base <- t_q_base[is.finite(t_q_base) & t_q_base > t_lo & t_q_base < t_hi]
+  t_999 <- sort(state$shift + state$slope * BayesTools::bt_quantile(state$law, c(0.001, 0.999)))[2L]
   asymp_lo <- .root_endpoint_asymptotic(state$law, state$slope, state$shift, "lower")
   asymp_hi <- .root_endpoint_asymptotic(state$law, state$slope, state$shift, "upper")
+  q_lo <- if (is.finite(asymp_lo$order) && asymp_lo$order < 1) min(64, max(2, 2 / asymp_lo$order)) else 2
+  q_hi <- if (is.finite(asymp_hi$order) && asymp_hi$order < 1) min(64, max(2, 2 / asymp_hi$order)) else 2
+  sp_s <- .beta_product_s_spec(at, state$law, state$slope, state$shift, t_lo, t_hi, t_q_base, t_999)
+
+  is_reduced <- length(alpha) == 1L || .is_iid_beta_one(alpha, beta)
+  b_eff <- if (length(alpha) == 1L) beta[1L] else length(alpha)
+  q_s0_cdf <- min(16, max(1, ceiling(2 / b_eff)))
+
+  eval_reduced_s_integrand <- function(s, which_tail, delta_hi = NULL, delta_lo = NULL) {
+    res <- numeric(length(s))
+    t_raw <- at * exp(0.5 * s)
+    if (is.null(delta_hi) && is.finite(sp_s$s_hi)) {
+      delta_hi <- t_hi * (-expm1(-0.5 * pmax(0, sp_s$s_hi - s)))
+    }
+    if (is.null(delta_lo) && sp_s$s_lo > 0) {
+      delta_lo <- t_lo * expm1(0.5 * pmax(0, s - sp_s$s_lo))
+    }
+    in_hi <- if (is.finite(t_hi)) (is.finite(delta_hi) & delta_hi > 0) else is.finite(t_raw)
+    in_lo <- if (is.finite(t_lo)) (if (is.null(delta_lo)) t_raw >= t_lo else (is.finite(delta_lo) & delta_lo > 0)) else is.finite(t_raw)
+    ok <- is.finite(s) & s > 0 & is.finite(t_raw) & in_hi & in_lo
+    if (!any(ok)) return(res)
+    t_val <- pmin(t_hi, pmax(t_lo, t_raw[ok]))
+    lt <- .eval_root_log_density_t(state$law, state$slope, state$shift, t_val,
+                                   asymp_hi = asymp_hi, delta_hi = if (!is.null(delta_hi)) delta_hi[ok],
+                                   asymp_lo = asymp_lo, delta_lo = if (!is.null(delta_lo)) delta_lo[ok])
+    s_ok <- s[ok]
+    lp_u <- if (length(alpha) == 1L) {
+      if (identical(which_tail, "above")) {
+        stats::pbeta(-expm1(-s_ok), beta[1L], alpha[1L], lower.tail = TRUE, log.p = TRUE)
+      } else {
+        stats::pbeta(exp(-s_ok), alpha[1L], beta[1L], lower.tail = TRUE, log.p = TRUE)
+      }
+    } else {
+      stats::pgamma(s_ok, shape = length(alpha), rate = alpha[1L],
+                    lower.tail = identical(which_tail, "above"), log.p = TRUE)
+    }
+    val <- log(0.5 * at) + 0.5 * s_ok + lt + lp_u
+    fin <- is.finite(val)
+    if (any(fin)) res[which(ok)[fin]] <- exp(val[fin])
+    res
+  }
+
+  eval_reduced_s_gl <- function(n_half) {
+    gl <- .gl_unit_rule(n_half)
+    br <- sp_s$breaks
+    nb <- length(br) - 1L
+    add_abv <- 0
+    add_bel <- 0
+    for (k in seq_len(nb)) {
+      a_p <- br[k]; b_p <- br[k + 1L]; span <- b_p - a_p
+      if (span <= 0) next
+      d_s_lo_k <- NULL
+      d_s_hi_k <- NULL
+      if (k == 1L && sp_s$s_lo == 0 && q_s0_cdf > 1) {
+        s_k <- span * gl$x^q_s0_cdf
+        ds_k <- span * q_s0_cdf * gl$x^(q_s0_cdf - 1)
+        if (is.finite(sp_s$s_hi)) d_s_hi_k <- (sp_s$s_hi - b_p) + (b_p - s_k)
+      } else if (k == 1L && sp_s$s_lo > 0) {
+        d_s <- span * gl$x^q_lo
+        s_k <- a_p + d_s
+        ds_k <- span * q_lo * gl$x^(q_lo - 1)
+        d_s_lo_k <- d_s
+        if (is.finite(sp_s$s_hi)) d_s_hi_k <- (sp_s$s_hi - b_p) + (span - d_s)
+      } else if (k == nb && is.finite(sp_s$s_hi)) {
+        d_s <- span * gl$x^q_hi
+        s_k <- b_p - d_s
+        ds_k <- span * q_hi * gl$x^(q_hi - 1)
+        d_s_hi_k <- d_s
+        if (sp_s$s_lo > 0) d_s_lo_k <- (a_p - sp_s$s_lo) + (span - d_s)
+      } else {
+        d_l <- span * gl$x
+        s_k <- a_p + d_l
+        ds_k <- rep(span, length(gl$x))
+        if (is.finite(sp_s$s_hi)) d_s_hi_k <- (sp_s$s_hi - b_p) + (span - d_l)
+        if (sp_s$s_lo > 0) d_s_lo_k <- (a_p - sp_s$s_lo) + d_l
+      }
+      dhi <- if (!is.null(d_s_hi_k)) t_hi * (-expm1(-0.5 * d_s_hi_k)) else NULL
+      dlo <- if (!is.null(d_s_lo_k)) t_lo * expm1(0.5 * d_s_lo_k) else NULL
+      w_k <- ds_k * gl$w
+      add_abv <- add_abv + sum(eval_reduced_s_integrand(s_k, "above", dhi, dlo) * w_k)
+      if (mass_above_t >= 1e-3) {
+        add_bel <- add_bel + sum(eval_reduced_s_integrand(s_k, "below", dhi, dlo) * w_k)
+      }
+    }
+    if (!is.finite(sp_s$s_hi)) {
+      u <- gl$x
+      s_k <- sp_s$finite_cap + 2 * u / (1 - u)
+      dlo <- if (sp_s$s_lo > 0) t_lo * expm1(0.5 * (s_k - sp_s$s_lo)) else NULL
+      w_k <- (2 / (1 - u)^2) * gl$w
+      add_abv <- add_abv + sum(eval_reduced_s_integrand(s_k, "above", NULL, dlo) * w_k)
+      if (mass_above_t >= 1e-3) {
+        add_bel <- add_bel + sum(eval_reduced_s_integrand(s_k, "below", NULL, dlo) * w_k)
+      }
+    }
+    bel_out <- if (mass_above_t < 1e-3) base_below + max(0, mass_above_t - add_abv) else base_below + add_bel
+    c(below = bel_out, above = add_abv)
+  }
+
+  eval_reduced_s_adaptive <- function() {
+    verify_panel <- function(fn, lo, hi) {
+      mid <- 0.5 * (lo + hi)
+      v_whole <- stats::integrate(fn, lo, hi, rel.tol = 1e-8, abs.tol = 0, subdivisions = 200L)$value
+      v_split <- stats::integrate(fn, lo, mid, rel.tol = 1e-8, abs.tol = 0, subdivisions = 200L)$value +
+        stats::integrate(fn, mid, hi, rel.tol = 1e-8, abs.tol = 0, subdivisions = 200L)$value
+      if (!is.finite(v_whole) || !is.finite(v_split) ||
+          abs(v_whole - v_split) > 1e-5 * max(1e-290, abs(v_split))) {
+        stop("panel_mismatch")
+      }
+      v_split
+    }
+    integrate_tail <- function(which_tail) {
+      br <- sp_s$breaks
+      nb <- length(br) - 1L
+      acc <- 0
+      for (k in seq_len(nb)) {
+        a_p <- br[k]; b_p <- br[k + 1L]; span <- b_p - a_p
+        if (span <= 0) next
+        if (k == 1L && sp_s$s_lo == 0 && q_s0_cdf > 1) {
+          acc <- acc + verify_panel(function(u) {
+            s_k <- span * u^q_s0_cdf
+            dhi <- if (is.finite(sp_s$s_hi)) t_hi * (-expm1(-0.5 * ((sp_s$s_hi - b_p) + (b_p - s_k)))) else NULL
+            eval_reduced_s_integrand(s_k, which_tail, dhi, NULL) * span * q_s0_cdf * u^(q_s0_cdf - 1)
+          }, 0, 1)
+        } else if (k == 1L && sp_s$s_lo > 0) {
+          acc <- acc + verify_panel(function(u) {
+            d_s <- span * u^q_lo
+            dhi <- if (is.finite(sp_s$s_hi)) t_hi * (-expm1(-0.5 * ((sp_s$s_hi - b_p) + (span - d_s)))) else NULL
+            eval_reduced_s_integrand(a_p + d_s, which_tail, dhi, t_lo * expm1(0.5 * d_s)) * span * q_lo * u^(q_lo - 1)
+          }, 0, 1)
+        } else if (k == nb && is.finite(sp_s$s_hi)) {
+          acc <- acc + verify_panel(function(u) {
+            d_s <- span * u^q_hi
+            dlo <- if (sp_s$s_lo > 0) t_lo * expm1(0.5 * ((a_p - sp_s$s_lo) + (span - d_s))) else NULL
+            eval_reduced_s_integrand(b_p - d_s, which_tail, t_hi * (-expm1(-0.5 * d_s)), dlo) * span * q_hi * u^(q_hi - 1)
+          }, 0, 1)
+        } else {
+          acc <- acc + verify_panel(function(s) {
+            dhi <- if (is.finite(sp_s$s_hi)) t_hi * (-expm1(-0.5 * ((sp_s$s_hi - b_p) + (b_p - s)))) else NULL
+            dlo <- if (sp_s$s_lo > 0) t_lo * expm1(0.5 * ((a_p - sp_s$s_lo) + (s - a_p))) else NULL
+            eval_reduced_s_integrand(s, which_tail, dhi, dlo)
+          }, a_p, b_p)
+        }
+      }
+      if (!is.finite(sp_s$s_hi)) {
+        acc <- acc + verify_panel(function(u) {
+          s_k <- sp_s$finite_cap + 2 * u / (1 - u)
+          dlo <- if (sp_s$s_lo > 0) t_lo * expm1(0.5 * (s_k - sp_s$s_lo)) else NULL
+          eval_reduced_s_integrand(s_k, which_tail, NULL, dlo) * 2 / (1 - u)^2
+        }, 0, 1)
+      }
+      acc
+    }
+    tryCatch({
+      abv <- integrate_tail("above")
+      bel <- if (mass_above_t < 1e-3) base_below + max(0, mass_above_t - abv) else base_below + integrate_tail("below")
+      c(below = bel, above = abv)
+    }, error = function(e) c(below = NA_real_, above = NA_real_))
+  }
 
   eval_cdf <- function(n_half) {
     # When Dirichlet neutrality collapses the product to a single Beta, or
     # repeated Beta(a, 1) collapses -log(U) to Gamma(d, a), integrate BOTH
     # lower and upper tails directly without 1 - below cancellation.
-    if (length(alpha) == 1L || .is_iid_beta_one(alpha, beta)) {
-      if (mass_above_t >= 1e-6) {
-        gl <- .gl_unit_rule(2L * n_half)
-        p_grid <- if (state$slope > 0) {
-          if (base_below <= 0.5) base_below + mass_above_t * gl$x else 1 - mass_above_t * (1 - gl$x)
+    if (is_reduced) {
+      if (mass_above_t >= 1e-3) {
+        gl <- .gl_unit_rule(n_half)
+        q_l <- min(16, max(2, ceiling(2 / b_eff)))
+        v_l <- 0.5 * gl$x^q_l
+        dv_l <- 0.5 * q_l * gl$x^(q_l - 1)
+        om_v_r <- 0.5 * gl$x^3
+        dv_r <- 1.5 * gl$x^2
+        if (state$slope > 0) {
+          p_l <- if (base_below <= 0.5) base_below + mass_above_t * v_l else 1 - mass_above_t * (1 - v_l)
+          p_r <- 1 - mass_above_t * om_v_r
         } else {
-          mass_above_t * gl$x
+          p_l <- mass_above_t * (1 - v_l)
+          p_r <- mass_above_t * om_v_r
         }
+        p_grid <- c(p_l, p_r)
+        wt <- mass_above_t * c(dv_l * gl$w, dv_r * gl$w)
         T_val <- state$shift + state$slope * BayesTools::bt_quantile(state$law, p_grid)
-        ok <- is.finite(T_val) & T_val > at
-        if (!any(ok)) return(c(below = 1, above = 0))
-        wt <- mass_above_t * gl$w[ok]
-        if (length(alpha) == 1L) {
-          u_cut <- (at / T_val[ok])^2
-          om_u <- ((T_val[ok] - at) * (T_val[ok] + at)) / (T_val[ok]^2)
-          add_below <- sum(stats::pbeta(u_cut, alpha[1L], beta[1L], lower.tail = TRUE) * wt)
-          add_above <- sum(stats::pbeta(om_u, beta[1L], alpha[1L], lower.tail = TRUE) * wt)
-        } else {
-          s_cut <- 2 * (log(T_val[ok]) - log(at))
-          add_below <- sum(stats::pgamma(s_cut, shape = length(alpha), rate = alpha[1L], lower.tail = FALSE) * wt)
-          add_above <- sum(stats::pgamma(s_cut, shape = length(alpha), rate = alpha[1L], lower.tail = TRUE) * wt)
+        inf_hi <- is.infinite(T_val) & T_val > 0
+        fin_ok <- is.finite(T_val) & T_val > at
+        add_below <- 0
+        add_above <- if (any(inf_hi)) sum(wt[inf_hi]) else 0
+        if (any(fin_ok)) {
+          tf <- T_val[fin_ok]
+          wf <- wt[fin_ok]
+          if (length(alpha) == 1L) {
+            u_cut <- (at / tf)^2
+            om_u <- ((tf - at) * (tf + at)) / (tf^2)
+            add_below <- add_below + sum(stats::pbeta(u_cut, alpha[1L], beta[1L], lower.tail = TRUE) * wf)
+            add_above <- add_above + sum(stats::pbeta(om_u, beta[1L], alpha[1L], lower.tail = TRUE) * wf)
+          } else {
+            s_cut <- 2 * (log(tf) - log(at))
+            add_below <- add_below + sum(stats::pgamma(s_cut, shape = length(alpha), rate = alpha[1L], lower.tail = FALSE) * wf)
+            add_above <- add_above + sum(stats::pgamma(s_cut, shape = length(alpha), rate = alpha[1L], lower.tail = TRUE) * wf)
+          }
         }
         return(c(below = base_below + add_below, above = add_above))
       }
-      # Extreme upper-tail root regime P(T > at) < 1e-6: integrate P(Y > at)
-      # directly in s = 2 * log(T / at) on log-density scale to preserve tiny tails.
-      gl <- .gl_unit_rule(2L * n_half)
-      s_lo <- if (t_lo > at) 2 * (log(t_lo) - log(at)) else 0
-      s_hi <- if (is.finite(t_hi)) 2 * (log(t_hi) - log(at)) else Inf
-      finite_cap <- if (is.finite(s_hi)) s_hi else s_lo + 4
-      br <- if (is.finite(s_hi)) c(s_lo, 0.5 * (s_lo + s_hi), s_hi) else c(s_lo, s_lo + 0.5, s_lo + 2, finite_cap)
-      q_lo <- if (is.finite(asymp_lo$order) && asymp_lo$order < 1) min(64, max(2, 2 / asymp_lo$order)) else 2
-      q_hi <- if (is.finite(asymp_hi$order) && asymp_hi$order < 1) min(64, max(2, 2 / asymp_hi$order)) else 2
-      eval_tail_s <- function(s, ds, dhi = NULL, dlo = NULL) {
-        t_val <- at * exp(0.5 * s)
-        ok <- is.finite(s) & s > 0 & is.finite(t_val) & t_val >= t_lo & t_val <= t_hi
-        if (!any(ok)) return(0)
-        lt <- .eval_root_log_density_t(state$law, state$slope, state$shift, t_val[ok],
-                                       asymp_hi = asymp_hi, delta_hi = if (!is.null(dhi)) dhi[ok],
-                                       asymp_lo = asymp_lo, delta_lo = if (!is.null(dlo)) dlo[ok])
-        lp_u <- if (length(alpha) == 1L) {
-          stats::pbeta(-expm1(-s[ok]), beta[1L], alpha[1L], lower.tail = TRUE, log.p = TRUE)
-        } else {
-          stats::pgamma(s[ok], shape = length(alpha), rate = alpha[1L], lower.tail = TRUE, log.p = TRUE)
-        }
-        val <- log(0.5 * at) + 0.5 * s[ok] + lt + lp_u + log(ds[ok] * gl$w[ok])
-        fin <- is.finite(val)
-        if (!any(fin)) return(0)
-        sum(exp(val[fin]))
-      }
-      add_above <- 0
-      nb <- length(br) - 1L
-      for (k in seq_len(nb)) {
-        a_p <- br[k]; b_p <- br[k + 1L]; span <- b_p - a_p
-        if (span <= 0) next
-        if (k == 1L && s_lo > 0) {
-          d_s <- span * gl$x^q_lo
-          add_above <- add_above + eval_tail_s(a_p + d_s, span * q_lo * gl$x^(q_lo - 1), dlo = t_lo * expm1(0.5 * d_s))
-        } else if (k == nb && is.finite(s_hi)) {
-          d_s <- span * gl$x^q_hi
-          add_above <- add_above + eval_tail_s(b_p - d_s, span * q_hi * gl$x^(q_hi - 1), dhi = t_hi * (-expm1(-0.5 * d_s)))
-        } else {
-          add_above <- add_above + eval_tail_s(a_p + span * gl$x, rep(span, length(gl$x)))
-        }
-      }
-      if (!is.finite(s_hi)) {
-        u <- gl$x
-        add_above <- add_above + eval_tail_s(finite_cap + 2 * u / (1 - u), 2 / (1 - u)^2)
-      }
-      return(c(below = base_below + max(0, mass_above_t - add_above), above = add_above))
+      return(eval_reduced_s_gl(n_half))
     }
 
     # For general Beta products with bounded or truncated roots T in [T_lo, T_hi],
@@ -593,11 +733,36 @@
     all(abs(new - old) <= tol * pmax(1e-290, abs(new)))
   }
   c_c <- eval_cdf(48L); c_f <- eval_cdf(96L)
-  if (!cdf_ok(c_c, c_f, 1e-6)) {
+  settled <- cdf_ok(c_c, c_f, 1e-6)
+  if (!settled) {
     c_c <- c_f; c_f <- eval_cdf(192L)
-    if (!cdf_ok(c_c, c_f, 1e-5)) {
-      .density_stop("A nested prior probability failed convergence or mass-conservation checks.", kind = "method")
+    settled <- cdf_ok(c_c, c_f, 1e-5)
+  }
+  if (!settled && is_reduced) {
+    # Verified fallback on the quantile-anchored s-coordinate panels (first GL, then bisection-verified adaptive).
+    if (mass_above_t >= 1e-3) {
+      s_c <- eval_reduced_s_gl(48L); s_f <- eval_reduced_s_gl(96L)
+      if (cdf_ok(s_c, s_f, 1e-5)) {
+        c_f <- s_f
+        settled <- TRUE
+      } else {
+        s_c <- s_f; s_f <- eval_reduced_s_gl(192L)
+        if (cdf_ok(s_c, s_f, 1e-5)) {
+          c_f <- s_f
+          settled <- TRUE
+        }
+      }
     }
+    if (!settled) {
+      s_ad <- eval_reduced_s_adaptive()
+      if (all(is.finite(s_ad)) && abs(sum(s_ad) - 1) <= 1e-4) {
+        c_f <- s_ad
+        settled <- TRUE
+      }
+    }
+  }
+  if (!settled) {
+    .density_stop("A nested prior probability failed convergence or mass-conservation checks.", kind = "method")
   }
   tot_f <- sum(c_f)
   list(density = d_f, below = unname(c_f["below"]) / tot_f,
@@ -605,7 +770,7 @@
 }
 
 # Exact 1D C++20 log-Beta convolution for arbitrary nested allocation depth.
-.deep_probability <- function(state, at) {
+.deep_probability <- function(state, at, need = "all") {
   parts <- c(list(state$split, state$secondary), state$additional)
   count <- length(parts)
   if (at < 0) return(list(density = 0, below = 0, above = 1, atom = 0))
@@ -615,7 +780,7 @@
   }
   shapes <- .extract_beta_shapes(parts)
   if (!is.null(shapes)) {
-    return(.beta_product_probability(state, shapes, at))
+    return(.beta_product_probability(state, shapes, at, need = need))
   }
 
   # Fallback for truncated or non-Beta splits (up to 4 dimensions).

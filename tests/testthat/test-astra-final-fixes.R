@@ -582,3 +582,98 @@ test_that("R4 P2.1, P2.2 & P2.3: concentrated roots, extreme reduced-product upp
   expect_true(all(is.finite(cur_div$y) & cur_div$y >= 0))
   expect_true(all(cur_div$y[cur_div$x > 0] > 0))
 })
+
+test_that("R5 P1.1, P2.1 & P2.2: logical complements, bounded Beta roots across all panels, and ordinary single-split CDFs are exact", {
+  pt <- function(v) prior("point", list(v))
+
+  # R5 P1.1A: logical negations, reordered conjunctions/disjunctions, and two-sided intervals
+  d_norm <- data.frame(y = c(.45, .50, .40, .55, .44, .54), se = .20)
+  fit_norm <- brma(yi = y, sei = se, data = d_norm, measure = "SMD",
+                   prior_effect = prior("normal", list(0, 1)),
+                   prior_heterogeneity = pt(0),
+                   chains = 2L, sample = 600L, burnin = 150L, adapt = 150L,
+                   seed = 51L, silent = TRUE, convergence_checks = NULL)
+  h_le <- hypothesis(fit_norm, "mu <= 0.5", include_probabilities = TRUE)
+  h_not_gt <- hypothesis(fit_norm, "!(mu > 0.5)", include_probabilities = TRUE)
+  expect_equal(h_le$prior_prob_alt + h_le$prior_prob_null, 1, tolerance = 1e-12)
+  expect_equal(h_not_gt$prior_prob_alt + h_not_gt$prior_prob_null, 1, tolerance = 1e-12)
+  expect_equal(h_not_gt$BF10, h_le$BF10, tolerance = 1e-12)
+
+  h_iv <- hypothesis(fit_norm, "0.4 < mu < 0.6", include_probabilities = TRUE)
+  h_and1 <- hypothesis(fit_norm, "mu > 0.4 & mu < 0.6", include_probabilities = TRUE)
+  h_and2 <- hypothesis(fit_norm, "mu < 0.6 & mu > 0.4", include_probabilities = TRUE)
+  expect_equal(h_and1$prior_prob_alt + h_and1$prior_prob_null, 1, tolerance = 1e-12)
+  expect_equal(h_and1$BF10, h_iv$BF10, tolerance = 1e-12)
+  expect_equal(h_and2$BF10, h_iv$BF10, tolerance = 1e-12)
+
+  h_or1 <- hypothesis(fit_norm, "mu < 0.4 | mu > 0.6", include_probabilities = TRUE)
+  h_or2 <- hypothesis(fit_norm, "mu > 0.6 | mu < 0.4", include_probabilities = TRUE)
+  expect_equal(h_or1$prior_prob_alt + h_or1$prior_prob_null, 1, tolerance = 1e-12)
+  expect_equal(h_or1$BF10, h_or2$BF10, tolerance = 1e-12)
+  expect_equal(h_or1$BF10 * h_iv$BF10, 1, tolerance = 1e-10)
+
+  # R5 P1.1B: logical negation and two-sided interval preserve 1e-20 upper-tail probabilities
+  n_s <- 60L
+  d_tail <- data.frame(x = rep(c(-1, 1), n_s), study = rep(seq_len(n_s), each = 2L), drug = seq_len(2L * n_s))
+  set.seed(123)
+  d_tail$y <- d_tail$x * rep(stats::rnorm(n_s, sd = 1.4), each = 2L) + stats::rnorm(2L * n_s, sd = .10)
+  law_tail <- prior_random(
+    root = random_variance_allocation("root", terms = c(study = "study", drug = "drug"),
+                                      sd = prior("uniform", list(0.9, 1.1)), weights = c(13, 12)),
+    split = random_variance_allocation("split", terms = "study", target = "sd_component",
+                                       weights = c(12, 1), scale = "total_variance",
+                                       parent = allocation_ref("root", "study"))
+  )
+  fit_tail <- brma.mv(yi = y, V = diag(.01, 2L * n_s), random = list(~diag(1 + x | study), ~1 | drug),
+                      measure = "SMD", data = d_tail, prior_heterogeneity = law_tail, prior_effect = pt(0),
+                      standardize_continuous_predictors = FALSE,
+                      chains = 2L, sample = 400L, burnin = 150L, adapt = 150L,
+                      seed = 51L, silent = TRUE, convergence_checks = NULL)
+  h_gt1 <- hypothesis(fit_tail, "study: tau(x) > 1", include_probabilities = TRUE, standardized_coefficients = TRUE)
+  h_le1 <- hypothesis(fit_tail, "study: tau(x) <= 1", include_probabilities = TRUE, standardized_coefficients = TRUE)
+  h_not_gt1 <- hypothesis(fit_tail, "!(study: tau(x) > 1)", include_probabilities = TRUE, standardized_coefficients = TRUE)
+  h_not_le1 <- hypothesis(fit_tail, "!(study: tau(x) <= 1)", include_probabilities = TRUE, standardized_coefficients = TRUE)
+  h_iv1 <- hypothesis(fit_tail, "1 < study: tau(x) < 1.1", include_probabilities = TRUE, standardized_coefficients = TRUE)
+  expect_equal(h_not_gt1$BF10, h_le1$BF10, tolerance = 1e-10)
+  expect_equal(h_not_le1$BF10, h_gt1$BF10, tolerance = 1e-10)
+  expect_equal(h_iv1$BF10, h_gt1$BF10, tolerance = 1e-10)
+
+  # R5 P2.1: Beta(2, h) roots (h = 0.05, 0.2, 0.25) preserve endpoint distances on all panels
+  d_cl <- data.frame(y = c(.12, -.05, .20, .08, -.10, .15), se = .20, study = rep(1:3, each = 2L))
+  fit_b05 <- brma(yi = y, sei = se, data = d_cl, measure = "SMD", cluster = study,
+                  prior_effect = pt(0), prior_heterogeneity = prior("beta", list(2, 0.05)),
+                  prior_heterogeneity_allocation = prior("beta", list(1.5, 1)), only_priors = TRUE)
+  ref_b05 <- (3 * 0.3^2 / beta(2, 0.05)) * sum(vapply(0:80, function(k) (k + 1) * 0.7^(k + 0.05) / (k + 0.05), 0))
+  p_sd <- prepare_plot(fit_b05, "prior", "tau(between)", n_points = 3L, prior_range = c(0.3, 0.5))$payload$curves
+  p_var <- prepare_plot(fit_b05, "prior", "tau2(between)", n_points = 3L, prior_range = c(0.09, 0.25))$payload$curves
+  expect_equal(p_sd$y[1L], ref_b05, tolerance = 1e-7)
+  expect_equal(p_var$y[1L], ref_b05 / (2 * 0.3), tolerance = 1e-7)
+
+  for (h_shape in c(0.25, 0.2, 0.1, 0.05)) {
+    fit_bh <- brma(yi = y, sei = se, data = d_cl, measure = "SMD", cluster = study,
+                   prior_effect = pt(0), prior_heterogeneity = prior("beta", list(2, h_shape)),
+                   prior_heterogeneity_allocation = prior("beta", list(1.5, 0.5)), only_priors = TRUE)
+    cur_bh <- prepare_plot(fit_bh, "prior", "tau(between)", n_points = 21L)$payload$curves
+    expect_true(nrow(cur_bh) >= 19L && all(is.finite(cur_bh$y) & cur_bh$y >= 0))
+  }
+
+  # R5 P2.2: ordinary Half-Normal + Beta(1, 5) and Beta(2, 0.5) + Beta(1, 0.5) hypotheses succeed cleanly
+  d_hn <- data.frame(
+    y = c(0.8, 0.7, -0.6, -0.7, 0.1, 0.0, 0.9, 0.8, -0.8, -0.9, 0.2, 0.1),
+    se = rep(0.15, 12L),
+    study = rep(1:6, each = 2L)
+  )
+  fit_hn <- brma(yi = y, sei = se, data = d_hn, measure = "SMD", cluster = study,
+                 prior_effect = pt(0),
+                 prior_heterogeneity = prior("normal", list(0, 0.2), list(0, Inf)),
+                 prior_heterogeneity_allocation = prior("beta", list(1, 5)),
+                 chains = 2L, sample = 600L, burnin = 150L, adapt = 150L,
+                 seed = 51L, silent = TRUE, convergence_checks = NULL)
+  ref_hn_p <- stats::integrate(function(t) 2 * stats::dnorm(t, 0, 0.2) * (1 - (0.3 / t)^2)^5, 0.3, Inf, rel.tol = 1e-11)$value
+  h_hn_gt <- hypothesis(fit_hn, "tau(between) > 0.3", include_probabilities = TRUE)
+  h_hn_le <- hypothesis(fit_hn, "tau(between) <= 0.3", include_probabilities = TRUE)
+  h_hn_eq <- hypothesis(fit_hn, "tau(between) = 0.3", density_method = "KDE", include_densities = TRUE)
+  expect_equal(h_hn_gt$prior_prob_alt, ref_hn_p, tolerance = 1e-7)
+  expect_equal(h_hn_gt$BF10 * h_hn_le$BF10, 1, tolerance = 1e-8)
+  expect_true(is.finite(h_hn_eq$BF10))
+})

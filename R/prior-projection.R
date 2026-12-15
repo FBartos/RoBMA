@@ -166,8 +166,55 @@
         }
       }
     }
+  } else {
+    if (!is.null(delta_hi) && !is.null(asymp_hi) && is.finite(asymp_hi$log_c)) {
+      use <- is.finite(delta_hi) & delta_hi > 0 & delta_hi < 1e-6 * abs(slope) & !is.finite(lt)
+      if (any(use) && is.finite(asymp_hi$order) && asymp_hi$coeff > 0) {
+        lt[use] <- log(asymp_hi$coeff) + (asymp_hi$order - 1) * log(delta_hi[use])
+      }
+    }
+    if (!is.null(delta_lo) && !is.null(asymp_lo) && is.finite(asymp_lo$log_c)) {
+      use <- is.finite(delta_lo) & delta_lo > 0 & delta_lo < 1e-6 * abs(slope) & !is.finite(lt)
+      if (any(use) && is.finite(asymp_lo$order) && asymp_lo$coeff > 0) {
+        lt[use] <- log(asymp_lo$coeff) + (asymp_lo$order - 1) * log(delta_lo[use])
+      }
+    }
   }
   lt
+}
+
+# Build quantile-anchored, endpoint-split integration panels on s = 2 * log(T / at)
+# shared by both density and CDF integration for Y = T * sqrt(U).
+.beta_product_s_spec <- function(at, root, slope, shift, t_lo, t_hi, t_q_base, t_999) {
+  s_lo <- if (t_lo > at) 2 * (log(t_lo) - log(at)) else 0
+  s_hi <- if (is.finite(t_hi)) 2 * (log(t_hi) - log(at)) else Inf
+  finite_cap <- if (is.finite(s_hi)) s_hi else {
+    s_999 <- if (is.finite(t_999) && t_999 > at) 2 * (log(t_999) - log(at)) else s_lo + 4
+    max(s_lo + 4, s_999)
+  }
+  t_cut <- max(at, t_lo)
+  t_knots <- t_q_base[t_q_base > t_cut & t_q_base < t_hi]
+  if (length(t_knots) < 3L) {
+    p_cut <- BayesTools::bt_cdf(root, (t_cut - shift) / slope)
+    p_ext <- if (slope > 0 && p_cut < 1 - 1e-15) {
+      p_cut + (1 - p_cut) * c(0.05, 0.25, 0.5, 0.75, 0.95)
+    } else if (slope < 0 && p_cut > 1e-15) {
+      p_cut * c(0.05, 0.25, 0.5, 0.75, 0.95)
+    } else numeric(0)
+    if (length(p_ext)) {
+      t_ext <- sort(unique(shift + slope * BayesTools::bt_quantile(root, p_ext)))
+      t_knots <- sort(unique(c(t_knots, t_ext[is.finite(t_ext) & t_ext > t_cut & t_ext < t_hi])))
+    }
+  }
+  extra <- if (length(t_knots)) 2 * (log(t_knots) - log(at)) else numeric(0)
+  if (finite_cap - s_lo > 2) extra <- c(extra, s_lo + c(0.5, 2, 6, 16))
+  tol_b <- 1e-12 * max(1, finite_cap - s_lo)
+  extra <- extra[is.finite(extra) & extra > s_lo + tol_b & extra < finite_cap - tol_b]
+  breaks <- sort(unique(c(s_lo, extra, finite_cap)))
+  if (length(breaks) == 2L && is.finite(s_hi)) {
+    breaks <- c(s_lo, 0.5 * (s_lo + s_hi), s_hi)
+  }
+  list(at = at, s_lo = s_lo, s_hi = s_hi, finite_cap = finite_cap, breaks = breaks)
 }
 
 # Evaluate the exact density of Y = T * sqrt(U) across a vector x >= 0, where
@@ -222,39 +269,8 @@
   t_q_base <- t_q_base[is.finite(t_q_base) & t_q_base > t_lo & t_q_base < t_hi]
   t_999 <- sort(shift + slope * BayesTools::bt_quantile(root, c(0.001, 0.999)))[2L]
 
-  build_spec <- function(at) {
-    s_lo <- if (t_lo > at) 2 * (log(t_lo) - log(at)) else 0
-    s_hi <- if (is.finite(t_hi)) 2 * (log(t_hi) - log(at)) else Inf
-    finite_cap <- if (is.finite(s_hi)) s_hi else {
-      s_999 <- if (is.finite(t_999) && t_999 > at) 2 * (log(t_999) - log(at)) else s_lo + 4
-      max(s_lo + 4, s_999)
-    }
-    t_cut <- max(at, t_lo)
-    t_knots <- t_q_base[t_q_base > t_cut & t_q_base < t_hi]
-    if (length(t_knots) < 3L) {
-      p_cut <- BayesTools::bt_cdf(root, (t_cut - shift) / slope)
-      p_ext <- if (slope > 0 && p_cut < 1 - 1e-15) {
-        p_cut + (1 - p_cut) * c(0.05, 0.25, 0.5, 0.75, 0.95)
-      } else if (slope < 0 && p_cut > 1e-15) {
-        p_cut * c(0.05, 0.25, 0.5, 0.75, 0.95)
-      } else numeric(0)
-      if (length(p_ext)) {
-        t_ext <- sort(unique(shift + slope * BayesTools::bt_quantile(root, p_ext)))
-        t_knots <- sort(unique(c(t_knots, t_ext[is.finite(t_ext) & t_ext > t_cut & t_ext < t_hi])))
-      }
-    }
-    extra <- if (length(t_knots)) 2 * (log(t_knots) - log(at)) else numeric(0)
-    if (finite_cap - s_lo > 2) extra <- c(extra, s_lo + c(0.5, 2, 6, 16))
-    tol_b <- 1e-12 * max(1, finite_cap - s_lo)
-    extra <- extra[is.finite(extra) & extra > s_lo + tol_b & extra < finite_cap - tol_b]
-    breaks <- sort(unique(c(s_lo, extra, finite_cap)))
-    if (length(breaks) == 2L && is.finite(s_hi)) {
-      breaks <- c(s_lo, 0.5 * (s_lo + s_hi), s_hi)
-    }
-    list(at = at, s_lo = s_lo, s_hi = s_hi, finite_cap = finite_cap, breaks = breaks)
-  }
-
-  specs <- lapply(x[idx_pos], build_spec)
+  specs <- lapply(x[idx_pos], .beta_product_s_spec, root = root, slope = slope, shift = shift,
+                  t_lo = t_lo, t_hi = t_hi, t_q_base = t_q_base, t_999 = t_999)
 
   collect_nodes <- function(sub_ids, n) {
     gl <- .gl_unit_rule(n)
@@ -282,32 +298,44 @@
         span <- b_p - a_p
         if (span <= 0) next
         slot <- (off + 1L):(off + n)
+        d_s_lo_k <- NULL
+        d_s_hi_k <- NULL
         if (k == 1L && sp$s_lo == 0 && q_s0 > 1) {
           s_k <- span * gl$x^q_s0
           ds_k <- span * q_s0 * gl$x^(q_s0 - 1)
+          if (is.finite(sp$s_hi)) d_s_hi_k <- (sp$s_hi - b_p) + (b_p - s_k)
         } else if (k == 1L && sp$s_lo > 0) {
           d_s <- span * gl$x^q_lo
           s_k <- a_p + d_s
           ds_k <- span * q_lo * gl$x^(q_lo - 1)
-          dlo_p[slot] <- t_lo * expm1(0.5 * d_s)
+          d_s_lo_k <- d_s
+          if (is.finite(sp$s_hi)) d_s_hi_k <- (sp$s_hi - b_p) + (span - d_s)
         } else if (k == nb && is.finite(sp$s_hi)) {
           d_s <- span * gl$x^q_hi
           s_k <- b_p - d_s
           ds_k <- span * q_hi * gl$x^(q_hi - 1)
-          dhi_p[slot] <- t_hi * (-expm1(-0.5 * d_s))
+          d_s_hi_k <- d_s
+          if (sp$s_lo > 0) d_s_lo_k <- (a_p - sp$s_lo) + (span - d_s)
         } else {
-          s_k <- a_p + span * gl$x
+          d_l <- span * gl$x
+          s_k <- a_p + d_l
           ds_k <- rep(span, n)
+          if (is.finite(sp$s_hi)) d_s_hi_k <- (sp$s_hi - b_p) + (span - d_l)
+          if (sp$s_lo > 0) d_s_lo_k <- (a_p - sp$s_lo) + d_l
         }
         s_p[slot] <- s_k
         w_p[slot] <- ds_k * gl$w
+        if (!is.null(d_s_hi_k)) dhi_p[slot] <- t_hi * (-expm1(-0.5 * d_s_hi_k))
+        if (!is.null(d_s_lo_k)) dlo_p[slot] <- t_lo * expm1(0.5 * d_s_lo_k)
         off <- off + n
       }
       if (has_inf) {
         slot <- (off + 1L):(off + n)
         u <- gl$x
-        s_p[slot] <- sp$finite_cap + 2 * u / (1 - u)
+        s_k <- sp$finite_cap + 2 * u / (1 - u)
+        s_p[slot] <- s_k
         w_p[slot] <- (2 / (1 - u)^2) * gl$w
+        if (sp$s_lo > 0) dlo_p[slot] <- t_lo * expm1(0.5 * (s_k - sp$s_lo))
         off <- off + n
       }
       if (off > 0L) {
@@ -328,12 +356,18 @@
     at_all <- unlist(at_list, use.names = FALSE)
     dhi_all <- unlist(dhi_list, use.names = FALSE)
     dlo_all <- unlist(dlo_list, use.names = FALSE)
-    t_val <- at_all * exp(0.5 * s_all)
-    ok <- is.finite(s_all) & s_all > 0 & is.finite(t_val) & t_val >= t_lo & t_val <= t_hi & w_all > 0
+    # Check support using s and stable endpoint distances rather than rounded
+    # t_val <= t_hi (which can reject nodes whose positive delta_hi rounds
+    # at * exp(0.5 * s) slightly above t_hi).
+    t_raw <- at_all * exp(0.5 * s_all)
+    in_hi <- if (is.finite(t_hi)) (is.finite(dhi_all) & dhi_all > 0) else is.finite(t_raw)
+    in_lo <- if (is.finite(t_lo)) (is.na(dlo_all) & t_raw >= t_lo) | (is.finite(dlo_all) & dlo_all > 0) else is.finite(t_raw)
+    ok <- is.finite(s_all) & s_all > 0 & is.finite(t_raw) & in_hi & in_lo & w_all > 0
     if (!any(ok)) {
       return(list(s = numeric(0), base_log = numeric(0), pos = integer(0), m = m))
     }
-    lt <- .eval_root_log_density_t(root, slope, shift, t_val[ok],
+    t_val <- pmin(t_hi, pmax(t_lo, t_raw[ok]))
+    lt <- .eval_root_log_density_t(root, slope, shift, t_val,
                                    asymp_hi = asymp_hi, delta_hi = dhi_all[ok],
                                    asymp_lo = asymp_lo, delta_lo = dlo_all[ok])
     base <- 0.5 * s_all[ok] + lt
@@ -400,10 +434,19 @@
       at <- sp$at
       eval_s_one <- function(s, delta_hi = NULL, delta_lo = NULL) {
         res <- numeric(length(s))
-        t_val <- at * exp(0.5 * s)
-        ok <- is.finite(s) & s > 0 & is.finite(t_val) & t_val >= t_lo & t_val <= t_hi
+        t_raw <- at * exp(0.5 * s)
+        if (is.null(delta_hi) && is.finite(sp$s_hi)) {
+          delta_hi <- t_hi * (-expm1(-0.5 * pmax(0, sp$s_hi - s)))
+        }
+        if (is.null(delta_lo) && sp$s_lo > 0) {
+          delta_lo <- t_lo * expm1(0.5 * pmax(0, s - sp$s_lo))
+        }
+        in_hi <- if (is.finite(t_hi)) (is.finite(delta_hi) & delta_hi > 0) else is.finite(t_raw)
+        in_lo <- if (is.finite(t_lo)) (if (is.null(delta_lo)) t_raw >= t_lo else (is.finite(delta_lo) & delta_lo > 0)) else is.finite(t_raw)
+        ok <- is.finite(s) & s > 0 & is.finite(t_raw) & in_hi & in_lo
         if (!any(ok)) return(res)
-        lt <- .eval_root_log_density_t(root, slope, shift, t_val[ok],
+        t_val <- pmin(t_hi, pmax(t_lo, t_raw[ok]))
+        lt <- .eval_root_log_density_t(root, slope, shift, t_val,
                                        asymp_hi = asymp_hi, delta_hi = if (!is.null(delta_hi)) delta_hi[ok],
                                        asymp_lo = asymp_lo, delta_lo = if (!is.null(delta_lo)) delta_lo[ok])
         keep <- is.finite(lt) & (0.5 * s[ok] + lt > -740)
@@ -434,23 +477,37 @@
           a_p <- br[k]; b_p <- br[k + 1L]; span <- b_p - a_p
           if (span <= 0) next
           if (k == 1L && sp$s_lo == 0 && q_s0 > 1) {
-            acc <- acc + verify_panel(function(u) eval_s_one(span * u^q_s0) * span * q_s0 * u^(q_s0 - 1), 0, 1)
+            acc <- acc + verify_panel(function(u) {
+              s_k <- span * u^q_s0
+              dhi <- if (is.finite(sp$s_hi)) t_hi * (-expm1(-0.5 * ((sp$s_hi - b_p) + (b_p - s_k)))) else NULL
+              eval_s_one(s_k, delta_hi = dhi) * span * q_s0 * u^(q_s0 - 1)
+            }, 0, 1)
           } else if (k == 1L && sp$s_lo > 0) {
             acc <- acc + verify_panel(function(u) {
               d_s <- span * u^q_lo
-              eval_s_one(a_p + d_s, delta_lo = t_lo * expm1(0.5 * d_s)) * span * q_lo * u^(q_lo - 1)
+              dhi <- if (is.finite(sp$s_hi)) t_hi * (-expm1(-0.5 * ((sp$s_hi - b_p) + (span - d_s)))) else NULL
+              eval_s_one(a_p + d_s, delta_hi = dhi, delta_lo = t_lo * expm1(0.5 * d_s)) * span * q_lo * u^(q_lo - 1)
             }, 0, 1)
           } else if (k == nb && is.finite(sp$s_hi)) {
             acc <- acc + verify_panel(function(u) {
               d_s <- span * u^q_hi
-              eval_s_one(b_p - d_s, delta_hi = t_hi * (-expm1(-0.5 * d_s))) * span * q_hi * u^(q_hi - 1)
+              dlo <- if (sp$s_lo > 0) t_lo * expm1(0.5 * ((a_p - sp$s_lo) + (span - d_s))) else NULL
+              eval_s_one(b_p - d_s, delta_hi = t_hi * (-expm1(-0.5 * d_s)), delta_lo = dlo) * span * q_hi * u^(q_hi - 1)
             }, 0, 1)
           } else {
-            acc <- acc + verify_panel(function(s) eval_s_one(s), a_p, b_p)
+            acc <- acc + verify_panel(function(s) {
+              dhi <- if (is.finite(sp$s_hi)) t_hi * (-expm1(-0.5 * ((sp$s_hi - b_p) + (b_p - s)))) else NULL
+              dlo <- if (sp$s_lo > 0) t_lo * expm1(0.5 * ((a_p - sp$s_lo) + (s - a_p))) else NULL
+              eval_s_one(s, delta_hi = dhi, delta_lo = dlo)
+            }, a_p, b_p)
           }
         }
         if (!is.finite(sp$s_hi)) {
-          acc <- acc + verify_panel(function(u) eval_s_one(sp$finite_cap + 2 * u / (1 - u)) * 2 / (1 - u)^2, 0, 1)
+          acc <- acc + verify_panel(function(u) {
+            s_k <- sp$finite_cap + 2 * u / (1 - u)
+            dlo <- if (sp$s_lo > 0) t_lo * expm1(0.5 * (s_k - sp$s_lo)) else NULL
+            eval_s_one(s_k, delta_lo = dlo) * 2 / (1 - u)^2
+          }, 0, 1)
         }
         acc
       }, error = function(e) NA_real_)

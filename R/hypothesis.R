@@ -158,13 +158,13 @@
   result
 }
 
-.prior_at <- function(a, target, threshold, conditional) {
-  if (!is.null(target$cases)) return(.scalar_prior(target, threshold, conditional))
+.prior_at <- function(a, target, threshold, conditional, need = "all") {
+  if (!is.null(target$cases)) return(.scalar_prior(target, threshold, conditional, need = need))
   BayesTools::bt_linear_probability(a$fit$model, target$weights, threshold, conditional, target$gate)
 }
 
 .point_evidence <- function(a, target, threshold, conditional, method, control, label) {
-  prior <- .prior_at(a, target, threshold, conditional)
+  prior <- .prior_at(a, target, threshold, conditional, need = "density")
   if (prior$atom > 0) {
     stop(errorCondition("A point mass at this null precludes a Savage-Dickey comparison. Resolve inclusion first.",
       class = c("BayesTools_point_mass_at_null", "BayesTools_linear_target_unavailable", "BayesTools_hypothesis_ordinate",
@@ -273,17 +273,33 @@
         !identical(part$event, ref$event)) .hypothesis_invalid("Logical regions need one scalar target and inclusion event.")
   }
   boundaries <- sort(unique(unlist(lapply(parts, function(p) p$range[is.finite(p$range)]))))
-  mass <- numeric(2L * length(boundaries) + 1L)
-  previous <- 0
+  m_b <- length(boundaries)
+  mass <- numeric(2L * m_b + 1L)
   a <- .inference_context(object)
-  for (i in seq_along(boundaries)) {
-    prior <- .prior_at(a, ref$target, boundaries[i] * ref$pivot, conditional)
-    below <- if (ref$pivot > 0) prior$below else prior$above
-    mass[2L * i - 1L] <- below - previous
-    mass[2L * i] <- prior$atom
-    previous <- below + prior$atom
+  if (m_b == 0L) {
+    mass[1L] <- 1
+  } else {
+    bel_v <- abv_v <- atm_v <- numeric(m_b)
+    for (i in seq_len(m_b)) {
+      prior <- .prior_at(a, ref$target, boundaries[i] * ref$pivot, conditional, need = "probability")
+      bel_v[i] <- if (ref$pivot > 0) prior$below else prior$above
+      abv_v[i] <- if (ref$pivot > 0) prior$above else prior$below
+      atm_v[i] <- prior$atom
+    }
+    # Preserve directly computed lower and upper outer-tail probabilities and
+    # evaluate each interior cell from whichever tail avoids 1 - (1 - eps) loss.
+    mass[1L] <- bel_v[1L]
+    for (i in seq_len(m_b)) {
+      mass[2L * i] <- atm_v[i]
+      if (i < m_b) {
+        left_diff <- bel_v[i + 1L] - (bel_v[i] + atm_v[i])
+        right_diff <- abv_v[i] - (abv_v[i + 1L] + atm_v[i + 1L])
+        cell <- if (abv_v[i] < bel_v[i + 1L]) right_diff else left_diff
+        mass[2L * i + 1L] <- max(0, cell)
+      }
+    }
+    mass[2L * m_b + 1L] <- abv_v[m_b]
   }
-  mass[length(mass)] <- 1 - previous
   cells <- seq_along(mass)
   evaluate <- function(node, sample) {
     if (!is.null(node$index)) {
@@ -297,12 +313,16 @@
     children <- lapply(node$children, evaluate, sample = sample)
     switch(node$op, "!" = !children[[1L]], "&" = Reduce("&", children), "|" = Reduce("|", children))
   }
+  selected <- evaluate(tree, FALSE)
   ref$label <- lhs
   ref$complement <- paste0("!(", lhs, ")")
   ref$indicator <- evaluate(tree, TRUE)
-  ref$p <- sum(mass[evaluate(tree, FALSE)])
+  ref$p <- sum(mass[selected])
+  ref$p_comp <- sum(mass[!selected])
   ref$q <- mean(ref$indicator)
-  if (ref$p <= 0 || ref$p > 1 || ref$q <= 0) .invalid("The region needs positive prior and sampled posterior support.")
+  if (!is.finite(ref$p) || ref$p <= 0 || ref$p > 1 || ref$q <= 0) {
+    .invalid("The region needs positive prior and sampled posterior support.")
+  }
   ref$score <- log(ref$q) - log(ref$p)
   ref$logical <- TRUE
   ref
@@ -398,16 +418,18 @@
     z <- .project_target(a, target, conditional)
     x <- as.numeric(z$values)
     if (length(op) == 2L) {
-      low <- .prior_at(a, target, bounds[1L], conditional)
-      high <- .prior_at(a, target, bounds[2L], conditional)
+      low <- .prior_at(a, target, bounds[1L], conditional, need = "probability")
+      high <- .prior_at(a, target, bounds[2L], conditional, need = "probability")
       excluded <- low$below + high$above + (op[1L] == "<") * low$atom + (op[2L] == "<") * high$atom
-      p <- 1 - excluded
+      p_left <- (high$below + (op[2L] == "<=") * high$atom) - (low$below + (op[1L] == "<") * low$atom)
+      p_right <- (low$above + (op[1L] == "<=") * low$atom) - (high$above + (op[2L] == "<") * high$atom)
+      p <- max(0, min(1, if (low$above < high$below) p_right else p_left))
       p_comp <- excluded
       inside <- (x > bounds[1L] | op[1L] == "<=" & x == bounds[1L]) &
                 (x < bounds[2L] | op[2L] == "<=" & x == bounds[2L])
       other <- paste0("not (", lhs, ")")
     } else {
-      prior <- .prior_at(a, target, bounds, conditional)
+      prior <- .prior_at(a, target, bounds, conditional, need = "probability")
       p <- if (startsWith(op, ">")) prior$above else prior$below
       p_comp <- if (startsWith(op, ">")) prior$below else prior$above
       if (endsWith(op, "=")) p <- p + prior$atom else p_comp <- p_comp + prior$atom
