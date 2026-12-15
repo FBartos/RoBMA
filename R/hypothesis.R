@@ -80,6 +80,10 @@
 .affine_scale <- function(x, multiple) {
   x$weights <- x$weights * multiple
   x$parts <- lapply(x$parts, function(w) w * multiple)
+  if (!is.null(x$declared)) {
+    decl <- x$declared * multiple
+    x$declared <- decl[decl != 0]
+  }
   x$offset <- x$offset * multiple
   x
 }
@@ -104,6 +108,16 @@
   }
   if (!identical(names(a$weights), names(b$weights))) .invalid("These targets use different coordinate systems.")
   a$offset <- a$offset + b$offset
+  if (!is.null(a$declared) && !is.null(b$declared)) {
+    keys <- union(names(a$declared), names(b$declared))
+    va <- setNames(numeric(length(keys)), keys); va[names(a$declared)] <- a$declared
+    vb <- setNames(numeric(length(keys)), keys); vb[names(b$declared)] <- b$declared
+    decl <- .add_coordinates(va, vb)
+    decl <- decl[decl != 0]
+    a$declared <- if (length(decl)) decl[order(names(decl))] else numeric(0)
+  } else {
+    a$declared <- NULL
+  }
   if (!length(a$parts) || !length(b$parts)) {
     # Marginal levels use inclusion of the final projected coefficients.
     a$dynamic <- c(a$dynamic, b$dynamic)
@@ -126,6 +140,13 @@
   label <- function(name) {
     item <- .operand(object, name, standardized, component)
     if (!is.null(item$gate)) item$parts <- setNames(list(item$weights), item$gate)
+    leaf_id <- paste(
+      if (is.null(item$component)) "" else item$component,
+      paste(names(item$weights), sprintf("%.17g", unname(item$weights)), sep = "=", collapse = ","),
+      if (!is.null(item$cases)) paste0("scalar:", item$term) else "",
+      sep = "|"
+    )
+    item$declared <- setNames(1, leaf_id)
     item
   }
   text <- trimws(text)
@@ -345,26 +366,30 @@
     list(index = length(parts))
   }
   tree <- visit(lhs)
-  ref_idx <- which.max(abs(vapply(parts, function(p) p$pivot, 0)))
+  use_decl <- all(vapply(parts, function(p) .same_target_direction(p, parts[[1L]])$declared, logical(1)))
+  piv_of <- function(p) if (use_decl) p$declared_pivot else p$pivot
+  ref_idx <- which.max(abs(vapply(parts, piv_of, 0)))
   ref <- parts[[ref_idx]]
   for (part in parts) {
-    if (!identical(part$direction, ref$direction) || !setequal(part$groups, ref$groups) ||
+    if (!.same_target_direction(part, ref)$ok || !setequal(part$groups, ref$groups) ||
         !identical(part$event, ref$event)) .hypothesis_invalid("Logical regions need one scalar target and inclusion event.")
   }
   # Project each leaf onto ref$target's OWN raw scale, avoiding /pivot * pivot
   # rounding when pivots match up to sign so exact structural atoms are preserved.
   ref_ranges <- vector("list", length(parts))
   ref_incs <- vector("list", length(parts))
+  ref_piv <- piv_of(ref)
   for (i in seq_along(parts)) {
     part <- parts[[i]]
-    if (part$pivot == ref$pivot) {
+    part_piv <- piv_of(part)
+    if (part_piv == ref_piv) {
       ref_ranges[[i]] <- part$raw_range
       ref_incs[[i]] <- part$raw_inclusive
-    } else if (part$pivot == -ref$pivot) {
+    } else if (part_piv == -ref_piv) {
       ref_ranges[[i]] <- rev(-part$raw_range)
       ref_incs[[i]] <- rev(part$raw_inclusive)
     } else {
-      sc <- ref$pivot / part$pivot
+      sc <- ref_piv / part_piv
       rr <- part$raw_range * sc
       if (sc < 0) {
         ref_ranges[[i]] <- rev(rr)
@@ -513,12 +538,20 @@
   pos_pivot <- abs(pivot)
   pos_range <- if (pivot < 0) rev(-raw_range) else raw_range
   pos_inclusive <- if (pivot < 0) rev(raw_inclusive) else raw_inclusive
+  decl_pivot <- NULL
+  decl_dir <- NULL
+  if (!is.null(target$declared) && length(target$declared)) {
+    decl <- target$declared[order(names(target$declared))]
+    decl_pivot <- unname(decl[which.max(abs(decl))])
+    decl_dir <- decl / decl_pivot
+  }
   piece <- list(label = lhs, kind = kind, parameter = label, component = target$component,
                 direction = target$weights / pivot, groups = groups,
                 range = range, inclusive = inclusive,
                 pivot = pivot, target = target,
                 raw_range = raw_range, raw_inclusive = raw_inclusive,
-                pos_pivot = pos_pivot, pos_range = pos_range, pos_inclusive = pos_inclusive)
+                pos_pivot = pos_pivot, pos_range = pos_range, pos_inclusive = pos_inclusive,
+                declared_pivot = decl_pivot, declared_direction = decl_dir)
   if (point) {
     result <- .point_evidence(a, target, bounds, conditional, method, control, label)
     if (is.null(target$gate)) piece$groups <- result$contributors
@@ -584,36 +617,74 @@
   stop(errorCondition(message, class = "BayesTools_hypothesis_statement", call = NULL))
 }
 
+.same_target_direction <- function(a, b) {
+  same_decl <- !is.null(a$declared_direction) && !is.null(b$declared_direction) &&
+    identical(a$declared_direction, b$declared_direction)
+  list(ok = identical(a$direction, b$direction) || same_decl, declared = same_decl)
+}
+
 .test_partition <- function(pieces, pairwise, ctx = NULL, conditional = TRUE) {
   ref <- pieces[[1L]]
   for (i in seq_along(pieces)) {
     a <- pieces[[i]]
     if (a$kind == "full" || isTRUE(a$negated) || isTRUE(a$logical)) .hypothesis_invalid("Use disjoint points and regions.")
-    if (!identical(a$direction, ref$direction) || !setequal(a$groups, ref$groups) ||
+    if (!.same_target_direction(a, ref)$ok || !setequal(a$groups, ref$groups) ||
         (!is.null(a$event) && !is.null(ref$event) && !identical(a$event, ref$event))) {
       .hypothesis_invalid("Compare hypotheses on the same target and inclusion event.")
     }
     for (j in seq_len(i - 1L)) {
       b <- pieces[[j]]
       separated <- function(left, right) {
-        r_l <- left$pos_range[2L]
-        l_r <- right$pos_range[1L]
+        use_decl <- .same_target_direction(left, right)$declared
+        p_l_s <- if (use_decl) left$declared_pivot else left$pivot
+        p_r_s <- if (use_decl) right$declared_pivot else right$pivot
+        r_l <- if (p_l_s < 0) -left$raw_range[1L] else left$raw_range[2L]
+        l_r <- if (p_r_s < 0) -right$raw_range[2L] else right$raw_range[1L]
         if (!is.finite(r_l) || !is.finite(l_r)) return(FALSE)
-        if (left$pos_pivot == right$pos_pivot) {
-          lhs_v <- r_l
-          rhs_v <- l_r
-        } else {
-          lhs_v <- r_l * right$pos_pivot
-          rhs_v <- l_r * left$pos_pivot
-          if (!is.finite(lhs_v) || !is.finite(rhs_v)) {
-            lhs_v <- left$range[2L]
-            rhs_v <- right$range[1L]
-          }
+        inc_l <- if (p_l_s < 0) left$raw_inclusive[1L] else left$raw_inclusive[2L]
+        inc_r <- if (p_r_s < 0) right$raw_inclusive[2L] else right$raw_inclusive[1L]
+        q_l <- r_l / abs(p_l_s)
+        q_r <- l_r / abs(p_r_s)
+        if (!is.finite(q_l) || !is.finite(q_r) ||
+            (r_l != 0 && q_l == 0) || (l_r != 0 && q_r == 0)) {
+          .hypothesis_invalid("Hypothesis bounds are outside representable floating-point range.")
         }
-        lhs_v < rhs_v || (lhs_v == rhs_v && !(left$pos_inclusive[2L] && right$pos_inclusive[1L]))
+        scale_q <- max(abs(q_l), abs(q_r))
+        tol_q <- if (scale_q == 0) 0 else 8 * .Machine$double.eps * scale_q
+        if (q_l < q_r - tol_q) return(TRUE)
+        if (q_l > q_r + tol_q) return(FALSE)
+        if (p_l_s == p_r_s) {
+          return(r_l < l_r || (r_l == l_r && !(inc_l && inc_r)))
+        }
+        # Within a few ULPs across distinct pivots: verify disjointness directly
+        # under the exact forward IEEE-754 inequalities on neighboring doubles.
+        ulp_of <- function(u) {
+          if (u == 0) .Machine$double.xmin else max(2^(-1074), 2^(floor(log2(abs(u))) - 52))
+        }
+        u_grid <- unique(c(
+          q_l, q_r, 0.5 * (q_l + q_r),
+          q_l + (-4:4) * ulp_of(q_l),
+          q_r + (-4:4) * ulp_of(q_r)
+        ))
+        in_piece <- function(pk, p_s, u) {
+          v <- p_s * u
+          if (any(!is.finite(v))) {
+            .hypothesis_invalid("Hypothesis bounds are outside representable floating-point range.")
+          }
+          rr <- pk$raw_range
+          ii <- pk$raw_inclusive
+          (v > rr[1L] | (ii[1L] & v == rr[1L])) &
+            (v < rr[2L] | (ii[2L] & v == rr[2L]))
+        }
+        !any(in_piece(left, p_l_s, u_grid) & in_piece(right, p_r_s, u_grid))
       }
       if (!separated(a, b) && !separated(b, a)) .hypothesis_invalid("The specified hypotheses overlap.")
     }
+  }
+  reg_idx <- which(vapply(pieces, function(p) !is.null(p$indicator), logical(1)))
+  if (length(reg_idx) > 1L) {
+    hits_post <- Reduce(`+`, lapply(pieces[reg_idx], function(p) as.integer(p$indicator)))
+    if (any(hits_post > 1L)) .hypothesis_invalid("The specified hypotheses overlap.")
   }
   if (!is.null(ctx) && !is.null(ref$target)) {
     is_linear <- is.null(ref$target$cases)

@@ -1329,3 +1329,113 @@ test_that("R9 P1.1, P2.1, P2.2 & P2.3: multi-coordinate atoms, multiway validati
   expect_equal(h_dec$prior_density, ((1 - 0.7)^0.25 - (2^(-54))^0.25) / 0.3, tolerance = 1e-6)
   expect_equal(h_int$prior_density * 10, 0.3^(-0.75), tolerance = 1e-6)
 })
+
+test_that("R10 P1.1, P1.2, P2.1, P2.2, P2.4 & P3.1: offset ordinates, posterior-overlap rejection, mixed-pivot partitions, and standardized contrasts", {
+  pt <- function(v) prior("point", list(v))
+
+  # P1.1 & P2.1: fitted brma with fixed offset and paired singular Beta priors
+  d_b <- expand.grid(x = c(-1, 1), z = c(-1, 1), block = 1:6)
+  d_b$se <- 0.4
+  d_b$y <- 0.3 + 0.82 * d_b$x + 0.79 * d_b$z + rep(c(-0.1, 0.05, -0.02, 0.08, 0.07, -0.09), each = 4L)
+  fit_b5 <- brma(
+    yi = y, sei = se, data = d_b, measure = "SMD", mods = ~ x + z,
+    prior_effect = pt(0.3), prior_mods = list(x = prior("beta", list(1, 0.5)), z = prior("beta", list(1, 0.5))),
+    prior_heterogeneity = pt(0), standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 400L, adapt = 200L, burnin = 150L,
+    seed = 910L, silent = TRUE, convergence_checks = NULL
+  )
+  expect_error(
+    hypothesis(fit_b5, "intercept + x - 0.3*z = 1", conditional = FALSE, density_method = "KDE"),
+    class = "BayesTools_infinite_ordinate"
+  )
+  h_pair <- hypothesis(fit_b5, "x - 0.9*z = 0.1", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  expect_equal(h_pair$prior_density, asinh(sqrt(0.9 / 2^(-55))) / (2 * sqrt(0.9)), tolerance = 1e-10)
+
+  fit_b55 <- brma(
+    yi = y, sei = se, data = d_b, measure = "SMD", mods = ~ x + z,
+    prior_effect = pt(0.3), prior_mods = list(x = prior("beta", list(1, 0.55)), z = prior("beta", list(1, 0.55))),
+    prior_heterogeneity = pt(0), standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 400L, adapt = 200L, burnin = 150L,
+    seed = 911L, silent = TRUE, convergence_checks = NULL
+  )
+  h_off55 <- hypothesis(fit_b55, "intercept + x - 0.3*z = 1", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  expect_equal(h_off55$prior_density, 0.55 * 0.55 * 0.3^(-0.45) / 0.1, tolerance = 1e-10)
+
+  # P1.2, P2.2 & P3.1: standalone multiway overlap/disjointness including rounded draws and extreme scales
+  law_n <- prior("normal", list(0, 0.3))
+  set.seed(941)
+  x_round <- round(stats::rnorm(2000L, 0.12, 0.1), 2)
+  expect_error(
+    hypothesis(x_round, "10*x <= 1 vs 0.3 < 3*x < 0.75 vs x >= 0.25", prior = law_n, parameter = "x"),
+    class = "BayesTools_hypothesis_statement"
+  )
+  expect_error(
+    hypothesis(x_round, "10*x < 1 vs 0.3 <= 3*x < 0.75 vs x >= 0.25", prior = law_n, parameter = "x"),
+    class = "BayesTools_hypothesis_statement"
+  )
+  expect_error(
+    hypothesis(x_round, "1e-200*x < 2e-201 vs 2e-201 < 2e-200*x < 5e-201 vs x >= 0.25", prior = law_n, parameter = "x"),
+    class = "BayesTools_hypothesis_statement"
+  )
+  h_ctrl <- hypothesis(x_round, "x < 0.01 vs 0.01 <= x < 0.25 vs x >= 0.25",
+                       prior = law_n, parameter = "x", include_probabilities = TRUE)
+  h_scaled <- hypothesis(x_round, "5*x < 0.05 vs 0.03 <= 3*x < 0.75 vs x >= 0.25",
+                         prior = law_n, parameter = "x", include_probabilities = TRUE)
+  expect_equal(h_scaled$BF10, h_ctrl$BF10, tolerance = 1e-12)
+  h_gap <- hypothesis(x_round, "-2*x >= 0.2 vs -0.25 <= 5*x < 1.25 vs -4*x <= -1",
+                      prior = law_n, parameter = "x", include_probabilities = TRUE)
+  expect_lt(sum(h_gap$prior_prob_alt), 1)
+  expect_lte(sum(h_gap$posterior_prob_alt), 1)
+  h_ctrl1 <- hypothesis(x_round, "x < 0.1 vs 0.1 <= x < 0.25 vs x >= 0.25",
+                        prior = law_n, parameter = "x", include_probabilities = TRUE)
+  h_huge <- hypothesis(x_round, "1e200*x < 1e199 vs 2e199 <= 2e200*x < 5e199 vs x >= 0.25",
+                       prior = law_n, parameter = "x", include_probabilities = TRUE)
+  expect_equal(h_huge$BF10, h_ctrl1$BF10, tolerance = 1e-12)
+
+  # P2.2 on fitted BMA Gamma/point mixture: 3*tau < 0.33 vs 0.99 <= 9*tau < 1.125 vs tau >= 0.125
+  d_gm <- data.frame(y = rep(c(0.1, -0.12, 0.18, -0.21, 0.02), 6L), se = 0.12)
+  fit_gm <- BMA(
+    yi = y, sei = se, data = d_gm, measure = "SMD",
+    prior_effect = pt(0), prior_effect_null = NULL,
+    prior_heterogeneity = list(pt(0.11), prior("gamma", list(2, 15))),
+    prior_heterogeneity_null = pt(0),
+    chains = 2L, sample = 500L, adapt = 200L, burnin = 150L,
+    seed = 912L, silent = TRUE, convergence_checks = NULL
+  )
+  for (cond in c(FALSE, TRUE)) {
+    h_ref <- hypothesis(fit_gm, "tau < 0.11 vs 0.11 <= tau < 0.125 vs tau >= 0.125",
+                        conditional = cond, include_probabilities = TRUE)
+    h_pos <- hypothesis(fit_gm, "3*tau < 0.33 vs 0.99 <= 9*tau < 1.125 vs tau >= 0.125",
+                        conditional = cond, include_probabilities = TRUE)
+    h_neg <- hypothesis(fit_gm, "-3*tau > -0.33 vs -1.125 < -9*tau <= -0.99 vs tau >= 0.125",
+                        conditional = cond, include_probabilities = TRUE)
+    expect_equal(h_pos$BF10, h_ref$BF10, tolerance = 1e-12)
+    expect_equal(h_neg$BF10, h_ref$BF10, tolerance = 1e-12)
+    expect_equal(sum(h_pos$posterior_prob_alt), 1, tolerance = 1e-12)
+  }
+
+  # P2.4: scaled contrasts on standardized continuous predictors match unscaled controls
+  d_std <- expand.grid(x = 1:10, z = c(-1, 1), block = 1:3)
+  d_std$se <- 0.35
+  d_std$y <- 0.01 * (d_std$x - 5) + 0.03 * d_std$z + rep(c(0.1, -0.12, 0.02), each = 20L)
+  n_std <- prior("normal", list(0, 0.35))
+  fit_std <- brma(
+    yi = y, sei = se, data = d_std, measure = "SMD", mods = ~ x + z,
+    prior_effect = n_std, prior_mods = list(x = n_std, z = n_std),
+    prior_heterogeneity = pt(0), standardize_continuous_predictors = TRUE,
+    chains = 2L, sample = 500L, adapt = 200L, burnin = 150L,
+    seed = 913L, silent = TRUE, convergence_checks = NULL
+  )
+  h_s1 <- hypothesis(fit_std, "x - z < 0 vs 0 <= x - z < 0.05 vs x - z >= 0.05", include_probabilities = TRUE)
+  h_s3 <- hypothesis(fit_std, "3*(x - z) < 0 vs 0 <= x - z < 0.05 vs x - z >= 0.05", include_probabilities = TRUE)
+  h_s7 <- hypothesis(fit_std, "7*(x - z) < 0 vs 0 <= x - z < 0.05 vs x - z >= 0.05", include_probabilities = TRUE)
+  expect_equal(h_s3$BF10, h_s1$BF10, tolerance = 1e-12)
+  expect_equal(h_s7$BF10, h_s1$BF10, tolerance = 1e-12)
+  h_log1 <- hypothesis(fit_std, "x - z < 0 & x - z > -0.1", include_probabilities = TRUE)
+  h_log3 <- hypothesis(fit_std, "3*(x - z) < 0 & x - z > -0.1", include_probabilities = TRUE)
+  expect_equal(h_log3$BF10, h_log1$BF10, tolerance = 1e-12)
+  expect_error(
+    hypothesis(fit_std, "3*(x - 1.001*z) < 0 vs 0 <= x - z < 0.05 vs x - z >= 0.05"),
+    class = "BayesTools_hypothesis_statement"
+  )
+})
