@@ -121,7 +121,7 @@
   inclusion <- a$model$inclusion[gates]
   zero <- prior("point", list(0))
   active_axis <- function(axis, enabled) !nzchar(axis$gates) | axis$gates %in% enabled
-  cases <- lapply(seq_len(2^length(gates)), function(k) {
+  cases <- unlist(lapply(seq_len(2^length(gates)), function(k) {
     on <- bitwAnd(k - 1L, bitwShiftL(1L, seq_along(gates) - 1L)) != 0L
     enabled <- gates[on]
     probability <- prod(ifelse(on, inclusion, 1 - inclusion))
@@ -130,45 +130,54 @@
     }
     included <- !"tau" %in% gates || "tau" %in% enabled
     law <- if (included) a$priors$tau else a$nulls$tau
-    if (prop && law$upper == 0) return(NULL)
-    value <- if (prop) prior("point", list(1)) else law
-    multiplier <- if (definition$global && !prop) dimensions[1L] else 1
-    shares <- list()
-    positive <- TRUE
-    for (j in seq_along(steps)) {
-      step <- steps[[j]]
-      axis <- axes[[step$id]]
-      active <- active_axis(axis, enabled)
-      if (!any(active) && prop) return(NULL)
-      if (!active[step$index]) {
-        if (prop && definition$local && j < length(steps)) return(NULL)
-        positive <- FALSE
-        break
+    sub_laws <- if (inherits(law, "bt_mixture")) law$laws else list(law)
+    sub_probs <- if (inherits(law, "bt_mixture")) law$probability else 1
+    choice_vec <- if (inherits(law, "bt_mixture") && !is.null(a$draws)) {
+      a$fit$choices[["tau"]][[if (included) "on" else "off"]]
+    } else NULL
+    Filter(Negate(is.null), lapply(seq_along(sub_laws), function(m) {
+      sub_law <- sub_laws[[m]]
+      sub_prob <- probability * sub_probs[m]
+      sub_rows <- if (!is.null(choice_vec) && length(rows)) rows & (choice_vec == m) else rows
+      if (prop && sub_law$upper == 0) return(NULL)
+      value <- if (prop) prior("point", list(1)) else sub_law
+      multiplier <- if (definition$global && !prop) dimensions[1L] else 1
+      shares <- list()
+      positive <- TRUE
+      for (j in seq_along(steps)) {
+        step <- steps[[j]]
+        axis <- axes[[step$id]]
+        active <- active_axis(axis, enabled)
+        if (!any(active) && prop) return(NULL)
+        if (!active[step$index]) {
+          if (prop && definition$local && j < length(steps)) return(NULL)
+          positive <- FALSE
+          break
+        }
+        if (prop && definition$local && j < length(steps)) next
+        if (!prop) multiplier <- multiplier * axis$multiplier
+        normalize <- axis$redistribute || (prop && (definition$local || step$id == root))
+        subset <- if (normalize) which(active) else seq_along(active)
+        if (length(subset) > 1L) {
+          shares[[length(shares) + 1L]] <- .allocation_share(axis, step$index, subset)
+        }
       }
-      if (prop && definition$local && j < length(steps)) next
-      if (!prop) multiplier <- multiplier * axis$multiplier
-      normalize <- axis$redistribute || (prop && (definition$local || step$id == root))
-      subset <- if (normalize) which(active) else seq_along(active)
-      if (length(subset) > 1L) {
-        shares[[length(shares) + 1L]] <- .allocation_share(axis, step$index, subset)
+      if (positive && !is.null(terminal)) {
+        axis <- axes[[terminal]]
+        active <- active_axis(axis, enabled)
+        positive <- any(active)
+        if (!definition$global) multiplier <- multiplier * axis$multiplier
+        if (positive && !all(active) && !axis$redistribute) {
+          shares[[length(shares) + 1L]] <- .allocation_share(axis, which(active))
+        }
       }
-    }
-    if (positive && !is.null(terminal)) {
-      axis <- axes[[terminal]]
-      active <- active_axis(axis, enabled)
-      positive <- any(active)
-      if (!definition$global) multiplier <- multiplier * axis$multiplier
-      if (positive && !all(active) && !axis$redistribute) {
-        shares[[length(shares) + 1L]] <- .allocation_share(axis, which(active))
-      }
-    }
-    if (!positive) value <- zero
-    condition <- if (prop) all(on) else included && positive
-    state <- .scalar_case("tau", value, rows, probability, condition, slope = sqrt(unname(multiplier)))
-    for (split in shares) state <- .append_share(state, split)
-    state
-  })
-  cases <- Filter(Negate(is.null), cases)
+      if (!positive) value <- zero
+      condition <- if (prop) all(on) else included && positive
+      state <- .scalar_case("tau", value, sub_rows, sub_prob, condition, slope = sqrt(unname(multiplier)))
+      for (split in shares) state <- .append_share(state, split)
+      .normalize_scalar_branch(state)
+    }))
+  }), recursive = FALSE)
   # A single proportion is directly beta-distributed, including its
   # correct one-sided density at either boundary.
   squared <- startsWith(sub("^.*: ", "", selector), "tau2")
@@ -252,6 +261,33 @@
   sort(unique(u_q[is.finite(u_q) & u_q > 0 & u_q < 1]))
 }
 
+.beta_product_interval_breaks <- function(alpha, beta, lo, hi) {
+  u_k <- .beta_product_approx_u_knots(alpha, beta)
+  # Geometric ladders away from u = 0 (when lo > 0) and u = 1 (when hi < 1)
+  # keep adjacent panel ratios <= 4 so singular endpoints never span decades
+  # on an unwarped panel.
+  g_lo <- if (lo > 0 && hi > 4 * lo) {
+    lim <- min(hi, 0.5)
+    if (lim > 4 * lo) {
+      k_max <- floor(log(lim / lo) / log(4))
+      lo * 4^seq_len(k_max)
+    } else numeric(0)
+  } else numeric(0)
+  g_hi <- if (hi < 1 && (1 - lo) > 4 * (1 - hi)) {
+    lim_d <- min(1 - lo, 0.5)
+    if (lim_d > 4 * (1 - hi)) {
+      k_max <- floor(log(lim_d / (1 - hi)) / log(4))
+      1 - (1 - hi) * 4^seq_len(k_max)
+    } else numeric(0)
+  } else numeric(0)
+  tol_u <- 1e-12 * max(1, hi - lo)
+  cand <- c(u_k, g_lo, g_hi)
+  cand <- cand[is.finite(cand) & cand > lo + tol_u & cand < hi - tol_u]
+  br <- sort(unique(c(lo, cand, hi)))
+  if (length(br) == 2L) br <- c(lo, 0.5 * (lo + hi), hi)
+  br
+}
+
 .beta_product_interval_mass <- function(alpha, beta, lo, hi, n = 48L) {
   if (hi <= lo) return(0)
   red <- .reduce_beta_shapes(alpha, beta)
@@ -299,17 +335,66 @@
     if (!any(use)) return(0)
     sum(exp(lp[use] + log_du[use]) * gl$w[use])
   }
-  u_k <- .beta_product_approx_u_knots(alpha, beta)
-  tol_u <- 1e-12 * max(1, hi - lo)
-  u_k <- u_k[u_k > lo + tol_u & u_k < hi - tol_u]
-  br <- sort(unique(c(lo, u_k, hi)))
-  if (length(br) == 2L) br <- c(lo, 0.5 * (lo + hi), hi)
+  br <- .beta_product_interval_breaks(alpha, beta, lo, hi)
   nb <- length(br) - 1L
   acc <- 0
   for (k in seq_len(nb)) {
     acc <- acc + eval_half(br[k], br[k + 1L], k == 1L && lo == 0, k == nb && hi == 1)
   }
   acc
+}
+
+.beta_product_interval_mass_adaptive <- function(alpha, beta, lo, hi) {
+  if (hi <= lo) return(0)
+  a_min <- min(alpha)
+  a_mult <- sum(abs(alpha - a_min) <= 1e-12 * max(1, a_min))
+  b_sum <- sum(beta)
+  pw <- min(32, max(2, (a_mult + 1.5) / a_min))
+  qw <- min(64, max(1, 2 / b_sum))
+  eval_panel <- function(fn, a, b) {
+    mid <- 0.5 * (a + b)
+    v_whole <- stats::integrate(fn, a, b, rel.tol = 1e-8, abs.tol = 0, subdivisions = 200L)$value
+    v_split <- stats::integrate(fn, a, mid, rel.tol = 1e-8, abs.tol = 0, subdivisions = 200L)$value +
+      stats::integrate(fn, mid, b, rel.tol = 1e-8, abs.tol = 0, subdivisions = 200L)$value
+    if (!is.finite(v_whole) || !is.finite(v_split) || v_whole < 0 || v_split < 0) stop("panel_invalid")
+    c(whole = unname(v_whole), split = unname(v_split))
+  }
+  br <- .beta_product_interval_breaks(alpha, beta, lo, hi)
+  nb <- length(br) - 1L
+  tot_split <- 0
+  tot_err <- 0
+  tryCatch({
+    for (k in seq_len(nb)) {
+      a_p <- br[k]; b_p <- br[k + 1L]
+      if (b_p <= a_p) next
+      if (k == nb && hi == 1 && b_p == 1) {
+        s_hi <- -log(a_p)
+        res <- eval_panel(function(x) {
+          ss <- s_hi * x^qw
+          lds <- log(s_hi) + log(qw) + (qw - 1) * log(x)
+          lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, ss, log_scale = TRUE)
+          ifelse(is.finite(lp), exp(lp + lds), 0)
+        }, 0, 1)
+      } else if (k == 1L && lo == 0) {
+        sp_w <- b_p - a_p
+        res <- eval_panel(function(x) {
+          uu <- a_p + sp_w * x^pw
+          ldu <- log(sp_w) + log(pw) + (pw - 1) * log(x)
+          lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, uu)
+          ifelse(is.finite(lp), exp(lp + ldu), 0)
+        }, 0, 1)
+      } else {
+        res <- eval_panel(function(uu) {
+          lp <- BayesTools::bt_beta_product_log_pdf(alpha, beta, uu)
+          ifelse(is.finite(lp), exp(lp), 0)
+        }, a_p, b_p)
+      }
+      tot_split <- tot_split + res[["split"]]
+      tot_err <- tot_err + abs(res[["whole"]] - res[["split"]])
+    }
+    if (!is.finite(tot_split) || tot_err > 1e-5 * max(1e-290, abs(tot_split))) return(NA_real_)
+    unname(tot_split)
+  }, error = function(e) NA_real_)
 }
 
 .beta_product_nodes <- function(alpha, beta, n_half = 48L) {
@@ -405,13 +490,23 @@
              above = .beta_product_interval_mass(alpha, beta, u0, 1, 48L))
     c_f <- c(below = .beta_product_interval_mass(alpha, beta, 0, u0, 96L),
              above = .beta_product_interval_mass(alpha, beta, u0, 1, 96L))
-    if (!cdf_ok(c_c, c_f, 1e-6)) {
+    settled_fix <- cdf_ok(c_c, c_f, 1e-6)
+    if (!settled_fix) {
       c_c <- c_f
       c_f <- c(below = .beta_product_interval_mass(alpha, beta, 0, u0, 192L),
                above = .beta_product_interval_mass(alpha, beta, u0, 1, 192L))
-      if (!cdf_ok(c_c, c_f, 1e-5)) {
-        .density_stop("A nested prior probability is unstable across resolutions.", kind = "method")
+      settled_fix <- cdf_ok(c_c, c_f, 1e-5)
+    }
+    if (!settled_fix) {
+      c_ad <- c(below = .beta_product_interval_mass_adaptive(alpha, beta, 0, u0),
+                above = .beta_product_interval_mass_adaptive(alpha, beta, u0, 1))
+      if (all(is.finite(c_ad)) && abs(sum(c_ad) - 1) <= 1e-4) {
+        c_f <- c_ad
+        settled_fix <- TRUE
       }
+    }
+    if (!settled_fix) {
+      .density_stop("A nested prior probability is unstable across resolutions.", kind = "method")
     }
     norm <- sum(c_f)
     return(list(density = dens, below = unname(c_f["below"]) / norm,
@@ -642,7 +737,7 @@
       v_split <- stats::integrate(fn, lo, mid, rel.tol = 1e-8, abs.tol = 0, subdivisions = 200L)$value +
         stats::integrate(fn, mid, hi, rel.tol = 1e-8, abs.tol = 0, subdivisions = 200L)$value
       if (!is.finite(v_whole) || !is.finite(v_split) || v_whole < 0 || v_split < 0) stop("panel_invalid")
-      c(whole = v_whole, split = v_split)
+      c(whole = unname(v_whole), split = unname(v_split))
     }
     integrate_tail <- function(which_tail) {
       br <- sp_s$breaks
@@ -650,8 +745,8 @@
       tot_split <- 0
       tot_err <- 0
       add_p <- function(res) {
-        tot_split <<- tot_split + res["split"]
-        tot_err <<- tot_err + abs(res["whole"] - res["split"])
+        tot_split <<- tot_split + res[["split"]]
+        tot_err <<- tot_err + abs(res[["whole"]] - res[["split"]])
       }
       for (k in seq_len(nb)) {
         a_p <- br[k]; b_p <- br[k + 1L]; span <- b_p - a_p
@@ -691,25 +786,25 @@
         }, 0, 1))
       }
       if (!is.finite(tot_split) || tot_err > 1e-5 * max(1e-290, abs(tot_split))) stop("panel_mismatch")
-      tot_split
+      unname(tot_split)
     }
     tryCatch({
       abv <- integrate_tail("above")
       bel_add <- integrate_tail("below")
-      c(below = base_below + bel_add, above = abv, add_sum = bel_add + abv)
+      c(below = unname(base_below + bel_add), above = unname(abv), add_sum = unname(bel_add + abv))
     }, error = function(e) c(below = NA_real_, above = NA_real_, add_sum = NA_real_))
   }
 
   # For general non-reducible Beta products with bounded or truncated roots
   # T in [T_lo, T_hi], split u in [0, 1] at support transitions u1, u2, mapped
-  # root quantiles, and moment-matched Beta-product quantiles.
+  # root quantiles, geometric endpoint ladders, and Beta-product quantiles.
   u1 <- if (is.finite(t_hi) && t_hi > at) min(1, (at / t_hi)^2) else if (is.finite(t_hi) && t_hi <= at) 1 else 0
   u2 <- if (t_lo > at) min(1, (at / t_lo)^2) else 1
   if (!is_reduced && u1 >= 1) return(list(density = d_f, below = 1, above = 0, atom = 0))
   u_breaks_gen <- if (!is_reduced && u2 > u1) {
     u_q <- if (length(t_q_base)) (at / t_q_base[t_q_base > at])^2 else numeric(0)
-    u_p <- .beta_product_approx_u_knots(alpha, beta)
-    u_int <- c(u_q, u_p)
+    u_base_br <- .beta_product_interval_breaks(alpha, beta, u1, u2)
+    u_int <- c(u_q, u_base_br)
     u_int <- u_int[is.finite(u_int) & u_int > u1 + 1e-12 & u_int < u2 - 1e-12]
     ub <- sort(unique(c(u1, u_int, u2)))
     if (length(ub) == 2L) ub <- c(u1, 0.5 * (u1 + u2), u2)
@@ -778,7 +873,7 @@
       v_split <- stats::integrate(fn, lo, mid, rel.tol = 1e-8, abs.tol = 0, subdivisions = 200L)$value +
         stats::integrate(fn, mid, hi, rel.tol = 1e-8, abs.tol = 0, subdivisions = 200L)$value
       if (!is.finite(v_whole) || !is.finite(v_split) || v_whole < 0 || v_split < 0) stop("panel_invalid")
-      c(whole = v_whole, split = v_split)
+      c(whole = unname(v_whole), split = unname(v_split))
     }
     integrate_side <- function(which_tail) {
       tot_split <- if (identical(which_tail, "below") && u1 > 0) {
@@ -832,15 +927,15 @@
               out
             }, lo_p, hi_p)
           }
-          tot_split <- tot_split + res["split"]
-          tot_err <- tot_err + abs(res["whole"] - res["split"])
+          tot_split <- tot_split + res[["split"]]
+          tot_err <- tot_err + abs(res[["whole"]] - res[["split"]])
         }
       }
       if (!is.finite(tot_split) || tot_err > 1e-5 * max(1e-290, abs(tot_split))) stop("panel_mismatch")
-      tot_split
+      unname(tot_split)
     }
     tryCatch({
-      c(below = integrate_side("below"), above = integrate_side("above"), add_sum = NA_real_)
+      c(below = unname(integrate_side("below")), above = unname(integrate_side("above")), add_sum = NA_real_)
     }, error = function(e) c(below = NA_real_, above = NA_real_, add_sum = NA_real_))
   }
 

@@ -148,7 +148,7 @@
 .allocation_prior_cases <- function(a, label, conditional, standardized = FALSE) {
   target <- .scalar_target(a, label, standardized, "random")
   if (is.null(target)) .unsupported(paste("A marginal prior for", label))
-  cases <- .scalar_case_set(target, conditional)
+  cases <- .scalar_prior_cases(target, conditional)
   denominator <- sum(vapply(cases, function(s) s$probability, 0))
   parts <- lapply(cases, function(s) {
     mass <- s$probability / denominator

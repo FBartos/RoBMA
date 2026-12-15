@@ -810,3 +810,227 @@ test_that("R6 P2: two-sided and logical regions preserve small continuous probab
   expect_equal(hv_comp$BF10 * hv_iv$BF10, 1, tolerance = 1e-10)
   expect_equal(hv_052$BF10, h_052$BF10, tolerance = 1e-10)
 })
+
+test_that("R7 P1.1: non-unit positive and negative pivots preserve exact structural atoms", {
+  d <- data.frame(
+    y = c(0.42, 0.48, 0.35, 0.52, 0.44, 0.47, 0.38, 0.50),
+    se = rep(0.15, 8L),
+    x = c(-1, 1, -0.5, 0.5, -0.8, 0.8, -0.2, 0.2)
+  )
+  fit <- BMA(
+    yi = y, sei = se, mods = ~ x, data = d, measure = "SMD",
+    standardize_continuous_predictors = FALSE,
+    prior_effect = prior("point", list(0.45)), prior_effect_null = NULL,
+    prior_mods = list(x = prior("normal", list(0, 0.2))),
+    prior_mods_null = list(x = prior("point", list(0))),
+    prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL,
+    chains = 2L, sample = 600L, burnin = 150L, adapt = 150L,
+    seed = 71L, silent = TRUE, convergence_checks = NULL
+  )
+  ref_p <- 0.5 + 0.5 * (stats::pnorm(0.45, 0.45, 0.6) - stats::pnorm(-1, 0.45, 0.6))
+  stmts <- c(
+    "-1 < intercept + 3*x <= 0.45",
+    "intercept + 3*x > -1 & intercept + 3*x <= 0.45",
+    "!(intercept + 3*x <= -1 | intercept + 3*x > 0.45)",
+    "-0.45 <= -intercept - 3*x < 1",
+    "-intercept - 3*x >= -0.45 & -intercept - 3*x < 1"
+  )
+  bfs <- numeric(length(stmts))
+  for (i in seq_along(stmts)) {
+    h <- hypothesis(fit, stmts[i], conditional = FALSE, include_probabilities = TRUE)
+    expect_equal(h$prior_prob_alt, ref_p, tolerance = 1e-12)
+    bfs[i] <- h$BF10
+  }
+  expect_true(max(abs(bfs / bfs[1L] - 1)) < 1e-12)
+})
+
+test_that("R7 P1.2 & P2.3: nested root mixtures with point(0) work across partitions, single thresholds, point tests, and prepare_plot", {
+  d <- data.frame(
+    y = c(0.12, -0.05, 0.20, 0.08, -0.10, 0.15, 0.02, -0.04),
+    x = rep(c(-1, 1), 4L),
+    study = rep(1:4, each = 2L),
+    drug = seq_len(8L)
+  )
+  root_mix <- BayesTools::bt_mixture(list(prior("point", list(0)), prior("gamma", list(3, 6))))
+  law_mix <- prior_random(
+    root = random_variance_allocation("root", terms = c(study = "study", drug = "drug"),
+                                      sd = root_mix, weights = c(1, 1)),
+    split = random_variance_allocation("split", terms = "study", target = "sd_component",
+                                       scale = "total_variance", parent = allocation_ref("root", "study"),
+                                       weights = c(1, 1))
+  )
+  fit_m <- brma.mv(
+    yi = y, V = diag(0.04, 8L), random = list(~diag(1 + x | study), ~1 | drug),
+    measure = "SMD", data = d, prior_effect = prior("point", list(0)),
+    prior_heterogeneity = law_mix, standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 600L, burnin = 150L, adapt = 150L,
+    seed = 72L, silent = TRUE, convergence_checks = NULL
+  )
+  ref_cont <- 0.5 * stats::integrate(
+    function(s) stats::dgamma(s, 2, 1) * stats::pgamma(0.2 * exp(0.5 * s), 3, 6),
+    0, Inf, rel.tol = 1e-11, abs.tol = 0
+  )$value
+  ref_dens <- 0.5 * stats::integrate(
+    function(s) {
+      ld <- stats::dgamma(s, 2, 1, log = TRUE) + 0.5 * s + stats::dgamma(0.2 * exp(0.5 * s), 3, 6, log = TRUE)
+      ifelse(is.finite(ld), exp(ld), 0)
+    },
+    0, 40, rel.tol = 1e-11, abs.tol = 0
+  )$value
+
+  for (cond in c(TRUE, FALSE)) {
+    h_open <- hypothesis(fit_m, "0 < study: tau(x) < 0.2", conditional = cond,
+                         standardized_coefficients = TRUE, include_probabilities = TRUE)
+    h_closed <- hypothesis(fit_m, "0 <= study: tau(x) < 0.2", conditional = cond,
+                           standardized_coefficients = TRUE, include_probabilities = TRUE)
+    h_var <- hypothesis(fit_m, "0 <= study: tau2(x) < 0.04", conditional = cond,
+                        standardized_coefficients = TRUE, include_probabilities = TRUE)
+    h_lt <- hypothesis(fit_m, "study: tau(x) < 0.2", conditional = cond,
+                       standardized_coefficients = TRUE, include_probabilities = TRUE)
+    h_pt <- hypothesis(fit_m, "study: tau(x) = 0.2", conditional = cond,
+                       standardized_coefficients = TRUE, density_method = "KDE", include_densities = TRUE)
+
+    expect_equal(h_open$prior_prob_alt, ref_cont, tolerance = 1e-7)
+    expect_equal(h_closed$prior_prob_alt, 0.5 + ref_cont, tolerance = 1e-7)
+    expect_equal(h_var$prior_prob_alt, 0.5 + ref_cont, tolerance = 1e-7)
+    expect_equal(h_lt$prior_prob_alt, 0.5 + ref_cont, tolerance = 1e-7)
+    expect_equal(h_pt$prior_density, ref_dens, tolerance = 1e-7)
+
+    pl <- prepare_plot(fit_m, "prior", "study: tau(x)", conditional = cond,
+                       n_points = 5L, prior_range = c(0.1, 0.3))$payload
+    expect_equal(pl$curves$y[3L], ref_dens, tolerance = 1e-6)
+    pl0 <- prepare_plot(fit_m, "prior", "study: tau(x)", conditional = cond,
+                        n_points = 5L, prior_range = c(0, 0.3))$payload
+    expect_true(any(abs(pl0$spikes$x - 0) < 1e-12 & abs(pl0$spikes$mass - 0.5) < 1e-12))
+  }
+})
+
+test_that("R7 P1.3: two-coordinate meta-regression resolves Student-t tails and point densities", {
+  set.seed(73)
+  n <- 30L
+  d <- data.frame(x = rep(c(-1, 1), length.out = n), z = rep(c(-1, 0, 1), length.out = n), se = rep(0.05, n))
+  d$y <- 0.2 * d$x + 0.88 * d$z + stats::rnorm(n, sd = 0.05)
+  fit_nt <- BMA(
+    yi = y, sei = se, mods = ~ x + z, data = d, measure = "SMD",
+    standardize_continuous_predictors = FALSE,
+    prior_effect = prior("point", list(0)), prior_effect_null = NULL,
+    prior_mods = list(x = prior("normal", list(0, 0.1)), z = prior("t", list(0, 0.05, 5))),
+    prior_mods_null = list(x = NULL, z = NULL),
+    prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL,
+    chains = 2L, sample = 600L, burnin = 150L, adapt = 150L,
+    seed = 73L, silent = TRUE, convergence_checks = NULL
+  )
+  ref_abv <- function(a) {
+    stats::integrate(function(u) stats::dnorm(u, 0, 0.1) * stats::pt((a - u) / 0.05, 5, lower.tail = FALSE),
+                     -Inf, Inf, rel.tol = 1e-11, abs.tol = 0)$value
+  }
+  ref_d1 <- stats::integrate(function(u) stats::dnorm(u, 0, 0.1) * stats::dt((1 - u) / 0.05, 5) / 0.05,
+                             -Inf, Inf, rel.tol = 1e-11, abs.tol = 0)$value
+  h_c <- hypothesis(fit_nt, "1 < x + z <= 1.1 vs 1.1 < x + z <= 1.2",
+                    conditional = FALSE, include_probabilities = TRUE)
+  h_p <- hypothesis(fit_nt, "x + z = 1", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  expect_equal(h_c$prior_prob_alt, ref_abv(1.0) - ref_abv(1.1), tolerance = 1e-7)
+  expect_equal(h_c$prior_prob_null, ref_abv(1.1) - ref_abv(1.2), tolerance = 1e-7)
+  expect_equal(h_p$prior_density, ref_d1, tolerance = 1e-7)
+})
+
+test_that("R7 P1.4: centered scale_shift prior CDF, density, and display agree across lognormal and general laws", {
+  set.seed(1011)
+  d <- data.frame(x = rep(1:12, 10L), se = 0.025)
+  d$y <- stats::rnorm(nrow(d), 0, sqrt(d$se^2 + (0.3 * exp(1.1 * as.numeric(scale(d$x))))^2))
+  fit_sc <- BMA(
+    yi = y, sei = se, scale = ~ x, data = d, measure = "SMD",
+    prior_effect = prior("point", list(0)), prior_effect_null = NULL,
+    prior_heterogeneity = prior("lognormal", list(log(0.3), 0.10)),
+    prior_heterogeneity_null = NULL,
+    prior_scale = list(x = prior("normal", list(0, 0.25))),
+    prior_scale_null = list(x = prior("point", list(0))),
+    chains = 2L, sample = 800L, burnin = 200L, adapt = 200L,
+    seed = 82L, silent = TRUE, convergence_checks = NULL
+  )
+  sig <- mean(d$x) / stats::sd(d$x) * 0.25
+  s_tot <- sqrt(0.10^2 + sig^2)
+  f_ref <- function(v) 0.5 * stats::plnorm(v, log(0.3), 0.10) + 0.5 * stats::plnorm(v, log(0.3), s_tot)
+  d_ref <- function(v) 0.5 * stats::dlnorm(v, log(0.3), 0.10) + 0.5 * stats::dlnorm(v, log(0.3), s_tot)
+
+  h_sc <- hypothesis(fit_sc, "tau <= 0.03 vs 0.03 < tau <= 0.035",
+                     conditional = FALSE, include_probabilities = TRUE)
+  h_sc_pt <- hypothesis(fit_sc, "tau = 0.03", conditional = FALSE, density_method = "KDE", include_densities = TRUE)
+  cur_sc <- prepare_plot(fit_sc, "prior", "tau", conditional = FALSE,
+                         standardized_coefficients = FALSE,
+                         n_points = 3L, prior_range = c(0.025, 0.035))$payload$curves
+  expect_equal(h_sc$prior_prob_alt, f_ref(0.03), tolerance = 1e-10)
+  expect_equal(h_sc$prior_prob_null, f_ref(0.035) - f_ref(0.03), tolerance = 1e-10)
+  expect_equal(h_sc_pt$prior_density, d_ref(0.03), tolerance = 1e-10)
+  expect_equal(cur_sc$y, d_ref(cur_sc$x), tolerance = 1e-10)
+
+  # General non-lognormal continuous law (Gamma(3, 6)) in scale_shift
+  fit_gam <- BMA(
+    yi = y, sei = se, scale = ~ x, data = d, measure = "SMD",
+    prior_effect = prior("point", list(0)), prior_effect_null = NULL,
+    prior_heterogeneity = prior("gamma", list(3, 6)),
+    prior_heterogeneity_null = NULL,
+    prior_scale = list(x = prior("normal", list(0, 0.25))),
+    prior_scale_null = list(x = NULL),
+    only_priors = TRUE
+  )
+  ref_g_d <- stats::integrate(function(s) {
+    ld <- stats::dnorm(s, 0, sig, log = TRUE) - s + stats::dgamma(0.03 * exp(-s), 3, 6, log = TRUE)
+    ifelse(is.finite(ld), exp(ld), 0)
+  }, -20, 20, rel.tol = 1e-11, abs.tol = 0)$value
+  ref_g_p <- stats::integrate(function(s) {
+    stats::dnorm(s, 0, sig) * stats::pgamma(0.03 * exp(-s), 3, 6)
+  }, -20, 20, rel.tol = 1e-11, abs.tol = 0)$value
+  got_g <- RoBMA:::.scale_shift_law_prob(prior("gamma", list(3, 6)), 0, sig, 0.03)
+  cur_g <- prepare_plot(fit_gam, "prior", "tau", conditional = FALSE,
+                        standardized_coefficients = FALSE,
+                        n_points = 3L, prior_range = c(0.02, 0.04))$payload$curves
+  expect_equal(unname(got_g[["density"]]), ref_g_d, tolerance = 1e-8)
+  expect_equal(unname(got_g[["below"]]), ref_g_p, tolerance = 1e-8)
+  expect_equal(cur_g$y[2L], ref_g_d, tolerance = 1e-8)
+})
+
+test_that("R7 P2.1 & P2.2: adaptive fallbacks preserve unnamed fields and fixed-root singular products resolve small thresholds", {
+  # P2.1: Half-Cauchy(0, 0.5) * sqrt(Beta(0.5, 0.5) * Beta(0.5, 0.5)) at 0.2
+  d <- data.frame(
+    y = c(0.10, -0.08, 0.15, 0.04, -0.06, 0.12, 0.05, -0.03),
+    x = rep(c(-1, 1), 4L),
+    study = rep(1:4, each = 2L),
+    drug = seq_len(8L)
+  )
+  law_hc <- prior_random(
+    root = random_variance_allocation("root", terms = c(study = "study", drug = "drug"),
+                                      sd = prior("cauchy", list(0, 0.5), list(0, Inf)), weights = c(0.5, 0.5)),
+    split = random_variance_allocation("split", terms = "study", target = "sd_component",
+                                       scale = "total_variance", parent = allocation_ref("root", "study"),
+                                       weights = c(0.5, 0.5))
+  )
+  fit_hc <- brma.mv(
+    yi = y, V = diag(0.04, 8L), random = list(~diag(1 + x | study), ~1 | drug),
+    measure = "SMD", data = d, prior_effect = prior("point", list(0)),
+    prior_heterogeneity = law_hc, standardize_continuous_predictors = FALSE,
+    chains = 2L, sample = 500L, burnin = 150L, adapt = 150L,
+    seed = 75L, silent = TRUE, convergence_checks = NULL
+  )
+  ref_hc <- stats::integrate(function(th1) {
+    vapply(th1, function(a1) {
+      stats::integrate(function(th2) (2 / pi)^2 * (2 * stats::pcauchy(0.2 / (sin(a1) * sin(th2)), 0, 0.5) - 1),
+                       0, pi / 2, rel.tol = 1e-9, abs.tol = 0)$value
+    }, 0)
+  }, 0, pi / 2, rel.tol = 1e-9, abs.tol = 0)$value
+  h_hc <- hypothesis(fit_hc, "study: tau(x) < 0.2", standardized_coefficients = TRUE, include_probabilities = TRUE)
+  expect_equal(h_hc$prior_prob_alt, ref_hc, tolerance = 1e-6)
+
+  # P2.2: fixed unit root + two Beta(0.5, 0.5) shares at small thresholds 0.001, 0.005, 0.01, 0.015
+  sp05 <- list(id = "s", law = prior("beta", list(0.5, 0.5)), reverse = FALSE)
+  st_fix <- list(fixed = FALSE, shift = 1, slope = 0, law = prior("point", list(1)),
+                 split = sp05, secondary = sp05, additional = list())
+  for (at in c(0.001, 0.005, 0.01, 0.015)) {
+    ref_f <- stats::integrate(function(th1) {
+      (2 / pi) * (2 / pi) * asin(pmin(1, at / sin(th1)))
+    }, 0, pi / 2, rel.tol = 1e-11, abs.tol = 0)$value
+    got_f <- RoBMA:::.scalar_probability(st_fix, at, need = "probability")
+    expect_equal(got_f$below, ref_f, tolerance = 1e-7)
+    expect_equal(got_f$below + got_f$above, 1, tolerance = 1e-10)
+  }
+})

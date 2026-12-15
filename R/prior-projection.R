@@ -543,6 +543,11 @@
 
 .curve_range <- function(law) {
   if (law$distribution == "beta_product_scale") return(.beta_product_scale_range(law))
+  if (law$distribution == "scale_shift") {
+    t_q <- BayesTools::bt_quantile(law$law, c(0.001, 0.999))
+    s_q <- stats::qnorm(c(0.001, 0.999), law$center, law$width)
+    return(c(max(0, t_q[1L] * exp(s_q[1L])), t_q[2L] * exp(s_q[2L])))
+  }
   if (law$distribution == "direction") return(c(.001, .999))
   if (law$distribution == "rotation") return(c(-.999, .999))
   if (law$distribution == "product") return(c(.001, .999))
@@ -721,6 +726,9 @@
 .prior_pdf <- function(law, x) {
   switch(law$distribution, integrated = .integrated_values(law, x, TRUE),
          beta_product_scale = .beta_product_scale_density(law, x),
+         scale_shift = vapply(x, function(at) {
+           .scale_shift_law_prob(law$law, law$center, law$width, at, need = "density")[["density"]]
+         }, 0),
          direction = .direction_density(law, x),
          rotation = vapply(x, function(at) .rotation_probability(law$state, at)$density, 0),
          mapped = .mapped_density(law, x), product = .fraction_density(law, x),
@@ -753,9 +761,12 @@
       if (logged) law <- .mapped_prior(law, "log", offset = center) else multiple <- exp(center)
     } else if (law$distribution == "point") {
       law <- prior(if (logged) "normal" else "lognormal", list(log(law$lower) + center, width))
+    } else if (identical(law$distribution, "lognormal") && law$lower == 0 && law$upper == Inf) {
+      law <- prior(if (logged) "normal" else "lognormal",
+                   list(law$parameters$meanlog + center, sqrt(law$parameters$sdlog^2 + width^2)))
     } else {
-      nodes <- .prior_nodes(prior("lognormal", list(center, width)), 128L)
-      law <- .scale_curve(law, nodes, "original-unit SD intercept")
+      law <- list(distribution = "scale_shift", label = "original-unit SD intercept",
+                  law = law, center = center, width = width, lower = 0, upper = Inf)
       if (logged) law <- .mapped_prior(law, "log")
     }
     result[[length(result) + 1L]] <- .prior_component(law, part$mass * slopes$probability[j], multiple)

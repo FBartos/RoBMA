@@ -400,7 +400,7 @@ plot_prior <- function(x, ...) UseMethod("plot_prior")
     }
     return(if (x$kind == "none") "None" else paste(x$kind, .law_label(x$law, digits = digits)))
   }
-  if (x$distribution %in% c("integrated", "beta_product_scale", "mapped", "product", "rotation", "direction")) return(x$label)
+  if (x$distribution %in% c("integrated", "beta_product_scale", "scale_shift", "mapped", "product", "rotation", "direction")) return(x$label)
   if (inherits(x, "bt_dirichlet")) return(paste("Dirichlet", paste(x$parameters$alpha, collapse = ", ")))
   if (inherits(x, "structured_law")) {
     if (x$distribution == "ordered") {

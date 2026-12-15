@@ -3,11 +3,11 @@
 # A variance share can be reversed if the requested block comes first.
 .scalar_case <- function(id, law, rows, probability, include = TRUE, slope = 1, shift = 0,
                          split = NULL) {
-  if (law$distribution == "point") {
+  if (identical(law$distribution, "point")) {
     shift <- shift + slope * law$lower
     slope <- 0
   }
-  if (!is.null(split) && split$law$distribution == "point") {
+  if (!is.null(split) && identical(split$law$distribution, "point")) {
     u <- if (split$reverse) 1 - split$law$lower else split$law$lower
     slope <- slope * sqrt(u)
     shift <- shift * sqrt(u)
@@ -18,10 +18,53 @@
        slope = slope, shift = shift, split = split, fixed = slope == 0 && is.null(split))
 }
 
+.normalize_scalar_branch <- function(s) {
+  if (!is.null(s$exchange) || is.null(s$slope) || is.null(s$shift)) return(s)
+  if (identical(s$law$distribution, "point") && s$slope != 0) {
+    s$shift <- s$shift + s$slope * s$law$lower
+    s$slope <- 0
+  }
+  if (s$slope == 0 && s$shift == 0) {
+    s$split <- NULL
+    s$secondary <- NULL
+    s$additional <- list()
+  }
+  s$fixed <- s$slope == 0 && is.null(s$split) && is.null(s$secondary) && !length(s$additional)
+  s
+}
+
 .scalar_case_set <- function(target, conditional) {
   branches <- Filter(function(s) s$probability > 0 && (!conditional || s$include), target$cases)
   if (!length(branches)) .density_stop("The requested scalar has no eligible prior state.", kind = "method")
-  branches
+  lapply(branches, .normalize_scalar_branch)
+}
+
+.scalar_prior_cases <- function(target, conditional, expand_scale_shift = FALSE) {
+  branches <- .scalar_case_set(target, conditional)
+  expand_one <- function(s) {
+    if (inherits(s$law, "bt_mixture") && is.null(s$exchange) && is.null(s$rotation) &&
+        is.null(s$correlation) && is.null(s$scale_shift)) {
+      parts <- lapply(seq_along(s$law$laws), function(k) {
+        sub <- s
+        sub$law <- s$law$laws[[k]]
+        sub$probability <- s$probability * s$law$probability[k]
+        expand_one(.normalize_scalar_branch(sub))
+      })
+      return(unlist(parts, recursive = FALSE))
+    }
+    if (expand_scale_shift && !is.null(s$scale_shift) && nrow(s$scale_shift$prior) > 1L) {
+      mix <- s$scale_shift$prior
+      return(lapply(seq_len(nrow(mix)), function(k) {
+        sub <- s
+        sub$scale_shift$prior <- mix[k, , drop = FALSE]
+        sub$scale_shift$prior$probability <- 1
+        sub$probability <- s$probability * mix$probability[k]
+        sub
+      }))
+    }
+    list(.normalize_scalar_branch(s))
+  }
+  unlist(lapply(branches, expand_one), recursive = FALSE)
 }
 
 # A flat Dirichlet split has a beta coordinate for the share of any
@@ -576,40 +619,286 @@
        cases = branches, power = 1L, logged = logged, offset = 0)
 }
 
-.scale_probability <- function(state, at) {
-  mixture <- state$scale_shift$prior
-  value <- function(i) {
-    mu <- mixture$mean[i]
-    sd <- mixture$sd[i]
-    if (sd == 0) return(unlist(BayesTools::bt_law_probability(state$law, at, exp(mu))))
-    if (at < 0) return(c(density = 0, below = 0, above = 1, atom = 0))
-    if (state$fixed) {
-      center <- mu + log(state$shift)
-      return(c(density = stats::dlnorm(at, center, sd), below = stats::plnorm(at, center, sd),
-               above = stats::plnorm(at, center, sd, lower.tail = FALSE), atom = 0))
+# Exact / s-coordinate quantile-anchored integration for Y = T * exp(S),
+# where T ~ law (supported on [t_lo, t_hi] subseteq [0, Inf]) and S ~ Normal(mu, sd).
+.scale_shift_law_prob <- function(law, mu, sd, at, fixed = FALSE, shift = 0, need = "all") {
+  if (sd == 0) return(unlist(BayesTools::bt_law_probability(law, at, exp(mu)), use.names = TRUE))
+  if (at < 0) return(c(density = 0, below = 0, above = 1, atom = 0))
+  if (fixed) {
+    if (shift <= 0) {
+      return(c(density = 0, below = as.numeric(shift < at), above = as.numeric(shift > at),
+               atom = as.numeric(shift == at)))
     }
-    if (at == 0) {
-      density <- exp(BayesTools::bt_log_density(state$law, 0) - mu + sd^2 / 2)
-      return(c(density = density, below = 0, above = 1, atom = 0))
-    }
-    # Integrate in standard-Normal quantiles, splitting at the support
-    # limits of the scale prior. No implicit tail cut is applied.
-    cuts <- stats::pnorm(log(at / c(state$law$upper, state$law$lower)), mu, sd)
-    moment <- function(key) {
-      f <- function(u) {
-        log_shift <- stats::qnorm(u, mu, sd)
-        y <- at * exp(-log_shift)
-        if (key == "density") return(exp(BayesTools::bt_log_density(state$law, y) - log_shift))
-        BayesTools::bt_law_probability(state$law, y)[[key]]
-      }
-      if (cuts[1L] == cuts[2L]) return(0)
-      tryCatch(stats::integrate(f, cuts[1L], cuts[2L], rel.tol = 1e-7, abs.tol = 1e-11)$value,
-               error = function(e) .density_stop("The prior integral over the centered scale is unresolved.", kind = "method"))
-    }
-    c(density = moment("density"), below = cuts[1L] + moment("below"),
-      above = 1 - cuts[2L] + moment("above"), atom = 0)
+    center <- mu + log(shift)
+    return(c(density = stats::dlnorm(at, center, sd),
+             below = stats::plnorm(at, center, sd, lower.tail = TRUE),
+             above = stats::plnorm(at, center, sd, lower.tail = FALSE), atom = 0))
   }
-  parts <- vapply(seq_len(nrow(mixture)), value, numeric(4))
+  if (at == 0) {
+    d0 <- if (identical(need, "probability")) 0 else if (law$lower > 0) 0 else {
+      ld0 <- BayesTools::bt_log_density(law, 0)
+      if (is.infinite(ld0) && ld0 > 0) Inf else if (is.finite(ld0)) exp(ld0 - mu + sd^2 / 2) else 0
+    }
+    return(c(density = d0, below = 0, above = 1, atom = 0))
+  }
+  if (identical(law$distribution, "lognormal") && law$lower == 0 && law$upper == Inf) {
+    m_tot <- law$parameters$meanlog + mu
+    s_tot <- sqrt(law$parameters$sdlog^2 + sd^2)
+    return(c(density = stats::dlnorm(at, m_tot, s_tot),
+             below = stats::plnorm(at, m_tot, s_tot, lower.tail = TRUE),
+             above = stats::plnorm(at, m_tot, s_tot, lower.tail = FALSE), atom = 0))
+  }
+
+  t_lo <- max(0, law$lower)
+  t_hi <- law$upper
+  s_lo <- if (is.finite(t_hi)) log(at) - log(t_hi) else -Inf
+  s_hi <- if (t_lo > 0) log(at) - log(t_lo) else Inf
+  base_bel <- if (is.finite(s_lo)) stats::pnorm(s_lo, mu, sd, lower.tail = TRUE) else 0
+  base_abv <- if (is.finite(s_hi)) stats::pnorm(s_hi, mu, sd, lower.tail = FALSE) else 0
+  active_mass <- if (!is.finite(s_lo) && !is.finite(s_hi)) {
+    1
+  } else if (!is.finite(s_lo)) {
+    stats::pnorm(s_hi, mu, sd, lower.tail = TRUE)
+  } else if (!is.finite(s_hi)) {
+    stats::pnorm(s_lo, mu, sd, lower.tail = FALSE)
+  } else {
+    pl_abv <- stats::pnorm(s_lo, mu, sd, lower.tail = FALSE)
+    ph_bel <- stats::pnorm(s_hi, mu, sd, lower.tail = TRUE)
+    if (pl_abv < ph_bel) max(0, pl_abv - base_abv) else max(0, ph_bel - base_bel)
+  }
+
+  q_grid <- c(1e-12, 1e-9, 1e-6, 1e-4, 1e-2, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99,
+              1 - 1e-4, 1 - 1e-6, 1 - 1e-9, 1 - 1e-12)
+  t_q <- BayesTools::bt_quantile(law, q_grid)
+  t_q <- t_q[is.finite(t_q) & t_q > 0]
+  s_t <- log(at) - log(t_q)
+  s_n <- mu + sd * c(-10, -8, -6, -4, -2.5, -1, 0, 1, 2.5, 4, 6, 8, 10)
+  t_med <- BayesTools::bt_quantile(law, 0.5)
+  s_mid <- if (is.finite(t_med) && t_med > 0) 0.5 * (mu + log(at) - log(t_med)) else mu
+  s_raw <- c(s_t, s_n, s_mid)
+  s_in <- s_raw[is.finite(s_raw) & s_raw > s_lo & s_raw < s_hi]
+
+  tail_sc <- max(sd, 1)
+  cap_lo <- if (is.finite(s_lo)) s_lo else if (length(s_in)) min(s_in) else min(mu - 4 * sd, if (is.finite(s_hi)) s_hi - tail_sc else mu - 4 * sd)
+  cap_hi <- if (is.finite(s_hi)) s_hi else if (length(s_in)) max(s_in) else max(mu + 4 * sd, if (is.finite(s_lo)) s_lo + tail_sc else mu + 4 * sd)
+  if (cap_hi <= cap_lo) {
+    if (!is.finite(s_lo)) cap_lo <- cap_hi - tail_sc
+    if (!is.finite(s_hi)) cap_hi <- cap_lo + tail_sc
+  }
+
+  asymp_lo <- .root_endpoint_asymptotic(law, 1, 0, "lower")
+  asymp_hi <- .root_endpoint_asymptotic(law, 1, 0, "upper")
+  # s = s_lo corresponds to y = t_hi; s = s_hi corresponds to y = t_lo.
+  q_l <- if (is.finite(s_lo) && is.finite(asymp_hi$order) && asymp_hi$order < 1) {
+    min(64, max(2, ceiling(2 / asymp_hi$order)))
+  } else 1
+  q_r <- if (is.finite(s_hi) && is.finite(asymp_lo$order) && asymp_lo$order < 1) {
+    min(64, max(2, ceiling(2 / asymp_lo$order)))
+  } else 1
+
+  span_fin <- cap_hi - cap_lo
+  tol_b <- 1e-12 * max(1, span_fin)
+  lo_g <- if (q_l > 1) cap_lo + 0.15 * min(1, span_fin) else cap_lo + tol_b
+  hi_g <- if (q_r > 1) cap_hi - 0.15 * min(1, span_fin) else cap_hi - tol_b
+  s_mid_br <- sort(unique(s_in[s_in > lo_g & s_in < hi_g]))
+  raw_br <- c(cap_lo, s_mid_br, cap_hi)
+  if (length(raw_br) > 2L) {
+    keep_br <- rep(TRUE, length(raw_br))
+    last_k <- raw_br[1L]
+    for (idx in 2L:(length(raw_br) - 1L)) {
+      if (raw_br[idx] - last_k <= 1e-12 * max(1, abs(raw_br[idx]))) {
+        keep_br[idx] <- FALSE
+      } else {
+        last_k <- raw_br[idx]
+      }
+    }
+    raw_br <- raw_br[keep_br]
+  }
+  if (length(raw_br) == 2L && is.finite(s_lo) && is.finite(s_hi)) {
+    raw_br <- c(cap_lo, 0.5 * (cap_lo + cap_hi), cap_hi)
+  }
+
+  eval_pts <- function(s_pts) {
+    n_s <- length(s_pts)
+    dens <- bel <- abv <- numeric(n_s)
+    ok <- is.finite(s_pts) & s_pts > s_lo & s_pts < s_hi
+    if (!any(ok)) return(list(density = dens, below = bel, above = abv))
+    idx <- which(ok)
+    sv <- s_pts[idx]
+    y_val <- at * exp(-sv)
+    in_y <- is.finite(y_val) & y_val > t_lo & y_val < t_hi
+    if (!any(in_y)) return(list(density = dens, below = bel, above = abv))
+    idx <- idx[in_y]; sv <- sv[in_y]; y_val <- y_val[in_y]
+    ln <- stats::dnorm(sv, mu, sd, log = TRUE)
+    if (!identical(need, "probability")) {
+      lt <- BayesTools::bt_log_density(law, y_val)
+      ld <- ln - sv + lt
+      ok_d <- is.finite(ld)
+      if (any(ok_d)) dens[idx[ok_d]] <- exp(ld[ok_d])
+    }
+    if (!identical(need, "density")) {
+      pt <- BayesTools::bt_law_probability(law, y_val)
+      lb <- ln + ifelse(pt$below > 0, log(pt$below), -Inf)
+      la <- ln + ifelse(pt$above > 0, log(pt$above), -Inf)
+      ok_b <- is.finite(lb); ok_a <- is.finite(la)
+      if (any(ok_b)) bel[idx[ok_b]] <- exp(lb[ok_b])
+      if (any(ok_a)) abv[idx[ok_a]] <- exp(la[ok_a])
+    }
+    list(density = dens, below = bel, above = abv)
+  }
+
+  nb <- length(raw_br) - 1L
+  has_l <- !is.finite(s_lo)
+  has_r <- !is.finite(s_hi)
+
+  eval_gl <- function(n_half) {
+    gl <- .gl_unit_rule(n_half)
+    n_tot <- nb + as.integer(has_l) + as.integer(has_r)
+    s_list <- vector("list", n_tot)
+    w_list <- vector("list", n_tot)
+    pos <- 0L
+    if (has_l) {
+      pos <- pos + 1L
+      u <- gl$x
+      s_list[[pos]] <- cap_lo - tail_sc * u / (1 - u)
+      w_list[[pos]] <- (tail_sc / (1 - u)^2) * gl$w
+    }
+    for (k in seq_len(nb)) {
+      a_p <- raw_br[k]; b_p <- raw_br[k + 1L]; sp_k <- b_p - a_p
+      if (sp_k <= 0) next
+      pos <- pos + 1L
+      if (k == 1L && is.finite(s_lo) && q_l > 1) {
+        s_list[[pos]] <- a_p + sp_k * gl$x^q_l
+        w_list[[pos]] <- sp_k * q_l * gl$x^(q_l - 1) * gl$w
+      } else if (k == nb && is.finite(s_hi) && q_r > 1) {
+        s_list[[pos]] <- b_p - sp_k * gl$x^q_r
+        w_list[[pos]] <- sp_k * q_r * gl$x^(q_r - 1) * gl$w
+      } else {
+        s_list[[pos]] <- a_p + sp_k * gl$x
+        w_list[[pos]] <- sp_k * gl$w
+      }
+    }
+    if (has_r) {
+      pos <- pos + 1L
+      u <- gl$x
+      s_list[[pos]] <- cap_hi + tail_sc * u / (1 - u)
+      w_list[[pos]] <- (tail_sc / (1 - u)^2) * gl$w
+    }
+    s_all <- unlist(s_list[seq_len(pos)], use.names = FALSE)
+    w_all <- unlist(w_list[seq_len(pos)], use.names = FALSE)
+    vals <- eval_pts(s_all)
+    add_d <- sum(vals$density * w_all)
+    add_bel <- sum(vals$below * w_all)
+    add_abv <- sum(vals$above * w_all)
+    c(density = add_d, below = base_bel + add_bel, above = base_abv + add_abv, add_sum = add_bel + add_abv)
+  }
+
+  eval_ad <- function() {
+    eval_panel <- function(fn, lo, hi) {
+      mid <- 0.5 * (lo + hi)
+      v_whole <- stats::integrate(fn, lo, hi, rel.tol = 1e-8, abs.tol = 0, subdivisions = 200L)$value
+      v_split <- stats::integrate(fn, lo, mid, rel.tol = 1e-8, abs.tol = 0, subdivisions = 200L)$value +
+        stats::integrate(fn, mid, hi, rel.tol = 1e-8, abs.tol = 0, subdivisions = 200L)$value
+      if (!is.finite(v_whole) || !is.finite(v_split) || v_whole < 0 || v_split < 0) stop("panel_invalid")
+      c(whole = unname(v_whole), split = unname(v_split))
+    }
+    integrate_field <- function(field) {
+      tot_split <- 0
+      tot_err <- 0
+      add_p <- function(res) {
+        tot_split <<- tot_split + res[["split"]]
+        tot_err <<- tot_err + abs(res[["whole"]] - res[["split"]])
+      }
+      if (has_l) {
+        add_p(eval_panel(function(u) {
+          eval_pts(cap_lo - tail_sc * u / (1 - u))[[field]] * tail_sc / (1 - u)^2
+        }, 0, 1))
+      }
+      for (k in seq_len(nb)) {
+        a_p <- raw_br[k]; b_p <- raw_br[k + 1L]; sp_k <- b_p - a_p
+        if (sp_k <= 0) next
+        if (k == 1L && is.finite(s_lo) && q_l > 1) {
+          add_p(eval_panel(function(u) {
+            eval_pts(a_p + sp_k * u^q_l)[[field]] * sp_k * q_l * u^(q_l - 1)
+          }, 0, 1))
+        } else if (k == nb && is.finite(s_hi) && q_r > 1) {
+          add_p(eval_panel(function(u) {
+            eval_pts(b_p - sp_k * u^q_r)[[field]] * sp_k * q_r * u^(q_r - 1)
+          }, 0, 1))
+        } else {
+          add_p(eval_panel(function(s) eval_pts(s)[[field]], a_p, b_p))
+        }
+      }
+      if (has_r) {
+        add_p(eval_panel(function(u) {
+          eval_pts(cap_hi + tail_sc * u / (1 - u))[[field]] * tail_sc / (1 - u)^2
+        }, 0, 1))
+      }
+      if (!is.finite(tot_split) || tot_err > 1e-5 * max(1e-290, abs(tot_split))) stop("panel_mismatch")
+      unname(tot_split)
+    }
+    tryCatch({
+      d_val <- if (identical(need, "probability")) 0 else integrate_field("density")
+      bel_add <- if (identical(need, "density")) 0 else integrate_field("below")
+      abv_add <- if (identical(need, "density")) 0 else integrate_field("above")
+      c(density = d_val, below = base_bel + bel_add, above = base_abv + abv_add, add_sum = bel_add + abv_add)
+    }, error = function(e) c(density = NA_real_, below = NA_real_, above = NA_real_, add_sum = NA_real_))
+  }
+
+  ok_check <- function(old, new, tol) {
+    if (!identical(need, "probability")) {
+      d_new <- new[["density"]]; d_old <- old[["density"]]
+      if (!is.finite(d_new) || abs(d_new - d_old) > tol * max(1e-290, abs(d_new))) return(FALSE)
+    }
+    if (!identical(need, "density")) {
+      p_new <- c(new[["below"]], new[["above"]])
+      p_old <- c(old[["below"]], old[["above"]])
+      if (any(!is.finite(p_new))) return(FALSE)
+      tot <- sum(p_new)
+      if (!is.finite(tot) || abs(tot - 1) > max(10 * tol, 1e-5)) return(FALSE)
+      if (active_mass > 1e-280 &&
+          (!is.finite(new[["add_sum"]]) || abs(new[["add_sum"]] - active_mass) > max(10 * tol, 1e-4) * active_mass)) {
+        return(FALSE)
+      }
+      if (any(abs(p_new - p_old) > tol * pmax(1e-290, abs(p_new)))) return(FALSE)
+    }
+    TRUE
+  }
+
+  c_c <- eval_gl(48L); c_f <- eval_gl(96L)
+  settled <- ok_check(c_c, c_f, 1e-6)
+  if (!settled) {
+    c_c <- c_f; c_f <- eval_gl(192L)
+    settled <- ok_check(c_c, c_f, 1e-5)
+  }
+  if (!settled) {
+    c_ad <- eval_ad()
+    dens_ok <- identical(need, "probability") || is.finite(c_ad[["density"]])
+    prob_ok <- identical(need, "density") ||
+      (is.finite(c_ad[["below"]]) && is.finite(c_ad[["above"]]) &&
+       abs(c_ad[["below"]] + c_ad[["above"]] - 1) <= 1e-4 &&
+       (active_mass <= 1e-280 || (is.finite(c_ad[["add_sum"]]) &&
+         abs(c_ad[["add_sum"]] - active_mass) <= 1e-4 * active_mass)))
+    if (dens_ok && prob_ok) {
+      c_f <- c_ad
+      settled <- TRUE
+    }
+  }
+  if (!settled) .density_stop("The prior integral over the centered scale is unresolved.", kind = "method")
+  if (identical(need, "density")) {
+    return(c(density = unname(c_f[["density"]]), below = 0, above = 0, atom = 0))
+  }
+  tot_f <- unname(c_f[["below"]] + c_f[["above"]])
+  c(density = unname(c_f[["density"]]), below = unname(c_f[["below"]]) / tot_f,
+    above = unname(c_f[["above"]]) / tot_f, atom = 0)
+}
+
+.scale_probability <- function(state, at, need = "all") {
+  mixture <- state$scale_shift$prior
+  parts <- vapply(seq_len(nrow(mixture)), function(i) {
+    .scale_shift_law_prob(state$law, mixture$mean[i], mixture$sd[i], at,
+                          fixed = isTRUE(state$fixed), shift = state$shift, need = need)
+  }, numeric(4))
   as.list(drop(parts %*% mixture$probability))
 }
 
@@ -1049,7 +1338,15 @@
 # Work on the SD scale even when reporting a variance. A positive point
 # has the same BF on either scale, with a Jacobian on both densities.
 .scalar_probability <- function(state, at, need = "all") {
+  state <- .normalize_scalar_branch(state)
   if (!is.null(state$exchange)) return(.unit_probability(state$exchange$info,at))
+  if (!is.null(state$rotation)) return(.rotation_probability(state, at))
+  if (!is.null(state$correlation)) return(BayesTools::bt_law_probability(state$correlation$marginal, at, 2, -1))
+  if (!is.null(state$scale_shift)) return(.scale_probability(state, at, need = need))
+  if (isTRUE(state$fixed)) {
+    return(list(density = 0, below = as.numeric(state$shift < at),
+                above = as.numeric(state$shift > at), atom = as.numeric(state$shift == at)))
+  }
   if (!is.null(state$secondary)) {
     parts <- c(list(state$split, state$secondary), state$additional)
     shapes <- .extract_beta_shapes(parts)
@@ -1059,9 +1356,6 @@
     }
     return(.secondary_probability(state, at))
   }
-  if (!is.null(state$rotation)) return(.rotation_probability(state, at))
-  if (!is.null(state$correlation)) return(BayesTools::bt_law_probability(state$correlation$marginal, at, 2, -1))
-  if (!is.null(state$scale_shift)) return(.scale_probability(state, at))
   if (is.null(state$split)) {
     return(BayesTools::bt_law_probability(state$law, at, state$slope, state$shift))
   }
@@ -1111,7 +1405,7 @@
   w <- unname(target$weights[1L])
   y <- threshold / w
   if (isTRUE(target$logged)) y <- exp(y)
-  branches <- .scalar_case_set(target, conditional)
+  branches <- .scalar_prior_cases(target, conditional)
   probability <- vapply(branches, function(x) x$probability, 0)
   values <- vapply(branches, function(s) {
     x <- if (target$power == 2L && y >= 0) sqrt(y) else y
