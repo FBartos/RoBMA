@@ -31,10 +31,11 @@
       within <- if (length(spec$mv$blocks) == 1L) "0" else spec$mv$expr[3L - spec$mv$between]
     }
     loading <- sprintf("spread[i] * sqrt(%s)", between)
-    working <- list(predictor="linear", loading=loading, membership="membership[]",
+    working <- list(predictor="linear", loading="clusterLoading[]", membership=spec$cluster,
                     innovations=paste0("auxiliary",latent$indices$gamma))
     code <- c(code, "for(i in 1:N){",
-      sprintf("  linear[i] <- eta[i] + %s * gamma[membership[i]]", loading),
+      sprintf("  clusterLoading[i] <- %s", loading),
+      "  linear[i] <- eta[i] + clusterLoading[i] * gamma[membership[i]]",
       sprintf("  within[i] <- spread[i] * sqrt(%s)", within), "}")
   } else {
     code <- c(code, "for(i in 1:N){ linear[i] <- eta[i]; within[i] <- spread[i] }")
@@ -456,10 +457,11 @@ print.RoBMA_data <- function(x, n = 6, ...) {
     data$extra <- if (length(K)) K[[1L]][1L,1L] else 0
     code <- c(sub("meanY","unrotated",code,fixed=TRUE), "for(i in 1:N){",
               "meanY[i] <- inprod(rotate[i,],unrotated[])",
-              "rotated[i] ~ dnorm(meanY[i],1/(eigenvalue[i]+extra*tau^2))","}")
+              "whiteVar[i] <- eigenvalue[i]+extra*tau^2",
+              "rotated[i] ~ dnorm(meanY[i],1/whiteVar[i])","}")
     return(list(code=code, data=data,
                 working=list(blocks=as.list(seq_len(n)), rotation=data$rotate, predictor="meanY",
-                             covariance=sprintf("eigenvalue[%d]+extra*tau^2",seq_len(n)))))
+                             covariance=sprintf("whiteVar[%d]",seq_len(n)))))
   }
   Q <- diag(n)
   for (rows in spec$mv$partition) {

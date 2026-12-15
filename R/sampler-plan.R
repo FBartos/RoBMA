@@ -31,6 +31,9 @@
       kind <- if (length(entry$active)) spec$bias$kind[entry$active[1L]] else spec$bias$kind[1L]
       entry$shift <- spec$bias$sign * mean((!spec$bias$exempt)*spec$se^if (kind=="PET") 1 else 2)
     }
+    if (entry$role=="branch" && !is.null(spec$bias$prior)) {
+      entry$prior_probs <- spec$bias$prior
+    }
     z[[entry$node]] <- entry
   }
   # The physical coefficient charts have a different conditional law.
@@ -82,17 +85,40 @@
         sites[[members[[j]]$node]]$transport <- c(law$parameters$mean,law$parameters$sd,j)
       }
       scalar <- is.null(spec$selection) && !length(spec$mv$blocks) && is.null(spec$V)
+      spread_node <- if (!scalar && is.null(spec$component_scale)) {
+        if (is.null(spec$scale)) "tau" else "spread[]"
+      } else FALSE
+      fixed_design <- NULL
+      if (centered_mean && is.null(spec$selection)) {
+        fixed_design <- list(
+          X = unname(model$design$matrix),
+          terms = lapply(seq_along(ids), function(col) {
+            id <- ids[col]
+            law <- model$priors[[id]]
+            if (all(model$design$matrix[, col] == 0)) {
+              list(is_fixed = TRUE, value = 0)
+            } else if (identical(law$distribution, "point") && !id %in% names(model$nulls)) {
+              list(is_fixed = TRUE, value = law$parameters$location)
+            } else {
+              list(is_fixed = FALSE, node = unname(model$bindings[[id]]))
+            }
+          })
+        )
+      }
       sites[[gate]]$working <- list(
         y=spec$y, X=model$design$matrix[,keys,drop=FALSE],
         weight=if (is.null(spec$weights)) rep(1,length(spec$y)) else spec$weights,
-        se=if (!scalar) spec$se, spread=!scalar && is.null(spec$component_scale),
-        predictor=if (scalar) "linear" else "eta")
+        se=if (!scalar) spec$se, spread=spread_node,
+        predictor=if (scalar) "linear" else "eta",
+        fixed_design=fixed_design)
       if (length(working$innovations) && all(working$innovations %in% group$nodes)) {
         w <- sites[[gate]]$working
         w$loading <- working$loading
         w$membership <- working$membership
+        if (!is.null(working$prec_blocks)) w$prec_blocks <- working$prec_blocks
         w$se <- NULL
         w$predictor <- working$predictor
+        w$fixed_design <- NULL
         sites[[gate]]$working <- w
       } else if (length(working$blocks) && is.null(spec$weights) && !centered_mean) {
         w <- sites[[gate]]$working
@@ -103,6 +129,7 @@
         w$blocks <- working$blocks
         w$covariance <- working$covariance
         w$predictor <- working$predictor
+        w$fixed_design <- NULL
         sites[[gate]]$working <- w
       }
     }
@@ -141,11 +168,13 @@
   }
   location <- names(sites)[terms %in% spec$design$terms]
   blocked <- length(intersect(trace,location))>0L
-  bias <- names(sites)[roles %in% c("bias_slope","branch")]
+  prior_only_branch <- !is.null(spec$bias) && all(spec$bias$exempt) &&
+    is.null(spec$selection) && !any(spec$bias$kind %in% c("PET","PEESE"))
+  bias <- if (prior_only_branch) character() else names(sites)[roles %in% c("bias_slope","branch")]
   clustered <- isTRUE(spec$multilevel) || !is.null(spec$mv)
   automatic <- joint=="auto" && spec$averaged
   if (policy$selection.sampler=="slice.coarse" && spec$family=="normal" && !blocked) {
-    bias_move <- "branch" %in% available && !clustered && (joint=="bias" ||
+    bias_move <- !prior_only_branch && "branch" %in% available && !clustered && (joint=="bias" ||
       (automatic && !spec$has_mods)) && any(roles=="intercept")
     if (bias_move) {
       assign_group("IndependentBiasJoint",c(location,bias))

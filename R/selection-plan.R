@@ -132,12 +132,15 @@
     if (!is.null(s$membership[[j]])) {
       args[[paste0("group",j)]] <- s$membership[[j]]
       loading <- paste0(node, "[i]*sqrt(shape[", indices, "])")
-      addition <- paste0(addition, " + ", loading, "*context",j,"[group",j,"[i]]")
       if (length(s$retained)==1L && is.null(a$random_backend) && !s$sampling &&
           all(lengths(s$partition)==1L) && a$has_mods && a$averaged) {
         ids <- a$latent$indices[[paste0("context",j)]]
-        cluster <- list(predictor="selectedMean", loading=loading, membership=paste0("group",j,"[]"),
-                        innovations=paste0("auxiliary",ids))
+        code <- c(code, sprintf("for(i in 1:N){ selClusterLoading[i] <- %s }", loading))
+        addition <- paste0(addition, " + selClusterLoading[i]*context",j,"[group",j,"[i]]")
+        cluster <- list(predictor="selectedMean", loading="selClusterLoading[]",
+                        membership=s$membership[[j]], innovations=paste0("auxiliary",ids))
+      } else {
+        addition <- paste0(addition, " + ", loading, "*context",j,"[group",j,"[i]]")
       }
       next
     }
@@ -205,8 +208,10 @@
     list(blocks=s$partition, predictor="selectedMean", covariance=sprintf("M%d[,]",seq_along(s$partition)))
   }
   if (!is.null(cluster)) {
-    # The scalar variance already contains every integrated source.
-    code <- c(code, sprintf("prec[%d] <- 1 / M%d[1,1]", unlist(s$partition), seq_along(s$partition)))
+    # Map each 1x1 block variance back to original observation order.
+    pb <- character(n)
+    pb[unlist(s$partition)] <- sprintf("M%d[1,1]", seq_along(s$partition))
+    cluster$prec_blocks <- pb
     working <- cluster
   }
   list(data = args, code = code, working = working)
