@@ -12,6 +12,7 @@
 #include <module/Module.h>
 #include <JRmath.h>
 
+#include <BayesTools_cpp20.hpp>
 #include "hermite.h"
 #include "surrogate.h"
 #include "rm_selection_batch.h"
@@ -929,18 +930,7 @@ public:
   unsigned long length(const Index& len) const override { return len[0]; }
   double logDensity(const double *x,jags::PDFType,const Args& p,const Index& len) const override {
     const Event event{static_cast<int>(len[0]), static_cast<int>(len[4]), p};
-    bt_proposal_grid_v1* grid_req = (rm::bt_api && rm::bt_api->current_proposal_grid)
-        ? rm::bt_api->current_proposal_grid() : nullptr;
-    if(!grid_req) return event.logpdf(x,p);
-    if(grid_req->struct_size < sizeof(bt_proposal_grid_v1)) {
-      throw std::runtime_error("Incompatible BayesTools proposal grid ABI.");
-    }
-    rm::Surrogate request{{grid_req->mean_step,grid_req->var_step,grid_req->log_weight_step,grid_req->max_rules}};
-    double result=event.evaluate(x,p,[&](const Event& ev,const double* m,const double* v,const Gaussian& g) {
-      return ev.proposal(m,v,g,request);
-    });
-    if(request.used) grid_req->used_surrogate=1;
-    return result;
+    return event.logpdf(x,p);
   }
   void randomSample(double*,const Args&,const Index&,jags::RNG*) const override {
     throw std::logic_error("drmselected requires observed outcomes");
@@ -975,6 +965,53 @@ public:
 };
 Module module;
 } // namespace
+
+extern "C" bt_status_t rm_eval_selection_proposal(
+    void* /*user_data*/,
+    const double* value,
+    int64_t value_len,
+    const double* const* parents,
+    const int64_t* parent_lens,
+    int32_t n_parents,
+    bt_proposal_grid_v1* grid,
+    double* out_log_density,
+    bt_error_v1* err) noexcept {
+  return bt::guard_abi(err, [&]() {
+    if (!value || value_len <= 0 || !parents || !parent_lens || !grid || !out_log_density ||
+        (n_parents != 9 && n_parents != 12)) {
+      throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Invalid selection proposal hook arguments.");
+    }
+    if (grid->struct_size < sizeof(bt_proposal_grid_v1)) {
+      throw bt::Error(BT_ERR_ABI_MISMATCH, "Incompatible BayesTools proposal grid ABI.");
+    }
+    Args p;
+    Index len;
+    p.reserve(static_cast<std::size_t>(n_parents));
+    len.reserve(static_cast<std::size_t>(n_parents));
+    for (int32_t k = 0; k < n_parents; ++k) {
+      if (!parents[k] || parent_lens[k] <= 0) {
+        throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Invalid selection proposal parent vector.");
+      }
+      p.push_back(parents[k]);
+      len.push_back(static_cast<unsigned long>(parent_lens[k]));
+    }
+    Selected check(n_parents == 12);
+    if (!check.checkParameterLength(len) || static_cast<unsigned long>(value_len) != len[0]) {
+      throw bt::Error(BT_ERR_DIMENSION_MISMATCH, "Selection proposal hook parameter length mismatch.");
+    }
+    if (!check.checkParameterValue(p, len)) {
+      *out_log_density = -infinity;
+      return;
+    }
+    const Event event{static_cast<int>(len[0]), static_cast<int>(len[4]), p};
+    rm::Surrogate request{{grid->mean_step, grid->var_step, grid->log_weight_step, grid->max_rules}};
+    const double result = event.evaluate(value, p, [&](const Event& ev, const double* m, const double* v, const Gaussian& g) {
+      return ev.proposal(m, v, g, request);
+    });
+    if (request.used) grid->used_surrogate = 1;
+    *out_log_density = result;
+  });
+}
 
 #undef ISNAN
 #undef R_FINITE

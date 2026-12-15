@@ -194,14 +194,35 @@ static const R_CallMethodDef routines[] = {
   {nullptr, nullptr, 0}
 };
 extern "C" void attribute_visible R_init_RoBMA(DllInfo *dll) {
-  auto getter = reinterpret_cast<bt_get_api_v1_fn>(R_GetCCallable("BayesTools", "bt_get_api_v1"));
-  const bt_api_v1* api = getter ? getter() : nullptr;
+  auto getter = reinterpret_cast<bt_get_api_v2_fn>(R_GetCCallable("BayesTools", "bt_get_api_v2"));
+  const bt_api_v2* api = getter ? getter() : nullptr;
   bt_error_v1 err{};
-  if (bt_validate_api_v1(api, static_cast<uint32_t>(sizeof(bt_api_v1)), &err) != BT_OK) {
-    Rf_error("%s", err.message[0] ? err.message : "BayesTools C ABI mismatch.");
+  if (bt_validate_api_v2(api, static_cast<uint32_t>(sizeof(bt_api_v2)), &err) != BT_OK) {
+    Rf_error("%s", err.message[0] ? err.message : "BayesTools C ABI v2 mismatch.");
+  }
+  bt_proposal_hook_v2 hook9{};
+  hook9.struct_size = static_cast<uint32_t>(sizeof(bt_proposal_hook_v2));
+  hook9.user_data = nullptr;
+  hook9.expected_n_parents = 9;
+  hook9.evaluate_proposal = &rm_eval_selection_proposal;
+  bt_proposal_hook_v2 hook12 = hook9;
+  hook12.expected_n_parents = 12;
+  if (api->register_proposal_hook("RoBMA", "drmselected", &hook9, &err) != BT_OK) {
+    Rf_error("%s", err.message[0] ? err.message : "Failed to register drmselected proposal hook.");
+  }
+  if (api->register_proposal_hook("RoBMA", "drmconditioned", &hook12, &err) != BT_OK) {
+    api->unregister_proposal_hooks("RoBMA", nullptr);
+    Rf_error("%s", err.message[0] ? err.message : "Failed to register drmconditioned proposal hook.");
   }
   rm::bt_api = api;
   R_registerRoutines(dll, nullptr, routines, nullptr, nullptr);
   R_useDynamicSymbols(dll, FALSE);
   R_forceSymbols(dll, TRUE);
+}
+
+extern "C" void attribute_visible R_unload_RoBMA(DllInfo * /*dll*/) {
+  if (rm::bt_api && rm::bt_api->unregister_proposal_hooks) {
+    rm::bt_api->unregister_proposal_hooks("RoBMA", nullptr);
+  }
+  rm::bt_api = nullptr;
 }
