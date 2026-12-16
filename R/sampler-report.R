@@ -56,7 +56,9 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   used <- which(d$corrected %in% TRUE)
   n <- d$proposed[used]
   accepted <- d$accepted[used]
-  rate <- (accepted/n)^(1/d$dimension[used])
+  eff_dim <- as.numeric(d$dimension[used])
+  eff_dim[d$method[used] == "EllipticalSlice"] <- 1
+  rate <- (accepted/n)^(1/eff_dim)
   judged <- sum(rate[n>0]*n[n>0])
   threshold <- a$sampler_policy$selection.coarse_min_acceptance
   effective <- if (is.null(d)) "jags.default" else if (length(used)) "slice.coarse" else "slice"

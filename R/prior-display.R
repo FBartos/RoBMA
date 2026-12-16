@@ -1,3 +1,22 @@
+.parse_prior_level <- function(label) {
+  if (grepl("^[^][]+\\[[^][]+\\]$", label)) {
+    return(list(name = sub("\\[.*$", "", label),
+                level = sub("^dif: ", "", sub("^[^[]+\\[([^]]+)\\]$", "\\1", label))))
+  }
+  if (grepl("[", label, fixed = TRUE)) {
+    parts <- BayesTools::bt_tokens(label, ":")$terms
+    if (length(parts) > 1L && all(grepl("^[^][]+(\\[[^][]+\\])?$", parts))) {
+      axes <- sub("\\[.*$", "", parts)
+      has_sel <- grepl("[", parts, fixed = TRUE)
+      sel_vals <- sub("^dif: ", "", sub("^[^[]+\\[([^]]+)\\]$", "\\1", parts[has_sel]))
+      sel_axes <- sub("^(mu_|scale:|log_tau_)", "", axes[has_sel])
+      lvl <- if (length(sel_axes) > 1L) paste(paste0(sel_axes, "=", sel_vals), collapse = ",") else sel_vals
+      return(list(name = paste(axes, collapse = ":"), level = lvl))
+    }
+  }
+  list(name = label, level = NULL)
+}
+
 # Resolve public selectors before preparing plot data or printed laws.
 .prior_selector <- function(parameter, parameter_mods, parameter_scale, component) {
   if (!is.character(component) || length(component) != 1L ||
@@ -114,11 +133,12 @@
     parts <- .random_prior(a, label, standardized, conditional)
     if (!is.null(parts)) return(setNames(list(parts), label))
   }
+  parsed_sel <- .parse_prior_level(parameter)
   if (component == "auto") {
-    in_scale <- parameter %in% a$scale$terms
-    in_location <- parameter %in% a$design$terms
+    in_scale <- parsed_sel$name %in% a$scale$terms
+    in_location <- parsed_sel$name %in% a$design$terms
     if (in_scale && in_location) .invalid("The prior belongs to both location and scale. Set component explicitly.")
-    component <- if (in_scale || parameter %in% a$scale$ids) "scale" else
+    component <- if (in_scale || parsed_sel$name %in% a$scale$ids) "scale" else
       if (parameter %in% c("PET","PEESE","omega","bias")) "bias" else "auto"
   }
   if (component == "bias") {
@@ -140,10 +160,15 @@
   }
   if (component == "scale") {
     if (is.null(a$scale)) .invalid("This model has no scale regression.")
-    term <- if (parameter %in% a$scale$ids) a$scale$terms[match(parameter, a$scale$ids)] else parameter
+    term <- if (parsed_sel$name %in% a$scale$ids) a$scale$terms[match(parsed_sel$name, a$scale$ids)] else parsed_sel$name
     if (!term %in% a$scale$terms) .invalid("Unknown scale prior term.")
     if (term == "intercept") return(.prior_request(object, "tau", component, standardized, conditional))
-    W <- .term_matrix(list(design = a$scale, has_mods = TRUE), term, standardized)
+    W <- .term_matrix(list(design = a$scale, has_mods = TRUE), term, standardized,
+                      keep_reference = !is.null(parsed_sel$level))
+    if (!is.null(parsed_sel$level)) {
+      matcher <- .level_selector(term, parsed_sel$level, rownames(W))
+      W <- W[matcher, , drop = FALSE]
+    }
     W <- W[, colnames(W) != "log_tau_intercept", drop = FALSE]
     return(.linear_prior(a, W, paste0("scale:", term), conditional))
   }
@@ -155,13 +180,23 @@
     return(setNames(list(.coordinate_prior(a, parameter, conditional)), parameter))
   }
   if (component == "random") .invalid("Unknown random-effect prior.")
-  if (parameter %in% a$design$ids) parameter <- a$design$terms[match(parameter, a$design$ids)]
+  if (parsed_sel$name %in% a$design$ids) parsed_sel$name <- a$design$terms[match(parsed_sel$name, a$design$ids)]
   if (inherits(object, "marginal_means.brma")) {
-    target <- .target(object, parameter, standardized)
-    return(.linear_prior(a, target$weights, target$gate, conditional, target$dynamic))
+    target <- .target(object, parsed_sel$name, standardized)
+    W <- target$weights
+    if (!is.null(parsed_sel$level)) {
+      matcher <- .level_selector(target$term, parsed_sel$level, rownames(W))
+      W <- W[matcher, , drop = FALSE]
+    }
+    return(.linear_prior(a, W, target$gate, conditional, target$dynamic))
   }
-  term <- .term(a, parameter)
-  mapped <- .map_contributions(a, .term_matrix(a, term, standardized), term)
+  term <- .term(a, parsed_sel$name)
+  W <- .term_matrix(a, term, standardized, keep_reference = !is.null(parsed_sel$level))
+  if (!is.null(parsed_sel$level)) {
+    matcher <- .level_selector(term, parsed_sel$level, rownames(W))
+    W <- W[matcher, , drop = FALSE]
+  }
+  mapped <- .map_contributions(a, W, term)
   .linear_prior(a, mapped$weights, term, conditional, mapped$dynamic)
 }
 
@@ -201,10 +236,29 @@
       x <- x[keep_x]
     }
     y <- numeric(length(x))
+    keep_pt <- rep(TRUE, length(x))
     for (p in smooth) {
       at <- x / p$multiplier
-      density <- .prior_pdf(p$law, at)
+      density <- tryCatch(.prior_pdf(p$law, at), BayesTools_linear_target_unavailable = function(e) {
+        if (!is.null(window)) stop(e)
+        vapply(at, function(v) {
+          tryCatch(.prior_pdf(p$law, v), BayesTools_linear_target_unavailable = function(e2) NA_real_)
+        }, numeric(1L))
+      })
+      if (anyNA(density)) {
+        keep_pt <- keep_pt & !is.na(density)
+        density[is.na(density)] <- 0
+      }
       y <- y + p$mass * density / abs(p$multiplier)
+    }
+    if (!all(keep_pt)) {
+      x <- x[keep_pt]
+      y <- y[keep_pt]
+    }
+    if (is.null(window) && any(!is.finite(y)) && sum(is.finite(y)) >= 2L) {
+      fin_y <- is.finite(y)
+      x <- x[fin_y]
+      y <- y[fin_y]
     }
     result <- convert(x)
     image <- result$value
@@ -400,7 +454,7 @@ plot_prior <- function(x, ...) UseMethod("plot_prior")
     }
     return(if (x$kind == "none") "None" else paste(x$kind, .law_label(x$law, digits = digits)))
   }
-  if (x$distribution %in% c("integrated", "beta_product_scale", "scale_shift", "mapped", "product", "rotation", "direction")) return(x$label)
+  if (x$distribution %in% c("bt_linear", "integrated", "beta_product_scale", "scale_shift", "mapped", "product", "rotation", "direction")) return(x$label)
   if (inherits(x, "bt_dirichlet")) return(paste("Dirichlet", paste(x$parameters$alpha, collapse = ", ")))
   if (inherits(x, "structured_law")) {
     if (x$distribution == "ordered") {

@@ -541,7 +541,109 @@
   c(max(0, lo), hi)
 }
 
+.bt_linear_curve_range <- function(law) {
+  cont_cdf <- function(x) {
+    p <- BayesTools::bt_linear_partition(law$model, law$weights, x,
+                                         conditional = law$conditional, event = law$event)[1L]
+    if (length(law$atom_locs)) {
+      p <- p - sum(law$atom_probs[law$atom_locs < x])
+    }
+    p / law$cont_mass
+  }
+  lo_b <- if (is.finite(law$lower)) law$lower else {
+    v <- -1
+    while (cont_cdf(v) > 5e-4 && v > -1e6) v <- 2 * v
+    v
+  }
+  hi_b <- if (is.finite(law$upper)) law$upper else {
+    v <- 1
+    while (cont_cdf(v) < 1 - 5e-4 && v < 1e6) v <- 2 * v
+    v
+  }
+  find_q <- function(target, fallback) {
+    f_lo <- cont_cdf(lo_b) - target
+    f_hi <- cont_cdf(hi_b) - target
+    if (!is.finite(f_lo) || !is.finite(f_hi) || f_lo * f_hi > 0) return(fallback)
+    tol <- 1e-10 * max(1, hi_b - lo_b)
+    stats::uniroot(function(x) cont_cdf(x) - target, c(lo_b, hi_b), tol = tol)$root
+  }
+  valid_density <- function(x) {
+    d <- tryCatch(BayesTools::bt_linear_density(law$model, law$weights, x,
+                                                conditional = law$conditional, event = law$event)$density,
+                  error = function(e) NA_real_)
+    length(d) == 1L && is.finite(d)
+  }
+  q_lo <- find_q(0.001, lo_b)
+  q_hi <- find_q(0.999, hi_b)
+  if (is.finite(law$lower) && valid_density(law$lower)) q_lo <- law$lower
+  if (is.finite(law$upper) && valid_density(law$upper)) q_hi <- law$upper
+  span <- max(1e-8, hi_b - lo_b)
+  if (!valid_density(q_lo)) {
+    for (step in c(1e-8, 1e-6, 1e-4, 1e-2)) {
+      cand <- q_lo + step * span
+      if (cand < q_hi && valid_density(cand)) { q_lo <- cand; break }
+    }
+  }
+  if (!valid_density(q_hi)) {
+    for (step in c(1e-8, 1e-6, 1e-4, 1e-2)) {
+      cand <- q_hi - step * span
+      if (cand > q_lo && valid_density(cand)) { q_hi <- cand; break }
+    }
+  }
+  c(q_lo, q_hi)
+}
+
+.bt_linear_prior_parts <- function(model, active, event, conditional) {
+  part <- BayesTools::bt_linear_partition(model, active, numeric(0), conditional = conditional,
+                                          event = event, separate_atoms = TRUE,
+                                          eval_weights = list(active))
+  out <- list()
+  atom_locs <- numeric(0)
+  atom_probs <- numeric(0)
+  if (length(part$atoms)) {
+    locs <- vapply(part$atoms, function(at) at$values[[1L]], numeric(1))
+    probs <- vapply(part$atoms, function(at) at$probability, numeric(1))
+    u_locs <- unique(locs)
+    for (u in u_locs) {
+      m <- sum(probs[locs == u])
+      if (m > 0) {
+        out[[length(out) + 1L]] <- .prior_component(prior("point", list(u)), mass = m)
+        atom_locs <- c(atom_locs, u)
+        atom_probs <- c(atom_probs, m)
+      }
+    }
+  }
+  p_cont <- part$continuous[1L]
+  if (p_cont > 0) {
+    supp <- BayesTools::bt_continuous_support(model, active, conditional, event)
+    singular <- FALSE
+    if (supp[1L] <= 0 && supp[2L] >= 0) {
+      p0 <- tryCatch(BayesTools::bt_linear_probability(model, active, 0,
+                                                       conditional = conditional, event = event),
+                     error = function(e) NULL)
+      singular <- !is.null(p0) && is.infinite(p0$density)
+    }
+    law <- list(
+      distribution = "bt_linear",
+      model = model,
+      weights = active,
+      conditional = conditional,
+      event = event,
+      cont_mass = p_cont,
+      atom_locs = atom_locs,
+      atom_probs = atom_probs,
+      lower = supp[1L],
+      upper = supp[2L],
+      singular = singular,
+      label = "ordered linear projection"
+    )
+    out[[length(out) + 1L]] <- .prior_component(law, mass = p_cont)
+  }
+  out
+}
+
 .curve_range <- function(law) {
+  if (law$distribution == "bt_linear") return(.bt_linear_curve_range(law))
   if (law$distribution == "beta_product_scale") return(.beta_product_scale_range(law))
   if (law$distribution == "scale_shift") {
     t_q <- BayesTools::bt_quantile(law$law, c(0.001, 0.999))
@@ -641,6 +743,22 @@
     joint <- function(laws) vapply(laws[ids], inherits, logical(1), "structured_law")
     structured <- joint(a$priors) | (!conditional & joint(a$nulls))
     if (any(structured)) {
+      ord_only <- all(vapply(ids[structured], function(id) {
+        lp <- a$priors[[id]]
+        ln <- a$nulls[[id]]
+        ok_p <- !inherits(lp, "structured_law") || identical(lp$distribution, "ordered")
+        ok_n <- is.null(ln) || !inherits(ln, "structured_law") || identical(ln$distribution, "ordered")
+        ok_p && ok_n
+      }, logical(1)))
+      if (ord_only) {
+        # Keep exact scalar bt_law display for single-unit constant/fixed-share ordered totals;
+        # use exact BayesTools::bt_linear_density for random-share levels and multi-term combinations.
+        owners_ord <- unique(a$model$groups[ids])
+        ord_info <- .ordered_contrast_info(a$model, active)
+        if (!is.null(ord_info) || length(owners_ord) > 1L) {
+          return(.bt_linear_prior_parts(a$model, active, event, conditional))
+        }
+      }
       owners <- unique(a$model$groups[ids])
       if (length(owners) != 1L) .unsupported("A projection over several structured priors")
       parts <- .coordinate_prior(a, ids[1L], conditional)
@@ -724,7 +842,11 @@
 }
 
 .prior_pdf <- function(law, x) {
-  switch(law$distribution, integrated = .integrated_values(law, x, TRUE),
+  switch(law$distribution,
+         bt_linear = BayesTools::bt_linear_density(law$model, law$weights, x,
+                                                   conditional = law$conditional,
+                                                   event = law$event)$density / law$cont_mass,
+         integrated = .integrated_values(law, x, TRUE),
          beta_product_scale = .beta_product_scale_density(law, x),
          scale_shift = vapply(x, function(at) {
            .scale_shift_law_prob(law$law, law$center, law$width, at, need = "density")[["density"]]

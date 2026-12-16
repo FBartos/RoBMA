@@ -578,7 +578,9 @@
     # through V_new or through repeated grouping labels. Retain the
     # fitted roles while resolving the new covariance graph.
     event <- .selection_plan(a$bias, a$raw_data, a$V, a$se, a$mv, a$cluster,
-                             a$selection_control, NULL, force = TRUE)
+                             a$selection_control, NULL, force = TRUE,
+                             scale = a$scale, component_scale = a$component_scale,
+                             priors = a$priors, nulls = a$nulls)
   }
   event$known <- context$V
   if (is.null(a$mv)) {
@@ -627,6 +629,7 @@
   }
   event$publication_groups <- groups
   event$partition <- .dependency_blocks(network + abs(context$V))
+  event$retained_blocks <- NULL
   target$selection <- event
   target
 }

@@ -58,12 +58,30 @@
     return(target)
   }
   level <- grepl("^[^][]+\\[[^][]+\\]$", label)
-  name <- if (level) sub("\\[.*$", "", label) else label
+  level_name <- NULL
+  if (level) {
+    name <- sub("\\[.*$", "", label)
+    level_name <- sub("^dif: ", "", sub("^[^[]+\\[([^]]+)\\]$", "\\1", label))
+  } else if (grepl("[", label, fixed = TRUE)) {
+    parts <- BayesTools::bt_tokens(label, ":")$terms
+    if (length(parts) > 1L && all(grepl("^[^][]+(\\[[^][]+\\])?$", parts))) {
+      axes <- sub("\\[.*$", "", parts)
+      has_sel <- grepl("[", parts, fixed = TRUE)
+      sel_vals <- sub("^dif: ", "", sub("^[^[]+\\[([^]]+)\\]$", "\\1", parts[has_sel]))
+      sel_axes <- sub("^(mu_|scale:|log_tau_)", "", axes[has_sel])
+      name <- paste(axes, collapse = ":")
+      level_name <- if (length(sel_axes) > 1L) paste(paste0(sel_axes, "=", sel_vals), collapse = ",") else sel_vals
+      level <- TRUE
+    } else {
+      name <- label
+    }
+  } else {
+    name <- label
+  }
   target <- .target(object, name, standardized, component = component, keep_reference = level)
   map <- target$weights
   if (level) {
-    level_name <- sub("^[^[]+\\[([^]]+)\\]$", "\\1", label)
-    matcher <- .level_selector(target$term, sub("^dif: ", "", level_name), rownames(map))
+    matcher <- .level_selector(target$term, level_name, rownames(map))
     target$weights <- .contrast_row(map, matcher)
   } else {
     if (nrow(map) != 1L) .invalid("Use a named factor level.")
@@ -308,7 +326,7 @@
                 "BayesTools_hypothesis_unavailable"), call = NULL))
   }
   if (is.infinite(prior$density)) {
-    stop(errorCondition("A point test needs a finite prior ordinate. Test a positive SD or an interval.",
+    stop(errorCondition("A point test needs a finite prior ordinate. Test an interior point or an interval.",
       class = c("BayesTools_infinite_ordinate", "BayesTools_hypothesis_ordinate", "BayesTools_hypothesis_unavailable"), call = NULL))
   }
   if (!is.finite(prior$density) || prior$density <= 0) {
@@ -870,18 +888,34 @@
   sides <- BayesTools::bt_tokens(statement, "\\s+vs\\s+")$terms
   operands <- lapply(sides, function(x) BayesTools::bt_tokens(x, "(<=|>=|==|!=|=|<|>)"))
   bare <- unique(unlist(lapply(operands, function(x) x$terms), use.names = FALSE))
-  clean <- gsub("__xXx__", ":", sub("^(mu_|scale:|log_tau_)", "", bare), fixed = TRUE)
+  unquoted <- ifelse(startsWith(bare, "\u0060") & endsWith(bare, "\u0060") & nchar(bare) >= 2L,
+                     substr(bare, 2L, nchar(bare) - 1L), bare)
+  clean <- gsub("__xXx__", ":", sub("^(\\(mu\\) |\\(log_tau\\) |mu_|scale:|log_tau_)", "", unquoted), fixed = TRUE)
   which_term <- which(clean %in% terms)
   if (length(which_term) != 1L) return(NULL)
-  name <- bare[which_term]
-  requested <- .target(object, name, standardized, component = component, keep_reference = TRUE)
+  raw_name <- bare[which_term]
+  name <- unquoted[which_term]
+  quoted <- !identical(raw_name, name)
+  target_name <- name
+  target_component <- component
+  if (startsWith(target_name, "(mu) ")) {
+    if (!target_component %in% c("auto", "location", "mods")) .invalid("A location label needs the location component.")
+    target_name <- sub("^\\(mu\\) ", "", target_name)
+    target_component <- "mods"
+  } else if (startsWith(target_name, "(log_tau) ")) {
+    if (!target_component %in% c("auto", "scale")) .invalid("A scale label needs the scale component.")
+    target_name <- paste0("log_tau_", sub("^\\(log_tau\\) ", "", target_name))
+    target_component <- "scale"
+  }
+  requested <- .target(object, target_name, standardized, component = target_component, keep_reference = TRUE)
   labels <- rownames(requested$weights)
   if (!length(labels)) return(NULL)
   replacement <- sub("^[^[]+", name, labels)
-  values <- vapply(replacement, function(label) {
+  display_token <- if (quoted) paste0("\u0060", replacement, "\u0060") else replacement
+  values <- vapply(display_token, function(label) {
     comparisons <- vapply(operands, function(part) {
       tokens <- part$terms
-      tokens[tokens == name] <- label
+      tokens[tokens == raw_name] <- label
       left <- paste(c(rbind(tokens[-length(tokens)], part$op)), collapse = " ")
       trimws(paste(left, tokens[length(tokens)]))
     }, "")

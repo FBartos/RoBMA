@@ -453,7 +453,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
                      alternative = seq_along(branches) > length(bias_null))
   selection <- NULL
   if (length(bias$cuts) > 2L) {
-    selection <- .selection_plan(bias, data, V, se, random, cluster, selection_control, weights, force = separate)
+    selection <- .selection_plan(bias, data, V, se, random, cluster, selection_control, weights, force = separate,
+                                 scale = scale$design, component_scale = component_scale,
+                                 priors = variance$priors, nulls = variance$nulls)
     if (is.null(selection) && !is.null(V)) {
       random <- .selection_sources(random)
       if (!is.null(random$between)) cluster <- as.integer(random$terms[[random$between]])

@@ -149,7 +149,32 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
     }
   }
   if (!is.null(transform)) {
-    out <- .effect_transform(out, transform$measure, transform$output_measure, transform$transform)
+    to <- if (is.null(transform$output_measure)) transform$measure else .normalize_effect_measure(transform$output_measure)
+    link <- .normalize_effect_transform(transform$transform)
+    if (!identical(transform$measure, to) || link != "IDENTITY") {
+      fin <- is.finite(out)
+      if (any(fin)) {
+        out[fin] <- .effect_transform(out[fin], transform$measure, transform$output_measure, transform$transform)
+      }
+      if (any(!fin)) {
+        if (transform$measure == "COR" && !identical(transform$measure, to)) {
+          .invalid("A converted correlation must lie strictly inside (-1, 1).")
+        }
+        .effect_transform(0, transform$measure, transform$output_measure, transform$transform)
+        neg <- out == -Inf
+        pos <- out == Inf
+        if (link == "EXP") {
+          out[neg] <- 0
+          out[pos] <- Inf
+        } else if (to == "COR") {
+          out[neg] <- -1
+          out[pos] <- 1
+        } else {
+          out[neg] <- -Inf
+          out[pos] <- Inf
+        }
+      }
+    }
   }
   out
 }

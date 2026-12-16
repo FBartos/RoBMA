@@ -752,14 +752,10 @@ print.brma <- function(x, ...) {
   for (term in unique(design$terms)) {
     idx <- which(design$terms == term)
     key <- if (term == "intercept") "tau" else paste0("scale:",term)
-    vals <- Z[,idx,drop=FALSE]
-    labels <- if (term == "intercept") "exp(intercept)" else rep(term,length(idx))
-    if (term %in% names(design$levels)) {
-      C <- design$contrasts[[term]][, design$columns[idx, term], drop = FALSE]
-      keep <- rowSums(abs(C)) != 0
-      vals <- vals %*% t(C[keep,,drop=FALSE])
-      labels <- paste0(term,"[",design$levels[[term]][keep],"]")
-    } else if (length(idx) > 1L || grepl(":", term, fixed = TRUE)) {
+    if (term == "intercept") {
+      vals <- Z[, idx, drop = FALSE]
+      labels <- "exp(intercept)"
+    } else {
       map <- .term_matrix(a, term, standardized = TRUE, d = design)
       vals <- Z %*% t(map)
       labels <- rownames(map)

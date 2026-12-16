@@ -115,7 +115,11 @@
         w <- sites[[gate]]$working
         w$loading <- working$loading
         w$membership <- working$membership
-        if (!is.null(working$prec_blocks)) w$prec_blocks <- working$prec_blocks
+        if (!is.null(working[["prec_blocks"]])) w$prec_blocks <- working[["prec_blocks"]]
+        if (!is.null(working$blocks) && is.null(spec$weights) && !centered_mean) {
+          w$blocks <- working$blocks
+          w$covariance <- working$covariance
+        }
         w$se <- NULL
         w$predictor <- working$predictor
         w$fixed_design <- NULL
@@ -128,6 +132,14 @@
         }
         w$blocks <- working$blocks
         w$covariance <- working$covariance
+        if (!is.null(working$eig2)) w$eig2 <- working$eig2
+        if (isTRUE(working$cholesky)) w$cholesky <- TRUE
+        w$predictor <- working$predictor
+        w$fixed_design <- NULL
+        sites[[gate]]$working <- w
+      } else if (!is.null(working[["prec"]]) && is.null(spec$weights) && !centered_mean) {
+        w <- sites[[gate]]$working
+        w$se <- NULL
         w$predictor <- working$predictor
         w$fixed_design <- NULL
         sites[[gate]]$working <- w
@@ -147,11 +159,12 @@
   terms <- vapply(sites,function(x) if (is.null(x$term)) "" else x$term,"")
   trace <- policy$sampler.probabilities
   groups <- list()
-  assign_group <- function(method, nodes, coarse=corrected) {
+  assign_group <- function(method, nodes, coarse=corrected, scale_share_mode=-1L) {
     keys <- intersect(nodes,available)
     if (!length(keys)) return()
     coarse <- coarse && !is.null(spec$selection) && any(lengths(spec$selection$partition)>1L)
-    groups[[length(groups)+1L]] <<- list(method=method,nodes=keys,coarse=coarse)
+    groups[[length(groups)+1L]] <<- list(method=method,nodes=keys,coarse=coarse,
+                                         scale_share_mode=as.integer(scale_share_mode))
     available <<- setdiff(available,keys)
   }
   if (length(trace)) for (key in trace) assign_group("FiniteReadout",key,FALSE)
@@ -204,19 +217,62 @@
                (automatic && (clustered || spec$has_mods))) {
       method <- if (joint %in% c("clustered","clustered.scale")) "JointCluster" else "LocationBlock"
       if (!"branch" %in% trace) location <- c(location,bias)
-      if (spec$has_mods && length(intersect(location,unname(spec$model$gates))) &&
+      ssm_loc <- -1L
+      if ((spec$has_mods || length(working$innovations) <= 256L) &&
+          length(intersect(location,unname(spec$model$gates))) &&
           length(working$innovations) && all(working$innovations %in% available)) {
         location <- c(location,working$innovations)
+        if (length(working$innovations) <= 256L && is.null(spec$component_scale) &&
+            !length(spec$model$aliases) && !is.null(working$scale_share_mode) &&
+            working$scale_share_mode >= 0L) {
+          scale <- names(sites)[roles=="scale"]
+          allocation <- intersect(available, names(sites)[terms=="rho" & roles=="parameter"])
+          if (length(scale)==1L && scale %in% available &&
+              ((working$scale_share_mode == 0L && !length(allocation)) ||
+               (working$scale_share_mode %in% c(1L, 2L) && length(allocation) == 1L))) {
+            location <- c(location, scale, allocation)
+            ssm_loc <- working$scale_share_mode
+          }
+        }
       }
-      assign_group(method,location)
+      assign_group(method,location,scale_share_mode=ssm_loc)
     }
     innovations <- intersect(available,names(sites)[roles=="innovation"])
     if (length(innovations) && (joint %in% c("location","clustered.scale") || automatic) &&
         length(innovations)<=256L && is.null(spec$component_scale) && !length(spec$model$aliases)) {
       scale <- names(sites)[roles=="scale"]
       if (length(scale)==1L && scale %in% available) {
-        allocation <- names(sites)[terms=="rho" & roles=="parameter"]
-        assign_group("LocationScale",c(scale,allocation,innovations))
+        allocation <- intersect(available, names(sites)[terms=="rho" & roles=="parameter"])
+        ssm_sc <- if (!is.null(working$scale_share_mode)) working$scale_share_mode else -1L
+        if (!((ssm_sc == 0L && !length(allocation)) || (ssm_sc %in% c(1L, 2L) && length(allocation) == 1L))) {
+          ssm_sc <- -1L
+        }
+        assign_group("LocationScale",c(scale,allocation,innovations),scale_share_mode=ssm_sc)
+      }
+    }
+    # Coupled retained innovation blocks (e.g., phylogenetic R or structured
+    # covariance factors) couple all coordinates through one rmapply node.
+    # Update each coupled block jointly via exact elliptical slice sampling
+    # rather than O(G) scalar RealSlicers invalidating the whole block.
+    if (!is.null(spec$selection) && is.null(spec$random_backend)) {
+      for (j in spec$selection$retained) {
+        ids <- spec$latent$indices[[paste0("context", j)]]
+        if (!length(ids)) next
+        gf <- if (!is.null(spec$selection$group_factor)) spec$selection$group_factor[[j]] else NULL
+        if (!is.null(gf) && length(ids) >= 16L) {
+          nodes <- paste0("auxiliary", ids)
+          if (all(nodes %in% available)) assign_group("EllipticalSlice", nodes)
+          next
+        }
+        rblks <- if (!is.null(spec$selection$retained_blocks)) spec$selection$retained_blocks[[j]] else NULL
+        if (length(rblks)) {
+          for (blk in rblks) {
+            if (length(blk) >= 4L) {
+              nodes <- paste0("auxiliary", ids[blk])
+              if (all(nodes %in% available)) assign_group("EllipticalSlice", nodes)
+            }
+          }
+        }
       }
     }
   }
@@ -242,6 +298,16 @@
       if (length(keys)>1L) assign_group(if (corrected) "CorrectedBlock" else "FactorSlice",keys)
     }
   }
+  corr_sel_blocks <- !is.null(spec$selection) && any(vapply(spec$selection$partition, function(r) {
+    if (length(r) <= 1L) return(FALSE)
+    K_sub <- abs(spec$selection$known[r, r, drop = FALSE])
+    if (length(spec$selection$integrated)) {
+      for (q in spec$selection$integrated) {
+        K_sub <- K_sub + abs(spec$selection$kernels[[q]][r, r, drop = FALSE])
+      }
+    }
+    sum(K_sub) > sum(diag(K_sub))
+  }, logical(1)))
   for (key in available) {
     s <- sites[[key]]
     finite <- s$role %in% c("indicator","branch")
@@ -253,7 +319,7 @@
         same <- names(Filter(function(b) b$role=="weight" && identical(b$active,s$active),sites))
       }
       assign_group(if (corrected) "GatedCorrectedBlock" else "GatedSlice",same)
-    } else if (corrected && s$role!="innovation") {
+    } else if (corrected && (s$role != "innovation" || corr_sel_blocks)) {
       assign_group(if (s$dimension>1L) "CorrectedBlock" else "CorrectedSlice",key)
     }
   }

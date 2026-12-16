@@ -1,6 +1,7 @@
 # Resolve publication identities independently of the statistical sources.
 # A random block is estimate-level iff its grouping key is one-to-one.
-.selection_plan <- function(bias, data, V, se, mv, cluster, control, weights, force = FALSE) {
+.selection_plan <- function(bias, data, V, se, mv, cluster, control, weights, force = FALSE,
+                            scale = NULL, component_scale = NULL, priors = NULL, nulls = NULL) {
   branches <- bias$branches
   active <- which(bias$kind == "selection")
   if (!length(active)) return(NULL)
@@ -74,18 +75,164 @@
   links <- dependence + abs(known)
   if (any(best)) links <- links + outer(publication, publication, "==")
   partition <- .dependency_blocks(links)
+  if (isTRUE(mv$singular)) {
+    if (!length(integrated)) {
+      .invalid("Selection with singular sampling covariance requires an integrated variance component restoring full support.")
+    }
+    if (is.null(mv$structure) && is.null(mv$components)) {
+      kernel_scale_info <- function(q) {
+        if (!is.null(component_scale)) {
+          root <- component_scale$roots[[component_scale$kernel_root[q]]]
+          if (!length(root$axis_ids)) {
+            r_law <- priors[[root$id]]
+            if (!is.null(r_law) && identical(r_law$distribution, "point") &&
+                identical(as.numeric(r_law$parameters$location), 0) && is.null(nulls[[root$id]])) {
+              return(list(zero = TRUE))
+            }
+          }
+          slope_ids <- root$ids
+          X_s <- if (length(slope_ids)) unname(root$design$matrix[, slope_ids, drop = FALSE]) else NULL
+        } else if (!is.null(scale)) {
+          slopes <- which(scale$terms != "intercept")
+          slope_ids <- scale$ids[slopes]
+          X_s <- if (length(slopes)) unname(scale$matrix[, slopes, drop = FALSE]) else NULL
+        } else {
+          slope_ids <- character(0)
+          X_s <- NULL
+        }
+        if (!length(slope_ids)) {
+          return(list(zero = FALSE, X_s = NULL, fixed = integer(0), fixed_vals = numeric(0), varying = integer(0)))
+        }
+        is_fixed <- vapply(slope_ids, function(id) {
+          law <- priors[[id]]
+          !is.null(law) && identical(law$distribution, "point") && is.null(nulls[[id]])
+        }, logical(1))
+        fixed_idx <- which(is_fixed)
+        fixed_vals <- if (length(fixed_idx)) {
+          vapply(slope_ids[fixed_idx], function(id) as.numeric(priors[[id]]$parameters$location), numeric(1))
+        } else numeric(0)
+        list(zero = FALSE, X_s = X_s, fixed = fixed_idx, fixed_vals = fixed_vals, varying = which(!is_fixed))
+      }
+      scale_infos <- lapply(integrated, kernel_scale_info)
+      for (rows in partition) {
+        if (length(rows) <= 1L) next
+        S_h <- known[rows, rows, drop = FALSE]
+        s0 <- max(abs(S_h))
+        S_norm <- if (s0 > 0) S_h / s0 else matrix(0, length(rows), length(rows))
+        param_dependent <- FALSE
+        for (idx_q in seq_along(integrated)) {
+          info_q <- scale_infos[[idx_q]]
+          if (isTRUE(info_q$zero)) next
+          K_h <- kernels[[integrated[idx_q]]][rows, rows, drop = FALSE]
+          if (max(abs(K_h)) == 0) next
+          if (length(info_q$varying)) {
+            pos_r <- which(diag(K_h) > 0)
+            if (length(pos_r) > 1L) {
+              varies <- any(vapply(info_q$varying, function(col) {
+                xv <- info_q$X_s[rows[pos_r], col]
+                any(xv != xv[1L])
+              }, logical(1)))
+              if (varies) {
+                param_dependent <- TRUE
+                break
+              }
+            }
+          }
+          if (length(info_q$fixed)) {
+            log_d <- drop(info_q$X_s[rows, info_q$fixed, drop = FALSE] %*% info_q$fixed_vals)
+            d_fixed <- exp(log_d - mean(log_d))
+            K_h <- K_h * tcrossprod(d_fixed)
+          }
+          sq <- max(abs(K_h))
+          if (sq > 0) S_norm <- S_norm + K_h / sq
+        }
+        if (param_dependent) next
+        ev_h <- eigen(S_norm, symmetric = TRUE, only.values = TRUE)$values
+        if (min(ev_h) <= max(ev_h) * length(rows) * .Machine$double.eps * 10) {
+          .invalid("Selection with singular sampling covariance requires an integrated variance component restoring full support.")
+        }
+      }
+    }
+  }
   # A single membership kernel has one independent standard Normal
   # per group. Restrict its graph dependencies to those groups.
+  # For general retained sources, partition by connected components so
+  # JAGS builds and factorizes only local covariance blocks.
   membership <- setNames(vector("list", length(keys)), keys)
+  group_factor <- setNames(vector("list", length(keys)), keys)
+  retained_blocks <- setNames(vector("list", length(keys)), keys)
+  psd_chol_lower <- function(M) {
+    G <- nrow(M)
+    if (!all(is.finite(M))) return(NULL)
+    d_raw <- diag(M)
+    if (any(d_raw < 0)) return(NULL)
+    s_max <- max(abs(M))
+    if (s_max == 0) {
+      L <- matrix(0, G, G)
+      Lt <- t(L)
+      return(list(L = unname(L), L_packed = as.numeric(Lt[row(Lt) <= col(Lt)])))
+    }
+    M_n <- M / s_max
+    L_n <- tryCatch(t(chol(M_n)), error = function(e) NULL)
+    if (is.null(L_n)) {
+      L_n <- matrix(0, G, G)
+      for (j in seq_len(G)) {
+        d_jj <- M_n[j, j]
+        s <- d_jj - if (j > 1L) sum(L_n[j, seq_len(j - 1L)]^2) else 0
+        if (d_jj == 0) {
+          if (abs(s) > 1e-12) return(NULL)
+          next
+        }
+        tol_j <- 1e-12 * d_jj
+        if (s < -tol_j) return(NULL)
+        if (s <= tol_j) next
+        d <- sqrt(s)
+        L_n[j, j] <- d
+        if (j < G) {
+          rows <- (j + 1L):G
+          prev <- if (j > 1L) drop(L_n[rows, seq_len(j - 1L), drop = FALSE] %*% L_n[j, seq_len(j - 1L)]) else 0
+          L_n[rows, j] <- (M_n[rows, j] - prev) / d
+        }
+      }
+      R_rec <- tcrossprod(L_n)
+      if (!all(is.finite(R_rec)) || max(abs(R_rec - M_n)) > 1e-10) return(NULL)
+      d_n <- diag(M_n)
+      pos <- d_n > 0
+      if (any(pos) && any(abs(diag(R_rec)[pos] - d_n[pos]) > 1e-10 * d_n[pos])) return(NULL)
+    }
+    L <- sqrt(s_max) * L_n
+    Lt <- t(L)
+    list(L = unname(L), L_packed = as.numeric(Lt[row(Lt) <= col(Lt)]))
+  }
   for (j in retained) {
     which_kernel <- which(owner == j)
-    if (length(which_kernel) != 1L) next
-    labels <- if (!is.null(mv)) mv$terms[[j]] else if (levels[j] == "estimate") seq_len(n) else cluster
-    ids <- match(labels, unique(labels))
-    if (all(kernels[[which_kernel]] == outer(ids,ids,"=="))) membership[[j]] <- ids
+    if (length(which_kernel) == 1L) {
+      labels <- if (!is.null(mv)) mv$terms[[j]] else if (levels[j] == "estimate") seq_len(n) else cluster
+      ids <- match(labels, unique(labels))
+      K <- kernels[[which_kernel]]
+      if (all(K == outer(ids, ids, "=="))) {
+        membership[[j]] <- ids
+        next
+      }
+      G <- max(ids)
+      first_occ <- match(seq_len(G), ids)
+      R_small <- K[first_occ, first_occ, drop = FALSE]
+      s_r <- max(abs(R_small))
+      tol <- if (s_r == 0) 0 else 1e-12 * s_r
+      if (max(abs(K - R_small[ids, ids, drop = FALSE])) <= tol &&
+          max(abs(R_small - t(R_small))) <= tol) {
+        ch <- psd_chol_lower(R_small)
+        if (!is.null(ch)) {
+          group_factor[[j]] <- list(index = ids, G = G, L = ch$L, L_packed = ch$L_packed)
+          next
+        }
+      }
+    }
+    adj <- Reduce("+", lapply(kernels[which_kernel], abs), init = matrix(0, n, n))
+    retained_blocks[[j]] <- lapply(.dependency_blocks(adj), sort)
   }
   list(roles = role, best = best, ranks = ranks, control = control, publication_groups = publication,
-       membership = membership,
+       membership = membership, group_factor = group_factor, retained_blocks = retained_blocks,
        publication_variable = variable, partition = partition, source_roles = source_roles,
        keys = keys, owner = owner, integrated = integrated, retained = retained, sampling = sampling,
        kernels = kernels, expressions = expressions, known = known)
@@ -101,7 +248,9 @@
   }
   for (j in plan$retained) {
     ids <- plan$membership[[j]]
-    add(paste0("context",j), if (is.null(ids)) n else max(ids))
+    gf <- plan$group_factor[[j]]
+    size <- if (!is.null(ids)) max(ids) else if (!is.null(gf)) gf$G else n
+    add(paste0("context", j), size)
   }
   if (plan$sampling) add("samplingContext", 2L*n)
   list(laws = laws, indices = fields)
@@ -118,10 +267,15 @@
   n <- length(a$y)
   region <- a$bias$region
   region[a$bias$exempt] <- 0L
-  args <- list(selectionRanks = s$ranks, threshold = a$bias$z[-c(1L,length(a$bias$z))],
-               thresholdReflected = as.numeric(a$bias$reflected_flags),
-               selectSE = a$se, selectEligible = as.numeric(!a$bias$exempt),
-               selOptions = t(vapply(s$best, function(b) .selection_options(a, b), numeric(7))))
+  unisel_ok <- !s$sampling && !any(s$best) && all(lengths(s$partition) == 1L)
+  const_spread <- is.null(a$scale) && is.null(a$component_scale)
+  args <- list(selectSE = a$se, selectEligible = as.numeric(!a$bias$exempt))
+  if (!unisel_ok) {
+    args$selectionRanks <- s$ranks
+    args$threshold <- a$bias$z[-c(1L, length(a$bias$z))]
+    args$thresholdReflected <- as.numeric(a$bias$reflected_flags)
+    args$selOptions <- t(vapply(s$best, function(b) .selection_options(a, b), numeric(7)))
+  }
   code <- character()
   if (length(s$expressions)) code <- sprintf("shape[%d] <- %s", seq_along(s$expressions), s$expressions)
   addition <- ""
@@ -130,88 +284,335 @@
     indices <- which(s$owner == j)
     node <- if (is.null(a$component_scale)) "spread" else a$component_scale$roots[[a$component_scale$block_root[j]]]$node
     if (!is.null(s$membership[[j]])) {
-      args[[paste0("group",j)]] <- s$membership[[j]]
-      loading <- paste0(node, "[i]*sqrt(shape[", indices, "])")
-      if (length(s$retained)==1L && is.null(a$random_backend) && !s$sampling &&
-          all(lengths(s$partition)==1L) && a$has_mods && a$averaged) {
-        ids <- a$latent$indices[[paste0("context",j)]]
-        code <- c(code, sprintf("for(i in 1:N){ selClusterLoading[i] <- %s }", loading))
-        addition <- paste0(addition, " + selClusterLoading[i]*context",j,"[group",j,"[i]]")
-        cluster <- list(predictor="selectedMean", loading="selClusterLoading[]",
-                        membership=s$membership[[j]], innovations=paste0("auxiliary",ids))
+      args[[paste0("group", j)]] <- s$membership[[j]]
+      if (const_spread) {
+        sc_node <- sprintf("retScale%d", j)
+        code <- c(code, sprintf("%s <- tau * sqrt(shape[%d])", sc_node, indices))
+        loading <- sc_node
       } else {
-        addition <- paste0(addition, " + ", loading, "*context",j,"[group",j,"[i]]")
+        loading <- paste0(node, "[i]*sqrt(shape[", indices, "])")
+      }
+      mem <- s$membership[[j]]
+      expr_j <- s$expressions[indices]
+      ssm <- if (!const_spread) -1L else if (identical(expr_j, "rho")) 1L else if (identical(expr_j, "1 - rho")) 2L else if (identical(expr_j, "1")) 0L else -1L
+      blocks_within_cluster <- all(vapply(s$partition, function(r) length(unique(mem[r])) == 1L, logical(1)))
+      if (length(s$retained) == 1L && is.null(a$random_backend) && !s$sampling &&
+          blocks_within_cluster && (a$averaged || const_spread)) {
+        ids <- a$latent$indices[[paste0("context", j)]]
+        if (const_spread) {
+          addition <- paste0(addition, " + ", loading, "*context", j, "[group", j, "[i]]")
+          cluster <- list(predictor = "selectedMean", loading = loading,
+                          membership = mem, innovations = paste0("auxiliary", ids),
+                          scale_share_mode = ssm)
+        } else {
+          code <- c(code, sprintf("for(i in 1:N){ selClusterLoading[i] <- %s }", loading))
+          addition <- paste0(addition, " + selClusterLoading[i]*context", j, "[group", j, "[i]]")
+          cluster <- list(predictor = "selectedMean", loading = "selClusterLoading[]",
+                          membership = mem, innovations = paste0("auxiliary", ids),
+                          scale_share_mode = ssm)
+        }
+      } else {
+        addition <- paste0(addition, " + ", loading, "*context", j, "[group", j, "[i]]")
       }
       next
     }
-    key <- paste0("contextK", j)
-    args[[key]] <- array(unlist(s$kernels[indices]), c(n, n, length(indices)))
-    factors <- sprintf("shape[%d:%d]", min(indices), max(indices))
-    code <- c(code, "for(i in 1:N){for(k in 1:N){",
-      sprintf("contextM%d[i,k] <- inprod(%s,%s[i,k,])", j, factors, key), "}}",
-      sprintf("contextU%d[1:N] <- rmproject(contextM%d[,], context%d[])", j, j, j))
-    addition <- paste0(addition, " + ",node,"[i]*contextU",j,"[i]")
+    gf <- if (!is.null(s$group_factor)) s$group_factor[[j]] else NULL
+    if (!is.null(gf)) {
+      args[[paste0("group", j)]] <- gf$index
+      args[[paste0("contextL", j)]] <- gf$L_packed
+      code <- c(code, sprintf("contextG%d[1:%d] <- rmapply(contextL%d[], context%d[1:%d])",
+                              j, gf$G, j, j, gf$G))
+      if (const_spread) {
+        sc_node <- sprintf("retScale%d", j)
+        code <- c(code, sprintf("%s <- tau * sqrt(shape[%d])", sc_node, indices))
+        loading <- sc_node
+      } else {
+        loading <- paste0(node, "[i]*sqrt(shape[", indices, "])")
+      }
+      addition <- paste0(addition, " + ", loading, "*contextG", j, "[group", j, "[i]]")
+      next
+    }
+    blocks <- if (!is.null(s$retained_blocks) && !is.null(s$retained_blocks[[j]])) {
+      s$retained_blocks[[j]]
+    } else {
+      lapply(.dependency_blocks(Reduce("+", lapply(s$kernels[indices], abs), init = matrix(0, n, n))), sort)
+    }
+    if (length(indices) == 1L) {
+      w_node <- sprintf("shape[%d]", indices)
+    } else if (identical(indices, seq.int(min(indices), max(indices)))) {
+      w_node <- sprintf("shape[%d:%d]", min(indices), max(indices))
+    } else {
+      for (p in seq_along(indices)) {
+        code <- c(code, sprintf("contextW%d[%d] <- shape[%d]", j, p, indices[p]))
+      }
+      w_node <- sprintf("contextW%d[]", j)
+    }
+    for (b in seq_along(blocks)) {
+      rows_b <- blocks[[b]]
+      m_b <- length(rows_b)
+      if (m_b == 1L) {
+        k_vals <- vapply(s$kernels[indices], function(K) K[rows_b, rows_b], numeric(1))
+        if (length(indices) == 1L) {
+          code <- c(code, sprintf("contextU%d[%d] <- sqrt(max(0, %s * %.17g)) * context%d[%d]",
+                                  j, rows_b, w_node, k_vals, j, rows_b))
+        } else {
+          k_key <- sprintf("contextK%db%d", j, b)
+          args[[k_key]] <- k_vals
+          code <- c(code, sprintf("contextU%d[%d] <- sqrt(max(0, inprod(%s, %s[]))) * context%d[%d]",
+                                  j, rows_b, w_node, k_key, j, rows_b))
+        }
+        next
+      }
+      k_key <- sprintf("contextK%db%d", j, b)
+      args[[k_key]] <- as.numeric(unlist(lapply(s$kernels[indices], function(K) K[rows_b, rows_b, drop = FALSE]),
+                                         use.names = FALSE))
+      l_size <- as.integer(m_b * (m_b + 1L) / 2L)
+      l_node <- sprintf("contextL%db%d", j, b)
+      code <- c(code, sprintf("%s[1:%d] <- rmchol(%s, %s[])", l_node, l_size, w_node, k_key))
+      if (identical(rows_b, seq.int(rows_b[1L], rows_b[m_b]))) {
+        rng <- sprintf("%d:%d", rows_b[1L], rows_b[m_b])
+        code <- c(code, sprintf("contextU%d[%s] <- rmapply(%s[], context%d[%s])", j, rng, l_node, j, rng))
+      } else {
+        r_key <- sprintf("contextRows%db%d", j, b)
+        args[[r_key]] <- as.integer(rows_b)
+        code <- c(code,
+          sprintf("for(p in 1:%d){ contextZ%db%d[p] <- context%d[%s[p]] }", m_b, j, b, j, r_key),
+          sprintf("contextUb%db%d[1:%d] <- rmapply(%s[], contextZ%db%d[])", j, b, m_b, l_node, j, b),
+          sprintf("for(p in 1:%d){ contextU%d[%s[p]] <- contextUb%db%d[p] }", m_b, j, r_key, j, b))
+      }
+    }
+    addition <- paste0(addition, " + ", node, "[i]*contextU", j, "[i]")
   }
   code <- c(code, sprintf("for(i in 1:N){ selectedMean[i] <- eta[i]%s + %d*selectEligible[i]*(PET*selectSE[i] + PEESE*selectSE[i]^2) }",
                           addition, a$bias$sign))
+  if (unisel_ok) {
+    v_diag <- diag(s$known)
+    if (!length(s$integrated)) {
+      args$prec <- as.numeric(1 / v_diag)
+    } else {
+      code <- c(code, sprintf("inside[%d] <- shape[%d]", seq_along(s$integrated), s$integrated))
+      args$selV <- as.numeric(v_diag)
+      diags <- lapply(s$kernels[s$integrated], diag)
+      const_diag <- all(vapply(diags, function(d) all(d == d[1L]), logical(1)))
+      if (const_spread && const_diag) {
+        terms <- vapply(seq_along(s$integrated), function(q) {
+          c0 <- diags[[q]][1L]
+          if (c0 == 0) "" else if (c0 == 1) sprintf("inside[%d]", q) else sprintf("%.17g*inside[%d]", c0, q)
+        }, "")
+        terms <- terms[nzchar(terms)]
+        if (length(terms)) {
+          code <- c(code,
+            sprintf("selInnerVar <- pow(tau, 2) * (%s)", paste(terms, collapse = " + ")),
+            "for(i in 1:N){ prec[i] <- 1 / (selV[i] + selInnerVar) }")
+        } else {
+          args$selV <- NULL
+          args$prec <- as.numeric(1 / v_diag)
+        }
+      } else if (is.null(a$component_scale)) {
+        sc_d <- vapply(diags, function(d) max(abs(d)), numeric(1))
+        if (any(sc_d > 0 & sc_d < 1e-8)) {
+          norm_d <- Map(function(d, sc) if (sc > 0) d / sc else d, diags, sc_d)
+          args$selDiag <- matrix(unlist(norm_d), nrow = n, ncol = length(s$integrated))
+          terms <- vapply(seq_along(s$integrated), function(q) {
+            if (sc_d[q] == 0) "" else if (sc_d[q] == 1) sprintf("pow(spread[i], 2) * inside[%d] * selDiag[i,%d]", q, q)
+            else sprintf("pow(spread[i] * %.17g, 2) * inside[%d] * selDiag[i,%d]", sqrt(sc_d[q]), q, q)
+          }, "")
+          terms <- terms[nzchar(terms)]
+          code <- c(code, sprintf("for(i in 1:N){ prec[i] <- 1 / (selV[i] + %s) }",
+                                  if (length(terms)) paste(terms, collapse = " + ") else "0"))
+        } else {
+          args$selDiag <- matrix(unlist(diags), nrow = n, ncol = length(s$integrated))
+          code <- c(code, "for(i in 1:N){ prec[i] <- 1 / (selV[i] + pow(spread[i], 2) * inprod(inside[], selDiag[i,])) }")
+        }
+      } else {
+        nodes <- vapply(a$component_scale$roots, function(root) root$node, "")
+        k_nodes <- nodes[a$component_scale$kernel_root[s$integrated]]
+        sc_d <- vapply(diags, function(d) max(abs(d)), numeric(1))
+        norm_d <- Map(function(d, sc) if (sc > 0 && sc < 1e-8) d / sc else d, diags, sc_d)
+        args$selDiag <- matrix(unlist(norm_d), nrow = n, ncol = length(s$integrated))
+        terms <- vapply(seq_along(k_nodes), function(q) {
+          if (sc_d[q] > 0 && sc_d[q] < 1e-8) {
+            sprintf("pow(%s[i] * %.17g, 2) * inside[%d] * selDiag[i,%d]", k_nodes[q], sqrt(sc_d[q]), q, q)
+          } else {
+            sprintf("pow(%s[i], 2) * inside[%d] * selDiag[i,%d]", k_nodes[q], q, q)
+          }
+        }, "")
+        code <- c(code, sprintf("for(i in 1:N){ prec[i] <- 1 / (selV[i] + %s) }", paste(terms, collapse = " + ")))
+      }
+    }
+    bins <- length(a$bias$cuts) - 1L
+    loc_name <- "selectedMean"
+    if (a$bias$sign < 0) {
+      code <- c(code, "for(i in 1:N){ selLoc[i] <- -selectedMean[i] }")
+      loc_name <- "selLoc"
+    }
+    y_signed <- as.numeric(a$bias$sign * a$y)
+    if (bins == 1L || all(a$bias$exempt)) {
+      args$obsUni <- y_signed
+      code <- c(code, sprintf("for(i in 1:N){ obsUni[i] ~ dnorm(%s[i], prec[i]) }", loc_name))
+    } else {
+      args$cutoff <- as.numeric(a$bias$z[2:bins])
+      args$selPower <- rep(1, n)
+      reg_num <- as.numeric(region)
+      elig_num <- as.numeric(!a$bias$exempt)
+      # Partition drmunisel by the finest pure-membership retained cluster for O(cluster_size) DAG updates.
+      mem_nonnull <- Filter(Negate(is.null), s$membership)
+      if (!length(mem_nonnull)) {
+        args$obsUni <- y_signed
+        args$selReg <- reg_num
+        code <- c(code, sprintf(
+          "obsUni[1:N] ~ drmunisel(%s[], prec[], selectSE[], cutoff[], w[branch,], selReg[], selectEligible[], selPower[])",
+          loc_name))
+      } else {
+        best_mem <- mem_nonnull[[which.max(vapply(mem_nonnull, max, integer(1)))]]
+        groups <- split(seq_len(n), best_mem)
+        all_contig <- all(vapply(groups, function(r) identical(r, seq.int(r[1L], r[length(r)])), logical(1)))
+        if (all_contig) {
+          args$obsUni <- y_signed
+          args$selReg <- reg_num
+          for (r in groups) {
+            rng <- sprintf("%d:%d", r[1L], r[length(r)])
+            code <- c(code, sprintf(
+              "obsUni[%s] ~ drmunisel(%s[%s], prec[%s], selectSE[%s], cutoff[], w[branch,], selReg[%s], selectEligible[%s], selPower[%s])",
+              rng, loc_name, rng, rng, rng, rng, rng, rng))
+          }
+        } else {
+          args$selPower <- NULL
+          for (g in seq_along(groups)) {
+            r <- groups[[g]]
+            m <- length(r)
+            args[[sprintf("obsC%d", g)]] <- y_signed[r]
+            args[[sprintf("seC%d", g)]] <- as.numeric(a$se[r])
+            args[[sprintf("regC%d", g)]] <- reg_num[r]
+            args[[sprintf("eligC%d", g)]] <- elig_num[r]
+            args[[sprintf("powC%d", g)]] <- rep(1, m)
+            args[[sprintf("rowsC%d", g)]] <- as.integer(r)
+            code <- c(code,
+              sprintf("for(p in 1:%d){ locC%d[p] <- %s[rowsC%d[p]]; precC%d[p] <- prec[rowsC%d[p]] }", m, g, loc_name, g, g, g),
+              sprintf("obsC%d[1:%d] ~ drmunisel(locC%d[], precC%d[], seC%d[], cutoff[], w[branch,], regC%d[], eligC%d[], powC%d[])",
+                      g, m, g, g, g, g, g, g))
+          }
+        }
+      }
+    }
+    if (!is.null(cluster)) {
+      cluster$prec <- "prec[]"
+      working <- cluster
+    } else {
+      working <- list(predictor = "selectedMean", prec = "prec[]")
+    }
+    return(list(data = args, code = code, working = working))
+  }
   if (length(s$integrated)) code <- c(code, sprintf("inside[%d] <- shape[%d]", seq_along(s$integrated), s$integrated))
+  cov_refs <- character(length(s$partition))
   for (h in seq_along(s$partition)) {
     rows <- s$partition[[h]]
     size <- length(rows)
     key <- function(prefix) paste0(prefix, h)
     args[[key("obs")]] <- a$y[rows]
-    args[[key("whichRow")]] <- rows
     args[[key("bin")]] <- region[rows]
-    args[[key("V")]] <- s$known[rows,rows,drop=FALSE]
-    element <- "0"
-    if (length(s$integrated)) {
-      args[[key("base")]] <- array(unlist(lapply(s$kernels[s$integrated],
-        function(K) K[rows,rows,drop=FALSE])), c(size, size, length(s$integrated)))
-      if (is.null(a$component_scale)) {
-        element <- sprintf("spread[whichRow%d[i]]*spread[whichRow%d[k]]*inprod(inside[],base%d[i,k,])", h,h,h)
-      } else {
-        nodes <- vapply(a$component_scale$roots, function(root) root$node, "")
-        node <- nodes[a$component_scale$kernel_root[s$integrated]]
-        element <- paste(sprintf("%s[whichRow%d[i]]*%s[whichRow%d[k]]*inside[%d]*base%d[i,k,%d]",
-          node,h,node,h,seq_along(node),h,seq_along(node)), collapse=" + ")
-      }
+    contig <- identical(rows, seq.int(rows[1L], rows[size]))
+    if (contig) {
+      rng <- sprintf("%d:%d", rows[1L], rows[size])
+      mean_arg <- sprintf("selectedMean[%s]", rng)
+      se_arg <- sprintf("selectSE[%s]", rng)
+    } else {
+      args[[key("whichRow")]] <- as.integer(rows)
+      code <- c(code, sprintf("for(i in 1:%d){ mean%d[i] <- selectedMean[whichRow%d[i]]; se%d[i] <- selectSE[whichRow%d[i]] }",
+                              size, h, h, h, h))
+      mean_arg <- sprintf("mean%d[]", h)
+      se_arg <- sprintf("se%d[]", h)
     }
-    code <- c(code, sprintf("for(i in 1:%d){", size),
-      sprintf("mean%d[i] <- selectedMean[whichRow%d[i]]", h,h),
-      sprintf("se%d[i] <- selectSE[whichRow%d[i]]", h,h),
-      sprintf("for(k in 1:%d){inner%d[i,k] <- %s",size,h,element),
-      sprintf("M%d[i,k] <- V%d[i,k] + inner%d[i,k]", h,h,h), "}}")
+    if (!s$sampling && !length(s$integrated)) {
+      args[[key("V")]] <- s$known[rows, rows, drop = FALSE]
+      cov_arg <- sprintf("V%d[,]", h)
+      cov_refs[h] <- cov_arg
+    } else if (!s$sampling && size > 1L) {
+      args[[key("Vflat")]] <- as.numeric(s$known[rows, rows, drop = FALSE])
+      args[[key("baseFlat")]] <- as.numeric(unlist(lapply(s$kernels[s$integrated],
+        function(K) K[rows, rows, drop = FALSE]), use.names = FALSE))
+      w_arg <- if (length(s$integrated) == 1L) "inside[1]" else "inside[]"
+      if (const_spread) {
+        sd_arg <- "tau"
+      } else if (is.null(a$component_scale)) {
+        if (contig) {
+          sd_arg <- sprintf("spread[%d:%d]", rows[1L], rows[size])
+        } else {
+          code <- c(code, sprintf("for(i in 1:%d){ sdSel%d[i] <- spread[whichRow%d[i]] }", size, h, h))
+          sd_arg <- sprintf("sdSel%d[]", h)
+        }
+      } else {
+        if (is.null(args[[key("whichRow")]])) args[[key("whichRow")]] <- as.integer(rows)
+        nodes <- vapply(a$component_scale$roots, function(root) root$node, "")
+        k_nodes <- nodes[a$component_scale$kernel_root[s$integrated]]
+        for (q in seq_along(k_nodes)) {
+          off <- as.integer((q - 1L) * size)
+          code <- c(code, sprintf("for(i in 1:%d){ sdSel%d[i + %d] <- %s[whichRow%d[i]] }",
+                                  size, h, off, k_nodes[q], h))
+        }
+        sd_arg <- sprintf("sdSel%d[]", h)
+      }
+      code <- c(code, sprintf("M%d[1:%d] <- rmblockcov(Vflat%d[], %s, baseFlat%d[], %s)",
+                              h, as.integer(size * size), h, w_arg, h, sd_arg))
+      cov_arg <- sprintf("M%d[]", h)
+      cov_refs[h] <- cov_arg
+    } else {
+      args[[key("V")]] <- s$known[rows, rows, drop = FALSE]
+      if (is.null(args[[key("whichRow")]])) args[[key("whichRow")]] <- as.integer(rows)
+      element <- "0"
+      if (length(s$integrated)) {
+        args[[key("base")]] <- array(unlist(lapply(s$kernels[s$integrated],
+          function(K) K[rows, rows, drop = FALSE])), c(size, size, length(s$integrated)))
+        if (is.null(a$component_scale)) {
+          element <- sprintf("spread[whichRow%d[i]]*spread[whichRow%d[k]]*inprod(inside[],base%d[i,k,])", h, h, h)
+        } else {
+          nodes <- vapply(a$component_scale$roots, function(root) root$node, "")
+          node <- nodes[a$component_scale$kernel_root[s$integrated]]
+          element <- paste(sprintf("%s[whichRow%d[i]]*%s[whichRow%d[k]]*inside[%d]*base%d[i,k,%d]",
+            node, h, node, h, seq_along(node), h, seq_along(node)), collapse = " + ")
+        }
+      }
+      code <- c(code, sprintf("for(i in 1:%d){for(k in 1:%d){", size, size),
+        sprintf("inner%d[i,k] <- %s", h, element),
+        sprintf("M%d[i,k] <- V%d[i,k] + inner%d[i,k]", h, h, h), "}}")
+      cov_arg <- sprintf("M%d[,]", h)
+      cov_refs[h] <- cov_arg
+    }
     control <- "selOptions"
     if (any(s$best) && length(unique(s$publication_groups[rows])) > 1L) {
       control <- key("publicationControl")
       settings <- args$selOptions
       settings[s$best, 2L] <- 2
-      args[[control]] <- cbind(settings, matrix(s$publication_groups[rows], nrow(settings), length(rows), byrow=TRUE))
+      args[[control]] <- cbind(settings, matrix(s$publication_groups[rows], nrow(settings), length(rows), byrow = TRUE))
     }
     extra <- ""
     if (s$sampling) {
-      code <- c(code, sprintf("for(i in 1:%d){",size),
-        sprintf("innovation%d[i] <- samplingContext[whichRow%d[i]]",h,h),
-        sprintf("innovation%d[i+%d] <- samplingContext[N+whichRow%d[i]]",h,size,h), "}")
-      extra <- sprintf(", V%d[,],inner%d[,],innovation%d[]", h,h,h)
+      code <- c(code, sprintf("for(i in 1:%d){", size),
+        sprintf("innovation%d[i] <- samplingContext[whichRow%d[i]]", h, h),
+        sprintf("innovation%d[i+%d] <- samplingContext[N+whichRow%d[i]]", h, size, h), "}")
+      extra <- sprintf(", V%d[,],inner%d[,],innovation%d[]", h, h, h)
     }
-    code <- c(code, sprintf(paste0("obs%d[1:%d] ~ %s(mean%d[],M%d[,],se%d[],threshold[],w[branch,],",
-      "selectionRanks[branch,],bin%d[],%s[branch,],thresholdReflected[]%s)"), h,size,
-      if (s$sampling) "drmconditioned" else "drmselected", h,h,h,h,control,extra))
+    code <- c(code, sprintf(paste0("obs%d[1:%d] ~ %s(%s,%s,%s,threshold[],w[branch,],",
+      "selectionRanks[branch,],bin%d[],%s[branch,],thresholdReflected[]%s)"), h, size,
+      if (s$sampling) "drmconditioned" else "drmselected", mean_arg, cov_arg, se_arg, h, control, extra))
   }
-  if (!any(grepl("selOptions",code,fixed=TRUE))) args$selOptions <- NULL
+  if (!any(grepl("selOptions", code, fixed = TRUE))) args$selOptions <- NULL
   # A non-best branch shares the data matrix but ignores group IDs.
-  for (name in grep("^publicationControl",names(args),value=TRUE)) {
+  for (name in grep("^publicationControl", names(args), value = TRUE)) {
     args[[name]][!s$best, 2L] <- 3
   }
   working <- if (!s$sampling) {
-    list(blocks=s$partition, predictor="selectedMean", covariance=sprintf("M%d[,]",seq_along(s$partition)))
+    list(blocks = s$partition, predictor = "selectedMean", covariance = cov_refs)
   }
   if (!is.null(cluster)) {
-    # Map each 1x1 block variance back to original observation order.
-    pb <- character(n)
-    pb[unlist(s$partition)] <- sprintf("M%d[1,1]", seq_along(s$partition))
-    cluster$prec_blocks <- pb
+    if (all(lengths(s$partition) == 1L)) {
+      pb <- character(n)
+      pb[unlist(s$partition)] <- sub("\\[,\\]$", "[1,1]", cov_refs)
+      cluster$prec_blocks <- pb
+    } else {
+      cluster$blocks <- s$partition
+      cluster$covariance <- cov_refs
+    }
     working <- cluster
   }
   list(data = args, code = code, working = working)

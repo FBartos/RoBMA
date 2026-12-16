@@ -357,7 +357,7 @@
     node <- function(id) paste0(base, id)
     centered <- kind$mode != "noncentered"
     diag_K <- all(K[row(K) != col(K)] == 0)
-    if (!(centered && diag_K)) data[[node("G")]] <- K
+    if (!diag_K) data[[node("G")]] <- K
     if (!absorbed_parent[j]) {
       data[[node("Z")]] <- Z
       data[[node("Group")]] <- group
@@ -418,6 +418,40 @@
       code <- c(code,
         sprintf("for(l in 1:%d){ %s[l] <- (%s[l] - %s[l]) / %s }",
                 size, node("Unit"), node("B"), node("Mean"), kind$root))
+    } else if (diag_K) {
+      # Independent groups: avoid building a dense (G*p) x (G*p) Kronecker
+      # covariance and running an O((G*p)^3) Cholesky per MCMC iteration.
+      g_diag <- pmax(0, diag(K))
+      unit_diag <- all(abs(g_diag - 1) <= 1e-12)
+      if (p == 1L) {
+        if (unit_diag) {
+          code <- c(code,
+            sprintf("for(g in 1:%d){ %s[g] ~ dnorm(0,1); %s[g] <- sqrt(%s[1,1]) * %s[g] }",
+                    nrow(K), node("Raw"), node("Unit"), node("C"), node("Raw")))
+        } else {
+          data[[node("Gdiag")]] <- g_diag
+          code <- c(code,
+            sprintf("for(g in 1:%d){ %s[g] ~ dnorm(0,1); %s[g] <- sqrt(%s[g] * %s[1,1]) * %s[g] }",
+                    nrow(K), node("Raw"), node("Unit"), node("Gdiag"), node("C"), node("Raw")))
+        }
+      } else {
+        code <- c(code,
+          sprintf("for(l in 1:%d){ %s[l] ~ dnorm(0,1) }", size, node("Raw")),
+          sprintf("for(g in 1:%d){ for(c in 1:%d){ %s[g,c] <- %s[(g-1)*%d+c] }}",
+                  nrow(K), p, node("RawMat"), node("Raw"), p),
+          sprintf("for(g in 1:%d){ %s[g,1:%d] <- rmproject(%s[,], %s[g,1:%d]) }",
+                  nrow(K), node("UnitMat"), p, node("C"), node("RawMat"), p))
+        if (unit_diag) {
+          code <- c(code,
+            sprintf("for(g in 1:%d){ for(c in 1:%d){ %s[(g-1)*%d+c] <- %s[g,c] }}",
+                    nrow(K), p, node("Unit"), p, node("UnitMat")))
+        } else {
+          data[[node("Gdiag")]] <- sqrt(g_diag)
+          code <- c(code,
+            sprintf("for(g in 1:%d){ for(c in 1:%d){ %s[(g-1)*%d+c] <- %s[g] * %s[g,c] }}",
+                    nrow(K), p, node("Unit"), p, node("Gdiag"), node("UnitMat")))
+        }
+      }
     } else {
       code <- c(code, sprintf("for(g in 1:%d){ for(h in 1:%d){", nrow(K), nrow(K)),
         sprintf("for(c1 in 1:%d){ for(c2 in 1:%d){", p, p),
@@ -457,10 +491,45 @@
     data$eligible <- as.numeric(!a$bias$exempt)
     eta <- paste0(eta, " + ", a$bias$sign, "*eligible[i]*(PET*se[i] + PEESE*se[i]^2)")
   }
-  data$sampleY <- a$y
-  data$samplePrecision <- chol2inv(chol(a$V))
-  code <- c(code, sprintf("for(i in 1:N){ sampledMean[i] <- %s }", eta),
-            "sampleY[1:N] ~ dmnorm(sampledMean[],samplePrecision[,])")
+  code <- c(code, sprintf("for(i in 1:N){ sampledMean[i] <- %s }", eta))
+  diag_V <- all(a$V[row(a$V) != col(a$V)] == 0)
+  if (diag_V) {
+    data$sampleY <- a$y
+    data$samplePrec <- 1 / diag(a$V)
+    code <- c(code, "for(i in 1:N){ sampleY[i] ~ dnorm(sampledMean[i], samplePrec[i]) }")
+  } else {
+    v_blocks <- .dependency_blocks(abs(a$V))
+    if (length(v_blocks) > 1L) {
+      singletons <- unlist(v_blocks[lengths(v_blocks) == 1L], use.names = FALSE)
+      if (length(singletons)) {
+        data$sampleYs <- a$y[singletons]
+        data$samplePrecs <- 1 / diag(a$V)[singletons]
+        data$sampleIdxS <- as.integer(singletons)
+        code <- c(code, sprintf("for(i in 1:%d){ sampleYs[i] ~ dnorm(sampledMean[sampleIdxS[i]], samplePrecs[i]) }",
+                                length(singletons)))
+      }
+      multi <- v_blocks[lengths(v_blocks) > 1L]
+      for (k in seq_along(multi)) {
+        idx <- multi[[k]]
+        m <- length(idx)
+        data[[paste0("sampleY", k)]] <- a$y[idx]
+        data[[paste0("samplePrec", k)]] <- chol2inv(chol(a$V[idx, idx, drop = FALSE]))
+        if (identical(as.integer(idx), seq.int(idx[1L], idx[m]))) {
+          code <- c(code, sprintf("sampleY%d[1:%d] ~ dmnorm(sampledMean[%d:%d], samplePrec%d[,])",
+                                  k, m, idx[1L], idx[m], k))
+        } else {
+          data[[paste0("sampleIdx", k)]] <- as.integer(idx)
+          code <- c(code,
+            sprintf("for(i in 1:%d){ sampledMeanB%d[i] <- sampledMean[sampleIdx%d[i]] }", m, k, k),
+            sprintf("sampleY%d[1:%d] ~ dmnorm(sampledMeanB%d[], samplePrec%d[,])", k, m, k, k))
+        }
+      }
+    } else {
+      data$sampleY <- a$y
+      data$samplePrecision <- chol2inv(chol(a$V))
+      code <- c(code, "sampleY[1:N] ~ dmnorm(sampledMean[],samplePrecision[,])")
+    }
+  }
   list(code = code, data = data, monitor = monitor,
        working = list(blocks = list(seq_along(a$y)), covariance = a$V, predictor = "sampledMean"))
 }

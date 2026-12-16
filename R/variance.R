@@ -225,7 +225,12 @@
 .mv_plan <- function(random, data, R, Rscale, V, mode, prior, standardize, coding, parsing = "declared") {
   if (!is.character(mode) || length(mode) != 1L || !mode %in% c("auto","marginal","block_mvn","latent","whitened")) .invalid("Unknown known-V parameterization.")
   if (!isSymmetric(unname(V)) || any(!is.finite(V))) .invalid("V must be symmetric and finite.")
-  ev <- eigen(V, symmetric = TRUE, only.values = TRUE)$values
+  v_diag <- diag(V)
+  if (sum(abs(V)) <= sum(abs(v_diag)) * (1 + 1e-13)) {
+    ev <- v_diag
+  } else {
+    ev <- eigen(V, symmetric = TRUE, only.values = TRUE)$values
+  }
   if (min(ev) < -max(ev) * nrow(V) * .Machine$double.eps * 10) .invalid("V must be positive semidefinite.")
   if (!is.null(random) && inherits(random,"formula")) random <- list(random)
   if (!is.null(random) && (!is.list(random) || !length(random))) .invalid("Expected random formulas.")

@@ -44,13 +44,47 @@
       prob[right] <- stats::pnorm(-lower[right]) - stats::pnorm(-upper[right])
       rowSums(weights * prob)
     }
+    log_interval <- function(hi, lo, idx) {
+      lower <- outer(b$sign * mu[idx, i], lo, function(m, c) c - m) / sigma[idx, i]
+      upper <- outer(b$sign * mu[idx, i], hi, function(m, c) c - m) / sigma[idx, i]
+      log_p <- matrix(-Inf, length(idx), length(hi))
+      right <- lower > 0
+      if (any(right)) {
+        lp_lo <- stats::pnorm(-lower[right], log.p = TRUE)
+        lp_hi <- stats::pnorm(-upper[right], log.p = TRUE)
+        diff <- lp_hi - lp_lo
+        ok <- diff < 0
+        out <- rep(-Inf, length(diff))
+        out[ok] <- lp_lo[ok] + log(-expm1(diff[ok]))
+        log_p[right] <- out
+      }
+      if (any(!right)) {
+        lp_hi <- stats::pnorm(upper[!right], log.p = TRUE)
+        lp_lo <- stats::pnorm(lower[!right], log.p = TRUE)
+        diff <- lp_lo - lp_hi
+        ok <- diff < 0
+        out <- rep(-Inf, length(diff))
+        out[ok] <- lp_hi[ok] + log(-expm1(diff[ok]))
+        log_p[!right] <- out
+      }
+      w_sub <- weights[idx, , drop = FALSE]
+      lt <- matrix(-Inf, length(idx), ncol(w_sub))
+      pos <- w_sub > 0
+      lt[pos] <- log(w_sub[pos]) + log_p[pos]
+      m_lt <- apply(lt, 1L, max)
+      ifelse(is.finite(m_lt), m_lt + log(rowSums(exp(lt - m_lt))), -Inf)
+    }
     hi <- limits[-length(limits)]
     lo <- limits[-1L]
     norm <- interval(hi, lo)
-    if (any(norm <= 0)) .unsupported("A selection normalizer outside numeric range")
     if (is.null(values)) {
-      result[,i] <- if (normalizer) log(norm) else log(weights[,b$region[i]]) - log(norm)
+      log_norm <- ifelse(norm > 1e-300, log(norm), NA_real_)
+      under <- which(!(norm > 1e-300))
+      if (length(under)) log_norm[under] <- log_interval(hi, lo, under)
+      if (any(!is.finite(log_norm))) .unsupported("A selection normalizer outside numeric range")
+      result[,i] <- if (normalizer) log_norm else log(weights[,b$region[i]]) - log_norm
     } else {
+      if (any(norm <= 0)) .unsupported("A selection normalizer outside numeric range")
       target <- b$sign * values[i]
       if (b$sign == 1) result[,i] <- interval(pmax(lo, pmin(hi, target)), lo) / norm
       else result[,i] <- interval(hi, pmin(hi, pmax(lo, target))) / norm
@@ -94,7 +128,7 @@
   if (!is.null(a$component_scale)) tau <- .component_scales(a, draws)
   if (!is.null(a$mv$rank_one)) return(.rank_one_terms(a, location, tau, target))
   log_joint <- numeric(n)
-  variance <- mean <- matrix(0,n,length(a$y))
+  variance <- mean <- if (target == "joint") NULL else matrix(0, n, length(a$y))
   weights <- .mv_weights(a,draws)
   for (rows in a$mv$partition) {
     k <- length(rows)

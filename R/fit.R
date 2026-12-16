@@ -10,14 +10,25 @@
     ids <- latent$indices[[key]]
     code <- c(code, sprintf("%s[%d] <- auxiliary%d", key, seq_along(ids), ids))
   }
-  if (is.null(spec$scale) && is.null(spec$component_scale)) code <- c(code, "for(i in 1:N){ spread[i] <- tau }")
+  scalar_fast <- is.null(spec$scale) && is.null(spec$component_scale) &&
+    spec$family == "normal" && is.null(spec$weights) && !length(spec$random_monitors) &&
+    is.null(spec$selection) &&
+    !(!.selected(spec) && !is.null(spec$V) && (length(spec$mv$blocks) || any(spec$V[row(spec$V) != col(spec$V)] != 0)))
   if (!is.null(spec$selection)) {
     graph <- .selection_graph(spec)
     coordinates <- spec$selection$coordinates
-    model <- BayesTools::bt_regression(spec$design, c(code, coordinates$code, graph$code), c(data, graph$data),
+    sel_code <- c(coordinates$code, graph$code)
+    if (is.null(spec$scale) && is.null(spec$component_scale) && any(grepl("\\bspread\\b", sel_code))) {
+      code <- c(code, "for(i in 1:N){ spread[i] <- tau }")
+    }
+    model <- BayesTools::bt_regression(spec$design, c(code, sel_code), c(data, graph$data),
       spec$priors, spec$nulls, c(bias$monitor, coordinates$monitor), scale = spec$scale,
       auxiliary = latent$laws, component_scales = spec$component_scale$roots, auxiliary_charts = coordinates$charts, aliases = aliases)
+    model <- BayesTools::bt_model_modules(model, "RoBMA")
     return(list(model=model, working=graph$working))
+  }
+  if (is.null(spec$scale) && is.null(spec$component_scale) && !scalar_fast) {
+    code <- c(code, "for(i in 1:N){ spread[i] <- tau }")
   }
   working <- NULL
   if (!is.null(spec$component_scale)) {
@@ -30,37 +41,58 @@
       between <- spec$mv$expr[spec$mv$between]
       within <- if (length(spec$mv$blocks) == 1L) "0" else spec$mv$expr[3L - spec$mv$between]
     }
-    loading <- sprintf("spread[i] * sqrt(%s)", between)
-    working <- list(predictor="linear", loading="clusterLoading[]", membership=spec$cluster,
-                    innovations=paste0("auxiliary",latent$indices$gamma))
-    code <- c(code, "for(i in 1:N){",
-      sprintf("  clusterLoading[i] <- %s", loading),
-      "  linear[i] <- eta[i] + clusterLoading[i] * gamma[membership[i]]",
-      sprintf("  within[i] <- spread[i] * sqrt(%s)", within), "}")
+    ssm <- if (!is.null(spec$scale)) -1L else if (identical(between, "rho")) 1L else if (identical(between, "1 - rho")) 2L else if (length(spec$mv$blocks) == 1L) 0L else -1L
+    if (scalar_fast) {
+      working <- list(predictor="linear", loading="clusterLoadingScalar", membership=spec$cluster,
+                      innovations=paste0("auxiliary",latent$indices$gamma), scale_share_mode=ssm)
+      code <- c(code,
+        sprintf("clusterLoadingScalar <- tau * sqrt(%s)", between),
+        sprintf("withinVarScalar <- pow(tau, 2) * (%s)", within),
+        "for(i in 1:N){ linear[i] <- eta[i] + clusterLoadingScalar * gamma[membership[i]] }")
+    } else {
+      loading <- sprintf("spread[i] * sqrt(%s)", between)
+      working <- list(predictor="linear", loading="clusterLoading[]", membership=spec$cluster,
+                      innovations=paste0("auxiliary",latent$indices$gamma), scale_share_mode=ssm)
+      code <- c(code, "for(i in 1:N){",
+        sprintf("  clusterLoading[i] <- %s", loading),
+        "  linear[i] <- eta[i] + clusterLoading[i] * gamma[membership[i]]",
+        sprintf("  within[i] <- spread[i] * sqrt(%s)", within), "}")
+    }
+  } else if (scalar_fast) {
+    code <- c(code, "withinVarScalar <- pow(tau, 2)", "for(i in 1:N){ linear[i] <- eta[i] }")
   } else {
     code <- c(code, "for(i in 1:N){ linear[i] <- eta[i]; within[i] <- spread[i] }")
   }
-  if (!is.null(spec$weights)) {
-    data$power <- spec$weights
-    data$zeros <- numeric(length(spec$y))
-  }
   if (spec$family != "normal") {
+    if (!is.null(spec$weights)) {
+      data$power <- spec$weights
+      data$zeros <- numeric(length(spec$y))
+    }
     data <- c(data, as.list(spec$counts))
     code <- c(code, .count_graph(spec$family, !is.null(spec$weights)))
   } else if (!.selected(spec) && !is.null(spec$V) && (length(spec$mv$blocks) || any(spec$V[row(spec$V) != col(spec$V)] != 0))) {
-    graph <- if (!is.null(spec$random_backend)) .random_graph(spec) else .multivariate_graph(spec)
+    graph <- if (!is.null(spec$random_backend)) {
+      if (!is.null(spec$.cached_random_graph)) spec$.cached_random_graph else .random_graph(spec)
+    } else .multivariate_graph(spec)
     working <- graph$working
     bias$monitor <- c(bias$monitor, graph$monitor)
     code <- c(code, graph$code)
     data <- c(data, graph$data)
   } else {
     data$se <- spec$se
-    code <- c(code, "for(i in 1:N){ prec[i] <- 1 / (se[i]^2 + within[i]^2) }")
+    if (scalar_fast) {
+      code <- c(code, "for(i in 1:N){ prec[i] <- 1 / (se[i]^2 + withinVarScalar) }")
+    } else {
+      code <- c(code, "for(i in 1:N){ prec[i] <- 1 / (se[i]^2 + within[i]^2) }")
+    }
+    obs_cluster <- if (spec$multilevel) spec$cluster else NULL
     if (!is.null(spec$weights) && .selected(spec) && !all(spec$bias$exempt)) {
-      obs <- .observation_code(spec$bias, spec$y, spec$se, powered = TRUE)
+      obs <- .observation_code(spec$bias, spec$y, spec$se, power = spec$weights, cluster = obs_cluster)
       data <- c(data, obs$data)
       code <- c(code, obs$code)
     } else if (!is.null(spec$weights)) {
+      data$power <- spec$weights
+      data$zeros <- numeric(length(spec$y))
       data$y <- spec$y
       mean <- "linear[i]"
       if (!is.null(spec$bias)) {
@@ -71,7 +103,7 @@
       code <- c(code, "for(i in 1:N){", paste0("weightedMean[i] <- ", mean),
         "zeros[i] ~ dpois(0.5 * power[i] * (log(1 + (within[i]/se[i])^2) + (y[i] - weightedMean[i])^2 * prec[i]))", "}")
     } else {
-      obs <- .observation_code(spec$bias, spec$y, spec$se)
+      obs <- .observation_code(spec$bias, spec$y, spec$se, cluster = obs_cluster)
       data <- c(data, obs$data)
       code <- c(code, obs$code)
     }
@@ -96,6 +128,9 @@
   }
   model <- BayesTools::bt_regression(spec$design, code, data, spec$priors, spec$nulls, bias$monitor,
                             scale = spec$scale, auxiliary = latent$laws, component_scales = spec$component_scale$roots, aliases = aliases)
+  if (any(grepl("\\b(drm[a-z0-9_]*|rm[a-z0-9_]*)\\(", code))) {
+    model <- BayesTools::bt_model_modules(model, "RoBMA")
+  }
   list(model=model, working=working)
 }
 
@@ -209,49 +244,452 @@
     spec$V <- diag(decomposition$diagonal, length(spec$y))
   }
   if (!length(spec$mv$kernel)) {
-    data$y <- spec$y
-    data$fixedPrecision <- chol2inv(chol(spec$V))
-    return(list(data = data, code = c(code,"y[1:N] ~ dmnorm(meanY[],fixedPrecision[,])"),
-                working = list(blocks=list(seq_along(spec$y)), covariance=spec$V, predictor="meanY")))
+    return(.eig2_fixed_graph(spec, code, data))
+  }
+  if (spec$mv$mode %in% c("auto", "marginal", "block_mvn")) {
+    eig2 <- .eig2_graph(spec, code, data)
+    if (!is.null(eig2)) return(eig2)
+    grouped <- .grouped_graph(spec, code, data)
+    if (!is.null(grouped)) return(grouped)
   }
   .covariance_graph(spec, code, data)
 }
 
+# Exact compact Schur-Woodbury fast path for crossed / phylogenetic random
+# effects with diagonal V:
+#   M_h = diag(v_h + w0) + w1 Z_h Z_h^T + S_h (w2 I_G + w3 R_G) S_h^T
+# Avoids passing observation-level m x m matrices into JAGS (eliminating OOM on
+# large phylogenetic/crossed datasets such as dat.moura2021).
+.grouped_graph <- function(spec, code, data) {
+  if (!is.null(spec$scale) || isTRUE(spec$mv$singular) || !is.null(spec$mv$structure) ||
+      any(!vapply(spec$mv$components, is.null, logical(1)))) return(NULL)
+  if (!is.null(spec$component_scale)) {
+    if (any(vapply(spec$component_scale$roots, function(r) length(r$ids) > 0L, logical(1)))) return(NULL)
+    root_node <- vapply(spec$component_scale$roots, function(r) r$node, "")
+    k_node <- root_node[spec$component_scale$kernel_root]
+    sd_sq <- sprintf("pow(%s[1], 2)", k_node)
+  } else {
+    sd_sq <- rep("pow(spread[1], 2)", length(spec$mv$kernel))
+  }
+  # Require strictly positive diagonal V.
+  v_diag <- diag(spec$V)
+  if (any(v_diag <= 0) || sum(abs(spec$V)) > sum(abs(v_diag)) * (1 + 1e-13)) return(NULL)
+  n <- length(v_diag)
+  kernels <- spec$mv$kernel
+  expr <- spec$mv$expr
+  terms <- spec$mv$terms
+  owners <- if (!is.null(spec$mv$owner)) spec$mv$owner else seq_along(kernels)
+  if (length(owners) != length(kernels) || length(kernels) < 2L) return(NULL)
+
+  # Classify each kernel algebraically: identity, pure membership, or known-R group.
+  w0_terms <- character()
+  group_info <- list()
+  for (q in seq_along(kernels)) {
+    K <- kernels[[q]]
+    if (nrow(K) != n || ncol(K) != n) return(NULL)
+    dK <- diag(K)
+    if (sum(abs(K)) <= sum(abs(dK)) * (1 + 1e-13) && max(abs(dK - dK[1L])) <= 1e-13 * max(1, abs(dK[1L]))) {
+      c0 <- dK[1L]
+      if (c0 < 0) return(NULL)
+      if (c0 > 0) {
+        w0_terms <- c(w0_terms, if (abs(c0 - 1) <= 1e-13) sprintf("%s * kernelWeight[%d]", sd_sq[q], q) else {
+          sprintf("%.17g * %s * kernelWeight[%d]", c0, sd_sq[q], q)
+        })
+      }
+      next
+    }
+    grp_fac <- terms[[owners[q]]]
+    if (is.null(grp_fac)) return(NULL)
+    g_raw <- as.integer(grp_fac)
+    canon <- match(g_raw, unique(g_raw))
+    first_occ <- match(seq_len(max(canon)), canon)
+    R_small <- K[first_occ, first_occ, drop = FALSE]
+    # Verify K is exact symmetric block expansion R_small[canon, canon].
+    if (max(abs(K - R_small[canon, canon, drop = FALSE])) > 1e-12 * max(1, max(abs(R_small)))) return(NULL)
+    if (max(abs(R_small - t(R_small))) > 1e-12 * max(1, max(abs(R_small)))) return(NULL)
+    is_id <- max(abs(R_small - diag(R_small[1L, 1L], nrow(R_small)))) <= 1e-12 * max(1, abs(R_small[1L, 1L]))
+    if (is_id && R_small[1L, 1L] < 0) return(NULL)
+    if (!is_id) {
+      ev_check <- eigen(R_small, symmetric = TRUE, only.values = TRUE)$values
+      if (min(ev_check) < -1e-10 * max(1, max(abs(ev_check)))) return(NULL)
+    }
+    group_info[[length(group_info) + 1L]] <- list(
+      q = q, canon = canon, G = nrow(R_small), is_id = is_id,
+      c0 = if (is_id) R_small[1L, 1L] else 1,
+      R_small = R_small,
+      expr = if (is_id && abs(R_small[1L, 1L] - 1) > 1e-13) {
+        sprintf("%.17g * %s * kernelWeight[%d]", R_small[1L, 1L], sd_sq[q], q)
+      } else sprintf("%s * kernelWeight[%d]", sd_sq[q], q)
+    )
+  }
+  if (!length(group_info)) return(NULL)
+
+  # Partition group_info by identical grouping partition (e.g., species.id & species.id.phy).
+  part_id <- integer(length(group_info))
+  uniq_parts <- list()
+  for (i in seq_along(group_info)) {
+    found <- 0L
+    for (p in seq_along(uniq_parts)) {
+      if (identical(group_info[[i]]$canon, uniq_parts[[p]])) { found <- p; break }
+    }
+    if (found == 0L) {
+      uniq_parts[[length(uniq_parts) + 1L]] <- group_info[[i]]$canon
+      found <- length(uniq_parts)
+    }
+    part_id[i] <- found
+  }
+  if (length(uniq_parts) > 2L) return(NULL)
+
+  # Identify which partition carries known-R (must be S) and which is pure membership (Z).
+  has_non_id <- vapply(seq_along(uniq_parts), function(p) {
+    any(!vapply(group_info[part_id == p], `[[`, logical(1), "is_id"))
+  }, logical(1))
+  if (sum(has_non_id) > 1L) return(NULL)
+  if (length(uniq_parts) == 1L) {
+    s_part <- 1L
+    z_part <- 0L
+  } else if (any(has_non_id)) {
+    s_part <- which(has_non_id)
+    z_part <- 3L - s_part
+  } else {
+    # Both pure membership: put the smaller-G factor on S for tiny Schur complement.
+    g_sizes <- vapply(uniq_parts, max, integer(1))
+    s_part <- which.min(g_sizes)
+    z_part <- 3L - s_part
+  }
+
+  s_entries <- group_info[part_id == s_part]
+  s_non_id <- Filter(function(e) !e$is_id, s_entries)
+  if (length(s_non_id) > 1L) return(NULL)
+  z_entries <- if (z_part > 0L) group_info[part_id == z_part] else list()
+
+  w1_terms <- vapply(z_entries, `[[`, "", "expr")
+  w2_terms <- vapply(Filter(function(e) e$is_id, s_entries), `[[`, "", "expr")
+  w3_terms <- if (length(s_non_id) == 1L) s_non_id[[1L]]$expr else character()
+  R_full <- if (length(s_non_id) == 1L) s_non_id[[1L]]$R_small else NULL
+  z_canon <- if (z_part > 0L) uniq_parts[[z_part]] else rep(1L, n)
+  s_canon <- uniq_parts[[s_part]]
+
+  code <- c(code, sprintf("kernelWeight[%d] <- %s", seq_along(expr), expr))
+  make_w <- function(nm, terms_vec) {
+    if (!length(terms_vec)) return("0")
+    code <<- c(code, sprintf("%s <- %s", nm, paste(terms_vec, collapse = " + ")))
+    nm
+  }
+  w0_node <- make_w("grpW0", w0_terms)
+  w1_node <- make_w("grpW1", w1_terms)
+  w2_node <- make_w("grpW2", w2_terms)
+  w3_node <- make_w("grpW3", w3_terms)
+
+  part <- spec$mv$partition
+  for (h in seq_along(part)) {
+    rows <- part[[h]]
+    m <- length(rows)
+    if (m == 1L) {
+      data[[paste0("obs", h)]] <- as.numeric(spec$y[rows])
+      r_diag <- if (!is.null(R_full)) R_full[s_canon[rows], s_canon[rows]] else 1
+      v_terms <- c(sprintf("%.17g", v_diag[rows]),
+                   if (w0_node != "0") w0_node,
+                   if (w1_node != "0") w1_node,
+                   if (w2_node != "0") w2_node,
+                   if (w3_node != "0") sprintf("%.17g * %s", r_diag, w3_node))
+      code <- c(code, sprintf("obs%d ~ dnorm(meanY[%d], 1 / (%s))", h, rows[1L], paste(v_terms, collapse = " + ")))
+      next
+    }
+    zh <- match(z_canon[rows], unique(z_canon[rows]))
+    s_uniq <- unique(s_canon[rows])
+    sh <- match(s_canon[rows], s_uniq)
+    data[[paste0("obs", h)]] <- as.numeric(spec$y[rows])
+    data[[paste0("grpV", h)]] <- as.numeric(v_diag[rows])
+    data[[paste0("grpZ", h)]] <- as.numeric(zh)
+    data[[paste0("grpS", h)]] <- as.numeric(sh)
+    if (!is.null(R_full)) {
+      Rh <- R_full[s_uniq, s_uniq, drop = FALSE]
+      eR <- eigen(Rh, symmetric = TRUE)
+      data[[paste0("grpUR", h)]] <- as.numeric(eR$vectors)
+      data[[paste0("grpLamR", h)]] <- pmax(as.numeric(eR$values), 0)
+    } else {
+      data[[paste0("grpUR", h)]] <- 0
+      data[[paste0("grpLamR", h)]] <- -1
+    }
+    if (identical(rows, seq.int(rows[1L], rows[m]))) {
+      rng <- sprintf("%d:%d", rows[1L], rows[m])
+      code <- c(code, sprintf(
+        "obs%d[1:%d] ~ drmmv_grouped(meanY[%s], grpV%d[], grpZ%d[], grpS%d[], grpUR%d[], grpLamR%d[], %s, %s, %s, %s)",
+        h, m, rng, h, h, h, h, h, w0_node, w1_node, w2_node, w3_node))
+    } else {
+      data[[paste0("idx", h)]] <- as.integer(rows)
+      code <- c(code,
+        sprintf("for(i in 1:%d){ center%d[i] <- meanY[idx%d[i]] }", m, h, h),
+        sprintf(
+          "obs%d[1:%d] ~ drmmv_grouped(center%d[], grpV%d[], grpZ%d[], grpS%d[], grpUR%d[], grpLamR%d[], %s, %s, %s, %s)",
+          h, m, h, h, h, h, h, h, w0_node, w1_node, w2_node, w3_node))
+    }
+  }
+  list(data = data, code = code, working = NULL)
+}
+
+# Fixed-V multivariate likelihood partitioned by connected blocks of V.
+# Avoids dense N x N dmnorm when V is block-diagonal or diagonal.
+.eig2_fixed_graph <- function(spec, code, data) {
+  part <- spec$mv$partition
+  if (length(part) == 1L && length(part[[1L]]) == length(spec$y) &&
+      any(spec$V[row(spec$V) != col(spec$V)] != 0)) {
+    e <- eigen(spec$V, symmetric = TRUE)
+    m <- length(spec$y)
+    data$obs1 <- as.numeric(spec$y)
+    data$eigQ1 <- as.numeric(e$vectors)
+    data$eigLam1 <- pmax(as.numeric(e$values), 0)
+    data$eigU1 <- rep(0, m)
+    code <- c(code, sprintf("obs1[1:%d] ~ drmmv_eig2(meanY[1:%d], eigQ1[], eigLam1[], eigU1[], 0, 0)", m, m))
+    return(list(data = data, code = code,
+                working = list(blocks = list(seq_along(spec$y)), covariance = spec$V, predictor = "meanY")))
+  }
+  has_Q <- integer(length(part))
+  Q_all <- lam_all <- u_all <- numeric(0)
+  for (h in seq_along(part)) {
+    rows <- part[[h]]
+    m <- length(rows)
+    Vh <- spec$V[rows, rows, drop = FALSE]
+    if (m == 1L) {
+      data[[paste0("obs", h)]] <- as.numeric(spec$y[rows])
+      code <- c(code, sprintf("obs%d ~ dnorm(meanY[%d], %.17g)", h, rows[1L], 1 / Vh[1L, 1L]))
+      has_Q[h] <- 0L
+      lam_all <- c(lam_all, Vh[1L, 1L])
+      u_all <- c(u_all, 0)
+      next
+    }
+    diag_V <- max(abs(Vh - diag(diag(Vh), m))) == 0
+    if (diag_V) {
+      Q_h <- 0
+      lam_h <- diag(Vh)
+      has_Q[h] <- 0L
+    } else {
+      e <- eigen(Vh, symmetric = TRUE)
+      Q_h <- as.numeric(e$vectors)
+      lam_h <- pmax(as.numeric(e$values), 0)
+      has_Q[h] <- 1L
+      Q_all <- c(Q_all, Q_h)
+    }
+    u_h <- numeric(m)
+    lam_all <- c(lam_all, lam_h)
+    u_all <- c(u_all, u_h)
+    data[[paste0("obs", h)]] <- as.numeric(spec$y[rows])
+    data[[paste0("eigQ", h)]] <- Q_h
+    data[[paste0("eigLam", h)]] <- lam_h
+    data[[paste0("eigU", h)]] <- u_h
+    if (identical(rows, seq.int(rows[1L], rows[m]))) {
+      rng <- sprintf("%d:%d", rows[1L], rows[m])
+      code <- c(code, sprintf("obs%d[1:%d] ~ drmmv_eig2(meanY[%s], eigQ%d[], eigLam%d[], eigU%d[], 0, 0)",
+                              h, m, rng, h, h, h))
+    } else {
+      data[[paste0("idx", h)]] <- as.integer(rows)
+      code <- c(code,
+        sprintf("for(i in 1:%d){ center%d[i] <- meanY[idx%d[i]] }", m, h, h),
+        sprintf("obs%d[1:%d] ~ drmmv_eig2(center%d[], eigQ%d[], eigLam%d[], eigU%d[], 0, 0)",
+                h, m, h, h, h, h))
+    }
+  }
+  eig2_w <- list(has_Q = has_Q, Q = Q_all, lam = lam_all, u = u_all,
+                 a = rep("", length(part)), b = rep("", length(part)))
+  list(data = data, code = code,
+       working = list(blocks = part, predictor = "meanY", eig2 = eig2_w))
+}
+
+# Exact rotated eigen-Woodbury fast path when every block satisfies
+# M_h = V_h + a_h * I_m + b_h * 1_m 1_m^T with constant within-block scale,
+# nonnegative intercept-only kernel weights, and positive-definite V_h.
+# O(m) per block for diagonal V_h; O(m^2) when rotating dense V_h (zero Cholesky/inverse).
+# Covers standard 2-component multilevel MV models (brma.mv, BMA.mv, bPET.mv, bPEESE.mv, BMA.mv_bycomp).
+.eig2_graph <- function(spec, code, data) {
+  if (!is.null(spec$scale) || isTRUE(spec$mv$singular) || !is.null(spec$mv$structure) ||
+      any(!vapply(spec$mv$components, is.null, logical(1)))) return(NULL)
+  if (!is.null(spec$component_scale)) {
+    if (any(vapply(spec$component_scale$roots, function(r) length(r$ids) > 0L, logical(1)))) return(NULL)
+    root_node <- vapply(spec$component_scale$roots, function(r) r$node, "")
+    k_node <- root_node[spec$component_scale$kernel_root]
+    sd_sq <- sprintf("pow(%s[1], 2)", k_node)
+  } else {
+    sd_sq <- rep("pow(spread[1], 2)", length(spec$mv$kernel))
+  }
+  part <- spec$mv$partition
+  kernels <- spec$mv$kernel
+  expr <- spec$mv$expr
+  n_k <- length(kernels)
+  a_exprs <- b_exprs <- character(length(part))
+  for (h in seq_along(part)) {
+    rows <- part[[h]]
+    m <- length(rows)
+    a_terms <- b_terms <- character()
+    for (q in seq_len(n_k)) {
+      K_sub <- kernels[[q]][rows, rows, drop = FALSE]
+      mx <- max(abs(K_sub))
+      if (mx == 0) next
+      c0 <- K_sub[1L, 1L]
+      tol <- 1e-13 * max(1, abs(c0))
+      if (m == 1L || max(abs(K_sub - diag(c0, m))) <= tol) {
+        if (c0 < 0) return(NULL)
+        term <- if (abs(c0 - 1) <= tol) sprintf("%s * kernelWeight[%d]", sd_sq[q], q) else {
+          sprintf("%.17g * %s * kernelWeight[%d]", c0, sd_sq[q], q)
+        }
+        a_terms <- c(a_terms, term)
+      } else if (max(abs(K_sub - c0)) <= tol) {
+        if (c0 < 0) return(NULL)
+        term <- if (abs(c0 - 1) <= tol) sprintf("%s * kernelWeight[%d]", sd_sq[q], q) else {
+          sprintf("%.17g * %s * kernelWeight[%d]", c0, sd_sq[q], q)
+        }
+        b_terms <- c(b_terms, term)
+      } else {
+        return(NULL)
+      }
+    }
+    a_exprs[h] <- if (length(a_terms)) paste(a_terms, collapse = " + ") else "0"
+    b_exprs[h] <- if (length(b_terms)) paste(b_terms, collapse = " + ") else "0"
+  }
+
+  code <- c(code, sprintf("kernelWeight[%d] <- %s", seq_along(expr), expr))
+  uniq_a <- setdiff(unique(a_exprs), "0")
+  uniq_b <- setdiff(unique(b_exprs), "0")
+  a_node <- rep("0", length(part))
+  b_node <- rep("0", length(part))
+  a_ref <- rep("", length(part))
+  b_ref <- rep("", length(part))
+  for (i in seq_along(uniq_a)) {
+    nm <- paste0("eigA", i)
+    code <- c(code, sprintf("%s <- %s", nm, uniq_a[i]))
+    hit <- a_exprs == uniq_a[i]
+    a_node[hit] <- nm
+    a_ref[hit] <- nm
+  }
+  for (i in seq_along(uniq_b)) {
+    nm <- paste0("eigB", i)
+    code <- c(code, sprintf("%s <- %s", nm, uniq_b[i]))
+    hit <- b_exprs == uniq_b[i]
+    b_node[hit] <- nm
+    b_ref[hit] <- nm
+  }
+
+  has_Q <- integer(length(part))
+  Q_all <- lam_all <- u_all <- numeric(0)
+  for (h in seq_along(part)) {
+    rows <- part[[h]]
+    m <- length(rows)
+    Vh <- spec$V[rows, rows, drop = FALSE]
+    if (m == 1L) {
+      data[[paste0("obs", h)]] <- as.numeric(spec$y[rows])
+      var_expr <- sprintf("%.17g%s%s", Vh[1L, 1L],
+                          if (a_node[h] == "0") "" else paste0(" + ", a_node[h]),
+                          if (b_node[h] == "0") "" else paste0(" + ", b_node[h]))
+      code <- c(code, sprintf("obs%d ~ dnorm(meanY[%d], 1 / (%s))", h, rows[1L], var_expr))
+      has_Q[h] <- 0L
+      lam_all <- c(lam_all, Vh[1L, 1L])
+      u_all <- c(u_all, if (b_node[h] == "0") 0 else 1)
+      next
+    }
+    diag_V <- max(abs(Vh - diag(diag(Vh), m))) == 0
+    if (diag_V) {
+      Q_h <- 0
+      lam_h <- diag(Vh)
+      u_h <- rep(1, m)
+      has_Q[h] <- 0L
+    } else {
+      e <- eigen(Vh, symmetric = TRUE)
+      Q_h <- as.numeric(e$vectors)
+      lam_h <- pmax(as.numeric(e$values), 0)
+      u_h <- as.numeric(crossprod(e$vectors, rep(1, m)))
+      has_Q[h] <- 1L
+      Q_all <- c(Q_all, Q_h)
+    }
+    lam_all <- c(lam_all, lam_h)
+    u_all <- c(u_all, u_h)
+    data[[paste0("obs", h)]] <- as.numeric(spec$y[rows])
+    data[[paste0("eigQ", h)]] <- Q_h
+    data[[paste0("eigLam", h)]] <- lam_h
+    data[[paste0("eigU", h)]] <- u_h
+    if (identical(rows, seq.int(rows[1L], rows[m]))) {
+      rng <- sprintf("%d:%d", rows[1L], rows[m])
+      code <- c(code, sprintf("obs%d[1:%d] ~ drmmv_eig2(meanY[%s], eigQ%d[], eigLam%d[], eigU%d[], %s, %s)",
+                              h, m, rng, h, h, h, a_node[h], b_node[h]))
+    } else {
+      data[[paste0("idx", h)]] <- as.integer(rows)
+      code <- c(code,
+        sprintf("for(i in 1:%d){ center%d[i] <- meanY[idx%d[i]] }", m, h, h),
+        sprintf("obs%d[1:%d] ~ drmmv_eig2(center%d[], eigQ%d[], eigLam%d[], eigU%d[], %s, %s)",
+                h, m, h, h, h, h, a_node[h], b_node[h]))
+    }
+  }
+  eig2_w <- list(has_Q = has_Q, Q = Q_all, lam = lam_all, u = u_all, a = a_ref, b = b_ref)
+  list(data = data, code = code,
+       working = list(blocks = part, predictor = "meanY", eig2 = eig2_w))
+}
+
 .covariance_graph <- function(spec, code, data) {
   expr <- spec$mv$expr
-  code <- c(code,sprintf("kernelWeight[%d] <- %s",seq_along(expr),expr))
+  code <- c(code, sprintf("kernelWeight[%d] <- %s", seq_along(expr), expr))
+  w_arg <- if (length(expr) == 1L) "kernelWeight[1]" else "kernelWeight[]"
+  comp_nodes <- if (!is.null(spec$component_scale)) {
+    vapply(spec$component_scale$roots, function(root) root$node, "")[spec$component_scale$kernel_root]
+  }
   for (h in seq_along(spec$mv$partition)) {
     rows <- spec$mv$partition[[h]]
     size <- length(rows)
     key <- function(prefix) paste0(prefix, h)
-    data[[key("obs")]] <- spec$y[rows]
-    data[[key("idx")]] <- rows
-    data[[key("known")]] <- spec$V[rows,rows,drop=FALSE]
-    data[[key("kernel")]] <- array(unlist(lapply(spec$mv$kernel, function(M) M[rows,rows,drop=FALSE])),
-                                    c(size,size,length(expr)))
-    if (is.null(spec$component_scale)) {
-      field <- sprintf("spread[idx%d[i]]*spread[idx%d[j]]*inprod(kernelWeight[], kernel%d[i,j,])", h,h,h)
-    } else {
-      nodes <- vapply(spec$component_scale$roots, function(root) root$node, "")
-      node <- nodes[spec$component_scale$kernel_root]
-      field <- paste(sprintf("%s[idx%d[i]]*%s[idx%d[j]]*kernelWeight[%d]*kernel%d[i,j,%d]",
-                             node,h,node,h,seq_along(node),h,seq_along(node)),collapse=" + ")
+    data[[key("obs")]] <- as.numeric(spec$y[rows])
+    if (size == 1L) {
+      k_vals <- vapply(spec$mv$kernel, function(M) M[rows, rows], numeric(1))
+      if (is.null(spec$component_scale)) {
+        terms <- vapply(seq_along(expr), function(q) {
+          if (k_vals[q] == 0) "" else sprintf("pow(spread[%d], 2) * kernelWeight[%d] * %.17g", rows[1L], q, k_vals[q])
+        }, "")
+      } else {
+        terms <- vapply(seq_along(expr), function(q) {
+          if (k_vals[q] == 0) "" else sprintf("pow(%s[%d], 2) * kernelWeight[%d] * %.17g", comp_nodes[q], rows[1L], q, k_vals[q])
+        }, "")
+      }
+      terms <- terms[nzchar(terms)]
+      var_expr <- paste(c(sprintf("%.17g", spec$V[rows, rows]), terms), collapse = " + ")
+      code <- c(code,
+        sprintf("cholBlock%d[1] <- sqrt(%s)", h, var_expr),
+        sprintf("obs%d[1] ~ dnorm(meanY[%d], 1 / pow(cholBlock%d[1], 2))", h, rows[1L], h))
+      next
     }
-    # Refer to local indices only. Each block contains a complete set
-    # of observations whose joint law is independent of every other block.
-    code <- c(code, sprintf("for(i in 1:%d){",size),
-              sprintf("  center%d[i] <- meanY[idx%d[i]]",h,h),
-              sprintf("  for(j in 1:%d){",size),
-              sprintf("    total%d[i,j] <- known%d[i,j] + %s", h,h,field),
-              "  }","}")
-    code <- c(code, if (size==1L) {
-      sprintf("obs%d[1] ~ dnorm(center%d[1],1/total%d[1,1])",h,h,h)
-    } else c(sprintf("precBlock%d[1:%d,1:%d] <- inverse(total%d[,])",h,size,size,h),
-             sprintf("obs%d[1:%d] ~ dmnorm(center%d[],precBlock%d[,])",h,size,h,h)))
+    data[[key("known")]] <- as.numeric(spec$V[rows, rows, drop = FALSE])
+    data[[key("kernel")]] <- as.numeric(unlist(lapply(spec$mv$kernel, function(M) M[rows, rows, drop = FALSE]),
+                                               use.names = FALSE))
+    contig <- identical(rows, seq.int(rows[1L], rows[size]))
+    if (!contig || !is.null(spec$component_scale)) {
+      data[[key("idx")]] <- as.integer(rows)
+    }
+    if (is.null(spec$component_scale)) {
+      if (contig) {
+        sd_arg <- sprintf("spread[%d:%d]", rows[1L], rows[size])
+      } else {
+        code <- c(code, sprintf("for(i in 1:%d){ sdBlock%d[i] <- spread[idx%d[i]] }", size, h, h))
+        sd_arg <- sprintf("sdBlock%d[]", h)
+      }
+    } else {
+      for (q in seq_along(comp_nodes)) {
+        off <- as.integer((q - 1L) * size)
+        code <- c(code, sprintf("for(i in 1:%d){ sdBlock%d[i + %d] <- %s[idx%d[i]] }",
+                                size, h, off, comp_nodes[q], h))
+      }
+      sd_arg <- sprintf("sdBlock%d[]", h)
+    }
+    l_size <- as.integer(size * (size + 1L) / 2L)
+    code <- c(code, sprintf("cholBlock%d[1:%d] <- rmblockchol(known%d[], %s, kernel%d[], %s)",
+                            h, l_size, h, w_arg, h, sd_arg))
+    if (contig) {
+      rng <- sprintf("%d:%d", rows[1L], rows[size])
+      code <- c(code, sprintf("obs%d[1:%d] ~ drmmvchol(meanY[%s], cholBlock%d[])", h, size, rng, h))
+    } else {
+      code <- c(code,
+        sprintf("for(i in 1:%d){ center%d[i] <- meanY[idx%d[i]] }", size, h, h),
+        sprintf("obs%d[1:%d] ~ drmmvchol(center%d[], cholBlock%d[])", h, size, h, h))
+    }
   }
-  working <- list(blocks=spec$mv$partition, predictor="meanY", rotation=data$rotate,
-                  covariance=sprintf("total%d[,]", seq_along(spec$mv$partition)))
-  list(data=data, code=code, working=working)
+  working <- list(blocks = spec$mv$partition, predictor = "meanY", rotation = data$rotate,
+                  covariance = sprintf("cholBlock%d[]", seq_along(spec$mv$partition)), cholesky = TRUE)
+  list(data = data, code = code, working = working)
 }
 
 .classes <- function(spec) {
@@ -300,9 +738,13 @@
     spec$selection$coordinates <- .selection_coordinates(spec)
     spec$random_monitors <- spec$selection$coordinates$monitor
   } else {
-    spec$random_monitors <- if (!is.null(spec$random_backend)) .random_graph(spec)$monitor else .gaussian_intercept_monitors(spec)
+    spec$random_monitors <- if (!is.null(spec$random_backend)) {
+      spec$.cached_random_graph <- .random_graph(spec)
+      spec$.cached_random_graph$monitor
+    } else .gaussian_intercept_monitors(spec)
   }
   graph <- .compile(spec)
+  spec$.cached_random_graph <- NULL
   spec$model <- graph$model
   if (length(spec$bias_graph$odds)) {
     spec$bias$odds <- spec$bias_graph$odds
@@ -323,8 +765,10 @@
   if (length(spec$random_backend)) controls$inits <- .centered_starts(spec)
   controls$worker_output <- RoBMA.get_option("jags.worker_output")
   controls$module_control <- .selection_lifecycle(spec)
-  if (!is.null(spec$selection) || !is.null(spec$random_backend)) controls$modules <- "RoBMA"
-  if (length(spec$sampler_plan)) controls$modules <- c(controls$modules,"BayesTools")
+  req_modules <- unique(c(spec$model$modules,
+                          if (!is.null(spec$selection) || !is.null(spec$random_backend)) "RoBMA",
+                          if (length(spec$sampler_plan)) "BayesTools"))
+  if (length(req_modules)) controls$modules <- req_modules
   controls$cores <- if (spec$parallel) .cores(spec$cores, controls$chains) else 1L
   start <- Sys.time()
   if (spec$autofit) {
@@ -435,8 +879,10 @@ print.RoBMA_data <- function(x, n = 6, ...) {
   invisible(x)
 }
 
-# Orthogonal rotation preserves the likelihood's reference measure. A
-# general random covariance must rotate with the outcome and location.
+# Orthogonal rotation preserves the likelihood's reference measure. The
+# single-kernel generalized diagonalization (T_h = P_h^T L_h^-1) adds a
+# data-only constant Jacobian |det L_h|^-1 (exact for MCMC; post-fit
+# likelihood consumers evaluate the original covariance directly).
 .rotated_graph <- function(spec, code, data) {
   K <- spec$mv$kernel
   n <- length(spec$y)
@@ -462,6 +908,33 @@ print.RoBMA_data <- function(x, n = 6, ...) {
     return(list(code=code, data=data,
                 working=list(blocks=as.list(seq_len(n)), rotation=data$rotate, predictor="meanY",
                              covariance=sprintf("whiteVar[%d]",seq_len(n)))))
+  }
+  # Single-kernel generalized diagonalization for PD V: T_h = P_h^T L_h^-1 gives
+  # T_h (V_h + a K_h) T_h^T = I + a Delta_h with constant Jacobian |det L_h|^-1.
+  if (length(K) == 1L && !isTRUE(spec$mv$singular)) {
+    T_mat <- matrix(0, n, n)
+    delta <- numeric(n)
+    for (rows in spec$mv$partition) {
+      L <- t(chol(spec$V[rows, rows, drop = FALSE]))
+      Kh <- K[[1L]][rows, rows, drop = FALSE]
+      S <- forwardsolve(L, t(forwardsolve(L, t(Kh))))
+      S <- 0.5 * (S + t(S))
+      e <- eigen(S, symmetric = TRUE)
+      T_mat[rows, rows] <- crossprod(e$vectors, forwardsolve(L, diag(length(rows))))
+      delta[rows] <- pmax(e$values, 0)
+    }
+    data$rotate <- T_mat
+    data$genEig <- delta
+    data$rotated <- drop(T_mat %*% spec$y)
+    code <- c(sub("meanY", "unrotated", code, fixed = TRUE),
+              sprintf("genScale <- pow(tau, 2) * (%s)", spec$mv$expr[1L]),
+              "for(i in 1:N){",
+              "meanY[i] <- inprod(rotate[i,], unrotated[])",
+              "whiteVar[i] <- 1 + genEig[i] * genScale",
+              "rotated[i] ~ dnorm(meanY[i], 1 / whiteVar[i])", "}")
+    return(list(code = code, data = data,
+                working = list(blocks = as.list(seq_len(n)), rotation = T_mat, predictor = "meanY",
+                               covariance = sprintf("whiteVar[%d]", seq_len(n)))))
   }
   Q <- diag(n)
   for (rows in spec$mv$partition) {

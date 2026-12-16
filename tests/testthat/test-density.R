@@ -274,8 +274,9 @@ test_that("a replacement ordered total keeps the shared allocation in each inter
     expect_equal(h$prior_density, stats::dnorm(0, sd = expected_sd[j]), tolerance = 1e-5)
     expect_equal(h$posterior_density, reference, tolerance = 1e-5)
   }
-  expect_error(hypothesis(fit, "g[mid] = 0"), "random allocation",
-               class = "BayesTools_linear_target_unavailable")
+  h_mid <- hypothesis(fit, "g[mid] = 0", density_control = list(samples = Inf), include_densities = TRUE)
+  expect_equal(h_mid$prior_density, 2 * stats::dnorm(0, sd = .25), tolerance = 1e-6)
+  expect_true(is.finite(h_mid$posterior_density) && h_mid$posterior_density > 0)
 })
 
 test_that("a rank-one sampling shock leaves normalized Gaussian conditionals", {

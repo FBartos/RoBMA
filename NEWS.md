@@ -5,7 +5,9 @@
 - Prepare plot data with prepare_plot() and render saved panels with draw_plot().
 - Request standalone prior and overlay data with as_data = TRUE.
 - Inspect fitted JAGS sampler assignments, corrections and indicator probabilities with selection_sampler_info().
-- Estimate marginal likelihoods and compare models using BayesTools' built-in bridge methods, including product-space bridge sampling for gated and multi-branch models and external `bridgesampling` S3 compatibility.
+- Estimate marginal likelihoods and compare models using BayesTools' built-in bridge methods, including product-space bridge sampling for gated and multi-branch models.
+- Include prediction intervals (`PI_*`) in `summary()` output for `marginal_means()` on fitted `brma` models.
+- Support point hypotheses and prior overlays for random-share ordered-level contrasts.
 - Support point hypothesis tests and prior overlays for nested heterogeneity allocations with more than two shares.
 - Enable `conditioning_depth = "cluster"` and `"estimate"` z-curves for weight-function selection models, displaying the fitted selected density by default.
 - Auxiliary posterior draws now reflect the parameters sampled by each model.

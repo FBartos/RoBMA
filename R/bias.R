@@ -267,11 +267,11 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
        nested_weights = nested, odds = odds, odds_by_branch = odds_by_branch)
 }
 
-# A selected observation factors into its bin probability and a truncated
-# Normal conditional on that bin. Multiplication cancels the bin mass,
-# leaving f(y) * weight(y) / sum_j(weight_j * P_j). No likelihood constant
-# or artificial bound on the model parameters enters the graph.
-.observation_code <- function(plan, y, se, powered = FALSE) {
+# Native univariate selected-normal observation block (single vector node for
+# independent models, one vector node per cluster for clustered models to keep
+# per-cluster DAG locality). Exact equivalence to truncated dnorm * dcat, plus
+# direct likelihood-power support without a Poisson zeros trick.
+.observation_code <- function(plan, y, se, power = NULL, cluster = NULL) {
   if (is.null(plan)) {
     return(list(code = "for(i in 1:N){ y[i] ~ dnorm(linear[i], prec[i]) }", data = list(y = y)))
   }
@@ -282,48 +282,41 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
     return(list(code = c(code, "for(i in 1:N){ y[i] ~ dnorm(loc[i], prec[i]) }"), data = data))
   }
   data$cutoff <- plan$z[2:bins]
-  data$region <- plan$region[!plan$exempt]
-  code <- c(code, "for(i in 1:N){",
-            sprintf("for(j in 1:%d){ z[i,j] <- (cutoff[j] * se[i] - loc[i]) * sqrt(prec[i]) }", bins - 1L),
-            "prob[i,1] <- omega1 * phi(-z[i,1])")
-  if (bins > 2L) {
-    for (j in 2:(bins - 1L)) {
-      hi <- sprintf("z[i,%d]", j - 1L)
-      lo <- sprintf("z[i,%d]", j)
-      code <- c(code, sprintf("prob[i,%d] <- omega%d * ifelse(%s>0,phi(-%s)-phi(-%s),phi(%s)-phi(%s))",
-                              j, j, lo, lo, hi, hi, lo))
-    }
-  }
-  code <- c(code, sprintf("prob[i,%d] <- omega%d * phi(z[i,%d])", bins, bins, bins - 1L), "}")
-  if (powered) {
-    # The bin extends by d from y toward the mean, with d at most se.
-    # Throughout that interval f(t) >= f(y) exp(-1/2), including when
-    # the mean is inside it. Thus the normalized selected density at y
-    # is bounded by exp(1/2)/d, independently of the weights and mean.
-    j <- plan$region
-    d <- pmin(se, data$y - plan$z[j + 1L] * se, plan$z[j] * se - data$y)
-    d[plan$exempt] <- se[plan$exempt]
-    if (any(d <= 0)) .unsupported("Likelihood powers at an exact selection cutoff")
-    data$region <- j
-    data$logBound <- .5 - log(d)
-    code <- c(code, "for(i in 1:N){",
-      "  ratio[i] <- ifelse(eligible[i], w[branch,region[i]] / sum(prob[i,]), 1)",
-      "  ll[i] <- logdensity.norm(y[i],loc[i],prec[i]) + log(ratio[i])",
-      "  zeros[i] ~ dpois(power[i] * (logBound[i] - ll[i]))", "}")
+  data$region <- ifelse(plan$exempt, 0, as.numeric(plan$region))
+  data$selPower <- if (is.null(power)) rep(1, length(y)) else as.numeric(power)
+  if (is.null(cluster)) {
+    code <- c(code, "y[1:N] ~ drmunisel(loc[], prec[], se[], cutoff[], w[branch,], region[], eligible[], selPower[])")
     return(list(code = code, data = data))
   }
-  index <- 0L
-  for (i in seq_along(y)) {
-    obs <- sprintf("y[%d] ~ dnorm(loc[%d],prec[%d])", i, i, i)
-    if (!plan$exempt[i]) {
-      index <- index + 1L
-      j <- plan$region[i]
-      lower <- if (j == bins) "" else sprintf("cutoff[%d]*se[%d]", j, i)
-      upper <- if (j == 1L) "" else sprintf("cutoff[%d]*se[%d]", j - 1L, i)
-      code <- c(code, sprintf("region[%d] ~ dcat(prob[%d,])", index, i))
-      obs <- paste0(obs, " T(", lower, ",", upper, ")")
+  groups <- split(seq_along(y), cluster)
+  all_contig <- all(vapply(groups, function(r) identical(r, seq.int(r[1L], r[length(r)])), logical(1)))
+  if (all_contig) {
+    for (r in groups) {
+      rng <- sprintf("%d:%d", r[1L], r[length(r)])
+      code <- c(code, sprintf(
+        "y[%s] ~ drmunisel(loc[%s], prec[%s], se[%s], cutoff[], w[branch,], region[%s], eligible[%s], selPower[%s])",
+        rng, rng, rng, rng, rng, rng, rng))
     }
-    code <- c(code, obs)
+    return(list(code = code, data = data))
+  }
+  y_all <- data$y
+  reg_all <- data$region
+  elig_all <- data$eligible
+  pow_all <- data$selPower
+  data$y <- data$region <- data$selPower <- NULL
+  for (g in seq_along(groups)) {
+    r <- groups[[g]]
+    m <- length(r)
+    data[[sprintf("obsC%d", g)]] <- y_all[r]
+    data[[sprintf("seC%d", g)]] <- se[r]
+    data[[sprintf("regC%d", g)]] <- reg_all[r]
+    data[[sprintf("eligC%d", g)]] <- elig_all[r]
+    data[[sprintf("powC%d", g)]] <- pow_all[r]
+    data[[sprintf("rowsC%d", g)]] <- as.integer(r)
+    code <- c(code,
+      sprintf("for(p in 1:%d){ locC%d[p] <- loc[rowsC%d[p]]; precC%d[p] <- prec[rowsC%d[p]] }", m, g, g, g, g),
+      sprintf("obsC%d[1:%d] ~ drmunisel(locC%d[], precC%d[], seC%d[], cutoff[], w[branch,], regC%d[], eligC%d[], powC%d[])",
+              g, m, g, g, g, g, g, g))
   }
   list(code = code, data = data)
 }

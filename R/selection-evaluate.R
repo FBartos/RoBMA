@@ -44,18 +44,52 @@
     }
     columns <- which(s$owner == j)
     index <- if (observed) s$membership[[j]]
-    innovation <- noise(paste0("context",j), if (is.null(index)) k else max(index))
+    gf <- if (observed && !is.null(s$group_factor)) s$group_factor[[j]]
+    size_j <- if (!is.null(index)) max(index) else if (!is.null(gf)) gf$G else k
+    innovation <- noise(paste0("context", j), size_j)
     scale_mat <- if (is.null(scales)) tau else scales[[j]]
-    if (is.null(index)) {
+    if (!is.null(index)) {
+      z <- sqrt(weights[, columns]) * innovation[, index, drop = FALSE]
+      retained[[j]] <- z * scale_mat
+    } else if (!is.null(gf)) {
+      u_g <- tcrossprod(innovation, gf$L)
+      z <- sqrt(weights[, columns]) * u_g[, gf$index, drop = FALSE]
+      retained[[j]] <- z * scale_mat
+    } else {
       if (!is.double(weights)) storage.mode(weights) <- "double"
       if (!is.double(scale_mat)) storage.mode(scale_mat) <- "double"
       if (!is.double(innovation)) storage.mode(innovation) <- "double"
-      retained[[j]] <- .Call(C_rm_reconstruct_retained, as.integer(k),
-                             kernels[columns], weights[, columns, drop = FALSE],
-                             scale_mat, innovation)
-    } else {
-      z <- sqrt(weights[, columns]) * innovation[, index, drop = FALSE]
-      retained[[j]] <- z * scale_mat
+      blocks <- if (isTRUE(observed) && !is.null(s$retained_blocks) && !is.null(s$retained_blocks[[j]])) {
+        s$retained_blocks[[j]]
+      } else {
+        lapply(.dependency_blocks(Reduce("+", lapply(kernels[columns], abs), init = matrix(0, k, k))), sort)
+      }
+      w_sub <- weights[, columns, drop = FALSE]
+      if (length(blocks) == 1L && length(blocks[[1L]]) == k && identical(blocks[[1L]], seq_len(k))) {
+        retained[[j]] <- .Call(C_rm_reconstruct_retained, as.integer(k),
+                               kernels[columns], w_sub, scale_mat, innovation)
+      } else {
+        ret_j <- matrix(0, n, k)
+        for (rows_b in blocks) {
+          m_b <- length(rows_b)
+          if (m_b == 1L) {
+            k_vals <- vapply(kernels[columns], function(K) K[rows_b, rows_b], numeric(1))
+            ret_j[, rows_b] <- sqrt(pmax(0, as.numeric(w_sub %*% k_vals))) *
+              innovation[, rows_b] * scale_mat[, rows_b]
+          } else {
+            sub_k <- lapply(kernels[columns], function(K) {
+              km <- K[rows_b, rows_b, drop = FALSE]
+              if (!is.double(km)) storage.mode(km) <- "double"
+              km
+            })
+            ret_j[, rows_b] <- .Call(C_rm_reconstruct_retained, as.integer(m_b),
+                                     sub_k, w_sub,
+                                     scale_mat[, rows_b, drop = FALSE],
+                                     innovation[, rows_b, drop = FALSE])
+          }
+        }
+        retained[[j]] <- ret_j
+      }
     }
     location <- location + retained[[j]]
   }

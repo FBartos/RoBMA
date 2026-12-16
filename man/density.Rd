@@ -154,7 +154,19 @@ resolution as it approaches one.
 }
 \value{
 A data frame of diagnostics or quantity availability, a hypothesis result
-or a table of estimates and optional Bayes factors. KDE and pure directional
+or a table of marginal mean estimates, credible intervals (\code{CI_*}),
+prediction intervals (\code{PI_*}), and optional Bayes factors. For each row of
+\code{summary.marginal_means.brma()}, prediction intervals invert the equally
+weighted posterior predictive Normal mixture formed from that row's location
+draws (holding non-active continuous predictors at their training means and
+averaging equally over non-active factor levels) and one new true effect at the
+matching heterogeneity SD (including scale regressions, known group covariance
+diagonals when the grouping level is active, and structured random-effect
+designs; conditional summaries pair each retained location draw with its
+corresponding heterogeneity draw). When a heterogeneous indexed covariance
+(\code{hcs}, \code{har}) or unscaled known group covariance has no fitted SD at
+an unobserved grid setting, the corresponding \code{PI_*} entries are \code{NA}.
+KDE and pure directional
 comparisons have no likelihood-aware diagnostics. Row subsetting preserves the
 order and multiplicity of the corresponding ordinate records.
 }
