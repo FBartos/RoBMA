@@ -436,7 +436,7 @@ test_that("ordered posterior ordinates handle rescaling, near-one inverse share,
   }
 
   # P1.2: Near-one inverse-share quadrature (A - 1 = 0.001) retains full unit mass and matches exact integral
-  bn <- RoBMA:::.density_beta_nodes(0.001, 1, n_gl = 16L)
+  bn <- BayesTools::bt_beta_quad_nodes(0.001, 1, n_gl = 16L)
   expect_equal(sum(bn$w), 1, tolerance = 1e-12)
   expect_lt(bn$mass_error, 1e-12)
   d_t <- data.frame(g = ordered(rep(letters[1:3], 8L)), x = rep(c(-1, 1), 12L),

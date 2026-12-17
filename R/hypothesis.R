@@ -406,7 +406,7 @@
     for (symbol in c("\\|", "&")) {
       pieces <- BayesTools::bt_tokens(text, symbol, outside = TRUE)
       if (length(pieces$op)) {
-        if (any(!nzchar(pieces$terms))) .hypothesis_invalid("Use one & or | between two regions.")
+        if (any(!nzchar(pieces$terms))) BayesTools::bt_hypothesis_error("Use one & or | between two regions.")
         return(list(op = pieces$op[1L], children = lapply(pieces$terms, visit)))
       }
     }
@@ -415,9 +415,9 @@
         !length(BayesTools::bt_tokens(text, "[<>=]", outside = TRUE)$op)) {
       return(visit(substr(text, 2L, nchar(text) - 1L)))
     }
-    if (grepl("[&|]", text)) .hypothesis_invalid("Use parentheses around complete region expressions.")
+    if (grepl("[&|]", text)) BayesTools::bt_hypothesis_error("Use parentheses around complete region expressions.")
     leaf <- .test_piece(object, text, standardized, conditional, method, control, component, parameter, leaf = TRUE)
-    if (leaf$kind != "region") .hypothesis_invalid("Combine inequalities and intervals in logical regions.")
+    if (leaf$kind != "region") BayesTools::bt_hypothesis_error("Combine inequalities and intervals in logical regions.")
     parts[[length(parts) + 1L]] <<- leaf
     list(index = length(parts))
   }
@@ -428,7 +428,7 @@
   ref <- parts[[ref_idx]]
   for (part in parts) {
     if (!.same_target_direction(part, ref)$ok || !setequal(part$groups, ref$groups) ||
-        !identical(part$event, ref$event)) .hypothesis_invalid("Logical regions need one scalar target and inclusion event.")
+        !identical(part$event, ref$event)) BayesTools::bt_hypothesis_error("Logical regions need one scalar target and inclusion event.")
   }
   # Project each leaf onto ref$target's OWN raw scale, avoiding /pivot * pivot
   # rounding when pivots match up to sign so exact structural atoms are preserved.
@@ -566,7 +566,7 @@
   }
   if (!is.null(parameter) && !identical(parameter, target$term)) .invalid("The hypothesis does not refer to the selected parameter.")
   point <- op[1L] %in% c("=", "==", "!=")
-  if (leaf && point) .hypothesis_invalid("Use inequalities or intervals in a logical region.")
+  if (leaf && point) BayesTools::bt_hypothesis_error("Use inequalities or intervals in a logical region.")
   kind <- if (point) "point" else "region"
   if (point) {
     range <- rep(bounds, 2L)
@@ -671,10 +671,6 @@
   piece
 }
 
-.hypothesis_invalid <- function(message) {
-  stop(errorCondition(message, class = "BayesTools_hypothesis_statement", call = NULL))
-}
-
 .exact_cross_diff <- function(a1, b1, a2, b2) {
   if (a1 == 0 || b1 == 0) return(-sign(a2) * sign(b2))
   if (a2 == 0 || b2 == 0) return(sign(a1) * sign(b1))
@@ -710,10 +706,10 @@
   ref <- pieces[[1L]]
   for (i in seq_along(pieces)) {
     a <- pieces[[i]]
-    if (a$kind == "full" || isTRUE(a$negated) || isTRUE(a$logical)) .hypothesis_invalid("Use disjoint points and regions.")
+    if (a$kind == "full" || isTRUE(a$negated) || isTRUE(a$logical)) BayesTools::bt_hypothesis_error("Use disjoint points and regions.")
     if (!.same_target_direction(a, ref)$ok || !setequal(a$groups, ref$groups) ||
         (!is.null(a$event) && !is.null(ref$event) && !identical(a$event, ref$event))) {
-      .hypothesis_invalid("Compare hypotheses on the same target and inclusion event.")
+      BayesTools::bt_hypothesis_error("Compare hypotheses on the same target and inclusion event.")
     }
     for (j in seq_len(i - 1L)) {
       b <- pieces[[j]]
@@ -730,7 +726,7 @@
         q_r <- l_r / abs(p_r_s)
         if (!is.finite(q_l) || !is.finite(q_r) ||
             (r_l != 0 && q_l == 0) || (l_r != 0 && q_r == 0)) {
-          .hypothesis_invalid("Hypothesis bounds are outside representable floating-point range.")
+          BayesTools::bt_hypothesis_error("Hypothesis bounds are outside representable floating-point range.")
         }
         scale_q <- max(abs(q_l), abs(q_r))
         tol_q <- if (scale_q == 0) 0 else 8 * .Machine$double.eps * scale_q
@@ -756,7 +752,7 @@
         in_piece <- function(pk, p_s, u) {
           v <- p_s * u
           if (any(!is.finite(v))) {
-            .hypothesis_invalid("Hypothesis bounds are outside representable floating-point range.")
+            BayesTools::bt_hypothesis_error("Hypothesis bounds are outside representable floating-point range.")
           }
           rr <- pk$raw_range
           ii <- pk$raw_inclusive
@@ -765,13 +761,13 @@
         }
         !any(in_piece(left, p_l_s, u_grid) & in_piece(right, p_r_s, u_grid))
       }
-      if (!separated(a, b) && !separated(b, a)) .hypothesis_invalid("The specified hypotheses overlap.")
+      if (!separated(a, b) && !separated(b, a)) BayesTools::bt_hypothesis_error("The specified hypotheses overlap.")
     }
   }
   reg_idx <- which(vapply(pieces, function(p) !is.null(p$indicator), logical(1)))
   if (length(reg_idx) > 1L) {
     hits_post <- Reduce(`+`, lapply(pieces[reg_idx], function(p) as.integer(p$indicator)))
-    if (any(hits_post > 1L)) .hypothesis_invalid("The specified hypotheses overlap.")
+    if (any(hits_post > 1L)) BayesTools::bt_hypothesis_error("The specified hypotheses overlap.")
   }
   if (!is.null(ctx) && !is.null(ref$target)) {
     is_linear <- is.null(ref$target$cases)
@@ -787,7 +783,7 @@
         (val > rr[1L] || (ii[1L] && val == rr[1L])) &&
           (val < rr[2L] || (ii[2L] && val == rr[2L]))
       }, logical(1))
-      if (sum(hits) > 1L) .hypothesis_invalid("The specified hypotheses overlap.")
+      if (sum(hits) > 1L) BayesTools::bt_hypothesis_error("The specified hypotheses overlap.")
     }
   }
   score <- vapply(pieces, function(x) x$score, numeric(1L))
@@ -837,7 +833,7 @@
       keep <- part$event
       if (length(keep) != length(score) || !identical(chain, part$chain) ||
           sum(keep) != length(part$indicator)) {
-        .hypothesis_invalid("The region scores need aligned posterior draws.")
+        BayesTools::bt_hypothesis_error("The region scores need aligned posterior draws.")
       }
       # Linearize log P(region | event) on the original timeline. Rows
       # outside the event have zero influence, preserving distances and lags.
@@ -849,10 +845,10 @@
 }
 
 .test_ratio <- function(left, right) {
-  if (left$kind == "full" && right$kind == "full") .hypothesis_invalid("Both sides are unconstrained.")
+  if (left$kind == "full" && right$kind == "full") BayesTools::bt_hypothesis_error("Both sides are unconstrained.")
   if (left$kind != "full" && !right$kind %in% c("full", "others") &&
       (!.same_target_direction(left, right)$ok || !setequal(left$groups, right$groups))) {
-    .hypothesis_invalid("Compare the same target and inclusion event.")
+    BayesTools::bt_hypothesis_error("Compare the same target and inclusion event.")
   }
   target <- if (left$kind == "full") right else left
   members <- if (right$kind == "others") right$members else list(right)
@@ -942,7 +938,7 @@
   if (length(pieces) > 2L) return(.test_partition(pieces, pairwise, .inference_context(object), conditional))
   first <- pieces[[1L]]
   if (length(pieces) == 1L) {
-    if (first$kind == "full") .hypothesis_invalid("Supply a point or region.")
+    if (first$kind == "full") BayesTools::bt_hypothesis_error("Supply a point or region.")
     if (first$kind == "point") {
       test <- .test_ratio(list(kind = "full", score = 0, label = first$complement), first)
     } else {

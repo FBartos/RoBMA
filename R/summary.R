@@ -207,25 +207,36 @@
     fallback <- c(fallback, attr(components, "standardized", exact = TRUE))
     blocks <- c(blocks, components)
   }
+  shared_alloc <- length(a$mv$blocks) > 1L && is.null(a$mv$structure) &&
+    is.null(a$scale) && is.null(a$component_scale) && !length(a$mv$switches) &&
+    !length(a$mv$component_plan$gates)
   if ((length(a$mv$switches) || !is.null(a$mv$component_plan)) && length(a$mv$blocks) > 1L) {
     coordinates <- .random_quantities(a, standardized)
     for (key in names(a$mv$blocks)) {
+      if (shared_alloc && is.null(.effect_plan(a, match(key, names(a$mv$blocks))))) next
       label <- paste0("tau(", key, ")")
       id <- if (!is.null(a$component_scale)) {
         j <- match(key, names(a$mv$blocks))
         a$component_scale$roots[[a$component_scale$block_root[j]]]$id
       } else if (key %in% names(a$mv$switches)) a$mv$switches[[key]] else "tau"
-      selected <- colnames(coordinates) == label | startsWith(colnames(coordinates), paste0(key, ": tau(")) |
-        startsWith(colnames(coordinates), paste0(key, ": rho"))
+      selected <- if (shared_alloc) {
+        startsWith(colnames(coordinates), paste0(key, ": tau(")) |
+          startsWith(colnames(coordinates), paste0(key, ": rho"))
+      } else {
+        colnames(coordinates) == label | startsWith(colnames(coordinates), paste0(key, ": tau(")) |
+          startsWith(colnames(coordinates), paste0(key, ": rho"))
+      }
       if (!any(selected)) next
       tag <- if (id %in% names(blocks)) paste0("block:",key) else id
       blocks[[tag]] <- list(values = coordinates[, selected, drop = FALSE], labels = colnames(coordinates)[selected],
                             event = .block_active(a,key), section = "random")
     }
-    blocks$total <- list(values = coordinates[, "tau_total", drop = FALSE], labels = "tau_total",
-                         event = if (is.null(a$component_scale)) .heterogeneity_event(a) else
-                           rowSums(a$events[, vapply(a$component_scale$roots, function(x) x$id, ""), drop = FALSE]) > 0,
-                         section = "random")
+    if (!shared_alloc) {
+      blocks$total <- list(values = coordinates[, "tau_total", drop = FALSE], labels = "tau_total",
+                           event = if (is.null(a$component_scale)) .heterogeneity_event(a) else
+                             rowSums(a$events[, vapply(a$component_scale$roots, function(x) x$id, ""), drop = FALSE]) > 0,
+                           section = "random")
+    }
   }
   if (!is.null(a$mv$structure)) {
     coordinates <- .random_quantities(a, standardized)
@@ -255,30 +266,65 @@
     }
   }
   if (!length(a$mv$blocks) || !is.null(a$scale) || !is.null(a$component_scale) ||
-      length(a$mv$switches) || !is.null(a$mv$component_plan)) return(blocks)
+      length(a$mv$switches) || length(a$mv$component_plan$gates)) return(blocks)
   plan <- a$mv$structure
-  if (is.null(plan) && length(a$mv$blocks)==1L) return(blocks)
+  if (is.null(plan) && length(a$mv$blocks) == 1L) return(blocks)
+  if (is.null(plan) && !is.null(a$mv$component_plan) &&
+      !is.null(a$mv$component_plan$owners) && !is.null(a$mv$component_plan$labels)) {
+    owners <- a$mv$component_plan$owners
+    n_forms <- length(unique(owners))
+    counts <- tabulate(owners, nbins = max(owners))
+    if (n_forms > 1L && any(counts > 1L)) {
+      variances <- .block_variances(a, .prediction_scales(a))
+      top_labels <- a$mv$component_plan$labels
+      if (anyDuplicated(top_labels)) top_labels <- paste("component", seq_along(top_labels))
+      form_var <- do.call(cbind, lapply(seq_along(top_labels), function(f) {
+        rowSums(variances[, owners == f, drop = FALSE])
+      }))
+      alloc_top <- .allocation_measures(a, form_var, top_labels)
+      top_cols <- c("tau_total", paste0("tau2_prop(", top_labels, ")"))
+      blocks$rho <- NULL
+      blocks$tau <- list(values = do.call(cbind, alloc_top[top_cols]), labels = top_cols,
+                         event = a$events[, "tau"], section = "common", variance = TRUE)
+      for (f in seq_along(top_labels)) {
+        sub_idx <- which(owners == f)
+        if (length(sub_idx) <= 1L) next
+        sub_keys <- names(a$mv$blocks)[sub_idx]
+        sub_alloc <- .allocation_measures(a, variances[, sub_idx, drop = FALSE], sub_keys)
+        sub_cols <- c("tau_total", paste0("tau2_prop(", sub_keys, ")"))
+        sub_labels <- paste0(top_labels[f], ": ", sub_cols)
+        blocks[[paste0("alloc:", top_labels[f])]] <- list(
+          values = do.call(cbind, sub_alloc[sub_cols]), labels = sub_labels,
+          event = a$events[, "tau"], section = "random", variance = TRUE
+        )
+      }
+      return(blocks)
+    }
+  }
   coordinates <- .random_quantities(a, standardized, public = TRUE)
   labels <- colnames(coordinates)
   if (is.null(plan)) {
-    display <- c("tau_total",grep("^tau2_prop[(]",labels,value=TRUE))
+    display <- c("tau_total", grep("^tau2_prop[(]", labels, value = TRUE))
     blocks$rho <- NULL
   } else {
     indexed <- plan$type %in% c("cs","hcs","ar","har","car")
+    indicator_basis <- all(plan$Z %in% c(0, 1)) && all(rowSums(plan$Z) == 1)
     root <- if ("tau_common" %in% labels) "tau_common" else "tau"
-    split <- if (indexed) "^tau2_mult[(]" else "^tau2_prop[(]"
-    display <- c(root, grep(split,labels,value=TRUE))
+    split <- if (indexed || indicator_basis) "^tau2_mult[(]" else "^tau2_prop[(]"
+    display <- c(root, grep(split, labels, value = TRUE))
     if (length(plan$units)) {
       if (length(.sd_labels(plan))==1L) display <- paste0("tau(",.sd_labels(plan),")")
       display <- c(display, intersect(.exchangeable_labels(plan), labels))
       blocks$random <- NULL
-    } else if (indexed && !"tau" %in% names(a$model$gates)) {
-      display <- c(display, intersect("rho",labels))
+    } else if ((indexed || indicator_basis) && !"tau" %in% names(a$model$gates)) {
+      cor_labels <- grep("^rho($|[(])", labels, value = TRUE)
+      display <- c(display, cor_labels)
       blocks$random <- NULL
-    } else if (indexed) {
-      selected <- intersect("rho",labels)
+    } else if (indexed || indicator_basis) {
+      selected <- grep("^rho($|[(])", labels, value = TRUE)
       if (length(selected)) blocks$random <- list(values=coordinates[,selected,drop=FALSE],
         labels=selected,event=a$events[,"tau"],section="random")
+      else blocks$random <- NULL
     }
   }
   blocks$tau <- list(values=coordinates[,display,drop=FALSE],labels=display,

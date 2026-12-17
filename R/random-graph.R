@@ -36,11 +36,21 @@
     }
     positive <- spec$priors[[key]]$upper > 0 && is.null(spec$nulls[[key]]) &&
       !length(mv$switches) && !any(diag(mv$blocks[[j]]) <= 0)
-    if (is.null(control$mode) || control$mode == "auto") {
-      control$mode <- if (positive && anyDuplicated(mv$terms[[j]]) && is.null(spec$scale) &&
-        is.null(spec$component_scale)) "centered" else "noncentered"
+    if (is.null(control$mode) || identical(control$mode, "auto")) {
+      K_j <- mv$blocks[[j]]
+      diag_one_to_one <- !isTRUE(control$monitor$coefficients) &&
+        anyDuplicated(mv$terms[[j]]) == 0L &&
+        is.null(.effect_plan(spec, j)) &&
+        length(which(.block_owner(spec) == j)) == 1L &&
+        all(K_j[row(K_j) != col(K_j)] == 0)
+      if (diag_one_to_one) {
+        control$mode <- "marginal"
+      } else {
+        control$mode <- if (positive && anyDuplicated(mv$terms[[j]]) && is.null(spec$scale) &&
+          is.null(spec$component_scale)) "centered" else "noncentered"
+      }
     }
-    if (control$mode != "noncentered" && !positive) {
+    if (!control$mode %in% c("noncentered", "marginal") && !positive) {
       .invalid("Centered random coefficients require an active, strictly positive SD.")
     }
     control$root <- key
@@ -52,6 +62,7 @@
       spec$component_scale$roots[[spec$component_scale$block_root[j]]]$node
     controls[[j]] <- control
   }
+  if (all(vapply(controls, function(x) identical(x$mode, "marginal"), logical(1)))) return(NULL)
   controls
 }
 
@@ -344,9 +355,14 @@
     eta <- "linear[i]"
   }
 
+  marg_blocks <- integer()
   for (j in seq_len(n_blocks)) {
     b <- block_info[[j]]
     kind <- b$kind
+    if (identical(kind$mode, "marginal")) {
+      marg_blocks <- c(marg_blocks, j)
+      next
+    }
     K <- b$K
     Z <- b$Z
     group <- b$group
@@ -493,6 +509,87 @@
   }
   code <- c(code, sprintf("for(i in 1:N){ sampledMean[i] <- %s }", eta))
   diag_V <- all(a$V[row(a$V) != col(a$V)] == 0)
+  if (length(marg_blocks)) {
+    marg_axes <- vapply(marg_blocks, function(j) which(.block_owner(a) == j), integer(1))
+    code <- c(code, sprintf("margWeight[%d] <- (%s)", seq_along(marg_blocks), mv$expr[marg_axes]))
+    marg_spread <- vapply(marg_blocks, function(j) block_info[[j]]$kind$spread, character(1))
+    marg_diag <- lapply(marg_blocks, function(j) diag(mv$blocks[[j]]))
+    if (diag_V) {
+      data$sampleY <- a$y
+      data$sampleV <- diag(a$V)
+      m_terms <- vapply(seq_along(marg_blocks), function(q) {
+        d_q <- marg_diag[[q]]
+        if (all(abs(d_q - 1) <= 1e-12)) {
+          sprintf("pow(%s[i], 2) * margWeight[%d]", marg_spread[q], q)
+        } else {
+          k_nm <- paste0("margK", q)
+          data[[k_nm]] <<- as.numeric(d_q)
+          sprintf("pow(%s[i], 2) * margWeight[%d] * %s[i]", marg_spread[q], q, k_nm)
+        }
+      }, character(1))
+      code <- c(code,
+        sprintf("for(i in 1:N){ prec[i] <- 1 / (sampleV[i] + %s); sampleY[i] ~ dnorm(sampledMean[i], prec[i]) }",
+                paste(m_terms, collapse = " + ")))
+      return(list(code = code, data = data, monitor = monitor,
+                  working = list(predictor = "sampledMean", prec = "prec[]")))
+    } else {
+      v_blocks <- .dependency_blocks(abs(a$V))
+      w_arg <- if (length(marg_blocks) == 1L) "margWeight[1]" else "margWeight[]"
+      for (k in seq_along(v_blocks)) {
+        idx <- v_blocks[[k]]
+        m <- length(idx)
+        data[[paste0("sampleY", k)]] <- as.numeric(a$y[idx])
+        if (m == 1L) {
+          r0 <- idx[1L]
+          m_terms <- vapply(seq_along(marg_blocks), function(q) {
+            kv <- marg_diag[[q]][r0]
+            if (kv == 0) "" else sprintf("pow(%s[%d], 2) * margWeight[%d] * %.17g", marg_spread[q], r0, q, kv)
+          }, character(1))
+          m_terms <- m_terms[nzchar(m_terms)]
+          var_expr <- paste(c(sprintf("%.17g", a$V[r0, r0]), m_terms), collapse = " + ")
+          code <- c(code,
+            sprintf("cholBlock%d[1] <- sqrt(%s)", k, var_expr),
+            sprintf("sampleY%d[1] ~ dnorm(sampledMean[%d], 1 / pow(cholBlock%d[1], 2))", k, r0, k))
+          next
+        }
+        data[[paste0("known", k)]] <- as.numeric(a$V[idx, idx, drop = FALSE])
+        data[[paste0("kernel", k)]] <- as.numeric(unlist(lapply(marg_blocks, function(j) {
+          mv$blocks[[j]][idx, idx, drop = FALSE]
+        }), use.names = FALSE))
+        contig <- identical(as.integer(idx), seq.int(idx[1L], idx[m]))
+        if (!contig || !is.null(a$component_scale)) data[[paste0("sampleIdx", k)]] <- as.integer(idx)
+        if (is.null(a$component_scale)) {
+          if (contig) {
+            sd_arg <- sprintf("spread[%d:%d]", idx[1L], idx[m])
+          } else {
+            code <- c(code, sprintf("for(i in 1:%d){ sdBlock%d[i] <- spread[sampleIdx%d[i]] }", m, k, k))
+            sd_arg <- sprintf("sdBlock%d[]", k)
+          }
+        } else {
+          for (q in seq_along(marg_blocks)) {
+            off <- as.integer((q - 1L) * m)
+            code <- c(code, sprintf("for(i in 1:%d){ sdBlock%d[i + %d] <- %s[sampleIdx%d[i]] }",
+                                    m, k, off, marg_spread[q], k))
+          }
+          sd_arg <- sprintf("sdBlock%d[]", k)
+        }
+        l_size <- as.integer(m * (m + 1L) / 2L)
+        code <- c(code, sprintf("cholBlock%d[1:%d] <- rmblockchol(known%d[], %s, kernel%d[], %s)",
+                                k, l_size, k, w_arg, k, sd_arg))
+        if (contig) {
+          code <- c(code, sprintf("sampleY%d[1:%d] ~ drmmvchol(sampledMean[%d:%d], cholBlock%d[])",
+                                  k, m, idx[1L], idx[m], k))
+        } else {
+          code <- c(code,
+            sprintf("for(i in 1:%d){ sampledMeanB%d[i] <- sampledMean[sampleIdx%d[i]] }", m, k, k),
+            sprintf("sampleY%d[1:%d] ~ drmmvchol(sampledMeanB%d[], cholBlock%d[])", k, m, k, k))
+        }
+      }
+      return(list(code = code, data = data, monitor = monitor,
+                  working = list(blocks = v_blocks, predictor = "sampledMean",
+                                 covariance = sprintf("cholBlock%d[]", seq_along(v_blocks)), cholesky = TRUE)))
+    }
+  }
   if (diag_V) {
     data$sampleY <- a$y
     data$samplePrec <- 1 / diag(a$V)

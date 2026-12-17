@@ -276,16 +276,24 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
     return(list(code = "for(i in 1:N){ y[i] ~ dnorm(linear[i], prec[i]) }", data = list(y = y)))
   }
   data <- list(y = plan$sign * y, eligible = as.numeric(!plan$exempt))
-  code <- sprintf("for(i in 1:N){ loc[i] <- %d * linear[i] + eligible[i] * (PET * se[i] + PEESE * pow(se[i], 2)) }", plan$sign)
+  if (plan$sign == 1) {
+    code <- "for(i in 1:N){ obsMean[i] <- linear[i] + eligible[i] * (PET * se[i] + PEESE * pow(se[i], 2)) }"
+    loc_name <- "obsMean"
+  } else {
+    code <- c(
+      "for(i in 1:N){ obsMean[i] <- linear[i] - eligible[i] * (PET * se[i] + PEESE * pow(se[i], 2)); loc[i] <- -obsMean[i] }"
+    )
+    loc_name <- "loc"
+  }
   bins <- length(plan$cuts) - 1L
   if (bins == 1L || all(plan$exempt)) {
-    return(list(code = c(code, "for(i in 1:N){ y[i] ~ dnorm(loc[i], prec[i]) }"), data = data))
+    return(list(code = c(code, sprintf("for(i in 1:N){ y[i] ~ dnorm(%s[i], prec[i]) }", loc_name)), data = data))
   }
   data$cutoff <- plan$z[2:bins]
   data$region <- ifelse(plan$exempt, 0, as.numeric(plan$region))
   data$selPower <- if (is.null(power)) rep(1, length(y)) else as.numeric(power)
   if (is.null(cluster)) {
-    code <- c(code, "y[1:N] ~ drmunisel(loc[], prec[], se[], cutoff[], w[branch,], region[], eligible[], selPower[])")
+    code <- c(code, sprintf("y[1:N] ~ drmunisel(%s[], prec[], se[], cutoff[], w[branch,], region[], eligible[], selPower[])", loc_name))
     return(list(code = code, data = data))
   }
   groups <- split(seq_along(y), cluster)
@@ -294,8 +302,8 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
     for (r in groups) {
       rng <- sprintf("%d:%d", r[1L], r[length(r)])
       code <- c(code, sprintf(
-        "y[%s] ~ drmunisel(loc[%s], prec[%s], se[%s], cutoff[], w[branch,], region[%s], eligible[%s], selPower[%s])",
-        rng, rng, rng, rng, rng, rng, rng))
+        "y[%s] ~ drmunisel(%s[%s], prec[%s], se[%s], cutoff[], w[branch,], region[%s], eligible[%s], selPower[%s])",
+        rng, loc_name, rng, rng, rng, rng, rng, rng))
     }
     return(list(code = code, data = data))
   }
@@ -314,7 +322,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
     data[[sprintf("powC%d", g)]] <- pow_all[r]
     data[[sprintf("rowsC%d", g)]] <- as.integer(r)
     code <- c(code,
-      sprintf("for(p in 1:%d){ locC%d[p] <- loc[rowsC%d[p]]; precC%d[p] <- prec[rowsC%d[p]] }", m, g, g, g, g),
+      sprintf("for(p in 1:%d){ locC%d[p] <- %s[rowsC%d[p]]; precC%d[p] <- prec[rowsC%d[p]] }", m, g, loc_name, g, g, g),
       sprintf("obsC%d[1:%d] ~ drmunisel(locC%d[], precC%d[], seC%d[], cutoff[], w[branch,], regC%d[], eligC%d[], powC%d[])",
               g, m, g, g, g, g, g, g))
   }

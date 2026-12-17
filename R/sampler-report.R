@@ -56,7 +56,7 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   used <- which(d$corrected %in% TRUE)
   n <- d$proposed[used]
   accepted <- d$accepted[used]
-  eff_dim <- as.numeric(d$dimension[used])
+  eff_dim <- pmin(as.numeric(d$dimension[used]), 4)
   eff_dim[d$method[used] == "EllipticalSlice"] <- 1
   rate <- (accepted/n)^(1/eff_dim)
   judged <- sum(rate[n>0]*n[n>0])

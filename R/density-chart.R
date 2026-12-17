@@ -1,0 +1,829 @@
+.ordinate_plan <- function(a, weights, rows, method, at = NULL) {
+  .density_check_family(a, method)
+  model <- a$fit$model
+  ord_info <- .ordered_contrast_info(model, weights)
+  n <- length(rows)
+  at_z <- if (!is.null(at) && length(at) == 1L) at[1L] else NULL
+  W_row <- NULL
+  extra_nuisance_ids <- character()
+  if (!is.null(ord_info)) {
+    sc_chart <- if (length(ord_info$scalar_w)) {
+      BayesTools::bt_linear_coordinates(model, ord_info$scalar_w)
+    } else {
+      list(weights = numeric(0), groups = character(0), priors = list(), nulls = list(),
+           ordered = list(), scale_ids = character(0), multipliers = numeric(0),
+           null_scale_ids = character(0), null_multipliers = numeric(0))
+    }
+    # Determine per-row whether ANY scalar coordinate is in a non-point branch,
+    # resolving bt_mixture components through a$fit$choices.
+    has_mv_sc <- rep(FALSE, n)
+    if (length(sc_chart$weights)) {
+      for (sid in names(sc_chart$weights)) {
+        rl_s <- .coordinate_row_laws(a, rows, sid, sc_chart$groups[[sid]],
+                                     sc_chart$priors[[sid]], sc_chart$nulls[[sid]])
+        has_mv_sc <- has_mv_sc | rl_s$moving
+      }
+    }
+    # Mixed BMA branch: merge moving-scalar rows and ordered-only rows in ONE
+    # bt_ordinate() call so combined MCSE, ESS, active_mass, ids, and budget are exact.
+    if (any(has_mv_sc) && any(!has_mv_sc)) {
+      idx_gn <- which(has_mv_sc)
+      idx_ord <- which(!has_mv_sc)
+      plan_gn <- .ordinate_plan(a, weights, rows[idx_gn], method, at = at)
+      plan_ord <- .ordinate_plan(a, weights, rows[idx_ord], method, at = at)
+      return(.merge_ordinate_plans(plan_gn, idx_gn, plan_ord, idx_ord, n, at_zero = at_z))
+    }
+    sc_all_point <- !any(has_mv_sc)
+
+    if (sc_all_point) {
+      sc_w <- unname(sc_chart$weights)
+      sc_mat <- if (length(sc_w)) {
+        a$draws[rows, names(sc_chart$weights), drop = FALSE]
+      } else matrix(numeric(0), n, 0L)
+      # Partition distinct deterministic scalar realizations so each branch evaluates
+      # its exact compensated residual cleanly.
+      off_grp <- .group_deterministic_scalars(sc_mat)
+      u_off <- unique(off_grp)
+      if (length(u_off) > 1L) {
+        idx_list <- lapply(u_off, function(g) which(off_grp == g))
+        plans <- lapply(idx_list, function(ix) .ordinate_plan(a, weights, rows[ix], method, at = at))
+        return(.merge_plan_list(plans, idx_list, n, at_zero = at_z))
+      }
+      sc_x <- if (length(sc_w)) as.numeric(sc_mat[1L, ]) else numeric(0)
+      offset_vec <- if (length(sc_w)) {
+        rep(BayesTools::bt_exact_sum_prods(sc_w, sc_x), n)
+      } else numeric(n)
+      res_at <- if (!is.null(at) && length(at) > 0L) {
+        vapply(at, function(tv) .exact_offset_residual(sc_w, sc_x, tv), numeric(1))
+      } else numeric(0)
+
+      # For multi-unit contrasts, partition by structurally active ordered units
+      # (dropping units gated off at point zero so each branch gets its exact geometry).
+      if (length(ord_info$rand_units) >= 2L) {
+        entries <- ord_info$rand_units
+        draws_sub <- a$draws[rows, , drop = FALSE]
+        foc_totals <- vapply(entries, function(e) e$unit$total, "")
+        moving_w <- matrix(FALSE, n, length(entries))
+        T_mat <- matrix(0, n, length(entries))
+        for (ei in seq_along(entries)) {
+          u_e <- entries[[ei]]$unit
+          l_on <- u_e$law$total
+          l_off <- if (u_e$ids[1L] %in% names(model$nulls)) model$nulls[[u_e$ids[1L]]] else NULL
+          moving_w[, ei] <- .coordinate_row_laws(a, rows, u_e$total, u_e$term, l_on, l_off)$moving
+          T_mat[, ei] <- draws_sub[, foc_totals[ei]]
+        }
+        active_e <- moving_w | (T_mat != 0)
+        pat_keys <- apply(active_e, 1L, function(v) paste(which(v), collapse = ","))
+        u_pat <- unique(pat_keys)
+        make_sub_weights <- function(active_idx) {
+          parts <- c(
+            list(ord_info$scalar_w),
+            lapply(entries[active_idx], function(e) {
+              nz <- e$c_vec != 0
+              setNames(e$c_vec[nz], e$unit$ids[nz])
+            })
+          )
+          w_out <- unlist(parts, use.names = TRUE)
+          w_out[w_out != 0]
+        }
+        if (length(u_pat) > 1L) {
+          idx_list <- lapply(u_pat, function(pk) which(pat_keys == pk))
+          plans <- lapply(seq_along(u_pat), function(j) {
+            ix <- idx_list[[j]]
+            a_idx <- which(active_e[ix[1L], ])
+            if (!length(a_idx)) .density_stop("Invalid continuous projection.")
+            w_sub <- if (length(a_idx) < length(entries)) make_sub_weights(a_idx) else weights
+            .ordinate_plan(a, w_sub, rows[ix], method, at = at)
+          })
+          return(.merge_plan_list(plans, idx_list, n, at_zero = at_z))
+        }
+        a_idx <- which(active_e[1L, ])
+        if (length(a_idx) > 0L && length(a_idx) < length(entries)) {
+          return(.ordinate_plan(a, make_sub_weights(a_idx), rows, method, at = at))
+        }
+      }
+    }
+
+    # Multi-unit contrast on ONE shared simplex with no moving scalars:
+    # handles (1) shared fixed totals (P2.7), (2) proportional/nonproportional
+    # common zero-allocation rows I0 with A > 1 (P1.2B / P1.1B).
+    if (length(ord_info$rand_units) >= 2L && sc_all_point &&
+        length(unique(vapply(ord_info$rand_units, function(e) e$unit$split, ""))) == 1L) {
+      entries <- ord_info$rand_units
+      unit0 <- entries[[1L]]$unit
+      alpha <- entries[[1L]]$alpha
+      draws_sub <- a$draws[rows, , drop = FALSE]
+      foc_totals <- vapply(entries, function(e) e$unit$total, "")
+
+      # Per-row check whether any focal ordered total is moving.
+      moving_w <- matrix(FALSE, n, length(entries))
+      for (ei in seq_along(entries)) {
+        u_e <- entries[[ei]]$unit
+        l_on <- u_e$law$total
+        l_off <- if (u_e$ids[1L] %in% names(model$nulls)) model$nulls[[u_e$ids[1L]]] else NULL
+        moving_w[, ei] <- .coordinate_row_laws(a, rows, u_e$total, u_e$term, l_on, l_off)$moving
+      }
+      has_mv_t <- rowSums(moving_w) > 0L
+      if (any(has_mv_t) && any(!has_mv_t)) {
+        idx_mv <- which(has_mv_t)
+        idx_fx <- which(!has_mv_t)
+        return(.merge_ordinate_plans(
+          .ordinate_plan(a, weights, rows[idx_mv], method, at = at), idx_mv,
+          .ordinate_plan(a, weights, rows[idx_fx], method, at = at), idx_fx, n, at_zero = at_z
+        ))
+      }
+      if (!any(has_mv_t)) {
+        # All active focal ordered totals are fixed on these rows: collapse into c_eff_mat.
+        c_eff_mat <- matrix(0, n, length(unit0$ids))
+        for (ei in seq_along(entries)) {
+          c_eff_mat <- c_eff_mat + outer(draws_sub[, foc_totals[ei]], entries[[ei]]$c_vec)
+        }
+        # Group rows by their minimum-index set I0 if multiple fixed gate patterns occur.
+        i0_keys <- apply(c_eff_mat, 1L, function(v) paste(which(v == min(v)), collapse = ","))
+        u_keys <- unique(i0_keys)
+        if (length(u_keys) == 1L) {
+          return(.ordered_share_chart_plan(a, unit0, entries[[1L]]$c_vec, alpha, offset_vec,
+                                           rows, method, mode = "fixed_total", c_eff_mat = c_eff_mat))
+        }
+        idx_list <- lapply(u_keys, function(uk) which(i0_keys == uk))
+        plans <- lapply(idx_list, function(ix) {
+          .ordered_share_chart_plan(a, unit0, entries[[1L]]$c_vec, alpha, offset_vec[ix],
+                                     rows[ix], method, mode = "fixed_total",
+                                     c_eff_mat = c_eff_mat[ix, , drop = FALSE])
+        })
+        return(.merge_plan_list(plans, idx_list, n, at_zero = at_z))
+      }
+
+      # Moving totals on one shared simplex: detect common zero-allocation coordinates I0.
+      c_mat <- do.call(rbind, lapply(entries, `[[`, "c_vec"))
+      I0 <- which(colSums(c_mat != 0) == 0L)
+      I1 <- which(colSums(c_mat != 0) > 0L)
+      A <- if (length(I1)) sum(alpha[I1]) else 0
+      B <- if (length(I0)) sum(alpha[I0]) else 0
+      has_common_zero_gt1 <- length(I0) >= 1L && length(I1) >= 1L && A > 1 + 1e-12
+      all_at_zero <- has_common_zero_gt1 && length(res_at) > 0L && all(res_at == 0)
+
+      # Direct 2D (W, U) zero plan when all requested points are at the zero boundary
+      # (covers both proportional and nonproportional contrasts cleanly for qCMDE and IWMDE).
+      if (all_at_zero) {
+        disp_v <- offset_vec
+        for (ei in seq_along(entries)) {
+          disp_v <- disp_v + draws_sub[, foc_totals[ei]] * .ordered_unit_proj(draws_sub, unit0, entries[[ei]]$c_vec)$s
+        }
+        inverse_wu <- function(i, t_vec) {
+          m <- length(i)
+          res <- .ordered_joint_wu_zero_eval(a, rows[i], entries, alpha, I1, I0, A, B)
+          list(value = numeric(m), log_jacobian = numeric(m),
+               log_density = res$log_density, quadrature_error = res$quadrature_error)
+        }
+        return(.robma_ordinate_plan(x = disp_v, direct = TRUE, inverse = inverse_wu, display = disp_v))
+      }
+
+      # Check proportional case for interior + zero mixed grids.
+      base_c <- entries[[1L]]$c_vec
+      nz_b <- which(base_c != 0)
+      scales <- numeric(length(entries)); scales[1L] <- 1
+      prop_ok <- length(nz_b) > 0L
+      if (prop_ok) {
+        for (ei in 2L:length(entries)) {
+          cv <- entries[[ei]]$c_vec; nz <- which(cv != 0)
+          if (!identical(nz, nz_b)) { prop_ok <- FALSE; break }
+          rat <- cv[nz] / base_c[nz]; r0 <- rat[1L]
+          if (max(abs(rat - r0)) > 1e-12 * max(1, abs(r0))) { prop_ok <- FALSE; break }
+          scales[ei] <- r0
+        }
+      }
+      if (prop_ok) {
+        vals <- sort(unique(base_c))
+        weights_W <- unlist(lapply(seq_along(entries), function(k) {
+          setNames(rep(scales[k], length(entries[[k]]$unit$ids)), entries[[k]]$unit$ids)
+        }))
+        base_plan <- .ordinate_plan(a, weights_W, rows, method)
+        if (method == "IWMDE") {
+          sh_ids <- if (!is.null(unit0$logits) && all(unit0$logits %in% colnames(a$draws))) {
+            unit0$logits
+          } else unit0$shares[-length(unit0$shares)]
+          sh_ids <- setdiff(intersect(sh_ids, colnames(a$draws)), colnames(base_plan$nuisance))
+          if (length(sh_ids)) base_plan$nuisance <- cbind(base_plan$nuisance, draws_sub[, sh_ids, drop = FALSE])
+        }
+        proj <- .ordered_unit_proj(draws_sub, unit0, base_c)
+        W_cur <- as.numeric(draws_sub[, foc_totals, drop = FALSE] %*% scales)
+        base_plan$display <- offset_vec + W_cur * proj$s
+        base_plan$inverse <- function(i, t_vec) {
+          m <- length(i)
+          val <- numeric(m); lj <- rep(-Inf, m); ld <- rep(NA_real_, m); qerr <- 0
+          diff_i <- vapply(t_vec, function(tv) .exact_offset_residual(sc_w, sc_x, tv), numeric(1))
+          is_zero <- diff_i == 0
+          if (any(is_zero)) {
+            if (has_common_zero_gt1) {
+              idx_z <- which(is_zero)
+              res_z <- .ordered_joint_wu_zero_eval(a, rows[i[idx_z]], entries, alpha, I1, I0, A, B)
+              lj[idx_z] <- 0
+              ld[idx_z] <- res_z$log_density
+              qerr <- max(qerr, res_z$quadrature_error, na.rm = TRUE)
+            } else if (min(vals) > 0 || max(vals) < 0) {
+              s_z <- proj$s[i[is_zero]]; ls_z <- proj$log_abs_s[i[is_zero]]
+              ok_z <- is.finite(ls_z) & s_z != 0
+              if (any(ok_z)) {
+                idx_z <- which(is_zero)[ok_z]
+                val[idx_z] <- 0; lj[idx_z] <- -ls_z[ok_z]
+              }
+            } else {
+              .density_stop("The shared ordered contrast zero ordinate requires a bounded or regular share regime.", kind = "method")
+            }
+          }
+          nz <- !is_zero
+          if (any(nz)) {
+            s_nz <- proj$s[i[nz]]; ls_nz <- proj$log_abs_s[i[nz]]
+            ok_nz <- is.finite(ls_nz) & s_nz != 0
+            if (any(ok_nz)) {
+              idx_nz <- which(nz)[ok_nz]
+              val[idx_nz] <- diff_i[idx_nz] / s_nz[ok_nz]; lj[idx_nz] <- -ls_nz[ok_nz]
+            }
+          }
+          list(value = val, log_jacobian = lj,
+               log_density = if (any(!is.na(ld))) ld else NULL,
+               quadrature_error = qerr)
+        }
+        return(base_plan)
+      }
+    }
+
+    if (length(ord_info$rand_units) == 1L && sc_all_point) {
+      entry <- ord_info$rand_units[[1L]]
+      unit <- entry$unit
+      c_vec <- entry$c_vec
+      alpha <- entry$alpha
+      offset_const <- TRUE
+      vals <- sort(unique(c_vec))
+      l_on <- unit$law$total
+      l_off <- if (unit$ids[1L] %in% names(model$nulls)) model$nulls[[unit$ids[1L]]] else NULL
+      rl_t <- .coordinate_row_laws(a, rows, unit$total, unit$term, l_on, l_off)
+      t_mv <- rl_t$moving
+      if (!any(t_mv)) {
+        return(.ordered_share_chart_plan(a, unit, c_vec, alpha, offset_vec, rows, method, mode = "fixed_total"))
+      }
+      if (any(t_mv) && any(!t_mv)) {
+        idx_mv <- which(t_mv); idx_fx <- which(!t_mv)
+        return(.merge_ordinate_plans(
+          .ordinate_plan(a, weights, rows[idx_mv], method, at = at), idx_mv,
+          .ordinate_plan(a, weights, rows[idx_fx], method, at = at), idx_fx, n, at_zero = at_z
+        ))
+      }
+      u_lk <- unique(rl_t$law_key)
+      if (length(u_lk) > 1L) {
+        idx_list <- lapply(u_lk, function(lk) which(rl_t$law_key == lk))
+        plans <- lapply(idx_list, function(ix) .ordinate_plan(a, weights, rows[ix], method, at = at))
+        return(.merge_plan_list(plans, idx_list, n, at_zero = at_z))
+      }
+      law_T <- rl_t$laws[[u_lk[1L]]]
+      onesign_zero <- (0 %in% vals) && (all(vals >= 0) || all(vals <= 0)) && length(vals) >= 2L
+      mixed_beta <- length(vals) == 2L && vals[1L] < 0 && vals[2L] > 0
+      mixed_multi <- length(vals) >= 3L && min(vals) < 0 && max(vals) > 0
+      I1 <- which(c_vec != 0); I0 <- which(c_vec == 0)
+      A <- if (onesign_zero) sum(alpha[I1]) else NA_real_
+      B <- if (onesign_zero) sum(alpha[I0]) else NA_real_
+      at_d <- length(res_at) > 0L && all(res_at == 0)
+
+      # Refuse single-point targets within floating-point rounding of a genuine
+      # zero singularity/boundary or finite endpoint/knot rather than snapping.
+      if (!is.null(at) && length(at) == 1L && is.finite(at[1L]) &&
+          length(res_at) == 1L && is.finite(res_at[1L])) {
+        y_t1 <- res_at[1L]
+        t_lo_v <- law_T$lower; t_hi_v <- law_T$upper
+        t_sc_b <- max(abs(vals)) * max(abs(stats::median(a$draws[rows, unit$total], na.rm = TRUE)),
+                                       if (is.finite(t_hi_v)) abs(t_hi_v) else 0,
+                                       if (is.finite(t_lo_v)) abs(t_lo_v) else 0)
+        if (!(t_sc_b > 0)) t_sc_b <- max(1, abs(vals))
+        lap_loc <- if (identical(law_T$distribution, "laplace")) law_T$parameters$location else NA_real_
+        lap_in <- is.finite(lap_loc) && lap_loc > t_lo_v && lap_loc < t_hi_v
+        zero_in_t <- (t_lo_v <= 0 && t_hi_v >= 0)
+        zero_in_w <- (min(vals) <= 0 && max(vals) >= 0)
+        has_zero_crit <- (t_lo_v == 0) || (t_hi_v == 0) || any(vals == 0) ||
+          (zero_in_t && zero_in_w) ||
+          (lap_in && lap_loc == 0)
+        near_fp <- has_zero_crit && y_t1 != 0 && abs(y_t1) <= 1e-12 * t_sc_b
+        if (!near_fp) {
+          t_ends <- unique(c(
+            if (is.finite(t_lo_v) && t_lo_v != 0) t_lo_v,
+            if (is.finite(t_hi_v) && t_hi_v != 0) t_hi_v,
+            if (lap_in && lap_loc != 0) lap_loc
+          ))
+          for (te in t_ends) {
+            for (vv in vals[vals != 0]) {
+              d_kp <- abs(.exact_endpoint_residual(sc_w, sc_x, vv, te, at[1L]))
+              if (d_kp > 0 && d_kp <= 1e-12 * max(abs(te * vv), t_sc_b)) {
+                near_fp <- TRUE
+                break
+              }
+            }
+            if (near_fp) break
+          }
+        }
+        if (near_fp) {
+          .density_stop(
+            "The requested ordered-contrast ordinate lies within floating-point rounding of a support boundary or interior knot. Evaluate the exact boundary or a distinct interior point.",
+            kind = "ordinate"
+          )
+        }
+      }
+
+      # Exact outer support boundary check for single-point evaluation: strictly exterior
+      # targets yield exact zero density (matching BayesTools' exact binary64 residuals).
+      if (!is.null(at) && length(at) == 1L && is.finite(at[1L])) {
+        s_min_v <- vals[1L]; s_max_v <- vals[length(vals)]
+        t_lo_v <- law_T$lower; t_hi_v <- law_T$upper
+        pb_fn <- function(tb, sb) if (tb == 0 || sb == 0) 0 else tb * sb
+        cp_v <- c(pb_fn(t_lo_v, s_min_v), pb_fn(t_lo_v, s_max_v),
+                  pb_fn(t_hi_v, s_min_v), pb_fn(t_hi_v, s_max_v))
+        y_min_v <- min(cp_v); y_max_v <- max(cp_v)
+        c_pairs <- list(c(t_lo_v, s_min_v), c(t_lo_v, s_max_v),
+                        c(t_hi_v, s_min_v), c(t_hi_v, s_max_v))
+        out_hi <- is.finite(y_max_v) && (if (y_max_v == 0) {
+          res_at[1L] > 0
+        } else {
+          any(vapply(c_pairs, function(cp) {
+            is.finite(cp[1L]) && cp[1L] != 0 && cp[2L] != 0 &&
+              abs(cp[1L] * cp[2L] - y_max_v) <= 1e-14 * max(1, abs(y_max_v)) &&
+              .exact_endpoint_residual(sc_w, sc_x, cp[2L], cp[1L], at[1L]) > 0
+          }, logical(1)))
+        })
+        out_lo <- is.finite(y_min_v) && (if (y_min_v == 0) {
+          res_at[1L] < 0
+        } else {
+          any(vapply(c_pairs, function(cp) {
+            is.finite(cp[1L]) && cp[1L] != 0 && cp[2L] != 0 &&
+              abs(cp[1L] * cp[2L] - y_min_v) <= 1e-14 * max(1, abs(y_min_v)) &&
+              .exact_endpoint_residual(sc_w, sc_x, cp[2L], cp[1L], at[1L]) < 0
+          }, logical(1)))
+        })
+        if (out_hi || out_lo) {
+          draws_sub <- a$draws[rows, , drop = FALSE]
+          disp_v <- offset_vec + draws_sub[, unit$total] * .ordered_unit_proj(draws_sub, unit, c_vec)$s
+          return(.robma_ordinate_plan(
+            x = disp_v, direct = TRUE,
+            inverse = function(i, t_vec) {
+              list(value = numeric(length(i)), log_jacobian = numeric(length(i)),
+                   log_density = rep(-Inf, length(i)), quadrature_error = 0)
+            },
+            display = disp_v
+          ))
+        }
+      }
+
+      # Bounded 2-value product endpoints (scaled, affine, or mixed-sign): exact joint (T, U) corner limit.
+      # Note: strictly exterior single-point targets have already returned -Inf above, so any
+      # remaining corner with |residual| <= 1e-14 * scale is either exact or float64-collapsed inside.
+      if (length(vals) == 2L && !is.null(at) && length(at) > 0L) {
+        corners <- .ordered_2val_endpoint_corners(vals, alpha, c_vec, law_T)
+        if (length(corners)) {
+          single_at <- length(at) == 1L
+          hit_c <- Filter(function(cs) {
+            all(vapply(at, function(tv) .exact_endpoint_residual(sc_w, sc_x, cs$s_end, cs$t_end, tv) == 0, logical(1)))
+          }, corners)
+          if (length(hit_c)) {
+            if (any(vapply(hit_c, function(cs) isTRUE(cs$inf), logical(1)))) {
+              .density_stop("The ordered product endpoint ordinate is infinite.", kind = "method")
+            }
+            return(.ordered_joint_tu_plan(a, unit, c_vec, alpha, offset_vec, rows, method,
+                                          mode = "endpoint", end_corners = hit_c, law_T = law_T))
+          }
+        }
+      }
+
+      # Bounded 3-value product endpoints: exact 3D joint (T, U, V) corner limit.
+      if (length(vals) == 3L && !is.null(at) && length(at) > 0L) {
+        corners3 <- .ordered_3val_endpoint_corners(vals, alpha, c_vec, law_T)
+        if (length(corners3)) {
+          single_at <- length(at) == 1L
+          hit_c3 <- Filter(function(cs) {
+            all(vapply(at, function(tv) .exact_endpoint_residual(sc_w, sc_x, cs$s_end, cs$t_end, tv) == 0, logical(1)))
+          }, corners3)
+          if (length(hit_c3)) {
+            if (any(vapply(hit_c3, function(cs) isTRUE(cs$inf), logical(1)))) {
+              .density_stop("The ordered product endpoint ordinate is infinite.", kind = "method")
+            }
+            return(.ordered_joint_uv_zero_plan(a, unit, c_vec, alpha, offset_vec, rows, method,
+                                               mode = "endpoint", end_corners = hit_c3, law_T = law_T))
+          }
+        }
+      }
+
+      # Near-zero or near-boundary strictly interior single-point target on a 2-value unit:
+      # integrate (T, U) jointly so narrow share regions (e.g. y = 1e-17 from decimal rescaling)
+      # are resolved without relying on MCMC draws of U landing in [y, 100*y].
+      if (length(vals) == 2L && length(res_at) == 1L && is.finite(res_at[1L]) && res_at[1L] != 0) {
+        y_t1 <- res_at[1L]
+        t_sc <- max(1, abs(vals[1L]), abs(vals[2L])) *
+          max(1, abs(stats::median(a$draws[rows, unit$total], na.rm = TRUE)),
+              if (is.finite(law_T$upper)) abs(law_T$upper) else 0,
+              if (is.finite(law_T$lower)) abs(law_T$lower) else 0)
+        near_zero_2 <- (onesign_zero || mixed_beta) && abs(y_t1) <= 1e-2 * t_sc
+        near_end_2 <- FALSE
+        if (is.finite(law_T$upper) && law_T$upper != 0) {
+          near_end_2 <- near_end_2 || any(abs(y_t1 - law_T$upper * vals[vals != 0]) <= 1e-2 * t_sc)
+        }
+        if (is.finite(law_T$lower) && law_T$lower != 0) {
+          near_end_2 <- near_end_2 || any(abs(y_t1 - law_T$lower * vals[vals != 0]) <= 1e-2 * t_sc)
+        }
+        if (near_zero_2 || near_end_2) {
+          return(.ordered_joint_tu_plan(a, unit, c_vec, alpha, offset_vec, rows, method,
+                                        mode = "target", y_target = y_t1, law_T = law_T))
+        }
+      }
+
+      # Strictly interior single-point target on a mixed-sign 3+-value unit with total
+      # bounded away from 0: compare posterior support hits between direct share
+      # integration (V / (U, V) given T) and sampled-share inversion (T = y / S),
+      # avoiding arbitrary cutoffs and sampled-share misses on concentrated totals.
+      if (mixed_multi && length(res_at) == 1L && is.finite(res_at[1L]) && res_at[1L] != 0 &&
+          (law_T$lower > 0 || law_T$upper < 0)) {
+        split_units_m <- Filter(function(u) u$law$distribution == "ordered" && identical(u$split, unit$split),
+                                a$fit$model$structured$units)
+        if (!any(vapply(split_units_m, function(u) length(u$component) > 0L, logical(1)))) {
+          T_dr <- a$draws[rows, unit$total]
+          w_dr <- .ordered_unit_shares(a$draws[rows, , drop = FALSE], unit)
+          I_p <- which(c_vec > 0); I_n <- which(c_vec < 0)
+          sp_sum <- rowSums(w_dr[, I_p, drop = FALSE])
+          sn_sum <- rowSums(w_dr[, I_n, drop = FALSE])
+          sp_dr <- ifelse(sp_sum > 0, as.numeric(w_dr[, I_p, drop = FALSE] %*% c_vec[I_p]) / sp_sum, min(c_vec[I_p]))
+          sn_dr <- ifelse(sn_sum > 0, as.numeric(w_dr[, I_n, drop = FALSE] %*% (-c_vec[I_n])) / sn_sum, min(-c_vec[I_n]))
+          s_tar_dr <- res_at[1L] / T_dr
+          n_uv <- sum(is.finite(s_tar_dr) & s_tar_dr > -sn_dr & s_tar_dr < sp_dr)
+          s_cur_dr <- as.numeric(w_dr %*% c_vec)
+          t_inv_dr <- ifelse(s_cur_dr != 0, res_at[1L] / s_cur_dr, NA_real_)
+          t_fin <- T_dr[is.finite(T_dr)]
+          n_t_bulk <- if (length(t_fin)) {
+            t_rng <- range(t_fin)
+            sum(is.finite(t_inv_dr) & t_inv_dr >= t_rng[1L] & t_inv_dr <= t_rng[2L])
+          } else 0L
+          if (n_uv > 0L && n_uv >= n_t_bulk) {
+            return(.ordered_joint_uv_zero_plan(a, unit, c_vec, alpha, offset_vec, rows, method,
+                                               mode = "target", y_target = res_at[1L], law_T = law_T))
+          }
+        }
+      }
+
+      if (at_d && (onesign_zero || mixed_beta || mixed_multi)) {
+        if (onesign_zero && A > 1 + 1e-12) {
+          draws_sub <- a$draws[rows, , drop = FALSE]
+          disp_v <- offset_vec + draws_sub[, unit$total] * .ordered_unit_proj(draws_sub, unit, c_vec)$s
+          inverse_wu <- function(i, t_vec) {
+            m <- length(i)
+            res <- .ordered_joint_wu_zero_eval(a, rows[i], list(entry), alpha, I1, I0, A, B)
+            list(value = numeric(m), log_jacobian = numeric(m),
+                 log_density = res$log_density, quadrature_error = res$quadrature_error)
+          }
+          return(.robma_ordinate_plan(x = disp_v, direct = TRUE, inverse = inverse_wu, display = disp_v))
+        }
+        r_ord <- .ordered_law_zero_order(law_T)
+        if (onesign_zero && abs(A - 1) <= 1e-12 && r_ord > 1 + 1e-12) {
+          if (is.finite(r_ord) && r_ord <= 2.5) {
+            return(.ordered_joint_tu_plan(a, unit, c_vec, alpha, offset_vec, rows, method,
+                                          mode = "zero", u_eval = 0, signed_direction = TRUE, law_T = law_T))
+          }
+          return(.ordered_share_chart_plan(a, unit, c_vec, alpha, offset_vec, rows, method, mode = "zero"))
+        }
+        if (mixed_beta && r_ord > 1 + 1e-12) {
+          u_zero <- -vals[1L] / (vals[2L] - vals[1L])
+          if (is.finite(r_ord) && r_ord <= 2.5) {
+            return(.ordered_joint_tu_plan(a, unit, c_vec, alpha, offset_vec, rows, method,
+                                          mode = "zero", u_eval = u_zero, signed_direction = FALSE, law_T = law_T))
+          }
+          return(.ordered_share_chart_plan(a, unit, c_vec, alpha, offset_vec, rows, method, mode = "fixed_total"))
+        }
+        if (mixed_multi && r_ord > 1 + 1e-12) {
+          return(.ordered_joint_uv_zero_plan(a, unit, c_vec, alpha, offset_vec, rows, method, law_T = law_T))
+        }
+      }
+
+      weights_T <- setNames(rep(1, length(unit$ids)), unit$ids)
+      base_plan <- .ordinate_plan(a, weights_T, rows, method)
+      if (method == "IWMDE") {
+        sh_ids <- if (!is.null(unit$logits) && all(unit$logits %in% colnames(a$draws))) {
+          unit$logits
+        } else unit$shares[-length(unit$shares)]
+        sh_ids <- setdiff(intersect(sh_ids, colnames(a$draws)), colnames(base_plan$nuisance))
+        if (length(sh_ids)) base_plan$nuisance <- cbind(base_plan$nuisance, a$draws[rows, sh_ids, drop = FALSE])
+      }
+      proj <- .ordered_unit_proj(a$draws[rows, , drop = FALSE], unit, c_vec)
+      base_plan$display <- offset_vec + a$draws[rows, unit$total] * proj$s
+      base_plan$inverse <- function(i, t_vec) {
+        m <- length(i)
+        val <- numeric(m); lj <- rep(-Inf, m); ld <- rep(NA_real_, m); qerr <- 0
+        diff_i <- vapply(t_vec, function(tv) .exact_offset_residual(sc_w, sc_x, tv), numeric(1))
+        is_zero <- diff_i == 0
+        if (any(is_zero)) {
+          if (onesign_zero && A > 1) {
+            idx_z <- which(is_zero)
+            res_z <- .ordered_joint_wu_zero_eval(a, rows[i[idx_z]], list(entry), alpha, I1, I0, A, B)
+            lj[idx_z] <- 0
+            ld[idx_z] <- res_z$log_density
+            qerr <- max(qerr, res_z$quadrature_error, na.rm = TRUE)
+          } else if (min(vals) > 0 || max(vals) < 0) {
+            s_z <- proj$s[i[is_zero]]
+            ls_z <- proj$log_abs_s[i[is_zero]]
+            ok_z <- is.finite(ls_z) & s_z != 0
+            if (any(ok_z)) {
+              idx_z <- which(is_zero)[ok_z]
+              val[idx_z] <- 0
+              lj[idx_z] <- -ls_z[ok_z]
+            }
+          } else {
+            .density_stop("The ordered contrast zero ordinate requires a bounded or regular share regime.", kind = "method")
+          }
+        }
+        nz <- !is_zero
+        if (any(nz)) {
+          s_nz <- proj$s[i[nz]]
+          ls_nz <- proj$log_abs_s[i[nz]]
+          ok_nz <- is.finite(ls_nz) & s_nz != 0
+          if (any(ok_nz)) {
+            idx_nz <- which(nz)[ok_nz]
+            val[idx_nz] <- diff_i[idx_nz] / s_nz[ok_nz]
+            lj[idx_nz] <- -ls_nz[ok_nz]
+          }
+        }
+        list(value = val, log_jacobian = lj,
+             log_density = if (any(!is.na(ld))) ld else NULL,
+             quadrature_error = qerr)
+      }
+      return(base_plan)
+    }
+
+    # General contrast with scalar + random-share ordered units (e.g. marginal_means):
+    # build per-row weight matrix W_row over (scalar_ids, ordered_total_ids).
+    ord_ids <- vapply(ord_info$rand_units, function(e) e$unit$total, "")
+    ord_groups <- setNames(vapply(ord_info$rand_units, function(e) e$unit$term, ""), ord_ids)
+    ord_priors <- setNames(lapply(ord_info$rand_units, function(e) e$unit$law$total), ord_ids)
+    ord_nulls <- list()
+    ord_map <- setNames(lapply(ord_info$rand_units, `[[`, "unit"), ord_ids)
+    for (e in ord_info$rand_units) {
+      first_id <- e$unit$ids[1L]
+      if (first_id %in% names(model$nulls)) ord_nulls[[e$unit$total]] <- model$nulls[[first_id]]
+      sh_ids <- if (!is.null(e$unit$logits) && all(e$unit$logits %in% colnames(a$draws))) {
+        e$unit$logits
+      } else e$unit$shares[-length(e$unit$shares)]
+      extra_nuisance_ids <- unique(c(extra_nuisance_ids, sh_ids))
+    }
+    ids <- c(names(sc_chart$weights), ord_ids)
+    chart <- list(
+      weights = setNames(rep(1, length(ids)), ids),
+      groups = c(sc_chart$groups, ord_groups),
+      priors = c(sc_chart$priors, ord_priors),
+      nulls = c(sc_chart$nulls, ord_nulls),
+      ordered = c(sc_chart$ordered, ord_map),
+      scale_ids = sc_chart$scale_ids,
+      multipliers = sc_chart$multipliers,
+      null_scale_ids = sc_chart$null_scale_ids,
+      null_multipliers = sc_chart$null_multipliers
+    )
+    W_row <- matrix(0, n, length(ids), dimnames = list(NULL, ids))
+    if (length(sc_chart$weights)) {
+      W_row[, names(sc_chart$weights)] <- matrix(sc_chart$weights, n, length(sc_chart$weights), byrow = TRUE)
+    }
+    draws_sub <- a$draws[rows, , drop = FALSE]
+    for (e in ord_info$rand_units) {
+      W_row[, e$unit$total] <- .ordered_unit_proj(draws_sub, e$unit, e$c_vec)$s
+    }
+    weights <- chart$weights
+  } else {
+    chart <- BayesTools::bt_linear_coordinates(model, weights)
+    weights <- chart$weights
+    ids <- names(weights)
+  }
+  shared <- .shared_sd_axes(a, ids)
+  z <- a$draws[rows, ids, drop = FALSE]
+  x <- if (is.null(W_row)) drop(z %*% weights) else rowSums(z * W_row)
+  active <- a$fit$events[rows, chart$groups[ids], drop = FALSE]
+  moving <- matrix(FALSE, n, length(ids))
+  laws <- list()
+  for (j in seq_along(ids)) {
+    for (state in c(TRUE, FALSE)) {
+      use <- active[, j] == state
+      if (!any(use)) next
+      law <- if (state) chart$priors[[ids[j]]] else chart$nulls[[ids[j]]]
+      indicator <- a$fit$choices[[ids[j]]][[if (state) "on" else "off"]]
+      components <- if (inherits(law,"bt_mixture")) law$laws else list(law)
+      selected <- use
+      for (k in seq_along(components)) {
+        law <- components[[k]]
+        if (length(indicator)) use <- selected & indicator[rows]==k
+        if (!any(use)) next
+        if (inherits(law, "structured_law")) {
+          .density_stop("The active shrinkage law requires joint prior integration.", kind = "method")
+        }
+        if (law$distribution != "point") {
+          moving[use, j] <- TRUE
+          monitors <- if (state) chart$scale_ids else chart$null_scale_ids
+          multiplier <- if (state) chart$multipliers else chart$null_multipliers
+          conditional_sd <- if (ids[j] %in% names(monitors)) {
+            a$draws[rows, monitors[[ids[j]]]] * multiplier[[ids[j]]]
+          }
+          laws[[length(laws) + 1L]] <- list(column = j, use = use, law = law, sd = conditional_sd)
+        }
+      }
+    }
+  }
+  coefficients <- if (is.null(W_row)) sweep(moving, 2L, weights, "*") else moving * W_row
+  divisor <- rowSums(coefficients^2)
+  if (any(divisor <= 0 | !is.finite(divisor))) .density_stop("Invalid continuous projection.")
+  direction <- coefficients / divisor
+  left <- rep(-Inf, n)
+  right <- rep(Inf, n)
+  gradient <- precision <- numeric(n)
+  normal <- rep(TRUE, n)
+  for (component in laws) {
+    use <- component$use
+    law <- component$law
+    j <- component$column
+    v <- direction[use, j]
+    from <- z[use, j]
+    nz_v <- v != 0
+    if (any(nz_v)) {
+      u_nz <- which(use)[nz_v]
+      v_nz <- v[nz_v]
+      f_nz <- from[nz_v]
+      low <- x[u_nz] + (law$lower - f_nz) / v_nz
+      high <- x[u_nz] + (law$upper - f_nz) / v_nz
+      left[u_nz] <- pmax(left[u_nz], pmin(low, high))
+      right[u_nz] <- pmin(right[u_nz], pmax(low, high))
+    }
+    if (!is.null(component$sd)) {
+      var <- component$sd[use]^2
+      gradient[use] <- gradient[use] - from * v / var
+      precision[use] <- precision[use] + v^2 / var
+    } else if (law$distribution == "normal") {
+      p <- law$parameters
+      gradient[use] <- gradient[use] + (p$mean - from) * v / p$sd^2
+      precision[use] <- precision[use] + (v / p$sd)^2
+    } else normal[use & (direction[, j] != 0)] <- FALSE
+  }
+  # For one moving coordinate with constant weight the endpoints are fixed exactly,
+  # avoiding a tiny numerical displacement of a tested boundary such as tau = 0.
+  if (length(ids) == 1L && is.null(W_row)) {
+    for (component in laws) {
+      bounds <- sort(c(component$law$lower, component$law$upper) * weights[1L])
+      left[component$use] <- bounds[1L]
+      right[component$use] <- bounds[2L]
+    }
+  }
+  theta <- time <- NULL
+  change_tau <- identical(ids, "tau") && is.null(W_row)
+  component_slope <- all(ids %in% unlist(lapply(a$component_scale$roots, "[[", "ids"), use.names = FALSE))
+  random <- length(ids) == 1L && is.null(W_row) && ids %in% c("rho", a$mv$structure$cor_id)
+  ordinary <- setdiff(ids, names(chart$ordered))
+  ord_loc <- all(!vapply(chart$ordered, function(u) isTRUE(u$scale_component), logical(1)))
+  ord_sc <- length(chart$ordered) > 0L && all(vapply(chart$ordered, function(u) {
+    isTRUE(u$scale_component) && !length(u$component)
+  }, logical(1)))
+  if (!is.null(shared)) {
+    # The covariance varies along this chart. The fixed-variance Gaussian
+    # shortcut does not apply, even if every moving prior is Normal.
+    normal[] <- FALSE
+  } else if (ord_loc && all(ordinary %in% a$design$ids)) {
+    X <- a$design$matrix
+    rate <- direction[, match(ordinary, ids), drop = FALSE]
+    for (id in intersect(ordinary, names(model$modifiers))) {
+      multiplier <- model$modifiers[[id]]
+      if (is.character(multiplier)) multiplier <- a$draws[rows, multiplier]
+      k <- match(id, ordinary)
+      rate[, k] <- rate[, k] * multiplier
+    }
+    theta <- if (length(ordinary)) rate %*% t(X[, ordinary, drop = FALSE]) else matrix(0, n, nrow(X))
+    # A total changes every increment in its slice in the retained share
+    # proportions. Shared allocation coordinates are never re-sampled.
+    for (unit in chart$ordered) {
+      shares <- .ordered_unit_shares(a$draws[rows, , drop = FALSE], unit)
+      effect <- shares %*% t(X[, unit$ids, drop = FALSE])
+      theta <- theta + direction[, match(unit$total, ids)] * effect
+    }
+  } else if (!change_tau && !is.null(a$scale) && all(ordinary %in% a$scale$ids) &&
+             (!length(chart$ordered) || ord_sc)) {
+    X_s <- a$scale$matrix
+    time <- if (length(ordinary)) {
+      direction[, match(ordinary, ids), drop = FALSE] %*% t(X_s[, ordinary, drop = FALSE])
+    } else matrix(0, n, nrow(X_s))
+    for (unit in chart$ordered) {
+      shares <- .ordered_unit_shares(a$draws[rows, , drop = FALSE], unit)
+      effect <- shares %*% t(X_s[, unit$ids, drop = FALSE])
+      time <- time + direction[, match(unit$total, ids)] * effect
+    }
+  } else if (!change_tau && !random && !component_slope) {
+    .density_stop("Unsupported replacement coordinate.", kind = "method")
+  }
+
+  if (is.null(shared)) {
+    location <- .location(a)[rows, , drop = FALSE]
+    tau <- .tau_draws(a)[rows, , drop = FALSE]
+  }
+  gaussian <- matrix(NA_real_, n, 2L)
+  if (identical(a$family, "normal") && !is.null(theta) && is.null(a$selection)) {
+    if (!is.null(a$bias)) {
+      mechanism <- a$bias$kind[a$draws[rows, "bias_indicator"]]
+      normal <- normal & mechanism != "selection"
+    }
+    # Complete the square in the focal coordinate using the realized
+    # regression slope, response variance and declared prior precision.
+    draws <- a$draws[rows, , drop = FALSE]
+    mean_y <- .bias_shift(a, draws, .cluster_location(a, draws, location, tau))
+    residual <- -sweep(mean_y, 2L, a$y, "-")
+    if (is.null(a$V) || .selected(a)) {
+      inv <- 1 / sweep(.within(a, draws, tau)^2, 2L, a$se^2, "+")
+      if (!is.null(a$weights)) inv <- sweep(inv, 2L, a$weights, "*")
+      precision <- precision + rowSums(theta^2 * inv)
+      gradient <- gradient + rowSums(residual * theta * inv)
+    } else if (!is.null(a$mv$rank_one)) {
+      # Solve against the same one-factor covariance as the joint likelihood.
+      slope <- t(.rank_one_solve(a$mv$rank_one, t(tau), t(theta)))
+      precision <- precision + rowSums(theta * slope)
+      gradient <- gradient + rowSums(residual * slope)
+    } else {
+      # The full response covariance changes by draw. Keep the cross terms
+      # by whitening the residual and the replacement slope together.
+      for (i in which(normal)) {
+        covariance <- a$V + .latent_cov(a, rows[i])
+        whitened <- forwardsolve(t(chol(covariance)), cbind(theta[i, ], residual[i, ]))
+        precision[i] <- precision[i] + sum(whitened[, 1L]^2)
+        gradient[i] <- gradient[i] + sum(whitened[, 1L] * whitened[, 2L])
+      }
+    }
+    gaussian[normal, 1L] <- x[normal] + gradient[normal] / precision[normal]
+    gaussian[normal, 2L] <- 1 / sqrt(precision[normal])
+  }
+
+  ordinary_likelihood <- function(i, candidate, delta) {
+    eta <- location[i, , drop = FALSE]
+    scale <- tau[i, , drop = FALSE]
+    if (change_tau) {
+      if (is.null(a$scale)) {
+        scale[] <- candidate / weights[1L]
+      } else {
+        scale <- scale * (candidate / (weights[1L] * z[i, 1L]))
+      }
+    } else if (!is.null(time)) {
+      scale <- scale * exp(delta * time[i, , drop = FALSE])
+    } else if (!random && !component_slope) {
+      eta <- eta + delta * theta[i, , drop = FALSE]
+    }
+    if (any(ids %in% unlist(Filter(is.character, model$modifiers), use.names = FALSE))) {
+      changed <- a$draws[rows[i], , drop = FALSE]
+      changed[, ids] <- candidate / weights[1L]
+      eta <- BayesTools::bt_contributions(model, changed) %*% t(a$design$matrix)
+    }
+    if (component_slope || random) {
+      changed <- a$draws[rows[i], , drop = FALSE]
+      changed[, ids] <- z[i, , drop = FALSE] + delta * direction[i, , drop = FALSE]
+      if (component_slope) scale <- .study_scales(a, changed)
+      .conditional_loglik(a, rows[i], eta, scale, draws = changed)
+    } else {
+      .conditional_loglik(a, rows[i], eta, scale)
+    }
+  }
+
+  log_kernel <- function(i, candidate) {
+    delta <- candidate - x[i]
+    value <- if (is.null(shared)) ordinary_likelihood(i, candidate, delta) else {
+      proposed <- a$draws[rows[i], , drop = FALSE]
+      proposed[, ids] <- if (length(ids) == 1L && is.null(W_row)) candidate / weights[1L] else {
+        z[i, , drop = FALSE] + delta * direction[i, , drop = FALSE]
+      }
+      .shared_sd_likelihood(a, proposed, shared, chart$ordered)
+    }
+    for (component in laws) {
+      use <- component$use[i]
+      if (!any(use)) next
+      j <- component$column
+      changed <- if (length(ids) == 1L && is.null(W_row)) candidate[use] / weights[1L] else {
+        z[i[use], j] + delta[use] * direction[i[use], j]
+      }
+      increment <- if (is.null(component$sd)) BayesTools::bt_log_density(component$law, changed) else {
+        stats::dnorm(changed, 0, component$sd[i[use]], log = TRUE)
+      }
+      value[use] <- value[use] + increment
+    }
+    value
+  }
+
+  nuisance <- NULL
+  if (method == "IWMDE") {
+    # Never fit a weight against any column that contains the focal draw.
+    # Multi-term residuals may have deficient rank, handled by QR.
+    moving_ids <- unlist(lapply(chart$ordered, function(u) u$ids), use.names = FALSE)
+    stable <- setdiff(c(names(model$priors), unique(unname(c(chart$scale_ids, chart$null_scale_ids))),
+                        extra_nuisance_ids), c(ids, moving_ids, shared))
+    stable <- intersect(stable, colnames(a$draws))
+    nuisance <- a$draws[rows, stable, drop = FALSE]
+    if (length(ids) > 1L) nuisance <- cbind(nuisance, (z - x * direction)[, -1L, drop = FALSE])
+    if (!is.null(a$bias)) {
+      bias <- intersect(c("PET", "PEESE", "bias_indicator"), colnames(a$draws))
+      nuisance <- cbind(nuisance, a$draws[rows, bias, drop = FALSE])
+    }
+  }
+  .robma_ordinate_plan(
+    x = x, log_kernel = log_kernel, gaussian = gaussian,
+    lower = left, upper = right, nuisance = nuisance,
+    log_link = !is.null(time) || component_slope
+  )
+}
+

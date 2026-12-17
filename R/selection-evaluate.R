@@ -44,13 +44,42 @@
     }
     columns <- which(s$owner == j)
     index <- if (observed) s$membership[[j]]
+    cf <- if (observed && !is.null(s$coef_factor)) s$coef_factor[[j]]
     gf <- if (observed && !is.null(s$group_factor)) s$group_factor[[j]]
-    size_j <- if (!is.null(index)) max(index) else if (!is.null(gf)) gf$G else k
+    size_j <- if (!is.null(index)) max(index) else if (!is.null(cf)) cf$G * cf$p else if (!is.null(gf)) gf$G else k
     innovation <- noise(paste0("context", j), size_j)
     scale_mat <- if (is.null(scales)) tau else scales[[j]]
     if (!is.null(index)) {
       z <- sqrt(weights[, columns]) * innovation[, index, drop = FALSE]
       retained[[j]] <- z * scale_mat
+    } else if (!is.null(cf)) {
+      if (!is.double(weights)) storage.mode(weights) <- "double"
+      if (!is.double(scale_mat)) storage.mode(scale_mat) <- "double"
+      if (!is.double(innovation)) storage.mode(innovation) <- "double"
+      w_sub <- weights[, columns, drop = FALSE]
+      raw_mat <- innovation
+      if (!cf$diag_K) {
+        for (c_idx in seq_len(cf$p)) {
+          cols_c <- (seq_len(cf$G) - 1L) * cf$p + c_idx
+          raw_mat[, cols_c] <- tcrossprod(raw_mat[, cols_c, drop = FALSE], cf$L)
+        }
+      }
+      ret_j <- matrix(0, n, k)
+      ones_np <- if (cf$p > 1L) matrix(1, n, cf$p) else NULL
+      for (g in seq_len(cf$G)) {
+        rows_g <- which(cf$index == g)
+        if (!length(rows_g)) next
+        cols_g <- (g - 1L) * cf$p + seq_len(cf$p)
+        if (cf$p == 1L) {
+          B_g <- matrix(sqrt(pmax(0, w_sub[, 1L])) * raw_mat[, cols_g], nrow = n, ncol = 1L)
+        } else {
+          B_g <- .Call(C_rm_reconstruct_retained, as.integer(cf$p), cf$C_basis,
+                       w_sub, ones_np, raw_mat[, cols_g, drop = FALSE])
+        }
+        if (cf$diag_K && !cf$unit_diag) B_g <- B_g * cf$g_sqrt[g]
+        ret_j[, rows_g] <- tcrossprod(B_g, cf$Z[rows_g, , drop = FALSE]) * scale_mat[, rows_g, drop = FALSE]
+      }
+      retained[[j]] <- ret_j
     } else if (!is.null(gf)) {
       u_g <- tcrossprod(innovation, gf$L)
       z <- sqrt(weights[, columns]) * u_g[, gf$index, drop = FALSE]

@@ -1,8 +1,14 @@
+#ifndef ROBMA_PROJECTION_H
+#define ROBMA_PROJECTION_H
+
+#include "selection_event.h"
+#include "hermite.h"
+
 // Included by selection.cpp. The retained context is drawn from its prior
 // once per quadrature node. All displayed outcomes and grid points use
 // that context's complete publication normalizer. Conditional independence
 // given a Gaussian factor then gives a weighted sum of scalar normal curves.
-namespace {
+namespace rm::sel {
 struct ProjectionRule {
   int n;
   const double (*table)[2];
@@ -130,9 +136,9 @@ struct Projection {
   }
 
   bool run(double* out) const {
-    const double tolerance = std::min(event.opt[5], 1.e-5);
+    const double tolerance = std::min(event.opt_val(rm::sel::SelectionOpt::kRelTol), 1.e-5);
     Vec last;
-    double budget = event.opt[3]*event.opt[4];
+    double budget = event.opt_val(rm::sel::SelectionOpt::kMaxPoints) * event.opt_val(rm::sel::SelectionOpt::kScrambles);
     double width = infinity;
     for (int i=0; i<n; ++i) {
       double variance = load[i]*load[i];
@@ -187,37 +193,6 @@ struct Projection {
     return false;
   }
 };
-}
+} // namespace rm::sel
 
-// A null return asks R for the general conditional projection. A native
-// integration failure is still a failure, with the original diagnostic.
-extern "C" SEXP rm_projection(SEXP par, SEXP H, SEXP z, SEXP side) {
-  if(TYPEOF(par)!=VECSXP || XLENGTH(par)!=9 || TYPEOF(H)!=REALSXP ||
-     TYPEOF(z)!=REALSXP || TYPEOF(side)!=INTSXP || !XLENGTH(z) ||
-     XLENGTH(z)!=XLENGTH(side) || XLENGTH(z)>100000000)
-    Rf_error("Invalid selection projection inputs");
-  SEXP result = PROTECT(Rf_allocVector(REALSXP,XLENGTH(z)));
-  bool complete=false;
-  char problem[512]={};
-  try {
-    Args p;
-    Index lengths;
-    for (int k=0; k<9; ++k) {
-      SEXP part=VECTOR_ELT(par,k);
-      if (TYPEOF(part)!=REALSXP || XLENGTH(part)>100000000)
-        throw std::invalid_argument("Invalid projection parameter");
-      p.push_back(REAL(part));
-      lengths.push_back(XLENGTH(part));
-    }
-    Selected check;
-    if (!check.checkParameterLength(lengths) || !check.checkParameterValue(p,lengths) ||
-        XLENGTH(H)!=XLENGTH(VECTOR_ELT(par,1)) || lengths[0]*double(XLENGTH(z))>100000000.)
-      throw std::invalid_argument("Invalid dimensions for the selection projection");
-    Event event{static_cast<int>(lengths[0]), static_cast<int>(lengths[4]), p};
-    Projection task(event,p[0],REAL(z),int(XLENGTH(z)),INTEGER(side));
-    complete=task.setup(REAL(H),p[1]) && task.run(REAL(result));
-  } catch(const std::exception& e) {std::snprintf(problem,sizeof(problem),"%s",e.what());}
-  UNPROTECT(1);
-  if(problem[0]) Rf_error("%s",problem);
-  return complete ? result : R_NilValue;
-}
+#endif // ROBMA_PROJECTION_H

@@ -105,11 +105,12 @@
           })
         )
       }
+      scalar_pred <- if (!is.null(spec$bias) && spec$family == "normal") "obsMean" else "linear"
       sites[[gate]]$working <- list(
         y=spec$y, X=model$design$matrix[,keys,drop=FALSE],
         weight=if (is.null(spec$weights)) rep(1,length(spec$y)) else spec$weights,
         se=if (!scalar) spec$se, spread=spread_node,
-        predictor=if (scalar) "linear" else "eta",
+        predictor=if (scalar) scalar_pred else "eta",
         fixed_design=fixed_design)
       if (length(working$innovations) && all(working$innovations %in% group$nodes)) {
         w <- sites[[gate]]$working
@@ -258,6 +259,20 @@
       for (j in spec$selection$retained) {
         ids <- spec$latent$indices[[paste0("context", j)]]
         if (!length(ids)) next
+        cf <- if (!is.null(spec$selection$coef_factor)) spec$selection$coef_factor[[j]] else NULL
+        if (!is.null(cf)) {
+          if (!cf$diag_K && length(ids) >= 16L) {
+            nodes <- paste0("auxiliary", ids)
+            if (all(nodes %in% available)) assign_group("EllipticalSlice", nodes)
+          } else if (cf$diag_K && cf$p >= 4L) {
+            for (g in seq_len(cf$G)) {
+              cols_g <- (g - 1L) * cf$p + seq_len(cf$p)
+              nodes <- paste0("auxiliary", ids[cols_g])
+              if (all(nodes %in% available)) assign_group("EllipticalSlice", nodes)
+            }
+          }
+          next
+        }
         gf <- if (!is.null(spec$selection$group_factor)) spec$selection$group_factor[[j]] else NULL
         if (!is.null(gf) && length(ids) >= 16L) {
           nodes <- paste0("auxiliary", ids)

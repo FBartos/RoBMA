@@ -159,6 +159,7 @@
   # For general retained sources, partition by connected components so
   # JAGS builds and factorizes only local covariance blocks.
   membership <- setNames(vector("list", length(keys)), keys)
+  coef_factor <- setNames(vector("list", length(keys)), keys)
   group_factor <- setNames(vector("list", length(keys)), keys)
   retained_blocks <- setNames(vector("list", length(keys)), keys)
   psd_chol_lower <- function(M) {
@@ -214,6 +215,52 @@
         membership[[j]] <- ids
         next
       }
+    }
+    plan_j <- if (!is.null(mv)) {
+      if (!is.null(mv$components)) mv$components[[j]] else mv$structure
+    } else NULL
+    if (!is.null(plan_j) && length(which_kernel) == nrow(plan_j$pairs)) {
+      ids <- as.integer(mv$terms[[j]])
+      G <- max(ids)
+      first_occ <- match(seq_len(G), ids)
+      K_blk <- mv$blocks[[j]]
+      K_g <- K_blk[first_occ, first_occ, drop = FALSE]
+      s_r <- max(abs(K_g))
+      tol <- if (s_r == 0) 0 else 1e-12 * s_r
+      if (max(abs(K_blk - K_g[ids, ids, drop = FALSE])) <= tol &&
+          max(abs(K_g - t(K_g))) <= tol) {
+        ch <- psd_chol_lower(K_g)
+        if (!is.null(ch)) {
+          Z <- unname(plan_j$Z)
+          p <- ncol(Z)
+          pairs <- plan_j$pairs
+          C_basis <- lapply(seq_len(nrow(pairs)), function(q) {
+            E <- matrix(0, p, p)
+            r <- pairs[q, 1L]
+            c_idx <- pairs[q, 2L]
+            E[r, c_idx] <- 1
+            E[c_idx, r] <- 1
+            E
+          })
+          diag_K <- all(K_g[row(K_g) != col(K_g)] == 0)
+          g_diag <- if (diag_K) pmax(0, diag(K_g)) else NULL
+          unit_diag <- diag_K && all(abs(g_diag - 1) <= 1e-12)
+          coef_factor[[j]] <- list(
+            index = ids, G = G, p = p, Z = Z, pairs = pairs,
+            C_basis = C_basis,
+            C_basis_flat = as.numeric(unlist(C_basis, use.names = FALSE)),
+            diag_K = diag_K, unit_diag = unit_diag,
+            g_sqrt = if (diag_K && !unit_diag) sqrt(g_diag) else NULL,
+            L = ch$L, L_packed = ch$L_packed
+          )
+          next
+        }
+      }
+    }
+    if (length(which_kernel) == 1L) {
+      labels <- if (!is.null(mv)) mv$terms[[j]] else if (levels[j] == "estimate") seq_len(n) else cluster
+      ids <- match(labels, unique(labels))
+      K <- kernels[[which_kernel]]
       G <- max(ids)
       first_occ <- match(seq_len(G), ids)
       R_small <- K[first_occ, first_occ, drop = FALSE]
@@ -232,7 +279,7 @@
     retained_blocks[[j]] <- lapply(.dependency_blocks(adj), sort)
   }
   list(roles = role, best = best, ranks = ranks, control = control, publication_groups = publication,
-       membership = membership, group_factor = group_factor, retained_blocks = retained_blocks,
+       membership = membership, coef_factor = coef_factor, group_factor = group_factor, retained_blocks = retained_blocks,
        publication_variable = variable, partition = partition, source_roles = source_roles,
        keys = keys, owner = owner, integrated = integrated, retained = retained, sampling = sampling,
        kernels = kernels, expressions = expressions, known = known)
@@ -248,8 +295,9 @@
   }
   for (j in plan$retained) {
     ids <- plan$membership[[j]]
+    cf <- if (!is.null(plan$coef_factor)) plan$coef_factor[[j]] else NULL
     gf <- plan$group_factor[[j]]
-    size <- if (!is.null(ids)) max(ids) else if (!is.null(gf)) gf$G else n
+    size <- if (!is.null(ids)) max(ids) else if (!is.null(cf)) cf$G * cf$p else if (!is.null(gf)) gf$G else n
     add(paste0("context", j), size)
   }
   if (plan$sampling) add("samplingContext", 2L*n)
@@ -314,6 +362,71 @@
       } else {
         addition <- paste0(addition, " + ", loading, "*context", j, "[group", j, "[i]]")
       }
+      next
+    }
+    cf <- if (!is.null(s$coef_factor)) s$coef_factor[[j]] else NULL
+    if (!is.null(cf)) {
+      args[[paste0("group", j)]] <- cf$index
+      args[[paste0("contextZ", j)]] <- cf$Z
+      if (length(indices) == 1L) {
+        w_node <- sprintf("shape[%d]", indices)
+      } else if (identical(indices, seq.int(min(indices), max(indices)))) {
+        w_node <- sprintf("shape[%d:%d]", min(indices), max(indices))
+      } else {
+        for (q in seq_along(indices)) {
+          code <- c(code, sprintf("contextW%d[%d] <- shape[%d]", j, q, indices[q]))
+        }
+        w_node <- sprintf("contextW%d[]", j)
+      }
+      if (cf$p == 1L) {
+        code <- c(code, sprintf("contextLC%d <- sqrt(max(0, %s))", j, w_node))
+        if (cf$diag_K) {
+          if (cf$unit_diag) {
+            code <- c(code, sprintf("for(g in 1:%d){ contextBG%d[g] <- contextLC%d * context%d[g] }",
+                                    cf$G, j, j, j))
+          } else {
+            args[[paste0("contextGsqrt", j)]] <- cf$g_sqrt
+            code <- c(code, sprintf("for(g in 1:%d){ contextBG%d[g] <- contextGsqrt%d[g] * contextLC%d * context%d[g] }",
+                                    cf$G, j, j, j, j))
+          }
+        } else {
+          args[[paste0("contextLG", j)]] <- cf$L_packed
+          code <- c(code,
+            sprintf("contextGtmp%d[1:%d] <- rmapply(contextLG%d[], context%d[1:%d])", j, cf$G, j, j, cf$G),
+            sprintf("for(g in 1:%d){ contextBG%d[g] <- contextLC%d * contextGtmp%d[g] }", cf$G, j, j, j))
+        }
+        code <- c(code, sprintf("for(i in 1:N){ contextU%d[i] <- contextZ%d[i,1] * contextBG%d[group%d[i]] }",
+                                j, j, j, j))
+      } else {
+        args[[paste0("contextCK", j)]] <- cf$C_basis_flat
+        l_size <- as.integer(cf$p * (cf$p + 1L) / 2L)
+        code <- c(code,
+          sprintf("contextLC%d[1:%d] <- rmchol(%s, contextCK%d[])", j, l_size, w_node, j),
+          sprintf("for(g in 1:%d){ for(c in 1:%d){ contextRaw%d[g,c] <- context%d[(g-1)*%d+c] }}",
+                  cf$G, cf$p, j, j, cf$p))
+        if (cf$diag_K) {
+          if (cf$unit_diag) {
+            code <- c(code, sprintf("for(g in 1:%d){ contextBG%d[g,1:%d] <- rmapply(contextLC%d[], contextRaw%d[g,1:%d]) }",
+                                    cf$G, j, cf$p, j, j, cf$p))
+          } else {
+            args[[paste0("contextGsqrt", j)]] <- cf$g_sqrt
+            code <- c(code,
+              sprintf("for(g in 1:%d){ contextBtmp%d[g,1:%d] <- rmapply(contextLC%d[], contextRaw%d[g,1:%d]); for(c in 1:%d){ contextBG%d[g,c] <- contextGsqrt%d[g] * contextBtmp%d[g,c] }}",
+                      cf$G, j, cf$p, j, j, cf$p, cf$p, j, j, j))
+          }
+        } else {
+          args[[paste0("contextLG", j)]] <- cf$L_packed
+          code <- c(code,
+            sprintf("for(c in 1:%d){ contextGtmp%d[1:%d,c] <- rmapply(contextLG%d[], contextRaw%d[1:%d,c]) }",
+                    cf$p, j, cf$G, j, j, cf$G),
+            sprintf("for(g in 1:%d){ contextBG%d[g,1:%d] <- rmapply(contextLC%d[], contextGtmp%d[g,1:%d]) }",
+                    cf$G, j, cf$p, j, j, cf$p))
+        }
+        code <- c(code, sprintf("for(i in 1:N){ contextU%d[i] <- inprod(contextZ%d[i,1:%d], contextBG%d[group%d[i],1:%d]) }",
+                                j, j, cf$p, j, j, cf$p))
+      }
+      scale_term <- if (const_spread) "tau" else paste0(node, "[i]")
+      addition <- paste0(addition, " + ", scale_term, "*contextU", j, "[i]")
       next
     }
     gf <- if (!is.null(s$group_factor)) s$group_factor[[j]] else NULL
@@ -455,8 +568,12 @@
       args$selPower <- rep(1, n)
       reg_num <- as.numeric(region)
       elig_num <- as.numeric(!a$bias$exempt)
-      # Partition drmunisel by the finest pure-membership retained cluster for O(cluster_size) DAG updates.
+      # Partition drmunisel by the finest independent retained cluster for O(cluster_size) DAG updates.
       mem_nonnull <- Filter(Negate(is.null), s$membership)
+      if (!length(mem_nonnull) && !is.null(s$coef_factor)) {
+        cf_diag <- Filter(function(x) !is.null(x) && isTRUE(x$diag_K), s$coef_factor)
+        if (length(cf_diag)) mem_nonnull <- lapply(cf_diag, `[[`, "index")
+      }
       if (!length(mem_nonnull)) {
         args$obsUni <- y_signed
         args$selReg <- reg_num

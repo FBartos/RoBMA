@@ -42,8 +42,9 @@
       within <- if (length(spec$mv$blocks) == 1L) "0" else spec$mv$expr[3L - spec$mv$between]
     }
     ssm <- if (!is.null(spec$scale)) -1L else if (identical(between, "rho")) 1L else if (identical(between, "1 - rho")) 2L else if (length(spec$mv$blocks) == 1L) 0L else -1L
+    pred_node <- if (spec$family == "normal" && !is.null(spec$bias)) "obsMean" else "linear"
     if (scalar_fast) {
-      working <- list(predictor="linear", loading="clusterLoadingScalar", membership=spec$cluster,
+      working <- list(predictor=pred_node, loading="clusterLoadingScalar", membership=spec$cluster,
                       innovations=paste0("auxiliary",latent$indices$gamma), scale_share_mode=ssm)
       code <- c(code,
         sprintf("clusterLoadingScalar <- tau * sqrt(%s)", between),
@@ -51,7 +52,7 @@
         "for(i in 1:N){ linear[i] <- eta[i] + clusterLoadingScalar * gamma[membership[i]] }")
     } else {
       loading <- sprintf("spread[i] * sqrt(%s)", between)
-      working <- list(predictor="linear", loading="clusterLoading[]", membership=spec$cluster,
+      working <- list(predictor=pred_node, loading="clusterLoading[]", membership=spec$cluster,
                       innovations=paste0("auxiliary",latent$indices$gamma), scale_share_mode=ssm)
       code <- c(code, "for(i in 1:N){",
         sprintf("  clusterLoading[i] <- %s", loading),
@@ -95,13 +96,15 @@
       data$zeros <- numeric(length(spec$y))
       data$y <- spec$y
       mean <- "linear[i]"
+      mean_node <- "weightedMean"
       if (!is.null(spec$bias)) {
         data$eligible <- as.numeric(!spec$bias$exempt)
         mean <- sprintf("linear[i] + %d * eligible[i] * (PET * se[i] + PEESE * se[i]^2)", spec$bias$sign)
+        mean_node <- "obsMean"
       }
       # Relative to the known upper bound 1/(sqrt(2*pi)*se_i).
-      code <- c(code, "for(i in 1:N){", paste0("weightedMean[i] <- ", mean),
-        "zeros[i] ~ dpois(0.5 * power[i] * (log(1 + (within[i]/se[i])^2) + (y[i] - weightedMean[i])^2 * prec[i]))", "}")
+      code <- c(code, "for(i in 1:N){", paste0(mean_node, "[i] <- ", mean),
+        sprintf("zeros[i] ~ dpois(0.5 * power[i] * (log(1 + (within[i]/se[i])^2) + (y[i] - %s[i])^2 * prec[i]))", mean_node), "}")
     } else {
       obs <- .observation_code(spec$bias, spec$y, spec$se, cluster = obs_cluster)
       data <- c(data, obs$data)
@@ -625,63 +628,108 @@
 
 .covariance_graph <- function(spec, code, data) {
   expr <- spec$mv$expr
-  code <- c(code, sprintf("kernelWeight[%d] <- %s", seq_along(expr), expr))
-  w_arg <- if (length(expr) == 1L) "kernelWeight[1]" else "kernelWeight[]"
+  kernels <- spec$mv$kernel
   comp_nodes <- if (!is.null(spec$component_scale)) {
     vapply(spec$component_scale$roots, function(root) root$node, "")[spec$component_scale$kernel_root]
   }
+  # Deduplicate kernels sharing identical expression and scale node so structured
+  # models (e.g. cs, ar, id) emit only unique weights instead of O(p^2) nodes.
+  g_key <- if (is.null(comp_nodes)) expr else paste(comp_nodes, expr, sep = "\r")
+  uniq_keys <- unique(g_key)
+  gid <- match(g_key, uniq_keys)
+  first_u <- match(uniq_keys, g_key)
+  u_expr <- expr[first_u]
+  u_comp <- if (!is.null(comp_nodes)) comp_nodes[first_u] else NULL
+  M_u <- length(u_expr)
+  u_members <- split(seq_along(expr), factor(gid, levels = seq_len(M_u)))
+
+  code <- c(code, sprintf("kernelWeight[%d] <- %s", seq_len(M_u), u_expr))
   for (h in seq_along(spec$mv$partition)) {
     rows <- spec$mv$partition[[h]]
     size <- length(rows)
     key <- function(prefix) paste0(prefix, h)
     data[[key("obs")]] <- as.numeric(spec$y[rows])
     if (size == 1L) {
-      k_vals <- vapply(spec$mv$kernel, function(M) M[rows, rows], numeric(1))
-      if (is.null(spec$component_scale)) {
-        terms <- vapply(seq_along(expr), function(q) {
-          if (k_vals[q] == 0) "" else sprintf("pow(spread[%d], 2) * kernelWeight[%d] * %.17g", rows[1L], q, k_vals[q])
+      r0 <- rows[1L]
+      k_vals <- vapply(u_members, function(idx) {
+        sum(vapply(kernels[idx], function(M) M[r0, r0], numeric(1)))
+      }, numeric(1))
+      if (is.null(u_comp)) {
+        terms <- vapply(seq_len(M_u), function(u) {
+          if (k_vals[u] == 0) "" else sprintf("pow(spread[%d], 2) * kernelWeight[%d] * %.17g", r0, u, k_vals[u])
         }, "")
       } else {
-        terms <- vapply(seq_along(expr), function(q) {
-          if (k_vals[q] == 0) "" else sprintf("pow(%s[%d], 2) * kernelWeight[%d] * %.17g", comp_nodes[q], rows[1L], q, k_vals[q])
+        terms <- vapply(seq_len(M_u), function(u) {
+          if (k_vals[u] == 0) "" else sprintf("pow(%s[%d], 2) * kernelWeight[%d] * %.17g", u_comp[u], r0, u, k_vals[u])
         }, "")
       }
       terms <- terms[nzchar(terms)]
-      var_expr <- paste(c(sprintf("%.17g", spec$V[rows, rows]), terms), collapse = " + ")
+      var_expr <- paste(c(sprintf("%.17g", spec$V[r0, r0]), terms), collapse = " + ")
       code <- c(code,
         sprintf("cholBlock%d[1] <- sqrt(%s)", h, var_expr),
-        sprintf("obs%d[1] ~ dnorm(meanY[%d], 1 / pow(cholBlock%d[1], 2))", h, rows[1L], h))
+        sprintf("obs%d[1] ~ dnorm(meanY[%d], 1 / pow(cholBlock%d[1], 2))", h, r0, h))
       next
     }
-    data[[key("known")]] <- as.numeric(spec$V[rows, rows, drop = FALSE])
-    data[[key("kernel")]] <- as.numeric(unlist(lapply(spec$mv$kernel, function(M) M[rows, rows, drop = FALSE]),
-                                               use.names = FALSE))
-    contig <- identical(rows, seq.int(rows[1L], rows[size]))
-    if (!contig || !is.null(spec$component_scale)) {
-      data[[key("idx")]] <- as.integer(rows)
+    sub_u <- vector("list", M_u)
+    active_u <- integer()
+    for (u in seq_len(M_u)) {
+      acc <- matrix(0, size, size)
+      for (q in u_members[[u]]) {
+        sub <- kernels[[q]][rows, rows, drop = FALSE]
+        if (any(sub != 0)) acc <- acc + sub
+      }
+      if (any(acc != 0)) {
+        sub_u[[u]] <- acc
+        active_u <- c(active_u, u)
+      }
     }
-    if (is.null(spec$component_scale)) {
-      if (contig) {
-        sd_arg <- sprintf("spread[%d:%d]", rows[1L], rows[size])
+    contig <- identical(rows, seq.int(rows[1L], rows[size]))
+    l_size <- as.integer(size * (size + 1L) / 2L)
+    if (!length(active_u)) {
+      L_v <- t(chol(spec$V[rows, rows, drop = FALSE]))
+      Lt_v <- t(L_v)
+      data[[paste0("cholBlock", h)]] <- as.numeric(Lt_v[row(Lt_v) <= col(Lt_v)])
+    } else {
+      data[[key("known")]] <- as.numeric(spec$V[rows, rows, drop = FALSE])
+      data[[key("kernel")]] <- as.numeric(unlist(sub_u[active_u], use.names = FALSE))
+      if (!contig || !is.null(u_comp)) {
+        data[[key("idx")]] <- as.integer(rows)
+      }
+      if (length(active_u) == 1L) {
+        w_arg <- sprintf("kernelWeight[%d]", active_u)
+      } else if (identical(active_u, seq_len(M_u))) {
+        w_arg <- "kernelWeight[]"
+      } else if (identical(active_u, seq.int(active_u[1L], active_u[length(active_u)]))) {
+        w_arg <- sprintf("kernelWeight[%d:%d]", active_u[1L], active_u[length(active_u)])
       } else {
-        code <- c(code, sprintf("for(i in 1:%d){ sdBlock%d[i] <- spread[idx%d[i]] }", size, h, h))
+        for (p_idx in seq_along(active_u)) {
+          code <- c(code, sprintf("blkW%d[%d] <- kernelWeight[%d]", h, p_idx, active_u[p_idx]))
+        }
+        w_arg <- sprintf("blkW%d[]", h)
+      }
+      if (is.null(u_comp)) {
+        if (contig) {
+          sd_arg <- sprintf("spread[%d:%d]", rows[1L], rows[size])
+        } else {
+          code <- c(code, sprintf("for(i in 1:%d){ sdBlock%d[i] <- spread[idx%d[i]] }", size, h, h))
+          sd_arg <- sprintf("sdBlock%d[]", h)
+        }
+      } else {
+        for (p_idx in seq_along(active_u)) {
+          off <- as.integer((p_idx - 1L) * size)
+          code <- c(code, sprintf("for(i in 1:%d){ sdBlock%d[i + %d] <- %s[idx%d[i]] }",
+                                  size, h, off, u_comp[active_u[p_idx]], h))
+        }
         sd_arg <- sprintf("sdBlock%d[]", h)
       }
-    } else {
-      for (q in seq_along(comp_nodes)) {
-        off <- as.integer((q - 1L) * size)
-        code <- c(code, sprintf("for(i in 1:%d){ sdBlock%d[i + %d] <- %s[idx%d[i]] }",
-                                size, h, off, comp_nodes[q], h))
-      }
-      sd_arg <- sprintf("sdBlock%d[]", h)
+      code <- c(code, sprintf("cholBlock%d[1:%d] <- rmblockchol(known%d[], %s, kernel%d[], %s)",
+                              h, l_size, h, w_arg, h, sd_arg))
     }
-    l_size <- as.integer(size * (size + 1L) / 2L)
-    code <- c(code, sprintf("cholBlock%d[1:%d] <- rmblockchol(known%d[], %s, kernel%d[], %s)",
-                            h, l_size, h, w_arg, h, sd_arg))
     if (contig) {
       rng <- sprintf("%d:%d", rows[1L], rows[size])
       code <- c(code, sprintf("obs%d[1:%d] ~ drmmvchol(meanY[%s], cholBlock%d[])", h, size, rng, h))
     } else {
+      if (is.null(data[[key("idx")]])) data[[key("idx")]] <- as.integer(rows)
       code <- c(code,
         sprintf("for(i in 1:%d){ center%d[i] <- meanY[idx%d[i]] }", size, h, h),
         sprintf("obs%d[1:%d] ~ drmmvchol(center%d[], cholBlock%d[])", h, size, h, h))

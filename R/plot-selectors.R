@@ -1,0 +1,521 @@
+# A plot record is a numerical result. Only the preparation functions may
+# inspect an analysis. Both graphics backends consume the same coordinates.
+.plot_error <- function(message, class = "RoBMA_plot_data_error") {
+  stop(errorCondition(message, class = unique(c(class, "RoBMA_plot_error")), call = NULL))
+}
+
+.plot_require <- function(ok, message) {
+  if (!isTRUE(ok)) .plot_error(message)
+}
+
+.plot_choice <- function(x, choices, name) {
+  if (!is.character(x) || length(x) != 1L || !x %in% choices) {
+    .plot_error(paste0("Supported ", name, " values are ", paste(choices, collapse = ", "), "."),
+                "RoBMA_unsupported_plot")
+  }
+}
+
+.plot_flag <- function(x, name) {
+  .plot_require(is.logical(x) && length(x) == 1L && !is.na(x),
+                paste0("Supply TRUE or FALSE for '", name, "'."))
+}
+
+# Normalize aliases within each layer before inheriting the global options.
+# The same override therefore reaches both graphics backends.
+.layer_style <- function(options, defaults = list(), allowed = c("col", "lty", "lwd", "col.fill", "alpha")) {
+  if (is.null(options) || !length(options)) return(defaults)
+  .plot_require(is.list(options) && !is.null(names(options)) && !anyDuplicated(names(options)) &&
+                all(nzchar(names(options))), "Specify each graphical option once by name.")
+  aliases <- list(col = c("color", "colour", "col"), lty = c("linetype", "lty"),
+                  lwd = c("linewidth", "lwd"), col.fill = c("fill", "col.fill"))
+  for (key in names(aliases)) {
+    matches <- intersect(aliases[[key]], names(options))
+    if (length(matches)) {
+      value <- options[[matches[1L]]]
+      options[matches] <- NULL
+      options[[key]] <- value
+    }
+  }
+  .plot_require(all(names(options) %in% allowed), paste("Unknown graphical options:",
+                paste(setdiff(names(options), allowed), collapse = ", ")))
+  if (!is.null(options$alpha)) .chart_number(options$alpha, "alpha", 0, 1)
+  defaults[names(options)] <- options
+  defaults
+}
+
+.plot_term <- function(parameter) {
+  switch(parameter, mu = "intercept", effect = "intercept", heterogeneity = "tau", parameter)
+}
+
+.plot_root_values <- function(a, target, standardized) {
+  d <- target$root$design
+  key <- if (target$logged) target$root$id else target$key
+  root <- target$term == "intercept"
+  map <- .term_matrix(a, target$term, standardized = standardized, d = d)
+  if (root) colnames(map)[1L] <- key else map <- map[, -1L, drop = FALSE]
+  projection <- bt_project(a$fit, map, event = key)
+  block <- .component_scale_display(a, standardized)[[key]]
+  projection$values <- block$values
+  projection$labels <- block$labels
+  projection$gate <- key
+  projection$weights <- map
+  if (root) {
+    fixed <- .point_state(a, key)
+    projection$atom[, 1L] <- projection$atom[, 1L] | (!is.na(fixed) & fixed == 0)
+    if (any(map[, -1L] != 0)) projection$bounds <- list(c(0, Inf))
+    if (target$logged) {
+      projection$defined <- !(fixed == 0 & !is.na(fixed))
+      projection$values[!projection$defined, ] <- NA_real_
+      projection$values <- log(projection$values)
+      projection$labels <- paste0(target$root$label, ": log(intercept)")
+      projection$bounds <- list(c(-Inf, Inf))
+    }
+  }
+  projection
+}
+
+# Resolve the location and scale namespaces before selecting a gate. The
+# component prefix is meaningful even when both designs contain the term.
+.plot_selector <- function(a, parameter, mods = NULL, scale = NULL, component = "auto") {
+  .plot_choice(component, c("auto", "location", "mods", "scale", "random", "bias"), "component")
+  .plot_require(sum(c(!is.null(parameter), !is.null(mods), !is.null(scale))) <= 1L,
+                "Select a parameter only once.")
+  if (!is.null(scale)) {
+    .plot_require(component %in% c("auto","scale"), "Inconsistent scale selection.")
+    parameter <- scale
+    component <- "scale"
+  }
+  if (!is.null(mods)) {
+    .plot_require(component %in% c("auto","location","mods"), "Inconsistent moderator selection.")
+    parameter <- mods
+    component <- "mods"
+  }
+  if (is.null(parameter)) {
+    parameter <- switch(component, scale = , random = "tau", bias = "bias", a$design$terms[1L])
+    if (component == "auto") component <- "mods"
+  }
+  .plot_require(is.character(parameter) && length(parameter) == 1L && !is.na(parameter),
+                "Specify one named plot parameter.")
+  scale_root <- .scale_reference(a, parameter)
+  if (!is.null(scale_root)) {
+    .plot_require(component %in% c("auto", "scale", "random"), "Inconsistent component scale selection.")
+    return(scale_root$key)
+  }
+  if (parameter %in% c("log_tau_intercept","(log_tau) intercept","exp(intercept)")) {
+    .plot_require(!is.null(a$scale) && component %in% c("auto","scale"), "Select a fitted scale intercept.")
+    return(if (parameter == "exp(intercept)") "tau" else "log_tau_intercept")
+  }
+  if (startsWith(parameter, "log_tau_") || startsWith(parameter, "scale:")) {
+    .plot_require(component %in% c("auto","scale"), "Inconsistent scale selection.")
+    parameter <- sub("^(log_tau_|scale:)", "", parameter)
+    component <- "scale"
+  } else if (startsWith(parameter, "mu_")) {
+    .plot_require(component %in% c("auto","location","mods"), "Inconsistent location selection.")
+    parameter <- substring(parameter, 4L)
+    component <- "mods"
+  }
+  parameter <- gsub("__xXx__", ":", parameter, fixed = TRUE)
+  if (parameter == "weightfunction") parameter <- "omega"
+  if (parameter == "heterogeneity_allocation" && component == "auto") parameter <- "rho"
+  if (component %in% c("auto","random")) parameter <- .plot_random_name(a, parameter)
+  if (component == "bias" || parameter %in% c("PET","PEESE","omega","bias")) {
+    .plot_require(component %in% c("auto", "bias") && !is.null(a$bias) &&
+                  (parameter == "bias" || parameter %in% a$bias$kind ||
+                   (parameter == "omega" && "selection" %in% a$bias$kind)),
+                  "Choose a declared bias coefficient or the bias indicator.")
+    return(parameter)
+  }
+  if (component == "random") {
+    .plot_require(.random_coordinate(parameter) || !is.null(.random_id(a, parameter)) ||
+                  parameter %in% c("tau", "heterogeneity"),
+                  "Unknown random-effect target.")
+  }
+  if (component %in% c("mods", "location")) {
+    .plot_require(.plot_term(parameter) %in% a$design$terms, "Unknown moderator term.")
+  }
+  if (component == "scale") {
+    if (parameter %in% c("intercept","tau","heterogeneity")) return("tau")
+    .plot_require(parameter %in% a$scale$terms, "Unknown scale term.")
+    return(paste0("scale:", parameter))
+  }
+  if (component == "auto" && parameter %in% setdiff(a$scale$terms, "intercept")) {
+    .plot_require(!parameter %in% a$design$terms,
+                  "Ambiguous term. Select parameter_mods or parameter_scale.")
+    return(paste0("scale:", parameter))
+  }
+  parameter <- .plot_term(parameter)
+  if (parameter == "tau" && (length(a$mv$switches) || !is.null(a$component_scale))) "tau_total" else parameter
+}
+
+.bias_values <- function(fit, parameter) {
+  block <- .bias_blocks(fit)[[parameter]]
+  .plot_require(!is.null(block), "This bias parameter is not present.")
+  branch <- fit$draws[, "bias_indicator"]
+  support <- lapply(colnames(block$values), function(key) .bias_support(fit$bias, key))
+  atom <- vapply(support, function(s) !is.na(s[branch, "point"]), logical(length(branch)))
+  bounds <- lapply(support, function(s) {
+    intervals <- s[is.na(s[, "point"]), c("lower", "upper"), drop = FALSE]
+    if (!nrow(intervals)) return(NULL)
+    ordered <- intervals[order(intervals[, 1L]), , drop = FALSE]
+    .plot_require(all(ordered[-1L, 1L] <= cummax(ordered[, 2L])[-nrow(ordered)]),
+                  "A kernel cannot span gaps in a bias coefficient's continuous support.")
+    range(ordered)
+  })
+  list(labels = block$labels, values = block$values, atom = matrix(atom, nrow(block$values)),
+       bounds = bounds, included = matrix(block$event, nrow(block$values), ncol(block$values)))
+}
+
+# Names on the printed random-effect tables and formula-style aliases share
+# one resolver. Publication gates, variance gates and derived coefficients
+# remain separate coordinates even if their realized paths agree.
+.plot_random_name <- function(a, label) {
+  label <- .component_coordinate(a$mv, label)
+  key <- .label_strip_mu(label)
+  if (key %in% names(.allocation_axis(a)$selectors) || key %in% names(.component_fields(a))) return(key)
+  block <- .block_label(a, key)
+  if (!is.null(block)) {
+    if (block$field %in% c("tau","tau2","tau_common","tau2_common") && is.null(a$mv$structure)) {
+      return(paste0(if (startsWith(block$field, "tau2")) "tau2(" else "tau(", block$key, ")"))
+    }
+    if (!is.null(a$mv$components[[block$index]])) return(paste0(block$key, ": ", block$field))
+    if (!is.null(a$mv$structure)) return(block$field)
+    if (block$field %in% c("tau(intercept)", "tau2(intercept)")) {
+      return(sub("intercept", block$key, block$field, fixed = TRUE))
+    }
+    .plot_error("The named random block has no such coefficient.")
+  }
+  ref <- .parse_parameter_ref(key, blocks = names(a$mv$blocks))
+  if (!is.null(ref$owner) && is.null(ref$arg) && ref$key %in% c("tau", "tau2") &&
+      ref$owner %in% names(a$mv$blocks)) {
+    return(paste0(ref$key, "(", ref$owner, ")"))
+  }
+  if (!is.null(ref$owner) && (startsWith(ref$field, "tau") || startsWith(ref$field, "rho"))) {
+    if (ref$owner %in% names(a$mv$blocks) && endsWith(ref$key, "_common")) {
+      return(paste0(if (ref$key == "tau2_common") "tau2(" else "tau(", ref$owner, ")"))
+    }
+    .plot_require(ref$owner %in% c("split","allocation",a$mv$component_plan$labels),
+                  "Unknown random-effect owner.")
+    return(ref$field)
+  }
+  key
+}
+
+.random_coordinate <- function(parameter) {
+  .is_random_coordinate(parameter)
+}
+
+.random_gate <- function(a, quantity) {
+  block <- .block_label(a, quantity)
+  if (!is.null(block)) return(.scale_event(a, block$key))
+  ref <- .parse_parameter_ref(quantity)
+  key <- if (ref$key %in% c("tau", "tau2") && !is.null(ref$arg)) ref$arg else quantity
+  target <- .scale_reference(a, quantity)
+  if (!is.null(target)) return(if (target$logged) target$root$id else target$key)
+  if (!identical(key, quantity) && !is.null(a$component_scale) && key %in% names(a$mv$blocks)) {
+    return(.scale_event(a, key))
+  }
+  if (!identical(key, quantity) && key %in% names(a$mv$switches)) return(unname(a$mv$switches[[key]]))
+  if (quantity %in% c("tau_total","tau2_total","tau_common","tau2_common","tau2","log_tau_intercept")) return("tau")
+  quantity
+}
+
+# These indicators are derived from the declared branches. In particular,
+# a zero-valued continuous draw is not an atom of a transformed SD.
+.point_state <- function(a, id) {
+  active <- a$fit$events[, a$fit$model$groups[[id]]]
+  fixed <- function(law, branch) {
+    location <- function(z) if (identical(z$distribution, "point")) z$parameters$location else NA_real_
+    if (!inherits(law, "bt_mixture")) return(location(law))
+    choices <- a$fit$choices[[id]][[branch]]
+    .plot_require(length(choices) == length(active) && all(choices %in% seq_along(law$laws)),
+                  "The sampled mixture choices are unavailable for this quantity.")
+    vapply(law$laws, location, 0)[choices]
+  }
+  ifelse(active, fixed(a$fit$model$priors[[id]], "on"), fixed(a$fit$model$nulls[[id]], "off"))
+}
+
+# When different scale formulas govern different blocks, a structural
+# zero intercept annuls every slope in that formula. Nonzero fixed roots
+# still vary when any contributing slope has a continuous law.
+.component_display_mask <- function(a, root, fixed) {
+  point <- !is.na(fixed)
+  if (!length(root$ids)) return(point)
+  design <- root$design$matrix[, root$ids, drop = FALSE]
+  mask <- bt_project(a$fit, design)$atom
+  point & (fixed == 0 | rowSums(!mask) == 0L)
+}
+
+.component_display <- function(a, parameter, standardized) {
+  roots <- a$component_scale$roots
+  keys <- names(a$mv$blocks)
+  n <- nrow(a$draws)
+  zero <- fixed <- active <- matrix(FALSE, n, length(roots))
+  for (j in seq_along(roots)) {
+    root <- roots[[j]]
+    atom <- .point_state(a, root$id)
+    zero[, j] <- !is.na(atom) & atom == 0
+    fixed[, j] <- .component_display_mask(a, root, atom)
+    active[, j] <- a$events[, root$id]
+  }
+  values <- .random_quantities(a, standardized)
+  .plot_require(parameter %in% colnames(values), "This scale component is not in the fitted model.")
+  value <- values[, parameter, drop = FALSE]
+  defined <- !is.na(value[, 1L])
+  bounds <- c(0, Inf)
+  if (parameter %in% c("tau_total", "tau2_total")) {
+    included <- rowSums(active) > 0L
+    atom <- rowSums(!fixed) == 0L
+  } else {
+    ref <- .parse_parameter_ref(parameter)
+    i <- match(if (is.null(ref$arg)) parameter else ref$arg, keys)
+    .plot_require(!is.na(i), "Use a scale component or its named variance share.")
+    owner <- a$component_scale$block_root[i]
+    split <- length(roots[[owner]]$blocks) > 1L
+    included <- active[, owner]
+    if (ref$family == "proportion") {
+      bounds <- c(0, 1)
+      atom <- zero[, owner] | (!split & (rowSums(!zero) == 1L | rowSums(!fixed) == 0L))
+      included <- rowSums(active) == ncol(active)
+    } else atom <- zero[, owner] | (!split & fixed[, owner])
+  }
+  list(values = value, labels = parameter, atom = matrix(atom, ncol = 1L),
+       included = matrix(included, ncol = 1L), defined = defined, bounds = list(bounds))
+}
+
+# A qualified SD and its variance are gated by the enclosing block.
+# Shares and correlations require a positive block scale. A multiplier
+# remains defined on every row. The displayed coordinates are the same ones
+# used in the random-effects tables, including the predictor-basis change.
+.block_display <- function(a, block, standardized) {
+  label <- paste0(block$key, ": ", block$field)
+  coordinates <- .random_quantities(a, standardized)
+  .plot_require(label %in% colnames(coordinates), "The requested random coefficient is absent.")
+  value <- coordinates[, label, drop = FALSE]
+  plan <- a$mv$components[[block$index]]
+  gate <- .scale_event(a, block$key)
+  active <- if (is.null(a$component_scale)) .block_active(a, block$key) else a$events[, gate]
+  defined <- !is.na(value[, 1L])
+  root <- if (is.null(a$component_scale)) "tau" else gate
+  fixed <- .point_state(a, root)
+  positive <- is.na(fixed) | fixed > 0
+  if (length(a$mv$switches)) positive <- positive & active
+  bounds <- c(0, Inf)
+  if (startsWith(block$field, "rho(") || startsWith(block$field, "rho_total(")) {
+    bounds <- if (startsWith(block$field, "rho_total(")) c(0, 1) else c(-1, 1)
+    atom <- rep(FALSE, nrow(value))
+    if (!is.null(plan$cor_id)) {
+      law <- plan$laws[[plan$cor_id]]
+      mixed <- !standardized && plan$type == "us" && !is.null(plan$design) &&
+        any(rowSums(.random_basis(plan$design) != 0) > 1L)
+      if (!mixed) {
+        if (!startsWith(block$field, "rho_total(")) bounds <- c(law$lower, law$upper)
+        atom[] <- law$distribution == "point"
+      }
+    }
+  } else if (startsWith(block$field, "tau2_prop(") || grepl("_mult", block$field, fixed = TRUE)) {
+    if (startsWith(block$field, "tau2_prop(")) defined <- defined & positive
+    else active <- rep(TRUE, nrow(value))
+    upper <- if (startsWith(block$field, "tau2_prop(")) 1 else if (startsWith(block$field, "tau2_mult(")) {
+      .allocation_multiplier(plan)
+    } else sqrt(.allocation_multiplier(plan))
+    bounds <- c(0, upper)
+    atom <- rep(FALSE, nrow(value))
+  } else {
+    # With a local Dirichlet split the SD varies within every positive
+    # state, even for a deterministic overall heterogeneity parameter.
+    atom <- !positive
+    if (!.mean_variance_anchor(a, block$index)) {
+      parent <- .random_display(a, paste0("tau(", block$key, ")"), standardized)
+      atom <- as.logical(parent$atom)
+    }
+  }
+  list(values = value, labels = label, atom = matrix(atom, ncol = 1L),
+       included = matrix(active, ncol = 1L), defined = defined, bounds = list(bounds))
+}
+
+.random_display <- function(a, parameter, standardized) {
+  block <- .block_label(a, parameter)
+  if (!is.null(block)) return(.block_display(a, block, standardized))
+  if (!is.null(a$component_scale) && !is.null(a$mv$structure)) {
+    plan <- a$mv$structure
+    coordinates <- .random_quantities(a, standardized)
+    .plot_require(parameter %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
+    values <- coordinates[, parameter, drop = FALSE]
+    root <- a$component_scale$roots[[1L]]
+    fixed <- .point_state(a, root$id)
+    positive <- is.na(fixed) | fixed > 0
+    active <- a$events[, root$id]
+    atom <- !positive
+    bounds <- c(0, Inf)
+    if (startsWith(parameter,"tau2_prop(")) {
+      atom <- rep(FALSE, length(active))
+      bounds <- c(0, 1)
+    } else if (grepl("_mult", parameter, fixed = TRUE)) {
+      atom <- rep(FALSE, length(active))
+      active[] <- TRUE
+      limit <- .allocation_multiplier(plan)
+      bounds <- c(0, if (startsWith(parameter,"tau2")) limit else sqrt(limit))
+    } else if (startsWith(parameter,"rho(") || startsWith(parameter,"rho_total(")) {
+      atom <- rep(FALSE, length(active))
+      bounds <- if (startsWith(parameter,"rho_total(")) c(0,1) else c(-1,1)
+    } else if (!.mean_variance_anchor(a) || endsWith(parameter, "_common")) {
+      atom <- .component_display_mask(a, root, fixed)
+    }
+    return(list(values = values, labels = parameter, defined = !is.na(values[,1L]),
+                included = matrix(active), atom = matrix(atom), bounds = list(bounds)))
+  }
+  if (!is.null(a$component_scale)) return(.component_display(a, parameter, standardized))
+  coordinates <- .random_quantities(a, standardized)
+  .plot_require(parameter %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
+  value <- coordinates[, parameter, drop = FALSE]
+  defined <- !is.na(value[, 1L])
+  root <- .point_state(a, "tau")
+  fixed <- !is.na(root)
+  zero <- fixed & root == 0
+  atom <- fixed
+  include <- .heterogeneity_event(a)
+  ref <- .parse_parameter_ref(parameter)
+  key <- if (is.null(ref$arg)) parameter else ref$arg
+  proportion <- ref$family == "proportion"
+  multiplier <- ref$family == "multiplier"
+  total_correlation <- ref$family == "correlation_total"
+  correlation <- total_correlation || ref$family == "correlation"
+  limit <- if (proportion || total_correlation) c(0, 1) else if (correlation) c(-1, 1) else c(0, Inf)
+  if (!is.null(a$scale) && any(fixed & !zero) && !proportion && !correlation && !multiplier) {
+    .unsupported("A fixed scale intercept mixed with observation-specific SDs")
+  }
+  plan <- a$mv$structure
+  if (!is.null(a$mv$component_plan) && !is.null(a$mv$component_plan$paths)) {
+    paths <- a$mv$component_plan$paths
+    active <- vapply(names(paths), function(key) .block_active(a, key), logical(nrow(a$draws)))
+    dim(active) <- c(nrow(a$draws), length(paths))
+    counts <- rowSums(active)
+    if (key %in% names(paths)) {
+      include <- active[, match(key, names(paths))]
+      atom <- !include | zero
+      if (proportion) {
+        atom <- !include | counts == 1L
+        include <- counts == ncol(active)
+      }
+    } else if (parameter %in% c("tau_total","tau2_total")) {
+      # A complete split preserves its root variance only when each
+      # root-to-leaf path has the same deterministic multiplier.
+      multipliers <- vapply(paths, function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
+      atom <- counts == 0L | zero | (fixed & counts == ncol(active) & length(unique(multipliers)) == 1L)
+    } else .unsupported("A derived covariance coefficient on this allocation tree")
+  } else if (is.null(plan) && (key %in% names(a$mv$blocks) || key %in% c("within", "between"))) {
+    ids <- if (!is.null(a$cluster) && is.null(a$mv)) c("within", "between") else names(a$mv$blocks)
+    if (length(ids) == 2L) {
+      allocation <- .point_state(a, "rho")
+      if (key == ids[1L]) allocation <- 1 - allocation
+      fixed_share <- !is.na(allocation)
+      if (length(a$mv$switches)) {
+        on <- a$events[, a$mv$switches, drop = FALSE]
+        include <- on[, match(key, ids)]
+        atom <- !include | zero | (fixed_share & (fixed | allocation == 0))
+        if (proportion) {
+          atom <- rowSums(on) == 1L | fixed_share
+          include <- rowSums(on) == ncol(on)
+        }
+      } else {
+        atom <- if (proportion) fixed_share else zero | (fixed_share & (fixed | allocation == 0))
+      }
+    }
+  } else if (parameter %in% c("tau_total", "tau2_total") && length(a$mv$switches)) {
+    on <- rowSums(a$events[, a$mv$switches, drop = FALSE])
+    share <- .point_state(a, "rho")
+    atom <- on == 0L | zero | (fixed & (on == 2L | !is.na(share)))
+  } else if (!is.null(plan) && grepl("\\(", parameter)) {
+    varying_share <- .mean_variance_anchor(a)
+    if (proportion || multiplier) {
+      atom <- rep(!varying_share, nrow(value))
+      if (multiplier) limit[2L] <- if (startsWith(parameter,"tau2")) .allocation_multiplier(plan) else
+        sqrt(.allocation_multiplier(plan))
+    } else if (correlation) {
+      atom <- rep(FALSE, nrow(value))
+    } else if (varying_share) {
+      atom <- zero
+      if (!standardized && !is.null(plan$design)) {
+        j <- .sd_columns(plan)[match(key, .sd_labels(plan))]
+        if (!is.na(j) && .constant_rotation(plan, .random_basis(plan$design)[j, ])) {
+          atom <- fixed
+        }
+      }
+    } else if (!standardized && !is.null(plan$design) && !is.null(plan$cor_id)) {
+      basis <- .random_basis(plan$design)
+      j <- .sd_columns(plan)[match(key, .sd_labels(plan))]
+      if (is.na(j) && key == "intercept" && nrow(basis) > length(plan$labels)) j <- nrow(basis)
+      if (!is.na(j) && sum(basis[j, ] != 0) > 1L) atom <- zero | (fixed & !is.na(.point_state(a, plan$cor_id)))
+    }
+  }
+  list(values = value, labels = parameter, atom = matrix(atom, ncol = 1L),
+       included = matrix(include, ncol = 1L), defined = defined, bounds = list(limit))
+}
+
+.plot_values <- function(object, fit, parameter, standardized = FALSE) {
+  target <- .scale_reference(fit, parameter)
+  if (!is.null(target)) return(.plot_root_values(fit, target, standardized))
+  if (parameter == "tau" && length(fit$mv$switches)) parameter <- "tau_total"
+  if (.random_coordinate(parameter) && is.null(.random_id(fit, parameter))) {
+    return(.random_display(fit, parameter, standardized))
+  }
+  if (!is.null(.random_id(fit, parameter))) {
+    target <- .target(object, parameter, standardized)
+    result <- bt_project(fit$fit, target$weights, event = target$gate)
+    result$labels <- rownames(target$weights)
+    result$weights <- target$weights
+    result$gate <- target$gate
+    result$defined <- target$defined
+    return(result)
+  }
+  if (parameter %in% c("PET","PEESE","omega")) return(.bias_values(fit, parameter))
+  if (parameter == "bias") .plot_error("Select a bias coefficient or use a bias indicator trace.")
+  shifted <- parameter == "tau" && !is.null(fit$scale) && !standardized &&
+    any(bt_basis(fit$scale)[1L, -1L] != 0)
+  result <- .display(object, parameter, standardized = standardized || shifted)
+  if (shifted) {
+    # On the original basis the SD is exp(log(tau) + a weighted slope
+    # shift). A continuous active shift can turn a point intercept into a
+    # continuous quantity, even when its realized value equals the atom.
+    result$values <- .scale_display(fit, FALSE)$tau$values
+    coefficients <- bt_basis(fit$scale)[1L, , drop = FALSE]
+    colnames(coefficients)[1L] <- "tau"
+    result$atom <- bt_project(fit$fit, coefficients)$atom
+    result$bounds <- list(c(0, Inf))
+  }
+  result
+}
+
+.omega_prior <- function(a, conditional) {
+  parts <- .prior_weight_components(a$bias, !a$averaged, conditional)
+  labels <- .bias_blocks(a)$omega$labels
+  .plot_require(length(parts) == length(labels), "Prior and posterior weight intervals differ.")
+  layers <- lapply(seq_along(parts), function(j) {
+    .prior_density_parts(parts[[j]], labels[j], 1000L, "identity", NULL)
+  })
+  curves <- do.call(rbind, lapply(layers, "[[", "curves"))
+  spikes <- do.call(rbind, lapply(layers, "[[", "spikes"))
+  ratio <- if (is.null(curves)) 1 else max(curves$y) / max(spikes$mass)
+  spikes$y <- spikes$mass * ratio
+  list(labels = labels, curves = curves, spikes = spikes, ratio = ratio, conditional = conditional)
+}
+
+.plot_prior_overlay <- function(object, parameter, conditional, standardized) {
+  a <- .analysis(object)
+  if (parameter == "omega") return(.omega_prior(a, conditional))
+  if (!is.null(.scale_reference(a, parameter))) {
+    return(.prior_panel(object, parameter, list(component = "scale", conditional = conditional,
+                                               standardized_coefficients = standardized)))
+  }
+  if (parameter == "log_tau_intercept") {
+    return(.prior_panel(object, parameter, list(component = "scale", conditional = conditional,
+                                               standardized_coefficients = standardized)))
+  }
+  if (parameter == "tau" && length(.analysis(object, allow_prior = TRUE)$mv$switches)) parameter <- "tau_total"
+  scale <- startsWith(parameter, "scale:")
+  if (scale) parameter <- substring(parameter, 7L)
+  .prior_panel(object, parameter, list(conditional = conditional, standardized_coefficients = standardized,
+                                      component = if (scale) "scale" else if (parameter %in% c("PET","PEESE","omega")) "bias" else
+                                        if (parameter == "rho" || .random_coordinate(parameter)) "random" else if (parameter == "tau") "auto" else "mods"))
+}
+

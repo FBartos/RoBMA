@@ -629,6 +629,7 @@
   }
   event$publication_groups <- groups
   event$partition <- .dependency_blocks(network + abs(context$V))
+  event$coef_factor <- NULL
   event$retained_blocks <- NULL
   target$selection <- event
   target
