@@ -260,12 +260,44 @@ test_that("hierarchical nested multi-form summary, coef, draws, and hypothesis s
       expect_gt(mean(dm[, "tau2_prop(nested)"]), mean(dm[, "tau2_prop(nested_study)"]) + 1e-6)
     }
   }
+
+  # Cross-owner component name collisions must fail explicitly with RoBMA_input_error
+  expect_error(
+    brma.mv(yi = yi, V = vi,
+            random = list(nested = ~ 1 | study / obs, nested_study = ~ 1 | site / obs),
+            data = d, measure = "SMD", only_priors = TRUE, silent = TRUE),
+    "collides", class = "RoBMA_input_error"
+  )
+  expect_error(
+    brma.mv(yi = yi, V = vi,
+            random = list(study = ~ 1 | site / obs, ~ 1 | study / obs),
+            data = d, measure = "SMD", only_priors = TRUE, silent = TRUE),
+    "collides", class = "RoBMA_input_error"
+  )
+
+  # Gated BMA.mv .random_display() matches .scalar_projection() on parent and local selectors
+  fit_bma <- suppressWarnings(BMA.mv(
+    yi = yi, V = vi, random = list(nested = ~ 1 | study / obs, site = ~ 1 | site),
+    data = d, measure = "SMD",
+    chains = 2L, adapt = 150L, burnin = 150L, sample = 250L, seed = 51L, silent = TRUE
+  ))
+  a_bma <- fit_bma$analysis
+  tree_bma <- RoBMA:::.allocation_axis(a_bma)
+  for (param in c("tau2_prop(nested)", "nested: tau_total", "nested: tau2_prop(nested_study)")) {
+    disp <- RoBMA:::.random_display(a_bma, param, FALSE)
+    tgt <- RoBMA:::.allocation_cases(a_bma, tree_bma, param)
+    p_all <- RoBMA:::.scalar_projection(a_bma, tgt, conditional = FALSE)
+    p_inc <- RoBMA:::.scalar_projection(a_bma, tgt, conditional = TRUE)
+    expect_identical(as.logical(disp$included[, 1L]), as.logical(p_inc$event), info = param)
+    expect_identical(as.logical(disp$atom[p_all$event, 1L]), as.logical(p_all$atom), info = param)
+    expect_s3_class(prepare_plot(fit_bma, "posterior", param), "RoBMA_plot_data")
+  }
 })
 
 test_that("joint branch-gate sampler targets exact analytic (branch, gate) cell probabilities", {
   skip_on_cran()
   set.seed(606L)
-  y <- c(0.15, 0.35, -0.05, 0.55, 0.20, 0.45, 0.10, 0.60)
+  y <- 0.5 * c(0.15, 0.35, -0.05, 0.55, 0.20, 0.45, 0.10, 0.60)
   se <- c(0.12, 0.16, 0.18, 0.22, 0.14, 0.20, 0.15, 0.25)
   sd_mu <- 0.5
   sd_pet <- 1.0
@@ -327,18 +359,20 @@ test_that("joint branch-gate sampler targets exact analytic (branch, gate) cell 
   }
   ref_p <- exp(ref_log - max(ref_log))
   ref_p <- ref_p / sum(ref_p)
+  expect_gt(min(ref_p), 0.04)
   br <- as.integer(a$draws[, "bias_indicator"])
   gt <- as.integer(a$events[, "intercept"])
-  n_tot <- length(br)
   emp_p <- matrix(0, length(b_kind), 2L)
+  mcse <- matrix(0, length(b_kind), 2L)
   for (b in seq_along(b_kind)) {
     for (g in 0:1) {
-      emp_p[b, g + 1L] <- mean(br == b & gt == g)
+      ind <- as.numeric(br == b & gt == g)
+      emp_p[b, g + 1L] <- mean(ind)
+      mcse[b, g + 1L] <- BayesTools::bt_mean_mcse(ind, a$chain)
     }
   }
   expect_true("RoBMA::IndependentBiasJoint" %in% names(fit$analysis$fit$execution$samplers))
-  mcse <- sqrt(pmax(ref_p * (1 - ref_p), 1e-6) / (n_tot / 4))
-  expect_true(all(abs(emp_p - ref_p) < pmax(4 * mcse, 0.025)))
+  expect_true(all(abs(emp_p - ref_p) < pmax(4 * mcse, 0.01)))
 })
 
 test_that("ordinate plan merging recodes noncanonical strata and native selection rejects invalid mode/sign", {
@@ -350,18 +384,30 @@ test_that("ordinate plan merging recodes noncanonical strata and native selectio
   expect_identical(sort(unique(merged$stratum)), 1:4)
   expect_identical(as.integer(table(merged$stratum)), rep(10L, 4L))
 
-  bad_mode <- list(
-    y = c(0.2, 0.3), se = c(0.1, 0.1), cuts = 1.96, reflected = 0,
-    bin = c(1, 2), pub_groups = NULL, best = FALSE,
-    ranks = matrix(c(1, 2), nrow = 1L), opt_base = c(1, 1.5, 1, 1e-4, 5e-3, 1, 0),
-    branch = 1L, omega = matrix(c(1, 0.5), nrow = 1L),
-    loc = matrix(c(0, 0), nrow = 1L), fixed = matrix(c(0.01, 0, 0, 0.01), nrow = 2L),
-    kernels = list(), weights = matrix(0, nrow = 1L, ncol = 0L),
-    roots = list(), root_index = integer(0)
+  y_sel <- c(0.25, 0.10)
+  par_ok <- list(
+    c(0, 0),
+    as.numeric(diag(c(0.01, 0.01))),
+    c(0.1, 0.1),
+    1.96,
+    c(1, 0.5),
+    c(1, 2),
+    c(1, 2),
+    c(1, 0, 32, 1024, 8, 1e-4, 0),
+    0
   )
-  expect_error(.Call(RoBMA:::C_rm_selection_eval_block, bad_mode, FALSE, 1L))
-  bad_sign <- bad_mode
-  bad_sign$opt_base[1L] <- 0
-  bad_sign$opt_base[2L] <- 0
-  expect_error(.Call(RoBMA:::C_rm_selection_eval_block, bad_sign, FALSE, 1L))
+  ll_ok <- .Call(RoBMA:::C_rm_selection, y_sel, par_ok, FALSE)
+  expect_true(is.numeric(ll_ok) && length(ll_ok) == 1L && is.finite(ll_ok))
+
+  par_bad_mode <- par_ok
+  par_bad_mode[[8L]][2L] <- 1.5
+  expect_error(.Call(RoBMA:::C_rm_selection, y_sel, par_bad_mode, FALSE), "Invalid selection inputs")
+
+  par_bad_sign0 <- par_ok
+  par_bad_sign0[[8L]][1L] <- 0
+  expect_error(.Call(RoBMA:::C_rm_selection, y_sel, par_bad_sign0, FALSE), "Invalid selection inputs")
+
+  par_bad_sign15 <- par_ok
+  par_bad_sign15[[8L]][1L] <- 1.5
+  expect_error(.Call(RoBMA:::C_rm_selection, y_sel, par_bad_sign15, FALSE), "Invalid selection inputs")
 })

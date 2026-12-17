@@ -390,7 +390,7 @@
     active <- vapply(names(paths), function(key) .block_active(a, key), logical(nrow(a$draws)))
     dim(active) <- c(nrow(a$draws), length(paths))
     counts <- rowSums(active)
-    if (key %in% names(paths)) {
+    if (is.null(ref$owner) && key %in% names(paths)) {
       include <- active[, match(key, names(paths))]
       atom <- !include | zero
       if (proportion) {
@@ -403,12 +403,25 @@
       multipliers <- vapply(paths, function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
       atom <- counts == 0L | zero | (fixed & counts == ncol(active) & length(unique(multipliers)) == 1L)
     } else if (!is.null(.allocation_axis(a)$selectors[[parameter]])) {
-      include <- counts > 0L
-      if (proportion) {
-        atom <- counts <= 1L | zero
-        include <- counts == ncol(active)
+      tree <- .allocation_axis(a)
+      target <- tryCatch(.allocation_cases(a, tree, parameter),
+                         RoBMA_density_method_unavailable = function(e) NULL)
+      if (!is.null(target)) {
+        proj_all <- tryCatch(.scalar_projection(a, target, conditional = FALSE),
+                             RoBMA_density_method_unavailable = function(e) NULL)
+        proj_inc <- tryCatch(.scalar_projection(a, target, conditional = TRUE),
+                             RoBMA_density_method_unavailable = function(e) NULL)
+        include <- if (is.null(proj_inc)) rep(FALSE, nrow(a$draws)) else proj_inc$event
+        atom <- rep(TRUE, nrow(a$draws))
+        if (!is.null(proj_all)) {
+          atom[proj_all$event] <- as.logical(proj_all$atom)
+          defined <- defined & proj_all$event
+        } else {
+          defined[] <- FALSE
+        }
       } else {
-        atom <- !include | zero
+        include <- if (proportion) counts == ncol(active) else counts > 0L
+        atom <- if (proportion) counts <= 1L | zero else !include | zero
       }
     } else .unsupported("A derived covariance coefficient on this allocation tree")
   } else if (is.null(plan) && (key %in% names(a$mv$blocks) || key %in% c("within", "between"))) {

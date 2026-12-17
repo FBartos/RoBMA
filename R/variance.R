@@ -300,6 +300,19 @@
     if (nzchar(f$name)) f$name else paste("component", i)
   }, "")
   if (anyDuplicated(component_names)) .invalid("Use distinct component names.")
+  for (i in seq_along(forms)) {
+    check_rows <- if (length(forms[[i]]$groups) > 1L) rep(TRUE, nrow(component_map)) else (component_map$owner != i)
+    clash_names <- unique(c(component_map$key[check_rows],
+                            component_map$id[check_rows],
+                            component_map$label[check_rows]))
+    if (component_names[i] %in% clash_names) {
+      .invalid(paste0(
+        "Random-effect component name '", component_names[i],
+        "' collides with a grouping term from another random-effect formula. ",
+        "Rename the formula component to a distinct label."
+      ))
+    }
+  }
   components <- component_plan <- owner <- structure <- NULL
   root <- if (inherits(prior,"bt_random")) settings$sd else prior
   if (length(blocks)==1L) {
