@@ -4,8 +4,8 @@
   x <- numeric(n)
   x[idx_a] <- as.numeric(plan_a$x)
   x[idx_b] <- as.numeric(plan_b$x)
-  st_a <- if (is.null(plan_a$stratum)) rep(1L, length(idx_a)) else plan_a$stratum
-  st_b <- if (is.null(plan_b$stratum)) rep(1L, length(idx_b)) else plan_b$stratum
+  st_a <- if (is.null(plan_a$stratum)) rep(1L, length(idx_a)) else match(plan_a$stratum, unique(plan_a$stratum))
+  st_b <- if (is.null(plan_b$stratum)) rep(1L, length(idx_b)) else match(plan_b$stratum, unique(plan_b$stratum))
   stratum <- integer(n)
   stratum[idx_a] <- st_a
   stratum[idx_b] <- st_b + max(st_a)

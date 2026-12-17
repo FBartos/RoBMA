@@ -825,6 +825,30 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
         result <- c(result, block)
       }
     }
+    if (.is_auto_nested_multiform(a)) {
+      owners <- a$mv$component_plan$owners
+      top_labels <- a$mv$component_names
+      if (length(top_labels) == max(owners)) {
+        form_var <- do.call(cbind, lapply(seq_along(top_labels), function(f) {
+          rowSums(variances[, owners == f, drop = FALSE])
+        }))
+        alloc_top <- .allocation_measures(a, form_var, top_labels)
+        for (f in seq_along(top_labels)) {
+          sub_idx <- which(owners == f)
+          if (length(sub_idx) <= 1L) next
+          lbl <- top_labels[f]
+          if (!lbl %in% keys) {
+            result[[paste0("tau2_prop(", lbl, ")")]] <- alloc_top[[paste0("tau2_prop(", lbl, ")")]]
+            result[[paste0("tau(", lbl, ")")]] <- sqrt(form_var[, f])
+            result[[paste0("tau2(", lbl, ")")]] <- form_var[, f]
+          }
+          sub_keys <- names(a$mv$blocks)[sub_idx]
+          sub_alloc <- .allocation_measures(a, variances[, sub_idx, drop = FALSE], sub_keys)
+          names(sub_alloc) <- paste0(lbl, ": ", names(sub_alloc))
+          result <- c(result, sub_alloc)
+        }
+      }
+    }
   } else {
     common <- rowMeans(.block_sd(tau, 1L)^2)
     result <- list(tau = sqrt(common), tau2 = common)

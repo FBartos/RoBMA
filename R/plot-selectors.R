@@ -402,6 +402,14 @@
       # root-to-leaf path has the same deterministic multiplier.
       multipliers <- vapply(paths, function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
       atom <- counts == 0L | zero | (fixed & counts == ncol(active) & length(unique(multipliers)) == 1L)
+    } else if (!is.null(.allocation_axis(a)$selectors[[parameter]])) {
+      include <- counts > 0L
+      if (proportion) {
+        atom <- counts <= 1L | zero
+        include <- counts == ncol(active)
+      } else {
+        atom <- !include | zero
+      }
     } else .unsupported("A derived covariance coefficient on this allocation tree")
   } else if (is.null(plan) && (key %in% names(a$mv$blocks) || key %in% c("within", "between"))) {
     ids <- if (!is.null(a$cluster) && is.null(a$mv)) c("within", "between") else names(a$mv$blocks)

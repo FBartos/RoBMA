@@ -269,37 +269,32 @@
       length(a$mv$switches) || length(a$mv$component_plan$gates)) return(blocks)
   plan <- a$mv$structure
   if (is.null(plan) && length(a$mv$blocks) == 1L) return(blocks)
-  if (is.null(plan) && !is.null(a$mv$component_plan) &&
-      !is.null(a$mv$component_plan$owners) && !is.null(a$mv$component_plan$labels)) {
+  if (.is_auto_nested_multiform(a)) {
     owners <- a$mv$component_plan$owners
-    n_forms <- length(unique(owners))
-    counts <- tabulate(owners, nbins = max(owners))
-    if (n_forms > 1L && any(counts > 1L)) {
-      variances <- .block_variances(a, .prediction_scales(a))
-      top_labels <- a$mv$component_plan$labels
-      if (anyDuplicated(top_labels)) top_labels <- paste("component", seq_along(top_labels))
-      form_var <- do.call(cbind, lapply(seq_along(top_labels), function(f) {
-        rowSums(variances[, owners == f, drop = FALSE])
-      }))
-      alloc_top <- .allocation_measures(a, form_var, top_labels)
-      top_cols <- c("tau_total", paste0("tau2_prop(", top_labels, ")"))
-      blocks$rho <- NULL
-      blocks$tau <- list(values = do.call(cbind, alloc_top[top_cols]), labels = top_cols,
-                         event = a$events[, "tau"], section = "common", variance = TRUE)
-      for (f in seq_along(top_labels)) {
-        sub_idx <- which(owners == f)
-        if (length(sub_idx) <= 1L) next
-        sub_keys <- names(a$mv$blocks)[sub_idx]
-        sub_alloc <- .allocation_measures(a, variances[, sub_idx, drop = FALSE], sub_keys)
-        sub_cols <- c("tau_total", paste0("tau2_prop(", sub_keys, ")"))
-        sub_labels <- paste0(top_labels[f], ": ", sub_cols)
-        blocks[[paste0("alloc:", top_labels[f])]] <- list(
-          values = do.call(cbind, sub_alloc[sub_cols]), labels = sub_labels,
-          event = a$events[, "tau"], section = "random", variance = TRUE
-        )
-      }
-      return(blocks)
+    top_labels <- a$mv$component_names
+    if (length(top_labels) != max(owners)) top_labels <- paste("component", seq_len(max(owners)))
+    variances <- .block_variances(a, .prediction_scales(a))
+    form_var <- do.call(cbind, lapply(seq_along(top_labels), function(f) {
+      rowSums(variances[, owners == f, drop = FALSE])
+    }))
+    alloc_top <- .allocation_measures(a, form_var, top_labels)
+    top_cols <- c("tau_total", paste0("tau2_prop(", top_labels, ")"))
+    blocks$rho <- NULL
+    blocks$tau <- list(values = do.call(cbind, alloc_top[top_cols]), labels = top_cols,
+                       event = a$events[, "tau"], section = "common", variance = TRUE)
+    for (f in seq_along(top_labels)) {
+      sub_idx <- which(owners == f)
+      if (length(sub_idx) <= 1L) next
+      sub_keys <- names(a$mv$blocks)[sub_idx]
+      sub_alloc <- .allocation_measures(a, variances[, sub_idx, drop = FALSE], sub_keys)
+      sub_cols <- c("tau_total", paste0("tau2_prop(", sub_keys, ")"))
+      sub_labels <- paste0(top_labels[f], ": ", sub_cols)
+      blocks[[paste0("alloc:", top_labels[f])]] <- list(
+        values = do.call(cbind, sub_alloc[sub_cols]), labels = sub_labels,
+        event = a$events[, "tau"], section = "random", variance = TRUE
+      )
     }
+    return(blocks)
   }
   coordinates <- .random_quantities(a, standardized, public = TRUE)
   labels <- colnames(coordinates)

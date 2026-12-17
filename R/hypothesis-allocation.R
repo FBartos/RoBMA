@@ -35,6 +35,12 @@
     }
   }
   for (id in names(axes)) {
+    if (is.null(axes[[id]]$name) && startsWith(id, "child") &&
+        length(axes[[id]]$labels) > 1L && length(axes[[id]]$prefix) == 1L &&
+        identical(axes[[id]]$prefix[[1L]]$id, "top") &&
+        !is.null(mv$component_names)) {
+      axes[[id]]$name <- mv$component_names[axes[[id]]$prefix[[1L]]$index]
+    }
     k <- length(axes[[id]]$alpha)
     axes[[id]]$order <- seq_len(k)
     axes[[id]]$ids <- if (k > 1L) paste0(id, "share", seq_len(k - 1L)) else character()

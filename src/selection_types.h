@@ -329,7 +329,10 @@ struct SelectionArgs {
   }
 
   static bool check_values(const Args& p, const Index& len) {
+    const double sgn = p[arg_idx(SelectionArg::kOpt)][opt_idx(SelectionOpt::kSign)];
+    if (sgn != -1.0 && sgn != 1.0) return false;
     const double mode = p[arg_idx(SelectionArg::kOpt)][opt_idx(SelectionOpt::kMode)];
+    if (mode != 0.0 && mode != 1.0 && mode != 2.0 && mode != 3.0) return false;
     const unsigned long width = opt_idx(SelectionOpt::kPubGroupsOffset) +
                                 (mode >= static_cast<double>(PublicationMode::kBestGrouped)
                                      ? len[arg_idx(SelectionArg::kMean)]

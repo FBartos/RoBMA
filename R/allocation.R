@@ -36,6 +36,15 @@
   list(values = values, laws = laws, children = setNames(children, labels))
 }
 
+.is_auto_nested_multiform <- function(a) {
+  cp <- a$mv$component_plan
+  if (is.null(cp) || is.null(cp$owners) || is.null(cp$paths) || !is.null(a$mv$structure)) return(FALSE)
+  if (!all(vapply(cp$paths, function(p) length(p) >= 1L && identical(p[[1L]]$id, "top"), logical(1)))) return(FALSE)
+  owners <- cp$owners
+  counts <- tabulate(owners, nbins = max(owners))
+  length(unique(owners)) > 1L && any(counts > 1L)
+}
+
 .allocation_tree <- function(forms, keys, settings) {
   declarations <- settings$allocation
   if (inherits(declarations, "bt_allocation")) declarations <- list(declarations)

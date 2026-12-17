@@ -500,8 +500,6 @@ struct GroupedFactorCache {
   double p_w0 = -1.0, p_w1 = -1.0;
   double c_w2 = -1.0, c_w3 = -1.0;
   std::uint64_t data_sig = 0;
-  const double* ptr_U = nullptr;
-  double u_chk0 = 0.0, u_chkm = 0.0, u_chkl = 0.0;
   double logdet_A = 0.0, logdet_C = 0.0, logdet_total = 0.0;
   Vec v_data, z_raw, s_raw, U_raw, lam_data;
   std::vector<int> z_idx, s_idx;
@@ -550,12 +548,7 @@ inline bool grouped_struct_eq(GroupedFactorCache& c, int m, int K, int G, bool h
   if (has_R) {
     const std::size_t gb = static_cast<std::size_t>(G) * sizeof(double);
     if (std::memcmp(c.lam_data.data(), lam_R, gb) != 0) return false;
-    const std::size_t GG = static_cast<std::size_t>(G) * static_cast<std::size_t>(G);
-    if (c.ptr_U == U_R && U_R[0] == c.u_chk0 && U_R[GG / 2] == c.u_chkm && U_R[GG - 1] == c.u_chkl) {
-      return true;
-    }
     if (std::memcmp(c.U_raw.data(), U_R, static_cast<std::size_t>(G) * gb) != 0) return false;
-    c.ptr_U = U_R;
   }
   return true;
 }
@@ -636,10 +629,6 @@ public:
           const std::size_t GG = static_cast<std::size_t>(G) * static_cast<std::size_t>(G);
           c.lam_data.assign(lam_R, lam_R + G);
           c.U_raw.assign(U_R, U_R + GG);
-          c.ptr_U = U_R;
-          c.u_chk0 = U_R[0];
-          c.u_chkm = U_R[GG / 2];
-          c.u_chkl = U_R[GG - 1];
           c.U_row.resize(GG);
           for (int col = 0; col < G; ++col) {
             const double* ucol = U_R + static_cast<std::size_t>(col) * static_cast<std::size_t>(G);
