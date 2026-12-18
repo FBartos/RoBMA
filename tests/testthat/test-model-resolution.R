@@ -99,7 +99,7 @@ test_that("component switches remove their own variance without redistributing i
   expect_equal(nrow(summary(f)$inclusion_random), 2L)
   expect_equal(unname(coef(f)["tau(study) (inclusion)"]), mean(active[,1]))
   expect_false(any(grepl("randomGate", names(coef(f)))))
-  expect_true(all(c("Random effect (study)", "Random effect (obs)") %in% names(summary_models(f)$marginal)))
+  expect_true(all(c("Random: study", "Random: obs") %in% names(summary_models(f)$marginal)))
   expect_equal(as.numeric(as_draws_matrix(f)[, "tau(study)_indicator"]), as.numeric(active[,1]))
   first <- predict(f, type = "terms.scale", newdata = d[1, , drop = FALSE])
   expect_equal(as.numeric(first$study), as.numeric(parts$study[,1]))

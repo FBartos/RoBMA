@@ -1,0 +1,2809 @@
+// Vectorized C++20 post-fit kernels for multivariate Gaussian log-likelihoods,
+// LOO/predictive moments, block-diagonal GLS diagnostics, predictive mixture
+// quantiles, and univariate normal/selection log-likelihoods.
+#define R_NO_REMAP
+#include <R.h>
+#include <Rinternals.h>
+#include <Rmath.h>
+#include <R_ext/Random.h>
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <limits>
+#include <vector>
+
+namespace {
+
+constexpr double kLog2Pi = 1.83787706640934548356;
+constexpr double kInvSqrt2 = 0.70710678118654752440084436210485;
+constexpr double kInvSqrt2Pi = 0.39894228040143267793994605993438;
+
+inline SEXP make_err_list(const char* code, int draw_1based, double value) {
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
+  SEXP nms = PROTECT(Rf_allocVector(STRSXP, 3));
+  SET_STRING_ELT(nms, 0, Rf_mkChar("error"));
+  SET_STRING_ELT(nms, 1, Rf_mkChar("draw"));
+  SET_STRING_ELT(nms, 2, Rf_mkChar("value"));
+  Rf_setAttrib(out, R_NamesSymbol, nms);
+  SET_VECTOR_ELT(out, 0, Rf_mkString(code));
+  SET_VECTOR_ELT(out, 1, Rf_ScalarInteger(draw_1based));
+  SET_VECTOR_ELT(out, 2, Rf_ScalarReal(value));
+  UNPROTECT(2);
+  return out;
+}
+
+struct MvInputs {
+  int n = 0;
+  int N = 0;
+  int J = 0;
+  bool tau_is_list = false;
+  const double* V = nullptr;
+  const double* weights = nullptr;
+  const double* tau_mat = nullptr;
+  std::vector<const double*> tau_list;
+  std::vector<int> owner;
+  std::vector<const double*> kernels;
+};
+
+MvInputs parse_mv_inputs(int n, int N, SEXP V_s, SEXP kernels_s, SEXP weights_s,
+                         SEXP tau_s, SEXP owner_s) {
+  MvInputs mv;
+  mv.n = n;
+  mv.N = N;
+  if (TYPEOF(V_s) != REALSXP || !Rf_isMatrix(V_s) || Rf_nrows(V_s) != N || Rf_ncols(V_s) != N) {
+    Rf_error("Invalid V matrix in mv kernel.");
+  }
+  mv.V = REAL(V_s);
+  if (TYPEOF(kernels_s) != VECSXP) Rf_error("Invalid kernels list in mv kernel.");
+  mv.J = Rf_length(kernels_s);
+  mv.kernels.resize(mv.J);
+  for (int j = 0; j < mv.J; ++j) {
+    SEXP kj = VECTOR_ELT(kernels_s, j);
+    if (TYPEOF(kj) != REALSXP || !Rf_isMatrix(kj) || Rf_nrows(kj) != N || Rf_ncols(kj) != N) {
+      Rf_error("Invalid kernel matrix dimensions in mv kernel.");
+    }
+    mv.kernels[j] = REAL(kj);
+  }
+  if (mv.J > 0) {
+    if (TYPEOF(weights_s) != REALSXP || !Rf_isMatrix(weights_s) ||
+        Rf_nrows(weights_s) != n || Rf_ncols(weights_s) != mv.J) {
+      Rf_error("Invalid weights matrix in mv kernel.");
+    }
+    mv.weights = REAL(weights_s);
+    if (TYPEOF(tau_s) == VECSXP) {
+      mv.tau_is_list = true;
+      int m = Rf_length(tau_s);
+      mv.tau_list.resize(m);
+      for (int t = 0; t < m; ++t) {
+        SEXP tt = VECTOR_ELT(tau_s, t);
+        if (TYPEOF(tt) != REALSXP || !Rf_isMatrix(tt) || Rf_nrows(tt) != n || Rf_ncols(tt) != N) {
+          Rf_error("Invalid tau list element in mv kernel.");
+        }
+        mv.tau_list[t] = REAL(tt);
+      }
+      if (TYPEOF(owner_s) != INTSXP || Rf_length(owner_s) != mv.J) {
+        Rf_error("Invalid owner index vector in mv kernel.");
+      }
+      const int* ow = INTEGER(owner_s);
+      mv.owner.resize(mv.J);
+      for (int j = 0; j < mv.J; ++j) {
+        if (ow[j] < 1 || ow[j] > m) Rf_error("Owner index out of bounds in mv kernel.");
+        mv.owner[j] = ow[j] - 1;
+      }
+    } else if (TYPEOF(tau_s) == REALSXP && Rf_isMatrix(tau_s) &&
+               Rf_nrows(tau_s) == n && Rf_ncols(tau_s) == N) {
+      mv.tau_is_list = false;
+      mv.tau_mat = REAL(tau_s);
+    } else {
+      Rf_error("Invalid tau argument in mv kernel.");
+    }
+  }
+  return mv;
+}
+
+struct BlockSlice {
+  int k = 0;
+  std::vector<int> rows;  // 0-based indices into 0..N-1
+  std::vector<double> Vb; // k*k row-major
+  std::vector<double> Kb; // J*k*k row-major per kernel
+};
+
+std::vector<BlockSlice> slice_blocks(const MvInputs& mv, SEXP part_s) {
+  if (TYPEOF(part_s) != VECSXP) Rf_error("Invalid partition list in mv kernel.");
+  const int B = Rf_length(part_s);
+  std::vector<BlockSlice> blocks(B);
+  for (int b = 0; b < B; ++b) {
+    SEXP rb = VECTOR_ELT(part_s, b);
+    if (TYPEOF(rb) != INTSXP) Rf_error("Invalid partition block indices.");
+    const int k = Rf_length(rb);
+    if (k < 1) Rf_error("Empty partition block.");
+    const int* rp = INTEGER(rb);
+    BlockSlice& sl = blocks[b];
+    sl.k = k;
+    sl.rows.resize(k);
+    for (int r = 0; r < k; ++r) {
+      if (rp[r] < 1 || rp[r] > mv.N) Rf_error("Partition row index out of bounds.");
+      sl.rows[r] = rp[r] - 1;
+    }
+    sl.Vb.resize(static_cast<std::size_t>(k) * k);
+    for (int r = 0; r < k; ++r) {
+      const int gr = sl.rows[r];
+      for (int c = 0; c < k; ++c) {
+        const int gc = sl.rows[c];
+        sl.Vb[r * k + c] = mv.V[gr + static_cast<std::size_t>(gc) * mv.N];
+      }
+    }
+    sl.Kb.resize(static_cast<std::size_t>(mv.J) * k * k);
+    for (int j = 0; j < mv.J; ++j) {
+      const double* kj = mv.kernels[j];
+      double* dst = sl.Kb.data() + static_cast<std::size_t>(j) * k * k;
+      for (int r = 0; r < k; ++r) {
+        const int gr = sl.rows[r];
+        for (int c = 0; c < k; ++c) {
+          const int gc = sl.rows[c];
+          dst[r * k + c] = kj[gr + static_cast<std::size_t>(gc) * mv.N];
+        }
+      }
+    }
+  }
+  return blocks;
+}
+
+// Assemble full symmetric k x k covariance M (row-major) for draw i.
+// If add_sampling is false, omits Vb (returns G only).
+inline void assemble_block_cov(const MvInputs& mv, const BlockSlice& sl, int i,
+                               bool add_sampling, double* M, double* tau_buf) {
+  const int k = sl.k;
+  const int J = mv.J;
+  const int n = mv.n;
+  if (add_sampling) {
+    std::copy(sl.Vb.begin(), sl.Vb.end(), M);
+  } else {
+    std::fill(M, M + static_cast<std::size_t>(k) * k, 0.0);
+  }
+  if (J == 0) return;
+
+  if (!mv.tau_is_list) {
+    for (int r = 0; r < k; ++r) {
+      tau_buf[r] = mv.tau_mat[i + static_cast<std::size_t>(sl.rows[r]) * n];
+    }
+    for (int r = 0; r < k; ++r) {
+      const double tr = tau_buf[r];
+      for (int c = 0; c <= r; ++c) {
+        double s = 0.0;
+        const std::size_t off = static_cast<std::size_t>(r) * k + c;
+        for (int j = 0; j < J; ++j) {
+          const double w = mv.weights[i + static_cast<std::size_t>(j) * n];
+          s += w * sl.Kb[static_cast<std::size_t>(j) * k * k + off];
+        }
+        const double inc = (tr * tau_buf[c]) * s;
+        M[r * k + c] += inc;
+        if (c != r) M[c * k + r] += inc;
+      }
+    }
+  } else {
+    for (int j = 0; j < J; ++j) {
+      const double w = mv.weights[i + static_cast<std::size_t>(j) * n];
+      if (w == 0.0) continue;
+      const double* tmat = mv.tau_list[mv.owner[j]];
+      for (int r = 0; r < k; ++r) {
+        tau_buf[r] = tmat[i + static_cast<std::size_t>(sl.rows[r]) * n];
+      }
+      const double* K = sl.Kb.data() + static_cast<std::size_t>(j) * k * k;
+      for (int r = 0; r < k; ++r) {
+        const double wtr = w * tau_buf[r];
+        for (int c = 0; c <= r; ++c) {
+          const double inc = (wtr * tau_buf[c]) * K[r * k + c];
+          M[r * k + c] += inc;
+          if (c != r) M[c * k + r] += inc;
+        }
+      }
+    }
+  }
+}
+
+// Lower-triangular Cholesky L (row-major, L * L^T = M). Returns false if non-PD.
+inline bool chol_lower(const double* M, double* L, int k) {
+  for (int r = 0; r < k; ++r) {
+    for (int c = 0; c <= r; ++c) {
+      double s = M[r * k + c];
+      for (int t = 0; t < c; ++t) s -= L[r * k + t] * L[c * k + t];
+      if (r == c) {
+        if (!std::isfinite(s) || s <= 0.0) return false;
+        L[r * k + r] = std::sqrt(s);
+      } else {
+        L[r * k + c] = s / L[c * k + c];
+      }
+    }
+    for (int c = r + 1; c < k; ++c) L[r * k + c] = 0.0;
+  }
+  return true;
+}
+
+// Invert lower-triangular L into Linv (lower-triangular, row-major).
+inline void invert_lower(const double* L, double* Linv, int k) {
+  for (int r = 0; r < k; ++r) {
+    const double inv_diag = 1.0 / L[r * k + r];
+    Linv[r * k + r] = inv_diag;
+    for (int c = 0; c < r; ++c) {
+      double s = 0.0;
+      for (int t = c; t < r; ++t) s -= L[r * k + t] * Linv[t * k + c];
+      Linv[r * k + c] = s * inv_diag;
+    }
+    for (int c = r + 1; c < k; ++c) Linv[r * k + c] = 0.0;
+  }
+}
+
+// Compute Q = Linv^T * Linv (symmetric, row-major).
+inline void precision_from_linv(const double* Linv, double* Q, int k) {
+  for (int r = 0; r < k; ++r) {
+    for (int c = 0; c <= r; ++c) {
+      double s = 0.0;
+      for (int t = r; t < k; ++t) s += Linv[t * k + r] * Linv[t * k + c];
+      Q[r * k + c] = s;
+      Q[c * k + r] = s;
+    }
+  }
+}
+
+inline double mat_norm1(const double* A, int k) {
+  double best = 0.0;
+  for (int c = 0; c < k; ++c) {
+    double s = 0.0;
+    for (int r = 0; r < k; ++r) s += std::abs(A[r * k + c]);
+    if (s > best) best = s;
+  }
+  return best;
+}
+
+inline double block_rcond1(const double* M, const double* L, double* Linv, double* Q, int k) {
+  if (k == 1) {
+    return (std::isfinite(M[0]) && M[0] > 0.0) ? 1.0 : 0.0;
+  }
+  const double nm = mat_norm1(M, k);
+  if (!std::isfinite(nm) || nm <= 0.0) return 0.0;
+  if (k == 2) {
+    const double det = L[0] * L[0] * L[3] * L[3];
+    if (!std::isfinite(det) || det <= 0.0) return 0.0;
+    return det / (nm * nm);
+  }
+  invert_lower(L, Linv, k);
+  precision_from_linv(Linv, Q, k);
+  const double nq = mat_norm1(Q, k);
+  if (!std::isfinite(nq) || nq <= 0.0) return 0.0;
+  return 1.0 / (nm * nq);
+}
+
+inline double log_phi_interval_cpp(double lo, double hi) {
+  if (lo > 0.0) {
+    const double lp_lo = Rf_pnorm5(-lo, 0.0, 1.0, 1, 1);
+    const double lp_hi = Rf_pnorm5(-hi, 0.0, 1.0, 1, 1);
+    const double diff = lp_hi - lp_lo;
+    if (!(diff < 0.0)) return R_NegInf;
+    return lp_lo + std::log(-std::expm1(diff));
+  }
+  const double lp_hi = Rf_pnorm5(hi, 0.0, 1.0, 1, 1);
+  const double lp_lo = Rf_pnorm5(lo, 0.0, 1.0, 1, 1);
+  const double diff = lp_lo - lp_hi;
+  if (!(diff < 0.0)) return R_NegInf;
+  return lp_hi + std::log(-std::expm1(diff));
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// 1. rm_mv_terms: multivariate Gaussian joint loglik or conditional moments
+// ---------------------------------------------------------------------------
+extern "C" SEXP rm_mv_terms(SEXP y_s, SEXP loc_s, SEXP V_s, SEXP kernels_s,
+                            SEXP weights_s, SEXP tau_s, SEXP owner_s,
+                            SEXP part_s, SEXP joint_s) {
+  if (TYPEOF(y_s) != REALSXP || TYPEOF(loc_s) != REALSXP || !Rf_isMatrix(loc_s) ||
+      Rf_length(joint_s) != 1 ||
+      (TYPEOF(joint_s) != LGLSXP && TYPEOF(joint_s) != INTSXP)) {
+    Rf_error("Invalid arguments to rm_mv_terms.");
+  }
+  const int n = Rf_nrows(loc_s);
+  const int N = Rf_ncols(loc_s);
+  if (Rf_length(y_s) != N) Rf_error("Length of y does not match location columns.");
+  bool joint = false;
+  bool check_rcond = false;
+  if (TYPEOF(joint_s) == LGLSXP) {
+    if (LOGICAL(joint_s)[0] == NA_LOGICAL) Rf_error("Invalid arguments to rm_mv_terms.");
+    joint = LOGICAL(joint_s)[0] != 0;
+  } else {
+    const int mode = INTEGER(joint_s)[0];
+    if (mode == NA_INTEGER) Rf_error("Invalid arguments to rm_mv_terms.");
+    joint = (mode == 1);
+    check_rcond = (mode == 2);
+  }
+  const double* y = REAL(y_s);
+  const double* loc = REAL(loc_s);
+
+  const MvInputs mv = parse_mv_inputs(n, N, V_s, kernels_s, weights_s, tau_s, owner_s);
+  const std::vector<BlockSlice> blocks = slice_blocks(mv, part_s);
+
+  SEXP ans_joint = R_NilValue, ans_mean = R_NilValue, ans_var = R_NilValue;
+  double* out_lj = nullptr;
+  double* out_mean = nullptr;
+  double* out_var = nullptr;
+  if (joint) {
+    ans_joint = PROTECT(Rf_allocVector(REALSXP, n));
+    out_lj = REAL(ans_joint);
+    std::fill(out_lj, out_lj + n, 0.0);
+  } else {
+    ans_mean = PROTECT(Rf_allocMatrix(REALSXP, n, N));
+    ans_var = PROTECT(Rf_allocMatrix(REALSXP, n, N));
+    out_mean = REAL(ans_mean);
+    out_var = REAL(ans_var);
+    std::fill(out_mean, out_mean + static_cast<std::size_t>(n) * N, 0.0);
+    std::fill(out_var, out_var + static_cast<std::size_t>(n) * N, 0.0);
+  }
+
+  int max_k = 1;
+  for (const auto& sl : blocks) max_k = std::max(max_k, sl.k);
+  std::vector<double> M(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> L(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> Linv(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> Q(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> tau_buf(max_k);
+  std::vector<double> res(max_k);
+  std::vector<double> u(max_k);
+
+  for (const auto& sl : blocks) {
+    const int k = sl.k;
+    for (int i = 0; i < n; ++i) {
+      if ((i & 1023) == 0) R_CheckUserInterrupt();
+      assemble_block_cov(mv, sl, i, true, M.data(), tau_buf.data());
+      for (int r = 0; r < k; ++r) {
+        const int gr = sl.rows[r];
+        res[r] = y[gr] - loc[i + static_cast<std::size_t>(gr) * n];
+      }
+      if (k == 1) {
+        const double v = M[0];
+        if (!std::isfinite(v) || v <= 0.0) {
+          UNPROTECT(joint ? 1 : 2);
+          return make_err_list(check_rcond ? "precision" : "singular", i + 1, 0.0);
+        }
+        if (joint) {
+          out_lj[i] += -0.5 * (kLog2Pi + std::log(v) + (res[0] * res[0]) / v);
+        } else {
+          const int gr = sl.rows[0];
+          out_var[i + static_cast<std::size_t>(gr) * n] = v;
+          out_mean[i + static_cast<std::size_t>(gr) * n] = loc[i + static_cast<std::size_t>(gr) * n];
+        }
+      } else if (k == 2) {
+        const double v00 = M[0], v10 = M[2], v11 = M[3];
+        if (!std::isfinite(v00) || v00 <= 0.0) {
+          UNPROTECT(joint ? 1 : 2);
+          return make_err_list(check_rcond ? "precision" : "singular", i + 1, 0.0);
+        }
+        const double l00 = std::sqrt(v00);
+        const double l10 = v10 / l00;
+        const double d11 = v11 - l10 * l10;
+        if (!std::isfinite(d11) || d11 <= 0.0) {
+          UNPROTECT(joint ? 1 : 2);
+          return make_err_list(check_rcond ? "precision" : "singular", i + 1, 0.0);
+        }
+        const double l11 = std::sqrt(d11);
+        if (check_rcond) {
+          const double nm = std::max(std::abs(v00), std::abs(v11)) + std::abs(v10);
+          const double rc = (v00 * d11) / (nm * nm);
+          if (!std::isfinite(rc) || rc <= 2e-10) {
+            UNPROTECT(joint ? 1 : 2);
+            return make_err_list("precision", i + 1, rc);
+          }
+        }
+        if (joint) {
+          const double u0 = res[0] / l00;
+          const double u1 = (res[1] - l10 * u0) / l11;
+          out_lj[i] += -0.5 * (2.0 * kLog2Pi + u0 * u0 + u1 * u1) - std::log(l00) - std::log(l11);
+        } else {
+          const double inv00 = 1.0 / l00;
+          const double inv11 = 1.0 / l11;
+          const double inv10 = -l10 * inv00 * inv11;
+          const double q00 = inv00 * inv00 + inv10 * inv10;
+          const double q10 = inv10 * inv11;
+          const double q11 = inv11 * inv11;
+          const double var0 = 1.0 / q00;
+          const double var1 = 1.0 / q11;
+          const int g0 = sl.rows[0], g1 = sl.rows[1];
+          out_var[i + static_cast<std::size_t>(g0) * n] = var0;
+          out_var[i + static_cast<std::size_t>(g1) * n] = var1;
+          out_mean[i + static_cast<std::size_t>(g0) * n] = y[g0] - (q00 * res[0] + q10 * res[1]) * var0;
+          out_mean[i + static_cast<std::size_t>(g1) * n] = y[g1] - (q10 * res[0] + q11 * res[1]) * var1;
+        }
+      } else {
+        if (!chol_lower(M.data(), L.data(), k)) {
+          UNPROTECT(joint ? 1 : 2);
+          return make_err_list(check_rcond ? "precision" : "singular", i + 1, 0.0);
+        }
+        if (joint) {
+          double quad = 0.0;
+          double logdet_half = 0.0;
+          for (int r = 0; r < k; ++r) {
+            double s = res[r];
+            for (int c = 0; c < r; ++c) s -= L[r * k + c] * u[c];
+            const double lrr = L[r * k + r];
+            u[r] = s / lrr;
+            quad += u[r] * u[r];
+            logdet_half += std::log(lrr);
+          }
+          out_lj[i] += -0.5 * (k * kLog2Pi + quad) - logdet_half;
+        } else {
+          invert_lower(L.data(), Linv.data(), k);
+          precision_from_linv(Linv.data(), Q.data(), k);
+          if (check_rcond) {
+            const double nm = mat_norm1(M.data(), k);
+            const double nq = mat_norm1(Q.data(), k);
+            const double rc = (nm > 0.0 && nq > 0.0) ? (1.0 / (nm * nq)) : 0.0;
+            if (!std::isfinite(rc) || rc <= 2e-10) {
+              UNPROTECT(2);
+              return make_err_list("precision", i + 1, rc);
+            }
+          }
+          for (int r = 0; r < k; ++r) {
+            const int gr = sl.rows[r];
+            const double vr = 1.0 / Q[r * k + r];
+            double qres = 0.0;
+            for (int c = 0; c < k; ++c) qres += Q[r * k + c] * res[c];
+            out_var[i + static_cast<std::size_t>(gr) * n] = vr;
+            out_mean[i + static_cast<std::size_t>(gr) * n] = y[gr] - qres * vr;
+          }
+        }
+      }
+    }
+  }
+
+  if (joint) {
+    UNPROTECT(1);
+    return ans_joint;
+  }
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 2));
+  SEXP nms = PROTECT(Rf_allocVector(STRSXP, 2));
+  SET_STRING_ELT(nms, 0, Rf_mkChar("mean"));
+  SET_STRING_ELT(nms, 1, Rf_mkChar("variance"));
+  Rf_setAttrib(out, R_NamesSymbol, nms);
+  SET_VECTOR_ELT(out, 0, ans_mean);
+  SET_VECTOR_ELT(out, 1, ans_var);
+  UNPROTECT(4);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 2. rm_mv_gls_geometry: exact block-diagonal GLS leverage and residuals
+// ---------------------------------------------------------------------------
+extern "C" SEXP rm_mv_gls_geometry(SEXP y_s, SEXP V_s, SEXP kernels_s, SEXP weights_s,
+                                   SEXP tau_s, SEXP owner_s, SEXP part_s, SEXP basis_s,
+                                   SEXP row_idx_s, SEXP do_res_s, SEXP depth_est_s,
+                                   SEXP rows_exact_s) {
+  if (TYPEOF(y_s) != REALSXP || TYPEOF(basis_s) != REALSXP || !Rf_isMatrix(basis_s) ||
+      TYPEOF(row_idx_s) != INTSXP || TYPEOF(do_res_s) != LGLSXP || Rf_length(do_res_s) != 1 ||
+      TYPEOF(depth_est_s) != LGLSXP || Rf_length(depth_est_s) != 1) {
+    Rf_error("Invalid arguments to rm_mv_gls_geometry.");
+  }
+  const int N = Rf_length(y_s);
+  const int p = Rf_ncols(basis_s);
+  if (Rf_nrows(basis_s) != N || p < 1) Rf_error("Invalid basis matrix in rm_mv_gls_geometry.");
+  const int n_total = Rf_nrows(weights_s);
+  const bool do_res = LOGICAL(do_res_s)[0] != 0;
+  const bool depth_est = LOGICAL(depth_est_s)[0] != 0;
+  const int* r_exact = nullptr;
+  if (do_res) {
+    if (TYPEOF(rows_exact_s) != LGLSXP || Rf_length(rows_exact_s) != N) {
+      Rf_error("Invalid rows_exact in rm_mv_gls_geometry.");
+    }
+    r_exact = LOGICAL(rows_exact_s);
+  }
+
+  const MvInputs mv = parse_mv_inputs(n_total, N, V_s, kernels_s, weights_s, tau_s, owner_s);
+  const std::vector<BlockSlice> blocks = slice_blocks(mv, part_s);
+  const double* y = REAL(y_s);
+  const double* basis = REAL(basis_s); // column-major N x p
+  const int n_idx = Rf_length(row_idx_s);
+  const int* idx_ptr = INTEGER(row_idx_s);
+
+  SEXP totals_s = PROTECT(Rf_allocMatrix(REALSXP, N, 4));
+  double* totals = REAL(totals_s);
+  std::fill(totals, totals + static_cast<std::size_t>(N) * 4, 0.0);
+
+  int max_k = 1;
+  for (const auto& sl : blocks) max_k = std::max(max_k, sl.k);
+  const int B = static_cast<int>(blocks.size());
+
+  // Per-block Cholesky factors stored across blocks for a single draw.
+  std::vector<std::vector<double>> L_blocks(B);
+  for (int b = 0; b < B; ++b) {
+    L_blocks[b].resize(static_cast<std::size_t>(blocks[b].k) * blocks[b].k);
+  }
+  std::vector<double> M(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> Linv(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> Qtmp(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> tau_buf(max_k);
+  std::vector<double> diag_M(N);
+  std::vector<unsigned char> single_nz(N);
+
+  // Column-major N x p matrices Z -> Qz, U = L Qz, W = L^{-T} Qz
+  std::vector<double> Z(static_cast<std::size_t>(N) * p);
+  std::vector<double> Qz(static_cast<std::size_t>(N) * p);
+  std::vector<double> U(static_cast<std::size_t>(N) * p);
+  std::vector<double> W(static_cast<std::size_t>(N) * p);
+  std::vector<double> hh_beta(p);
+  std::vector<double> R_diag(p);
+  std::vector<double> wy(p);
+  std::vector<double> resid(N);
+  std::vector<double> resid_est(N);
+  std::vector<double> v_vec(N);
+  std::vector<double> tmp_b(max_k);
+  std::vector<double> tmp_b2(max_k);
+  std::vector<double> Av(static_cast<std::size_t>(max_k) * max_k);
+
+  for (int ii = 0; ii < n_idx; ++ii) {
+    if ((ii & 255) == 0) R_CheckUserInterrupt();
+    const int i = idx_ptr[ii] - 1;
+    if (i < 0 || i >= n_total) {
+      UNPROTECT(1);
+      Rf_error("Draw index out of bounds in rm_mv_gls_geometry.");
+    }
+
+    // 1. Assemble & factor each block, check rcond, solve L_b Z_b = basis_b.
+    for (int b = 0; b < B; ++b) {
+      const auto& sl = blocks[b];
+      const int k = sl.k;
+      double* Lb = L_blocks[b].data();
+      assemble_block_cov(mv, sl, i, true, M.data(), tau_buf.data());
+      if (!chol_lower(M.data(), Lb, k)) {
+        UNPROTECT(1);
+        return make_err_list("precision", i + 1, 0.0);
+      }
+      const double rc = block_rcond1(M.data(), Lb, Linv.data(), Qtmp.data(), k);
+      if (!std::isfinite(rc) || rc <= 2e-10) {
+        UNPROTECT(1);
+        return make_err_list("precision", i + 1, rc);
+      }
+      for (int r = 0; r < k; ++r) {
+        const int gr = sl.rows[r];
+        diag_M[gr] = M[r * k + r];
+        int nz = 0;
+        for (int c = 0; c < k; ++c) {
+          if (M[r * k + c] != 0.0) ++nz;
+        }
+        single_nz[gr] = (nz == 1) ? 1 : 0;
+      }
+      // Forward solve L_b * Z[rows, col] = basis[rows, col]
+      for (int col = 0; col < p; ++col) {
+        const double* xcol = basis + static_cast<std::size_t>(col) * N;
+        double* zcol = Z.data() + static_cast<std::size_t>(col) * N;
+        for (int r = 0; r < k; ++r) {
+          double s = xcol[sl.rows[r]];
+          for (int c = 0; c < r; ++c) s -= Lb[r * k + c] * zcol[sl.rows[c]];
+          zcol[sl.rows[r]] = s / Lb[r * k + r];
+        }
+      }
+    }
+
+    // 2. Thin Householder QR of Z (N x p), checking rank tolerance 1e-12.
+    double max_diag = 0.0;
+    for (int col = 0; col < p; ++col) {
+      double* zcol = Z.data() + static_cast<std::size_t>(col) * N;
+      double norm2 = 0.0;
+      for (int r = col; r < N; ++r) norm2 += zcol[r] * zcol[r];
+      const double norm = std::sqrt(norm2);
+      const double diag_val = (zcol[col] >= 0.0) ? -norm : norm;
+      R_diag[col] = std::abs(diag_val);
+      if (R_diag[col] > max_diag) max_diag = R_diag[col];
+      if (norm == 0.0 || !std::isfinite(norm)) {
+        UNPROTECT(1);
+        return make_err_list("ill_conditioned", i + 1, 0.0);
+      }
+      const double v0 = zcol[col] - diag_val;
+      zcol[col] = 1.0;
+      double vnorm2 = 1.0;
+      for (int r = col + 1; r < N; ++r) {
+        zcol[r] /= v0;
+        vnorm2 += zcol[r] * zcol[r];
+      }
+      const double beta = 2.0 / vnorm2;
+      hh_beta[col] = beta;
+      for (int c2 = col + 1; c2 < p; ++c2) {
+        double* z2 = Z.data() + static_cast<std::size_t>(c2) * N;
+        double dot = z2[col];
+        for (int r = col + 1; r < N; ++r) dot += zcol[r] * z2[r];
+        const double sc = beta * dot;
+        z2[col] -= sc;
+        for (int r = col + 1; r < N; ++r) z2[r] -= sc * zcol[r];
+      }
+    }
+    if (!(max_diag > 0.0)) {
+      UNPROTECT(1);
+      return make_err_list("ill_conditioned", i + 1, 0.0);
+    }
+    for (int col = 0; col < p; ++col) {
+      if (!std::isfinite(R_diag[col]) || R_diag[col] <= 1e-12 * max_diag) {
+        UNPROTECT(1);
+        return make_err_list("ill_conditioned", i + 1, R_diag[col] / max_diag);
+      }
+    }
+
+    // Form thin Qz (N x p) by applying Householder reflectors backwards to I_{N x p}.
+    std::fill(Qz.begin(), Qz.end(), 0.0);
+    for (int col = 0; col < p; ++col) Qz[col + static_cast<std::size_t>(col) * N] = 1.0;
+    for (int col = p - 1; col >= 0; --col) {
+      const double* v = Z.data() + static_cast<std::size_t>(col) * N;
+      const double beta = hh_beta[col];
+      for (int c2 = col; c2 < p; ++c2) {
+        double* q2 = Qz.data() + static_cast<std::size_t>(c2) * N;
+        double dot = q2[col];
+        for (int r = col + 1; r < N; ++r) dot += v[r] * q2[r];
+        const double sc = beta * dot;
+        q2[col] -= sc;
+        for (int r = col + 1; r < N; ++r) q2[r] -= sc * v[r];
+      }
+    }
+
+    // 3. Per block: U_b = L_b Qz_b and W_b = L_b^{-T} Qz_b; leverage = rowSums(U * W).
+    for (int b = 0; b < B; ++b) {
+      const auto& sl = blocks[b];
+      const int k = sl.k;
+      const double* Lb = L_blocks[b].data();
+      for (int col = 0; col < p; ++col) {
+        const double* qcol = Qz.data() + static_cast<std::size_t>(col) * N;
+        double* ucol = U.data() + static_cast<std::size_t>(col) * N;
+        double* wcol = W.data() + static_cast<std::size_t>(col) * N;
+        for (int r = 0; r < k; ++r) {
+          double s = 0.0;
+          for (int c = 0; c <= r; ++c) s += Lb[r * k + c] * qcol[sl.rows[c]];
+          ucol[sl.rows[r]] = s;
+        }
+        for (int r = k - 1; r >= 0; --r) {
+          double s = qcol[sl.rows[r]];
+          for (int c = r + 1; c < k; ++c) s -= Lb[c * k + r] * wcol[sl.rows[c]];
+          wcol[sl.rows[r]] = s / Lb[r * k + r];
+        }
+      }
+      for (int r = 0; r < k; ++r) {
+        const int gr = sl.rows[r];
+        double lev = 0.0;
+        for (int col = 0; col < p; ++col) {
+          lev += U[gr + static_cast<std::size_t>(col) * N] *
+                 W[gr + static_cast<std::size_t>(col) * N];
+        }
+        totals[gr] += lev;
+      }
+    }
+
+    if (!do_res) continue;
+
+    // 4. Residuals and variance
+    for (int col = 0; col < p; ++col) {
+      const double* wcol = W.data() + static_cast<std::size_t>(col) * N;
+      double s = 0.0;
+      for (int r = 0; r < N; ++r) s += wcol[r] * y[r];
+      wy[col] = s;
+    }
+    for (int r = 0; r < N; ++r) {
+      double fit_r = 0.0;
+      double u2 = 0.0;
+      for (int col = 0; col < p; ++col) {
+        const double u_rc = U[r + static_cast<std::size_t>(col) * N];
+        fit_r += u_rc * wy[col];
+        u2 += u_rc * u_rc;
+      }
+      resid[r] = y[r] - fit_r;
+      v_vec[r] = diag_M[r] - u2;
+    }
+
+    if (depth_est) {
+      for (int b = 0; b < B; ++b) {
+        const auto& sl = blocks[b];
+        const int k = sl.k;
+        const double* Lb = L_blocks[b].data();
+        // tmp_b = L_b^{-1} resid_b; tmp_b2 = L_b^{-T} tmp_b
+        for (int r = 0; r < k; ++r) {
+          double s = resid[sl.rows[r]];
+          for (int c = 0; c < r; ++c) s -= Lb[r * k + c] * tmp_b[c];
+          tmp_b[r] = s / Lb[r * k + r];
+        }
+        for (int r = k - 1; r >= 0; --r) {
+          double s = tmp_b[r];
+          for (int c = r + 1; c < k; ++c) s -= Lb[c * k + r] * tmp_b2[c];
+          tmp_b2[r] = s / Lb[r * k + r];
+        }
+        // resid_est_b = V_b * tmp_b2
+        for (int r = 0; r < k; ++r) {
+          double s = 0.0;
+          for (int c = 0; c < k; ++c) s += sl.Vb[r * k + c] * tmp_b2[c];
+          resid_est[sl.rows[r]] = s;
+        }
+        // Av = L_b^{-1} V_b (solve per column c of V_b)
+        for (int c = 0; c < k; ++c) {
+          for (int r = 0; r < k; ++r) {
+            double s = sl.Vb[r * k + c];
+            for (int t = 0; t < r; ++t) s -= Lb[r * k + t] * Av[t * k + c];
+            Av[r * k + c] = s / Lb[r * k + r];
+          }
+        }
+        // v[r] = colSums(Av^2)[r] - rowSums((V_b * W_b)^2)[r]
+        for (int r = 0; r < k; ++r) {
+          double term1 = 0.0;
+          for (int t = 0; t < k; ++t) term1 += Av[t * k + r] * Av[t * k + r];
+          double term2 = 0.0;
+          for (int col = 0; col < p; ++col) {
+            const double* wcol = W.data() + static_cast<std::size_t>(col) * N;
+            double sw = 0.0;
+            for (int c = 0; c < k; ++c) sw += sl.Vb[r * k + c] * wcol[sl.rows[c]];
+            term2 += sw * sw;
+          }
+          v_vec[sl.rows[r]] = term1 - term2;
+        }
+      }
+      resid.swap(resid_est);
+    }
+
+    for (int r = 0; r < N; ++r) {
+      const bool ex = (r_exact[r] != 0) && (p == N || single_nz[r] != 0);
+      if (ex) {
+        totals[r + static_cast<std::size_t>(N) * 3] = NA_REAL;
+        continue;
+      }
+      const double vr = v_vec[r];
+      if (!std::isfinite(vr) || vr <= 0.0) {
+        UNPROTECT(1);
+        return make_err_list("unresolved_var", i + 1, vr);
+      }
+      const double se_r = std::sqrt(vr);
+      totals[r + static_cast<std::size_t>(N) * 1] += resid[r];
+      totals[r + static_cast<std::size_t>(N) * 2] += se_r;
+      if (!ISNA(totals[r + static_cast<std::size_t>(N) * 3])) {
+        totals[r + static_cast<std::size_t>(N) * 3] += resid[r] / se_r;
+      }
+    }
+  }
+
+  UNPROTECT(1);
+  return totals_s;
+}
+
+// ---------------------------------------------------------------------------
+// 3. rm_mv_cond_moments: deterministic BLUP moments for multi-row blocks
+// ---------------------------------------------------------------------------
+extern "C" SEXP rm_mv_cond_moments(SEXP base_s, SEXP delta_s, SEXP V_s, SEXP kernels_s,
+                                   SEXP weights_s, SEXP tau_s, SEXP owner_s, SEXP part_s) {
+  if (TYPEOF(base_s) != REALSXP || !Rf_isMatrix(base_s) ||
+      TYPEOF(delta_s) != REALSXP || !Rf_isMatrix(delta_s)) {
+    Rf_error("Invalid arguments to rm_mv_cond_moments.");
+  }
+  const int n = Rf_nrows(base_s);
+  const int N = Rf_ncols(base_s);
+  if (Rf_nrows(delta_s) != n || Rf_ncols(delta_s) != N) {
+    Rf_error("Dimension mismatch in rm_mv_cond_moments.");
+  }
+  const MvInputs mv = parse_mv_inputs(n, N, V_s, kernels_s, weights_s, tau_s, owner_s);
+  const std::vector<BlockSlice> blocks = slice_blocks(mv, part_s);
+
+  SEXP ans_mean = PROTECT(Rf_allocMatrix(REALSXP, n, N));
+  SEXP ans_var = PROTECT(Rf_allocMatrix(REALSXP, n, N));
+  double* out_mean = REAL(ans_mean);
+  double* out_var = REAL(ans_var);
+  const double* base = REAL(base_s);
+  const double* delta = REAL(delta_s);
+  std::copy(base, base + static_cast<std::size_t>(n) * N, out_mean);
+  std::fill(out_var, out_var + static_cast<std::size_t>(n) * N, 0.0);
+
+  int max_k = 1;
+  for (const auto& sl : blocks) max_k = std::max(max_k, sl.k);
+  std::vector<double> G(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> M(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> L(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> Linv(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> Q(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> gain(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> comp(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> GV(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> CG(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> tau_buf(max_k);
+
+  for (const auto& sl : blocks) {
+    const int k = sl.k;
+    for (int i = 0; i < n; ++i) {
+      if ((i & 1023) == 0) R_CheckUserInterrupt();
+      assemble_block_cov(mv, sl, i, false, G.data(), tau_buf.data());
+      for (int t = 0; t < k * k; ++t) M[t] = G[t] + sl.Vb[t];
+      if (!chol_lower(M.data(), L.data(), k)) {
+        UNPROTECT(2);
+        return make_err_list("precision", i + 1, 0.0);
+      }
+      const double rc = block_rcond1(M.data(), L.data(), Linv.data(), Q.data(), k);
+      if (!std::isfinite(rc) || rc <= 2e-10) {
+        UNPROTECT(2);
+        return make_err_list("precision", i + 1, rc);
+      }
+      if (k <= 2) {
+        invert_lower(L.data(), Linv.data(), k);
+        precision_from_linv(Linv.data(), Q.data(), k);
+      }
+      // gain = G * Q, comp = I - gain
+      for (int r = 0; r < k; ++r) {
+        for (int c = 0; c < k; ++c) {
+          double s = 0.0;
+          for (int t = 0; t < k; ++t) s += G[r * k + t] * Q[t * k + c];
+          gain[r * k + c] = s;
+          comp[r * k + c] = (r == c ? 1.0 : 0.0) - s;
+        }
+      }
+      // shift = gain * delta_b; var = rowSums((gain*V)*gain) + rowSums((comp*G)*comp)
+      for (int r = 0; r < k; ++r) {
+        double sh = 0.0;
+        for (int c = 0; c < k; ++c) {
+          sh += gain[r * k + c] * delta[i + static_cast<std::size_t>(sl.rows[c]) * n];
+          double gv = 0.0, cg = 0.0;
+          for (int t = 0; t < k; ++t) {
+            gv += gain[r * k + t] * sl.Vb[t * k + c];
+            cg += comp[r * k + t] * G[t * k + c];
+          }
+          GV[r * k + c] = gv;
+          CG[r * k + c] = cg;
+        }
+        double vr = 0.0;
+        for (int c = 0; c < k; ++c) {
+          vr += GV[r * k + c] * gain[r * k + c] + CG[r * k + c] * comp[r * k + c];
+        }
+        if (!std::isfinite(vr) || vr < 0.0) {
+          UNPROTECT(2);
+          return make_err_list("unresolved_var", i + 1, vr);
+        }
+        const int gr = sl.rows[r];
+        out_mean[i + static_cast<std::size_t>(gr) * n] = base[i + static_cast<std::size_t>(gr) * n] + sh;
+        out_var[i + static_cast<std::size_t>(gr) * n] = vr;
+      }
+    }
+  }
+
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 2));
+  SEXP nms = PROTECT(Rf_allocVector(STRSXP, 2));
+  SET_STRING_ELT(nms, 0, Rf_mkChar("mean"));
+  SET_STRING_ELT(nms, 1, Rf_mkChar("variance"));
+  Rf_setAttrib(out, R_NamesSymbol, nms);
+  SET_VECTOR_ELT(out, 0, ans_mean);
+  SET_VECTOR_ELT(out, 1, ans_var);
+  UNPROTECT(4);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 4. rm_mixture_intervals: safeguarded Newton-Raphson for Gaussian + point mix
+// ---------------------------------------------------------------------------
+extern "C" SEXP rm_mixture_intervals(SEXP loc_s, SEXP scale_s, SEXP probs_s) {
+  if (TYPEOF(loc_s) != REALSXP || !Rf_isMatrix(loc_s) ||
+      TYPEOF(scale_s) != REALSXP || !Rf_isMatrix(scale_s) ||
+      TYPEOF(probs_s) != REALSXP) {
+    Rf_error("Invalid arguments to rm_mixture_intervals.");
+  }
+  const int n = Rf_nrows(loc_s);
+  const int K = Rf_ncols(loc_s);
+  const int P = Rf_length(probs_s);
+  if (n < 1 || Rf_nrows(scale_s) != n || Rf_ncols(scale_s) != K) {
+    Rf_error("Dimension mismatch in rm_mixture_intervals.");
+  }
+  const double* loc = REAL(loc_s);
+  const double* scl = REAL(scale_s);
+  const double* probs = REAL(probs_s);
+
+  SEXP out_s = PROTECT(Rf_allocMatrix(REALSXP, K, P));
+  double* out = REAL(out_s);
+
+  std::vector<double> mu_n, inv_tau_n, mu_p, q_buf;
+  mu_n.reserve(n);
+  inv_tau_n.reserve(n);
+  mu_p.reserve(n);
+  q_buf.resize(n);
+
+  for (int j = 0; j < K; ++j) {
+    if ((j & 15) == 0) R_CheckUserInterrupt();
+    const double* mcol = loc + static_cast<std::size_t>(j) * n;
+    const double* tcol = scl + static_cast<std::size_t>(j) * n;
+    mu_n.clear();
+    inv_tau_n.clear();
+    mu_p.clear();
+    for (int i = 0; i < n; ++i) {
+      if (tcol[i] > 0.0) {
+        mu_n.push_back(mcol[i]);
+        inv_tau_n.push_back(1.0 / tcol[i]);
+      } else {
+        mu_p.push_back(mcol[i]);
+      }
+    }
+    const int n_norm = static_cast<int>(mu_n.size());
+    const int n_pt = static_cast<int>(mu_p.size());
+    if (n_pt > 1) std::sort(mu_p.begin(), mu_p.end());
+
+    for (int pi = 0; pi < P; ++pi) {
+      const double p = probs[pi];
+      double& dest = out[j + static_cast<std::size_t>(pi) * K];
+      if (p == 0.0 || p == 1.0) {
+        double best = (p == 0.0) ? std::numeric_limits<double>::infinity()
+                                 : -std::numeric_limits<double>::infinity();
+        if (n_norm > 0) {
+          dest = (p == 0.0) ? R_NegInf : R_PosInf;
+          continue;
+        }
+        dest = (p == 0.0) ? mu_p.front() : mu_p.back();
+        (void)best;
+        continue;
+      }
+      if (n_norm == 0) {
+        // R type = 1 quantile on sorted mu_p
+        const int idx = std::max(0, std::min(n_pt - 1, static_cast<int>(std::ceil(p * n_pt)) - 1));
+        dest = mu_p[idx];
+        continue;
+      }
+      const double zp = Rf_qnorm5(p, 0.0, 1.0, 1, 0);
+      double left = std::numeric_limits<double>::infinity();
+      double right = -std::numeric_limits<double>::infinity();
+      for (int i = 0; i < n; ++i) {
+        const double q = (tcol[i] > 0.0) ? (mcol[i] + zp * tcol[i]) : mcol[i];
+        q_buf[i] = q;
+        if (q < left) left = q;
+        if (q > right) right = q;
+      }
+      if (left == right) {
+        dest = right;
+        continue;
+      }
+      // Initial guess: median of individual p-quantiles (already near the root!)
+      std::nth_element(q_buf.begin(), q_buf.begin() + n / 2, q_buf.end());
+      double x = q_buf[n / 2];
+      if (!(x > left && x < right)) x = 0.5 * left + 0.5 * right;
+
+      const bool lower_mode = (p <= 0.5);
+      const double target = lower_mode ? (p * n) : ((1.0 - p) * n);
+      const double tol_f = 1e-12 * std::min(p, 1.0 - p) * n;
+
+      double prev_abs_err = std::numeric_limits<double>::infinity();
+      double root = 0.5 * left + 0.5 * right;
+      for (int step = 0; step < 80; ++step) {
+        double sum_prob = 0.0;
+        double sum_pdf = 0.0;
+        if (lower_mode) {
+          for (int k = 0; k < n_norm; ++k) {
+            const double inv_t = inv_tau_n[k];
+            const double z = (x - mu_n[k]) * inv_t;
+            if (z >= 9.0) {
+              sum_prob += 1.0;
+            } else if (z > -9.0) {
+              sum_prob += 0.5 * std::erfc(-z * kInvSqrt2);
+              sum_pdf += inv_t * std::exp(-0.5 * z * z);
+            }
+          }
+          if (n_pt > 0) {
+            sum_prob += static_cast<double>(
+                std::upper_bound(mu_p.begin(), mu_p.end(), x) - mu_p.begin());
+          }
+          sum_pdf *= kInvSqrt2Pi;
+          const double err = sum_prob - target; // increasing in x
+          const double abs_err = std::abs(err);
+          if (err >= 0.0) right = x; else left = x;
+          const double width = right - left;
+          if (abs_err <= tol_f) {
+            root = x;
+            break;
+          }
+          if (width <= 1e-13 * (1.0 + std::abs(left) + std::abs(right))) {
+            root = right;
+            break;
+          }
+          double x_next = 0.5 * left + 0.5 * right;
+          if (sum_pdf > 0.0 && std::isfinite(err / sum_pdf) &&
+              (step < 2 || abs_err < 0.5 * prev_abs_err)) {
+            const double cand = x - err / sum_pdf;
+            if (cand > left && cand < right) x_next = cand;
+          }
+          if (x_next == left || x_next == right) {
+            root = right;
+            break;
+          }
+          prev_abs_err = abs_err;
+          x = x_next;
+          root = right;
+        } else {
+          for (int k = 0; k < n_norm; ++k) {
+            const double inv_t = inv_tau_n[k];
+            const double z = (x - mu_n[k]) * inv_t;
+            if (z <= -9.0) {
+              sum_prob += 1.0;
+            } else if (z < 9.0) {
+              sum_prob += 0.5 * std::erfc(z * kInvSqrt2);
+              sum_pdf += inv_t * std::exp(-0.5 * z * z);
+            }
+          }
+          if (n_pt > 0) {
+            sum_prob += static_cast<double>(
+                mu_p.end() - std::upper_bound(mu_p.begin(), mu_p.end(), x));
+          }
+          sum_pdf *= kInvSqrt2Pi;
+          // sum_prob = S(x) is decreasing in x; S(x) <= target => x >= root
+          const double err = target - sum_prob; // increasing in x, deriv = +sum_pdf
+          const double abs_err = std::abs(err);
+          if (err >= 0.0) right = x; else left = x;
+          const double width = right - left;
+          if (abs_err <= tol_f) {
+            root = x;
+            break;
+          }
+          if (width <= 1e-13 * (1.0 + std::abs(left) + std::abs(right))) {
+            root = right;
+            break;
+          }
+          double x_next = 0.5 * left + 0.5 * right;
+          if (sum_pdf > 0.0 && std::isfinite(err / sum_pdf) &&
+              (step < 2 || abs_err < 0.5 * prev_abs_err)) {
+            const double cand = x - err / sum_pdf;
+            if (cand > left && cand < right) x_next = cand;
+          }
+          if (x_next == left || x_next == right) {
+            root = right;
+            break;
+          }
+          prev_abs_err = abs_err;
+          x = x_next;
+          root = right;
+        }
+      }
+      dest = root;
+    }
+  }
+
+  UNPROTECT(1);
+  return out_s;
+}
+
+// ---------------------------------------------------------------------------
+// 5. rm_normal_selection_loglik: vectorized normal + univariate selection ll
+// ---------------------------------------------------------------------------
+// Helper: compute selection log normalizer for one observation using C = n_bins - 1
+// erfc evaluations when outer endpoints are +/-Inf, with exact log-space fallback.
+inline bool eval_selection_log_norm(double sm, double inv_sd, int n_bins, bool open_ends,
+                                    const double* hi_buf, const double* lo_buf,
+                                    const double* omega, int row_idx, std::size_t n_rows,
+                                    double* lt_buf, double& log_norm_out, double& raw_norm_out) {
+  double norm = 0.0;
+  if (open_ends && n_bins >= 2) {
+    const int C = n_bins - 1;
+    const double z0 = (lo_buf[0] - sm) * inv_sd;
+    double sf_prev, cdf_prev;
+    if (z0 > 0.0) {
+      sf_prev = 0.5 * std::erfc(z0 * kInvSqrt2);
+      cdf_prev = 1.0 - sf_prev;
+    } else {
+      cdf_prev = 0.5 * std::erfc(-z0 * kInvSqrt2);
+      sf_prev = 1.0 - cdf_prev;
+    }
+    norm = omega[row_idx] * sf_prev;
+    for (int c = 1; c < C; ++c) {
+      const double zc = (lo_buf[c] - sm) * inv_sd;
+      double sf_c, cdf_c;
+      if (zc > 0.0) {
+        sf_c = 0.5 * std::erfc(zc * kInvSqrt2);
+        cdf_c = 1.0 - sf_c;
+      } else {
+        cdf_c = 0.5 * std::erfc(-zc * kInvSqrt2);
+        sf_c = 1.0 - cdf_c;
+      }
+      const double p = (zc > 0.0) ? (sf_c - sf_prev) : (cdf_prev - cdf_c);
+      if (p > 0.0) norm += omega[row_idx + static_cast<std::size_t>(c) * n_rows] * p;
+      sf_prev = sf_c;
+      cdf_prev = cdf_c;
+    }
+    norm += omega[row_idx + static_cast<std::size_t>(C) * n_rows] * cdf_prev;
+  } else {
+    for (int b = 0; b < n_bins; ++b) {
+      const double wb = omega[row_idx + static_cast<std::size_t>(b) * n_rows];
+      if (wb == 0.0) continue;
+      const double lo = (lo_buf[b] - sm) * inv_sd;
+      const double hi = (hi_buf[b] - sm) * inv_sd;
+      double prob;
+      if (lo > 0.0) {
+        prob = 0.5 * (std::erfc(lo * kInvSqrt2) - std::erfc(hi * kInvSqrt2));
+      } else {
+        prob = 0.5 * (std::erfc(-hi * kInvSqrt2) - std::erfc(-lo * kInvSqrt2));
+      }
+      norm += wb * prob;
+    }
+  }
+  raw_norm_out = norm;
+  if (norm > 1e-300) {
+    log_norm_out = std::log(norm);
+    return std::isfinite(log_norm_out);
+  }
+  double max_lt = R_NegInf;
+  for (int b = 0; b < n_bins; ++b) {
+    const double wb = omega[row_idx + static_cast<std::size_t>(b) * n_rows];
+    if (!(wb > 0.0)) {
+      lt_buf[b] = R_NegInf;
+      continue;
+    }
+    const double lo = (lo_buf[b] - sm) * inv_sd;
+    const double hi = (hi_buf[b] - sm) * inv_sd;
+    const double lp = log_phi_interval_cpp(lo, hi);
+    lt_buf[b] = std::isfinite(lp) ? (std::log(wb) + lp) : R_NegInf;
+    if (lt_buf[b] > max_lt) max_lt = lt_buf[b];
+  }
+  if (!std::isfinite(max_lt)) return false;
+  double s_exp = 0.0;
+  for (int b = 0; b < n_bins; ++b) {
+    if (lt_buf[b] > R_NegInf) s_exp += std::exp(lt_buf[b] - max_lt);
+  }
+  log_norm_out = max_lt + std::log(s_exp);
+  return std::isfinite(log_norm_out);
+}
+
+extern "C" SEXP rm_normal_selection_loglik(SEXP y_s, SEXP se_s, SEXP loc_s, SEXP within_s,
+                                           SEXP z_cuts_s, SEXP sign_s, SEXP exempt_s,
+                                           SEXP region_s, SEXP omega_s, SEXP obs_w_s) {
+  if (TYPEOF(y_s) != REALSXP || TYPEOF(se_s) != REALSXP ||
+      TYPEOF(loc_s) != REALSXP || !Rf_isMatrix(loc_s) ||
+      TYPEOF(within_s) != REALSXP || !Rf_isMatrix(within_s)) {
+    Rf_error("Invalid arguments to rm_normal_selection_loglik.");
+  }
+  const int n = Rf_nrows(loc_s);
+  const int N = Rf_ncols(loc_s);
+  if (Rf_length(y_s) != N || Rf_length(se_s) != N ||
+      Rf_nrows(within_s) != n || Rf_ncols(within_s) != N) {
+    Rf_error("Dimension mismatch in rm_normal_selection_loglik.");
+  }
+  const double* y = REAL(y_s);
+  const double* se = REAL(se_s);
+  const double* loc = REAL(loc_s);
+  const double* within = REAL(within_s);
+
+  const bool has_sel = !Rf_isNull(z_cuts_s);
+  int n_bins = 0;
+  bool open_ends = false;
+  const double* z_cuts = nullptr;
+  double sgn = 1.0;
+  const int* exempt = nullptr;
+  const int* region = nullptr;
+  const double* omega = nullptr;
+  if (has_sel) {
+    if (TYPEOF(z_cuts_s) != REALSXP || Rf_length(z_cuts_s) < 3 ||
+        TYPEOF(sign_s) != REALSXP || Rf_length(sign_s) != 1 ||
+        TYPEOF(exempt_s) != LGLSXP || Rf_length(exempt_s) != N ||
+        TYPEOF(region_s) != INTSXP || Rf_length(region_s) != N ||
+        TYPEOF(omega_s) != REALSXP || !Rf_isMatrix(omega_s) || Rf_nrows(omega_s) != n) {
+      Rf_error("Invalid selection inputs to rm_normal_selection_loglik.");
+    }
+    n_bins = Rf_length(z_cuts_s) - 1;
+    if (Rf_ncols(omega_s) != n_bins) Rf_error("Omega column mismatch in rm_normal_selection_loglik.");
+    z_cuts = REAL(z_cuts_s);
+    open_ends = (z_cuts[0] == R_PosInf && z_cuts[n_bins] == R_NegInf);
+    sgn = REAL(sign_s)[0];
+    exempt = LOGICAL(exempt_s);
+    region = INTEGER(region_s);
+    omega = REAL(omega_s);
+  }
+  const double* obs_w = nullptr;
+  if (!Rf_isNull(obs_w_s)) {
+    if (TYPEOF(obs_w_s) != REALSXP || Rf_length(obs_w_s) != N) {
+      Rf_error("Invalid obs_w in rm_normal_selection_loglik.");
+    }
+    obs_w = REAL(obs_w_s);
+  }
+
+  SEXP ll_s = PROTECT(Rf_allocMatrix(REALSXP, n, N));
+  double* ll = REAL(ll_s);
+
+  std::vector<double> hi_buf, lo_buf, lt_buf;
+  if (has_sel) {
+    hi_buf.resize(n_bins);
+    lo_buf.resize(n_bins);
+    lt_buf.resize(n_bins);
+  }
+
+  for (int j = 0; j < N; ++j) {
+    const double yj = y[j];
+    const double sej = se[j];
+    const double se2 = sej * sej;
+    const double w_obs = obs_w ? obs_w[j] : 1.0;
+    const double* loc_j = loc + static_cast<std::size_t>(j) * n;
+    const double* wit_j = within + static_cast<std::size_t>(j) * n;
+    double* out_j = ll + static_cast<std::size_t>(j) * n;
+
+    const bool sel_j = has_sel && (exempt[j] == 0);
+    int reg_j = 0;
+    if (sel_j) {
+      reg_j = region[j] - 1;
+      if (reg_j < 0 || reg_j >= n_bins) {
+        UNPROTECT(1);
+        Rf_error("Region index out of bounds in rm_normal_selection_loglik.");
+      }
+      for (int b = 0; b < n_bins; ++b) {
+        hi_buf[b] = z_cuts[b] * sej;
+        lo_buf[b] = z_cuts[b + 1] * sej;
+      }
+    }
+
+    for (int i = 0; i < n; ++i) {
+      const double m = loc_j[i];
+      const double w = wit_j[i];
+      const double v = w * w + se2;
+      double val;
+      if (v > 0.0 && std::isfinite(v)) {
+        const double r = yj - m;
+        val = -0.5 * (kLog2Pi + std::log(v) + (r * r) / v);
+      } else {
+        val = Rf_dnorm4(yj, m, std::sqrt(v), 1);
+      }
+      if (sel_j) {
+        const double inv_sd = 1.0 / std::sqrt(v);
+        double log_norm = 0.0, raw_norm = 0.0;
+        if (!eval_selection_log_norm(sgn * m, inv_sd, n_bins, open_ends,
+                                     hi_buf.data(), lo_buf.data(), omega,
+                                     i, static_cast<std::size_t>(n), lt_buf.data(),
+                                     log_norm, raw_norm)) {
+          UNPROTECT(1);
+          return make_err_list("selection_normalizer", i + 1, raw_norm);
+        }
+        const double w_reg = omega[i + static_cast<std::size_t>(reg_j) * n];
+        val += std::log(w_reg) - log_norm;
+      }
+      out_j[i] = obs_w ? (val * w_obs) : val;
+    }
+  }
+
+  UNPROTECT(1);
+  return ll_s;
+}
+
+// ---------------------------------------------------------------------------
+// 5b. rm_normal_selection_cond_loglik: zero-allocation summed conditional loglik
+//     for qCMDE/IWMDE ordinate evaluations across candidate grids.
+//     mode 0: loc = base_loc[r, j] + delta[e] * shift[r, j], within = base_within[r, j]
+//     mode 1: loc = base_loc[r, j], within = delta[e]
+//     mode 2: loc = base_loc[r, j], within = base_within[r, j] * delta[e]
+//     mode 3: loc = base_loc[r, j], within = base_within[r, j] * exp(delta[e] * shift[r, j])
+// ---------------------------------------------------------------------------
+extern "C" SEXP rm_normal_selection_cond_loglik(
+    SEXP y_s, SEXP se_s, SEXP base_loc_s, SEXP base_within_s,
+    SEXP idx_s, SEXP delta_s, SEXP shift_s, SEXP mode_s,
+    SEXP z_cuts_s, SEXP sign_s, SEXP exempt_s, SEXP region_s,
+    SEXP omega_s, SEXP obs_w_s) {
+  if (TYPEOF(y_s) != REALSXP || TYPEOF(se_s) != REALSXP ||
+      TYPEOF(base_loc_s) != REALSXP || !Rf_isMatrix(base_loc_s) ||
+      TYPEOF(base_within_s) != REALSXP || !Rf_isMatrix(base_within_s) ||
+      TYPEOF(idx_s) != INTSXP || TYPEOF(delta_s) != REALSXP ||
+      TYPEOF(mode_s) != INTSXP || Rf_length(mode_s) != 1) {
+    Rf_error("Invalid arguments to rm_normal_selection_cond_loglik.");
+  }
+  const int n = Rf_nrows(base_loc_s);
+  const int N = Rf_ncols(base_loc_s);
+  const int M = Rf_length(idx_s);
+  const int mode = INTEGER(mode_s)[0];
+  if (Rf_length(y_s) != N || Rf_length(se_s) != N ||
+      Rf_nrows(base_within_s) != n || Rf_ncols(base_within_s) != N ||
+      Rf_length(delta_s) != M || mode < 0 || mode > 3) {
+    Rf_error("Dimension or mode mismatch in rm_normal_selection_cond_loglik.");
+  }
+  const double* shift = nullptr;
+  if (mode == 0 || mode == 3) {
+    if (TYPEOF(shift_s) != REALSXP || !Rf_isMatrix(shift_s) ||
+        Rf_nrows(shift_s) != n || Rf_ncols(shift_s) != N) {
+      Rf_error("Invalid shift matrix in rm_normal_selection_cond_loglik.");
+    }
+    shift = REAL(shift_s);
+  }
+  const double* y = REAL(y_s);
+  const double* se = REAL(se_s);
+  const double* base_loc = REAL(base_loc_s);
+  const double* base_within = REAL(base_within_s);
+  const int* idx = INTEGER(idx_s);
+  const double* delta = REAL(delta_s);
+
+  const bool has_sel = !Rf_isNull(z_cuts_s);
+  int n_bins = 0;
+  bool open_ends = false;
+  const double* z_cuts = nullptr;
+  double sgn = 1.0;
+  const int* exempt = nullptr;
+  const int* region = nullptr;
+  const double* omega = nullptr;
+  if (has_sel) {
+    if (TYPEOF(z_cuts_s) != REALSXP || Rf_length(z_cuts_s) < 3 ||
+        TYPEOF(sign_s) != REALSXP || Rf_length(sign_s) != 1 ||
+        TYPEOF(exempt_s) != LGLSXP || Rf_length(exempt_s) != N ||
+        TYPEOF(region_s) != INTSXP || Rf_length(region_s) != N ||
+        TYPEOF(omega_s) != REALSXP || !Rf_isMatrix(omega_s) || Rf_nrows(omega_s) != n) {
+      Rf_error("Invalid selection inputs to rm_normal_selection_cond_loglik.");
+    }
+    n_bins = Rf_length(z_cuts_s) - 1;
+    if (Rf_ncols(omega_s) != n_bins) Rf_error("Omega column mismatch in rm_normal_selection_cond_loglik.");
+    z_cuts = REAL(z_cuts_s);
+    open_ends = (z_cuts[0] == R_PosInf && z_cuts[n_bins] == R_NegInf);
+    sgn = REAL(sign_s)[0];
+    exempt = LOGICAL(exempt_s);
+    region = INTEGER(region_s);
+    omega = REAL(omega_s);
+  }
+  const double* obs_w = nullptr;
+  if (!Rf_isNull(obs_w_s)) {
+    if (TYPEOF(obs_w_s) != REALSXP || Rf_length(obs_w_s) != N) {
+      Rf_error("Invalid obs_w in rm_normal_selection_cond_loglik.");
+    }
+    obs_w = REAL(obs_w_s);
+  }
+
+  // Validate idx and track active row span for mode 0 variance precomputation.
+  int r_min = n, r_max = -1;
+  for (int e = 0; e < M; ++e) {
+    const int r = idx[e] - 1;
+    if (r < 0 || r >= n) Rf_error("Row index out of bounds in rm_normal_selection_cond_loglik.");
+    if (r < r_min) r_min = r;
+    if (r > r_max) r_max = r;
+  }
+
+  SEXP out_s = PROTECT(Rf_allocVector(REALSXP, M));
+  double* out = REAL(out_s);
+  if (M <= 0) {
+    UNPROTECT(1);
+    return out_s;
+  }
+  std::fill(out, out + static_cast<std::size_t>(M), 0.0);
+
+  std::vector<double> hi_buf, lo_buf, lt_buf;
+  if (has_sel) {
+    hi_buf.resize(n_bins);
+    lo_buf.resize(n_bins);
+    lt_buf.resize(n_bins);
+  }
+
+  const int r_span = (r_max >= r_min) ? (r_max - r_min + 1) : 0;
+  const bool precomp_var = (mode == 0 && r_span > 0 && r_span <= M / 2);
+  std::vector<double> inv_v_row, inv_sd_row, base_c_row, log_wreg_row;
+  if (precomp_var) {
+    inv_v_row.resize(r_span);
+    inv_sd_row.resize(r_span);
+    base_c_row.resize(r_span);
+    if (has_sel) log_wreg_row.resize(r_span);
+  }
+
+  for (int j = 0; j < N; ++j) {
+    const double yj = y[j];
+    const double sej = se[j];
+    const double se2 = sej * sej;
+    const double w_obs = obs_w ? obs_w[j] : 1.0;
+    const double* loc_j = base_loc + static_cast<std::size_t>(j) * n;
+    const double* wit_j = base_within + static_cast<std::size_t>(j) * n;
+    const double* sh_j = shift ? (shift + static_cast<std::size_t>(j) * n) : nullptr;
+
+    const bool sel_j = has_sel && (exempt[j] == 0);
+    int reg_j = 0;
+    if (sel_j) {
+      reg_j = region[j] - 1;
+      if (reg_j < 0 || reg_j >= n_bins) {
+        UNPROTECT(1);
+        Rf_error("Region index out of bounds in rm_normal_selection_cond_loglik.");
+      }
+      for (int b = 0; b < n_bins; ++b) {
+        hi_buf[b] = z_cuts[b] * sej;
+        lo_buf[b] = z_cuts[b + 1] * sej;
+      }
+    }
+
+    if (precomp_var) {
+      const double* omega_reg = sel_j ? (omega + static_cast<std::size_t>(reg_j) * n) : nullptr;
+      for (int k = 0; k < r_span; ++k) {
+        const int r = r_min + k;
+        const double w = wit_j[r];
+        const double v = w * w + se2;
+        if (v > 0.0 && std::isfinite(v)) {
+          inv_v_row[k] = 1.0 / v;
+          inv_sd_row[k] = std::sqrt(inv_v_row[k]);
+          base_c_row[k] = -0.5 * (kLog2Pi + std::log(v));
+        } else {
+          inv_v_row[k] = -1.0;
+          inv_sd_row[k] = 1.0 / std::sqrt(v);
+          base_c_row[k] = 0.0;
+        }
+        if (sel_j) log_wreg_row[k] = std::log(omega_reg[r]);
+      }
+      for (int e = 0; e < M; ++e) {
+        const int r = idx[e] - 1;
+        const int k = r - r_min;
+        const double m = loc_j[r] + delta[e] * sh_j[r];
+        const double iv = inv_v_row[k];
+        double val;
+        if (iv > 0.0) {
+          const double diff = yj - m;
+          val = base_c_row[k] - 0.5 * (diff * diff) * iv;
+        } else {
+          const double w = wit_j[r];
+          val = Rf_dnorm4(yj, m, std::sqrt(w * w + se2), 1);
+        }
+        if (sel_j) {
+          double log_norm = 0.0, raw_norm = 0.0;
+          if (!eval_selection_log_norm(sgn * m, inv_sd_row[k], n_bins, open_ends,
+                                       hi_buf.data(), lo_buf.data(), omega,
+                                       r, static_cast<std::size_t>(n), lt_buf.data(),
+                                       log_norm, raw_norm)) {
+            UNPROTECT(1);
+            return make_err_list("selection_normalizer", e + 1, raw_norm);
+          }
+          val += log_wreg_row[k] - log_norm;
+        }
+        out[e] += obs_w ? (val * w_obs) : val;
+      }
+    } else {
+      for (int e = 0; e < M; ++e) {
+        const int r = idx[e] - 1;
+        double m = loc_j[r];
+        double w = wit_j[r];
+        if (mode == 0) {
+          m += delta[e] * sh_j[r];
+        } else if (mode == 1) {
+          w = delta[e];
+        } else if (mode == 2) {
+          w *= delta[e];
+        } else {
+          w *= std::exp(delta[e] * sh_j[r]);
+        }
+        const double v = w * w + se2;
+        double val;
+        if (v > 0.0 && std::isfinite(v)) {
+          const double diff = yj - m;
+          val = -0.5 * (kLog2Pi + std::log(v) + (diff * diff) / v);
+        } else {
+          val = Rf_dnorm4(yj, m, std::sqrt(v), 1);
+        }
+        if (sel_j) {
+          const double inv_sd = 1.0 / std::sqrt(v);
+          double log_norm = 0.0, raw_norm = 0.0;
+          if (!eval_selection_log_norm(sgn * m, inv_sd, n_bins, open_ends,
+                                       hi_buf.data(), lo_buf.data(), omega,
+                                       r, static_cast<std::size_t>(n), lt_buf.data(),
+                                       log_norm, raw_norm)) {
+            UNPROTECT(1);
+            return make_err_list("selection_normalizer", e + 1, raw_norm);
+          }
+          const double w_reg = omega[r + static_cast<std::size_t>(reg_j) * n];
+          val += std::log(w_reg) - log_norm;
+        }
+        out[e] += obs_w ? (val * w_obs) : val;
+      }
+    }
+  }
+
+  UNPROTECT(1);
+  return out_s;
+}
+
+// ---------------------------------------------------------------------------
+// 6. rm_mv_block_score: solve M_i^{-1} residual[i, rows] for one block
+// ---------------------------------------------------------------------------
+extern "C" SEXP rm_mv_block_score(SEXP res_s, SEXP V_s, SEXP kernels_s,
+                                  SEXP weights_s, SEXP tau_s, SEXP owner_s,
+                                  SEXP rows_s) {
+  if (TYPEOF(res_s) != REALSXP || !Rf_isMatrix(res_s) ||
+      TYPEOF(rows_s) != INTSXP || TYPEOF(V_s) != REALSXP || !Rf_isMatrix(V_s)) {
+    Rf_error("Invalid arguments to rm_mv_block_score.");
+  }
+  const int n = Rf_nrows(res_s);
+  const int k = Rf_ncols(res_s);
+  if (Rf_length(rows_s) != k || k < 1) {
+    Rf_error("Row count mismatch in rm_mv_block_score.");
+  }
+  const int N = Rf_nrows(V_s);
+  const MvInputs mv = parse_mv_inputs(n, N, V_s, kernels_s, weights_s, tau_s, owner_s);
+
+  SEXP part_s = PROTECT(Rf_allocVector(VECSXP, 1));
+  SET_VECTOR_ELT(part_s, 0, rows_s);
+  const std::vector<BlockSlice> blocks = slice_blocks(mv, part_s);
+  UNPROTECT(1);
+  const BlockSlice& sl = blocks[0];
+
+  const double* res = REAL(res_s);
+  SEXP out_s = PROTECT(Rf_allocMatrix(REALSXP, n, k));
+  double* out = REAL(out_s);
+
+  std::vector<double> M(static_cast<std::size_t>(k) * k);
+  std::vector<double> L(static_cast<std::size_t>(k) * k);
+  std::vector<double> Linv(static_cast<std::size_t>(k) * k);
+  std::vector<double> Q(static_cast<std::size_t>(k) * k);
+  std::vector<double> tau_buf(k);
+  std::vector<double> rhs(k);
+
+  for (int i = 0; i < n; ++i) {
+    if ((i & 1023) == 0) R_CheckUserInterrupt();
+    assemble_block_cov(mv, sl, i, true, M.data(), tau_buf.data());
+    for (int c = 0; c < k; ++c) rhs[c] = res[i + static_cast<std::size_t>(c) * n];
+    if (k == 1) {
+      const double v = M[0];
+      if (!std::isfinite(v) || v <= 0.0) {
+        UNPROTECT(1);
+        return make_err_list("precision", i + 1, 0.0);
+      }
+      out[i] = rhs[0] / v;
+    } else if (k == 2) {
+      const double v = M[0], b = M[2], u = M[3];
+      const double det = u * v - b * b;
+      const double nm = std::max(std::abs(u), std::abs(v)) + std::abs(b);
+      const double rc = (nm > 0.0) ? (det / (nm * nm)) : 0.0;
+      if (!std::isfinite(rc) || rc <= 2e-10) {
+        UNPROTECT(1);
+        return make_err_list("precision", i + 1, rc);
+      }
+      out[i] = (u * rhs[0] - b * rhs[1]) / det;
+      out[i + n] = (v * rhs[1] - b * rhs[0]) / det;
+    } else {
+      if (!chol_lower(M.data(), L.data(), k)) {
+        UNPROTECT(1);
+        return make_err_list("precision", i + 1, 0.0);
+      }
+      const double rc = block_rcond1(M.data(), L.data(), Linv.data(), Q.data(), k);
+      if (!std::isfinite(rc) || rc <= 2e-10) {
+        UNPROTECT(1);
+        return make_err_list("precision", i + 1, rc);
+      }
+      for (int r = 0; r < k; ++r) {
+        double s = 0.0;
+        for (int c = 0; c < k; ++c) s += Q[r * k + c] * rhs[c];
+        out[i + static_cast<std::size_t>(r) * n] = s;
+      }
+    }
+  }
+
+  UNPROTECT(1);
+  return out_s;
+}
+
+// ---------------------------------------------------------------------------
+// 7. rm_selected_mixture_quantiles: exact quantiles of selected normal mixture
+// ---------------------------------------------------------------------------
+extern "C" SEXP rm_selected_mixture_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s,
+                                              SEXP adjusted_s, SEXP limits_s,
+                                              SEXP prefix_s, SEXP atom_x_s,
+                                              SEXP atom_w_s, SEXP lo_s, SEXP hi_s) {
+  if (TYPEOF(probs_s) != REALSXP || TYPEOF(mu_s) != REALSXP || TYPEOF(sd_s) != REALSXP ||
+      TYPEOF(adjusted_s) != REALSXP || !Rf_isMatrix(adjusted_s) ||
+      TYPEOF(limits_s) != REALSXP || TYPEOF(prefix_s) != REALSXP ||
+      TYPEOF(atom_x_s) != REALSXP || TYPEOF(atom_w_s) != REALSXP ||
+      TYPEOF(lo_s) != REALSXP || TYPEOF(hi_s) != REALSXP) {
+    Rf_error("Invalid arguments to rm_selected_mixture_quantiles.");
+  }
+  const int P = Rf_length(probs_s);
+  const int n = Rf_length(mu_s);
+  const int K = Rf_ncols(adjusted_s);
+  const int M = Rf_length(atom_x_s);
+  if (Rf_length(sd_s) != n || Rf_nrows(adjusted_s) != n ||
+      Rf_length(limits_s) != K + 1 || Rf_length(prefix_s) != K + 1 ||
+      Rf_length(atom_w_s) != M) {
+    Rf_error("Dimension mismatch in rm_selected_mixture_quantiles.");
+  }
+  const double* probs = REAL(probs_s);
+  const double* mu = REAL(mu_s);
+  const double* sd = REAL(sd_s);
+  const double* adj = REAL(adjusted_s);
+  const double* limits = REAL(limits_s);
+  const double* prefix = REAL(prefix_s);
+  const double* atom_x = REAL(atom_x_s);
+  const double* atom_w = REAL(atom_w_s);
+  const double lo_init = REAL(lo_s)[0];
+  const double hi_init = REAL(hi_s)[0];
+
+  std::vector<double> inv_sd(n);
+  for (int i = 0; i < n; ++i) inv_sd[i] = 1.0 / sd[i];
+
+  auto eval_cdf_pdf = [&](double x, double& f_out, double& df_out) {
+    int bin = 0;
+    while (bin + 1 < K && limits[bin + 1] <= x) ++bin;
+    double pts = 0.0;
+    for (int a = 0; a < M; ++a) if (atom_x[a] <= x) pts += atom_w[a];
+    const double lim_lo = limits[bin];
+    const double* adj_b = adj + static_cast<std::size_t>(bin) * n;
+    double cdf = pts + prefix[bin];
+    double pdf = 0.0;
+    for (int i = 0; i < n; ++i) {
+      const double w = adj_b[i];
+      if (w == 0.0) continue;
+      const double isd = inv_sd[i];
+      const double h = (x - mu[i]) * isd;
+      const double l = (lim_lo - mu[i]) * isd;
+      double prob;
+      if (l > 0.0) {
+        prob = 0.5 * (std::erfc(l * kInvSqrt2) - std::erfc(h * kInvSqrt2));
+      } else {
+        prob = 0.5 * (std::erfc(-h * kInvSqrt2) - std::erfc(-l * kInvSqrt2));
+      }
+      cdf += w * std::abs(prob);
+      pdf += w * kInvSqrt2Pi * std::exp(-0.5 * h * h) * isd;
+    }
+    f_out = cdf;
+    df_out = pdf;
+  };
+
+  SEXP out_s = PROTECT(Rf_allocVector(REALSXP, P));
+  double* out = REAL(out_s);
+  double f_lo = 0.0, df_tmp = 0.0;
+  eval_cdf_pdf(lo_init, f_lo, df_tmp);
+
+  for (int p = 0; p < P; ++p) {
+    const double q = probs[p];
+    if (f_lo >= q) {
+      out[p] = lo_init;
+      continue;
+    }
+    double lower = lo_init;
+    double upper = hi_init;
+    double x = 0.5 * (lower + upper);
+    double prev_abs_err = std::numeric_limits<double>::infinity();
+    double root = upper;
+    for (int iter = 0; iter < 80; ++iter) {
+      double f = 0.0, df = 0.0;
+      eval_cdf_pdf(x, f, df);
+      const double err = f - q;
+      const double abs_err = std::abs(err);
+      if (err < 0.0) lower = x; else upper = x;
+      if (M == 0 && abs_err <= 1e-13) {
+        root = x;
+        break;
+      }
+      if ((upper - lower) <= 1e-9 * std::max(1.0, std::abs(x))) {
+        root = upper;
+        break;
+      }
+      double x_next = 0.5 * (lower + upper);
+      if (df > 1e-18 && abs_err < 0.5 * prev_abs_err) {
+        const double cand = x - err / df;
+        if (cand > lower && cand < upper) {
+          x_next = cand;
+          prev_abs_err = abs_err;
+        } else {
+          prev_abs_err = std::numeric_limits<double>::infinity();
+        }
+      } else {
+        prev_abs_err = std::numeric_limits<double>::infinity();
+      }
+      x = x_next;
+      root = upper;
+    }
+    if (M > 0) {
+      double best_atom = std::numeric_limits<double>::infinity();
+      for (int a = 0; a < M; ++a) {
+        if (atom_x[a] >= lower && atom_x[a] <= upper && atom_x[a] < best_atom) {
+          best_atom = atom_x[a];
+        }
+      }
+      if (std::isfinite(best_atom)) root = best_atom;
+    }
+    out[p] = root;
+  }
+
+  UNPROTECT(1);
+  return out_s;
+}
+
+// ---------------------------------------------------------------------------
+// 8. rm_z_slices: fast z-curve density grid average across studies per draw
+// ---------------------------------------------------------------------------
+extern "C" SEXP rm_z_slices(SEXP grid_s, SEXP mu_s, SEXP sd_s, SEXP inv_s,
+                            SEXP w_grid_s, SEXP studies_s) {
+  if (TYPEOF(grid_s) != REALSXP || TYPEOF(mu_s) != REALSXP || !Rf_isMatrix(mu_s) ||
+      TYPEOF(sd_s) != REALSXP || !Rf_isMatrix(sd_s) ||
+      TYPEOF(inv_s) != REALSXP || !Rf_isMatrix(inv_s)) {
+    Rf_error("Invalid arguments to rm_z_slices.");
+  }
+  const int m = Rf_nrows(mu_s);
+  const int N = Rf_ncols(mu_s);
+  const int G = Rf_length(grid_s);
+  if (Rf_nrows(sd_s) != m || Rf_ncols(sd_s) != N ||
+      Rf_nrows(inv_s) != m || Rf_ncols(inv_s) != N) {
+    Rf_error("Dimension mismatch in rm_z_slices.");
+  }
+  const bool has_w = (w_grid_s != R_NilValue && studies_s != R_NilValue && Rf_length(studies_s) > 0);
+  const double* w_grid = nullptr;
+  std::vector<unsigned char> is_sel;
+  if (has_w) {
+    if (TYPEOF(w_grid_s) != REALSXP || !Rf_isMatrix(w_grid_s) ||
+        Rf_nrows(w_grid_s) != m || Rf_ncols(w_grid_s) != G ||
+        TYPEOF(studies_s) != INTSXP) {
+      Rf_error("Invalid selection weight arguments to rm_z_slices.");
+    }
+    w_grid = REAL(w_grid_s);
+    is_sel.assign(N, 0u);
+    const int* st = INTEGER(studies_s);
+    const int ns = Rf_length(studies_s);
+    for (int s = 0; s < ns; ++s) {
+      if (st[s] < 1 || st[s] > N) Rf_error("Study index out of bounds in rm_z_slices.");
+      is_sel[st[s] - 1] = 1u;
+    }
+  }
+
+  const double* grid = REAL(grid_s);
+  const double* mu = REAL(mu_s);
+  const double* sd = REAL(sd_s);
+  const double* inv = REAL(inv_s);
+  const double inv_N = 1.0 / static_cast<double>(N);
+
+  SEXP out_s = PROTECT(Rf_allocMatrix(REALSXP, m, G));
+  double* out = REAL(out_s);
+  std::fill(out, out + static_cast<std::size_t>(m) * G, 0.0);
+
+  std::vector<double> inv_sd(static_cast<std::size_t>(m) * N);
+  std::vector<double> coeff(static_cast<std::size_t>(m) * N);
+  for (std::size_t idx = 0; idx < static_cast<std::size_t>(m) * N; ++idx) {
+    const double isd = 1.0 / sd[idx];
+    inv_sd[idx] = isd;
+    coeff[idx] = kInvSqrt2Pi * isd * inv[idx] * inv_N;
+  }
+
+  for (int j = 0; j < G; ++j) {
+    const double gj = grid[j];
+    double* out_j = out + static_cast<std::size_t>(j) * m;
+    const double* wj = has_w ? (w_grid + static_cast<std::size_t>(j) * m) : nullptr;
+    for (int s = 0; s < N; ++s) {
+      const std::size_t col_off = static_cast<std::size_t>(s) * m;
+      const double* mu_s_col = mu + col_off;
+      const double* isd_col = inv_sd.data() + col_off;
+      const double* c_col = coeff.data() + col_off;
+      if (has_w && is_sel[s]) {
+        for (int i = 0; i < m; ++i) {
+          const double z = (gj - mu_s_col[i]) * isd_col[i];
+          out_j[i] += c_col[i] * wj[i] * std::exp(-0.5 * z * z);
+        }
+      } else {
+        for (int i = 0; i < m; ++i) {
+          const double z = (gj - mu_s_col[i]) * isd_col[i];
+          out_j[i] += c_col[i] * std::exp(-0.5 * z * z);
+        }
+      }
+    }
+  }
+
+  UNPROTECT(1);
+  return out_s;
+}
+
+// Block-diagonal Gaussian normal equations for conditional marginal ordinates:
+// For each draw i and each block b in part, factor M_b = V_b + G_b(i) = L L^T,
+// solve L w_theta = theta_b, L w_resid = resid_b, and accumulate
+// precision[i] += ||w_theta||^2, gradient[i] += w_theta . w_resid.
+extern "C" SEXP rm_mv_gaussian_normal_eq(SEXP theta_s, SEXP resid_s, SEXP V_s,
+                                         SEXP kernels_s, SEXP weights_s,
+                                         SEXP tau_s, SEXP owner_s, SEXP part_s) {
+  if (TYPEOF(theta_s) != REALSXP || !Rf_isMatrix(theta_s) ||
+      TYPEOF(resid_s) != REALSXP || !Rf_isMatrix(resid_s)) {
+    Rf_error("Invalid theta or residual matrix in rm_mv_gaussian_normal_eq.");
+  }
+  const int n = Rf_nrows(theta_s);
+  const int N = Rf_ncols(theta_s);
+  if (Rf_nrows(resid_s) != n || Rf_ncols(resid_s) != N) {
+    Rf_error("Mismatched theta and residual dimensions in rm_mv_gaussian_normal_eq.");
+  }
+  const double* theta = REAL(theta_s);
+  const double* resid = REAL(resid_s);
+
+  SEXP out_s = PROTECT(Rf_allocMatrix(REALSXP, n, 2));
+  double* prec_out = REAL(out_s);
+  double* grad_out = prec_out + n;
+  if (n == 0 || N == 0) {
+    std::fill(prec_out, prec_out + static_cast<std::size_t>(2) * n, 0.0);
+    UNPROTECT(1);
+    return out_s;
+  }
+  std::fill(prec_out, prec_out + static_cast<std::size_t>(2) * n, 0.0);
+
+  MvInputs mv = parse_mv_inputs(n, N, V_s, kernels_s, weights_s, tau_s, owner_s);
+  std::vector<BlockSlice> blocks = slice_blocks(mv, part_s);
+
+  int max_k = 1;
+  for (const auto& sl : blocks) {
+    if (sl.k > max_k) max_k = sl.k;
+  }
+  std::vector<double> M(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> L(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> tau_buf(max_k);
+  std::vector<double> w_th(max_k);
+  std::vector<double> w_res(max_k);
+
+  for (const auto& sl : blocks) {
+    const int k = sl.k;
+    if (mv.J == 0) {
+      // Sampling covariance only: factor V_b once across all draws.
+      if (k == 1) {
+        const double v = sl.Vb[0];
+        if (!std::isfinite(v) || v <= 0.0) {
+          UNPROTECT(1);
+          return make_err_list("chol", 1, v);
+        }
+        const double inv_v = 1.0 / v;
+        const int g0 = sl.rows[0];
+        const double* th_col = theta + static_cast<std::size_t>(g0) * n;
+        const double* rs_col = resid + static_cast<std::size_t>(g0) * n;
+        for (int i = 0; i < n; ++i) {
+          const double ti = th_col[i];
+          prec_out[i] += ti * ti * inv_v;
+          grad_out[i] += ti * rs_col[i] * inv_v;
+        }
+      } else {
+        if (!chol_lower(sl.Vb.data(), L.data(), k)) {
+          UNPROTECT(1);
+          return make_err_list("chol", 1, 0.0);
+        }
+        for (int i = 0; i < n; ++i) {
+          for (int r = 0; r < k; ++r) {
+            const int gr = sl.rows[r];
+            double st = theta[i + static_cast<std::size_t>(gr) * n];
+            double sr = resid[i + static_cast<std::size_t>(gr) * n];
+            const double* Lr = L.data() + static_cast<std::size_t>(r) * k;
+            for (int c = 0; c < r; ++c) {
+              const double lrc = Lr[c];
+              st -= lrc * w_th[c];
+              sr -= lrc * w_res[c];
+            }
+            const double inv_d = 1.0 / Lr[r];
+            const double wt = st * inv_d;
+            const double wr = sr * inv_d;
+            w_th[r] = wt;
+            w_res[r] = wr;
+            prec_out[i] += wt * wt;
+            grad_out[i] += wt * wr;
+          }
+        }
+      }
+      continue;
+    }
+
+    if (k == 1) {
+      const int g0 = sl.rows[0];
+      const double* th_col = theta + static_cast<std::size_t>(g0) * n;
+      const double* rs_col = resid + static_cast<std::size_t>(g0) * n;
+      for (int i = 0; i < n; ++i) {
+        assemble_block_cov(mv, sl, i, true, M.data(), tau_buf.data());
+        const double v = M[0];
+        if (!std::isfinite(v) || v <= 0.0) {
+          UNPROTECT(1);
+          return make_err_list("chol", i + 1, v);
+        }
+        const double inv_v = 1.0 / v;
+        const double ti = th_col[i];
+        prec_out[i] += ti * ti * inv_v;
+        grad_out[i] += ti * rs_col[i] * inv_v;
+      }
+    } else {
+      for (int i = 0; i < n; ++i) {
+        assemble_block_cov(mv, sl, i, true, M.data(), tau_buf.data());
+        if (!chol_lower(M.data(), L.data(), k)) {
+          UNPROTECT(1);
+          return make_err_list("chol", i + 1, 0.0);
+        }
+        for (int r = 0; r < k; ++r) {
+          const int gr = sl.rows[r];
+          double st = theta[i + static_cast<std::size_t>(gr) * n];
+          double sr = resid[i + static_cast<std::size_t>(gr) * n];
+          const double* Lr = L.data() + static_cast<std::size_t>(r) * k;
+          for (int c = 0; c < r; ++c) {
+            const double lrc = Lr[c];
+            st -= lrc * w_th[c];
+            sr -= lrc * w_res[c];
+          }
+          const double inv_d = 1.0 / Lr[r];
+          const double wt = st * inv_d;
+          const double wr = sr * inv_d;
+          w_th[r] = wt;
+          w_res[r] = wr;
+          prec_out[i] += wt * wt;
+          grad_out[i] += wt * wr;
+        }
+      }
+    }
+  }
+
+  UNPROTECT(1);
+  return out_s;
+}
+
+namespace {
+
+inline double rng_log_interval_mass(double lo, double hi) {
+  if (!(lo < hi)) return R_NegInf;
+  const bool rev = (lo > 0.0);
+  const double big = Rf_pnorm5(rev ? -lo : hi, 0.0, 1.0, 1, 1);
+  const double sml = Rf_pnorm5(rev ? -hi : lo, 0.0, 1.0, 1, 1);
+  if (!std::isfinite(big)) return R_NegInf;
+  if (!std::isfinite(sml)) return big;
+  const double d = sml - big;
+  if (d >= 0.0) return R_NegInf;
+  return big + std::log(-std::expm1(d));
+}
+
+inline double rng_log_total(const double* x, int n) {
+  double mx = R_NegInf;
+  for (int i = 0; i < n; ++i) if (x[i] > mx) mx = x[i];
+  if (!std::isfinite(mx)) return R_NegInf;
+  double s = 0.0;
+  for (int i = 0; i < n; ++i) s += std::exp(x[i] - mx);
+  return mx + std::log(s);
+}
+
+inline int rng_sample_log_index(const double* lm, int n) {
+  if (n == 1) return 0;
+  double mx = R_NegInf;
+  for (int i = 0; i < n; ++i) if (lm[i] > mx) mx = lm[i];
+  double tot = 0.0;
+  for (int i = 0; i < n; ++i) tot += std::exp(lm[i] - mx);
+  const double target = unif_rand() * tot;
+  double acc = 0.0;
+  for (int i = 0; i < n - 1; ++i) {
+    acc += std::exp(lm[i] - mx);
+    if (target <= acc) return i;
+  }
+  return n - 1;
+}
+
+inline bool rng_trunc_norm(double lo, double hi, double& z_out) {
+  const bool right = (lo > 0.0);
+  const double left = Rf_pnorm5(right ? -hi : lo, 0.0, 1.0, 1, 1);
+  const double top  = Rf_pnorm5(right ? -lo : hi, 0.0, 1.0, 1, 1);
+  const double u = unif_rand();
+  const double lp = top + std::log(u + (1.0 - u) * std::exp(left - top));
+  const double z = Rf_qnorm5(lp, 0.0, 1.0, 1, 1);
+  if (!std::isfinite(z)) return false;
+  z_out = right ? -z : z;
+  return true;
+}
+
+inline bool rng_sel_intervals(double mu, double sd, double se, const double* z_cuts,
+                              int B, double sign, const double* w,
+                              double* lo_out, double* hi_out, double* mass_out, double& tot_out) {
+  const double inv_sd = 1.0 / sd;
+  const double smu = sign * mu;
+  double prev_cut = (z_cuts[0] * se - smu) * inv_sd;
+  double mx = R_NegInf;
+  for (int j = 0; j < B; ++j) {
+    const double next_cut = (z_cuts[j + 1] * se - smu) * inv_sd;
+    hi_out[j] = prev_cut;
+    lo_out[j] = next_cut;
+    prev_cut = next_cut;
+    const double mj = (w[j] > 0.0) ? (std::log(w[j]) + rng_log_interval_mass(lo_out[j], hi_out[j])) : R_NegInf;
+    if (std::isnan(mj)) return false;
+    mass_out[j] = mj;
+    if (mj > mx) mx = mj;
+  }
+  if (!std::isfinite(mx)) return false;
+  double s = 0.0;
+  for (int j = 0; j < B; ++j) s += std::exp(mass_out[j] - mx);
+  tot_out = mx + std::log(s);
+  return std::isfinite(tot_out);
+}
+
+inline bool rng_sample_sel_innov(const double* lo, const double* hi, const double* mass,
+                                 int B, double sign, double& out) {
+  const int j = rng_sample_log_index(mass, B);
+  double z = 0.0;
+  if (!rng_trunc_norm(lo[j], hi[j], z)) return false;
+  out = sign * z;
+  return true;
+}
+
+// Exact upper bound on log P_i(Y_i) when sign * mean_i lies in [small_i, large_i].
+inline double rng_item_box_bound(double small_v, double large_v, double sd, double se,
+                                 const double* z_cuts, int B, const double* w, double baseline) {
+  double top = (baseline > 0.0) ? std::log(baseline) : R_NegInf;
+  const double inv_sd = 1.0 / sd;
+  for (int j = 0; j < B; ++j) {
+    if (!(w[j] > baseline)) continue;
+    const double lo = se * z_cuts[j + 1];
+    const double hi = se * z_cuts[j];
+    const double mid = 0.5 * (lo + hi);
+    double mode = std::min(large_v, std::max(small_v, mid));
+    double val = 0.0;
+    if (std::isfinite(mode)) {
+      val = rng_log_interval_mass((lo - mode) * inv_sd, (hi - mode) * inv_sd);
+    }
+    val += std::log(w[j] - baseline);
+    const double pk = std::max(top, val);
+    if (std::isfinite(pk)) {
+      top = pk + std::log(std::exp(top - pk) + std::exp(val - pk));
+    }
+  }
+  return std::min(top, 0.0);
+}
+
+inline bool rng_detect_r1(const double* M, int k, std::vector<double>& loading,
+                          std::vector<double>& resid) {
+  if (k < 3) return false;
+  std::vector<double> sd(k);
+  for (int i = 0; i < k; ++i) {
+    const double d = M[i * k + i];
+    if (!std::isfinite(d) || d <= 0.0) return false;
+    sd[i] = std::sqrt(d);
+  }
+  double best_abs = 0.0;
+  int pi = -1, pj = -1;
+  for (int i = 0; i < k; ++i) {
+    for (int j = 0; j < i; ++j) {
+      const double cij = M[i * k + j] / (sd[i] * sd[j]);
+      if (!std::isfinite(cij)) return false;
+      if (std::abs(cij) > best_abs) {
+        best_abs = std::abs(cij);
+        pi = i;
+        pj = j;
+      }
+    }
+  }
+  if (pi < 0 || best_abs == 0.0) return false;
+  double best_h = -1.0;
+  int ph = -1;
+  for (int h = 0; h < k; ++h) {
+    if (h == pi || h == pj) continue;
+    const double cih = std::abs(M[pi * k + h] / (sd[pi] * sd[h]));
+    const double cjh = std::abs(M[pj * k + h] / (sd[pj] * sd[h]));
+    const double mn = std::min(cih, cjh);
+    if (mn > best_h) { best_h = mn; ph = h; }
+  }
+  if (ph < 0) return false;
+  const double c_ij = M[pi * k + pj] / (sd[pi] * sd[pj]);
+  const double c_ih = M[pi * k + ph] / (sd[pi] * sd[ph]);
+  const double c_jh = M[pj * k + ph] / (sd[pj] * sd[ph]);
+  if (c_jh == 0.0) return false;
+  const double v = c_ij * (c_ih / c_jh);
+  if (!std::isfinite(v) || v <= 0.0 || v >= 1.0) return false;
+  const double sv = std::sqrt(v);
+  std::vector<double> u(k);
+  for (int i = 0; i < k; ++i) {
+    u[i] = (i == pi) ? sv : (M[pi * k + i] / (sd[pi] * sd[i])) / sv;
+    if (!std::isfinite(u[i]) || std::abs(u[i]) >= 1.0) return false;
+  }
+  const double tol = 64.0 * std::numeric_limits<double>::epsilon();
+  for (int i = 0; i < k; ++i) {
+    for (int j = 0; j < i; ++j) {
+      const double cij = M[i * k + j] / (sd[i] * sd[j]);
+      if (std::abs(u[i] * u[j] - cij) > tol * std::abs(cij)) return false;
+    }
+  }
+  loading.resize(k);
+  resid.resize(k);
+  for (int i = 0; i < k; ++i) {
+    loading[i] = u[i] * sd[i];
+    resid[i] = sd[i] * std::sqrt(1.0 - u[i] * u[i]);
+  }
+  return true;
+}
+
+struct RngNestedPlan {
+  std::vector<double> unit;
+  double common = 0.0;
+  double parent = 0.0;
+  std::vector<double> extra;
+  std::vector<double> sd;
+  std::vector<int> owner;
+  std::vector<std::vector<int>> groups;
+};
+
+inline bool rng_detect_nested_unit(const double* M, const double* unit, int k, RngNestedPlan& plan) {
+  std::vector<double> C(static_cast<std::size_t>(k) * k);
+  double common = std::numeric_limits<double>::infinity();
+  for (int i = 0; i < k; ++i) {
+    if (!std::isfinite(unit[i]) || unit[i] <= 0.0) return false;
+    for (int j = 0; j < k; ++j) {
+      const double v = M[i * k + j] / (unit[i] * unit[j]);
+      if (!std::isfinite(v)) return false;
+      C[i * k + j] = v;
+      if (i != j && v < common) common = v;
+    }
+  }
+  if (!std::isfinite(common) || common < 0.0) return false;
+  const double eps = 64.0 * std::numeric_limits<double>::epsilon();
+  auto close = [&](double a, double b) {
+    return std::abs(a - b) <= eps * std::max(std::abs(a), std::abs(b));
+  };
+  plan.groups.clear();
+  plan.owner.assign(k, -1);
+  std::vector<double> extra_v;
+  for (int i = 0; i < k; ++i) {
+    if (plan.owner[i] >= 0) continue;
+    const int id = static_cast<int>(plan.groups.size());
+    plan.groups.emplace_back(1, i);
+    plan.owner[i] = id;
+    double level = common;
+    for (int j = i + 1; j < k; ++j) {
+      if (!close(C[i * k + j], common)) {
+        if (plan.owner[j] >= 0) return false;
+        level = C[i * k + j];
+        plan.groups.back().push_back(j);
+        plan.owner[j] = id;
+      }
+    }
+    if (!(level >= common)) return false;
+    extra_v.push_back(level - common);
+  }
+  const int G = static_cast<int>(plan.groups.size());
+  if (G <= 1 || G >= k) return false;
+  for (int i = 0; i < k; ++i) {
+    for (int j = 0; j < i; ++j) {
+      const double pred = common + (plan.owner[i] == plan.owner[j] ? extra_v[plan.owner[i]] : 0.0);
+      if (!close(pred, C[i * k + j])) return false;
+    }
+  }
+  plan.unit.assign(unit, unit + k);
+  plan.common = common;
+  plan.parent = std::sqrt(common);
+  plan.extra.resize(G);
+  for (int g = 0; g < G; ++g) plan.extra[g] = std::sqrt(extra_v[g]);
+  plan.sd.resize(k);
+  for (int i = 0; i < k; ++i) {
+    const double v = C[i * k + i] - common - extra_v[plan.owner[i]];
+    if (!std::isfinite(v) || v <= 0.0) return false;
+    plan.sd[i] = std::sqrt(v);
+  }
+  return true;
+}
+
+inline bool rng_sample_r1(const double* mu, const double* loading, const double* resid,
+                          const double* se, int k, const double* z_cuts, int B,
+                          double sign, const double* w, const int* active,
+                          int budget, double* y_out) {
+  double baseline = w[0];
+  for (int j = 1; j < B; ++j) if (w[j] < baseline) baseline = w[j];
+  std::vector<int> varying;
+  varying.reserve(k);
+  for (int i = 0; i < k; ++i) if (active[i] && loading[i] != 0.0) varying.push_back(i);
+  const int nv = static_cast<int>(varying.size());
+
+  std::vector<double> lo_buf(static_cast<std::size_t>(k) * B);
+  std::vector<double> hi_buf(static_cast<std::size_t>(k) * B);
+  std::vector<double> mass_buf(static_cast<std::size_t>(k) * B);
+
+  double z = 0.0;
+  if (nv == 0) {
+    z = norm_rand();
+  } else {
+    auto env_cell = [&](double L, double R) -> double {
+      double s = 0.0;
+      for (int vi : varying) {
+        const double c = sign * mu[vi];
+        const double ld = sign * loading[vi];
+        const double a = c + ld * L;
+        const double b_v = c + ld * R;
+        s += rng_item_box_bound(std::min(a, b_v), std::max(a, b_v), resid[vi], se[vi], z_cuts, B, w, baseline);
+      }
+      return s;
+    };
+    std::vector<double> left = {R_NegInf, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6};
+    std::vector<double> right = {-6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, R_PosInf};
+    const int nc0 = static_cast<int>(left.size());
+    std::vector<double> bound(nc0), area(nc0);
+    for (int c = 0; c < nc0; ++c) {
+      bound[c] = env_cell(left[c], right[c]);
+      area[c] = rng_log_interval_mass(left[c], right[c]) + bound[c];
+    }
+    bool accepted = false;
+    for (int att = 0; att < budget; ++att) {
+      const int nc = static_cast<int>(left.size());
+      bool any_fin = false;
+      for (int c = 0; c < nc; ++c) if (std::isfinite(area[c])) { any_fin = true; break; }
+      if (!any_fin) return false;
+      const int cell = rng_sample_log_index(area.data(), nc);
+      if (!rng_trunc_norm(left[cell], right[cell], z)) return false;
+      double dens = 0.0;
+      for (int m = 0; m < nv; ++m) {
+        const int vi = varying[m];
+        double tot_i = 0.0;
+        if (!rng_sel_intervals(mu[vi] + z * loading[vi], resid[vi], se[vi], z_cuts, B, sign, w,
+                               lo_buf.data() + static_cast<std::size_t>(m) * B,
+                               hi_buf.data() + static_cast<std::size_t>(m) * B,
+                               mass_buf.data() + static_cast<std::size_t>(m) * B, tot_i)) {
+          return false;
+        }
+        dens += tot_i;
+      }
+      if (dens > bound[cell] + 1e-10) return false;
+      if (std::log(unif_rand()) < dens - bound[cell]) {
+        accepted = true;
+        break;
+      }
+      const double old_r = right[cell];
+      right[cell] = z;
+      bound[cell] = env_cell(left[cell], right[cell]);
+      area[cell] = rng_log_interval_mass(left[cell], right[cell]) + bound[cell];
+      left.push_back(z);
+      right.push_back(old_r);
+      const double b_new = env_cell(z, old_r);
+      bound.push_back(b_new);
+      area.push_back(rng_log_interval_mass(z, old_r) + b_new);
+    }
+    if (!accepted) return false;
+  }
+
+  std::vector<double> lo_tmp(B), hi_tmp(B), m_tmp(B);
+  int v_pos = 0;
+  for (int i = 0; i < k; ++i) {
+    double innov = 0.0;
+    if (!active[i]) {
+      innov = norm_rand();
+    } else if (loading[i] != 0.0) {
+      if (!rng_sample_sel_innov(lo_buf.data() + static_cast<std::size_t>(v_pos) * B,
+                                hi_buf.data() + static_cast<std::size_t>(v_pos) * B,
+                                mass_buf.data() + static_cast<std::size_t>(v_pos) * B,
+                                B, sign, innov)) return false;
+      ++v_pos;
+    } else {
+      double tot_i = 0.0;
+      if (!rng_sel_intervals(mu[i], resid[i], se[i], z_cuts, B, sign, w,
+                             lo_tmp.data(), hi_tmp.data(), m_tmp.data(), tot_i)) return false;
+      if (!rng_sample_sel_innov(lo_tmp.data(), hi_tmp.data(), m_tmp.data(), B, sign, innov)) return false;
+    }
+    y_out[i] = mu[i] + loading[i] * z + resid[i] * innov;
+  }
+  return true;
+}
+
+inline bool rng_sample_nested(const double* mu, const RngNestedPlan& plan, const double* se,
+                              int k, const double* z_cuts, int B, double sign, const double* w,
+                              const int* active, int budget, double* y_out) {
+  const int G = static_cast<int>(plan.groups.size());
+  double baseline = w[0];
+  bool mono_dec = true, mono_inc = true;
+  for (int j = 1; j < B; ++j) {
+    if (w[j] < baseline) baseline = w[j];
+    if (w[j] > w[j - 1]) mono_dec = false;
+    if (w[j] < w[j - 1]) mono_inc = false;
+  }
+  const bool monotone = mono_dec || mono_inc;
+  const bool inc_in_z = (mono_dec && sign > 0.0) || (mono_inc && sign < 0.0);
+
+  if (plan.common == 0.0) {
+    for (int g = 0; g < G; ++g) {
+      const auto& idx = plan.groups[g];
+      const int mg = static_cast<int>(idx.size());
+      std::vector<double> mu_g(mg), ld_g(mg), sd_g(mg), se_g(mg), y_g(mg);
+      std::vector<int> act_g(mg);
+      for (int m = 0; m < mg; ++m) {
+        const int ii = idx[m];
+        mu_g[m] = mu[ii];
+        ld_g[m] = plan.unit[ii] * plan.extra[g];
+        sd_g[m] = plan.unit[ii] * plan.sd[ii];
+        se_g[m] = se[ii];
+        act_g[m] = active[ii];
+      }
+      if (!rng_sample_r1(mu_g.data(), ld_g.data(), sd_g.data(), se_g.data(), mg,
+                         z_cuts, B, sign, w, act_g.data(), budget, y_g.data())) return false;
+      for (int m = 0; m < mg; ++m) y_out[idx[m]] = y_g[m];
+    }
+    return true;
+  }
+
+  std::vector<int> direct_idx;
+  std::vector<double> direct_sd;
+  std::vector<int> nested_g;
+  std::vector<std::vector<int>> g_el;
+  for (int g = 0; g < G; ++g) {
+    std::vector<int> el;
+    for (int ii : plan.groups[g]) if (active[ii]) el.push_back(ii);
+    if (el.empty()) continue;
+    if (plan.extra[g] == 0.0 || el.size() == 1) {
+      for (int ii : el) {
+        direct_idx.push_back(ii);
+        direct_sd.push_back(plan.unit[ii] * std::sqrt(plan.extra[g] * plan.extra[g] + plan.sd[ii] * plan.sd[ii]));
+      }
+    } else {
+      nested_g.push_back(g);
+      g_el.push_back(std::move(el));
+    }
+  }
+
+  if (nested_g.empty()) {
+    std::vector<double> ld0(k), sd_eff(k);
+    for (int i = 0; i < k; ++i) {
+      ld0[i] = plan.unit[i] * plan.parent;
+      const double eg = plan.extra[plan.owner[i]];
+      sd_eff[i] = plan.unit[i] * std::sqrt(eg * eg + plan.sd[i] * plan.sd[i]);
+    }
+    return rng_sample_r1(mu, ld0.data(), sd_eff.data(), se, k, z_cuts, B, sign, w, active, budget, y_out);
+  }
+
+  const int K = static_cast<int>(nested_g.size());
+  const std::vector<double> init_l = {R_NegInf, -2.5, -1.0, 0.0, 1.0, 2.5};
+  const std::vector<double> init_r = {-2.5, -1.0, 0.0, 1.0, 2.5, R_PosInf};
+  std::vector<std::vector<double>> gl(K, init_l), gr(K, init_r), gm(K);
+  for (int kk = 0; kk < K; ++kk) {
+    gm[kk].resize(init_l.size());
+    for (std::size_t c = 0; c < init_l.size(); ++c) gm[kk][c] = rng_log_interval_mass(init_l[c], init_r[c]);
+  }
+
+  auto eval_group_u_at = [&](int kk, double z0, std::vector<double>& u_out) {
+    const auto& el = g_el[kk];
+    const double eg = plan.extra[nested_g[kk]];
+    const int nc = static_cast<int>(gl[kk].size());
+    u_out.resize(nc);
+    for (int c = 0; c < nc; ++c) {
+      if (monotone) {
+        const double ep = inc_in_z ? gr[kk][c] : gl[kk][c];
+        if (!std::isfinite(ep)) { u_out[c] = 0.0; continue; }
+        double s = 0.0;
+        for (int ii : el) {
+          const double pt = sign * (mu[ii] + plan.unit[ii] * (plan.parent * z0 + eg * ep));
+          s += rng_item_box_bound(pt, pt, plan.unit[ii] * plan.sd[ii], se[ii], z_cuts, B, w, baseline);
+        }
+        u_out[c] = std::min(s, 0.0);
+      } else {
+        double s = 0.0;
+        for (int ii : el) {
+          const double base_v = sign * (mu[ii] + plan.unit[ii] * plan.parent * z0);
+          const double ld1 = sign * plan.unit[ii] * eg;
+          const double a = base_v + ld1 * gl[kk][c];
+          const double bv = base_v + ld1 * gr[kk][c];
+          s += rng_item_box_bound(std::min(a, bv), std::max(a, bv),
+                                  plan.unit[ii] * plan.sd[ii], se[ii], z_cuts, B, w, baseline);
+        }
+        u_out[c] = std::min(s, 0.0);
+      }
+    }
+  };
+
+  std::vector<double> tmp_u, tmp_a;
+  auto z0_env_cell = [&](double L0, double R0) -> double {
+    double out = 0.0;
+    for (std::size_t m = 0; m < direct_idx.size(); ++m) {
+      const int ii = direct_idx[m];
+      const double c = sign * mu[ii];
+      const double ld0 = sign * plan.unit[ii] * plan.parent;
+      const double a = c + ld0 * L0;
+      const double bv = c + ld0 * R0;
+      out += rng_item_box_bound(std::min(a, bv), std::max(a, bv), direct_sd[m], se[ii], z_cuts, B, w, baseline);
+    }
+    if (monotone) {
+      const double ep0 = inc_in_z ? R0 : L0;
+      if (std::isfinite(ep0)) {
+        for (int kk = 0; kk < K; ++kk) {
+          eval_group_u_at(kk, ep0, tmp_u);
+          const int nc = static_cast<int>(tmp_u.size());
+          tmp_a.resize(nc);
+          for (int c = 0; c < nc; ++c) tmp_a[c] = gm[kk][c] + tmp_u[c];
+          out += std::min(0.0, rng_log_total(tmp_a.data(), nc));
+        }
+      }
+      return std::min(0.0, out);
+    }
+    for (int kk = 0; kk < K; ++kk) {
+      const auto& el = g_el[kk];
+      const double eg = plan.extra[nested_g[kk]];
+      const int nc = static_cast<int>(gl[kk].size());
+      tmp_a.resize(nc);
+      for (int c = 0; c < nc; ++c) {
+        double s = 0.0;
+        for (int ii : el) {
+          const double ld0 = sign * plan.unit[ii] * plan.parent;
+          const double ld1 = sign * plan.unit[ii] * eg;
+          const double s0 = std::min(ld0 * L0, ld0 * R0);
+          const double l0 = std::max(ld0 * L0, ld0 * R0);
+          const double s1 = std::min(ld1 * gl[kk][c], ld1 * gr[kk][c]);
+          const double l1 = std::max(ld1 * gl[kk][c], ld1 * gr[kk][c]);
+          s += rng_item_box_bound(sign * mu[ii] + s0 + s1, sign * mu[ii] + l0 + l1,
+                                  plan.unit[ii] * plan.sd[ii], se[ii], z_cuts, B, w, baseline);
+        }
+        tmp_a[c] = gm[kk][c] + std::min(0.0, s);
+      }
+      out += std::min(0.0, rng_log_total(tmp_a.data(), nc));
+    }
+    return std::min(0.0, out);
+  };
+
+  std::vector<double> left = init_l, right = init_r;
+  std::vector<double> bound(left.size()), area(left.size());
+  for (std::size_t c = 0; c < left.size(); ++c) {
+    bound[c] = z0_env_cell(left[c], right[c]);
+    area[c] = rng_log_interval_mass(left[c], right[c]) + bound[c];
+  }
+
+  std::vector<std::vector<double>> u_list(K), a_list(K);
+  std::vector<double> zg(K, 0.0), g_gaps(K, 0.0);
+  std::vector<int> g_cells(K, 0);
+  std::vector<double> dir_lo(direct_idx.size() * B), dir_hi(direct_idx.size() * B), dir_mass(direct_idx.size() * B);
+  std::vector<std::vector<double>> nes_lo(K), nes_hi(K), nes_mass(K);
+  for (int kk = 0; kk < K; ++kk) {
+    const std::size_t sz = g_el[kk].size() * static_cast<std::size_t>(B);
+    nes_lo[kk].resize(sz);
+    nes_hi[kk].resize(sz);
+    nes_mass[kk].resize(sz);
+  }
+
+  bool accepted = false;
+  double z0 = 0.0;
+  for (int att = 0; att < budget; ++att) {
+    const int nc = static_cast<int>(left.size());
+    bool any_fin = false;
+    for (int c = 0; c < nc; ++c) if (std::isfinite(area[c])) { any_fin = true; break; }
+    if (!any_fin) return false;
+    const int cell = rng_sample_log_index(area.data(), nc);
+    if (!rng_trunc_norm(left[cell], right[cell], z0)) return false;
+    const double u_acc = std::log(unif_rand());
+
+    double log_direct = 0.0;
+    for (std::size_t m = 0; m < direct_idx.size(); ++m) {
+      const int ii = direct_idx[m];
+      double tot_i = 0.0;
+      if (!rng_sel_intervals(mu[ii] + plan.unit[ii] * plan.parent * z0, direct_sd[m], se[ii],
+                             z_cuts, B, sign, w,
+                             dir_lo.data() + m * B, dir_hi.data() + m * B, dir_mass.data() + m * B, tot_i)) {
+        return false;
+      }
+      log_direct += tot_i;
+    }
+
+    double sum_tp = 0.0;
+    for (int kk = 0; kk < K; ++kk) {
+      eval_group_u_at(kk, z0, u_list[kk]);
+      const int nck = static_cast<int>(u_list[kk].size());
+      a_list[kk].resize(nck);
+      for (int c = 0; c < nck; ++c) a_list[kk][c] = gm[kk][c] + u_list[kk][c];
+      sum_tp += rng_log_total(a_list[kk].data(), nck);
+    }
+    const double log_z0_ratio = log_direct + sum_tp - bound[cell];
+    if (log_z0_ratio > 1e-10) return false;
+
+    if (u_acc >= log_z0_ratio) {
+      const double old_r = right[cell];
+      right[cell] = z0;
+      bound[cell] = z0_env_cell(left[cell], right[cell]);
+      area[cell] = rng_log_interval_mass(left[cell], right[cell]) + bound[cell];
+      left.push_back(z0);
+      right.push_back(old_r);
+      const double bn = z0_env_cell(z0, old_r);
+      bound.push_back(bn);
+      area.push_back(rng_log_interval_mass(z0, old_r) + bn);
+      continue;
+    }
+
+    double log_g_ratio = 0.0;
+    for (int kk = 0; kk < K; ++kk) {
+      const int ck = rng_sample_log_index(a_list[kk].data(), static_cast<int>(a_list[kk].size()));
+      g_cells[kk] = ck;
+      double zk = 0.0;
+      if (!rng_trunc_norm(gl[kk][ck], gr[kk][ck], zk)) return false;
+      zg[kk] = zk;
+      const auto& el = g_el[kk];
+      const double eg = plan.extra[nested_g[kk]];
+      double lh_k = 0.0;
+      for (std::size_t m = 0; m < el.size(); ++m) {
+        const int ii = el[m];
+        double tot_i = 0.0;
+        if (!rng_sel_intervals(mu[ii] + plan.unit[ii] * (plan.parent * z0 + eg * zk),
+                               plan.unit[ii] * plan.sd[ii], se[ii], z_cuts, B, sign, w,
+                               nes_lo[kk].data() + m * B, nes_hi[kk].data() + m * B,
+                               nes_mass[kk].data() + m * B, tot_i)) {
+          return false;
+        }
+        lh_k += tot_i;
+      }
+      const double gap_k = lh_k - u_list[kk][ck];
+      if (gap_k > 1e-10) return false;
+      g_gaps[kk] = gap_k;
+      log_g_ratio += gap_k;
+    }
+
+    if (u_acc < log_z0_ratio + log_g_ratio) {
+      accepted = true;
+      break;
+    }
+
+    int worst_g = 0;
+    for (int kk = 1; kk < K; ++kk) if (g_gaps[kk] < g_gaps[worst_g]) worst_g = kk;
+    if (log_z0_ratio <= g_gaps[worst_g]) {
+      const double old_r = right[cell];
+      right[cell] = z0;
+      bound[cell] = z0_env_cell(left[cell], right[cell]);
+      area[cell] = rng_log_interval_mass(left[cell], right[cell]) + bound[cell];
+      left.push_back(z0);
+      right.push_back(old_r);
+      const double bn = z0_env_cell(z0, old_r);
+      bound.push_back(bn);
+      area.push_back(rng_log_interval_mass(z0, old_r) + bn);
+    } else {
+      const int ck = g_cells[worst_g];
+      const double zk = zg[worst_g];
+      const double old_r = gr[worst_g][ck];
+      gr[worst_g][ck] = zk;
+      gm[worst_g][ck] = rng_log_interval_mass(gl[worst_g][ck], gr[worst_g][ck]);
+      gl[worst_g].push_back(zk);
+      gr[worst_g].push_back(old_r);
+      gm[worst_g].push_back(rng_log_interval_mass(zk, old_r));
+    }
+  }
+  if (!accepted) return false;
+
+  for (int g = 0; g < G; ++g) {
+    const auto& idx = plan.groups[g];
+    int k_pos = -1;
+    for (int kk = 0; kk < K; ++kk) if (nested_g[kk] == g) { k_pos = kk; break; }
+    if (k_pos >= 0) {
+      std::size_t m_el = 0;
+      for (int ii : idx) {
+        const double base_m = mu[ii] + plan.unit[ii] * (plan.parent * z0 + plan.extra[g] * zg[k_pos]);
+        const double sd_i = plan.unit[ii] * plan.sd[ii];
+        double innov = 0.0;
+        if (active[ii]) {
+          if (!rng_sample_sel_innov(nes_lo[k_pos].data() + m_el * B, nes_hi[k_pos].data() + m_el * B,
+                                    nes_mass[k_pos].data() + m_el * B, B, sign, innov)) return false;
+          ++m_el;
+        } else {
+          innov = norm_rand();
+        }
+        y_out[ii] = base_m + sd_i * innov;
+      }
+    } else {
+      int n_act_g = 0, only_el = -1;
+      for (int ii : idx) if (active[ii]) { ++n_act_g; only_el = ii; }
+      if (n_act_g == 0) {
+        const double z_g_draw = (plan.extra[g] > 0.0) ? norm_rand() : 0.0;
+        for (int ii : idx) {
+          y_out[ii] = mu[ii] + plan.unit[ii] * (plan.parent * z0 + plan.extra[g] * z_g_draw + plan.sd[ii] * norm_rand());
+        }
+      } else if (plan.extra[g] == 0.0) {
+        for (int ii : idx) {
+          const double base_m = mu[ii] + plan.unit[ii] * plan.parent * z0;
+          const double sd_i = plan.unit[ii] * plan.sd[ii];
+          double innov = 0.0;
+          if (active[ii]) {
+            std::size_t d_pos = 0;
+            while (d_pos < direct_idx.size() && direct_idx[d_pos] != ii) ++d_pos;
+            if (!rng_sample_sel_innov(dir_lo.data() + d_pos * B, dir_hi.data() + d_pos * B,
+                                      dir_mass.data() + d_pos * B, B, sign, innov)) return false;
+          } else {
+            innov = norm_rand();
+          }
+          y_out[ii] = base_m + sd_i * innov;
+        }
+      } else {
+        std::size_t d_pos = 0;
+        while (d_pos < direct_idx.size() && direct_idx[d_pos] != only_el) ++d_pos;
+        double innov = 0.0;
+        if (!rng_sample_sel_innov(dir_lo.data() + d_pos * B, dir_hi.data() + d_pos * B,
+                                  dir_mass.data() + d_pos * B, B, sign, innov)) return false;
+        const double mu_el = mu[only_el] + plan.unit[only_el] * plan.parent * z0;
+        const double y_el = mu_el + direct_sd[d_pos] * innov;
+        y_out[only_el] = y_el;
+        if (idx.size() > 1) {
+          const double e2 = plan.extra[g] * plan.extra[g];
+          const double v_el = plan.sd[only_el] * plan.sd[only_el];
+          const double post_sd = std::sqrt(v_el / (e2 + v_el));
+          const double post_mean = (plan.extra[g] / (e2 + v_el)) * ((y_el - mu_el) / plan.unit[only_el]);
+          const double z_g_cond = post_mean + post_sd * norm_rand();
+          for (int ii : idx) if (ii != only_el) {
+            y_out[ii] = mu[ii] + plan.unit[ii] * (plan.parent * z0 + plan.extra[g] * z_g_cond + plan.sd[ii] * norm_rand());
+          }
+        }
+      }
+    }
+  }
+  return true;
+}
+
+}  // namespace
+
+// Fast batched C++ publication RNG for independent, 1-factor, and 2-level nested
+// product blocks. Unhandled rows (singular, dense non-nested, or budget errors)
+// are flagged handled[i] = FALSE so R's .publication_product handles them identically.
+extern "C" SEXP rm_selected_joint_rng_block(SEXP mu_s, SEXP cov_list_s, SEXP rows_s,
+                                            SEXP idx_s, SEXP se_s, SEXP z_cuts_s,
+                                            SEXP sign_s, SEXP weights_s, SEXP active_s,
+                                            SEXP budget_s) {
+  if (TYPEOF(mu_s) != REALSXP || !Rf_isMatrix(mu_s) ||
+      TYPEOF(cov_list_s) != VECSXP || TYPEOF(rows_s) != INTSXP ||
+      TYPEOF(idx_s) != INTSXP || TYPEOF(se_s) != REALSXP ||
+      TYPEOF(z_cuts_s) != REALSXP || TYPEOF(sign_s) != REALSXP ||
+      TYPEOF(weights_s) != REALSXP || !Rf_isMatrix(weights_s) ||
+      TYPEOF(active_s) != LGLSXP || TYPEOF(budget_s) != REALSXP) {
+    Rf_error("Invalid arguments to rm_selected_joint_rng_block.");
+  }
+  const int n = Rf_nrows(mu_s);
+  const int k = Rf_ncols(mu_s);
+  const int B = Rf_ncols(weights_s);
+  if (Rf_length(rows_s) != n || Rf_length(idx_s) != k || Rf_length(se_s) != k ||
+      Rf_length(z_cuts_s) != B + 1 || Rf_nrows(weights_s) != n || Rf_length(active_s) != k) {
+    Rf_error("Mismatched dimensions in rm_selected_joint_rng_block.");
+  }
+  const double* mu_mat = REAL(mu_s);
+  const int* rows = INTEGER(rows_s);
+  const int* idx = INTEGER(idx_s);
+  const double* se = REAL(se_s);
+  const double* z_cuts = REAL(z_cuts_s);
+  const double sign = REAL(sign_s)[0];
+  const double* w_mat = REAL(weights_s);
+  const int* active = LOGICAL(active_s);
+  const double budget_d = REAL(budget_s)[0];
+  const int budget = (budget_d > 1e7) ? 10000000 : std::max(1, static_cast<int>(budget_d));
+
+  // Support either a compact selection_covariances list (kernels, weights, roots, index, fixed)
+  // or a plain length-n_cov list of K x K covariance matrices.
+  const bool is_sc = Rf_inherits(cov_list_s, "selection_covariances");
+  int n_cov = 0;
+  const double* sc_fixed = nullptr;
+  int sc_K = 0;
+  int sc_J = 0;
+  int sc_n = 0;
+  std::vector<const double*> sc_kernels;
+  const double* sc_weights = nullptr;
+  std::vector<const double*> sc_roots;
+  std::vector<int> sc_index;
+  std::vector<double> sc_fixed_b;
+  std::vector<double> sc_ker_b;
+  std::vector<double> sc_sd(k);
+
+  if (is_sc) {
+    auto get_field = [&](const char* nm) -> SEXP {
+      SEXP nms = Rf_getAttrib(cov_list_s, R_NamesSymbol);
+      if (TYPEOF(nms) != STRSXP) return R_NilValue;
+      for (int j = 0; j < Rf_length(cov_list_s); ++j) {
+        if (std::strcmp(CHAR(STRING_ELT(nms, j)), nm) == 0) return VECTOR_ELT(cov_list_s, j);
+      }
+      return R_NilValue;
+    };
+    SEXP fx_s = get_field("fixed");
+    SEXP ks_s = get_field("kernels");
+    SEXP ws_s = get_field("weights");
+    SEXP rs_s = get_field("roots");
+    SEXP ix_s = get_field("index");
+    if (TYPEOF(fx_s) != REALSXP || !Rf_isMatrix(fx_s) ||
+        TYPEOF(ks_s) != VECSXP || TYPEOF(ws_s) != REALSXP || !Rf_isMatrix(ws_s) ||
+        TYPEOF(rs_s) != VECSXP || TYPEOF(ix_s) != INTSXP) {
+      Rf_error("Invalid selection_covariances object in rm_selected_joint_rng_block.");
+    }
+    sc_K = Rf_nrows(fx_s);
+    sc_fixed = REAL(fx_s);
+    sc_J = Rf_length(ks_s);
+    sc_n = Rf_nrows(ws_s);
+    n_cov = sc_n;
+    if (Rf_ncols(fx_s) != sc_K || Rf_ncols(ws_s) != sc_J || Rf_length(ix_s) != sc_J) {
+      Rf_error("Mismatched selection_covariances dimensions in rm_selected_joint_rng_block.");
+    }
+    sc_weights = REAL(ws_s);
+    sc_kernels.resize(sc_J);
+    for (int j = 0; j < sc_J; ++j) {
+      SEXP kj = VECTOR_ELT(ks_s, j);
+      if (TYPEOF(kj) != REALSXP || !Rf_isMatrix(kj) || Rf_nrows(kj) != sc_K || Rf_ncols(kj) != sc_K) {
+        Rf_error("Invalid kernel matrix in selection_covariances.");
+      }
+      sc_kernels[j] = REAL(kj);
+    }
+    const int n_r = Rf_length(rs_s);
+    sc_roots.resize(n_r);
+    for (int r = 0; r < n_r; ++r) {
+      SEXP rr = VECTOR_ELT(rs_s, r);
+      if (TYPEOF(rr) != REALSXP || !Rf_isMatrix(rr) || Rf_nrows(rr) != sc_n || Rf_ncols(rr) != sc_K) {
+        Rf_error("Invalid root matrix in selection_covariances.");
+      }
+      sc_roots[r] = REAL(rr);
+    }
+    const int* ix_p = INTEGER(ix_s);
+    sc_index.resize(sc_J);
+    for (int j = 0; j < sc_J; ++j) {
+      if (ix_p[j] < 1 || ix_p[j] > n_r) Rf_error("Root index out of bounds in selection_covariances.");
+      sc_index[j] = ix_p[j] - 1;
+    }
+    // Pre-slice fixed and kernels for this k x k block once.
+    sc_fixed_b.resize(static_cast<std::size_t>(k) * k);
+    for (int r = 0; r < k; ++r) {
+      const int gr = idx[r] - 1;
+      for (int c = 0; c < k; ++c) {
+        const int gc = idx[c] - 1;
+        sc_fixed_b[r * k + c] = sc_fixed[gr + static_cast<std::size_t>(gc) * sc_K];
+      }
+    }
+    sc_ker_b.resize(static_cast<std::size_t>(sc_J) * k * k);
+    for (int j = 0; j < sc_J; ++j) {
+      double* dst = sc_ker_b.data() + static_cast<std::size_t>(j) * k * k;
+      for (int r = 0; r < k; ++r) {
+        const int gr = idx[r] - 1;
+        for (int c = 0; c < k; ++c) {
+          const int gc = idx[c] - 1;
+          dst[r * k + c] = sc_kernels[j][gr + static_cast<std::size_t>(gc) * sc_K];
+        }
+      }
+    }
+  } else {
+    n_cov = Rf_length(cov_list_s);
+  }
+
+  SEXP out_mat_s = PROTECT(Rf_allocMatrix(REALSXP, n, k));
+  SEXP handled_s = PROTECT(Rf_allocVector(LGLSXP, n));
+  double* out_mat = REAL(out_mat_s);
+  int* handled = LOGICAL(handled_s);
+  std::fill(handled, handled + n, 0);
+
+  std::vector<double> M(static_cast<std::size_t>(k) * k);
+  std::vector<double> mu_row(k), y_row(k), w_row(B), ones_k(k, 1.0);
+  std::vector<double> loading, resid, lo_tmp(B), hi_tmp(B), mass_tmp(B);
+  RngNestedPlan nplan;
+
+  GetRNGstate();
+  for (int d = 0; d < n; ++d) {
+    const int r0 = rows[d] - 1;
+    if (r0 < 0 || r0 >= n_cov) continue;
+    bool diag_ok = true;
+    bool all_diag = true;
+    for (int r = 0; r < k; ++r) mu_row[r] = mu_mat[d + static_cast<std::size_t>(r) * n];
+
+    if (is_sc) {
+      std::copy(sc_fixed_b.begin(), sc_fixed_b.end(), M.begin());
+      for (int j = 0; j < sc_J; ++j) {
+        const double wj = sc_weights[r0 + static_cast<std::size_t>(j) * sc_n];
+        if (wj == 0.0) continue;
+        const double* rt = sc_roots[sc_index[j]];
+        for (int r = 0; r < k; ++r) sc_sd[r] = rt[r0 + static_cast<std::size_t>(idx[r] - 1) * sc_n];
+        const double* kb = sc_ker_b.data() + static_cast<std::size_t>(j) * k * k;
+        for (int r = 0; r < k; ++r) {
+          const double wsr = wj * sc_sd[r];
+          for (int c = 0; c < k; ++c) {
+            M[r * k + c] += wsr * sc_sd[c] * kb[r * k + c];
+          }
+        }
+      }
+      for (int r = 0; r < k; ++r) {
+        for (int c = 0; c < k; ++c) {
+          const double val = M[r * k + c];
+          if (r == c && (!std::isfinite(val) || val <= 0.0)) diag_ok = false;
+          if (r != c && val != 0.0) all_diag = false;
+        }
+      }
+    } else {
+      SEXP full_cov_s = VECTOR_ELT(cov_list_s, r0);
+      if (TYPEOF(full_cov_s) != REALSXP || !Rf_isMatrix(full_cov_s)) continue;
+      const int Kfull = Rf_nrows(full_cov_s);
+      const double* full_cov = REAL(full_cov_s);
+      for (int r = 0; r < k; ++r) {
+        const int gr = idx[r] - 1;
+        for (int c = 0; c < k; ++c) {
+          const int gc = idx[c] - 1;
+          const double val = full_cov[gr + static_cast<std::size_t>(gc) * Kfull];
+          M[r * k + c] = val;
+          if (r == c && (!std::isfinite(val) || val <= 0.0)) diag_ok = false;
+          if (r != c && val != 0.0) all_diag = false;
+        }
+      }
+    }
+    if (!diag_ok) continue;
+    for (int j = 0; j < B; ++j) w_row[j] = w_mat[d + static_cast<std::size_t>(j) * n];
+
+    bool ok = false;
+    if (all_diag) {
+      ok = true;
+      for (int i = 0; i < k; ++i) {
+        const double sd_i = std::sqrt(M[i * k + i]);
+        if (!active[i]) {
+          y_row[i] = mu_row[i] + sd_i * norm_rand();
+        } else {
+          double tot_i = 0.0, innov = 0.0;
+          if (!rng_sel_intervals(mu_row[i], sd_i, se[i], z_cuts, B, sign, w_row.data(),
+                                 lo_tmp.data(), hi_tmp.data(), mass_tmp.data(), tot_i) ||
+              !rng_sample_sel_innov(lo_tmp.data(), hi_tmp.data(), mass_tmp.data(), B, sign, innov)) {
+            ok = false;
+            break;
+          }
+          y_row[i] = mu_row[i] + sd_i * innov;
+        }
+      }
+    } else if (rng_detect_r1(M.data(), k, loading, resid)) {
+      ok = rng_sample_r1(mu_row.data(), loading.data(), resid.data(), se, k,
+                         z_cuts, B, sign, w_row.data(), active, budget, y_row.data());
+    } else if (rng_detect_nested_unit(M.data(), se, k, nplan) ||
+               rng_detect_nested_unit(M.data(), ones_k.data(), k, nplan)) {
+      ok = rng_sample_nested(mu_row.data(), nplan, se, k, z_cuts, B, sign, w_row.data(),
+                             active, budget, y_row.data());
+    }
+
+    if (ok) {
+      for (int r = 0; r < k; ++r) out_mat[d + static_cast<std::size_t>(r) * n] = y_row[r];
+      handled[d] = 1;
+    }
+  }
+  PutRNGstate();
+
+  SEXP res = PROTECT(Rf_allocVector(VECSXP, 2));
+  SEXP nms = PROTECT(Rf_allocVector(STRSXP, 2));
+  SET_STRING_ELT(nms, 0, Rf_mkChar("out"));
+  SET_STRING_ELT(nms, 1, Rf_mkChar("handled"));
+  Rf_setAttrib(res, R_NamesSymbol, nms);
+  SET_VECTOR_ELT(res, 0, out_mat_s);
+  SET_VECTOR_ELT(res, 1, handled_s);
+  UNPROTECT(4);
+  return res;
+}

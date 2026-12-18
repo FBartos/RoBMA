@@ -283,6 +283,8 @@
     stable <- setdiff(names(model$priors), drop_ids)
     stable <- intersect(c(stable, vapply(split_units, `[[`, "", "total")), colnames(a$draws))
     nuisance <- draws[, stable, drop = FALSE]
+    bias_cols <- .iwmde_bias_nuisance(a, rows, drop_ids)
+    if (ncol(bias_cols)) nuisance <- cbind(nuisance, bias_cols)
     if (stats::sd(a_vec) > 0) {
       nuisance <- cbind(nuisance, ordered_rel_slope = a_vec)
     }

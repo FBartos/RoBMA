@@ -484,19 +484,18 @@ as.data.frame.summary.zplot_brma <- function(x, row.names = NULL, optional = FAL
   }
   pop <- .z_population(a, rows, extrapolate, depth, (vector || conditional_selected) && extrapolate)
   selected <- !extrapolate && !is.null(pop$selection)
+  w_grid <- NULL
+  studies <- NULL
   if (selected) {
     br <- if ("bias_indicator" %in% colnames(a$draws)) as.integer(a$draws[rows, "bias_indicator"]) else NULL
     w_grid <- .z_grid_weights(grid, side, a$bias, br, pop$selection$weights)
-    studies <- which(!a$bias$exempt)
+    storage.mode(w_grid) <- "double"
+    studies <- as.integer(which(!a$bias$exempt))
   }
-  slices <- vapply(seq_along(grid), function(j) {
-    values <- stats::dnorm(grid[j], pop$mu, pop$sd) * pop$inverse
-    if (selected && length(studies)) {
-      values[, studies] <- values[, studies, drop = FALSE] * w_grid[, j]
-    }
-    rowMeans(values)
-  }, numeric(length(rows)))
-  matrix(slices, nrow = length(rows))
+  mu_m <- pop$mu; storage.mode(mu_m) <- "double"
+  sd_m <- pop$sd; storage.mode(sd_m) <- "double"
+  inv_m <- pop$inverse; storage.mode(inv_m) <- "double"
+  .Call(C_rm_z_slices, as.double(grid), mu_m, sd_m, inv_m, w_grid, studies)
 }
 
 .chart_zlines <- function(object, probs = c(.025, .975),

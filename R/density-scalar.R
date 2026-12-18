@@ -327,7 +327,10 @@
   }
   nuisance <- if (method == "IWMDE") {
     stable <- setdiff(names(a$priors), c(moving, shared))
-    draws[, stable, drop = FALSE]
+    out_n <- draws[, stable, drop = FALSE]
+    bias_cols <- .iwmde_bias_nuisance(a, rows, c(moving, shared))
+    if (ncol(bias_cols)) out_n <- cbind(out_n, bias_cols)
+    out_n
   }
   .robma_ordinate_plan(x = x, log_kernel = kernel, gaussian = NULL, lower = lower, upper = upper,
                        nuisance = nuisance, inverse = inverse,

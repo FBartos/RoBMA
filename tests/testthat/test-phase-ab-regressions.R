@@ -411,3 +411,330 @@ test_that("ordinate plan merging recodes noncanonical strata and native selectio
   par_bad_sign15[[8L]][1L] <- 1.5
   expect_error(.Call(RoBMA:::C_rm_selection, y_sel, par_bad_sign15, FALSE), "Invalid selection inputs")
 })
+
+test_that("fixed-effects correlated-V brma.mv and bPET.mv support log_lik, marglik, and LOO (J == 0)", {
+  skip_on_cran()
+  set.seed(811L)
+  V <- matrix(c(0.05, 0.02, 0, 0,
+                0.02, 0.06, 0, 0,
+                0, 0, 0.04, 0.015,
+                0, 0, 0.015, 0.05), 4L, 4L)
+  d <- data.frame(yi = c(0.15, 0.25, -0.10, 0.05))
+  fit <- suppressWarnings(brma.mv(
+    yi = yi, V = V, measure = "SMD", data = d,
+    chains = 2L, adapt = 150L, burnin = 150L, sample = 200L, seed = 1L, silent = TRUE
+  ))
+  ll <- log_lik(fit)
+  expect_true(is.matrix(ll) && all(is.finite(ll)))
+  ml <- suppressWarnings(add_marglik(fit, repetitions = 1L, maxiter = 100L, silent = TRUE))
+  expect_true(is.finite(BayesTools::logml(ml)))
+  fl <- suppressWarnings(add_loo(fit))
+  expect_true(is.finite(loo::loo(fl)$estimates["elpd_loo", "Estimate"]))
+
+  fit_pet <- suppressWarnings(bPET.mv(
+    yi = yi, V = V, measure = "SMD", data = d,
+    chains = 2L, adapt = 150L, burnin = 150L, sample = 200L, seed = 2L, silent = TRUE
+  ))
+  expect_true(all(is.finite(log_lik(fit_pet))))
+  expect_true(is.finite(loo::loo(suppressWarnings(add_loo(fit_pet)))$estimates["elpd_loo", "Estimate"]))
+})
+
+test_that("C++20 post-fit kernels match exact R references across mv, selection, quantile, and z-slice paths", {
+  set.seed(812L)
+  # 1. rm_mv_block_score vs dense solve(M, rhs) for k = 1, 2, 4
+  N <- 4L; n <- 6L
+  V <- diag(c(0.04, 0.05, 0.06, 0.04)) + 0.01
+  K1 <- matrix(1, N, N)
+  K2 <- diag(N)
+  w <- cbind(rep(0.4, n), rep(0.6, n))
+  tau <- matrix(seq(0.1, 0.35, length.out = n), n, N)
+  res <- matrix(rnorm(n * N), n, N)
+  for (rows in list(1L, 1:2, 1:4)) {
+    got <- .Call(RoBMA:::C_rm_mv_block_score, res[, rows, drop = FALSE], V, list(K1, K2), w, tau, NULL, rows)
+    ref <- matrix(0, n, length(rows))
+    for (i in seq_len(n)) {
+      M <- V[rows, rows, drop = FALSE] + (tau[i, 1L]^2) * (w[i, 1L] * K1[rows, rows] + w[i, 2L] * K2[rows, rows])
+      ref[i, ] <- solve(M, res[i, rows])
+    }
+    expect_equal(got, ref, tolerance = 1e-12)
+  }
+
+  # 2. rm_normal_selection_loglik & rm_normal_selection_cond_loglik (modes 0-3, 3PSM & 4PSM)
+  y <- c(0.15, -0.05, 0.32, 0.08, 0.45)
+  se <- c(0.12, 0.18, 0.10, 0.22, 0.15)
+  n_d <- 12L
+  base_loc <- matrix(rnorm(n_d * 5L, 0.1, 0.1), n_d, 5L)
+  base_wit <- matrix(runif(n_d * 5L, 0.05, 0.3), n_d, 5L)
+  shift_m <- matrix(rnorm(n_d * 5L, 0.5, 0.2), n_d, 5L)
+  z_cuts <- c(Inf, 1.96, 1.2815515655446, -Inf)
+  exempt <- c(FALSE, TRUE, FALSE, FALSE, FALSE)
+  reg <- c(2L, 1L, 1L, 3L, 1L)
+  omega <- cbind(1, runif(n_d, 0.4, 0.9), runif(n_d, 0.1, 0.4))
+  obs_w <- c(1, 0.5, 1, 1.2, 0.8)
+  idx <- rep(seq_len(n_d), times = 3L)
+  del <- seq(-0.4, 0.4, length.out = length(idx))
+
+  # Mode 0: location shift
+  loc_exp <- base_loc[idx, , drop = FALSE] + del * shift_m[idx, , drop = FALSE]
+  ll_mat <- .Call(RoBMA:::C_rm_normal_selection_loglik, y, se, loc_exp, base_wit[idx, , drop = FALSE],
+                  z_cuts, 1.0, exempt, reg, omega[idx, , drop = FALSE], obs_w)
+  ll_cond <- .Call(RoBMA:::C_rm_normal_selection_cond_loglik, y, se, base_loc, base_wit,
+                   idx, del, shift_m, 0L, z_cuts, 1.0, exempt, reg, omega, obs_w)
+  expect_equal(ll_cond, rowSums(ll_mat), tolerance = 1e-12)
+
+  # Mode 1: constant within replacement
+  tau_new <- seq(0.05, 0.4, length.out = length(idx))
+  ll_mat1 <- .Call(RoBMA:::C_rm_normal_selection_loglik, y, se, base_loc[idx, , drop = FALSE],
+                   matrix(tau_new, length(idx), 5L), z_cuts, 1.0, exempt, reg, omega[idx, , drop = FALSE], obs_w)
+  ll_cond1 <- .Call(RoBMA:::C_rm_normal_selection_cond_loglik, y, se, base_loc, base_wit,
+                    idx, tau_new, NULL, 1L, z_cuts, 1.0, exempt, reg, omega, obs_w)
+  expect_equal(ll_cond1, rowSums(ll_mat1), tolerance = 1e-12)
+
+  # Mode 2: proportional within scaling
+  mult <- seq(0.5, 1.5, length.out = length(idx))
+  ll_mat2 <- .Call(RoBMA:::C_rm_normal_selection_loglik, y, se, base_loc[idx, , drop = FALSE],
+                   base_wit[idx, , drop = FALSE] * mult, z_cuts, 1.0, exempt, reg, omega[idx, , drop = FALSE], obs_w)
+  ll_cond2 <- .Call(RoBMA:::C_rm_normal_selection_cond_loglik, y, se, base_loc, base_wit,
+                    idx, mult, NULL, 2L, z_cuts, 1.0, exempt, reg, omega, obs_w)
+  expect_equal(ll_cond2, rowSums(ll_mat2), tolerance = 1e-12)
+
+  # Mode 3: exponential scale regression shift
+  ll_mat3 <- .Call(RoBMA:::C_rm_normal_selection_loglik, y, se, base_loc[idx, , drop = FALSE],
+                   base_wit[idx, , drop = FALSE] * exp(del * shift_m[idx, , drop = FALSE]),
+                   z_cuts, 1.0, exempt, reg, omega[idx, , drop = FALSE], obs_w)
+  ll_cond3 <- .Call(RoBMA:::C_rm_normal_selection_cond_loglik, y, se, base_loc, base_wit,
+                    idx, del, shift_m, 3L, z_cuts, 1.0, exempt, reg, omega, obs_w)
+  expect_equal(ll_cond3, rowSums(ll_mat3), tolerance = 1e-12)
+
+  # Verify against pure R .selection_parts + dnorm
+  fake_a <- list(y = y, se = se, bias = list(z = z_cuts, sign = 1, exempt = exempt, region = reg, cuts = c(0, 0.025, 0.1, 1)))
+  draws_fake <- omega
+  colnames(draws_fake) <- sprintf("omega[%d]", 1:3)
+  sd_tot <- sqrt(sweep(base_wit^2, 2L, se^2, "+"))
+  ref_ll <- matrix(stats::dnorm(rep(y, each = n_d), base_loc, sd_tot, log = TRUE), n_d, 5L) +
+    RoBMA:::.selection_parts(fake_a, draws_fake, base_loc, sd_tot)
+  ref_ll <- sweep(ref_ll, 2L, obs_w, "*")
+  got_ll <- .Call(RoBMA:::C_rm_normal_selection_loglik, y, se, base_loc, base_wit,
+                  z_cuts, 1.0, exempt, reg, omega, obs_w)
+  expect_equal(got_ll, ref_ll, tolerance = 1e-12)
+
+  # 3. rm_z_slices vs R loop
+  grid <- seq(-3, 3, length.out = 15L)
+  mu_z <- matrix(rnorm(8L * 4L), 8L, 4L)
+  sd_z <- matrix(runif(8L * 4L, 0.5, 1.5), 8L, 4L)
+  inv_z <- matrix(runif(8L * 4L, 0.8, 1.2), 8L, 4L)
+  w_g <- matrix(runif(8L * 15L, 0.2, 1.0), 8L, 15L)
+  got_zs <- .Call(RoBMA:::C_rm_z_slices, grid, mu_z, sd_z, inv_z, w_g, c(1L, 3L))
+  ref_zs <- matrix(0, 8L, 15L)
+  for (s in 1:4) {
+    mult_s <- if (s %in% c(1L, 3L)) w_g else 1
+    for (j in 1:15) {
+      ref_zs[, j] <- ref_zs[, j] + stats::dnorm(grid[j], mu_z[, s], sd_z[, s]) * inv_z[, s] *
+        (if (is.matrix(mult_s)) mult_s[, j] else 1)
+    }
+  }
+  expect_equal(got_zs, ref_zs / 4, tolerance = 1e-13)
+})
+
+test_that("rank-one GLS geometry matches dense GLS geometry and nested projection matches single vs multi-thread", {
+  set.seed(813L)
+  # Rank-one V = D + c^2 1 1'
+  k <- 6L
+  V_r1 <- diag(c(0.04, 0.05, 0.06, 0.04, 0.07, 0.05)) + 0.02
+  d <- data.frame(yi = c(0.1, 0.25, -0.05, 0.30, 0.18, 0.12), x = seq(-1, 1, length.out = k))
+  fit <- suppressWarnings(brma.mv(
+    yi = yi, V = V_r1, mods = ~ x, measure = "SMD", data = d,
+    chains = 2L, adapt = 100L, burnin = 100L, sample = 100L, seed = 3L, silent = TRUE
+  ))
+  a_r1 <- fit$analysis
+  a_dense <- as.list.environment(a_r1, all.names = TRUE)
+  a_dense$mv$rank_one <- NULL
+  rows_gls <- seq_len(nrow(a_r1$draws))
+  g_r1_m <- RoBMA:::.gls_geometry(a_r1, rows_gls, residuals = TRUE, depth = "marginal")
+  g_dn_m <- RoBMA:::.gls_geometry(a_dense, rows_gls, residuals = TRUE, depth = "marginal")
+  expect_equal(g_r1_m, g_dn_m, tolerance = 1e-11)
+  g_r1_e <- RoBMA:::.gls_geometry(a_r1, rows_gls, residuals = TRUE, depth = "estimate")
+  g_dn_e <- RoBMA:::.gls_geometry(a_dense, rows_gls, residuals = TRUE, depth = "estimate")
+  expect_equal(g_r1_e, g_dn_e, tolerance = 1e-11)
+
+  # 2-level nested selection projection: single-thread vs 2-thread batch exact agreement + density integrates to n
+  se <- c(0.30, 0.28, 0.32, 0.25, 0.29, 0.31)
+  corr <- matrix(0.5, 6L, 6L)
+  corr[1:3, 1:3] <- 0.7
+  corr[4:6, 4:6] <- 0.7
+  diag(corr) <- 1.0
+  I_nest <- outer(se, se) * corr + diag(0.12, 6L)
+  H_nest <- matrix(0.02, 6L, 6L)
+  par_nest <- list(
+    rep(0.15, 6L),
+    as.numeric(I_nest),
+    se,
+    1.96,
+    c(1, 0.4),
+    c(1, 2),
+    rep(1, 6L),
+    c(1, 0, 512, 8192, 8, 5e-3, 1),
+    0
+  )
+  z <- seq(-8, 8, length.out = 201L)
+  side <- integer(length(z))
+  p_one <- .Call(RoBMA:::C_rm_projection, par_nest, H_nest, z, side)
+  expect_true(is.numeric(p_one) && length(p_one) == length(z) && all(is.finite(p_one)) && all(p_one >= 0))
+  # Trapezoid integral of sum of n=6 normalized marginal z-densities equals 6
+  dz <- z[2L] - z[1L]
+  area <- sum(0.5 * (p_one[-1L] + p_one[-length(p_one)]) * dz)
+  expect_equal(area, 6.0, tolerance = 0.02)
+
+  tasks <- list(list(par_nest, H_nest), list(par_nest, H_nest), list(par_nest, H_nest))
+  b1 <- .Call(RoBMA:::C_rm_projection_batch, tasks, z, side, 1L)
+  b2 <- .Call(RoBMA:::C_rm_projection_batch, tasks, z, side, 2L)
+  expect_equal(b1[, 1L], p_one, tolerance = 1e-14)
+  expect_equal(b1, b2, tolerance = 1e-14)
+
+  # Recycled plot aesthetics on multi-series factor curves
+  df3 <- data.frame(yi = c(0.1, 0.2, 0.3, 0.0, 0.15, 0.25), sei = rep(0.2, 6L),
+                    grp = factor(rep(c("a", "b", "c"), 2L)))
+  fit3 <- suppressWarnings(brma(
+    yi = yi, sei = sei, mods = ~ grp, data = df3, measure = "SMD",
+    prior_heterogeneity = prior("point", list(0)),
+    chains = 1L, adapt = 80L, burnin = 80L, sample = 80L, seed = 11L, silent = TRUE
+  ))
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  expect_no_error(plot(fit3, parameter = "grp", col = c("green", "blue"), lty = c(1, 2)))
+})
+
+test_that("C_rm_mv_gaussian_normal_eq matches dense R Cholesky and nested publication RNG matches exact moments", {
+  set.seed(821L)
+  # 1. C_rm_mv_gaussian_normal_eq vs dense forwardsolve(t(chol(M)), cbind(theta, resid))
+  part <- list(1:3, 4L, 5:8)
+  N <- 8L
+  n_d <- 10L
+  V <- matrix(0, N, N)
+  K1 <- matrix(0, N, N)
+  K2 <- diag(N)
+  for (blk in part) {
+    k <- length(blk)
+    A <- matrix(rnorm(k * k), k, k)
+    V[blk, blk] <- crossprod(A) / k + diag(0.1, k)
+    K1[blk, blk] <- 1
+  }
+  theta <- matrix(rnorm(n_d * N), n_d, N)
+  resid <- matrix(rnorm(n_d * N), n_d, N)
+  w <- cbind(runif(n_d, 0.2, 0.8), runif(n_d, 0.2, 0.8))
+  tau <- matrix(runif(n_d * N, 0.1, 0.5), n_d, N)
+
+  got <- .Call(RoBMA:::C_rm_mv_gaussian_normal_eq, theta, resid, V, list(K1, K2), w, tau, NULL, part)
+  ref <- matrix(0, n_d, 2L)
+  for (i in seq_len(n_d)) {
+    G <- (tcrossprod(tau[i, ]) * (w[i, 1L] * K1 + w[i, 2L] * K2))
+    wh <- forwardsolve(t(chol(V + G)), cbind(theta[i, ], resid[i, ]))
+    ref[i, 1L] <- sum(wh[, 1L]^2)
+    ref[i, 2L] <- sum(wh[, 1L] * wh[, 2L])
+  }
+  expect_equal(got, ref, tolerance = 1e-12)
+
+  # Fixed-effects (J == 0) path
+  got0 <- .Call(RoBMA:::C_rm_mv_gaussian_normal_eq, theta, resid, V, list(), NULL, NULL, NULL, part)
+  ref0 <- matrix(0, n_d, 2L)
+  L0 <- t(chol(V))
+  for (i in seq_len(n_d)) {
+    wh <- forwardsolve(L0, cbind(theta[i, ], resid[i, ]))
+    ref0[i, 1L] <- sum(wh[, 1L]^2)
+    ref0[i, 2L] <- sum(wh[, 1L] * wh[, 2L])
+  }
+  expect_equal(got0, ref0, tolerance = 1e-12)
+
+  # 2. .publication_nested detection + .publication_tilt_nested exactness vs rejection benchmark
+  se_n <- c(0.25, 0.30, 0.28, 0.32, 0.26, 0.29)
+  corr <- matrix(0.5, 6L, 6L)
+  corr[1:3, 1:3] <- 0.7
+  corr[4:6, 4:6] <- 0.7
+  diag(corr) <- 1.0
+  M_n <- outer(se_n, se_n) * corr + diag(0.08, 6L)
+  plan_n <- RoBMA:::.publication_nested(M_n, se_n)
+  expect_false(is.null(plan_n))
+  expect_equal(length(plan_n$groups), 2L)
+
+  mu_n <- rep(0.15, 6L)
+  b_n <- list(z = c(Inf, stats::qnorm(0.975), -Inf), sign = 1)
+  w_n <- c(1, 0.4)
+  elig_n <- rep(TRUE, 6L)
+  # Draw 1500 samples from .publication_tilt_nested and verify against brute-force Gaussian rejection
+  draws_nest <- t(replicate(1500L, RoBMA:::.publication_tilt_nested(mu_n, plan_n, se_n, b_n, w_n, elig_n, 4096L)))
+  expect_true(all(is.finite(draws_nest)))
+  L_n <- t(chol(M_n))
+  Z_raw <- matrix(stats::rnorm(6L * 30000L), 6L, 30000L)
+  Y_raw <- mu_n + L_n %*% Z_raw
+  sig_cnt <- colSums(Y_raw > stats::qnorm(0.975) * se_n)
+  wt_raw <- w_n[2L]^(6L - sig_cnt)
+  wt_raw <- wt_raw / sum(wt_raw)
+  ref_mean <- as.numeric(Y_raw %*% wt_raw)
+  expect_equal(colMeans(draws_nest), ref_mean, tolerance = 0.04)
+
+  # Also test non-monotone weights on 2-level nested covariance
+  b_nm <- list(z = c(Inf, 1.96, 0.5, -Inf), sign = 1)
+  w_nm <- c(0.5, 1.0, 0.3)
+  y_nm <- RoBMA:::.publication_tilt_nested(mu_n, plan_n, se_n, b_nm, w_nm, elig_n, 4096L)
+  expect_length(y_nm, 6L)
+  expect_true(all(is.finite(y_nm)))
+
+  # 3. C_rm_selected_joint_rng_block batched C++ matches exact moments for 2-level nested and 1-factor
+  n_rep <- 1500L
+  cov_list <- rep(list(M_n), n_rep)
+  mu_mat <- matrix(rep(mu_n, each = n_rep), n_rep, 6L)
+  w_mat <- matrix(rep(w_n, each = n_rep), n_rep, 2L)
+  res_cpp <- .Call(
+    RoBMA:::C_rm_selected_joint_rng_block,
+    mu_mat, cov_list, seq_len(n_rep), seq_len(6L), se_n, b_n$z, 1.0, w_mat, elig_n, 4096.0
+  )
+  expect_true(all(res_cpp$handled))
+  expect_equal(colMeans(res_cpp$out), ref_mean, tolerance = 0.04)
+
+  # Singular matrix is gracefully left unhandled for R fallback
+  M_sing <- matrix(0.1, 6L, 6L)
+  res_sing <- .Call(
+    RoBMA:::C_rm_selected_joint_rng_block,
+    mu_mat[1:2, , drop = FALSE], list(M_sing, M_sing), 1:2, seq_len(6L), se_n, b_n$z, 1.0,
+    w_mat[1:2, , drop = FALSE], elig_n, 4096.0
+  )
+  expect_false(any(res_sing$handled))
+
+  # 4. Exact Gaussian retained-location conditioning for qCMDE on selection MV model
+  set.seed(823L)
+  d_sel <- data.frame(
+    yi = rnorm(12L, 0.25, 0.35),
+    vi = rep(0.05, 12L),
+    study = factor(rep(1:4, each = 3L)),
+    esid = factor(seq_len(12L))
+  )
+  V_sel <- diag(d_sel$vi)
+  for (s in 1:4) {
+    idx_s <- which(d_sel$study == s)
+    V_sel[idx_s, idx_s] <- 0.5 * sqrt(outer(d_sel$vi[idx_s], d_sel$vi[idx_s]))
+    diag(V_sel)[idx_s] <- d_sel$vi[idx_s]
+  }
+  f_sel <- suppressWarnings(bselmodel.mv(
+    yi = yi, V = V_sel, random = ~ 1 | study / esid, data = d_sel, measure = "SMD",
+    prior_bias = prior_weightfunction(steps = 0.025, weights = wf_fixed(c(1, 0.5))),
+    chains = 2L, adapt = 150L, burnin = 150L, sample = 200L, seed = 8L, silent = TRUE
+  ))
+  a_sel <- f_sel$analysis
+  pl_q <- RoBMA:::.ordinate_plan(a_sel, c(mu_intercept = 1), seq_len(nrow(a_sel$draws)), "qCMDE")
+  expect_gt(sum(!is.na(pl_q$gaussian[, 1L])), 0L)
+  h_q <- suppressWarnings(hypothesis(f_sel, "mu = 0 vs mu != 0", density_method = "qCMDE",
+                                     density_control = list(samples = 200L), seed = 1L))
+  expect_true(is.finite(h_q$BF) && h_q$BF > 0)
+
+  # Regression designs must not apply retained-location qCMDE conditioning (collinear moderators)
+  d_sel$grp <- factor(rep(c("a", "b"), each = 6L))
+  f_sel_reg <- suppressWarnings(bselmodel.mv(
+    yi = yi, V = V_sel, mods = ~ grp, random = ~ 1 | study / esid, data = d_sel, measure = "SMD",
+    prior_bias = prior_weightfunction(steps = 0.025, weights = wf_fixed(c(1, 0.5))),
+    chains = 2L, adapt = 100L, burnin = 100L, sample = 150L, seed = 9L, silent = TRUE
+  ))
+  a_sel_reg <- f_sel_reg$analysis
+  w_ref <- stats::setNames(c(1, rep(0, length(a_sel_reg$design$ids) - 1L)), a_sel_reg$design$ids)
+  pl_reg <- RoBMA:::.ordinate_plan(a_sel_reg, w_ref, seq_len(nrow(a_sel_reg$draws)), "qCMDE")
+  expect_true(all(is.na(pl_reg$gaussian[, 1L])))
+})

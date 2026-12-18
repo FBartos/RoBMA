@@ -260,15 +260,33 @@ struct Event {
     det_event.forced_bin = det_bins.data();
     return ll + observed() - normalize(det_event, location.data(), a.inner_cov, Gaussian(n, a.inner_cov, true));
   }
+  struct NestedPlan {
+    bool valid = false;
+    bool scaled = false;
+    double common = 0.0, parent = 0.0, min_width = 0.0;
+    Vec unit, sd, inv_sd, se_u, extra;
+    std::vector<int> owner;
+    std::vector<std::vector<int>> groups;
+  };
   struct SelectedCovEntry {
     int n = 0;
     std::uint64_t sig = 0;
     Vec cov;
+    Vec se_cached;
     bool is_r1 = false;
     Vec r1_load, r1_sd;
+    NestedPlan nested;
     std::unique_ptr<Gaussian> g;
   };
-  static std::uint64_t cov_sig(int n, const double* cov) {
+  static bool detect_nested_plan(const double* cov, const double* se, int n, bool scaled, NestedPlan& out);
+  std::string_view write_cache_key_nested(char* stack_buf, std::size_t stack_cap, std::string& heap_buf,
+                                          const double* mu, const NestedPlan& plan,
+                                          const double* sd_override, const rm::Grid* grid) const;
+  double eval_nested_plan(const double* mu, const double* cov, const NestedPlan& plan,
+                          const double* sd_override, double min_width_override, int max_rules) const;
+  double normalizer_nested(const double* mu, const double* cov, const NestedPlan& plan) const;
+  double proposal_nested(const double* mu, const double* cov, const NestedPlan& plan, rm::Surrogate& request) const;
+  static std::uint64_t cov_sig(int n, const double* cov, const double* se) {
     std::uint64_t h = 1469598103934665603ULL;
     auto mix = [&](std::uint64_t x) { h ^= x; h *= 1099511628211ULL; };
     mix(static_cast<std::uint64_t>(n));
@@ -276,6 +294,11 @@ struct Event {
     for (std::size_t i = 0; i < nn; ++i) {
       std::uint64_t b = 0;
       std::memcpy(&b, cov + i, sizeof(b));
+      mix(b);
+    }
+    for (int i = 0; i < n; ++i) {
+      std::uint64_t b = 0;
+      std::memcpy(&b, se + i, sizeof(b));
       mix(b);
     }
     return h;

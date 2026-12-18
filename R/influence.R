@@ -57,6 +57,127 @@ vif <- function(object, ...) UseMethod("vif")
         keep
       }
     }
+    if (!independent && !is.null(a$V) && !is.null(a$mv$rank_one)) {
+      if (any(w != 1)) .unsupported("Weighted known-covariance diagnostics")
+      plan <- a$mv$rank_one
+      l <- plan$loading
+      d_v <- plan$diagonal
+      kern <- plan$kernel
+      r_idx <- rows[group$index]
+      tau_g <- tau[r_idx, , drop = FALSE]
+      n_g <- length(r_idx)
+      d_mat <- sweep(sweep(tau_g^2, 2L, kern, "*"), 2L, d_v, "+")
+      if (any(!is.finite(d_mat) | d_mat <= 0)) .precision_unavailable(r_idx[1L], 0)
+      sum_l2 <- sum(l^2)
+      row_bound <- apply(d_mat, 1L, max) + sum_l2
+      bad_cond <- which(apply(d_mat, 1L, min) <= 2e-10 * row_bound)
+      for (b_i in bad_cond) .precision(diag(d_mat[b_i, ], k) + tcrossprod(l), r_idx[b_i])
+      is_est <- identical(depth, "estimate")
+      if (residuals) exact_mask <- rows_exact & (rank == k | (l == 0) | sum(l != 0) <= 1L)
+      if (rank == 1L) {
+        b1 <- basis[, 1L]
+        inv_d <- 1 / d_mat
+        u_mat <- sweep(inv_d, 2L, l, "*")
+        denom <- 1 + as.numeric(u_mat %*% l)
+        b_inv <- sweep(inv_d, 2L, b1, "*")
+        u_b <- as.numeric(u_mat %*% b1)
+        g_mat <- b_inv - sweep(u_mat, 1L, u_b / denom, "*")
+        s_vec <- as.numeric(g_mat %*% b1)
+        if (any(!is.finite(s_vec) | s_vec <= 0)) .unsupported("An ill-conditioned GLS design")
+        inv_sqrt_s <- 1 / sqrt(s_vec)
+        px_mat <- sweep(g_mat, 1L, inv_sqrt_s, "*")
+        x_mat <- outer(inv_sqrt_s, b1)
+        totals[, "hat"] <- totals[, "hat"] + colSums(x_mat * px_mat)
+        if (residuals) {
+          px_y <- as.numeric(px_mat %*% a$y)
+          res_mat <- sweep(-sweep(x_mat, 1L, px_y, "*"), 2L, a$y, "+")
+          v_mat <- sweep(d_mat, 2L, l^2, "+") - x_mat^2
+          if (is_est) {
+            u_res <- rowSums(u_mat * res_mat)
+            m_inv_res <- inv_d * res_mat - sweep(u_mat, 1L, u_res / denom, "*")
+            l_minv_res <- as.numeric(m_inv_res %*% l)
+            res_mat <- sweep(m_inv_res, 2L, d_v, "*") + outer(l_minv_res, l)
+            diag_minv <- inv_d - sweep(u_mat^2, 1L, denom, "/")
+            minv_l <- sweep(u_mat, 1L, denom, "/")
+            l_minv_l <- (denom - 1) / denom
+            diag_vmv <- sweep(diag_minv, 2L, d_v^2, "*") +
+              sweep(minv_l, 2L, 2 * d_v * l, "*") + outer(l_minv_l, l^2)
+            l_px <- as.numeric(px_mat %*% l)
+            vpx <- sweep(px_mat, 2L, d_v, "*") + outer(l_px, l)
+            v_mat <- diag_vmv - vpx^2
+          }
+          if (any(exact_mask)) {
+            res_mat[, exact_mask] <- 0
+            v_mat[, exact_mask] <- 0
+          }
+          if (any(!is.finite(v_mat)) || any(v_mat[, !exact_mask, drop = FALSE] <= 0)) {
+            .unsupported("Unresolved GLS residual variance")
+          }
+          se_mat <- sqrt(v_mat)
+          z_mat <- matrix(NA_real_, n_g, k)
+          z_mat[, !exact_mask] <- res_mat[, !exact_mask, drop = FALSE] / se_mat[, !exact_mask, drop = FALSE]
+          totals[, "resid"] <- totals[, "resid"] + colSums(res_mat)
+          totals[, "se"] <- totals[, "se"] + colSums(se_mat)
+          totals[, "z"] <- totals[, "z"] + colSums(z_mat)
+        }
+      } else {
+        for (idx_row in seq_len(n_g)) {
+          d_i <- d_mat[idx_row, ]
+          inv_d <- 1 / d_i
+          u <- l * inv_d
+          denom <- 1 + sum(l * u)
+          G <- inv_d * basis - outer(u, as.numeric(crossprod(u, basis)) / denom)
+          S <- crossprod(basis, G)
+          rc_s <- rcond(S)
+          if (!is.finite(rc_s) || rc_s <= 1e-24) .unsupported("An ill-conditioned GLS design")
+          R_s <- tryCatch(chol(S), error = function(e) .unsupported("An ill-conditioned GLS design"))
+          X <- t(backsolve(R_s, t(basis), transpose = TRUE))
+          PX <- t(backsolve(R_s, t(G), transpose = TRUE))
+          totals[, "hat"] <- totals[, "hat"] + rowSums(X * PX)
+          if (!residuals) next
+          residual <- drop(a$y - X %*% crossprod(PX, a$y))
+          v <- (d_i + l^2) - rowSums(X^2)
+          if (is_est) {
+            m_inv_res <- inv_d * residual - u * (sum(u * residual) / denom)
+            residual <- d_v * m_inv_res + l * sum(l * m_inv_res)
+            diag_minv <- inv_d - (u^2) / denom
+            minv_l <- u / denom
+            l_minv_l <- (denom - 1) / denom
+            diag_vmv <- d_v^2 * diag_minv + 2 * d_v * l * minv_l + l^2 * l_minv_l
+            VPX <- d_v * PX + outer(l, as.numeric(crossprod(l, PX)))
+            v <- diag_vmv - rowSums(VPX^2)
+          }
+          residual[exact_mask] <- v[exact_mask] <- 0
+          if (any(!is.finite(v)) || any(v[!exact_mask] <= 0)) .unsupported("Unresolved GLS residual variance")
+          se <- sqrt(v)
+          z <- rep(NA_real_, k)
+          z[!exact_mask] <- residual[!exact_mask] / se[!exact_mask]
+          totals[, 2:4] <- totals[, 2:4] + cbind(residual, se, z)
+        }
+      }
+      next
+    }
+    if (!independent && !is.null(a$V)) {
+      if (any(w != 1)) .unsupported("Weighted known-covariance diagnostics")
+      storage.mode(weights) <- "double"
+      storage.mode(basis) <- "double"
+      owner <- if (is.list(tau)) as.integer(.block_owner(a)) else NULL
+      part <- lapply(a$mv$partition, as.integer)
+      res_cpp <- .Call(
+        C_rm_mv_gls_geometry,
+        as.double(a$y), V, a$mv$kernel, weights, tau, owner, part, basis,
+        as.integer(rows[group$index]), isTRUE(residuals),
+        identical(depth, "estimate"),
+        if (residuals) as.logical(rows_exact) else NULL
+      )
+      if (is.list(res_cpp) && !is.null(res_cpp$error)) {
+        if (identical(res_cpp$error, "precision")) .precision_unavailable(res_cpp$draw, res_cpp$value)
+        if (identical(res_cpp$error, "ill_conditioned")) .unsupported("An ill-conditioned GLS design")
+        .unsupported("Unresolved GLS residual variance")
+      }
+      totals <- totals + res_cpp
+      next
+    }
     for (i in rows[group$index]) {
       if (independent) {
         variance <- tau[i, ]^2 + a$se^2

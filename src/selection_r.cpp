@@ -478,7 +478,8 @@ extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP th
     }
 
     auto eval_one = [&](int i, Vec& loc_row, Vec& cov_buf, Vec& omega_row, Vec& rank_row,
-                        Vec& opt_buf, Vec& refl_row, Vec& g_buf, Vec& eps_row) -> double {
+                        Vec& opt_buf, Vec& refl_row, Vec& g_buf, Vec& eps_row,
+                        Args& args, Index& lengths) -> double {
       const int br = branch_ptr[i] - 1;
       for (int j = 0; j < m; ++j) loc_row[static_cast<std::size_t>(j)] = loc_ptr[static_cast<std::size_t>(j) * n_rows + i];
       cov_spec.assemble(i, n_rows, m, cov_buf.data());
@@ -500,10 +501,8 @@ extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP th
       opt_buf[1] = is_best ? (has_pub ? 2.0 : 1.0) : 0.0;
       if (is_best && has_pub) std::copy_n(pub_ptr, m, opt_buf.data() + 7);
 
-      Args args;
-      Index lengths;
-      args.reserve(conditioned ? 12 : 9);
-      lengths.reserve(conditioned ? 12 : 9);
+      args.clear();
+      lengths.clear();
       args.push_back(loc_row.data()); lengths.push_back(static_cast<unsigned long>(m));
       args.push_back(cov_buf.data()); lengths.push_back(static_cast<unsigned long>(m) * static_cast<unsigned long>(m));
       args.push_back(se_ptr); lengths.push_back(static_cast<unsigned long>(m));
@@ -532,28 +531,41 @@ extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP th
     };
 
     const std::size_t mm = static_cast<std::size_t>(m) * static_cast<std::size_t>(m);
-    const int threads = std::min(INTEGER(threads_sexp)[0], n_rows);
+    const int req_threads = INTEGER(threads_sexp)[0];
+    const int threads = (n_rows < 32) ? 1 : std::min(req_threads, std::max(1, n_rows / 16));
     if (threads <= 1) {
       Vec loc_row(static_cast<std::size_t>(m)), cov_buf(mm), omega_row(static_cast<std::size_t>(bins)),
           rank_row(static_cast<std::size_t>(bins)), opt_buf(static_cast<std::size_t>(7 + m)),
           refl_row(static_cast<std::size_t>(std::max(0, bins - 1))),
           g_buf(conditioned ? mm : 0), eps_row(conditioned ? static_cast<std::size_t>(2 * m) : 0);
+      Args args;
+      Index lengths;
+      args.reserve(conditioned ? 12 : 9);
+      lengths.reserve(conditioned ? 12 : 9);
       for (int i = 0; i < n_rows; ++i) {
-        out_ptr[i] = eval_one(i, loc_row, cov_buf, omega_row, rank_row, opt_buf, refl_row, g_buf, eps_row);
+        out_ptr[i] = eval_one(i, loc_row, cov_buf, omega_row, rank_row, opt_buf, refl_row, g_buf, eps_row, args, lengths);
       }
     } else {
       std::vector<std::exception_ptr> errors(static_cast<std::size_t>(threads));
-      auto work = [&](int start) {
+      auto work = [&](int tid) {
         try {
           Vec loc_row(static_cast<std::size_t>(m)), cov_buf(mm), omega_row(static_cast<std::size_t>(bins)),
               rank_row(static_cast<std::size_t>(bins)), opt_buf(static_cast<std::size_t>(7 + m)),
               refl_row(static_cast<std::size_t>(std::max(0, bins - 1))),
               g_buf(conditioned ? mm : 0), eps_row(conditioned ? static_cast<std::size_t>(2 * m) : 0);
-          for (int i = start; i < n_rows; i += threads) {
-            out_ptr[i] = eval_one(i, loc_row, cov_buf, omega_row, rank_row, opt_buf, refl_row, g_buf, eps_row);
+          Args args;
+          Index lengths;
+          args.reserve(conditioned ? 12 : 9);
+          lengths.reserve(conditioned ? 12 : 9);
+          // Contiguous row chunks keep repeated covariance rows on the same
+          // thread, maximizing thread_local SelectedCovEntry cache hits.
+          const int begin = static_cast<int>((static_cast<std::int64_t>(tid) * n_rows) / threads);
+          const int end   = static_cast<int>((static_cast<std::int64_t>(tid + 1) * n_rows) / threads);
+          for (int i = begin; i < end; ++i) {
+            out_ptr[i] = eval_one(i, loc_row, cov_buf, omega_row, rank_row, opt_buf, refl_row, g_buf, eps_row, args, lengths);
           }
         } catch (...) {
-          errors[static_cast<std::size_t>(start)] = std::current_exception();
+          errors[static_cast<std::size_t>(tid)] = std::current_exception();
         }
       };
       std::vector<std::thread> pool;
@@ -617,4 +629,106 @@ extern "C" SEXP rm_projection(SEXP par, SEXP H, SEXP z, SEXP side) {
   UNPROTECT(1);
   if (problem[0]) Rf_error("%s", problem);
   return complete ? result : R_NilValue;
+}
+
+extern "C" SEXP rm_projection_batch(SEXP tasks_s, SEXP z_s, SEXP side_s, SEXP threads_s) {
+  if (TYPEOF(tasks_s) != VECSXP || TYPEOF(z_s) != REALSXP || TYPEOF(side_s) != INTSXP ||
+      !XLENGTH(z_s) || XLENGTH(z_s) != XLENGTH(side_s) || XLENGTH(z_s) > 100000000 ||
+      TYPEOF(threads_s) != INTSXP || XLENGTH(threads_s) != 1 || INTEGER(threads_s)[0] < 1) {
+    Rf_error("Invalid selection projection batch inputs");
+  }
+  const int n_tasks = static_cast<int>(XLENGTH(tasks_s));
+  const int nz = static_cast<int>(XLENGTH(z_s));
+  const double* z_ptr = REAL(z_s);
+  const int* side_ptr = INTEGER(side_s);
+  SEXP out_s = PROTECT(Rf_allocMatrix(REALSXP, nz, n_tasks));
+  double* out_ptr = REAL(out_s);
+  if (n_tasks == 0) {
+    UNPROTECT(1);
+    return out_s;
+  }
+
+  struct ProjItem {
+    Args p;
+    Index lengths;
+    const double* H = nullptr;
+    int m = 0, bins = 0;
+  };
+  char problem[512] = {};
+  try {
+    std::vector<ProjItem> items(static_cast<std::size_t>(n_tasks));
+    for (int t = 0; t < n_tasks; ++t) {
+      SEXP item = VECTOR_ELT(tasks_s, t);
+      if (TYPEOF(item) != VECSXP || XLENGTH(item) != 2) {
+        throw std::invalid_argument("Invalid projection batch task");
+      }
+      SEXP par = VECTOR_ELT(item, 0);
+      SEXP H_s = VECTOR_ELT(item, 1);
+      if (TYPEOF(par) != VECSXP || XLENGTH(par) != 9 || TYPEOF(H_s) != REALSXP) {
+        throw std::invalid_argument("Invalid projection batch task inputs");
+      }
+      ProjItem& pi = items[static_cast<std::size_t>(t)];
+      pi.p.reserve(9);
+      pi.lengths.reserve(9);
+      for (int k = 0; k < 9; ++k) {
+        SEXP part = VECTOR_ELT(par, k);
+        if (TYPEOF(part) != REALSXP || XLENGTH(part) > 100000000) {
+          throw std::invalid_argument("Invalid projection parameter");
+        }
+        pi.p.push_back(REAL(part));
+        pi.lengths.push_back(XLENGTH(part));
+      }
+      if (!SelectionArgs::check_lengths(pi.lengths) ||
+          !SelectionArgs::check_values(pi.p, pi.lengths) ||
+          XLENGTH(H_s) != XLENGTH(VECTOR_ELT(par, static_cast<R_xlen_t>(arg_idx(SelectionArg::kCov)))) ||
+          pi.lengths[arg_idx(SelectionArg::kMean)] * double(nz) > 100000000.) {
+        throw std::invalid_argument("Invalid dimensions for the selection projection");
+      }
+      pi.H = REAL(H_s);
+      pi.m = static_cast<int>(pi.lengths[arg_idx(SelectionArg::kMean)]);
+      pi.bins = static_cast<int>(pi.lengths[arg_idx(SelectionArg::kWeights)]);
+    }
+
+    auto run_one = [&](int t) {
+      const ProjItem& pi = items[static_cast<std::size_t>(t)];
+      const SelectionArgs sa = SelectionArgs::from_args(pi.p);
+      Event event{pi.m, pi.bins, sa};
+      Projection task(event, sa.mean, z_ptr, nz, side_ptr);
+      double* dst = out_ptr + static_cast<std::size_t>(t) * static_cast<std::size_t>(nz);
+      const bool ok = task.setup(pi.H, sa.cov) && task.run(dst);
+      if (!ok) {
+        std::fill(dst, dst + nz, NA_REAL);
+      }
+    };
+
+    const int threads = std::min(INTEGER(threads_s)[0], n_tasks);
+    if (threads <= 1) {
+      for (int t = 0; t < n_tasks; ++t) run_one(t);
+    } else {
+      std::vector<std::exception_ptr> errors(static_cast<std::size_t>(threads));
+      auto work = [&](int start) {
+        try {
+          for (int t = start; t < n_tasks; t += threads) run_one(t);
+        } catch (...) {
+          errors[static_cast<std::size_t>(start)] = std::current_exception();
+        }
+      };
+      std::vector<std::thread> pool;
+      pool.reserve(static_cast<std::size_t>(threads - 1));
+      try {
+        for (int k = 1; k < threads; ++k) pool.emplace_back(work, k);
+        work(0);
+      } catch (...) {
+        for (auto& th : pool) th.join();
+        throw;
+      }
+      for (auto& th : pool) th.join();
+      for (auto& err : errors) if (err) std::rethrow_exception(err);
+    }
+  } catch (const std::exception& e) {
+    std::snprintf(problem, sizeof(problem), "%s", e.what());
+  }
+  UNPROTECT(1);
+  if (problem[0]) Rf_error("%s", problem);
+  return out_s;
 }

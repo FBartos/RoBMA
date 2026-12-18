@@ -113,41 +113,10 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
       !nrow(location) || any(!is.finite(location)) || any(!is.finite(scale) | scale < 0)) {
     .invalid("A predictive mixture requires aligned finite locations and nonnegative scales.")
   }
-  out <- matrix(NA_real_, ncol(location), length(probs),
-                dimnames = list(colnames(location), if (length(probs)) paste0("PI_", probs)))
-  for (j in seq_len(ncol(location))) {
-    mu <- location[, j]
-    tau <- scale[, j]
-    normal <- tau > 0
-    for (i in seq_along(probs)) {
-      p <- probs[i]
-      quantiles <- mu
-      quantiles[normal] <- stats::qnorm(p, mu[normal], tau[normal])
-      left <- min(quantiles)
-      right <- max(quantiles)
-      if (p == 0 || p == 1 || left == right) {
-        out[j, i] <- if (p == 0) left else right
-        next
-      }
-      if (!any(normal)) {
-        out[j, i] <- stats::quantile(mu, p, type = 1L, names = FALSE)
-        next
-      }
-      for (step in seq_len(90L)) {
-        mid <- left / 2 + right / 2
-        if (mid == left || mid == right) break
-        if (p <= .5) {
-          above <- sum(stats::pnorm(mid, mu[normal], tau[normal])) +
-            sum(mu[!normal] <= mid) >= p * length(mu)
-        } else {
-          above <- sum(stats::pnorm(mid, mu[normal], tau[normal], lower.tail = FALSE)) +
-            sum(mu[!normal] > mid) <= (1 - p) * length(mu)
-        }
-        if (above) right <- mid else left <- mid
-      }
-      out[j, i] <- right
-    }
-  }
+  storage.mode(location) <- "double"
+  storage.mode(scale) <- "double"
+  out <- .Call(C_rm_mixture_intervals, location, scale, as.double(probs))
+  dimnames(out) <- list(colnames(location), if (length(probs)) paste0("PI_", probs))
   if (!is.null(transform)) {
     to <- if (is.null(transform$output_measure)) transform$measure else .normalize_effect_measure(transform$output_measure)
     link <- .normalize_effect_transform(transform$transform)
@@ -391,11 +360,17 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .975), conditional
     return(cbind((u * residual[, 1L] - b * residual[, 2L]) / det,
                  (v * residual[, 2L] - b * residual[, 1L]) / det))
   }
-  for (i in seq_len(n)) {
-    M <- .mv_covariance(a, .mv_row_scales(tau, i), weights[i, ], rows)
-    residual[i, ] <- drop(.precision(M, i) %*% residual[i, ])
+  storage.mode(residual) <- "double"
+  storage.mode(weights) <- "double"
+  owner <- if (is.list(tau)) as.integer(.block_owner(a)) else NULL
+  res_cpp <- .Call(
+    C_rm_mv_block_score,
+    residual, a$V, a$mv$kernel, weights, tau, owner, as.integer(rows)
+  )
+  if (is.list(res_cpp) && identical(res_cpp$error, "precision")) {
+    .precision_unavailable(res_cpp$draw, res_cpp$value)
   }
-  residual
+  res_cpp
 }
 
 .mv_random_shifts <- function(a, delta, tau) {

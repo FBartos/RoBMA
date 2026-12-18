@@ -63,6 +63,18 @@
   .plot_require(is.finite(lo) && is.finite(hi) && cdf(hi) >= max(probs),
                 "Predictive quantiles lie outside the available bracket.")
   minimum <- cdf(lo)
+  if (any(minimum >= probs) && !any(atom_x == lo)) {
+    .plot_require(FALSE, "Cannot bracket a predictive quantile.")
+  }
+  if (selected) {
+    storage.mode(adjusted) <- "double"
+    return(.Call(
+      C_rm_selected_mixture_quantiles,
+      as.double(probs), as.double(mu), as.double(sd), adjusted,
+      as.double(mix$limit), as.double(prefix),
+      as.double(atom_x), as.double(atom_w), as.double(lo), as.double(hi)
+    ))
+  }
   vapply(probs, function(q) {
     if (minimum >= q) {
       .plot_require(any(atom_x == lo), "Cannot bracket a predictive quantile.")

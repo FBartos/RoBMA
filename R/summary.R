@@ -610,11 +610,11 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
   hidden <- unique(c(names(a$mv$component_plan$laws), names(a$mv$structure$laws)))
   axes <- axes[!names(axes) %in% hidden]
   title <- function(key) {
-    if (key %in% names(a$mv$gate_labels)) return(paste0("Random effect (", .gate_label(a$mv,key), ")"))
+    if (key %in% names(a$mv$gate_labels)) return(paste0("Random: ", .gate_label(a$mv, key)))
     if (key == "rho") return("Heterogeneity allocation")
     if (startsWith(key, "scale:")) return(paste0("Scale: ", substring(key,7L)))
     if (key %in% vapply(a$component_scale$roots, function(root) root$id, "")) {
-      return(paste0("Random effect (", substring(key,5L), ")"))
+      return(paste0("Random: ", substring(key, 5L)))
     }
     if (key == "tau" && length(a$mv$switches)) return("Heterogeneity slab")
     .component_name(key)

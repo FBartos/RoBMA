@@ -1,5 +1,6 @@
 .ordinate_plan <- function(a, weights, rows, method, at = NULL) {
   .density_check_family(a, method)
+  raw_n_weights <- length(weights)
   model <- a$fit$model
   ord_info <- .ordered_contrast_info(model, weights)
   n <- length(rows)
@@ -717,7 +718,85 @@
     location <- .location(a)[rows, , drop = FALSE]
     tau <- .tau_draws(a)[rows, , drop = FALSE]
   }
+  has_modifier_id <- any(ids %in% unlist(Filter(is.character, model$modifiers), use.names = FALSE))
   gaussian <- matrix(NA_real_, n, 2L)
+  retained_loc <- NULL
+  if (identical(method, "qCMDE") && is.null(shared) && identical(a$family, "normal") &&
+      !is.null(a$selection) && !isTRUE(a$selection$sampling) && !is.null(theta) &&
+      raw_n_weights == 1L && ncol(a$design$matrix) == 1L &&
+      is.null(a$scale) && is.null(a$weights) && !has_modifier_id) {
+    # Exact Gaussian retained-location conditioning for qCMDE on intercept-only
+    # models: hold u_g = c_g x + b_g fixed across a retained pure-intercept
+    # block so the observation predictor and selection normalizer are invariant
+    # in x. Restricted to single-column designs so moderator collinearity cannot
+    # make the conditional variance much narrower than the marginal posterior.
+    s_plan <- a$selection
+    draws_r <- a$draws[rows, , drop = FALSE]
+    scales_r <- if (!is.null(a$component_scale)) .component_scales(a, draws_r) else NULL
+    w_r <- if (is.null(a$mv)) {
+      if (!is.null(a$cluster)) cbind(1 - draws_r[, "rho"], draws_r[, "rho"]) else matrix(1, n, 1L)
+    } else .mv_weights(a, draws_r)
+    cand_j <- integer(0)
+    cand_G <- integer(0)
+    for (j in seq_along(s_plan$keys)) {
+      if (!identical(s_plan$source_roles[[j]], "condition")) next
+      grp <- s_plan$membership[[j]]
+      cols_j <- which(s_plan$owner == j)
+      if (is.null(grp) || length(cols_j) != 1L) next
+      G_j <- max(grp)
+      if (G_j < 1L || !identical(sort(unique(as.integer(grp))), seq_len(G_j))) next
+      first_j <- match(seq_len(G_j), grp)
+      if (!all(theta == theta[, first_j[grp], drop = FALSE])) next
+      ctx_ids <- .auxiliary_names(a, paste0("context", j))
+      if (length(ctx_ids) != G_j || !all(ctx_ids %in% colnames(draws_r))) next
+      sc_j <- if (is.null(scales_r)) tau else scales_r[[j]]
+      sd_obs <- sc_j * sqrt(w_r[, cols_j])
+      if (!all(sd_obs == sd_obs[, first_j[grp], drop = FALSE])) next
+      cand_j <- c(cand_j, j)
+      cand_G <- c(cand_G, G_j)
+    }
+    if (length(cand_j)) {
+      j_use <- cand_j[which.min(cand_G)]
+      grp <- s_plan$membership[[j_use]]
+      G_j <- max(grp)
+      first_j <- match(seq_len(G_j), grp)
+      cols_j <- which(s_plan$owner == j_use)
+      sc_j <- if (is.null(scales_r)) tau else scales_r[[j_use]]
+      sd_g <- (sc_j * sqrt(w_r[, cols_j]))[, first_j, drop = FALSE]
+      c_g <- theta[, first_j, drop = FALSE]
+      ctx_g <- draws_r[, .auxiliary_names(a, paste0("context", j_use)), drop = FALSE]
+      V_root <- tryCatch(chol(.sampling_cov(a)), error = function(e) NULL)
+      if (!is.null(V_root)) {
+        wh_th <- forwardsolve(t(V_root), t(theta))
+        # Use the retained-location chart only on draws whose retained-block
+        # information does not exceed the fixed sampling information (depends
+        # only on sd_g, never on x or context), guaranteeing conditional SD is
+        # at least as wide as the sampling SD so near-zero tau draws never spike.
+        cap <- colSums(wh_th^2)
+        min_sd <- apply(sd_g, 1L, min)
+        ratio_g <- matrix(0, n, G_j)
+        pos_sd <- min_sd > 0
+        if (any(pos_sd)) {
+          ratio_g[pos_sd, ] <- c_g[pos_sd, , drop = FALSE] / sd_g[pos_sd, , drop = FALSE]
+        }
+        info <- rowSums(ratio_g^2)
+        ok <- pos_sd & is.finite(info) & info > 0 & is.finite(cap) & cap > 0 & info <= cap
+        if (any(ok)) {
+          ok_norm <- ok & normal
+          if (any(ok_norm)) {
+            idx_rn <- which(ok_norm)
+            prec_rn <- precision[idx_rn] + info[idx_rn]
+            grad_rn <- gradient[idx_rn] + rowSums(ratio_g[idx_rn, , drop = FALSE] * ctx_g[idx_rn, , drop = FALSE])
+            gaussian[idx_rn, 1L] <- x[idx_rn] + grad_rn / prec_rn
+            gaussian[idx_rn, 2L] <- 1 / sqrt(prec_rn)
+          }
+          if (any(ok & !normal)) {
+            retained_loc <- list(ok = ok, ctx = ctx_g, ratio = ratio_g)
+          }
+        }
+      }
+    }
+  }
   if (identical(a$family, "normal") && !is.null(theta) && is.null(a$selection)) {
     if (!is.null(a$bias)) {
       mechanism <- a$bias$kind[a$draws[rows, "bias_indicator"]]
@@ -738,9 +817,33 @@
       slope <- t(.rank_one_solve(a$mv$rank_one, t(tau), t(theta)))
       precision <- precision + rowSums(theta * slope)
       gradient <- gradient + rowSums(residual * slope)
+    } else if (!is.null(a$mv) && !isTRUE(a$multilevel)) {
+      # The full response covariance changes by draw. Whiten residual and
+      # replacement slope block-by-block across the MV partition in C++.
+      idx_n <- which(normal)
+      if (length(idx_n)) {
+        draws_n <- draws[idx_n, , drop = FALSE]
+        tau_n <- if (!is.null(a$component_scale)) .component_scales(a, draws_n) else tau[idx_n, , drop = FALSE]
+        weights_n <- .mv_weights(a, draws_n)
+        theta_n <- theta[idx_n, , drop = FALSE]
+        resid_n <- residual[idx_n, , drop = FALSE]
+        storage.mode(theta_n) <- "double"
+        storage.mode(resid_n) <- "double"
+        storage.mode(weights_n) <- "double"
+        if (!is.list(tau_n)) storage.mode(tau_n) <- "double"
+        owner_n <- if (is.list(tau_n)) as.integer(.block_owner(a)) else NULL
+        part_n <- lapply(a$mv$partition, as.integer)
+        neq <- .Call(
+          C_rm_mv_gaussian_normal_eq,
+          theta_n, resid_n, a$V, a$mv$kernel, weights_n, tau_n, owner_n, part_n
+        )
+        if (is.list(neq) && !is.null(neq$error)) {
+          .invalid("The marginal covariance is singular.")
+        }
+        precision[idx_n] <- precision[idx_n] + neq[, 1L]
+        gradient[idx_n] <- gradient[idx_n] + neq[, 2L]
+      }
     } else {
-      # The full response covariance changes by draw. Keep the cross terms
-      # by whitening the residual and the replacement slope together.
       for (i in which(normal)) {
         covariance <- a$V + .latent_cov(a, rows[i])
         whitened <- forwardsolve(t(chol(covariance)), cbind(theta[i, ], residual[i, ]))
@@ -752,7 +855,86 @@
     gaussian[normal, 2L] <- 1 / sqrt(precision[normal])
   }
 
+  fast_normal_lik <- is.null(shared) && identical(a$family, "normal") && is.null(a$selection) &&
+    (is.null(a$V) || .selected(a)) && !random && !component_slope && !has_modifier_id &&
+    (!a$multilevel || (!change_tau && is.null(time)))
+  fast_cache <- NULL
+  if (fast_normal_lik) {
+    draws_sub <- a$draws[rows, , drop = FALSE]
+    base_loc <- .bias_shift(a, draws_sub, .cluster_location(a, draws_sub, location, tau))
+    base_within <- .within(a, draws_sub, tau)
+    storage.mode(base_loc) <- "double"
+    storage.mode(base_within) <- "double"
+    has_sel <- .selected(a)
+    base_omega <- if (has_sel) {
+      om <- draws_sub[, sprintf("omega[%d]", seq_len(length(a$bias$cuts) - 1L)), drop = FALSE]
+      storage.mode(om) <- "double"
+      om
+    } else NULL
+    mode <- if (change_tau) {
+      if (is.null(a$scale)) 1L else 2L
+    } else if (!is.null(time)) {
+      3L
+    } else {
+      0L
+    }
+    shift_mat <- if (mode == 0L) theta else if (mode == 3L) time else NULL
+    if (!is.null(shift_mat)) storage.mode(shift_mat) <- "double"
+    fast_cache <- list(
+      y = as.double(a$y),
+      se = as.double(a$se),
+      base_loc = base_loc,
+      base_within = base_within,
+      shift = shift_mat,
+      mode = mode,
+      z_cuts = if (has_sel) as.double(a$bias$z) else NULL,
+      sign = if (has_sel) as.double(a$bias$sign) else NULL,
+      exempt = if (has_sel) as.logical(a$bias$exempt) else NULL,
+      region = if (has_sel) as.integer(a$bias$region) else NULL,
+      omega = base_omega,
+      obs_w = if (is.null(a$weights)) NULL else as.double(a$weights)
+    )
+  }
+
   ordinary_likelihood <- function(i, candidate, delta) {
+    if (!is.null(retained_loc)) {
+      is_r <- retained_loc$ok[i]
+      if (all(is_r)) {
+        return(-0.5 * rowSums((retained_loc$ctx[i, , drop = FALSE] -
+                                 delta * retained_loc$ratio[i, , drop = FALSE])^2))
+      }
+      if (any(is_r)) {
+        out_r <- numeric(length(i))
+        ir <- i[is_r]
+        out_r[is_r] <- -0.5 * rowSums((retained_loc$ctx[ir, , drop = FALSE] -
+                                         delta[is_r] * retained_loc$ratio[ir, , drop = FALSE])^2)
+        nr <- !is_r
+        i_nr <- i[nr]
+        eta_nr <- location[i_nr, , drop = FALSE] + delta[nr] * theta[i_nr, , drop = FALSE]
+        out_r[nr] <- .conditional_loglik(a, rows[i_nr], eta_nr, tau[i_nr, , drop = FALSE])
+        return(out_r)
+      }
+    }
+    if (!is.null(fast_cache)) {
+      arg_delta <- if (fast_cache$mode == 1L) {
+        as.double(candidate / weights[1L])
+      } else if (fast_cache$mode == 2L) {
+        as.double(candidate / (weights[1L] * z[i, 1L]))
+      } else {
+        as.double(delta)
+      }
+      res <- .Call(
+        C_rm_normal_selection_cond_loglik,
+        fast_cache$y, fast_cache$se, fast_cache$base_loc, fast_cache$base_within,
+        as.integer(i), arg_delta, fast_cache$shift, fast_cache$mode,
+        fast_cache$z_cuts, fast_cache$sign, fast_cache$exempt, fast_cache$region,
+        fast_cache$omega, fast_cache$obs_w
+      )
+      if (is.list(res) && identical(res$error, "selection_normalizer")) {
+        .unsupported("A selection normalizer outside numeric range")
+      }
+      return(res)
+    }
     eta <- location[i, , drop = FALSE]
     scale <- tau[i, , drop = FALSE]
     if (change_tau) {
@@ -766,7 +948,7 @@
     } else if (!random && !component_slope) {
       eta <- eta + delta * theta[i, , drop = FALSE]
     }
-    if (any(ids %in% unlist(Filter(is.character, model$modifiers), use.names = FALSE))) {
+    if (has_modifier_id) {
       changed <- a$draws[rows[i], , drop = FALSE]
       changed[, ids] <- candidate / weights[1L]
       eta <- BayesTools::bt_contributions(model, changed) %*% t(a$design$matrix)
@@ -816,8 +998,24 @@
     nuisance <- a$draws[rows, stable, drop = FALSE]
     if (length(ids) > 1L) nuisance <- cbind(nuisance, (z - x * direction)[, -1L, drop = FALSE])
     if (!is.null(a$bias)) {
-      bias <- intersect(c("PET", "PEESE", "bias_indicator"), colnames(a$draws))
-      nuisance <- cbind(nuisance, a$draws[rows, bias, drop = FALSE])
+      bias_cols <- .iwmde_bias_nuisance(a, rows, c(ids, moving_ids, shared))
+      if (ncol(bias_cols)) nuisance <- cbind(nuisance, bias_cols)
+    }
+    # Retained latent random effects (selection context / multilevel gamma) are
+    # often strongly correlated with location parameters; include one scalar mean
+    # per auxiliary block so the Chen proposal tracks the conditional mean without
+    # overfitting high-dimensional latent vectors.
+    excl_all <- c(ids, moving_ids, shared)
+    aux_cols <- setdiff(grep("^(context[0-9]+|gamma)\\[", colnames(a$draws), value = TRUE), excl_all)
+    if (length(aux_cols)) {
+      aux_grp <- sub("\\[.*$", "", aux_cols)
+      for (g in unique(aux_grp)) {
+        g_cols <- aux_cols[aux_grp == g]
+        g_mean <- rowMeans(a$draws[rows, g_cols, drop = FALSE])
+        if (all(is.finite(g_mean)) && stats::sd(g_mean) > 0) {
+          nuisance <- cbind(nuisance, g_mean)
+        }
+      }
     }
   }
   .robma_ordinate_plan(
@@ -825,5 +1023,15 @@
     lower = left, upper = right, nuisance = nuisance,
     log_link = !is.null(time) || component_slope
   )
+}
+
+.iwmde_bias_nuisance <- function(a, rows, exclude = character()) {
+  if (is.null(a$bias)) return(matrix(numeric(), nrow = length(rows), ncol = 0L))
+  cn <- colnames(a$draws)
+  cols <- c(intersect(c("PET", "PEESE", "bias_indicator"), cn),
+            cn[startsWith(cn, "omega[")])
+  cols <- setdiff(unique(cols), exclude)
+  if (!length(cols)) return(matrix(numeric(), nrow = length(rows), ncol = 0L))
+  a$draws[rows, cols, drop = FALSE]
 }
 

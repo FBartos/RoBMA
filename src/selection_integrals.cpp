@@ -946,12 +946,19 @@ double Event::normalizer_dense(const double *mu,const double *cov,const Gaussian
 
 
 double Event::normalizer_cov(const double *mu,const double *cov) const {
-    double load_s[64], sd_s[64];
-    Vec load_h, sd_h;
-    double* load_p = (n <= 64) ? load_s : (load_h.resize(n), load_h.data());
-    double* sd_p = (n <= 64) ? sd_s : (sd_h.resize(n), sd_h.data());
-    if (full_factor(cov, load_p, sd_p)) {
-      return normalizer_r1(mu, load_p, sd_p);
+    try {
+      const auto& ce = cached_cov(cov);
+      if (ce.is_r1) {
+        return normalizer_r1(mu, ce.r1_load.data(), ce.r1_sd.data());
+      }
+      if (ce.nested.valid) {
+        return normalizer_nested(mu, cov, ce.nested);
+      }
+      if (ce.g) {
+        return normalizer_dense(mu, cov, *ce.g);
+      }
+    } catch (const std::domain_error&) {
+      // Fall through to singular-safe Gaussian for rank-deficient covariances.
     }
     Gaussian g(n, cov, true);
     return normalizer_dense(mu, cov, g);
@@ -981,22 +988,393 @@ Vec Event::sampling_error(const double *y, const SelectionArgs& a, const Gaussia
   }
 
 
+bool Event::detect_nested_plan(const double* cov, const double* se, int n, bool scaled, NestedPlan& out) {
+  out.valid = false;
+  if (n < 3) return false;
+  Vec unit(n, 1.0);
+  if (scaled) std::copy(se, se + n, unit.begin());
+  auto entry = [&](int i, int j) { return cov[i * n + j] / (unit[i] * unit[j]); };
+  double common = infinity;
+  for (int i = 1; i < n; ++i)
+    for (int j = 0; j < i; ++j)
+      common = std::min(common, entry(i, j));
+  if (common < 0.0 || !std::isfinite(common)) return false;
+  auto close = [](double a, double b) {
+    return std::abs(a - b) <= 64.0 * std::numeric_limits<double>::epsilon() *
+                                  std::max(std::abs(a), std::abs(b));
+  };
+  std::vector<std::vector<int>> groups;
+  std::vector<int> owner(n, -1);
+  Vec extra;
+  for (int i = 0; i < n; ++i) if (owner[i] < 0) {
+    int id = static_cast<int>(groups.size());
+    groups.emplace_back(1, i);
+    owner[i] = id;
+    double level = common;
+    for (int j = i + 1; j < n; ++j) if (!close(entry(i, j), common)) {
+      if (owner[j] >= 0) return false;
+      level = entry(i, j);
+      groups.back().push_back(j);
+      owner[j] = id;
+    }
+    if (!(level >= common)) return false;
+    extra.push_back(level - common);
+  }
+  if (groups.size() == 1 || groups.size() == static_cast<std::size_t>(n)) return false;
+  Vec sd(n), inv_sd(n), se_u(n);
+  double min_width = infinity;
+  for (int i = 0; i < n; ++i) {
+    for (int j = 0; j < i; ++j) {
+      double pred = common + (owner[i] == owner[j] ? extra[owner[i]] : 0.0);
+      if (!close(pred, entry(i, j))) return false;
+    }
+    double v = entry(i, i) - common - extra[owner[i]];
+    if (!(v > 0.0) || !std::isfinite(v)) return false;
+    min_width = std::min(min_width, std::sqrt(v / (common + extra[owner[i]])));
+    sd[i] = std::sqrt(v);
+    inv_sd[i] = 1.0 / sd[i];
+    se_u[i] = scaled ? 1.0 : se[i];
+  }
+  out.valid = true;
+  out.scaled = scaled;
+  out.common = common;
+  out.parent = std::sqrt(common);
+  out.min_width = min_width;
+  out.unit = std::move(unit);
+  out.sd = std::move(sd);
+  out.inv_sd = std::move(inv_sd);
+  out.se_u = std::move(se_u);
+  out.extra.resize(extra.size());
+  for (std::size_t g = 0; g < extra.size(); ++g) out.extra[g] = std::sqrt(extra[g]);
+  out.owner = std::move(owner);
+  out.groups = std::move(groups);
+  return true;
+}
+
+std::string_view Event::write_cache_key_nested(char* stack_buf, std::size_t stack_cap, std::string& heap_buf,
+                                               const double* mu, const NestedPlan& plan,
+                                               const double* sd_override, const rm::Grid* grid) const {
+  const std::size_t G = plan.groups.size();
+  const std::size_t n_doubles = 7 + 5 * std::size_t(n) + G + 4 * std::size_t(bins) - 2 + 7 + (grid ? 4 : 0);
+  const std::size_t total = 1 + n_doubles * sizeof(double);
+  char* dst;
+  if (total <= stack_cap) {
+    dst = stack_buf;
+  } else {
+    heap_buf.resize(total);
+    dst = heap_buf.data();
+  }
+  char* p = dst;
+  *p++ = grid ? 'C' : 'E';
+  auto append = [&](const double* values, std::size_t count) {
+    const std::size_t bytes = sizeof(double) * count;
+    std::memcpy(p, values, bytes);
+    p += bytes;
+  };
+  double hdr[] = {double(n), double(bins), double(best), 2.0, double(plan.scaled), plan.common, double(G)};
+  append(hdr, 7);
+  for (int i = 0; i < n; ++i) {
+    double ow = double(plan.owner[i]);
+    append(&ow, 1);
+  }
+  append(plan.extra.data(), G);
+  append(sd_override ? sd_override : plan.sd.data(), n);
+  append(mu, n);
+  append(se, n);
+  append(region, n);
+  append(cuts, bins - 1);
+  append(reflected, bins - 1);
+  append(weights, bins);
+  append(rank, bins);
+  append(opt, 7);
+  if (grid) {
+    double controls[] = {grid->mean, grid->variance, grid->log_weight, double(grid->max_rules)};
+    append(controls, 4);
+  }
+  return std::string_view(dst, total);
+}
+
+double Event::eval_nested_plan(const double* mu, const double* cov, const NestedPlan& plan,
+                               const double* sd_override, double min_width_override, int max_rules) const {
+  double inv_sd_s[64];
+  Vec inv_sd_h;
+  const double* inv_sd_use = plan.inv_sd.data();
+  if (sd_override) {
+    double* dst = (n <= 64) ? inv_sd_s : (inv_sd_h.resize(n), inv_sd_h.data());
+    for (int i = 0; i < n; ++i) dst[i] = 1.0 / sd_override[i];
+    inv_sd_use = dst;
+  }
+  const double min_width = sd_override ? min_width_override : plan.min_width;
+  const std::size_t G = plan.groups.size();
+  int n_act = 0;
+  for (int i = 0; i < n; ++i) if (region[i]) ++n_act;
+  if (n_act == 0) return 0.0;
+
+  ActiveCuts ac_main;
+  std::vector<ActiveCuts> ac_best;
+  if (!best) {
+    ac_main.build(cuts, weights, bins);
+    if (ac_main.n_cuts == 0) return static_cast<double>(n_act) * std::log(ac_main.w[0]);
+  } else {
+    ac_best.resize(static_cast<std::size_t>(levels + 1));
+    Vec w_thr(static_cast<std::size_t>(bins));
+    for (int thr = 2; thr <= levels; ++thr) {
+      for (int l = 0; l < bins; ++l) w_thr[l] = double(rank[l] >= thr);
+      ac_best[thr].build(cuts, w_thr.data(), bins);
+    }
+  }
+
+  double mean_s[64];
+  Vec mean_h;
+  double* mean = (n <= 64) ? mean_s : (mean_h.resize(n), mean_h.data());
+  for (int i = 0; i < n; ++i) mean[i] = sign * mu[i] / plan.unit[i];
+
+  double z_base_s[256];
+  Vec z_base_h;
+  auto integrate_ac = [&](const double (*rule)[2], int m, const ActiveCuts& ac) -> double {
+    const int K = ac.n_cuts;
+    if (K == 0) return std::pow(ac.w[0], n_act);
+    const bool w0_ge = (K == 1 && ac.w[0] >= ac.w[1]);
+    const double wlo = (K == 1) ? (w0_ge ? ac.w[1] : ac.w[0]) : 0.0;
+    const double dw = (K == 1) ? (w0_ge ? (ac.w[0] - ac.w[1]) : (ac.w[1] - ac.w[0])) : 0.0;
+    const std::size_t zb_len = static_cast<std::size_t>(n) * static_cast<std::size_t>(K);
+    double* z_base = (zb_len <= 256) ? z_base_s : (z_base_h.resize(zb_len), z_base_h.data());
+    if (K == 1) {
+      const double sgn_k = w0_ge ? -kInvSqrt2 : kInvSqrt2;
+      for (int i = 0; i < n; ++i) {
+        if (region[i]) z_base[i] = sgn_k * (mean[i] - ac.cuts[0] * plan.se_u[i]) * inv_sd_use[i];
+      }
+      const double half_dw = 0.5 * dw;
+      double total = 0.0;
+      for (int i = 0; i < m; ++i) {
+        const double p_shift = plan.parent * rule[i][0];
+        double product = 1.0;
+        for (std::size_t g = 0; g < G; ++g) {
+          const auto& rows_g = plan.groups[g];
+          double part = 0.0;
+          const double eg = plan.extra[g];
+          const int count = (eg == 0.0) ? 1 : m;
+          for (int k = 0; k < count; ++k) {
+            const double shift = sgn_k * (p_shift + (count == 1 ? 0.0 : eg * rule[k][0]));
+            double branch = 1.0;
+            for (int t : rows_g) {
+              if (!region[t]) continue;
+              branch *= wlo + half_dw * std::erfc(z_base[t] + shift * inv_sd_use[t]);
+            }
+            part += branch * (count == 1 ? 1.0 : rule[k][1]);
+          }
+          product *= part;
+        }
+        total += product * rule[i][1];
+      }
+      return total;
+    }
+    for (int i = 0; i < n; ++i) if (region[i]) {
+      double* row = z_base + static_cast<std::size_t>(i) * static_cast<std::size_t>(K);
+      for (int c = 0; c < K; ++c) row[c] = (ac.cuts[c] * plan.se_u[i] - mean[i]) * inv_sd_use[i];
+    }
+    double total = 0.0;
+    for (int i = 0; i < m; ++i) {
+      const double p_shift = plan.parent * rule[i][0];
+      double product = 1.0;
+      for (std::size_t g = 0; g < G; ++g) {
+        const auto& rows_g = plan.groups[g];
+        double part = 0.0;
+        const double eg = plan.extra[g];
+        const int count = (eg == 0.0) ? 1 : m;
+        for (int k = 0; k < count; ++k) {
+          const double shift = p_shift + (count == 1 ? 0.0 : eg * rule[k][0]);
+          double branch = 1.0;
+          for (int t : rows_g) {
+            if (!region[t]) continue;
+            const double* cz = z_base + static_cast<std::size_t>(t) * static_cast<std::size_t>(K);
+            const double sz = shift * inv_sd_use[t];
+            const double z0 = cz[0] - sz;
+            double sf_prev, cdf_prev;
+            if (z0 > 0.0) { sf_prev = 0.5 * std::erfc(z0 * kInvSqrt2); cdf_prev = 1.0 - sf_prev; }
+            else { cdf_prev = 0.5 * std::erfc(-z0 * kInvSqrt2); sf_prev = 1.0 - cdf_prev; }
+            double val = ac.w[0] * sf_prev;
+            for (int c = 1; c < K; ++c) {
+              const double zc = cz[c] - sz;
+              double sf_c, cdf_c;
+              if (zc > 0.0) { sf_c = 0.5 * std::erfc(zc * kInvSqrt2); cdf_c = 1.0 - sf_c; }
+              else { cdf_c = 0.5 * std::erfc(-zc * kInvSqrt2); sf_c = 1.0 - cdf_c; }
+              const double p = (zc > 0.0) ? (sf_c - sf_prev) : (cdf_prev - cdf_c);
+              if (p > 0.0) val += ac.w[c] * p;
+              sf_prev = sf_c;
+              cdf_prev = cdf_c;
+            }
+            val += ac.w[K] * cdf_prev;
+            branch *= val;
+          }
+          part += branch * (count == 1 ? 1.0 : rule[k][1]);
+        }
+        product *= part;
+      }
+      total += product * rule[i][1];
+    }
+    return total;
+  };
+
+  auto eval_nested_rule = [&](const double (*rule)[2], int m) {
+    if (!best) return integrate_ac(rule, m, ac_main);
+    double val = W[1];
+    for (int j = 2; j <= levels; ++j) {
+      const double dw = W[j] - W[j - 1];
+      if (dw != 0.0) val += dw * integrate_ac(rule, m, ac_best[j]);
+    }
+    return val;
+  };
+
+  const double budget_lim = opt_val(SelectionOpt::kMaxPoints) * opt_val(SelectionOpt::kScrambles);
+  if (max_rules > 0) {
+    const Rule* rule = nullptr;
+    int rem = max_rules;
+    for (const Rule& r : schedule) {
+      if (rem-- <= 0) break;
+      if (static_cast<double>(r.n) * static_cast<double>(r.n) > budget_lim) break;
+      rule = &r;
+      const double gap = pi / std::sqrt(r.n + 0.5);
+      if (min_width >= 0.8 * gap) break;
+    }
+    if (!rule) return 0.0;
+    double value = eval_nested_rule(rule->p, rule->n);
+    return value > 0.0 && std::isfinite(value) ? std::log(value) : 0.0;
+  }
+
+  double previous = 0.0;
+  int cost = 0;
+  const double upper = std::max(1.0, *std::max_element(weights, weights + bins));
+  const double rel_tol = opt_val(SelectionOpt::kRelTol) * 0.2;
+  for (const auto& rule : schedule) {
+    cost += rule.n * rule.n;
+    if (plan.common == 0.0 || cost > budget_lim || min_width < 0.32) break;
+    const double val = eval_nested_rule(rule.p, rule.n);
+    const double gap = pi / std::sqrt(rule.n + 0.5);
+    const double far = std::abs(rule.p[0][0]);
+    const double tail = (best ? 1 : n) * std::log(upper) + std::log(2.0 * (G + 1) * cdf(-far));
+    if (min_width >= 0.8 * gap && val > (best ? 1.e-7 : 0.0) &&
+        tail < std::log(val * rel_tol) &&
+        std::abs(previous - val) <= rel_tol * val) {
+      return std::log(val);
+    }
+    previous = val;
+  }
+  return nested(mu, cov, plan.scaled, 0);
+}
+
+double Event::normalizer_nested(const double* mu, const double* cov, const NestedPlan& plan) const {
+  if (publication) return publications([&](const Event& e){ return e.normalizer_nested(mu, cov, plan); });
+  if (std::all_of(region, region + n, [](double i){ return i == 0.0; })) return 0.0;
+  if (std::all_of(weights, weights + bins, [](double w){ return w == 1.0; })) return 0.0;
+  char key_s[2048];
+  std::string key_h;
+  std::string_view key_sv;
+  bool use_cache = false;
+  if (n > 1 && normalizer_cache().enabled()) {
+    key_sv = write_cache_key_nested(key_s, sizeof(key_s), key_h, mu, plan, nullptr, nullptr);
+    double cached;
+    if (normalizer_cache().lookup(key_sv, cached)) return cached;
+    use_cache = true;
+  }
+  const double result = eval_nested_plan(mu, cov, plan, nullptr, plan.min_width, 0);
+  if (!std::isfinite(result)) throw std::runtime_error("Invalid publication probability");
+  if (use_cache) normalizer_cache().remember(key_sv, result);
+  return result;
+}
+
+double Event::proposal_nested(const double* mu, const double* cov, const NestedPlan& plan, rm::Surrogate& request) const {
+  if (publication) return publications([&](const Event& e){ return e.proposal_nested(mu, cov, plan, request); });
+  const auto& grid = request.grid;
+  if (n == 1 || grid.max_rules < 3 ||
+      std::all_of(weights, weights + bins, [](double w){ return w == 1.0; })) {
+    return normalizer_nested(mu, cov, plan);
+  }
+  if (std::all_of(region, region + n, [](double r){ return r == 0.0; })) return 0.0;
+  request.used = true;
+  const double unit_max = *std::max_element(se, se + n);
+  double center_s[64], sd_s[64], w_s[17];
+  Vec center_h, sd_h, w_h;
+  double* center = (n <= 64) ? center_s : (center_h.resize(n), center_h.data());
+  double* sd_snap = (n <= 64) ? sd_s : (sd_h.resize(n), sd_h.data());
+  double* w = (bins <= 17) ? w_s : (w_h.resize(bins), w_h.data());
+  bool sd_changed = false;
+  double min_w_snap = infinity;
+  for (int i = 0; i < n; ++i) {
+    center[i] = grid_point(mu[i], grid.mean * unit_max);
+    const double diag_orig = cov[i * n + i];
+    const double diag_snap = grid_point(diag_orig, grid.variance * unit_max * unit_max, se[i] * se[i], true);
+    if (diag_snap != diag_orig) {
+      sd_changed = true;
+      const double u2 = plan.unit[i] * plan.unit[i];
+      const double v_snap = plan.sd[i] * plan.sd[i] + (diag_snap - diag_orig) / u2;
+      sd_snap[i] = (v_snap > 0.0) ? std::sqrt(v_snap) : plan.sd[i];
+      const double e_g = plan.extra[plan.owner[i]];
+      min_w_snap = std::min(min_w_snap, sd_snap[i] / std::sqrt(plan.common + e_g * e_g));
+    } else {
+      sd_snap[i] = plan.sd[i];
+      const double e_g = plan.extra[plan.owner[i]];
+      min_w_snap = std::min(min_w_snap, plan.sd[i] / std::sqrt(plan.common + e_g * e_g));
+    }
+  }
+  Event anchor = *this;
+  for (int j = 0; j < bins; ++j) {
+    w[j] = weights[j];
+    if (w[j] > 0.0 && grid.log_weight > 0.0) {
+      double value = std::exp(grid_point(std::log(w[j]), grid.log_weight));
+      if (value > 0.0 && std::isfinite(value)) w[j] = value;
+    }
+    anchor.W[int(rank[j])] = w[j];
+  }
+  anchor.weights = w;
+  char key_s[2048];
+  std::string key_h;
+  std::string_view key_sv;
+  bool use_cache = false;
+  if (normalizer_cache().enabled()) {
+    key_sv = anchor.write_cache_key_nested(key_s, sizeof(key_s), key_h, center, plan,
+                                           sd_changed ? sd_snap : nullptr, &grid);
+    double cached;
+    if (normalizer_cache().lookup(key_sv, cached)) return cached;
+    use_cache = true;
+  }
+  double result = 0.0;
+  try {
+    result = anchor.eval_nested_plan(center, cov, plan,
+                                     sd_changed ? sd_snap : nullptr,
+                                     sd_changed ? min_w_snap : plan.min_width,
+                                     grid.max_rules);
+    if (!std::isfinite(result)) result = 0.0;
+  } catch (const std::domain_error&) { result = 0.0; }
+    catch (const std::runtime_error&) { result = 0.0; }
+  if (use_cache) normalizer_cache().remember(key_sv, result);
+  return result;
+}
+
+
 const Event::SelectedCovEntry& Event::cached_cov(const double* cov) const {
     thread_local SelectedCovEntry slots[32];
-    const std::uint64_t sig = cov_sig(n, cov);
+    const std::uint64_t sig = cov_sig(n, cov, se);
     SelectedCovEntry& e = slots[sig & 31u];
     const std::size_t nn = static_cast<std::size_t>(n) * static_cast<std::size_t>(n);
     if (e.n == n && e.sig == sig && e.cov.size() == nn &&
-        std::memcmp(e.cov.data(), cov, nn * sizeof(double)) == 0) {
+        e.se_cached.size() == static_cast<std::size_t>(n) &&
+        std::memcmp(e.cov.data(), cov, nn * sizeof(double)) == 0 &&
+        std::memcmp(e.se_cached.data(), se, static_cast<std::size_t>(n) * sizeof(double)) == 0) {
       return e;
     }
     e.n = 0;
     e.cov.assign(cov, cov + nn);
+    e.se_cached.assign(se, se + n);
     e.r1_load.resize(static_cast<std::size_t>(n));
     e.r1_sd.resize(static_cast<std::size_t>(n));
     e.is_r1 = full_factor(cov, e.r1_load.data(), e.r1_sd.data());
+    e.nested.valid = false;
     if (!e.is_r1) {
       e.g = std::make_unique<Gaussian>(n, cov);
+      if (!detect_nested_plan(cov, se, n, true, e.nested)) {
+        detect_nested_plan(cov, se, n, false, e.nested);
+      }
     } else {
       e.g.reset();
     }
@@ -1013,6 +1391,9 @@ double Event::logpdf(const double *y, const SelectionArgs& a) const {
         return r1_logpdf(y, a.mean, ce.r1_load.data(), ce.r1_sd.data()) + observed() -
                normalizer_r1(a.mean, ce.r1_load.data(), ce.r1_sd.data());
       }
+      if (ce.nested.valid) {
+        return ce.g->logpdf(y, a.mean) + observed() - normalizer_nested(a.mean, a.cov, ce.nested);
+      }
       return ce.g->logpdf(y, a.mean) + observed() - normalizer_dense(a.mean, a.cov, *ce.g);
     }
     return evaluate(y, a, [&](const Event& ev, const double* m, const double* v, const Gaussian& g) {
@@ -1027,6 +1408,9 @@ double Event::proposal_logpdf(const double *y, const SelectionArgs& a, rm::Surro
       if (ce.is_r1) {
         return r1_logpdf(y, a.mean, ce.r1_load.data(), ce.r1_sd.data()) + observed() -
                proposal_r1(a.mean, ce.r1_load.data(), ce.r1_sd.data(), request);
+      }
+      if (ce.nested.valid) {
+        return ce.g->logpdf(y, a.mean) + observed() - proposal_nested(a.mean, a.cov, ce.nested, request);
       }
       return ce.g->logpdf(y, a.mean) + observed() - proposal(a.mean, a.cov, *ce.g, request);
     }

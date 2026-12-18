@@ -301,7 +301,7 @@
     estimated <- any(vapply(sites, function(site) {
       length(site$id)==1L && site$id %in% variance_ids && site$role!="indicator"
     }, logical(1)))
-    if (.selected(spec) && !spec$averaged && !policy$all_sources_conditioned && estimated) {
+    if (.selected(spec) && !spec$averaged && !policy$all_sources_conditioned) {
       global <- intersect(available,names(sites)[!roles %in% c("innovation","indicator","branch")])
       if (!is.null(spec$bias) && all(spec$bias$exempt) && is.null(spec$selection)) {
         global <- setdiff(global, names(sites)[roles == "weight"])

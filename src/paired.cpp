@@ -22,24 +22,31 @@ double logsum(double x, double y) {
 struct State {
   double logp, gx, gz, hxx, hxz, hzz;
 };
+struct RuleView {
+  int m;
+  const double* node;
+  const double* offset;
+};
 struct Pair {
   bool binomial, fixed;
-  double y[2], n[2], weight, mean, scale, a, b, constant;
+  double y[2], n[2], log_n[2], weight, mean, scale, a, b, constant;
+  double inv_b2;
 
   State evaluate(double x, double z) const {
     // x is logit(p) or log(rate), z the standard Normal deviation.
     State s{constant,0.,0.,0.,0.,0.};
     if (!fixed) {
       if (binomial) {
-        double p = std::exp(-softplus(-x)), q = std::exp(-softplus(x));
-        s.logp -= a*softplus(-x) + b*softplus(x);
+        const double sp_neg = softplus(-x), sp_pos = softplus(x);
+        const double p = std::exp(-sp_neg), q = std::exp(-sp_pos);
+        s.logp -= a*sp_neg + b*sp_pos;
         s.gx = a*q - b*p;
         s.hxx = (a+b)*p*q;
       } else {
         const double u = (x-a)/b;
         s.logp -= .5*u*u;
         s.gx = -u/b;
-        s.hxx = 1./(b*b);
+        s.hxx = inv_b2;
       }
     } else s.hxx = 1.;
     if (scale > 0) {
@@ -47,18 +54,20 @@ struct Pair {
       s.gz = -z;
     }
     s.hzz = 1.;
+    const double theta = mean + scale*z;
     for (int j=0; j<2; ++j) {
-      double sign = j == 0 ? .5 : -.5;
-      double eta = x + sign*(mean+scale*z);
-      double slope = sign*scale;
+      const double sign = j == 0 ? .5 : -.5;
+      double eta = x + sign*theta;
+      const double slope = sign*scale;
       double g, h;
       if (binomial) {
-        double p = std::exp(-softplus(-eta)), q = std::exp(-softplus(eta));
-        s.logp -= weight*(y[j]*softplus(-eta) + (n[j]-y[j])*softplus(eta));
+        const double sp_neg = softplus(-eta), sp_pos = softplus(eta);
+        const double p = std::exp(-sp_neg), q = std::exp(-sp_pos);
+        s.logp -= weight*(y[j]*sp_neg + (n[j]-y[j])*sp_pos);
         g = weight*(y[j]*q - (n[j]-y[j])*p);
         h = weight*n[j]*p*q;
       } else {
-        eta += std::log(n[j]);
+        eta += log_n[j];
         const double rate = std::exp(eta);
         s.logp += weight*(y[j]*eta-rate);
         g = weight*(y[j]-rate);
@@ -75,7 +84,7 @@ struct Pair {
     return s;
   }
 
-  double integrate(SEXP rules) const {
+  double integrate(const RuleView* rules, int n_rules) const {
     double x = fixed ? a : binomial ?
       std::log(a + weight*(y[0]+y[1])) - std::log(b+weight*(n[0]-y[0]+n[1]-y[1])) : a;
     double z = 0;
@@ -110,22 +119,56 @@ struct Pair {
       x += f*dx;
       z += f*dz;
     }
+    const double inv_rx = 1.0 / rx;
+    const double inv_rz = 1.0 / rz;
+    const double log_scale_norm = std::log(rx) + std::log(rz);
+    const double y_sum = weight * (y[0] + y[1]);
+    const double wy0 = weight * y[0], wy1 = weight * y[1];
+    const double wnmy0 = weight * (n[0] - y[0]), wnmy1 = weight * (n[1] - y[1]);
+    const double inv_b = (!fixed && !binomial) ? (1.0 / b) : 0.0;
     double prev = NA_REAL;
-    for (int k=0;k<Rf_length(rules);++k) {
-      SEXP rule = VECTOR_ELT(rules,k);
-      int m = Rf_nrows(rule);
-      const double *node = REAL(rule), *offset = node+m;
+    for (int k=0; k<n_rules; ++k) {
+      const int m = rules[k].m;
+      const double *node = rules[k].node, *offset = rules[k].offset;
       double sum = R_NegInf;
-      for (int j=0;j<(scale>0 ? m : 1);++j) {
-        double dz = scale>0 ? node[j]/rz : 0.;
-        double w = scale>0 ? offset[j] : 0.;
-        for (int i=0;i<(fixed ? 1 : m);++i) {
-          double dx = fixed ? 0. : (node[i]-cross*dz)/rx;
-          double v = evaluate(x+dx,z+dz).logp + w + (fixed ? 0. : offset[i]);
-          sum = logsum(sum,v);
+      const int nj = (scale > 0) ? m : 1;
+      const int ni = fixed ? 1 : m;
+      for (int j=0; j<nj; ++j) {
+        const double dz = (scale > 0) ? (node[j] * inv_rz) : 0.;
+        const double zj = z + dz;
+        const double w = (scale > 0) ? (offset[j] - 0.5 * (zj * zj + log2pi)) : 0.;
+        const double half_th = 0.5 * (mean + scale * zj);
+        const double x_shift = x - cross * dz * inv_rx;
+        if (!binomial) {
+          // Poisson: factor exp(xi) out of both arms (only 1 exp per i!)
+          const double e0 = log_n[0] + half_th;
+          const double e1 = log_n[1] - half_th;
+          const double c_z = constant + w + wy0 * e0 + wy1 * e1;
+          const double rate_coef = weight * (std::exp(e0) + std::exp(e1));
+          for (int i=0; i<ni; ++i) {
+            const double xi = fixed ? x : (x_shift + node[i] * inv_rx);
+            double lp = c_z + y_sum * xi - rate_coef * std::exp(xi);
+            if (!fixed) {
+              const double u = (xi - a) * inv_b;
+              lp += offset[i] - 0.5 * u * u;
+            }
+            sum = logsum(sum, lp);
+          }
+        } else {
+          const double c_z = constant + w;
+          for (int i=0; i<ni; ++i) {
+            const double xi = fixed ? x : (x_shift + node[i] * inv_rx);
+            double lp = c_z;
+            if (!fixed) lp += offset[i] - a * softplus(-xi) - b * softplus(xi);
+            const double eta0 = xi + half_th;
+            const double eta1 = xi - half_th;
+            lp -= wy0 * softplus(-eta0) + wnmy0 * softplus(eta0)
+                + wy1 * softplus(-eta1) + wnmy1 * softplus(eta1);
+            sum = logsum(sum, lp);
+          }
         }
       }
-      double result = sum - std::log(rx) - std::log(rz);
+      const double result = sum - log_scale_norm;
       if (k>0 && std::abs(result-prev) < 2e-6) return result;
       prev = result;
     }
@@ -142,17 +185,27 @@ extern "C" SEXP rm_pair_scores(SEXP mean, SEXP sd, SEXP data, SEXP prior, SEXP r
       TYPEOF(data)!=REALSXP || !Rf_isMatrix(data) || Rf_ncols(data)!=5 ||
       Rf_nrows(data)!=Rf_ncols(mean) || TYPEOF(prior)!=REALSXP || XLENGTH(prior)!=5 ||
       TYPEOF(rules)!=VECSXP || Rf_length(rules)<2) Rf_error("Invalid count score inputs.");
-  for (int k=0;k<Rf_length(rules);++k) {
+  const int n_rules = Rf_length(rules);
+  RuleView rule_views[16];
+  if (n_rules > 16) Rf_error("Too many quadrature rules.");
+  for (int k=0;k<n_rules;++k) {
     SEXP rule = VECTOR_ELT(rules,k);
     if (TYPEOF(rule)!=REALSXP || !Rf_isMatrix(rule) || Rf_ncols(rule)!=2 || Rf_nrows(rule)<1)
       Rf_error("Invalid quadrature rule.");
+    const int m = Rf_nrows(rule);
+    rule_views[k] = RuleView{m, REAL(rule), REAL(rule) + m};
   }
   int rows=Rf_nrows(mean), cols=Rf_ncols(mean);
   SEXP ans=PROTECT(Rf_allocMatrix(REALSXP,rows,cols));
   const double *p=REAL(prior), *d=REAL(data);
+  const double *mean_p=REAL(mean), *sd_p=REAL(sd);
+  double *ans_p=REAL(ans);
   for (int j=0;j<cols;++j) {
-    Pair model{p[0]==1.,p[1]==1.,{d[j],d[j+cols]}, {d[j+2*cols],d[j+3*cols]},d[j+4*cols],
-               0.,0.,p[2],p[3],p[4]};
+    const double n0 = d[j+2*cols], n1 = d[j+3*cols];
+    Pair model{p[0]==1.,p[1]==1.,{d[j],d[j+cols]}, {n0,n1},
+               {p[0]==1. ? 0. : std::log(n0), p[0]==1. ? 0. : std::log(n1)},
+               d[j+4*cols], 0.,0.,p[2],p[3],p[4],
+               (! (p[1]==1.) && !(p[0]==1.)) ? 1./(p[3]*p[3]) : 0.};
     for (int k=0;k<2;++k) {
       double y=model.y[k], n=model.n[k];
       double value = -std::lgamma(y+1.);
@@ -162,8 +215,8 @@ extern "C" SEXP rm_pair_scores(SEXP mean, SEXP sd, SEXP data, SEXP prior, SEXP r
     for (int i=0;i<rows;++i) {
       if (i%256==0) R_CheckUserInterrupt();
       R_xlen_t t=static_cast<R_xlen_t>(rows)*j+i;
-      model.mean=REAL(mean)[t]; model.scale=REAL(sd)[t];
-      REAL(ans)[t]=model.integrate(rules);
+      model.mean=mean_p[t]; model.scale=sd_p[t];
+      ans_p[t]=model.integrate(rule_views, n_rules);
     }
   }
   UNPROTECT(1);
@@ -178,8 +231,20 @@ extern "C" SEXP rm_reconstruct_sampling(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP
 extern "C" SEXP rm_selection_snapshot(SEXP);
 extern "C" SEXP rm_selection_cache(SEXP, SEXP);
 extern "C" SEXP rm_projection(SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_projection_batch(SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_project(SEXP, SEXP);
 extern "C" SEXP rm_selection(SEXP, SEXP, SEXP);
+extern "C" SEXP rm_mv_terms(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_mv_gls_geometry(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_mv_cond_moments(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_mixture_intervals(SEXP, SEXP, SEXP);
+extern "C" SEXP rm_normal_selection_loglik(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_normal_selection_cond_loglik(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_mv_block_score(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_selected_mixture_quantiles(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_z_slices(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_mv_gaussian_normal_eq(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_selected_joint_rng_block(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 static const R_CallMethodDef routines[] = {
   {"rm_selection_batch", reinterpret_cast<DL_FUNC>(&rm_selection_batch), 4},
   {"rm_selection_eval_block", reinterpret_cast<DL_FUNC>(&rm_selection_eval_block), 3},
@@ -188,9 +253,21 @@ static const R_CallMethodDef routines[] = {
   {"rm_selection_snapshot", reinterpret_cast<DL_FUNC>(&rm_selection_snapshot), 1},
   {"rm_selection_cache", reinterpret_cast<DL_FUNC>(&rm_selection_cache), 2},
   {"rm_projection", reinterpret_cast<DL_FUNC>(&rm_projection), 4},
+  {"rm_projection_batch", reinterpret_cast<DL_FUNC>(&rm_projection_batch), 4},
   {"rm_project", reinterpret_cast<DL_FUNC>(&rm_project), 2},
   {"rm_selection", reinterpret_cast<DL_FUNC>(&rm_selection), 3},
   {"rm_pair_scores", reinterpret_cast<DL_FUNC>(&rm_pair_scores), 5},
+  {"rm_mv_terms", reinterpret_cast<DL_FUNC>(&rm_mv_terms), 9},
+  {"rm_mv_gls_geometry", reinterpret_cast<DL_FUNC>(&rm_mv_gls_geometry), 12},
+  {"rm_mv_cond_moments", reinterpret_cast<DL_FUNC>(&rm_mv_cond_moments), 8},
+  {"rm_mixture_intervals", reinterpret_cast<DL_FUNC>(&rm_mixture_intervals), 3},
+  {"rm_normal_selection_loglik", reinterpret_cast<DL_FUNC>(&rm_normal_selection_loglik), 10},
+  {"rm_normal_selection_cond_loglik", reinterpret_cast<DL_FUNC>(&rm_normal_selection_cond_loglik), 14},
+  {"rm_mv_block_score", reinterpret_cast<DL_FUNC>(&rm_mv_block_score), 7},
+  {"rm_selected_mixture_quantiles", reinterpret_cast<DL_FUNC>(&rm_selected_mixture_quantiles), 10},
+  {"rm_z_slices", reinterpret_cast<DL_FUNC>(&rm_z_slices), 6},
+  {"rm_mv_gaussian_normal_eq", reinterpret_cast<DL_FUNC>(&rm_mv_gaussian_normal_eq), 8},
+  {"rm_selected_joint_rng_block", reinterpret_cast<DL_FUNC>(&rm_selected_joint_rng_block), 10},
   {nullptr, nullptr, 0}
 };
 extern "C" void attribute_visible R_init_RoBMA(DllInfo *dll) {

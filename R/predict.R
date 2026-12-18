@@ -344,6 +344,25 @@
       result[, rows] <- base[, rows, drop = FALSE] + gain * delta[, rows, drop = FALSE]
       variance[, rows] <- sweep(gain, 2L, sampling, "*")
     }
+    if (any(!singleton) && !simulate) {
+      storage.mode(base) <- "double"
+      storage.mode(delta) <- "double"
+      storage.mode(weights) <- "double"
+      owner <- if (is.list(tau)) as.integer(.block_owner(a)) else NULL
+      part_multi <- lapply(a$mv$partition[!singleton], as.integer)
+      res_cpp <- .Call(
+        C_rm_mv_cond_moments,
+        base, delta, a$V, a$mv$kernel, weights, tau, owner, part_multi
+      )
+      if (is.list(res_cpp) && !is.null(res_cpp$error)) {
+        if (identical(res_cpp$error, "precision")) .precision_unavailable(res_cpp$draw, res_cpp$value)
+        .unsupported("Unresolved conditional variance")
+      }
+      multi_rows <- unlist(a$mv$partition[!singleton], use.names = FALSE)
+      result[, multi_rows] <- res_cpp$mean[, multi_rows, drop = FALSE]
+      variance[, multi_rows] <- res_cpp$variance[, multi_rows, drop = FALSE]
+      return(list(mean = result, variance = variance))
+    }
     for (rows in a$mv$partition[!singleton]) {
       V <- a$V[rows, rows, drop = FALSE]
       error <- if (simulate) .gaussian_rows(nrow(base), V)
@@ -664,6 +683,71 @@
       .unsupported("Unrepresentable powered sampling variance")
     }
     diag(V) <- adjusted_variance
+  }
+  if (is.null(sampled_error) && !simulate && inherits(frame$G, "selection_covariances") &&
+      !is.null(a$selection$partition) && all(frame$G$fixed == 0)) {
+    g_sc <- frame$G
+    n_rows <- nrow(base)
+    active <- rep(FALSE, n_rows)
+    for (j in seq_along(g_sc$kernels)) {
+      if (!any(g_sc$kernels[[j]] != 0)) next
+      active <- active | (g_sc$weights[, j] != 0 & rowSums(g_sc$roots[[g_sc$index[j]]] != 0) > 0L)
+    }
+    active_i <- which(active)
+    if (!length(active_i)) {
+      return(if (decompose) parts else list(mean = output, variance = variance))
+    }
+    V_d <- V
+    storage.mode(V_d) <- "double"
+    kernels <- lapply(g_sc$kernels, function(km) { if (!is.double(km)) storage.mode(km) <- "double"; km })
+    w_sub <- g_sc$weights[active_i, , drop = FALSE]
+    storage.mode(w_sub) <- "double"
+    roots_sub <- lapply(g_sc$roots, function(rm) {
+      x <- rm[active_i, , drop = FALSE]
+      storage.mode(x) <- "double"
+      x
+    })
+    idx_i <- as.integer(g_sc$index)
+    if (decompose) {
+      for (rows in a$selection$partition) {
+        res_b <- residual[active_i, rows, drop = FALSE]
+        storage.mode(res_b) <- "double"
+        score_b <- .Call(
+          C_rm_mv_block_score,
+          res_b, V_d, kernels, w_sub, roots_sub, idx_i, as.integer(rows)
+        )
+        if (is.list(score_b) && identical(score_b$error, "precision")) {
+          .precision_unavailable(active_i[score_b$draw], score_b$value)
+        }
+        for (key in names(parts)) {
+          gb <- frame$G_blocks[[key]]
+          if (is.null(gb) || !length(gb$kernels)) next
+          for (j in seq_along(gb$kernels)) {
+            sd_j <- gb$roots[[gb$index[j]]][active_i, rows, drop = FALSE]
+            w_j <- gb$weights[active_i, j]
+            shape_j <- gb$kernels[[j]][rows, rows, drop = FALSE]
+            parts[[key]][active_i, rows] <- parts[[key]][active_i, rows, drop = FALSE] +
+              sd_j * w_j * ((sd_j * score_b) %*% shape_j)
+          }
+        }
+      }
+      return(parts)
+    }
+    base_sub <- base[active_i, , drop = FALSE]
+    storage.mode(base_sub) <- "double"
+    res_sub <- residual[active_i, , drop = FALSE]
+    storage.mode(res_sub) <- "double"
+    part <- lapply(a$selection$partition, as.integer)
+    res_cpp <- .Call(
+      C_rm_mv_cond_moments,
+      base_sub, res_sub, V_d, kernels, w_sub, roots_sub, idx_i, part
+    )
+    if (is.list(res_cpp) && identical(res_cpp$error, "precision")) {
+      .precision_unavailable(active_i[res_cpp$draw], res_cpp$value)
+    }
+    output[active_i, ] <- res_cpp$mean
+    variance[active_i, ] <- res_cpp$variance
+    return(list(mean = output, variance = variance))
   }
   for (i in seq_len(nrow(base))) {
     G <- frame$G[[i]]

@@ -99,10 +99,29 @@
 }
 
 .normal_conditional <- function(a, draws, location, within) {
-  sd <- sqrt(sweep(within^2, 2L, a$se^2, "+"))
-  ll <- matrix(stats::dnorm(rep(a$y, each = nrow(draws)), location, sd, log = TRUE), nrow(draws))
-  if (length(a$bias$cuts) > 2L) ll <- ll + .selection_parts(a, draws, location, sd)
-  if (is.null(a$weights)) ll else sweep(ll, 2L, a$weights, "*")
+  has_sel <- length(a$bias$cuts) > 2L
+  if (has_sel) {
+    b <- a$bias
+    omega <- draws[, sprintf("omega[%d]", seq_len(length(b$cuts) - 1L)), drop = FALSE]
+    storage.mode(omega) <- "double"
+    res <- .Call(
+      C_rm_normal_selection_loglik,
+      as.double(a$y), as.double(a$se), location, within,
+      as.double(b$z), as.double(b$sign), as.logical(b$exempt),
+      as.integer(b$region), omega,
+      if (is.null(a$weights)) NULL else as.double(a$weights)
+    )
+    if (is.list(res) && identical(res$error, "selection_normalizer")) {
+      .unsupported("A selection normalizer outside numeric range")
+    }
+    return(res)
+  }
+  .Call(
+    C_rm_normal_selection_loglik,
+    as.double(a$y), as.double(a$se), location, within,
+    NULL, NULL, NULL, NULL, NULL,
+    if (is.null(a$weights)) NULL else as.double(a$weights)
+  )
 }
 
 .pair_log_rows <- function(a, draws, mu, tau) {
@@ -124,42 +143,22 @@
 
 .mv_terms <- function(a, draws, location, tau, target) {
   location <- .bias_shift(a,draws,location)
-  n <- nrow(draws)
   if (!is.null(a$component_scale)) tau <- .component_scales(a, draws)
   if (!is.null(a$mv$rank_one)) return(.rank_one_terms(a, location, tau, target))
-  log_joint <- numeric(n)
-  variance <- mean <- if (target == "joint") NULL else matrix(0, n, length(a$y))
   weights <- .mv_weights(a,draws)
-  for (rows in a$mv$partition) {
-    k <- length(rows)
-    residuals <- sweep(-location[,rows,drop=FALSE],2L,a$y[rows],"+")
-    # For exchangeable or single-row blocks use a rank-one update.
-    if (k == 1L && !is.list(tau)) {
-      shape <- numeric(n)
-      for (j in seq_along(a$mv$kernel)) shape <- shape + weights[,j] * a$mv$kernel[[j]][rows,rows]
-      v <- a$V[rows,rows]+tau[,rows]^2*shape
-      if (target=="joint") log_joint <- log_joint + stats::dnorm(residuals[,1L],sd=sqrt(v),log=TRUE)
-      else {
-        variance[,rows] <- v
-        mean[,rows] <- location[,rows]
-      }
-      next
-    }
-    for (i in seq_len(n)) {
-      M <- .mv_covariance(a,.mv_row_scales(tau,i),weights[i,],rows)
-      L <- tryCatch(chol(M),error=function(e) .invalid("The marginal covariance is singular."))
-      residual <- residuals[i,]
-      if (target=="joint") {
-        u <- forwardsolve(t(L),residual)
-        log_joint[i] <- log_joint[i] - .5*(k*log(2*pi)+sum(u^2)) - sum(log(diag(L)))
-      } else {
-        Q <- chol2inv(L)
-        variance[i,rows] <- 1 / diag(Q)
-        mean[i,rows] <- a$y[rows] - drop(Q %*% residual) * variance[i,rows]
-      }
-    }
+  storage.mode(location) <- "double"
+  storage.mode(weights) <- "double"
+  owner <- if (is.list(tau)) as.integer(.block_owner(a)) else NULL
+  part <- lapply(a$mv$partition, as.integer)
+  res <- .Call(
+    C_rm_mv_terms,
+    as.double(a$y), location, a$V, a$mv$kernel, weights, tau, owner, part,
+    identical(target, "joint")
+  )
+  if (is.list(res) && !is.null(res$error)) {
+    .invalid("The marginal covariance is singular.")
   }
-  if (target=="joint") unname(log_joint) else list(mean=mean,variance=variance)
+  if (identical(target, "joint")) unname(res) else res
 }
 
 .target_log_lik <- function(a, draws, location, tau) {

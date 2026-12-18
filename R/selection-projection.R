@@ -165,6 +165,62 @@
   if (depth == "marginal") {
     frame <- .selection_frame(a, draws, mu, tau, skip_reconstruction = TRUE)
     out <- matrix(0, length(rows), length(z))
+    threads <- .selection_threads(a)
+    if (threads > 1L && length(rows) > 1L) {
+      tasks <- list()
+      meta <- list()
+      nt <- 0L
+      for (i in seq_along(rows)) {
+        partitions <- s$partition
+        if (s$best[draws[i, "bias_indicator"]]) {
+          partitions <- split(seq_along(a$y), s$publication_groups)
+        } else {
+          groups <- lapply(partitions, function(part) {
+            I <- .covariance_slice(frame$cov, i, part)
+            lapply(.dependency_blocks(I), function(index) part[index])
+          })
+          partitions <- do.call(c, groups)
+        }
+        for (part in partitions) {
+          H <- .covariance_slice(frame$retained_cov, i, part)
+          if (s$sampling) H <- H + s$known[part, part, drop = FALSE]
+          I <- .covariance_slice(frame$cov, i, part)
+          args <- .selection_args(a, draws, i, part, loc[i, part], I)
+          if (all(args[[5L]] == 1) || all(diag(I)[args[[7L]] != 0] == 0)) {
+            sd <- sqrt(diag(H) + diag(I))
+            for (j in seq_along(part)) {
+              se <- args[[3L]][j]
+              out[i, ] <- out[i, ] + se * stats::dnorm(se * z, args[[1L]][j], sd[j])
+            }
+          } else {
+            args[[8L]][3:7] <- c(control$points_per_scramble, control$max_points_per_scramble,
+                                 control$scrambles, control$relative_tolerance, control$seed)
+            nt <- nt + 1L
+            tasks[[nt]] <- list(args, H)
+            meta[[nt]] <- list(i = i, part = part, args = args, H = H, I = I)
+          }
+        }
+      }
+      if (nt > 0L) {
+        proj_mat <- tryCatch(
+          .Call(C_rm_projection_batch, tasks, as.numeric(z), as.integer(side), as.integer(threads)),
+          error = function(e) stop(errorCondition(conditionMessage(e),
+            class = c("RoBMA_selection_integration_error", "RoBMA_numerical_unavailable"), call = NULL))
+        )
+        for (t in seq_len(nt)) {
+          m <- meta[[t]]
+          col_t <- proj_mat[, t]
+          if (anyNA(col_t)) {
+            col_t <- numeric(length(z))
+            for (j in seq_along(m$part)) {
+              col_t <- col_t + .project_event(m$args, m$H, m$I, j, z, side, control)
+            }
+          }
+          out[m$i, ] <- out[m$i, ] + col_t
+        }
+      }
+      return(out / length(a$y))
+    }
     for (i in seq_along(rows)) {
       partitions <- s$partition
       if (s$best[draws[i, "bias_indicator"]]) {

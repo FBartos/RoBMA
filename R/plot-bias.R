@@ -214,12 +214,22 @@ plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = 
 }
 
 .series_layers <- function(p, gg, col, lty = 1, lwd = 1) {
-  if (length(col) > 1L) {
-    .plot_require(length(col) == length(p$labels), "Supply one prior colour or one per series.")
-    layers <- lapply(seq_along(col), function(i) .series_layers(.density_subset(p, i), gg, col[i], lty, lwd))
+  n_series <- length(p$labels)
+  if (n_series > 1L && (length(col) > 1L || length(lty) > 1L || length(lwd) > 1L)) {
+    .plot_require(length(col) >= 1L && length(lty) >= 1L && length(lwd) >= 1L,
+                  "Supply at least one style value per layer.")
+    col <- rep_len(col, n_series)
+    lty <- rep_len(lty, n_series)
+    lwd <- rep_len(lwd, n_series)
+    layers <- lapply(seq_len(n_series), function(i) {
+      .series_layers(.density_subset(p, i), gg, col[i], lty[i], lwd[i])
+    })
     if (gg) return(do.call(c, layers))
     return(invisible(NULL))
   }
+  if (length(col) > 1L) col <- col[1L]
+  if (length(lty) > 1L) lty <- lty[1L]
+  if (length(lwd) > 1L) lwd <- lwd[1L]
   xy <- p$curves
   pt <- p$spikes
   if (gg) {
@@ -269,7 +279,16 @@ plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = 
     (!is.null(p$curves) || !is.null(p$prior$curves))
   if (plot_type == "base" && mixed && is.null(ylim2)) {
     .plot_require(grDevices::dev.cur() > 1L, "Draw a distribution before overlaying a density.")
-    if (is.null(ylim)) ylim <- graphics::par("usr")[3:4]
+    if (is.null(ylim)) {
+      usr <- graphics::par("usr")[3:4]
+      if (identical(graphics::par("yaxs"), "r") && all(is.finite(usr))) {
+        span <- (usr[2L] - usr[1L]) / 1.08
+        lo <- usr[1L] + 0.04 * span
+        hi <- usr[2L] - 0.04 * span
+        if (abs(lo) <= 1e-6 * max(1, abs(hi)) && hi > 0) usr <- c(0, hi)
+      }
+      ylim <- usr
+    }
     ylim2 <- c(0, 1)
   }
   draw_plot(record, plot_type, ..., ylim = ylim, ylim2 = ylim2, add = TRUE)

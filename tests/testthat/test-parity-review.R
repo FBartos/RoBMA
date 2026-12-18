@@ -111,7 +111,7 @@ test_that("a nondefault component prior keeps its weight and its own model axis"
   expect_equal(.analysis(fit)$priors$tau_lab$weight,5)
   expect_true("tau_mod" %in% rownames(summary(fit)$inclusion_mods))
   labels <- names(summary_models(fit)$marginal)
-  expect_true("Random effect (lab)" %in% labels)
+  expect_true("Random: lab" %in% labels)
   expect_false(any(startsWith(labels,"Location: scale:")))
   expect_s3_class(summary_models(fit,type="individual")$individual,"data.frame")
 })

@@ -21,6 +21,29 @@
 .selection_conditional <- function(a, source) {
   n <- nrow(a$draws)
   mu <- source$location
+  if (inherits(source$cov, "selection_covariances")) {
+    sc <- source$cov
+    storage.mode(mu) <- "double"
+    w_mat <- sc$weights
+    storage.mode(w_mat) <- "double"
+    fixed <- sc$fixed
+    storage.mode(fixed) <- "double"
+    kernels <- lapply(sc$kernels, function(km) { if (!is.double(km)) storage.mode(km) <- "double"; km })
+    roots <- lapply(sc$roots, function(rm) { if (!is.double(rm)) storage.mode(rm) <- "double"; rm })
+    part <- lapply(a$selection$partition, as.integer)
+    res_cpp <- .Call(
+      C_rm_mv_terms,
+      as.double(a$y), mu, fixed, kernels, w_mat, roots, as.integer(sc$index), part, 2L
+    )
+    if (is.list(res_cpp) && !is.null(res_cpp$error)) {
+      .precision_unavailable(res_cpp$draw, res_cpp$value)
+    }
+    return(list(
+      mean = res_cpp$mean,
+      variance = res_cpp$variance,
+      conditional_weights = lapply(seq_along(a$y), function(i) .conditional_weights(a, a$draws, i))
+    ))
+  }
   variance <- matrix(0, n, length(a$y))
   for (rows in a$selection$partition) {
     for (i in seq_len(n)) {

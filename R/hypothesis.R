@@ -362,6 +362,7 @@
   }
   if (!length(x)) .density_stop("No continuous draws under the requested event.")
   diagnostics <- NULL
+  log_density <- NULL
   if (method %in% c("qCMDE", "IWMDE")) {
     estimate <- .ordinate_result(a, target, z, threshold, method, control, label,
                                  variance_scale = variance_zero)
@@ -372,7 +373,9 @@
       .density_stop("Continuous density estimation requires varying draws.")
     }
     if (method == "normal") {
-      density <- mean(active) * stats::dnorm(threshold, mean(x), stats::sd(x))
+      log_density <- log(mean(active)) + stats::dnorm(threshold, mean(x), stats::sd(x), log = TRUE)
+      if (is.na(log_density)) .density_stop("The posterior density is unavailable at the point.")
+      density <- exp(log_density)
     } else {
       bounds <- if (!is.null(target$cases)) .scalar_bounds(z) else {
         BayesTools::bt_continuous_support(a$fit$model, target$weights, conditional, target$gate)
@@ -381,17 +384,21 @@
       bw <- stats::bw.nrd0(x)
       density <- BayesTools::bt_reflect_kde(x, threshold, bounds = bounds, bw = bw) *
         (length(x) / length(z$values))
+      if (!is.finite(density) || density < 0) {
+        .density_stop("The posterior density is unavailable at the point.")
+      }
+      log_density <- if (density > 0) log(density) else -Inf
     }
-    if (!is.finite(density) || density <= 0) .density_stop("The posterior density is unavailable at the point.")
   }
   if (jacobian <= 0) .density_stop("The point transformation is singular.", kind = "method")
   density <- density / jacobian
+  log_density <- if (is.null(log_density)) log(density) else log_density - log(jacobian)
   if (!is.null(diagnostics)) {
     diagnostics$requested_value <- requested
     diagnostics$ordinate <- density
-    diagnostics$log_ordinate <- log(density)
+    diagnostics$log_ordinate <- log_density
   }
-  list(log_bf = log(prior$density) - log(density), prior_density = prior$density,
+  list(log_bf = log(prior$density) - log_density, prior_density = prior$density,
        posterior_density = density, diagnostics = diagnostics, event = z$event,
        contributors = z$contributors[[1L]])
 }
@@ -1011,13 +1018,16 @@
     vapply(tests, function(result) if (is.null(result[[id]])) fallback else result[[id]],
            fallback, USE.NAMES = FALSE)
   }
-  table <- data.frame(component = column("component", ""), parameter = column("parameter", ""),
-                      warning = column("warning", NA_character_), Alternative = column("alternative", ""), Null = column("null", ""))
+  table <- data.frame(Alternative = column("alternative", ""), Null = column("null", ""),
+                      stringsAsFactors = FALSE)
   log_values <- column("log_bf") * if (BF01) -1 else 1
   label <- paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")
-  table[[label]] <- if (logBF) log_values else exp(log_values)
-  table$BF <- table[[label]]
+  table$BF <- if (logBF) log_values else exp(log_values)
   table$BF_error <- column("error")
+  table[[label]] <- table$BF
+  table$component <- column("component", "")
+  table$parameter <- column("parameter", "")
+  table$warning <- column("warning", NA_character_)
   if (densities) {
     table$prior_density <- column("prior_density")
     table$posterior_density <- column("posterior_density")
@@ -1070,7 +1080,8 @@
   result
 }
 
-as.data.frame.BayesTools_hypothesis_BF <- function(x, row.names = NULL, optional = FALSE, ...) {
+as.data.frame.BayesTools_hypothesis_BF <- function(x, row.names = NULL, optional = FALSE,
+                                                   stringsAsFactors = FALSE, ...) {
   .no_dots(...)
   # Preserve the short BF selector on the hypothesis object. A plain frame
   # exports only the oriented column and includes requested pairwise rows.
@@ -1084,6 +1095,12 @@ as.data.frame.BayesTools_hypothesis_BF <- function(x, row.names = NULL, optional
     } else columns[["BF"]] <- NULL
     names(columns) <- sub("^log_BF", "logBF", names(columns))
     if ("component" %in% names(columns)) columns$component <- rep(component, n)
+    leading <- intersect(
+      c("component", "parameter", "warning", "Alternative", "Null",
+        "BF10", "BF01", "logBF10", "logBF01", "BF_error"),
+      names(columns)
+    )
+    columns <- columns[c(leading, setdiff(names(columns), leading))]
     as.data.frame(columns, optional = optional, stringsAsFactors = FALSE)
   }
   out <- frame(x, "hypothesis")
