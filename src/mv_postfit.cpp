@@ -1039,7 +1039,10 @@ extern "C" SEXP rm_mixture_intervals(SEXP loc_s, SEXP scale_s, SEXP probs_s) {
         }
         sum_pdf *= kInvSqrt2Pi;
         // Exact cancellation-free residual: F(x)*n - p*n = (n_above + n_pt_le - p*n) + tail_lo - tail_hi.
-        const double int_diff = static_cast<double>(n_above + n_pt_le) - target_n;
+        // Round-trip empirical fraction check avoids 1-ULP p*n drift (e.g. 0.55*100 vs 55).
+        const int k_count = n_above + n_pt_le;
+        const bool is_exact_tie = (static_cast<double>(k_count) / static_cast<double>(n) == p);
+        const double int_diff = is_exact_tie ? 0.0 : (static_cast<double>(k_count) - target_n);
         const double err = int_diff + (tail_lo - tail_hi);
         bool used_tiebreaker = false;
         bool ge_target;
@@ -1640,6 +1643,16 @@ inline double norm_interval_prob_fast(double lo_z, double hi_z) {
   return norm_interval_prob_exact(lo_z, hi_z);
 }
 
+inline void neumaier_add(double& sum, double& comp, double val) {
+  const double t = sum + val;
+  if (std::abs(sum) >= std::abs(val)) {
+    comp += (sum - t) + val;
+  } else {
+    comp += (val - t) + sum;
+  }
+  sum = t;
+}
+
 // Core solver shared by rm_selected_mixture_quantiles and rm_selected_chart_quantiles.
 // Returns 0 on success, 2 if cdf(hi) < max(probs), 3 if cdf(lo) >= min(probs) with no atom at lo.
 int solve_selected_quantiles(const double* probs, int P, const double* mu, const double* sd,
@@ -1647,15 +1660,27 @@ int solve_selected_quantiles(const double* probs, int P, const double* mu, const
                              const double* limits, const double* prefix,
                              const double* atom_x, const double* atom_w, int M,
                              double lo_init, double hi_init, double m_hint, double s_hint,
-                             bool check_brackets, double* out) {
+                             bool check_brackets, double* out,
+                             const double* comp_mass_opt = nullptr,
+                             const std::vector<int>* exact_idx_opt = nullptr,
+                             const std::vector<double>* log_adj_sparse_opt = nullptr) {
   std::vector<unsigned char> bin_active(K, 0u);
+  std::vector<unsigned char> exact_comp(n, 0u);
   for (int b = 0; b < K; ++b) {
     const double* adj_b = adj + static_cast<std::size_t>(b) * n;
     for (int i = 0; i < n; ++i) {
-      if (adj_b[i] != 0.0) {
+      const double w = adj_b[i];
+      if (w != 0.0) {
         bin_active[b] = 1u;
-        break;
+        if (w > 1.0 || !std::isfinite(w)) exact_comp[i] = 1u;
       }
+    }
+  }
+  const bool has_log_adj = (exact_idx_opt != nullptr && log_adj_sparse_opt != nullptr &&
+                            static_cast<int>(exact_idx_opt->size()) == n);
+  if (has_log_adj) {
+    for (int i = 0; i < n; ++i) {
+      if ((*exact_idx_opt)[i] >= 0) exact_comp[i] = 1u;
     }
   }
   double tot_atoms = 0.0;
@@ -1666,9 +1691,19 @@ int solve_selected_quantiles(const double* probs, int P, const double* mu, const
   }
   const double tot_all = prefix[K] + tot_atoms;
   const double plateau_eps = 16.0 * std::numeric_limits<double>::epsilon() * std::max(1.0, tot_all);
+  const double bulk_tol = 64.0 * std::numeric_limits<double>::epsilon() * std::max(1.0, tot_all);
   const double round_bound =
       std::max(64.0, 16.0 * std::sqrt(static_cast<double>(std::max(1, n)))) *
       std::numeric_limits<double>::epsilon();
+
+  auto get_log_w = [&](int b, int i) -> double {
+    if (has_log_adj) {
+      const int eidx = (*exact_idx_opt)[i];
+      if (eidx >= 0) return (*log_adj_sparse_opt)[static_cast<std::size_t>(eidx) * K + b];
+    }
+    const double w = adj[static_cast<std::size_t>(b) * n + i];
+    return (w > 0.0) ? std::log(w) : -std::numeric_limits<double>::infinity();
+  };
 
   // Lazily cached lower-endpoint normal tails for visited finite-lower active bins.
   std::vector<unsigned char> bin_lo_ready(K, 0u);
@@ -1712,19 +1747,31 @@ int solve_selected_quantiles(const double* probs, int P, const double* mu, const
     for (int b = 0; b < K; ++b) {
       if (!bin_active[b]) continue;
       const double* adj_b = adj + static_cast<std::size_t>(b) * n;
-      double bt = 0.0;
+      double bt = 0.0, bt_c = 0.0;
       for (int i = 0; i < n; ++i) {
-        const double w = adj_b[i];
-        if (w == 0.0) continue;
         const double isd = inv_sd[i];
         const double lo_z = std::isfinite(limits[b]) ? (limits[b] - mu[i]) * isd : -std::numeric_limits<double>::infinity();
         const double hi_z = std::isfinite(limits[b + 1]) ? (limits[b + 1] - mu[i]) * isd : std::numeric_limits<double>::infinity();
-        const double bm = w * norm_interval_prob_exact(lo_z, hi_z);
+        double bm = 0.0;
+        if (exact_comp[i]) {
+          const double lw = get_log_w(b, i);
+          if (std::isfinite(lw)) {
+            const double lp = log_norm_interval(lo_z, hi_z);
+            if (std::isfinite(lp)) bm = std::exp(lw + lp);
+          }
+        } else {
+          const double w = adj_b[i];
+          if (w == 0.0) continue;
+          bm = w * norm_interval_prob_exact(lo_z, hi_z);
+        }
         bin_mass[static_cast<std::size_t>(b) * n + i] = bm;
         comp_tot[i] += bm;
-        bt += bm;
+        neumaier_add(bt, bt_c, bm);
       }
-      bin_tot_exact[b] = bt;
+      bin_tot_exact[b] = bt + bt_c;
+    }
+    if (comp_mass_opt != nullptr) {
+      for (int i = 0; i < n; ++i) comp_tot[i] = comp_mass_opt[i];
     }
     exact_ready = true;
   };
@@ -1763,8 +1810,20 @@ int solve_selected_quantiles(const double* probs, int P, const double* mu, const
     const double* adj_b = adj + static_cast<std::size_t>(bin) * n;
     double f_bin = 0.0;
     double pdf = 0.0;
+    const double log_inv_sqrt2pi = std::log(kInvSqrt2Pi);
     if (!std::isfinite(lim_lo)) {
       for (int i = 0; i < n; ++i) {
+        if (exact_comp[i]) {
+          const double lw = get_log_w(bin, i);
+          if (!std::isfinite(lw)) continue;
+          const double isd = inv_sd[i];
+          const double h = (x - mu[i]) * isd;
+          const double lp = log_norm_interval(-std::numeric_limits<double>::infinity(), h);
+          if (std::isfinite(lp)) f_bin += std::exp(lw + lp);
+          const double lpdf = lw - 0.5 * h * h + log_inv_sqrt2pi + std::log(isd);
+          if (lpdf > -700.0) pdf += std::exp(lpdf);
+          continue;
+        }
         const double w = adj_b[i];
         if (w == 0.0) continue;
         const double isd = inv_sd[i];
@@ -1784,6 +1843,18 @@ int solve_selected_quantiles(const double* probs, int P, const double* mu, const
       const double* lt = bin_lo_tail[bin].data();
       const unsigned char* ln = bin_lo_neg[bin].data();
       for (int i = 0; i < n; ++i) {
+        if (exact_comp[i]) {
+          const double lw = get_log_w(bin, i);
+          if (!std::isfinite(lw)) continue;
+          const double isd = inv_sd[i];
+          const double h = (x - mu[i]) * isd;
+          const double lo_z = (lim_lo - mu[i]) * isd;
+          const double lp = log_norm_interval(lo_z, h);
+          if (std::isfinite(lp)) f_bin += std::exp(lw + lp);
+          const double lpdf = lw - 0.5 * h * h + log_inv_sqrt2pi + std::log(isd);
+          if (lpdf > -700.0) pdf += std::exp(lpdf);
+          continue;
+        }
         const double w = adj_b[i];
         if (w == 0.0) continue;
         const double isd = inv_sd[i];
@@ -1824,38 +1895,60 @@ int solve_selected_quantiles(const double* probs, int P, const double* mu, const
     }
 
     ensure_exact();
-    double left_tot = pts_le;
-    double right_tot = pts_gt;
+    double left_s = pts_le, left_c = 0.0;
+    double right_s = pts_gt, right_c = 0.0;
     double sum_f_right = 0.0;
     double sum_s_left = 0.0;
     for (int i = 0; i < n; ++i) {
       const double isd = inv_sd[i];
       const double h = (x - mu[i]) * isd;
-      const double w = adj_b[i];
       if (mu[i] <= x) {
-        left_tot += comp_tot[i];
+        neumaier_add(left_s, left_c, comp_tot[i]);
         double si = 0.0;
-        if (w > 0.0) {
-          const double hi_z = std::isfinite(lim_hi) ? (lim_hi - mu[i]) * isd : std::numeric_limits<double>::infinity();
-          si += w * norm_interval_prob_exact(h, hi_z);
+        if (exact_comp[i]) {
+          const double lw = get_log_w(bin, i);
+          if (std::isfinite(lw)) {
+            const double hi_z = std::isfinite(lim_hi) ? (lim_hi - mu[i]) * isd : std::numeric_limits<double>::infinity();
+            const double lp = log_norm_interval(h, hi_z);
+            if (std::isfinite(lp)) si += std::exp(lw + lp);
+          }
+        } else {
+          const double w = adj_b[i];
+          if (w > 0.0) {
+            const double hi_z = std::isfinite(lim_hi) ? (lim_hi - mu[i]) * isd : std::numeric_limits<double>::infinity();
+            si += w * norm_interval_prob_exact(h, hi_z);
+          }
         }
         for (int b = bin + 1; b < K; ++b) si += bin_mass[static_cast<std::size_t>(b) * n + i];
         sum_s_left += si;
       } else {
-        right_tot += comp_tot[i];
+        neumaier_add(right_s, right_c, comp_tot[i]);
         double fi = 0.0;
         for (int b = 0; b < bin; ++b) fi += bin_mass[static_cast<std::size_t>(b) * n + i];
-        if (w > 0.0) {
-          const double lo_z = std::isfinite(lim_lo) ? (lim_lo - mu[i]) * isd : -std::numeric_limits<double>::infinity();
-          fi += w * norm_interval_prob_exact(lo_z, h);
+        if (exact_comp[i]) {
+          const double lw = get_log_w(bin, i);
+          if (std::isfinite(lw)) {
+            const double lo_z = std::isfinite(lim_lo) ? (lim_lo - mu[i]) * isd : -std::numeric_limits<double>::infinity();
+            const double lp = log_norm_interval(lo_z, h);
+            if (std::isfinite(lp)) fi += std::exp(lw + lp);
+          }
+        } else {
+          const double w = adj_b[i];
+          if (w > 0.0) {
+            const double lo_z = std::isfinite(lim_lo) ? (lim_lo - mu[i]) * isd : -std::numeric_limits<double>::infinity();
+            fi += w * norm_interval_prob_exact(lo_z, h);
+          }
         }
         sum_f_right += fi;
       }
     }
+    const double left_tot = left_s + left_c;
+    const double right_tot = right_s + right_c;
     const double bulk_diff = (1.0 - q) * left_tot - q * right_tot;
     err_out = bulk_diff + (sum_f_right - sum_s_left);
     df_out = pdf;
-    if (std::abs(bulk_diff) <= plateau_eps && sum_f_right == 0.0 && sum_s_left == 0.0) {
+    const double max_tail = std::max(sum_f_right, sum_s_left);
+    if (std::abs(bulk_diff) <= bulk_tol && max_tail <= 1e-12) {
       exact_tie_out = true;
       log_r_buf.clear();
       log_l_buf.clear();
@@ -1864,21 +1957,21 @@ int solve_selected_quantiles(const double* probs, int P, const double* mu, const
         const double h = (x - mu[i]) * isd;
         if (mu[i] <= x) {
           for (int b = bin; b < K; ++b) {
-            const double wb = adj[static_cast<std::size_t>(b) * n + i];
-            if (wb <= 0.0) continue;
+            const double lw = get_log_w(b, i);
+            if (!std::isfinite(lw)) continue;
             const double lo_z = (b == bin) ? h : (std::isfinite(limits[b]) ? (limits[b] - mu[i]) * isd : -std::numeric_limits<double>::infinity());
             const double hi_z = std::isfinite(limits[b + 1]) ? (limits[b + 1] - mu[i]) * isd : std::numeric_limits<double>::infinity();
             const double lp = log_norm_interval(lo_z, hi_z);
-            if (std::isfinite(lp)) log_l_buf.push_back(std::log(wb) + lp);
+            if (std::isfinite(lp)) log_l_buf.push_back(lw + lp);
           }
         } else {
           for (int b = 0; b <= bin; ++b) {
-            const double wb = adj[static_cast<std::size_t>(b) * n + i];
-            if (wb <= 0.0) continue;
+            const double lw = get_log_w(b, i);
+            if (!std::isfinite(lw)) continue;
             const double lo_z = std::isfinite(limits[b]) ? (limits[b] - mu[i]) * isd : -std::numeric_limits<double>::infinity();
             const double hi_z = (b == bin) ? h : (std::isfinite(limits[b + 1]) ? (limits[b + 1] - mu[i]) * isd : std::numeric_limits<double>::infinity());
             const double lp = log_norm_interval(lo_z, hi_z);
-            if (std::isfinite(lp)) log_r_buf.push_back(std::log(wb) + lp);
+            if (std::isfinite(lp)) log_r_buf.push_back(lw + lp);
           }
         }
       }
@@ -2020,9 +2113,9 @@ extern "C" SEXP rm_selected_mixture_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s
   const int n = Rf_length(mu_s);
   const int K = Rf_ncols(adjusted_s);
   const int M = Rf_length(atom_x_s);
-  if (Rf_length(sd_s) != n || Rf_nrows(adjusted_s) != n ||
+  if (K < 1 || Rf_length(sd_s) != n || Rf_nrows(adjusted_s) != n ||
       Rf_length(limits_s) != K + 1 || Rf_length(prefix_s) != K + 1 ||
-      Rf_length(atom_w_s) != M) {
+      Rf_length(atom_w_s) != M || Rf_length(lo_s) != 1 || Rf_length(hi_s) != 1) {
     Rf_error("Dimension mismatch in rm_selected_mixture_quantiles.");
   }
   const double* probs = REAL(probs_s);
@@ -2071,7 +2164,7 @@ extern "C" SEXP rm_selected_chart_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s,
   const int n = Rf_length(mu_s);
   const int K = Rf_ncols(omega_s);
   const int M = Rf_length(atom_x_s);
-  if (Rf_length(sd_s) != n || Rf_length(mass_s) != n || Rf_nrows(omega_s) != n ||
+  if (K < 1 || Rf_length(sd_s) != n || Rf_length(mass_s) != n || Rf_nrows(omega_s) != n ||
       Rf_length(limits_s) != K + 1 || Rf_length(atom_w_s) != M) {
     Rf_error("Dimension mismatch in rm_selected_chart_quantiles.");
   }
@@ -2098,8 +2191,13 @@ extern "C" SEXP rm_selected_chart_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s,
 
   std::vector<double> inv_sd(n);
   std::vector<double> adj(static_cast<std::size_t>(K) * n, 0.0);
+  std::vector<int> exact_idx(n, -1);
+  std::vector<double> log_adj_sparse;
   std::vector<double> bin_tot(K, 0.0);
+  std::vector<double> bin_tot_c(K, 0.0);
   std::vector<double> bm_row(K);
+  std::vector<double> lp_row(K);
+  std::vector<double> lterms;
   double lo_init = std::numeric_limits<double>::infinity();
   double hi_init = -std::numeric_limits<double>::infinity();
   double m_sum = 0.0, w_sum = 0.0;
@@ -2130,31 +2228,47 @@ extern "C" SEXP rm_selected_chart_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s,
       bm_row[b] = pm;
       norm_i += wb * pm;
     }
-    if (!(norm_i > 1e-15)) {
-      norm_i = 0.0;
+    if (norm_i > 1e-15 && std::isfinite(norm_i)) {
+      const double scale_i = mi / norm_i;
       for (int b = 0; b < K; ++b) {
         const double wb = omega[static_cast<std::size_t>(b) * n + i];
-        if (wb == 0.0) {
-          bm_row[b] = 0.0;
-          continue;
-        }
+        if (wb == 0.0) continue;
+        const double ab = wb * scale_i;
+        adj[static_cast<std::size_t>(b) * n + i] = ab;
+        neumaier_add(bin_tot[b], bin_tot_c[b], ab * bm_row[b]);
+      }
+    } else {
+      // Extreme selected tail: compute normalization and adjusted weights in exact log space
+      // so conditional mass is preserved even when the unconditional tail underflows double.
+      lterms.clear();
+      for (int b = 0; b < K; ++b) {
+        const double wb = omega[static_cast<std::size_t>(b) * n + i];
+        lp_row[b] = -std::numeric_limits<double>::infinity();
+        if (!(wb > 0.0) || !std::isfinite(wb)) continue;
         const double lo_z = std::isfinite(limits[b]) ? (limits[b] - mu_i) * isd : -std::numeric_limits<double>::infinity();
         const double hi_z = std::isfinite(limits[b + 1]) ? (limits[b + 1] - mu_i) * isd : std::numeric_limits<double>::infinity();
-        const double pm = norm_interval_prob_exact(lo_z, hi_z);
-        bm_row[b] = pm;
-        norm_i += wb * pm;
+        const double lp = log_norm_interval(lo_z, hi_z);
+        lp_row[b] = lp;
+        if (std::isfinite(lp)) lterms.push_back(std::log(wb) + lp);
       }
-    }
-    if (!std::isfinite(norm_i) || !(norm_i > 0.0)) {
-      return make_res(1, R_NilValue);
-    }
-    const double scale_i = mi / norm_i;
-    for (int b = 0; b < K; ++b) {
-      const double wb = omega[static_cast<std::size_t>(b) * n + i];
-      if (wb == 0.0) continue;
-      const double ab = wb * scale_i;
-      adj[static_cast<std::size_t>(b) * n + i] = ab;
-      bin_tot[b] += ab * bm_row[b];
+      const double log_norm = vec_lse(lterms);
+      if (!std::isfinite(log_norm)) {
+        return make_res(1, R_NilValue);
+      }
+      const int eidx = static_cast<int>(log_adj_sparse.size()) / K;
+      exact_idx[i] = eidx;
+      log_adj_sparse.resize(static_cast<std::size_t>(eidx + 1) * K, -std::numeric_limits<double>::infinity());
+      const double log_mi = (mi > 0.0) ? std::log(mi) : -std::numeric_limits<double>::infinity();
+      for (int b = 0; b < K; ++b) {
+        const double wb = omega[static_cast<std::size_t>(b) * n + i];
+        if (!(wb > 0.0) || !std::isfinite(wb) || !std::isfinite(log_mi)) continue;
+        const double la = std::log(wb) + log_mi - log_norm;
+        log_adj_sparse[static_cast<std::size_t>(eidx) * K + b] = la;
+        adj[static_cast<std::size_t>(b) * n + i] = (la > 700.0) ? std::numeric_limits<double>::infinity() : std::exp(la);
+        if (std::isfinite(lp_row[b])) {
+          neumaier_add(bin_tot[b], bin_tot_c[b], std::exp(la + lp_row[b]));
+        }
+      }
     }
   }
   for (int a = 0; a < M; ++a) {
@@ -2164,7 +2278,7 @@ extern "C" SEXP rm_selected_chart_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s,
     w_sum += atom_w[a];
   }
   std::vector<double> prefix(K + 1, 0.0);
-  for (int b = 0; b < K; ++b) prefix[b + 1] = prefix[b] + bin_tot[b];
+  for (int b = 0; b < K; ++b) prefix[b + 1] = prefix[b] + (bin_tot[b] + bin_tot_c[b]);
 
   double m_hint = (w_sum > 0.0) ? (m_sum / w_sum) : 0.0;
   double v_sum = 0.0;
@@ -2181,7 +2295,9 @@ extern "C" SEXP rm_selected_chart_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s,
   SEXP out_s = PROTECT(Rf_allocVector(REALSXP, P));
   const int st = solve_selected_quantiles(
       probs, P, mu, sd, inv_sd.data(), n, adj.data(), K, limits, prefix.data(),
-      atom_x, atom_w, M, lo_init, hi_init, m_hint, s_hint, true, REAL(out_s));
+      atom_x, atom_w, M, lo_init, hi_init, m_hint, s_hint, true, REAL(out_s),
+      mass, log_adj_sparse.empty() ? nullptr : &exact_idx,
+      log_adj_sparse.empty() ? nullptr : &log_adj_sparse);
   SEXP res = make_res(st, st == 0 ? out_s : R_NilValue);
   UNPROTECT(1);
   return res;

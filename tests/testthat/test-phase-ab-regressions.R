@@ -833,6 +833,36 @@ test_that("C_rm_mv_gaussian_normal_eq matches dense R Cholesky and nested public
                                    c(-stats::qnorm(0.975), stats::qnorm(0.975)), 0.0262626263)
   expect_equal(q_z50, -stats::qnorm(0.975) * 0.0262626263, tolerance = 1e-6)
 
+  # Extreme selected tail beyond 10 SDs preserves full conditional mass (Astra R3 P1 #2)
+  q_hi10 <- RoBMA:::.chart_quantile(c(0.025, 0.5, 0.975), 0, 1, 0, 1, matrix(c(0, 1), 1L, 2L), 10.5, 1)
+  expect_equal(q_hi10, c(10.50238965184, 10.56523173313, 10.84272122097), tolerance = 1e-7)
+  q_lo10 <- RoBMA:::.chart_quantile(c(0.025, 0.5, 0.975), 0, 1, 0, 1, matrix(c(1, 0), 1L, 2L), -10.5, 1)
+  expect_equal(q_lo10, -c(10.84272122097, 10.56523173313, 10.50238965184), tolerance = 1e-7)
+
+  # Unequal-mass & asymmetric separated selected opposing-tail ties (Astra R3 P1 #3 / Fable R3 Note #1)
+  for (n_rep in c(40L, 400L, 4000L)) {
+    n_lo <- as.integer(round(0.025 * n_rep))
+    mu_un <- c(rep(-0.5, n_lo), rep(0.5, n_rep - n_lo))
+    q_un <- RoBMA:::.chart_quantile(0.025, mu_un, rep(0.02, n_rep), 0, rep(1 / n_rep, n_rep),
+                                    matrix(rep(c(1, 0.5, 1), each = n_rep), n_rep, 3L),
+                                    c(-stats::qnorm(0.975), stats::qnorm(0.975)), 0)
+    expect_equal(q_un, -0.00146309114, tolerance = 1e-7)
+  }
+  mu_as2 <- c(rep(-0.5, 50L), rep(0.5, 50L))
+  tau_as2 <- c(rep(0.02, 50L), rep(0.035, 50L))
+  q_as2 <- RoBMA:::.chart_quantile(0.5, mu_as2, tau_as2, 0.0505, rep(0.01, 100L),
+                                   matrix(rep(c(1, 0.5, 1), each = 100L), 100L, 3L),
+                                   c(-stats::qnorm(0.975), stats::qnorm(0.975)), 0.0505)
+  expect_equal(q_as2, -0.03078321, tolerance = 1e-5)
+
+  # Round-trip empirical fraction tie check for p * n rounding drift (Astra R3 P2 #4)
+  q_55_100 <- .Call(RoBMA:::C_rm_mixture_intervals, matrix(c(rep(0, 55L), rep(1, 45L)), 100L, 1L),
+                    matrix(rep(0.02, 100L), 100L, 1L), 0.55)
+  q_55_300 <- .Call(RoBMA:::C_rm_mixture_intervals, matrix(c(rep(0, 165L), rep(1, 135L)), 300L, 1L),
+                    matrix(rep(0.02, 300L), 300L, 1L), 0.55)
+  expect_equal(as.numeric(q_55_100), as.numeric(q_55_300), tolerance = 1e-10)
+  expect_equal(as.numeric(q_55_100), 0.50008014046, tolerance = 1e-7)
+
   # 3e. Deep-tail KDE hypothesis evaluates cleanly in log-space without -Inf / NaN
   d_kde <- data.frame(yi = rep(c(0.38, 0.42), 10L), sei = rep(0.1, 20L))
   f_kde <- suppressWarnings(brma(
