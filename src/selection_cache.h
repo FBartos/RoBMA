@@ -203,26 +203,53 @@ public:
     if (lim == 0 || cost > lim) return;
     const std::size_t idx = shard_index(key);
     Shard& s = shards[idx];
+    auto try_reserve = [&](std::size_t cap) -> bool {
+      std::size_t cur = total_bytes.load(std::memory_order_relaxed);
+      while (cur + cost <= cap) {
+        if (total_bytes.compare_exchange_weak(cur, cur + cost, std::memory_order_relaxed)) {
+          return true;
+        }
+      }
+      return false;
+    };
     std::unique_lock<std::mutex> lock(s.guard);
     if (s.values.find(key) != s.values.end()) return;
-    while (!s.order.empty() && total_bytes.load(std::memory_order_relaxed) + cost > lim) {
+    std::size_t cur_lim = limit.load(std::memory_order_relaxed);
+    if (cur_lim == 0 || cost > cur_lim) return;
+    bool reserved = try_reserve(cur_lim);
+    while (!reserved && !s.order.empty()) {
       evict_back_locked(s);
+      cur_lim = limit.load(std::memory_order_relaxed);
+      if (cur_lim == 0 || cost > cur_lim) return;
+      reserved = try_reserve(cur_lim);
     }
-    if (total_bytes.load(std::memory_order_relaxed) + cost > lim) {
+    if (!reserved) {
       lock.unlock();
-      for (std::size_t step = 1; step < kShards && total_bytes.load(std::memory_order_relaxed) + cost > lim; ++step) {
+      for (std::size_t step = 1; step < kShards && !reserved; ++step) {
         Shard& other = shards[(idx + step) & (kShards - 1)];
         std::lock_guard<std::mutex> olock(other.guard);
-        while (!other.order.empty() && total_bytes.load(std::memory_order_relaxed) + cost > lim) {
+        while (!reserved && !other.order.empty()) {
           evict_back_locked(other);
+          cur_lim = limit.load(std::memory_order_relaxed);
+          if (cur_lim == 0 || cost > cur_lim) return;
+          reserved = try_reserve(cur_lim);
         }
       }
       lock.lock();
-      if (s.values.find(key) != s.values.end()) return;
-      while (!s.order.empty() && total_bytes.load(std::memory_order_relaxed) + cost > lim) {
-        evict_back_locked(s);
+      cur_lim = limit.load(std::memory_order_relaxed);
+      if (s.values.find(key) != s.values.end() || cur_lim == 0 || cost > cur_lim) {
+        if (reserved) total_bytes.fetch_sub(cost, std::memory_order_relaxed);
+        return;
       }
-      if (total_bytes.load(std::memory_order_relaxed) + cost > lim) return;
+      while (!reserved && !s.order.empty()) {
+        evict_back_locked(s);
+        reserved = try_reserve(cur_lim);
+      }
+      if (!reserved) return;
+      if (total_bytes.load(std::memory_order_relaxed) > cur_lim) {
+        total_bytes.fetch_sub(cost, std::memory_order_relaxed);
+        return;
+      }
     }
     const int comp = component(key);
     auto& tally = s.counts[comp];
@@ -233,10 +260,13 @@ public:
       ++tally.entries;
       tally.bytes += cost;
       const std::size_t new_comp = comp_bytes[comp].fetch_add(cost, std::memory_order_relaxed) + cost;
-      const std::size_t new_tot = total_bytes.fetch_add(cost, std::memory_order_relaxed) + cost;
+      const std::size_t new_tot = total_bytes.load(std::memory_order_relaxed);
       update_max(comp_peak[comp], new_comp);
       update_max(peak_total, new_tot);
-    } catch (const std::bad_alloc&) { ++tally.failures; }
+    } catch (const std::bad_alloc&) {
+      total_bytes.fetch_sub(cost, std::memory_order_relaxed);
+      ++tally.failures;
+    }
   }
 };
 

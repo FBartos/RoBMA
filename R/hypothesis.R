@@ -382,12 +382,22 @@
       }
       if (variance_zero) bounds <- pmax(0, bounds)^2
       bw <- stats::bw.nrd0(x)
-      density <- BayesTools::bt_reflect_kde(x, threshold, bounds = bounds, bw = bw) *
-        (length(x) / length(z$values))
-      if (!is.finite(density) || density < 0) {
+      if (!is.finite(bw) || bw <= 0 || threshold < bounds[1L] || threshold > bounds[2L]) {
         .density_stop("The posterior density is unavailable at the point.")
       }
-      log_density <- if (density > 0) log(density) else -Inf
+      terms <- -0.5 * ((threshold - x) / bw)^2
+      if (is.finite(bounds[1L])) terms <- c(terms, -0.5 * ((threshold - (2 * bounds[1L] - x)) / bw)^2)
+      if (is.finite(bounds[2L])) terms <- c(terms, -0.5 * ((threshold - (2 * bounds[2L] - x)) / bw)^2)
+      m_t <- max(terms)
+      if (!is.finite(m_t)) {
+        .density_stop("The posterior density is unavailable at the point.")
+      }
+      log_density <- log(length(x) / length(z$values)) - log(length(x) * bw * sqrt(2 * pi)) +
+        m_t + log(sum(exp(terms - m_t)))
+      if (!is.finite(log_density)) {
+        .density_stop("The posterior density is unavailable at the point.")
+      }
+      density <- exp(log_density)
     }
   }
   if (jacobian <= 0) .density_stop("The point transformation is singular.", kind = "method")
@@ -864,7 +874,11 @@
   point <- if (length(points)) points[[1L]] else right
   diagnostics <- do.call(rbind, unname(lapply(points, function(part) part$diagnostics)))
   notes <- unique(diagnostics$warnings[nzchar(diagnostics$warnings)])
-  list(log_bf = left$score - right$score, parameter = target$parameter, component = target$component,
+  log_bf <- left$score - right$score
+  if (is.nan(log_bf)) {
+    .density_stop("The Bayes factor ratio is undefined from non-finite point densities.")
+  }
+  list(log_bf = log_bf, parameter = target$parameter, component = target$component,
        method = if (point$kind == "point") {
          indirect <- !left$kind %in% c("full", "others") && !right$kind %in% c("full", "others")
          paste0(if (indirect) "transitive ", "Savage-Dickey (", point$method, ")")
@@ -933,14 +947,20 @@
 }
 
 .test_statement <- function(object, statement, standardized, conditional, method, control,
-                            component, parameter, pairwise) {
+                            component, parameter, pairwise, piece_cache = NULL) {
   parts <- BayesTools::bt_tokens(statement, "\\s+vs\\s+")$terms
   if (length(parts) == 2L && grepl("!=", parts[1L], fixed = TRUE) &&
       identical(gsub("\\s", "", sub("!=", "=", parts[1L], fixed = TRUE)), gsub("\\s", "", parts[2L]))) {
     parts <- parts[2L]
   }
   pieces <- lapply(parts, function(x) {
-    .test_piece(object, x, standardized, conditional, method, control, component, parameter)
+    key <- trimws(x)
+    if (!is.null(piece_cache) && exists(key, envir = piece_cache, inherits = FALSE)) {
+      return(get(key, envir = piece_cache, inherits = FALSE))
+    }
+    res <- .test_piece(object, x, standardized, conditional, method, control, component, parameter)
+    if (!is.null(piece_cache)) assign(key, res, envir = piece_cache)
+    res
   })
   if (length(pieces) > 2L) return(.test_partition(pieces, pairwise, .inference_context(object), conditional))
   first <- pieces[[1L]]
@@ -986,8 +1006,10 @@
   }
   method <- .density_method(method)
   control <- .density_controls(method, control)
+  piece_cache <- new.env(parent = emptyenv())
   run <- function(statement) {
-    .test_statement(object, statement, standardized, conditional, method, control, component, parameter, pairwise)
+    .test_statement(object, statement, standardized, conditional, method, control,
+                    component, parameter, pairwise, piece_cache = piece_cache)
   }
   batches <- list()
   for (statement in statements) {

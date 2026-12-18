@@ -11,6 +11,8 @@
 #include <cstddef>
 #include <cstring>
 #include <limits>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace {
@@ -848,6 +850,8 @@ extern "C" SEXP rm_mv_cond_moments(SEXP base_s, SEXP delta_s, SEXP V_s, SEXP ker
         for (int c = 0; c < k; ++c) {
           vr += GV[r * k + c] * gain[r * k + c] + CG[r * k + c] * comp[r * k + c];
         }
+        const double v_scale = std::max(1.0, std::max(std::abs(G[r * k + r]), std::abs(sl.Vb[r * k + r])));
+        if (vr < 0.0 && vr >= -1e-12 * v_scale) vr = 0.0;
         if (!std::isfinite(vr) || vr < 0.0) {
           UNPROTECT(2);
           return make_err_list("unresolved_var", i + 1, vr);
@@ -955,99 +959,73 @@ extern "C" SEXP rm_mixture_intervals(SEXP loc_s, SEXP scale_s, SEXP probs_s) {
       double x = q_buf[n / 2];
       if (!(x > left && x < right)) x = 0.5 * left + 0.5 * right;
 
-      const bool lower_mode = (p <= 0.5);
-      const double target = lower_mode ? (p * n) : ((1.0 - p) * n);
-      const double tol_f = 1e-12 * std::min(p, 1.0 - p) * n;
-
+      const double target_n = p * static_cast<double>(n);
       double prev_abs_err = std::numeric_limits<double>::infinity();
-      double root = 0.5 * left + 0.5 * right;
-      for (int step = 0; step < 80; ++step) {
-        double sum_prob = 0.0;
+      double root = right;
+      for (int step = 0; step < 100; ++step) {
+        int n_above = 0;
+        double tail_lo = 0.0;
+        double tail_hi = 0.0;
         double sum_pdf = 0.0;
-        if (lower_mode) {
-          for (int k = 0; k < n_norm; ++k) {
-            const double inv_t = inv_tau_n[k];
-            const double z = (x - mu_n[k]) * inv_t;
-            if (z >= 9.0) {
-              sum_prob += 1.0;
-            } else if (z > -9.0) {
-              sum_prob += 0.5 * std::erfc(-z * kInvSqrt2);
-              sum_pdf += inv_t * std::exp(-0.5 * z * z);
-            }
+        double max_log_lo = -std::numeric_limits<double>::infinity();
+        double max_log_hi = -std::numeric_limits<double>::infinity();
+        for (int k = 0; k < n_norm; ++k) {
+          const double inv_t = inv_tau_n[k];
+          const double z = (x - mu_n[k]) * inv_t;
+          if (z >= 0.0) {
+            ++n_above;
+            tail_hi += 0.5 * std::erfc(z * kInvSqrt2);
+            const double lz = -0.5 * z * z - std::log(z + 1.0);
+            if (lz > max_log_hi) max_log_hi = lz;
+          } else {
+            const double az = -z;
+            tail_lo += 0.5 * std::erfc(az * kInvSqrt2);
+            const double lz = -0.5 * az * az - std::log(az + 1.0);
+            if (lz > max_log_lo) max_log_lo = lz;
           }
-          if (n_pt > 0) {
-            sum_prob += static_cast<double>(
-                std::upper_bound(mu_p.begin(), mu_p.end(), x) - mu_p.begin());
+          if (z > -38.0 && z < 38.0) {
+            sum_pdf += inv_t * std::exp(-0.5 * z * z);
           }
-          sum_pdf *= kInvSqrt2Pi;
-          const double err = sum_prob - target; // increasing in x
-          const double abs_err = std::abs(err);
-          if (err >= 0.0) right = x; else left = x;
-          const double width = right - left;
-          if (abs_err <= tol_f) {
-            root = x;
-            break;
-          }
-          if (width <= 1e-13 * (1.0 + std::abs(left) + std::abs(right))) {
-            root = right;
-            break;
-          }
-          double x_next = 0.5 * left + 0.5 * right;
-          if (sum_pdf > 0.0 && std::isfinite(err / sum_pdf) &&
-              (step < 2 || abs_err < 0.5 * prev_abs_err)) {
-            const double cand = x - err / sum_pdf;
-            if (cand > left && cand < right) x_next = cand;
-          }
-          if (x_next == left || x_next == right) {
-            root = right;
-            break;
-          }
-          prev_abs_err = abs_err;
-          x = x_next;
-          root = right;
-        } else {
-          for (int k = 0; k < n_norm; ++k) {
-            const double inv_t = inv_tau_n[k];
-            const double z = (x - mu_n[k]) * inv_t;
-            if (z <= -9.0) {
-              sum_prob += 1.0;
-            } else if (z < 9.0) {
-              sum_prob += 0.5 * std::erfc(z * kInvSqrt2);
-              sum_pdf += inv_t * std::exp(-0.5 * z * z);
-            }
-          }
-          if (n_pt > 0) {
-            sum_prob += static_cast<double>(
-                mu_p.end() - std::upper_bound(mu_p.begin(), mu_p.end(), x));
-          }
-          sum_pdf *= kInvSqrt2Pi;
-          // sum_prob = S(x) is decreasing in x; S(x) <= target => x >= root
-          const double err = target - sum_prob; // increasing in x, deriv = +sum_pdf
-          const double abs_err = std::abs(err);
-          if (err >= 0.0) right = x; else left = x;
-          const double width = right - left;
-          if (abs_err <= tol_f) {
-            root = x;
-            break;
-          }
-          if (width <= 1e-13 * (1.0 + std::abs(left) + std::abs(right))) {
-            root = right;
-            break;
-          }
-          double x_next = 0.5 * left + 0.5 * right;
-          if (sum_pdf > 0.0 && std::isfinite(err / sum_pdf) &&
-              (step < 2 || abs_err < 0.5 * prev_abs_err)) {
-            const double cand = x - err / sum_pdf;
-            if (cand > left && cand < right) x_next = cand;
-          }
-          if (x_next == left || x_next == right) {
-            root = right;
-            break;
-          }
-          prev_abs_err = abs_err;
-          x = x_next;
-          root = right;
         }
+        int n_pt_le = 0;
+        if (n_pt > 0) {
+          n_pt_le = static_cast<int>(
+              std::upper_bound(mu_p.begin(), mu_p.end(), x) - mu_p.begin());
+        }
+        sum_pdf *= kInvSqrt2Pi;
+        // Exact cancellation-free residual: F(x)*n - p*n = (n_above + n_pt_le - p*n) + tail_lo - tail_hi.
+        const double int_diff = static_cast<double>(n_above + n_pt_le) - target_n;
+        double err = int_diff + (tail_lo - tail_hi);
+        // When integer mass matches exactly and both linear tails underflowed (components >26 SD apart),
+        // compare asymptotic log tails so bisection converges to the exact tail-balanced midpoint.
+        bool ge_target;
+        if (int_diff == 0.0 && tail_lo == 0.0 && tail_hi == 0.0 &&
+            (std::isfinite(max_log_lo) || std::isfinite(max_log_hi))) {
+          ge_target = (max_log_lo >= max_log_hi);
+        } else {
+          ge_target = (err >= 0.0);
+        }
+        const double abs_err = std::abs(err);
+        if (ge_target) right = x; else left = x;
+        const double width = right - left;
+        const double x_tol = 1e-12 * (1.0 + std::abs(left) + std::abs(right));
+        if (width <= x_tol) {
+          root = right;
+          break;
+        }
+        double x_next = 0.5 * left + 0.5 * right;
+        if (sum_pdf > 0.0 && std::isfinite(err / sum_pdf) &&
+            (step < 2 || abs_err < 0.5 * prev_abs_err)) {
+          const double cand = x - err / sum_pdf;
+          if (cand > left && cand < right) x_next = cand;
+        }
+        if (x_next == left || x_next == right) {
+          root = right;
+          break;
+        }
+        prev_abs_err = abs_err;
+        x = x_next;
+        root = right;
       }
       dest = root;
     }
@@ -1635,17 +1613,13 @@ extern "C" SEXP rm_selected_mixture_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s
     double x = 0.5 * (lower + upper);
     double prev_abs_err = std::numeric_limits<double>::infinity();
     double root = upper;
-    for (int iter = 0; iter < 80; ++iter) {
+    for (int iter = 0; iter < 100; ++iter) {
       double f = 0.0, df = 0.0;
       eval_cdf_pdf(x, f, df);
       const double err = f - q;
       const double abs_err = std::abs(err);
       if (err < 0.0) lower = x; else upper = x;
-      if (M == 0 && abs_err <= 1e-13) {
-        root = x;
-        break;
-      }
-      if ((upper - lower) <= 1e-9 * std::max(1.0, std::abs(x))) {
+      if ((upper - lower) <= 1e-11 * std::max(1.0, std::abs(x))) {
         root = upper;
         break;
       }
@@ -1660,6 +1634,10 @@ extern "C" SEXP rm_selected_mixture_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s
         }
       } else {
         prev_abs_err = std::numeric_limits<double>::infinity();
+      }
+      if (x_next == lower || x_next == upper) {
+        root = upper;
+        break;
       }
       x = x_next;
       root = upper;
@@ -2044,19 +2022,19 @@ inline bool rng_detect_r1(const double* M, int k, std::vector<double>& loading,
   const double c_ih = M[pi * k + ph] / (sd[pi] * sd[ph]);
   const double c_jh = M[pj * k + ph] / (sd[pj] * sd[ph]);
   if (c_jh == 0.0) return false;
+  const double tol = 64.0 * std::numeric_limits<double>::epsilon();
   const double v = c_ij * (c_ih / c_jh);
-  if (!std::isfinite(v) || v <= 0.0 || v >= 1.0) return false;
+  if (!std::isfinite(v) || v <= 0.0 || v >= 1.0 - tol) return false;
   const double sv = std::sqrt(v);
   std::vector<double> u(k);
   for (int i = 0; i < k; ++i) {
     u[i] = (i == pi) ? sv : (M[pi * k + i] / (sd[pi] * sd[i])) / sv;
-    if (!std::isfinite(u[i]) || std::abs(u[i]) >= 1.0) return false;
+    if (!std::isfinite(u[i]) || std::abs(u[i]) >= 1.0 - tol) return false;
   }
-  const double tol = 64.0 * std::numeric_limits<double>::epsilon();
   for (int i = 0; i < k; ++i) {
     for (int j = 0; j < i; ++j) {
       const double cij = M[i * k + j] / (sd[i] * sd[j]);
-      if (std::abs(u[i] * u[j] - cij) > tol * std::abs(cij)) return false;
+      if (std::abs(u[i] * u[j] - cij) > tol * std::max(1.0, std::abs(cij))) return false;
     }
   }
   loading.resize(k);
@@ -2290,7 +2268,22 @@ inline bool rng_sample_nested(const double* mu, const RngNestedPlan& plan, const
     }
   }
 
-  if (nested_g.empty()) {
+  if (nested_g.empty() && direct_idx.empty()) {
+    const double z0 = norm_rand();
+    for (int g = 0; g < G; ++g) {
+      const double zg_draw = (plan.extra[g] > 0.0) ? norm_rand() : 0.0;
+      for (int ii : plan.groups[g]) {
+        y_out[ii] = mu[ii] + plan.unit[ii] * (plan.parent * z0 + plan.extra[g] * zg_draw + plan.sd[ii] * norm_rand());
+      }
+    }
+    return true;
+  }
+
+  bool has_shared_extra = false;
+  for (int g = 0; g < G; ++g) {
+    if (plan.extra[g] > 0.0 && plan.groups[g].size() > 1) { has_shared_extra = true; break; }
+  }
+  if (nested_g.empty() && !has_shared_extra) {
     std::vector<double> ld0(k), sd_eff(k);
     for (int i = 0; i < k; ++i) {
       ld0[i] = plan.unit[i] * plan.parent;
@@ -2598,7 +2591,8 @@ extern "C" SEXP rm_selected_joint_rng_block(SEXP mu_s, SEXP cov_list_s, SEXP row
   const int k = Rf_ncols(mu_s);
   const int B = Rf_ncols(weights_s);
   if (Rf_length(rows_s) != n || Rf_length(idx_s) != k || Rf_length(se_s) != k ||
-      Rf_length(z_cuts_s) != B + 1 || Rf_nrows(weights_s) != n || Rf_length(active_s) != k) {
+      Rf_length(z_cuts_s) != B + 1 || Rf_nrows(weights_s) != n || Rf_length(active_s) != k ||
+      Rf_length(sign_s) != 1 || Rf_length(budget_s) != 1) {
     Rf_error("Mismatched dimensions in rm_selected_joint_rng_block.");
   }
   const double* mu_mat = REAL(mu_s);
@@ -2610,6 +2604,12 @@ extern "C" SEXP rm_selected_joint_rng_block(SEXP mu_s, SEXP cov_list_s, SEXP row
   const double* w_mat = REAL(weights_s);
   const int* active = LOGICAL(active_s);
   const double budget_d = REAL(budget_s)[0];
+  if (!std::isfinite(sign) || (sign != 1.0 && sign != -1.0) || !std::isfinite(budget_d)) {
+    Rf_error("Invalid sign or budget in rm_selected_joint_rng_block.");
+  }
+  for (int r = 0; r < k; ++r) {
+    if (idx[r] == NA_INTEGER || idx[r] < 1) Rf_error("Out-of-bounds index in rm_selected_joint_rng_block.");
+  }
   const int budget = (budget_d > 1e7) ? 10000000 : std::max(1, static_cast<int>(budget_d));
 
   // Support either a compact selection_covariances list (kernels, weights, roots, index, fixed)
@@ -2680,6 +2680,9 @@ extern "C" SEXP rm_selected_joint_rng_block(SEXP mu_s, SEXP cov_list_s, SEXP row
       sc_index[j] = ix_p[j] - 1;
     }
     // Pre-slice fixed and kernels for this k x k block once.
+    for (int r = 0; r < k; ++r) {
+      if (idx[r] > sc_K) Rf_error("Block index exceeds selection_covariances dimension.");
+    }
     sc_fixed_b.resize(static_cast<std::size_t>(k) * k);
     for (int r = 0; r < k; ++r) {
       const int gr = idx[r] - 1;
@@ -2703,99 +2706,134 @@ extern "C" SEXP rm_selected_joint_rng_block(SEXP mu_s, SEXP cov_list_s, SEXP row
     n_cov = Rf_length(cov_list_s);
   }
 
+  // Pre-extract plain covariance list pointers before acquiring R RNG state.
+  std::vector<const double*> plain_covs;
+  std::vector<int> plain_dim;
+  if (!is_sc) {
+    plain_covs.assign(static_cast<std::size_t>(n_cov), nullptr);
+    plain_dim.assign(static_cast<std::size_t>(n_cov), 0);
+    int max_idx = 0;
+    for (int r = 0; r < k; ++r) if (idx[r] > max_idx) max_idx = idx[r];
+    for (int d = 0; d < n; ++d) {
+      const int r0 = rows[d] - 1;
+      if (rows[d] == NA_INTEGER || r0 < 0 || r0 >= n_cov) continue;
+      if (plain_covs[r0] != nullptr) continue;
+      SEXP full_cov_s = VECTOR_ELT(cov_list_s, r0);
+      if (TYPEOF(full_cov_s) == REALSXP && Rf_isMatrix(full_cov_s) &&
+          Rf_nrows(full_cov_s) >= max_idx && Rf_ncols(full_cov_s) >= max_idx) {
+        plain_covs[r0] = REAL(full_cov_s);
+        plain_dim[r0] = Rf_nrows(full_cov_s);
+      }
+    }
+  }
+
   SEXP out_mat_s = PROTECT(Rf_allocMatrix(REALSXP, n, k));
   SEXP handled_s = PROTECT(Rf_allocVector(LGLSXP, n));
   double* out_mat = REAL(out_mat_s);
   int* handled = LOGICAL(handled_s);
   std::fill(handled, handled + n, 0);
 
-  std::vector<double> M(static_cast<std::size_t>(k) * k);
-  std::vector<double> mu_row(k), y_row(k), w_row(B), ones_k(k, 1.0);
-  std::vector<double> loading, resid, lo_tmp(B), hi_tmp(B), mass_tmp(B);
-  RngNestedPlan nplan;
+  std::string native_err;
+  try {
+    std::vector<double> M(static_cast<std::size_t>(k) * k);
+    std::vector<double> mu_row(k), y_row(k), w_row(B), ones_k(k, 1.0);
+    std::vector<double> loading, resid, lo_tmp(B), hi_tmp(B), mass_tmp(B);
+    RngNestedPlan nplan;
 
-  GetRNGstate();
-  for (int d = 0; d < n; ++d) {
-    const int r0 = rows[d] - 1;
-    if (r0 < 0 || r0 >= n_cov) continue;
-    bool diag_ok = true;
-    bool all_diag = true;
-    for (int r = 0; r < k; ++r) mu_row[r] = mu_mat[d + static_cast<std::size_t>(r) * n];
+    struct RngStateGuard {
+      RngStateGuard() { GetRNGstate(); }
+      ~RngStateGuard() { PutRNGstate(); }
+    } rng_guard;
 
-    if (is_sc) {
-      std::copy(sc_fixed_b.begin(), sc_fixed_b.end(), M.begin());
-      for (int j = 0; j < sc_J; ++j) {
-        const double wj = sc_weights[r0 + static_cast<std::size_t>(j) * sc_n];
-        if (wj == 0.0) continue;
-        const double* rt = sc_roots[sc_index[j]];
-        for (int r = 0; r < k; ++r) sc_sd[r] = rt[r0 + static_cast<std::size_t>(idx[r] - 1) * sc_n];
-        const double* kb = sc_ker_b.data() + static_cast<std::size_t>(j) * k * k;
+    for (int d = 0; d < n; ++d) {
+      if (rows[d] == NA_INTEGER) continue;
+      const int r0 = rows[d] - 1;
+      if (r0 < 0 || r0 >= n_cov) continue;
+      bool diag_ok = true;
+      bool all_diag = true;
+      for (int r = 0; r < k; ++r) mu_row[r] = mu_mat[d + static_cast<std::size_t>(r) * n];
+
+      if (is_sc) {
+        std::copy(sc_fixed_b.begin(), sc_fixed_b.end(), M.begin());
+        for (int j = 0; j < sc_J; ++j) {
+          const double wj = sc_weights[r0 + static_cast<std::size_t>(j) * sc_n];
+          if (wj == 0.0) continue;
+          const double* rt = sc_roots[sc_index[j]];
+          for (int r = 0; r < k; ++r) sc_sd[r] = rt[r0 + static_cast<std::size_t>(idx[r] - 1) * sc_n];
+          const double* kb = sc_ker_b.data() + static_cast<std::size_t>(j) * k * k;
+          for (int r = 0; r < k; ++r) {
+            const double wsr = wj * sc_sd[r];
+            for (int c = 0; c < k; ++c) {
+              M[r * k + c] += wsr * sc_sd[c] * kb[r * k + c];
+            }
+          }
+        }
         for (int r = 0; r < k; ++r) {
-          const double wsr = wj * sc_sd[r];
           for (int c = 0; c < k; ++c) {
-            M[r * k + c] += wsr * sc_sd[c] * kb[r * k + c];
+            const double val = M[r * k + c];
+            if (r == c && (!std::isfinite(val) || val <= 0.0)) diag_ok = false;
+            if (r != c && val != 0.0) all_diag = false;
+          }
+        }
+      } else {
+        const double* full_cov = plain_covs[r0];
+        if (!full_cov) continue;
+        const int Kfull = plain_dim[r0];
+        for (int r = 0; r < k; ++r) {
+          const int gr = idx[r] - 1;
+          for (int c = 0; c < k; ++c) {
+            const int gc = idx[c] - 1;
+            const double val = full_cov[gr + static_cast<std::size_t>(gc) * Kfull];
+            M[r * k + c] = val;
+            if (r == c && (!std::isfinite(val) || val <= 0.0)) diag_ok = false;
+            if (r != c && val != 0.0) all_diag = false;
           }
         }
       }
-      for (int r = 0; r < k; ++r) {
-        for (int c = 0; c < k; ++c) {
-          const double val = M[r * k + c];
-          if (r == c && (!std::isfinite(val) || val <= 0.0)) diag_ok = false;
-          if (r != c && val != 0.0) all_diag = false;
-        }
-      }
-    } else {
-      SEXP full_cov_s = VECTOR_ELT(cov_list_s, r0);
-      if (TYPEOF(full_cov_s) != REALSXP || !Rf_isMatrix(full_cov_s)) continue;
-      const int Kfull = Rf_nrows(full_cov_s);
-      const double* full_cov = REAL(full_cov_s);
-      for (int r = 0; r < k; ++r) {
-        const int gr = idx[r] - 1;
-        for (int c = 0; c < k; ++c) {
-          const int gc = idx[c] - 1;
-          const double val = full_cov[gr + static_cast<std::size_t>(gc) * Kfull];
-          M[r * k + c] = val;
-          if (r == c && (!std::isfinite(val) || val <= 0.0)) diag_ok = false;
-          if (r != c && val != 0.0) all_diag = false;
-        }
-      }
-    }
-    if (!diag_ok) continue;
-    for (int j = 0; j < B; ++j) w_row[j] = w_mat[d + static_cast<std::size_t>(j) * n];
+      if (!diag_ok) continue;
+      for (int j = 0; j < B; ++j) w_row[j] = w_mat[d + static_cast<std::size_t>(j) * n];
 
-    bool ok = false;
-    if (all_diag) {
-      ok = true;
-      for (int i = 0; i < k; ++i) {
-        const double sd_i = std::sqrt(M[i * k + i]);
-        if (!active[i]) {
-          y_row[i] = mu_row[i] + sd_i * norm_rand();
-        } else {
-          double tot_i = 0.0, innov = 0.0;
-          if (!rng_sel_intervals(mu_row[i], sd_i, se[i], z_cuts, B, sign, w_row.data(),
-                                 lo_tmp.data(), hi_tmp.data(), mass_tmp.data(), tot_i) ||
-              !rng_sample_sel_innov(lo_tmp.data(), hi_tmp.data(), mass_tmp.data(), B, sign, innov)) {
-            ok = false;
-            break;
+      bool ok = false;
+      if (all_diag) {
+        ok = true;
+        for (int i = 0; i < k; ++i) {
+          const double sd_i = std::sqrt(M[i * k + i]);
+          if (!active[i]) {
+            y_row[i] = mu_row[i] + sd_i * norm_rand();
+          } else {
+            double tot_i = 0.0, innov = 0.0;
+            if (!rng_sel_intervals(mu_row[i], sd_i, se[i], z_cuts, B, sign, w_row.data(),
+                                   lo_tmp.data(), hi_tmp.data(), mass_tmp.data(), tot_i) ||
+                !rng_sample_sel_innov(lo_tmp.data(), hi_tmp.data(), mass_tmp.data(), B, sign, innov)) {
+              ok = false;
+              break;
+            }
+            y_row[i] = mu_row[i] + sd_i * innov;
           }
-          y_row[i] = mu_row[i] + sd_i * innov;
         }
+      } else if (rng_detect_r1(M.data(), k, loading, resid)) {
+        ok = rng_sample_r1(mu_row.data(), loading.data(), resid.data(), se, k,
+                           z_cuts, B, sign, w_row.data(), active, budget, y_row.data());
+      } else if (rng_detect_nested_unit(M.data(), se, k, nplan) ||
+                 rng_detect_nested_unit(M.data(), ones_k.data(), k, nplan)) {
+        ok = rng_sample_nested(mu_row.data(), nplan, se, k, z_cuts, B, sign, w_row.data(),
+                               active, budget, y_row.data());
       }
-    } else if (rng_detect_r1(M.data(), k, loading, resid)) {
-      ok = rng_sample_r1(mu_row.data(), loading.data(), resid.data(), se, k,
-                         z_cuts, B, sign, w_row.data(), active, budget, y_row.data());
-    } else if (rng_detect_nested_unit(M.data(), se, k, nplan) ||
-               rng_detect_nested_unit(M.data(), ones_k.data(), k, nplan)) {
-      ok = rng_sample_nested(mu_row.data(), nplan, se, k, z_cuts, B, sign, w_row.data(),
-                             active, budget, y_row.data());
-    }
 
-    if (ok) {
-      for (int r = 0; r < k; ++r) out_mat[d + static_cast<std::size_t>(r) * n] = y_row[r];
-      handled[d] = 1;
+      if (ok) {
+        for (int r = 0; r < k; ++r) out_mat[d + static_cast<std::size_t>(r) * n] = y_row[r];
+        handled[d] = 1;
+      }
     }
+  } catch (const std::exception& e) {
+    native_err = e.what();
+  } catch (...) {
+    native_err = "Unexpected native error in rm_selected_joint_rng_block.";
   }
-  PutRNGstate();
+  if (!native_err.empty()) {
+    UNPROTECT(2);
+    Rf_error("%s", native_err.c_str());
+  }
 
   SEXP res = PROTECT(Rf_allocVector(VECSXP, 2));
   SEXP nms = PROTECT(Rf_allocVector(STRSXP, 2));

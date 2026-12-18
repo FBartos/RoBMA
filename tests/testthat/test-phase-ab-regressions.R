@@ -691,14 +691,170 @@ test_that("C_rm_mv_gaussian_normal_eq matches dense R Cholesky and nested public
   expect_true(all(res_cpp$handled))
   expect_equal(colMeans(res_cpp$out), ref_mean, tolerance = 0.04)
 
-  # Singular matrix is gracefully left unhandled for R fallback
-  M_sing <- matrix(0.1, 6L, 6L)
-  res_sing <- .Call(
+  # Singular matrices at multiple scales are gracefully left unhandled for R fallback
+  for (sc_val in c(0.1, 0.04)) {
+    M_sing <- matrix(sc_val, 6L, 6L)
+    res_sing <- .Call(
+      RoBMA:::C_rm_selected_joint_rng_block,
+      mu_mat[1:2, , drop = FALSE], list(M_sing, M_sing), 1:2, seq_len(6L), se_n, b_n$z, 1.0,
+      w_mat[1:2, , drop = FALSE], elig_n, 4096.0
+    )
+    expect_false(any(res_sing$handled), info = paste("scale =", sc_val))
+    expect_null(RoBMA:::.publication_factor(M_sing), info = paste("R factor scale =", sc_val))
+  }
+
+  # 3b. Nested RNG with 1 eligible outcome + exempt siblings preserves shared group dependence
+  set.seed(901L)
+  se_ex <- rep(0.2, 4L)
+  R_ex <- matrix(0.20, 4L, 4L)
+  R_ex[1:2, 1:2] <- 0.75
+  R_ex[3:4, 3:4] <- 0.75
+  diag(R_ex) <- 1.0
+  M_ex <- outer(se_ex, se_ex) * R_ex
+  elig_ex <- c(TRUE, FALSE, FALSE, FALSE)
+  b_ex <- list(z = c(Inf, stats::qnorm(0.975), -Inf), sign = 1)
+  w_ex <- c(1, 0.05)
+  # Analytic E[Y_1] under 1-sided selection on N(0, 0.2^2), and E[Y_2 | Y_1] = 0.75 * Y_1
+  z_cut <- stats::qnorm(0.975)
+  p_hi <- stats::pnorm(z_cut, lower.tail = FALSE)
+  p_lo <- 1 - p_hi
+  e_z_hi <- stats::dnorm(z_cut) / p_hi
+  e_z_lo <- -stats::dnorm(z_cut) / p_lo
+  w_hi <- w_ex[1L] * p_hi
+  w_lo <- w_ex[2L] * p_lo
+  ey1_exact <- 0.2 * (w_hi * e_z_hi + w_lo * e_z_lo) / (w_hi + w_lo)
+  ey2_exact <- 0.75 * ey1_exact
+  ey3_exact <- 0.20 * ey1_exact
+
+  n_ex <- 6000L
+  mu_ex <- matrix(0, n_ex, 4L)
+  w_ex_mat <- matrix(rep(w_ex, each = n_ex), n_ex, 2L)
+  res_ex <- .Call(
     RoBMA:::C_rm_selected_joint_rng_block,
-    mu_mat[1:2, , drop = FALSE], list(M_sing, M_sing), 1:2, seq_len(6L), se_n, b_n$z, 1.0,
-    w_mat[1:2, , drop = FALSE], elig_n, 4096.0
+    mu_ex, rep(list(M_ex), n_ex), seq_len(n_ex), seq_len(4L), se_ex, b_ex$z, 1.0,
+    w_ex_mat, elig_ex, 4096.0
   )
-  expect_false(any(res_sing$handled))
+  expect_true(all(res_ex$handled))
+  expect_lt(max(abs(colMeans(res_ex$out) - c(ey1_exact, ey2_exact, ey3_exact, ey3_exact))), 0.015)
+
+  plan_ex <- RoBMA:::.publication_nested(M_ex, se_ex)
+  r_ex <- t(replicate(1500L, RoBMA:::.publication_tilt_nested(rep(0, 4L), plan_ex, se_ex, b_ex, w_ex, elig_ex, 4096L)))
+  expect_lt(max(abs(colMeans(r_ex) - c(ey1_exact, ey2_exact, ey3_exact, ey3_exact))), 0.025)
+
+  # Entirely exempt nested block draws exact N(0, M_ex)
+  res_all_ex <- .Call(
+    RoBMA:::C_rm_selected_joint_rng_block,
+    mu_ex[1:200, , drop = FALSE], rep(list(M_ex), 200L), seq_len(200L), seq_len(4L), se_ex, b_ex$z, 1.0,
+    w_ex_mat[1:200, , drop = FALSE], rep(FALSE, 4L), 4096.0
+  )
+  expect_true(all(res_all_ex$handled))
+  expect_true(all(is.finite(res_all_ex$out)))
+
+  # 3c. Rare publication event projection must not erase density curve via CenterTable cutoff
+  se_rare <- rep(0.1, 4L)
+  M_rare <- outer(se_rare, se_rare) * R_ex
+  z_grid <- c(1.65, 1.70, 1.80, 2.00)
+  z_cut5 <- stats::qnorm(0.95)
+  args_rare <- lapply(list(
+    rep(-0.65, 4L), as.numeric(M_rare), se_rare, z_cut5,
+    c(1, 0), c(1, 2), c(1, 0, 0, 0),
+    c(1, 0, 512, 8192, 8, 1e-4, 1), 0
+  ), as.numeric)
+  proj_rare <- .Call(RoBMA:::C_rm_projection, args_rare, matrix(0, 4L, 4L),
+                     as.numeric(z_grid), rep(1L, length(z_grid)))
+  # Either native projection resolves accurately OR returns NULL for exact fallback (never all zeros!)
+  if (is.null(proj_rare)) {
+    ctrl_r <- set_selection_likelihood_control()
+    proj_rare <- numeric(length(z_grid))
+    for (j in 1:4) {
+      proj_rare <- proj_rare + RoBMA:::.project_event(
+        args_rare, matrix(0, 4L, 4L), M_rare, j, z_grid, rep(1L, length(z_grid)), ctrl_r
+      )
+    }
+  }
+  expect_true(all(is.finite(proj_rare)))
+  # Analytic: eligible item truncated N(-6.5, 1 | Z > z_cut5) + 3 exempt conditional siblings
+  z_star <- z_cut5 - (-6.5)
+  lp_trunc <- stats::pnorm(z_star, lower.tail = FALSE, log.p = TRUE)
+  d_elig <- exp(stats::dnorm(z_grid, -6.5, 1, log = TRUE) - lp_trunc)
+  sib_d <- function(z, rho) {
+    cond_z <- (z_cut5 - (-6.5 + rho * (z - (-6.5)))) / sqrt(1 - rho^2)
+    exp(stats::dnorm(z, -6.5, 1, log = TRUE) +
+          stats::pnorm(cond_z, lower.tail = FALSE, log.p = TRUE) - lp_trunc)
+  }
+  analytic_rare <- d_elig + sib_d(z_grid, 0.75) + 2 * sib_d(z_grid, 0.20)
+  expect_equal(as.numeric(proj_rare), analytic_rare, tolerance = 1e-3)
+
+  # 3d. Predictive quantile solvers preserve exact tail-balanced median and leftmost flat crossing
+  mu_sep <- matrix(c(rep(0, 50L), rep(1, 50L)), 100L, 1L)
+  tau_sep <- matrix(rep(0.02, 100L), 100L, 1L)
+  q_sep <- .Call(RoBMA:::C_rm_mixture_intervals, mu_sep, tau_sep, 0.5)
+  expect_equal(as.numeric(q_sep), 0.5, tolerance = 1e-8)
+
+  # Symmetric two-sided zero-weight central interval: leftmost generalized inverse is -qnorm(0.975)*0.2
+  se_f <- 0.2
+  tau_f <- 0.1
+  sd_f <- sqrt(se_f^2 + tau_f^2)
+  cut_f <- stats::qnorm(0.975) * se_f
+  lims_f <- c(-Inf, -cut_f, cut_f, Inf)
+  p_tail <- stats::pnorm(-cut_f, 0, sd_f)
+  adj_f <- matrix(c(0.5 / p_tail, 0, 0.5 / p_tail), 1L, 3L)
+  pref_f <- c(0, 0.5, 0.5, 1)
+  q_flat <- .Call(RoBMA:::C_rm_selected_mixture_quantiles, 0.5, 0, sd_f, adj_f, lims_f, pref_f,
+                  numeric(0), numeric(0), -5, 5)
+  expect_equal(as.numeric(q_flat), -cut_f, tolerance = 1e-6)
+
+  # 3e. Deep-tail KDE hypothesis evaluates cleanly in log-space without -Inf / NaN
+  d_kde <- data.frame(yi = rep(c(0.38, 0.42), 10L), sei = rep(0.1, 20L))
+  f_kde <- suppressWarnings(brma(
+    yi = yi, sei = sei, data = d_kde, measure = "SMD",
+    prior_effect = prior("normal", list(0, 0.71)),
+    prior_heterogeneity = prior("point", list(0)),
+    chains = 2L, adapt = 100L, burnin = 100L, sample = 200L, seed = 11L, silent = TRUE
+  ))
+  h_kde <- hypothesis(f_kde, c("mu = 0 vs mu != 0", "mu = 0 vs mu = -0.1"),
+                      density_method = "KDE", logBF = TRUE)
+  expect_true(all(is.finite(h_kde$BF)))
+
+  # 3f. Selected-model blup() handles exact zero conditional variance boundary cleanly
+  d_bv <- data.frame(yi = c(0.2, 0.3), grp = factor(c("a", "a")))
+  V_bv <- tcrossprod(c(0.10, 0.19))
+  cm_bv <- .Call(RoBMA:::C_rm_mv_cond_moments, matrix(0, 1L, 2L), matrix(0, 1L, 2L), V_bv,
+                 list(matrix(1, 2L, 2L)), matrix(1), matrix(0.1, 1L, 2L), NULL, list(1:2))
+  expect_null(cm_bv$error)
+  expect_true(all(cm_bv$variance >= 0))
+  f_bv <- suppressWarnings(bselmodel.mv(
+    yi = yi, V = V_bv, random = ~ 1 | grp, data = d_bv, measure = "SMD",
+    effect_direction = "positive",
+    prior_effect = prior("point", list(0.1)),
+    prior_heterogeneity = prior("point", list(0.1)),
+    prior_bias = prior_weightfunction("one-sided", 0.05, wf_fixed(c(1, 0.4)),
+                                      model = selection_model(other_random_effects = "integrate")),
+    chains = 1L, adapt = 100L, burnin = 0L, sample = 30L, seed = 41L,
+    convergence_checks = NULL, silent = TRUE
+  ))
+  bl_bv <- blup(f_bv)
+  expect_true(all(is.finite(as.data.frame(summary(bl_bv))$Mean)))
+
+  # 3g. Multi-threaded NormalizerCache peak stays strictly within byte budget
+  prev_st <- .Call(RoBMA:::C_rm_selection_cache, -1, FALSE)
+  on.exit(.Call(RoBMA:::C_rm_selection_cache, prev_st[1L], FALSE), add = TRUE)
+  .Call(RoBMA:::C_rm_selection_cache, 4096, TRUE)
+  se_c <- c(0.2, 0.25, 0.3)
+  cov_c <- diag(se_c^2) + 0.04
+  batch_c <- lapply(seq_len(512L), function(i) {
+    lapply(list(
+      rep(-0.5 + i / 512, 3L), as.numeric(cov_c), se_c, 1.96,
+      c(1, 0.4), c(1, 2), c(1, 1, 1),
+      c(1, 0, 512, 8192, 8, 1e-4, 1), 0
+    ), as.numeric)
+  })
+  res_c <- .Call(RoBMA:::C_rm_selection_batch, c(0.1, 0.2, 0.3), batch_c, TRUE, 4L)
+  expect_true(all(is.finite(res_c)))
+  st_c <- .Call(RoBMA:::C_rm_selection_cache, -1, FALSE)
+  expect_lte(st_c[2L], 4096) # bytes <= limit
+  expect_lte(st_c[3L], 4096) # peak_bytes <= limit
+  .Call(RoBMA:::C_rm_selection_cache, prev_st[1L], TRUE)
 
   # 4. Exact Gaussian retained-location conditioning for qCMDE on selection MV model
   set.seed(823L)

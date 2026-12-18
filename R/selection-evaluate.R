@@ -306,11 +306,11 @@
   split(seq_len(n), ceiling(seq_len(n) / step))
 }
 
-.selection_joint <- function(a, draws, location, tau) {
+.selection_joint <- function(a, draws, location, tau, blocks = NULL) {
   batches <- .selection_batches(a, nrow(draws))
   if (length(batches)) {
     return(unlist(lapply(batches, function(ix) {
-      .selection_joint(a, draws[ix,,drop=FALSE], location[ix,,drop=FALSE], tau[ix,,drop=FALSE])
+      .selection_joint(a, draws[ix,,drop=FALSE], location[ix,,drop=FALSE], tau[ix,,drop=FALSE], blocks = blocks)
     }), use.names = FALSE))
   }
   s <- a$selection
@@ -319,7 +319,8 @@
   k <- ncol(location)
   all_rows <- seq_len(nrow(draws))
   if (s$sampling) innovation <- draws[, .auxiliary_names(a, "samplingContext"), drop = FALSE]
-  for (j in s$partition) {
+  parts <- if (is.null(blocks)) s$partition else s$partition[blocks]
+  for (j in parts) {
     out <- out + .selection_eval_block(
       a, draws, j, all_rows, frame$mean, frame$total, FALSE,
       known = if (s$sampling) s$known[j, j, drop = FALSE] else NULL,

@@ -104,13 +104,14 @@
   h <- which.max(pmin(abs(C[i, ]), abs(C[j, ])))
   if (C[j, h] == 0) return(NULL)
   v <- C[i, j] * (C[i, h] / C[j, h])
-  if (!is.finite(v) || v <= 0 || v >= 1) return(NULL)
+  tol <- 64 * .Machine$double.eps
+  if (!is.finite(v) || v <= 0 || v >= 1 - tol) return(NULL)
   u <- C[i, ] / sqrt(v)
   u[i] <- sqrt(v)
-  if (any(!is.finite(u)) || any(abs(u) >= 1)) return(NULL)
+  if (any(!is.finite(u)) || any(abs(u) >= 1 - tol)) return(NULL)
   actual <- tcrossprod(u)
   diag(actual) <- 0
-  if (any(abs(actual - C) > (64 * .Machine$double.eps) * abs(C))) return(NULL)
+  if (any(abs(actual - C) > tol * pmax(1, abs(C)))) return(NULL)
   list(loading = u * sd, residual = sd * sqrt(1 - u^2))
 }
 
@@ -244,8 +245,24 @@
     }
   }
 
-  if (!length(nested_g)) {
-    # All active groups collapsed to a 1-factor model in Z_0.
+  if (!length(nested_g) && !length(direct_idx)) {
+    # All outcomes are exempt from selection: sample directly from the nested Gaussian.
+    z0 <- stats::rnorm(1L)
+    out <- numeric(k)
+    for (g in seq_len(G)) {
+      idx <- plan$groups[[g]]
+      z_g <- if (plan$extra[g] > 0) stats::rnorm(1L) else 0
+      out[idx] <- mu[idx] + plan$unit[idx] * (plan$parent * z0 + plan$extra[g] * z_g + plan$sd[idx] * stats::rnorm(length(idx)))
+    }
+    return(out)
+  }
+
+  has_shared_extra <- any(vapply(seq_len(G), function(g) {
+    plan$extra[g] > 0 && length(plan$groups[[g]]) > 1L
+  }, logical(1)))
+  if (!length(nested_g) && !has_shared_extra) {
+    # All active groups collapsed to a 1-factor model in Z_0 with no shared group
+    # variance among multi-item groups (no exempt siblings sharing extra[g]).
     ld0 <- plan$unit * plan$parent
     sd_eff <- plan$unit * sqrt(plan$extra[plan$owner]^2 + plan$sd^2)
     return(.publication_tilt(mu, list(loading = ld0, residual = sd_eff), se, b, weight, eligible, budget))

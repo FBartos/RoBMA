@@ -178,12 +178,17 @@ struct Projection {
       direct_raw.assign(static_cast<std::size_t>(n) * proj.count, 0.0);
     }
 
-    inline void deposit(int i, double loc_i, double scale_w, const Projection& proj) {
+    inline void deposit_log(int i, double loc_i, double log_scale_w, double w_cap, const Projection& proj) {
       const double u_loc = loc_i * inv_sd[i];
       const double pos = (u_loc - u_min[i]) * (1.0 / kStep);
       const int m = static_cast<int>(std::floor(pos));
       const int K = k_len[i];
-      if (m >= 1 && m + 2 < K) {
+      // For rare publication events (large inverse normalizer -> log_scale_w > 9),
+      // far Gaussian tails (u > 7) carry the bulk of the normalized density and
+      // linear cubic interpolation loses relative accuracy; deposit directly in
+      // log-space so shift - 0.5*u^2 neither overflows nor drops steep tails.
+      if (log_scale_w <= 9.0 && m >= 1 && m + 2 < K) {
+        const double scale_w = std::exp(log_scale_w);
         const double t = pos - static_cast<double>(m);
         const double tm1 = t - 1.0, tm2 = t - 2.0, tp1 = t + 1.0;
         double* W = weights.data() + k_off[i] + m;
@@ -193,11 +198,12 @@ struct Projection {
         W[ 2] += scale_w * (tp1 * t * tm1 * (1.0 / 6.0));
       } else {
         const double se_inv_sd = proj.event.se[i] * inv_sd[i];
+        const double log_w_cap = (w_cap > 0.0) ? std::log(w_cap) : -infinity;
         double* dst = direct_raw.data() + static_cast<std::size_t>(i) * proj.count;
         for (int j = 0; j < proj.count; ++j) {
           const double u = se_inv_sd * proj.grid[j] - u_loc;
-          const double u2 = u * u;
-          if (u2 < 50.0) dst[j] += scale_w * std::exp(-0.5 * u2);
+          const double lv = log_scale_w - 0.5 * u * u;
+          if (lv + log_w_cap > -36.0) dst[j] += std::exp(lv);
         }
       }
     }
@@ -208,35 +214,44 @@ struct Projection {
       for (int j = 1; j < cnt; ++j) {
         if (proj.grid[j] < proj.grid[j - 1]) { sorted = false; break; }
       }
-      static constexpr double kMaxU = 7.0710678118654755; // sqrt(50)
+      const double max_w = *std::max_element(proj.event.weights, proj.event.weights + proj.event.bins);
       for (int i = 0; i < n; ++i) {
         const double se_inv_sd = proj.event.se[i] * inv_sd[i];
         const double inv_se_inv_sd = 1.0 / se_inv_sd;
+        const double w_cap = proj.event.region[i] ? max_w : 1.0;
         const double u0 = u_min[i];
         const int K = k_len[i];
         const double* W = weights.data() + k_off[i];
         const double* direct_i = direct_raw.data() + static_cast<std::size_t>(i) * cnt;
         Vec acc(direct_i, direct_i + cnt);
-        int j_lo = 0, j_hi = 0;
-        for (int m = 0; m < K; ++m) {
-          const double wm = W[m];
-          if (std::abs(wm) <= 1e-13) continue;
-          const double um = u0 + static_cast<double>(m) * kStep;
-          if (sorted) {
-            const double g_lo = (um - kMaxU) * inv_se_inv_sd;
-            const double g_hi = (um + kMaxU) * inv_se_inv_sd;
-            while (j_lo < cnt && proj.grid[j_lo] < g_lo) ++j_lo;
-            if (j_hi < j_lo) j_hi = j_lo;
-            while (j_hi < cnt && proj.grid[j_hi] <= g_hi) ++j_hi;
-            for (int j = j_lo; j < j_hi; ++j) {
-              const double u = se_inv_sd * proj.grid[j] - um;
-              acc[j] += wm * std::exp(-0.5 * u * u);
-            }
-          } else {
-            for (int j = 0; j < cnt; ++j) {
-              const double u = se_inv_sd * proj.grid[j] - um;
-              const double u2 = u * u;
-              if (u2 < 50.0) acc[j] += wm * std::exp(-0.5 * u2);
+        if (w_cap > 0.0) {
+          int j_lo = 0, j_hi = 0;
+          for (int m = 0; m < K; ++m) {
+            const double wm = W[m];
+            const double eff = std::abs(wm) * w_cap;
+            if (eff <= 1e-15) continue;
+            const double u2_max = 2.0 * (std::log(eff) + 34.538776394910684); // eff * exp(-0.5*u^2) > 1e-15
+            if (u2_max <= 0.0) continue;
+            const double u_max = std::sqrt(u2_max);
+            const double um = u0 + static_cast<double>(m) * kStep;
+            if (sorted) {
+              const double g_lo = (um - u_max) * inv_se_inv_sd;
+              const double g_hi = (um + u_max) * inv_se_inv_sd;
+              // Rewind j_lo if u_max grew relative to previous bin.
+              while (j_lo > 0 && proj.grid[j_lo - 1] >= g_lo) --j_lo;
+              while (j_lo < cnt && proj.grid[j_lo] < g_lo) ++j_lo;
+              if (j_hi < j_lo) j_hi = j_lo;
+              while (j_hi < cnt && proj.grid[j_hi] <= g_hi) ++j_hi;
+              for (int j = j_lo; j < j_hi; ++j) {
+                const double u = se_inv_sd * proj.grid[j] - um;
+                acc[j] += wm * std::exp(-0.5 * u * u);
+              }
+            } else {
+              for (int j = 0; j < cnt; ++j) {
+                const double u = se_inv_sd * proj.grid[j] - um;
+                const double u2 = u * u;
+                if (u2 <= u2_max) acc[j] += wm * std::exp(-0.5 * u2);
+              }
             }
           }
         }
@@ -267,7 +282,6 @@ struct Projection {
     ActiveCuts ac;
     if (!event.best) ac.build(event.cuts, event.weights, k);
     const double max_w = *std::max_element(event.weights, event.weights + k);
-    static constexpr double kInvSqrt2Pi = 0.39894228040143267793994605993438;
     double integrated = 0.;
     const int steps = factor ? rule.n : 1;
     for (int q=0; q<steps; ++q) {
@@ -294,14 +308,15 @@ struct Projection {
         (zeros ? -infinity : product);
       integrated += std::exp(w+node-normalizer);
       if (!event.best && tbl) {
+        static constexpr double kLogInvSqrt2Pi = -0.91893853320467274178032973640562;
         for (int i=0; i<n; ++i) {
           if (zeros > int(!std::isfinite(portions[i]))) continue;
-          const double shift = w + log_mass - normalizer + tbl->log_se_sd[i] +
-                               product - (zeros ? 0.0 : portions[i]);
-          const double scale_w = std::exp(shift) * kInvSqrt2Pi;
-          if (!std::isfinite(scale_w)) return false;
-          if (scale_w * (event.region[i] ? max_w : 1.0) <= 1e-11) continue;
-          tbl->deposit(i, location[i], scale_w, *this);
+          const double log_scale_w = w + log_mass - normalizer + tbl->log_se_sd[i] +
+                                     product - (zeros ? 0.0 : portions[i]) + kLogInvSqrt2Pi;
+          if (!std::isfinite(log_scale_w)) return false;
+          const double w_cap = event.region[i] ? max_w : 1.0;
+          if (w_cap <= 0.0 || log_scale_w + std::log(w_cap) <= -26.0) continue;
+          tbl->deposit_log(i, location[i], log_scale_w, w_cap, *this);
         }
       } else {
         for (int i=0; i<n; ++i) {
@@ -362,7 +377,6 @@ struct Projection {
     std::vector<int> g_zeros(static_cast<std::size_t>(g_qoff[G]));
     std::vector<double> g_row_loc(static_cast<std::size_t>(g_roff[G]));
     std::vector<double> g_row_logp(static_cast<std::size_t>(g_roff[G]));
-    static constexpr double kInvSqrt2Pi = 0.39894228040143267793994605993438;
 
     for (int q0 = 0; q0 < steps0; ++q0) {
       const double z0 = (nested_parent > 0.0) ? rule.table[q0][0] : 0.0;
@@ -430,13 +444,13 @@ struct Projection {
             const int i = rows_g[idx];
             const double lp_i = g_row_logp[r_off + idx];
             if (zeros > int(!std::isfinite(lp_i))) continue;
-            const double shift = w0 + w1 + log_mass + log_p_others - normalizer +
-                                 tbl.log_se_sd[i] + prod - (zeros ? 0.0 : lp_i);
-            const double scale_w = std::exp(shift) * kInvSqrt2Pi;
-            if (!std::isfinite(scale_w)) return false;
-            const double eff_max = scale_w * (event.region[i] ? max_w : 1.0);
-            if (eff_max <= 1e-11) continue;
-            tbl.deposit(i, g_row_loc[r_off + idx], scale_w, *this);
+            static constexpr double kLogInvSqrt2Pi = -0.91893853320467274178032973640562;
+            const double log_scale_w = w0 + w1 + log_mass + log_p_others - normalizer +
+                                       tbl.log_se_sd[i] + prod - (zeros ? 0.0 : lp_i) + kLogInvSqrt2Pi;
+            if (!std::isfinite(log_scale_w)) return false;
+            const double w_cap = event.region[i] ? max_w : 1.0;
+            if (w_cap <= 0.0 || log_scale_w + std::log(w_cap) <= -26.0) continue;
+            tbl.deposit_log(i, g_row_loc[r_off + idx], log_scale_w, w_cap, *this);
           }
         }
       }

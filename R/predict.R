@@ -742,8 +742,9 @@
       C_rm_mv_cond_moments,
       base_sub, res_sub, V_d, kernels, w_sub, roots_sub, idx_i, part
     )
-    if (is.list(res_cpp) && identical(res_cpp$error, "precision")) {
-      .precision_unavailable(active_i[res_cpp$draw], res_cpp$value)
+    if (is.list(res_cpp) && !is.null(res_cpp$error)) {
+      if (identical(res_cpp$error, "precision")) .precision_unavailable(active_i[res_cpp$draw], res_cpp$value)
+      .unsupported("Unresolved conditional variance")
     }
     output[active_i, ] <- res_cpp$mean
     variance[active_i, ] <- res_cpp$variance

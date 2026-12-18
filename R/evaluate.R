@@ -161,8 +161,8 @@
   if (identical(target, "joint")) unname(res) else res
 }
 
-.target_log_lik <- function(a, draws, location, tau) {
-  if (!is.null(a$selection)) return(.selection_joint(a, draws, location, tau))
+.target_log_lik <- function(a, draws, location, tau, blocks = NULL) {
+  if (!is.null(a$selection)) return(.selection_joint(a, draws, location, tau, blocks = blocks))
   if (a$family != "normal") return(rowSums(.pair_log_rows(a, draws, location, tau)))
   if (!is.null(a$V) && !.selected(a)) return(.mv_terms(a, draws, location, tau, "joint"))
   rowSums(.normal_log_rows(a, draws, location, tau))
@@ -176,13 +176,13 @@
   .target_log_lik(a, draws, location, .study_scales(a, draws))
 }
 
-.conditional_loglik <- function(a, rows, location, tau, draws = NULL) {
+.conditional_loglik <- function(a, rows, location, tau, draws = NULL, blocks = NULL) {
   if (!identical(dim(location),dim(tau)) || ncol(location) != length(a$y) || nrow(location) != length(rows)) {
     .invalid("Unaligned conditional likelihood inputs.")
   }
   if (is.null(draws)) draws <- a$draws[rows,,drop=FALSE]
   if (!is.matrix(draws) || nrow(draws)!=length(rows)) .invalid("Invalid conditional proposal block.")
-  .target_log_lik(a, draws, location, tau)
+  .target_log_lik(a, draws, location, tau, blocks = blocks)
 }
 
 # For one shared Gaussian intercept, use the retained rows' conjugate

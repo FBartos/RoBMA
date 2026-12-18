@@ -294,13 +294,6 @@
   if (policy$sampler.blocks) {
     # A single selection model has one global continuous block. In a
     # mixture, gate and branch updates have distinct active populations.
-    # All non-location scalar priors on the Gaussian model belong to
-    # its variance structure. Bias sites and auxiliary innovations come
-    # from separate declarations. Count only live stochastic sources.
-    variance_ids <- c(setdiff(names(spec$model$priors),spec$design$ids),spec$mv$shared_sd)
-    estimated <- any(vapply(sites, function(site) {
-      length(site$id)==1L && site$id %in% variance_ids && site$role!="indicator"
-    }, logical(1)))
     if (.selected(spec) && !spec$averaged && !policy$all_sources_conditioned) {
       global <- intersect(available,names(sites)[!roles %in% c("innovation","indicator","branch")])
       if (!is.null(spec$bias) && all(spec$bias$exempt) && is.null(spec$selection)) {

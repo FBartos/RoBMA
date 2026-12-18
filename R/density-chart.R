@@ -769,9 +769,9 @@
       if (!is.null(V_root)) {
         wh_th <- forwardsolve(t(V_root), t(theta))
         # Use the retained-location chart only on draws whose retained-block
-        # information does not exceed the fixed sampling information (depends
-        # only on sd_g, never on x or context), guaranteeing conditional SD is
-        # at least as wide as the sampling SD so near-zero tau draws never spike.
+        # likelihood information does not exceed the fixed sampling information
+        # (depends only on sd_g, never on x or context), avoiding tiny-tau
+        # precision spikes while keeping the conditioning chart statistically valid.
         cap <- colSums(wh_th^2)
         min_sd <- apply(sd_g, 1L, min)
         ratio_g <- matrix(0, n, G_j)
@@ -896,6 +896,16 @@
     )
   }
 
+  # For location-only charts on partitioned selection models, independent blocks
+  # with identically zero slope theta[, j] are constant in the focal coordinate
+  # and cancel exactly from both qCMDE and IWMDE ordinate ratios.
+  sel_active_blocks <- NULL
+  if (!is.null(a$selection) && is.null(shared) && !is.null(theta) &&
+      !change_tau && is.null(time) && !random && !component_slope && !has_modifier_id) {
+    nz_b <- which(vapply(a$selection$partition, function(j) any(theta[, j] != 0), logical(1)))
+    if (length(nz_b) < length(a$selection$partition)) sel_active_blocks <- nz_b
+  }
+
   ordinary_likelihood <- function(i, candidate, delta) {
     if (!is.null(retained_loc)) {
       is_r <- retained_loc$ok[i]
@@ -911,7 +921,8 @@
         nr <- !is_r
         i_nr <- i[nr]
         eta_nr <- location[i_nr, , drop = FALSE] + delta[nr] * theta[i_nr, , drop = FALSE]
-        out_r[nr] <- .conditional_loglik(a, rows[i_nr], eta_nr, tau[i_nr, , drop = FALSE])
+        out_r[nr] <- .conditional_loglik(a, rows[i_nr], eta_nr, tau[i_nr, , drop = FALSE],
+                                         blocks = sel_active_blocks)
         return(out_r)
       }
     }
@@ -959,7 +970,7 @@
       if (component_slope) scale <- .study_scales(a, changed)
       .conditional_loglik(a, rows[i], eta, scale, draws = changed)
     } else {
-      .conditional_loglik(a, rows[i], eta, scale)
+      .conditional_loglik(a, rows[i], eta, scale, blocks = sel_active_blocks)
     }
   }
 
