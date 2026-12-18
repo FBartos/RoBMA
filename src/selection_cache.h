@@ -224,32 +224,37 @@ public:
       reserved = try_reserve(cur_lim);
     }
     if (!reserved) {
+      // Evict from other shards while unlocked, then re-lock our destination shard
+      // and perform the atomic reservation ONLY while holding s.guard so concurrent
+      // configure() clears (which lock every shard) cannot observe an uncommitted
+      // reservation or reset total_bytes underneath it.
       lock.unlock();
-      for (std::size_t step = 1; step < kShards && !reserved; ++step) {
+      for (std::size_t step = 1; step < kShards; ++step) {
+        cur_lim = limit.load(std::memory_order_relaxed);
+        if (cur_lim == 0 || cost > cur_lim) return;
+        if (total_bytes.load(std::memory_order_relaxed) + cost <= cur_lim) break;
         Shard& other = shards[(idx + step) & (kShards - 1)];
         std::lock_guard<std::mutex> olock(other.guard);
-        while (!reserved && !other.order.empty()) {
-          evict_back_locked(other);
+        while (!other.order.empty()) {
           cur_lim = limit.load(std::memory_order_relaxed);
           if (cur_lim == 0 || cost > cur_lim) return;
-          reserved = try_reserve(cur_lim);
+          if (total_bytes.load(std::memory_order_relaxed) + cost <= cur_lim) break;
+          evict_back_locked(other);
         }
       }
       lock.lock();
       cur_lim = limit.load(std::memory_order_relaxed);
       if (s.values.find(key) != s.values.end() || cur_lim == 0 || cost > cur_lim) {
-        if (reserved) total_bytes.fetch_sub(cost, std::memory_order_relaxed);
         return;
       }
+      reserved = try_reserve(cur_lim);
       while (!reserved && !s.order.empty()) {
         evict_back_locked(s);
+        cur_lim = limit.load(std::memory_order_relaxed);
+        if (cur_lim == 0 || cost > cur_lim) return;
         reserved = try_reserve(cur_lim);
       }
       if (!reserved) return;
-      if (total_bytes.load(std::memory_order_relaxed) > cur_lim) {
-        total_bytes.fetch_sub(cost, std::memory_order_relaxed);
-        return;
-      }
     }
     const int comp = component(key);
     auto& tally = s.counts[comp];

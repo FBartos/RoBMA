@@ -791,7 +791,21 @@ test_that("C_rm_mv_gaussian_normal_eq matches dense R Cholesky and nested public
   q_sep <- .Call(RoBMA:::C_rm_mixture_intervals, mu_sep, tau_sep, 0.5)
   expect_equal(as.numeric(q_sep), 0.5, tolerance = 1e-8)
 
-  # Symmetric two-sided zero-weight central interval: leftmost generalized inverse is -qnorm(0.975)*0.2
+  # Asymmetric separated clusters & point-mass+Gaussian median (Fable R2 P2 #2 / Astra R2 P1 #2)
+  q_pt <- .Call(RoBMA:::C_rm_mixture_intervals, mu_sep, matrix(c(rep(0, 50L), rep(0.02, 50L)), 100L, 1L), 0.5)
+  expect_equal(as.numeric(q_pt), 0, tolerance = 1e-8)
+  mu_3c <- matrix(c(rep(-5, 20L), rep(0, 50L), rep(7, 30L)), 100L, 1L)
+  tau_3c <- matrix(rep(0.01, 100L), 100L, 1L)
+  q_3c <- .Call(RoBMA:::C_rm_mixture_intervals, mu_3c, tau_3c, c(0.7, 0.9))
+  expect_lt(abs(q_3c[1L] - 3.5), 0.01)
+  expect_lt(q_3c[1L], q_3c[2L])
+  mu_as <- matrix(c(rep(0, 25L), rep(5, 975L)), 1000L, 1L)
+  tau_as <- matrix(rep(0.05, 1000L), 1000L, 1L)
+  q_as <- .Call(RoBMA:::C_rm_mixture_intervals, mu_as, tau_as, 0.025)
+  expect_lt(abs(as.numeric(q_as) - 2.498169), 0.01)
+
+  # Symmetric two-sided zero-weight central interval: leftmost generalized inverse is -qnorm(0.975)*se
+  # across both exact and floating-point normalized mixtures (Astra R2 P1 #3).
   se_f <- 0.2
   tau_f <- 0.1
   sd_f <- sqrt(se_f^2 + tau_f^2)
@@ -804,6 +818,21 @@ test_that("C_rm_mv_gaussian_normal_eq matches dense R Cholesky and nested public
                   numeric(0), numeric(0), -5, 5)
   expect_equal(as.numeric(q_flat), -cut_f, tolerance = 1e-6)
 
+  # Symmetric positive-weight separated selected mixture: unique median is 0 at every SE
+  mu_sym <- c(rep(-0.5, 50L), rep(0.5, 50L))
+  sd_sym <- rep(0.02, 100L)
+  w_sym <- matrix(rep(c(1, 0.5, 1), each = 100L), 100L, 3L)
+  for (se_s in c(0.0, 0.010101, 0.020202, 0.040404)) {
+    q_s <- RoBMA:::.chart_quantile(0.5, mu_sym, sd_sym, se_s, rep(0.01, 100L), w_sym,
+                                   c(-stats::qnorm(0.975), stats::qnorm(0.975)), se_s)
+    expect_lt(abs(q_s), 1e-6)
+  }
+  # Symmetric zero-weight plateau via .chart_quantile across floating-point draws
+  q_z50 <- RoBMA:::.chart_quantile(0.5, rep(0, 50L), rep(0.1, 50L), 0.0262626263, rep(1 / 50, 50L),
+                                   matrix(rep(c(1, 0, 1), each = 50L), 50L, 3L),
+                                   c(-stats::qnorm(0.975), stats::qnorm(0.975)), 0.0262626263)
+  expect_equal(q_z50, -stats::qnorm(0.975) * 0.0262626263, tolerance = 1e-6)
+
   # 3e. Deep-tail KDE hypothesis evaluates cleanly in log-space without -Inf / NaN
   d_kde <- data.frame(yi = rep(c(0.38, 0.42), 10L), sei = rep(0.1, 20L))
   f_kde <- suppressWarnings(brma(
@@ -815,6 +844,9 @@ test_that("C_rm_mv_gaussian_normal_eq matches dense R Cholesky and nested public
   h_kde <- hypothesis(f_kde, c("mu = 0 vs mu != 0", "mu = 0 vs mu = -0.1"),
                       density_method = "KDE", logBF = TRUE)
   expect_true(all(is.finite(h_kde$BF)))
+  # Empty hypothesis side must still raise classed BayesTools_hypothesis_statement error
+  expect_error(hypothesis(f_kde, "mu = 0 vs "), class = "BayesTools_hypothesis_statement")
+  expect_error(hypothesis(f_kde, " vs mu = 0"), class = "BayesTools_hypothesis_statement")
 
   # 3f. Selected-model blup() handles exact zero conditional variance boundary cleanly
   d_bv <- data.frame(yi = c(0.2, 0.3), grp = factor(c("a", "a")))

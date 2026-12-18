@@ -245,18 +245,6 @@
     }
   }
 
-  if (!length(nested_g) && !length(direct_idx)) {
-    # All outcomes are exempt from selection: sample directly from the nested Gaussian.
-    z0 <- stats::rnorm(1L)
-    out <- numeric(k)
-    for (g in seq_len(G)) {
-      idx <- plan$groups[[g]]
-      z_g <- if (plan$extra[g] > 0) stats::rnorm(1L) else 0
-      out[idx] <- mu[idx] + plan$unit[idx] * (plan$parent * z0 + plan$extra[g] * z_g + plan$sd[idx] * stats::rnorm(length(idx)))
-    }
-    return(out)
-  }
-
   has_shared_extra <- any(vapply(seq_len(G), function(g) {
     plan$extra[g] > 0 && length(plan$groups[[g]]) > 1L
   }, logical(1)))

@@ -21,6 +21,53 @@ constexpr double kLog2Pi = 1.83787706640934548356;
 constexpr double kInvSqrt2 = 0.70710678118654752440084436210485;
 constexpr double kInvSqrt2Pi = 0.39894228040143267793994605993438;
 
+// Accurate log(Phi(z)) for z <= 0 (or log(1 - Phi(z)) for z >= 0, pass -|z|).
+inline double log_norm_tail_neg(double z_neg) {
+  const double a = -z_neg;
+  if (a < 25.0) {
+    const double p = 0.5 * std::erfc(a * kInvSqrt2);
+    if (p > 0.0) return std::log(p);
+  }
+  const double inv_a2 = 1.0 / (a * a);
+  return -0.5 * a * a - std::log(a) - 0.5 * kLog2Pi +
+         std::log1p(-inv_a2 * (1.0 - 3.0 * inv_a2));
+}
+
+// Accurate log(Phi(hi) - Phi(lo)) for lo < hi.
+inline double log_norm_interval(double lo, double hi) {
+  if (!(hi > lo)) return -std::numeric_limits<double>::infinity();
+  if (lo >= 0.0) {
+    const double a = log_norm_tail_neg(-lo);
+    const double b = std::isfinite(hi) ? log_norm_tail_neg(-hi) : -std::numeric_limits<double>::infinity();
+    if (!std::isfinite(b)) return a;
+    const double d = b - a;
+    if (d >= 0.0) return -std::numeric_limits<double>::infinity();
+    return a + std::log(-std::expm1(d));
+  }
+  if (hi <= 0.0) {
+    const double a = log_norm_tail_neg(hi);
+    const double b = std::isfinite(lo) ? log_norm_tail_neg(lo) : -std::numeric_limits<double>::infinity();
+    if (!std::isfinite(b)) return a;
+    const double d = b - a;
+    if (d >= 0.0) return -std::numeric_limits<double>::infinity();
+    return a + std::log(-std::expm1(d));
+  }
+  const double pl = std::isfinite(lo) ? 0.5 * std::erfc(-lo * kInvSqrt2) : 0.0;
+  const double pu = std::isfinite(hi) ? 0.5 * std::erfc(hi * kInvSqrt2) : 0.0;
+  const double p = 1.0 - pl - pu;
+  return (p > 0.0) ? std::log(p) : -std::numeric_limits<double>::infinity();
+}
+
+// Compute log(sum(exp(vals))) cleanly.
+inline double vec_lse(const std::vector<double>& vals) {
+  double mx = -std::numeric_limits<double>::infinity();
+  for (double v : vals) if (v > mx) mx = v;
+  if (!std::isfinite(mx)) return -std::numeric_limits<double>::infinity();
+  double s = 0.0;
+  for (double v : vals) s += std::exp(v - mx);
+  return mx + std::log(s);
+}
+
 inline SEXP make_err_list(const char* code, int draw_1based, double value) {
   SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
   SEXP nms = PROTECT(Rf_allocVector(STRSXP, 3));
@@ -961,27 +1008,22 @@ extern "C" SEXP rm_mixture_intervals(SEXP loc_s, SEXP scale_s, SEXP probs_s) {
 
       const double target_n = p * static_cast<double>(n);
       double prev_abs_err = std::numeric_limits<double>::infinity();
+      double prev_width = right - left;
       double root = right;
-      for (int step = 0; step < 100; ++step) {
+      std::vector<double> log_lo_buf, log_hi_buf;
+      for (int step = 0; step < 150; ++step) {
         int n_above = 0;
         double tail_lo = 0.0;
         double tail_hi = 0.0;
         double sum_pdf = 0.0;
-        double max_log_lo = -std::numeric_limits<double>::infinity();
-        double max_log_hi = -std::numeric_limits<double>::infinity();
         for (int k = 0; k < n_norm; ++k) {
           const double inv_t = inv_tau_n[k];
           const double z = (x - mu_n[k]) * inv_t;
           if (z >= 0.0) {
             ++n_above;
             tail_hi += 0.5 * std::erfc(z * kInvSqrt2);
-            const double lz = -0.5 * z * z - std::log(z + 1.0);
-            if (lz > max_log_hi) max_log_hi = lz;
           } else {
-            const double az = -z;
-            tail_lo += 0.5 * std::erfc(az * kInvSqrt2);
-            const double lz = -0.5 * az * az - std::log(az + 1.0);
-            if (lz > max_log_lo) max_log_lo = lz;
+            tail_lo += 0.5 * std::erfc(-z * kInvSqrt2);
           }
           if (z > -38.0 && z < 38.0) {
             sum_pdf += inv_t * std::exp(-0.5 * z * z);
@@ -995,13 +1037,20 @@ extern "C" SEXP rm_mixture_intervals(SEXP loc_s, SEXP scale_s, SEXP probs_s) {
         sum_pdf *= kInvSqrt2Pi;
         // Exact cancellation-free residual: F(x)*n - p*n = (n_above + n_pt_le - p*n) + tail_lo - tail_hi.
         const double int_diff = static_cast<double>(n_above + n_pt_le) - target_n;
-        double err = int_diff + (tail_lo - tail_hi);
-        // When integer mass matches exactly and both linear tails underflowed (components >26 SD apart),
-        // compare asymptotic log tails so bisection converges to the exact tail-balanced midpoint.
+        const double err = int_diff + (tail_lo - tail_hi);
         bool ge_target;
-        if (int_diff == 0.0 && tail_lo == 0.0 && tail_hi == 0.0 &&
-            (std::isfinite(max_log_lo) || std::isfinite(max_log_hi))) {
-          ge_target = (max_log_lo >= max_log_hi);
+        if (int_diff == 0.0 && tail_lo == 0.0 && tail_hi == 0.0) {
+          // Exact log-sum-exp comparison of opposing Gaussian tails (preserves component multiplicity).
+          log_lo_buf.clear();
+          log_hi_buf.clear();
+          for (int k = 0; k < n_norm; ++k) {
+            const double z = (x - mu_n[k]) * inv_tau_n[k];
+            if (z >= 0.0) log_hi_buf.push_back(log_norm_tail_neg(-z));
+            else log_lo_buf.push_back(log_norm_tail_neg(z));
+          }
+          const double lse_lo = vec_lse(log_lo_buf);
+          const double lse_hi = vec_lse(log_hi_buf);
+          ge_target = (lse_lo >= lse_hi);
         } else {
           ge_target = (err >= 0.0);
         }
@@ -1014,16 +1063,20 @@ extern "C" SEXP rm_mixture_intervals(SEXP loc_s, SEXP scale_s, SEXP probs_s) {
           break;
         }
         double x_next = 0.5 * left + 0.5 * right;
+        // Safeguard Newton with guaranteed bracket contraction and interior margin
+        // so tail crawls cannot exhaust iterations.
         if (sum_pdf > 0.0 && std::isfinite(err / sum_pdf) &&
-            (step < 2 || abs_err < 0.5 * prev_abs_err)) {
+            (step < 2 || abs_err < 0.5 * prev_abs_err) && width < 0.75 * prev_width) {
           const double cand = x - err / sum_pdf;
-          if (cand > left && cand < right) x_next = cand;
+          const double margin = 0.05 * width;
+          if (cand > left + margin && cand < right - margin) x_next = cand;
         }
         if (x_next == left || x_next == right) {
           root = right;
           break;
         }
         prev_abs_err = abs_err;
+        prev_width = width;
         x = x_next;
         root = right;
       }
@@ -1560,7 +1613,6 @@ extern "C" SEXP rm_selected_mixture_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s
   const double* sd = REAL(sd_s);
   const double* adj = REAL(adjusted_s);
   const double* limits = REAL(limits_s);
-  const double* prefix = REAL(prefix_s);
   const double* atom_x = REAL(atom_x_s);
   const double* atom_w = REAL(atom_w_s);
   const double lo_init = REAL(lo_s)[0];
@@ -1569,42 +1621,156 @@ extern "C" SEXP rm_selected_mixture_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s
   std::vector<double> inv_sd(n);
   for (int i = 0; i < n; ++i) inv_sd[i] = 1.0 / sd[i];
 
-  auto eval_cdf_pdf = [&](double x, double& f_out, double& df_out) {
-    int bin = 0;
-    while (bin + 1 < K && limits[bin + 1] <= x) ++bin;
-    double pts = 0.0;
-    for (int a = 0; a < M; ++a) if (atom_x[a] <= x) pts += atom_w[a];
-    const double lim_lo = limits[bin];
-    const double* adj_b = adj + static_cast<std::size_t>(bin) * n;
-    double cdf = pts + prefix[bin];
-    double pdf = 0.0;
+  auto norm_interval_prob = [](double lo_z, double hi_z) -> double {
+    if (!(hi_z > lo_z)) return 0.0;
+    if (lo_z >= 0.0) {
+      const double a = std::isfinite(lo_z) ? 0.5 * std::erfc(lo_z * kInvSqrt2) : 0.0;
+      const double b = std::isfinite(hi_z) ? 0.5 * std::erfc(hi_z * kInvSqrt2) : 0.0;
+      return std::max(0.0, a - b);
+    }
+    if (hi_z <= 0.0) {
+      const double a = std::isfinite(hi_z) ? 0.5 * std::erfc(-hi_z * kInvSqrt2) : 0.0;
+      const double b = std::isfinite(lo_z) ? 0.5 * std::erfc(-lo_z * kInvSqrt2) : 0.0;
+      return std::max(0.0, a - b);
+    }
+    const double pl = std::isfinite(lo_z) ? 0.5 * std::erfc(-lo_z * kInvSqrt2) : 0.0;
+    const double pu = std::isfinite(hi_z) ? 0.5 * std::erfc(hi_z * kInvSqrt2) : 0.0;
+    return std::max(0.0, 1.0 - pl - pu);
+  };
+
+  // Precompute exact per-component, per-bin masses and bin totals for opposing-tail
+  // cancellation-free residuals and exact zero-weight plateau handling.
+  std::vector<double> bin_mass(static_cast<std::size_t>(K) * n, 0.0);
+  std::vector<double> comp_tot(n, 0.0);
+  std::vector<double> bin_tot(K, 0.0);
+  std::vector<unsigned char> bin_active(K, 0u);
+  double tot_cont = 0.0;
+  for (int b = 0; b < K; ++b) {
+    const double* adj_b = adj + static_cast<std::size_t>(b) * n;
+    double bt = 0.0;
     for (int i = 0; i < n; ++i) {
       const double w = adj_b[i];
       if (w == 0.0) continue;
+      bin_active[b] = 1u;
+      const double isd = inv_sd[i];
+      const double lo_z = std::isfinite(limits[b]) ? (limits[b] - mu[i]) * isd : -std::numeric_limits<double>::infinity();
+      const double hi_z = std::isfinite(limits[b + 1]) ? (limits[b + 1] - mu[i]) * isd : std::numeric_limits<double>::infinity();
+      const double bm = w * norm_interval_prob(lo_z, hi_z);
+      bin_mass[static_cast<std::size_t>(b) * n + i] = bm;
+      comp_tot[i] += bm;
+      bt += bm;
+    }
+    bin_tot[b] = bt;
+    tot_cont += bt;
+  }
+  double tot_atoms = 0.0;
+  for (int a = 0; a < M; ++a) tot_atoms += atom_w[a];
+  const double tot_all = tot_cont + tot_atoms;
+  const double plateau_eps = 16.0 * std::numeric_limits<double>::epsilon() * std::max(1.0, tot_all);
+
+  std::vector<double> log_r_buf, log_l_buf;
+  auto eval_residual = [&](double x, double q, double& err_out, double& df_out, bool& ge_out) {
+    int bin = 0;
+    while (bin + 1 < K && limits[bin + 1] <= x) ++bin;
+    double pts_le = 0.0, pts_gt = 0.0;
+    for (int a = 0; a < M; ++a) {
+      if (atom_x[a] <= x) pts_le += atom_w[a];
+      else pts_gt += atom_w[a];
+    }
+    if (!bin_active[bin]) {
+      // Zero-weight plateau: CDF is constant across (limits[bin], limits[bin + 1])
+      // (modulo point atoms). Use symmetric opposing totals (1-q)*F - q*S so
+      // 1-ULP sum-to-1 rounding cannot flip a symmetric median across the plateau.
+      double f_left = pts_le;
+      double s_right = pts_gt;
+      for (int b = 0; b < bin; ++b) f_left += bin_tot[b];
+      for (int b = bin + 1; b < K; ++b) s_right += bin_tot[b];
+      err_out = (1.0 - q) * f_left - q * s_right;
+      df_out = 0.0;
+      ge_out = (err_out >= -plateau_eps);
+      return;
+    }
+    const double lim_lo = limits[bin];
+    const double lim_hi = limits[bin + 1];
+    const double* adj_b = adj + static_cast<std::size_t>(bin) * n;
+    double left_tot = pts_le;
+    double right_tot = pts_gt;
+    double sum_f_right = 0.0;
+    double sum_s_left = 0.0;
+    double pdf = 0.0;
+    for (int i = 0; i < n; ++i) {
       const double isd = inv_sd[i];
       const double h = (x - mu[i]) * isd;
-      const double l = (lim_lo - mu[i]) * isd;
-      double prob;
-      if (l > 0.0) {
-        prob = 0.5 * (std::erfc(l * kInvSqrt2) - std::erfc(h * kInvSqrt2));
-      } else {
-        prob = 0.5 * (std::erfc(-h * kInvSqrt2) - std::erfc(-l * kInvSqrt2));
+      const double w = adj_b[i];
+      if (w > 0.0 && h > -38.0 && h < 38.0) {
+        pdf += w * kInvSqrt2Pi * std::exp(-0.5 * h * h) * isd;
       }
-      cdf += w * std::abs(prob);
-      pdf += w * kInvSqrt2Pi * std::exp(-0.5 * h * h) * isd;
+      if (mu[i] <= x) {
+        left_tot += comp_tot[i];
+        double si = 0.0;
+        if (w > 0.0) {
+          const double hi_z = std::isfinite(lim_hi) ? (lim_hi - mu[i]) * isd : std::numeric_limits<double>::infinity();
+          si += w * norm_interval_prob(h, hi_z);
+        }
+        for (int b = bin + 1; b < K; ++b) si += bin_mass[static_cast<std::size_t>(b) * n + i];
+        sum_s_left += si;
+      } else {
+        right_tot += comp_tot[i];
+        double fi = 0.0;
+        for (int b = 0; b < bin; ++b) fi += bin_mass[static_cast<std::size_t>(b) * n + i];
+        if (w > 0.0) {
+          const double lo_z = std::isfinite(lim_lo) ? (lim_lo - mu[i]) * isd : -std::numeric_limits<double>::infinity();
+          fi += w * norm_interval_prob(lo_z, h);
+        }
+        sum_f_right += fi;
+      }
     }
-    f_out = cdf;
+    const double bulk_diff = (1.0 - q) * left_tot - q * right_tot;
+    err_out = bulk_diff + (sum_f_right - sum_s_left);
     df_out = pdf;
+    if (std::abs(bulk_diff) <= plateau_eps && sum_f_right == 0.0 && sum_s_left == 0.0) {
+      // Separated positive-weight components where both opposing tails underflowed:
+      // compare exact log-sum-exp of opposing selected tails.
+      log_r_buf.clear();
+      log_l_buf.clear();
+      for (int i = 0; i < n; ++i) {
+        const double isd = inv_sd[i];
+        const double h = (x - mu[i]) * isd;
+        if (mu[i] <= x) {
+          for (int b = bin; b < K; ++b) {
+            const double wb = adj[static_cast<std::size_t>(b) * n + i];
+            if (wb <= 0.0) continue;
+            const double lo_z = (b == bin) ? h : (std::isfinite(limits[b]) ? (limits[b] - mu[i]) * isd : -std::numeric_limits<double>::infinity());
+            const double hi_z = std::isfinite(limits[b + 1]) ? (limits[b + 1] - mu[i]) * isd : std::numeric_limits<double>::infinity();
+            const double lp = log_norm_interval(lo_z, hi_z);
+            if (std::isfinite(lp)) log_l_buf.push_back(std::log(wb) + lp);
+          }
+        } else {
+          for (int b = 0; b <= bin; ++b) {
+            const double wb = adj[static_cast<std::size_t>(b) * n + i];
+            if (wb <= 0.0) continue;
+            const double lo_z = std::isfinite(limits[b]) ? (limits[b] - mu[i]) * isd : -std::numeric_limits<double>::infinity();
+            const double hi_z = (b == bin) ? h : (std::isfinite(limits[b + 1]) ? (limits[b + 1] - mu[i]) * isd : std::numeric_limits<double>::infinity());
+            const double lp = log_norm_interval(lo_z, hi_z);
+            if (std::isfinite(lp)) log_r_buf.push_back(std::log(wb) + lp);
+          }
+        }
+      }
+      ge_out = (vec_lse(log_r_buf) >= vec_lse(log_l_buf));
+    } else {
+      ge_out = (err_out >= 0.0);
+    }
   };
 
   SEXP out_s = PROTECT(Rf_allocVector(REALSXP, P));
   double* out = REAL(out_s);
-  double f_lo = 0.0, df_tmp = 0.0;
-  eval_cdf_pdf(lo_init, f_lo, df_tmp);
 
   for (int p = 0; p < P; ++p) {
     const double q = probs[p];
-    if (f_lo >= q) {
+    double err_lo = 0.0, df_lo = 0.0;
+    bool ge_lo = false;
+    eval_residual(lo_init, q, err_lo, df_lo, ge_lo);
+    if (ge_lo) {
       out[p] = lo_init;
       continue;
     }
@@ -1612,33 +1778,33 @@ extern "C" SEXP rm_selected_mixture_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s
     double upper = hi_init;
     double x = 0.5 * (lower + upper);
     double prev_abs_err = std::numeric_limits<double>::infinity();
+    double prev_width = upper - lower;
     double root = upper;
-    for (int iter = 0; iter < 100; ++iter) {
-      double f = 0.0, df = 0.0;
-      eval_cdf_pdf(x, f, df);
-      const double err = f - q;
+    for (int iter = 0; iter < 150; ++iter) {
+      double err = 0.0, df = 0.0;
+      bool ge = false;
+      eval_residual(x, q, err, df, ge);
       const double abs_err = std::abs(err);
-      if (err < 0.0) lower = x; else upper = x;
-      if ((upper - lower) <= 1e-11 * std::max(1.0, std::abs(x))) {
+      if (!ge) lower = x; else upper = x;
+      const double width = upper - lower;
+      if (width <= 1e-11 * std::max(1.0, std::abs(x))) {
         root = upper;
         break;
       }
       double x_next = 0.5 * (lower + upper);
-      if (df > 1e-18 && abs_err < 0.5 * prev_abs_err) {
+      if (df > 1e-18 && (iter < 2 || abs_err < 0.5 * prev_abs_err) && width < 0.75 * prev_width) {
         const double cand = x - err / df;
-        if (cand > lower && cand < upper) {
+        const double margin = 0.05 * width;
+        if (cand > lower + margin && cand < upper - margin) {
           x_next = cand;
-          prev_abs_err = abs_err;
-        } else {
-          prev_abs_err = std::numeric_limits<double>::infinity();
         }
-      } else {
-        prev_abs_err = std::numeric_limits<double>::infinity();
       }
       if (x_next == lower || x_next == upper) {
         root = upper;
         break;
       }
+      prev_abs_err = abs_err;
+      prev_width = width;
       x = x_next;
       root = upper;
     }
@@ -2590,7 +2756,7 @@ extern "C" SEXP rm_selected_joint_rng_block(SEXP mu_s, SEXP cov_list_s, SEXP row
   const int n = Rf_nrows(mu_s);
   const int k = Rf_ncols(mu_s);
   const int B = Rf_ncols(weights_s);
-  if (Rf_length(rows_s) != n || Rf_length(idx_s) != k || Rf_length(se_s) != k ||
+  if (B < 1 || Rf_length(rows_s) != n || Rf_length(idx_s) != k || Rf_length(se_s) != k ||
       Rf_length(z_cuts_s) != B + 1 || Rf_nrows(weights_s) != n || Rf_length(active_s) != k ||
       Rf_length(sign_s) != 1 || Rf_length(budget_s) != 1) {
     Rf_error("Mismatched dimensions in rm_selected_joint_rng_block.");
@@ -2715,8 +2881,9 @@ extern "C" SEXP rm_selected_joint_rng_block(SEXP mu_s, SEXP cov_list_s, SEXP row
     int max_idx = 0;
     for (int r = 0; r < k; ++r) if (idx[r] > max_idx) max_idx = idx[r];
     for (int d = 0; d < n; ++d) {
+      if (rows[d] == NA_INTEGER) continue;
       const int r0 = rows[d] - 1;
-      if (rows[d] == NA_INTEGER || r0 < 0 || r0 >= n_cov) continue;
+      if (r0 < 0 || r0 >= n_cov) continue;
       if (plain_covs[r0] != nullptr) continue;
       SEXP full_cov_s = VECTOR_ELT(cov_list_s, r0);
       if (TYPEOF(full_cov_s) == REALSXP && Rf_isMatrix(full_cov_s) &&

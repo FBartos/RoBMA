@@ -955,11 +955,20 @@
   }
   pieces <- lapply(parts, function(x) {
     key <- trimws(x)
-    if (!is.null(piece_cache) && exists(key, envir = piece_cache, inherits = FALSE)) {
-      return(get(key, envir = piece_cache, inherits = FALSE))
+    can_cache <- !is.null(piece_cache) && nzchar(key) && nchar(key, type = "bytes") <= 1000L
+    if (can_cache && exists(key, envir = piece_cache, inherits = FALSE)) {
+      entry <- get(key, envir = piece_cache, inherits = FALSE)
+      for (w in entry$warnings) warning(w)
+      return(entry$value)
     }
-    res <- .test_piece(object, x, standardized, conditional, method, control, component, parameter)
-    if (!is.null(piece_cache)) assign(key, res, envir = piece_cache)
+    captured <- list()
+    res <- withCallingHandlers(
+      .test_piece(object, x, standardized, conditional, method, control, component, parameter),
+      warning = function(w) {
+        captured[[length(captured) + 1L]] <<- w
+      }
+    )
+    if (can_cache) assign(key, list(value = res, warnings = captured), envir = piece_cache)
     res
   })
   if (length(pieces) > 2L) return(.test_partition(pieces, pairwise, .inference_context(object), conditional))
