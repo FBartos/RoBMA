@@ -3,6 +3,10 @@
 ^\.github$
 ^\.gitignore$
 ^\.gitattributes$
+^_pkgdown\.yml$
+^docs$
+^models$
+^src/.*\.(o|so|dll|dylib)$
 ^tests/scenarios$
 ^tools$
 ^README\.md$
