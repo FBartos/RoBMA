@@ -144,92 +144,37 @@ zplot <- function(object, ...) UseMethod("zplot")
   is.null(a$selection) && .selected(a) && isTRUE(a$multilevel)
 }
 
-.z_cluster_rule <- function(mu, outer_sd, inner_sd, cuts, weights, rule, grid, w_grid, threshold) {
-  m <- length(mu)
-  u <- rule[, 1L]
-  probability <- exp(rule[, 2L] + stats::dnorm(u, log = TRUE))
-  scale <- rep(inner_sd, length(u))
-  omega <- weights[rep(seq_len(m), length(u)), , drop = FALSE]
-  weighted <- function(location) {
-    norm <- .chart_selection(location, scale, 1, cuts, omega)$norm
-    rep(probability, each = m) / norm
-  }
-  collapse <- function(values) rowSums(matrix(values, nrow = m))
-  if (is.null(grid)) {
-    center <- as.numeric(mu + outer(outer_sd, u))
-    w <- weighted(center)
-    detected <- stats::pnorm(-threshold, center, scale) +
-      stats::pnorm(threshold, center, scale, lower.tail = FALSE)
-    return(cbind(collapse(w), collapse(w * detected)))
-  }
-  if (all(outer_sd <= inner_sd)) {
-    # Here even the outer prior resolves the conditional Gaussian peak.
-    center <- as.numeric(mu + outer(outer_sd, u))
-    w <- weighted(center)
-    band <- vapply(seq_along(grid), function(j) {
-      y <- collapse(w * stats::dnorm(grid[j], center, scale))
-      if (is.null(w_grid)) y else y * w_grid[, j]
-    }, numeric(m))
-  } else {
-    # When a cluster dominates the variance, condition its Gaussian
-    # coordinate on the displayed z. Only the reciprocal normalizer
-    # remains inside the integral, with no narrow Gaussian peak.
-    sd <- sqrt(inner_sd^2 + outer_sd^2)
-    gain <- (outer_sd / sd)^2
-    offsets <- outer(outer_sd * inner_sd / sd, u)
-    band <- vapply(seq_along(grid), function(j) {
-      center <- mu + gain * (grid[j] - mu)
-      inverse <- collapse(weighted(as.numeric(center + offsets)))
-      y <- stats::dnorm(grid[j], mu, sd) * inverse
-      if (is.null(w_grid)) y else y * w_grid[, j]
-    }, numeric(m))
-  }
-  matrix(band, nrow = m)
-}
-
 .z_cluster <- function(a, rows, reference, control, grid = NULL, side = NULL, threshold = NULL) {
   selection <- .chart_weights(a, rows, TRUE)
-  mu <- .location(a)
-  if (!reference) mu <- .observed_location(a, mu)
-  tau <- .tau_draws(a)
-  outer_sd <- tau * sqrt(.between_share(a, a$draws))
-  inner_sd <- .within(a, a$draws, tau)
-  br <- if ("bias_indicator" %in% colnames(a$draws)) as.integer(a$draws[rows, "bias_indicator"]) else NULL
+  draws <- a$draws[rows, , drop = FALSE]
+  mu <- BayesTools::bt_contributions(a$model, draws) %*% t(a$design$matrix)
+  if (!reference) mu <- .bias_shift(a, draws, mu)
+  tau <- .study_scales(a, draws)
+  outer_sd <- tau * sqrt(.between_share(a, draws))
+  inner_sd <- .within(a, draws, tau)
+  br <- if ("bias_indicator" %in% colnames(draws)) as.integer(draws[, "bias_indicator"]) else NULL
   w_grid <- if (!reference) .z_grid_weights(grid, side, a$bias, br, selection$weights)
-  result <- matrix(0, length(rows), if (is.null(grid)) 2L else length(grid))
-  affected <- rowSums(selection$weights != 1) != 0
-  for (j in seq_along(a$y)) {
-    center <- mu[rows, j] / a$se[j]
-    outer <- outer_sd[rows, j] / a$se[j]
-    inner <- sqrt(1 + (inner_sd[rows, j] / a$se[j])^2)
-    sd <- sqrt(inner^2 + outer^2)
-    plain <- if (is.null(grid)) cbind(1, stats::pnorm(-threshold, center, sd) +
-      stats::pnorm(threshold, center, sd, lower.tail = FALSE)) else
-      matrix(stats::dnorm(rep(grid, each = length(rows)), center, sd), nrow = length(rows))
-    pending <- if (a$bias$exempt[j]) integer() else which(affected)
-    previous <- NULL
-    for (rule in .paired_rules) {
-      if (!length(pending)) break
-      current <- .z_cluster_rule(center[pending], outer[pending], inner[pending], selection$cuts,
-        selection$weights[pending, , drop = FALSE], rule, grid,
-        if (is.null(w_grid)) NULL else w_grid[pending, , drop = FALSE], threshold)
-      if (!is.null(previous)) {
-        error <- abs(current - previous)
-        scale <- if (is.null(grid)) current else apply(current, 1L, max)
-        ok <- rowSums(error > control$relative_tolerance * scale) == 0L
-        plain[pending[ok], ] <- current[ok, , drop = FALSE]
-        pending <- pending[!ok]
-        current <- current[!ok, , drop = FALSE]
-      }
-      previous <- current
-    }
-    if (length(pending)) {
-      .plot_error(sprintf("The cluster selection integral did not converge for study %d, draw %d.",
-                          j, rows[pending[1L]]), "RoBMA_zplot_integration_error")
-    }
-    result <- result + plain
+  center <- sweep(mu, 2L, a$se, "/")
+  outer <- sweep(outer_sd, 2L, a$se, "/")
+  inner <- sqrt(1 + sweep(inner_sd, 2L, a$se, "/")^2)
+  storage.mode(center) <- "double"
+  storage.mode(outer) <- "double"
+  storage.mode(inner) <- "double"
+  w_sel <- selection$weights
+  storage.mode(w_sel) <- "double"
+  if (!is.null(w_grid)) storage.mode(w_grid) <- "double"
+  res <- .Call(
+    C_rm_z_cluster, center, outer, inner, as.double(selection$cuts), w_sel,
+    as.logical(a$bias$exempt), if (is.null(grid)) NULL else as.double(grid),
+    w_grid, if (is.null(threshold)) 0 else as.double(threshold),
+    as.double(control$relative_tolerance)
+  )
+  if (res$fail_code == 2L) .plot_require(FALSE, "Cannot normalize a selected prediction.")
+  if (res$fail_code != 0L) {
+    .plot_error(sprintf("The cluster selection integral did not converge for study %d, draw %d.",
+                        res$fail_study, rows[res$fail_draw]), "RoBMA_zplot_integration_error")
   }
-  result / length(a$y)
+  res$values
 }
 
 # For conditional depth on an independent-product selection model, any retained
@@ -250,8 +195,8 @@ zplot <- function(object, ...) UseMethod("zplot")
   affected <- rowSums(selection$weights != 1) != 0
   m <- length(rows)
   k <- length(grid)
-  result <- matrix(0, m, k)
   if (depth == "cluster") {
+    result <- matrix(0, m, k)
     for (j in seq_along(a$y)) {
       center <- center_cluster[, j] / a$se[j]
       sd <- sqrt(1 + (within[, j] / a$se[j])^2)
@@ -267,48 +212,32 @@ zplot <- function(object, ...) UseMethod("zplot")
   }
   sampling_obs <- a$se^2 / .case_power(a)
   if (any(sampling_obs <= 0 | !is.finite(sampling_obs))) .unsupported("Unrepresentable powered sampling variance")
-  inner_all <- rep(1, m)
-  for (j in seq_along(a$y)) {
-    w2 <- within[, j]^2
-    gain <- w2 / (w2 + sampling_obs[j])
-    mu_post <- center_cluster[, j] + gain * (a$y[j] - center_cluster[, j])
-    v_post <- gain * sampling_obs[j]
-    center <- mu_post / a$se[j]
-    outer <- sqrt(v_post) / a$se[j]
-    sd <- sqrt(1 + outer^2)
-    plain <- matrix(stats::dnorm(rep(grid, each = m), center, sd), nrow = m, ncol = k)
-    if (!a$bias$exempt[j] && any(affected)) {
-      zero_outer <- which(affected & outer == 0)
-      if (length(zero_outer)) {
-        norm <- .chart_selection(center[zero_outer], inner_all[zero_outer], 1, selection$cuts,
-                                 selection$weights[zero_outer, , drop = FALSE])$norm
-        plain[zero_outer, ] <- plain[zero_outer, , drop = FALSE] * w_grid[zero_outer, , drop = FALSE] / norm
-      }
-      pending <- which(affected & outer > 0)
-      previous <- NULL
-      for (rule in .paired_rules) {
-        if (!length(pending)) break
-        current <- .z_cluster_rule(center[pending], outer[pending], inner_all[pending], selection$cuts,
-          selection$weights[pending, , drop = FALSE], rule, grid,
-          w_grid[pending, , drop = FALSE], NULL)
-        if (!is.null(previous)) {
-          error <- abs(current - previous)
-          scale <- apply(current, 1L, max)
-          ok <- rowSums(error > control$relative_tolerance * scale) == 0L
-          plain[pending[ok], ] <- current[ok, , drop = FALSE]
-          pending <- pending[!ok]
-          current <- current[!ok, , drop = FALSE]
-        }
-        previous <- current
-      }
-      if (length(pending)) {
-        .plot_error(sprintf("The conditional selection integral did not converge for study %d, draw %d.",
-                            j, rows[pending[1L]]), "RoBMA_zplot_integration_error")
-      }
-    }
-    result <- result + plain
+  w2 <- within^2
+  sampling_mat <- matrix(sampling_obs, nrow = m, ncol = length(a$y), byrow = TRUE)
+  gain <- w2 / (w2 + sampling_mat)
+  y_mat <- matrix(a$y, nrow = m, ncol = length(a$y), byrow = TRUE)
+  mu_post <- center_cluster + gain * (y_mat - center_cluster)
+  v_post <- gain * sampling_mat
+  center <- sweep(mu_post, 2L, a$se, "/")
+  outer <- sweep(sqrt(v_post), 2L, a$se, "/")
+  inner <- matrix(1, nrow = m, ncol = length(a$y))
+  storage.mode(center) <- "double"
+  storage.mode(outer) <- "double"
+  storage.mode(inner) <- "double"
+  w_sel <- selection$weights
+  storage.mode(w_sel) <- "double"
+  storage.mode(w_grid) <- "double"
+  res <- .Call(
+    C_rm_z_cluster, center, outer, inner, as.double(selection$cuts), w_sel,
+    as.logical(a$bias$exempt), as.double(grid), w_grid, 0,
+    as.double(control$relative_tolerance)
+  )
+  if (res$fail_code == 2L) .plot_require(FALSE, "Cannot normalize a selected prediction.")
+  if (res$fail_code != 0L) {
+    .plot_error(sprintf("The conditional selection integral did not converge for study %d, draw %d.",
+                        res$fail_study, rows[res$fail_draw]), "RoBMA_zplot_integration_error")
   }
-  result / length(a$y)
+  res$values
 }
 
 as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_samples = 10000,

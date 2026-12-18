@@ -244,6 +244,7 @@ extern "C" SEXP rm_mv_block_score(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_selected_mixture_quantiles(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_selected_chart_quantiles(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_z_slices(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_z_cluster(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_mv_gaussian_normal_eq(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_selected_joint_rng_block(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 static const R_CallMethodDef routines[] = {
@@ -268,6 +269,7 @@ static const R_CallMethodDef routines[] = {
   {"rm_selected_mixture_quantiles", reinterpret_cast<DL_FUNC>(&rm_selected_mixture_quantiles), 10},
   {"rm_selected_chart_quantiles", reinterpret_cast<DL_FUNC>(&rm_selected_chart_quantiles), 8},
   {"rm_z_slices", reinterpret_cast<DL_FUNC>(&rm_z_slices), 6},
+  {"rm_z_cluster", reinterpret_cast<DL_FUNC>(&rm_z_cluster), 10},
   {"rm_mv_gaussian_normal_eq", reinterpret_cast<DL_FUNC>(&rm_mv_gaussian_normal_eq), 8},
   {"rm_selected_joint_rng_block", reinterpret_cast<DL_FUNC>(&rm_selected_joint_rng_block), 10},
   {nullptr, nullptr, 0}

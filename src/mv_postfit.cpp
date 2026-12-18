@@ -3491,3 +3491,958 @@ extern "C" SEXP rm_selected_joint_rng_block(SEXP mu_s, SEXP cov_list_s, SEXP row
   UNPROTECT(4);
   return res;
 }
+
+// ============================================================================
+// 11. rm_z_cluster: fast, adaptive 1D cluster/conditional selection zplot
+//     integrals for both threshold mode (grid = NULL) and density grid mode.
+// ============================================================================
+namespace {
+
+// Probabilists' Gauss-Hermite nodes and weights (non-negative half; index 0 is u=0).
+static constexpr double kZclGH9Nodes[5] = {
+  0.0, 1.02325566378913252, 2.07684797867783011, 3.20542900285646994, 4.51274586339978267
+};
+static constexpr double kZclGH9Weights[5] = {
+  0.406349206349206349, 0.244097502894939436, 0.049916406765217874, 0.00278914132123176863,
+  0.0000223458440077465836
+};
+
+static constexpr double kZclGH15Nodes[8] = {
+  0.0, 0.799129068324547999, 1.60671006902872974, 2.43243682700975804,
+  3.28908242439876639, 4.19620771126901566, 5.1900935913047812, 6.36394788882983832
+};
+static constexpr double kZclGH15Weights[8] = {
+  0.31825951825951826, 0.232462293609732233, 0.0894177953998444022, 0.0173657744921376063,
+  0.00156735750354995621, 0.0000564214640518901681, 5.9754195979206049e-7, 8.58964989963327087e-10
+};
+
+static constexpr double kZclGH25Nodes[13] = {
+  0.0, 0.62246227918607601, 1.24731197561678933, 1.8770583699478387,
+  2.51447330395220561, 3.16277567938819257, 3.82590056997249149, 4.50892992296728519,
+  5.21884809364427904, 5.96601469060670217, 6.76746496380971663, 7.65603795539307504,
+  8.71759767839958744
+};
+static constexpr double kZclGH25Weights[13] = {
+  0.24816935117648538, 0.204851025650340481, 0.114880924303951571, 0.043379970167645001,
+  0.0108567559914623046, 0.00175785040526379389, 0.00017776690692652637, 0.0000106721949052025635,
+  3.53015256024550478e-7, 5.73802386889937239e-9, 3.79115000047716964e-11, 7.10210303700397788e-14,
+  1.5300389979986994e-17
+};
+
+// Standard QUADPACK G7-K15 constants on [-1, 1] (non-negative half; index 7 is 0).
+static constexpr double kZclGKX[8] = {
+  0.991455371120812639, 0.949107912342758525, 0.864864423359769073, 0.741531185599394440,
+  0.586087235467691130, 0.405845151377397167, 0.207784955007898468, 0.0
+};
+static constexpr double kZclGKWK[8] = {
+  0.022935322010529225, 0.063092092629978553, 0.104790010322250184, 0.140653259715525919,
+  0.169004726639267903, 0.190350578064785410, 0.204432940075298892, 0.209482141084727828
+};
+static constexpr double kZclGKWG[4] = {
+  0.129484966168869693, 0.279705391489276668, 0.381830050505118945, 0.417959183673469388
+};
+
+struct ZclGridRun {
+  int start;
+  int len;
+  double z0;
+  double h;      // uniform step if uniform, else 0
+  double inv_h;  // 1/h if uniform
+  bool uniform;
+};
+
+struct ZclGridPlan {
+  const double* grid = nullptr;
+  int G = 0;
+  bool sorted = true;
+  double g_min = 0.0;
+  double g_max = 0.0;
+  std::vector<ZclGridRun> runs;
+};
+
+ZclGridPlan zcl_build_grid_plan(const double* grid, int G) {
+  ZclGridPlan plan;
+  plan.grid = grid;
+  plan.G = G;
+  plan.sorted = true;
+  plan.g_min = plan.g_max = grid[0];
+  for (int g = 0; g < G; ++g) {
+    if (g > 0 && grid[g] < grid[g - 1]) plan.sorted = false;
+    if (grid[g] < plan.g_min) plan.g_min = grid[g];
+    if (grid[g] > plan.g_max) plan.g_max = grid[g];
+  }
+  int pos = 0;
+  while (pos < G) {
+    if (pos + 3 < G) {
+      const double h = grid[pos + 1] - grid[pos];
+      if (h > 0.0) {
+        int end = pos + 2;
+        const double tol = 1e-12 * std::max(1.0, std::fabs(h));
+        while (end < G && std::fabs((grid[end] - grid[end - 1]) - h) <= tol &&
+               std::fabs((grid[end] - grid[pos]) - (end - pos) * h) <= 1e-11 * std::max(1.0, std::fabs(grid[end]))) {
+          ++end;
+        }
+        if (end - pos >= 4) {
+          plan.runs.push_back({pos, end - pos, grid[pos], h, 1.0 / h, true});
+          pos = end;
+          continue;
+        }
+      }
+    }
+    int start = pos;
+    ++pos;
+    while (pos < G) {
+      if (pos + 3 < G) {
+        const double h = grid[pos + 1] - grid[pos];
+        if (h > 0.0) {
+          const double tol = 1e-12 * std::max(1.0, std::fabs(h));
+          if (std::fabs((grid[pos + 2] - grid[pos + 1]) - h) <= tol &&
+              std::fabs((grid[pos + 3] - grid[pos + 2]) - h) <= tol) {
+            break;
+          }
+        }
+      }
+      ++pos;
+    }
+    plan.runs.push_back({start, pos - start, grid[start], 0.0, 0.0, false});
+  }
+  return plan;
+}
+
+inline double zcl_norm_cdf(double z) {
+  return (z <= 0.0) ? (0.5 * std::erfc(-z * kInvSqrt2)) : (1.0 - 0.5 * std::erfc(z * kInvSqrt2));
+}
+
+inline double zcl_norm_sf(double z) {
+  return (z >= 0.0) ? (0.5 * std::erfc(z * kInvSqrt2)) : (1.0 - 0.5 * std::erfc(-z * kInvSqrt2));
+}
+
+inline double zcl_norm_pdf(double x, double m, double s) {
+  const double z = (x - m) / s;
+  return (kInvSqrt2Pi / s) * std::exp(-0.5 * z * z);
+}
+
+inline double zcl_pdet(double m, double sigma, double thr) {
+  const double z_lo = (-thr - m) / sigma;
+  const double z_hi = (thr - m) / sigma;
+  const double p = zcl_norm_cdf(z_lo) + zcl_norm_sf(z_hi);
+  return std::min(1.0, std::max(0.0, p));
+}
+
+// Fast Gaussian kernel accumulation onto grid using exact outward 2-multiply recurrence on uniform runs.
+inline void zcl_add_gaussian_grid(const ZclGridPlan& plan, const double* run_q,
+                                  double m, double inv_s, double cutoff_sigma, double cutoff_dist,
+                                  double coeff, double* dst) {
+  if (coeff == 0.0) return;
+  const double inv_s2 = inv_s * inv_s;
+  const std::size_t n_runs = plan.runs.size();
+  for (std::size_t r_idx = 0; r_idx < n_runs; ++r_idx) {
+    const ZclGridRun& run = plan.runs[r_idx];
+    if (run.uniform) {
+      const double z_last = run.z0 + (run.len - 1) * run.h;
+      if (m + cutoff_dist < run.z0 || m - cutoff_dist > z_last) continue;
+      int i0 = static_cast<int>(std::ceil((m - cutoff_dist - run.z0) * run.inv_h));
+      int i1 = static_cast<int>(std::floor((m + cutoff_dist - run.z0) * run.inv_h));
+      if (i0 < 0) i0 = 0;
+      if (i1 >= run.len) i1 = run.len - 1;
+      if (i0 > i1) continue;
+      // Anchor at peak index closest to m and march outward so values only decay.
+      int im = static_cast<int>(std::lround((m - run.z0) * run.inv_h));
+      if (im < i0) im = i0;
+      if (im > i1) im = i1;
+      const double q = run_q[r_idx];
+      const double zm = run.z0 + im * run.h;
+      const double dm = (zm - m) * inv_s;
+      const double em = coeff * std::exp(-0.5 * dm * dm);
+      dst[run.start + im] += em;
+      if (im < i1) {
+        double r = std::exp(-(2.0 * (zm - m) + run.h) * (0.5 * run.h * inv_s2));
+        double e = em;
+        double* p = dst + run.start;
+        for (int i = im + 1; i <= i1; ++i) {
+          e *= r;
+          p[i] += e;
+          r *= q;
+        }
+      }
+      if (im > i0) {
+        double r = std::exp((2.0 * (zm - m) - run.h) * (0.5 * run.h * inv_s2));
+        double e = em;
+        double* p = dst + run.start;
+        for (int i = im - 1; i >= i0; --i) {
+          e *= r;
+          p[i] += e;
+          r *= q;
+        }
+      }
+    } else {
+      const double* gptr = plan.grid;
+      const int end = run.start + run.len;
+      for (int g = run.start; g < end; ++g) {
+        const double d = (gptr[g] - m) * inv_s;
+        if (std::fabs(d) <= cutoff_sigma) {
+          dst[g] += coeff * std::exp(-0.5 * d * d);
+        }
+      }
+    }
+  }
+}
+
+// Cancellation-free selection normalizer A(m, sigma) = sum_b w_b [Phi(z_{b}) - Phi(z_{b-1})].
+inline double zcl_sel_norm(double m, double sigma, const double* cuts, int n_cuts, const double* w) {
+  const double inv_s = 1.0 / sigma;
+  if (n_cuts == 0) return w[0];
+  double sum = 0.0;
+  double prev_z = 0.0;
+  double prev_tail = 0.0;
+  for (int b = 0; b <= n_cuts; ++b) {
+    double cur_z = 0.0;
+    double cur_tail = 0.0;
+    if (b < n_cuts) {
+      cur_z = (cuts[b] - m) * inv_s;
+      cur_tail = (cur_z <= 0.0) ? (0.5 * std::erfc(-cur_z * kInvSqrt2))
+                                : (0.5 * std::erfc(cur_z * kInvSqrt2));
+    }
+    const double wb = w[b];
+    if (wb > 0.0) {
+      double pb = 0.0;
+      if (b == 0) {
+        pb = (cur_z <= 0.0) ? cur_tail : (1.0 - cur_tail);
+      } else if (b == n_cuts) {
+        pb = (prev_z > 0.0) ? prev_tail : (1.0 - prev_tail);
+      } else if (prev_z > 0.0) {
+        pb = prev_tail - cur_tail;
+      } else if (cur_z <= 0.0) {
+        pb = cur_tail - prev_tail;
+      } else {
+        if (-prev_z < 1.0 && cur_z < 1.0) {
+          pb = 0.5 * (std::erf(cur_z * kInvSqrt2) + std::erf(-prev_z * kInvSqrt2));
+        } else {
+          pb = 1.0 - prev_tail - cur_tail;
+        }
+      }
+      if (pb > 0.0) sum += wb * pb;
+    }
+    prev_z = cur_z;
+    prev_tail = cur_tail;
+  }
+  return sum;
+}
+
+// Log-space fallback for log(A(m, sigma)) when zcl_sel_norm underflows.
+inline double zcl_log_sel_norm(double m, double sigma, const double* cuts, int n_cuts, const double* w) {
+  const double inv_s = 1.0 / sigma;
+  double mx = -std::numeric_limits<double>::infinity();
+  double terms_stack[32];
+  std::vector<double> terms_heap;
+  double* terms = terms_stack;
+  const int n_bins = n_cuts + 1;
+  if (n_bins > 32) {
+    terms_heap.resize(n_bins);
+    terms = terms_heap.data();
+  }
+  int cnt = 0;
+  for (int b = 0; b < n_bins; ++b) {
+    if (!(w[b] > 0.0)) continue;
+    const double lo = (b == 0) ? -std::numeric_limits<double>::infinity() : (cuts[b - 1] - m) * inv_s;
+    const double hi = (b == n_cuts) ? std::numeric_limits<double>::infinity() : (cuts[b] - m) * inv_s;
+    const double lp = log_norm_interval(lo, hi);
+    if (!std::isfinite(lp)) continue;
+    const double lv = std::log(w[b]) + lp;
+    terms[cnt++] = lv;
+    if (lv > mx) mx = lv;
+  }
+  if (cnt == 0 || !std::isfinite(mx)) return -std::numeric_limits<double>::infinity();
+  double s = 0.0;
+  for (int i = 0; i < cnt; ++i) s += std::exp(terms[i] - mx);
+  return mx + std::log(s);
+}
+
+// Evaluate phi(u) / A(c + s*u, sigma) safely without 0/0 underflow.
+inline bool zcl_eval_phi_inv_norm(double u, double c, double s, double sigma,
+                                  const double* cuts, int n_cuts, const double* w,
+                                  double& out_val) {
+  const double m = c + s * u;
+  const double norm = zcl_sel_norm(m, sigma, cuts, n_cuts, w);
+  if (norm > 1e-280) {
+    const double phi = kInvSqrt2Pi * std::exp(-0.5 * u * u);
+    out_val = phi / norm;
+    return std::isfinite(out_val);
+  }
+  const double log_norm = zcl_log_sel_norm(m, sigma, cuts, n_cuts, w);
+  if (!std::isfinite(log_norm)) return false;
+  const double lv = -0.5 * u * u - 0.5 * kLog2Pi - log_norm;
+  if (lv > 700.0) return false;
+  out_val = (lv < -745.0) ? 0.0 : std::exp(lv);
+  return std::isfinite(out_val);
+}
+
+struct ZclPanel {
+  double a;
+  double b;
+  double w_val;
+  double d_val;
+  double w_err;
+  double d_err;
+  double key() const { return (w_err > d_err) ? w_err : d_err; }
+};
+
+inline bool zcl_gk15_panel(double a, double b, double c, double s, double sigma,
+                           const double* cuts, int n_cuts, const double* w,
+                           bool want_d, double thr, ZclPanel& p) {
+  const double mid = 0.5 * (a + b);
+  const double half = 0.5 * (b - a);
+  double kw = 0.0, gw = 0.0, kd = 0.0, gd = 0.0;
+
+  double f0 = 0.0;
+  if (!zcl_eval_phi_inv_norm(mid, c, s, sigma, cuts, n_cuts, w, f0)) return false;
+  kw = kZclGKWK[7] * f0;
+  gw = kZclGKWG[3] * f0;
+  if (want_d) {
+    const double fd0 = f0 * zcl_pdet(c + s * mid, sigma, thr);
+    kd = kZclGKWK[7] * fd0;
+    gd = kZclGKWG[3] * fd0;
+  }
+  for (int i = 0; i < 7; ++i) {
+    const double dx = half * kZclGKX[i];
+    const double um = mid - dx;
+    const double up = mid + dx;
+    double fm = 0.0, fp = 0.0;
+    if (!zcl_eval_phi_inv_norm(um, c, s, sigma, cuts, n_cuts, w, fm) ||
+        !zcl_eval_phi_inv_norm(up, c, s, sigma, cuts, n_cuts, w, fp)) {
+      return false;
+    }
+    const double sw = fm + fp;
+    kw += kZclGKWK[i] * sw;
+    if (i & 1) gw += kZclGKWG[i >> 1] * sw;
+    if (want_d) {
+      const double fdm = fm * zcl_pdet(c + s * um, sigma, thr);
+      const double fdp = fp * zcl_pdet(c + s * up, sigma, thr);
+      const double sd = fdm + fdp;
+      kd += kZclGKWK[i] * sd;
+      if (i & 1) gd += kZclGKWG[i >> 1] * sd;
+    }
+  }
+  p.a = a;
+  p.b = b;
+  p.w_val = half * kw;
+  p.w_err = half * std::fabs(kw - gw);
+  p.d_val = want_d ? (half * kd) : 0.0;
+  p.d_err = want_d ? (half * std::fabs(kd - gd)) : 0.0;
+  return std::isfinite(p.w_val) && std::isfinite(p.w_err) &&
+         std::isfinite(p.d_val) && std::isfinite(p.d_err);
+}
+
+// Integrate E[1/A(c + s*U, sigma)] (and optionally E[pdet / A]) for U ~ N(0,1).
+// Returns 0 on success, 1 on non-convergence/divergence, 2 on invalid zero weights.
+int zcl_integrate_1d(double c, double s, double sigma, const double* cuts, int n_cuts,
+                     const double* w, bool want_d, double thr, double rel_tol,
+                     double& out_w, double& out_d) {
+  double w_min = w[0], w_max = w[0];
+  for (int b = 1; b <= n_cuts; ++b) {
+    if (w[b] < w_min) w_min = w[b];
+    if (w[b] > w_max) w_max = w[b];
+  }
+  if (!(w_max > 0.0) || !std::isfinite(w_max)) return 2;
+
+  if (s == 0.0) {
+    const double norm = zcl_sel_norm(c, sigma, cuts, n_cuts, w);
+    if (!(norm > 0.0) || !std::isfinite(norm)) return 2;
+    out_w = 1.0 / norm;
+    out_d = want_d ? (zcl_pdet(c, sigma, thr) / norm) : 0.0;
+    return (std::isfinite(out_w) && std::isfinite(out_d)) ? 0 : 1;
+  }
+
+  // Hard zero weight on a semi-infinite tail with s > sigma diverges.
+  if ((w[0] == 0.0 || w[n_cuts] == 0.0) && s > sigma) return 1;
+
+  // Fast GH ladder (9 -> 15 -> 25) when well-conditioned and moderately smooth.
+  if (w_min > 0.0 && w_max <= 1e4 * w_min && s <= 2.2 * sigma) {
+    auto eval_gh = [&](const double* nodes, const double* gw, int half_n, double& rw, double& rd) -> bool {
+      const double n0 = zcl_sel_norm(c, sigma, cuts, n_cuts, w);
+      if (!(n0 > 0.0)) return false;
+      const double inv0 = gw[0] / n0;
+      rw = inv0;
+      rd = want_d ? (inv0 * zcl_pdet(c, sigma, thr)) : 0.0;
+      for (int k = 1; k <= half_n; ++k) {
+        const double su = s * nodes[k];
+        const double mm = c - su;
+        const double mp = c + su;
+        const double nm = zcl_sel_norm(mm, sigma, cuts, n_cuts, w);
+        const double np = zcl_sel_norm(mp, sigma, cuts, n_cuts, w);
+        if (!(nm > 0.0) || !(np > 0.0)) return false;
+        const double wm = gw[k] / nm;
+        const double wp = gw[k] / np;
+        rw += wm + wp;
+        if (want_d) {
+          rd += wm * zcl_pdet(mm, sigma, thr) + wp * zcl_pdet(mp, sigma, thr);
+        }
+      }
+      return std::isfinite(rw) && std::isfinite(rd);
+    };
+    const double gh_tol = 0.1 * rel_tol;
+    double w15 = 0.0, d15 = 0.0;
+    bool have_15 = false;
+    if (s <= 1.2 * sigma) {
+      double w9 = 0.0, d9 = 0.0;
+      if (eval_gh(kZclGH9Nodes, kZclGH9Weights, 4, w9, d9) &&
+          eval_gh(kZclGH15Nodes, kZclGH15Weights, 7, w15, d15)) {
+        have_15 = true;
+        if (w15 > 0.0 &&
+            std::fabs(w15 - w9) <= gh_tol * w15 &&
+            (!want_d || std::fabs(d15 - d9) <= std::max(1e-13 * w15, gh_tol * d15))) {
+          out_w = w15;
+          out_d = want_d ? std::min(w15, std::max(0.0, d15)) : 0.0;
+          return 0;
+        }
+      }
+    }
+    if (!have_15) have_15 = eval_gh(kZclGH15Nodes, kZclGH15Weights, 7, w15, d15);
+    double w25 = 0.0, d25 = 0.0;
+    if (have_15 && eval_gh(kZclGH25Nodes, kZclGH25Weights, 12, w25, d25) &&
+        w25 > 0.0 &&
+        std::fabs(w25 - w15) <= gh_tol * w25 &&
+        (!want_d || std::fabs(d25 - d15) <= std::max(1e-13 * w25, gh_tol * d25))) {
+      out_w = w25;
+      out_d = want_d ? std::min(w25, std::max(0.0, d25)) : 0.0;
+      return 0;
+    }
+  }
+
+  // Adaptive breakpoint-seeded Gauss-Kronrod G7-K15 on [u_lo, u_hi] (stack-allocated, zero heap).
+  double U = 9.0;
+  double tail_scale = 1.0;
+  if (w_min > 0.0) {
+    const double tail_need = std::max(28.0, 6.0 - std::log(rel_tol));
+    U = std::min(35.0, std::max(8.5, std::sqrt(2.0 * (tail_need + std::max(0.0, std::log(w_max / w_min))))));
+  } else {
+    const double r = s / sigma;
+    tail_scale = (r < 1.0 - 1e-12) ? (1.0 / std::sqrt(1.0 - r * r)) : 20.0;
+    double max_shift = 0.0;
+    for (int k = 0; k < n_cuts; ++k) {
+      const double sh = std::fabs(cuts[k] - c) / s;
+      if (sh > max_shift) max_shift = sh;
+    }
+    U = std::min(120.0, 10.0 * tail_scale + std::min(40.0, max_shift) + 5.0);
+  }
+
+  auto run_adaptive = [&](double u_lo, double u_hi, double& res_w, double& res_d) -> bool {
+    double pts[64];
+    int n_pts = 0;
+    auto push_pt = [&](double x) {
+      if (n_pts < 64 && x > u_lo && x < u_hi) pts[n_pts++] = x;
+    };
+    pts[n_pts++] = u_lo;
+    pts[n_pts++] = u_hi;
+    push_pt(0.0);
+    const double wid = sigma / s;
+    const double min_sep = std::max(0.25, 1.5 * wid);
+    if (n_cuts > 0) {
+      // Seed endpoints of the cutoff band and any well-separated interior cuts.
+      const double u_first = (cuts[0] - c) / s;
+      const double u_last = (cuts[n_cuts - 1] - c) / s;
+      push_pt(u_first);
+      push_pt(u_last);
+      double last_added = u_first;
+      for (int k = 1; k + 1 < n_cuts; ++k) {
+        const double uk = (cuts[k] - c) / s;
+        if (uk - last_added >= min_sep && u_last - uk >= min_sep) {
+          push_pt(uk);
+          last_added = uk;
+        }
+      }
+      if (w_min > 0.0 && w_max > 1e4 * w_min) {
+        const double shift = std::sqrt(2.0 * std::log(w_max / w_min)) * wid;
+        push_pt(u_first - shift);
+        push_pt(u_last + shift);
+      }
+    }
+    if (want_d) {
+      push_pt((-thr - c) / s);
+      push_pt((thr - c) / s);
+    }
+    std::sort(pts, pts + n_pts);
+    double uniq[64];
+    int n_uniq = 0;
+    for (int i = 0; i < n_pts; ++i) {
+      const double x = pts[i];
+      if (n_uniq == 0 || x - uniq[n_uniq - 1] > 1e-11 * std::max(1.0, std::fabs(x))) {
+        uniq[n_uniq++] = x;
+      }
+    }
+    if (n_uniq < 2) return false;
+    uniq[n_uniq - 1] = u_hi;
+
+    ZclPanel panels[256];
+    int n_panels = 0;
+    double tot_w = 0.0, tot_d = 0.0, err_w = 0.0, err_d = 0.0;
+    for (int i = 0; i + 1 < n_uniq; ++i) {
+      ZclPanel p;
+      if (!zcl_gk15_panel(uniq[i], uniq[i + 1], c, s, sigma, cuts, n_cuts, w, want_d, thr, p)) {
+        return false;
+      }
+      tot_w += p.w_val;
+      tot_d += p.d_val;
+      err_w += p.w_err;
+      err_d += p.d_err;
+      panels[n_panels++] = p;
+    }
+
+    auto converged = [&](double factor) -> bool {
+      if (!(tot_w > 0.0) || !std::isfinite(tot_w)) return false;
+      const bool w_ok = (err_w <= std::max(1e-13, factor * rel_tol * tot_w));
+      const bool d_ok = !want_d || (err_d <= std::max(1e-13 * std::max(1.0, tot_w), factor * rel_tol * std::max(0.0, tot_d)));
+      return w_ok && d_ok;
+    };
+
+    while (!converged(0.25) && n_panels < 256) {
+      int best = -1;
+      double best_key = -1.0;
+      for (int i = 0; i < n_panels; ++i) {
+        const double k = panels[i].key();
+        const double width = panels[i].b - panels[i].a;
+        if (k > best_key && width > 1e-13 * std::max(1.0, std::max(std::fabs(panels[i].a), std::fabs(panels[i].b)))) {
+          best_key = k;
+          best = i;
+        }
+      }
+      if (best < 0 || !(best_key > 0.0)) break;
+      const ZclPanel old = panels[best];
+      const double mid = 0.5 * (old.a + old.b);
+      ZclPanel left, right;
+      if (!zcl_gk15_panel(old.a, mid, c, s, sigma, cuts, n_cuts, w, want_d, thr, left) ||
+          !zcl_gk15_panel(mid, old.b, c, s, sigma, cuts, n_cuts, w, want_d, thr, right)) {
+        return false;
+      }
+      tot_w += (left.w_val + right.w_val) - old.w_val;
+      tot_d += (left.d_val + right.d_val) - old.d_val;
+      err_w += (left.w_err + right.w_err) - old.w_err;
+      err_d += (left.d_err + right.d_err) - old.d_err;
+      if (err_w < 0.0) err_w = 0.0;
+      if (err_d < 0.0) err_d = 0.0;
+      panels[best] = left;
+      panels[n_panels++] = right;
+    }
+
+    if (!converged(1.0)) return false;
+    res_w = tot_w;
+    res_d = want_d ? std::min(tot_w, std::max(0.0, tot_d)) : 0.0;
+    return true;
+  };
+
+  double rw = 0.0, rd = 0.0;
+  if (!run_adaptive(-U, U, rw, rd)) return 1;
+  if (w_min == 0.0) {
+    double fl = 0.0, fr = 0.0;
+    if (!zcl_eval_phi_inv_norm(-U, c, s, sigma, cuts, n_cuts, w, fl) ||
+        !zcl_eval_phi_inv_norm(U, c, s, sigma, cuts, n_cuts, w, fr)) {
+      return 1;
+    }
+    if (std::max(fl, fr) * tail_scale > 1e-6 * rel_tol * rw) {
+      const double U2 = std::min(250.0, 2.0 * U);
+      if (U2 <= U || !run_adaptive(-U2, U2, rw, rd)) return 1;
+      if (!zcl_eval_phi_inv_norm(-U2, c, s, sigma, cuts, n_cuts, w, fl) ||
+          !zcl_eval_phi_inv_norm(U2, c, s, sigma, cuts, n_cuts, w, fr) ||
+          std::max(fl, fr) * tail_scale > 1e-4 * rel_tol * rw) {
+        return 1;
+      }
+    }
+  }
+  out_w = rw;
+  out_d = rd;
+  return 0;
+}
+
+// Compute density integral I(z_g) = int phi(u) * N(z_g | c + s*u, sigma^2) / A(c + s*u, sigma) du
+// for g = 0..G-1 (unmultiplied by w_grid).
+int zcl_integrate_density(double c, double s, double sigma, const double* cuts, int n_cuts,
+                          const double* w, const ZclGridPlan& gplan, double rel_tol,
+                          std::vector<double>& out_row, std::vector<double>& scratch_prev,
+                          std::vector<double>& run_q) {
+  const int G = gplan.G;
+  const double* grid = gplan.grid;
+  double w_min = w[0], w_max = w[0];
+  for (int b = 1; b <= n_cuts; ++b) {
+    if (w[b] < w_min) w_min = w[b];
+    if (w[b] > w_max) w_max = w[b];
+  }
+  if (!(w_max > 0.0) || !std::isfinite(w_max)) return 2;
+
+  const double inv_s = 1.0 / sigma;
+  const double pdf_scale = kInvSqrt2Pi * inv_s;
+
+  if (s == 0.0) {
+    const double norm = zcl_sel_norm(c, sigma, cuts, n_cuts, w);
+    if (!(norm > 0.0) || !std::isfinite(norm)) return 2;
+    const double inv_norm = 1.0 / norm;
+    for (int g = 0; g < G; ++g) {
+      out_row[g] = zcl_norm_pdf(grid[g], c, sigma) * inv_norm;
+    }
+    return 0;
+  }
+
+  // Precompute q = exp(-h^2 / sigma^2) once per (study, draw) for all uniform grid runs.
+  const double inv_s2 = inv_s * inv_s;
+  for (std::size_t r = 0; r < gplan.runs.size(); ++r) {
+    if (gplan.runs[r].uniform) {
+      const double h = gplan.runs[r].h;
+      run_q[r] = std::exp(-(h * h) * inv_s2);
+    }
+  }
+  const double cutoff_sigma = std::min(12.0, std::sqrt(2.0 * std::max(18.0, 5.0 - std::log(rel_tol))));
+  const double cutoff_dist = cutoff_sigma * sigma;
+
+  // Tier 1: Fast forward GH ladder (9 -> 15 -> 25) with outward 2-multiply grid recurrence.
+  if (w_min > 0.0 && w_max <= 1e4 * w_min && s <= 2.2 * sigma) {
+    auto eval_gh_grid = [&](const double* nodes, const double* gw, int half_n,
+                            std::vector<double>& dst) -> bool {
+      std::fill(dst.begin(), dst.end(), 0.0);
+      const double n0 = zcl_sel_norm(c, sigma, cuts, n_cuts, w);
+      if (!(n0 > 0.0)) return false;
+      zcl_add_gaussian_grid(gplan, run_q.data(), c, inv_s, cutoff_sigma, cutoff_dist,
+                            (gw[0] / n0) * pdf_scale, dst.data());
+      for (int k = 1; k <= half_n; ++k) {
+        const double su = s * nodes[k];
+        const double mm = c - su;
+        const double mp = c + su;
+        const double nm = zcl_sel_norm(mm, sigma, cuts, n_cuts, w);
+        const double np = zcl_sel_norm(mp, sigma, cuts, n_cuts, w);
+        if (!(nm > 0.0) || !(np > 0.0)) return false;
+        zcl_add_gaussian_grid(gplan, run_q.data(), mm, inv_s, cutoff_sigma, cutoff_dist,
+                              (gw[k] / nm) * pdf_scale, dst.data());
+        zcl_add_gaussian_grid(gplan, run_q.data(), mp, inv_s, cutoff_sigma, cutoff_dist,
+                              (gw[k] / np) * pdf_scale, dst.data());
+      }
+      return true;
+    };
+    auto check_pair = [&](const std::vector<double>& cur, const std::vector<double>& prev) -> bool {
+      double peak = 0.0, max_diff = 0.0;
+      for (int g = 0; g < G; ++g) {
+        if (cur[g] > peak) peak = cur[g];
+        const double df = std::fabs(cur[g] - prev[g]);
+        if (df > max_diff) max_diff = df;
+      }
+      return (peak > 1e-12 && std::isfinite(peak) && max_diff <= 0.1 * rel_tol * peak);
+    };
+    bool have_15 = false;
+    if (s <= 1.2 * sigma) {
+      if (eval_gh_grid(kZclGH9Nodes, kZclGH9Weights, 4, scratch_prev) &&
+          eval_gh_grid(kZclGH15Nodes, kZclGH15Weights, 7, out_row)) {
+        have_15 = true;
+        if (check_pair(out_row, scratch_prev)) return 0;
+      }
+    }
+    if (!have_15) {
+      have_15 = eval_gh_grid(kZclGH15Nodes, kZclGH15Weights, 7, scratch_prev);
+    } else {
+      scratch_prev.swap(out_row);
+    }
+    if (have_15 && eval_gh_grid(kZclGH25Nodes, kZclGH25Weights, 12, out_row) &&
+        check_pair(out_row, scratch_prev)) {
+      return 0;
+    }
+  }
+
+  // Tier 2: Spectral m-space halving trapezoidal rule for dense grids when s >= 0.5 * sigma.
+  if (w_min > 0.0 && s >= 0.5 * sigma && G >= 8) {
+    const double tail_need = std::max(28.0, 6.0 - std::log(rel_tol));
+    const double R = std::min(35.0, std::max(8.5, std::sqrt(2.0 * (tail_need + std::max(0.0, std::log(w_max / w_min))))));
+    const double m_lo = std::max(c - s * R, gplan.g_min - R * sigma);
+    const double m_hi = std::min(c + s * R, gplan.g_max + R * sigma);
+    const double bw = std::min(s, sigma);
+    const double h_target = 0.6 * bw;
+    if (m_lo < m_hi && h_target > 0.0) {
+      const double span = m_hi - m_lo;
+      const int n0 = std::max(16, static_cast<int>(std::ceil(span / h_target)));
+      if (n0 <= 4 * G && n0 <= 512) {
+        const double inv_outer = 1.0 / s;
+        const double outer_pdf_scale = kInvSqrt2Pi * inv_outer;
+        const double trap_cutoff = std::max(cutoff_sigma, R);
+        const double trap_dist = trap_cutoff * sigma;
+
+        auto eval_F = [&](double m, double& out_F) -> bool {
+          const double norm = zcl_sel_norm(m, sigma, cuts, n_cuts, w);
+          if (!(norm > 0.0)) return false;
+          const double u = (m - c) * inv_outer;
+          out_F = (outer_pdf_scale * std::exp(-0.5 * u * u)) / norm;
+          return std::isfinite(out_F);
+        };
+
+        std::fill(scratch_prev.begin(), scratch_prev.end(), 0.0);
+        double h = span / n0;
+        double F_lo = 0.0, F_hi = 0.0;
+        bool ok = true;
+        for (int q = 0; q <= n0; ++q) {
+          const double m = (q == n0) ? m_hi : (m_lo + q * h);
+          double F = 0.0;
+          if (!eval_F(m, F)) { ok = false; break; }
+          if (q == 0) F_lo = F;
+          if (q == n0) F_hi = F;
+          const double wt = ((q == 0 || q == n0) ? 0.5 : 1.0) * h * F;
+          zcl_add_gaussian_grid(gplan, run_q.data(), m, inv_s, trap_cutoff, trap_dist,
+                                wt * pdf_scale, scratch_prev.data());
+        }
+
+        if (ok) {
+          int n_cur = n0;
+          for (int refine = 0; refine < 5 && n_cur <= 2048; ++refine) {
+            const double h_new = 0.5 * h;
+            for (int g = 0; g < G; ++g) out_row[g] = 0.5 * scratch_prev[g];
+            for (int q = 0; q < n_cur; ++q) {
+              const double m = m_lo + (q + 0.5) * h;
+              double F = 0.0;
+              if (!eval_F(m, F)) { ok = false; break; }
+              zcl_add_gaussian_grid(gplan, run_q.data(), m, inv_s, trap_cutoff, trap_dist,
+                                    (h_new * F) * pdf_scale, out_row.data());
+            }
+            if (!ok) break;
+            double peak = 0.0, max_diff = 0.0;
+            for (int g = 0; g < G; ++g) {
+              if (out_row[g] > peak) peak = out_row[g];
+              const double df = std::fabs(out_row[g] - scratch_prev[g]);
+              if (df > max_diff) max_diff = df;
+            }
+            if (peak > 1e-12 && std::isfinite(peak) && max_diff <= 0.25 * rel_tol * peak) {
+              double edge_lo = 0.0, edge_hi = 0.0;
+              for (int g = 0; g < G; ++g) {
+                const double d0 = (grid[g] - m_lo) * inv_s;
+                if (std::fabs(d0) <= trap_cutoff) {
+                  const double v = F_lo * pdf_scale * std::exp(-0.5 * d0 * d0);
+                  if (v > edge_lo) edge_lo = v;
+                }
+                const double d1 = (grid[g] - m_hi) * inv_s;
+                if (std::fabs(d1) <= trap_cutoff) {
+                  const double v = F_hi * pdf_scale * std::exp(-0.5 * d1 * d1);
+                  if (v > edge_hi) edge_hi = v;
+                }
+              }
+              if (std::max(edge_lo, edge_hi) * bw <= 1e-8 * rel_tol * peak) {
+                return 0;
+              }
+              break;
+            }
+            scratch_prev.swap(out_row);
+            h = h_new;
+            n_cur *= 2;
+          }
+        }
+      }
+    }
+  }
+
+  // Tier 3: Exact conditioned per-grid-point solver (s_eff = s*sigma/sd_tot < sigma always).
+  const double sd_tot = std::hypot(sigma, s);
+  const double gain = (s / sd_tot) * (s / sd_tot);
+  const double s_eff = (s * sigma) / sd_tot;
+  const double log_sd_tot = std::log(sd_tot);
+  for (int g = 0; g < G; ++g) {
+    const double z_tot = (grid[g] - c) / sd_tot;
+    const double log_base = -0.5 * z_tot * z_tot - 0.5 * kLog2Pi - log_sd_tot;
+    if (w_min > 0.0 && log_base - std::log(w_min) < -745.0) {
+      out_row[g] = 0.0;
+      continue;
+    }
+    const double m_star = c + gain * (grid[g] - c);
+    double inv_mean = 0.0, dummy_d = 0.0;
+    const int rc = zcl_integrate_1d(m_star, s_eff, sigma, cuts, n_cuts, w,
+                                    false, 0.0, rel_tol, inv_mean, dummy_d);
+    if (rc != 0) return rc;
+    const double lv = log_base + std::log(inv_mean);
+    if (!std::isfinite(lv)) return 1;
+    out_row[g] = (lv < -745.0) ? 0.0 : std::exp(lv);
+    if (!std::isfinite(out_row[g])) return 1;
+  }
+  return 0;
+}
+
+} // namespace
+
+extern "C" SEXP rm_z_cluster(SEXP center_s, SEXP outer_s, SEXP inner_s, SEXP cuts_s,
+                             SEXP weights_s, SEXP exempt_s, SEXP grid_s, SEXP w_grid_s,
+                             SEXP threshold_s, SEXP rel_tol_s) {
+  if (TYPEOF(center_s) != REALSXP || !Rf_isMatrix(center_s) ||
+      TYPEOF(outer_s) != REALSXP || !Rf_isMatrix(outer_s) ||
+      TYPEOF(inner_s) != REALSXP || !Rf_isMatrix(inner_s) ||
+      TYPEOF(cuts_s) != REALSXP ||
+      TYPEOF(weights_s) != REALSXP || !Rf_isMatrix(weights_s) ||
+      TYPEOF(exempt_s) != LGLSXP ||
+      TYPEOF(threshold_s) != REALSXP || Rf_length(threshold_s) != 1 ||
+      TYPEOF(rel_tol_s) != REALSXP || Rf_length(rel_tol_s) != 1) {
+    Rf_error("Invalid arguments to rm_z_cluster.");
+  }
+  const int M = Rf_nrows(center_s);
+  const int K = Rf_ncols(center_s);
+  if (Rf_nrows(outer_s) != M || Rf_ncols(outer_s) != K ||
+      Rf_nrows(inner_s) != M || Rf_ncols(inner_s) != K ||
+      Rf_nrows(weights_s) != M || Rf_length(exempt_s) != K || K < 1) {
+    Rf_error("Dimension mismatch in rm_z_cluster.");
+  }
+  const int n_cuts = Rf_length(cuts_s);
+  const int n_bins = Rf_ncols(weights_s);
+  if (n_bins != n_cuts + 1 || n_bins < 1) {
+    Rf_error("Selection cuts and weight columns do not match in rm_z_cluster.");
+  }
+  const bool density_mode = (grid_s != R_NilValue);
+  int G = 0;
+  const double* grid = nullptr;
+  const double* w_grid = nullptr;
+  if (density_mode) {
+    if (TYPEOF(grid_s) != REALSXP || Rf_length(grid_s) < 1) {
+      Rf_error("Invalid grid in rm_z_cluster.");
+    }
+    G = Rf_length(grid_s);
+    grid = REAL(grid_s);
+    if (w_grid_s != R_NilValue) {
+      if (TYPEOF(w_grid_s) != REALSXP || !Rf_isMatrix(w_grid_s) ||
+          Rf_nrows(w_grid_s) != M || Rf_ncols(w_grid_s) != G) {
+        Rf_error("Invalid w_grid in rm_z_cluster.");
+      }
+      w_grid = REAL(w_grid_s);
+    }
+  }
+  const double thr = REAL(threshold_s)[0];
+  const double rel_tol = REAL(rel_tol_s)[0];
+  if (!(rel_tol > 0.0) || !std::isfinite(rel_tol) ||
+      (!density_mode && (!(thr > 0.0) || !std::isfinite(thr)))) {
+    Rf_error("Invalid tolerance or threshold in rm_z_cluster.");
+  }
+
+  const double* center = REAL(center_s);
+  const double* outer = REAL(outer_s);
+  const double* inner = REAL(inner_s);
+  const double* cuts = REAL(cuts_s);
+  const double* weights = REAL(weights_s);
+  const int* exempt = LOGICAL(exempt_s);
+
+  for (int k = 0; k < n_cuts; ++k) {
+    if (!std::isfinite(cuts[k]) || (k > 0 && cuts[k] < cuts[k - 1])) {
+      Rf_error("Selection cuts must be finite and non-decreasing in rm_z_cluster.");
+    }
+  }
+  ZclGridPlan gplan;
+  if (density_mode) {
+    for (int g = 0; g < G; ++g) {
+      if (!std::isfinite(grid[g])) Rf_error("Non-finite grid value in rm_z_cluster.");
+    }
+    gplan = zcl_build_grid_plan(grid, G);
+  }
+
+  const int out_cols = density_mode ? G : 2;
+  SEXP out_s = PROTECT(Rf_allocMatrix(REALSXP, M, out_cols));
+  double* out = REAL(out_s);
+  std::fill(out, out + static_cast<std::size_t>(M) * out_cols, 0.0);
+
+  int fail_study = 0;
+  int fail_draw = 0;
+  int fail_code = 0;
+  std::string native_err;
+
+  try {
+    std::vector<unsigned char> affected(M, 0);
+    std::vector<double> w_rows(static_cast<std::size_t>(M) * n_bins);
+    for (int i = 0; i < M; ++i) {
+      bool diff = false;
+      for (int b = 0; b < n_bins; ++b) {
+        const double wb = weights[i + static_cast<std::size_t>(b) * M];
+        if (!std::isfinite(wb) || wb < 0.0) {
+          throw std::runtime_error("Invalid selection weight in rm_z_cluster.");
+        }
+        if (wb != 1.0) diff = true;
+        w_rows[static_cast<std::size_t>(i) * n_bins + b] = wb;
+      }
+      affected[i] = diff ? 1 : 0;
+    }
+
+    std::vector<double> dens_row(density_mode ? G : 1);
+    std::vector<double> scratch_prev(density_mode ? G : 1);
+    std::vector<double> run_q(density_mode ? gplan.runs.size() : 1, 0.0);
+
+    for (int j = 0; j < K && fail_code == 0; ++j) {
+      if ((j & 3) == 0) R_CheckUserInterrupt();
+      const bool is_exempt = (exempt[j] == TRUE);
+      const std::size_t col_off = static_cast<std::size_t>(j) * M;
+      for (int i = 0; i < M; ++i) {
+        const double c = center[i + col_off];
+        const double s = outer[i + col_off];
+        const double sig = inner[i + col_off];
+        if (!std::isfinite(c) || !std::isfinite(s) || s < 0.0 || !std::isfinite(sig) || !(sig > 0.0)) {
+          fail_study = j + 1;
+          fail_draw = i + 1;
+          fail_code = 1;
+          break;
+        }
+        if (is_exempt || !affected[i]) {
+          const double sd_tot = std::hypot(sig, s);
+          if (!density_mode) {
+            out[i] += 1.0;
+            out[i + M] += zcl_pdet(c, sd_tot, thr);
+          } else {
+            for (int g = 0; g < G; ++g) {
+              out[i + static_cast<std::size_t>(g) * M] += zcl_norm_pdf(grid[g], c, sd_tot);
+            }
+          }
+          continue;
+        }
+        const double* wi = &w_rows[static_cast<std::size_t>(i) * n_bins];
+        if (!density_mode) {
+          double rw = 0.0, rd = 0.0;
+          const int rc = zcl_integrate_1d(c, s, sig, cuts, n_cuts, wi, true, thr, rel_tol, rw, rd);
+          if (rc != 0) {
+            fail_study = j + 1;
+            fail_draw = i + 1;
+            fail_code = rc;
+            break;
+          }
+          out[i] += rw;
+          out[i + M] += rd;
+        } else {
+          const int rc = zcl_integrate_density(c, s, sig, cuts, n_cuts, wi, gplan, rel_tol,
+                                               dens_row, scratch_prev, run_q);
+          if (rc != 0) {
+            fail_study = j + 1;
+            fail_draw = i + 1;
+            fail_code = rc;
+            break;
+          }
+          if (w_grid != nullptr) {
+            for (int g = 0; g < G; ++g) {
+              out[i + static_cast<std::size_t>(g) * M] += dens_row[g] * w_grid[i + static_cast<std::size_t>(g) * M];
+            }
+          } else {
+            for (int g = 0; g < G; ++g) {
+              out[i + static_cast<std::size_t>(g) * M] += dens_row[g];
+            }
+          }
+        }
+      }
+    }
+
+    if (fail_code == 0) {
+      const double inv_K = 1.0 / static_cast<double>(K);
+      const std::size_t total = static_cast<std::size_t>(M) * out_cols;
+      for (std::size_t idx = 0; idx < total; ++idx) out[idx] *= inv_K;
+    }
+  } catch (const std::exception& e) {
+    native_err = e.what();
+  } catch (...) {
+    native_err = "Unexpected native error in rm_z_cluster.";
+  }
+  if (!native_err.empty()) {
+    UNPROTECT(1);
+    Rf_error("%s", native_err.c_str());
+  }
+
+  SEXP res = PROTECT(Rf_allocVector(VECSXP, 4));
+  SEXP nms = PROTECT(Rf_allocVector(STRSXP, 4));
+  SET_STRING_ELT(nms, 0, Rf_mkChar("values"));
+  SET_STRING_ELT(nms, 1, Rf_mkChar("fail_study"));
+  SET_STRING_ELT(nms, 2, Rf_mkChar("fail_draw"));
+  SET_STRING_ELT(nms, 3, Rf_mkChar("fail_code"));
+  Rf_setAttrib(res, R_NamesSymbol, nms);
+  SET_VECTOR_ELT(res, 0, out_s);
+  SET_VECTOR_ELT(res, 1, Rf_ScalarInteger(fail_study));
+  SET_VECTOR_ELT(res, 2, Rf_ScalarInteger(fail_draw));
+  SET_VECTOR_ELT(res, 3, Rf_ScalarInteger(fail_code));
+  UNPROTECT(3);
+  return res;
+}

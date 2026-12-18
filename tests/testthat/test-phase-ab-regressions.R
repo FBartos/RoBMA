@@ -956,3 +956,156 @@ test_that("C_rm_mv_gaussian_normal_eq matches dense R Cholesky and nested public
   pl_reg <- RoBMA:::.ordinate_plan(a_sel_reg, w_ref, seq_len(nrow(a_sel_reg$draws)), "qCMDE")
   expect_true(all(is.na(pl_reg$gaussian[, 1L])))
 })
+
+test_that("print_prior(..., parameter = 'random') displays random-effect specs and refuses invalid requests", {
+  d <- data.frame(
+    yi = rnorm(12L), vi = rep(0.05, 12L), ni = rep(40, 12L),
+    study = rep(1:6, each = 2L),
+    esid = seq_len(12L),
+    outcome = factor(rep(c("A", "B"), 6L)),
+    x = seq(-1, 1, length.out = 12L),
+    lvl3 = rep(1:3, each = 4L)
+  )
+
+  # 2-block nested (v01 vignette contract)
+  h_nested <- brma.mv(yi = yi, vi = vi, ni = ni, measure = "SMD",
+                      random = ~ 1 | study / esid, data = d, only_priors = TRUE)
+  out_n <- utils::capture.output(res_n <- print_prior(h_nested, parameter = "random"))
+  expect_s3_class(res_n, "bt_random_prior_summary")
+  expect_true(any(grepl("allocation: heterogeneity", out_n, fixed = TRUE)))
+  expect_true(any(grepl("sigma_total ~", out_n, fixed = TRUE)))
+  expect_true(any(grepl("Dirichlet(1, 1)", out_n, fixed = TRUE)))
+  expect_true(any(grepl("sigma_esid_study = sigma_total * sqrt(w[1])", out_n, fixed = TRUE)))
+  expect_true(any(grepl("sigma_study = sigma_total * sqrt(w[2])", out_n, fixed = TRUE)))
+  expect_identical(utils::capture.output(print_prior(h_nested, parameter = "random", silent = TRUE)), character())
+
+  # Single intercept, HCS, US (with scaled-predictor rejection), 3-block nested, explicit prior_random
+  h_1 <- brma.mv(yi = yi, vi = vi, ni = ni, measure = "SMD",
+                 random = ~ 1 | study, data = d, only_priors = TRUE)
+  expect_true(any(grepl("block: study", utils::capture.output(print_prior(h_1, parameter = "random")), fixed = TRUE)))
+
+  h_hcs <- brma.mv(yi = yi, vi = vi, ni = ni, measure = "SMD",
+                   random = ~ hcs(outcome | study), data = d, only_priors = TRUE)
+  out_hcs <- utils::capture.output(print_prior(h_hcs, parameter = "random"))
+  expect_true(any(grepl("block: study (hcs)", out_hcs, fixed = TRUE)))
+  expect_true(any(grepl("sigma_common ~", out_hcs, fixed = TRUE)))
+  expect_true(any(grepl("cor ~", out_hcs, fixed = TRUE)))
+
+  h_us <- brma.mv(yi = yi, vi = vi, ni = ni, measure = "SMD",
+                  random = ~ us(1 + x | study), data = d, only_priors = TRUE)
+  expect_true(any(grepl("block: study (us)", utils::capture.output(print_prior(h_us, parameter = "random")), fixed = TRUE)))
+  expect_error(print_prior(h_us, parameter = "random", standardized_coefficients = FALSE),
+               "fitted predictor scale", class = "RoBMA_input_error")
+
+  h_3 <- brma.mv(yi = yi, vi = vi, ni = ni, measure = "SMD",
+                 random = ~ 1 | lvl3 / study / outcome, data = d, only_priors = TRUE)
+  out_3 <- utils::capture.output(print_prior(h_3, parameter = "random"))
+  expect_true(any(grepl("Dirichlet(1, 1, 1)", out_3, fixed = TRUE)))
+  expect_false(any(grepl("Dirichlet(1)", out_3, fixed = TRUE)))
+
+  h_exp <- brma.mv(
+    yi = yi, vi = vi, ni = ni, measure = "SMD",
+    random = list(~ 1 | lvl3, ~ 1 | study),
+    prior_heterogeneity = prior_random(
+      lvl3 = random_block(sd = prior("normal", list(0, 0.5), list(0, Inf))),
+      study = random_block(sd = prior("normal", list(0, 0.3), list(0, Inf)))
+    ),
+    data = d, only_priors = TRUE
+  )
+  out_exp <- utils::capture.output(print_prior(h_exp, parameter = "random"))
+  expect_true(any(grepl("block: lvl3", out_exp, fixed = TRUE)))
+  expect_true(any(grepl("block: study", out_exp, fixed = TRUE)))
+
+  # Non-mv model & plot_prior("random") must refuse with classed errors
+  h_plain <- brma(yi = yi, vi = vi, ni = ni, measure = "SMD", data = d, only_priors = TRUE)
+  expect_error(print_prior(h_plain, parameter = "random"),
+               "does not contain random-effect priors", class = "RoBMA_input_error")
+  expect_error(plot_prior(h_nested, parameter = "random"),
+               "Cannot plot the full random-effect specification", class = "RoBMA_input_error")
+})
+
+test_that("native rm_z_cluster matches adaptive quadrature across sharp, extreme, and hard-cutoff regimes", {
+  log_sel_norm_ref <- function(m, sig, cuts, w) {
+    lim <- c(-Inf, cuts, Inf)
+    lterms <- vapply(seq_along(w), function(b) {
+      if (w[b] <= 0) return(-Inf)
+      l <- (lim[b] - m) / sig; h <- (lim[b + 1L] - m) / sig
+      if (l >= 0) {
+        la <- stats::pnorm(-l, log.p = TRUE)
+        lb <- if (is.finite(h)) stats::pnorm(-h, log.p = TRUE) else -Inf
+        lp <- if (!is.finite(lb)) la else la + log(-expm1(lb - la))
+      } else if (h <= 0) {
+        la <- stats::pnorm(h, log.p = TRUE)
+        lb <- if (is.finite(l)) stats::pnorm(l, log.p = TRUE) else -Inf
+        lp <- if (!is.finite(lb)) la else la + log(-expm1(lb - la))
+      } else {
+        lp <- log(stats::pnorm(h) - stats::pnorm(l))
+      }
+      log(w[b]) + lp
+    }, numeric(1))
+    mx <- max(lterms)
+    mx + log(sum(exp(lterms - mx)))
+  }
+
+  ref_thr <- function(c0, s0, sig0, cuts, w, thr) {
+    fw <- function(u) vapply(u, function(uu) exp(stats::dnorm(uu, log = TRUE) - log_sel_norm_ref(c0 + s0 * uu, sig0, cuts, w)), numeric(1))
+    fd <- function(u) vapply(u, function(uu) {
+      m <- c0 + s0 * uu
+      pd <- stats::pnorm((-thr - m) / sig0) + stats::pnorm((m - thr) / sig0)
+      exp(stats::dnorm(uu, log = TRUE) - log_sel_norm_ref(m, sig0, cuts, w)) * pd
+    }, numeric(1))
+    pts <- sort(unique(c(-12, 0, (cuts - c0) / s0, (-thr - c0) / s0, (thr - c0) / s0, 12)))
+    pts <- pts[pts >= -12 & pts <= 12]
+    iw <- sum(vapply(seq_len(length(pts) - 1L), function(k) stats::integrate(fw, pts[k], pts[k + 1L], rel.tol = 1e-10, abs.tol = 0)$value, numeric(1)))
+    id <- sum(vapply(seq_len(length(pts) - 1L), function(k) stats::integrate(fd, pts[k], pts[k + 1L], rel.tol = 1e-10, abs.tol = 0)$value, numeric(1)))
+    c(iw, id)
+  }
+
+  ref_dens <- function(c0, s0, sig0, cuts, w, zgrid) {
+    vapply(zgrid, function(zg) {
+      sd_tot <- sqrt(sig0^2 + s0^2)
+      m_star <- c0 + (s0 / sd_tot)^2 * (zg - c0)
+      s_eff <- s0 * sig0 / sd_tot
+      f <- function(v) vapply(v, function(vv) exp(stats::dnorm(vv, log = TRUE) - log_sel_norm_ref(m_star + s_eff * vv, sig0, cuts, w)), numeric(1))
+      U <- if (min(w) == 0) 45 else 12
+      pts <- sort(unique(c(-U, -20, 0, (cuts - m_star) / s_eff, 20, U)))
+      pts <- pts[pts >= -U & pts <= U]
+      iv <- sum(vapply(seq_len(length(pts) - 1L), function(k) stats::integrate(f, pts[k], pts[k + 1L], rel.tol = 1e-10, abs.tol = 0)$value, numeric(1)))
+      stats::dnorm(zg, c0, sd_tot) * iv
+    }, numeric(1))
+  }
+
+  thr <- stats::qnorm(0.975)
+  zgrid <- sort(unique(c(seq(-3, 6, by = 0.25), -1.96, 1.645, 1.96)))
+  cases <- list(
+    list(c = 0.5, s = 0.2, sig = 1.2, cuts = c(-1.96, 1.96), w = c(0.2, 0.05, 1.0)),
+    list(c = 5.136602, s = 6.223887, sig = 1.067908,
+         cuts = c(-1.959964, -1.644854, 0, 1.644854, 1.959964),
+         w = c(0.01879233, 0.01879233, 0.01879233, 0.18206746, 0.90366922, 1.0)),
+    list(c = 2.0, s = 50.0, sig = 1.0, cuts = c(1.645, 1.96), w = c(0.01, 0.3, 1.0)),
+    list(c = -1.0, s = 2.5, sig = 1.1, cuts = 1.96, w = c(1e-8, 1.0)),
+    list(c = 1.0, s = 0.6, sig = 1.0, cuts = 1.96, w = c(0.0, 1.0))
+  )
+  for (cs in cases) {
+    rt <- .Call(RoBMA:::C_rm_z_cluster, matrix(cs$c, 1L, 1L), matrix(cs$s, 1L, 1L), matrix(cs$sig, 1L, 1L),
+                as.double(cs$cuts), matrix(cs$w, 1L), FALSE, NULL, NULL, thr, 1e-6)
+    expect_identical(rt$fail_code, 0L)
+    expect_equal(as.numeric(rt$values), ref_thr(cs$c, cs$s, cs$sig, cs$cuts, cs$w, thr), tolerance = 1e-6)
+
+    rg <- .Call(RoBMA:::C_rm_z_cluster, matrix(cs$c, 1L, 1L), matrix(cs$s, 1L, 1L), matrix(cs$sig, 1L, 1L),
+                as.double(cs$cuts), matrix(cs$w, 1L), FALSE, as.double(zgrid), NULL, 0, 1e-6)
+    expect_identical(rg$fail_code, 0L)
+    ref_v <- ref_dens(cs$c, cs$s, cs$sig, cs$cuts, cs$w, zgrid)
+    expect_lt(max(abs(rg$values[1L, ] - ref_v)) / max(ref_v), 1e-6)
+  }
+
+  # Divergent hard-cutoff threshold (w[1] == 0, s > sig) fails cleanly; density mode still converges
+  r_div <- .Call(RoBMA:::C_rm_z_cluster, matrix(1.0, 1L, 1L), matrix(2.0, 1L, 1L), matrix(1.0, 1L, 1L),
+                 1.96, matrix(c(0.0, 1.0), 1L), FALSE, NULL, NULL, thr, 1e-6)
+  expect_identical(r_div$fail_code, 1L)
+  r_div_d <- .Call(RoBMA:::C_rm_z_cluster, matrix(1.0, 1L, 1L), matrix(2.0, 1L, 1L), matrix(1.0, 1L, 1L),
+                   1.96, matrix(c(0.0, 1.0), 1L), FALSE, as.double(zgrid), NULL, 0, 1e-6)
+  expect_identical(r_div_d$fail_code, 0L)
+  ref_div <- ref_dens(1.0, 2.0, 1.0, 1.96, c(0.0, 1.0), zgrid)
+  expect_lt(max(abs(r_div_d$values[1L, ] - ref_div)) / max(ref_div), 1e-6)
+})

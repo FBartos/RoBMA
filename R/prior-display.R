@@ -69,6 +69,10 @@
   a <- .analysis(object, allow_prior = TRUE)
   if (is.null(parameter)) parameter <- if (component == "scale") "tau" else "mu"
   if (length(parameter) != 1L) .invalid("Select one prior for a single panel.")
+  if (identical(parameter, "random") &&
+      (component == "random" || (component == "auto" && !"random" %in% c(a$design$terms, a$scale$terms)))) {
+    .invalid("Cannot plot the full random-effect specification; select an individual random-effect quantity or use print_prior(x, parameter = 'random').")
+  }
   if (component %in% c("random", "auto") && is.null(.scale_reference(a, parameter))) {
     parameter <- .component_coordinate(a$mv, parameter)
   }
@@ -510,6 +514,184 @@ print_prior.bias_mechanism <- print_prior.bt_law
   if (length(out) == 1L) out[[1L]] else setNames(out, names(parts))
 }
 
+.is_random_spec_request <- function(a, term, owner) {
+  identical(term, "random") &&
+    (owner == "random" || (owner == "auto" && !"random" %in% c(a$design$terms, a$scale$terms)))
+}
+
+.print_prior_random <- function(a, standardized_coefficients, settings) {
+  if (is.null(a$mv) || !length(a$mv$blocks)) {
+    .invalid("The specified parameter 'random' is not available. The object does not contain random-effect priors.")
+  }
+  if (!standardized_coefficients) {
+    scaled_block <- vapply(seq_along(a$mv$blocks), function(j) {
+      plan <- .effect_plan(a, j)
+      !is.null(plan) && plan$type %in% c("id", "diag", "us") &&
+        !is.null(plan$design) && length(plan$design$center) > 0L
+    }, logical(1))
+    if (any(scaled_block)) {
+      .invalid(paste0(
+        "The random-effect specification records priors on the fitted predictor scale. ",
+        "Select an individual random-effect quantity for its original-scale prior, ",
+        "or use 'standardized_coefficients = TRUE' for the specification."
+      ))
+    }
+  }
+  digits <- settings$digits
+  fmt_parts <- function(parts) {
+    text <- vapply(parts, function(p) {
+      factor <- if (p$multiplier != 1) paste0(signif(p$multiplier, digits), " * ") else ""
+      mass <- if (p$mass != 1) paste0("(", signif(p$mass, digits), ") ") else ""
+      paste0(mass, factor, .prior_label(p$law, digits))
+    }, "")
+    paste(text, collapse = " + ")
+  }
+  fmt_id <- function(id) fmt_parts(.coordinate_prior(a, id))
+  fmt_num <- function(v) paste(signif(v, digits), collapse = ", ")
+  sigma_name <- function(lbl) {
+    if (grepl("^[A-Za-z][A-Za-z0-9_]*$", lbl)) paste0("sigma_", lbl) else paste0("sigma[", lbl, "]")
+  }
+  fmt_cov_lines <- function(plan, indent, anchor = "sigma_common", include_alloc = TRUE) {
+    out <- character()
+    if (is.null(plan)) return(out)
+    q <- length(.sd_labels(plan))
+    if (include_alloc && is.null(plan$axis_ids) && q > 1L && plan$type %in% c("us", "diag", "hcs", "har")) {
+      alpha <- c(
+        vapply(seq_len(q - 1L), function(k) plan$laws[[paste0("share", k)]]$parameters$alpha, 0),
+        plan$laws[[paste0("share", q - 1L)]]$parameters$beta
+      )
+      mult <- plan$variance_multiplier
+      mult_str <- if (!is.null(mult) && mult != 1) paste0(signif(mult, digits), " * ") else ""
+      out <- c(out, paste0(indent, "w ~ Dirichlet(", fmt_num(alpha), ")"))
+      lbls <- .sd_labels(plan)
+      for (k in seq_len(q)) {
+        out <- c(out, paste0(indent, sigma_name(lbls[k]), " = ", anchor, " * sqrt(", mult_str, "w[", k, "])"))
+      }
+    }
+    if (!is.null(plan$cor_id)) {
+      out <- c(out, paste0(indent, "cor ~ ", .prior_label(plan$laws[[plan$cor_id]], digits)))
+    } else if (!is.null(plan$lkj_eta)) {
+      out <- c(out, paste0(indent, "R ~ LKJ(eta = ", signif(plan$lkj_eta, digits), ")"))
+    }
+    out
+  }
+
+  keys <- names(a$mv$blocks)
+  lines <- "random:"
+  if (!is.null(a$component_scale)) {
+    for (j in seq_along(a$component_scale$roots)) {
+      root <- a$component_scale$roots[[j]]
+      if (isTRUE(a$component_scale$explicit)) {
+        plan <- .effect_plan(a, j)
+        hdr <- if (!is.null(plan)) paste0("  block: ", root$label, " (", plan$type, ")") else paste0("  block: ", root$label)
+        lines <- c(lines, hdr)
+        if (length(root$axis_ids)) {
+          lbls <- .sd_labels(plan)
+          for (k in seq_along(root$axis_ids)) {
+            lines <- c(lines, paste0("    ", sigma_name(lbls[k]), " ~ ", fmt_id(root$axis_ids[k])))
+          }
+          lines <- c(lines, fmt_cov_lines(plan, "    ", include_alloc = FALSE))
+        } else {
+          lines <- c(lines, paste0("    sigma ~ ", fmt_id(root$id)))
+          lines <- c(lines, fmt_cov_lines(plan, "    ", include_alloc = FALSE))
+        }
+      } else {
+        lines <- c(lines, paste0("  scale: ", root$label))
+        lines <- c(lines, paste0("    sigma_intercept ~ ", fmt_id(root$id)))
+        for (sid in root$ids) {
+          lines <- c(lines, paste0("    ", sid, " ~ ", fmt_id(sid)))
+        }
+        if (length(root$blocks) > 1L) {
+          lines <- c(lines, paste0("    w ~ Dirichlet(", fmt_num(rep(1, length(root$blocks))), ")"))
+          for (k in seq_along(root$blocks)) {
+            lines <- c(lines, paste0("    ", sigma_name(root$blocks[k]), " = sigma_total * sqrt(w[", k, "])"))
+          }
+        }
+        for (bk in root$blocks) {
+          plan <- .effect_plan(a, match(bk, keys))
+          if (!is.null(plan)) {
+            lines <- c(lines, paste0("    block: ", bk, " (", plan$type, ")"))
+            lines <- c(lines, fmt_cov_lines(plan, "      ", anchor = sigma_name(bk)))
+          }
+        }
+      }
+    }
+  } else if (length(keys) == 1L) {
+    plan <- .effect_plan(a, 1L)
+    hdr <- if (!is.null(plan)) paste0("  block: ", keys[1L], " (", plan$type, ")") else paste0("  block: ", keys[1L])
+    lines <- c(lines, hdr)
+    if (is.null(plan)) {
+      lines <- c(lines, paste0("    ", sigma_name(keys[1L]), " ~ ", fmt_id("tau")))
+    } else if (.mean_variance_anchor(a, 1L)) {
+      aname <- if (!is.null(plan$allocation_name)) plan$allocation_name else keys[1L]
+      anchor <- if (!is.null(plan$variance_multiplier) && plan$variance_multiplier == 1L) "sigma_total" else "sigma_common"
+      lines <- c(lines, paste0("    allocation: ", aname))
+      lines <- c(lines, paste0("      ", anchor, " ~ ", fmt_id("tau")))
+      lines <- c(lines, fmt_cov_lines(plan, "      ", anchor = anchor))
+    } else {
+      lines <- c(lines, paste0("    sigma ~ ", fmt_id("tau")))
+      lines <- c(lines, fmt_cov_lines(plan, "    ", include_alloc = FALSE))
+    }
+  } else if (length(keys) == 2L && is.null(a$mv$component_plan)) {
+    lines <- c(lines, "  allocation: heterogeneity")
+    lines <- c(lines, paste0("    sigma_total ~ ", fmt_id("tau")))
+    rho_parts <- .coordinate_prior(a, "rho")
+    if (length(rho_parts) == 1L && rho_parts[[1L]]$mass == 1 && rho_parts[[1L]]$multiplier == 1 &&
+        identical(rho_parts[[1L]]$law$distribution, "beta") &&
+        rho_parts[[1L]]$law$lower == 0 && rho_parts[[1L]]$law$upper == 1) {
+      alpha_vec <- c(rho_parts[[1L]]$law$parameters$beta, rho_parts[[1L]]$law$parameters$alpha)
+      lines <- c(lines, paste0("    w ~ Dirichlet(", fmt_num(alpha_vec), ")"))
+    } else {
+      lines <- c(lines, paste0("    w[2] ~ ", fmt_parts(rho_parts)))
+      lines <- c(lines, "    w[1] = 1 - w[2]")
+    }
+    for (k in seq_len(2L)) {
+      gate_note <- if (length(a$mv$switches) && keys[k] %in% names(a$mv$switches)) {
+        paste0(" [inclusion: ", signif(a$model$inclusion[[a$mv$switches[[keys[k]]]]], digits), "]")
+      } else ""
+      lines <- c(lines, paste0("    ", sigma_name(keys[k]), " = sigma_total * sqrt(w[", k, "])", gate_note))
+    }
+  } else {
+    tree <- .allocation_axis(a)
+    axes <- tree$axes
+    skip_top <- length(axes) > 1L && length(axes[[1L]]$alpha) == 1L && !nzchar(axes[[1L]]$gates[1L])
+    start_idx <- if (skip_top) 2L else 1L
+    for (idx in seq.int(start_idx, length(axes))) {
+      entry <- axes[[idx]]
+      is_root <- (idx == start_idx)
+      aname <- if (is_root && skip_top) "heterogeneity" else
+        if (!is.null(entry$name)) entry$name else if (is_root) "heterogeneity" else entry$id
+      anchor <- if (entry$multiplier == 1) "sigma_total" else "sigma_common"
+      lines <- c(lines, paste0("  allocation: ", aname))
+      if (is_root) {
+        lines <- c(lines, paste0("    ", anchor, " ~ ", fmt_id("tau")))
+      } else {
+        parent_step <- entry$prefix[[length(entry$prefix)]]
+        parent_lbl <- axes[[parent_step$id]]$labels[parent_step$index]
+        lines <- c(lines, paste0("    ", anchor, " = ", sigma_name(parent_lbl)))
+      }
+      lines <- c(lines, paste0("    w ~ Dirichlet(", fmt_num(entry$alpha), ")"))
+      mult_str <- if (entry$multiplier != 1) paste0(signif(entry$multiplier, digits), " * ") else ""
+      for (k in seq_along(entry$labels)) {
+        gate_note <- if (nzchar(entry$gates[k])) {
+          paste0(" [inclusion: ", signif(a$model$inclusion[[entry$gates[k]]], digits), "]")
+        } else ""
+        lines <- c(lines, paste0("    ", sigma_name(entry$labels[k]), " = ", anchor,
+                                 " * sqrt(", mult_str, "w[", k, "])", gate_note))
+      }
+    }
+    for (j in seq_along(keys)) {
+      plan <- .effect_plan(a, j)
+      if (!is.null(plan)) {
+        lines <- c(lines, paste0("  block: ", keys[j], " (", plan$type, ")"))
+        lines <- c(lines, fmt_cov_lines(plan, "    ", anchor = sigma_name(keys[j])))
+      }
+    }
+  }
+  if (!settings$silent) cat(paste(lines, collapse = "\n"), "\n", sep = "")
+  structure(list(lines = lines, blocks = keys), class = "bt_random_prior_summary")
+}
+
 print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, component = "auto",
                              ..., standardized_coefficients = TRUE) {
   a <- .analysis(x, allow_prior = TRUE)
@@ -570,6 +752,9 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
   }
   out <- lapply(seq_along(requests), function(i) {
     term <- requests[[i]]
+    if (.is_random_spec_request(a, term, owner[i])) {
+      return(.print_prior_random(a, standardized_coefficients, settings))
+    }
     design <- if (owner[i] == "scale") a$scale else a$design
     if (standardized_coefficients && term %in% design$terms) {
       id <- design$ids[match(term, design$terms)]
