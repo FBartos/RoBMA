@@ -48,15 +48,21 @@
   mass <- mass[continuous]
   if (selected) {
     omega <- omega[continuous, , drop = FALSE]
-    mix <- .chart_selection(mu, sd, cutoff_se, cuts, omega)
-    adjusted <- omega * (mass / mix$norm)
-    prefix <- c(0, cumsum(colSums(adjusted * mix$mass)))
+    storage.mode(omega) <- "double"
+    limits <- c(-Inf, cuts * cutoff_se, Inf)
+    res <- .Call(
+      C_rm_selected_chart_quantiles,
+      as.double(probs), as.double(mu), as.double(sd),
+      as.double(mass), omega, as.double(limits),
+      as.double(atom_x), as.double(atom_w)
+    )
+    .plot_require(res$status != 1L, "Cannot normalize a selected prediction.")
+    .plot_require(res$status != 2L, "Predictive quantiles lie outside the available bracket.")
+    .plot_require(res$status != 3L, "Cannot bracket a predictive quantile.")
+    return(res$values)
   }
   cdf <- function(x) {
-    points <- sum(atom_w[atom_x <= x])
-    if (!selected) return(points + sum(mass * stats::pnorm(x, mu, sd)))
-    bin <- findInterval(x, mix$limit, all.inside = TRUE)
-    points + prefix[bin] + sum(adjusted[, bin] * .chart_normal_mass(mix$limit[bin], x, mu, sd))
+    sum(atom_w[atom_x <= x]) + sum(mass * stats::pnorm(x, mu, sd))
   }
   lo <- min(mu - 12 * sd, atom_x)
   hi <- max(mu + 12 * sd, atom_x)
@@ -65,15 +71,6 @@
   minimum <- cdf(lo)
   if (any(minimum >= probs) && !any(atom_x == lo)) {
     .plot_require(FALSE, "Cannot bracket a predictive quantile.")
-  }
-  if (selected) {
-    storage.mode(adjusted) <- "double"
-    return(.Call(
-      C_rm_selected_mixture_quantiles,
-      as.double(probs), as.double(mu), as.double(sd), adjusted,
-      as.double(mix$limit), as.double(prefix),
-      as.double(atom_x), as.double(atom_w), as.double(lo), as.double(hi)
-    ))
   }
   vapply(probs, function(q) {
     if (minimum >= q) {
