@@ -686,8 +686,11 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
   if (!is.data.frame(result)) return(result)
   rows <- seq_len(nrow(x))
   if (count > 2L && !missing(i)) {
-    if (is.character(i)) names(rows) <- rownames(x)
-    rows <- unname(rows[i])
+    if (is.character(i)) {
+      rows <- pmatch(i, rownames(x), duplicates.ok = TRUE)
+    } else {
+      rows <- unname(rows[i])
+    }
   }
   wrows <- attr(x, "warning_rows", exact = TRUE)
   has_bf <- any(c("BF10", "BF01", "log_BF10", "log_BF01", "BF_error") %in% names(result))

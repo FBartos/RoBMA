@@ -22,13 +22,15 @@
 }
 
 .chart_quantile <- function(probs, mu, tau, se = 0, mass = NULL, omega = NULL, cuts = NULL,
-                            cutoff_se = se) {
+                            cutoff_se = se, counts = NULL) {
   n <- length(mu)
   equal <- is.null(mass)
   if (equal) mass <- rep(1 / n, n)
   .plot_require(length(tau) == n && length(mass) == n && n > 0 && all(is.finite(mu)) &&
                   all(is.finite(tau) & tau >= 0) && all(is.finite(mass) & mass >= 0) &&
-                  abs(sum(mass) - 1) < 1e-8, "Invalid predictive mixture.")
+                  abs(sum(mass) - 1) < 1e-8 &&
+                  (is.null(counts) || (length(counts) == n && all(is.finite(counts) & counts >= 0) && sum(counts) > 0)),
+                "Invalid predictive mixture.")
   sd <- sqrt(tau^2 + se^2)
   selected <- !is.null(omega) && any(omega != 1)
   if (n == 1L && !selected) return(stats::qnorm(probs, mu, sd))
@@ -41,6 +43,22 @@
   if (!any(continuous)) {
     if (all(atom_w == atom_w[1L])) {
       return(as.numeric(.mixture_intervals(matrix(atom_x), matrix(0, length(atom_x), 1L), probs)))
+    }
+    if (!is.null(counts)) {
+      atom_c <- counts[!continuous]
+      nz <- atom_c > 0
+      atom_x <- atom_x[nz]
+      atom_c <- atom_c[nz]
+      total_c <- sum(atom_c)
+      idx <- order(atom_x)
+      cum_c <- cumsum(atom_c[idx])
+      cum_c[length(cum_c)] <- total_c
+      frac <- cum_c / total_c
+      return(vapply(probs, function(q) {
+        hit <- which(frac >= q)[1L]
+        if (is.na(hit)) hit <- length(idx)
+        atom_x[idx[hit]]
+      }, numeric(1)))
     }
     nz <- atom_w > 0
     atom_x <- atom_x[nz]
@@ -148,7 +166,7 @@
 # The ordinary and selected components stay in one mixture. An outer
 # Gaussian source is realized before the reporting law is normalized.
 .chart_conditioned <- function(probs, mu, tau, se, mass, selection, context = NULL,
-                               sampling_retained = FALSE) {
+                               sampling_retained = FALSE, counts = NULL) {
   # The physical selection cut depends on the reported SE even when
   # sampling error is a conditioned source outside the reporting law.
   cutoff_se <- se
@@ -161,7 +179,7 @@
     .unsupported("A zero-variance outcome with zero reporting weight")
   }
   if (is.null(selection) || is.null(context) || !any(context > 0)) {
-    return(.chart_quantile(probs, mu, tau, se, mass, omega, selection$cuts, cutoff_se))
+    return(.chart_quantile(probs, mu, tau, se, mass, omega, selection$cuts, cutoff_se, counts = counts))
   }
   if (is.null(mass)) mass <- rep(1 / length(mu), length(mu))
   deterministic <- tau == 0 & se == 0
@@ -169,7 +187,7 @@
   plain <- !integrate
   total <- sqrt(tau^2 + context^2)
   omega[deterministic, ] <- 1
-  if (!any(integrate)) return(.chart_quantile(probs, mu, total, se, mass, omega, selection$cuts, cutoff_se))
+  if (!any(integrate)) return(.chart_quantile(probs, mu, total, se, mass, omega, selection$cuts, cutoff_se, counts = counts))
   last <- NULL
   for (rule in .contour_rules) {
     nodes <- rule[, 1L]
@@ -243,6 +261,7 @@
     sd <- (root * sqrt(.within_share(a, a$draws)))[rows]
   }
   mass <- NULL
+  counts <- NULL
   if (!predictive) {
     groups <- .model_groups(a)
     combine <- function(x) unname(vapply(groups, function(i) mean(x[i]), numeric(1)))
@@ -251,7 +270,8 @@
     if (!is.null(context)) context <- sqrt(combine(context^2))
     pet <- combine(pet)
     peese <- combine(peese)
-    mass <- unname(lengths(groups)) / n
+    counts <- as.numeric(unname(lengths(groups)))
+    mass <- counts / n
     if (!is.null(omega)) {
       selection$weights <- matrix(vapply(seq_len(ncol(omega)), function(j) combine(omega[, j]),
                              numeric(length(groups))), nrow = length(groups))
@@ -259,7 +279,7 @@
   }
   vapply(grid, function(se) {
     .chart_conditioned(c(.025,.5,.975), mu + se * pet + se^2 * peese, sd, se, mass,
-                       selection, context, sampling_retained)
+                       selection, context, sampling_retained, counts = counts)
   }, numeric(3L))
 }
 

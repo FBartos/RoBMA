@@ -1257,8 +1257,17 @@ test_that("Round 4 regressions: selection summary, KDE tail warnings, atom ties,
   df_sub <- as.data.frame(sm_sub)
   expect_null(attr(df_sub, "warnings"))
   expect_null(attr(df_sub, "warning_rows"))
+  # Partial row-name matching must match [.data.frame pmatch semantics (Astra R6 P2)
+  sm_rn <- sm_sub
+  rownames(sm_rn) <- sm_rn$parameter
+  sm_pb <- sm_rn["grp[B", c("parameter", "BF10"), drop = FALSE]
+  expect_s3_class(sm_pb, "summary.marginal_means.brma")
+  expect_length(attr(sm_pb, "warnings"), 1L)
+  expect_true(grepl("^grp\\[B\\]:", attr(sm_pb, "warnings")))
+  sm_pa <- sm_rn["grp[A", c("parameter", "BF10"), drop = FALSE]
+  expect_null(attr(sm_pa, "warnings"))
 
-  # 7. Selected all-atom bfunnel at SE = 0 uses exact empirical-fraction tie logic (Astra R5 P2)
+  # 7. Selected all-atom bfunnel & grouped funnel at SE = 0 use exact empirical-fraction tie logic (Astra R5/R6 P2)
   f_sa <- suppressWarnings(RoBMA(
     yi = c(0.4, 0.5), sei = c(0.5, 0.5), measure = "SMD", effect_direction = "positive",
     prior_effect = pt(0.5), prior_effect_null = pt(-0.5),
@@ -1272,4 +1281,18 @@ test_that("Round 4 regressions: selection summary, KDE tail warnings, atom ties,
   expect_identical(bfunnel(f_sa, as_data = TRUE)$funnel_edge1$x[1L], -0.5)
   expect_identical(bfunnel(f_sa, as_data = TRUE, sampling_bias = FALSE)$funnel_edge1$x[1L], -0.5)
   expect_identical(summary(pooled_effect(f_sa, probs = c(0.025, 0.5, 0.975)))$PI_0.025, -0.5)
+
+  f_grp <- suppressWarnings(RoBMA(
+    yi = c(0.4, 0.5), sei = c(0.5, 0.5), measure = "SMD", effect_direction = "positive",
+    prior_effect = pt(0.5), prior_effect_null = pt(-0.5),
+    prior_heterogeneity = pt(0), prior_heterogeneity_null = NULL,
+    prior_bias = prior_weightfunction("two-sided", 0.05, wf_fixed(c(1, 0.5))),
+    chains = 1L, sample = 280L, adapt = 100L, burnin = 0L, seed = 4L,
+    convergence_checks = NULL, silent = TRUE
+  ))
+  expect_identical(sum(as.numeric(pooled_effect(f_grp)) == -0.5), 7L)
+  expect_identical(funnel(f_grp, as_data = TRUE)$funnel_edge1$x[1L], -0.5)
+  expect_identical(funnel(f_grp, as_data = TRUE, sampling_bias = FALSE)$funnel_edge1$x[1L], -0.5)
+  expect_identical(bfunnel(f_grp, as_data = TRUE)$funnel_edge1$x[1L], -0.5)
+  expect_identical(bfunnel(f_grp, as_data = TRUE, sampling_bias = FALSE)$funnel_edge1$x[1L], -0.5)
 })
