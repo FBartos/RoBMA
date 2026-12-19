@@ -407,13 +407,39 @@ test_that("Astra Round-2 regressions stay fixed across BFs, selectors, uniform/e
   mm_fac <- marginal_means(fit_mod, parameter = "g", levels = d$g[1L], bf = FALSE)
   expect_identical(summary(mm_fac)$parameter, "g[alpha]")
 
-  # Round-3 regression 5 + P3-2: 6-Cauchy mixture preserves analytic peak at 0 and strict n_points cap
+  # Round-3 regression 5 + Round-4 mixed-scale + P3-2 singular cap
   mix6 <- BayesTools::bt_mixture(lapply(1:6, function(s) prior("cauchy", list(0, s))))
   xy6 <- prepare_plot(mix6, "prior", n_points = 100L)$payload$curves
   expect_lte(nrow(xy6), 100L)
   expect_equal(stats::approx(xy6$x, xy6$y, xout = 0)$y, mean(stats::dcauchy(0, 0, 1:6)), tolerance = 1e-3)
   expect_lte(nrow(prepare_plot(mix6, "prior", n_points = 10L)$payload$curves), 10L)
   expect_lte(nrow(prepare_plot(mix_c, "prior", n_points = 3L)$payload$curves), 3L)
+
+  mix_het <- BayesTools::bt_mixture(list(
+    prior("normal", list(0, 0.05), list(0, Inf)),
+    prior("invgamma", list(1, 1))
+  ))
+  truth_het <- stats::dnorm(0.1, 0, 0.05) + 0.5 * exp(-1 / 0.1) / 0.1^2
+  xy_het_def <- prepare_plot(mix_het, "prior")$payload$curves
+  expect_lte(nrow(xy_het_def), 1000L)
+  expect_equal(stats::approx(xy_het_def$x, xy_het_def$y, xout = 0.1)$y, truth_het, tolerance = 5e-3)
+  xy_het_100 <- prepare_plot(mix_het, "prior", n_points = 100L)$payload$curves
+  expect_lte(nrow(xy_het_100), 100L)
+  expect_equal(stats::approx(xy_het_100$x, xy_het_100$y, xout = 0.1)$y, truth_het, tolerance = 2e-2)
+
+  mix_norm <- BayesTools::bt_mixture(list(prior("normal", list(0, 0.05)), prior("normal", list(0, 2.5))))
+  xy_norm <- prepare_plot(mix_norm, "prior", n_points = 100L)$payload$curves
+  expect_lte(nrow(xy_norm), 100L)
+  expect_equal(stats::approx(xy_norm$x, xy_norm$y, xout = 0.1)$y,
+               0.5 * (stats::dnorm(0.1, 0, 0.05) + stats::dnorm(0.1, 0, 2.5)), tolerance = 2e-2)
+
+  d_sing <- data.frame(y = c(0.1, 0.2, -0.1, 0.3), se = 0.2, id = factor(c("a", "a", "b", "b")))
+  m_sing <- brma(yi = y, sei = se, data = d_sing, measure = "SMD", cluster = id,
+                 prior_heterogeneity = prior("uniform", list(0, 1)),
+                 prior_heterogeneity_allocation = prior("beta", list(0.5, 1)),
+                 only_priors = TRUE)
+  expect_lte(nrow(prepare_plot(m_sing, "prior", "tau(between)", n_points = 3L)$payload$curves), 3L)
+  expect_lte(nrow(prepare_plot(m_sing, "prior", "tau(between)", n_points = 9L)$payload$curves), 9L)
 
   # Round-3 P3 note: single-bin omega density & autocorrelation diagnostics work cleanly
   expect_s3_class(plot_diagnostic_density(fit_sel, "omega[0.05,1]", plot_type = "ggplot"), "ggplot")

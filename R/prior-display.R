@@ -250,7 +250,9 @@
   if (any(!point)) {
     smooth <- components[!point]
     singular <- any(vapply(smooth, function(p) isTRUE(p$law$singular), logical(1)))
-    if (singular && n %% 2L) n <- n + 1L
+    n_req <- n
+    if (singular && n %% 2L && (is.null(window) || (window[1L] <= 0 && window[2L] >= 0))) n <- n + 1L
+    medians <- numeric()
     if (!is.null(window)) {
       x <- seq(window[1L], window[2L], length.out = n)
     } else {
@@ -267,55 +269,47 @@
         m <- p$multiplier * m
         m[is.finite(m) & m >= lo & m <= hi]
       }), use.names = FALSE)
-      endpoints <- unlist(ranges, use.names = FALSE)
-      anchors <- sort(unique(c(lo, hi, medians)))
-      if (length(anchors) > n) {
-        interior <- setdiff(anchors, c(lo, hi))
-        keep_int <- if (n > 2L && length(interior)) {
-          interior[unique(round(seq(1, length(interior), length.out = min(length(interior), n - 2L))))]
-        } else numeric()
-        anchors <- sort(unique(c(lo, hi, keep_int)))
-      }
-      rem <- max(0L, n - length(anchors))
-      q_pts <- numeric()
-      if (any(heavy_mask) && rem >= 2L) {
-        heavy <- smooth[heavy_mask]
-        n_q_total <- min(rem %/% 2L, 250L)
-        n_h <- length(heavy)
-        q_per <- max(1L, n_q_total %/% n_h)
-        q_list <- lapply(heavy, function(p) {
-          probs <- if (q_per == 1L) 0.5 else seq(0.01, 0.99, length.out = q_per)
-          pts <- tryCatch(BayesTools::bt_quantile(p$law, probs), error = function(e) numeric())
-          pts <- p$multiplier * pts
-          pts[is.finite(pts) & pts >= lo & pts <= hi]
-        })
-        q_pts <- unique(unlist(q_list, use.names = FALSE))
-        if (length(q_pts) > n_q_total) {
-          q_pts <- sort(q_pts)[unique(round(seq(1, length(q_pts), length.out = n_q_total)))]
+      k <- length(smooth)
+      if (n < 2L * k || (any(heavy_mask) && n < 3L * k)) {
+        # Small global budget: keep outer endpoints, medians, and evenly spaced fill.
+        anchors <- sort(unique(c(lo, hi, medians)))
+        if (length(anchors) > n) {
+          interior <- setdiff(anchors, c(lo, hi))
+          keep_int <- if (n > 2L && length(interior)) {
+            interior[unique(round(seq(1, length(interior), length.out = min(length(interior), n - 2L))))]
+          } else numeric()
+          anchors <- sort(unique(c(lo, hi, keep_int)))
         }
-      }
-      base_pts <- sort(unique(c(anchors, q_pts)))
-      extra_ep <- setdiff(unique(endpoints[endpoints > lo & endpoints < hi]), base_pts)
-      if (length(extra_ep) && length(base_pts) + length(extra_ep) <= n) {
-        base_pts <- sort(unique(c(base_pts, extra_ep)))
-      }
-      n_lin <- max(0L, n - length(base_pts))
-      if (n_lin > 0L) {
-        lin <- seq(lo, hi, length.out = n_lin + 2L)[-c(1L, n_lin + 2L)]
-        x <- sort(unique(c(base_pts, lin)))
+        n_lin <- max(0L, n - length(anchors))
+        x <- if (n_lin > 0L) {
+          sort(unique(c(anchors, seq(lo, hi, length.out = n_lin + 2L)[-c(1L, n_lin + 2L)])))
+        } else anchors
       } else {
-        x <- base_pts
-      }
-      if (length(x) > n) {
-        must <- unique(c(lo, hi, medians))
-        must <- must[must >= lo & must <= hi]
-        if (length(must) > n) must <- c(lo, hi)
-        other <- setdiff(x, must)
-        take <- n - length(must)
-        keep_other <- if (take > 0L && length(other)) {
-          other[unique(round(seq(1, length(other), length.out = min(length(other), take))))]
-        } else numeric()
-        x <- sort(unique(c(must, keep_other)))
+        base_m <- n %/% k
+        extra_m <- n %% k
+        grid <- lapply(seq_len(k), function(j) {
+          m_j <- base_m + if (j <= extra_m) 1L else 0L
+          p <- smooth[[j]]
+          r <- ranges[[j]]
+          if (heavy_mask[j] && m_j >= 3L) {
+            med <- tryCatch(BayesTools::bt_quantile(p$law, 0.5), error = function(e) NA_real_)
+            med <- p$multiplier * med
+            med <- med[is.finite(med) & med >= r[1L] & med <= r[2L]]
+            n_q <- if (m_j >= 4L) min(max(1L, (m_j - length(med)) %/% 2L), 250L) else 0L
+            n_lin <- max(2L, m_j - n_q - length(med))
+            lin_pts <- seq(r[1L], r[2L], length.out = n_lin)
+            q_pts <- if (n_q > 0L) {
+              probs <- if (n_q == 1L) 0.5 else seq(0.01, 0.99, length.out = n_q)
+              pts <- tryCatch(BayesTools::bt_quantile(p$law, probs), error = function(e) numeric())
+              pts <- p$multiplier * pts
+              pts[is.finite(pts) & pts >= r[1L] & pts <= r[2L]]
+            } else numeric()
+            sort(unique(c(lin_pts, med, q_pts)))
+          } else {
+            seq(r[1L], r[2L], length.out = m_j)
+          }
+        })
+        x <- sort(unique(unlist(grid, use.names = FALSE)))
       }
     }
     if (singular) x <- x[x != 0]
@@ -325,6 +319,16 @@
     if (length(omit_upper)) {
       keep_x <- vapply(x, function(v) all(abs(v - omit_upper) > 1e-15 * pmax(1, abs(omit_upper))), logical(1))
       x <- x[keep_x]
+    }
+    if (length(x) > n_req) {
+      must <- if (is.null(window)) unique(c(x[1L], x[length(x)], medians[medians %in% x])) else c(x[1L], x[length(x)])
+      if (length(must) > n_req) must <- c(x[1L], x[length(x)])
+      other <- setdiff(x, must)
+      take <- n_req - length(must)
+      keep_other <- if (take > 0L && length(other)) {
+        other[unique(round(seq(1, length(other), length.out = min(length(other), take))))]
+      } else numeric()
+      x <- sort(unique(c(must, keep_other)))
     }
     y <- numeric(length(x))
     keep_pt <- rep(TRUE, length(x))
