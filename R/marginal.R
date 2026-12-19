@@ -617,6 +617,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
   }
   mv_weights <- if (length(a$mv$blocks)) .mv_weights(a, a$draws)
   mv_shares <- if (!is.null(a$component_scale)) .mv_shares(a, a$draws)
+  notes <- character()
   out <- lapply(object$terms, function(term) {
     target_grid <- .target(object, term)
     X <- target_grid$weights
@@ -656,11 +657,19 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
         effect <- if (BF01) -result$log_bf else result$log_bf
         row[[paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")]] <- if (logBF) effect else exp(effect)
         if (!is.null(result$diagnostics)) row$BF_error <- 100 * result$diagnostics$relative_mcse
+        row_notes <- unique(c(
+          result$warnings[nzchar(result$warnings)],
+          if (!is.null(result$diagnostics)) result$diagnostics$warnings[nzchar(result$diagnostics$warnings)]
+        ))
+        if (length(row_notes)) {
+          notes <<- c(notes, paste0(rownames(X)[i], ": ", row_notes))
+        }
       }
       row
     }))
   })
   result <- do.call(rbind, out)
+  if (length(notes)) attr(result, "warnings") <- unique(notes)
   class(result) <- c("summary.marginal_means.brma", "data.frame")
   result
 }
@@ -668,6 +677,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
 as.data.frame.summary.marginal_means.brma <- function(x, row.names = NULL, optional = FALSE,
                                                       stringsAsFactors = FALSE, ...) {
   .no_dots(...)
+  attr(x, "warnings") <- NULL
   class(x) <- "data.frame"
   if (!is.null(row.names)) rownames(x) <- row.names
   x
@@ -678,6 +688,8 @@ as.data.frame.marginal_means.brma <- function(x, row.names = NULL, optional = FA
 }
 print.summary.marginal_means.brma <- function(x, ...) {
   print(as.data.frame(x), ...)
+  notes <- attr(x, "warnings", exact = TRUE)
+  if (length(notes)) cat(notes, sep = "\n")
   invisible(x)
 }
 print.marginal_means.brma <- function(x, ...) {

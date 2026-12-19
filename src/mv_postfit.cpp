@@ -949,6 +949,10 @@ extern "C" SEXP rm_mixture_intervals(SEXP loc_s, SEXP scale_s, SEXP probs_s) {
   mu_p.reserve(n);
   q_buf.resize(n);
 
+  std::vector<int> ord_p(P);
+  for (int pi = 0; pi < P; ++pi) ord_p[pi] = pi;
+  std::sort(ord_p.begin(), ord_p.end(), [&](int a, int b) { return probs[a] < probs[b]; });
+
   for (int j = 0; j < K; ++j) {
     if ((j & 15) == 0) R_CheckUserInterrupt();
     const double* mcol = loc + static_cast<std::size_t>(j) * n;
@@ -968,23 +972,31 @@ extern "C" SEXP rm_mixture_intervals(SEXP loc_s, SEXP scale_s, SEXP probs_s) {
     const int n_pt = static_cast<int>(mu_p.size());
     if (n_pt > 1) std::sort(mu_p.begin(), mu_p.end());
 
-    for (int pi = 0; pi < P; ++pi) {
+    bool have_prev = false;
+    double prev_root = -std::numeric_limits<double>::infinity();
+    for (int oi = 0; oi < P; ++oi) {
+      const int pi = ord_p[oi];
       const double p = probs[pi];
       double& dest = out[j + static_cast<std::size_t>(pi) * K];
       if (p == 0.0 || p == 1.0) {
-        double best = (p == 0.0) ? std::numeric_limits<double>::infinity()
-                                 : -std::numeric_limits<double>::infinity();
         if (n_norm > 0) {
           dest = (p == 0.0) ? R_NegInf : R_PosInf;
           continue;
         }
         dest = (p == 0.0) ? mu_p.front() : mu_p.back();
-        (void)best;
         continue;
       }
       if (n_norm == 0) {
-        // R type = 1 quantile on sorted mu_p
-        const int idx = std::max(0, std::min(n_pt - 1, static_cast<int>(std::ceil(p * n_pt)) - 1));
+        // R type = 1 quantile on sorted mu_p, with round-trip empirical fraction check
+        // so 1-ULP p*n drift (e.g. 0.55*100 > 55) returns the exact generalized inverse.
+        const int k_round = static_cast<int>(std::llround(p * static_cast<double>(n_pt)));
+        int idx;
+        if (k_round >= 1 && k_round <= n_pt &&
+            static_cast<double>(k_round) / static_cast<double>(n_pt) == p) {
+          idx = k_round - 1;
+        } else {
+          idx = std::max(0, std::min(n_pt - 1, static_cast<int>(std::ceil(p * static_cast<double>(n_pt))) - 1));
+        }
         dest = mu_p[idx];
         continue;
       }
@@ -997,8 +1009,13 @@ extern "C" SEXP rm_mixture_intervals(SEXP loc_s, SEXP scale_s, SEXP probs_s) {
         if (q < left) left = q;
         if (q > right) right = q;
       }
+      if (have_prev && prev_root > left) {
+        left = std::min(prev_root, right);
+      }
       if (left == right) {
         dest = right;
+        prev_root = right;
+        have_prev = true;
         continue;
       }
       // Initial guess: median of individual p-quantiles (already near the root!)
@@ -1108,6 +1125,9 @@ extern "C" SEXP rm_mixture_intervals(SEXP loc_s, SEXP scale_s, SEXP probs_s) {
         x = x_next;
         root = right;
       }
+      if (have_prev && root < prev_root) root = prev_root;
+      prev_root = root;
+      have_prev = true;
       dest = root;
     }
   }
@@ -1736,6 +1756,7 @@ int solve_selected_quantiles(const double* probs, int P, const double* mu, const
   };
 
   bool exact_ready = false;
+  bool uniform_mass = false;
   std::vector<double> bin_mass;
   std::vector<double> comp_tot;
   std::vector<double> bin_tot_exact;
@@ -1773,6 +1794,17 @@ int solve_selected_quantiles(const double* probs, int P, const double* mu, const
     if (comp_mass_opt != nullptr) {
       for (int i = 0; i < n; ++i) comp_tot[i] = comp_mass_opt[i];
     }
+    if (n + M > 0) {
+      const double ref_m = (n > 0) ? comp_tot[0] : atom_w[0];
+      bool same = (ref_m > 0.0);
+      for (int i = 0; i < n && same; ++i) {
+        if (comp_tot[i] != ref_m) same = false;
+      }
+      for (int a = 0; a < M && same; ++a) {
+        if (atom_w[a] != ref_m) same = false;
+      }
+      uniform_mass = same;
+    }
     exact_ready = true;
   };
 
@@ -1782,11 +1814,19 @@ int solve_selected_quantiles(const double* probs, int P, const double* mu, const
     exact_tie_out = false;
     int bin = 0;
     while (bin + 1 < K && limits[bin + 1] <= x) ++bin;
-    double pts_le = 0.0, pts_gt = 0.0;
+    double pts_le_s = 0.0, pts_le_c = 0.0;
+    double pts_gt_s = 0.0, pts_gt_c = 0.0;
+    int n_pts_le = 0;
     for (int a = 0; a < M; ++a) {
-      if (atom_x[a] <= x) pts_le += atom_w[a];
-      else pts_gt += atom_w[a];
+      if (atom_x[a] <= x) {
+        neumaier_add(pts_le_s, pts_le_c, atom_w[a]);
+        ++n_pts_le;
+      } else {
+        neumaier_add(pts_gt_s, pts_gt_c, atom_w[a]);
+      }
     }
+    const double pts_le = pts_le_s + pts_le_c;
+    const double pts_gt = pts_gt_s + pts_gt_c;
     if (!bin_active[bin]) {
       exact_tie_out = true;
       double f_left = pts_le + prefix[bin];
@@ -1794,10 +1834,12 @@ int solve_selected_quantiles(const double* probs, int P, const double* mu, const
       err_out = (1.0 - q) * f_left - q * s_right;
       if (std::abs(err_out) <= 4.0 * plateau_eps) {
         ensure_exact();
-        f_left = pts_le;
-        s_right = pts_gt;
-        for (int b = 0; b < bin; ++b) f_left += bin_tot_exact[b];
-        for (int b = bin + 1; b < K; ++b) s_right += bin_tot_exact[b];
+        double fl_s = pts_le_s, fl_c = pts_le_c;
+        double sr_s = pts_gt_s, sr_c = pts_gt_c;
+        for (int b = 0; b < bin; ++b) neumaier_add(fl_s, fl_c, bin_tot_exact[b]);
+        for (int b = bin + 1; b < K; ++b) neumaier_add(sr_s, sr_c, bin_tot_exact[b]);
+        f_left = fl_s + fl_c;
+        s_right = sr_s + sr_c;
         err_out = (1.0 - q) * f_left - q * s_right;
       }
       df_out = 0.0;
@@ -1895,14 +1937,16 @@ int solve_selected_quantiles(const double* probs, int P, const double* mu, const
     }
 
     ensure_exact();
-    double left_s = pts_le, left_c = 0.0;
-    double right_s = pts_gt, right_c = 0.0;
+    double left_s = pts_le_s, left_c = pts_le_c;
+    double right_s = pts_gt_s, right_c = pts_gt_c;
+    int n_comp_le = 0;
     double sum_f_right = 0.0;
     double sum_s_left = 0.0;
     for (int i = 0; i < n; ++i) {
       const double isd = inv_sd[i];
       const double h = (x - mu[i]) * isd;
       if (mu[i] <= x) {
+        ++n_comp_le;
         neumaier_add(left_s, left_c, comp_tot[i]);
         double si = 0.0;
         if (exact_comp[i]) {
@@ -1944,7 +1988,10 @@ int solve_selected_quantiles(const double* probs, int P, const double* mu, const
     }
     const double left_tot = left_s + left_c;
     const double right_tot = right_s + right_c;
-    const double bulk_diff = (1.0 - q) * left_tot - q * right_tot;
+    const bool exact_uniform_tie =
+        uniform_mass && (n + M > 0) &&
+        (static_cast<double>(n_pts_le + n_comp_le) / static_cast<double>(n + M) == q);
+    const double bulk_diff = exact_uniform_tie ? 0.0 : ((1.0 - q) * left_tot - q * right_tot);
     err_out = bulk_diff + (sum_f_right - sum_s_left);
     df_out = pdf;
     const double max_tail = std::max(sum_f_right, sum_s_left);
@@ -3641,15 +3688,17 @@ inline void zcl_add_gaussian_grid(const ZclGridPlan& plan, const double* run_q,
     if (run.uniform) {
       const double z_last = run.z0 + (run.len - 1) * run.h;
       if (m + cutoff_dist < run.z0 || m - cutoff_dist > z_last) continue;
-      int i0 = static_cast<int>(std::ceil((m - cutoff_dist - run.z0) * run.inv_h));
-      int i1 = static_cast<int>(std::floor((m + cutoff_dist - run.z0) * run.inv_h));
-      if (i0 < 0) i0 = 0;
-      if (i1 >= run.len) i1 = run.len - 1;
+      const double f0 = std::ceil((m - cutoff_dist - run.z0) * run.inv_h);
+      const double f1 = std::floor((m + cutoff_dist - run.z0) * run.inv_h);
+      const double max_idx = static_cast<double>(run.len - 1);
+      if (!(f0 <= max_idx) || !(f1 >= 0.0)) continue;
+      const int i0 = (f0 <= 0.0) ? 0 : static_cast<int>(f0);
+      const int i1 = (f1 >= max_idx) ? (run.len - 1) : static_cast<int>(f1);
       if (i0 > i1) continue;
       // Anchor at peak index closest to m and march outward so values only decay.
-      int im = static_cast<int>(std::lround((m - run.z0) * run.inv_h));
-      if (im < i0) im = i0;
-      if (im > i1) im = i1;
+      const double fm = std::round((m - run.z0) * run.inv_h);
+      const int im = (fm <= static_cast<double>(i0)) ? i0
+                   : ((fm >= static_cast<double>(i1)) ? i1 : static_cast<int>(fm));
       const double q = run_q[r_idx];
       const double zm = run.z0 + im * run.h;
       const double dm = (zm - m) * inv_s;
@@ -4057,6 +4106,7 @@ int zcl_integrate_1d(double c, double s, double sigma, const double* cuts, int n
 // for g = 0..G-1 (unmultiplied by w_grid).
 int zcl_integrate_density(double c, double s, double sigma, const double* cuts, int n_cuts,
                           const double* w, const ZclGridPlan& gplan, double rel_tol,
+                          const double* w_grid_row, int w_grid_stride,
                           std::vector<double>& out_row, std::vector<double>& scratch_prev,
                           std::vector<double>& run_q) {
   const int G = gplan.G;
@@ -4076,6 +4126,10 @@ int zcl_integrate_density(double c, double s, double sigma, const double* cuts, 
     if (!(norm > 0.0) || !std::isfinite(norm)) return 2;
     const double inv_norm = 1.0 / norm;
     for (int g = 0; g < G; ++g) {
+      if (w_grid_row != nullptr && w_grid_row[static_cast<std::size_t>(g) * w_grid_stride] == 0.0) {
+        out_row[g] = 0.0;
+        continue;
+      }
       out_row[g] = zcl_norm_pdf(grid[g], c, sigma) * inv_norm;
     }
     return 0;
@@ -4236,6 +4290,10 @@ int zcl_integrate_density(double c, double s, double sigma, const double* cuts, 
   const double s_eff = (s * sigma) / sd_tot;
   const double log_sd_tot = std::log(sd_tot);
   for (int g = 0; g < G; ++g) {
+    if (w_grid_row != nullptr && w_grid_row[static_cast<std::size_t>(g) * w_grid_stride] == 0.0) {
+      out_row[g] = 0.0;
+      continue;
+    }
     const double z_tot = (grid[g] - c) / sd_tot;
     const double log_base = -0.5 * z_tot * z_tot - 0.5 * kLog2Pi - log_sd_tot;
     if (w_min > 0.0 && log_base - std::log(w_min) < -745.0) {
@@ -4298,6 +4356,12 @@ extern "C" SEXP rm_z_cluster(SEXP center_s, SEXP outer_s, SEXP inner_s, SEXP cut
         Rf_error("Invalid w_grid in rm_z_cluster.");
       }
       w_grid = REAL(w_grid_s);
+      const std::size_t nw = static_cast<std::size_t>(M) * G;
+      for (std::size_t k = 0; k < nw; ++k) {
+        if (!std::isfinite(w_grid[k]) || w_grid[k] < 0.0) {
+          Rf_error("Invalid w_grid value in rm_z_cluster.");
+        }
+      }
     }
   }
   const double thr = REAL(threshold_s)[0];
@@ -4396,8 +4460,9 @@ extern "C" SEXP rm_z_cluster(SEXP center_s, SEXP outer_s, SEXP inner_s, SEXP cut
           out[i] += rw;
           out[i + M] += rd;
         } else {
+          const double* wg_row = (w_grid != nullptr) ? (w_grid + i) : nullptr;
           const int rc = zcl_integrate_density(c, s, sig, cuts, n_cuts, wi, gplan, rel_tol,
-                                               dens_row, scratch_prev, run_q);
+                                               wg_row, M, dens_row, scratch_prev, run_q);
           if (rc != 0) {
             fail_study = j + 1;
             fail_draw = i + 1;

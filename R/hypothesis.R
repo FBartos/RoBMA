@@ -363,6 +363,7 @@
   if (!length(x)) .density_stop("No continuous draws under the requested event.")
   diagnostics <- NULL
   log_density <- NULL
+  warnings <- character()
   if (method %in% c("qCMDE", "IWMDE")) {
     estimate <- .ordinate_result(a, target, z, threshold, method, control, label,
                                  variance_scale = variance_zero)
@@ -372,15 +373,23 @@
     if (length(x) < 2L || !is.finite(stats::sd(x)) || stats::sd(x) == 0) {
       .density_stop("Continuous density estimation requires varying draws.")
     }
+    bounds <- if (!is.null(target$cases)) .scalar_bounds(z) else {
+      BayesTools::bt_continuous_support(a$fit$model, target$weights, conditional, target$gate)
+    }
+    if (variance_zero) bounds <- pmax(0, bounds)^2
+    x_range <- range(x)
+    null_at_boundary <- any(is.finite(bounds) & threshold == bounds)
+    if ((threshold < x_range[1L] || threshold > x_range[2L]) && !null_at_boundary) {
+      warnings <- c(warnings, paste0(
+        "Posterior samples do not span both sides of the null hypothesis. ",
+        "The Savage-Dickey density ratio is likely to be overestimated."
+      ))
+    }
     if (method == "normal") {
       log_density <- log(mean(active)) + stats::dnorm(threshold, mean(x), stats::sd(x), log = TRUE)
       if (is.na(log_density)) .density_stop("The posterior density is unavailable at the point.")
       density <- exp(log_density)
     } else {
-      bounds <- if (!is.null(target$cases)) .scalar_bounds(z) else {
-        BayesTools::bt_continuous_support(a$fit$model, target$weights, conditional, target$gate)
-      }
-      if (variance_zero) bounds <- pmax(0, bounds)^2
       bw <- stats::bw.nrd0(x)
       if (!is.finite(bw) || bw <= 0 || threshold < bounds[1L] || threshold > bounds[2L]) {
         .density_stop("The posterior density is unavailable at the point.")
@@ -409,8 +418,8 @@
     diagnostics$log_ordinate <- log_density
   }
   list(log_bf = log(prior$density) - log_density, prior_density = prior$density,
-       posterior_density = density, diagnostics = diagnostics, event = z$event,
-       contributors = z$contributors[[1L]])
+       posterior_density = density, diagnostics = diagnostics, warnings = warnings,
+       event = z$event, contributors = z$contributors[[1L]])
 }
 
 # Partition a scalar axis at the distinct thresholds. The open intervals
@@ -633,6 +642,7 @@
     piece$event <- result$event
     piece$score <- -result$log_bf
     piece$diagnostics <- result$diagnostics
+    piece$warnings <- result$warnings
     piece$prior_density <- result$prior_density
     piece$posterior_density <- result$posterior_density
     piece$method <- method
@@ -873,7 +883,8 @@
   points <- Filter(function(part) part$kind == "point", parts)
   point <- if (length(points)) points[[1L]] else right
   diagnostics <- do.call(rbind, unname(lapply(points, function(part) part$diagnostics)))
-  notes <- unique(diagnostics$warnings[nzchar(diagnostics$warnings)])
+  point_notes <- unlist(lapply(points, function(part) part$warnings), use.names = FALSE)
+  notes <- unique(c(diagnostics$warnings[nzchar(diagnostics$warnings)], point_notes[nzchar(point_notes)]))
   log_bf <- left$score - right$score
   if (is.nan(log_bf)) {
     .density_stop("The Bayes factor ratio is undefined from non-finite point densities.")

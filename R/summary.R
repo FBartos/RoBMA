@@ -754,7 +754,9 @@ print.summary.brma <- function(x, ...) {
   cat(x$name, "\n")
   note <- attr(x, "original_scale_unavailable", exact = TRUE)
   if (!is.null(note)) cat(note, "\n")
-  for (table in Filter(is.data.frame, x)) .print_estimates(table)
+  for (table in Filter(function(el) is.data.frame(el) && !is.null(attr(el, "title", exact = TRUE)), x)) {
+    .print_estimates(table)
+  }
   invisible(x)
 }
 

@@ -529,7 +529,11 @@ print_prior.bias_mechanism <- print_prior.bt_law
       !is.null(plan) && plan$type %in% c("id", "diag", "us") &&
         !is.null(plan$design) && length(plan$design$center) > 0L
     }, logical(1))
-    if (any(scaled_block)) {
+    scaled_comp <- !is.null(a$component_scale) && any(vapply(a$component_scale$roots, function(root) {
+      !is.null(root$design) && length(root$design$center) > 0L
+    }, logical(1)))
+    scaled_global <- !is.null(a$scale) && length(a$scale$center) > 0L
+    if (any(scaled_block) || scaled_comp || scaled_global) {
       .invalid(paste0(
         "The random-effect specification records priors on the fitted predictor scale. ",
         "Select an individual random-effect quantity for its original-scale prior, ",
@@ -571,7 +575,17 @@ print_prior.bias_mechanism <- print_prior.bt_law
     if (!is.null(plan$cor_id)) {
       out <- c(out, paste0(indent, "cor ~ ", .prior_label(plan$laws[[plan$cor_id]], digits)))
     } else if (!is.null(plan$lkj_eta)) {
-      out <- c(out, paste0(indent, "R ~ LKJ(eta = ", signif(plan$lkj_eta, digits), ")"))
+      lead <- if (!is.null(plan$native_plan)) plan$native_plan$leading else 1L
+      if (lead > 1L && length(plan$units)) {
+        id_units <- vapply(Filter(function(u) length(u$columns) > 1L, plan$units), "[[", "", "label")
+        out <- c(out, paste0(
+          indent, "R ~ LKJ-vine(eta = ", signif(plan$lkj_eta, digits),
+          ", fixed identity block on ", paste(id_units, collapse = ", "),
+          " [dim ", lead, "])"
+        ))
+      } else {
+        out <- c(out, paste0(indent, "R ~ LKJ(eta = ", signif(plan$lkj_eta, digits), ")"))
+      }
     }
     out
   }
@@ -656,7 +670,23 @@ print_prior.bias_mechanism <- print_prior.bt_law
     axes <- tree$axes
     skip_top <- length(axes) > 1L && length(axes[[1L]]$alpha) == 1L && !nzchar(axes[[1L]]$gates[1L])
     start_idx <- if (skip_top) 2L else 1L
+    parent_ids <- unique(unlist(lapply(axes, function(ax) {
+      if (length(ax$prefix)) ax$prefix[[length(ax$prefix)]]$id else integer()
+    }), use.names = FALSE))
+    skip_child <- rep(FALSE, length(axes))
+    if (length(axes) > start_idx) {
+      for (idx in seq.int(start_idx + 1L, length(axes))) {
+        entry <- axes[[idx]]
+        if (length(entry$alpha) == 1L && entry$multiplier == 1 && !nzchar(entry$gates[1L]) &&
+            !idx %in% parent_ids && length(entry$prefix)) {
+          parent_step <- entry$prefix[[length(entry$prefix)]]
+          axes[[parent_step$id]]$labels[parent_step$index] <- entry$labels[1L]
+          skip_child[idx] <- TRUE
+        }
+      }
+    }
     for (idx in seq.int(start_idx, length(axes))) {
+      if (skip_child[idx]) next
       entry <- axes[[idx]]
       is_root <- (idx == start_idx)
       aname <- if (is_root && skip_top) "heterogeneity" else

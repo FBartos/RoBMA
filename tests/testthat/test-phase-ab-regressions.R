@@ -1108,4 +1108,120 @@ test_that("native rm_z_cluster matches adaptive quadrature across sharp, extreme
   expect_identical(r_div_d$fail_code, 0L)
   ref_div <- ref_dens(1.0, 2.0, 1.0, 1.96, c(0.0, 1.0), zgrid)
   expect_lt(max(abs(r_div_d$values[1L, ] - ref_div)) / max(ref_div), 1e-6)
+
+  # Native w_grid validation rejects negative and non-finite multipliers (Astra R4 Note #4)
+  expect_error(.Call(RoBMA:::C_rm_z_cluster, matrix(0, 1L, 1L), matrix(1, 1L, 1L), matrix(1, 1L, 1L),
+                     1.96, matrix(c(0.5, 1), 1L), FALSE, c(-1, 2), matrix(c(-1, 1), 1L, 2L), 0, 1e-6))
+  expect_error(.Call(RoBMA:::C_rm_z_cluster, matrix(0, 1L, 1L), matrix(1, 1L, 1L), matrix(1, 1L, 1L),
+                     1.96, matrix(c(0.5, 1), 1L), FALSE, c(-1, 2), matrix(c(NaN, 1), 1L, 2L), 0, 1e-6))
+})
+
+test_that("Round 4 regressions: selection summary, KDE tail warnings, atom ties, hard-cutoff zplot, random priors", {
+  pt <- function(x) prior("point", list(x))
+
+  # 1. All-atom empirical-fraction PI_0.55 & quantile monotonicity (Astra R4 P2 #4 / Fable)
+  q_atom_100 <- .Call(RoBMA:::C_rm_mixture_intervals, matrix(c(rep(0, 55L), rep(1, 45L)), 100L, 1L),
+                      matrix(0, 100L, 1L), 0.55)
+  q_atom_300 <- .Call(RoBMA:::C_rm_mixture_intervals, matrix(c(rep(0, 165L), rep(1, 135L)), 300L, 1L),
+                      matrix(0, 300L, 1L), 0.55)
+  expect_identical(as.numeric(q_atom_100), 0)
+  expect_identical(as.numeric(q_atom_300), 0)
+
+  fit_pt <- suppressWarnings(BMA(
+    yi = c(0.45, 0.5, 0.55), sei = rep(0.5, 3L), measure = "SMD",
+    prior_effect = pt(1), prior_effect_null = pt(0),
+    prior_heterogeneity = pt(0), prior_heterogeneity_null = NULL,
+    chains = 1L, sample = 100L, adapt = 100L, burnin = 0L, seed = 6L,
+    convergence_checks = NULL, silent = TRUE
+  ))
+  expect_identical(summary(pooled_effect(fit_pt, probs = c(0.025, 0.55, 0.975)))$PI_0.55, 0)
+
+  # Strict quantile monotonicity across close probabilities
+  q_mono <- as.numeric(.Call(RoBMA:::C_rm_mixture_intervals,
+                             matrix(c(rep(-25, 10L), rep(25, 10L)), 20L, 1L),
+                             matrix(rep(0.05, 20L), 20L, 1L),
+                             c(0.499, 0.5, 0.501, 0.51457565533928573)))
+  expect_true(all(diff(q_mono) >= 0))
+
+  # 2. Mixed atom + continuous selected bfunnel tie (Astra R4 P2 #3)
+  f_mix <- suppressWarnings(RoBMA(
+    yi = c(0.2, 0.45), sei = c(0.04, 0.08), measure = "SMD", effect_direction = "positive",
+    prior_effect = prior("point", list(0.5), prior_weights = 1.15),
+    prior_effect_null = pt(0),
+    prior_heterogeneity = prior("point", list(0.02), prior_weights = 0.0125),
+    prior_heterogeneity_null = pt(0),
+    prior_bias = prior_weightfunction("two-sided", 0.05, wf_fixed(c(1, 0.5))),
+    prior_bias_null = NULL,
+    chains = 1L, sample = 12000L, adapt = 100L, burnin = 0L, seed = 12L,
+    convergence_checks = NULL, silent = TRUE
+  ))
+  bf_sel <- bfunnel(f_mix, max_samples = 8256, as_data = TRUE)
+  bf_unsel <- bfunnel(f_mix, max_samples = 8256, sampling_bias = FALSE, as_data = TRUE)
+  expect_equal(bf_sel$refline$x[1L], bf_unsel$refline$x[1L], tolerance = 1e-6)
+  # print(summary(fit)) on selection model must not print stray untitled selection_sampling table
+  expect_false(any(grepl("slice\\.coarse|selection_sampling", utils::capture.output(print(summary(f_mix))))))
+
+  # 3. Hard-cutoff cluster bselmodel fitted zplot succeeds (Astra R4 P2 #5)
+  f_hc <- suppressWarnings(bselmodel(
+    yi = c(0.12, 0.15, 0.13, 0.16, 0.17, 0.19), sei = rep(0.05, 6L),
+    cluster = rep(1:3, each = 2L), measure = "SMD", effect_direction = "positive",
+    prior_effect = pt(0.1), prior_heterogeneity = pt(0.2),
+    prior_heterogeneity_allocation = pt(1),
+    prior_bias = prior_weightfunction("one-sided", 0.025, wf_fixed(c(1, 0))),
+    chains = 1L, sample = 20L, burnin = 50L, adapt = 100L, seed = 21L,
+    convergence_checks = NULL, silent = TRUE
+  ))
+  zp_hc <- prepare_plot(f_hc, "zplot")
+  expect_gt(nrow(zp_hc$payload$fitted), 100L)
+  expect_true(all(is.finite(zp_hc$payload$fitted$y)))
+  expect_true(all(zp_hc$payload$fitted$y[zp_hc$payload$fitted$x < 1.95] == 0))
+  expect_true(any(zp_hc$payload$fitted$y[zp_hc$payload$fitted$x > 1.97] > 0))
+  expect_error(as_zplot(f_hc), class = "RoBMA_zplot_integration_error")
+
+  # 4. KDE/normal tail-coverage warning on marginal_means and hypothesis (Astra R4 P1 #2)
+  d_tail <- data.frame(yi = rep(c(0.55, 0.65), 10L), sei = rep(0.08, 20L), grp = factor(rep(c("A", "B"), 10L)))
+  f_tail <- suppressWarnings(BMA(
+    yi = yi, sei = sei, mods = ~ grp, data = d_tail, measure = "SMD",
+    chains = 2L, adapt = 100L, burnin = 100L, sample = 200L, seed = 17L, silent = TRUE
+  ))
+  sm_mm <- summary(marginal_means(f_tail))
+  expect_true(any(grepl("Posterior samples do not span both sides", attr(sm_mm, "warnings"), fixed = TRUE)))
+  expect_true(any(grepl("Posterior samples do not span both sides", utils::capture.output(print(sm_mm)), fixed = TRUE)))
+  expect_null(attr(as.data.frame(sm_mm), "warnings"))
+  h_tail <- hypothesis(f_tail, "intercept = 0 vs intercept != 0", density_method = "KDE")
+  expect_true(grepl("Posterior samples do not span both sides", h_tail$warning, fixed = TRUE))
+
+  # 5. print_prior(parameter = "random") component-scale refusal, exchangeable LKJ-vine, no Dirichlet(1) (Astra R4 P2 #6/#7)
+  d_pr <- data.frame(
+    yi = rnorm(12L), vi = rep(0.05, 12L), ni = rep(40, 12L),
+    study = rep(1:6, each = 2L), obs = 1:12, lab = rep(1:3, each = 4L),
+    x = 1:12, g = factor(rep(c("A", "B", "C"), 4L))
+  )
+  h_cs <- brma.mv(
+    yi = yi, vi = vi, ni = ni, data = d_pr, measure = "SMD",
+    random = list(study = ~ 1 | study, obs = ~ 1 | obs),
+    scale = list(study = ~ x, obs = ~ 1),
+    prior_scale = list(study = list(intercept = pt(0.3), x = pt(0.6)), obs = list(intercept = pt(0.2))),
+    only_priors = TRUE
+  )
+  expect_error(print_prior(h_cs, parameter = "random", standardized_coefficients = FALSE),
+               "fitted predictor scale", class = "RoBMA_input_error")
+  h_sc1 <- brma.mv(yi = yi, vi = vi, ni = ni, data = d_pr, measure = "SMD",
+                   random = ~ 1 | study, scale = ~ x, only_priors = TRUE)
+  expect_error(print_prior(h_sc1, parameter = "random", standardized_coefficients = FALSE),
+               "fitted predictor scale", class = "RoBMA_input_error")
+  h_ex <- brma.mv(
+    yi = yi, vi = vi, ni = ni, data = d_pr, measure = "SMD",
+    random = ~ us(1 + g | study), mods = ~ g,
+    set_contrast_factor_predictors = "meandif", only_priors = TRUE
+  )
+  out_ex <- utils::capture.output(print_prior(h_ex, parameter = "random"))
+  expect_true(any(grepl("fixed identity block", out_ex, fixed = TRUE)))
+  h_i3 <- brma.mv(
+    yi = yi, vi = vi, ni = ni, data = d_pr, measure = "SMD",
+    random = list(`Study effects` = ~ 1 | study, `Lab effects` = ~ 1 | lab, obs = ~ 1 | obs),
+    only_priors = TRUE
+  )
+  out_i3 <- utils::capture.output(print_prior(h_i3, parameter = "random"))
+  expect_false(any(grepl("Dirichlet(1)", out_i3, fixed = TRUE)))
 })
