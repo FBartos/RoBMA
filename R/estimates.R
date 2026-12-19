@@ -915,7 +915,17 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .975), component 
 }
 
 print.summary_heterogeneity.brma <- function(x, ...) {
-  print(x$estimates, ...)
+  dots <- list(...)
+  digits <- if (is.null(dots$digits)) 3L else dots$digits
+  dots$digits <- NULL
+  hdr <- if (!is.null(x$component) && !identical(x$component, "heterogeneity")) {
+    paste0("Heterogeneity Estimates (", x$component, "):")
+  } else {
+    "Heterogeneity Estimates:"
+  }
+  cat("\n", hdr, "\n", sep = "")
+  display <- .format_robma_table(x$estimates, digits = digits, rename = FALSE)
+  .print_formatted_table(display, default_row_names = TRUE, dots = dots)
   notes <- attr(x$estimates, "footnotes", exact = TRUE)
   if (length(notes)) cat(notes, sep = "\n")
   invisible(x)
@@ -923,8 +933,9 @@ print.summary_heterogeneity.brma <- function(x, ...) {
 
 print.summary_heterogeneity.brma_list <- function(x, ...) {
   for (id in names(x)) {
-    cat(id, "\n")
-    print(x[[id]], ...)
+    item <- x[[id]]
+    if (is.null(item$component) || identical(item$component, "heterogeneity")) item$component <- id
+    print(item, ...)
   }
   invisible(x)
 }

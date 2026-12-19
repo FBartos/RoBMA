@@ -58,7 +58,7 @@ galbraith.brma <- function(x, ...) radial(x, ...)
   }, numeric(length(probs))), nrow = length(probs))
 }
 
-.chart_styles <- c("col", "pch", "bg", "cex", "size", "las", "main", "lwd", "lty", "shade",
+.chart_styles <- c("col", "pch", "bg", "cex", "size", "las", "bty", "main", "lwd", "lty", "shade",
                    "colref", "back", "col.line", "col.refline", "col.envelope", "lcol", "col.ci",
                    "col.pi", "col.si", "alpha.ci", "alpha.pi", "alpha.si", "jitter", "box.width")
 

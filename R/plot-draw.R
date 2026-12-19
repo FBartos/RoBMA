@@ -1,6 +1,39 @@
 .model_colours <- c(positive = "#3173A2", negative = "#C44932",
                     included = "#303D49", excluded = "#F2F4F6")
 
+.okabe_ito <- c("#E69F00", "#56B4E9", "#009E73", "#F0E442",
+                "#0072B2", "#D55E00", "#CC79A7", "#999999")
+
+.plot_state <- new.env(parent = emptyenv())
+
+.curve_with_drops <- function(xy, bounds) {
+  if (is.null(xy) || !nrow(xy) || is.null(bounds) || !nrow(bounds)) return(xy)
+  groups <- unique(xy$group)
+  parts <- lapply(groups, function(g) {
+    sub <- xy[xy$group == g, , drop = FALSE]
+    if (!nrow(sub)) return(sub)
+    b <- bounds[bounds$group == g, , drop = FALSE]
+    if (!nrow(b)) return(sub)
+    lo <- b$lower[1L]
+    hi <- b$upper[1L]
+    span <- diff(range(sub$x))
+    tol <- max(1e-6, 1e-4 * span)
+    y_max <- max(sub$y)
+    y_tol <- if (is.finite(y_max) && y_max > 0) 1e-6 * y_max else 0
+    if (is.finite(lo) && abs(sub$x[1L] - lo) <= tol && sub$y[1L] > y_tol) {
+      sub <- rbind(data.frame(x = sub$x[1L], y = 0, group = g, stringsAsFactors = FALSE), sub)
+    }
+    n <- nrow(sub)
+    if (is.finite(hi) && abs(sub$x[n] - hi) <= tol && sub$y[n] > y_tol) {
+      sub <- rbind(sub, data.frame(x = sub$x[n], y = 0, group = g, stringsAsFactors = FALSE))
+    }
+    sub
+  })
+  out <- do.call(rbind, parts)
+  rownames(out) <- NULL
+  out
+}
+
 .model_palette <- function(p, col, col_bias) {
   palette <- .model_colours
   checked <- function(x, allowed, name) {
@@ -97,7 +130,7 @@
   height <- c(.5, n + .5)
   if (legend && side) limits <- limits + if (legend_position == "left") c(-.35, 0) else c(0, .35)
   if (legend && !side) height <- height + if (legend_position == "top") c(0,.65) else c(-.65,0)
-  graphics::plot(limits, height, type = "n", yaxt = "n", xaxt = "n", xaxs = "i",
+  graphics::plot(limits, height, type = "n", yaxt = "n", xaxt = "n", xaxs = "i", bty = "n", las = 1,
                  main = main, xlab = xlab, ylab = .chart_or(ylab, ""))
   graphics::axis(1, at = seq(0, 1, .2))
   if (length(ticks)) graphics::axis(1, at = ticks, labels = FALSE, tcl = -.2)
@@ -115,45 +148,89 @@
 }
 
 .draw_series <- function(p, trace, gg, legend, col, main, xlab, ylab, xlim, ylim, ...,
-                         dots_prior = NULL, legend_title = NULL, ylab2 = "Probability",
-                         par_name = NULL, ylim2 = NULL) {
+                         dots_prior = NULL, legend_title = NULL, legend_labels = NULL,
+                         ylab2 = "Probability", par_name = NULL, ylim2 = NULL,
+                         las = 1, bty = "n") {
   o <- .layer_style(list(...), list(col = col, lty = 1, lwd = if (gg) .55 else 1),
                     c("col", "lty", "lwd"))
   col <- o$col
   if (!is.null(par_name)) xlab <- par_name
+  ylim_in <- ylim
+  ylim2_use <- ylim2
   if (!is.null(ylim2)) p <- .shared_scale(p, ylim, ylim2)
   xy <- if (trace) p$values else p$curves
+  xy_plot <- if (trace) xy else .curve_with_drops(xy, p$bounds)
   points <- p$spikes
   dual <- (!is.null(points) || !is.null(p$prior$spikes)) && (!is.null(xy) || !is.null(p$prior$curves))
-  if (is.null(col)) col <- if (length(p$labels) == 1L) "#3173A2" else
-    grDevices::hcl.colors(length(p$labels), "Dark 3")
+  pure_spike <- !trace && is.null(xy) && is.null(p$prior$curves) &&
+    (!is.null(points) || !is.null(p$prior$spikes))
+  if (pure_spike && is.null(ylim2)) {
+    p$ratio <- 1
+    if (!is.null(points)) {
+      points$y <- points$mass
+      p$spikes <- points
+    }
+    if (!is.null(p$prior$spikes)) {
+      p$prior$ratio <- 1
+      p$prior$spikes$y <- p$prior$spikes$mass
+    }
+  }
+  if (is.null(col)) {
+    n_lbl <- length(p$labels)
+    col <- if (n_lbl == 1L) {
+      "black"
+    } else if (trace) {
+      grDevices::hcl.colors(n_lbl, "Viridis", rev = TRUE)
+    } else if (n_lbl <= length(.okabe_ito)) {
+      .okabe_ito[seq_len(n_lbl)]
+    } else {
+      grDevices::hcl.colors(n_lbl, "Dark 3")
+    }
+  }
   .plot_require(length(col) %in% c(1L, length(p$labels)), "Supply one colour or one per series.")
   colours <- stats::setNames(rep_len(col, length(p$labels)), p$labels)
   prior_colour <- if (is.null(p$levels)) "grey55" else col
-  prior <- .layer_style(dots_prior, list(col = prior_colour, lty = 2, lwd = o$lwd),
+  prior_lty <- if (is.null(p$levels)) 1 else 2
+  prior <- .layer_style(dots_prior, list(col = prior_colour, lty = prior_lty, lwd = o$lwd),
                         c("col", "lty", "lwd"))
   if (is.null(xlim)) xlim <- range(xy$x, points$x, p$prior$curves$x, p$prior$spikes$x)
-  if (is.null(ylim)) ylim <- if (trace) {
-    if (p$statistic != "value") c(0, 1) else range(xy$y)
-  } else c(0, max(1.05 * c(xy$y, points$y, p$prior$curves$y, p$prior$spikes$y)))
+  if (is.null(ylim)) {
+    ylim <- if (trace) {
+      if (p$statistic != "value") c(0, 1) else range(xy$y)
+    } else if (pure_spike) {
+      c(0, 1)
+    } else {
+      c(0, max(1.05 * c(xy$y, points$y, p$prior$curves$y, p$prior$spikes$y)))
+    }
+  }
   if (dual && is.null(ylim2) && ylim[1L] == 0) {
-    p <- .shared_scale(p, ylim, c(0, 1))
+    if (is.null(ylim_in)) {
+      masses <- c(points$mass, p$prior$spikes$mass)
+      max_mass <- max(masses[is.finite(masses)])
+      top_mass <- if (is.finite(max_mass) && max_mass > 0) min(1, max(pretty(c(0, max_mass)))) else 1
+      ylim2_use <- c(0, top_mass)
+    } else {
+      ylim2_use <- c(0, 1)
+    }
+    p <- .shared_scale(p, ylim, ylim2_use)
     points <- p$spikes
   }
+  shown_labels <- .chart_or(legend_labels, p$labels)
   if (gg) {
     .data <- NULL
     chart <- ggplot2::ggplot() +
-      ggplot2::scale_colour_manual(values = colours, breaks = p$labels, name = legend_title) +
+      ggplot2::scale_colour_manual(values = colours, breaks = p$labels, labels = shown_labels,
+                                   name = legend_title) +
       ggplot2::labs(title = main, x = xlab, y = ylab) +
       ggplot2::coord_cartesian(xlim = xlim, ylim = ylim) +
       ggplot2::theme_minimal() +
       ggplot2::theme(legend.position = if (legend) "bottom" else "none")
     if (!is.null(p$prior)) chart <- chart + .series_layers(p$prior, TRUE, prior$col, prior$lty, prior$lwd)
-    if (!is.null(xy)) {
+    if (!is.null(xy_plot)) {
       map <- ggplot2::aes(x = .data$x, y = .data$y, group = .data$group, colour = .data$group)
-      chart <- chart + if (trace && !anyDuplicated(xy$group)) {
-        ggplot2::geom_point(data = xy, mapping = map)
-      } else ggplot2::geom_line(data = xy, mapping = map, linewidth = o$lwd, linetype = o$lty)
+      chart <- chart + if (trace && !anyDuplicated(xy_plot$group)) {
+        ggplot2::geom_point(data = xy_plot, mapping = map)
+      } else ggplot2::geom_path(data = xy_plot, mapping = map, linewidth = o$lwd, linetype = o$lty)
     }
     if (!is.null(points)) {
       chart <- chart + ggplot2::geom_segment(data = points,
@@ -164,24 +241,42 @@
       sec.axis = ggplot2::sec_axis(~ . / p$ratio, name = ylab2))
     return(chart)
   }
+  if (dual) {
+    old_mar <- graphics::par("mar")
+    if (old_mar[4L] < 4.1) {
+      graphics::par(mar = c(old_mar[1L], old_mar[2L], old_mar[3L], 4.1))
+      on.exit(graphics::par(mar = old_mar), add = TRUE)
+    }
+  }
+  spike_ticks <- pure_spike && is.null(ylim_in)
   graphics::plot(xlim, ylim, type = "n", main = main, xlab = xlab, ylab = ylab,
-                 yaxs = if (dual) "i" else "r")
+                 yaxs = "r", bty = bty, las = las,
+                 yaxt = if (spike_ticks) "n" else "s")
+  .plot_state[[as.character(grDevices::dev.cur())]] <- list(
+    ylim = ylim,
+    ylim2 = if (dual) .chart_or(ylim2_use, c(0, 1)) else NULL,
+    usr = graphics::par("usr")[3:4]
+  )
+  if (spike_ticks) graphics::axis(2, at = c(0, 1), labels = c(0, 1), las = las)
   if (!is.null(p$prior)) .series_layers(p$prior, FALSE, prior$col, prior$lty, prior$lwd)
-  if (!is.null(xy)) {
-    for (group in unique(xy$group)) {
-      i <- which(xy$group == group)
-      graphics::lines(xy$x[i], xy$y[i], col = colours[group], lwd = o$lwd, lty = o$lty, type = if (length(i) == 1L) "p" else "l")
+  if (!is.null(xy_plot)) {
+    for (group in unique(xy_plot$group)) {
+      i <- which(xy_plot$group == group)
+      graphics::lines(xy_plot$x[i], xy_plot$y[i], col = colours[group], lwd = o$lwd, lty = o$lty,
+                      type = if (length(i) == 1L) "p" else "l")
     }
   }
   if (!is.null(points)) {
-    graphics::arrows(points$x, 0, points$x, points$y, col = colours[points$group], length = .08, lty = o$lty, lwd = o$lwd)
+    graphics::arrows(points$x, 0, points$x, points$y, col = colours[points$group], length = .08,
+                     lty = o$lty, lwd = max(o$lwd, 1.5))
   }
   if (dual) {
     ticks <- pretty(ylim / p$ratio)
-    graphics::axis(4, at = ticks * p$ratio, labels = ticks, mgp = c(2, .5, 0), cex.axis = .85)
-    graphics::mtext(ylab2, side = 4, line = 1.25, cex = .85)
+    ticks <- ticks[ticks >= -1e-12 & ticks <= ylim[2L] / p$ratio + 1e-12]
+    graphics::axis(4, at = ticks * p$ratio, labels = ticks, las = las)
+    graphics::mtext(ylab2, side = 4, line = 3)
   }
-  if (legend) graphics::legend("topright", legend = p$labels, col = colours, lty = o$lty,
+  if (legend) graphics::legend("topright", legend = shown_labels, col = colours, lty = o$lty,
                                lwd = o$lwd, title = legend_title, bty = "n")
   invisible(NULL)
 }
@@ -263,28 +358,68 @@ draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, y
     if (gg) return(setNames(charts, p$levels))
     return(invisible(NULL))
   }
+  if (data$kind == "posterior" && identical(data$parameter, "omega") &&
+      length(p$labels) > 1L && !isTRUE(p$individual)) {
+    .plot_require(is.null(col) || length(col) %in% c(1L, length(p$labels)),
+                  "Supply one colour or one per omega bin.")
+    charts <- lapply(seq_along(p$labels), function(i) {
+      selected <- data
+      selected$payload <- .density_subset(p, i)
+      selected$payload$individual <- FALSE
+      selected$payload$xlab_default <- p$labels[i]
+      if (!is.null(selected$payload$spikes) && is.null(selected$payload$curves) &&
+          is.null(selected$payload$prior$curves)) {
+        selected$payload$ratio <- 1
+        selected$payload$spikes$y <- selected$payload$spikes$mass
+        if (!is.null(selected$payload$prior$spikes)) {
+          selected$payload$prior$ratio <- 1
+          selected$payload$prior$spikes$y <- selected$payload$prior$spikes$mass
+        }
+      }
+      draw_plot(selected, plot_type, ..., main = main, xlab = .chart_or(xlab, p$labels[i]),
+                ylab = ylab, col = if (length(col) > 1L) col[i] else col,
+                legend = .chart_or(legend, FALSE), xlim = xlim, ylim = ylim)
+    })
+    if (gg) return(setNames(charts, p$labels))
+    return(invisible(NULL))
+  }
   if (data$kind %in% c("weightfunction", "pet_peese")) {
     .plot_require(is.null(legend), "Bias plots have no legend option.")
     return(.draw_bias_panel(p, data$kind == "weightfunction", gg, col, main, xlab, ylab, xlim, ylim, ...))
   }
   models <- data$kind == "models"
   trace <- data$kind == "diagnostic"
-  if (is.null(legend)) legend <- !models && length(p$labels) > 1L
+  if (is.null(legend)) {
+    legend <- if (models) FALSE else if (trace) length(p$panels) > 1L else length(p$labels) > 1L
+  }
   .plot_flag(legend, "legend")
   if (models) {
     .plot_require(is.null(xlim) && is.null(ylim), "The model panel has fixed limits.")
     if (is.null(xlab)) xlab <- "Posterior probability"
     return(.draw_models(p, gg, legend, col, main, xlab, ylab, ...))
   }
+  if (is.null(main) && trace && !is.null(p$main_default)) main <- p$main_default
   if (is.null(xlab)) xlab <- if (trace) {
-    switch(p$type, density = data$parameter, autocorrelation = "Lag", "Iteration")
-  } else data$parameter
+    switch(p$type, density = .chart_or(p$ylab_default, data$parameter),
+           autocorrelation = "Lag", "Iteration")
+  } else .chart_or(p$xlab_default, data$parameter)
   if (is.null(ylab)) ylab <- if (trace) {
     switch(p$type, density = "Density", autocorrelation = "Autocorrelation",
            switch(p$statistic, inclusion = "Inclusion probability", component = "Component probability",
-                  switching = "Fraction switching", data$parameter))
+                  switching = "Fraction switching", .chart_or(p$ylab_default, data$parameter)))
   } else if (is.null(p$curves) && is.null(p$prior$curves)) "Probability" else "Density"
-  .draw_series(p, trace, gg, legend, col, main, xlab, ylab, xlim, ylim, ...)
+  extra_args <- list(...)
+  if (!trace && length(p$labels) > 1L && is.character(data$parameter) && length(data$parameter) == 1L) {
+    prefix <- paste0(data$parameter, "[")
+    if (all(startsWith(p$labels, prefix) & endsWith(p$labels, "]"))) {
+      if (!"legend_title" %in% names(extra_args)) extra_args$legend_title <- data$parameter
+      if (!"legend_labels" %in% names(extra_args)) {
+        extra_args$legend_labels <- substring(p$labels, nchar(prefix) + 1L, nchar(p$labels) - 1L)
+      }
+    }
+  }
+  do.call(.draw_series, c(list(p, trace, gg, legend, col, main, xlab, ylab, xlim, ylim), extra_args),
+          quote = TRUE)
 }
 
 .plot_output <- function(data, plot_type = "base", ..., as_data = FALSE) {

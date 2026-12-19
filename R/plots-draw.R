@@ -22,15 +22,23 @@
   ylab <- .chart_or(ylab, if (radial) p$zlab else p$ylab)
   group_colour <- is.null(col)
   group_fill <- is.null(dots$bg)
-  col <- .chart_or(col, "#225879")
-  shade <- if (radial) .chart_or(dots$back, "#E4EDF2") else .chart_or(dots$shade, "#E4EDF2")
-  ink <- .chart_or(dots$col.refline, .chart_or(dots$colref, "#1B3344"))
+  col <- .chart_or(col, "black")
+  back <- if (funnel) .chart_or(dots$back, "grey80") else dots$back
+  shade <- if (radial) {
+    .chart_or(dots$back, "grey90")
+  } else if (funnel) {
+    .chart_or(dots$shade, "white")
+  } else {
+    .chart_or(dots$shade, "grey90")
+  }
+  ink <- .chart_or(dots$col.refline, .chart_or(dots$colref, "black"))
   line_width <- .chart_or(dots$lwd, if (regression) 2 else 1)
-  line_type <- .chart_or(dots$lty, 2)
+  line_type <- .chart_or(dots$lty, if (funnel) 3 else 2)
   pch <- .chart_or(dots$pch, 21)
-  bg <- .chart_or(dots$bg, "#A8CFE2")
+  bg <- .chart_or(dots$bg, "grey70")
   size <- if (gg) .chart_or(dots$size, 2) else .chart_or(dots$cex, 1)
   las <- .chart_or(dots$las, 1)
+  bty <- .chart_or(dots$bty, if (kind == "qqnorm") "l" else if (regression) "o" else "n")
   if (kind == "qqnorm") {
     order_style <- function(x) {
       .plot_require(length(x) %in% c(1L, p$n_rows), "Use one style or one per original observation.")
@@ -57,12 +65,13 @@
   if (regression) {
     legend <- .chart_or(legend, p$legend)
     size <- points$size * size
-    palette <- .chart_or(dots$lcol, if (length(p$groups) == 1L) "#225879" else
-      grDevices::hcl.colors(length(p$groups), "Dark 3"))
+    palette <- .chart_or(dots$lcol, if (length(p$groups) == 1L) "black" else if (length(p$groups) <= length(.okabe_ito)) {
+      .okabe_ito[seq_along(p$groups)]
+    } else grDevices::hcl.colors(length(p$groups), "Dark 3"))
     .plot_require(length(palette) %in% c(1L, length(p$groups)), "Use one line colour or one per group.")
     palette <- rep_len(palette, length(p$groups))
-    if (group_colour) col <- palette[points$group_id]
-    if (group_fill) bg <- grDevices::adjustcolor(col, alpha.f = .4)
+    if (group_colour) col <- if (length(p$groups) == 1L) "black" else palette[points$group_id]
+    if (group_fill) bg <- if (length(p$groups) == 1L) "grey70" else grDevices::adjustcolor(col, alpha.f = .4)
     if (!is.null(p$levels)) {
       jitter <- .chart_or(dots$jitter, .2)
       width <- .chart_or(dots$box.width, .5)
@@ -91,16 +100,16 @@
     # Explicit limits preserve reversed axes. Supplying only the two end
     # points as data makes plot.default sort them back into increasing order.
     graphics::plot(NA_real_, NA_real_, xlim = xlim, ylim = ylim, type = "n",
-                   xlab = xlab, ylab = ylab, main = main, las = las,
+                   xlab = xlab, ylab = ylab, main = main, las = las, bty = bty,
                    xaxt = if (regression && !is.null(p$levels)) "n" else "s",
                    yaxt = if (radial || (regression && !is.null(p$axis))) "n" else "s")
-    if (radial) graphics::axis(2, at = p$atz)
+    if (radial) graphics::axis(2, at = p$atz, las = las)
   }
-  if (funnel && !is.null(dots$back)) {
+  if (funnel && !is.null(back) && !is.na(back)) {
     if (gg) {
       chart <- chart + ggplot2::geom_polygon(data = p$background, ggplot2::aes(x = .data$x, y = .data$y),
-                                              fill = dots$back)
-    } else graphics::polygon(p$background$x, p$background$y, col = dots$back, border = NA)
+                                              fill = back)
+    } else graphics::polygon(p$background$x, p$background$y, col = back, border = NA)
   }
   if (!is.null(polygon)) {
     if (gg) {
@@ -119,8 +128,8 @@
   }
   if (kind == "qqnorm" && !is.null(p$envelope)) {
     edge <- .chart_or(dots$col.envelope, "grey50")
-    paths(data.frame(x = e$x, y = e$lower), edge, 1, line_width)
-    paths(data.frame(x = e$x, y = e$upper), edge, 1, line_width)
+    paths(data.frame(x = e$x, y = e$lower), edge, 3, line_width)
+    paths(data.frame(x = e$x, y = e$upper), edge, 3, line_width)
   }
   if (radial) {
     for (arc in list(p$arc, p$ci_arc)) paths(data.frame(x = arc$x, y = arc$z), ink, 1, line_width)
@@ -145,16 +154,16 @@
     if (!is.null(p$axis)) {
       if (gg) {
         chart <- chart + ggplot2::scale_y_continuous(breaks = p$axis$y, labels = p$axis$label)
-      } else graphics::axis(2, at = p$axis$y, labels = p$axis$label)
+      } else graphics::axis(2, at = p$axis$y, labels = p$axis$label, las = las)
     }
     for (j in seq_along(p$groups)) {
       for (band in c("si", "pi", "ci")) {
         b <- p[[band]]
         if (is.null(b)) next
         z <- b[b$group_id == j, ]
-        alpha <- .chart_or(dots[[paste0("alpha.", band)]], switch(band, si = .15, pi = .2, ci = .4))
+        alpha <- .chart_or(dots[[paste0("alpha.", band)]], switch(band, si = .12, pi = .16, ci = .20))
         .chart_number(alpha, "interval transparency", 0, 1)
-        colour <- .chart_or(dots[[paste0("col.", band)]], palette[j])
+        colour <- .chart_or(dots[[paste0("col.", band)]], if (length(p$groups) == 1L) "grey50" else palette[j])
         fill <- .chart_or(dots$shade, TRUE)
         .plot_flag(fill, "shade")
         if (!is.null(p$levels)) {

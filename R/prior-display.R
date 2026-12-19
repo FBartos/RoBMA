@@ -204,9 +204,35 @@
   .linear_prior(a, mapped$weights, term, conditional, mapped$dynamic)
 }
 
+.prior_bounds_of <- function(parts, convert) {
+  lows <- highs <- numeric(length(parts))
+  for (i in seq_along(parts)) {
+    p <- parts[[i]]
+    lo <- p$law$lower
+    hi <- p$law$upper
+    if (is.null(lo)) lo <- -Inf
+    if (is.null(hi)) hi <- Inf
+    ends <- p$multiplier * c(lo, hi)
+    lo_m <- min(ends)
+    hi_m <- max(ends)
+    conv_end <- function(v) {
+      res <- tryCatch(convert(v)$value, error = function(e) v)
+      if (length(res) == 1L && !is.na(res)) res else v
+    }
+    c_lo <- conv_end(lo_m)
+    c_hi <- conv_end(hi_m)
+    if (is.finite(c_lo) && is.finite(c_hi) && c_lo > c_hi) {
+      tmp <- c_lo; c_lo <- c_hi; c_hi <- tmp
+    }
+    lows[i] <- if (is.na(c_lo)) -Inf else c_lo
+    highs[i] <- if (is.na(c_hi)) Inf else c_hi
+  }
+  c(min(lows), max(highs))
+}
+
 .prior_density_parts <- function(components, label, n, transform, window) {
   point <- vapply(components, function(part) part$law$distribution == "point", logical(1))
-  spikes <- curves <- NULL
+  spikes <- curves <- bounds <- NULL
   convert <- function(x) {
     if (is.list(transform)) {
       return(.effect_transform(x, transform$source, transform$to, transform$link, derivative = TRUE))
@@ -227,7 +253,19 @@
     if (singular && n %% 2L) n <- n + 1L
     grid <- lapply(smooth, function(p) {
       limits <- .curve_range(p$law)
-      p$multiplier * seq(limits[1L], limits[2L], length.out = n)
+      if (is.null(window) && n >= 100L && inherits(p$law, "bt_law") &&
+          p$law$distribution %in% c("cauchy", "t", "gamma", "invgamma", "lognormal", "moment", "invmoment")) {
+        n_q <- min(n %/% 2L, 250L)
+        n_lin <- max(2L, n - n_q)
+        base_g <- seq(limits[1L], limits[2L], length.out = n_lin)
+        q_pts <- tryCatch(BayesTools::bt_quantile(p$law, seq(0.01, 0.99, length.out = n_q)),
+                          error = function(e) numeric())
+        q_pts <- q_pts[is.finite(q_pts) & q_pts >= limits[1L] & q_pts <= limits[2L]]
+        base_g <- sort(unique(c(base_g, q_pts)))
+      } else {
+        base_g <- seq(limits[1L], limits[2L], length.out = n)
+      }
+      p$multiplier * base_g
     })
     x <- if (is.null(window)) sort(unique(unlist(grid, use.names = FALSE))) else
       seq(window[1L], window[2L], length.out = n)
@@ -271,8 +309,10 @@
       .plot_error("The requested prior grid is not finite. Supply a narrower prior_range.")
     }
     curves <- data.frame(x = image, y = y / jacobian, group = label)
+    b <- .prior_bounds_of(smooth, convert)
+    bounds <- data.frame(group = label, lower = b[1L], upper = b[2L], stringsAsFactors = FALSE)
   }
-  list(curves = curves, spikes = spikes)
+  list(curves = curves, spikes = spikes, bounds = bounds)
 }
 
 .prior_record <- function(object, parameter, options) {
@@ -376,11 +416,64 @@
   })
   curves <- do.call(rbind, lapply(layers, "[[", "curves"))
   spikes <- do.call(rbind, lapply(layers, "[[", "spikes"))
+  bounds <- do.call(rbind, Filter(Negate(is.null), lapply(layers, "[[", "bounds")))
   ratio <- if (!is.null(curves) && !is.null(spikes) && any(curves$y > 0)) {
     max(curves$y) / max(spikes$mass)
   } else 1
   if (!is.null(spikes)) spikes$y <- ratio * spikes$mass
-  list(labels = labels, curves = curves, spikes = spikes, ratio = ratio, conditional = opts$conditional)
+  display <- NULL
+  if (length(parts) == 1L) {
+    if (!identical(transform, "identity")) {
+      nm <- if (identical(labels[1L], "prior") && inherits(object, "bt_law")) "Value" else labels[1L]
+      tag <- if (is.list(transform)) {
+        if (!is.null(transform$link) && !identical(transform$link, "identity")) {
+          paste0(transform$to, ", ", transform$link)
+        } else transform$to
+      } else transform
+      display <- list(text = paste0(nm, " (", tag, ")"))
+    } else {
+      comps <- parts[[1L]]
+      if (length(comps) == 1L && comps[[1L]]$multiplier == 1 && inherits(comps[[1L]]$law, "bt_law") &&
+          !inherits(comps[[1L]]$law, c("bt_mixture", "bt_correlation", "structured_law", "bt_dirichlet"))) {
+        law <- comps[[1L]]$law
+        dist <- law$distribution
+        params <- law$parameters
+        if (identical(dist, "t") && isTRUE(all.equal(params$df, 1))) {
+          dist <- "cauchy"
+          params <- params[setdiff(names(params), "df")]
+        }
+        family <- switch(dist, point = "Spike", normal = "Normal", t = "Student-t",
+                         cauchy = "Cauchy", laplace = "Laplace", lognormal = "Lognormal",
+                         gamma = "Gamma", invgamma = "InvGamma", exp = "Exp",
+                         beta = "Beta", uniform = "Uniform", moment = "MOM",
+                         invmoment = "iMOM", dist)
+        trunc <- .law_is_truncated(law)
+        display <- list(
+          name = if (identical(labels[1L], "prior") && inherits(object, "bt_law")) "" else labels[1L],
+          family = family,
+          params = paste(vapply(params, .fmt_prior_num, "", digits = 2L), collapse = ", "),
+          truncated = trunc,
+          lower = if (trunc) .fmt_prior_num(law$lower, 2L) else "",
+          upper = if (trunc) .fmt_prior_num(law$upper, 2L) else "",
+          lower_inf = trunc && is.infinite(law$lower),
+          upper_inf = trunc && is.infinite(law$upper),
+          lower_neg = trunc && is.infinite(law$lower) && law$lower < 0
+        )
+      } else {
+        text <- vapply(comps, function(p) {
+          factor <- if (p$multiplier != 1) paste0(.fmt_prior_num(p$multiplier, 2L), " * ") else ""
+          mass <- if (p$mass != 1) paste0("(", .fmt_prior_num(p$mass, 2L), ") ") else ""
+          paste0(mass, factor, .prior_label(p$law, 2L))
+        }, "")
+        nm <- if (identical(labels[1L], "prior") && inherits(object, "bt_law")) "" else labels[1L]
+        display <- list(text = if (nzchar(nm)) paste0(nm, " ~ ", paste(text, collapse = " + ")) else paste(text, collapse = " + "))
+      }
+    }
+  }
+  out <- list(labels = labels, curves = curves, spikes = spikes, ratio = ratio, conditional = opts$conditional)
+  if (!is.null(bounds)) out$bounds <- bounds
+  if (!is.null(display)) out$display <- display
+  out
 }
 
 .validate_prior_panel <- function(payload) {
@@ -419,7 +512,42 @@
                     all(block$y == payload$ratio * block$mass), "Invalid prior point masses.")
     }
   }
+  if (!is.null(payload$bounds)) {
+    b <- payload$bounds
+    .plot_require(is.data.frame(b) && identical(names(b), c("group", "lower", "upper")) &&
+                  is.character(b$group) && is.numeric(b$lower) && is.numeric(b$upper) &&
+                  !anyNA(b$group) && !anyNA(b$lower) && !anyNA(b$upper) &&
+                  all(b$group %in% payload$labels) && all(b$lower <= b$upper),
+                  "Invalid prior support bounds.")
+  }
   invisible(NULL)
+}
+
+.prior_xlab_expr <- function(display, fallback) {
+  if (is.null(display)) return(fallback)
+  if (!is.null(display$text)) return(display$text)
+  if (is.null(display$family)) return(fallback)
+  fam <- display$family
+  prm <- paste0("(", display$params, ")")
+  nm <- if (nzchar(display$name)) paste0(display$name, " ~ ") else ""
+  if (isTRUE(display$truncated)) {
+    lo_expr <- if (isTRUE(display$lower_inf)) {
+      if (isTRUE(display$lower_neg)) quote(-infinity) else quote(infinity)
+    } else display$lower
+    hi_expr <- if (isTRUE(display$upper_inf)) quote(infinity) else display$upper
+    sub_expr <- bquote("[" * .(lo_expr) * ", " * .(hi_expr) * "]")
+    if (nzchar(nm)) {
+      bquote(.(nm) * italic(.(fam)) * .(prm)[.(sub_expr)])
+    } else {
+      bquote(italic(.(fam)) * .(prm)[.(sub_expr)])
+    }
+  } else {
+    if (nzchar(nm)) {
+      bquote(.(nm) * italic(.(fam)) * .(prm))
+    } else {
+      bquote(italic(.(fam)) * .(prm))
+    }
+  }
 }
 
 .draw_prior_panel <- function(payload, plot_type, ..., main = NULL, xlab = NULL, ylab = NULL,
@@ -430,7 +558,10 @@
     if (!weights && is.null(ylab)) ylab <- "Effect-size shift"
     return(.draw_bias_panel(payload, weights, gg, col, main, xlab, ylab, xlim, ylim, ...))
   }
-  if (is.null(xlab)) xlab <- if (length(payload$labels) == 1L) payload$labels else "Value"
+  if (is.null(xlab)) {
+    fallback <- if (length(payload$labels) == 1L) payload$labels else "Value"
+    xlab <- .prior_xlab_expr(payload$display, fallback)
+  }
   if (is.null(ylab)) ylab <- if (is.null(payload$curves)) "Probability" else "Density"
   if (is.null(legend)) legend <- length(payload$labels) > 1L
   .plot_flag(legend, "legend")
@@ -451,20 +582,20 @@ plot_prior <- function(x, ...) UseMethod("plot_prior")
   list(silent = silent, digits = digits)
 }
 
-.prior_label <- function(x, digits = 2L) {
+.prior_label <- function(x, digits = 2L, show_contrast = TRUE) {
   if (inherits(x, "bias_mechanism")) {
     if (x$kind == "selection") {
-      return(paste(x$side, "weights", paste(signif(x$steps, digits), collapse = ", ")))
+      return(paste0(x$side, " weights: ", paste(.fmt_prior_num(x$steps, digits), collapse = ", ")))
     }
-    return(if (x$kind == "none") "None" else paste(x$kind, .law_label(x$law, digits = digits)))
+    return(if (x$kind == "none") "None" else paste0(x$kind, ": ", .law_label(x$law, digits = digits)))
   }
   if (x$distribution %in% c("bt_linear", "integrated", "beta_product_scale", "scale_shift", "mapped", "product", "rotation", "direction")) return(x$label)
-  if (inherits(x, "bt_dirichlet")) return(paste("Dirichlet", paste(x$parameters$alpha, collapse = ", ")))
+  if (inherits(x, "bt_dirichlet")) return(paste0("Dirichlet(", paste(.fmt_prior_num(x$parameters$alpha, digits), collapse = ", "), ")"))
   if (inherits(x, "structured_law")) {
     if (x$distribution == "ordered") {
       allocation <- if (is.null(x$allocation)) "flat Dirichlet" else if (is.numeric(x$allocation)) {
-        paste("fixed shares", paste(x$allocation, collapse = ", "))
-      } else paste("Dirichlet", paste(x$allocation$alpha, collapse = ", "))
+        paste("fixed shares", paste(.fmt_prior_num(x$allocation, digits), collapse = ", "))
+      } else paste0("Dirichlet(", paste(.fmt_prior_num(x$allocation$alpha, digits), collapse = ", "), ")")
       return(paste(x$contrast, "total", .law_label(x$total, digits = digits), allocation))
     }
     if (!is.null(x$factor_law)) {
@@ -472,12 +603,12 @@ plot_prior <- function(x, ...) UseMethod("plot_prior")
       scalar$parameters$scale <- scalar$parameters$scale * x$multiplier
       return(paste(x$contrast, "multivariate", .law_label(scalar, digits = digits)))
     }
-    scale <- if (is.numeric(x$scale)) x$scale else .law_label(x$scale, digits = digits)
-    if (x$multiplier != 1) scale <- paste(scale, "coefficient multiplier", x$multiplier)
+    scale <- if (is.numeric(x$scale)) .fmt_prior_num(x$scale, digits) else .law_label(x$scale, digits = digits)
+    if (x$multiplier != 1) scale <- paste(scale, "coefficient multiplier", .fmt_prior_num(x$multiplier, digits))
     return(paste(x$family, "global scale", scale,
-                 if (!is.null(x$slab_scale)) paste("slab scale", x$slab_scale, "df", x$slab_df) else ""))
+                 if (!is.null(x$slab_scale)) paste("slab scale", .fmt_prior_num(x$slab_scale, digits), "df", .fmt_prior_num(x$slab_df, digits)) else ""))
   }
-  .law_label(x, x$contrast, digits)
+  .law_label(x, if (show_contrast) x$contrast else NULL, digits)
 }
 
 print_prior.bt_law <- function(x, ...) {
@@ -501,12 +632,13 @@ print_prior.bias_mechanism <- print_prior.bt_law
   out <- lapply(names(parts), function(label) {
     terms <- parts[[label]]
     if (!silent) {
+      show_contrast <- length(parts) == 1L && !grepl("[", label, fixed = TRUE)
       text <- vapply(terms, function(p) {
-        factor <- if (p$multiplier != 1) paste0(signif(p$multiplier, digits), " * ") else ""
-        mass <- if (p$mass != 1) paste0("(", signif(p$mass, digits), ") ") else ""
-        paste0(mass, factor, .prior_label(p$law, digits))
+        factor <- if (p$multiplier != 1) paste0(.fmt_prior_num(p$multiplier, digits), " * ") else ""
+        mass <- if (p$mass != 1) paste0("(", .fmt_prior_num(p$mass, digits), ") ") else ""
+        paste0(mass, factor, .prior_label(p$law, digits, show_contrast = show_contrast))
       }, "")
-      cat(label, paste(text, collapse = " + "), "\n")
+      cat(label, ": ", paste(text, collapse = " + "), "\n", sep = "")
     }
     if (length(terms) == 1L && terms[[1L]]$multiplier == 1) return(terms[[1L]]$law)
     terms
@@ -544,14 +676,14 @@ print_prior.bias_mechanism <- print_prior.bt_law
   digits <- settings$digits
   fmt_parts <- function(parts) {
     text <- vapply(parts, function(p) {
-      factor <- if (p$multiplier != 1) paste0(signif(p$multiplier, digits), " * ") else ""
-      mass <- if (p$mass != 1) paste0("(", signif(p$mass, digits), ") ") else ""
+      factor <- if (p$multiplier != 1) paste0(.fmt_prior_num(p$multiplier, digits), " * ") else ""
+      mass <- if (p$mass != 1) paste0("(", .fmt_prior_num(p$mass, digits), ") ") else ""
       paste0(mass, factor, .prior_label(p$law, digits))
     }, "")
     paste(text, collapse = " + ")
   }
   fmt_id <- function(id) fmt_parts(.coordinate_prior(a, id))
-  fmt_num <- function(v) paste(signif(v, digits), collapse = ", ")
+  fmt_num <- function(v) paste(.fmt_prior_num(v, digits), collapse = ", ")
   sigma_name <- function(lbl) {
     if (grepl("^[A-Za-z][A-Za-z0-9_]*$", lbl)) paste0("sigma_", lbl) else paste0("sigma[", lbl, "]")
   }
@@ -565,7 +697,7 @@ print_prior.bias_mechanism <- print_prior.bt_law
         plan$laws[[paste0("share", q - 1L)]]$parameters$beta
       )
       mult <- plan$variance_multiplier
-      mult_str <- if (!is.null(mult) && mult != 1) paste0(signif(mult, digits), " * ") else ""
+      mult_str <- if (!is.null(mult) && mult != 1) paste0(.fmt_prior_num(mult, digits), " * ") else ""
       out <- c(out, paste0(indent, "w ~ Dirichlet(", fmt_num(alpha), ")"))
       lbls <- .sd_labels(plan)
       for (k in seq_len(q)) {
@@ -579,12 +711,12 @@ print_prior.bias_mechanism <- print_prior.bt_law
       if (lead > 1L && length(plan$units)) {
         id_units <- vapply(Filter(function(u) length(u$columns) > 1L, plan$units), "[[", "", "label")
         out <- c(out, paste0(
-          indent, "R ~ LKJ-vine(eta = ", signif(plan$lkj_eta, digits),
+          indent, "R ~ LKJ-vine(eta = ", .fmt_prior_num(plan$lkj_eta, digits),
           ", fixed identity block on ", paste(id_units, collapse = ", "),
           " [dim ", lead, "])"
         ))
       } else {
-        out <- c(out, paste0(indent, "R ~ LKJ(eta = ", signif(plan$lkj_eta, digits), ")"))
+        out <- c(out, paste0(indent, "R ~ LKJ(eta = ", .fmt_prior_num(plan$lkj_eta, digits), ")"))
       }
     }
     out
@@ -661,7 +793,7 @@ print_prior.bias_mechanism <- print_prior.bt_law
     }
     for (k in seq_len(2L)) {
       gate_note <- if (length(a$mv$switches) && keys[k] %in% names(a$mv$switches)) {
-        paste0(" [inclusion: ", signif(a$model$inclusion[[a$mv$switches[[keys[k]]]]], digits), "]")
+        paste0(" [inclusion: ", .fmt_prior_num(a$model$inclusion[[a$mv$switches[[keys[k]]]]], digits), "]")
       } else ""
       lines <- c(lines, paste0("    ", sigma_name(keys[k]), " = sigma_total * sqrt(w[", k, "])", gate_note))
     }
@@ -701,10 +833,10 @@ print_prior.bias_mechanism <- print_prior.bt_law
         lines <- c(lines, paste0("    ", anchor, " = ", sigma_name(parent_lbl)))
       }
       lines <- c(lines, paste0("    w ~ Dirichlet(", fmt_num(entry$alpha), ")"))
-      mult_str <- if (entry$multiplier != 1) paste0(signif(entry$multiplier, digits), " * ") else ""
+      mult_str <- if (entry$multiplier != 1) paste0(.fmt_prior_num(entry$multiplier, digits), " * ") else ""
       for (k in seq_along(entry$labels)) {
         gate_note <- if (nzchar(entry$gates[k])) {
-          paste0(" [inclusion: ", signif(a$model$inclusion[[entry$gates[k]]], digits), "]")
+          paste0(" [inclusion: ", .fmt_prior_num(a$model$inclusion[[entry$gates[k]]], digits), "]")
         } else ""
         lines <- c(lines, paste0("    ", sigma_name(entry$labels[k]), " = ", anchor,
                                  " * sqrt(", mult_str, "w[", k, "])", gate_note))

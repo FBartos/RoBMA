@@ -326,12 +326,16 @@ summary.zplot_brma <- function(object, probs = c(.025, .975), ...) {
 }
 
 print.summary.zplot_brma <- function(x, ...) {
+  dots <- list(...)
+  digits <- if ("digits" %in% names(dots)) dots$digits else 3L
+  dots$digits <- NULL
   observed <- attr(x$estimates, "observed")
   cat("Zplot estimates\n", observed[["significant"]], " of ", observed[["observed"]],
       " observed estimates are significant.\n", sep = "")
   if (!is.null(x$target$missing_count_reason)) cat(x$target$missing_count_reason, "\n")
   cat("Predictive conditioning depth: ", x$target$conditioning_depth, ".\n", sep = "")
-  print(x$estimates, ...)
+  .print_formatted_table(.format_robma_table(x$estimates, digits = digits, rename = FALSE),
+                         default_row_names = TRUE, dots = dots)
   invisible(x)
 }
 print.zplot_brma <- function(x, ...) {
@@ -596,7 +600,7 @@ zplot.zplot_brma <- function(object, ...) plot.zplot_brma(object, ...)
   .plot_flag(data_only, "as_data")
   dots$as_data <- NULL
   style <- c("main","xlab","ylab","xlim","ylim","lty","lwd","col.fill","col","color","colour",
-             "linewidth","linetype","fill","alpha")
+             "linewidth","linetype","fill","alpha","bty","las")
   options <- dots[setdiff(names(dots), style)]
   args <- c(list(object, kind), supplied, options)
   panel <- do.call(prepare_plot, args, quote = TRUE)
@@ -647,9 +651,9 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
 .z_layers <- function(values, gg, interval, style, default) {
   .data <- NULL
   ink <- .chart_or(style[["col"]], default)
-  fill <- .chart_or(style$col.fill, grDevices::adjustcolor(ink, alpha.f = .chart_or(style$alpha, .18)))
+  fill <- .chart_or(style$col.fill, grDevices::adjustcolor(ink, alpha.f = .chart_or(style$alpha, .30)))
   type <- .chart_or(style$lty, 1)
-  width <- .chart_or(style$lwd, if (gg) .5 else 1)
+  width <- .chart_or(style$lwd, if (gg) .7 else 2)
   if (gg) {
     ribbon <- if (interval) ggplot2::geom_ribbon(data = values,
       mapping = ggplot2::aes(x = .data$x, ymin = .data$y_lCI, ymax = .data$y_uCI),
@@ -668,7 +672,9 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
   add <- .chart_or(dots$add, FALSE)
   .plot_flag(add, "add")
   if (add && gg && kind == "zplot_hist") .plot_error("Combine ggplot histogram and line layers with '+'.")
-  dots$add <- NULL
+  las <- .chart_or(dots$las, 1)
+  bty <- .chart_or(dots$bty, "n")
+  dots$add <- dots$las <- dots$bty <- NULL
   if (!is.null(col)) dots$col <- col
   global <- .layer_style(dots, .layer_style(p$style$all))
   if (kind == "zplot_lines") {
@@ -678,15 +684,18 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
   fitted_ci <- isTRUE(p$target$fitted$plot_ci)
   extrapolated_ci <- isTRUE(p$target$extrapolated$plot_ci)
   if (is.null(xlim)) xlim <- range(bars$x - bars$breaks/2, bars$x + bars$breaks/2)
-  if (is.null(xlab)) xlab <- "Z statistic"
+  if (is.null(xlab)) xlab <- "Z-Statistic"
   if (is.null(ylab)) ylab <- "Density"
   hist <- .layer_style(p$style$histogram, global)
-  boundary <- .chart_or(hist[["col"]], "white")
-  fill <- .chart_or(hist$col.fill, "#ADC5D3")
-  if (!is.null(hist$alpha)) fill <- grDevices::adjustcolor(fill, alpha.f = hist$alpha)
+  boundary <- .chart_or(hist[["col"]], "gray60")
+  fill <- .chart_or(hist$col.fill, NA)
+  if (!is.null(hist$alpha) && any(!is.na(fill))) {
+    ok <- !is.na(fill)
+    fill[ok] <- grDevices::adjustcolor(fill[ok], alpha.f = hist$alpha)
+  }
   style <- .layer_style(p$style$thresholds, global)
-  limits <- .chart_or(style[["col"]], "#A24537")
-  type <- .chart_or(style$lty, 2)
+  limits <- .chart_or(style[["col"]], "red")
+  type <- .chart_or(style$lty, 3)
   width <- .chart_or(style$lwd, if (gg) .5 else 1)
   if (gg) {
     .data <- NULL
@@ -703,18 +712,19 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
     if (!add) {
       if (is.null(ylim)) ylim <- c(0, 1.05 * max(c(bars$density, p$fitted$y, p$extrapolated$y,
         if (fitted_ci) p$fitted$y_uCI, if (extrapolated_ci) p$extrapolated$y_uCI)))
-      graphics::plot(xlim, ylim, type = "n", xlab = xlab, ylab = ylab, main = main, yaxs = "i")
+      graphics::plot(xlim, ylim, type = "n", xlab = xlab, ylab = ylab, main = main,
+                     yaxs = "i", bty = bty, las = las)
     }
     graphics::rect(bars$x - bars$breaks/2, 0, bars$x + bars$breaks/2, bars$density,
                    border = boundary, col = fill, lty = .chart_or(hist$lty, 1), lwd = .chart_or(hist$lwd, 1))
     if (length(p$thresholds)) graphics::abline(v = p$thresholds, col = limits, lty = type, lwd = width)
   }
   if (!is.null(p$fitted)) {
-    layers <- .z_layers(p$fitted, gg, fitted_ci, .layer_style(p$style$fit, global), "#245A87")
+    layers <- .z_layers(p$fitted, gg, fitted_ci, .layer_style(p$style$fit, global), "black")
     if (gg) chart <- chart + layers
   }
   if (!is.null(p$extrapolated)) {
-    layers <- .z_layers(p$extrapolated, gg, extrapolated_ci, .layer_style(p$style$extrapolation, global), "#B75030")
+    layers <- .z_layers(p$extrapolated, gg, extrapolated_ci, .layer_style(p$style$extrapolation, global), "blue")
     if (gg) chart <- chart + layers
   }
   if (gg) return(chart)

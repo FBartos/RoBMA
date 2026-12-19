@@ -254,7 +254,7 @@
   # heterogeneous conditional rows into the same rectangular projection.
   display <- .density_values(object, fit, parameter, conditional, standardized)
   retained <- integer(length(display$labels))
-  lines <- spikes <- list()
+  lines <- spikes <- bounds_list <- list()
   for (j in seq_along(display$labels)) {
     keep <- if (conditional) display$included[, j] else rep(TRUE, nrow(display$values))
     if (!is.null(display$defined)) keep <- keep & display$defined
@@ -279,15 +279,21 @@
     grid <- .kernel_grid(continuous, bounds)
     lines[[length(lines) + 1L]] <- data.frame(x = grid$x, y = grid$y * (length(continuous) / n),
                                              group = label)
+    bounds_list[[length(bounds_list) + 1L]] <- data.frame(
+      group = label, lower = bounds[1L], upper = bounds[2L], stringsAsFactors = FALSE
+    )
   }
   curves <- do.call(rbind, lines)
   points <- do.call(rbind, spikes)
+  bounds_df <- if (length(bounds_list)) do.call(rbind, bounds_list)
   ratio <- if (length(lines) && length(spikes)) max(curves$y) / max(points$mass) else 1
   if (length(spikes)) points$y <- ratio * points$mass
-  list(labels = display$labels, curves = curves, spikes = points, ratio = ratio,
-       conditional = conditional || any(retained < nrow(fit$draws)),
-       retained = if (length(unique(retained)) == 1L) retained[1L] else retained,
-       total = nrow(fit$draws))
+  out <- list(labels = display$labels, curves = curves, spikes = points, ratio = ratio,
+              conditional = conditional || any(retained < nrow(fit$draws)),
+              retained = if (length(unique(retained)) == 1L) retained[1L] else retained,
+              total = nrow(fit$draws))
+  if (!is.null(bounds_df)) out$bounds <- bounds_df
+  out
 }
 
 # Indicators describe joint model states. A switch is a change between
@@ -353,6 +359,46 @@
   list(labels = label, values = value)
 }
 
+.diagnostic_prior_title <- function(object, parameter) {
+  if (!inherits(object, "brma")) return(NULL)
+  param <- if (parameter == "intercept") "mu" else if (startsWith(parameter, "scale:")) substring(parameter, 7L) else parameter
+  comp <- if (startsWith(parameter, "scale:")) "scale" else if (parameter %in% c("PET", "PEESE")) "bias" else
+    if (parameter == "rho") "random" else if (parameter == "intercept") "mods" else "auto"
+  parts <- tryCatch(.prior_request(object, param, comp, FALSE, FALSE), error = function(e) NULL)
+  if (is.null(parts) || inherits(parts, "bias_prior_band") || is.null(names(parts)) || length(parts) != 1L) {
+    return(NULL)
+  }
+  comps <- parts[[1L]]
+  if (!is.list(comps) || !length(comps)) return(NULL)
+  text <- vapply(comps, function(p) {
+    factor <- if (p$multiplier != 1) paste0(.fmt_prior_num(p$multiplier, 2L), " * ") else ""
+    mass <- if (length(comps) > 1L && p$mass != 1) paste0("(", .fmt_prior_num(p$mass, 2L), ") ") else ""
+    paste0(mass, factor, .prior_label(p$law, 2L))
+  }, "")
+  paste(text, collapse = " + ")
+}
+
+.default_posterior_xlab <- function(parameter, marginal = FALSE, output_measure = NULL, transform = NULL) {
+  base <- if (marginal || parameter %in% c("intercept", "mu", "effect", "mu_intercept")) {
+    "Effect Size"
+  } else if (parameter %in% c("tau", "heterogeneity", "tau_total")) {
+    "Heterogeneity"
+  } else if (parameter == "rho") {
+    "Heterogeneity Allocation"
+  } else if (startsWith(parameter, "scale:")) {
+    paste0("Heterogeneity: ", substring(parameter, 7L))
+  } else {
+    parameter
+  }
+  if (!is.null(output_measure)) {
+    paste0(base, " (", output_measure, ")")
+  } else if (!is.null(transform) && !identical(tolower(transform), "identity")) {
+    paste0(base, " (", tolower(transform), ")")
+  } else {
+    base
+  }
+}
+
 .trace_panel <- function(object, fit, parameter, options) {
   .plot_choice(options$type, c("trace","density","autocorrelation"), "type")
   .plot_choice(options$statistic, c("inclusion", "component", "switching", "value"), "statistic")
@@ -403,8 +449,16 @@
   # Panel and chain identity are independent of the displayed legend.
   separate <- .chart_or(options$individual, parameter == "omega" || options$statistic == "component")
   .plot_flag(separate, "individual")
-  list(labels = unique(values$group), values = values, statistic = options$statistic, type = options$type,
-       panels = unique(values$coordinate), individual = separate && length(unique(values$coordinate)) > 1L)
+  out <- list(labels = unique(values$group), values = values, statistic = options$statistic, type = options$type,
+              panels = unique(values$coordinate), individual = separate && length(unique(values$coordinate)) > 1L)
+  if (options$statistic == "value") {
+    if (parameter == "intercept") out$ylab_default <- "mu"
+    if (length(out$panels) == 1L) {
+      title <- .diagnostic_prior_title(object, parameter)
+      if (is.character(title) && length(title) == 1L && nzchar(title)) out$main_default <- title
+    }
+  }
+  out
 }
 
 # Only named preparation options are accepted. Graphical options are supplied
@@ -522,7 +576,11 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
         if (is.null(result$levels)) result <- .factor_series(result, fit, parameter, options$level, options$individual)
         else result$individual <- options$individual
       }
-      .transform_posterior(result, object, parameter, options$output_measure, options$transform)
+      result <- .transform_posterior(result, object, parameter, options$output_measure, options$transform)
+      out_measure <- if (marginal && is.null(options$output_measure) && is.null(options$transform)) object$output_measure else options$output_measure
+      out_transform <- if (marginal && is.null(options$output_measure) && is.null(options$transform)) object$transform else options$transform
+      result$xlab_default <- .default_posterior_xlab(parameter, marginal, out_measure, out_transform)
+      result
     }
   )
   .plot_record(fit$source, kind, parameter, payload)
@@ -532,7 +590,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
   if (length(panel$retained) > 1L) panel$retained <- panel$retained[index]
   panel$labels <- panel$labels[index]
   if (!is.null(panel$levels)) panel$levels <- panel$levels[index]
-  for (field in c("curves", "spikes")) {
+  for (field in c("curves", "spikes", "bounds")) {
     block <- panel[[field]]
     if (is.null(block)) next
     block <- block[block$group %in% panel$labels, , drop = FALSE]
@@ -687,6 +745,12 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
                   (p$type != "density" || all(p$values$y >= 0)) &&
                   (p$statistic == "value" || all(p$values$y >= 0 & p$values$y <= 1)),
                   "Invalid diagnostic trace.")
+    for (fld in c("xlab_default", "ylab_default", "main_default")) {
+      if (!is.null(p[[fld]])) {
+        .plot_require(is.character(p[[fld]]) && length(p[[fld]]) == 1L && !is.na(p[[fld]]),
+                      "Invalid default diagnostic plot label.")
+      }
+    }
   } else {
     .plot_flag(p$conditional, "conditional")
     if (!is.null(p$prior)) {
@@ -697,6 +761,20 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
       .plot_flag(p$individual, "individual")
       .plot_require(is.character(p$levels) && !anyNA(p$levels) && !anyDuplicated(p$levels) &&
                     length(p$levels) == length(p$labels), "Invalid factor levels.")
+    }
+    if (!is.null(p$bounds)) {
+      b <- p$bounds
+      .plot_require(is.data.frame(b) && identical(names(b), c("group", "lower", "upper")) &&
+                    is.character(b$group) && is.numeric(b$lower) && is.numeric(b$upper) &&
+                    !anyNA(b$group) && !anyNA(b$lower) && !anyNA(b$upper) &&
+                    all(b$group %in% p$labels) && all(b$lower <= b$upper),
+                    "Invalid density support bounds.")
+    }
+    for (fld in c("xlab_default", "ylab_default", "main_default")) {
+      if (!is.null(p[[fld]])) {
+        .plot_require(is.character(p[[fld]]) && length(p[[fld]]) == 1L && !is.na(p[[fld]]),
+                      "Invalid default plot label.")
+      }
     }
     .plot_require(!anyDuplicated(p$labels) && finite(p$total) && length(p$total) == 1L &&
                   p$total == floor(p$total) && finite(p$retained) && all(p$retained == floor(p$retained)) &&

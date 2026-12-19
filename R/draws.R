@@ -257,7 +257,9 @@ print.brma_samples <- function(x, probs = NULL, ...) {
 }
 
 print.summary.brma_samples <- function(x, probs = NULL, ...) {
-
+  dots <- list(...)
+  digits <- if (is.null(dots$digits)) 3L else dots$digits
+  dots$digits <- NULL
   title <- attr(x, "title", exact = TRUE)
   table <- as.data.frame(x)
   if (!is.null(probs)) {
@@ -267,8 +269,15 @@ print.summary.brma_samples <- function(x, probs = NULL, ...) {
     table <- table[c("component", "parameter", "Mean", "Median", wanted)]
   }
   names(table) <- sub("^PI_", "PI ", sub("^CI_", "", names(table)))
-  if (!is.null(title)) cat(title, "\n")
-  print(table, row.names = FALSE, ...)
+  use_rownames <- !is.null(table$parameter) && !anyNA(table$parameter) && !anyDuplicated(table$parameter) &&
+    length(unique(table$component)) <= 1L
+  if (use_rownames) {
+    rownames(table) <- table$parameter
+    table <- table[setdiff(names(table), c("component", "parameter"))]
+  }
+  display <- .format_robma_table(table, digits = digits, rename = FALSE)
+  if (!is.null(title)) cat("\n", title, "\n", sep = "")
+  .print_formatted_table(display, default_row_names = use_rownames, dots = dots)
   invisible(x)
 }
 
@@ -320,6 +329,15 @@ as.data.frame.brma_samples_list <- function(x, row.names = NULL, optional = FALS
 }
 
 print.brma_samples_list <- function(x, ...) {
-  print(as.data.frame(x, ...), row.names = FALSE)
+  dots <- list(...)
+  digits <- if (is.null(dots$digits)) 3L else dots$digits
+  dots$digits <- NULL
+  print_keys <- intersect(names(dots), c("quote", "right", "row.names", "na.print", "max"))
+  print_dots <- dots[print_keys]
+  df_dots <- dots[setdiff(names(dots), print_keys)]
+  table <- do.call(as.data.frame, c(list(x), df_dots))
+  names(table) <- sub("^PI_", "PI ", sub("^CI_", "", names(table)))
+  display <- .format_robma_table(table, digits = digits, rename = FALSE)
+  .print_formatted_table(display, default_row_names = FALSE, dots = print_dots)
   invisible(x)
 }

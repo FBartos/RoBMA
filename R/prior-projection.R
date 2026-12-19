@@ -669,7 +669,11 @@
       stats::uniroot(function(x) .integrated_values(law, x, FALSE) - p, bounds, tol = 1e-6)$root
     }, 0))
   }
-  limits <- BayesTools::bt_quantile(law, c(.001, .999))
+  q <- switch(law$distribution,
+    cauchy = , t = , gamma = , invgamma = , moment = , invmoment = 0.01,
+    0.001
+  )
+  limits <- BayesTools::bt_quantile(law, c(q, 1 - q))
   for (i in 1:2) {
     bound <- c(law$lower, law$upper)[i]
     if (is.finite(bound) && is.finite(BayesTools::bt_log_density(law, bound))) limits[i] <- bound
@@ -784,9 +788,7 @@
       }
       return(parts)
     }
-    if (length(active) == 1L) {
-      return(.coordinate_prior(a, names(active), conditional, active[[1L]]))
-    }
+    if (length(active) == 1L) return(.coordinate_prior(a, names(active), conditional, active[[1L]]))
     law <- BayesTools::bt_linear_law(a$model, active, conditional = conditional, event = event)
     lapply(seq_len(nrow(law)), function(j) {
       component <- if (law$sd[j] == 0) prior("point", list(law$mean[j])) else

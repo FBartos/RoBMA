@@ -166,8 +166,31 @@
   prefix <- if (a$kind == "RoBMA") "Robust Bayesian Model-Averaged" else if (a$averaged) {
     "Bayesian Model-Averaged"
   } else "Bayesian"
-  model <- if (a$has_mods) "Mixed-Effect" else "Random-Effects"
-  paste0(prefix, " ", model, " Model (k = ", length(a$y), ")")
+  scope <- if (!is.null(a$mv)) "Multivariate" else if (isTRUE(a$multilevel)) "Multilevel" else ""
+  fixed_tau <- !a$averaged && is.null(a$scale) && is.null(a$component_scale) && is.null(a$mv) &&
+    !is.null(a$priors$tau) && identical(a$priors$tau$distribution, "point") &&
+    isTRUE(a$priors$tau$parameters$location == 0)
+  model <- if (!is.null(a$scale) && !a$averaged) {
+    "Location-Scale"
+  } else if (a$has_mods) {
+    "Mixed-Effect"
+  } else if (fixed_tau) {
+    "Fixed-Effect"
+  } else {
+    "Random-Effects"
+  }
+  bias_tag <- ""
+  if (!a$averaged && !is.null(a$bias) && length(a$bias$branches) == 1L) {
+    bias_tag <- switch(a$bias$kind[1L], PET = "PET", PEESE = "PEESE", selection = "Selection", "")
+  }
+  parts <- c(prefix, scope, model, bias_tag, "Model")
+  parts <- parts[nzchar(parts)]
+  size <- if (isTRUE(a$multilevel) && is.null(a$mv) && !is.null(a$cluster)) {
+    paste0("(k = ", length(a$y), ", clusters = ", length(unique(a$cluster)), ")")
+  } else {
+    paste0("(k = ", length(a$y), ")")
+  }
+  paste(c(parts, size), collapse = " ")
 }
 
 # Display every term through the same map used by marginal inference. Bias
@@ -340,7 +363,8 @@
       bins <- seq_len(length(cuts) - 1L)
       labels <- paste0("omega[", cuts[bins], ",", cuts[bins + 1L], "]")
       values <- a$draws[, sprintf("omega[%d]", bins), drop = FALSE]
-      blocks$omega <- list(values = values, labels = labels, event = branch == "selection", section = "bias")
+      blocks$omega <- list(values = values, labels = labels, event = branch == "selection", section = "bias",
+                           side = if (two) "two-sided" else "one-sided")
     }
     for (term in intersect(c("PET", "PEESE"), a$bias$kind)) {
       blocks[[term]] <- list(values = a$draws[, term, drop = FALSE], labels = term,
@@ -415,6 +439,12 @@ coef.brma <- function(object, ...) {
                                       paste(labels[is.na(table$Mean)], collapse = ", "))
   }
   for (block in blocks) {
+    if (!is.null(block$side)) {
+      attr(table, "footnotes") <- c(
+        attr(table, "footnotes"),
+        paste0("P-value intervals for publication bias weights omega correspond to ", block$side, " p-values.")
+      )
+    }
     if (block$section != "random" && !isTRUE(block$variance)) next
     values <- if (condition) block$values[block$event, , drop = FALSE] else block$values
     counts <- colSums(!is.na(values))
@@ -543,23 +573,64 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
 
 # Model summaries are over the declared model space. In particular a
 # component has a probability even if the sampler never visited it.
+.fmt_prior_num <- function(x, digits = 2L) {
+  vapply(x, function(v) {
+    if (!is.finite(v) || v == 0) return(format(v, trim = TRUE))
+    threshold <- 10^(-(digits - 1L))
+    val <- if (abs(v) >= threshold) round(v, digits) else signif(v, digits)
+    format(val, trim = TRUE)
+  }, "")
+}
+
+.law_default_bounds <- function(law) {
+  switch(law$distribution,
+    gamma = , invgamma = , exp = , lognormal = , weibull = , invchi = , f = c(0, Inf),
+    beta = c(0, 1),
+    uniform = c(law$parameters$a, law$parameters$b),
+    c(-Inf, Inf)
+  )
+}
+
+.law_is_truncated <- function(law) {
+  if (identical(law$distribution, "point")) return(FALSE)
+  if (is.null(law$lower) || is.null(law$upper) || length(law$lower) != 1L || length(law$upper) != 1L) {
+    return(FALSE)
+  }
+  if (is.na(law$lower) || is.na(law$upper)) return(FALSE)
+  def <- .law_default_bounds(law)
+  if (length(def) != 2L || anyNA(def)) return(FALSE)
+  lo_diff <- !identical(law$lower, def[1L]) &&
+    !(is.finite(law$lower) && is.finite(def[1L]) && abs(law$lower - def[1L]) <= 1e-12)
+  hi_diff <- !identical(law$upper, def[2L]) &&
+    !(is.finite(law$upper) && is.finite(def[2L]) && abs(law$upper - def[2L]) <= 1e-12)
+  lo_diff || hi_diff
+}
+
 .law_label <- function(law, contrast = NULL, digits = 2) {
   if (inherits(law,"bt_mixture")) {
     return(paste(vapply(law$laws,.law_label,"",contrast=contrast,digits=digits), collapse=" / "))
   }
   if (inherits(law, "bt_correlation")) return(paste(law$parameters$link, .law_label(law$parameters$base, digits = digits)))
   if (inherits(law,"structured_law")) return(if (law$distribution=="ordered") "Ordered" else law$family)
-  number <- function(x) format(signif(x, digits), trim = TRUE)
-  family <- switch(law$distribution, point = "Spike", normal = "Normal", t = "t",
-                   cauchy = "Cauchy", laplace = "Laplace", gamma = "Gamma", invgamma = "Inverse-gamma",
-                   beta = "Beta", uniform = "Uniform", law$distribution)
+  number <- function(x) .fmt_prior_num(x, digits)
+  dist <- law$distribution
+  params <- law$parameters
+  if (identical(dist, "t") && isTRUE(all.equal(params$df, 1))) {
+    dist <- "cauchy"
+    params <- params[setdiff(names(params), "df")]
+  }
+  family <- switch(dist, point = "Spike", normal = "Normal", t = "Student-t",
+                   cauchy = "Cauchy", laplace = "Laplace", lognormal = "Lognormal",
+                   gamma = "Gamma", invgamma = "InvGamma", exp = "Exp",
+                   beta = "Beta", uniform = "Uniform", moment = "MOM",
+                   invmoment = "iMOM", dist)
   prefix <- if (is.null(contrast)) "" else switch(contrast,
     meandif = "mean difference contrast: m", orthonormal = "orthonormal contrast: m",
     paste0(contrast, " contrast: "))
-  bounds <- if (law$distribution != "point" && (is.finite(law$lower) || is.finite(law$upper))) {
+  bounds <- if (.law_is_truncated(law)) {
     paste0("[", number(law$lower), ", ", number(law$upper), "]")
   } else ""
-  paste0(prefix, family, "(", paste(vapply(law$parameters, number, ""), collapse = ", "), ")", bounds)
+  paste0(prefix, family, "(", paste(vapply(params, number, ""), collapse = ", "), ")", bounds)
 }
 
 .model_axes <- function(a) {
@@ -734,17 +805,87 @@ as.data.frame.summary_models.RoBMA <- function(x, row.names = NULL, optional = F
   .summary_frame(tables, row.names, stringsAsFactors)
 }
 
+.fmt_bf_values <- function(values, bound = NULL, digits = 3L) {
+  vapply(seq_along(values), function(i) {
+    v <- values[i]
+    op <- if (!is.null(bound) && !is.na(bound[i])) bound[i] else ""
+    if (is.na(v)) return("NA")
+    if (!is.finite(v)) return(paste0(op, as.character(v)))
+    if (abs(v) >= 1e5 || (v != 0 && abs(v) < 1e-3)) {
+      paste0(op, sprintf("%.3e", v))
+    } else {
+      paste0(op, formatC(round(v, digits), format = "f", digits = digits))
+    }
+  }, "")
+}
+
+.format_robma_table <- function(table, digits = 3L, rename = TRUE, bf_inclusion = TRUE) {
+  out <- table
+  cols <- names(out)
+  new_names <- cols
+  for (i in seq_along(cols)) {
+    nm <- cols[i]
+    val <- out[[i]]
+    if (nm %in% c("inclusion_BF", "BF", "BF10", "BF01", "log_BF10", "log_BF01")) {
+      bound <- attr(val, "bound_operator", exact = TRUE)
+      if (is.numeric(val)) out[[i]] <- .fmt_bf_values(val, bound, digits = digits)
+      if (rename && nm == "inclusion_BF") {
+        new_names[i] <- paste0(if (isTRUE(attr(val, "logBF", exact = TRUE))) "Log ",
+                               if (isTRUE(attr(val, "BF01", exact = TRUE))) "Exclusion BF" else "Inclusion BF")
+      } else if (rename && bf_inclusion && nm == "BF10") {
+        new_names[i] <- "Inclusion BF"
+      } else if (rename && bf_inclusion && nm == "BF01") {
+        new_names[i] <- "Exclusion BF"
+      } else if (rename && bf_inclusion && nm == "log_BF10") {
+        new_names[i] <- "Log Inclusion BF"
+      } else if (rename && bf_inclusion && nm == "log_BF01") {
+        new_names[i] <- "Log Exclusion BF"
+      } else if (rename && !bf_inclusion && nm == "log_BF10") {
+        new_names[i] <- "log(BF10)"
+      } else if (rename && !bf_inclusion && nm == "log_BF01") {
+        new_names[i] <- "log(BF01)"
+      }
+      next
+    }
+    if (!is.numeric(val)) next
+    if (nm == "ESS") {
+      out[[i]] <- ifelse(is.na(val), "NA", format(round(val), trim = TRUE, scientific = FALSE))
+    } else if (nm == "MCMC_error") {
+      out[[i]] <- ifelse(is.na(val), "NA", formatC(round(val, 5L), format = "f", digits = 5L))
+    } else {
+      out[[i]] <- ifelse(is.na(val), "NA", formatC(round(val, digits), format = "f", digits = digits))
+    }
+    if (rename) {
+      new_names[i] <- switch(nm,
+        prior_prob = "Prior prob.",
+        post_prob = "Post. prob.",
+        BF_error_percent = "error%(Inclusion BF)",
+        BF_error = "error%(BF)",
+        MCMC_error = "error(MCMC)",
+        MCMC_SD_error = "error(MCMC)/SD",
+        R_hat = "R-hat",
+        nm
+      )
+    }
+  }
+  names(out) <- new_names
+  out
+}
+
+.print_formatted_table <- function(display, default_row_names = TRUE, dots = list()) {
+  dots$digits <- NULL
+  if (is.null(dots$quote)) dots$quote <- FALSE
+  if (is.null(dots$right)) dots$right <- TRUE
+  if (is.null(dots$row.names)) dots$row.names <- default_row_names
+  do.call(print, c(list(display), dots))
+}
+
 .print_estimates <- function(table) {
   cat("\n", attr(table, "title"), "\n", sep = "")
-  if ("inclusion_BF" %in% names(table)) {
-    bf <- table$inclusion_BF
-    bound <- attr(bf, "bound_operator")
-    title <- paste0(if (isTRUE(attr(bf, "logBF"))) "Log ",
-                    if (isTRUE(attr(bf, "BF01"))) "Exclusion BF" else "Inclusion BF")
-    if (!is.null(bound)) table$inclusion_BF <- paste0(ifelse(is.na(bound), "", bound), format(bf, digits = 4))
-    names(table)[names(table) == "inclusion_BF"] <- title
-  }
-  print(table, digits = 4, row.names = TRUE)
+  display <- .format_robma_table(table, digits = 3L, rename = TRUE)
+  print(display, quote = FALSE, right = TRUE, row.names = TRUE)
+  footnotes <- attr(table, "footnotes", exact = TRUE)
+  if (length(footnotes)) cat(footnotes, sep = "\n")
   notes <- attr(table, "warnings")
   if (length(notes)) cat(notes, sep = "\n")
 }

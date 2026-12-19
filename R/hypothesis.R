@@ -1152,6 +1152,38 @@ as.data.frame.BayesTools_hypothesis_BF <- function(x, row.names = NULL, optional
   out
 }
 
+print.BayesTools_hypothesis_BF <- function(x, ...) {
+  dots <- list(...)
+  digits <- if (is.null(dots$digits)) 3L else dots$digits
+  dots$digits <- NULL
+  raw <- unclass(x)
+  attributes(raw) <- list(names = names(raw), row.names = attr(x, "row.names"), class = "data.frame")
+  label <- attr(x, "bf_label", exact = TRUE)
+  keep <- intersect(c("Alternative", "Null", "BF", "BF_error",
+                      "prior_prob_alt", "posterior_prob_alt",
+                      "prior_prob_null", "posterior_prob_null",
+                      "prior_density", "posterior_density", "method"), names(raw))
+  tab <- raw[, keep, drop = FALSE]
+  if ("BF" %in% names(tab) && !is.null(label) && nzchar(label) && !identical(label, "BF10")) {
+    names(tab)[names(tab) == "BF"] <- label
+  }
+  display <- .format_robma_table(tab, digits = digits, rename = TRUE, bf_inclusion = FALSE)
+  if ("Alternative" %in% names(display)) names(display)[names(display) == "Alternative"] <- "Alternative:"
+  if ("Null" %in% names(display)) names(display)[names(display) == "Null"] <- "Null:"
+  .print_formatted_table(display, default_row_names = FALSE, dots = dots)
+  warns <- if ("warning" %in% names(raw)) unique(raw$warning[!is.na(raw$warning) & nzchar(raw$warning)]) else character()
+  if (length(warns)) cat(warns, sep = "\n")
+  footnotes <- attr(x, "footnotes", exact = TRUE)
+  footnotes <- unique(footnotes[!is.na(footnotes) & nzchar(footnotes)])
+  if (length(footnotes)) cat(footnotes, sep = "\n")
+  pairwise <- attr(x, "pairwise", exact = TRUE)
+  if (!is.null(pairwise)) {
+    cat("\nPairwise comparisons:\n")
+    do.call(print, c(list(pairwise, digits = digits), dots))
+  }
+  invisible(x)
+}
+
 hypothesis <- function(object, ...) UseMethod("hypothesis")
 hypothesis.default <- function(object, hypothesis, ...) {
   .scalar_hypothesis(object, hypothesis, ...)

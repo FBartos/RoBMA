@@ -110,26 +110,30 @@
 }
 
 .draw_bias_panel <- function(p, weights, gg, col, main, xlab, ylab, xlim, ylim, ...,
-                             dots_data = NULL, dots_prior = NULL, pch = 16, bg = NULL, cex = 1, size = 1.8, overlay = FALSE) {
+                             dots_data = NULL, dots_prior = NULL, pch = 21, bg = "grey70",
+                             cex = 1, size = 1.8, overlay = FALSE, las = 1, bty = "n") {
   .data <- NULL
   line <- p$line
   studies <- p$studies
-  base <- list(col = .chart_or(col, "#245A87"), lty = 1, lwd = if (gg) .7 else 2, alpha = .18)
+  base <- list(col = .chart_or(col, "black"), lty = 1, lwd = if (gg) .7 else 1.5, alpha = .25)
   style <- .layer_style(list(...), base)
-  prior <- .layer_style(dots_prior, list(col = "grey50", lty = 2, lwd = if (gg) .6 else 1, alpha = .18))
-  rug <- .layer_style(dots_data, list(col = "grey25", lty = 1, lwd = if (gg) .45 else 1, alpha = 1),
+  prior <- .layer_style(dots_prior, list(col = "grey50", lty = 1, lwd = if (gg) .6 else 1, alpha = .15))
+  rug <- .layer_style(dots_data, list(col = "black", lty = 1, lwd = if (gg) .45 else 1, alpha = 1),
                       c("col", "lwd", "lty", "alpha", "side", "rug_side"))
   .plot_require(length(style$col) == 1L && length(prior$col) == 1L, "Choose one line colour per layer.")
   side <- .chart_or(rug$rug_side, .chart_or(rug$side, "bottom"))
   .plot_choice(side, c("bottom", "top"), "rug side")
-  if (is.null(xlab)) xlab <- if (weights) "p-value" else "Standard error"
-  if (is.null(ylab)) ylab <- if (weights) "Weight" else if (is.null(p$transformation)) {
+  if (is.null(xlab)) xlab <- if (weights) expression(italic(p)*"-value") else "Standard error"
+  if (is.null(ylab)) ylab <- if (weights) "Probability" else if (is.null(p$transformation)) {
     "Effect size"
   } else "Exponentiated effect size"
   if (is.null(xlim)) xlim <- range(line$x)
   if (is.null(ylim)) {
-    values <- c(line$low, line$high, line$y, p$prior$line$low, p$prior$line$high, p$prior$line$y,
-                studies$yi, if (weights) 0)
+    values <- if (weights) {
+      c(line$low, line$high, line$y, p$prior$line$low, p$prior$line$high, p$prior$line$y, 0)
+    } else {
+      c(line$low, line$high, line$y, studies$yi)
+    }
     ylim <- range(values[is.finite(values)])
   }
   layer <- function(tab, style) {
@@ -163,7 +167,7 @@
     return(chart)
   }
   graphics::plot(xlim, ylim, type = "n", main = main, xlab = xlab, ylab = ylab,
-                 xaxt = if (weights) "n" else "s")
+                 xaxt = if (weights) "n" else "s", bty = bty, las = las)
   if (!is.null(p$prior)) layer(p$prior$line, prior)
   layer(line, style)
   if (weights) graphics::axis(1, at = p$ticks, labels = p$cuts)
@@ -230,11 +234,11 @@ plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = 
   if (length(col) > 1L) col <- col[1L]
   if (length(lty) > 1L) lty <- lty[1L]
   if (length(lwd) > 1L) lwd <- lwd[1L]
-  xy <- p$curves
+  xy <- .curve_with_drops(p$curves, p$bounds)
   pt <- p$spikes
   if (gg) {
     .data <- NULL
-    line <- if (!is.null(xy)) ggplot2::geom_line(data = xy, mapping = ggplot2::aes(
+    line <- if (!is.null(xy)) ggplot2::geom_path(data = xy, mapping = ggplot2::aes(
       x = .data$x, y = .data$y, group = .data$group), colour = col, linetype = lty,
       linewidth = lwd, inherit.aes = FALSE)
     dots <- if (!is.null(pt)) ggplot2::geom_segment(data = pt, mapping = ggplot2::aes(
@@ -246,14 +250,14 @@ plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = 
     i <- xy$group == label
     graphics::lines(xy$x[i], xy$y[i], col = col, lty = lty, lwd = lwd)
   }
-  if (!is.null(pt)) graphics::arrows(pt$x, 0, pt$x, pt$y, col = col, lty = lty, lwd = lwd, length = .08)
+  if (!is.null(pt)) graphics::arrows(pt$x, 0, pt$x, pt$y, col = col, lty = lty, lwd = max(lwd, 1.5), length = .08)
   invisible(NULL)
 }
 
 .overlay_series <- function(record, plot_type = "base", col = "black", lty = 1, lwd = 1, ...,
                             ylim = NULL, ylim2 = NULL, dots_prior = NULL) {
   style <- .layer_style(list(...), list(col = col, lty = lty, lwd = lwd), c("col", "lty", "lwd"))
-  default <- if (record$kind == "prior") style else list(col = "grey55", lty = 2, lwd = 1)
+  default <- if (record$kind == "prior") style else list(col = "grey55", lty = 1, lwd = 1)
   prior <- .layer_style(dots_prior, default, c("col","lty","lwd"))
   if (record$kind == "prior") style <- prior
   .plot_choice(plot_type, c("base","ggplot"), "plot_type")
@@ -279,17 +283,27 @@ plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = 
     (!is.null(p$curves) || !is.null(p$prior$curves))
   if (plot_type == "base" && mixed && is.null(ylim2)) {
     .plot_require(grDevices::dev.cur() > 1L, "Draw a distribution before overlaying a density.")
-    if (is.null(ylim)) {
-      usr <- graphics::par("usr")[3:4]
-      if (identical(graphics::par("yaxs"), "r") && all(is.finite(usr))) {
-        span <- (usr[2L] - usr[1L]) / 1.08
-        lo <- usr[1L] + 0.04 * span
-        hi <- usr[2L] - 0.04 * span
-        if (abs(lo) <= 1e-6 * max(1, abs(hi)) && hi > 0) usr <- c(0, hi)
+    usr_now <- graphics::par("usr")[3:4]
+    state <- .plot_state[[as.character(grDevices::dev.cur())]]
+    same_plot <- !is.null(state) && is.numeric(state$usr) && length(state$usr) == 2L &&
+      all(is.finite(state$usr)) && all(is.finite(usr_now)) &&
+      isTRUE(all.equal(state$usr, usr_now, tolerance = 1e-6))
+    if (same_plot) {
+      if (is.null(ylim)) ylim <- state$ylim
+      ylim2 <- .chart_or(state$ylim2, c(0, 1))
+    } else {
+      if (is.null(ylim)) {
+        usr <- usr_now
+        if (identical(graphics::par("yaxs"), "r") && all(is.finite(usr))) {
+          span <- (usr[2L] - usr[1L]) / 1.08
+          lo <- usr[1L] + 0.04 * span
+          hi <- usr[2L] - 0.04 * span
+          if (abs(lo) <= 1e-6 * max(1, abs(hi)) && hi > 0) usr <- c(0, hi)
+        }
+        ylim <- usr
       }
-      ylim <- usr
+      ylim2 <- c(0, 1)
     }
-    ylim2 <- c(0, 1)
   }
   draw_plot(record, plot_type, ..., ylim = ylim, ylim2 = ylim2, add = TRUE)
 }

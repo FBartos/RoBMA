@@ -70,7 +70,17 @@
   labels <- term
   if (term != "intercept") {
     variables <- strsplit(term, ":", fixed = TRUE)[[1L]]
-    labels <- paste0(term, "[", do.call(paste, c(as.list(data[variables]), sep = ",")), "]")
+    parts <- lapply(variables, function(v) {
+      if (!is.null(design$levels[[v]])) return(as.character(data[[v]]))
+      ref <- design$means[[v]]
+      sdv <- design$sds[[v]]
+      z <- (data[[v]] - ref) / sdv
+      sd_labels <- c("-1SD", "0SD", "1SD")
+      idx <- match(round(z), c(-1, 0, 1))
+      ifelse(!is.na(idx) & abs(z - c(-1, 0, 1)[idx]) < 1e-8, sd_labels[idx],
+             .fmt_prior_num(data[[v]], 2L))
+    })
+    labels <- paste0(term, "[", do.call(paste, c(parts, sep = ",")), "]")
   }
   rownames(X) <- labels
   list(data = data, matrix = X, labels = labels)
@@ -676,6 +686,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
     attr(result, "warning_rows") <- warning_rows
     attr(result, "warnings") <- notes
   }
+  attr(result, "averaged") <- isTRUE(a$averaged)
   class(result) <- c("summary.marginal_means.brma", "data.frame")
   result
 }
@@ -703,6 +714,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
     attr(result, "warning_rows") <- NULL
     attr(result, "warnings") <- NULL
   }
+  attr(result, "averaged") <- attr(x, "averaged", exact = TRUE)
   class(result) <- unique(c("summary.marginal_means.brma", class(result)))
   result
 }
@@ -712,6 +724,7 @@ as.data.frame.summary.marginal_means.brma <- function(x, row.names = NULL, optio
   .no_dots(...)
   attr(x, "warning_rows") <- NULL
   attr(x, "warnings") <- NULL
+  attr(x, "averaged") <- NULL
   class(x) <- "data.frame"
   if (!is.null(row.names)) rownames(x) <- row.names
   x
@@ -721,13 +734,26 @@ as.data.frame.marginal_means.brma <- function(x, row.names = NULL, optional = FA
   as.data.frame(summary(x, ...), row.names = row.names, optional = optional, stringsAsFactors = stringsAsFactors)
 }
 print.summary.marginal_means.brma <- function(x, ...) {
-  print(as.data.frame(x), ...)
+  dots <- list(...)
+  digits <- if (is.null(dots$digits)) 3L else dots$digits
+  dots$digits <- NULL
+  averaged <- isTRUE(attr(x, "averaged", exact = TRUE))
+  tab <- as.data.frame(x)
+  use_rownames <- !is.null(tab$parameter) && !anyNA(tab$parameter) && !anyDuplicated(tab$parameter)
+  if (use_rownames) {
+    rownames(tab) <- tab$parameter
+    tab <- tab[setdiff(names(tab), c("component", "parameter"))]
+  }
+  names(tab) <- sub("^PI_", "PI ", sub("^CI_", "", names(tab)))
+  display <- .format_robma_table(tab, digits = digits, rename = TRUE, bf_inclusion = averaged)
+  cat("\n", if (averaged) "Model-Averaged Marginal Means:" else "Marginal Means:", "\n", sep = "")
+  .print_formatted_table(display, default_row_names = use_rownames, dots = dots)
   notes <- attr(x, "warnings", exact = TRUE)
   if (length(notes)) cat(notes, sep = "\n")
   invisible(x)
 }
 print.marginal_means.brma <- function(x, ...) {
-  print(summary(x, ...), row.names = FALSE)
+  print(summary(x, ...))
   invisible(x)
 }
 

@@ -42,7 +42,7 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
     }
     if (!is.finite(r$central_value)) return(paste("No eligible draws for", r$label))
     conditional <- if (is.na(r$conditioning)) "" else paste0(" (", r$conditioning, ")")
-    sprintf("%s%s %s %s = %s, %g%% CrI [%s, %s]%s.", r$label,
+    sprintf("%s:%s %s %s = %s, %g%% CrI [%s, %s]%s.", r$label,
             if (averaged) " model-averaged" else "", r$central_name, r$parameter,
             format_value(r$central_value), 100 * r$interval_level,
             format_value(r$lower_value), format_value(r$upper_value), conditional)

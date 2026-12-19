@@ -516,9 +516,12 @@
   })
   curves <- do.call(rbind, lapply(layers, "[[", "curves"))
   spikes <- do.call(rbind, lapply(layers, "[[", "spikes"))
+  bounds <- do.call(rbind, Filter(Negate(is.null), lapply(layers, "[[", "bounds")))
   ratio <- if (is.null(curves)) 1 else max(curves$y) / max(spikes$mass)
   spikes$y <- spikes$mass * ratio
-  list(labels = labels, curves = curves, spikes = spikes, ratio = ratio, conditional = conditional)
+  out <- list(labels = labels, curves = curves, spikes = spikes, ratio = ratio, conditional = conditional)
+  if (!is.null(bounds)) out$bounds <- bounds
+  out
 }
 
 .plot_prior_overlay <- function(object, parameter, conditional, standardized) {

@@ -293,7 +293,7 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
     target$weights <- target$weights[use, , drop = FALSE]
     labels <- labels[use]
   }
-  curves <- spikes <- list()
+  curves <- spikes <- bounds_list <- list()
   retained <- integer(length(labels))
   for (j in seq_along(labels)) {
     t <- target
@@ -333,15 +333,23 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
     }
     estimate <- .ordinate_result(a, t, z, at, method, control, labels[j], plot = TRUE)
     curves[[length(curves) + 1L]] <- data.frame(x = at, y = estimate$density, group = labels[j])
+    bounds_list[[length(bounds_list) + 1L]] <- data.frame(
+      group = labels[j], lower = bounds[1L], upper = bounds[2L], stringsAsFactors = FALSE
+    )
   }
   lines <- do.call(rbind, curves)
   points <- do.call(rbind, spikes)
+  bounds_df <- if (length(bounds_list)) do.call(rbind, bounds_list)
   if (isTRUE(target$logged)) {
     if (!is.null(lines)) {
       lines$y <- lines$y * lines$x
       lines$x <- log(lines$x)
     }
     if (!is.null(points)) points$x <- log(points$x)
+    if (!is.null(bounds_df)) {
+      bounds_df$lower <- ifelse(bounds_df$lower > 0, log(bounds_df$lower), -Inf)
+      bounds_df$upper <- ifelse(bounds_df$upper > 0, log(bounds_df$upper), -Inf)
+    }
   }
   if (identical(target$power, 2L)) {
     if (!is.null(lines)) {
@@ -349,13 +357,19 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
       lines$x <- lines$x^2
     }
     if (!is.null(points)) points$x <- points$x^2
+    if (!is.null(bounds_df)) {
+      bounds_df$lower <- ifelse(bounds_df$lower >= 0, bounds_df$lower^2, 0)
+      bounds_df$upper <- ifelse(bounds_df$upper >= 0, bounds_df$upper^2, 0)
+    }
   }
   if (any(retained < nrow(a$draws))) conditional <- TRUE
   ratio <- if (length(curves) && length(spikes)) max(lines$y) / max(points$mass) else 1
   if (length(spikes)) points$y <- ratio * points$mass
-  list(labels = labels, levels = level, curves = lines, spikes = points, ratio = ratio, conditional = conditional,
-       retained = if (length(unique(retained)) == 1L) retained[1L] else retained,
-       total = nrow(a$draws))
+  out <- list(labels = labels, levels = level, curves = lines, spikes = points, ratio = ratio, conditional = conditional,
+              retained = if (length(unique(retained)) == 1L) retained[1L] else retained,
+              total = nrow(a$draws))
+  if (!is.null(bounds_df)) out$bounds <- bounds_df
+  out
 }
 
 .transform_posterior <- function(result, object, parameter, output_measure = NULL, transform = NULL) {
@@ -408,6 +422,25 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
       max(curves$y) / max(spikes$mass)
     } else 1
     if (!is.null(spikes)) spikes$y <- ratio * spikes$mass
+    if (!is.null(panel$bounds)) {
+      b <- panel$bounds
+      map_end <- function(v, fallback) {
+        if (!is.finite(v)) return(fallback)
+        if (log_sd && v <= 0) return(-Inf)
+        res <- tryCatch(.effect_transform(v, measure, output_measure, transform), error = function(e) fallback)
+        if (length(res) == 1L && !is.na(res)) res else fallback
+      }
+      for (i in seq_len(nrow(b))) {
+        lo_t <- map_end(b$lower[i], -Inf)
+        hi_t <- map_end(b$upper[i], Inf)
+        if (lo_t > hi_t) {
+          tmp <- lo_t; lo_t <- hi_t; hi_t <- tmp
+        }
+        b$lower[i] <- lo_t
+        b$upper[i] <- hi_t
+      }
+      panel$bounds <- b
+    }
     panel[c("curves", "spikes", "ratio")] <- list(curves, spikes, ratio)
     panel
   }

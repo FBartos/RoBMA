@@ -8,6 +8,7 @@
 \alias{bf_hypothesis}
 \alias{BF_hypothesis}
 \alias{as.data.frame.BayesTools_hypothesis_BF}
+\alias{print.BayesTools_hypothesis_BF}
 \alias{[.BayesTools_hypothesis_BF}
 \alias{summary.marginal_means.brma}
 \alias{print.summary.marginal_means.brma}
