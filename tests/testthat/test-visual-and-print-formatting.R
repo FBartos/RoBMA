@@ -441,6 +441,29 @@ test_that("Astra Round-2 regressions stay fixed across BFs, selectors, uniform/e
   expect_lte(nrow(prepare_plot(m_sing, "prior", "tau(between)", n_points = 3L)$payload$curves), 3L)
   expect_lte(nrow(prepare_plot(m_sing, "prior", "tau(between)", n_points = 9L)$payload$curves), 9L)
 
+  # Round-5 P2-1 & P2-2: disjoint supports stay zero in gaps; shared finite bounds preserve narrow peaks
+  mix_disj <- BayesTools::bt_mixture(list(prior("uniform", list(-1, -0.5)), prior("uniform", list(0.5, 1))))
+  xy_disj <- prepare_plot(mix_disj, "prior", n_points = 100L)$payload$curves
+  expect_lte(nrow(xy_disj), 100L)
+  expect_equal(stats::approx(xy_disj$x, xy_disj$y, xout = 0)$y, 0, tolerance = 1e-12)
+  area_disj <- sum(diff(xy_disj$x) * 0.5 * (xy_disj$y[-nrow(xy_disj)] + xy_disj$y[-1L]))
+  expect_equal(area_disj, 1, tolerance = 1e-3)
+
+  mix_shared <- BayesTools::bt_mixture(list(
+    prior("normal", list(0, 0.005), list(-2, 2)),
+    prior("normal", list(0, 0.5), list(-2, 2))
+  ))
+  xy_sh <- prepare_plot(mix_shared, "prior", n_points = 1000L)$payload$curves
+  expect_lte(nrow(xy_sh), 1000L)
+  expect_equal(stats::approx(xy_sh$x, xy_sh$y, xout = 0)$y,
+               exp(BayesTools::bt_log_density(mix_shared, 0)), tolerance = 1e-6)
+
+  mix5 <- BayesTools::bt_mixture(lapply(c(0.1, 0.2, 0.3, 0.4, 0.5), function(s) prior("normal", list(0, s))))
+  xy5 <- prepare_plot(mix5, "prior", n_points = 10L)$payload$curves
+  expect_lte(nrow(xy5), 10L)
+  expect_equal(stats::approx(xy5$x, xy5$y, xout = 0)$y,
+               exp(BayesTools::bt_log_density(mix5, 0)), tolerance = 1e-6)
+
   # Round-3 P3 note: single-bin omega density & autocorrelation diagnostics work cleanly
   expect_s3_class(plot_diagnostic_density(fit_sel, "omega[0.05,1]", plot_type = "ggplot"), "ggplot")
   expect_s3_class(plot_diagnostic_autocorrelation(fit_sel, "omega[0.05,1]", plot_type = "ggplot"), "ggplot")

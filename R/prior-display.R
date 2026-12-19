@@ -253,15 +253,43 @@
     n_req <- n
     if (singular && n %% 2L && (is.null(window) || (window[1L] <= 0 && window[2L] >= 0))) n <- n + 1L
     medians <- numeric()
+    gap_pts <- numeric()
     if (!is.null(window)) {
       x <- seq(window[1L], window[2L], length.out = n)
     } else {
       ranges <- lapply(smooth, function(p) sort(p$multiplier * .curve_range(p$law)))
       lo <- min(vapply(ranges, `[`, 0, 1L))
       hi <- max(vapply(ranges, `[`, 0, 2L))
-      heavy_mask <- vapply(smooth, function(p) {
-        inherits(p$law, "bt_law") &&
-          p$law$distribution %in% c("cauchy", "t", "gamma", "invgamma", "lognormal", "moment", "invmoment")
+      k <- length(smooth)
+      # Identify disjoint support gaps between sorted component ranges.
+      ord <- order(vapply(ranges, `[`, 0, 1L))
+      cur_hi <- ranges[[ord[1L]]][2L]
+      for (idx in ord[-1L]) {
+        r <- ranges[[idx]]
+        if (r[1L] > cur_hi) {
+          g_lo <- cur_hi
+          g_hi <- r[1L]
+          delta <- min(1e-6 * (g_hi - g_lo), 1e-6 * max(1, abs(g_lo), abs(g_hi)))
+          if (g_lo + delta < g_hi - delta) {
+            gap_pts <- c(gap_pts, g_lo + delta, g_hi - delta)
+          } else {
+            gap_pts <- c(gap_pts, 0.5 * (g_lo + g_hi))
+          }
+        }
+        if (r[2L] > cur_hi) cur_hi <- r[2L]
+      }
+      heavy_or_concentrated <- vapply(seq_len(k), function(j) {
+        p <- smooth[[j]]
+        if (!inherits(p$law, "bt_law")) return(FALSE)
+        if (p$law$distribution %in% c("cauchy", "t", "gamma", "invgamma", "lognormal", "moment", "invmoment")) {
+          return(TRUE)
+        }
+        r <- ranges[[j]]
+        w <- r[2L] - r[1L]
+        if (!is.finite(w) || w <= 0) return(FALSE)
+        qs <- tryCatch(sort(p$multiplier * BayesTools::bt_quantile(p$law, c(0.01, 0.99))),
+                       error = function(e) numeric())
+        length(qs) == 2L && all(is.finite(qs)) && (qs[2L] - qs[1L]) < 0.25 * w
       }, logical(1))
       medians <- unlist(lapply(smooth, function(p) {
         if (!inherits(p$law, "bt_law")) return(numeric())
@@ -269,12 +297,13 @@
         m <- p$multiplier * m
         m[is.finite(m) & m >= lo & m <= hi]
       }), use.names = FALSE)
-      k <- length(smooth)
-      if (n < 2L * k || (any(heavy_mask) && n < 3L * k)) {
-        # Small global budget: keep outer endpoints, medians, and evenly spaced fill.
-        anchors <- sort(unique(c(lo, hi, medians)))
+      if (k == 1L && !heavy_or_concentrated[1L]) {
+        x <- seq(lo, hi, length.out = n)
+      } else if (n < 3L * k) {
+        anchors <- sort(unique(c(lo, hi, medians, gap_pts)))
         if (length(anchors) > n) {
-          interior <- setdiff(anchors, c(lo, hi))
+          must_med <- sort(unique(medians))
+          interior <- setdiff(must_med, c(lo, hi))
           keep_int <- if (n > 2L && length(interior)) {
             interior[unique(round(seq(1, length(interior), length.out = min(length(interior), n - 2L))))]
           } else numeric()
@@ -285,17 +314,22 @@
           sort(unique(c(anchors, seq(lo, hi, length.out = n_lin + 2L)[-c(1L, n_lin + 2L)])))
         } else anchors
       } else {
-        base_m <- n %/% k
-        extra_m <- n %% k
+        n_grid <- max(2L * k, n - length(gap_pts))
+        base_m <- n_grid %/% k
+        extra_m <- n_grid %% k
         grid <- lapply(seq_len(k), function(j) {
           m_j <- base_m + if (j <= extra_m) 1L else 0L
           p <- smooth[[j]]
           r <- ranges[[j]]
-          if (heavy_mask[j] && m_j >= 3L) {
+          if (inherits(p$law, "bt_law") && m_j >= 3L) {
             med <- tryCatch(BayesTools::bt_quantile(p$law, 0.5), error = function(e) NA_real_)
             med <- p$multiplier * med
             med <- med[is.finite(med) & med >= r[1L] & med <= r[2L]]
-            n_q <- if (m_j >= 4L) min(max(1L, (m_j - length(med)) %/% 2L), 250L) else 0L
+            use_q <- heavy_or_concentrated[j] || k > 1L
+            n_q <- if (use_q && m_j >= 4L) {
+              q_frac <- if (heavy_or_concentrated[j]) 0.5 else 0.35
+              min(max(1L, as.integer(floor(q_frac * (m_j - length(med))))), 250L)
+            } else 0L
             n_lin <- max(2L, m_j - n_q - length(med))
             lin_pts <- seq(r[1L], r[2L], length.out = n_lin)
             q_pts <- if (n_q > 0L) {
@@ -309,7 +343,13 @@
             seq(r[1L], r[2L], length.out = m_j)
           }
         })
-        x <- sort(unique(unlist(grid, use.names = FALSE)))
+        x <- sort(unique(c(unlist(grid, use.names = FALSE), gap_pts)))
+        # Reallocate budget freed by deduplication (e.g., identical component bounds).
+        spare <- n - length(x)
+        if (spare >= 2L) {
+          fill <- seq(lo, hi, length.out = spare + 2L)[-c(1L, spare + 2L)]
+          x <- sort(unique(c(x, fill)))
+        }
       }
     }
     if (singular) x <- x[x != 0]
@@ -321,7 +361,14 @@
       x <- x[keep_x]
     }
     if (length(x) > n_req) {
-      must <- if (is.null(window)) unique(c(x[1L], x[length(x)], medians[medians %in% x])) else c(x[1L], x[length(x)])
+      must <- if (is.null(window)) {
+        unique(c(x[1L], x[length(x)], medians[medians %in% x], gap_pts[gap_pts %in% x]))
+      } else {
+        c(x[1L], x[length(x)])
+      }
+      if (length(must) > n_req) {
+        must <- unique(c(x[1L], x[length(x)], medians[medians %in% x]))
+      }
       if (length(must) > n_req) must <- c(x[1L], x[length(x)])
       other <- setdiff(x, must)
       take <- n_req - length(must)
