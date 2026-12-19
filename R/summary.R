@@ -584,9 +584,13 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
 
 .law_default_bounds <- function(law) {
   switch(law$distribution,
-    gamma = , invgamma = , exp = , lognormal = , weibull = , invchi = , f = c(0, Inf),
+    gamma = , invgamma = , exponential = , exp = , lognormal = , weibull = , invchi = , f = c(0, Inf),
     beta = c(0, 1),
-    uniform = c(law$parameters$a, law$parameters$b),
+    uniform = {
+      lo <- if (!is.null(law$parameters$lower)) law$parameters$lower else law$parameters$a
+      hi <- if (!is.null(law$parameters$upper)) law$parameters$upper else law$parameters$b
+      c(lo, hi)
+    },
     c(-Inf, Inf)
   )
 }
@@ -621,7 +625,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
   }
   family <- switch(dist, point = "Spike", normal = "Normal", t = "Student-t",
                    cauchy = "Cauchy", laplace = "Laplace", lognormal = "Lognormal",
-                   gamma = "Gamma", invgamma = "InvGamma", exp = "Exp",
+                   gamma = "Gamma", invgamma = "InvGamma", exponential = , exp = "Exp",
                    beta = "Beta", uniform = "Uniform", moment = "MOM",
                    invmoment = "iMOM", dist)
   prefix <- if (is.null(contrast)) "" else switch(contrast,
@@ -823,6 +827,8 @@ as.data.frame.summary_models.RoBMA <- function(x, row.names = NULL, optional = F
   out <- table
   cols <- names(out)
   new_names <- cols
+  bf_excl <- ("inclusion_BF" %in% cols && isTRUE(attr(out[["inclusion_BF"]], "BF01", exact = TRUE))) ||
+    any(c("BF01", "log_BF01") %in% cols)
   for (i in seq_along(cols)) {
     nm <- cols[i]
     val <- out[[i]]
@@ -859,7 +865,7 @@ as.data.frame.summary_models.RoBMA <- function(x, row.names = NULL, optional = F
       new_names[i] <- switch(nm,
         prior_prob = "Prior prob.",
         post_prob = "Post. prob.",
-        BF_error_percent = "error%(Inclusion BF)",
+        BF_error_percent = if (bf_excl) "error%(Exclusion BF)" else "error%(Inclusion BF)",
         BF_error = "error%(BF)",
         MCMC_error = "error(MCMC)",
         MCMC_SD_error = "error(MCMC)/SD",

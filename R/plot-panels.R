@@ -22,7 +22,7 @@
     return(list(term = .plot_selector(a, label, component = component), level = NULL))
   }
   label <- .plot_random_name(a, label)
-  if (grepl("^[^][]+\\[.+\\]$", label) && !startsWith(label, "omega[")) {
+  if (grepl("^[^][]+\\[.+\\]$", label)) {
     term <- sub("\\[.*$", "", label)
     level <- substring(label, nchar(term) + 2L, nchar(label) - 1L)
     return(list(term = .plot_selector(a, term, component = component), level = level))
@@ -378,13 +378,21 @@
   paste(text, collapse = " + ")
 }
 
-.default_posterior_xlab <- function(parameter, marginal = FALSE, output_measure = NULL, transform = NULL) {
+.default_posterior_xlab <- function(fit, parameter, result, marginal = FALSE,
+                                    output_measure = NULL, transform = NULL) {
   base <- if (marginal || parameter %in% c("intercept", "mu", "effect", "mu_intercept")) {
     "Effect Size"
   } else if (parameter %in% c("tau", "heterogeneity", "tau_total")) {
     "Heterogeneity"
   } else if (parameter == "rho") {
-    "Heterogeneity Allocation"
+    if (is.null(fit$mv$structure$cor_id) && identical(.random_id(fit, parameter), "rho")) {
+      "Heterogeneity Allocation"
+    } else {
+      .chart_or(fit$mv$structure$cor_label,
+                if (length(result$labels) == 1L) result$labels else parameter)
+    }
+  } else if (parameter == "omega" && length(result$labels) == 1L) {
+    result$labels
   } else if (startsWith(parameter, "scale:")) {
     paste0("Heterogeneity: ", substring(parameter, 7L))
   } else {
@@ -579,7 +587,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
       result <- .transform_posterior(result, object, parameter, options$output_measure, options$transform)
       out_measure <- if (marginal && is.null(options$output_measure) && is.null(options$transform)) object$output_measure else options$output_measure
       out_transform <- if (marginal && is.null(options$output_measure) && is.null(options$transform)) object$transform else options$transform
-      result$xlab_default <- .default_posterior_xlab(parameter, marginal, out_measure, out_transform)
+      result$xlab_default <- .default_posterior_xlab(fit, parameter, result, marginal, out_measure, out_transform)
       result
     }
   )
@@ -597,12 +605,29 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     panel[[field]] <- if (nrow(block)) block
   }
   if (!is.null(panel$prior)) panel$prior <- .density_subset(panel$prior, index)
+  if (.is_pure_spike(panel, trace = FALSE)) panel <- .normalize_pure_spike(panel)
   panel
 }
 
 .factor_series <- function(panel, fit, parameter, level, individual) {
   .plot_flag(individual, "individual")
   if (is.null(level) && !individual) return(panel)
+  if (identical(parameter, "omega")) {
+    short_levels <- sub("^omega\\[(.+)\\]$", "\\1", panel$labels)
+    if (!is.null(level)) {
+      .plot_require(is.character(level) && length(level) > 0L && !anyNA(level) && !anyDuplicated(level),
+                    "Select distinct omega bins.")
+      idx <- ifelse(level %in% panel$labels, match(level, panel$labels), match(level, short_levels))
+      .plot_require(!anyNA(idx) && !anyDuplicated(idx), "Select distinct, declared omega bins.")
+      panel <- .density_subset(panel, idx)
+      panel$levels <- panel$labels
+      panel$individual <- individual
+    } else if (individual) {
+      panel$levels <- panel$labels
+      panel$individual <- TRUE
+    }
+    return(panel)
+  }
   scale <- startsWith(parameter, "scale:")
   design <- if (scale) fit$scale else fit$design
   term <- if (scale) substring(parameter, 7L) else parameter

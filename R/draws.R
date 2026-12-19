@@ -269,11 +269,13 @@ print.summary.brma_samples <- function(x, probs = NULL, ...) {
     table <- table[c("component", "parameter", "Mean", "Median", wanted)]
   }
   names(table) <- sub("^PI_", "PI ", sub("^CI_", "", names(table)))
+  remaining <- setdiff(names(table), c("component", "parameter"))
   use_rownames <- !is.null(table$parameter) && !anyNA(table$parameter) && !anyDuplicated(table$parameter) &&
-    length(unique(table$component)) <= 1L
+    length(unique(table$component)) <= 1L &&
+    !identical(dots$row.names, FALSE) && length(remaining) > 0L
   if (use_rownames) {
     rownames(table) <- table$parameter
-    table <- table[setdiff(names(table), c("component", "parameter"))]
+    table <- table[remaining]
   }
   display <- .format_robma_table(table, digits = digits, rename = FALSE)
   if (!is.null(title)) cat("\n", title, "\n", sep = "")

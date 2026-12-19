@@ -218,3 +218,162 @@ test_that("Astra review regressions stay fixed across print methods, zplot vecto
   expect_invisible(graphics::lines(fit_bma, "mu"))
 })
 
+test_that("Astra Round-2 regressions stay fixed across BFs, selectors, uniform/exp priors, omega/pure-spike overlays, weights, and rho", {
+  d <- data.frame(
+    y = c(0.12, -0.18, 0.25, 0.42, -0.08, 0.22, 0.14, 0.31),
+    se = c(0.10, 0.18, 0.14, 0.22, 0.16, 0.12, 0.20, 0.15),
+    g = factor(rep(c("alpha", "beta"), 4L)),
+    h = factor(rep(c("a", "b"), each = 4L)),
+    x = c(10, 15, 20, 25, 30, 35, 40, 45)
+  )
+  fit_bma <- BMA(
+    yi = y, sei = se, data = d, measure = "SMD",
+    chains = 2L, sample = 300L, adapt = 400L, burnin = 150L,
+    seed = 91L, silent = TRUE, convergence_checks = NULL
+  )
+  fit_mod <- brma(
+    yi = y, sei = se, data = d, measure = "SMD", mods = ~ g + x,
+    chains = 2L, sample = 300L, adapt = 400L, burnin = 150L,
+    seed = 92L, silent = TRUE, convergence_checks = NULL
+  )
+
+  # P2-1: Model-averaged marginal means print point-null BF10/BF01/log(BF*), not Inclusion BF
+  mm_bma <- suppressWarnings(marginal_means(fit_bma, null_hypothesis = 0.2, density_method = "KDE"))
+  mm_txt <- capture.output(print(summary(mm_bma)))
+  expect_true(any(grepl("^Model-Averaged Marginal Means:$", mm_txt)))
+  expect_true(any(grepl("\\bBF10\\b", mm_txt)))
+  expect_false(any(grepl("Inclusion BF", mm_txt, fixed = TRUE)))
+  mm_txt_01 <- capture.output(print(summary(mm_bma, BF01 = TRUE, logBF = TRUE)))
+  expect_true(any(grepl("log\\(BF01\\)", mm_txt_01)))
+  expect_false(any(grepl("Exclusion BF", mm_txt_01, fixed = TRUE)))
+
+  # P2-2: Hypothesis column-only subsets preserve oriented BF columns in all 4 orientations
+  for (cfg in list(
+    list(BF01 = FALSE, logBF = FALSE, col = "BF10", hdr = "BF10"),
+    list(BF01 = TRUE,  logBF = FALSE, col = "BF01", hdr = "BF01"),
+    list(BF01 = FALSE, logBF = TRUE,  col = "log_BF10", hdr = "log(BF10)"),
+    list(BF01 = TRUE,  logBF = TRUE,  col = "log_BF01", hdr = "log(BF01)")
+  )) {
+    hq <- hypothesis(fit_mod, "mu > 0", BF01 = cfg$BF01, logBF = cfg$logBF)
+    sub_txt <- capture.output(print(hq[cfg$col]))
+    expect_false(any(grepl("0 columns", sub_txt, fixed = TRUE)))
+    expect_true(any(grepl(cfg$hdr, sub_txt, fixed = TRUE)))
+    alt_txt <- capture.output(print(hq[c("Alternative", cfg$col)]))
+    expect_true(any(grepl("Alternative:", alt_txt, fixed = TRUE)))
+    expect_true(any(grepl(cfg$hdr, alt_txt, fixed = TRUE)))
+  }
+
+  # P2-3: Numeric marginal-level selectors remain accepted aliases alongside -1SD/0SD/1SD
+  mm_num <- marginal_means(fit_mod, parameter = "x", levels = "27.5", bf = FALSE)
+  expect_identical(summary(mm_num)$parameter, "x[0SD]")
+  h_num <- suppressWarnings(hypothesis(mm_num, "x[27.5] = 0"))
+  h_sd <- suppressWarnings(hypothesis(mm_num, "x[0SD] = 0"))
+  expect_equal(h_num$BF10, h_sd$BF10, tolerance = 1e-12)
+  expect_error(marginal_means(fit_mod, parameter = "x", levels = c("27.5", "0SD"), bf = FALSE),
+               class = "RoBMA_input_error")
+
+  # P2-4: Truncated uniform priors (and untruncated exponential priors) print exact bounds
+  u_trunc <- prior("uniform", list(0, 10), list(2, 3))
+  expect_output(print_prior(u_trunc), "Uniform\\(0, 10\\)\\[2, 3\\]")
+  u_disp <- prepare_plot(u_trunc, "prior")$payload$display
+  expect_true(isTRUE(u_disp$truncated))
+  expect_identical(c(u_disp$lower, u_disp$upper), c("2", "3"))
+  expect_true(grepl('"2".*"3"', paste(deparse(plot_prior(u_trunc, plot_type = "ggplot")$labels$x), collapse = " ")))
+  u_full <- prior("uniform", list(0, 10))
+  expect_false(grepl("\\[", paste(capture.output(print_prior(u_full)), collapse = " ")))
+  expect_false(isTRUE(prepare_plot(u_full, "prior")$payload$display$truncated))
+  e_full <- prior("exp", list(2))
+  expect_output(print_prior(e_full), "Exp\\(2\\)")
+  expect_false(grepl("\\[", paste(capture.output(print_prior(e_full)), collapse = " ")))
+  expect_identical(prepare_plot(e_full, "prior")$payload$display$family, "Exp")
+  expect_false(isTRUE(prepare_plot(e_full, "prior")$payload$display$truncated))
+
+  # P2-5: Pure-spike structural cell overlays match unit probability scale in both base and ggplot
+  fit_int <- brma(
+    yi = y, sei = se, data = d, measure = "SMD", mods = ~ g * h,
+    prior_mods = list(g = prior_factor("mnormal", list(0, 0.5), contrast = "orthonormal"),
+                      h = prior_factor("normal", list(0, 0.5), contrast = "treatment"),
+                      "g:h" = prior_factor("mnormal", list(0, 0.5), contrast = "orthonormal")),
+    chains = 1L, sample = 200L, adapt = 300L, burnin = 100L,
+    seed = 93L, silent = TRUE, convergence_checks = NULL
+  )
+  g_cell <- plot(fit_int, "g:h", level = "alpha,a", plot_type = "ggplot")
+  e_post <- lines(fit_int, "g:h", level = "alpha,a", plot_type = "ggplot")
+  e_prior <- lines(fit_int, "g:h", level = "alpha,a", prior = TRUE, plot_type = "ggplot")
+  b_all <- ggplot2::ggplot_build(g_cell + e_post + e_prior)$data
+  expect_equal(b_all[[1L]]$yend, 1)
+  expect_equal(b_all[[2L]]$yend, 1)
+  expect_equal(b_all[[3L]]$yend, 1)
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  expect_invisible(plot(fit_int, "g:h", level = "alpha,a"))
+  expect_invisible(graphics::lines(fit_int, "g:h", level = "alpha,a"))
+  expect_invisible(graphics::lines(fit_int, "g:h", level = "alpha,a", prior = TRUE))
+
+  # P2-6 & P2-7: Omega bin selection, multi-bin overlay error, and explicit dual-axis limits on pure-spike bin
+  fit_sel <- bselmodel(
+    yi = y, sei = se, data = d, measure = "SMD",
+    prior_bias = prior_weightfunction("one-sided", c(0.025, 0.05)),
+    chains = 2L, sample = 200L, adapt = 300L, burnin = 100L,
+    seed = 94L, silent = TRUE, convergence_checks = NULL
+  )
+  p_om <- prepare_plot(fit_sel, "posterior", "omega")
+  g_om <- draw_plot(p_om, "ggplot", ylim = c(0, 4), ylim2 = c(0, 1))
+  expect_identical(g_om[[1L]]$labels$y, "Probability")
+  expect_equal(g_om[[1L]]$coordinates$limits$y, c(0, 1))
+  expect_equal(ggplot2::ggplot_build(g_om[[1L]])$data[[1L]]$yend, 1)
+  expect_error(lines(fit_sel, "omega", prior = TRUE, plot_type = "ggplot"), class = "RoBMA_plot_data_error")
+  g_bin3 <- plot(fit_sel, "omega", level = "omega[0.05,1]", plot_type = "ggplot")
+  e_bin3 <- lines(fit_sel, "omega", level = "0.05,1", prior = TRUE, plot_type = "ggplot")
+  expect_s3_class(g_bin3, "ggplot")
+  expect_identical(g_bin3$labels$x, "omega[0.05,1]")
+  expect_identical(unique(ggplot2::ggplot_build(g_bin3 + e_bin3)$data[[2L]]$group), 1L)
+  g_bin1 <- plot(fit_sel, "omega[0,0.025]", plot_type = "ggplot")
+  e_bin1 <- lines(fit_sel, "omega[0,0.025]", prior = TRUE, plot_type = "ggplot")
+  b_bin1 <- ggplot2::ggplot_build(g_bin1 + e_bin1)$data
+  expect_equal(b_bin1[[1L]]$yend, 1)
+  expect_equal(b_bin1[[2L]]$yend, 1)
+
+  # P2-8: Weight-function y-label uses "Weight" when weights exceed 1, "Probability" on [0, 1]
+  w_gt1 <- prior_weightfunction("one-sided", 0.025, wf_fixed(c(1, 2)))
+  expect_identical(plot_prior(w_gt1, plot_type = "ggplot")$labels$y, "Weight")
+  w_prob <- prior_weightfunction("one-sided", 0.025)
+  expect_identical(plot_prior(w_prob, plot_type = "ggplot")$labels$y, "Probability")
+
+  # P2-9: Multivariate random-effects correlation rho is not labelled Heterogeneity Allocation
+  dm <- data.frame(
+    y = c(0.1, -0.2, 0.3, 0.0, 0.2, -0.1, 0.4, 0.1, -0.3, 0.2, 0.1, 0.0),
+    x = rep(c(-1, 0, 1), 4L),
+    id = rep(1:4, each = 3L)
+  )
+  fit_us <- brma.mv(
+    yi = y, V = diag(0.09, 12L), data = dm, measure = "SMD",
+    random = ~ us(1 + x | id),
+    chains = 1L, sample = 200L, adapt = 300L, burnin = 100L,
+    seed = 95L, silent = TRUE, convergence_checks = NULL
+  )
+  g_rho <- plot(fit_us, "rho", plot_type = "ggplot")
+  expect_identical(g_rho$labels$x, "rho(intercept,x)")
+
+  # P3-1: row.names = FALSE and parameter-only subsets retain the parameter column
+  sm_mod <- summary(marginal_means(fit_mod, bf = FALSE))
+  txt_rn <- capture.output(print(sm_mod[c("parameter", "Mean")], row.names = FALSE))
+  expect_true(any(grepl("parameter", txt_rn, fixed = TRUE)))
+  expect_true(any(grepl("x\\[0SD\\]", txt_rn)))
+  txt_p <- capture.output(print(sm_mod["parameter"]))
+  expect_false(any(grepl("0 columns", txt_p, fixed = TRUE)))
+  expect_true(any(grepl("x\\[0SD\\]", txt_p)))
+  ps_mod <- summary(pooled_effect(fit_bma))
+  expect_false(any(grepl("0 columns", capture.output(print(ps_mod["parameter"])), fixed = TRUE)))
+
+  # P3-2: Multi-component heavy-tailed mixture respects global n_points budget
+  mix_c <- BayesTools::bt_mixture(list(prior("cauchy", list(0, 1)), prior("cauchy", list(0, 2))))
+  expect_lte(nrow(prepare_plot(mix_c, "prior", n_points = 100L)$payload$curves), 100L)
+
+  # P3-3: Exclusion BF table aligns error heading as error%(Exclusion BF)
+  excl_txt <- capture.output(print(summary(fit_bma, BF01 = TRUE)))
+  expect_true(any(grepl("Exclusion BF", excl_txt, fixed = TRUE)))
+  expect_true(any(grepl("error%\\(Exclusion BF\\)", excl_txt)))
+  expect_false(any(grepl("error%\\(Inclusion BF\\)", excl_txt)))
+})
+

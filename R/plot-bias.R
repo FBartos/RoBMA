@@ -124,7 +124,11 @@
   side <- .chart_or(rug$rug_side, .chart_or(rug$side, "bottom"))
   .plot_choice(side, c("bottom", "top"), "rug side")
   if (is.null(xlab)) xlab <- if (weights) expression(italic(p)*"-value") else "Standard error"
-  if (is.null(ylab)) ylab <- if (weights) "Probability" else if (is.null(p$transformation)) {
+  if (is.null(ylab)) ylab <- if (weights) {
+    w_vals <- c(line$low, line$high, line$y, p$prior$line$low, p$prior$line$high, p$prior$line$y)
+    w_vals <- w_vals[is.finite(w_vals)]
+    if (length(w_vals) && max(w_vals) > 1 + 1e-12) "Weight" else "Probability"
+  } else if (is.null(p$transformation)) {
     "Effect size"
   } else "Exponentiated effect size"
   if (is.null(xlim)) xlim <- range(line$x)
@@ -265,7 +269,12 @@ plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = 
   .plot_require(!is.null(p$spikes) || !is.null(p$curves), "Select a coefficient distribution to overlay.")
   mixed <- (!is.null(p$spikes) || !is.null(p$prior$spikes)) &&
     (!is.null(p$curves) || !is.null(p$prior$curves))
-  if (mixed || !is.null(ylim2)) p <- .shared_scale(p, ylim, ylim2)
+  pure_spike <- .is_pure_spike(p, trace = FALSE)
+  if (mixed || (!is.null(ylim2) && (!pure_spike || !is.null(ylim)))) {
+    p <- .shared_scale(p, ylim, ylim2)
+  } else if (pure_spike) {
+    p <- .normalize_pure_spike(p)
+  }
   gg <- plot_type == "ggplot"
   before <- if (!is.null(p$prior)) .series_layers(p$prior, gg, prior$col, prior$lty, prior$lwd)
   after <- .series_layers(p, gg, style$col, style$lty, style$lwd)
@@ -276,33 +285,44 @@ plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = 
 .live_overlay <- function(record, plot_type = "base", ..., ylim = NULL, ylim2 = NULL, as_data = FALSE) {
   .plot_flag(as_data, "as_data")
   if (as_data) return(record$payload)
+  p <- record$payload
+  if (identical(record$parameter, "omega") && length(p$labels) > 1L) {
+    .plot_error("Select one omega bin with 'level' or 'omega[...]' to overlay.")
+  }
   # For base graphics the current coordinate system identifies the visible
   # density limits. A custom secondary axis must be supplied explicitly.
-  p <- record$payload
   mixed <- (!is.null(p$spikes) || !is.null(p$prior$spikes)) &&
     (!is.null(p$curves) || !is.null(p$prior$curves))
-  if (plot_type == "base" && mixed && is.null(ylim2)) {
-    .plot_require(grDevices::dev.cur() > 1L, "Draw a distribution before overlaying a density.")
-    usr_now <- graphics::par("usr")[3:4]
-    state <- .plot_state[[as.character(grDevices::dev.cur())]]
-    same_plot <- !is.null(state) && is.numeric(state$usr) && length(state$usr) == 2L &&
-      all(is.finite(state$usr)) && all(is.finite(usr_now)) &&
-      isTRUE(all.equal(state$usr, usr_now, tolerance = 1e-6))
-    if (same_plot) {
-      if (is.null(ylim)) ylim <- state$ylim
-      ylim2 <- .chart_or(state$ylim2, c(0, 1))
-    } else {
-      if (is.null(ylim)) {
-        usr <- usr_now
-        if (identical(graphics::par("yaxs"), "r") && all(is.finite(usr))) {
-          span <- (usr[2L] - usr[1L]) / 1.08
-          lo <- usr[1L] + 0.04 * span
-          hi <- usr[2L] - 0.04 * span
-          if (abs(lo) <= 1e-6 * max(1, abs(hi)) && hi > 0) usr <- c(0, hi)
+  has_spikes <- !is.null(p$spikes) || !is.null(p$prior$spikes)
+  if (plot_type == "base" && has_spikes && is.null(ylim2)) {
+    if (mixed) .plot_require(grDevices::dev.cur() > 1L, "Draw a distribution before overlaying a density.")
+    if (grDevices::dev.cur() > 1L) {
+      usr_now <- graphics::par("usr")[3:4]
+      state <- .plot_state[[as.character(grDevices::dev.cur())]]
+      same_plot <- !is.null(state) && is.numeric(state$usr) && length(state$usr) == 2L &&
+        all(is.finite(state$usr)) && all(is.finite(usr_now)) &&
+        isTRUE(all.equal(state$usr, usr_now, tolerance = 1e-6))
+      if (same_plot) {
+        if (!is.null(state$ylim2)) {
+          if (is.null(ylim)) ylim <- state$ylim
+          ylim2 <- state$ylim2
+        } else if (mixed) {
+          if (is.null(ylim)) ylim <- state$ylim
+          ylim2 <- c(0, 1)
         }
-        ylim <- usr
+      } else if (mixed) {
+        if (is.null(ylim)) {
+          usr <- usr_now
+          if (identical(graphics::par("yaxs"), "r") && all(is.finite(usr))) {
+            span <- (usr[2L] - usr[1L]) / 1.08
+            lo <- usr[1L] + 0.04 * span
+            hi <- usr[2L] - 0.04 * span
+            if (abs(lo) <= 1e-6 * max(1, abs(hi)) && hi > 0) usr <- c(0, hi)
+          }
+          ylim <- usr
+        }
+        ylim2 <- c(0, 1)
       }
-      ylim2 <- c(0, 1)
     }
   }
   draw_plot(record, plot_type, ..., ylim = ylim, ylim2 = ylim2, add = TRUE)

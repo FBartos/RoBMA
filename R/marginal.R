@@ -68,12 +68,14 @@
   nuisance <- setdiff(names(design$levels), strsplit(term, ":", fixed = TRUE)[[1L]])
   X <- bt_design_at(design, data, average = nuisance)
   labels <- term
+  aliases <- term
   if (term != "intercept") {
     variables <- strsplit(term, ":", fixed = TRUE)[[1L]]
     parts <- lapply(variables, function(v) {
       if (!is.null(design$levels[[v]])) return(as.character(data[[v]]))
       ref <- design$means[[v]]
       sdv <- design$sds[[v]]
+      if (!is.finite(sdv) || sdv <= 0) return(.fmt_prior_num(data[[v]], 2L))
       z <- (data[[v]] - ref) / sdv
       sd_labels <- c("-1SD", "0SD", "1SD")
       idx <- match(round(z), c(-1, 0, 1))
@@ -81,9 +83,10 @@
              .fmt_prior_num(data[[v]], 2L))
     })
     labels <- paste0(term, "[", do.call(paste, c(parts, sep = ",")), "]")
+    aliases <- paste0(term, "[", do.call(paste, c(as.list(data[variables]), sep = ",")), "]")
   }
   rownames(X) <- labels
-  list(data = data, matrix = X, labels = labels)
+  list(data = data, matrix = X, labels = labels, aliases = aliases)
 }
 
 # One cell declaration drives coefficient, prior, plot and point-density
@@ -239,14 +242,16 @@
   if (marginal && !term %in% object$terms) .invalid("This term is absent from the marginal result.")
   if (marginal || level) {
     grid <- .grid(a, term)
+    aliases <- grid$aliases
     if (marginal && !is.null(object$levels)) {
       selected <- match(object$levels, grid$labels)
       if (anyNA(selected)) .invalid("A requested level is absent from the marginal result.")
       grid$data <- grid$data[selected, , drop = FALSE]
       grid$matrix <- grid$matrix[selected, , drop = FALSE]
+      aliases <- aliases[selected]
     }
     map <- .map_contributions(a, grid$matrix)
-    return(c(map, list(data = grid$data, gate = NULL, term = term, component = "location")))
+    return(c(map, list(data = grid$data, aliases = aliases, gate = NULL, term = term, component = "location")))
   }
   map <- list(weights = .term_matrix(a, term, standardized, keep_reference = keep_reference))
   if (!standardized && !scalar_tau) map <- .map_contributions(a, map$weights, term)
@@ -309,8 +314,17 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
       if (!all(levels %in% seq_along(grid$labels))) .invalid("Unknown marginal level index.")
       levels <- grid$labels[levels]
     } else {
-      levels <- ifelse(levels %in% grid$labels, levels, paste0(parameter, "[", levels, "]"))
-      if (!all(levels %in% grid$labels)) .invalid("Unknown marginal level.")
+      if (!is.character(levels)) .invalid("Unknown marginal level.")
+      candidates <- ifelse(levels %in% c(grid$labels, grid$aliases), levels,
+                           paste0(parameter, "[", levels, "]"))
+      idx <- match(candidates, grid$labels)
+      miss <- is.na(idx)
+      if (any(miss) && !is.null(grid$aliases)) {
+        idx[miss] <- match(candidates[miss], grid$aliases)
+      }
+      if (anyNA(idx)) .invalid("Unknown marginal level.")
+      levels <- grid$labels[idx]
+      if (anyDuplicated(levels)) .invalid("Select distinct levels of one marginal term.")
     }
   }
   bt_record("marginal_means.brma", list(schema = 2L, analysis = a, terms = parameter,
@@ -739,13 +753,15 @@ print.summary.marginal_means.brma <- function(x, ...) {
   dots$digits <- NULL
   averaged <- isTRUE(attr(x, "averaged", exact = TRUE))
   tab <- as.data.frame(x)
-  use_rownames <- !is.null(tab$parameter) && !anyNA(tab$parameter) && !anyDuplicated(tab$parameter)
+  remaining <- setdiff(names(tab), c("component", "parameter"))
+  use_rownames <- !is.null(tab$parameter) && !anyNA(tab$parameter) && !anyDuplicated(tab$parameter) &&
+    !identical(dots$row.names, FALSE) && length(remaining) > 0L
   if (use_rownames) {
     rownames(tab) <- tab$parameter
-    tab <- tab[setdiff(names(tab), c("component", "parameter"))]
+    tab <- tab[remaining]
   }
   names(tab) <- sub("^PI_", "PI ", sub("^CI_", "", names(tab)))
-  display <- .format_robma_table(tab, digits = digits, rename = TRUE, bf_inclusion = averaged)
+  display <- .format_robma_table(tab, digits = digits, rename = TRUE, bf_inclusion = FALSE)
   cat("\n", if (averaged) "Model-Averaged Marginal Means:" else "Marginal Means:", "\n", sep = "")
   .print_formatted_table(display, default_row_names = use_rownames, dots = dots)
   notes <- attr(x, "warnings", exact = TRUE)

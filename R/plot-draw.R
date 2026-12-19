@@ -147,6 +147,21 @@
   invisible(NULL)
 }
 
+.is_pure_spike <- function(p, trace = FALSE) {
+  !trace && is.null(p$curves) && is.null(p$prior$curves) &&
+    (!is.null(p$spikes) || !is.null(p$prior$spikes))
+}
+
+.normalize_pure_spike <- function(p) {
+  p$ratio <- 1
+  if (!is.null(p$spikes)) p$spikes$y <- p$spikes$mass
+  if (!is.null(p$prior$spikes)) {
+    p$prior$ratio <- 1
+    p$prior$spikes$y <- p$prior$spikes$mass
+  }
+  p
+}
+
 .draw_series <- function(p, trace, gg, legend, col, main, xlab, ylab, xlim, ylim, ...,
                          dots_prior = NULL, legend_title = NULL, legend_labels = NULL,
                          ylab2 = "Probability", par_name = NULL, ylim2 = NULL,
@@ -157,24 +172,24 @@
   if (!is.null(par_name)) xlab <- par_name
   ylim_in <- ylim
   ylim2_use <- ylim2
-  if (!is.null(ylim2)) p <- .shared_scale(p, ylim, ylim2)
   xy <- if (trace) p$values else p$curves
-  xy_plot <- if (trace) xy else .curve_with_drops(xy, p$bounds)
   points <- p$spikes
-  dual <- (!is.null(points) || !is.null(p$prior$spikes)) && (!is.null(xy) || !is.null(p$prior$curves))
-  pure_spike <- !trace && is.null(xy) && is.null(p$prior$curves) &&
-    (!is.null(points) || !is.null(p$prior$spikes))
-  if (pure_spike && is.null(ylim2)) {
-    p$ratio <- 1
-    if (!is.null(points)) {
-      points$y <- points$mass
-      p$spikes <- points
+  dual <- !trace && (!is.null(points) || !is.null(p$prior$spikes)) && (!is.null(xy) || !is.null(p$prior$curves))
+  pure_spike <- .is_pure_spike(p, trace = trace)
+  if (pure_spike) {
+    p <- .normalize_pure_spike(p)
+    points <- p$spikes
+    if (!is.null(ylim2)) {
+      .plot_require(is.numeric(ylim2) && length(ylim2) == 2L && all(is.finite(ylim2)) && ylim2[1L] < ylim2[2L],
+                    "Supply finite increasing probability limits for 'ylim2'.")
+      ylim <- ylim2
     }
-    if (!is.null(p$prior$spikes)) {
-      p$prior$ratio <- 1
-      p$prior$spikes$y <- p$prior$spikes$mass
-    }
+    ylim2_use <- NULL
+  } else if (dual && !is.null(ylim2)) {
+    p <- .shared_scale(p, ylim, ylim2)
+    points <- p$spikes
   }
+  xy_plot <- if (trace) xy else .curve_with_drops(xy, p$bounds)
   if (is.null(col)) {
     n_lbl <- length(p$labels)
     col <- if (n_lbl == 1L) {
@@ -248,7 +263,7 @@
       on.exit(graphics::par(mar = old_mar), add = TRUE)
     }
   }
-  spike_ticks <- pure_spike && is.null(ylim_in)
+  spike_ticks <- pure_spike && is.null(ylim_in) && is.null(ylim2)
   graphics::plot(xlim, ylim, type = "n", main = main, xlab = xlab, ylab = ylab,
                  yaxs = "r", bty = bty, las = las,
                  yaxt = if (spike_ticks) "n" else "s")
@@ -311,8 +326,14 @@ draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, y
                        xlim, ylim, list(add = add, ...)))
   }
   if (add) {
+    multi_omega <- identical(data$parameter, "omega") && length(data$payload$labels) > 1L
     .plot_require(data$kind %in% c("posterior", "prior", "marginal_means") &&
-                  !isTRUE(data$payload$individual), "Only a single coefficient display can be overlaid.")
+                  !isTRUE(data$payload$individual) && !multi_omega,
+                  if (multi_omega) {
+                    "Select one omega bin with 'level' or 'omega[...]' to overlay."
+                  } else {
+                    "Only a single coefficient display can be overlaid."
+                  })
     .plot_require(is.null(main) && is.null(xlab) && is.null(ylab) && is.null(xlim) &&
                   (is.null(legend) || identical(legend, FALSE)),
                   "Apply titles, labels, horizontal limits and legends to the main plot.")
@@ -346,6 +367,21 @@ draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, y
     if (gg) return(charts)
     return(invisible(NULL))
   }
+  if (data$kind == "posterior" && identical(data$parameter, "omega") && length(p$labels) > 1L) {
+    .plot_require(is.null(col) || length(col) %in% c(1L, length(p$labels)),
+                  "Supply one colour or one per omega bin.")
+    charts <- lapply(seq_along(p$labels), function(i) {
+      selected <- data
+      selected$payload <- .density_subset(p, i)
+      selected$payload$individual <- FALSE
+      selected$payload$xlab_default <- p$labels[i]
+      draw_plot(selected, plot_type, ..., main = main, xlab = .chart_or(xlab, p$labels[i]),
+                ylab = ylab, col = if (length(col) > 1L) col[i] else col,
+                legend = .chart_or(legend, FALSE), xlim = xlim, ylim = ylim)
+    })
+    if (gg) return(setNames(charts, p$labels))
+    return(invisible(NULL))
+  }
   if (isTRUE(p$individual)) {
     .plot_require(is.null(col) || length(col) %in% c(1L, length(p$levels)), "Supply one colour or one per level.")
     charts <- lapply(seq_along(p$levels), function(i) {
@@ -356,31 +392,6 @@ draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, y
                 col = if (length(col) > 1L) col[i] else col, legend = legend, xlim = xlim, ylim = ylim)
     })
     if (gg) return(setNames(charts, p$levels))
-    return(invisible(NULL))
-  }
-  if (data$kind == "posterior" && identical(data$parameter, "omega") &&
-      length(p$labels) > 1L && !isTRUE(p$individual)) {
-    .plot_require(is.null(col) || length(col) %in% c(1L, length(p$labels)),
-                  "Supply one colour or one per omega bin.")
-    charts <- lapply(seq_along(p$labels), function(i) {
-      selected <- data
-      selected$payload <- .density_subset(p, i)
-      selected$payload$individual <- FALSE
-      selected$payload$xlab_default <- p$labels[i]
-      if (!is.null(selected$payload$spikes) && is.null(selected$payload$curves) &&
-          is.null(selected$payload$prior$curves)) {
-        selected$payload$ratio <- 1
-        selected$payload$spikes$y <- selected$payload$spikes$mass
-        if (!is.null(selected$payload$prior$spikes)) {
-          selected$payload$prior$ratio <- 1
-          selected$payload$prior$spikes$y <- selected$payload$prior$spikes$mass
-        }
-      }
-      draw_plot(selected, plot_type, ..., main = main, xlab = .chart_or(xlab, p$labels[i]),
-                ylab = ylab, col = if (length(col) > 1L) col[i] else col,
-                legend = .chart_or(legend, FALSE), xlim = xlim, ylim = ylim)
-    })
-    if (gg) return(setNames(charts, p$labels))
     return(invisible(NULL))
   }
   if (data$kind %in% c("weightfunction", "pet_peese")) {

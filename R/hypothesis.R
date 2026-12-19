@@ -1,4 +1,4 @@
-.level_selector <- function(name, level, labels) {
+.level_selector <- function(name, level, labels, aliases = NULL) {
   parts <- trimws(strsplit(level, ",", fixed = TRUE)[[1L]])
   if (length(parts) > 1L && all(grepl("=", parts, fixed = TRUE))) {
     keys <- trimws(sub("=.*$", "", parts))
@@ -8,8 +8,12 @@
     level <- paste(values[match(intersect(axes, keys), keys)], collapse = ",")
   }
   selected <- paste0(name, "[", level, "]")
-  if (sum(labels == selected) != 1L) .invalid(paste("Unknown or ambiguous level", selected))
-  selected
+  hit <- which(labels == selected)
+  if (!length(hit) && length(aliases) == length(labels)) {
+    hit <- which(aliases == selected)
+  }
+  if (length(hit) != 1L) .invalid(paste("Unknown or ambiguous level", selected))
+  labels[hit]
 }
 
 .operand <- function(object, label, standardized, component) {
@@ -81,7 +85,7 @@
   target <- .target(object, name, standardized, component = component, keep_reference = level)
   map <- target$weights
   if (level) {
-    matcher <- .level_selector(target$term, level_name, rownames(map))
+    matcher <- .level_selector(target$term, level_name, rownames(map), target$aliases)
     target$weights <- .contrast_row(map, matcher)
   } else {
     if (nrow(map) != 1L) .invalid("Use a named factor level.")
@@ -1159,12 +1163,16 @@ print.BayesTools_hypothesis_BF <- function(x, ...) {
   raw <- unclass(x)
   attributes(raw) <- list(names = names(raw), row.names = attr(x, "row.names"), class = "data.frame")
   label <- attr(x, "bf_label", exact = TRUE)
-  keep <- intersect(c("Alternative", "Null", "BF", "BF_error",
-                      "prior_prob_alt", "posterior_prob_alt",
-                      "prior_prob_null", "posterior_prob_null",
-                      "prior_density", "posterior_density", "method"), names(raw))
+  oriented <- intersect(c("BF10", "BF01", "log_BF10", "log_BF01"), names(raw))
+  bf_cols <- if (length(oriented)) oriented else intersect("BF", names(raw))
+  default_cols <- c("Alternative", "Null", bf_cols, "BF_error",
+                    "prior_prob_alt", "posterior_prob_alt",
+                    "prior_prob_null", "posterior_prob_null",
+                    "prior_density", "posterior_density", "method")
+  keep <- intersect(default_cols, names(raw))
+  if (!length(keep) && ncol(raw) > 0L) keep <- names(raw)
   tab <- raw[, keep, drop = FALSE]
-  if ("BF" %in% names(tab) && !is.null(label) && nzchar(label) && !identical(label, "BF10")) {
+  if ("BF" %in% names(tab) && !is.null(label) && nzchar(label)) {
     names(tab)[names(tab) == "BF"] <- label
   }
   display <- .format_robma_table(tab, digits = digits, rename = TRUE, bf_inclusion = FALSE)

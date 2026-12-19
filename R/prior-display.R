@@ -251,19 +251,20 @@
     smooth <- components[!point]
     singular <- any(vapply(smooth, function(p) isTRUE(p$law$singular), logical(1)))
     if (singular && n %% 2L) n <- n + 1L
+    n_each <- max(2L, as.integer(floor(n / length(smooth))))
     grid <- lapply(smooth, function(p) {
       limits <- .curve_range(p$law)
-      if (is.null(window) && n >= 100L && inherits(p$law, "bt_law") &&
+      if (is.null(window) && n_each >= 20L && inherits(p$law, "bt_law") &&
           p$law$distribution %in% c("cauchy", "t", "gamma", "invgamma", "lognormal", "moment", "invmoment")) {
-        n_q <- min(n %/% 2L, 250L)
-        n_lin <- max(2L, n - n_q)
+        n_q <- min(n_each %/% 2L, 250L)
+        n_lin <- max(2L, n_each - n_q)
         base_g <- seq(limits[1L], limits[2L], length.out = n_lin)
         q_pts <- tryCatch(BayesTools::bt_quantile(p$law, seq(0.01, 0.99, length.out = n_q)),
                           error = function(e) numeric())
         q_pts <- q_pts[is.finite(q_pts) & q_pts >= limits[1L] & q_pts <= limits[2L]]
         base_g <- sort(unique(c(base_g, q_pts)))
       } else {
-        base_g <- seq(limits[1L], limits[2L], length.out = n)
+        base_g <- seq(limits[1L], limits[2L], length.out = n_each)
       }
       p$multiplier * base_g
     })
@@ -444,7 +445,7 @@
         }
         family <- switch(dist, point = "Spike", normal = "Normal", t = "Student-t",
                          cauchy = "Cauchy", laplace = "Laplace", lognormal = "Lognormal",
-                         gamma = "Gamma", invgamma = "InvGamma", exp = "Exp",
+                         gamma = "Gamma", invgamma = "InvGamma", exponential = , exp = "Exp",
                          beta = "Beta", uniform = "Uniform", moment = "MOM",
                          invmoment = "iMOM", dist)
         trunc <- .law_is_truncated(law)
