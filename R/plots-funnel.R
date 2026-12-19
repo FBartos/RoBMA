@@ -39,8 +39,15 @@
   atom_x <- mu[!continuous]
   atom_w <- mass[!continuous]
   if (!any(continuous)) {
+    if (all(atom_w == atom_w[1L])) {
+      return(as.numeric(.mixture_intervals(matrix(atom_x), matrix(0, length(atom_x), 1L), probs)))
+    }
+    nz <- atom_w > 0
+    atom_x <- atom_x[nz]
+    atom_w <- atom_w[nz]
     idx <- order(atom_x)
     prob <- cumsum(atom_w[idx])
+    prob[length(prob)] <- max(prob[length(prob)], 1)
     return(vapply(probs, function(q) atom_x[idx[which(prob >= q)[1L]]], numeric(1)))
   }
   mu <- mu[continuous]

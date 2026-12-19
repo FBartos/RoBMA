@@ -292,6 +292,7 @@ importFrom(BayesTools,prior_ordered)
 export(prior_ordered)
 importFrom(rjags,list.modules)
 S3method("[",BayesTools_hypothesis_BF)
+S3method("[",summary.marginal_means.brma)
 S3method(length,selection_covariances)
 S3method("[[",selection_covariances)
 

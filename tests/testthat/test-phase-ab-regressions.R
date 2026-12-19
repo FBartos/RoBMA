@@ -1224,4 +1224,52 @@ test_that("Round 4 regressions: selection summary, KDE tail warnings, atom ties,
   )
   out_i3 <- utils::capture.output(print_prior(h_i3, parameter = "random"))
   expect_false(any(grepl("Dirichlet(1)", out_i3, fixed = TRUE)))
+
+  # 6. summary.marginal_means.brma subsetting preserves row-specific warnings and clears on non-BF/export (Astra R5 P2)
+  d_sub <- data.frame(
+    yi = c(rep(c(-0.15, 0.15), 5L), rep(c(0.65, 0.75), 5L)),
+    sei = rep(0.08, 20L),
+    grp = factor(rep(c("A", "B"), each = 10L))
+  )
+  f_sub <- suppressWarnings(BMA(
+    yi = yi, sei = sei, mods = ~ grp, data = d_sub, measure = "SMD",
+    chains = 2L, adapt = 100L, burnin = 100L, sample = 200L, seed = 19L, silent = TRUE
+  ))
+  sm_sub <- summary(marginal_means(f_sub))
+  row_a <- which(sm_sub$parameter == "grp[A]")
+  row_b <- which(sm_sub$parameter == "grp[B]")
+  expect_true(any(grepl("^grp\\[B\\]:", attr(sm_sub, "warnings"))))
+  expect_false(any(grepl("^grp\\[A\\]:", attr(sm_sub, "warnings"))))
+  sm_bf <- sm_sub[, c("parameter", "BF10")]
+  expect_s3_class(sm_bf, "summary.marginal_means.brma")
+  expect_identical(attr(sm_bf, "warnings"), attr(sm_sub, "warnings"))
+  sm_a <- sm_sub[row_a, , drop = FALSE]
+  expect_s3_class(sm_a, "summary.marginal_means.brma")
+  expect_null(attr(sm_a, "warnings"))
+  expect_null(attr(sm_a, "warning_rows"))
+  sm_b <- sm_sub[row_b, c("parameter", "BF10"), drop = FALSE]
+  expect_s3_class(sm_b, "summary.marginal_means.brma")
+  expect_length(attr(sm_b, "warnings"), 1L)
+  expect_true(grepl("^grp\\[B\\]:", attr(sm_b, "warnings")))
+  sm_nobf <- sm_sub[, c("parameter", "Mean")]
+  expect_null(attr(sm_nobf, "warnings"))
+  expect_null(attr(sm_nobf, "warning_rows"))
+  df_sub <- as.data.frame(sm_sub)
+  expect_null(attr(df_sub, "warnings"))
+  expect_null(attr(df_sub, "warning_rows"))
+
+  # 7. Selected all-atom bfunnel at SE = 0 uses exact empirical-fraction tie logic (Astra R5 P2)
+  f_sa <- suppressWarnings(RoBMA(
+    yi = c(0.4, 0.5), sei = c(0.5, 0.5), measure = "SMD", effect_direction = "positive",
+    prior_effect = pt(0.5), prior_effect_null = pt(-0.5),
+    prior_heterogeneity = pt(0), prior_heterogeneity_null = NULL,
+    prior_bias = prior_weightfunction("two-sided", 0.05, wf_fixed(c(1, 0.5))),
+    prior_bias_null = NULL,
+    chains = 1L, sample = 280L, adapt = 100L, burnin = 0L, seed = 11L,
+    convergence_checks = NULL, silent = TRUE
+  ))
+  expect_identical(sum(as.numeric(pooled_effect(f_sa)) == -0.5), 7L)
+  expect_identical(bfunnel(f_sa, as_data = TRUE)$funnel_edge1$x[1L], -0.5)
+  expect_identical(bfunnel(f_sa, as_data = TRUE, sampling_bias = FALSE)$funnel_edge1$x[1L], -0.5)
+  expect_identical(summary(pooled_effect(f_sa, probs = c(0.025, 0.5, 0.975)))$PI_0.025, -0.5)
 })

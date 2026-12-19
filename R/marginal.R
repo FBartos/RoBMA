@@ -617,7 +617,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
   }
   mv_weights <- if (length(a$mv$blocks)) .mv_weights(a, a$draws)
   mv_shares <- if (!is.null(a$component_scale)) .mv_shares(a, a$draws)
-  notes <- character()
+  warning_rows <- list()
   out <- lapply(object$terms, function(term) {
     target_grid <- .target(object, term)
     X <- target_grid$weights
@@ -647,6 +647,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
       active <- colnames(X)[X[i, ] != 0]
       fixed <- all(vapply(active, function(id) .fixed_coordinate(a, id), logical(1)))
       if (bf && any(active %in% names(target_grid$dynamic))) .require_affine(target_grid)
+      row_warn <- character()
       if (bf && fixed) {
         row[[paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")]] <- NA_real_
         if (object$density_method %in% c("qCMDE", "IWMDE")) row$BF_error <- NA_real_
@@ -662,21 +663,51 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
           if (!is.null(result$diagnostics)) result$diagnostics$warnings[nzchar(result$diagnostics$warnings)]
         ))
         if (length(row_notes)) {
-          notes <<- c(notes, paste0(rownames(X)[i], ": ", row_notes))
+          row_warn <- paste0(rownames(X)[i], ": ", row_notes)
         }
       }
+      warning_rows[[length(warning_rows) + 1L]] <<- row_warn
       row
     }))
   })
   result <- do.call(rbind, out)
-  if (length(notes)) attr(result, "warnings") <- unique(notes)
+  notes <- unique(unlist(warning_rows, use.names = FALSE))
+  if (length(notes)) {
+    attr(result, "warning_rows") <- warning_rows
+    attr(result, "warnings") <- notes
+  }
   class(result) <- c("summary.marginal_means.brma", "data.frame")
+  result
+}
+
+`[.summary.marginal_means.brma` <- function(x, i, j, ..., drop) {
+  count <- nargs() - !missing(drop)
+  result <- NextMethod("[")
+  if (!is.data.frame(result)) return(result)
+  rows <- seq_len(nrow(x))
+  if (count > 2L && !missing(i)) {
+    if (is.character(i)) names(rows) <- rownames(x)
+    rows <- unname(rows[i])
+  }
+  wrows <- attr(x, "warning_rows", exact = TRUE)
+  has_bf <- any(c("BF10", "BF01", "log_BF10", "log_BF01", "BF_error") %in% names(result))
+  if (!is.null(wrows) && has_bf) {
+    sub_wrows <- wrows[rows]
+    notes <- unique(unlist(sub_wrows, use.names = FALSE))
+    attr(result, "warning_rows") <- if (length(notes)) sub_wrows else NULL
+    attr(result, "warnings") <- if (length(notes)) notes else NULL
+  } else {
+    attr(result, "warning_rows") <- NULL
+    attr(result, "warnings") <- NULL
+  }
+  class(result) <- unique(c("summary.marginal_means.brma", class(result)))
   result
 }
 
 as.data.frame.summary.marginal_means.brma <- function(x, row.names = NULL, optional = FALSE,
                                                       stringsAsFactors = FALSE, ...) {
   .no_dots(...)
+  attr(x, "warning_rows") <- NULL
   attr(x, "warnings") <- NULL
   class(x) <- "data.frame"
   if (!is.null(row.names)) rownames(x) <- row.names
