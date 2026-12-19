@@ -251,25 +251,73 @@
     smooth <- components[!point]
     singular <- any(vapply(smooth, function(p) isTRUE(p$law$singular), logical(1)))
     if (singular && n %% 2L) n <- n + 1L
-    n_each <- max(2L, as.integer(floor(n / length(smooth))))
-    grid <- lapply(smooth, function(p) {
-      limits <- .curve_range(p$law)
-      if (is.null(window) && n_each >= 20L && inherits(p$law, "bt_law") &&
-          p$law$distribution %in% c("cauchy", "t", "gamma", "invgamma", "lognormal", "moment", "invmoment")) {
-        n_q <- min(n_each %/% 2L, 250L)
-        n_lin <- max(2L, n_each - n_q)
-        base_g <- seq(limits[1L], limits[2L], length.out = n_lin)
-        q_pts <- tryCatch(BayesTools::bt_quantile(p$law, seq(0.01, 0.99, length.out = n_q)),
-                          error = function(e) numeric())
-        q_pts <- q_pts[is.finite(q_pts) & q_pts >= limits[1L] & q_pts <= limits[2L]]
-        base_g <- sort(unique(c(base_g, q_pts)))
-      } else {
-        base_g <- seq(limits[1L], limits[2L], length.out = n_each)
+    if (!is.null(window)) {
+      x <- seq(window[1L], window[2L], length.out = n)
+    } else {
+      ranges <- lapply(smooth, function(p) sort(p$multiplier * .curve_range(p$law)))
+      lo <- min(vapply(ranges, `[`, 0, 1L))
+      hi <- max(vapply(ranges, `[`, 0, 2L))
+      heavy_mask <- vapply(smooth, function(p) {
+        inherits(p$law, "bt_law") &&
+          p$law$distribution %in% c("cauchy", "t", "gamma", "invgamma", "lognormal", "moment", "invmoment")
+      }, logical(1))
+      medians <- unlist(lapply(smooth, function(p) {
+        if (!inherits(p$law, "bt_law")) return(numeric())
+        m <- tryCatch(BayesTools::bt_quantile(p$law, 0.5), error = function(e) NA_real_)
+        m <- p$multiplier * m
+        m[is.finite(m) & m >= lo & m <= hi]
+      }), use.names = FALSE)
+      endpoints <- unlist(ranges, use.names = FALSE)
+      anchors <- sort(unique(c(lo, hi, medians)))
+      if (length(anchors) > n) {
+        interior <- setdiff(anchors, c(lo, hi))
+        keep_int <- if (n > 2L && length(interior)) {
+          interior[unique(round(seq(1, length(interior), length.out = min(length(interior), n - 2L))))]
+        } else numeric()
+        anchors <- sort(unique(c(lo, hi, keep_int)))
       }
-      p$multiplier * base_g
-    })
-    x <- if (is.null(window)) sort(unique(unlist(grid, use.names = FALSE))) else
-      seq(window[1L], window[2L], length.out = n)
+      rem <- max(0L, n - length(anchors))
+      q_pts <- numeric()
+      if (any(heavy_mask) && rem >= 2L) {
+        heavy <- smooth[heavy_mask]
+        n_q_total <- min(rem %/% 2L, 250L)
+        n_h <- length(heavy)
+        q_per <- max(1L, n_q_total %/% n_h)
+        q_list <- lapply(heavy, function(p) {
+          probs <- if (q_per == 1L) 0.5 else seq(0.01, 0.99, length.out = q_per)
+          pts <- tryCatch(BayesTools::bt_quantile(p$law, probs), error = function(e) numeric())
+          pts <- p$multiplier * pts
+          pts[is.finite(pts) & pts >= lo & pts <= hi]
+        })
+        q_pts <- unique(unlist(q_list, use.names = FALSE))
+        if (length(q_pts) > n_q_total) {
+          q_pts <- sort(q_pts)[unique(round(seq(1, length(q_pts), length.out = n_q_total)))]
+        }
+      }
+      base_pts <- sort(unique(c(anchors, q_pts)))
+      extra_ep <- setdiff(unique(endpoints[endpoints > lo & endpoints < hi]), base_pts)
+      if (length(extra_ep) && length(base_pts) + length(extra_ep) <= n) {
+        base_pts <- sort(unique(c(base_pts, extra_ep)))
+      }
+      n_lin <- max(0L, n - length(base_pts))
+      if (n_lin > 0L) {
+        lin <- seq(lo, hi, length.out = n_lin + 2L)[-c(1L, n_lin + 2L)]
+        x <- sort(unique(c(base_pts, lin)))
+      } else {
+        x <- base_pts
+      }
+      if (length(x) > n) {
+        must <- unique(c(lo, hi, medians))
+        must <- must[must >= lo & must <= hi]
+        if (length(must) > n) must <- c(lo, hi)
+        other <- setdiff(x, must)
+        take <- n - length(must)
+        keep_other <- if (take > 0L && length(other)) {
+          other[unique(round(seq(1, length(other), length.out = min(length(other), take))))]
+        } else numeric()
+        x <- sort(unique(c(must, keep_other)))
+      }
+    }
     if (singular) x <- x[x != 0]
     omit_upper <- unlist(lapply(smooth, function(p) {
       if (isTRUE(p$law$singular_upper) && is.finite(p$law$upper)) p$multiplier * p$law$upper

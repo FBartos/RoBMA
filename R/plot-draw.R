@@ -254,6 +254,8 @@
     }
     if (dual) chart <- chart + ggplot2::scale_y_continuous(
       sec.axis = ggplot2::sec_axis(~ . / p$ratio, name = ylab2))
+    attr(chart, "robma_probability_only") <- pure_spike
+    if (dual) attr(chart, "robma_spike_ratio") <- p$ratio
     return(chart)
   }
   if (dual) {
@@ -270,6 +272,7 @@
   .plot_state[[as.character(grDevices::dev.cur())]] <- list(
     ylim = ylim,
     ylim2 = if (dual) .chart_or(ylim2_use, c(0, 1)) else NULL,
+    pure_spike = pure_spike,
     usr = graphics::par("usr")[3:4]
   )
   if (spike_ticks) graphics::axis(2, at = c(0, 1), labels = c(0, 1), las = las)
@@ -372,7 +375,7 @@ draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, y
                   "Supply one colour or one per omega bin.")
     charts <- lapply(seq_along(p$labels), function(i) {
       selected <- data
-      selected$payload <- .density_subset(p, i)
+      selected$payload <- .density_subset(p, i, normalize = TRUE)
       selected$payload$individual <- FALSE
       selected$payload$xlab_default <- p$labels[i]
       draw_plot(selected, plot_type, ..., main = main, xlab = .chart_or(xlab, p$labels[i]),
@@ -386,7 +389,7 @@ draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, y
     .plot_require(is.null(col) || length(col) %in% c(1L, length(p$levels)), "Supply one colour or one per level.")
     charts <- lapply(seq_along(p$levels), function(i) {
       selected <- data
-      selected$payload <- .density_subset(p, i)
+      selected$payload <- .density_subset(p, i, normalize = TRUE)
       selected$payload$individual <- FALSE
       draw_plot(selected, plot_type, ..., main = .chart_or(main, p$levels[i]), xlab = xlab, ylab = ylab,
                 col = if (length(col) > 1L) col[i] else col, legend = legend, xlim = xlim, ylim = ylim)

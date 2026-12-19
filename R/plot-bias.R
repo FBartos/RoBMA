@@ -258,6 +258,51 @@ plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = 
   invisible(NULL)
 }
 
+.active_base_state <- function() {
+  if (grDevices::dev.cur() <= 1L) return(NULL)
+  usr_now <- graphics::par("usr")[3:4]
+  state <- .plot_state[[as.character(grDevices::dev.cur())]]
+  same_plot <- !is.null(state) && is.numeric(state$usr) && length(state$usr) == 2L &&
+    all(is.finite(state$usr)) && all(is.finite(usr_now)) &&
+    isTRUE(all.equal(state$usr, usr_now, tolerance = 1e-6))
+  if (same_plot) state else NULL
+}
+
+ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
+  attr_prob <- attr(plot, "robma_probability_only", exact = TRUE)
+  attr_ratio <- attr(plot, "robma_spike_ratio", exact = TRUE)
+  explicit_ratio <- attr(object, "robma_explicit_ratio", exact = TRUE)
+  target_ratio <- if (isTRUE(attr_prob)) {
+    1
+  } else if (!is.null(explicit_ratio)) {
+    explicit_ratio
+  } else if (!is.null(attr_ratio)) {
+    attr_ratio
+  } else {
+    1
+  }
+  built_ratio <- attr(object, "robma_built_ratio", exact = TRUE)
+  chosen <- if (isTRUE(all.equal(target_ratio, built_ratio, tolerance = 1e-12))) {
+    unclass(object)
+  } else {
+    meta <- attr(object, "robma_overlay_meta", exact = TRUE)
+    p <- meta$panel
+    p$ratio <- target_ratio
+    if (!is.null(p$spikes)) p$spikes$y <- p$spikes$mass * target_ratio
+    if (!is.null(p$prior$spikes)) {
+      p$prior$ratio <- target_ratio
+      p$prior$spikes$y <- p$prior$spikes$mass * target_ratio
+    }
+    before <- if (!is.null(p$prior)) .series_layers(p$prior, TRUE, meta$prior$col, meta$prior$lty, meta$prior$lwd)
+    after <- .series_layers(p, TRUE, meta$style$col, meta$style$lty, meta$style$lwd)
+    c(before, after)
+  }
+  for (item in chosen) plot <- ggplot2::ggplot_add(item, plot, ...)
+  if (!is.null(attr_prob)) attr(plot, "robma_probability_only") <- attr_prob
+  if (!is.null(attr_ratio)) attr(plot, "robma_spike_ratio") <- attr_ratio
+  plot
+}
+
 .overlay_series <- function(record, plot_type = "base", col = "black", lty = 1, lwd = 1, ...,
                             ylim = NULL, ylim2 = NULL, dots_prior = NULL) {
   style <- .layer_style(list(...), list(col = col, lty = lty, lwd = lwd), c("col", "lty", "lwd"))
@@ -270,15 +315,44 @@ plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = 
   mixed <- (!is.null(p$spikes) || !is.null(p$prior$spikes)) &&
     (!is.null(p$curves) || !is.null(p$prior$curves))
   pure_spike <- .is_pure_spike(p, trace = FALSE)
-  if (mixed || (!is.null(ylim2) && (!pure_spike || !is.null(ylim)))) {
+  gg <- plot_type == "ggplot"
+  explicit_ratio <- NULL
+  if (mixed) {
     p <- .shared_scale(p, ylim, ylim2)
   } else if (pure_spike) {
-    p <- .normalize_pure_spike(p)
+    if (!gg) {
+      state <- .active_base_state()
+      if (!is.null(state) && isTRUE(state$pure_spike)) {
+        p <- .normalize_pure_spike(p)
+      } else if (!is.null(state) && !is.null(state$ylim2)) {
+        p <- .shared_scale(p, .chart_or(ylim, state$ylim), .chart_or(ylim2, state$ylim2))
+      } else if (!is.null(ylim) && !is.null(ylim2)) {
+        p <- .shared_scale(p, ylim, ylim2)
+      } else {
+        p <- .normalize_pure_spike(p)
+      }
+    } else if (!is.null(ylim) && !is.null(ylim2)) {
+      p <- .shared_scale(p, ylim, ylim2)
+      explicit_ratio <- p$ratio
+    } else {
+      p <- .normalize_pure_spike(p)
+    }
+  } else if (!is.null(ylim2)) {
+    p <- .shared_scale(p, ylim, ylim2)
   }
-  gg <- plot_type == "ggplot"
   before <- if (!is.null(p$prior)) .series_layers(p$prior, gg, prior$col, prior$lty, prior$lwd)
   after <- .series_layers(p, gg, style$col, style$lty, style$lwd)
-  if (gg) return(c(before, after))
+  if (gg) {
+    out <- c(before, after)
+    if (pure_spike) {
+      p_unit <- .normalize_pure_spike(p)
+      attr(out, "robma_explicit_ratio") <- explicit_ratio
+      attr(out, "robma_built_ratio") <- p$ratio
+      attr(out, "robma_overlay_meta") <- list(panel = p_unit, style = style, prior = prior)
+      class(out) <- c("RoBMA_spike_overlay", "list")
+    }
+    return(out)
+  }
   invisible(NULL)
 }
 

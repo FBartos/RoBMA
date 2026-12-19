@@ -82,8 +82,8 @@
       ifelse(!is.na(idx) & abs(z - c(-1, 0, 1)[idx]) < 1e-8, sd_labels[idx],
              .fmt_prior_num(data[[v]], 2L))
     })
-    labels <- paste0(term, "[", do.call(paste, c(parts, sep = ",")), "]")
-    aliases <- paste0(term, "[", do.call(paste, c(as.list(data[variables]), sep = ",")), "]")
+    labels <- paste0(term, "[", do.call(paste, c(unname(parts), sep = ",")), "]")
+    aliases <- paste0(term, "[", do.call(paste, c(unname(as.list(data[variables])), sep = ",")), "]")
   }
   rownames(X) <- labels
   list(data = data, matrix = X, labels = labels, aliases = aliases)
@@ -114,7 +114,7 @@
   }
   full <- keep_reference || any(contrast %in% c("orthonormal","meandif"))
   keep <- full | rowSums(abs(block)) > 0
-  levels <- do.call(paste, c(as.list(cells[factors]), sep = ","))
+  levels <- do.call(paste, c(unname(as.list(cells[factors])), sep = ","))
   if (keep_reference) labels <- paste0(term, "[", levels, "]")
   list(block = block[keep,,drop=FALSE], labels = labels[keep], level = levels[keep])
 }
@@ -314,6 +314,7 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
       if (!all(levels %in% seq_along(grid$labels))) .invalid("Unknown marginal level index.")
       levels <- grid$labels[levels]
     } else {
+      if (is.factor(levels) || is.logical(levels)) levels <- as.character(levels)
       if (!is.character(levels)) .invalid("Unknown marginal level.")
       candidates <- ifelse(levels %in% c(grid$labels, grid$aliases), levels,
                            paste0(parameter, "[", levels, "]"))

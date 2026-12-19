@@ -425,7 +425,7 @@
     }
     if (parameter == "omega" && options$type != "trace") {
       fixed <- vapply(colnames(display$values), function(id) .fixed_coordinate(fit, id), logical(1))
-      coordinates <- coordinates[!fixed]
+      coordinates <- coordinates[!fixed[coordinates]]
       .plot_require(length(coordinates) > 0L, "All selection weights are fixed.")
     }
     values <- do.call(rbind, lapply(coordinates, function(j) {
@@ -594,7 +594,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
   .plot_record(fit$source, kind, parameter, payload)
 }
 
-.density_subset <- function(panel, index) {
+.density_subset <- function(panel, index, normalize = FALSE) {
   if (length(panel$retained) > 1L) panel$retained <- panel$retained[index]
   panel$labels <- panel$labels[index]
   if (!is.null(panel$levels)) panel$levels <- panel$levels[index]
@@ -604,8 +604,8 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     block <- block[block$group %in% panel$labels, , drop = FALSE]
     panel[[field]] <- if (nrow(block)) block
   }
-  if (!is.null(panel$prior)) panel$prior <- .density_subset(panel$prior, index)
-  if (.is_pure_spike(panel, trace = FALSE)) panel <- .normalize_pure_spike(panel)
+  if (!is.null(panel$prior)) panel$prior <- .density_subset(panel$prior, index, normalize = normalize)
+  if (isTRUE(normalize) && .is_pure_spike(panel, trace = FALSE)) panel <- .normalize_pure_spike(panel)
   panel
 }
 
@@ -619,7 +619,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
                     "Select distinct omega bins.")
       idx <- ifelse(level %in% panel$labels, match(level, panel$labels), match(level, short_levels))
       .plot_require(!anyNA(idx) && !anyDuplicated(idx), "Select distinct, declared omega bins.")
-      panel <- .density_subset(panel, idx)
+      panel <- .density_subset(panel, idx, normalize = TRUE)
       panel$levels <- panel$labels
       panel$individual <- individual
     } else if (individual) {
@@ -639,7 +639,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
   if (is.null(level)) return(panel)
   .plot_require(is.character(level) && length(level) > 0L && !anyDuplicated(level) &&
                 all(level %in% panel$levels), "Select distinct, estimable factor levels.")
-  .density_subset(panel, match(level, panel$levels))
+  .density_subset(panel, match(level, panel$levels), normalize = TRUE)
 }
 
 .plot_record <- function(source, kind, parameter, payload) {

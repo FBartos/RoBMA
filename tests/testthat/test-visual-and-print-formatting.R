@@ -375,5 +375,48 @@ test_that("Astra Round-2 regressions stay fixed across BFs, selectors, uniform/e
   expect_true(any(grepl("Exclusion BF", excl_txt, fixed = TRUE)))
   expect_true(any(grepl("error%\\(Exclusion BF\\)", excl_txt)))
   expect_false(any(grepl("error%\\(Inclusion BF\\)", excl_txt)))
+
+  # Round-3 regression 1: mixed-panel multi-level plot keeps prior & posterior spikes on the same scale
+  g_mix_int <- plot(fit_int, "g:h", level = c("alpha,a", "alpha,b"), prior = TRUE,
+                    ylim = c(0, 4), ylim2 = c(0, 1), plot_type = "ggplot")
+  mix_built <- ggplot2::ggplot_build(g_mix_int)$data
+  mix_yends <- unlist(lapply(mix_built, function(df) if ("yend" %in% names(df)) df$yend))
+  expect_true(length(mix_yends) >= 2L && all(abs(mix_yends - 4) < 1e-8))
+
+  # Round-3 regression 2: pure-spike overlays respect receiving panel scale with repeated ylim/ylim2
+  g_om_exp <- plot(fit_sel, "omega[0,0.025]", ylim = c(0, 4), ylim2 = c(0, 1), plot_type = "ggplot") +
+    lines(fit_sel, "omega[0,0.025]", ylim = c(0, 4), ylim2 = c(0, 1), plot_type = "ggplot") +
+    lines(fit_sel, "omega[0,0.025]", prior = TRUE, ylim = c(0, 4), ylim2 = c(0, 1), plot_type = "ggplot")
+  om_yends <- unlist(lapply(ggplot2::ggplot_build(g_om_exp)$data, function(df) if ("yend" %in% names(df)) df$yend))
+  expect_equal(om_yends, c(1, 1, 1))
+  g_mix_add <- plot(fit_int, "g:h", level = c("alpha,a", "alpha,b"), ylim = c(0, 4), ylim2 = c(0, 1), plot_type = "ggplot") +
+    lines(fit_int, "g:h", level = "alpha,a", ylim = c(0, 4), ylim2 = c(0, 1), plot_type = "ggplot")
+  mix_add_yends <- unlist(lapply(ggplot2::ggplot_build(g_mix_add)$data, function(df) if ("yend" %in% names(df)) df$yend))
+  expect_true(all(abs(mix_add_yends - 4) < 1e-8))
+
+  # Round-3 regression 3 & 4: moderator named 'sep' / 'collapse' and factor-valued level selectors
+  d_sep <- d
+  d_sep$sep <- d$x
+  fit_sep <- brma(
+    yi = y, sei = se, data = d_sep, measure = "SMD", mods = ~ sep,
+    chains = 1L, sample = 150L, adapt = 200L, burnin = 50L,
+    seed = 96L, silent = TRUE, convergence_checks = NULL
+  )
+  expect_identical(summary(marginal_means(fit_sep, parameter = "sep", bf = FALSE))$parameter,
+                   c("sep[-1SD]", "sep[0SD]", "sep[1SD]"))
+  mm_fac <- marginal_means(fit_mod, parameter = "g", levels = d$g[1L], bf = FALSE)
+  expect_identical(summary(mm_fac)$parameter, "g[alpha]")
+
+  # Round-3 regression 5 + P3-2: 6-Cauchy mixture preserves analytic peak at 0 and strict n_points cap
+  mix6 <- BayesTools::bt_mixture(lapply(1:6, function(s) prior("cauchy", list(0, s))))
+  xy6 <- prepare_plot(mix6, "prior", n_points = 100L)$payload$curves
+  expect_lte(nrow(xy6), 100L)
+  expect_equal(stats::approx(xy6$x, xy6$y, xout = 0)$y, mean(stats::dcauchy(0, 0, 1:6)), tolerance = 1e-3)
+  expect_lte(nrow(prepare_plot(mix6, "prior", n_points = 10L)$payload$curves), 10L)
+  expect_lte(nrow(prepare_plot(mix_c, "prior", n_points = 3L)$payload$curves), 3L)
+
+  # Round-3 P3 note: single-bin omega density & autocorrelation diagnostics work cleanly
+  expect_s3_class(plot_diagnostic_density(fit_sel, "omega[0.05,1]", plot_type = "ggplot"), "ggplot")
+  expect_s3_class(plot_diagnostic_autocorrelation(fit_sel, "omega[0.05,1]", plot_type = "ggplot"), "ggplot")
 })
 
