@@ -31,6 +31,15 @@
                   abs(sum(mass) - 1) < 1e-8 &&
                   (is.null(counts) || (length(counts) == n && all(is.finite(counts) & counts >= 0) && sum(counts) > 0)),
                 "Invalid predictive mixture.")
+  nz <- mass > 0
+  if (!all(nz)) {
+    mu <- mu[nz]
+    tau <- tau[nz]
+    mass <- mass[nz]
+    if (!is.null(omega)) omega <- omega[nz, , drop = FALSE]
+    if (!is.null(counts)) counts <- counts[nz]
+    n <- length(mu)
+  }
   sd <- sqrt(tau^2 + se^2)
   selected <- !is.null(omega) && any(omega != 1)
   if (n == 1L && !selected) return(stats::qnorm(probs, mu, sd))
@@ -46,9 +55,6 @@
     }
     if (!is.null(counts)) {
       atom_c <- counts[!continuous]
-      nz <- atom_c > 0
-      atom_x <- atom_x[nz]
-      atom_c <- atom_c[nz]
       total_c <- sum(atom_c)
       idx <- order(atom_x)
       cum_c <- cumsum(atom_c[idx])
@@ -60,9 +66,6 @@
         atom_x[idx[hit]]
       }, numeric(1)))
     }
-    nz <- atom_w > 0
-    atom_x <- atom_x[nz]
-    atom_w <- atom_w[nz]
     idx <- order(atom_x)
     prob <- cumsum(atom_w[idx])
     prob[length(prob)] <- max(prob[length(prob)], 1)
@@ -75,45 +78,20 @@
     omega <- omega[continuous, , drop = FALSE]
     storage.mode(omega) <- "double"
     limits <- c(-Inf, cuts * cutoff_se, Inf)
-    res <- .Call(
-      C_rm_selected_chart_quantiles,
-      as.double(probs), as.double(mu), as.double(sd),
-      as.double(mass), omega, as.double(limits),
-      as.double(atom_x), as.double(atom_w)
-    )
-    .plot_require(res$status != 1L, "Cannot normalize a selected prediction.")
-    .plot_require(res$status != 2L, "Predictive quantiles lie outside the available bracket.")
-    .plot_require(res$status != 3L, "Cannot bracket a predictive quantile.")
-    return(res$values)
+  } else {
+    omega <- matrix(1, length(mu), 1L)
+    limits <- c(-Inf, Inf)
   }
-  cdf <- function(x) {
-    sum(atom_w[atom_x <= x]) + sum(mass * stats::pnorm(x, mu, sd))
-  }
-  lo <- min(mu - 12 * sd, atom_x)
-  hi <- max(mu + 12 * sd, atom_x)
-  .plot_require(is.finite(lo) && is.finite(hi) && cdf(hi) >= max(probs),
-                "Predictive quantiles lie outside the available bracket.")
-  minimum <- cdf(lo)
-  if (any(minimum >= probs) && !any(atom_x == lo)) {
-    .plot_require(FALSE, "Cannot bracket a predictive quantile.")
-  }
-  vapply(probs, function(q) {
-    if (minimum >= q) {
-      .plot_require(any(atom_x == lo), "Cannot bracket a predictive quantile.")
-      return(lo)
-    }
-    lower <- lo
-    upper <- hi
-    for (iter in seq_len(80L)) {
-      mid <- lower / 2 + upper / 2
-      if (cdf(mid) < q) lower <- mid else upper <- mid
-      if (upper - lower <= 1e-9 * max(1, abs(mid))) break
-    }
-    # Keep exact jumps in the generalized inverse.
-    ties <- atom_x[atom_x >= lower & atom_x <= upper]
-    if (length(ties)) return(min(ties))
-    upper
-  }, numeric(1))
+  res <- .Call(
+    C_rm_selected_chart_quantiles,
+    as.double(probs), as.double(mu), as.double(sd),
+    as.double(mass), omega, as.double(limits),
+    as.double(atom_x), as.double(atom_w)
+  )
+  .plot_require(res$status != 1L, "Cannot normalize a selected prediction.")
+  .plot_require(res$status != 2L, "Predictive quantiles lie outside the available bracket.")
+  .plot_require(res$status != 3L, "Cannot bracket a predictive quantile.")
+  res$values
 }
 
 .chart_weights <- function(a, rows, sampling_bias) {

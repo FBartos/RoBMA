@@ -1295,4 +1295,37 @@ test_that("Round 4 regressions: selection summary, KDE tail warnings, atom ties,
   expect_identical(funnel(f_grp, as_data = TRUE, sampling_bias = FALSE)$funnel_edge1$x[1L], -0.5)
   expect_identical(bfunnel(f_grp, as_data = TRUE)$funnel_edge1$x[1L], -0.5)
   expect_identical(bfunnel(f_grp, as_data = TRUE, sampling_bias = FALSE)$funnel_edge1$x[1L], -0.5)
+  # Grouped continuous unselected funnel at positive SE uses tail-stable log-space solver (Astra R7 P2)
+  expect_equal(
+    funnel(f_grp, sampling_bias = FALSE, as_data = TRUE)$funnel_edge1$x[2:5],
+    bfunnel(f_grp, sampling_bias = FALSE, as_data = TRUE)$funnel_edge1$x[2:5],
+    tolerance = 1e-6
+  )
+
+  # Symmetric 50/50 BMA grouped funnel has exact median 0.25 at every positive SE (Astra R7 P2)
+  f_sym <- suppressWarnings(BMA(
+    yi = c(0.2, 0.3), sei = c(0.5, 0.5), measure = "SMD",
+    prior_effect = pt(0.5), prior_effect_null = pt(0),
+    prior_heterogeneity = pt(0), prior_heterogeneity_null = NULL,
+    chains = 1L, sample = 200L, adapt = 100L, burnin = 0L, seed = 1L,
+    convergence_checks = NULL, silent = TRUE
+  ))
+  expect_identical(sum(as.numeric(pooled_effect(f_sym)) == 0), 100L)
+  expect_equal(funnel(f_sym, as_data = TRUE)$refline$x[2:10], rep(0.25, 9L), tolerance = 1e-6)
+
+  # Mixed atoms + continuous unselected grouped funnel at SE = 0 matches bfunnel/pooled_effect (Astra R7 P2)
+  f_mix38 <- suppressWarnings(RoBMA(
+    yi = c(0.4, 0.5), sei = c(0.5, 0.5), measure = "SMD", effect_direction = "positive",
+    prior_effect = pt(0.5), prior_effect_null = pt(-0.5),
+    prior_heterogeneity = pt(0.05), prior_heterogeneity_null = pt(0),
+    prior_bias = prior_weightfunction("two-sided", 0.05, wf_fixed(c(1, 0.5))),
+    prior_bias_null = NULL,
+    chains = 1L, sample = 280L, adapt = 100L, burnin = 0L, seed = 38L,
+    convergence_checks = NULL, silent = TRUE
+  ))
+  expect_equal(
+    funnel(f_mix38, sampling_bias = FALSE, as_data = TRUE)$funnel_edge1$x[1L],
+    bfunnel(f_mix38, sampling_bias = FALSE, as_data = TRUE)$funnel_edge1$x[1L],
+    tolerance = 1e-6
+  )
 })
