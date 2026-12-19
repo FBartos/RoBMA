@@ -1,0 +1,450 @@
+.ordinate_result <- function(a, target, projected, at, method, control, label, plot = FALSE,
+                             variance_scale = FALSE) {
+  .density_check_family(a, method)
+  bt_control <- control
+  if (is.list(bt_control) && "integration_control" %in% names(bt_control)) {
+    ic <- bt_control$integration_control
+    bt_control$integration_control <- NULL
+    if (!is.null(ic) && !is.null(a$selection)) {
+      a <- as.list.environment(a, all.names = TRUE)
+      a$selection$control <- ic
+    }
+  }
+  keep <- projected$event
+  active <- !as.numeric(projected$atom)
+  rows <- which(keep)[active]
+  tag <- if (plot) "plot" else "ordinate"
+
+  eval_plan <- function(plan_use, at_use, rows_use = rows, active_use = active) {
+    if (isTRUE(plan_use$two_sided_zero)) {
+      # Evaluate right-hand (0+), left-hand (0-), and paired pooled 0.5*(D+ + D-)
+      # on one normalized chart and apply the parallelogram identity separately
+      # to the batch and between-chain variance quadratic forms before taking max.
+      raw <- BayesTools::bt_ordinate(
+        plan_use, at = c(1, -1, 0), ids = rows_use, chain = a$chain[rows_use], method = method,
+        control = bt_control, population = list(chain = a$chain[keep], active = active_use)
+      )
+      d_pos <- raw$values[1L]; d_neg <- raw$values[2L]; d_pool <- raw$values[3L]
+      f_pos <- raw$finite_terms[1L]; f_neg <- raw$finite_terms[2L]
+      vb <- ifelse(is.finite(raw$batch_variance), raw$batch_variance, 0)
+      vc <- ifelse(is.finite(raw$between_variance), raw$between_variance, 0)
+      v_b_diff <- max(0, 2 * vb[1L] + 2 * vb[2L] - 4 * vb[3L])
+      v_c_diff <- max(0, 2 * vc[1L] + 2 * vc[2L] - 4 * vc[3L])
+      se_diff <- sqrt(max(v_b_diff, v_c_diff))
+      if ((f_pos == 0 && d_neg > 0) || (f_neg == 0 && d_pos > 0) ||
+          (max(d_pos, d_neg) > 0 && abs(d_pos - d_neg) > max(3.5 * se_diff, 0.02 * max(d_pos, d_neg)))) {
+        .density_stop(
+          "The posterior density has unequal left and right limits at zero for this two-sided ordered total.",
+          kind = "method"
+        )
+      }
+      k_at <- length(at_use)
+      raw$values <- rep(d_pool, k_at)
+      raw$log_values <- rep(raw$log_values[3L], k_at)
+      raw$relative_mcse <- rep(raw$relative_mcse[3L], k_at)
+      raw$active_branch_relative_mcse <- rep(raw$active_branch_relative_mcse[3L], k_at)
+      raw$sampling_relative_mcse <- rep(raw$sampling_relative_mcse[3L], k_at)
+      raw$ess <- rep(raw$ess[3L], k_at)
+      raw$max_weight_share <- rep(raw$max_weight_share[3L], k_at)
+      raw$finite_terms <- rep(raw$finite_terms[3L], k_at)
+      return(raw)
+    }
+    BayesTools::bt_ordinate(
+      plan_use, at = at_use, ids = rows_use, chain = a$chain[rows_use], method = method,
+      control = bt_control, population = list(chain = a$chain[keep], active = active_use)
+    )
+  }
+
+  # When evaluating a grid that includes distinct special points (zero boundary,
+  # lower/upper endpoints, or varying scalar split at zero), evaluate each chart group
+  # separately and merge densities and diagnostics in the original grid order.
+  ord_groups <- if (is.null(target$cases)) .ordered_special_point_groups(a, target$weights, rows, at) else NULL
+  scalar_split <- is.null(ord_groups) && length(at) > 1L && any(at == 0) && !is.null(target$cases) && any(vapply(
+    projected$branches[unique(projected$index[rows])],
+    function(s) .select_varying_split(s, 0, variance_scale) != .select_varying_split(s, 1, variance_scale),
+    logical(1)
+  ))
+  if (!is.null(ord_groups) || scalar_split) {
+    if (!is.null(ord_groups)) {
+      groups <- ord_groups$groups
+      bulk_grp <- ord_groups$bulk_group
+    } else {
+      z_ix <- which(at == 0)
+      p_ix <- setdiff(seq_along(at), z_ix)
+      groups <- list(z_ix, p_ix)
+      bulk_grp <- 2L
+    }
+    run_part <- function(at_sub) {
+      plan_sub <- if (!is.null(target$cases)) {
+        .scalar_plan(a, projected, rows, method, variance_scale = variance_scale, at = at_sub)
+      } else {
+        .ordinate_plan(a, target$weights, rows, method, at = at_sub)
+      }
+      out_sub <- eval_plan(plan_sub, at_sub)
+      list(plan = plan_sub, result = out_sub,
+           diagnostic = .density_diagnostics_row(a, method, label, at_sub, bt_control, length(rows), out_sub))
+    }
+    parts <- tryCatch(lapply(groups, function(g_idx) run_part(at[g_idx])), error = function(e) {
+      reason <- conditionMessage(e)
+      failure <- .density_diagnostics_row(a, method, label, at[1L], bt_control, length(rows), reason = reason)
+      .density_stop(reason, failure, tag)
+    })
+    values <- numeric(length(at))
+    for (gi in seq_along(groups)) values[groups[[gi]]] <- parts[[gi]]$result$values
+    diagnostic <- do.call(rbind, lapply(parts, `[[`, "diagnostic"))
+    ord <- order(unlist(groups, use.names = FALSE))
+    diagnostic <- diagnostic[ord, , drop = FALSE]
+    rownames(diagnostic) <- NULL
+    if (plot) {
+      bulk_plan <- parts[[bulk_grp]]$plan
+      display <- if (is.null(bulk_plan$display)) bulk_plan$x else bulk_plan$display
+      .density_check_curve(diagnostic, display, a$events[rows, , drop = FALSE])
+    } else {
+      bad <- diagnostic$status != "ok"
+      if (any(bad)) .density_stop(diagnostic$failure_reason[which(bad)[1L]], diagnostic, tag)
+      warns <- unique(diagnostic$warnings[nzchar(diagnostic$warnings)])
+      if (length(warns)) {
+        warning(warningCondition(paste(warns, collapse = " / "), class = c("RoBMA_density_ordinate_warning",
+          "RoBMA_density_warning"), call = NULL, diagnostics = diagnostic))
+      }
+    }
+    return(list(density = values, diagnostics = diagnostic))
+  }
+
+  result <- tryCatch({
+    plan <- if (!is.null(target$cases)) .scalar_plan(a, projected, rows, method, variance_scale = variance_scale, at = at) else {
+      .ordinate_plan(a, target$weights, rows, method, at = at)
+    }
+    eval_plan(plan, at)
+  }, error = function(e) {
+    reason <- conditionMessage(e)
+    failure <- .density_diagnostics_row(a, method, label, at[1L], bt_control, length(rows), reason = reason)
+    .density_stop(reason, failure, tag)
+  })
+  diagnostic <- .density_diagnostics_row(a, method, label, at, bt_control, length(rows), result)
+  if (plot) {
+    .density_check_curve(diagnostic, if (is.null(plan$display)) plan$x else plan$display,
+                         a$events[rows, , drop = FALSE])
+  } else {
+    if (diagnostic$status != "ok") .density_stop(diagnostic$failure_reason, diagnostic, tag)
+    if (nzchar(diagnostic$warnings)) {
+      warning(warningCondition(diagnostic$warnings, class = c("RoBMA_density_ordinate_warning",
+        "RoBMA_density_warning"), call = NULL, diagnostics = diagnostic))
+    }
+  }
+  list(density = result$values, diagnostics = diagnostic)
+}
+
+.density_check_curve <- function(d, x, events) {
+  quantiles <- stats::quantile(x, c(.05, .95))
+  bulk <- d$evaluation_value >= quantiles[1L] & d$evaluation_value <= quantiles[2L]
+  n <- d$evaluated_rows[1L]
+  ess_min <- min(50, max(4, .25 * n))
+  errors <- d$relative_mcse * d$ordinate / max(d$ordinate)
+  sample_errors <- d$sampling_relative_mcse * d$ordinate / max(d$ordinate)
+  if (!any(bulk) || any(!is.finite(d$ordinate)) || any(d$status[bulk] != "ok") ||
+      any(d$stability_relative_error >= d$stability_rejection_threshold) ||
+      any(d$quadrature_relative_change >= .05) ||
+      (n < 300L && nrow(unique(events)) > 1L) ||
+      any(!is.finite(d$relative_mcse[bulk]) | d$relative_mcse[bulk] >= .25 |
+          !is.finite(d$ess[bulk]) | d$ess[bulk] < ess_min | d$max_weight_share[bulk] >= .25) ||
+      any(errors >= .25 | sample_errors >= .25, na.rm = TRUE)) {
+    .density_stop("The posterior density failed its numerical or precision checks.",
+                  d, "plot")
+  }
+  if (n < 500L || any(d$relative_mcse[bulk] >= .1 | d$ess[bulk] < min(100, max(20, .5 * n)) |
+                      d$max_weight_share[bulk] >= .10)) {
+    warning(warningCondition(paste0("Check posterior curve precision (", n, " estimator rows)."),
+      class = c("RoBMA_density_plot_warning","RoBMA_density_warning"), call = NULL))
+  }
+  invisible(NULL)
+}
+
+.density_diagnostics_row <- function(a, method, label, at, control, eligible, result = NULL,
+                                     reason = NA_character_) {
+  q <- method == "qCMDE"
+  warning_limit <- if (q) .025 else .05
+  reject <- if (q) .05 else .10
+  success <- !is.null(result)
+  value <- function(name, default = NA_real_) if (success) result[[name]] else default
+  ordinate <- value("values")
+  log_ordinate <- value("log_values")
+  error <- value("relative_mcse")
+  sampling <- value("sampling_relative_mcse")
+  stable <- value("normalization_relative_error")
+  quadrature <- value("quadrature_relative_change")
+  evaluated <- length(result$ids)
+  closed <- isTRUE(result$exact)
+  if (success) {
+    status <- rep("ok", length(at))
+    numerical <- ifelse(!is.finite(ordinate), "overflow", ifelse(ordinate > 0, "finite",
+      ifelse(is.finite(log_ordinate), "underflow", "zero_without_log_evidence")))
+    reason <- rep(NA_character_, length(status))
+    if (stable >= reject || quadrature >= .05) {
+      status[] <- "rejected"
+      reason[] <- "Posterior normalization did not pass its stability check."
+    }
+    bad <- numerical != "finite"
+    reason[bad] <- "The requested ordinate is not finite and positive."
+    status[bad] <- "unavailable"
+  } else {
+    status <- "unavailable"
+    numerical <- "not_computed"
+  }
+  target <- is.finite(error) & error <= control$target_relative_mcse
+  sample_target <- is.finite(sampling) & sampling <= control$target_relative_mcse
+  warnings <- if (!success) "" else vapply(seq_along(at), function(i) {
+    notes <- character()
+    if (!target[i]) notes <- c(notes, "relative MCSE target not reached")
+    if (!sample_target[i]) notes <- c(notes, "finite-sampling precision target not reached")
+    if (isTRUE(error[i] >= .05)) notes <- c(notes, "relative MCSE at least 5%")
+    if (isTRUE(result$ess[i] < 100)) notes <- c(notes, "ESS below 100")
+    if (isTRUE(result$max_weight_share[i] >= .2)) notes <- c(notes, "largest contribution at least 20%")
+    if (result$finite_terms[i] < 100) notes <- c(notes, "fewer than 100 finite contributions")
+    if (stable >= warning_limit || quadrature >= .025) notes <- c(notes, "check normalization stability")
+    if (result$n_weight_fallbacks) notes <- c(notes, "marginal proposal used for an unidentified conditional fit")
+    if (length(notes)) paste("Posterior ordinate:", paste(notes, collapse = ", ")) else ""
+  }, "")
+  grade <- status == "ok" & target & sample_target & !nzchar(warnings) &
+    value("uncertainty_scope", "") != "selected_active_rows_with_mass_bound"
+  data.frame(
+    schema_version = 1L, algorithm_version = "rewrite-2", source_fingerprint = a$source,
+    estimator = if (q) "q_grid_cmde" else "iwmde",
+    internal_method = if (q) "conditional_density" else "chen_ratio",
+    working_distribution = if (q) NA_character_ else "conditional_normal",
+    normalization_basis = if (closed) "exact_gaussian" else if (identical(result$normalization_chart, "logistic")) {
+      "logistic_quadrature"
+    } else "transformed_quadrature",
+    ordered_error_status = NA_character_, block_numerator_relative_error = NA_real_,
+    block_denominator_relative_error = NA_real_, block_max_order = NA_integer_,
+    block_max_panels = NA_integer_, block_native_nodes = NA_integer_,
+    density_method = method, parameter = label, level = NA_character_, requested_value = at,
+    evaluation_value = at, requested_samples = control$samples, achieved_row_budget = evaluated,
+    eligible_rows = eligible, evaluated_rows = evaluated, finite_terms = value("finite_terms"),
+    active_mass = value("active_mass"), relative_mcse = error,
+    active_branch_relative_mcse = value("active_branch_relative_mcse"),
+    active_mass_relative_mcse = value("active_mass_relative_mcse"),
+    mixture_mcse_type = value("uncertainty_scope", NA_character_),
+    sampling_relative_mcse = sampling, sampling_fraction = if (eligible) evaluated / eligible else NA_real_,
+    mcmc_uncertainty_scope = value("uncertainty_scope", NA_character_),
+    sampling_uncertainty_type = "finite_population_srswor",
+    ess = value("ess"), max_weight_share = value("max_weight_share"),
+    normalization_relative_error = stable,
+    stability_metric = if (q) "ordinate_error_estimate" else "normalization_mass",
+    stability_relative_error = stable, ordinate_relative_change = if (q) quadrature else NA_real_,
+    lattice_resolution_relative_error = if (closed) 0 else NA_real_,
+    normalization_truncation = if (q && success) 0 else NA_real_,
+    normalization_truncation_status = if (closed) "exact" else "full_support",
+    truncation_ordinate_bound = if (q && success) 0 else NA_real_,
+    quadrature_relative_change = quadrature, pilot_gate_stopped = FALSE,
+    pilot_bulk_ess = NA_real_, target_relative_mcse = control$target_relative_mcse,
+    stability_warning_threshold = warning_limit, stability_rejection_threshold = reject,
+    quadrature_warning_threshold = .025, quadrature_rejection_threshold = .05,
+    warning_relative_mcse = .05, warning_min_finite_terms = 100L, warning_min_ess = 100L,
+    warning_max_weight_share = .20, all_rows_used = success && eligible == evaluated,
+    target_met = target, precision_target_met = target, sampling_target_met = sample_target,
+    bf_grade_met = grade, n_weight_fallbacks = value("n_weight_fallbacks", NA_integer_),
+    weight_fallback_reasons = if (isTRUE(result$n_weight_fallbacks > 0)) "conditional fit unavailable" else "",
+    status = status, ordinate = ordinate, log_ordinate = log_ordinate, numerical_status = numerical,
+    failure_reason = reason, warnings = warnings, row.names = NULL
+  )
+}
+
+density_diagnostics <- function(object, ...) UseMethod("density_diagnostics")
+density_diagnostics.default <- function(object, ...) {
+  .no_dots(...)
+  .density_stop("No stored likelihood-aware density diagnostics.", kind = "diagnostics")
+}
+density_diagnostics.BayesTools_hypothesis_BF <- function(object, ...) {
+  .no_dots(...)
+  .density_table(attr(object, "density_diagnostics", exact = TRUE))
+}
+density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
+  .no_dots(...)
+  .density_table(object$diagnostics)
+}
+.density_table <- function(x) {
+  if (!is.data.frame(x) || !nrow(x)) .density_stop("No likelihood-aware point ordinate was computed.", kind = "diagnostics")
+  class(x) <- c("RoBMA_density_diagnostics", "data.frame")
+  x
+}
+
+.posterior_density <- function(object, parameter, conditional, method, control = NULL,
+                               standardized = FALSE, level = NULL) {
+  a <- .analysis(object)
+  method <- .density_method(method)
+  control <- .density_controls(method, control)
+  .density_check_family(a, method)
+  scalar <- if (!inherits(object, "marginal_means.brma")) .scalar_target(a, parameter, standardized)
+  if (is.null(scalar)) {
+    target <- .target(object, parameter, standardized)
+    .require_affine(target)
+    labels <- rownames(target$weights)
+  } else {
+    target <- scalar
+    labels <- target$term
+  }
+  if (!is.null(level)) {
+    design <- if (!is.null(target$design)) target$design else if (identical(target$component, "scale")) a$scale else a$design
+    key <- .term_cells(design, target$term)$level
+    if (length(key) != length(labels)) .invalid("Select a level of a fitted factor.")
+    use <- match(level, key)
+    if (anyNA(use) || anyDuplicated(use) || is.null(dim(target$weights))) .invalid("Unknown or repeated density level.")
+    target$weights <- target$weights[use, , drop = FALSE]
+    labels <- labels[use]
+  }
+  curves <- spikes <- bounds_list <- list()
+  retained <- integer(length(labels))
+  for (j in seq_along(labels)) {
+    t <- target
+    if (is.null(scalar)) t$weights <- .contrast_row(target$weights, j)
+    z <- .project_target(a, t, conditional && any(t$weights != 0))
+    retained[j] <- nrow(z$values)
+    x <- if (is.null(scalar)) as.numeric(z$values) else z$raw
+    atoms <- as.logical(z$atom)
+    if (any(atoms)) {
+      points <- unique(x[atoms])
+      mass <- tabulate(match(x[atoms], points), nbins = length(points)) / length(x)
+      spikes[[length(spikes) + 1L]] <- data.frame(x = points, mass = mass, group = labels[j])
+    }
+    if (all(atoms)) next
+    active <- x[!atoms]
+    bounds <- if (!is.null(scalar)) .scalar_bounds(z) else {
+      BayesTools::bt_continuous_support(a$fit$model, t$weights, conditional, t$gate)
+    }
+    spread <- stats::sd(active)
+    if (!is.finite(spread) || spread <= 0) .density_stop("Insufficient variation for a curve.", kind = "plot")
+    lo <- max(bounds[1L], min(active) - spread)
+    hi <- min(bounds[2L], max(active) + spread)
+    if (control$display_grid == "uniform") {
+      at <- seq(lo, hi, length.out = control$n_points)
+    } else {
+      center <- stats::median(active)
+      outer <- asinh((c(lo, hi) - center) / spread)
+      at <- center + spread * sinh(seq(outer[1L], outer[2L], length.out = control$n_points))
+      at[c(1L, length(at))] <- c(lo, hi)
+    }
+    if (identical(target$power, 2L) || isTRUE(target$logged)) at <- at[at > 0]
+    if (is.null(scalar) && any(at == 0)) {
+      p0 <- tryCatch(BayesTools::bt_linear_probability(a$fit$model, t$weights, 0,
+                                                       conditional = conditional, event = t$gate),
+                     error = function(e) NULL)
+      if (!is.null(p0) && is.infinite(p0$density)) at <- at[at != 0]
+    }
+    estimate <- .ordinate_result(a, t, z, at, method, control, labels[j], plot = TRUE)
+    curves[[length(curves) + 1L]] <- data.frame(x = at, y = estimate$density, group = labels[j])
+    bounds_list[[length(bounds_list) + 1L]] <- data.frame(
+      group = labels[j], lower = bounds[1L], upper = bounds[2L], stringsAsFactors = FALSE
+    )
+  }
+  lines <- do.call(rbind, curves)
+  points <- do.call(rbind, spikes)
+  bounds_df <- if (length(bounds_list)) do.call(rbind, bounds_list)
+  if (isTRUE(target$logged)) {
+    if (!is.null(lines)) {
+      lines$y <- lines$y * lines$x
+      lines$x <- log(lines$x)
+    }
+    if (!is.null(points)) points$x <- log(points$x)
+    if (!is.null(bounds_df)) {
+      bounds_df$lower <- ifelse(bounds_df$lower > 0, log(bounds_df$lower), -Inf)
+      bounds_df$upper <- ifelse(bounds_df$upper > 0, log(bounds_df$upper), -Inf)
+    }
+  }
+  if (identical(target$power, 2L)) {
+    if (!is.null(lines)) {
+      lines$y <- lines$y / (2 * lines$x)
+      lines$x <- lines$x^2
+    }
+    if (!is.null(points)) points$x <- points$x^2
+    if (!is.null(bounds_df)) {
+      bounds_df$lower <- ifelse(bounds_df$lower >= 0, bounds_df$lower^2, 0)
+      bounds_df$upper <- ifelse(bounds_df$upper >= 0, bounds_df$upper^2, 0)
+    }
+  }
+  if (any(retained < nrow(a$draws))) conditional <- TRUE
+  ratio <- if (length(curves) && length(spikes)) max(lines$y) / max(points$mass) else 1
+  if (length(spikes)) points$y <- ratio * points$mass
+  out <- list(labels = labels, levels = level, curves = lines, spikes = points, ratio = ratio, conditional = conditional,
+              retained = if (length(unique(retained)) == 1L) retained[1L] else retained,
+              total = nrow(a$draws))
+  if (!is.null(bounds_df)) out$bounds <- bounds_df
+  out
+}
+
+.transform_posterior <- function(result, object, parameter, output_measure = NULL, transform = NULL) {
+  marginal <- inherits(object, "marginal_means.brma")
+  if (marginal && is.null(output_measure) && is.null(transform)) {
+    output_measure <- object$output_measure
+    transform <- object$transform
+  }
+  if (is.null(output_measure) && is.null(transform)) return(result)
+  analysis <- .analysis(object)
+  measure <- analysis$measure
+  log_sd <- !marginal && grepl("^tau2?($|_|[(])", parameter) && identical(toupper(transform), "LOG")
+  if (log_sd) {
+    if (!is.null(output_measure)) .invalid("A heterogeneity quantity has no change of outcome measure.")
+    measure <- "sd"
+  } else if (!marginal && grepl("^(scale:|log_tau[._])", parameter)) {
+    if (!is.null(output_measure) || length(transform) != 1L || !identical(toupper(transform), "EXP")) {
+      .invalid("A log-scale slope can only be exponentiated.")
+    }
+    measure <- "log_sd_ratio"
+  } else if (!marginal && !parameter %in% c("mu", "effect", "intercept", "mu_intercept")) {
+    if (!parameter %in% analysis$design$terms || !is.null(output_measure) ||
+        !identical(toupper(transform), "EXP")) .invalid("Only log-ratio location coefficients can be exponentiated.")
+  }
+  convert <- function(panel) {
+    curves <- panel$curves
+    spikes <- panel$spikes
+    if (!is.null(curves)) {
+      if (log_sd) {
+        curves <- curves[curves$x != 0, , drop = FALSE]
+        if (!nrow(curves)) .density_stop("The SD grid contains no positive coordinates.", kind = "plot")
+      }
+      map <- .effect_transform(curves$x, measure, output_measure, transform, derivative = TRUE)
+      curves$x <- map$value
+      curves$y <- curves$y / map$derivative
+      if (any(!is.finite(curves$y)) || anyDuplicated(curves[c("group", "x")])) {
+        .density_stop("The transformed grid is numerically unresolved.", kind = "plot")
+      }
+    }
+    if (!is.null(spikes)) {
+      if (log_sd && any(spikes$x <= 0)) {
+        .density_stop("A structural zero has no finite logarithm. Request the positive conditional component.", kind = "plot")
+      }
+      spikes$x <- .effect_transform(spikes$x, measure, output_measure, transform)
+      if (anyDuplicated(spikes[c("group", "x")])) {
+        .density_stop("The transformed point masses are numerically unresolved.", kind = "plot")
+      }
+    }
+    ratio <- if (!is.null(curves) && !is.null(spikes) && any(curves$y > 0)) {
+      max(curves$y) / max(spikes$mass)
+    } else 1
+    if (!is.null(spikes)) spikes$y <- ratio * spikes$mass
+    if (!is.null(panel$bounds)) {
+      b <- panel$bounds
+      map_end <- function(v, fallback) {
+        if (!is.finite(v)) return(fallback)
+        if (log_sd && v <= 0) return(-Inf)
+        res <- tryCatch(.effect_transform(v, measure, output_measure, transform), error = function(e) fallback)
+        if (length(res) == 1L && !is.na(res)) res else fallback
+      }
+      for (i in seq_len(nrow(b))) {
+        lo_t <- map_end(b$lower[i], -Inf)
+        hi_t <- map_end(b$upper[i], Inf)
+        if (lo_t > hi_t) {
+          tmp <- lo_t; lo_t <- hi_t; hi_t <- tmp
+        }
+        b$lower[i] <- lo_t
+        b$upper[i] <- hi_t
+      }
+      panel$bounds <- b
+    }
+    panel[c("curves", "spikes", "ratio")] <- list(curves, spikes, ratio)
+    panel
+  }
+  result <- convert(result)
+  if (!is.null(result$prior)) result <- .overlay_prior(result, convert(result$prior))
+  result
+}

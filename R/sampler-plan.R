@@ -1,0 +1,384 @@
+# Sampling decisions refer to declarations, never to the names of
+# sampled columns or a reconstruction of a JAGS expression.
+.sampler_policy <- function(spec) {
+  opt <- RoBMA.options()
+  keys <- c("selection.sampler","sampler.gates","sampler.blocks","sampler.joint",
+            "sampler.nested.weights","sampler.probabilities","selection.coarse_grid",
+            "selection.coarse_min_acceptance","selection.coarse_max_rules")
+  policy <- opt[keys]
+  policy$all_sources_conditioned <- isTRUE(spec$selection$sampling) && !length(spec$selection$integrated)
+  policy
+}
+
+.sampler_sites <- function(spec) {
+  model <- spec$model
+  z <- list()
+  for (site in model$sites) {
+    id <- site$id
+    gate <- is.null(site$law)
+    key <- if (gate) id else model$groups[[id]]
+    location <- key %in% spec$design$terms
+    role <- if (gate) "indicator" else if (location) {
+      if (key=="intercept") "intercept" else "coefficient"
+    } else if (id=="tau") "scale" else "parameter"
+    width <- if (gate) 1 else BayesTools::bt_sampler_scale(site$law)
+    if (is.null(width)) next
+    z[[site$node]] <- list(node=site$node,id=id,term=key,role=role,gate=site$gate,
+      active=site$active,scale=width,dimension=1L,distribution=if (gate) "bernoulli" else site$law$distribution)
+  }
+  for (entry in spec$bias_graph$samplers) {
+    if (entry$role=="bias_slope") {
+      kind <- if (length(entry$active)) spec$bias$kind[entry$active[1L]] else spec$bias$kind[1L]
+      entry$shift <- spec$bias$sign * mean((!spec$bias$exempt)*spec$se^if (kind=="PET") 1 else 2)
+    }
+    if (entry$role=="branch" && !is.null(spec$bias$prior)) {
+      entry$prior_probs <- spec$bias$prior
+    }
+    z[[entry$node]] <- entry
+  }
+  # The physical coefficient charts have a different conditional law.
+  # Only direct independent innovations admit an inverse rescaling.
+  if (is.null(spec$random_backend) && spec$family=="normal") {
+    for (field in names(spec$latent$indices)) {
+      if (field=="samplingContext") next
+      for (j in spec$latent$indices[[field]]) {
+        node <- paste0("auxiliary",j)
+        z[[node]] <- list(node=node,term=field,role="innovation",scale=1,
+                          dimension=1L,distribution="normal")
+      }
+    }
+  }
+  if (!spec$sampler_policy$sampler.gates) {
+    for (key in names(z)) z[[key]]$active <- NULL
+  }
+  z
+}
+
+# A normal-to-normal map for all coefficients of one gated term.
+# Supply the working precision and current predictor as graph parents.
+# They are used for proposing only. The final density is always the
+# one specified by the fitted model, including any selection weights.
+.location_transport <- function(spec, sites, groups, working) {
+  model <- spec$model
+  if (length(model$modifiers) || length(model$aliases)) return(sites)
+  ids <- model$design$ids
+  # The working offset must be unchanged in both directions. In a
+  # mean-centered block the observation predictor subtracts a coefficient
+  # that also enters the latent prior. Use only the fixed predictor for
+  # proposing in that chart. Both factors remain in the acceptance ratio.
+  centered_mean <- any(vapply(spec$random_backend, function(block) {
+    identical(block$mode, "mean_centered")
+  }, logical(1)))
+  for (group in groups) {
+    if (!group$method %in% c("LocationBlock","JointCluster","IndependentBiasJoint")) next
+    for (gate in intersect(group$nodes,unname(model$gates))) {
+      members <- Filter(function(s) identical(s$gate,gate) && identical(s$active,1L) &&
+                          s$id %in% ids,sites[group$nodes])
+      if (!length(members)) next
+      keys <- unname(vapply(members,function(s) s$id,""))
+      normal <- vapply(model$priors[keys],function(p) p$distribution=="normal" &&
+                         p$lower == -Inf && p$upper == Inf,logical(1))
+      zero <- vapply(model$nulls[keys],function(p) p$distribution=="point" && p$lower==0,logical(1))
+      if (!all(normal & zero)) next
+      for (j in seq_along(members)) {
+        law <- model$priors[[keys[j]]]
+        sites[[members[[j]]$node]]$transport <- c(law$parameters$mean,law$parameters$sd,j)
+      }
+      scalar <- is.null(spec$selection) && !length(spec$mv$blocks) && is.null(spec$V)
+      spread_node <- if (!scalar && is.null(spec$component_scale)) {
+        if (is.null(spec$scale)) "tau" else "spread[]"
+      } else FALSE
+      fixed_design <- NULL
+      if (centered_mean && is.null(spec$selection)) {
+        fixed_design <- list(
+          X = unname(model$design$matrix),
+          terms = lapply(seq_along(ids), function(col) {
+            id <- ids[col]
+            law <- model$priors[[id]]
+            if (all(model$design$matrix[, col] == 0)) {
+              list(is_fixed = TRUE, value = 0)
+            } else if (identical(law$distribution, "point") && !id %in% names(model$nulls)) {
+              list(is_fixed = TRUE, value = law$parameters$location)
+            } else {
+              list(is_fixed = FALSE, node = unname(model$bindings[[id]]))
+            }
+          })
+        )
+      }
+      scalar_pred <- if (!is.null(spec$bias) && spec$family == "normal") "obsMean" else "linear"
+      sites[[gate]]$working <- list(
+        y=spec$y, X=model$design$matrix[,keys,drop=FALSE],
+        weight=if (is.null(spec$weights)) rep(1,length(spec$y)) else spec$weights,
+        se=if (!scalar) spec$se, spread=spread_node,
+        predictor=if (scalar) scalar_pred else "eta",
+        fixed_design=fixed_design)
+      if (length(working$innovations) && all(working$innovations %in% group$nodes)) {
+        w <- sites[[gate]]$working
+        w$loading <- working$loading
+        w$membership <- working$membership
+        if (!is.null(working[["prec_blocks"]])) w$prec_blocks <- working[["prec_blocks"]]
+        if (!is.null(working$blocks) && is.null(spec$weights) && !centered_mean) {
+          w$blocks <- working$blocks
+          w$covariance <- working$covariance
+        }
+        w$se <- NULL
+        w$predictor <- working$predictor
+        w$fixed_design <- NULL
+        sites[[gate]]$working <- w
+      } else if (length(working$blocks) && is.null(spec$weights) && !centered_mean) {
+        w <- sites[[gate]]$working
+        if (!is.null(working$rotation)) {
+          w$X <- working$rotation %*% w$X
+          w$y <- drop(working$rotation %*% w$y)
+        }
+        w$blocks <- working$blocks
+        w$covariance <- working$covariance
+        if (!is.null(working$eig2)) w$eig2 <- working$eig2
+        if (isTRUE(working$cholesky)) w$cholesky <- TRUE
+        w$predictor <- working$predictor
+        w$fixed_design <- NULL
+        sites[[gate]]$working <- w
+      } else if (!is.null(working[["prec"]]) && is.null(spec$weights) && !centered_mean) {
+        w <- sites[[gate]]$working
+        w$se <- NULL
+        w$predictor <- working$predictor
+        w$fixed_design <- NULL
+        sites[[gate]]$working <- w
+      }
+    }
+  }
+  sites
+}
+
+.sampler_groups <- function(spec, sites, gaussian, working) {
+  policy <- spec$sampler_policy
+  if (policy$selection.sampler=="jags.default") return(list())
+  corrected <- policy$selection.sampler=="slice.coarse" && .selected(spec) && !policy$all_sources_conditioned
+  joint <- policy$sampler.joint
+  available <- names(sites)
+  roles <- vapply(sites,function(x) x$role,"")
+  terms <- vapply(sites,function(x) if (is.null(x$term)) "" else x$term,"")
+  trace <- policy$sampler.probabilities
+  groups <- list()
+  assign_group <- function(method, nodes, coarse=corrected, scale_share_mode=-1L) {
+    keys <- intersect(nodes,available)
+    if (!length(keys)) return()
+    coarse <- coarse && !is.null(spec$selection) && any(lengths(spec$selection$partition)>1L)
+    groups[[length(groups)+1L]] <<- list(method=method,nodes=keys,coarse=coarse,
+                                         scale_share_mode=as.integer(scale_share_mode))
+    available <<- setdiff(available,keys)
+  }
+  if (length(trace)) for (key in trace) assign_group("FiniteReadout",key,FALSE)
+  if (!is.null(gaussian)) {
+    slab <- gaussian$nodes
+    gates <- unname(spec$model$gates[gaussian$groups])
+    # All coefficient indicators are updated on the collapsed likelihood.
+    # An eligible scalar SD and its gate can use the same marginal target.
+    extra <- names(sites)[terms=="tau"]
+    if (!is.null(spec$scale) || !all(extra %in% available) ||
+        any(vapply(sites[extra],function(s) identical(s$active,0L),logical(1)))) extra <- character()
+    nodes <- c(slab,gates,extra,gaussian$innovations)
+    if (all(nodes %in% available)) assign_group("GaussianJoint",nodes,FALSE)
+  }
+  location <- names(sites)[terms %in% spec$design$terms]
+  zero_sites <- character()
+  if (is.null(spec$selection) && any(vapply(spec$random_backend, function(block) {
+    identical(block$mode, "mean_centered")
+  }, logical(1)))) {
+    X_mat <- spec$model$design$matrix
+    zero_cols <- colSums(abs(X_mat)) == 0
+    if (any(zero_cols)) {
+      zero_ids <- spec$model$design$ids[zero_cols]
+      zero_terms <- unique(spec$model$design$terms[zero_cols])
+      fully_zero_terms <- zero_terms[vapply(zero_terms, function(tm) {
+        all(spec$model$design$ids[spec$model$design$terms == tm] %in% zero_ids)
+      }, logical(1))]
+      zero_sites <- names(sites)[vapply(sites, function(s) {
+        if (s$role == "indicator") {
+          !is.null(s$id) && s$id %in% fully_zero_terms
+        } else {
+          !is.null(s$id) && s$id %in% zero_ids
+        }
+      }, logical(1))]
+      location <- setdiff(location, zero_sites)
+    }
+  }
+  blocked <- length(intersect(trace,location))>0L
+  prior_only_branch <- !is.null(spec$bias) && all(spec$bias$exempt) &&
+    is.null(spec$selection) && !any(spec$bias$kind %in% c("PET","PEESE"))
+  bias <- if (prior_only_branch) character() else names(sites)[roles %in% c("bias_slope","branch")]
+  clustered <- isTRUE(spec$multilevel) || !is.null(spec$mv)
+  automatic <- joint=="auto" && spec$averaged
+  if (policy$selection.sampler=="slice.coarse" && spec$family=="normal" && !blocked) {
+    bias_move <- !prior_only_branch && "branch" %in% available && !clustered && (joint=="bias" ||
+      (automatic && !spec$has_mods)) && any(roles=="intercept")
+    if (bias_move) {
+      assign_group("IndependentBiasJoint",c(location,bias))
+    } else if (joint %in% c("location","clustered","clustered.scale") ||
+               (automatic && (clustered || spec$has_mods))) {
+      method <- if (joint %in% c("clustered","clustered.scale")) "JointCluster" else "LocationBlock"
+      if (!"branch" %in% trace) location <- c(location,bias)
+      ssm_loc <- -1L
+      if ((spec$has_mods || length(working$innovations) <= 256L) &&
+          length(intersect(location,unname(spec$model$gates))) &&
+          length(working$innovations) && all(working$innovations %in% available)) {
+        location <- c(location,working$innovations)
+        if (length(working$innovations) <= 256L && is.null(spec$component_scale) &&
+            !length(spec$model$aliases) && !is.null(working$scale_share_mode) &&
+            working$scale_share_mode >= 0L) {
+          scale <- names(sites)[roles=="scale"]
+          allocation <- intersect(available, names(sites)[terms=="rho" & roles=="parameter"])
+          if (length(scale)==1L && scale %in% available &&
+              ((working$scale_share_mode == 0L && !length(allocation)) ||
+               (working$scale_share_mode %in% c(1L, 2L) && length(allocation) == 1L))) {
+            location <- c(location, scale, allocation)
+            ssm_loc <- working$scale_share_mode
+          }
+        }
+      }
+      assign_group(method,location,scale_share_mode=ssm_loc)
+    }
+    innovations <- intersect(available,names(sites)[roles=="innovation"])
+    if (length(innovations) && (joint %in% c("location","clustered.scale") || automatic) &&
+        length(innovations)<=256L && is.null(spec$component_scale) && !length(spec$model$aliases)) {
+      scale <- names(sites)[roles=="scale"]
+      if (length(scale)==1L && scale %in% available) {
+        allocation <- intersect(available, names(sites)[terms=="rho" & roles=="parameter"])
+        ssm_sc <- if (!is.null(working$scale_share_mode)) working$scale_share_mode else -1L
+        if (!((ssm_sc == 0L && !length(allocation)) || (ssm_sc %in% c(1L, 2L) && length(allocation) == 1L))) {
+          ssm_sc <- -1L
+        }
+        assign_group("LocationScale",c(scale,allocation,innovations),scale_share_mode=ssm_sc)
+      }
+    }
+    # Coupled retained innovation blocks (e.g., phylogenetic R or structured
+    # covariance factors) couple all coordinates through one rmapply node.
+    # Update each coupled block jointly via exact elliptical slice sampling
+    # rather than O(G) scalar RealSlicers invalidating the whole block.
+    if (!is.null(spec$selection) && is.null(spec$random_backend)) {
+      for (j in spec$selection$retained) {
+        ids <- spec$latent$indices[[paste0("context", j)]]
+        if (!length(ids)) next
+        cf <- if (!is.null(spec$selection$coef_factor)) spec$selection$coef_factor[[j]] else NULL
+        if (!is.null(cf)) {
+          if (!cf$diag_K && length(ids) >= 16L) {
+            nodes <- paste0("auxiliary", ids)
+            if (all(nodes %in% available)) assign_group("EllipticalSlice", nodes)
+          } else if (cf$diag_K && cf$p >= 4L) {
+            for (g in seq_len(cf$G)) {
+              cols_g <- (g - 1L) * cf$p + seq_len(cf$p)
+              nodes <- paste0("auxiliary", ids[cols_g])
+              if (all(nodes %in% available)) assign_group("EllipticalSlice", nodes)
+            }
+          }
+          next
+        }
+        gf <- if (!is.null(spec$selection$group_factor)) spec$selection$group_factor[[j]] else NULL
+        if (!is.null(gf) && length(ids) >= 16L) {
+          nodes <- paste0("auxiliary", ids)
+          if (all(nodes %in% available)) assign_group("EllipticalSlice", nodes)
+          next
+        }
+        rblks <- if (!is.null(spec$selection$retained_blocks)) spec$selection$retained_blocks[[j]] else NULL
+        if (length(rblks)) {
+          for (blk in rblks) {
+            if (length(blk) >= 4L) {
+              nodes <- paste0("auxiliary", ids[blk])
+              if (all(nodes %in% available)) assign_group("EllipticalSlice", nodes)
+            }
+          }
+        }
+      }
+    }
+  }
+  if (policy$sampler.blocks) {
+    # A single selection model has one global continuous block. In a
+    # mixture, gate and branch updates have distinct active populations.
+    if (.selected(spec) && !spec$averaged && !policy$all_sources_conditioned) {
+      global <- intersect(available,names(sites)[!roles %in% c("innovation","indicator","branch")])
+      if (!is.null(spec$bias) && all(spec$bias$exempt) && is.null(spec$selection)) {
+        global <- setdiff(global, names(sites)[roles == "weight"])
+      }
+      if (length(global)>1L) assign_group(if (corrected) "CorrectedBlock" else "FactorSlice",global)
+    }
+    for (term in unique(terms[roles=="coefficient"])) {
+      keys <- setdiff(intersect(available,names(sites)[terms==term & roles=="coefficient"]), zero_sites)
+      if (length(keys)>1L) assign_group(if (corrected) "CorrectedBlock" else "FactorSlice",keys)
+    }
+  }
+  corr_sel_blocks <- !is.null(spec$selection) && any(vapply(spec$selection$partition, function(r) {
+    if (length(r) <= 1L) return(FALSE)
+    K_sub <- abs(spec$selection$known[r, r, drop = FALSE])
+    if (length(spec$selection$integrated)) {
+      for (q in spec$selection$integrated) {
+        K_sub <- K_sub + abs(spec$selection$kernels[[q]][r, r, drop = FALSE])
+      }
+    }
+    sum(K_sub) > sum(diag(K_sub))
+  }, logical(1)))
+  for (key in available) {
+    s <- sites[[key]]
+    finite <- s$role %in% c("indicator","branch")
+    if (finite) {
+      if (corrected) assign_group("ScreenedFinite",key)
+    } else if (!is.null(s$gate) && policy$sampler.gates) {
+      same <- key
+      if (s$role=="weight" && policy$sampler.blocks) {
+        same <- names(Filter(function(b) b$role=="weight" && identical(b$active,s$active),sites))
+      }
+      assign_group(if (corrected) "GatedCorrectedBlock" else "GatedSlice",same)
+    } else if (corrected && (s$role != "innovation" || corr_sel_blocks)) {
+      assign_group(if (s$dimension>1L) "CorrectedBlock" else "CorrectedSlice",key)
+    }
+  }
+  groups
+}
+
+.declare_samplers <- function(spec, working = NULL) {
+  policy <- spec$sampler_policy
+  model <- spec$model
+  sites <- .sampler_sites(spec)
+  finite <- vapply(sites,function(s) s$role %in% c("indicator","branch"),logical(1))
+  keys <- names(sites)[finite]
+  public <- vapply(sites[finite],function(s) {
+    if (s$role=="branch") return("bias_indicator")
+    if (s$id %in% names(spec$mv$gate_labels)) return(paste0("tau(",.gate_label(spec$mv,s$id),")_indicator"))
+    id <- names(model$groups)[match(s$id,model$groups)]
+    paste0(sub("\\[[0-9]+\\]$","",id),"_indicator")
+  },"")
+  short <- ifelse(public=="mu_intercept_indicator","mu_indicator",public)
+  requested <- policy$sampler.probabilities
+  if (length(requested)) {
+    if (policy$selection.sampler=="jags.default") .invalid("Indicator traces need an enabled finite sampler.")
+    which <- match(requested,c(keys,public,short))
+    if (anyNA(which)) .invalid(paste("Unknown indicator:",paste(requested[is.na(which)],collapse=", ")))
+    trace <- c(keys,keys,keys)[which]
+    if (anyDuplicated(trace)) .invalid("Request each indicator only once.")
+    spec$readouts <- setNames(trace,requested)
+    spec$sampler_policy$sampler.probabilities <- trace
+  }
+  gaussian <- NULL
+  if (policy$selection.sampler=="slice.coarse" &&
+      (policy$sampler.joint %in% c("gaussian","location","clustered","clustered.scale") ||
+       (policy$sampler.joint=="auto" && spec$averaged && spec$has_mods && length(spec$y)<=800L))) {
+    gaussian <- .gaussian_joint_plan(spec)
+    if (!is.null(gaussian) && spec$multilevel) {
+      gaussian$innovations <- paste0("auxiliary", spec$latent$indices$gamma)
+      gaussian$loading <- working$loading
+      gaussian$membership <- working$membership
+    }
+  }
+  groups <- .sampler_groups(spec,sites,gaussian,working)
+  if (!length(groups)) return(spec)
+  if (!is.null(gaussian)) {
+    gaussian$y <- spec$y
+    gaussian$offset <- "0"
+  }
+  sites <- .location_transport(spec,sites,groups,working)
+  spec$model <- BayesTools::bt_sampler_program(model, groups, sites, gaussian = gaussian,
+    namespace = "RoBMA", modules = "RoBMA", inactive_likelihood_invariant = TRUE,
+    branches = length(spec$bias$kind), grid = policy$selection.coarse_grid,
+    rules = policy$selection.coarse_max_rules, min_acceptance = policy$selection.coarse_min_acceptance)
+  spec$sampler_plan <- groups
+  spec
+}

@@ -1,0 +1,405 @@
+# Freeze ownership before fitting. Component labels may contain spaces.
+# Only normalized IDs, never a user-supplied expression, become JAGS nodes.
+.scale_descriptor <- function(label, index, blocks, target = NULL) {
+  suffix <- gsub("[^A-Za-z0-9_]+", "_", label)
+  suffix <- sub("_+$", "", sub("^_+", "", suffix))
+  if (!nzchar(suffix)) .invalid("Use a scale name with letters or digits.")
+  list(label = label, id = paste0("tau_", suffix), node = paste0("componentSpread", index),
+       prefix = paste0("scale:", suffix, ":"), blocks = blocks,
+       target = target, targeted = !is.null(target))
+}
+
+.component_scale_components <- function(mv, formula, averaged) {
+  blocks <- names(mv$blocks)
+  if (!length(blocks)) .invalid("A component scale needs a random formula.")
+  if (!is.list(formula) || !length(formula) || is.null(names(formula)) || anyNA(names(formula)) ||
+      anyDuplicated(names(formula)) || any(!nzchar(names(formula))) ||
+      !all(vapply(formula, function(f) inherits(f, "formula") && length(f) == 2L, logical(1)))) {
+    .invalid("Supply a named list of one-sided scale formulas.")
+  }
+  owners <- mv$component_plan$owners
+  if (is.null(owners)) owners <- if (isTRUE(mv$independent)) seq_along(blocks) else rep(1L, length(blocks))
+  labels <- vapply(seq_along(blocks), function(i) {
+    columns <- mv$prediction_groups[[blocks[i]]]$columns
+    if (length(columns)) columns[[length(columns)]] else blocks[[i]]
+  }, "")
+  assigned <- integer(length(blocks))
+  roots <- list()
+  insert <- function(label, covered, target = NULL) {
+    if (any(assigned[covered] != 0L)) .invalid(paste("Overlapping scale declarations for", label))
+    root <- .scale_descriptor(label, length(roots) + 1L, blocks[covered], target)
+    suffix <- sub("^tau_", "", root$id)
+    if (suffix %in% names(roots)) .invalid("Scale names must have distinct normalized IDs.")
+    roots[[suffix]] <<- root
+    assigned[covered] <<- length(roots)
+  }
+  for (name in names(formula)) {
+    j <- match(name, mv$component_names)
+    if (is.na(j)) j <- match(name, paste("component", unique(owners)))
+    if (!is.na(j)) {
+      insert(name, which(owners == unique(owners)[j]), name)
+    } else {
+      hit <- which(blocks == name)
+      if (!length(hit)) hit <- which(labels == name)
+      if (length(hit) != 1L) .invalid(paste("Unknown or ambiguous scale component:", name))
+      if (averaged && sum(owners == owners[hit]) > 1L) {
+        .invalid("Give nested blocks separate random formulas before averaging their distinct scales.")
+      }
+      insert(blocks[hit], hit, name)
+    }
+  }
+  # A partially overridden nested formula leaves independent SDs on
+  # its remaining blocks. A completely untouched formula keeps its split.
+  for (j in unique(owners)) {
+    group <- which(owners == j)
+    unbound <- group[assigned[group] == 0L]
+    if (!length(unbound)) next
+    if (length(unbound) > 1L && length(unbound) == length(group)) {
+      label <- if (length(mv$component_names)) mv$component_names[j] else paste("component", j)
+      insert(label, unbound)
+    } else for (i in unbound) insert(blocks[i], i)
+  }
+  list(roots = roots, block_root = assigned)
+}
+
+.component_scale_priors <- function(input, names, key) {
+  if (is.null(input)) return(list())
+  if (!is.list(input) || inherits(input, "bt_law") || is.null(names(input)) ||
+      anyDuplicated(names(input)) || !setequal(names(input), names) ||
+      !all(vapply(input, function(x) is.list(x) && !inherits(x, "bt_law") &&
+                  (!length(x) || (!is.null(names(x)) && !anyDuplicated(names(x)))), logical(1)))) {
+    .invalid(paste0("'", key, "' names must exactly match 'scale', with one prior list per component."))
+  }
+  input
+}
+
+# Reuse the coefficient covariance declared by each block. A common
+# allocation across distinct SD roots no longer exists. Within one root,
+# a variance split acts once: on the JAGS kernel, or on the R block SD.
+.component_scale_kernels <- function(mv, roots, block_root) {
+  blocks <- names(mv$blocks)
+  previous <- mv$component_plan
+  if (length(previous$laws) && any(startsWith(names(previous$laws), "allocation"))) {
+    .unsupported("A cross-component variance allocation combined with separate scale predictors")
+  }
+  shares <- paths <- ids <- setNames(vector("list", length(blocks)), blocks)
+  laws <- expressions <- graph <- list()
+  owner <- integer()
+  for (j in seq_along(roots)) {
+    keys <- roots[[j]]$blocks
+    split <- .split_variance(keys, NULL, paste0("scaleRoot", j))
+    laws <- c(laws, split$laws)
+    shares[keys] <- split$values
+    for (key in keys) paths[[key]] <- list(split$children[[key]])
+  }
+  for (j in seq_along(blocks)) {
+    plan <- if (is.null(mv$components)) mv$structure else mv$components[[j]]
+    if (is.null(plan)) {
+      terms <- list(1)
+    } else {
+      mapped <- previous$ids[[j]]
+      if (!is.null(plan$axis_ids)) {
+        fields <- names(plan$laws)
+        mapped <- setNames(fields, fields)
+        other <- setdiff(fields, plan$axis_ids)
+        if (length(other) && length(previous$ids[[j]])) mapped[other] <- previous$ids[[j]][other]
+      } else if (!length(mapped)) mapped <- setNames(names(plan$laws), names(plan$laws))
+      ids[j] <- list(mapped)
+      laws <- c(laws, setNames(plan$laws, unname(mapped)))
+      substitutions <- lapply(mapped, as.name)
+      terms <- lapply(plan$expressions, function(expr) do.call("substitute", list(expr, substitutions)))
+    }
+    for (term in terms) {
+      expressions[[length(expressions) + 1L]] <- term
+      graph[[length(graph) + 1L]] <- substitute(a * b, list(a = shares[[j]], b = term))
+      owner <- c(owner, j)
+    }
+  }
+  if (length(owner) != length(mv$kernel) || anyDuplicated(names(laws))) {
+    .invalid("Component scales require one declared owner per covariance kernel.")
+  }
+  mv$expr <- vapply(graph, function(x) paste(deparse(x, width.cutoff = 500L, control = "keepNA"), collapse = " "), "")
+  mv$component_plan <- list(laws = laws, shares = shares, owners = block_root,
+                            ids = ids, kernels = mv$kernel, expressions = expressions, paths = paths)
+  mv$owner <- owner
+  mv
+}
+
+# An explicit block SD replaces the inherited default, including one
+# inherited through covariance. A local covariance is itself a complete
+# replacement of the default covariance, irrespective of its SD field.
+.explicit_sd_laws <- function(mv) {
+  settings <- mv$settings
+  if (!inherits(settings, "bt_random") || length(settings$allocation)) {
+    .invalid("Independent SD priors require an unallocated prior_random specification.")
+  }
+  keys <- names(mv$blocks)
+  if (!length(keys)) .invalid("An explicit SD prior needs at least one random block.")
+  if (!is.null(settings$covariance) && !inherits(settings$covariance, "bt_random_covariance")) {
+    .invalid("Supply a random_covariance declaration for the covariance default.")
+  }
+  setNames(lapply(keys, function(key) {
+    config <- settings$blocks[[key]]
+    if (!is.null(config$sd_source) || length(config$terms)) {
+      .unsupported("A custom SD source or term-specific override in an independent random block")
+    }
+    local <- config[["sd"]]
+    local_cov <- config$covariance[["sd"]]
+    if (!is.null(local) && !is.null(local_cov)) {
+      .invalid(paste("The same random block declares both sd and covariance$sd:", key))
+    }
+    if (is.null(local)) local <- local_cov
+    if (is.null(local)) {
+      inherited <- if (is.null(config$covariance)) settings$covariance[["sd"]]
+      if (!is.null(inherited) && !is.null(settings[["sd"]])) {
+        .invalid(paste("Conflicting SD defaults apply to random block", key))
+      }
+      local <- if (is.null(inherited)) settings[["sd"]] else inherited
+    }
+    if (is.null(local)) {
+      .invalid(paste("Missing SD for random block", key,
+                     "in a complete prior_random declaration. Supply its SD or a global default."))
+    }
+    if (!inherits(local, "bt_law") || inherits(local, "structured_law") ||
+        inherits(local, "bt_dirichlet") || !is.null(local$contrast) || local$lower < 0 ||
+        !is.null(attr(local, "multiply_by", exact = TRUE))) {
+      .invalid(paste("Use a nonnegative scalar SD law for random block", key))
+    }
+    local
+  }), keys)
+}
+
+# Each homogeneous block draws its own SD. Reusing the same law does not
+# couple the draws and does not create an allocation or inclusion gate.
+.explicit_scale_plan <- function(mv, data, get_arg, standardize, contrast, averaged, multiplier) {
+  if (averaged) {
+    .invalid("A complete prior_random SD specification cannot acquire automatic model-averaging gates.")
+  }
+  if (!is.null(get_arg("scale")) || !is.null(get_arg("prior_scale")) ||
+      !is.null(get_arg("prior_scale_null"))) {
+    .invalid("A complete prior_random specification already owns the block scales. Omit scale predictors.")
+  }
+  if (!is.null(get_arg("prior_heterogeneity_allocation")) ||
+      !is.null(get_arg("prior_heterogeneity_allocation_null"))) {
+    .invalid("Independent SD priors cannot be combined with a common variance-allocation prior.")
+  }
+  laws <- .explicit_sd_laws(mv)
+  keys <- names(laws)
+  roots <- list()
+  priors <- list()
+  for (j in seq_along(keys)) {
+    key <- keys[j]
+    shape <- if (is.null(mv$components)) mv$structure else mv$components[[j]]
+    root <- .scale_descriptor(key, j, key)
+    if (.heterogeneous_axes(shape)) {
+      shape <- .independent_axis_plan(shape, laws[[j]], j)
+      root$axis_ids <- shape$axis_ids
+      root$id <- root$axis_ids[1L]
+      if (is.null(mv$components)) mv$structure <- shape else mv$components[[j]] <- shape
+    }
+    if (root$id %in% names(priors)) .invalid("Use distinct normalized names for random blocks.")
+    root$design <- bt_design(~1, data, prefix = paste0("log_", root$id), scale = FALSE)
+    root$ids <- root$groups <- character()
+    roots[[sub("^tau_", "", root$id)]] <- root
+    if (!length(root$axis_ids)) priors[[root$id]] <- laws[[j]]
+  }
+  block_root <- seq_along(keys)
+  mv <- .component_scale_kernels(mv, roots, block_root)
+  priors <- c(priors, mv$component_plan$laws)
+  if (anyDuplicated(names(priors))) .invalid("Random block SDs overlap covariance coordinates.")
+  list(roots = roots, block_root = block_root, kernel_root = block_root[mv$owner],
+       priors = priors, nulls = list(), group = setNames(names(priors), names(priors)),
+       explicit = TRUE, mv = mv)
+}
+
+.component_scale_plan <- function(mv, formula, data, get_arg, standardize, contrast, averaged,
+                                  multiplier, base_sd, base_null, frames) {
+  ownership <- .component_scale_components(mv, formula, averaged)
+  roots <- ownership$roots
+  alt <- .component_scale_priors(get_arg("prior_scale"), names(formula), "prior_scale")
+  off <- .component_scale_priors(get_arg("prior_scale_null"), names(formula), "prior_scale_null")
+  if (!is.null(get_arg("prior_heterogeneity_allocation")) ||
+      !is.null(get_arg("prior_heterogeneity_allocation_null"))) {
+    .invalid("Separate scale predictors do not have a common variance-allocation prior.")
+  }
+  sentinel <- new.env(parent = emptyenv())
+  supplied <- get_arg("prior_heterogeneity", sentinel)
+  disabled <- is.null(supplied) || identical(supplied, FALSE)
+  enabled <- !disabled && !identical(supplied, sentinel) &&
+    (!inherits(supplied,"bt_random") || !is.null(mv$root))
+  claimed <- logical(length(roots))
+  priors <- nulls <- list()
+  group <- character()
+  for (j in seq_along(roots)) {
+    root <- roots[[j]]
+    input <- if (root$targeted) alt[[root$target]] else list()
+    exclude <- if (root$targeted) off[[root$target]] else list()
+    if ("intercept" %in% names(exclude)) {
+      .invalid("Use prior_heterogeneity_null to control each component's SD inclusion.")
+    }
+    claimed[j] <- "intercept" %in% names(input)
+    intercept <- if (claimed[j]) input$intercept else base_sd
+    input$intercept <- NULL
+    if (disabled && averaged) {
+      intercept <- prior("point", list(0))
+    } else {
+      if (claimed[j]) intercept <- .scale_intercept(intercept, multiplier)
+      if (!inherits(intercept, "bt_law") || inherits(intercept, "structured_law") ||
+          inherits(intercept, "bt_dirichlet") || intercept$lower < 0 || !is.null(intercept$contrast)) {
+        .invalid(paste("Supply a nonnegative scalar SD prior or an intercept for", root$label))
+      }
+      if (averaged && !is.null(base_sd) && enabled) {
+        # An explicit global slab supplies the common inclusion odds.
+        # A generated default must never erase the local declaration.
+        intercept$weight <- base_sd$weight
+      }
+    }
+    if (averaged && !disabled && !is.null(base_null)) {
+      if (base_null$distribution != "point" || base_null$lower != 0) {
+        .invalid("A component scale null must have zero variance.")
+      }
+      nulls[[root$id]] <- base_null
+    }
+    slope_inputs <- function(key, default = NULL) {
+      if (key %in% c("formula_parsing","prior_informed_field")) return(get_arg(key, default))
+      if (key == "prior_scale") input else if (key == "prior_scale_null") exclude else default
+    }
+    f <- if (root$targeted) formula[[root$target]] else ~1
+    source <- if (root$targeted) frames[[root$target]] else data
+    plan <- .scale_plan(f, source, multiplier, slope_inputs, standardize, contrast, averaged,
+                        prefix = paste0("log_", root$id))
+    root$design <- plan$design
+    root$ids <- root$design$ids[-1L]
+    root$groups <- if (length(root$ids)) paste0(root$prefix, root$design$terms[-1L]) else character()
+    roots[[j]] <- root
+    priors[[root$id]] <- intercept
+    priors <- c(priors, plan$priors)
+    group <- c(group, root$id, root$groups)
+    nulls <- c(nulls, plan$nulls)
+  }
+  if (!averaged && enabled && all(claimed)) {
+    stop(errorCondition("All component SD intercepts are supplied. Omit prior_heterogeneity.",
+                        class = c("RoBMA_prior_intercept_conflict", "RoBMA_input_error"), call = NULL))
+  }
+  mv <- .component_scale_kernels(mv, roots, ownership$block_root)
+  priors <- c(priors, mv$component_plan$laws)
+  group <- c(group, names(mv$component_plan$laws))
+  if (anyDuplicated(names(priors))) .invalid("Two scale components share a parameter name.")
+  list(roots = roots, block_root = ownership$block_root, kernel_root = ownership$block_root[mv$owner],
+       priors = priors, nulls = nulls, group = setNames(group, names(priors)), mv = mv)
+}
+
+.component_scales <- function(a, draws, newdata = NULL) {
+  roots <- BayesTools::bt_component_scales(a$model, draws, if (!isTRUE(newdata)) newdata)
+  shares <- .mv_shares(a, draws)
+  matrices <- lapply(seq_along(a$component_scale$block_root), function(i) {
+    values <- roots[[a$component_scale$block_root[i]]] * sqrt(shares[, i])
+    if (isTRUE(newdata)) matrix(rowMeans(values), ncol = 1L) else values
+  })
+  setNames(matrices, names(a$mv$blocks))
+}
+
+# Distinguish the printed root, slope selector and sampled coordinate
+# names of each separately fitted scale formula.
+.scale_reference <- function(a, label) {
+  for (root in a$component_scale$roots) {
+    if (length(root$axis_ids)) next
+    suffix <- sub("^tau_", "", root$id)
+    for (term in unique(root$design$terms)) {
+      intercept <- term == "intercept"
+      key <- if (intercept) root$id else paste0(root$prefix, term)
+      display <- if (intercept) "exp(intercept)" else term
+      id <- paste0("log_", root$id, "_", term)
+      aliases <- c(id, key, paste0(root$label, ": ", display), paste0(suffix, ":", term),
+                   paste0("(log_", root$id, ") ", term), if (intercept) paste0(root$label, ": tau"))
+      if (label %in% aliases) {
+        logged <- intercept && label %in% c(id, paste0("(log_", root$id, ") intercept"))
+        return(list(root = root, key = if (logged) id else key, term = term, logged = logged))
+      }
+    }
+  }
+  NULL
+}
+
+.component_scale_display <- function(a, standardized) {
+  if (isTRUE(a$component_scale$explicit)) return(list())
+  result <- list()
+  for (root in a$component_scale$roots) {
+    d <- root$design
+    Z <- a$draws[, c(root$id, root$ids), drop = FALSE]
+    sd <- Z[, 1L]
+    Z[, 1L] <- 0
+    use_fitted <- .report_standardized(d, standardized)
+    if (!use_fitted) Z <- Z %*% t(bt_basis(d))
+    if (use_fitted && !standardized) {
+      attr(result, "standardized") <- c(attr(result, "standardized", exact = TRUE), root$label)
+    }
+    Z[sd == 0, 1L] <- 0
+    Z[, 1L] <- sd * exp(Z[, 1L])
+    if (any(!is.finite(Z))) .invalid("Request standardized component scales at the fitted reference.")
+    for (term in unique(d$terms)) {
+      key <- if (term == "intercept") root$id else paste0(root$prefix, term)
+      W <- .term_matrix(a, term, standardized = TRUE, d = d)
+      values <- Z %*% t(W)
+      label <- if (term == "intercept") "exp(intercept)" else rownames(W)
+      labels <- paste0(root$label, ": ", label)
+      result[[key]] <- list(values = values, labels = labels, event = a$events[, key], section = "scale")
+    }
+  }
+  result
+}
+
+
+.heterogeneous_axes <- function(shape) {
+  length(.sd_labels(shape)) > 1L && shape$type %in% c("us", "diag", "hcs", "har")
+}
+
+# A complete SD law is repeated independently across the axes. Use the
+# RMS only as a derived unit for presenting the coefficient covariance.
+# The zero vector has zero covariance and no defined variance proportions.
+.independent_axis_plan <- function(shape, law, owner) {
+  p <- length(.sd_labels(shape))
+  ids <- paste0("axisSD",owner,"x",seq_len(p))
+  square <- lapply(ids,function(id) substitute(x^2,list(x=as.name(id))))
+  total <- Reduce(function(x,y) substitute(a+b,list(a=x,b=y)),square)
+  rms <- substitute(sqrt(s/n+(s==0)), list(s=total,n=p))
+  axis <- lapply(ids,function(id) substitute(a/b,list(a=as.name(id),b=rms)))
+  if (length(shape$units)) axis <- axis[shape$sd_index]
+  weights <- lapply(seq_len(nrow(shape$pairs)), function(k) {
+    i <- shape$pairs[k,1L]
+    j <- shape$pairs[k,2L]
+    substitute(a*b*r,list(a=axis[[i]],b=axis[[j]],r=shape$correlation[[i,j]]))
+  })
+  fields <- as.list.environment(shape, all.names=TRUE)
+  fields$axis_ids <- ids
+  fields$multipliers <- axis
+  fields$expressions <- weights
+  fields$laws <- c(setNames(rep(list(law),p), ids), shape$laws[!startsWith(names(shape$laws),"share")])
+  bt_record("bt_covariance", fields)
+}
+
+.validate_scale_sources <- function(mv, scale, components) {
+  for (key in names(mv$sources)) {
+    source <- mv$sources[[key]]
+    if (isTRUE(mv$complete) || length(mv$settings$allocation)) {
+      .invalid("A block with a scale binding cannot also inherit a separate SD or allocation.")
+    }
+    if (is.null(components)) {
+      expected <- "tau"
+      active <- !is.null(scale)
+      if (length(mv$blocks) != 1L) {
+        .invalid("Bind a common scale to the allocation root or specify a named component scale.")
+      }
+    } else {
+      j <- match(key, names(mv$blocks))
+      root <- components$roots[[components$block_root[j]]]
+      if (length(root$blocks) != 1L) .invalid("A shared scale belongs to the allocation root.")
+      expected <- root$id
+      active <- root$targeted
+    }
+    if (!active || source$shape != "row" || !identical(source$source, expected)) {
+      stop(errorCondition(paste("The scale binding for",key,"requires a scale predictor with row source",expected),
+                          class=c("RoBMA_prior_scale_source_target","RoBMA_prior_error","RoBMA_input_error")))
+    }
+  }
+}

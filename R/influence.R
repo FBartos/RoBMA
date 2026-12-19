@@ -1,371 +1,795 @@
-# ============================================================================ #
-# brma.influence.R
-# ============================================================================ #
-#
-# This file contains the influence method for brma model fits. It computes
-# various diagnostics (DFFITS, Cook's distance, COVRATIO, etc.) to identify
-# influential observations.
-#
-# ============================================================================ #
+covratio <- function(model, ...) UseMethod("covratio")
+vif <- function(object, ...) UseMethod("vif")
 
+.check_depth <- function(a, unit, depth) {
+  if (!identical(unit, "estimate")) .unsupported("Cluster-level residuals")
+  if (!is.character(depth) || length(depth) != 1L || !depth %in% c("marginal", "cluster", "estimate")) {
+    .invalid("Unknown conditioning depth.")
+  }
+  if (depth == "cluster" && (!a$multilevel || !is.null(a$mv))) {
+    .unsupported("Cluster residuals without a specialized cluster effect")
+  }
+}
 
-#' @title Measure Influence for brma Objects
-#'
-#' @description Computes DFFITS, Cook's distance, COVRATIO, and other
-#' influence diagnostics for a fitted brma object.
-#'
-#' @param model a fitted brma object.
-#' @param ... additional arguments (currently ignored).
-#'
-#' @return An object of class \code{"infl.brma"}, which corresponds to the
-#' structure of \code{metafor::influence} objects. It is a list containing:
-#' \item{inf}{A data frame with columns: \code{rstudent}, \code{dffits},
-#' \code{cook.d}, \code{cov.r}, \code{tau.del}, and \code{hat}, where available.
-#' The \code{tau.del} column is the PSIS leave-one-out posterior mean of the
-#' root mean square of total row-level heterogeneity over the remaining
-#' scale-model rows after each deletion, the root mean square over the observed
-#' design that \code{\link{summary_heterogeneity}} reports. It differs from the
-#' arithmetic mean of the observation-specific tau that 4.0.0 used, which is never
-#' larger. It is not a pooled log-scale design prediction.}
-#' \item{dfbs}{A data frame with DFBETAS values for the model coefficients.}
-#' Undefined COVRATIO and coefficient DFBETAS values are reported as
-#' \code{NaN} with an explanatory note. DFFITS returns \code{NA} when its
-#' leave-one-out posterior fitted-value SD is zero, without a separate note.
-#' For binomial and Poisson GLMMs the \code{rstudent} component is the
-#' descriptive normal approximation of \code{\link{rstudent.brma}} (and the
-#' DFFITS, Cook's distance, and hat columns are not available).
-#' For \code{brma.mv()} objects, influence returns only components with
-#' implemented estimate-unit targets. DFFITS and Cook's distance report
-#' influence on fixed-location fitted values \eqn{\mu = X\beta}; \code{tau.del}
-#' is currently deferred.
-#' With correlated known-\code{V} data, the returned PSIS influence components
-#' use conditional estimate deletion rather than independent-study deletion.
-#'
-#' @details
-#' The \code{hat} column uses the design of each draw's member for ensembles
-#' whose members differ in their PET and PEESE terms, as described in
-#' \code{\link{hatvalues.brma}}.
-#'
-#' Selection \code{brma.mv()} models are currently unavailable through this
-#' aggregate diagnostic. Standalone DFFITS and Cook's distance are available
-#' for normal outcomes without a weightfunction component.
-#'
-#' For known-\code{V} models, the hat values require applying the inverse of
-#' the marginal covariance. DFFITS and Cook's distance use PSIS fixed-location
-#' moments and do not apply this inverse. A covariance that is too
-#' ill-conditioned for that (a reciprocal condition number of about \code{2e-10}
-#' or less in any posterior draw used) is unavailable: the call stops with an
-#' error of class \code{RoBMA_known_v_precision_unavailable}, whose parent class
-#' is \code{RoBMA_numerical_unavailable}, instead of returning a rounded number.
-#' The condition carries the draw positions (\code{rows}) and their
-#' \code{reciprocal_condition}.
-#'
-#' @examples \dontrun{
-#' if (requireNamespace("metadat", quietly = TRUE)) {
-#'   data(dat.lehmann2018, package = "metadat")
-#'   fit <- brma(
-#'     yi      = yi,
-#'     vi      = vi,
-#'     data    = dat.lehmann2018,
-#'     measure = "SMD",
-#'     seed    = 1,
-#'     silent  = TRUE
-#'   )
-#'   fit <- add_loo(fit)
-#'
-#'   inf <- influence(fit)
-#'   print(inf)
-#' }
-#' }
-#'
-#' @seealso \code{\link{dffits.brma}}, \code{\link{cooks.distance.brma}},
-#' \code{\link{covratio.brma}}, \code{\link{dfbetas.brma}}, \code{\link{hatvalues.brma}}
-#' @exportS3Method
+.require_gls <- function(a) {
+  if (!.estimate_family(a) || .selected(a)) {
+    .unsupported("Gaussian projection diagnostics for selection and count outcomes")
+  }
+}
+
+.diagnostic_rows <- function(a, max_samples, known_only = FALSE) {
+  if (!is.numeric(max_samples) || length(max_samples) != 1L || is.na(max_samples) ||
+      max_samples < 1 || max_samples != floor(max_samples)) {
+    .invalid("Supply a positive integer or Inf for max_samples.")
+  }
+  n <- nrow(a$draws)
+  if (max_samples >= n || (known_only && is.null(a$V))) return(seq_len(n))
+  warning(warningCondition(paste("Using", max_samples, "evenly spaced draws for the diagnostic."),
+                           class = "RoBMA_diagnostic_thinning", call = NULL))
+  as.integer(round(seq(1, n, length.out = max_samples)))
+}
+
+# Whiten the design before fitting. Q Q' is the hat matrix only in that
+# whitened space. Return to outcome coordinates for leverage and residuals.
+.gls_geometry <- function(a, rows, depth = "marginal", residuals = FALSE) {
+  .require_gls(a)
+  tau <- .prediction_scales(a)
+  k <- length(a$se)
+  V <- .sampling_cov(a)
+  weights <- if (!is.null(a$V)) .mv_weights(a, a$draws)
+  w <- .case_power(a)
+  independent <- is.null(a$cluster) && is.null(a$V)
+  identity <- diag(k)
+  totals <- matrix(0, k, 4L, dimnames = list(.study_names(a), c("hat", "resid", "se", "z")))
+  for (group in .design_classes(a, rows)) {
+    design <- group$X
+    base_qr <- qr(design)
+    rank <- base_qr$rank
+    basis <- design[, base_qr$pivot[seq_len(rank)], drop = FALSE]
+    if (residuals) {
+      rows_exact <- if (rank == k) rep(TRUE, k) else {
+        diag_hat <- rowSums(qr.Q(qr(basis))^2)
+        candidates <- which(abs(diag_hat - 1) < 1e-10)
+        keep <- rep(FALSE, k)
+        for (j in candidates) {
+          keep[j] <- qr(basis[-j, , drop = FALSE], tol = 1e-12)$rank < rank
+        }
+        keep
+      }
+    }
+    if (!independent && !is.null(a$V) && !is.null(a$mv$rank_one)) {
+      if (any(w != 1)) .unsupported("Weighted known-covariance diagnostics")
+      plan <- a$mv$rank_one
+      l <- plan$loading
+      d_v <- plan$diagonal
+      kern <- plan$kernel
+      r_idx <- rows[group$index]
+      tau_g <- tau[r_idx, , drop = FALSE]
+      n_g <- length(r_idx)
+      d_mat <- sweep(sweep(tau_g^2, 2L, kern, "*"), 2L, d_v, "+")
+      if (any(!is.finite(d_mat) | d_mat <= 0)) .precision_unavailable(r_idx[1L], 0)
+      sum_l2 <- sum(l^2)
+      row_bound <- apply(d_mat, 1L, max) + sum_l2
+      bad_cond <- which(apply(d_mat, 1L, min) <= 2e-10 * row_bound)
+      for (b_i in bad_cond) .precision(diag(d_mat[b_i, ], k) + tcrossprod(l), r_idx[b_i])
+      is_est <- identical(depth, "estimate")
+      if (residuals) exact_mask <- rows_exact & (rank == k | (l == 0) | sum(l != 0) <= 1L)
+      if (rank == 1L) {
+        b1 <- basis[, 1L]
+        inv_d <- 1 / d_mat
+        u_mat <- sweep(inv_d, 2L, l, "*")
+        denom <- 1 + as.numeric(u_mat %*% l)
+        b_inv <- sweep(inv_d, 2L, b1, "*")
+        u_b <- as.numeric(u_mat %*% b1)
+        g_mat <- b_inv - sweep(u_mat, 1L, u_b / denom, "*")
+        s_vec <- as.numeric(g_mat %*% b1)
+        if (any(!is.finite(s_vec) | s_vec <= 0)) .unsupported("An ill-conditioned GLS design")
+        inv_sqrt_s <- 1 / sqrt(s_vec)
+        px_mat <- sweep(g_mat, 1L, inv_sqrt_s, "*")
+        x_mat <- outer(inv_sqrt_s, b1)
+        totals[, "hat"] <- totals[, "hat"] + colSums(x_mat * px_mat)
+        if (residuals) {
+          px_y <- as.numeric(px_mat %*% a$y)
+          res_mat <- sweep(-sweep(x_mat, 1L, px_y, "*"), 2L, a$y, "+")
+          v_mat <- sweep(d_mat, 2L, l^2, "+") - x_mat^2
+          if (is_est) {
+            u_res <- rowSums(u_mat * res_mat)
+            m_inv_res <- inv_d * res_mat - sweep(u_mat, 1L, u_res / denom, "*")
+            l_minv_res <- as.numeric(m_inv_res %*% l)
+            res_mat <- sweep(m_inv_res, 2L, d_v, "*") + outer(l_minv_res, l)
+            diag_minv <- inv_d - sweep(u_mat^2, 1L, denom, "/")
+            minv_l <- sweep(u_mat, 1L, denom, "/")
+            l_minv_l <- (denom - 1) / denom
+            diag_vmv <- sweep(diag_minv, 2L, d_v^2, "*") +
+              sweep(minv_l, 2L, 2 * d_v * l, "*") + outer(l_minv_l, l^2)
+            l_px <- as.numeric(px_mat %*% l)
+            vpx <- sweep(px_mat, 2L, d_v, "*") + outer(l_px, l)
+            v_mat <- diag_vmv - vpx^2
+          }
+          if (any(exact_mask)) {
+            res_mat[, exact_mask] <- 0
+            v_mat[, exact_mask] <- 0
+          }
+          if (any(!is.finite(v_mat)) || any(v_mat[, !exact_mask, drop = FALSE] <= 0)) {
+            .unsupported("Unresolved GLS residual variance")
+          }
+          se_mat <- sqrt(v_mat)
+          z_mat <- matrix(NA_real_, n_g, k)
+          z_mat[, !exact_mask] <- res_mat[, !exact_mask, drop = FALSE] / se_mat[, !exact_mask, drop = FALSE]
+          totals[, "resid"] <- totals[, "resid"] + colSums(res_mat)
+          totals[, "se"] <- totals[, "se"] + colSums(se_mat)
+          totals[, "z"] <- totals[, "z"] + colSums(z_mat)
+        }
+      } else {
+        for (idx_row in seq_len(n_g)) {
+          d_i <- d_mat[idx_row, ]
+          inv_d <- 1 / d_i
+          u <- l * inv_d
+          denom <- 1 + sum(l * u)
+          G <- inv_d * basis - outer(u, as.numeric(crossprod(u, basis)) / denom)
+          S <- crossprod(basis, G)
+          rc_s <- rcond(S)
+          if (!is.finite(rc_s) || rc_s <= 1e-24) .unsupported("An ill-conditioned GLS design")
+          R_s <- tryCatch(chol(S), error = function(e) .unsupported("An ill-conditioned GLS design"))
+          X <- t(backsolve(R_s, t(basis), transpose = TRUE))
+          PX <- t(backsolve(R_s, t(G), transpose = TRUE))
+          totals[, "hat"] <- totals[, "hat"] + rowSums(X * PX)
+          if (!residuals) next
+          residual <- drop(a$y - X %*% crossprod(PX, a$y))
+          v <- (d_i + l^2) - rowSums(X^2)
+          if (is_est) {
+            m_inv_res <- inv_d * residual - u * (sum(u * residual) / denom)
+            residual <- d_v * m_inv_res + l * sum(l * m_inv_res)
+            diag_minv <- inv_d - (u^2) / denom
+            minv_l <- u / denom
+            l_minv_l <- (denom - 1) / denom
+            diag_vmv <- d_v^2 * diag_minv + 2 * d_v * l * minv_l + l^2 * l_minv_l
+            VPX <- d_v * PX + outer(l, as.numeric(crossprod(l, PX)))
+            v <- diag_vmv - rowSums(VPX^2)
+          }
+          residual[exact_mask] <- v[exact_mask] <- 0
+          if (any(!is.finite(v)) || any(v[!exact_mask] <= 0)) .unsupported("Unresolved GLS residual variance")
+          se <- sqrt(v)
+          z <- rep(NA_real_, k)
+          z[!exact_mask] <- residual[!exact_mask] / se[!exact_mask]
+          totals[, 2:4] <- totals[, 2:4] + cbind(residual, se, z)
+        }
+      }
+      next
+    }
+    if (!independent && !is.null(a$V)) {
+      if (any(w != 1)) .unsupported("Weighted known-covariance diagnostics")
+      storage.mode(weights) <- "double"
+      storage.mode(basis) <- "double"
+      owner <- if (is.list(tau)) as.integer(.block_owner(a)) else NULL
+      part <- lapply(a$mv$partition, as.integer)
+      res_cpp <- .Call(
+        C_rm_mv_gls_geometry,
+        as.double(a$y), V, a$mv$kernel, weights, tau, owner, part, basis,
+        as.integer(rows[group$index]), isTRUE(residuals),
+        identical(depth, "estimate"),
+        if (residuals) as.logical(rows_exact) else NULL
+      )
+      if (is.list(res_cpp) && !is.null(res_cpp$error)) {
+        if (identical(res_cpp$error, "precision")) .precision_unavailable(res_cpp$draw, res_cpp$value)
+        if (identical(res_cpp$error, "ill_conditioned")) .unsupported("An ill-conditioned GLS design")
+        .unsupported("Unresolved GLS residual variance")
+      }
+      totals <- totals + res_cpp
+      next
+    }
+    for (i in rows[group$index]) {
+      if (independent) {
+        variance <- tau[i, ]^2 + a$se^2
+        scale <- sqrt(w / variance)
+        transformed <- scale * basis
+      } else {
+        cov <- .covariance_frame(a, i, tau, V, weights)
+        R <- cov$R
+        transformed <- R %*% basis
+      }
+      factor <- qr(transformed, tol = 1e-12)
+      if (factor$rank < rank) .unsupported("An ill-conditioned GLS design")
+      Q <- qr.Q(factor)
+      if (independent) {
+        leverage <- rowSums(Q^2)
+      } else {
+        X <- backsolve(R, Q)
+        PX <- crossprod(R, Q)
+        leverage <- rowSums(X * PX)
+      }
+      totals[, "hat"] <- totals[, "hat"] + leverage
+      if (!residuals) next
+      if (independent) {
+        residual <- qr.resid(factor, scale * a$y) / scale
+        # Fitting powers w alter the projection but not Var(y).
+        v <- if (all(w == 1)) variance * (1 - leverage) else {
+          rowSums(((identity - tcrossprod(Q)) / scale)^2 * rep(w, each = k))
+        }
+        if (depth == "estimate") {
+          multiplier <- a$se^2 / variance
+          residual <- multiplier * residual
+          v <- multiplier^2 * v
+        }
+        exact <- rows_exact
+      } else if (!is.null(a$V)) {
+        # X here is a marginal-precision orthonormal basis. Its fitted
+        # part has covariance X X', so only a low-rank update is needed.
+        residual <- drop(a$y - X %*% crossprod(PX, a$y))
+        v <- diag(cov$M) - rowSums(X^2)
+        if (depth == "estimate") {
+          residual <- drop(V %*% crossprod(R, R %*% residual))
+          v <- numeric(k)
+          for (block in a$mv$partition) {
+            S <- V[block, block, drop = FALSE]
+            v[block] <- colSums((R[block, block, drop = FALSE] %*% S)^2) -
+              rowSums((S %*% PX[block, , drop = FALSE])^2)
+          }
+        }
+        exact <- rows_exact & (rank == k | rowSums(cov$M != 0) == 1L)
+      } else {
+        A <- identity - tcrossprod(X, PX)
+        if (depth == "estimate") A <- cov$V %*% cov$P %*% A
+        if (depth == "cluster") A <- (identity - cov$between %*% cov$P) %*% A
+        residual <- drop(A %*% a$y)
+        v <- rowSums((A %*% cov$M) * A)
+        exact <- rows_exact & (rank == k | rowSums(cov$M != 0) == 1L)
+      }
+      residual[exact] <- v[exact] <- 0
+      if (any(!is.finite(v)) || any(v[!exact] <= 0)) .unsupported("Unresolved GLS residual variance")
+      se <- sqrt(v)
+      z <- rep(NA_real_, k)
+      z[!exact] <- residual[!exact] / se[!exact]
+      totals[, 2:4] <- totals[, 2:4] + cbind(residual, se, z)
+    }
+  }
+  totals / length(rows)
+}
+
+hatvalues.brma <- function(model, max_samples = Inf, ...) {
+  a <- .analysis(model)
+  .no_dots(...)
+  .gls_geometry(a, .diagnostic_rows(a, max_samples, TRUE))[, "hat"]
+}
+
+rstandard.brma <- function(model, unit = "estimate", conditioning_depth = "marginal",
+                           max_samples = Inf, ...) {
+  a <- .analysis(model)
+  .no_dots(...)
+  .check_depth(a, unit, conditioning_depth)
+  result <- .gls_geometry(a, .diagnostic_rows(a, max_samples, TRUE), conditioning_depth, TRUE)
+  as.data.frame(result[, c("resid", "se", "z"), drop = FALSE])
+}
+
+residuals.brma <- function(object, type = "outcome", unit = "estimate",
+                           conditioning_depth = "marginal", bias_adjusted = FALSE, max_samples = Inf, ...) {
+  a <- .analysis(object)
+  .no_dots(...)
+  .check_depth(a, unit, conditioning_depth)
+  if (!is.character(type) || length(type) != 1L || is.na(type)) .invalid("Supply a residual type.")
+  if (type %in% c("rstudent", "LOO-PIT")) {
+    if (!missing(conditioning_depth)) .invalid("LOO-PIT has its own deletion target. Omit conditioning_depth.")
+    return(unname(stats::rstudent(object, unit = unit)$z))
+  }
+  if (type == "rstandard") {
+    return(unname(stats::rstandard(object, unit, conditioning_depth, max_samples)$z))
+  }
+  if (!type %in% c("outcome", "pearson")) .invalid("Unknown residual type.")
+  if (!.estimate_family(a) && type == "pearson") .unsupported("Pearson residuals for count models")
+  component <- switch(conditioning_depth, marginal = "fixed", cluster = "cluster", estimate = "all")
+  location <- .blup_draws(a, bias_adjusted, component)
+  error <- sweep(-location, 2L, a$y, "+")
+  if (type == "outcome") return(unname(colMeans(error)))
+  .require_gls(a)
+  rows <- .diagnostic_rows(a, max_samples, TRUE)
+  variance <- matrix(diag(.sampling_cov(a)), nrow = length(rows), ncol = length(a$y), byrow = TRUE)
+  if (conditioning_depth != "estimate") {
+    if (!is.null(a$V)) {
+      variance <- variance + .row_scale(a)[rows, , drop = FALSE]^2
+    } else {
+      tau2 <- .tau_draws(a)[rows, , drop = FALSE]^2
+      if (conditioning_depth == "cluster") tau2 <- tau2 * (1 - a$draws[rows, "rho"])
+      variance <- variance + tau2
+    }
+  }
+  if (any(variance <= 0)) .unsupported("Pearson residuals with zero observation variance")
+  unname(colMeans(error[rows, , drop = FALSE] / sqrt(variance)))
+}
+
+.deletion_weights <- function(model, a) {
+  if (is.null(a$results[["loo"]])) .invalid("Call add_loo() for this fit before deletion diagnostics.")
+  w <- loo_weights(model, unit = "estimate")
+  if (!is.numeric(w) || !is.matrix(w) || !identical(dim(w), c(nrow(a$draws), length(a$y))) ||
+      any(!is.finite(w) | w < 0) || any(abs(colSums(w) - 1) > 1e-8)) {
+    .invalid("The cached importance weights do not match this posterior.")
+  }
+  w
+}
+
+# Probability of [lo, hi] under the standard Gaussian. Subtract on the side
+# with the smaller CDF and retain the log for both PIT tails.
+.log_interval_mass <- function(lo, hi) {
+  valid <- lo < hi
+  reverse <- lo > 0
+  bigger <- stats::pnorm(ifelse(reverse, -lo, hi), log.p = TRUE)
+  smaller <- stats::pnorm(ifelse(reverse, -hi, lo), log.p = TRUE)
+  ans <- rep(-Inf, length(lo))
+  ans[valid] <- bigger[valid] + log(-expm1(smaller[valid] - bigger[valid]))
+  ans
+}
+
+.log_total <- function(x) {
+  largest <- max(x)
+  if (largest == -Inf) return(-Inf)
+  largest + log(sum(exp(x - largest)))
+}
+
+# Evaluate the selected moments and both PIT tails from one interval law.
+.selected_predictive <- function(a, i, mu, sigma, weights, conditional_weights = NULL) {
+  sign <- a$bias$sign
+  if (is.null(conditional_weights)) {
+    ids <- sprintf("omega[%d]", seq_len(length(a$bias$z) - 1L))
+    conditional_weights <- a$draws[, ids, drop = FALSE]
+  }
+  step <- .selection_step(sign * mu, sigma, a$se[i] * a$bias$z, conditional_weights, sign * a$y[i])
+  if (any(!is.finite(step$variance) | step$variance <= 0)) .unsupported("Unresolved selection variance")
+  log_weights <- log(weights) - step$log_mass
+  lower <- .log_total(log_weights + step$lower)
+  upper <- .log_total(log_weights + step$upper)
+  list(lower = if (sign == 1) lower else upper, upper = if (sign == 1) upper else lower,
+       mean = sign * step$mean, variance = step$variance)
+}
+
+.studentized <- function(a, weights) {
+  if (!.estimate_family(a)) {
+    message("Count-model LOO-PIT uses a descriptive normal approximation on the effect-size scale.")
+    tau <- .tau_draws(a)
+    center <- .cluster_location(a, a$draws, .location(a), tau)
+    moments <- list(mean = center, variance = sweep(.within(a, a$draws, tau)^2, 2L, a$se^2, "+"))
+  } else moments <- .loo_predictive_normal(a)
+  integrated <- isTRUE(moments$integrated)
+  values <- t(vapply(seq_along(a$y), function(i) {
+    mu <- moments$mean[, i]
+    variance <- moments$variance[, i]
+    if (any(!is.finite(variance) | variance <= 0)) .unsupported("A nonpositive predictive variance")
+    sigma <- sqrt(variance)
+    w <- weights[, i]
+    if (integrated) {
+      lo <- .log_total(log(w) + moments$log_lower[, i])
+      hi <- .log_total(log(w) + moments$log_upper[, i])
+    } else if (.selected(a) && !a$bias$exempt[i]) {
+      selected <- .selected_predictive(a, i, mu, sigma, w, moments$conditional_weights[[i]])
+      lo <- selected$lower
+      hi <- selected$upper
+      mu <- selected$mean
+      variance <- selected$variance
+    } else {
+      z <- (a$y[i] - mu) / sigma
+      lo <- .log_total(log(w) + stats::pnorm(z, log.p = TRUE))
+      hi <- .log_total(log(w) + stats::pnorm(-z, log.p = TRUE))
+    }
+    if (!is.finite(min(lo, hi))) .unsupported("An unresolved predictive tail")
+    z <- if (lo <= hi) stats::qnorm(lo, log.p = TRUE) else -stats::qnorm(hi, log.p = TRUE)
+    center <- mu[1L] + sum(w * (mu - mu[1L]))
+    c(resid = a$y[i] - center, se = sqrt(sum(w * (variance + (mu - center)^2))), z = z)
+  }, numeric(3)))
+  dimnames(values) <- list(.study_names(a), c("resid", "se", "z"))
+  as.data.frame(values)
+}
+
+rstudent.brma <- function(model, unit = "estimate", conditioning_depth = "marginal", ...) {
+  a <- .analysis(model)
+  .no_dots(...)
+  if (unit != "estimate") .unsupported("A multivariate PIT for cluster deletion")
+  if (!missing(conditioning_depth)) .invalid("LOO-PIT has its own deletion target. Omit conditioning_depth.")
+  .studentized(a, .deletion_weights(model, a))
+}
+
+# Work in centered dimensionless coordinates throughout. The ML denominator
+# for a deletion differs from the sample covariance in Cook's distance.
+.deletion_moments <- function(X, w) {
+  center <- colMeans(X)
+  centered <- sweep(X, 2L, center, "-")
+  spread <- apply(abs(centered), 2L, max)
+  constant <- spread == 0
+  spread[constant] <- 1
+  Z <- sweep(centered, 2L, spread, "/")
+  deleted <- crossprod(w, Z)
+  delta <- -deleted
+  variance <- matrix(0, ncol(w), ncol(X))
+  for (j in seq_len(ncol(X))) {
+    variance[, j] <- colSums(w * outer(Z[, j], deleted[, j], "-")^2)
+  }
+  list(values = Z, delta = delta, sd = sqrt(variance), constant = constant,
+       estimates = sweep(sweep(deleted, 2L, spread, "*"), 2L, center, "+"))
+}
+
+.location_moments <- function(a, weights) {
+  .require_gls(a)
+  .deletion_moments(.observed_location(a, .location(a)), weights)
+}
+
+.cook_value <- function(moments, labels) {
+  spread <- stats::cov(moments$values)
+  eig <- eigen(spread, symmetric = TRUE)
+  retain <- eig$values > max(eig$values) * sqrt(.Machine$double.eps)
+  if (!any(retain)) return(stats::setNames(numeric(length(labels)), labels))
+  shift <- moments$delta %*% eig$vectors[, retain, drop = FALSE]
+  stats::setNames(rowSums(sweep(shift^2, 2L, eig$values[retain], "/")), labels)
+}
+
+.dffits_value <- function(moments, labels) {
+  sd <- diag(moments$sd)
+  stats::setNames(ifelse(sd == 0, NA_real_, diag(moments$delta) / sd), labels)
+}
+
+cooks.distance.brma <- function(model, ...) {
+  a <- .analysis(model)
+  .no_dots(...)
+  .cook_value(.location_moments(a, .deletion_weights(model, a)), .study_names(a))
+}
+
+dffits.brma <- function(model, ...) {
+  a <- .analysis(model)
+  .no_dots(...)
+  .dffits_value(.location_moments(a, .deletion_weights(model, a)), .study_names(a))
+}
+
+.named_coefficient_matrix <- function(blocks) {
+  do.call(cbind, unname(lapply(blocks, function(x) {
+    colnames(x$values) <- x$labels
+    x$values
+  })))
+}
+
+.influence_random <- function(a, parameter, standardized) {
+  X <- .random_quantities(a, standardized)
+  if (!is.null(parameter)) {
+    if (!is.character(parameter) || length(parameter) != 1L || is.na(parameter)) {
+      .invalid("Select a single random-effect quantity.")
+    }
+    parameter <- sub("^[(]mu[)] ", "", parameter)
+    if (parameter == "rho" && !is.null(a$mv$structure$cor_id)) parameter <- a$mv$structure$cor_label
+    if (!parameter %in% colnames(X)) .invalid("Unknown random-effect quantity.")
+    X <- X[, parameter, drop = FALSE]
+  }
+  labels <- paste0("(mu) ", colnames(X))
+  share <- startsWith(colnames(X), "tau2_prop(")
+  colnames(X) <- labels
+  n <- colSums(is.finite(X))
+  omit <- n < nrow(X) & share & is.null(parameter)
+  incomplete <- n < nrow(X) & !omit
+  describe <- function(i) paste0("'", labels[i], "' (", n[i], " of ", nrow(X), " posterior draws defined)")
+  if (any(incomplete)) {
+    stop(errorCondition(paste("Cannot estimate deletion effects for",
+                              paste(describe(incomplete), collapse = ", ")),
+                        class = "RoBMA_influence_undefined_quantity", parameters = labels[incomplete],
+                        n_defined = n[incomplete], call = NULL))
+  }
+  if (any(omit)) {
+    X <- X[, !omit, drop = FALSE]
+    attr(X, "note") <- paste("Undefined variance shares omitted:", paste(describe(omit), collapse = ", "))
+  }
+  X
+}
+
+.coefficient_block <- function(model, a, type, standardized, transform_factors, parameter = NULL) {
+  if (type == "random") return(.influence_random(a, parameter, standardized))
+  if (!is.null(parameter)) .invalid("Use parameter only with the random component.")
+  if (type == "bias") {
+    if (is.null(a$bias)) .invalid("No publication-bias coefficients were fitted.")
+    return(.named_coefficient_matrix(.bias_blocks(a)))
+  }
+  if (type == "scale") {
+    if (!is.null(a$component_scale)) {
+      if (transform_factors) return(.named_coefficient_matrix(.component_scale_display(a, standardized)))
+      pieces <- lapply(a$component_scale$roots, function(root) {
+        values <- a$draws[, c(root$id, root$ids), drop = FALSE]
+        if (standardized) return(values)
+        sd <- values[, 1L]
+        values[, 1L] <- 0
+        raw <- values %*% t(BayesTools::bt_basis(root$design))
+        raw[sd == 0, 1L] <- 0
+        raw[, 1L] <- sd * exp(raw[, 1L])
+        colnames(raw)[1L] <- root$id
+        if (any(!is.finite(raw))) .unsupported("Component scales outside representable range")
+        raw
+      })
+      return(do.call(cbind, unname(pieces)))
+    }
+    if (is.null(a$scale)) return(a$draws[, "tau", drop = FALSE])
+    if (transform_factors) return(.named_coefficient_matrix(.scale_display(a, standardized)))
+    out <- .scale_coordinates(a, standardized)
+    colnames(out)[1L] <- "exp(intercept)"
+    if (any(!is.finite(out))) .unsupported("Scale coefficients beyond the representable range")
+    return(out)
+  }
+  if (!type %in% c("mods", "location")) .invalid("Select a location, scale, bias or random component.")
+  if (!transform_factors) {
+    out <- a$draws[, a$design$ids, drop = FALSE]
+    if (!standardized) {
+      original <- BayesTools::bt_basis_inputs(a$fit$model, a$draws)
+      out <- original[, a$design$ids, drop = FALSE]
+    }
+    return(out)
+  }
+  .named_coefficient_matrix(lapply(unique(a$design$terms), function(key) {
+    .display(model, key, standardized = standardized)
+  }))
+}
+
+.dfbetas_table <- function(X, w, labels, return_loo_estimates = FALSE) {
+  m <- .deletion_moments(X, w)
+  values <- if (return_loo_estimates) m$estimates else m$delta / m$sd
+  undefined <- m$sd == 0
+  if (!return_loo_estimates) values[undefined] <- NaN
+  dimnames(values) <- list(labels, colnames(X))
+  out <- as.data.frame(values, optional = TRUE)
+  if (!return_loo_estimates) {
+    class(out) <- c("dfbetas.brma", "data.frame")
+    if (any(undefined)) attr(out, "note") <- paste("Zero deletion SD gives undefined DFBETAS for",
+                                                  paste(colnames(X)[colSums(undefined) > 0], collapse = ", "))
+  }
+  out
+}
+
+dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE,
+                         transform_factors = TRUE, return_loo_estimates = FALSE,
+                         component = NULL, parameter = NULL, ...) {
+  a <- .analysis(model)
+  .no_dots(...)
+  if (!is.null(component) && !missing(type)) .invalid("Choose either type or component.")
+  if (!is.null(component)) type <- component
+  X <- .coefficient_block(model, a, type, .flag(standardized_coefficients, "standardized_coefficients"),
+                          .flag(transform_factors, "transform_factors"), parameter)
+  out <- .dfbetas_table(X, .deletion_weights(model, a), .study_names(a),
+                        .flag(return_loo_estimates, "return_loo_estimates"))
+  notes <- c(attr(X, "note"), attr(out, "note"))
+  if (length(notes)) attr(out, "note") <- paste(notes, collapse = " ")
+  out
+}
+
+.covratio_values <- function(X, w, labels) {
+  # Covariance determinant ratios are invariant to a common invertible
+  # reparameterization. Use unexpanded fitted coordinates, never redundant
+  # centered factor levels. A singular estimated determinant remains missing.
+  constant <- vapply(seq_len(ncol(X)), function(j) all(X[, j] == X[1L, j]), logical(1))
+  values <- rep(NaN, length(labels))
+  if (!all(constant)) {
+    X <- X[, !constant, drop = FALSE]
+    X <- sweep(X, 2L, colMeans(X), "-")
+    X <- sweep(X, 2L, apply(abs(X), 2L, max), "/")
+    volume <- function(weight) {
+      R <- qr(sqrt(weight) * sweep(X, 2L, as.numeric(crossprod(weight, X)), "-"), tol = 1e-12)
+      if (R$rank < ncol(X)) return(NaN)
+      2 * sum(log(abs(diag(qr.R(R)))))
+    }
+    reference <- volume(rep(1 / nrow(X), nrow(X)))
+    if (is.finite(reference)) values <- exp(apply(w, 2L, volume) - reference)
+  }
+  notes <- c(if (any(constant)) "Constant coordinates were omitted from the covariance ratio.",
+             if (any(!is.finite(values))) "The covariance determinant ratio is undefined for a singular posterior.")
+  structure(values, names = labels, class = c("covratio.brma", "numeric"),
+            note = if (length(notes)) paste(notes, collapse = " "))
+}
+
+covratio.brma <- function(model, type = "mods", component = NULL, parameter = NULL, ...) {
+  a <- .analysis(model)
+  .no_dots(...)
+  if (!is.null(component) && !missing(type)) .invalid("Choose either type or component.")
+  if (!is.null(component)) type <- component
+  if (type == "bias") .unsupported("Covariance ratios for bias components")
+  if (type == "random" && is.null(parameter)) .invalid("Select one random effect for COVRATIO.")
+  X <- .coefficient_block(model, a, type, type != "random", FALSE, parameter)
+  .covratio_values(X, .deletion_weights(model, a), .study_names(a))
+}
+
 influence.brma <- function(model, ...) {
-
-  # object information
-  # hatvalues, dffit, and cooks distance are possible only for normal-normal models
-  outcome_type       <- .outcome_type(model)
-  is_weightfunction  <- .is_weightfunction(model)
-  .check_residual_type_availability(
-    type              = "rstudent",
-    outcome_type      = outcome_type,
-    is_weightfunction = is_weightfunction
-  )
-  if (inherits(model, "brma.mv")) {
-    .check_fixed_location_influence_available(model, "influence")
+  a <- .analysis(model)
+  .no_dots(...)
+  w <- .deletion_weights(model, a)
+  studies <- .study_names(a)
+  student <- .studentized(a, w)
+  table <- data.frame(rstudent = student$z, row.names = studies)
+  if (.estimate_family(a) && !.selected(a)) {
+    m <- .location_moments(a, w)
+    table$dffits <- .dffits_value(m, studies)
+    table$cook.d <- .cook_value(m, studies)
   }
-  psis_context       <- .diagnostic_psis_context(model)
-  loo_wts            <- psis_context[["psis_weights"]]
+  ratio <- .covratio_values(.coefficient_block(model, a, "mods", TRUE, FALSE), w, studies)
+  table$cov.r <- as.numeric(ratio)
+  if (is.null(a$V)) {
+    tau <- .tau_draws(a)
+    k <- ncol(tau)
+    table$tau.del <- vapply(seq_len(k), function(j) {
+      remaining <- if (k == 1L) tau else tau[, -j, drop = FALSE]
+      sum(w[, j] * sqrt(rowMeans(remaining^2)))
+    }, numeric(1L))
+  }
+  if (.estimate_family(a) && !.selected(a)) table$hat <- stats::hatvalues(model)
+  shifts <- .dfbetas_table(.coefficient_block(model, a, "mods", FALSE, TRUE), w, studies)
+  notes <- c(attr(ratio, "note"), attr(shifts, "note"))
+  structure(list(inf = table, dfbs = shifts), class = "infl.brma",
+            note = if (length(notes)) paste(notes, collapse = " "))
+}
 
-
-  ### Precomputed Shared Components
-  # rstudent (LOO-PIT residuals)
-  rstud_df     <- rstudent.brma(model, .psis_context = psis_context)
-  rstudent_val <- rstud_df[["z"]]
-
-  if (inherits(model, "brma.mv")) {
-    fit_samples <- .influence_fit_samples(model)
-    fit_summary <- .psis_influence_summary(
-      samples     = fit_samples,
-      weights     = loo_wts,
-      fit_moments = "all",
-      variance    = "matching"
-    )
-    dffits_val  <- .dffits_internal(fit_samples, loo_wts, fit_summary)
-    cook_val    <- .cooks.distance_internal(
-      fit_samples, loo_wts, fit_summary
-    )
-    cov_val     <- covratio.brma(model, .weights = loo_wts)
-    cov_note    <- attr(cov_val, "note")
-    cov_val     <- as.numeric(cov_val)
-    dfb_val     <- dfbetas.brma(model, .weights = loo_wts)
-    dfb_note    <- attr(dfb_val, "note")
-
-    inf_df <- data.frame(
-      rstudent = rstudent_val,
-      dffits   = dffits_val,
-      cook.d   = cook_val,
-      cov.r    = cov_val,
-      hat      = hatvalues.brma(model)
-    )
-    inf_df <- .diagnostic_set_rownames(inf_df, model)
-
-    res <- list(
-      inf  = inf_df,
-      dfbs = dfb_val
-    )
-    note <- .diagnostic_collect_notes(cov_note, dfb_note)
-    if (!is.null(note)) {
-      attr(res, "note") <- note
+# Resolve the spans on the original design. A nonsingular change of metric
+# cannot make an exactly aliased term identifiable.
+.vif_plan <- function(X, groups) {
+  rank <- function(x) if (ncol(x)) qr(x, tol = 1e-12)$rank else 0L
+  intercept <- groups == "intercept"
+  keys <- setdiff(unique(groups), "intercept")
+  full <- rank(X)
+  lapply(keys, function(key) {
+    hit <- groups == key
+    base <- which(intercept)
+    own <- c(base, which(hit))
+    if (rank(X[, own, drop = FALSE]) < length(own)) {
+      stop(errorCondition(paste("The term", key, "has no full-rank design after accounting for the intercept."),
+                          class = "RoBMA_vif_unavailable", call = NULL))
     }
-    class(res) <- "infl.brma"
-    return(res)
-  }
-
-  # Hat Matrix Samples (S x K)
-  if (outcome_type == "norm" && !is_weightfunction) {
-    hat_res <- .compute_hat_matrix_samples(
-      object             = model,
-      conditioning_depth = "marginal",
-      return_full_H      = FALSE,
-      return_se          = FALSE
-    )
-    hat_samples <- hat_res[["H_diag"]]
-
-    # Hat Values (Posterior Means)
-    hat_val <- colMeans(hat_samples)
-
-    fit_samples <- .influence_fit_samples(model)
-  }
-
-  ### Compute Individual Diagnostics using Shared Components
-  # DFFITS
-  if (outcome_type == "norm" && !is_weightfunction) {
-    fit_summary <- .psis_influence_summary(
-      samples     = fit_samples,
-      weights     = loo_wts,
-      fit_moments = "all",
-      variance    = "matching"
-    )
-    dffits_val <- .dffits_internal(fit_samples, loo_wts, fit_summary)
-  }
-
-  # Cook's Distance
-  if (outcome_type == "norm" && !is_weightfunction) {
-    cook_val <- .cooks.distance_internal(
-      fit_samples, loo_wts, fit_summary
-    )
-  }
-
-  # COVRATIO
-  # covratio uses weights and beta samples, not hat_samples directly.
-  cov_val  <- covratio.brma(model, .weights = loo_wts)
-  cov_note <- attr(cov_val, "note")
-  cov_val <- as.numeric(cov_val)
-
-  # DFBETAS
-  # dfbetas uses weights and beta samples.
-  dfb_val  <- dfbetas.brma(model, .weights = loo_wts)
-  dfb_note <- attr(dfb_val, "note")
-
-  # Compute tau.del (LOO aggregate heterogeneity estimate)
-  tau_del_val <- .influence_tau_del(model, weights = loo_wts)
-
-  # Construct 'inf' data frame
-  if (outcome_type == "norm" && !is_weightfunction) {
-    inf_df <- data.frame(
-      rstudent = rstudent_val,
-      dffits   = dffits_val,
-      cook.d   = cook_val,
-      cov.r    = cov_val,
-      tau.del  = tau_del_val,
-      hat      = hat_val
-    )
-  } else {
-    inf_df <- data.frame(
-      rstudent = rstudent_val,
-      cov.r    = cov_val,
-      tau.del  = tau_del_val
-    )
-  }
-  inf_df <- .diagnostic_set_rownames(inf_df, model)
-
-
-  ### Return list structure matching metafor
-  res <- list(
-    inf  = inf_df,
-    dfbs = dfb_val
-  )
-  note <- .diagnostic_collect_notes(cov_note, dfb_note)
-  if (!is.null(note)) {
-    attr(res, "note") <- note
-  }
-
-  class(res) <- "infl.brma"
-  return(res)
+    nuisance <- which(!hit)
+    if (length(nuisance)) {
+      q <- qr(X[, nuisance, drop = FALSE], tol = 1e-12)
+      nuisance <- nuisance[q$pivot[seq_len(q$rank)]]
+    }
+    list(key = key, selected = which(hit), intercept = base, others = nuisance,
+         aliased = full < length(nuisance) + sum(hit))
+  })
 }
 
-
-# ---------------------------------------------------------------------------- #
-# .influence_tau_del
-# ---------------------------------------------------------------------------- #
-#
-# PSIS leave-one-out remaining-row RMS heterogeneity for influence diagnostics.
-#
-.influence_tau_del <- function(model, weights) {
-
-  is_scale          <- .is_scale(model)
-  is_multilevel     <- .is_multilevel(model)
-  K                 <- ncol(weights)
-  posterior_samples <- .get_posterior_samples(model[["fit"]])
-
-  tau_result <- .evaluate.brma.tau(
-    fit               = model[["fit"]],
-    scale_data        = model[["data"]][["scale"]],
-    scale_formula     = if (is_scale) .create_fit_formula_list(data = model[["data"]], "scale") else NULL,
-    scale_priors      = model[["priors"]][["scale"]],
-    is_scale          = is_scale,
-    is_multilevel     = is_multilevel,
-    is_random         = .is_random(model),
-    K                 = K,
-    posterior_samples = posterior_samples,
-    fixed_tau         = .fixed_tau_prior_value(model[["priors"]]),
-    fixed_rho         = .fixed_rho_prior_value(model[["priors"]])
-  )
-  tau_total <- .root_sum_squares(
-    tau_result[["tau_within"]],
-    tau_result[["tau_between"]]
-  )
-
-  return(.influence_tau_del_from_samples(tau_total, weights))
+.vif_value <- function(Z, plan) {
+  if (plan$aliased) return(Inf)
+  if (setequal(plan$intercept, plan$others)) return(1)
+  # Compare residual volumes after removing only the intercept, then
+  # all other columns. Squared volume ratios give Fox's determinant GVIF.
+  volume <- function(index) {
+    block <- Z[, plan$selected, drop = FALSE]
+    if (length(index)) block <- qr.resid(qr(Z[, index, drop = FALSE], tol = 1e-12), block)
+    factor <- qr(block, tol = 1e-12)
+    if (factor$rank < length(plan$selected)) {
+      stop(errorCondition("A whitened design lost numerical rank.", class = "RoBMA_vif_unavailable",
+                          call = NULL))
+    }
+    sum(log(abs(diag(qr.R(factor)))))
+  }
+  result <- exp(2 * (volume(plan$intercept) - volume(plan$others)))
+  if (!is.finite(result)) .unsupported("A generalized VIF outside numerical range")
+  result
 }
 
-
-# ---------------------------------------------------------------------------- #
-# .influence_tau_del_from_samples
-# ---------------------------------------------------------------------------- #
-#
-# @param tau_samples S x K matrix of observation-level total tau samples.
-# @param weights S x K matrix of normalized PSIS weights.
-#
-.influence_tau_del_from_samples <- function(tau_samples, weights) {
-
-  if (!is.matrix(tau_samples)) {
-    tau_samples <- as.matrix(tau_samples)
-  }
-  if (!is.matrix(weights)) {
-    weights <- as.matrix(weights)
-  }
-  if (!identical(dim(tau_samples), dim(weights))) {
-    stop("'tau_samples' and 'weights' must have the same dimensions.",
-         call. = FALSE)
-  }
-
-  K <- ncol(tau_samples)
-  if (K > 1L) {
-    # Accumulate each side of a deletion separately. Subtracting its square
-    # from the total loses smaller remaining scales when one row dominates.
-    # Scaling before the stable norm also avoids squaring finite large SDs.
-    divisor     <- sqrt(K - 1L)
-    tau_deleted <- matrix(0, nrow(tau_samples), K)
-    left        <- numeric(nrow(tau_samples))
-    for (i in seq_len(K)) {
-      tau_deleted[, i] <- left
-      if (i < K) {
-        left <- .root_sum_squares(left, tau_samples[, i] / divisor)
+vif.brma <- function(object, posterior_correlation = TRUE, max_samples = Inf, ...,
+                     probs = NULL, include_samples = FALSE) {
+  a <- .analysis(object)
+  .no_dots(...)
+  .flag(posterior_correlation, "posterior_correlation")
+  .flag(include_samples, "include_samples")
+  if (!is.null(probs)) .estimate_probs(probs)
+  if (!a$has_mods) .invalid("VIF requires moderators.")
+  rows <- .diagnostic_rows(a, max_samples)
+  tau <- .prediction_scales(a)
+  V <- .sampling_cov(a)
+  weights <- if (!is.null(a$V)) .mv_weights(a, a$draws)
+  classes <- .design_classes(a, rows, omit_fixed_intercept = TRUE)
+  bias <- intersect(c("PET", "PEESE"), a$bias$kind)
+  names <- c(setdiff(unique(a$design$terms), "intercept"), bias)
+  df <- vapply(names, function(key) if (key %in% bias) 1L else sum(a$design$terms == key), integer(1L))
+  gvif <- matrix(NA_real_, length(rows), length(names), dimnames = list(NULL, names))
+  independent <- is.null(a$V) && is.null(a$cluster)
+  for (group in classes) {
+    plan <- .vif_plan(group$X, group$terms)
+    for (j in group$index) {
+      i <- rows[j]
+      Z <- if (independent) {
+        group$X * sqrt(.case_power(a) / (a$se^2 + tau[i, ]^2))
+      } else {
+        frame <- .covariance_frame(a, i, tau, V, weights)
+        frame$R %*% group$X
       }
+      for (item in plan) gvif[j, item$key] <- .vif_value(Z, item)
     }
-    right <- numeric(nrow(tau_samples))
-    for (i in rev(seq_len(K))) {
-      tau_deleted[, i] <- .root_sum_squares(tau_deleted[, i], right)
-      if (i > 1L) {
-        right <- .root_sum_squares(right, tau_samples[, i] / divisor)
-      }
-    }
-  } else {
-    tau_deleted <- tau_samples
   }
-
-  return(unname(colSums(weights * tau_deleted)))
+  adjusted <- sweep(gvif, 2L, 1 / (2 * df), "^")
+  reduce <- function(values, fun) {
+    vapply(seq_len(ncol(values)), function(i) {
+      present <- !is.na(values[, i])
+      if (!any(present)) return(NA_real_)
+      fun(values[present, i])
+    }, numeric(1L))
+  }
+  table <- data.frame(term = names, df = unname(df), GVIF = reduce(gvif, mean),
+                      "GVIF^(1/(2*df))" = reduce(adjusted, mean), check.names = FALSE)
+  for (p in probs) table[[paste0("CI_", p)]] <- reduce(gvif, function(x) stats::quantile(x, p, names = FALSE))
+  correlation <- NULL
+  if (posterior_correlation) {
+    X <- .coefficient_block(object, a, "mods", FALSE, TRUE)
+    if (ncol(X) > 1L) correlation <- stats::cor(X)
+  }
+  out <- list(vif = table, posterior_correlation = correlation)
+  if (include_samples) {
+    out$samples <- data.frame(draw = rep(rows, nrow(table)),
+      term_index = rep(seq_len(nrow(table)), each = length(rows)),
+      term = rep(names, each = length(rows)), df = rep(unname(df), each = length(rows)),
+      GVIF = as.numeric(gvif), "GVIF^(1/(2*df))" = as.numeric(adjusted), check.names = FALSE)
+  }
+  structure(out, class = "vif.brma")
 }
 
-#' @exportS3Method
-print.infl.brma <- function(x, digits = 3, ...) {
-  cat("Influence diagnostics:\n")
-  print(x$inf, digits = digits, ...)
-  cat("\nDFBETAS:\n")
-  # the notes of the DFBETAS are among those of the result, printed once
-  dfbs <- x$dfbs
-  attr(dfbs, "note") <- NULL
-  print(dfbs, digits = digits, ...)
-  .print_diagnostic_note(attr(x, "note"))
+.stack_diagnostic_frames <- function(tables, row.names) {
+  columns <- unique(unlist(lapply(tables, names), use.names = FALSE))
+  align <- function(x) {
+    for (name in setdiff(columns, names(x))) x[[name]] <- NA_real_
+    x[, columns, drop = FALSE]
+  }
+  result <- do.call(rbind, unname(lapply(tables, align)))
+  rownames(result) <- row.names
+  result
+}
+
+.diagnostic_frame <- function(x, tag, labels, row.names = NULL, stringsAsFactors = FALSE) {
+  data.frame(component = tag, parameter = labels, x, row.names = row.names, check.names = FALSE,
+             stringsAsFactors = stringsAsFactors)
+}
+
+as.data.frame.dfbetas.brma <- function(x, row.names = NULL, optional = FALSE,
+                                        stringsAsFactors = FALSE, ...) {
+  .no_dots(...)
+  class(x) <- "data.frame"
+  .diagnostic_frame(x, "dfbetas", rownames(x), row.names, stringsAsFactors)
+}
+
+as.data.frame.covratio.brma <- function(x, row.names = NULL, optional = FALSE,
+                                         stringsAsFactors = FALSE, ...) {
+  .no_dots(...)
+  .diagnostic_frame(data.frame(value = as.numeric(x)), "covratio", names(x), row.names, stringsAsFactors)
+}
+
+as.data.frame.infl.brma <- function(x, row.names = NULL, optional = FALSE,
+                                     stringsAsFactors = FALSE, ...) {
+  .no_dots(...)
+  .stack_diagnostic_frames(list(
+    .diagnostic_frame(x$inf, "influence", rownames(x$inf), stringsAsFactors = stringsAsFactors),
+    as.data.frame(x$dfbs, stringsAsFactors = stringsAsFactors)
+  ), row.names)
+}
+
+as.data.frame.vif.brma <- function(x, row.names = NULL, optional = FALSE,
+                                    stringsAsFactors = FALSE, ...) {
+  .no_dots(...)
+  table <- x$vif
+  labels <- table$term
+  table$term <- NULL
+  if (all(table$df == 1L)) {
+    table <- table[, c("GVIF", grep("^CI_", names(table), value = TRUE)), drop = FALSE]
+    names(table)[1L] <- "VIF"
+  }
+  tables <- list(.diagnostic_frame(table, "vif", labels, stringsAsFactors = stringsAsFactors))
+  R <- x$posterior_correlation
+  if (!is.null(R)) tables[[2L]] <- .diagnostic_frame(R, "posterior correlation", rownames(R),
+                                                    stringsAsFactors = stringsAsFactors)
+  .stack_diagnostic_frames(tables, row.names)
+}
+
+print.dfbetas.brma <- function(x, ...) {
+  print.data.frame(x, ...)
+  if (!is.null(attr(x, "note"))) cat(attr(x, "note"), "\n")
   invisible(x)
 }
 
+print.covratio.brma <- function(x, ...) {
+  print(stats::setNames(as.numeric(x), names(x)), ...)
+  if (!is.null(attr(x, "note"))) cat(attr(x, "note"), "\n")
+  invisible(x)
+}
 
-#' @title Convert Influence Results to a Data Frame
-#'
-#' @description Converts the influence and DFBETAS tables displayed by an
-#' \code{infl.brma} object to one component-aware long data frame.
-#'
-#' @param x an \code{infl.brma} object.
-#' @param row.names \code{NULL} or a character vector giving the row names.
-#' @param optional logical; passed to the final data-frame coercion.
-#' @param stringsAsFactors accepted for compatibility with \code{data.frame()}.
-#' @param ... unused additional arguments.
-#'
-#' @return A plain \code{data.frame} with leading \code{component} and
-#' \code{parameter} columns. The note of DFBETAS reported for the coefficients
-#' of the standardized predictors because their original-scale transformation
-#' is unavailable is kept in the attribute \code{original_scale_unavailable}
-#' and signalled once with a warning of class
-#' \code{RoBMA_original_scale_unavailable}.
-#'
-#' @export
-as.data.frame.infl.brma <- function(
-    x, row.names = NULL, optional = FALSE, stringsAsFactors = FALSE, ...) {
+print.infl.brma <- function(x, digits = 3, ...) {
+  print(x$inf, digits = digits, ...)
+  print(x$dfbs, digits = digits, ...)
+  invisible(x)
+}
 
-  tables <- list(
-    .output_table_as_long_data_frame(
-      table            = x[["inf"]],
-      component        = "influence",
-      stringsAsFactors = stringsAsFactors
-    ),
-    .output_table_as_long_data_frame(
-      table            = x[["dfbs"]],
-      component        = "dfbetas",
-      stringsAsFactors = stringsAsFactors
-    )
-  )
-  output <- .output_bind_long_data_frames(
-    tables    = tables,
-    row.names = row.names,
-    optional  = optional
-  )
-  output <- .export_original_scale_note(
-    output, list(dfbetas = attr(x[["dfbs"]], "original_scale_unavailable", exact = TRUE))
-  )
-
-  return(output)
+print.vif.brma <- function(x, digits = 3, ...) {
+  print(x$vif, digits = digits, ...)
+  if (!is.null(x$posterior_correlation)) print(round(x$posterior_correlation, digits))
+  invisible(x)
 }
