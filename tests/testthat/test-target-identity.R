@@ -66,7 +66,7 @@ test_that("single cell shapes survive quantiles and slab boundaries", {
   curve <- prepare_plot(f, "posterior", "mu", conditional = TRUE)$payload$curves
   expect_gte(min(curve$x), .1)
   expect_equal(nrow(summary(predict(f, probs = .5))), 4L)
-  expect_equal(summary(predict(f, probs = .5))$CI_0.5, summary(predict(f))$Median)
+  expect_equal(summary(predict(f, probs = .5))$CI_0.5, summary(predict(f))$CI_0.5)
 })
 
 test_that("a marginal plot keeps each level's event and stable calibrated scales", {

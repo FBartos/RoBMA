@@ -209,7 +209,7 @@
     keys <- groups[[i]]
     value <- sqrt(Reduce("+", variance[keys]))
     .estimate_result(a, value, sprintf("tau[%d]", seq_len(ncol(value))), paste0("scale/", labels[i]),
-                     paste0("Scale Term Posterior Prediction (", labels[i], "):"), probs, conditional,
+                     paste0("Scale Term Posterior Prediction (", labels[i], ")"), probs, conditional,
                      .block_active(a, keys))
   })
   .new_brma_samples_list(setNames(parts, labels))
@@ -408,17 +408,17 @@
   prefix <- switch(type, terms = "mu", scale = "tau", response = "yi", estimate = "theta",
                    location = if (cluster) "mu_cluster" else if (depth == "estimate") "theta" else "mu")
   title <- switch(type,
-    terms = "Location Term Posterior Prediction:",
-    scale = "Scale Term Posterior Prediction:",
+    terms = "Location Term Posterior Prediction",
+    scale = "Scale Term Posterior Prediction",
     location = if (cluster) {
-      if (pooled) "Cluster-Level Posterior Prediction:" else "Cluster-Level Fitted Location:"
-    } else if (depth != "estimate") "Location Term Posterior Prediction:" else
-      if (a$family == "normal") "True Effects (BLUP Means):" else "True Effect Posterior Draws:",
-    estimate = "True Effect Posterior Prediction:",
+      if (pooled) "Cluster-Level Posterior Prediction" else "Cluster-Level Fitted Location"
+    } else if (depth != "estimate") "Location Term Posterior Prediction" else
+      if (a$family == "normal") "True Effects (BLUP Means)" else "True Effect Posterior Draws",
+    estimate = "True Effect Posterior Prediction",
     response = if (!is.null(a$selection) && depth == "estimate") {
-      "Fitted True-Effect Replication Posterior Prediction:"
-    } else if (a$family == "normal") "Observations Posterior Prediction:" else
-      if (as_measure) "Observed Effect-Size Estimator Posterior Prediction:" else "Observed Counts Posterior Prediction:"
+      "Fitted True-Effect Replication Posterior Prediction"
+    } else if (a$family == "normal") "Observations Posterior Prediction" else
+      if (as_measure) "Observed Effect-Size Estimator Posterior Prediction" else "Observed Counts Posterior Prediction"
   )
   if (pooled) title <- paste("Aggregated", title)
   if (as_measure && type != "scale") title <- .effect_title(title, a$measure, output_measure, transform)
@@ -902,7 +902,7 @@
 }
 
 predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TRUE,
-                         output_measure = NULL, transform = NULL, probs = c(.025, .975),
+                         output_measure = NULL, transform = NULL, probs = c(.025, .5, .975),
                          bias_adjusted = TRUE, quiet = FALSE, conditional = FALSE, V_new = NULL,
                          conditioning_depth = "marginal", ...) {
   a <- .analysis(object)

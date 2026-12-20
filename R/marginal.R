@@ -748,10 +748,12 @@ as.data.frame.marginal_means.brma <- function(x, row.names = NULL, optional = FA
                                               stringsAsFactors = FALSE, ...) {
   as.data.frame(summary(x, ...), row.names = row.names, optional = optional, stringsAsFactors = stringsAsFactors)
 }
-print.summary.marginal_means.brma <- function(x, ...) {
-  dots <- list(...)
-  digits <- if (is.null(dots$digits)) 3L else dots$digits
-  dots$digits <- NULL
+print.summary.marginal_means.brma <- function(x, digits = 3L, scientific = TRUE, ...) {
+  digits <- .validate_digits(digits)
+  .flag(scientific, "scientific")
+  sum_keys <- setdiff(names(formals(summary.marginal_means.brma)), c("object", "..."))
+  dots <- .check_print_dots(list(...), summary_args = sum_keys)
+  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
   averaged <- isTRUE(attr(x, "averaged", exact = TRUE))
   tab <- as.data.frame(x)
   remaining <- setdiff(names(tab), c("component", "parameter"))
@@ -762,15 +764,46 @@ print.summary.marginal_means.brma <- function(x, ...) {
     tab <- tab[remaining]
   }
   names(tab) <- sub("^PI_", "PI ", sub("^CI_", "", names(tab)))
-  display <- .format_robma_table(tab, digits = digits, rename = TRUE, bf_inclusion = FALSE)
-  cat("\n", if (averaged) "Model-Averaged Marginal Means:" else "Marginal Means:", "\n", sep = "")
+  display <- .format_robma_table(tab, digits = digits, rename = TRUE, bf_inclusion = FALSE,
+                                 scientific = scientific, na = na_str)
+  cat("\n", if (averaged) "Model-Averaged Marginal Means" else "Marginal Means", "\n", sep = "")
   .print_formatted_table(display, default_row_names = use_rownames, dots = dots)
   notes <- attr(x, "warnings", exact = TRUE)
   if (length(notes)) cat(notes, sep = "\n")
   invisible(x)
 }
-print.marginal_means.brma <- function(x, ...) {
-  print(summary(x, ...))
+print.marginal_means.brma <- function(x, ..., digits = 3L, scientific = TRUE) {
+  digits <- .validate_digits(digits)
+  .flag(scientific, "scientific")
+  dots <- list(...)
+  sum_keys <- setdiff(names(formals(summary.marginal_means.brma)), c("object", "..."))
+  sum_dots <- list()
+  print_dots <- list()
+  keys <- names(dots)
+  if (is.null(keys)) keys <- rep("", length(dots))
+  for (i in seq_along(dots)) {
+    k <- keys[i]
+    if (!nzchar(k)) {
+      sum_dots[length(sum_dots) + 1L] <- list(dots[[i]])
+      next
+    }
+    sm <- pmatch(k, sum_keys)
+    dm <- pmatch(k, .print_display_args)
+    if (!is.na(sm) && !is.na(dm)) .invalid(paste0("Ambiguous argument '", k, "'."))
+    if (!is.na(sm)) {
+      canon <- sum_keys[sm]
+      if (canon %in% names(sum_dots)) .invalid(paste0("Specify '", canon, "' once."))
+      sum_dots[canon] <- list(dots[[i]])
+    } else if (!is.na(dm)) {
+      canon <- .print_display_args[dm]
+      if (canon %in% names(print_dots)) .invalid(paste0("Specify '", canon, "' once."))
+      print_dots[canon] <- list(dots[[i]])
+    } else {
+      .invalid(paste0("Unsupported argument '", k, "'."))
+    }
+  }
+  sm <- do.call(summary, c(list(x), sum_dots))
+  do.call(print, c(list(sm, digits = digits, scientific = scientific), print_dots))
   invisible(x)
 }
 

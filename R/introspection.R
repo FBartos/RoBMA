@@ -19,7 +19,7 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
     BF_target = NA_character_, BF_complement = NA_character_, stringsAsFactors = FALSE)
 }
 
-.interpret_text <- function(records, digits, averaged) {
+.interpret_text <- function(records, digits, averaged, scientific = TRUE) {
   format_value <- function(x) formatC(x, format = "f", digits = digits)
   vapply(seq_len(nrow(records)), function(i) {
     r <- records[i, ]
@@ -38,7 +38,7 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
         operator <- switch(operator, "<" = ">", ">" = "<", "=")
       } else direction <- "in favor of"
       return(sprintf("%s evidence %s %s (%s %s %s).", strength, direction, r$label, name,
-                     operator, format_value(bf)))
+                     operator, .fmt_bf_values(bf, digits = digits, scientific = scientific, log = FALSE)))
     }
     if (!is.finite(r$central_value)) return(paste("No eligible draws for", r$label))
     conditional <- if (is.na(r$conditioning)) "" else paste0(" (", r$conditioning, ")")
@@ -60,7 +60,7 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
 
 interpret.brma <- function(object, output_measure = NULL, transform = NULL, conditional = FALSE,
                            scope = "core", probs = c(.025, .975), central = NULL,
-                           priors = FALSE, digits = 3, ...) {
+                           priors = FALSE, digits = 3, scientific = TRUE, ...) {
   a <- .analysis(object)
   dots <- list(...)
   if (length(dots)) {
@@ -93,8 +93,8 @@ interpret.brma <- function(object, output_measure = NULL, transform = NULL, cond
   scope <- unique(scope)
   if (length(.estimate_probs(probs)) != 2L) .invalid("Choose two distinct interval probabilities.")
   probs <- sort(probs)
-  if (!is.numeric(digits) || length(digits) != 1L || !is.finite(digits) ||
-      digits != floor(digits) || digits < 0 || digits > 50) .invalid("Choose 0 to 50 decimal places.")
+  digits <- .validate_digits(digits)
+  .flag(scientific, "scientific")
   effect_mode <- is.null(central) && identical(toupper(transform), "EXP")
   central <- if (is.null(central)) "mean" else match.arg(central, c("mean", "median"))
   summary <- summary(object, probs = unique(c(probs[1L], .5, probs[2L])), conditional = conditional,
@@ -166,17 +166,29 @@ interpret.brma <- function(object, output_measure = NULL, transform = NULL, cond
   records$order <- seq_len(nrow(records)) - 1
   records$record_id <- make.unique(records$record_id)
   class(records) <- c("BayesTools_interpret_records", "data.frame")
-  value <- .interpret_text(records, digits, a$averaged)
+  value <- .interpret_text(records, digits, a$averaged, scientific = scientific)
   names(value) <- make.unique(ifelse(records$kind == "header", "model",
                                     paste(records$section, records$item_id, sep = ".")))
   prior_text <- if (priors) c("Prior distributions", utils::capture.output(print_prior(object)))
   structure(value, class = c("interpret.brma", "character"), scope = scope,
-            conditional = conditional, priors = prior_text, records = records)
+            conditional = conditional, priors = prior_text, records = records,
+            averaged = a$averaged, digits = digits, scientific = scientific)
 }
 
-print.interpret.brma <- function(x, ...) {
+print.interpret.brma <- function(x, digits = NULL, scientific = NULL, ...) {
   .no_dots(...)
-  cat(c(as.character(x), attr(x, "priors")), sep = "\n")
+  if (is.null(digits) && is.null(scientific)) {
+    txt <- as.character(x)
+  } else {
+    d <- if (is.null(digits)) attr(x, "digits", exact = TRUE) else .validate_digits(digits)
+    if (is.null(d)) d <- 3L
+    sci <- if (is.null(scientific)) attr(x, "scientific", exact = TRUE) else .flag(scientific, "scientific")
+    if (is.null(sci)) sci <- TRUE
+    records <- attr(x, "records", exact = TRUE)
+    avg <- isTRUE(attr(x, "averaged", exact = TRUE))
+    txt <- if (is.data.frame(records)) .interpret_text(records, d, avg, scientific = sci) else as.character(x)
+  }
+  cat(c(txt, attr(x, "priors")), sep = "\n")
   invisible(x)
 }
 

@@ -19,11 +19,11 @@ interpret(object, ...)
 
 \method{interpret}{brma}(object, output_measure = NULL, transform = NULL,
   conditional = FALSE, scope = "core", probs = c(0.025, 0.975),
-  central = NULL, priors = FALSE, digits = 3, ...)
+  central = NULL, priors = FALSE, digits = 3, scientific = TRUE, ...)
 
 \method{interpret}{default}(object, ...)
 
-\method{print}{interpret.brma}(x, ...)
+\method{print}{interpret.brma}(x, digits = NULL, scientific = NULL, ...)
 
 selection_cache_info(clear = FALSE, component = c("all", "exact", "coarse"))
 
@@ -50,6 +50,7 @@ as in \code{\link{pooled_effect}()}.}
 the posterior mean, or the kernel mode for an exponentiated pooled effect.}
 \item{priors}{Include the fitted prior declarations after the interpretation.}
 \item{digits}{Number of decimal places to print. The records retain unrounded values.}
+\item{scientific}{Use \code{1.234 x 10^6} notation for large or very small Bayes factors.}
 \item{clear}{Request a process-level reset. This direct JAGS runtime does
 not maintain native RoBMA counters. Use \code{FALSE} with a fit.}
 \item{component}{Choose all cache components or one named component.}

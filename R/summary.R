@@ -548,6 +548,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
   common <- if (a$has_mods) "Common Estimates" else "Estimates"
   result <- structure(list(
     name = .analysis_title(a),
+    measure = a$measure,
     known_v_backend = list(known_v = !is.null(a$V), known_v_parameterization = a$mv$mode,
                            known_v_effective_backend = a$mv$backend, known_v_parameterization_requested = a$mv$mode),
     inclusion_components = .inclusion_table(component, "Component Inclusion", diagnostics, logBF, BF01),
@@ -809,21 +810,61 @@ as.data.frame.summary_models.RoBMA <- function(x, row.names = NULL, optional = F
   .summary_frame(tables, row.names, stringsAsFactors)
 }
 
-.fmt_bf_values <- function(values, bound = NULL, digits = 3L) {
-  vapply(seq_along(values), function(i) {
-    v <- values[i]
-    op <- if (!is.null(bound) && !is.na(bound[i])) bound[i] else ""
-    if (is.na(v)) return("NA")
-    if (!is.finite(v)) return(paste0(op, as.character(v)))
-    if (abs(v) >= 1e5 || (v != 0 && abs(v) < 1e-3)) {
-      paste0(op, sprintf("%.3e", v))
-    } else {
-      paste0(op, formatC(round(v, digits), format = "f", digits = digits))
-    }
-  }, "")
+.validate_digits <- function(digits) {
+  if (!is.numeric(digits) || length(digits) != 1L || !is.finite(digits) ||
+      digits != floor(digits) || digits < 0 || digits > 50) {
+    .invalid("Supply an integer digits count between 0 and 50.")
+  }
+  as.integer(digits)
 }
 
-.format_robma_table <- function(table, digits = 3L, rename = TRUE, bf_inclusion = TRUE) {
+.fmt_bf_values <- function(values, bound = NULL, digits = 3L, scientific = TRUE, log = FALSE, na = "-") {
+  BayesTools::bt_format_bf(values, digits = digits, scientific = scientific, log = log,
+                           bound = bound, na = na)
+}
+
+.print_display_args <- c("quote", "right", "row.names", "max", "na.print",
+                         "width", "print.gap", "zero.print")
+
+.check_print_dots <- function(dots, summary_args = character(), extra_display = character()) {
+  if (!length(dots)) return(list())
+  keys <- names(dots)
+  if (is.null(keys) || any(!nzchar(keys))) .invalid("Supply print options by name.")
+  if (anyDuplicated(keys)) .invalid("Specify each print option once.")
+  allowed_display <- unique(c(.print_display_args, extra_display))
+  out <- list()
+  for (i in seq_along(keys)) {
+    k <- keys[i]
+    dm <- pmatch(k, allowed_display)
+    sm <- if (length(summary_args)) pmatch(k, summary_args) else NA_integer_
+    if (!is.na(sm) && !is.na(dm)) {
+      .invalid(paste0("Ambiguous print argument '", k, "'."))
+    }
+    if (!is.na(sm)) {
+      .invalid(paste0("Unsupported print argument '", k, "'. Pass '", summary_args[sm], "' to summary() instead."))
+    }
+    if (is.na(dm)) .invalid(paste0("Unsupported print argument '", k, "'."))
+    canon <- allowed_display[dm]
+    if (canon %in% names(out)) .invalid(paste0("Specify '", canon, "' once."))
+    out[[canon]] <- dots[[i]]
+  }
+  out
+}
+
+.format_numeric_vec <- function(val, digits = 3L, na = "-") {
+  digits <- .validate_digits(digits)
+  vr <- ifelse(is.na(val) | !is.finite(val) | abs(val) >= 1e15, val, round(val, digits))
+  vr[!is.na(vr) & vr == 0] <- 0
+  ifelse(is.na(val), na, formatC(vr, format = "f", digits = digits))
+}
+
+.format_robma_table <- function(table, digits = 3L, rename = TRUE, bf_inclusion = TRUE,
+                                scientific = TRUE, na = "-") {
+  digits <- .validate_digits(digits)
+  .flag(scientific, "scientific")
+  if (!is.character(na) || length(na) != 1L || is.na(na)) {
+    .invalid("Supply one character string for na.print.")
+  }
   out <- table
   cols <- names(out)
   new_names <- cols
@@ -834,7 +875,12 @@ as.data.frame.summary_models.RoBMA <- function(x, row.names = NULL, optional = F
     val <- out[[i]]
     if (nm %in% c("inclusion_BF", "BF", "BF10", "BF01", "log_BF10", "log_BF01")) {
       bound <- attr(val, "bound_operator", exact = TRUE)
-      if (is.numeric(val)) out[[i]] <- .fmt_bf_values(val, bound, digits = digits)
+      is_log <- nm %in% c("log_BF10", "log_BF01") ||
+        (nm == "inclusion_BF" && isTRUE(attr(val, "logBF", exact = TRUE)))
+      if (is.numeric(val)) {
+        out[[i]] <- .fmt_bf_values(val, bound, digits = digits, scientific = scientific,
+                                   log = is_log, na = na)
+      }
       if (rename && nm == "inclusion_BF") {
         new_names[i] <- paste0(if (isTRUE(attr(val, "logBF", exact = TRUE))) "Log ",
                                if (isTRUE(attr(val, "BF01", exact = TRUE))) "Exclusion BF" else "Inclusion BF")
@@ -853,13 +899,21 @@ as.data.frame.summary_models.RoBMA <- function(x, row.names = NULL, optional = F
       }
       next
     }
-    if (!is.numeric(val)) next
-    if (nm == "ESS") {
-      out[[i]] <- ifelse(is.na(val), "NA", format(round(val), trim = TRUE, scientific = FALSE))
+    if (!is.numeric(val)) {
+      if (is.character(val) || is.factor(val)) {
+        ch <- as.character(val)
+        ch[is.na(ch)] <- na
+        out[[i]] <- ch
+      }
+      next
+    }
+    if (nm == "ESS" || is.integer(val)) {
+      out[[i]] <- ifelse(is.na(val), na, format(round(val), trim = TRUE, scientific = FALSE))
     } else if (nm == "MCMC_error") {
-      out[[i]] <- ifelse(is.na(val), "NA", formatC(round(val, 5L), format = "f", digits = 5L))
+      mc_digits <- min(50L, digits + 2L)
+      out[[i]] <- .format_numeric_vec(val, digits = mc_digits, na = na)
     } else {
-      out[[i]] <- ifelse(is.na(val), "NA", formatC(round(val, digits), format = "f", digits = digits))
+      out[[i]] <- .format_numeric_vec(val, digits = digits, na = na)
     }
     if (rename) {
       new_names[i] <- switch(nm,
@@ -880,43 +934,58 @@ as.data.frame.summary_models.RoBMA <- function(x, row.names = NULL, optional = F
 
 .print_formatted_table <- function(display, default_row_names = TRUE, dots = list()) {
   dots$digits <- NULL
+  dots$scientific <- NULL
   if (is.null(dots$quote)) dots$quote <- FALSE
   if (is.null(dots$right)) dots$right <- TRUE
   if (is.null(dots$row.names)) dots$row.names <- default_row_names
   do.call(print, c(list(display), dots))
 }
 
-.print_estimates <- function(table) {
+.print_estimates <- function(table, digits = 3L, scientific = TRUE, dots = list()) {
+  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
   cat("\n", attr(table, "title"), "\n", sep = "")
-  display <- .format_robma_table(table, digits = 3L, rename = TRUE)
-  print(display, quote = FALSE, right = TRUE, row.names = TRUE)
+  display <- .format_robma_table(table, digits = digits, rename = TRUE,
+                                 scientific = scientific, na = na_str)
+  .print_formatted_table(display, default_row_names = TRUE, dots = dots)
   footnotes <- attr(table, "footnotes", exact = TRUE)
   if (length(footnotes)) cat(footnotes, sep = "\n")
   notes <- attr(table, "warnings")
   if (length(notes)) cat(notes, sep = "\n")
 }
 
-print.summary.brma <- function(x, ...) {
-  .no_dots(...)
-  cat(x$name, "\n")
+.summary_brma_args <- c("probs", "include_mcmc_diagnostics", "standardized_coefficients",
+                        "conditional", "logBF", "BF01")
+.summary_models_args <- c("type", "include_mcmc_diagnostics")
+
+print.summary.brma <- function(x, digits = 3L, scientific = TRUE, ...) {
+  digits <- .validate_digits(digits)
+  .flag(scientific, "scientific")
+  dots <- .check_print_dots(list(...), summary_args = .summary_brma_args)
+  cat(x$name, "\n", sep = "")
+  measure_label <- .measure_display_name(x$measure)
+  if (!is.null(measure_label)) cat("Effect-size measure: ", measure_label, "\n", sep = "")
   note <- attr(x, "original_scale_unavailable", exact = TRUE)
-  if (!is.null(note)) cat(note, "\n")
+  if (!is.null(note)) cat(note, "\n", sep = "")
   for (table in Filter(function(el) is.data.frame(el) && !is.null(attr(el, "title", exact = TRUE)), x)) {
-    .print_estimates(table)
+    .print_estimates(table, digits = digits, scientific = scientific, dots = dots)
   }
   invisible(x)
 }
 
-print.summary_models.RoBMA <- function(x, ...) {
-  .no_dots(...)
+print.summary_models.RoBMA <- function(x, digits = 3L, scientific = TRUE, ...) {
+  digits <- .validate_digits(digits)
+  .flag(scientific, "scientific")
+  dots <- .check_print_dots(list(...), summary_args = .summary_models_args)
   tables <- if (x$type == "individual") list(x$individual) else x$marginal
-  for (table in tables) .print_estimates(table)
+  for (table in tables) .print_estimates(table, digits = digits, scientific = scientific, dots = dots)
   invisible(x)
 }
 
-print.brma <- function(x, ...) {
-  .no_dots(...)
-  print(summary(x))
+print.brma <- function(x, digits = 3L, scientific = TRUE, ...) {
+  digits <- .validate_digits(digits)
+  .flag(scientific, "scientific")
+  dots <- .check_print_dots(list(...), summary_args = .summary_brma_args)
+  do.call(print, c(list(summary(x), digits = digits, scientific = scientific), dots))
   invisible(x)
 }
 

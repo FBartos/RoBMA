@@ -66,7 +66,8 @@ test_that("summary export preserves singleton and heterogeneous intervals", {
   x <- matrix(1:8, ncol = 2L, dimnames = list(NULL, c("a", "b")))
   sample <- .new_brma_samples(x, rep(1L, 4L), component = "location")
   pred <- .new_brma_samples(x, rep(1L, 4L), predictive_draws = x * 2)
-  fixed <- .new_brma_samples(x, rep(1L, 4L), prediction_intervals = cbind("PI_0.025" = c(1, 5), "PI_0.975" = c(4, 8)))
+  fixed <- .new_brma_samples(x, rep(1L, 4L), probs = c(.025, .975),
+                             prediction_intervals = cbind("PI_0.025" = c(1, 5), "PI_0.975" = c(4, 8)))
   expect_equal(summary(fixed)$PI_0.025, c(1, 5))
   expect_error(summary(fixed, probs = .5), class = "RoBMA_input_error")
   expect_equal(summary(pred, probs = .5)$PI_0.5, c(5, 13))
@@ -76,8 +77,9 @@ test_that("summary export preserves singleton and heterogeneous intervals", {
   expect_identical(as.data.frame(sample), data.frame(sample))
   both <- .new_brma_samples_list(list(location = list(group = sample), prediction = pred))
   tab <- as.data.frame(both)
-  expect_identical(names(tab), c("component", "parameter", "Mean", "Median",
-                                 "CI_0.025", "CI_0.975", "PI_0.025", "PI_0.975"))
+  expect_identical(names(tab), c("component", "parameter", "Mean", "SD",
+                                 "CI_0.025", "CI_0.5", "CI_0.975",
+                                 "PI_0.025", "PI_0.5", "PI_0.975"))
   expect_true(all(is.na(tab$PI_0.025[1:2])))
   expect_identical(tab$component, rep(c("location/group", "prediction"), each = 2L))
   expect_identical(as.data.frame(both, format = "list")$location$group$parameter, c("a", "b"))

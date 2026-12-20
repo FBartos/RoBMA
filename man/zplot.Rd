@@ -29,11 +29,11 @@ zplot(object, ...)
 
 \method{zplot}{zplot_brma}(object, ...)
 
-\method{summary}{zplot_brma}(object, probs = c(0.025, 0.975), ...)
+\method{summary}{zplot_brma}(object, probs = c(0.025, 0.5, 0.975), ...)
 
-\method{print}{zplot_brma}(x, ...)
+\method{print}{zplot_brma}(x, probs = NULL, digits = 3L, ...)
 
-\method{print}{summary.zplot_brma}(x, ...)
+\method{print}{summary.zplot_brma}(x, digits = 3L, ...)
 
 \method{as.data.frame}{zplot_brma}(x, row.names = NULL, optional = FALSE, stringsAsFactors = FALSE, ...)
 
@@ -57,6 +57,7 @@ zplot(object, ...)
 }
 \arguments{
 \item{object, x}{A fitted normal model or a zplot result.}
+\item{digits}{Number of decimal places for printed values.}
 \item{significance_level}{Positive two-sided threshold in standard-normal units.}
 \item{max_samples, summary_max_samples}{Draw budgets for densities or summaries.}
 \item{conditioning_depth}{Use \code{"marginal"} for a new literature, \code{"cluster"} to retain fitted clusters (models fitted with \code{cluster}), or \code{"estimate"} to replicate the fitted latent effects with their conditional uncertainty and new sampling error. For weight-function selection models, the default displayed curve is the fitted selected predictive density at the requested depth.}

@@ -12,6 +12,7 @@
 \alias{[.BayesTools_hypothesis_BF}
 \alias{summary.marginal_means.brma}
 \alias{print.summary.marginal_means.brma}
+\alias{print.marginal_means.brma}
 \alias{as.data.frame.summary.marginal_means.brma}
 \title{Inspect tested quantities and the reliability of density estimates}
 \description{
@@ -33,11 +34,19 @@ BF_hypothesis(object, ...)
 \method{summary}{marginal_means.brma}(object, type = NULL, probs = c(0.025, 0.5, 0.975),
   logBF = FALSE, BF01 = FALSE, bf = NULL, output_measure = NULL,
   transform = NULL, ...)
+
+\method{print}{BayesTools_hypothesis_BF}(x, digits = 3L, scientific = TRUE, ...)
+
+\method{print}{summary.marginal_means.brma}(x, digits = 3L, scientific = TRUE, ...)
+
+\method{print}{marginal_means.brma}(x, ..., digits = 3L, scientific = TRUE)
 }
 \arguments{
-\item{object}{An analysis, a marginal result, a hypothesis table or a caught
+\item{object, x}{An analysis, a marginal result, a hypothesis table or a caught
 \code{RoBMA_density_ordinate_error}, as appropriate.}
-\item{...}{Hypothesis arguments for aliases. Otherwise unused.}
+\item{digits}{Number of decimal places for printed values.}
+\item{scientific}{Use \code{1.234 x 10^6} notation for large or very small Bayes factors.}
+\item{...}{Hypothesis arguments for aliases, summary/print options, or unused.}
 \item{transform_scaled}{Evaluate original predictor units. The default is true.}
 \item{type}{Averaged or conditional marginal summaries.}
 \item{probs}{Quantile probabilities for the marginal draws.}

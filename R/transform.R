@@ -26,8 +26,26 @@
   )
 }
 
+.measure_display_name <- function(measure) {
+  if (is.null(measure) || !is.character(measure) || length(measure) != 1L || is.na(measure)) {
+    return(NULL)
+  }
+  switch(measure,
+    SMD = "SMD",
+    ZCOR = "Fisher's z",
+    COR = "correlation",
+    RR = "log RR",
+    OR = "log OR",
+    IRR = "log IRR",
+    HR = "log HR",
+    RD = "RD",
+    NULL
+  )
+}
+
 # Keep output units in the printed title as well as in transformed draws.
 .effect_title <- function(title, measure, output_measure = NULL, transform = NULL) {
+  title <- sub(":$", "", title)
   to <- if (is.null(output_measure)) measure else .normalize_effect_measure(output_measure)
   link <- .normalize_effect_transform(transform)
   if (to == measure && link == "IDENTITY") return(title)
@@ -38,7 +56,7 @@
            OR = "log odds ratio", RR = "log risk ratio", HR = "log hazard ratio",
            IRR = "log incidence rate ratio", RD = "risk difference", GEN = "effect size")
   }
-  paste0(sub(":$", "", title), " (", label, ")", if (endsWith(title, ":")) ":")
+  paste0(title, " (", label, ")")
 }
 
 .effect_transform <- function(x, measure, output_measure = NULL, transform = NULL,

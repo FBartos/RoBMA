@@ -166,8 +166,8 @@ test_that("Astra review regressions stay fixed across print methods, zplot vecto
   mm_single <- suppressWarnings(marginal_means(fit_single, density_method = "KDE"))
   sm_single <- summary(mm_single)
   sm_txt <- capture.output(print(sm_single, row.names = FALSE, quote = FALSE))
-  expect_true(any(grepl("^Marginal Means:$", sm_txt)))
-  expect_false(any(grepl("Model-Averaged Marginal Means:", sm_txt, fixed = TRUE)))
+  expect_true(any(grepl("^Marginal Means$", sm_txt)))
+  expect_false(any(grepl("Model-Averaged Marginal Means", sm_txt, fixed = TRUE)))
   expect_no_error(capture.output(print(sm_single[c(1L, 999L), ])))
   expect_no_error(capture.output(print(summary(pooled_effect(fit_bma)), quote = FALSE)))
   expect_no_error(capture.output(print(summary_heterogeneity(fit_bma), row.names = FALSE)))
@@ -240,7 +240,7 @@ test_that("Astra Round-2 regressions stay fixed across BFs, selectors, uniform/e
   # P2-1: Model-averaged marginal means print point-null BF10/BF01/log(BF*), not Inclusion BF
   mm_bma <- suppressWarnings(marginal_means(fit_bma, null_hypothesis = 0.2, density_method = "KDE"))
   mm_txt <- capture.output(print(summary(mm_bma)))
-  expect_true(any(grepl("^Model-Averaged Marginal Means:$", mm_txt)))
+  expect_true(any(grepl("^Model-Averaged Marginal Means$", mm_txt)))
   expect_true(any(grepl("\\bBF10\\b", mm_txt)))
   expect_false(any(grepl("Inclusion BF", mm_txt, fixed = TRUE)))
   mm_txt_01 <- capture.output(print(summary(mm_bma, BF01 = TRUE, logBF = TRUE)))
@@ -468,4 +468,209 @@ test_that("Astra Round-2 regressions stay fixed across BFs, selectors, uniform/e
   expect_s3_class(plot_diagnostic_density(fit_sel, "omega[0.05,1]", plot_type = "ggplot"), "ggplot")
   expect_s3_class(plot_diagnostic_autocorrelation(fit_sel, "omega[0.05,1]", plot_type = "ggplot"), "ggplot")
 })
+
+test_that("printing standardizes digits, scientific BFs, '-' for NA, measure header, no-colon titles, and aligned summary columns", {
+  d <- data.frame(
+    y = c(0.12, -0.18, 0.25, 0.42, -0.08, 0.22, 0.14, 0.31),
+    se = c(0.10, 0.18, 0.14, 0.22, 0.16, 0.12, 0.20, 0.15),
+    g = factor(rep(c("alpha", "beta"), 4L))
+  )
+  fit_rr <- brma(
+    yi = y, sei = se, data = d, measure = "RR", mods = ~ g,
+    chains = 2L, sample = 200L, adapt = 300L, burnin = 100L,
+    seed = 101L, silent = TRUE, convergence_checks = NULL
+  )
+  fit_gen <- brma(
+    yi = y, sei = se, data = d, measure = "GEN", prior_unit_information_sd = 1,
+    chains = 2L, sample = 200L, adapt = 300L, burnin = 100L,
+    seed = 102L, silent = TRUE, convergence_checks = NULL
+  )
+  fit_robma <- RoBMA(
+    yi = y, sei = se, data = d, measure = "ZCOR",
+    prior_bias = list(prior_weightfunction("one-sided", 0.025)),
+    chains = 2L, sample = 200L, adapt = 300L, burnin = 100L,
+    seed = 103L, silent = TRUE, convergence_checks = NULL
+  )
+
+  # 1. Effect-size measure header shown for known measures and omitted for GEN
+  rr_txt <- capture.output(print(summary(fit_rr)))
+  expect_true(any(grepl("^Effect-size measure: log RR$", rr_txt)))
+  expect_false(any(grepl(" $", rr_txt[1L])))
+  z_txt <- capture.output(print(summary(fit_robma, conditional = TRUE)))
+  expect_true(any(grepl("^Effect-size measure: Fisher's z$", z_txt)))
+  gen_txt <- capture.output(print(summary(fit_gen)))
+  expect_false(any(grepl("^Effect-size measure:", gen_txt)))
+
+  # 2. Keep omega footnote on both Publication Bias and Conditional Publication Bias
+  expect_equal(sum(grepl("P-value intervals for publication bias weights omega", z_txt, fixed = TRUE)), 2L)
+
+  # 3. Structural NA cells print '-' while as.data.frame() keeps numeric NA
+  expect_true(any(grepl("omega\\[0,0\\.025\\].*\\s-\\s+-\\s+-", z_txt)))
+  expect_false(any(grepl("\\bNA\\b", z_txt)))
+  df_robma <- as.data.frame(summary(fit_robma))
+  omega1 <- df_robma[df_robma$parameter == "omega[0,0.025]", , drop = FALSE]
+  expect_true(is.na(omega1$ESS) && is.na(omega1$R_hat))
+
+  # 4. Consistent digits & scientific forwarding across all print methods
+  rr_d4 <- capture.output(print(summary(fit_rr), digits = 4L))
+  expect_true(any(grepl("-?[0-9]+\\.[0-9]{4}", rr_d4)))
+  fit_d2 <- capture.output(print(fit_rr, digits = 2L))
+  expect_true(any(grepl("-?[0-9]+\\.[0-9]{2}\\b", fit_d2)))
+  sm_mod_d4 <- capture.output(print(summary_models(fit_robma), digits = 4L, scientific = FALSE))
+  expect_true(any(grepl("[0-9]+\\.[0-9]{4}", sm_mod_d4)))
+
+  # 5. Scientific BF formatting (1.xxx x 10^k) and scientific = FALSE toggle on summary/hypothesis/marginal/bf
+  s_mock <- summary(fit_robma)
+  s_mock$inclusion_components$inclusion_BF[1L] <- 1523000
+  s_mock$inclusion_components$inclusion_BF[2L] <- 0.0001523
+  attr(s_mock$inclusion_components$inclusion_BF, "bound_operator") <- c(">", NA_character_, NA_character_)
+  s_sci <- capture.output(print(s_mock, digits = 3L, scientific = TRUE))
+  expect_true(any(grepl(">1\\.523 x 10\\^6", s_sci)))
+  expect_true(any(grepl("1\\.523 x 10\\^-4", s_sci)))
+  s_d2 <- capture.output(print(s_mock, digits = 2L, scientific = TRUE))
+  expect_true(any(grepl(">1\\.52 x 10\\^6", s_d2)))
+  s_fix <- capture.output(print(s_mock, digits = 3L, scientific = FALSE))
+  expect_true(any(grepl(">1523000\\.000", s_fix)))
+
+  # bf() on single-repetition brma models prints BF10 (m1 vs m2) = ... with scientific notation
+  m1 <- add_marglik(fit_gen, method = "quadrature")
+  m2 <- add_marglik(fit_gen, method = "quadrature")
+  bf_txt <- capture.output(print(bf(m1, m2)))
+  expect_identical(bf_txt, "BF10 (m1 vs m2) = 1.000")
+  bf_log_txt <- capture.output(print(bf(m1, m2, log = TRUE), digits = 4L))
+  expect_identical(bf_log_txt, "log(BF10) (m1 vs m2) = 0.0000")
+
+  # 6. print.marginal_means.brma splits summary vs print args cleanly
+  mm <- suppressWarnings(marginal_means(fit_rr, bf = TRUE, density_method = "KDE"))
+  mm_out <- capture.output(print(mm, digits = 4L, scientific = FALSE, logBF = TRUE))
+  expect_true(any(grepl("^Marginal Means$", mm_out)))
+  expect_true(any(grepl("log\\(BF10\\)", mm_out)))
+  expect_true(any(grepl("-?[0-9]+\\.[0-9]{4}", mm_out)))
+
+  # 7. Aligned Mean / SD / 0.025 / 0.5 / 0.975 format & no trailing colons across post-fit summaries
+  pe <- pooled_effect(fit_rr)
+  pe_txt <- capture.output(print(pe, digits = 4L))
+  expect_true(any(grepl("^Pooled Effect Size$", pe_txt)))
+  expect_true(any(grepl("\\bMean\\b.*\\bSD\\b.*0\\.025.*0\\.5.*0\\.975", pe_txt)))
+  expect_false(any(grepl("\\bMedian\\b", pe_txt)))
+
+  pr_txt <- capture.output(print(predict(fit_rr), digits = 2L))
+  expect_true(any(grepl("^Location Term Posterior Prediction$", pr_txt)))
+  expect_true(any(grepl("\\bMean\\b.*\\bSD\\b.*0\\.025.*0\\.5.*0\\.975", pr_txt)))
+
+  het_txt <- capture.output(print(summary_heterogeneity(fit_rr), digits = 4L))
+  expect_true(any(grepl("^Heterogeneity Estimates$", het_txt)))
+  expect_true(any(grepl("\\bMean\\b.*\\bSD\\b.*0\\.025.*0\\.5.*0\\.975", het_txt)))
+
+  re_txt <- capture.output(print(ranef(fit_rr)))
+  expect_true(any(grepl("^Random Effects$", re_txt)))
+
+  zp <- as_zplot(fit_gen)
+  zp_txt <- capture.output(print(zp, digits = 4L))
+  expect_true(any(grepl("\\bMean\\b.*\\bSD\\b.*0\\.025.*0\\.5.*0\\.975", zp_txt)))
+
+  h_pw <- suppressWarnings(hypothesis(fit_rr, "mu < 0 vs mu = 0 vs mu > 0",
+                                      density_method = "KDE", include_pairwise = TRUE))
+  h_pw_txt <- capture.output(print(h_pw, digits = 4L, scientific = FALSE))
+  expect_true(any(grepl("^Pairwise comparisons$", h_pw_txt)))
+  expect_false(any(grepl("^Pairwise comparisons:$", h_pw_txt)))
+
+  # 8. Astra Phase-1 review fixes:
+  # P2 #2: partial matching & positional args on print.marginal_means.brma
+  mm_plain <- marginal_means(fit_rr, bf = FALSE)
+  expect_identical(
+    capture.output(print(mm_plain, transf = "EXP", probs = 0.5)),
+    capture.output(print(mm_plain, transform = "EXP", probs = 0.5))
+  )
+  expect_identical(
+    capture.output(print(mm_plain, "averaged", probs = 0.5)),
+    capture.output(print(mm_plain, type = "averaged", probs = 0.5))
+  )
+  expect_error(print(mm_plain, bogus_arg = 1), class = "RoBMA_input_error")
+
+  # P2 #3: single-repetition bf(m1, m2) accepts standard print dots
+  expect_output(print(bf(m1, m2), quote = FALSE, na.print = "M"), "^BF10 \\(m1 vs m2\\) = 1\\.000$")
+
+  # P2 #4: print.brma and print.summary.brma reject summary-only statistical arguments
+  expect_error(print(fit_robma, BF01 = TRUE), class = "RoBMA_input_error")
+  expect_error(print(summary(fit_robma), logBF = TRUE), class = "RoBMA_input_error")
+  expect_error(print(summary(fit_robma), conditional = TRUE), class = "RoBMA_input_error")
+
+  # P2 #5: influence printers support digits = 0, decimal-place rounding, and '-' / na.print for NaN
+  fit_loo <- suppressWarnings(add_loo(fit_rr))
+  expect_no_error(capture.output(print(stats::dfbetas(fit_loo), digits = 0L)))
+  expect_no_error(capture.output(print(covratio(fit_loo), digits = 0L)))
+  expect_no_error(capture.output(print(stats::influence(fit_loo), digits = 0L)))
+  expect_no_error(capture.output(print(vif(fit_rr), digits = 0L)))
+  fit_fe <- suppressWarnings(add_loo(brma(yi = y, sei = se, data = d, measure = "SMD",
+                                          prior_heterogeneity = prior("point", list(0)),
+                                          chains = 1L, sample = 150L, adapt = 200L, burnin = 50L,
+                                          seed = 104L, silent = TRUE, convergence_checks = NULL)))
+  dfbs_sc <- capture.output(print(stats::dfbetas(fit_fe, type = "scale"), na.print = "M"))
+  covr_sc <- capture.output(print(covratio(fit_fe, type = "scale"), na.print = "M"))
+  expect_false(any(grepl("NaN", dfbs_sc, fixed = TRUE)))
+  expect_false(any(grepl("NaN", covr_sc, fixed = TRUE)))
+  expect_true(any(grepl("\\bM\\b", dfbs_sc)))
+  expect_true(any(grepl("\\bM\\b", covr_sc)))
+
+  # P2 #6: print.brma_samples_list forwards standard print options cleanly
+  d_cl <- d
+  d_cl$cl <- factor(rep(c("c1", "c2"), each = 4L))
+  fit_cl <- brma(yi = y, sei = se, cluster = cl, data = d_cl, measure = "SMD",
+                 chains = 1L, sample = 150L, adapt = 200L, burnin = 50L,
+                 seed = 105L, silent = TRUE, convergence_checks = NULL)
+  expect_no_error(capture.output(print(ranef(fit_cl), probs = 0.5, width = 120, max = 12)))
+  expect_no_error(capture.output(print(ranef(fit_cl), print.gap = 2, scientific = FALSE)))
+
+  # P2 #7: print.interpret.brma supports digits and scientific overrides
+  interp_robma <- interpret(fit_robma)
+  expect_identical(
+    capture.output(print(interp_robma, digits = 2L, scientific = FALSE)),
+    capture.output(print(interpret(fit_robma, digits = 2L, scientific = FALSE)))
+  )
+
+  # P2 #8: print.zplot_brma honors probs and returns summary.zplot_brma invisibly
+  zp_80 <- capture.output(res_zp <- withVisible(print(zp, probs = c(0.1, 0.9), digits = 4L)))
+  expect_false(res_zp$visible)
+  expect_s3_class(res_zp$value, "summary.zplot_brma")
+  expect_true(any(grepl("\\b0\\.1\\b.*\\b0\\.9\\b", zp_80)))
+  expect_false(any(grepl("\\b0\\.025\\b", zp_80)))
+
+  # 9. Astra Round-2 regression fixes:
+  # R2 P2-1: double moderator named 'df' keeps decimal formatting in dfbetas()
+  d_df <- d
+  d_df$df <- seq_len(nrow(d))
+  fit_df <- suppressWarnings(add_loo(brma(
+    yi = y, sei = se, data = d_df, mods = ~ df, measure = "SMD",
+    chains = 1L, sample = 150L, adapt = 200L, burnin = 50L,
+    seed = 106L, silent = TRUE, convergence_checks = NULL
+  )))
+  df_out <- capture.output(print(stats::dfbetas(fit_df), digits = 3L))
+  expect_true(any(grepl("-?[0-9]+\\.[0-9]{3}\\s+-?[0-9]+\\.[0-9]{3}", df_out)))
+
+  # R2 P2-3: positional NULL and named type = NULL placeholders on print.marginal_means.brma
+  expect_identical(
+    capture.output(print(mm_plain, NULL, c(0.1, 0.9))),
+    capture.output(print(summary(mm_plain, NULL, c(0.1, 0.9))))
+  )
+  expect_identical(
+    capture.output(print(mm_plain, type = NULL, c(0.1, 0.9))),
+    capture.output(print(summary(mm_plain, type = NULL, c(0.1, 0.9))))
+  )
+
+  # R2 P2-4: decimal.mark works on bf()
+  expect_output(print(bf(m1, m2), decimal.mark = ","), "^BF10 \\(m1 vs m2\\) = 1,000$")
+
+  # R2 P2-5: ambiguous prefix 'pr' (probs vs print.gap) errors instead of silently selecting print.gap
+  expect_error(print(summary(fit_robma), pr = c(0.1, 0.9)), class = "RoBMA_input_error")
+  expect_error(print(summary(zp), pr = c(0.1, 0.9)), class = "RoBMA_input_error")
+
+  # R2 P2-7: print.brma_samples_list(format = "list") honors digits
+  re_cl <- ranef(fit_cl)
+  expect_false(identical(
+    capture.output(print(re_cl, format = "list", probs = 0.5, digits = 0L)),
+    capture.output(print(re_cl, format = "list", probs = 0.5, digits = 4L))
+  ))
+})
+
 

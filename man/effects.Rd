@@ -18,7 +18,7 @@ log_lik(object, ...)
 \method{log_lik}{brma}(object, unit = "estimate", ...)
 
 \method{predict}{brma}(object, newdata = NULL, type = "terms", as_measure = TRUE, output_measure = NULL,
-    transform = NULL, probs = c(0.025, 0.975), bias_adjusted = TRUE, quiet = FALSE,
+    transform = NULL, probs = c(0.025, 0.5, 0.975), bias_adjusted = TRUE, quiet = FALSE,
     conditional = FALSE, V_new = NULL, conditioning_depth = "marginal", ...)
 
 marginal_grid(object, parameter)

@@ -770,26 +770,57 @@ as.data.frame.vif.brma <- function(x, row.names = NULL, optional = FALSE,
   .stack_diagnostic_frames(tables, row.names)
 }
 
-print.dfbetas.brma <- function(x, ...) {
-  print.data.frame(x, ...)
-  if (!is.null(attr(x, "note"))) cat(attr(x, "note"), "\n")
+print.dfbetas.brma <- function(x, digits = 3L, ...) {
+  digits <- .validate_digits(digits)
+  dots <- .check_print_dots(list(...), extra_display = "scientific")
+  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
+  tab <- as.data.frame(unclass(x), row.names = rownames(x), check.names = FALSE)
+  display <- .format_robma_table(tab, digits = digits, rename = FALSE, na = na_str)
+  .print_formatted_table(display, default_row_names = TRUE, dots = dots)
+  if (!is.null(attr(x, "note"))) cat(attr(x, "note"), "\n", sep = "")
   invisible(x)
 }
 
-print.covratio.brma <- function(x, ...) {
-  print(stats::setNames(as.numeric(x), names(x)), ...)
-  if (!is.null(attr(x, "note"))) cat(attr(x, "note"), "\n")
+print.covratio.brma <- function(x, digits = 3L, ...) {
+  digits <- .validate_digits(digits)
+  dots <- .check_print_dots(list(...), extra_display = "scientific")
+  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
+  dots$row.names <- NULL
+  dots$scientific <- NULL
+  if (is.null(dots$quote)) dots$quote <- FALSE
+  if (is.null(dots$right)) dots$right <- TRUE
+  vals <- stats::setNames(.format_numeric_vec(as.numeric(x), digits = digits, na = na_str), names(x))
+  do.call(print, c(list(vals), dots))
+  if (!is.null(attr(x, "note"))) cat(attr(x, "note"), "\n", sep = "")
   invisible(x)
 }
 
 print.infl.brma <- function(x, digits = 3, ...) {
-  print(x$inf, digits = digits, ...)
-  print(x$dfbs, digits = digits, ...)
+  digits <- .validate_digits(digits)
+  dots <- .check_print_dots(list(...), extra_display = "scientific")
+  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
+  inf_display <- .format_robma_table(x$inf, digits = digits, rename = FALSE, na = na_str)
+  .print_formatted_table(inf_display, default_row_names = TRUE, dots = dots)
+  do.call(print, c(list(x$dfbs, digits = digits), dots))
   invisible(x)
 }
 
 print.vif.brma <- function(x, digits = 3, ...) {
-  print(x$vif, digits = digits, ...)
-  if (!is.null(x$posterior_correlation)) print(round(x$posterior_correlation, digits))
+  digits <- .validate_digits(digits)
+  dots <- .check_print_dots(list(...), extra_display = "scientific")
+  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
+  vif_display <- .format_robma_table(x$vif, digits = digits, rename = FALSE, na = na_str)
+  .print_formatted_table(vif_display, default_row_names = TRUE, dots = dots)
+  if (!is.null(x$posterior_correlation)) {
+    mat <- x$posterior_correlation
+    formatted <- matrix(.format_numeric_vec(as.numeric(mat), digits = digits, na = na_str),
+                        nrow = nrow(mat), ncol = ncol(mat), dimnames = dimnames(mat))
+    mat_dots <- dots
+    mat_dots$row.names <- NULL
+    mat_dots$scientific <- NULL
+    if (is.null(mat_dots$quote)) mat_dots$quote <- FALSE
+    if (is.null(mat_dots$right)) mat_dots$right <- TRUE
+    do.call(print, c(list(formatted), mat_dots))
+  }
   invisible(x)
 }

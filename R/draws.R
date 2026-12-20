@@ -149,7 +149,7 @@ as_draws_rvars.brma_samples <- function(x, ...) {
   unname(probs)
 }
 
-.new_brma_samples <- function(samples, chains, probs = c(.025, .975),
+.new_brma_samples <- function(samples, chains, probs = c(.025, .5, .975),
                               component = "prediction", title = NULL,
                               prediction_intervals = NULL, predictive_draws = NULL,
                               prediction_mixture = NULL) {
@@ -232,7 +232,7 @@ summary.brma_samples <- function(object, probs = NULL, ...) {
     ci <- cbind(ci, pi[, index, drop = FALSE])
   }
   frame <- data.frame(component = attr(object, "component", exact = TRUE), parameter = colnames(x),
-                      Mean = colMeans(x), Median = apply(x, 2L, stats::median),
+                      Mean = colMeans(x), SD = apply(x, 2L, stats::sd),
                       ci, row.names = NULL, check.names = FALSE)
   structure(frame, class = c("summary.brma_samples", "data.frame"), title = attr(object, "title", exact = TRUE))
 }
@@ -251,22 +251,25 @@ as.data.frame.summary.brma_samples <- function(x, row.names = NULL, optional = F
   x
 }
 
-print.brma_samples <- function(x, probs = NULL, ...) {
-  print(summary(x, probs = probs), ...)
+print.brma_samples <- function(x, probs = NULL, digits = 3L, ...) {
+  digits <- .validate_digits(digits)
+  dots <- .check_print_dots(list(...), extra_display = "scientific")
+  do.call(print, c(list(summary(x, probs = probs), digits = digits), dots))
   invisible(x)
 }
 
-print.summary.brma_samples <- function(x, probs = NULL, ...) {
-  dots <- list(...)
-  digits <- if (is.null(dots$digits)) 3L else dots$digits
-  dots$digits <- NULL
+print.summary.brma_samples <- function(x, probs = NULL, digits = 3L, ...) {
+  digits <- .validate_digits(digits)
+  dots <- .check_print_dots(list(...), extra_display = "scientific")
+  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
   title <- attr(x, "title", exact = TRUE)
   table <- as.data.frame(x)
   if (!is.null(probs)) {
     p <- .sample_probs(probs)
     wanted <- c(paste0("CI_", p), if (any(startsWith(names(table), "PI_"))) paste0("PI_", p))
     if (!all(wanted %in% names(table))) .invalid("Request these probabilities when summarizing the samples.")
-    table <- table[c("component", "parameter", "Mean", "Median", wanted)]
+    keep_cols <- intersect(c("component", "parameter", "Mean", "SD", wanted), names(table))
+    table <- table[keep_cols]
   }
   names(table) <- sub("^PI_", "PI ", sub("^CI_", "", names(table)))
   remaining <- setdiff(names(table), c("component", "parameter"))
@@ -277,8 +280,8 @@ print.summary.brma_samples <- function(x, probs = NULL, ...) {
     rownames(table) <- table$parameter
     table <- table[remaining]
   }
-  display <- .format_robma_table(table, digits = digits, rename = FALSE)
-  if (!is.null(title)) cat("\n", title, "\n", sep = "")
+  display <- .format_robma_table(table, digits = digits, rename = FALSE, na = na_str)
+  if (!is.null(title)) cat("\n", sub(":$", "", title), "\n", sep = "")
   .print_formatted_table(display, default_row_names = use_rownames, dots = dots)
   invisible(x)
 }
@@ -330,16 +333,52 @@ as.data.frame.brma_samples_list <- function(x, row.names = NULL, optional = FALS
   frame
 }
 
-print.brma_samples_list <- function(x, ...) {
+print.brma_samples_list <- function(x, digits = 3L, ...) {
+  digits <- .validate_digits(digits)
   dots <- list(...)
-  digits <- if (is.null(dots$digits)) 3L else dots$digits
-  dots$digits <- NULL
-  print_keys <- intersect(names(dots), c("quote", "right", "row.names", "na.print", "max"))
-  print_dots <- dots[print_keys]
-  df_dots <- dots[setdiff(names(dots), print_keys)]
+  keys <- names(dots)
+  if (length(dots) && (is.null(keys) || any(!nzchar(keys)))) .invalid("Supply print options by name.")
+  if (length(dots) && anyDuplicated(keys)) .invalid("Specify each option once.")
+  df_keys <- c("probs", "optional", "format", "stringsAsFactors")
+  disp_keys <- unique(c(.print_display_args, "scientific"))
+  df_dots <- list()
+  print_dots <- list()
+  for (i in seq_along(dots)) {
+    k <- keys[i]
+    fm <- pmatch(k, df_keys)
+    dm <- pmatch(k, disp_keys)
+    if (!is.na(fm) && !is.na(dm)) .invalid(paste0("Ambiguous argument '", k, "'."))
+    if (!is.na(fm)) {
+      canon <- df_keys[fm]
+      if (canon %in% names(df_dots)) .invalid(paste0("Specify '", canon, "' once."))
+      df_dots[[canon]] <- dots[[i]]
+    } else if (!is.na(dm)) {
+      canon <- disp_keys[dm]
+      if (canon %in% names(print_dots)) .invalid(paste0("Specify '", canon, "' once."))
+      print_dots[[canon]] <- dots[[i]]
+    } else {
+      .invalid(paste0("Unsupported print argument '", k, "'."))
+    }
+  }
+  na_str <- if (is.null(print_dots$na.print)) "-" else print_dots$na.print
   table <- do.call(as.data.frame, c(list(x), df_dots))
-  names(table) <- sub("^PI_", "PI ", sub("^CI_", "", names(table)))
-  display <- .format_robma_table(table, digits = digits, rename = FALSE)
-  .print_formatted_table(display, default_row_names = FALSE, dots = print_dots)
+  format_leaf <- function(node) {
+    if (is.data.frame(node)) {
+      names(node) <- sub("^PI_", "PI ", sub("^CI_", "", names(node)))
+      return(.format_robma_table(node, digits = digits, rename = FALSE, na = na_str))
+    }
+    lapply(node, format_leaf)
+  }
+  display <- format_leaf(table)
+  if (is.data.frame(display)) {
+    .print_formatted_table(display, default_row_names = FALSE, dots = print_dots)
+  } else {
+    print_dots$digits <- NULL
+    print_dots$scientific <- NULL
+    if (is.null(print_dots$quote)) print_dots$quote <- FALSE
+    if (is.null(print_dots$right)) print_dots$right <- TRUE
+    if (is.null(print_dots$row.names)) print_dots$row.names <- FALSE
+    do.call(print, c(list(display), print_dots))
+  }
   invisible(x)
 }

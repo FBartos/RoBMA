@@ -304,7 +304,7 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_s
            integration_control = old$data$integration_control)
 }
 
-summary.zplot_brma <- function(object, probs = c(.025, .975), ...) {
+summary.zplot_brma <- function(object, probs = c(.025, .5, .975), ...) {
   .no_dots(...)
   z <- .z_record(object)
   .plot_require(is.numeric(probs) && length(probs) > 0 && !anyDuplicated(probs) &&
@@ -325,21 +325,24 @@ summary.zplot_brma <- function(object, probs = c(.025, .975), ...) {
   structure(list(estimates = estimates, target = z$target), class = "summary.zplot_brma")
 }
 
-print.summary.zplot_brma <- function(x, ...) {
-  dots <- list(...)
-  digits <- if ("digits" %in% names(dots)) dots$digits else 3L
-  dots$digits <- NULL
+print.summary.zplot_brma <- function(x, digits = 3L, ...) {
+  digits <- .validate_digits(digits)
+  dots <- .check_print_dots(list(...), summary_args = "probs", extra_display = "scientific")
+  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
   observed <- attr(x$estimates, "observed")
   cat("Zplot estimates\n", observed[["significant"]], " of ", observed[["observed"]],
       " observed estimates are significant.\n", sep = "")
-  if (!is.null(x$target$missing_count_reason)) cat(x$target$missing_count_reason, "\n")
+  if (!is.null(x$target$missing_count_reason)) cat(x$target$missing_count_reason, "\n", sep = "")
   cat("Predictive conditioning depth: ", x$target$conditioning_depth, ".\n", sep = "")
-  .print_formatted_table(.format_robma_table(x$estimates, digits = digits, rename = FALSE),
+  .print_formatted_table(.format_robma_table(x$estimates, digits = digits, rename = FALSE, na = na_str),
                          default_row_names = TRUE, dots = dots)
   invisible(x)
 }
-print.zplot_brma <- function(x, ...) {
-  print(summary(x), ...)
+print.zplot_brma <- function(x, probs = NULL, digits = 3L, ...) {
+  digits <- .validate_digits(digits)
+  dots <- .check_print_dots(list(...), extra_display = "scientific")
+  sm <- if (is.null(probs)) summary(x) else summary(x, probs = probs)
+  do.call(print, c(list(sm, digits = digits), dots))
 }
 as.data.frame.zplot_brma <- function(x, row.names = NULL, optional = FALSE, stringsAsFactors = FALSE, ...) {
   as.data.frame(summary(x, ...), row.names = row.names, optional = optional,

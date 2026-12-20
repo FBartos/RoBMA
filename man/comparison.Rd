@@ -49,7 +49,7 @@ loo_compare(x, ...)
 
 \method{bayes_factor}{brma}(x1, x2, log = FALSE, ...)
 
-\method{print}{bf.brma}(x, digits = max(3L, getOption("digits") - 3L), ...)
+\method{print}{bf.brma}(x, digits = 3L, scientific = TRUE, ...)
 
 \method{as.data.frame}{bf.brma}(x, row.names = NULL, optional = FALSE, ...)
 
@@ -69,7 +69,8 @@ The optimizer ignores these when using stored scores.\cr
 Set relative efficiencies and parallel execution in \code{\link{add_loo}()}.}
 \item{k}{Penalty parameter of the AIC generic. AIC is unavailable.}
 \item{log}{Whether to express the Bayes factor in natural logarithms.}
-\item{digits}{Significant digits for the printed Bayes factor summary.}
+\item{digits}{Number of decimal places for the printed Bayes factor summary.}
+\item{scientific}{Use \code{1.234 x 10^6} notation for large or very small Bayes factors.}
 \item{row.names, optional}{Data-frame coercion settings. The \code{stringsAsFactors} option can be supplied through \code{...}.}
 \item{prior_prob}{Nonnegative prior model weights in model order.
 Omitting them assigns equal prior mass to each model.}

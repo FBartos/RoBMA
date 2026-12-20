@@ -29,30 +29,30 @@ coefficient inclusion events.
 
 pooled_effect(object, ...)
 \method{pooled_effect}{brma}(object, bias_adjusted = TRUE, output_measure = NULL,
-  transform = NULL, probs = c(.025, .975), conditional = FALSE, ...)
+  transform = NULL, probs = c(.025, .5, .975), conditional = FALSE, ...)
 
 pooled_heterogeneity(object, ...)
-\method{pooled_heterogeneity}{brma}(object, probs = c(.025, .975), conditional = FALSE,
+\method{pooled_heterogeneity}{brma}(object, probs = c(.025, .5, .975), conditional = FALSE,
   component = "all", ...)
 
 summary_heterogeneity(object, ...)
-\method{summary_heterogeneity}{brma}(object, probs = c(.025, .975),
+\method{summary_heterogeneity}{brma}(object, probs = c(.025, .5, .975),
   component = "all", ...)
 
 blup(object, ...)
 \method{blup}{brma}(object, bias_adjusted = FALSE, output_measure = NULL,
-  transform = NULL, probs = c(.025, .975), ...)
+  transform = NULL, probs = c(.025, .5, .975), ...)
 
 true_effects(object, ...)
 \method{true_effects}{brma}(object, bias_adjusted = FALSE, output_measure = NULL,
-  transform = NULL, probs = c(.025, .975), ...)
+  transform = NULL, probs = c(.025, .5, .975), ...)
 
 ranef(object, ...)
-\method{ranef}{brma}(object, bias_adjusted = FALSE, probs = c(.025, .975),
+\method{ranef}{brma}(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   component = "all", simplify = TRUE, expand = TRUE, ...)
 
-\method{print}{summary_heterogeneity.brma}(x, ...)
-\method{print}{summary_heterogeneity.brma_list}(x, ...)
+\method{print}{summary_heterogeneity.brma}(x, digits = 3L, ...)
+\method{print}{summary_heterogeneity.brma_list}(x, digits = 3L, ...)
 \method{as.data.frame}{summary_heterogeneity.brma}(x, row.names = NULL,
   optional = FALSE, stringsAsFactors = FALSE, ...)
 \method{as.data.frame}{summary_heterogeneity.brma_list}(x, row.names = NULL,
@@ -79,6 +79,7 @@ component of a model-averaged fit.}
 for a fitted random formula is one contribution per observed group and
 indicator combination. Use \code{TRUE} for varying slopes or scales.}
 \item{x}{A heterogeneity summary.}
+\item{digits}{Number of decimal places for printed values.}
 \item{row.names, optional, stringsAsFactors}{Data-frame conversion settings.}
 \item{format}{One combined long data frame or a named list of tables.}
 \item{...}{Method arguments. Conditional BLUP and random-effect summaries accept

@@ -342,23 +342,37 @@ bf.brma <- function(x1, x2, log = FALSE, ...) {
   if (!inherits(x2, "brma")) .invalid("The second model must be a brma analysis.")
   values <- .evidence_values(list(x1, x2))
   result <- BayesTools::bf(values[[1L]], values[[2L]], log = log)
+  attr(result, "model_names") <- c(deparse1(substitute(x1)), deparse1(substitute(x2)))
   if (inherits(result, "bf_bridge_list")) {
     class(result) <- c("bf.brma", class(result))
-    attr(result, "model_names") <- c(deparse1(substitute(x1)), deparse1(substitute(x2)))
   }
   result
 }
 
 bayes_factor.brma <- bf.brma
 
-print.bf.brma <- function(x, digits = max(3L, getOption("digits") - 3L), ...) {
-  .no_dots(...)
+print.bf.brma <- function(x, digits = 3L, scientific = TRUE, ...) {
+  digits <- .validate_digits(digits)
+  .flag(scientific, "scientific")
+  dots <- .check_print_dots(list(...), extra_display = c("big.mark", "decimal.mark"))
+  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
+  big_mark <- if (is.null(dots$big.mark)) "" else dots$big.mark
+  dec_mark <- if (is.null(dots$decimal.mark)) getOption("OutDec") else dots$decimal.mark
+  dots$big.mark <- NULL
+  dots$decimal.mark <- NULL
   labels <- attr(x, "model_names", exact = TRUE)
-  cat(if (x$log) "Log Bayes factor" else "Bayes factor", " for ", labels[1L], " over ", labels[2L],
-      " from ", length(x$bf), " repetitions\n", sep = "")
+  if (is.character(labels) && length(labels) == 2L && !anyNA(labels)) {
+    cat(if (x$log) "Log Bayes factor" else "Bayes factor", " for ", labels[1L], " over ", labels[2L],
+        " from ", length(x$bf), " repetitions\n", sep = "")
+  } else {
+    cat(if (x$log) "Log Bayes factor" else "Bayes factor", " from ", length(x$bf), " repetitions\n", sep = "")
+  }
   values <- as.data.frame(x)
-  print(values[values$component == "summary", c("parameter", "value")],
-        row.names = FALSE, digits = digits)
+  tab <- values[values$component == "summary", c("parameter", "value"), drop = FALSE]
+  tab$value <- BayesTools::bt_format_bf(tab$value, digits = digits, scientific = scientific,
+                                        log = isTRUE(x$log), na = na_str,
+                                        big.mark = big_mark, decimal.mark = dec_mark)
+  .print_formatted_table(tab, default_row_names = FALSE, dots = dots)
   invisible(x)
 }
 

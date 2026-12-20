@@ -25,7 +25,7 @@ test_that("prediction labels describe the returned draws and preserve raw arm na
   expect_identical(attr(blup(f), "component"), "location")
   expect_equal(as.numeric(predict(f, output_measure = "r")), tanh(asinh(as.numeric(predict(f))/2)))
   expect_identical(attr(predict(f, output_measure = "r"), "title"),
-                   "Location Term Posterior Prediction (correlation):")
+                   "Location Term Posterior Prediction (correlation)")
   expect_identical(attr(pooled_effect(f, output_measure = "logOR", transform = "EXP"), "title"),
                    "Pooled Effect Size (odds ratio)")
   expect_identical(attr(ranef(f)$cluster, "component"), "random/cluster")
@@ -38,18 +38,18 @@ test_that("prediction labels describe the returned draws and preserve raw arm na
   expect_identical(colnames(raw), paste0(c("ai[", "ci["), rep(1:4, each = 2L), "]"))
 })
 
-test_that("heterogeneity summaries report median separately from requested percentiles", {
+test_that("heterogeneity summaries align with summary() mean, SD, and quantile columns", {
   f <- brma(c(.1,.2,-.1,.3), sei = rep(.2,4), measure = "SMD", seed = 3L,
             chains = 1L, sample = 180L, burnin = 100L, adapt = 500L,
             silent = TRUE, convergence_checks = NULL)
-  tab <- as.data.frame(summary_heterogeneity(f, probs = c(.025,.5,.975)))
-  expect_identical(names(tab), c("component", "parameter", "Mean", "Median",
+  tab <- as.data.frame(summary_heterogeneity(f))
+  expect_identical(names(tab), c("component", "parameter", "Mean", "SD",
                                  "CI_0.025", "CI_0.5", "CI_0.975"))
-  expect_equal(tab$Median, tab$CI_0.5)
   tau <- as.numeric(pooled_heterogeneity(f))
-  expect_equal(tab$Median[tab$parameter == "tau2"], median(tau^2))
+  expect_equal(tab$SD[tab$parameter == "tau2"], sd(tau^2))
+  expect_equal(tab$CI_0.5[tab$parameter == "tau2"], median(tau^2))
   expect_identical(names(as.data.frame(summary_heterogeneity(f, probs = NULL))),
-                   c("component", "parameter", "Mean", "Median"))
+                   c("component", "parameter", "Mean", "SD"))
 })
 
 test_that("measure aliases use the same transformations and density Jacobians", {

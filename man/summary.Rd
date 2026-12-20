@@ -30,11 +30,11 @@ summary_models(object, ...)
 
 \method{summary_models}{default}(object, ...)
 
-\method{print}{brma}(x, ...)
+\method{print}{brma}(x, digits = 3L, scientific = TRUE, ...)
 
-\method{print}{summary.brma}(x, ...)
+\method{print}{summary.brma}(x, digits = 3L, scientific = TRUE, ...)
 
-\method{print}{summary_models.RoBMA}(x, ...)
+\method{print}{summary_models.RoBMA}(x, digits = 3L, scientific = TRUE, ...)
 
 \method{as.data.frame}{brma}(x, row.names = NULL, optional = FALSE,
   stringsAsFactors = FALSE, ...)
@@ -63,12 +63,15 @@ summary_models(object, ...)
   \item{type}{Use \code{"marginal"} for probabilities within each
   component or \code{"individual"} for the Cartesian product of the
   declared component states.}
+  \item{digits}{Number of decimal places for printed values.}
+  \item{scientific}{Use \code{1.234 x 10^6} notation for Bayes factors with
+  magnitude at least \code{1e5} (and nonzero linear Bayes factors below \code{1e-3}).}
   \item{row.names}{Optional row names for the exported data frame.}
   \item{optional}{Logical argument for compatibility with the generic.
   Reported column names are preserved.}
   \item{stringsAsFactors}{Convert character columns to factors.}
-  \item{...}{Arguments to the model summary method. The listed methods
-  reject additional arguments.}
+  \item{...}{Additional arguments passed to table printing methods, or unused
+  on summary and coercion methods.}
 }
 \details{
 Each inclusion probability is the fraction of retained draws in the

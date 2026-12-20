@@ -21,15 +21,16 @@ components can hold predictions on distinct subsets of the posterior.
   stringsAsFactors = FALSE, ...)
 \method{as.data.frame}{brma_samples_list}(x, row.names = NULL, optional = FALSE,
   format = c("long", "list"), stringsAsFactors = FALSE, ...)
-\method{print}{brma_samples}(x, probs = NULL, ...)
-\method{print}{summary.brma_samples}(x, probs = NULL, ...)
-\method{print}{brma_samples_list}(x, ...)
+\method{print}{brma_samples}(x, probs = NULL, digits = 3L, ...)
+\method{print}{summary.brma_samples}(x, probs = NULL, digits = 3L, ...)
+\method{print}{brma_samples_list}(x, digits = 3L, ...)
 }
 \arguments{
 \item{object, x}{A prediction, its summary or a named component list.}
 \item{probs}{Distinct probabilities in the unit interval. The default uses
 the probabilities stored with the prediction. For a computed summary,
 select from the interval columns already present.}
+\item{digits}{Number of decimal places for printed values.}
 \item{row.names}{Optional row names for one output data frame.}
 \item{optional, stringsAsFactors}{Standard data frame coercion options.}
 \item{format}{One long table or a named list mirroring the component hierarchy.}
@@ -44,7 +45,7 @@ available. Missing interval columns at a leaf are returned as numeric
 }
 \value{
 Matrix and data frame coercions of a prediction return the draws.
-A summary contains component, parameter, mean, median and interval columns.
+A summary contains component, parameter, mean, standard deviation and interval columns.
 The summary data frame and component-list tables contain these numeric
 statistics. Printing returns its input invisibly.
 }

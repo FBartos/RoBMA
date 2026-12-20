@@ -1156,10 +1156,11 @@ as.data.frame.BayesTools_hypothesis_BF <- function(x, row.names = NULL, optional
   out
 }
 
-print.BayesTools_hypothesis_BF <- function(x, ...) {
-  dots <- list(...)
-  digits <- if (is.null(dots$digits)) 3L else dots$digits
-  dots$digits <- NULL
+print.BayesTools_hypothesis_BF <- function(x, digits = 3L, scientific = TRUE, ...) {
+  digits <- .validate_digits(digits)
+  .flag(scientific, "scientific")
+  dots <- .check_print_dots(list(...), summary_args = c("logBF", "BF01", "conditional"))
+  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
   raw <- unclass(x)
   attributes(raw) <- list(names = names(raw), row.names = attr(x, "row.names"), class = "data.frame")
   label <- attr(x, "bf_label", exact = TRUE)
@@ -1175,7 +1176,8 @@ print.BayesTools_hypothesis_BF <- function(x, ...) {
   if ("BF" %in% names(tab) && !is.null(label) && nzchar(label)) {
     names(tab)[names(tab) == "BF"] <- label
   }
-  display <- .format_robma_table(tab, digits = digits, rename = TRUE, bf_inclusion = FALSE)
+  display <- .format_robma_table(tab, digits = digits, rename = TRUE, bf_inclusion = FALSE,
+                                 scientific = scientific, na = na_str)
   if ("Alternative" %in% names(display)) names(display)[names(display) == "Alternative"] <- "Alternative:"
   if ("Null" %in% names(display)) names(display)[names(display) == "Null"] <- "Null:"
   .print_formatted_table(display, default_row_names = FALSE, dots = dots)
@@ -1186,8 +1188,8 @@ print.BayesTools_hypothesis_BF <- function(x, ...) {
   if (length(footnotes)) cat(footnotes, sep = "\n")
   pairwise <- attr(x, "pairwise", exact = TRUE)
   if (!is.null(pairwise)) {
-    cat("\nPairwise comparisons:\n")
-    do.call(print, c(list(pairwise, digits = digits), dots))
+    cat("\nPairwise comparisons\n")
+    do.call(print, c(list(pairwise, digits = digits, scientific = scientific), dots))
   }
   invisible(x)
 }

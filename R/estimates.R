@@ -221,7 +221,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 }
 
 pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NULL,
-                               transform = NULL, probs = c(.025, .975), conditional = FALSE, ...) {
+                               transform = NULL, probs = c(.025, .5, .975), conditional = FALSE, ...) {
   a <- .analysis(object)
   .postfit_dots(list(...), "pooled_effect.brma()", character(), depth = "marginal", fixed = TRUE)
   mu <- .location(a)
@@ -236,7 +236,7 @@ pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NU
                    mixture = list(location = pooled, scale = .pooled_scale(a), transform = conversion))
 }
 
-pooled_heterogeneity.brma <- function(object, probs = c(.025, .975), conditional = FALSE,
+pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditional = FALSE,
                                       component = "all", ...) {
   a <- .analysis(object)
   .postfit_dots(list(...), "pooled_heterogeneity.brma()", character(), depth = "marginal", fixed = TRUE)
@@ -476,7 +476,7 @@ fitted.brma <- function(object, unit = "estimate", conditioning_depth = "margina
 }
 
 blup.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, transform = NULL,
-                      probs = c(.025, .975), ...) {
+                      probs = c(.025, .5, .975), ...) {
   a <- .analysis(object)
   dots <- .postfit_dots(list(...), "blup()", "conditional", depth = "estimate", fixed = TRUE)
   values <- .est_effect(.blup_draws(a, bias_adjusted), a, output_measure, transform)
@@ -486,7 +486,7 @@ blup.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, tran
 }
 
 true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, transform = NULL,
-                              probs = c(.025, .975), ...) {
+                              probs = c(.025, .5, .975), ...) {
   blup(object, bias_adjusted = bias_adjusted, output_measure = output_measure,
        transform = transform, probs = probs, ...)
 }
@@ -535,7 +535,7 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
   list(rows = rows, labels = labels[rows])
 }
 
-ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
+ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
                        component = "all", simplify = TRUE, expand = TRUE, ...) {
   a <- .analysis(object)
   dots <- .postfit_dots(list(...), "ranef()", "conditional")
@@ -549,9 +549,9 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
   }
   component_draws <- function(x, prefix, labels = .study_names(a), key = NULL) {
     component <- if (is.null(key)) "random" else paste0("random/", key)
-    title <- if (is.null(key)) "Random Effects:" else if (is.null(a$mv)) {
-      if (key == "cluster") "Cluster-Level Random Effects:" else "Estimate-Level Random Effects:"
-    } else paste("Random Effects:", key)
+    title <- if (is.null(key)) "Random Effects" else if (is.null(a$mv)) {
+      if (key == "cluster") "Cluster-Level Random Effects" else "Estimate-Level Random Effects"
+    } else paste0("Random Effects (", key, ")")
     .estimate_result(a, x, paste0(prefix, "[", labels, "]"), component, title, probs, conditional)
   }
   if (length(a$mv$blocks)) {
@@ -837,7 +837,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .975),
   do.call(cbind, result)
 }
 
-summary_heterogeneity.brma <- function(object, probs = c(.025, .975), component = "all", ...) {
+summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), component = "all", ...) {
   a <- .analysis(object)
   .no_dots(...)
   probs <- .estimate_probs(probs, allow_repeated=TRUE)
@@ -897,7 +897,8 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .975), component 
 .heterogeneity_table <- function(measures, probs, component) {
   result <- do.call(rbind, lapply(measures, function(x) {
     x <- x[!is.na(x)]
-    values <- c(Mean = if (length(x)) mean(x) else NA_real_, Median = stats::median(x))
+    values <- c(Mean = if (length(x)) mean(x) else NA_real_,
+                SD = if (length(x)) stats::sd(x) else NA_real_)
     if (length(probs)) values <- c(values, stats::setNames(stats::quantile(x, probs, names = FALSE),
                                                           as.character(probs)))
     values
@@ -914,28 +915,29 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .975), component 
             class = "summary_heterogeneity.brma")
 }
 
-print.summary_heterogeneity.brma <- function(x, ...) {
-  dots <- list(...)
-  digits <- if (is.null(dots$digits)) 3L else dots$digits
-  dots$digits <- NULL
+print.summary_heterogeneity.brma <- function(x, digits = 3L, ...) {
+  digits <- .validate_digits(digits)
+  dots <- .check_print_dots(list(...), summary_args = c("probs", "component"), extra_display = "scientific")
+  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
   hdr <- if (!is.null(x$component) && !identical(x$component, "heterogeneity")) {
-    paste0("Heterogeneity Estimates (", x$component, "):")
+    paste0("Heterogeneity Estimates (", x$component, ")")
   } else {
-    "Heterogeneity Estimates:"
+    "Heterogeneity Estimates"
   }
   cat("\n", hdr, "\n", sep = "")
-  display <- .format_robma_table(x$estimates, digits = digits, rename = FALSE)
+  display <- .format_robma_table(x$estimates, digits = digits, rename = FALSE, na = na_str)
   .print_formatted_table(display, default_row_names = TRUE, dots = dots)
   notes <- attr(x$estimates, "footnotes", exact = TRUE)
   if (length(notes)) cat(notes, sep = "\n")
   invisible(x)
 }
 
-print.summary_heterogeneity.brma_list <- function(x, ...) {
+print.summary_heterogeneity.brma_list <- function(x, digits = 3L, ...) {
+  digits <- .validate_digits(digits)
   for (id in names(x)) {
     item <- x[[id]]
     if (is.null(item$component) || identical(item$component, "heterogeneity")) item$component <- id
-    print(item, ...)
+    print(item, digits = digits, ...)
   }
   invisible(x)
 }

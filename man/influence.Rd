@@ -47,8 +47,8 @@ vif(object, ...)
 \method{vif}{brma}(object, posterior_correlation = TRUE, max_samples = Inf, ...,
   probs = NULL, include_samples = FALSE)
 
-\method{print}{dfbetas.brma}(x, ...)
-\method{print}{covratio.brma}(x, ...)
+\method{print}{dfbetas.brma}(x, digits = 3L, ...)
+\method{print}{covratio.brma}(x, digits = 3L, ...)
 \method{print}{infl.brma}(x, digits = 3, ...)
 \method{print}{vif.brma}(x, digits = 3, ...)
 \method{as.data.frame}{dfbetas.brma}(x, row.names = NULL, optional = FALSE,
