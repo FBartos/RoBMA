@@ -1,0 +1,1149 @@
+// JAGS distributions, vector functions, RoBMA module, and BayesTools proposal hook.
+#include "selection_event.h"
+
+#include <function/VectorFunction.h>
+#include <distribution/VectorDist.h>
+#include <module/Module.h>
+#include <BayesTools_cpp20.hpp>
+
+using namespace rm::sel;
+
+namespace {
+class Selected final: public jags::VectorDist {
+public:
+  explicit Selected(bool conditioned=false)
+      : VectorDist(conditioned ? "drmconditioned" : "drmselected",
+                   conditioned ? static_cast<unsigned int>(arg_idx(SelectionArg::kCountConditioned))
+                               : static_cast<unsigned int>(arg_idx(SelectionArg::kCountUnconditioned))) {}
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  bool checkParameterLength(const Index& len) const override {
+    return SelectionArgs::check_lengths(len);
+  }
+  bool checkParameterValue(const Args& p, const Index& len) const override {
+    return SelectionArgs::check_values(p, len);
+  }
+  unsigned long length(const Index& len) const override {
+    return len[arg_idx(SelectionArg::kMean)];
+  }
+  double logDensity(const double *x, jags::PDFType, const Args& p, const Index& len) const override {
+    const SelectionArgs sa = SelectionArgs::from_args(p);
+    const Event event{static_cast<int>(len[arg_idx(SelectionArg::kMean)]),
+                      static_cast<int>(len[arg_idx(SelectionArg::kWeights)]), sa};
+    return event.logpdf(x, sa);
+  }
+  void randomSample(double*,const Args&,const Index&,jags::RNG*) const override {
+    throw std::logic_error("drmselected requires observed outcomes");
+  }
+  void support(double* lo,double* hi,const Args&,const Index& len) const override {
+    std::fill(lo,lo+len[0],-infinity);
+    std::fill(hi,hi+len[0],infinity);
+  }
+};
+
+class Project final: public jags::VectorFunction {
+public:
+  Project(): VectorFunction("rmproject",2) {}
+  bool checkParameterLength(const Index& len) const override {
+    return len.size()==2 && len[1]>0 && len[0]==len[1]*len[1];
+  }
+  unsigned long length(const Index& len,const Args&) const override { return len[1]; }
+  void evaluate(double *value,const Args& arg,const Index& len) const override {
+    Vec out=Gaussian(int(len[1]),arg[0],true).transform(arg[1]);
+    std::copy(out.begin(),out.end(),value);
+  }
+};
+
+// Packed lower-triangular Cholesky of S = sum_{q=0}^{M-1} w[q] * K_q
+// (singular-safe, matching Gaussian(..., singular = true) identically).
+// Separating factor computation (rmchol) from application (rmapply) lets JAGS's
+// DAG cache L across innovation updates without re-factorizing.
+class BlockChol final: public jags::VectorFunction {
+  static unsigned long dim_of(const Index& len) {
+    if (len.size() != 2 || len[0] == 0 || len[1] == 0 || (len[1] % len[0]) != 0) return 0;
+    const unsigned long mm = len[1] / len[0];
+    const unsigned long m = static_cast<unsigned long>(std::llround(std::sqrt(static_cast<double>(mm))));
+    return (m > 0 && m * m == mm) ? m : 0;
+  }
+public:
+  BlockChol(): VectorFunction("rmchol", 2) {}
+  bool checkParameterLength(const Index& len) const override { return dim_of(len) > 0; }
+  unsigned long length(const Index& len, const Args&) const override {
+    const unsigned long m = dim_of(len);
+    return m * (m + 1) / 2;
+  }
+  void evaluate(double *value, const Args& arg, const Index& len) const override {
+    const int M = static_cast<int>(len[0]);
+    const int m = static_cast<int>(dim_of(len));
+    const std::size_t mm = static_cast<std::size_t>(m) * static_cast<std::size_t>(m);
+    const double* w = arg[0];
+    const double* K = arg[1];
+    double diag_stack[64];
+    Vec diag_heap;
+    double* diag_s = (m <= 64) ? diag_stack : (diag_heap.resize(m), diag_heap.data());
+
+    const int packed = m * (m + 1) / 2;
+    std::fill(value, value + packed, 0.0);
+    for (int q = 0; q < M; ++q) {
+      const double wq = w[q];
+      if (wq == 0.0) continue;
+      const double* Kq = K + static_cast<std::size_t>(q) * mm;
+      for (int i = 0; i < m; ++i) {
+        double* row = value + (i * (i + 1)) / 2;
+        for (int j = 0; j <= i; ++j) {
+          row[j] += wq * Kq[i + m * j];
+        }
+      }
+    }
+    for (int i = 0; i < m; ++i) diag_s[i] = value[(i * (i + 1)) / 2 + i];
+
+    const double eps = std::numeric_limits<double>::epsilon();
+    for (int i = 0; i < m; ++i) {
+      double* row_i = value + (i * (i + 1)) / 2;
+      for (int j = 0; j <= i; ++j) {
+        const double* row_j = value + (j * (j + 1)) / 2;
+        double z = row_i[j];
+        for (int k = 0; k < j; ++k) z -= row_i[k] * row_j[k];
+        if (j == i) {
+          const double tol = 64.0 * m * eps * diag_s[i];
+          if (std::abs(z) <= tol) row_i[i] = 0.0;
+          else if (!(z > 0.0)) throw std::domain_error("Singular Gaussian sampling block");
+          else row_i[i] = std::sqrt(z);
+        } else {
+          const double ljj = row_j[j];
+          if (ljj > 0.0) row_i[j] = z / ljj;
+          else if (std::abs(z) > 64.0 * m * eps * std::sqrt(std::max(0.0, diag_s[i] * diag_s[j]))) {
+            throw std::domain_error("Inconsistent zero conditional variance");
+          } else {
+            row_i[j] = 0.0;
+          }
+        }
+      }
+    }
+  }
+};
+
+class ApplyChol final: public jags::VectorFunction {
+public:
+  ApplyChol(): VectorFunction("rmapply", 2) {}
+  bool checkParameterLength(const Index& len) const override {
+    return len.size() == 2 && len[1] > 0 && len[0] == len[1] * (len[1] + 1) / 2;
+  }
+  unsigned long length(const Index& len, const Args&) const override { return len[1]; }
+  void evaluate(double *value, const Args& arg, const Index& len) const override {
+    const int m = static_cast<int>(len[1]);
+    const double* L = arg[0];
+    const double* z = arg[1];
+    for (int i = 0; i < m; ++i) {
+      const double* row = L + (i * (i + 1)) / 2;
+      double acc = 0.0;
+      for (int j = 0; j <= i; ++j) acc += row[j] * z[j];
+      value[i] = acc;
+    }
+  }
+};
+
+inline std::uint64_t dbl_bits(double x) {
+  std::uint64_t b = 0;
+  std::memcpy(&b, &x, sizeof(b));
+  return b;
+}
+
+struct UniSelSlot {
+  double loc = 0.0;
+  double prec = 0.0;
+  double se = 0.0;
+  std::uint64_t cut_sig = 0;
+  int C = 0;
+  std::uint16_t mask = 0;
+  double cuts[15];
+  double sf[15];
+  double cdf_v[15];
+  bool valid = false;
+};
+
+constexpr std::size_t kUniCacheMask = 16383u;
+
+inline double uni_active_normalizer(double loc, double prec, double se, const double* cutoff,
+                                    int C, std::uint64_t cut_sig, const int* act, int K,
+                                    const double* aw, std::uint16_t need_mask) {
+  if (K == 0) return aw[0];
+  if (C <= 15) {
+    thread_local UniSelSlot slots[kUniCacheMask + 1u];
+    std::uint64_t h = cut_sig ^ (dbl_bits(loc) * 0x9e3779b97f4a7c15ULL);
+    h ^= (dbl_bits(prec) * 0xbf58476d1ce4e5b9ULL);
+    h ^= (dbl_bits(se) * 0x94d049bb133111ebULL);
+    h ^= (h >> 30);
+    h *= 0xbf58476d1ce4e5b9ULL;
+    h ^= (h >> 27);
+    UniSelSlot& s = slots[h & kUniCacheMask];
+    bool hit = s.valid && s.C == C && s.cut_sig == cut_sig && s.loc == loc && s.prec == prec && s.se == se;
+    if (hit) {
+      for (int j = 0; j < C; ++j) {
+        if (s.cuts[j] != cutoff[j]) { hit = false; break; }
+      }
+    }
+    std::uint16_t missing;
+    if (hit) {
+      missing = static_cast<std::uint16_t>(need_mask & ~s.mask);
+    } else {
+      s.loc = loc;
+      s.prec = prec;
+      s.se = se;
+      s.cut_sig = cut_sig;
+      s.C = C;
+      s.mask = 0;
+      std::memcpy(s.cuts, cutoff, static_cast<std::size_t>(C) * sizeof(double));
+      s.valid = true;
+      missing = need_mask;
+    }
+    if (missing != 0u) {
+      const double sd_inv = std::sqrt(prec);
+      for (int t = 0; t < K; ++t) {
+        const int c = act[t];
+        const std::uint16_t bit = static_cast<std::uint16_t>(1u << c);
+        if ((missing & bit) == 0u) continue;
+        const double zc = (cutoff[c] * se - loc) * sd_inv;
+        if (zc > 0.0) {
+          const double sf_c = 0.5 * std::erfc(zc * kInvSqrt2);
+          s.sf[c] = sf_c;
+          s.cdf_v[c] = 1.0 - sf_c;
+        } else {
+          const double cdf_c = 0.5 * std::erfc(-zc * kInvSqrt2);
+          s.cdf_v[c] = cdf_c;
+          s.sf[c] = 1.0 - cdf_c;
+        }
+      }
+      s.mask = static_cast<std::uint16_t>(s.mask | missing);
+    }
+    if (K == 1) {
+      const int c0 = act[0];
+      return aw[0] >= aw[1]
+          ? aw[1] + (aw[0] - aw[1]) * s.sf[c0]
+          : aw[0] + (aw[1] - aw[0]) * s.cdf_v[c0];
+    }
+    int prev = act[0];
+    double Z = aw[0] * s.sf[prev];
+    for (int t = 1; t < K; ++t) {
+      const int c = act[t];
+      const double p = (s.sf[c] < 0.5) ? (s.sf[c] - s.sf[prev]) : (s.cdf_v[prev] - s.cdf_v[c]);
+      if (p > 0.0) Z += aw[t] * p;
+      prev = c;
+    }
+    Z += aw[K] * s.cdf_v[prev];
+    return Z;
+  }
+  const double sd_inv = std::sqrt(prec);
+  if (K == 1) {
+    const double zc = (loc - cutoff[act[0]] * se) * sd_inv;
+    return aw[0] >= aw[1]
+        ? aw[1] + (aw[0] - aw[1]) * cdf(zc)
+        : aw[0] + (aw[1] - aw[0]) * cdf(-zc);
+  }
+  const double z0 = (cutoff[act[0]] * se - loc) * sd_inv;
+  double sf_prev, cdf_prev;
+  if (z0 > 0.0) { sf_prev = 0.5 * std::erfc(z0 * kInvSqrt2); cdf_prev = 1.0 - sf_prev; }
+  else { cdf_prev = 0.5 * std::erfc(-z0 * kInvSqrt2); sf_prev = 1.0 - cdf_prev; }
+  double Z = aw[0] * sf_prev;
+  for (int t = 1; t < K; ++t) {
+    const double zc = (cutoff[act[t]] * se - loc) * sd_inv;
+    double sf_c, cdf_c;
+    if (zc > 0.0) { sf_c = 0.5 * std::erfc(zc * kInvSqrt2); cdf_c = 1.0 - sf_c; }
+    else { cdf_c = 0.5 * std::erfc(-zc * kInvSqrt2); sf_c = 1.0 - cdf_c; }
+    const double p = (zc > 0.0) ? (sf_c - sf_prev) : (cdf_prev - cdf_c);
+    if (p > 0.0) Z += aw[t] * p;
+    sf_prev = sf_c;
+    cdf_prev = cdf_c;
+  }
+  Z += aw[K] * cdf_prev;
+  return Z;
+}
+
+// Native vector distribution for independent (or per-cluster) univariate
+// selected-Normal observations. Replaces O(N * B) JAGS nodes (z, prob, dcat,
+// truncated dnorm, or Poisson zeros trick) with one exact vectorized node.
+class UniSelected final: public jags::VectorDist {
+public:
+  UniSelected(): VectorDist("drmunisel", 8) {}
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  bool checkParameterLength(const Index& len) const override {
+    return len.size() == 8 && len[0] > 0 && len[1] == len[0] && len[2] == len[0] &&
+           len[3] >= 1 && len[4] == len[3] + 1 && len[5] == len[0] &&
+           len[6] == len[0] && len[7] == len[0];
+  }
+  bool checkParameterValue(const Args& p, const Index& len) const override {
+    const unsigned long M = len[0];
+    const unsigned long C = len[3];
+    const unsigned long B = len[4];
+    const double* loc = p[0];
+    const double* prec = p[1];
+    const double* se = p[2];
+    const double* cutoff = p[3];
+    const double* w = p[4];
+    const double* reg = p[5];
+    const double* elig = p[6];
+    const double* power = p[7];
+    bool any_pos_w = false;
+    for (unsigned long b = 0; b < B; ++b) {
+      if (!std::isfinite(w[b]) || w[b] < 0.0) return false;
+      if (w[b] > 0.0) any_pos_w = true;
+    }
+    if (!any_pos_w) return false;
+    for (unsigned long j = 0; j < C; ++j) {
+      if (!std::isfinite(cutoff[j])) return false;
+      if (j > 0 && !(cutoff[j - 1] > cutoff[j])) return false;
+    }
+    for (unsigned long i = 0; i < M; ++i) {
+      if (!std::isfinite(loc[i]) || !std::isfinite(prec[i]) || !(prec[i] > 0.0) ||
+          !std::isfinite(se[i]) || !(se[i] > 0.0) || !std::isfinite(power[i]) || power[i] < 0.0 ||
+          !std::isfinite(reg[i]) || !std::isfinite(elig[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  unsigned long length(const Index& len) const override { return len[0]; }
+  double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
+    const int M = static_cast<int>(len[0]);
+    const int C = static_cast<int>(len[3]);
+    const int B = static_cast<int>(len[4]);
+    const double* loc = p[0];
+    const double* prec = p[1];
+    const double* se = p[2];
+    const double* cutoff = p[3];
+    const double* w = p[4];
+    const double* reg = p[5];
+    const double* elig = p[6];
+    const double* power = p[7];
+
+    int act_s[16];
+    double aw_s[17], log_w_s[17];
+    std::vector<int> act_h;
+    Vec aw_h, log_w_h;
+    int* act = (C <= 16) ? act_s : (act_h.resize(static_cast<std::size_t>(C)), act_h.data());
+    double* aw = (B <= 17) ? aw_s : (aw_h.resize(static_cast<std::size_t>(B)), aw_h.data());
+    double* log_w = (B <= 17) ? log_w_s : (log_w_h.resize(static_cast<std::size_t>(B)), log_w_h.data());
+    int K = 0;
+    std::uint16_t need_mask = 0;
+    aw[0] = w[0];
+    log_w[0] = (w[0] > 0.0) ? std::log(w[0]) : -infinity;
+    for (int j = 0; j < C; ++j) {
+      log_w[j + 1] = (w[j + 1] > 0.0) ? std::log(w[j + 1]) : -infinity;
+      if (w[j + 1] != aw[K]) {
+        act[K] = j;
+        if (C <= 15) need_mask = static_cast<std::uint16_t>(need_mask | (1u << j));
+        aw[++K] = w[j + 1];
+      }
+    }
+    const bool constant_w = (K == 0);
+    std::uint64_t cut_sig = 1469598103934665603ULL;
+    if (!constant_w) {
+      for (int j = 0; j < C; ++j) {
+        cut_sig ^= dbl_bits(cutoff[j]);
+        cut_sig *= 1099511628211ULL;
+      }
+    }
+
+    static const double log2pi = std::log(2.0 * pi);
+    double total = 0.0;
+    for (int i = 0; i < M; ++i) {
+      const double pw = power[i];
+      if (pw == 0.0) continue;
+      const double d = x[i] - loc[i];
+      double ll = -0.5 * (log2pi - std::log(prec[i]) + d * d * prec[i]);
+      if (elig[i] != 0.0 && !constant_w) {
+        const int r = static_cast<int>(std::llround(reg[i])) - 1;
+        if (r < 0 || r >= B) return -infinity;
+        const double lwr = log_w[r];
+        if (!std::isfinite(lwr)) return -infinity;
+        const double Z = uni_active_normalizer(loc[i], prec[i], se[i], cutoff, C, cut_sig, act, K, aw, need_mask);
+        double log_Z;
+        if (Z > 1e-300) {
+          log_Z = std::log(Z);
+        } else {
+          // Exact log-domain fallback under extreme tail underflow.
+          const double sd_inv = std::sqrt(prec[i]);
+          double max_lt = -infinity;
+          double lt_stack[16];
+          Vec lt_heap;
+          double* lt = (B <= 16) ? lt_stack : (lt_heap.resize(static_cast<std::size_t>(B)), lt_heap.data());
+          for (int b = 0; b < B; ++b) {
+            if (!std::isfinite(log_w[b])) { lt[b] = -infinity; continue; }
+            double lp;
+            if (b == 0) {
+              const double z0 = (cutoff[0] * se[i] - loc[i]) * sd_inv;
+              lp = pnorm5(-z0, 0.0, 1.0, 1, 1);
+            } else if (b == C) {
+              const double zc = (cutoff[C - 1] * se[i] - loc[i]) * sd_inv;
+              lp = pnorm5(zc, 0.0, 1.0, 1, 1);
+            } else {
+              const double z_hi = (cutoff[b - 1] * se[i] - loc[i]) * sd_inv;
+              const double z_lo = (cutoff[b] * se[i] - loc[i]) * sd_inv;
+              lp = log_phi_interval(z_lo, z_hi);
+            }
+            lt[b] = log_w[b] + lp;
+            if (lt[b] > max_lt) max_lt = lt[b];
+          }
+          if (!std::isfinite(max_lt)) return -infinity;
+          double s_exp = 0.0;
+          for (int b = 0; b < B; ++b) {
+            if (std::isfinite(lt[b])) s_exp += std::exp(lt[b] - max_lt);
+          }
+          log_Z = max_lt + std::log(s_exp);
+        }
+        ll += lwr - log_Z;
+      }
+      total += pw * ll;
+    }
+    return total;
+  }
+  void randomSample(double*, const Args&, const Index&, jags::RNG*) const override {
+    throw std::logic_error("drmunisel requires observed outcomes");
+  }
+  void support(double* lo, double* hi, const Args&, const Index& len) const override {
+    std::fill(lo, lo + len[0], -infinity);
+    std::fill(hi, hi + len[0], infinity);
+  }
+};
+
+// Exact rotated two-component multivariate normal distribution:
+//   x ~ MVN(mean, V + a * I + b * 1 1^T)
+// where V = Q diag(lam) Q^T (Q orthogonal; pass length-1 Q when V is diagonal)
+// and u = Q^T 1. O(m) for diagonal V (length-1 Q); O(m^2) when rotating dense Q.
+// Cancellation-free quadratic form works down to a = 0, b = 0.
+class MvEig2 final: public jags::VectorDist {
+public:
+  MvEig2(): VectorDist("drmmv_eig2", 6) {}
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  bool checkParameterLength(const Index& len) const override {
+    if (len.size() != 6 || len[0] == 0) return false;
+    const unsigned long m = len[0];
+    return (len[1] == 1 || len[1] == m * m) && len[2] == m && len[3] == m &&
+           len[4] == 1 && len[5] == 1;
+  }
+  bool checkParameterValue(const Args& p, const Index& len) const override {
+    const unsigned long m = len[0];
+    const double a = p[4][0], b = p[5][0];
+    if (!std::isfinite(a) || a < 0.0 || !std::isfinite(b) || b < 0.0) return false;
+    for (unsigned long i = 0; i < m; ++i) {
+      if (!std::isfinite(p[0][i]) || !std::isfinite(p[2][i]) || !std::isfinite(p[3][i])) return false;
+      if (!(p[2][i] + a > 0.0)) return false;
+    }
+    return true;
+  }
+  unsigned long length(const Index& len) const override { return len[0]; }
+  double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
+    const int m = static_cast<int>(len[0]);
+    const double* mean = p[0];
+    const double* Q = p[1];
+    const bool has_Q = (len[1] == static_cast<unsigned long>(m) * static_cast<unsigned long>(m));
+    const double* lam = p[2];
+    const double* u = p[3];
+    const double a = p[4][0];
+    const double b = p[5][0];
+
+    double z_stack[64], r_stack[64];
+    Vec z_heap, r_heap;
+    double* z = (m <= 64) ? z_stack : (z_heap.resize(m), z_heap.data());
+    if (!has_Q) {
+      for (int i = 0; i < m; ++i) z[i] = x[i] - mean[i];
+    } else {
+      double* r = (m <= 64) ? r_stack : (r_heap.resize(m), r_heap.data());
+      for (int i = 0; i < m; ++i) r[i] = x[i] - mean[i];
+      for (int j = 0; j < m; ++j) {
+        const double* col = Q + static_cast<std::size_t>(j) * static_cast<std::size_t>(m);
+        double acc = 0.0;
+        for (int i = 0; i < m; ++i) acc += col[i] * r[i];
+        z[j] = acc;
+      }
+    }
+
+    double logdet = 0.0, s_uu = 0.0, s_uz = 0.0;
+    for (int i = 0; i < m; ++i) {
+      const double di = lam[i] + a;
+      if (!(di > 0.0)) return -infinity;
+      const double inv_di = 1.0 / di;
+      logdet += std::log(di);
+      s_uu += u[i] * u[i] * inv_di;
+      s_uz += u[i] * z[i] * inv_di;
+    }
+    const double denom = 1.0 + b * s_uu;
+    if (!(denom > 0.0)) return -infinity;
+    logdet += std::log(denom);
+    const double c = (b > 0.0) ? (s_uz / denom) : 0.0;
+    double quad = b * c * c;
+    for (int i = 0; i < m; ++i) {
+      const double diff = z[i] - b * c * u[i];
+      quad += (diff * diff) / (lam[i] + a);
+    }
+    static const double log2pi = std::log(2.0 * pi);
+    return -0.5 * (static_cast<double>(m) * log2pi + logdet + quad);
+  }
+  void randomSample(double*, const Args&, const Index&, jags::RNG*) const override {
+    throw std::logic_error("drmmv_eig2 requires observed outcomes");
+  }
+  void support(double* lo, double* hi, const Args&, const Index& len) const override {
+    std::fill(lo, lo + len[0], -infinity);
+    std::fill(hi, hi + len[0], infinity);
+  }
+};
+
+// Compact exact Schur-Woodbury multivariate normal distribution for crossed
+// random effects with optional phylogenetic/known-R correlation:
+//   x ~ MVN(mean, diag(v + w0) + w1 Z Z^T + S (w2 I_G + w3 R_G) S^T)
+// where R_G = U_R diag(lam_R) U_R^T is pre-decomposed on the compact G x G
+// species/group space (never passing observation-level m x m matrices to JAGS).
+struct GroupedFactorCache {
+  int m = 0, K = 0, G = 0;
+  bool has_R = false, has_S = false, use_cinv = false, valid = false;
+  bool struct_valid = false, p_valid = false, cinv_valid = false;
+  double w0 = 0.0, w1 = 0.0, w2 = 0.0, w3 = 0.0;
+  double p_w0 = -1.0, p_w1 = -1.0;
+  double c_w2 = -1.0, c_w3 = -1.0;
+  std::uint64_t data_sig = 0;
+  double logdet_A = 0.0, logdet_C = 0.0, logdet_total = 0.0;
+  Vec v_data, z_raw, s_raw, U_raw, lam_data;
+  std::vector<int> z_idx, s_idx;
+  std::vector<int> st_off, st_rows;
+  Vec U_row;   // G x G row-major copy of U_R (so row i of U_R is contiguous!)
+  Vec P_mat;   // G x G symmetric S^T A^-1 S (cached by w0, w1)
+  Vec C_inv;   // G x G lower-triangle of (w2 I + w3 R)^-1 (cached by w2, w3)
+  Vec d_inv, sigma, s_eig, L_B;
+  // Reused scratch buffers to avoid allocations across calls:
+  Vec t_k, c_k, q_g, v_g, u_g, w_row;
+};
+
+inline std::uint64_t grouped_data_sig(int m, int G, bool has_R, const double* v,
+                                      const double* z_id, const double* s_id,
+                                      const double* U_R, const double* lam_R) {
+  std::uint64_t h = 1469598103934665603ULL;
+  auto mix = [&](std::uint64_t x) { h ^= x; h *= 1099511628211ULL; };
+  mix(static_cast<std::uint64_t>(m));
+  mix(static_cast<std::uint64_t>(G));
+  mix(static_cast<std::uint64_t>(has_R ? 1 : 0));
+  for (int i = 0; i < m; ++i) {
+    mix(dbl_bits(v[i]));
+    mix(dbl_bits(z_id[i]));
+    mix(dbl_bits(s_id[i]));
+  }
+  if (has_R) {
+    for (int g = 0; g < G; ++g) mix(dbl_bits(lam_R[g]));
+    const std::size_t GG = static_cast<std::size_t>(G) * static_cast<std::size_t>(G);
+    mix(dbl_bits(U_R[0]));
+    mix(dbl_bits(U_R[GG / 2]));
+    mix(dbl_bits(U_R[GG - 1]));
+  }
+  return h;
+}
+
+inline bool grouped_struct_eq(GroupedFactorCache& c, int m, int K, int G, bool has_R,
+                              std::uint64_t sig, const double* v, const double* z_id,
+                              const double* s_id, const double* U_R, const double* lam_R) {
+  if (!c.struct_valid || c.m != m || c.K != K || c.G != G || c.has_R != has_R || c.data_sig != sig) {
+    return false;
+  }
+  const std::size_t mb = static_cast<std::size_t>(m) * sizeof(double);
+  if (std::memcmp(c.v_data.data(), v, mb) != 0) return false;
+  if (std::memcmp(c.z_raw.data(), z_id, mb) != 0) return false;
+  if (std::memcmp(c.s_raw.data(), s_id, mb) != 0) return false;
+  if (has_R) {
+    const std::size_t gb = static_cast<std::size_t>(G) * sizeof(double);
+    if (std::memcmp(c.lam_data.data(), lam_R, gb) != 0) return false;
+    if (std::memcmp(c.U_raw.data(), U_R, static_cast<std::size_t>(G) * gb) != 0) return false;
+  }
+  return true;
+}
+
+class MvGrouped final: public jags::VectorDist {
+public:
+  MvGrouped(): VectorDist("drmmv_grouped", 10) {}
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  bool checkParameterLength(const Index& len) const override {
+    if (len.size() != 10 || len[0] == 0) return false;
+    const unsigned long m = len[0];
+    if (len[1] != m || len[2] != m || len[3] != m) return false;
+    if (len[6] != 1 || len[7] != 1 || len[8] != 1 || len[9] != 1) return false;
+    if (len[4] == 1 && len[5] == 1) return true;
+    return len[5] >= 1 && len[4] == len[5] * len[5];
+  }
+  bool checkParameterValue(const Args& p, const Index& len) const override {
+    const unsigned long m = len[0];
+    const double w0 = p[6][0], w1 = p[7][0], w2 = p[8][0], w3 = p[9][0];
+    if (!std::isfinite(w0) || w0 < 0.0 || !std::isfinite(w1) || w1 < 0.0 ||
+        !std::isfinite(w2) || w2 < 0.0 || !std::isfinite(w3) || w3 < 0.0) return false;
+    for (unsigned long i = 0; i < m; ++i) {
+      if (!std::isfinite(p[0][i]) || !std::isfinite(p[1][i]) || !(p[1][i] + w0 > 0.0)) return false;
+    }
+    return true;
+  }
+  unsigned long length(const Index& len) const override { return len[0]; }
+  double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
+    const int m = static_cast<int>(len[0]);
+    const double* mean = p[0];
+    const double* v = p[1];
+    const double* z_id = p[2];
+    const double* s_id = p[3];
+    const double* U_R = p[4];
+    const double* lam_R = p[5];
+    const bool has_R = (len[4] > 1 || (len[5] == 1 && len[4] == 1 && lam_R[0] >= 0.0 && U_R[0] != 0.0));
+    const double w0 = p[6][0], w1 = p[7][0], w2 = p[8][0], w3 = p[9][0];
+
+    int K = 0, G = 0;
+    for (int i = 0; i < m; ++i) {
+      const int zi = static_cast<int>(std::llround(z_id[i]));
+      const int si = static_cast<int>(std::llround(s_id[i]));
+      if (zi < 1 || si < 1) return -infinity;
+      if (zi > K) K = zi;
+      if (si > G) G = si;
+    }
+    if (has_R && static_cast<int>(len[5]) != G) return -infinity;
+
+    const std::uint64_t sig = grouped_data_sig(m, G, has_R, v, z_id, s_id, U_R, lam_R);
+    thread_local GroupedFactorCache slots[8];
+    GroupedFactorCache& c = slots[sig & 7u];
+    const bool struct_hit = grouped_struct_eq(c, m, K, G, has_R, sig, v, z_id, s_id, U_R, lam_R);
+    const bool hit = struct_hit && c.valid &&
+                     c.w0 == w0 && c.w1 == w1 && c.w2 == w2 && c.w3 == w3;
+    if (!hit) {
+      c.valid = false;
+      if (!struct_hit) {
+        c.struct_valid = false;
+        c.p_valid = false;
+        c.cinv_valid = false;
+        c.v_data.assign(v, v + m);
+        c.z_raw.assign(z_id, z_id + m);
+        c.s_raw.assign(s_id, s_id + m);
+        c.z_idx.resize(m);
+        c.s_idx.resize(m);
+        std::vector<int> counts(K, 0);
+        for (int i = 0; i < m; ++i) {
+          c.z_idx[i] = static_cast<int>(std::llround(z_id[i])) - 1;
+          c.s_idx[i] = static_cast<int>(std::llround(s_id[i])) - 1;
+          ++counts[c.z_idx[i]];
+        }
+        c.st_off.assign(K + 1, 0);
+        for (int k = 0; k < K; ++k) c.st_off[k + 1] = c.st_off[k] + counts[k];
+        c.st_rows.resize(m);
+        std::vector<int> pos = c.st_off;
+        for (int i = 0; i < m; ++i) c.st_rows[pos[c.z_idx[i]]++] = i;
+        if (has_R) {
+          const std::size_t GG = static_cast<std::size_t>(G) * static_cast<std::size_t>(G);
+          c.lam_data.assign(lam_R, lam_R + G);
+          c.U_raw.assign(U_R, U_R + GG);
+          c.U_row.resize(GG);
+          for (int col = 0; col < G; ++col) {
+            const double* ucol = U_R + static_cast<std::size_t>(col) * static_cast<std::size_t>(G);
+            for (int row = 0; row < G; ++row) {
+              c.U_row[static_cast<std::size_t>(row) * static_cast<std::size_t>(G) + static_cast<std::size_t>(col)] = ucol[row];
+            }
+          }
+        } else {
+          c.lam_data.clear();
+          c.U_raw.clear();
+          c.U_row.clear();
+        }
+        c.m = m; c.K = K; c.G = G; c.has_R = has_R;
+        c.data_sig = sig;
+        c.struct_valid = true;
+      }
+      c.w0 = w0; c.w1 = w1; c.w2 = w2; c.w3 = w3;
+      c.has_S = (w2 > 0.0) || (has_R && w3 > 0.0);
+
+      // Step 1: recompute A^-1 and P = S^T A^-1 S ONLY when (w0, w1) change.
+      if (!c.p_valid || c.p_w0 != w0 || c.p_w1 != w1) {
+        c.p_valid = false;
+        c.d_inv.resize(m);
+        c.sigma.assign(K, 0.0);
+        double logdet_A = 0.0;
+        for (int i = 0; i < m; ++i) {
+          const double di = v[i] + w0;
+          if (!(di > 0.0)) return -infinity;
+          c.d_inv[i] = 1.0 / di;
+          logdet_A += std::log(di);
+          c.sigma[c.z_idx[i]] += c.d_inv[i];
+        }
+        if (w1 > 0.0) {
+          for (int k = 0; k < K; ++k) logdet_A += std::log(1.0 + w1 * c.sigma[k]);
+        }
+        c.logdet_A = logdet_A;
+        const std::size_t GG = static_cast<std::size_t>(G) * static_cast<std::size_t>(G);
+        c.P_mat.assign(GG, 0.0);
+        for (int i = 0; i < m; ++i) {
+          const std::size_t s = static_cast<std::size_t>(c.s_idx[i]);
+          c.P_mat[s + static_cast<std::size_t>(G) * s] += c.d_inv[i];
+        }
+        if (w1 > 0.0) {
+          Vec sp_w(G, 0.0);
+          std::vector<int> touched;
+          touched.reserve(16);
+          for (int k = 0; k < K; ++k) {
+            touched.clear();
+            for (int ptr = c.st_off[k]; ptr < c.st_off[k + 1]; ++ptr) {
+              const int i = c.st_rows[ptr];
+              const int s = c.s_idx[i];
+              if (sp_w[s] == 0.0) touched.push_back(s);
+              sp_w[s] += c.d_inv[i];
+            }
+            const double sc = w1 / (1.0 + w1 * c.sigma[k]);
+            for (std::size_t a = 0; a < touched.size(); ++a) {
+              const int sa = touched[a];
+              const double wa = sc * sp_w[sa];
+              for (std::size_t b = 0; b <= a; ++b) {
+                const int sb = touched[b];
+                const double delta = wa * sp_w[sb];
+                const int r0 = std::max(sa, sb), c0 = std::min(sa, sb);
+                c.P_mat[static_cast<std::size_t>(r0) + static_cast<std::size_t>(G) * static_cast<std::size_t>(c0)] -= delta;
+              }
+            }
+            for (int s : touched) sp_w[s] = 0.0;
+          }
+          for (int j = 0; j < G; ++j) {
+            for (int i = j + 1; i < G; ++i) {
+              c.P_mat[static_cast<std::size_t>(j) + static_cast<std::size_t>(G) * static_cast<std::size_t>(i)] =
+                  c.P_mat[static_cast<std::size_t>(i) + static_cast<std::size_t>(G) * static_cast<std::size_t>(j)];
+            }
+          }
+        }
+        c.p_w0 = w0; c.p_w1 = w1; c.p_valid = true;
+      }
+
+      if (!c.has_S) {
+        c.use_cinv = false;
+        c.logdet_total = c.logdet_A;
+      } else {
+        const std::size_t GG = static_cast<std::size_t>(G) * static_cast<std::size_t>(G);
+        c.s_eig.resize(G);
+        c.L_B.assign(GG, 0.0);
+        // Check if C = w2 I + w3 R is well-conditioned strictly PD -> fast C^-1 + P path!
+        bool pd_C = false;
+        if (has_R && w3 > 0.0) {
+          double mn = infinity, mx = 0.0;
+          for (int g = 0; g < G; ++g) {
+            const double ev = w2 + w3 * lam_R[g];
+            if (ev < mn) mn = ev;
+            if (ev > mx) mx = ev;
+          }
+          pd_C = (mn > 0.0 && mn > 1e-12 * mx);
+        }
+        if (pd_C) {
+          c.use_cinv = true;
+          if (!c.cinv_valid || c.c_w2 != w2 || c.c_w3 != w3) {
+            c.C_inv.assign(GG, 0.0);
+            c.w_row.resize(G);
+            double ldc = 0.0;
+            Vec inv_ev(G);
+            for (int g = 0; g < G; ++g) {
+              const double ev = w2 + w3 * lam_R[g];
+              ldc += std::log(ev);
+              inv_ev[g] = 1.0 / ev;
+            }
+            c.logdet_C = ldc;
+            // Lower triangle of C^-1 = U_R diag(inv_ev) U_R^T using contiguous row-major U_row!
+            for (int j = 0; j < G; ++j) {
+              const double* uj = c.U_row.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(G);
+              for (int k = 0; k < G; ++k) c.w_row[k] = uj[k] * inv_ev[k];
+              double* out_col = c.C_inv.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(G);
+              for (int i = j; i < G; ++i) {
+                const double* ui = c.U_row.data() + static_cast<std::size_t>(i) * static_cast<std::size_t>(G);
+                double dot = 0.0;
+                for (int k = 0; k < G; ++k) dot += ui[k] * c.w_row[k];
+                out_col[i] = dot;
+              }
+            }
+            c.c_w2 = w2; c.c_w3 = w3; c.cinv_valid = true;
+          }
+          for (int j = 0; j < G; ++j) {
+            const std::size_t off = static_cast<std::size_t>(j) * static_cast<std::size_t>(G);
+            for (int i = j; i < G; ++i) {
+              c.L_B[off + static_cast<std::size_t>(i)] = c.C_inv[off + static_cast<std::size_t>(i)] +
+                                                         c.P_mat[off + static_cast<std::size_t>(i)];
+            }
+          }
+        } else if (!has_R || w3 == 0.0) {
+          c.use_cinv = false;
+          const double sw2 = std::sqrt(w2);
+          std::fill(c.s_eig.begin(), c.s_eig.end(), sw2);
+          for (int j = 0; j < G; ++j) {
+            for (int i = j; i < G; ++i) {
+              const std::size_t idx = static_cast<std::size_t>(i) + static_cast<std::size_t>(G) * static_cast<std::size_t>(j);
+              c.L_B[idx] = (i == j ? 1.0 : 0.0) + w2 * c.P_mat[idx];
+            }
+          }
+        } else {
+          // Exact boundary fallback (w2 == 0 with singular R): B = I + L_C^T P L_C >= I.
+          c.use_cinv = false;
+          for (int g = 0; g < G; ++g) c.s_eig[g] = std::sqrt(std::max(0.0, w2 + w3 * lam_R[g]));
+          Vec T(GG, 0.0);
+          for (int col = 0; col < G; ++col) {
+            const double* ucol = U_R + static_cast<std::size_t>(col) * static_cast<std::size_t>(G);
+            double* tcol = T.data() + static_cast<std::size_t>(col) * static_cast<std::size_t>(G);
+            for (int k = 0; k < G; ++k) {
+              const double uk = ucol[k];
+              if (uk == 0.0) continue;
+              const double* pcol = c.P_mat.data() + static_cast<std::size_t>(k) * static_cast<std::size_t>(G);
+              for (int i = 0; i < G; ++i) tcol[i] += pcol[i] * uk;
+            }
+          }
+          for (int j = 0; j < G; ++j) {
+            const double sj = c.s_eig[j];
+            const double* tcol = T.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(G);
+            for (int i = j; i < G; ++i) {
+              const double si = c.s_eig[i];
+              double val = 0.0;
+              if (si > 0.0 && sj > 0.0) {
+                const double* ucol = U_R + static_cast<std::size_t>(i) * static_cast<std::size_t>(G);
+                double dot = 0.0;
+                for (int k = 0; k < G; ++k) dot += ucol[k] * tcol[k];
+                val = si * sj * dot;
+              }
+              c.L_B[static_cast<std::size_t>(i) + static_cast<std::size_t>(G) * static_cast<std::size_t>(j)] =
+                  (i == j ? 1.0 : 0.0) + val;
+            }
+          }
+        }
+        // In-place lower Cholesky of symmetric PD matrix stored column-major in c.L_B.
+        double logdet_B = 0.0;
+        for (int j = 0; j < G; ++j) {
+          double* col_j = c.L_B.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(G);
+          double diag = col_j[j];
+          for (int k = 0; k < j; ++k) {
+            const double ljk = c.L_B[static_cast<std::size_t>(j) + static_cast<std::size_t>(G) * static_cast<std::size_t>(k)];
+            diag -= ljk * ljk;
+          }
+          if (!(diag > 0.0)) return -infinity;
+          const double ljj = std::sqrt(diag);
+          col_j[j] = ljj;
+          logdet_B += 2.0 * std::log(ljj);
+          const double inv_ljj = 1.0 / ljj;
+          for (int i = j + 1; i < G; ++i) {
+            double z = col_j[i];
+            for (int k = 0; k < j; ++k) {
+              const double* col_k = c.L_B.data() + static_cast<std::size_t>(k) * static_cast<std::size_t>(G);
+              z -= col_k[i] * col_k[j];
+            }
+            col_j[i] = z * inv_ljj;
+          }
+        }
+        c.logdet_total = c.logdet_A + (c.use_cinv ? c.logdet_C : 0.0) + logdet_B;
+      }
+      c.valid = true;
+    }
+
+    // Fast O(m + G^2) quadratic form evaluation (hits cache on all location moves!).
+    c.t_k.assign(K, 0.0);
+    c.c_k.assign(K, 0.0);
+    for (int i = 0; i < m; ++i) {
+      c.t_k[c.z_idx[i]] += (x[i] - mean[i]) * c.d_inv[i];
+    }
+    double quad_A = 0.0;
+    if (w1 > 0.0) {
+      for (int k = 0; k < K; ++k) {
+        const double ck = (w1 * c.t_k[k]) / (1.0 + w1 * c.sigma[k]);
+        c.c_k[k] = ck;
+        quad_A += (ck * ck) / w1;
+      }
+    }
+    if (c.has_S) c.q_g.assign(G, 0.0);
+    for (int i = 0; i < m; ++i) {
+      const double diff = (x[i] - mean[i]) - c.c_k[c.z_idx[i]];
+      const double wdiff = diff * c.d_inv[i];
+      quad_A += diff * wdiff;
+      if (c.has_S) c.q_g[c.s_idx[i]] += wdiff;
+    }
+    double quad = quad_A;
+    if (c.has_S) {
+      if (c.use_cinv) {
+        // Solve L_H u = q directly (ZERO U_R^T q matvec!).
+        c.u_g = c.q_g;
+      } else {
+        c.v_g.resize(G);
+        if (!has_R || w3 == 0.0) {
+          const double sw2 = c.s_eig[0];
+          for (int g = 0; g < G; ++g) c.v_g[g] = sw2 * c.q_g[g];
+        } else {
+          for (int g = 0; g < G; ++g) {
+            const double sg = c.s_eig[g];
+            if (sg == 0.0) { c.v_g[g] = 0.0; continue; }
+            const double* ucol = U_R + static_cast<std::size_t>(g) * static_cast<std::size_t>(G);
+            double dot = 0.0;
+            for (int k = 0; k < G; ++k) dot += ucol[k] * c.q_g[k];
+            c.v_g[g] = sg * dot;
+          }
+        }
+        c.u_g = c.v_g;
+      }
+      double quad_S = 0.0;
+      for (int j = 0; j < G; ++j) {
+        const double* col_j = c.L_B.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(G);
+        const double uj = c.u_g[j] / col_j[j];
+        c.u_g[j] = uj;
+        quad_S += uj * uj;
+        for (int i = j + 1; i < G; ++i) c.u_g[i] -= col_j[i] * uj;
+      }
+      quad = std::max(0.0, quad_A - quad_S);
+    }
+    static const double log2pi = std::log(2.0 * pi);
+    return -0.5 * (static_cast<double>(m) * log2pi + c.logdet_total + quad);
+  }
+  void randomSample(double*, const Args&, const Index&, jags::RNG*) const override {
+    throw std::logic_error("drmmv_grouped requires observed outcomes");
+  }
+  void support(double* lo, double* hi, const Args&, const Index& len) const override {
+    std::fill(lo, lo + len[0], -infinity);
+    std::fill(hi, hi + len[0], infinity);
+  }
+};
+
+// Deterministic packed lower-triangular Cholesky of a general MV covariance block:
+//   M[i, j] = known[i, j] + sum_q w[q] * s_{q, i} * s_{q, j} * K_q[i, j]
+// JAGS caches this deterministic node automatically across all location moves,
+// eliminating dense total[i,j] nodes, inverse(), and LAPACK dsyev inside dmnorm.
+class BlockCovChol final: public jags::VectorFunction {
+  static unsigned long dim_of(const Index& len) {
+    if (len.size() != 4 || len[0] == 0 || len[1] == 0 || len[2] != len[0] * len[1]) return 0;
+    const unsigned long m = static_cast<unsigned long>(std::llround(std::sqrt(static_cast<double>(len[0]))));
+    if (m == 0 || m * m != len[0]) return 0;
+    if (len[3] != m && len[3] != m * len[1]) return 0;
+    return m;
+  }
+public:
+  BlockCovChol(): VectorFunction("rmblockchol", 4) {}
+  bool checkParameterLength(const Index& len) const override { return dim_of(len) > 0; }
+  unsigned long length(const Index& len, const Args&) const override {
+    const unsigned long m = dim_of(len);
+    return m * (m + 1) / 2;
+  }
+  void evaluate(double* value, const Args& arg, const Index& len) const override {
+    const int m = static_cast<int>(dim_of(len));
+    const int M = static_cast<int>(len[1]);
+    const std::size_t mm = static_cast<std::size_t>(m) * static_cast<std::size_t>(m);
+    const double* known = arg[0];
+    const double* w = arg[1];
+    const double* K = arg[2];
+    const double* sd = arg[3];
+    const bool per_kernel = (len[3] == static_cast<unsigned long>(m) * static_cast<unsigned long>(M));
+    const int packed = m * (m + 1) / 2;
+
+    for (int i = 0; i < m; ++i) {
+      double* row = value + (i * (i + 1)) / 2;
+      for (int j = 0; j <= i; ++j) row[j] = known[i + m * j];
+    }
+    for (int q = 0; q < M; ++q) {
+      const double wq = w[q];
+      if (wq == 0.0) continue;
+      const double* Kq = K + static_cast<std::size_t>(q) * mm;
+      const double* sq = per_kernel ? (sd + static_cast<std::size_t>(q) * static_cast<std::size_t>(m)) : sd;
+      for (int i = 0; i < m; ++i) {
+        const double wsi = wq * sq[i];
+        if (wsi == 0.0) continue;
+        double* row = value + (i * (i + 1)) / 2;
+        for (int j = 0; j <= i; ++j) {
+          row[j] += wsi * sq[j] * Kq[i + m * j];
+        }
+      }
+    }
+    for (int i = 0; i < m; ++i) {
+      double* row_i = value + (i * (i + 1)) / 2;
+      for (int j = 0; j <= i; ++j) {
+        const double* row_j = value + (j * (j + 1)) / 2;
+        double z = row_i[j];
+        for (int k = 0; k < j; ++k) z -= row_i[k] * row_j[k];
+        if (j == i) {
+          if (!(z > 0.0) || !std::isfinite(z)) {
+            std::fill(value, value + packed, std::numeric_limits<double>::quiet_NaN());
+            return;
+          }
+          row_i[i] = std::sqrt(z);
+        } else {
+          row_i[j] = z / row_j[j];
+        }
+      }
+    }
+  }
+};
+
+class MvChol final: public jags::VectorDist {
+public:
+  MvChol(): VectorDist("drmmvchol", 2) {}
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  bool checkParameterLength(const Index& len) const override {
+    return len.size() == 2 && len[0] > 0 && len[1] == len[0] * (len[0] + 1) / 2;
+  }
+  bool checkParameterValue(const Args& p, const Index& len) const override {
+    const unsigned long m = len[0];
+    const unsigned long packed = len[1];
+    for (unsigned long i = 0; i < m; ++i) {
+      if (!std::isfinite(p[0][i])) return false;
+    }
+    for (unsigned long k = 0; k < packed; ++k) {
+      if (!std::isfinite(p[1][k])) return false;
+    }
+    for (unsigned long i = 0; i < m; ++i) {
+      if (!(p[1][(i * (i + 1)) / 2 + i] > 0.0)) return false;
+    }
+    return true;
+  }
+  unsigned long length(const Index& len) const override { return len[0]; }
+  double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
+    const int m = static_cast<int>(len[0]);
+    const double* mean = p[0];
+    const double* L = p[1];
+    double u_stack[64];
+    Vec u_heap;
+    double* u = (m <= 64) ? u_stack : (u_heap.resize(m), u_heap.data());
+    double logdet = 0.0, quad = 0.0;
+    for (int i = 0; i < m; ++i) {
+      const double* row = L + (i * (i + 1)) / 2;
+      double v = x[i] - mean[i];
+      for (int j = 0; j < i; ++j) v -= row[j] * u[j];
+      const double lii = row[i];
+      const double ui = v / lii;
+      u[i] = ui;
+      logdet += 2.0 * std::log(lii);
+      quad += ui * ui;
+    }
+    static const double log2pi = std::log(2.0 * pi);
+    return -0.5 * (static_cast<double>(m) * log2pi + logdet + quad);
+  }
+  void randomSample(double*, const Args&, const Index&, jags::RNG*) const override {
+    throw std::logic_error("drmmvchol requires observed outcomes");
+  }
+  void support(double* lo, double* hi, const Args&, const Index& len) const override {
+    std::fill(lo, lo + len[0], -infinity);
+    std::fill(hi, hi + len[0], infinity);
+  }
+};
+
+// Deterministic dense MV covariance block assembler:
+//   M[i, j] = known[i, j] + sum_q w[q] * s_{q, i} * s_{q, j} * K_q[i, j]
+// Eliminates O(m^2) JAGS scalar inner/M deterministic nodes in selection blocks.
+class BlockCov final: public jags::VectorFunction {
+  static unsigned long dim_of(const Index& len) {
+    if (len.size() != 4 || len[0] == 0 || len[1] == 0 || len[2] != len[0] * len[1]) return 0;
+    const unsigned long m = static_cast<unsigned long>(std::llround(std::sqrt(static_cast<double>(len[0]))));
+    if (m == 0 || m * m != len[0]) return 0;
+    if (len[3] != 1 && len[3] != m && len[3] != m * len[1]) return 0;
+    return m;
+  }
+public:
+  BlockCov(): VectorFunction("rmblockcov", 4) {}
+  bool checkParameterLength(const Index& len) const override { return dim_of(len) > 0; }
+  bool checkParameterValue(const Args& arg, const Index& len) const override {
+    for (int k = 0; k < 4; ++k) {
+      for (unsigned long i = 0; i < len[k]; ++i) {
+        if (!std::isfinite(arg[k][i])) return false;
+      }
+    }
+    for (unsigned long i = 0; i < len[3]; ++i) {
+      if (!(arg[3][i] >= 0.0)) return false;
+    }
+    return true;
+  }
+  unsigned long length(const Index& len, const Args&) const override { return len[0]; }
+  void evaluate(double* value, const Args& arg, const Index& len) const override {
+    const int m = static_cast<int>(dim_of(len));
+    const int M = static_cast<int>(len[1]);
+    const std::size_t mm = static_cast<std::size_t>(m) * static_cast<std::size_t>(m);
+    const double* known = arg[0];
+    const double* w = arg[1];
+    const double* K = arg[2];
+    const double* sd = arg[3];
+    const bool scalar_sd = (len[3] == 1);
+    const bool per_kernel = (len[3] == static_cast<unsigned long>(m) * static_cast<unsigned long>(M));
+    std::copy_n(known, mm, value);
+    for (int q = 0; q < M; ++q) {
+      const double wq = w[q];
+      if (wq == 0.0) continue;
+      const double* Kq = K + static_cast<std::size_t>(q) * mm;
+      if (scalar_sd) {
+        const double ws2 = wq * sd[0] * sd[0];
+        if (ws2 == 0.0) continue;
+        for (std::size_t idx = 0; idx < mm; ++idx) {
+          if (Kq[idx] != 0.0) value[idx] += ws2 * Kq[idx];
+        }
+      } else {
+        const double* sq = per_kernel ? (sd + static_cast<std::size_t>(q) * static_cast<std::size_t>(m)) : sd;
+        for (int j = 0; j < m; ++j) {
+          const double wsj = wq * sq[j];
+          if (wsj == 0.0) continue;
+          const std::size_t off = static_cast<std::size_t>(j) * static_cast<std::size_t>(m);
+          for (int i = 0; i < m; ++i) {
+            const double kij = Kq[off + static_cast<std::size_t>(i)];
+            if (kij != 0.0) value[off + static_cast<std::size_t>(i)] += wsj * sq[i] * kij;
+          }
+        }
+      }
+    }
+  }
+};
+
+class Module final: public jags::Module {
+public:
+  Module(): jags::Module("RoBMA") {
+    insert(new Selected);
+    insert(new Selected(true));
+    insert(new UniSelected);
+    insert(new MvEig2);
+    insert(new MvGrouped);
+    insert(new MvChol);
+    insert(new Project);
+    insert(new BlockChol);
+    insert(new BlockCovChol);
+    insert(new BlockCov);
+    insert(new ApplyChol);
+  }
+  ~Module() override {
+    unload();
+    for(auto f:functions()) delete f;
+    for(auto d:distributions()) delete d;
+  }
+};
+Module module;
+} // namespace
+
+extern "C" bt_status_t rm_eval_selection_proposal(
+    void* /*user_data*/,
+    const double* value,
+    int64_t value_len,
+    const double* const* parents,
+    const int64_t* parent_lens,
+    int32_t n_parents,
+    bt_proposal_grid_v1* grid,
+    double* out_log_density,
+    bt_error_v1* err) noexcept {
+  return bt::guard_abi(err, [&]() {
+    if (!value || value_len <= 0 || !parents || !parent_lens || !grid || !out_log_density ||
+        (n_parents != 9 && n_parents != 12)) {
+      throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Invalid selection proposal hook arguments.");
+    }
+    if (grid->struct_size < sizeof(bt_proposal_grid_v1)) {
+      throw bt::Error(BT_ERR_ABI_MISMATCH, "Incompatible BayesTools proposal grid ABI.");
+    }
+    Args p;
+    Index len;
+    p.reserve(static_cast<std::size_t>(n_parents));
+    len.reserve(static_cast<std::size_t>(n_parents));
+    for (int32_t k = 0; k < n_parents; ++k) {
+      if (!parents[k] || parent_lens[k] <= 0) {
+        throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Invalid selection proposal parent vector.");
+      }
+      p.push_back(parents[k]);
+      len.push_back(static_cast<unsigned long>(parent_lens[k]));
+    }
+    if (!SelectionArgs::check_lengths(len) ||
+        static_cast<unsigned long>(value_len) != len[arg_idx(SelectionArg::kMean)]) {
+      throw bt::Error(BT_ERR_DIMENSION_MISMATCH, "Selection proposal hook parameter length mismatch.");
+    }
+    if (!SelectionArgs::check_values(p, len)) {
+      *out_log_density = -infinity;
+      return;
+    }
+    const SelectionArgs sa = SelectionArgs::from_args(p);
+    const Event event{static_cast<int>(len[arg_idx(SelectionArg::kMean)]),
+                      static_cast<int>(len[arg_idx(SelectionArg::kWeights)]), sa};
+    rm::Surrogate request{{grid->mean_step, grid->var_step, grid->log_weight_step, grid->max_rules}};
+    const double result = event.proposal_logpdf(value, sa, request);
+    if (request.used) grid->used_surrogate = 1;
+    *out_log_density = result;
+  });
+}
+

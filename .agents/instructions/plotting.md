@@ -2,7 +2,58 @@
 
 Use this guide for plot APIs, plot data, and base/ggplot renderers.
 
-## Architecture
+## Active rewrite contract
+
+Every drawing operation, including lines, histograms and single-backend plots,
+has a data-only route through `prepare_plot()`. The `bt_prepare_plot()` generic
+delegates to that same resolver for fitted models and marginal results.
+The numerical tables are plain versioned R records. Never retain callbacks,
+environments, active graphics objects, model handles or a fit. The R adapter
+`as_metafor_forest()` is a separate interface that keeps R callbacks for use
+by metafor. For a portable forest, resolve coordinate transformations and
+custom tick labels during preparation.
+
+- `R/plot-draw.R`, `R/plot-bias.R`, `R/plot-bridge.R`, `R/plot-panels.R`, and
+  `R/plot-selectors.R` own the preparation and drawing dispatch, model cells,
+  density and diagnostic layers, observed publication-bias panels, overlays,
+  and `bt_plot_spec` / `ggplot2::autoplot()` adapters (built on the shared
+  BayesTools plotting core). Occupied models are calculated over all gates
+  before selecting rows. Preserve chain and coordinate identity separately from
+  legend text. Continuous densities and atom probabilities remain separate. Use
+  the same probability scale for the main chart, its prior and any overlaid
+  spikes.
+- `R/marginal.R` supplies factor cell declarations to the projection and
+  prior paths. Mixed interactions retain treatment reference cells when an
+  exchangeable factor contributes. Use `R/prior-display.R` for prior-only
+  models, joint prior requests and publication mechanisms.
+- `R/plots-core.R`, `R/plots-draw.R`, `R/plots-forest.R`, `R/plots-funnel.R`,
+  and `R/plots-regplot.R` own study-level displays. Product-rule funnels
+  concern one independent new estimate at each standard error. Conditioned
+  source variance moves its candidate mean, integrated variance enters its
+  normalizer, and the reported standard error determines its selection cut.
+  Average variances within occupied models for plug-in contours. Invert the
+  posterior mixture CDF for predictive contours. A multi-member best-result
+  rule requires a publication design. Keep regression sampling intervals
+  separate from this hypothetical single-estimate target.
+- `R/zplot.R` owns the histogram, fitted and extrapolated density layers.
+  Each layer resolves its own numerical settings during preparation.
+  Draw the supplied bins and curves directly, including both one-sided
+  values at jumps. A direct zplot does not request undisplayed summaries.
+
+Both renderers must use the same statistical results. Keep device-dependent
+layout and style in the renderer. Verify numerical targets independently,
+exercise both live calls and detached records, then redraw in a fresh
+process without a fit or RNG changes. The focused tests are in
+`tests/testthat/test-graphics*.R`, `test-plots.R`, `test-prior-display.R`
+and `test-zplot*.R`. Snapshot approval remains a release activity.
+
+## Historical implementation notes
+
+The references below document earlier numerical targets and their original
+implementation. Where an old helper, interface or policy differs, the
+active rewrite contract above applies.
+
+### Architecture
 
 Resolve each random-effect quantity on the requested predictor scale before
 selecting or describing its prior. `plot_prior()` and `print_prior()` use
@@ -56,8 +107,7 @@ priors by mechanism (no bias, selection models, PET/PEESE). Individual rows
 retain declared prior order, including null priors. BayesTools renders the
 resulting probabilities and cells.
 
-Do not introduce this layering for a trivial plot that has only one backend, and
-do not force unrelated plot families into one abstraction.
+Keep each family’s data separate, including simple and single-backend displays.
 
 When supported, `as_data = TRUE` returns the computed data without drawing.
 Both renderers must use the same computed values. Base methods return

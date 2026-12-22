@@ -1,0 +1,606 @@
+# Resolve the whole owner or the whole scalar name. Substituting
+# fragments would also rename predictors or levels containing that text.
+.component_coordinate <- function(mv, label, public = FALSE) {
+  map <- mv$component_map
+  if (is.null(map) || !length(label)) return(label)
+  plain <- .label_strip_mu(label)
+  prefix <- if (identical(label, plain)) "" else "(mu) "
+  for (j in which(map$label != map$key)) {
+    source <- if (public) map$key[j] else c(map$id[j], map$label[j])
+    target <- if (public) map$label[j] else map$key[j]
+    for (alias in source) {
+      owner <- paste0(alias, ": ")
+      if (startsWith(plain, owner)) {
+        return(paste0(prefix, target, ": ", substring(plain, nchar(owner) + 1L)))
+      }
+      fields <- c("tau", "tau2", "tau2_prop")
+      field <- match(plain, paste0(fields, "(", alias, ")"))
+      if (!is.na(field)) return(paste0(prefix, fields[field], "(", target, ")"))
+    }
+  }
+  label
+}
+
+.scalar_target <- function(a, label, standardized, component = "auto") {
+  if (is.null(.scale_reference(a, label))) label <- .component_coordinate(a$mv, label)
+  plain <- .label_strip_mu(label)
+  tree <- .allocation_axis(a)
+  if (!is.null(tree)) {
+    key <- if (plain %in% c("tau", "tau2")) paste0(plain, "_total") else plain
+    if (key %in% names(tree$selectors) && (is.null(a$scale) || tree$selectors[[key]]$proportion)) {
+      if (!component %in% c("auto", "random", if (plain %in% c("tau", "tau2")) "scale")) {
+        .invalid("Use the random component for a variance allocation.")
+      }
+      return(.allocation_cases(a, tree, key))
+    }
+  }
+  local <- .component_fields(a)[[plain]]
+  if (!is.null(local)) return(.block_target(a, local, standardized, component))
+  block <- .block_label(a, label)
+  if (!is.null(block)) return(.block_target(a, block, standardized, component))
+  if (startsWith(label, "(mu) ")) {
+    ref_mu <- .parse_parameter_ref(label)
+    plain <- ref_mu$field
+    if (!is.null(ref_mu$owner) && (startsWith(plain, "tau") || startsWith(plain, "rho"))) {
+      if (!ref_mu$owner %in% c("split", "allocation", a$mv$component_plan$labels)) {
+        .invalid("Unknown random-effect owner.")
+      }
+      if (!ref_mu$key %in% c("tau_total", "tau2_total") &&
+          !(ref_mu$key %in% c("tau_prop", "tau2_prop") && !is.null(ref_mu$arg))) {
+        .invalid("Name a block for this coefficient.")
+      }
+      label <- plain
+    } else {
+      label <- .label_strip_mu(label)
+    }
+  }
+  if (label == "(log_tau) intercept") label <- "log_tau_intercept"
+  if (!is.null(a$component_scale)) {
+    root <- .scale_reference(a, label)
+    if (!is.null(root) && !length(root$root$axis_ids) && root$term == "intercept") {
+      if (!component %in% c("scale", "auto")) .invalid("Use the scale component for an SD intercept.")
+      return(.scale_target(a, root$key, standardized, root))
+    }
+  }
+  if (label %in% c("tau", "tau_total", "tau2", "tau2_total") && length(a$mv$switches) &&
+      !is.null(a$mv$component_plan) && is.null(.allocation_axis(a))) {
+    .unsupported("The total across gated nested variance splits")
+  }
+  if (component %in% c("mods", "location") && label %in% a$design$terms) return(NULL)
+  if (!label %in% .scalar_catalog(a)) return(NULL)
+  if (label %in% .exchangeable_labels(a$mv$structure)) {
+    if (!component %in% c("auto", "random")) .invalid("Use the random component for a correlation.")
+    return(.unit_target(a,a$mv$structure,label,label,standardized))
+  }
+  if (label %in% .rotation_labels(a)) {
+    if (!component %in% c("auto", "random")) .invalid("Use the random component for a correlation.")
+    if (!standardized) return(.rotated_correlation(a, label, FALSE))
+    if (!is.null(a$mv$structure$cor_id)) return(NULL)
+    label <- names(.cpc_labels(a$mv$structure))[1L]
+  }
+  if (!is.null(a$scale) && label %in% c("tau", "log_tau_intercept", "exp(intercept)")) {
+    if (!component %in% c("auto", "scale")) .invalid("The named quantity belongs to the scale model.")
+    return(.scale_target(a, label, standardized))
+  }
+  ref <- .parse_parameter_ref(label)
+  key <- ref$key
+  argument <- if (is.null(ref$arg)) label else ref$arg
+  component_type <- if (ref$family == "bias") "bias" else "random"
+  if (!component %in% c("auto", component_type, if (key %in% c("tau","tau2")) "scale")) {
+    .invalid("The named quantity belongs to another component.")
+  }
+  if (key == "rho") {
+    plan <- a$mv$structure
+    if (!is.null(plan$cor_id)) {
+      id <- plan$cor_id
+      rows <- .correlation_defined(a, id)
+      if (is.null(rows)) rows <- rep(TRUE, nrow(a$draws))
+      return(list(weights = setNames(1, label), gate = id, term = label, component = "random",
+                  cases = list(.scalar_case(id, a$priors[[id]], rows, 1)), power = 1L, offset = 0))
+    }
+    return(.cpc_target(a, label, standardized))
+  }
+  if (length(a$mv$structure$axis_ids) && component_type == "random") {
+    return(.axis_target(a, a$mv$structure, label, label, standardized))
+  }
+  power <- ref$power
+  branches <- list()
+  add <- function(id, law, rows, probability, include = TRUE, slope = 1, shift = 0, split = NULL) {
+    if (inherits(law,"bt_mixture")) {
+      choice <- a$fit$choices[[id]][[if (include) "on" else "off"]]
+      if (!length(choice)) .invalid("Missing component membership.")
+      for (k in seq_along(law$laws)) {
+        add(id,law$laws[[k]],rows & choice==k,probability*law$probability[k],include,slope,shift,split)
+      }
+      return(invisible(NULL))
+    }
+    # A separately gated allocation can have a nonzero null. It remains
+    # a nuisance law for a component SD even when that SD is conditioned.
+    direct <- identical(id, "rho") && identical(law, a$priors$rho)
+    allocation <- identical(split$id, "rho")
+    if (!is.null(a$nulls$rho) && (direct || allocation)) {
+      gate <- a$events[, "rho"]
+      mass <- a$model$inclusion[["rho"]]
+      for (on in c(TRUE, FALSE)) {
+        selected <- if (on) a$priors$rho else a$nulls$rho
+        if (allocation) split$law <- selected else law <- selected
+        branches[[length(branches) + 1L]] <<- .scalar_case(id, law, rows & (gate == on),
+          probability * if (on) mass else (1 - mass), include && (!direct || on), slope, shift, split)
+      }
+    } else {
+      branches[[length(branches) + 1L]] <<- .scalar_case(id, law, rows, probability, include, slope, shift, split)
+    }
+  }
+  all_rows <- rep(TRUE, nrow(a$draws))
+  zero <- prior("point", list(0))
+  gates <- a$mv$switches
+  plan <- a$mv$structure
+  blocks <- names(a$mv$blocks)
+  share <- key == "tau2_prop"
+  total <- key %in% c("tau_total", "tau2_total") || label %in% c("tau", "tau2")
+  labels <- if (!is.null(plan)) .sd_labels(plan) else if (length(blocks)) blocks else c("within", "between")
+  j <- if (identical(label, key)) NA_integer_ else match(argument, labels)
+  root <- a$priors$tau
+  proportion <- NULL
+  multiplier <- 1
+  if (component_type == "bias") {
+    for (i in seq_along(a$bias$kind)) {
+      selected <- a$bias$kind[i] == key
+      add(key, if (selected) a$bias$branches[[i]]$law else zero,
+          a$draws[, "bias_indicator"] == i, a$bias$prior[i], selected)
+    }
+  } else {
+    if (!is.na(j) && !is.null(plan)) {
+      if (!standardized && !is.null(plan$design) && !share && !endsWith(key, "_mult")) {
+        basis <- .random_basis(plan$design)
+        column <- .sd_columns(plan)[j]
+        if (any(basis[column, -column] != 0)) {
+          .density_stop("This random SD mixes coefficient axes. Use standardized_coefficients = TRUE.", kind = "method")
+        }
+        multiplier <- abs(basis[column, column])
+      }
+      if (.mean_variance_anchor(a)) {
+        ids <- paste0("share", seq_len(length(labels) - 1L))
+        alpha <- vapply(a$priors[ids], function(law) law$parameters$alpha, 0)
+        alpha <- c(alpha, a$priors[[ids[length(ids)]]]$parameters$beta)
+        proportion <- .allocation_share(list(ids = ids, alpha = alpha, order = seq_along(labels)), j)
+        multiplier <- multiplier * sqrt(.allocation_multiplier(plan))
+      }
+    } else if (!is.na(j) && length(labels) == 2L && !is.null(a$priors$rho)) {
+      proportion <- list(id = "rho", law = a$priors$rho, reverse = j == 1L)
+    }
+    if (length(gates) && !is.null(a$mv$component_plan)) .unsupported("A scalar projection of this allocation tree")
+    if (length(gates)) {
+      mass <- a$fit$model$inclusion[gates]
+      for (state in list(c(TRUE, TRUE), c(TRUE, FALSE), c(FALSE, TRUE), c(FALSE, FALSE))) {
+        probability <- prod(ifelse(state, mass, 1 - mass))
+        rows <- a$events[, gates[1L]] == state[1L] & a$events[, gates[2L]] == state[2L]
+        if (share) {
+          if (!any(state)) next
+          if (all(state)) {
+            add("rho", a$priors$rho, rows, probability, TRUE, if (j == 1L) -1 else 1, as.numeric(j == 1L))
+          } else add("rho", prior("point", list(as.numeric(state[j]))), rows, probability, FALSE)
+        } else if (total) {
+          split <- if (sum(state) == 1L) list(id = "rho", law = a$priors$rho, reverse = state[1L])
+          add("tau", if (any(state)) root else zero, rows, probability, any(state), split = split)
+        } else {
+          add("tau", if (state[j]) root else zero, rows, probability, state[j], split = proportion)
+        }
+      }
+    } else if (share || endsWith(key, "_mult")) {
+      rows <- .heterogeneity_event(a)
+      if (share) {
+        flip <- proportion$reverse
+        add(proportion$id, proportion$law, rows, 1, TRUE, if (flip) -1 else 1, as.numeric(flip))
+        if (!is.null(proportion$selected)) branches[[1L]]$allocation <- proportion
+      } else {
+        add("tau", prior("point", list(multiplier)), all_rows, 1, split = proportion)
+      }
+    } else {
+      m <- a$fit$model$inclusion[["tau"]]
+      add("tau", root, a$events[, "tau"], m, slope = multiplier, split = proportion)
+      if (m < 1) add("tau", a$nulls$tau, !a$events[, "tau"], 1 - m, FALSE,
+                     slope = multiplier, split = proportion)
+    }
+  }
+  list(weights = setNames(1, label), gate = label, term = label, component = component_type,
+       cases = branches, power = power, offset = 0)
+}
+
+.split_law <- function(split, at) {
+  BayesTools::bt_law_probability(split$law, at, if (split$reverse) -1 else 1, as.numeric(split$reverse))
+}
+
+.split_values <- function(split, draws) {
+  if (!is.null(split$selected)) {
+    weights <- if (isTRUE(split$independent)) draws[, split$id, drop = FALSE]^2 else .stick_weights(draws, split$id)
+    left <- rowSums(weights[, split$selected, drop = FALSE])
+    right <- rowSums(weights[, split$other, drop = FALSE])
+    return(left / (left + right))
+  }
+  u <- draws[, split$id]
+  if (split$reverse) 1 - u else u
+}
+
+.law_zero_order <- function(law) {
+  if (law$lower > 0) return(Inf)
+  if (law$lower < 0) return(1)
+  switch(law$distribution,
+    gamma = law$parameters$shape,
+    beta = law$parameters$alpha,
+    exponential = , uniform = , normal = , t = , cauchy = 1,
+    lognormal = , invgamma = , invchi = , invmoment = Inf,
+    moment = if (law$parameters$location == 0) 2 * law$parameters$order + 1 else 1,
+    if (is.finite(BayesTools::bt_log_density(law, 0))) 1 else Inf
+  )
+}
+
+.law_inv_moment <- function(law, power, slope = 1, shift = 0) {
+  # Evaluate E[(shift + slope * R)^(-power)] for a positive affine root.
+  lo <- law$lower
+  hi <- law$upper
+  if (is.finite(hi)) {
+    f <- function(r) {
+      t_val <- shift + slope * r
+      ifelse(t_val > 0, exp(BayesTools::bt_log_density(law, r) - power * log(t_val)), 0)
+    }
+    return(stats::integrate(f, lo, hi, rel.tol = 1e-8, abs.tol = 1e-12, subdivisions = 500L)$value)
+  }
+  unit <- BayesTools::bt_quantile(law, 0.5)
+  if (!is.finite(unit) || unit <= 0) unit <- 1
+  g <- function(u) {
+    r <- lo + unit * u / (1 - u)
+    jac <- unit / (1 - u)^2
+    t_val <- shift + slope * r
+    ifelse(t_val > 0, exp(BayesTools::bt_log_density(law, r) - power * log(t_val)) * jac, 0)
+  }
+  stats::integrate(g, 0, 1, rel.tol = 1e-8, abs.tol = 1e-12, subdivisions = 500L)$value
+}
+
+.law_variance_zero_density <- function(law, scale = 1) {
+  # Density of V = (scale * T)^2 at v = 0+, i.e. lim_{x -> 0+} f_T(x / scale) / (2 * scale * x).
+  order <- .law_zero_order(law)
+  if (order < 2) return(Inf)
+  if (order > 2) return(0)
+  eps <- 1e-8
+  if (is.finite(law$upper)) eps <- min(eps, 1e-4 * law$upper)
+  slope <- exp(BayesTools::bt_log_density(law, eps) - log(eps))
+  slope / (2 * scale^2)
+}
+
+.split_zero_asymptotic <- function(split) {
+  law <- split$law
+  rev_flag <- isTRUE(split$reverse)
+  if (!rev_flag) {
+    if (law$lower > 0) return(list(order = Inf, coeff = 0))
+    if (law$distribution == "beta") {
+      a <- law$parameters$alpha
+      b <- law$parameters$beta
+      x0 <- min(0.5, 0.5 * law$upper)
+      log_c <- BayesTools::bt_log_density(law, x0) - (a - 1) * log(x0) - (b - 1) * log1p(-x0)
+      return(list(order = a, coeff = exp(log_c)))
+    }
+    if (law$distribution == "gamma") {
+      a <- law$parameters$shape
+      r <- law$parameters$rate
+      x0 <- min(0.5, 0.5 * law$upper)
+      log_c <- BayesTools::bt_log_density(law, x0) - (a - 1) * log(x0) + r * x0
+      return(list(order = a, coeff = exp(log_c)))
+    }
+    ord <- .law_zero_order(law)
+    if (ord == 1) return(list(order = 1, coeff = exp(BayesTools::bt_log_density(law, 0))))
+    return(list(order = ord, coeff = 0))
+  }
+  if (law$upper < 1) return(list(order = Inf, coeff = 0))
+  if (law$distribution == "beta") {
+    a <- law$parameters$alpha
+    b <- law$parameters$beta
+    x0 <- max(0.5, 0.5 * (law$lower + 1))
+    log_c <- BayesTools::bt_log_density(law, x0) - (a - 1) * log(x0) - (b - 1) * log1p(-x0)
+    return(list(order = b, coeff = exp(log_c)))
+  }
+  if (law$distribution == "moment" && law$parameters$location == 1) {
+    return(list(order = 2 * law$parameters$order + 1, coeff = 0))
+  }
+  list(order = 1, coeff = exp(BayesTools::bt_log_density(law, 1)))
+}
+
+.split_zero_density <- function(state, power = 1L) {
+  split <- state$split
+  law <- state$law
+  k <- if (state$slope == 0) state$shift else state$slope
+  limits <- if (split$reverse) 1 - c(split$law$upper, split$law$lower) else c(split$law$lower, split$law$upper)
+  if (limits[1L] > 0) {
+    if (state$slope == 0) return(0)
+    if (power == 1L) {
+      f0 <- exp(BayesTools::bt_log_density(law, 0))
+      if (f0 == 0) return(0)
+      eu <- stats::integrate(function(u) .split_law(split, u)$density / sqrt(u),
+                             limits[1L], limits[2L], rel.tol = 1e-8, abs.tol = 1e-12)$value
+      return(f0 * eu / k)
+    }
+    fv0 <- .law_variance_zero_density(law, k)
+    if (fv0 == 0 || is.infinite(fv0)) return(fv0)
+    eu <- stats::integrate(function(u) .split_law(split, u)$density / u,
+                           limits[1L], limits[2L], rel.tol = 1e-8, abs.tol = 1e-12)$value
+    return(fv0 * eu)
+  }
+  asymp <- .split_zero_asymptotic(split)
+  alpha <- asymp$order
+  coeff <- asymp$coeff
+  if (state$slope == 0) {
+    # Fixed positive root T = k: Y = k * sqrt(U), V = Y^2 = k^2 * U.
+    if (power == 2L) {
+      if (alpha < 1) return(Inf)
+      if (alpha > 1) return(0)
+      return(coeff / k^2)
+    }
+    if (alpha < 0.5) return(Inf)
+    if (alpha > 0.5) return(0)
+    return(2 * coeff / k)
+  }
+  a_T <- .law_zero_order(law)
+  if (power == 1L) {
+    lead <- min(a_T, 2 * alpha)
+    if (lead < 1) return(Inf)
+    if (lead > 1) return(0)
+    if (a_T == 1 && 2 * alpha == 1) return(Inf)
+    if (2 * alpha == 1) {
+      return(2 * coeff * .law_inv_moment(law, 1) / k)
+    }
+    f0 <- exp(BayesTools::bt_log_density(law, 0))
+    eu <- if (split$law$distribution == "beta" && limits[2L] == 1) {
+      shape <- split$law$parameters
+      if (split$reverse) shape <- rev(shape)
+      exp(lbeta(shape[[1L]] - 0.5, shape[[2L]]) - lbeta(shape[[1L]], shape[[2L]]))
+    } else {
+      stats::integrate(function(t) {
+        u <- limits[2L] * t^2
+        2 * sqrt(limits[2L]) * .split_law(split, u)$density
+      }, 0, 1, rel.tol = 1e-8, abs.tol = 1e-12)$value
+    }
+    return(f0 * eu / k)
+  }
+  lead <- min(a_T / 2, alpha)
+  if (lead < 1) return(Inf)
+  if (lead > 1) return(0)
+  if (a_T == 2 && alpha == 1) return(Inf)
+  if (alpha == 1) {
+    return(coeff * .law_inv_moment(law, 2) / k^2)
+  }
+  fv0 <- .law_variance_zero_density(law, k)
+  eu <- if (split$law$distribution == "beta" && limits[2L] == 1) {
+    shape <- split$law$parameters
+    if (split$reverse) shape <- rev(shape)
+    exp(lbeta(shape[[1L]] - 1, shape[[2L]]) - lbeta(shape[[1L]], shape[[2L]]))
+  } else {
+    stats::integrate(function(u) .split_law(split, u)$density / u,
+                     0, limits[2L], rel.tol = 1e-8, abs.tol = 1e-12)$value
+  }
+  fv0 * eu
+}
+
+.multi_split_zero_density <- function(state, power = 1L) {
+  splits <- c(list(state$split, state$secondary), state$additional)
+  asymps <- lapply(splits, .split_zero_asymptotic)
+  alphas <- vapply(asymps, function(x) x$order, 0)
+  coeffs <- vapply(asymps, function(x) x$coeff, 0)
+  k <- if (state$slope == 0) state$shift else abs(state$slope)
+  a_T <- if (state$slope == 0) {
+    Inf
+  } else if (state$shift == 0) {
+    .law_zero_order(state$law)
+  } else {
+    r0 <- -state$shift / state$slope
+    if (r0 < state$law$lower || r0 > state$law$upper) Inf
+    else if (is.finite(BayesTools::bt_log_density(state$law, r0))) 1 else Inf
+  }
+  inv_moment_split <- function(sp, p) {
+    limits <- if (isTRUE(sp$reverse)) 1 - c(sp$law$upper, sp$law$lower) else c(sp$law$lower, sp$law$upper)
+    if (sp$law$distribution == "beta" && limits[1L] == 0 && limits[2L] == 1) {
+      sh <- sp$law$parameters
+      if (isTRUE(sp$reverse)) sh <- rev(sh)
+      return(exp(lbeta(sh[[1L]] - p, sh[[2L]]) - lbeta(sh[[1L]], sh[[2L]])))
+    }
+    stats::integrate(function(u) .split_law(sp, u)$density * u^(-p),
+                     limits[1L], limits[2L], rel.tol = 1e-8, abs.tol = 1e-12)$value
+  }
+  if (power == 2L) {
+    exps <- c(a_T / 2, alphas)
+    lead <- min(exps)
+    mult <- sum(abs(exps - lead) <= 1e-12)
+    if (lead < 1 || (lead == 1 && mult > 1L)) return(Inf)
+    if (lead > 1) return(0)
+    if (abs(a_T / 2 - 1) <= 1e-12) {
+      fv0 <- .law_variance_zero_density(state$law, k)
+      return(fv0 * prod(vapply(splits, inv_moment_split, 0, p = 1)))
+    }
+    m <- which.min(alphas)
+    t_inv2 <- if (state$slope == 0) 1 / k^2 else .law_inv_moment(state$law, 2, state$slope, state$shift)
+    others <- if (length(splits) > 1L) prod(vapply(splits[-m], inv_moment_split, 0, p = 1)) else 1
+    return(coeffs[m] * t_inv2 * others)
+  }
+  exps <- c(a_T, 2 * alphas)
+  lead <- min(exps)
+  mult <- sum(abs(exps - lead) <= 1e-12)
+  if (lead < 1 || (lead == 1 && mult > 1L)) return(Inf)
+  if (lead > 1) return(0)
+  if (abs(a_T - 1) <= 1e-12) {
+    f0 <- if (state$shift == 0) exp(BayesTools::bt_log_density(state$law, 0)) else {
+      exp(BayesTools::bt_log_density(state$law, -state$shift / state$slope))
+    }
+    return((f0 / k) * prod(vapply(splits, inv_moment_split, 0, p = 0.5)))
+  }
+  m <- which.min(alphas)
+  t_inv1 <- if (state$slope == 0) 1 / k else .law_inv_moment(state$law, 1, state$slope, state$shift)
+  others <- if (length(splits) > 1L) prod(vapply(splits[-m], inv_moment_split, 0, p = 0.5)) else 1
+  2 * coeffs[m] * t_inv1 * others
+}
+
+# Work on the SD scale even when reporting a variance. A positive point
+# has the same BF on either scale, with a Jacobian on both densities.
+.scalar_probability <- function(state, at, need = "all") {
+  state <- .normalize_scalar_branch(state)
+  switch(state$kind,
+    exchange = return(.unit_probability(state$exchange$info, at)),
+    rotation = return(.rotation_probability(state, at)),
+    correlation = return(BayesTools::bt_law_probability(state$correlation$marginal, at, 2, -1)),
+    scale_shift = return(.scale_probability(state, at, need = need)),
+    fixed = return(list(density = 0, below = as.numeric(state$shift < at),
+                        above = as.numeric(state$shift > at), atom = as.numeric(state$shift == at))),
+    multi_split = {
+      parts <- c(list(state$split, state$secondary), state$additional)
+      shapes <- .extract_beta_shapes(parts)
+      if (!is.null(shapes)) return(.beta_product_probability(state, shapes, at, need = need))
+      if (length(state$additional) || state$slope != 0) {
+        return(.deep_probability(state, at, need = need))
+      }
+      return(.secondary_probability(state, at))
+    },
+    direct = return(BayesTools::bt_law_probability(state$law, at, state$slope, state$shift)),
+    single_split = NULL
+  )
+  split <- state$split
+  if (at < 0) return(list(density = 0, below = 0, above = 1, atom = 0))
+  if (state$slope == 0) {
+    if (at == 0) {
+      return(list(density = .split_zero_density(state, 1L), below = 0, above = 1, atom = 0))
+    }
+    value <- (at / state$shift)^2
+    p <- .split_law(split, value)
+    p$density <- p$density * 2 * at / state$shift^2
+    return(p)
+  }
+  shapes <- .extract_beta_shapes(list(split))
+  if (!is.null(shapes)) return(.beta_product_probability(state, shapes, at, need = need))
+  # Conditional on U, Y = k * T * sqrt(U). Split at the points where
+  # support changes so a truncated SD has exact zero tail contributions.
+  law <- state$law
+  k <- state$slope
+  limits <- if (split$reverse) 1 - c(split$law$upper, split$law$lower) else c(split$law$lower, split$law$upper)
+  if (at >= k * law$upper * sqrt(limits[2L]) && is.finite(law$upper)) {
+    return(list(density = 0, below = 1, above = 0, atom = 0))
+  }
+  if (at == 0) {
+    return(list(density = .split_zero_density(state, 1L), below = 0, above = 1, atom = 0))
+  }
+  edges <- (at / (k * c(law$upper, law$lower)))^2
+  if (law$lower == 0) edges[2L] <- Inf
+  cuts <- sort(unique(c(limits, edges[edges > limits[1L] & edges < limits[2L]])))
+  moment <- function(what) {
+    f <- function(u) {
+      weight <- .split_law(split, u)$density
+      sd <- k * sqrt(u)
+      p <- BayesTools::bt_law_probability(law, at / sd)
+      if (what == "density") weight * p$density / sd else weight * p[[what]]
+    }
+    sum(vapply(seq_len(length(cuts) - 1L), function(i) {
+      tryCatch(stats::integrate(f, cuts[i], cuts[i + 1L], rel.tol = 1e-7, abs.tol = 1e-11)$value,
+               error = function(e) .density_stop("The allocated prior integral could not be resolved.", kind = "method"))
+    }, 0))
+  }
+  list(density = moment("density"), below = moment("below"), above = moment("above"), atom = 0)
+}
+
+.scalar_prior <- function(target, threshold, conditional, need = "all") {
+  w <- unname(target$weights[1L])
+  y <- threshold / w
+  if (isTRUE(target$logged)) y <- exp(y)
+  branches <- .scalar_prior_cases(target, conditional, expand_scale_shift = TRUE)
+  probability <- vapply(branches, function(x) x$probability, 0)
+  values <- vapply(branches, function(s) {
+    raw_val <- .scalar_raw_point_value(s)
+    if (!is.null(raw_val)) {
+      out_val <- .scalar_forward_value(raw_val, target)
+      return(c(density = 0, below = as.numeric(out_val < threshold),
+               above = as.numeric(out_val > threshold), atom = as.numeric(out_val == threshold)))
+    }
+    x <- if (target$power == 2L && y >= 0) sqrt(y) else y
+    p <- .scalar_probability(s, x, need = need)
+    if (isTRUE(target$logged)) p$density <- p$density * y
+    if (target$power == 2L && y >= 0) {
+      if (y == 0 && !s$fixed) {
+        p$density <- switch(s$kind,
+          single_split = .split_zero_density(s, 2L),
+          multi_split = .multi_split_zero_density(s, 2L),
+          direct = if (s$shift == 0 && s$slope > 0) {
+            .law_variance_zero_density(s$law, s$slope)
+          } else if (p$density > 0) Inf else p$density,
+          if (p$density > 0) Inf else p$density
+        )
+      }
+      if (y > 0) p$density <- p$density / (2 * x)
+    }
+    c(density = unname(p$density) / abs(w), below = if (w > 0) p$below else p$above,
+      above = if (w > 0) p$above else p$below, atom = p$atom)
+  }, c(density = 0, below = 0, above = 0, atom = 0))
+  as.list(drop(values %*% (probability / sum(probability))))
+}
+
+.scalar_projection <- function(a, target, conditional) {
+  branches <- .scalar_case_set(target, conditional)
+  n <- nrow(a$draws)
+  y <- numeric(n)
+  keep <- atom <- logical(n)
+  index <- integer(n)
+  for (j in seq_along(branches)) {
+    s <- branches[[j]]
+    rows <- which(s$rows)
+    if (!length(rows)) next
+    if (any(keep[rows])) .invalid("Overlapping scalar branch declarations.")
+    keep[rows] <- TRUE
+    index[rows] <- j
+    atom[rows] <- s$fixed
+    if (!is.null(s$exchange)) {
+      y[rows] <- s$exchange$values[rows]
+      next
+    }
+    value <- if (s$slope == 0) s$shift else if (!is.null(s$allocation)) {
+      .split_values(s$allocation, a$draws[rows, , drop = FALSE])
+    } else s$shift + s$slope * a$draws[rows, s$id]
+    if (!is.null(s$split)) value <- value * sqrt(.split_values(s$split, a$draws[rows, , drop = FALSE]))
+    if (!is.null(s$secondary)) value <- value * sqrt(.split_values(s$secondary, a$draws[rows, , drop = FALSE]))
+    for (extra in s$additional) value <- value * sqrt(.split_values(extra, a$draws[rows, , drop = FALSE]))
+    if (!is.null(s$rotation)) {
+      rot <- s$rotation
+      r <- rot$shift + rot$slope * a$draws[rows, rot$id]
+      numerator <- r + rot$c * sqrt((1 - value) / value)
+      value <- numerator / sqrt(1 - r^2 + numerator^2)
+    }
+    if (!is.null(s$correlation)) {
+      lo <- s$correlation$lower[rows]
+      value <- lo + value * (s$correlation$upper[rows] - lo)
+    }
+    if (!is.null(s$scale_shift)) {
+      value <- value * s$scale_shift$multiplier[rows]
+      atom[rows] <- atom[rows] & s$scale_shift$fixed[rows]
+    }
+    y[rows] <- value
+  }
+  if (!any(keep)) .density_stop("No retained draws define the requested scalar.", kind = "method")
+  report <- if (isTRUE(target$logged)) log(y[keep]) else y[keep]^target$power
+  values <- unname(target$weights[1L]) * report
+  list(event = keep, atom = matrix(atom[keep]), values = matrix(values), raw = y[keep],
+       index = index, branches = branches, contributors = list(target$gate))
+}
+
+.scalar_bounds <- function(projected) {
+  bounds <- lapply(projected$branches, function(s) {
+    s <- .normalize_scalar_branch(s)
+    switch(s$kind,
+      exchange = if (s$exchange$info$total) c(0, 1) else c(-1, 1),
+      correlation = ,
+      rotation = c(-1, 1),
+      scale_shift = c(0, Inf),
+      fixed = NULL,
+      multi_split = ,
+      single_split = {
+        limits <- c(s$split$law$lower, s$split$law$upper)
+        if (s$split$reverse) limits <- 1 - rev(limits)
+        if (s$slope == 0) s$shift * sqrt(limits) else s$slope * c(s$law$lower, s$law$upper) * sqrt(limits)
+      },
+      direct = sort(s$shift + s$slope * c(s$law$lower, s$law$upper))
+    )
+  })
+  range(unlist(bounds))
+}

@@ -1,0 +1,120 @@
+# Worker records contain only integers and transition-time readouts.
+# Reconstruct chain indices in the contiguous order of parLapply chunks.
+.sampler_details <- function(a) {
+  runs <- a$fit$execution$reports
+  if (!length(runs) || !length(a$sampler_plan)) return(list())
+  detail <- traces <- list()
+  groups <- vapply(a$sampler_plan,function(g) length(g$nodes),integer(1))
+  starts <- cumsum(c(1L,utils::head(groups,-1L)))
+  for (i in seq_along(runs)) {
+    run <- runs[[i]]
+    seen <- integer(length(groups))
+    for (worker in run$workers) {
+      for (entry in worker) {
+        v <- entry[[1L]]
+        group <- match(v[1L],starts)
+        if (is.na(group)) .invalid("Sampler instrumentation has an undeclared source.")
+        seen[group] <- seen[group]+1L
+        chain <- seen[group]
+        plan <- a$sampler_plan[[group]]
+        if (!identical(plan$method,entry[[2L]])) .invalid("Sampler assignment changed during fitting.")
+        detail[[length(detail)+1L]] <- data.frame(
+          run=i, chain=chain, method=plan$method, nodes=paste(plan$nodes,collapse=","),
+          dimension=v[3L], warm=v[4L], warm_accepted=v[5L], proposed=v[6L], accepted=v[7L],
+          fallback=as.logical(v[8L]), redraws=v[9L], exact=v[10L], corrected=plan$coarse)
+        if (plan$method=="FiniteReadout") {
+          x <- entry[[3L]]
+          key <- names(a$readouts)[match(plan$nodes,a$readouts)]
+          if (is.null(x) || ncol(x)<run$sample*run$thin) .invalid("Incomplete finite sampler trace.")
+          at <- ncol(x)-run$sample*run$thin+1L+(seq_len(run$sample)-1L)*run$thin
+          if (is.null(traces[[key]])) traces[[key]] <- vector("list",run$chains)
+          traces[[key]][[chain]] <- rbind(traces[[key]][[chain]],t(x[,at,drop=FALSE]))
+        }
+      }
+    }
+    if (any(seen!=run$chains)) .invalid("The JAGS sampler assignment is incomplete for this run.")
+  }
+  list(details=do.call(rbind,detail), probabilities=lapply(traces,function(by_chain) {
+    result <- do.call(rbind,by_chain)
+    if (nrow(result)!=nrow(a$draws) || any(!is.finite(result)) ||
+        any(abs(rowSums(result)-1)>1e-8)) .invalid("Invalid conditional probability trace.")
+    result
+  }))
+}
+
+selection_sampler_info <- function(clear = FALSE, fit = NULL) {
+  .flag(clear,"clear")
+  if (is.null(fit)) {
+    value <- BayesTools::bt_sampler_counts(clear)
+    return(data.frame(component="coarse_corrected", proposed=value[1], accepted=value[2],
+      correction_rejected=value[1]-value[2], acceptance_rate=if (value[1]>0) value[2]/value[1] else NA_real_))
+  }
+  a <- .analysis(fit)
+  if (clear) .invalid("A fitted sampler record cannot be cleared.")
+  reports <- .sampler_details(a)
+  d <- reports$details
+  used <- which(d$corrected %in% TRUE)
+  n <- d$proposed[used]
+  accepted <- d$accepted[used]
+  eff_dim <- pmin(as.numeric(d$dimension[used]), 4)
+  eff_dim[d$method[used] == "EllipticalSlice"] <- 1
+  rate <- (accepted/n)^(1/eff_dim)
+  judged <- sum(rate[n>0]*n[n>0])
+  threshold <- a$sampler_policy$selection.coarse_min_acceptance
+  effective <- if (is.null(d)) "jags.default" else if (length(used)) "slice.coarse" else "slice"
+  info <- data.frame(sampler=a$sampler_policy$selection.sampler, min_acceptance=threshold,
+    samplers=length(used),fallback_samplers=sum(d$fallback),fallback_low_acceptance=sum(d$fallback),
+    sampling_proposed=sum(n),sampling_accepted=sum(accepted),sampling_judged=judged,
+    acceptance_rate=if (sum(n)>0) judged/sum(n) else NA_real_,
+    min_sampler_rate=if (any(n>=1000)) min(rate[n>=1000]) else NA_real_,
+    complete=length(a$sampler_plan)>0L && !is.null(d))
+  attr(info,"requested") <- a$sampler_policy
+  attr(info,"effective") <- effective
+  attr(info,"assignments") <- a$fit$execution$samplers
+  attr(info,"details") <- d
+  attr(info,"movement") <- .indicator_movement(a)
+  attr(info,"probabilities") <- reports$probabilities
+  attr(info,"nested_weights") <- a$nested_weights
+  info
+}
+
+.check_sampler <- function(object) {
+  if (!length(object$analysis$sampler_plan)) return(invisible(NULL))
+  info <- selection_sampler_info(fit=object)
+  if (info$sampling_proposed>=1000 &&
+      any(c(info$acceptance_rate,info$min_sampler_rate)<info$min_acceptance,na.rm=TRUE)) {
+    warning(warningCondition(paste("The corrected sampler has low acceptance.",
+      "Inspect selection_sampler_info(fit = fit) or refit with selection.sampler = 'slice'."),
+      class="RoBMA_selection_sampler_low_acceptance",call=NULL))
+  }
+  invisible(NULL)
+}
+
+# A trace of an active slab can mix while its inclusion indicator never
+# moves. Enumerate the declared states, including those absent in a chain.
+.indicator_movement <- function(a) {
+  groups <- unique(c(names(a$model$gates), unname(a$model$groups[names(a$model$mixtures)]),
+                     if (length(a$bias$kind)>1L) "bias"))
+  if (!length(groups)) return(NULL)
+  states <- .model_states(a)
+  chains <- split(seq_along(a$chain),a$chain)
+  pieces <- lapply(groups, function(key) {
+    levels <- .component_states(a,key)
+    do.call(rbind, lapply(seq_along(chains), function(i) {
+      selected <- states[chains[[i]],key]
+      count <- tabulate(match(selected,levels),length(levels))
+      if (sum(count)!=length(selected)) .invalid("A sampled state has no component declaration.")
+      data.frame(component=key,chain=i,state=levels,draws=count,
+        switches=sum(diff(selected)!=0),visited=count>0,constant=length(unique(selected))==1L)
+    }))
+  })
+  do.call(rbind,pieces)
+}
+
+.component_states <- function(a, key) {
+  if (key=="bias") return(seq_along(a$bias$kind))
+  id <- names(a$model$groups)[match(key, a$model$groups)]
+  n <- function(law) if (is.null(law)) 0L else max(1L,length(law$laws))
+  if (id %in% names(a$model$mixtures)) return(seq_len(n(a$priors[[id]])+n(a$nulls[[id]])))
+  1:2
+}

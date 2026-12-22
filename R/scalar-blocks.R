@@ -1,0 +1,265 @@
+# A qualified random term has two owners: the block's variance split
+# and the coefficient split inside that block. Resolve both from the
+# bound model. Unrecognized coordinates must not fall through to a root.
+.block_label <- function(a, label) {
+  blocks <- names(a$mv$blocks)
+  if (!length(blocks)) return(NULL)
+  ref <- .parse_parameter_ref(label, blocks = blocks)
+  if (!is.null(ref$owner) && ref$owner %in% blocks && .is_block_field(ref)) {
+    return(list(key = ref$owner, index = match(ref$owner, blocks), field = ref$field, ref = ref))
+  }
+  NULL
+}
+
+# Explicit coefficient SDs are primitives. In particular a declaration on
+# all axes does not introduce latent Dirichlet proportions. For independent
+# equal-scale half-Normal SDs only, squared proportions and the total are
+# independent, so that a derived share has an exact beta chart.
+.independent_share <- function(a, plan, index) {
+  ids <- plan$axis_ids
+  laws <- a$priors[ids]
+  n <- length(ids)
+  if (all(vapply(laws, function(law) law$distribution == "point", logical(1)))) {
+    square <- vapply(laws, function(law) law$lower^2, 0)
+    if (!sum(square)) return(NULL)
+    return(list(id = ids[index], law = prior("point", list(unname(square[index] / sum(square)))), reverse = FALSE))
+  }
+  half <- vapply(laws, function(law) {
+    law$distribution == "normal" && law$parameters$mean == 0 && law$lower == 0 && law$upper == Inf
+  }, logical(1))
+  if (!all(half) || length(unique(vapply(laws, function(law) law$parameters$sd, 0))) != 1L) return(NULL)
+  list(id = ids, law = prior("beta", list(.5, (n - 1) / 2)), reverse = FALSE,
+       selected = index, other = setdiff(seq_len(n), index), independent = TRUE)
+}
+
+.axis_fields <- function(a, plan) {
+  if (!length(plan$axis_ids)) return(character())
+  fields <- c("tau", "tau2")
+  if (!is.null(.independent_share(a, plan, 1L))) fields <- c(fields, "tau2_prop", "tau_mult", "tau2_mult")
+  unlist(lapply(fields, function(key) paste0(key, "(", .sd_labels(plan), ")")), use.names = FALSE)
+}
+
+.axis_target <- function(a, plan, field, name, standardized) {
+  if (!field %in% .axis_fields(a, plan)) {
+    .density_stop("Select an independent axis SD or a supported derived share.", kind = "method")
+  }
+  ref <- .parse_parameter_ref(field)
+  key <- ref$key
+  index <- match(if (is.null(ref$arg)) field else ref$arg, .sd_labels(plan))
+  id <- plan$axis_ids[index]
+  rows <- rep(TRUE, nrow(a$draws))
+  if (key %in% c("tau", "tau2")) {
+    scale <- 1
+    if (!standardized && !is.null(plan$design)) {
+      basis <- .random_basis(plan$design)
+      axis <- .sd_columns(plan)[index]
+      if (any(basis[axis, -axis] != 0)) {
+        .density_stop("The coefficient SD mixes random axes. Use standardized_coefficients = TRUE.", kind = "method")
+      }
+      scale <- abs(basis[axis, axis])
+    }
+    branch <- .scalar_case(id, a$priors[[id]], rows, 1, slope = scale)
+  } else {
+    split <- .independent_share(a, plan, index)
+    if (key == "tau2_prop") {
+      branch <- .scalar_case(split$id, split$law, rows, 1)
+      if (!branch$fixed) branch$allocation <- split
+    } else {
+      branch <- .scalar_case(id, prior("point", list(sqrt(length(plan$axis_ids)))), rows, 1, split = split)
+    }
+  }
+  list(weights = setNames(1, name), gate = name, term = name, component = "random",
+       cases = list(branch), power = if (key %in% c("tau2", "tau2_mult")) 2L else 1L, offset = 0)
+}
+
+.block_catalog <- function(a) {
+  if (!length(a$mv$components)) return(character())
+  fields <- lapply(seq_along(a$mv$components), function(j) {
+    plan <- a$mv$components[[j]]
+    if (is.null(plan)) return(character())
+    prefix <- paste0(names(a$mv$blocks)[j], ": ")
+    if (length(plan$axis_ids)) return(paste0(prefix, c(.axis_fields(a, plan), .correlation_aliases(plan))))
+    labels <- c(paste0("tau(", .sd_labels(plan), ")"), paste0("tau2(", .sd_labels(plan), ")"))
+    if (.mean_variance_anchor(a, j)) {
+      labels <- c(labels, paste0("tau2_prop(", .sd_labels(plan), ")"),
+                  paste0("tau_mult(", .sd_labels(plan), ")"), paste0("tau2_mult(", .sd_labels(plan), ")"))
+    }
+    aggregate <- if (.mean_variance_anchor(a, j)) c("tau_common", "tau2_common") else c("tau", "tau2")
+    paste0(prefix, c(labels, aggregate, .correlation_aliases(plan)))
+  })
+  unlist(fields, use.names = FALSE)
+}
+
+.block_target <- function(a, block, standardized, component) {
+  if (!component %in% c("auto", "random")) .invalid("Use the random component for a block coefficient.")
+  plan <- a$mv$components[[block$index]]
+  if (is.null(plan)) {
+    if (!is.null(a$mv$structure)) {
+      return(.scalar_target(a, block$field, standardized, component))
+    }
+    if (!block$field %in% c("tau", "tau2", "tau(intercept)", "tau2(intercept)")) {
+      .invalid("The named random intercept block has no such coefficient.")
+    }
+    variance <- startsWith(block$field, "tau2")
+    if (!is.null(a$component_scale)) {
+      root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
+      if (length(root$ids) || length(root$blocks) != 1L) {
+        .unsupported("A varying or shared block SD")
+      }
+      target <- .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
+      target$term <- paste0(block$key, ": ", block$field)
+      target$weights <- setNames(1, target$term)
+      target$power <- if (variance) 2L else 1L
+      target$component <- "random"
+      return(target)
+    }
+    name <- paste0(if (variance) "tau2(" else "tau(", block$key, ")")
+    return(.scalar_target(a, name, standardized, component))
+  }
+  name <- paste0(block$key, ": ", block$field)
+  if (startsWith(block$field, "rho")) return(.block_correlation(a, block, standardized))
+  if (length(plan$axis_ids)) return(.axis_target(a, plan, block$field, name, standardized))
+  ref <- if (!is.null(block$ref)) block$ref else .parse_parameter_ref(block$field)
+  aggregate <- block$field %in% c("tau", "tau2", "tau_common", "tau2_common")
+  key <- ref$key
+  coefficient <- if (is.null(ref$arg)) block$field else ref$arg
+  pos <- match(coefficient, .sd_labels(plan))
+  if ((!aggregate && is.na(pos)) || !name %in% .block_catalog(a)) {
+    .invalid("The requested coefficient is absent from the named random block.")
+  }
+  axis <- .allocation_axis(a)
+  if (!is.null(a$component_scale)) {
+    root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
+    if (length(root$ids) || length(root$blocks) != 1L) {
+      .unsupported("A coefficient SD with a varying or shared component scale")
+    }
+    source <- .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
+    cases <- source$cases
+  } else {
+    if (is.null(axis) || !is.null(a$scale)) .unsupported("A nested or varying block scale")
+    cases <- .allocation_cases(a, axis, paste0("tau(", block$key, ")"))$cases
+  }
+  if (aggregate) {
+    return(list(weights = setNames(1, name), gate = name, term = name, component = "random",
+                cases = cases, power = if (startsWith(block$field, "tau2")) 2L else 1L, offset = 0))
+  }
+  sd <- key %in% c("tau", "tau2")
+  multiplier <- 1
+  if (sd && !standardized && !is.null(plan$design)) {
+    basis <- .random_basis(plan$design)
+    column <- .sd_columns(plan)[pos]
+    if (any(basis[column, -column] != 0)) {
+      .density_stop("The coefficient SD mixes random axes. Use standardized_coefficients = TRUE.", kind = "method")
+    }
+    multiplier <- abs(basis[column, column])
+  }
+  local <- NULL
+  if (.mean_variance_anchor(a, block$index)) {
+    p <- length(.sd_labels(plan))
+    slots <- paste0("share", seq_len(p - 1L))
+    ids <- unname(a$mv$component_plan$ids[[block$index]][slots])
+    if (anyNA(ids) || !all(ids %in% names(a$priors))) .invalid("Missing block allocation coordinates.")
+    alpha <- vapply(a$priors[ids], function(law) law$parameters$alpha, 0)
+    alpha <- c(alpha, a$priors[[ids[length(ids)]]]$parameters$beta)
+    local <- .allocation_share(list(ids = ids, alpha = alpha, order = seq_along(alpha)), pos)
+    multiplier <- multiplier * sqrt(.allocation_multiplier(plan))
+  }
+  if (sd) {
+    cases <- lapply(cases, function(s) {
+      if (s$fixed && s$shift == 0) return(s)
+      s$shift <- s$shift * multiplier
+      s$slope <- s$slope * multiplier
+      .append_share(s, local)
+    })
+  } else {
+    rows <- Reduce("|", lapply(cases, function(s) s$rows & !(s$fixed && s$shift == 0)))
+    if (key == "tau2_prop") {
+      branch <- .scalar_case(local$id, local$law, rows, 1)
+      branch$allocation <- local
+    } else {
+      # The local multiplier remains a defined primitive when its block
+      # closes. Only the variance proportion above needs a positive SD.
+      all_rows <- if (is.null(a$draws)) logical() else rep(TRUE, nrow(a$draws))
+      branch <- .scalar_case("tau", prior("point", list(multiplier)), all_rows, 1, split = local)
+    }
+    cases <- list(branch)
+  }
+  list(weights = setNames(1, name), gate = name, term = name, component = "random",
+       cases = cases, power = if (key %in% c("tau2", "tau2_mult")) 2L else 1L, offset = 0)
+}
+
+# Conditional on the within-block fraction v, the coefficient SD is
+# sqrt(v) times the allocated block SD. Integrate the prior exactly in
+# that chart and retain the sampled fraction on the posterior side.
+.secondary_probability <- function(state, at) {
+  sec <- state$secondary
+  law <- sec$law
+  state$secondary <- NULL
+  if (at < 0) return(list(density = 0, below = 0, above = 1, atom = 0))
+  maximum <- state$shift
+  if (at >= maximum) return(list(density = 0, below = 1, above = 0, atom = 0))
+  low <- (at / maximum)^2
+  if (at == 0) {
+    state$secondary <- sec
+    return(list(density = .multi_split_zero_density(state, 1L), below = 0, above = 1, atom = 0))
+  }
+  moment <- function(field) {
+    integrand <- function(v) {
+      z <- .split_law(state$split, low / v)
+      value <- if (field == "density") z$density * (2 * at / maximum^2) / v else z[[field]]
+      value * exp(BayesTools::bt_log_density(law, v))
+    }
+    tryCatch(stats::integrate(integrand, low, 1, rel.tol = 1e-6, abs.tol = 1e-10)$value,
+             error = function(e) .density_stop("The nested coefficient prior integral did not converge.", kind = "method"))
+  }
+  list(density = moment("density"), below = BayesTools::bt_cdf(law, low) + moment("below"),
+       above = moment("above"), atom = 0)
+}
+
+.scalar_catalog <- function(a) {
+  plan <- a$mv$structure
+  p <- length(.sd_labels(plan))
+  blocks <- names(a$mv$blocks)
+  tree <- .allocation_axis(a)
+  allocated <- is.null(a$mv$component_plan) || !is.null(tree)
+  labels <- character()
+  if (!is.null(a$component_scale)) {
+    for (root in a$component_scale$roots) {
+      if (length(root$axis_ids)) next
+      labels <- c(labels, root$id, paste0("log_", root$id, "_intercept"))
+    }
+    return(unique(c(labels, .axis_fields(a, plan), c(names(.cpc_labels(plan)), .exchangeable_labels(plan)), .rotation_labels(a),
+                    .block_catalog(a), intersect(c("PET","PEESE"), a$bias$kind))))
+  }
+  if (is.null(a$scale)) {
+    labels <- "tau2"
+    if (length(blocks) == 1L && is.null(plan) && is.null(a$mv$component_plan)) {
+      labels <- c(labels, paste0(c("tau(", "tau2("), blocks, ")"))
+    }
+    if (length(blocks) > 1L && allocated) {
+      labels <- c(labels, "tau_total", "tau2_total")
+    }
+    if (!is.null(plan) && .mean_variance_anchor(a)) labels <- c(labels, "tau_common", "tau2_common")
+    if (p > 0L) {
+      labels <- c(labels, paste0("tau(", .sd_labels(plan), ")"), paste0("tau2(", .sd_labels(plan), ")"))
+    }
+  }
+  if (length(blocks) > 1L && allocated) {
+    labels <- c(labels, paste0("tau2_prop(", blocks, ")"))
+    if (is.null(a$scale)) labels <- c(labels, paste0("tau(", blocks, ")"), paste0("tau2(", blocks, ")"))
+  }
+  if (!is.null(a$cluster) && is.null(a$mv) && is.null(a$scale)) {
+    labels <- c(labels, "tau(within)", "tau(between)", "tau2(within)", "tau2(between)")
+  }
+  if (p >= 2L && .mean_variance_anchor(a)) {
+    labels <- c(labels, paste0("tau2_prop(", .sd_labels(plan), ")"),
+                paste0("tau_mult(", .sd_labels(plan), ")"), paste0("tau2_mult(", .sd_labels(plan), ")"))
+  }
+  if (!is.null(a$scale)) labels <- c(labels, "log_tau_intercept", "exp(intercept)", "tau")
+  if (length(a$mv$switches) && allocated) labels <- c(labels, "tau")
+  tree_labels <- if (is.null(tree)) character() else names(tree$selectors)
+  if (!is.null(a$scale)) tree_labels <- tree_labels[startsWith(tree_labels, "tau2_prop(")]
+  unique(c(labels, tree_labels, names(.component_fields(a)), .block_catalog(a), .rotation_labels(a), .correlation_aliases(plan),
+           intersect(c("PET", "PEESE"), a$bias$kind)))
+}
+

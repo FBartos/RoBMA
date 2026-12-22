@@ -1,0 +1,108 @@
+\name{RoBMA.options}
+\alias{RoBMA.options}
+\alias{RoBMA.get_option}
+\alias{estimate_unit_information_sd}
+\alias{contr.meandif}
+\alias{contr.orthonormal}
+\alias{contr.independent}
+\title{Session defaults, prior scaling and contrast matrices}
+\description{
+Get or change defaults used by new analyses. Estimate the scale for generic
+effect sizes or recover the factor coding used for a fitted design.
+}
+\usage{
+RoBMA.options(...)
+RoBMA.get_option(name)
+estimate_unit_information_sd(sei, ni)
+contr.meandif(n, contrasts = TRUE)
+contr.orthonormal(n, contrasts = TRUE)
+contr.independent(n, contrasts = TRUE)
+}
+\arguments{
+\item{...}{Named option values. Use unique, exact names from \code{RoBMA.options()}.}
+\item{name}{A public option name.}
+\item{sei, ni}{Equally long vectors of positive finite standard errors and sample sizes.}
+\item{n}{An integer level count or a vector of levels.}
+\item{contrasts}{Whether to use the requested contrast. False gives an identity matrix.}
+}
+\details{
+A call validates all supplied options before changing session defaults.
+\code{silent} controls fitting progress. Set \code{jags.worker_output}
+to an existing directory's log file path to append parallel worker output.
+\code{selection.cache_retain} stores compatible exact normalizers with
+the fit for subsequent extension. See \code{\link{selection_cache_info}}. \code{max_cores} limits parallel
+analysis. \code{native_threads} limits simultaneous posterior rows in
+compiled dependent selection batches. The default \code{NA} uses one
+thread unless fitting was parallel, in which case it follows \code{max_cores}.
+The historical \code{cluster_likelihood.n_gamma} accepts integers from three
+upward. Gaussian cluster densities use the closed form.
+Automatic LOO, WAIC and marginal likelihood evaluation is requested through
+\code{autocompute.loo}, \code{autocompute.waic} and \code{autocompute.marglik}.
+Default prior scales and concentrations can be modified through the
+\code{default_UISD}, \code{default_lograte} and \code{default_bias} settings.
+The \code{default_informed_priors.mods} and \code{default_informed_priors.scale}
+settings control the moderator multiplier and scale slope SD with informed priors.
+The options below are captured in the compiled model and persist on
+extension. Inspect actual assignments via \code{\link{selection_sampler_info}}.
+
+\code{selection.sampler = "jags.default"} uses stock JAGS without
+specialized declarations. The \code{"slice"} policy enables prior refreshes
+for dormant coordinates (\code{sampler.gates}) and directional slice
+updates for groups (\code{sampler.blocks}). The default \code{"slice.coarse"}
+also allows joint updates and Metropolis-corrected proposals for dependent
+selection likelihoods. Independent selection rows use exact updates.
+The values \code{"default"} and \code{"coarse_corrected"} are deprecated
+aliases for \code{"jags.default"} and \code{"slice.coarse"}.
+
+For a proposal only, \code{selection.coarse_grid} controls the mean,
+variance and log weight spacings, in units of the largest sampling SE,
+its square and natural log units. Zero retains the original coordinate.
+\code{selection.coarse_max_rules} limits the candidate quadrature rules.
+An unresolved proposal can use a unit normalizer. Each proposal is corrected
+against the declared full target. A sampler with per-direction acceptance
+below \code{selection.coarse_min_acceptance} after 50 correction attempts
+during adaptation uses exact updates thereafter. Width and fallback
+adaptation stop before burn-in.
+
+\code{sampler.joint} accepts \code{"off"}, \code{"auto"}, \code{"bias"},
+\code{"gaussian"}, \code{"location"}, \code{"clustered"} and
+\code{"clustered.scale"}. Automatic assignment considers a collapsed
+Gaussian block in eligible averaged regressions up to 800 observations,
+a bias and location block for independent unmoderated mixtures and a
+location block for grouped or moderated analyses. Explicit requests still
+require compatible sources. The Gaussian update integrates the active
+slabs when drawing indicators and the common SD. A location and bias
+update can translate the intercept on a branch switch. A joint scale move
+can rescale the standardized group innovations inversely with the SD.
+A gate move can transport its whole slab between the prior and working
+conditional coordinates. The map uses the current precision, likelihood
+powers and other fitted coefficients. Its determinant enters the
+indicator probabilities. The full graph evaluates the target on each
+side, including any selection factors. For a block with simplex weights,
+a state-independent mixture of joint directions and separate updates
+protects the other coordinates from short steps near the boundary.
+
+\code{sampler.nested.weights} permits a shared mass and two independent
+fractions for a compatible pair of cumulative Dirichlet weight functions.
+The mass has a branch-dependent beta distribution. Its density is part of
+the branch update. \code{sampler.probabilities} requests individual
+indicator names, such as \code{"bias_indicator"}. These use exact finite
+enumeration and are kept out of joint updates. Incompatible indicator
+requests give an error.
+
+The unit information standard deviation is
+\eqn{\sqrt{\sum_i n_i / \sum_i se_i^{-2}}}.
+Orthonormal contrasts use the centered Helmert basis, mean difference
+contrasts give every row unit length, and independent coding uses the
+identity matrix.
+}
+\value{
+\code{RoBMA.options()} returns the updated named list invisibly.
+\code{RoBMA.get_option()} returns a single option.
+The scale estimate is a number. The contrast functions return numeric matrices.
+}
+\examples{
+estimate_unit_information_sd(c(.1, .2), c(10, 25))
+contr.meandif(c("A", "B", "C"))
+RoBMA.get_option("silent")
+}
