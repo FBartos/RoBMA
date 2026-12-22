@@ -2,7 +2,7 @@ add_marglik <- function(object, ...) UseMethod("add_marglik")
 add_loo <- function(object, ...) UseMethod("add_loo")
 
 .evidence_error <- function(message) {
-  stop(errorCondition(message, class = "RoBMA_evidence_error", call = NULL))
+  stop(errorCondition(message, class = c("RoBMA_evidence_error", "RoBMA_error"), call = NULL))
 }
 
 # Write beta = m + S z with independent standard normals z. A point

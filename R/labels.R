@@ -106,6 +106,17 @@
   }
 }
 
+.has_allocation_rho <- function(a) {
+  if (is.null(a)) return(FALSE)
+  priors <- if (!is.null(a$fit$model$priors)) a$fit$model$priors else a$priors
+  isTRUE("rho" %in% names(priors))
+}
+
+.has_random_rho <- function(a) {
+  if (is.null(a)) return(FALSE)
+  .has_allocation_rho(a) || !is.null(a$mv$structure$cor_id)
+}
+
 .is_random_coordinate <- function(parameter) {
   ref <- .parse_parameter_ref(parameter)
   if (!is.null(ref$arg)) {

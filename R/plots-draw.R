@@ -15,6 +15,8 @@
   radial <- kind == "radial"
   funnel <- kind %in% c("funnel", "bfunnel")
   regression <- kind == "regplot"
+  user_xlim <- !is.null(xlim) || isTRUE(p$xlim_explicit)
+  user_ylim <- !is.null(ylim) || isTRUE(if (radial) p$zlim_explicit else p$ylim_explicit)
   xlim <- .chart_or(xlim, p$xlim)
   ylim <- .chart_or(ylim, if (radial) p$zlim else p$ylim)
   if (funnel) ylim <- rev(range(ylim))
@@ -38,7 +40,11 @@
   bg <- .chart_or(dots$bg, "grey70")
   size <- if (gg) .chart_or(dots$size, 2) else .chart_or(dots$cex, 1)
   las <- .chart_or(dots$las, 1)
-  bty <- .chart_or(dots$bty, if (kind == "qqnorm") "l" else if (regression) "o" else "n")
+  bty <- .chart_or(dots$bty, "n")
+  cex_axis <- .chart_or(dots$cex.axis, 1)
+  cex_lab <- .chart_or(dots$cex.lab, 1)
+  cex_main <- .chart_or(dots$cex.main, 1.1)
+  user_theme <- dots$theme
   if (kind == "qqnorm") {
     order_style <- function(x) {
       .plot_require(length(x) %in% c(1L, p$n_rows), "Use one style or one per original observation.")
@@ -60,7 +66,9 @@
     points$y <- points$z
     ref$y <- ref$z
     polygon <- data.frame(x = p$band$x, y = p$band$z)
-    xlim <- range(xlim, max(p$arc_ticks$x_end) + .1 * diff(range(xlim)))
+    if (!user_xlim) {
+      xlim <- range(xlim, max(p$arc_ticks$x_end) + .1 * diff(range(xlim)))
+    }
   }
   if (regression) {
     legend <- .chart_or(legend, p$legend)
@@ -90,20 +98,90 @@
       }
     }
   }
+  x_custom <- regression && !is.null(p$levels)
+  y_custom <- radial || (regression && !is.null(p$axis))
+  x_rev <- is.numeric(xlim) && length(xlim) == 2L && xlim[1L] > xlim[2L]
+  y_rev <- funnel || (is.numeric(ylim) && length(ylim) == 2L && ylim[1L] > ylim[2L])
+  x_rng <- range(xlim)
+  y_rng <- range(ylim)
+  filter_ticks <- function(ticks, rng) {
+    span <- diff(rng)
+    tol <- 1e-9 * max(1, span)
+    out <- ticks[ticks >= rng[1L] - tol & ticks <= rng[2L] + tol]
+    if (length(out) < 2L) {
+      pr <- pretty(rng)
+      out <- pr[pr >= rng[1L] - tol & pr <= rng[2L] + tol]
+    }
+    if (length(out) < 2L) out <- rng
+    as.numeric(out)
+  }
+  if (!x_custom) {
+    x_ax <- BayesTools::bt_pretty_axes(x_rng, support = c(-Inf, Inf))
+    if (user_xlim) {
+      xt <- filter_ticks(x_ax$ticks, x_rng)
+      x_ax <- list(ticks = xt, labels = format(xt, trim = TRUE), limits = x_rng)
+    } else {
+      xlim <- if (x_rev) rev(x_ax$limits) else x_ax$limits
+    }
+  } else {
+    x_ax <- NULL
+  }
+  if (!y_custom) {
+    y_ax <- BayesTools::bt_pretty_axes(y_rng, support = if (funnel) c(0, Inf) else c(-Inf, Inf))
+    if (user_ylim) {
+      yt <- filter_ticks(y_ax$ticks, y_rng)
+      y_ax <- list(ticks = yt, labels = format(yt, trim = TRUE), limits = y_rng)
+    } else {
+      ylim <- if (y_rev) rev(y_ax$limits) else y_ax$limits
+    }
+  } else {
+    y_ax <- NULL
+  }
   if (gg) {
     .data <- NULL
-    chart <- ggplot2::ggplot() + ggplot2::theme_minimal() +
+    use_theme <- if (!is.null(user_theme)) user_theme else theme_robma(legend_position = "none")
+    chart <- ggplot2::ggplot() + use_theme +
       ggplot2::labs(x = xlab, y = ylab, title = main) +
-      ggplot2::coord_cartesian(xlim = xlim, ylim = if (funnel) range(ylim) else ylim)
-    if (funnel) chart <- chart + ggplot2::scale_y_reverse()
+      ggplot2::coord_cartesian(xlim = range(xlim), ylim = range(ylim), expand = TRUE) +
+      ggplot2::guides(x = ggplot2::guide_axis(cap = "both"), y = ggplot2::guide_axis(cap = "both"))
+    if (!is.null(x_ax)) {
+      chart <- chart + if (x_rev) {
+        ggplot2::scale_x_reverse(breaks = x_ax$ticks, labels = x_ax$labels,
+                                 expand = ggplot2::expansion(mult = 0.04))
+      } else {
+        ggplot2::scale_x_continuous(breaks = x_ax$ticks, labels = x_ax$labels,
+                                    expand = ggplot2::expansion(mult = 0.04))
+      }
+    }
+    if (y_rev && !is.null(y_ax)) {
+      chart <- chart + ggplot2::scale_y_reverse(breaks = y_ax$ticks, labels = y_ax$labels,
+                                                expand = ggplot2::expansion(mult = 0.04))
+    } else if (!is.null(y_ax)) {
+      chart <- chart + ggplot2::scale_y_continuous(breaks = y_ax$ticks, labels = y_ax$labels,
+                                                   expand = ggplot2::expansion(mult = 0.04))
+    } else if (radial) {
+      chart <- chart + if (y_rev) {
+        ggplot2::scale_y_reverse(breaks = p$atz, expand = ggplot2::expansion(mult = 0.04))
+      } else {
+        ggplot2::scale_y_continuous(breaks = p$atz, expand = ggplot2::expansion(mult = 0.04))
+      }
+    }
+    attr(chart, "sec_axis") <- FALSE
   } else {
     # Explicit limits preserve reversed axes. Supplying only the two end
     # points as data makes plot.default sort them back into increasing order.
     graphics::plot(NA_real_, NA_real_, xlim = xlim, ylim = ylim, type = "n",
-                   xlab = xlab, ylab = ylab, main = main, las = las, bty = bty,
-                   xaxt = if (regression && !is.null(p$levels)) "n" else "s",
-                   yaxt = if (radial || (regression && !is.null(p$axis))) "n" else "s")
-    if (radial) graphics::axis(2, at = p$atz, las = las)
+                   xlab = xlab, ylab = ylab, main = main, las = las, bty = "n",
+                   xaxt = "n", yaxt = "n", xaxs = "r", yaxs = "r",
+                   cex.lab = cex_lab, cex.main = cex_main)
+    if (!x_custom && !is.null(x_ax)) {
+      graphics::axis(1, at = x_ax$ticks, labels = x_ax$labels, las = if (las %in% c(0, 1)) 1 else las, cex.axis = cex_axis)
+    }
+    if (!y_custom && !is.null(y_ax)) {
+      graphics::axis(2, at = y_ax$ticks, labels = y_ax$labels, las = las, cex.axis = cex_axis)
+    }
+    if (radial) graphics::axis(2, at = p$atz, las = las, cex.axis = cex_axis)
+    if (!identical(bty, "n")) graphics::box(bty = bty)
   }
   if (funnel && !is.null(back) && !is.na(back)) {
     if (gg) {
@@ -148,12 +226,20 @@
   if (regression) {
     if (!is.null(p$levels)) {
       if (gg) {
-        chart <- chart + ggplot2::scale_x_continuous(breaks = seq_along(p$levels), labels = p$levels)
+        chart <- chart + if (x_rev) {
+          ggplot2::scale_x_reverse(breaks = seq_along(p$levels), labels = p$levels)
+        } else {
+          ggplot2::scale_x_continuous(breaks = seq_along(p$levels), labels = p$levels)
+        }
       } else graphics::axis(1, at = seq_along(p$levels), labels = p$levels)
     }
     if (!is.null(p$axis)) {
       if (gg) {
-        chart <- chart + ggplot2::scale_y_continuous(breaks = p$axis$y, labels = p$axis$label)
+        chart <- chart + if (y_rev) {
+          ggplot2::scale_y_reverse(breaks = p$axis$y, labels = p$axis$label)
+        } else {
+          ggplot2::scale_y_continuous(breaks = p$axis$y, labels = p$axis$label)
+        }
       } else graphics::axis(2, at = p$axis$y, labels = p$axis$label, las = las)
     }
     for (j in seq_along(p$groups)) {

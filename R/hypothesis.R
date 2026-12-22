@@ -30,10 +30,15 @@
     component <- "mods"
   } else if (startsWith(label, "(log_tau) ")) {
     if (!component %in% c("auto", "scale")) .invalid("A scale label needs the scale component.")
-    label <- paste0("log_tau_", sub("^\\(log_tau\\) ", "", label))
+    label <- paste0("scale:", sub("^\\(log_tau\\) ", "", label))
     component <- "scale"
   }
   if (!inherits(object, "marginal_means.brma")) {
+    if (component == "auto" && label %in% a$design$terms &&
+        (!is.null(.random_id(a, label)) || (label == "rho" && .has_random_rho(a)) || label %in% .scalar_catalog(a))) {
+      stop(errorCondition(paste0("Ambiguous term '", label, "'. Specify component = 'mods' or component = 'random'."),
+                          call = NULL, class = c("BayesTools_hypothesis_ambiguous", "BayesTools_hypothesis_statement", "RoBMA_error")))
+    }
     scalar <- .scalar_target(a, label, standardized, component)
     if (!is.null(scalar)) return(scalar)
   }
@@ -67,13 +72,15 @@
     name <- sub("\\[.*$", "", label)
     level_name <- sub("^dif: ", "", sub("^[^[]+\\[([^]]+)\\]$", "\\1", label))
   } else if (grepl("[", label, fixed = TRUE)) {
-    parts <- BayesTools::bt_tokens(label, ":")$terms
+    has_sc_pref <- startsWith(label, "scale:")
+    body_lbl <- if (has_sc_pref) substring(label, 7L) else label
+    parts <- BayesTools::bt_tokens(body_lbl, ":")$terms
     if (length(parts) > 1L && all(grepl("^[^][]+(\\[[^][]+\\])?$", parts))) {
       axes <- sub("\\[.*$", "", parts)
       has_sel <- grepl("[", parts, fixed = TRUE)
       sel_vals <- sub("^dif: ", "", sub("^[^[]+\\[([^]]+)\\]$", "\\1", parts[has_sel]))
       sel_axes <- sub("^(mu_|scale:|log_tau_)", "", axes[has_sel])
-      name <- paste(axes, collapse = ":")
+      name <- paste0(if (has_sc_pref) "scale:" else "", paste(axes, collapse = ":"))
       level_name <- if (length(sel_axes) > 1L) paste(paste0(sel_axes, "=", sel_vals), collapse = ",") else sel_vals
       level <- TRUE
     } else {
@@ -922,7 +929,8 @@
   bare <- unique(unlist(lapply(operands, function(x) x$terms), use.names = FALSE))
   unquoted <- ifelse(startsWith(bare, "\u0060") & endsWith(bare, "\u0060") & nchar(bare) >= 2L,
                      substr(bare, 2L, nchar(bare) - 1L), bare)
-  clean <- gsub("__xXx__", ":", sub("^(\\(mu\\) |\\(log_tau\\) |mu_|scale:|log_tau_)", "", unquoted), fixed = TRUE)
+  clean <- ifelse(unquoted %in% terms, unquoted,
+                  BayesTools::bt_term_label(sub("^(\\(mu\\) |\\(log_tau\\) |mu_|scale:|log_tau_)", "", unquoted)))
   which_term <- which(clean %in% terms)
   if (length(which_term) != 1L) return(NULL)
   raw_name <- bare[which_term]
@@ -936,7 +944,7 @@
     target_component <- "mods"
   } else if (startsWith(target_name, "(log_tau) ")) {
     if (!target_component %in% c("auto", "scale")) .invalid("A scale label needs the scale component.")
-    target_name <- paste0("log_tau_", sub("^\\(log_tau\\) ", "", target_name))
+    target_name <- paste0("scale:", sub("^\\(log_tau\\) ", "", target_name))
     target_component <- "scale"
   }
   requested <- .target(object, target_name, standardized, component = target_component, keep_reference = TRUE)
@@ -1272,16 +1280,31 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
   component_ids <- unlist(lapply(a$component_scale$roots, function(root) {
     unique(sub("\\[[0-9]+\\]$", "", root$ids))
   }), use.names = FALSE)
-  terms <- unique(c(a$design$terms, if (!nonlinear && is.null(a$component_scale)) "tau", random, component_ids,
-                    if (length(setdiff(a$scale$terms, "intercept"))) {
-    paste0("log_tau_", setdiff(unique(a$scale$terms), "intercept"))
-  }))
-  result <- lapply(terms, function(term) {
-    alias <- if (term == "intercept") {
-      if (a$has_mods) "intercept" else "mu"
-    } else term
-    scale <- startsWith(term, "log_tau_")
-    target <- .target(object, term, standardized, component = if (scale) "scale" else if (term %in% random) "random" else "mods")
+  scale_terms <- setdiff(unique(a$scale$terms), "intercept")
+  loc_terms <- unique(a$design$terms)
+  scalar_cat <- .scalar_catalog(a)
+  entries <- c(
+    lapply(loc_terms, function(t) {
+      al <- if (t == "intercept" && !a$has_mods) "mu"
+      else if (t %in% c(scale_terms, random, scalar_cat)) paste0("(mu) ", t)
+      else t
+      list(term = t, alias = al, comp = "mods", scale = FALSE)
+    }),
+    if (!nonlinear && is.null(a$component_scale)) list(list(term = "tau", alias = "tau", comp = "auto", scale = FALSE)),
+    lapply(random, function(t) list(term = t, alias = t, comp = "random", scale = FALSE)),
+    lapply(component_ids, function(t) list(term = t, alias = t, comp = "scale", scale = TRUE)),
+    lapply(scale_terms, function(t) {
+      cand <- paste0("log_tau_", t)
+      al <- if (cand %in% c(loc_terms, scale_terms)) paste0("scale:", t) else cand
+      list(term = t, alias = al, comp = "scale", scale = TRUE)
+    })
+  )
+  terms <- vapply(entries, function(e) e$alias, "", USE.NAMES = FALSE)
+  result <- lapply(entries, function(entry) {
+    term <- entry$term
+    alias <- entry$alias
+    scale <- entry$scale
+    target <- .target(object, term, standardized, component = entry$comp)
     design <- if (!is.null(target$design)) target$design else if (scale) a$scale else a$design
     factors <- intersect(strsplit(target$term, ":", fixed = TRUE)[[1L]], names(design$levels))
     bracket <- length(factors) > 0L
@@ -1298,8 +1321,8 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     }, logical(1))
     point <- any(available) && (is.null(target$defined) || any(target$defined))
     names <- paste(methods, collapse = ", ")
-    data.frame(alias = alias, parameter = if (term %in% c("tau", random)) term else {
-      if (term == "intercept" && !a$has_mods) "mu" else paste0(design$prefix, "_", gsub(":", "__xXx__", target$term))
+    data.frame(alias = alias, parameter = if (term %in% c("tau", random) && !identical(entry$comp, "mods")) term else {
+      if (term == "intercept" && !a$has_mods) "mu" else BayesTools::bt_term_id(target$term, design$prefix)
     }, component = target$component, term = target$term, bracket = bracket, point_test = point,
     direction_test = point, contrast_test = if (bracket) point else NA,
     point_test_methods = if (point) names else "",

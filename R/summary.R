@@ -584,58 +584,27 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
 }
 
 .law_default_bounds <- function(law) {
-  switch(law$distribution,
-    gamma = , invgamma = , exponential = , exp = , lognormal = , weibull = , invchi = , f = c(0, Inf),
-    beta = c(0, 1),
-    uniform = {
-      lo <- if (!is.null(law$parameters$lower)) law$parameters$lower else law$parameters$a
-      hi <- if (!is.null(law$parameters$upper)) law$parameters$upper else law$parameters$b
-      c(lo, hi)
-    },
-    c(-Inf, Inf)
-  )
+  if (inherits(law, "bt_law")) return(BayesTools::bt_law_info(law)$natural_support)
+  c(-Inf, Inf)
 }
 
 .law_is_truncated <- function(law) {
-  if (identical(law$distribution, "point")) return(FALSE)
-  if (is.null(law$lower) || is.null(law$upper) || length(law$lower) != 1L || length(law$upper) != 1L) {
-    return(FALSE)
-  }
-  if (is.na(law$lower) || is.na(law$upper)) return(FALSE)
-  def <- .law_default_bounds(law)
-  if (length(def) != 2L || anyNA(def)) return(FALSE)
-  lo_diff <- !identical(law$lower, def[1L]) &&
-    !(is.finite(law$lower) && is.finite(def[1L]) && abs(law$lower - def[1L]) <= 1e-12)
-  hi_diff <- !identical(law$upper, def[2L]) &&
-    !(is.finite(law$upper) && is.finite(def[2L]) && abs(law$upper - def[2L]) <= 1e-12)
-  lo_diff || hi_diff
+  if (inherits(law, "bt_law")) return(isTRUE(BayesTools::bt_law_info(law)$truncated))
+  FALSE
 }
 
 .law_label <- function(law, contrast = NULL, digits = 2) {
-  if (inherits(law,"bt_mixture")) {
-    return(paste(vapply(law$laws,.law_label,"",contrast=contrast,digits=digits), collapse=" / "))
+  if (inherits(law, "bt_law")) {
+    info <- BayesTools::bt_law_info(law, digits = as.integer(digits), show_contrast = FALSE)
+    lbl <- if (inherits(law, "structured_law")) info$short_label else info$label
+    if (is.null(contrast)) return(lbl)
+    prefix <- switch(contrast,
+      meandif = "mean difference contrast: m",
+      orthonormal = "orthonormal contrast: m",
+      paste0(contrast, " contrast: "))
+    return(paste0(prefix, lbl))
   }
-  if (inherits(law, "bt_correlation")) return(paste(law$parameters$link, .law_label(law$parameters$base, digits = digits)))
-  if (inherits(law,"structured_law")) return(if (law$distribution=="ordered") "Ordered" else law$family)
-  number <- function(x) .fmt_prior_num(x, digits)
-  dist <- law$distribution
-  params <- law$parameters
-  if (identical(dist, "t") && isTRUE(all.equal(params$df, 1))) {
-    dist <- "cauchy"
-    params <- params[setdiff(names(params), "df")]
-  }
-  family <- switch(dist, point = "Spike", normal = "Normal", t = "Student-t",
-                   cauchy = "Cauchy", laplace = "Laplace", lognormal = "Lognormal",
-                   gamma = "Gamma", invgamma = "InvGamma", exponential = , exp = "Exp",
-                   beta = "Beta", uniform = "Uniform", moment = "MOM",
-                   invmoment = "iMOM", dist)
-  prefix <- if (is.null(contrast)) "" else switch(contrast,
-    meandif = "mean difference contrast: m", orthonormal = "orthonormal contrast: m",
-    paste0(contrast, " contrast: "))
-  bounds <- if (.law_is_truncated(law)) {
-    paste0("[", number(law$lower), ", ", number(law$upper), "]")
-  } else ""
-  paste0(prefix, family, "(", paste(vapply(params, number, ""), collapse = ", "), ")", bounds)
+  as.character(law$distribution)[1L]
 }
 
 .model_axes <- function(a) {
@@ -687,7 +656,7 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
   axes <- axes[!names(axes) %in% hidden]
   title <- function(key) {
     if (key %in% names(a$mv$gate_labels)) return(paste0("Random: ", .gate_label(a$mv, key)))
-    if (key == "rho") return("Heterogeneity allocation")
+    if (key == "rho" && .has_allocation_rho(a)) return("Heterogeneity allocation")
     if (startsWith(key, "scale:")) return(paste0("Scale: ", substring(key,7L)))
     if (key %in% vapply(a$component_scale$roots, function(root) root$id, "")) {
       return(paste0("Random: ", substring(key, 5L)))

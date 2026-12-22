@@ -2,7 +2,7 @@
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 
-- Prepare plot data with prepare_plot() and render saved panels with draw_plot().
+- Prepare plot data with `prepare_plot()`, render saved panels with `draw_plot()`, compose multi-trace plots with `combine_plots()`, and style ggplot2 displays with `theme_robma()` and `ggplot2::autoplot()`.
 - Request standalone prior and overlay data with as_data = TRUE.
 - Inspect fitted JAGS sampler assignments, corrections and indicator probabilities with selection_sampler_info().
 - Estimate marginal likelihoods and compare models using BayesTools' built-in bridge methods, including product-space bridge sampling for gated and multi-branch models.

@@ -24,12 +24,15 @@ Older implementation paths and data structures there are historical.
   R/paired.R and src/paired.cpp integrate a midpoint shared by both arms.
   R/predict.R and estimates.R own user-facing estimands. Numerical domains
   apply to public inputs in the units of the requested measure.
-- R/hypothesis.R, scalar-targets.R, density.R, marginal.R and prior-*.R own
+- R/hypothesis.R, scalar-*.R, density-*.R, marginal.R and prior-*.R own
   domain targets. Use the same event for prior and posterior probabilities.
   Preserve precision warnings, structural atoms and undefined quantities.
-- R/graphics.R, plots.R, prior-display.R and zplot.R separate preparation from
-  rendering. Follow .agents/instructions/plotting.md. Test prepared records
-  in fresh processes without the fit, including layers and random state.
+- R/plot-draw.R, plot-bias.R, plot-bridge.R, plot-panels.R, plot-selectors.R,
+  plots-*.R, prior-display.R and zplot.R separate preparation from rendering on
+  top of the shared BayesTools plotting core (bt_plot_spec, bt_pretty_axes,
+  combine_plots, bt_plot_collection, theme_bayestools). Follow
+  .agents/instructions/plotting.md. Test prepared records in fresh processes
+  without the fit, including layers and random state.
 
 ## Working and verifying
 

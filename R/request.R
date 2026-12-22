@@ -1,9 +1,12 @@
 # Resolve the public constructors to a common request. Only data arguments
 # are evaluated with columns visible. No caller environment is saved in a fit.
-.invalid <- function(message) stop(errorCondition(message, class = "RoBMA_input_error", call = NULL))
+.invalid <- function(message) stop(errorCondition(message, class = c("RoBMA_input_error", "RoBMA_error"), call = NULL))
 .unsupported <- function(operation) {
-  stop(errorCondition(paste0(operation, " is unavailable in this rewrite build."),
-                      class = "RoBMA_unavailable", call = NULL))
+  stop(errorCondition(paste0(operation, " is not supported."),
+                      class = c("RoBMA_unavailable", "RoBMA_error"), call = NULL))
+}
+.numeric_error <- function(message, class = "RoBMA_numeric_error") {
+  stop(errorCondition(message, class = unique(c(class, "RoBMA_numeric_error", "RoBMA_error")), call = NULL))
 }
 .no_dots <- function(...) {
   if (...length()) .unsupported(paste("Additional arguments", paste(names(list(...)), collapse = ", ")))
@@ -398,6 +401,14 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     variance <- list(priors = c(priors,component_scale$priors), nulls = c(nulls,component_scale$nulls),
                      group = c(group, unname(component_scale$group)))
   } else variance <- .attach_variance(priors, nulls, group, random, cluster, scale, get_arg, averaged, args)
+  has_rand_rho <- ("rho" %in% names(variance$priors)) || !is.null(random$structure$cor_id) ||
+    any(vapply(random$blocks, function(b) is.list(b) && (!is.null(b$cor_id) || isTRUE(b$structure %in% c("cs", "us"))), logical(1)))
+  if (has_rand_rho && "rho" %in% design$variables) {
+    .invalid("Rename moderator 'rho' in a model with a random-effect 'rho' parameter.")
+  }
+  if (any(startsWith(design$terms, "scale:"))) {
+    .invalid("Rename moderator 'scale' when used in an interaction (it collides with the 'scale:' component prefix).")
+  }
   .validate_scale_sources(random, scale, component_scale)
   if (isTRUE(random$singular)) {
     roots <- vapply(component_scale$roots, function(x) x$id, "")

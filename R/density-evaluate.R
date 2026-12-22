@@ -270,14 +270,16 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
 }
 
 .posterior_density <- function(object, parameter, conditional, method, control = NULL,
-                               standardized = FALSE, level = NULL) {
+                               standardized = FALSE, level = NULL, component = "auto") {
   a <- .analysis(object)
   method <- .density_method(method)
   control <- .density_controls(method, control)
   .density_check_family(a, method)
-  scalar <- if (!inherits(object, "marginal_means.brma")) .scalar_target(a, parameter, standardized)
+  scalar <- if (!inherits(object, "marginal_means.brma") && !identical(component, "mods")) {
+    .scalar_target(a, parameter, standardized, component = component)
+  }
   if (is.null(scalar)) {
-    target <- .target(object, parameter, standardized)
+    target <- .target(object, parameter, standardized, component = component)
     .require_affine(target)
     labels <- rownames(target$weights)
   } else {
@@ -372,6 +374,46 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
   out
 }
 
+.transform_bounds_pair <- function(lo, hi, measure = NULL, output_measure = NULL,
+                                   transform = NULL, log_sd = FALSE) {
+  # Analytic infinite endpoint resolution for standard monotone transforms
+  if (isTRUE(log_sd)) {
+    return(BayesTools::bt_transform_support(c(lo, hi), "log")$support)
+  }
+  # Check measure conversion first, then link transform
+  cur <- c(lo, hi)
+  if (!is.null(output_measure) && !is.null(measure)) {
+    norm_out <- tryCatch(.normalize_effect_measure(output_measure, "output_measure"), error = function(e) output_measure)
+    norm_src <- tryCatch(.normalize_effect_measure(measure, "measure"), error = function(e) measure)
+    if (!identical(norm_out, norm_src)) {
+      map_m <- function(v) {
+        if (is.infinite(v)) {
+          if (identical(norm_out, "COR")) return(if (v < 0) -1 else 1)
+          return(v)
+        }
+        res <- tryCatch(.effect_transform(v, norm_src, norm_out, NULL), error = function(e) v)
+        if (length(res) == 1L && !is.na(res)) res else v
+      }
+      cur <- sort(c(map_m(cur[1L]), map_m(cur[2L])))
+    }
+  }
+  if (!is.null(transform) && !identical(tolower(transform), "identity")) {
+    t_key <- tolower(as.character(transform)[1L])
+    if (t_key %in% c("exp", "log", "tanh", "atanh", "inv_logit", "plogis", "logit", "qlogis", "sq", "power2", "sqrt")) {
+      cur <- BayesTools::bt_transform_support(cur, t_key)$support
+    } else {
+      map_t <- function(v, fb) {
+        if (!is.finite(v)) return(fb)
+        res <- tryCatch(.effect_transform(v, if (!is.null(output_measure)) output_measure else measure, NULL, transform),
+                        error = function(e) fb)
+        if (length(res) == 1L && !is.na(res)) res else fb
+      }
+      cur <- sort(c(map_t(cur[1L], -Inf), map_t(cur[2L], Inf)))
+    }
+  }
+  cur
+}
+
 .transform_posterior <- function(result, object, parameter, output_measure = NULL, transform = NULL) {
   marginal <- inherits(object, "marginal_means.brma")
   if (marginal && is.null(output_measure) && is.null(transform)) {
@@ -424,22 +466,42 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
     if (!is.null(spikes)) spikes$y <- ratio * spikes$mass
     if (!is.null(panel$bounds)) {
       b <- panel$bounds
-      map_end <- function(v, fallback) {
-        if (!is.finite(v)) return(fallback)
-        if (log_sd && v <= 0) return(-Inf)
-        res <- tryCatch(.effect_transform(v, measure, output_measure, transform), error = function(e) fallback)
-        if (length(res) == 1L && !is.na(res)) res else fallback
-      }
       for (i in seq_len(nrow(b))) {
-        lo_t <- map_end(b$lower[i], -Inf)
-        hi_t <- map_end(b$upper[i], Inf)
-        if (lo_t > hi_t) {
-          tmp <- lo_t; lo_t <- hi_t; hi_t <- tmp
-        }
-        b$lower[i] <- lo_t
-        b$upper[i] <- hi_t
+        mapped <- .transform_bounds_pair(b$lower[i], b$upper[i], measure, output_measure, transform, log_sd)
+        b$lower[i] <- mapped[1L]
+        b$upper[i] <- mapped[2L]
       }
       panel$bounds <- b
+    }
+    if (!is.null(panel$quantiles) && is.data.frame(panel$quantiles) && nrow(panel$quantiles)) {
+      qdf <- panel$quantiles
+      qcols <- intersect(c("q_lo", "q25", "q50", "q75", "q_hi"), names(qdf))
+      if (length(qcols) == 5L) {
+        for (i in seq_len(nrow(qdf))) {
+          qv <- as.numeric(qdf[i, qcols])
+          if (all(is.finite(qv)) && (!log_sd || all(qv > 0))) {
+            tv <- tryCatch(.effect_transform(qv, measure, output_measure, transform), error = function(e) NULL)
+            if (!is.null(tv) && length(tv) == 5L && all(is.finite(tv))) {
+              qdf[i, qcols] <- as.list(sort(tv))
+            }
+          }
+        }
+        panel$quantiles <- qdf
+      }
+    }
+    if (!is.null(panel$poles) && is.data.frame(panel$poles) && nrow(panel$poles)) {
+      pdf <- panel$poles
+      keep_p <- rep(TRUE, nrow(pdf))
+      for (i in seq_len(nrow(pdf))) {
+        px <- pdf$x[i]
+        if (log_sd && px <= 0) {
+          keep_p[i] <- FALSE
+        } else {
+          tx <- tryCatch(.effect_transform(px, measure, output_measure, transform), error = function(e) NA_real_)
+          if (length(tx) == 1L && is.finite(tx)) pdf$x[i] <- tx else keep_p[i] <- FALSE
+        }
+      }
+      panel$poles <- if (any(keep_p)) pdf[keep_p, , drop = FALSE] else NULL
     }
     panel[c("curves", "spikes", "ratio")] <- list(curves, spikes, ratio)
     panel

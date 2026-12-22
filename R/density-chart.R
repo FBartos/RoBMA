@@ -942,7 +942,7 @@
         fast_cache$omega, fast_cache$obs_w
       )
       if (is.list(res) && identical(res$error, "selection_normalizer")) {
-        .unsupported("A selection normalizer outside numeric range")
+        .numeric_error("A selection normalizer is outside numeric range.")
       }
       return(res)
     }

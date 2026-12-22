@@ -52,7 +52,7 @@
     method = c("RoBMA_density_method_unavailable", "BayesTools_hypothesis_method",
                "BayesTools_hypothesis_unavailable"),
     diagnostics = "RoBMA_density_diagnostics_unavailable")
-  stop(errorCondition(message, class = c(classes, "RoBMA_density_error"),
+  stop(errorCondition(message, class = c(classes, "RoBMA_density_error", "RoBMA_error"),
                       diagnostics = diagnostic, call = NULL))
 }
 
@@ -60,7 +60,7 @@
   if (method == "IWMDE" && !identical(a$family, "normal")) {
     stop(errorCondition("IWMDE is unavailable for GLMMs. Use qCMDE.",
       class = c("RoBMA_density_method_glmm", "RoBMA_density_method_unavailable",
-                "BayesTools_hypothesis_method", "RoBMA_density_error"), call = NULL))
+                "BayesTools_hypothesis_method", "RoBMA_density_error", "RoBMA_error"), call = NULL))
   }
 }
 

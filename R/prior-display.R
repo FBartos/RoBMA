@@ -31,7 +31,7 @@
     target <- if (!is.null(parameter_mods)) "mods" else "scale"
     if (!component %in% c("auto", target)) {
       stop(errorCondition("The selected parameter and component do not agree.",
-                          class = "RoBMA_component_mismatch", call = NULL))
+                          class = c("RoBMA_component_mismatch", "RoBMA_error"), call = NULL))
     }
     component <- target
     parameter <- if (target == "mods") parameter_mods else parameter_scale
@@ -131,7 +131,7 @@
     return(setNames(list(.scale_prior(a, label, standardized, conditional)), label))
   }
   if (component %in% c("random", "auto") &&
-      !parameter %in% c(a$design$terms, a$scale$terms) &&
+      (component == "random" || !parameter %in% c(a$design$terms, a$scale$terms)) &&
       (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" || endsWith(parameter, ": tau"))) {
     label <- if (endsWith(parameter, ": tau")) paste0("tau(", sub(": tau$", "", parameter), ")") else parameter
     parts <- .random_prior(a, label, standardized, conditional)
@@ -142,7 +142,8 @@
     in_scale <- parsed_sel$name %in% a$scale$terms
     in_location <- parsed_sel$name %in% a$design$terms
     if (in_scale && in_location) .invalid("The prior belongs to both location and scale. Set component explicitly.")
-    component <- if (in_scale || parsed_sel$name %in% a$scale$ids) "scale" else
+    component <- if (in_location) "mods" else
+      if (in_scale || parsed_sel$name %in% a$scale$ids) "scale" else
       if (parameter %in% c("PET","PEESE","omega","bias")) "bias" else "auto"
   }
   if (component == "bias") {
@@ -164,7 +165,8 @@
   }
   if (component == "scale") {
     if (is.null(a$scale)) .invalid("This model has no scale regression.")
-    term <- if (parsed_sel$name %in% a$scale$ids) a$scale$terms[match(parsed_sel$name, a$scale$ids)] else parsed_sel$name
+    term <- if (parsed_sel$name %in% a$scale$terms) parsed_sel$name else
+      if (parsed_sel$name %in% a$scale$ids) a$scale$terms[match(parsed_sel$name, a$scale$ids)] else parsed_sel$name
     if (!term %in% a$scale$terms) .invalid("Unknown scale prior term.")
     if (term == "intercept") return(.prior_request(object, "tau", component, standardized, conditional))
     W <- .term_matrix(list(design = a$scale, has_mods = TRUE), term, standardized,
@@ -184,7 +186,9 @@
     return(setNames(list(.coordinate_prior(a, parameter, conditional)), parameter))
   }
   if (component == "random") .invalid("Unknown random-effect prior.")
-  if (parsed_sel$name %in% a$design$ids) parsed_sel$name <- a$design$terms[match(parsed_sel$name, a$design$ids)]
+  if (!parsed_sel$name %in% a$design$terms && parsed_sel$name %in% a$design$ids) {
+    parsed_sel$name <- a$design$terms[match(parsed_sel$name, a$design$ids)]
+  }
   if (inherits(object, "marginal_means.brma")) {
     target <- .target(object, parsed_sel$name, standardized)
     W <- target$weights
@@ -204,7 +208,7 @@
   .linear_prior(a, mapped$weights, term, conditional, mapped$dynamic)
 }
 
-.prior_bounds_of <- function(parts, convert) {
+.prior_bounds_of <- function(parts, convert, transform = "identity") {
   lows <- highs <- numeric(length(parts))
   for (i in seq_along(parts)) {
     p <- parts[[i]]
@@ -215,19 +219,61 @@
     ends <- p$multiplier * c(lo, hi)
     lo_m <- min(ends)
     hi_m <- max(ends)
-    conv_end <- function(v) {
-      res <- tryCatch(convert(v)$value, error = function(e) v)
-      if (length(res) == 1L && !is.na(res)) res else v
+    if (is.list(transform)) {
+      mapped <- .transform_bounds_pair(lo_m, hi_m, transform$source, transform$to, transform$link)
+    } else {
+      mapped <- .transform_bounds_pair(lo_m, hi_m, NULL, NULL, transform)
     }
-    c_lo <- conv_end(lo_m)
-    c_hi <- conv_end(hi_m)
-    if (is.finite(c_lo) && is.finite(c_hi) && c_lo > c_hi) {
-      tmp <- c_lo; c_lo <- c_hi; c_hi <- tmp
-    }
-    lows[i] <- if (is.na(c_lo)) -Inf else c_lo
-    highs[i] <- if (is.na(c_hi)) Inf else c_hi
+    lows[i] <- if (is.na(mapped[1L])) -Inf else mapped[1L]
+    highs[i] <- if (is.na(mapped[2L])) Inf else mapped[2L]
   }
   c(min(lows), max(highs))
+}
+
+.prior_poles_of <- function(parts, label, convert) {
+  rows <- list()
+  for (p in parts) {
+    mult <- p$multiplier
+    if (inherits(p$law, "bt_law")) {
+      lp <- BayesTools::bt_law_info(p$law)$poles
+      if (is.data.frame(lp) && nrow(lp)) {
+        for (k in seq_len(nrow(lp))) {
+          px <- mult * lp$x[k]
+          side <- lp$side[k]
+          if (mult < 0 && side != "both") side <- if (side == "right") "left" else "right"
+          tx <- tryCatch(convert(px)$value, error = function(e) NA_real_)
+          if (length(tx) == 1L && is.finite(tx)) {
+            rows[[length(rows) + 1L]] <- data.frame(
+              group = label, x = tx, side = side, kind = lp$kind[k], stringsAsFactors = FALSE
+            )
+          }
+        }
+      }
+    }
+    if (isTRUE(p$law$singular)) {
+      tx <- tryCatch(convert(0)$value, error = function(e) NA_real_)
+      if (length(tx) == 1L && is.finite(tx)) {
+        rows[[length(rows) + 1L]] <- data.frame(
+          group = label, x = tx, side = "both", kind = "declared_pole", stringsAsFactors = FALSE
+        )
+      }
+    }
+    if (isTRUE(p$law$singular_upper) && is.finite(p$law$upper)) {
+      px <- mult * p$law$upper
+      tx <- tryCatch(convert(px)$value, error = function(e) NA_real_)
+      if (length(tx) == 1L && is.finite(tx)) {
+        side <- if (mult < 0) "right" else "left"
+        rows[[length(rows) + 1L]] <- data.frame(
+          group = label, x = tx, side = side, kind = "declared_pole", stringsAsFactors = FALSE
+        )
+      }
+    }
+  }
+  if (!length(rows)) return(NULL)
+  out <- do.call(rbind, rows)
+  out <- out[!duplicated(paste(out$group, out$x, out$side, sep = "|")), , drop = FALSE]
+  rownames(out) <- NULL
+  out
 }
 
 .prior_density_parts <- function(components, label, n, transform, window) {
@@ -261,7 +307,9 @@
       lo <- min(vapply(ranges, `[`, 0, 1L))
       hi <- max(vapply(ranges, `[`, 0, 2L))
       k <- length(smooth)
-      # Identify disjoint support gaps between sorted component ranges.
+      # Identify disjoint support gaps AND internal finite component boundaries
+      # so bounded mixture components (e.g. Uniform(-0.001, 0.001) + Normal(0, 1))
+      # render crisp steps without false trapezoidal mass.
       ord <- order(vapply(ranges, `[`, 0, 1L))
       cur_hi <- ranges[[ord[1L]]][2L]
       for (idx in ord[-1L]) {
@@ -277,6 +325,21 @@
           }
         }
         if (r[2L] > cur_hi) cur_hi <- r[2L]
+      }
+      if (k > 1L) {
+        for (j in seq_len(k)) {
+          p_j <- smooth[[j]]
+          if (!inherits(p_j$law, "bt_law")) next
+          sup_j <- sort(p_j$multiplier * BayesTools::bt_law_info(p_j$law)$support)
+          w_j <- diff(ranges[[j]])
+          eps_b <- max(1e-9, 1e-6 * max(1e-6, w_j))
+          if (is.finite(sup_j[1L]) && sup_j[1L] > lo && sup_j[1L] < hi) {
+            gap_pts <- c(gap_pts, max(lo, sup_j[1L] - eps_b), min(hi, sup_j[1L] + eps_b))
+          }
+          if (is.finite(sup_j[2L]) && sup_j[2L] > lo && sup_j[2L] < hi) {
+            gap_pts <- c(gap_pts, max(lo, sup_j[2L] - eps_b), min(hi, sup_j[2L] + eps_b))
+          }
+        }
       }
       heavy_or_concentrated <- vapply(seq_len(k), function(j) {
         p <- smooth[[j]]
@@ -409,10 +472,13 @@
       .plot_error("The requested prior grid is not finite. Supply a narrower prior_range.")
     }
     curves <- data.frame(x = image, y = y / jacobian, group = label)
-    b <- .prior_bounds_of(smooth, convert)
+    b <- .prior_bounds_of(smooth, convert, transform)
     bounds <- data.frame(group = label, lower = b[1L], upper = b[2L], stringsAsFactors = FALSE)
+    poles <- .prior_poles_of(smooth, label, convert)
+  } else {
+    poles <- NULL
   }
-  list(curves = curves, spikes = spikes, bounds = bounds)
+  list(curves = curves, spikes = spikes, bounds = bounds, poles = poles)
 }
 
 .prior_record <- function(object, parameter, options) {
@@ -517,6 +583,7 @@
   curves <- do.call(rbind, lapply(layers, "[[", "curves"))
   spikes <- do.call(rbind, lapply(layers, "[[", "spikes"))
   bounds <- do.call(rbind, Filter(Negate(is.null), lapply(layers, "[[", "bounds")))
+  poles <- do.call(rbind, Filter(Negate(is.null), lapply(layers, "[[", "poles")))
   ratio <- if (!is.null(curves) && !is.null(spikes) && any(curves$y > 0)) {
     max(curves$y) / max(spikes$mass)
   } else 1
@@ -536,28 +603,18 @@
       if (length(comps) == 1L && comps[[1L]]$multiplier == 1 && inherits(comps[[1L]]$law, "bt_law") &&
           !inherits(comps[[1L]]$law, c("bt_mixture", "bt_correlation", "structured_law", "bt_dirichlet"))) {
         law <- comps[[1L]]$law
-        dist <- law$distribution
-        params <- law$parameters
-        if (identical(dist, "t") && isTRUE(all.equal(params$df, 1))) {
-          dist <- "cauchy"
-          params <- params[setdiff(names(params), "df")]
-        }
-        family <- switch(dist, point = "Spike", normal = "Normal", t = "Student-t",
-                         cauchy = "Cauchy", laplace = "Laplace", lognormal = "Lognormal",
-                         gamma = "Gamma", invgamma = "InvGamma", exponential = , exp = "Exp",
-                         beta = "Beta", uniform = "Uniform", moment = "MOM",
-                         invmoment = "iMOM", dist)
-        trunc <- .law_is_truncated(law)
+        info <- BayesTools::bt_law_info(law, digits = 2L, show_contrast = FALSE)
+        trunc <- isTRUE(info$truncated)
         display <- list(
           name = if (identical(labels[1L], "prior") && inherits(object, "bt_law")) "" else labels[1L],
-          family = family,
-          params = paste(vapply(params, .fmt_prior_num, "", digits = 2L), collapse = ", "),
+          family = info$family_label,
+          params = info$params_text,
           truncated = trunc,
-          lower = if (trunc) .fmt_prior_num(law$lower, 2L) else "",
-          upper = if (trunc) .fmt_prior_num(law$upper, 2L) else "",
-          lower_inf = trunc && is.infinite(law$lower),
-          upper_inf = trunc && is.infinite(law$upper),
-          lower_neg = trunc && is.infinite(law$lower) && law$lower < 0
+          lower = if (trunc) info$lower_text else "",
+          upper = if (trunc) info$upper_text else "",
+          lower_inf = trunc && is.infinite(info$support[1L]),
+          upper_inf = trunc && is.infinite(info$support[2L]),
+          lower_neg = trunc && is.infinite(info$support[1L]) && info$support[1L] < 0
         )
       } else {
         text <- vapply(comps, function(p) {
@@ -572,6 +629,7 @@
   }
   out <- list(labels = labels, curves = curves, spikes = spikes, ratio = ratio, conditional = opts$conditional)
   if (!is.null(bounds)) out$bounds <- bounds
+  if (!is.null(poles) && nrow(poles)) out$poles <- poles
   if (!is.null(display)) out$display <- display
   out
 }
@@ -623,6 +681,27 @@
   invisible(NULL)
 }
 
+.prior_xlab_spec <- function(display, fallback) {
+  if (is.null(display)) return(fallback)
+  if (!is.null(display$text)) return(as.character(display$text)[1L])
+  if (is.null(display$family)) return(fallback)
+  qstr <- function(s) paste0('"', gsub('(["\\\\])', '\\\\\\1', s), '"')
+  fam <- qstr(display$family)
+  prm <- qstr(paste0("(", display$params, ")"))
+  nm <- if (nzchar(display$name)) paste0(qstr(paste0(display$name, " ~ ")), " * ") else ""
+  if (isTRUE(display$truncated)) {
+    lo_expr <- if (isTRUE(display$lower_inf)) {
+      if (isTRUE(display$lower_neg)) "-infinity" else "infinity"
+    } else qstr(as.character(display$lower))
+    hi_expr <- if (isTRUE(display$upper_inf)) "infinity" else qstr(as.character(display$upper))
+    sub_expr <- paste0('"[" * ', lo_expr, ' * ", " * ', hi_expr, ' * "]"')
+    txt <- paste0(nm, "italic(", fam, ") * ", prm, "[", sub_expr, "]")
+  } else {
+    txt <- paste0(nm, "italic(", fam, ") * ", prm)
+  }
+  list(text = txt, format = "plotmath")
+}
+
 .prior_xlab_expr <- function(display, fallback) {
   if (is.null(display)) return(fallback)
   if (!is.null(display$text)) return(display$text)
@@ -660,7 +739,7 @@
   }
   if (is.null(xlab)) {
     fallback <- if (length(payload$labels) == 1L) payload$labels else "Value"
-    xlab <- .prior_xlab_expr(payload$display, fallback)
+    xlab <- .prior_xlab_spec(payload$display, fallback)
   }
   if (is.null(ylab)) ylab <- if (is.null(payload$curves)) "Probability" else "Density"
   if (is.null(legend)) legend <- length(payload$labels) > 1L
@@ -689,24 +768,12 @@ plot_prior <- function(x, ...) UseMethod("plot_prior")
     }
     return(if (x$kind == "none") "None" else paste0(x$kind, ": ", .law_label(x$law, digits = digits)))
   }
-  if (x$distribution %in% c("bt_linear", "integrated", "beta_product_scale", "scale_shift", "mapped", "product", "rotation", "direction")) return(x$label)
-  if (inherits(x, "bt_dirichlet")) return(paste0("Dirichlet(", paste(.fmt_prior_num(x$parameters$alpha, digits), collapse = ", "), ")"))
-  if (inherits(x, "structured_law")) {
-    if (x$distribution == "ordered") {
-      allocation <- if (is.null(x$allocation)) "flat Dirichlet" else if (is.numeric(x$allocation)) {
-        paste("fixed shares", paste(.fmt_prior_num(x$allocation, digits), collapse = ", "))
-      } else paste0("Dirichlet(", paste(.fmt_prior_num(x$allocation$alpha, digits), collapse = ", "), ")")
-      return(paste(x$contrast, "total", .law_label(x$total, digits = digits), allocation))
-    }
-    if (!is.null(x$factor_law)) {
-      scalar <- x$factor_law
-      scalar$parameters$scale <- scalar$parameters$scale * x$multiplier
-      return(paste(x$contrast, "multivariate", .law_label(scalar, digits = digits)))
-    }
-    scale <- if (is.numeric(x$scale)) .fmt_prior_num(x$scale, digits) else .law_label(x$scale, digits = digits)
-    if (x$multiplier != 1) scale <- paste(scale, "coefficient multiplier", .fmt_prior_num(x$multiplier, digits))
-    return(paste(x$family, "global scale", scale,
-                 if (!is.null(x$slab_scale)) paste("slab scale", .fmt_prior_num(x$slab_scale, digits), "df", .fmt_prior_num(x$slab_df, digits)) else ""))
+  if (!inherits(x, "bt_law") &&
+      x$distribution %in% c("bt_linear", "integrated", "beta_product_scale", "scale_shift", "mapped", "product", "rotation", "direction")) {
+    return(x$label)
+  }
+  if (inherits(x, "bt_law")) {
+    return(BayesTools::bt_law_info(x, digits = as.integer(digits), show_contrast = show_contrast)$label)
   }
   .law_label(x, if (show_contrast) x$contrast else NULL, digits)
 }
@@ -1069,16 +1136,13 @@ plot_prior.brma <- function(x, parameter = "mu", parameter_mods, parameter_scale
     standardized_coefficients = standardized_coefficients, output_measure = output_measure, transform = transform)
   if (length(ids) == 1L) return(render(ids))
   result <- setNames(lapply(ids, render), ids)
-  if (plot_type == "base") invisible(result) else result
+  if (plot_type == "base") return(invisible(result))
+  BayesTools::bt_plot_collection(result, ids = ids)
 }
 
-plot.bt_law <- function(x, ...) plot_prior(x, ...)
-plot.bias_mechanism <- plot.bt_law
-lines.bt_law <- function(x, ...) plot_prior(x, ..., add = TRUE)
-lines.bias_mechanism <- lines.bt_law
-
-print.bt_law <- function(x, ...) {
+plot.bias_mechanism <- function(x, ...) plot_prior(x, ...)
+lines.bias_mechanism <- function(x, ...) plot_prior(x, ..., add = TRUE)
+print.bias_mechanism <- function(x, ...) {
   print_prior(x, ...)
   invisible(x)
 }
-print.bias_mechanism <- print.bt_law

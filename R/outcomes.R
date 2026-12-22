@@ -154,7 +154,7 @@ known_v_factor <- function(diagonal, loading) {
       inherits(law, "bt_dirichlet") || !is.null(law$contrast) || law$upper <= 0 ||
       (is.finite(law$lower) && law$lower < 0)) {
     stop(errorCondition("A prior_scale intercept must be a strictly positive SD prior.",
-                        class = c("RoBMA_prior_error", "RoBMA_input_error"), call = NULL))
+                        class = c("RoBMA_prior_error", "RoBMA_input_error", "RoBMA_error"), call = NULL))
   }
   if (law$lower < 0) {
     warning("The prior_scale intercept was truncated to positive standard deviations.", call. = FALSE)

@@ -81,10 +81,10 @@
       log_norm <- ifelse(norm > 1e-300, log(norm), NA_real_)
       under <- which(!(norm > 1e-300))
       if (length(under)) log_norm[under] <- log_interval(hi, lo, under)
-      if (any(!is.finite(log_norm))) .unsupported("A selection normalizer outside numeric range")
+      if (any(!is.finite(log_norm))) .numeric_error("A selection normalizer is outside numeric range.")
       result[,i] <- if (normalizer) log_norm else log(weights[,b$region[i]]) - log_norm
     } else {
-      if (any(norm <= 0)) .unsupported("A selection normalizer outside numeric range")
+      if (any(norm <= 0)) .numeric_error("A selection normalizer is outside numeric range.")
       target <- b$sign * values[i]
       if (b$sign == 1) result[,i] <- interval(pmax(lo, pmin(hi, target)), lo) / norm
       else result[,i] <- interval(hi, pmin(hi, pmax(lo, target))) / norm
@@ -112,7 +112,7 @@
       if (is.null(a$weights)) NULL else as.double(a$weights)
     )
     if (is.list(res) && identical(res$error, "selection_normalizer")) {
-      .unsupported("A selection normalizer outside numeric range")
+      .numeric_error("A selection normalizer is outside numeric range.")
     }
     return(res)
   }

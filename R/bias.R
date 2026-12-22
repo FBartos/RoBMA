@@ -162,7 +162,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
     limit <- z[j] * se
     boundary <- value == limit
     if (cuts[j] %in% intersect(direct, reflected) && any(boundary & !exempt)) {
-      .unsupported("Conflicting endpoint conventions at an observed selection boundary")
+      .invalid("Conflicting endpoint conventions at an observed selection boundary.")
     }
     region <- region + (value < limit | (boundary & cuts[j] %in% reflected))
   }

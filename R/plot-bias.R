@@ -74,21 +74,21 @@
   }
 
   .plot_require(!fit$has_mods, "A PET-PEESE plot requires a model without moderators.")
+  xlim_explicit <- !is.null(options$xlim)
+  if (is.null(options$xlim)) {
+    max_se <- max(c(1, fit$se[is.finite(fit$se)]))
+    options$xlim <- BayesTools::bt_pretty_axes(c(0, max_se), support = c(0, Inf), include_zero = TRUE)$limits
+  }
   .plot_require(is.numeric(options$xlim) && length(options$xlim) == 2L &&
                 all(is.finite(options$xlim)) && options$xlim[1L] >= 0 && diff(options$xlim) > 0,
                 "Use two increasing nonnegative standard errors for xlim.")
   transform <- options$transformation
   if (!is.null(transform)) .plot_choice(transform, "exp", "transformation")
   scale <- if (is.null(transform)) identity else exp
-  # Each draw contributes its own line. The inactive bias coefficients are
-  # already zero in the fitted coordinates. Compute the order-statistic
-  # weights once for all grid points.
+  # Each draw contributes its own line. Reuse shared Harrell-Davis order-statistic
+  # weights column-by-column without allocating a full draws-by-grid matrix.
   n <- nrow(draws)
-  fractions <- seq.int(0L, n) / n
-  hd <- vapply(c(.025, .5, .975), function(q) {
-    diff(stats::pbeta(fractions, (n + 1) * q, (n + 1) * (1 - q)))
-  }, numeric(n))
-  hd <- matrix(hd, nrow = n)
+  hd <- .chart_hd_weights(n, c(.025, .5, .975))
   coefficient <- function(name) {
     if (name %in% bias$kind) bias$sign * draws[, name] else 0
   }
@@ -99,19 +99,19 @@
   bands <- vapply(x, function(se) {
     y <- scale(intercept + se * pet + se^2 * peese)
     .plot_require(all(is.finite(y)), "The requested PET-PEESE scale is not finite.")
-    ordered <- sort(y)
-    center <- ordered[ceiling(n / 2)]
-    as.numeric(center + crossprod(ordered - center, hd))
+    .chart_hd_vector(y, hd)
   }, numeric(3L))
   if (options$show_data) observed <- data.frame(yi = scale(fit$y), sei = fit$se)
   list(line = data.frame(x = x, low = bands[1L, ], y = bands[2L, ], high = bands[3L, ]),
        studies = observed, transformation = transform,
+       xlim = options$xlim, xlim_explicit = xlim_explicit,
        prior = if (options$prior) .bias_prior_curve(fit, x, transform))
 }
 
 .draw_bias_panel <- function(p, weights, gg, col, main, xlab, ylab, xlim, ylim, ...,
                              dots_data = NULL, dots_prior = NULL, pch = 21, bg = "grey70",
-                             cex = 1, size = 1.8, overlay = FALSE, las = 1, bty = "n") {
+                             cex = 1, size = 1.8, overlay = FALSE, las = 1, bty = "n",
+                             cex.axis = 1, cex.lab = 1, cex.main = 1.1, theme = NULL) {
   .data <- NULL
   line <- p$line
   studies <- p$studies
@@ -124,22 +124,63 @@
   side <- .chart_or(rug$rug_side, .chart_or(rug$side, "bottom"))
   .plot_choice(side, c("bottom", "top"), "rug side")
   if (is.null(xlab)) xlab <- if (weights) expression(italic(p)*"-value") else "Standard error"
+  w_vals <- c(line$low, line$high, line$y, p$prior$line$low, p$prior$line$high, p$prior$line$y)
+  w_vals <- w_vals[is.finite(w_vals)]
+  is_rel_weight <- weights && length(w_vals) && max(w_vals) > 1 + 1e-12
   if (is.null(ylab)) ylab <- if (weights) {
-    w_vals <- c(line$low, line$high, line$y, p$prior$line$low, p$prior$line$high, p$prior$line$y)
-    w_vals <- w_vals[is.finite(w_vals)]
-    if (length(w_vals) && max(w_vals) > 1 + 1e-12) "Weight" else "Probability"
+    if (is_rel_weight) "Weight" else "Probability"
   } else if (is.null(p$transformation)) {
     "Effect size"
   } else "Exponentiated effect size"
-  if (is.null(xlim)) xlim <- range(line$x)
-  if (is.null(ylim)) {
-    values <- if (weights) {
-      c(line$low, line$high, line$y, p$prior$line$low, p$prior$line$high, p$prior$line$y, 0)
+
+  user_xlim <- !is.null(xlim) || (!weights && isTRUE(p$xlim_explicit))
+  if (is.null(xlim) && !weights && isTRUE(p$xlim_explicit) && !is.null(p$xlim)) xlim <- p$xlim
+  user_ylim <- !is.null(ylim)
+  if (!user_xlim) {
+    x_raw <- if (weights) range(line$x) else range(c(line$x, studies$sei[is.finite(studies$sei)], 0))
+    if (weights) {
+      xlim <- x_raw
+      x_ticks <- p$ticks
+      x_labels <- as.character(p$cuts)
     } else {
+      x_ax <- BayesTools::bt_pretty_axes(x_raw, support = c(0, Inf), include_zero = TRUE)
+      xlim <- x_ax$limits
+      x_ticks <- x_ax$ticks
+      x_labels <- x_ax$labels
+    }
+  } else if (weights) {
+    x_ticks <- p$ticks
+    x_labels <- as.character(p$cuts)
+  } else {
+    x_ax <- BayesTools::bt_pretty_axes(xlim, support = c(-Inf, Inf))
+    x_ticks <- x_ax$ticks[x_ax$ticks >= xlim[1L] - 1e-9 & x_ax$ticks <= xlim[2L] + 1e-9]
+    if (length(x_ticks) < 2L) x_ticks <- xlim
+    x_labels <- as.character(x_ticks)
+  }
+
+  y_sup <- if (weights) {
+    if (is_rel_weight) c(0, Inf) else c(0, 1)
+  } else c(-Inf, Inf)
+  if (!user_ylim) {
+    values <- if (weights) {
+      c(w_vals, 0)
+    } else {
+      # Anchor PET-PEESE y-limits to the posterior band and observed studies so a
+      # heavy-tailed Cauchy prior band does not squash the fitted curve and data.
       c(line$low, line$high, line$y, studies$yi)
     }
-    ylim <- range(values[is.finite(values)])
+    values <- values[is.finite(values)]
+    y_ax <- BayesTools::bt_pretty_axes(range(values), support = y_sup, include_zero = weights)
+    ylim <- y_ax$limits
+    y_ticks <- y_ax$ticks
+    y_labels <- y_ax$labels
+  } else {
+    y_ax <- BayesTools::bt_pretty_axes(ylim, support = c(-Inf, Inf))
+    y_ticks <- y_ax$ticks[y_ax$ticks >= ylim[1L] - 1e-9 & y_ax$ticks <= ylim[2L] + 1e-9]
+    if (length(y_ticks) < 2L) y_ticks <- ylim
+    y_labels <- as.character(y_ticks)
   }
+
   layer <- function(tab, style) {
     fill <- .chart_or(style$col.fill, grDevices::adjustcolor(style$col, alpha.f = style$alpha))
     if (gg) return(list(
@@ -156,25 +197,37 @@
     return(invisible(NULL))
   }
   if (gg) {
+    use_theme <- if (!is.null(theme)) theme else theme_robma(legend_position = "none")
     chart <- ggplot2::ggplot(line)
     if (!is.null(p$prior)) chart <- chart + layer(p$prior$line, prior)
     chart <- chart + layer(line, style) +
-      ggplot2::coord_cartesian(xlim = xlim, ylim = ylim) +
-      ggplot2::labs(x = xlab, y = ylab, title = main) + ggplot2::theme_minimal()
-    if (weights) chart <- chart + ggplot2::scale_x_continuous(breaks = p$ticks, labels = p$cuts)
+      ggplot2::scale_x_continuous(breaks = x_ticks, labels = x_labels,
+                                  expand = ggplot2::expansion(mult = 0.04)) +
+      ggplot2::scale_y_continuous(breaks = y_ticks, labels = y_labels,
+                                  expand = ggplot2::expansion(mult = 0.04)) +
+      ggplot2::coord_cartesian(xlim = xlim, ylim = ylim, expand = TRUE) +
+      ggplot2::guides(x = ggplot2::guide_axis(cap = "both"),
+                      y = ggplot2::guide_axis(cap = "both")) +
+      ggplot2::labs(x = xlab, y = ylab, title = main) +
+      use_theme
     if (!is.null(studies)) chart <- chart + if (weights) {
       ggplot2::geom_rug(data = studies, mapping = ggplot2::aes(x = .data$x),
                         sides = if (side == "top") "t" else "b", colour = rug$col,
                         linewidth = rug$lwd, alpha = rug$alpha, linetype = rug$lty)
     } else ggplot2::geom_point(data = studies, mapping = ggplot2::aes(x = .data$sei, y = .data$yi),
                                shape = pch, colour = rug$col, fill = .chart_or(bg, NA), size = size)
+    attr(chart, "sec_axis") <- FALSE
     return(chart)
   }
-  graphics::plot(xlim, ylim, type = "n", main = main, xlab = xlab, ylab = ylab,
-                 xaxt = if (weights) "n" else "s", bty = bty, las = las)
+  graphics::plot(NA_real_, NA_real_, xlim = xlim, ylim = ylim, type = "n",
+                 main = .chart_or(main, ""), xlab = xlab, ylab = ylab,
+                 xaxt = "n", yaxt = "n", bty = "n", las = las, xaxs = "r", yaxs = "r",
+                 cex.lab = cex.lab, cex.main = cex.main)
+  graphics::axis(1, at = x_ticks, labels = x_labels, las = if (las %in% c(0, 1)) 1 else las, cex.axis = cex.axis)
+  graphics::axis(2, at = y_ticks, labels = y_labels, las = las, cex.axis = cex.axis)
+  if (!identical(bty, "n")) graphics::box(bty = bty)
   if (!is.null(p$prior)) layer(p$prior$line, prior)
   layer(line, style)
-  if (weights) graphics::axis(1, at = p$ticks, labels = p$cuts)
   if (!is.null(studies)) {
     if (weights) {
       graphics::rug(studies$x, side = if (side == "top") 3 else 1,
@@ -201,10 +254,10 @@ plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = 
   .regression_plot(x, show_data, prior, plot_type, ..., dots_prior = dots_prior)
 }
 
-.regression_plot <- function(x, show_data, prior, plot_type, ..., transformation = NULL, xlim = c(0, 1)) {
+.regression_plot <- function(x, show_data, prior, plot_type, ..., transformation = NULL, xlim = NULL) {
   data <- prepare_plot(x, "pet_peese", show_data = show_data, prior = prior,
                        transformation = transformation, xlim = xlim)
-  .plot_output(data, plot_type, ...)
+  .plot_output(data, plot_type, ..., xlim = xlim)
 }
 
 .overlay_prior <- function(p, prior) {
@@ -238,21 +291,51 @@ plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = 
   if (length(col) > 1L) col <- col[1L]
   if (length(lty) > 1L) lty <- lty[1L]
   if (length(lwd) > 1L) lwd <- lwd[1L]
-  xy <- .curve_with_drops(p$curves, p$bounds)
+  xy <- if (!is.null(p$curves) && "segment_id" %in% names(p$curves)) {
+    p$curves
+  } else {
+    .curve_with_drops(p$curves, p$bounds)
+  }
   pt <- p$spikes
   if (gg) {
     .data <- NULL
-    line <- if (!is.null(xy)) ggplot2::geom_path(data = xy, mapping = ggplot2::aes(
-      x = .data$x, y = .data$y, group = .data$group), colour = col, linetype = lty,
-      linewidth = lwd, inherit.aes = FALSE)
+    lines_gg <- list()
+    if (!is.null(xy) && nrow(xy)) {
+      if ("segment_id" %in% names(xy) && "cue" %in% names(xy)) {
+        for (cue_val in c("solid", "dotted")) {
+          sub_c <- xy[xy$cue == cue_val, , drop = FALSE]
+          if (!nrow(sub_c)) next
+          use_lty <- if (identical(cue_val, "dotted")) "dotted" else lty
+          lines_gg[[length(lines_gg) + 1L]] <- ggplot2::geom_path(
+            data = sub_c, mapping = ggplot2::aes(x = .data$x, y = .data$y, group = .data$segment_id),
+            colour = col, linetype = use_lty, linewidth = lwd, inherit.aes = FALSE
+          )
+        }
+      } else {
+        lines_gg[[1L]] <- ggplot2::geom_path(
+          data = xy, mapping = ggplot2::aes(x = .data$x, y = .data$y, group = .data$group),
+          colour = col, linetype = lty, linewidth = lwd, inherit.aes = FALSE
+        )
+      }
+    }
     dots <- if (!is.null(pt)) ggplot2::geom_segment(data = pt, mapping = ggplot2::aes(
       x = .data$x, xend = .data$x, yend = .data$y), y = 0, colour = col, linetype = lty,
       linewidth = lwd, inherit.aes = FALSE, arrow = grid::arrow(length = grid::unit(2, "mm")))
-    return(Filter(Negate(is.null), list(line, dots)))
+    return(c(lines_gg, if (!is.null(dots)) list(dots)))
   }
-  for (label in unique(xy$group)) {
-    i <- xy$group == label
-    graphics::lines(xy$x[i], xy$y[i], col = col, lty = lty, lwd = lwd)
+  if (!is.null(xy) && nrow(xy)) {
+    if ("segment_id" %in% names(xy) && "cue" %in% names(xy)) {
+      for (sid in unique(xy$segment_id)) {
+        seg <- xy[xy$segment_id == sid, , drop = FALSE]
+        use_lty <- if (identical(seg$cue[1L], "dotted")) 3L else lty
+        graphics::lines(seg$x, seg$y, col = col, lty = use_lty, lwd = lwd)
+      }
+    } else {
+      for (label in unique(xy$group)) {
+        i <- xy$group == label
+        graphics::lines(xy$x[i], xy$y[i], col = col, lty = lty, lwd = lwd)
+      }
+    }
   }
   if (!is.null(pt)) graphics::arrows(pt$x, 0, pt$x, pt$y, col = col, lty = lty, lwd = max(lwd, 1.5), length = .08)
   invisible(NULL)
@@ -260,18 +343,37 @@ plot_pet_peese.brma <- function(x, show_data = TRUE, prior = FALSE, plot_type = 
 
 .active_base_state <- function() {
   if (grDevices::dev.cur() <= 1L) return(NULL)
-  usr_now <- graphics::par("usr")[3:4]
+  usr_now <- graphics::par("usr")
   state <- .plot_state[[as.character(grDevices::dev.cur())]]
-  same_plot <- !is.null(state) && is.numeric(state$usr) && length(state$usr) == 2L &&
+  same_plot <- !is.null(state) && is.numeric(state$usr) && length(state$usr) == 4L &&
     all(is.finite(state$usr)) && all(is.finite(usr_now)) &&
     isTRUE(all.equal(state$usr, usr_now, tolerance = 1e-6))
-  if (same_plot) state else NULL
+  if (same_plot) return(state)
+  BayesTools::bt_device_state()
 }
 
 ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
   attr_prob <- attr(plot, "robma_probability_only", exact = TRUE)
+  if (is.null(attr_prob)) attr_prob <- attr(plot, "bt_pure_spike", exact = TRUE)
   attr_ratio <- attr(plot, "robma_spike_ratio", exact = TRUE)
+  if (is.null(attr_ratio)) attr_ratio <- attr(plot, "bt_spike_ratio", exact = TRUE)
+  attr_spec <- attr(plot, "bt_plot_spec", exact = TRUE)
+  cap_h <- if (!is.null(attr_spec) && isTRUE(attr_spec$clipping$y_capped)) {
+    attr_spec$clipping$cap_height
+  } else {
+    attr(plot, "bt_cap_height", exact = TRUE)
+  }
   explicit_ratio <- attr(object, "robma_explicit_ratio", exact = TRUE)
+  meta <- attr(object, "robma_overlay_meta", exact = TRUE)
+  has_spikes <- !is.null(meta$panel$spikes) || !is.null(meta$panel$prior$spikes)
+  has_curves <- !is.null(meta$panel$curves) || !is.null(meta$panel$prior$curves)
+  host_dual <- isTRUE(attr(plot, "sec_axis", exact = TRUE)) || isTRUE(attr(plot, "bt_dual_axis", exact = TRUE))
+  if (has_curves && isTRUE(attr_prob) && !host_dual && is.null(explicit_ratio)) {
+    .plot_error("Cannot overlay a continuous density onto a probability-only plot.")
+  }
+  if (has_spikes && !isTRUE(attr_prob) && is.null(attr_ratio) && is.null(explicit_ratio)) {
+    .plot_error("Overlaying point masses requires a host plot with a probability axis or matching explicit ylim and ylim2.")
+  }
   target_ratio <- if (isTRUE(attr_prob)) {
     1
   } else if (!is.null(explicit_ratio)) {
@@ -282,16 +384,20 @@ ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
     1
   }
   built_ratio <- attr(object, "robma_built_ratio", exact = TRUE)
-  chosen <- if (isTRUE(all.equal(target_ratio, built_ratio, tolerance = 1e-12))) {
+  needs_rebuild <- !isTRUE(all.equal(target_ratio, built_ratio, tolerance = 1e-12)) || !is.null(cap_h)
+  chosen <- if (!needs_rebuild) {
     unclass(object)
   } else {
-    meta <- attr(object, "robma_overlay_meta", exact = TRUE)
     p <- meta$panel
     p$ratio <- target_ratio
     if (!is.null(p$spikes)) p$spikes$y <- p$spikes$mass * target_ratio
     if (!is.null(p$prior$spikes)) {
       p$prior$ratio <- target_ratio
       p$prior$spikes$y <- p$prior$spikes$mass * target_ratio
+    }
+    if (!is.null(cap_h)) {
+      if (!is.null(p$curves)) p$curves <- BayesTools::bt_clip_cue4(p$curves, cap_h)
+      if (!is.null(p$prior$curves)) p$prior$curves <- BayesTools::bt_clip_cue4(p$prior$curves, cap_h)
     }
     before <- if (!is.null(p$prior)) .series_layers(p$prior, TRUE, meta$prior$col, meta$prior$lty, meta$prior$lwd)
     after <- .series_layers(p, TRUE, meta$style$col, meta$style$lty, meta$style$lwd)
@@ -300,6 +406,7 @@ ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
   for (item in chosen) plot <- ggplot2::ggplot_add(item, plot, ...)
   if (!is.null(attr_prob)) attr(plot, "robma_probability_only") <- attr_prob
   if (!is.null(attr_ratio)) attr(plot, "robma_spike_ratio") <- attr_ratio
+  if (!is.null(attr_spec)) attr(plot, "bt_plot_spec") <- attr_spec
   plot
 }
 
@@ -315,10 +422,19 @@ ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
   mixed <- (!is.null(p$spikes) || !is.null(p$prior$spikes)) &&
     (!is.null(p$curves) || !is.null(p$prior$curves))
   pure_spike <- .is_pure_spike(p, trace = FALSE)
+  has_spikes <- !is.null(p$spikes) || !is.null(p$prior$spikes)
   gg <- plot_type == "ggplot"
   explicit_ratio <- NULL
   if (mixed) {
-    p <- .shared_scale(p, ylim, ylim2)
+    if (!gg || (!is.null(ylim) && !is.null(ylim2))) {
+      p <- .shared_scale(p, ylim, ylim2)
+      if (gg) explicit_ratio <- p$ratio
+    } else if (!is.null(ylim) || !is.null(ylim2)) {
+      p <- .shared_scale(p, ylim, ylim2)
+    } else {
+      # Defer probability-axis matching to ggplot_add.RoBMA_spike_overlay() on the host ggplot
+      p <- .normalize_pure_spike(p)
+    }
   } else if (pure_spike) {
     if (!gg) {
       state <- .active_base_state()
@@ -340,11 +456,18 @@ ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
   } else if (!is.null(ylim2)) {
     p <- .shared_scale(p, ylim, ylim2)
   }
+  if (!gg) {
+    state <- .active_base_state()
+    if (!is.null(state) && !is.null(state$cap_height)) {
+      if (!is.null(p$curves)) p$curves <- BayesTools::bt_clip_cue4(p$curves, state$cap_height)
+      if (!is.null(p$prior$curves)) p$prior$curves <- BayesTools::bt_clip_cue4(p$prior$curves, state$cap_height)
+    }
+  }
   before <- if (!is.null(p$prior)) .series_layers(p$prior, gg, prior$col, prior$lty, prior$lwd)
   after <- .series_layers(p, gg, style$col, style$lty, style$lwd)
   if (gg) {
     out <- c(before, after)
-    if (pure_spike) {
+    if (has_spikes || mixed) {
       p_unit <- .normalize_pure_spike(p)
       attr(out, "robma_explicit_ratio") <- explicit_ratio
       attr(out, "robma_built_ratio") <- p$ratio
@@ -371,12 +494,8 @@ ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
   if (plot_type == "base" && has_spikes && is.null(ylim2)) {
     if (mixed) .plot_require(grDevices::dev.cur() > 1L, "Draw a distribution before overlaying a density.")
     if (grDevices::dev.cur() > 1L) {
-      usr_now <- graphics::par("usr")[3:4]
-      state <- .plot_state[[as.character(grDevices::dev.cur())]]
-      same_plot <- !is.null(state) && is.numeric(state$usr) && length(state$usr) == 2L &&
-        all(is.finite(state$usr)) && all(is.finite(usr_now)) &&
-        isTRUE(all.equal(state$usr, usr_now, tolerance = 1e-6))
-      if (same_plot) {
+      state <- .active_base_state()
+      if (!is.null(state)) {
         if (!is.null(state$ylim2)) {
           if (is.null(ylim)) ylim <- state$ylim
           ylim2 <- state$ylim2
@@ -386,7 +505,7 @@ ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
         }
       } else if (mixed) {
         if (is.null(ylim)) {
-          usr <- usr_now
+          usr <- graphics::par("usr")[3:4]
           if (identical(graphics::par("yaxs"), "r") && all(is.finite(usr))) {
             span <- (usr[2L] - usr[1L]) / 1.08
             lo <- usr[1L] + 0.04 * span
@@ -441,9 +560,11 @@ ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
       parameter <- selected$term
     } else parameter <- .plot_selector(fit, parameter, parameter_mods, parameter_scale, component)
   }
+  resolved_comp <- attr(parameter, "component", exact = TRUE)
+  parameter <- as.character(parameter)
   .plot_require(is.null(density_method) && is.null(density_control),
                 "Choose a posterior density estimator only for posterior overlays.")
-  panel <- .plot_prior_overlay(object, parameter, conditional, standardized_coefficients)
+  panel <- .plot_prior_overlay(object, parameter, conditional, standardized_coefficients, component = resolved_comp)
   if (!marginal) panel <- .factor_series(panel, fit, parameter, level, FALSE)
   panel <- .transform_posterior(panel, object, parameter, output_measure, transform)
   .plot_record(fit$source, "prior", parameter, panel)

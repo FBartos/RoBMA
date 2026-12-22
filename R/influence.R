@@ -1,5 +1,19 @@
-covratio <- function(model, ...) UseMethod("covratio")
 vif <- function(object, ...) UseMethod("vif")
+
+.vif_brma_x <- function(x, ...) vif.brma(x, ...)
+.vif_brma_mod <- function(mod, ...) vif.brma(mod, ...)
+
+vif.default <- function(object, ...) {
+  if (inherits(object, "rma") && requireNamespace("metafor", quietly = TRUE)) {
+    return(do.call(getExportedValue(asNamespace("metafor"), "vif"),
+                   c(list(object), list(...)), envir = asNamespace("metafor")))
+  }
+  if (isNamespaceLoaded("car")) {
+    return(do.call(getExportedValue(asNamespace("car"), "vif"),
+                   c(list(object), list(...)), envir = asNamespace("car")))
+  }
+  .unsupported(paste0("vif() for objects of class '", paste(class(object), collapse = "', '"), "'"))
+}
 
 .check_depth <- function(a, unit, depth) {
   if (!identical(unit, "estimate")) .unsupported("Cluster-level residuals")

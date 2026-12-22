@@ -3,7 +3,6 @@
 # partition and any latent effects retained by that particular target.
 add_waic <- function(object, ...) UseMethod("add_waic")
 check_loo <- function(object, ...) UseMethod("check_loo")
-loo_compare <- function(x, ...) UseMethod("loo_compare")
 loo_weights <- function(object, ...) UseMethod("loo_weights")
 
 .outcome_id <- function(a) {
@@ -157,6 +156,12 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
     result <- loo::waic(values)
   }
   attr(result, "RoBMA_target") <- target
+  attr(result, "yhash") <- paste(
+    method, target$unit, target$data_hash, target$retained_context,
+    target$retained_random_context, paste(target$partition, collapse = ","),
+    sep = "|"
+  )
+  class(result) <- unique(c("RoBMA_loo", class(result)))
   if (!cache) return(result)
   attr(result, "RoBMA_controls") <- controls
   .with_result(object, name, result)
@@ -246,9 +251,9 @@ loo_compare.brma <- function(x, ..., unit = "estimate") {
   loo::loo_compare(.comparable_scores(c(list(x), list(...)), unit))
 }
 
-loo_compare.loo <- function(x, ..., unit = "estimate") {
-  if (missing(unit)) {
-    target <- attr(x, "RoBMA_target", exact = TRUE)
+loo_compare.RoBMA_loo <- function(x, ..., unit = "estimate") {
+  target <- attr(x, "RoBMA_target", exact = TRUE)
+  if (missing(unit) && !is.null(target)) {
     if (is.null(target$unit)) .invalid("Compare scores on the same outcome data with declared targets.")
     unit <- target$unit
   }

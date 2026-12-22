@@ -1,7 +1,11 @@
 # A plot record is a numerical result. Only the preparation functions may
 # inspect an analysis. Both graphics backends consume the same coordinates.
 .plot_error <- function(message, class = "RoBMA_plot_data_error") {
-  stop(errorCondition(message, class = unique(c(class, "RoBMA_plot_error")), call = NULL))
+  stop(errorCondition(message, class = unique(c(class, "RoBMA_plot_error", "RoBMA_error")), call = NULL))
+}
+
+.resolved_selector <- function(key, component) {
+  structure(as.character(key), component = component)
 }
 
 .plot_require <- function(ok, message) {
@@ -96,55 +100,96 @@
   }
   .plot_require(is.character(parameter) && length(parameter) == 1L && !is.na(parameter),
                 "Specify one named plot parameter.")
-  scale_root <- .scale_reference(a, parameter)
-  if (!is.null(scale_root)) {
-    .plot_require(component %in% c("auto", "scale", "random"), "Inconsistent component scale selection.")
-    return(scale_root$key)
+  if (component %in% c("auto", "scale", "random")) {
+    scale_root <- .scale_reference(a, parameter)
+    if (!is.null(scale_root)) {
+      return(.resolved_selector(scale_root$key, "scale"))
+    }
   }
   if (parameter %in% c("log_tau_intercept","(log_tau) intercept","exp(intercept)")) {
     .plot_require(!is.null(a$scale) && component %in% c("auto","scale"), "Select a fitted scale intercept.")
-    return(if (parameter == "exp(intercept)") "tau" else "log_tau_intercept")
+    return(.resolved_selector(if (parameter == "exp(intercept)") "tau" else "log_tau_intercept", "scale"))
   }
-  if (startsWith(parameter, "log_tau_") || startsWith(parameter, "scale:")) {
+  exact_loc <- parameter %in% a$design$terms
+  exact_scale <- !is.null(a$scale) && parameter %in% setdiff(a$scale$terms, "intercept")
+  if (startsWith(parameter, "scale:")) {
     .plot_require(component %in% c("auto","scale"), "Inconsistent scale selection.")
-    parameter <- sub("^(log_tau_|scale:)", "", parameter)
+    parameter <- substring(parameter, 7L)
     component <- "scale"
-  } else if (startsWith(parameter, "mu_")) {
+  } else if (startsWith(parameter, "log_tau_") &&
+             !(component == "scale" && exact_scale) &&
+             !(component %in% c("mods", "location") && exact_loc) &&
+             !(component == "auto" && (exact_loc || exact_scale))) {
+    .plot_require(component %in% c("auto","scale"), "Inconsistent scale selection.")
+    parameter <- substring(parameter, 9L)
+    component <- "scale"
+  } else if (startsWith(parameter, "mu_") &&
+             !(component == "scale" && exact_scale) &&
+             !(component %in% c("mods", "location") && exact_loc) &&
+             !(component == "auto" && (exact_loc || exact_scale))) {
     .plot_require(component %in% c("auto","location","mods"), "Inconsistent location selection.")
     parameter <- substring(parameter, 4L)
     component <- "mods"
   }
-  parameter <- gsub("__xXx__", ":", parameter, fixed = TRUE)
+  parameter <- BayesTools::bt_term_label(parameter)
+  if (component %in% c("mods", "location")) {
+    term <- .plot_term(parameter)
+    .plot_require(term %in% a$design$terms, "Unknown moderator term.")
+    return(.resolved_selector(term, "mods"))
+  }
+  if (component == "scale") {
+    if (!is.null(a$scale) && parameter %in% setdiff(a$scale$terms, "intercept")) {
+      return(.resolved_selector(paste0("scale:", parameter), "scale"))
+    }
+    if (parameter %in% c("intercept","tau","heterogeneity")) return(.resolved_selector("tau", "scale"))
+    .plot_require(!is.null(a$scale) && parameter %in% a$scale$terms, "Unknown scale term.")
+    return(.resolved_selector(paste0("scale:", parameter), "scale"))
+  }
   if (parameter == "weightfunction") parameter <- "omega"
   if (parameter == "heterogeneity_allocation" && component == "auto") parameter <- "rho"
+  if (component == "auto" && parameter == "rho") {
+    has_rnd <- .has_random_rho(a)
+    in_loc <- "rho" %in% a$design$terms
+    if (has_rnd && in_loc) {
+      .plot_error("Ambiguous term 'rho'. Select parameter_mods or component = 'random'.")
+    }
+    if (in_loc && !has_rnd) return(.resolved_selector("rho", "mods"))
+  }
   if (component %in% c("auto","random")) parameter <- .plot_random_name(a, parameter)
   if (component == "bias" || parameter %in% c("PET","PEESE","omega","bias")) {
     .plot_require(component %in% c("auto", "bias") && !is.null(a$bias) &&
                   (parameter == "bias" || parameter %in% a$bias$kind ||
                    (parameter == "omega" && "selection" %in% a$bias$kind)),
                   "Choose a declared bias coefficient or the bias indicator.")
-    return(parameter)
+    return(.resolved_selector(parameter, "bias"))
   }
   if (component == "random") {
     .plot_require(.random_coordinate(parameter) || !is.null(.random_id(a, parameter)) ||
                   parameter %in% c("tau", "heterogeneity"),
                   "Unknown random-effect target.")
+    return(.resolved_selector(if (parameter %in% c("tau", "heterogeneity") &&
+                                  (length(a$mv$switches) || !is.null(a$component_scale))) "tau_total" else .plot_term(parameter),
+                              "random"))
   }
-  if (component %in% c("mods", "location")) {
-    .plot_require(.plot_term(parameter) %in% a$design$terms, "Unknown moderator term.")
-  }
-  if (component == "scale") {
-    if (parameter %in% c("intercept","tau","heterogeneity")) return("tau")
-    .plot_require(parameter %in% a$scale$terms, "Unknown scale term.")
-    return(paste0("scale:", parameter))
-  }
-  if (component == "auto" && parameter %in% setdiff(a$scale$terms, "intercept")) {
+  if (component == "auto" && parameter %in% setdiff(a$scale$terms, "intercept") &&
+      !parameter %in% c("tau", "heterogeneity")) {
     .plot_require(!parameter %in% a$design$terms,
                   "Ambiguous term. Select parameter_mods or parameter_scale.")
-    return(paste0("scale:", parameter))
+    return(.resolved_selector(paste0("scale:", parameter), "scale"))
   }
   parameter <- .plot_term(parameter)
-  if (parameter == "tau" && (length(a$mv$switches) || !is.null(a$component_scale))) "tau_total" else parameter
+  if (component == "auto" && parameter %in% a$design$terms &&
+      (.random_coordinate(parameter) || !is.null(.random_id(a, parameter)) || parameter %in% c("tau", "tau2"))) {
+    .plot_error(paste0("Ambiguous term '", parameter, "'. Select parameter_mods or component = 'random'."))
+  }
+  if (parameter == "tau" && (length(a$mv$switches) || !is.null(a$component_scale))) {
+    return(.resolved_selector("tau_total", "random"))
+  }
+  if (.random_coordinate(parameter) || !is.null(.random_id(a, parameter))) {
+    return(.resolved_selector(parameter, "random"))
+  }
+  if (parameter %in% a$design$terms) return(.resolved_selector(parameter, "mods"))
+  .resolved_selector(parameter, if (parameter == "tau") "scale" else "auto")
 }
 
 .bias_values <- function(fit, parameter) {
@@ -473,7 +518,12 @@
        included = matrix(include, ncol = 1L), defined = defined, bounds = list(limit))
 }
 
-.plot_values <- function(object, fit, parameter, standardized = FALSE) {
+.plot_values <- function(object, fit, parameter, standardized = FALSE, component = NULL) {
+  comp <- if (is.null(component)) attr(parameter, "component", exact = TRUE) else component
+  parameter <- as.character(parameter)
+  if (identical(comp, "mods")) {
+    return(.display(object, parameter, standardized = standardized))
+  }
   target <- .scale_reference(fit, parameter)
   if (!is.null(target)) return(.plot_root_values(fit, target, standardized))
   if (parameter == "tau" && length(fit$mv$switches)) parameter <- "tau_total"
@@ -481,7 +531,7 @@
     return(.random_display(fit, parameter, standardized))
   }
   if (!is.null(.random_id(fit, parameter))) {
-    target <- .target(object, parameter, standardized)
+    target <- .target(object, parameter, standardized, component = "random")
     result <- bt_project(fit$fit, target$weights, event = target$gate)
     result$labels <- rownames(target$weights)
     result$weights <- target$weights
@@ -524,8 +574,15 @@
   out
 }
 
-.plot_prior_overlay <- function(object, parameter, conditional, standardized) {
+.plot_prior_overlay <- function(object, parameter, conditional, standardized, component = NULL) {
   a <- .analysis(object)
+  comp <- if (is.null(component)) attr(parameter, "component", exact = TRUE) else component
+  parameter <- as.character(parameter)
+  if (identical(comp, "mods")) {
+    return(.prior_panel(object, parameter, list(conditional = conditional,
+                                                standardized_coefficients = standardized,
+                                                component = "mods")))
+  }
   if (parameter == "omega") return(.omega_prior(a, conditional))
   if (!is.null(.scale_reference(a, parameter))) {
     return(.prior_panel(object, parameter, list(component = "scale", conditional = conditional,
@@ -538,8 +595,10 @@
   if (parameter == "tau" && length(.analysis(object, allow_prior = TRUE)$mv$switches)) parameter <- "tau_total"
   scale <- startsWith(parameter, "scale:")
   if (scale) parameter <- substring(parameter, 7L)
+  resolved_comp <- if (scale) "scale" else if (identical(comp, "bias") || parameter %in% c("PET","PEESE","omega")) "bias" else
+    if (identical(comp, "random") || (parameter == "rho" && .has_random_rho(a)) || .random_coordinate(parameter)) "random" else
+      if (parameter == "tau") "auto" else "mods"
   .prior_panel(object, parameter, list(conditional = conditional, standardized_coefficients = standardized,
-                                      component = if (scale) "scale" else if (parameter %in% c("PET","PEESE","omega")) "bias" else
-                                        if (parameter == "rho" || .random_coordinate(parameter)) "random" else if (parameter == "tau") "auto" else "mods"))
+                                      component = resolved_comp))
 }
 

@@ -906,7 +906,10 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
                          bias_adjusted = TRUE, quiet = FALSE, conditional = FALSE, V_new = NULL,
                          conditioning_depth = "marginal", ...) {
   a <- .analysis(object)
-  if (...length()) warning("Additional prediction arguments are ignored.", call. = FALSE)
+  if (...length()) {
+    warning(warningCondition("Additional prediction arguments are ignored.",
+                             class = "RoBMA_unused_argument", call = NULL))
+  }
   .flag(as_measure, "as_measure")
   .flag(bias_adjusted, "bias_adjusted")
   .flag(quiet, "quiet")
@@ -994,7 +997,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   slices <- Filter(function(unit) unit$term == term, units)
   suffix <- slices[[1L]]$label
   if (is.null(suffix)) suffix <- sub("^scale:", "", term)
-  prefix <- paste0(design$prefix, "_", gsub(":", "__xXx__", suffix, fixed = TRUE), "_ordered_")
+  prefix <- paste0(BayesTools::bt_term_id(suffix, design$prefix), "_ordered_")
   entry <- function(name, key) list(name = name, key = key, gate = FALSE)
   totals <- allocations <- list()
   for (j in seq_along(slices)) {

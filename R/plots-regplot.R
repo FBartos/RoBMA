@@ -214,13 +214,16 @@ regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si =
   }
   predictive <- if (pi) predict_band(FALSE)
   sampling <- if (si) predict_band(TRUE)
+  xlim_explicit <- !is.null(xlim)
+  ylim_explicit <- !is.null(ylim)
   if (categorical && is.null(xlim)) xlim <- range(position, observed_x) + c(-.5, .5)
   xlim <- .chart_range(c(position, observed_x), xlim)
   ylim <- .chart_range(c(points$y, mid, credible$lower, credible$upper, predictive$lower, predictive$upper,
                          sampling$lower, sampling$upper), ylim)
   ref <- if (!is.null(refline)) data.frame(x = xlim, y = .chart_number(refline, "refline"))
   out <- list(points = points, pred = if (pred) predictions, ci = credible, pi = predictive, si = sampling,
-              refline = ref, xlim = xlim, ylim = ylim, xlab = .chart_or(xlab, mod),
+              refline = ref, xlim = xlim, ylim = ylim,
+              xlim_explicit = xlim_explicit, ylim_explicit = ylim_explicit, xlab = .chart_or(xlab, mod),
               ylab = .chart_or(ylab, "Observed Effect Size"), mod_type = if (categorical) "categorical" else "continuous",
               mod_name = mod, by_name = by, by_type = if (!is.null(by)) {
                 if (is.null(levels_of(by))) "continuous" else "categorical"

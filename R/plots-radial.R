@@ -55,7 +55,8 @@ qqnorm.brma <- function(y, type = "rstudent", unit = "estimate", conditioning_de
   }
   list(x = x, y = y, points = points, refline = data.frame(x = range(x), y = range(x)),
        envelope = bounds, xlim = .chart_range(x, xlim),
-       ylim = .chart_range(c(y, bounds$lower, bounds$upper), ylim), xlab = xlab, ylab = ylab,
+       ylim = .chart_range(c(y, bounds$lower, bounds$upper), ylim),
+       xlim_explicit = !is.null(xlim), ylim_explicit = !is.null(ylim), xlab = xlab, ylab = ylab,
        type = type, level = conf_level, unit = unit, conditioning_depth = conditioning_depth,
        K = k, rows = rows, n_rows = k0)
 }
@@ -84,6 +85,7 @@ radial.brma <- function(x, center = FALSE, xlim, zlim, xlab, zlab, atz, aty, ste
   mu <- mean(pooled)
   shift <- if (center) mu else 0
   z <- x * (a$y - shift)
+  xlim_explicit <- !is.null(xlim)
   xlim <- .chart_range(x, .chart_or(xlim, c(0, 1.3 * max(x))))
   end <- max(xlim)
   beta <- mu - shift
@@ -114,11 +116,13 @@ radial.brma <- function(x, center = FALSE, xlim, zlim, xlab, zlab, atz, aty, ste
   ticks$label <- tick_text
   ci_ticks <- tick(ci, inner)
   ci_ticks$type <- c("ci.lb","beta","ci.ub")
+  zlim_explicit <- !is.null(zlim)
   zlim <- .chart_range(c(z, top$z, bottom$z, aty * outer, ci * inner), zlim)
   list(points = data.frame(x = x, z = z), refline = line,
        band = rbind(top, bottom[2:1, ]), band_upper = top, band_lower = bottom,
        arc = arc(aty, outer), arc_ticks = ticks, ci_arc = arc(ci, inner), ci_ticks = ci_ticks,
-       xlim = xlim, zlim = zlim, xlab = xlab, zlab = .chart_or(zlab, "Standardized effect"),
+       xlim = xlim, zlim = zlim, xlim_explicit = xlim_explicit, zlim_explicit = zlim_explicit,
+       xlab = xlab, zlab = .chart_or(zlab, "Standardized effect"),
        zlab_auto = is.null(zlab), atz = .chart_or(atz, pretty(zlim)), aty = aty, aty_labels = tick_text,
        ci_values = ci, beta_plot = beta, z_crit = crit, xaxismax = end,
        ci.xpos = inner, ya.xpos = outer, arc_res = arc.res, level = level, center = center)

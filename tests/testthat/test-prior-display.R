@@ -78,8 +78,14 @@ test_that("standalone prior overlays share the serializable data path", {
   for (law in list(prior("normal",list(0,1)),prior_PET("normal",list(0,1)),
                    prior_weightfunction(steps=.025,weights=wf_fixed(c(1,.3))))) {
     p <- prepare_plot(law,"prior")
-    expect_equal(lines(law,as_data=TRUE),p$payload)
-    expect_equal(plot(law,as_data=TRUE),p$payload)
+    expect_equal(plot_prior(law,as_data=TRUE),p$payload)
+    if (inherits(law, "bt_law")) {
+      expect_s3_class(plot(law, as_data = TRUE), "bt_plot_spec")
+      expect_s3_class(lines(law, as_data = TRUE), "bt_plot_spec")
+    } else {
+      expect_equal(lines(law,as_data=TRUE),p$payload)
+      expect_equal(plot(law,as_data=TRUE),p$payload)
+    }
     plot(law)
     expect_silent(lines(law,col="red"))
     overlay <- lines(law,plot_type="ggplot")

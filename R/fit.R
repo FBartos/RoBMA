@@ -23,7 +23,8 @@
     }
     model <- BayesTools::bt_regression(spec$design, c(code, sel_code), c(data, graph$data),
       spec$priors, spec$nulls, c(bias$monitor, coordinates$monitor), scale = spec$scale,
-      auxiliary = latent$laws, component_scales = spec$component_scale$roots, auxiliary_charts = coordinates$charts, aliases = aliases)
+      auxiliary = latent$laws, component_scales = spec$component_scale$roots,
+      auxiliary_charts = coordinates$charts, aliases = aliases, expanded = TRUE)
     model <- BayesTools::bt_model_modules(model, "RoBMA")
     return(list(model=model, working=graph$working))
   }
@@ -130,7 +131,8 @@
     bias$monitor <- c(bias$monitor, spec$random_monitors)
   }
   model <- BayesTools::bt_regression(spec$design, code, data, spec$priors, spec$nulls, bias$monitor,
-                            scale = spec$scale, auxiliary = latent$laws, component_scales = spec$component_scale$roots, aliases = aliases)
+                            scale = spec$scale, auxiliary = latent$laws, component_scales = spec$component_scale$roots,
+                            aliases = aliases, expanded = TRUE)
   if (any(grepl("\\b(drm[a-z0-9_]*|rm[a-z0-9_]*)\\(", code))) {
     model <- BayesTools::bt_model_modules(model, "RoBMA")
   }
@@ -836,7 +838,7 @@
   a <- .analysis(object)
   results <- a$results
   results[[name]] <- value
-  .new_analysis(.spec(a), a$fit, results)
+  .same_population(object, .spec(a), a$fit, results = results)
 }
 
 .cores <- function(cores, chains) {
@@ -1029,12 +1031,13 @@ print.RoBMA_data <- function(x, n = 6, ...) {
 
 # Updating metadata or removing an accelerator leaves the inferential
 # population, source key, diagnostics and detached plot design intact.
-.same_population <- function(object,spec,fit) {
+.same_population <- function(object, spec, fit, results = NULL) {
   a <- .analysis(object)
-  if (!identical(fit$source,a$source)) .invalid("The fitted population changed.")
-  fresh <- .new_analysis(spec,fit,a$results)
-  if (!inherits(object,"zplot_brma")) return(fresh)
-  out <- BayesTools::bt_record("zplot_brma",list(schema=object$schema,analysis=fresh$analysis,zplot=object$zplot))
+  if (!identical(fit$source, a$source)) .invalid("The fitted population changed.")
+  if (is.null(results)) results <- a$results
+  fresh <- .new_analysis(spec, fit, results)
+  if (!inherits(object, "zplot_brma")) return(fresh)
+  out <- BayesTools::bt_record("zplot_brma", list(schema = object$schema, analysis = fresh$analysis, zplot = object$zplot))
   class(out) <- class(object)
   out
 }

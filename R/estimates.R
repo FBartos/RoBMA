@@ -1,6 +1,28 @@
 # Quantity views and study labels are resolved before any summaries.
 blup <- function(object, ...) UseMethod("blup")
 ranef <- function(object, ...) UseMethod("ranef")
+
+blup.default <- function(object, ...) .forward_metafor("blup", object, ...)
+
+ranef.default <- function(object, ...) {
+  if (inherits(object, "rma") && requireNamespace("metafor", quietly = TRUE)) {
+    return(do.call(getExportedValue(asNamespace("metafor"), "ranef"),
+                   c(list(object), list(...)), envir = asNamespace("metafor")))
+  }
+  if (inherits(object, c("merMod", "glmerMod", "lmerMod")) && isNamespaceLoaded("lme4")) {
+    return(do.call(getExportedValue(asNamespace("lme4"), "ranef"),
+                   c(list(object), list(...)), envir = asNamespace("lme4")))
+  }
+  if (isNamespaceLoaded("nlme")) {
+    return(do.call(getExportedValue(asNamespace("nlme"), "ranef"),
+                   c(list(object), list(...)), envir = asNamespace("nlme")))
+  }
+  if (isNamespaceLoaded("lme4")) {
+    return(do.call(getExportedValue(asNamespace("lme4"), "ranef"),
+                   c(list(object), list(...)), envir = asNamespace("lme4")))
+  }
+  .unsupported(paste0("ranef() for objects of class '", paste(class(object), collapse = "', '"), "'"))
+}
 true_effects <- function(object, ...) UseMethod("true_effects")
 pooled_effect <- function(object, ...) UseMethod("pooled_effect")
 pooled_heterogeneity <- function(object, ...) UseMethod("pooled_heterogeneity")
@@ -206,7 +228,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
                                    q[i] * q[k] * (1 + (i != k)), "*")
     }
     variance <- rowSums(shape)
-    if (any(variance < 0)) .unsupported("Negative variance at the pooled random design")
+    if (any(variance < 0)) .numeric_error("Negative variance at the pooled random design.")
     scale <- sqrt(variance)
   } else scale <- rowMeans(sd)
   matrix(scale, ncol = 1L, dimnames = list(NULL, "tau"))
@@ -674,7 +696,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   basis <- if (standardized || is.null(plan$design)) diag(p) else .random_basis(plan$design)
   if (nrow(basis) > p && all_coordinates) {
     derived <- .covariance_product(law$weights, plan$pairs, basis[p + 1L, ])
-    if (any(derived < 0)) .unsupported("Negative variance of a derived random intercept")
+    if (any(derived < 0)) .numeric_error("Negative variance of a derived random intercept.")
     result[["tau(intercept)"]] <- sqrt(common * derived)
     result[["tau2(intercept)"]] <- common * derived
   }
@@ -683,7 +705,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   marginal <- matrix(0, nrow(tau), p)
   for (j in seq_len(p)) {
     variance <- .covariance_product(law$weights, plan$pairs, basis[j, ])
-    if (any(variance < 0)) .unsupported("Negative random coefficient variance on the original scale")
+    if (any(variance < 0)) .numeric_error("Negative random coefficient variance on the original scale.")
     marginal[, j] <- sqrt(variance)
   }
   exchangeable <- plan$type == "id" && length(unique(plan$design$terms)) == 1L &&

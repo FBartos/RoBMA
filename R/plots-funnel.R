@@ -319,6 +319,8 @@ bfunnel.brma <- function(x, sampling_heterogeneity = TRUE, sampling_bias = TRUE,
   }
   .plot_require(length(se) > 0L && length(value) == length(se) && all(is.finite(value)) &&
                   all(is.finite(se) & se >= 0), "Invalid funnel observations.")
+  xlim_explicit <- !is.null(xlim)
+  ylim_explicit <- !is.null(ylim)
   ylim <- .chart_range(c(0, se), ylim)
   .plot_require(min(ylim) >= 0, "Funnel limits must represent nonnegative standard errors.")
   grid <- seq(min(ylim), max(ylim), length.out = 100L)
@@ -332,6 +334,7 @@ bfunnel.brma <- function(x, sampling_heterogeneity = TRUE, sampling_bias = TRUE,
               funnel_edge1 = xy(band[1, ]), funnel_edge2 = xy(band[3, ]),
               background = xy(xlim[c(1,2,2,1)], ylim[c(1,1,2,2)]),
               x_range = pretty(xlim), y_range = pretty(ylim), xlim = xlim, ylim = ylim,
+              xlim_explicit = xlim_explicit, ylim_explicit = ylim_explicit,
               xlab = .chart_or(xlab, label), ylab = ylab, refline = if (is.null(refline)) xy(band[2, ]) else xy(rep(refline, 2L), ylim))
   if (residual) {
     out$points$unit <- unit

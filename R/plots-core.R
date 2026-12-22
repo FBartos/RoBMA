@@ -1,11 +1,29 @@
 # Numerical preparation. Public methods translate to the same requests used by
 # prepare_plot(). The only work left for the renderers is layout and styling.
+.forward_metafor <- function(fn, x, ...) {
+  if (inherits(x, "rma") && requireNamespace("metafor", quietly = TRUE)) {
+    return(do.call(getExportedValue(asNamespace("metafor"), fn),
+                   c(list(x), list(...)), envir = asNamespace("metafor")))
+  }
+  .unsupported(paste0(fn, "() for objects of class '", paste(class(x), collapse = "', '"), "'"))
+}
+
 radial <- function(x, ...) UseMethod("radial")
 galbraith <- function(x, ...) UseMethod("galbraith")
 regplot <- function(x, ...) UseMethod("regplot")
 funnel <- function(x, ...) UseMethod("funnel")
 bfunnel <- function(x, ...) UseMethod("bfunnel")
 as_metafor_forest <- function(x, ...) UseMethod("as_metafor_forest")
+radial.default <- function(x, ...) .forward_metafor("radial", x, ...)
+galbraith.default <- function(x, ...) .forward_metafor("radial", x, ...)
+regplot.default <- function(x, ...) .forward_metafor("regplot", x, ...)
+funnel.default <- function(x, ...) {
+  if (is.numeric(x) && isNamespaceLoaded("metafor")) {
+    return(do.call(getExportedValue(asNamespace("metafor"), "funnel"),
+                   c(list(x), list(...)), envir = asNamespace("metafor")))
+  }
+  .forward_metafor("funnel", x, ...)
+}
 bfunnel.default <- function(x, ...) .unsupported("A Bayesian funnel for this object")
 galbraith.brma <- function(x, ...) radial(x, ...)
 
@@ -45,22 +63,32 @@ galbraith.brma <- function(x, ...) radial(x, ...)
   round(seq(1, n, length.out = max_samples))
 }
 
+.chart_hd_weights <- function(n, probs) {
+  fractions <- seq.int(0L, n) / n
+  matrix(vapply(probs, function(p) {
+    diff(stats::pbeta(fractions, (n + 1) * p, (n + 1) * (1 - p)))
+  }, numeric(n)), nrow = n)
+}
+
+.chart_hd_vector <- function(y, weights) {
+  sorted <- sort(y)
+  anchor <- sorted[ceiling(length(sorted) / 2)]
+  as.numeric(anchor + crossprod(sorted - anchor, weights))
+}
+
 .chart_hd <- function(x, probs) {
   n <- nrow(x)
   .plot_require(n > 0 && ncol(x) > 0 && all(is.finite(x)), "Nonfinite or missing posterior band.")
-  w <- matrix(vapply(probs, function(p) {
-    diff(stats::pbeta((0:n) / n, (n + 1) * p, (n + 1) * (1 - p)))
-  }, numeric(n)), nrow = n)
+  w <- .chart_hd_weights(n, probs)
   matrix(vapply(seq_len(ncol(x)), function(j) {
-    sorted <- sort(x[, j])
-    anchor <- sorted[ceiling(n / 2)]
-    as.numeric(anchor + crossprod(sorted - anchor, w))
+    .chart_hd_vector(x[, j], w)
   }, numeric(length(probs))), nrow = length(probs))
 }
 
 .chart_styles <- c("col", "pch", "bg", "cex", "size", "las", "bty", "main", "lwd", "lty", "shade",
                    "colref", "back", "col.line", "col.refline", "col.envelope", "lcol", "col.ci",
-                   "col.pi", "col.si", "alpha.ci", "alpha.pi", "alpha.si", "jitter", "box.width")
+                   "col.pi", "col.si", "alpha.ci", "alpha.pi", "alpha.si", "jitter", "box.width",
+                   "cex.axis", "cex.lab", "cex.main", "theme")
 
 .chart_live <- function(object, kind, matched, frame, dots) {
   names <- setdiff(names(as.list(matched)[-1L]), c("x", "y", "plot_type", "...", "as_data"))

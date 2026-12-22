@@ -1,7 +1,7 @@
 \name{model_comparison}
 \alias{loo_compare}
 \alias{loo_compare.brma}
-\alias{loo_compare.loo}
+\alias{loo_compare.RoBMA_loo}
 \alias{loo_model_weights}
 \alias{loo_model_weights.brma}
 \alias{nobs.brma}
@@ -28,7 +28,7 @@ loo_compare(x, ...)
 
 \method{loo_compare}{brma}(x, ..., unit = "estimate")
 
-\method{loo_compare}{loo}(x, ..., unit = "estimate")
+\method{loo_compare}{RoBMA_loo}(x, ..., unit = "estimate")
 
 \method{loo_model_weights}{brma}(x, ..., unit = "estimate",
   method = c("stacking", "pseudobma"), optim_method = "BFGS",
@@ -85,7 +85,11 @@ scores that integrate Gaussian effects analytically and those of
 independent Gaussian fits both condition on the remaining data.
 Scores retaining latent effects additionally require the same declared
 conditioning context. Do not mix LOO
-and WAIC scores. The weight optimizer uses the aligned pointwise scores
+and WAIC scores. Pass fitted analyses or \code{RoBMA_loo} objects directly to
+\code{loo_compare()} to enforce strict RoBMA target-compatibility validation;
+passing a plain \code{list} dispatches to \pkg{loo}'s default method, which
+checks observation counts and RoBMA's \code{yhash} attribute. The weight
+optimizer uses the aligned pointwise scores
 even when sample counts differ.
 
 The evidence generics are shared with \pkg{BayesTools}. For Bayes

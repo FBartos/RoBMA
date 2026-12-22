@@ -603,7 +603,7 @@ zplot.zplot_brma <- function(object, ...) plot.zplot_brma(object, ...)
   .plot_flag(data_only, "as_data")
   dots$as_data <- NULL
   style <- c("main","xlab","ylab","xlim","ylim","lty","lwd","col.fill","col","color","colour",
-             "linewidth","linetype","fill","alpha","bty","las")
+             "linewidth","linetype","fill","alpha","bty","las","cex.axis","cex.lab","cex.main","theme")
   options <- dots[setdiff(names(dots), style)]
   args <- c(list(object, kind), supplied, options)
   panel <- do.call(prepare_plot, args, quote = TRUE)
@@ -677,7 +677,11 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
   if (add && gg && kind == "zplot_hist") .plot_error("Combine ggplot histogram and line layers with '+'.")
   las <- .chart_or(dots$las, 1)
   bty <- .chart_or(dots$bty, "n")
-  dots$add <- dots$las <- dots$bty <- NULL
+  cex_axis <- .chart_or(dots$cex.axis, 1)
+  cex_lab <- .chart_or(dots$cex.lab, 1)
+  cex_main <- .chart_or(dots$cex.main, 1.1)
+  user_theme <- dots$theme
+  dots$add <- dots$las <- dots$bty <- dots$cex.axis <- dots$cex.lab <- dots$cex.main <- dots$theme <- NULL
   if (!is.null(col)) dots$col <- col
   global <- .layer_style(dots, .layer_style(p$style$all))
   if (kind == "zplot_lines") {
@@ -700,23 +704,41 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
   limits <- .chart_or(style[["col"]], "red")
   type <- .chart_or(style$lty, 3)
   width <- .chart_or(style$lwd, if (gg) .5 else 1)
+  x_raw <- if (is.null(xlim)) range(bars$x - bars$breaks/2, bars$x + bars$breaks/2) else xlim
+  x_ax <- BayesTools::bt_pretty_axes(range(x_raw), support = c(-Inf, Inf))
+  if (is.null(xlim)) xlim <- x_ax$limits
+  y_raw_max <- max(c(bars$density, p$fitted$y, p$extrapolated$y,
+                     if (fitted_ci) p$fitted$y_uCI, if (extrapolated_ci) p$extrapolated$y_uCI), na.rm = TRUE)
+  y_ax <- BayesTools::bt_pretty_axes(if (is.null(ylim)) c(0, y_raw_max) else range(ylim),
+                                     support = c(0, Inf), include_zero = is.null(ylim))
+  if (is.null(ylim)) ylim <- y_ax$limits
   if (gg) {
     .data <- NULL
+    use_theme <- if (!is.null(user_theme)) user_theme else theme_robma(legend_position = "none")
     chart <- ggplot2::ggplot() +
       ggplot2::geom_rect(data = bars, ggplot2::aes(xmin = .data$x - .data$breaks/2,
         xmax = .data$x + .data$breaks/2, ymax = .data$density), ymin = 0,
         colour = boundary, fill = fill, linewidth = .chart_or(hist$lwd, .5),
         linetype = .chart_or(hist$lty, 1)) +
-      ggplot2::coord_cartesian(xlim = xlim, ylim = ylim) +
-      ggplot2::labs(x = xlab, y = ylab, title = main) + ggplot2::theme_minimal()
+      ggplot2::scale_x_continuous(breaks = x_ax$ticks, labels = x_ax$labels,
+                                  expand = ggplot2::expansion(mult = 0.04)) +
+      ggplot2::scale_y_continuous(breaks = y_ax$ticks, labels = y_ax$labels,
+                                  expand = ggplot2::expansion(mult = 0.04)) +
+      ggplot2::coord_cartesian(xlim = xlim, ylim = ylim, expand = TRUE) +
+      ggplot2::guides(x = ggplot2::guide_axis(cap = "both"), y = ggplot2::guide_axis(cap = "both")) +
+      ggplot2::labs(x = xlab, y = ylab, title = main) + use_theme
     if (length(p$thresholds)) chart <- chart +
       ggplot2::geom_vline(xintercept = p$thresholds, colour = limits, linetype = type, linewidth = width)
+    attr(chart, "sec_axis") <- FALSE
   } else {
     if (!add) {
-      if (is.null(ylim)) ylim <- c(0, 1.05 * max(c(bars$density, p$fitted$y, p$extrapolated$y,
-        if (fitted_ci) p$fitted$y_uCI, if (extrapolated_ci) p$extrapolated$y_uCI)))
-      graphics::plot(xlim, ylim, type = "n", xlab = xlab, ylab = ylab, main = main,
-                     yaxs = "i", bty = bty, las = las)
+      graphics::plot(NA_real_, NA_real_, xlim = xlim, ylim = ylim, type = "n",
+                     xlab = xlab, ylab = ylab, main = main,
+                     xaxt = "n", yaxt = "n", xaxs = "r", yaxs = "r", bty = "n", las = las,
+                     cex.lab = cex_lab, cex.main = cex_main)
+      graphics::axis(1, at = x_ax$ticks, labels = x_ax$labels, las = if (las %in% c(0, 1)) 1 else las, cex.axis = cex_axis)
+      graphics::axis(2, at = y_ax$ticks, labels = y_ax$labels, las = las, cex.axis = cex_axis)
+      if (!identical(bty, "n")) graphics::box(bty = bty)
     }
     graphics::rect(bars$x - bars$breaks/2, 0, bars$x + bars$breaks/2, bars$density,
                    border = boundary, col = fill, lty = .chart_or(hist$lty, 1), lwd = .chart_or(hist$lwd, 1))

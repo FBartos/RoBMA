@@ -669,6 +669,17 @@
       stats::uniroot(function(x) .integrated_values(law, x, FALSE) - p, bounds, tol = 1e-6)$root
     }, 0))
   }
+  if (inherits(law, "bt_law")) {
+    limits <- BayesTools::bt_law_range(law, coverage = 0.999, tail_iqr = 4)$limits
+    sup <- c(law$lower, law$upper)
+    for (i in 1:2) {
+      bound <- sup[i]
+      if (is.finite(bound) && is.finite(BayesTools::bt_log_density(law, bound))) {
+        if (abs(limits[i] - bound) <= 0.05 * max(1, diff(limits))) limits[i] <- bound
+      }
+    }
+    return(limits)
+  }
   q <- switch(law$distribution,
     cauchy = , t = , gamma = , invgamma = , moment = , invmoment = 0.01,
     0.001

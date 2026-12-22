@@ -194,9 +194,12 @@
       .density_stop("The model has separate scale roots. Choose a named SD or log-SD intercept.", kind = "method")
     }
   }
-  id <- .random_id(a, parameter)
+  id <- if (!marginal && component %in% c("auto", "random")) .random_id(a, parameter)
   if (!marginal && !is.null(id)) {
-    if (!component %in% c("random", "auto")) .invalid("This parameter belongs to the random component.")
+    if (component == "auto" && parameter %in% a$design$terms) {
+      stop(errorCondition(paste0("Ambiguous term '", parameter, "'. Specify component = 'mods' or component = 'random'."),
+                          call = NULL, class = c("BayesTools_hypothesis_ambiguous", "BayesTools_hypothesis_statement", "RoBMA_error")))
+    }
     if (!standardized && .transformed_correlation(a, id)) {
       .density_stop("The original-scale correlation depends on other covariance parameters. Use standardized_coefficients = TRUE to test the fitted correlation.",
                     kind = "method")
@@ -209,22 +212,35 @@
   if (component == "random") .invalid("Select a declared random-effect target.")
   if (parameter == "log_tau_intercept") .unsupported("A logarithmic intercept test. Use tau on the fitted SD scale")
   explicit_scale <- FALSE
-  if (startsWith(parameter, "log_tau_") || startsWith(parameter, "scale:")) {
-    if (!component %in% c("auto","scale")) .invalid("The requested term belongs to the scale model.")
-    parameter <- sub("^(log_tau_|scale:)", "", parameter)
+  exact_loc <- if (marginal) parameter %in% object$terms else parameter %in% a$design$terms
+  exact_scale <- !marginal && !is.null(a$scale) && parameter %in% setdiff(a$scale$terms, "intercept")
+  if (startsWith(parameter, "scale:")) {
+    if (!component %in% c("auto", "scale")) .invalid("The requested term belongs to the scale model.")
+    parameter <- substring(parameter, 7L)
     component <- "scale"
     explicit_scale <- TRUE
-  } else if (startsWith(parameter, "mu_")) {
+  } else if (startsWith(parameter, "log_tau_") &&
+             !(component == "scale" && exact_scale) &&
+             !(component %in% c("mods", "location") && exact_loc) &&
+             !(component == "auto" && (exact_loc || exact_scale))) {
+    if (!component %in% c("auto", "scale")) .invalid("The requested term belongs to the scale model.")
+    parameter <- substring(parameter, 9L)
+    component <- "scale"
+    explicit_scale <- TRUE
+  } else if (startsWith(parameter, "mu_") &&
+             !(component == "scale" && exact_scale) &&
+             !(component %in% c("mods", "location") && exact_loc) &&
+             !(component == "auto" && (exact_loc || exact_scale))) {
     if (component == "scale") .invalid("The requested term belongs to the location model.")
     parameter <- substring(parameter, 4L)
     component <- "mods"
   }
-  parameter <- gsub("__xXx__", ":", parameter, fixed = TRUE)
+  parameter <- BayesTools::bt_term_label(parameter)
   scale <- !marginal && parameter %in% setdiff(a$scale$terms, "intercept")
   if (scale && parameter %in% a$design$terms && component == "auto") {
     stop(errorCondition(paste0("Ambiguous term '", parameter, "'. Specify 'mu_", parameter,
       "' or 'log_tau_", parameter, "' or select component."), call = NULL,
-      class = c("BayesTools_hypothesis_ambiguous", "BayesTools_hypothesis_statement")))
+      class = c("BayesTools_hypothesis_ambiguous", "BayesTools_hypothesis_statement", "RoBMA_error")))
   }
   if ((scale && component == "auto" && !parameter %in% c("tau", "heterogeneity")) ||
       (component == "scale" && (explicit_scale || !parameter %in% c("tau", "heterogeneity")))) {

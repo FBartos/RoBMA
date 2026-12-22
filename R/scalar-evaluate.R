@@ -66,6 +66,7 @@
       !is.null(a$mv$component_plan) && is.null(.allocation_axis(a))) {
     .unsupported("The total across gated nested variance splits")
   }
+  if (component %in% c("mods", "location") && label %in% a$design$terms) return(NULL)
   if (!label %in% .scalar_catalog(a)) return(NULL)
   if (label %in% .exchangeable_labels(a$mv$structure)) {
     if (!component %in% c("auto", "random")) .invalid("Use the random component for a correlation.")

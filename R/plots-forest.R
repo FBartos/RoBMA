@@ -392,7 +392,7 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
   .data <- NULL
   allowed <- c("x", "sei", "ci.lb", "ci.ub", "slab", "level", "ylim", "xlim", "xlab", "ylab",
                "main", "col", "refline", "top", "rows", "cex", "digits", "ilab", "ilab.xpos", "ilab.pos",
-               "ilab.lab", "header", "alim", "at")
+               "ilab.lab", "header", "alim", "at", "theme")
   .plot_require(all(names(args) %in% allowed) &&
                 !any(c("border", "constarea", "predlim") %in% names(overlay)),
                 "Use the base renderer for additional metafor layout controls.")
@@ -513,12 +513,19 @@ forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mla
     breaks = .chart_or(args$at, ggplot2::waiver()), labels = tick)
   axis <- .chart_or(p$transformation, p$axis)
   label <- if (axis %in% c("identity","lookup")) p$measure else paste0(axis, "(", p$measure, ")")
-  chart + ggplot2::scale_y_continuous(breaks = positions, labels = labels,
+  use_theme <- if (!is.null(args$theme)) args$theme else theme_robma(legend_position = "none")
+  out <- chart + ggplot2::scale_y_continuous(breaks = positions, labels = labels,
     sec.axis = ggplot2::dup_axis(name = NULL, breaks = positions, labels = estimates)) +
     ggplot2::coord_cartesian(xlim = args$xlim, ylim = args$ylim) +
+    ggplot2::guides(x = ggplot2::guide_axis(cap = "both")) +
     ggplot2::labs(x = .chart_or(args$xlab, label), y = args$ylab, title = args$main) +
-    ggplot2::theme_minimal() + ggplot2::theme(panel.grid.minor = ggplot2::element_blank(),
-      panel.grid.major.y = ggplot2::element_blank(), axis.text.y.right = ggplot2::element_text(hjust = 0))
+    use_theme + ggplot2::theme(
+      axis.line.y = ggplot2::element_blank(),
+      axis.ticks.y = ggplot2::element_blank(),
+      axis.text.y.right = ggplot2::element_text(hjust = 0)
+    )
+  attr(out, "sec_axis") <- TRUE
+  out
 }
 
 .draw_forest <- function(p, overrides) {

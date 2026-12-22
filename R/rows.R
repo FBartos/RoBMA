@@ -1,3 +1,54 @@
+.sanitize_frame <- function(df) {
+  if (!is.data.frame(df)) return(df)
+  strip_env <- function(x) {
+    if (is.null(x)) return(NULL)
+    if (is.environment(x) || typeof(x) == "externalptr" || is.function(x) ||
+        is.language(x) || is.expression(x)) return(NULL)
+    if (inherits(x, "formula") || inherits(x, "terms")) return(NULL)
+    if (is.data.frame(x)) return(.sanitize_frame(x))
+    at <- attributes(x)
+    keep <- list()
+    if (length(at)) {
+      for (nm in names(at)) {
+        val <- at[[nm]]
+        if (nm %in% c("terms", ".Environment")) next
+        if (is.environment(val) || typeof(val) == "externalptr" || is.function(val) ||
+            is.language(val) || is.expression(val)) next
+        if (inherits(val, "formula") || inherits(val, "terms")) next
+        val <- strip_env(val)
+        if (is.null(val)) next
+        keep[[nm]] <- val
+      }
+    }
+    if (is.list(x)) {
+      raw <- unclass(x)
+      for (i in seq_along(raw)) {
+        el <- raw[[i]]
+        if (is.null(el) || is.environment(el) || typeof(el) == "externalptr" || is.function(el) ||
+            is.language(el) || is.expression(el) ||
+            inherits(el, "formula") || inherits(el, "terms")) {
+          raw[i] <- list(NULL)
+        } else {
+          raw[i] <- list(strip_env(el))
+        }
+      }
+      attributes(raw) <- if (length(keep)) keep else NULL
+      return(raw)
+    }
+    attributes(x) <- if (length(keep)) keep else NULL
+    x
+  }
+  cols <- lapply(unclass(df), strip_env)
+  out <- structure(cols, names = names(df), row.names = attr(df, "row.names", exact = TRUE),
+                   class = "data.frame")
+  df_attrs <- attributes(df)
+  for (nm in setdiff(names(df_attrs), c("names", "row.names", "class", "terms", ".Environment"))) {
+    val <- strip_env(df_attrs[[nm]])
+    if (!is.null(val)) attr(out, nm) <- val
+  }
+  out
+}
+
 # Resolve retention once on the original rows. A numeric subset is a set
 # of row indices. Missing values in unused columns must have no effect.
 .row_selection <- function(subset, n) {
@@ -107,7 +158,7 @@
   dropped <- length(omitted)
   use <- use & !missing
   if (!any(use)) .invalid("No observations remain after subsetting and missing-value removal.")
-  result <- droplevels(data[use, , drop = FALSE])
+  result <- .sanitize_frame(droplevels(data[use, , drop = FALSE]))
   for (nm in indices) {
     x <- data[[nm]]
     if (!is.factor(x)) next
@@ -116,7 +167,7 @@
       stop(errorCondition(sprintf(paste0("Row selection removes level(s) %s of '%s', used both as a ",
         "structured index and a predictor. Use separate columns to keep the original index distances."),
         paste(lost, collapse = ", "), nm), class = c("RoBMA_structured_index_level_removed",
-        "RoBMA_data_error", "RoBMA_input_error"), call = NULL))
+        "RoBMA_data_error", "RoBMA_input_error", "RoBMA_error"), call = NULL))
     }
     result[[nm]] <- x[use]
   }
@@ -128,7 +179,7 @@
   # overwrite a scale variable of the same name, or vice versa.
   retained <- function(input) {
     if (is.null(input$table)) return(result)
-    droplevels(input$table[use, , drop = FALSE])
+    .sanitize_frame(droplevels(input$table[use, , drop = FALSE]))
   }
   location <- retained(predictors$location)
   for (id in intersect(random_names, names(predictors$location$table))) {
@@ -210,7 +261,7 @@
       "Check the effect measure, its analysis scale and sampling uncertainty."
     stop(errorCondition(sprintf("Input row %d has '%s' = %.17g outside the supported range [%g, %g] for measure '%s'. %s",
       rows[i],id,x[i],lo,hi,measure,remedy),
-      class=c("RoBMA_data_outside_numerical_domain","RoBMA_data_error","RoBMA_input_error"),
+      class=c("RoBMA_data_outside_numerical_domain","RoBMA_data_error","RoBMA_input_error","RoBMA_error"),
       row=rows[i], quantity=id, value=x[i], lower=lo, upper=hi, measure=measure, call=NULL))
   }
   invisible(NULL)

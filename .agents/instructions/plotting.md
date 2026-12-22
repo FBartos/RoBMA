@@ -13,19 +13,23 @@ environments, active graphics objects, model handles or a fit. The R adapter
 by metafor. For a portable forest, resolve coordinate transformations and
 custom tick labels during preparation.
 
-- `R/graphics.R` owns the preparation and drawing dispatch, model cells,
-  density and diagnostic layers, observed publication-bias panels and
-  overlays. Occupied models are calculated over all gates before selecting
-  rows. Preserve chain and coordinate identity separately from legend text.
-  Continuous densities and atom probabilities remain separate. Use the same
-  probability scale for the main chart, its prior and any overlaid spikes.
+- `R/plot-draw.R`, `R/plot-bias.R`, `R/plot-bridge.R`, `R/plot-panels.R`, and
+  `R/plot-selectors.R` own the preparation and drawing dispatch, model cells,
+  density and diagnostic layers, observed publication-bias panels, overlays,
+  and `bt_plot_spec` / `ggplot2::autoplot()` adapters (built on the shared
+  BayesTools plotting core). Occupied models are calculated over all gates
+  before selecting rows. Preserve chain and coordinate identity separately from
+  legend text. Continuous densities and atom probabilities remain separate. Use
+  the same probability scale for the main chart, its prior and any overlaid
+  spikes.
 - `R/marginal.R` supplies factor cell declarations to the projection and
   prior paths. Mixed interactions retain treatment reference cells when an
   exchangeable factor contributes. Use `R/prior-display.R` for prior-only
   models, joint prior requests and publication mechanisms.
-- `R/plots.R` owns study-level displays. Product-rule funnels concern one
-  independent new estimate at each standard error. Conditioned source
-  variance moves its candidate mean, integrated variance enters its
+- `R/plots-core.R`, `R/plots-draw.R`, `R/plots-forest.R`, `R/plots-funnel.R`,
+  and `R/plots-regplot.R` own study-level displays. Product-rule funnels
+  concern one independent new estimate at each standard error. Conditioned
+  source variance moves its candidate mean, integrated variance enters its
   normalizer, and the reported standard error determines its selection cut.
   Average variances within occupied models for plug-in contours. Invert the
   posterior mixture CDF for predictive contours. A multi-member best-result

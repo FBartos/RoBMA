@@ -83,7 +83,8 @@
 
 .draw_models <- function(p, gg, legend, col, main, xlab, ylab, group_labels = FALSE,
                          separator_probability = NULL, model_ticks = TRUE, col_bias = NULL,
-                         legend_position = "bottom", ...) {
+                         legend_position = "bottom", theme = NULL, cex.axis = 1, cex.lab = 1,
+                         cex.main = 1.1, ...) {
   if (...length()) .plot_error("Unsupported model display option.", "RoBMA_unsupported_plot")
   .plot_flag(group_labels, "group_labels")
   .plot_flag(model_ticks, "model_ticks")
@@ -109,19 +110,28 @@
     .data <- NULL
     axis <- if (group_labels) ggplot2::dup_axis(name = NULL, breaks = centers, labels = headings$values) else
       ggplot2::waiver()
+    use_theme <- if (!is.null(theme)) theme else theme_robma(legend_position = if (legend) legend_position else "none")
     chart <- ggplot2::ggplot(z) +
       ggplot2::geom_rect(ggplot2::aes(xmin = .data$left, xmax = .data$right,
         ymin = .data$row - .47, ymax = .data$row + .47, fill = .data$colour)) +
       ggplot2::scale_fill_manual(values = palette, breaks = breaks, name = NULL) +
-      ggplot2::scale_y_continuous(breaks = seq_len(n), labels = p$labels, sec.axis = axis) +
+      ggplot2::scale_x_continuous(breaks = seq(0, 1, 0.2), expand = ggplot2::expansion(mult = 0.02)) +
+      ggplot2::scale_y_continuous(breaks = seq_len(n), labels = p$labels, sec.axis = axis,
+                                  expand = ggplot2::expansion(mult = 0.02)) +
+      ggplot2::guides(x = ggplot2::guide_axis(cap = "both")) +
       ggplot2::labs(title = main, x = xlab, y = ylab) +
-      ggplot2::theme_minimal() +
-      ggplot2::theme(legend.position = if (legend) legend_position else "none")
+      use_theme +
+      ggplot2::theme(
+        legend.position = if (legend) legend_position else "none",
+        axis.line.y = ggplot2::element_blank(),
+        axis.ticks.y = ggplot2::element_blank()
+      )
     if (length(splits)) chart <- chart + ggplot2::annotate("segment", x = splits, xend = splits,
         y = .53, yend = n + .47, linetype = 3, colour = "grey65", linewidth = .35)
     if (length(ticks)) chart <- chart + ggplot2::annotate("segment", x = ticks, xend = ticks,
         y = .5, yend = .35, linewidth = .25)
     attr(chart, "n_rows") <- n
+    attr(chart, "sec_axis") <- isTRUE(group_labels)
     return(chart)
   }
   legend <- legend && length(breaks) > 0L
@@ -130,19 +140,33 @@
   height <- c(.5, n + .5)
   if (legend && side) limits <- limits + if (legend_position == "left") c(-.35, 0) else c(0, .35)
   if (legend && !side) height <- height + if (legend_position == "top") c(0,.65) else c(-.65,0)
+  # Auto-expand left margin to keep long moderator labels legible, capped by figure width & restored on exit
+  old_mai <- graphics::par("mai")
+  fig_w <- graphics::par("fin")[1L]
+  max_left <- max(old_mai[2L], min(2.8, 0.5 * fig_w, fig_w - old_mai[4L] - 0.8))
+  label_w <- max(graphics::strwidth(p$labels, units = "inches", cex = 0.85 * cex.axis))
+  needed_left <- label_w + if (is.null(ylab)) 0.35 else 0.65
+  target_left <- min(max_left, max(old_mai[2L], needed_left))
+  if (target_left > old_mai[2L] + 0.02) {
+    new_mai <- old_mai
+    new_mai[2L] <- target_left
+    graphics::par(mai = new_mai)
+    on.exit(graphics::par(mai = old_mai), add = TRUE)
+  }
   graphics::plot(limits, height, type = "n", yaxt = "n", xaxt = "n", xaxs = "i", bty = "n", las = 1,
-                 main = main, xlab = xlab, ylab = .chart_or(ylab, ""))
-  graphics::axis(1, at = seq(0, 1, .2))
+                 main = main, xlab = xlab, ylab = .chart_or(ylab, ""),
+                 cex.lab = cex.lab, cex.main = cex.main)
+  graphics::axis(1, at = seq(0, 1, .2), cex.axis = cex.axis)
   if (length(ticks)) graphics::axis(1, at = ticks, labels = FALSE, tcl = -.2)
   graphics::rect(z$left, z$row - .47, z$right, z$row + .47, col = palette[z$colour], border = NA)
   if (length(splits)) graphics::segments(splits, .53, splits, n + .47, col = "grey65", lty = 3)
-  available <- graphics::par("mai")[2L] - if (is.null(ylab)) .12 else .32
+  available <- graphics::par("mai")[2L] - if (is.null(ylab)) .15 else .40
   width <- max(graphics::strwidth(p$labels, units = "inches"))
-  size <- min(.8, max(.35, available / width))
+  size <- min(0.85 * cex.axis, max(0.45, available / max(width, 1e-6)))
   graphics::axis(2, at = seq_len(n), labels = p$labels, las = 1, tick = FALSE,
                  mgp = c(2, .4, 0), cex.axis = size)
-  if (group_labels) graphics::axis(4, at = centers, labels = headings$values, tick = FALSE, cex.axis = .7)
-  if (legend) graphics::legend(legend_position, legend = breaks, fill = palette[breaks], cex = .75,
+  if (group_labels) graphics::axis(4, at = centers, labels = headings$values, tick = FALSE, cex.axis = .7 * cex.axis)
+  if (legend) graphics::legend(legend_position, legend = breaks, fill = palette[breaks], cex = .75 * cex.axis,
                                horiz = !side, bty = "n")
   invisible(NULL)
 }
@@ -164,138 +188,50 @@
 
 .draw_series <- function(p, trace, gg, legend, col, main, xlab, ylab, xlim, ylim, ...,
                          dots_prior = NULL, legend_title = NULL, legend_labels = NULL,
-                         ylab2 = "Probability", par_name = NULL, ylim2 = NULL,
-                         las = 1, bty = "n") {
-  o <- .layer_style(list(...), list(col = col, lty = 1, lwd = if (gg) .55 else 1),
+                         legend_position = "bottom", ylab2 = "Probability", par_name = NULL,
+                         ylim2 = NULL, las = 1, bty = "n", cex.axis = 1, cex.lab = 1,
+                         cex.main = 1.1, y_cap = "auto", coverage = NULL, tail_iqr = NULL,
+                         x_range = NULL, theme = NULL, frame = "floating") {
+  o <- .layer_style(list(...), list(col = col, lty = 1, lwd = if (gg) 0.7 else 1.5),
                     c("col", "lty", "lwd"))
-  col <- o$col
-  if (!is.null(par_name)) xlab <- par_name
-  ylim_in <- ylim
-  ylim2_use <- ylim2
-  xy <- if (trace) p$values else p$curves
-  points <- p$spikes
-  dual <- !trace && (!is.null(points) || !is.null(p$prior$spikes)) && (!is.null(xy) || !is.null(p$prior$curves))
-  pure_spike <- .is_pure_spike(p, trace = trace)
-  if (pure_spike) {
-    p <- .normalize_pure_spike(p)
-    points <- p$spikes
-    if (!is.null(ylim2)) {
-      .plot_require(is.numeric(ylim2) && length(ylim2) == 2L && all(is.finite(ylim2)) && ylim2[1L] < ylim2[2L],
-                    "Supply finite increasing probability limits for 'ylim2'.")
-      ylim <- ylim2
-    }
-    ylim2_use <- NULL
-  } else if (dual && !is.null(ylim2)) {
-    p <- .shared_scale(p, ylim, ylim2)
-    points <- p$spikes
-  }
-  xy_plot <- if (trace) xy else .curve_with_drops(xy, p$bounds)
-  if (is.null(col)) {
-    n_lbl <- length(p$labels)
-    col <- if (n_lbl == 1L) {
-      "black"
-    } else if (trace) {
-      grDevices::hcl.colors(n_lbl, "Viridis", rev = TRUE)
-    } else if (n_lbl <= length(.okabe_ito)) {
-      .okabe_ito[seq_len(n_lbl)]
-    } else {
-      grDevices::hcl.colors(n_lbl, "Dark 3")
-    }
-  }
-  .plot_require(length(col) %in% c(1L, length(p$labels)), "Supply one colour or one per series.")
-  colours <- stats::setNames(rep_len(col, length(p$labels)), p$labels)
-  prior_colour <- if (is.null(p$levels)) "grey55" else col
-  prior_lty <- if (is.null(p$levels)) 1 else 2
-  prior <- .layer_style(dots_prior, list(col = prior_colour, lty = prior_lty, lwd = o$lwd),
-                        c("col", "lty", "lwd"))
-  if (is.null(xlim)) xlim <- range(xy$x, points$x, p$prior$curves$x, p$prior$spikes$x)
-  if (is.null(ylim)) {
-    ylim <- if (trace) {
-      if (p$statistic != "value") c(0, 1) else range(xy$y)
-    } else if (pure_spike) {
-      c(0, 1)
-    } else {
-      c(0, max(1.05 * c(xy$y, points$y, p$prior$curves$y, p$prior$spikes$y)))
-    }
-  }
-  if (dual && is.null(ylim2) && ylim[1L] == 0) {
-    if (is.null(ylim_in)) {
-      masses <- c(points$mass, p$prior$spikes$mass)
-      max_mass <- max(masses[is.finite(masses)])
-      top_mass <- if (is.finite(max_mass) && max_mass > 0) min(1, max(pretty(c(0, max_mass)))) else 1
-      ylim2_use <- c(0, top_mass)
-    } else {
-      ylim2_use <- c(0, 1)
-    }
-    p <- .shared_scale(p, ylim, ylim2_use)
-    points <- p$spikes
-  }
-  shown_labels <- .chart_or(legend_labels, p$labels)
-  if (gg) {
-    .data <- NULL
-    chart <- ggplot2::ggplot() +
-      ggplot2::scale_colour_manual(values = colours, breaks = p$labels, labels = shown_labels,
-                                   name = legend_title) +
-      ggplot2::labs(title = main, x = xlab, y = ylab) +
-      ggplot2::coord_cartesian(xlim = xlim, ylim = ylim) +
-      ggplot2::theme_minimal() +
-      ggplot2::theme(legend.position = if (legend) "bottom" else "none")
-    if (!is.null(p$prior)) chart <- chart + .series_layers(p$prior, TRUE, prior$col, prior$lty, prior$lwd)
-    if (!is.null(xy_plot)) {
-      map <- ggplot2::aes(x = .data$x, y = .data$y, group = .data$group, colour = .data$group)
-      chart <- chart + if (trace && !anyDuplicated(xy_plot$group)) {
-        ggplot2::geom_point(data = xy_plot, mapping = map)
-      } else ggplot2::geom_path(data = xy_plot, mapping = map, linewidth = o$lwd, linetype = o$lty)
-    }
-    if (!is.null(points)) {
-      chart <- chart + ggplot2::geom_segment(data = points,
-        mapping = ggplot2::aes(x = .data$x, xend = .data$x, y = 0, yend = .data$y, colour = .data$group),
-        arrow = grid::arrow(length = grid::unit(2, "mm")), linewidth = o$lwd, linetype = o$lty)
-    }
-    if (dual) chart <- chart + ggplot2::scale_y_continuous(
-      sec.axis = ggplot2::sec_axis(~ . / p$ratio, name = ylab2))
-    attr(chart, "robma_probability_only") <- pure_spike
-    if (dual) attr(chart, "robma_spike_ratio") <- p$ratio
-    return(chart)
-  }
-  if (dual) {
-    old_mar <- graphics::par("mar")
-    if (old_mar[4L] < 4.1) {
-      graphics::par(mar = c(old_mar[1L], old_mar[2L], old_mar[3L], 4.1))
-      on.exit(graphics::par(mar = old_mar), add = TRUE)
-    }
-  }
-  spike_ticks <- pure_spike && is.null(ylim_in) && is.null(ylim2)
-  graphics::plot(xlim, ylim, type = "n", main = main, xlab = xlab, ylab = ylab,
-                 yaxs = "r", bty = bty, las = las,
-                 yaxt = if (spike_ticks) "n" else "s")
-  .plot_state[[as.character(grDevices::dev.cur())]] <- list(
-    ylim = ylim,
-    ylim2 = if (dual) .chart_or(ylim2_use, c(0, 1)) else NULL,
-    pure_spike = pure_spike,
-    usr = graphics::par("usr")[3:4]
+  spec <- .series_to_bt_spec(
+    p, trace = trace, col = o$col, lty = o$lty, lwd = o$lwd,
+    main = main, xlab = xlab, ylab = ylab, ylab2 = ylab2,
+    dots_prior = dots_prior, legend = legend, legend_position = legend_position,
+    legend_title = legend_title, legend_labels = legend_labels,
+    par_name = par_name, x_range = x_range
   )
-  if (spike_ticks) graphics::axis(2, at = c(0, 1), labels = c(0, 1), las = las)
-  if (!is.null(p$prior)) .series_layers(p$prior, FALSE, prior$col, prior$lty, prior$lwd)
-  if (!is.null(xy_plot)) {
-    for (group in unique(xy_plot$group)) {
-      i <- which(xy_plot$group == group)
-      graphics::lines(xy_plot$x[i], xy_plot$y[i], col = colours[group], lwd = o$lwd, lty = o$lty,
-                      type = if (length(i) == 1L) "p" else "l")
-    }
+  resolved <- BayesTools::bt_resolve_layout(
+    spec,
+    xlim = xlim, ylim = ylim, ylim2 = ylim2,
+    y_cap = y_cap,
+    coverage = coverage,
+    tail_iqr = if (is.null(tail_iqr)) 4 else tail_iqr,
+    x_range = if (is.null(x_range)) spec$metadata$x_range else x_range,
+    legend = legend
+  )
+  if (gg) {
+    return(BayesTools::bt_draw_plot(
+      resolved, plot_type = "ggplot",
+      cex.axis = cex.axis, cex.lab = cex.lab, cex.main = cex.main,
+      las = las, bty = bty, theme = theme, frame = frame
+    ))
   }
-  if (!is.null(points)) {
-    graphics::arrows(points$x, 0, points$x, points$y, col = colours[points$group], length = .08,
-                     lty = o$lty, lwd = max(o$lwd, 1.5))
+  BayesTools::bt_draw_plot(
+    resolved, plot_type = "base",
+    cex.axis = cex.axis, cex.lab = cex.lab, cex.main = cex.main,
+    las = las, bty = bty, frame = frame
+  )
+  # Record full 4-element device usr + scale metadata for sequential base lines() compatibility
+  if (grDevices::dev.cur() > 1L) {
+    .plot_state[[as.character(grDevices::dev.cur())]] <- list(
+      ylim = resolved$axes$y$limits,
+      ylim2 = if (!is.null(resolved$axes$y2)) resolved$axes$y2$limits else NULL,
+      pure_spike = isTRUE(resolved$metadata$pure_spike),
+      cap_height = if (isTRUE(resolved$clipping$y_capped)) resolved$clipping$cap_height else NULL,
+      usr = graphics::par("usr")
+    )
   }
-  if (dual) {
-    ticks <- pretty(ylim / p$ratio)
-    ticks <- ticks[ticks >= -1e-12 & ticks <= ylim[2L] / p$ratio + 1e-12]
-    graphics::axis(4, at = ticks * p$ratio, labels = ticks, las = las)
-    graphics::mtext(ylab2, side = 4, line = 3)
-  }
-  if (legend) graphics::legend("topright", legend = shown_labels, col = colours, lty = o$lty,
-                               lwd = o$lwd, title = legend_title, bty = "n")
   invisible(NULL)
 }
 
@@ -321,7 +257,7 @@ draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, y
     .plot_require(!add, "Choose one prior to overlay.")
     panels <- lapply(data$payload$panels, draw_plot, plot_type = plot_type, ..., main = main,
                      xlab = xlab, ylab = ylab, col = col, legend = legend, xlim = xlim, ylim = ylim)
-    if (plot_type == "ggplot") return(panels)
+    if (plot_type == "ggplot") return(BayesTools::bt_plot_collection(panels, ids = names(panels)))
     return(invisible(panels))
   }
   if (data$kind %in% c("zplot", "zplot_hist", "zplot_lines")) {
@@ -367,7 +303,7 @@ draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, y
       draw_plot(record, plot_type, ..., main = .chart_or(main, id), xlab = xlab, ylab = ylab,
                 col = col, legend = legend, xlim = xlim, ylim = ylim)
     }), p$panels)
-    if (gg) return(charts)
+    if (gg) return(BayesTools::bt_plot_collection(charts, ids = p$panels))
     return(invisible(NULL))
   }
   if (data$kind == "posterior" && identical(data$parameter, "omega") && length(p$labels) > 1L) {
@@ -382,7 +318,7 @@ draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, y
                 ylab = ylab, col = if (length(col) > 1L) col[i] else col,
                 legend = .chart_or(legend, FALSE), xlim = xlim, ylim = ylim)
     })
-    if (gg) return(setNames(charts, p$labels))
+    if (gg) return(BayesTools::bt_plot_collection(setNames(charts, p$labels), ids = p$labels))
     return(invisible(NULL))
   }
   if (isTRUE(p$individual)) {
@@ -394,7 +330,7 @@ draw_plot <- function(data, plot_type = "base", ..., main = NULL, xlab = NULL, y
       draw_plot(selected, plot_type, ..., main = .chart_or(main, p$levels[i]), xlab = xlab, ylab = ylab,
                 col = if (length(col) > 1L) col[i] else col, legend = legend, xlim = xlim, ylim = ylim)
     })
-    if (gg) return(setNames(charts, p$levels))
+    if (gg) return(BayesTools::bt_plot_collection(setNames(charts, p$levels), ids = p$levels))
     return(invisible(NULL))
   }
   if (data$kind %in% c("weightfunction", "pet_peese")) {
@@ -451,11 +387,13 @@ plot.brma <- function(x, parameter, parameter_mods, parameter_scale, prior = FAL
   if (missing(parameter)) parameter <- NULL
   if (missing(parameter_mods)) parameter_mods <- NULL
   if (missing(parameter_scale)) parameter_scale <- NULL
+  if (missing(density_method)) density_method <- "KDE"
+  .plot_choice(density_method, c("KDE", "qCMDE", "IWMDE"), "density_method")
   data <- prepare_plot(x, "posterior", parameter, conditional = conditional, component = component,
                        output_measure = output_measure, transform = transform,
                        level = level, individual = individual, parameter_mods = parameter_mods, parameter_scale = parameter_scale,
                        standardized_coefficients = standardized_coefficients,
-                       prior = prior, density_method = match.arg(density_method), density_control = density_control)
+                       prior = prior, density_method = density_method, density_control = density_control)
   .plot_output(data, plot_type, ..., dots_prior = dots_prior)
 }
 

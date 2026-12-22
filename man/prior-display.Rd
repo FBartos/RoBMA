@@ -9,11 +9,8 @@
 \alias{print_prior.bias_mechanism}
 \alias{plot.only_priors.brma}
 \alias{print.only_priors.brma}
-\alias{plot.bt_law}
-\alias{lines.bt_law}
 \alias{lines.bias_mechanism}
 \alias{plot.bias_mechanism}
-\alias{print.bt_law}
 \alias{print.bias_mechanism}
 \title{Inspect declared and projected prior laws}
 \description{
@@ -33,11 +30,8 @@ print_prior(x, ...)
   component = "auto", ..., standardized_coefficients = TRUE)
 \method{print_prior}{bt_law}(x, ...)
 \method{print_prior}{bias_mechanism}(x, ...)
-\method{plot}{bt_law}(x, ...)
-\method{lines}{bt_law}(x, ...)
 \method{lines}{bias_mechanism}(x, ...)
 \method{plot}{bias_mechanism}(x, ...)
-\method{print}{bt_law}(x, ...)
 \method{print}{bias_mechanism}(x, ...)
 \method{plot}{only_priors.brma}(x, ...)
 \method{print}{only_priors.brma}(x, ...)
