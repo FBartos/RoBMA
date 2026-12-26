@@ -688,6 +688,10 @@ double Event::nested(const double* mu, const double* cov, bool scaled,int max_ru
   }
 
 
+// Points of the proposal rule for blocks too large for a tensor rule. One
+// shifted Halton set per dimension keeps the proposal a fixed function.
+constexpr int kProposalPoints=64;
+
 std::string Event::cache_key(const double* mu,const double* cov,const rm::Grid* grid) const {
     std::string key(1,grid?'C':'E');
     auto append=[&](const double* values,std::size_t count) {
@@ -697,18 +701,51 @@ std::string Event::cache_key(const double* mu,const double* cov,const rm::Grid* 
     append(dimensions,3); append(mu,n); append(cov,std::size_t(n)*n); append(se,n); append(region,n);
     append(cuts,bins-1); append(reflected,bins-1); append(weights,bins); append(rank,bins); append(opt,7);
     if(grid) {
-      double controls[]={grid->mean,grid->variance,grid->log_weight,double(grid->max_rules)};
-      append(controls,4);
+      // The number of points separates values that a fit saved with another rule.
+      double controls[]={grid->mean,grid->variance,grid->log_weight,double(grid->max_rules),double(kProposalPoints)};
+      append(controls,5);
     }
     return key;
   }
 
 
+const Vec& proposal_points(int dimension) {
+    thread_local std::vector<Vec> tables;
+    if(int(tables.size())<=dimension) tables.resize(dimension+1);
+    Vec& points=tables[dimension];
+    if(points.empty()) {
+      const auto primes=bases(dimension);
+      points.reserve(std::size_t(kProposalPoints)*dimension);
+      for(int k=1;k<=kProposalPoints;++k) for(int i=0;i<dimension;++i) {
+        const double t=shift(std::uint64_t(i))+radical(k,primes[i]);
+        const double u=t-std::floor(t);
+        points.push_back(u==0. ? .5 : u);
+      }
+    }
+    return points;
+  }
+
+
 double Event::proposal_dense(const double* mu,const double* cov,int max_rules) const {
     const Rule* rule=proposal_rule(max_rules,n-1,true);
-    if(!rule) return 0.;
     const Gaussian g(n,cov,true);
     Vec u(n-1);
+    if(!rule) {
+      double sum=-infinity;
+      const Vec& points=proposal_points(n-1);
+      for(auto point=points.begin();point!=points.end();point+=n-1) {
+        std::copy(point,point+(n-1),u.begin());
+        double term;
+        if(best) {
+          double value=W[1];
+          for(int j=2;j<=levels;++j) value+=(W[j]-W[j-1])*std::exp(sequence(mu,g,u,j));
+          if(value<0) return 0.;
+          term=std::log(value);
+        } else term=sequence(mu,g,u,0);
+        sum=logadd(sum,term);
+      }
+      return sum-std::log(double(kProposalPoints));
+    }
     std::size_t points=1;
     for(int k=1;k<n;++k) points*=rule->n;
     double sum=-infinity;

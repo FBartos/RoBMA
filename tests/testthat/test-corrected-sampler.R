@@ -128,6 +128,68 @@ test_that("corrected, ordinary and fallback transitions target the normalized pa
   }
 })
 
+test_that("blocks of five dependent estimates have a proposal close to their target", {
+  previous <- RoBMA.options()
+  on.exit(do.call(RoBMA.options, previous), add = TRUE)
+  # An autoregressive covariance has no common-factor representation.
+  d <- data.frame(y = c(.45, .1, .32, -.05, .28), id = 1:5)
+  V <- .04 * .6^abs(outer(1:5, 1:5, "-"))
+  tau <- .1
+  fit <- bselmodel.mv(yi = y, V = V, random = ~ 1 | id, data = d, measure = "SMD",
+    prior_effect = prior("normal", list(0, .35)), prior_heterogeneity = prior("point", list(tau)),
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .3))), effect_direction = "positive",
+    chains = 2L, sample = 500L, adapt = 250L, burnin = 0L, thin = 1L, seed = 5L,
+    silent = TRUE, convergence_checks = NULL, parallel = FALSE)
+  info <- selection_sampler_info(fit = fit)
+  expect_equal(info$fallback_samplers, 0L)
+  expect_gt(info$acceptance_rate, .95)
+
+  covariance <- V + diag(tau^2, 5L)
+  precision <- solve(covariance)
+  grid <- seq(-1.2, 1.4, length.out = 131L)
+  log_posterior <- vapply(grid, function(mu) {
+    normalizer <- .selection_native(d$y, list(rep(mu, 5L), as.numeric(covariance), sqrt(diag(V)), stats::qnorm(.975),
+      c(1, .3), c(1, 2), c(1, 2, 2, 2, 2), c(1, 0, 512, 8192, 8, .005, 1), 0), normalizer = TRUE)
+    stats::dnorm(mu, 0, .35, log = TRUE) - .5 * sum((d$y - mu) * (precision %*% (d$y - mu))) - normalizer
+  }, numeric(1L))
+  weight <- exp(log_posterior - max(log_posterior))
+  target <- c(sum(grid * weight), sum(grid^2 * weight)) / sum(weight)
+  summary <- .pair_diagnostic(fit)
+  expect_true(all(abs(summary$mean - target) < 5 * summary$mcse + .0005))
+})
+
+test_that("model averages move between selection and no selection for blocks of five", {
+  previous <- RoBMA.options()
+  on.exit(do.call(RoBMA.options, previous), add = TRUE)
+  set.seed(11)
+  studies <- 4L
+  V <- .04 * .6^abs(outer(1:5, 1:5, "-"))
+  tau <- .1
+  weights <- c(1, .5)
+  covariance <- V + diag(tau^2, 5L)
+  y <- replicate(studies, .2 + as.numeric(t(chol(covariance)) %*% rnorm(5L)))
+  fit <- RoBMA.mv(yi = y, V = kronecker(diag(studies), V), random = ~ 1 | id, measure = "SMD", effect_direction = "positive",
+    data = data.frame(y = as.numeric(y), id = seq_along(y)),
+    prior_effect = prior("normal", list(0, .35)), prior_effect_null = NULL,
+    prior_heterogeneity = prior("point", list(tau)), prior_heterogeneity_null = NULL,
+    prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(weights)), prior_bias_null = prior_none(),
+    chains = 2L, sample = 1500L, adapt = 250L, burnin = 0L, seed = 3L,
+    silent = TRUE, convergence_checks = NULL, parallel = FALSE)
+
+  # The studies share one covariance and so one normalizer.
+  precision <- solve(covariance)
+  nonsignificant <- y < stats::qnorm(.975) * .2
+  log_joint <- vapply(seq(-1.2, 1.4, length.out = 131L), function(mu) {
+    normalizer <- .selection_native(y[, 1L], list(rep(mu, 5L), as.numeric(covariance), rep(.2, 5L), stats::qnorm(.975),
+      weights, c(1, 2), 1 + nonsignificant[, 1L], c(1, 0, 512, 8192, 8, .005, 1), 0), normalizer = TRUE)
+    none <- stats::dnorm(mu, 0, .35, log = TRUE) - .5 * sum((y - mu) * (precision %*% (y - mu)))
+    c(none, none + sum(nonsignificant) * log(weights[2L]) - studies * normalizer)
+  }, numeric(2L))
+  mass <- rowSums(exp(log_joint - max(log_joint)))
+  selected <- matrix(fit$analysis$draws[, "bias_indicator"] == 2, ncol = 2L)
+  expect_lt(max(abs(colMeans(selected) - mass[2L] / sum(mass))), .05)
+})
+
 test_that("exact and rounded normalizers share a budget but have separate identities", {
   previous <- RoBMA.options()
   on.exit(do.call(RoBMA.options, previous), add = TRUE)
