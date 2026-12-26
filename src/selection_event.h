@@ -190,6 +190,11 @@ struct Event {
   // Draw from the tilted one-row law. Each successive normalizing mass
   // is the conditional importance weight. The last row is integrated.
   double sequence(const double *mu,const Gaussian& g,const Vec& uniforms,int at_least) const;
+  double draw(int i,double mean,double sd,double uniform,const Vec& mass_by_bin,double total) const;
+  // Shifted versions of the same law for a product of weights, and the
+  // importance weight of one path from each of them.
+  std::vector<Vec> shifts(const double *mu,const Gaussian& g) const;
+  double mixture(const double *mu,const Gaussian& g,const std::vector<Vec>& centers,const Vec& uniforms) const;
   double dense(const double *mu,const Gaussian& g) const;
   struct Rule {int n;const double (*p)[2];};
   inline static constexpr Rule schedule[]={
@@ -206,8 +211,9 @@ struct Event {
   double nested(const double* mu, const double* cov, bool scaled,int max_rules=0) const;
   std::string cache_key(const double* mu,const double* cov,const rm::Grid* grid) const;
 
-  // Tensor integration of the same conditional Gaussian construction
-  // as the full evaluator. No quasi-random fallback is used in proposals.
+  // Integration of the same conditional Gaussian construction as the full
+  // evaluator: a tensor rule, or a small fixed Halton set where the block is
+  // too large for one. The endpoint correction removes the error of either.
   double proposal_dense(const double* mu,const double* cov,int max_rules) const;
 
   std::string_view write_cache_key_r1(char* stack_buf, std::size_t stack_cap, std::string& heap_buf,
