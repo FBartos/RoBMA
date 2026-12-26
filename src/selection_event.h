@@ -206,8 +206,9 @@ struct Event {
   double nested(const double* mu, const double* cov, bool scaled,int max_rules=0) const;
   std::string cache_key(const double* mu,const double* cov,const rm::Grid* grid) const;
 
-  // Tensor integration of the same conditional Gaussian construction
-  // as the full evaluator. No quasi-random fallback is used in proposals.
+  // Integration of the same conditional Gaussian construction as the full
+  // evaluator: a tensor rule, or a small fixed Halton set where the block is
+  // too large for one. The endpoint correction removes the error of either.
   double proposal_dense(const double* mu,const double* cov,int max_rules) const;
 
   std::string_view write_cache_key_r1(char* stack_buf, std::size_t stack_cap, std::string& heap_buf,
