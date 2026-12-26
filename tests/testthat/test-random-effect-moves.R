@@ -67,3 +67,34 @@ test_that("joint moves of random effects keep the posterior", {
     expect_lt(abs(mean(draws[[1L]][, j]) - mean(draws[[2L]][, j])), 4*error, label = j)
   }
 })
+
+test_that("normal models sample the variance components of integrated effects", {
+  previous <- RoBMA.options()["sampler.joint"]
+  on.exit(do.call(RoBMA.options, previous))
+  set.seed(1)
+  d <- expand.grid(study = 1:12, site = 1:5)
+  d$sei <- runif(nrow(d), .1, .2)
+  d$yi <- rnorm(12, 0, .2)[d$study] + rnorm(5, 0, .2)[d$site] + rnorm(nrow(d), 0, .1) + rnorm(nrow(d), 0, d$sei)
+  d$es <- seq_len(nrow(d))
+  fit <- function(fun, random, ...) suppressWarnings(fun(yi = yi, sei = sei, random = random, data = d, measure = "SMD",
+    chains = 2L, burnin = 500L, adapt = 500L, seed = 1L, autofit = FALSE, ...))
+  components <- function(fit) Filter(function(group) group$method == "VarianceComponents", fit$analysis$sampler_plan)
+  crossed <- list(~ 1 | study, ~ 1 | site, ~ 1 | es)
+
+  draws <- lapply(c("auto", "off"), function(joint) {
+    RoBMA.options(sampler.joint = joint)
+    result <- fit(brma.mv, crossed, sample = 6000L)
+    expect_length(components(result), if (joint == "auto") 1L else 0L)
+    as.matrix(result$analysis$draws)[, c("mu_intercept", "tau", "topshare1", "topshare2")]
+  })
+  chain <- rep(1:2, each = 6000L)
+  for (j in colnames(draws[[1L]])) {
+    error <- sqrt(sum(vapply(draws, function(x) BayesTools::bt_mean_mcse(x[, j], chain)^2, 1)))
+    expect_lt(abs(mean(draws[[1L]][, j]) - mean(draws[[2L]][, j])), 4*error, label = j)
+  }
+
+  RoBMA.options(sampler.joint = "auto")
+  average <- fit(BMA.mv, crossed, sample = 100L)
+  expect_identical(dim(components(average)[[1L]]$paths), c(3L, 2L))
+  expect_length(components(fit(brma.mv, ~ 1 | study, sample = 100L)), 0L)
+})

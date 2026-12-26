@@ -316,6 +316,15 @@
     }
     sum(K_sub) > sum(diag(K_sub))
   }, logical(1)))
+  tree <- if (spec$family == "normal" && policy$selection.sampler == "slice.coarse" && joint != "off" &&
+              !any(roles == "innovation")) .marginal_components(spec)
+  if (!is.null(tree)) {
+    nodes <- unname(spec$model$bindings[c(tree$root, tree$shares)])
+    if (all(nodes %in% available)) {
+      assign_group("VarianceComponents", nodes, FALSE)
+      groups[[length(groups)]]$paths <- tree$paths
+    }
+  }
   for (key in available) {
     s <- sites[[key]]
     finite <- s$role %in% c("indicator","branch")
@@ -362,6 +371,14 @@
   list(root = "tau", shares = vapply(shares, function(share) share$id, ""), paths = signs)
 }
 
+# The variance components of a normal model that integrates all random effects
+.marginal_components <- function(spec) {
+  if (!is.null(spec$selection) || !is.null(spec$random_backend) || !is.null(spec$component_scale) ||
+      !is.null(spec$scale)) return(NULL)
+  tree <- .variance_tree(spec, function(id) .free_parameter(spec$model, id))
+  if (length(tree$shares)) tree
+}
+
 # The sampled random effects of the graph. The variance of a block is its
 # position in the tree of shares. Cluster effects of independent estimates are
 # not among them: they already move the intercept and the scale jointly.
@@ -386,19 +403,21 @@
   Filter(Negate(is.null), unname(blocks))
 }
 
+# A parameter that is continuous whenever it is in the model
+.free_parameter <- function(model, id) {
+  site <- Filter(function(site) identical(site$id, id) && !is.null(site$law), model$sites)
+  null <- model$nulls[[id]]
+  length(site) == 1L && site[[1L]]$law$distribution != "point" && (id == "tau" || is.null(site[[1L]]$gate)) &&
+    (is.null(null) || (null$distribution == "point" && null$lower == 0))
+}
+
 # Joint moves of fixed effects, variances and correlations with the sampled
 # random effects. They leave the likelihood unchanged.
 .random_effect_moves <- function(spec) {
   model <- spec$model
   if (!is.null(spec$random_backend) || !is.null(spec$component_scale) || !is.null(spec$scale) ||
       length(model$modifiers) || length(model$aliases)) return(NULL)
-  # A parameter that is continuous whenever it is in the model
-  free <- function(id) {
-    site <- Filter(function(site) identical(site$id, id) && !is.null(site$law), model$sites)
-    null <- model$nulls[[id]]
-    length(site) == 1L && site[[1L]]$law$distribution != "point" && (id == "tau" || is.null(site[[1L]]$gate)) &&
-      (is.null(null) || (null$distribution == "point" && null$lower == 0))
-  }
+  free <- function(id) .free_parameter(model, id)
   blocks <- .sampled_effects(spec, free)
   if (!length(blocks)) return(NULL)
   tree <- .variance_tree(spec, free)
