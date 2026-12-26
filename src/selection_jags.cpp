@@ -536,7 +536,7 @@ struct GroupedFactorCache {
   bool struct_valid = false, p_valid = false, cinv_valid = false;
   double w0 = 0.0, w1 = 0.0, w2 = 0.0, w3 = 0.0;
   double p_w0 = -1.0, p_w1 = -1.0;
-  double c_share = -1.0;
+  double c_w2 = -1.0, c_w3 = -1.0;  // shares of w2 and w3
   std::uint64_t data_sig = 0;
   double logdet_A = 0.0, logdet_share = 0.0, logdet_total = 0.0;
   Vec v_data, z_raw, s_raw, U_raw, lam_data;
@@ -544,7 +544,7 @@ struct GroupedFactorCache {
   std::vector<int> st_off, st_rows;
   robma::tiled::Matrix U_tiles;  // G x G copy of U_R
   robma::tiled::Matrix P_mat;    // lower triangle of S^T A^-1 S (cached by w0, w1)
-  robma::tiled::Matrix C_inv;    // lower triangle of (a I + (1 - a) R)^-1 (cached by the share a = w2 / (w2 + w3))
+  robma::tiled::Matrix C_inv;    // lower triangle of (a I + b R)^-1 (cached by the shares a and b of w2 and w3)
   robma::tiled::Matrix scaled, L_B;
   Vec d_inv, sigma, s_eig;
   // Reused scratch buffers to avoid allocations across calls:
@@ -752,14 +752,14 @@ public:
         }
         if (pd_C) {
           c.use_cinv = true;
-          // The inverse follows the share of w2; a change of the total only scales it.
-          const double total = w2 + w3, share = w2 / total;
-          if (!c.cinv_valid || !(std::abs(share - c.c_share) <= 1e-15 * share)) {
+          // The inverse follows the shares of w2 and w3; a change of the total only scales it.
+          const double total = w2 + w3, a = w2 / total, b = w3 / total;
+          if (!c.cinv_valid || !(std::abs(a - c.c_w2) <= 1e-15 * a) || !(std::abs(b - c.c_w3) <= 1e-15 * b)) {
             c.cinv_valid = false;
             c.logdet_share = 0.0;
             c.w_row.resize(G);
             for (int g = 0; g < G; ++g) {
-              const double ev = share + (1.0 - share) * lam_R[g];
+              const double ev = a + b * lam_R[g];
               c.logdet_share += std::log(ev);
               c.w_row[g] = 1.0 / ev;
             }
@@ -772,7 +772,8 @@ public:
                 robma::tiled::product(G, c.U_tiles.panel(i), right, c.C_inv.panel(i) + 16 * j);
               }
             }
-            c.c_share = share;
+            c.c_w2 = a;
+            c.c_w3 = b;
             c.cinv_valid = true;
           }
           logdet_C = c.logdet_share + G * std::log(total);
@@ -813,7 +814,6 @@ public:
             }
           }
         }
-        for (std::size_t g = G; g < 4 * c.L_B.panels; ++g) c.L_B.at(g, g) = 1.0;
         double logdet_B = 0.0;
         if (!robma::tiled::cholesky(c.L_B, logdet_B)) return -infinity;
         c.logdet_total = c.logdet_A + logdet_C + logdet_B;
@@ -864,7 +864,6 @@ public:
         }
         c.u_g = c.v_g;
       }
-      c.u_g.resize(4 * c.L_B.panels, 0.0);
       const double quad_S = robma::tiled::solve(c.L_B, c.u_g.data());
       quad = std::max(0.0, quad_A - quad_S);
     }

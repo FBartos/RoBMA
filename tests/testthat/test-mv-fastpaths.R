@@ -204,7 +204,7 @@ test_that("native JAGS likelihoods match independent dense R references and resp
   # stored inverse (same share of w[3], another total) and that replaces it
   weights <- rbind(c(0.1, 0.2, 0.1, 0.3), c(0.1, 0.2, 0.3, 0.9), c(0.2, 0, 0.3, 0.9), c(0.1, 0.2, 0.3, 0.1),
                    c(0.1, 0.2, 0, 0.4), c(0.1, 0.2, 0.4, 0), c(0.1, 0.2, 0.1, 0.3))
-  for (G in c(3L, 4L, 5L, 8L, 30L)) {
+  for (G in c(1L, 2L, 3L, 4L, 5L, 8L, 30L)) {
     s_g <- rep(seq_len(G), 2L)
     z_g <- rep(seq_len(G), each = 2L)
     y_g <- sin(seq_along(s_g))

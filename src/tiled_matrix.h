@@ -18,16 +18,18 @@ inline Pair load(const double* p) {
 }
 
 struct Matrix {
-  std::size_t panels = 0, stride = 0;
+  std::size_t size = 0, panels = 0, stride = 0;
   std::vector<double> x;
 
   void reset(int n) {
-    panels = (static_cast<std::size_t>(n) + 3)/4;
+    size = static_cast<std::size_t>(n);
+    panels = (size + 3)/4;
     stride = 16*panels;
     x.assign(panels*stride, 0.0);
   }
   double* panel(std::size_t i) { return x.data() + i*stride; }
   const double* panel(std::size_t i) const { return x.data() + i*stride; }
+  int width(std::size_t i) const { return static_cast<int>(size - 4*i < 4 ? size - 4*i : 4); }
   double& at(std::size_t i, std::size_t j) { return x[(i/4)*stride + 4*j + i % 4]; }
 };
 
@@ -60,8 +62,8 @@ inline void solve_tile(const double* d, const double* inverse, double* t) {
   }
 }
 
-// Replaces the lower triangle by its Cholesky factor. The diagonal of the
-// padding has to be 1. Returns false if the matrix is not positive definite.
+// Replaces the lower triangle by its Cholesky factor. Returns false if the
+// matrix is not positive definite.
 inline bool cholesky(Matrix& L, double& logdet) {
   logdet = 0.0;
   double s[16];
@@ -71,28 +73,31 @@ inline bool cholesky(Matrix& L, double& logdet) {
     double inverse[4];
     for (std::size_t i = j; i < L.panels; ++i) {
       double* t = L.panel(i) + 16*j;
-      product(4*j, L.panel(i), own, s);
-      for (int k = 0; k < 16; ++k) t[k] -= s[k];
+      if (j > 0) {
+        product(4*j, L.panel(i), own, s);
+        for (int k = 0; k < 16; ++k) t[k] -= s[k];
+      }
       if (i > j) {
         solve_tile(d, inverse, t);
         continue;
       }
-      for (int c = 0; c < 4; ++c) {
-        for (int k = 0; k < c; ++k) for (int r = c; r < 4; ++r) t[r + 4*c] -= t[r + 4*k]*t[c + 4*k];
+      const int width = L.width(j);
+      for (int c = 0; c < width; ++c) {
+        for (int k = 0; k < c; ++k) for (int r = c; r < width; ++r) t[r + 4*c] -= t[r + 4*k]*t[c + 4*k];
         if (!(t[5*c] > 0.0)) return false;
         const double pivot = std::sqrt(t[5*c]);
-        if (pivot != 1.0) logdet += 2.0*std::log(pivot);
+        logdet += 2.0*std::log(pivot);
         inverse[c] = 1.0/pivot;
         t[5*c] = pivot;
         for (int r = 0; r < c; ++r) t[r + 4*c] = 0.0;
-        for (int r = c + 1; r < 4; ++r) t[r + 4*c] *= inverse[c];
+        for (int r = c + 1; r < width; ++r) t[r + 4*c] *= inverse[c];
       }
     }
   }
   return true;
 }
 
-// u = L^-1 u for u padded with zeros. Returns the sum of squares of the result.
+// u = L^-1 u. Returns the sum of squares of the result.
 inline double solve(const Matrix& L, double* u) {
   double total = 0.0;
   for (std::size_t i = 0; i < L.panels; ++i) {
@@ -109,7 +114,8 @@ inline double solve(const Matrix& L, double* u) {
     std::memcpy(s, &s0, sizeof s0);
     std::memcpy(s + 2, &s1, sizeof s1);
     const double* d = a + 16*i;
-    for (int c = 0; c < 4; ++c) {
+    const int width = L.width(i);
+    for (int c = 0; c < width; ++c) {
       double value = u[4*i + c] - s[c];
       for (int k = 0; k < c; ++k) value -= d[c + 4*k]*u[4*i + k];
       value /= d[5*c];
