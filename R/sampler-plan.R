@@ -334,6 +334,78 @@
   groups
 }
 
+# Shares of the total variance as paths through its tree: 1 for a share, -1
+# for what remains, and 0 for a share of another branch. NULL if the total or
+# a share is not one continuous parameter.
+.variance_tree <- function(spec, free) {
+  plan <- spec$mv$component_plan
+  single <- if (is.null(spec$mv)) is.null(spec$cluster) else length(spec$mv$blocks) == 1L
+  paths <- if (!is.null(plan)) plan$paths else if (single) list(list()) else {
+    expressions <- gsub(" ", "", if (is.null(spec$mv)) c("1 - rho", "rho") else spec$mv$expr)
+    lapply(match(expressions, c("rho", "1-rho")), function(k) list(list(id = "rho", index = k)))
+  }
+  steps <- unlist(unname(paths), recursive = FALSE)
+  if (!free("tau") || anyNA(vapply(steps, function(step) step$index, 1))) return(NULL)
+  shares <- list()
+  for (split in unique(vapply(steps, function(step) step$id, ""))) {
+    size <- max(vapply(Filter(function(step) step$id == split, steps), function(step) step$index, 1))
+    for (k in seq_len(size - 1)) shares <- c(shares, list(list(split = split, index = k,
+      id = if (split == "rho") "rho" else paste0(split, "share", k))))
+  }
+  if (!all(vapply(shares, function(share) free(share$id), TRUE))) return(NULL)
+  signs <- matrix(0L, length(paths), length(shares))
+  for (j in seq_along(paths)) for (step in paths[[j]]) for (k in seq_along(shares)) {
+    if (shares[[k]]$split == step$id && shares[[k]]$index <= step$index) {
+      signs[j, k] <- if (shares[[k]]$index == step$index) 1L else -1L
+    }
+  }
+  list(root = "tau", shares = vapply(shares, function(share) share$id, ""), paths = signs)
+}
+
+# The sampled random effects of the graph. The variance of a block is its
+# position in the tree of shares. Models with only cluster effects have no
+# such blocks: they already move the intercept and the scale jointly.
+.sampled_effects <- function(spec, free) {
+  s <- spec$selection
+  blocks <- lapply(s$retained, function(j) {
+    member <- s$membership[[j]]
+    local <- s$coef_factor[[j]]
+    known <- s$group_factor[[j]]
+    nodes <- function(size) matrix(paste0("auxiliary", spec$latent$indices[[paste0("context", j)]]), ncol = size, byrow = TRUE)
+    if (!is.null(local)) {
+      plan <- spec$mv$component_plan
+      parameters <- if (!is.null(plan)) unname(plan$ids[[j]]) else names(spec$mv$structure$laws)
+      list(innovations = nodes(local$p), design = local$Z, group = local$index, leaf = j,
+           group_factor = if (local$diag_K) local$g_sqrt else local$L, loading = "tau",
+           factor = paste0("contextLC", j, "[]"), covariance = Filter(free, parameters))
+    } else if (!is.null(member) || !is.null(known)) {
+      list(innovations = nodes(1L), design = matrix(1, length(spec$y), 1L), leaf = j,
+           group = if (is.null(member)) known$index else member, group_factor = known$L, loading = paste0("retScale", j))
+    }
+  })
+  Filter(Negate(is.null), unname(blocks))
+}
+
+# Joint moves of fixed effects, variances and correlations with the sampled
+# random effects. They leave the likelihood unchanged.
+.random_effect_moves <- function(spec) {
+  model <- spec$model
+  if (!is.null(spec$random_backend) || !is.null(spec$component_scale) || !is.null(spec$scale) ||
+      length(model$modifiers) || length(model$aliases)) return(NULL)
+  # A parameter that is continuous whenever it is in the model
+  free <- function(id) {
+    site <- Filter(function(site) identical(site$id, id) && !is.null(site$law), model$sites)
+    null <- model$nulls[[id]]
+    length(site) == 1L && site[[1L]]$law$distribution != "point" && (id == "tau" || is.null(site[[1L]]$gate)) &&
+      (is.null(null) || (null$distribution == "point" && null$lower == 0))
+  }
+  blocks <- .sampled_effects(spec, free)
+  if (!length(blocks)) return(NULL)
+  tree <- .variance_tree(spec, free)
+  if (is.null(tree)) blocks <- lapply(blocks, function(block) block[names(block) != "leaf"])
+  list(scale = tree, blocks = blocks)
+}
+
 .declare_samplers <- function(spec, working = NULL) {
   policy <- spec$sampler_policy
   model <- spec$model
@@ -376,6 +448,7 @@
   }
   sites <- .location_transport(spec,sites,groups,working)
   spec$model <- BayesTools::bt_sampler_program(model, groups, sites, gaussian = gaussian,
+    effects = if (is.null(gaussian) && policy$sampler.joint != "off") .random_effect_moves(spec),
     namespace = "RoBMA", modules = "RoBMA", inactive_likelihood_invariant = TRUE,
     branches = length(spec$bias$kind), grid = policy$selection.coarse_grid,
     rules = policy$selection.coarse_max_rules, min_acceptance = policy$selection.coarse_min_acceptance)

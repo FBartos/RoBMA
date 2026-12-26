@@ -74,6 +74,10 @@ require compatible sources. The Gaussian update integrates the active
 slabs when drawing indicators and the common SD. A location and bias
 update can translate the intercept on a branch switch. A joint scale move
 can rescale the standardized group innovations inversely with the SD.
+In selection models with several sampled random effects per study, or with
+crossed or correlated groups, fixed effects, their inclusion, SDs, variance
+shares and correlations also move jointly with these effects, along
+directions that leave the likelihood unchanged. \code{"off"} disables this.
 A gate move can transport its whole slab between the prior and working
 conditional coordinates. The map uses the current precision, likelihood
 powers and other fitted coefficients. Its determinant enters the
