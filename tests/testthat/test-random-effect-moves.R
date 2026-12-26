@@ -1,0 +1,69 @@
+.moves_data <- function() {
+  study <- rep(1:8, each = 2L)
+  arm <- rep(0:1, 8L)
+  site <- rep(1:4, each = 4L)
+  year <- c(-1.2, -.6, -.3, 0, .2, .5, .7, 1)[study]
+  data.frame(study, site, es = seq_along(study), arm = factor(c("a", "b")[arm + 1L]), year, dose = rep(c(.2, .7, -.4, 1.1), 4L),
+             y = .15 + .2*arm + .1*year + c(.2, -.1, .05, .3, -.2, 0, .1, -.05)[study] +
+               c(.03, -.05, .02, .06, -.01, -.04, .05, 0, -.03, .04, .01, -.06, .02, .03, -.02, -.05),
+             se = rep(c(.1, .15, .12, .2), 4L))
+}
+.moves_fit <- function(random, ..., sample = 60L, chains = 1L, seed = 1) {
+  bselmodel.mv(yi = y, sei = se, random = random, data = .moves_data(), measure = "SMD", steps = .05,
+               effect_direction = "positive", chains = chains, sample = sample, burnin = 60, adapt = 100, seed = seed,
+               silent = TRUE, convergence_checks = NULL, ...)
+}
+
+test_that("sampled random effects declare moves that leave the likelihood unchanged", {
+  # The sampler stops when a move of its first iterations changes the likelihood.
+  effects <- function(fit) fit$analysis$model$sampler_plan_spec$effects
+  directions <- function(block) sum(vapply(block$units, function(unit) length(unit$weights)/length(block$innovations), 1))
+
+  arms <- effects(.moves_fit(~ us(arm | study), mods = ~ arm + year + dose))
+  expect_length(arms$blocks, 1L)
+  expect_identical(arms$scale$leaves, 1L)
+  expect_length(arms$blocks[[1L]]$covariance, 2L)
+  # Every moderator equals a combination of the two arms of a study.
+  expect_equal(directions(arms$blocks[[1L]]), 4)
+
+  # One effect by group: only the intercept and year are constant within
+  # studies, and only the intercept within sites.
+  crossed <- effects(.moves_fit(list(~ 1 | study, ~ 1 | site, ~ 1 | es), mods = ~ arm + year + dose))
+  expect_equal(vapply(crossed$blocks, directions, 1), c(2, 1))
+  expect_identical(crossed$scale$leaves, 3L)
+  expect_length(crossed$scale$shares, 2L)
+
+  R <- .5^abs(outer(1:8, 1:8, "-"))
+  dimnames(R) <- list(1:8, 1:8)
+  related <- .moves_fit(list(~ 1 | study, ~ 1 | es), R = list(study = R))
+  expect_length(effects(related)$blocks, 1L)
+
+  # Cluster effects of independent estimates have their own sampler.
+  expect_null(effects(.moves_fit(~ 1 | study/es)))
+  expect_null(effects(.moves_fit(~ us(arm | study), scale = ~ year)))
+
+  # With almost no variance in one arm, the moderator follows that arm only
+  # through large changes of its effects.
+  for (seed in c(1, 13)) {
+    sparse <- .moves_fit(~ hcs(arm | study), mods = ~ arm, set_contrast_factor_predictors = "meandif", seed = seed,
+      prior_heterogeneity = prior_random(allocation = random_variance_allocation("split", terms = "study",
+        target = "sd_component", weights = c(.1, .1))))
+    expect_length(effects(sparse)$blocks, 1L)
+  }
+})
+
+test_that("joint moves of random effects keep the posterior", {
+  previous <- RoBMA.options()["sampler.joint"]
+  on.exit(do.call(RoBMA.options, previous))
+  draws <- lapply(c("auto", "off"), function(joint) {
+    RoBMA.options(sampler.joint = joint)
+    fit <- .moves_fit(~ cs(arm | study), mods = ~ year, sample = 6000L, chains = 2L)
+    expect_identical(is.null(fit$analysis$model$sampler_plan_spec$effects), joint == "off")
+    as.matrix(fit$analysis$draws)[, c("mu_intercept", "mu_year", "tau", "correlation")]
+  })
+  chain <- rep(1:2, each = 6000L)
+  for (j in colnames(draws[[1L]])) {
+    error <- sqrt(sum(vapply(draws, function(x) BayesTools::bt_mean_mcse(x[, j], chain)^2, 1)))
+    expect_lt(abs(mean(draws[[1L]][, j]) - mean(draws[[2L]][, j])), 4*error, label = j)
+  }
+})
