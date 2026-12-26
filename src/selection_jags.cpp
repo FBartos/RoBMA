@@ -163,12 +163,39 @@ struct UniSelSlot {
 
 constexpr std::size_t kUniCacheMask = 16383u;
 
+// Callers look the cache up once per density: thread_local access is a
+// function call on Windows.
+inline UniSelSlot* uni_sel_slots() {
+  thread_local UniSelSlot slots[kUniCacheMask + 1u];
+  return slots;
+}
+
+// Logarithm of a product of positive factors with one call to log() unless the
+// product approaches the limits of doubles.
+class LogProduct {
+  double product_ = 1.0;
+  double sum_ = 0.0;
+  static bool moderate(double x) { return x > 1e-150 && x < 1e150; }
+public:
+  void add(double x) {
+    if (!moderate(x)) {
+      sum_ += std::log(x);
+      return;
+    }
+    product_ *= x;
+    if (!moderate(product_)) {
+      sum_ += std::log(product_);
+      product_ = 1.0;
+    }
+  }
+  double value() const { return sum_ + std::log(product_); }
+};
+
 inline double uni_active_normalizer(double loc, double prec, double se, const double* cutoff,
                                     int C, std::uint64_t cut_sig, const int* act, int K,
-                                    const double* aw, std::uint16_t need_mask) {
+                                    const double* aw, std::uint16_t need_mask, UniSelSlot* slots) {
   if (K == 0) return aw[0];
   if (C <= 15) {
-    thread_local UniSelSlot slots[kUniCacheMask + 1u];
     std::uint64_t h = cut_sig ^ (dbl_bits(loc) * 0x9e3779b97f4a7c15ULL);
     h ^= (dbl_bits(prec) * 0xbf58476d1ce4e5b9ULL);
     h ^= (dbl_bits(se) * 0x94d049bb133111ebULL);
@@ -345,19 +372,29 @@ public:
 
     static const double log2pi = std::log(2.0 * pi);
     double total = 0.0;
+    // Rows with unit power enter as products. Other powers would amplify the
+    // rounding of a product and keep their own logarithms.
+    LogProduct precisions, normalizers;
+    UniSelSlot* const slots = constant_w ? nullptr : uni_sel_slots();
     for (int i = 0; i < M; ++i) {
       const double pw = power[i];
       if (pw == 0.0) continue;
+      const bool unit = pw == 1.0;
       const double d = x[i] - loc[i];
-      double ll = -0.5 * (log2pi - std::log(prec[i]) + d * d * prec[i]);
+      double ll = -0.5 * (log2pi + d * d * prec[i]);
+      if (unit) precisions.add(prec[i]);
+      else ll += 0.5 * std::log(prec[i]);
       if (elig[i] != 0.0 && !constant_w) {
         const int r = static_cast<int>(std::llround(reg[i])) - 1;
         if (r < 0 || r >= B) return -infinity;
         const double lwr = log_w[r];
         if (!std::isfinite(lwr)) return -infinity;
-        const double Z = uni_active_normalizer(loc[i], prec[i], se[i], cutoff, C, cut_sig, act, K, aw, need_mask);
+        const double Z = uni_active_normalizer(loc[i], prec[i], se[i], cutoff, C, cut_sig, act, K, aw, need_mask, slots);
         double log_Z;
-        if (Z > 1e-300) {
+        if (unit && Z > 1e-300) {
+          normalizers.add(Z);
+          log_Z = 0.0;
+        } else if (Z > 1e-300) {
           log_Z = std::log(Z);
         } else {
           // Exact log-domain fallback under extreme tail underflow.
@@ -394,7 +431,7 @@ public:
       }
       total += pw * ll;
     }
-    return total;
+    return total + 0.5 * precisions.value() - normalizers.value();
   }
   void randomSample(double*, const Args&, const Index&, jags::RNG*) const override {
     throw std::logic_error("drmunisel requires observed outcomes");
