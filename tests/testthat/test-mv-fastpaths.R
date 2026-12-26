@@ -65,6 +65,33 @@ test_that("partitioned retained selection (rmchol/rmapply) and CorrectedSlice in
   expect_gt(sum(methods == "CorrectedSlice"), 20L)
 })
 
+test_that("covariance kernels with the same coefficient are merged", {
+  levels <- 5L
+  df <- data.frame(study = factor(rep(1:3, each = levels)), arm = factor(rep(letters[1:levels], 3)),
+                   y = seq(-.2, .5, length.out = 3L * levels), se = .2)
+  graph <- function(random, k = nrow(df)) {
+    fit <- bselmodel.mv(yi = y, sei = se, random = random, data = df[seq_len(k), ], measure = "SMD",
+                        steps = .05, only_priors = TRUE, silent = TRUE)
+    list(analysis = fit$analysis, graph = .selection_graph(fit$analysis))
+  }
+  cs <- graph(~ cs(arm | study))
+  selection <- cs$analysis$selection
+  kernels <- selection$coef_factor[[1L]]$C_basis
+  weight <- c("1" = 1, "0.4" = .4)
+  same <- match(selection$expressions, unique(selection$expressions))
+  expect_length(kernels, levels * (levels + 1L) / 2L)
+  expect_equal(max(same), 2L)
+
+  # The merged kernels give the covariance of all separate kernels.
+  merged <- array(cs$graph$data$contextCK1, c(levels, levels, 2L))
+  separate <- Reduce("+", Map(`*`, kernels, weight[same]))
+  expect_equal(weight[[1L]] * merged[, , 1L] + weight[[2L]] * merged[, , 2L], separate, tolerance = 1e-15)
+
+  # Coefficients that differ keep their own kernels.
+  un <- graph(~ un(arm | study))
+  expect_length(un$graph$data$contextCK1, levels^2 * levels * (levels + 1L) / 2L)
+})
+
 test_that("drmmv_eig2, drmmv_grouped, and rmblockchol/drmmvchol match exact multivariate normal targets", {
   set.seed(5)
   sizes <- c(4L, 5L, 3L, 4L)
