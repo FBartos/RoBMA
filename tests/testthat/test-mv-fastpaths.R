@@ -200,6 +200,26 @@ test_that("native JAGS likelihoods match independent dense R references and resp
   expect_equal(native_u, stats::dnorm(0.2, -4, 0.1, log = TRUE) - stats::pnorm(-41.96, log.p = TRUE),
                tolerance = 1e-10)
 
+  # Logarithms are taken of products over rows: many rows whose products leave
+  # the range of doubles, very unlikely selection, and powers other than one
+  k <- 300L
+  set.seed(6)
+  z_u <- rep(c(-20, -1, 0, 1), length.out = k)
+  y_z <- z_u + rnorm(k)
+  w_u <- c(1, 0.3, 0.05)
+  cut_u <- c(1.96, 0)
+  reg_u <- 1 + (y_z < cut_u[1L]) + (y_z < cut_u[2L])
+  tail_u <- cbind(stats::pnorm(cut_u[1L] - z_u, lower.tail = FALSE), stats::pnorm(cut_u[2L] - z_u, lower.tail = FALSE))
+  mass_u <- w_u[1L] * tail_u[, 1L] + w_u[2L] * (tail_u[, 2L] - tail_u[, 1L]) + w_u[3L] * (1 - tail_u[, 2L])
+  for (scale in c(0.01, 1, 100)) for (power in list(rep(1, k), rep(c(1, 0, 0.5, 2), length.out = k))) {
+    se_u <- rep(scale, k)
+    row_u <- stats::dnorm(y_z, z_u, log = TRUE) - log(scale) + log(w_u[reg_u]) - log(mass_u)
+    native_k <- eval_jags("l <- logdensity.rmunisel(y[],loc[],prec[],se[],cut[],w[],reg[],elig[],pw[])",
+                          list(y = scale * y_z, loc = scale * z_u, prec = 1 / se_u^2, se = se_u, cut = cut_u, w = w_u,
+                               reg = reg_u, elig = rep(1, k), pw = power))
+    expect_equal(native_k, sum(power * row_u), tolerance = 1e-12)
+  }
+
   # 5. Signed random-slope and compound-symmetry models stay on general covariance route
   d_us <- data.frame(y = c(y, 0.4, 0.5, 0.3, 0.2), vi = 0.1,
                      study = factor(rep(z, 2L)), g = factor(rep(1:4, each = 2L)),
