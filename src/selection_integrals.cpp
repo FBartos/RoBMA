@@ -380,7 +380,9 @@ double Event::sequence(const double *mu,const Gaussian& g,const Vec& uniforms,in
       if(j==bins || probs[j]==0) throw std::runtime_error("Unresolved selection quantile");
       const double lo=j==bins-1?-infinity:(cuts[j]*se[i]-m)/row[i];
       const double hi=j==0?infinity:(cuts[j-1]*se[i]-m)/row[i];
-      double f=u/probs[j];
+      // The bins run from high to low values. Going down within a bin as well
+      // makes z continuous in u, so that quasi-random points converge faster.
+      const double f=1.-u/probs[j];
       bool lower=lo<0;
       double p=lower ? cdf(lo)+mass(lo,hi)*f : cdf(-hi)+mass(lo,hi)*(1.-f);
       if (!(p>0 && p<1)) throw std::runtime_error("Selection quantile is outside numeric range");
@@ -398,9 +400,10 @@ double Event::dense(const double *mu,const Gaussian& g) const {
     for(int end=int(opt_val(SelectionOpt::kInitPoints));;end=std::min(end*2,int(opt_val(SelectionOpt::kMaxPoints)))) {
       for(int r=0;r<rep;++r) for(int k=count;k<end;++k) {
         for(int i=0;i<n-1;++i) {
-          double t=shift(std::uint64_t(opt_val(SelectionOpt::kSeed))+std::uint64_t(r)*n+i)+radical(k+1,primes[i]);
-          u[i]=t-std::floor(t);
-          if(u[i]==0) u[i]=.5;
+          // Folding makes the integrand periodic in the shifted points.
+          const double t=shift(std::uint64_t(opt_val(SelectionOpt::kSeed))+std::uint64_t(r)*n+i)+radical(k+1,primes[i]);
+          u[i]=1.-std::abs(2.*(t-std::floor(t))-1.);
+          if(u[i]<=0. || u[i]>=1.) u[i]=.5;
         }
         double val;
         if(!best) val=sequence(mu,g,u,0);
