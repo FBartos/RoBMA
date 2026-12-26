@@ -371,12 +371,18 @@
   list(root = "tau", shares = vapply(shares, function(share) share$id, ""), paths = signs)
 }
 
-# The variance components of a normal model that integrates all random effects
+# The variance components of a normal model that integrates all random effects.
+# A total that can leave the model keeps the sampler of its gate, which draws
+# from the prior while the total is out.
 .marginal_components <- function(spec) {
   if (!is.null(spec$selection) || !is.null(spec$random_backend) || !is.null(spec$component_scale) ||
-      !is.null(spec$scale)) return(NULL)
+      !is.null(spec$scale) || !is.null(spec$model$nulls[["tau"]])) return(NULL)
   tree <- .variance_tree(spec, function(id) .free_parameter(spec$model, id))
-  if (length(tree$shares)) tree
+  # The data do not inform the shares of a component that no estimate has
+  kernel <- spec$mv$kernel
+  owner <- if (is.null(spec$mv$owner)) seq_along(kernel) else spec$mv$owner
+  present <- unique(owner[vapply(kernel, function(K) any(K != 0), TRUE)])
+  if (length(tree$shares) && length(present) == nrow(tree$paths)) tree
 }
 
 # The sampled random effects of the graph. The variance of a block is its

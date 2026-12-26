@@ -97,4 +97,9 @@ test_that("normal models sample the variance components of integrated effects", 
   average <- fit(BMA.mv, crossed, sample = 100L)
   expect_identical(dim(components(average)[[1L]]$paths), c(3L, 2L))
   expect_length(components(fit(brma.mv, ~ 1 | study, sample = 100L)), 0L)
+  expect_length(components(fit(BMA.mv, ~ 1 | study/es, sample = 100L)), 0L)
+  # No estimate has the second and the third component
+  d$none <- 0
+  empty <- fit(brma.mv, list(~ 1 | study, ~ 0 + none | site, ~ 0 + none | es), sample = 100L, standardize_continuous_predictors = FALSE)
+  expect_length(components(empty), 0L)
 })
