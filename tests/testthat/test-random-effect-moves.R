@@ -33,6 +33,13 @@ test_that("sampled random effects declare moves that leave the likelihood unchan
   expect_identical(crossed$scale$leaves, 3L)
   expect_length(crossed$scale$shares, 2L)
 
+  # The inclusion switches of a model average do not hide the shares.
+  averaged <- effects(RoBMA.mv(yi = y, sei = se, random = list(~ 1 | study, ~ 1 | site), data = .moves_data(),
+    measure = "SMD", effect_direction = "positive", prior_bias = prior_weightfunction(steps = .05),
+    chains = 1, sample = 60, burnin = 60, adapt = 100, seed = 1, silent = TRUE, convergence_checks = NULL))
+  expect_length(averaged$blocks, 2L)
+  expect_identical(averaged$scale$leaves, 2L)
+
   R <- .5^abs(outer(1:8, 1:8, "-"))
   dimnames(R) <- list(1:8, 1:8)
   related <- .moves_fit(list(~ 1 | study, ~ 1 | es), R = list(study = R))

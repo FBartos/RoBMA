@@ -480,6 +480,7 @@
   mv$switches <- setNames(ids[owners], names(mv$blocks))
   mv$gate_labels <- setNames(mv$component_names, ids)
   kernel_index <- if (is.null(mv$owner)) seq_along(owners) else mv$owner
+  mv$shares <- mv$expr
   mv$expr <- sprintf("(%s) * %s", mv$expr, mv$switches[kernel_index])
   variance$nulls$tau <- NULL
   for (id in ids) {
