@@ -363,8 +363,8 @@
 }
 
 # The sampled random effects of the graph. The variance of a block is its
-# position in the tree of shares. Models with only cluster effects have no
-# such blocks: they already move the intercept and the scale jointly.
+# position in the tree of shares. Cluster effects of independent estimates are
+# not among them: they already move the intercept and the scale jointly.
 .sampled_effects <- function(spec, free) {
   s <- spec$selection
   blocks <- lapply(s$retained, function(j) {
@@ -403,7 +403,7 @@
   if (!length(blocks)) return(NULL)
   tree <- .variance_tree(spec, free)
   if (is.null(tree)) blocks <- lapply(blocks, function(block) block[names(block) != "leaf"])
-  list(scale = tree, blocks = blocks)
+  list(scale = tree, blocks = blocks, hold = spec$sampler_policy$sampler.probabilities)
 }
 
 .declare_samplers <- function(spec, working = NULL) {

@@ -8,9 +8,9 @@
                c(.03, -.05, .02, .06, -.01, -.04, .05, 0, -.03, .04, .01, -.06, .02, .03, -.02, -.05),
              se = rep(c(.1, .15, .12, .2), 4L))
 }
-.moves_fit <- function(random, ..., sample = 60L, chains = 1L) {
+.moves_fit <- function(random, ..., sample = 60L, chains = 1L, seed = 1) {
   bselmodel.mv(yi = y, sei = se, random = random, data = .moves_data(), measure = "SMD", steps = .05,
-               effect_direction = "positive", chains = chains, sample = sample, burnin = 60, adapt = 100, seed = 1,
+               effect_direction = "positive", chains = chains, sample = sample, burnin = 60, adapt = 100, seed = seed,
                silent = TRUE, convergence_checks = NULL, ...)
 }
 
@@ -41,6 +41,15 @@ test_that("sampled random effects declare moves that leave the likelihood unchan
   # Cluster effects of independent estimates have their own sampler.
   expect_null(effects(.moves_fit(~ 1 | study/es)))
   expect_null(effects(.moves_fit(~ us(arm | study), scale = ~ year)))
+
+  # With almost no variance in one arm, the moderator follows that arm only
+  # through large changes of its effects.
+  for (seed in c(1, 13)) {
+    sparse <- .moves_fit(~ hcs(arm | study), mods = ~ arm, set_contrast_factor_predictors = "meandif", seed = seed,
+      prior_heterogeneity = prior_random(allocation = random_variance_allocation("split", terms = "study",
+        target = "sd_component", weights = c(.1, .1))))
+    expect_length(effects(sparse)$blocks, 1L)
+  }
 })
 
 test_that("joint moves of random effects keep the posterior", {
