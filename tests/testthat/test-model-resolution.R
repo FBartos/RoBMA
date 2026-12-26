@@ -121,6 +121,30 @@ test_that("component switches remove their own variance without redistributing i
   expect_equal(nrow(predict(f, type = "scale", conditional = TRUE, quiet = TRUE)), sum(rowSums(active) > 0))
 })
 
+test_that("a selection argument cannot be lost to a weight function prior", {
+  d <- data.frame(y = c(.2, .1, .4, -.1), study = c(1, 1, 2, 2))
+  best <- selection_model(weight_rule = "best", group = "study")
+  resolve <- function(f, ...) f(yi = y, vi = rep(.04, 4), data = d, measure = "SMD",
+    only_priors = TRUE, silent = TRUE, ...)
+  own <- function(...) prior_weightfunction("one-sided", .025, ...)
+
+  expect_error(resolve(bselmodel.mv, selection = best, prior_bias = own()),
+               "selection disagrees", class = "RoBMA_input_error")
+  expect_error(resolve(RoBMA.mv, selection = best, prior_bias = list(own(model = best), own())), "selection disagrees")
+  expect_error(resolve(RoBMA.mv, selection = best, prior_bias = prior_none(), prior_bias_null = own()), "selection disagrees")
+  expect_true(resolve(bselmodel.mv, prior_bias = own(model = best))$analysis$selection$best)
+  expect_true(resolve(bselmodel.mv, selection = best, prior_bias = own(model = best))$analysis$selection$best)
+  expect_true(resolve(bselmodel.mv, selection = best, steps = .025)$analysis$selection$best)
+
+  # The default leaves the prior's declaration in place, and a product rule ignores the group.
+  expect_true(resolve(bselmodel.mv, selection = selection_model(), prior_bias = own(model = best))$analysis$selection$best)
+  grouped <- selection_model(other_random_effects = "integrate", group = "study")
+  for (model in list(grouped, selection_model(other_random_effects = "integrate"))) {
+    expect_no_error(resolve(bselmodel.mv, selection = grouped, prior_bias = own(model = model)))
+  }
+  expect_no_error(resolve(RoBMA.mv, selection = best, prior_bias = prior_PET("cauchy", list(0, 1))))
+})
+
 test_that("conditional selection separates retained and integrated random sources", {
   d <- data.frame(y = c(.12, -.3, .04, .28, -.1, .4), study = rep(1:3, each = 2), obs = 1:6)
   for (random in list(~1 | study, ~1 | study / obs, list(~1 | study, ~1 | obs))) {
