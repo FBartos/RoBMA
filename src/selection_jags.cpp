@@ -1,5 +1,6 @@
 // JAGS distributions, vector functions, RoBMA module, and BayesTools proposal hook.
 #include "selection_event.h"
+#include "tiled_matrix.h"
 
 #include <function/VectorFunction.h>
 #include <distribution/VectorDist.h>
@@ -535,16 +536,17 @@ struct GroupedFactorCache {
   bool struct_valid = false, p_valid = false, cinv_valid = false;
   double w0 = 0.0, w1 = 0.0, w2 = 0.0, w3 = 0.0;
   double p_w0 = -1.0, p_w1 = -1.0;
-  double c_w2 = -1.0, c_w3 = -1.0;
+  double c_share = -1.0;
   std::uint64_t data_sig = 0;
-  double logdet_A = 0.0, logdet_C = 0.0, logdet_total = 0.0;
+  double logdet_A = 0.0, logdet_share = 0.0, logdet_total = 0.0;
   Vec v_data, z_raw, s_raw, U_raw, lam_data;
   std::vector<int> z_idx, s_idx;
   std::vector<int> st_off, st_rows;
-  Vec U_row;   // G x G row-major copy of U_R (so row i of U_R is contiguous!)
-  Vec P_mat;   // G x G symmetric S^T A^-1 S (cached by w0, w1)
-  Vec C_inv;   // G x G lower-triangle of (w2 I + w3 R)^-1 (cached by w2, w3)
-  Vec d_inv, sigma, s_eig, L_B;
+  robma::tiled::Matrix U_tiles;  // G x G copy of U_R
+  robma::tiled::Matrix P_mat;    // lower triangle of S^T A^-1 S (cached by w0, w1)
+  robma::tiled::Matrix C_inv;    // lower triangle of (a I + (1 - a) R)^-1 (cached by the share a = w2 / (w2 + w3))
+  robma::tiled::Matrix scaled, L_B;
+  Vec d_inv, sigma, s_eig;
   // Reused scratch buffers to avoid allocations across calls:
   Vec t_k, c_k, q_g, v_g, u_g, w_row;
 };
@@ -666,17 +668,14 @@ public:
           const std::size_t GG = static_cast<std::size_t>(G) * static_cast<std::size_t>(G);
           c.lam_data.assign(lam_R, lam_R + G);
           c.U_raw.assign(U_R, U_R + GG);
-          c.U_row.resize(GG);
+          c.U_tiles.reset(G);
           for (int col = 0; col < G; ++col) {
             const double* ucol = U_R + static_cast<std::size_t>(col) * static_cast<std::size_t>(G);
-            for (int row = 0; row < G; ++row) {
-              c.U_row[static_cast<std::size_t>(row) * static_cast<std::size_t>(G) + static_cast<std::size_t>(col)] = ucol[row];
-            }
+            for (int row = 0; row < G; ++row) c.U_tiles.at(row, col) = ucol[row];
           }
         } else {
           c.lam_data.clear();
           c.U_raw.clear();
-          c.U_row.clear();
         }
         c.m = m; c.K = K; c.G = G; c.has_R = has_R;
         c.data_sig = sig;
@@ -702,12 +701,8 @@ public:
           for (int k = 0; k < K; ++k) logdet_A += std::log(1.0 + w1 * c.sigma[k]);
         }
         c.logdet_A = logdet_A;
-        const std::size_t GG = static_cast<std::size_t>(G) * static_cast<std::size_t>(G);
-        c.P_mat.assign(GG, 0.0);
-        for (int i = 0; i < m; ++i) {
-          const std::size_t s = static_cast<std::size_t>(c.s_idx[i]);
-          c.P_mat[s + static_cast<std::size_t>(G) * s] += c.d_inv[i];
-        }
+        c.P_mat.reset(G);
+        for (int i = 0; i < m; ++i) c.P_mat.at(c.s_idx[i], c.s_idx[i]) += c.d_inv[i];
         if (w1 > 0.0) {
           Vec sp_w(G, 0.0);
           std::vector<int> touched;
@@ -727,17 +722,10 @@ public:
               for (std::size_t b = 0; b <= a; ++b) {
                 const int sb = touched[b];
                 const double delta = wa * sp_w[sb];
-                const int r0 = std::max(sa, sb), c0 = std::min(sa, sb);
-                c.P_mat[static_cast<std::size_t>(r0) + static_cast<std::size_t>(G) * static_cast<std::size_t>(c0)] -= delta;
+                c.P_mat.at(std::max(sa, sb), std::min(sa, sb)) -= delta;
               }
             }
             for (int s : touched) sp_w[s] = 0.0;
-          }
-          for (int j = 0; j < G; ++j) {
-            for (int i = j + 1; i < G; ++i) {
-              c.P_mat[static_cast<std::size_t>(j) + static_cast<std::size_t>(G) * static_cast<std::size_t>(i)] =
-                  c.P_mat[static_cast<std::size_t>(i) + static_cast<std::size_t>(G) * static_cast<std::size_t>(j)];
-            }
           }
         }
         c.p_w0 = w0; c.p_w1 = w1; c.p_valid = true;
@@ -747,9 +735,10 @@ public:
         c.use_cinv = false;
         c.logdet_total = c.logdet_A;
       } else {
-        const std::size_t GG = static_cast<std::size_t>(G) * static_cast<std::size_t>(G);
         c.s_eig.resize(G);
-        c.L_B.assign(GG, 0.0);
+        c.L_B.reset(G);
+        const std::size_t tiles = c.L_B.x.size();
+        double logdet_C = 0.0;
         // Check if C = w2 I + w3 R is well-conditioned strictly PD -> fast C^-1 + P path!
         bool pd_C = false;
         if (has_R && w3 > 0.0) {
@@ -763,61 +752,49 @@ public:
         }
         if (pd_C) {
           c.use_cinv = true;
-          if (!c.cinv_valid || c.c_w2 != w2 || c.c_w3 != w3) {
-            c.C_inv.assign(GG, 0.0);
+          // The inverse follows the share of w2; a change of the total only scales it.
+          const double total = w2 + w3, share = w2 / total;
+          if (!c.cinv_valid || !(std::abs(share - c.c_share) <= 1e-15 * share)) {
+            c.cinv_valid = false;
+            c.logdet_share = 0.0;
             c.w_row.resize(G);
-            double ldc = 0.0;
-            Vec inv_ev(G);
             for (int g = 0; g < G; ++g) {
-              const double ev = w2 + w3 * lam_R[g];
-              ldc += std::log(ev);
-              inv_ev[g] = 1.0 / ev;
+              const double ev = share + (1.0 - share) * lam_R[g];
+              c.logdet_share += std::log(ev);
+              c.w_row[g] = 1.0 / ev;
             }
-            c.logdet_C = ldc;
-            // Lower triangle of C^-1 = U_R diag(inv_ev) U_R^T using contiguous row-major U_row!
-            for (int j = 0; j < G; ++j) {
-              const double* uj = c.U_row.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(G);
-              for (int k = 0; k < G; ++k) c.w_row[k] = uj[k] * inv_ev[k];
-              double* out_col = c.C_inv.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(G);
-              for (int i = j; i < G; ++i) {
-                const double* ui = c.U_row.data() + static_cast<std::size_t>(i) * static_cast<std::size_t>(G);
-                double dot = 0.0;
-                for (int k = 0; k < G; ++k) dot += ui[k] * c.w_row[k];
-                out_col[i] = dot;
+            c.scaled = c.U_tiles;
+            c.C_inv.reset(G);
+            for (std::size_t j = 0; j < c.C_inv.panels; ++j) {
+              double* right = c.scaled.panel(j);
+              for (int k = 0; k < G; ++k) for (int r = 0; r < 4; ++r) right[4 * k + r] *= c.w_row[k];
+              for (std::size_t i = j; i < c.C_inv.panels; ++i) {
+                robma::tiled::product(G, c.U_tiles.panel(i), right, c.C_inv.panel(i) + 16 * j);
               }
             }
-            c.c_w2 = w2; c.c_w3 = w3; c.cinv_valid = true;
+            c.c_share = share;
+            c.cinv_valid = true;
           }
-          for (int j = 0; j < G; ++j) {
-            const std::size_t off = static_cast<std::size_t>(j) * static_cast<std::size_t>(G);
-            for (int i = j; i < G; ++i) {
-              c.L_B[off + static_cast<std::size_t>(i)] = c.C_inv[off + static_cast<std::size_t>(i)] +
-                                                         c.P_mat[off + static_cast<std::size_t>(i)];
-            }
-          }
+          logdet_C = c.logdet_share + G * std::log(total);
+          for (std::size_t k = 0; k < tiles; ++k) c.L_B.x[k] = c.C_inv.x[k] / total + c.P_mat.x[k];
         } else if (!has_R || w3 == 0.0) {
           c.use_cinv = false;
           const double sw2 = std::sqrt(w2);
           std::fill(c.s_eig.begin(), c.s_eig.end(), sw2);
-          for (int j = 0; j < G; ++j) {
-            for (int i = j; i < G; ++i) {
-              const std::size_t idx = static_cast<std::size_t>(i) + static_cast<std::size_t>(G) * static_cast<std::size_t>(j);
-              c.L_B[idx] = (i == j ? 1.0 : 0.0) + w2 * c.P_mat[idx];
-            }
-          }
+          for (std::size_t k = 0; k < tiles; ++k) c.L_B.x[k] = w2 * c.P_mat.x[k];
+          for (int g = 0; g < G; ++g) c.L_B.at(g, g) += 1.0;
         } else {
           // Exact boundary fallback (w2 == 0 with singular R): B = I + L_C^T P L_C >= I.
           c.use_cinv = false;
           for (int g = 0; g < G; ++g) c.s_eig[g] = std::sqrt(std::max(0.0, w2 + w3 * lam_R[g]));
-          Vec T(GG, 0.0);
+          Vec T(static_cast<std::size_t>(G) * static_cast<std::size_t>(G), 0.0);
           for (int col = 0; col < G; ++col) {
             const double* ucol = U_R + static_cast<std::size_t>(col) * static_cast<std::size_t>(G);
             double* tcol = T.data() + static_cast<std::size_t>(col) * static_cast<std::size_t>(G);
             for (int k = 0; k < G; ++k) {
               const double uk = ucol[k];
               if (uk == 0.0) continue;
-              const double* pcol = c.P_mat.data() + static_cast<std::size_t>(k) * static_cast<std::size_t>(G);
-              for (int i = 0; i < G; ++i) tcol[i] += pcol[i] * uk;
+              for (int i = 0; i < G; ++i) tcol[i] += c.P_mat.at(std::max(i, k), std::min(i, k)) * uk;
             }
           }
           for (int j = 0; j < G; ++j) {
@@ -832,35 +809,14 @@ public:
                 for (int k = 0; k < G; ++k) dot += ucol[k] * tcol[k];
                 val = si * sj * dot;
               }
-              c.L_B[static_cast<std::size_t>(i) + static_cast<std::size_t>(G) * static_cast<std::size_t>(j)] =
-                  (i == j ? 1.0 : 0.0) + val;
+              c.L_B.at(i, j) = (i == j ? 1.0 : 0.0) + val;
             }
           }
         }
-        // In-place lower Cholesky of symmetric PD matrix stored column-major in c.L_B.
+        for (std::size_t g = G; g < 4 * c.L_B.panels; ++g) c.L_B.at(g, g) = 1.0;
         double logdet_B = 0.0;
-        for (int j = 0; j < G; ++j) {
-          double* col_j = c.L_B.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(G);
-          double diag = col_j[j];
-          for (int k = 0; k < j; ++k) {
-            const double ljk = c.L_B[static_cast<std::size_t>(j) + static_cast<std::size_t>(G) * static_cast<std::size_t>(k)];
-            diag -= ljk * ljk;
-          }
-          if (!(diag > 0.0)) return -infinity;
-          const double ljj = std::sqrt(diag);
-          col_j[j] = ljj;
-          logdet_B += 2.0 * std::log(ljj);
-          const double inv_ljj = 1.0 / ljj;
-          for (int i = j + 1; i < G; ++i) {
-            double z = col_j[i];
-            for (int k = 0; k < j; ++k) {
-              const double* col_k = c.L_B.data() + static_cast<std::size_t>(k) * static_cast<std::size_t>(G);
-              z -= col_k[i] * col_k[j];
-            }
-            col_j[i] = z * inv_ljj;
-          }
-        }
-        c.logdet_total = c.logdet_A + (c.use_cinv ? c.logdet_C : 0.0) + logdet_B;
+        if (!robma::tiled::cholesky(c.L_B, logdet_B)) return -infinity;
+        c.logdet_total = c.logdet_A + logdet_C + logdet_B;
       }
       c.valid = true;
     }
@@ -908,14 +864,8 @@ public:
         }
         c.u_g = c.v_g;
       }
-      double quad_S = 0.0;
-      for (int j = 0; j < G; ++j) {
-        const double* col_j = c.L_B.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(G);
-        const double uj = c.u_g[j] / col_j[j];
-        c.u_g[j] = uj;
-        quad_S += uj * uj;
-        for (int i = j + 1; i < G; ++i) c.u_g[i] -= col_j[i] * uj;
-      }
+      c.u_g.resize(4 * c.L_B.panels, 0.0);
+      const double quad_S = robma::tiled::solve(c.L_B, c.u_g.data());
       quad = std::max(0.0, quad_A - quad_S);
     }
     static const double log2pi = std::log(2.0 * pi);
