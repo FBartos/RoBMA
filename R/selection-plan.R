@@ -248,7 +248,6 @@
           coef_factor[[j]] <- list(
             index = ids, G = G, p = p, Z = Z, pairs = pairs,
             C_basis = C_basis,
-            C_basis_flat = as.numeric(unlist(C_basis, use.names = FALSE)),
             diag_K = diag_K, unit_diag = unit_diag,
             g_sqrt = if (diag_K && !unit_diag) sqrt(g_diag) else NULL,
             L = ch$L, L_packed = ch$L_packed
@@ -283,6 +282,13 @@
        publication_variable = variable, partition = partition, source_roles = source_roles,
        keys = keys, owner = owner, integrated = integrated, retained = retained, sampling = sampling,
        kernels = kernels, expressions = expressions, known = known)
+}
+
+# Kernels with the same coefficient enter the covariance only through their sum.
+.merge_kernels <- function(kernels, expressions) {
+  group <- match(expressions, unique(expressions))
+  list(first = which(!duplicated(group)),
+       kernels = unname(lapply(split(kernels, group), function(K) Reduce("+", K))))
 }
 
 .selection_latent <- function(plan) {
@@ -368,6 +374,8 @@
     if (!is.null(cf)) {
       args[[paste0("group", j)]] <- cf$index
       args[[paste0("contextZ", j)]] <- cf$Z
+      merged <- .merge_kernels(cf$C_basis, s$expressions[indices])
+      indices <- indices[merged$first]
       if (length(indices) == 1L) {
         w_node <- sprintf("shape[%d]", indices)
       } else if (identical(indices, seq.int(min(indices), max(indices)))) {
@@ -398,7 +406,7 @@
         code <- c(code, sprintf("for(i in 1:N){ contextU%d[i] <- contextZ%d[i,1] * contextBG%d[group%d[i]] }",
                                 j, j, j, j))
       } else {
-        args[[paste0("contextCK", j)]] <- cf$C_basis_flat
+        args[[paste0("contextCK", j)]] <- as.numeric(unlist(merged$kernels, use.names = FALSE))
         l_size <- as.integer(cf$p * (cf$p + 1L) / 2L)
         code <- c(code,
           sprintf("contextLC%d[1:%d] <- rmchol(%s, contextCK%d[])", j, l_size, w_node, j),
@@ -450,6 +458,8 @@
     } else {
       lapply(.dependency_blocks(Reduce("+", lapply(s$kernels[indices], abs), init = matrix(0, n, n))), sort)
     }
+    merged <- .merge_kernels(s$kernels[indices], s$expressions[indices])
+    indices <- indices[merged$first]
     if (length(indices) == 1L) {
       w_node <- sprintf("shape[%d]", indices)
     } else if (identical(indices, seq.int(min(indices), max(indices)))) {
@@ -464,7 +474,7 @@
       rows_b <- blocks[[b]]
       m_b <- length(rows_b)
       if (m_b == 1L) {
-        k_vals <- vapply(s$kernels[indices], function(K) K[rows_b, rows_b], numeric(1))
+        k_vals <- vapply(merged$kernels, function(K) K[rows_b, rows_b], numeric(1))
         if (length(indices) == 1L) {
           code <- c(code, sprintf("contextU%d[%d] <- sqrt(max(0, %s * %.17g)) * context%d[%d]",
                                   j, rows_b, w_node, k_vals, j, rows_b))
@@ -477,7 +487,7 @@
         next
       }
       k_key <- sprintf("contextK%db%d", j, b)
-      args[[k_key]] <- as.numeric(unlist(lapply(s$kernels[indices], function(K) K[rows_b, rows_b, drop = FALSE]),
+      args[[k_key]] <- as.numeric(unlist(lapply(merged$kernels, function(K) K[rows_b, rows_b, drop = FALSE]),
                                          use.names = FALSE))
       l_size <- as.integer(m_b * (m_b + 1L) / 2L)
       l_node <- sprintf("contextL%db%d", j, b)
