@@ -354,6 +354,27 @@ double Event::factor_integral_ptr(const double *mu, const double* load, const do
   }
 
 
+// Closer shifts of the innovations, in SDs, sample nearly the same paths.
+constexpr double kShiftDistance=1.5;
+
+// Draw a value from the bins in proportion to their masses times weights.
+double Event::draw(int i,double mean,double sd,double uniform,const Vec& mass_by_bin,double total) const {
+    double u=uniform*total;
+    int j=0;
+    for(;j<bins && u>=mass_by_bin[j];++j) u-=mass_by_bin[j];
+    if(j==bins || mass_by_bin[j]==0) throw std::runtime_error("Unresolved selection quantile");
+    const double lo=j==bins-1?-infinity:(cuts[j]*se[i]-mean)/sd;
+    const double hi=j==0?infinity:(cuts[j-1]*se[i]-mean)/sd;
+    // The bins run from high to low values. Going down within a bin as well
+    // makes z continuous in u, so that quasi-random points converge faster.
+    const double f=1.-u/mass_by_bin[j];
+    bool lower=lo<0;
+    double p=lower ? cdf(lo)+mass(lo,hi)*f : cdf(-hi)+mass(lo,hi)*(1.-f);
+    if (!(p>0 && p<1)) throw std::runtime_error("Selection quantile is outside numeric range");
+    return qnorm(p,0.,1.,lower,0);
+  }
+
+
 double Event::sequence(const double *mu,const Gaussian& g,const Vec& uniforms,int at_least) const {
     Vec z(n), probs(bins);
     double product=0.;
@@ -372,23 +393,92 @@ double Event::sequence(const double *mu,const Gaussian& g,const Vec& uniforms,in
       }
       if(total==0) return -infinity;
       product+=std::log(total);
-      if(i==n-1) break;
-      if(row[i]==0.) continue;
-      double u=uniforms[i]*total;
-      int j=0;
-      for(;j<bins && u>=probs[j];++j) u-=probs[j];
-      if(j==bins || probs[j]==0) throw std::runtime_error("Unresolved selection quantile");
-      const double lo=j==bins-1?-infinity:(cuts[j]*se[i]-m)/row[i];
-      const double hi=j==0?infinity:(cuts[j-1]*se[i]-m)/row[i];
-      // The bins run from high to low values. Going down within a bin as well
-      // makes z continuous in u, so that quasi-random points converge faster.
-      const double f=1.-u/probs[j];
-      bool lower=lo<0;
-      double p=lower ? cdf(lo)+mass(lo,hi)*f : cdf(-hi)+mass(lo,hi)*(1.-f);
-      if (!(p>0 && p<1)) throw std::runtime_error("Selection quantile is outside numeric range");
-      z[i]=qnorm(p,0.,1.,lower,0);
+      if(i<n-1 && row[i]!=0.) z[i]=draw(i,m,row[i],uniforms[i],probs,total);
     }
     return product;
+  }
+
+
+// Each step of sequence() ignores the later rows. When the rows depend on
+// each other, it can almost never reach the paths that dominate, such as all
+// estimates being significant. For every bin, find the innovations closest to
+// zero that put all rows into it. The result only directs the sampling, so
+// that its accuracy does not matter.
+std::vector<Vec> Event::shifts(const double *mu,const Gaussian& g) const {
+    std::vector<Vec> out(1,Vec(n,0.));
+    const double typical=sequence(mu,g,Vec(n-1,.5),0);
+    for(int j=0;j<bins;++j) {
+      if(weights[j]==0.) continue;
+      Vec z(n,0.),multiplier(n,0.);
+      double log_weight=0;
+      for(int i=0;i<n;++i) if(region[i]) log_weight+=std::log(weights[j]);
+      for(int sweep=0;sweep<200;++sweep) {
+        double change=0;
+        for(int i=0;i<n;++i) if(region[i]) {
+          const double* row=g.L.data()+i*n;
+          const double variance=std::inner_product(row,row+i+1,row,0.);
+          if(variance==0.) continue;
+          const double others=sign*mu[i]+std::inner_product(row,row+i+1,z.begin(),0.)-multiplier[i]*variance;
+          const double lo=j==bins-1?-infinity:cuts[j]*se[i], hi=j==0?infinity:cuts[j-1]*se[i];
+          const double step=(std::min(std::max(others,lo),hi)-others)/variance-multiplier[i];
+          multiplier[i]+=step;
+          for(int k=0;k<=i;++k) z[k]+=row[k]*step;
+          change=std::max(change,std::abs(step)*std::sqrt(variance));
+        }
+        if(change<1.e-3) break;
+      }
+      const double distance=std::sqrt(std::inner_product(z.begin(),z.end(),z.begin(),0.));
+      if(!std::isfinite(distance)) continue;
+      // The tail beyond the closest point bounds the mass of this event.
+      if(log_weight+pnorm(-distance,0.,1.,1,1)<typical-9.) continue;
+      bool distinct=true;
+      for(const Vec& other:out) {
+        double square=0;
+        for(int i=0;i<n;++i) square+=(z[i]-other[i])*(z[i]-other[i]);
+        distinct=distinct && square>kShiftDistance*kShiftDistance;
+      }
+      if(distinct) out.push_back(z);
+    }
+    return out;
+  }
+
+
+// Importance sampling from sequence() and its shifted versions. The weight of
+// a path uses its density under the whole mixture. It is therefore bounded by
+// the best component and stays continuous in the uniforms.
+double Event::mixture(const double *mu,const Gaussian& g,const std::vector<Vec>& centers,const Vec& uniforms) const {
+    const int components=int(centers.size());
+    Vec z(n), probs(bins), own(bins), density(components);
+    double value=-infinity;
+    for(int s=0;s<components;++s) {
+      std::fill(density.begin(),density.end(),0.);
+      double product=0.;
+      for(int i=0;i<n && product>-infinity;++i) {
+        const double* row=g.L.data()+i*n;
+        const double m=sign*mu[i]+std::inner_product(z.begin(),z.begin()+i,row,0.);
+        const bool drawn=i<n-1 && (!region[i] || row[i]!=0.);
+        if(region[i]) {
+          double own_total=0;
+          for(int c=0;c<(drawn ? components : 1);++c) {
+            probabilities(i,drawn ? m+row[i]*centers[c][i] : m,row[i],probs);
+            double total=0;
+            for(int j=0;j<bins;++j) total+=probs[j]*=weights[j];
+            if(!drawn) product+=std::log(total);
+            else density[c]-=total>0. ? std::log(total) : infinity;
+            if(drawn && c==s) { own=probs; own_total=total; }
+          }
+          if(drawn && own_total==0.) product=-infinity;
+          if(drawn && own_total>0.) z[i]=centers[s][i]+draw(i,m+row[i]*centers[s][i],row[i],uniforms[i],own,own_total);
+        } else if(drawn) z[i]=centers[s][i]+qnorm(uniforms[i],0.,1.,1,0);
+        if(drawn) for(int c=0;c<components;++c) density[c]+=centers[c][i]*(z[i]-.5*centers[c][i]);
+        else z[i]=0.;
+      }
+      if(product==-infinity) continue;
+      double total=-infinity;
+      for(double x:density) total=logadd(total,x);
+      value=logadd(value,product-total);
+    }
+    return value;
   }
 
 
@@ -397,6 +487,7 @@ double Event::dense(const double *mu,const Gaussian& g) const {
     int rep=int(opt_val(SelectionOpt::kScrambles)), count=0;
     Vec acc(rep,-infinity),u(n-1);
     double prev=-infinity;
+    const std::vector<Vec> centers=best ? std::vector<Vec>(1) : shifts(mu,g);
     for(int end=int(opt_val(SelectionOpt::kInitPoints));;end=std::min(end*2,int(opt_val(SelectionOpt::kMaxPoints)))) {
       for(int r=0;r<rep;++r) for(int k=count;k<end;++k) {
         for(int i=0;i<n-1;++i) {
@@ -406,7 +497,7 @@ double Event::dense(const double *mu,const Gaussian& g) const {
           if(u[i]<=0. || u[i]>=1.) u[i]=.5;
         }
         double val;
-        if(!best) val=sequence(mu,g,u,0);
+        if(!best) val=centers.size()>1 ? mixture(mu,g,centers,u) : sequence(mu,g,u,0);
         else {
           // W(min rank) = W(1) + sum_j [W(j)-W(j-1)] I(min rank >= j).
           val=W[1];
@@ -432,7 +523,7 @@ double Event::dense(const double *mu,const Gaussian& g) const {
       }
       if(end==int(opt_val(SelectionOpt::kMaxPoints))) break;
     }
-    throw std::runtime_error("Dense selection normalizer did not meet the integration tolerance");
+    throw std::runtime_error("Dense selection normalizer did not meet the integration tolerance. Increase 'max_points_per_scramble' of 'selection_control'");
   }
 
 
@@ -707,7 +798,7 @@ std::string Event::cache_key(const double* mu,const double* cov,const rm::Grid* 
       // The number of points separates values that a fit saved with another rule.
       double controls[]={grid->mean,grid->variance,grid->log_weight,double(grid->max_rules),double(kProposalPoints)};
       append(controls,5);
-    }
+    } else append(&kShiftDistance,1); // likewise for the rule of dense()
     return key;
   }
 

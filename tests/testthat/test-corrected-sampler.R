@@ -158,25 +158,36 @@ test_that("blocks of five dependent estimates have a proposal close to their tar
   expect_true(all(abs(summary$mean - target) < 5 * summary$mcse + .0005))
 })
 
-test_that("publication probabilities of unlikely blocks of five meet the tolerance", {
+.publication_normalizer <- function(covariance, se, mu, weight) {
+  n <- nrow(covariance)
+  .selection_native(rep(0, n), list(rep(mu, n), as.numeric(covariance), rep(se, n), stats::qnorm(.975),
+    c(1, weight), c(1, 2), rep(2, n), c(1, 0, 512, 8192, 8, .005, 1), 0), normalizer = TRUE)
+}
+
+test_that("publication probabilities of unlikely blocks meet the tolerance", {
   # The sampling errors are autoregressive and the rest is independent, so
   # that one integral for each estimate gives the probability.
   se <- .2
   tau <- .1
   cutoff <- stats::qnorm(.975) * se
-  covariance <- se^2 * .6^abs(outer(1:5, 1:5, "-")) + diag(tau^2, 5L)
   x <- seq(-8, 8, length.out = 401L) * se
   step <- x[2L] - x[1L]
   forward <- outer(x, x, function(from, to) stats::dnorm(to, .6 * from, se * sqrt(1 - .6^2))) * step
-  for (mu in c(-.1, 0)) for (weight in c(.1, .03)) {
+  for (n in c(5L, 8L)) for (mu in c(-.1, 0)) for (weight in c(.1, .03)) {
+    covariance <- se^2 * .6^abs(outer(seq_len(n), seq_len(n), "-")) + diag(tau^2, n)
     published <- weight + (1 - weight) * stats::pnorm((mu + x - cutoff) / tau)
     value <- published
-    for (i in 1:4) value <- published * drop(forward %*% value)
+    for (i in seq_len(n - 1L)) value <- published * drop(forward %*% value)
     exact <- log(sum(stats::dnorm(x, 0, se) * value) * step)
-    normalizer <- .selection_native(rep(0, 5L), list(rep(mu, 5L), as.numeric(covariance), rep(se, 5L), stats::qnorm(.975),
-      c(1, weight), c(1, 2), rep(2, 5L), c(1, 0, 512, 8192, 8, .005, 1), 0), normalizer = TRUE)
-    expect_lt(abs(normalizer - exact), .01)
+    expect_lt(abs(.publication_normalizer(covariance, se, mu, weight) - exact), .01)
   }
+})
+
+test_that("publication probabilities include paths with a rare first step", {
+  # Few paths start with a significant estimate, but they contribute most.
+  # The value is from Gauss-Legendre quadrature of the Gaussian transitions.
+  covariance <- .01 * .9^abs(outer(1:5, 1:5, "-"))
+  expect_lt(abs(.publication_normalizer(covariance, .1, -.25, .03) + 16.162706), .01)
 })
 
 test_that("model averages move between selection and no selection for blocks of five", {

@@ -190,6 +190,11 @@ struct Event {
   // Draw from the tilted one-row law. Each successive normalizing mass
   // is the conditional importance weight. The last row is integrated.
   double sequence(const double *mu,const Gaussian& g,const Vec& uniforms,int at_least) const;
+  double draw(int i,double mean,double sd,double uniform,const Vec& mass_by_bin,double total) const;
+  // Shifted versions of the same law for a product of weights, and the
+  // importance weight of one path from each of them.
+  std::vector<Vec> shifts(const double *mu,const Gaussian& g) const;
+  double mixture(const double *mu,const Gaussian& g,const std::vector<Vec>& centers,const Vec& uniforms) const;
   double dense(const double *mu,const Gaussian& g) const;
   struct Rule {int n;const double (*p)[2];};
   inline static constexpr Rule schedule[]={
