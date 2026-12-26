@@ -455,6 +455,10 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       !identical(as.numeric(get_arg("steps")), as.numeric(branches[[1L]]$steps))) {
     .invalid("The specified steps disagree with the weight function prior.")
   }
+  if ("selection" %in% names(args) &&
+      any(vapply(branches, function(b) b$kind == "selection" && !identical(b$model, selection_model_input), logical(1L)))) {
+    .invalid("The specified selection disagrees with the weight function prior. Supply it as the model argument of prior_weightfunction.")
+  }
   if (kind %in% c("bPET","bPEESE","bselmodel") &&
       (length(branches) != 1L || branches[[1L]]$kind != switch(kind, bPET = "PET", bPEESE = "PEESE", bselmodel = "selection"))) {
     .invalid("The prior must match the specified bias model.")
