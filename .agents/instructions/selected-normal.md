@@ -108,7 +108,8 @@ Weightfunction priors carry `selection_model()` with these defaults:
 `group = NULL`. Each source field accepts `"condition"` or `"integrate"`;
 the other weight rule is `"best"`. Constructors take one
 `selection = selection_model(...)` input for generated weightfunction priors.
-Explicit priors retain their own complete model.
+Explicit priors retain their own complete model; a non-default `selection` that
+disagrees with one of them is an input error.
 
 Omitted or NULL `random` in any .mv constructor means a fixed-effect model:
 there is no implicit `tau` or random-effects mixture, and both random-effect

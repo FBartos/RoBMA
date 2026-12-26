@@ -56,6 +56,13 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   .mechanism("selection", prior_weights, side = side, steps = steps, weights = weights, model = model)
 }
 
+# A product rule ignores the publication column.
+.same_selection <- function(x, y) {
+  fields <- c("estimate_random_effects", "other_random_effects", "known_sampling_variance", "weight_rule",
+              if (identical(x$weight_rule, "best")) "group")
+  identical(unclass(x)[fields], unclass(y)[fields])
+}
+
 .check_bias_type <- function(type) {
   if (!is.character(type) || length(type) != 1L || !type %in% c("2w", "6w", "PSMA", "PP")) {
     .invalid("Choose 2w, 6w, PSMA or PP.")

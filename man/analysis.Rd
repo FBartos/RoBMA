@@ -321,7 +321,7 @@ affected formula on its fitted scale and records the reason.}
 \item{bias_exempt}{Logical vector of rows whose reporting did not depend on significance.}
 \item{steps}{One-sided p-value cuts for a selection model.}
 \item{model_type}{PSMA for the combined ensemble, PP for regression adjustments, 2w for the two two-sided selection mechanisms or 6w for all six selection mechanisms.}
-\item{selection, selection_control}{Selection source roles, publication rule and numerical controls. Explicit weight-function priors carry their own declaration in the \code{model} argument of \code{\link{prior_weightfunction}}, and a different \code{selection} is an error. Best selection uses the smallest eligible p-value within a publication.
+\item{selection, selection_control}{Selection source roles, publication rule and numerical controls. Explicit weight-function priors carry their own declaration in the \code{model} argument of \code{\link{prior_weightfunction}}, and a \code{selection} other than the default must agree with it. Best selection uses the smallest eligible p-value within a publication.
 A retained membership intercept can use \code{parameterization = "mean_centered"}
 in \code{random_block()} when it has a matching location intercept and a
 strictly positive SD in every model. Its standardized innovation remains

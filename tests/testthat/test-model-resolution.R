@@ -135,6 +135,14 @@ test_that("a selection argument cannot be lost to a weight function prior", {
   expect_true(resolve(bselmodel.mv, prior_bias = own(model = best))$analysis$selection$best)
   expect_true(resolve(bselmodel.mv, selection = best, prior_bias = own(model = best))$analysis$selection$best)
   expect_true(resolve(bselmodel.mv, selection = best, steps = .025)$analysis$selection$best)
+
+  # The default leaves the prior's declaration in place, and a product rule ignores the group.
+  expect_true(resolve(bselmodel.mv, selection = selection_model(), prior_bias = own(model = best))$analysis$selection$best)
+  grouped <- selection_model(other_random_effects = "integrate", group = "study")
+  for (model in list(grouped, selection_model(other_random_effects = "integrate"))) {
+    expect_no_error(resolve(bselmodel.mv, selection = grouped, prior_bias = own(model = model)))
+  }
+  expect_no_error(resolve(RoBMA.mv, selection = best, prior_bias = prior_PET("cauchy", list(0, 1))))
 })
 
 test_that("conditional selection separates retained and integrated random sources", {
