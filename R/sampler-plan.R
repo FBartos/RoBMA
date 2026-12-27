@@ -336,12 +336,14 @@
 
 # Shares of the total variance as paths through its tree: 1 for a share, -1
 # for what remains, and 0 for a share of another branch. NULL if the total or
-# a share is not one continuous parameter.
+# a share is not one continuous parameter. Switches do not matter: a move
+# changes the variance of a component that is in the model, given the others.
 .variance_tree <- function(spec, free) {
   plan <- spec$mv$component_plan
   single <- if (is.null(spec$mv)) is.null(spec$cluster) else length(spec$mv$blocks) == 1L
   paths <- if (!is.null(plan)) plan$paths else if (single) list(list()) else {
-    expressions <- gsub(" ", "", if (is.null(spec$mv)) c("1 - rho", "rho") else spec$mv$expr)
+    expressions <- gsub(" ", "", if (is.null(spec$mv)) c("1 - rho", "rho") else
+      if (is.null(spec$mv$shares)) spec$mv$expr else spec$mv$shares)
     lapply(match(expressions, c("rho", "1-rho")), function(k) list(list(id = "rho", index = k)))
   }
   steps <- unlist(unname(paths), recursive = FALSE)
