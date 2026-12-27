@@ -235,7 +235,10 @@ extern "C" SEXP rm_projection_batch(SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_project(SEXP, SEXP);
 extern "C" SEXP rm_selection(SEXP, SEXP, SEXP);
 extern "C" SEXP rm_mv_terms(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_tree_work(SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_mv_gls_geometry(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_mv_vif(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_selection_step(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_mv_cond_moments(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_mixture_intervals(SEXP, SEXP, SEXP);
 extern "C" SEXP rm_normal_selection_loglik(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -260,7 +263,10 @@ static const R_CallMethodDef routines[] = {
   {"rm_selection", reinterpret_cast<DL_FUNC>(&rm_selection), 3},
   {"rm_pair_scores", reinterpret_cast<DL_FUNC>(&rm_pair_scores), 5},
   {"rm_mv_terms", reinterpret_cast<DL_FUNC>(&rm_mv_terms), 9},
+  {"rm_tree_work", reinterpret_cast<DL_FUNC>(&rm_tree_work), 4},
   {"rm_mv_gls_geometry", reinterpret_cast<DL_FUNC>(&rm_mv_gls_geometry), 12},
+  {"rm_mv_vif", reinterpret_cast<DL_FUNC>(&rm_mv_vif), 9},
+  {"rm_selection_step", reinterpret_cast<DL_FUNC>(&rm_selection_step), 6},
   {"rm_mv_cond_moments", reinterpret_cast<DL_FUNC>(&rm_mv_cond_moments), 8},
   {"rm_mixture_intervals", reinterpret_cast<DL_FUNC>(&rm_mixture_intervals), 3},
   {"rm_normal_selection_loglik", reinterpret_cast<DL_FUNC>(&rm_normal_selection_loglik), 10},

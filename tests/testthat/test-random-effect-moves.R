@@ -75,6 +75,65 @@ test_that("joint moves of random effects keep the posterior", {
   }
 })
 
+test_that("two effects trade their variance, and their inclusion within the same groups", {
+  previous <- RoBMA.options()["sampler.joint"]
+  on.exit(do.call(RoBMA.options, previous))
+  d <- .moves_data()
+  d$relative <- d$study
+  R <- .8^abs(outer(1:8, 1:8, "-"))
+  dimnames(R) <- list(1:8, 1:8)
+  fit <- function(random = list(~ 1 | study, ~ 1 | relative), sample = 60L, chains = 1L, ...) {
+    known <- if (any(vapply(random, function(f) "relative" %in% all.vars(f), TRUE))) list(relative = R)
+    RoBMA.mv(yi = y, sei = se, random = random, R = known, data = d, measure = "SMD",
+      effect_direction = "positive", prior_bias = prior_weightfunction(steps = .05), prior_bias_null = NULL, chains = chains,
+      sample = sample, burnin = 200, adapt = 200, seed = 1, silent = TRUE, convergence_checks = NULL, ...)
+  }
+  pairs <- function(fit) fit$analysis$model$sampler_plan_spec$effects$pairs
+  small <- pairs(fit())
+  expect_length(small, 1L)
+  expect_identical(small[[1L]]$blocks, 1:2)
+  expect_identical(small[[1L]]$free, c(1L, 1L))
+  expect_true(small[[1L]]$same)
+  expect_false(pairs(fit(list(~ 1 | site, ~ 1 | relative)))[[1L]]$same)
+  # The switch of a nested formula also removes the effects of the estimates.
+  nested <- fit(list(~ 1 | study/es, ~ 1 | relative))
+  expect_identical(pairs(nested)[[1L]]$free, c(0L, 1L))
+  expect_length(pairs(.moves_fit(list(~ 1 | study, ~ 1 | es), R = list(study = R))), 0L)
+
+  # Effects of different groups switch with proposals from a normal model.
+  crossed <- list(~ 1 | study, ~ 1 | site, ~ 1 | es)
+  working <- function(fit) fit$analysis$model$sampler_plan_spec$effects$working
+  expect_identical(working(fit(crossed))$precision, "prec[]")
+  chain <- rep(1:2, each = 8000L)
+  for (random in list(list(~ 1 | study, ~ 1 | relative), crossed)) {
+    draws <- lapply(c("auto", "off"), function(joint) {
+      RoBMA.options(sampler.joint = joint)
+      x <- as.matrix(fit(random, sample = 8000L, chains = 2L)$analysis$draws)
+      x[, c("mu_intercept", grep("^(tau|topshare|omega)", colnames(x), value = TRUE), grep("Gate", colnames(x), value = TRUE))]
+    })
+    for (j in colnames(draws[[1L]])[apply(draws[[1L]], 2L, stats::sd) > 0]) {
+      error <- sqrt(sum(vapply(draws, function(x) BayesTools::bt_mean_mcse(x[, j], chain)^2, 1)))
+      expect_lt(abs(mean(draws[[1L]][, j]) - mean(draws[[2L]][, j])), 4*error, label = paste(length(random), j))
+    }
+  }
+})
+
+test_that("a random slope next to another effect is sampled", {
+  for (random in list(list(~ 0 + dose | study, ~ 1 | es), list(~ 0 + dose | study, ~ 1 | es, ~ 1 | site))) {
+    expect_identical(nrow(.moves_fit(random)$analysis$draws), 60L)
+  }
+})
+
+test_that("components with a constant factor of their variance do not trade it", {
+  fit <- bselmodel.mv(yi = y, sei = se, random = list(~ 1 | study, ~ 1 | site), data = .moves_data(), measure = "SMD",
+    steps = .05, effect_direction = "positive", chains = 1, sample = 60, burnin = 60, adapt = 100, seed = 1, silent = TRUE,
+    prior_heterogeneity = prior_random(allocation = random_variance_allocation("split", terms = c("study", "site"),
+      scale = "mean_variance")), convergence_checks = NULL)
+  moves <- fit$analysis$model$sampler_plan_spec$effects
+  expect_length(moves$blocks, 2L)
+  expect_length(moves$pairs, 0L)
+})
+
 test_that("normal models sample the variance components of integrated effects", {
   previous <- RoBMA.options()["sampler.joint"]
   on.exit(do.call(RoBMA.options, previous))

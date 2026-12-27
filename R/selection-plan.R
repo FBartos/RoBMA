@@ -245,8 +245,15 @@
           diag_K <- all(K_g[row(K_g) != col(K_g)] == 0)
           g_diag <- if (diag_K) pmax(0, diag(K_g)) else NULL
           unit_diag <- diag_K && all(abs(g_diag - 1) <= 1e-12)
+          if (diag_K) {
+            Z <- .used_coefficients(Z, ids, C_basis, expressions[which_kernel])
+            if (ncol(Z) < p) {
+              p <- ncol(Z)
+              C_basis <- lapply(C_basis, function(E) E[seq_len(p), seq_len(p), drop = FALSE])
+            }
+          }
           coef_factor[[j]] <- list(
-            index = ids, G = G, p = p, Z = Z, pairs = pairs,
+            index = ids, G = G, p = p, Z = Z, coefficients = ncol(plan_j$Z),
             C_basis = C_basis,
             diag_K = diag_K, unit_diag = unit_diag,
             g_sqrt = if (diag_K && !unit_diag) sqrt(g_diag) else NULL,
@@ -289,6 +296,24 @@
   group <- match(expressions, unique(expressions))
   list(first = which(!duplicated(group)),
        kernels = unname(lapply(split(kernels, group), function(K) Reduce("+", K))))
+}
+
+# Independent groups that observe only some of their exchangeable coefficients
+# need no innovations for the others. Exchangeable coefficients can be put in
+# any order, so each group has the observed ones first.
+.used_coefficients <- function(Z, group, basis, expressions) {
+  rows <- split(seq_along(group), group)
+  used <- lapply(rows, function(i) which(colSums(Z[i, , drop = FALSE] != 0) > 0))
+  # Structures with a variance and a correlation need two coefficients.
+  size <- max(2L, lengths(used))
+  if (size >= ncol(Z)) return(Z)
+  exchangeable <- vapply(.merge_kernels(basis, expressions)$kernels, function(C) {
+    all(diag(C) == C[1L, 1L]) && all(C[row(C) != col(C)] == C[1L, 2L])
+  }, logical(1))
+  if (!all(exchangeable)) return(Z)
+  out <- matrix(0, nrow(Z), size)
+  for (g in seq_along(rows)) out[rows[[g]], seq_along(used[[g]])] <- Z[rows[[g]], used[[g]]]
+  out
 }
 
 .selection_latent <- function(plan) {
