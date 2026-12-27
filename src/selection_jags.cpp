@@ -1,6 +1,9 @@
 // JAGS distributions, vector functions, RoBMA module, and BayesTools proposal hook.
 #include "selection_event.h"
+#include "thread_cache.h"
 #include "tiled_matrix.h"
+#include <array>
+#include <unordered_map>
 
 #include <function/VectorFunction.h>
 #include <distribution/VectorDist.h>
@@ -641,7 +644,7 @@ public:
     if (has_R && static_cast<int>(len[5]) != G) return -infinity;
 
     const std::uint64_t sig = grouped_data_sig(m, G, has_R, v, z_id, s_id, U_R, lam_R);
-    thread_local GroupedFactorCache slots[8];
+    auto& slots = thread_cache<std::array<GroupedFactorCache, 8>>();
     GroupedFactorCache& c = slots[sig & 7u];
     const bool struct_hit = grouped_struct_eq(c, m, K, G, has_R, sig, v, z_id, s_id, U_R, lam_R);
     const bool hit = struct_hit && c.valid &&
@@ -989,7 +992,6 @@ class MvTree final: public jags::VectorDist {
   struct Cache {
     bool ready = false, valid = false;
     int m = 0, nodes = 0, studies = 0;
-    std::size_t following = 0;
     Vec data, d_inv, rhs;
     double w[4] = {}, logdet = 0.0;
     std::vector<int> study, tip, parent, branch, cell;
@@ -1045,6 +1047,31 @@ private:
       at += size;
     }
     return true;
+  }
+  // The blocks seen by one thread, found by a hash of their fixed arguments.
+  // size is in units of 4 bytes. Its limit exceeds what .grouped_graph() admits
+  // for one model, so only blocks of earlier models are dropped.
+  struct Blocks {
+    std::unordered_map<std::uint64_t, Cache> entries;
+    double size = 0.0;
+  };
+  static Cache& find(const Args& p, int m, int nodes) {
+    std::uint64_t key = static_cast<std::uint64_t>(m);
+    for (int j = 1; j < 6; ++j) {
+      const int size = j < 4 ? m : nodes;
+      for (int i = 0; i < size; ++i) {
+        key = (key ^ dbl_bits(p[j][i])) * 0x9e3779b97f4a7c15ULL;
+        key ^= key >> 32;
+      }
+    }
+    Blocks& blocks = thread_cache<Blocks>();
+    if (blocks.size > 2e7 && !blocks.entries.count(key)) blocks = Blocks();
+    Cache& c = blocks.entries[key];
+    if (!same(c, p, m, nodes)) {
+      build(c, p, m, nodes);
+      blocks.size += c.matrix.work + 40.0 * (m + nodes);
+    }
+    return c;
   }
   static bool factor(Cache& c, const Args& p) {
     const double w0 = c.w[0], w1 = c.w[1], w2 = c.w[2], w3 = c.w[3];
@@ -1110,31 +1137,7 @@ public:
   unsigned long length(const Index& len) const override { return len[0]; }
   double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
     const int m = static_cast<int>(len[0]), nodes = static_cast<int>(len[4]);
-    // One entry per block of the model. Blocks are visited in turn, so try the
-    // entry that followed the last one before; entries of earlier models stay.
-    // size is in units of 4 bytes, and its limit exceeds what .grouped_graph()
-    // admits for one model.
-    thread_local std::vector<Cache> slots;
-    thread_local std::size_t last = 0;
-    thread_local double size = 0.0;
-    std::size_t at = slots.empty() ? 0 : slots[last].following;
-    if (at >= slots.size() || !same(slots[at], p, m, nodes)) {
-      at = 0;
-      while (at < slots.size() && !same(slots[at], p, m, nodes)) ++at;
-      if (at == slots.size()) {
-        if (size > 2e7) {
-          std::vector<Cache>().swap(slots);
-          last = at = 0;
-          size = 0.0;
-        }
-        slots.emplace_back();
-        build(slots[at], p, m, nodes);
-        size += slots[at].matrix.work + 40.0 * (m + nodes);
-      }
-      slots[last].following = at;
-    }
-    last = at;
-    Cache& c = slots[at];
+    Cache& c = find(p, m, nodes);
     if (!c.valid || c.w[0] != p[6][0] || c.w[1] != p[7][0] || c.w[2] != p[8][0] || c.w[3] != p[9][0]) {
       for (int j = 0; j < 4; ++j) c.w[j] = p[6 + j][0];
       c.valid = factor(c, p);
