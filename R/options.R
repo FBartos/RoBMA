@@ -102,7 +102,12 @@
                                       is.na(value) || (nzchar(value) && !dir.exists(dirname(value))))) {
     fail("must be a file path or an empty string.")
   }
-  if (name == "jags.worker_output") return(value)
+  if (name == "jags.worker_output") {
+    if (nzchar(value)) warning(warningCondition(
+      "Option 'jags.worker_output' has no effect. Parallel chains no longer run in worker processes.",
+      class = c("RoBMA_deprecated_option_value", "RoBMA_deprecated"), call = NULL))
+    return(value)
+  }
   if (startsWith(name, "default_")) {
     if (!is.numeric(value) || !is.null(dim(value)) || length(value) != 1L || !is.finite(value)) {
       fail("must be a finite number.")
