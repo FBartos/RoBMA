@@ -3,11 +3,16 @@
 #include "thread_cache.h"
 #include "tiled_matrix.h"
 #include <array>
+#include <unordered_map>
 
 #include <function/VectorFunction.h>
 #include <distribution/VectorDist.h>
 #include <module/Module.h>
 #include <BayesTools_cpp20.hpp>
+#ifndef R_NO_REMAP
+#define R_NO_REMAP
+#endif
+#include <Rinternals.h>
 
 using namespace rm::sel;
 
@@ -881,6 +886,286 @@ public:
   }
 };
 
+// Sparse symmetric matrix D + E of a fixed pattern, factored as L diag(d) L^T
+// after a minimum-degree ordering. Column v stores its later-eliminated rows.
+struct SparseLDL {
+  int n = 0;
+  std::vector<int> order, start, row, target;
+  Vec diag, x;
+  double work = 0.0;
+
+  // work counts the element updates of one factorization. Return false before
+  // storing anything when it exceeds the limit.
+  bool analyze(int size, const std::vector<std::pair<int, int>>& edges, double limit = infinity,
+               bool store = true) {
+    n = size;
+    work = 0.0;
+    std::vector<std::vector<int>> next(n);
+    auto connect = [&](int a, int b) {
+      auto at = std::lower_bound(next[a].begin(), next[a].end(), b);
+      if (at == next[a].end() || *at != b) next[a].insert(at, b);
+    };
+    for (const auto& e : edges) { connect(e.first, e.second); connect(e.second, e.first); }
+    std::vector<int> position(n, -1);
+    order.clear();
+    for (int step = 0; step < n; ++step) {
+      int v = -1;
+      for (int i = 0; i < n; ++i) {
+        if (position[i] < 0 && (v < 0 || next[i].size() < next[v].size())) v = i;
+      }
+      position[v] = step;
+      order.push_back(v);
+      work += 0.5 * next[v].size() * (next[v].size() - 1.0);
+      if (work > limit) return false;
+      for (int a : next[v]) {
+        next[a].erase(std::lower_bound(next[a].begin(), next[a].end(), v));
+        for (int b : next[v]) if (b != a) connect(a, b);
+      }
+    }
+    if (!store) return true;
+    start.assign(n + 1, 0);
+    row.clear();
+    for (int v = 0; v < n; ++v) {
+      std::sort(next[v].begin(), next[v].end(), [&](int a, int b) { return position[a] < position[b]; });
+      start[v] = static_cast<int>(row.size());
+      row.insert(row.end(), next[v].begin(), next[v].end());
+    }
+    start[n] = static_cast<int>(row.size());
+    // Where the product of two rows of a column goes, in the order factor() needs them.
+    this->position = position;
+    target.clear();
+    target.reserve(static_cast<std::size_t>(work));
+    for (int v : order) {
+      for (int a = start[v]; a < start[v + 1]; ++a) {
+        for (int b = a + 1; b < start[v + 1]; ++b) target.push_back(entry(row[a], row[b]));
+      }
+    }
+    diag.assign(n, 0.0);
+    x.assign(row.size(), 0.0);
+    return true;
+  }
+  // Place of the off-diagonal element (a, b) in the pattern.
+  int entry(int a, int b) const {
+    if (position[a] > position[b]) std::swap(a, b);
+    const auto first = row.begin() + start[a], last = row.begin() + start[a + 1];
+    return static_cast<int>(std::lower_bound(first, last, b, [&](int i, int j) {
+      return position[i] < position[j];
+    }) - row.begin());
+  }
+  bool factor(double& logdet) {
+    std::size_t t = 0;
+    logdet = 0.0;
+    for (int v : order) {
+      const double pivot = diag[v];
+      if (!(pivot > 0.0) || !std::isfinite(pivot)) return false;
+      logdet += std::log(pivot);
+      for (int a = start[v]; a < start[v + 1]; ++a) {
+        const double value = x[a], l = value / pivot;
+        diag[row[a]] -= l * value;
+        for (int b = a + 1; b < start[v + 1]; ++b) x[target[t++]] -= l * x[b];
+        x[a] = l;
+      }
+    }
+    return true;
+  }
+  // rhs^T (matrix)^-1 rhs; overwrites rhs.
+  double quadratic(double* rhs) const {
+    double out = 0.0;
+    for (int v : order) {
+      const double value = rhs[v];
+      if (value == 0.0) continue;
+      out += value * value / diag[v];
+      for (int a = start[v]; a < start[v + 1]; ++a) rhs[row[a]] -= x[a] * value;
+    }
+    return out;
+  }
+private:
+  std::vector<int> position;
+};
+
+// Normal outcomes with the covariance of drmmv_grouped when R is the covariance
+// of a tree: R[i, j] is the length shared by the paths from the root to i and j.
+// The study effects and the values at all nodes of the tree are latent normal
+// variables, whose joint precision has one element per branch and per observed
+// pair of study and group. parent 0 is the root, study 0 is no study effect.
+class MvTree final: public jags::VectorDist {
+  struct Cache {
+    bool ready = false, valid = false;
+    int m = 0, nodes = 0, studies = 0;
+    Vec data, d_inv, rhs;
+    double w[4] = {}, logdet = 0.0;
+    std::vector<int> study, tip, parent, branch, cell;
+    std::vector<char> is_tip;
+    SparseLDL matrix;
+  };
+public:
+  static std::vector<std::pair<int, int>> pattern(const std::vector<int>& study, const std::vector<int>& tip,
+                                                  const std::vector<int>& parent) {
+    const int nodes = static_cast<int>(parent.size());
+    std::vector<std::pair<int, int>> edges;
+    for (int i = 0; i < nodes; ++i) if (parent[i] >= 0) edges.emplace_back(i, parent[i]);
+    for (std::size_t i = 0; i < tip.size(); ++i) if (study[i] >= 0) edges.emplace_back(tip[i], nodes + study[i]);
+    return edges;
+  }
+private:
+  static void build(Cache& c, const Args& p, int m, int nodes) {
+    c.ready = c.valid = false;
+    c.m = m;
+    c.nodes = nodes;
+    c.study.resize(m);
+    c.tip.resize(m);
+    c.studies = 0;
+    for (int i = 0; i < m; ++i) {
+      c.study[i] = static_cast<int>(p[2][i]) - 1;
+      c.tip[i] = static_cast<int>(p[3][i]) - 1;
+      c.studies = std::max(c.studies, c.study[i] + 1);
+    }
+    c.parent.resize(nodes);
+    for (int i = 0; i < nodes; ++i) c.parent[i] = static_cast<int>(p[4][i]) - 1;
+    c.matrix.analyze(nodes + c.studies, pattern(c.study, c.tip, c.parent));
+    c.is_tip.assign(nodes, 1);
+    c.branch.assign(nodes, -1);
+    for (int i = 0; i < nodes; ++i) {
+      if (c.parent[i] < 0) continue;
+      c.is_tip[c.parent[i]] = 0;
+      c.branch[i] = c.matrix.entry(i, c.parent[i]);
+    }
+    c.cell.assign(m, -1);
+    for (int i = 0; i < m; ++i) if (c.study[i] >= 0) c.cell[i] = c.matrix.entry(c.tip[i], nodes + c.study[i]);
+    c.d_inv.resize(m);
+    c.data.resize(static_cast<std::size_t>(3) * m + 2 * nodes);
+    double* at = c.data.data();
+    for (int j = 1; j < 6; ++j) at = std::copy_n(p[j], j < 4 ? m : nodes, at);
+    c.ready = true;
+  }
+  static bool same(const Cache& c, const Args& p, int m, int nodes) {
+    if (!c.ready || c.m != m || c.nodes != nodes) return false;
+    const double* at = c.data.data();
+    for (int j = 1; j < 6; ++j) {
+      const int size = j < 4 ? m : nodes;
+      if (!std::equal(at, at + size, p[j])) return false;
+      at += size;
+    }
+    return true;
+  }
+  // The blocks seen by one thread, found by a hash of their fixed arguments.
+  // size is in units of 4 bytes. Its limit exceeds what .grouped_graph() admits
+  // for one model, so only blocks of earlier models are dropped.
+  struct Blocks {
+    std::unordered_map<std::uint64_t, Cache> entries;
+    double size = 0.0;
+  };
+  static Cache& find(const Args& p, int m, int nodes) {
+    std::uint64_t key = static_cast<std::uint64_t>(m);
+    for (int j = 1; j < 6; ++j) {
+      const int size = j < 4 ? m : nodes;
+      for (int i = 0; i < size; ++i) {
+        key = (key ^ dbl_bits(p[j][i])) * 0x9e3779b97f4a7c15ULL;
+        key ^= key >> 32;
+      }
+    }
+    Blocks& blocks = thread_cache<Blocks>();
+    if (blocks.size > 2e7 && !blocks.entries.count(key)) blocks = Blocks();
+    Cache& c = blocks.entries[key];
+    if (!same(c, p, m, nodes)) {
+      build(c, p, m, nodes);
+      blocks.size += c.matrix.work + 40.0 * (m + nodes);
+    }
+    return c;
+  }
+  static bool factor(Cache& c, const Args& p) {
+    const double w0 = c.w[0], w1 = c.w[1], w2 = c.w[2], w3 = c.w[3];
+    const double* length = p[5];
+    SparseLDL& a = c.matrix;
+    std::fill(a.diag.begin(), a.diag.end(), 0.0);
+    std::fill(a.x.begin(), a.x.end(), 0.0);
+    double logdet = 0.0;
+    // Branches are independent normal steps. Without any tree variance the tips
+    // carry no effect, and without w3 they are independent of the inner nodes.
+    const bool effects = w2 > 0.0 || w3 > 0.0;
+    for (int i = 0; i < c.nodes; ++i) {
+      const double step = w3 * length[i] + (c.is_tip[i] ? w2 : 0.0);
+      if (!(step > 0.0)) {
+        if (c.is_tip[i] && effects) return false;
+        a.diag[i] += 1.0;
+        continue;
+      }
+      a.diag[i] += 1.0 / step;
+      logdet += std::log(step);
+      if (w3 > 0.0 && c.parent[i] >= 0) {
+        a.diag[c.parent[i]] += 1.0 / step;
+        a.x[c.branch[i]] -= 1.0 / step;
+      }
+    }
+    // Study effects are scaled to unit variance.
+    const double root = std::sqrt(w1);
+    for (int k = 0; k < c.studies; ++k) a.diag[c.nodes + k] = 1.0;
+    for (int i = 0; i < c.m; ++i) {
+      const double d = p[1][i] + w0;
+      c.d_inv[i] = 1.0 / d;
+      logdet += std::log(d);
+      if (effects) a.diag[c.tip[i]] += c.d_inv[i];
+      if (c.study[i] < 0) continue;
+      a.diag[c.nodes + c.study[i]] += w1 * c.d_inv[i];
+      if (effects) a.x[c.cell[i]] += root * c.d_inv[i];
+    }
+    double inner = 0.0;
+    if (!a.factor(inner)) return false;
+    c.logdet = logdet + inner;
+    return true;
+  }
+public:
+  MvTree(): VectorDist("drmmv_tree", 10) {}
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  bool checkParameterLength(const Index& len) const override {
+    return len.size() == 10 && len[0] > 0 && len[1] == len[0] && len[2] == len[0] && len[3] == len[0] &&
+      len[4] > 0 && len[5] == len[4] && len[6] == 1 && len[7] == 1 && len[8] == 1 && len[9] == 1;
+  }
+  bool checkParameterValue(const Args& p, const Index& len) const override {
+    for (int j = 6; j < 10; ++j) if (!std::isfinite(p[j][0]) || p[j][0] < 0.0) return false;
+    for (unsigned long i = 0; i < len[0]; ++i) {
+      if (!std::isfinite(p[0][i]) || !std::isfinite(p[1][i]) || !(p[1][i] + p[6][0] > 0.0)) return false;
+      if (!(p[2][i] >= 0.0) || p[2][i] > len[0] || !(p[3][i] >= 1.0) || p[3][i] > len[4]) return false;
+    }
+    // Children come before their parents, so the branches cannot form a cycle.
+    for (unsigned long i = 0; i < len[4]; ++i) {
+      if (!std::isfinite(p[5][i]) || !(p[5][i] > 0.0)) return false;
+      if (p[4][i] != 0.0 && (!(p[4][i] > i + 1.0) || p[4][i] > len[4])) return false;
+    }
+    return true;
+  }
+  unsigned long length(const Index& len) const override { return len[0]; }
+  double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
+    const int m = static_cast<int>(len[0]), nodes = static_cast<int>(len[4]);
+    Cache& c = find(p, m, nodes);
+    if (!c.valid || c.w[0] != p[6][0] || c.w[1] != p[7][0] || c.w[2] != p[8][0] || c.w[3] != p[9][0]) {
+      for (int j = 0; j < 4; ++j) c.w[j] = p[6 + j][0];
+      c.valid = factor(c, p);
+      if (!c.valid) return -infinity;
+    }
+    const bool effects = c.w[2] > 0.0 || c.w[3] > 0.0;
+    const double root = std::sqrt(c.w[1]);
+    c.rhs.assign(nodes + c.studies, 0.0);
+    double quad = 0.0;
+    for (int i = 0; i < m; ++i) {
+      const double r = x[i] - p[0][i], weighted = r * c.d_inv[i];
+      quad += r * weighted;
+      if (effects) c.rhs[c.tip[i]] += weighted;
+      if (c.study[i] >= 0) c.rhs[nodes + c.study[i]] += root * weighted;
+    }
+    quad = std::max(0.0, quad - c.matrix.quadratic(c.rhs.data()));
+    static const double log2pi = std::log(2.0 * pi);
+    return -0.5 * (m * log2pi + c.logdet + quad);
+  }
+  void randomSample(double*, const Args&, const Index&, jags::RNG*) const override {
+    throw std::logic_error("drmmv_tree requires observed outcomes");
+  }
+  void support(double* lo, double* hi, const Args&, const Index& len) const override {
+    std::fill(lo, lo + len[0], -infinity);
+    std::fill(hi, hi + len[0], infinity);
+  }
+};
+
 // Deterministic packed lower-triangular Cholesky of a general MV covariance block:
 //   M[i, j] = known[i, j] + sum_q w[q] * s_{q, i} * s_{q, j} * K_q[i, j]
 // JAGS caches this deterministic node automatically across all location moves,
@@ -1072,6 +1357,7 @@ public:
     insert(new UniSelected);
     insert(new MvEig2);
     insert(new MvGrouped);
+    insert(new MvTree);
     insert(new MvChol);
     insert(new Project);
     insert(new BlockChol);
@@ -1087,6 +1373,23 @@ public:
 };
 Module module;
 } // namespace
+
+// Element updates of one factorization for drmmv_tree, or NA above the limit.
+extern "C" SEXP rm_tree_work(SEXP study_s, SEXP tip_s, SEXP parent_s, SEXP limit_s) {
+  double work = NA_REAL;
+  {
+    auto index = [](SEXP x) {
+      std::vector<int> out(INTEGER(x), INTEGER(x) + Rf_length(x));
+      for (int& i : out) --i;
+      return out;
+    };
+    const std::vector<int> study = index(study_s), tip = index(tip_s), parent = index(parent_s);
+    SparseLDL matrix;
+    const int nodes = static_cast<int>(parent.size() + 1 + *std::max_element(study.begin(), study.end()));
+    if (matrix.analyze(nodes, MvTree::pattern(study, tip, parent), REAL(limit_s)[0], false)) work = matrix.work;
+  }
+  return Rf_ScalarReal(work);
+}
 
 extern "C" bt_status_t rm_eval_selection_proposal(
     void* /*user_data*/,

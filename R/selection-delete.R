@@ -87,39 +87,19 @@
   n <- length(mu)
   bins <- length(edges) - 1L
   if (!is.matrix(w)) w <- matrix(w, n, bins, byrow = TRUE)
-  log_w <- log(w)
   if (length(sd) == 1L && sd == 0) {
     index <- 1L + vapply(mu, function(x) sum(x < edges[-c(1L, length(edges))]), integer(1L))
-    mass <- log_w[cbind(seq_len(n), index)]
+    mass <- log(w[cbind(seq_len(n), index)])
     if (mass_only) return(mass)
     return(list(log_mass = mass, mean = mu, variance = numeric(n),
                 lower = ifelse(mu <= limit, mass, -Inf), upper = ifelse(mu > limit, mass, -Inf)))
   }
-  mass <- lower <- upper <- rep(-Inf, n)
-  if (!is.null(limit)) z <- (limit - mu) / sd
-  standardized <- outer(mu, edges, function(m, x) x - m) / sd
-  for (j in seq_len(bins)) {
-    lo <- standardized[, j + 1L]
-    hi <- standardized[, j]
-    mass <- .log_pair_sum(mass, log_w[, j] + .log_interval_mass(lo, hi))
-    if (!is.null(limit)) {
-      lower <- .log_pair_sum(lower, log_w[, j] + .log_interval_mass(lo, pmin(hi, z)))
-      upper <- .log_pair_sum(upper, log_w[, j] + .log_interval_mass(pmax(lo, z), hi))
-    }
-  }
-  if (mass_only) return(mass)
-  if (any(!is.finite(mass))) .unsupported("A selection normalizer outside numeric range")
-  first <- second <- numeric(n)
-  # Adjacent interval endpoints cancel except for changes in weight.
-  for (j in seq_len(bins - 1L)) {
-    x <- standardized[, j + 1L]
-    change <- w[, j] - w[, j + 1L]
-    delta <- sign(change) * exp(log(abs(change)) + stats::dnorm(x, log = TRUE) - mass)
-    first <- first + delta
-    second <- second + x * delta
-  }
-  list(log_mass = mass, mean = mu + sd * first, variance = sd^2 * (1 + second - first^2),
-       lower = lower, upper = upper)
+  step <- .Call(C_rm_selection_step, as.double(mu), as.double(sd), as.double(edges), w + 0,
+                if (!is.null(limit)) as.double(limit), mass_only)
+  if (mass_only) return(step[, 1L])
+  if (any(!is.finite(step[, 1L]))) .unsupported("A selection normalizer outside numeric range")
+  list(log_mass = step[, 1L], mean = step[, 2L], variance = step[, 3L],
+       lower = step[, 4L], upper = step[, 5L])
 }
 
 .selected_moments <- function(a, frame) {
