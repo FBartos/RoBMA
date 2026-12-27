@@ -200,6 +200,29 @@ test_that("native JAGS likelihoods match independent dense R references and resp
     }
   }
 
+  # Group counts around the 4 x 4 tiles, with weights in a sequence that reuses the
+  # stored inverse (same share of w[3], another total) and that replaces it
+  weights <- rbind(c(0.1, 0.2, 0.1, 0.3), c(0.1, 0.2, 0.3, 0.9), c(0.2, 0, 0.3, 0.9), c(0.1, 0.2, 0.3, 0.1),
+                   c(0.1, 0.2, 0, 0.4), c(0.1, 0.2, 0.4, 0), c(0.1, 0.2, 0.1, 0.3))
+  for (G in c(1L, 2L, 3L, 4L, 5L, 8L, 30L)) {
+    s_g <- rep(seq_len(G), 2L)
+    z_g <- rep(seq_len(G), each = 2L)
+    y_g <- sin(seq_along(s_g))
+    v_g <- 0.1 + 0.05 * cos(seq_along(s_g))
+    R_g <- exp(-abs(outer(seq_len(G), seq_len(G), "-")) / 3)
+    e_g <- eigen(R_g, symmetric = TRUE)
+    native <- vapply(seq_len(nrow(weights)), function(i) {
+      eval_jags("l <- logdensity.rmmv_grouped(y[],m[],v[],z[],s[],U[],lam[],w[1],w[2],w[3],w[4])",
+                list(y = y_g, m = 0 * y_g, v = v_g, z = z_g, s = s_g,
+                     U = as.numeric(e_g$vectors), lam = e_g$values, w = weights[i, ]))
+    }, numeric(1))
+    ref <- apply(weights, 1L, function(w) {
+      mv_ref(y_g, diag(v_g + w[1L]) + w[2L] * outer(z_g, z_g, "==") + w[3L] * outer(s_g, s_g, "==") +
+               w[4L] * R_g[s_g, s_g])
+    })
+    expect_lt(max(abs(native - ref)), 1e-10)
+  }
+
   # 3. drmmv_eig2 & rmblockchol/drmmvchol & rmchol/rmapply exact density agreement
   V <- diag(v) + tcrossprod(c(0.1, 0.15, -0.1, 0.12))
   eV <- eigen(V, symmetric = TRUE)
