@@ -387,6 +387,8 @@
   w3_node <- make_w("grpW3", w3_terms)
 
   part <- spec$mv$partition
+  # Element updates that the trees of this model may still use, for memory
+  tree_work <- 1e7
   for (h in seq_along(part)) {
     rows <- part[[h]]
     m <- length(rows)
@@ -408,7 +410,19 @@
     data[[paste0("grpV", h)]] <- as.numeric(v_diag[rows])
     data[[paste0("grpZ", h)]] <- as.numeric(zh)
     data[[paste0("grpS", h)]] <- as.numeric(sh)
-    if (!is.null(R_full)) {
+    tree <- if (!is.null(R_full)) .covariance_tree(R_full[s_uniq, s_uniq, drop = FALSE])
+    if (!is.null(tree)) {
+      # Studies of many distant species fill the factor. The dense form is then
+      # faster, in timings from about G^3 / 16 updates and never below 2000.
+      study <- if (z_part == 0L) integer(m) else zh
+      work <- .Call(C_rm_tree_work, study, sh, tree$parent, min(tree_work, 2000 + length(s_uniq)^3 / 16))
+      if (is.na(work)) tree <- NULL else tree_work <- tree_work - work
+    }
+    if (!is.null(tree)) {
+      data[[paste0("grpZ", h)]] <- as.numeric(study)
+      data[[paste0("grpParent", h)]] <- as.numeric(tree$parent)
+      data[[paste0("grpLength", h)]] <- as.numeric(tree$length)
+    } else if (!is.null(R_full)) {
       Rh <- R_full[s_uniq, s_uniq, drop = FALSE]
       eR <- eigen(Rh, symmetric = TRUE)
       data[[paste0("grpUR", h)]] <- as.numeric(eR$vectors)
@@ -418,20 +432,49 @@
       data[[paste0("grpLamR", h)]] <- -1
     }
     if (identical(rows, seq.int(rows[1L], rows[m]))) {
-      rng <- sprintf("%d:%d", rows[1L], rows[m])
-      code <- c(code, sprintf(
-        "obs%d[1:%d] ~ drmmv_grouped(meanY[%s], grpV%d[], grpZ%d[], grpS%d[], grpUR%d[], grpLamR%d[], %s, %s, %s, %s)",
-        h, m, rng, h, h, h, h, h, w0_node, w1_node, w2_node, w3_node))
+      center <- sprintf("meanY[%d:%d]", rows[1L], rows[m])
     } else {
       data[[paste0("idx", h)]] <- as.integer(rows)
-      code <- c(code,
-        sprintf("for(i in 1:%d){ center%d[i] <- meanY[idx%d[i]] }", m, h, h),
-        sprintf(
-          "obs%d[1:%d] ~ drmmv_grouped(center%d[], grpV%d[], grpZ%d[], grpS%d[], grpUR%d[], grpLamR%d[], %s, %s, %s, %s)",
-          h, m, h, h, h, h, h, h, w0_node, w1_node, w2_node, w3_node))
+      code <- c(code, sprintf("for(i in 1:%d){ center%d[i] <- meanY[idx%d[i]] }", m, h, h))
+      center <- sprintf("center%d[]", h)
     }
+    law <- if (is.null(tree)) c("drmmv_grouped", "grpUR", "grpLamR") else c("drmmv_tree", "grpParent", "grpLength")
+    code <- c(code, sprintf(
+      "obs%d[1:%d] ~ %s(%s, grpV%d[], grpZ%d[], grpS%d[], %s%d[], %s%d[], %s, %s, %s, %s)",
+      h, m, law[1L], center, h, h, h, law[2L], h, law[3L], h, w0_node, w1_node, w2_node, w3_node))
   }
   list(data = data, code = code, working = NULL)
+}
+
+# A phylogenetic covariance holds the length that two species share on their
+# paths from the root. Return the parent and branch length of every node, tips
+# first and children before their parents, or NULL when R is not such a matrix.
+.covariance_tree <- function(R) {
+  G <- nrow(R)
+  size <- max(diag(R))
+  if (G < 3L || size <= 0 || min(R) < 0) return(NULL)
+  merged <- stats::hclust(stats::as.dist(size - R), method = "single")
+  depth <- c(diag(R), size - merged$height)
+  parent <- integer(2L * G - 1L)
+  for (i in seq_len(G - 1L)) {
+    child <- merged$merge[i, ]
+    parent[ifelse(child < 0, -child, G + child)] <- G + i
+  }
+  # Drop the root and inner nodes that lie on top of their parent.
+  length <- depth - c(depth, 0)[ifelse(parent > 0, parent, 2L * G)]
+  keep <- length > 1e-10 * size
+  if (!all(keep[seq_len(G)] & length[seq_len(G)] > 1e-8 * size)) return(NULL)
+  for (i in rev(which(!keep))) {
+    parent[parent == i] <- parent[i]
+  }
+  kept <- which(keep)
+  parent <- c(0L, match(seq_along(keep), kept))[parent + 1L][kept]
+  tree <- list(parent = parent, length = length[kept])
+  path <- diag(length(kept))
+  for (i in rev(seq_along(kept))) if (parent[i] > 0L) path[i, ] <- path[i, ] + path[parent[i], ]
+  tips <- path[seq_len(G), , drop = FALSE]
+  if (max(abs(tcrossprod(sweep(tips, 2L, tree$length, "*"), tips) - R)) > 1e-9 * size) return(NULL)
+  tree
 }
 
 # Fixed-V multivariate likelihood partitioned by connected blocks of V.
