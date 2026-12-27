@@ -225,14 +225,14 @@ test_that("dense selection normalizers match sequential integration", {
     nodes <- lapply(se, function(se) {
       ends <- c(mean + 9*.36, sort(se*crit, decreasing = TRUE), mean - 9*.36)
       half <- -diff(ends)/2
-      list(x = as.numeric(outer(rule$x, half) + rep(ends[-1] + half, each = 40)), w = as.numeric(outer(rule$w, half*weights)))
+      list(x = as.numeric(outer(rule$x, half) + rep(ends[-1] + half, each = 40)), w = as.numeric(outer(rule$w, half*weights/max(weights))))
     })
     value <- rep(1, length(nodes[[n]]$x))
     for (i in n:2) {
       center <- mean + rho*sd[i]/sd[i - 1]*(nodes[[i - 1]]$x - mean)
       value <- as.numeric(outer(center, nodes[[i]]$x, function(m, x) dnorm(x, m, sd[i]*sqrt(1 - rho^2))) %*% (nodes[[i]]$w*value))
     }
-    exact <- log(sum(dnorm(nodes[[1]]$x, mean, sd[1])*nodes[[1]]$w*value))
+    exact <- log(sum(dnorm(nodes[[1]]$x, mean, sd[1])*nodes[[1]]$w*value)) + n*log(max(weights))
     args <- list(rep(mean, n), as.numeric(outer(sd, sd)*rho^abs(outer(1:n, 1:n, "-"))), se, crit, weights,
                  as.numeric(seq_along(weights)), rep(as.numeric(length(weights)), n), c(1, 0, control, 1), numeric(length(crit)))
     .selection_native(rep(0, n), args, normalizer = TRUE) - exact
@@ -243,6 +243,8 @@ test_that("dense selection normalizers match sequential integration", {
     # Weights that do not decrease, and two that are equal
     expect_lt(abs(compare(n, .3, .4, qnorm(c(.975, .95, .5)), c(.4, 1, 1, .7))), .003)
   }
+  # A product of weights that no double can hold
+  expect_lt(abs(compare(110, 0, .2, qnorm(.975), c(1, 1000))), .003)
   # Doubling the points continues the same sequence, also when their number is
   # no multiple of 64.
   for (points in c(50, 100, 130)) {

@@ -228,9 +228,10 @@ inline double sum(const Problem& p, const double* u, Workspace& w) {
       Pair density = all(0.0);
       for (int c = 0; c < components; ++c) {
         const Pair linear = w.linear[static_cast<std::size_t>(c)*kPairs + k], product = w.product[static_cast<std::size_t>(c)*kPairs + k];
-        bad |= ~((product > 1e-280) & (linear < 690.0) & (linear > -690.0));
+        bad |= ~((product > 1e-280) & (product < 1e280) & (linear < 690.0) & (linear > -690.0));
         density += exponential(linear)/product;
       }
+      bad |= ~(value[k] > 1e-280);
       sum += value[k]/density;
     }
     if (bad[0] | bad[1]) return -1.0;
