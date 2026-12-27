@@ -214,6 +214,34 @@ test_that("dense correlated selection respects a small-probability bound", {
   expect_lt(abs(.selection_native(rep(0,n),args)-n*log(w)),1e-5)
 })
 
+test_that("dense selection normalizers match one-dimensional integration", {
+  # A shared normal effect leaves independent estimates, so the normalizer is
+  # an integral of a product over that effect.
+  exact <- function(mean, sd, shared, se, crit, weights) {
+    inside <- function(z) vapply(z, function(z) {
+      upper <- pnorm(outer(se, crit), mean + shared*z, sd, lower.tail = FALSE)
+      sum(log(cbind(upper, 1) %*% (weights - c(weights[-1], 0)))) + dnorm(z, log = TRUE)
+    }, 0)
+    grid <- seq(-12, 12, length.out = 4001)
+    value <- inside(grid)
+    max(value) + log(sum(exp(value - max(value)))*(grid[2] - grid[1]))
+  }
+  compare <- function(n, mean, shared, crit, weights) {
+    se <- seq(.1, .3, length.out = n)
+    sd <- sqrt(se^2 + .1^2)
+    args <- list(rep(mean, n), as.numeric(diag(sd^2) + shared^2), se, crit, weights,
+                 as.numeric(seq_along(weights)), rep(as.numeric(length(weights)), n), c(1, 0, 512, 65536, 8, .002, 1),
+                 numeric(length(crit)))
+    abs(.selection_native(rep(0, n), args, normalizer = TRUE) - exact(rep(mean, n), sd, shared, se, crit, weights))
+  }
+  for (n in c(6, 11)) {
+    expect_lt(compare(n, .2, .2, qnorm(.975), c(1, .3)), .003)
+    expect_lt(compare(n, .1, .3, qnorm(c(.975, .95, .5)), c(1, .6, .3, .05)), .003)
+    # Weights that do not decrease, and two that are equal
+    expect_lt(compare(n, .3, .1, qnorm(c(.975, .95, .5)), c(.4, 1, 1, .7)), .003)
+  }
+})
+
 test_that("nested conditional summaries intersect all declared ancestor switches", {
   d <- data.frame(y=c(.21,-.19,.25,.06,-.12,.15),a=rep(1:3,each=2),b=rep(1:2,3),c=1:6)
   point <- function(x) prior("point",list(x))

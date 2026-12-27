@@ -1,5 +1,6 @@
 // Out-of-line selection normalizer integrals, surrogate proposals, and cache singleton.
 #include "selection_event.h"
+#include "selection_paths.h"
 #include "thread_cache.h"
 #include <array>
 
@@ -484,13 +485,72 @@ double Event::mixture(const double *mu,const Gaussian& g,const std::vector<Vec>&
   }
 
 
+// Inputs for many paths at a time. A row without variance of its own needs the
+// general code.
+bool Event::batch(const double* mu,const Gaussian& g,const std::vector<Vec>& centers,paths::Problem& problem) const {
+  for(int i=0;i<n;++i) if(region[i] && !(g.L[i*n+i]>0.)) return false;
+  problem.n=n;
+  problem.lower=g.L.data();
+  problem.region=region;
+  for(int i=0;i<n;++i) problem.mean.push_back(sign*mu[i]);
+  for(int j=0;j<bins;++j) if(j==bins-1 || weights[j]!=weights[j+1]) problem.weights.push_back(weights[j]);
+  problem.cuts=int(problem.weights.size())-1;
+  for(int i=0;i<n;++i) for(int j=0;j<bins-1;++j) if(weights[j]!=weights[j+1]) problem.cut.push_back(cuts[j]*se[i]);
+  for(const Vec& center:centers) problem.centers.push_back(center.data());
+  return true;
+}
+
+// Points index*kPaths+1, ... of the Halton sequence by dimension. The first
+// blocks are kept, because every integral uses them.
+struct Halton { std::vector<std::vector<Vec>> kept; Vec last; };
+
+static const double* halton_block(const std::vector<int>& primes,int index) {
+  Halton& tables=thread_cache<Halton>();
+  const std::size_t dimension=primes.size();
+  if(tables.kept.size()<=dimension) tables.kept.resize(dimension+1);
+  auto& blocks=tables.kept[dimension];
+  auto fill=[&](Vec& out,int at) {
+    out.resize(dimension*paths::kPaths);
+    for(std::size_t i=0;i<dimension;++i) for(int k=0;k<paths::kPaths;++k) out[i*paths::kPaths+k]=radical(at*paths::kPaths+k+1,primes[i]);
+  };
+  if(index>=64) { fill(tables.last,index); return tables.last.data(); }
+  while(int(blocks.size())<=index) { blocks.emplace_back(); fill(blocks.back(),int(blocks.size())-1); }
+  return blocks[index].data();
+}
+
 double Event::dense(const double *mu,const Gaussian& g) const {
     const auto primes=bases(n-1);
     int rep=int(opt_val(SelectionOpt::kScrambles)), count=0;
     Vec acc(rep,-infinity),u(n-1);
     double prev=-infinity;
     const std::vector<Vec> centers=best ? std::vector<Vec>(1) : shifts(mu,g);
+    paths::Problem problem;
+    paths::Workspace workspace;
+    bool batched=!best && batch(mu,g,centers,problem);
+    Vec block(batched ? std::size_t(n-1)*paths::kPaths : 0);
     for(int end=int(opt_val(SelectionOpt::kInitPoints));;end=std::min(end*2,int(opt_val(SelectionOpt::kMaxPoints)))) {
+      for(;batched && count+paths::kPaths<=end;count+=paths::kPaths) {
+        constexpr int size=paths::kPaths;
+        const double* base=halton_block(primes,count/size);
+        for(int r=0;r<rep;++r) {
+          for(int i=0;i<n-1;++i) {
+            const double by=shift(std::uint64_t(opt_val(SelectionOpt::kSeed))+std::uint64_t(r)*n+i);
+            for(int k=0;k<size;++k) {
+              double t=by+base[i*size+k];
+              t-=t>=1.;
+              t=1.-std::abs(2.*t-1.);
+              block[i*size+k]=t<=0. || t>=1. ? .5 : t;
+            }
+          }
+          const double sum=paths::sum(problem,block.data(),workspace);
+          if(sum>0.) { acc[r]=logadd(acc[r],std::log(sum)); continue; }
+          batched=false; // e.g. an underflow, which the next paths will have too
+          for(int k=0;k<size;++k) {
+            for(int i=0;i<n-1;++i) u[i]=block[i*size+k];
+            acc[r]=logadd(acc[r],centers.size()>1 ? mixture(mu,g,centers,u) : sequence(mu,g,u,0));
+          }
+        }
+      }
       for(int r=0;r<rep;++r) for(int k=count;k<end;++k) {
         for(int i=0;i<n-1;++i) {
           // Folding makes the integrand periodic in the shifted points.
@@ -829,6 +889,16 @@ double Event::proposal_dense(const double* mu,const double* cov,int max_rules) c
     if(!rule) {
       double sum=-infinity;
       const Vec& points=proposal_points(n-1);
+      paths::Problem problem;
+      const std::vector<Vec> centers(1,Vec(n,0.));
+      if(!best && batch(mu,g,centers,problem)) {
+        static_assert(kProposalPoints==paths::kPaths);
+        Vec block(points.size());
+        for(int k=0;k<kProposalPoints;++k) for(int i=0;i<n-1;++i) block[i*kProposalPoints+k]=points[k*(n-1)+i];
+        paths::Workspace workspace;
+        const double value=paths::sum(problem,block.data(),workspace);
+        if(value>0.) return std::log(value/kProposalPoints);
+      }
       for(auto point=points.begin();point!=points.end();point+=n-1) {
         std::copy(point,point+(n-1),u.begin());
         double term;

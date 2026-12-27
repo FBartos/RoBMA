@@ -2,6 +2,7 @@
 #define ROBMA_SELECTION_EVENT_H
 
 #include "selection_cache.h"
+#include "selection_paths.h"
 #include "selection_types.h"
 #include "hermite.h"
 #include "surrogate.h"
@@ -196,6 +197,7 @@ struct Event {
   std::vector<Vec> shifts(const double *mu,const Gaussian& g) const;
   double mixture(const double *mu,const Gaussian& g,const std::vector<Vec>& centers,const Vec& uniforms) const;
   double dense(const double *mu,const Gaussian& g) const;
+  bool batch(const double* mu,const Gaussian& g,const std::vector<Vec>& centers,paths::Problem& problem) const;
   struct Rule {int n;const double (*p)[2];};
   inline static constexpr Rule schedule[]={
     {9,gh9},{15,gh15},{25,gh25},{41,gh41},{67,gh67},{105,gh105}
