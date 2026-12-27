@@ -85,7 +85,7 @@ template<std::size_t N> [[gnu::always_inline]] inline Pair polynomial(const doub
     3.899789021969231e-10, -2.0206904361824695e-09, -3.708700695809419e-10, 1.8544963358123816e-10,
     5.3865259548807634e-11
   };
-  x = choose(x < 37.0, x, all(37.0));
+  x = choose(x > 37.0, all(37.0), x);  // keeps a NaN
   return exponential(-0.5*x*x)*polynomial(c, (x - 4.0)/(x + 4.0));
 }
 
@@ -172,10 +172,10 @@ inline double sum(const Problem& p, const double* u, Workspace& w) {
       const bool last = i == n - 1;
       if (last && !p.region[i]) break;
       const double* row = p.lower + static_cast<std::size_t>(i)*n;
-      const double inverse = 1.0/row[i];
+      const double inverse = p.region[i] ? 1.0/row[i] : 0.0;
       const double* cut = p.cut.data() + static_cast<std::size_t>(i)*K;
       for (int k = 0; k < kPairs; ++k) at[k] = all(p.mean[i]*inverse);
-      for (int j = 0; j < i; ++j) {
+      if (p.region[i]) for (int j = 0; j < i; ++j) {
         const double slope = row[j]*inverse;
         const Pair* z = &w.z[static_cast<std::size_t>(j)*kPairs];
         for (int k = 0; k < kPairs; ++k) at[k] += slope*z[k];

@@ -214,31 +214,40 @@ test_that("dense correlated selection respects a small-probability bound", {
   expect_lt(abs(.selection_native(rep(0,n),args)-n*log(w)),1e-5)
 })
 
-test_that("dense selection normalizers match one-dimensional integration", {
-  # A shared normal effect leaves independent estimates, so the normalizer is
-  # an integral of a product over that effect.
-  exact <- function(mean, sd, shared, se, crit, weights) {
-    inside <- function(z) vapply(z, function(z) {
-      upper <- pnorm(outer(se, crit), mean + shared*z, sd, lower.tail = FALSE)
-      sum(log(cbind(upper, 1) %*% (weights - c(weights[-1], 0)))) + dnorm(z, log = TRUE)
-    }, 0)
-    grid <- seq(-12, 12, length.out = 4001)
-    value <- inside(grid)
-    max(value) + log(sum(exp(value - max(value)))*(grid[2] - grid[1]))
-  }
-  compare <- function(n, mean, shared, crit, weights) {
+test_that("dense selection normalizers match sequential integration", {
+  # Autoregressive estimates are a Markov chain, so the normalizer is a sequence
+  # of one-dimensional integrals.
+  rule <- eigen(outer(1:40, 1:40, function(i, j) ifelse(abs(i - j) == 1, pmin(i, j)/sqrt(4*pmin(i, j)^2 - 1), 0)))
+  rule <- list(x = rule$values, w = 2*rule$vectors[1, ]^2)
+  compare <- function(n, mean, rho, crit, weights, control = c(512, 65536, 8, .002)) {
     se <- seq(.1, .3, length.out = n)
-    sd <- sqrt(se^2 + .1^2)
-    args <- list(rep(mean, n), as.numeric(diag(sd^2) + shared^2), se, crit, weights,
-                 as.numeric(seq_along(weights)), rep(as.numeric(length(weights)), n), c(1, 0, 512, 65536, 8, .002, 1),
-                 numeric(length(crit)))
-    abs(.selection_native(rep(0, n), args, normalizer = TRUE) - exact(rep(mean, n), sd, shared, se, crit, weights))
+    sd <- 1.2*se
+    nodes <- lapply(se, function(se) {
+      ends <- c(mean + 9*.36, sort(se*crit, decreasing = TRUE), mean - 9*.36)
+      half <- -diff(ends)/2
+      list(x = as.numeric(outer(rule$x, half) + rep(ends[-1] + half, each = 40)), w = as.numeric(outer(rule$w, half*weights)))
+    })
+    value <- rep(1, length(nodes[[n]]$x))
+    for (i in n:2) {
+      center <- mean + rho*sd[i]/sd[i - 1]*(nodes[[i - 1]]$x - mean)
+      value <- as.numeric(outer(center, nodes[[i]]$x, function(m, x) dnorm(x, m, sd[i]*sqrt(1 - rho^2))) %*% (nodes[[i]]$w*value))
+    }
+    exact <- log(sum(dnorm(nodes[[1]]$x, mean, sd[1])*nodes[[1]]$w*value))
+    args <- list(rep(mean, n), as.numeric(outer(sd, sd)*rho^abs(outer(1:n, 1:n, "-"))), se, crit, weights,
+                 as.numeric(seq_along(weights)), rep(as.numeric(length(weights)), n), c(1, 0, control, 1), numeric(length(crit)))
+    .selection_native(rep(0, n), args, normalizer = TRUE) - exact
   }
   for (n in c(6, 11)) {
-    expect_lt(compare(n, .2, .2, qnorm(.975), c(1, .3)), .003)
-    expect_lt(compare(n, .1, .3, qnorm(c(.975, .95, .5)), c(1, .6, .3, .05)), .003)
+    expect_lt(abs(compare(n, .2, .5, qnorm(.975), c(1, .3))), .003)
+    expect_lt(abs(compare(n, .1, .7, qnorm(c(.975, .95, .5)), c(1, .6, .3, .05))), .003)
     # Weights that do not decrease, and two that are equal
-    expect_lt(compare(n, .3, .1, qnorm(c(.975, .95, .5)), c(.4, 1, 1, .7)), .003)
+    expect_lt(abs(compare(n, .3, .4, qnorm(c(.975, .95, .5)), c(.4, 1, 1, .7))), .003)
+  }
+  # Doubling the points continues the same sequence, also when their number is
+  # no multiple of 64.
+  for (points in c(50, 100, 130)) {
+    expect_equal(compare(6, .2, .5, qnorm(.975), c(1, .3), c(points, 2*points, 8, 1e9)),
+                 compare(6, .2, .5, qnorm(.975), c(1, .3), c(2*points, 2*points, 8, 1e9)), tolerance = 1e-10)
   }
 })
 

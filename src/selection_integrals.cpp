@@ -502,20 +502,25 @@ bool Event::batch(const double* mu,const Gaussian& g,const std::vector<Vec>& cen
 
 // Points index*kPaths+1, ... of the Halton sequence by dimension. The first
 // blocks are kept, because every integral uses them.
-struct Halton { std::vector<std::vector<Vec>> kept; Vec last; };
-
 static const double* halton_block(const std::vector<int>& primes,int index) {
-  Halton& tables=thread_cache<Halton>();
-  const std::size_t dimension=primes.size();
-  if(tables.kept.size()<=dimension) tables.kept.resize(dimension+1);
-  auto& blocks=tables.kept[dimension];
-  auto fill=[&](Vec& out,int at) {
-    out.resize(dimension*paths::kPaths);
-    for(std::size_t i=0;i<dimension;++i) for(int k=0;k<paths::kPaths;++k) out[i*paths::kPaths+k]=radical(at*paths::kPaths+k+1,primes[i]);
-  };
-  if(index>=64) { fill(tables.last,index); return tables.last.data(); }
-  while(int(blocks.size())<=index) { blocks.emplace_back(); fill(blocks.back(),int(blocks.size())-1); }
-  return blocks[index].data();
+  constexpr int kept=64;
+  auto& blocks=thread_cache<std::array<Vec,kept+1>>();
+  Vec& block=blocks[std::min(index,kept)];
+  const std::size_t size=primes.size()*paths::kPaths;
+  if(index>=kept || block.size()<size) {
+    block.resize(size);
+    for(std::size_t i=0;i<primes.size();++i) for(int k=0;k<paths::kPaths;++k) {
+      block[i*paths::kPaths+k]=radical(index*paths::kPaths+k+1,primes[i]);
+    }
+  }
+  return block.data();
+}
+
+// Folding makes the integrand periodic in the shifted points, 0 <= t < 2.
+static double fold(double t) {
+  t-=t>=1.;
+  t=1.-std::abs(2.*t-1.);
+  return t<=0. || t>=1. ? .5 : t;
 }
 
 double Event::dense(const double *mu,const Gaussian& g) const {
@@ -529,47 +534,42 @@ double Event::dense(const double *mu,const Gaussian& g) const {
     bool batched=!best && batch(mu,g,centers,problem);
     Vec block(batched ? std::size_t(n-1)*paths::kPaths : 0);
     for(int end=int(opt_val(SelectionOpt::kInitPoints));;end=std::min(end*2,int(opt_val(SelectionOpt::kMaxPoints)))) {
-      for(;batched && count+paths::kPaths<=end;count+=paths::kPaths) {
+      while(count<end) {
         constexpr int size=paths::kPaths;
-        const double* base=halton_block(primes,count/size);
+        // The number of points need not be a multiple of the paths
+        const bool many=batched && count%size==0 && count+size<=end;
+        const double* base=many ? halton_block(primes,count/size) : nullptr;
         for(int r=0;r<rep;++r) {
-          for(int i=0;i<n-1;++i) {
-            const double by=shift(std::uint64_t(opt_val(SelectionOpt::kSeed))+std::uint64_t(r)*n+i);
-            for(int k=0;k<size;++k) {
-              double t=by+base[i*size+k];
-              t-=t>=1.;
-              t=1.-std::abs(2.*t-1.);
-              block[i*size+k]=t<=0. || t>=1. ? .5 : t;
+          double sum=-1.;
+          if(many) {
+            for(int i=0;i<n-1;++i) {
+              const double by=shift(std::uint64_t(opt_val(SelectionOpt::kSeed))+std::uint64_t(r)*n+i);
+              for(int k=0;k<size;++k) block[i*size+k]=fold(by+base[i*size+k]);
             }
+            sum=paths::sum(problem,block.data(),workspace);
+            // e.g. an underflow, which the next paths will have too
+            if(!(sum>0.)) batched=false;
           }
-          const double sum=paths::sum(problem,block.data(),workspace);
           if(sum>0.) { acc[r]=logadd(acc[r],std::log(sum)); continue; }
-          batched=false; // e.g. an underflow, which the next paths will have too
-          for(int k=0;k<size;++k) {
-            for(int i=0;i<n-1;++i) u[i]=block[i*size+k];
-            acc[r]=logadd(acc[r],centers.size()>1 ? mixture(mu,g,centers,u) : sequence(mu,g,u,0));
+          for(int k=0;k<(many ? size : 1);++k) {
+            for(int i=0;i<n-1;++i) {
+              u[i]=many ? block[i*size+k] :
+                fold(shift(std::uint64_t(opt_val(SelectionOpt::kSeed))+std::uint64_t(r)*n+i)+radical(count+k+1,primes[i]));
+            }
+            double val;
+            if(!best) val=centers.size()>1 ? mixture(mu,g,centers,u) : sequence(mu,g,u,0);
+            else {
+              // W(min rank) = W(1) + sum_j [W(j)-W(j-1)] I(min rank >= j).
+              val=W[1];
+              for(int j=2;j<=levels;++j) val+=(W[j]-W[j-1])*std::exp(sequence(mu,g,u,j));
+              if(val<0) throw std::runtime_error("Unresolved dense best-event probability");
+              val=std::log(val);
+            }
+            acc[r]=logadd(acc[r],val);
           }
         }
+        count+=many ? size : 1;
       }
-      for(int r=0;r<rep;++r) for(int k=count;k<end;++k) {
-        for(int i=0;i<n-1;++i) {
-          // Folding makes the integrand periodic in the shifted points.
-          const double t=shift(std::uint64_t(opt_val(SelectionOpt::kSeed))+std::uint64_t(r)*n+i)+radical(k+1,primes[i]);
-          u[i]=1.-std::abs(2.*(t-std::floor(t))-1.);
-          if(u[i]<=0. || u[i]>=1.) u[i]=.5;
-        }
-        double val;
-        if(!best) val=centers.size()>1 ? mixture(mu,g,centers,u) : sequence(mu,g,u,0);
-        else {
-          // W(min rank) = W(1) + sum_j [W(j)-W(j-1)] I(min rank >= j).
-          val=W[1];
-          for(int j=2;j<=levels;++j) val+=(W[j]-W[j-1])*std::exp(sequence(mu,g,u,j));
-          if(val<0) throw std::runtime_error("Unresolved dense best-event probability");
-          val=std::log(val);
-        }
-        acc[r]=logadd(acc[r],val);
-      }
-      count=end;
       const double shift=*std::max_element(acc.begin(),acc.end());
       if(std::isfinite(shift)) {
         double mean=0, ss=0;
