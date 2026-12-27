@@ -76,7 +76,7 @@ process-local cache. Each component may use the available budget. The
 automatic limit is the smaller of one quarter of available memory and
 4 GiB. Set \code{selection.cache_max_bytes} to zero to disable caching.
 With \code{selection.cache_retain = TRUE}, the fitted object stores the
-cache from each worker. Saved entries increase memory use and file size.
+cache. Saved entries increase memory use and file size.
 Compatible entries are restored when extending a fit, within the current
 byte limit. Removing the saved cache preserves the posterior and sampler
 reports.

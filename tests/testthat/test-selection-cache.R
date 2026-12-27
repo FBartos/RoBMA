@@ -73,7 +73,7 @@ test_that("a portable cache is optional and disposable across chain extension", 
   expect_gt(selection_sampler_info(fit=f)$samplers,0)
   expect_gt(length(state[[1L]]$entries),0)
   original <- selection_cache_info(component="exact")$entries
-  .begin_normalizers(state,list(bytes=65536),1)
+  .begin_normalizers(state,list(bytes=65536))
   expect_equal(selection_cache_info(component="exact")$entries,original)
   stripped <- remove_selection_cache(saved)
   expect_null(.analysis(stripped)$fit$execution$module_state)

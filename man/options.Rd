@@ -27,8 +27,8 @@ contr.independent(n, contrasts = TRUE)
 }
 \details{
 A call validates all supplied options before changing session defaults.
-\code{silent} controls fitting progress. Set \code{jags.worker_output}
-to an existing directory's log file path to append parallel worker output.
+\code{silent} controls fitting progress. Parallel
+chains run in threads, so \code{jags.worker_output} has no effect anymore.
 \code{selection.cache_retain} stores compatible exact normalizers with
 the fit for subsequent extension. See \code{\link{selection_cache_info}}. \code{max_cores} limits parallel
 analysis. \code{native_threads} limits simultaneous posterior rows in

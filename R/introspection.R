@@ -225,15 +225,15 @@ selection_cache_info <- function(clear = FALSE, component = c("all", "exact", "c
 }
 
 # Fit-scoped state is exchanged separately from the graph and its
-# parameters. Each PSOCK worker gets its own share of the byte budget.
+# parameters.
 .selection_lifecycle <- function(spec) {
   if (is.null(spec$selection)) return(NULL)
   list(begin=.begin_normalizers, end=.end_normalizers,
        config=list(bytes=.cache_budget(), retain=RoBMA.get_option("selection.cache_retain")))
 }
 
-.begin_normalizers <- function(previous, config, workers) {
-  .Call(C_rm_selection_cache, floor(config$bytes/workers), TRUE)
+.begin_normalizers <- function(previous, config) {
+  .Call(C_rm_selection_cache, config$bytes, TRUE)
   for (state in previous) {
     if (!is.null(state) && identical(state$format,1L) &&
         identical(state$endian,.Platform$endian) && config$bytes > 0) {
