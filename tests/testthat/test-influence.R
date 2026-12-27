@@ -68,7 +68,15 @@ test_that("residuals and leverages remain available for sparse designs", {
   clustered <- fit(d, mods = ~ f, cluster = d$g, seed = 48L)
   z <- stats::rstandard(clustered)$z
   expect_equal(z[1L], z[5L], tolerance = 1e-6)
-  expect_true(all(is.finite(stats::rstandard(clustered, conditioning_depth = "estimate")$resid)))
+  estimate <- stats::rstandard(clustered, conditioning_depth = "estimate")
+  expect_identical(unlist(estimate[1L, ], use.names = FALSE), c(0, 0, NA))
+  expect_true(all(is.finite(estimate$z[-1L])))
+  # The same holds for a covariate of one cluster that nearly cancels the variance
+  near <- data.frame(y = d$y, se = sqrt(c(.02, .04, .09, .01, .04, .09, .0225, .0625)), g = d$g,
+                     x = c(1, 0, 0, 0, .3333333, 0, 0, 0))
+  z <- stats::rstandard(fit(near, mods = ~ x, cluster = near$g, seed = 5L, prior_heterogeneity = prior("point", list(.2)),
+                            prior_heterogeneity_allocation = prior("point", list(.5))))$z
+  expect_equal(z[1L], z[5L], tolerance = 1e-6)
   # No column of the design is left
   empty <- fit(d[d$trt == 0, ], mods = ~ 0 + trt, standardize_continuous_predictors = FALSE, seed = 5L)
   expect_equal(unname(stats::hatvalues(empty)), numeric(6L))

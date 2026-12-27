@@ -586,6 +586,24 @@ extern "C" SEXP rm_mv_gls_geometry(SEXP y_s, SEXP V_s, SEXP kernels_s, SEXP weig
   std::vector<double> tmp_b(max_k);
   std::vector<double> tmp_b2(max_k);
   std::vector<double> Av(static_cast<std::size_t>(max_k) * max_k);
+  std::vector<double> coef(p), gap(N);
+
+  // |a|^2 - |Q^T a|^2 for a row a of the block. When the two nearly cancel, as
+  // for a factor level observed once, sum the squares of a - Q Q^T a instead.
+  auto projected = [&](const BlockSlice& sl, const double* a, int stride, int size, double full) {
+    double value = full;
+    for (int col = 0; col < p; ++col) value -= coef[col] * coef[col];
+    if (value > 1e-6 * full) return value;
+    std::fill(gap.begin(), gap.end(), 0.0);
+    for (int c = 0; c < size; ++c) gap[sl.rows[c]] = a[c * stride];
+    for (int col = 0; col < p; ++col) {
+      const double* qcol = Qz.data() + static_cast<std::size_t>(col) * N;
+      for (int r = 0; r < N; ++r) gap[r] -= coef[col] * qcol[r];
+    }
+    value = 0.0;
+    for (double g : gap) value += g * g;
+    return value;
+  };
 
   for (int ii = 0; ii < n_idx; ++ii) {
     if ((ii & 255) == 0) R_CheckUserInterrupt();
@@ -732,17 +750,20 @@ extern "C" SEXP rm_mv_gls_geometry(SEXP y_s, SEXP V_s, SEXP kernels_s, SEXP weig
     }
     for (int r = 0; r < N; ++r) {
       double fit_r = 0.0;
-      double u2 = 0.0;
-      for (int col = 0; col < p; ++col) {
-        const double u_rc = U[r + static_cast<std::size_t>(col) * N];
-        fit_r += u_rc * wy[col];
-        u2 += u_rc * u_rc;
-      }
+      for (int col = 0; col < p; ++col) fit_r += U[r + static_cast<std::size_t>(col) * N] * wy[col];
       resid[r] = y[r] - fit_r;
-      v_vec[r] = diag_M[r] - u2;
     }
 
-    if (depth_est) {
+    if (!depth_est) {
+      for (int b = 0; b < B; ++b) {
+        const auto& sl = blocks[b];
+        for (int r = 0; r < sl.k; ++r) {
+          const int gr = sl.rows[r];
+          for (int col = 0; col < p; ++col) coef[col] = U[gr + static_cast<std::size_t>(col) * N];
+          v_vec[gr] = projected(sl, L_blocks[b].data() + r * sl.k, 1, r + 1, diag_M[gr]);
+        }
+      }
+    } else {
       for (int b = 0; b < B; ++b) {
         const auto& sl = blocks[b];
         const int k = sl.k;
@@ -772,18 +793,20 @@ extern "C" SEXP rm_mv_gls_geometry(SEXP y_s, SEXP V_s, SEXP kernels_s, SEXP weig
             Av[r * k + c] = s / Lb[r * k + r];
           }
         }
-        // v[r] = colSums(Av^2)[r] - rowSums((V_b * W_b)^2)[r]
+        // v[r] = colSums(Av^2)[r] - rowSums((V_b * W_b)^2)[r]. A level observed
+        // once leaves no residual here when V is diagonal in its row.
         for (int r = 0; r < k; ++r) {
           double term1 = 0.0;
           for (int t = 0; t < k; ++t) term1 += Av[t * k + r] * Av[t * k + r];
-          double term2 = 0.0;
           for (int col = 0; col < p; ++col) {
             const double* wcol = W.data() + static_cast<std::size_t>(col) * N;
-            double sw = 0.0;
-            for (int c = 0; c < k; ++c) sw += sl.Vb[r * k + c] * wcol[sl.rows[c]];
-            term2 += sw * sw;
+            coef[col] = 0.0;
+            for (int c = 0; c < k; ++c) coef[col] += sl.Vb[r * k + c] * wcol[sl.rows[c]];
           }
-          v_vec[sl.rows[r]] = term1 - term2;
+          v_vec[sl.rows[r]] = projected(sl, Av.data() + r, k, k, term1);
+          int nz = 0;
+          for (int c = 0; c < k; ++c) nz += sl.Vb[r * k + c] != 0.0;
+          single_nz[sl.rows[r]] = (nz == 1) ? 1 : 0;
         }
       }
       resid.swap(resid_est);

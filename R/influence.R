@@ -198,11 +198,8 @@ vif.default <- function(object, ...) {
       }
       next
     }
-    # Residuals of weighted fits and at the cluster depth need the full
-    # projection. So do clustered fits with a level observed once, where the
-    # variance of that residual almost cancels.
-    if (!is.null(a$V) || (rank > 0L && (!residuals || (
-      all(w == 1) && depth != "cluster" && (independent || !any(rows_exact)))))) {
+    # Residual variances of weighted fits and at the cluster depth stay below.
+    if (!is.null(a$V) || (rank > 0L && (!residuals || (all(w == 1) && depth != "cluster")))) {
       input <- .marginal_inputs(a)
       # The projection does not depend on the units of the columns
       basis <- sweep(basis, 2L, apply(abs(basis), 2L, max), "/")
@@ -259,7 +256,7 @@ vif.default <- function(object, ...) {
         if (depth == "cluster") A <- (identity - cov$between %*% cov$P) %*% A
         residual <- drop(A %*% a$y)
         v <- rowSums((A %*% cov$M) * A)
-        exact <- rows_exact & (rank == k | rowSums(cov$M != 0) == 1L)
+        exact <- rows_exact & (rank == k | rowSums((if (depth == "estimate") cov$V else cov$M) != 0) == 1L)
       }
       residual[exact] <- v[exact] <- 0
       if (any(!is.finite(v)) || any(v[!exact] <= 0)) .unsupported("Unresolved GLS residual variance")
