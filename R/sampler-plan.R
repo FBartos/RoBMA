@@ -404,7 +404,9 @@
            group_factor = if (local$diag_K) local$g_sqrt else local$L, loading = "tau",
            factor = paste0("contextLC", j, "[]"), covariance = Filter(free, parameters))
     } else if (!is.null(member) || !is.null(known)) {
-      list(innovations = nodes(1L), design = matrix(1, length(spec$y), 1L), leaf = j,
+      # A block of a custom allocation can share its variance with others.
+      gate <- if (!length(spec$mv$component_plan$gates)) spec$mv$switches[j]
+      list(innovations = nodes(1L), design = matrix(1, length(spec$y), 1L), leaf = j, gate = if (length(gate)) unname(gate),
            group = if (is.null(member)) known$index else member, group_factor = known$L, loading = paste0("retScale", j))
     }
   })
@@ -430,7 +432,16 @@
   if (!length(blocks)) return(NULL)
   tree <- .variance_tree(spec, free)
   if (is.null(tree)) blocks <- lapply(blocks, function(block) block[names(block) != "leaf"])
-  list(scale = tree, blocks = blocks, hold = spec$sampler_policy$sampler.probabilities)
+  # Effects of the same groups, such as species with and without a phylogeny.
+  # A switch that several blocks share stays as it is.
+  pairs <- if (!is.null(tree) && !length(spec$mv$component_plan$gates)) {
+    single <- which(vapply(blocks, function(block) is.null(block$factor), TRUE))
+    Filter(function(pair) identical(blocks[[pair[1L]]]$group, blocks[[pair[2L]]]$group),
+           if (length(single) > 1L) utils::combn(single, 2L, simplify = FALSE))
+  }
+  shared <- unique(spec$mv$switches[duplicated(spec$mv$switches)])
+  list(scale = tree, blocks = blocks, pairs = pairs,
+       hold = c(spec$sampler_policy$sampler.probabilities, unname(unlist(model$gates[shared]))))
 }
 
 .declare_samplers <- function(spec, working = NULL) {

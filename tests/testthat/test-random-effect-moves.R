@@ -75,6 +75,43 @@ test_that("joint moves of random effects keep the posterior", {
   }
 })
 
+test_that("effects of the same groups move jointly with their inclusion", {
+  previous <- RoBMA.options()["sampler.joint"]
+  on.exit(do.call(RoBMA.options, previous))
+  d <- .moves_data()
+  d$relative <- d$study
+  R <- .8^abs(outer(1:8, 1:8, "-"))
+  dimnames(R) <- list(1:8, 1:8)
+  fit <- function(random = list(~ 1 | study, ~ 1 | relative), sample = 60L, chains = 1L, ...) {
+    RoBMA.mv(yi = y, sei = se, random = random, R = list(relative = R), data = d, measure = "SMD",
+      effect_direction = "positive", prior_bias = prior_weightfunction(steps = .05), prior_bias_null = NULL, chains = chains,
+      sample = sample, burnin = 200, adapt = 200, seed = 1, silent = TRUE, convergence_checks = NULL, ...)
+  }
+  pairs <- function(fit) fit$analysis$model$sampler_plan_spec$effects$pairs
+  small <- pairs(fit())
+  expect_length(small, 1L)
+  expect_identical(small[[1L]]$blocks, 1:2)
+  expect_identical(small[[1L]]$free, c(1L, 1L))
+  expect_length(pairs(fit(list(~ 1 | site, ~ 1 | relative))), 0L)
+  # The switch of a nested formula also removes the effects of the estimates.
+  nested <- fit(list(~ 1 | study/es, ~ 1 | relative))
+  expect_identical(pairs(nested)[[1L]]$free, c(0L, 1L))
+  single <- .moves_fit(list(~ 1 | study, ~ 1 | site), R = list(site = R[1:4, 1:4]))
+  expect_length(pairs(single), 0L)
+
+  draws <- lapply(c("auto", "off"), function(joint) {
+    RoBMA.options(sampler.joint = joint)
+    a <- fit(sample = 8000L, chains = 2L)$analysis
+    x <- as.matrix(a$draws)
+    x[, c("mu_intercept", grep("^(tau|topshare)", colnames(x), value = TRUE), grep("Gate", colnames(x), value = TRUE))]
+  })
+  chain <- rep(1:2, each = 8000L)
+  for (j in colnames(draws[[1L]])) {
+    error <- sqrt(sum(vapply(draws, function(x) BayesTools::bt_mean_mcse(x[, j], chain)^2, 1)))
+    expect_lt(abs(mean(draws[[1L]][, j]) - mean(draws[[2L]][, j])), 4*error, label = j)
+  }
+})
+
 test_that("normal models sample the variance components of integrated effects", {
   previous <- RoBMA.options()["sampler.joint"]
   on.exit(do.call(RoBMA.options, previous))
