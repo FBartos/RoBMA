@@ -4560,6 +4560,7 @@ extern "C" SEXP rm_selection_step(SEXP mu_s, SEXP sd_s, SEXP edges_s, SEXP weigh
   SEXP out_s = PROTECT(Rf_allocMatrix(REALSXP, n, mass_only ? 1 : 5));
   double* out = REAL(out_s);
   for (int i = 0; i < n; ++i) {
+    if ((i & 4095) == 4095) R_CheckUserInterrupt();
     const double s = sd[n_sd == 1 ? 0 : i];
     const LogTails z(has_limit ? (limit - mu[i]) / s : 0.0);
     double mass = R_NegInf, lower = R_NegInf, upper = R_NegInf;
@@ -4660,8 +4661,14 @@ extern "C" SEXP rm_mv_vif(SEXP V_s, SEXP kernels_s, SEXP weights_s, SEXP tau_s, 
         if (INTEGER(cols)[c] < 1 || INTEGER(cols)[c] > p) Rf_error("Invalid term in rm_mv_vif.");
       }
     }
+    for (int s = 1; s < 3; ++s) {
+      if (Rf_length(VECTOR_ELT(term, 0)) + Rf_length(VECTOR_ELT(term, s)) > p) Rf_error("Invalid term in rm_mv_vif.");
+    }
   }
   const int n_total = Rf_nrows(weights_s);
+  for (int ii = 0; ii < n_idx; ++ii) {
+    if (idx[ii] < 1 || idx[ii] > n_total) Rf_error("Draw index out of bounds in rm_mv_vif.");
+  }
   const MvInputs mv = parse_mv_inputs(n_total, N, V_s, kernels_s, weights_s, tau_s, owner_s);
   const std::vector<BlockSlice> blocks = slice_blocks(mv, part_s);
   int max_k = 1;
@@ -4687,7 +4694,6 @@ extern "C" SEXP rm_mv_vif(SEXP V_s, SEXP kernels_s, SEXP weights_s, SEXP tau_s, 
   for (int ii = 0; ii < n_idx; ++ii) {
     if ((ii & 255) == 0) R_CheckUserInterrupt();
     const int i = idx[ii] - 1;
-    if (i < 0 || i >= n_total) Rf_error("Draw index out of bounds in rm_mv_vif.");
     for (const auto& sl : blocks) {
       const int k = sl.k;
       assemble_block_cov(mv, sl, i, true, M.data(), tau_buf.data());

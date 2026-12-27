@@ -198,10 +198,14 @@ vif.default <- function(object, ...) {
       }
       next
     }
-    # Residual variances of weighted fits and at the cluster depth stay below.
-    if (!is.null(a$V) || !residuals || (all(w == 1) && depth != "cluster")) {
+    # Residuals of weighted fits and at the cluster depth need the full
+    # projection. So do clustered fits with a level observed once, where the
+    # variance of that residual almost cancels.
+    if (!is.null(a$V) || (rank > 0L && (!residuals || (
+      all(w == 1) && depth != "cluster" && (independent || !any(rows_exact)))))) {
       input <- .marginal_inputs(a)
-      storage.mode(basis) <- "double"
+      # The projection does not depend on the units of the columns
+      basis <- sweep(basis, 2L, apply(abs(basis), 2L, max), "/")
       res_cpp <- .Call(
         C_rm_mv_gls_geometry,
         as.double(a$y), input$V, input$kernels, input$weights, tau, input$owner, input$partition, basis,
@@ -238,6 +242,7 @@ vif.default <- function(object, ...) {
         leverage <- rowSums(X * PX)
       }
       totals[, "hat"] <- totals[, "hat"] + leverage
+      if (!residuals) next
       if (independent) {
         residual <- qr.resid(factor, scale * a$y) / scale
         # Fitting powers w alter the projection but not Var(y).

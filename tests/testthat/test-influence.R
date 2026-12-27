@@ -57,6 +57,24 @@ test_that("clustered diagnostics agree with the dense marginal covariance", {
   }
 })
 
+test_that("residuals and leverages remain available for sparse designs", {
+  d <- data.frame(y = c(-.2, .3, .04, .18, -.15, .22, .4, .1), se = c(.1, .2, .3, .1, .2, .3, .15, .25),
+                  g = rep(1:4, 2), trt = c(0, 0, 0, 0, 0, 0, 1, 1), f = factor(c("a", "b", "b", "c", "b", "c", "c", "c")))
+  fit <- function(data, ...) {
+    do.call(brma, list(yi = data$y, sei = data$se, data = data, measure = "SMD", chains = 1L, sample = 60L,
+                       burnin = 100L, adapt = 500L, convergence_checks = NULL, silent = TRUE, ...))
+  }
+  # The first estimate is the only one of its level and shares a cluster with the fifth
+  clustered <- fit(d, mods = ~ f, cluster = d$g, seed = 48L)
+  z <- stats::rstandard(clustered)$z
+  expect_equal(z[1L], z[5L], tolerance = 1e-6)
+  expect_true(all(is.finite(stats::rstandard(clustered, conditioning_depth = "estimate")$resid)))
+  # No column of the design is left
+  empty <- fit(d[d$trt == 0, ], mods = ~ 0 + trt, standardize_continuous_predictors = FALSE, seed = 5L)
+  expect_equal(unname(stats::hatvalues(empty)), numeric(6L))
+  expect_equal(stats::rstandard(empty)$resid, d$y[1:6])
+})
+
 test_that("step-weighted normal rows match numerical integration", {
   edges <- c(Inf, .4, .1, -.2, -Inf)
   mu <- c(-.3, .05, .6)
