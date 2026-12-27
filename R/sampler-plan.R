@@ -364,13 +364,15 @@
       id = if (split == "rho") "rho" else paste0(split, "share", k))))
   }
   if (!all(vapply(shares, function(share) free(share$id), TRUE))) return(NULL)
+  # Constant factors of the variances
+  weights <- vapply(paths, function(path) prod(vapply(path, function(step) if (is.null(step$multiplier)) 1 else step$multiplier, 1)), 1)
   signs <- matrix(0L, length(paths), length(shares))
   for (j in seq_along(paths)) for (step in paths[[j]]) for (k in seq_along(shares)) {
     if (shares[[k]]$split == step$id && shares[[k]]$index <= step$index) {
       signs[j, k] <- if (shares[[k]]$index == step$index) 1L else -1L
     }
   }
-  list(root = "tau", shares = vapply(shares, function(share) share$id, ""), paths = signs)
+  list(root = "tau", shares = vapply(shares, function(share) share$id, ""), paths = signs, weights = weights)
 }
 
 # The variance components of a normal model that integrates all random effects.
@@ -423,7 +425,7 @@
 
 # Joint moves of fixed effects, variances and correlations with the sampled
 # random effects. They leave the likelihood unchanged.
-.random_effect_moves <- function(spec) {
+.random_effect_moves <- function(spec, working = NULL) {
   model <- spec$model
   if (!is.null(spec$random_backend) || !is.null(spec$component_scale) || !is.null(spec$scale) ||
       length(model$modifiers) || length(model$aliases)) return(NULL)
@@ -432,18 +434,19 @@
   if (!length(blocks)) return(NULL)
   tree <- .variance_tree(spec, free)
   if (is.null(tree)) blocks <- lapply(blocks, function(block) block[names(block) != "leaf"])
-  own_switches <- !is.null(tree) && !length(spec$mv$component_plan$gates)
+  own_switches <- !is.null(tree) && all(tree$weights == 1) && !length(spec$mv$component_plan$gates)
   if (own_switches && length(spec$mv$switches)) tree$gates <- unname(spec$mv$switches)
   # Two effects can trade variance, and also their inclusion if they have the same
-  # groups, such as species with and without a phylogeny. A switch that several
-  # blocks share stays as it is.
+  # groups, such as species with and without a phylogeny.
   pairs <- if (own_switches) {
     single <- which(vapply(blocks, function(block) is.null(block$factor), TRUE))
     if (length(single) > 1L) utils::combn(single, 2L, simplify = FALSE)
   }
-  shared <- unique(spec$mv$switches[duplicated(spec$mv$switches)])
   list(scale = tree, blocks = blocks, pairs = pairs,
-       hold = c(spec$sampler_policy$sampler.probabilities, unname(unlist(model$gates[shared]))))
+       working = if (own_switches && identical(working[["prec"]], "prec[]") && identical(working$predictor, "selectedMean")) {
+         list(y = spec$y, mean = "selectedMean[]", precision = "prec[]")
+       },
+       hold = spec$sampler_policy$sampler.probabilities)
 }
 
 .declare_samplers <- function(spec, working = NULL) {
@@ -488,7 +491,7 @@
   }
   sites <- .location_transport(spec,sites,groups,working)
   spec$model <- BayesTools::bt_sampler_program(model, groups, sites, gaussian = gaussian,
-    effects = if (is.null(gaussian) && policy$sampler.joint != "off") .random_effect_moves(spec),
+    effects = if (is.null(gaussian) && policy$sampler.joint != "off") .random_effect_moves(spec, working),
     namespace = "RoBMA", modules = "RoBMA", inactive_likelihood_invariant = TRUE,
     branches = length(spec$bias$kind), grid = policy$selection.coarse_grid,
     rules = policy$selection.coarse_max_rules, min_acceptance = policy$selection.coarse_min_acceptance)
