@@ -652,7 +652,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   lapply(split(seq_along(rows), key), function(positions) {
     id <- key[positions[1L]]
     if (id != "location") {
-      column <- a$bias$sign * !a$bias$exempt * (if (id == "PET") a$se else a$se^2)
+      column <- a$bias$sign * (!a$bias$exempt) * (if (id == "PET") a$se else a$se^2)
       design <- cbind(design, column)
       terms <- c(terms, id)
       colnames(design)[ncol(design)] <- id
