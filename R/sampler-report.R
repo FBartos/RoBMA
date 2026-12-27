@@ -1,5 +1,5 @@
 # Worker records contain only integers and transition-time readouts.
-# Reconstruct chain indices in the contiguous order of parLapply chunks.
+# Reconstruct chain indices in the order of the JAGS sessions.
 .sampler_details <- function(a) {
   runs <- a$fit$execution$reports
   if (!length(runs) || !length(a$sampler_plan)) return(list())
