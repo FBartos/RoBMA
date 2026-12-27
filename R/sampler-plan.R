@@ -264,7 +264,7 @@
           if (!cf$diag_K && length(ids) >= 16L) {
             nodes <- paste0("auxiliary", ids)
             if (all(nodes %in% available)) assign_group("EllipticalSlice", nodes)
-          } else if (cf$diag_K && cf$p >= 4L) {
+          } else if (cf$diag_K && cf$coefficients >= 4L) {
             for (g in seq_len(cf$G)) {
               cols_g <- (g - 1L) * cf$p + seq_len(cf$p)
               nodes <- paste0("auxiliary", ids[cols_g])

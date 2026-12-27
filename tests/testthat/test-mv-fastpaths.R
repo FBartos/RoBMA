@@ -92,6 +92,31 @@ test_that("covariance kernels with the same coefficient are merged", {
   expect_length(un$graph$data$contextCK1, levels^2 * levels * (levels + 1L) / 2L)
 })
 
+test_that("exchangeable coefficients that a group does not observe need no innovations", {
+  df <- data.frame(study = factor(c(1, 1, 2, 2, 3, 3, 3, 3)), arm = factor(c("a", "b", "c", "e", "b", "d", "e", "e"), letters[1:5]),
+                   y = seq(-.2, .5, length.out = 8L), se = .2)
+  plan <- function(random, studies = diag(3), ...) {
+    analysis <- bselmodel.mv(yi = y, sei = se, random = random, data = df, measure = "SMD", steps = .05,
+                             only_priors = TRUE, silent = TRUE, ...)$analysis
+    s <- analysis$selection
+    local <- s$coef_factor[[1L]]
+    weight <- seq(1, .4, length.out = length(unique(s$expressions)))[match(s$expressions, unique(s$expressions))]
+    total <- function(kernels) Reduce("+", Map(`*`, kernels, weight))
+    expect_equal(tcrossprod(local$Z %*% total(local$C_basis), local$Z) * studies[local$index, local$index],
+                 total(s$kernels), tolerance = 1e-14, ignore_attr = TRUE)
+    c(local$p, length(analysis$latent$indices$context1))
+  }
+  # The third study observes three of the five arms
+  expect_equal(plan(~ cs(arm | study)), c(3, 9))
+  # Arms with their own standard deviations or an order keep their places
+  expect_equal(plan(~ hcs(arm | study)), c(5, 15))
+  expect_equal(plan(~ un(arm | study)), c(5, 15))
+  # Correlated studies share the coefficients of each arm
+  R <- .3 + .7 * diag(3)
+  dimnames(R) <- list(1:3, 1:3)
+  expect_equal(plan(~ cs(arm | study), R, R = list(study = R))[1L], 5)
+})
+
 test_that("drmmv_eig2, drmmv_grouped, and rmblockchol/drmmvchol match exact multivariate normal targets", {
   set.seed(5)
   sizes <- c(4L, 5L, 3L, 4L)
