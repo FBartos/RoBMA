@@ -1,5 +1,7 @@
 // Out-of-line selection normalizer integrals, surrogate proposals, and cache singleton.
 #include "selection_event.h"
+#include "thread_cache.h"
+#include <array>
 
 namespace rm::sel {
 
@@ -804,7 +806,7 @@ std::string Event::cache_key(const double* mu,const double* cov,const rm::Grid* 
 
 
 const Vec& proposal_points(int dimension) {
-    thread_local std::vector<Vec> tables;
+    auto& tables = thread_cache<std::vector<Vec>>();
     if(int(tables.size())<=dimension) tables.resize(dimension+1);
     Vec& points=tables[dimension];
     if(points.empty()) {
@@ -1484,7 +1486,7 @@ double Event::proposal_nested(const double* mu, const double* cov, const NestedP
 
 
 const Event::SelectedCovEntry& Event::cached_cov(const double* cov) const {
-    thread_local SelectedCovEntry slots[32];
+    auto& slots = thread_cache<std::array<SelectedCovEntry, 32>>();
     const std::uint64_t sig = cov_sig(n, cov, se);
     SelectedCovEntry& e = slots[sig & 31u];
     const std::size_t nn = static_cast<std::size_t>(n) * static_cast<std::size_t>(n);

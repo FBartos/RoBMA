@@ -15,10 +15,10 @@ RoBMA fits and extends through `BayesTools::JAGS_fit()` and
 `BayesTools::JAGS_extend()` using the JAGS 5 backend. The `brma` object's
 `fit` component holds a `BayesTools_fit`. Use its coda methods for draws,
 preserving within-chain timing and chain-major row order. BayesTools owns
-the chain states, model reconstruction, adaptation and worker lifecycle.
+the chain states, model reconstruction, adaptation and the threads of parallel chains.
 RoBMA forwards the JASP progress flag and subgroup label to BayesTools.
 Progress ticks within a sampling run share its adaptation and its selection
-sampler report, including when chains run on parallel workers.
+sampler report, including when chains run in parallel.
 
 ## Formula ownership
 

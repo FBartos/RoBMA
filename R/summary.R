@@ -32,16 +32,19 @@
   if (length(chain) != length(x)) .invalid("Chain indices must follow the retained draws.")
   if (length(x) < 4L || all(x == x[1L])) return(out)
   traces <- split(as.numeric(x), chain)
-  if (length(unique(lengths(traces))) != 1L || length(traces[[1L]]) < 4L) return(out)
-  series <- coda::mcmc.list(lapply(traces, coda::mcmc))
+  n <- length(traces[[1L]])
+  if (length(unique(lengths(traces))) != 1L || n < 4L) return(out)
   diagnostic <- function(value) {
     number <- tryCatch(as.numeric(value), error = function(e) NA_real_)
     if (length(number) == 1L && is.finite(number)) number else NA_real_
   }
-  out["MCMC_error"] <- diagnostic(summary(series)$statistics[4L])
+  # The time-series error and the effective size of coda from one spectrum
+  spectrum <- tryCatch(vapply(traces, function(y) coda::spectrum0.ar(y)$spec, 0), error = function(e) NA_real_)
+  out["MCMC_error"] <- diagnostic(sqrt(mean(spectrum) / length(x)))
   out["MCMC_SD_error"] <- out["MCMC_error"] / stats::sd(x)
-  out["ESS"] <- diagnostic(coda::effectiveSize(series))
+  out["ESS"] <- diagnostic(sum(ifelse(spectrum == 0, 0, n * vapply(traces, stats::var, 0) / spectrum)))
   if (length(traces) > 1L) {
+    series <- coda::mcmc.list(lapply(traces, coda::mcmc))
     out["R_hat"] <- diagnostic(coda::gelman.diag(series, autoburnin = FALSE,
                                                  multivariate = FALSE)$psrf[1L, 1L])
   }

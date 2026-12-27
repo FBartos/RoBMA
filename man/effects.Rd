@@ -83,7 +83,7 @@ inequalities on the same scalar quantity.}
 \item{recompute}{Recompute stored results or drop them.}
 \item{convergence_checks}{Optional new convergence thresholds.}
 \item{formula., slab, autofit_control, parallel, cores, silent, evaluate}{Update study labels and execution settings or extend the existing
-fit in one process or on parallel workers. Without \code{sample_extend},
+fit in turn or in parallel threads. Without \code{sample_extend},
 settings changes leave the draws and existing results intact. Partial
 control lists override only the named settings. Keep \code{formula.}
 null and \code{evaluate} true.}

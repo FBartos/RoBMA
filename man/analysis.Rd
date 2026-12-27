@@ -329,13 +329,13 @@ available to likelihood and evidence calculations. Integrated random
 effects have no sampled group means. For those sources omit the override
 or use \code{"centered"} or \code{"noncentered"}.}
 \item{sample, burnin, adapt, chains, thin}{Retained draws, burn-in draws, adaptation draws, number of chains and thinning.}
-\item{parallel, autofit, autofit_control}{Run chains in separate processes, extend sampling on failed convergence checks and specify the extension limits.}
+\item{parallel, autofit, autofit_control}{Run chains in parallel threads, extend sampling on failed convergence checks and specify the extension limits.}
 \item{convergence_checks}{Thresholds supplied by \code{set_convergence_checks()}.}
 \item{max_Rhat, min_ESS, max_error, max_SD_error}{Maximum scale reduction statistic, minimum effective sample size, maximum absolute and relative Monte Carlo error. NULL disables the corresponding check.}
 \item{check_indicators, monitor, allow_not_assessable}{Check gates, select coordinates or tolerate unavailable diagnostics.}
 \item{seed}{Optional integer seed.}
 \item{silent}{Suppress sampler progress.}
-\item{...}{Use only_data or only_priors to inspect the request, or cores to limit parallel workers.
+\item{...}{Use only_data or only_priors to inspect the request, or cores to limit the number of threads.
 When predictor tables share a name with different values, the flat
 \code{only_data} result gives precedence to outcome fields, then moderators.
 A warning identifies conflicts. Inspect the \code{predictor_inputs} attribute
