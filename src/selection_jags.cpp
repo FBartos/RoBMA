@@ -989,6 +989,7 @@ class MvTree final: public jags::VectorDist {
   struct Cache {
     bool ready = false, valid = false;
     int m = 0, nodes = 0, studies = 0;
+    std::size_t following = 0;
     Vec data, d_inv, rhs;
     double w[4] = {}, logdet = 0.0;
     std::vector<int> study, tip, parent, branch, cell;
@@ -1109,27 +1110,31 @@ public:
   unsigned long length(const Index& len) const override { return len[0]; }
   double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
     const int m = static_cast<int>(len[0]), nodes = static_cast<int>(len[4]);
-    // One entry per block of the model, visited in turn. The limit on their
-    // work is twice what .grouped_graph() admits for one model.
+    // One entry per block of the model. Blocks are visited in turn, so try the
+    // entry that followed the last one before; entries of earlier models stay.
+    // size is in units of 4 bytes, and its limit exceeds what .grouped_graph()
+    // admits for one model.
     thread_local std::vector<Cache> slots;
-    thread_local std::size_t at = 0;
-    thread_local double work = 0.0;
-    std::size_t tried = 0;
-    for (; tried < slots.size(); ++tried, ++at) {
-      if (at >= slots.size()) at = 0;
-      if (same(slots[at], p, m, nodes)) break;
-    }
-    if (tried == slots.size()) {
-      if (work > 2e7) {
-        std::vector<Cache>().swap(slots);
-        work = 0.0;
+    thread_local std::size_t last = 0;
+    thread_local double size = 0.0;
+    std::size_t at = slots.empty() ? 0 : slots[last].following;
+    if (at >= slots.size() || !same(slots[at], p, m, nodes)) {
+      at = 0;
+      while (at < slots.size() && !same(slots[at], p, m, nodes)) ++at;
+      if (at == slots.size()) {
+        if (size > 2e7) {
+          std::vector<Cache>().swap(slots);
+          last = at = 0;
+          size = 0.0;
+        }
+        slots.emplace_back();
+        build(slots[at], p, m, nodes);
+        size += slots[at].matrix.work + 40.0 * (m + nodes);
       }
-      at = slots.size();
-      slots.emplace_back();
-      build(slots[at], p, m, nodes);
-      work += slots[at].matrix.work + m + nodes;
+      slots[last].following = at;
     }
-    Cache& c = slots[at++];
+    last = at;
+    Cache& c = slots[at];
     if (!c.valid || c.w[0] != p[6][0] || c.w[1] != p[7][0] || c.w[2] != p[8][0] || c.w[3] != p[9][0]) {
       for (int j = 0; j < 4; ++j) c.w[j] = p[6 + j][0];
       c.valid = factor(c, p);
