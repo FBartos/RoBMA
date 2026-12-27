@@ -75,7 +75,7 @@ test_that("joint moves of random effects keep the posterior", {
   }
 })
 
-test_that("effects of the same groups move jointly with their inclusion", {
+test_that("two effects trade their variance, and their inclusion within the same groups", {
   previous <- RoBMA.options()["sampler.joint"]
   on.exit(do.call(RoBMA.options, previous))
   d <- .moves_data()
@@ -92,12 +92,12 @@ test_that("effects of the same groups move jointly with their inclusion", {
   expect_length(small, 1L)
   expect_identical(small[[1L]]$blocks, 1:2)
   expect_identical(small[[1L]]$free, c(1L, 1L))
-  expect_length(pairs(fit(list(~ 1 | site, ~ 1 | relative))), 0L)
+  expect_true(small[[1L]]$same)
+  expect_false(pairs(fit(list(~ 1 | site, ~ 1 | relative)))[[1L]]$same)
   # The switch of a nested formula also removes the effects of the estimates.
   nested <- fit(list(~ 1 | study/es, ~ 1 | relative))
   expect_identical(pairs(nested)[[1L]]$free, c(0L, 1L))
-  single <- .moves_fit(list(~ 1 | study, ~ 1 | site), R = list(site = R[1:4, 1:4]))
-  expect_length(pairs(single), 0L)
+  expect_length(pairs(.moves_fit(list(~ 1 | study, ~ 1 | es), R = list(study = R))), 0L)
 
   draws <- lapply(c("auto", "off"), function(joint) {
     RoBMA.options(sampler.joint = joint)

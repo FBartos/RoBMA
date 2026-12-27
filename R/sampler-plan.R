@@ -432,12 +432,14 @@
   if (!length(blocks)) return(NULL)
   tree <- .variance_tree(spec, free)
   if (is.null(tree)) blocks <- lapply(blocks, function(block) block[names(block) != "leaf"])
-  # Effects of the same groups, such as species with and without a phylogeny.
-  # A switch that several blocks share stays as it is.
-  pairs <- if (!is.null(tree) && !length(spec$mv$component_plan$gates)) {
+  own_switches <- !is.null(tree) && !length(spec$mv$component_plan$gates)
+  if (own_switches && length(spec$mv$switches)) tree$gates <- unname(spec$mv$switches)
+  # Two effects can trade variance, and also their inclusion if they have the same
+  # groups, such as species with and without a phylogeny. A switch that several
+  # blocks share stays as it is.
+  pairs <- if (own_switches) {
     single <- which(vapply(blocks, function(block) is.null(block$factor), TRUE))
-    Filter(function(pair) identical(blocks[[pair[1L]]]$group, blocks[[pair[2L]]]$group),
-           if (length(single) > 1L) utils::combn(single, 2L, simplify = FALSE))
+    if (length(single) > 1L) utils::combn(single, 2L, simplify = FALSE)
   }
   shared <- unique(spec$mv$switches[duplicated(spec$mv$switches)])
   list(scale = tree, blocks = blocks, pairs = pairs,
