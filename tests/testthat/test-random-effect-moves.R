@@ -118,6 +118,12 @@ test_that("two effects trade their variance, and their inclusion within the same
   }
 })
 
+test_that("a random slope next to another effect is sampled", {
+  for (random in list(list(~ 0 + dose | study, ~ 1 | es), list(~ 0 + dose | study, ~ 1 | es, ~ 1 | site))) {
+    expect_identical(nrow(.moves_fit(random)$analysis$draws), 60L)
+  }
+})
+
 test_that("components with a constant factor of their variance do not trade it", {
   fit <- bselmodel.mv(yi = y, sei = se, random = list(~ 1 | study, ~ 1 | site), data = .moves_data(), measure = "SMD",
     steps = .05, effect_direction = "positive", chains = 1, sample = 60, burnin = 60, adapt = 100, seed = 1, silent = TRUE,

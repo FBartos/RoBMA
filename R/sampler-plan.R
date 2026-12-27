@@ -424,7 +424,8 @@
 }
 
 # Joint moves of fixed effects, variances and correlations with the sampled
-# random effects. They leave the likelihood unchanged.
+# random effects. Those that change the likelihood take their proposals from
+# the normal model 'working'.
 .random_effect_moves <- function(spec, working = NULL) {
   model <- spec$model
   if (!is.null(spec$random_backend) || !is.null(spec$component_scale) || !is.null(spec$scale) ||
