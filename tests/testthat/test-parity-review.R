@@ -214,6 +214,45 @@ test_that("dense correlated selection respects a small-probability bound", {
   expect_lt(abs(.selection_native(rep(0,n),args)-n*log(w)),1e-5)
 })
 
+test_that("dense selection normalizers match sequential integration", {
+  # Autoregressive estimates are a Markov chain, so the normalizer is a sequence
+  # of one-dimensional integrals.
+  rule <- eigen(outer(1:40, 1:40, function(i, j) ifelse(abs(i - j) == 1, pmin(i, j)/sqrt(4*pmin(i, j)^2 - 1), 0)))
+  rule <- list(x = rule$values, w = 2*rule$vectors[1, ]^2)
+  compare <- function(n, mean, rho, crit, weights, control = c(512, 65536, 8, .002)) {
+    se <- seq(.1, .3, length.out = n)
+    sd <- 1.2*se
+    nodes <- lapply(se, function(se) {
+      ends <- c(mean + 9*.36, sort(se*crit, decreasing = TRUE), mean - 9*.36)
+      half <- -diff(ends)/2
+      list(x = as.numeric(outer(rule$x, half) + rep(ends[-1] + half, each = 40)), w = as.numeric(outer(rule$w, half*weights/max(weights))))
+    })
+    value <- rep(1, length(nodes[[n]]$x))
+    for (i in n:2) {
+      center <- mean + rho*sd[i]/sd[i - 1]*(nodes[[i - 1]]$x - mean)
+      value <- as.numeric(outer(center, nodes[[i]]$x, function(m, x) dnorm(x, m, sd[i]*sqrt(1 - rho^2))) %*% (nodes[[i]]$w*value))
+    }
+    exact <- log(sum(dnorm(nodes[[1]]$x, mean, sd[1])*nodes[[1]]$w*value)) + n*log(max(weights))
+    args <- list(rep(mean, n), as.numeric(outer(sd, sd)*rho^abs(outer(1:n, 1:n, "-"))), se, crit, weights,
+                 as.numeric(seq_along(weights)), rep(as.numeric(length(weights)), n), c(1, 0, control, 1), numeric(length(crit)))
+    .selection_native(rep(0, n), args, normalizer = TRUE) - exact
+  }
+  for (n in c(6, 11)) {
+    expect_lt(abs(compare(n, .2, .5, qnorm(.975), c(1, .3))), .003)
+    expect_lt(abs(compare(n, .1, .7, qnorm(c(.975, .95, .5)), c(1, .6, .3, .05))), .003)
+    # Weights that do not decrease, and two that are equal
+    expect_lt(abs(compare(n, .3, .4, qnorm(c(.975, .95, .5)), c(.4, 1, 1, .7))), .003)
+  }
+  # A product of weights that no double can hold
+  expect_lt(abs(compare(110, 0, .2, qnorm(.975), c(1, 1000))), .003)
+  # Doubling the points continues the same sequence, also when their number is
+  # no multiple of 64.
+  for (points in c(50, 100, 130)) {
+    expect_equal(compare(6, .2, .5, qnorm(.975), c(1, .3), c(points, 2*points, 8, 1e9)),
+                 compare(6, .2, .5, qnorm(.975), c(1, .3), c(2*points, 2*points, 8, 1e9)), tolerance = 1e-10)
+  }
+})
+
 test_that("nested conditional summaries intersect all declared ancestor switches", {
   d <- data.frame(y=c(.21,-.19,.25,.06,-.12,.15),a=rep(1:3,each=2),b=rep(1:2,3),c=1:6)
   point <- function(x) prior("point",list(x))

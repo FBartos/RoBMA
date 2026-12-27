@@ -1,5 +1,6 @@
 // Out-of-line selection normalizer integrals, surrogate proposals, and cache singleton.
 #include "selection_event.h"
+#include "selection_paths.h"
 #include "thread_cache.h"
 #include <array>
 
@@ -484,32 +485,91 @@ double Event::mixture(const double *mu,const Gaussian& g,const std::vector<Vec>&
   }
 
 
+// Inputs for many paths at a time. A row without variance of its own needs the
+// general code.
+bool Event::batch(const double* mu,const Gaussian& g,const std::vector<Vec>& centers,paths::Problem& problem) const {
+  for(int i=0;i<n;++i) if(region[i] && !(g.L[i*n+i]>0.)) return false;
+  problem.n=n;
+  problem.lower=g.L.data();
+  problem.region=region;
+  for(int i=0;i<n;++i) problem.mean.push_back(sign*mu[i]);
+  for(int j=0;j<bins;++j) if(j==bins-1 || weights[j]!=weights[j+1]) problem.weights.push_back(weights[j]);
+  problem.cuts=int(problem.weights.size())-1;
+  for(int i=0;i<n;++i) for(int j=0;j<bins-1;++j) if(weights[j]!=weights[j+1]) problem.cut.push_back(cuts[j]*se[i]);
+  for(const Vec& center:centers) problem.centers.push_back(center.data());
+  return true;
+}
+
+// Points index*kPaths+1, ... of the Halton sequence by dimension. The first
+// blocks are kept, because every integral uses them.
+static const double* halton_block(const std::vector<int>& primes,int index) {
+  constexpr int kept=64;
+  auto& blocks=thread_cache<std::array<Vec,kept+1>>();
+  Vec& block=blocks[std::min(index,kept)];
+  const std::size_t size=primes.size()*paths::kPaths;
+  if(index>=kept || block.size()<size) {
+    block.resize(size);
+    for(std::size_t i=0;i<primes.size();++i) for(int k=0;k<paths::kPaths;++k) {
+      block[i*paths::kPaths+k]=radical(index*paths::kPaths+k+1,primes[i]);
+    }
+  }
+  return block.data();
+}
+
+// Folding makes the integrand periodic in the shifted points, 0 <= t < 2.
+static double fold(double t) {
+  t-=t>=1.;
+  t=1.-std::abs(2.*t-1.);
+  return t<=0. || t>=1. ? .5 : t;
+}
+
 double Event::dense(const double *mu,const Gaussian& g) const {
     const auto primes=bases(n-1);
     int rep=int(opt_val(SelectionOpt::kScrambles)), count=0;
     Vec acc(rep,-infinity),u(n-1);
     double prev=-infinity;
     const std::vector<Vec> centers=best ? std::vector<Vec>(1) : shifts(mu,g);
+    paths::Problem problem;
+    paths::Workspace workspace;
+    bool batched=!best && batch(mu,g,centers,problem);
+    Vec block(batched ? std::size_t(n-1)*paths::kPaths : 0);
     for(int end=int(opt_val(SelectionOpt::kInitPoints));;end=std::min(end*2,int(opt_val(SelectionOpt::kMaxPoints)))) {
-      for(int r=0;r<rep;++r) for(int k=count;k<end;++k) {
-        for(int i=0;i<n-1;++i) {
-          // Folding makes the integrand periodic in the shifted points.
-          const double t=shift(std::uint64_t(opt_val(SelectionOpt::kSeed))+std::uint64_t(r)*n+i)+radical(k+1,primes[i]);
-          u[i]=1.-std::abs(2.*(t-std::floor(t))-1.);
-          if(u[i]<=0. || u[i]>=1.) u[i]=.5;
+      while(count<end) {
+        constexpr int size=paths::kPaths;
+        // The number of points need not be a multiple of the paths
+        const bool many=batched && count%size==0 && count+size<=end;
+        const double* base=many ? halton_block(primes,count/size) : nullptr;
+        for(int r=0;r<rep;++r) {
+          double sum=-1.;
+          if(many) {
+            for(int i=0;i<n-1;++i) {
+              const double by=shift(std::uint64_t(opt_val(SelectionOpt::kSeed))+std::uint64_t(r)*n+i);
+              for(int k=0;k<size;++k) block[i*size+k]=fold(by+base[i*size+k]);
+            }
+            sum=paths::sum(problem,block.data(),workspace);
+            // e.g. an underflow, which the next paths will have too
+            if(!(sum>0.)) batched=false;
+          }
+          if(sum>0.) { acc[r]=logadd(acc[r],std::log(sum)); continue; }
+          for(int k=0;k<(many ? size : 1);++k) {
+            for(int i=0;i<n-1;++i) {
+              u[i]=many ? block[i*size+k] :
+                fold(shift(std::uint64_t(opt_val(SelectionOpt::kSeed))+std::uint64_t(r)*n+i)+radical(count+k+1,primes[i]));
+            }
+            double val;
+            if(!best) val=centers.size()>1 ? mixture(mu,g,centers,u) : sequence(mu,g,u,0);
+            else {
+              // W(min rank) = W(1) + sum_j [W(j)-W(j-1)] I(min rank >= j).
+              val=W[1];
+              for(int j=2;j<=levels;++j) val+=(W[j]-W[j-1])*std::exp(sequence(mu,g,u,j));
+              if(val<0) throw std::runtime_error("Unresolved dense best-event probability");
+              val=std::log(val);
+            }
+            acc[r]=logadd(acc[r],val);
+          }
         }
-        double val;
-        if(!best) val=centers.size()>1 ? mixture(mu,g,centers,u) : sequence(mu,g,u,0);
-        else {
-          // W(min rank) = W(1) + sum_j [W(j)-W(j-1)] I(min rank >= j).
-          val=W[1];
-          for(int j=2;j<=levels;++j) val+=(W[j]-W[j-1])*std::exp(sequence(mu,g,u,j));
-          if(val<0) throw std::runtime_error("Unresolved dense best-event probability");
-          val=std::log(val);
-        }
-        acc[r]=logadd(acc[r],val);
+        count+=many ? size : 1;
       }
-      count=end;
       const double shift=*std::max_element(acc.begin(),acc.end());
       if(std::isfinite(shift)) {
         double mean=0, ss=0;
@@ -829,6 +889,16 @@ double Event::proposal_dense(const double* mu,const double* cov,int max_rules) c
     if(!rule) {
       double sum=-infinity;
       const Vec& points=proposal_points(n-1);
+      paths::Problem problem;
+      const std::vector<Vec> centers(1,Vec(n,0.));
+      if(!best && batch(mu,g,centers,problem)) {
+        static_assert(kProposalPoints==paths::kPaths);
+        Vec block(points.size());
+        for(int k=0;k<kProposalPoints;++k) for(int i=0;i<n-1;++i) block[i*kProposalPoints+k]=points[k*(n-1)+i];
+        paths::Workspace workspace;
+        const double value=paths::sum(problem,block.data(),workspace);
+        if(value>0.) return std::log(value/kProposalPoints);
+      }
       for(auto point=points.begin();point!=points.end();point+=n-1) {
         std::copy(point,point+(n-1),u.begin());
         double term;
