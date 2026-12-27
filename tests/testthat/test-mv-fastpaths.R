@@ -751,3 +751,50 @@ test_that("Workstream B Round 1 regressions: scale-equivariant PSD/diagonal, Her
   m_signed <- as.numeric(rjags::coda.samples(jm_signed, "M", 1, progress.bar = "none")[[1L]][1L, ])
   expect_equal(m_signed, c(0.04, 0.01 - 0.5 * 0.04 * 0.2, 0.01 - 0.5 * 0.04 * 0.2, 0.04), tolerance = 1e-13)
 })
+
+test_that("phylogenetic correlations use the tree and match the dense covariance", {
+  set.seed(3)
+  G <- 9L
+  # Shared path lengths of a dated tree, of a tree with two joint splits and of
+  # one with species at different depths and a stem below the root
+  height <- stats::cophenetic(stats::hclust(stats::dist(matrix(stats::rnorm(3L * G), G))))
+  dated <- 1 - as.matrix(height) / max(height)
+  joint <- .1 + .4 * outer(rep(1:3, 3L), rep(1:3, 3L), "==") + .5 * diag(G)
+  uneven <- dated + .2 + diag(stats::runif(G))
+  y <- stats::rnorm(24L)
+  v <- stats::runif(24L, .02, .1)
+  species <- c(1:9, sample(G, 15L, replace = TRUE))
+  study <- match(k <- sample(6L, 24L, replace = TRUE), unique(k))
+  weights <- as.matrix(expand.grid(c(0, .1), c(0, .2), c(0, .3), c(0, .4)))
+  if (!("RoBMA" %in% rjags::list.modules())) {
+    rjags::load.module("RoBMA", path = dirname(getLoadedDLLs()[["RoBMA"]][["path"]]), quiet = TRUE)
+  }
+  for (R in list(dated, joint, uneven)) {
+    tree <- .covariance_tree(R)
+    for (z in list(study, numeric(24L))) {
+      model <- "model{ for(i in 1:16){ l[i] <- logdensity.rmmv_tree(y[],m[],v[],z[],s[],a[],b[],w[i,1],w[i,2],w[i,3],w[i,4]) } }"
+      jags <- rjags::jags.model(textConnection(model), quiet = TRUE, n.adapt = 0,
+                                data = list(y = y, m = numeric(24L), v = v, z = z, s = species,
+                                            a = tree$parent, b = tree$length, w = unname(weights)))
+      native <- as.numeric(rjags::coda.samples(jags, "l", 1, progress.bar = "none")[[1L]])
+      dense <- apply(weights, 1L, function(w) {
+        M <- diag(v + w[1L]) + w[2L] * outer(z, z, "==") * (z > 0) + w[3L] * outer(species, species, "==") +
+          w[4L] * R[species, species]
+        -.5 * (24 * log(2 * pi) + as.numeric(determinant(M)$modulus) + sum(y * solve(M, y)))
+      })
+      expect_equal(native, dense, tolerance = 1e-10)
+    }
+  }
+  # Correlations by distance or equal to one are not a tree of separate species
+  expect_null(.covariance_tree(exp(-abs(outer(1:G, 1:G, "-")) / 3)))
+  expect_null(.covariance_tree(matrix(1, G, G)))
+
+  data <- data.frame(y, v, study, id = 1:24, species, phylo = species)
+  program <- function(R) {
+    dimnames(R) <- list(1:9, 1:9)
+    brma.mv(yi = y, V = v, random = list(~ 1 | study, ~ 1 | id, ~ 1 | species, ~ 1 | phylo), R = list(phylo = R),
+            data = data, measure = "SMD", only_priors = TRUE, silent = TRUE)$analysis$model$program
+  }
+  expect_match(program(dated), "drmmv_tree")
+  expect_match(program(exp(-abs(outer(1:G, 1:G, "-")) / 3)), "drmmv_grouped")
+})
