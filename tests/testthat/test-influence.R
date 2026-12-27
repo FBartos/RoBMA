@@ -124,6 +124,24 @@ test_that("step-weighted normal rows match numerical integration", {
   expect_identical(.selection_step(mu, sd, edges, w, mass_only = TRUE), step$log_mass)
 })
 
+test_that("diagnostics of PET and PEESE models include the standard errors in the design", {
+  d <- data.frame(y = c(.3, -.4, .15, .25, -.3, .25, .3, .2), se = c(.1, .25, .4, .15, .3, .2, .35, .12), x = c(1, 4, 2, 6, 3, 8, 5, 7),
+                  exempt = rep(c(FALSE, TRUE), c(6L, 2L)))
+  for (power in 1:2) for (partly in c(FALSE, TRUE)) {
+    args <- list(yi = d$y, sei = d$se, mods = ~ x, data = d, measure = "SMD", prior_heterogeneity = prior("point", list(.2)),
+                 sample = 60L, chains = 1L, burnin = 100L, adapt = 500L, seed = 3L, convergence_checks = NULL, silent = TRUE)
+    if (partly) args$bias_exempt <- d$exempt
+    fit <- do.call(if (power == 1L) bPET else bPEESE, args)
+    covariate <- d$se^power * (!partly | !d$exempt)
+    X <- cbind(1, d$x, covariate)
+    W <- diag(1 / (d$se^2 + .04))
+    H <- X %*% solve(t(X) %*% W %*% X, t(X) %*% W)
+    expect_equal(unname(stats::hatvalues(fit)), diag(H), tolerance = 1e-6)
+    r <- stats::cov.wt(cbind(d$x, covariate), wt = diag(W) / sum(diag(W)), cor = TRUE)$cor[1L, 2L]
+    expect_equal(vif(fit)$vif$GVIF, rep(1 / (1 - r^2), 2L), tolerance = 1e-6, ignore_attr = TRUE)
+  }
+})
+
 test_that("predictive PIT and deletion diagnostics have distinct estimands", {
   y <- c(.1,.04,.2,-.12,.28,-.16,.22,.05,.35,-.01,-.05,.14)
   se <- rep(c(.1,.2,.3), 4)

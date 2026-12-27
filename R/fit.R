@@ -813,7 +813,6 @@
   }
   controls <- spec$controls
   if (length(spec$random_backend)) controls$inits <- .centered_starts(spec)
-  controls$worker_output <- RoBMA.get_option("jags.worker_output")
   controls$module_control <- .selection_lifecycle(spec)
   req_modules <- unique(c(spec$model$modules,
                           if (!is.null(spec$selection) || !is.null(spec$random_backend)) "RoBMA",
@@ -865,7 +864,7 @@
       n <- .extension_draws(a$fit$execution$sample, check$growth)
     }
     object <- .new_analysis(a$spec, bt_refit(a$fit, n, a$controls$adapt, cores = cores,
-      worker_output = RoBMA.get_option("jags.worker_output"), module_control = .selection_lifecycle(a)))
+      module_control = .selection_lifecycle(a)))
   }
   object
 }
@@ -906,7 +905,7 @@ update.brma <- function(object, formula. = NULL, ..., sample_extend = NULL, adap
       sample_extend <- .extension_draws(fit$execution$sample, check$growth)
     }
     fit <- bt_refit(fit, sample_extend, if (is.null(adapt)) spec$controls$adapt else adapt, cores = workers,
-                    silent = spec$controls$silent, worker_output = RoBMA.get_option("jags.worker_output"),
+                    silent = spec$controls$silent,
                     module_control = .selection_lifecycle(spec))
   } else {
     if (!is.null(adapt)) .invalid("An adaptation override requires sample_extend.")

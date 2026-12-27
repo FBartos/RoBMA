@@ -1,6 +1,8 @@
 // JAGS distributions, vector functions, RoBMA module, and BayesTools proposal hook.
 #include "selection_event.h"
+#include "thread_cache.h"
 #include "tiled_matrix.h"
+#include <array>
 
 #include <function/VectorFunction.h>
 #include <distribution/VectorDist.h>
@@ -637,7 +639,7 @@ public:
     if (has_R && static_cast<int>(len[5]) != G) return -infinity;
 
     const std::uint64_t sig = grouped_data_sig(m, G, has_R, v, z_id, s_id, U_R, lam_R);
-    thread_local GroupedFactorCache slots[8];
+    auto& slots = thread_cache<std::array<GroupedFactorCache, 8>>();
     GroupedFactorCache& c = slots[sig & 7u];
     const bool struct_hit = grouped_struct_eq(c, m, K, G, has_R, sig, v, z_id, s_id, U_R, lam_R);
     const bool hit = struct_hit && c.valid &&
