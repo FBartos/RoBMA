@@ -296,20 +296,9 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 
 # One conditional normal system serves BLUPs and GLS diagnostics. The
 # observation law remains unpowered even when the precision is weighted.
-.covariance_frame <- function(a, i, tau, V, weights) {
+.covariance_frame <- function(a, i, tau) {
   k <- length(a$se)
   w <- .case_power(a)
-  if (!is.null(a$V)) {
-    if (any(w != 1)) .unsupported("Weighted known-covariance diagnostics")
-    M <- V
-    R <- matrix(0, k, k)
-    for (rows in a$mv$partition) {
-      block <- .mv_covariance(a, .mv_row_scales(tau, i), weights[i, ], rows)
-      M[rows, rows] <- block
-      R[rows, rows] <- chol(.precision(block, i))
-    }
-    return(list(M = M, R = R, V = V))
-  }
   within <- tau[i, ]^2
   between <- matrix(0, k, k)
   if (!is.null(a$cluster)) {
