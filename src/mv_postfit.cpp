@@ -570,7 +570,7 @@ extern "C" SEXP rm_mv_gls_geometry(SEXP y_s, SEXP V_s, SEXP kernels_s, SEXP weig
   std::vector<double> Qtmp(static_cast<std::size_t>(max_k) * max_k);
   std::vector<double> tau_buf(max_k);
   std::vector<double> diag_M(N);
-  std::vector<unsigned char> single_nz(N);
+  std::vector<unsigned char> zero_res(N);
 
   // Column-major N x p matrices Z -> Qz, U = L Qz, W = L^{-T} Qz
   std::vector<double> Z(static_cast<std::size_t>(N) * p);
@@ -587,6 +587,14 @@ extern "C" SEXP rm_mv_gls_geometry(SEXP y_s, SEXP V_s, SEXP kernels_s, SEXP weig
   std::vector<double> tmp_b2(max_k);
   std::vector<double> Av(static_cast<std::size_t>(max_k) * max_k);
   std::vector<double> coef(p), gap(N);
+
+  // P (y - X beta) is zero in every row whose indicator is in the design. A
+  // residual weights these values by a row of a covariance, so it is zero when
+  // that row touches no other rows.
+  auto only_exact = [&](const BlockSlice& sl, const double* row) {
+    for (int c = 0; c < sl.k; ++c) if (row[c] != 0.0 && !r_exact[sl.rows[c]]) return 0;
+    return 1;
+  };
 
   // |a|^2 - |Q^T a|^2 for a row a of the block. When the two nearly cancel, as
   // for a factor level observed once, sum the squares of a - Q Q^T a instead.
@@ -631,11 +639,7 @@ extern "C" SEXP rm_mv_gls_geometry(SEXP y_s, SEXP V_s, SEXP kernels_s, SEXP weig
       for (int r = 0; r < k; ++r) {
         const int gr = sl.rows[r];
         diag_M[gr] = M[r * k + r];
-        int nz = 0;
-        for (int c = 0; c < k; ++c) {
-          if (M[r * k + c] != 0.0) ++nz;
-        }
-        single_nz[gr] = (nz == 1) ? 1 : 0;
+        if (do_res) zero_res[gr] = only_exact(sl, M.data() + r * k);
       }
       // Forward solve L_b * Z[rows, col] = basis[rows, col]
       for (int col = 0; col < p; ++col) {
@@ -793,8 +797,7 @@ extern "C" SEXP rm_mv_gls_geometry(SEXP y_s, SEXP V_s, SEXP kernels_s, SEXP weig
             Av[r * k + c] = s / Lb[r * k + r];
           }
         }
-        // v[r] = colSums(Av^2)[r] - rowSums((V_b * W_b)^2)[r]. A level observed
-        // once leaves no residual here when V is diagonal in its row.
+        // v[r] = colSums(Av^2)[r] - rowSums((V_b * W_b)^2)[r]
         for (int r = 0; r < k; ++r) {
           double term1 = 0.0;
           for (int t = 0; t < k; ++t) term1 += Av[t * k + r] * Av[t * k + r];
@@ -804,17 +807,14 @@ extern "C" SEXP rm_mv_gls_geometry(SEXP y_s, SEXP V_s, SEXP kernels_s, SEXP weig
             for (int c = 0; c < k; ++c) coef[col] += sl.Vb[r * k + c] * wcol[sl.rows[c]];
           }
           v_vec[sl.rows[r]] = projected(sl, Av.data() + r, k, k, term1);
-          int nz = 0;
-          for (int c = 0; c < k; ++c) nz += sl.Vb[r * k + c] != 0.0;
-          single_nz[sl.rows[r]] = (nz == 1) ? 1 : 0;
+          zero_res[sl.rows[r]] = only_exact(sl, sl.Vb.data() + r * k);
         }
       }
       resid.swap(resid_est);
     }
 
     for (int r = 0; r < N; ++r) {
-      const bool ex = (r_exact[r] != 0) && (p == N || single_nz[r] != 0);
-      if (ex) {
+      if (zero_res[r]) {
         totals[r + static_cast<std::size_t>(N) * 3] = NA_REAL;
         continue;
       }

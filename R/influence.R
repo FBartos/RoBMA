@@ -256,7 +256,10 @@ vif.default <- function(object, ...) {
         if (depth == "cluster") A <- (identity - cov$between %*% cov$P) %*% A
         residual <- drop(A %*% a$y)
         v <- rowSums((A %*% cov$M) * A)
-        exact <- rows_exact & (rank == k | rowSums((if (depth == "estimate") cov$V else cov$M) != 0) == 1L)
+        # The residual weights P (y - X beta) by a covariance, and P (y - X beta)
+        # is zero in the exact rows.
+        weight <- switch(depth, estimate = cov$V, cluster = diag(diag(cov$M - cov$between), k), cov$M)
+        exact <- rowSums(weight[, !rows_exact, drop = FALSE] != 0) == 0
       }
       residual[exact] <- v[exact] <- 0
       if (any(!is.finite(v)) || any(v[!exact] <= 0)) .unsupported("Unresolved GLS residual variance")
