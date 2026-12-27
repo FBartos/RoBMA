@@ -6,6 +6,10 @@
 #include <distribution/VectorDist.h>
 #include <module/Module.h>
 #include <BayesTools_cpp20.hpp>
+#ifndef R_NO_REMAP
+#define R_NO_REMAP
+#endif
+#include <Rinternals.h>
 
 using namespace rm::sel;
 
@@ -885,9 +889,14 @@ struct SparseLDL {
   int n = 0;
   std::vector<int> order, start, row, target;
   Vec diag, x;
+  double work = 0.0;
 
-  void analyze(int size, const std::vector<std::pair<int, int>>& edges) {
+  // work counts the element updates of one factorization. Return false before
+  // storing anything when it exceeds the limit.
+  bool analyze(int size, const std::vector<std::pair<int, int>>& edges, double limit = infinity,
+               bool store = true) {
     n = size;
+    work = 0.0;
     std::vector<std::vector<int>> next(n);
     auto connect = [&](int a, int b) {
       auto at = std::lower_bound(next[a].begin(), next[a].end(), b);
@@ -903,11 +912,14 @@ struct SparseLDL {
       }
       position[v] = step;
       order.push_back(v);
+      work += 0.5 * next[v].size() * (next[v].size() - 1.0);
+      if (work > limit) return false;
       for (int a : next[v]) {
         next[a].erase(std::lower_bound(next[a].begin(), next[a].end(), v));
         for (int b : next[v]) if (b != a) connect(a, b);
       }
     }
+    if (!store) return true;
     start.assign(n + 1, 0);
     row.clear();
     for (int v = 0; v < n; ++v) {
@@ -919,6 +931,7 @@ struct SparseLDL {
     // Where the product of two rows of a column goes, in the order factor() needs them.
     this->position = position;
     target.clear();
+    target.reserve(static_cast<std::size_t>(work));
     for (int v : order) {
       for (int a = start[v]; a < start[v + 1]; ++a) {
         for (int b = a + 1; b < start[v + 1]; ++b) target.push_back(entry(row[a], row[b]));
@@ -926,6 +939,7 @@ struct SparseLDL {
     }
     diag.assign(n, 0.0);
     x.assign(row.size(), 0.0);
+    return true;
   }
   // Place of the off-diagonal element (a, b) in the pattern.
   int entry(int a, int b) const {
@@ -981,6 +995,16 @@ class MvTree final: public jags::VectorDist {
     std::vector<char> is_tip;
     SparseLDL matrix;
   };
+public:
+  static std::vector<std::pair<int, int>> pattern(const std::vector<int>& study, const std::vector<int>& tip,
+                                                  const std::vector<int>& parent) {
+    const int nodes = static_cast<int>(parent.size());
+    std::vector<std::pair<int, int>> edges;
+    for (int i = 0; i < nodes; ++i) if (parent[i] >= 0) edges.emplace_back(i, parent[i]);
+    for (std::size_t i = 0; i < tip.size(); ++i) if (study[i] >= 0) edges.emplace_back(tip[i], nodes + study[i]);
+    return edges;
+  }
+private:
   static void build(Cache& c, const Args& p, int m, int nodes) {
     c.ready = c.valid = false;
     c.m = m;
@@ -994,13 +1018,8 @@ class MvTree final: public jags::VectorDist {
       c.studies = std::max(c.studies, c.study[i] + 1);
     }
     c.parent.resize(nodes);
-    std::vector<std::pair<int, int>> edges;
-    for (int i = 0; i < nodes; ++i) {
-      c.parent[i] = static_cast<int>(p[4][i]) - 1;
-      if (c.parent[i] >= 0) edges.emplace_back(i, c.parent[i]);
-    }
-    for (int i = 0; i < m; ++i) if (c.study[i] >= 0) edges.emplace_back(c.tip[i], nodes + c.study[i]);
-    c.matrix.analyze(nodes + c.studies, edges);
+    for (int i = 0; i < nodes; ++i) c.parent[i] = static_cast<int>(p[4][i]) - 1;
+    c.matrix.analyze(nodes + c.studies, pattern(c.study, c.tip, c.parent));
     c.is_tip.assign(nodes, 1);
     c.branch.assign(nodes, -1);
     for (int i = 0; i < nodes; ++i) {
@@ -1090,16 +1109,27 @@ public:
   unsigned long length(const Index& len) const override { return len[0]; }
   double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
     const int m = static_cast<int>(len[0]), nodes = static_cast<int>(len[4]);
-    thread_local Cache slots[8];
-    thread_local int oldest = 0;
-    Cache* found = nullptr;
-    for (Cache& slot : slots) if (same(slot, p, m, nodes)) { found = &slot; break; }
-    if (!found) {
-      found = &slots[oldest];
-      oldest = (oldest + 1) & 7;
-      build(*found, p, m, nodes);
+    // One entry per block of the model, visited in turn. The limit on their
+    // work is twice what .grouped_graph() admits for one model.
+    thread_local std::vector<Cache> slots;
+    thread_local std::size_t at = 0;
+    thread_local double work = 0.0;
+    std::size_t tried = 0;
+    for (; tried < slots.size(); ++tried, ++at) {
+      if (at >= slots.size()) at = 0;
+      if (same(slots[at], p, m, nodes)) break;
     }
-    Cache& c = *found;
+    if (tried == slots.size()) {
+      if (work > 2e7) {
+        std::vector<Cache>().swap(slots);
+        work = 0.0;
+      }
+      at = slots.size();
+      slots.emplace_back();
+      build(slots[at], p, m, nodes);
+      work += slots[at].matrix.work + m + nodes;
+    }
+    Cache& c = slots[at++];
     if (!c.valid || c.w[0] != p[6][0] || c.w[1] != p[7][0] || c.w[2] != p[8][0] || c.w[3] != p[9][0]) {
       for (int j = 0; j < 4; ++j) c.w[j] = p[6 + j][0];
       c.valid = factor(c, p);
@@ -1335,6 +1365,23 @@ public:
 };
 Module module;
 } // namespace
+
+// Element updates of one factorization for drmmv_tree, or NA above the limit.
+extern "C" SEXP rm_tree_work(SEXP study_s, SEXP tip_s, SEXP parent_s, SEXP limit_s) {
+  double work = NA_REAL;
+  {
+    auto index = [](SEXP x) {
+      std::vector<int> out(INTEGER(x), INTEGER(x) + Rf_length(x));
+      for (int& i : out) --i;
+      return out;
+    };
+    const std::vector<int> study = index(study_s), tip = index(tip_s), parent = index(parent_s);
+    SparseLDL matrix;
+    const int nodes = static_cast<int>(parent.size() + 1 + *std::max_element(study.begin(), study.end()));
+    if (matrix.analyze(nodes, MvTree::pattern(study, tip, parent), REAL(limit_s)[0], false)) work = matrix.work;
+  }
+  return Rf_ScalarReal(work);
+}
 
 extern "C" bt_status_t rm_eval_selection_proposal(
     void* /*user_data*/,

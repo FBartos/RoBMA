@@ -387,6 +387,8 @@
   w3_node <- make_w("grpW3", w3_terms)
 
   part <- spec$mv$partition
+  # Element updates that the trees of this model may still use, for memory
+  tree_work <- 1e7
   for (h in seq_along(part)) {
     rows <- part[[h]]
     m <- length(rows)
@@ -410,7 +412,14 @@
     data[[paste0("grpS", h)]] <- as.numeric(sh)
     tree <- if (!is.null(R_full)) .covariance_tree(R_full[s_uniq, s_uniq, drop = FALSE])
     if (!is.null(tree)) {
-      if (z_part == 0L) data[[paste0("grpZ", h)]] <- numeric(m)
+      # Studies of many distant species fill the factor. The dense form is then
+      # faster, in timings from about G^3 / 16 updates and never below 2000.
+      study <- if (z_part == 0L) integer(m) else zh
+      work <- .Call(C_rm_tree_work, study, sh, tree$parent, min(tree_work, 2000 + length(s_uniq)^3 / 16))
+      if (is.na(work)) tree <- NULL else tree_work <- tree_work - work
+    }
+    if (!is.null(tree)) {
+      data[[paste0("grpZ", h)]] <- as.numeric(study)
       data[[paste0("grpParent", h)]] <- as.numeric(tree$parent)
       data[[paste0("grpLength", h)]] <- as.numeric(tree$length)
     } else if (!is.null(R_full)) {

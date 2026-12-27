@@ -797,4 +797,9 @@ test_that("phylogenetic correlations use the tree and match the dense covariance
   }
   expect_match(program(dated), "drmmv_tree")
   expect_match(program(exp(-abs(outer(1:G, 1:G, "-")) / 3)), "drmmv_grouped")
+  # Without study effects the tree is never filled; crossed studies fill it
+  work <- function(study) .Call(C_rm_tree_work, as.integer(study), species, .covariance_tree(dated)$parent, 1e6)
+  expect_identical(work(numeric(24L)), 0)
+  expect_gt(work(study), 0)
+  expect_identical(.Call(C_rm_tree_work, study, species, .covariance_tree(dated)$parent, work(study) - 1), NA_real_)
 })
