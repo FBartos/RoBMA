@@ -43,14 +43,41 @@ vif.default <- function(object, ...) {
   as.integer(round(seq(1, n, length.out = max_samples)))
 }
 
+# The marginal covariance of a draw is V plus the weighted kernels scaled by
+# the heterogeneity SDs. Fitting powers divide the independent variances.
+.marginal_inputs <- function(a) {
+  k <- length(a$se)
+  power <- .case_power(a)
+  owner <- NULL
+  if (!is.null(a$V)) {
+    if (any(power != 1)) .unsupported("Weighted known-covariance diagnostics")
+    V <- a$V
+    kernels <- a$mv$kernel
+    weights <- .mv_weights(a, a$draws)
+    partition <- a$mv$partition
+    if (!is.null(a$component_scale)) owner <- as.integer(.block_owner(a))
+  } else {
+    V <- diag(a$se^2 / power, k)
+    kernels <- list(diag(1 / power, k))
+    weights <- matrix(1, nrow(a$draws), 1L)
+    partition <- seq_len(k)
+    if (!is.null(a$cluster)) {
+      rho <- a$draws[, "rho"]
+      kernels <- c(kernels, list(outer(a$cluster, a$cluster, "==") + 0))
+      weights <- unname(cbind(1 - rho, rho))
+      partition <- unname(split(partition, a$cluster))
+    }
+  }
+  storage.mode(V) <- storage.mode(weights) <- "double"
+  list(V = V, kernels = kernels, weights = weights, owner = owner, partition = lapply(partition, as.integer))
+}
+
 # Whiten the design before fitting. Q Q' is the hat matrix only in that
 # whitened space. Return to outcome coordinates for leverage and residuals.
 .gls_geometry <- function(a, rows, depth = "marginal", residuals = FALSE) {
   .require_gls(a)
   tau <- .prediction_scales(a)
   k <- length(a$se)
-  V <- .sampling_cov(a)
-  weights <- if (!is.null(a$V)) .mv_weights(a, a$draws)
   w <- .case_power(a)
   independent <- is.null(a$cluster) && is.null(a$V)
   identity <- diag(k)
@@ -171,15 +198,13 @@ vif.default <- function(object, ...) {
       }
       next
     }
-    if (!independent && !is.null(a$V)) {
-      if (any(w != 1)) .unsupported("Weighted known-covariance diagnostics")
-      storage.mode(weights) <- "double"
+    # Residual variances of weighted fits and at the cluster depth stay below.
+    if (!is.null(a$V) || !residuals || (all(w == 1) && depth != "cluster")) {
+      input <- .marginal_inputs(a)
       storage.mode(basis) <- "double"
-      owner <- if (is.list(tau)) as.integer(.block_owner(a)) else NULL
-      part <- lapply(a$mv$partition, as.integer)
       res_cpp <- .Call(
         C_rm_mv_gls_geometry,
-        as.double(a$y), V, a$mv$kernel, weights, tau, owner, part, basis,
+        as.double(a$y), input$V, input$kernels, input$weights, tau, input$owner, input$partition, basis,
         as.integer(rows[group$index]), isTRUE(residuals),
         identical(depth, "estimate"),
         if (residuals) as.logical(rows_exact) else NULL
@@ -198,7 +223,7 @@ vif.default <- function(object, ...) {
         scale <- sqrt(w / variance)
         transformed <- scale * basis
       } else {
-        cov <- .covariance_frame(a, i, tau, V, weights)
+        cov <- .covariance_frame(a, i, tau)
         R <- cov$R
         transformed <- R %*% basis
       }
@@ -213,34 +238,16 @@ vif.default <- function(object, ...) {
         leverage <- rowSums(X * PX)
       }
       totals[, "hat"] <- totals[, "hat"] + leverage
-      if (!residuals) next
       if (independent) {
         residual <- qr.resid(factor, scale * a$y) / scale
         # Fitting powers w alter the projection but not Var(y).
-        v <- if (all(w == 1)) variance * (1 - leverage) else {
-          rowSums(((identity - tcrossprod(Q)) / scale)^2 * rep(w, each = k))
-        }
+        v <- rowSums(((identity - tcrossprod(Q)) / scale)^2 * rep(w, each = k))
         if (depth == "estimate") {
           multiplier <- a$se^2 / variance
           residual <- multiplier * residual
           v <- multiplier^2 * v
         }
         exact <- rows_exact
-      } else if (!is.null(a$V)) {
-        # X here is a marginal-precision orthonormal basis. Its fitted
-        # part has covariance X X', so only a low-rank update is needed.
-        residual <- drop(a$y - X %*% crossprod(PX, a$y))
-        v <- diag(cov$M) - rowSums(X^2)
-        if (depth == "estimate") {
-          residual <- drop(V %*% crossprod(R, R %*% residual))
-          v <- numeric(k)
-          for (block in a$mv$partition) {
-            S <- V[block, block, drop = FALSE]
-            v[block] <- colSums((R[block, block, drop = FALSE] %*% S)^2) -
-              rowSums((S %*% PX[block, , drop = FALSE])^2)
-          }
-        }
-        exact <- rows_exact & (rank == k | rowSums(cov$M != 0) == 1L)
       } else {
         A <- identity - tcrossprod(X, PX)
         if (depth == "estimate") A <- cov$V %*% cov$P %*% A
@@ -409,12 +416,9 @@ rstudent.brma <- function(model, unit = "estimate", conditioning_depth = "margin
   spread[constant] <- 1
   Z <- sweep(centered, 2L, spread, "/")
   deleted <- crossprod(w, Z)
-  delta <- -deleted
-  variance <- matrix(0, ncol(w), ncol(X))
-  for (j in seq_len(ncol(X))) {
-    variance[, j] <- colSums(w * outer(Z[, j], deleted[, j], "-")^2)
-  }
-  list(values = Z, delta = delta, sd = sqrt(variance), constant = constant,
+  # The posterior mean is the origin, so little cancels in this difference.
+  variance <- pmax(crossprod(w, Z^2) - deleted^2 * (2 - colSums(w)), 0)
+  list(values = Z, delta = -deleted, sd = sqrt(variance), constant = constant,
        estimates = sweep(sweep(deleted, 2L, spread, "*"), 2L, center, "+"))
 }
 
@@ -652,24 +656,28 @@ influence.brma <- function(model, ...) {
   })
 }
 
-.vif_value <- function(Z, plan) {
-  if (plan$aliased) return(Inf)
-  if (setequal(plan$intercept, plan$others)) return(1)
-  # Compare residual volumes after removing only the intercept, then
-  # all other columns. Squared volume ratios give Fox's determinant GVIF.
-  volume <- function(index) {
-    block <- Z[, plan$selected, drop = FALSE]
-    if (length(index)) block <- qr.resid(qr(Z[, index, drop = FALSE], tol = 1e-12), block)
-    factor <- qr(block, tol = 1e-12)
-    if (factor$rank < length(plan$selected)) {
-      stop(errorCondition("A whitened design lost numerical rank.", class = "RoBMA_vif_unavailable",
-                          call = NULL))
-    }
-    sum(log(abs(diag(qr.R(factor)))))
+# Whiten the design with the marginal precision of each draw. Compare the
+# residual volumes of a term after removing only the intercept, then all other
+# columns. Squared volume ratios give Fox's determinant GVIF.
+.vif_draws <- function(a, rows, X, plan) {
+  value <- vapply(plan, function(item) {
+    if (item$aliased) Inf else if (setequal(item$intercept, item$others)) 1 else NA_real_
+  }, numeric(1L))
+  out <- matrix(value, length(rows), length(plan), byrow = TRUE)
+  open <- which(is.na(value))
+  if (!length(open)) return(out)
+  input <- .marginal_inputs(a)
+  storage.mode(X) <- "double"
+  columns <- lapply(plan[open], function(item) lapply(item[c("selected", "intercept", "others")], as.integer))
+  gvif <- .Call(C_rm_mv_vif, input$V, input$kernels, input$weights, .prediction_scales(a), input$owner,
+                input$partition, X, as.integer(rows), columns)
+  if (is.list(gvif)) {
+    if (identical(gvif$error, "precision")) .precision_unavailable(gvif$draw, gvif$value)
+    stop(errorCondition("A whitened design lost numerical rank.", class = "RoBMA_vif_unavailable", call = NULL))
   }
-  result <- exp(2 * (volume(plan$intercept) - volume(plan$others)))
-  if (!is.finite(result)) .unsupported("A generalized VIF outside numerical range")
-  result
+  if (any(!is.finite(gvif))) .unsupported("A generalized VIF outside numerical range")
+  out[, open] <- gvif
+  out
 }
 
 vif.brma <- function(object, posterior_correlation = TRUE, max_samples = Inf, ...,
@@ -681,27 +689,15 @@ vif.brma <- function(object, posterior_correlation = TRUE, max_samples = Inf, ..
   if (!is.null(probs)) .estimate_probs(probs)
   if (!a$has_mods) .invalid("VIF requires moderators.")
   rows <- .diagnostic_rows(a, max_samples)
-  tau <- .prediction_scales(a)
-  V <- .sampling_cov(a)
-  weights <- if (!is.null(a$V)) .mv_weights(a, a$draws)
   classes <- .design_classes(a, rows, omit_fixed_intercept = TRUE)
   bias <- intersect(c("PET", "PEESE"), a$bias$kind)
   names <- c(setdiff(unique(a$design$terms), "intercept"), bias)
   df <- vapply(names, function(key) if (key %in% bias) 1L else sum(a$design$terms == key), integer(1L))
   gvif <- matrix(NA_real_, length(rows), length(names), dimnames = list(NULL, names))
-  independent <- is.null(a$V) && is.null(a$cluster)
   for (group in classes) {
     plan <- .vif_plan(group$X, group$terms)
-    for (j in group$index) {
-      i <- rows[j]
-      Z <- if (independent) {
-        group$X * sqrt(.case_power(a) / (a$se^2 + tau[i, ]^2))
-      } else {
-        frame <- .covariance_frame(a, i, tau, V, weights)
-        frame$R %*% group$X
-      }
-      for (item in plan) gvif[j, item$key] <- .vif_value(Z, item)
-    }
+    keys <- vapply(plan, `[[`, character(1L), "key")
+    gvif[group$index, keys] <- .vif_draws(a, rows[group$index], group$X, plan)
   }
   adjusted <- sweep(gvif, 2L, 1 / (2 * df), "^")
   reduce <- function(values, fun) {

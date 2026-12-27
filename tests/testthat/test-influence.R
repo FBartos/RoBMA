@@ -21,6 +21,75 @@ test_that("weighted GLS residuals use the observation law for variance", {
                (d$y - unname(stats::fitted(fit))) / sqrt(diag(M)), tolerance = 1e-5)
 })
 
+test_that("clustered diagnostics agree with the dense marginal covariance", {
+  d <- data.frame(y = c(-.2, .3, .04, .18, -.15, .22, .4, .1), se = c(.1, .2, .3, .1, .2, .3, .15, .25),
+                  x = c(1, 3, 2, 5, 4, 7, 6, 8), f = factor(c("a", "b", "c", "a", "b", "c", "b", "a")),
+                  g = c(1, 2, 1, 3, 2, 3, 3, 1), w = c(.5, 1.2, 1.5, 2, .75, 1.75, 1, .8))
+  for (weighted in c(FALSE, TRUE)) {
+    w <- if (weighted) d$w else rep(1, 8L)
+    args <- list(yi = d$y, sei = d$se, mods = ~ x + f, cluster = d$g, data = d, measure = "SMD",
+                 sample = 60L, chains = 1L, burnin = 100L, adapt = 500L, seed = 5L,
+                 convergence_checks = NULL, silent = TRUE)
+    if (weighted) args$weights <- w
+    fit <- do.call(brma, args)
+    draws <- .analysis(fit)$draws
+    X <- stats::model.matrix(~ x + f, d)
+    expected <- lapply(seq_len(nrow(draws)), function(i) {
+      tau2 <- draws[i, "tau"]^2
+      rho <- draws[i, "rho"]
+      M <- tau2 * rho * outer(d$g, d$g, "==") + diag((d$se^2 + tau2 * (1 - rho)) / w)
+      P <- solve(M)
+      C <- solve(t(X) %*% P %*% X)
+      H <- X %*% C %*% t(X) %*% P
+      R <- stats::cov2cor(C[-1L, -1L])
+      A <- diag(8) - H
+      list(hat = diag(H), resid = drop(A %*% d$y), se = sqrt(diag(A %*% M %*% t(A))),
+           vif = det(R[2:3, 2:3]) / det(R))
+    })
+    average <- function(name) Reduce("+", lapply(expected, `[[`, name)) / length(expected)
+    expect_equal(unname(stats::hatvalues(fit)), average("hat"), tolerance = 1e-8, ignore_attr = TRUE)
+    expect_equal(vif(fit)$vif$GVIF, rep(average("vif"), 2L), tolerance = 1e-8)
+    if (!weighted) {
+      z <- stats::rstandard(fit)
+      expect_equal(z$resid, average("resid"), tolerance = 1e-8, ignore_attr = TRUE)
+      expect_equal(z$se, average("se"), tolerance = 1e-8, ignore_attr = TRUE)
+    }
+  }
+})
+
+test_that("step-weighted normal rows match numerical integration", {
+  edges <- c(Inf, .4, .1, -.2, -Inf)
+  mu <- c(-.3, .05, .6)
+  sd <- c(.2, .5, .1)
+  w <- rbind(c(1, .6, .3, .1), c(1, 1, .5, 0), c(.2, .2, .2, .2))
+  for (limit in c(-.5, .1, .25)) {
+    step <- .selection_step(mu, sd, edges, w, limit)
+    for (i in 1:3) {
+      # Split at every edge and at the limit
+      moment <- function(power, keep) {
+        knots <- sort(unique(c(edges, limit)))
+        sum(vapply(seq_len(length(knots) - 1L), function(j) {
+          middle <- mean(pmin(pmax(knots[j + 0:1], -10), 10))
+          if (!keep(middle)) return(0)
+          weight <- w[i, sum(middle < edges)]
+          weight * stats::integrate(function(x) x^power * stats::dnorm(x, mu[i], sd[i]),
+                                    max(knots[j], mu[i] - 10 * sd[i]), max(min(knots[j + 1L], mu[i] + 10 * sd[i]), mu[i] - 10 * sd[i]),
+                                    rel.tol = 1e-10)$value
+        }, numeric(1L)))
+      }
+      all <- function(x) TRUE
+      mass <- moment(0, all)
+      center <- moment(1, all) / mass
+      expect_equal(exp(step$log_mass[i]), mass, tolerance = 1e-7)
+      expect_equal(step$mean[i], center, tolerance = 1e-7)
+      expect_equal(step$variance[i], moment(2, all) / mass - center^2, tolerance = 1e-6)
+      expect_equal(exp(step$lower[i]), moment(0, function(x) x <= limit), tolerance = 1e-7)
+      expect_equal(exp(step$upper[i]), moment(0, function(x) x > limit), tolerance = 1e-7)
+    }
+  }
+  expect_identical(.selection_step(mu, sd, edges, w, mass_only = TRUE), step$log_mass)
+})
+
 test_that("predictive PIT and deletion diagnostics have distinct estimands", {
   y <- c(.1,.04,.2,-.12,.28,-.16,.22,.05,.35,-.01,-.05,.14)
   se <- rep(c(.1,.2,.3), 4)
