@@ -175,14 +175,15 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (!length(variables) && "prior_mods_null" %in% names(args)) {
     .invalid("Specify moderators before assigning their null priors.")
   }
+  if (averaged) .refuse_spikes(names(args)[startsWith(names(args), "prior_") & names(args) != "prior_bias"], get_arg)
   moderator <- get_arg("prior_mods")
   if (!length(variables) && !is.null(moderator) && !"intercept" %in% names(moderator)) {
     .invalid("Specify moderators before assigning their priors.")
   }
   if (is.list(moderator) && !inherits(moderator, "bt_law") && "intercept" %in% names(moderator)) {
     fixed <- moderator$intercept
-    if ("prior_effect" %in% names(args) || !inherits(fixed, "bt_law") ||
-        (!attr(stats::terms(formula), "intercept") && (fixed$distribution != "point" || fixed$lower != 0))) {
+    if ("prior_effect" %in% names(args) || !inherits(fixed, c("bt_law", "bt_gate")) ||
+        (!attr(stats::terms(formula), "intercept") && !(identical(fixed$distribution, "point") && fixed$lower == 0))) {
       .invalid("Specify the location intercept once and consistently with the formula.")
     }
     if (attr(stats::terms(formula), "intercept") == 1L) {
@@ -195,6 +196,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     moderator$intercept <- NULL
     if (!length(moderator)) moderator <- NULL
   }
+  moderator <- .split_spikes(moderator)
+  spikes <- moderator$nulls
+  moderator <- moderator$laws
   design <- .fixed_design(formula, frame$location, "mu", get_arg("standardize_continuous_predictors", TRUE),
                           contrast, moderator, get_arg("prior_mods_null"), parsing,
                           if (is.null(outcome_formula)) "'mods'" else "the 'yi' formula",
@@ -279,6 +283,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     return(list(only_data = TRUE, raw_data = .inspect_predictors(data, frame, predictors)))
   }
   midpoint <- .midpoint(counts, outcome$family, get_arg)
+  spikes <- .group_spikes(design, spikes, moderator)
   moderator <- .group_priors(design, moderator)
   if (!"intercept" %in% design$terms && !is.null(get_arg("prior_effect"))) {
     .invalid("A location model without an intercept cannot use an effect prior.")
@@ -328,8 +333,19 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     sd <- unit * RoBMA.get_option(paste0("default_UISD.", option))
     if (term == "tau") prior("normal", list(0, sd), list(0, Inf)) else prior("normal", list(0, sd))
   }
+  # A spike in the only prior of brma() is the null of that prior.
+  declared <- function(key) {
+    if (key == "tau" && mv && length(random$blocks) && !is.null(random$root)) return(random$root)
+    argument <- switch(key, tau = "prior_heterogeneity", intercept = "prior_effect")
+    if (!is.null(argument)) get_arg(argument)
+  }
   choose <- function(key, null = FALSE) {
-    if (key == "tau" && isTRUE(random$complete) && !null) return(.explicit_sd_laws(random)[[1L]])
+    if (null && !averaged) {
+      if (key == "tau" && isTRUE(random$complete)) return(if (!separate) .explicit_sd_laws(random)$nulls[[1L]])
+      if (key == "tau" && !is.null(scale$intercept)) return(NULL)
+      return(if (key %in% c("tau", "intercept")) .split_spike(declared(key))$null else spikes[[key]])
+    }
+    if (key == "tau" && isTRUE(random$complete) && !null) return(.explicit_sd_laws(random)$laws[[1L]])
     if (key == "tau" && !is.null(scale$intercept)) return(if (!null) scale$intercept)
     if (key == "tau" && disabled("prior_heterogeneity")) {
       if (null) return(NULL)
@@ -360,6 +376,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
         resolve_term(if (null) mod_null else moderator, key, natural())
     if ((is.null(law) || identical(law,FALSE)) && null) return(NULL)
     if ((is.null(law) || identical(law, FALSE)) && !averaged) law <- prior("point", list(0))
+    if (averaged && inherits(law, c("bt_gate", "bt_mixture"))) .refuse_spike("prior_heterogeneity")
+    if (!averaged) law <- .split_spike(law)$law
     if (averaged && key %in% c("tau","intercept") && is.list(law) && !inherits(law,"bt_law")) {
       law <- .scalar_mixture(law, key, multiplier)
       return(law)
@@ -385,11 +403,11 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     }
     priors$tau <- owner
   }
-  nulls <- if (averaged) Filter(Negate(is.null), setNames(lapply(group, choose, null = TRUE), ids)) else list()
+  nulls <- Filter(Negate(is.null), setNames(lapply(group, choose, null = TRUE), ids))
   component_scale <- NULL
   if (separate) {
     base <- if (!is.null(unit) || !is.null(field) || !is.null(random$root)) choose("tau")
-    base_null <- if (averaged) choose("tau", TRUE)
+    base_null <- choose("tau", TRUE)
     component_scale <- if (isTRUE(random$complete)) {
       .explicit_scale_plan(random, data, get_arg, get_arg("standardize_continuous_predictors", TRUE),
                            contrast, averaged, multiplier)
@@ -431,7 +449,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     random <- plan$mv
     variance <- plan$variance
     averaged <- TRUE
-  } else if (!separate && isTRUE(random$independent)) {
+  } else if (averaged && !separate && isTRUE(random$independent)) {
     plan <- .component_switches(random, variance)
     random <- plan$mv
     variance <- plan$variance
@@ -500,8 +518,71 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
        checks = get_arg("convergence_checks", set_convergence_checks()), controls = controls)
 }
 
+# Model-averaged analyses need separate null and alternative priors, which
+# define their inclusion Bayes factors and conditional estimates.
+.refuse_spike <- function(name) {
+  null <- if (endsWith(name, "_null")) name else paste0(name, "_null")
+  several <- if (name %in% c("prior_effect", "prior_heterogeneity")) " Several alternatives are a list of priors."
+  .invalid(paste0("Model-averaged analyses do not accept mixture or spike-and-slab priors in '", name,
+                  "'. Specify the alternative in '", sub("_null$", "", name), "' and the null in '", null, "'.", several))
+}
+
+.refuse_spikes <- function(names, get_arg) {
+  spike <- function(x) {
+    if (inherits(x, c("bt_gate", "bt_mixture"))) return(TRUE)
+    is.list(x) && !inherits(x, c("bt_law", "bt_random")) && any(vapply(x, spike, NA))
+  }
+  for (name in names) if (spike(get_arg(name))) .refuse_spike(name)
+}
+
+# The active prior and the null of a spike-and-slab prior, or of a mixture with
+# a point at zero. The weights keep the stated inclusion probability.
+.split_spike <- function(law) {
+  gate <- BayesTools::bt_spike_gate(law)
+  if (!inherits(gate, "bt_gate")) return(list(law = law))
+  p <- BayesTools::bt_gate_mean(gate$probability)
+  if (p == 0) return(list(law = prior("point", list(0))))
+  active <- gate$law
+  if (p == 1) return(list(law = active))
+  active$weight <- p
+  list(law = active, null = prior("point", list(0), prior_weights = 1 - p))
+}
+
+.split_spikes <- function(laws) {
+  if (inherits(laws, c("bt_gate", "bt_mixture"))) {
+    split <- .split_spike(laws)
+    return(list(laws = split$law, nulls = split$null))
+  }
+  if (!is.list(laws) || inherits(laws, "bt_law")) return(list(laws = laws))
+  split <- lapply(laws, .split_spike)
+  list(laws = lapply(split, `[[`, "law"), nulls = Filter(Negate(is.null), lapply(split, `[[`, "null")))
+}
+
+# A single model averages over the spikes of its priors in every result.
+.averages_spikes <- function(a) isFALSE(a$averaged) && length(a$nulls) > 0L
+
+# The nulls by term. One prior without a name belongs to every term.
+.group_spikes <- function(design, nulls, laws) {
+  if (!length(nulls)) return(NULL)
+  terms <- setdiff(unique(design$terms), "intercept")
+  if (inherits(nulls, "bt_law")) {
+    nulls <- setNames(rep(list(nulls), length(terms)), terms)
+    laws <- setNames(rep(list(laws), length(terms)), terms)
+  }
+  shared <- function(law) identical(law$distribution, "regularized") &&
+    length(if (is.null(law$terms) && length(laws) > 1L) terms else law$terms) > 1L
+  if (!all(names(nulls) %in% terms) || any(vapply(laws[names(nulls)], shared, NA))) {
+    .unsupported("A spike in a prior shared by several terms")
+  }
+  nulls
+}
+
 .rescale_law <- function(law, multiplier) {
   if (multiplier == 1 || law$distribution == "point") return(law)
+  if (inherits(law, "bt_mixture")) {
+    law$laws <- lapply(law$laws, .rescale_law, multiplier)
+    return(law)
+  }
   if (identical(law$distribution, "regularized")) {
     law$multiplier <- law$multiplier * multiplier
     return(law)

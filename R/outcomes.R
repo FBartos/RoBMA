@@ -170,13 +170,16 @@ known_v_factor <- function(diagonal, loading) {
     warning("Intercept cannot be omitted from the scale regression. Adding the scale intercept.", call. = FALSE)
     formula <- stats::update.formula(formula, ~ . + 1)
   }
-  supplied <- get_arg("prior_scale")
+  supplied <- .split_spikes(get_arg("prior_scale"))
+  spikes <- supplied$nulls
+  supplied <- supplied$laws
   excluded <- get_arg("prior_scale_null")
   conflict <- function(key) {
     stop(errorCondition(paste("The scale intercept conflicts with", key),
                         class = c("RoBMA_prior_intercept_conflict", "RoBMA_input_error"), call = NULL))
   }
   intercept <- NULL
+  if ("intercept" %in% names(spikes)) .invalid("A scale regression needs a positive heterogeneity intercept.")
   if ("intercept" %in% names(excluded)) conflict("prior_scale_null")
   if ("intercept" %in% names(supplied)) {
     sentinel <- new.env(parent = emptyenv())
@@ -190,6 +193,7 @@ known_v_factor <- function(diagonal, loading) {
                           get_arg("formula_parsing", "declared"), "'scale'")
   if (!"intercept" %in% design$terms) .invalid("Scale regression needs a positive scale intercept.")
   slopes <- which(design$terms != "intercept")
+  if (!multiple) excluded <- .group_spikes(design, spikes, supplied)
   laws <- function(null) {
     input <- .group_priors(design, if (null) excluded else supplied)
     result <- setNames(lapply(slopes, function(i) {
@@ -197,6 +201,7 @@ known_v_factor <- function(diagonal, loading) {
       law <- if (inherits(input, "bt_law")) input else input[[key]]
       if (!null && key %in% names(input) && (is.null(law) || identical(law, FALSE))) return(NULL)
       if (null && (identical(law, FALSE) || (is.null(law) && key %in% names(input)))) return(NULL)
+      if (null && !multiple && is.null(law)) return(NULL)
       if (is.null(law)) {
         setting <- if (is.null(get_arg("prior_informed_field"))) "default_UISD.scale" else "default_informed_priors.scale"
         law <- if (null) prior("point", list(0)) else prior("normal", list(0, RoBMA.get_option(setting)))
@@ -207,7 +212,7 @@ known_v_factor <- function(diagonal, loading) {
     Filter(Negate(is.null), result)
   }
   priors <- laws(FALSE)
-  nulls <- if (multiple) laws(TRUE) else list()
+  nulls <- if (multiple || length(excluded)) laws(TRUE) else list()
   for (id in setdiff(design$ids[slopes], names(priors))) {
     if (multiple && is.null(nulls[[id]])) .invalid("A scale term needs an alternative or null prior.")
     priors[[id]] <- if (multiple) nulls[[id]] else prior("point", list(0))

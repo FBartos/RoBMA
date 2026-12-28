@@ -272,6 +272,7 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
 .posterior_density <- function(object, parameter, conditional, method, control = NULL,
                                standardized = FALSE, level = NULL, component = "auto") {
   a <- .analysis(object)
+  if (.averages_spikes(a)) conditional <- FALSE
   method <- .density_method(method)
   control <- .density_controls(method, control)
   .density_check_family(a, method)

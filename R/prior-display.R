@@ -67,6 +67,7 @@
     return(setNames(list(list(.prior_component(object$law))), object$kind))
   }
   a <- .analysis(object, allow_prior = TRUE)
+  if (.averages_spikes(a)) conditional <- FALSE
   if (is.null(parameter)) parameter <- if (component == "scale") "tau" else "mu"
   if (length(parameter) != 1L) .invalid("Select one prior for a single panel.")
   if (identical(parameter, "random") &&

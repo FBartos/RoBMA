@@ -355,7 +355,7 @@
       component_plan <- result$component_plan
     }
   }
-  if (!is.null(root) && !inherits(root,"bt_law")) .invalid("Specify a scalar prior on the SD.")
+  if (!is.null(root) && !inherits(root,c("bt_law","bt_gate"))) .invalid("Specify a scalar prior on the SD.")
   c(list(blocks = blocks, terms = terms, controls = controls, mode = mode, structure = structure, root = root,
        settings = settings, sources = sources, allocation_source = allocation_source,
        complete = complete, component_names = component_names, component_map = component_map,
@@ -370,6 +370,7 @@
     if (isTRUE(mv$independent)) .invalid("A common scale is ambiguous for separate random formulas.")
     if (!is.null(nulls$tau) && is.null(mv) && nulls$tau$distribution == "point" &&
         nulls$tau$parameters$location == 0) {
+      if (!averaged) .invalid("A scale regression needs a positive heterogeneity intercept.")
       nulls$tau <- NULL
       warning("Spike(0) removed because a scale regression requires a positive SD intercept.", call. = FALSE)
     }

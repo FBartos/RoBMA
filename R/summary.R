@@ -527,8 +527,8 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
   }
 
   component <- moderator <- scale_terms <- random_terms <- list()
-  if (a$averaged) {
-    mass <- a$fit$model$inclusion
+  mass <- a$fit$model$inclusion
+  if (length(mass)) {
     if (!is.null(a$bias)) mass["bias"] <- sum(a$bias$prior[a$bias$alternative])
     for (key in intersect(c("intercept", "tau", "bias", names(mass)), names(mass))) {
       if (mass[[key]] == 0 || mass[[key]] == 1) next

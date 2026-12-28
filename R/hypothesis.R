@@ -1021,9 +1021,10 @@
 
 .hypothesis_table <- function(object, statements, standardized, conditional, logBF, BF01, method,
                               control, component, parameter, densities, probabilities, methods, pairwise) {
-  .inference_context(object)
+  a <- .inference_context(object)
   .flag(standardized, "standardized_coefficients")
   .flag(conditional, "conditional")
+  if (.averages_spikes(a)) conditional <- FALSE
   .flag(logBF, "logBF")
   .flag(BF01, "BF01")
   .flag(densities, "include_densities")

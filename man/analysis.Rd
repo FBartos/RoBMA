@@ -293,7 +293,13 @@ gated blocks.}
 An interaction of a factor with mean-difference or orthonormal contrasts and another factor needs a prior that does not depend on the order of the levels: a joint factor prior, or a normal prior with mean zero.
 Model-averaged scalar effects and heterogeneity accept lists of alternative
 laws with relative prior weights. The indicator records the selected law,
-while the inclusion probability sums the mass over all alternatives.}
+while the inclusion probability sums the mass over all alternatives.
+They refuse mixture and spike-and-slab priors, because their inclusion Bayes factors
+and conditional estimates need separate alternative and null priors.
+The other functions accept \code{\link[BayesTools]{bt_mixture}} and
+\code{\link[BayesTools]{bt_gate}} as a single prior. If it has a point at zero,
+\code{summary()} shows the inclusion of the parameter next to its estimate, which
+averages over the point, as all other results do. A moderator term has one inclusion for all its coefficients.}
 \item{prior_effect_null, prior_heterogeneity_null, prior_mods_null}{Corresponding null laws for averaging. Defaults to a point at zero.}
 \item{prior_bias}{One or more bias mechanisms appropriate to the model.}
 \item{prior_bias_null}{Null bias mechanism, by default no adjustment.}

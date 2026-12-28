@@ -650,6 +650,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
   if (is.null(type)) type <- object$type
   if (is.null(bf)) bf <- object$bf
   if (length(type) != 1L || !type %in% c("conditional","averaged")) .invalid("Unknown marginal conditioning type.")
+  if (.averages_spikes(a)) type <- "averaged"
   .flag(logBF, "logBF")
   .flag(BF01, "BF01")
   .flag(bf, "bf")
