@@ -278,7 +278,7 @@
 # A point of the prior can miss a decimal bound by rounding: 0.1^2 is not
 # exactly 0.01. Such a point is on the bound.
 .on_bounds <- function(points, bounds) {
-  for (at in bounds[is.finite(bounds)]) points[abs(points - at) <= 8 * .Machine$double.eps * abs(at)] <- at
+  for (at in bounds[is.finite(bounds)]) points[abs(points - at) <= 1e-12 * pmax(abs(points), abs(at))] <- at
   points
 }
 
@@ -286,7 +286,7 @@
 # as .1 * sqrt(.81) and .3 * sqrt(.09), are one.
 .point_masses <- function(x, mass) {
   sorted <- sort(unique(x))
-  first <- c(TRUE, diff(sorted) > 8 * .Machine$double.eps * abs(sorted[-1L]))
+  first <- c(TRUE, diff(sorted) > 1e-12 * max(abs(sorted)))
   x <- sorted[first][cumsum(first)[match(x, sorted)]]
   points <- unique(x)
   data.frame(x = points, mass = vapply(points, function(at) sum(mass[x == at]), 0))

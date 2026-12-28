@@ -640,6 +640,26 @@ test_that("equal points of a prior are on the same side of a bound", {
   }
 })
 
+test_that("points of the within-cluster SD that differ by rounding are one", {
+  set.seed(8)
+  d <- data.frame(study = rep(seq_len(6), each = 2), yi = rnorm(12, 0, .3), vi = .04)
+  points <- function(x) BayesTools::bt_mixture(lapply(x, function(at) prior("point", list(at))))
+  # .1^2 * .05 and .2^2 * .0125 are both .0005
+  fit <- brma(yi = yi, vi = vi, data = d, measure = "SMD", cluster = study, prior_effect = prior("point", list(0)),
+              prior_heterogeneity = points(c(.1, .2)), prior_heterogeneity_allocation = points(c(.95, .9875)),
+              sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 3L, silent = TRUE, convergence_checks = NULL)
+  draws <- .analysis(fit)$draws
+  middle <- mean((draws[, "tau"] == .1) == (draws[, "rho"] == .95))
+  above <- mean(draws[, "tau"] == .2 & draws[, "rho"] == .95)
+  region <- hypothesis(fit, "tau2(within) >= 0.0005", include_probabilities = TRUE)
+  expect_equal(c(region$prior_prob_alt, region$posterior_prob_alt), c(.75, middle + above))
+  spikes <- function(type) prepare_plot(fit, type, "tau2(within)")$payload$spikes
+  expect_equal(sort(spikes("prior")$mass), c(.25, .25, .5))
+  expect_equal(spikes("posterior")$mass[order(spikes("posterior")$x)], c(1 - middle - above, middle, above))
+  # a sum that cancels is zero
+  expect_equal(.point_masses(c(0, -.2 + .3 / 3 + .3 / 3, .2), c(.5, .3, .2))$mass, c(.8, .2))
+})
+
 test_that("the SD of an only block is tested with every structure and scale formula", {
   set.seed(9)
   d <- data.frame(study = rep(seq_len(12), each = 2), x = rep(c(-1, 1), 12), yi = rnorm(24, 0, .3), vi = .04)
