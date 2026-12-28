@@ -57,7 +57,7 @@ hypothesis(object, ...)
 \item{probs}{Requested quantile probabilities.}
 \item{bias_adjusted}{Remove the regression bias adjustment from the predictor.}
 \item{quiet}{Suppress optional messages.}
-\item{conditional}{Condition on the effect for prediction or on the final contrast event for inference.}
+\item{conditional}{Condition on the effect for prediction or on the final contrast event for inference. For a single model with a spike-and-slab prior, inference averages over the spike with either setting, and conditional prediction is not available.}
 \item{V_new, conditioning_depth}{Sampling covariance for new Gaussian responses and conditioning at marginal, cluster or estimate depth for fitted observations.}
 \item{parameter}{Term to evaluate or name of a standalone sample.}
 \item{null_hypothesis}{Point-null value for marginal means.}

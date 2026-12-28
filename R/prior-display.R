@@ -301,9 +301,9 @@
   if (any(point)) {
     x <- vapply(components[point], function(p) p$multiplier * p$law$lower, 0)
     mass <- vapply(components[point], function(p) p$mass, 0)
-    support <- unique(x)
-    probability <- vapply(support, function(at) sum(mass[x == at]), 0)
-    spikes <- data.frame(x = convert(support)$value, mass = probability, group = label)
+    spikes <- .point_masses(x, mass)
+    spikes$x <- convert(spikes$x)$value
+    spikes$group <- label
   }
   if (any(!point)) {
     smooth <- components[!point]

@@ -626,6 +626,16 @@ test_that("equal points of a prior are on the same side of a bound", {
       expect_equal(unname(region(sprintf(name, ">"))), c(.25, above), info = name)
       expect_equal(unname(region(sprintf(name, ">="))), c(.75, 1 - below), info = name)
     }
+    # and one spike in the plots
+    for (name in c("tau(between)", "tau2(between)")) {
+      at <- c(.03, .09, .27)^(if (name == "tau(between)") 1 else 2)
+      for (type in c("prior", "posterior")) {
+        spikes <- prepare_plot(fit, type, name)$payload$spikes
+        spikes <- spikes[order(spikes$x), ]
+        expect_equal(spikes$x, at, info = paste(type, name))
+        expect_equal(spikes$mass, if (type == "prior") c(.25, .5, .25) else c(below, 1 - above - below, above), info = paste(type, name))
+      }
+    }
     expect_equal(unname(region("(tau(between) >= 0.09) & (tau(between) < 0.2)")), c(.5, 1 - above - below))
   }
 })
@@ -657,17 +667,26 @@ test_that("the SD of an only block is tested with every structure and scale form
 
 test_that("the shares of separate SDs are points where both SDs are", {
   set.seed(10)
-  d <- data.frame(study = rep(seq_len(12), each = 2), x = rep(c(-1, 1), 12), yi = rnorm(24, 0, .3), vi = .04)
+  d <- data.frame(study = rep(seq_len(12), each = 2), x = rep(c(-1, 1), 12), row = 1:24, yi = rnorm(24, 0, .3), vi = .04)
   point <- function(x, weight) prior("point", list(x), prior_weights = weight)
   for (other in list(point(.2, 4), prior("normal", list(0, .2), list(0, Inf), prior_weights = 4))) {
-    fit <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = ~ us(1 + x | study), prior_effect = prior("point", list(0)),
-                   prior_heterogeneity = BayesTools::prior_random(sd = BayesTools::bt_mixture(list(point(.1, 6), other))),
-                   standardize_continuous_predictors = FALSE, sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 4L,
-                   silent = TRUE, convergence_checks = NULL)
-    a <- .analysis(fit)
-    states <- vapply(a$mv$structure$axis_ids, function(id) !is.na(.point_state(a, id)), logical(nrow(a$draws)))
-    for (name in c("tau2_prop(x)", "tau_mult(x)", "tau2_mult(x)")) {
-      expect_equal(sum(prepare_plot(fit, "posterior", name)$payload$spikes$mass), mean(rowSums(states) == 2L), info = name)
+    # alone, and next to another random effect
+    for (random in list(~ us(1 + x | study), list(study = ~ us(1 + x | study), row = ~ 1 | row))) {
+      fit <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = random, prior_effect = prior("point", list(0)),
+                     prior_heterogeneity = BayesTools::prior_random(sd = BayesTools::bt_mixture(list(point(.1, 6), other))),
+                     standardize_continuous_predictors = FALSE, sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 4L,
+                     silent = TRUE, convergence_checks = NULL)
+      a <- .analysis(fit)
+      ids <- (if (is.list(random)) a$mv$components[[1L]] else a$mv$structure)$axis_ids
+      sds <- a$draws[, ids]
+      states <- vapply(ids, function(id) !is.na(.point_state(a, id)), logical(nrow(sds)))
+      share <- round((sds[, 2L]^2 / rowSums(sds^2))[rowSums(states) == 2L], 8)
+      expected <- as.numeric(table(share)) / nrow(sds)
+      for (name in c("tau2_prop(x)", "tau_mult(x)", "tau2_mult(x)")) {
+        if (is.list(random)) name <- paste("study:", name)
+        spikes <- prepare_plot(fit, "posterior", name)$payload$spikes
+        expect_equal(spikes$mass[order(spikes$x)], expected, info = name)
+      }
     }
   }
 })

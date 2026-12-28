@@ -282,6 +282,16 @@
   points
 }
 
+# One row per point with its total mass. Points that differ only by rounding,
+# as .1 * sqrt(.81) and .3 * sqrt(.09), are one.
+.point_masses <- function(x, mass) {
+  sorted <- sort(unique(x))
+  first <- c(TRUE, diff(sorted) > 8 * .Machine$double.eps * abs(sorted[-1L]))
+  x <- sorted[first][cumsum(first)[match(x, sorted)]]
+  points <- unique(x)
+  data.frame(x = points, mass = vapply(points, function(at) sum(mass[x == at]), 0))
+}
+
 # Partition probabilities on target's OWN raw scale at strictly increasing
 # thresholds t_1 < ... < t_m (no /pivot * pivot round-trip). Deterministic
 # scalar branches are evaluated forward in output coordinates without threshold

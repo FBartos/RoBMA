@@ -306,9 +306,8 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
     x <- if (is.null(scalar)) as.numeric(z$values) else z$raw
     atoms <- as.logical(z$atom)
     if (any(atoms)) {
-      points <- unique(x[atoms])
-      mass <- tabulate(match(x[atoms], points), nbins = length(points)) / length(x)
-      spikes[[length(spikes) + 1L]] <- data.frame(x = points, mass = mass, group = labels[j])
+      points <- .point_masses(x[atoms], rep(1, sum(atoms)))
+      spikes[[length(spikes) + 1L]] <- data.frame(x = points$x, mass = points$mass / length(x), group = labels[j])
     }
     if (all(atoms)) next
     active <- x[!atoms]

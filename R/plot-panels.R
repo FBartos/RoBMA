@@ -231,7 +231,12 @@
     parameter %in% .scalar_catalog(fit)
   block <- .block_label(fit, parameter)
   plan <- if (is.null(block)) fit$mv$structure else fit$mv$components[[block$index]]
-  if (!is.null(block) && length(plan$axis_ids)) use <- TRUE
+  if (!is.null(block) && length(plan$axis_ids)) {
+    # Shares without a prior of closed form are displayed from their draws.
+    share <- .parse_parameter_ref(block$field)$key %in% c("tau2_prop", "tau_mult", "tau2_mult")
+    if (share && !block$field %in% .axis_fields(fit, plan)) return(.block_display(fit, block, standardized))
+    use <- TRUE
+  }
   if (use && !standardized && !is.null(plan$design)) {
     field <- if (is.null(block)) parameter else block$field
     position <- match(sub("^tau2", "tau", field), paste0("tau(", .sd_labels(plan), ")"))
@@ -272,9 +277,8 @@
                   "A density needs finite values and declared atom membership.")
     label <- display$labels[j]
     if (any(is_point)) {
-      x <- unique(values[is_point])
-      mass <- tabulate(match(values[is_point], x), length(x)) / n
-      spikes[[length(spikes) + 1L]] <- data.frame(x = x, mass = mass, group = label)
+      points <- .point_masses(values[is_point], rep(1, sum(is_point)))
+      spikes[[length(spikes) + 1L]] <- data.frame(x = points$x, mass = points$mass / n, group = label)
     }
     continuous <- values[!is_point]
     if (!length(continuous)) next
