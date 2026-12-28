@@ -51,6 +51,21 @@ test_that("rescale_priors applies to a null prior that is the only prior", {
   expect_equal(tau$tau$parameters$sd, .2)
 })
 
+test_that("rescale_priors applies to every prior with a scale", {
+  d <- test_data()
+  tau <- function(law) {
+    a <- .analysis(brma(yi = yi, vi = vi, data = d, measure = "SMD", prior_heterogeneity = law, rescale_priors = 2,
+                        only_priors = TRUE), allow_prior = TRUE)
+    a$priors$tau
+  }
+  at <- c(.05, .3, 1.1)
+  for (law in list(prior("uniform", list(0, .8)), prior("gamma", list(shape = 2, rate = 5)), prior("lognormal", list(-1, .5)),
+                   prior("exponential", list(3)))) {
+    expect_equal(BayesTools::bt_cdf(tau(law), 2 * at), BayesTools::bt_cdf(law, at))
+  }
+  expect_error(tau(prior("beta", list(1, 2))), "rescale_priors", class = "RoBMA_input_error")
+})
+
 test_that("a null allocation prior without an alternative is the prior of every model", {
   d <- test_data()
   allocation <- function(...) {
