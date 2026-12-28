@@ -108,6 +108,8 @@ ordinary grouping variable gives each row a new level. Supply all group
 labels for known \code{R} and use fitted levels of an indexed covariance.
 Cluster depth retains a fitted cluster effect and draws a new estimate
 within it. Estimate depth reconstructs the fitted latent effect.
+\code{type = "cluster"} returns posterior draws of the location of each
+fitted cluster.
 These conditional depths require fitted rows. Use \code{blup()} for
 conditional means. Conditional inclusion filters posterior draws and
 flattens the retained draws to one chain.

@@ -134,6 +134,44 @@
   terms[result]
 }
 
+# One note per model of the coefficients of reference levels that its
+# formulas fix at zero. Terms that are absent from every model have none.
+.reference_zero_note <- function(design, scale, random, component_scale, priors, nulls) {
+  zero <- function(law) is.null(law) || (identical(law$distribution, "point") && law$lower == 0)
+  cases <- function(d, where, prefix = "", block = NA_character_) {
+    if (is.null(d)) return(NULL)
+    found <- BayesTools::bt_reference_zero(d)
+    if (is.na(block)) {
+      keep <- vapply(found$term, function(term) {
+        ids <- c(paste0(prefix, term), d$ids[d$terms == term])
+        !all(vapply(priors[ids], zero, NA)) || !all(vapply(nulls[ids], zero, NA))
+      }, NA)
+      found <- found[keep, , drop = FALSE]
+    }
+    if (nrow(found)) data.frame(where = where, block = block, found)
+  }
+  plans <- if (length(random$components)) random$components else list(random$structure)
+  blocks <- names(random$blocks)
+  scales <- if (isTRUE(component_scale$explicit)) list() else component_scale$roots
+  all <- do.call(rbind, c(
+    list(cases(design, "the location formula"), cases(scale, "the scale formula")),
+    lapply(scales, function(root) cases(root$design, paste0("the scale formula of ", root$label))),
+    lapply(seq_len(min(length(blocks), length(plans))), function(j) {
+      cases(plans[[j]]$design, paste0("the random-effect block '", blocks[j], "'"), block = blocks[j])
+    })))
+  if (is.null(all)) return(invisible())
+  main <- all$omitted == "intercept"
+  text <- sprintf("'%s' has treatment contrasts%s and %s has no %s, so the %sreference level '%s' %s.",
+    all$term, ifelse(main, "", paste0(" of '", all$factor, "'")), all$where,
+    ifelse(main, "intercept", paste0("term '", all$omitted, "'")),
+    ifelse(main, "", paste0("'", all$omitted, "' coefficient of the ")), all$reference,
+    ifelse(is.na(all$block), "is fixed at zero", "has no random effect"))
+  remedy <- paste("Add the missing term, use independent contrasts for a coefficient of every level,",
+                  "or use formula_parsing = \"R\".")
+  message(structure(class = c("RoBMA_formula_reference_zero", "BayesTools_formula_reference_zero", "message", "condition"),
+                    list(message = paste0(paste(c(text, remedy), collapse = "\n"), "\n"), call = NULL, cases = all)))
+}
+
 # A likelihood remains identified by the fitted design even when a
 # coefficient on the original scale has no unique representation. Retain
 # the fitted basis for the affected formula and record which one it was.

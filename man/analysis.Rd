@@ -288,8 +288,9 @@ In model averaging, a grouped component needs a single shared
 inclusion decision. Supply separate random formulas for independently
 gated blocks.}
 \item{cluster}{Group identifier shared by related estimates.}
-\item{prior_heterogeneity_allocation, prior_heterogeneity_allocation_null}{Prior and optional null law for the between-cluster variance proportion.}
+\item{prior_heterogeneity_allocation, prior_heterogeneity_allocation_null}{Prior and optional null law for the between-cluster variance proportion. The default is a uniform alternative without a null. Set the alternative to \code{NULL} or \code{FALSE} to use only the null.}
 \item{prior_effect, prior_heterogeneity, prior_mods}{Effect, heterogeneity and moderator priors. For moderators a named list can specify laws by term.
+An interaction of a factor with mean-difference or orthonormal contrasts and another factor needs a prior that does not depend on the order of the levels: a joint factor prior, or a normal prior with mean zero.
 Model-averaged scalar effects and heterogeneity accept lists of alternative
 laws with relative prior weights. The indicator records the selected law,
 while the inclusion probability sums the mass over all alternatives.}
@@ -306,7 +307,14 @@ For example, under R coding, \code{~ 0 + group} fits one coefficient per
 level. In \code{~ group + group:x}, \code{group} has contrast columns
 and \code{group:x} has one slope per level. Scale formulas always retain
 a positive SD intercept. Random logical predictors keep a single TRUE
-column. In fixed formulas, standardized logical predictors are numeric.
+column. Under R coding, standardized logical predictors in fixed formulas
+are numeric. Under declared coding, a logical predictor is a factor with
+the levels \code{FALSE} and \code{TRUE}.
+
+With declared treatment contrasts, a formula such as \code{~ f + f:x} has no
+slope of \code{x} for the reference level of \code{f}. A message of class
+\code{RoBMA_formula_reference_zero} names every coefficient of a reference
+level that is fixed at zero this way.
 
 Give level-coded terms a treatment or independent prior. Centered and
 ordered priors on those terms are unavailable, except for a point at
@@ -315,7 +323,7 @@ zero. For model averaging, a treatment default can be set with
 original units has no unique representation, the summary retains the
 affected formula on its fitted scale and records the reason.}
 \item{prior_unit_information_sd}{Scale of a single observation for the prior defaults.}
-\item{rescale_priors}{Multiplier for the scale of supported default and explicit effect, moderator and heterogeneity priors. Point values and bias mechanisms retain their declared units.}
+\item{rescale_priors}{Multiplier for the scale of supported default and explicit effect, moderator and heterogeneity priors, including null priors. Point values and bias mechanisms retain their declared units.}
 \item{prior_informed_field, prior_informed_subfield}{Medical prior field and calibration subgroup.}
 \item{effect_direction}{Positive, negative or detect from the sign of the median effect.}
 \item{bias_exempt}{Logical vector of rows whose reporting did not depend on significance.}

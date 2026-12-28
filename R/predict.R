@@ -971,6 +971,10 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     colnames(mu) <- NULL
     if (pooled_cluster) {
       value <- mu + sqrt(.between_share(a, a$draws)) * .pooled_scale(a) * stats::rnorm(nrow(mu))
+    } else if (type == "location" && conditioning_depth == "cluster" && is.null(a$selection)) {
+      # Draws of the cluster locations. Their conditional means are in blup().
+      center <- .location(a)
+      value <- .cluster_location(a, a$draws, if (bias_adjusted) center else .observed_location(a, center), .tau_draws(a))
     } else if (type == "location" && conditioning_depth != "marginal") {
       value <- .blup_draws(a, bias_adjusted, if (conditioning_depth == "cluster") "cluster" else "all")
     } else if (type %in% c("terms", "location")) value <- mu

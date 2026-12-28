@@ -339,7 +339,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
             (mv && (fixed$distribution != "point" || fixed$lower != 0))) {
           .invalid("Specify a valid heterogeneity null if the alternative is disabled.")
         }
-        return(fixed)
+        return(.rescale_law(fixed, multiplier))
       }
       return(prior("point", list(0)))
     }
@@ -347,7 +347,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       if (null) return(NULL)
       fixed <- get_arg("prior_effect_null", prior("point", list(0)))
       if (!inherits(fixed, "bt_law")) .invalid("Specify an effect prior or its null.")
-      return(fixed)
+      return(.rescale_law(fixed, multiplier))
     }
     suffix <- if (null) "_null" else ""
     natural <- function() if (null) prior("point", list(0)) else default(key)
@@ -478,6 +478,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   }
   latent <- if (is.null(selection)) .latent_plan(outcome$family, cluster, counts, midpoint) else
     .selection_latent(selection)
+  .reference_zero_note(design, scale$design, random, component_scale, variance$priors, variance$nulls)
   controls <- list(chains = get_arg("chains", 3L), sample = get_arg("sample", 5000L),
                    burnin = get_arg("burnin", 2000L), adapt = get_arg("adapt", 500L),
                    thin = get_arg("thin", 1L), seed = get_arg("seed"), silent = get_arg("silent", RoBMA.get_option("silent")))
