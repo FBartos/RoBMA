@@ -695,7 +695,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
         if (object$density_method %in% c("qCMDE", "IWMDE")) row$BF_error <- NA_real_
       } else if (bf) {
         target <- list(weights = .contrast_row(X, i), gate = NULL, term = term)
-        result <- .point_evidence(a, target, object$null, TRUE, object$density_method,
+        result <- .point_evidence(a, target, object$null, .conditions_on(a, a$fit$model$groups[active], TRUE), object$density_method,
                                   object$density_control, rownames(X)[i])
         effect <- if (BF01) -result$log_bf else result$log_bf
         row[[paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")]] <- if (logBF) effect else exp(effect)

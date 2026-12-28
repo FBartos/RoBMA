@@ -299,7 +299,9 @@ and conditional estimates need separate alternative and null priors.
 The other functions accept \code{\link[BayesTools]{bt_mixture}} and
 \code{\link[BayesTools]{bt_gate}} as a single prior. If it has a point at zero,
 \code{summary()} shows the inclusion of the parameter next to its estimate, which
-averages over the point, as all other results do. A moderator term has one inclusion for all its coefficients.}
+averages over the point, as all other results do. A moderator term has one inclusion for all its coefficients.
+\code{brma()} refuses a point at zero in the heterogeneity prior of a scale regression, which needs a positive intercept.
+\code{brma.mv()} accepts it, and the excluded state has no heterogeneity at any value of the scale predictors.}
 \item{prior_effect_null, prior_heterogeneity_null, prior_mods_null}{Corresponding null laws for averaging. Defaults to a point at zero.}
 \item{prior_bias}{One or more bias mechanisms appropriate to the model.}
 \item{prior_bias_null}{Null bias mechanism, by default no adjustment.}

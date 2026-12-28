@@ -628,7 +628,8 @@
       }
     }
   }
-  out <- list(labels = labels, curves = curves, spikes = spikes, ratio = ratio, conditional = opts$conditional)
+  out <- list(labels = labels, curves = curves, spikes = spikes, ratio = ratio,
+              conditional = opts$conditional && !(inherits(object, "brma") && .averages_spikes(.analysis(object, allow_prior = TRUE))))
   if (!is.null(bounds)) out$bounds <- bounds
   if (!is.null(poles) && nrow(poles)) out$poles <- poles
   if (!is.null(display)) out$display <- display

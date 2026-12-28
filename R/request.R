@@ -377,17 +377,14 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     if ((is.null(law) || identical(law,FALSE)) && null) return(NULL)
     if ((is.null(law) || identical(law, FALSE)) && !averaged) law <- prior("point", list(0))
     if (averaged && inherits(law, c("bt_gate", "bt_mixture"))) .refuse_spike("prior_heterogeneity")
-    if (!averaged) law <- .split_spike(law)$law
+    # The spikes of moderators are split before their terms are resolved.
+    if (!averaged && key %in% c("tau", "intercept")) law <- .split_spike(law)$law
     if (averaged && key %in% c("tau","intercept") && is.list(law) && !inherits(law,"bt_law")) {
       law <- .scalar_mixture(law, key, multiplier)
       return(law)
     }
     if (!inherits(law, "bt_law")) .invalid(paste("Expected a prior for", key))
-    if (key == "tau" && law$lower < 0) {
-      if (is.finite(law$lower) || law$upper <= 0) .invalid("Heterogeneity needs a nonnegative prior.")
-      warning("The heterogeneity prior was truncated at zero.", call. = FALSE)
-      law$lower <- 0
-    }
+    if (key == "tau") law <- .nonnegative_law(law, "The heterogeneity prior was truncated at zero.")
     if (inherits(law, "structured_law") && !is.null(attr(law, "provenance"))) return(law)
     .rescale_law(law, multiplier)
   }
@@ -443,6 +440,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       }
     }
   }
+  # A stated spike belongs to the prior of a single model. Its results average
+  # over it, also where the gates of an allocation average over components.
+  spikes <- if (!averaged) names(variance$nulls)
   if (length(random$component_plan$gates)) {
     if (averaged) .invalid("Model averaging already supplies the component inclusion gates.")
     plan <- .bind_allocation_gates(random, variance)
@@ -514,13 +514,14 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
        parallel = parallel, cores = get_arg("cores"), autofit = autofit,
        autofit_control = if (autofit) get_arg("autofit_control", set_autofit_control()),
        only_priors = get_arg("only_priors", FALSE), only_data = get_arg("only_data", FALSE),
-       averaged = averaged, has_mods = length(variables) > 0L,
+       averaged = averaged, spikes = spikes, has_mods = length(variables) > 0L,
        checks = get_arg("convergence_checks", set_convergence_checks()), controls = controls)
 }
 
 # Model-averaged analyses need separate null and alternative priors, which
 # define their inclusion Bayes factors and conditional estimates.
-.refuse_spike <- function(name) {
+.refuse_spike <- function(name, random = FALSE) {
+  if (random) .invalid("Model-averaged analyses do not accept mixture or spike-and-slab priors in prior_random().")
   null <- if (endsWith(name, "_null")) name else paste0(name, "_null")
   several <- if (name %in% c("prior_effect", "prior_heterogeneity")) " Several alternatives are a list of priors."
   .invalid(paste0("Model-averaged analyses do not accept mixture or spike-and-slab priors in '", name,
@@ -530,9 +531,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 .refuse_spikes <- function(names, get_arg) {
   spike <- function(x) {
     if (inherits(x, c("bt_gate", "bt_mixture"))) return(TRUE)
-    is.list(x) && !inherits(x, c("bt_law", "bt_random")) && any(vapply(x, spike, NA))
+    is.list(x) && !inherits(x, "bt_law") && any(vapply(x, spike, NA))
   }
-  for (name in names) if (spike(get_arg(name))) .refuse_spike(name)
+  for (name in names) if (spike(get_arg(name))) .refuse_spike(name, inherits(get_arg(name), "bt_random"))
 }
 
 # The active prior and the null of a spike-and-slab prior, or of a mixture with
@@ -551,6 +552,11 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 .split_spikes <- function(laws) {
   if (inherits(laws, c("bt_gate", "bt_mixture"))) {
     split <- .split_spike(laws)
+    # A shrinkage prior that is always excluded still belongs to its terms only.
+    terms <- laws$law$terms
+    if (is.null(split$null) && !is.null(terms) && split$law$distribution == "point") {
+      split$law <- setNames(rep(list(split$law), length(terms)), terms)
+    }
     return(list(laws = split$law, nulls = split$null))
   }
   if (!is.list(laws) || inherits(laws, "bt_law")) return(list(laws = laws))
@@ -559,22 +565,54 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 }
 
 # A single model averages over the spikes of its priors in every result.
-.averages_spikes <- function(a) isFALSE(a$averaged) && length(a$nulls) > 0L
+.averages_spikes <- function(a) isFALSE(a$averaged) && length(a$spikes) > 0L
 
-# The nulls by term. One prior without a name belongs to every term.
+# Whether a test of a target of these parameter groups conditions on inclusion
+.conditions_on <- function(a, groups, conditional) {
+  conditional && !any(groups %in% a$fit$model$groups[a$spikes])
+}
+
+# The nulls by term, as .group_priors() assigns their active priors: a prior
+# with the name of a term belongs to it, a shrinkage group to its terms, and
+# another prior without a name to every term.
 .group_spikes <- function(design, nulls, laws) {
   if (!length(nulls)) return(NULL)
   terms <- setdiff(unique(design$terms), "intercept")
+  pooled <- function(law) identical(law$distribution, "regularized") && is.null(law$factor_law)
   if (inherits(nulls, "bt_law")) {
-    nulls <- setNames(rep(list(nulls), length(terms)), terms)
-    laws <- setNames(rep(list(laws), length(terms)), terms)
+    if (!pooled(laws)) return(setNames(rep(list(nulls), length(terms)), terms))
+    nulls <- list(nulls)
+    laws <- list(laws)
+    names(nulls) <- names(laws) <- "(all)"
   }
-  shared <- function(law) identical(law$distribution, "regularized") &&
-    length(if (is.null(law$terms) && length(laws) > 1L) terms else law$terms) > 1L
-  if (!all(names(nulls) %in% terms) || any(vapply(laws[names(nulls)], shared, NA))) {
-    .unsupported("A spike in a prior shared by several terms")
+  owned <- lapply(names(nulls), function(name) {
+    law <- laws[[name]]
+    owner <- if (name %in% terms) name else if (name %in% design$ids) design$terms[match(name, design$ids)] else
+      if (!pooled(law)) .invalid("Unknown moderator prior name.") else
+        if (is.null(law$terms)) setdiff(terms, names(laws)) else law$terms
+    if (length(owner) > 1L) .unsupported("A spike in a prior shared by several terms")
+    setNames(rep(list(nulls[[name]]), length(owner)), owner)
+  })
+  owned <- do.call(c, owned)
+  if (anyDuplicated(names(owned))) .unsupported("A separate spike for each coefficient of a term")
+  owned
+}
+
+# A mixture has the truncation in each of its components.
+.nonnegative_law <- function(law, note) {
+  truncate <- function(x) {
+    if (x$lower >= 0) return(x)
+    if (is.finite(x$lower) || x$upper <= 0) .invalid("Heterogeneity needs a nonnegative prior.")
+    x$lower <- 0
+    x
   }
-  nulls
+  if (law$lower >= 0) return(law)
+  if (inherits(law, "bt_mixture")) {
+    law$laws <- lapply(law$laws, truncate)
+    law$lower <- min(vapply(law$laws, `[[`, 0, "lower"))
+  } else law <- truncate(law)
+  warning(note, call. = FALSE)
+  law
 }
 
 .rescale_law <- function(law, multiplier) {
@@ -603,11 +641,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     .invalid("Specify one or more scalar prior laws.")
   }
   laws <- lapply(laws,function(law) {
-    if (key=="tau" && law$lower<0) {
-      if (is.finite(law$lower) || law$upper<=0) .invalid("Heterogeneity needs a nonnegative prior.")
-      warning("The heterogeneity prior was truncated at zero.", call.=FALSE)
-      law$lower <- 0
-    }
+    if (key=="tau") law <- .nonnegative_law(law, "The heterogeneity prior was truncated at zero.")
     .rescale_law(law,multiplier)
   })
   if (length(laws)==1L) laws[[1L]] else BayesTools::bt_mixture(laws)

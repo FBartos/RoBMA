@@ -355,7 +355,9 @@
       component_plan <- result$component_plan
     }
   }
-  if (!is.null(root) && !inherits(root,c("bt_law","bt_gate"))) .invalid("Specify a scalar prior on the SD.")
+  # Model-averaged analyses also accept a list of alternatives.
+  alternatives <- is.list(root) && length(root) && all(vapply(root, inherits, NA, "bt_law"))
+  if (!is.null(root) && !inherits(root,c("bt_law","bt_gate")) && !alternatives) .invalid("Specify a scalar prior on the SD.")
   c(list(blocks = blocks, terms = terms, controls = controls, mode = mode, structure = structure, root = root,
        settings = settings, sources = sources, allocation_source = allocation_source,
        complete = complete, component_names = component_names, component_map = component_map,
@@ -397,6 +399,11 @@
       null <- NULL
     }
     if (is.null(rho)) rho <- prior("beta", list(1,1))
+    if (!averaged) {
+      split <- .split_spike(rho)
+      rho <- split$law
+      null <- split$null
+    }
     if (!inherits(rho,"bt_law") || rho$lower < 0 || rho$upper > 1) .invalid("Allocation must lie in [0,1].")
     priors$rho <- rho
     group <- c(group,"rho")

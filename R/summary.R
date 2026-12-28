@@ -1,9 +1,18 @@
+# The terms whose indicator records the component of a mixture prior. Each
+# coefficient of a factor has its own component, so that the indicator of a
+# factor is its inclusion.
+.mixture_terms <- function(a) {
+  terms <- unname(a$model$groups[names(a$model$mixtures)])
+  terms[vapply(terms, function(term) sum(a$model$groups == term) == 1L, NA)]
+}
+
 # Model identity uses sampled states, including the particular bias branch.
 # A model may have no draws, or share an inclusion pattern with another one.
 .model_states <- function(record) {
   states <- 1L + record$events
   for (id in names(record$fit$choices)) {
     term <- record$model$groups[[id]]
+    if (!term %in% .mixture_terms(record)) next
     active <- record$events[,term]
     choices <- record$fit$choices[[id]]
     if (length(choices$off)) states[!active,term] <- choices$off[!active]
@@ -128,7 +137,7 @@
     for (term in names(record$fit$model$gates)) {
       traces[[paste0(term, "_indicator")]] <- record$events[, term]
     }
-    components <- c(unname(record$model$groups[names(record$model$mixtures)]),
+    components <- c(.mixture_terms(record),
                     if (length(record$bias$kind)>1L) "bias")
     if (length(components)) {
       states <- .model_states(record)
@@ -535,6 +544,8 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
       row <- .inclusion_row(a$events[, key], mass[[key]], a$chain, diagnostics, bounded = TRUE)
       if (key %in% c("intercept", "tau", "bias")) {
         component[[.component_name(key)]] <- row
+      } else if (key == "rho" && .has_allocation_rho(a)) {
+        component[["Heterogeneity allocation"]] <- row
       } else if (key %in% vapply(a$component_scale$roots, function(x) x$id, "")) {
         random_terms[[substring(key,5L)]] <- row
       } else if (key %in% names(a$mv$gate_labels)) {
@@ -616,7 +627,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
     id <- names(a$priors)[match(term, a$group)]
     contrast <- if (term %in% names(a$design$contrast)) a$design$contrast[[term]]
     p <- a$fit$model$inclusion[[term]]
-    if (id %in% names(a$model$mixtures)) {
+    if (term %in% .mixture_terms(a)) {
       components <- .coordinate_prior(a,id)
       labels <- vapply(components,function(z) .law_label(z$law,contrast),"")
       mass <- vapply(components,function(z) z$mass,0)

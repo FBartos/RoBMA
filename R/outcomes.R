@@ -156,10 +156,7 @@ known_v_factor <- function(diagonal, loading) {
     stop(errorCondition("A prior_scale intercept must be a strictly positive SD prior.",
                         class = c("RoBMA_prior_error", "RoBMA_input_error", "RoBMA_error"), call = NULL))
   }
-  if (law$lower < 0) {
-    warning("The prior_scale intercept was truncated to positive standard deviations.", call. = FALSE)
-    law$lower <- 0
-  }
+  law <- .nonnegative_law(law, "The prior_scale intercept was truncated to positive standard deviations.")
   .rescale_law(law, multiplier)
 }
 

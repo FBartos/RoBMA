@@ -26,7 +26,8 @@ with the same posterior row. Their conditional law includes all observed rows
 of that group. They are integrated out in the marginal likelihood.
 For two multivariate variance components the latent allocation rho is missing
 where its parent variance is absent or a switch disables a component. Use the
-component variance proportions for the allocation after switching. Scalar prior mixtures use branch indices starting at one. When a scale-regression intercept is excluded its logarithm is missing.
+component variance proportions for the allocation after switching. Scalar prior mixtures use branch indices starting at one. The
+coefficients of a factor have separate branches, and the indicator of the factor records its inclusion. When a scale-regression intercept is excluded its logarithm is missing.
 The posterior generics operate on analyses and predictions. They preserve
 the declared parameter order, observed model indicators and chain order.
 }

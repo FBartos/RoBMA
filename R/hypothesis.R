@@ -629,6 +629,7 @@
   groups <- if (!is.null(target$gate)) target$gate else {
     unique(unname(a$fit$model$groups[names(target$weights)[target$weights != 0]]))
   }
+  conditional <- .conditions_on(a, groups, conditional)
   pos_pivot <- abs(pivot)
   pos_range <- if (pivot < 0) rev(-raw_range) else raw_range
   pos_inclusive <- if (pivot < 0) rev(raw_inclusive) else raw_inclusive
@@ -742,6 +743,7 @@
 
 .test_partition <- function(pieces, pairwise, ctx = NULL, conditional = TRUE) {
   ref <- pieces[[1L]]
+  if (!is.null(ctx)) conditional <- .conditions_on(ctx, ref$groups, conditional)
   for (i in seq_along(pieces)) {
     a <- pieces[[i]]
     if (a$kind == "full" || isTRUE(a$negated) || isTRUE(a$logical)) BayesTools::bt_hypothesis_error("Use disjoint points and regions.")
@@ -1060,6 +1062,11 @@
     }
   }
   format_rows <- function(tests) {
+    # A statement about a single prior with a spike averages over the spike.
+    tests <- lapply(tests, function(test) {
+      if (!.conditions_on(a, test$groups, TRUE)) test["event"] <- list(NULL)
+      test
+    })
     .format_tests(tests, conditional, logBF, BF01, densities, probabilities, methods)
   }
   main <- format_rows(do.call(c, unname(lapply(batches, "[[", "tests"))))
