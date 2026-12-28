@@ -196,9 +196,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     moderator$intercept <- NULL
     if (!length(moderator)) moderator <- NULL
   }
-  moderator <- .split_spikes(moderator)
-  spikes <- moderator$nulls
-  moderator <- moderator$laws
+  moderator <- .mark_spikes(moderator)
   design <- .fixed_design(formula, frame$location, "mu", get_arg("standardize_continuous_predictors", TRUE),
                           contrast, moderator, get_arg("prior_mods_null"), parsing,
                           if (is.null(outcome_formula)) "'mods'" else "the 'yi' formula",
@@ -283,8 +281,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     return(list(only_data = TRUE, raw_data = .inspect_predictors(data, frame, predictors)))
   }
   midpoint <- .midpoint(counts, outcome$family, get_arg)
-  spikes <- .group_spikes(design, spikes, moderator)
-  moderator <- .group_priors(design, moderator)
+  moderator <- .take_spikes(.group_priors(design, moderator))
+  spikes <- moderator$nulls
+  moderator <- moderator$laws
   if (!"intercept" %in% design$terms && !is.null(get_arg("prior_effect"))) {
     .invalid("A location model without an intercept cannot use an effect prior.")
   }
@@ -440,11 +439,11 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       }
     }
   }
-  # A stated spike belongs to the prior of a single model. Its results average
-  # over it, also where the gates of an allocation average over components.
-  spikes <- if (!averaged) names(variance$nulls)
   if (length(random$component_plan$gates)) {
     if (averaged) .invalid("Model averaging already supplies the component inclusion gates.")
+    # Results average over the spike of a prior but condition on the inclusion
+    # of components.
+    if (length(variance$nulls)) .unsupported("A spike in a prior of a model whose variance allocation has inclusion probabilities")
     plan <- .bind_allocation_gates(random, variance)
     random <- plan$mv
     variance <- plan$variance
@@ -514,7 +513,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
        parallel = parallel, cores = get_arg("cores"), autofit = autofit,
        autofit_control = if (autofit) get_arg("autofit_control", set_autofit_control()),
        only_priors = get_arg("only_priors", FALSE), only_data = get_arg("only_data", FALSE),
-       averaged = averaged, spikes = spikes, has_mods = length(variables) > 0L,
+       averaged = averaged, has_mods = length(variables) > 0L,
        checks = get_arg("convergence_checks", set_convergence_checks()), controls = controls)
 }
 
@@ -536,67 +535,46 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   for (name in names) if (spike(get_arg(name))) .refuse_spike(name, inherits(get_arg(name), "bt_random"))
 }
 
-# The active prior and the null of a spike-and-slab prior, or of a mixture with
-# a point at zero. The weights keep the stated inclusion probability.
-.split_spike <- function(law) {
+# A spike-and-slab prior, or a mixture with a point at zero, is its active prior
+# with the inclusion probability attached. The probability therefore reaches
+# exactly the terms that .group_priors() assigns to the prior.
+.mark_spike <- function(law) {
   gate <- BayesTools::bt_spike_gate(law)
-  if (!inherits(gate, "bt_gate")) return(list(law = law))
-  p <- BayesTools::bt_gate_mean(gate$probability)
-  if (p == 0) return(list(law = prior("point", list(0))))
-  active <- gate$law
-  if (p == 1) return(list(law = active))
-  active$weight <- p
-  list(law = active, null = prior("point", list(0), prior_weights = 1 - p))
+  if (!inherits(gate, "bt_gate")) return(law)
+  structure(gate$law, inclusion = BayesTools::bt_gate_mean(gate$probability))
 }
 
-.split_spikes <- function(laws) {
-  if (inherits(laws, c("bt_gate", "bt_mixture"))) {
-    split <- .split_spike(laws)
-    # A shrinkage prior that is always excluded still belongs to its terms only.
-    terms <- laws$law$terms
-    if (is.null(split$null) && !is.null(terms) && split$law$distribution == "point") {
-      split$law <- setNames(rep(list(split$law), length(terms)), terms)
+.mark_spikes <- function(laws) {
+  if (is.list(laws) && !inherits(laws, c("bt_law", "bt_gate"))) lapply(laws, .mark_spike) else .mark_spike(laws)
+}
+
+# The active priors by term, and the nulls of the marked ones. The weights keep
+# the stated inclusion probability.
+.take_spikes <- function(laws) {
+  nulls <- list()
+  for (term in names(laws)) {
+    law <- laws[[term]]
+    p <- attr(law, "inclusion", exact = TRUE)
+    if (is.null(p)) next
+    attr(law, "inclusion") <- NULL
+    if (p == 0) law <- prior("point", list(0))
+    if (p > 0 && p < 1) {
+      if (length(law$terms) > 1L && is.null(law$factor_law)) .unsupported("A spike in a prior shared by several terms")
+      law$weight <- p
+      nulls[[term]] <- prior("point", list(0), prior_weights = 1 - p)
     }
-    return(list(laws = split$law, nulls = split$null))
+    laws[[term]] <- law
   }
-  if (!is.list(laws) || inherits(laws, "bt_law")) return(list(laws = laws))
-  split <- lapply(laws, .split_spike)
-  list(laws = lapply(split, `[[`, "law"), nulls = Filter(Negate(is.null), lapply(split, `[[`, "null")))
+  list(laws = laws, nulls = nulls)
+}
+
+.split_spike <- function(law) {
+  split <- .take_spikes(list(law = .mark_spike(law)))
+  list(law = split$laws$law, null = split$nulls$law)
 }
 
 # A single model averages over the spikes of its priors in every result.
-.averages_spikes <- function(a) isFALSE(a$averaged) && length(a$spikes) > 0L
-
-# Whether a test of a target of these parameter groups conditions on inclusion
-.conditions_on <- function(a, groups, conditional) {
-  conditional && !any(groups %in% a$fit$model$groups[a$spikes])
-}
-
-# The nulls by term, as .group_priors() assigns their active priors: a prior
-# with the name of a term belongs to it, a shrinkage group to its terms, and
-# another prior without a name to every term.
-.group_spikes <- function(design, nulls, laws) {
-  if (!length(nulls)) return(NULL)
-  terms <- setdiff(unique(design$terms), "intercept")
-  pooled <- function(law) identical(law$distribution, "regularized") && is.null(law$factor_law)
-  if (inherits(nulls, "bt_law")) {
-    if (!pooled(laws)) return(setNames(rep(list(nulls), length(terms)), terms))
-    nulls <- list(nulls)
-    laws <- list(laws)
-    names(nulls) <- names(laws) <- "(all)"
-  }
-  owned <- lapply(names(nulls), function(name) {
-    law <- laws[[name]]
-    owner <- if (name %in% terms) name else if (name %in% design$ids) design$terms[match(name, design$ids)] else
-      if (!pooled(law)) .invalid("Unknown moderator prior name.") else
-        if (is.null(law$terms)) setdiff(terms, names(laws)) else law$terms
-    if (length(owner) > 1L) .unsupported("A spike in a prior shared by several terms")
-    setNames(rep(list(nulls[[name]]), length(owner)), owner)
-  })
-  owned <- do.call(c, owned)
-  if (anyDuplicated(names(owned))) .unsupported("A separate spike for each coefficient of a term")
-  owned
-}
+.averages_spikes <- function(a) isFALSE(a$averaged) && length(a$nulls) > 0L
 
 # A mixture has the truncation in each of its components.
 .nonnegative_law <- function(law, note) {

@@ -321,6 +321,7 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
       !length(parameter) || anyDuplicated(parameter) || !all(parameter %in% a$design$terms)) {
     .invalid("Unknown marginal term or conditioning type.")
   }
+  if (.averages_spikes(a)) type <- "averaged"
   if (!is.null(levels)) {
     if (length(parameter) != 1L || !length(levels) || anyNA(levels) || anyDuplicated(levels)) {
       .invalid("Select distinct levels of one marginal term.")
@@ -695,7 +696,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
         if (object$density_method %in% c("qCMDE", "IWMDE")) row$BF_error <- NA_real_
       } else if (bf) {
         target <- list(weights = .contrast_row(X, i), gate = NULL, term = term)
-        result <- .point_evidence(a, target, object$null, .conditions_on(a, a$fit$model$groups[active], TRUE), object$density_method,
+        result <- .point_evidence(a, target, object$null, !.averages_spikes(a), object$density_method,
                                   object$density_control, rownames(X)[i])
         effect <- if (BF01) -result$log_bf else result$log_bf
         row[[paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")]] <- if (logBF) effect else exp(effect)

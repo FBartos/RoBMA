@@ -132,6 +132,7 @@ known_v_factor <- function(diagonal, loading) {
         converted <- prior_factor(if (law$distribution == "t") "mt" else "mcauchy",
           law$parameters, list(law$lower, law$upper), law$weight, coding[[centered[1L]]])
         attr(converted, "multiply_by") <- attr(law, "multiply_by", exact = TRUE)
+        attr(converted, "inclusion") <- attr(law, "inclusion", exact = TRUE)
         return(converted)
       }
       if (!law$distribution %in% c("normal", "point") || law$parameters[[1L]] != 0 ||
@@ -142,7 +143,7 @@ known_v_factor <- function(diagonal, loading) {
     if (!is.null(law$contrast) && !any(axes %in% names(design$levels))) {
       if (!scalar && !identical(law$distribution, "regularized")) .invalid("A factor prior needs a categorical axis.")
       if (identical(law$distribution, "ordered")) .invalid("Use a named ordered term and separate numeric priors.")
-      if (!is.null(law$factor_law)) return(law$factor_law)
+      if (!is.null(law$factor_law)) return(structure(law$factor_law, inclusion = attr(law, "inclusion", exact = TRUE)))
       if (!identical(law$distribution, "regularized")) law$contrast <- NULL
     }
     law
@@ -167,32 +168,31 @@ known_v_factor <- function(diagonal, loading) {
     warning("Intercept cannot be omitted from the scale regression. Adding the scale intercept.", call. = FALSE)
     formula <- stats::update.formula(formula, ~ . + 1)
   }
-  supplied <- .split_spikes(get_arg("prior_scale"))
-  spikes <- supplied$nulls
-  supplied <- supplied$laws
+  supplied <- .mark_spikes(get_arg("prior_scale"))
   excluded <- get_arg("prior_scale_null")
   conflict <- function(key) {
     stop(errorCondition(paste("The scale intercept conflicts with", key),
                         class = c("RoBMA_prior_intercept_conflict", "RoBMA_input_error"), call = NULL))
   }
   intercept <- NULL
-  if ("intercept" %in% names(spikes)) .invalid("A scale regression needs a positive heterogeneity intercept.")
   if ("intercept" %in% names(excluded)) conflict("prior_scale_null")
   if ("intercept" %in% names(supplied)) {
     sentinel <- new.env(parent = emptyenv())
     for (key in c("prior_heterogeneity", "prior_heterogeneity_null")) {
       if (!identical(get_arg(key, sentinel), sentinel)) conflict(key)
     }
-    intercept <- .scale_intercept(supplied$intercept, multiplier)
+    split <- .take_spikes(supplied["intercept"])
+    if (length(split$nulls)) .invalid("A scale regression needs a positive heterogeneity intercept.")
+    intercept <- .scale_intercept(split$laws$intercept, multiplier)
     supplied$intercept <- NULL
   }
   design <- .fixed_design(formula, data, prefix, scale, coding, supplied, excluded,
                           get_arg("formula_parsing", "declared"), "'scale'")
   if (!"intercept" %in% design$terms) .invalid("Scale regression needs a positive scale intercept.")
   slopes <- which(design$terms != "intercept")
-  if (!multiple) excluded <- .group_spikes(design, spikes, supplied)
+  active <- .take_spikes(.group_priors(design, supplied))
   laws <- function(null) {
-    input <- .group_priors(design, if (null) excluded else supplied)
+    input <- if (!null) active$laws else if (multiple) .group_priors(design, excluded) else active$nulls
     result <- setNames(lapply(slopes, function(i) {
       key <- design$terms[i]
       law <- if (inherits(input, "bt_law")) input else input[[key]]
@@ -209,7 +209,7 @@ known_v_factor <- function(diagonal, loading) {
     Filter(Negate(is.null), result)
   }
   priors <- laws(FALSE)
-  nulls <- if (multiple || length(excluded)) laws(TRUE) else list()
+  nulls <- if (multiple || length(active$nulls)) laws(TRUE) else list()
   for (id in setdiff(design$ids[slopes], names(priors))) {
     if (multiple && is.null(nulls[[id]])) .invalid("A scale term needs an alternative or null prior.")
     priors[[id]] <- if (multiple) nulls[[id]] else prior("point", list(0))

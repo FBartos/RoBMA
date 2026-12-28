@@ -324,7 +324,7 @@
       display <- if (intercept) "exp(intercept)" else term
       id <- paste0("log_", root$id, "_", term)
       aliases <- c(id, key, paste0(root$label, ": ", display), paste0(suffix, ":", term),
-                   paste0("(log_", root$id, ") ", term), if (intercept) c(paste0(root$label, ": tau"), paste0("tau(", root$label, ")")))
+                   paste0("(log_", root$id, ") ", term), if (intercept) paste0(root$label, ": tau"))
       if (label %in% aliases) {
         logged <- intercept && label %in% c(id, paste0("(log_", root$id, ") intercept"))
         return(list(root = root, key = if (logged) id else key, term = term, logged = logged))

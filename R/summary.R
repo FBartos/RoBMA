@@ -1,9 +1,16 @@
 # The terms whose indicator records the component of a mixture prior. Each
 # coefficient of a factor has its own component, so that the indicator of a
-# factor is its inclusion.
+# factor is its inclusion, also with two levels.
 .mixture_terms <- function(a) {
-  terms <- unname(a$model$groups[names(a$model$mixtures)])
-  terms[vapply(terms, function(term) sum(a$model$groups == term) == 1L, NA)]
+  designs <- c(list(a$model$design, a$model$scale), lapply(a$model$component_scales, `[[`, "design"))
+  scalar <- function(id) {
+    if (sum(a$model$groups == a$model$groups[[id]]) != 1L) return(FALSE)
+    !any(vapply(designs, function(d) {
+      id %in% d$ids && any(d$columns[id, colnames(d$columns) %in% names(d$levels)] > 0)
+    }, NA))
+  }
+  ids <- names(a$model$mixtures)
+  unname(a$model$groups[ids[vapply(ids, scalar, NA)]])
 }
 
 # Model identity uses sampled states, including the particular bias branch.

@@ -117,6 +117,7 @@
       block <- match(label, paste0("tau(", names(a$mv$blocks), ")"))
       if (!is.na(block)) {
         root <- a$component_scale$roots[[a$component_scale$block_root[block]]]
+        if (length(root$ids)) .unsupported("The prior of a varying block SD")
         total <- .scale_prior(a, "tau", standardized, conditional, root)
         if (length(root$blocks) == 1L) return(setNames(list(total), label))
         if (!standardized) .unsupported("A shifted log scale with nested variance allocation")

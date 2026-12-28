@@ -158,7 +158,7 @@ test_that("every component of a heterogeneity mixture is truncated at zero", {
 })
 
 test_that("a spike belongs to the terms of its prior", {
-  d <- transform(test_data(), z = rep(c(-1, -1, 1, 1), 6))
+  d <- transform(test_data(), z = rep(c(-1, -1, 1, 1), 6), mu_x = rep(c(-1, 1), 12))
   gate <- function(law) BayesTools::bt_gate(law, .25)
   ridge <- function(...) prior_regularized("ridge", .25, ...)
   inclusion <- function(mods, prior, ...) {
@@ -171,6 +171,20 @@ test_that("a spike belongs to the terms of its prior", {
   expect_equal(unlist(inclusion(~ x + z, gate(prior("normal", list(0, 1))))[c("x", "z")]), c(x = .25, z = .25))
   factor_law <- prior_factor("mt", list(0, .3, 4), contrast = "meandif")
   expect_equal(unlist(inclusion(~ x + f, list(x = prior("normal", list(0, 1)), f = gate(factor_law)))[c("x", "f")]), c(x = 1, f = .25))
+  # an excluded prior belongs to the same terms, whatever names them
+  for (p in c(0, .25, 1)) {
+    single <- function(...) BayesTools::bt_gate(ridge(...), p)
+    for (prior in list(single(terms = "x"), list(pool = single(terms = "x")), list(mu_z = prior("normal", list(0, 1)), pool = single()))) {
+      stated <- inclusion(~ x + z, prior)
+      expect_equal(unlist(stated[c("x", "z")]), c(x = if (p == 0) 1 else p, z = 1), info = p)
+    }
+  }
+  # a term whose name is also a coefficient of another term
+  spike <- gate(prior("normal", list(0, .25)))
+  wide <- prior("normal", list(0, .35))
+  for (prior in list(list(x = spike, mu_x = wide), list(mu_x = spike, mu_mu_x = wide))) {
+    expect_equal(unlist(inclusion(~ x + mu_x, prior)[c("x", "mu_x")]), c(x = .25, mu_x = 1))
+  }
   expect_error(inclusion(~ x + z, gate(ridge())), "shared by several terms", class = "RoBMA_unavailable")
 
   # a mixture inside of a stated gate keeps its own point
@@ -265,23 +279,33 @@ test_that("results of brma() average over the point of a spike-and-slab prior", 
   prior_density <- .3 * stats::dnorm(.1, 0, .5)
   posterior_density <- included * stats::dnorm(.1, variance * n / .04 * mean(d$yi), sqrt(variance))
   expect_equal(as.data.frame(summary(means))$BF10, prior_density / posterior_density, tolerance = .05)
+  # every form of a statement has the same prior and posterior
+  interval <- hypothesis(fit, "0 < mu < 0.2", include_probabilities = TRUE)
+  logical <- hypothesis(fit, "mu > 0 & mu < 0.2", include_probabilities = TRUE)
+  expect_equal(interval$prior_prob_alt, .3 * (stats::pnorm(.4) - .5))
+  expect_equal(logical$prior_prob_alt, interval$prior_prob_alt)
+  expect_equal(logical$BF, interval$BF)
+  # marginal means ask for no conditional density in a plot either
+  conditional <- marginal_means(fit, parameter = "intercept", type = "conditional", bf = FALSE)
+  expect_equal(as.data.frame(summary(conditional))$Mean, as.data.frame(summary(means))$Mean)
+  expect_no_error(prepare_plot(conditional, "marginal_means", "intercept"))
   # the point keeps its mass in the prior of the plot
   spikes <- prepare_plot(fit, "prior", "mu", conditional = TRUE)$payload$spikes
   expect_equal(spikes$mass[spikes$x == 0], .7)
 })
 
-test_that("a spike keeps its meaning next to an allocation with inclusions", {
+test_that("a spike is refused next to an allocation with inclusions", {
   d <- transform(test_data(), row = seq_len(24))
-  allocation <- BayesTools::random_variance_allocation(name = "split", terms = c("study", "row"), sd = prior("point", list(.2)),
-                                                       inclusion = list(study = prior("point", list(.5))))
-  fit <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = list(study = ~ 1 | study, row = ~ 1 | row),
-                 prior_effect = BayesTools::bt_gate(prior("normal", list(0, .5)), .3),
-                 prior_heterogeneity = BayesTools::prior_random(allocation = allocation),
-                 sample = 1000L, chains = 1L, adapt = 200L, burnin = 200L, seed = 2L, silent = TRUE, convergence_checks = NULL)
-  test <- hypothesis(fit, "mu > 0", include_probabilities = TRUE)
-  expect_equal(test$prior_prob_alt, .15)
-  expect_equal(test$posterior_prob_alt, mean(.analysis(fit)$draws[, "mu_intercept"] > 0))
-  expect_identical(attr(test, "footnotes"), "")
+  specify <- function(sd, ...) {
+    allocation <- BayesTools::random_variance_allocation(name = "split", terms = c("study", "row"), sd = sd,
+                                                         inclusion = list(study = prior("point", list(.5))))
+    brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = list(study = ~ 1 | study, row = ~ 1 | row),
+            prior_heterogeneity = BayesTools::prior_random(allocation = allocation), ..., only_priors = TRUE)
+  }
+  message <- "inclusion probabilities is not supported"
+  expect_error(specify(prior("point", list(.2)), prior_effect = BayesTools::bt_gate(prior("normal", list(0, .5)), .3)), message,
+               class = "RoBMA_unavailable")
+  expect_no_error(specify(prior("point", list(.2)), prior_effect = prior("normal", list(0, .5))))
 })
 
 test_that("a cluster allocation accepts a spike-and-slab prior", {
@@ -298,13 +322,17 @@ test_that("a cluster allocation accepts a spike-and-slab prior", {
 test_that("the indicator of a factor with a mixture prior records its inclusion", {
   d <- test_data()
   point <- function(x) prior("point", list(x))
+  d$two <- factor(rep(c("a", "b"), 12))
   law <- BayesTools::bt_gate(BayesTools::bt_mixture(list(point(-.2), point(.2))), .5)
-  fit <- brma(yi = yi, vi = vi, data = d, measure = "SMD", mods = ~ f, prior_mods = list(f = law), prior_effect = point(0),
-              prior_heterogeneity = point(.2), sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE,
-              convergence_checks = NULL)
-  draws <- as.matrix(as_draws_matrix(fit))
-  indicator <- draws[, grep("f_indicator", colnames(draws))]
-  expect_equal(indicator == 2, .analysis(fit)$draws[, .analysis(fit)$design$ids[2L]] != 0, ignore_attr = TRUE)
+  for (term in c("f", "two")) {
+    fit <- brma(yi = yi, vi = vi, data = d, measure = "SMD", mods = stats::reformulate(term), prior_mods = setNames(list(law), term),
+                prior_effect = point(0), prior_heterogeneity = point(.2), sample = 500L, chains = 1L, adapt = 100L, burnin = 100L,
+                seed = 2L, silent = TRUE, convergence_checks = NULL)
+    draws <- as.matrix(as_draws_matrix(fit))
+    indicator <- draws[, grep("_indicator", colnames(draws))]
+    expect_equal(indicator == 2, .analysis(fit)$draws[, .analysis(fit)$design$ids[2L]] != 0, ignore_attr = TRUE, info = term)
+    expect_true(all(indicator %in% 1:2), info = term)
+  }
 })
 
 test_that("hypothesis() accepts the name of a random standard deviation in the summary", {
@@ -314,6 +342,33 @@ test_that("hypothesis() accepts the name of a random standard deviation in the s
                  prior_effect = prior("point", list(0)), prior_heterogeneity = BayesTools::prior_random(sd = half),
                  sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
   expect_equal(hypothesis(fit, "tau(study) > 0.1")$BF, hypothesis(fit, "study: tau > 0.1")$BF)
+  expect_equal(hypothesis(fit, "tau(study) > 0.1", component = "random")$BF, hypothesis(fit, "tau(study) > 0.1")$BF)
+  # an SD that changes with a predictor has no single value to test
+  varying <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = list(study = ~ 1 | study, row = ~ 1 | row),
+                     scale = list(study = ~ x), prior_effect = prior("point", list(0)), prior_heterogeneity = half,
+                     sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  expect_error(hypothesis(varying, "tau(study) > 0.1"), "varying or shared block SD", class = "RoBMA_unavailable")
+})
+
+test_that("tests of a cluster SD include every point of the allocation prior", {
+  d <- test_data()
+  point <- function(x, weight = 1) prior("point", list(x), prior_weights = weight)
+  half <- prior("normal", list(0, .3), list(0, Inf))
+  # P(tau sqrt(rho) > 0.1) and the prior density at 0.1 for a half-normal tau
+  above <- function(rho) if (rho == 0) 0 else 2 * stats::pnorm(.1 / sqrt(rho), 0, .3, lower.tail = FALSE)
+  density <- function(rho) if (rho == 0) 0 else 2 * stats::dnorm(.1 / sqrt(rho), 0, .3) / sqrt(rho)
+  laws <- list(list(rho = c(0, .25, .75), p = c(.5, .2, .3)), list(rho = c(.25, .75), p = c(.4, .6)))
+  for (law in laws) {
+    fit <- brma(yi = yi, vi = vi, cluster = study, data = d, measure = "SMD", prior_effect = point(0), prior_heterogeneity = half,
+                prior_heterogeneity_allocation = BayesTools::bt_mixture(Map(point, law$rho, law$p)), sample = 2000L, chains = 1L,
+                adapt = 300L, burnin = 300L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+    region <- hypothesis(fit, "tau(between) > 0.1", include_probabilities = TRUE)
+    draws <- .analysis(fit)$draws
+    expect_equal(region$prior_prob_alt, sum(law$p * vapply(law$rho, above, 0)))
+    expect_equal(region$posterior_prob_alt, mean(draws[, "tau"] * sqrt(draws[, "rho"]) > .1))
+    ordinate <- hypothesis(fit, "tau(between) = 0.1", include_densities = TRUE, density_method = "KDE")
+    expect_equal(ordinate$prior_density, sum(law$p * vapply(law$rho, density, 0)))
+  }
 })
 
 test_that("the Dirichlet option applies to every default weight function", {
