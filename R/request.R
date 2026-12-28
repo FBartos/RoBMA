@@ -341,7 +341,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   choose <- function(key, null = FALSE) {
     if (null && !averaged) {
       if (key == "tau" && isTRUE(random$complete)) return(if (!separate) .explicit_sd_laws(random)$nulls[[names(random$blocks)[1L]]])
-      if (key == "tau" && !is.null(scale$intercept)) return(NULL)
+      if (key == "tau" && !is.null(scale$intercept)) return(scale$intercept_null)
       return(if (key %in% c("tau", "intercept")) .split_spike(declared(key))$null else spikes[[key]])
     }
     if (key == "tau" && isTRUE(random$complete) && !null) return(.explicit_sd_laws(random)$laws[[1L]])

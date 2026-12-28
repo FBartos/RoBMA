@@ -174,7 +174,7 @@ known_v_factor <- function(diagonal, loading) {
     stop(errorCondition(paste("The scale intercept conflicts with", key),
                         class = c("RoBMA_prior_intercept_conflict", "RoBMA_input_error"), call = NULL))
   }
-  intercept <- NULL
+  intercept <- intercept_null <- NULL
   if ("intercept" %in% names(excluded)) conflict("prior_scale_null")
   if ("intercept" %in% names(supplied)) {
     sentinel <- new.env(parent = emptyenv())
@@ -182,7 +182,7 @@ known_v_factor <- function(diagonal, loading) {
       if (!identical(get_arg(key, sentinel), sentinel)) conflict(key)
     }
     split <- .take_spikes(supplied["intercept"])
-    if (length(split$nulls)) .invalid("A scale regression needs a positive heterogeneity intercept.")
+    intercept_null <- split$nulls$intercept
     intercept <- .scale_intercept(split$laws$intercept, multiplier)
     supplied$intercept <- NULL
   }
@@ -215,7 +215,7 @@ known_v_factor <- function(diagonal, loading) {
     priors[[id]] <- if (multiple) nulls[[id]] else prior("point", list(0))
     nulls[[id]] <- NULL
   }
-  list(design = design, intercept = intercept, priors = priors[design$ids[slopes]], nulls = nulls,
+  list(design = design, intercept = intercept, intercept_null = intercept_null, priors = priors[design$ids[slopes]], nulls = nulls,
        group = if (length(slopes)) paste0("scale:",design$terms[slopes]) else character())
 }
 

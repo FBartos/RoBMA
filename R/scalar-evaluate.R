@@ -27,7 +27,8 @@
   fields <- outer(names(a$mv$blocks), c("tau", "tau2"), function(block, field) paste0(field, "(", block, ")"))
   at <- match(label, fields)
   if (is.na(at)) return(label)
-  paste0(names(a$mv$blocks)[row(fields)[at]], ": ", c("tau", "tau2")[col(fields)[at]])
+  block <- row(fields)[at]
+  paste0(names(a$mv$blocks)[block], ": ", c("tau", "tau2")[col(fields)[at]], if (.mean_variance_anchor(a, block)) "_common")
 }
 
 .scalar_target <- function(a, label, standardized, component = "auto") {

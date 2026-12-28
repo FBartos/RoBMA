@@ -1344,6 +1344,9 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     cont <- any(vapply(t$cases, function(s) {
       s$include && (!s$fixed || any(s$scale_shift$prior$sd > 0))
     }, logical(1)))
+    # A prior on several single values still has regions to compare.
+    counted <- Filter(function(s) s$include || .averages_spikes(a), t$cases)
+    varies <- cont || length(unique(vapply(counted, function(s) s$shift, 0))) > 1L
     methods <- c("KDE", "normal", "qCMDE", if (identical(a$family, "normal")) "IWMDE")
     nested_nonbeta <- any(vapply(t$cases, function(s) {
       length(s$additional) > 0L && is.null(.extract_beta_shapes(c(list(s$split, s$secondary), s$additional)))
@@ -1354,9 +1357,9 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     point <- cont && !nested_nonbeta
     selector <- if (t$component == "random" && grepl(": ", name, fixed = TRUE)) paste0("(mu) ", name) else name
     result[[length(result) + 1L]] <- data.frame(alias = name, parameter = selector, component = t$component,
-      term = name, bracket = FALSE, point_test = point, direction_test = cont, contrast_test = NA,
+      term = name, bracket = FALSE, point_test = point, direction_test = varies, contrast_test = NA,
       point_test_methods = if (point) paste(methods, collapse = ", ") else "",
-      contrast_test_methods = NA_character_, reason = if (nested_nonbeta) "Only regions are available for this nested variance allocation." else if (cont) "" else "The quantity is fixed.")
+      contrast_test_methods = NA_character_, reason = if (nested_nonbeta) "Only regions are available for this nested variance allocation." else if (cont) "" else if (varies) "Only regions are available for a prior on single values." else "The quantity is fixed.")
   }
   do.call(rbind, result)
 }

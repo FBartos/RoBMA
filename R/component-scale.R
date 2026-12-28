@@ -267,7 +267,9 @@
         intercept$weight <- base_sd$weight
       }
     }
-    if (!disabled && !is.null(null)) {
+    # Disabling the common prior does not change a prior declared for this block.
+    local <- claimed[j] && !averaged
+    if ((local || !disabled) && !is.null(null)) {
       if (null$distribution != "point" || null$lower != 0) {
         .invalid("A component scale null must have zero variance.")
       }
@@ -317,6 +319,8 @@
 .scale_reference <- function(a, label) {
   for (root in a$component_scale$roots) {
     if (length(root$axis_ids)) next
+    # '<block>: tau' is the SD of the block, which a predictor can change.
+    owner <- !root$label %in% names(a$mv$blocks)
     suffix <- sub("^tau_", "", root$id)
     for (term in unique(root$design$terms)) {
       intercept <- term == "intercept"
@@ -324,7 +328,7 @@
       display <- if (intercept) "exp(intercept)" else term
       id <- paste0("log_", root$id, "_", term)
       aliases <- c(id, key, paste0(root$label, ": ", display), paste0(suffix, ":", term),
-                   paste0("(log_", root$id, ") ", term), if (intercept) paste0(root$label, ": tau"))
+                   paste0("(log_", root$id, ") ", term), if (intercept && owner) paste0(root$label, ": tau"))
       if (label %in% aliases) {
         logged <- intercept && label %in% c(id, paste0("(log_", root$id, ") intercept"))
         return(list(root = root, key = if (logged) id else key, term = term, logged = logged))
