@@ -608,3 +608,66 @@ test_that("hypothesis_quantities() counts the null values of nuisance slopes", {
   expect_equal(hypothesis(fit, "tau > 0.15", include_probabilities = TRUE)$prior_prob_alt, .6)
   expect_true(subset(hypothesis_quantities(fit), alias == "tau")$direction_test)
 })
+
+test_that("equal points of a prior are on the same side of a bound", {
+  set.seed(8)
+  d <- data.frame(study = rep(seq_len(6), each = 2), yi = rnorm(12, 0, .3), vi = .04)
+  points <- function(x) BayesTools::bt_mixture(lapply(x, function(at) prior("point", list(at))))
+  for (tau in list(c(.1, .3), c(.3, .1))) {
+    # tau(between) is .03, .09, .09 or .27
+    fit <- brma(yi = yi, vi = vi, data = d, measure = "SMD", cluster = study, prior_effect = prior("point", list(0)),
+                prior_heterogeneity = points(tau), prior_heterogeneity_allocation = points(c(.09, .81)),
+                sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 3L, silent = TRUE, convergence_checks = NULL)
+    draws <- .analysis(fit)$draws
+    above <- mean(draws[, "tau"] == .3 & draws[, "rho"] == .81)
+    below <- mean(draws[, "tau"] == .1 & draws[, "rho"] == .09)
+    region <- function(statement) unlist(hypothesis(fit, statement, include_probabilities = TRUE)[c("prior_prob_alt", "posterior_prob_alt")])
+    for (name in c("tau(between) %s 0.09", "tau2(between) %s 0.0081")) {
+      expect_equal(unname(region(sprintf(name, ">"))), c(.25, above), info = name)
+      expect_equal(unname(region(sprintf(name, ">="))), c(.75, 1 - below), info = name)
+    }
+    expect_equal(unname(region("(tau(between) >= 0.09) & (tau(between) < 0.2)")), c(.5, 1 - above - below))
+  }
+})
+
+test_that("the SD of an only block is tested with every structure and scale formula", {
+  set.seed(9)
+  d <- data.frame(study = rep(seq_len(12), each = 2), x = rep(c(-1, 1), 12), yi = rnorm(24, 0, .3), vi = .04)
+  half <- prior("normal", list(0, .2), list(0, Inf))
+  fit <- function(random, scale) brma.mv(
+    yi = yi, V = vi, data = d, measure = "SMD", random = random, scale = scale, prior_effect = prior("point", list(0)),
+    prior_heterogeneity = half, standardize_continuous_predictors = FALSE, sample = 300L, chains = 1L, adapt = 100L, burnin = 100L,
+    seed = 4L, silent = TRUE, convergence_checks = NULL)
+  for (random in list(~ 1 | study, ~ id(1 + x | study), ~ us(1 + x | study))) {
+    for (scale in list(NULL, ~ 1)) {
+      only <- fit(random, scale)
+      expected <- mean(.analysis(only)$draws[, "tau"] > .1)
+      for (statement in c("tau(study) > 0.1", "study: tau > 0.1", "tau2(study) > 0.01", "study: tau2 > 0.01")) {
+        region <- hypothesis(only, statement, include_probabilities = TRUE)
+        expect_equal(region$prior_prob_alt, 2 * stats::pnorm(-.5), info = paste(deparse(random), statement))
+        expect_equal(region$posterior_prob_alt, expected, info = paste(deparse(random), statement))
+      }
+    }
+    varying <- fit(random, ~ x)
+    for (statement in c("tau(study) > 0.1", "study: tau > 0.1")) {
+      expect_error(hypothesis(varying, statement), "varying or shared block SD", class = "RoBMA_unavailable")
+    }
+  }
+})
+
+test_that("the shares of separate SDs are points where both SDs are", {
+  set.seed(10)
+  d <- data.frame(study = rep(seq_len(12), each = 2), x = rep(c(-1, 1), 12), yi = rnorm(24, 0, .3), vi = .04)
+  point <- function(x, weight) prior("point", list(x), prior_weights = weight)
+  for (other in list(point(.2, 4), prior("normal", list(0, .2), list(0, Inf), prior_weights = 4))) {
+    fit <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = ~ us(1 + x | study), prior_effect = prior("point", list(0)),
+                   prior_heterogeneity = BayesTools::prior_random(sd = BayesTools::bt_mixture(list(point(.1, 6), other))),
+                   standardize_continuous_predictors = FALSE, sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 4L,
+                   silent = TRUE, convergence_checks = NULL)
+    a <- .analysis(fit)
+    states <- vapply(a$mv$structure$axis_ids, function(id) !is.na(.point_state(a, id)), logical(nrow(a$draws)))
+    for (name in c("tau2_prop(x)", "tau_mult(x)", "tau2_mult(x)")) {
+      expect_equal(sum(prepare_plot(fit, "posterior", name)$payload$spikes$mass), mean(rowSums(states) == 2L), info = name)
+    }
+  }
+})

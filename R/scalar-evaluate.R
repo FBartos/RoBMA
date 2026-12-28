@@ -36,7 +36,7 @@
 
 # Otherwise tau(block) is the SD of the block, also when no table prints it.
 .block_sd_label <- function(a, label) {
-  if (is.null(a$component_scale) && (is.null(a$mv$structure) || !is.null(a$scale))) return(label)
+  if (is.null(a$component_scale) && length(a$mv$blocks) != 1L) return(label)
   if (label %in% .scalar_catalog(a) || .names_coefficient(a, label)) return(label)
   fields <- outer(names(a$mv$blocks), c("tau", "tau2"), function(block, field) paste0(field, "(", block, ")"))
   at <- match(label, fields)
@@ -543,7 +543,7 @@
   values <- vapply(branches, function(s) {
     raw_val <- .scalar_raw_point_value(s)
     if (!is.null(raw_val)) {
-      out_val <- .scalar_forward_value(raw_val, target)
+      out_val <- .on_bounds(.scalar_forward_value(raw_val, target), threshold)
       return(c(density = 0, below = as.numeric(out_val < threshold),
                above = as.numeric(out_val > threshold), atom = as.numeric(out_val == threshold)))
     }

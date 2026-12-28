@@ -105,6 +105,16 @@
   if (aggregate && .mean_variance_anchor(a, block$index)) {
     block$field <- paste0(sub("_common$", "", block$field), "_common")
   }
+  if (aggregate && is.null(a$component_scale) && length(a$mv$blocks) == 1L) {
+    # The SD of an only block is that of the model.
+    if (length(setdiff(a$scale$terms, "intercept"))) .unsupported("A varying or shared block SD")
+    target <- if (is.null(a$scale)) .scalar_target(a, "tau2", standardized) else .scale_target(a, "tau", standardized)
+    target$term <- paste0(block$key, ": ", block$field)
+    target$weights <- setNames(1, target$term)
+    target$power <- if (startsWith(block$field, "tau2")) 2L else 1L
+    target$component <- "random"
+    return(target)
+  }
   if (is.null(plan)) {
     if (!is.null(a$mv$structure) && !own_root) {
       return(.scalar_target(a, block$field, standardized, component))

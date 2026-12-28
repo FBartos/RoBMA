@@ -275,6 +275,13 @@
   mass
 }
 
+# A point of the prior can miss a decimal bound by rounding: 0.1^2 is not
+# exactly 0.01. Such a point is on the bound.
+.on_bounds <- function(points, bounds) {
+  for (at in bounds[is.finite(bounds)]) points[abs(points - at) <= 8 * .Machine$double.eps * abs(at)] <- at
+  points
+}
+
 # Partition probabilities on target's OWN raw scale at strictly increasing
 # thresholds t_1 < ... < t_m (no /pivot * pivot round-trip). Deterministic
 # scalar branches are evaluated forward in output coordinates without threshold
@@ -302,7 +309,7 @@
         if (separate_atoms) {
           atoms[[length(atoms) + 1L]] <- list(probability = wt_vec[k], raw_value = raw_val)
         } else {
-          out_val <- .scalar_forward_value(raw_val, target)
+          out_val <- .on_bounds(.scalar_forward_value(raw_val, target), thresholds)
           mass <- mass + wt_vec[k] * .cells_from_component(
             as.numeric(out_val < thresholds),
             as.numeric(out_val > thresholds),
@@ -532,7 +539,7 @@
         val <- if (is_linear) {
           atom$values[i]
         } else {
-          .scalar_forward_value(atom$raw_value, part$target)
+          .on_bounds(.scalar_forward_value(atom$raw_value, part$target), part$raw_range)
         }
         rr <- part$raw_range
         ii <- part$raw_inclusive
@@ -595,7 +602,6 @@
     bounds <- -target$offset
   }
   if (any(!is.finite(bounds))) .invalid("Hypothesis bounds must be finite.")
-  bounds <- .point_bounds(target, bounds)
   if (length(target$dynamic)) {
     target$dynamic <- target$dynamic[names(target$dynamic) %in% names(target$weights)[target$weights != 0]]
     .require_affine(target)
@@ -666,6 +672,8 @@
   } else {
     z <- .project_target(a, target, conditional)
     x <- as.numeric(z$values)
+    fixed <- as.logical(z$atom)
+    if (!is.null(target$cases)) x[fixed] <- .on_bounds(x[fixed], bounds)
     if (length(op) == 2L) {
       if (!leaf) {
         mass <- .prior_partition_masses(a, target, bounds, conditional)
@@ -818,7 +826,7 @@
     for (atom in atoms) {
       hits <- vapply(seq_along(pieces), function(k) {
         pk <- pieces[[k]]
-        val <- if (is_linear) atom$values[k] else .scalar_forward_value(atom$raw_value, pk$target)
+        val <- if (is_linear) atom$values[k] else .on_bounds(.scalar_forward_value(atom$raw_value, pk$target), pk$raw_range)
         rr <- pk$raw_range
         ii <- pk$raw_inclusive
         (val > rr[1L] || (ii[1L] && val == rr[1L])) &&
@@ -1382,16 +1390,4 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
       contrast_test_methods = NA_character_, reason = if (nested_nonbeta) "Only regions are available for this nested variance allocation." else if (cont) "" else if (varies) regions_only else "The quantity is fixed.")
   }
   do.call(rbind, result)
-}
-
-# A decimal bound can miss a point of the prior by rounding: 0.1^2 is not
-# exactly 0.01. Such a bound names the point.
-.point_bounds <- function(target, bounds) {
-  if (is.null(target$cases)) return(bounds)
-  cases <- .scalar_prior_cases(target, conditional = FALSE, expand_scale_shift = TRUE)
-  points <- .scalar_forward_value(as.numeric(unlist(lapply(cases, .scalar_raw_point_value))), target)
-  vapply(bounds, function(at) {
-    near <- points[abs(points - at) <= 8 * .Machine$double.eps * abs(at)]
-    if (length(near)) near[1L] else at
-  }, 0, USE.NAMES = FALSE)
 }

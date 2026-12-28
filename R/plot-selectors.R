@@ -289,6 +289,11 @@
   sqrt(rowMeans(points^2))
 }
 
+# Shares of separate SDs are points where every SD is one.
+.fixed_shares <- function(a, plan) {
+  if (length(plan$axis_ids)) !is.na(.root_point(a, plan)) else rep(FALSE, nrow(a$draws))
+}
+
 # The summary names the SD of an only block without the block.
 .random_column <- function(a, parameter, columns) {
   if (parameter %in% columns || length(a$mv$blocks) != 1L) return(parameter)
@@ -382,7 +387,7 @@
       .allocation_multiplier(plan)
     } else sqrt(.allocation_multiplier(plan))
     bounds <- c(0, upper)
-    atom <- rep(FALSE, nrow(value))
+    atom <- .fixed_shares(a, plan)
   } else {
     # With a local Dirichlet split the SD varies within every positive
     # state, even for a deterministic overall heterogeneity parameter.
@@ -412,10 +417,10 @@
     atom <- !positive
     bounds <- c(0, Inf)
     if (startsWith(parameter,"tau2_prop(")) {
-      atom <- rep(FALSE, length(active))
+      atom <- .fixed_shares(a, plan)
       bounds <- c(0, 1)
     } else if (grepl("_mult", parameter, fixed = TRUE)) {
-      atom <- rep(FALSE, length(active))
+      atom <- .fixed_shares(a, plan)
       active[] <- TRUE
       limit <- .allocation_multiplier(plan)
       bounds <- c(0, if (startsWith(parameter,"tau2")) limit else sqrt(limit))
