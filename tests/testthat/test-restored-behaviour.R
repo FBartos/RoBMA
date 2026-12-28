@@ -162,6 +162,8 @@ test_that("brma() treats a spike-and-slab prior as the matching model average", 
   expect_identical(rownames(multivariate$inclusion_random), "study")
   common <- summary(random_sd(random = ~ 1 | study, prior_heterogeneity = BayesTools::prior_random(sd = gate(half, .3))))
   expect_equal(common$inclusion_components$prior_prob, .3)
+  plain <- summary(random_sd(random = ~ 1 | study, prior_heterogeneity = BayesTools::prior_random(sd = half)))
+  expect_length(plain$inclusion_components, 0L)
 
   # a mixture without a point at zero stays a plain prior
   plain <- single(prior_effect = BayesTools::bt_mixture(list(normal(), prior("normal", list(0, .1)))), prior_heterogeneity = half)
