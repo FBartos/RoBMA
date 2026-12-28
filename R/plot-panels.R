@@ -210,13 +210,13 @@
   row <- .random_basis(plan$design)[index, ]
   # Columns spanning an exchangeable unit share one stochastic SD.
   units <- if (is.null(plan$sd_index)) which(row != 0) else unique(plan$sd_index[row != 0])
-  laws <- plan$laws[plan$axis_ids[units]]
-  fixed <- all(vapply(laws, function(law) law$distribution == "point", logical(1)))
-  if (fixed && plan$type == "us" && sum(vapply(laws, function(law) law$lower > 0, logical(1))) > 1L) {
-    fixed <- !is.null(plan$cor_id) && plan$laws[[plan$cor_id]]$distribution == "point"
-  }
   values <- .random_quantities(a)[, label, drop = FALSE]
-  list(values = values, labels = label, atom = matrix(fixed, nrow(values), 1L),
+  points <- matrix(unlist(lapply(plan$axis_ids[units], .point_state, a = a)), nrow(values))
+  fixed <- rowSums(is.na(points)) == 0L
+  if (plan$type == "us" && (is.null(plan$cor_id) || plan$laws[[plan$cor_id]]$distribution != "point")) {
+    fixed <- fixed & rowSums(points > 0) <= 1L
+  }
+  list(values = values, labels = label, atom = matrix(fixed, ncol = 1L),
        included = matrix(TRUE, nrow(values), 1L), bounds = list(c(0, Inf)))
 }
 
@@ -377,8 +377,9 @@
   }
   coordinates <- .random_quantities(fit)
   label <- if (is.null(id) || is.null(fit$mv$structure$cor_label)) parameter else fit$mv$structure$cor_label
-  .plot_require(label %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
-  value <- coordinates[, label, drop = FALSE]
+  column <- .random_column(fit, label, colnames(coordinates))
+  .plot_require(column %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
+  value <- coordinates[, column, drop = FALSE]
   if (anyNA(value)) .unsupported("A trace with undefined correlations outside the positive-SD branches")
   list(labels = label, values = value)
 }

@@ -524,3 +524,87 @@ test_that("the Dirichlet option applies to every default weight function", {
   concentrations <- lapply(.psma(1, "PSMA")[1:6], function(branch) branch$weights$alpha)
   expect_identical(concentrations, lapply(c(2, 3, 2, 3, 3, 4), rep, x = .75))
 })
+
+test_that("random-effect SDs keep their names and points with mixture priors", {
+  set.seed(5)
+  d <- data.frame(study = rep(seq_len(12), each = 2), x = rep(c(-1, 1), 12), yi = rnorm(24, 0, .3), vi = .04)
+  half <- function(weight = 1) prior("normal", list(0, .2), list(0, Inf), prior_weights = weight)
+  point <- function(x, weight) prior("point", list(x), prior_weights = weight)
+  fit <- function(...) brma.mv(yi = yi, V = vi, data = d, measure = "SMD", prior_effect = prior("point", list(0)), ...,
+                               standardize_continuous_predictors = FALSE, sample = 1000L, chains = 1L, adapt = 200L, burnin = 200L,
+                               seed = 4L, silent = TRUE, convergence_checks = NULL)
+  shown <- function(object, name) prepare_plot(object, "posterior", name)$payload$spikes
+  # a random effect with the name of its slope
+  same <- fit(random = list(x = ~ us(1 + x | study)), scale = list(x = ~ 1), prior_scale = list(x = list(intercept = half())))
+  draws <- .random_quantities(.analysis(same))
+  selected <- function(name) as.numeric(.plot_values(same, .analysis(same), .plot_selector(.analysis(same), name))$values)
+  for (name in c("tau(x)", "x: tau(x)")) {
+    expect_equal(selected(name), unname(draws[, "tau(x)"]), info = name)
+    expect_error(hypothesis(same, paste(name, "> 0.1")), class = "RoBMA_input_error")
+  }
+  expect_equal(selected("x: tau"), unname(draws[, "tau_common"]))
+  expect_equal(hypothesis(same, "x: tau > 0.1", include_probabilities = TRUE)$posterior_prob_alt, mean(draws[, "tau_common"] > .1))
+  expect_error(prepare_plot(same, "prior", "tau(x)"), "random-coefficient SD", class = "RoBMA_unavailable")
+  expect_no_error(prepare_plot(same, "posterior", "x: tau", prior = TRUE))
+  # every plot of an only random effect
+  only <- fit(random = ~ us(1 + x | study), prior_heterogeneity = half())
+  draws <- .random_quantities(.analysis(only))
+  for (name in c("tau2(study)", "study: tau2")) {
+    expect_equal(prepare_plot(only, "diagnostic", name)$payload$values$y, unname(draws[, "tau2_common"]), info = name)
+    expect_no_error(prepare_plot(only, "posterior", name, prior = TRUE))
+  }
+  for (name in c("tau(study)", "study: tau")) {
+    expect_equal(prepare_plot(only, "diagnostic", name)$payload$values$y, unname(draws[, "tau_common"]), info = name)
+    expect_no_error(prepare_plot(only, "posterior", name, prior = TRUE))
+    expect_equal(hypothesis(only, paste(name, "> 0.1"), include_probabilities = TRUE)$posterior_prob_alt,
+                 mean(draws[, "tau_common"] > .1), info = name)
+  }
+  own <- fit(random = ~ 1 | study, scale = list(study = ~ 1), prior_scale = list(study = list(intercept = half())))
+  for (type in c("trace", "density", "autocorrelation")) expect_no_error(prepare_plot(own, "diagnostic", "study: tau", type = type))
+  expect_no_error(prepare_plot(own, "posterior", "tau2(study)", prior = TRUE))
+  # separate SDs: their root mean square is a point only if both are
+  axes <- fit(random = ~ us(1 + x | study),
+              prior_heterogeneity = BayesTools::prior_random(sd = BayesTools::bt_mixture(list(point(.1, 6), half(4)))))
+  a <- .analysis(axes)
+  states <- vapply(a$mv$structure$axis_ids, function(id) !is.na(.point_state(a, id)), logical(nrow(a$draws)))
+  both <- shown(axes, "tau(study)")
+  expect_equal(both$x, .1)
+  expect_equal(both$mass, mean(rowSums(states) == 2L))
+  expect_equal(shown(axes, "tau(x)")$mass, mean(states[, 2L]))
+  expect_equal(shown(axes, "tau2(x)")$x, .01)
+  expect_equal(prepare_plot(axes, "prior", "tau(x)")$payload$spikes$mass, .6)
+  expect_error(hypothesis(axes, "tau(x) = 0.1"), class = "BayesTools_point_mass_at_null")
+  expect_true(is.finite(hypothesis(axes, "tau(x) = 0.15", density_method = "KDE")$BF))
+})
+
+test_that("a variance test at a point of the prior agrees with the test of the SD", {
+  set.seed(6)
+  d <- data.frame(study = rep(seq_len(12), each = 2), yi = rnorm(24, 0, .3), vi = .04)
+  law <- BayesTools::bt_mixture(list(prior("point", list(.1), prior_weights = 6),
+                                     prior("normal", list(0, .2), list(0, Inf), prior_weights = 4)))
+  fit <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = ~ 1 | study, prior_effect = prior("point", list(0)),
+                 prior_heterogeneity = law, sample = 1000L, chains = 1L, adapt = 200L, burnin = 200L, seed = 4L, silent = TRUE,
+                 convergence_checks = NULL)
+  region <- function(statement) hypothesis(fit, statement, include_probabilities = TRUE)
+  for (sign in c(">", ">=", "<", "<=")) {
+    sd <- region(paste("tau", sign, "0.1"))
+    variance <- region(paste("tau2", sign, "0.01"))
+    expect_equal(variance$prior_prob_alt, sd$prior_prob_alt, info = sign)
+    expect_equal(variance$posterior_prob_alt, sd$posterior_prob_alt, info = sign)
+  }
+  expect_equal(region("tau2 > 0.01")$prior_prob_alt, .8 * stats::pnorm(-.5))
+  expect_equal(region("(tau2 > 0.01) & (tau2 < 1)")$posterior_prob_alt, region("(tau > 0.1) & (tau < 1)")$posterior_prob_alt)
+  expect_error(hypothesis(fit, "tau2 = 0.01"), class = "BayesTools_point_mass_at_null")
+})
+
+test_that("hypothesis_quantities() counts the null values of nuisance slopes", {
+  set.seed(7)
+  d <- data.frame(yi = rnorm(12, 0, .3), sei = .2, x = rep(c(1, 3), 6))
+  fit <- BMA(yi = yi, sei = sei, data = d, measure = "SMD", scale = ~ x, prior_effect = prior("point", list(0)),
+             prior_effect_null = NULL, prior_heterogeneity = prior("point", list(.2)), prior_heterogeneity_null = NULL,
+             prior_scale = list(x = prior("point", list(.25), prior_weights = 4)),
+             prior_scale_null = list(x = prior("point", list(0), prior_weights = 6)),
+             sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  expect_equal(hypothesis(fit, "tau > 0.15", include_probabilities = TRUE)$prior_prob_alt, .6)
+  expect_true(subset(hypothesis_quantities(fit), alias == "tau")$direction_test)
+})

@@ -28,9 +28,16 @@
   a$fit$choices[[id]][[if (on) "on" else "off"]]
 }
 
-# With separate block scales, tau(block) is the SD of the block, as in summary().
+# A random slope can have the name of its block. Then tau(name) is the SD of
+# the slope, as in summary(), and 'name: tau' the SD of the block.
+.names_coefficient <- function(a, label) {
+  .mean_variance_anchor(a) && sub("^tau2", "tau", label) %in% paste0("tau(", .sd_labels(a$mv$structure), ")")
+}
+
+# Otherwise tau(block) is the SD of the block, also when no table prints it.
 .block_sd_label <- function(a, label) {
-  if (is.null(a$component_scale) || label %in% .scalar_catalog(a)) return(label)
+  if (is.null(a$component_scale) && (is.null(a$mv$structure) || !is.null(a$scale))) return(label)
+  if (label %in% .scalar_catalog(a) || .names_coefficient(a, label)) return(label)
   fields <- outer(names(a$mv$blocks), c("tau", "tau2"), function(block, field) paste0(field, "(", block, ")"))
   at <- match(label, fields)
   if (is.na(at)) return(label)

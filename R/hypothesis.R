@@ -595,6 +595,7 @@
     bounds <- -target$offset
   }
   if (any(!is.finite(bounds))) .invalid("Hypothesis bounds must be finite.")
+  bounds <- .point_bounds(target, bounds)
   if (length(target$dynamic)) {
     target$dynamic <- target$dynamic[names(target$dynamic) %in% names(target$weights)[target$weights != 0]]
     .require_affine(target)
@@ -1274,9 +1275,11 @@ hypothesis.marginal_means.brma <- function(object, hypothesis, parameter = NULL,
 }
 
 # Priors on several single values have regions to compare, but no density.
-.several_values <- function(a, ids) {
+# A test conditions on the inclusion of its target only.
+.several_values <- function(a, ids, gate = NULL) {
   counts <- vapply(ids, function(id) {
-    laws <- c(a$priors[id], if (.averages_spikes(a)) a$nulls[id])
+    averaged <- .averages_spikes(a) || !a$fit$model$groups[[id]] %in% gate
+    laws <- c(a$priors[id], if (averaged) a$nulls[id])
     laws <- unlist(lapply(laws, function(law) if (inherits(law, "bt_mixture")) law$laws else list(law)), recursive = FALSE)
     laws <- Filter(Negate(is.null), laws)
     if (!length(laws) || any(vapply(laws, function(law) law$distribution != "point", NA))) return(NA_integer_)
@@ -1339,7 +1342,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     }, logical(1))
     point <- any(available) && (is.null(target$defined) || any(target$defined))
     ids <- colnames(map)[colSums(map != 0) > 0]
-    regions <- !point && (is.null(target$defined) || any(target$defined)) && .several_values(a, ids)
+    regions <- !point && (is.null(target$defined) || any(target$defined)) && .several_values(a, ids, target$gate)
     names <- paste(methods, collapse = ", ")
     data.frame(alias = alias, parameter = if (term %in% c("tau", random) && !identical(entry$comp, "mods")) term else {
       if (term == "intercept" && !a$has_mods) "mu" else BayesTools::bt_term_id(target$term, design$prefix)
@@ -1363,7 +1366,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     }, logical(1)))
     counted <- Filter(function(s) s$include || .averages_spikes(a), t$cases)
     varies <- cont || length(unique(vapply(counted, function(s) s$shift, 0))) > 1L ||
-      any(vapply(counted, function(s) !is.null(s$scale_shift) && .several_values(a, names(s$scale_shift$weights)), NA))
+      any(vapply(counted, function(s) length(unique(s$scale_shift$prior$mean)) > 1L, NA))
     methods <- c("KDE", "normal", "qCMDE", if (identical(a$family, "normal")) "IWMDE")
     nested_nonbeta <- any(vapply(t$cases, function(s) {
       length(s$additional) > 0L && is.null(.extract_beta_shapes(c(list(s$split, s$secondary), s$additional)))
@@ -1379,4 +1382,16 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
       contrast_test_methods = NA_character_, reason = if (nested_nonbeta) "Only regions are available for this nested variance allocation." else if (cont) "" else if (varies) regions_only else "The quantity is fixed.")
   }
   do.call(rbind, result)
+}
+
+# A decimal bound can miss a point of the prior by rounding: 0.1^2 is not
+# exactly 0.01. Such a bound names the point.
+.point_bounds <- function(target, bounds) {
+  if (is.null(target$cases)) return(bounds)
+  cases <- .scalar_prior_cases(target, conditional = FALSE, expand_scale_shift = TRUE)
+  points <- .scalar_forward_value(as.numeric(unlist(lapply(cases, .scalar_raw_point_value))), target)
+  vapply(bounds, function(at) {
+    near <- points[abs(points - at) <= 8 * .Machine$double.eps * abs(at)]
+    if (length(near)) near[1L] else at
+  }, 0, USE.NAMES = FALSE)
 }

@@ -101,8 +101,16 @@
     if (parameter %in% c("tau", "heterogeneity", "exp(intercept)", "log_tau_intercept")) {
       .invalid("Select a component scale by its fitted name.")
     }
-    block <- .block_label(a, .component_coordinate(a$mv, parameter))
-    label <- if (!is.null(block) && block$field == "tau") paste0("tau(", block$key, ")") else parameter
+    keys <- names(a$mv$blocks)
+    coordinate <- .component_coordinate(a$mv, parameter)
+    if (.names_coefficient(a, coordinate)) .unsupported("The prior of a random-coefficient SD with a block scale")
+    if (length(keys) == 1L && coordinate %in% c("tau_common", "tau2_common")) coordinate <- paste0(keys, ": ", coordinate)
+    block <- .block_label(a, coordinate)
+    if (coordinate %in% paste0("tau2(", keys, ")") || !is.null(block) && block$field %in% c("tau2", "tau2_common")) {
+      sd <- if (is.null(block)) sub("^tau2", "tau", coordinate) else paste0(block$key, ": tau")
+      return(setNames(lapply(.prior_request(object, sd, component, standardized, conditional), .square_sd), parameter))
+    }
+    label <- if (!is.null(block) && block$field %in% c("tau", "tau_common")) paste0("tau(", block$key, ")") else parameter
     target <- .scale_reference(a, label)
     if (!is.null(target)) {
       d <- target$root$design
@@ -135,8 +143,9 @@
   }
   if (component %in% c("random", "auto") &&
       (component == "random" || !parameter %in% c(a$design$terms, a$scale$terms)) &&
-      (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" || endsWith(parameter, ": tau"))) {
-    label <- if (endsWith(parameter, ": tau")) paste0("tau(", sub(": tau$", "", parameter), ")") else parameter
+      (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" || grepl(": tau2?$", parameter))) {
+    label <- sub("^(.*): (tau2?)$", "\\2(\\1)", parameter)
+    if (label != parameter && .names_coefficient(a, label)) label <- sub("\\(.*", "_common", label)
     parts <- .random_prior(a, label, standardized, conditional)
     if (!is.null(parts)) return(setNames(list(parts), label))
   }
