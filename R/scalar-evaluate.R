@@ -21,6 +21,13 @@
   label
 }
 
+# The sampled components of a mixture prior. An SD that a moderator supplies
+# shares the components of the moderator.
+.mixture_choice <- function(a, id, on = TRUE) {
+  if (id == "tau" && !is.null(a$mv$shared_sd)) id <- a$mv$shared_sd
+  a$fit$choices[[id]][[if (on) "on" else "off"]]
+}
+
 # With separate block scales, tau(block) is the SD of the block, as in summary().
 .block_sd_label <- function(a, label) {
   if (is.null(a$component_scale) || label %in% .scalar_catalog(a)) return(label)
@@ -28,7 +35,7 @@
   at <- match(label, fields)
   if (is.na(at)) return(label)
   block <- row(fields)[at]
-  paste0(names(a$mv$blocks)[block], ": ", c("tau", "tau2")[col(fields)[at]], if (.mean_variance_anchor(a, block)) "_common")
+  paste0(names(a$mv$blocks)[block], ": ", c("tau", "tau2")[col(fields)[at]])
 }
 
 .scalar_target <- function(a, label, standardized, component = "auto") {
@@ -118,7 +125,7 @@
   # The states of a primitive with a mixture prior
   components <- function(id, law, on) {
     if (!inherits(law, "bt_mixture")) return(list(list(law = law, rows = TRUE, probability = 1)))
-    choice <- a$fit$choices[[id]][[if (on) "on" else "off"]]
+    choice <- .mixture_choice(a, id, on)
     if (!length(choice)) .invalid("Missing component membership.")
     lapply(seq_along(law$laws), function(k) list(law = law$laws[[k]], rows = choice == k, probability = law$probability[k]))
   }

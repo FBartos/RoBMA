@@ -93,11 +93,17 @@
 .block_target <- function(a, block, standardized, component) {
   if (!component %in% c("auto", "random")) .invalid("Use the random component for a block coefficient.")
   plan <- a$mv$components[[block$index]]
+  aggregate <- block$field %in% c("tau", "tau2", "tau_common", "tau2_common")
+  # The SD of the block is the root of its own scale, unless its axes have separate SDs.
+  own_root <- aggregate && !is.null(a$component_scale) && !length(.effect_plan(a, block$index)$axis_ids)
+  if (own_root && .mean_variance_anchor(a, block$index)) {
+    block$field <- paste0(sub("_common$", "", block$field), "_common")
+  }
   if (is.null(plan)) {
-    if (!is.null(a$mv$structure)) {
+    if (!is.null(a$mv$structure) && !own_root) {
       return(.scalar_target(a, block$field, standardized, component))
     }
-    if (!block$field %in% c("tau", "tau2", "tau(intercept)", "tau2(intercept)")) {
+    if (!aggregate && !block$field %in% c("tau(intercept)", "tau2(intercept)")) {
       .invalid("The named random intercept block has no such coefficient.")
     }
     variance <- startsWith(block$field, "tau2")
@@ -120,7 +126,6 @@
   if (startsWith(block$field, "rho")) return(.block_correlation(a, block, standardized))
   if (length(plan$axis_ids)) return(.axis_target(a, plan, block$field, name, standardized))
   ref <- if (!is.null(block$ref)) block$ref else .parse_parameter_ref(block$field)
-  aggregate <- block$field %in% c("tau", "tau2", "tau_common", "tau2_common")
   key <- ref$key
   coefficient <- if (is.null(ref$arg)) block$field else ref$arg
   pos <- match(coefficient, .sd_labels(plan))

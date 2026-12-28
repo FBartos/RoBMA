@@ -219,7 +219,8 @@
   if (key %in% names(.allocation_axis(a)$selectors) || key %in% names(.component_fields(a))) return(key)
   block <- .block_label(a, key)
   if (!is.null(block)) {
-    if (block$field %in% c("tau","tau2","tau_common","tau2_common") && is.null(a$mv$structure)) {
+    if (block$field %in% c("tau","tau2","tau_common","tau2_common") &&
+        (is.null(a$mv$structure) || !is.null(a$component_scale))) {
       return(paste0(if (startsWith(block$field, "tau2")) "tau2(" else "tau(", block$key, ")"))
     }
     if (!is.null(a$mv$components[[block$index]])) return(paste0(block$key, ": ", block$field))
@@ -303,6 +304,11 @@
     active[, j] <- a$events[, root$id]
   }
   values <- .random_quantities(a, standardized)
+  # The SD of an only block has no block name in the summary.
+  if (length(keys) == 1L) {
+    own <- colnames(values) %in% c("tau", "tau2")
+    colnames(values)[own] <- paste0(colnames(values)[own], "(", keys, ")")
+  }
   .plot_require(parameter %in% colnames(values), "This scale component is not in the fitted model.")
   value <- values[, parameter, drop = FALSE]
   defined <- !is.na(value[, 1L])
@@ -384,6 +390,8 @@
   if (!is.null(a$component_scale) && !is.null(a$mv$structure)) {
     plan <- a$mv$structure
     coordinates <- .random_quantities(a, standardized)
+    own <- match(parameter, paste0(c("tau(", "tau2("), names(a$mv$blocks)[1L], ")"))
+    if (!is.na(own)) parameter <- paste0(c("tau", "tau2")[own], if (.mean_variance_anchor(a)) "_common")
     .plot_require(parameter %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
     values <- coordinates[, parameter, drop = FALSE]
     root <- a$component_scale$roots[[1L]]

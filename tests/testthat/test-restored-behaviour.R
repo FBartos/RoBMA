@@ -353,6 +353,40 @@ test_that("hypothesis() accepts the name of a random standard deviation in the s
   expect_equal(panel("study: tau"), panel("tau(study)"))
   expect_false(isTRUE(all.equal(panel("study: tau")$curves, panel("tau_study")$curves)))
   for (name in c("tau(study)", "study: tau")) expect_error(panel(name, "prior"), "varying block SD", class = "RoBMA_unavailable")
+  expect_equal(subset(hypothesis_quantities(varying), alias == "tau_study")$direction_test, TRUE)
+  # the names that summary() gives to unnamed random effects
+  unnamed <- function(...) brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = list(~ 1 | study, ~ 1 | row),
+                                   prior_effect = prior("point", list(0)), prior_heterogeneity = half, ..., sample = 500L, chains = 1L,
+                                   adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  constant <- unnamed(scale = list("component 1" = ~ 1, "component 2" = ~ 1))
+  for (pair in list(c("tau(component 1) > 0.1", "tau(study) > 0.1"), c("component 1: tau > 0.1", "tau(study) > 0.1"),
+                    c("tau2(component 1) > 0.01", "tau2(study) > 0.01"))) {
+    expect_equal(hypothesis(constant, pair[1L])$BF, hypothesis(constant, pair[2L])$BF, info = pair[1L])
+  }
+  changing <- unnamed(scale = list("component 1" = ~ x))
+  expect_error(hypothesis(changing, "component 1: tau > 0.1"), "varying or shared block SD", class = "RoBMA_unavailable")
+  selected <- function(name) prepare_plot(changing, "posterior", name)$payload
+  expect_equal(selected("component 1: tau"), selected("tau(component 1)"))
+  expect_error(prepare_plot(changing, "prior", "component 1: tau"), "varying block SD", class = "RoBMA_unavailable")
+  # an only random effect, with and without a random slope
+  for (random in list(~ 1 | study, ~ us(1 + x | study))) for (scale in list(~ 1, ~ x)) {
+    only <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = random, scale = list(study = scale),
+                    prior_effect = prior("point", list(0)), prior_scale = list(study = list(intercept = half)),
+                    sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+    quantities <- .random_quantities(.analysis(only))
+    column <- intersect(c("tau_common", "tau"), colnames(quantities))[1L]
+    for (name in c("tau(study)", "study: tau")) {
+      expect_equal(as.numeric(.plot_values(only, .analysis(only), .plot_selector(.analysis(only), name))$values),
+                   unname(quantities[, column]), info = name)
+      expect_no_error(prepare_plot(only, "posterior", name))
+      statement <- paste(name, "> 0.1")
+      if (length(all.vars(scale))) expect_error(hypothesis(only, statement), "varying or shared block SD", class = "RoBMA_unavailable") else {
+        region <- hypothesis(only, statement, include_probabilities = TRUE)
+        expect_equal(region$prior_prob_alt, 2 * stats::pnorm(.1, 0, .2, lower.tail = FALSE), info = name)
+        expect_equal(region$posterior_prob_alt, mean(quantities[, column] > .1), info = name)
+      }
+    }
+  }
   # a random slope next to the intercept
   for (random in list(~ us(1 + x | study), ~ diag(1 + x | study))) {
     slopes <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = list(study = random, row = ~ 1 | row),
@@ -361,6 +395,7 @@ test_that("hypothesis() accepts the name of a random standard deviation in the s
     region <- hypothesis(slopes, "tau(study) > 0.15", include_probabilities = TRUE)
     expect_equal(region$prior_prob_alt, 2 * stats::pnorm(.15, 0, .2, lower.tail = FALSE))
     expect_equal(region$posterior_prob_alt, mean(as.matrix(as_draws_matrix(slopes))[, "tau(study)"] > .15))
+    expect_equal(hypothesis(slopes, "study: tau > 0.15", include_probabilities = TRUE)$BF, region$BF)
   }
 })
 
@@ -443,6 +478,8 @@ test_that("plots and the list of testable quantities include every point of the 
     expect_true(listed$direction_test, info = name)
     expect_false(listed$point_test, info = name)
   }
+  expect_true(subset(hypothesis_quantities(fit), alias == "rho")$direction_test)
+  expect_false(subset(hypothesis_quantities(fit), alias == "mu")$direction_test)
   expect_equal(hypothesis(fit, "tau(between) > 0.1", include_probabilities = TRUE)$prior_prob_alt, .5)
 })
 
@@ -460,6 +497,24 @@ test_that("a mixture prior of a moderator that supplies the random-effects SD ke
   expect_equal(region[[2L]]$prior_prob_alt, .6 * 2 * stats::pnorm(-at / .1) + .4 * 2 * stats::pnorm(-at / .3))
   expect_equal(region[[2L]]$BF, region[[1L]]$BF)
   expect_no_error(prepare_plot(fit, "posterior", "tau(study)"))
+  # the same source for an only random effect
+  only <- function(law, ...) brma.mv(
+    yi = yi, V = rep(1, 24), data = d, measure = "SMD", mods = ~ x, random = ~ 1 | study, prior_effect = prior("point", list(0)),
+    prior_mods = list(x = law), standardize_continuous_predictors = FALSE, ...,
+    prior_heterogeneity = BayesTools::prior_random(study = BayesTools::random_block(
+      sd_source = BayesTools::random_sd_source("mu_x", positive = TRUE))))
+  point <- function(x, weight) prior("point", list(x), prior_weights = weight)
+  fit <- only(BayesTools::bt_mixture(list(point(.1, 6), point(.2, 4))), sample = 500L, chains = 1L, adapt = 100L, burnin = 100L,
+              seed = 2L, silent = TRUE, convergence_checks = NULL)
+  for (statement in c("tau(study) > 0.15", "tau2 > 0.0225", "x > 0.15")) {
+    region <- hypothesis(fit, statement, include_probabilities = TRUE)
+    expect_equal(region$prior_prob_alt, .4, info = statement)
+    expect_equal(region$posterior_prob_alt, mean(.analysis(fit)$draws[, "mu_x"] > .15), info = statement)
+  }
+  # a moderator that can be excluded cannot supply the SD
+  for (law in list(BayesTools::bt_mixture(list(point(0, 6), point(.2, 4))), BayesTools::bt_gate(point(.2, 1), .4))) {
+    expect_error(only(law, only_priors = TRUE), "supplies the SD", class = "RoBMA_unavailable")
+  }
 })
 
 test_that("the Dirichlet option applies to every default weight function", {

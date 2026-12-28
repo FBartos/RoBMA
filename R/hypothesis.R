@@ -206,7 +206,9 @@
   context <- .inference_context(object)
   if (!is.null(context$component_scale) && !is.null(.scale_reference(context, text))) return(label(text))
   if (grepl("^\\((mu|log_tau)\\) ", text)) return(label(text))
-  if (.component_coordinate(context$mv, text) %in% .scalar_catalog(context) || !is.null(.random_id(context, text))) return(label(text))
+  coordinate <- .component_coordinate(context$mv, text)
+  if (coordinate %in% .scalar_catalog(context) || !is.null(.random_id(context, text)) ||
+      !is.null(.block_label(context, .block_sd_label(context, coordinate)))) return(label(text))
   tryCatch(BayesTools::bt_affine(text, label, .affine_scale, .affine_sum,
     calls=c("tau","tau2","tau2_prop","tau_mult","tau2_mult","rho","rho_total")),
     BayesTools_hypothesis_statement = function(e) {
@@ -1271,6 +1273,18 @@ hypothesis.marginal_means.brma <- function(object, hypothesis, parameter = NULL,
                     include_method, include_pairwise)
 }
 
+# Priors on several single values have regions to compare, but no density.
+.several_values <- function(a, ids) {
+  counts <- vapply(ids, function(id) {
+    laws <- c(a$priors[id], if (.averages_spikes(a)) a$nulls[id])
+    laws <- unlist(lapply(laws, function(law) if (inherits(law, "bt_mixture")) law$laws else list(law)), recursive = FALSE)
+    laws <- Filter(Negate(is.null), laws)
+    if (!length(laws) || any(vapply(laws, function(law) law$distribution != "point", NA))) return(NA_integer_)
+    length(unique(vapply(laws, function(law) law$lower, 0)))
+  }, 0L)
+  !anyNA(counts) && any(counts > 1L)
+}
+
 hypothesis_quantities <- function(object, ...) UseMethod("hypothesis_quantities")
 hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
   a <- .inference_context(object)
@@ -1286,6 +1300,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
   scale_terms <- setdiff(unique(a$scale$terms), "intercept")
   loc_terms <- unique(a$design$terms)
   scalar_cat <- .scalar_catalog(a)
+  regions_only <- "Only regions are available for a prior on single values."
   entries <- c(
     lapply(loc_terms, function(t) {
       al <- if (t == "intercept" && !a$has_mods) "mu"
@@ -1323,30 +1338,32 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
       }, error = function(e) FALSE)
     }, logical(1))
     point <- any(available) && (is.null(target$defined) || any(target$defined))
+    ids <- colnames(map)[colSums(map != 0) > 0]
+    regions <- !point && (is.null(target$defined) || any(target$defined)) && .several_values(a, ids)
     names <- paste(methods, collapse = ", ")
     data.frame(alias = alias, parameter = if (term %in% c("tau", random) && !identical(entry$comp, "mods")) term else {
       if (term == "intercept" && !a$has_mods) "mu" else BayesTools::bt_term_id(target$term, design$prefix)
     }, component = target$component, term = target$term, bracket = bracket, point_test = point,
-    direction_test = point, contrast_test = if (bracket) point else NA,
+    direction_test = point || regions, contrast_test = if (bracket) point else NA,
     point_test_methods = if (point) names else "",
     contrast_test_methods = if (!bracket) NA_character_ else if (point) names else "",
     reason = if (point && !all(available)) {
       paste("Only available levels:", paste(rownames(map)[available], collapse = ", "))
-    } else if (point) "" else if (!is.null(target$defined) && !any(target$defined)) {
+    } else if (point) "" else if (regions) regions_only else if (!is.null(target$defined) && !any(target$defined)) {
       "The correlation is undefined in every retained state."
     } else "No supported atom-free conditional law.")
   })
   extra <- setdiff(.scalar_catalog(a), terms)
   for (name in extra) {
     t <- tryCatch(.scalar_target(a, name, standardized), RoBMA_density_method_unavailable = function(e) NULL,
-                  BayesTools_linear_target_unavailable = function(e) NULL)
+                  BayesTools_linear_target_unavailable = function(e) NULL, RoBMA_unavailable = function(e) NULL)
     if (is.null(t)) next
     cont <- any(vapply(t$cases, function(s) {
       s$include && (!s$fixed || any(s$scale_shift$prior$sd > 0))
     }, logical(1)))
-    # A prior on several single values still has regions to compare.
     counted <- Filter(function(s) s$include || .averages_spikes(a), t$cases)
-    varies <- cont || length(unique(vapply(counted, function(s) s$shift, 0))) > 1L
+    varies <- cont || length(unique(vapply(counted, function(s) s$shift, 0))) > 1L ||
+      any(vapply(counted, function(s) !is.null(s$scale_shift) && .several_values(a, names(s$scale_shift$weights)), NA))
     methods <- c("KDE", "normal", "qCMDE", if (identical(a$family, "normal")) "IWMDE")
     nested_nonbeta <- any(vapply(t$cases, function(s) {
       length(s$additional) > 0L && is.null(.extract_beta_shapes(c(list(s$split, s$secondary), s$additional)))
@@ -1359,7 +1376,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     result[[length(result) + 1L]] <- data.frame(alias = name, parameter = selector, component = t$component,
       term = name, bracket = FALSE, point_test = point, direction_test = varies, contrast_test = NA,
       point_test_methods = if (point) paste(methods, collapse = ", ") else "",
-      contrast_test_methods = NA_character_, reason = if (nested_nonbeta) "Only regions are available for this nested variance allocation." else if (cont) "" else if (varies) "Only regions are available for a prior on single values." else "The quantity is fixed.")
+      contrast_test_methods = NA_character_, reason = if (nested_nonbeta) "Only regions are available for this nested variance allocation." else if (cont) "" else if (varies) regions_only else "The quantity is fixed.")
   }
   do.call(rbind, result)
 }

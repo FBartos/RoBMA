@@ -400,6 +400,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     priors$tau <- owner
   }
   nulls <- Filter(Negate(is.null), setNames(lapply(group, choose, null = TRUE), ids))
+  if (!is.null(random$shared_sd) && !is.null(nulls[[random$shared_sd]])) {
+    .unsupported("An inclusion probability of a moderator that supplies the SD of the random effects")
+  }
   component_scale <- NULL
   if (separate) {
     base <- if (!is.null(unit) || !is.null(field) || !is.null(random$root)) choose("tau")

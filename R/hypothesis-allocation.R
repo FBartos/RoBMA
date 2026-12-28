@@ -139,7 +139,7 @@
     sub_laws <- if (inherits(law, "bt_mixture")) law$laws else list(law)
     sub_probs <- if (inherits(law, "bt_mixture")) law$probability else 1
     choice_vec <- if (inherits(law, "bt_mixture") && !is.null(a$draws)) {
-      a$fit$choices[[if (is.null(a$mv$shared_sd)) "tau" else a$mv$shared_sd]][[if (included) "on" else "off"]]
+      .mixture_choice(a, "tau", included)
     } else NULL
     Filter(Negate(is.null), lapply(seq_along(sub_laws), function(m) {
       sub_law <- sub_laws[[m]]

@@ -101,7 +101,7 @@
     if (parameter %in% c("tau", "heterogeneity", "exp(intercept)", "log_tau_intercept")) {
       .invalid("Select a component scale by its fitted name.")
     }
-    block <- .block_label(a, parameter)
+    block <- .block_label(a, .component_coordinate(a$mv, parameter))
     label <- if (!is.null(block) && block$field == "tau") paste0("tau(", block$key, ")") else parameter
     target <- .scale_reference(a, label)
     if (!is.null(target)) {

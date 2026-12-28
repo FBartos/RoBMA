@@ -320,7 +320,7 @@
   for (root in a$component_scale$roots) {
     if (length(root$axis_ids)) next
     # '<block>: tau' is the SD of the block, which a predictor can change.
-    owner <- !root$label %in% names(a$mv$blocks)
+    owner <- !root$label %in% c(names(a$mv$blocks), a$mv$component_map$id, a$mv$component_map$label)
     suffix <- sub("^tau_", "", root$id)
     for (term in unique(root$design$terms)) {
       intercept <- term == "intercept"
