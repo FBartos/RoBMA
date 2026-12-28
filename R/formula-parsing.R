@@ -138,12 +138,12 @@
 # formulas fix at zero. Terms that are absent from every model have none.
 .reference_zero_note <- function(design, scale, random, component_scale, priors, nulls) {
   zero <- function(law) is.null(law) || (identical(law$distribution, "point") && law$lower == 0)
-  cases <- function(d, where, prefix = "", block = NA_character_) {
+  cases <- function(d, where, block = NA_character_) {
     if (is.null(d)) return(NULL)
     found <- BayesTools::bt_reference_zero(d)
     if (is.na(block)) {
       keep <- vapply(found$term, function(term) {
-        ids <- c(paste0(prefix, term), d$ids[d$terms == term])
+        ids <- c(term, d$ids[d$terms == term])
         !all(vapply(priors[ids], zero, NA)) || !all(vapply(nulls[ids], zero, NA))
       }, NA)
       found <- found[keep, , drop = FALSE]

@@ -121,6 +121,14 @@ test_that("model-averaged analyses refuse mixture and spike-and-slab priors", {
     expect_error(specify(prior_effect_null = law, fun = fun), "'prior_effect_null'", class = "RoBMA_input_error")
     expect_error(specify(mods = ~ x, prior_mods = list(x = law), fun = fun), "'prior_mods_null'", class = "RoBMA_input_error")
   }
+  # the base rate has neither a spike nor a null prior
+  counts <- data.frame(x1 = c(2, 3), x2 = c(4, 1), n1 = c(20, 30), n2 = c(20, 30))
+  for (law in list(BayesTools::bt_gate(prior("beta", list(1, 1))), BayesTools::bt_mixture(list(prior("beta", list(1, 1)), prior("beta", list(2, 2)))))) {
+    for (fun in list(BMA.glmm, brma.glmm)) {
+      expect_error(fun(ai = x1, ci = x2, n1i = n1, n2i = n2, data = counts, measure = "OR", prior_baserate = law, only_priors = TRUE),
+                   "scalar baseline", class = "RoBMA_input_error")
+    }
+  }
   expect_error(specify(scale = ~ x, prior_scale = list(x = spikes[[1L]])), "'prior_scale_null'", class = "RoBMA_input_error")
   expect_error(BMA.mv(yi = yi, V = vi, data = d, measure = "SMD", random = ~ 1 | study, only_priors = TRUE,
                       prior_heterogeneity = BayesTools::prior_random(sd = BayesTools::bt_gate(prior("normal", list(0, .5), list(0, Inf))))),
@@ -511,6 +519,15 @@ test_that("a mixture prior of a moderator that supplies the random-effects SD ke
     expect_equal(region$prior_prob_alt, .4, info = statement)
     expect_equal(region$posterior_prob_alt, mean(.analysis(fit)$draws[, "mu_x"] > .15), info = statement)
   }
+  # and for an only block with a random slope
+  slopes <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", mods = ~ x, random = ~ us(1 + x | study), prior_effect = prior("point", list(0)),
+                    prior_mods = list(x = BayesTools::bt_mixture(list(half(.1, 6), half(.3, 4)))), standardize_continuous_predictors = FALSE,
+                    prior_heterogeneity = BayesTools::prior_random(study = BayesTools::random_block(
+                      sd_source = BayesTools::random_sd_source("mu_x", positive = TRUE))),
+                    sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  for (parameter in c("tau(study)", "study: tau", "tau2(study)", "study: tau2")) {
+    expect_no_error(prepare_plot(slopes, "posterior", parameter))
+  }
   # a moderator that can be excluded cannot supply the SD
   for (law in list(BayesTools::bt_mixture(list(point(0, 6), point(.2, 4))), BayesTools::bt_gate(point(.2, 1), .4))) {
     expect_error(only(law, only_priors = TRUE), "supplies the SD", class = "RoBMA_unavailable")
@@ -559,6 +576,10 @@ test_that("random-effect SDs keep their names and points with mixture priors", {
     expect_equal(hypothesis(only, paste(name, "> 0.1"), include_probabilities = TRUE)$posterior_prob_alt,
                  mean(draws[, "tau_common"] > .1), info = name)
   }
+  priors <- lapply(c("tau_common", "study: tau_common", "study: tau"), function(name) prepare_plot(only, "prior", name)$payload$curves)
+  expect_equal(priors[[2L]]$y, priors[[1L]]$y)
+  expect_equal(priors[[3L]]$y, priors[[1L]]$y)
+  expect_no_error(prepare_plot(only, "prior", "study: tau2_common"))
   own <- fit(random = ~ 1 | study, scale = list(study = ~ 1), prior_scale = list(study = list(intercept = half())))
   for (type in c("trace", "density", "autocorrelation")) expect_no_error(prepare_plot(own, "diagnostic", "study: tau", type = type))
   expect_no_error(prepare_plot(own, "posterior", "tau2(study)", prior = TRUE))

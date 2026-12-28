@@ -977,7 +977,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       value <- if (!is.null(a$selection)) .selection_cluster(a, bias_adjusted, TRUE)$mean else
         .cluster_location(a, a$draws, if (bias_adjusted) center else .observed_location(a, center), .tau_draws(a))
     } else if (type == "location" && conditioning_depth != "marginal") {
-      value <- .blup_draws(a, bias_adjusted, if (conditioning_depth == "cluster") "cluster" else "all")
+      value <- .blup_draws(a, bias_adjusted, "all")
     } else if (type %in% c("terms", "location")) value <- mu
     else {
       value <- .prediction_draws(a, context, mu, .prediction_scales(a, newdata), conditioning_depth,

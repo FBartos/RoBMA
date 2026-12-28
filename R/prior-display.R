@@ -143,8 +143,8 @@
   }
   if (component %in% c("random", "auto") &&
       (component == "random" || !parameter %in% c(a$design$terms, a$scale$terms)) &&
-      (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" || grepl(": tau2?$", parameter))) {
-    label <- sub("^(.*): (tau2?)$", "\\2(\\1)", parameter)
+      (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" || grepl(": tau2?(_common)?$", parameter))) {
+    label <- sub("^(.*): (tau2?)(_common)?$", "\\2(\\1)", parameter)
     if (label != parameter && .names_coefficient(a, label)) label <- sub("\\(.*", "_common", label)
     parts <- .random_prior(a, label, standardized, conditional)
     if (!is.null(parts)) return(setNames(list(parts), label))
