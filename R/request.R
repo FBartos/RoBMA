@@ -175,7 +175,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (!length(variables) && "prior_mods_null" %in% names(args)) {
     .invalid("Specify moderators before assigning their null priors.")
   }
-  if (averaged) .refuse_spikes(names(args)[startsWith(names(args), "prior_") & names(args) != "prior_bias"], get_arg)
+  # The priors of the base rate have no null and are checked with the counts.
+  if (averaged) .refuse_spikes(setdiff(names(args)[startsWith(names(args), "prior_")], c("prior_bias", "prior_baserate", "prior_lograte")), get_arg)
   moderator <- get_arg("prior_mods")
   if (!length(variables) && !is.null(moderator) && !"intercept" %in% names(moderator)) {
     .invalid("Specify moderators before assigning their priors.")
@@ -375,7 +376,6 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
         resolve_term(if (null) mod_null else moderator, key, natural())
     if ((is.null(law) || identical(law,FALSE)) && null) return(NULL)
     if ((is.null(law) || identical(law, FALSE)) && !averaged) law <- prior("point", list(0))
-    if (averaged && inherits(law, c("bt_gate", "bt_mixture"))) .refuse_spike("prior_heterogeneity")
     # The spikes of moderators are split before their terms are resolved.
     if (!averaged && key %in% c("tau", "intercept")) law <- .split_spike(law)$law
     if (averaged && key %in% c("tau","intercept") && is.list(law) && !inherits(law,"bt_law")) {

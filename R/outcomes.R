@@ -51,7 +51,7 @@
     law <- get_arg("prior_baserate")
     if (is.null(law) || (inherits(law, "bt_law") && law$distribution == "uniform" &&
                          identical(c(law$lower, law$upper), c(0,1)))) law <- prior("beta", list(1,1))
-    if (!inherits(law, "bt_law") || inherits(law, "structured_law") ||
+    if (!inherits(law, "bt_law") || inherits(law, c("structured_law", "bt_mixture")) ||
         (law$distribution == "point" && !.positive(law$lower * (1-law$lower)))) {
       .invalid("Supply a scalar baseline probability prior with any fixed value strictly inside (0,1).")
     }
@@ -71,7 +71,7 @@
       center <- log(total) - log(sum(counts$n1 + counts$n2))
       law <- prior("normal", list(center, RoBMA.get_option("default_lograte.sd")))
     }
-    if (!inherits(law, "bt_law") || inherits(law, "structured_law")) .invalid("Supply a scalar log-rate prior.")
+    if (!inherits(law, "bt_law") || inherits(law, c("structured_law", "bt_mixture"))) .invalid("Supply a scalar log-rate prior.")
   }
   bt_law_jags(law, "midpoint")
   law

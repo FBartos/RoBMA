@@ -273,7 +273,7 @@
   fixed <- function(law, branch) {
     location <- function(z) if (identical(z$distribution, "point")) z$parameters$location else NA_real_
     if (!inherits(law, "bt_mixture")) return(location(law))
-    choices <- a$fit$choices[[id]][[branch]]
+    choices <- .mixture_choice(a, id, branch == "on")
     .plot_require(length(choices) == length(active) && all(choices %in% seq_along(law$laws)),
                   "The sampled mixture choices are unavailable for this quantity.")
     vapply(law$laws, location, 0)[choices]
