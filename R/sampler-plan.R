@@ -174,8 +174,10 @@
     gates <- unname(spec$model$gates[gaussian$groups])
     # All coefficient indicators are updated on the collapsed likelihood.
     # An eligible scalar SD, its gate and the share of the clusters can use
-    # the same marginal target.
-    extra <- names(sites)[terms %in% c("tau", if (length(gaussian$innovations)) "rho")]
+    # the same marginal target. With averaged moderators the share is sampled
+    # apart: each joint draw costs more and only the heterogeneity gains.
+    share <- length(gaussian$innovations) && !(joint=="auto" && spec$averaged && spec$has_mods)
+    extra <- names(sites)[terms %in% c("tau", if (share) "rho")]
     if (!is.null(spec$scale) || !all(extra %in% available) ||
         any(vapply(sites[extra],function(s) identical(s$active,0L),logical(1)))) extra <- character()
     slope <- if (!is.null(gaussian$slope)) names(sites)[roles=="bias_slope"]
