@@ -183,6 +183,15 @@
   }, BayesTools_design_basis_unavailable = function(e) TRUE)
 }
 
+# The coefficients of one term in original units, for a test or a plot
+.original_basis <- function(design) {
+  tryCatch(bt_basis(design), BayesTools_design_basis_unavailable = function(e) {
+    stop(errorCondition(paste("The formula leaves out a lower-order term of an interaction, so its coefficients have no value in original units.",
+                              "Use standardized_coefficients = TRUE."),
+                        class = c("BayesTools_design_basis_unavailable", "RoBMA_unavailable", "RoBMA_error"), call = NULL))
+  })
+}
+
 .report_note <- function(blocks) {
   affected <- attr(blocks, "standardized", exact = TRUE)
   if (length(affected)) {

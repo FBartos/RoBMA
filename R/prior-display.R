@@ -70,9 +70,12 @@
     return(setNames(list(list(.prior_component(object$law))), object$kind))
   }
   a <- .analysis(object, allow_prior = TRUE)
+  if (inherits(object, "marginal_means.brma") && component == "auto") component <- "mods"
   if (.averages_spikes(a)) conditional <- FALSE
   if (is.null(parameter)) parameter <- if (component == "scale") "tau" else "mu"
   if (length(parameter) != 1L) .invalid("Select one prior for a single panel.")
+  parameter <- .scale_name(a, parameter, component)
+  if (startsWith(parameter, "omega[")) .invalid("Use parameter = 'omega' for the prior of the selection weights.")
   if (identical(parameter, "random") &&
       (component == "random" || (component == "auto" && !"random" %in% c(a$design$terms, a$scale$terms)))) {
     .invalid("Cannot plot the full random-effect specification; select an individual random-effect quantity or use print_prior(x, parameter = 'random').")
@@ -130,13 +133,16 @@
     }
     label <- if (!is.null(block) && block$field %in% c("tau", "tau_common")) paste0("tau(", block$key, ")") else parameter
     target <- .scale_reference(a, label)
+    row <- if (is.null(target)) .printed_coefficients(a)[[label]]
+    if (!is.null(row)) target <- .scale_reference(a, row$term)
     if (!is.null(target)) {
       d <- target$root$design
       if (target$term == "intercept") {
         id <- if (isTRUE(target$logged)) "log_tau_intercept" else "tau"
         return(setNames(list(.scale_prior(a, id, standardized, conditional, target$root)), target$key))
       }
-      W <- .term_matrix(a, target$term, standardized, d = d)[, -1L, drop = FALSE]
+      W <- .term_matrix(a, target$term, standardized, d = d, keep_reference = !is.null(row))[, -1L, drop = FALSE]
+      if (!is.null(row)) W <- W[rownames(W) == row$label, , drop = FALSE]
       rownames(W) <- paste0(target$root$label, ": ", rownames(W))
       return(.linear_prior(a, W, paste0(target$root$prefix, target$term), conditional))
     }

@@ -116,7 +116,7 @@
     I <- diag(length(d$ids))
     dimnames(I) <- list(d$ids, d$ids)
     I
-  } else bt_basis(d)
+  } else .original_basis(d)
   W <- basis[index, , drop = FALSE]
   cells <- .term_cells(d, term, keep_reference)
   if (!is.null(cells)) {

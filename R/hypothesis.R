@@ -54,22 +54,27 @@
 
 # The coefficients by the names that the tables print, such as
 # poly(x, 2)1:f[b], or x[0SD] for the marginal means of log(x).
-.printed_coefficients <- function(a, marginal = NULL) {
-  rows <- function(terms, labels, prefix = "") {
-    unlist(lapply(setdiff(terms, "intercept"), function(term) {
-      own <- labels(term)
-      setNames(lapply(own, function(label) list(term = paste0(prefix, term), label = label)), paste0(prefix, own))
-    }), recursive = FALSE)
-  }
-  if (!is.null(marginal)) return(rows(marginal, function(term) .grid(a, term)$labels))
-  coefficients <- function(d) function(term) {
+.printed_coefficients <- function(a, marginal = NULL, scales = TRUE) {
+  if (!is.null(marginal)) return(.printed_rows(marginal, function(term) .grid(a, term)$labels))
+  roots <- if (scales) unname(Filter(function(root) !length(root$axis_ids), a$component_scale$roots))
+  c(.printed_terms(a$design), if (scales && !is.null(a$scale)) .printed_terms(a$scale),
+    unlist(lapply(roots, function(root) {
+      c(.printed_terms(root$design, root$prefix), .printed_terms(root$design, root$prefix, paste0(.scale_root_label(a, root), ": ")))
+    }), recursive = FALSE))
+}
+
+.printed_terms <- function(d, prefix = "", shown = prefix) {
+  .printed_rows(unique(d$terms), function(term) {
     cells <- .term_cells(d, term, keep_reference = TRUE)
     if (is.null(cells)) term else cells$labels
-  }
-  roots <- Filter(function(root) !length(root$axis_ids), a$component_scale$roots)
-  c(rows(unique(a$design$terms), coefficients(a$design)),
-    if (!is.null(a$scale)) rows(unique(a$scale$terms), coefficients(a$scale)),
-    unlist(lapply(roots, function(root) rows(unique(root$design$terms), coefficients(root$design), root$prefix)), recursive = FALSE))
+  }, prefix, shown)
+}
+
+.printed_rows <- function(terms, labels, prefix = "", shown = prefix) {
+  unlist(lapply(setdiff(terms, "intercept"), function(term) {
+    own <- labels(term)
+    setNames(lapply(own, function(label) list(term = paste0(prefix, term), label = label)), paste0(shown, own))
+  }), recursive = FALSE)
 }
 
 .operand <- function(object, label, standardized, component) {
@@ -91,6 +96,10 @@
     component <- "scale"
   }
   if (!inherits(object, "marginal_means.brma")) {
+    label <- .scale_name(a, label, component)
+    if (grepl("^(omega|bias)($|\\[)", label) && !label %in% c(a$design$terms, a$scale$terms)) {
+      .invalid("Selection weights and the type of publication bias cannot be tested. See summary() for their estimates and inclusion.")
+    }
     if (component == "auto" && label %in% a$design$terms &&
         (!is.null(.random_id(a, label)) || (label == "rho" && .has_random_rho(a)) || label %in% .scalar_catalog(a))) {
       stop(errorCondition(paste0("Ambiguous term '", label, "'. Specify component = 'mods' or component = 'random'."),
@@ -337,6 +346,7 @@
   }
   text <- trimws(text)
   context <- .inference_context(object)
+  if (!inherits(object, c("scalar_posterior", "marginal_means.brma"))) text <- .scale_name(context, text, component)
   if (!is.null(context$component_scale) && !is.null(.scale_reference(context, text))) return(label(text))
   text_canon <- .component_coordinate(context$mv, text)
   text_stripped <- .label_strip_mu(text_canon)

@@ -375,7 +375,10 @@ print.brma_samples_list <- function(x, digits = 3L, ...) {
     lapply(node, format_leaf)
   }
   display <- format_leaf(table)
+  # 'Pooled Heterogeneity (study)' of a component, which has its own column here
+  titles <- unique(lapply(unclass(x), function(leaf) sub(" \\([^()]*\\)$", "", attr(leaf, "title", exact = TRUE))))
   if (is.data.frame(display)) {
+    if (length(titles) == 1L && is.character(titles[[1L]])) cat("\n", sub(":$", "", titles[[1L]]), "\n", sep = "")
     .print_formatted_table(display, default_row_names = FALSE, dots = print_dots)
   } else {
     print_dots$digits <- NULL

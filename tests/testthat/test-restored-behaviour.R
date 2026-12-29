@@ -855,3 +855,51 @@ test_that("every coefficient that the summary prints works in tests and plots", 
   expect_true(all(c("log(x)", "factor(k)[6]", "poly(x, 2)1", "poly(x, 2)2:f[b]", "v[pre]") %in% unlist(tested)))
   expect_true(all(tested[[1L]] %in% unlist(lapply(summary(fits[[1L]])$tables, rownames))))
 })
+
+test_that("the scale coefficients of a random effect have one printed name in tests, plots and model tables", {
+  set.seed(5)
+  d <- data.frame(study = rep(1:10, each = 3), row = 1:30, x = rnorm(30, 2, 1.5), f = rep(c("a", "b", "c"), 10), vi = .05)
+  d$yi <- .3 + .1 * d$x + rnorm(30, 0, .3)
+  settings <- list(data = d, measure = "SMD", random = list(study = ~ 1 | study, row = ~ 1 | row), sample = 200L, chains = 1L,
+                   adapt = 200L, burnin = 200L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  fit <- do.call(brma.mv, c(list(quote(yi), quote(vi), scale = list(study = ~ poly(x, 2) + f)), settings))
+  for (name in c("poly(x, 2)1", "f[b]")) {
+    short <- hypothesis(fit, paste(name, "> 0.1"), include_probabilities = TRUE)
+    long <- hypothesis(fit, paste0("study: ", name, " > 0.1"), include_probabilities = TRUE)
+    expect_equal(short$posterior_prob_alt, long$posterior_prob_alt, info = name)
+    for (kind in c("posterior", "prior")) {
+      expect_equal(prepare_plot(fit, kind, name)$payload$curves, prepare_plot(fit, kind, paste0("study: ", name))$payload$curves, info = name)
+    }
+  }
+  # A name that several random effects share needs its random effect
+  both <- do.call(brma.mv, c(list(quote(yi), quote(vi), scale = list(study = ~ x, row = ~ x)), settings))
+  expect_error(hypothesis(both, "x > 0"), "Use 'study: x' or 'row: x'", class = "RoBMA_error")
+  expect_error(prepare_plot(both, "prior", "x"), "Use 'study: x' or 'row: x'", class = "RoBMA_error")
+  # Model tables and coefficients use the name of the scale table
+  averaged <- do.call(BMA.mv, c(list(quote(yi), quote(vi), scale = list(study = ~ x)), settings))
+  expect_output(print(summary_models(averaged)), "Scale: study: x", fixed = TRUE)
+  expect_true(all(c("(log_tau) study: x (inclusion)", "(log_tau) study: x") %in% names(coef(averaged))))
+  # Several pooled SDs keep the title of a single one
+  expect_output(print(pooled_heterogeneity(fit)), "Pooled Heterogeneity\n", fixed = TRUE)
+})
+
+test_that("plots and tests without an answer name the way to ask", {
+  set.seed(5)
+  d <- data.frame(x = exp(rnorm(30)), f = rep(c("a", "b"), 15), vi = .04)
+  d$yi <- rnorm(30, .2, .3)
+  settings <- list(quote(yi), quote(vi), data = d, measure = "SMD", sample = 200L, chains = 1L, adapt = 200L, burnin = 200L,
+                   seed = 2L, silent = TRUE, convergence_checks = NULL)
+  means <- marginal_means(do.call(brma, c(settings, list(mods = ~ x, scale = ~ x))))
+  # Marginal means belong to the location, also when the scale has the same terms
+  for (name in c("intercept", "x")) expect_gt(nrow(prepare_plot(means, "prior", name)$payload$curves), 0L)
+  expect_error(prepare_plot(means, "marginal_means", "x[1SD]"), "Use 'x'", class = "RoBMA_error")
+  # f:log(x) without log(x) has no coefficients in original units
+  open <- do.call(brma, c(settings, list(mods = ~ f:log(x))))
+  for (request in list(function() hypothesis(open, "intercept > 0"), function() prepare_plot(open, "posterior", "intercept"))) {
+    expect_error(request(), "standardized_coefficients = TRUE", class = "RoBMA_error")
+  }
+  expect_s3_class(hypothesis(open, "intercept > 0.2", standardized_coefficients = TRUE), "bt_table")
+  selected <- do.call(RoBMA, settings)
+  expect_error(hypothesis(selected, "omega[0.05,0.5] < 1"), "cannot be tested", class = "RoBMA_error")
+  expect_error(prepare_plot(selected, "prior", "omega[0.05,0.5]"), "parameter = 'omega'", class = "RoBMA_error")
+})

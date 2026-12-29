@@ -747,7 +747,7 @@ coef.brma <- function(object, ...) {
         r_idx <- match(term, comp_root_ids)
         result[paste0("tau(", .scale_root_label(a, a$component_scale$roots[[r_idx]]), ") (inclusion)")] <- mean(block$event)
       } else {
-        name <- if (block$section == "scale") sub("^scale:", "", term) else
+        name <- if (block$section == "scale") .scale_key_label(a, term) else
           if (!a$has_mods && term == "intercept") "mu" else term
         result[paste0(prefix, name, " (inclusion)")] <- mean(block$event)
       }
@@ -1367,7 +1367,7 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
   title <- function(key) {
     if (key %in% names(a$mv$gate_labels)) return(paste0("Random: ", .gate_label(a$mv, key)))
     if (key == "rho" && .has_allocation_rho(a)) return("Heterogeneity allocation")
-    if (startsWith(key, "scale:")) return(paste0("Scale: ", substring(key, 7L)))
+    if (startsWith(key, "scale:")) return(paste0("Scale: ", .scale_key_label(a, key)))
     if (key %in% comp_root_ids) {
       r_idx <- match(key, comp_root_ids)
       return(paste0("Random: ", .scale_root_label(a, a$component_scale$roots[[r_idx]])))

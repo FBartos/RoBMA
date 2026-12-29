@@ -345,6 +345,28 @@
   NULL
 }
 
+# 'study: x' for the key scale:study:x, x for the key scale:x
+.scale_key_label <- function(a, key) {
+  for (root in a$component_scale$roots) {
+    if (startsWith(key, root$prefix)) return(paste0(.scale_root_label(a, root), ": ", substring(key, nchar(root$prefix) + 1L)))
+  }
+  sub("^scale:", "", key)
+}
+
+# The rows below 'Scale tau(study)' are x and exp(intercept). Without another
+# parameter of that name they are those of 'study: x'.
+.scale_name <- function(a, label, component = "auto") {
+  roots <- Filter(function(root) !length(root$axis_ids) && length(root$ids) > 0L, a$component_scale$roots)
+  if (!length(roots) || component != "scale" && (component != "auto" || label %in% names(.printed_coefficients(a, scales = FALSE)))) return(label)
+  own <- vapply(roots, function(root) {
+    label == "exp(intercept)" || label %in% names(.printed_terms(root$design))
+  }, NA)
+  if (!any(own)) return(label)
+  names <- paste0(vapply(roots[own], function(root) .scale_root_label(a, root), ""), ": ", label)
+  if (length(names) > 1L) .invalid(paste0("Several random effects have this scale coefficient. Use ", paste0("'", names, "'", collapse = " or "), "."))
+  names
+}
+
 # The total of random effects with separate scales has no prior of its own.
 # With one scale for all of them it is the SD of that scale.
 .component_total <- function(a, label) {

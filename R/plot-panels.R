@@ -16,6 +16,7 @@
 }
 
 .plot_cell <- function(a, label, component = "auto") {
+  label <- .scale_name(a, label, component)
   # Only an outer or predictor-attached cell selector belongs here. Brackets inside
   # random-coefficient names identify the coefficient itself.
   if (component %in% c("auto", "scale", "random") && !is.null(.scale_reference(a, label))) {
@@ -668,6 +669,10 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     if (is.null(options$density_control) && inherited_method != "KDE") options$density_control <- object$density_control
   }
   resolved_comp <- NULL
+  if (marginal && is.character(parameter) && length(parameter) == 1L && !parameter %in% object$terms) {
+    row <- .printed_coefficients(fit, object$terms)[[parameter]]
+    if (!is.null(row)) .plot_error(paste0("A plot shows the marginal means of all values of a term. Use '", row$term, "'."))
+  }
   if (kind %in% c("diagnostic", "posterior")) {
     if (!is.null(parameter) && is.null(options$parameter_mods) && is.null(options$parameter_scale)) {
       selected <- .plot_cell(fit, parameter, options$component)
