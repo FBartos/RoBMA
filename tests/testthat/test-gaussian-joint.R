@@ -493,3 +493,62 @@ test_that("centered random effects start with positive prior scales", {
     for (x in split(a$draws[,"tau"],a$chain)) expect_lt(abs(mean(x)-reference), .05)
   }
 })
+
+# Moments of the intercept, the slope b of the column z and tau. The intercept
+# N(m, s^2) is integrated exactly, the slope with a half-Cauchy(0, 1) prior and
+# the declared values of tau by quadrature.
+.slope_reference <- function(y, z, covariance, tau, mass, m, s) {
+  u <- (seq_len(1000L) - .5) / 1000
+  b <- u / (1 - u)
+  one <- rep(1, length(y))
+  cells <- do.call(rbind, lapply(seq_along(tau), function(j) {
+    C <- covariance(tau[j]) + s^2
+    S <- solve(C, cbind(y - m, z, one))
+    quadratic <- sum((y - m) * S[, 1L]) - 2 * b * sum(z * S[, 1L]) + b^2 * sum(z * S[, 2L])
+    center <- m + s^2 * (sum(S[, 1L]) - b * sum(S[, 2L]))
+    cbind(mass[j] - .5 * c(determinant(C)$modulus) - .5 * quadratic + stats::dcauchy(b, log = TRUE) - 2 * log1p(-u),
+          center, center^2 + s^2 - s^4 * sum(S[, 3L]), b < .3, b < 1, tau[j])
+  }))
+  weight <- exp(cells[, 1L] - max(cells[, 1L]))
+  drop(crossprod(cells[, -1L], weight / sum(weight)))
+}
+
+test_that("PET and PEESE slopes are sampled with the coefficients integrated", {
+  d <- .joint_fixture()
+  d$y <- d$y + 1.2 * d$se
+  tau <- 1.6 * (seq_len(200L) - .5) / 200
+  for (case in list(list(bPET, 1, 1), list(bPET, 1, -1), list(bPEESE, 2, 1))) {
+    z <- d$se^case[[2L]]
+    sign <- case[[3L]]
+    fit <- case[[1L]](yi = sign * d$y, sei = d$se, measure = "SMD", effect_direction = if (sign == 1) "positive" else "negative",
+                      prior_effect = prior("normal", list(.1 * sign, .32)),
+                      prior_heterogeneity = prior("normal", list(0, .35), list(0, Inf)),
+                      prior_bias = (if (case[[2L]] == 1) prior_PET else prior_PEESE)("cauchy", list(0, 1), list(0, Inf)),
+                      sample = 4000L, burnin = 250L, adapt = 250L, chains = 2L, parallel = FALSE, seed = 77L,
+                      convergence_checks = NULL, silent = TRUE)
+    a <- .analysis(fit)
+    expect_identical(names(a$fit$execution$samplers), "RoBMA::GaussianJoint")
+    expect_length(a$fit$execution$samplers[[1L]], 3L)
+    truth <- .slope_reference(d$y, z, function(t) diag(d$se^2 + t^2), tau, stats::dnorm(tau, 0, .35, log = TRUE), .1, .32)
+    mu <- sign * a$draws[, "mu_intercept"]
+    b <- a$draws[, if (case[[2L]] == 1) "PET" else "PEESE"]
+    .joint_mcse(cbind(mu, mu^2, b < .3, b < 1, a$draws[, "tau"]), truth)
+  }
+})
+
+test_that("a clustered PET slope is sampled with coefficients and cluster effects integrated", {
+  d <- .joint_fixture()
+  fit <- bPET(yi = y, sei = se, data = d, measure = "SMD", cluster = g, effect_direction = "positive",
+              prior_effect = prior("normal", list(.1, .32)), prior_heterogeneity = prior("point", list(.24)),
+              prior_heterogeneity_allocation = prior("beta", list(1, 1)), prior_bias = prior_PET("cauchy", list(0, 1), list(0, Inf)),
+              sample = 4000L, burnin = 250L, adapt = 250L, chains = 2L, parallel = FALSE, seed = 78L,
+              convergence_checks = NULL, silent = TRUE)
+  a <- .analysis(fit)
+  expect_identical(names(a$fit$execution$samplers), "RoBMA::GaussianJoint")
+  same <- outer(d$g, d$g, "==")
+  rho <- (seq_len(200L) - .5) / 200
+  truth <- .slope_reference(d$y, d$se, function(r) diag(d$se^2 + .24^2 * (1 - r)) + .24^2 * r * same, rho, numeric(200L), .1, .32)
+  mu <- a$draws[, "mu_intercept"]
+  b <- a$draws[, "PET"]
+  .joint_mcse(cbind(mu, mu^2, b < .3, b < 1, a$draws[, "rho"]), truth)
+})
