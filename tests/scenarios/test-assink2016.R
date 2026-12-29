@@ -1225,7 +1225,7 @@ testthat::test_that("Assink bselmodel and bselmodel.mv models", {
   scenario_text("bselmodel-marginal-means-cond", means_bselmodel_reg_cond)
   scenario_plot("bselmodel-marginal-means-plot-default", {
     plot(means_bselmodel_reg_cond, "deltype", prior = TRUE, xlim = c(-2, 2))
-    lines(means_bselmodel_reg_cond, "deltype", density_method = "qCMDE", lty = 3) # TODO: also very slow
+    lines(means_bselmodel_reg_cond, "deltype", density_method = "qCMDE", lty = 3, density_control = list(samples = 2000L)) # TODO: also very slow
   })
 
   ### Heterogeneity ----
