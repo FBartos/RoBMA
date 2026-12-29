@@ -597,24 +597,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 }
 
 .rescale_law <- function(law, multiplier) {
-  if (multiplier == 1 || law$distribution == "point") return(law)
-  if (inherits(law, "bt_mixture")) {
-    law$laws <- lapply(law$laws, .rescale_law, multiplier)
-    return(law)
-  }
-  if (identical(law$distribution, "regularized")) {
-    law$multiplier <- law$multiplier * multiplier
-    return(law)
-  }
-  if (inherits(law, "structured_law")) .unsupported("Rescaling an ordered prior")
-  if (law$distribution %in% c("moment", "invmoment")) {
-    law$parameters$tau <- law$parameters$tau * multiplier^2
-  } else {
-    field <- switch(law$distribution, normal = "sd", t = , cauchy = , laplace = , invgamma = "scale",
-                    .unsupported(paste("Rescaling", law$distribution)))
-    law$parameters[[field]] <- law$parameters[[field]] * multiplier
-  }
-  law
+  tryCatch(BayesTools::bt_rescale(law, multiplier),
+           BayesTools_invalid_law = function(e) .invalid(paste("'rescale_priors' does not apply to a prior.", conditionMessage(e))))
 }
 
 .scalar_mixture <- function(laws, key, multiplier) {
