@@ -62,7 +62,8 @@ test_that("a named nested allocation has one owner for every gate", {
     prior_heterogeneity=prior("point",list(.2)),sample=100L,chains=1L,burnin=50,adapt=1000,seed=10,
     silent=TRUE,convergence_checks=NULL)
   expect_true(length(coef(fit))>1)
-  expect_true(nrow(summary(fit)$estimates)>0)
+  expect_true(all(c("tau_common", "tau(intercept)", "tau(x)") %in% colnames(as_draws_matrix(fit, include_auxiliary = TRUE))))
+  expect_true("mu" %in% rownames(summary(fit)$estimates))
 })
 
 test_that("a declared inclusion acts on its assigned share", {
@@ -270,6 +271,9 @@ test_that("nested conditional summaries intersect all declared ancestor switches
   expect_true(any(!parent & child) && any(parent & child))
   sizes <- .random_quantities(a)
   table <- summary(f,conditional=TRUE)$estimates_conditional
+  draws <- as_draws_matrix(f)
+  expect_equal(mean(draws[parent & child,"tau(a)"]),mean(sizes[parent & child,"tau(a)"]))
+  expect_equal(mean(draws[parent,"tau(b)"]),mean(sizes[parent,"tau(b)"]))
   expect_equal(table["tau2_prop(a)","Mean"],mean(sizes[parent & child,"tau2_prop(a)"]))
   expect_equal(table["tau2_prop(b)","Mean"],mean(sizes[parent,"tau2_prop(b)"]))
   expect_equal(as.numeric(pooled_heterogeneity(f,conditional=TRUE,component="a")),

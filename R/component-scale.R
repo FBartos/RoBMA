@@ -345,9 +345,27 @@
   NULL
 }
 
+# The total of random effects with separate scales has no prior of its own.
+# With one scale for all of them it is the SD of that scale.
+.component_total <- function(a, label) {
+  if (is.null(a$component_scale)) return(NULL)
+  ref <- .parse_parameter_ref(.label_strip_mu(label), blocks = names(a$mv$blocks))
+  total <- ref$key %in% c("tau_total", "tau2_total") && is.null(ref$arg)
+  if (!is.null(ref$owner) || !total && !(ref$key == "tau2_prop" && !is.null(ref$arg))) return(NULL)
+  roots <- a$component_scale$roots
+  if (total && length(roots) == 1L && !length(roots[[1L]]$axis_ids)) return(roots[[1L]])
+  .density_stop(paste("The random effects have separate scales. Their total SD and its variance shares are available",
+                      "in summaries, draws and posterior plots, but not in tests and prior plots. Choose a single random effect."),
+                kind = "method")
+}
+
 # The SD of a random effect with predictors of its own is the one at the
 # intercept, as in summary_heterogeneity(). pooled_heterogeneity() averages it.
 .intercept_sd <- function(a, label) {
+  if (label %in% c("tau_total", "tau2_total") && length(a$mv$blocks) > 1L && !length(a$mv$switches) &&
+      is.null(a$component_scale) && length(setdiff(a$scale$terms, "intercept"))) {
+    return(list(id = "tau", variance = label == "tau2_total", label = label))
+  }
   block <- .block_label(a, .block_sd_label(a, .component_coordinate(a$mv, label)))
   if (is.null(block) || !block$field %in% c("tau", "tau2", "tau_common", "tau2_common")) return(NULL)
   id <- if (!is.null(a$component_scale)) {

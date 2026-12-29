@@ -538,6 +538,10 @@
   }
   if (!is.null(a$component_scale)) return(.component_display(a, parameter, standardized))
   coordinates <- .random_quantities(a, standardized)
+  if (is.null(a$mv) && parameter %in% c("tau2(within)", "tau2(between)")) {
+    coordinates <- cbind(coordinates, coordinates[, sub("^tau2", "tau", parameter)]^2)
+    colnames(coordinates)[ncol(coordinates)] <- parameter
+  }
   parameter <- .random_column(a, parameter, colnames(coordinates))
   .plot_require(parameter %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
   value <- coordinates[, parameter, drop = FALSE]
@@ -700,7 +704,7 @@
   if (parameter %in% c("PET","PEESE","omega")) return(.bias_values(fit, parameter))
   if (parameter == "bias") .plot_error("Select a bias coefficient or use a bias indicator trace.")
   shifted <- parameter == "tau" && !is.null(fit$scale) && !standardized &&
-    any(bt_basis(fit$scale)[1L, -1L] != 0)
+    any(.scale_origin(fit$scale) != 0)
   result <- .display(object, parameter, standardized = standardized || shifted)
   if (shifted) {
     # On the original basis the SD is exp(log(tau) + a weighted slope

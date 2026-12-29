@@ -116,6 +116,11 @@
     }
     keys <- names(a$mv$blocks)
     coordinate <- .component_coordinate(a$mv, parameter)
+    root <- if (!coordinate %in% .scalar_catalog(a)) .component_total(a, coordinate)
+    if (!is.null(root)) {
+      parts <- .scale_prior(a, "tau", standardized, conditional, root)
+      return(setNames(list(if (startsWith(coordinate, "tau2")) .square_sd(parts) else parts), parameter))
+    }
     if (.names_coefficient(a, coordinate)) .unsupported("The prior of a random-coefficient SD with a block scale")
     if (length(keys) == 1L && coordinate %in% c("tau_common", "tau2_common")) coordinate <- paste0(keys, ": ", coordinate)
     block <- .block_label(a, coordinate)
@@ -139,10 +144,8 @@
       block <- match(label, paste0("tau(", names(a$mv$blocks), ")"))
       if (!is.na(block)) {
         root <- a$component_scale$roots[[a$component_scale$block_root[block]]]
-        if (length(root$ids)) .unsupported("The prior of a varying block SD")
-        total <- .scale_prior(a, "tau", standardized, conditional, root)
+        total <- .total_scale_prior(a, standardized, conditional, length(root$blocks) > 1L, root)
         if (length(root$blocks) == 1L) return(setNames(list(total), label))
-        if (!standardized) .unsupported("A shifted log scale with nested variance allocation")
         fraction <- .path_fraction(a$mv$component_plan$paths[[block]])
         return(setNames(list(.allocated_sd(total, fraction)), label))
       }
@@ -166,7 +169,10 @@
     parts <- .random_prior(a, label, standardized, conditional)
     if (!is.null(parts)) return(setNames(list(parts), label))
   }
-  parsed_sel <- .parse_prior_level(parameter)
+  row <- .printed_coefficients(a)[[parameter]]
+  parsed_sel <- if (is.null(row) || !grepl("(", parameter, fixed = TRUE) || parameter %in% c(a$design$terms, a$scale$terms)) {
+    .parse_prior_level(parameter)
+  } else list(name = row$term, level = row$label, raw = row$label)
   if (component == "auto") {
     in_scale <- parsed_sel$name %in% a$scale$terms
     in_location <- parsed_sel$name %in% a$design$terms

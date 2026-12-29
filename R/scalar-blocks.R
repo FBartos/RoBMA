@@ -124,8 +124,13 @@
     variance <- startsWith(block$field, "tau2")
     if (!is.null(a$component_scale)) {
       root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
-      if (length(root$blocks) != 1L) .unsupported("A shared block SD")
       target <- .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
+      if (length(root$blocks) > 1L) {
+        split <- Find(function(x) identical(x$kind, "share") && identical(x$block_key, block$key), .component_scale_local_map(a))
+        if (is.null(split)) .unsupported("A shared block SD")
+        if (any(vapply(target$cases, function(s) !is.null(s$scale_shift), NA))) .stop_shifted_sd()
+        target$cases <- lapply(target$cases, .append_share, .allocation_share(split$axis, split$index))
+      }
       target$term <- paste0(block$key, ": ", block$field)
       target$weights <- setNames(1, target$term)
       target$power <- if (variance) 2L else 1L
@@ -149,13 +154,15 @@
   cond_text <- NULL
   if (!is.null(a$component_scale)) {
     root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
-    if (length(root$ids) || length(root$blocks) != 1L) {
-      .unsupported("A coefficient SD with a varying or shared component scale")
-    }
+    if (length(root$blocks) != 1L) .unsupported("A coefficient SD with a shared component scale")
     source <- .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
     cases <- source$cases
+    if (!aggregate && key %in% c("tau", "tau2") && any(vapply(cases, function(s) !is.null(s$scale_shift), NA))) {
+      .stop_shifted_sd()
+    }
   } else {
-    if (is.null(axis) || !is.null(a$scale)) .unsupported("A nested or varying block scale")
+    if (is.null(axis)) .unsupported("A nested or varying block scale")
+    if (key %in% c("tau", "tau2", "tau_common", "tau2_common") && .scale_shifted(a, standardized)) .stop_shifted_sd()
     alloc_tgt <- .allocation_cases(a, axis, paste0("tau(", block$key, ")"))
     cases <- alloc_tgt$cases
     cond_text <- alloc_tgt$condition_text
@@ -290,24 +297,19 @@
     return(unique(c(labels, cs_loc, .axis_fields(a, plan), c(names(.cpc_labels(plan)), .exchangeable_labels(plan)), .rotation_labels(a),
                     .block_catalog(a), intersect(c("PET","PEESE"), a$bias$kind))))
   }
-  if (is.null(a$scale)) {
-    labels <- "tau2"
-    if (length(blocks) == 1L && is.null(plan) && is.null(a$mv$component_plan)) {
-      labels <- c(labels, paste0(c("tau(", "tau2("), blocks, ")"))
-    }
-    if (length(blocks) > 1L && allocated) {
-      labels <- c(labels, "tau_total", "tau2_total")
-    }
-    if (!is.null(plan) && .mean_variance_anchor(a)) labels <- c(labels, "tau_common", "tau2_common")
-    if (p > 0L) {
-      labels <- c(labels, paste0("tau(", .sd_labels(plan), ")"), paste0("tau2(", .sd_labels(plan), ")"))
-    }
+  labels <- "tau2"
+  if (length(blocks) == 1L && is.null(plan) && is.null(a$mv$component_plan)) {
+    labels <- c(labels, paste0(c("tau(", "tau2("), blocks, ")"))
+  }
+  if (length(blocks) > 1L && allocated) labels <- c(labels, "tau_total", "tau2_total")
+  if (!is.null(plan) && .mean_variance_anchor(a)) labels <- c(labels, "tau_common", "tau2_common")
+  if (p > 0L) {
+    labels <- c(labels, paste0("tau(", .sd_labels(plan), ")"), paste0("tau2(", .sd_labels(plan), ")"))
   }
   if (length(blocks) > 1L && allocated) {
-    labels <- c(labels, paste0("tau2_prop(", blocks, ")"))
-    if (is.null(a$scale)) labels <- c(labels, paste0("tau(", blocks, ")"), paste0("tau2(", blocks, ")"))
+    labels <- c(labels, paste0("tau2_prop(", blocks, ")"), paste0("tau(", blocks, ")"), paste0("tau2(", blocks, ")"))
   }
-  if (!is.null(a$cluster) && is.null(a$mv) && is.null(a$scale)) {
+  if (!is.null(a$cluster) && is.null(a$mv)) {
     labels <- c(labels, "tau(within)", "tau(between)", "tau2(within)", "tau2(between)")
   }
   if (p >= 2L && .mean_variance_anchor(a)) {
@@ -317,7 +319,6 @@
   if (!is.null(a$scale)) labels <- c(labels, "log_tau_intercept", "exp(intercept)", "tau")
   if (length(a$mv$switches) && allocated) labels <- c(labels, "tau")
   tree_labels <- if (is.null(tree)) character() else names(tree$selectors)
-  if (!is.null(a$scale)) tree_labels <- tree_labels[startsWith(tree_labels, "tau2_prop(")]
   unique(c(labels, tree_labels, names(.component_fields(a)), .block_catalog(a), .rotation_labels(a), .correlation_aliases(plan),
            intersect(c("PET", "PEESE"), a$bias$kind)))
 }

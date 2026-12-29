@@ -24,6 +24,11 @@
   if (component %in% c("auto", "random")) {
     label <- .plot_random_name(a, label)
   }
+  # poly(x, 2)1 and poly(x, 2)1:f[b] are not cells of a factor
+  row <- .printed_coefficients(a)[[label]]
+  if (!is.null(row) && !label %in% c(a$design$terms, a$scale$terms) && grepl("(", label, fixed = TRUE)) {
+    return(list(term = .plot_selector(a, row$term, component = component), level = row$label, raw_level = row$label))
+  }
   if (grepl("[", label, fixed = TRUE)) {
     # Leave omega[...] handled as single trailing bracket
     if (grepl("^omega\\[.+\\]$", label)) {
@@ -323,7 +328,8 @@
     }
   }
   if (!is.null(block) && !length(plan$axis_ids) && !is.null(fit$scale)) use <- FALSE
-  target <- if (use) .scalar_target(fit, parameter, standardized)
+  # Without a prior of closed form, the SD is displayed from its draws.
+  target <- if (use) tryCatch(.scalar_target(fit, parameter, standardized), RoBMA_shifted_sd = function(e) NULL)
   if (is.null(target)) return(.plot_values(object, fit, parameter, standardized, component = comp))
   projection <- .scalar_projection(fit, target, conditional)
   bounds <- if (!all(projection$atom)) .scalar_bounds(projection)^target$power

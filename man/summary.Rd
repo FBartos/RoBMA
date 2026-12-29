@@ -65,7 +65,7 @@ summary_models(object, ...)
   declared component states.}
   \item{digits}{Number of decimal places for printed values. By default, three, and Bayes factors have digits that suit their size.}
   \item{scientific}{Use \code{1.234 x 10^6} notation for Bayes factors with
-  magnitude at least \code{1e5} (and nonzero linear Bayes factors below \code{1e-3}).}
+  magnitude at least \code{1e5}. Bayes factors below one print as \code{1/x}.}
   \item{row.names}{Optional row names for the exported data frame.}
   \item{optional}{Logical argument for compatibility with the generic.
   Reported column names are preserved.}
@@ -91,8 +91,8 @@ Bounds and exact rational provenance are stored in sparse \code{cells}
 metadata on the returned \code{bt_table} (accessible via
 \code{\link[BayesTools]{bt_table_cells}} and exported as companion
 \code{*_bound_operator} columns by \code{as.data.frame()}). Reported posterior
-probabilities remain the actual frequencies. The model tables report
-zero or infinite empirical odds directly. Odds comparisons are undefined
+probabilities remain the actual frequencies. The model tables of
+\code{summary_models()} use the same bounds. Odds comparisons are undefined
 for components fixed a priori.
 
 Monte Carlo standard errors and effective sample sizes use the retained

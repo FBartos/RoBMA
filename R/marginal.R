@@ -86,7 +86,12 @@
 .term_cells <- function(d, term, keep_reference = FALSE) {
   axes <- strsplit(term, ":", fixed = TRUE)[[1L]]
   factors <- intersect(axes, names(d$levels))
-  if (!length(factors)) return(NULL)
+  if (!length(factors)) {
+    # poly(x, 2) has the coefficients poly(x, 2)1 and poly(x, 2)2
+    if (sum(d$terms == term) < 2L) return(NULL)
+    tc <- BayesTools::bt_term_cells(d, term, keep_reference = keep_reference)
+    return(list(block = tc$block, labels = tc$labels, level = tc$labels, cells = tc$cells, rows = tc$rows))
+  }
   tc_map <- d$term_contrast[[term]]
   contrasts <- vapply(factors, function(v) {
     if (!is.null(tc_map) && v %in% names(tc_map)) as.character(tc_map[[v]]) else as.character(d$contrast[[v]])
@@ -258,7 +263,7 @@
   }
   term <- .term(a, parameter)
   scalar_tau <- term == "tau" && !(component == "mods" && "tau" %in% a$design$terms)
-  if (scalar_tau && !standardized && !is.null(a$scale) && any(bt_basis(a$scale)[1L, -1L] != 0)) {
+  if (scalar_tau && !standardized && !is.null(a$scale) && any(.scale_origin(a$scale) != 0)) {
     .density_stop("The original-scale SD intercept depends on varying scale slopes. Use standardized_coefficients = TRUE to test fitted tau.",
                   kind = "method")
   }

@@ -6,7 +6,7 @@
   logged <- if (is.null(reference)) label == "log_tau_intercept" else reference$logged
   id <- if (is.null(reference)) "tau" else reference$root$id
   d <- if (is.null(reference)) a$scale else reference$root$design
-  map <- if (standardized) matrix(numeric(), 1L, 0L) else bt_basis(d)[1L, -1L, drop = FALSE]
+  map <- if (standardized) matrix(numeric(), 1L, 0L) else .scale_origin(d)
   map <- map[, colSums(abs(map)) > 0, drop = FALSE]
   shift <- NULL
   if (!standardized && ncol(map)) {
@@ -38,6 +38,38 @@
   }
   list(weights = setNames(1, label), gate = id, term = label, component = "scale",
        cases = branches, power = 1L, logged = logged, offset = 0)
+}
+
+# The total SD or variance of several random effects at the scale intercept.
+.scale_total_target <- function(a, label, standardized, component, root = NULL) {
+  if (!component %in% c("auto", "random", if (label == "tau2") "scale")) {
+    .invalid("Use the random component for a variance allocation.")
+  }
+  target <- if (is.null(root)) .scale_target(a, "tau", standardized) else
+    .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
+  target$weights <- setNames(1, label)
+  target$term <- label
+  target$component <- "random"
+  target$power <- if (startsWith(label, "tau2")) 2L else 1L
+  target
+}
+
+.stop_shifted_sd <- function() {
+  .density_stop(paste("This SD combines a variance share with the scale intercept, which depends on the scale predictors.",
+                      "Use standardized_coefficients = TRUE."), kind = "shifted")
+}
+
+# Predictors that are not centered move the scale intercept in original units.
+.scale_shifted <- function(a, standardized) {
+  !standardized && length(a$scale$ids) > 1L && any(.scale_origin(a$scale) != 0)
+}
+
+# The weights of the scale slopes in the intercept in original units. A
+# centered predictor leaves weights of rounding size.
+.scale_origin <- function(d) {
+  map <- bt_basis(d)[1L, -1L, drop = FALSE]
+  map[abs(map) < 1e-10] <- 0
+  map
 }
 
 # Exact / s-coordinate quantile-anchored integration for Y = T * exp(S),

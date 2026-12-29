@@ -898,8 +898,7 @@
   terms <- .coordinate_prior(a, id, conditional)
   slopes <- data.frame(probability = 1, mean = 0, sd = 0)
   if (!standardized && !is.null(d) && length(d$ids) > 1L) {
-    basis <- bt_basis(d)[1L, -1L, drop = FALSE]
-    weights <- .contrast_row(basis, 1L)
+    weights <- .contrast_row(.scale_origin(d), 1L)
     if (any(weights != 0)) slopes <- BayesTools::bt_linear_law(a$model, weights, conditional = FALSE)
   }
   result <- list()

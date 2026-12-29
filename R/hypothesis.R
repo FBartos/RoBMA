@@ -1,4 +1,5 @@
 .level_selector <- function(name, level, labels, aliases = NULL, cells = NULL, raw_selector = NULL) {
+  if (!is.null(raw_selector) && raw_selector %in% labels) return(raw_selector)
   if (!is.null(cells) && is.data.frame(cells) && nrow(cells)) {
     cand <- if (!is.null(raw_selector) && nzchar(raw_selector)) raw_selector else paste0(name, "[", level, "]")
     idx <- tryCatch(
@@ -51,6 +52,26 @@
   NULL
 }
 
+# The coefficients by the names that the tables print, such as
+# poly(x, 2)1:f[b], or x[0SD] for the marginal means of log(x).
+.printed_coefficients <- function(a, marginal = NULL) {
+  rows <- function(terms, labels, prefix = "") {
+    unlist(lapply(setdiff(terms, "intercept"), function(term) {
+      own <- labels(term)
+      setNames(lapply(own, function(label) list(term = paste0(prefix, term), label = label)), paste0(prefix, own))
+    }), recursive = FALSE)
+  }
+  if (!is.null(marginal)) return(rows(marginal, function(term) .grid(a, term)$labels))
+  coefficients <- function(d) function(term) {
+    cells <- .term_cells(d, term, keep_reference = TRUE)
+    if (is.null(cells)) term else cells$labels
+  }
+  roots <- Filter(function(root) !length(root$axis_ids), a$component_scale$roots)
+  c(rows(unique(a$design$terms), coefficients(a$design)),
+    if (!is.null(a$scale)) rows(unique(a$scale$terms), coefficients(a$scale)),
+    unlist(lapply(roots, function(root) rows(unique(root$design$terms), coefficients(root$design), root$prefix)), recursive = FALSE))
+}
+
 .operand <- function(object, label, standardized, component) {
   a <- .inference_context(object)
   if (inherits(object, "scalar_posterior")) {
@@ -99,6 +120,15 @@
       m
     } else bt_basis(design)
     target$weights <- .contrast_row(basis, index)[colnames(target$weights)]
+    target$offset <- 0
+    return(target)
+  }
+  printed <- .printed_coefficients(a, if (inherits(object, "marginal_means.brma")) object$terms)
+  if (label %in% names(printed) && !label %in% c(a$design$terms, a$scale$terms)) {
+    row <- printed[[label]]
+    target <- .target(object, row$term, standardized, component = component, keep_reference = TRUE)
+    target$weights <- .contrast_row(target$weights, row$label)
+    target$dynamic <- target$dynamic[names(target$dynamic) %in% names(target$weights)[target$weights != 0]]
     target$offset <- 0
     return(target)
   }
@@ -316,6 +346,9 @@
       text_stripped %in% names(.component_scale_local_map(context)) ||
       !is.null(.random_id(context, text))) {
     return(label(text))
+  }
+  if (!inherits(object, "scalar_posterior")) {
+    text <- BayesTools::bt_quote_labels(text, names(.printed_coefficients(context, if (inherits(object, "marginal_means.brma")) object$terms)))
   }
   has_arith <- length(tryCatch(BayesTools::bt_tokens(text, "[+\\-*/]", outside = TRUE)$op,
                                error = function(e) character(0))) > 0L
@@ -1594,7 +1627,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
   .no_dots(...)
   if (is.null(transform_scaled)) transform_scaled <- TRUE
   standardized <- !.flag(transform_scaled, "transform_scaled")
-  nonlinear <- !standardized && !is.null(a$scale) && any(bt_basis(a$scale)[1L, -1L] != 0)
+  nonlinear <- !standardized && !is.null(a$scale) && any(.scale_origin(a$scale) != 0)
   random <- intersect(c("rho", a$mv$structure$cor_id), names(a$fit$model$priors))
   if (!standardized) random <- random[!vapply(random, function(id) .transformed_correlation(a, id), logical(1))]
   component_ids <- unlist(lapply(a$component_scale$roots, function(root) {

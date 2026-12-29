@@ -97,6 +97,9 @@
 .block_sd_label <- function(a, label) {
   if (is.null(a$component_scale) && length(a$mv$blocks) != 1L) return(label)
   if (label %in% .scalar_catalog(a) || .names_coefficient(a, label)) return(label)
+  if (length(a$mv$blocks) == 1L && label %in% c("tau_common", "tau2_common") && .mean_variance_anchor(a)) {
+    return(paste0(names(a$mv$blocks), ": ", label))
+  }
   fields <- outer(names(a$mv$blocks), c("tau", "tau2"), function(block, field) paste0(field, "(", block, ")"))
   at <- match(label, fields)
   if (is.na(at)) return(label)
@@ -114,9 +117,15 @@
   tree <- .allocation_axis(a)
   if (!is.null(tree)) {
     key <- if (plain %in% c("tau", "tau2")) paste0(plain, "_total") else plain
-    if (key %in% names(tree$selectors) && (is.null(a$scale) || tree$selectors[[key]]$proportion)) {
+    if (!is.null(a$scale) && plain %in% c("tau2", "tau_total", "tau2_total") && !length(a$mv$switches)) {
+      return(.scale_total_target(a, plain, standardized, component))
+    }
+    if (key %in% names(tree$selectors) && !(plain == "tau" && !is.null(a$scale))) {
       if (!component %in% c("auto", "random", if (plain %in% c("tau", "tau2")) "scale")) {
         .invalid("Use the random component for a variance allocation.")
+      }
+      if (!tree$selectors[[key]]$proportion && .scale_shifted(a, standardized)) {
+        .stop_shifted_sd()
       }
       return(.allocation_cases(a, tree, key))
     }
@@ -154,7 +163,20 @@
     .unsupported("The total across gated nested variance splits")
   }
   if (component %in% c("mods", "location") && label %in% a$design$terms) return(NULL)
-  if (!label %in% .scalar_catalog(a)) return(NULL)
+  if (!label %in% .scalar_catalog(a)) {
+    root <- .component_total(a, label)
+    if (is.null(root)) return(NULL)
+    return(.scale_total_target(a, plain, standardized, component, root))
+  }
+  if (!is.null(a$scale)) {
+    field <- .parse_parameter_ref(label)
+    if (field$key %in% c("tau2", "tau_common", "tau2_common", "tau_total", "tau2_total") && is.null(field$arg) &&
+        !length(a$mv$switches)) {
+      return(.scale_total_target(a, label, standardized, component))
+    }
+    if (!label %in% c("tau", "log_tau_intercept", "exp(intercept)") && .scale_shifted(a, standardized) &&
+        field$key %in% c("tau", "tau2", "tau_common", "tau2_common", "tau_total", "tau2_total")) .stop_shifted_sd()
+  }
   if (label %in% .exchangeable_labels(a$mv$structure)) {
     if (!component %in% c("auto", "random")) .invalid("Use the random component for a correlation.")
     return(.unit_target(a,a$mv$structure,label,label,standardized))

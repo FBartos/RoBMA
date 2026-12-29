@@ -776,3 +776,82 @@ test_that("the shares of separate SDs are points where both SDs are", {
     }
   }
 })
+
+test_that("tables, draws, plots and tests of SDs with a scale formula agree", {
+  set.seed(3)
+  d <- data.frame(study = rep(seq_len(8), each = 3), x = rep(c(-1, 0, 1), 8), vi = .03, row = 1:24)
+  d$yi <- rnorm(24, .1, .3)
+  half <- prior("normal", list(0, .5), list(0, Inf))
+  settings <- list(measure = "SMD", prior_effect = prior("point", list(0)), prior_heterogeneity = half,
+                   sample = 200L, chains = 1L, adapt = 100L, burnin = 100L, seed = 4L, silent = TRUE, convergence_checks = NULL)
+  mv <- function(random, scale, data) do.call(brma.mv, c(list(yi = quote(yi), V = quote(vi), data = data, random = random, scale = scale), settings))
+  specifications <- list(
+    nested = function(data) mv(~ 1 | study/row, ~ x, data),
+    slopes = function(data) mv(~ us(1 + x | study), ~ x, data),
+    listed = function(data) mv(list(a = ~ 1 | study/row), list(a = ~ x), data),
+    several = function(data) mv(list(study = ~ us(1 + x | study), row = ~ 1 | row), list(study = ~ x), data),
+    cluster = function(data) do.call(brma, c(list(yi = quote(yi), vi = quote(vi), data = data, cluster = quote(study), scale = ~ x), settings)))
+  for (name in names(specifications)) for (shift in c(0, 1)) {
+    fit <- specifications[[name]](transform(d, x = x + shift))
+    a <- .analysis(fit)
+    draws <- unclass(as_draws_matrix(fit, include_auxiliary = TRUE))
+    if (name == "cluster") {
+      sd <- exp(draws[, "log_tau_intercept"] - draws[, "log_tau_x"] * shift / stats::sd(d$x))
+      draws <- cbind(tau = sd, "tau(between)" = sd * sqrt(draws[, "rho"]), "tau(within)" = sd * sqrt(1 - draws[, "rho"]), "tau2(between)" = sd^2 * draws[, "rho"])
+    }
+    labels <- grep("^(.*: )?tau2?(_total|_common|\\(.*\\))?$", colnames(draws), value = TRUE)
+    expect_gt(length(labels), 3L)
+    tested <- 0L
+    for (label in labels) {
+      info <- paste(name, shift, label)
+      expect_equal(.density_values(fit, a, .plot_selector(a, label), FALSE, FALSE)$values, unname(draws[, label]), info = info, ignore_attr = TRUE)
+      at <- signif(stats::median(draws[, label]), 2)
+      region <- tryCatch(hypothesis(fit, paste(label, ">", at), include_probabilities = TRUE),
+                         RoBMA_density_method_unavailable = function(e) NULL)
+      if (is.null(region)) next
+      tested <- tested + 1L
+      expect_equal(region$posterior_prob_alt, mean(draws[, label] > at), info = info)
+    }
+    # an SD that is a product with a share needs standardized coefficients when the predictor is not centered
+    expect_gt(tested, 0L)
+    if (shift == 0 && name %in% c("nested", "listed", "cluster")) expect_equal(tested, length(labels), info = name)
+  }
+})
+
+test_that("every coefficient that the summary prints works in tests and plots", {
+  set.seed(7)
+  d <- data.frame(x = exp(rnorm(36)), k = rep(c(2, 4, 6), 12), f = rep(c("a", "b"), 18), v = rep(c("pre", "post-1", "post-2"), each = 12), vi = .04)
+  d$yi <- rnorm(36, .1 * log(d$x), .3)
+  own <- function(...) brma(yi, vi, data = d, measure = "SMD", ..., sample = 150L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L,
+                            silent = TRUE, convergence_checks = NULL)
+  fits <- list(
+    own(mods = ~ log(x) + factor(k), scale = ~ log(x) + factor(k)),
+    own(mods = ~ poly(x, 2) * f, set_contrast_factor_predictors = "treatment"),
+    own(mods = ~ v, scale = ~ poly(x, 2)))
+  tested <- lapply(fits, function(fit) {
+    unlist(lapply(c(mods = "mods", scale = "scale"), function(component) {
+      a <- .analysis(fit)
+      design <- if (component == "mods") a$design else a$scale
+      if (is.null(design)) return(NULL)
+      unlist(lapply(setdiff(unique(design$terms), "intercept"), function(term) {
+        shown <- if (component == "mods") .display(fit, term, standardized = FALSE) else .scale_display(a, FALSE)[[term]]
+        for (j in seq_along(shown$labels)) {
+          label <- shown$labels[j]
+          at <- signif(stats::median(shown$values[, j]), 2)
+          expected <- mean(shown$values[, j] > at)
+          for (name in c(label, paste0("`", label, "`"))) {
+            test <- hypothesis(fit, paste(name, ">", at), component = component, include_probabilities = TRUE)
+            expect_equal(test$posterior_prob_alt, expected, info = name)
+          }
+          for (kind in c("posterior", "prior")) {
+            groups <- unique(prepare_plot(fit, kind, label, component = component)$payload$curves$group)
+            expect_length(groups, 1L)
+          }
+        }
+        shown$labels
+      }))
+    }))
+  })
+  expect_true(all(c("log(x)", "factor(k)[6]", "poly(x, 2)1", "poly(x, 2)2:f[b]", "v[pre]") %in% unlist(tested)))
+  expect_true(all(tested[[1L]] %in% unlist(lapply(summary(fits[[1L]])$tables, rownames))))
+})

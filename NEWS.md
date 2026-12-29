@@ -27,6 +27,7 @@
 - Print Bayes factors with digits that suit their size, and those below one as `1/x`.
 - Print a separate scale table for each random effect with a scale formula.
 - Report heterogeneity with a scale formula at the scale intercept in plots, tests and `as_draws()`, as in `summary_heterogeneity()`.
+- Accept every coefficient name that `summary()` prints, such as `log(x)`, `poly(x, 2)1` and `factor(k)[6]`, in `hypothesis()` and plots.
 - Average conditional variance shares and correlations over the models in which they vary.
 - Use the option `default_bias_weightfunction.alpha` for all default weight functions, not only those of `bselmodel()`.
 - Fit scalar prior mixtures and retain component membership in individual model summaries.
