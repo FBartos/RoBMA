@@ -70,7 +70,8 @@ adaptation stop before burn-in.
 Gaussian block in normal models up to 800 observations, including a single
 PET or PEESE model, a bias and location block for other independent
 unmoderated mixtures and a location block for other grouped or moderated
-analyses. A single intercept with a scale regression keeps its own update.
+analyses. In a scale regression without clusters or a bias slope, a single
+location coefficient that is always included keeps its own update.
 Explicit requests still require compatible sources. The Gaussian update
 integrates the active slabs when drawing indicators, the bias slope, the
 common SD and the variance share of clusters, the last except in averaged
