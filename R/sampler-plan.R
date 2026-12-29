@@ -174,8 +174,10 @@
     gates <- unname(spec$model$gates[gaussian$groups])
     # All coefficient indicators are updated on the collapsed likelihood.
     # An eligible scalar SD, its gate and the share of the clusters can use
-    # the same marginal target.
-    extra <- names(sites)[terms %in% c("tau", if (length(gaussian$innovations)) "rho")]
+    # the same marginal target. With averaged moderators the share is sampled
+    # apart: each joint draw costs more and only the heterogeneity gains.
+    share <- length(gaussian$innovations) && !(joint=="auto" && spec$averaged && spec$has_mods)
+    extra <- names(sites)[terms %in% c("tau", if (share) "rho")]
     if (!is.null(spec$scale) || !all(extra %in% available) ||
         any(vapply(sites[extra],function(s) identical(s$active,0L),logical(1)))) extra <- character()
     slope <- if (!is.null(gaussian$slope)) names(sites)[roles=="bias_slope"]
@@ -493,6 +495,10 @@
       (policy$sampler.joint %in% c("gaussian","location","clustered","clustered.scale") ||
        (policy$sampler.joint=="auto" && length(spec$y)<=800L))) {
     gaussian <- .gaussian_joint_plan(spec)
+    # With a scale regression the heterogeneity stays outside the joint update.
+    # A single coefficient without clusters then has nothing to be joint with.
+    if (policy$sampler.joint=="auto" && !is.null(spec$scale) && !spec$multilevel &&
+        length(gaussian$nodes)==1L && !length(gaussian$groups) && is.null(gaussian$slope)) gaussian <- NULL
     if (!is.null(gaussian) && spec$multilevel) {
       gaussian$innovations <- paste0("auxiliary", spec$latent$indices$gamma)
       gaussian$loading <- working$loading

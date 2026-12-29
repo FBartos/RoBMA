@@ -572,3 +572,37 @@ test_that("the joint sampler finds the width of the heterogeneity under a diffus
   weight <- exp(mass - max(mass))
   .joint_mcse(cbind(a$draws[, "tau"]), sum(weight * tau) / sum(weight))
 })
+
+test_that("a single intercept with a scale regression keeps its own update", {
+  d <- .joint_fixture()
+  joint <- function(model, ...) {
+    fit <- do.call(model, list(yi = quote(y), sei = quote(se), data = d, measure = "SMD", scale = ~ x, ...,
+                 sample = 100L, burnin = 50L, adapt = 250L,
+                 chains = 1L, parallel = FALSE, seed = 5L, convergence_checks = NULL, silent = TRUE))
+    "RoBMA::GaussianJoint" %in% names(.analysis(fit)$fit$execution$samplers)
+  }
+  expect_false(joint(brma))
+  expect_true(joint(brma, mods = ~ x))
+  expect_true(joint(brma, cluster = quote(g)))
+  expect_true(joint(bPET, effect_direction = "positive"))
+  expect_true(joint(BMA))
+})
+
+test_that("the variance share of clusters is sampled apart in averaged regressions", {
+  previous <- RoBMA.options()["sampler.joint"]
+  on.exit(do.call(RoBMA.options, previous), add = TRUE)
+  size <- function(policy, ...) {
+    RoBMA.options(sampler.joint = policy)
+    fit <- do.call(BMA, list(yi = quote(y), sei = quote(se), data = .joint_fixture(), measure = "SMD", cluster = quote(g), ...,
+                             sample = 100L, burnin = 50L, adapt = 250L, chains = 1L, parallel = FALSE, seed = 5L,
+                             convergence_checks = NULL, silent = TRUE))
+    plan <- .analysis(fit)$sampler_plan
+    lengths(lapply(plan, `[[`, "nodes"))[vapply(plan, `[[`, "", "method") == "GaussianJoint"]
+  }
+  # The intercept, the SD, their indicators, the share and three clusters
+  expect_identical(size("auto"), 8L)
+  expect_identical(size("clustered"), 8L)
+  # One slope and its indicator more
+  expect_identical(size("auto", mods = ~ x), 9L)
+  expect_identical(size("clustered", mods = ~ x), 10L)
+})

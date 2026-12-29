@@ -70,12 +70,13 @@ adaptation stop before burn-in.
 Gaussian block in normal models up to 800 observations, including a single
 PET or PEESE model, a bias and location block for other independent
 unmoderated mixtures and a location block for other grouped or moderated
-analyses. Explicit requests still
-require compatible sources. The Gaussian update integrates the active
-slabs when drawing indicators, the bias slope, the common SD and the
-variance share of clusters. A location and bias
-update can translate the intercept on a branch switch. A joint scale move
-can rescale the standardized group innovations inversely with the SD.
+analyses. A single intercept with a scale regression keeps its own update.
+Explicit requests still require compatible sources. The Gaussian update
+integrates the active slabs when drawing indicators, the bias slope, the
+common SD and the variance share of clusters, the last except in averaged
+regressions. A location and bias update can translate the intercept on a
+branch switch. A joint scale move can rescale the standardized group
+innovations inversely with the SD.
 In selection models with several sampled random effects per study, or with
 crossed or correlated groups, fixed effects, their inclusion, SDs, variance
 shares and correlations also move jointly with these effects, along
