@@ -67,9 +67,17 @@
 # The weights of the scale slopes in the intercept in original units. A
 # centered predictor leaves weights of rounding size.
 .scale_origin <- function(d) {
-  map <- bt_basis(d)[1L, -1L, drop = FALSE]
+  map <- .original_basis(d)[1L, -1L, drop = FALSE]
   map[abs(map) < 1e-10] <- 0
   map
+}
+
+# The draws in which the slopes do not move the scale intercept continuously
+.fixed_origin <- function(a, d, standardized) {
+  if (.report_standardized(d, standardized)) return(rep(TRUE, nrow(a$draws)))
+  weights <- .scale_origin(d)
+  if (all(weights == 0)) return(rep(TRUE, nrow(a$draws)))
+  bt_project(a$fit, weights)$atom[, 1L]
 }
 
 # Exact / s-coordinate quantile-anchored integration for Y = T * exp(S),

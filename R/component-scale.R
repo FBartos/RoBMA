@@ -320,6 +320,9 @@
 # Distinguish the printed root, slope selector and sampled coordinate
 # names of each separately fitted scale formula.
 .scale_reference <- function(a, label) {
+  # study:x is the interaction if the moderators have one, and tau(x) the SD
+  # of the slope of x if there is one
+  if (label %in% a$design$terms || .names_coefficient(a, label)) return(NULL)
   for (root in a$component_scale$roots) {
     if (length(root$axis_ids)) next
     # '<block>: tau' is the SD of the block: with predictors, at the intercept.
@@ -348,9 +351,18 @@
 # tau(study) for the id tau_study of a random effect with a scale formula
 .scale_sd_label <- function(a, id) {
   for (root in a$component_scale$roots) {
-    if (root$id == id) return(paste0("tau(", .scale_root_label(a, root), ")"))
+    if (root$id == id) {
+      label <- paste0("tau(", .scale_root_label(a, root), ")")
+      return(if (.names_coefficient(a, label)) "tau_common" else label)
+    }
   }
   id
+}
+
+# The tables name the SD of a single random intercept tau, also when the scale
+# formula belongs to the random effect.
+.sole_scale <- function(a) {
+  length(a$component_scale$roots) == 1L && length(a$mv$blocks) == 1L && is.null(a$mv$structure)
 }
 
 # 'study: x' for the key scale:study:x, x for the key scale:x
@@ -362,12 +374,19 @@
 }
 
 # The rows below 'Scale tau(study)' are x and exp(intercept). Without another
-# parameter of that name they are those of 'study: x'.
+# parameter of that name they are those of 'study: x'. summary_heterogeneity()
+# names the SDs of a clustered model tau [within] and tau [between].
 .scale_name <- function(a, label, component = "auto") {
+  if (is.null(a$mv) && label %in% .cluster_names) return(sub(" \\[(.*)\\]$", "(\\1)", label))
+  if (.sole_scale(a) && component != "mods" && !label %in% a$design$terms &&
+      label %in% c("tau", "tau2", "tau_total", "tau2_total")) {
+    return(paste0(sub("_total$", "", label), "(", names(a$mv$blocks), ")"))
+  }
   roots <- Filter(function(root) !length(root$axis_ids) && length(root$ids) > 0L, a$component_scale$roots)
   if (!length(roots) || component != "scale" && (component != "auto" || label %in% names(.printed_coefficients(a, scales = FALSE)))) return(label)
+  if (component == "auto" && label %in% a$design$terms) return(label)
   own <- vapply(roots, function(root) {
-    label == "exp(intercept)" || label %in% names(.printed_terms(root$design))
+    label == "exp(intercept)" || label %in% c(names(.printed_terms(root$design)), setdiff(root$design$terms, "intercept"))
   }, NA)
   if (!any(own)) return(label)
   names <- paste0(vapply(roots[own], function(root) .scale_root_label(a, root), ""), ": ", label)
@@ -379,10 +398,14 @@
 # With one scale for all of them it is the SD of that scale.
 .component_total <- function(a, label) {
   if (is.null(a$component_scale)) return(NULL)
+  roots <- a$component_scale$roots
   ref <- .parse_parameter_ref(.label_strip_mu(label), blocks = names(a$mv$blocks))
+  if (ref$key %in% c("tau", "tau2", "tau2_prop") && !is.null(ref$arg) && ref$arg %in% .sd_labels(a$mv$structure)) {
+    .density_stop(paste("The SDs and variance shares of the coefficients of a random effect with a scale formula of its own are available",
+                        "in summaries, draws and posterior plots, but not in tests and prior plots."), kind = "method")
+  }
   total <- ref$key %in% c("tau_total", "tau2_total") && is.null(ref$arg)
   if (!is.null(ref$owner) || !total && !(ref$key == "tau2_prop" && !is.null(ref$arg))) return(NULL)
-  roots <- a$component_scale$roots
   if (total && length(roots) == 1L && !length(roots[[1L]]$axis_ids)) return(roots[[1L]])
   .density_stop(paste("The random effects have separate scales. Their total SD and its variance shares are available",
                       "in summaries, draws and posterior plots, but not in tests and prior plots. Choose a single random effect."),

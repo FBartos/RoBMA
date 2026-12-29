@@ -358,8 +358,8 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
         hit <- match(lv, grid$labels)
         if (!is.na(hit)) return(hit)
         if (!is.null(grid$aliases)) {
-          hit <- match(lv, grid$aliases)
-          if (!is.na(hit)) return(hit)
+          hit <- match(c(lv, paste0(parameter, "[", lv, "]")), grid$aliases)
+          if (!all(is.na(hit))) return(hit[!is.na(hit)][1L])
         }
         cand <- if (grepl("[", lv, fixed = TRUE)) lv else paste0(parameter, "[", lv, "]")
         res <- tryCatch(BayesTools::bt_resolve_cell(cand, grid$cells, aliases = TRUE),

@@ -1004,7 +1004,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
       root_bases <- lapply(a$component_scale$roots, function(root) {
         if (isTRUE(root$targeted) && length(root$ids) > 0L) {
           bs <- .baseline_scale_draw(a, root$design, root$id, root$ids)
-          fn <- .scale_baseline_footnote(root$design, target_label = paste0("tau(", .scale_root_label(a, root), ")"),
+          fn <- .scale_baseline_footnote(root$design, target_label = .scale_sd_label(a, root$id),
                                          standardized_fallback = bs$standardized)
           list(values = bs$values, note = fn)
         } else {

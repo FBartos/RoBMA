@@ -170,12 +170,15 @@
   }
   if (!is.null(a$scale)) {
     field <- .parse_parameter_ref(label)
-    if (field$key %in% c("tau2", "tau_common", "tau2_common", "tau_total", "tau2_total") && is.null(field$arg) &&
-        !length(a$mv$switches)) {
+    # the only random effect has the total SD
+    sole <- length(a$mv$blocks) == 1L && identical(field$arg, names(a$mv$blocks)) && !.names_coefficient(a, label)
+    if ((field$key %in% c("tau2", "tau_common", "tau2_common", "tau_total", "tau2_total") && is.null(field$arg) ||
+         sole && field$key %in% c("tau", "tau2")) && !length(a$mv$switches)) {
       return(.scale_total_target(a, label, standardized, component))
     }
-    if (!label %in% c("tau", "log_tau_intercept", "exp(intercept)") && .scale_shifted(a, standardized) &&
-        field$key %in% c("tau", "tau2", "tau_common", "tau2_common", "tau_total", "tau2_total")) .stop_shifted_sd()
+    if (!label %in% c("tau", "log_tau_intercept", "exp(intercept)") &&
+        field$key %in% c("tau", "tau2", "tau_common", "tau2_common", "tau_total", "tau2_total") &&
+        .scale_shifted(a, standardized)) .stop_shifted_sd()
   }
   if (label %in% .exchangeable_labels(a$mv$structure)) {
     if (!component %in% c("auto", "random")) .invalid("Use the random component for a correlation.")

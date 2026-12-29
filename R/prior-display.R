@@ -124,7 +124,6 @@
       parts <- .scale_prior(a, "tau", standardized, conditional, root)
       return(setNames(list(if (startsWith(coordinate, "tau2")) .square_sd(parts) else parts), parameter))
     }
-    if (.names_coefficient(a, coordinate)) .unsupported("The prior of a random-coefficient SD with a block scale")
     if (length(keys) == 1L && coordinate %in% c("tau_common", "tau2_common")) coordinate <- paste0(keys, ": ", coordinate)
     block <- .block_label(a, coordinate)
     if (coordinate %in% paste0("tau2(", keys, ")") || !is.null(block) && block$field %in% c("tau2", "tau2_common")) {
@@ -175,8 +174,8 @@
     parts <- .random_prior(a, label, standardized, conditional)
     if (!is.null(parts)) return(setNames(list(parts), label))
   }
-  row <- .printed_coefficients(a)[[parameter]]
-  parsed_sel <- if (is.null(row) || !grepl("(", parameter, fixed = TRUE) || parameter %in% c(a$design$terms, a$scale$terms)) {
+  row <- .printed_coefficients(a, object)[[parameter]]
+  parsed_sel <- if (is.null(row) || !grepl("(", parameter, fixed = TRUE) && !inherits(object, "marginal_means.brma") || parameter %in% c(a$design$terms, a$scale$terms)) {
     .parse_prior_level(parameter)
   } else list(name = row$term, level = row$label, raw = row$label)
   if (component == "auto") {
@@ -236,7 +235,7 @@
   if (inherits(object, "marginal_means.brma")) {
     target <- .target(object, parsed_sel$name, standardized)
     W <- target$weights
-    if (!is.null(parsed_sel$level)) {
+    if (!is.null(row)) W <- W[row$label, , drop = FALSE] else if (!is.null(parsed_sel$level)) {
       matcher <- .level_selector(target$term, parsed_sel$level, rownames(W), target$aliases,
                                  cells = target$cells, raw_selector = parsed_sel$raw)
       W <- W[matcher, , drop = FALSE]
@@ -943,9 +942,9 @@
   if (is.null(names(parts))) .unsupported("An aggregate bias prior density. Select omega, PET or PEESE")
   labels <- names(parts)
   if (is.null(opts$par_name) && !inherits(object, c("bt_law", "bias_mechanism"))) {
-    a_mv <- tryCatch(.analysis(object, allow_prior = TRUE)$mv, error = function(e) NULL)
-    if (!is.null(a_mv)) {
-      labels <- vapply(labels, function(s) .component_coordinate(a_mv, s, public = TRUE),
+    a <- tryCatch(.analysis(object, allow_prior = TRUE), error = function(e) NULL)
+    if (!is.null(a$mv)) {
+      labels <- vapply(labels, function(s) .scale_sd_label(a, .component_coordinate(a$mv, s, public = TRUE)),
                        character(1L), USE.NAMES = FALSE)
     }
   }

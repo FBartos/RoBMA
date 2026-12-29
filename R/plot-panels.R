@@ -28,7 +28,9 @@
   # poly(x, 2)1 and poly(x, 2)1:f[b] are not cells of a factor
   row <- .printed_coefficients(a)[[label]]
   if (!is.null(row) && !label %in% c(a$design$terms, a$scale$terms) && grepl("(", label, fixed = TRUE)) {
-    return(list(term = .plot_selector(a, row$term, component = component), level = row$label, raw_level = row$label))
+    term <- .plot_selector(a, row$term, component = component)
+    design <- if (startsWith(as.character(term), "scale:")) a$scale else a$design
+    return(list(term = term, level = row$label, raw_level = .cell_key(design, sub("^scale:", "", term), row$label)))
   }
   if (grepl("[", label, fixed = TRUE)) {
     # Leave omega[...] handled as single trailing bracket
@@ -110,6 +112,12 @@
     }
   }
   list(term = .plot_selector(a, label, component = component), level = NULL, raw_level = NULL)
+}
+
+# The level of a printed coefficient, b for f[dif: b], or its name without one
+.cell_key <- function(design, term, label) {
+  cells <- .term_cells(design, term)
+  if (is.null(cells) || !label %in% cells$labels) label else cells$level[match(label, cells$labels)]
 }
 
 .model_key <- function(a, label, component = "auto") {
@@ -208,9 +216,12 @@
     whole <- branch || (term %in% names(predictor_view) && predictor_view[[term]] == "terms" &&
                         any(grepl("[", display$labels, fixed = TRUE)))
     labels <- if (whole) term else display$labels
-    cells <- if (!whole && term %in% fit$design$terms) {
+    scaled <- .scale_reference(fit, term)
+    cells <- if (whole) NULL else if (!is.null(scaled) && scaled$term != "intercept") {
+      .term_cells(scaled$root$design, scaled$term)
+    } else if (term %in% fit$design$terms) {
       .term_cells(fit$design, term)
-    } else if (!whole && startsWith(term, "scale:") && substring(term, 7L) %in% fit$scale$terms) {
+    } else if (startsWith(term, "scale:") && substring(term, 7L) %in% fit$scale$terms) {
       .term_cells(fit$scale, substring(term, 7L))
     }
     for (j in seq_along(labels)) {
@@ -222,7 +233,7 @@
       }
       label <- if (term %in% names(member_labels)) member_labels[[term]] else switch(term,
         intercept = "Effect", tau = "Heterogeneity", bias = "Publication bias",
-        if (startsWith(term, "scale:")) paste0("Scale: ", labels[j]) else labels[j])
+        if (startsWith(term, "scale:")) paste0("Scale: ", if (whole) .scale_key_label(fit, term) else labels[j]) else labels[j])
       if (term %in% roots) label <- .scale_sd_label(fit, term)
       if (term %in% switches) label <- paste0("tau(", .gate_label(fit$mv, term), ")")
       owner <- if (term %in% names(member_owner)) member_owner[[term]] else term
@@ -235,6 +246,8 @@
       } else if (!whole && grepl("[", labels[j], fixed = TRUE)) {
         raw_label <- sub("[dif: ", "[", labels[j], fixed = TRUE)
         key <- if (group == "Scale") paste0("scale:", raw_label) else raw_label
+      } else if (!whole && length(labels) > 1L) {
+        key <- paste0(owner, "[", labels[j], "]")
       }
       info[[length(info) + 1L]] <- data.frame(key = key, owner = owner, group = group)
       rows[[length(rows) + 1L]] <- data.frame(term = term, label = label,
@@ -465,7 +478,7 @@
   if (!.random_coordinate(parameter) && is.null(id)) {
     return(.plot_values(object, fit, parameter, component = component))
   }
-  coordinates <- .random_quantities(fit)
+  coordinates <- .cluster_variances(fit, .random_quantities(fit))
   label <- if (is.null(id) || is.null(fit$mv$structure$cor_label)) parameter else fit$mv$structure$cor_label
   column <- .random_column(fit, label, colnames(coordinates))
   .plot_require(column %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
@@ -670,12 +683,21 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
   }
   resolved_comp <- NULL
   if (marginal && is.character(parameter) && length(parameter) == 1L && !parameter %in% object$terms) {
-    row <- .printed_coefficients(fit, object$terms)[[parameter]]
+    row <- .printed_coefficients(fit, object)[[parameter]]
     if (!is.null(row)) .plot_error(paste0("A plot shows the marginal means of all values of a term. Use '", row$term, "'."))
   }
   if (kind %in% c("diagnostic", "posterior")) {
+    # one of parameter_mods and parameter_scale is 'parameter' with a component
+    own <- c("parameter_mods", "parameter_scale")[c(!is.null(options$parameter_mods), !is.null(options$parameter_scale))]
+    component <- options$component
+    if (length(own) == 1L && is.null(parameter) && component %in% c("auto", if (own == "parameter_mods") c("mods", "location") else "scale") &&
+        is.character(options[[own]]) && length(options[[own]]) == 1L && !is.na(options[[own]])) {
+      parameter <- options[[own]]
+      component <- if (own == "parameter_mods") "mods" else "scale"
+      options[own] <- list(NULL)
+    }
     if (!is.null(parameter) && is.null(options$parameter_mods) && is.null(options$parameter_scale)) {
-      selected <- .plot_cell(fit, parameter, options$component)
+      selected <- .plot_cell(fit, parameter, component)
       if (!is.null(selected$level)) {
         .plot_require(is.null(options$level), "Specify a factor level only once.")
         options$level <- selected$level

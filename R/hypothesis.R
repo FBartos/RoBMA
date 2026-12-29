@@ -43,7 +43,8 @@
     ))
     prefixes <- prefixes[order(nchar(prefixes), decreasing = TRUE)]
     for (pref in prefixes) {
-      if (startsWith(label, pref)) {
+      # study:f[b] is a cell of the interaction if the moderators have one
+      if (startsWith(label, pref) && !(pref == paste0(suffix, ":") && gsub("\\[[^]]*\\]", "", label) %in% a$design$terms)) {
         rest <- trimws(substring(label, nchar(pref) + 1L))
         if (nzchar(rest)) return(list(root = root, rest = rest, prefix = pref))
       }
@@ -54,8 +55,10 @@
 
 # The coefficients by the names that the tables print, such as
 # poly(x, 2)1:f[b], or x[0SD] for the marginal means of log(x).
-.printed_coefficients <- function(a, marginal = NULL, scales = TRUE) {
-  if (!is.null(marginal)) return(.printed_rows(marginal, function(term) .grid(a, term)$labels))
+.printed_coefficients <- function(a, object = NULL, scales = TRUE) {
+  if (inherits(object, "marginal_means.brma")) {
+    return(.printed_rows(object$terms, function(term) if (is.null(object$levels)) .grid(a, term)$labels else object$levels, all = TRUE))
+  }
   roots <- if (scales) unname(Filter(function(root) !length(root$axis_ids), a$component_scale$roots))
   c(.printed_terms(a$design), if (scales && !is.null(a$scale)) .printed_terms(a$scale),
     unlist(lapply(roots, function(root) {
@@ -70,11 +73,25 @@
   }, prefix, shown)
 }
 
-.printed_rows <- function(terms, labels, prefix = "", shown = prefix) {
-  unlist(lapply(setdiff(terms, "intercept"), function(term) {
+.printed_rows <- function(terms, labels, prefix = "", shown = prefix, all = FALSE) {
+  unlist(lapply(setdiff(terms, if (!all) "intercept"), function(term) {
     own <- labels(term)
     setNames(lapply(own, function(label) list(term = paste0(prefix, term), label = label)), paste0(shown, own))
   }), recursive = FALSE)
+}
+
+.cluster_names <- c("tau [within]", "tau [between]", "tau2 [within]", "tau2 [between]")
+
+# The names that a hypothesis can contain, also as coef() writes them, such as
+# (mu) x and (log_tau) study: x, and as the tables of a single scale do.
+.statement_names <- function(object) {
+  if (inherits(object, "scalar_posterior")) return(NULL)
+  a <- .analysis(object)
+  printed <- names(.printed_coefficients(a, object))
+  if (inherits(object, "marginal_means.brma")) return(printed)
+  within <- unlist(lapply(a$component_scale$roots, function(root) if (!length(root$axis_ids)) names(.printed_terms(root$design))))
+  c(printed, within, "(log_tau) exp(intercept)", .cluster_names,
+    outer(c("(mu) ", "(log_tau) ", "scale:", "mu_", "log_tau_"), printed, paste0))
 }
 
 .operand <- function(object, label, standardized, component) {
@@ -92,7 +109,7 @@
   } else if (startsWith(label, "(log_tau) ")) {
     if (!component %in% c("auto", "scale")) .invalid("A scale label needs the scale component.")
     rest_lt <- sub("^\\(log_tau\\) ", "", label)
-    label <- if (!is.null(.split_component_scale_prefix(a, rest_lt))) rest_lt else paste0("scale:", rest_lt)
+    label <- if (rest_lt == "exp(intercept)" || !is.null(.split_component_scale_prefix(a, rest_lt))) rest_lt else paste0("scale:", rest_lt)
     component <- "scale"
   }
   if (!inherits(object, "marginal_means.brma")) {
@@ -127,12 +144,12 @@
       m <- diag(length(design$ids))
       dimnames(m) <- list(design$ids, design$ids)
       m
-    } else bt_basis(design)
+    } else .original_basis(design)
     target$weights <- .contrast_row(basis, index)[colnames(target$weights)]
     target$offset <- 0
     return(target)
   }
-  printed <- .printed_coefficients(a, if (inherits(object, "marginal_means.brma")) object$terms)
+  printed <- .printed_coefficients(a, object)
   if (label %in% names(printed) && !label %in% c(a$design$terms, a$scale$terms)) {
     row <- printed[[label]]
     target <- .target(object, row$term, standardized, component = component, keep_reference = TRUE)
@@ -358,9 +375,7 @@
     return(label(text))
   }
   if (!inherits(object, "scalar_posterior")) {
-    printed <- names(.printed_coefficients(context, if (inherits(object, "marginal_means.brma")) object$terms))
-    # also as coef() writes them, (mu) x and (log_tau) study: x
-    text <- BayesTools::bt_quote_labels(text, c(printed, paste0("(mu) ", printed), paste0("(log_tau) ", printed)))
+    text <- BayesTools::bt_quote_labels(text, .statement_names(object))
   }
   has_arith <- length(tryCatch(BayesTools::bt_tokens(text, "[+\\-*/]", outside = TRUE)$op,
                                error = function(e) character(0))) > 0L
@@ -624,10 +639,11 @@
 # preserve spikes instead of assigning all boundary mass to one side.
 .region_expression <- function(object, lhs, standardized, conditional, method, control, component, parameter) {
   parts <- list()
+  names <- .statement_names(object)
   visit <- function(text) {
     text <- trimws(text)
     for (symbol in c("\\|", "&")) {
-      pieces <- BayesTools::bt_tokens(text, symbol, outside = TRUE)
+      pieces <- BayesTools::bt_tokens(text, symbol, outside = TRUE, labels = names)
       if (length(pieces$op)) {
         if (any(!nzchar(pieces$terms))) BayesTools::bt_hypothesis_error("Use one & or | between two regions.")
         return(list(op = pieces$op[1L], children = lapply(pieces$terms, visit)))
@@ -635,10 +651,10 @@
     }
     if (startsWith(text, "!")) return(list(op = "!", children = list(visit(substring(text, 2L)))))
     if (startsWith(text, "(") && endsWith(text, ")") &&
-        !length(BayesTools::bt_tokens(text, "[<>=]", outside = TRUE)$op)) {
+        !length(BayesTools::bt_tokens(text, "[<>=]", outside = TRUE, labels = names)$op)) {
       return(visit(substr(text, 2L, nchar(text) - 1L)))
     }
-    if (grepl("[&|]", text)) BayesTools::bt_hypothesis_error("Use parentheses around complete region expressions.")
+    if (length(BayesTools::bt_tokens(text, "[&|]", labels = names)$op)) BayesTools::bt_hypothesis_error("Use parentheses around complete region expressions.")
     leaf <- .test_piece(object, text, standardized, conditional, method, control, component, parameter, leaf = TRUE)
     if (leaf$kind != "region") BayesTools::bt_hypothesis_error("Combine inequalities and intervals in logical regions.")
     parts[[length(parts) + 1L]] <<- leaf
@@ -746,14 +762,15 @@
 
 .test_piece <- function(object, lhs, standardized, conditional, method, control, component, parameter,
                         leaf = FALSE) {
-  if (!leaf && (length(BayesTools::bt_tokens(lhs, "[&|]")$op) || startsWith(lhs, "!") ||
-      (startsWith(lhs, "(") && endsWith(lhs, ")") && !length(BayesTools::bt_tokens(lhs, "[<>=]", TRUE)$op)))) {
+  names <- .statement_names(object)
+  if (!leaf && (length(BayesTools::bt_tokens(lhs, "[&|]", labels = names)$op) || startsWith(lhs, "!") ||
+      (startsWith(lhs, "(") && endsWith(lhs, ")") && !length(BayesTools::bt_tokens(lhs, "[<>=]", TRUE, names)$op)))) {
     return(.region_expression(object, lhs, standardized, conditional, method, control, component, parameter))
   }
   a <- .inference_context(object)
   if (identical(lhs, "unconstrained")) return(list(label = lhs, score = 0, kind = "full", p = 1, q = 1))
   inequality <- "(<=|>=|==|!=|=|<|>)"
-  parsed <- BayesTools::bt_tokens(lhs, inequality)
+  parsed <- BayesTools::bt_tokens(lhs, inequality, labels = names)
   op <- parsed$op
   terms <- parsed$terms
   if (!length(op) || length(op) > 2L || length(terms) != length(op) + 1L || any(!nzchar(terms))) {
@@ -1118,8 +1135,9 @@
   factors <- union(names(a$design$levels), names(a$scale$levels))
   if (!length(factors)) return(NULL)
   terms <- terms[vapply(strsplit(terms, ":", fixed = TRUE), function(x) any(x %in% factors), logical(1))]
-  sides <- BayesTools::bt_tokens(statement, "\\s+vs\\s+")$terms
-  operands <- lapply(sides, function(x) BayesTools::bt_tokens(x, "(<=|>=|==|!=|=|<|>)"))
+  names <- .statement_names(object)
+  sides <- BayesTools::bt_tokens(statement, "\\s+vs\\s+", labels = names)$terms
+  operands <- lapply(sides, function(x) BayesTools::bt_tokens(x, "(<=|>=|==|!=|=|<|>)", labels = names))
   bare <- unique(unlist(lapply(operands, function(x) x$terms), use.names = FALSE))
   unquoted <- ifelse(startsWith(bare, "\u0060") & endsWith(bare, "\u0060") & nchar(bare) >= 2L,
                      substr(bare, 2L, nchar(bare) - 1L), bare)
@@ -1171,7 +1189,7 @@
 
 .test_statement <- function(object, statement, standardized, conditional, method, control,
                             component, parameter, pairwise, piece_cache = NULL) {
-  parts <- BayesTools::bt_tokens(statement, "\\s+vs\\s+")$terms
+  parts <- BayesTools::bt_tokens(statement, "\\s+vs\\s+", labels = .statement_names(object))$terms
   if (length(parts) == 2L && grepl("!=", parts[1L], fixed = TRUE) &&
       identical(gsub("\\s", "", sub("!=", "=", parts[1L], fixed = TRUE)), gsub("\\s", "", parts[2L]))) {
     parts <- parts[2L]

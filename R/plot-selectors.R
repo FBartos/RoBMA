@@ -343,6 +343,15 @@
   if (length(plan$axis_ids)) !is.na(.root_point(a, plan)) else rep(FALSE, nrow(a$draws))
 }
 
+# The variances of a clustered model, which the draws leave out.
+.cluster_variances <- function(a, values) {
+  sds <- intersect(c("tau(within)", "tau(between)"), if (is.null(a$mv)) colnames(values))
+  if (!length(sds)) return(values)
+  variances <- values[, sds, drop = FALSE]^2
+  colnames(variances) <- sub("^tau", "tau2", sds)
+  cbind(values, variances)
+}
+
 # The summary names the SD of an only block without the block.
 .random_column <- function(a, parameter, columns) {
   if (parameter %in% columns || length(a$mv$blocks) != 1L) return(parameter)
@@ -352,13 +361,11 @@
 
 # When different scale formulas govern different blocks, a structural
 # zero intercept annuls every slope in that formula. Nonzero fixed roots
-# still vary when any contributing slope has a continuous law.
-.component_display_mask <- function(a, root, fixed) {
+# still vary when a slope with a continuous law moves the scale intercept.
+.component_display_mask <- function(a, root, fixed, standardized) {
   point <- !is.na(fixed)
   if (!length(root$ids)) return(point)
-  design <- root$design$matrix[, root$ids, drop = FALSE]
-  mask <- bt_project(a$fit, design)$atom
-  point & (fixed == 0 | rowSums(!mask) == 0L)
+  point & (fixed == 0 | .fixed_origin(a, root$design, standardized))
 }
 
 .component_display <- function(a, parameter, standardized) {
@@ -384,7 +391,7 @@
     val <- if (identical(entry$kind, "tau2_total")) tot_v else sqrt(tot_v)
     inc <- a$events[, root$id]
     pt <- .point_state(a, root$id)
-    at <- !inc | .component_display_mask(a, root, pt)
+    at <- !inc | .component_display_mask(a, root, pt, standardized)
     return(list(values = matrix(val, ncol = 1L, dimnames = list(NULL, entry$public_label)),
                 labels = entry$public_label, atom = matrix(at, ncol = 1L),
                 included = matrix(inc, ncol = 1L), defined = !is.na(val), bounds = list(c(0, Inf))))
@@ -394,7 +401,7 @@
     root <- roots[[j]]
     atom <- .root_point(a, root)
     zero[, j] <- !is.na(atom) & atom == 0
-    fixed[, j] <- .component_display_mask(a, root, atom)
+    fixed[, j] <- .component_display_mask(a, root, atom, standardized)
     active[, j] <- a$events[, root$id]
   }
   values <- .random_quantities(a, standardized)
@@ -531,17 +538,13 @@
         }
       }
     } else if (!.mean_variance_anchor(a) || endsWith(parameter, "_common")) {
-      atom <- .component_display_mask(a, root, fixed)
+      atom <- .component_display_mask(a, root, fixed, standardized)
     }
     return(list(values = values, labels = parameter, defined = !is.na(values[,1L]),
                 included = matrix(active), atom = matrix(atom), bounds = list(bounds)))
   }
   if (!is.null(a$component_scale)) return(.component_display(a, parameter, standardized))
-  coordinates <- .random_quantities(a, standardized)
-  if (is.null(a$mv) && parameter %in% c("tau2(within)", "tau2(between)")) {
-    coordinates <- cbind(coordinates, coordinates[, sub("^tau2", "tau", parameter)]^2)
-    colnames(coordinates)[ncol(coordinates)] <- parameter
-  }
+  coordinates <- .cluster_variances(a, .random_quantities(a, standardized))
   parameter <- .random_column(a, parameter, colnames(coordinates))
   .plot_require(parameter %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
   value <- coordinates[, parameter, drop = FALSE]
@@ -559,7 +562,7 @@
   correlation <- total_correlation || ref$family == "correlation"
   limit <- if (proportion || total_correlation) c(0, 1) else if (correlation) c(-1, 1) else c(0, Inf)
   if (!is.null(a$scale) && any(fixed & !zero) && !proportion && !correlation && !multiplier) {
-    .unsupported("A fixed scale intercept mixed with observation-specific SDs")
+    atom <- fixed <- zero | fixed & .fixed_origin(a, a$scale, standardized)
   }
   plan <- a$mv$structure
   if (!is.null(a$mv$component_plan) && !is.null(a$mv$component_plan$paths)) {
@@ -711,7 +714,7 @@
     # shift). A continuous active shift can turn a point intercept into a
     # continuous quantity, even when its realized value equals the atom.
     result$values <- .scale_display(fit, FALSE)$tau$values
-    coefficients <- bt_basis(fit$scale)[1L, , drop = FALSE]
+    coefficients <- .original_basis(fit$scale)[1L, , drop = FALSE]
     colnames(coefficients)[1L] <- "tau"
     result$atom <- bt_project(fit$fit, coefficients)$atom
     result$bounds <- list(c(0, Inf))
