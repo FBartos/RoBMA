@@ -20,6 +20,7 @@
 - Drop factor levels without observations from the model.
 - Report the coefficients of reference levels that a formula such as `~ f + f:x` fixes at zero in a message.
 - Refuse priors of factor interactions that depend on the order of the levels.
+- Apply `rescale_priors` to uniform, gamma, exponential, lognormal and ordered priors.
 - Accept mixture and spike-and-slab priors in `brma()` and the other single-model functions, with the inclusion of the parameter in `summary()`.
 - Average `marginal_means()` with equal weight across the levels of the other factors under every contrast.
 - Report `log_tau_intercept` of posterior draws and hypotheses on the log scale; `tau` is the SD.
