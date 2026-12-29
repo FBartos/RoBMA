@@ -724,6 +724,16 @@ test_that("the SD of an only block is tested with every structure and scale form
   }
 })
 
+test_that("the SD of a predictor centered up to rounding is tested", {
+  set.seed(3)
+  d <- data.frame(x = seq(-1.5, 1.5, length.out = 24), vi = .04)
+  d$x <- d$x - mean(d$x) + 1e-16
+  d$yi <- rnorm(24, 0, .4)
+  fit <- brma(yi = yi, vi = vi, data = d, measure = "SMD", scale = ~ x, sample = 500L, chains = 1L, adapt = 100L, burnin = 100L,
+              seed = 1L, silent = TRUE, convergence_checks = NULL)
+  expect_equal(hypothesis(fit, "tau > 0.2")$BF, hypothesis(fit, "tau > 0.2", standardized_coefficients = TRUE)$BF)
+})
+
 test_that("the shares of separate SDs are points where both SDs are", {
   set.seed(10)
   d <- data.frame(study = rep(seq_len(12), each = 2), x = rep(c(-1, 1), 12), row = 1:24, yi = rnorm(24, 0, .3), vi = .04)

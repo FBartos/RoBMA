@@ -43,7 +43,8 @@
 # Exact / s-coordinate quantile-anchored integration for Y = T * exp(S),
 # where T ~ law (supported on [t_lo, t_hi] subseteq [0, Inf]) and S ~ Normal(mu, sd).
 .scale_shift_law_prob <- function(law, mu, sd, at, fixed = FALSE, shift = 0, need = "all") {
-  if (sd == 0) return(unlist(BayesTools::bt_law_probability(law, at, exp(mu)), use.names = TRUE))
+  # a centered predictor leaves a shift of rounding size
+  if (sd == 0 || (!fixed && sd < 1e-10)) return(unlist(BayesTools::bt_law_probability(law, at, exp(mu)), use.names = TRUE))
   if (at < 0) return(c(density = 0, below = 0, above = 1, atom = 0))
   if (fixed) {
     if (shift <= 0) {
