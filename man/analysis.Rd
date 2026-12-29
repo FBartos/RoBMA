@@ -296,8 +296,8 @@ laws with relative prior weights. The indicator records the selected law,
 while the inclusion probability sums the mass over all alternatives.
 They refuse mixture and spike-and-slab priors, because their inclusion Bayes factors
 and conditional estimates need separate alternative and null priors.
-The other functions accept \code{\link[BayesTools]{bt_mixture}} and
-\code{\link[BayesTools]{bt_gate}} as a single prior. If it has a point at zero,
+The other functions accept \code{\link[BayesTools]{prior_mixture}} and
+\code{\link[BayesTools]{prior_spike_and_slab}} as a single prior. If it has a point at zero,
 \code{summary()} shows the inclusion of the parameter next to its estimate, which
 averages over the point, as all other results do. A moderator term has one inclusion for all its coefficients.
 \code{brma()} refuses a point at zero in the heterogeneity prior of a scale regression, which needs a positive intercept.
@@ -333,7 +333,7 @@ zero. For model averaging, a treatment default can be set with
 original units has no unique representation, the summary retains the
 affected formula on its fitted scale and records the reason.}
 \item{prior_unit_information_sd}{Scale of a single observation for the prior defaults.}
-\item{rescale_priors}{Multiplier for the scale of supported default and explicit effect, moderator and heterogeneity priors, including null priors. Point values and bias mechanisms retain their declared units.}
+\item{rescale_priors}{Multiplier for the scale of default and explicit effect, moderator and heterogeneity priors, including null priors. Point values, bias mechanisms and the SD priors in a complete \code{prior_random()} retain their declared units.}
 \item{prior_informed_field, prior_informed_subfield}{Medical prior field and calibration subgroup.}
 \item{effect_direction}{Positive, negative or detect from the sign of the median effect.}
 \item{bias_exempt}{Logical vector of rows whose reporting did not depend on significance.}
