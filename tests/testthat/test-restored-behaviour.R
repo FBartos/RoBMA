@@ -1,0 +1,733 @@
+test_data <- function() {
+  set.seed(11)
+  d <- data.frame(study = rep(1:8, each = 3), x = rnorm(24, 5, 2), f = factor(rep(c("a", "b", "c"), 8)),
+                  h = factor(rep(c("u", "v"), 12)), vi = .04)
+  d$yi <- .2 + rnorm(8, 0, .2)[d$study] + rnorm(24, 0, .25)
+  d
+}
+
+test_that("cluster predictions of fitted rows are posterior draws of the cluster locations", {
+  d <- test_data()
+  tau <- .3
+  rho <- .6
+  fit <- brma(yi = yi, vi = vi, cluster = study, data = d, measure = "SMD", prior_effect = prior("point", list(.1)),
+              prior_heterogeneity = prior("point", list(tau)), prior_heterogeneity_allocation = prior("point", list(rho)),
+              sample = 8000L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  draws <- as.matrix(predict(fit, type = "cluster"))
+  # The normal posterior of a cluster mean given three estimates
+  between <- rho * tau^2
+  within <- (1 - rho) * tau^2 + .04
+  variance <- 1 / (1 / between + 3 / within)
+  mean <- .1 + variance * tapply(d$yi - .1, d$study, sum) / within
+  first <- draws[, match(1:8, d$study)]
+  expect_lt(max(abs(colMeans(first) - mean)), 5 * sqrt(variance / 8000))
+  expect_lt(max(abs(apply(first, 2L, stats::var) / variance - 1)), 5 * sqrt(2 / 8000))
+  expect_equal(draws[, 1L], draws[, 2L])
+})
+
+test_that("cluster predictions of a selection model have the uncertainty of the cluster locations", {
+  d <- test_data()
+  # Equal weights leave the normal posterior of the test above.
+  weights <- prior_weightfunction("one-sided", .05, wf_fixed(c(1, 1)), model = selection_model(other_random_effects = "integrate"))
+  fit <- bselmodel(yi = yi, vi = vi, cluster = study, data = d, measure = "SMD", prior_effect = prior("point", list(.1)),
+                   prior_heterogeneity = prior("point", list(.3)), prior_heterogeneity_allocation = prior("point", list(.6)),
+                   prior_bias = weights, sample = 4000L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE,
+                   convergence_checks = NULL)
+  variance <- 1 / (1 / .054 + 3 / .076)
+  mean <- .1 + variance * tapply(d$yi - .1, d$study, sum) / .076
+  first <- as.matrix(predict(fit, type = "cluster"))[, match(1:8, d$study)]
+  expect_lt(max(abs(colMeans(first) - mean)), 5 * sqrt(variance / 4000))
+  expect_lt(max(abs(apply(first, 2L, stats::var) / variance - 1)), 5 * sqrt(2 / 4000))
+})
+
+test_that("rescale_priors applies to a null prior that is the only prior", {
+  d <- test_data()
+  scale_of <- function(...) .analysis(BMA(yi = yi, vi = vi, data = d, measure = "SMD", ..., only_priors = TRUE),
+                                      allow_prior = TRUE)$priors
+  effect <- scale_of(prior_effect = NULL, prior_effect_null = prior("normal", list(0, .2)), rescale_priors = 2)
+  expect_equal(effect$mu_intercept$parameters$sd, .4)
+  tau <- scale_of(prior_heterogeneity = NULL, prior_heterogeneity_null = prior("normal", list(0, .1), list(0, Inf)),
+                  rescale_priors = 2)
+  expect_equal(tau$tau$parameters$sd, .2)
+})
+
+test_that("a null allocation prior without an alternative is the prior of every model", {
+  d <- test_data()
+  allocation <- function(...) {
+    a <- .analysis(BMA(yi = yi, vi = vi, cluster = study, data = d, measure = "SMD", ..., only_priors = TRUE),
+                   allow_prior = TRUE)
+    list(a$priors$rho, a$nulls$rho)
+  }
+  half <- prior("point", list(.5))
+  for (off in list(NULL, FALSE)) {
+    expect_identical(allocation(prior_heterogeneity_allocation = off, prior_heterogeneity_allocation_null = half),
+                     list(half, NULL))
+    expect_error(allocation(prior_heterogeneity_allocation = off), "allocation prior or its null", class = "RoBMA_input_error")
+  }
+  expect_identical(allocation(), list(prior("beta", list(1, 1)), NULL))
+  expect_identical(allocation(prior_heterogeneity_allocation_null = half), list(prior("beta", list(1, 1)), half))
+})
+
+test_that("priors that depend on the order of the levels are refused in location and scale formulas", {
+  d <- test_data()
+  centered <- prior_factor("mnormal", list(0, .5), contrast = "meandif")
+  treatment <- function(distribution, ...) prior_factor(distribution, list(0, .5), ..., contrast = "treatment")
+  priors <- function(law) list(f = centered, h = treatment("normal"), "f:h" = law)
+  specify <- function(...) brma(yi = yi, vi = vi, data = d, measure = "SMD", ..., only_priors = TRUE)
+  bad <- "BayesTools_basis_dependent_prior"
+  expect_error(specify(mods = ~ f * h, prior_mods = priors(treatment("normal", list(0, Inf)))), "f:h", class = bad)
+  expect_error(specify(mods = ~ f * h, prior_mods = priors(treatment("cauchy"))), class = bad)
+  expect_error(specify(scale = ~ f * h, prior_scale = priors(treatment("normal", list(0, Inf)))), class = bad)
+  expect_s3_class(specify(mods = ~ f * h, prior_mods = priors(treatment("normal"))), "only_priors.brma")
+})
+
+test_that("one note names the reference levels with a coefficient fixed at zero", {
+  d <- test_data()
+  specify <- function(..., fun = brma) fun(yi = yi, vi = vi, data = d, measure = "SMD", ..., only_priors = TRUE)
+  multivariate <- function(...) brma.mv(yi = yi, V = vi, data = d, measure = "SMD", ..., only_priors = TRUE)
+  cases <- function(expr) {
+    notes <- list()
+    withCallingHandlers(expr, RoBMA_formula_reference_zero = function(note) {
+      notes[[length(notes) + 1L]] <<- note$cases
+      invokeRestart("muffleMessage")
+    })
+    expect_lte(length(notes), 1L)
+    if (length(notes)) unname(as.list(notes[[1L]][c("block", "term", "reference", "omitted")]))
+  }
+  expect_identical(cases(specify(mods = ~ f + f:x)), list(NA_character_, "f:x", "a", "x"))
+  expect_identical(cases(specify(scale = ~ f + f:x)), list(NA_character_, "f:x", "a", "x"))
+  expect_identical(cases(specify(mods = ~ 0 + f)), list(NA_character_, "f", "a", "intercept"))
+  expect_identical(cases(multivariate(random = ~ us(1 + f:x | study))), list("study", "f:x", "a", "x"))
+  expect_identical(cases(multivariate(random = list(study = ~ 1 | study, h = ~ 1 | h), scale = list(study = ~ f + f:x))),
+                   list(NA_character_, "f:x", "a", "x"))
+  expect_identical(cases(multivariate(mods = ~ f + f:x, random = list(~ us(0 + f | study), ~ 1 | h)))[2:4],
+                   list(c("f:x", "f"), c("a", "a"), c("x", "intercept")))
+  expect_null(cases(specify(mods = ~ f * x)))
+  expect_null(cases(specify(mods = ~ f + f:x, fun = BMA)))
+  expect_null(cases(specify(mods = ~ f + f:x, formula_parsing = "R")))
+  expect_null(cases(specify(mods = ~ f + f:x, prior_mods = list("f:x" = NULL))))
+})
+
+test_that("model-averaged analyses refuse mixture and spike-and-slab priors", {
+  d <- test_data()
+  normal <- prior("normal", list(0, .5))
+  zero <- prior("point", list(0))
+  specify <- function(..., fun = BMA) fun(yi = yi, vi = vi, data = d, measure = "SMD", ..., only_priors = TRUE)
+  spikes <- list(BayesTools::bt_gate(normal), BayesTools::bt_mixture(list(zero, normal)),
+                 BayesTools::bt_mixture(list(normal, prior("normal", list(0, .1)))))
+  for (law in spikes) for (fun in list(BMA, RoBMA)) {
+    expect_error(specify(prior_effect = law, fun = fun), "'prior_effect_null'", class = "RoBMA_input_error")
+    expect_error(specify(prior_heterogeneity = law, fun = fun), "'prior_heterogeneity_null'", class = "RoBMA_input_error")
+    expect_error(specify(prior_effect_null = law, fun = fun), "'prior_effect_null'", class = "RoBMA_input_error")
+    expect_error(specify(mods = ~ x, prior_mods = list(x = law), fun = fun), "'prior_mods_null'", class = "RoBMA_input_error")
+  }
+  # the base rate has neither a spike nor a null prior
+  counts <- data.frame(x1 = c(2, 3), x2 = c(4, 1), n1 = c(20, 30), n2 = c(20, 30))
+  for (law in list(BayesTools::bt_gate(prior("beta", list(1, 1))), BayesTools::bt_mixture(list(prior("beta", list(1, 1)), prior("beta", list(2, 2)))))) {
+    for (fun in list(BMA.glmm, brma.glmm)) {
+      expect_error(fun(ai = x1, ci = x2, n1i = n1, n2i = n2, data = counts, measure = "OR", prior_baserate = law, only_priors = TRUE),
+                   "scalar baseline", class = "RoBMA_input_error")
+    }
+  }
+  expect_error(specify(scale = ~ x, prior_scale = list(x = spikes[[1L]])), "'prior_scale_null'", class = "RoBMA_input_error")
+  expect_error(BMA.mv(yi = yi, V = vi, data = d, measure = "SMD", random = ~ 1 | study, only_priors = TRUE,
+                      prior_heterogeneity = BayesTools::prior_random(sd = BayesTools::bt_gate(prior("normal", list(0, .5), list(0, Inf))))),
+               class = "RoBMA_input_error")
+  expect_s3_class(specify(prior_effect = list(normal, prior("normal", list(0, .1)))), "only_priors.brma")
+  correlation <- BayesTools::prior_random(study = BayesTools::random_block(sd = prior("normal", list(0, .5), list(0, Inf)),
+    cor = BayesTools::bt_mixture(list(prior("point", list(.1)), prior("point", list(.3))))))
+  for (fun in list(BMA.mv, RoBMA.mv)) {
+    expect_error(fun(yi = yi, V = vi, data = d, measure = "SMD", random = ~ 1 + x | study, only_priors = TRUE,
+                     prior_heterogeneity = correlation), "prior_random()", fixed = TRUE, class = "RoBMA_input_error")
+    # alternatives are a list also in multivariate models
+    half <- function(sd, weight) prior("normal", list(0, sd), list(0, Inf), prior_weights = weight)
+    spec <- .analysis(fun(yi = yi, V = vi, data = d, measure = "SMD", random = ~ 1 | study, only_priors = TRUE,
+                          prior_heterogeneity = list(half(.5, 2), half(.1, 3))), allow_prior = TRUE)
+    expect_equal(spec$priors$tau$probability, c(.4, .6))
+  }
+})
+
+test_that("every component of a heterogeneity mixture is truncated at zero", {
+  d <- test_data()
+  mixture <- BayesTools::bt_mixture(list(prior("normal", list(0, .5)), prior("normal", list(0, .1), prior_weights = 3)))
+  spiked <- BayesTools::bt_mixture(c(mixture$laws, list(prior("point", list(0)))))
+  priors <- function(...) .analysis(brma(yi = yi, vi = vi, data = d, measure = "SMD", ..., only_priors = TRUE), allow_prior = TRUE)$priors
+  for (law in list(mixture, spiked)) {
+    expect_warning(result <- priors(prior_heterogeneity = law)$tau, "truncated at zero")
+    expect_identical(vapply(result$laws, `[[`, 0, "lower"), c(0, 0))
+    expect_equal(result$probability, c(.25, .75))
+  }
+  expect_warning(result <- priors(scale = ~ x, prior_scale = list(intercept = mixture))$tau, "truncated to positive")
+  expect_identical(vapply(result$laws, `[[`, 0, "lower"), c(0, 0))
+  expect_warning(fit <- brma(yi = yi, vi = vi, data = d, measure = "SMD", prior_effect = prior("point", list(.2)),
+    prior_heterogeneity = mixture, sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE,
+    convergence_checks = NULL), "truncated at zero")
+  expect_gte(min(.analysis(fit)$draws[, "tau"]), 0)
+})
+
+test_that("a spike belongs to the terms of its prior", {
+  d <- transform(test_data(), z = rep(c(-1, -1, 1, 1), 6), mu_x = rep(c(-1, 1), 12))
+  gate <- function(law) BayesTools::bt_gate(law, .25)
+  ridge <- function(...) prior_regularized("ridge", .25, ...)
+  inclusion <- function(mods, prior, ...) {
+    .analysis(brma(yi = yi, vi = vi, data = d, measure = "SMD", mods = mods, prior_mods = prior, ..., only_priors = TRUE),
+              allow_prior = TRUE)$model$inclusion
+  }
+  expect_equal(unlist(inclusion(~ x + z, gate(ridge(terms = "x")))[c("x", "z")]), c(x = .25, z = 1))
+  expect_equal(unlist(inclusion(~ x + z, list(group = gate(ridge(terms = "x"))))[c("x", "z")]), c(x = .25, z = 1))
+  expect_equal(unlist(inclusion(~ x + z, list(x = prior("normal", list(0, 1)), rest = gate(ridge())))[c("x", "z")]), c(x = 1, z = .25))
+  expect_equal(unlist(inclusion(~ x + z, gate(prior("normal", list(0, 1))))[c("x", "z")]), c(x = .25, z = .25))
+  factor_law <- prior_factor("mt", list(0, .3, 4), contrast = "meandif")
+  expect_equal(unlist(inclusion(~ x + f, list(x = prior("normal", list(0, 1)), f = gate(factor_law)))[c("x", "f")]), c(x = 1, f = .25))
+  # an excluded prior belongs to the same terms, whatever names them
+  for (p in c(0, .25, 1)) {
+    single <- function(...) BayesTools::bt_gate(ridge(...), p)
+    for (prior in list(single(terms = "x"), list(pool = single(terms = "x")), list(mu_z = prior("normal", list(0, 1)), pool = single()))) {
+      stated <- inclusion(~ x + z, prior)
+      expect_equal(unlist(stated[c("x", "z")]), c(x = if (p == 0) 1 else p, z = 1), info = p)
+    }
+  }
+  # a term whose name is also a coefficient of another term
+  spike <- gate(prior("normal", list(0, .25)))
+  wide <- prior("normal", list(0, .35))
+  for (prior in list(list(x = spike, mu_x = wide), list(mu_x = spike, mu_mu_x = wide))) {
+    expect_equal(unlist(inclusion(~ x + mu_x, prior)[c("x", "mu_x")]), c(x = .25, mu_x = 1))
+  }
+  expect_error(inclusion(~ x + z, gate(ridge())), "shared by several terms", class = "RoBMA_unavailable")
+
+  # a mixture inside of a stated gate keeps its own point
+  nested <- BayesTools::bt_gate(BayesTools::bt_mixture(list(prior("point", list(0)), prior("point", list(.1)))), .4)
+  expect_equal(inclusion(~ x, list(x = nested))[["x"]], .4)
+})
+
+test_that("brma() treats a spike-and-slab prior as the matching model average", {
+  d <- test_data()
+  zero <- function(weight) prior("point", list(0), prior_weights = weight)
+  normal <- function(weight = 1) prior("normal", list(0, .5), prior_weights = weight)
+  half <- prior("normal", list(0, .3), list(0, Inf))
+  gate <- BayesTools::bt_gate
+  single <- function(..., fun = brma) {
+    fun(yi = yi, vi = vi, data = d, measure = "SMD", ..., sample = 1000L, chains = 2L, adapt = 300L, burnin = 300L, seed = 2L,
+        silent = TRUE, convergence_checks = NULL)
+  }
+  average <- function(...) single(..., fun = BMA)
+  same <- function(x, y, tables) {
+    x <- summary(x)
+    y <- summary(y)
+    for (table in c(tables, "estimates")) expect_equal(x[[table]], y[[table]], info = table)
+    expect_match(x$name, "^Bayesian (Random|Mixed|Location)")
+  }
+
+  effect <- single(prior_effect = gate(normal(), .3), prior_heterogeneity = half)
+  same(effect, average(prior_effect = normal(.3), prior_effect_null = zero(.7), prior_heterogeneity = half,
+                       prior_heterogeneity_null = NULL), "inclusion_components")
+  same(single(prior_effect = BayesTools::bt_mixture(list(zero(7), normal(3))), prior_heterogeneity = half), effect,
+       "inclusion_components")
+  expect_equal(summary(effect)$inclusion_components$prior_prob, .3)
+  expect_error(summary(effect, conditional = TRUE), class = "RoBMA_input_error")
+  same(single(prior_effect = normal(), prior_heterogeneity = gate(half)),
+       average(prior_effect = normal(), prior_effect_null = NULL, prior_heterogeneity = half), "inclusion_components")
+
+  # a factor has one inclusion for all of its coefficients
+  factor_law <- prior_factor("mnormal", list(0, .3), contrast = "meandif")
+  moderated <- single(mods = ~ x + f, prior_mods = list(x = gate(normal(), .3), f = gate(factor_law)), prior_effect = normal(),
+                      prior_heterogeneity = half, set_contrast_factor_predictors = "meandif")
+  expect_equal(summary(moderated)$inclusion_mods$prior_prob, c(.3, .5))
+  expect_identical(rownames(summary(moderated)$inclusion_mods), c("x", "f"))
+  same(single(scale = ~ x, prior_scale = list(x = gate(normal(), .3)), prior_effect = normal(), prior_heterogeneity = half),
+       average(scale = ~ x, prior_scale = list(x = normal(.3)), prior_scale_null = list(x = zero(.7)), prior_effect = normal(),
+               prior_effect_null = NULL, prior_heterogeneity = half, prior_heterogeneity_null = NULL), "inclusion_scale")
+
+  # the SD of one random effect in a multivariate model
+  random_sd <- function(...) {
+    brma.mv(yi = yi, V = vi, data = d, measure = "SMD", prior_effect = normal(), sample = 1000L, chains = 2L, adapt = 300L,
+            burnin = 300L, seed = 2L, silent = TRUE, convergence_checks = NULL, ...)
+  }
+  blocks <- BayesTools::prior_random(study = BayesTools::random_block(sd = gate(half, .3)), h = BayesTools::random_block(sd = half))
+  multivariate <- summary(random_sd(random = list(study = ~ 1 | study, h = ~ 1 | h), prior_heterogeneity = blocks))
+  expect_equal(multivariate$inclusion_random$prior_prob, .3)
+  expect_identical(rownames(multivariate$inclusion_random), "study")
+  common <- summary(random_sd(random = ~ 1 | study, prior_heterogeneity = BayesTools::prior_random(sd = gate(half, .3))))
+  expect_equal(common$inclusion_components$prior_prob, .3)
+  expect_error(random_sd(random = ~ x | study, prior_heterogeneity = BayesTools::prior_random(sd = gate(half, .3))),
+               "several SDs", class = "RoBMA_unavailable")
+  plain <- summary(random_sd(random = ~ 1 | study, prior_heterogeneity = BayesTools::prior_random(sd = half)))
+  expect_length(plain$inclusion_components, 0L)
+
+  # a mixture without a point at zero stays a plain prior
+  plain <- single(prior_effect = BayesTools::bt_mixture(list(normal(), prior("normal", list(0, .1)))), prior_heterogeneity = half)
+  expect_length(summary(plain)$inclusion_components, 0L)
+
+  specify <- function(...) brma(yi = yi, vi = vi, data = d, measure = "SMD", ..., only_priors = TRUE)
+  expect_error(specify(scale = ~ x, prior_heterogeneity = gate(half)), "positive heterogeneity", class = "RoBMA_input_error")
+  expect_error(specify(mods = ~ x + yi, prior_mods = gate(prior_regularized("lasso", scale = .3))), "shared by several terms",
+               class = "RoBMA_unavailable")
+})
+
+test_that("results of brma() average over the point of a spike-and-slab prior", {
+  d <- test_data()
+  fit <- brma(yi = yi, vi = vi, data = d, measure = "SMD", prior_effect = BayesTools::bt_gate(prior("normal", list(0, .5)), .3),
+              prior_heterogeneity = prior("point", list(0)), sample = 10000L, chains = 2L, adapt = 300L, burnin = 300L, seed = 2L,
+              silent = TRUE, convergence_checks = NULL)
+  # The normal posterior and the Bayes factor of a common effect
+  n <- nrow(d)
+  bf <- stats::dnorm(mean(d$yi), 0, sqrt(.04 / n + .25)) / stats::dnorm(mean(d$yi), 0, sqrt(.04 / n))
+  included <- .3 * bf / (.3 * bf + .7)
+  variance <- 1 / (n / .04 + 4)
+  positive <- included * stats::pnorm(0, variance * n / .04 * mean(d$yi), sqrt(variance), lower.tail = FALSE)
+  error <- 5 * sqrt(.25 / 5000)
+  expect_lt(abs(summary(fit)$inclusion_components$post_prob - included), error)
+  for (conditional in c(TRUE, FALSE)) {
+    test <- hypothesis(fit, "mu > 0", conditional = conditional, include_probabilities = TRUE)
+    expect_equal(test$prior_prob_alt, .15)
+    expect_lt(abs(test$posterior_prob_alt - positive), error)
+  }
+  # Bayes factors of marginal means average over the point as well
+  means <- marginal_means(fit, parameter = "intercept", null_hypothesis = .1, bf = TRUE)
+  prior_density <- .3 * stats::dnorm(.1, 0, .5)
+  posterior_density <- included * stats::dnorm(.1, variance * n / .04 * mean(d$yi), sqrt(variance))
+  expect_equal(as.data.frame(summary(means))$BF10, prior_density / posterior_density, tolerance = .05)
+  # every form of a statement has the same prior and posterior
+  interval <- hypothesis(fit, "0 < mu < 0.2", include_probabilities = TRUE)
+  logical <- hypothesis(fit, "mu > 0 & mu < 0.2", include_probabilities = TRUE)
+  expect_equal(interval$prior_prob_alt, .3 * (stats::pnorm(.4) - .5))
+  expect_equal(logical$prior_prob_alt, interval$prior_prob_alt)
+  expect_equal(logical$BF, interval$BF)
+  # marginal means ask for no conditional density in a plot either
+  conditional <- marginal_means(fit, parameter = "intercept", type = "conditional", bf = FALSE)
+  expect_equal(as.data.frame(summary(conditional))$Mean, as.data.frame(summary(means))$Mean)
+  expect_no_error(prepare_plot(conditional, "marginal_means", "intercept"))
+  # the point keeps its mass in the prior of the plot
+  spikes <- prepare_plot(fit, "prior", "mu", conditional = TRUE)$payload$spikes
+  expect_equal(spikes$mass[spikes$x == 0], .7)
+})
+
+test_that("a spike is refused next to an allocation with inclusions", {
+  d <- transform(test_data(), row = seq_len(24))
+  specify <- function(sd, ...) {
+    allocation <- BayesTools::random_variance_allocation(name = "split", terms = c("study", "row"), sd = sd,
+                                                         inclusion = list(study = prior("point", list(.5))))
+    brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = list(study = ~ 1 | study, row = ~ 1 | row),
+            prior_heterogeneity = BayesTools::prior_random(allocation = allocation), ..., only_priors = TRUE)
+  }
+  message <- "inclusion probabilities is not supported"
+  expect_error(specify(prior("point", list(.2)), prior_effect = BayesTools::bt_gate(prior("normal", list(0, .5)), .3)), message,
+               class = "RoBMA_unavailable")
+  expect_no_error(specify(prior("point", list(.2)), prior_effect = prior("normal", list(0, .5))))
+})
+
+test_that("a cluster allocation accepts a spike-and-slab prior", {
+  d <- test_data()
+  point <- function(x, weight = 1) prior("point", list(x), prior_weights = weight)
+  for (law in list(BayesTools::bt_gate(point(.5), .3), BayesTools::bt_mixture(list(point(0, 7), point(.5, 3))))) {
+    fit <- brma(yi = yi, vi = vi, cluster = study, data = d, measure = "SMD", prior_effect = point(0), prior_heterogeneity = point(.3),
+                prior_heterogeneity_allocation = law, sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L,
+                silent = TRUE, convergence_checks = NULL)
+    expect_equal(summary(fit)$inclusion_components$prior_prob, .3)
+  }
+})
+
+test_that("the indicator of a factor with a mixture prior records its inclusion", {
+  d <- test_data()
+  point <- function(x) prior("point", list(x))
+  d$two <- factor(rep(c("a", "b"), 12))
+  law <- BayesTools::bt_gate(BayesTools::bt_mixture(list(point(-.2), point(.2))), .5)
+  for (term in c("f", "two")) {
+    fit <- brma(yi = yi, vi = vi, data = d, measure = "SMD", mods = stats::reformulate(term), prior_mods = setNames(list(law), term),
+                prior_effect = point(0), prior_heterogeneity = point(.2), sample = 500L, chains = 1L, adapt = 100L, burnin = 100L,
+                seed = 2L, silent = TRUE, convergence_checks = NULL)
+    draws <- as.matrix(as_draws_matrix(fit))
+    indicator <- draws[, grep("_indicator", colnames(draws))]
+    expect_equal(indicator == 2, .analysis(fit)$draws[, .analysis(fit)$design$ids[2L]] != 0, ignore_attr = TRUE, info = term)
+    expect_true(all(indicator %in% 1:2), info = term)
+  }
+})
+
+test_that("hypothesis() accepts the name of a random standard deviation in the summary", {
+  d <- transform(test_data(), row = seq_len(24))
+  half <- prior("normal", list(0, .2), list(0, Inf))
+  fit <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = list(study = ~ 1 | study, row = ~ 1 | row),
+                 prior_effect = prior("point", list(0)), prior_heterogeneity = BayesTools::prior_random(sd = half),
+                 sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  expect_equal(hypothesis(fit, "tau(study) > 0.1")$BF, hypothesis(fit, "study: tau > 0.1")$BF)
+  expect_equal(hypothesis(fit, "tau(study) > 0.1", component = "random")$BF, hypothesis(fit, "tau(study) > 0.1")$BF)
+  # an SD that changes with a predictor has no single value to test
+  varying <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = list(study = ~ 1 | study, row = ~ 1 | row),
+                     scale = list(study = ~ x), prior_effect = prior("point", list(0)), prior_heterogeneity = half,
+                     sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  expect_error(hypothesis(varying, "tau(study) > 0.1"), "varying or shared block SD", class = "RoBMA_unavailable")
+  # both names select the SD of the block in plots as well, and not the intercept
+  panel <- function(name, kind = "posterior") prepare_plot(varying, kind, name)$payload
+  expect_equal(panel("study: tau"), panel("tau(study)"))
+  expect_false(isTRUE(all.equal(panel("study: tau")$curves, panel("tau_study")$curves)))
+  for (name in c("tau(study)", "study: tau")) expect_error(panel(name, "prior"), "varying block SD", class = "RoBMA_unavailable")
+  expect_equal(subset(hypothesis_quantities(varying), alias == "tau_study")$direction_test, TRUE)
+  # the names that summary() gives to unnamed random effects
+  unnamed <- function(...) brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = list(~ 1 | study, ~ 1 | row),
+                                   prior_effect = prior("point", list(0)), prior_heterogeneity = half, ..., sample = 500L, chains = 1L,
+                                   adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  constant <- unnamed(scale = list("component 1" = ~ 1, "component 2" = ~ 1))
+  for (pair in list(c("tau(component 1) > 0.1", "tau(study) > 0.1"), c("component 1: tau > 0.1", "tau(study) > 0.1"),
+                    c("tau2(component 1) > 0.01", "tau2(study) > 0.01"))) {
+    expect_equal(hypothesis(constant, pair[1L])$BF, hypothesis(constant, pair[2L])$BF, info = pair[1L])
+  }
+  changing <- unnamed(scale = list("component 1" = ~ x))
+  expect_error(hypothesis(changing, "component 1: tau > 0.1"), "varying or shared block SD", class = "RoBMA_unavailable")
+  selected <- function(name) prepare_plot(changing, "posterior", name)$payload
+  expect_equal(selected("component 1: tau"), selected("tau(component 1)"))
+  expect_error(prepare_plot(changing, "prior", "component 1: tau"), "varying block SD", class = "RoBMA_unavailable")
+  # an only random effect, with and without a random slope
+  for (random in list(~ 1 | study, ~ us(1 + x | study))) for (scale in list(~ 1, ~ x)) {
+    only <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = random, scale = list(study = scale),
+                    prior_effect = prior("point", list(0)), prior_scale = list(study = list(intercept = half)),
+                    sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+    quantities <- .random_quantities(.analysis(only))
+    column <- intersect(c("tau_common", "tau"), colnames(quantities))[1L]
+    for (name in c("tau(study)", "study: tau")) {
+      expect_equal(as.numeric(.plot_values(only, .analysis(only), .plot_selector(.analysis(only), name))$values),
+                   unname(quantities[, column]), info = name)
+      expect_no_error(prepare_plot(only, "posterior", name))
+      statement <- paste(name, "> 0.1")
+      if (length(all.vars(scale))) expect_error(hypothesis(only, statement), "varying or shared block SD", class = "RoBMA_unavailable") else {
+        region <- hypothesis(only, statement, include_probabilities = TRUE)
+        expect_equal(region$prior_prob_alt, 2 * stats::pnorm(.1, 0, .2, lower.tail = FALSE), info = name)
+        expect_equal(region$posterior_prob_alt, mean(quantities[, column] > .1), info = name)
+      }
+    }
+  }
+  # a random slope next to the intercept
+  for (random in list(~ us(1 + x | study), ~ diag(1 + x | study))) {
+    slopes <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = list(study = random, row = ~ 1 | row),
+                      scale = list(study = ~ 1, row = ~ 1), prior_effect = prior("point", list(0)), prior_heterogeneity = half,
+                      sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+    region <- hypothesis(slopes, "tau(study) > 0.15", include_probabilities = TRUE)
+    expect_equal(region$prior_prob_alt, 2 * stats::pnorm(.15, 0, .2, lower.tail = FALSE))
+    expect_equal(region$posterior_prob_alt, mean(as.matrix(as_draws_matrix(slopes))[, "tau(study)"] > .15))
+    expect_equal(hypothesis(slopes, "study: tau > 0.15", include_probabilities = TRUE)$BF, region$BF)
+  }
+})
+
+test_that("a spike declared for one random effect does not depend on the common prior", {
+  d <- transform(test_data(), row = seq_len(24))
+  point <- function(x, weight = 1) prior("point", list(x), prior_weights = weight)
+  law <- BayesTools::bt_mixture(list(point(0, 7), point(.2, 3)))
+  specify <- function(...) .analysis(brma.mv(
+    yi = yi, V = vi, data = d, measure = "SMD", random = list(study = ~ 1 | study, row = ~ 1 | row), prior_effect = point(0), ...,
+    only_priors = TRUE), allow_prior = TRUE)
+  both <- list(scale = list(study = ~ 1, row = ~ 1),
+               prior_scale = list(study = list(intercept = law), row = list(intercept = point(.1))))
+  one <- list(scale = list(study = ~ 1), prior_scale = list(study = list(intercept = law)))
+  for (args in list(both, c(both, list(prior_heterogeneity = NULL)), c(both, list(prior_heterogeneity = FALSE)),
+                    c(one, list(prior_heterogeneity = NULL)), c(one, list(prior_heterogeneity = point(.1))))) {
+    a <- do.call(specify, args)
+    expect_equal(a$model$inclusion[["tau_study"]], .3)
+    expect_equal(a$priors$tau_study$lower, .2)
+  }
+})
+
+test_that("both ways to state the SD intercept of a scale regression accept the same spike", {
+  d <- test_data()
+  point <- function(x, weight = 1) prior("point", list(x), prior_weights = weight)
+  slope <- list(x = point(.25))
+  for (law in list(BayesTools::bt_gate(point(.2), .3), BayesTools::bt_mixture(list(point(0, 7), point(.2, 3))))) {
+    specify <- function(...) .analysis(brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = ~ 1 | study, scale = ~ x,
+                                               prior_effect = point(0), ..., only_priors = TRUE), allow_prior = TRUE)
+    named <- specify(prior_scale = c(list(intercept = law), slope))
+    common <- specify(prior_scale = slope, prior_heterogeneity = law)
+    expect_equal(named$model$inclusion[["tau"]], .3)
+    expect_equal(named$model$inclusion, common$model$inclusion)
+    expect_equal(named$priors$tau$lower, common$priors$tau$lower)
+    expect_error(brma(yi = yi, vi = vi, data = d, measure = "SMD", scale = ~ x, prior_scale = c(list(intercept = law), slope)),
+                 "positive heterogeneity intercept", class = "RoBMA_input_error")
+  }
+})
+
+test_that("tests of a cluster SD include every point of the allocation prior", {
+  d <- test_data()
+  point <- function(x, weight = 1) prior("point", list(x), prior_weights = weight)
+  half <- prior("normal", list(0, .3), list(0, Inf))
+  # P(tau sqrt(rho) > 0.1) and the prior density at 0.1 for a half-normal tau
+  above <- function(rho) if (rho == 0) 0 else 2 * stats::pnorm(.1 / sqrt(rho), 0, .3, lower.tail = FALSE)
+  density <- function(rho) if (rho == 0) 0 else 2 * stats::dnorm(.1 / sqrt(rho), 0, .3) / sqrt(rho)
+  laws <- list(list(rho = c(0, .25, .75), p = c(.5, .2, .3)), list(rho = c(.25, .75), p = c(.4, .6)))
+  for (law in laws) {
+    fit <- brma(yi = yi, vi = vi, cluster = study, data = d, measure = "SMD", prior_effect = point(0), prior_heterogeneity = half,
+                prior_heterogeneity_allocation = BayesTools::bt_mixture(Map(point, law$rho, law$p)), sample = 2000L, chains = 1L,
+                adapt = 300L, burnin = 300L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+    region <- hypothesis(fit, "tau(between) > 0.1", include_probabilities = TRUE)
+    draws <- .analysis(fit)$draws
+    expect_equal(region$prior_prob_alt, sum(law$p * vapply(law$rho, above, 0)))
+    expect_equal(region$posterior_prob_alt, mean(draws[, "tau"] * sqrt(draws[, "rho"]) > .1))
+    ordinate <- hypothesis(fit, "tau(between) = 0.1", include_densities = TRUE, density_method = "KDE")
+    expect_equal(ordinate$prior_density, sum(law$p * vapply(law$rho, density, 0)))
+  }
+})
+
+test_that("plots and the list of testable quantities include every point of the allocation prior", {
+  d <- test_data()
+  point <- function(x, weight = 1) prior("point", list(x), prior_weights = weight)
+  rho <- c(0, .25, .75)
+  p <- c(.5, .2, .3)
+  fit <- brma(yi = yi, vi = vi, cluster = study, data = d, measure = "SMD", prior_effect = point(0), prior_heterogeneity = point(.3),
+              prior_heterogeneity_allocation = BayesTools::bt_mixture(Map(point, rho, p)), sample = 500L, chains = 1L,
+              adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  sampled <- vapply(rho, function(x) mean(.analysis(fit)$draws[, "rho"] == x), 0)
+  for (side in c("within", "between")) {
+    sd <- .3 * sqrt(if (side == "within") 1 - rho else rho)
+    name <- paste0("tau(", side, ")")
+    for (kind in c("prior", "posterior")) {
+      panel <- prepare_plot(fit, kind, name)$payload
+      at <- order(panel$spikes$x)
+      expect_equal(panel$spikes$x[at], sort(sd), info = name)
+      expect_equal(panel$spikes$mass[at], (if (kind == "prior") p else sampled)[order(sd)], info = name)
+      expect_null(panel$curves, info = name)
+    }
+    listed <- subset(hypothesis_quantities(fit), alias == name)
+    expect_true(listed$direction_test, info = name)
+    expect_false(listed$point_test, info = name)
+  }
+  expect_true(subset(hypothesis_quantities(fit), alias == "rho")$direction_test)
+  expect_false(subset(hypothesis_quantities(fit), alias == "mu")$direction_test)
+  expect_equal(hypothesis(fit, "tau(between) > 0.1", include_probabilities = TRUE)$prior_prob_alt, .5)
+})
+
+test_that("a mixture prior of a moderator that supplies the random-effects SD keeps its components", {
+  d <- transform(test_data(), row = seq_len(24))
+  half <- function(sd, weight) prior("normal", list(0, sd), list(0, Inf), prior_weights = weight)
+  source <- BayesTools::random_variance_allocation("root", terms = c("study", "row"),
+                                                   sd_source = BayesTools::random_sd_source("mu_x", positive = TRUE))
+  fit <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", mods = ~ x, random = list(study = ~ 1 | study, row = ~ 1 | row),
+                 prior_effect = prior("point", list(0)), prior_mods = list(x = BayesTools::bt_mixture(list(half(.1, 6), half(.3, 4)))),
+                 prior_heterogeneity = BayesTools::prior_random(source), standardize_continuous_predictors = FALSE,
+                 sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  at <- round(stats::median(.analysis(fit)$draws[, "mu_x"]), 3)
+  region <- lapply(paste(c("x", "tau_total"), ">", at), function(x) hypothesis(fit, x, include_probabilities = TRUE))
+  expect_equal(region[[2L]]$prior_prob_alt, .6 * 2 * stats::pnorm(-at / .1) + .4 * 2 * stats::pnorm(-at / .3))
+  expect_equal(region[[2L]]$BF, region[[1L]]$BF)
+  expect_no_error(prepare_plot(fit, "posterior", "tau(study)"))
+  # the same source for an only random effect
+  only <- function(law, ...) brma.mv(
+    yi = yi, V = rep(1, 24), data = d, measure = "SMD", mods = ~ x, random = ~ 1 | study, prior_effect = prior("point", list(0)),
+    prior_mods = list(x = law), standardize_continuous_predictors = FALSE, ...,
+    prior_heterogeneity = BayesTools::prior_random(study = BayesTools::random_block(
+      sd_source = BayesTools::random_sd_source("mu_x", positive = TRUE))))
+  point <- function(x, weight) prior("point", list(x), prior_weights = weight)
+  fit <- only(BayesTools::bt_mixture(list(point(.1, 6), point(.2, 4))), sample = 500L, chains = 1L, adapt = 100L, burnin = 100L,
+              seed = 2L, silent = TRUE, convergence_checks = NULL)
+  for (statement in c("tau(study) > 0.15", "tau2 > 0.0225", "x > 0.15")) {
+    region <- hypothesis(fit, statement, include_probabilities = TRUE)
+    expect_equal(region$prior_prob_alt, .4, info = statement)
+    expect_equal(region$posterior_prob_alt, mean(.analysis(fit)$draws[, "mu_x"] > .15), info = statement)
+  }
+  # and for an only block with a random slope
+  slopes <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", mods = ~ x, random = ~ us(1 + x | study), prior_effect = prior("point", list(0)),
+                    prior_mods = list(x = BayesTools::bt_mixture(list(half(.1, 6), half(.3, 4)))), standardize_continuous_predictors = FALSE,
+                    prior_heterogeneity = BayesTools::prior_random(study = BayesTools::random_block(
+                      sd_source = BayesTools::random_sd_source("mu_x", positive = TRUE))),
+                    sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  for (parameter in c("tau(study)", "study: tau", "tau2(study)", "study: tau2")) {
+    expect_no_error(prepare_plot(slopes, "posterior", parameter))
+  }
+  # a moderator that can be excluded cannot supply the SD
+  for (law in list(BayesTools::bt_mixture(list(point(0, 6), point(.2, 4))), BayesTools::bt_gate(point(.2, 1), .4))) {
+    expect_error(only(law, only_priors = TRUE), "supplies the SD", class = "RoBMA_unavailable")
+  }
+})
+
+test_that("the Dirichlet option applies to every default weight function", {
+  old <- RoBMA.options()
+  on.exit(do.call(RoBMA.options, old), add = TRUE)
+  RoBMA.options(default_bias_weightfunction.alpha = .75)
+  concentrations <- lapply(.psma(1, "PSMA")[1:6], function(branch) branch$weights$alpha)
+  expect_identical(concentrations, lapply(c(2, 3, 2, 3, 3, 4), rep, x = .75))
+})
+
+test_that("random-effect SDs keep their names and points with mixture priors", {
+  set.seed(5)
+  d <- data.frame(study = rep(seq_len(12), each = 2), x = rep(c(-1, 1), 12), yi = rnorm(24, 0, .3), vi = .04)
+  half <- function(weight = 1) prior("normal", list(0, .2), list(0, Inf), prior_weights = weight)
+  point <- function(x, weight) prior("point", list(x), prior_weights = weight)
+  fit <- function(...) brma.mv(yi = yi, V = vi, data = d, measure = "SMD", prior_effect = prior("point", list(0)), ...,
+                               standardize_continuous_predictors = FALSE, sample = 1000L, chains = 1L, adapt = 200L, burnin = 200L,
+                               seed = 4L, silent = TRUE, convergence_checks = NULL)
+  shown <- function(object, name) prepare_plot(object, "posterior", name)$payload$spikes
+  # a random effect with the name of its slope
+  same <- fit(random = list(x = ~ us(1 + x | study)), scale = list(x = ~ 1), prior_scale = list(x = list(intercept = half())))
+  draws <- .random_quantities(.analysis(same))
+  selected <- function(name) as.numeric(.plot_values(same, .analysis(same), .plot_selector(.analysis(same), name))$values)
+  for (name in c("tau(x)", "x: tau(x)")) {
+    expect_equal(selected(name), unname(draws[, "tau(x)"]), info = name)
+    expect_error(hypothesis(same, paste(name, "> 0.1")), class = "RoBMA_input_error")
+  }
+  expect_equal(selected("x: tau"), unname(draws[, "tau_common"]))
+  expect_equal(hypothesis(same, "x: tau > 0.1", include_probabilities = TRUE)$posterior_prob_alt, mean(draws[, "tau_common"] > .1))
+  expect_error(prepare_plot(same, "prior", "tau(x)"), "random-coefficient SD", class = "RoBMA_unavailable")
+  expect_no_error(prepare_plot(same, "posterior", "x: tau", prior = TRUE))
+  # every plot of an only random effect
+  only <- fit(random = ~ us(1 + x | study), prior_heterogeneity = half())
+  draws <- .random_quantities(.analysis(only))
+  for (name in c("tau2(study)", "study: tau2")) {
+    expect_equal(prepare_plot(only, "diagnostic", name)$payload$values$y, unname(draws[, "tau2_common"]), info = name)
+    expect_no_error(prepare_plot(only, "posterior", name, prior = TRUE))
+  }
+  for (name in c("tau(study)", "study: tau")) {
+    expect_equal(prepare_plot(only, "diagnostic", name)$payload$values$y, unname(draws[, "tau_common"]), info = name)
+    expect_no_error(prepare_plot(only, "posterior", name, prior = TRUE))
+    expect_equal(hypothesis(only, paste(name, "> 0.1"), include_probabilities = TRUE)$posterior_prob_alt,
+                 mean(draws[, "tau_common"] > .1), info = name)
+  }
+  priors <- lapply(c("tau_common", "study: tau_common", "study: tau"), function(name) prepare_plot(only, "prior", name)$payload$curves)
+  expect_equal(priors[[2L]]$y, priors[[1L]]$y)
+  expect_equal(priors[[3L]]$y, priors[[1L]]$y)
+  expect_no_error(prepare_plot(only, "prior", "study: tau2_common"))
+  own <- fit(random = ~ 1 | study, scale = list(study = ~ 1), prior_scale = list(study = list(intercept = half())))
+  for (type in c("trace", "density", "autocorrelation")) expect_no_error(prepare_plot(own, "diagnostic", "study: tau", type = type))
+  expect_no_error(prepare_plot(own, "posterior", "tau2(study)", prior = TRUE))
+  # separate SDs: their root mean square is a point only if both are
+  axes <- fit(random = ~ us(1 + x | study),
+              prior_heterogeneity = BayesTools::prior_random(sd = BayesTools::bt_mixture(list(point(.1, 6), half(4)))))
+  a <- .analysis(axes)
+  states <- vapply(a$mv$structure$axis_ids, function(id) !is.na(.point_state(a, id)), logical(nrow(a$draws)))
+  both <- shown(axes, "tau(study)")
+  expect_equal(both$x, .1)
+  expect_equal(both$mass, mean(rowSums(states) == 2L))
+  expect_equal(shown(axes, "tau(x)")$mass, mean(states[, 2L]))
+  expect_equal(shown(axes, "tau2(x)")$x, .01)
+  expect_equal(prepare_plot(axes, "prior", "tau(x)")$payload$spikes$mass, .6)
+  expect_error(hypothesis(axes, "tau(x) = 0.1"), class = "BayesTools_point_mass_at_null")
+  expect_true(is.finite(hypothesis(axes, "tau(x) = 0.15", density_method = "KDE")$BF))
+})
+
+test_that("a variance test at a point of the prior agrees with the test of the SD", {
+  set.seed(6)
+  d <- data.frame(study = rep(seq_len(12), each = 2), yi = rnorm(24, 0, .3), vi = .04)
+  law <- BayesTools::bt_mixture(list(prior("point", list(.1), prior_weights = 6),
+                                     prior("normal", list(0, .2), list(0, Inf), prior_weights = 4)))
+  fit <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = ~ 1 | study, prior_effect = prior("point", list(0)),
+                 prior_heterogeneity = law, sample = 1000L, chains = 1L, adapt = 200L, burnin = 200L, seed = 4L, silent = TRUE,
+                 convergence_checks = NULL)
+  region <- function(statement) hypothesis(fit, statement, include_probabilities = TRUE)
+  for (sign in c(">", ">=", "<", "<=")) {
+    sd <- region(paste("tau", sign, "0.1"))
+    variance <- region(paste("tau2", sign, "0.01"))
+    expect_equal(variance$prior_prob_alt, sd$prior_prob_alt, info = sign)
+    expect_equal(variance$posterior_prob_alt, sd$posterior_prob_alt, info = sign)
+  }
+  expect_equal(region("tau2 > 0.01")$prior_prob_alt, .8 * stats::pnorm(-.5))
+  expect_equal(region("(tau2 > 0.01) & (tau2 < 1)")$posterior_prob_alt, region("(tau > 0.1) & (tau < 1)")$posterior_prob_alt)
+  expect_error(hypothesis(fit, "tau2 = 0.01"), class = "BayesTools_point_mass_at_null")
+})
+
+test_that("hypothesis_quantities() counts the null values of nuisance slopes", {
+  set.seed(7)
+  d <- data.frame(yi = rnorm(12, 0, .3), sei = .2, x = rep(c(1, 3), 6))
+  fit <- BMA(yi = yi, sei = sei, data = d, measure = "SMD", scale = ~ x, prior_effect = prior("point", list(0)),
+             prior_effect_null = NULL, prior_heterogeneity = prior("point", list(.2)), prior_heterogeneity_null = NULL,
+             prior_scale = list(x = prior("point", list(.25), prior_weights = 4)),
+             prior_scale_null = list(x = prior("point", list(0), prior_weights = 6)),
+             sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  expect_equal(hypothesis(fit, "tau > 0.15", include_probabilities = TRUE)$prior_prob_alt, .6)
+  expect_true(subset(hypothesis_quantities(fit), alias == "tau")$direction_test)
+})
+
+test_that("equal points of a prior are on the same side of a bound", {
+  set.seed(8)
+  d <- data.frame(study = rep(seq_len(6), each = 2), yi = rnorm(12, 0, .3), vi = .04)
+  points <- function(x) BayesTools::bt_mixture(lapply(x, function(at) prior("point", list(at))))
+  for (tau in list(c(.1, .3), c(.3, .1))) {
+    # tau(between) is .03, .09, .09 or .27
+    fit <- brma(yi = yi, vi = vi, data = d, measure = "SMD", cluster = study, prior_effect = prior("point", list(0)),
+                prior_heterogeneity = points(tau), prior_heterogeneity_allocation = points(c(.09, .81)),
+                sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 3L, silent = TRUE, convergence_checks = NULL)
+    draws <- .analysis(fit)$draws
+    above <- mean(draws[, "tau"] == .3 & draws[, "rho"] == .81)
+    below <- mean(draws[, "tau"] == .1 & draws[, "rho"] == .09)
+    region <- function(statement) unlist(hypothesis(fit, statement, include_probabilities = TRUE)[c("prior_prob_alt", "posterior_prob_alt")])
+    for (name in c("tau(between) %s 0.09", "tau2(between) %s 0.0081")) {
+      expect_equal(unname(region(sprintf(name, ">"))), c(.25, above), info = name)
+      expect_equal(unname(region(sprintf(name, ">="))), c(.75, 1 - below), info = name)
+    }
+    # and one spike in the plots
+    for (name in c("tau(between)", "tau2(between)")) {
+      at <- c(.03, .09, .27)^(if (name == "tau(between)") 1 else 2)
+      for (type in c("prior", "posterior")) {
+        spikes <- prepare_plot(fit, type, name)$payload$spikes
+        spikes <- spikes[order(spikes$x), ]
+        expect_equal(spikes$x, at, info = paste(type, name))
+        expect_equal(spikes$mass, if (type == "prior") c(.25, .5, .25) else c(below, 1 - above - below, above), info = paste(type, name))
+      }
+    }
+    expect_equal(unname(region("(tau(between) >= 0.09) & (tau(between) < 0.2)")), c(.5, 1 - above - below))
+  }
+})
+
+test_that("points of the within-cluster SD that differ by rounding are one", {
+  set.seed(8)
+  d <- data.frame(study = rep(seq_len(6), each = 2), yi = rnorm(12, 0, .3), vi = .04)
+  points <- function(x) BayesTools::bt_mixture(lapply(x, function(at) prior("point", list(at))))
+  # .1^2 * .05 and .2^2 * .0125 are both .0005
+  fit <- brma(yi = yi, vi = vi, data = d, measure = "SMD", cluster = study, prior_effect = prior("point", list(0)),
+              prior_heterogeneity = points(c(.1, .2)), prior_heterogeneity_allocation = points(c(.95, .9875)),
+              sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 3L, silent = TRUE, convergence_checks = NULL)
+  draws <- .analysis(fit)$draws
+  middle <- mean((draws[, "tau"] == .1) == (draws[, "rho"] == .95))
+  above <- mean(draws[, "tau"] == .2 & draws[, "rho"] == .95)
+  region <- hypothesis(fit, "tau2(within) >= 0.0005", include_probabilities = TRUE)
+  expect_equal(c(region$prior_prob_alt, region$posterior_prob_alt), c(.75, middle + above))
+  spikes <- function(type) prepare_plot(fit, type, "tau2(within)")$payload$spikes
+  expect_equal(sort(spikes("prior")$mass), c(.25, .25, .5))
+  expect_equal(spikes("posterior")$mass[order(spikes("posterior")$x)], c(1 - middle - above, middle, above))
+  # a sum that cancels is zero
+  expect_equal(.point_masses(c(0, -.2 + .3 / 3 + .3 / 3, .2), c(.5, .3, .2))$mass, c(.8, .2))
+})
+
+test_that("the SD of an only block is tested with every structure and scale formula", {
+  set.seed(9)
+  d <- data.frame(study = rep(seq_len(12), each = 2), x = rep(c(-1, 1), 12), yi = rnorm(24, 0, .3), vi = .04)
+  half <- prior("normal", list(0, .2), list(0, Inf))
+  fit <- function(random, scale) brma.mv(
+    yi = yi, V = vi, data = d, measure = "SMD", random = random, scale = scale, prior_effect = prior("point", list(0)),
+    prior_heterogeneity = half, standardize_continuous_predictors = FALSE, sample = 300L, chains = 1L, adapt = 100L, burnin = 100L,
+    seed = 4L, silent = TRUE, convergence_checks = NULL)
+  for (random in list(~ 1 | study, ~ id(1 + x | study), ~ us(1 + x | study))) {
+    for (scale in list(NULL, ~ 1)) {
+      only <- fit(random, scale)
+      expected <- mean(.analysis(only)$draws[, "tau"] > .1)
+      for (statement in c("tau(study) > 0.1", "study: tau > 0.1", "tau2(study) > 0.01", "study: tau2 > 0.01")) {
+        region <- hypothesis(only, statement, include_probabilities = TRUE)
+        expect_equal(region$prior_prob_alt, 2 * stats::pnorm(-.5), info = paste(deparse(random), statement))
+        expect_equal(region$posterior_prob_alt, expected, info = paste(deparse(random), statement))
+      }
+    }
+    varying <- fit(random, ~ x)
+    for (statement in c("tau(study) > 0.1", "study: tau > 0.1")) {
+      expect_error(hypothesis(varying, statement), "varying or shared block SD", class = "RoBMA_unavailable")
+    }
+  }
+})
+
+test_that("the shares of separate SDs are points where both SDs are", {
+  set.seed(10)
+  d <- data.frame(study = rep(seq_len(12), each = 2), x = rep(c(-1, 1), 12), row = 1:24, yi = rnorm(24, 0, .3), vi = .04)
+  point <- function(x, weight) prior("point", list(x), prior_weights = weight)
+  for (other in list(point(.2, 4), prior("normal", list(0, .2), list(0, Inf), prior_weights = 4))) {
+    # alone, and next to another random effect
+    for (random in list(~ us(1 + x | study), list(study = ~ us(1 + x | study), row = ~ 1 | row))) {
+      fit <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = random, prior_effect = prior("point", list(0)),
+                     prior_heterogeneity = BayesTools::prior_random(sd = BayesTools::bt_mixture(list(point(.1, 6), other))),
+                     standardize_continuous_predictors = FALSE, sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 4L,
+                     silent = TRUE, convergence_checks = NULL)
+      a <- .analysis(fit)
+      ids <- (if (is.list(random)) a$mv$components[[1L]] else a$mv$structure)$axis_ids
+      sds <- a$draws[, ids]
+      states <- vapply(ids, function(id) !is.na(.point_state(a, id)), logical(nrow(sds)))
+      share <- round((sds[, 2L]^2 / rowSums(sds^2))[rowSums(states) == 2L], 8)
+      expected <- as.numeric(table(share)) / nrow(sds)
+      for (name in c("tau2_prop(x)", "tau_mult(x)", "tau2_mult(x)")) {
+        if (is.list(random)) name <- paste("study:", name)
+        spikes <- prepare_plot(fit, "posterior", name)$payload$spikes
+        expect_equal(spikes$mass[order(spikes$x)], expected, info = name)
+      }
+    }
+  }
+})

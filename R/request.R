@@ -175,14 +175,16 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (!length(variables) && "prior_mods_null" %in% names(args)) {
     .invalid("Specify moderators before assigning their null priors.")
   }
+  # The priors of the base rate have no null and are checked with the counts.
+  if (averaged) .refuse_spikes(setdiff(names(args)[startsWith(names(args), "prior_")], c("prior_bias", "prior_baserate", "prior_lograte")), get_arg)
   moderator <- get_arg("prior_mods")
   if (!length(variables) && !is.null(moderator) && !"intercept" %in% names(moderator)) {
     .invalid("Specify moderators before assigning their priors.")
   }
   if (is.list(moderator) && !inherits(moderator, "bt_law") && "intercept" %in% names(moderator)) {
     fixed <- moderator$intercept
-    if ("prior_effect" %in% names(args) || !inherits(fixed, "bt_law") ||
-        (!attr(stats::terms(formula), "intercept") && (fixed$distribution != "point" || fixed$lower != 0))) {
+    if ("prior_effect" %in% names(args) || !inherits(fixed, c("bt_law", "bt_gate")) ||
+        (!attr(stats::terms(formula), "intercept") && !(identical(fixed$distribution, "point") && fixed$lower == 0))) {
       .invalid("Specify the location intercept once and consistently with the formula.")
     }
     if (attr(stats::terms(formula), "intercept") == 1L) {
@@ -195,6 +197,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     moderator$intercept <- NULL
     if (!length(moderator)) moderator <- NULL
   }
+  moderator <- .mark_spikes(moderator)
   design <- .fixed_design(formula, frame$location, "mu", get_arg("standardize_continuous_predictors", TRUE),
                           contrast, moderator, get_arg("prior_mods_null"), parsing,
                           if (is.null(outcome_formula)) "'mods'" else "the 'yi' formula",
@@ -279,7 +282,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     return(list(only_data = TRUE, raw_data = .inspect_predictors(data, frame, predictors)))
   }
   midpoint <- .midpoint(counts, outcome$family, get_arg)
-  moderator <- .group_priors(design, moderator)
+  moderator <- .take_spikes(.group_priors(design, moderator))
+  spikes <- moderator$nulls
+  moderator <- moderator$laws
   if (!"intercept" %in% design$terms && !is.null(get_arg("prior_effect"))) {
     .invalid("A location model without an intercept cannot use an effect prior.")
   }
@@ -328,8 +333,19 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     sd <- unit * RoBMA.get_option(paste0("default_UISD.", option))
     if (term == "tau") prior("normal", list(0, sd), list(0, Inf)) else prior("normal", list(0, sd))
   }
+  # A spike in the only prior of brma() is the null of that prior.
+  declared <- function(key) {
+    if (key == "tau" && mv && length(random$blocks) && !is.null(random$root)) return(random$root)
+    argument <- switch(key, tau = "prior_heterogeneity", intercept = "prior_effect")
+    if (!is.null(argument)) get_arg(argument)
+  }
   choose <- function(key, null = FALSE) {
-    if (key == "tau" && isTRUE(random$complete) && !null) return(.explicit_sd_laws(random)[[1L]])
+    if (null && !averaged) {
+      if (key == "tau" && isTRUE(random$complete)) return(if (!separate) .explicit_sd_laws(random)$nulls[[names(random$blocks)[1L]]])
+      if (key == "tau" && !is.null(scale$intercept)) return(scale$intercept_null)
+      return(if (key %in% c("tau", "intercept")) .split_spike(declared(key))$null else spikes[[key]])
+    }
+    if (key == "tau" && isTRUE(random$complete) && !null) return(.explicit_sd_laws(random)$laws[[1L]])
     if (key == "tau" && !is.null(scale$intercept)) return(if (!null) scale$intercept)
     if (key == "tau" && disabled("prior_heterogeneity")) {
       if (null) return(NULL)
@@ -339,7 +355,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
             (mv && (fixed$distribution != "point" || fixed$lower != 0))) {
           .invalid("Specify a valid heterogeneity null if the alternative is disabled.")
         }
-        return(fixed)
+        return(.rescale_law(fixed, multiplier))
       }
       return(prior("point", list(0)))
     }
@@ -347,7 +363,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       if (null) return(NULL)
       fixed <- get_arg("prior_effect_null", prior("point", list(0)))
       if (!inherits(fixed, "bt_law")) .invalid("Specify an effect prior or its null.")
-      return(fixed)
+      return(.rescale_law(fixed, multiplier))
     }
     suffix <- if (null) "_null" else ""
     natural <- function() if (null) prior("point", list(0)) else default(key)
@@ -360,16 +376,14 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
         resolve_term(if (null) mod_null else moderator, key, natural())
     if ((is.null(law) || identical(law,FALSE)) && null) return(NULL)
     if ((is.null(law) || identical(law, FALSE)) && !averaged) law <- prior("point", list(0))
+    # The spikes of moderators are split before their terms are resolved.
+    if (!averaged && key %in% c("tau", "intercept")) law <- .split_spike(law)$law
     if (averaged && key %in% c("tau","intercept") && is.list(law) && !inherits(law,"bt_law")) {
       law <- .scalar_mixture(law, key, multiplier)
       return(law)
     }
     if (!inherits(law, "bt_law")) .invalid(paste("Expected a prior for", key))
-    if (key == "tau" && law$lower < 0) {
-      if (is.finite(law$lower) || law$upper <= 0) .invalid("Heterogeneity needs a nonnegative prior.")
-      warning("The heterogeneity prior was truncated at zero.", call. = FALSE)
-      law$lower <- 0
-    }
+    if (key == "tau") law <- .nonnegative_law(law, "The heterogeneity prior was truncated at zero.")
     if (inherits(law, "structured_law") && !is.null(attr(law, "provenance"))) return(law)
     .rescale_law(law, multiplier)
   }
@@ -385,11 +399,14 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     }
     priors$tau <- owner
   }
-  nulls <- if (averaged) Filter(Negate(is.null), setNames(lapply(group, choose, null = TRUE), ids)) else list()
+  nulls <- Filter(Negate(is.null), setNames(lapply(group, choose, null = TRUE), ids))
+  if (!is.null(random$shared_sd) && !is.null(nulls[[random$shared_sd]])) {
+    .unsupported("An inclusion probability of a moderator that supplies the SD of the random effects")
+  }
   component_scale <- NULL
   if (separate) {
     base <- if (!is.null(unit) || !is.null(field) || !is.null(random$root)) choose("tau")
-    base_null <- if (averaged) choose("tau", TRUE)
+    base_null <- choose("tau", TRUE)
     component_scale <- if (isTRUE(random$complete)) {
       .explicit_scale_plan(random, data, get_arg, get_arg("standardize_continuous_predictors", TRUE),
                            contrast, averaged, multiplier)
@@ -427,11 +444,14 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   }
   if (length(random$component_plan$gates)) {
     if (averaged) .invalid("Model averaging already supplies the component inclusion gates.")
+    # Results average over the spike of a prior but condition on the inclusion
+    # of components.
+    if (length(variance$nulls)) .unsupported("A spike in a prior of a model whose variance allocation has inclusion probabilities")
     plan <- .bind_allocation_gates(random, variance)
     random <- plan$mv
     variance <- plan$variance
     averaged <- TRUE
-  } else if (!separate && isTRUE(random$independent)) {
+  } else if (averaged && !separate && isTRUE(random$independent)) {
     plan <- .component_switches(random, variance)
     random <- plan$mv
     variance <- plan$variance
@@ -478,6 +498,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   }
   latent <- if (is.null(selection)) .latent_plan(outcome$family, cluster, counts, midpoint) else
     .selection_latent(selection)
+  .reference_zero_note(design, scale$design, random, component_scale, variance$priors, variance$nulls)
   controls <- list(chains = get_arg("chains", 3L), sample = get_arg("sample", 5000L),
                    burnin = get_arg("burnin", 2000L), adapt = get_arg("adapt", 500L),
                    thin = get_arg("thin", 1L), seed = get_arg("seed"), silent = get_arg("silent", RoBMA.get_option("silent")))
@@ -499,8 +520,88 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
        checks = get_arg("convergence_checks", set_convergence_checks()), controls = controls)
 }
 
+# Model-averaged analyses need separate null and alternative priors, which
+# define their inclusion Bayes factors and conditional estimates.
+.refuse_spike <- function(name, random = FALSE) {
+  if (random) .invalid("Model-averaged analyses do not accept mixture or spike-and-slab priors in prior_random().")
+  null <- if (endsWith(name, "_null")) name else paste0(name, "_null")
+  several <- if (name %in% c("prior_effect", "prior_heterogeneity")) " Several alternatives are a list of priors."
+  .invalid(paste0("Model-averaged analyses do not accept mixture or spike-and-slab priors in '", name,
+                  "'. Specify the alternative in '", sub("_null$", "", name), "' and the null in '", null, "'.", several))
+}
+
+.refuse_spikes <- function(names, get_arg) {
+  spike <- function(x) {
+    if (inherits(x, c("bt_gate", "bt_mixture"))) return(TRUE)
+    is.list(x) && !inherits(x, "bt_law") && any(vapply(x, spike, NA))
+  }
+  for (name in names) if (spike(get_arg(name))) .refuse_spike(name, inherits(get_arg(name), "bt_random"))
+}
+
+# A spike-and-slab prior, or a mixture with a point at zero, is its active prior
+# with the inclusion probability attached. The probability therefore reaches
+# exactly the terms that .group_priors() assigns to the prior.
+.mark_spike <- function(law) {
+  gate <- BayesTools::bt_spike_gate(law)
+  if (!inherits(gate, "bt_gate")) return(law)
+  structure(gate$law, inclusion = BayesTools::bt_gate_mean(gate$probability))
+}
+
+.mark_spikes <- function(laws) {
+  if (is.list(laws) && !inherits(laws, c("bt_law", "bt_gate"))) lapply(laws, .mark_spike) else .mark_spike(laws)
+}
+
+# The active priors by term, and the nulls of the marked ones. The weights keep
+# the stated inclusion probability.
+.take_spikes <- function(laws) {
+  nulls <- list()
+  for (term in names(laws)) {
+    law <- laws[[term]]
+    p <- attr(law, "inclusion", exact = TRUE)
+    if (is.null(p)) next
+    attr(law, "inclusion") <- NULL
+    if (p == 0) law <- prior("point", list(0))
+    if (p > 0 && p < 1) {
+      if (length(law$terms) > 1L && is.null(law$factor_law)) .unsupported("A spike in a prior shared by several terms")
+      law$weight <- p
+      nulls[[term]] <- prior("point", list(0), prior_weights = 1 - p)
+    }
+    laws[[term]] <- law
+  }
+  list(laws = laws, nulls = nulls)
+}
+
+.split_spike <- function(law) {
+  split <- .take_spikes(list(law = .mark_spike(law)))
+  list(law = split$laws$law, null = split$nulls$law)
+}
+
+# A single model averages over the spikes of its priors in every result.
+.averages_spikes <- function(a) isFALSE(a$averaged) && length(a$nulls) > 0L
+
+# A mixture has the truncation in each of its components.
+.nonnegative_law <- function(law, note) {
+  truncate <- function(x) {
+    if (x$lower >= 0) return(x)
+    if (is.finite(x$lower) || x$upper <= 0) .invalid("Heterogeneity needs a nonnegative prior.")
+    x$lower <- 0
+    x
+  }
+  if (law$lower >= 0) return(law)
+  if (inherits(law, "bt_mixture")) {
+    law$laws <- lapply(law$laws, truncate)
+    law$lower <- min(vapply(law$laws, `[[`, 0, "lower"))
+  } else law <- truncate(law)
+  warning(note, call. = FALSE)
+  law
+}
+
 .rescale_law <- function(law, multiplier) {
   if (multiplier == 1 || law$distribution == "point") return(law)
+  if (inherits(law, "bt_mixture")) {
+    law$laws <- lapply(law$laws, .rescale_law, multiplier)
+    return(law)
+  }
   if (identical(law$distribution, "regularized")) {
     law$multiplier <- law$multiplier * multiplier
     return(law)
@@ -521,11 +622,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     .invalid("Specify one or more scalar prior laws.")
   }
   laws <- lapply(laws,function(law) {
-    if (key=="tau" && law$lower<0) {
-      if (is.finite(law$lower) || law$upper<=0) .invalid("Heterogeneity needs a nonnegative prior.")
-      warning("The heterogeneity prior was truncated at zero.", call.=FALSE)
-      law$lower <- 0
-    }
+    if (key=="tau") law <- .nonnegative_law(law, "The heterogeneity prior was truncated at zero.")
     .rescale_law(law,multiplier)
   })
   if (length(laws)==1L) laws[[1L]] else BayesTools::bt_mixture(laws)

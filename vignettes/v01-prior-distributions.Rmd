@@ -245,6 +245,7 @@ The choice affects both how the intercept is interpreted and what the inclusion 
 
 With *treatment contrasts* (`"treatment"`, the default in `brma()` and matching base R), one level is chosen as a baseline.
 The intercept is the average effect for the baseline level, and each remaining coefficient is the difference between its level and the baseline.
+In contrast, `marginal_means()` averages with equal weight across the levels of the other categorical moderators under every coding.
 In parameter estimation, the regression coefficients are regularized towards the baseline.
 In hypothesis testing, removing the moderator coefficient tests whether each level's effect differs from the baseline effect.
 The choice of reference level matters for both the prior distribution on the intercept and the resulting inclusion Bayes factor.

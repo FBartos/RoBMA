@@ -288,11 +288,22 @@ In model averaging, a grouped component needs a single shared
 inclusion decision. Supply separate random formulas for independently
 gated blocks.}
 \item{cluster}{Group identifier shared by related estimates.}
-\item{prior_heterogeneity_allocation, prior_heterogeneity_allocation_null}{Prior and optional null law for the between-cluster variance proportion.}
+\item{prior_heterogeneity_allocation, prior_heterogeneity_allocation_null}{Prior and optional null law for the between-cluster variance proportion. The default is a uniform alternative without a null. Set the alternative to \code{NULL} or \code{FALSE} to use only the null.}
 \item{prior_effect, prior_heterogeneity, prior_mods}{Effect, heterogeneity and moderator priors. For moderators a named list can specify laws by term.
+An interaction of a factor with mean-difference or orthonormal contrasts and another factor needs a prior that does not depend on the order of the levels: a joint factor prior, or a normal prior with mean zero.
 Model-averaged scalar effects and heterogeneity accept lists of alternative
 laws with relative prior weights. The indicator records the selected law,
-while the inclusion probability sums the mass over all alternatives.}
+while the inclusion probability sums the mass over all alternatives.
+They refuse mixture and spike-and-slab priors, because their inclusion Bayes factors
+and conditional estimates need separate alternative and null priors.
+The other functions accept \code{\link[BayesTools]{bt_mixture}} and
+\code{\link[BayesTools]{bt_gate}} as a single prior. If it has a point at zero,
+\code{summary()} shows the inclusion of the parameter next to its estimate, which
+averages over the point, as all other results do. A moderator term has one inclusion for all its coefficients.
+\code{brma()} refuses a point at zero in the heterogeneity prior of a scale regression, which needs a positive intercept.
+\code{brma.mv()} accepts it, and the excluded state has no heterogeneity at any value of the scale predictors.
+A point at zero cannot be combined with inclusion probabilities in \code{random_variance_allocation()},
+nor used for a moderator that supplies the SD of the random effects.}
 \item{prior_effect_null, prior_heterogeneity_null, prior_mods_null}{Corresponding null laws for averaging. Defaults to a point at zero.}
 \item{prior_bias}{One or more bias mechanisms appropriate to the model.}
 \item{prior_bias_null}{Null bias mechanism, by default no adjustment.}
@@ -306,7 +317,14 @@ For example, under R coding, \code{~ 0 + group} fits one coefficient per
 level. In \code{~ group + group:x}, \code{group} has contrast columns
 and \code{group:x} has one slope per level. Scale formulas always retain
 a positive SD intercept. Random logical predictors keep a single TRUE
-column. In fixed formulas, standardized logical predictors are numeric.
+column. Under R coding, standardized logical predictors in fixed formulas
+are numeric. Under declared coding, a logical predictor is a factor with
+the levels \code{FALSE} and \code{TRUE}.
+
+With declared treatment contrasts, a formula such as \code{~ f + f:x} has no
+slope of \code{x} for the reference level of \code{f}. A message of class
+\code{RoBMA_formula_reference_zero} names every coefficient of a reference
+level that is fixed at zero this way.
 
 Give level-coded terms a treatment or independent prior. Centered and
 ordered priors on those terms are unavailable, except for a point at
@@ -315,7 +333,7 @@ zero. For model averaging, a treatment default can be set with
 original units has no unique representation, the summary retains the
 affected formula on its fitted scale and records the reason.}
 \item{prior_unit_information_sd}{Scale of a single observation for the prior defaults.}
-\item{rescale_priors}{Multiplier for the scale of supported default and explicit effect, moderator and heterogeneity priors. Point values and bias mechanisms retain their declared units.}
+\item{rescale_priors}{Multiplier for the scale of supported default and explicit effect, moderator and heterogeneity priors, including null priors. Point values and bias mechanisms retain their declared units.}
 \item{prior_informed_field, prior_informed_subfield}{Medical prior field and calibration subgroup.}
 \item{effect_direction}{Positive, negative or detect from the sign of the median effect.}
 \item{bias_exempt}{Logical vector of rows whose reporting did not depend on significance.}

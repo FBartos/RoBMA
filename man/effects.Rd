@@ -52,12 +52,12 @@ hypothesis(object, ...)
 \item{object}{Current fitted analysis or marginal result. A vector or single-column matrix of posterior draws can be used with a matching scalar prior.}
 \item{unit}{Estimate-level scores or, with the cluster argument, joint scores for deleting a whole cluster. Gaussian cluster scores use analytic integration. For counts the cluster score integrates a fresh common deviation over the product of conditional likelihoods. Selection scores retain sources declared conditional and integrate the declared population sources. Deleting a sampling-conditioned observation also removes its realized error. Refined count quadrature must agree within 1e-5 log units. An unresolved score raises an integration error.}
 \item{newdata}{A new data frame or TRUE to average the design rows.}
-\item{type}{Choose terms, scale, location, estimate or response for prediction. For marginal results select averaged or conditional.}
+\item{type}{Choose terms, scale, location, estimate or response for prediction. For marginal results select averaged or conditional. For a single model with a spike-and-slab prior both average over the spike.}
 \item{as_measure, output_measure, transform}{For count responses, use as_measure = FALSE for raw counts. Where applicable change between SMD, OR (log odds), COR and ZCOR, and use EXP for log-ratio measures. Marginal summaries convert each draw and plot densities include the Jacobian. Marginal hypotheses and null values use fitted units.}
 \item{probs}{Requested quantile probabilities.}
 \item{bias_adjusted}{Remove the regression bias adjustment from the predictor.}
 \item{quiet}{Suppress optional messages.}
-\item{conditional}{Condition on the effect for prediction or on the final contrast event for inference.}
+\item{conditional}{Condition on the effect for prediction or on the final contrast event for inference. For a single model with a spike-and-slab prior, inference averages over the spike with either setting, and conditional prediction is not available.}
 \item{V_new, conditioning_depth}{Sampling covariance for new Gaussian responses and conditioning at marginal, cluster or estimate depth for fitted observations.}
 \item{parameter}{Term to evaluate or name of a standalone sample.}
 \item{null_hypothesis}{Point-null value for marginal means.}
@@ -108,6 +108,8 @@ ordinary grouping variable gives each row a new level. Supply all group
 labels for known \code{R} and use fitted levels of an indexed covariance.
 Cluster depth retains a fitted cluster effect and draws a new estimate
 within it. Estimate depth reconstructs the fitted latent effect.
+\code{type = "cluster"} returns posterior draws of the location of each
+fitted cluster.
 These conditional depths require fitted rows. Use \code{blup()} for
 conditional means. Conditional inclusion filters posterior draws and
 flattens the retained draws to one chain.

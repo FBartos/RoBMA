@@ -115,7 +115,7 @@ combine them or \code{individual = TRUE} to split another multi-coordinate diagn
 \item{statistic}{Use value for the coefficient. Indicator traces report inclusion or component proportions, or switching between component IDs in consecutive draws of each batch.}
 \item{batch_size}{Positive number of rows per batch within each chain. Switching needs at least two rows per batch. A final singleton has no switching rate and is omitted.}
 \item{lags}{Maximum autocorrelation lag. Use a nonnegative integer shorter than the retained chain.}
-\item{conditional}{Retain the inclusion event defined by the reported target.}
+\item{conditional}{Retain the inclusion event defined by the reported target. A single model has no conditional posterior plot, and its prior plot averages over a spike.}
 \item{predictor_view}{Show separate factor levels or a single row per term.}
 \item{decreasing}{Order occupied models by decreasing probability.}
 \item{component_view, group_labels, labels, separator_probability, model_ticks, col_bias, legend_position}{Use component_view = 'individual' for one row per declared branch, 'type' for mechanism categories or 'inclusion' for the declared hypothesis. Named overrides select individual components. Directional colours summarize posterior medians on the fitted predictor basis. Supply named \code{labels} for selected rows. Set \code{group_labels} for group headings, \code{separator_probability} for dotted model boundaries at the stated minimum posterior probability, and \code{model_ticks} for ticks at each model boundary. Named \code{col_bias} colours refer to \code{bias}, \code{no_bias}, a mechanism category in the type view, or a displayed branch in the individual view. Position the legend at the top, bottom, left or right.}

@@ -971,8 +971,13 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     colnames(mu) <- NULL
     if (pooled_cluster) {
       value <- mu + sqrt(.between_share(a, a$draws)) * .pooled_scale(a) * stats::rnorm(nrow(mu))
+    } else if (type == "location" && conditioning_depth == "cluster") {
+      # Draws of the cluster locations. Their conditional means are in blup().
+      center <- .location(a)
+      value <- if (!is.null(a$selection)) .selection_cluster(a, bias_adjusted, TRUE)$mean else
+        .cluster_location(a, a$draws, if (bias_adjusted) center else .observed_location(a, center), .tau_draws(a))
     } else if (type == "location" && conditioning_depth != "marginal") {
-      value <- .blup_draws(a, bias_adjusted, if (conditioning_depth == "cluster") "cluster" else "all")
+      value <- .blup_draws(a, bias_adjusted, "all")
     } else if (type %in% c("terms", "location")) value <- mu
     else {
       value <- .prediction_draws(a, context, mu, .prediction_scales(a, newdata), conditioning_depth,
@@ -1052,7 +1057,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       }
       next
     }
-    if ((keys[j] %in% names(model$gates) || ids[j] %in% names(model$mixtures)) && !duplicated(keys)[j]) {
+    if ((keys[j] %in% names(model$gates) || keys[j] %in% .mixture_terms(list(model = model))) && !duplicated(keys)[j]) {
       name <- paste0(sub("\\[[0-9]+\\]$", "", label), "_indicator")
       layout[[length(layout) + 1L]] <- list(name = name, key = keys[j], gate = TRUE)
     }

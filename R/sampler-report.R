@@ -93,7 +93,7 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
 # A trace of an active slab can mix while its inclusion indicator never
 # moves. Enumerate the declared states, including those absent in a chain.
 .indicator_movement <- function(a) {
-  groups <- unique(c(names(a$model$gates), unname(a$model$groups[names(a$model$mixtures)]),
+  groups <- unique(c(names(a$model$gates), .mixture_terms(a),
                      if (length(a$bias$kind)>1L) "bias"))
   if (!length(groups)) return(NULL)
   states <- .model_states(a)
@@ -115,6 +115,6 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   if (key=="bias") return(seq_along(a$bias$kind))
   id <- names(a$model$groups)[match(key, a$model$groups)]
   n <- function(law) if (is.null(law)) 0L else max(1L,length(law$laws))
-  if (id %in% names(a$model$mixtures)) return(seq_len(n(a$priors[[id]])+n(a$nulls[[id]])))
+  if (key %in% .mixture_terms(a)) return(seq_len(n(a$priors[[id]])+n(a$nulls[[id]])))
   1:2
 }
