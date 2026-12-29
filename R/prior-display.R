@@ -67,6 +67,7 @@
     return(setNames(list(list(.prior_component(object$law))), object$kind))
   }
   a <- .analysis(object, allow_prior = TRUE)
+  if (.averages_spikes(a)) conditional <- FALSE
   if (is.null(parameter)) parameter <- if (component == "scale") "tau" else "mu"
   if (length(parameter) != 1L) .invalid("Select one prior for a single panel.")
   if (identical(parameter, "random") &&
@@ -100,7 +101,16 @@
     if (parameter %in% c("tau", "heterogeneity", "exp(intercept)", "log_tau_intercept")) {
       .invalid("Select a component scale by its fitted name.")
     }
-    label <- if (endsWith(parameter, ": tau")) sub(": tau$", ": exp(intercept)", parameter) else parameter
+    keys <- names(a$mv$blocks)
+    coordinate <- .component_coordinate(a$mv, parameter)
+    if (.names_coefficient(a, coordinate)) .unsupported("The prior of a random-coefficient SD with a block scale")
+    if (length(keys) == 1L && coordinate %in% c("tau_common", "tau2_common")) coordinate <- paste0(keys, ": ", coordinate)
+    block <- .block_label(a, coordinate)
+    if (coordinate %in% paste0("tau2(", keys, ")") || !is.null(block) && block$field %in% c("tau2", "tau2_common")) {
+      sd <- if (is.null(block)) sub("^tau2", "tau", coordinate) else paste0(block$key, ": tau")
+      return(setNames(lapply(.prior_request(object, sd, component, standardized, conditional), .square_sd), parameter))
+    }
+    label <- if (!is.null(block) && block$field %in% c("tau", "tau_common")) paste0("tau(", block$key, ")") else parameter
     target <- .scale_reference(a, label)
     if (!is.null(target)) {
       d <- target$root$design
@@ -116,6 +126,7 @@
       block <- match(label, paste0("tau(", names(a$mv$blocks), ")"))
       if (!is.na(block)) {
         root <- a$component_scale$roots[[a$component_scale$block_root[block]]]
+        if (length(root$ids)) .unsupported("The prior of a varying block SD")
         total <- .scale_prior(a, "tau", standardized, conditional, root)
         if (length(root$blocks) == 1L) return(setNames(list(total), label))
         if (!standardized) .unsupported("A shifted log scale with nested variance allocation")
@@ -132,8 +143,9 @@
   }
   if (component %in% c("random", "auto") &&
       (component == "random" || !parameter %in% c(a$design$terms, a$scale$terms)) &&
-      (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" || endsWith(parameter, ": tau"))) {
-    label <- if (endsWith(parameter, ": tau")) paste0("tau(", sub(": tau$", "", parameter), ")") else parameter
+      (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" || grepl(": tau2?(_common)?$", parameter))) {
+    label <- sub("^(.*): (tau2?)(_common)?$", "\\2(\\1)", parameter)
+    if (label != parameter && .names_coefficient(a, label)) label <- sub("\\(.*", "_common", label)
     parts <- .random_prior(a, label, standardized, conditional)
     if (!is.null(parts)) return(setNames(list(parts), label))
   }
@@ -289,9 +301,9 @@
   if (any(point)) {
     x <- vapply(components[point], function(p) p$multiplier * p$law$lower, 0)
     mass <- vapply(components[point], function(p) p$mass, 0)
-    support <- unique(x)
-    probability <- vapply(support, function(at) sum(mass[x == at]), 0)
-    spikes <- data.frame(x = convert(support)$value, mass = probability, group = label)
+    spikes <- .point_masses(x, mass)
+    spikes$x <- convert(spikes$x)$value
+    spikes$group <- label
   }
   if (any(!point)) {
     smooth <- components[!point]
@@ -627,7 +639,8 @@
       }
     }
   }
-  out <- list(labels = labels, curves = curves, spikes = spikes, ratio = ratio, conditional = opts$conditional)
+  out <- list(labels = labels, curves = curves, spikes = spikes, ratio = ratio,
+              conditional = opts$conditional && !(inherits(object, "brma") && .averages_spikes(.analysis(object, allow_prior = TRUE))))
   if (!is.null(bounds)) out$bounds <- bounds
   if (!is.null(poles) && nrow(poles)) out$poles <- poles
   if (!is.null(display)) out$display <- display

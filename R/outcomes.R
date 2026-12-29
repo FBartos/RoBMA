@@ -51,7 +51,7 @@
     law <- get_arg("prior_baserate")
     if (is.null(law) || (inherits(law, "bt_law") && law$distribution == "uniform" &&
                          identical(c(law$lower, law$upper), c(0,1)))) law <- prior("beta", list(1,1))
-    if (!inherits(law, "bt_law") || inherits(law, "structured_law") ||
+    if (!inherits(law, "bt_law") || inherits(law, c("structured_law", "bt_mixture")) ||
         (law$distribution == "point" && !.positive(law$lower * (1-law$lower)))) {
       .invalid("Supply a scalar baseline probability prior with any fixed value strictly inside (0,1).")
     }
@@ -71,7 +71,7 @@
       center <- log(total) - log(sum(counts$n1 + counts$n2))
       law <- prior("normal", list(center, RoBMA.get_option("default_lograte.sd")))
     }
-    if (!inherits(law, "bt_law") || inherits(law, "structured_law")) .invalid("Supply a scalar log-rate prior.")
+    if (!inherits(law, "bt_law") || inherits(law, c("structured_law", "bt_mixture"))) .invalid("Supply a scalar log-rate prior.")
   }
   bt_law_jags(law, "midpoint")
   law
@@ -132,6 +132,7 @@ known_v_factor <- function(diagonal, loading) {
         converted <- prior_factor(if (law$distribution == "t") "mt" else "mcauchy",
           law$parameters, list(law$lower, law$upper), law$weight, coding[[centered[1L]]])
         attr(converted, "multiply_by") <- attr(law, "multiply_by", exact = TRUE)
+        attr(converted, "inclusion") <- attr(law, "inclusion", exact = TRUE)
         return(converted)
       }
       if (!law$distribution %in% c("normal", "point") || law$parameters[[1L]] != 0 ||
@@ -142,7 +143,7 @@ known_v_factor <- function(diagonal, loading) {
     if (!is.null(law$contrast) && !any(axes %in% names(design$levels))) {
       if (!scalar && !identical(law$distribution, "regularized")) .invalid("A factor prior needs a categorical axis.")
       if (identical(law$distribution, "ordered")) .invalid("Use a named ordered term and separate numeric priors.")
-      if (!is.null(law$factor_law)) return(law$factor_law)
+      if (!is.null(law$factor_law)) return(structure(law$factor_law, inclusion = attr(law, "inclusion", exact = TRUE)))
       if (!identical(law$distribution, "regularized")) law$contrast <- NULL
     }
     law
@@ -156,10 +157,7 @@ known_v_factor <- function(diagonal, loading) {
     stop(errorCondition("A prior_scale intercept must be a strictly positive SD prior.",
                         class = c("RoBMA_prior_error", "RoBMA_input_error", "RoBMA_error"), call = NULL))
   }
-  if (law$lower < 0) {
-    warning("The prior_scale intercept was truncated to positive standard deviations.", call. = FALSE)
-    law$lower <- 0
-  }
+  law <- .nonnegative_law(law, "The prior_scale intercept was truncated to positive standard deviations.")
   .rescale_law(law, multiplier)
 }
 
@@ -170,33 +168,37 @@ known_v_factor <- function(diagonal, loading) {
     warning("Intercept cannot be omitted from the scale regression. Adding the scale intercept.", call. = FALSE)
     formula <- stats::update.formula(formula, ~ . + 1)
   }
-  supplied <- get_arg("prior_scale")
+  supplied <- .mark_spikes(get_arg("prior_scale"))
   excluded <- get_arg("prior_scale_null")
   conflict <- function(key) {
     stop(errorCondition(paste("The scale intercept conflicts with", key),
                         class = c("RoBMA_prior_intercept_conflict", "RoBMA_input_error"), call = NULL))
   }
-  intercept <- NULL
+  intercept <- intercept_null <- NULL
   if ("intercept" %in% names(excluded)) conflict("prior_scale_null")
   if ("intercept" %in% names(supplied)) {
     sentinel <- new.env(parent = emptyenv())
     for (key in c("prior_heterogeneity", "prior_heterogeneity_null")) {
       if (!identical(get_arg(key, sentinel), sentinel)) conflict(key)
     }
-    intercept <- .scale_intercept(supplied$intercept, multiplier)
+    split <- .take_spikes(supplied["intercept"])
+    intercept_null <- split$nulls$intercept
+    intercept <- .scale_intercept(split$laws$intercept, multiplier)
     supplied$intercept <- NULL
   }
   design <- .fixed_design(formula, data, prefix, scale, coding, supplied, excluded,
                           get_arg("formula_parsing", "declared"), "'scale'")
   if (!"intercept" %in% design$terms) .invalid("Scale regression needs a positive scale intercept.")
   slopes <- which(design$terms != "intercept")
+  active <- .take_spikes(.group_priors(design, supplied))
   laws <- function(null) {
-    input <- .group_priors(design, if (null) excluded else supplied)
+    input <- if (!null) active$laws else if (multiple) .group_priors(design, excluded) else active$nulls
     result <- setNames(lapply(slopes, function(i) {
       key <- design$terms[i]
       law <- if (inherits(input, "bt_law")) input else input[[key]]
       if (!null && key %in% names(input) && (is.null(law) || identical(law, FALSE))) return(NULL)
       if (null && (identical(law, FALSE) || (is.null(law) && key %in% names(input)))) return(NULL)
+      if (null && !multiple && is.null(law)) return(NULL)
       if (is.null(law)) {
         setting <- if (is.null(get_arg("prior_informed_field"))) "default_UISD.scale" else "default_informed_priors.scale"
         law <- if (null) prior("point", list(0)) else prior("normal", list(0, RoBMA.get_option(setting)))
@@ -207,13 +209,13 @@ known_v_factor <- function(diagonal, loading) {
     Filter(Negate(is.null), result)
   }
   priors <- laws(FALSE)
-  nulls <- if (multiple) laws(TRUE) else list()
+  nulls <- if (multiple || length(active$nulls)) laws(TRUE) else list()
   for (id in setdiff(design$ids[slopes], names(priors))) {
     if (multiple && is.null(nulls[[id]])) .invalid("A scale term needs an alternative or null prior.")
     priors[[id]] <- if (multiple) nulls[[id]] else prior("point", list(0))
     nulls[[id]] <- NULL
   }
-  list(design = design, intercept = intercept, priors = priors[design$ids[slopes]], nulls = nulls,
+  list(design = design, intercept = intercept, intercept_null = intercept_null, priors = priors[design$ids[slopes]], nulls = nulls,
        group = if (length(slopes)) paste0("scale:",design$terms[slopes]) else character())
 }
 

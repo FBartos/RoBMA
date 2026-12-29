@@ -138,7 +138,7 @@
   if (!is.null(settings$covariance) && !inherits(settings$covariance, "bt_random_covariance")) {
     .invalid("Supply a random_covariance declaration for the covariance default.")
   }
-  setNames(lapply(keys, function(key) {
+  split <- setNames(lapply(keys, function(key) {
     config <- settings$blocks[[key]]
     if (!is.null(config$sd_source) || length(config$terms)) {
       .unsupported("A custom SD source or term-specific override in an independent random block")
@@ -160,13 +160,16 @@
       .invalid(paste("Missing SD for random block", key,
                      "in a complete prior_random declaration. Supply its SD or a global default."))
     }
+    split <- .split_spike(local)
+    local <- split$law
     if (!inherits(local, "bt_law") || inherits(local, "structured_law") ||
         inherits(local, "bt_dirichlet") || !is.null(local$contrast) || local$lower < 0 ||
         !is.null(attr(local, "multiply_by", exact = TRUE))) {
       .invalid(paste("Use a nonnegative scalar SD law for random block", key))
     }
-    local
+    split
   }), keys)
+  list(laws = lapply(split, `[[`, "law"), nulls = Filter(Negate(is.null), lapply(split, `[[`, "null")))
 }
 
 # Each homogeneous block draws its own SD. Reusing the same law does not
@@ -184,14 +187,17 @@
     .invalid("Independent SD priors cannot be combined with a common variance-allocation prior.")
   }
   laws <- .explicit_sd_laws(mv)
+  spikes <- laws$nulls
+  laws <- laws$laws
   keys <- names(laws)
   roots <- list()
-  priors <- list()
+  priors <- nulls <- list()
   for (j in seq_along(keys)) {
     key <- keys[j]
     shape <- if (is.null(mv$components)) mv$structure else mv$components[[j]]
     root <- .scale_descriptor(key, j, key)
     if (.heterogeneous_axes(shape)) {
+      if (!is.null(spikes[[key]])) .unsupported("A spike in the common prior of several SDs of a random effect")
       shape <- .independent_axis_plan(shape, laws[[j]], j)
       root$axis_ids <- shape$axis_ids
       root$id <- root$axis_ids[1L]
@@ -202,13 +208,14 @@
     root$ids <- root$groups <- character()
     roots[[sub("^tau_", "", root$id)]] <- root
     if (!length(root$axis_ids)) priors[[root$id]] <- laws[[j]]
+    nulls[[root$id]] <- spikes[[key]]
   }
   block_root <- seq_along(keys)
   mv <- .component_scale_kernels(mv, roots, block_root)
   priors <- c(priors, mv$component_plan$laws)
   if (anyDuplicated(names(priors))) .invalid("Random block SDs overlap covariance coordinates.")
   list(roots = roots, block_root = block_root, kernel_root = block_root[mv$owner],
-       priors = priors, nulls = list(), group = setNames(names(priors), names(priors)),
+       priors = priors, nulls = nulls, group = setNames(names(priors), names(priors)),
        explicit = TRUE, mv = mv)
 }
 
@@ -239,6 +246,12 @@
     }
     claimed[j] <- "intercept" %in% names(input)
     intercept <- if (claimed[j]) input$intercept else base_sd
+    null <- base_null
+    if (claimed[j] && !averaged) {
+      split <- .split_spike(intercept)
+      intercept <- split$law
+      null <- split$null
+    }
     input$intercept <- NULL
     if (disabled && averaged) {
       intercept <- prior("point", list(0))
@@ -254,11 +267,13 @@
         intercept$weight <- base_sd$weight
       }
     }
-    if (averaged && !disabled && !is.null(base_null)) {
-      if (base_null$distribution != "point" || base_null$lower != 0) {
+    # Disabling the common prior does not change a prior declared for this block.
+    local <- claimed[j] && !averaged
+    if ((local || !disabled) && !is.null(null)) {
+      if (null$distribution != "point" || null$lower != 0) {
         .invalid("A component scale null must have zero variance.")
       }
-      nulls[[root$id]] <- base_null
+      nulls[[root$id]] <- null
     }
     slope_inputs <- function(key, default = NULL) {
       if (key %in% c("formula_parsing","prior_informed_field")) return(get_arg(key, default))
@@ -304,6 +319,8 @@
 .scale_reference <- function(a, label) {
   for (root in a$component_scale$roots) {
     if (length(root$axis_ids)) next
+    # '<block>: tau' is the SD of the block, which a predictor can change.
+    owner <- !root$label %in% c(names(a$mv$blocks), a$mv$component_map$id, a$mv$component_map$label)
     suffix <- sub("^tau_", "", root$id)
     for (term in unique(root$design$terms)) {
       intercept <- term == "intercept"
@@ -311,7 +328,7 @@
       display <- if (intercept) "exp(intercept)" else term
       id <- paste0("log_", root$id, "_", term)
       aliases <- c(id, key, paste0(root$label, ": ", display), paste0(suffix, ":", term),
-                   paste0("(log_", root$id, ") ", term), if (intercept) paste0(root$label, ": tau"))
+                   paste0("(log_", root$id, ") ", term), if (intercept && owner) paste0(root$label, ": tau"))
       if (label %in% aliases) {
         logged <- intercept && label %in% c(id, paste0("(log_", root$id, ") intercept"))
         return(list(root = root, key = if (logged) id else key, term = term, logged = logged))

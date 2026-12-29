@@ -355,7 +355,9 @@
       component_plan <- result$component_plan
     }
   }
-  if (!is.null(root) && !inherits(root,"bt_law")) .invalid("Specify a scalar prior on the SD.")
+  # Model-averaged analyses also accept a list of alternatives.
+  alternatives <- is.list(root) && length(root) && all(vapply(root, inherits, NA, "bt_law"))
+  if (!is.null(root) && !inherits(root,c("bt_law","bt_gate")) && !alternatives) .invalid("Specify a scalar prior on the SD.")
   c(list(blocks = blocks, terms = terms, controls = controls, mode = mode, structure = structure, root = root,
        settings = settings, sources = sources, allocation_source = allocation_source,
        complete = complete, component_names = component_names, component_map = component_map,
@@ -370,6 +372,7 @@
     if (isTRUE(mv$independent)) .invalid("A common scale is ambiguous for separate random formulas.")
     if (!is.null(nulls$tau) && is.null(mv) && nulls$tau$distribution == "point" &&
         nulls$tau$parameters$location == 0) {
+      if (!averaged) .invalid("A scale regression needs a positive heterogeneity intercept.")
       nulls$tau <- NULL
       warning("Spike(0) removed because a scale regression requires a positive SD intercept.", call. = FALSE)
     }
@@ -387,15 +390,25 @@
   }
   if (!is.null(cluster) || (length(mv$blocks) == 2L && is.null(mv$component_plan))) {
     rho <- get_arg("prior_heterogeneity_allocation")
+    null <- if (averaged) get_arg("prior_heterogeneity_allocation_null")
+    if (identical(null, FALSE)) null <- NULL
+    if (averaged && "prior_heterogeneity_allocation" %in% names(args) && (is.null(rho) || identical(rho, FALSE))) {
+      # Without an alternative, the null is the allocation of every model.
+      if (is.null(null)) .invalid("Specify an allocation prior or its null.")
+      rho <- null
+      null <- NULL
+    }
     if (is.null(rho)) rho <- prior("beta", list(1,1))
+    if (!averaged) {
+      split <- .split_spike(rho)
+      rho <- split$law
+      null <- split$null
+    }
     if (!inherits(rho,"bt_law") || rho$lower < 0 || rho$upper > 1) .invalid("Allocation must lie in [0,1].")
     priors$rho <- rho
     group <- c(group,"rho")
-    if (averaged) {
-      law <- get_arg("prior_heterogeneity_allocation_null")
-      if (!is.null(law) && (!inherits(law,"bt_law") || law$lower < 0 || law$upper > 1)) .invalid("Invalid allocation null.")
-      nulls$rho <- law
-    }
+    if (!is.null(null) && (!inherits(null,"bt_law") || null$lower < 0 || null$upper > 1)) .invalid("Invalid allocation null.")
+    nulls$rho <- null
   } else if (any(c("prior_heterogeneity_allocation","prior_heterogeneity_allocation_null") %in% names(args))) {
     .invalid("An allocation prior needs a cluster model.")
   }
