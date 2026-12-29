@@ -356,8 +356,8 @@ bf.brma <- function(x1, x2, log = FALSE, ...) {
 
 bayes_factor.brma <- bf.brma
 
-print.bf.brma <- function(x, digits = 3L, scientific = TRUE, ...) {
-  digits <- .validate_digits(digits)
+print.bf.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
+  digits <- .validate_digits(digits, allow_null = TRUE)
   .flag(scientific, "scientific")
   dots <- .check_print_dots(list(...), extra_display = c("big.mark", "decimal.mark"))
   na_str <- if (is.null(dots$na.print)) "-" else dots$na.print

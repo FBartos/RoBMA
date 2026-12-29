@@ -142,3 +142,55 @@ test_that("scale deletion estimates retain the positive SD intercept in both bas
   expect_lt(max(abs(as.matrix(raw) - crossprod(w, expected))), 1e-5)
   expect_lt(max(abs(as.matrix(standardized) - crossprod(w, cbind(intercept, slope)))), 1e-5)
 })
+
+test_that("PET and PEESE diagnostics include the exact bias offset column with direction and exemption", {
+  d <- data.frame(
+    y = c(0.32, -0.08, 0.45, 0.12, 0.55, -0.02, 0.28, 0.61),
+    se = c(0.10, 0.15, 0.20, 0.12, 0.25, 0.18, 0.14, 0.30),
+    x = c(-1.5, -0.8, -0.3, 0.0, 0.4, 0.7, 1.1, 1.4),
+    ex = c(FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE)
+  )
+  check_bias_gls <- function(fit, kind, dir_sign, exempt) {
+    a <- .analysis(fit)
+    offset <- if (kind == "PET") d$se else d$se^2
+    X <- cbind(a$design$matrix, dir_sign * (!exempt) * offset)
+    M <- diag(d$se^2 + 0.15^2)
+    P <- solve(M)
+    H <- X %*% solve(t(X) %*% P %*% X, t(X) %*% P)
+    hv <- stats::hatvalues(fit)
+    expect_equal(sum(hv), ncol(X), tolerance = 1e-6)
+    expect_lt(max(abs(hv - diag(H))), 1e-5)
+    rs <- stats::rstandard(fit, conditioning_depth = "marginal")
+    A <- diag(nrow(d)) - H
+    exp_resid <- drop(A %*% d$y)
+    exp_sd <- sqrt(diag(A %*% M %*% t(A)))
+    expect_lt(max(abs(rs$resid - exp_resid)), 1e-5)
+    expect_lt(max(abs(rs$z - exp_resid / exp_sd)), 1e-5)
+    vf <- vif(fit)
+    expect_identical(vf$vif$term, c("x", kind))
+    w_diag <- diag(P)
+    xw <- a$design$matrix[, 2L]
+    bw <- X[, 3L]
+    mx <- sum(w_diag * xw) / sum(w_diag)
+    mb <- sum(w_diag * bw) / sum(w_diag)
+    r_wb <- sum(w_diag * (xw - mx) * (bw - mb)) /
+      sqrt(sum(w_diag * (xw - mx)^2) * sum(w_diag * (bw - mb)^2))
+    exp_gvif <- 1 / (1 - r_wb^2)
+    expect_equal(vf$vif$GVIF, c(exp_gvif, exp_gvif), tolerance = 1e-6)
+    cov_full <- solve(t(X) %*% P %*% X)
+    cov_sub_x <- solve(t(X[, -3L, drop = FALSE]) %*% P %*% X[, -3L, drop = FALSE])
+    expect_equal(cov_full[2L, 2L] / cov_sub_x[2L, 2L], exp_gvif, tolerance = 1e-6)
+  }
+  f_pet <- bPET(yi = y, sei = se, mods = ~ x, data = d, measure = "SMD",
+                bias_exempt = ex, effect_direction = "negative",
+                prior_heterogeneity = prior("point", list(0.15)),
+                sample = 150L, burnin = 80L, adapt = 300L, chains = 1L,
+                seed = 71L, silent = TRUE, convergence_checks = NULL)
+  check_bias_gls(f_pet, "PET", -1, d$ex)
+
+  f_peese <- bPEESE(yi = y, sei = se, mods = ~ x, data = d, measure = "SMD",
+                    prior_heterogeneity = prior("point", list(0.15)),
+                    sample = 150L, burnin = 80L, adapt = 300L, chains = 1L,
+                    seed = 72L, silent = TRUE, convergence_checks = NULL)
+  check_bias_gls(f_peese, "PEESE", 1, rep(FALSE, nrow(d)))
+})

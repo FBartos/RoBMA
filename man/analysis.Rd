@@ -272,10 +272,14 @@ RoBMA does not add variance shares or model-averaging gates to it.
 
 Use \code{brma.mv()} to specify a complete allocation with named
 \code{random_variance_allocation()} splits. A closed gate removes that
-component's variance. Conditional summaries require all gates along
-the path to the component. A coefficient split can distribute total
-variance or apply multipliers of mean square one. The sampling and
-reporting scales follow the declared convention.
+component's variance. Conditional summaries, hypotheses and plots for a
+component SD require all gates along the path to that component. For a
+variance proportion, they require the component and at least one
+competing component in the same split to be active, so the proportion is
+non-degenerate in (0, 1) without conditioning on unrelated outside
+splits. A coefficient split can distribute total variance or apply
+multipliers of mean square one. The sampling and reporting scales follow
+the declared convention.
 
 With \code{sd_source = random_sd_source("mu_x", positive = TRUE)}
 an allocation can reuse a nonnegative location slope on the fitted

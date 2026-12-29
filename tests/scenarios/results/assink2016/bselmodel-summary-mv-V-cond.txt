@@ -3,14 +3,14 @@ Bayesian Multivariate Random-Effects Selection Model (k = 100)
 
 Estimates
                        Mean    SD  0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-mu                    0.174 0.109 -0.034 0.172 0.392     0.00164          0.015 4514 1.000
-tau_total             0.449 0.055  0.358 0.443 0.572     0.00091          0.017 3753 1.000
-tau2_prop(esid_study) 0.748 0.136  0.463 0.760 0.974     0.00260          0.019 2789 1.000
-tau2_prop(study)      0.252 0.136  0.026 0.240 0.537     0.00260          0.019 2789 1.000
+mu                    0.176 0.109 -0.032 0.174 0.393     0.00155          0.014 4928 1.000
+tau_total             0.448 0.057  0.358 0.442 0.581     0.00094          0.016 3717 1.000
+tau2_prop(study:esid) 0.750 0.140  0.447 0.762 0.976     0.00255          0.018 3039 1.000
+tau2_prop(study)      0.250 0.140  0.024 0.238 0.553     0.00255          0.018 3039 1.000
 
 Publication Bias
                 Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-omega[0,0.025] 1.000 0.000 1.000 1.000 1.000          NA             NA   NA    NA
-omega[0.025,1] 0.534 0.127 0.318 0.521 0.819     0.00163          0.013 6560 1.000
+omega[0,0.025] 1.000 0.000 1.000 1.000 1.000           -              -    -     -
+omega[0.025,1] 0.534 0.127 0.319 0.521 0.823     0.00165          0.013 5972 1.000
 P-value intervals for publication bias weights omega correspond to one-sided p-values.
 

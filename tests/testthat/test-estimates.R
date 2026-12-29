@@ -43,11 +43,14 @@ test_that("heterogeneity distinguishes the arithmetic SD from its RMS and uses u
   tau <- .tau_draws(.analysis(f))
   expect_lt(max(abs(as.numeric(pooled_heterogeneity(f)) - rowMeans(tau))), 1e-5)
   table <- summary_heterogeneity(f)
-  expect_equal(table$estimates["tau", "Mean"], mean(sqrt(rowMeans(tau^2))), tolerance = 1e-5)
+  # Q1: summary_heterogeneity() reports model-based baseline tau0 = exp(intercept)
+  tau0 <- as.numeric(.baseline_scale_draw(.analysis(f), .analysis(f)$scale, "tau", .analysis(f)$scale$ids[-1L])$values)
+  expect_equal(table$estimates["tau", "Mean"], mean(tau0), tolerance = 1e-5)
+  expect_equal(table$estimates["tau", "Mean"], summary(f)$estimates_scale["exp(intercept)", "Mean"], tolerance = 1e-5)
   w <- 1 / d$se^2
   typical <- (length(w) - 1) / (sum(w) - sum(w^2) / sum(w))
-  expect_equal(table$estimates["I2", "Mean"], mean(100 * tau^2 / (tau^2 + typical)), tolerance = 1e-5)
-  expect_equal(table$estimates["H2", "Mean"], mean(1 + tau^2 / typical), tolerance = 1e-5)
+  expect_equal(table$estimates["I2", "Mean"], mean(100 * tau0^2 / (tau0^2 + typical)), tolerance = 1e-5)
+  expect_equal(table$estimates["H2", "Mean"], mean(1 + tau0^2 / typical), tolerance = 1e-5)
   expect_equal(as.data.frame(table)$parameter, c("tau", "tau2", "I2", "H2"))
 })
 
@@ -173,12 +176,15 @@ test_that("summary transforms a random slope and its covariance to raw predictor
   center <- mean(d$x) / x_sd
   raw_intercept <- sqrt(intercept^2 + slope^2 * center^2 - 2 * center * cov)
   rho <- (cov - center * slope^2) / (raw_intercept * slope)
-  raw <- summary(f, standardized_coefficients = FALSE)$estimates_random
-  z <- summary(f, standardized_coefficients = TRUE)$estimates_random
-  expect_equal(z["tau(x)", "Mean"], mean(slope), tolerance = 1e-5)
-  expect_equal(raw["tau(x)", "Mean"], mean(slope) / x_sd, tolerance = 1e-5)
-  expect_equal(raw["tau(intercept)", "Mean"], mean(raw_intercept), tolerance = 1e-5)
-  expect_equal(raw["rho(intercept,x)", "Mean"], mean(rho), tolerance = 1e-5)
+  raw_est <- summary(f, standardized_coefficients = FALSE)$estimates
+  raw_het <- summary_heterogeneity(f)$estimates
+  z_cf <- stats::coef(f)
+  expect_equal(raw_est["rho(intercept,x)", "Mean"], mean(rho), tolerance = 1e-5)
+  expect_equal(raw_het["tau(x)", "Mean"], mean(slope) / x_sd, tolerance = 1e-5)
+  expect_equal(raw_het["tau(intercept)", "Mean"], mean(raw_intercept), tolerance = 1e-5)
+  expect_equal(raw_het["rho(intercept,x)", "Mean"], mean(rho), tolerance = 1e-5)
+  expect_equal(unname(z_cf["tau(x)"]), mean(slope) / x_sd, tolerance = 1e-5)
+  expect_equal(mean(.random_quantities(.analysis(f), standardized = TRUE)[, "tau(x)"]), mean(slope), tolerance = 1e-5)
 })
 
 test_that("correlations are reported only on their declared positive-variance branches", {
@@ -191,11 +197,11 @@ test_that("correlations are reported only on their declared positive-variance br
   active <- a$events[, "tau"]
   expect_true(any(active) && any(!active))
   rho <- a$draws[active, "correlation"]
-  tab <- summary(f)$estimates_random
+  tab <- summary(f)$estimates
   expect_equal(tab["rho", "Mean"], mean(rho), tolerance = 1e-5)
   expect_equal(stats::coef(f)[["rho"]], mean(rho), tolerance = 1e-5)
   expect_true(is.na(tab["rho", "ESS"]))
-  expect_match(attr(tab, "warnings"), "defined for")
+  expect_match(vapply(tab$warnings, `[[`, character(1L), "text"), "defined for")
   expect_equal(sum(is.na(.random_quantities(a)[, "rho"])), sum(!active))
   expect_error(.influence_random(a, "rho", FALSE), class = "RoBMA_influence_undefined_quantity")
 })
@@ -212,4 +218,95 @@ test_that("shared sampling errors solve the complete covariance with heterogeneo
   expect_equal(.rank_one_solve(plan, tau, rhs), expected, tolerance = 1e-5)
   plan$diagonal <- numeric(3L)
   expect_error(.rank_one_solve(plan, numeric(3L), rhs), class = "RoBMA_known_v_precision_unavailable")
+})
+
+test_that("nested random groups preserve parent-first order, avoid separator collisions, and track mixed / : columns", {
+  # 1. Parent-first lexicographic ordering in ranef() for numeric nested study / esid
+  d_ord <- data.frame(
+    y = c(0.1, 0.2, 0.3, -0.1, 0.0, 0.4),
+    vi = rep(0.04, 6L),
+    study = c(1L, 1L, 1L, 2L, 2L, 10L),
+    esid  = c(1L, 2L, 10L, 1L, 2L, 1L)
+  )
+  f_ord <- brma.mv(yi = y, V = diag(d_ord$vi), random = ~ 1 | study / esid, data = d_ord,
+                   measure = "SMD", sample = 120L, burnin = 60L, adapt = 200L, chains = 1L,
+                   seed = 81L, silent = TRUE, convergence_checks = NULL)
+  re_ord <- ranef(f_ord)
+  expect_identical(colnames(re_ord$study), c("u_study[1]", "u_study[2]", "u_study[10]"))
+  expect_identical(
+    colnames(re_ord[["study:esid"]]),
+    c("u_study:esid[1:1]", "u_study:esid[1:2]", "u_study:esid[1:10]",
+      "u_study:esid[2:1]", "u_study:esid[2:2]", "u_study:esid[10:1]")
+  )
+
+  # 2. Separator collision protection for '.' (identity) and ':' (ranef display)
+  d_dot <- data.frame(
+    y = c(0.1, 0.2, 0.3, -0.1, 0.0, 0.4),
+    vi = rep(0.04, 6L),
+    study = c("A", "A.B", "A", "A:B", "C", "C"),
+    esid  = c("B.C", "C", "B:C", "C", "1", "2"),
+    stringsAsFactors = FALSE
+  )
+  f_dot <- brma.mv(yi = y, V = diag(d_dot$vi), random = ~ 1 | study / esid, data = d_dot,
+                   measure = "SMD", sample = 100L, burnin = 50L, adapt = 200L, chains = 1L,
+                   seed = 82L, silent = TRUE, convergence_checks = NULL)
+  a_dot <- .analysis(f_dot)
+  expect_equal(nlevels(a_dot$mv$terms$esid_study), 6L)
+  expect_equal(a_dot$mv$blocks$esid_study[1L, 2L], 0)
+  re_dot <- ranef(f_dot)
+  expect_equal(ncol(re_dot[["study:esid"]]), 6L)
+  expect_false(anyDuplicated(colnames(re_dot[["study:esid"]])) > 0L)
+  R_ambig <- diag(5L)
+  rownames(R_ambig) <- colnames(R_ambig) <- c("A.B.C", "A.B:C", "A:B.C", "C.1", "C.2")
+  expect_error(
+    brma.mv(yi = y, V = diag(d_dot$vi), random = ~ 1 | study / esid, R = list(esid_study = R_ambig),
+            data = d_dot, measure = "SMD", sample = 50L, burnin = 50L, adapt = 100L, chains = 1L,
+            seed = 82L, silent = TRUE, convergence_checks = NULL),
+    class = "RoBMA_input_error"
+  )
+
+  # 2b. Known-R prediction rejects an unseen single-row tuple impersonating a fitted '.' label
+  d_r <- data.frame(
+    y = c(0.1, 0.2, 0.3, -0.1),
+    vi = rep(0.04, 4L),
+    study = c("A", "X", "X", "Y"),
+    esid  = c("B.C", "1", "2", "1"),
+    stringsAsFactors = FALSE
+  )
+  R_known <- diag(c(16, 1, 1, 1))
+  rownames(R_known) <- colnames(R_known) <- c("A.B.C", "X.1", "X.2", "Y.1")
+  f_r <- brma.mv(yi = y, V = diag(d_r$vi), random = ~ 1 | study / esid,
+                 R = list(esid_study = R_known), Rscale = "none", data = d_r,
+                 measure = "SMD", sample = 100L, burnin = 50L, adapt = 200L, chains = 1L,
+                 seed = 84L, silent = TRUE, convergence_checks = NULL)
+  p_ok <- predict(f_r, newdata = data.frame(study = "A", esid = "B.C", stringsAsFactors = FALSE),
+                  type = "scale")
+  expect_true(all(is.finite(as.matrix(if (is.list(p_ok)) p_ok$esid_study else p_ok))))
+  expect_error(
+    predict(f_r, newdata = data.frame(study = "A.B", esid = "C", stringsAsFactors = FALSE),
+            type = "scale"),
+    class = "RoBMA_input_error"
+  )
+
+  # 3. Mixed nested expression study / esid:outcome persists exact columns per term
+  d_mix <- data.frame(
+    y = c(0.1, 0.2, 0.3, -0.1, 0.0, 0.4),
+    vi = rep(0.04, 6L),
+    study = c(1L, 1L, 1L, 2L, 2L, 2L),
+    esid  = c(1L, 1L, 2L, 1L, 2L, 2L),
+    outcome = c("a", "b", "a", "a", "a", "b"),
+    stringsAsFactors = FALSE
+  )
+  f_mix <- brma.mv(yi = y, V = diag(d_mix$vi), random = ~ 1 | study / esid:outcome, data = d_mix,
+                   measure = "SMD", sample = 100L, burnin = 50L, adapt = 200L, chains = 1L,
+                   seed = 83L, silent = TRUE, convergence_checks = NULL)
+  a_mix <- .analysis(f_mix)
+  expect_identical(a_mix$mv$prediction_groups$study$columns, "study")
+  expect_identical(a_mix$mv$prediction_groups$outcome_esid_study$columns, c("study", "esid", "outcome"))
+  g_fit <- .prediction_geometry(a_mix, NULL)
+  g_new <- .prediction_geometry(a_mix, d_mix)
+  expect_equal(g_new$kernel[[1L]], g_fit$kernel[[1L]], tolerance = 1e-12)
+  expect_equal(g_new$kernel[[2L]], g_fit$kernel[[2L]], tolerance = 1e-12)
+  re_mix <- ranef(f_mix)
+  expect_identical(colnames(re_mix$study), c("u_study[1]", "u_study[2]"))
 })

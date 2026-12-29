@@ -47,7 +47,8 @@ test_that("model widths and trace batches use the full joint event record", {
     colMeans(matrix(y, nrow = 100L))
   }), use.names = FALSE)
   expect_equal(trace$y, batch_means(active))
-  expect_equal(trace$x, batch_means(record$iteration))
+  chain_iter <- as.numeric(stats::ave(seq_along(record$chain), record$chain, FUN = seq_along))
+  expect_equal(trace$x, batch_means(chain_iter))
   expect_equal(length(unique(trace$group)), 2L)
   component <- prepare_plot(fit, "diagnostic", "g1", statistic = "component", batch_size = 100L)
   expect_equal(component$payload$values, trace)
@@ -175,7 +176,8 @@ test_that("similarly named location and scale terms retain separate populations"
   expect_equal(scale, prepare_plot(fit, "posterior", "log_tau_x", conditional = TRUE))
   trace <- prepare_plot(fit, "diagnostic", parameter_scale = "x", statistic = "inclusion", batch_size = 100L)
   expect_equal(trace$payload$values$y, colMeans(matrix(a$events[, "scale:x"], nrow = 100L)))
-  expect_s3_class(plot_diagnostic_trace(fit, parameter_scale = "g", plot_type = "ggplot"), "ggplot")
+  expect_s3_class(plot_diagnostic_trace(fit, parameter_scale = "g", plot_type = "ggplot"), "bt_plot_collection")
+  expect_s3_class(plot_diagnostic_trace(fit, parameter_scale = "g", individual = FALSE, plot_type = "ggplot"), "ggplot")
   expect_s3_class(plot(fit, parameter_scale = "g", prior = TRUE, plot_type = "ggplot"), "ggplot")
   expect_s3_class(plot_models(fit, "scale:g", plot_type = "ggplot"), "ggplot")
   slopes <- prepare_plot(fit, "posterior", "scale:x", transform = "EXP")$payload
@@ -412,16 +414,19 @@ test_that("model displays index the switched components of a declared split", {
   keep <- rowSums(on) > 0L
   expect_equal(share$retained, sum(keep))
   expect_equal(sum(share$spikes$mass), mean(!on[keep, 1L] | rowSums(on[keep, ]) == 1L))
-  all_on <- rowSums(on) == 3L
+  nondeg <- on[, 1L] & rowSums(on) >= 2L
   given <- prepare_plot(fit, "posterior", "tau2_prop(group)", conditional = TRUE, prior = TRUE)$payload
-  expect_equal(given$retained, sum(all_on))
+  expect_equal(given$retained, sum(nondeg))
   expect_null(given$spikes)
   expect_null(given$prior$spikes)
-  expect_equal(given$prior$curves$y, stats::dbeta(given$prior$curves$x, 3, 3), tolerance = 1e-5)
+  expected_prior <- (stats::dbeta(given$prior$curves$x, 3, 1) +
+                     stats::dbeta(given$prior$curves$x, 3, 2) +
+                     stats::dbeta(given$prior$curves$x, 3, 3)) / 3
+  expect_equal(given$prior$curves$y, expected_prior, tolerance = 1e-5)
   target <- hypothesis(fit, "tau2_prop(group) > .3", conditional = TRUE, include_probabilities = TRUE)
-  observed <- .random_quantities(.analysis(fit))[all_on, "tau2_prop(group)"]
+  observed <- .random_quantities(.analysis(fit))[nondeg, "tau2_prop(group)"]
   expect_equal(target$posterior_prob_alt, mean(observed > .3))
-  expect_equal(target$prior_prob_alt, stats::pbeta(.3, 3, 3, lower.tail = FALSE))
+  expect_equal(target$prior_prob_alt, mean(stats::pbeta(.3, 3, 1:3, lower.tail = FALSE)))
 })
 
 test_that("a named scale formula retains its own gate and design on all plot paths", {

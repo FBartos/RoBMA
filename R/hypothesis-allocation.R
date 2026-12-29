@@ -80,8 +80,16 @@
       label <- entry$labels[j]
       if (is.na(label) || label %in% names(path)) next
       step <- list(id = entry$id, index = j)
+      full_path <- c(entry$prefix, list(step))
+      child_ids <- names(axes)[vapply(axes, function(ax) {
+        length(ax$prefix) == length(full_path) && all(vapply(seq_along(full_path), function(k) {
+          identical(ax$prefix[[k]]$id, full_path[[k]]$id) && identical(ax$prefix[[k]]$index, full_path[[k]]$index)
+        }, logical(1L)))
+      }, logical(1L))]
+      child_total <- if (length(child_ids) == 1L) child_ids[1L] else NULL
       for (field in c("tau", "tau2", "tau2_prop")) {
-        add(paste0(field, "(", label, ")"), c(entry$prefix, list(step)),
+        add(paste0(field, "(", label, ")"), full_path,
+            total = if (field == "tau2_prop") NULL else child_total,
             proportion = field == "tau2_prop", global = field == "tau2_prop")
       }
     }
@@ -101,6 +109,203 @@
   state
 }
 
+.gate_display_name <- function(a, g) {
+  if (identical(g, "tau")) return("tau")
+  if (identical(g, "rho")) return("rho")
+  lbl <- if (!is.null(a$mv)) .gate_label(a$mv, g) else g
+  if (is.null(lbl) || is.na(lbl) || !nzchar(lbl)) g else as.character(lbl)
+}
+
+.join_names_and <- function(x) {
+  n <- length(x)
+  if (n == 0L) return("")
+  if (n == 1L) return(x)
+  if (n == 2L) return(paste(x, collapse = " and "))
+  paste0(paste(x[-n], collapse = ", "), ", and ", x[n])
+}
+
+# Format the exact conditional inclusion event from the Boolean truth table of
+# retained (include == TRUE) gate combinations over `gates`.
+.gate_condition_text <- function(a, gates, on_mat, tau_restricted = FALSE) {
+  if (!length(gates) || !is.matrix(on_mat) || !nrow(on_mat)) {
+    return(if (isTRUE(tau_restricted)) "positive tau" else NULL)
+  }
+  keys <- apply(on_mat, 1L, function(r) paste(as.integer(r), collapse = ""))
+  on_mat <- on_mat[!duplicated(keys), , drop = FALSE]
+  # Drop gates that are unconstrained across every retained combination of the remaining gates.
+  keep <- rep(TRUE, ncol(on_mat))
+  for (j in seq_len(ncol(on_mat))) {
+    if (all(on_mat[, j]) || all(!on_mat[, j])) next
+    other_cols <- which(keep & seq_len(ncol(on_mat)) != j)
+    if (!length(other_cols)) {
+      keep[j] <- FALSE
+      next
+    }
+    t_keys <- apply(on_mat[on_mat[, j], other_cols, drop = FALSE], 1L,
+                    function(r) paste(as.integer(r), collapse = ""))
+    f_keys <- apply(on_mat[!on_mat[, j], other_cols, drop = FALSE], 1L,
+                    function(r) paste(as.integer(r), collapse = ""))
+    if (setequal(t_keys, f_keys)) keep[j] <- FALSE
+  }
+  gates <- gates[keep]
+  on_mat <- on_mat[, keep, drop = FALSE]
+  if (!length(gates)) return(if (isTRUE(tau_restricted)) "positive tau" else NULL)
+
+  labels <- vapply(gates, function(g) .gate_display_name(a, g), character(1L), USE.NAMES = FALSE)
+  always_on <- colSums(on_mat) == nrow(on_mat)
+  always_off <- colSums(on_mat) == 0L
+  req_lbls <- labels[always_on]
+  off_lbls <- labels[always_off]
+  rem_idx <- which(!always_on & !always_off)
+  add_tau_qual <- function(txt) {
+    if (!isTRUE(tau_restricted)) return(txt)
+    if ("tau" %in% req_lbls) return(sub("\\btau\\b", "positive tau", txt))
+    paste0(txt, " with positive tau")
+  }
+
+  parts <- character()
+  if (length(req_lbls)) {
+    if (length(req_lbls) == 1L && !length(rem_idx) && !length(off_lbls)) {
+      return(add_tau_qual(paste0("inclusion of ", req_lbls)))
+    }
+    if (!length(rem_idx) && !length(off_lbls)) {
+      return(add_tau_qual(paste0("joint inclusion of ", .join_names_and(req_lbls))))
+    }
+    parts <- c(parts, paste0("inclusion of ", .join_names_and(req_lbls)))
+  }
+  if (length(off_lbls)) {
+    parts <- c(parts, paste0("exclusion of ", .join_names_and(off_lbls)))
+  }
+  if (length(rem_idx)) {
+    rem_mat <- on_mat[, rem_idx, drop = FALSE]
+    rem_keys <- apply(rem_mat, 1L, function(r) paste(as.integer(r), collapse = ""))
+    rem_uniq <- rem_mat[!duplicated(rem_keys), , drop = FALSE]
+    rem_lbls <- labels[rem_idx]
+    is_any_one <- nrow(rem_uniq) == (2^length(rem_idx) - 1L) && all(rowSums(rem_uniq) >= 1L)
+    if (is_any_one) {
+      disj <- paste0("at least one of ", paste(rem_lbls, collapse = ", "))
+      if (!length(parts)) return(add_tau_qual(paste0("inclusion of ", disj)))
+      return(add_tau_qual(paste0(paste(parts, collapse = " and "), " with ", disj)))
+    }
+    if (length(parts)) {
+      return(add_tau_qual(paste0(paste(parts, collapse = " and "), " and at least one competing component")))
+    }
+    return(add_tau_qual(paste0("inclusion of a valid subset of ", paste(rem_lbls, collapse = ", "))))
+  }
+  add_tau_qual(paste(parts, collapse = " and "))
+}
+
+# Local nested variance splits and unscaled subtotals owned by individual
+# component-scale roots (independent of other roots and of within-root scale
+# predictors, which cancel out of within-root shares).
+.component_scale_local_map <- function(a) {
+  if (is.null(a$component_scale) || is.null(a$mv$component_plan$paths)) return(list())
+  roots <- a$component_scale$roots
+  keys <- names(a$mv$blocks)
+  multi_root <- length(roots) > 1L
+  out <- list()
+  for (r_idx in seq_along(roots)) {
+    root <- roots[[r_idx]]
+    if (length(root$blocks) <= 1L) next
+    sub_keys <- root$blocks
+    sub_idx <- match(sub_keys, keys)
+    pub_lbl <- .scale_root_label(a, root)
+    raw_lbl <- if (!is.null(root$label) && length(root$label) >= 1L && nzchar(as.character(root$label)[1L])) {
+      as.character(root$label)[1L]
+    } else pub_lbl
+    axis_id <- paste0("scaleRoot", r_idx)
+    k <- length(sub_keys)
+    alpha <- vapply(sub_keys, function(bk) a$mv$component_plan$paths[[bk]][[1L]]$alpha, numeric(1L))
+    axis <- list(id = axis_id, order = seq_len(k), alpha = alpha,
+                 ids = if (k > 1L) paste0(axis_id, "share", seq_len(k - 1L)) else character())
+    sub_labels <- if (multi_root) {
+      .nested_leaf_labels(a$mv, sub_idx, pub_lbl, public = TRUE)
+    } else {
+      .component_labels(a$mv, sub_keys)
+    }
+    prefix <- if (multi_root) paste0(pub_lbl, ": ") else ""
+    raw_prefix <- if (multi_root) paste0(raw_lbl, ": ") else ""
+    for (j in seq_along(sub_keys)) {
+      pub_share <- paste0(prefix, "tau2_prop(", sub_labels[j], ")")
+      entry <- list(kind = "share", root_index = r_idx, root = root, pub_root = pub_lbl,
+                    axis = axis, index = j, block_key = sub_keys[j],
+                    public_label = pub_share)
+      aliases <- unique(c(
+        pub_share,
+        paste0(prefix, "tau2_prop(", sub_keys[j], ")"),
+        paste0(raw_prefix, "tau2_prop(", sub_labels[j], ")"),
+        paste0(raw_prefix, "tau2_prop(", sub_keys[j], ")")
+      ))
+      for (al in aliases) if (!al %in% names(out)) out[[al]] <- entry
+    }
+    if (!length(root$ids) && multi_root) {
+      for (fld in c("tau_total", "tau2_total")) {
+        pub_tot <- paste0(prefix, fld)
+        entry <- list(kind = fld, root_index = r_idx, root = root, pub_root = pub_lbl,
+                      public_label = pub_tot)
+        aliases <- unique(c(pub_tot, paste0(raw_prefix, fld)))
+        for (al in aliases) if (!al %in% names(out)) out[[al]] <- entry
+      }
+    }
+  }
+  out
+}
+
+.component_scale_local_target <- function(a, label, standardized, component = "auto") {
+  loc <- .component_scale_local_map(a)
+  if (!length(loc)) return(NULL)
+  plain <- .label_strip_mu(label)
+  entry <- loc[[plain]]
+  if (is.null(entry)) {
+    plain_sp <- sub("^([^():]+):([^ ])", "\\1: \\2", plain)
+    entry <- loc[[plain_sp]]
+  }
+  if (is.null(entry)) return(NULL)
+  if (!component %in% c("auto", "random")) .invalid("Use the random component for a variance allocation.")
+  root <- entry$root
+  rid <- root$id
+  pub_root <- entry$pub_root
+  m_r <- if (rid %in% names(a$model$inclusion)) a$model$inclusion[[rid]] else 1
+  p_on <- .law_positive_prob(a$priors[[rid]])
+  p_off <- .law_positive_prob(a$nulls[[rid]])
+
+  if (identical(entry$kind, "share")) {
+    sp <- .allocation_share(entry$axis, entry$index)
+    rows <- .root_positive_event(a, rid)
+    tot_pos <- m_r * p_on + (1 - m_r) * p_off
+    cases <- if (tot_pos > 0) {
+      br <- .scalar_case(sp$id, sp$law, rows, 1, include = TRUE)
+      br$allocation <- sp
+      list(br)
+    } else list()
+    on_zero <- m_r > 0 && p_on < 1
+    off_zero <- (1 - m_r) > 0 && p_off < 1
+    cond_text <- if (!on_zero && !off_zero) {
+      NULL
+    } else if (!on_zero && p_off == 0) {
+      paste0("inclusion of ", pub_root)
+    } else if (p_on == 0 && !off_zero) {
+      paste0("exclusion of ", pub_root)
+    } else {
+      paste0("positive ", pub_root)
+    }
+    return(list(weights = setNames(1, entry$public_label), gate = entry$public_label,
+                term = entry$public_label, component = "random", power = 1L,
+                cases = cases, offset = 0, condition_text = cond_text))
+  }
+
+  target <- .scale_target(a, rid, standardized, list(logged = FALSE, root = root))
+  target$weights <- setNames(1, entry$public_label)
+  target$gate <- entry$public_label
+  target$term <- entry$public_label
+  target$component <- "random"
+  target$power <- if (identical(entry$kind, "tau2_total")) 2L else 1L
+  if (m_r < 1) {
+    target$condition_text <- paste0("inclusion of ", pub_root)
+  }
+  target
+}
+
 .allocation_cases <- function(a, tree, selector) {
   definition <- tree$selectors[[selector]]
   if (is.null(definition)) .invalid("Unknown variance allocation target.")
@@ -109,8 +314,6 @@
   steps <- definition$path
   terminal <- definition$total
   root <- tree$root
-  ids <- vapply(steps, function(s) s$id, "")
-  relevant <- unique(c(ids, terminal))
   if (definition$global) {
     dimensions <- vapply(tree$path, function(path) prod(vapply(path, function(s) s$multiplier, 0)), 0)
     # Sums of shares over a partition are beta distributed. A partially
@@ -119,14 +322,58 @@
     if (length(unique(dimensions)) != 1L || child_gate) {
       .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
     }
+  } else if (prop && definition$local && length(steps)) {
+    # A local split on an intermediate parent also requires its strict
+    # descendants not to carry lower-level gates that alter realized variances.
+    split_id <- steps[[length(steps)]]$id
+    split_pref <- steps[-length(steps)]
+    desc_gate <- any(vapply(axes, function(ax) {
+      if (identical(ax$id, split_id) || length(ax$prefix) <= length(split_pref)) return(FALSE)
+      same_anc <- all(vapply(seq_along(split_pref), function(k) {
+        identical(ax$prefix[[k]]$id, split_pref[[k]]$id) &&
+          identical(ax$prefix[[k]]$index, split_pref[[k]]$index)
+      }, logical(1L)))
+      same_anc && identical(ax$prefix[[length(split_pref) + 1L]]$id, split_id) && any(nzchar(ax$gates))
+    }, logical(1L)))
+    if (desc_gate) {
+      .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
+    }
+  } else if (!is.null(terminal)) {
+    # A parent subtotal cannot ignore lower-level gates below its immediate split.
+    term_pref <- axes[[terminal]]$prefix
+    desc_gate <- any(vapply(axes, function(ax) {
+      if (identical(ax$id, terminal) || length(ax$prefix) <= length(term_pref)) return(FALSE)
+      same_anc <- all(vapply(seq_along(term_pref), function(k) {
+        identical(ax$prefix[[k]]$id, term_pref[[k]]$id) &&
+          identical(ax$prefix[[k]]$index, term_pref[[k]]$index)
+      }, logical(1L)))
+      same_anc && identical(ax$prefix[[length(term_pref) + 1L]]$id, terminal) && any(nzchar(ax$gates))
+    }, logical(1L)))
+    if (desc_gate) {
+      .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
+    }
   }
-  gates <- unlist(lapply(axes[relevant], function(x) x$gates), use.names = FALSE)
-  gates <- unique(gates[nzchar(gates)])
+  # Collect only gates that actually affect this target: ancestor sibling gates
+  # outside a local split (or outside an SD under gate_action = 'remove') are excluded.
+  gate_list <- character()
+  for (j in seq_along(steps)) {
+    step <- steps[[j]]
+    axis <- axes[[step$id]]
+    need_all <- axis$redistribute || (prop && (!definition$local || j == length(steps)))
+    g_j <- if (need_all) axis$gates else axis$gates[step$index]
+    gate_list <- c(gate_list, g_j)
+  }
+  if (!is.null(terminal)) {
+    gate_list <- c(gate_list, axes[[terminal]]$gates)
+  }
+  gates <- unique(gate_list[nzchar(gate_list)])
   if (!is.null(a$nulls$tau)) gates <- c(gates, "tau")
   if (length(gates) > 12L) .density_stop("More than 4096 allocation states require a smaller target.", kind = "method")
   inclusion <- a$model$inclusion[gates]
   zero <- prior("point", list(0))
   active_axis <- function(axis, enabled) !nzchar(axis$gates) | axis$gates %in% enabled
+  included_on <- list()
+  tau_restricted <- FALSE
   cases <- unlist(lapply(seq_len(2^length(gates)), function(k) {
     on <- bitwAnd(k - 1L, bitwShiftL(1L, seq_along(gates) - 1L)) != 0L
     enabled <- gates[on]
@@ -138,6 +385,7 @@
     law <- if (included) a$priors$tau else a$nulls$tau
     sub_laws <- if (inherits(law, "bt_mixture")) law$laws else list(law)
     sub_probs <- if (inherits(law, "bt_mixture")) law$probability else 1
+    law_has_zero <- inherits(law, "bt_mixture") && any(vapply(sub_laws, function(l) l$upper == 0, logical(1L)))
     choice_vec <- if (inherits(law, "bt_mixture") && !is.null(a$draws)) {
       a$fit$choices[["tau"]][[if (included) "on" else "off"]]
     } else NULL
@@ -178,7 +426,15 @@
         }
       }
       if (!positive) value <- zero
-      condition <- if (prop) all(on) else included && positive
+      # A variance proportion is conditionally included iff it is non-degenerate in
+      # (0, 1) (target active and at least one competing component in the split active).
+      # An SD conditions on its declared inclusion gates, retaining any zero mass
+      # that belongs to the alternative prior itself (e.g., an explicit bt_mixture).
+      condition <- if (prop) (positive && length(shares) > 0L) else (included && positive)
+      if (condition && sub_prob > 0) {
+        if (length(gates)) included_on[[length(included_on) + 1L]] <<- on
+        if (prop && law_has_zero) tau_restricted <<- TRUE
+      }
       state <- .scalar_case("tau", value, sub_rows, sub_prob, condition, slope = sqrt(unname(multiplier)))
       for (split in shares) state <- .append_share(state, split)
       .normalize_scalar_branch(state)
@@ -196,8 +452,11 @@
       part
     })
   }
-  list(weights = setNames(1, selector), gate = selector, term = selector, component = "random",
-       power = if (squared) 2L else 1L, cases = cases, offset = 0)
+  on_mat <- if (length(included_on)) do.call(rbind, included_on) else NULL
+  cond_text <- .gate_condition_text(a, gates, on_mat, tau_restricted = tau_restricted)
+  pub_gate <- .component_coordinate(a$mv, selector, public = TRUE)
+  list(weights = setNames(1, selector), gate = pub_gate, term = selector, component = "random",
+       power = if (squared) 2L else 1L, cases = cases, offset = 0, condition_text = cond_text)
 }
 
 .gl_unit_rule <- function(n) {
@@ -1094,8 +1353,12 @@
     }
     gate <- if (length(a$mv$gate_paths)) a$mv$gate_paths[[block$key]] else a$mv$switches[block$key]
     gate <- gate[!is.na(gate)]
-    enabled <- if (length(gate)) rowSums(a$events[, gate, drop = FALSE]) == length(gate) else TRUE
-    enabled & a$events[, root] & (a$priors[[root]]$upper > 0)
+    enabled <- if (length(gate)) rowSums(a$events[, gate, drop = FALSE]) == length(gate) else rep(TRUE, nrow(a$events))
+    if (length(plan$axis_ids)) {
+      enabled & .axis_correlation_event(a, plan, block$field)
+    } else {
+      enabled & .root_positive_event(a, root)
+    }
   }
   context <- list(mv = list(structure = plan), priors = plan$laws)
   rotated <- .rotated_correlation(context, block$field, standardized)

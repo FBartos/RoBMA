@@ -77,7 +77,7 @@ inequalities on the same scalar quantity.}
 \item{BF01}{Reverse the Bayes factor.}
 \item{seed}{Reserved for stochastic methods.}
 \item{n_samples}{Reserved for simulation-based prior estimation.}
-\item{include_densities, include_probabilities, include_method, include_pairwise}{Show the densities, region probabilities or selected method. For three or more disjoint hypotheses separated by vs, compare each with an equally weighted mixture of the others. The pairwise option adds all pairwise comparisons as an attribute named pairwise.}
+\item{include_densities, include_probabilities, include_method, include_pairwise}{Show the densities, region probabilities or selected method. For three or more disjoint hypotheses separated by vs, compare each with an equally weighted mixture of the others. When \code{include_pairwise = TRUE}, the result is a \code{bt_table_set} containing the main \code{hypothesis} table and a \code{hypothesis/pairwise} table (also accessible via \code{$pairwise}).}
 \item{sample_extend}{Additional draws per chain or \code{"auto"} for one extension sized from current convergence diagnostics.}
 \item{adapt}{Adaptation when rebuilding chains.}
 \item{recompute}{Recompute stored results or drop them.}
@@ -139,4 +139,4 @@ weighted Gaussian proposals by rejection,
 with a per-block budget equal to \code{max_points_per_scramble} times
 \code{scrambles} from the selection controls.
 }
-\value{A matrix of log scores or predictions, a marginal analysis, a grid with its joint draws, a hypothesis table or an extended fit. A hypothesis table reports the requested orientation and logarithmic scale in BF and an explicitly labelled column. Its raw_BF and raw_log_BF attributes retain the evidence in favor of the alternative before reorientation. Conversion with as.data.frame retains one oriented column (BF10, BF01, logBF10 or logBF01) and appends any pairwise comparisons.}
+\value{A matrix of log scores or predictions, a marginal analysis, a grid with its joint draws, a hypothesis \code{bt_table} (or \code{bt_table_set} when \code{include_pairwise = TRUE}), or an extended fit. A hypothesis table stores the requested orientation and logarithmic scale in a single numeric \code{BF} column, while \code{metadata$raw_BF}, \code{metadata$raw_log_BF}, and sparse \code{cells} records retain the canonical \code{log_bf10} evidence and any bound operators. Conversion with \code{as.data.frame()} exports one oriented column (\code{BF10}, \code{BF01}, \code{logBF10}, or \code{logBF01}) and appends pairwise rows when present.}

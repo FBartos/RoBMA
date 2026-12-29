@@ -399,9 +399,15 @@
                 state = rotation$cases[[1L]], lower = -1, upper = 1)
     return(list(.prior_component(law)))
   }
-  if (!standardized && plan$type == "us" && !is.null(plan$design) &&
-      any(rowSums(.random_basis(plan$design) != 0) > 1L)) {
-    .unsupported("A correlation involving a shifted random intercept")
+  if (!standardized && plan$type == "us" && !is.null(plan$design)) {
+    basis <- .random_basis(plan$design)
+    idx <- .cpc_labels(plan)[label]
+    mixed_pair <- if (!is.na(idx)) {
+      any(vapply(plan$pairs[idx, ], function(j) any(basis[j, -j] != 0), logical(1L)))
+    } else {
+      any(rowSums(basis != 0) > 1L)
+    }
+    if (mixed_pair) .unsupported("A correlation involving a shifted random intercept")
   }
   if (!is.null(plan$cor_id) && label %in% c(plan$cor_label, "rho", "correlation")) {
     return(list(.prior_component(plan$laws[[plan$cor_id]])))
@@ -444,7 +450,16 @@
 .random_prior <- function(a, label, standardized, conditional) {
   plan <- a$mv$structure
   keys <- names(a$mv$blocks)
-  if (!is.null(a$component_scale)) return(NULL)
+  if (!is.null(a$component_scale)) {
+    if (!is.null(.component_scale_local_target(a, label, standardized, "random"))) {
+      return(.allocation_prior_cases(a, label, conditional, standardized))
+    }
+    if (!is.null(plan) && (startsWith(label, "rho(") || startsWith(label, "rho_total(") ||
+                           label %in% c("rho", "correlation"))) {
+      return(.correlation_prior(plan, label, standardized))
+    }
+    return(NULL)
+  }
   if (label %in% c("tau2", "tau2_total", "tau2_common") || startsWith(label, "tau2(")) {
     sd_label <- sub("^tau2", "tau", label)
     parts <- if (sd_label == "tau") .scale_prior(a, "tau", standardized, conditional) else
@@ -513,6 +528,12 @@
   share_id <- match(label, paste0("tau2_prop(", keys, ")"))
   sd_id <- match(label, paste0("tau(", keys, ")"))
   if (label != "tau_total" && is.na(share_id) && is.na(sd_id)) return(NULL)
+  if (!is.na(share_id)) {
+    m_tau <- if ("tau" %in% names(a$model$inclusion)) a$model$inclusion[["tau"]] else 1
+    if (m_tau * .law_positive_prob(a$priors$tau) + (1 - m_tau) * .law_positive_prob(a$nulls$tau) <= 0) {
+      .invalid("No positive heterogeneity state defines the requested variance fraction.")
+    }
+  }
   total <- if (is.na(share_id)) .rms_scale_prior(a, conditional) else NULL
   zero <- list(.prior_component(prior("point", list(0))))
   one <- list(.prior_component(prior("point", list(1))))

@@ -130,10 +130,15 @@ proportion of the block variance requires a positive block SD.
 For nested allocations, \code{split: tau_total} denotes the SD at the
 named split. \code{split: tau2_prop(study)} denotes the fraction local
 to that split. The unqualified \code{tau2_prop(study)} reports a share
-of the full retained variance. For conditional proportions all relevant
-allocation gates must be open. Block SDs depend only on gates along
-their own paths. An ungated sibling remains active when its neighbour
-closes. The prior integrates each independent fraction once, using the
+of the full retained variance. Conditional proportions require positive
+root variance, the target component, and at least one competing
+component in the same split to be active, without conditioning on
+unrelated outside splits; in a split with three or more gated siblings,
+conditional sibling proportions can therefore average over different
+active sub-splits and need not sum to one. Block SDs depend only on
+gates along their own paths. An ungated
+sibling remains active when its neighbour closes. The prior integrates
+each independent fraction once, using the
 Gamma law of the negative log product for uniform fractions. With more
 than two independent fractions, only region tests are available.
 A global share that mixes distinct scale paths or lower-level exclusions

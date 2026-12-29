@@ -1,10 +1,10 @@
-                      alloc    ablat      RoBMA     metafor
-alternate, -1SD   alternate 19.01846 -0.3360318 -0.32793133
-random, -1SD         random 19.01846 -0.4138654 -0.50778487
-systematic, -1SD systematic 19.01846 -0.2034860 -0.09445127
-alternate, 0SD    alternate 33.46154 -0.6051767 -0.59283059
-random, 0SD          random 33.46154 -0.8392852 -0.91443432
-systematic, 0SD  systematic 33.46154 -0.5759481 -0.53976977
-alternate, 1SD    alternate 47.90462 -0.8743216 -0.85772985
-random, 1SD          random 47.90462 -1.2647051 -1.32108376
-systematic, 1SD  systematic 47.90462 -0.9484102 -0.98508827
+                                   alloc    ablat      RoBMA     metafor
+alloc[alternate]:ablat[-1SD]   alternate 19.01846 -0.3417523 -0.32793133
+alloc[random]:ablat[-1SD]         random 19.01846 -0.4120862 -0.50778487
+alloc[systematic]:ablat[-1SD] systematic 19.01846 -0.2077817 -0.09445127
+alloc[alternate]:ablat[0SD]    alternate 33.46154 -0.6056845 -0.59283059
+alloc[random]:ablat[0SD]          random 33.46154 -0.8375880 -0.91443432
+alloc[systematic]:ablat[0SD]  systematic 33.46154 -0.5757794 -0.53976977
+alloc[alternate]:ablat[1SD]    alternate 47.90462 -0.8696167 -0.85772985
+alloc[random]:ablat[1SD]          random 47.90462 -1.2630897 -1.32108376
+alloc[systematic]:ablat[1SD]  systematic 47.90462 -0.9437772 -0.98508827

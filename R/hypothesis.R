@@ -1,4 +1,13 @@
-.level_selector <- function(name, level, labels, aliases = NULL) {
+.level_selector <- function(name, level, labels, aliases = NULL, cells = NULL, raw_selector = NULL) {
+  if (!is.null(cells) && is.data.frame(cells) && nrow(cells)) {
+    cand <- if (!is.null(raw_selector) && nzchar(raw_selector)) raw_selector else paste0(name, "[", level, "]")
+    idx <- tryCatch(
+      BayesTools::bt_resolve_cell(cand, cells, aliases = TRUE),
+      BayesTools_cell_error = function(e) .invalid(conditionMessage(e))
+    )
+    if (!is.na(idx) && idx >= 1L && idx <= length(labels)) return(labels[idx])
+    .invalid(paste("Unknown or ambiguous level", cand))
+  }
   parts <- trimws(strsplit(level, ",", fixed = TRUE)[[1L]])
   if (length(parts) > 1L && all(grepl("=", parts, fixed = TRUE))) {
     keys <- trimws(sub("=.*$", "", parts))
@@ -12,8 +21,34 @@
   if (!length(hit) && length(aliases) == length(labels)) {
     hit <- which(aliases == selected)
   }
-  if (length(hit) != 1L) .invalid(paste("Unknown or ambiguous level", selected))
+  if (length(hit) != 1L) .invalid(paste("Unknown or ambiguous level", if (!is.null(raw_selector)) raw_selector else selected))
   labels[hit]
+}
+
+.split_component_scale_prefix <- function(a, label) {
+  if (is.null(a$component_scale) || isTRUE(a$component_scale$explicit) || !length(a$component_scale$roots)) {
+    return(NULL)
+  }
+  for (root in a$component_scale$roots) {
+    suffix <- sub("^tau_", "", root$id)
+    pub_lbl <- .scale_root_label(a, root)
+    lbl_variants <- unique(c(as.character(root$label), pub_lbl))
+    prefixes <- unique(c(
+      paste0("log_", root$id, "_"),
+      root$prefix,
+      paste0("(log_", root$id, ") "),
+      paste0(lbl_variants, ": "),
+      paste0(suffix, ":")
+    ))
+    prefixes <- prefixes[order(nchar(prefixes), decreasing = TRUE)]
+    for (pref in prefixes) {
+      if (startsWith(label, pref)) {
+        rest <- trimws(substring(label, nchar(pref) + 1L))
+        if (nzchar(rest)) return(list(root = root, rest = rest, prefix = pref))
+      }
+    }
+  }
+  NULL
 }
 
 .operand <- function(object, label, standardized, component) {
@@ -30,7 +65,8 @@
     component <- "mods"
   } else if (startsWith(label, "(log_tau) ")) {
     if (!component %in% c("auto", "scale")) .invalid("A scale label needs the scale component.")
-    label <- paste0("scale:", sub("^\\(log_tau\\) ", "", label))
+    rest_lt <- sub("^\\(log_tau\\) ", "", label)
+    label <- if (!is.null(.split_component_scale_prefix(a, rest_lt))) rest_lt else paste0("scale:", rest_lt)
     component <- "scale"
   }
   if (!inherits(object, "marginal_means.brma")) {
@@ -66,33 +102,100 @@
     target$offset <- 0
     return(target)
   }
-  level <- grepl("^[^][]+\\[[^][]+\\]$", label)
+  level <- FALSE
   level_name <- NULL
-  if (level) {
-    name <- sub("\\[.*$", "", label)
-    level_name <- sub("^dif: ", "", sub("^[^[]+\\[([^]]+)\\]$", "\\1", label))
-  } else if (grepl("[", label, fixed = TRUE)) {
-    has_sc_pref <- startsWith(label, "scale:")
-    body_lbl <- if (has_sc_pref) substring(label, 7L) else label
-    parts <- BayesTools::bt_tokens(body_lbl, ":")$terms
-    if (length(parts) > 1L && all(grepl("^[^][]+(\\[[^][]+\\])?$", parts))) {
-      axes <- sub("\\[.*$", "", parts)
-      has_sel <- grepl("[", parts, fixed = TRUE)
-      sel_vals <- sub("^dif: ", "", sub("^[^[]+\\[([^]]+)\\]$", "\\1", parts[has_sel]))
-      sel_axes <- sub("^(mu_|scale:|log_tau_)", "", axes[has_sel])
-      name <- paste0(if (has_sc_pref) "scale:" else "", paste(axes, collapse = ":"))
-      level_name <- if (length(sel_axes) > 1L) paste(paste0(sel_axes, "=", sel_vals), collapse = ",") else sel_vals
-      level <- TRUE
+  raw_sel <- NULL
+  name <- label
+  if (grepl("[", label, fixed = TRUE)) {
+    cs_split <- if (!inherits(object, "marginal_means.brma") && component %in% c("auto", "scale", "random")) {
+      .split_component_scale_prefix(a, label)
+    } else NULL
+    if (!is.null(cs_split)) {
+      root <- cs_split$root
+      body_lbl <- cs_split$rest
+      parsed_cell <- tryCatch(BayesTools::bt_parse_cell(body_lbl), BayesTools_cell_error = function(e) NULL)
+      if (!is.null(parsed_cell) && any(vapply(parsed_cell$axes, `[[`, logical(1L), "has_value"))) {
+        clean_axes <- vapply(parsed_cell$axes, `[[`, character(1L), "predictor")
+        all_terms <- unique(root$design$terms)
+        term_cand <- paste(clean_axes, collapse = ":")
+        if (!term_cand %in% all_terms && length(clean_axes) > 1L) {
+          hits_t <- all_terms[vapply(strsplit(all_terms, ":", fixed = TRUE),
+                                     function(ax) length(ax) == length(clean_axes) && setequal(ax, clean_axes),
+                                     logical(1L))]
+          if (length(hits_t) == 1L) term_cand <- hits_t
+        }
+        name <- paste0(root$prefix, term_cand)
+        raw_sel <- body_lbl
+        level <- TRUE
+        if (!is.null(parsed_cell$legacy)) {
+          level_name <- parsed_cell$legacy$raw_inner
+        } else {
+          has_sel <- vapply(parsed_cell$axes, `[[`, logical(1L), "has_value")
+          sel_vals <- vapply(parsed_cell$axes[has_sel], function(ax) as.character(ax$value), character(1L))
+          sel_axes <- clean_axes[has_sel]
+          level_name <- if (length(sel_axes) > 1L) paste(paste0(sel_axes, "=", sel_vals), collapse = ",") else sel_vals
+        }
+      }
     } else {
-      name <- label
+      has_sc_pref <- startsWith(label, "scale:")
+      body_lbl <- if (has_sc_pref) substring(label, 7L) else label
+      parsed_cell <- tryCatch(BayesTools::bt_parse_cell(body_lbl), BayesTools_cell_error = function(e) NULL)
+      if (!is.null(parsed_cell) && any(vapply(parsed_cell$axes, `[[`, logical(1L), "has_value"))) {
+        axes <- vapply(parsed_cell$axes, `[[`, character(1L), "predictor")
+        clean_axes <- axes
+        pref_mod <- ""
+        all_terms <- unique(c(a$design$terms, if (!is.null(a$scale)) a$scale$terms))
+        matches_any_term <- function(cand_ax) {
+          tc <- paste(cand_ax, collapse = ":")
+          if (tc %in% all_terms) return(TRUE)
+          if (length(cand_ax) > 1L) {
+            return(any(vapply(strsplit(all_terms, ":", fixed = TRUE),
+                              function(ax) length(ax) == length(cand_ax) && setequal(ax, cand_ax),
+                              logical(1L))))
+          }
+          FALSE
+        }
+        if (!has_sc_pref && !matches_any_term(axes)) {
+          if (startsWith(axes[1L], "log_tau_")) {
+            cand1 <- c(substring(axes[1L], 9L), axes[-1L])
+            if (matches_any_term(cand1)) {
+              pref_mod <- "log_tau_"
+              clean_axes <- cand1
+            }
+          } else if (startsWith(axes[1L], "mu_")) {
+            cand1 <- c(substring(axes[1L], 4L), axes[-1L])
+            if (matches_any_term(cand1)) {
+              pref_mod <- "mu_"
+              clean_axes <- cand1
+            }
+          }
+        }
+        term_cand <- paste(clean_axes, collapse = ":")
+        if (!term_cand %in% all_terms && length(clean_axes) > 1L) {
+          hits_t <- all_terms[vapply(strsplit(all_terms, ":", fixed = TRUE),
+                                     function(ax) length(ax) == length(clean_axes) && setequal(ax, clean_axes),
+                                     logical(1L))]
+          if (length(hits_t) == 1L) term_cand <- hits_t
+        }
+        name <- paste0(if (has_sc_pref) "scale:" else pref_mod, term_cand)
+        raw_sel <- if (nzchar(pref_mod)) substring(body_lbl, nchar(pref_mod) + 1L) else body_lbl
+        level <- TRUE
+        if (!is.null(parsed_cell$legacy)) {
+          level_name <- parsed_cell$legacy$raw_inner
+        } else {
+          has_sel <- vapply(parsed_cell$axes, `[[`, logical(1L), "has_value")
+          sel_vals <- vapply(parsed_cell$axes[has_sel], function(ax) as.character(ax$value), character(1L))
+          sel_axes <- clean_axes[has_sel]
+          level_name <- if (length(sel_axes) > 1L) paste(paste0(sel_axes, "=", sel_vals), collapse = ",") else sel_vals
+        }
+      }
     }
-  } else {
-    name <- label
   }
   target <- .target(object, name, standardized, component = component, keep_reference = level)
   map <- target$weights
   if (level) {
-    matcher <- .level_selector(target$term, level_name, rownames(map), target$aliases)
+    matcher <- .level_selector(target$term, level_name, rownames(map), target$aliases,
+                               cells = target$cells, raw_selector = raw_sel)
     target$weights <- .contrast_row(map, matcher)
   } else {
     if (nrow(map) != 1L) .invalid("Use a named factor level.")
@@ -205,8 +308,28 @@
   text <- trimws(text)
   context <- .inference_context(object)
   if (!is.null(context$component_scale) && !is.null(.scale_reference(context, text))) return(label(text))
-  if (grepl("^\\((mu|log_tau)\\) ", text)) return(label(text))
-  if (.component_coordinate(context$mv, text) %in% .scalar_catalog(context) || !is.null(.random_id(context, text))) return(label(text))
+  text_canon <- .component_coordinate(context$mv, text)
+  text_stripped <- .label_strip_mu(text_canon)
+  if (text_stripped %in% .scalar_catalog(context) ||
+      text %in% names(.component_scale_local_map(context)) ||
+      text_stripped %in% names(.component_scale_local_map(context)) ||
+      !is.null(.random_id(context, text))) {
+    return(label(text))
+  }
+  has_arith <- length(tryCatch(BayesTools::bt_tokens(text, "[+\\-*/]", outside = TRUE)$op,
+                               error = function(e) character(0))) > 0L
+  if (!has_arith && grepl("^\\((mu|log_tau)\\) ", text)) return(label(text))
+  if (has_arith && grepl("\\((mu|log_tau)\\)\\s+", text)) {
+    br <- '\\[(?:"(?:\\\\.|[^"\\\\])*"|[^][])*\\]'
+    id_seg <- paste0('[[:alpha:]_.][[:alnum:]_.]*(?:', br, ')?')
+    pat <- paste0('(?<!`)\\((?:mu|log_tau)\\)\\s+', id_seg,
+                  '(?:\\s*:\\s*', id_seg, ')*(?:\\{[1-9][0-9]*\\})?')
+    at <- gregexpr(pat, text, perl = TRUE)
+    toks <- regmatches(text, at)[[1L]]
+    if (length(toks)) {
+      regmatches(text, at) <- list(paste0("\u0060", toks, "\u0060"))
+    }
+  }
   tryCatch(BayesTools::bt_affine(text, label, .affine_scale, .affine_sum,
     calls=c("tau","tau2","tau2_prop","tau_mult","tau2_mult","rho","rho_total")),
     BayesTools_hypothesis_statement = function(e) {
@@ -587,8 +710,13 @@
   } else {
     target <- parse_side(terms[1L])
     right <- parse_side(terms[2L])
-    label <- terms[1L]
-    if (!length(target$weights) && length(right$weights)) label <- terms[2L]
+    label <- if (length(target$weights) && length(right$weights)) {
+      paste(terms[1L], "-", terms[2L])
+    } else if (!length(target$weights) && length(right$weights)) {
+      terms[2L]
+    } else {
+      terms[1L]
+    }
     target <- .affine_sum(target, .affine_scale(right, -1))
     bounds <- -target$offset
   }
@@ -642,6 +770,7 @@
   }
   piece <- list(label = lhs, kind = kind, parameter = label, component = target$component,
                 direction = target$weights / pivot, groups = groups,
+                condition_text = target$condition_text,
                 range = range, inclusive = inclusive,
                 pivot = pivot, target = target,
                 raw_range = raw_range, raw_inclusive = raw_inclusive,
@@ -906,7 +1035,7 @@
          paste0(if (indirect) "transitive ", "Savage-Dickey (", point$method, ")")
        } else if ("unconstrained" %in% c(left$label, right$label)) "encompassing prior" else "prior-posterior odds",
        error = .evidence_error_pct(left, right),
-       groups = target$groups, event = target$event, alternative = left$label, null = right$label,
+       groups = target$groups, condition_text = target$condition_text, event = target$event, alternative = left$label, null = right$label,
        prior_prob_alt = left[["p"]], posterior_prob_alt = left[["q"]],
        prior_prob_null = right[["p"]], posterior_prob_null = right[["q"]],
        prior_density = point$prior_density, posterior_density = point$posterior_density,
@@ -950,7 +1079,13 @@
   requested <- .target(object, target_name, standardized, component = target_component, keep_reference = TRUE)
   labels <- rownames(requested$weights)
   if (!length(labels)) return(NULL)
-  replacement <- sub("^[^[]+", name, labels)
+  prefix_str <- ""
+  if (startsWith(name, "(mu) ")) prefix_str <- "(mu) "
+  else if (startsWith(name, "(log_tau) ")) prefix_str <- "(log_tau) "
+  else if (startsWith(name, "scale:")) prefix_str <- "scale:"
+  else if (startsWith(name, "log_tau_") && !name %in% terms) prefix_str <- "log_tau_"
+  else if (startsWith(name, "mu_") && !name %in% terms) prefix_str <- "mu_"
+  replacement <- paste0(prefix_str, labels)
   display_token <- if (quoted) paste0("\u0060", replacement, "\u0060") else replacement
   values <- vapply(display_token, function(label) {
     comparisons <- vapply(operands, function(part) {
@@ -1058,147 +1193,295 @@
         BayesTools_linear_target_unavailable = missing, BayesTools_hypothesis_ordinate = missing)
     }
   }
-  format_rows <- function(tests) {
-    .format_tests(tests, conditional, logBF, BF01, densities, probabilities, methods)
+  format_rows <- function(tests, id, title, comp) {
+    .format_tests(tests, conditional, logBF, BF01, densities, probabilities, methods,
+                  id = id, title = title, component = comp)
   }
-  main <- format_rows(do.call(c, unname(lapply(batches, "[[", "tests"))))
+  main <- format_rows(do.call(c, unname(lapply(batches, "[[", "tests"))),
+                      id = "hypothesis", title = NULL, comp = "hypothesis")
   pairs <- do.call(c, unname(lapply(batches, "[[", "pairs")))
-  if (length(pairs)) attr(main, "pairwise") <- format_rows(pairs)
+  if (length(pairs)) {
+    pw <- format_rows(pairs, id = "hypothesis/pairwise", title = "Pairwise comparisons",
+                      comp = "hypothesis/pairwise")
+    out_set <- BayesTools::bt_table_set(
+      tables = list("hypothesis" = main, "hypothesis/pairwise" = pw),
+      id = "BayesTools_hypothesis_BF",
+      metadata = list(density_diagnostics = main$metadata$density_diagnostics)
+    )
+    class(out_set) <- c("BayesTools_hypothesis_BF", class(out_set))
+    return(out_set)
+  }
+  class(main) <- c("BayesTools_hypothesis_BF", class(main))
   main
 }
 
-.format_tests <- function(tests, conditional, logBF, BF01, densities, probabilities, methods) {
-  column <- function(id, fallback = NA_real_) {
-    vapply(tests, function(result) if (is.null(result[[id]])) fallback else result[[id]],
+.format_tests <- function(tests, conditional, logBF, BF01, densities, probabilities, methods,
+                          id = "hypothesis", title = NULL, component = "hypothesis") {
+  column <- function(fld, fallback = NA_real_) {
+    vapply(tests, function(result) if (is.null(result[[fld]])) fallback else result[[fld]],
            fallback, USE.NAMES = FALSE)
   }
-  table <- data.frame(Alternative = column("alternative", ""), Null = column("null", ""),
-                      stringsAsFactors = FALSE)
-  log_values <- column("log_bf") * if (BF01) -1 else 1
-  label <- paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")
-  table$BF <- if (logBF) log_values else exp(log_values)
-  table$BF_error <- column("error")
-  table[[label]] <- table$BF
-  table$component <- column("component", "")
-  table$parameter <- column("parameter", "")
-  table$warning <- column("warning", NA_character_)
+  raw_log_bf10 <- column("log_bf")
+  log_values <- raw_log_bf10 * if (BF01) -1 else 1
+  export_bf <- paste0(if (logBF) "log", if (BF01) "BF01" else "BF10")
+  bf_title <- if (logBF) paste0("log(", if (BF01) "BF01" else "BF10", ")") else if (BF01) "BF01" else "BF10"
+
+  df <- data.frame(
+    warning = column("warning", NA_character_),
+    Alternative = column("alternative", ""),
+    Null = column("null", ""),
+    BF = if (logBF) log_values else exp(log_values),
+    BF_error = column("error"),
+    stringsAsFactors = FALSE, check.names = FALSE
+  )
+  col_specs <- list(
+    BayesTools::bt_column_spec("warning", "warning", type = "string", visible = FALSE),
+    BayesTools::bt_column_spec("Alternative", "Alternative:", type = "string"),
+    BayesTools::bt_column_spec("Null", "Null:", type = "string"),
+    BayesTools::bt_column_spec(
+      "BF", bf_title, type = "bf",
+      bf = list(kind = "hypothesis", direction = if (BF01) "01" else "10",
+                scale = if (logBF) "log" else "linear"),
+      export_name = export_bf
+    ),
+    BayesTools::bt_column_spec("BF_error", "error%(BF)", type = "percent")
+  )
   if (densities) {
-    table$prior_density <- column("prior_density")
-    table$posterior_density <- column("posterior_density")
+    df$prior_density <- column("prior_density")
+    df$posterior_density <- column("posterior_density")
+    col_specs <- c(col_specs, list(
+      BayesTools::bt_column_spec("prior_density", "prior_density", type = "number"),
+      BayesTools::bt_column_spec("posterior_density", "posterior_density", type = "number")
+    ))
   }
   if (probabilities) {
     for (field in c("prior_prob_alt", "posterior_prob_alt", "prior_prob_null", "posterior_prob_null")) {
-      table[[field]] <- column(field)
+      df[[field]] <- column(field)
+      col_specs[[length(col_specs) + 1L]] <- BayesTools::bt_column_spec(field, field, type = "prob")
     }
   }
-  if (methods) table$method <- column("method", "")
-  attr(table, "bf_label") <- label
-  attr(table, "raw_log_BF") <- column("log_bf")
-  attr(table, "raw_BF") <- exp(column("log_bf"))
-  attr(table, "density_rows") <- unname(lapply(tests, function(x) x$diagnostics))
-  attr(table, "density_diagnostics") <- do.call(rbind, attr(table, "density_rows"))
-  if (conditional) {
-    attr(table, "footnotes") <- vapply(tests, function(test) {
+  if (methods) {
+    df$method <- column("method", "")
+    col_specs[[length(col_specs) + 1L]] <- BayesTools::bt_column_spec("method", "method", type = "string")
+  }
+
+  n_rows <- nrow(df)
+  row_ids <- paste0(id, ":", seq_len(n_rows))
+  param_col <- column("parameter", "")
+  rows_df <- data.frame(
+    id = row_ids,
+    component = rep(component, n_rows),
+    parameter = param_col,
+    label = as.character(seq_len(n_rows)),
+    role = rep("hypothesis", n_rows),
+    target = column("component", ""),
+    stringsAsFactors = FALSE
+  )
+
+  cells_df <- if (n_rows) {
+    data.frame(
+      row_id = row_ids,
+      column = rep("BF", n_rows),
+      bound_operator = rep(NA_character_, n_rows),
+      status = ifelse(is.na(df$BF), "unavailable", "ok"),
+      reason = rep(NA_character_, n_rows),
+      log_bf10 = raw_log_bf10,
+      stringsAsFactors = FALSE
+    )
+  } else NULL
+
+  dens_rows <- unname(lapply(tests, function(x) {
+    d <- x$diagnostics
+    if (is.data.frame(d)) as.data.frame(unclass(d), stringsAsFactors = FALSE, check.names = FALSE) else NULL
+  }))
+  dens_diag <- do.call(rbind, Filter(Negate(is.null), dens_rows))
+  if (is.data.frame(dens_diag)) rownames(dens_diag) <- NULL
+
+  fn_list <- list()
+  if (conditional && n_rows) {
+    fn_texts <- vapply(tests, function(test) {
       if (is.null(test$event)) return("")
-      text <- if (length(test$groups) == 1L) "its inclusion" else "inclusion of at least one of the contributing terms"
+      text <- if (!is.null(test$condition_text) && nzchar(test$condition_text)) {
+        test$condition_text
+      } else if (length(test$groups) == 1L) {
+        "its inclusion"
+      } else {
+        "inclusion of at least one of the contributing terms"
+      }
       sprintf("%s: conditional on %s (posterior probability %.3f).",
               paste(test$groups, collapse = ", "), text, mean(test$event))
     }, "", USE.NAMES = FALSE)
+    for (k in which(nzchar(fn_texts))) {
+      fn_list[[length(fn_list) + 1L]] <- list(text = fn_texts[k], row_ids = row_ids[k])
+    }
   }
-  class(table) <- c("BayesTools_hypothesis_BF","data.frame")
-  table
+  warn_notes <- .format_hypothesis_notes(df, dens_rows, row_ids = row_ids)
+
+  BayesTools::bt_table(
+    id = id,
+    data = df,
+    columns = col_specs,
+    rows = rows_df,
+    title = title,
+    component = component,
+    cells = cells_df,
+    footnotes = fn_list,
+    warnings = warn_notes,
+    metadata = list(
+      show_row_names = FALSE,
+      bf_label = export_bf,
+      raw_log_BF = raw_log_bf10,
+      raw_BF = exp(raw_log_bf10),
+      density_rows = dens_rows,
+      density_diagnostics = dens_diag
+    )
+  )
 }
 
-# A row may contribute no likelihood-aware ordinate, one point, or both
-# sides of a comparison. Preserve that grouping on repeated row indices.
-`[.BayesTools_hypothesis_BF` <- function(x, i, j, ..., drop) {
-  count <- nargs() - !missing(drop)
-  result <- NextMethod("[")
-  if (!is.data.frame(result)) return(result)
-  rows <- seq_len(nrow(x))
-  if (count > 2L && !missing(i)) {
-    if (is.character(i)) names(rows) <- rownames(x)
-    rows <- unname(rows[i])
+`$.BayesTools_hypothesis_BF` <- function(x, name) {
+  if (inherits(x, "bt_table_set")) {
+    if (name %in% c("schema", "version", "id", "title", "subtitle", "tables", "footnotes", "warnings", "metadata")) {
+      return(.subset2(x, name))
+    }
+    tbls <- .subset2(x, "tables")
+    if (identical(name, "pairwise")) return(tbls[["hypothesis/pairwise"]])
+    if (name %in% names(tbls)) return(tbls[[name]])
+    main <- tbls[["hypothesis"]]
+    if (!is.null(main)) return(`[[`(main, name))
+    return(NULL)
   }
-  label <- attr(x, "bf_label", exact = TRUE)
-  has_bf <- any(c("BF", label) %in% names(result))
-  attr(result, "bf_label") <- if (has_bf) label
-  for (field in c("raw_BF", "raw_log_BF")) {
-    attr(result, field) <- if (has_bf) attr(x, field, exact = TRUE)[rows]
+  NextMethod("$")
+}
+
+`[[.BayesTools_hypothesis_BF` <- function(x, i, ...) {
+  if (inherits(x, "bt_table_set") && ...length() == 0L && is.character(i) && length(i) == 1L) {
+    if (i %in% c("schema", "version", "id", "title", "subtitle", "tables", "footnotes", "warnings", "metadata")) {
+      return(.subset2(x, i))
+    }
+    tbls <- .subset2(x, "tables")
+    if (identical(i, "pairwise")) return(tbls[["hypothesis/pairwise"]])
+    if (i %in% names(tbls)) return(tbls[[i]])
+    main <- tbls[["hypothesis"]]
+    if (!is.null(main)) return(`[[`(main, i))
   }
-  records <- attr(x, "density_rows", exact = TRUE)[rows]
-  attr(result, "density_rows") <- records
-  attr(result, "density_diagnostics") <- do.call(rbind, records)
-  attr(result, "footnotes") <- attr(x, "footnotes", exact = TRUE)[rows]
-  if (!identical(rows, seq_len(nrow(x)))) attr(result, "pairwise") <- NULL
-  result
+  NextMethod("[[")
+}
+
+`[.BayesTools_hypothesis_BF` <- function(x, i, j, ..., drop = TRUE) {
+  tbl <- if (inherits(x, "bt_table_set")) .subset2(x, "tables")[["hypothesis"]] else x
+  n_args <- nargs() - !missing(drop)
+  if (n_args == 2L && !missing(i)) {
+    row_arg <- NULL
+    col_arg <- i
+    keep_table <- TRUE
+  } else {
+    row_arg <- if (missing(i)) NULL else i
+    col_arg <- if (missing(j)) NULL else j
+    keep_table <- is.null(col_arg) || !isTRUE(drop) || length(col_arg) > 1L
+  }
+  if (keep_table) {
+    sub <- tryCatch(BayesTools::bt_table_subset(tbl, i = row_arg, j = col_arg),
+                    BayesTools_table_error = function(e) NULL)
+    if (!is.null(sub)) {
+      class(sub) <- c("BayesTools_hypothesis_BF", "bt_table")
+      return(sub)
+    }
+  }
+  df <- .subset2(tbl, "data")
+  rownames(df) <- make.unique(.subset2(tbl, "rows")$label)
+  if (n_args == 2L && !missing(i)) return(df[i])
+  if (missing(drop)) {
+    if (missing(i) && missing(j)) return(df[, , drop = FALSE])
+    if (missing(i)) return(df[, j])
+    if (missing(j)) return(df[i, , drop = FALSE])
+    return(df[i, j])
+  }
+  if (missing(i) && missing(j)) return(df[, , drop = drop])
+  if (missing(i)) return(df[, j, drop = drop])
+  if (missing(j)) return(df[i, , drop = drop])
+  df[i, j, drop = drop]
 }
 
 as.data.frame.BayesTools_hypothesis_BF <- function(x, row.names = NULL, optional = FALSE,
                                                    stringsAsFactors = FALSE, ...) {
   .no_dots(...)
-  # Preserve the short BF selector on the hypothesis object. A plain frame
-  # exports only the oriented column and includes requested pairwise rows.
-  frame <- function(table, component) {
-    n <- nrow(table)
-    columns <- unclass(table)
-    attributes(columns) <- list(names = names(columns))
-    label <- attr(table, "bf_label", exact = TRUE)
-    if ("BF" %in% names(columns) && length(label) && !label %in% names(columns)) {
-      names(columns)[names(columns) == "BF"] <- label
-    } else columns[["BF"]] <- NULL
-    names(columns) <- sub("^log_BF", "logBF", names(columns))
-    if ("component" %in% names(columns)) columns$component <- rep(component, n)
-    leading <- intersect(
-      c("component", "parameter", "warning", "Alternative", "Null",
-        "BF10", "BF01", "logBF10", "logBF01", "BF_error"),
-      names(columns)
-    )
-    columns <- columns[c(leading, setdiff(names(columns), leading))]
-    as.data.frame(columns, optional = optional, stringsAsFactors = FALSE)
+  .flag(stringsAsFactors, "stringsAsFactors")
+  df <- NextMethod("as.data.frame")
+  if (!optional) names(df) <- make.names(names(df), unique = TRUE)
+  if (stringsAsFactors) {
+    for (id in names(df)) if (is.character(df[[id]])) df[[id]] <- factor(df[[id]])
   }
-  out <- frame(x, "hypothesis")
-  pairwise <- attr(x, "pairwise", exact = TRUE)
-  if (!is.null(pairwise)) out <- rbind(out, frame(pairwise, "hypothesis/pairwise"))
-  rownames(out) <- row.names
+  df
+}
+
+.format_hypothesis_notes <- function(raw, density_rows = NULL, row_ids = NULL) {
+  n <- nrow(raw)
+  if (n == 0L) return(list())
+  known_prec <- c(
+    "high error%(BF)", "low ESS", "largest contribution at least 20%",
+    "fewer than 100 finite contributions", "check normalization stability",
+    "marginal proposal used for an unidentified conditional fit",
+    "precision target missed (extend MCMC sampling)",
+    "precision target missed (increase density_control$samples)"
+  )
+  out <- list()
+  has_pair_cols <- all(c("Alternative", "Null") %in% names(raw))
+  has_err <- "BF_error" %in% names(raw)
+  has_warn <- "warning" %in% names(raw)
+  for (i in seq_len(n)) {
+    rid <- if (!is.null(row_ids) && length(row_ids) >= i) row_ids[i] else character(0)
+    comp <- if (has_pair_cols) paste(raw$Alternative[i], "vs", raw$Null[i]) else paste("Row", i)
+    d_i <- if (is.list(density_rows) && length(density_rows) >= i) density_rows[[i]] else NULL
+    has_ord <- is.data.frame(d_i) && nrow(d_i) > 0L
+    row_prec <- character()
+    row_other <- character()
+    if (has_warn && !is.na(raw$warning[i]) && nzchar(raw$warning[i])) {
+      parts <- trimws(strsplit(raw$warning[i], ";", fixed = TRUE)[[1L]])
+      for (pt in parts) {
+        if (!nzchar(pt)) next
+        tokens <- trimws(strsplit(pt, ",", fixed = TRUE)[[1L]])
+        if (all(tokens %in% known_prec)) {
+          row_prec <- c(row_prec, tokens)
+        } else {
+          row_other <- c(row_other, pt)
+        }
+      }
+    }
+    if (has_err && is.finite(raw$BF_error[i]) && raw$BF_error[i] >= 5) {
+      row_prec <- unique(c("high error%(BF)", row_prec))
+    } else {
+      row_prec <- unique(row_prec)
+    }
+    if (length(row_prec)) {
+      all_used <- has_ord && "all_rows_used" %in% names(d_i) && isTRUE(all(d_i$all_rows_used))
+      remedy <- if (has_ord && !all_used) {
+        "Increase 'samples' in 'density_control' or draw more MCMC samples."
+      } else {
+        "Draw more MCMC samples for higher precision."
+      }
+      txt <- paste0("Note: Check precision for ", comp, " (", paste(row_prec, collapse = ", "), "). ", remedy)
+      out[[length(out) + 1L]] <- list(
+        text = txt,
+        row_ids = rid,
+        columns = if (length(rid)) "BF" else character(0)
+      )
+    }
+    for (oth in unique(row_other)) {
+      out[[length(out) + 1L]] <- list(text = oth, row_ids = rid, columns = character(0))
+    }
+  }
   out
 }
 
-print.BayesTools_hypothesis_BF <- function(x, digits = 3L, scientific = TRUE, ...) {
-  digits <- .validate_digits(digits)
+print.BayesTools_hypothesis_BF <- function(x, digits = NULL, scientific = TRUE, ...) {
+  digits <- .validate_digits(digits, allow_null = TRUE)
   .flag(scientific, "scientific")
   dots <- .check_print_dots(list(...), summary_args = c("logBF", "BF01", "conditional"))
   na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
-  raw <- unclass(x)
-  attributes(raw) <- list(names = names(raw), row.names = attr(x, "row.names"), class = "data.frame")
-  label <- attr(x, "bf_label", exact = TRUE)
-  oriented <- intersect(c("BF10", "BF01", "log_BF10", "log_BF01"), names(raw))
-  bf_cols <- if (length(oriented)) oriented else intersect("BF", names(raw))
-  default_cols <- c("Alternative", "Null", bf_cols, "BF_error",
-                    "prior_prob_alt", "posterior_prob_alt",
-                    "prior_prob_null", "posterior_prob_null",
-                    "prior_density", "posterior_density", "method")
-  keep <- intersect(default_cols, names(raw))
-  if (!length(keep) && ncol(raw) > 0L) keep <- names(raw)
-  tab <- raw[, keep, drop = FALSE]
-  if ("BF" %in% names(tab) && !is.null(label) && nzchar(label)) {
-    names(tab)[names(tab) == "BF"] <- label
-  }
-  display <- .format_robma_table(tab, digits = digits, rename = TRUE, bf_inclusion = FALSE,
-                                 scientific = scientific, na = na_str)
-  if ("Alternative" %in% names(display)) names(display)[names(display) == "Alternative"] <- "Alternative:"
-  if ("Null" %in% names(display)) names(display)[names(display) == "Null"] <- "Null:"
-  .print_formatted_table(display, default_row_names = FALSE, dots = dots)
-  warns <- if ("warning" %in% names(raw)) unique(raw$warning[!is.na(raw$warning) & nzchar(raw$warning)]) else character()
-  if (length(warns)) cat(warns, sep = "\n")
-  footnotes <- attr(x, "footnotes", exact = TRUE)
-  footnotes <- unique(footnotes[!is.na(footnotes) & nzchar(footnotes)])
-  if (length(footnotes)) cat(footnotes, sep = "\n")
-  pairwise <- attr(x, "pairwise", exact = TRUE)
-  if (!is.null(pairwise)) {
-    cat("\nPairwise comparisons\n")
-    do.call(print, c(list(pairwise, digits = digits, scientific = scientific), dots))
-  }
+  dots$na.print <- NULL
+  cls <- if (inherits(x, "bt_table_set")) "bt_table_set" else "bt_table"
+  printer <- utils::getS3method("print", cls)
+  do.call(printer, c(list(x, digits = digits, scientific = scientific, na.print = na_str), dots))
   invisible(x)
 }
 
@@ -1278,7 +1561,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
   random <- intersect(c("rho", a$mv$structure$cor_id), names(a$fit$model$priors))
   if (!standardized) random <- random[!vapply(random, function(id) .transformed_correlation(a, id), logical(1))]
   component_ids <- unlist(lapply(a$component_scale$roots, function(root) {
-    unique(sub("\\[[0-9]+\\]$", "", root$ids))
+    unique(BayesTools::bt_term_label(sub("\\[[0-9]+\\]$", "", root$ids)))
   }), use.names = FALSE)
   scale_terms <- setdiff(unique(a$scale$terms), "intercept")
   loc_terms <- unique(a$design$terms)
@@ -1304,6 +1587,19 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     term <- entry$term
     alias <- entry$alias
     scale <- entry$scale
+    tau_unavail <- NULL
+    if (identical(term, "tau") && !identical(entry$comp, "mods") && !is.null(.allocation_axis(a))) {
+      tau_unavail <- tryCatch({
+        .allocation_cases(a, .allocation_axis(a), "tau_total")
+        NULL
+      }, RoBMA_density_method_unavailable = function(e) conditionMessage(e))
+    }
+    if (!is.null(tau_unavail)) {
+      return(data.frame(alias = alias, parameter = term, component = "random", term = term,
+                        bracket = FALSE, point_test = FALSE, direction_test = FALSE,
+                        contrast_test = NA, point_test_methods = "",
+                        contrast_test_methods = NA_character_, reason = tau_unavail))
+    }
     target <- .target(object, term, standardized, component = entry$comp)
     design <- if (!is.null(target$design)) target$design else if (scale) a$scale else a$design
     factors <- intersect(strsplit(target$term, ":", fixed = TRUE)[[1L]], names(design$levels))
@@ -1335,7 +1631,9 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
   })
   extra <- setdiff(.scalar_catalog(a), terms)
   for (name in extra) {
-    t <- tryCatch(.scalar_target(a, name, standardized), RoBMA_density_method_unavailable = function(e) NULL,
+    t <- tryCatch(.scalar_target(a, name, standardized),
+                  RoBMA_density_method_unavailable = function(e) NULL,
+                  RoBMA_unavailable = function(e) NULL,
                   BayesTools_linear_target_unavailable = function(e) NULL)
     if (is.null(t)) next
     cont <- any(vapply(t$cases, function(s) {
@@ -1349,9 +1647,11 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
       methods <- c("KDE","normal")
     }
     point <- cont && !nested_nonbeta
-    selector <- if (t$component == "random" && grepl(": ", name, fixed = TRUE)) paste0("(mu) ", name) else name
-    result[[length(result) + 1L]] <- data.frame(alias = name, parameter = selector, component = t$component,
-      term = name, bracket = FALSE, point_test = point, direction_test = cont, contrast_test = NA,
+    pub_name <- .component_coordinate(a$mv, name, public = TRUE)
+    has_owner <- !is.null(.parse_parameter_ref(pub_name)$owner)
+    selector <- if (t$component == "random" && has_owner) paste0("(mu) ", pub_name) else pub_name
+    result[[length(result) + 1L]] <- data.frame(alias = pub_name, parameter = selector, component = t$component,
+      term = pub_name, bracket = FALSE, point_test = point, direction_test = cont, contrast_test = NA,
       point_test_methods = if (point) paste(methods, collapse = ", ") else "",
       contrast_test_methods = NA_character_, reason = if (nested_nonbeta) "Only regions are available for this nested variance allocation." else if (cont) "" else "The quantity is fixed.")
   }

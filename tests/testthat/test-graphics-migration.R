@@ -18,7 +18,13 @@ test_that("a marginal prior overlay and all mixed spikes use the displayed proba
     expect_equal(layer$payload, graphics::lines(obj, "g", prior = TRUE, as_data = TRUE))
     expect_equal(prepare_plot(obj, "lines", "g")$payload, graphics::lines(obj, "g", as_data = TRUE))
     expect_equal(layer$payload$spikes$mass, panel$payload$prior$spikes$mass)
-    main <- draw_plot(panel, "ggplot", ylim = c(0, 9))
+    main_auto <- draw_plot(panel, "ggplot", ylim = c(0, 9))
+    ratio_auto <- attr(main_auto, "bt_spike_ratio")
+    built_auto <- ggplot2::ggplot_build(main_auto)$data
+    segments_auto <- Filter(function(x) "yend" %in% names(x), built_auto)
+    expect_equal(segments_auto[[1L]]$yend, panel$payload$prior$spikes$mass * ratio_auto)
+    expect_equal(segments_auto[[2L]]$yend, panel$payload$spikes$mass * ratio_auto)
+    main <- draw_plot(panel, "ggplot", ylim = c(0, 9), ylim2 = c(0, 1))
     built <- ggplot2::ggplot_build(main)$data
     segments <- Filter(function(x) "yend" %in% names(x), built)
     expect_equal(segments[[1L]]$yend, panel$payload$prior$spikes$mass * 9)
@@ -28,6 +34,20 @@ test_that("a marginal prior overlay and all mixed spikes use the displayed proba
     layers <- ggplot2::ggplot_build(main + extra)$data
     expect_equal(layers[[length(layers)]]$yend, layer$payload$spikes$mass * 9)
   }
+  # Base mixed-density overlay must match BayesTools' resolved automatic spike ratio
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  plot(fit, "mu", prior = TRUE)
+  st_host <- BayesTools::bt_device_state()
+  expect_true(!is.null(st_host) && is.finite(st_host$ratio) && st_host$ratio > 0)
+  seen_y1 <- numeric(0)
+  testthat::local_mocked_bindings(
+    arrows = function(x0, y0, x1, y1, ...) { seen_y1 <<- c(seen_y1, y1); invisible(NULL) },
+    .package = "graphics"
+  )
+  graphics::lines(fit, "mu", col = "blue")
+  p_mu <- prepare_plot(fit, "lines", "mu")$payload
+  expect_equal(seen_y1, p_mu$spikes$mass * st_host$ratio, tolerance = 1e-10)
   expect_error(prepare_plot(m, "lines", "g", prior = TRUE, density_method = "KDE"),
                class = "RoBMA_plot_data_error")
 })

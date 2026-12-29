@@ -1,4 +1,4 @@
   implementation        mu     omega total_random_sd
 1        metafor 0.4592574 0.6599834       0.6203236
-2      bselmodel 0.4508065 0.6729868       0.6181447
-3   bselmodel.mv 0.4508065 0.6729868       0.6181447
+2      bselmodel 0.4516751 0.6731451       0.6185749
+3   bselmodel.mv 0.4516751 0.6731451       0.6185749

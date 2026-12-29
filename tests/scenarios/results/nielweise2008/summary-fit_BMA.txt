@@ -3,16 +3,16 @@ Bayesian Model-Averaged Random-Effects Model (k = 9)
 
 Component Inclusion
               Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
-Effect              0.500       0.681        2.133                4.348
-Heterogeneity       0.500       0.593        1.457                3.495
+Effect              0.500       0.679        2.113                4.070
+Heterogeneity       0.500       0.593        1.459                3.328
 
 Estimates
       Mean    SD  0.025    0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-mu  -0.304 0.276 -0.855 -0.310 0.000     0.00555          0.020 2470 1.003
-tau  0.230 0.265  0.000  0.134 0.840     0.00538          0.020 2422 1.001
+mu  -0.300 0.275 -0.853 -0.306 0.000     0.00499          0.018 3026 1.001
+tau  0.228 0.261  0.000  0.136 0.829     0.00505          0.019 2674 1.000
 
 Conditional Estimates
       Mean    SD  0.025    0.5  0.975
-mu  -0.446 0.219 -0.900 -0.440 -0.030
-tau  0.388 0.239  0.020  0.365  0.920
+mu  -0.441 0.220 -0.893 -0.432 -0.030
+tau  0.384 0.234  0.022  0.364  0.895
 

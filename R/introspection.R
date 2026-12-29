@@ -19,8 +19,9 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
     BF_target = NA_character_, BF_complement = NA_character_, stringsAsFactors = FALSE)
 }
 
-.interpret_text <- function(records, digits, averaged, scientific = TRUE) {
-  format_value <- function(x) formatC(x, format = "f", digits = digits)
+.interpret_text <- function(records, digits = NULL, averaged, scientific = TRUE) {
+  d_est <- if (is.null(digits)) 3L else digits
+  format_value <- function(x) formatC(x, format = "f", digits = d_est)
   vapply(seq_len(nrow(records)), function(i) {
     r <- records[i, ]
     if (r$kind == "header") return(r$text)
@@ -60,7 +61,7 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
 
 interpret.brma <- function(object, output_measure = NULL, transform = NULL, conditional = FALSE,
                            scope = "core", probs = c(.025, .975), central = NULL,
-                           priors = FALSE, digits = 3, scientific = TRUE, ...) {
+                           priors = FALSE, digits = NULL, scientific = TRUE, ...) {
   a <- .analysis(object)
   dots <- list(...)
   if (length(dots)) {
@@ -93,7 +94,7 @@ interpret.brma <- function(object, output_measure = NULL, transform = NULL, cond
   scope <- unique(scope)
   if (length(.estimate_probs(probs)) != 2L) .invalid("Choose two distinct interval probabilities.")
   probs <- sort(probs)
-  digits <- .validate_digits(digits)
+  digits <- .validate_digits(digits, allow_null = TRUE)
   .flag(scientific, "scientific")
   effect_mode <- is.null(central) && identical(toupper(transform), "EXP")
   central <- if (is.null(central)) "mean" else match.arg(central, c("mean", "median"))
@@ -106,8 +107,21 @@ interpret.brma <- function(object, output_measure = NULL, transform = NULL, cond
   for (section in intersect(c("components", "moderators", "scale", "bias"), scope)) {
     table <- switch(section, moderators = summary$inclusion_mods, scale = summary$inclusion_scale,
                     summary$inclusion_components)
-    if (!length(table) || (section == "bias" && "components" %in% scope)) next
+    if (!inherits(table, "bt_table") || !nrow(table) || (section == "bias" && "components" %in% scope)) next
+    r_df <- BayesTools::bt_table_rows(table)
+    c_df <- BayesTools::bt_table_cells(table)
+    bounds_vec <- rep(NA_character_, nrow(table))
+    if (nrow(c_df)) {
+      sub_c <- c_df[c_df$column == "inclusion_BF" & !is.na(c_df$bound_operator), , drop = FALSE]
+      if (nrow(sub_c)) {
+        pos <- match(sub_c$row_id, r_df$id)
+        ok <- !is.na(pos)
+        bounds_vec[pos[ok]] <- sub_c$bound_operator[ok]
+      }
+    }
     for (i in seq_len(nrow(table))) {
+      pr_i <- as.numeric(table$prior_prob[i])
+      if (is.na(pr_i) || pr_i <= 0 || pr_i >= 1) next
       row <- rownames(table)[i]
       if (section == "bias" && row != "Publication Bias") next
       type <- if (section == "moderators") "location" else section
@@ -116,12 +130,11 @@ interpret.brma <- function(object, output_measure = NULL, transform = NULL, cond
       } else paste(type, "term", row)
       item <- if (section %in% c("components", "bias")) key(tolower(row)) else
         paste0(type, "_inclusion.", key(row))
-      bound <- attr(table$inclusion_BF, "bound_operator")
       rows[[length(rows) + 1L]] <- .interpret_record(section, item, "evidence",
         source = paste0(type, "_tests"), row = row, label = label,
         bf = as.numeric(table$inclusion_BF[i]),
         name = switch(row, Effect = "BF10", Heterogeneity = "BFrf", "Publication Bias" = "BFpb", "BF"),
-        bound = if (length(bound)) bound[i] else NA_character_)
+        bound = bounds_vec[i])
     }
   }
   estimate <- function(x, item, label, parameter, source, section = "estimates", center = central,
@@ -141,13 +154,25 @@ interpret.brma <- function(object, output_measure = NULL, transform = NULL, cond
                     if (identical(toupper(transform), "EXP")) measure else paste("log", measure))
     rows[[length(rows) + 1L]] <- estimate(pooled, "effect", "Pooled effect", units, "pooled_effect",
       center = if (effect_mode) "mode" else central, event = "effect")
-    tau <- pooled_heterogeneity(object, probs = probs, conditional = conditional)
-    if (!inherits(tau, "brma_samples_list")) tau <- list(heterogeneity = tau)
-    for (id in names(tau)) {
-      item <- if (length(tau) == 1L) "heterogeneity" else paste("heterogeneity", key(id), sep = ".")
-      label <- if (length(tau) == 1L) "Pooled heterogeneity" else paste("Pooled heterogeneity for", id)
-      rows[[length(rows) + 1L]] <- estimate(tau[[id]], item, label, "tau", "pooled_heterogeneity",
-                                           event = "heterogeneity")
+    tau_groups <- names(.sd_components(a, "all"))
+    tau_pub <- .component_labels(a$mv, tau_groups, "id")
+    if (length(tau_groups) == 1L) {
+      tau_val <- tryCatch(pooled_heterogeneity(object, probs = probs, conditional = conditional),
+                          RoBMA_input_error = function(e) numeric())
+      rows[[length(rows) + 1L]] <- estimate(tau_val, "heterogeneity", "Pooled heterogeneity", "tau",
+                                           "pooled_heterogeneity", event = "heterogeneity")
+    } else {
+      for (idx_t in seq_along(tau_groups)) {
+        id <- tau_pub[idx_t]
+        tau_val <- tryCatch(
+          pooled_heterogeneity(object, probs = probs, conditional = conditional, component = tau_groups[idx_t]),
+          RoBMA_input_error = function(e) numeric()
+        )
+        item <- paste("heterogeneity", key(id), sep = ".")
+        label <- paste("Pooled heterogeneity for", id)
+        rows[[length(rows) + 1L]] <- estimate(tau_val, item, label, "tau", "pooled_heterogeneity",
+                                             event = "heterogeneity")
+      }
     }
   }
   for (block in .summary_blocks(object, a, FALSE)) {
@@ -157,9 +182,22 @@ interpret.brma <- function(object, output_measure = NULL, transform = NULL, cond
     for (j in seq_along(block$labels)) {
       id <- block$labels[j]
       prefix <- switch(section, moderators = "Location", scale = "Scale", bias = "Publication-bias", "Allocation")
-      item <- if (section == "estimates") "rho" else paste0(key(tolower(prefix)), "_estimate.", key(id))
-      rows[[length(rows) + 1L]] <- estimate(block$values[index, j], item, paste(prefix, "estimate"),
-        id, paste0(section, "_estimates"), section, event = id)
+      target_tag <- if (section == "scale" && !is.null(block$scale_target) && nzchar(block$scale_target)) {
+        block$scale_target
+      } else if (section == "scale" && !is.null(block$root_label) && nzchar(block$root_label)) {
+        paste0("tau(", block$root_label, ")")
+      } else NULL
+      item <- if (section == "estimates") {
+        "rho"
+      } else if (!is.null(target_tag)) {
+        paste0("scale_estimate.", key(target_tag), ".", key(id))
+      } else {
+        paste0(key(tolower(prefix)), "_estimate.", key(id))
+      }
+      lbl_out <- if (!is.null(target_tag)) paste0(prefix, " estimate (", target_tag, ")") else paste(prefix, "estimate")
+      param_out <- if (!is.null(target_tag)) paste0(target_tag, ": ", id) else id
+      rows[[length(rows) + 1L]] <- estimate(block$values[index, j], item, lbl_out,
+        param_out, paste0(section, "_estimates"), section, event = param_out)
     }
   }
   records <- do.call(rbind, rows)
@@ -181,7 +219,6 @@ print.interpret.brma <- function(x, digits = NULL, scientific = NULL, ...) {
     txt <- as.character(x)
   } else {
     d <- if (is.null(digits)) attr(x, "digits", exact = TRUE) else .validate_digits(digits)
-    if (is.null(d)) d <- 3L
     sci <- if (is.null(scientific)) attr(x, "scientific", exact = TRUE) else .flag(scientific, "scientific")
     if (is.null(sci)) sci <- TRUE
     records <- attr(x, "records", exact = TRUE)

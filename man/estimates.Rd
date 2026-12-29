@@ -89,8 +89,12 @@ indicator combination. Use \code{TRUE} for varying slopes or scales.}
 The pooled effect averages the fitted locations within a posterior draw.
 Its predictive interval inverts the mixture of Normal distributions with
 these locations and the corresponding arithmetic means of the study SDs.
-Zero SDs contribute point masses. A heterogeneity summary instead gives the
-root mean square SD and the mean variance across rows.
+Zero SDs contribute point masses. Under location-scale models,
+\code{summary_heterogeneity()} reports the model-specification-based baseline
+heterogeneity matching \code{exp(intercept)} in \code{Scale} (while
+\code{pooled_heterogeneity()} reports the observed-sample average). For models
+without scale predictors, \code{summary_heterogeneity()} reports the root mean
+square SD and mean variance across rows.
 
 For a random formula with heterogeneous coefficients, the default pooled
 SD is the common scale anchor. To obtain the SD at the average coefficient

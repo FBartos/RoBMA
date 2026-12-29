@@ -1,6 +1,4 @@
 
 Pooled Effect Size (incidence rate ratio)
-    Mean Median 0.025 0.975 PI 0.025 PI 0.975
-mu 0.649  0.633 0.387 1.005    0.221    1.727
-Effect estimates are summarized on the incidence rate ratio scale using EXP on the log incidence rate ratio measure.
-
+    Mean    SD 0.025   0.5 0.975 PI 0.025 PI 0.5 PI 0.975
+mu 0.648 0.158 0.386 0.632 0.995    0.220  0.636    1.725

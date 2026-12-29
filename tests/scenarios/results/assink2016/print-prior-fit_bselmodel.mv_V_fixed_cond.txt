@@ -1,6 +1,4 @@
-mu:
-  Normal(0, 0.71)
-tau:
-  Spike(0)
+mu: Normal(0, 0.71)
+tau: Spike(0)
 bias:
-  omega[one-sided: .025] ~ CumDirichlet(1, 1)
+  one-sided weights (0.025): omega ~ CumDirichlet(1, 1)

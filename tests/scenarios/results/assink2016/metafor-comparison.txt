@@ -1,5 +1,5 @@
          model implementation intercept study_tau2 estimate_tau2 tau2_total
 1 correlated V        metafor 0.3618150 0.07044614     0.1507769  0.2212231
-2 correlated V          RoBMA 0.3580821 0.08098410     0.1511961  0.2321802
+2 correlated V          RoBMA 0.3544106 0.08101121     0.1512469  0.2322581
 3   diagonal V        metafor 0.4267994 0.18787022     0.1119921  0.2998623
-4   diagonal V          RoBMA 0.4148700 0.18758270     0.1140612  0.3016439
+4   diagonal V          RoBMA 0.4172900 0.18535164     0.1140265  0.2993782
