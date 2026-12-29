@@ -452,6 +452,19 @@
        hold = spec$sampler_policy$sampler.probabilities)
 }
 
+# Models of publication bias of independent estimates. Their weights, slopes,
+# heterogeneity and effects change together when the label changes. Sampled
+# random effects would have to follow the label as well.
+.bias_model_jumps <- function(spec, sites) {
+  policy <- spec$sampler_policy
+  roles <- vapply(sites, function(site) site$role, "")
+  if (!any(roles == "branch") || any(roles == "innovation") || spec$family != "normal" ||
+      policy$selection.sampler != "slice.coarse" || policy$sampler.joint == "off" ||
+      !policy$sampler.gates || length(policy$sampler.probabilities) ||
+      any(lengths(spec$selection$partition) > 1L)) return(NULL)
+  names(sites)
+}
+
 .declare_samplers <- function(spec, working = NULL) {
   policy <- spec$sampler_policy
   model <- spec$model
@@ -499,6 +512,7 @@
   sites <- .location_transport(spec,sites,groups,working)
   spec$model <- BayesTools::bt_sampler_program(model, groups, sites, gaussian = gaussian,
     effects = if (is.null(gaussian) && policy$sampler.joint != "off") .random_effect_moves(spec, working),
+    jumps = if (is.null(gaussian)) .bias_model_jumps(spec, sites),
     namespace = "RoBMA", modules = "RoBMA", inactive_likelihood_invariant = TRUE,
     branches = length(spec$bias$kind), grid = policy$selection.coarse_grid,
     rules = policy$selection.coarse_max_rules, min_acceptance = policy$selection.coarse_min_acceptance)
