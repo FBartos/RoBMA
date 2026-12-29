@@ -585,7 +585,7 @@ test_that("a single intercept with a scale regression keeps its own update", {
   expect_true(joint(brma, mods = ~ x))
   expect_true(joint(brma, cluster = quote(g)))
   expect_true(joint(bPET, effect_direction = "positive"))
-  expect_true(joint(BMA))
+  expect_true(joint(BMA, prior_heterogeneity_null = NULL))
 })
 
 test_that("the variance share of clusters is sampled apart in averaged regressions", {

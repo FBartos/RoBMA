@@ -175,7 +175,7 @@
     # All coefficient indicators are updated on the collapsed likelihood.
     # An eligible scalar SD, its gate and the share of the clusters can use
     # the same marginal target. With averaged moderators the share is sampled
-    # apart: each joint draw costs more and only the heterogeneity gains.
+    # apart: each joint draw costs more and only the share itself gains.
     share <- length(gaussian$innovations) && !(joint=="auto" && spec$averaged && spec$has_mods)
     extra <- names(sites)[terms %in% c("tau", if (share) "rho")]
     if (!is.null(spec$scale) || !all(extra %in% available) ||
@@ -483,7 +483,8 @@
        (policy$sampler.joint=="auto" && length(spec$y)<=800L))) {
     gaussian <- .gaussian_joint_plan(spec)
     # With a scale regression the heterogeneity stays outside the joint update.
-    # A single coefficient without clusters then has nothing to be joint with.
+    # One coefficient that is always included then has nothing to be joint with,
+    # unless there are clusters or a bias slope.
     if (policy$sampler.joint=="auto" && !is.null(spec$scale) && !spec$multilevel &&
         length(gaussian$nodes)==1L && !length(gaussian$groups) && is.null(gaussian$slope)) gaussian <- NULL
     if (!is.null(gaussian) && spec$multilevel) {
