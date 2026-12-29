@@ -345,6 +345,14 @@
   NULL
 }
 
+# tau(study) for the id tau_study of a random effect with a scale formula
+.scale_sd_label <- function(a, id) {
+  for (root in a$component_scale$roots) {
+    if (root$id == id) return(paste0("tau(", .scale_root_label(a, root), ")"))
+  }
+  id
+}
+
 # 'study: x' for the key scale:study:x, x for the key scale:x
 .scale_key_label <- function(a, key) {
   for (root in a$component_scale$roots) {

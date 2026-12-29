@@ -879,6 +879,9 @@ test_that("the scale coefficients of a random effect have one printed name in te
   averaged <- do.call(BMA.mv, c(list(quote(yi), quote(vi), scale = list(study = ~ x)), settings))
   expect_output(print(summary_models(averaged)), "Scale: study: x", fixed = TRUE)
   expect_true(all(c("(log_tau) study: x (inclusion)", "(log_tau) study: x") %in% names(coef(averaged))))
+  expect_identical(prepare_plot(averaged, "posterior", "tau(study)")$payload$xlab_default, "tau(study)")
+  expect_identical(prepare_plot(averaged, "posterior", "study: x")$payload$xlab_default, "Heterogeneity: study: x")
+  expect_true(all(c("tau(study)", "Scale: study: x") %in% prepare_plot(averaged, "models")$payload$cells$label))
   # Several pooled SDs keep the title of a single one
   expect_output(print(pooled_heterogeneity(fit)), "Pooled Heterogeneity\n", fixed = TRUE)
 })

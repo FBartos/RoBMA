@@ -64,6 +64,9 @@ Chain-major storage places all iterations of one chain before those of
 the next. The array axes are iteration, chain and variable.
 Conditioning on a subset of iterations produces a single pooled chain for
 prediction draws. A pooled chain does not provide between-chain diagnostics.
+The coefficients of the location and scale formulas are those of the fitted,
+standardized predictors, as in
+\code{summary(x, standardized_coefficients = TRUE)}.
 Ordered predictors expose signed totals and sampled simplex shares on their
 fitted scale. Shares remain defined when the total is zero. Fixed allocations
 do not create sampled shares. Use \code{include_auxiliary = TRUE} to retain

@@ -223,7 +223,7 @@
       label <- if (term %in% names(member_labels)) member_labels[[term]] else switch(term,
         intercept = "Effect", tau = "Heterogeneity", bias = "Publication bias",
         if (startsWith(term, "scale:")) paste0("Scale: ", labels[j]) else labels[j])
-      if (term %in% roots) label <- display$labels[j]
+      if (term %in% roots) label <- .scale_sd_label(fit, term)
       if (term %in% switches) label <- paste0("tau(", .gate_label(fit$mv, term), ")")
       owner <- if (term %in% names(member_owner)) member_owner[[term]] else term
       group <- if (owner %in% components) "Components" else if (startsWith(owner, "scale:")) "Scale" else "Location"
@@ -515,9 +515,9 @@
   } else if (param == "omega" && length(result$labels) == 1L) {
     result$labels
   } else if (startsWith(param, "scale:")) {
-    paste0("Heterogeneity: ", substring(param, 7L))
+    paste0("Heterogeneity: ", .scale_key_label(fit, param))
   } else {
-    param
+    .scale_sd_label(fit, param)
   }
   if (!is.null(output_measure)) {
     paste0(base, " (", output_measure, ")")
