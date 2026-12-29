@@ -369,16 +369,21 @@ test_that("hypothesis() accepts the name of a random standard deviation in the s
                  sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
   expect_equal(hypothesis(fit, "tau(study) > 0.1")$BF, hypothesis(fit, "study: tau > 0.1")$BF)
   expect_equal(hypothesis(fit, "tau(study) > 0.1", component = "random")$BF, hypothesis(fit, "tau(study) > 0.1")$BF)
-  # an SD that changes with a predictor has no single value to test
+  # an SD that changes with a predictor is the one at the scale intercept, as in summary_heterogeneity()
   varying <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = list(study = ~ 1 | study, row = ~ 1 | row),
                      scale = list(study = ~ x), prior_effect = prior("point", list(0)), prior_heterogeneity = half,
                      sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
-  expect_error(hypothesis(varying, "tau(study) > 0.1"), "varying or shared block SD", class = "RoBMA_unavailable")
-  # both names select the SD of the block in plots as well, and not the intercept
+  intercept <- as.data.frame(summary_heterogeneity(varying)[["study"]])$Mean
+  test <- function(name, bound) hypothesis(varying, paste(name, ">", bound), include_probabilities = TRUE)
+  for (name in c("tau(study)", "study: tau")) expect_equal(test(name, .1)$BF, test("tau_study", .1)$BF, info = name)
+  for (name in c("tau2(study)", "study: tau2")) expect_equal(test(name, .01)$BF, test("tau_study", .1)$BF, info = name)
+  values <- function(name) as.numeric(.plot_values(varying, .analysis(varying), .plot_selector(.analysis(varying), name))$values)
+  expect_equal(c(mean(values("tau(study)")), mean(values("tau2(study)"))), intercept[1:2])
+  # both names select it in plots as well
   panel <- function(name, kind = "posterior") prepare_plot(varying, kind, name)$payload
   expect_equal(panel("study: tau"), panel("tau(study)"))
-  expect_false(isTRUE(all.equal(panel("study: tau")$curves, panel("tau_study")$curves)))
-  for (name in c("tau(study)", "study: tau")) expect_error(panel(name, "prior"), "varying block SD", class = "RoBMA_unavailable")
+  expect_equal(panel("study: tau")$curves, panel("tau_study")$curves)
+  for (name in c("tau(study)", "study: tau")) expect_equal(panel(name, "prior")$curves, panel("tau_study", "prior")$curves)
   expect_equal(subset(hypothesis_quantities(varying), alias == "tau_study")$direction_test, TRUE)
   # the names that summary() gives to unnamed random effects
   unnamed <- function(...) brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = list(~ 1 | study, ~ 1 | row),
@@ -390,10 +395,10 @@ test_that("hypothesis() accepts the name of a random standard deviation in the s
     expect_equal(hypothesis(constant, pair[1L])$BF, hypothesis(constant, pair[2L])$BF, info = pair[1L])
   }
   changing <- unnamed(scale = list("component 1" = ~ x))
-  expect_error(hypothesis(changing, "component 1: tau > 0.1"), "varying or shared block SD", class = "RoBMA_unavailable")
+  expect_equal(hypothesis(changing, "component 1: tau > 0.1")$BF, hypothesis(changing, "tau(component 1) > 0.1")$BF)
   selected <- function(name) prepare_plot(changing, "posterior", name)$payload
   expect_equal(selected("component 1: tau"), selected("tau(component 1)"))
-  expect_error(prepare_plot(changing, "prior", "component 1: tau"), "varying block SD", class = "RoBMA_unavailable")
+  expect_no_error(prepare_plot(changing, "prior", "component 1: tau"))
   # an only random effect, with and without a random slope
   for (random in list(~ 1 | study, ~ us(1 + x | study))) for (scale in list(~ 1, ~ x)) {
     only <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = random, scale = list(study = scale),
@@ -401,16 +406,15 @@ test_that("hypothesis() accepts the name of a random standard deviation in the s
                     sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
     quantities <- .random_quantities(.analysis(only))
     column <- intersect(c("tau_common", "tau"), colnames(quantities))[1L]
+    draws <- if (length(all.vars(scale))) .component_scale_display(.analysis(only), FALSE)$tau_study$values[, 1L] else quantities[, column]
     for (name in c("tau(study)", "study: tau")) {
       expect_equal(as.numeric(.plot_values(only, .analysis(only), .plot_selector(.analysis(only), name))$values),
-                   unname(quantities[, column]), info = name)
+                   unname(draws), info = name)
       expect_no_error(prepare_plot(only, "posterior", name))
       statement <- paste(name, "> 0.1")
-      if (length(all.vars(scale))) expect_error(hypothesis(only, statement), "varying or shared block SD", class = "RoBMA_unavailable") else {
-        region <- hypothesis(only, statement, include_probabilities = TRUE)
-        expect_equal(region$prior_prob_alt, 2 * stats::pnorm(.1, 0, .2, lower.tail = FALSE), info = name)
-        expect_equal(region$posterior_prob_alt, mean(quantities[, column] > .1), info = name)
-      }
+      region <- hypothesis(only, statement, include_probabilities = TRUE)
+      if (!length(all.vars(scale))) expect_equal(region$prior_prob_alt, 2 * stats::pnorm(.1, 0, .2, lower.tail = FALSE), info = name)
+      expect_equal(region$posterior_prob_alt, mean(draws > .1), info = name)
     }
   }
   # a random slope next to the intercept
@@ -718,9 +722,14 @@ test_that("the SD of an only block is tested with every structure and scale form
       }
     }
     varying <- fit(random, ~ x)
-    for (statement in c("tau(study) > 0.1", "study: tau > 0.1")) {
-      expect_error(hypothesis(varying, statement), "varying or shared block SD", class = "RoBMA_unavailable")
+    # the predictor has mean zero, so the SD at the intercept is the root
+    expected <- mean(.analysis(varying)$draws[, "tau"] > .1)
+    for (statement in c("tau(study) > 0.1", "study: tau > 0.1", "tau2(study) > 0.01")) {
+      region <- hypothesis(varying, statement, include_probabilities = TRUE)
+      expect_equal(region$prior_prob_alt, 2 * stats::pnorm(-.5), info = paste(deparse(random), statement))
+      expect_equal(region$posterior_prob_alt, expected, info = paste(deparse(random), statement))
     }
+    expect_no_error(prepare_plot(varying, "posterior", "tau2(study)", standardized_coefficients = TRUE))
   }
 })
 

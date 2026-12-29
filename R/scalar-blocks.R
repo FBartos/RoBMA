@@ -107,7 +107,6 @@
   }
   if (aggregate && is.null(a$component_scale) && length(a$mv$blocks) == 1L) {
     # The SD of an only block is that of the model.
-    if (length(setdiff(a$scale$terms, "intercept"))) .unsupported("A varying or shared block SD")
     target <- if (is.null(a$scale)) .scalar_target(a, "tau2", standardized) else .scale_target(a, "tau", standardized)
     target$term <- paste0(block$key, ": ", block$field)
     target$weights <- setNames(1, target$term)
@@ -125,9 +124,7 @@
     variance <- startsWith(block$field, "tau2")
     if (!is.null(a$component_scale)) {
       root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
-      if (length(root$ids) || length(root$blocks) != 1L) {
-        .unsupported("A varying or shared block SD")
-      }
+      if (length(root$blocks) != 1L) .unsupported("A shared block SD")
       target <- .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
       target$term <- paste0(block$key, ": ", block$field)
       target$weights <- setNames(1, target$term)

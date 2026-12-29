@@ -105,6 +105,11 @@
     parts <- .axis_prior(a, parameter, standardized)
     if (!is.null(parts)) return(parts)
   }
+  own <- if (is.null(a$component_scale) && component %in% c("scale", "random", "auto")) .intercept_sd(a, parameter)
+  if (!is.null(own)) {
+    parts <- .prior_request(object, own$id, "auto", standardized, conditional)
+    return(setNames(if (own$variance) lapply(parts, .square_sd) else parts, parameter))
+  }
   if (!is.null(a$component_scale) && component %in% c("scale", "random", "auto")) {
     if (parameter %in% c("tau", "heterogeneity", "exp(intercept)", "log_tau_intercept")) {
       .invalid("Select a component scale by its fitted name.")

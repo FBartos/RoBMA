@@ -142,6 +142,10 @@
   .plot_require(is.character(parameter) && length(parameter) == 1L && !is.na(parameter),
                 "Specify one named plot parameter.")
   if (component %in% c("auto", "scale", "random")) {
+    own <- .intercept_sd(a, parameter)
+    if (!is.null(own)) {
+      return(if (own$variance) .resolved_selector(.plot_random_name(a, parameter), "random") else .resolved_selector(own$id, "scale"))
+    }
     scale_root <- .scale_reference(a, parameter)
     if (!is.null(scale_root)) {
       return(.resolved_selector(scale_root$key, "scale"))
@@ -666,6 +670,17 @@
   parameter <- as.character(parameter)
   if (identical(comp, "mods")) {
     return(.display(object, parameter, standardized = standardized))
+  }
+  own <- .intercept_sd(fit, parameter)
+  if (!is.null(own)) {
+    result <- .plot_values(object, fit, own$id, standardized)
+    if (own$variance) {
+      result$values <- result$values^2
+      result$bounds <- list(c(0, Inf))
+      result$labels <- parameter
+      result$weights <- NULL
+    }
+    return(result)
   }
   target <- .scale_reference(fit, parameter)
   if (!is.null(target)) return(.plot_root_values(fit, target, standardized))

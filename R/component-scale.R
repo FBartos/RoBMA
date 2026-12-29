@@ -322,8 +322,9 @@
 .scale_reference <- function(a, label) {
   for (root in a$component_scale$roots) {
     if (length(root$axis_ids)) next
-    # '<block>: tau' is the SD of the block, which a predictor can change.
-    owner <- !root$label %in% c(names(a$mv$blocks), a$mv$component_map$id, a$mv$component_map$label)
+    # '<block>: tau' is the SD of the block: with predictors, at the intercept.
+    owner <- !root$label %in% c(names(a$mv$blocks), a$mv$component_map$id, a$mv$component_map$label) ||
+      (length(root$ids) > 0L && length(root$blocks) == 1L)
     suffix <- sub("^tau_", "", root$id)
     pub_lbl <- .scale_root_label(a, root)
     lbl_variants <- unique(c(root$label, pub_lbl, if (length(root$blocks) == 1L) root$blocks[1L]))
@@ -342,6 +343,18 @@
     }
   }
   NULL
+}
+
+# The SD of a random effect with predictors of its own is the one at the
+# intercept, as in summary_heterogeneity(). pooled_heterogeneity() averages it.
+.intercept_sd <- function(a, label) {
+  block <- .block_label(a, .block_sd_label(a, .component_coordinate(a$mv, label)))
+  if (is.null(block) || !block$field %in% c("tau", "tau2", "tau_common", "tau2_common")) return(NULL)
+  id <- if (!is.null(a$component_scale)) {
+    root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
+    if (length(root$ids) && length(root$blocks) == 1L && !length(root$axis_ids)) root$id
+  } else if (length(a$mv$blocks) == 1L && length(setdiff(a$scale$terms, "intercept"))) "tau"
+  if (!is.null(id)) list(id = id, variance = startsWith(block$field, "tau2"), label = label)
 }
 
 .component_scale_display <- function(a, standardized) {
