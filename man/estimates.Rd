@@ -51,8 +51,8 @@ ranef(object, ...)
 \method{ranef}{brma}(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   component = "all", simplify = TRUE, expand = TRUE, ...)
 
-\method{print}{summary_heterogeneity.brma}(x, digits = 3L, ...)
-\method{print}{summary_heterogeneity.brma_list}(x, digits = 3L, ...)
+\method{print}{summary_heterogeneity.brma}(x, digits = NULL, ...)
+\method{print}{summary_heterogeneity.brma_list}(x, digits = NULL, ...)
 \method{as.data.frame}{summary_heterogeneity.brma}(x, row.names = NULL,
   optional = FALSE, stringsAsFactors = FALSE, ...)
 \method{as.data.frame}{summary_heterogeneity.brma_list}(x, row.names = NULL,
@@ -79,7 +79,7 @@ component of a model-averaged fit.}
 for a fitted random formula is one contribution per observed group and
 indicator combination. Use \code{TRUE} for varying slopes or scales.}
 \item{x}{A heterogeneity summary.}
-\item{digits}{Number of decimal places for printed values.}
+\item{digits}{Number of decimal places for printed values. By default, three, and Bayes factors have digits that suit their size.}
 \item{row.names, optional, stringsAsFactors}{Data-frame conversion settings.}
 \item{format}{One combined long data frame or a named list of tables.}
 \item{...}{Method arguments. Conditional BLUP and random-effect summaries accept

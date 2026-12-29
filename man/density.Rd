@@ -35,16 +35,16 @@ BF_hypothesis(object, ...)
   logBF = FALSE, BF01 = FALSE, bf = NULL, output_measure = NULL,
   transform = NULL, ...)
 
-\method{print}{BayesTools_hypothesis_BF}(x, digits = 3L, scientific = TRUE, ...)
+\method{print}{BayesTools_hypothesis_BF}(x, digits = NULL, scientific = TRUE, ...)
 
-\method{print}{summary.marginal_means.brma}(x, digits = 3L, scientific = TRUE, ...)
+\method{print}{summary.marginal_means.brma}(x, digits = NULL, scientific = TRUE, ...)
 
-\method{print}{marginal_means.brma}(x, ..., digits = 3L, scientific = TRUE)
+\method{print}{marginal_means.brma}(x, ..., digits = NULL, scientific = TRUE)
 }
 \arguments{
 \item{object, x}{An analysis, a marginal result, a hypothesis table or a caught
 \code{RoBMA_density_ordinate_error}, as appropriate.}
-\item{digits}{Number of decimal places for printed values.}
+\item{digits}{Number of decimal places for printed values. By default, three, and Bayes factors have digits that suit their size.}
 \item{scientific}{Use \code{1.234 x 10^6} notation for large or very small Bayes factors.}
 \item{...}{Hypothesis arguments for aliases, summary/print options, or unused.}
 \item{transform_scaled}{Evaluate original predictor units. The default is true.}
