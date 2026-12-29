@@ -10,7 +10,7 @@ test_that("a shifted main effect keeps its own gate while a level difference can
   original <- (x[, "mu_z"] - mean(d$x) / sd(d$x) * x[, "mu_x__xXx__z"]) / sd(d$z)
   expect_true(any(!on & x[, "mu_x__xXx__z_indicator"] == 2))
   p <- mean(original[on] > 0)
-  expect_equal(hypothesis(fit, "z > 0", density_method = "KDE")$BF10, p / (1 - p), tolerance = 1e-5)
+  expect_equal(hypothesis(fit, "z > 0", density_method = "KDE")$BF, p / (1 - p), tolerance = 1e-5)
   expect_equal(prepare_plot(fit, "posterior", "z", conditional = TRUE)$payload$retained, sum(on))
 })
 
@@ -23,7 +23,7 @@ test_that("averaging a centered five-level nuisance factor cancels it structural
   active <- x[, "mu_intercept_indicator"] == 2
   expect_identical(unname(.grid(.analysis(f), "intercept")$matrix[1, ]), c(1, rep(0, 4)))
   expect_equal(summary(m)$Mean, mean(x[active, "mu_intercept"]))
-  expect_equal(summary(m)$BF10, hypothesis(f, "intercept = 0", density_method = "KDE")$BF10)
+  expect_equal(summary(m)$BF10, hypothesis(f, "intercept = 0", density_method = "KDE")$BF)
 })
 
 test_that("a declared null mechanism is independent of its name", {
@@ -88,14 +88,14 @@ test_that("a marginal plot keeps each level's event and stable calibrated scales
   expect_equal(panel$payload$retained, c(sum(a$events[, "intercept"]),
                                          sum(a$events[, "intercept"] | a$events[, "g"])))
   expect_s3_class(draw_plot(panel, "ggplot"), "ggplot")
-  expect_equal(hypothesis(f, "g[B] > 0")$BF10,
-               hypothesis(f, "g[B] > 0", density_method = "KDE")$BF10)
+  expect_equal(hypothesis(f, "g[B] > 0")$BF,
+               hypothesis(f, "g[B] > 0", density_method = "KDE")$BF)
   expect_s3_class(prepare_plot(f, "posterior", "heterogeneity"), "RoBMA_plot_data")
   expect_s3_class(plot(f, parameter = NULL, parameter_mods = "g", plot_type = "ggplot"), "ggplot")
   expect_s3_class(plot(f, "mu", parameter_scale = NULL, plot_type = "ggplot"), "ggplot")
   expect_s3_class(plot_diagnostic(f, "mu", type = "trace", lags = 30, plot_type = "ggplot"), "ggplot")
   at <- marginal_means(f, type = "conditional", parameter = "intercept")
-  expect_equal(hypothesis(at, "intercept = 0")$BF10, summary(at)$BF10, tolerance = 1e-5)
+  expect_equal(hypothesis(at, "intercept = 0")$BF, summary(at)$BF10, tolerance = 1e-5)
 })
 
 test_that("factor interaction reporting uses levels rather than internal columns", {
@@ -122,9 +122,9 @@ test_that("a marginal intercept uses its grid and a fitted intercept uses the or
   v <- as.numeric(predict(f, newdata = data.frame(x = mean(d$x))))[active]
   expect_lt(max(abs(v - x[active, "mu_intercept"])), 1e-5)
   expected <- dnorm(0, 0, sqrt(2)/2) / mean(dnorm(0, v, bw.nrd0(v)))
-  expect_equal(hypothesis(m, "intercept = 0")$BF10, expected, tolerance = 1e-5)
+  expect_equal(hypothesis(m, "intercept = 0")$BF, expected, tolerance = 1e-5)
   expect_equal(summary(m)$BF10, expected, tolerance = 1e-5)
-  expect_equal(hypothesis(m, "intercept > 0")$BF10, sum(v > 0)/sum(v <= 0))
+  expect_equal(hypothesis(m, "intercept > 0")$BF, sum(v > 0)/sum(v <= 0))
   mx <- marginal_means(f, type = "conditional", parameter = "x", bf = FALSE)
   expect_equal(prepare_plot(mx, "marginal_means"), prepare_plot(mx, "marginal_means", "x"))
   expect_error(prepare_plot(mx, "marginal_means", "intercept"), class = "RoBMA_input_error")

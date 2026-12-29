@@ -128,7 +128,7 @@ test_that("a nested SD uses each ancestor once and respects the allocation scale
     expect_true(axis$point_test)
     test <- function(label) hypothesis(fit, paste(label, "= .2"), density_method = "KDE",
                                        standardized_coefficients = TRUE, include_densities = TRUE)
-    expect_true(is.finite(test(total)$BF10))
+    expect_true(is.finite(test(total)$BF))
     exact <- if (depth == 2L) {
       stats::integrate(function(t) {
         .4 / t^2 * (2 * log(t / .2)) * stats::dgamma(t, 2, 2)
@@ -140,7 +140,7 @@ test_that("a nested SD uses each ancestor once and respects the allocation scale
       }, .2, Inf, rel.tol = 1e-10)$value
     }
     expect_equal(test(slopes)$prior_density, exact, tolerance = 1e-5)
-    expect_true(is.finite(test(slopes)$BF10))
+    expect_true(is.finite(test(slopes)$BF))
   }
 })
 
@@ -152,10 +152,13 @@ test_that("a named nested formula conditions through its common parent", {
                 prior_heterogeneity = prior("point", list(.25)), sample = 150L, chains = 1L,
                 burnin = 50L, adapt = 500L, seed = 35L, silent = TRUE, convergence_checks = NULL)
   z <- as_draws_matrix(fit)
-  labels <- c("tau(nested)", "tau(nested_study)", "tau_total")
+  labels <- c("tau(nested)", "tau(nested: study)", "tau_total")
   h <- hypothesis(fit, paste(labels, "> .1"), conditional = FALSE, include_probabilities = TRUE)
-  parent <- sqrt(z[, "tau(nested_obs_study)"]^2 + z[, "tau(nested_study)"]^2)
+  parent <- sqrt(z[, "tau(nested: study:obs)"]^2 + z[, "tau(nested: study)"]^2)
   expect_equal(h$posterior_prob_alt, c(mean(parent > .1), mean(z[, labels[2]] > .1), mean(z[, labels[3]] > .1)))
+  h_leg <- hypothesis(fit, c("tau(nested) > .1", "tau(nested_study) > .1", "tau_total > .1"),
+                      conditional = FALSE, include_probabilities = TRUE)
+  expect_equal(h_leg$posterior_prob_alt, h$posterior_prob_alt)
   cut <- (.1 / .25)^2
   expect_equal(h$prior_prob_alt, c(.5 * (1 - cut), .5 * (1 - cut + cut * log(cut)), .75 - .5 * cut))
 })

@@ -3,12 +3,12 @@ Bayesian Random-Effects Selection Model (k = 100)
 
 Estimates
      Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
-mu  0.451 0.093 0.254 0.455 0.619     0.00096          0.010  9688 1.000
-tau 0.618 0.054 0.519 0.615 0.732     0.00050          0.009 11958 1.000
+mu  0.452 0.095 0.253 0.457 0.625     0.00092          0.010 10663 1.000
+tau 0.619 0.054 0.518 0.616 0.733     0.00047          0.009 13229 1.000
 
 Publication Bias
-                Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-omega[0,0.025] 1.000 0.000 1.000 1.000 1.000          NA             NA   NA    NA
-omega[0.025,1] 0.673 0.166 0.361 0.672 0.970     0.00178          0.011 8666 1.000
+                Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
+omega[0,0.025] 1.000 0.000 1.000 1.000 1.000           -              -     -     -
+omega[0.025,1] 0.673 0.165 0.363 0.673 0.971     0.00157          0.010 11036 1.001
 P-value intervals for publication bias weights omega correspond to one-sided p-values.
 

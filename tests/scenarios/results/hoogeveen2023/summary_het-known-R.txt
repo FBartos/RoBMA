@@ -1,6 +1,5 @@
 
-Heterogeneity Estimates (analysis):
-      Mean Median 0.025 0.975
-tau  0.036  0.036 0.032 0.042
-tau2 0.001  0.001 0.001 0.002
-
+Heterogeneity Estimates (analysis)
+      Mean    SD 0.025   0.5 0.975
+tau  0.036 0.003 0.032 0.036 0.042
+tau2 0.001 0.000 0.001 0.001 0.002

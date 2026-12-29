@@ -334,7 +334,7 @@ print.summary.zplot_brma <- function(x, digits = 3L, ...) {
       " observed estimates are significant.\n", sep = "")
   if (!is.null(x$target$missing_count_reason)) cat(x$target$missing_count_reason, "\n", sep = "")
   cat("Predictive conditioning depth: ", x$target$conditioning_depth, ".\n", sep = "")
-  .print_formatted_table(.format_robma_table(x$estimates, digits = digits, rename = FALSE, na = na_str),
+  .print_formatted_table(.format_plain_df(x$estimates, digits = digits, na = na_str),
                          default_row_names = TRUE, dots = dots)
   invisible(x)
 }
@@ -603,7 +603,8 @@ zplot.zplot_brma <- function(object, ...) plot.zplot_brma(object, ...)
   .plot_flag(data_only, "as_data")
   dots$as_data <- NULL
   style <- c("main","xlab","ylab","xlim","ylim","lty","lwd","col.fill","col","color","colour",
-             "linewidth","linetype","fill","alpha","bty","las","cex.axis","cex.lab","cex.main","theme")
+             "linewidth","linetype","fill","alpha","bty","las","cex.axis","cex.lab","cex.main","theme",
+             .robma_base_plot_params)
   options <- dots[setdiff(names(dots), style)]
   args <- c(list(object, kind), supplied, options)
   panel <- do.call(prepare_plot, args, quote = TRUE)
@@ -654,7 +655,13 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
 .z_layers <- function(values, gg, interval, style, default) {
   .data <- NULL
   ink <- .chart_or(style[["col"]], default)
-  fill <- .chart_or(style$col.fill, grDevices::adjustcolor(ink, alpha.f = .chart_or(style$alpha, .30)))
+  fill <- if (is.null(style$col.fill)) {
+    grDevices::adjustcolor(ink, alpha.f = .chart_or(style$alpha, .30))
+  } else if (!is.null(style$alpha)) {
+    grDevices::adjustcolor(style$col.fill, alpha.f = style$alpha)
+  } else {
+    style$col.fill
+  }
   type <- .chart_or(style$lty, 1)
   width <- .chart_or(style$lwd, if (gg) .7 else 2)
   if (gg) {
@@ -672,17 +679,24 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
 }
 
 .draw_zchart <- function(kind, p, gg, main, xlab, ylab, col, xlim, ylim, dots) {
-  add <- .chart_or(dots$add, FALSE)
+  add <- .chart_or(dots[["add"]], FALSE)
   .plot_flag(add, "add")
   if (add && gg && kind == "zplot_hist") .plot_error("Combine ggplot histogram and line layers with '+'.")
-  las <- .chart_or(dots$las, 1)
-  bty <- .chart_or(dots$bty, "n")
-  cex_axis <- .chart_or(dots$cex.axis, 1)
-  cex_lab <- .chart_or(dots$cex.lab, 1)
-  cex_main <- .chart_or(dots$cex.main, 1.1)
-  user_theme <- dots$theme
-  dots$add <- dots$las <- dots$bty <- dots$cex.axis <- dots$cex.lab <- dots$cex.main <- dots$theme <- NULL
-  if (!is.null(col)) dots$col <- col
+  las <- .chart_or(dots[["las"]], 1)
+  bty <- .chart_or(dots[["bty"]], "n")
+  cex_axis <- dots[["cex.axis"]]
+  cex_lab <- dots[["cex.lab"]]
+  cex_main <- dots[["cex.main"]]
+  user_theme <- dots[["theme"]]
+  base_extra <- if (!gg && length(dots)) dots[intersect(names(dots), .robma_base_plot_params)] else list()
+  if (length(base_extra)) dots[names(base_extra)] <- NULL
+  dots[c("add", "las", "bty", "cex.axis", "cex.lab", "cex.main", "theme")] <- NULL
+  if (!is.null(col)) {
+    if (any(c("col", "color", "colour") %in% names(dots))) {
+      .plot_error("Conflicting graphical options supplied: col and color/colour.")
+    }
+    dots$col <- col
+  }
   global <- .layer_style(dots, .layer_style(p$style$all))
   if (kind == "zplot_lines") {
     return(.z_layers(p$curve, gg, p$plot_ci, global, p$col))
@@ -690,7 +704,8 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
   bars <- p$histogram
   fitted_ci <- isTRUE(p$target$fitted$plot_ci)
   extrapolated_ci <- isTRUE(p$target$extrapolated$plot_ci)
-  if (is.null(xlim)) xlim <- range(bars$x - bars$breaks/2, bars$x + bars$breaks/2)
+  user_xlim <- !is.null(xlim)
+  user_ylim <- !is.null(ylim)
   if (is.null(xlab)) xlab <- "Z-Statistic"
   if (is.null(ylab)) ylab <- "Density"
   hist <- .layer_style(p$style$histogram, global)
@@ -704,14 +719,14 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
   limits <- .chart_or(style[["col"]], "red")
   type <- .chart_or(style$lty, 3)
   width <- .chart_or(style$lwd, if (gg) .5 else 1)
-  x_raw <- if (is.null(xlim)) range(bars$x - bars$breaks/2, bars$x + bars$breaks/2) else xlim
-  x_ax <- BayesTools::bt_pretty_axes(range(x_raw), support = c(-Inf, Inf))
-  if (is.null(xlim)) xlim <- x_ax$limits
+  x_raw <- if (user_xlim) xlim else range(bars$x - bars$breaks/2, bars$x + bars$breaks/2)
+  x_ax <- BayesTools::bt_pretty_axes(range(x_raw), support = c(-Inf, Inf), enclose = !user_xlim)
+  if (!user_xlim) xlim <- x_ax$limits
   y_raw_max <- max(c(bars$density, p$fitted$y, p$extrapolated$y,
                      if (fitted_ci) p$fitted$y_uCI, if (extrapolated_ci) p$extrapolated$y_uCI), na.rm = TRUE)
-  y_ax <- BayesTools::bt_pretty_axes(if (is.null(ylim)) c(0, y_raw_max) else range(ylim),
-                                     support = c(0, Inf), include_zero = is.null(ylim))
-  if (is.null(ylim)) ylim <- y_ax$limits
+  y_ax <- BayesTools::bt_pretty_axes(if (user_ylim) range(ylim) else c(0, y_raw_max),
+                                     support = c(0, Inf), include_zero = !user_ylim, enclose = !user_ylim)
+  if (!user_ylim) ylim <- y_ax$limits
   if (gg) {
     .data <- NULL
     use_theme <- if (!is.null(user_theme)) user_theme else theme_robma(legend_position = "none")
@@ -720,25 +735,55 @@ lines.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
         xmax = .data$x + .data$breaks/2, ymax = .data$density), ymin = 0,
         colour = boundary, fill = fill, linewidth = .chart_or(hist$lwd, .5),
         linetype = .chart_or(hist$lty, 1)) +
-      ggplot2::scale_x_continuous(breaks = x_ax$ticks, labels = x_ax$labels,
-                                  expand = ggplot2::expansion(mult = 0.04)) +
-      ggplot2::scale_y_continuous(breaks = y_ax$ticks, labels = y_ax$labels,
-                                  expand = ggplot2::expansion(mult = 0.04)) +
+      ggplot2::scale_x_continuous(
+        breaks = if (user_xlim) ggplot2::waiver() else x_ax$ticks,
+        labels = if (user_xlim) ggplot2::waiver() else x_ax$labels,
+        expand = ggplot2::expansion(mult = 0.04)
+      ) +
+      ggplot2::scale_y_continuous(
+        breaks = if (user_ylim) ggplot2::waiver() else y_ax$ticks,
+        labels = if (user_ylim) ggplot2::waiver() else y_ax$labels,
+        expand = ggplot2::expansion(mult = 0.04)
+      ) +
       ggplot2::coord_cartesian(xlim = xlim, ylim = ylim, expand = TRUE) +
-      ggplot2::guides(x = ggplot2::guide_axis(cap = "both"), y = ggplot2::guide_axis(cap = "both")) +
+      ggplot2::guides(
+        x = ggplot2::guide_axis(cap = if (user_xlim) "none" else "both"),
+        y = ggplot2::guide_axis(cap = if (user_ylim) "none" else "both")
+      ) +
       ggplot2::labs(x = xlab, y = ylab, title = main) + use_theme
+    extra_th <- list()
+    if (!is.null(cex_axis)) extra_th$axis.text <- ggplot2::element_text(size = ggplot2::rel(0.9 * cex_axis))
+    if (!is.null(cex_lab)) extra_th$axis.title <- ggplot2::element_text(size = ggplot2::rel(cex_lab))
+    if (!is.null(cex_main)) extra_th$plot.title <- ggplot2::element_text(size = ggplot2::rel(cex_main))
+    if (length(extra_th)) chart <- chart + do.call(ggplot2::theme, extra_th)
     if (length(p$thresholds)) chart <- chart +
       ggplot2::geom_vline(xintercept = p$thresholds, colour = limits, linetype = type, linewidth = width)
     attr(chart, "sec_axis") <- FALSE
   } else {
     if (!add) {
-      graphics::plot(NA_real_, NA_real_, xlim = xlim, ylim = ylim, type = "n",
-                     xlab = xlab, ylab = ylab, main = main,
-                     xaxt = "n", yaxt = "n", xaxs = "r", yaxs = "r", bty = "n", las = las,
-                     cex.lab = cex_lab, cex.main = cex_main)
-      graphics::axis(1, at = x_ax$ticks, labels = x_ax$labels, las = if (las %in% c(0, 1)) 1 else las, cex.axis = cex_axis)
-      graphics::axis(2, at = y_ax$ticks, labels = y_ax$labels, las = las, cex.axis = cex_axis)
-      if (!identical(bty, "n")) graphics::box(bty = bty)
+      use_cex_axis <- .chart_or(cex_axis, graphics::par("cex.axis"))
+      use_cex_lab  <- .chart_or(cex_lab,  graphics::par("cex.lab"))
+      use_cex_main <- .chart_or(cex_main, graphics::par("cex.main"))
+      axis_extra <- base_extra[intersect(names(base_extra), c("col.axis", "font.axis", "family", "mgp", "tcl", "tck", "fg", "lwd.ticks"))]
+      plot_args <- list(
+        x = NA_real_, y = NA_real_, xlim = xlim, ylim = ylim, type = "n",
+        xlab = xlab, ylab = ylab, main = main,
+        xaxt = .chart_or(base_extra[["xaxt"]], "n"), yaxt = .chart_or(base_extra[["yaxt"]], "n"),
+        xaxs = .chart_or(base_extra[["xaxs"]], "r"), yaxs = .chart_or(base_extra[["yaxs"]], "r"),
+        bty = "n", las = las, cex.lab = use_cex_lab, cex.main = use_cex_main
+      )
+      extra_plot_keys <- setdiff(names(base_extra), c("xaxt", "yaxt", "xaxs", "yaxs", "lwd.ticks"))
+      if (length(extra_plot_keys)) plot_args[extra_plot_keys] <- base_extra[extra_plot_keys]
+      do.call(graphics::plot, plot_args, quote = TRUE)
+      if (!isFALSE(base_extra[["axes"]])) {
+        if (is.null(base_extra[["xaxt"]])) {
+          .draw_robma_base_axis(1L, x_ax$ticks, x_ax$labels, xlim, user_xlim, las, use_cex_axis, axis_extra)
+        }
+        if (is.null(base_extra[["yaxt"]])) {
+          .draw_robma_base_axis(2L, y_ax$ticks, y_ax$labels, ylim, user_ylim, las, use_cex_axis, axis_extra)
+        }
+        if (!identical(bty, "n")) graphics::box(bty = bty)
+      }
     }
     graphics::rect(bars$x - bars$breaks/2, 0, bars$x + bars$breaks/2, bars$density,
                    border = boundary, col = fill, lty = .chart_or(hist$lty, 1), lwd = .chart_or(hist$lwd, 1))

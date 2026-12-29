@@ -55,12 +55,12 @@ theme_robma <- function(base_size = 11, base_family = "",
   ltys <- stats::setNames(rep_len(if (is.null(lty)) 1L else lty, n_lbl), p$labels)
   lwds <- if (is.null(lwd)) NULL else stats::setNames(rep_len(lwd, n_lbl), p$labels)
 
-  # Simple JASP prior styling: solid grey55 for single parameter, dashed matching colour for multi-level factors
-  is_factor <- !is.null(p$levels) || n_lbl > 1L
+  # Simple JASP prior styling: solid grey55 for single series, dashed matching colour for multi-level factors
+  is_factor <- n_lbl > 1L
   prior_col_def <- if (!is_factor) "grey55" else colours
   prior_lty_def <- if (!is_factor) 1L else 2L
-  prior_st <- .layer_style(dots_prior, list(col = prior_col_def, lty = prior_lty_def, lwd = lwd),
-                           c("col", "lty", "lwd"))
+  prior_st <- .layer_style(dots_prior, list(col = prior_col_def, lty = prior_lty_def, lwd = lwd, alpha = NULL),
+                           c("col", "lty", "lwd", "alpha"))
   if (length(prior_st$col) == 1L && n_lbl > 1L) {
     prior_cols <- stats::setNames(rep_len(prior_st$col, n_lbl), p$labels)
   } else if (length(prior_st$col) == n_lbl && is.null(names(prior_st$col))) {
@@ -107,6 +107,10 @@ theme_robma <- function(base_size = 11, base_family = "",
         q_vec <- if (!is.null(q_row) && nrow(q_row)) {
           as.numeric(q_row[1L, c("q_lo", "q25", "q50", "q75", "q_hi")])
         } else NULL
+        rw_row <- if (!is.null(pr$range_window)) pr$range_window[pr$range_window$group == g, , drop = FALSE] else NULL
+        rw_vec <- if (!is.null(rw_row) && nrow(rw_row)) {
+          as.numeric(rw_row[1L, c("lower", "upper")])
+        } else NULL
         g_col <- if (!is.null(names(prior_cols)) && g %in% names(prior_cols)) unname(prior_cols[g]) else prior_cols[1L]
         g_lty <- if (g %in% names(prior_ltys)) unname(prior_ltys[g]) else prior_ltys[1L]
         g_lwd <- if (is.null(prior_lwds)) NULL else if (g %in% names(prior_lwds)) unname(prior_lwds[g]) else prior_lwds[1L]
@@ -119,7 +123,8 @@ theme_robma <- function(base_size = 11, base_family = "",
           poles = poles_g,
           quantiles = q_vec,
           quantiles_coverage = if (!is.null(q_vec)) 0.999 else NULL,
-          style = list(col = g_col, lty = g_lty, lwd = g_lwd)
+          range_window = rw_vec,
+          style = Filter(Negate(is.null), list(col = g_col, lty = g_lty, lwd = g_lwd, alpha = prior_st$alpha))
         )
       }
     }
@@ -130,7 +135,7 @@ theme_robma <- function(base_size = 11, base_family = "",
         group = if (length(unique(pr$spikes$group)) == 1L) unique(pr$spikes$group)[1L] else NULL,
         data = pr$spikes,
         support = x_sup,
-        style = list(col = prior_cols, lty = prior_ltys, lwd = prior_lwds)
+        style = Filter(Negate(is.null), list(col = prior_cols, lty = prior_ltys, lwd = prior_lwds, alpha = prior_st$alpha))
       )
     }
   }
@@ -146,6 +151,10 @@ theme_robma <- function(base_size = 11, base_family = "",
       q_vec <- if (!is.null(q_row) && nrow(q_row)) {
         as.numeric(q_row[1L, c("q_lo", "q25", "q50", "q75", "q_hi")])
       } else NULL
+      rw_row <- if (!is.null(p$range_window)) p$range_window[p$range_window$group == g, , drop = FALSE] else NULL
+      rw_vec <- if (!is.null(rw_row) && nrow(rw_row)) {
+        as.numeric(rw_row[1L, c("lower", "upper")])
+      } else NULL
       g_col <- if (g %in% names(colours)) unname(colours[g]) else colours[1L]
       g_lty <- if (g %in% names(ltys)) unname(ltys[g]) else ltys[1L]
       g_lwd <- if (is.null(lwds)) NULL else if (g %in% names(lwds)) unname(lwds[g]) else lwds[1L]
@@ -159,6 +168,7 @@ theme_robma <- function(base_size = 11, base_family = "",
         poles = poles_g,
         quantiles = q_vec,
         quantiles_coverage = if (!is.null(q_vec)) 0.999 else NULL,
+        range_window = rw_vec,
         skip_drops = trace,
         style = list(col = g_col, lty = g_lty, lwd = g_lwd)
       )
@@ -211,7 +221,10 @@ theme_robma <- function(base_size = 11, base_family = "",
   } else {
     c(0, Inf)
   }
-  y_lim_init <- if (trace && !identical(p$statistic, "value")) c(0, 1) else NULL
+  y_bounds_init <- if (trace && !identical(p$statistic, "value")) c(0, 1) else NULL
+
+  x_trace_zero <- isTRUE(trace) && p$type %in% c("trace", "autocorrelation")
+  x_axis_sup <- if (x_trace_zero) c(0, Inf) else if (trace) c(-Inf, Inf) else x_sup
 
   BayesTools::bt_plot_spec(
     kind = if (trace) "series" else "distribution",
@@ -219,8 +232,8 @@ theme_robma <- function(base_size = 11, base_family = "",
     title = main,
     layers = layers,
     axes = list(
-      x  = list(title = xlab, support = if (trace) c(-Inf, Inf) else x_sup),
-      y  = list(title = ylab, support = y_sup, limits = y_lim_init, explicit = !is.null(y_lim_init)),
+      x  = list(title = xlab, support = x_axis_sup, include_zero = x_trace_zero),
+      y  = list(title = ylab, support = y_sup, include_bounds = y_bounds_init),
       y2 = if (dual) list(title = ylab2, support = c(0, 1)) else NULL
     ),
     legend = list(show = leg_show, position = legend_position, title = legend_title, entries = leg_entries),
@@ -229,7 +242,7 @@ theme_robma <- function(base_size = 11, base_family = "",
       pure_spike = pure_spike,
       dual_axis = dual,
       trace = trace,
-      x_range = .chart_or(x_range, if (trace) "union" else "posterior")
+      x_range = .chart_or(x_range, "union")
     )
   )
 }
@@ -243,7 +256,19 @@ as_bt_plot_spec.RoBMA_plot_data <- function(x, ...) {
     }
     if (x$kind == "prior" && !is.null(p$line)) {
       weights <- !identical(p$curve_type, "pet_peese")
-      return(.bias_to_bt_spec(p, weights = weights, id = paste0("robma:prior:", x$parameter)))
+      main_spec <- if (!is.null(p$display)) .prior_xlab_spec(p$display, NULL) else NULL
+      ylab_spec <- if (!weights) {
+        base_ylab <- if (isTRUE(p$standalone_bias)) "Effect size" else "Effect-size shift"
+        if (is.null(p$transformation)) {
+          base_ylab
+        } else if (identical(p$transformation, "exp")) {
+          paste0("Exponentiated ", tolower(base_ylab))
+        } else {
+          paste0(base_ylab, " (", p$transformation, ")")
+        }
+      } else NULL
+      return(.bias_to_bt_spec(p, weights = weights, main = main_spec, ylab = ylab_spec,
+                              id = paste0("robma:prior:", .chart_or(x$parameter, "bias"))))
     }
     xlab <- if (x$kind == "prior") {
       .prior_xlab_spec(p$display, if (length(p$labels) == 1L) p$labels else "Value")
@@ -296,8 +321,10 @@ as_bt_plot_spec.RoBMA_plot_data <- function(x, ...) {
       if (length(w_vals) && max(w_vals) > 1 + 1e-12) "Weight" else "Probability"
     } else if (is.null(p$transformation)) {
       "Effect size"
-    } else {
+    } else if (identical(p$transformation, "exp")) {
       "Exponentiated effect size"
+    } else {
+      paste0("Effect size (", p$transformation, ")")
     }
   }
   layers <- list()

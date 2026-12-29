@@ -9,7 +9,7 @@
   if (is.null(b)) return(location)
   for (term in intersect(c("PET", "PEESE"), b$kind)) {
     offset <- if (term == "PET") a$se else a$se^2
-    location <- location + b$sign * outer(draws[, term], offset * !b$exempt)
+    location <- location + b$sign * outer(draws[, term], offset * (!b$exempt))
   }
   location
 }

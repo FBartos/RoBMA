@@ -18,12 +18,12 @@
   # variances are auxiliary views of the same sampled population.
   keys <- .component_labels(a$mv, names(a$mv$blocks))
   names <- colnames(draws)
-  labels <- sub("^.*: ", "", names)
+  labels <- sub("^[^()]+: ", "", names)
   visible <- !grepl("^tau2($|[(]|_common$|_total$)|^tau_mult[(]|^tau2_mult[(]", labels)
   for (j in seq_along(keys)) {
     plan <- .effect_plan(a, j)
     if (is.null(plan)) next
-    if (all(plan$Z %in% c(0, 1)) && all(rowSums(plan$Z) == 1)) {
+    if (.is_independent_cell_plan(plan)) {
       prefix <- if (length(keys) > 1L) paste0(keys[j], ": ") else ""
       visible[names %in% paste0(prefix, "tau2_mult(", .sd_labels(plan), ")")] <- TRUE
       visible[names %in% paste0(prefix, "tau2_prop(", .sd_labels(plan), ")")] <- FALSE
@@ -280,7 +280,7 @@ print.summary.brma_samples <- function(x, probs = NULL, digits = 3L, ...) {
     rownames(table) <- table$parameter
     table <- table[remaining]
   }
-  display <- .format_robma_table(table, digits = digits, rename = FALSE, na = na_str)
+  display <- .format_plain_df(table, digits = digits, na = na_str)
   if (!is.null(title)) cat("\n", sub(":$", "", title), "\n", sep = "")
   .print_formatted_table(display, default_row_names = use_rownames, dots = dots)
   invisible(x)
@@ -310,8 +310,13 @@ as.data.frame.brma_samples_list <- function(x, row.names = NULL, optional = FALS
       return(frame)
     }
     labels <- names(branch)
+    is_leaf_vec <- if (is.list(branch) && length(branch)) {
+      vapply(branch, inherits, logical(1L), "brma_samples")
+    } else logical(0)
+    has_nested <- length(path) > 0L || any(!is_leaf_vec)
     if (!is.list(branch) || !length(branch) || is.null(labels) || anyNA(labels) ||
-        any(!nzchar(labels)) || anyDuplicated(labels) || any(grepl("/", labels, fixed = TRUE))) {
+        any(!nzchar(labels)) || anyDuplicated(labels) ||
+        (has_nested && any(grepl("/", labels, fixed = TRUE)))) {
       .invalid("Sample lists require distinct component names without slashes and brma_samples leaves.")
     }
     setNames(lapply(labels, function(label) visit(branch[[label]], c(path, label), ...)), labels)
@@ -365,7 +370,7 @@ print.brma_samples_list <- function(x, digits = 3L, ...) {
   format_leaf <- function(node) {
     if (is.data.frame(node)) {
       names(node) <- sub("^PI_", "PI ", sub("^CI_", "", names(node)))
-      return(.format_robma_table(node, digits = digits, rename = FALSE, na = na_str))
+      return(.format_plain_df(node, digits = digits, na = na_str))
     }
     lapply(node, format_leaf)
   }

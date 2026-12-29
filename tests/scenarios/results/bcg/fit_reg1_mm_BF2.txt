@@ -1,3 +1,5 @@
-              Alternative:             Null:      BF error%(BF)
-mu_alloc alloc[random] < 0 alloc[random] = 0 129.908         NA
-alloc    alloc[random] < 0 alloc[random] = 0   1.726         NA
+Alternative:      Null:              BF10 error%(BF)
+alloc[random] < 0 alloc[random] = 0 88.53          -
+alloc[random] < 0 alloc[random] = 0 1.679          -
+intercept, alloc: conditional on inclusion of at least one of the contributing terms (posterior probability 1.000).
+alloc: conditional on its inclusion (posterior probability 1.000).

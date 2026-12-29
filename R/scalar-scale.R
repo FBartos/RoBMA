@@ -22,12 +22,12 @@
   for (on in c(TRUE, FALSE)) {
     law <- if (on) a$priors[[id]] else a$nulls[[id]]
     if (is.null(law)) next
-    mass <- a$fit$model$inclusion[[id]]
+    mass <- a$model$inclusion[[id]]
     cases <- BayesTools::bt_components(list(law))
-    choice <- a$fit$choices[[id]][[if (on) "on" else "off"]]
+    choice <- if (!is.null(a$fit)) a$fit$choices[[id]][[if (on) "on" else "off"]] else NULL
     for (j in seq_along(cases)) {
-      selected <- a$events[, id] == on
-      if (length(choice)) selected <- selected & choice==j
+      selected <- if (is.null(a$events)) logical() else a$events[, id] == on
+      if (length(choice) && length(selected)) selected <- selected & choice == j
       prob <- cases[[j]]$probability * if (on) mass else 1 - mass
       state <- .scalar_case(id, cases[[j]]$laws[[1L]], selected, prob, on)
       if (state$fixed && state$shift == 0) {

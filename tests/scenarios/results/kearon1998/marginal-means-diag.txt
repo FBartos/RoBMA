@@ -1,6 +1,5 @@
 
-Marginal Means:
-                     Mean    SD  0.025    0.5 0.975
-group[sensitivity] -0.043 0.204 -0.438 -0.046 0.366
-group[specificity]  2.753 0.259  2.215  2.759 3.245
-
+Marginal Means
+                     Mean    SD  0.025    0.5 0.975 PI 0.025 PI 0.5 PI 0.975
+group[sensitivity] -0.047 0.211 -0.456 -0.049 0.375   -1.534 -0.051    1.459
+group[specificity]  2.755 0.255  2.235  2.760 3.253    1.085  2.760    4.378

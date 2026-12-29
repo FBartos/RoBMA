@@ -54,14 +54,15 @@ test_that("a named nested allocation has one owner for every gate", {
   z <- as_draws_matrix(h)
   expect_true("tau(nested)_indicator" %in% colnames(z))
   expect_false(any(grepl("tau[(]nested_.*[)]_indicator",colnames(z))))
-  expect_setequal(rownames(summary(h)$inclusion_random),c("nested","site"))
+  expect_setequal(rownames(summary(h)$inclusion_components),
+                  c("Effect", "Heterogeneity: nested", "Heterogeneity: site"))
   expect_equal(sum(grepl("tau[(]nested[)] [(]inclusion[)]",names(coef(h)))),1L)
   expect_true(all(as.numeric(pooled_heterogeneity(h, component="nested"))[z[,"tau(nested)_indicator"]==0] == 0))
   fit <- brma.mv(y,V,data=d,measure="SMD",random=list(study=~1+x|study),scale=list(study=~x),
     prior_heterogeneity=prior("point",list(.2)),sample=100L,chains=1L,burnin=50,adapt=1000,seed=10,
     silent=TRUE,convergence_checks=NULL)
   expect_true(length(coef(fit))>1)
-  expect_true(nrow(summary(fit)$estimates_random)>0)
+  expect_true(nrow(summary(fit)$estimates)>0)
 })
 
 test_that("a declared inclusion acts on its assigned share", {
@@ -113,7 +114,8 @@ test_that("a nondefault component prior keeps its weight and its own model axis"
   labels <- names(summary_models(fit)$marginal)
   expect_true("Random: lab" %in% labels)
   expect_false(any(startsWith(labels,"Location: scale:")))
-  expect_s3_class(summary_models(fit,type="individual")$individual,"data.frame")
+  expect_s3_class(summary_models(fit,type="individual")$individual,"bt_table")
+  expect_s3_class(as.data.frame(summary_models(fit,type="individual")$individual),"data.frame")
 })
 
 test_that("large products and nested transitions retain their logarithmic mass", {
@@ -267,9 +269,9 @@ test_that("nested conditional summaries intersect all declared ancestor switches
   child <- a$events[,"allocationGate2"]
   expect_true(any(!parent & child) && any(parent & child))
   sizes <- .random_quantities(a)
-  table <- summary(f,conditional=TRUE)$estimates_random_conditional
-  expect_equal(table["tau(a)","Mean"],mean(sizes[parent & child,"tau(a)"]))
-  expect_equal(table["tau(b)","Mean"],mean(sizes[parent,"tau(b)"]))
+  table <- summary(f,conditional=TRUE)$estimates_conditional
+  expect_equal(table["tau2_prop(a)","Mean"],mean(sizes[parent & child,"tau2_prop(a)"]))
+  expect_equal(table["tau2_prop(b)","Mean"],mean(sizes[parent,"tau2_prop(b)"]))
   expect_equal(as.numeric(pooled_heterogeneity(f,conditional=TRUE,component="a")),
                unname(sizes[parent & child,"tau(a)"]))
   expect_equal(unname(coef(f)["tau(a) (inclusion)"]),mean(child))

@@ -67,26 +67,16 @@
   # Average nuisance categorical predictors over their declared levels.
   nuisance <- setdiff(names(design$levels), strsplit(term, ":", fixed = TRUE)[[1L]])
   X <- bt_design_at(design, data, average = nuisance)
-  labels <- term
-  aliases <- term
+  gc <- BayesTools::bt_grid_cells(design, term, data)
+  labels <- gc$labels
+  aliases <- labels
   if (term != "intercept") {
     variables <- strsplit(term, ":", fixed = TRUE)[[1L]]
-    parts <- lapply(variables, function(v) {
-      if (!is.null(design$levels[[v]])) return(as.character(data[[v]]))
-      ref <- design$means[[v]]
-      sdv <- design$sds[[v]]
-      if (!is.finite(sdv) || sdv <= 0) return(.fmt_prior_num(data[[v]], 2L))
-      z <- (data[[v]] - ref) / sdv
-      sd_labels <- c("-1SD", "0SD", "1SD")
-      idx <- match(round(z), c(-1, 0, 1))
-      ifelse(!is.na(idx) & abs(z - c(-1, 0, 1)[idx]) < 1e-8, sd_labels[idx],
-             .fmt_prior_num(data[[v]], 2L))
-    })
-    labels <- paste0(term, "[", do.call(paste, c(unname(parts), sep = ",")), "]")
+    if (!all(variables %in% names(data))) variables <- design$sources[[term]]
     aliases <- paste0(term, "[", do.call(paste, c(unname(as.list(data[variables])), sep = ",")), "]")
   }
   rownames(X) <- labels
-  list(data = data, matrix = X, labels = labels, aliases = aliases)
+  list(data = data, matrix = X, labels = labels, aliases = aliases, cells = gc$cells)
 }
 
 # One cell declaration drives coefficient, prior, plot and point-density
@@ -97,26 +87,19 @@
   axes <- strsplit(term, ":", fixed = TRUE)[[1L]]
   factors <- intersect(axes, names(d$levels))
   if (!length(factors)) return(NULL)
-  index <- which(d$terms == term)
-  cells <- expand.grid(d$levels[factors], stringsAsFactors = FALSE, KEEP.OUT.ATTRS = FALSE)
-  labels <- rep("", nrow(cells))
-  block <- matrix(1, nrow(cells), length(index))
-  contrast <- d$term_contrast[[term]]
-  for (v in axes) {
-    label <- v
-    if (v %in% factors) {
-      row <- match(cells[[v]], d$levels[[v]])
-      block <- block * d$contrasts[[v]][row, d$columns[index, v], drop = FALSE]
-      prefix <- if (contrast[[v]] == "meandif") "dif: " else ""
-      label <- paste0(v, "[", prefix, cells[[v]], "]")
-    }
-    labels <- paste0(labels, if (v == axes[1L]) "" else ":", label)
-  }
-  full <- keep_reference || any(contrast %in% c("orthonormal","meandif"))
-  keep <- full | rowSums(abs(block)) > 0
-  levels <- do.call(paste, c(unname(as.list(cells[factors])), sep = ","))
-  if (keep_reference) labels <- paste0(term, "[", levels, "]")
-  list(block = block[keep,,drop=FALSE], labels = labels[keep], level = levels[keep])
+  tc_map <- d$term_contrast[[term]]
+  contrasts <- vapply(factors, function(v) {
+    if (!is.null(tc_map) && v %in% names(tc_map)) as.character(tc_map[[v]]) else as.character(d$contrast[[v]])
+  }, character(1L))
+  keep_ref <- isTRUE(keep_reference) || any(contrasts %in% c("orthonormal", "meandif"))
+  tc <- BayesTools::bt_term_cells(d, term, keep_reference = keep_ref)
+  n_rows <- nrow(tc$rows)
+  lv_per_row <- vapply(seq_len(n_rows), function(r) {
+    sub <- tc$cells[tc$cells$row == r & tc$cells$predictor %in% factors, , drop = FALSE]
+    sub <- sub[order(sub$axis), , drop = FALSE]
+    paste(sub$level, collapse = ",")
+  }, character(1L))
+  list(block = tc$block, labels = tc$labels, level = lv_per_row, cells = tc$cells, rows = tc$rows)
 }
 
 .term_matrix <- function(a, term, standardized = FALSE, d = a$design, keep_reference = FALSE) {
@@ -159,20 +142,40 @@
   any(principal[row(principal) != col(principal)] != 0)
 }
 
+.axis_correlation_event <- function(a, plan, field = NULL) {
+  ids <- plan$axis_ids
+  if (identical(plan$type, "us")) {
+    if (is.null(plan$cor_id)) {
+      idx <- if (!is.null(field)) .cpc_labels(plan)[field] else NA_integer_
+      pair <- if (!is.na(idx)) plan$pairs[idx, ] else seq_along(ids)
+    } else {
+      pair <- c(1L, 2L)
+    }
+    ax_ids <- if (length(plan$units)) unique(ids[plan$sd_index[pair]]) else ids[pair]
+    return(Reduce("&", lapply(ax_ids, function(id) .root_positive_event(a, id))))
+  }
+  Reduce("|", lapply(ids, function(id) .root_positive_event(a, id)))
+}
+
+.structured_correlation_event <- function(a, field = NULL) {
+  if (is.null(a$events)) return(logical())
+  if (length(a$mv$structure$axis_ids)) return(.axis_correlation_event(a, a$mv$structure, field))
+  if (!is.null(a$component_scale)) {
+    return(.root_positive_event(a, a$component_scale$roots[[1L]]$id))
+  }
+  .tau_positive_event(a)
+}
+
 .correlation_defined <- function(a, id) {
   if (identical(id, "rho") && length(a$mv$blocks) == 2L) {
     if (length(a$mv$switches)) {
-      return(rowSums(a$events[, a$mv$switches, drop = FALSE]) == length(a$mv$switches))
+      return(.tau_positive_event(a) &
+             rowSums(a$events[, a$mv$switches, drop = FALSE]) == length(a$mv$switches))
     }
-    return(.heterogeneity_event(a))
+    return(.tau_positive_event(a))
   }
   if (is.null(a$mv$structure$cor_id) || !identical(id, a$mv$structure$cor_id)) return(NULL)
-  if (!is.null(a$component_scale)) return(.heterogeneity_event(a))
-  zero <- function(law) !is.null(law) && law$distribution == "point" && law$parameters$location == 0
-  model <- a$fit$model
-  on <- a$fit$events[, model$groups[["tau"]]]
-  defined <- ifelse(on, !zero(model$priors$tau), !zero(model$nulls$tau))
-  defined
+  .structured_correlation_event(a)
 }
 
 .target <- function(object, parameter, standardized = FALSE, level = FALSE,
@@ -187,8 +190,10 @@
       if (!component %in% c("scale", "auto")) .invalid("Use the scale component for a scale predictor.")
       d <- reference$root$design
       map <- .term_matrix(a, reference$term, standardized, d, keep_reference)
+      tc <- .term_cells(d, reference$term, keep_reference)
       return(list(weights = map[, reference$root$ids, drop = FALSE], gate = reference$key,
-                  term = reference$term, component = "scale", design = d))
+                  term = reference$term, component = "scale", design = d,
+                  cells = if (!is.null(tc)) tc$cells else NULL))
     }
     if (parameter %in% c("tau", "tau_total", "heterogeneity", "log_tau_intercept")) {
       .density_stop("The model has separate scale roots. Choose a named SD or log-SD intercept.", kind = "method")
@@ -247,7 +252,9 @@
     if (!scale) .invalid("Specify a slope in the scale model or use tau for the SD.")
     map <- .term_matrix(a, parameter, standardized, a$scale, keep_reference)
     map <- map[, a$scale$terms != "intercept", drop = FALSE]
-    return(list(weights = map, gate = paste0("scale:", parameter), term = parameter, component = "scale"))
+    tc <- .term_cells(a$scale, parameter, keep_reference)
+    return(list(weights = map, gate = paste0("scale:", parameter), term = parameter,
+                component = "scale", cells = if (!is.null(tc)) tc$cells else NULL))
   }
   term <- .term(a, parameter)
   scalar_tau <- term == "tau" && !(component == "mods" && "tau" %in% a$design$terms)
@@ -259,19 +266,28 @@
   if (marginal || level) {
     grid <- .grid(a, term)
     aliases <- grid$aliases
+    cells_meta <- grid$cells
     if (marginal && !is.null(object$levels)) {
       selected <- match(object$levels, grid$labels)
       if (anyNA(selected)) .invalid("A requested level is absent from the marginal result.")
       grid$data <- grid$data[selected, , drop = FALSE]
       grid$matrix <- grid$matrix[selected, , drop = FALSE]
       aliases <- aliases[selected]
+      if (!is.null(cells_meta)) {
+        sub_c <- cells_meta[cells_meta$row %in% selected, , drop = FALSE]
+        sub_c$row <- match(sub_c$row, selected)
+        cells_meta <- sub_c[order(sub_c$row, sub_c$axis), , drop = FALSE]
+      }
     }
     map <- .map_contributions(a, grid$matrix)
-    return(c(map, list(data = grid$data, aliases = aliases, gate = NULL, term = term, component = "location")))
+    return(c(map, list(data = grid$data, aliases = aliases, cells = cells_meta,
+                       gate = NULL, term = term, component = "location")))
   }
   map <- list(weights = .term_matrix(a, term, standardized, keep_reference = keep_reference))
   if (!standardized && !scalar_tau) map <- .map_contributions(a, map$weights, term)
-  c(map, list(gate = term, term = term, component = if (scalar_tau) "heterogeneity" else "location"))
+  tc <- if (!scalar_tau) .term_cells(a$design, term, keep_reference) else NULL
+  c(map, list(gate = term, term = term, component = if (scalar_tau) "heterogeneity" else "location",
+              cells = if (!is.null(tc)) tc$cells else NULL))
 }
 
 .display <- function(object, parameter, conditional = FALSE, standardized = FALSE) {
@@ -333,13 +349,22 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
     } else {
       if (is.factor(levels) || is.logical(levels)) levels <- as.character(levels)
       if (!is.character(levels)) .invalid("Unknown marginal level.")
-      candidates <- ifelse(levels %in% c(grid$labels, grid$aliases), levels,
-                           paste0(parameter, "[", levels, "]"))
-      idx <- match(candidates, grid$labels)
-      miss <- is.na(idx)
-      if (any(miss) && !is.null(grid$aliases)) {
-        idx[miss] <- match(candidates[miss], grid$aliases)
-      }
+      idx <- vapply(levels, function(lv) {
+        hit <- match(lv, grid$labels)
+        if (!is.na(hit)) return(hit)
+        if (!is.null(grid$aliases)) {
+          hit <- match(lv, grid$aliases)
+          if (!is.na(hit)) return(hit)
+        }
+        cand <- if (grepl("[", lv, fixed = TRUE)) lv else paste0(parameter, "[", lv, "]")
+        res <- tryCatch(BayesTools::bt_resolve_cell(cand, grid$cells, aliases = TRUE),
+                        BayesTools_cell_error = function(e) NA_integer_)
+        if (is.na(res) && !identical(cand, lv)) {
+          res <- tryCatch(BayesTools::bt_resolve_cell(lv, grid$cells, aliases = TRUE),
+                          BayesTools_cell_error = function(e) NA_integer_)
+        }
+        as.integer(res)
+      }, integer(1L))
       if (anyNA(idx)) .invalid("Unknown marginal level.")
       levels <- grid$labels[idx]
       if (anyDuplicated(levels)) .invalid("Select distinct levels of one marginal term.")
@@ -660,14 +685,33 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
   }
   mv_weights <- if (length(a$mv$blocks)) .mv_weights(a, a$draws)
   mv_shares <- if (!is.null(a$component_scale)) .mv_shares(a, a$draws)
-  warning_rows <- list()
-  out <- lapply(object$terms, function(term) {
+  prob_chr <- as.character(probs)
+  bf_col_name <- paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")
+  bf_col_title <- if (logBF) paste0("log(", if (BF01) "BF01" else "BF10", ")") else if (BF01) "BF01" else "BF10"
+  has_bf_err <- bf && object$density_method %in% c("qCMDE", "IWMDE")
+  row_records <- list()
+  axes_list <- list()
+  param_names <- character(0)
+  terms_v <- character(0)
+  raw_log_bf10 <- numeric(0)
+  warn_list <- list()
+  row_counter <- 0L
+
+  for (term in object$terms) {
     target_grid <- .target(object, term)
     X <- target_grid$weights
-    do.call(rbind, lapply(seq_len(nrow(X)), function(i) {
+    if (!is.null(target_grid$cells) && nrow(target_grid$cells)) {
+      ax <- target_grid$cells
+      ax$row <- ax$row + row_counter
+      axes_list[[length(axes_list) + 1L]] <- ax
+    }
+    for (i in seq_len(nrow(X))) {
+      row_counter <- row_counter + 1L
+      rid <- paste0("mm:", row_counter)
+      p_lbl <- rownames(X)[i]
+      param_names <- c(param_names, p_lbl)
+      terms_v <- c(terms_v, term)
       reference <- !any(X[i, ] != 0)
-      # A zero design row has no contributing gate. Its value is fixed by
-      # the design, and there is no continuous null density to compare.
       if (reference) {
         x_raw <- rep(0, nrow(a$draws))
         keep <- rep(TRUE, nrow(a$draws))
@@ -676,122 +720,185 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
         x_raw <- as.numeric(z$values)
         keep <- z$event
       }
-      # The displayed summaries change scale, the evidence below uses the fitted link.
       x <- .effect_transform(x_raw, a$measure, output_measure, transform)
-      ci <- setNames(as.list(unname(stats::quantile(x, probs))), paste0("CI_", probs))
+      ci <- setNames(as.list(unname(stats::quantile(x, probs))), paste0("CI_", prob_chr))
       tau_row <- .marginal_scale(a, term, target_grid$data[i, , drop = FALSE], mv_weights, mv_shares)
       pi_values <- if (is.null(tau_row)) rep(NA_real_, length(probs)) else {
         as.numeric(.mixture_intervals(matrix(x_raw, ncol = 1L), matrix(tau_row[keep], ncol = 1L),
                                       probs, transform = conversion))
       }
-      pi <- setNames(as.list(pi_values), paste0("PI_", probs))
-      row <- data.frame(component = "marginal means", parameter = rownames(X)[i],
-                        Mean = mean(x), SD = stats::sd(x), ci, pi, check.names = FALSE)
+      pi <- setNames(as.list(pi_values), paste0("PI_", prob_chr))
+      row <- c(list(parameter = p_lbl, Mean = mean(x), SD = stats::sd(x)), ci, pi)
       active <- colnames(X)[X[i, ] != 0]
       fixed <- all(vapply(active, function(id) .fixed_coordinate(a, id), logical(1)))
       if (bf && any(active %in% names(target_grid$dynamic))) .require_affine(target_grid)
-      row_warn <- character()
       if (bf && fixed) {
-        row[[paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")]] <- NA_real_
-        if (object$density_method %in% c("qCMDE", "IWMDE")) row$BF_error <- NA_real_
+        row[[bf_col_name]] <- NA_real_
+        raw_log_bf10 <- c(raw_log_bf10, NA_real_)
+        if (has_bf_err) row$BF_error <- NA_real_
       } else if (bf) {
         target <- list(weights = .contrast_row(X, i), gate = NULL, term = term)
         result <- .point_evidence(a, target, object$null, !.averages_spikes(a), object$density_method,
-                                  object$density_control, rownames(X)[i])
+                                  object$density_control, p_lbl)
+        raw_log_bf10 <- c(raw_log_bf10, result$log_bf)
         effect <- if (BF01) -result$log_bf else result$log_bf
-        row[[paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")]] <- if (logBF) effect else exp(effect)
-        if (!is.null(result$diagnostics)) row$BF_error <- 100 * result$diagnostics$relative_mcse
+        row[[bf_col_name]] <- if (logBF) effect else exp(effect)
+        if (has_bf_err) row$BF_error <- if (!is.null(result$diagnostics)) 100 * result$diagnostics$relative_mcse else NA_real_
         row_notes <- unique(c(
           result$warnings[nzchar(result$warnings)],
           if (!is.null(result$diagnostics)) result$diagnostics$warnings[nzchar(result$diagnostics$warnings)]
         ))
-        if (length(row_notes)) {
-          row_warn <- paste0(rownames(X)[i], ": ", row_notes)
+        for (nt in row_notes) {
+          warn_list[[length(warn_list) + 1L]] <- list(text = paste0(p_lbl, ": ", nt),
+                                                      row_ids = rid, columns = bf_col_name)
         }
       }
-      warning_rows[[length(warning_rows) + 1L]] <<- row_warn
-      row
-    }))
-  })
-  result <- do.call(rbind, out)
-  notes <- unique(unlist(warning_rows, use.names = FALSE))
-  if (length(notes)) {
-    attr(result, "warning_rows") <- warning_rows
-    attr(result, "warnings") <- notes
-  }
-  attr(result, "averaged") <- isTRUE(a$averaged)
-  class(result) <- c("summary.marginal_means.brma", "data.frame")
-  result
-}
-
-`[.summary.marginal_means.brma` <- function(x, i, j, ..., drop) {
-  count <- nargs() - !missing(drop)
-  result <- NextMethod("[")
-  if (!is.data.frame(result)) return(result)
-  rows <- seq_len(nrow(x))
-  if (count > 2L && !missing(i)) {
-    if (is.character(i)) {
-      rows <- pmatch(i, rownames(x), duplicates.ok = TRUE)
-    } else {
-      rows <- unname(rows[i])
+      row_records[[row_counter]] <- as.data.frame(row, stringsAsFactors = FALSE, check.names = FALSE)
     }
   }
-  wrows <- attr(x, "warning_rows", exact = TRUE)
-  has_bf <- any(c("BF10", "BF01", "log_BF10", "log_BF01", "BF_error") %in% names(result))
-  if (!is.null(wrows) && has_bf) {
-    sub_wrows <- wrows[rows]
-    notes <- unique(unlist(sub_wrows, use.names = FALSE))
-    attr(result, "warning_rows") <- if (length(notes)) sub_wrows else NULL
-    attr(result, "warnings") <- if (length(notes)) notes else NULL
-  } else {
-    attr(result, "warning_rows") <- NULL
-    attr(result, "warnings") <- NULL
+  df <- do.call(rbind, row_records)
+  rownames(df) <- NULL
+
+  col_specs <- list(
+    BayesTools::bt_column_spec("parameter", "parameter", type = "string", export_name = "parameter", visible = FALSE),
+    BayesTools::bt_column_spec("Mean", "Mean", type = "number"),
+    BayesTools::bt_column_spec("SD", "SD", type = "number")
+  )
+  for (k in seq_along(probs)) {
+    p_nm <- prob_chr[k]
+    col_specs[[length(col_specs) + 1L]] <- BayesTools::bt_column_spec(
+      name = paste0("CI_", p_nm), title = p_nm, type = "number",
+      overtitle = if (length(probs) >= 2L) paste0(round(100 * (max(probs) - min(probs))), "% CI") else NULL,
+      interval = list(kind = "CI", probability = probs[k]),
+      export_name = paste0("CI_", p_nm)
+    )
   }
-  attr(result, "averaged") <- attr(x, "averaged", exact = TRUE)
-  class(result) <- unique(c("summary.marginal_means.brma", class(result)))
-  result
+  for (k in seq_along(probs)) {
+    p_nm <- prob_chr[k]
+    col_specs[[length(col_specs) + 1L]] <- BayesTools::bt_column_spec(
+      name = paste0("PI_", p_nm), title = paste0("PI ", p_nm), type = "number",
+      overtitle = if (length(probs) >= 2L) paste0(round(100 * (max(probs) - min(probs))), "% PI") else NULL,
+      interval = list(kind = "PI", probability = probs[k]),
+      export_name = paste0("PI_", p_nm)
+    )
+  }
+  if (bf) {
+    col_specs[[length(col_specs) + 1L]] <- BayesTools::bt_column_spec(
+      name = bf_col_name, title = bf_col_title, type = "bf",
+      bf = list(kind = "hypothesis", direction = if (BF01) "01" else "10",
+                scale = if (logBF) "log" else "linear"),
+      export_name = bf_col_name
+    )
+    if (has_bf_err) {
+      col_specs[[length(col_specs) + 1L]] <- BayesTools::bt_column_spec(
+        name = "BF_error", title = "error%(BF)", type = "percent"
+      )
+    }
+  }
+
+  row_ids <- paste0("mm:", seq_len(row_counter))
+  rows_df <- data.frame(
+    id = row_ids,
+    component = rep("marginal means", row_counter),
+    parameter = param_names,
+    label = param_names,
+    role = rep("estimate", row_counter),
+    term = terms_v,
+    stringsAsFactors = FALSE
+  )
+  axes_df <- if (length(axes_list)) do.call(rbind, axes_list) else NULL
+  cells_df <- if (bf && row_counter) {
+    data.frame(
+      row_id = row_ids,
+      column = rep(bf_col_name, row_counter),
+      bound_operator = rep(NA_character_, row_counter),
+      status = ifelse(is.na(df[[bf_col_name]]), "not_applicable", "ok"),
+      reason = rep(NA_character_, row_counter),
+      log_bf10 = raw_log_bf10,
+      stringsAsFactors = FALSE
+    )
+  } else NULL
+
+  if (length(warn_list)) {
+    w_texts <- vapply(warn_list, `[[`, character(1L), "text")
+    if (any(grepl("high error%\\(BF\\)|low ESS|fewer than 100|largest contribution", w_texts))) {
+      warn_list[[length(warn_list) + 1L]] <- list(
+        text = "Increase 'samples' in 'density_control' or draw more MCMC samples.",
+        columns = bf_col_name
+      )
+    }
+  }
+
+  tbl <- BayesTools::bt_table(
+    id = "marginal means",
+    data = df,
+    columns = col_specs,
+    rows = rows_df,
+    title = .effect_title(
+      if (isTRUE(a$averaged)) "Model-Averaged Marginal Means" else "Marginal Means",
+      a$measure, output_measure, transform
+    ),
+    component = "marginal means",
+    axes = axes_df,
+    cells = cells_df,
+    warnings = warn_list,
+    metadata = list(averaged = isTRUE(a$averaged))
+  )
+  class(tbl) <- c("summary.marginal_means.brma", class(tbl))
+  tbl
+}
+
+`[.summary.marginal_means.brma` <- function(x, i, j, ..., drop = TRUE) {
+  n_args <- nargs() - !missing(drop)
+  if (n_args == 2L && !missing(i)) {
+    sub <- tryCatch(BayesTools::bt_table_subset(x, j = i), BayesTools_table_error = function(e) NULL)
+    if (!is.null(sub)) {
+      class(sub) <- c("summary.marginal_means.brma", "bt_table")
+      return(sub)
+    }
+    return(NextMethod("["))
+  }
+  row_arg <- if (missing(i)) NULL else i
+  col_arg <- if (missing(j)) NULL else j
+  if (is.null(col_arg) || !isTRUE(drop) || length(col_arg) > 1L) {
+    sub <- tryCatch(BayesTools::bt_table_subset(x, i = row_arg, j = col_arg),
+                    BayesTools_table_error = function(e) NULL)
+    if (!is.null(sub)) {
+      class(sub) <- c("summary.marginal_means.brma", "bt_table")
+      return(sub)
+    }
+  }
+  NextMethod("[")
 }
 
 as.data.frame.summary.marginal_means.brma <- function(x, row.names = NULL, optional = FALSE,
                                                       stringsAsFactors = FALSE, ...) {
   .no_dots(...)
-  attr(x, "warning_rows") <- NULL
-  attr(x, "warnings") <- NULL
-  attr(x, "averaged") <- NULL
-  class(x) <- "data.frame"
-  if (!is.null(row.names)) rownames(x) <- row.names
-  x
+  .flag(stringsAsFactors, "stringsAsFactors")
+  df <- NextMethod("as.data.frame")
+  if (stringsAsFactors) {
+    for (id in names(df)) if (is.character(df[[id]])) df[[id]] <- factor(df[[id]])
+  }
+  df
 }
 as.data.frame.marginal_means.brma <- function(x, row.names = NULL, optional = FALSE,
                                               stringsAsFactors = FALSE, ...) {
   as.data.frame(summary(x, ...), row.names = row.names, optional = optional, stringsAsFactors = stringsAsFactors)
 }
-print.summary.marginal_means.brma <- function(x, digits = 3L, scientific = TRUE, ...) {
-  digits <- .validate_digits(digits)
+print.summary.marginal_means.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
+  digits <- .validate_digits(digits, allow_null = TRUE)
   .flag(scientific, "scientific")
   sum_keys <- setdiff(names(formals(summary.marginal_means.brma)), c("object", "..."))
   dots <- .check_print_dots(list(...), summary_args = sum_keys)
   na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
-  averaged <- isTRUE(attr(x, "averaged", exact = TRUE))
-  tab <- as.data.frame(x)
-  remaining <- setdiff(names(tab), c("component", "parameter"))
-  use_rownames <- !is.null(tab$parameter) && !anyNA(tab$parameter) && !anyDuplicated(tab$parameter) &&
-    !identical(dots$row.names, FALSE) && length(remaining) > 0L
-  if (use_rownames) {
-    rownames(tab) <- tab$parameter
-    tab <- tab[remaining]
-  }
-  names(tab) <- sub("^PI_", "PI ", sub("^CI_", "", names(tab)))
-  display <- .format_robma_table(tab, digits = digits, rename = TRUE, bf_inclusion = FALSE,
-                                 scientific = scientific, na = na_str)
-  cat("\n", if (averaged) "Model-Averaged Marginal Means" else "Marginal Means", "\n", sep = "")
-  .print_formatted_table(display, default_row_names = use_rownames, dots = dots)
-  notes <- attr(x, "warnings", exact = TRUE)
-  if (length(notes)) cat(notes, sep = "\n")
+  dots$na.print <- NULL
+  cat("\n")
+  printer <- utils::getS3method("print", "bt_table")
+  do.call(printer, c(list(x, digits = digits, scientific = scientific, na.print = na_str), dots))
   invisible(x)
 }
-print.marginal_means.brma <- function(x, ..., digits = 3L, scientific = TRUE) {
-  digits <- .validate_digits(digits)
+print.marginal_means.brma <- function(x, ..., digits = NULL, scientific = TRUE) {
+  digits <- .validate_digits(digits, allow_null = TRUE)
   .flag(scientific, "scientific")
   dots <- list(...)
   sum_keys <- setdiff(names(formals(summary.marginal_means.brma)), c("object", "..."))

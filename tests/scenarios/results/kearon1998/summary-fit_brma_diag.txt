@@ -3,12 +3,12 @@ Bayesian Multivariate Mixed-Effect Model (k = 28)
 
 Common Estimates
                                Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-tau_common                    0.715 0.180 0.418 0.697 1.118     0.00373          0.021 2319 1.000
-tau2_mult(group[sensitivity]) 0.972 0.377 0.297 0.958 1.722     0.00724          0.019 2723 1.001
-tau2_mult(group[specificity]) 1.028 0.377 0.278 1.042 1.703     0.00724          0.019 2723 1.001
+tau_common                    0.720 0.175 0.426 0.703 1.103     0.00227          0.013 5956 1.001
+tau2_mult(group[sensitivity]) 0.983 0.377 0.322 0.966 1.725     0.00454          0.012 6950 1.000
+tau2_mult(group[specificity]) 1.017 0.377 0.275 1.034 1.678     0.00454          0.012 6950 1.000
 
 Meta-Regression
-                     Mean    SD  0.025    0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-group[sensitivity] -0.043 0.204 -0.438 -0.046 0.366     0.00463          0.023 1932 1.000
-group[specificity]  2.753 0.259  2.215  2.759 3.245     0.00546          0.021 2285 1.001
+                     Mean    SD  0.025    0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
+group[sensitivity] -0.047 0.211 -0.456 -0.049 0.375     0.00181          0.009 13553 1.001
+group[specificity]  2.755 0.255  2.235  2.760 3.253     0.00232          0.009 12235 1.000
 

@@ -134,27 +134,28 @@ testthat::test_that("Bem simple models", {
 
   # compute via density methods
   set.seed(1)
-  BFs_3PSM_IWMDE  <- scenario_time("BFs_3PSM_IWMDE",   sapply(mu0_seq, function(mu0) hypothesis(fit_3PSM, hypothesis = paste0("mu=",mu0), density_method = "IWMDE", density_control = list(samples = Inf))))
-  BFs_3PSM_qCMDE  <- scenario_time("BFs_3PSM_qCMDE",   sapply(mu0_seq, function(mu0) hypothesis(fit_3PSM, hypothesis = paste0("mu=",mu0), density_method = "qCMDE", density_control = list(samples = Inf))))
-  BFs_3PSM_normal <- scenario_time("BFs_3PSM_normal",  sapply(mu0_seq, function(mu0) hypothesis(fit_3PSM, hypothesis = paste0("mu=",mu0), density_method = "normal")))
+  BFs_3PSM_IWMDE  <- scenario_time("BFs_3PSM_IWMDE",   lapply(mu0_seq, function(mu0) hypothesis(fit_3PSM, hypothesis = paste0("mu=",mu0), density_method = "IWMDE", density_control = list(samples = Inf))))
+  BFs_3PSM_qCMDE  <- scenario_time("BFs_3PSM_qCMDE",   lapply(mu0_seq, function(mu0) hypothesis(fit_3PSM, hypothesis = paste0("mu=",mu0), density_method = "qCMDE", density_control = list(samples = Inf))))
+  BFs_3PSM_normal <- scenario_time("BFs_3PSM_normal",  lapply(mu0_seq, function(mu0) hypothesis(fit_3PSM, hypothesis = paste0("mu=",mu0), density_method = "normal")))
 
-  BFs_PET_IWMDE   <- scenario_time("BFs_PET_IWMDE",   sapply(mu0_seq, function(mu0) hypothesis(fit_PET, hypothesis = paste0("mu=",mu0), density_method = "IWMDE", density_control = list(samples = Inf))))
-  BFs_PET_qCMDE   <- scenario_time("BFs_PET_qCMDE",   sapply(mu0_seq, function(mu0) hypothesis(fit_PET, hypothesis = paste0("mu=",mu0), density_method = "qCMDE")))
-  BFs_PET_normal  <- scenario_time("BFs_PET_normal",  sapply(mu0_seq, function(mu0) hypothesis(fit_PET, hypothesis = paste0("mu=",mu0), density_method = "normal")))
+  BFs_PET_IWMDE   <- scenario_time("BFs_PET_IWMDE",   lapply(mu0_seq, function(mu0) hypothesis(fit_PET, hypothesis = paste0("mu=",mu0), density_method = "IWMDE", density_control = list(samples = Inf))))
+  BFs_PET_qCMDE   <- scenario_time("BFs_PET_qCMDE",   lapply(mu0_seq, function(mu0) hypothesis(fit_PET, hypothesis = paste0("mu=",mu0), density_method = "qCMDE")))
+  BFs_PET_normal  <- scenario_time("BFs_PET_normal",  lapply(mu0_seq, function(mu0) hypothesis(fit_PET, hypothesis = paste0("mu=",mu0), density_method = "normal")))
 
   # Bridge CVs refer to each marginal likelihood; density errors refer to BF10.
   # The normal approximation remains a descriptive comparison.
+  get_col <- function(xs, nm) vapply(xs, function(x) as.numeric(x[[nm]])[1L], numeric(1L))
   scenario_text("mu_BF_3PSM_uncertainty", data.frame(
     mu0                      = mu0_seq,
     bridge_BF10              = unlist(BFs_3PSM_marglik["bf", ]),
     bridge_H1_CV_percent     = 100 * bridgesampling::error_measures(bridge_sampler(fit_3PSM))[["cv"]],
     bridge_H0_CV_percent     = vapply(fit_3PSM_null_list, function(fit0) 100 * bridgesampling::error_measures(bridge_sampler(fit0))[["cv"]], numeric(1)),
-    IWMDE_BF10               = unlist(BFs_3PSM_IWMDE["BF", ]),
-    IWMDE_error_percent      = unlist(BFs_3PSM_IWMDE["BF_error", ]),
-    qCMDE_BF10               = unlist(BFs_3PSM_qCMDE["BF", ]),
-    qCMDE_error_percent      = unlist(BFs_3PSM_qCMDE["BF_error", ]),
-    normal_BF10              = unlist(BFs_3PSM_normal["BF", ]),
-    normal_error_percent     = unlist(BFs_3PSM_normal["BF_error", ]),
+    IWMDE_BF10               = get_col(BFs_3PSM_IWMDE,  "BF"),
+    IWMDE_error_percent      = get_col(BFs_3PSM_IWMDE,  "BF_error"),
+    qCMDE_BF10               = get_col(BFs_3PSM_qCMDE,  "BF"),
+    qCMDE_error_percent      = get_col(BFs_3PSM_qCMDE,  "BF_error"),
+    normal_BF10              = get_col(BFs_3PSM_normal, "BF"),
+    normal_error_percent     = get_col(BFs_3PSM_normal, "BF_error"),
     row.names = NULL
   ))
 
@@ -183,14 +184,14 @@ testthat::test_that("Bem simple models", {
   PET_BF10 <- cbind(
     Quadrature = BFs_PET_quadrature,
     Bridge     = unlist(BFs_PET_marglik["bf", ]),
-    IWMDE      = unlist(BFs_PET_IWMDE["BF", ]),
-    qCMDE      = unlist(BFs_PET_qCMDE["BF", ]),
-    Normal     = unlist(BFs_PET_normal["BF", ])
+    IWMDE      = get_col(BFs_PET_IWMDE,  "BF"),
+    qCMDE      = get_col(BFs_PET_qCMDE,  "BF"),
+    Normal     = get_col(BFs_PET_normal, "BF")
   )
   scenario_text("mu_BF_PET_uncertainty", {
     cat("BF10 compares the unrestricted mean with each point null.\n")
     print(data.frame(mu0 = mu0_seq, PET_BF10,
-                     IWMDE_nominal_error_percent = unlist(BFs_PET_IWMDE["BF_error", ]), row.names = NULL))
+                     IWMDE_nominal_error_percent = get_col(BFs_PET_IWMDE, "BF_error"), row.names = NULL))
     cat("IWMDE uses all eligible draws. At small tau the fitted Gaussian proposal gives importance weights with infinite variance.\n",
         "The nominal IWMDE error percentages are unreliable for these Bayes factors.\n", sep = "")
   })
@@ -199,9 +200,9 @@ testthat::test_that("Bem simple models", {
   scenario_plot("mu_BF_3PSM_comparison", {
     # Inspect the reported errors, especially for the distant null at -0.25.
     plot(mu0_seq, log(unlist(BFs_3PSM_marglik[1,])), type = "b", ylab = "log BF10", ylim = c(-1, 10))
-    lines(mu0_seq + 0.01, log(unlist(BFs_3PSM_IWMDE[3,])),  lty = 2)
-    lines(mu0_seq + 0.02, log(unlist(BFs_3PSM_qCMDE[3,])),  lty = 3)
-    lines(mu0_seq + 0.03, log(unlist(BFs_3PSM_normal[3,])), lty = 4)
+    lines(mu0_seq + 0.01, log(get_col(BFs_3PSM_IWMDE,  "BF")), lty = 2)
+    lines(mu0_seq + 0.02, log(get_col(BFs_3PSM_qCMDE,  "BF")), lty = 3)
+    lines(mu0_seq + 0.03, log(get_col(BFs_3PSM_normal, "BF")), lty = 4)
   })
   scenario_plot("mu_BF_PET_comparison", {
     log_bf <- log(PET_BF10)

@@ -229,7 +229,10 @@ test_that("brma() treats a spike-and-slab prior as the matching model average", 
   same <- function(x, y, tables) {
     x <- summary(x)
     y <- summary(y)
-    for (table in c(tables, "estimates")) expect_equal(x[[table]], y[[table]], info = table)
+    # a model average also lists the components that all of its models include
+    optional <- function(table) BayesTools::bt_table_subset(table, table$prior_prob < 1)
+    for (table in tables) expect_equal(as.data.frame(optional(x[[table]])), as.data.frame(optional(y[[table]])), info = table)
+    expect_equal(x$estimates, y$estimates)
     expect_match(x$name, "^Bayesian (Random|Mixed|Location)")
   }
 
@@ -260,8 +263,8 @@ test_that("brma() treats a spike-and-slab prior as the matching model average", 
   }
   blocks <- BayesTools::prior_random(study = BayesTools::random_block(sd = gate(half, .3)), h = BayesTools::random_block(sd = half))
   multivariate <- summary(random_sd(random = list(study = ~ 1 | study, h = ~ 1 | h), prior_heterogeneity = blocks))
-  expect_equal(multivariate$inclusion_random$prior_prob, .3)
-  expect_identical(rownames(multivariate$inclusion_random), "study")
+  expect_equal(multivariate$inclusion_components$prior_prob, .3)
+  expect_identical(rownames(multivariate$inclusion_components), "Heterogeneity: study")
   common <- summary(random_sd(random = ~ 1 | study, prior_heterogeneity = BayesTools::prior_random(sd = gate(half, .3))))
   expect_equal(common$inclusion_components$prior_prob, .3)
   expect_error(random_sd(random = ~ x | study, prior_heterogeneity = BayesTools::prior_random(sd = gate(half, .3))),
@@ -657,7 +660,7 @@ test_that("equal points of a prior are on the same side of a bound", {
     draws <- .analysis(fit)$draws
     above <- mean(draws[, "tau"] == .3 & draws[, "rho"] == .81)
     below <- mean(draws[, "tau"] == .1 & draws[, "rho"] == .09)
-    region <- function(statement) unlist(hypothesis(fit, statement, include_probabilities = TRUE)[c("prior_prob_alt", "posterior_prob_alt")])
+    region <- function(statement) unlist(as.data.frame(hypothesis(fit, statement, include_probabilities = TRUE))[c("prior_prob_alt", "posterior_prob_alt")])
     for (name in c("tau(between) %s 0.09", "tau2(between) %s 0.0081")) {
       expect_equal(unname(region(sprintf(name, ">"))), c(.25, above), info = name)
       expect_equal(unname(region(sprintf(name, ">="))), c(.75, 1 - below), info = name)

@@ -1,8 +1,7 @@
-        Alternative:               Null:     BF error%(BF)
- ablat < -0.01730933           ablat = 0 44.165      8.388
- ablat > -0.01730933           ablat = 0  2.248      8.725
- ablat < -0.01730933 ablat > -0.01730933 19.645      2.693
-[0;31mIWMDE relative MCSE is 8.38% (requested precision target 5%). Higher precision can be obtained by increasing 'samples' in the 'density_control' argument.[0m
-[0;31mIWMDE relative MCSE is 8.38% (requested precision target 5%). Higher precision can be obtained by increasing 'samples' in the 'density_control' argument.[0m
-[0;31mIWMDE finite-population row-sampling relative error is 7.89% (requested precision target 5%). Higher precision can be obtained by increasing 'samples' in the 'density_control' argument.[0m
-[0;31mIWMDE finite-population row-sampling relative error is 7.89% (requested precision target 5%). Higher precision can be obtained by increasing 'samples' in the 'density_control' argument.[0m
+Alternative:        Null:                BF10 error%(BF)
+ablat < -0.01730933 ablat = 0           53.59      9.005
+ablat > -0.01730933 ablat = 0           2.726     11.595
+ablat < -0.01730933 ablat > -0.01730933 19.66      3.256
+ablat: conditional on its inclusion (posterior probability 1.000).
+Note: Check precision for ablat < -0.01730933 vs ablat = 0 (high error%(BF), precision target missed (increase density_control$samples)). Increase 'samples' in 'density_control' or draw more MCMC samples.
+Note: Check precision for ablat > -0.01730933 vs ablat = 0 (high error%(BF), precision target missed (increase density_control$samples)). Increase 'samples' in 'density_control' or draw more MCMC samples.

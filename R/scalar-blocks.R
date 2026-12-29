@@ -149,6 +149,7 @@
     .invalid("The requested coefficient is absent from the named random block.")
   }
   axis <- .allocation_axis(a)
+  cond_text <- NULL
   if (!is.null(a$component_scale)) {
     root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
     if (length(root$ids) || length(root$blocks) != 1L) {
@@ -158,11 +159,15 @@
     cases <- source$cases
   } else {
     if (is.null(axis) || !is.null(a$scale)) .unsupported("A nested or varying block scale")
-    cases <- .allocation_cases(a, axis, paste0("tau(", block$key, ")"))$cases
+    alloc_tgt <- .allocation_cases(a, axis, paste0("tau(", block$key, ")"))
+    cases <- alloc_tgt$cases
+    cond_text <- alloc_tgt$condition_text
   }
+  pub_gate <- .component_coordinate(a$mv, name, public = TRUE)
   if (aggregate) {
-    return(list(weights = setNames(1, name), gate = name, term = name, component = "random",
-                cases = cases, power = if (startsWith(block$field, "tau2")) 2L else 1L, offset = 0))
+    return(list(weights = setNames(1, name), gate = pub_gate, term = name, component = "random",
+                cases = cases, power = if (startsWith(block$field, "tau2")) 2L else 1L, offset = 0,
+                condition_text = cond_text))
   }
   sd <- key %in% c("tau", "tau2")
   multiplier <- 1
@@ -197,16 +202,51 @@
     if (key == "tau2_prop") {
       branch <- .scalar_case(local$id, local$law, rows, 1)
       branch$allocation <- local
+      if (!is.null(a$component_scale)) {
+        rid <- root$id
+        pub_root <- .scale_root_label(a, root)
+        m_r <- if (rid %in% names(a$model$inclusion)) a$model$inclusion[[rid]] else 1
+        p_on <- .law_positive_prob(a$priors[[rid]])
+        p_off <- .law_positive_prob(a$nulls[[rid]])
+        on_zero <- m_r > 0 && p_on < 1
+        off_zero <- (1 - m_r) > 0 && p_off < 1
+        cond_text <- if (!on_zero && !off_zero) {
+          NULL
+        } else if (!on_zero && p_off == 0) {
+          paste0("inclusion of ", pub_root)
+        } else if (p_on == 0 && !off_zero) {
+          paste0("exclusion of ", pub_root)
+        } else {
+          paste0("positive ", pub_root)
+        }
+      } else {
+        has_zero <- any(vapply(cases, function(s) isTRUE(s$fixed) && s$shift == 0, logical(1L)))
+        inc_zero <- any(vapply(cases, function(s) isTRUE(s$include) && isTRUE(s$fixed) && s$shift == 0, logical(1L)))
+        off_pos <- any(vapply(cases, function(s) !isTRUE(s$include) && !(isTRUE(s$fixed) && s$shift == 0), logical(1L)))
+        if (!has_zero) {
+          cond_text <- NULL
+        } else if (off_pos) {
+          if (is.null(cond_text) || identical(cond_text, "inclusion of tau")) {
+            cond_text <- "positive tau"
+          } else {
+            cond_text <- paste0(cond_text, " with positive tau")
+          }
+        } else if (inc_zero) {
+          cond_text <- if (is.null(cond_text)) "positive tau" else paste0(cond_text, " with positive tau")
+        }
+      }
     } else {
       # The local multiplier remains a defined primitive when its block
       # closes. Only the variance proportion above needs a positive SD.
       all_rows <- if (is.null(a$draws)) logical() else rep(TRUE, nrow(a$draws))
       branch <- .scalar_case("tau", prior("point", list(multiplier)), all_rows, 1, split = local)
+      cond_text <- NULL
     }
     cases <- list(branch)
   }
-  list(weights = setNames(1, name), gate = name, term = name, component = "random",
-       cases = cases, power = if (key %in% c("tau2", "tau2_mult")) 2L else 1L, offset = 0)
+  list(weights = setNames(1, name), gate = pub_gate, term = name, component = "random",
+       cases = cases, power = if (key %in% c("tau2", "tau2_mult")) 2L else 1L, offset = 0,
+       condition_text = cond_text)
 }
 
 # Conditional on the within-block fraction v, the coefficient SD is
@@ -249,7 +289,8 @@
       if (length(root$axis_ids)) next
       labels <- c(labels, root$id, paste0("log_", root$id, "_intercept"))
     }
-    return(unique(c(labels, .axis_fields(a, plan), c(names(.cpc_labels(plan)), .exchangeable_labels(plan)), .rotation_labels(a),
+    cs_loc <- unique(vapply(.component_scale_local_map(a), `[[`, "", "public_label"))
+    return(unique(c(labels, cs_loc, .axis_fields(a, plan), c(names(.cpc_labels(plan)), .exchangeable_labels(plan)), .rotation_labels(a),
                     .block_catalog(a), intersect(c("PET","PEESE"), a$bias$kind))))
   }
   if (is.null(a$scale)) {

@@ -2,7 +2,7 @@
 Bayesian Multivariate Random-Effects Model (k = 100)
 
 Estimates
-     Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
-mu  0.339 0.063 0.215 0.338 0.465     0.00053          0.008 14125 1.000
-tau 0.398 0.037 0.332 0.396 0.477     0.00040          0.011  8701 1.001
+     Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
+mu  0.338 0.063 0.218 0.338 0.463     0.00066          0.010 9187 1.001
+tau 0.398 0.037 0.331 0.396 0.478     0.00039          0.010 9331 1.000
 

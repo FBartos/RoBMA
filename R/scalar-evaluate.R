@@ -1,13 +1,72 @@
 # Resolve the whole owner or the whole scalar name. Substituting
 # fragments would also rename predictors or levels containing that text.
 .component_coordinate <- function(mv, label, public = FALSE) {
-  map <- mv$component_map
+  map <- .canonical_component_map(mv)
   if (is.null(map) || !length(label)) return(label)
   plain <- .label_strip_mu(label)
   prefix <- if (identical(label, plain)) "" else "(mu) "
-  for (j in which(map$label != map$key)) {
-    source <- if (public) map$key[j] else c(map$id[j], map$label[j])
-    target <- if (public) map$label[j] else map$key[j]
+  # Resolve parent formula aliases (canonical "study/obs", "(study/obs)", legacy
+  # "component 1" and "component_1") and nested owner-qualified leaf proportions
+  # in both directions (internal <-> canonical public).
+  if (length(mv$component_names)) {
+    raw_parents <- as.character(mv$component_names)
+    canon_parents <- .canonical_parent_names(mv)
+    fields <- c("tau", "tau2", "tau2_prop")
+    for (f in seq_along(raw_parents)) {
+      raw_f <- raw_parents[f]
+      canon_f <- canon_parents[f]
+      target_f <- if (public) canon_f else raw_f
+      src_aliases <- unique(c(
+        if (public) raw_f else canon_f,
+        paste0("(", canon_f, ")"),
+        paste("component", f),
+        paste0("component_", f)
+      ))
+      src_aliases <- setdiff(src_aliases[!is.na(src_aliases) & nzchar(src_aliases)], target_f)
+      for (al in src_aliases) {
+        if (startsWith(plain, paste0(al, ": "))) {
+          plain <- paste0(target_f, ": ", substring(plain, nchar(al) + 3L))
+          break
+        }
+        hit_f <- match(plain, paste0(fields, "(", al, ")"))
+        if (!is.na(hit_f)) return(paste0(prefix, fields[hit_f], "(", target_f, ")"))
+      }
+      own_pref <- paste0(target_f, ": ")
+      if (startsWith(plain, own_pref)) {
+        rest <- substring(plain, nchar(own_pref) + 1L)
+        sub_rows <- if ("owner" %in% names(map)) which(map$owner == f) else integer(0)
+        for (j in sub_rows) {
+          k <- as.character(map$key[j])
+          pub <- as.character(map$label[j])
+          short_pub <- if (startsWith(pub, own_pref)) substring(pub, nchar(own_pref) + 1L) else
+            if (startsWith(pub, paste0(raw_f, ": "))) substring(pub, nchar(raw_f) + 3L) else pub
+          leaf_target <- if (public) short_pub else k
+          leaf_sources <- if (public) {
+            unique(c(k, as.character(map$legacy_id[j]), as.character(map$legacy_label[j])))
+          } else {
+            unique(c(short_pub, pub, as.character(map$id[j]),
+                     as.character(map$legacy_id[j]), as.character(map$legacy_label[j])))
+          }
+          leaf_sources <- setdiff(leaf_sources[!is.na(leaf_sources) & nzchar(leaf_sources)], leaf_target)
+          for (al in leaf_sources) {
+            if (identical(rest, paste0("tau2_prop(", al, ")"))) {
+              return(paste0(prefix, own_pref, "tau2_prop(", leaf_target, ")"))
+            }
+          }
+        }
+      }
+    }
+  }
+  for (j in seq_len(nrow(map))) {
+    k <- as.character(map$key[j])
+    pub <- as.character(map$label[j])
+    source <- if (public) {
+      unique(c(k, as.character(map$legacy_id[j]), as.character(map$legacy_label[j])))
+    } else {
+      unique(c(as.character(map$id[j]), pub, as.character(map$legacy_id[j]), as.character(map$legacy_label[j])))
+    }
+    target <- if (public) pub else k
+    source <- setdiff(source[!is.na(source) & nzchar(source)], target)
     for (alias in source) {
       owner <- paste0(alias, ": ")
       if (startsWith(plain, owner)) {
@@ -18,7 +77,7 @@
       if (!is.na(field)) return(paste0(prefix, fields[field], "(", target, ")"))
     }
   }
-  label
+  paste0(prefix, plain)
 }
 
 # The sampled components of a mixture prior. An SD that a moderator supplies
@@ -47,6 +106,10 @@
 
 .scalar_target <- function(a, label, standardized, component = "auto") {
   if (is.null(.scale_reference(a, label))) label <- .component_coordinate(a$mv, label)
+  if (!is.null(a$component_scale)) {
+    cs_local <- .component_scale_local_target(a, label, standardized, component)
+    if (!is.null(cs_local)) return(cs_local)
+  }
   plain <- .label_strip_mu(label)
   tree <- .allocation_axis(a)
   if (!is.null(tree)) {
@@ -175,6 +238,7 @@
   root <- a$priors$tau
   proportion <- NULL
   multiplier <- 1
+  cond_text <- NULL
   if (component_type == "bias") {
     for (i in seq_along(a$bias$kind)) {
       selected <- a$bias$kind[i] == key
@@ -203,15 +267,29 @@
     }
     if (length(gates) && !is.null(a$mv$component_plan)) .unsupported("A scalar projection of this allocation tree")
     if (length(gates)) {
-      mass <- a$fit$model$inclusion[gates]
+      mass <- a$model$inclusion[gates]
+      gate_ids <- unname(gates)
+      p_tau_pos <- .law_positive_prob(root)
+      tau_pos <- .tau_positive_event(a)
+      tau_res <- p_tau_pos > 0 && p_tau_pos < 1
+      if (share) {
+        cond_text <- .gate_condition_text(a, gate_ids, matrix(TRUE, nrow = 1L, ncol = length(gate_ids)),
+                                          tau_restricted = tau_res)
+      } else if (total) {
+        cond_text <- .gate_condition_text(a, gate_ids, rbind(c(TRUE, TRUE), c(TRUE, FALSE), c(FALSE, TRUE)))
+      } else {
+        cond_text <- .gate_condition_text(a, gate_ids[j], matrix(TRUE, nrow = 1L, ncol = 1L))
+      }
       for (state in list(c(TRUE, TRUE), c(TRUE, FALSE), c(FALSE, TRUE), c(FALSE, FALSE))) {
         probability <- prod(ifelse(state, mass, 1 - mass))
         rows <- a$events[, gates[1L]] == state[1L] & a$events[, gates[2L]] == state[2L]
         if (share) {
-          if (!any(state)) next
+          if (!any(state) || p_tau_pos <= 0) next
+          s_rows <- rows & tau_pos
+          s_prob <- probability * p_tau_pos
           if (all(state)) {
-            add("rho", a$priors$rho, rows, probability, TRUE, if (j == 1L) -1 else 1, as.numeric(j == 1L))
-          } else add("rho", prior("point", list(as.numeric(state[j]))), rows, probability, FALSE)
+            add("rho", a$priors$rho, s_rows, s_prob, TRUE, if (j == 1L) -1 else 1, as.numeric(j == 1L))
+          } else add("rho", prior("point", list(as.numeric(state[j]))), s_rows, s_prob, FALSE)
         } else if (total) {
           split <- if (sum(state) == 1L) list(id = "rho", law = a$priors$rho, reverse = state[1L])
           add("tau", if (any(state)) root else zero, rows, probability, any(state), split = split)
@@ -220,23 +298,46 @@
         }
       }
     } else if (share || endsWith(key, "_mult")) {
-      rows <- .heterogeneity_event(a)
       if (share) {
-        flip <- proportion$reverse
-        add(proportion$id, proportion$law, rows, 1, TRUE, if (flip) -1 else 1, as.numeric(flip))
-        if (!is.null(proportion$selected)) branches[[1L]]$allocation <- proportion
+        m_tau <- if ("tau" %in% names(a$model$inclusion)) a$model$inclusion[["tau"]] else 1
+        p_on <- .law_positive_prob(a$priors$tau)
+        p_off <- .law_positive_prob(a$nulls$tau)
+        if (m_tau * p_on + (1 - m_tau) * p_off > 0) {
+          rows <- .tau_positive_event(a)
+          flip <- proportion$reverse
+          add(proportion$id, proportion$law, rows, 1, TRUE, if (flip) -1 else 1, as.numeric(flip))
+          if (!is.null(proportion$selected)) branches[[1L]]$allocation <- proportion
+          on_zero <- m_tau > 0 && p_on < 1
+          off_zero <- (1 - m_tau) > 0 && p_off < 1
+          tau_txt <- if (!on_zero && !off_zero) {
+            NULL
+          } else if (!on_zero && p_off == 0) {
+            "inclusion of tau"
+          } else if (p_on == 0 && !off_zero) {
+            "exclusion of tau"
+          } else {
+            "positive tau"
+          }
+          if (!is.null(a$nulls$rho)) {
+            cond_text <- if (is.null(tau_txt)) "inclusion of rho" else paste0(tau_txt, " and inclusion of rho")
+          } else {
+            cond_text <- tau_txt
+          }
+        }
       } else {
         add("tau", prior("point", list(multiplier)), all_rows, 1, split = proportion)
       }
     } else {
-      m <- a$fit$model$inclusion[["tau"]]
+      m <- a$model$inclusion[["tau"]]
+      if (m < 1) cond_text <- "inclusion of tau"
       add("tau", root, a$events[, "tau"], m, slope = multiplier, split = proportion)
       if (m < 1) add("tau", a$nulls$tau, !a$events[, "tau"], 1 - m, FALSE,
                      slope = multiplier, split = proportion)
     }
   }
-  list(weights = setNames(1, label), gate = label, term = label, component = component_type,
-       cases = branches, power = power, offset = 0)
+  pub_gate <- if (component_type == "random" && !is.null(a$mv)) .component_coordinate(a$mv, label, public = TRUE) else label
+  list(weights = setNames(1, label), gate = pub_gate, term = label, component = component_type,
+       cases = branches, power = power, offset = 0, condition_text = cond_text)
 }
 
 .split_law <- function(split, at) {

@@ -100,6 +100,9 @@ test_that("an explicit heterogeneous block exposes the prior of each physical co
   rho <- prepare_plot(joint, "prior", "study: rho(intercept,x)")$payload$curves
   expect_lt(max(abs(rho$y - .5)), 1e-5)
   printed <- print_prior(joint, component = "random", silent = TRUE)
-  expect_setequal(names(printed), c("study: tau(intercept)", "study: tau(x)",
-                                    "study: rho(intercept,x)", "tau(obs)"))
+  expect_identical(names(printed), "random")
+  expect_s3_class(printed$random, "bt_random_prior_summary")
+  out_txt <- utils::capture.output(print_prior(joint, component = "random"))
+  expect_true(any(grepl("study", out_txt, fixed = TRUE)))
+  expect_true(any(grepl("obs", out_txt, fixed = TRUE)))
 })

@@ -37,19 +37,22 @@
     j <- match(name, mv$component_names)
     if (is.na(j)) j <- match(name, paste("component", unique(owners)))
     if (!is.na(j)) {
-      insert(name, which(owners == unique(owners)[j]), name)
+      lbl_use <- if (length(mv$component_names) >= j) mv$component_names[j] else name
+      insert(lbl_use, which(owners == unique(owners)[j]), name)
     } else {
-      hit <- which(blocks == name)
+      canon_blks <- .component_labels(mv, blocks)
+      hit <- which(blocks == name | canon_blks == name)
       if (!length(hit)) hit <- which(labels == name)
       if (length(hit) != 1L) .invalid(paste("Unknown or ambiguous scale component:", name))
       if (averaged && sum(owners == owners[hit]) > 1L) {
         .invalid("Give nested blocks separate random formulas before averaging their distinct scales.")
       }
-      insert(blocks[hit], hit, name)
+      insert(canon_blks[hit], hit, name)
     }
   }
   # A partially overridden nested formula leaves independent SDs on
   # its remaining blocks. A completely untouched formula keeps its split.
+  canon_blks <- .component_labels(mv, blocks)
   for (j in unique(owners)) {
     group <- which(owners == j)
     unbound <- group[assigned[group] == 0L]
@@ -57,7 +60,7 @@
     if (length(unbound) > 1L && length(unbound) == length(group)) {
       label <- if (length(mv$component_names)) mv$component_names[j] else paste("component", j)
       insert(label, unbound)
-    } else for (i in unbound) insert(blocks[i], i)
+    } else for (i in unbound) insert(canon_blks[i], i)
   }
   list(roots = roots, block_root = assigned)
 }
@@ -322,13 +325,16 @@
     # '<block>: tau' is the SD of the block, which a predictor can change.
     owner <- !root$label %in% c(names(a$mv$blocks), a$mv$component_map$id, a$mv$component_map$label)
     suffix <- sub("^tau_", "", root$id)
+    pub_lbl <- .scale_root_label(a, root)
+    lbl_variants <- unique(c(root$label, pub_lbl, if (length(root$blocks) == 1L) root$blocks[1L]))
     for (term in unique(root$design$terms)) {
       intercept <- term == "intercept"
       key <- if (intercept) root$id else paste0(root$prefix, term)
       display <- if (intercept) "exp(intercept)" else term
       id <- paste0("log_", root$id, "_", term)
-      aliases <- c(id, key, paste0(root$label, ": ", display), paste0(suffix, ":", term),
-                   paste0("(log_", root$id, ") ", term), if (intercept && owner) paste0(root$label, ": tau"))
+      aliases <- c(id, key, paste0(lbl_variants, ": ", display), paste0(suffix, ":", term),
+                   paste0("(log_", root$id, ") ", term),
+                   if (intercept && owner) c(paste0(lbl_variants, ": tau"), paste0("tau(", lbl_variants, ")")))
       if (label %in% aliases) {
         logged <- intercept && label %in% c(id, paste0("(log_", root$id, ") intercept"))
         return(list(root = root, key = if (logged) id else key, term = term, logged = logged))
@@ -342,6 +348,7 @@
   if (isTRUE(a$component_scale$explicit)) return(list())
   result <- list()
   for (root in a$component_scale$roots) {
+    pub_lbl <- .scale_root_label(a, root)
     d <- root$design
     Z <- a$draws[, c(root$id, root$ids), drop = FALSE]
     sd <- Z[, 1L]
@@ -349,7 +356,7 @@
     use_fitted <- .report_standardized(d, standardized)
     if (!use_fitted) Z <- Z %*% t(bt_basis(d))
     if (use_fitted && !standardized) {
-      attr(result, "standardized") <- c(attr(result, "standardized", exact = TRUE), root$label)
+      attr(result, "standardized") <- c(attr(result, "standardized", exact = TRUE), pub_lbl)
     }
     Z[sd == 0, 1L] <- 0
     Z[, 1L] <- sd * exp(Z[, 1L])
@@ -359,8 +366,12 @@
       W <- .term_matrix(a, term, standardized = TRUE, d = d)
       values <- Z %*% t(W)
       label <- if (term == "intercept") "exp(intercept)" else rownames(W)
-      labels <- paste0(root$label, ": ", label)
-      result[[key]] <- list(values = values, labels = labels, event = a$events[, key], section = "scale")
+      labels <- paste0(pub_lbl, ": ", label)
+      result[[key]] <- list(values = values, labels = labels, clean_labels = label,
+                            event = a$events[, key], section = "scale",
+                            root_id = root$id, root_label = pub_lbl,
+                            root_targeted = isTRUE(root$targeted) && length(root$ids) > 0L,
+                            root_blocks = root$blocks, term = term)
     }
   }
   result

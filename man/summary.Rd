@@ -87,8 +87,10 @@ independent gates and the mutually exclusive publication bias branches.
 The inclusion Bayes factor divides posterior odds by prior odds. When a
 component has no observed transitions to the opposite state, the
 component summary reports a bound using one draw in that opposite state.
-The \code{bound_operator} attribute of \code{inclusion_BF} records the
-direction of each bound, including under \code{BF01}. Reported posterior
+Bounds and exact rational provenance are stored in sparse \code{cells}
+metadata on the returned \code{bt_table} (accessible via
+\code{\link[BayesTools]{bt_table_cells}} and exported as companion
+\code{*_bound_operator} columns by \code{as.data.frame()}). Reported posterior
 probabilities remain the actual frequencies. The model tables report
 zero or infinite empirical odds directly. Odds comparisons are undefined
 for components fixed a priori.
