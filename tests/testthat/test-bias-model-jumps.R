@@ -69,6 +69,9 @@ test_that("only averages over bias models of independent estimates jump", {
   expect_null(.jump_plan_of(fixed))
   expect_null(.jump_plan_of(run(bselmodel)))
   expect_null(.jump_plan_of(run(cluster = rep(1:4, 2))))
+  correlated <- RoBMA.mv(yi = y, V = diag(se^2) + .002, measure = "SMD", model_type = "PP", chains = 1L, sample = 30L, burnin = 10L,
+                         adapt = 500L, seed = 5L, silent = TRUE, autofit = FALSE, convergence_checks = NULL)
+  expect_null(.jump_plan_of(correlated))
   previous <- RoBMA.options()["sampler.joint"]
   on.exit(do.call(RoBMA.options, previous))
   RoBMA.options(sampler.joint = "off")

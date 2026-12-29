@@ -83,7 +83,8 @@ directions that leave the likelihood unchanged. \code{"off"} disables this.
 In averages over models of publication bias of independent estimates, every
 iteration also proposes a bias model, the included effects and new values of
 all their parameters from normal approximations of each model. Clustered and
-correlated estimates do not use these jumps, nor does \code{"off"}.
+correlated estimates and priors that JAGS samples through another parameter,
+such as the inverse gamma, do not use these jumps, nor does \code{"off"}.
 A gate move can transport its whole slab between the prior and working
 conditional coordinates. The map uses the current precision, likelihood
 powers and other fitted coefficients. Its determinant enters the
