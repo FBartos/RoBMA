@@ -838,7 +838,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 # plotting and posterior views. Undefined shares and correlations remain
 # missing in the original rows. The caller chooses its conditioning event.
 .random_quantities <- function(a, standardized = FALSE, public = FALSE) {
-  tau <- .prediction_scales(a)
+  tau <- .intercept_scales(a, standardized)
   keys <- names(a$mv$blocks)
   if (public) keys <- .component_labels(a$mv, keys)
   if (!is.null(a$mv$structure)) {
@@ -932,8 +932,8 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   paste(longest, collapse = "/")
 }
 
-.baseline_scale_draw <- function(a, design, id, ids) {
-  use_std <- .report_standardized(design, FALSE)
+.baseline_scale_draw <- function(a, design, id, ids, standardized = FALSE) {
+  use_std <- .report_standardized(design, standardized)
   Z <- a$draws[, c(id, ids), drop = FALSE]
   sd <- Z[, 1L]
   Z[, 1L] <- 0
@@ -945,6 +945,23 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
     use_std <- TRUE
   }
   list(values = matrix(vals, ncol = 1L), standardized = use_std)
+}
+
+# SDs with predictors at the scale intercept, the values that
+# summary_heterogeneity() reports. The others are the fitted ones.
+.intercept_scales <- function(a, standardized = FALSE) {
+  if (is.null(a$component_scale)) {
+    if (!length(setdiff(a$scale$terms, "intercept"))) return(.prediction_scales(a))
+    return(.baseline_scale_draw(a, a$scale, "tau", a$scale$ids[-1L], standardized)$values)
+  }
+  tau <- .prediction_scales(a)
+  shares <- .mv_shares(a, a$draws)
+  for (j in seq_along(tau)) {
+    root <- a$component_scale$roots[[a$component_scale$block_root[j]]]
+    if (!length(root$ids) || length(root$axis_ids)) next
+    tau[[j]] <- .baseline_scale_draw(a, root$design, root$id, root$ids, standardized)$values * sqrt(shares[, j])
+  }
+  tau
 }
 
 summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), component = "all", ...) {

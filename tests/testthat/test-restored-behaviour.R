@@ -379,6 +379,14 @@ test_that("hypothesis() accepts the name of a random standard deviation in the s
   for (name in c("tau2(study)", "study: tau2")) expect_equal(test(name, .01)$BF, test("tau_study", .1)$BF, info = name)
   values <- function(name) as.numeric(.plot_values(varying, .analysis(varying), .plot_selector(.analysis(varying), name))$values)
   expect_equal(c(mean(values("tau(study)")), mean(values("tau2(study)"))), intercept[1:2])
+  # posterior draws and plots hold every value of the table
+  draws <- colMeans(as.matrix(as_draws_matrix(varying, include_auxiliary = TRUE)))
+  for (table in c("study+row", "study", "row")) {
+    rows <- as.data.frame(summary_heterogeneity(varying)[[table]])
+    labels <- if (table == "study+row") c("tau_total", "tau2_total", "tau2_prop(study)", "tau2_prop(row)") else paste0(c("tau", "tau2"), "(", table, ")")
+    expect_equal(unname(draws[labels]), rows$Mean, info = table)
+    for (j in seq_along(labels)) expect_equal(mean(values(labels[j])), rows$Mean[j], info = labels[j])
+  }
   # both names select it in plots as well
   panel <- function(name, kind = "posterior") prepare_plot(varying, kind, name)$payload
   expect_equal(panel("study: tau"), panel("tau(study)"))

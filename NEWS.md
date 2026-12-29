@@ -26,7 +26,7 @@
 - Return summaries, hypotheses, marginal means and heterogeneity as tables with an `as.data.frame()` method.
 - Print Bayes factors with digits that suit their size, and those below one as `1/x`.
 - Print a separate scale table for each random effect with a scale formula.
-- Test and plot `tau(study)` of a random effect with a scale formula as the SD at the scale intercept, as in `summary_heterogeneity()`.
+- Report heterogeneity with a scale formula at the scale intercept in plots, tests and `as_draws()`, as in `summary_heterogeneity()`.
 - Average conditional variance shares and correlations over the models in which they vary.
 - Use the option `default_bias_weightfunction.alpha` for all default weight functions, not only those of `bselmodel()`.
 - Fit scalar prior mixtures and retain component membership in individual model summaries.
