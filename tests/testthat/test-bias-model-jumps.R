@@ -10,7 +10,8 @@ test_that("jumps between bias models preserve their probabilities and parameters
                prior_bias_null = prior_none(), chains = 2L, sample = 8000L, burnin = 300L, adapt = 500L,
                seed = 91L, parallel = FALSE, silent = TRUE, autofit = FALSE, convergence_checks = NULL)
   a <- .analysis(fit)
-  expect_setequal(c(.jump_plan_of(fit)$switches, .jump_plan_of(fit)$nodes), names(.sampler_sites(a)))
+  expect_setequal(.jump_plan_of(fit)$switches, c(unname(a$model$gates), "branch"))
+  expect_length(.jump_plan_of(fit)$nodes, 4L)
 
   # Quadrature of the effect, the heterogeneity and the bias parameter
   points <- function(n, width) width * (seq_len(n) - .5) / n
@@ -64,6 +65,8 @@ test_that("only averages over bias models of independent estimates jump", {
   expect_length(.jump_plan_of(run())$switches, 3L)
   expect_length(.jump_plan_of(run(mods = ~ x))$switches, 4L)
   expect_null(.jump_plan_of(run(BMA)))
+  fixed <- run(prior_effect = NULL, prior_heterogeneity = NULL, prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .5))))
+  expect_null(.jump_plan_of(fixed))
   expect_null(.jump_plan_of(run(bselmodel)))
   expect_null(.jump_plan_of(run(cluster = rep(1:4, 2))))
   previous <- RoBMA.options()["sampler.joint"]

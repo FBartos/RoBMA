@@ -458,7 +458,7 @@
 .bias_model_jumps <- function(spec, sites) {
   policy <- spec$sampler_policy
   roles <- vapply(sites, function(site) site$role, "")
-  if (!any(roles == "branch") || any(roles == "innovation") || spec$family != "normal" ||
+  if (!any(roles == "branch") || all(roles %in% c("indicator", "branch")) || any(roles == "innovation") || spec$family != "normal" ||
       policy$selection.sampler != "slice.coarse" || policy$sampler.joint == "off" ||
       !policy$sampler.gates || length(policy$sampler.probabilities) ||
       any(lengths(spec$selection$partition) > 1L)) return(NULL)
