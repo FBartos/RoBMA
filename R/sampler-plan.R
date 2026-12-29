@@ -480,6 +480,10 @@
       (policy$sampler.joint %in% c("gaussian","location","clustered","clustered.scale") ||
        (policy$sampler.joint=="auto" && length(spec$y)<=800L))) {
     gaussian <- .gaussian_joint_plan(spec)
+    # With a scale regression the heterogeneity stays outside the joint update.
+    # A single coefficient without clusters then has nothing to be joint with.
+    if (policy$sampler.joint=="auto" && !is.null(spec$scale) && !spec$multilevel &&
+        length(gaussian$nodes)==1L && !length(gaussian$groups) && is.null(gaussian$slope)) gaussian <- NULL
     if (!is.null(gaussian) && spec$multilevel) {
       gaussian$innovations <- paste0("auxiliary", spec$latent$indices$gamma)
       gaussian$loading <- working$loading
