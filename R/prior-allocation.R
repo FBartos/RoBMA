@@ -606,7 +606,11 @@
         c(paste0("tau(", blocks[j], ")"), paste0("tau2(", blocks[j], ")"), plan$axis_ids)) next
     axis <- plan$axis_ids
     laws <- plan$laws[axis]
-    answer <- function(law, multiplier = 1) setNames(list(list(.prior_component(law, multiplier = multiplier))), requested)
+    answer <- function(law, multiplier = 1, square = FALSE) {
+      mixture <- inherits(law, "bt_mixture")
+      parts <- Map(.prior_component, if (mixture) law$laws else list(law), if (mixture) law$probability else 1, multiplier)
+      setNames(list(if (square) .square_sd(parts) else parts), requested)
+    }
     if (label %in% axis) return(answer(laws[[label]]))
     if (startsWith(label, "tau2_prop(") || startsWith(label, "tau_mult(") || startsWith(label, "tau2_mult(")) {
       index <- match(sub("^[^(]+\\((.*)\\)$", "\\1", label), .sd_labels(plan))
@@ -625,7 +629,8 @@
     normal <- function(law) law$distribution == "normal" && law$parameters$mean == 0 &&
       law$lower == 0 && law$upper == Inf
     iid_half_normal <- normal(laws[[1L]]) && all(vapply(laws, identical, logical(1), laws[[1L]]))
-    if (key %in% c("tau", "tau_common", "exp(intercept)", paste0("tau(", blocks[j], ")"))) {
+    own <- if (identical(label, requested) && !.names_coefficient(a, key)) paste0("tau(", blocks[j], ")")
+    if (key %in% c("tau", "tau_common", "exp(intercept)", own)) {
       if (all(vapply(laws, function(law) law$distribution == "point", logical(1)))) {
         v <- mean(vapply(laws, function(law) law$lower^2, 0))
         return(answer(prior("point", list(if (variance) v else sqrt(v)))))
@@ -645,8 +650,7 @@
         if (sum(row != 0) != 1L) return(answer(.independent_rotation(plan, row, laws, iid_half_normal, variance)))
         factor <- abs(row[column])
       }
-      if (variance) return(answer(.mapped_prior(law, "square"), factor^2))
-      return(answer(law, factor))
+      return(answer(law, factor, square = variance))
     }
     if (label %in% .exchangeable_labels(plan)) return(answer(.unit_prior(plan,label,standardized)))
     if (!startsWith(label, "rho(") && !label %in% c("rho", "correlation")) next

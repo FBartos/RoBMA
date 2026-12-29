@@ -219,8 +219,10 @@
   if (key %in% names(.allocation_axis(a)$selectors) || key %in% names(.component_fields(a))) return(key)
   block <- .block_label(a, key)
   if (!is.null(block)) {
-    if (block$field %in% c("tau","tau2","tau_common","tau2_common") && is.null(a$mv$structure)) {
-      return(paste0(if (startsWith(block$field, "tau2")) "tau2(" else "tau(", block$key, ")"))
+    if (block$field %in% c("tau","tau2","tau_common","tau2_common")) {
+      field <- if (startsWith(block$field, "tau2")) "tau2" else "tau"
+      label <- paste0(field, "(", block$key, ")")
+      return(if (.names_coefficient(a, label)) paste0(field, "_common") else label)
     }
     if (!is.null(a$mv$components[[block$index]])) return(paste0(block$key, ": ", block$field))
     if (!is.null(a$mv$structure)) return(block$field)
@@ -271,12 +273,32 @@
   fixed <- function(law, branch) {
     location <- function(z) if (identical(z$distribution, "point")) z$parameters$location else NA_real_
     if (!inherits(law, "bt_mixture")) return(location(law))
-    choices <- a$fit$choices[[id]][[branch]]
+    choices <- .mixture_choice(a, id, branch == "on")
     .plot_require(length(choices) == length(active) && all(choices %in% seq_along(law$laws)),
                   "The sampled mixture choices are unavailable for this quantity.")
     vapply(law$laws, location, 0)[choices]
   }
   ifelse(active, fixed(a$fit$model$priors[[id]], "on"), fixed(a$fit$model$nulls[[id]], "off"))
+}
+
+# The SD of a block with separate SDs is their root mean square, a point only
+# if each of them is one.
+.root_point <- function(a, root) {
+  ids <- if (length(root$axis_ids)) root$axis_ids else root$id
+  points <- matrix(unlist(lapply(ids, .point_state, a = a)), ncol = length(ids))
+  sqrt(rowMeans(points^2))
+}
+
+# Shares of separate SDs are points where every SD is one.
+.fixed_shares <- function(a, plan) {
+  if (length(plan$axis_ids)) !is.na(.root_point(a, plan)) else rep(FALSE, nrow(a$draws))
+}
+
+# The summary names the SD of an only block without the block.
+.random_column <- function(a, parameter, columns) {
+  if (parameter %in% columns || length(a$mv$blocks) != 1L) return(parameter)
+  own <- match(parameter, paste0(c("tau(", "tau2("), names(a$mv$blocks), ")"))
+  if (is.na(own)) parameter else paste0(c("tau", "tau2")[own], if (.mean_variance_anchor(a)) "_common")
 }
 
 # When different scale formulas govern different blocks, a structural
@@ -297,14 +319,15 @@
   zero <- fixed <- active <- matrix(FALSE, n, length(roots))
   for (j in seq_along(roots)) {
     root <- roots[[j]]
-    atom <- .point_state(a, root$id)
+    atom <- .root_point(a, root)
     zero[, j] <- !is.na(atom) & atom == 0
     fixed[, j] <- .component_display_mask(a, root, atom)
     active[, j] <- a$events[, root$id]
   }
   values <- .random_quantities(a, standardized)
-  .plot_require(parameter %in% colnames(values), "This scale component is not in the fitted model.")
-  value <- values[, parameter, drop = FALSE]
+  column <- .random_column(a, parameter, colnames(values))
+  .plot_require(column %in% colnames(values), "This scale component is not in the fitted model.")
+  value <- values[, column, drop = FALSE]
   defined <- !is.na(value[, 1L])
   bounds <- c(0, Inf)
   if (parameter %in% c("tau_total", "tau2_total")) {
@@ -364,7 +387,7 @@
       .allocation_multiplier(plan)
     } else sqrt(.allocation_multiplier(plan))
     bounds <- c(0, upper)
-    atom <- rep(FALSE, nrow(value))
+    atom <- .fixed_shares(a, plan)
   } else {
     # With a local Dirichlet split the SD varies within every positive
     # state, even for a deterministic overall heterogeneity parameter.
@@ -384,19 +407,20 @@
   if (!is.null(a$component_scale) && !is.null(a$mv$structure)) {
     plan <- a$mv$structure
     coordinates <- .random_quantities(a, standardized)
+    parameter <- .random_column(a, parameter, colnames(coordinates))
     .plot_require(parameter %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
     values <- coordinates[, parameter, drop = FALSE]
     root <- a$component_scale$roots[[1L]]
-    fixed <- .point_state(a, root$id)
+    fixed <- .root_point(a, root)
     positive <- is.na(fixed) | fixed > 0
     active <- a$events[, root$id]
     atom <- !positive
     bounds <- c(0, Inf)
     if (startsWith(parameter,"tau2_prop(")) {
-      atom <- rep(FALSE, length(active))
+      atom <- .fixed_shares(a, plan)
       bounds <- c(0, 1)
     } else if (grepl("_mult", parameter, fixed = TRUE)) {
-      atom <- rep(FALSE, length(active))
+      atom <- .fixed_shares(a, plan)
       active[] <- TRUE
       limit <- .allocation_multiplier(plan)
       bounds <- c(0, if (startsWith(parameter,"tau2")) limit else sqrt(limit))
@@ -411,6 +435,7 @@
   }
   if (!is.null(a$component_scale)) return(.component_display(a, parameter, standardized))
   coordinates <- .random_quantities(a, standardized)
+  parameter <- .random_column(a, parameter, colnames(coordinates))
   .plot_require(parameter %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
   value <- coordinates[, parameter, drop = FALSE]
   defined <- !is.na(value[, 1L])

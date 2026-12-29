@@ -15,6 +15,15 @@
 - Auxiliary posterior draws now reflect the parameters sampled by each model.
 
 - Use a shared observation selection for paired counts, sampling covariance, formulas and study labels.
+- Treat logical predictors as factors with the levels `FALSE` and `TRUE`, as `lm()` does.
+- Drop factor levels without observations from the model.
+- Report the coefficients of reference levels that a formula such as `~ f + f:x` fixes at zero in a message.
+- Refuse priors of factor interactions that depend on the order of the levels.
+- Accept mixture and spike-and-slab priors in `brma()` and the other single-model functions, with the inclusion of the parameter in `summary()`.
+- Average `marginal_means()` with equal weight across the levels of the other factors under every contrast.
+- Report `log_tau_intercept` of posterior draws and hypotheses on the log scale; `tau` is the SD.
+- Restrict the conditional `tau_total` of models with several random effects to draws with heterogeneity.
+- Use the option `default_bias_weightfunction.alpha` for all default weight functions, not only those of `bselmodel()`.
 - Fit scalar prior mixtures and retain component membership in individual model summaries.
 - Use multiple columns for compound-symmetry indices and declared random block names.
 - Compute evidence for sparse cumulative selection weights from the original simplex spacings.

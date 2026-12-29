@@ -21,6 +21,30 @@
   label
 }
 
+# The sampled components of a mixture prior. An SD that a moderator supplies
+# shares the components of the moderator.
+.mixture_choice <- function(a, id, on = TRUE) {
+  if (id == "tau" && !is.null(a$mv$shared_sd)) id <- a$mv$shared_sd
+  a$fit$choices[[id]][[if (on) "on" else "off"]]
+}
+
+# A random slope can have the name of its block. Then tau(name) is the SD of
+# the slope, as in summary(), and 'name: tau' the SD of the block.
+.names_coefficient <- function(a, label) {
+  .mean_variance_anchor(a) && sub("^tau2", "tau", label) %in% paste0("tau(", .sd_labels(a$mv$structure), ")")
+}
+
+# Otherwise tau(block) is the SD of the block, also when no table prints it.
+.block_sd_label <- function(a, label) {
+  if (is.null(a$component_scale) && length(a$mv$blocks) != 1L) return(label)
+  if (label %in% .scalar_catalog(a) || .names_coefficient(a, label)) return(label)
+  fields <- outer(names(a$mv$blocks), c("tau", "tau2"), function(block, field) paste0(field, "(", block, ")"))
+  at <- match(label, fields)
+  if (is.na(at)) return(label)
+  block <- row(fields)[at]
+  paste0(names(a$mv$blocks)[block], ": ", c("tau", "tau2")[col(fields)[at]])
+}
+
 .scalar_target <- function(a, label, standardized, component = "auto") {
   if (is.null(.scale_reference(a, label))) label <- .component_coordinate(a$mv, label)
   plain <- .label_strip_mu(label)
@@ -36,7 +60,7 @@
   }
   local <- .component_fields(a)[[plain]]
   if (!is.null(local)) return(.block_target(a, local, standardized, component))
-  block <- .block_label(a, label)
+  block <- .block_label(a, .block_sd_label(a, label))
   if (!is.null(block)) return(.block_target(a, block, standardized, component))
   if (startsWith(label, "(mu) ")) {
     ref_mu <- .parse_parameter_ref(label)
@@ -105,30 +129,38 @@
   }
   power <- ref$power
   branches <- list()
+  # The states of a primitive with a mixture prior
+  components <- function(id, law, on) {
+    if (!inherits(law, "bt_mixture")) return(list(list(law = law, rows = TRUE, probability = 1)))
+    choice <- .mixture_choice(a, id, on)
+    if (!length(choice)) .invalid("Missing component membership.")
+    lapply(seq_along(law$laws), function(k) list(law = law$laws[[k]], rows = choice == k, probability = law$probability[k]))
+  }
   add <- function(id, law, rows, probability, include = TRUE, slope = 1, shift = 0, split = NULL) {
-    if (inherits(law,"bt_mixture")) {
-      choice <- a$fit$choices[[id]][[if (include) "on" else "off"]]
-      if (!length(choice)) .invalid("Missing component membership.")
-      for (k in seq_along(law$laws)) {
-        add(id,law$laws[[k]],rows & choice==k,probability*law$probability[k],include,slope,shift,split)
-      }
-      return(invisible(NULL))
-    }
     # A separately gated allocation can have a nonzero null. It remains
     # a nuisance law for a component SD even when that SD is conditioned.
     direct <- identical(id, "rho") && identical(law, a$priors$rho)
     allocation <- identical(split$id, "rho")
-    if (!is.null(a$nulls$rho) && (direct || allocation)) {
-      gate <- a$events[, "rho"]
-      mass <- a$model$inclusion[["rho"]]
-      for (on in c(TRUE, FALSE)) {
+    gated <- !is.null(a$nulls$rho) && (direct || allocation)
+    for (on in if (gated) c(TRUE, FALSE) else TRUE) {
+      given <- include && (!gated || !direct || on)
+      if (gated) {
         selected <- if (on) a$priors$rho else a$nulls$rho
         if (allocation) split$law <- selected else law <- selected
-        branches[[length(branches) + 1L]] <<- .scalar_case(id, law, rows & (gate == on),
-          probability * if (on) mass else (1 - mass), include && (!direct || on), slope, shift, split)
+        state <- rows & a$events[, "rho"] == on
+        mass <- probability * if (on) a$model$inclusion[["rho"]] else 1 - a$model$inclusion[["rho"]]
+      } else {
+        state <- rows
+        mass <- probability
       }
-    } else {
-      branches[[length(branches) + 1L]] <<- .scalar_case(id, law, rows, probability, include, slope, shift, split)
+      for (x in components(id, law, if (gated && direct) on else include)) {
+        for (u in if (allocation) components("rho", split$law, on) else list(list(rows = TRUE, probability = 1))) {
+          part <- split
+          if (allocation) part$law <- u$law
+          branches[[length(branches) + 1L]] <<- .scalar_case(id, x$law, state & x$rows & u$rows,
+            mass * x$probability * u$probability, given, slope, shift, part)
+        }
+      }
     }
   }
   all_rows <- rep(TRUE, nrow(a$draws))
@@ -511,7 +543,7 @@
   values <- vapply(branches, function(s) {
     raw_val <- .scalar_raw_point_value(s)
     if (!is.null(raw_val)) {
-      out_val <- .scalar_forward_value(raw_val, target)
+      out_val <- .on_bounds(.scalar_forward_value(raw_val, target), threshold)
       return(c(density = 0, below = as.numeric(out_val < threshold),
                above = as.numeric(out_val > threshold), atom = as.numeric(out_val == threshold)))
     }
