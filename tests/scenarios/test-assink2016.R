@@ -1162,7 +1162,7 @@ testthat::test_that("Assink bselmodel and bselmodel.mv models", {
   })
   scenario_plot("bselmodel-posterior-mod-default", {
     plot(fit_bselmodel.mv_V_reg_cond, "deltype", prior = TRUE, xlim = c(-1, 1), ylim = c(0, 3))
-    lines(fit_bselmodel.mv_V_reg_cond, "deltype", density_method = "qCMDE", lty = 2)
+    lines(fit_bselmodel.mv_V_reg_cond, "deltype", density_method = "qCMDE", lty = 2, density_control = list(samples = 2000L))
   })
   # TODO: some of these also take extremely long
   scenario_plot("bselmodel-posterior-random-mv", {
