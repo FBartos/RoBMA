@@ -460,7 +460,7 @@ test_that("a named scale formula retains its own gate and design on all plot pat
   expect_equal(reported, prepare_plot(fit, "posterior", "log_tau_group_x", conditional = TRUE))
   expect_equal(prepare_plot(fit, "posterior", "tau_total")$payload$total, nrow(a$draws))
   labels <- prepare_plot(fit, "models")$payload$labels
-  expect_true(all(c("group: exp(intercept)", "obs: exp(intercept)") %in% labels))
+  expect_true(all(c("tau(group)", "tau(obs)") %in% labels))
   panel <- prepare_plot(fit, "regplot", mod = "x", at = c(1,4,6), pi = TRUE, max_samples = Inf)
   at <- panel$payload$pi$xpred[2L]
   sd <- sqrt((intercept * exp(slope * at))^2 + a$draws[, "tau_obs"]^2)

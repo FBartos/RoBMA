@@ -358,7 +358,9 @@
     return(label(text))
   }
   if (!inherits(object, "scalar_posterior")) {
-    text <- BayesTools::bt_quote_labels(text, names(.printed_coefficients(context, if (inherits(object, "marginal_means.brma")) object$terms)))
+    printed <- names(.printed_coefficients(context, if (inherits(object, "marginal_means.brma")) object$terms))
+    # also as coef() writes them, (mu) x and (log_tau) study: x
+    text <- BayesTools::bt_quote_labels(text, c(printed, paste0("(mu) ", printed), paste0("(log_tau) ", printed)))
   }
   has_arith <- length(tryCatch(BayesTools::bt_tokens(text, "[+\\-*/]", outside = TRUE)$op,
                                error = function(e) character(0))) > 0L

@@ -423,6 +423,8 @@ test_that("Round 2 re-review regressions: component-scale selectors, single-term
   expect_equal(hypothesis(f_cs, "study:k[b] > 0")$BF, b1, tolerance = 1e-12)
   expect_equal(hypothesis(f_cs, "scale:study:k[b] > 0")$BF, b1, tolerance = 1e-12)
   expect_equal(hypothesis(f_cs, "(log_tau) study: k[b] > 0")$BF, b1, tolerance = 1e-12)
+  expect_equal(hypothesis(f_cs, "(log_tau) study: k[b] - (log_tau) study: k[c] > 0")$BF,
+               hypothesis(f_cs, "log_tau_study_k[b] - log_tau_study_k[c] > 0")$BF, tolerance = 1e-12)
   expect_error(hypothesis(f_cs, "log_tau_study_k[zz] > 0"), class = "RoBMA_input_error")
   pp_cs <- prepare_plot(f_cs, "posterior", "log_tau_study_k[b]")
   expect_identical(pp_cs$payload$labels, "study: k[b]")
