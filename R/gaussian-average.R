@@ -70,7 +70,10 @@
     Z <- blocks[[1L]]$design
     q <- ncol(Z)
     group <- blocks[[1L]]$group
-    if (!q %in% 2:3 || is.null(.average_blocks(V, group))) return(NULL)
+    if (!q %in% 2:3) return(NULL)
+    sampling <- .average_blocks(V, group)
+    if (is.null(sampling)) return(NULL)
+    low <- sampling$low
     if (split_scale) {
       type <- "nested"
       second <- blocks[[2L]]$group
@@ -107,6 +110,7 @@
   } else {
     q <- 1L
     variance <- spec$se^2
+    low <- variance
     M <- cbind(M, 1)
     if (is.null(selection)) {
       if (!identical(working$loading, "clusterLoadingScalar") || !identical(working$predictor, "obsMean") ||
@@ -134,6 +138,7 @@
       diagonal <- do.call(cbind, lapply(selection$kernels[selection$integrated], diag))
       if (any(diagonal < 0) || !identical(as.numeric(diagonal), as.numeric(model$data$selDiag))) return(NULL)
       variance <- diag(selection$known)
+      low <- variance
     } else {
       type <- "cluster"
       if (!is.null(plan) || !identical(as.integer(selection$retained), 2L) ||
@@ -142,12 +147,12 @@
           !all(selection$kernels[[1L]] == diag(n))) return(NULL)
       V <- selection$known
       group <- blocks[[1L]]$group
-      rows <- .average_blocks(V, group)
-      if (is.null(rows)) return(NULL)
+      sampling <- .average_blocks(V, group, rotate = TRUE)
+      if (is.null(sampling)) return(NULL)
+      low <- sampling$low
       # A common unknown diagonal variance commutes with the rotation.
-      for (h in rows) {
-        e <- tryCatch(eigen(V[h, h, drop = FALSE], symmetric = TRUE), error = function(e) NULL)
-        if (is.null(e)) return(NULL)
+      for (e in sampling$rotations) {
+        h <- e$rows
         variance[h] <- e$values
         M[h, ] <- crossprod(e$vectors, M[h, , drop = FALSE])
       }
@@ -162,6 +167,7 @@
     }
     if (length(variance) != n || any(variance <= 0)) return(NULL)
   }
+  if (!.average_resolved(spec$y, low)) return(NULL)
   if (length(group) != n || length(z) != q * (max(group) + max(0L, second)) ||
       length(unlist(spec$latent$indices)) != length(z) ||
       !all(is.finite(c(M, variance, diagonal, component$observed)))) return(NULL)
@@ -171,16 +177,47 @@
        diagonal = as.numeric(diagonal), sticks = as.character(sticks), component = component)
 }
 
+# Cell scores subtract fitted from total sums of squares, separately for
+# each heterogeneity pattern. Screen the rounding scale of the total
+# before sampling, even for independent observations. Adding random effects
+# cannot increase the squared length of the whitened response.
+.average_resolved <- function(y, low) {
+  length(low) == length(y) && all(is.finite(low) & low > 0) &&
+    isTRUE(length(y) * .Machine$double.eps * sum(y^2 / low) <= 1e-5)
+}
+
+# Check the rotation in units of each eigenvalue. An accurate decomposition
+# on the original scale can still lose a low-variance direction. Adding a
+# common nonnegative variance only reduces the relative covariance error.
+.average_rotation <- function(W, e) {
+  R <- tryCatch(chol(W), error = function(e) NULL)
+  if (is.null(R)) return(FALSE)
+  A <- sweep(R %*% e$vectors, 2L, sqrt(e$values), "/")
+  isTRUE(norm(crossprod(A) - diag(nrow(W)), "I") <= 1e-10)
+}
+
 # The graph and the collapsed update factor the same covariance separately.
-# Near singularity their rounding errors can exceed the likelihood check.
-# Decide before sampling, on the correlation scale to allow unequal SEs.
-.average_blocks <- function(V, group) {
+# Check conditioning on the correlation scale to allow unequal SEs.
+.average_blocks <- function(V, group, rotate = FALSE) {
   if (is.null(V) || any(V[outer(group, group, "!=")] != 0)) return(NULL)
   rows <- split(seq_along(group), group)
-  for (h in rows) {
-    if (length(h) < 2L) next
-    rc <- rcond(stats::cov2cor(V[h, h, drop = FALSE]))
-    if (!is.finite(rc) || rc < 1e-7) return(NULL)
+  low <- diag(V)
+  rotations <- list()
+  for (j in seq_along(rows)) {
+    h <- rows[[j]]
+    W <- V[h, h, drop = FALSE]
+    correlated <- any(W[row(W) != col(W)] != 0)
+    if (correlated) {
+      rc <- rcond(stats::cov2cor(W))
+      if (!is.finite(rc) || rc < 1e-7) return(NULL)
+    } else if (!rotate) next
+    e <- tryCatch(eigen(W, symmetric = TRUE, only.values = !rotate), error = function(e) NULL)
+    if (is.null(e) || any(!is.finite(e$values) | e$values <= 0)) return(NULL)
+    if (correlated) {
+      low[h] <- min(e$values)
+      if (rotate && !.average_rotation(W, e)) return(NULL)
+    }
+    if (rotate) rotations[[j]] <- list(rows = h, values = e$values, vectors = e$vectors)
   }
-  rows
+  list(low = low, rotations = rotations)
 }
