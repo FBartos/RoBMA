@@ -351,6 +351,11 @@ test_that("conditional draws use the inclusion of their own component", {
   expect_length(names, 4L)
   for (name in names) expect_identical(kept(draws[, name]), unname(draws[, "tau(trial (site))_indicator"] == 1), info = name)
   expect_false(any(names %in% colnames(conditional(named))))
+  for (scale in list(NULL, list(site = ~ x))) {
+    named <- multivariate(random = list("nested (site)" = ~ 1 | study/row, site = ~ 1 | g), scale = scale)
+    expect_true("nested (site): tau2_total" %in% colnames(as_draws_matrix(named, include_auxiliary = TRUE)))
+    expect_false(any(grepl("tau2_total", colnames(as_draws_matrix(named)), fixed = TRUE)))
+  }
 
   # terms with one ordered allocation keep their own inclusion
   shared <- suppressWarnings(univariate(BMA, mods = ~ f * x, prior_mods = list(
