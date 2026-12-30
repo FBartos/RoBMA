@@ -217,9 +217,16 @@
                     kind = "method")
     }
     gate <- a$fit$model$groups[[id]]
-    return(list(weights = matrix(1, 1, 1, dimnames = list(parameter, id)),
-                gate = gate, term = parameter, component = "random",
-                defined = .correlation_defined(a, id)))
+    target <- list(weights = matrix(1, 1, 1, dimnames = list(parameter, id)),
+                   gate = gate, term = parameter, component = "random",
+                   defined = .correlation_defined(a, id))
+    if (is.null(a$mv)) {
+      target$given <- .cluster_allocation_event(a)
+      text <- .tau_positive_text(a)
+      if (!is.null(text) && !is.null(a$nulls$rho)) text <- paste(text, "and inclusion of rho")
+      target$condition_text <- text
+    }
+    return(target)
   }
   if (component == "random") .invalid("Select a declared random-effect target.")
   if (parameter == "log_tau_intercept") .unsupported("A logarithmic intercept test. Use tau on the fitted SD scale")

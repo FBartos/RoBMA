@@ -427,10 +427,13 @@
   w <- target$weights
   result <- bt_project(a$fit, matrix(w, nrow = 1L, dimnames = list(NULL, names(w))),
                        conditional = conditional, event = target$gate)
-  if (!is.null(target$defined) && !all(target$defined)) {
-    keep <- target$defined[result$event]
+  valid <- target$defined
+  # A condition beyond the inclusion of the tested coefficient
+  if (conditional && !is.null(target$given)) valid <- if (is.null(valid)) target$given else valid & target$given
+  if (!is.null(valid) && !all(valid)) {
+    keep <- valid[result$event]
     if (!any(keep)) .density_stop("No defined conditional correlation rows.", kind = "method")
-    result$event <- result$event & target$defined
+    result$event <- result$event & valid
     result$atom <- result$atom[keep, , drop = FALSE]
     result$values <- result$values[keep, , drop = FALSE]
   }

@@ -335,17 +335,7 @@
           flip <- proportion$reverse
           add(proportion$id, proportion$law, rows, 1, TRUE, if (flip) -1 else 1, as.numeric(flip))
           if (!is.null(proportion$selected)) branches[[1L]]$allocation <- proportion
-          on_zero <- m_tau > 0 && p_on < 1
-          off_zero <- (1 - m_tau) > 0 && p_off < 1
-          tau_txt <- if (!on_zero && !off_zero) {
-            NULL
-          } else if (!on_zero && p_off == 0) {
-            "inclusion of tau"
-          } else if (p_on == 0 && !off_zero) {
-            "exclusion of tau"
-          } else {
-            "positive tau"
-          }
+          tau_txt <- .tau_positive_text(a)
           if (!is.null(a$nulls$rho)) {
             cond_text <- if (is.null(tau_txt)) "inclusion of rho" else paste0(tau_txt, " and inclusion of rho")
           } else {

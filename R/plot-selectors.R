@@ -704,6 +704,7 @@
     result$weights <- target$weights
     result$gate <- target$gate
     result$defined <- target$defined
+    if (!is.null(target$given)) result$included <- result$included & target$given
     return(result)
   }
   if (parameter %in% c("PET","PEESE","omega")) return(.bias_values(fit, parameter))

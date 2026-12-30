@@ -38,12 +38,18 @@ as_draws_matrix(x, ...)
 as_draws_list(x, ...)
 as_draws_df(x, ...)
 as_draws_rvars(x, ...)
-\method{as_draws}{brma}(x, include_auxiliary = FALSE, ...)
-\method{as_draws_array}{brma}(x, include_auxiliary = FALSE, ...)
-\method{as_draws_matrix}{brma}(x, include_auxiliary = FALSE, ...)
-\method{as_draws_list}{brma}(x, include_auxiliary = FALSE, ...)
-\method{as_draws_df}{brma}(x, include_auxiliary = FALSE, ...)
-\method{as_draws_rvars}{brma}(x, include_auxiliary = FALSE, ...)
+\method{as_draws}{brma}(x, include_auxiliary = FALSE,
+  standardized_coefficients = FALSE, conditional = FALSE, ...)
+\method{as_draws_array}{brma}(x, include_auxiliary = FALSE,
+  standardized_coefficients = FALSE, conditional = FALSE, ...)
+\method{as_draws_matrix}{brma}(x, include_auxiliary = FALSE,
+  standardized_coefficients = FALSE, conditional = FALSE, ...)
+\method{as_draws_list}{brma}(x, include_auxiliary = FALSE,
+  standardized_coefficients = FALSE, conditional = FALSE, ...)
+\method{as_draws_df}{brma}(x, include_auxiliary = FALSE,
+  standardized_coefficients = FALSE, conditional = FALSE, ...)
+\method{as_draws_rvars}{brma}(x, include_auxiliary = FALSE,
+  standardized_coefficients = FALSE, conditional = FALSE, ...)
 \method{as_draws}{brma_samples}(x, ...)
 \method{as_draws_array}{brma_samples}(x, ...)
 \method{as_draws_matrix}{brma_samples}(x, ...)
@@ -56,6 +62,16 @@ as_draws_rvars(x, ...)
 to their registered \pkg{posterior} methods.}
 \item{include_auxiliary}{Include available auxiliary coordinates from the
 fitted layout. Model inclusion indicators are retained in both modes.}
+\item{standardized_coefficients}{Return the coefficients of the fitted,
+standardized predictors. The default, \code{FALSE}, returns coefficients in
+the original units of the predictors, as \code{summary()} does. Standard
+deviations with a scale formula are those at the intercept of the same
+scale.}
+\item{conditional}{Set the draws of each coefficient, standard deviation,
+correlation, variance share and bias parameter to \code{NA} where its term is
+not included, as summarized by \code{summary(x, conditional = TRUE)}. The
+chains keep their length. Model inclusion indicators and auxiliary
+coordinates stay complete. Available for model-averaged analyses.}
 \item{...}{Additional arguments passed to the corresponding
 \pkg{posterior} conversion.}
 }
@@ -64,11 +80,14 @@ Chain-major storage places all iterations of one chain before those of
 the next. The array axes are iteration, chain and variable.
 Conditioning on a subset of iterations produces a single pooled chain for
 prediction draws. A pooled chain does not provide between-chain diagnostics.
-The coefficients of the location and scale formulas are those of the fitted,
-standardized predictors, as in
-\code{summary(x, standardized_coefficients = TRUE)}.
-Ordered predictors expose signed totals and sampled simplex shares on their
-fitted scale. Shares remain defined when the total is zero. Fixed allocations
+When centered predictors imply an intercept that the formula omits, the draws
+in original units include it as \code{mu_intercept}. When a
+model has no coefficients in original units, the fitted ones are returned with
+a warning, as in \code{summary()}.
+Ordered predictors expose signed totals on the requested scale and the sampled
+simplex shares of the fitted scale. In an interaction with a centered predictor,
+the shares do not divide the total in original units. Shares remain defined when
+the total is zero. Fixed allocations
 do not create sampled shares. Use \code{include_auxiliary = TRUE} to retain
 the underlying increments and monitored coordinates.
 With a scale formula, the standard deviations, variances and variance shares

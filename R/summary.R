@@ -335,7 +335,7 @@
     if ("rho" %in% names(a$priors)) {
       values <- a$draws[, "rho", drop = FALSE]
       blocks$rho <- list(values = values, labels = "rho",
-                         event = a$events[, "rho"], section = "common", role = "correlation")
+                         event = .cluster_allocation_event(a), section = "common", role = "correlation")
     }
   } else if (!is.null(a$component_scale)) {
     if (isTRUE(a$component_scale$explicit)) {
