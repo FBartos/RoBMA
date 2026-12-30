@@ -28,6 +28,7 @@ constexpr int kPairs = 32, kPaths = 2*kPairs;
 [[gnu::always_inline]] inline Pair all(double x) { return Pair{x, x}; }
 
 // Estrin's scheme: both halves of the coefficients at once. 'powers' has x, x^2, x^4, ...
+// See `paths::sum()` for the model and derivation.
 template<std::size_t First, std::size_t Count> [[gnu::always_inline]] inline Pair halves(const double* c, const Pair* powers) {
   if constexpr (Count == 1) return all(c[First]);
   else {
@@ -36,6 +37,7 @@ template<std::size_t First, std::size_t Count> [[gnu::always_inline]] inline Pai
     return halves<First, half>(c, powers) + halves<First + half, Count - half>(c, powers)*powers[level];
   }
 }
+// See `paths::sum()` for the model and derivation.
 template<std::size_t N> [[gnu::always_inline]] inline Pair polynomial(const double (&c)[N], Pair x) {
   const Pair x2 = x*x, x4 = x2*x2, x8 = x4*x4;
   const Pair powers[] = {x, x2, x4, x8, x8*x8};
@@ -43,6 +45,7 @@ template<std::size_t N> [[gnu::always_inline]] inline Pair polynomial(const doub
 }
 
 // exp(x) for |x| < 700
+// See `paths::sum()` for the model and derivation.
 [[gnu::always_inline]] inline Pair exponential(Pair x) {
   constexpr double shift = 6755399441055744.0;  // 1.5*2^52
   static constexpr double c[] = {1.0, 1.0, 1.0/2, 1.0/6, 1.0/24, 1.0/120, 1.0/720, 1.0/5040, 1.0/40320,
@@ -59,6 +62,7 @@ template<std::size_t N> [[gnu::always_inline]] inline Pair polynomial(const doub
 }
 
 // log(x) for normal x
+// See `paths::sum()` for the model and derivation.
 [[gnu::always_inline]] inline Pair logarithm(Pair x) {
   static constexpr double c[] = {2.0, 2.0/3, 2.0/5, 2.0/7, 2.0/9, 2.0/11, 2.0/13, 2.0/15, 2.0/17, 2.0/19, 2.0/21};
   Bits bits;
@@ -75,6 +79,7 @@ template<std::size_t N> [[gnu::always_inline]] inline Pair polynomial(const doub
 }
 
 // Upper tail of the standard normal distribution for x >= 0
+// See `paths::sum()` for the model and derivation.
 [[gnu::always_inline]] inline Pair upper(Pair x) {
   static constexpr double c[] = {
     0.09441064130196894, -0.17039772154845542, 0.12437925533926353, -0.07170740733773803,
@@ -91,6 +96,7 @@ template<std::size_t N> [[gnu::always_inline]] inline Pair polynomial(const doub
 
 // Standard normal quantile (Wichura, 1988, AS 241); 'far' marks p < 1.4e-11,
 // where another expansion is needed.
+// See `paths::sum()` for the model and derivation.
 [[gnu::always_inline]] inline Pair quantile(Pair p, Bits& far) {
   static constexpr double a[] = {3.3871328727963666080, 133.14166789178437745, 1971.5909503065514427, 13731.693765509461125,
                                  45921.953931549871457, 67265.770927008700853, 33430.575583588128105, 2509.0809287301226727};
@@ -130,6 +136,55 @@ struct Workspace {
 
 // Mean weight of the paths of the uniforms 'u' (paths by row), or a negative
 // value if a path needs the general code.
+// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+// same quantities.
+//' Batched Gaussian importance contributions
+//'
+//' Vectorized product paths for `Event::dense()` and `Event::proposal_dense()`.
+//'
+//' @section Model and estimand of a block of tilted paths:
+//' For \eqn{X=m+Lz} in the selection direction with independent standard
+//' normal innovations, the product normalizer is \eqn{E[\prod_i w(X_i)]}.
+//' At 64 supplied uniform vectors sum the contributions of `Event::mixture()`
+//' before averaging over points.
+//'
+//' @section Derivation:
+//' 1. `at` stores the prefix mean divided by the conditional SD \eqn{L_{ii}}.
+//'    Subtract it and the proposal shift from the scaled cuts.
+//'    `masses` differences normal tails to get bin probabilities and their
+//'    weighted sum \eqn{T_{ic}}. `upper` approximates \eqn{\Phi(-x)}
+//'    for nonnegative \eqn{x} by a polynomial in \eqn{(x-4)/(x+4)}
+//'    times \eqn{\exp(-x^2/2)}, with argument capped at 37.
+//' 2. Use the descending-bin inverse in `Event::sequence()`. `quantile`
+//'    approximates \eqn{\Phi^{-1}(p)} by central and tail rational functions
+//'    in \eqn{0.180625-(p-1/2)^2} and
+//'    \eqn{\sqrt{-\log\min(p,1-p)}-1.6}, respectively. Exempt innovations
+//'    use ordinary normal quantiles. The final row is integrated.
+//' 3. For each realized prefix, `linear` accumulates shifted Gaussian
+//'    log ratios, `product` multiplies row totals, and `value` is the last
+//'    row total (one if exempt). Sum over paths and originating centers
+//'    \deqn{\sum_{k,a}\frac{\mathrm{value}_{ka}}{\sum_c\exp(\mathrm{linear}_{kac})/\mathrm{product}_{kac}}.}
+//'    `exponential` reduces the argument by multiples of \eqn{\log 2}
+//'    before Taylor expansion. `logarithm` uses \eqn{x=2^k m} and
+//'    \eqn{\log m=2\operatorname{atanh}((m-1)/(m+1))}.
+//'
+//' @section What must not change:
+//' The caller divides by the point count once. Flag unsupported quantiles or unsafe products so the caller can retry scalar paths.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-parity-review.R`
+//' * `tests/testthat/test-maths-m2.R`
+//'
+//' @param p Oriented means, triangular factor, eligibility, cuts, weights and shifts.
+//' @param u Uniforms by innovation and path.
+//' @param w Reusable workspace.
+//' @return Sum of path contributions, or a negative fallback signal.
+//' @name paths::sum
+//' @noRd
 inline double sum(const Problem& p, const double* u, Workspace& w) {
   const int n = p.n, K = p.cuts, components = static_cast<int>(p.centers.size());
   w.z.resize(static_cast<std::size_t>(n)*kPairs);
