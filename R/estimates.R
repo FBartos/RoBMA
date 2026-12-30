@@ -1264,8 +1264,8 @@ as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, o
 
 # Every model fixes the common SD at zero
 .heterogeneity_absent <- function(a) {
-  !inherits(a$priors$tau, "bt_mixture") && a$priors$tau$distribution == "point" &&
-    a$priors$tau$lower == 0 && is.null(a$nulls$tau)
+  law <- a$priors$tau
+  !is.null(law) && !inherits(law, "bt_mixture") && law$distribution == "point" && law$lower == 0 && is.null(a$nulls$tau)
 }
 
 # For an incomplete interaction hierarchy the full original-scale model

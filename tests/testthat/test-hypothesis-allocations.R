@@ -144,13 +144,18 @@ test_that("conditional multipliers use every gate of a nested effect, and keep t
     expect_equal(prepare_plot(zero, "posterior", name, conditional = FALSE)$payload$retained, 500L)
     expect_true(all(is.na(as_draws_matrix(zero, include_auxiliary = TRUE, conditional = TRUE)[, name])))
     expect_error(hypothesis(zero, paste(name, "> 1"), conditional = TRUE), class = "RoBMA_error")
+    expect_error(prepare_plot(zero, "posterior", name, conditional = TRUE), class = "RoBMA_error")
   }
+  # a single model has nothing to condition on
+  single <- fit(brma.mv, random = ~ us(1 + x | study), prior_heterogeneity = point(0))
+  expect_equal(hypothesis(single, "tau2_mult(x) > 1", include_probabilities = TRUE)$posterior_prob_alt,
+               mean(as_draws_matrix(single, include_auxiliary = TRUE)[, "tau2_mult(x)"] > 1))
 })
 
 test_that("the name of a random effect does not change the meaning of its quantities", {
   d <- data.frame(y = rep(c(.10, -.12, .11, -.10), each = 3L), f = factor(rep(c("a", "b", "c"), 4L)), study = rep(1:4, each = 3L), obs = 1:12)
   rows <- draws <- list()
-  names <- c("trial", "rho_study", "tau_study", "trial: rho", "trial: site")
+  names <- c("trial", "rho_study", "rho(study)", "tau(study)", "trial: rho", "trial: site")
   for (name in names) {
     fit <- BMA.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", random = setNames(list(~ hcs(f | study), ~ 1 | obs), c(name, "obs")),
                   prior_heterogeneity = list(prior("point", list(0)), prior("point", list(.14))), sample = 200L, adapt = 500L,
@@ -167,6 +172,16 @@ test_that("the name of a random effect does not change the meaning of its quanti
   for (name in names[-1L]) {
     expect_identical(rows[[name]], rows$trial)
     expect_equal(draws[[name]], draws$trial)
+  }
+
+  for (name in c("tau(study)", "tau2(study)")) {
+    root <- random_variance_allocation(name, terms = c("study", "obs"), sd = prior("uniform", list(0, .3)))
+    fit <- brma.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", random = list(study = ~ hcs(f | study), obs = ~ 1 | obs),
+                   prior_heterogeneity = prior_random(allocation = root), sample = 200L, adapt = 500L, burnin = 100L, chains = 1L,
+                   convergence_checks = NULL, seed = 35L, silent = TRUE)
+    h <- hypothesis(fit, paste0("`", name, ": ", c("tau_total` > .2", "tau2_total` > .04")), include_probabilities = TRUE)
+    expect_equal(h$prior_prob_alt, rep(1 / 3, 2))
+    expect_equal(h$posterior_prob_alt[1L], h$posterior_prob_alt[2L])
   }
 })
 
@@ -189,6 +204,12 @@ test_that("random effects can have names with brackets", {
         expect_false(is.null(panel$prior), info = paste(name, case[[2L]], component))
       }
     }
+    total <- paste0("split ", name, ": tau_total")
+    root <- random_variance_allocation(paste("split", name), terms = c("study", "obs"), sd = prior("normal", list(0, .3), list(0, Inf)))
+    allocated <- brma.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", random = list(study = ~ us(1 + x | study), obs = ~ 1 | obs),
+                         prior_heterogeneity = prior_random(allocation = root), sample = 200L, adapt = 500L, burnin = 100L, chains = 1L,
+                         convergence_checks = NULL, seed = 35L, silent = TRUE)
+    expect_false(is.null(prepare_plot(allocated, "posterior", total, component = "random", prior = TRUE)$payload$prior))
   }
 })
 

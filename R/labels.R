@@ -128,14 +128,6 @@
            unlist(splits), unlist(lapply(a$mv$components, `[[`, "allocation_name"))))
 }
 
-# A label without the name of its random effect, which can itself look like a
-# quantity (`rho_study: tau_common`) or contain a colon (`tau2(trial: site)`)
-.without_owner <- function(label) {
-  quantity <- "(tau2?(_common|_total)?$|tau2?(_prop|_mult)?[(]|rho(_total)?($|[(])|omega\\[|exp[(]intercept[)]$)"
-  if (grepl(paste0("^", quantity), label)) return(label)
-  sub(paste0("^.*: (?=", quantity, ")"), "", label, perl = TRUE)
-}
-
 .random_coordinate <- function(parameter, a) {
   ref <- .parse_parameter_ref(parameter, blocks = .random_owners(a))
   if (!is.null(ref$arg)) {
