@@ -58,8 +58,8 @@ heterogeneity \eqn{\tau} with the known sampling variances \eqn{v_i},
 It goes to zero at \eqn{\tau = 0} and approaches \eqn{1 / \tau} for a large \eqn{\tau}. The prior
 \eqn{1 / \tau} itself would give an improper posterior. With clusters, a model of the scale or
 correlated estimates, the prior is
-\eqn{\sqrt{\mathrm{tr}[(M^{-1} T)^2]} / \tau}{sqrt(tr((M^-1 T)^2)) / tau}, where \eqn{T} is the covariance of
-the random effects and \eqn{M} adds the sampling covariance. It is conditional on the allocation of
+\eqn{\sqrt{\mathrm{tr}[(M^{-1} T)^2] / r} / \tau}{sqrt(tr((M^-1 T)^2) / r) / tau}, where \eqn{T} is the covariance of
+the random effects with the rank \eqn{r} and \eqn{M} adds the sampling covariance. It is conditional on the allocation of
 the heterogeneity, the correlations and the coefficients of the scale, whose priors must be proper.
 In a scale model, it is the prior of the heterogeneity at the intercept.
 
@@ -71,7 +71,11 @@ Binomial and Poisson models, separate SDs of random effects, a heterogeneity wit
 and data for which the posterior would be improper are refused with an error of class
 \code{RoBMA_improper_prior}. \code{\link{prior_random}()} does not accept a Jeffreys prior of its SD.
 Set it with \code{prior_heterogeneity} and use the default priors of the correlations and shares.
-Bayes factors need the same improper priors in both models, and flat moderators in the same units
-and coding. A parameter with an improper prior
-cannot be tested.
+
+The constant of an improper prior is arbitrary, which has two consequences. A parameter with a
+Jeffreys prior cannot be tested: \code{\link{hypothesis}()} refuses it, and it cannot have a null prior
+in a model-averaged analysis, so that it has no inclusion Bayes factor. \code{\link{bf}()} and
+\code{\link{post_prob}()} refuse models that do not have the same improper priors of the same parameters,
+with flat moderators in the same units and coding. Models that share these priors can be compared, and
+parameters with proper priors can be tested. The value of \code{\link{logml}()} has no meaning on its own.
 }

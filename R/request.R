@@ -382,7 +382,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       return(law)
     }
     if (!inherits(law, "bt_law")) .invalid(paste("Expected a prior for", key))
-    if (key == "tau") law <- .nonnegative_law(law, "The heterogeneity prior was truncated at zero.")
+    if (key == "tau" && !identical(law$distribution, "flat")) law <- .nonnegative_law(law, "The heterogeneity prior was truncated at zero.")
     if (inherits(law, "structured_law") && !is.null(attr(law, "provenance"))) return(law)
     .rescale_law(law, multiplier)
   }

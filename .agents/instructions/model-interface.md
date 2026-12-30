@@ -201,7 +201,12 @@ units of their priors, so that `bf()` refuses other units or codings.
 The prior depends on the shares, the correlations and the scale coefficients:
 samplers that take the priors of `tau` and these parameters one by one are off
 (`.declare_samplers()`, `.random_effect_moves()`).
-`.check_improper()` refuses what has no exact prior or an improper posterior.
+`.check_improper()` refuses what has no exact prior or an improper posterior. It checks
+every state with a prior probability (shares of 0 and 1, spikes of scale slopes) and
+the tails of scale slopes, publication weights and likelihood weights; a point null
+goes through it as well (`.check_point_null()`). The constant is arbitrary: improper
+parameters have no null prior and no hypothesis tests, and the bridge records them, so
+that model comparisons need the same ones.
 Publication bias models use the prior of the model before the selection.
 
 ## Parameter metadata and naming

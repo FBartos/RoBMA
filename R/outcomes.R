@@ -49,6 +49,7 @@
   if (family == "normal") return(NULL)
   if (family == "binomial") {
     law <- get_arg("prior_baserate")
+    if (.improper_law(law)) .improper_prior("The baseline rates need a proper prior.")
     if (is.null(law) || (inherits(law, "bt_law") && law$distribution == "uniform" &&
                          identical(c(law$lower, law$upper), c(0,1)))) law <- prior("beta", list(1,1))
     if (!inherits(law, "bt_law") || inherits(law, c("structured_law", "bt_mixture")) ||
@@ -65,6 +66,7 @@
     }
   } else {
     law <- get_arg("prior_lograte")
+    if (.improper_law(law)) .improper_prior("The baseline rates need a proper prior.")
     if (is.null(law)) {
       total <- sum(counts$x1 + counts$x2)
       if (!total) .invalid("No events. Specify prior_lograte explicitly.")

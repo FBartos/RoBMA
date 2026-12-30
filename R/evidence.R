@@ -455,7 +455,7 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   )
   # The constant of a flat prior depends on the units and the coding of its
   # columns, so that comparisons need the same ones.
-  flat <- intersect(names(Filter(.improper_law, a$model$priors)), a$design$ids)
+  flat <- sort(intersect(names(Filter(.improper_law, a$model$priors)), a$design$ids))
   if (length(flat)) attr(result$bridge$improper_priors, "units") <- unname(a$design$matrix[, flat, drop = FALSE])
   list(value = result$logml, bridge = result$bridge,
        diagnostics = result[setdiff(names(result), c("bridge", "logml"))])
