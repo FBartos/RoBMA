@@ -94,7 +94,8 @@ directions that leave the likelihood unchanged. \code{"off"} disables this.
 For nested random intercepts sharing an inclusion indicator in a selection
 model, the finest sampled level can exchange variance with an integrated
 row effect in each sweep.
-With the default average over publication bias models, \code{"auto"} can
+For moderated \code{RoBMA.mv} fits outside the simple cluster model, with
+the default average over publication bias models, \code{"auto"} can
 also update the intercept, moderators and their inclusion indicators
 together with sampled random intercepts. This requires independent
 selection rows conditional on the random effects, at most five location

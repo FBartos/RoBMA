@@ -1,4 +1,4 @@
-.gate_fit <- function(..., mods = ~ x, direction = "positive", random = NULL) {
+.gate_fit <- function(..., mods = ~ x, direction = "positive", random = ~ 1 | site/study/es) {
   d <- data.frame(y = c(.2, .3, .1, -.15, .42, .25, .3, .7, .6, .35, .27, .12),
                   x = rep(c(-.1, .3, .1, .4), 3L), se = rep(c(.1, .18), 6L),
                   study = rep(1:6, each = 2L), lab = rep(1:6, each = 2L),
@@ -17,14 +17,14 @@ test_that("moderated averages can move location gates with sampled study interce
   on.exit(do.call(RoBMA.options, previous))
   fit <- .gate_fit()
   g <- plan(fit)
-  expect_identical(g$sizes, 6L)
+  expect_identical(g$sizes, c(6L, 3L))
   expect_identical(g$labels, 2:7)
-  expect_length(g$nodes, 10L)
+  expect_length(g$nodes, 13L)
   expect_true(any(fit$analysis$draws[, "bias_indicator"] %in% g$labels))
   expect_identical(plan(.gate_fit(direction = "negative"))$sign, -1)
-  nested <- plan(.gate_fit(random = ~ 1 | site/study/es))
-  expect_setequal(nested$sizes, c(3L, 6L))
-  expect_length(nested$nodes, 13L)
+  expect_null(plan(.gate_fit(random = NULL)))
+  expect_null(plan(.gate_fit(random = ~ 1 | study/es)))
+  expect_null(plan(.gate_fit(prior_effect = prior("normal", list(0, .3), prior_weights = 2))))
 
   expect_null(plan(.gate_fit(mods = NULL)))
   expect_null(plan(.gate_fit(bias_exempt = rep(c(TRUE, FALSE), 6L))))
@@ -48,7 +48,7 @@ test_that("a compiler supporting only Gaussian averages keeps that update", {
     },
     .package = "BayesTools"
   )
-  plan <- .gate_fit()$analysis$model$sampler_plan_spec
+  plan <- .gate_fit(random = NULL)$analysis$model$sampler_plan_spec
   expect_null(plan$joint_gates)
   expect_true(length(plan$average) > 0L)
 })
@@ -70,4 +70,25 @@ test_that("a frequent variance trade needs a finest nested intercept with the sa
   expect_null(declare(list(fine, NULL)))
   fit <- .gate_fit(random = list(~ 1 | site/study/es, ~ 1 | lab))
   expect_identical(fit$analysis$model$sampler_plan_spec$effects$working$frequent, c(2L, 1L))
+})
+
+test_that("a joint gate proposal does not need selection derivatives in extreme tails", {
+  d <- data.frame(x = c(-1, rep(0:1, each = 7L)), se = .01, site = rep(1:3, each = 5L),
+                  study = rep(c(1, 1, 2, 2, 2), 3L), es = 1:15)
+  for (weight in c(0, 1e17)) {
+    d$y <- if (weight == 0) c(rep(.0201, 8L), rep(1.7, 7L)) else .16 + .037*d$x
+    law <- prior_weightfunction("one-sided", steps = .025, weights = wf_fixed(c(1, weight)))
+    models <- c(rep(list(law), 6L), list(prior_PET("normal", list(0, .35), list(0, Inf)),
+                                        prior_PEESE("normal", list(0, .65), list(0, Inf))))
+    fit <- RoBMA.mv(yi = y, sei = se, random = ~ 1 | site/study/es, data = d,
+      mods = ~ x, measure = "SMD",
+      prior_heterogeneity = prior("point", list(.001)), prior_heterogeneity_null = NULL,
+      prior_bias = models, prior_bias_null = prior_none(), effect_direction = "positive",
+      chains = 2L, sample = 120L, adapt = 150L, burnin = 250L, seed = 348919L,
+      silent = TRUE, convergence_checks = NULL)
+    plan <- fit$analysis$model$sampler_plan_spec$joint_gates
+    expect_true(length(plan$nodes) > 0L)
+    expect_true(any(fit$analysis$draws[, "bias_indicator"] %in% plan$labels))
+    expect_true(all(is.finite(fit$analysis$draws)))
+  }
 })
