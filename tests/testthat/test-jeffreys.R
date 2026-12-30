@@ -29,7 +29,8 @@
   }, 0)
   step <- function(z) if (length(z) == 1L) 1 else c(diff(z), 0) / 2 + c(0, diff(z)) / 2
   p <- exp(value - max(value)) * as.vector(outer(step(u), step(other)))
-  list(logml = max(value) + log(sum(p)), log_tau = sum(p * grid$u) / sum(p), other = sum(p * grid$other) / sum(p))
+  list(logml = max(value) + log(sum(p)), log_tau = sum(p * grid$u) / sum(p), other = sum(p * grid$other) / sum(p),
+       density = rowsum(p, grid$other)[, 1L] / sum(p) / step(other))
 }
 
 .expect_mean <- function(x, reference) {
@@ -56,7 +57,7 @@ test_that("the prior of the heterogeneity follows from its Fisher information", 
   check(factor(rep(1, N), 1), V, Z)
   V <- V + .01 * Z
   dense <- .Call(C_rm_jeffreys_cov, V, list(diag(N), Z), matrix(c(.6, .4), 4, 2, byrow = TRUE), outer(tau, a),
-                 split(seq_len(N), d$g), as.numeric(N))
+                 split(seq_len(N), d$g), rep(as.numeric(N), 4))
   check(dense, V, outer(a, a) * (.6 * diag(N) + .4 * Z))
 })
 
@@ -101,9 +102,82 @@ test_that("improper priors without an exact form or a proper posterior are refus
   refused(brma, prior_effect = scale)
   refused(brma, prior_heterogeneity = scale, weights = rep(1:2, 4))
   refused(brma, scale = ~ x, data = data.frame(x = d$x), prior_scale = flat)
-  refused(brma, scale = ~ x, data = data.frame(x = d$x), prior_effect = flat, prior_heterogeneity = scale,
-          prior_scale = prior("cauchy", list(0, 1)))
+  single <- data.frame(x = d$x, first = c(1, rep(0, 7)))
+  cauchy <- prior("cauchy", list(0, 1))
+  refused(brma, mods = ~ first, scale = ~ x, data = single, prior_effect = flat, prior_mods = flat, prior_heterogeneity = scale,
+          prior_scale = cauchy)
+  refused(BMA, cluster = rep(1:2, 4), mods = ~ m, data = data.frame(m = rep(0:1, 4)), prior_effect = flat, prior_effect_null = NULL,
+          prior_mods = flat, prior_mods_null = list(m = NULL), prior_heterogeneity = scale, prior_heterogeneity_null = NULL,
+          prior_heterogeneity_allocation_null = prior("point", list(1)))
+  for (weights in list(wf_independent(prior("point", list(0))), wf_independent(cauchy, scale = "log_omega"), wf_fixed(c(1, 0)))) {
+    refused(bselmodel, prior_effect = flat, prior_heterogeneity = scale, prior_bias = prior_weightfunction("one-sided", .025, weights))
+  }
+  refused(brma, prior_effect = flat, weights = rep(.1, 8))
   refused(brma, yi = .2, sei = .1, prior_effect = flat, prior_heterogeneity = scale)
   expect_error(brma.glmm(ai = 1:3, bi = 5:7, ci = c(2, 2, 4), di = 4:6, measure = "OR", prior_effect = flat, silent = TRUE),
                class = "RoBMA_improper_prior")
+})
+
+test_that("proper posteriors with improper priors are not refused", {
+  d <- .jeffreys_data()
+  flat <- prior_jeffreys("location")
+  scale <- prior_jeffreys("scale")
+  data <- data.frame(x = d$x, f = gl(2, 4))
+  accepted <- function(f, ...) {
+    expect_s3_class(f(yi = d$y, sei = d$se, measure = "GEN", prior_unit_information_sd = 1, data = data, prior_heterogeneity = scale,
+                      only_priors = TRUE, silent = TRUE, ...), "only_priors.brma")
+  }
+  accepted(brma, scale = ~ x, prior_effect = flat, prior_scale = prior("cauchy", list(0, 1)))
+  accepted(brma, mods = ~ x, scale = ~ x, prior_effect = flat, prior_mods = prior("cauchy", list(0, 1)))
+  accepted(BMA, mods = ~ f, prior_effect = flat, prior_effect_null = NULL, prior_mods = flat, prior_mods_null = list(f = NULL),
+           prior_heterogeneity_null = NULL)
+})
+
+test_that("the inclusion of an allocation accounts for its effect on the prior of the heterogeneity", {
+  d <- .jeffreys_data()
+  Z <- outer(d$g, d$g, "==") * 1
+  V <- diag(d$se^2)
+  fit <- .jeffreys_fit(BMA, sei = d$se, cluster = d$g, prior_effect = prior("normal", list(0, 1)), prior_effect_null = NULL,
+                       prior_heterogeneity_null = NULL, prior_heterogeneity_allocation = prior("beta", list(1, 1)),
+                       prior_heterogeneity_allocation_null = prior("point", list(1)), sample = 10000)
+  mixed <- .jeffreys_grid(V, function(rho) (1 - rho) * diag(8) + rho * Z, seq(.0005, .9995, length.out = 40))
+  between <- .jeffreys_grid(V, function(o) Z, 0)
+  .expect_mean(as.numeric(.analysis(fit)$draws[, "rho"] < 1), stats::plogis(mixed$logml - between$logml))
+})
+
+test_that("conditional densities use the prior of the heterogeneity", {
+  d <- .jeffreys_data()
+  slope <- seq(-3, 3, length.out = 61)
+  fit <- .jeffreys_fit(brma, sei = d$se, scale = ~ x, data = data.frame(x = d$x), prior_effect = prior("normal", list(0, 1)),
+                       prior_scale = prior("normal", list(0, .8)), standardize_continuous_predictors = FALSE)
+  reference <- .jeffreys_grid(diag(d$se^2), function(o) diag(exp(2 * o * d$x)), slope, function(o) stats::dnorm(o, 0, .8, log = TRUE))
+  for (at in c(-1, 0, 1)) {
+    bf <- hypothesis(fit, paste("log_tau_x =", at), density_method = "qCMDE")
+    expected <- stats::dnorm(at, 0, .8) / reference$density[[which.min(abs(slope - at))]]
+    expect_lt(abs(log(as.data.frame(bf)$BF10 / expected)), .15)
+  }
+  fit <- .jeffreys_fit(brma, sei = d$se, cluster = d$g, prior_effect = prior("normal", list(0, 1)))
+  for (parameter in c("tau", "tau2", "tau(between)")) {
+    expect_no_error(prepare_plot(fit, "posterior", parameter = parameter, density_method = "qCMDE"))
+  }
+  quantities <- hypothesis_quantities(fit)
+  expect_false(any(quantities$point_test[grepl("^tau", quantities$alias)]))
+})
+
+test_that("Bayes factors need flat moderators in the same units", {
+  d <- .jeffreys_data()
+  flat <- prior_jeffreys("location")
+  fit <- function(x) add_marglik(.jeffreys_fit(brma, sei = d$se, mods = ~ x, data = data.frame(x = x), prior_effect = flat, prior_mods = flat,
+                                               standardize_continuous_predictors = FALSE, sample = 1000))
+  one <- fit(d$x)
+  expect_error(bf(one, fit(10 * d$x)), class = "BayesTools_improper_prior_mismatch")
+  expect_no_error(bf(one, fit(d$x)))
+})
+
+test_that("the rank of correlated random effects does not depend on the units of their design", {
+  data <- data.frame(year = rep(2001:2003, 3), id = gl(3, 3))
+  request <- brma.mv(yi = c(.1, .3, .2, .4, .1, .5, .2, .3, .6), V = diag(.04, 9), data = data, random = ~ us(1 + year | id), measure = "GEN",
+                     prior_unit_information_sd = 1, prior_heterogeneity = prior_jeffreys("scale"), sample = 100, burnin = 100, adapt = 100,
+                     chains = 1, seed = 1, convergence_checks = NULL, silent = TRUE)
+  expect_equal(.analysis(request)$mv$jeffreys_rank[2L], 6)
 })

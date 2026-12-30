@@ -67,8 +67,11 @@ Models of publication bias use the same priors, which are the Jeffreys priors of
 model before the selection of the estimates. They are not the exact Jeffreys priors of the
 selection model itself, which depend on the effect and on the publication weights.
 
-Binomial and Poisson models, likelihood weights, separate SDs of random effects and data for which the
-posterior would be improper are refused with an error of class \code{RoBMA_improper_prior}.
-Bayes factors need the same improper priors in both models. A parameter with an improper prior
+Binomial and Poisson models, separate SDs of random effects, a heterogeneity with likelihood weights,
+and data for which the posterior would be improper are refused with an error of class
+\code{RoBMA_improper_prior}. \code{\link{prior_random}()} does not accept a Jeffreys prior of its SD.
+Set it with \code{prior_heterogeneity} and use the default priors of the correlations and shares.
+Bayes factors need the same improper priors in both models, and flat moderators in the same units
+and coding. A parameter with an improper prior
 cannot be tested.
 }

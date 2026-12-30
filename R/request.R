@@ -518,6 +518,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
        averaged = averaged, has_mods = length(variables) > 0L,
        checks = get_arg("convergence_checks", set_convergence_checks()), controls = controls)
   .check_improper(spec)
+  if (.jeffreys_tau(spec) && !is.null(spec$V)) spec$mv$jeffreys_rank <- .jeffreys_rank(spec)
   spec
 }
 

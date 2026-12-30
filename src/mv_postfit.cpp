@@ -4758,6 +4758,7 @@ extern "C" SEXP rm_jeffreys_cov(SEXP V_s, SEXP kernels_s, SEXP weights_s, SEXP t
   const int n = Rf_nrows(tau_s), N = Rf_ncols(tau_s);
   const MvInputs mv = parse_mv_inputs(n, N, V_s, kernels_s, weights_s, tau_s, R_NilValue);
   const std::vector<BlockSlice> blocks = slice_blocks(mv, part_s);
+  if (Rf_length(rank_s) != n) Rf_error("Invalid rank in rm_jeffreys_cov.");
   SEXP out = PROTECT(Rf_allocVector(REALSXP, n));
   {
     std::vector<double> T, tau, work, trace(n, 0.0);
@@ -4771,7 +4772,7 @@ extern "C" SEXP rm_jeffreys_cov(SEXP V_s, SEXP kernels_s, SEXP weights_s, SEXP t
         trace[i] += jeffreys::dense(1.0, sl.Vb.data(), T.data(), sl.k, work);
       }
     }
-    for (int i = 0; i < n; ++i) REAL(out)[i] = jeffreys::log_density(1.0, trace[i], REAL(rank_s)[0]);
+    for (int i = 0; i < n; ++i) REAL(out)[i] = jeffreys::log_density(1.0, trace[i], REAL(rank_s)[i]);
   }
   UNPROTECT(1);
   return out;

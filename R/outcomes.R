@@ -135,8 +135,8 @@ known_v_factor <- function(diagonal, loading) {
         attr(converted, "inclusion") <- attr(law, "inclusion", exact = TRUE)
         return(converted)
       }
-      if (!law$distribution %in% c("normal", "point") || law$parameters[[1L]] != 0 ||
-          (law$distribution == "normal" && (law$lower != -Inf || law$upper != Inf))) {
+      if (law$distribution != "flat" && (!law$distribution %in% c("normal", "point") || law$parameters[[1L]] != 0 ||
+          (law$distribution == "normal" && (law$lower != -Inf || law$upper != Inf)))) {
         .invalid("Use a zero-centered joint factor prior for a centered contrast.")
       }
     }

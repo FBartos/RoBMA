@@ -192,8 +192,12 @@ the shared architecture without component-specific scale roots.
 `h^2 = tr[(M^-1 T)^2] / rank(T)` (`src/jeffreys.h`). `h` goes to one for a large
 `tau`, so the constant is the same for all shares, correlations and models of the
 same estimates. The factor `h` is in the JAGS distributions `drmjeffreys()` and
-`drmjeffreyscov()`, passed as `improper` to `bt_regression()`, and in the likelihood of the
-bridge (`.jeffreys_factor()`). Never read the law alone as the prior of `tau`.
+`drmjeffreyscov()`, passed as `improper` to `bt_regression()`, in the likelihood of the
+bridge (`.jeffreys_factor()`) and, as the change from the retained draw, in
+`.conditional_loglik()`. Never read the law alone as the prior of `tau`. The rank is that
+of the state: an allocation of 0 or 1 with a prior probability has its own
+(`.jeffreys_rank()`). The bridge records the columns of flat coefficients as the
+units of their priors, so that `bf()` refuses other units or codings.
 The prior depends on the shares, the correlations and the scale coefficients:
 samplers that take the priors of `tau` and these parameters one by one are off
 (`.declare_samplers()`, `.random_effect_moves()`).

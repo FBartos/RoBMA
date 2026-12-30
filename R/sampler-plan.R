@@ -162,7 +162,7 @@
   groups <- list()
   # The moves along constant cluster effects take priors of tau and rho that do
   # not depend on each other.
-  if (.jeffreys_tau(spec) && isTRUE(spec$multilevel)) working$scale_share_mode <- -1L
+  if (.jeffreys_tau(spec) && !is.null(working)) working$scale_share_mode <- -1L
   assign_group <- function(method, nodes, coarse=corrected, scale_share_mode=-1L) {
     keys <- intersect(nodes,available)
     if (!length(keys)) return()
