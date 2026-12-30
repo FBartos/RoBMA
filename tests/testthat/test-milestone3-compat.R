@@ -58,8 +58,8 @@ test_that("density, hypothesis, and marginal_means accept selection integration_
   h_i <- hypothesis(fit, "intercept = 0", density_method = "IWMDE",
                     density_control = list(integration_control = ic))
   expect_true(is.finite(h_i$BF))
-  mm <- marginal_means(fit, parameter = "grp", density_method = "qCMDE",
-                       density_control = list(integration_control = ic))
+  mm <- marginal_means(fit, parameter = "grp",
+                       hypothesis_control = list(density_method = "qCMDE", density_control = list(integration_control = ic)))
   expect_s3_class(mm, "marginal_means.brma")
   expect_error(
     hypothesis(fit, "intercept = 0", density_method = "qCMDE",
@@ -163,7 +163,7 @@ test_that("post-fit integration_control works on non-null best-rule selection fi
   expect_true(is.finite(h_q$BF))
   h_i <- suppressWarnings(hypothesis(fit, "intercept = 0", density_method = "IWMDE", density_control = dc))
   expect_true(is.finite(h_i$BF))
-  mm <- suppressWarnings(marginal_means(fit, parameter = "grp", bf = TRUE, density_method = "qCMDE", density_control = dc))
+  mm <- suppressWarnings(marginal_means(fit, parameter = "grp", bf = TRUE, hypothesis_control = list(density_method = "qCMDE", density_control = dc)))
   expect_s3_class(suppressWarnings(summary(mm)), "summary.marginal_means.brma")
   p_q <- suppressWarnings(prepare_plot(fit, kind = "posterior", parameter = "grp", density_method = "qCMDE",
                                        density_control = list(samples = 400L, n_points = 25L,

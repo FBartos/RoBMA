@@ -26,6 +26,10 @@
 - Apply `rescale_priors` to uniform, gamma, exponential, lognormal and ordered priors.
 - Accept mixture and spike-and-slab priors in `brma()` and the other single-model functions, with the inclusion of the parameter in `summary()`.
 - Average `marginal_means()` with equal weight across the levels of the other factors under every contrast.
+- Compute the Bayes factors of `marginal_means()` with qCMDE by default. Plots still use KDE.
+- Set the default density estimators of tests and plots with the options `default_density_method.hypothesis` and `default_density_method.plot`.
+- Choose the test in the summary of `marginal_means()` with `hypothesis_control = list(hypothesis = ". > 0")`. It replaces the arguments `null_hypothesis`, `normal_approximation`, `density_method`, and `density_control`.
+- Improve the precision of qCMDE Bayes factors for sums and differences of coefficients.
 - Report `log_tau_intercept` of posterior draws and hypotheses on the log scale; `tau` is the SD.
 - Restrict the conditional `tau_total` of models with several random effects to draws with heterogeneity.
 - Return summaries, hypotheses, marginal means and heterogeneity as tables with an `as.data.frame()` method.

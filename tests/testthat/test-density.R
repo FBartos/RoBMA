@@ -84,7 +84,7 @@ test_that("the method recorded by marginal means and the public contrast agree",
               set_contrast_factor_predictors = "meandif",
               prior_heterogeneity = prior("point", list(0)), seed = 26L, chains = 2L,
               sample = 500L, adapt = 500L, burnin = 200L, silent = TRUE, convergence_checks = NULL)
-  m <- marginal_means(fit, density_method = "qCMDE", bf = FALSE)
+  m <- marginal_means(fit, bf = FALSE)
   h <- hypothesis(m, "f[a] = f[b]")
   expect_equal(h$BF, hypothesis(fit, "f[a] = f[b]")$BF, tolerance = 1e-5)
   expect_equal(h$BF, hypothesis(fit, "2 * f[a] = 2 * f[b]")$BF, tolerance = 1e-5)

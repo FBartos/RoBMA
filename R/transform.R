@@ -47,16 +47,19 @@
 .effect_title <- function(title, measure, output_measure = NULL, transform = NULL) {
   title <- sub(":$", "", title)
   to <- if (is.null(output_measure)) measure else .normalize_effect_measure(output_measure)
-  link <- .normalize_effect_transform(transform)
-  if (to == measure && link == "IDENTITY") return(title)
-  label <- if (link == "EXP") {
+  if (to == measure && .normalize_effect_transform(transform) == "IDENTITY") return(title)
+  paste0(title, " (", .effect_label(measure, output_measure, transform), ")")
+}
+
+.effect_label <- function(measure, output_measure = NULL, transform = NULL) {
+  to <- if (is.null(output_measure)) measure else .normalize_effect_measure(output_measure)
+  if (.normalize_effect_transform(transform) == "EXP") {
     switch(to, OR = "odds ratio", RR = "risk ratio", HR = "hazard ratio", IRR = "incidence rate ratio")
   } else {
     switch(to, SMD = "standardized mean difference", COR = "correlation", ZCOR = "Fisher's z",
            OR = "log odds ratio", RR = "log risk ratio", HR = "log hazard ratio",
            IRR = "log incidence rate ratio", RD = "risk difference", GEN = "effect size")
   }
-  paste0(title, " (", label, ")")
 }
 
 .effect_transform <- function(x, measure, output_measure = NULL, transform = NULL,

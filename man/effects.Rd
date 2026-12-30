@@ -11,7 +11,7 @@
 \alias{hypothesis.marginal_means.brma}
 \alias{update.brma}
 \title{Evaluate an analysis and construct marginal contrasts}
-\description{Prediction evaluates the fitted linear predictor. Marginal means use a common grid. Hypotheses compare one named coefficient or level against a number or another level. Point-null tests on fitted models use qCMDE by default. Marginal means use the method selected when preparing them.}
+\description{Prediction evaluates the fitted linear predictor. Marginal means use a common grid. Hypotheses compare one named coefficient or level against a number or another level. Point-null tests on fitted models use qCMDE by default. Tests of marginal means use the method selected when preparing them, which is also qCMDE by default. Change the default with \code{\link{RoBMA.options}(default_density_method.hypothesis = )}.}
 \usage{
 log_lik(object, ...)
 
@@ -25,17 +25,17 @@ marginal_grid(object, parameter)
 
 marginal_means(object, ...)
 
-\method{marginal_means}{brma}(object, null_hypothesis = 0, normal_approximation = FALSE, n_samples = 10000,
+\method{marginal_means}{brma}(object, hypothesis_control = list(), ..., n_samples = 10000,
     output_measure = NULL, transform = NULL, bf = NULL, parameter = NULL, type = NULL,
-    levels = NULL, density_method = c("KDE", "qCMDE", "IWMDE"), density_control = NULL,
-    ...)
+    levels = NULL)
 
 hypothesis(object, ...)
 
 \method{hypothesis}{default}(object, hypothesis, ...)
 
 \method{hypothesis}{brma}(object, hypothesis, component = "auto", standardized_coefficients = FALSE,
-    conditional = TRUE, logBF = FALSE, BF01 = FALSE, seed = NULL, density_method = "qCMDE",
+    conditional = TRUE, logBF = FALSE, BF01 = FALSE, seed = NULL,
+    density_method = RoBMA.get_option("default_density_method.hypothesis"),
     density_control = NULL, n_samples = 10000, include_densities = FALSE, include_probabilities = FALSE,
     include_method = FALSE, include_pairwise = FALSE, ...)
 
@@ -60,10 +60,14 @@ hypothesis(object, ...)
 \item{conditional}{Condition on the effect for prediction or on the final contrast event for inference. For a single model with a spike-and-slab prior, inference averages over the spike with either setting, and conditional prediction is not available.}
 \item{V_new, conditioning_depth}{Sampling covariance for new Gaussian responses and conditioning at marginal, cluster or estimate depth for fitted observations.}
 \item{parameter}{Term to evaluate or name of a standalone sample.}
-\item{null_hypothesis}{Point-null value for marginal means.}
+\item{hypothesis_control}{Options of the test in the summary of the marginal means, a list of any of
+\code{hypothesis}, a single hypothesis in which \code{.} is the marginal mean of the row (\code{". = 0"} by default),
+\code{conditional}, and \code{density_method} and \code{density_control}, which do not affect plots. Each has the meaning of the argument of \code{hypothesis()}. For example,
+\code{". > 0"} tests a direction, \code{"-0.1 < . < 0.1"} an interval, and \code{". = f[a]"} the difference from the level
+\code{a} of \code{f}. The values are on the fitted scale, also if the summary is transformed. Use \code{hypothesis()} on the marginal means for several hypotheses.}
 \item{bf}{Include marginal Bayes factors.}
-\item{normal_approximation, levels}{Use a Normal approximation to a continuous marginal, or select a subset of named levels.}
-\item{density_method, density_control}{Select KDE, normal approximation, qCMDE or IWMDE. All of them compare the posterior with the exact prior density. KDE smooths a peak of the posterior, so prefer qCMDE wherever it is available. The normal approximation can be inaccurate at a limit of the parameter, such as an allocation of zero. See \code{\link{density_diagnostics}} for supported controls and limitations.}
+\item{levels}{Select a subset of named levels.}
+\item{density_method, density_control}{Select KDE, normal approximation, qCMDE or IWMDE. All of them compare the posterior with the exact prior density. KDE smooths a peak of the posterior, so prefer qCMDE wherever it is available. The normal approximation can be inaccurate at a limit of the parameter, such as an allocation of zero. The option \code{default_density_method.hypothesis} sets the default, which is qCMDE. If \code{NULL}, tests of marginal means use the estimator of their summary. See \code{\link{RoBMA.options}}. If the posterior density at the null hypothesis cannot be estimated, the Bayes factor is missing and has a note. See \code{\link{density_diagnostics}} for supported controls and limitations.}
 \item{hypothesis}{One or more affine comparisons such as \code{g[a] = g[b]},
 \code{mu = 0} or \code{-0.1 <= mu <= 0.1}. A whole factor expands to
 its constituent levels. A structural reference without a testable density

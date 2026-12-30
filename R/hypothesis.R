@@ -368,9 +368,10 @@
 
 # Parse the expression but never evaluate it in R. Only affine arithmetic
 # and literal scalar references can become target coordinates.
-.affine <- function(text, object, standardized, component) {
+# 'row' is the marginal mean that "." refers to
+.affine <- function(text, object, standardized, component, row = NULL) {
   label <- function(name) {
-    item <- .operand(object, name, standardized, component)
+    item <- if (name == "." && !is.null(row)) row else .operand(object, name, standardized, component)
     if (!is.null(item$gate)) item$parts <- setNames(list(item$weights), item$gate)
     leaf_id <- paste(
       if (is.null(item$component)) "" else item$component,
@@ -669,13 +670,13 @@
 }
 
 # The prior and the posterior of the contrasts for the tests of BayesTools
-.hypothesis_source <- function(object, standardized, conditional, method, control, component, parameter) {
+.hypothesis_source <- function(object, standardized, conditional, method, control, component, parameter, row = NULL) {
   a <- .inference_context(object)
   contrast <- function(left, right = NULL) {
-    target <- .affine(left, object, standardized, component)
+    target <- .affine(left, object, standardized, component, row)
     label <- left
     if (!is.null(right)) {
-      subtracted <- .affine(right, object, standardized, component)
+      subtracted <- .affine(right, object, standardized, component, row)
       if (length(subtracted$weights)) label <- if (length(target$weights)) paste(left, "-", right) else right
       target <- .affine_sum(target, .affine_scale(subtracted, -1))
     }
@@ -709,6 +710,12 @@
   BayesTools::bt_hypothesis_source(contrast, prior, draws, point, a$chain, .statement_names(object))
 }
 
+.run_hypothesis <- function(statement, source, pairwise = FALSE) {
+  tryCatch(BayesTools::bt_hypothesis(statement, source, pairwise), BayesTools_hypothesis_statement = function(e) {
+    stop(errorCondition(conditionMessage(e), class = unique(c("RoBMA_input_error", "RoBMA_error", setdiff(class(e), c("error", "condition")))), call = NULL))
+  })
+}
+
 .hypothesis_table <- function(object, statements, standardized, conditional, logBF, BF01, method,
                               control, component, parameter, densities, probabilities, methods, pairwise) {
   a <- .inference_context(object)
@@ -730,11 +737,7 @@
   method <- .density_method(method)
   control <- .density_controls(method, control)
   source <- .hypothesis_source(object, standardized, conditional, method, control, component, parameter)
-  run <- function(statement) {
-    tryCatch(BayesTools::bt_hypothesis(statement, source, pairwise), BayesTools_hypothesis_statement = function(e) {
-      stop(errorCondition(conditionMessage(e), class = unique(c("RoBMA_input_error", "RoBMA_error", setdiff(class(e), c("error", "condition")))), call = NULL))
-    })
-  }
+  run <- function(statement) .run_hypothesis(statement, source, pairwise)
   batches <- list()
   for (statement in statements) {
     levels <- .factor_hypotheses(object, statement, standardized, component)
@@ -789,7 +792,8 @@ BF_hypothesis <- function(object, ...) hypothesis(object, ...)
 
 hypothesis.brma <- function(object, hypothesis, component = "auto", standardized_coefficients = FALSE,
                             conditional = TRUE, logBF = FALSE, BF01 = FALSE, seed = NULL,
-                            density_method = "qCMDE", density_control = NULL, n_samples = 10000,
+                            density_method = RoBMA.get_option("default_density_method.hypothesis"),
+                            density_control = NULL, n_samples = 10000,
                             include_densities = FALSE, include_probabilities = FALSE, include_method = FALSE,
                             include_pairwise = FALSE, ...) {
   .no_dots(...)
@@ -813,8 +817,8 @@ hypothesis.marginal_means.brma <- function(object, hypothesis, parameter = NULL,
   .inference_context(object)
   .no_dots(...)
   if (is.null(density_method)) {
-    density_method <- object$density_method
-    if (is.null(density_control)) density_control <- object$density_control
+    density_method <- object$test$density_method
+    if (is.null(density_control)) density_control <- object$test$density_control
   }
   .hypothesis_table(object, hypothesis, FALSE, conditional, logBF, BF01, density_method,
                     density_control, "mods", parameter, include_densities, include_probabilities,

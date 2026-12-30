@@ -8,7 +8,7 @@ test_that("model widths and trace batches use the full joint event record", {
              burnin = 250L, adapt = 350L, seed = 35L, parallel = FALSE,
              silent = TRUE, convergence_checks = set_convergence_checks(max_Rhat = NULL, min_ESS = NULL))
   record <- .analysis(fit)
-  means <- marginal_means(fit, bf = FALSE, density_method = "KDE")
+  means <- marginal_means(fit, bf = FALSE)
   device <- grDevices::dev.cur()
   panels <- list(
     prepare_plot(fit, "models", "g1"),

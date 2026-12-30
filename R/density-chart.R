@@ -1,3 +1,117 @@
+# The change of the coefficients that moves a linear combination by one. Any
+# change is valid. The one with the largest posterior variance given the other
+# coefficients gives the most precise density in the tails, also if the estimates
+# inform the coefficients differently. It differs between the components of the
+# priors ('state'). The limits of the priors ('lower', 'upper') can exclude the
+# values 'at' for too many draws. The next best directions ignore the limits, use
+# the draws, and are the default 'direction', which also remains if no other is
+# known. The precision of the other components does not show that
+# this one is imprecise, so that it is reported as "unverified", also if none of
+# its draws covers a value that its priors allow.
+.posterior_direction <- function(a, rows, z, moving, state, lower, upper, weights, direction, at, laws, method) {
+  own <- Filter(function(ids) all(names(weights) %in% ids), list(a$design$ids, a$scale$ids))
+  if (!length(own)) return(direction)
+  scale <- identical(own[[1L]], a$scale$ids)
+  # the intercept of the scale is the logarithm of tau
+  others <- a$draws[rows, intersect(setdiff(own[[1L]], names(weights)), colnames(a$draws)), drop = FALSE]
+  tau <- if ("tau" %in% setdiff(colnames(a$draws), names(weights))) a$draws[rows, "tau"] else rep(1, length(rows))
+  if (scale) others <- cbind(others, log(pmax(tau, .Machine$double.xmin)))
+  x <- drop(z %*% weights)
+  if (is.null(at)) at <- stats::quantile(x, seq(.05, .95, .1), names = FALSE)
+  covered <- function(use, j, change) {
+    low <- rep(-Inf, sum(use))
+    high <- rep(Inf, sum(use))
+    for (m in which(change != 0)) {
+      first <- x[use] + (lower[use, j[m]] - z[use, j[m]]) / change[m]
+      last <- x[use] + (upper[use, j[m]] - z[use, j[m]]) / change[m]
+      low <- pmax(low, pmin(first, last))
+      high <- pmin(high, pmax(first, last))
+    }
+    bulk <- stats::quantile(x[use], c(.05, .95), names = FALSE)
+    inner <- at[at >= bulk[1L] & at <= bulk[2L]]
+    min(vapply(if (length(inner)) inner else at, function(value) sum(low <= value & value <= high), 0))
+  }
+  # do the priors allow the value for the draws of the other coefficients?
+  reachable <- function(use, j) {
+    fixed <- x[use] - drop(z[use, j, drop = FALSE] %*% weights[j])
+    first <- sweep(lower[use, j, drop = FALSE], 2L, weights[j], "*")
+    last <- sweep(upper[use, j, drop = FALSE], 2L, weights[j], "*")
+    low <- fixed + rowSums(pmin(first, last))
+    high <- fixed + rowSums(pmax(first, last))
+    any(vapply(at, function(value) any(low <= value & value <= high), NA))
+  }
+  exact <- !scale && !.selected(a) && is.null(a$selection)
+  unverified <- FALSE
+  for (group in unique(state)) {
+    use <- state == group
+    j <- which(moving[use, , drop = FALSE][1L, ])
+    if (length(j) < 2L) next
+    few <- sum(use) < 10L * ncol(cbind(z, others))
+    # the draw with the median heterogeneity
+    typical <- which(use)[order(tau[use])[ceiling(sum(use) / 2)]]
+    limited <- any(is.finite(c(lower[use, j], upper[use, j])))
+    changes <- if (exact || few) lapply(if (limited) list(upper[typical, j] - lower[typical, j], Inf) else list(Inf), function(width) {
+      .normal_change(a, rows[typical], names(weights)[j], weights[j], scale, .law_precision(laws, typical, j, width))
+    })
+    if (!few && (limited || !length(Filter(Negate(is.null), changes)))) {
+      residual <- qr.resid(qr(cbind(1, others[use, , drop = FALSE])), z[use, j, drop = FALSE])
+      changes <- c(changes, list(drop(crossprod(residual, residual %*% weights[j]))))
+    }
+    changes <- lapply(Filter(Negate(is.null), changes), function(change) change / sum(change * weights[j]))
+    changes <- Filter(function(change) all(is.finite(change)) && sum(change^2) > 0, changes)
+    if (!length(changes)) {
+      unverified <- TRUE
+      next
+    }
+    best <- 1L
+    if (limited) {
+      count <- vapply(c(changes, list(direction[use, , drop = FALSE][1L, j])), function(change) covered(use, j, change), 0)
+      # the ratios of IWMDE vary less in the first directions, if a twentieth of the draws contributes
+      enough <- min(max(count) / 4, if (method == "IWMDE" && length(at) == 1L) sum(use) / 20)
+      best <- which(count >= enough)[1L]
+      if (best > length(changes) || max(count) == 0 && reachable(use, j)) unverified <- TRUE
+      if (best > length(changes)) next
+    }
+    direction[use, j] <- rep(changes[[best]], each = sum(use))
+  }
+  structure(direction, unverified = unverified)
+}
+
+# The precision of the priors of the coefficients 'j' in a draw, at least the one
+# of a uniform distribution over the 'width' between their limits
+.law_precision <- function(laws, row, j, width) {
+  precision <- vapply(j, function(column) {
+    law <- Filter(function(component) component$column == column && component$use[row], laws)[[1L]]
+    sd <- if (!is.null(law$sd)) law$sd[row] else law$law$parameters$sd
+    if (is.null(sd)) sd <- law$law$parameters$scale
+    if (is.numeric(sd) && length(sd) == 1L && is.finite(sd) && sd > 0) 1 / sd^2 else 0
+  }, 0)
+  pmax(precision, 12 / width^2)
+}
+
+# The covariance of the coefficients of a normal model times 'weights', given the
+# variances and the other coefficients of a draw. The slopes of the scale use the
+# expected information of independent estimates.
+.normal_change <- function(a, row, ids, weights, scale, prior) {
+  if (!identical(a$family, "normal") || !is.null(a$component_scale) || any(ids %in% unlist(c(names(a$model$modifiers), Filter(is.character, a$model$modifiers))))) return(NULL)
+  one <- if (is.environment(a)) as.list.environment(a, all.names = TRUE) else a
+  one$draws <- a$draws[row, , drop = FALSE]
+  X <- if (scale) a$scale$matrix[, ids, drop = FALSE] else a$design$matrix[, ids, drop = FALSE]
+  variance <- if (is.null(a$V)) a$se^2 else diag(a$V)
+  tau <- .tau_draws(one)[1L, ]
+  if (is.null(a$V) || scale || .selected(a)) {
+    information <- 1 / (variance + .within(one, one$draws, .tau_draws(one))[1L, ]^2)
+    if (scale) information <- 2 * (tau^2 / (variance + tau^2))^2
+    if (!is.null(a$weights)) information <- information * a$weights
+    precision <- crossprod(X, information * X)
+  } else {
+    precision <- tryCatch(crossprod(forwardsolve(t(chol(a$V + .latent_cov(one, 1L))), X)), error = function(e) NULL)
+    if (is.null(precision)) return(NULL)
+  }
+  precision <- precision + diag(prior, length(ids))
+  tryCatch(solve(precision, weights), error = function(e) NULL)
+}
+
 .ordinate_plan <- function(a, weights, rows, method, at = NULL) {
   .density_check_family(a, method)
   raw_n_weights <- length(weights)
@@ -601,6 +715,9 @@
   x <- if (is.null(W_row)) drop(z %*% weights) else rowSums(z * W_row)
   active <- a$fit$events[rows, chart$groups[ids], drop = FALSE]
   moving <- matrix(FALSE, n, length(ids))
+  lower <- matrix(-Inf, n, length(ids))
+  upper <- matrix(Inf, n, length(ids))
+  branch <- matrix("", n, length(ids))
   laws <- list()
   for (j in seq_along(ids)) {
     for (state in c(TRUE, FALSE)) {
@@ -619,6 +736,9 @@
         }
         if (law$distribution != "point") {
           moving[use, j] <- TRUE
+          lower[use, j] <- law$lower
+          upper[use, j] <- law$upper
+          branch[use, j] <- paste(state, k)
           monitors <- if (state) chart$scale_ids else chart$null_scale_ids
           multiplier <- if (state) chart$multipliers else chart$null_multipliers
           conditional_sd <- if (ids[j] %in% names(monitors)) {
@@ -633,6 +753,12 @@
   divisor <- rowSums(coefficients^2)
   if (any(divisor <= 0 | !is.finite(divisor))) .density_stop("Invalid continuous projection.")
   direction <- coefficients / divisor
+  state <- apply(branch, 1L, paste, collapse = ",")
+  if ("tau" %in% setdiff(colnames(a$draws), ids)) state <- paste(state, a$draws[rows, "tau"] == 0)
+  if (is.null(W_row) && is.null(shared) && !length(chart$ordered) && length(ids) > 1L) {
+    direction <- .posterior_direction(a, rows, z, moving, state, lower, upper,
+                                      weights, direction, at, laws, method)
+  }
   left <- rep(-Inf, n)
   right <- rep(Inf, n)
   gradient <- precision <- numeric(n)
@@ -665,11 +791,15 @@
   }
   # For one moving coordinate with constant weight the endpoints are fixed exactly,
   # avoiding a tiny numerical displacement of a tested boundary such as tau = 0.
-  if (length(ids) == 1L && is.null(W_row)) {
+  if (is.null(W_row)) {
+    single <- rowSums(moving) == 1L
     for (component in laws) {
-      bounds <- sort(c(component$law$lower, component$law$upper) * weights[1L])
-      left[component$use] <- bounds[1L]
-      right[component$use] <- bounds[2L]
+      j <- component$column
+      use <- component$use & single
+      offset <- drop(z[use, -j, drop = FALSE] %*% weights[-j])
+      bounds <- sort(c(component$law$lower, component$law$upper) * weights[j])
+      left[use] <- offset + bounds[1L]
+      right[use] <- offset + bounds[2L]
     }
   }
   theta <- time <- NULL
@@ -992,7 +1122,11 @@
       if (!any(use)) next
       j <- component$column
       changed <- if (length(ids) == 1L && is.null(W_row)) candidate[use] / weights[1L] else {
-        z[i[use], j] + delta[use] * direction[i[use], j]
+        moved <- z[i[use], j] + delta[use] * direction[i[use], j]
+        # a value within the limits stays within them after rounding
+        inside <- candidate[use] >= left[i[use]] & candidate[use] <= right[i[use]]
+        moved[inside] <- pmin(pmax(moved[inside], component$law$lower), component$law$upper)
+        moved
       }
       increment <- if (is.null(component$sd)) BayesTools::bt_log_density(component$law, changed) else {
         stats::dnorm(changed, 0, component$sd[i[use]], log = TRUE)
@@ -1033,11 +1167,14 @@
       }
     }
   }
-  .robma_ordinate_plan(
+  plan <- .robma_ordinate_plan(
     x = x, log_kernel = log_kernel, gaussian = gaussian,
     lower = left, upper = right, nuisance = nuisance,
     log_link = !is.null(time) || component_slope
   )
+  plan$component <- state
+  plan$unverified <- isTRUE(attr(direction, "unverified"))
+  plan
 }
 
 .iwmde_bias_nuisance <- function(a, rows, exclude = character()) {
