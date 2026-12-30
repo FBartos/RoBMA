@@ -9,10 +9,10 @@
     labels <- .sd_labels(plan)
     cor <- .exchangeable_labels(plan)
     visible <- if (length(plan$axis_ids) || length(labels)==1L) {
-      c(paste0("tau(",labels,")"),cor)
+      # An SD without a common unit is left out, and the overall SD stands for it.
+      sds <- paste0("tau(",labels,")")
+      c(if (!all(sds %in% colnames(draws))) c("tau","tau_common"),sds,cor)
     } else c(cor,"tau_common",paste0("tau2_prop(",labels,")"))
-    # An SD without a common unit is left out, and the overall SD stands for it.
-    if (!all(visible %in% colnames(draws))) visible <- c("tau", "tau_common", visible)
     return(draws[,intersect(visible,colnames(draws)),drop=FALSE])
   }
   # Show variance shares on the fitted coefficient basis and variance

@@ -1000,6 +1000,7 @@ test_that("tests and plots of a name select the quantity that the tables give it
   for (random in list(~ id(0 + poly(x, 2, raw = TRUE):f | study), ~ diag(0 + poly(x, 2, raw = TRUE):f | study))) {
     slopes <- mv(mods = ~ f, random = random, prior_heterogeneity = prior("point", list(.3)), set_contrast_factor_predictors = "meandif")
     expect_equal(as.data.frame(summary_heterogeneity(slopes))$Mean, c(.3, .3^2))
+    expect_true("tau" %in% as.data.frame(summary(slopes))$parameter)
     expect_false(name %in% colnames(as_draws_matrix(slopes)))
     expect_error(hypothesis(slopes, paste0("`", name, "` > 0.1")), class = "RoBMA_unavailable")
     for (type in c("prior", "posterior")) {
@@ -1007,6 +1008,14 @@ test_that("tests and plots of a name select the quantity that the tables give it
       expect_equal(unique(prepare_plot(slopes, type, name, standardized_coefficients = TRUE)$payload$spikes$x), .3)
     }
   }
+  slopes <- mv(mods = ~ f, random = ~ us(1 + poly(x, 2, raw = TRUE):f | study), set_contrast_factor_predictors = "meandif")
+  names <- colnames(as_draws_matrix(slopes))
+  expect_false("rho(intercept,poly(x, 2, raw = TRUE):f[a])" %in% names)
+  expect_true("rho_total(intercept,poly(x, 2, raw = TRUE):f)" %in% names)
+  # levels coded by R share one SD
+  levels <- mv(mods = ~ f, random = ~ id(0 + f | study), set_contrast_factor_predictors = "meandif", formula_parsing = "R")
+  draws <- unclass(as_draws_matrix(levels))
+  expect_equal(draws[, "tau(f)"], draws[, "tau"])
   slopes <- mv(mods = ~ f, random = ~ id(0 + poly(x, 2, raw = TRUE):f | study), prior_heterogeneity = prior("point", list(.3)),
                set_contrast_factor_predictors = "meandif", formula_parsing = "R")
   name <- "tau(poly(x, 2, raw = TRUE)2:f[a])"

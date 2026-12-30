@@ -733,23 +733,25 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   }
   # Slopes are in the units of their predictor. Columns with different
   # units, as in poly(x, 2, raw = TRUE), have no common SD.
-  common_units <- function(column) {
-    values <- marginal[, .sd_group(plan, column), drop = FALSE]
+  common_units <- function(columns) {
+    values <- marginal[, columns, drop = FALSE]
     all(abs(values - values[, 1L]) <= 1e-8 * values[, 1L])
   }
-  if (.one_sd_term(plan)) {
-    key <- unique(plan$design$terms)
-    if (common_units(1L)) {
+  key <- unique(plan$design$terms)
+  if (plan$type == "id" && length(key) == 1L && any(plan$design$contrast %in% c("meandif", "orthonormal"))) {
+    same <- common_units(seq_len(p))
+    if (same) {
       result[[paste0("tau(", key, ")")]] <- sqrt(common) * marginal[, 1L]
       result[[paste0("tau2(", key, ")")]] <- common * marginal[, 1L]^2
     }
-    return(result)
+    # with formula_parsing = "R" the columns are levels and have their own SDs
+    if (same || .one_sd_term(plan)) return(result)
   }
   # Project the coefficient covariance onto one reported SD per
   # exchangeable unit. A change of continuous predictor units must
   # preserve that common scale across the whole subspace.
   columns <- .sd_columns(plan)
-  reported <- which(vapply(columns, common_units, logical(1)))
+  reported <- which(vapply(columns, function(j) common_units(.sd_group(plan, j)), logical(1)))
   if (heterogeneous || all_coordinates || length(plan$units)) {
     variances <- lapply(columns, function(j) {
       if (ncol(tau) == 1L) {
@@ -768,6 +770,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   if (length(plan$units)) {
     correlations <- .exchangeable_pairs(plan)
     for (field in names(correlations)) {
+      if (.pair_units_differ(basis, correlations[[field]])) next
       rho <- .unit_correlation(plan, law$weights, basis, correlations[[field]])
       rho[!defined] <- NA_real_
       result[[field]] <- rho

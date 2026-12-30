@@ -238,8 +238,8 @@
   # report tau(c) only, without duplicating tau.
   if (length(sd_lbls) == 1L && !identical(sd_lbls[1L], "intercept")) {
     cand <- pref(paste0("tau(", sd_lbls[1L], ")"))
-    if (include_anchor && cand %in% labels) return(cand)
-    return(character(0))
+    # an SD without a common unit is left out, and the overall SD stands for it
+    return(if (include_anchor) utils::head(intersect(c(cand, pref(c("tau", "tau_common"))), labels), 1L) else character(0))
   }
   heterogeneous <- length(sd_lbls) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
   # Homogeneous structures (cs, ar, car, id)
@@ -356,7 +356,8 @@
           # Independent axis SDs: show each axis tau(c) + correlations
           sd_lbls <- paste0(pref, "tau(", .sd_labels(plan), ")")
           cor_pat <- if (nzchar(pref)) paste0("^", gsub("([.|()\\^{}+$*?\\[\\]\\\\])", "\\\\\\1", pref), "rho($|[(])") else "^rho($|[(])"
-          sel <- intersect(c(sd_lbls, grep(cor_pat, all_lbls, value = TRUE)), all_lbls)
+          total <- if (!any(sd_lbls %in% all_lbls)) utils::head(intersect(paste0(pref, c("tau", "tau_common")), all_lbls), 1L)
+          sel <- intersect(c(total, sd_lbls, grep(cor_pat, all_lbls, value = TRUE)), all_lbls)
         } else {
           sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = TRUE)
           if (!length(sel)) sel <- intersect(paste0("tau(", pub, ")"), all_lbls)
