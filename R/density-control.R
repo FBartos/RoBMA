@@ -1,6 +1,58 @@
 # Density requests use one scalar chart per active row. The line direction
 # satisfies t(v) = 1 for the requested linear functional t. Conditional draws
 # hold the complementary coordinate beta - v * t(beta) fixed.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Conditional coordinates for a posterior density
+#'
+#' `.ordinate_plan()` and the scalar and ordered plans pass one record per
+#' active draw to `.ordinate_result()` for hypotheses and plots.
+#'
+#' @section Model and estimand of a posterior ordinate:
+#' For posterior law proportional to the fitted data likelihood times the
+#' declared prior, condition on the requested event \eqn{E}. Let \eqn{C}
+#' select its continuous rows. The reported density of a scalar \eqn{Y} is
+#' \deqn{f(y\mid E)=\Pr(C\mid E)\,\mathrm{E}[f(y\mid H,C,E)\mid C,E],}
+#' where \eqn{H} denotes the fixed nuisance coordinates. Atoms retain their
+#' own probability mass outside this density.
+#'
+#' @section Derivation:
+#' 1. For a linear coordinate \eqn{X=l^\top\beta} choose \eqn{l^\top v=1}.
+#'    Moving to \eqn{\beta+v(x-X)} preserves \eqn{H=\beta-vX}.
+#'    Let \eqn{K(x)} be the conditional likelihood times prior on the row
+#'    support. For inverse \eqn{x=g(y)} the conditional density is
+#'    \deqn{\frac{K(g(y))|g'(y)|}{\int_{\rm lower}^{\rm upper} K(z)\,dz}.}
+#' 2. `BayesTools::bt_ordinate_plan()` receives `x`, bounds, `log_kernel`
+#'    or Normal parameters, invariant `nuisance`, `stratum` and `inverse`.
+#'    `BayesTools::bt_ordinate()` uses normalized rows for qCMDE. An IWMDE
+#'    contribution uses \eqn{q(X)K(g(y))|g'(y)|/K(X)} for normalized proposal
+#'    \eqn{q}. Direct rows supply the final conditional log density for either
+#'    method. Log links request logistic integration, others tangent.
+#'
+#' @section What must not change:
+#' `display` is on the reported scale. Normalization uses the original
+#' coordinate. Preserve the two limits when `two_sided_zero` is set.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-density.R` and `tests/testthat/test-ordered-levels.R`.
+#'
+#' @param x Sampled row coordinates.
+#' @param log_kernel Conditional log kernel for row and candidate pairs.
+#' @param gaussian Matrix of exact untruncated means and SDs.
+#' @param nuisance Invariant proposal predictors.
+#' @param lower,upper Row support bounds.
+#' @param inverse Map to the original coordinate with log absolute derivative.
+#' @param direct Mask for already normalized contributions.
+#' @param stratum Labels for distinct proposal and normalization groups.
+#' @param log_link Use logistic integration for log-link rows.
+#' @param display Draws on the requested scale.
+#' @param two_sided_zero Request separate limits and their paired average.
+#' @return A validated ordinate plan with display and boundary information.
+#' @noRd
 .robma_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
                                  lower = -Inf, upper = Inf, inverse = NULL,
                                  direct = FALSE, stratum = NULL, log_link = FALSE,
@@ -70,6 +122,7 @@
 # its primitive once. A replacement must update both views of the same
 # coordinate before evaluating the joint likelihood, and neither view
 # may be used as an importance-weight nuisance predictor.
+# See .shared_sd_likelihood() for the model and derivation.
 .shared_sd_axes <- function(a, ids) {
   source <- a$mv$shared_sd
   if (is.null(source)) return(NULL)
@@ -82,6 +135,44 @@
   c(changed, setdiff(aliases, changed))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Joint likelihood with a shared moderator and SD
+#'
+#' `.ordinate_plan()` uses this score when a moderator supplies the common SD.
+#'
+#' @section Model and estimand of the shared coefficient likelihood:
+#' For a Gaussian random-effects model let \eqn{s} denote both the moderator
+#' coefficient and the SD. With other contributions \eqn{m}, moderator column
+#' \eqn{x}, sampling covariance \eqn{V} and unit-scale random covariance
+#' \eqn{K}, the joint data law is \eqn{N(m+xs,V+s^2K)}. The target is its
+#' log likelihood at each proposed draw.
+#'
+#' @section Derivation:
+#' 1. `.shared_sd_axes()` orders the changed coordinate before its alias.
+#'    Copying `axes[1]` to `axes[2]` updates both occurrences of \eqn{s}.
+#'    Rebuild every proposed ordered increment as total times share.
+#' 2. With \eqn{r=y-m-xs} and \eqn{C=V+s^2K}, `.joint_log_lik()` scores
+#'    the complete proposal. For the unweighted Gaussian law this gives
+#'    \deqn{-\tfrac12[n\log(2\pi)+\log|C|+r^\top C^{-1}r].}
+#'
+#' @section What must not change:
+#' The prior on the shared primitive enters the outer kernel once.
+#' Neither alias is invariant under replacement.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-shared-sd-density.R`.
+#'
+#' @param a Prepared analysis.
+#' @param draws Proposed parameter rows.
+#' @param axes Changed coordinate and alias.
+#' @param ordered Ordered units to update.
+#' @return One joint log likelihood per proposal.
+#' @noRd
 .shared_sd_likelihood <- function(a, draws, axes, ordered = NULL) {
   draws[, axes[2L]] <- draws[, axes[1L]]
   for (unit in ordered) {
