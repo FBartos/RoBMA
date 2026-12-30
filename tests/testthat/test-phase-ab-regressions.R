@@ -57,7 +57,7 @@ test_that("joint bias-location sampler mixes well across PET/PEESE and selection
   d <- data.frame(y = rnorm(20L, 0.25 + 0.5 * se, sqrt(se^2 + 0.02)), se = se)
   fit <- suppressWarnings(RoBMA(
     yi = d$y, sei = d$se, measure = "SMD",
-    chains = 2L, adapt = 250L, burnin = 250L, sample = 500L, seed = 1L, silent = TRUE
+    chains = 2L, adapt = 250L, burnin = 250L, sample = 2000L, seed = 1L, silent = TRUE
   ))
   s <- summary(fit)
   expect_lt(max(s$estimates[, "R_hat"], na.rm = TRUE), 1.05)

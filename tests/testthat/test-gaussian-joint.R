@@ -493,3 +493,116 @@ test_that("centered random effects start with positive prior scales", {
     for (x in split(a$draws[,"tau"],a$chain)) expect_lt(abs(mean(x)-reference), .05)
   }
 })
+
+# Moments of the intercept, the slope b of the column z and tau. The intercept
+# N(m, s^2) is integrated exactly, the slope with a half-Cauchy(0, 1) prior and
+# the declared values of tau, or rows of several parameters, by quadrature.
+.slope_reference <- function(y, z, covariance, tau, mass, m, s) {
+  tau <- as.matrix(tau)
+  u <- (seq_len(1000L) - .5) / 1000
+  b <- u / (1 - u)
+  one <- rep(1, length(y))
+  cells <- do.call(rbind, lapply(seq_len(nrow(tau)), function(j) {
+    C <- covariance(tau[j, ]) + s^2
+    S <- solve(C, cbind(y - m, z, one))
+    quadratic <- sum((y - m) * S[, 1L]) - 2 * b * sum(z * S[, 1L]) + b^2 * sum(z * S[, 2L])
+    center <- m + s^2 * (sum(S[, 1L]) - b * sum(S[, 2L]))
+    cbind(mass[j] - .5 * c(determinant(C)$modulus) - .5 * quadratic + stats::dcauchy(b, log = TRUE) - 2 * log1p(-u),
+          center, center^2 + s^2 - s^4 * sum(S[, 3L]), b < .3, b < 1, matrix(tau[j, ], length(b), ncol(tau), byrow = TRUE))
+  }))
+  weight <- exp(cells[, 1L] - max(cells[, 1L]))
+  drop(crossprod(cells[, -1L], weight / sum(weight)))
+}
+
+test_that("PET and PEESE slopes are sampled with the coefficients integrated", {
+  d <- .joint_fixture()
+  d$y <- d$y + 1.2 * d$se
+  tau <- 1.6 * (seq_len(200L) - .5) / 200
+  for (case in list(list(bPET, 1, 1), list(bPET, 1, -1), list(bPEESE, 2, 1))) {
+    z <- d$se^case[[2L]]
+    sign <- case[[3L]]
+    fit <- case[[1L]](yi = sign * d$y, sei = d$se, measure = "SMD", effect_direction = if (sign == 1) "positive" else "negative",
+                      prior_effect = prior("normal", list(.1 * sign, .32)),
+                      prior_heterogeneity = prior("normal", list(0, .35), list(0, Inf)),
+                      prior_bias = (if (case[[2L]] == 1) prior_PET else prior_PEESE)("cauchy", list(0, 1), list(0, Inf)),
+                      sample = 4000L, burnin = 250L, adapt = 250L, chains = 2L, parallel = FALSE, seed = 77L,
+                      convergence_checks = NULL, silent = TRUE)
+    a <- .analysis(fit)
+    expect_identical(names(a$fit$execution$samplers), "RoBMA::GaussianJoint")
+    expect_length(a$fit$execution$samplers[[1L]], 3L)
+    truth <- .slope_reference(d$y, z, function(t) diag(d$se^2 + t^2), tau, stats::dnorm(tau, 0, .35, log = TRUE), .1, .32)
+    mu <- sign * a$draws[, "mu_intercept"]
+    b <- a$draws[, if (case[[2L]] == 1) "PET" else "PEESE"]
+    .joint_mcse(cbind(mu, mu^2, b < .3, b < 1, a$draws[, "tau"]), truth)
+  }
+})
+
+test_that("a clustered PET slope is sampled with coefficients and cluster effects integrated", {
+  d <- .joint_fixture()
+  fit <- bPET(yi = y, sei = se, data = d, measure = "SMD", cluster = g, effect_direction = "positive",
+              prior_effect = prior("normal", list(.1, .32)), prior_heterogeneity = prior("normal", list(0, .35), list(0, Inf)),
+              prior_heterogeneity_allocation = prior("beta", list(2, 1)), prior_bias = prior_PET("cauchy", list(0, 1), list(0, Inf)),
+              sample = 4000L, burnin = 250L, adapt = 250L, chains = 2L, parallel = FALSE, seed = 78L,
+              convergence_checks = NULL, silent = TRUE)
+  a <- .analysis(fit)
+  expect_identical(names(a$fit$execution$samplers), "RoBMA::GaussianJoint")
+  same <- outer(d$g, d$g, "==")
+  grid <- expand.grid(tau = 1.6 * (seq_len(40L) - .5) / 40, rho = (seq_len(20L) - .5) / 20)
+  truth <- .slope_reference(d$y, d$se, function(x) diag(d$se^2 + x[1L]^2 * (1 - x[2L])) + x[1L]^2 * x[2L] * same,
+                            cbind(grid$tau, grid$rho, grid$tau * grid$rho),
+                            stats::dnorm(grid$tau, 0, .35, log = TRUE) + stats::dbeta(grid$rho, 2, 1, log = TRUE), .1, .32)
+  mu <- a$draws[, "mu_intercept"]
+  b <- a$draws[, "PET"]
+  tau <- a$draws[, "tau"]
+  rho <- a$draws[, "rho"]
+  .joint_mcse(cbind(mu, mu^2, b < .3, b < 1, tau, rho, tau * rho), truth)
+})
+
+test_that("the joint sampler finds the width of the heterogeneity under a diffuse prior", {
+  y <- rep(c(-.35, .35, -.30, .30), 5)
+  fit <- brma(yi = y, sei = rep(.1, 20), measure = "SMD", prior_effect = prior("normal", list(0, .35)),
+              prior_heterogeneity = prior("gamma", list(.02, .02)), sample = 2000L, burnin = 300L, adapt = 300L, chains = 2L,
+              parallel = FALSE, seed = 113L, convergence_checks = NULL, silent = TRUE)
+  a <- .analysis(fit)
+  tau <- (seq_len(2000L) - .5) / 1000
+  mass <- vapply(tau, function(t) {
+    C <- diag(.01 + t^2, 20) + .35^2
+    -.5 * (c(determinant(C)$modulus) + sum(y * solve(C, y)))
+  }, 0) + stats::dgamma(tau, .02, .02, log = TRUE)
+  weight <- exp(mass - max(mass))
+  .joint_mcse(cbind(a$draws[, "tau"]), sum(weight * tau) / sum(weight))
+})
+
+test_that("a single intercept with a scale regression keeps its own update", {
+  d <- .joint_fixture()
+  joint <- function(model, ...) {
+    fit <- do.call(model, list(yi = quote(y), sei = quote(se), data = d, measure = "SMD", scale = ~ x, ...,
+                 sample = 100L, burnin = 50L, adapt = 250L,
+                 chains = 1L, parallel = FALSE, seed = 5L, convergence_checks = NULL, silent = TRUE))
+    "RoBMA::GaussianJoint" %in% names(.analysis(fit)$fit$execution$samplers)
+  }
+  expect_false(joint(brma))
+  expect_true(joint(brma, mods = ~ x))
+  expect_true(joint(brma, cluster = quote(g)))
+  expect_true(joint(bPET, effect_direction = "positive"))
+  expect_true(joint(BMA, prior_heterogeneity_null = NULL))
+})
+
+test_that("the variance share of clusters is sampled apart in averaged regressions", {
+  previous <- RoBMA.options()["sampler.joint"]
+  on.exit(do.call(RoBMA.options, previous), add = TRUE)
+  size <- function(policy, ...) {
+    RoBMA.options(sampler.joint = policy)
+    fit <- do.call(BMA, list(yi = quote(y), sei = quote(se), data = .joint_fixture(), measure = "SMD", cluster = quote(g), ...,
+                             sample = 100L, burnin = 50L, adapt = 250L, chains = 1L, parallel = FALSE, seed = 5L,
+                             convergence_checks = NULL, silent = TRUE))
+    plan <- .analysis(fit)$sampler_plan
+    lengths(lapply(plan, `[[`, "nodes"))[vapply(plan, `[[`, "", "method") == "GaussianJoint"]
+  }
+  # The intercept, the SD, their indicators, the share and three clusters
+  expect_identical(size("auto"), 8L)
+  expect_identical(size("clustered"), 8L)
+  # One slope and its indicator more
+  expect_identical(size("auto", mods = ~ x), 9L)
+  expect_identical(size("clustered", mods = ~ x), 10L)
+})
