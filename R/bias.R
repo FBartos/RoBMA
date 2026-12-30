@@ -282,6 +282,13 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   if (is.null(plan)) {
     return(list(code = "for(i in 1:N){ y[i] ~ dnorm(linear[i], prec[i]) }", data = list(y = y)))
   }
+  bins <- length(plan$cuts) - 1L
+  if (bins == 1L || all(plan$exempt)) {
+    return(list(data = list(y = y, eligible = as.numeric(!plan$exempt)), code = c(
+      sprintf("for(i in 1:N){ obsMean[i] <- linear[i] %s eligible[i] * (PET * se[i] + PEESE * pow(se[i], 2)) }",
+              if (plan$sign == 1) "+" else "-"),
+      "for(i in 1:N){ y[i] ~ dnorm(obsMean[i], prec[i]) }")))
+  }
   data <- list(y = plan$sign * y, eligible = as.numeric(!plan$exempt))
   if (plan$sign == 1) {
     code <- "for(i in 1:N){ obsMean[i] <- linear[i] + eligible[i] * (PET * se[i] + PEESE * pow(se[i], 2)) }"
@@ -291,10 +298,6 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
       "for(i in 1:N){ obsMean[i] <- linear[i] - eligible[i] * (PET * se[i] + PEESE * pow(se[i], 2)); loc[i] <- -obsMean[i] }"
     )
     loc_name <- "loc"
-  }
-  bins <- length(plan$cuts) - 1L
-  if (bins == 1L || all(plan$exempt)) {
-    return(list(code = c(code, sprintf("for(i in 1:N){ y[i] ~ dnorm(%s[i], prec[i]) }", loc_name)), data = data))
   }
   data$cutoff <- plan$z[2:bins]
   data$region <- ifelse(plan$exempt, 0, as.numeric(plan$region))
