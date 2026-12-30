@@ -1,5 +1,6 @@
 # Marginals of a declared Dirichlet are Beta laws. The stick coordinates
 # store each concentration and the sum of those remaining after it.
+# Model and estimand in .random_prior().
 .dirichlet_margin <- function(laws, j) {
   p <- length(laws) + 1L
   if (p == 1L) return(prior("point", list(1)))
@@ -7,6 +8,7 @@
   prior("beta", list(alpha[j], sum(alpha[-j])))
 }
 
+# Model and estimand in .allocated_sd().
 .product_beta_shapes <- function(law) {
   if (law$lower == 0 && law$upper == 1) {
     if (identical(law$distribution, "beta")) {
@@ -25,6 +27,55 @@
   NULL
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Prior of an SD allocated along a path
+#'
+#' Constructs continuous laws and atoms for `.allocation_prior_cases()` and `.random_prior()`.
+#'
+#' @section Model and estimand of an allocated SD and variance:
+#' Given root SD \eqn{T}, fixed SD multiplier \eqn{k>0} and independent
+#' variance fractions \eqn{U_i}, the block has variance \eqn{Y^2=k^2T^2U}
+#' where \eqn{U=\prod_i U_i}. The displayed law is that of \eqn{Y=kT\sqrt U}
+#' or its square under the declared root mixture.
+#'
+#' @section Derivation:
+#' 1. Skip deterministic unit fractions. For a beta path use the cancellation
+#'    in `.beta_product_probability()`. For the product of two continuous
+#'    fractions \eqn{L,R} in the unit interval, conditioning on \eqn{R} gives
+#'    \deqn{f_U(u)=\int_u^1 f_L(u/r)f_R(r)\frac{dr}{r}.}
+#'    `.fraction_density()` passes beta shapes and interior points to
+#'    `BayesTools::bt_beta_product_log_pdf()`. Otherwise set
+#'    \eqn{p=F_R(u)}, \eqn{r=Q_R(p+(1-p)v)}. Use `BayesTools::bt_cdf()`,
+#'    `BayesTools::bt_quantile()` and `BayesTools::bt_log_density()` on the
+#'    respective laws, with weight \eqn{(1-p)/r} on the unit interval.
+#' 2. Multiply `multiplier` by the component's SD factor. A fixed fraction
+#'    rescales the root. A positive fixed root gives the square-root map of
+#'    the fraction. Either zero gives a point at zero with unchanged mass.
+#' 3. For a continuous root and beta product retain the affine root parameters
+#'    for `.beta_product_scale_density()` and both SD and variance limits at
+#'    zero. For other supported paths average over nodes of \eqn{\sqrt U}
+#'    by `.integrated_values()`.
+#' 4. `.square_sd()` squares the external multiplier and the nonnegative
+#'    coordinate, cancelling an inner unshifted square root when present.
+#'    For \eqn{v>0}, \eqn{f_{Y^2}(v)=f_Y(\sqrt v)/(2\sqrt v)}.
+#'
+#' @section What must not change:
+#' Square all scale factors exactly once and keep atoms separate.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-m5.R`
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#'
+#' @param parts Root laws with masses and multipliers.
+#' @param share Prior on the path fraction.
+#' @param multiplier Additional fixed SD factor.
+#' @return Weighted components of the SD prior.
+#' @noRd
 .allocated_sd <- function(parts, share, multiplier = 1) {
   lapply(parts, function(part) {
     multiplier <- multiplier * part$multiplier
@@ -95,6 +146,7 @@
 # Distinct splits along an allocation path are independent. If the
 # concentration of a parent matches the sum of its children's, their
 # product reduces to a single Beta by Dirichlet neutrality.
+# Model and estimand in .allocated_sd().
 .path_fraction <- function(path) {
   path <- Filter(function(step) step$beta > 0, path)
   if (!length(path)) return(prior("point", list(1)))
@@ -113,6 +165,7 @@
   result
 }
 
+# Model and estimand in .allocated_sd().
 .fraction_density <- function(law, x) {
   result <- numeric(length(x))
   use <- x > 0 & x < 1
@@ -134,6 +187,7 @@
   result
 }
 
+# Model and estimand in .allocation_prior_cases().
 .weight_parts <- function(parts, mass) {
   if (mass == 0) return(list())
   lapply(parts, function(part) {
@@ -145,6 +199,43 @@
 # Convert the same branch declarations as hypothesis() and the posterior
 # density. The probability of a state and its conditional fraction laws
 # must use the same named gates, including the always-active children.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Displayed prior conditional on allocation events
+#'
+#' Converts the cases of `.scalar_target()` to prior components for a random selector.
+#'
+#' @section Model and estimand of the prior under a gate event:
+#' For root and gate states \eqn{g} of probabilities \eqn{p_g}, let \eqn{E}
+#' contain the defined states satisfying the requested conditioning. For
+#' the reported quantity \eqn{Y_g} the target measure is
+#' \deqn{\sum_{g\in E}\frac{p_g}{\sum_{h\in E}p_h}\mathcal L(Y_g\mid g).}
+#'
+#' @section Derivation:
+#' 1. `.scalar_prior_cases()` supplies the eligible branches. Divide each
+#'    probability by `denominator`. A fixed case gives a point at `shift`.
+#' 2. Otherwise form the root \eqn{b+aR} from `shift` and `slope`, keeping
+#'    a pure scale outside the law. Complement reversed shares and combine
+#'    the remaining beta splits with `.allocated_sd()`.
+#' 3. Apply `.square_sd()` for `power` two. `.weight_parts()` multiplies all
+#'    masses by the enclosing probability when combining component lists.
+#'
+#' @section What must not change:
+#' Use the same event as the hypothesis, including structural zeros and ones.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#'
+#' @param a Prepared analysis.
+#' @param label Random quantity.
+#' @param conditional Whether to restrict to included cases.
+#' @param standardized Whether to retain fitted units.
+#' @return Normalized list of prior components.
+#' @noRd
 .allocation_prior_cases <- function(a, label, conditional, standardized = FALSE) {
   target <- .scalar_target(a, label, standardized, "random")
   if (is.null(target)) .unsupported(paste("A marginal prior for", label))
@@ -179,6 +270,59 @@
 # At fixed q the allowed interval of u has center b^2+(a^2-b^2)*q
 # and half-width 2*abs(a*b)*sqrt(q*(1-q)). Integrating on that interval
 # avoids resolving a narrow density peak on the original correlation grid.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Projected variance fraction of two coefficients
+#'
+#' Provides the continuous law and quadrature for `.shifted_axis()` and `.independent_rotation()`.
+#'
+#' @section Model and estimand of a projected fraction:
+#' Let two Gaussian coefficients have variances \eqn{u,1-u} and correlation
+#' \eqn{r}, drawn from independent share and correlation priors. For a unit
+#' row \eqn{(a,b)} the target is the variance of their linear combination,
+#' \deqn{Q=b^2+\delta u+C r\sqrt{u(1-u)},\qquad \delta=a^2-b^2,\quad C=2ab.}
+#'
+#' @section Derivation:
+#' 1. For continuous \eqn{r}, solve for \eqn{r=(q-b^2-\delta u)/(C v)}
+#'    with \eqn{v=\sqrt{u(1-u)}}. Its absolute derivative in \eqn{q} is
+#'    \eqn{1/(|C|v)}. Using \eqn{\delta^2+C^2=1}, the support condition
+#'    \eqn{|r|\le1} becomes
+#'    \deqn{(u-b^2-\delta q)^2\le C^2 q(1-q).}
+#'    Put `h` \eqn{=\sqrt{q(1-q)}} and \eqn{u=b^2+\delta q+|C|h(2x-1)}.
+#'    Then `density` integrates \eqn{2h f_U(u)f_R(r)/v} over \eqn{0<x<1}.
+#' 2. For uniform priors on the share and correlation the integral is
+#'    \eqn{[\arcsin(2u-1)]_{u_-}^{u_+}/(2|C|)}. With
+#'    \eqn{\theta=\arccos |2q-1|} and \eqn{\phi=\arccos|\delta|},
+#'    the transformed endpoints are, up to reflection,
+#'    \eqn{\cos(\phi+\theta),\cos(\phi-\theta)}. Thus the density is
+#'    \eqn{\min(\theta,\phi)/|C|}. On either edge `.direction_nodes()` uses
+#'    \eqn{q=\sin^2(\theta/2)} or its complement, with
+#'    \eqn{|dq|=\sin(\theta)d\theta/2}. The middle width is \eqn{|\delta|}.
+#' 3. For fixed correlation put `slope` \eqn{=d=Cr}, `value` \eqn{=y=2q-1}
+#'    and \eqn{z=2u-1}. Squaring \eqn{y-\delta z=d\sqrt{1-z^2}} gives
+#'    \deqn{z_\pm=\frac{\delta y\pm d\sqrt{\delta^2+d^2-y^2}}{\delta^2+d^2}.}
+#'    Retain only roots with the original sign. Sum \eqn{f_U((z+1)/2)}
+#'    divided by \eqn{|\delta-dz/\sqrt{1-z^2}|} over these roots.
+#'    For zero slope use the affine inverse or a constant variance.
+#' 4. General nodes cross the two independent laws. Evaluate the variance as
+#'    \eqn{(a\sqrt u+b r\sqrt{1-u})^2+b^2(1-u)(1-r^2)}.
+#'
+#' @section What must not change:
+#' Retain the covariance cross term and both admissible roots. A constant projection is a point.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `maths/checks/m5.wl`
+#' * `tests/testthat/test-maths-m5.R`
+#' * `tests/testthat/test-explicit-sd.R`
+#'
+#' @param law Unit row, share law and correlation law.
+#' @param x Projected fractions.
+#' @return Interior density values, zero outside the open unit interval.
+#' @noRd
 .direction_density <- function(law, x) {
   inside <- x > 0 & x < 1
   result <- numeric(length(x))
@@ -229,11 +373,13 @@
   result
 }
 
+# Model and estimand in .direction_density().
 .uniform_direction <- function(law) {
   law$share$parameters$alpha == 1 && law$share$parameters$beta == 1 &&
     law$correlation$distribution == "uniform" && law$correlation$lower == -1 && law$correlation$upper == 1
 }
 
+# Model and estimand in .direction_density().
 .direction_nodes <- function(law, n) {
   a <- law$a
   b <- law$b
@@ -264,12 +410,14 @@
   }
 }
 
+# Model and estimand in .shifted_axis().
 .axis_correlation <- function(plan) {
   if (plan$type == "diag") return(prior("point", list(0)))
   if (!is.null(plan$cor_id)) return(plan$laws[[plan$cor_id]])
   .mapped_prior(plan$laws$cpc2x1, "affine", 2, -1)
 }
 
+# Model and estimand in .shifted_axis().
 .constant_rotation <- function(plan, row) {
   if (length(row) != 2L || !all(row != 0) || abs(row[1L]) != abs(row[2L]) ||
       !plan$type %in% c("diag", "us")) return(FALSE)
@@ -277,6 +425,48 @@
   rho$distribution == "point" && rho$lower == 0
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Original intercept SD under allocation
+#'
+#' Projects a two-axis Gaussian random block for `.block_prior()` or `.random_prior()`.
+#'
+#' @section Model and estimand of a shifted random SD:
+#' For a basis row \eqn{w} and fitted covariance \eqn{\Sigma} the original
+#' coefficient SD is \eqn{\sqrt{w^\top\Sigma w}}. Suppose the two fitted
+#' variances sum to \eqn{m T^2 P}, where \eqn{m} is the local multiplier,
+#' \eqn{T} the root SD and \eqn{P} the product of ancestor variance factors.
+#'
+#' @section Derivation:
+#' 1. Divide `row` by `scale` \eqn{=\|w\|} to get \eqn{(a,b)}. Use zero
+#'    correlation for a diagonal block, the direct correlation law or
+#'    \eqn{2X_{21}-1} for an unrestricted pair. `.direction_density()`
+#'    gives the law of \eqn{Q} on this normalized row.
+#' 2. Write \eqn{P=MU} with fixed ancestor product \eqn{M} and random
+#'    fraction `fraction` \eqn{U}. The quadratic form gives
+#'    \deqn{Y=\underbrace{\|w\|\sqrt{mM}}_{\mathrm{factor}} T\sqrt{UQ}.}
+#'    With equal absolute entries and zero correlation, \eqn{Q=1/2}.
+#' 3. For a fixed positive root map the direction or the product of direction
+#'    and outer share through a square root. For a continuous root integrate
+#'    over nodes of \eqn{\sqrt{UQ}}. Preserve zero roots unchanged.
+#'
+#' @section What must not change:
+#' Carry the sign of each entry into the covariance term. Only the row norm is unsigned.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-m5.R`
+#' * `tests/testthat/test-explicit-sd.R`
+#'
+#' @param plan Block covariance declaration.
+#' @param row Original coefficient in fitted coordinates.
+#' @param total Components of the root SD law.
+#' @param path Enclosing allocation steps.
+#' @return Weighted prior laws of the original SD.
+#' @noRd
 .shifted_axis <- function(plan, row, total, path = list()) {
   if (length(row) != 2L || !all(row != 0) || !plan$type %in% c("diag", "us")) {
     .unsupported("An original random SD mixing more than two axes or a constrained covariance")
@@ -325,6 +515,7 @@
 # The coefficient and the enclosing block use independent allocation
 # coordinates. Form their joint multiplier before integrating the root
 # SD law, so each gate and each split enters the display exactly once.
+# Model and estimand in .random_prior().
 .block_prior <- function(a, block, standardized, conditional) {
   j <- block$index
   plan <- a$mv$components[[j]]
@@ -380,6 +571,7 @@
   parts
 }
 
+# Model and estimand in .allocated_sd().
 .square_sd <- function(parts) {
   lapply(parts, function(part) {
     source <- part$law
@@ -390,6 +582,7 @@
   })
 }
 
+# Model and estimand in .random_prior().
 .correlation_prior <- function(plan, label, standardized) {
   if (length(plan$units)) {
     if (!label %in% .exchangeable_labels(plan)) return(NULL)
@@ -431,6 +624,7 @@
 
 # The prior of the total SD, with predictors at the scale intercept. Its
 # product with a variance share has no density when the shift is random.
+# Model and estimand in .random_prior().
 .total_scale_prior <- function(a, standardized, conditional, shared = TRUE, root = NULL) {
   total <- .scale_prior(a, "tau", standardized, conditional, root)
   if (shared && any(vapply(total, function(part) identical(part$law$distribution, "scale_shift"), NA))) {
@@ -440,6 +634,62 @@
   total
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Marginal prior of a random component
+#'
+#' Resolves a random quantity for `.prior_request()` from its SD owner, fractions and correlation law.
+#'
+#' @section Model and estimand of the random block prior:
+#' For a Gaussian random block with root SD \eqn{T}, enclosing variance
+#' fraction and factor product \eqn{P} and local variance factors \eqn{mW_j},
+#' the coefficient variance is \eqn{T^2PmW_j}. A homogeneous block has
+#' \eqn{mW_j=1}. The prior target is the distribution of the requested SD,
+#' variance, fitted share, multiplier or correlation under its defining event.
+#'
+#' @section Derivation:
+#' 1. Select the root by `.scale_prior()`. For the ordinary cluster model
+#'    \eqn{P=\rho} between clusters and \eqn{P=1-\rho} within clusters.
+#'    Reflection maps bounds to \eqn{[1-H,1-L]} with unit absolute Jacobian.
+#'    Swap beta shapes, reflect a normal mean or reverse a point or uniform interval.
+#' 2. Recover Dirichlet concentrations from stick alphas and the final beta.
+#'    As in `.allocation_share()`, \eqn{W_j} has shapes
+#'    \eqn{\alpha_j,\sum_{k\ne j}\alpha_k} or is one for a single child.
+#'    The variance multiplier is \eqn{mW_j} and its square root is the SD
+#'    multiplier. `.block_prior()` combines independent splits by
+#'    `.allocation_prior_cases()` or `.allocated_sd()`. An unmixed original
+#'    SD takes the absolute basis coefficient. Mixed rows use `.shifted_axis()`.
+#' 3. For a direct correlation use its declared law. For an LKJ pair use
+#'    `.cpc_target()`'s marginal map. Use `.rotation_probability()` for
+#'    shifted pairs and `.unit_prior()` for exchangeable units.
+#' 4. For two separately switched intercepts without a tree let
+#'    \eqn{W=(1-\rho,\rho)} and independent gates \eqn{G_j} have probabilities
+#'    \eqn{\pi_j}. The retained total and share are
+#'    \deqn{T_{\rm total}=T\sqrt{G_1 W_1+G_2 W_2},\qquad S_j=\frac{G_jW_j}{G_1W_1+G_2W_2}.}
+#'    `weights` are the products of the two Bernoulli probabilities in order
+#'    00, 10, 01, 11. For an SD a closed gate gives zero. Shares require
+#'    positive variance. A sole positive block gets one, its sibling zero.
+#'    Conditional totals require an open gate, conditional shares both.
+#'    Reweight the remaining cases to unit mass.
+#'
+#' @section What must not change:
+#' A declared tree uses its own gate rules. Keep common, allocated and
+#' realized scales distinct. Refuse unsupported joint scale projections.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#' * `tests/testthat/test-explicit-sd.R`
+#'
+#' @param a Prepared analysis.
+#' @param label Random quantity.
+#' @param standardized Whether to retain fitted units.
+#' @param conditional Whether to condition on inclusion.
+#' @return Projected prior components or NULL for a different selector.
+#' @noRd
 .random_prior <- function(a, label, standardized, conditional) {
   plan <- a$mv$structure
   keys <- names(a$mv$blocks)
@@ -566,6 +816,7 @@
   .weight_parts(parts, 1 / sum(vapply(parts, function(part) part$mass, 0)))
 }
 
+# Model and estimand in .random_prior().
 .complement_fraction <- function(law) {
   limits <- list(1 - law$upper, 1 - law$lower)
   switch(law$distribution,
@@ -591,6 +842,7 @@
   paste0(prefix, parameters)
 }
 
+# Model and estimand in .axis_prior().
 .independent_rotation <- function(plan, row, laws, iid_half_normal, variance) {
   if (length(row) != 2L || !plan$type %in% c("diag", "us")) {
     .unsupported("A shift across more than two independent coefficient scales")
@@ -616,6 +868,54 @@
   if (variance) projected else .mapped_prior(projected, "sqrt")
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Prior projections of independent SD declarations
+#'
+#' Supplies explicit random-axis priors to `.prior_request()`.
+#'
+#' @section Model and estimand of an explicit axis or its common scale:
+#' Let Gaussian random coefficients have covariance \eqn{D R D} with
+#' independently declared diagonal SDs \eqn{S_j}. The common scale is
+#' \eqn{A=\sqrt{\sum_j S_j^2/p}}. A coefficient in basis row \eqn{w}
+#' has variance \eqn{w^\top D R D w}. Fitted fractions are ratios of
+#' squared SDs to their sum.
+#'
+#' @section Derivation:
+#' 1. Keep each declared law with its component probabilities. For an unmixed
+#'    row multiply its SD by the absolute basis coefficient. Fixed SDs give
+#'    \eqn{A^2} and the shares directly.
+#' 2. For independent half-normal SDs of common scale \eqn{\sigma}, use
+#'    `.independent_share()`. Dividing their gamma sum by \eqn{p} multiplies
+#'    its rate by \eqn{p}. Thus `shape` is \eqn{p/2} and
+#'    \deqn{A^2\sim\operatorname{Gamma}(p/2,p/(2\sigma^2)).}
+#'    Apply the fitted variance multiplier to the beta share and take a
+#'    square root for an SD multiplier.
+#' 3. For two fixed SDs set \eqn{d_j=w_j S_j}. The projected variance is
+#'    \eqn{d_1^2+d_2^2+2d_1d_2 R_{12}}, an affine law with `intercept` and
+#'    `slope`. For two equal-scale half-normal laws use the independent
+#'    \eqn{\operatorname{Beta}(1/2,1/2)} direction and gamma sum. Multiply
+#'    direction nodes by \eqn{\|w\|^2} before mixing the sum.
+#' 4. Use the same share in `.rotated_correlation()` for a shifted pair.
+#'    Unmixed correlations retain their direct, exchangeable or LKJ marginal law.
+#'
+#' @section What must not change:
+#' The derived gamma sum and beta fraction require a common half-normal
+#' scale. Their use does not introduce new sampled parameters.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-explicit-sd.R`
+#' * `tests/testthat/test-maths-m5.R`
+#'
+#' @param a Prepared analysis.
+#' @param parameter Requested axis or summary.
+#' @param standardized Whether to retain fitted units.
+#' @return Named components for a supported projection or NULL for another selector.
+#' @noRd
 .axis_prior <- function(a, parameter, standardized) {
   blocks <- names(a$mv$blocks)
   requested <- sub("^\\(mu\\) ", "", parameter)
