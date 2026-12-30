@@ -383,7 +383,7 @@
   if (law$lower < 0) return(1)
   switch(law$distribution,
     gamma = law$parameters$shape,
-    beta = law$parameters$alpha,
+    beta = , betaprime = law$parameters$alpha,
     exponential = , uniform = , normal = , t = , cauchy = 1,
     lognormal = , invgamma = , invchi = , invmoment = Inf,
     moment = if (law$parameters$location == 0) 2 * law$parameters$order + 1 else 1,

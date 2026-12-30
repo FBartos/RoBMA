@@ -102,11 +102,6 @@
   if (length(spec$mv$switches) || length(spec$mv$component_plan$gates)) {
     .improper_prior("The Jeffreys prior of the heterogeneity is not available if random effects can be excluded. Use a proper prior.")
   }
-  # The prior is of the order 1 / tau at zero, where only estimates that do not
-  # satisfy the constraints of a singular covariance have no likelihood.
-  if (isTRUE(spec$mv$singular) && .redundant_directions(spec)$residual %in% Inf) {
-    .improper_prior("The posterior is improper, because the sampling covariance is singular. Use a proper prior of the heterogeneity.")
-  }
   uncertain <- c(uncertain, .check_informed(spec, slope_laws))
   .warn_improper(uncertain)
 }
@@ -352,6 +347,12 @@
 # of the share of two random intercepts. Other limits are refused, except for a zero
 # correlation. 'value' is on the scale of the projection 'z'.
 .check_point_null <- function(a, target, z, value) {
+  if (isTRUE(a$mv$singular) && is.null(target$cases)) {
+    result <- .redundancy(a, list(weights = target$weights[target$weights != 0], value = value))
+    message <- "because the sampling covariance is singular and the estimates satisfy the null hypothesis without heterogeneity."
+    if (result == "improper") .invalid(paste("The Bayes factor is not defined. The posterior of the null hypothesis is improper,", message))
+    if (result == "uncertain") return(paste("The posterior of the null hypothesis can be improper,", message))
+  }
   if (!.jeffreys_tau(a)) return(invisible(NULL))
   weights <- target$weights[target$weights != 0]
   if (identical(target$component, "scale") && all(names(weights) %in% a$scale$ids[-1L])) {

@@ -9,8 +9,8 @@
 test_that("redundant estimates are refused if the posterior is improper and give a warning otherwise", {
   d <- .arm_contrasts()
   half <- function(distribution, parameters) prior(distribution, parameters, list(0, Inf))
-  declare <- function(..., rows = 1:6, y = d$y, f = brma.mv, random = ~ 1 | id) {
-    f(yi = y[rows], V = d$V[rows, rows], data = d$data[rows, ], random = random, measure = "GEN", prior_unit_information_sd = 1,
+  declare <- function(..., rows = 1:6, y = d$y, V = d$V, f = brma.mv, random = ~ 1 | id) {
+    f(yi = y[rows], V = V[rows, rows], data = d$data[rows, ], random = random, measure = "GEN", prior_unit_information_sd = 1,
       standardize_continuous_predictors = FALSE, only_priors = TRUE, silent = TRUE, ...)
   }
   refused <- function(...) expect_error(declare(...), "posterior is improper", class = "RoBMA_input_error")
@@ -55,7 +55,49 @@ test_that("redundant estimates are refused if the posterior is improper and give
   refused(prior_effect = flat, prior_heterogeneity = normal)
   refused(prior_effect = flat, prior_heterogeneity = scale)
   refused(prior_effect = flat, prior_heterogeneity = scale, rows = 1:3)
+  refused(prior_effect = prior("normal", list(0, 1), list(0, Inf)), prior_heterogeneity = scale, rows = 1:3)
   accepted(prior_effect = flat, prior_heterogeneity = scale, y = different)
+
+  # every publication bias model is checked on its own
+  V <- d$V * rep(c(1, 2), each = 3)
+  average <- function(cond, ...) cond(..., V = V, f = RoBMA.mv, prior_heterogeneity_null = NULL)
+  for (type in c("PP", "PSMA")) {
+    average(refused, prior_effect_null = NULL, prior_heterogeneity = normal, model_type = type)
+    average(refused, prior_heterogeneity = normal, model_type = type, y = d$y + c(0, .2, 0, 0, .2, 0))
+    average(accepted, prior_heterogeneity = normal, model_type = type, y = different)
+  }
+  accepted(prior_heterogeneity = normal, V = V, f = bPET.mv)
+  # a value of the effect with a prior probability
+  zero <- prior("point", list(0))
+  slab <- prior("normal", list(0, 1))
+  refused(prior_effect = list(slab, zero), prior_effect_null = NULL, prior_heterogeneity = normal, prior_heterogeneity_null = NULL, rows = 1:5, f = BMA.mv)
+  accepted(prior_effect = slab, prior_heterogeneity = normal, rows = 1:5)
+  # constraints outside the prior of the effect, or where its density is zero
+  outside <- rep(c(.13, .37, .23), 2)
+  refused(prior_effect = slab, prior_heterogeneity = normal, y = outside)
+  warned(prior_effect = normal, prior_heterogeneity = normal, y = outside)
+  warned(prior_effect = prior("moment", list(.5)), prior_heterogeneity = normal)
+  expect_warning(declare(prior_effect = normal, prior_heterogeneity = scale, y = outside, rows = 1:3), class = "RoBMA_improper_warning")
+  # a slope that is multiplied by the heterogeneity vanishes
+  multiplied <- slab
+  attr(multiplied, "multiply_by") <- "tau"
+  refused(prior_heterogeneity = normal, V = V, mods = ~ b, prior_mods = list(b = multiplied))
+  # correlated random effects
+  d$data$a <- rep(c(0, 1, 0), 2)
+  accepted(prior_heterogeneity = normal, random = ~ us(1 + a | study), rows = 1:5)
+  accepted(prior_heterogeneity = normal, random = ~ us(1 + a | study), y = different)
+})
+
+test_that("a null hypothesis with an improper posterior is refused", {
+  d <- .arm_contrasts()
+  fit <- brma.mv(yi = d$y[1:5], V = d$V[1:5, 1:5], data = d$data[1:5, ], random = ~ 1 | id, measure = "GEN", prior_unit_information_sd = 1,
+                 prior_effect = prior("normal", list(0, .5)), prior_heterogeneity = prior("normal", list(0, .5), list(0, Inf)),
+                 sample = 500, burnin = 500, adapt = 200, chains = 1, seed = 1, convergence_checks = NULL, silent = TRUE)
+  for (method in c("qCMDE", "KDE")) {
+    expect_error(hypothesis(fit, "mu = 0", density_method = method), "null hypothesis is improper", class = "RoBMA_input_error")
+    expect_no_error(suppressWarnings(hypothesis(fit, "mu = .1", density_method = method)))
+  }
+  expect_no_error(suppressWarnings(hypothesis(fit, "mu > 0")))
 })
 
 test_that("the Jeffreys prior of the heterogeneity agrees with numerical integration for a singular covariance", {
