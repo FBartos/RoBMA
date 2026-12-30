@@ -101,6 +101,8 @@ test_that("improper priors without an exact form or a proper posterior are refus
   refused(brma, prior_effect = scale)
   refused(brma, prior_heterogeneity = scale, weights = rep(1:2, 4))
   refused(brma, scale = ~ x, data = data.frame(x = d$x), prior_scale = flat)
+  refused(brma, scale = ~ x, data = data.frame(x = d$x), prior_effect = flat, prior_heterogeneity = scale,
+          prior_scale = prior("cauchy", list(0, 1)))
   refused(brma, yi = .2, sei = .1, prior_effect = flat, prior_heterogeneity = scale)
   expect_error(brma.glmm(ai = 1:3, bi = 5:7, ci = c(2, 2, 4), di = 4:6, measure = "OR", prior_effect = flat, silent = TRUE),
                class = "RoBMA_improper_prior")

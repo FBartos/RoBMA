@@ -51,6 +51,11 @@
     .improper_prior("The Jeffreys prior of the heterogeneity is not available if random effects can be excluded. Use a proper prior.")
   }
   if (isTRUE(spec$mv$singular)) .improper_prior("The Jeffreys prior of the heterogeneity needs a nonsingular sampling covariance.")
+  # The integral over tau grows linearly in the slopes of the scale if the
+  # effects are flat, so that the slopes need a prior with a mean.
+  if (!is.null(spec$scale) && length(effects) && any(vapply(spec$priors, .without_mean, NA))) {
+    .improper_prior("The posterior is improper with a Cauchy prior in a scale model with flat effects. Use a normal prior.")
+  }
   # The likelihood must decrease in tau after integrating the flat effects.
   S <- if (!is.null(spec$V)) .jeffreys_shape(spec) else if (.between_only(spec)) {
     outer(spec$cluster, spec$cluster, "==") * 1
@@ -64,6 +69,13 @@
     .improper_prior("The posterior is improper. The estimates do not inform the heterogeneity with flat priors of the effects. Use proper priors.")
   }
   invisible(NULL)
+}
+
+.without_mean <- function(law) {
+  if (inherits(law, "bt_mixture")) return(any(vapply(law$laws, .without_mean, NA)))
+  infinite <- is.infinite(law$lower) || is.infinite(law$upper)
+  isTRUE(any(infinite)) && (identical(law$distribution, "cauchy") ||
+    (identical(law$distribution, "t") && isTRUE(law$parameters$df <= 1)))
 }
 
 .between_only <- function(spec) {
