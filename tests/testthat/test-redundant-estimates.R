@@ -41,13 +41,15 @@ test_that("redundant estimates are refused if the posterior is improper and give
   different <- d$y + c(0, 0, .3, 0, 0, 0)
   accepted(prior_heterogeneity = normal, y = different)
   # the random effect of a study does not separate duplicated estimates
-  duplicated <- function(random) {
-    brma.mv(yi = c(.1, .1, .3, .2), V = kronecker(diag(c(.02, .03)), matrix(c(1, 1, 1, 1), 2)) + diag(c(0, 0, .01, .01)),
-            data = data.frame(id = 1:4, study = c(1, 1, 2, 2)), random = random, measure = "GEN", prior_unit_information_sd = 1,
+  duplicated <- function(random, ..., yi = c(.1, .1, .3, .2)) {
+    brma.mv(yi = yi, V = kronecker(diag(c(.02, .03)), matrix(c(1, 1, 1, 1), 2)) + diag(c(0, 0, .01, .01)),
+            data = data.frame(id = 1:4, study = c(1, 1, 2, 2), arm = 1:4), random = random, ..., measure = "GEN", prior_unit_information_sd = 1,
             only_priors = TRUE, silent = TRUE)
   }
   expect_error(duplicated(~ 1 | study), "singular for any heterogeneity", class = "RoBMA_input_error")
   expect_error(duplicated(~ 1 | id), "posterior is improper", class = "RoBMA_input_error")
+  expect_error(duplicated(~ 1 | study, scale = ~ arm > 2), "singular for any heterogeneity", class = "RoBMA_input_error")
+  expect_no_error(suppressWarnings(duplicated(~ 1 | study, scale = ~ arm, yi = c(.1, .4, .3, .2))))
 
   # the Jeffreys priors
   flat <- prior_jeffreys("location")
@@ -72,6 +74,18 @@ test_that("redundant estimates are refused if the posterior is improper and give
   slab <- prior("normal", list(0, 1))
   refused(prior_effect = list(slab, zero), prior_effect_null = NULL, prior_heterogeneity = normal, prior_heterogeneity_null = NULL, rows = 1:5, f = BMA.mv)
   accepted(prior_effect = slab, prior_heterogeneity = normal, rows = 1:5)
+  # the coefficients of a factor are included together
+  arms <- c(d$y[1:3], d$y[1:3] + .1 * c(1, 1, 1), d$y[1:3] + c(0, 0, .3))
+  factors <- function(cond, y, ...) {
+    data <- data.frame(id = 1:9, type = gl(3, 3))
+    V <- kronecker(diag(c(1, 2, 3)), d$V[1:3, 1:3])
+    cond(BMA.mv(yi = y, V = V, data = data, random = ~ 1 | id, mods = ~ type, measure = "GEN", prior_unit_information_sd = 1,
+                prior_heterogeneity = normal, prior_heterogeneity_null = NULL, only_priors = TRUE, silent = TRUE))
+  }
+  factors(expect_no_error, arms)
+  factors(function(x) expect_error(x, "posterior is improper", class = "RoBMA_input_error"), rep(d$y[1:3], 3))
+  # the heterogeneity cannot be zero
+  expect_error(declare(prior_heterogeneity = list(normal, zero), prior_heterogeneity_null = NULL, y = different, f = BMA.mv), "nonsingular")
   # constraints outside the prior of the effect, or where its density is zero
   outside <- rep(c(.13, .37, .23), 2)
   refused(prior_effect = slab, prior_heterogeneity = normal, y = outside)
@@ -98,6 +112,11 @@ test_that("a null hypothesis with an improper posterior is refused", {
     expect_no_error(suppressWarnings(hypothesis(fit, "mu = .1", density_method = method)))
   }
   expect_no_error(suppressWarnings(hypothesis(fit, "mu > 0")))
+  PET <- bPET.mv(yi = d$y, V = d$V * rep(c(1, 2), each = 3), data = d$data, random = ~ 1 | id, measure = "GEN", prior_unit_information_sd = 1,
+                 prior_effect = prior("normal", list(0, .5)), prior_heterogeneity = prior("normal", list(0, .5), list(0, Inf)),
+                 sample = 500, burnin = 500, adapt = 200, chains = 1, seed = 1, convergence_checks = NULL, silent = TRUE)
+  expect_error(hypothesis(PET, "PET = 0", density_method = "KDE"), "null hypothesis is improper", class = "RoBMA_input_error")
+  expect_no_error(suppressWarnings(hypothesis(PET, "PET = .5", density_method = "KDE")))
 })
 
 test_that("the Jeffreys prior of the heterogeneity agrees with numerical integration for a singular covariance", {

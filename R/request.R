@@ -436,7 +436,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       }
     }
     for (law in list(variance$priors$tau, variance$nulls$tau)) {
-      if (!is.null(law) && law$distribution == "point" && law$parameters$location == 0) {
+      if (0 %in% .atoms(law)) {
         .invalid("Zero heterogeneity requires nonsingular sampling covariance.")
       }
     }
@@ -545,24 +545,36 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   results <- unlist(lapply(c(if (!length(kinds) || length(slopes) < length(kinds)) 0L, slopes), function(branch) {
     X <- spec$design$matrix
     ids <- spec$design$ids
-    laws <- lapply(ids, function(id) Filter(Negate(is.null), list(spec$priors[[id]], spec$nulls[[id]])))
+    terms <- unname(spec$design$terms)
+    laws <- lapply(ids, function(id) Filter(Negate(is.null), list(on = spec$priors[[id]], off = spec$nulls[[id]])))
     if (branch) {
       ids <- c(ids, kinds[branch])
+      terms <- c(terms, "bias regression")
       X <- cbind(X, spec$bias$sign * (!spec$bias$exempt) * diag(spec$V)^(if (kinds[branch] == "PET") .5 else 1))
-      laws <- c(laws, list(list(spec$bias$branches[[branch]]$law)))
+      laws <- c(laws, list(list(on = spec$bias$branches[[branch]]$law)))
     }
     if (!is.null(null)) {
       if (!all(names(null$weights) %in% ids)) return("proper")
       null$weights <- vapply(ids, function(id) sum(null$weights[names(null$weights) == id]), 0)
     }
-    values <- lapply(laws, function(own) unique(unlist(lapply(own, .effect_values))))
-    if (prod(lengths(values)) > limit) {
+    # the coefficients of a term are included together
+    values <- lapply(unique(terms), function(term) {
+      own <- which(terms == term)
+      unique(do.call(rbind, lapply(names(laws[[own[1L]]]), function(state) {
+        do.call(cbind, lapply(own, function(j) .effect_values(laws[[j]][[state]], ids[j], sd)))
+      })))
+    })
+    if (prod(vapply(values, nrow, 0L)) > limit) {
       # the constraints for varying effects hold in every state
       state <- .constraint_state(constraints, X, spec$y, laws, rep(NA_real_, length(ids)), null)
       return(if (state == "inconsistent") state else "uncertain")
     }
-    states <- as.matrix(expand.grid(values))
-    vapply(seq_len(nrow(states)), function(i) .constraint_state(constraints, X, spec$y, laws, states[i, ], null), "")
+    states <- expand.grid(lapply(values, function(v) seq_len(nrow(v))))
+    vapply(seq_len(nrow(states)), function(i) {
+      state <- rep(NA_real_, length(ids))
+      for (j in seq_along(values)) state[terms == unique(terms)[j]] <- values[[j]][states[i, j], ]
+      .constraint_state(constraints, X, spec$y, laws, state, null)
+    }, "")
   }))
   if ("improper" %in% results) "improper" else if ("uncertain" %in% results) "uncertain" else "proper"
 }
@@ -616,13 +628,16 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   "improper"
 }
 
-# The values of an effect next to a heterogeneity of zero: missing if it varies,
-# zero if it is multiplied by the heterogeneity
-.effect_values <- function(law) {
+# The values of an effect next to a heterogeneity of zero for every component of
+# its prior: missing if it varies, zero if it is the heterogeneity 'sd' or is
+# multiplied by it
+.effect_values <- function(law, id, sd) {
   by <- attr(law, "multiply_by", exact = TRUE)
-  if (is.character(by)) return(c(0, if (by != "tau") NA))
+  if (id == sd || identical(by, sd)) return(0)
+  if (is.character(by)) return(c(0, NA))
   parts <- if (inherits(law, "bt_mixture")) law$laws else list(law)
-  c(if (!all(vapply(parts, function(part) identical(part$distribution, "point"), NA))) NA, .atoms(law) * if (is.null(by)) 1 else by)
+  values <- vapply(parts, function(part) if (identical(part$distribution, "point")) part$lower else NA_real_, 0)
+  if (is.null(by)) values else values * by
 }
 
 # Is the density of a law positive and finite at a value? The value is missing
@@ -632,20 +647,25 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (inherits(law, "structured_law")) return(.light_tails(law) && law$distribution == "regularized")
   if (!law$distribution %in% c("flat", "normal", "t", "cauchy", "laplace", "uniform")) return(FALSE)
   if (law$lower == -Inf && law$upper == Inf) return(TRUE)
+  if (!is.null(attr(law, "multiply_by", exact = TRUE))) return(FALSE)
   !is.na(value) && value >= law$lower - 1e-9 && value <= law$upper + 1e-9
 }
 
-# The covariance of the random effects without correlations. Kernels that are
-# not a covariance belong to correlations.
+# The covariance of the random effects without correlations, for slopes of the
+# scale without a special relation. Kernels that are not a covariance belong to
+# correlations.
 .interior_covariance <- function(spec) {
   kernel <- Filter(function(K) min(eigen(K, symmetric = TRUE, only.values = TRUE)$values) > -1e-10 * max(abs(K)), spec$mv$kernel)
   share <- .jeffreys_shares(spec)[1L]
   if (length(kernel) == 2L && !is.null(spec$priors[["rho"]])) kernel <- kernel[c(share < 1, share > 0)]
-  Reduce("+", kernel)
+  covariance <- Reduce("+", kernel)
+  if (is.null(spec$scale)) return(covariance)
+  size <- drop(spec$scale$matrix[, -1L, drop = FALSE] %*% .scale_states(spec)[[1L]])
+  covariance * tcrossprod(exp(size - max(size)))
 }
 
 .check_redundant <- function(spec) {
-  if (is.null(spec$scale) && is.null(spec$component_scale)) {
+  if (is.null(spec$component_scale)) {
     covariance <- spec$V + .interior_covariance(spec)
     size <- sqrt(diag(covariance))
     if (qr(t(covariance / size) / size, tol = 1e-10)$rank < length(spec$y)) {

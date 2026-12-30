@@ -352,8 +352,10 @@
 # of the share of two random intercepts. Other limits are refused, except for a zero
 # correlation. 'value' is on the scale of the projection 'z'.
 .check_point_null <- function(a, target, z, value) {
-  if (isTRUE(a$mv$singular) && is.null(target$cases)) {
-    result <- .redundancy(a, list(weights = target$weights[target$weights != 0], value = value))
+  bias <- identical(target$component, "bias")
+  if (isTRUE(a$mv$singular) && (bias || is.null(target$cases))) {
+    weights <- if (bias) setNames(1, names(target$weights)[1L]) else target$weights[target$weights != 0]
+    result <- .redundancy(a, list(weights = weights, value = value))
     message <- "because the sampling covariance is singular and the estimates satisfy the null hypothesis without heterogeneity."
     if (result == "improper") .invalid(paste("The Bayes factor is not defined. The posterior of the null hypothesis is improper,", message))
     if (result == "uncertain") return(paste("The posterior of the null hypothesis can be improper,", message))
