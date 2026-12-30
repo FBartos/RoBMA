@@ -930,6 +930,7 @@ test_that("tests and plots of a name select the quantity that the tables give it
   expect_equal(traced(same, "tau(u)"), unname(draws[, "tau(u)"]))
   expect_equal(traced(same, "u: tau"), unname(draws[, "tau_common"]))
   expect_equal(above(same, "tau_common", .15), mean(draws[, "tau_common"] > .15))
+  for (name in c("tau_common", "u: tau")) expect_identical(curves(same, "prior", name), "tau_common", info = name)
   expect_match(capture.output(print(summary_heterogeneity(same))), "tau_common corresponds to the scale formula intercept", fixed = TRUE, all = FALSE)
 
   # an interaction with the name of a random effect
@@ -957,11 +958,27 @@ test_that("tests and plots of a name select the quantity that the tables give it
   # but the SD of a coefficient has the units of its predictor
   slope <- mv(random = ~ id(0 + u | study), scale = ~ x)
   expect_error(hypothesis(slope, "tau(u) > 0.1"), class = "RoBMA_shifted_sd")
+  # also if the random effect has the name of the slope
+  for (formula in list(~ u, ~ x, list(u = ~ x))) {
+    slope <- mv(random = list(u = ~ id(0 + u | study)), scale = formula)
+    draws <- unclass(as_draws_matrix(slope))
+    for (name in c("tau", "tau(u)")) {
+      at <- signif(stats::median(draws[, name]), 2)
+      expect_equal(mean(traced(slope, name) > at), mean(draws[, name] > at), info = name)
+      if (name == "tau" || identical(formula, ~ u)) expect_equal(above(slope, name, at), mean(draws[, name] > at), info = name)
+      else expect_error(hypothesis(slope, paste(name, ">", at)), class = "RoBMA_error")
+    }
+  }
 
   # SDs whose prior is a point are points unless a slope moves the intercept
   point <- function(x) prior("point", list(x))
-  for (centered in c(TRUE, FALSE)) {
-    data <- if (centered) transform(d, x = rep(-1:1, 16)) else d
+  for (x in list(rep(-1:1, 16), as.numeric(scale(d$x)), d$x)) {
+    centered <- abs(mean(x)) < 1e-10
+    data <- d
+    data$x <- x
+    alone <- mv(random = list(study = ~ 1 | study), scale = list(study = ~ x), prior_scale = list(study = list(intercept = point(.3))), data = data)
+    panel <- prepare_plot(alone, "posterior", "tau")$payload
+    if (centered) expect_equal(panel$spikes$x, .3) else expect_gt(nrow(panel$curves), 1L)
     fixed <- mv(scale = list(study = ~ x), prior_scale = list(study = list(intercept = point(.3))), prior_heterogeneity = point(.2), data = data)
     clustered <- own(scale = ~ x, cluster = quote(study), prior_heterogeneity = point(.3), prior_heterogeneity_allocation = point(.5), data = data)
     expected <- list(tau_total = sqrt(.13), tau2_total = .13, "tau2_prop(study)" = 9 / 13, "tau(between)" = .3 * sqrt(.5), "tau2 [within]" = .045)
@@ -1003,6 +1020,22 @@ test_that("a hypothesis can contain every name that the tables print", {
   expect_identical(curves(fit, "posterior", parameter_mods = "factor(k)[4]"), "factor(k)[4]")
   expect_identical(curves(fit, "posterior", parameter_mods = "I(u > 0)[TRUE]"), "I(u > 0)[TRUE]")
 
+  # a coefficient of a term by the prefix of its component
+  both <- own(mods = ~ poly(u, 2), scale = ~ poly(u, 2))
+  for (name in c("(log_tau) poly(u, 2)1", "log_tau_poly(u, 2)1", "scale:poly(u, 2)1")) {
+    expect_equal(above(both, paste(name, "> 0")), hypothesis(both, "poly(u, 2)1 > 0", component = "scale", include_probabilities = TRUE)$posterior_prob_alt, info = name)
+  }
+  expect_equal(above(both, "mu_poly(u, 2)1 > 0.8"), above(both, "(mu) poly(u, 2)1 > 0.8"))
+
+  # an interaction of the moderators next to a scale coefficient of that name
+  data <- transform(d, year = rep(1:4, 12))
+  named <- do.call(brma.mv, c(list(quote(yi), quote(vi), mods = ~ year * x, data = data, random = list(year = ~ 1 | year, study = ~ 1 | study),
+                                   scale = list(year = ~ x)), settings))
+  scaled <- hypothesis(named, "year:x > 0.1", component = "scale", include_probabilities = TRUE)$posterior_prob_alt
+  expect_equal(scaled, above(named, "year: x > 0.1"))
+  expect_false(scaled == above(named, "year:x > 0.1"))
+  for (type in c("posterior", "prior")) expect_identical(curves(named, type, parameter_scale = "year:x"), "year: x")
+
   # a single scale, and a formula without a lower-order term
   single <- own(scale = ~ log(x) + f)
   expect_equal(above(single, "log_tau_log(x) > 0"), above(single, "(log_tau) log(x) > 0"))
@@ -1031,4 +1064,10 @@ test_that("a hypothesis can contain every name that the tables print", {
   expect_identical(rows("study: f[dif: b]"), "Scale: study: f[dif: b]")
   expect_true(all(c("four", "level b") %in% rows(labels = c("factor(k)[4]" = "four", "study: f[dif: b]" = "level b"))))
   expect_true("Scale: study: f" %in% rows(predictor_view = "terms"))
+  scales <- list("study: factor(k)[4]" = ~ factor(k), "study: f[dif: b]:poly(u, 2)1" = ~ f + f:poly(u, 2))
+  for (name in names(scales)) {
+    averaged <- mv(scale = list(study = scales[[name]]), fun = BMA.mv)
+    expect_identical(anyDuplicated(rows()), 0L)
+    expect_identical(rows(name), paste("Scale:", name))
+  }
 })

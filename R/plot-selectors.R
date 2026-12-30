@@ -97,6 +97,8 @@
   key <- if (target$logged) target$root$id else target$key
   root <- target$term == "intercept"
   map <- .term_matrix(a, target$term, standardized = standardized, d = d)
+  # a predictor centered up to rounding does not move the intercept
+  if (root) map[abs(map) < 1e-10] <- 0
   if (root) colnames(map)[1L] <- key else map <- map[, -1L, drop = FALSE]
   projection <- bt_project(a$fit, map, event = key)
   block <- .component_scale_display(a, standardized)[[key]]
@@ -269,7 +271,7 @@
     if (block$field %in% c("tau","tau2","tau_common","tau2_common")) {
       field <- if (startsWith(block$field, "tau2")) "tau2" else "tau"
       label <- paste0(field, "(", block$key, ")")
-      return(if (.names_coefficient(a, label)) paste0(field, "_common") else label)
+      return(if (.names_coefficient(a, label)) .common_sd(a, field) else label)
     }
     if (!is.null(a$mv$components[[block$index]])) return(paste0(block$key, ": ", block$field))
     if (!is.null(a$mv$structure)) return(block$field)
@@ -356,7 +358,7 @@
 .random_column <- function(a, parameter, columns) {
   if (parameter %in% columns || length(a$mv$blocks) != 1L) return(parameter)
   own <- match(parameter, paste0(c("tau(", "tau2("), names(a$mv$blocks), ")"))
-  if (is.na(own)) parameter else paste0(c("tau", "tau2")[own], if (.mean_variance_anchor(a)) "_common")
+  if (is.na(own)) parameter else .common_sd(a, c("tau", "tau2")[own])
 }
 
 # When different scale formulas govern different blocks, a structural

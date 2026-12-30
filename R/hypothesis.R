@@ -66,6 +66,14 @@
     }), recursive = FALSE))
 }
 
+.printed_target <- function(object, term, label, standardized, component) {
+  target <- .target(object, term, standardized, component = component, keep_reference = TRUE)
+  target$weights <- .contrast_row(target$weights, label)
+  target$dynamic <- target$dynamic[names(target$dynamic) %in% names(target$weights)[target$weights != 0]]
+  target$offset <- 0
+  target
+}
+
 .printed_terms <- function(d, prefix = "", shown = prefix) {
   .printed_rows(unique(d$terms), function(term) {
     cells <- .term_cells(d, term, keep_reference = TRUE)
@@ -113,6 +121,16 @@
     component <- "scale"
   }
   if (!inherits(object, "marginal_means.brma")) {
+    # scale:poly(x, 2)1 and mu_poly(x, 2)1 are coefficients of a term
+    prefix <- regmatches(label, regexpr("^(scale:|log_tau_|mu_)", label))
+    if (length(prefix) && !label %in% c(a$design$terms, a$scale$terms)) {
+      own <- if (prefix == "mu_") "mods" else "scale"
+      bare <- substring(label, nchar(prefix) + 1L)
+      row <- .printed_terms(if (own == "mods") a$design else a$scale)[[bare]]
+      if (component %in% c("auto", own) && !is.null(row) && row$term != bare) {
+        return(.printed_target(object, paste0(if (own == "scale") "scale:", row$term), row$label, standardized, own))
+      }
+    }
     label <- .scale_name(a, label, component)
     if (grepl("^(omega|bias)($|\\[)", label) && !label %in% c(a$design$terms, a$scale$terms)) {
       .invalid("Selection weights and the type of publication bias cannot be tested. See summary() for their estimates and inclusion.")
@@ -151,12 +169,7 @@
   }
   printed <- .printed_coefficients(a, object)
   if (label %in% names(printed) && !label %in% c(a$design$terms, a$scale$terms)) {
-    row <- printed[[label]]
-    target <- .target(object, row$term, standardized, component = component, keep_reference = TRUE)
-    target$weights <- .contrast_row(target$weights, row$label)
-    target$dynamic <- target$dynamic[names(target$dynamic) %in% names(target$weights)[target$weights != 0]]
-    target$offset <- 0
-    return(target)
+    return(.printed_target(object, printed[[label]]$term, printed[[label]]$label, standardized, component))
   }
   level <- FALSE
   level_name <- NULL

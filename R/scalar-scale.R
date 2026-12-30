@@ -55,7 +55,7 @@
 }
 
 .stop_shifted_sd <- function() {
-  .density_stop(paste("This SD combines a variance share with the scale intercept, which depends on the scale predictors.",
+  .density_stop(paste("This SD is a multiple of the scale intercept, which depends on the scale predictors.",
                       "Use standardized_coefficients = TRUE."), kind = "shifted")
 }
 

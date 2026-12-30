@@ -29,8 +29,10 @@
   row <- .printed_coefficients(a)[[label]]
   if (!is.null(row) && !label %in% c(a$design$terms, a$scale$terms) && grepl("(", label, fixed = TRUE)) {
     term <- .plot_selector(a, row$term, component = component)
-    design <- if (startsWith(as.character(term), "scale:")) a$scale else a$design
-    return(list(term = term, level = row$label, raw_level = .cell_key(design, sub("^scale:", "", term), row$label)))
+    scaled <- .scale_reference(a, as.character(term))
+    design <- if (!is.null(scaled)) scaled$root$design else if (startsWith(as.character(term), "scale:")) a$scale else a$design
+    key <- .cell_key(design, if (!is.null(scaled)) scaled$term else sub("^scale:", "", term), row$label)
+    return(list(term = term, level = row$label, raw_level = key))
   }
   if (grepl("[", label, fixed = TRUE)) {
     # Leave omega[...] handled as single trailing bracket

@@ -150,7 +150,7 @@
       if (!is.na(block)) {
         root <- a$component_scale$roots[[a$component_scale$block_root[block]]]
         total <- .total_scale_prior(a, standardized, conditional, length(root$blocks) > 1L, root)
-        if (length(root$blocks) == 1L) return(setNames(list(total), label))
+        if (length(root$blocks) == 1L) return(setNames(list(total), if (.names_coefficient(a, label)) .common_sd(a) else label))
         fraction <- .path_fraction(a$mv$component_plan$paths[[block]])
         return(setNames(list(.allocated_sd(total, fraction)), label))
       }
@@ -170,7 +170,7 @@
       (component == "random" || !parameter %in% c(a$design$terms, a$scale$terms)) &&
       (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" || grepl(": tau2?(_common)?$", parameter))) {
     label <- sub("^(.*): (tau2?)(_common)?$", "\\2(\\1)", parameter)
-    if (label != parameter && .names_coefficient(a, label)) label <- sub("\\(.*", "_common", label)
+    if (label != parameter && .names_coefficient(a, label)) label <- .common_sd(a, sub("\\(.*", "", label))
     parts <- .random_prior(a, label, standardized, conditional)
     if (!is.null(parts)) return(setNames(list(parts), label))
   }

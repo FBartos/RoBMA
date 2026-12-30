@@ -90,8 +90,11 @@
 # A random slope can have the name of its block. Then tau(name) is the SD of
 # the slope, as in summary(), and 'name: tau' the SD of the block.
 .names_coefficient <- function(a, label) {
-  .mean_variance_anchor(a) && sub("^tau2", "tau", label) %in% paste0("tau(", .sd_labels(a$mv$structure), ")")
+  sub("^tau2", "tau", label) %in% paste0("tau(", .sd_labels(a$mv$structure), ")", recycle0 = TRUE)
 }
+
+# The name of the SD of an only block in the tables.
+.common_sd <- function(a, field = "tau") paste0(field, if (.mean_variance_anchor(a)) "_common")
 
 # Otherwise tau(block) is the SD of the block, also when no table prints it.
 .block_sd_label <- function(a, label) {
@@ -174,7 +177,7 @@
     sole <- length(a$mv$blocks) == 1L && identical(field$arg, names(a$mv$blocks)) && !.names_coefficient(a, label)
     if ((field$key %in% c("tau2", "tau_common", "tau2_common", "tau_total", "tau2_total") && is.null(field$arg) ||
          sole && field$key %in% c("tau", "tau2")) && !length(a$mv$switches)) {
-      return(.scale_total_target(a, label, standardized, component))
+      return(.scale_total_target(a, label, standardized, if (sole && component == "scale") "auto" else component))
     }
     if (!label %in% c("tau", "log_tau_intercept", "exp(intercept)") &&
         field$key %in% c("tau", "tau2", "tau_common", "tau2_common", "tau_total", "tau2_total") &&

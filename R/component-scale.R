@@ -353,16 +353,17 @@
   for (root in a$component_scale$roots) {
     if (root$id == id) {
       label <- paste0("tau(", .scale_root_label(a, root), ")")
-      return(if (.names_coefficient(a, label)) "tau_common" else label)
+      return(if (.names_coefficient(a, label)) .common_sd(a) else label)
     }
   }
   id
 }
 
-# The tables name the SD of a single random intercept tau, also when the scale
-# formula belongs to the random effect.
+# The tables name the SD of a single random effect with one SD tau, also when
+# the scale formula belongs to the random effect.
 .sole_scale <- function(a) {
-  length(a$component_scale$roots) == 1L && length(a$mv$blocks) == 1L && is.null(a$mv$structure)
+  roots <- a$component_scale$roots
+  length(roots) == 1L && !length(roots[[1L]]$axis_ids) && length(a$mv$blocks) == 1L && !.mean_variance_anchor(a)
 }
 
 # 'study: x' for the key scale:study:x, x for the key scale:x
@@ -378,9 +379,16 @@
 # names the SDs of a clustered model tau [within] and tau [between].
 .scale_name <- function(a, label, component = "auto") {
   if (is.null(a$mv) && label %in% .cluster_names) return(sub(" \\[(.*)\\]$", "(\\1)", label))
-  if (.sole_scale(a) && component != "mods" && !label %in% a$design$terms &&
+  if (component == "scale") {
+    # year:x is the scale coefficient of year, also next to that interaction
+    for (root in a$component_scale$roots) {
+      owner <- paste0(sub("^tau_", "", root$id), ":")
+      if (startsWith(label, owner)) return(paste0(.scale_root_label(a, root), ": ", trimws(substring(label, nchar(owner) + 1L))))
+    }
+  }
+  if (.sole_scale(a) && !component %in% c("mods", "location") && !label %in% a$design$terms &&
       label %in% c("tau", "tau2", "tau_total", "tau2_total")) {
-    return(paste0(sub("_total$", "", label), "(", names(a$mv$blocks), ")"))
+    return(paste0(names(a$mv$blocks), ": ", sub("_total$", "", label)))
   }
   roots <- Filter(function(root) !length(root$axis_ids) && length(root$ids) > 0L, a$component_scale$roots)
   if (!length(roots) || component != "scale" && (component != "auto" || label %in% names(.printed_coefficients(a, scales = FALSE)))) return(label)

@@ -104,6 +104,8 @@
     sub <- sub[order(sub$axis), , drop = FALSE]
     paste(sub$level, collapse = ",")
   }, character(1L))
+  # f[b]:poly(x, 2)1 and f[b]:poly(x, 2)2 have the same level
+  if (anyDuplicated(lv_per_row)) lv_per_row <- tc$labels
   list(block = tc$block, labels = tc$labels, level = lv_per_row, cells = tc$cells, rows = tc$rows)
 }
 
