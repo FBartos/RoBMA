@@ -1,6 +1,7 @@
 # A scalar branch has one replaceable primitive. Gate probabilities are
 # derived from the declarations and row membership from the fitted events.
 # A variance share can be reversed if the requested block comes first.
+# Model and estimand in .scalar_prior_cases().
 .scalar_case <- function(id, law, rows, probability, include = TRUE, slope = 1, shift = 0,
                          split = NULL) {
   if (identical(law$distribution, "point")) {
@@ -18,6 +19,7 @@
        slope = slope, shift = shift, split = split, fixed = slope == 0 && is.null(split))
 }
 
+# Model and estimand in .scalar_prior_cases().
 .scalar_branch_kind <- function(s) {
   special <- c(
     exchange = !is.null(s$exchange),
@@ -44,6 +46,7 @@
   "direct"
 }
 
+# Model and estimand in .scalar_prior_cases().
 .normalize_scalar_branch <- function(s) {
   if (!is.null(s$exchange) || is.null(s$slope) || is.null(s$shift)) {
     s$kind <- .scalar_branch_kind(s)
@@ -63,12 +66,14 @@
   s
 }
 
+# Model and estimand in .scalar_prior_cases().
 .scalar_case_set <- function(target, conditional) {
   branches <- Filter(function(s) s$probability > 0 && (!conditional || s$include), target$cases)
   if (!length(branches)) .density_stop("The requested scalar has no eligible prior state.", kind = "method")
   lapply(branches, .normalize_scalar_branch)
 }
 
+# Model and estimand in .scalar_prior_cases().
 .scalar_raw_point_value <- function(s) {
   s <- .normalize_scalar_branch(s)
   switch(s$kind,
@@ -83,11 +88,61 @@
   )
 }
 
+# Model and estimand in .scalar_prior_cases().
 .scalar_forward_value <- function(raw_val, target) {
   report <- if (isTRUE(target$logged)) log(raw_val) else raw_val^target$power
   unname(target$weights[1L]) * report
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Prior mixture for a scalar hypothesis
+#'
+#' Expands the branches used by `.scalar_prior()`, `.allocation_prior_cases()`
+#' and point-mass comparisons. Posterior projection uses the same case selection.
+#'
+#' @section Model and estimand of a scalar under the selected event:
+#' Let state \eqn{j} have prior probability \eqn{p_j} and parameter law
+#' \eqn{P_j}. For a reported scalar \eqn{g_j} and eligible states \eqn{E},
+#' the prior for testing any set \eqn{A} is
+#' \deqn{P(g\in A\mid E)=\frac{\sum_{j\in E}p_j P_j(g_j\in A)}{\sum_{j\in E}p_j}.}
+#' The posterior uses the corresponding sampled rows. Undefined rows do not
+#' supply zeros. A genuine spike contributes its full mass.
+#'
+#' @section Derivation:
+#' 1. Retain positive `probability` and require `include` for conditional results.
+#'    For an ordinary branch the raw coordinate is
+#'    \deqn{X=(aZ+b)\sqrt{\prod_k U_k},}
+#'    where `slope` and `shift` are \eqn{a,b}, `law` describes \eqn{Z}, and
+#'    the splits use their stated fractions or complements. Fold a point
+#'    \eqn{Z=z} into \eqn{b+az} and a fixed fraction into both coefficients.
+#'    A zero root stays zero under every split.
+#' 2. Expand independent law mixtures by multiplying the state probability by
+#'    each component weight. When requested, expand the log-scale shift mixture
+#'    the same way. A constant shift \eqn{m} multiplies both coefficients by
+#'    \eqn{e^m}. A random shift needs `.scale_probability()`. Correlations
+#'    and exchangeable units retain their own joint maps.
+#' 3. For an atom map its location directly to \eqn{wX^p} or \eqn{w\log X}
+#'    using `weights`, `power` and `logged`. Continuous densities require the
+#'    inverse Jacobian in `.scalar_prior()`. Leave normalization to the caller.
+#'
+#' @section What must not change:
+#' Preserve the distinction between branch membership (`rows`), eligibility
+#' (`include`) and prior mass. A fixed positive root times a random share is random.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-hypothesis-allocations.R`
+#' * `tests/testthat/test-maths-m5.R`
+#'
+#' @param target Scalar definition with cases and reporting map.
+#' @param conditional Whether to require the inclusion event.
+#' @param expand_scale_shift Whether to split the log-shift mixture into its components.
+#' @return Eligible branches with unnormalized prior weights.
+#' @noRd
 .scalar_prior_cases <- function(target, conditional, expand_scale_shift = FALSE) {
   branches <- .scalar_case_set(target, conditional)
   expand_one <- function(s) {
@@ -141,6 +196,51 @@
   if (length(plan$labels) > 1L && plan$type %in% c("us", "diag", "hcs", "har")) length(plan$labels) else 1
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' A share within a retained set of components
+#'
+#' Provides the beta prior and the replacement map for allocation tests and density calculations.
+#'
+#' @section Model and estimand of a grouped variance share:
+#' At one split let \eqn{W\sim\operatorname{Dirichlet}(\alpha)} be the
+#' fitted variance proportions. For selected indices \eqn{S} within eligible
+#' indices \eqn{E}, set \eqn{O=E\setminus S} and \eqn{W_A=\sum_{i\in A}W_i}.
+#' The target is \eqn{U=W_S/W_E} on positive retained variance.
+#'
+#' @section Derivation:
+#' 1. Write \eqn{W_i=G_i/\sum_jG_j} with independent unit-rate gamma
+#'    variables of shapes \eqn{\alpha_i}. The sums over `selected` and `other`
+#'    are independent gammas of shapes \eqn{a,b} given by the respective sums.
+#'    Substituting \eqn{G_S=ut,G_O=(1-u)t} gives Jacobian \eqn{t} and density
+#'    \deqn{\frac{u^{a-1}(1-u)^{b-1}}{B(a,b)}\frac{t^{a+b-1}e^{-t}}{\Gamma(a+b)}.}
+#'    Thus the beta coordinate is independent of the total and the relative
+#'    weights within either group.
+#' 2. Decode sticks \eqn{v_i} by \eqn{W_i=v_i\prod_{k<i}(1-v_k)} with
+#'    the last weight equal to the remainder. For independent half-normal
+#'    axes use squared SDs directly by `.independent_share()`.
+#' 3. To impose `share` \eqn{u}, multiply the selected weights by
+#'    \eqn{W_Eu/W_S} and the others in \eqn{E} by \eqn{W_E(1-u)/W_O}.
+#'    Recover SDs by square roots or sticks by
+#'    \eqn{v_i=W_i/\sum_{k\ge i}W_k}. A single reversed stick takes \eqn{1-u}.
+#'
+#' @section What must not change:
+#' Preserve outside weights, group ratios and total variance. Keep unused
+#' sticks when the remaining mass vanishes.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-m5.R`
+#' * `tests/testthat/test-explicit-sd.R`
+#'
+#' @param axis Shapes, fitted order and stick identifiers.
+#' @param selected Indices of the numerator.
+#' @param eligible Indices of the denominator.
+#' @return The beta law and the two groups for replacement.
+#' @noRd
 .allocation_share <- function(axis, selected, eligible = seq_along(axis$alpha)) {
   selected <- axis$order[selected]
   eligible <- axis$order[eligible]
@@ -150,6 +250,7 @@
        law = prior("beta", list(sum(axis$alpha[selected]), sum(axis$alpha[other]))))
 }
 
+# Model and estimand in .allocation_share().
 .stick_weights <- function(draws, id) {
   out <- matrix(0, nrow(draws), length(id) + 1L)
   remaining <- 1
@@ -162,6 +263,7 @@
   out
 }
 
+# Model and estimand in .allocation_share().
 .replace_share <- function(draws, rows, split, share) {
   if (is.null(split$selected)) {
     draws[rows, split$id] <- if (split$reverse) 1 - share else share
