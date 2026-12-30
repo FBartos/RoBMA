@@ -28,12 +28,13 @@
 \arguments{
 \item{x}{A prior-only analysis or a publication mechanism.}
 
-\item{...}{For printing, \code{silent = TRUE} retrieves the selected law
-without writing to the console. Set \code{digits} to an integer from 1 through
-22 for the number of significant digits in printed scalar laws. Both plots and
-overlays accept \code{as_data = TRUE} to prepare the numerical payload only.
-For plotting, supply \code{n_points}, \code{prior_range} in source units, or
-display arguments to \code{\link{draw_plot}}.}
+\item{...}{For printing, \code{silent = TRUE} suppresses console output.
+Call \code{\link[=print_prior]{print_prior()}} directly to retrieve the selected law. Set
+\code{digits} to an integer from 1 through 22 for the number of significant
+digits in printed scalar laws. Both plots and overlays accept \code{as_data
+= TRUE} to prepare the numerical payload only. For plotting, supply
+\code{n_points}, \code{prior_range} in source units, or display arguments to
+\code{\link{draw_plot}}.}
 
 \item{plot_type}{Graphics backend, either \code{"base"} or \code{"ggplot"}.}
 }

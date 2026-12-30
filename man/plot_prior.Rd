@@ -26,13 +26,24 @@ plot_prior(x, ...)
 \arguments{
 \item{x}{Fitted analysis, prior-only analysis or declared prior.}
 
-\item{...}{Use \code{as_data = TRUE} for the numerical payload. Supply \code{n_points},
-\code{prior_range} in source units, or display arguments to \code{\link[=draw_plot]{draw_plot()}}.}
+\item{...}{Use \code{as_data = TRUE} for the numerical payload. Supply \code{n_points}
+(an integer of at least two, default 1000), \code{prior_range} (two increasing
+finite limits in source units), or display arguments to \code{\link[=draw_plot]{draw_plot()}}. For a
+standalone PET or PEESE mechanism the range is in standard errors, starting
+at zero or above. Use \code{type = "density"} for its slope instead. For
+selection weights use \code{parameter = "omega"} and omit transformations and
+ranges. By default p-value bins have equal width on the plot. Set
+\code{rescale_p_values = FALSE} to preserve the cutoff spacing. For model
+averages, \code{conditional = TRUE} requests the prior given inclusion of the
+selected component.}
 
 \item{plot_type}{Either \code{"base"} or \code{"ggplot"}.}
 
-\item{parameter}{One or more terms. The default selects the location intercept
-for the automatic component.}
+\item{parameter}{One or more terms. The default selects the location
+intercept for the automatic component. With no term, the scale component
+selects \code{tau} and the bias component selects \code{bias}. For random effects
+choose one or more individual quantities. To see the full structure use
+\code{print_prior(x, parameter = "random")}.}
 
 \item{parameter_mods, parameter_scale}{A term in the location or scale
 predictor, respectively.}
@@ -78,22 +89,28 @@ quadrature over their declared scale laws. This display approximation does not
 enter posterior inference. The plot omits exact singularities at zero and
 represents atoms separately.
 
-For a scale regression, \code{"log_tau_intercept"} returns the log-SD
-intercept. \code{"exp(intercept)"} and \code{"tau"} display its natural scale.
-With \code{standardized_coefficients = FALSE} the distribution includes the
-shift from centering of Gaussian slopes. For random effects, select the
-quantity by name, e.g. \code{"tau(x)"}, \code{"tau2_prop(x)"} or
-\code{"rho(intercept,x)"}. Use \code{component = "random"} to disambiguate a
-selection. Explicit independent SD priors apply to each coefficient axis. With
-several random blocks, qualify the selector, for example \code{"study:
-tau(intercept)"}. For identical independent half-normal SD laws, the squared
-root-mean-square SD has a gamma law. Prior multipliers and variance shares
-require a declared allocation. Prepare an independent plot record with
-\code{prepare_plot(x, "prior", parameter)}. The continuous curve includes its
-probability weight, while point masses appear separately. The location prior
-of a factor uses its fitted contrasts. Linear combinations of untruncated
-Normal and point laws use their exact mixture distribution. A cumulative
-weight prior uses the marginal beta law of a Dirichlet tail sum.
+For a single global scale regression, \code{"log_tau_intercept"} returns the
+log-SD intercept. \code{"exp(intercept)"} and \code{"tau"} display its
+natural scale. With \code{standardized_coefficients = FALSE} the
+distribution includes the shift from centering of Gaussian slopes. For
+random effects, select the quantity by name, e.g. \code{"tau(x)"},
+\code{"tau2_prop(x)"} or \code{"rho(intercept,x)"}. Use \code{component =
+"random"} to disambiguate a selection. Explicit independent SD priors apply
+to each coefficient axis. With several random blocks, qualify the selector,
+for example \code{"study: tau(intercept)"}. For identical independent
+half-normal SD laws, the squared root-mean-square SD has a gamma law. Prior
+multipliers and variance shares require a declared allocation. For
+component-specific scale models, select the scale by its fitted name. An
+unqualified \code{tau} does not identify a component. Prepare an independent plot
+record with \code{prepare_plot(x, "prior", parameter)}. The continuous curve
+includes its probability weight, while point masses appear separately. The
+location prior of a factor uses its fitted contrasts. Linear combinations of
+untruncated Normal and point laws use their exact mixture distribution. A
+cumulative weight prior uses the marginal beta law of a Dirichlet tail sum.
+For an ordered interaction, select a specific level combination when only
+its projection is needed. A partial sum along one ordered factor can have a
+prior even if a combination requiring partial sums along several factors is
+unavailable.
 }
 \examples{
 \dontrun{

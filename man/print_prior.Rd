@@ -40,32 +40,38 @@ predictor, respectively.}
 projects supported terms to the original predictor basis.}
 }
 \value{
-The selected law or projected components, invisibly. A weight function
-projection gives cuts and marginal summaries. Multiple terms give a named
-list.
+The selected law or projected components, invisibly. A weight
+function projection gives cuts and marginal summaries. For an analysis,
+multiple terms or a request without a term give a named list.
 }
 \description{
 Inspect a declared prior or a model term. An analysis created
 with \code{only_priors = TRUE} supports these queries before sampling.
 }
 \details{
-For a scale regression, \code{"log_tau_intercept"} returns the log-SD
-intercept. \code{"exp(intercept)"} and \code{"tau"} select its natural scale.
-With \code{standardized_coefficients = FALSE} the distribution includes the
-shift from centering of Gaussian slopes. For random effects, select the
-quantity by name, e.g. \code{"tau(x)"}, \code{"tau2_prop(x)"} or
-\code{"rho(intercept,x)"}. Use \code{component = "random"} to disambiguate a
-selection. Explicit independent SD priors apply to each coefficient axis. With
-several random blocks, qualify the selector, for example \code{"study:
-tau(intercept)"}. For identical independent half-normal SD laws, the squared
-root-mean-square SD has a gamma law. Prior multipliers and variance shares
-require a declared allocation.
+For a single global scale regression, \code{"log_tau_intercept"}
+returns the log-SD intercept. \code{"exp(intercept)"} and \code{"tau"}
+select its natural scale. With \code{standardized_coefficients = FALSE} the
+distribution includes the shift from centering of Gaussian slopes. For
+random effects, select the quantity by name, e.g. \code{"tau(x)"},
+\code{"tau2_prop(x)"} or \code{"rho(intercept,x)"}. Use \code{component =
+"random"} to disambiguate a selection. Explicit independent SD priors apply
+to each coefficient axis. With several random blocks, qualify the selector,
+for example \code{"study: tau(intercept)"}. For identical independent
+half-normal SD laws, the squared root-mean-square SD has a gamma law. Prior
+multipliers and variance shares require a declared allocation. For
+component-specific scale models, select the scale by its fitted name. An
+unqualified \code{tau} does not identify a component.
 
 To inspect the random structure as a whole, request \code{parameter = "random"}.
 Choose a component when a term appears in both location and scale. The
 arguments \code{parameter_mods} and \code{parameter_scale} are alternatives to
-\code{parameter}. When the original predictor basis is unavailable, the printed
-label identifies the fitted scale.
+\code{parameter}. Supply distinct, nonempty names through only one of these
+arguments. A conflicting component raises \code{RoBMA_component_mismatch}. The
+default prints coefficients on the fitted predictor scale. Use
+\code{standardized_coefficients = FALSE} to match the default scale of
+\code{\link[=summary.brma]{summary.brma()}}. When the original predictor basis is unavailable, the
+printed label identifies the fitted scale.
 }
 \examples{
 \dontrun{

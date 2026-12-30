@@ -1162,23 +1162,29 @@
 #' @description Inspect a declared prior or a model term. An analysis created
 #' with `only_priors = TRUE` supports these queries before sampling.
 #'
-#' @details For a scale regression, \code{"log_tau_intercept"} returns the log-SD
-#' intercept. \code{"exp(intercept)"} and \code{"tau"} select its natural scale.
-#' With \code{standardized_coefficients = FALSE} the distribution includes the
-#' shift from centering of Gaussian slopes. For random effects, select the
-#' quantity by name, e.g. \code{"tau(x)"}, \code{"tau2_prop(x)"} or
-#' \code{"rho(intercept,x)"}. Use \code{component = "random"} to disambiguate a
-#' selection. Explicit independent SD priors apply to each coefficient axis. With
-#' several random blocks, qualify the selector, for example \code{"study:
-#' tau(intercept)"}. For identical independent half-normal SD laws, the squared
-#' root-mean-square SD has a gamma law. Prior multipliers and variance shares
-#' require a declared allocation.
+#' @details For a single global scale regression, \code{"log_tau_intercept"}
+#' returns the log-SD intercept. \code{"exp(intercept)"} and \code{"tau"}
+#' select its natural scale. With \code{standardized_coefficients = FALSE} the
+#' distribution includes the shift from centering of Gaussian slopes. For
+#' random effects, select the quantity by name, e.g. \code{"tau(x)"},
+#' \code{"tau2_prop(x)"} or \code{"rho(intercept,x)"}. Use \code{component =
+#' "random"} to disambiguate a selection. Explicit independent SD priors apply
+#' to each coefficient axis. With several random blocks, qualify the selector,
+#' for example \code{"study: tau(intercept)"}. For identical independent
+#' half-normal SD laws, the squared root-mean-square SD has a gamma law. Prior
+#' multipliers and variance shares require a declared allocation. For
+#' component-specific scale models, select the scale by its fitted name. An
+#' unqualified `tau` does not identify a component.
 #'
 #' To inspect the random structure as a whole, request `parameter = "random"`.
 #' Choose a component when a term appears in both location and scale. The
 #' arguments `parameter_mods` and `parameter_scale` are alternatives to
-#' `parameter`. When the original predictor basis is unavailable, the printed
-#' label identifies the fitted scale.
+#' `parameter`. Supply distinct, nonempty names through only one of these
+#' arguments. A conflicting component raises `RoBMA_component_mismatch`. The
+#' default prints coefficients on the fitted predictor scale. Use
+#' `standardized_coefficients = FALSE` to match the default scale of
+#' [summary.brma()]. When the original predictor basis is unavailable, the
+#' printed label identifies the fitted scale.
 #'
 #' @param x Fitted analysis, prior-only analysis or declared prior.
 #'
@@ -1198,9 +1204,9 @@
 #' @param standardized_coefficients Use the fitted design coordinates. \code{FALSE}
 #' projects supported terms to the original predictor basis.
 #'
-#' @return The selected law or projected components, invisibly. A weight function
-#' projection gives cuts and marginal summaries. Multiple terms give a named
-#' list.
+#' @return The selected law or projected components, invisibly. A weight
+#' function projection gives cuts and marginal summaries. For an analysis,
+#' multiple terms or a request without a term give a named list.
 #'
 #' @seealso [plot_prior()], [prior_random()]
 #'
@@ -1251,32 +1257,49 @@ print_prior <- function(x, ...) UseMethod("print_prior")
 #' enter posterior inference. The plot omits exact singularities at zero and
 #' represents atoms separately.
 #'
-#' For a scale regression, \code{"log_tau_intercept"} returns the log-SD
-#' intercept. \code{"exp(intercept)"} and \code{"tau"} display its natural scale.
-#' With \code{standardized_coefficients = FALSE} the distribution includes the
-#' shift from centering of Gaussian slopes. For random effects, select the
-#' quantity by name, e.g. \code{"tau(x)"}, \code{"tau2_prop(x)"} or
-#' \code{"rho(intercept,x)"}. Use \code{component = "random"} to disambiguate a
-#' selection. Explicit independent SD priors apply to each coefficient axis. With
-#' several random blocks, qualify the selector, for example \code{"study:
-#' tau(intercept)"}. For identical independent half-normal SD laws, the squared
-#' root-mean-square SD has a gamma law. Prior multipliers and variance shares
-#' require a declared allocation. Prepare an independent plot record with
-#' \code{prepare_plot(x, "prior", parameter)}. The continuous curve includes its
-#' probability weight, while point masses appear separately. The location prior
-#' of a factor uses its fitted contrasts. Linear combinations of untruncated
-#' Normal and point laws use their exact mixture distribution. A cumulative
-#' weight prior uses the marginal beta law of a Dirichlet tail sum.
+#' For a single global scale regression, \code{"log_tau_intercept"} returns the
+#' log-SD intercept. \code{"exp(intercept)"} and \code{"tau"} display its
+#' natural scale. With \code{standardized_coefficients = FALSE} the
+#' distribution includes the shift from centering of Gaussian slopes. For
+#' random effects, select the quantity by name, e.g. \code{"tau(x)"},
+#' \code{"tau2_prop(x)"} or \code{"rho(intercept,x)"}. Use \code{component =
+#' "random"} to disambiguate a selection. Explicit independent SD priors apply
+#' to each coefficient axis. With several random blocks, qualify the selector,
+#' for example \code{"study: tau(intercept)"}. For identical independent
+#' half-normal SD laws, the squared root-mean-square SD has a gamma law. Prior
+#' multipliers and variance shares require a declared allocation. For
+#' component-specific scale models, select the scale by its fitted name. An
+#' unqualified `tau` does not identify a component. Prepare an independent plot
+#' record with \code{prepare_plot(x, "prior", parameter)}. The continuous curve
+#' includes its probability weight, while point masses appear separately. The
+#' location prior of a factor uses its fitted contrasts. Linear combinations of
+#' untruncated Normal and point laws use their exact mixture distribution. A
+#' cumulative weight prior uses the marginal beta law of a Dirichlet tail sum.
+#' For an ordered interaction, select a specific level combination when only
+#' its projection is needed. A partial sum along one ordered factor can have a
+#' prior even if a combination requiring partial sums along several factors is
+#' unavailable.
 #'
 #' @param x Fitted analysis, prior-only analysis or declared prior.
 #'
-#' @param ... Use `as_data = TRUE` for the numerical payload. Supply `n_points`,
-#' `prior_range` in source units, or display arguments to [draw_plot()].
+#' @param ... Use `as_data = TRUE` for the numerical payload. Supply `n_points`
+#' (an integer of at least two, default 1000), `prior_range` (two increasing
+#' finite limits in source units), or display arguments to [draw_plot()]. For a
+#' standalone PET or PEESE mechanism the range is in standard errors, starting
+#' at zero or above. Use `type = "density"` for its slope instead. For
+#' selection weights use `parameter = "omega"` and omit transformations and
+#' ranges. By default p-value bins have equal width on the plot. Set
+#' `rescale_p_values = FALSE` to preserve the cutoff spacing. For model
+#' averages, `conditional = TRUE` requests the prior given inclusion of the
+#' selected component.
 #'
 #' @param plot_type Either \code{"base"} or \code{"ggplot"}.
 #'
-#' @param parameter One or more terms. The default selects the location intercept
-#' for the automatic component.
+#' @param parameter One or more terms. The default selects the location
+#' intercept for the automatic component. With no term, the scale component
+#' selects `tau` and the bias component selects `bias`. For random effects
+#' choose one or more individual quantities. To see the full structure use
+#' `print_prior(x, parameter = "random")`.
 #'
 #' @param parameter_mods,parameter_scale A term in the location or scale
 #' predictor, respectively.
@@ -1929,12 +1952,13 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
 #'
 #' @param plot_type Graphics backend, either \code{"base"} or \code{"ggplot"}.
 #'
-#' @param ... For printing, \code{silent = TRUE} retrieves the selected law
-#' without writing to the console. Set \code{digits} to an integer from 1 through
-#' 22 for the number of significant digits in printed scalar laws. Both plots and
-#' overlays accept \code{as_data = TRUE} to prepare the numerical payload only.
-#' For plotting, supply \code{n_points}, \code{prior_range} in source units, or
-#' display arguments to \code{\link{draw_plot}}.
+#' @param ... For printing, \code{silent = TRUE} suppresses console output.
+#' Call [print_prior()] directly to retrieve the selected law. Set
+#' \code{digits} to an integer from 1 through 22 for the number of significant
+#' digits in printed scalar laws. Both plots and overlays accept \code{as_data
+#' = TRUE} to prepare the numerical payload only. For plotting, supply
+#' \code{n_points}, \code{prior_range} in source units, or display arguments to
+#' \code{\link{draw_plot}}.
 #'
 #' @return Printing returns the input invisibly. Drawing returns a base result
 #' invisibly, a ggplot or overlay, or prepared values when requested.
