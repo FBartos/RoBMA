@@ -93,7 +93,6 @@
     }
     if (!light) uncertain <- c(uncertain, "a slope of the scale has a heavy-tailed prior")
   }
-  if (isTRUE(spec$mv$singular)) .improper_prior("prior_jeffreys() needs a nonsingular sampling covariance.")
   if (!"tau" %in% improper) return(.warn_improper(uncertain))
   if (kind("tau") != "reciprocal") .improper_prior("Use prior_jeffreys(\"scale\") for the heterogeneity.")
   if (!is.null(spec$weights)) .improper_prior("The Jeffreys prior of the heterogeneity is not defined with likelihood weights. Use a proper prior.")
@@ -102,6 +101,11 @@
   }
   if (length(spec$mv$switches) || length(spec$mv$component_plan$gates)) {
     .improper_prior("The Jeffreys prior of the heterogeneity is not available if random effects can be excluded. Use a proper prior.")
+  }
+  # The prior is of the order 1 / tau at zero, where only estimates that do not
+  # satisfy the constraints of a singular covariance have no likelihood.
+  if (isTRUE(spec$mv$singular) && .redundant_directions(spec)$residual %in% Inf) {
+    .improper_prior("The posterior is improper, because the sampling covariance is singular. Use a proper prior of the heterogeneity.")
   }
   uncertain <- c(uncertain, .check_informed(spec, slope_laws))
   .warn_improper(uncertain)

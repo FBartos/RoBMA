@@ -3,32 +3,80 @@
   arms <- matrix(c(-1, 1, 0, -1, 0, 1, 0, -1, 1), 3, byrow = TRUE)
   effects <- c(.1, -.2, .3, .15, .05, -.1)
   list(y = c(arms %*% effects[1:3], arms %*% effects[4:6]), V = kronecker(diag(2), arms %*% diag(c(.02, .03, .025)) %*% t(arms)),
-       data = data.frame(id = 1:6, b = rep(c(1, 0, -1), 2), c = rep(c(0, 1, 1), 2)))
+       data = data.frame(id = 1:6, study = rep(1:2, each = 3), b = rep(c(1, 0, -1), 2), c = rep(c(0, 1, 1), 2)))
 }
 
-test_that("redundant estimates that make the posterior improper are refused", {
+test_that("redundant estimates are refused if the posterior is improper and give a warning otherwise", {
   d <- .arm_contrasts()
   half <- function(distribution, parameters) prior(distribution, parameters, list(0, Inf))
-  declare <- function(..., rows = 1:6, y = d$y, f = brma.mv) {
-    f(yi = y[rows], V = d$V[rows, rows], data = d$data[rows, ], random = ~ 1 | id, measure = "GEN", prior_unit_information_sd = 1,
+  declare <- function(..., rows = 1:6, y = d$y, f = brma.mv, random = ~ 1 | id) {
+    f(yi = y[rows], V = d$V[rows, rows], data = d$data[rows, ], random = random, measure = "GEN", prior_unit_information_sd = 1,
       standardize_continuous_predictors = FALSE, only_priors = TRUE, silent = TRUE, ...)
   }
-  refused <- function(...) expect_error(declare(...), "redundant", class = "RoBMA_input_error")
-  proper <- function(...) expect_s3_class(declare(...), "only_priors.brma")
+  refused <- function(...) expect_error(declare(...), "posterior is improper", class = "RoBMA_input_error")
+  warned <- function(...) expect_warning(expect_s3_class(declare(...), "only_priors.brma"), "redundant", class = "RoBMA_redundant_warning")
+  accepted <- function(...) expect_no_warning(expect_s3_class(declare(...), "only_priors.brma"))
   normal <- half("normal", list(0, .5))
   refused(prior_heterogeneity = normal)
   refused(prior_heterogeneity = normal, mods = ~ 0 + b + c)
   refused(prior_heterogeneity = half("cauchy", list(0, .5)))
+  refused(prior_heterogeneity = half("normal", list(.5, .2)))
+  refused(prior_heterogeneity = normal, scale = ~ b)
+  refused(prior_heterogeneity = normal, random = ~ 1 | study / id)
   # two redundant estimates, the density next to zero is of the order tau
   refused(prior_heterogeneity = prior("gamma", list(2, 5)), mods = ~ 0 + b + c)
-  proper(prior_heterogeneity = prior("gamma", list(3, 5)), mods = ~ 0 + b + c)
-  proper(prior_heterogeneity = prior("invgamma", list(1, .15)))
+  warned(prior_heterogeneity = prior("gamma", list(3, 5)), mods = ~ 0 + b + c)
+  warned(prior_heterogeneity = prior("lognormal", list(-2, 2)))
+  warned(prior_heterogeneity = prior("invgamma", list(1, .15)), random = ~ 1 | study / id)
+  warned(random = list(~ re(1 | study, name = "a"), ~ re(1 | id, name = "b")),
+         prior_heterogeneity = prior_random(a = random_block(sd = normal), b = random_block(sd = normal)))
+  # rounded estimates
+  warned(prior_heterogeneity = normal, y = round(d$y * 1.111, 2))
   # the effect explains the constraint of a single study unless it is excluded
-  proper(prior_heterogeneity = normal, rows = 1:3)
+  accepted(prior_heterogeneity = normal, rows = 1:3)
   refused(prior_heterogeneity = normal, prior_heterogeneity_null = NULL, rows = 1:3, f = BMA.mv)
+  accepted(prior_heterogeneity = normal, prior_heterogeneity_null = NULL, prior_effect_null = prior("normal", list(0, .1)), rows = 1:3, f = BMA.mv)
   # without the redundant estimates, or with estimates that are not redundant
-  proper(prior_heterogeneity = normal, rows = c(1, 2, 4, 5))
-  proper(prior_heterogeneity = normal, y = d$y + c(0, 0, .1, 0, 0, 0))
+  accepted(prior_heterogeneity = normal, rows = c(1, 2, 4, 5))
+  different <- d$y + c(0, 0, .3, 0, 0, 0)
+  accepted(prior_heterogeneity = normal, y = different)
+  # the random effect of a study does not separate duplicated estimates
+  duplicated <- function(random) {
+    brma.mv(yi = c(.1, .1, .3, .2), V = kronecker(diag(c(.02, .03)), matrix(c(1, 1, 1, 1), 2)) + diag(c(0, 0, .01, .01)),
+            data = data.frame(id = 1:4, study = c(1, 1, 2, 2)), random = random, measure = "GEN", prior_unit_information_sd = 1,
+            only_priors = TRUE, silent = TRUE)
+  }
+  expect_error(duplicated(~ 1 | study), "singular for any heterogeneity", class = "RoBMA_input_error")
+  expect_error(duplicated(~ 1 | id), "posterior is improper", class = "RoBMA_input_error")
+
+  # the Jeffreys priors
+  flat <- prior_jeffreys("location")
+  scale <- prior_jeffreys("scale")
+  refused(prior_effect = flat, prior_heterogeneity = normal)
+  refused(prior_effect = flat, prior_heterogeneity = scale)
+  refused(prior_effect = flat, prior_heterogeneity = scale, rows = 1:3)
+  accepted(prior_effect = flat, prior_heterogeneity = scale, y = different)
+})
+
+test_that("the Jeffreys prior of the heterogeneity agrees with numerical integration for a singular covariance", {
+  d <- .arm_contrasts()
+  y <- d$y + c(0, 0, .3, 0, 0, 0)
+  fit <- brma.mv(yi = y, V = d$V, data = d$data, random = ~ 1 | id, measure = "GEN", prior_unit_information_sd = 1,
+                 prior_effect = prior_jeffreys("location"), prior_heterogeneity = prior_jeffreys("scale"),
+                 sample = 6000, burnin = 1000, adapt = 1000, chains = 2, seed = 1, convergence_checks = NULL, silent = TRUE)
+  u <- seq(log(1e-3), log(300), length.out = 400)
+  value <- vapply(exp(u), function(tau) {
+    W <- solve(d$V + tau^2 * diag(6))
+    e <- eigen(d$V, symmetric = TRUE, only.values = TRUE)$values
+    mu <- sum(W %*% y) / sum(W)
+    .5 * determinant(W)$modulus[1L] - .5 * log(sum(W)) - .5 * drop(crossprod(y - mu, W %*% (y - mu))) - 5 / 2 * log(2 * pi) +
+      .5 * log(mean((tau^2 / (pmax(e, 0) + tau^2))^2))
+  }, 0)
+  p <- exp(value - max(value))
+  draws <- log(.analysis(fit)$draws[, "tau"])
+  error <- stats::sd(draws) / sqrt(posterior::ess_mean(matrix(draws, ncol = 2)))
+  expect_lt(abs(mean(draws) - sum(p * u) / sum(p)), 4 * error + .005)
+  expect_lt(abs(as.numeric(logml(add_marglik(fit))) - max(value) - log(sum(p) * diff(u)[1L])), .03)
 })
 
 test_that("the normal approximation warns at a limit of the parameter", {

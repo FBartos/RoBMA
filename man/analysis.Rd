@@ -237,7 +237,7 @@ lose a level of such an index.}
 \item{n1i, n2i}{Treated and control sample sizes when using totals instead of non-events.}
 \item{x1i, x2i, t1i, t2i}{Treated and control events and corresponding exposures for incidence rates.}
 \item{prior_baserate, prior_lograte}{Probability or log-rate prior for the common arm midpoint.}
-\item{V}{Known sampling covariance, variance vector or a \code{known_v_factor()} declaration. A singular covariance is refused if the estimates contain redundant ones that make the posterior improper, such as all pairwise contrasts of a study with several arms.}
+\item{V}{Known sampling covariance, variance vector or a \code{known_v_factor()} declaration. With a singular covariance, redundant estimates such as all pairwise contrasts of a study with several arms are refused if they make the posterior improper and give a warning otherwise.}
 \item{random}{A random formula such as \code{~1 | study} or \code{~us(1 + x | study)} or a list of intercept formulas.
 A random-only factor defaults to treatment coding. Set
 \code{random_block(contrasts = ...)} to change that block explicitly.

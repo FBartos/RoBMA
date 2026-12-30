@@ -497,7 +497,6 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   }
   latent <- if (is.null(selection)) .latent_plan(outcome$family, cluster, counts, midpoint) else
     .selection_latent(selection)
-  if (isTRUE(random$singular)) .check_redundant(y, V, design, variance, random, component_scale)
   .reference_zero_note(design, scale$design, random, component_scale, variance$priors, variance$nulls)
   controls <- list(chains = get_arg("chains", 3L), sample = get_arg("sample", 5000L),
                    burnin = get_arg("burnin", 2000L), adapt = get_arg("adapt", 500L),
@@ -519,53 +518,83 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
        averaged = averaged, has_mods = length(variables) > 0L,
        checks = get_arg("convergence_checks", set_convergence_checks()), controls = controls)
   .check_improper(spec)
+  if (isTRUE(spec$mv$singular)) .check_redundant(spec)
   if (.jeffreys_tau(spec) && !is.null(spec$V)) spec$mv$jeffreys_rank <- .jeffreys_rank(spec)
   spec
 }
 
-# The exponent of the density of an SD next to zero
-.power_at_zero <- function(law) {
-  if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, .power_at_zero, 0)))
-  if (is.null(law) || inherits(law, "structured_law") || law$distribution == "point" || law$lower > 0) return(Inf)
-  power <- diff(BayesTools::bt_log_density(law, c(1e-8, 1e-6))) / log(100)
-  if (is.finite(power)) power else Inf
-}
-
-# A singular sampling covariance fixes linear combinations of the estimates. If
-# the estimates satisfy k of them for any effects, as all pairwise contrasts of
-# a study with several arms do, the likelihood grows as tau^-k next to zero.
-.check_redundant <- function(y, V, design, variance, random, component_scale) {
-  decomposition <- eigen(V, symmetric = TRUE)
+# A singular sampling covariance fixes linear combinations of the estimates
+# without a sampling error. These are the ones in 'directions' that do not
+# depend on the effects, with the values of the estimates in 'residual'. The
+# columns of effects that are 'excluded' or fixed have a known value.
+.redundant_directions <- function(spec, excluded = character()) {
+  decomposition <- eigen(spec$V, symmetric = TRUE)
   values <- decomposition$values
   N <- decomposition$vectors[, values <= max(values) * length(values) * .Machine$double.eps * 10, drop = FALSE]
-  constant <- vapply(design$ids, function(id) {
-    is.null(variance$nulls[[id]]) && identical(variance$priors[[id]]$distribution, "point")
-  }, NA)
-  at <- vapply(design$ids[constant], function(id) variance$priors[[id]]$lower, 0)
-  y <- y - drop(design$matrix[, constant, drop = FALSE] %*% at)
-  roots <- if (length(component_scale$roots)) vapply(component_scale$roots, function(root) root$id, "")[component_scale$kernel_root] else {
-    rep(if (is.null(random$shared_sd)) "tau" else random$shared_sd, length(random$kernel))
+  ids <- spec$design$ids
+  law <- function(id) if (id %in% excluded) spec$nulls[[id]] else spec$priors[[id]]
+  known <- vapply(ids, function(id) (id %in% excluded || is.null(spec$nulls[[id]])) && identical(law(id)$distribution, "point"), NA)
+  at <- vapply(ids[known], function(id) law(id)$lower, 0)
+  X <- spec$design$matrix
+  y <- spec$y - drop(X[, known, drop = FALSE] %*% at)
+  X <- X[, !known, drop = FALSE]
+  se <- sqrt(diag(spec$V))
+  slopes <- intersect(c("PET", "PEESE"), spec$bias$kind)
+  if (length(slopes) && (!length(excluded) || all(spec$bias$kind == slopes[1L]))) {
+    X <- cbind(X, vapply(slopes, function(kind) (!spec$bias$exempt) * se^(1 + (kind == "PEESE")), y))
   }
-  # with all effects, and without those that can be excluded
-  for (free in list(!constant, !constant & !design$ids %in% names(variance$nulls))) {
-    X <- design$matrix[, free, drop = FALSE]
-    unconstrained <- if (ncol(X)) {
-      loading <- crossprod(N, X) %*% diag(1 / pmax(sqrt(colSums(X^2)), .Machine$double.xmin), ncol(X))
-      loading[abs(loading) < 1e-8] <- 0
-      loading <- qr(loading, tol = 1e-8)
-      qr.Q(loading, complete = TRUE)[, seq_len(ncol(N)) > loading$rank, drop = FALSE]
-    } else diag(ncol(N))
-    directions <- N %*% unconstrained
-    if (!ncol(directions) || max(abs(crossprod(directions, y))) > 1e-8 * max(abs(y), sqrt(diag(V)))) next
-    used <- vapply(random$kernel, function(K) max(colSums(directions * (K %*% directions))) > 1e-10 * max(abs(K)), NA)
-    order <- vapply(unique(roots[used]), function(id) {
-      1 + min(.power_at_zero(variance$priors[[id]]), .power_at_zero(variance$nulls[[id]]))
-    }, 0)
-    if (length(order) && sum(order) <= ncol(directions) + 1e-6) {
-      .invalid(paste("The posterior is improper. The sampling covariance is singular and the estimates contain redundant ones,",
-                     "such as all pairwise contrasts of a study with several arms. Remove the redundant estimates."))
+  if (ncol(X)) {
+    size <- sqrt(colSums(X^2))
+    loading <- crossprod(N, X) %*% diag(1 / ifelse(size > 0, size, 1), ncol(X))
+    loading[abs(loading) < 1e-8] <- 0
+    loading <- qr(loading, tol = 1e-8)
+    N <- N %*% qr.Q(loading, complete = TRUE)[, seq_len(ncol(N)) > loading$rank, drop = FALSE]
+  }
+  list(directions = N, residual = if (ncol(N)) max(abs(crossprod(N, y))) / mean(se) else Inf)
+}
+
+# If the estimates satisfy k constraints for any effects, as all pairwise
+# contrasts of a study with several arms do, the likelihood grows as tau^-k next
+# to zero. The posterior is improper if the density of tau does not decrease as
+# fast. Other models with (nearly) redundant estimates give a warning.
+.check_redundant <- function(spec) {
+  random <- spec$mv
+  total <- Reduce("+", lapply(random$kernel, abs))
+  if (is.null(spec$scale) && is.null(spec$component_scale)) {
+    size <- sqrt(diag(spec$V) + diag(total))
+    if (qr(t((spec$V + Reduce("+", random$kernel)) / size) / size, tol = 1e-10)$rank < length(spec$y)) {
+      .invalid(paste("The covariance of the estimates is singular for any heterogeneity.",
+                     "Remove redundant estimates or add a random effect of each estimate."))
     }
   }
+  nullable <- Filter(function(id) identical(spec$nulls[[id]]$distribution, "point"), spec$design$ids)
+  subsets <- if (length(nullable) > 8L) list(character(), nullable) else {
+    lapply(seq_len(2^length(nullable)) - 1L, function(k) nullable[bitwAnd(k, 2L^(seq_along(nullable) - 1L)) > 0L])
+  }
+  states <- lapply(subsets, .redundant_directions, spec = spec)
+  id <- if (is.null(random$shared_sd)) "tau" else random$shared_sd
+  order <- if (is.null(spec$component_scale)) min(.zero_order(spec$priors[[id]]), .zero_order(spec$nulls[[id]])) else Inf
+  improper <- function(state) {
+    if (state$residual > 1e-9) return(FALSE)
+    covariance <- crossprod(state$directions, Reduce("+", random$kernel) %*% state$directions)
+    k <- sum(eigen(covariance, symmetric = TRUE, only.values = TRUE)$values > 1e-8 * max(total))
+    k > 0 && order <= k
+  }
+  advice <- "The sampling covariance is singular and the estimates contain redundant ones, such as all pairwise contrasts of a study with several arms."
+  if (improper(states[[1L]]) || improper(states[[length(states)]])) {
+    .invalid(paste("The posterior is improper.", advice, "Remove the redundant estimates."))
+  }
+  if (any(vapply(states, function(state) state$residual < .1, NA))) {
+    warning(warningCondition(paste(advice, "The heterogeneity can collapse to zero. Remove the redundant estimates."),
+                             class = c("RoBMA_redundant_warning", "simpleWarning"), call = NULL))
+  }
+}
+
+# The order of the prior probability of an SD below a small value
+.zero_order <- function(law) {
+  if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, .zero_order, 0)))
+  if (is.null(law) || inherits(law, "structured_law")) return(Inf)
+  if (.improper_law(law)) 0 else .law_zero_order(law)
 }
 
 # Model-averaged analyses need separate null and alternative priors, which

@@ -583,7 +583,7 @@
       if (null_at_boundary) {
         warnings <- c(warnings, paste0(
           "The normal approximation can be inaccurate at a limit of the parameter. ",
-          "Use density_method = \"KDE\" or \"qCMDE\"."
+          if (inherits(a, "scalar_posterior")) "Use density_method = \"KDE\"." else "Use density_method = \"qCMDE\"."
         ))
       }
       log_density <- log(mean(active)) + stats::dnorm(threshold, mean(x), stats::sd(x), log = TRUE)
