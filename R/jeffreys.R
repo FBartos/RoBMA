@@ -410,8 +410,8 @@
   if (isTRUE(a$mv$singular) && (bias || is.null(target$cases))) {
     weights <- if (bias) setNames(1, names(target$weights)[1L]) else target$weights[target$weights != 0]
     if (.improper_redundancy(a, list(weights = weights, value = value))) {
-      .invalid(paste("The Bayes factor is not defined. The posterior of the null hypothesis is improper, because the sampling covariance is singular",
-                     "and the estimates satisfy the null hypothesis without heterogeneity."))
+      .improper_prior(paste("The Bayes factor is not defined. The posterior of the null hypothesis is improper, because the sampling covariance is singular",
+                            "and the estimates satisfy the null hypothesis without heterogeneity."))
     }
   }
   if (!.jeffreys_tau(a)) return(invisible(NULL))
