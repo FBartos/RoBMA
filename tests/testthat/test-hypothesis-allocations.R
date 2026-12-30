@@ -185,6 +185,39 @@ test_that("the name of a random effect does not change the meaning of its quanti
   }
 })
 
+test_that("the names of a formula, another random effect or a moderator do not change a quantity", {
+  d <- data.frame(y = rep(c(.10, -.12, .11, -.10), each = 3L), f = factor(rep(c("a", "b", "c"), 4L)), x = rep(-1:1, 4L), study = rep(1:4, each = 3L),
+                  obs = 1:12, g = rep(1:2, 6L), region = rep(c(-1, 2, -1, 1), each = 3L), rho = rep(c(0, 1, 2, 1, -1, 0), 2L))
+  fit <- function(random, fn = BMA.mv, ...) fn(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", random = random, ..., sample = 200L, adapt = 500L,
+                                               burnin = 100L, chains = 1L, convergence_checks = NULL, seed = 35L, silent = TRUE)
+  conditional <- function(fit) `dimnames<-`(unclass(as_draws_matrix(fit, include_auxiliary = TRUE, conditional = TRUE)), NULL)
+  nested <- lapply(c("trial", "trial: rho"), function(name) {
+    fit(setNames(list(~ hcs(f | study), ~ 1 | g/obs), c(name, "replicate")), prior_heterogeneity = list(prior("point", list(0)), prior("point", list(.14))))
+  })
+  expect_equal(conditional(nested[[2L]]), conditional(nested[[1L]]))
+  expect_equal(summary(nested[[2L]], conditional = TRUE)$estimates_conditional$rows$role, summary(nested[[1L]], conditional = TRUE)$estimates_conditional$rows$role)
+  # One name starts with the other.
+  pairs <- lapply(c("other", "trial: rho(study)"), function(name) fit(setNames(list(~ us(1 + x | study), ~ us(1 + x | g)), c("trial", name))))
+  expect_equal(conditional(pairs[[2L]]), conditional(pairs[[1L]]))
+  expect_identical(summary(pairs[[2L]])$estimates$rows$parameter, sub("other", "trial: rho(study)", summary(pairs[[1L]])$estimates$rows$parameter, fixed = TRUE))
+  # Levels that look like a quantity
+  levels(d$f) <- c("a", "b: rho(1)", "c: tau(1)")
+  labelled <- fit(list(trial = ~ hcs(f | study), replicate = ~ 1 | g/obs), prior_heterogeneity = list(prior("point", list(0)), prior("point", list(.14))))
+  expect_equal(conditional(labelled), conditional(nested[[1L]]))
+  # Separate SDs of a random effect
+  half <- prior("normal", list(0, .3), list(0, Inf))
+  separate <- lapply(c("trial", "trial[site]"), function(name) {
+    fit(setNames(list(~ us(1 + x | study), ~ 1 | obs), c(name, "obs")), brma.mv, prior_heterogeneity = prior_random(sd = half))
+  })
+  expect_equal(summary(separate[[2L]])$estimates$rows$role, summary(separate[[1L]])$estimates$rows$role)
+  # The interaction region:rho is not the correlation of an allocation 'region'.
+  root <- random_variance_allocation("region", terms = c("study", "obs"), sd = prior("uniform", list(0, .3)))
+  crossed <- fit(list(study = ~ 1 | study, obs = ~ 1 | obs), brma.mv, mods = ~ region * rho, prior_heterogeneity = prior_random(allocation = root))
+  for (type in c("posterior", "diagnostic")) {
+    expect_equal(prepare_plot(crossed, type, "region:rho")$payload, prepare_plot(crossed, type, "region:rho", component = "mods")$payload)
+  }
+})
+
 test_that("random effects can have names with brackets", {
   d <- data.frame(y = rep(c(.10, -.12, .11, -.10), each = 3L), x = rep(-1:1, 4L), study = rep(1:4, each = 3L), obs = 1:12, g = rep(1:2, 6L))
   fit <- function(random) BMA.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", random = random, sample = 200L, adapt = 500L,
@@ -209,7 +242,9 @@ test_that("random effects can have names with brackets", {
     allocated <- brma.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", random = list(study = ~ us(1 + x | study), obs = ~ 1 | obs),
                          prior_heterogeneity = prior_random(allocation = root), sample = 200L, adapt = 500L, burnin = 100L, chains = 1L,
                          convergence_checks = NULL, seed = 35L, silent = TRUE)
-    expect_false(is.null(prepare_plot(allocated, "posterior", total, component = "random", prior = TRUE)$payload$prior))
+    for (component in c("auto", "random")) {
+      expect_false(is.null(prepare_plot(allocated, "posterior", total, component = component, prior = TRUE)$payload$prior))
+    }
   }
 })
 
