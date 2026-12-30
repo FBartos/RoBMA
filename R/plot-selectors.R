@@ -299,6 +299,9 @@
 .random_gate <- function(a, quantity) {
   loc <- .component_scale_local_map(a)
   if (quantity %in% names(loc)) return(loc[[quantity]]$root$id)
+  if (!is.null(a$component_scale) && quantity %in% names(.allocation_axis(a)$selectors)) {
+    return(.allocation_axis(a)$selectors[[quantity]]$sd)
+  }
   block <- .block_label(a, quantity)
   if (!is.null(block)) return(.scale_event(a, block$key))
   ref <- .parse_parameter_ref(quantity)
@@ -366,6 +369,99 @@
   point & (fixed == 0 | .fixed_origin(a, root$design, standardized))
 }
 
+# The blocks of a quantity of an allocation tree, and those that its share divides by.
+.selector_blocks <- function(tree, definition) {
+  paths <- tree$path[definition$keys]
+  below <- function(prefix) {
+    names(paths)[vapply(paths, function(path) {
+      length(path) >= length(prefix) && all(vapply(seq_along(prefix), function(i) {
+        identical(path[[i]]$id, prefix[[i]]$id) && identical(path[[i]]$index, prefix[[i]]$index)
+      }, NA))
+    }, NA)]
+  }
+  list(own = below(definition$path), all = if (definition$proportion && definition$local) below(definition$path[-length(definition$path)]) else names(paths))
+}
+
+# The draws of a quantity of an allocation tree that are included, fixed and defined.
+.allocation_state <- function(a, parameter, standardized) {
+  defined <- rep(TRUE, nrow(a$draws))
+  tree <- .allocation_axis(a)
+  definition <- tree$selectors[[parameter]]
+  blocks <- .selector_blocks(tree, definition)
+  target <- tryCatch(.allocation_cases(a, tree, parameter),
+                     RoBMA_density_method_unavailable = function(e) NULL)
+  if (!is.null(target)) {
+    proj_all <- tryCatch(.scalar_projection(a, target, conditional = FALSE),
+                         RoBMA_density_method_unavailable = function(e) NULL)
+    proj_inc <- tryCatch(.scalar_projection(a, target, conditional = TRUE),
+                         RoBMA_density_method_unavailable = function(e) NULL)
+    include <- if (is.null(proj_inc)) rep(FALSE, nrow(a$draws)) else proj_inc$event
+    atom <- rep(TRUE, nrow(a$draws))
+    if (!is.null(proj_all)) {
+      atom[proj_all$event] <- as.logical(proj_all$atom)
+      defined <- proj_all$event
+    } else {
+      defined[] <- FALSE
+    }
+  } else {
+    if (definition$proportion) {
+      include <- .share_active(a, blocks$own, blocks$all)
+      atom <- !include
+    } else {
+      include <- .block_active(a, blocks$own)
+      sd <- .point_state(a, definition$sd)
+      # A complete split has the fixed variance of its root if all paths have the same multiplier.
+      complete <- rep(setequal(blocks$own, blocks$all) && length(unique(.path_multipliers(tree, blocks$all))) == 1L, nrow(a$draws))
+      for (key in blocks$all) complete <- complete & .block_active(a, key)
+      atom <- !include | !is.na(sd) & (sd == 0 | complete)
+    }
+  }
+  # Slopes of a continuous predictor move every SD but zero.
+  if (!is.null(a$scale) && !definition$proportion) {
+    sd <- .point_state(a, definition$sd)
+    zero <- !.block_active(a, blocks$own) | !is.na(sd) & sd == 0
+    atom <- zero | atom & .fixed_origin(a, a$scale, standardized)
+  }
+  list(included = include, atom = atom, defined = defined)
+}
+
+# The range of the continuous part of a quantity of an allocation tree.
+.selector_bounds <- function(a, parameter, definition, standardized) {
+  if (definition$proportion) return(c(0, 1))
+  if (.scale_shifted(a, standardized)) return(c(0, Inf))
+  tree <- .allocation_axis(a)
+  blocks <- .selector_blocks(tree, definition)
+  multipliers <- .path_multipliers(tree, blocks$own)
+  laws <- unlist(lapply(Filter(Negate(is.null), list(a$priors[[definition$sd]], a$nulls[[definition$sd]])), function(law) {
+    if (inherits(law, "bt_mixture")) law$laws else list(law)
+  }), recursive = FALSE)
+  # An SD of zero is a spike.
+  laws <- Filter(function(law) law$upper > 0, laws)
+  if (!length(laws)) return(c(0, Inf))
+  own <- Filter(function(axis) definition$root %in% c(axis$id, vapply(axis$prefix, `[[`, "", "id")), tree$axes)
+  whole <- setequal(blocks$own, blocks$all) && !any(nzchar(unlist(lapply(own, `[[`, "gates"))))
+  bounds <- c(if (whole) min(vapply(laws, `[[`, 0, "lower")) * sqrt(min(multipliers)) else 0,
+              max(vapply(laws, `[[`, 0, "upper")) * sqrt(max(multipliers)))
+  if (grepl("(^|: )tau2", parameter)) bounds^2 else bounds
+}
+
+# The draws of a quantity of an allocation tree.
+.selector_display <- function(a, parameter, definition, standardized) {
+  value <- .random_quantities(a, standardized)
+  value <- if (parameter %in% colnames(value)) value[, parameter] else {
+    blocks <- .selector_blocks(.allocation_axis(a), definition)
+    variances <- .block_variances(a, .intercept_scales(a, standardized))
+    colnames(variances) <- names(a$mv$blocks)
+    own <- rowSums(variances[, blocks$own, drop = FALSE])
+    total <- rowSums(variances[, blocks$all, drop = FALSE])
+    if (definition$proportion) ifelse(total == 0, NA_real_, own / total) else if (grepl("(^|: )tau2", parameter)) own else sqrt(own)
+  }
+  state <- .allocation_state(a, parameter, standardized)
+  list(values = matrix(value, ncol = 1L, dimnames = list(NULL, parameter)), labels = parameter,
+       atom = matrix(state$atom, ncol = 1L), included = matrix(state$included, ncol = 1L),
+       defined = state$defined & !is.na(value), bounds = list(.selector_bounds(a, parameter, definition, standardized)))
+}
+
 .component_display <- function(a, parameter, standardized) {
   roots <- a$component_scale$roots
   keys <- names(a$mv$blocks)
@@ -393,6 +489,10 @@
     return(list(values = matrix(val, ncol = 1L, dimnames = list(NULL, entry$public_label)),
                 labels = entry$public_label, atom = matrix(at, ncol = 1L),
                 included = matrix(inc, ncol = 1L), defined = !is.na(val), bounds = list(c(0, Inf))))
+  }
+  selector <- .allocation_axis(a)$selectors[[parameter]]
+  if (!is.null(selector)) {
+    return(.selector_display(a, parameter, selector, standardized))
   }
   zero <- fixed <- active <- matrix(FALSE, n, length(roots))
   for (j in seq_along(roots)) {
@@ -542,6 +642,8 @@
   if (!is.null(a$component_scale)) return(.component_display(a, parameter, standardized))
   coordinates <- .cluster_variances(a, .random_quantities(a, standardized))
   parameter <- .random_column(a, parameter, colnames(coordinates))
+  selector <- .allocation_axis(a)$selectors[[parameter]]
+  if (!is.null(selector) && !parameter %in% colnames(coordinates)) return(.selector_display(a, parameter, selector, standardized))
   .plot_require(parameter %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
   value <- coordinates[, parameter, drop = FALSE]
   defined <- !is.na(value[, 1L])
@@ -556,7 +658,8 @@
   multiplier <- ref$family == "multiplier"
   total_correlation <- ref$family == "correlation_total"
   correlation <- total_correlation || ref$family == "correlation"
-  limit <- if (proportion || total_correlation) c(0, 1) else if (correlation) c(-1, 1) else c(0, Inf)
+  limit <- if (proportion || total_correlation) c(0, 1) else if (correlation) c(-1, 1) else
+    if (is.null(selector)) c(0, Inf) else .selector_bounds(a, parameter, selector, standardized)
   if (!is.null(a$scale) && any(fixed & !zero) && !proportion && !correlation && !multiplier) {
     atom <- fixed <- zero | fixed & .fixed_origin(a, a$scale, standardized)
   }
@@ -580,41 +683,10 @@
       multipliers <- vapply(paths, function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
       atom <- counts == 0L | zero | (fixed & counts == ncol(active) & length(unique(multipliers)) == 1L)
     } else if (!is.null(.allocation_axis(a)$selectors[[parameter]])) {
-      tree <- .allocation_axis(a)
-      target <- tryCatch(.allocation_cases(a, tree, parameter),
-                         RoBMA_density_method_unavailable = function(e) NULL)
-      if (!is.null(target)) {
-        proj_all <- tryCatch(.scalar_projection(a, target, conditional = FALSE),
-                             RoBMA_density_method_unavailable = function(e) NULL)
-        proj_inc <- tryCatch(.scalar_projection(a, target, conditional = TRUE),
-                             RoBMA_density_method_unavailable = function(e) NULL)
-        include <- if (is.null(proj_inc)) rep(FALSE, nrow(a$draws)) else proj_inc$event
-        atom <- rep(TRUE, nrow(a$draws))
-        if (!is.null(proj_all)) {
-          atom[proj_all$event] <- as.logical(proj_all$atom)
-          defined <- defined & proj_all$event
-        } else {
-          defined[] <- FALSE
-        }
-      } else {
-        def <- tree$selectors[[parameter]]
-        match_prefix <- function(p, pref) {
-          length(p) >= length(pref) && all(vapply(seq_along(pref), function(i) {
-            identical(p[[i]]$id, pref[[i]]$id) && identical(p[[i]]$index, pref[[i]]$index)
-          }, logical(1L)))
-        }
-        tgt_keys <- names(paths)[vapply(paths, match_prefix, logical(1L), pref = def$path)]
-        if (proportion) {
-          den_keys <- if (def$local) {
-            names(paths)[vapply(paths, match_prefix, logical(1L), pref = def$path[-length(def$path)])]
-          } else names(paths)
-          include <- .share_active(a, tgt_keys, den_keys)
-          atom <- !include
-        } else {
-          include <- .block_active(a, tgt_keys)
-          atom <- !include | zero
-        }
-      }
+      state <- .allocation_state(a, parameter, standardized)
+      include <- state$included
+      atom <- state$atom
+      defined <- defined & state$defined
     } else .unsupported("A derived covariance coefficient on this allocation tree")
   } else if (is.null(plan) && (key %in% names(a$mv$blocks) || key %in% c("within", "between"))) {
     ids <- if (!is.null(a$cluster) && is.null(a$mv)) c("within", "between") else names(a$mv$blocks)
@@ -736,36 +808,31 @@
   out
 }
 
+# 'level' selects levels of a factor. Only their priors are projected.
 .plot_prior_overlay <- function(object, parameter, conditional, standardized, component = NULL,
-                                cover_range = NULL) {
+                                cover_range = NULL, level = NULL) {
   a <- .analysis(object)
   comp <- if (is.null(component)) attr(parameter, "component", exact = TRUE) else component
   parameter <- as.character(parameter)
-  if (identical(comp, "mods")) {
-    return(.prior_panel(object, parameter, list(conditional = conditional,
-                                                standardized_coefficients = standardized,
-                                                component = "mods"),
-                        cover_range = cover_range))
+  if (parameter == "omega" && !identical(comp, "mods")) return(.factor_series(.omega_prior(a, conditional), a, parameter, level, FALSE))
+  own <- if (!is.null(level)) .factor_levels(a, parameter, level)
+  overlay <- function(parameter, component) {
+    panel <- .prior_panel(object, parameter, list(conditional = conditional, standardized_coefficients = standardized,
+                                                  component = component, rows = own$index),
+                          cover_range = cover_range)
+    if (is.null(level)) return(panel)
+    panel$levels <- own$levels[own$index]
+    panel$individual <- FALSE
+    panel
   }
-  if (parameter == "omega") return(.omega_prior(a, conditional))
-  if (!is.null(.scale_reference(a, parameter))) {
-    return(.prior_panel(object, parameter, list(component = "scale", conditional = conditional,
-                                               standardized_coefficients = standardized),
-                        cover_range = cover_range))
-  }
-  if (parameter == "log_tau_intercept") {
-    return(.prior_panel(object, parameter, list(component = "scale", conditional = conditional,
-                                               standardized_coefficients = standardized),
-                        cover_range = cover_range))
-  }
+  if (identical(comp, "mods")) return(overlay(parameter, "mods"))
+  if (!is.null(.scale_reference(a, parameter)) || parameter == "log_tau_intercept") return(overlay(parameter, "scale"))
   if (parameter == "tau" && length(.analysis(object, allow_prior = TRUE)$mv$switches)) parameter <- "tau_total"
   scale <- startsWith(parameter, "scale:")
   if (scale) parameter <- substring(parameter, 7L)
   resolved_comp <- if (scale) "scale" else if (identical(comp, "bias") || parameter %in% c("PET","PEESE","omega")) "bias" else
     if (identical(comp, "random") || (parameter == "rho" && .has_random_rho(a)) || .random_coordinate(parameter, a)) "random" else
       if (parameter == "tau") "auto" else "mods"
-  .prior_panel(object, parameter, list(conditional = conditional, standardized_coefficients = standardized,
-                                      component = resolved_comp),
-               cover_range = cover_range)
+  overlay(parameter, resolved_comp)
 }
 

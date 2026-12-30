@@ -100,8 +100,10 @@
   if (!component %in% c("auto", "random")) .invalid("Use the random component for a block coefficient.")
   plan <- a$mv$components[[block$index]]
   aggregate <- block$field %in% c("tau", "tau2", "tau_common", "tau2_common")
+  # The SD of an allocated block comes from its tree.
+  own_scale <- !is.null(a$component_scale) && !.is_allocated(a, block$index)
   # The SD of the block is the root of its own scale, unless its axes have separate SDs.
-  own_root <- aggregate && !is.null(a$component_scale) && !length(.effect_plan(a, block$index)$axis_ids)
+  own_root <- aggregate && own_scale && !length(.effect_plan(a, block$index)$axis_ids)
   if (aggregate && .mean_variance_anchor(a, block$index)) {
     block$field <- paste0(sub("_common$", "", block$field), "_common")
   }
@@ -122,7 +124,7 @@
       .invalid("The named random intercept block has no such coefficient.")
     }
     variance <- startsWith(block$field, "tau2")
-    if (!is.null(a$component_scale)) {
+    if (own_scale) {
       root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
       target <- .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
       if (length(root$blocks) > 1L) {
@@ -152,7 +154,7 @@
   }
   axis <- .allocation_axis(a)
   cond_text <- NULL
-  if (!is.null(a$component_scale)) {
+  if (own_scale) {
     root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
     if (length(root$blocks) != 1L) .unsupported("A coefficient SD with a shared component scale")
     source <- .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
@@ -206,7 +208,7 @@
     if (key == "tau2_prop") {
       branch <- .scalar_case(local$id, local$law, rows, 1)
       branch$allocation <- local
-      if (!is.null(a$component_scale)) {
+      if (own_scale) {
         rid <- root$id
         pub_root <- .scale_root_label(a, root)
         m_r <- if (rid %in% names(a$model$inclusion)) a$model$inclusion[[rid]] else 1
@@ -243,7 +245,7 @@
       on <- vapply(cases, function(s) isTRUE(s$include), NA)
       event <- Reduce("|", lapply(cases[on], `[[`, "rows"), logical(length(cases[[1L]]$rows)))
       branch <- .multiplier_cases(multiplier, local, event, sum(vapply(cases[on], `[[`, 0, "probability")))
-      if (!is.null(a$component_scale)) cond_text <- if (!all(on)) paste0("inclusion of ", .scale_root_label(a, root))
+      if (own_scale) cond_text <- if (!all(on)) paste0("inclusion of ", .scale_root_label(a, root))
     }
     cases <- if (key == "tau2_prop") list(branch) else branch
   }
@@ -300,7 +302,7 @@
       if (length(root$axis_ids)) next
       labels <- c(labels, root$id, paste0("log_", root$id, "_intercept"))
     }
-    cs_loc <- unique(vapply(.component_scale_local_map(a), `[[`, "", "public_label"))
+    cs_loc <- c(names(tree$selectors), unique(vapply(.component_scale_local_map(a), `[[`, "", "public_label")))
     return(unique(c(labels, cs_loc, .axis_fields(a, plan), c(names(.cpc_labels(plan)), .exchangeable_labels(plan)), .rotation_labels(a),
                     .block_catalog(a), intersect(c("PET","PEESE"), a$bias$kind))))
   }

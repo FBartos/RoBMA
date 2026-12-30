@@ -1,9 +1,13 @@
 # Compile a scalar selector from the same declared paths as the fitted
 # covariance. A step refers to one member of a Dirichlet split. Never infer
 # its sibling set, parent or inclusion event from posterior values.
+# Separate allocations have one tree each. Their selectors carry the SD that
+# is divided and the blocks of their tree.
 .allocation_axis <- function(a) {
   path <- a$mv$component_plan$paths
-  if (!length(path) || !is.null(a$component_scale)) return(NULL)
+  separate <- Filter(function(root) isTRUE(root$allocated), a$component_scale$roots)
+  if (!length(path) || !is.null(a$component_scale) && !length(separate)) return(NULL)
+  if (length(separate)) path <- path[unlist(lapply(separate, `[[`, "blocks"), use.names = FALSE)]
   mv <- a$mv
   axes <- list()
   for (key in names(path)) {
@@ -55,23 +59,31 @@
                                local = local, global = global)
   }
   root <- names(axes)[1L]
-  add("tau_total", list(), root, global = TRUE)
-  add("tau2_total", list(), root, global = TRUE)
+  if (!length(separate)) {
+    add("tau_total", list(), root, global = TRUE)
+    add("tau2_total", list(), root, global = TRUE)
+  }
+  # A share of all random effects needs one SD that is divided among them. With
+  # separate allocations it is the share of the allocation, and named by it.
+  share <- function(label, steps) {
+    owner <- if (length(separate)) paste0(axes[[steps[[1L]]$id]]$name, ": ")
+    add(paste0(owner, "tau2_prop(", label, ")"), steps, proportion = TRUE, global = TRUE)
+  }
   for (key in names(path)) {
-    for (field in c("tau", "tau2", "tau2_prop")) {
-      add(paste0(field, "(", key, ")"), path[[key]], proportion = field == "tau2_prop",
-          global = field == "tau2_prop")
-    }
+    for (field in c("tau", "tau2")) add(paste0(field, "(", key, ")"), path[[key]])
+    share(key, path[[key]])
   }
   for (entry in axes) {
     if (!is.null(entry$name)) {
+      # The names of a separate allocation refer to the variance of its blocks.
+      realized <- length(separate) > 0L && !length(entry$prefix)
       for (field in c("tau_total", "tau2_total")) {
-        add(paste0(entry$name, ": ", field), entry$prefix, entry$id)
+        add(paste0(entry$name, ": ", field), entry$prefix, entry$id, global = realized)
       }
       for (j in seq_along(entry$labels)) {
         step <- list(id = entry$id, index = j)
         add(paste0(entry$name, ": tau2_prop(", entry$labels[j], ")"),
-            c(entry$prefix, list(step)), proportion = TRUE, local = TRUE)
+            c(entry$prefix, list(step)), proportion = TRUE, local = !realized, global = realized)
       }
     }
     # Expose an intermediate or named parent without confusing it with
@@ -87,13 +99,18 @@
         }, logical(1L)))
       }, logical(1L))]
       child_total <- if (length(child_ids) == 1L) child_ids[1L] else NULL
-      for (field in c("tau", "tau2", "tau2_prop")) {
-        add(paste0(field, "(", label, ")"), full_path,
-            total = if (field == "tau2_prop") NULL else child_total,
-            proportion = field == "tau2_prop", global = field == "tau2_prop")
-      }
+      for (field in c("tau", "tau2")) add(paste0(field, "(", label, ")"), full_path, total = child_total)
+      if (!length(separate) || length(full_path) > 1L) share(label, full_path)
     }
   }
+  top <- function(id) if (length(axes[[id]]$prefix)) axes[[id]]$prefix[[1L]]$id else id
+  owner <- vapply(path, function(steps) steps[[1L]]$id, "")
+  sd <- vapply(separate, function(root) root$id, "")
+  names(sd) <- vapply(separate, function(root) owner[[root$blocks[1L]]], "")
+  selectors <- lapply(selectors, function(x) {
+    id <- if (length(x$path)) top(x$path[[1L]]$id) else top(x$total)
+    c(x, list(root = id, keys = names(path)[owner == id], sd = if (length(separate)) sd[[id]] else "tau"))
+  })
   list(path = path, axes = axes, root = root, selectors = selectors)
 }
 
@@ -110,6 +127,7 @@
 }
 
 .gate_display_name <- function(a, g) {
+  for (root in a$component_scale$roots) if (identical(root$id, g)) return(.scale_root_label(a, root))
   if (identical(g, "tau")) return("tau")
   if (identical(g, "rho")) return("rho")
   lbl <- if (!is.null(a$mv)) .gate_label(a$mv, g) else g
@@ -206,7 +224,7 @@
   out <- list()
   for (r_idx in seq_along(roots)) {
     root <- roots[[r_idx]]
-    if (length(root$blocks) <= 1L) next
+    if (length(root$blocks) <= 1L || isTRUE(root$allocated)) next
     sub_keys <- root$blocks
     sub_idx <- match(sub_keys, keys)
     pub_lbl <- .scale_root_label(a, root)
@@ -306,6 +324,17 @@
   target
 }
 
+# The products of the scale multipliers above the blocks of an allocation tree
+.path_multipliers <- function(tree, keys = names(tree$path)) {
+  vapply(tree$path[keys], function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
+}
+
+# Whether the total of the random effects is the SD that an allocation divides
+.total_is_root <- function(a) {
+  tree <- .allocation_axis(a)
+  is.null(tree) || all(.path_multipliers(tree) == 1)
+}
+
 .allocation_cases <- function(a, tree, selector) {
   definition <- tree$selectors[[selector]]
   if (is.null(definition)) .invalid("Unknown variance allocation target.")
@@ -313,45 +342,18 @@
   prop <- definition$proportion
   steps <- definition$path
   terminal <- definition$total
-  root <- tree$root
-  if (definition$global) {
-    dimensions <- vapply(tree$path, function(path) prod(vapply(path, function(s) s$multiplier, 0)), 0)
-    # Sums of shares over a partition are beta distributed. A partially
-    # removed descendant changes the denominator by a random amount.
-    child_gate <- any(vapply(axes[setdiff(names(axes), root)], function(x) any(nzchar(x$gates)), logical(1)))
-    if (length(unique(dimensions)) != 1L || child_gate) {
-      .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
-    }
-  } else if (prop && definition$local && length(steps)) {
-    # A local split on an intermediate parent also requires its strict
-    # descendants not to carry lower-level gates that alter realized variances.
-    split_id <- steps[[length(steps)]]$id
-    split_pref <- steps[-length(steps)]
-    desc_gate <- any(vapply(axes, function(ax) {
-      if (identical(ax$id, split_id) || length(ax$prefix) <= length(split_pref)) return(FALSE)
-      same_anc <- all(vapply(seq_along(split_pref), function(k) {
-        identical(ax$prefix[[k]]$id, split_pref[[k]]$id) &&
-          identical(ax$prefix[[k]]$index, split_pref[[k]]$index)
-      }, logical(1L)))
-      same_anc && identical(ax$prefix[[length(split_pref) + 1L]]$id, split_id) && any(nzchar(ax$gates))
-    }, logical(1L)))
-    if (desc_gate) {
-      .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
-    }
-  } else if (!is.null(terminal)) {
-    # A parent subtotal cannot ignore lower-level gates below its immediate split.
-    term_pref <- axes[[terminal]]$prefix
-    desc_gate <- any(vapply(axes, function(ax) {
-      if (identical(ax$id, terminal) || length(ax$prefix) <= length(term_pref)) return(FALSE)
-      same_anc <- all(vapply(seq_along(term_pref), function(k) {
-        identical(ax$prefix[[k]]$id, term_pref[[k]]$id) &&
-          identical(ax$prefix[[k]]$index, term_pref[[k]]$index)
-      }, logical(1L)))
-      same_anc && identical(ax$prefix[[length(term_pref) + 1L]]$id, terminal) && any(nzchar(ax$gates))
-    }, logical(1L)))
-    if (desc_gate) {
-      .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
-    }
+  root <- definition$root
+  sd <- definition$sd
+  # A sum of shares is beta distributed. Different scale paths and gates below
+  # the quantity change its variance, or that of its split, by a random amount.
+  blocks <- .selector_blocks(tree, definition)
+  dimensions <- .path_multipliers(tree, if (prop) blocks$all else blocks$own)
+  split <- if (definition$global) root else if (prop) steps[[length(steps)]]$id else terminal
+  child_gate <- !is.null(split) && any(vapply(axes, function(axis) {
+    split %in% vapply(axis$prefix, `[[`, "", "id") && any(nzchar(axis$gates))
+  }, NA))
+  if (length(unique(dimensions)) != 1L || child_gate) {
+    .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
   }
   # Collect only gates that actually affect this target: ancestor sibling gates
   # outside a local split (or outside an SD under gate_action = 'remove') are excluded.
@@ -367,7 +369,7 @@
     gate_list <- c(gate_list, axes[[terminal]]$gates)
   }
   gates <- unique(gate_list[nzchar(gate_list)])
-  if (!is.null(a$nulls$tau)) gates <- c(gates, "tau")
+  if (!is.null(a$nulls[[sd]])) gates <- c(gates, sd)
   if (length(gates) > 12L) .density_stop("More than 4096 allocation states require a smaller target.", kind = "method")
   inclusion <- a$model$inclusion[gates]
   zero <- prior("point", list(0))
@@ -382,13 +384,13 @@
     rows <- if (is.null(a$draws)) logical() else if (!length(gates)) rep(TRUE, nrow(a$draws)) else {
       rowSums(sweep(a$events[, gates, drop = FALSE], 2L, on, "!=")) == 0L
     }
-    included <- !"tau" %in% gates || "tau" %in% enabled
-    law <- if (included) a$priors$tau else a$nulls$tau
+    included <- !sd %in% gates || sd %in% enabled
+    law <- if (included) a$priors[[sd]] else a$nulls[[sd]]
     sub_laws <- if (inherits(law, "bt_mixture")) law$laws else list(law)
     sub_probs <- if (inherits(law, "bt_mixture")) law$probability else 1
     law_has_zero <- inherits(law, "bt_mixture") && any(vapply(sub_laws, function(l) l$upper == 0, logical(1L)))
     choice_vec <- if (inherits(law, "bt_mixture") && !is.null(a$draws)) {
-      .mixture_choice(a, "tau", included)
+      .mixture_choice(a, sd, included)
     } else NULL
     Filter(Negate(is.null), lapply(seq_along(sub_laws), function(m) {
       sub_law <- sub_laws[[m]]
@@ -396,7 +398,7 @@
       sub_rows <- if (!is.null(choice_vec) && length(rows)) rows & (choice_vec == m) else rows
       if (prop && sub_law$upper == 0) return(NULL)
       value <- if (prop) prior("point", list(1)) else sub_law
-      multiplier <- if (definition$global && !prop) dimensions[1L] else 1
+      multiplier <- if (prop) 1 else dimensions[[1L]]
       shares <- list()
       positive <- TRUE
       for (j in seq_along(steps)) {
@@ -410,7 +412,6 @@
           break
         }
         if (prop && definition$local && j < length(steps)) next
-        if (!prop) multiplier <- multiplier * axis$multiplier
         normalize <- axis$redistribute || (prop && (definition$local || step$id == root))
         subset <- if (normalize) which(active) else seq_along(active)
         if (length(subset) > 1L) {
@@ -421,7 +422,6 @@
         axis <- axes[[terminal]]
         active <- active_axis(axis, enabled)
         positive <- any(active)
-        if (!definition$global) multiplier <- multiplier * axis$multiplier
         if (positive && !all(active) && !axis$redistribute) {
           shares[[length(shares) + 1L]] <- .allocation_share(axis, which(active))
         }
@@ -436,7 +436,7 @@
         if (length(gates)) included_on[[length(included_on) + 1L]] <<- on
         if (prop && law_has_zero) tau_restricted <<- TRUE
       }
-      state <- .scalar_case("tau", value, sub_rows, sub_prob, condition, slope = sqrt(unname(multiplier)))
+      state <- .scalar_case(sd, value, sub_rows, sub_prob, condition, slope = sqrt(unname(multiplier)))
       for (split in shares) state <- .append_share(state, split)
       .normalize_scalar_branch(state)
     }))

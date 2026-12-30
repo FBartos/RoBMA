@@ -429,6 +429,20 @@
   data
 }
 
+# The covariance matrix with the matrices of a list on its diagonal, as in metafor.
+.block_diagonal <- function(V) {
+  square <- vapply(V, function(x) is.matrix(x) && is.numeric(x) && nrow(x) == ncol(x) && nrow(x) > 0L, NA)
+  if (!all(square)) .invalid("A list 'V' needs numeric square matrices.")
+  size <- vapply(V, nrow, 0L)
+  start <- cumsum(size) - size
+  result <- matrix(0, sum(size), sum(size))
+  for (j in seq_along(V)) {
+    rows <- start[j] + seq_len(size[j])
+    result[rows, rows] <- V[[j]]
+  }
+  result
+}
+
 #' @name ManyLabs16
 #' @aliases NULL ManyLabs16
 #' @docType data
@@ -450,7 +464,6 @@
 #' }
 #' @references
 #' \insertAllCited{}
-
 .gaussian_inputs <- function(column, n) {
   V <- column("V")
   vi <- column("vi")
@@ -458,6 +471,7 @@
   if (is.null(V) == (is.null(vi) && is.null(se))) .invalid("Supply either 'V' or 'vi'/'sei'.")
   factor <- if (inherits(V, "known_v_factor")) V
   if (!is.null(factor)) V <- diag(factor$diagonal, nrow = length(factor$diagonal)) + tcrossprod(factor$loading)
+  if (is.list(V) && !is.data.frame(V) && length(V)) V <- .block_diagonal(V)
   if (is.matrix(V)) {
     if (!is.numeric(V) || !identical(dim(V),c(n,n))) .invalid("Supply a square V aligned with yi.")
     vi <- diag(V)

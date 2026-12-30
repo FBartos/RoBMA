@@ -163,9 +163,7 @@
   if (!is.null(cov$structure) && !identical(cov$structure,block$kind)) {
     .invalid("The prior covariance structure does not match the formula.")
   }
-  if (!is.null(config$sd_source) || !is.null(config$terms)) {
-    .unsupported("Custom coefficient scale sources")
-  }
+  if (!is.null(config$sd_source)) .unsupported("Custom coefficient scale sources")
   d <- index <- NULL
   if (block$kind %in% c("cs","hcs","ar","har","car")) {
     axes <- .index_axes(expr)
@@ -324,6 +322,10 @@
   if (single) nodes <- list(nodes)
   for (i in seq_along(nodes)) {
     node <- nodes[[i]]
+    if (!is.null(node$terms)) {
+      if (!is.character(node$terms) || !is.null(dim(node$terms))) .invalid("Name the terms of an allocation in a character vector.")
+      nodes[[i]]$terms <- setNames(as.vector(node$terms), names(node$terms))
+    }
     if (is.null(node$sd_source)) next
     if (!inherits(node$sd_source,"bt_sd_source") || !is.null(node$parent) ||
         !is.null(allocation_source) || length(sources) || !is.null(settings$sd) ||
@@ -339,9 +341,18 @@
     allocation_source <- sources[[1L]]
     sources <- list()
   }
-  has_sd <- function(x) !is.null(x$sd) || !is.null(x$covariance$sd)
-  complete <- is.null(settings$allocation) && (has_sd(settings) ||
+  has_sd <- function(x) !is.null(x$sd) || !is.null(x$covariance$sd) || length(x$terms) > 0L
+  roots <- .allocation_roots(settings, names(terms), has_sd)
+  if (!is.null(roots)) {
+    if (!is.null(allocation_source)) .invalid("An allocation must have one unambiguous root SD source.")
+    settings$allocation <- roots$allocation
+    roots <- roots$roots
+  }
+  complete <- !is.null(roots) || is.null(settings$allocation) && (has_sd(settings) ||
     any(vapply(settings$blocks, has_sd, logical(1))))
+  for (key in names(terms)) if (length(settings$blocks[[key]]$terms) && !complete) {
+    .invalid("An allocated block already has an SD source. Remove the SD priors of its coefficients or the allocation.")
+  }
   component_map <- .component_names(forms)
   component_names <- vapply(seq_along(forms), function(i) {
     f <- forms[[i]]
@@ -399,7 +410,7 @@
       length(settings$blocks) || !is.null(settings$cor) || !is.null(settings$covariance) ||
       !is.null(settings$allocation)
     if (extended) {
-      result <- .kernel_plan(forms, blocks, settings, data, standardize, coding)
+      result <- .kernel_plan(forms, blocks, settings, data, standardize, coding, !is.null(roots))
       if (!is.null(result$root)) root <- result$root
       components <- result$components
       owner <- result$owner
@@ -410,8 +421,9 @@
   alternatives <- is.list(root) && length(root) && all(vapply(root, inherits, NA, "bt_law"))
   if (!is.null(root) && !inherits(root,c("bt_law","bt_gate")) && !alternatives) .invalid("Specify a scalar prior on the SD.")
   c(list(blocks = blocks, terms = terms, controls = controls, mode = mode, structure = structure, root = root,
+       stated = inherits(prior, "bt_random") && !is.null(root),
        settings = settings, sources = sources, allocation_source = allocation_source,
-       complete = complete, component_names = component_names, component_map = component_map,
+       complete = complete, roots = roots, component_names = component_names, component_map = component_map,
        independent = length(forms) > 1L, components = components,
        component_plan = component_plan, owner = owner,
        singular = min(ev) <= max(ev) * nrow(V) * .Machine$double.eps * 10),
@@ -455,11 +467,15 @@
       rho <- split$law
       null <- split$null
     }
-    if (!inherits(rho,"bt_law") || rho$lower < 0 || rho$upper > 1) .invalid("Allocation must lie in [0,1].")
-    priors$rho <- rho
+    # Model averaging also takes lists of priors, as for the effect.
+    allocation_law <- function(law) {
+      if (averaged && is.list(law) && !inherits(law, "bt_law")) law <- .scalar_mixture(law, "rho", 1)
+      if (!inherits(law, "bt_law") || law$lower < 0 || law$upper > 1) .invalid("Allocation must lie in [0,1].")
+      law
+    }
+    priors$rho <- allocation_law(rho)
     group <- c(group,"rho")
-    if (!is.null(null) && (!inherits(null,"bt_law") || null$lower < 0 || null$upper > 1)) .invalid("Invalid allocation null.")
-    nulls$rho <- null
+    nulls$rho <- if (!is.null(null)) allocation_law(null)
   } else if (any(c("prior_heterogeneity_allocation","prior_heterogeneity_allocation_null") %in% names(args))) {
     .invalid("An allocation prior needs a cluster model.")
   }

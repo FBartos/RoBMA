@@ -1162,7 +1162,8 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
         return(as.numeric(tau[, 1L])^2 * marginal[, j]^2)
       }
       rows <- if (indicator) which(plan$Z[, j] == 1) else seq_len(ncol(tau))
-      if (!length(rows)) .unsupported("A random coefficient with no observed design rows")
+      # A level without rows keeps its SD, averaged over the scales of all rows.
+      if (!length(rows)) rows <- seq_len(ncol(tau))
       rowMeans(tau[, rows, drop = FALSE]^2) * marginal[, j]^2
     })
     for (j in reported) result[[label("tau", j)]] <- sqrt(variances[[j]])

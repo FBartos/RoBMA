@@ -60,7 +60,6 @@
   }
   overrides <- vapply(mv$controls, function(x) !is.null(x$mode) || x$monitor$coefficients, logical(1))
   if (simple && !force && !any(overrides)) return(NULL)
-  if (any(weights != 1)) .invalid("Non-unit selection weights need independent product normalization.")
   if (sampling && any(vapply(branches[active], function(b) {
     isTRUE(b$weights$type == "fixed") && any(b$weights$omega == 0)
   }, logical(1)))) .invalid("Sampling conditioning requires positive publication weights.")
@@ -75,6 +74,12 @@
   links <- dependence + abs(known)
   if (any(best)) links <- links + outer(publication, publication, "==")
   partition <- .dependency_blocks(links)
+  # A power of the likelihood is defined for each estimate only if they are selected independently.
+  if (any(weights != 1) && (sampling || any(best) || any(lengths(partition) > 1L))) {
+    .invalid(paste("Weights need estimates that are selected independently given the retained random effects.",
+                   if (sampling) "Set known_sampling_variance = 'integrate' in selection_model(), or omit 'weights'."
+                   else "Omit 'weights'."))
+  }
   if (isTRUE(mv$singular)) {
     if (!length(integrated)) {
       .invalid("Selection with singular sampling covariance requires an integrated variance component restoring full support.")
@@ -595,12 +600,13 @@
       loc_name <- "selLoc"
     }
     y_signed <- as.numeric(a$bias$sign * a$y)
-    if (bins == 1L || all(a$bias$exempt)) {
+    power <- .case_power(a)
+    if ((bins == 1L || all(a$bias$exempt)) && all(power == 1)) {
       args$obsUni <- y_signed
       code <- c(code, sprintf("for(i in 1:N){ obsUni[i] ~ dnorm(%s[i], prec[i]) }", loc_name))
     } else {
       args$cutoff <- as.numeric(a$bias$z[2:bins])
-      args$selPower <- rep(1, n)
+      args$selPower <- power
       reg_num <- as.numeric(region)
       elig_num <- as.numeric(!a$bias$exempt)
       # Partition drmunisel by the finest independent retained cluster for O(cluster_size) DAG updates.
@@ -637,7 +643,7 @@
             args[[sprintf("seC%d", g)]] <- as.numeric(a$se[r])
             args[[sprintf("regC%d", g)]] <- reg_num[r]
             args[[sprintf("eligC%d", g)]] <- elig_num[r]
-            args[[sprintf("powC%d", g)]] <- rep(1, m)
+            args[[sprintf("powC%d", g)]] <- power[r]
             args[[sprintf("rowsC%d", g)]] <- as.integer(r)
             code <- c(code,
               sprintf("for(p in 1:%d){ locC%d[p] <- %s[rowsC%d[p]]; precC%d[p] <- prec[rowsC%d[p]] }", m, g, loc_name, g, g, g),

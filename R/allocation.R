@@ -36,7 +36,37 @@
   length(unique(owners)) > 1L && any(counts > 1L)
 }
 
-.allocation_tree <- function(forms, keys, settings) {
+# Allocations that do not split one SD over all random effects have separate
+# SDs: one for each allocation without a parent, and one for each other block,
+# which an allocation of the SDs of its coefficients can supply.
+# An allocation without 'terms' covers the blocks without an SD of their own.
+.allocation_roots <- function(settings, keys, has_sd) {
+  nodes <- settings$allocation
+  if (inherits(nodes, "bt_allocation")) nodes <- list(nodes)
+  block <- vapply(nodes, function(node) identical(node$target, "block"), NA)
+  own_sd <- vapply(nodes, function(node) identical(node$target, "sd_component") && is.null(node$parent) && !is.null(node$sd), NA)
+  if (!any(block | own_sd) || length(keys) < 2L) return(NULL)
+  open <- which(block & vapply(nodes, function(node) is.null(node$terms), NA))
+  if (length(open)) {
+    own <- c(names(Filter(has_sd, settings$blocks)), unlist(lapply(nodes[own_sd], `[[`, "terms")))
+    nodes[[open[1L]]]$terms <- setdiff(keys, c(own, unlist(lapply(nodes[block], `[[`, "terms"))))
+  }
+  tree <- if (any(block)) .allocation_input(BayesTools::bt_allocation_tree(nodes[block], setNames(as.list(rep("sd", length(keys))), keys)))
+  parent <- vapply(tree, `[[`, 0, "parent")
+  top <- seq_along(tree)
+  while (any(parent[top] > 0)) top <- ifelse(parent[top] > 0, parent[top], top)
+  roots <- lapply(which(parent == 0), function(r) {
+    node <- tree[[r]]$node
+    list(label = node$name, sd = node$sd, allocated = TRUE,
+         blocks = keys[keys %in% unlist(lapply(tree[top == r], function(s) s$terms[s$split == 0L]))])
+  })
+  alone <- setdiff(keys, unlist(lapply(roots, `[[`, "blocks")))
+  if (length(roots) == 1L && !length(alone)) return(NULL)
+  roots <- c(roots, lapply(alone, function(key) list(label = key, blocks = key, allocated = FALSE)))
+  list(roots = roots[order(match(vapply(roots, function(root) root$blocks[1L], ""), keys))], allocation = nodes)
+}
+
+.allocation_tree <- function(forms, keys, settings, separate = FALSE) {
   declarations <- settings$allocation
   if (inherits(declarations, "bt_allocation")) declarations <- list(declarations)
   if (length(declarations)) {
@@ -54,7 +84,9 @@
   laws <- list()
   gates <- list()
   root <- settings$sd
-  if (!length(block)) {
+  if (!length(block) && separate) {
+    values[] <- list(1)
+  } else if (!length(block)) {
     top <- .split_variance(labels, NULL, "top")
     laws <- top$laws
     for (j in seq_along(forms)) {
@@ -67,10 +99,9 @@
     }
   } else {
     if (any(!vapply(block, function(d) is.null(d$sd_source), NA))) .unsupported("An external variance source")
-    if (sum(vapply(block, function(d) is.null(d$parent), NA)) != 1L) .invalid("Specify one root for the block allocation tree.")
     tree <- .allocation_input(BayesTools::bt_allocation_tree(block, setNames(as.list(rep("sd", length(keys))), keys)))
     entry <- tree[[1L]]$node
-    if (!is.null(entry$sd)) {
+    if (!separate && !is.null(entry$sd)) {
       if (!is.null(root)) .invalid("The same allocation root has two SD priors.")
       root <- entry$sd
     }
@@ -97,15 +128,15 @@
         }
       }
     }
-    walk(1L, 1)
-    if (any(vapply(values, is.null, logical(1)))) .invalid("The allocation must connect every declared random block to its root.")
+    for (j in which(vapply(tree, `[[`, 0, "parent") == 0)) walk(j, 1)
+    values[vapply(values, is.null, NA)] <- 1
   }
   list(values = values, paths = paths, laws = laws, root = root, within = within, owners = owners, labels = labels, gates = gates)
 }
 
-.kernel_plan <- function(forms, blocks, settings, data, standardize, coding) {
+.kernel_plan <- function(forms, blocks, settings, data, standardize, coding, separate = FALSE) {
   keys <- names(blocks)
-  tree <- .allocation_tree(forms, keys, settings)
+  tree <- .allocation_tree(forms, keys, settings, separate)
   terms <- ids <- setNames(vector("list", length(keys)), keys)
   owner <- integer()
   kernels <- expressions <- list()
@@ -120,8 +151,11 @@
     if (length(allocation) > 1L) .invalid("Duplicate allocation for a coefficient block.")
     local$allocation <- if (length(allocation)) {
       node <- allocation[[1L]]
-      if (!is.null(node$sd) || !is.null(node$sd_source)) .invalid("A coefficient split already has an SD.")
+      if (!is.null(node$sd_source) || !is.null(node$sd) && (!separate || length(tree$paths[[key]]))) {
+        .invalid("A coefficient split already has an SD.")
+      }
       if (!is.null(node$parent)) {
+        if (!length(tree$paths[[key]])) .invalid("The parent reference must resolve to the variance of the targeted random block.")
         step <- tree$paths[[key]][[length(tree$paths[[key]])]]
         if (!identical(node$parent$name,step$name) || !identical(node$parent$component,step$label)) {
           .invalid("The parent reference must resolve to the variance of the targeted random block.")
@@ -130,7 +164,8 @@
       node$parent <- NULL
       node
     }
-    if (length(settings$allocation) && (!is.null(config$sd) || !is.null(config$covariance$sd))) {
+    if (length(settings$allocation) && (!separate || length(tree$paths[[key]])) &&
+        (!is.null(config$sd) || !is.null(config$covariance$sd) || length(config$terms))) {
       .invalid("An allocated block already has an SD source. Remove its local SD or the allocation.")
     }
     if (identical(form$expr, 1)) {

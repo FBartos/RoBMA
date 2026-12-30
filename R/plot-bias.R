@@ -887,8 +887,7 @@ ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
     log_sd = log_sd, standalone_overlay = TRUE
   )
   panel <- .plot_prior_overlay(object, parameter, conditional, standardized_coefficients,
-                               component = resolved_comp, cover_range = line_cov)
-  if (!marginal) panel <- .factor_series(panel, fit, parameter, level, FALSE)
+                               component = resolved_comp, cover_range = line_cov, level = if (!marginal) level)
   panel <- .transform_posterior(panel, object, parameter, output_measure, transform)
   .plot_record(fit$source, "prior", parameter, panel)
 }
