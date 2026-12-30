@@ -160,7 +160,9 @@
 # of these effects increases. This holds for the default selection model. The
 # selected likelihood of an estimate given its true effect is integrable for any
 # weights, unless the estimate is exactly at a cutoff, so models that condition on
-# all random effects have the tails of a normal model.
+# all random effects have the tails of a normal model. The likelihood of an
+# estimate at a cutoff is unbounded in its true effect, which a flat effect or a
+# random effect in the condition can move without a limit.
 .selection_propriety <- function(j, spec, effects, tau_tail, light) {
   plan <- spec$bias
   branch <- plan$branches[[j]]
@@ -174,14 +176,19 @@
   integrated <- (any(single) && model$estimate_random_effects == "integrate") || (other && model$other_random_effects == "integrate")
   one_sided <- branch$side == "one-sided"
   cutoffs <- plan$z[is.finite(plan$z)][diff(plan$map[[j]]) != 0]
-  edge <- one_sided && any(abs(outer(plan$sign * spec$y / (if (is.null(spec$V)) spec$se else sqrt(diag(spec$V))), cutoffs, "-"))[!plan$exempt, ] < 1e-10)
+  distance <- abs(outer(plan$sign * spec$y / (if (is.null(spec$V)) spec$se else sqrt(diag(spec$V))), cutoffs, "-"))
+  at_cutoff <- one_sided & !plan$exempt & rowSums(distance < 1e-10) > 0
+  edge <- any(at_cutoff)
   if (product && !integrated && !edge && (is.null(spec$V) || !any(spec$V[row(spec$V) != col(spec$V)] != 0))) return("proper")
   default <- product && any(single) && model$estimate_random_effects == "integrate" && any(.jeffreys_shares(spec) < 1) &&
     is.null(spec$component_scale)
+  correlated <- FALSE
   if (default && !is.null(spec$V)) {
     owner <- spec$mv$owner
     if (is.null(owner)) owner <- if (is.null(spec$mv$structure)) seq_along(spec$mv$kernel) else rep(1L, length(spec$mv$kernel))
-    default <- all(Reduce(`+`, lapply(spec$mv$kernel[owner %in% which(single)], function(K) abs(diag(K)))) > 0)
+    kernel <- Reduce(`+`, lapply(spec$mv$kernel[owner %in% which(single)], abs))
+    default <- all(diag(kernel) > 0)
+    correlated <- any(kernel[row(kernel) != col(kernel)] > 0)
   }
   size <- length(branch$steps) + 1L
   open <- !plan$exempt
@@ -196,14 +203,19 @@
   # a small weight of the last interval of a one-sided rule
   zero <- if (fixed) weights$omega[size] == 0 else !logged && any(.atoms(prior) == 0)
   small <- if (zero) 0 else if (logged) .tail_index(prior, -1) else Inf
-  # given its true effect, an estimate at the cutoff has an unbounded likelihood
-  state <- if (edge && !(default && all(.jeffreys_shares(spec) < 1)) && is.finite(small) && is.finite(tau_tail)) "uncertain" else "proper"
+  state <- "proper"
+  if (edge && is.finite(small)) {
+    conditioned <- !default || (other && model$other_random_effects == "condition") || any(.jeffreys_shares(spec) == 1)
+    moved <- p - if (all(at_cutoff)) 0L else qr(X[!at_cutoff, , drop = FALSE])$rank
+    if (moved > 0L || (conditioned && is.finite(tau_tail))) state <- "uncertain"
+  }
   if (one_sided && p && is.finite(small) && !(zero && any(bin == size))) {
     pinned <- !open | bin == size
     free <- p - if (any(pinned)) qr(X[pinned, , drop = FALSE])$rank else 0L
     if (free > 0L && 2 * free >= 2 * small + tau_tail) {
       shifts <- qr(cbind(X, 1))$rank == p
-      if (default && !any(pinned) && shifts) return("improper")
+      # correlated estimates can make a flat effect less improbable
+      if (default && !correlated && !any(pinned) && shifts) return("improper")
       state <- "uncertain"
     } else if (free > 0L && !light) state <- "uncertain"
   }

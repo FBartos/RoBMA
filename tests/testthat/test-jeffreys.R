@@ -225,6 +225,30 @@ test_that("models with an improper posterior are refused, and a warning reports 
   given(uncertain, wf_fixed(c(1, 0)), yi = c(0, 0, 5 * d$se[-(1:2)]), steps = .5, prior_effect = prior("normal", list(0, 1)))
   given(proper, wf_fixed(c(1, 0)), yi = 5 * d$se, steps = .5)
   given(proper, wf_independent(half("cauchy")), "two-sided", yi = c(stats::qnorm(.975) * d$se[1L], 0 * d$se[-1L]))
+  cutoff <- function(cond, at, ...) {
+    cond(bselmodel, yi = ifelse(at, 0, 5 * d$se), prior_bias = prior_weightfunction("one-sided", .5, wf_fixed(c(1, 0))), ...)
+  }
+  first <- seq_len(8L) <= 4L
+  grouped <- data.frame(m = as.numeric(first))
+  normal <- prior("normal", list(0, 1))
+  cutoff(proper, first, prior_effect = normal, prior_heterogeneity = scale)
+  cutoff(uncertain, first, prior_effect = normal, prior_heterogeneity = scale, cluster = rep(1:2, each = 4))
+  # flat effects without other estimates, for any heterogeneity
+  for (heterogeneity in list(half("normal"), prior("point", list(0)))) {
+    cutoff(uncertain, first, mods = ~ m, frame = grouped, prior_mods = flat, prior_heterogeneity = heterogeneity)
+    cutoff(proper, first & 1:8 != 2L, mods = ~ m, frame = grouped, prior_mods = flat, prior_heterogeneity = heterogeneity)
+    cutoff(uncertain, rep(TRUE, 8), prior_heterogeneity = heterogeneity)
+  }
+  # correlated effects of single estimates
+  known <- function(cond, r) {
+    R <- diag(8)
+    R[1:2, 1:2] <- c(4, r, r, 1)
+    dimnames(R) <- list(1:8, 1:8)
+    cond(bselmodel.mv, yi = 5 * d$se, sei = NULL, V = diag(d$se^2), frame = data.frame(id = 1:8), random = ~ 1 | id, R = R, Rscale = "none",
+         prior_heterogeneity = scale, prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, 0))))
+  }
+  known(improper, 0)
+  known(uncertain, 1.5)
   correlated <- function(cond, random, V = diag(d$se^2)) {
     cond(bselmodel.mv, yi = 5 * d$se, sei = NULL, V = V, frame = data.frame(study = d$g, id = 1:8, dose = rep(0:1, 4), type = gl(2, 1, 8)), random = random, standardize_continuous_predictors = FALSE, prior_heterogeneity = scale,
          prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, 0))))
