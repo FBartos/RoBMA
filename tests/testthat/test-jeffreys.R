@@ -88,6 +88,32 @@ test_that("posteriors and marginal likelihoods agree with numerical integration"
   expect_lt(abs(as.numeric(logml(add_marglik(fit))) - reference$logml), .03)
 })
 
+test_that("a model with independent publication weights agrees with numerical integration", {
+  d <- .jeffreys_data()
+  y <- 2.2 * d$se
+  fit <- bselmodel(yi = y, sei = d$se, measure = "GEN", prior_unit_information_sd = 1, effect_direction = "positive",
+                   prior_effect = prior_jeffreys("location"), prior_heterogeneity = prior_jeffreys("scale"),
+                   prior_bias = prior_weightfunction("one-sided", .05, wf_independent(prior("beta", list(1, 1)))),
+                   sample = 12000, burnin = 2000, adapt = 1000, chains = 2, seed = 1, convergence_checks = NULL, silent = TRUE)
+  # Every estimate is significant and the other interval has the weight w. The
+  # posterior of w concentrates next to zero.
+  grid <- expand.grid(mu = seq(-14, 4, length.out = 181), u = seq(log(1e-3), log(30), length.out = 80))
+  tau <- exp(grid$u)
+  s <- vapply(d$se, function(se) sqrt(se^2 + tau^2), tau)
+  selected <- vapply(seq_along(y), function(i) stats::pnorm(stats::qnorm(.95) * d$se[i], grid$mu, s[, i], lower.tail = FALSE), tau)
+  value <- rowSums(vapply(seq_along(y), function(i) stats::dnorm(y[i], grid$mu, s[, i], log = TRUE), tau)) +
+    .5 * log(rowMeans((tau / s)^4))
+  ends <- exp(seq(log(1e-8), 0, length.out = 61))
+  w <- sqrt(ends[-1L] * ends[-61L])
+  p <- vapply(w, function(w) exp(value - rowSums(log(selected + w * (1 - selected)))), tau) %*% diag(diff(ends))
+  draws <- .analysis(fit)$draws
+  .expect_mean(log(draws[, "tau"]), sum(p * grid$u) / sum(p))
+  weight <- grep("omega", colnames(draws), value = TRUE)
+  .expect_mean(draws[, weight[length(weight)]], sum(p %*% w) / sum(p))
+  cell <- 18 / 180 * log(30 / 1e-3) / 79
+  expect_lt(abs(as.numeric(logml(add_marglik(fit))) - log(sum(p) * cell)), .05)
+})
+
 test_that("improper priors without an exact form or a proper posterior are refused", {
   d <- .jeffreys_data()
   flat <- prior_jeffreys("location")
@@ -107,19 +133,22 @@ test_that("improper priors without an exact form or a proper posterior are refus
                class = "RoBMA_improper_prior")
 })
 
-test_that("models that can have an improper posterior are refused and ordinary ones are not", {
+test_that("models with an improper posterior are refused, and a warning reports uncertain ones", {
   d <- .jeffreys_data()
   flat <- prior_jeffreys("location")
   scale <- prior_jeffreys("scale")
   cauchy <- prior("cauchy", list(0, 1))
-  half <- function(distribution) prior(distribution, list(0, 1), list(0, Inf))
+  half <- function(distribution) {
+    if (distribution == "t3") prior("t", list(0, 1, 3), list(0, Inf)) else prior(distribution, list(0, 1), list(0, Inf))
+  }
   one <- prior("point", list(1))
   data <- data.frame(x = d$x, f = gl(2, 4), first = c(1, rep(0, 7)), m = rep(0:1, 4), two = c(1, 1, rep(0, 6)))
-  declare <- function(f, ..., yi = d$y) {
-    f(yi = yi, sei = d$se, measure = "GEN", prior_unit_information_sd = 1, data = data, prior_effect = flat, only_priors = TRUE,
+  declare <- function(f, ..., yi = d$y, prior_effect = flat) {
+    f(yi = yi, sei = d$se, measure = "GEN", prior_unit_information_sd = 1, data = data, prior_effect = prior_effect, only_priors = TRUE,
       silent = TRUE, ...)
   }
-  proper <- function(...) expect_s3_class(declare(...), "only_priors.brma")
+  proper <- function(...) expect_no_warning(expect_s3_class(declare(...), "only_priors.brma"))
+  uncertain <- function(...) expect_warning(expect_s3_class(declare(...), "only_priors.brma"), "can be improper", class = "RoBMA_improper_warning")
   improper <- function(...) expect_error(declare(...), "improper", class = "RoBMA_improper_prior")
   # without a null prior of the improper parameters
   average <- function(..., prior_mods_null = list(m = NULL)) {
@@ -133,37 +162,56 @@ test_that("models that can have an improper posterior are refused and ordinary o
   do.call(improper, c(list(average), means, list(prior_heterogeneity_allocation_null = one)))
   means$prior_heterogeneity_allocation <- one
   do.call(improper, c(list(brma), means))
-  do.call(improper, c(list(brma), means, list(scale = ~ x)))
+  do.call(proper, c(list(brma), means, list(scale = ~ x)))
   do.call(improper, c(list(average), means, list(scale = ~ x)))
 
   # slopes of the scale with heavy tails
   slope <- function(cond, ..., prior_scale = cauchy) cond(brma, scale = ~ first, prior_heterogeneity = scale, ..., prior_scale = prior_scale)
   slope(proper)
   slope(improper, mods = ~ first, prior_mods = flat)
-  slope(improper, mods = ~ first, prior_mods = flat, prior_scale = prior_regularized("horseshoe", scale = 1))
+  slope(proper, mods = ~ first, prior_mods = flat, prior_scale = prior("t", list(0, 1, 3)))
+  slope(uncertain, mods = ~ first, prior_mods = flat, prior_scale = prior_regularized("horseshoe", scale = 1))
+  slope(proper, mods = ~ m, prior_mods = flat)
   slope(proper, mods = ~ first, prior_mods = prior("cauchy", list(0, 1)))
   proper(brma, mods = ~ first, scale = ~ first + f, prior_mods = flat, prior_heterogeneity = scale)
   proper(brma, mods = ~ first, scale = ~ first, prior_mods = flat, prior_heterogeneity = half("normal"), prior_scale = cauchy)
   slope(proper, mods = ~ first, prior_mods = flat, prior_scale = prior_regularized("ridge", scale = 1))
   slope(proper, mods = ~ first, prior_mods = flat, prior_scale = prior("point", list(1)))
   proper(average, mods = ~ m, scale = ~ x, prior_mods = flat, prior_heterogeneity = scale)
-  improper(average, mods = ~ m, scale = ~ x, prior_mods = flat, prior_heterogeneity = scale, prior_scale = one)
+  proper(average, mods = ~ m, scale = ~ x, prior_mods = flat, prior_heterogeneity = scale, prior_scale = one)
+  # the slope can be zero, where the flat effects fit the clusters
+  between <- list(cluster = rep(1:2, 4), mods = ~ m, scale = ~ x, prior_mods = flat, prior_heterogeneity = scale, prior_heterogeneity_allocation = one)
+  do.call(proper, c(list(brma), between))
+  do.call(improper, c(list(brma), between, list(prior_scale = BayesTools::prior_mixture(list(prior("point", list(0)), prior("normal", list(0, 1)))))))
 
   # publication weights
-  weights <- function(cond, w, side = "one-sided") {
-    cond(bselmodel, yi = 5 * d$se, prior_bias = prior_weightfunction(side, .05, w), prior_heterogeneity = scale)
+  weights <- function(cond, w, side = "one-sided", ..., yi = 5 * d$se, prior_heterogeneity = scale) {
+    cond(bselmodel, yi = yi, prior_bias = prior_weightfunction(side, .05, w), prior_heterogeneity = prior_heterogeneity, ...)
   }
-  weights(proper, wf_cumulative())
-  weights(proper, wf_fixed(c(1, .5)))
+  none <- d$se * rep(c(-.5, .5), 4)
+  bounded <- wf_independent(prior("beta", list(1, 1)))
+  for (y in list(5 * d$se, none, d$y)) for (side in c("one-sided", "two-sided")) {
+    for (w in list(wf_cumulative(), wf_fixed(c(1, .5)), bounded, wf_independent(half("normal")),
+                   wf_independent(prior("normal", list(0, 1)), "log_omega"), wf_independent(half("t3")))) weights(proper, w, side, yi = y)
+  }
   weights(improper, wf_fixed(c(1, 0)))
+  weights(proper, wf_fixed(c(1, 0)), prior_heterogeneity = half("normal"))
+  weights(improper, wf_fixed(c(1, 0)), prior_heterogeneity = half("cauchy"))
+  weights(proper, wf_fixed(c(1, 0)), prior_effect = prior("normal", list(0, 1)))
   weights(proper, wf_fixed(c(1, 0)), "two-sided")
-  weights(improper, wf_independent(prior("beta", list(1, 1))))
+  weights(improper, wf_independent(cauchy, "log_omega"))
+  weights(improper, wf_independent(half("cauchy")), "two-sided", yi = none)
+  weights(improper, wf_independent(cauchy, "log_omega"), "two-sided", yi = none)
+  weights(uncertain, wf_independent(half("cauchy")), "two-sided", yi = none, cluster = d$g)
+  # one registered estimate determines the effect
+  weights(proper, wf_fixed(c(1, 0)), bias_exempt = c(TRUE, rep(FALSE, 7)))
   proper(RoBMA, prior_effect_null = NULL, prior_heterogeneity = scale, prior_heterogeneity_null = NULL)
 
   # likelihood weights
   proper(brma, prior_heterogeneity = half("normal"), weights = rep(.1, 8))
   improper(brma, mods = ~ m, prior_mods = flat, prior_heterogeneity = half("cauchy"), weights = rep(.125, 8))
-  improper(brma, scale = ~ first, prior_heterogeneity = half("normal"), prior_scale = cauchy, weights = c(.5, rep(1, 7)))
+  uncertain(brma, mods = ~ m, prior_mods = flat, prior_heterogeneity = half("cauchy"), weights = rep(.125, 8), cluster = d$g)
+  uncertain(brma, scale = ~ first, prior_heterogeneity = half("normal"), prior_scale = cauchy, weights = c(.5, rep(1, 7)))
 })
 
 test_that("hypotheses at the limits of allocations and correlations are refused", {

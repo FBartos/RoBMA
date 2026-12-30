@@ -68,21 +68,23 @@ model before the selection of the estimates. They are not the exact Jeffreys pri
 selection model itself, which depend on the effect and on the publication weights.
 
 Binomial and Poisson models, separate SDs of random effects, a heterogeneity with likelihood weights,
-and data for which the posterior would be improper are refused with an error of class
+a singular sampling covariance and models with an improper posterior are refused with an error of class
 \code{RoBMA_improper_prior}. \code{\link{prior_random}()} does not accept a Jeffreys prior of its SD.
 Set it with \code{prior_heterogeneity} and use the default priors of the correlations and shares.
-Some models are also refused because their posterior can be improper, although it is proper in special cases:
+The posterior is improper if
 \itemize{
-  \item Publication weights need \code{wf_cumulative()} or positive values in \code{wf_fixed()}. A two-sided rule can also have fixed values of zero.
-  \item The slopes of the scale need normal or bounded priors in models with a Jeffreys prior of the heterogeneity
-    and flat moderators, and in models with a flat effect and likelihood weights.
-  \item In models with a Jeffreys prior of the heterogeneity and a flat effect, a slope of the scale cannot combine a fixed value
-    other than zero with another prior. The estimates must also inform the heterogeneity when the slopes that are not fixed are
-    zero. For example, they do not if all of the heterogeneity is between clusters and the flat moderators fit the mean of every cluster.
-  \item The likelihood weights must sum to more than the number of flat effects minus the tail index of the prior of the
+  \item flat effects fit all estimates for any heterogeneity, such as flat moderators that fit the mean of every cluster
+    if all of the heterogeneity is between clusters,
+  \item the effect is flat, all estimates are significant and \code{wf_fixed()} gives the other estimates a weight of zero, unless the
+    prior of the heterogeneity has light tails,
+  \item the effect is flat, all estimates are in one interval of p-values and \code{wf_independent()} has a prior with heavy tails, such as a
+    Cauchy prior,
+  \item flat moderators fit the estimates with the largest heterogeneity and a slope of the scale has a Cauchy prior, or
+  \item the likelihood weights do not sum to more than the number of flat effects minus the tail index of the prior of the
     heterogeneity, which is one for a half-Cauchy prior and infinite for a half-normal prior.
-  \item The sampling covariance must be nonsingular.
 }
+Other models with such priors give a warning of class \code{RoBMA_improper_warning} if the posterior is not known to be proper.
+Normal, bounded and beta priors of the publication weights and normal priors of the slopes do not need this check.
 
 The constant of an improper prior is arbitrary, which has two consequences. A parameter with a
 Jeffreys prior cannot be tested: \code{\link{hypothesis}()} refuses it, and it cannot have a null prior
