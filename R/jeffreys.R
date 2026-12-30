@@ -195,7 +195,8 @@
   # a small weight of the last interval of a one-sided rule
   zero <- if (fixed) weights$omega[size] == 0 else !logged && any(.atoms(prior) == 0)
   small <- if (zero) 0 else if (logged) .tail_index(prior, -1) else Inf
-  state <- "proper"
+  # given its true effect, an estimate at the cutoff has an unbounded likelihood
+  state <- if (one_sided && edge && !default && is.finite(small) && is.finite(tau_tail)) "uncertain" else "proper"
   if (one_sided && p && is.finite(small) && !(zero && any(bin == size))) {
     pinned <- !open | bin == size
     free <- p - if (any(pinned)) qr(X[pinned, , drop = FALSE])$rank else 0L
@@ -230,11 +231,20 @@
   laws <- lapply(ids, function(id) Filter(Negate(is.null), list(on = spec$priors[[id]], off = spec$nulls[[id]])))
   # the sines of integers have no linear relation with rational coefficients
   generic <- sin(seq_along(ids)) / pmax(1, apply(abs(spec$scale$matrix[, -1L, drop = FALSE]), 2L, max))
-  values <- function(law, j) c(if (!identical(law$distribution, "point")) generic[j], .atoms(law))
+  values <- function(law, j) c(if (.continuous_law(law)) generic[j], .atoms(law))
   states <- .joint_states(unname(spec$scale$terms[-1L]), laws, values, limit)
   partial <- is.null(states)
-  if (partial) states <- matrix(vapply(seq_along(ids), function(j) values(laws[[j]][[1L]], j)[1L], 0), 1L)
+  if (partial) {
+    # the predictors with a null prior are all included or all excluded
+    first <- function(own) vapply(seq_along(ids), function(j) values(own(laws[[j]]), j)[1L], 0)
+    states <- rbind(first(function(law) law[[1L]]), first(function(law) law[[length(law)]]))
+  }
   structure(lapply(seq_len(nrow(states)), function(i) states[i, ]), partial = partial)
+}
+
+.continuous_law <- function(law) {
+  parts <- if (inherits(law, "bt_mixture")) law$laws else list(law)
+  !all(vapply(parts, function(part) identical(part$distribution, "point"), NA))
 }
 
 # All combinations of the values of coefficients, or NULL if there are too many.
@@ -275,7 +285,7 @@
   laws <- Filter(Negate(is.null), list(spec$priors[["rho"]], spec$nulls[["rho"]]))
   if (!length(laws)) return(.5)
   ends <- lapply(laws, function(law) intersect(.atoms(law), c(0, 1)))
-  inside <- vapply(laws, function(law) !identical(law$distribution, "point") || !law$lower %in% c(0, 1), NA)
+  inside <- vapply(laws, function(law) .continuous_law(law) || !all(.atoms(law) %in% c(0, 1)), NA)
   unique(c(if (any(inside)) .5, unlist(ends)))
 }
 

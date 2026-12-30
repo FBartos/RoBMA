@@ -222,6 +222,7 @@ test_that("models with an improper posterior are refused, and a warning reports 
         model = selection_model(estimate_random_effects = "condition", other_random_effects = "integrate"))
   # an estimate at the cutoff
   given(uncertain, wf_fixed(c(1, 0)), yi = c(0, 5 * d$se[-1L]), steps = .5)
+  given(uncertain, wf_fixed(c(1, 0)), yi = c(0, 0, 5 * d$se[-(1:2)]), steps = .5, prior_effect = prior("normal", list(0, 1)))
   given(proper, wf_fixed(c(1, 0)), yi = 5 * d$se, steps = .5)
   correlated <- function(cond, random, V = diag(d$se^2)) {
     cond(bselmodel.mv, yi = 5 * d$se, sei = NULL, V = V, frame = data.frame(study = d$g, id = 1:8, dose = rep(0:1, 4)), random = random, standardize_continuous_predictors = FALSE, prior_heterogeneity = scale,
