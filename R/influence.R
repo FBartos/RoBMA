@@ -452,9 +452,12 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
 #' Used in selected prediction and joint simulation.
 #'
 #' @section Model and estimand of a normal interval:
-#' For \eqn{Z\sim N(0,1)} return \eqn{\log P(l<Z<h)}. Subtract the CDFs in
-#' log space as \eqn{b+\log[-\mathrm{expm1}(a-b)]} for larger and smaller
-#' log CDFs `bigger` \eqn{b} and `smaller` \eqn{a}. Reflect to \eqn{(-h,-l)} when \eqn{l>0}.
+#' For \eqn{Z\sim N(0,1)} return \eqn{\log P(l<Z<h)}.
+#'
+#' @section Derivation:
+#' Reflect to \eqn{(-h,-l)} when \eqn{l>0}, then factor the larger CDF out
+#' of the difference to obtain \eqn{b+\log[-\mathrm{expm1}(a-b)]} for
+#' larger and smaller log CDFs \eqn{b} and \eqn{a}.
 #'
 #' @section What must not change:
 #' Empty intervals have log mass \eqn{-\infty}.
@@ -971,8 +974,8 @@ covratio.brma <- function(model, type = "mods", component = NULL, parameter = NU
 #' \deqn{\sum_s w_{si}\sqrt{|A_i|^{-1}\sum_{j\in A_i}\tau_{sj}^2}.}
 #'
 #' @section What must not change:
-#' The target for an empty design is `Not stated`. The RMS is undefined after deleting
-#' the sole row, so the code averages its original SD with deletion weights.
+#' Not stated for an empty design. After deletion of the sole row the
+#' RMS is undefined and the code averages its original SD with deletion weights.
 #'
 #' @section Decisions:
 #' `decision-rationale.md`
