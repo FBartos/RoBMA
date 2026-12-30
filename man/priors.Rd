@@ -82,7 +82,8 @@ With the default \code{selection_model()} and a Jeffreys prior of the heterogene
   \item flat moderators fit the estimates with the largest heterogeneity and a slope of the scale has a Cauchy prior.
 }
 With flat effects, likelihood weights need a sum above the number of flat effects minus the tail index of the prior of the
-heterogeneity, which is one for a half-Cauchy prior and infinite for a half-normal prior.
+heterogeneity, which is one for a half-Cauchy prior and infinite for a half-normal prior. Selection models that condition on the
+random effects of the estimates do not need this sum.
 Other models with such priors give a warning of class \code{RoBMA_improper_warning} if the posterior is not known to be proper.
 Normal, bounded and beta priors of the publication weights and normal priors of the slopes do not need this check.
 

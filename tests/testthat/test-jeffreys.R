@@ -279,6 +279,13 @@ test_that("models with an improper posterior are refused, and a warning reports 
   improper(brma, mods = ~ m, prior_mods = flat, prior_heterogeneity = half("cauchy"), weights = rep(.125, 8))
   uncertain(brma, mods = ~ m, prior_mods = flat, prior_heterogeneity = half("cauchy"), weights = rep(.125, 8), cluster = d$g)
   uncertain(brma, scale = ~ first, prior_heterogeneity = half("normal"), prior_scale = cauchy, weights = c(.5, rep(1, 7)))
+  # which are powers of the likelihood given the effects of the estimates
+  selected <- function(cond, effects) {
+    cond(bselmodel, mods = ~ m, prior_mods = flat, prior_heterogeneity = half("cauchy"), weights = rep(.125, 8),
+         prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .5)), model = selection_model(estimate_random_effects = effects)))
+  }
+  selected(proper, "condition")
+  selected(improper, "integrate")
 })
 
 test_that("hypotheses at the limits of allocations and correlations are refused", {
