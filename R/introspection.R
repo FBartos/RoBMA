@@ -1,5 +1,6 @@
 interpret.default <- function(object, ...) .invalid("Supply a fitted brma analysis.")
 
+# See `.interpret_effect()` for interval levels and evidence orientation.
 .interpret_record <- function(section, item, kind, source = NA_character_, row = NA_character_,
                               label = NA_character_, text = NA_character_, parameter = NA_character_,
                               units = NA_character_, conditioning = NA_character_,
@@ -19,6 +20,7 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
     BF_target = NA_character_, BF_complement = NA_character_, stringsAsFactors = FALSE)
 }
 
+# See `.interpret_effect()` for reciprocal evidence and bounds.
 .interpret_text <- function(records, digits = NULL, averaged, scientific = TRUE) {
   d_est <- if (is.null(digits)) 3L else digits
   format_value <- function(x) formatC(x, format = "f", digits = d_est)
@@ -69,10 +71,12 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
 #' 2. Otherwise `stats::density()` approximates
 #'    \eqn{\hat f(x)=(Sh)^{-1}\sum_s\varphi((x-x_s)/h)} on its default grid
 #'    with bandwidth \eqn{h}. Return the first grid point attaining the maximum.
-#' 3. `interpret.brma()` takes sample quantiles before formatting. It
-#'    copies inclusion Bayes factors (posterior odds divided by prior
-#'    odds) from the summary, matching bounds via `BayesTools::bt_table_rows()`
-#'    and `BayesTools::bt_table_cells()` on that table.
+#' 3. `.interpret_record()` stores the sample quantiles, their probability
+#'    difference as the interval level, and the inclusion Bayes factor
+#'    \eqn{B} (posterior odds divided by prior odds) with its summary bound.
+#' 4. For evidence against inclusion, `.interpret_text()` displays \eqn{1/B}
+#'    and reverses the inequality. Moderate and strong evidence require
+#'    \eqn{|\log B|} strictly above \eqn{\log 3} and \eqn{\log 10}, respectively.
 #'
 #' @section What must not change:
 #' Use the intended draw population before taking nonlinear summaries.
@@ -375,10 +379,12 @@ remove_selection_cache <- function(object) {
 #'    events. `.grouped_context()` and `.context_draws()` pass the model
 #'    and draws to `BayesTools::bt_contributions()` and multiply the
 #'    resulting coefficients by the transposed design. Redraw retained
-#'    sources jointly. In a simple cluster use one \eqn{N(0,1)} deviate,
-#'    adding \eqn{\tau_i\sqrt{\rho}C_g} to each mean with remaining variance
-#'    \eqn{se_i^2+(1-\rho)\tau_i^2}.
-#' 2. Sum event log normalizers once each to form `log_mass`. The
+#'    sources jointly. On the simple path use shares \eqn{b,h} from
+#'    `.between_share()` and `.within_share()`. A shared \eqn{C_g\sim N(0,1)}
+#'    adds \eqn{\tau_i\sqrt b C_g} to the mean, leaving variance
+#'    \eqn{se_i^2+h\tau_i^2}. The shares are \eqn{(\rho,1-\rho)} for a
+#'    cluster and \eqn{(1,0)} for a sole retained multivariate intercept.
+#' 2. Sum each event log normalizer once without fitting powers. The
 #'    conditional reporting law divides by \eqn{W(c)}, the integrated law
 #'    by \eqn{E_P W}, giving the ratio above. Subtract the maximum, exponentiate
 #'    and divide by the sample mean to get `w`. With bars for context averages,
@@ -393,6 +399,8 @@ remove_selection_cache <- function(object) {
 #' 4. `.sensitivity()` uses evenly spaced posterior rows and type 8 quantiles
 #'    at \eqn{0.05,0.5,0.95}. Report median and maximum simulation errors.
 #'    Constant weights give \eqn{E=1,T=0} and zero log spread.
+#' 5. For the largest block median \eqn{T_*}, `.sensitivity_notify()` warns
+#'    at \eqn{T_*\ge 0.10} and issues a message for \eqn{0.05<T_*<0.10}.
 #'
 #' @section What must not change:
 #' Keep the fitted event rule, even for joint selection. Nonselection
@@ -589,6 +597,7 @@ remove_selection_cache <- function(object) {
             settings = settings, target = target)
 }
 
+# See `.context_distances()` for notification thresholds.
 .sensitivity_notify <- function(result) {
   if (inherits(result, "error")) stop(result)
   value <- max(result$total_variation_median)
