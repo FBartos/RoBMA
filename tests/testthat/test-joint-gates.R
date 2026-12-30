@@ -72,6 +72,26 @@ test_that("a frequent variance trade needs a finest nested intercept with the sa
   expect_identical(fit$analysis$model$sampler_plan_spec$effects$working$frequent, c(2L, 1L))
 })
 
+test_that("large responses relative to sampling uncertainty keep ordinary location updates", {
+  d <- data.frame(site = rep(1:4, each = 6L), study = rep(1:12, each = 2L),
+                  row = 1:24, x = rep(c(0, 2), 12L), se = 1.05e-6)
+  plan <- function(center) {
+    d$y <- center + (d$x - 1) * 1.14e-6
+    fit <- RoBMA.mv(yi = y, sei = se, mods = ~ x, random = ~ 1 | site/study/row,
+      data = d, measure = "SMD", effect_direction = "positive",
+      standardize_continuous_predictors = FALSE, prior_effect = prior("normal", list(0, 1)),
+      prior_mods = prior("normal", list(0, .065)), prior_heterogeneity = prior("point", list(1e-12)),
+      prior_heterogeneity_null = NULL, chains = 1L, sample = 100L, adapt = 100L, burnin = 100L,
+      seed = 260519L, silent = TRUE, convergence_checks = NULL)
+    fit$analysis$model$sampler_plan_spec$joint_gates
+  }
+  expect_length(plan(.009)$nodes, 20L)
+  expect_null(plan(.0095))
+  expect_null(plan(100))
+  expect_true(.average_resolved(rep(-.009, 24L), d$se^2))
+  expect_false(.average_resolved(rep(.09, 24L), c(1e-6, rep(1.05e-5, 23L))^2))
+})
+
 test_that("a joint gate proposal does not need selection derivatives in extreme tails", {
   d <- data.frame(x = c(-1, rep(0:1, each = 7L)), se = .01, site = rep(1:3, each = 5L),
                   study = rep(c(1, 1, 2, 2, 2), 3L), es = 1:15)

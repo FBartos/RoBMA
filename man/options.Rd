@@ -105,6 +105,8 @@ selection rows conditional on the random effects, at most five location
 coefficients with centred normal priors and independent indicators with
 inclusion probability one half. The proposal keeps the selection model
 fixed and uses its likelihood for the Metropolis correction.
+When observed effects are large relative to sampling uncertainty, the
+intercept and moderators retain their ordinary updates.
 In averages over models of publication bias of independent estimates, every
 iteration also proposes a bias model, the included effects and new values of
 all their parameters from normal approximations of each model. Clustered and
