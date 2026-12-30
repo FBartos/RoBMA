@@ -84,6 +84,12 @@ test_that("paired count models move study deviations at the active heterogeneity
   expect_null(effects(brma.glmm, counts, prior_heterogeneity = prior("point", list(0))))
   expect_null(effects(brma.glmm, counts, cluster = c(1, 1, 2, 2)))
   expect_null(effects(BMA.glmm, counts, prior_heterogeneity_null = prior("point", list(.14))))
+  scaled <- prior("normal", list(.2, .35))
+  attr(scaled, "multiply_by") <- "tau"
+  modified <- do.call(brma.glmm, c(counts, settings,
+    list(data = data.frame(x = sin(1:4)), mods = ~ x, prior_mods = scaled)))
+  expect_null(modified$analysis$model$sampler_plan_spec$effects)
+  expect_length(modified$analysis$sampler_plan, 0L)
   spike <- effects(BMA.glmm, counts, prior_effect_null = prior("point", list(.12)))
   expect_length(spike$blocks, 1L)
   expect_length(spike$coefficients, 0L)

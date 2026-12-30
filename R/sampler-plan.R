@@ -150,11 +150,16 @@
   sites
 }
 
+.effect_moves_supported <- function(spec) {
+  is.null(spec$random_backend) && is.null(spec$component_scale) && is.null(spec$scale) &&
+    !length(spec$model$modifiers) && !length(spec$model$aliases)
+}
+
 # Each paired study has its own standardized deviation in the contrast.
 # Its loading is the gated tau, including zero when the gate is closed.
 .paired_effect <- function(spec) {
   spec$family %in% c("binomial", "poisson") && is.null(spec$cluster) &&
-    is.null(spec$scale) && is.null(spec$component_scale) &&
+    .effect_moves_supported(spec) && is.null(spec$model$gate_prior) &&
     spec$sampler_policy$sampler.joint == "auto" &&
     .free_parameter(spec$model, "tau") && length(spec$latent$indices$theta) > 0L
 }
@@ -439,9 +444,8 @@
 # random effects. Those that change the likelihood take their proposals from
 # the normal model 'working'.
 .random_effect_moves <- function(spec, working = NULL) {
+  if (!.effect_moves_supported(spec)) return(NULL)
   model <- spec$model
-  if (!is.null(spec$random_backend) || !is.null(spec$component_scale) || !is.null(spec$scale) ||
-      length(model$modifiers) || length(model$aliases)) return(NULL)
   free <- function(id) .free_parameter(model, id)
   # A scalar loading multiplies independent unit normals. In selection
   # models keep the integrated variance separate from the retained one.
