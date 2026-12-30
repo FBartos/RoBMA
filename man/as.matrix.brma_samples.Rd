@@ -7,7 +7,7 @@
 \method{as.matrix}{brma_samples}(x, ...)
 }
 \arguments{
-\item{x}{A prediction, its summary or a named component list.}
+\item{x}{A \code{brma_samples} prediction matrix.}
 
 \item{...}{Unused.}
 }

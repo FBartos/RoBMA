@@ -131,8 +131,12 @@ shares, multipliers, absolute variances, and sampled latent coordinates when
 present. Integrating out a latent effect does not create a posterior monitor
 for it. To obtain fitted conditional draws use \code{predict(type =
 "estimate", conditioning_depth = "estimate")}. Use \code{as_draws_rvars()} to
-group indexed variables into random vectors. Named level allocations remain
-separate scalar variables.
+group indexed variables into random vectors. For one ordered factor, labeled allocation shares remain
+separate scalar variables. In interactions with several ordered factors,
+the allocation name includes the factor, for example
+\code{mu_a__xXx__b_ordered_allocation_a[2]}. The random-vector conversion can
+interpret these labels as indices, leaving gaps for unrepresented levels.
+Use \code{as_draws_matrix()} to preserve exactly the available columns.
 
 Use \code{as_draws_matrix()} for one row per draw, \code{as_draws_df()} for explicit
 chain and iteration indices, and \code{as_draws_list()} for per-chain lists. A

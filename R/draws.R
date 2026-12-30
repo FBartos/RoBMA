@@ -144,8 +144,12 @@
 #' present. Integrating out a latent effect does not create a posterior monitor
 #' for it. To obtain fitted conditional draws use \code{predict(type =
 #' "estimate", conditioning_depth = "estimate")}. Use \code{as_draws_rvars()} to
-#' group indexed variables into random vectors. Named level allocations remain
-#' separate scalar variables.
+#' group indexed variables into random vectors. For one ordered factor, labeled allocation shares remain
+#' separate scalar variables. In interactions with several ordered factors,
+#' the allocation name includes the factor, for example
+#' `mu_a__xXx__b_ordered_allocation_a[2]`. The random-vector conversion can
+#' interpret these labels as indices, leaving gaps for unrepresented levels.
+#' Use `as_draws_matrix()` to preserve exactly the available columns.
 #'
 #' Use `as_draws_matrix()` for one row per draw, `as_draws_df()` for explicit
 #' chain and iteration indices, and `as_draws_list()` for per-chain lists. A
@@ -348,7 +352,7 @@ as_draws_rvars.brma_samples <- function(x, ...) {
 #' @description Converts a \code{brma_samples} object to a plain matrix, removing
 #' all brma_samples-specific attributes.
 #'
-#' @param x A prediction, its summary or a named component list.
+#' @param x A `brma_samples` prediction matrix.
 #'
 #' @param ... Unused.
 #'
@@ -423,7 +427,9 @@ as.data.frame.brma_samples <- function(x, row.names = NULL, optional = FALSE, ..
 #' available. Missing interval columns at a leaf are returned as numeric
 #' \code{NA} in a combined table. Nested component names use a slash separator.
 #' When intervals are stored at fixed probabilities, request those probabilities
-#' or recompute the prediction.
+#' or recompute the prediction. For stored predictive draws, quantiles are
+#' computed from those draws. For a stored normal mixture, the summary
+#' inverts its distribution at the requested probabilities.
 #'
 #' @param object A `brma_samples` matrix.
 #'
@@ -432,8 +438,8 @@ as.data.frame.brma_samples <- function(x, row.names = NULL, optional = FALSE, ..
 #'
 #' @param ... Unused.
 #'
-#' @return A `summary.brma_samples` data frame containing the component,
-#' parameter, mean, standard deviation and interval columns.
+#' @return A `summary.brma_samples` data frame with `component`, `parameter`,
+#' `Mean`, `SD`, `CI_` and any `PI_` columns. The `title` attribute is retained.
 #'
 #' @seealso [as.data.frame.brma_samples()], [as_draws.brma_samples()]
 #' @method summary brma_samples

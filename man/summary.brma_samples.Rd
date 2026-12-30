@@ -15,8 +15,8 @@ probabilities stored with the prediction.}
 \item{...}{Unused.}
 }
 \value{
-A \code{summary.brma_samples} data frame containing the component,
-parameter, mean, standard deviation and interval columns.
+A \code{summary.brma_samples} data frame with \code{component}, \code{parameter},
+\code{Mean}, \code{SD}, \code{CI_} and any \code{PI_} columns. The \code{title} attribute is retained.
 }
 \description{
 Summarize each output column of a prediction matrix. Draws must
@@ -28,7 +28,9 @@ The prefix \code{CI_} identifies a quantile of the posterior draws.
 available. Missing interval columns at a leaf are returned as numeric
 \code{NA} in a combined table. Nested component names use a slash separator.
 When intervals are stored at fixed probabilities, request those probabilities
-or recompute the prediction.
+or recompute the prediction. For stored predictive draws, quantiles are
+computed from those draws. For a stored normal mixture, the summary
+inverts its distribution at the requested probabilities.
 }
 \seealso{
 \code{\link[=as.data.frame.brma_samples]{as.data.frame.brma_samples()}}, \code{\link[=as_draws.brma_samples]{as_draws.brma_samples()}}
