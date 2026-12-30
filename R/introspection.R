@@ -50,6 +50,44 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
   }, "")
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Posterior summaries in interpretation records
+#'
+#' `interpret.brma()` summarizes transformed pooled draws and coefficient blocks.
+#'
+#' @section Model and estimand of the reported center:
+#' Let \eqn{x_s} be draws of the displayed quantity, restricted to the
+#' corresponding inclusion event when requested. Report their posterior
+#' mean or median and quantiles at `probs`. By default an exponentiated
+#' pooled effect uses a kernel mode on the transformed scale.
+#'
+#' @section Derivation:
+#' 1. Average \eqn{x_s} or take their sample median. An empty sample gives
+#'    a missing center. The mode of a constant sample is its common value.
+#' 2. Otherwise `stats::density()` approximates
+#'    \eqn{\hat f(x)=(Sh)^{-1}\sum_s\varphi((x-x_s)/h)} on its default grid
+#'    with bandwidth \eqn{h}. Return the first grid point attaining the maximum.
+#' 3. `interpret.brma()` takes sample quantiles before formatting. It
+#'    copies inclusion Bayes factors (posterior odds divided by prior
+#'    odds) from the summary, matching bounds via `BayesTools::bt_table_rows()`
+#'    and `BayesTools::bt_table_cells()` on that table.
+#'
+#' @section What must not change:
+#' Use the intended draw population before taking nonlinear summaries.
+#' Keep full precision and the inclusion direction in the records.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-introspection.R`
+#'
+#' @param x Display-scale draws.
+#' @param central Requested center.
+#' @return A scalar estimate.
+#' @noRd
 .interpret_effect <- function(x, central) {
   if (!length(x)) return(NA_real_)
   if (central == "mean") return(mean(x))
@@ -59,6 +97,7 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
   d$x[which.max(d$y)]
 }
 
+# See §.interpret_effect()§ for centers and intervals.
 interpret.brma <- function(object, output_measure = NULL, transform = NULL, conditional = FALSE,
                            scope = "core", probs = c(.025, .975), central = NULL,
                            priors = FALSE, digits = NULL, scientific = TRUE, ...) {
@@ -315,6 +354,61 @@ remove_selection_cache <- function(object) {
 
 # Normalize the context weights around their empirical mean. The delta
 # method for both statistics includes uncertainty in this normalizer.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Sensitivity to conditioning on reporting context
+#'
+#' `.sensitivity()` compares the retained and integrated reporting laws
+#' at fixed posterior draws for each connected block of a selection fit.
+#'
+#' @section Model and estimand of context reweighting:
+#' Let \eqn{C\sim P} collect the retained Gaussian sources before selection.
+#' Conditional on \eqn{C=c}, let \eqn{Z_e(c)} be the expectation of the publication
+#' weight under the pre-selection outcome law for event \eqn{e}. Integrating
+#' context before normalizing tilts its distribution to
+#' \eqn{dQ/dP=W/E_P W} with \eqn{W(c)=\prod_e Z_e(c)}. Report the effective
+#' sample fraction, total variation and interquartile range of \eqn{\log W}.
+#'
+#' @section Derivation:
+#' 1. `.context_groups()` joins dependent rows and complete publication
+#'    events. `.grouped_context()` and `.context_draws()` pass the model
+#'    and draws to `BayesTools::bt_contributions()` and multiply the
+#'    resulting coefficients by the transposed design. Redraw retained
+#'    sources jointly. In a simple cluster use one \eqn{N(0,1)} deviate,
+#'    adding \eqn{\tau_i\sqrt{\rho}C_g} to each mean with remaining variance
+#'    \eqn{se_i^2+(1-\rho)\tau_i^2}.
+#' 2. Sum event log normalizers once each to form `log_mass`. The
+#'    conditional reporting law divides by \eqn{W(c)}, the integrated law
+#'    by \eqn{E_P W}, giving the ratio above. Subtract the maximum, exponentiate
+#'    and divide by the sample mean to get `w`. With bars for context averages,
+#'    \deqn{E=\overline W^2/\overline{W^2}=1/\overline{w^2},\qquad T=\tfrac12\overline{|w-1|}.}
+#' 3. For Monte Carlo errors, perturb the empirical distribution toward
+#'    one draw. Differentiating the first ratio in both moments gives
+#'    \eqn{2Ew-E^2 w^2} up to an additive constant. For the second, the
+#'    normalizer contributes \eqn{-w\overline{w\,\mathrm{sign}(w-1)}/2}
+#'    to \eqn{|w-1|/2} up to a constant. `se` divides each sample SD by
+#'    \eqn{\sqrt n} for \eqn{n} contexts. These are first-order approximations
+#'    with sign zero at a tie.
+#' 4. `.sensitivity()` uses evenly spaced posterior rows and type 8 quantiles
+#'    at \eqn{0.05,0.5,0.95}. Report median and maximum simulation errors.
+#'    Constant weights give \eqn{E=1,T=0} and zero log spread.
+#'
+#' @section What must not change:
+#' Keep the fitted event rule, even for joint selection. Nonselection
+#' draws contribute the constant case. Separate context simulation error
+#' from error in numerically evaluating the event probabilities.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-introspection.R`
+#' * `tests/testthat/test-maths-m1.R`
+#'
+#' @param log_mass Log reporting weights over fresh contexts.
+#' @return Effective fraction, total variation, log IQR and two Monte Carlo errors.
+#' @noRd
 .context_distances <- function(log_mass) {
   w <- exp(log_mass - max(log_mass))
   w <- w / mean(w)
@@ -329,6 +423,7 @@ remove_selection_cache <- function(object) {
 
 # An event cannot be split across diagnostics. Join its rows with the
 # full dependency blocks, including shared effects that were conditioned on.
+# See §.context_distances()§ for the connected block definition.
 .context_groups <- function(a) {
   groups <- if (a$multilevel) unname(split(seq_along(a$y), a$cluster)) else as.list(seq_along(a$y))
   plan <- a$selection
@@ -348,6 +443,7 @@ remove_selection_cache <- function(object) {
   any(a$selection$source_roles == "condition") || a$selection$roles[["sampling"]] == "condition"
 }
 
+# See §.context_distances()§ for joint context weights.
 .grouped_context <- function(a, rows, groups, settings, distances) {
   plan <- a$selection
   if (!is.null(settings$integration_control)) {
@@ -388,6 +484,7 @@ remove_selection_cache <- function(object) {
   distances
 }
 
+# See §.context_distances()§ for the pre-selection sampling law.
 .context_draws <- function(a, rows, groups, settings) {
   n <- settings$latent_samples
   blank <- c(ess_fraction = 1, total_variation = 0, log_weight_iqr = 0,
@@ -435,6 +532,7 @@ remove_selection_cache <- function(object) {
   distances
 }
 
+# See §.context_distances()§ for summaries across posterior draws.
 .sensitivity <- function(a, settings) {
   if (!.selected(a) || a$family != "normal") .invalid("A fitted Gaussian selection model is required.")
   if (is.null(a$selection) && !is.null(a$V) && any(a$V[row(a$V) != col(a$V)] != 0)) {
