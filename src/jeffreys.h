@@ -20,6 +20,8 @@ namespace jeffreys {
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Information from independent clusters
 //'
+//' Evaluates the trace using one pass through the rows and one through the groups.
+//'
 //' @section Model and estimand of the clustered Jeffreys trace:
 //' Within a group let \eqn{y \sim N(X\beta,M)}, with sampling covariance
 //' \eqn{V=\mathrm{diag}(v_i)}, squared relative SDs `a` and between share
@@ -83,6 +85,8 @@ inline double clustered(double t, const double* v, const double* a, double share
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Information from a correlated block
 //'
+//' Uses two triangular solves to evaluate the contribution of a covariance block.
+//'
 //' @section Model and estimand of the dense Jeffreys trace:
 //' For \eqn{y \sim N(X\beta,M)} with known sampling covariance `V` and
 //' random covariance \eqn{T=t^2 S}, return \eqn{\mathrm{tr}[(M^{-1}T)^2]}
@@ -142,6 +146,8 @@ inline double dense(double t, const double* V, const double* S, int m, std::vect
 // MODEL AND ESTIMAND: ask the maintainer before changing them.
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Conditional Jeffreys prior for the heterogeneity SD
+//'
+//' Combines the trace and rank on the log scale for fitting and posterior calculations.
 //'
 //' @section Model and estimand of the Jeffreys log density:
 //' Before selection, \eqn{y\sim N(X\beta,M)}, with \eqn{M=V+T},

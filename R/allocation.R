@@ -11,6 +11,8 @@
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Variance shares of siblings
 #'
+#' Constructs the beta coordinates used for a split and the marginal law of each child.
+#'
 #' @section Model and estimand of a Dirichlet split:
 #' For \eqn{K} children of one parent let \eqn{w_j} be the fraction
 #' of its variance assigned before gating. In label order the joint law is
@@ -103,6 +105,8 @@
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Variance from root to block
+#'
+#' Records both the expression for each variance and the splits used to obtain it.
 #'
 #' @section Model and estimand of the block variance multiplier:
 #' Given root SD \eqn{t_r}, each child receives its assigned variance,
@@ -206,6 +210,8 @@
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Covariance terms for several random blocks
+#'
+#' Builds one expansion for the fitted graph and for evaluation on posterior draws.
 #'
 #' @section Model and estimand of the allocated covariance expansion:
 #' Independent Gaussian blocks contribute additively. For block \eqn{j}

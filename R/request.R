@@ -30,6 +30,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Unit information for prior scales
 #'
+#' Chooses the scale used to calibrate default effect and heterogeneity priors.
+#'
 #' @section Model and estimand of the unit information SD:
 #' Use the reference SD \eqn{U} of one information unit on the fitted
 #' effect scale. A supplied positive value takes precedence. The declared
@@ -70,6 +72,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Analysis model and default priors
+#'
+#' Resolves the priors and sampling model on the rows retained for analysis.
 #'
 #' @section Model and estimand of the resolved prior specification:
 #' For retained rows the unadjusted location is \eqn{\mu_i=x_i^\top\beta}.
@@ -629,6 +633,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Redundant estimates at zero heterogeneity
 #'
+#' Screens the fitted model or a point null for a nonintegrable SD density.
+#'
 #' @section Model and estimand of the singular sampling limit:
 #' For \eqn{y\sim N(X\beta,V+t^2 S)} and singular `V`, determine
 #' whether any prior state forces a divergent posterior integral as
@@ -745,6 +751,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Random variation in sampling constraints
 #'
+#' Supplies the rank tests in `.check_redundant()` and `.improper_state()`.
+#'
 #' @section Model and estimand of the projected random span:
 #' For a basis `N` of sampling constraints and random effect
 #' \eqn{u\sim N(0,t^2 S)}, find columns spanning the variation in
@@ -808,6 +816,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Constraints remaining after integration over effects
+#'
+#' Separates equations that fix coefficients from those that give inverse powers of the SD.
 #'
 #' @section Model and estimand of the residual constraint rank:
 #' In one prior state, subtract fixed effects from the outcome to
@@ -915,6 +925,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Support with singular sampling covariance
+#'
+#' Distinguishes a singular likelihood at positive SD from divergence at zero.
 #'
 #' @section Model and estimand of the joint covariance support:
 #' For positive semidefinite \eqn{V,S} and \eqn{t>0}, a full-dimensional

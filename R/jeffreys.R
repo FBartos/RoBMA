@@ -31,6 +31,8 @@
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Tail orders for the propriety checks
 #'
+#' Identifies which prior tails can offset growth of the integrated likelihood.
+#'
 #' @section Model and estimand of the prior moment threshold:
 #' For a proper scalar prior on \eqn{X}, use the threshold
 #' \eqn{a=\sup\{p>0:E|X|^p<\infty\}}, or the corresponding threshold
@@ -81,6 +83,8 @@
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Flat coefficients and powers of a normal likelihood
+#'
+#' Checks the use of improper laws before the model is fitted.
 #'
 #' @section Model and estimand of posterior propriety:
 #' For normal estimates the one-parameter information of a location
@@ -197,6 +201,8 @@
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Scale regressions with flat effects
 #'
+#' Checks for heterogeneity in directions left after integrating flat coefficients.
+#'
 #' @section Model and estimand of residual information on the SD:
 #' Let \eqn{Q} span the flat location columns with orthonormal columns.
 #' For a Jeffreys SD \eqn{t} and fixed scale slopes, does the likelihood
@@ -281,6 +287,8 @@
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Propriety under publication selection
+#'
+#' Screens one branch for divergence caused by small or large publication weights.
 #'
 #' @section Model and estimand of the selection tail screen:
 #' For a branch with interval weights \eqn{\omega_k}, the default
@@ -487,6 +495,8 @@
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Rank for the Jeffreys constant
 #'
+#' Determines how many directions contribute information at large SD.
+#'
 #' @section Model and estimand of the random covariance rank:
 #' For each supported state use \eqn{r=\mathrm{rank}(T)} at positive
 #' SD, with separate ranks at zero, interior and unit shares of two
@@ -531,6 +541,8 @@
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Jeffreys SD in the fitted graph
+#'
+#' Builds the distribution call and its covariance inputs for JAGS.
 #'
 #' @section Model and estimand of the graph prior:
 #' For \eqn{y\sim N(X\beta,V+t^2 S)} use the conditional density
@@ -588,6 +600,8 @@
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Jeffreys correction in posterior calculations
+#'
+#' Supplies the factor needed by the bridge and by conditional density calculations.
 #'
 #' @section Model and estimand of the prior correction:
 #' For the pre-selection normal model with covariance \eqn{M=V+T},
@@ -649,7 +663,7 @@
 #' nonzero on the variance scale.
 #'
 #' @section Derivation:
-#' Replace zero by \eqn{(10^{-4}\min\{t_s>0,\sqrt{V_{ii}}\})^q}
+#' Replace zero by \eqn{(10^{-4}\min\{\min_{s:t_s>0}t_s,\min_i\sqrt{V_{ii}}\})^q}
 #' using the smallest positive draw and sampling SD as reference
 #' scales, leaving the Jacobian to the caller.
 #'
@@ -679,6 +693,8 @@
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Propriety under a point restriction
+#'
+#' Checks whether fixing a parameter can remove information on heterogeneity.
 #'
 #' @section Model and estimand of the restricted prior check:
 #' For a linear null \eqn{w^\top b=c} or an allocation or correlation

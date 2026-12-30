@@ -44,6 +44,8 @@
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Known covariance between grouping levels
 #'
+#' Maps a covariance indexed by group labels to pairs of retained estimates.
+#'
 #' @section Model and estimand of the group kernel:
 #' Given centered group effects with covariance \eqn{G} at unit scale,
 #' rows \eqn{i,j} inherit \eqn{H_{ij}=G_{g_i g_j}}. Independent
@@ -183,6 +185,8 @@
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Random coefficient and index designs
 #'
+#' Constructs the row design used to project a coefficient covariance into observation space.
+#'
 #' @section Model and estimand of the within-block covariance:
 #' At unit block scale, row \eqn{i} contributes \eqn{z_i^\top b_{g_i}}
 #' with centered Gaussian coefficients and
@@ -203,8 +207,10 @@
 #' 3. Pass `Z`, `kernel`, structure, correlation prior and scale,
 #'    labels, positions, allocation weights, design and factor units
 #'    to `BayesTools::bt_covariance()` for the kernel expansion.
-#'    Omitted correlation priors use LKJ(1) for US and the uniform
-#'    admissible raw interval for scalar correlations.
+#'    For ordinary US blocks the default is LKJ(1). Within a
+#'    multi-column exchangeable unit the columns share an SD and
+#'    have zero mutual correlations. Scalar defaults are uniform
+#'    on the admissible raw interval.
 #'
 #' @section What must not change:
 #' Index cells select coefficients directly. A contrast design changes
@@ -337,6 +343,8 @@
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Random covariance with known sampling error
+#'
+#' Assigns each random block a design, a group covariance and a source of scale.
 #'
 #' @section Model and estimand of the multivariate variance plan:
 #' Before selection, \eqn{y=X\beta+u+e} with independent
@@ -536,6 +544,8 @@
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Priors of a shared scale and variance fraction
 #'
+#' Combines the SD, scale predictors and allocation laws for a common scale.
+#'
 #' @section Model and estimand of the two-component allocation:
 #' For total SD \eqn{t}, the two variance scales are
 #' \eqn{t^2(1-\rho)} and \eqn{t^2\rho}. The default share is
@@ -622,6 +632,8 @@
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Independent coordinates of latent effects
+#'
+#' Records the prior and index of each auxiliary variable used by `.compile()`.
 #'
 #' @section Model and estimand of auxiliary priors:
 #' For each cluster use \eqn{\gamma_g\sim N(0,1)}. For paired counts
@@ -750,6 +762,8 @@
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Random-effect covariance before observing the estimates
+#'
+#' Returns the covariance of latent deviations at one draw of the model parameters.
 #'
 #' @section Model and estimand of the latent row covariance:
 #' Conditional on parameter draw `i`, integrate the Gaussian deviations
