@@ -467,6 +467,16 @@
   names(sites)
 }
 
+# When an earlier BayesTools is loaded, keep its existing sampler plan.
+# Leave automatic proposals lazy until the compiler declares support.
+.sampler_program <- function(..., average = NULL) {
+  program <- BayesTools::bt_sampler_program
+  optional <- list()
+  if ("average" %in% names(formals(program))) optional$average <- average
+  if (!length(optional)) return(program(...))
+  do.call(program, c(list(...), optional))
+}
+
 .declare_samplers <- function(spec, working = NULL) {
   policy <- spec$sampler_policy
   model <- spec$model
@@ -517,7 +527,7 @@
         .free_parameter(model, "tau")) gaussian$variance <- spec$se^2
   }
   sites <- .location_transport(spec,sites,groups,working)
-  spec$model <- BayesTools::bt_sampler_program(model, groups, sites, gaussian = gaussian,
+  spec$model <- .sampler_program(model, groups, sites, gaussian = gaussian,
     effects = if (is.null(gaussian) && policy$sampler.joint != "off") .random_effect_moves(spec, working),
     jumps = if (is.null(gaussian)) .bias_model_jumps(spec, sites),
     average = if (is.null(gaussian) && policy$selection.sampler == "slice.coarse" &&

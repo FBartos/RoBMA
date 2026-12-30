@@ -112,3 +112,17 @@ test_that("the conditional Gaussian mixture agrees with independent observation-
   expect_true(mean(keep) > .1)
   expect_true(all(abs(colMeans(residual)) <= 6 * se + 1/nrow(x)))
 })
+
+test_that("a compiler without the average argument keeps its existing sampler plan", {
+  original <- BayesTools::bt_sampler_program
+  testthat::local_mocked_bindings(
+    bt_sampler_program = function(...) {
+      if ("average" %in% names(list(...))) stop("Unexpected average argument.")
+      original(...)
+    },
+    .package = "BayesTools"
+  )
+  a <- .average_fit()$analysis
+  expect_null(a$model$sampler_plan_spec$average)
+  expect_true(length(a$model$sampler_plan_spec$groups) > 0L)
+})
