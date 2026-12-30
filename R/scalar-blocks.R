@@ -53,7 +53,7 @@
     scale <- 1
     if (!standardized && !is.null(plan$design)) {
       basis <- .random_basis(plan$design)
-      axis <- .sd_columns(plan)[index]
+      axis <- .sd_column(plan, index)
       if (any(basis[axis, -axis] != 0)) {
         .density_stop("The coefficient SD mixes random axes. Use standardized_coefficients = TRUE.", kind = "method")
       }
@@ -177,7 +177,7 @@
   multiplier <- 1
   if (sd && !standardized && !is.null(plan$design)) {
     basis <- .random_basis(plan$design)
-    column <- .sd_columns(plan)[pos]
+    column <- .sd_column(plan, pos)
     if (any(basis[column, -column] != 0)) {
       .density_stop("The coefficient SD mixes random axes. Use standardized_coefficients = TRUE.", kind = "method")
     }

@@ -337,7 +337,7 @@
   if (use && !standardized && !is.null(plan$design)) {
     field <- if (is.null(block)) parameter else block$field
     position <- match(sub("^tau2", "tau", field), paste0("tau(", .sd_labels(plan), ")"))
-    j <- .sd_columns(plan)[position]
+    j <- .sd_column(plan, position)
     if (!is.na(j) && any(.random_basis(plan$design)[j, -j] != 0)) {
       if (length(plan$axis_ids)) return(.axis_display(fit, parameter, plan, j))
       use <- FALSE

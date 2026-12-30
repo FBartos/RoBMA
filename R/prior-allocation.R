@@ -348,7 +348,7 @@
   multiplier <- sqrt(prod(vapply(path, function(step) step$multiplier, 0)))
   mixed <- FALSE
   if (!standardized && !is.null(plan$design)) {
-    column <- .sd_columns(plan)[pos]
+    column <- .sd_column(plan, pos)
     basis <- .random_basis(plan$design)[column, ]
     mixed <- any(basis[-column] != 0)
     if (!mixed) multiplier <- multiplier * abs(basis[column])
@@ -494,7 +494,7 @@
       total <- .total_scale_prior(a, standardized, conditional, shared = heterogeneous)
       factor <- 1
       if (!standardized && !is.null(plan$design)) {
-        column <- .sd_columns(plan)[j]
+        column <- .sd_column(plan, j)
         row <- .random_basis(plan$design)[column, ]
         if (sum(row != 0) != 1L) return(.shifted_axis(plan, row, total))
         factor <- abs(row[column])
@@ -657,7 +657,7 @@
       law <- laws[[position]]
       factor <- 1
       if (!standardized && !is.null(plan$design)) {
-        column <- .sd_columns(plan)[position]
+        column <- .sd_column(plan, position)
         row <- .random_basis(plan$design)[column, ]
         if (sum(row != 0) != 1L) return(answer(.independent_rotation(plan, row, laws, iid_half_normal, variance)))
         factor <- abs(row[column])

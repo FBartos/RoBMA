@@ -990,6 +990,21 @@ test_that("tests and plots of a name select the quantity that the tables give it
   for (type in c("prior", "posterior")) {
     expect_equal(unique(prepare_plot(common, type, "tau(u:f)", standardized_coefficients = FALSE)$payload$spikes$x), expected, info = type)
   }
+  # polynomials without their lower-order terms, and coefficients without a common unit
+  week <- transform(d, week = rep(c(0, 6, 12), 16))
+  slopes <- mv(mods = ~ f, random = ~ id(0 + poly(x, 2):week:f | study), data = week, prior_heterogeneity = prior("point", list(.3)),
+               set_contrast_factor_predictors = "meandif")
+  expect_equal(unname(unclass(as_draws_matrix(slopes))[1L, "tau(poly(x, 2):week:f)"]),
+               .3 / stats::sd(stats::poly(d$x, 2)[, 1L]) / stats::sd(week$week))
+  slopes <- mv(mods = ~ f, random = ~ id(0 + poly(x, 2, raw = TRUE):f | study), prior_heterogeneity = prior("point", list(.3)),
+               set_contrast_factor_predictors = "meandif")
+  name <- "tau(poly(x, 2, raw = TRUE):f)"
+  expect_false(name %in% colnames(as_draws_matrix(slopes)))
+  expect_error(hypothesis(slopes, paste0("`", name, "` > 0.1")), class = "RoBMA_unavailable")
+  for (type in c("prior", "posterior")) {
+    expect_error(prepare_plot(slopes, type, name, standardized_coefficients = FALSE), class = "RoBMA_unavailable")
+    expect_equal(unique(prepare_plot(slopes, type, name, standardized_coefficients = TRUE)$payload$spikes$x), .3)
+  }
   for (term in c("u:f", "poly(x, 2)")) {
     slopes <- mv(random = stats::as.formula(paste("~ id(0 +", term, "| study)")), prior_heterogeneity = prior("point", list(.3)))
     draws <- unclass(as_draws_matrix(slopes))
@@ -1064,7 +1079,7 @@ test_that("a hypothesis can contain every name that the tables print", {
   prefixed <- do.call(brma, c(list(quote(yi), quote(vi), mods = ~ log_tau_f, scale = ~ f, data = data), settings))
   expect_equal(above(prefixed, "log_tau_f[b] > 1"), above(prefixed, "log_tau_f{1} > 1"))
   prefixed <- do.call(brma, c(list(quote(yi), quote(vi), mods = ~ f + mu_f, data = data), settings))
-  for (name in c("mu_f[c]", "2 * mu_f")) expect_error(hypothesis(prefixed, paste(name, "> 0")), class = "RoBMA_input_error")
+  for (name in c("mu_f[c]", "2 * mu_f", 'mu_f["b\\"]"]')) expect_error(hypothesis(prefixed, paste(name, "> 0")), class = "RoBMA_input_error")
   prefixed <- do.call(brma, c(list(quote(yi), quote(vi), mods = ~ f * u + u * mu_f, data = data), settings))
   expect_equal(above(prefixed, "mu_f[b]:u > 0"), above(prefixed, "u:mu_f[b] > 0"))
   prefixed <- do.call(brma.mv, c(list(quote(yi), quote(vi), mods = ~ f, random = ~ 1 | study, scale = list(study = ~ mu_f), data = transform(data, mu_f = f)), settings))

@@ -49,6 +49,24 @@
   if (is.null(plan$sd_index)) seq_along(plan$labels) else which(!duplicated(plan$sd_index))
 }
 
+# Rotations of the coefficients of one term with these contrasts represent
+# the same SD.
+.one_sd_term <- function(plan) {
+  plan$type == "id" && length(unique(plan$design$terms)) == 1L && any(plan$design$contrast %in% c("meandif", "orthonormal"))
+}
+
+# The column that represents an SD in original units. Its coefficients can
+# have different units, as the columns of poly(x, 2, raw = TRUE).
+.sd_column <- function(plan, position) {
+  column <- .sd_columns(plan)[position]
+  if (is.na(column) || !.one_sd_term(plan)) return(column)
+  multiple <- abs(diag(.random_basis(plan$design)))[seq_along(plan$labels)]
+  if (any(abs(multiple - multiple[1L]) > 1e-8 * multiple[1L])) {
+    .unsupported("One SD in original units for coefficients with different units")
+  }
+  column
+}
+
 # A correlation with an exchangeable unit is meaningful for a level
 # deviation or for the whole subspace, never for a chosen basis vector.
 .exchangeable_pairs <- function(plan) {

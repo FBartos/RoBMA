@@ -277,7 +277,7 @@
     if (!is.na(j) && !is.null(plan)) {
       if (!standardized && !is.null(plan$design) && !share && !endsWith(key, "_mult")) {
         basis <- .random_basis(plan$design)
-        column <- .sd_columns(plan)[j]
+        column <- .sd_column(plan, j)
         if (any(basis[column, -column] != 0)) {
           .density_stop("This random SD mixes coefficient axes. Use standardized_coefficients = TRUE.", kind = "method")
         }

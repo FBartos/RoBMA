@@ -731,14 +731,14 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
     if (any(variance < 0)) .numeric_error("Negative random coefficient variance on the original scale.")
     marginal[, j] <- sqrt(variance)
   }
-  exchangeable <- plan$type == "id" && length(unique(plan$design$terms)) == 1L &&
-    any(plan$design$contrast %in% c("meandif", "orthonormal"))
-  if (exchangeable) {
-    # Rotations of this subspace represent the same SD parameter, for slopes
-    # in the units of their predictor.
+  if (.one_sd_term(plan)) {
+    # Slopes are in the units of their predictor. Columns with different
+    # units, as in poly(x, 2, raw = TRUE), have no common SD.
     key <- unique(plan$design$terms)
-    result[[paste0("tau(", key, ")")]] <- sqrt(common) * marginal[, 1L]
-    result[[paste0("tau2(", key, ")")]] <- common * marginal[, 1L]^2
+    if (all(abs(marginal - marginal[, 1L]) <= 1e-8 * marginal[, 1L])) {
+      result[[paste0("tau(", key, ")")]] <- sqrt(common) * marginal[, 1L]
+      result[[paste0("tau2(", key, ")")]] <- common * marginal[, 1L]^2
+    }
     return(result)
   }
   # Project the coefficient covariance onto one reported SD per
@@ -1274,10 +1274,12 @@ as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, o
     result <- matrix(1, n, n)
     for (v in design$variables) {
       ranks <- columns[, v]
-      if (!v %in% names(design$center)) {
+      # one column, or several of a transformation such as poly()
+      own <- design$numeric[[v]]
+      if (!length(own) || !all(own %in% names(design$center))) {
         result <- result * outer(ranks, ranks, "==")
       } else {
-        H <- rbind(c(1, -design$center[[v]] / design$scale[[v]]), c(0, 1 / design$scale[[v]]))
+        H <- rbind(c(1, -design$center[own] / design$scale[own]), cbind(0, diag(1 / design$scale[own], length(own))))
         result <- result * H[ranks + 1L, ranks + 1L, drop = FALSE]
       }
     }

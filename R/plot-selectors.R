@@ -658,14 +658,14 @@
     } else if (varying_share) {
       atom <- zero
       if (!standardized && !is.null(plan$design)) {
-        j <- .sd_columns(plan)[match(key, .sd_labels(plan))]
+        j <- .sd_column(plan, match(key, .sd_labels(plan)))
         if (!is.na(j) && .constant_rotation(plan, .random_basis(plan$design)[j, ])) {
           atom <- fixed
         }
       }
     } else if (!standardized && !is.null(plan$design) && !is.null(plan$cor_id)) {
       basis <- .random_basis(plan$design)
-      j <- .sd_columns(plan)[match(key, .sd_labels(plan))]
+      j <- .sd_column(plan, match(key, .sd_labels(plan)))
       if (is.na(j) && key == "intercept" && nrow(basis) > length(plan$labels)) j <- nrow(basis)
       if (!is.na(j) && sum(basis[j, ] != 0) > 1L) atom <- zero | (fixed & !is.na(.point_state(a, plan$cor_id)))
     }
