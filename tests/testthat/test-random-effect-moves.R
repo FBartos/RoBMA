@@ -45,8 +45,12 @@ test_that("sampled random effects declare moves that leave the likelihood unchan
   related <- .moves_fit(list(~ 1 | study, ~ 1 | es), R = list(study = R))
   expect_length(effects(related)$blocks, 1L)
 
-  # Cluster effects of independent estimates have their own sampler.
-  expect_null(effects(.moves_fit(~ 1 | study/es)))
+  # In a nested selection model the study effects are sampled and the
+  # estimate-level variation stays in the observation variance.
+  nested <- effects(.moves_fit(~ 1 | study/es))
+  expect_length(nested$blocks, 1L)
+  expect_identical(nested$scale$leaves, 2L)
+  expect_identical(nested$working, list(y = .moves_data()$y, mean = "obsMean[]", precision = "prec[]"))
   expect_null(effects(.moves_fit(~ us(arm | study), scale = ~ year)))
 
   # With almost no variance in one arm, the moderator follows that arm only
@@ -57,6 +61,31 @@ test_that("sampled random effects declare moves that leave the likelihood unchan
         target = "sd_component", weights = c(.1, .1))))
     expect_length(effects(sparse)$blocks, 1L)
   }
+})
+
+test_that("paired count models move study deviations at the active heterogeneity", {
+  previous <- RoBMA.options()["sampler.joint"]
+  on.exit(do.call(RoBMA.options, previous))
+  settings <- list(chains = 1L, sample = 60L, burnin = 60L, adapt = 100L, seed = 25L,
+                   silent = TRUE, convergence_checks = NULL)
+  effects <- function(fun, data, ...) {
+    fit <- do.call(fun, c(data, settings, list(...)))
+    fit$analysis$model$sampler_plan_spec$effects
+  }
+  counts <- list(ai = 1:4, ci = 2:5, n1i = rep(10, 4), n2i = rep(10, 4), measure = "OR")
+  rates <- list(x1i = 1:4, x2i = 4:1, t1i = rep(20, 4), t2i = rep(15, 4), measure = "IRR")
+  for (plan in list(effects(brma.glmm, counts), effects(BMA.glmm, rates))) {
+    expect_length(plan$blocks, 1L)
+    expect_identical(plan$scale$leaves, 1L)
+    expect_identical(plan$blocks[[1L]]$loading, "tau")
+    expect_identical(plan$blocks[[1L]]$rows, 0:3)
+    expect_null(plan$working)
+  }
+  expect_null(effects(brma.glmm, counts, prior_heterogeneity = prior("point", list(0))))
+  expect_null(effects(brma.glmm, counts, cluster = c(1, 1, 2, 2)))
+  RoBMA.options(sampler.joint = "off")
+  expect_null(effects(BMA.glmm, rates))
+  expect_null(.moves_fit(~ 1 | study/es)$analysis$model$sampler_plan_spec$effects)
 })
 
 test_that("joint moves of random effects keep the posterior", {

@@ -150,6 +150,15 @@
   sites
 }
 
+# Each paired study has its own standardized deviation in the contrast.
+# Its loading is the gated tau, including zero when the gate is closed.
+.paired_effect <- function(spec) {
+  spec$family %in% c("binomial", "poisson") && is.null(spec$cluster) &&
+    is.null(spec$scale) && is.null(spec$component_scale) &&
+    spec$sampler_policy$sampler.joint == "auto" &&
+    .free_parameter(spec$model, "tau") && length(spec$latent$indices$theta) > 0L
+}
+
 .sampler_groups <- function(spec, sites, gaussian, working) {
   policy <- spec$sampler_policy
   if (policy$selection.sampler=="jags.default") return(list())
@@ -296,9 +305,9 @@
     }
   }
   if (policy$sampler.blocks) {
-    # A single selection model has one global continuous block. In a
+    # A single selection or paired model has one global continuous block. In a
     # mixture, gate and branch updates have distinct active populations.
-    if (.selected(spec) && !spec$averaged && !policy$all_sources_conditioned) {
+    if ((.selected(spec) || .paired_effect(spec)) && !spec$averaged && !policy$all_sources_conditioned) {
       global <- intersect(available,names(sites)[!roles %in% c("innovation","indicator","branch")])
       if (!is.null(spec$bias) && all(spec$bias$exempt) && is.null(spec$selection)) {
         global <- setdiff(global, names(sites)[roles == "weight"])
@@ -393,9 +402,8 @@
   if (length(tree$shares) && length(present) == nrow(tree$paths)) tree
 }
 
-# The sampled random effects of the graph. The variance of a block is its
-# position in the tree of shares. Cluster effects of independent estimates are
-# not among them: they already move the intercept and the scale jointly.
+# Random effects retained in the multivariate selection graph. The variance
+# of a block is its position in the tree of shares.
 .sampled_effects <- function(spec, free) {
   s <- spec$selection
   blocks <- lapply(s$retained, function(j) {
@@ -435,6 +443,31 @@
   if (!is.null(spec$random_backend) || !is.null(spec$component_scale) || !is.null(spec$scale) ||
       length(model$modifiers) || length(model$aliases)) return(NULL)
   free <- function(id) .free_parameter(model, id)
+  # A scalar loading multiplies independent unit normals. In selection
+  # models keep the integrated variance separate from the retained one.
+  paired <- .paired_effect(spec)
+  cluster <- identical(working$loading, "clusterLoadingScalar") &&
+    .selected(spec) && !spec$averaged &&
+    !length(spec$mv$switches) && is.null(spec$mv$component_plan) &&
+    (is.null(spec$mv) || length(spec$mv$blocks) == 2L)
+  if (paired || cluster) {
+    tree <- .variance_tree(spec, free)
+    if (is.null(tree) || !is.null(model$gate_prior)) return(NULL)
+    if (paired) {
+      z <- paste0("auxiliary", spec$latent$indices$theta)
+      group <- seq_along(z)
+      leaf <- 1L
+    } else {
+      z <- working$innovations
+      group <- working$membership
+      leaf <- if (is.null(spec$mv)) 2L else spec$mv$between
+      if (length(leaf) != 1L) return(NULL)
+    }
+    block <- list(innovations = matrix(z, ncol = 1L), design = matrix(1, length(group), 1L),
+                  group = group, leaf = leaf, loading = if (paired) "tau" else working$loading)
+    return(list(scale = tree, blocks = list(block), hold = spec$sampler_policy$sampler.probabilities,
+                working = if (cluster) list(y = spec$y, mean = paste0(working$predictor, "[]"), precision = "prec[]")))
+  }
   blocks <- .sampled_effects(spec, free)
   if (!length(blocks)) return(NULL)
   tree <- .variance_tree(spec, free)

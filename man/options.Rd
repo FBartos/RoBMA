@@ -78,6 +78,10 @@ common SD and the variance share of clusters, the last except in averaged
 regressions. A location and bias update can translate the intercept on a
 branch switch. A joint scale move can rescale the standardized group
 innovations inversely with the SD.
+In paired binomial and Poisson models with a common heterogeneity SD,
+\code{"auto"} can move the study effects jointly with the coefficients and SD.
+In a single selection model with a scalar cluster effect, joint moves can
+also transfer variance between the within-study and between-study components.
 In selection models with several sampled random effects per study, or with
 crossed or correlated groups, fixed effects, their inclusion, SDs, variance
 shares and correlations also move jointly with these effects, along
