@@ -24,7 +24,7 @@
 #'    Use the common `tau` or that owner's scales. In the cluster model the
 #'    identity and same-cluster kernels have weights \eqn{1-\rho,\rho}.
 #' 2. Retained blocks use fitted innovations or fresh standard normals.
-#'    A membership index repeats the group innovation; a group factor
+#'    A membership index repeats the group innovation. A group factor
 #'    first correlates those innovations. For coefficient blocks correlate
 #'    groups by `cf$L`, apply the coefficient covariance root within group,
 #'    and map coefficients through `cf$Z` and row scales. A diagonal group

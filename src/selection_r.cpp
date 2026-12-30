@@ -630,7 +630,7 @@ extern "C" SEXP rm_selection_eval_block(SEXP spec, SEXP normalizer_sexp, SEXP th
 
 // A null return asks R for the general conditional projection. A native
 // integration failure is still a failure, with the original diagnostic.
-// See `run()` for the model and derivation.
+// See `Projection::run()` for the model and derivation.
 extern "C" SEXP rm_projection(SEXP par, SEXP H, SEXP z, SEXP side) {
   if (TYPEOF(par) != VECSXP || XLENGTH(par) != 9 || TYPEOF(H) != REALSXP ||
       TYPEOF(z) != REALSXP || TYPEOF(side) != INTSXP || !XLENGTH(z) ||
@@ -670,7 +670,7 @@ extern "C" SEXP rm_projection(SEXP par, SEXP H, SEXP z, SEXP side) {
   return complete ? result : R_NilValue;
 }
 
-// See `run()` for the model and derivation.
+// See `Projection::run()` for the model and derivation.
 extern "C" SEXP rm_projection_batch(SEXP tasks_s, SEXP z_s, SEXP side_s, SEXP threads_s) {
   if (TYPEOF(tasks_s) != VECSXP || TYPEOF(z_s) != REALSXP || TYPEOF(side_s) != INTSXP ||
       !XLENGTH(z_s) || XLENGTH(z_s) != XLENGTH(side_s) || XLENGTH(z_s) > 100000000 ||

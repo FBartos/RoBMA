@@ -293,8 +293,8 @@
 #'    The proposal relative to independent normals is proportional to
 #'    \eqn{B\prod_g U_g/T_g}. Accept with probability
 #'    \deqn{\frac{h_D\prod_g T_g}{B}\prod_g\frac{h_g}{U_g}.}
-#'    The log factors are `log_z0_ratio` and `log_g_ratio`. Their product
-#'    with the proposal leaves exactly the desired tilt.
+#'    The two ratios have logs `log_z0_ratio` and `log_g_ratio`. Multiplying them
+#'    by the proposal leaves exactly the desired tilt.
 #' 5. Given accepted factors draw selected residuals independently. If
 #'    one eligible row was drawn with its group variance integrated, set
 #'    \eqn{r=(y_i-\mu_i)/u_i-a z_0}. Regress \eqn{Z_g} on
@@ -810,7 +810,7 @@
 #' 1. Split only across independent blocks. Scaling all weights by their
 #'    maximum changes numerator and denominator by the same factor. For
 #'    a constant positive tilt use `.gaussian_sample()` for a deviation
-#'    with covariance \eqn{M}; a fixed block returns its mean.
+#'    with covariance \eqn{M}. A fixed block returns its mean.
 #' 2. For a Gaussian row with conditional center \eqn{c}, SD \eqn{d} and
 #'    direction \eqn{s}, `.publication_intervals()` maps descending z cuts
 #'    to \eqn{a_j=(\mathrm{se}_i z_j-sc)/d}. The signed standardized

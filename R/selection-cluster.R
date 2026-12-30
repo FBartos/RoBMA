@@ -290,7 +290,7 @@
 #'    Omit zero columns. Average the reciprocal full mass at these locations.
 #' 4. For the denominator use fresh errors \eqn{e=SZ}. Split at and around
 #'    each threshold in standard error units. Integrate the scalar ratio
-#'    against \eqn{\phi}; for pairs use product quadrature in probabilities
+#'    against \eqn{\phi}. For pairs use product quadrature in probabilities
 #'    \eqn{p=\Phi(z)} so \eqn{dp=\phi(z)dz}.
 #' 5. `.cluster_log_average()` sums positive terms on a common log scale.
 #'    It can use Hermite rules in low dimension or shifted Halton uniforms
@@ -394,7 +394,7 @@
 #'    draws (inactive selection, constant weights or no eligible integrated
 #'    variation), the implementation calls `.cluster_terms()` with both
 #'    random terms integrated. The exception for constant or degenerate
-#'    selection in the definition of retained context is Not stated in the help.
+#'    selection is Not stated in the help.
 #' 3. Independence makes joint log scores additive. Multiply each event
 #'    contribution by its case power where admitted (independent singletons).
 #'

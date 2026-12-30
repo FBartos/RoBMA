@@ -72,7 +72,7 @@
 #'    after updating the others at the actual query.
 #' 4. Subtract the two `.selection_native()` log masses and exponentiate
 #'    before averaging. A constant positive tilt leaves `base` unchanged.
-#'    `.project_part()` tries `rm_projection()` first and sums these row
+#'    `.project_part()` tries `Projection::run()` via `rm_projection()` first and sums these row
 #'    densities if the factor calculation is unavailable.
 #'
 #' @section What must not change:

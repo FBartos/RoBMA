@@ -368,7 +368,7 @@
 #'    define \eqn{B(t)=E[w(X)|T=t]} under this base. The conditional joint law
 #'    is the base law times \eqn{w(x)/[A(t)D]}, where
 #'    \deqn{D=E_T[B(T)/A(T)].}
-#'    `.selection_step()` gives \eqn{B}; `log_normalizer` uses the full
+#'    `.selection_step()` gives \eqn{B}. `log_normalizer` uses the full
 #'    integrated covariance and the original mean before conditioning on
 #'    \eqn{u_R}. For an independent product factor we can take \eqn{A=B}.
 #' 3. Completing the square gives `given` and `scale` in `.selection_error_integral()`:

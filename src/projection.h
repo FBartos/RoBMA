@@ -29,7 +29,7 @@ struct Projection {
   std::vector<int> nested_owner;
   std::vector<std::vector<int>> nested_groups;
 
-  // See `run()` for the model and derivation.
+  // See `Projection::run()` for the model and derivation.
   Projection(const Event& e, const double* m, const double* z, int size, const int* side)
     : event(e), mean(m), grid(z), n(e.n), count(size), load(n), residual(n), bin(count) {
     for (int j=0; j<count; ++j) {
@@ -41,7 +41,7 @@ struct Projection {
     }
   }
 
-  // See `run()` for the model and derivation.
+  // See `Projection::run()` for the model and derivation.
   bool setup_nested(const double* I, bool scaled) {
     if (event.best || n < 3) return false;
     Vec unit(n, 1.0);
@@ -97,7 +97,7 @@ struct Projection {
     return true;
   }
 
-  // See `run()` for the model and derivation.
+  // See `Projection::run()` for the model and derivation.
   bool setup(const double* H, const double* I) {
     if (event.publication) return false;
     Gaussian h(n,H,true);
@@ -125,7 +125,7 @@ struct Projection {
   // At a fixed factor node, integrate the best rank among all siblings
   // except the displayed row. A zero-weight bin for that row may still
   // be published if a sibling wins.
-  // See `run()` for the model and derivation.
+  // See `Projection::run()` for the model and derivation.
   void best_weights(const Vec& probabilities, int axis, Vec& values) const {
     int empty = event.levels + 1;
     Vec current(empty+1), next(empty+1);
@@ -155,7 +155,7 @@ struct Projection {
     Vec weights;
     Vec direct_raw;
 
-    // See `run()` for the model and derivation.
+    // See `Projection::run()` for the model and derivation.
     void init(const Projection& proj, const ProjectionRule& rule, int nx, int ny) {
       n = proj.n;
       inv_sd.resize(n);
@@ -183,7 +183,7 @@ struct Projection {
       direct_raw.assign(static_cast<std::size_t>(n) * proj.count, 0.0);
     }
 
-    // See `run()` for the model and derivation.
+    // See `Projection::run()` for the model and derivation.
     inline void deposit_log(int i, double loc_i, double log_scale_w, double w_cap, const Projection& proj) {
       const double u_loc = loc_i * inv_sd[i];
       const double pos = (u_loc - u_min[i]) * (1.0 / kStep);
@@ -214,7 +214,7 @@ struct Projection {
       }
     }
 
-    // See `run()` for the model and derivation.
+    // See `Projection::run()` for the model and derivation.
     void convolve_into(const Projection& proj, Vec& result) const {
       const int cnt = proj.count;
       bool sorted = true;
@@ -279,7 +279,7 @@ struct Projection {
   // Keep the conditional normal density and the publication probability
   // on the same latent node. Ratio formation uses log weights, including
   // the factor quadrature mass and the retained-context mass.
-  // See `run()` for the model and derivation.
+  // See `Projection::run()` for the model and derivation.
   bool accumulate(const Vec& center, double log_mass, const ProjectionRule& rule,
                   CenterTable* tbl, Vec& result, double& discrepancy) const {
     int k = event.bins;
@@ -351,7 +351,7 @@ struct Projection {
     return std::isfinite(discrepancy);
   }
 
-  // See `run()` for the model and derivation.
+  // See `Projection::run()` for the model and derivation.
   bool accumulate_nested(const Vec& center, double log_mass, const ProjectionRule& rule,
                          double tolerance, CenterTable& tbl, double& discrepancy) const {
     const int k = event.bins;
@@ -537,6 +537,7 @@ struct Projection {
   //'
   //' @param out Destination for the summed density on the supplied grid.
   //' @return True on success, false to request the general projection.
+  //' @name Projection::run
   //' @noRd
   bool run(double* out) const {
     const double rel_opt = event.opt_val(rm::sel::SelectionOpt::kRelTol);
