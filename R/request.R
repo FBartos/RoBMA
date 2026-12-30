@@ -673,9 +673,10 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       sum(varied > 1e-8) < ncol(N)
     }, NA)
     if (any(singular)) {
+      null <- any(names(spec$nulls) %in% spec$scale$ids[-1L])
       .invalid(paste0("The covariance of the estimates is singular for any heterogeneity",
-                      if (!all(singular)) " if a slope of the scale is excluded",
-                      ". Remove redundant estimates", if (!all(singular)) ", remove the null prior of the scale",
+                      if (!all(singular)) if (null) " if a slope of the scale is excluded" else " for a value of the slopes of the scale",
+                      ". Remove redundant estimates", if (!all(singular)) if (null) ", remove the null prior of the scale" else ", use continuous priors of the scale",
                       " or add a random effect of each estimate."))
     }
   }
