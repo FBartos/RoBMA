@@ -791,7 +791,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
     if (length(plan$axis_ids)) {
       # Independent SDs define no allocation. Report the RMS for this
       # block and only its invariant correlations in this summary.
-      result <- c(list(tau=sqrt(common), tau2=common), result[.exchangeable_labels(plan)])
+      result <- c(list(tau=sqrt(common), tau2=common), result[intersect(.exchangeable_labels(plan), names(result))])
       return(result)
     }
     if (!heterogeneous) return(result[c("tau","tau2")])

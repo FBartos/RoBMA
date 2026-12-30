@@ -356,8 +356,14 @@
           # Independent axis SDs: show each axis tau(c) + correlations
           sd_lbls <- paste0(pref, "tau(", .sd_labels(plan), ")")
           cor_pat <- if (nzchar(pref)) paste0("^", gsub("([.|()\\^{}+$*?\\[\\]\\\\])", "\\\\\\1", pref), "rho($|[(])") else "^rho($|[(])"
-          total <- if (!any(sd_lbls %in% all_lbls)) utils::head(intersect(paste0(pref, c("tau", "tau_common")), all_lbls), 1L)
-          sel <- intersect(c(total, sd_lbls, grep(cor_pat, all_lbls, value = TRUE)), all_lbls)
+          cor_lbls <- grep(cor_pat, all_lbls, value = TRUE)
+          # SDs and correlations without a common unit are left out, and the overall ones stand for them.
+          total <- if (!all(sd_lbls %in% all_lbls)) utils::head(intersect(paste0(pref, c("tau", "tau_common")), all_lbls), 1L)
+          if (length(plan$units)) {
+            unit_lbls <- paste0(pref, .exchangeable_labels(plan))
+            if (!all(unit_lbls %in% all_lbls)) cor_lbls <- unit_lbls
+          }
+          sel <- intersect(c(total, sd_lbls, cor_lbls), all_lbls)
         } else {
           sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = TRUE)
           if (!length(sel)) sel <- intersect(paste0("tau(", pub, ")"), all_lbls)

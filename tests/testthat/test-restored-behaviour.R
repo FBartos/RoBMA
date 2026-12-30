@@ -1012,6 +1012,13 @@ test_that("tests and plots of a name select the quantity that the tables give it
   names <- colnames(as_draws_matrix(slopes))
   expect_false("rho(intercept,poly(x, 2, raw = TRUE):f[a])" %in% names)
   expect_true("rho_total(intercept,poly(x, 2, raw = TRUE):f)" %in% names)
+  # with separate SD priors, the overall SD and correlation stand for those without a common unit
+  slopes <- mv(mods = ~ f, random = ~ us(1 + poly(x, 2, raw = TRUE):f | study), set_contrast_factor_predictors = "meandif",
+               prior_heterogeneity = prior_random(sd = prior("gamma", list(2, 6))))
+  total <- "rho_total(intercept,poly(x, 2, raw = TRUE):f)"
+  expect_equal(as.data.frame(summary_heterogeneity(slopes))$parameter, c("tau", "tau2", total))
+  rows <- as.data.frame(summary(slopes))$parameter
+  expect_equal(grep("^(tau|rho)", rows, value = TRUE), c("tau_common", "tau(intercept)", total))
   # levels coded by R share one SD
   levels <- mv(mods = ~ f, random = ~ id(0 + f | study), set_contrast_factor_predictors = "meandif", formula_parsing = "R")
   draws <- unclass(as_draws_matrix(levels))
