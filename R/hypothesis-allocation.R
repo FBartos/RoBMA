@@ -324,6 +324,17 @@
   target
 }
 
+# The products of the scale multipliers above the blocks of an allocation tree
+.path_multipliers <- function(tree, keys = names(tree$path)) {
+  vapply(tree$path[keys], function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
+}
+
+# Whether the total of the random effects is the SD that an allocation divides
+.total_is_root <- function(a) {
+  tree <- .allocation_axis(a)
+  is.null(tree) || all(.path_multipliers(tree) == 1)
+}
+
 .allocation_cases <- function(a, tree, selector) {
   definition <- tree$selectors[[selector]]
   if (is.null(definition)) .invalid("Unknown variance allocation target.")
@@ -336,7 +347,7 @@
   # A sum of shares is beta distributed. Different scale paths and gates below
   # the quantity change its variance, or that of its split, by a random amount.
   blocks <- .selector_blocks(tree, definition)
-  dimensions <- vapply(tree$path[if (prop) blocks$all else blocks$own], function(path) prod(vapply(path, function(s) s$multiplier, 0)), 0)
+  dimensions <- .path_multipliers(tree, if (prop) blocks$all else blocks$own)
   split <- if (definition$global) root else if (prop) steps[[length(steps)]]$id else terminal
   child_gate <- !is.null(split) && any(vapply(axes, function(axis) {
     split %in% vapply(axis$prefix, `[[`, "", "id") && any(nzchar(axis$gates))

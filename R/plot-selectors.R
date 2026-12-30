@@ -383,7 +383,7 @@
 }
 
 # The draws of a quantity of an allocation tree that are included, fixed and defined.
-.allocation_state <- function(a, parameter) {
+.allocation_state <- function(a, parameter, standardized) {
   defined <- rep(TRUE, nrow(a$draws))
   tree <- .allocation_axis(a)
   definition <- tree$selectors[[parameter]]
@@ -411,24 +411,30 @@
       include <- .block_active(a, blocks$own)
       sd <- .point_state(a, definition$sd)
       # A complete split has the fixed variance of its root if all paths have the same multiplier.
-      multipliers <- vapply(tree$path[blocks$all], function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
-      complete <- is.null(a$scale) && setequal(blocks$own, blocks$all) && length(unique(multipliers)) == 1L
-      if (complete) for (key in blocks$all) complete <- complete & .block_active(a, key)
+      complete <- rep(setequal(blocks$own, blocks$all) && length(unique(.path_multipliers(tree, blocks$all))) == 1L, nrow(a$draws))
+      if (!is.null(a$scale)) complete <- complete & .fixed_origin(a, a$scale, standardized)
+      for (key in blocks$all) complete <- complete & .block_active(a, key)
       atom <- !include | !is.na(sd) & (sd == 0 | complete)
     }
   }
   list(included = include, atom = atom, defined = defined)
 }
 
-# The range of the SD or variance of a quantity of an allocation tree.
-.selector_bounds <- function(a, parameter, definition) {
+# The range of the continuous part of a quantity of an allocation tree.
+.selector_bounds <- function(a, parameter, definition, standardized) {
   if (definition$proportion) return(c(0, 1))
-  if (!is.null(a$scale)) return(c(0, Inf))
+  if (!is.null(a$scale) && !all(.fixed_origin(a, a$scale, standardized))) return(c(0, Inf))
   tree <- .allocation_axis(a)
   blocks <- .selector_blocks(tree, definition)
-  multipliers <- vapply(tree$path[blocks$own], function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
-  laws <- Filter(Negate(is.null), list(a$priors[[definition$sd]], a$nulls[[definition$sd]]))
-  whole <- setequal(blocks$own, blocks$all) && !any(nzchar(unlist(lapply(tree$axes, `[[`, "gates"))))
+  multipliers <- .path_multipliers(tree, blocks$own)
+  laws <- unlist(lapply(Filter(Negate(is.null), list(a$priors[[definition$sd]], a$nulls[[definition$sd]])), function(law) {
+    if (inherits(law, "bt_mixture")) law$laws else list(law)
+  }), recursive = FALSE)
+  # An SD of zero is a spike.
+  laws <- Filter(function(law) law$upper > 0, laws)
+  if (!length(laws)) return(c(0, Inf))
+  own <- Filter(function(axis) definition$root %in% c(axis$id, vapply(axis$prefix, `[[`, "", "id")), tree$axes)
+  whole <- setequal(blocks$own, blocks$all) && !any(nzchar(unlist(lapply(own, `[[`, "gates"))))
   bounds <- c(if (whole) min(vapply(laws, `[[`, 0, "lower")) * sqrt(min(multipliers)) else 0,
               max(vapply(laws, `[[`, 0, "upper")) * sqrt(max(multipliers)))
   if (grepl("(^|: )tau2", parameter)) bounds^2 else bounds
@@ -445,10 +451,10 @@
     total <- rowSums(variances[, blocks$all, drop = FALSE])
     if (definition$proportion) ifelse(total == 0, NA_real_, own / total) else if (grepl("(^|: )tau2", parameter)) own else sqrt(own)
   }
-  state <- .allocation_state(a, parameter)
+  state <- .allocation_state(a, parameter, standardized)
   list(values = matrix(value, ncol = 1L, dimnames = list(NULL, parameter)), labels = parameter,
        atom = matrix(state$atom, ncol = 1L), included = matrix(state$included, ncol = 1L),
-       defined = state$defined & !is.na(value), bounds = list(.selector_bounds(a, parameter, definition)))
+       defined = state$defined & !is.na(value), bounds = list(.selector_bounds(a, parameter, definition, standardized)))
 }
 
 .component_display <- function(a, parameter, standardized) {
@@ -648,7 +654,7 @@
   total_correlation <- ref$family == "correlation_total"
   correlation <- total_correlation || ref$family == "correlation"
   limit <- if (proportion || total_correlation) c(0, 1) else if (correlation) c(-1, 1) else
-    if (is.null(selector)) c(0, Inf) else .selector_bounds(a, parameter, selector)
+    if (is.null(selector)) c(0, Inf) else .selector_bounds(a, parameter, selector, standardized)
   if (!is.null(a$scale) && any(fixed & !zero) && !proportion && !correlation && !multiplier) {
     atom <- fixed <- zero | fixed & .fixed_origin(a, a$scale, standardized)
   }
@@ -672,7 +678,7 @@
       multipliers <- vapply(paths, function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
       atom <- counts == 0L | zero | (fixed & counts == ncol(active) & length(unique(multipliers)) == 1L)
     } else if (!is.null(.allocation_axis(a)$selectors[[parameter]])) {
-      state <- .allocation_state(a, parameter)
+      state <- .allocation_state(a, parameter, standardized)
       include <- state$included
       atom <- state$atom
       defined <- defined & state$defined

@@ -145,6 +145,10 @@ test_that("separate allocations report the realized variances of their blocks", 
   for (parameter in c("pool: tau_total", "tau_total")) inside(range_of(single, parameter), c(.4, .4 * sqrt(2)))
   for (parameter in c("pool: tau2_prop(site)", "pool: tau2_prop(branch)", "tau2_prop(branch)")) inside(range_of(single, parameter), c(0, 1))
   expect_error(hypothesis(single, "pool: tau2_prop(site) > 0.45"), "different scale paths", class = "BayesTools_hypothesis_unavailable")
+  # The gate of another allocation does not change the range.
+  other <- random_variance_allocation("other", terms = c("lab", "visit"), sd = half, inclusion = list(lab = .5))
+  gated <- multivariate(V = V, random = c(random, list(visit = ~ 1 | visit)), prior_heterogeneity = prior_random(allocation = c(nested, list(other))))
+  inside(range_of(gated, "pool: tau_total"), c(.4, .4 * sqrt(2)))
   # The largest SD of a leaf of the child includes its multiplier.
   expect_output(print_prior(fit, "tau(study)"), "0.57 * sqrt of", fixed = TRUE)
   panels <- list(prepare_plot(fit, "prior", parameter = "tau(study)")$payload,
@@ -212,6 +216,44 @@ test_that("separate allocations report the realized variances of their blocks", 
     split <- random_variance_allocation("a", terms = "study", sd = if (!is.null(sd)) point(sd), target = "sd_component", scale = "mean_variance")
     expect_error(prior_of(allocation = list(split, within("b", "site", .3)), sd = half, study = random_block(terms = list(x = half))),
                  "both an allocation and SD priors", class = "RoBMA_input_error")
+  }
+})
+
+test_that("the total of an allocation with scale predictors includes its multipliers", {
+  d <- transform(study_data, arm = rep(1:2, 12))
+  scaled <- function(sd, ...) {
+    allocation <- list(random_variance_allocation("pool", terms = c(branch = "branch", study = "study"), sd = sd),
+                       random_variance_allocation("sub", terms = c("arm_study", "row_arm_study"), parent = allocation_ref("pool", "branch"), ...))
+    multivariate(V = d$se^2, random = ~ 1 | study / arm / row, scale = ~ x, prior_heterogeneity = prior_random(allocation = allocation), data = d)
+  }
+  panel <- function(fit, parameter) prepare_plot(fit, "posterior", parameter = parameter, standardized_coefficients = TRUE)$payload
+  inside <- function(panel, bounds) expect_true(all(panel$curves$x >= bounds[1] - 1e-8 & panel$curves$x <= bounds[2] + 1e-8))
+  fixed <- prior("point", list(.4))
+  totals <- c("tau_total", "pool: tau_total")
+  # The child doubles the variance of its branch.
+  fit <- scaled(fixed, scale = "mean_variance")
+  for (parameter in totals) {
+    expect_error(hypothesis(fit, paste(parameter, "> 0.45"), standardized_coefficients = TRUE), "different scale paths",
+                 class = "BayesTools_hypothesis_unavailable")
+    expect_error(print_prior(fit, parameter, standardized_coefficients = TRUE), "different scale paths", class = "RoBMA_error")
+    inside(panel(fit, parameter), c(.4, .4 * sqrt(2)))
+    expect_null(panel(fit, parameter)$spikes)
+  }
+  # At the predictor origin, the total is the fixed SD in the draws with all blocks.
+  fit <- scaled(fixed, inclusion = list(arm_study = .5))
+  complete <- mean(unclass(posterior::as_draws_matrix(fit))[, "tau(study:arm)"] > 0)
+  for (parameter in totals) {
+    expect_equal(panel(fit, parameter)$spikes$x, .4)
+    expect_equal(panel(fit, parameter)$spikes$mass, complete)
+    inside(panel(fit, parameter), c(0, .4))
+  }
+  # Without either, it is the SD at the origin.
+  fit <- scaled(half)
+  for (probability in c("prior_prob_alt", "posterior_prob_alt")) {
+    values <- vapply(totals, function(parameter) {
+      as.data.frame(hypothesis(fit, paste(parameter, "> 0.2"), standardized_coefficients = TRUE, include_probabilities = TRUE))[[probability]]
+    }, 0)
+    expect_equal(values[[1L]], values[[2L]])
   }
 })
 

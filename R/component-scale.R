@@ -263,7 +263,7 @@
     owned <- declared$roots[[j]]$blocks
     root <- .scale_descriptor(key, j, owned)
     root$allocated <- declared$roots[[j]]$allocated
-    if (root$allocated && root$id == "tau_total") .invalid("'tau_total' is the SD of all random effects. Choose another name for the allocation 'total'.")
+    if (root$allocated && root$id == "tau_total") .invalid(paste0("'tau_total' is the SD of all random effects. Choose another name for the allocation '", key, "'."))
     i <- if (!root$allocated) match(key, keys)
     shape <- if (!is.null(i)) .block_shape(mv, i)
     axes <- declared$axes[[j]]
@@ -504,7 +504,7 @@
 # intercept, as in summary_heterogeneity(). pooled_heterogeneity() averages it.
 .intercept_sd <- function(a, label) {
   if (label %in% c("tau_total", "tau2_total") && length(a$mv$blocks) > 1L && !length(a$mv$switches) &&
-      is.null(a$component_scale) && length(setdiff(a$scale$terms, "intercept"))) {
+      is.null(a$component_scale) && length(setdiff(a$scale$terms, "intercept")) && .total_is_root(a)) {
     return(list(id = "tau", variance = label == "tau2_total", label = label))
   }
   block <- .block_label(a, .block_sd_label(a, .component_coordinate(a$mv, label)))
