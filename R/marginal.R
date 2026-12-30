@@ -346,20 +346,24 @@
        density_method = method, density_control = .density_controls(method, options$density_control))
 }
 
-# Former arguments of marginal_means()
+# Former arguments of marginal_means(), of which the null value could be unnamed
 .removed_marginal_arguments <- function(...) {
-  options <- c(null_hypothesis = "hypothesis = \". = 0\"", normal_approximation = "density_method = \"normal\"",
-               density_method = "density_method = \"KDE\"", density_control = "density_control = list(samples = 1000)")
-  removed <- intersect(names(list(...)), names(options))
-  if (length(removed)) {
-    plots <- if (any(c("density_method", "density_control") %in% removed)) " Select the density estimator of a plot in plot()."
-    .invalid(paste0("marginal_means() no longer has the argument", if (length(removed) > 1L) "s", " ", paste0("'", removed, "'", collapse = ", "),
-                    ". Specify the test in 'hypothesis_control', such as hypothesis_control = list(", paste(options[removed], collapse = ", "), ").", plots))
-  }
+  if (!...length()) return(invisible(NULL))
+  names <- names(substitute(list(...)))[-1L]
+  if (is.null(names)) names <- ""
+  removed <- intersect(c("null_hypothesis", "normal_approximation", "density_method", "density_control"), names)
+  if (!length(removed) && !"" %in% names) return(invisible(NULL))
+  method <- if ("density_control" %in% removed) "\"qCMDE\"" else if ("normal_approximation" %in% removed) "\"normal\"" else if ("density_method" %in% removed) "\"KDE\""
+  example <- c(if ("null_hypothesis" %in% removed || !length(removed)) "hypothesis = \". = 0\"", if (length(method)) paste("density_method =", method),
+               if ("density_control" %in% removed) "density_control = list(samples = 1000)")
+  .invalid(paste0(if (!length(removed)) "Name the arguments of marginal_means()" else paste0("marginal_means() no longer has the argument", if (length(removed) > 1L) "s",
+                                                                                      " ", paste0("'", removed, "'", collapse = ", ")),
+                  ". Specify the test in 'hypothesis_control', such as hypothesis_control = list(", paste(example, collapse = ", "), ").",
+                  if (any(c("density_method", "density_control") %in% removed)) " Select the density estimator of a plot in plot()."))
 }
 
-marginal_means.brma <- function(object, hypothesis_control = list(), n_samples = 10000, output_measure = NULL, transform = NULL,
-                                bf = NULL, parameter = NULL, type = NULL, levels = NULL, ...) {
+marginal_means.brma <- function(object, hypothesis_control = list(), ..., n_samples = 10000, output_measure = NULL, transform = NULL,
+                                bf = NULL, parameter = NULL, type = NULL, levels = NULL) {
   a <- .analysis(object)
   .removed_marginal_arguments(...)
   .no_dots(...)
@@ -883,7 +887,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
     w_texts <- vapply(warn_list, `[[`, character(1L), "text")
     if (any(grepl("high error%\\(BF\\)|low ESS|fewer than 100|largest contribution", w_texts))) {
       warn_list[[length(warn_list) + 1L]] <- list(
-        text = if (has_density) "Increase 'samples' in 'density_control' or draw more MCMC samples." else "Draw more MCMC samples.",
+        text = if (has_density) "Increase 'samples' of 'density_control' in 'hypothesis_control' or draw more MCMC samples." else "Draw more MCMC samples.",
         columns = bf_col_name
       )
     }

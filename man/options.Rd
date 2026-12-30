@@ -46,7 +46,7 @@ Default prior scales and concentrations can be modified through the
 \code{"IWMDE"} or \code{"normal"}. \code{default_density_method.plot} is the
 estimator of posterior densities in plots, \code{"KDE"} (default),
 \code{"qCMDE"} or \code{"IWMDE"}. The argument \code{density_method} of a
-function takes precedence.
+function, or in \code{hypothesis_control} of \code{marginal_means()}, takes precedence.
 The \code{default_informed_priors.mods} and \code{default_informed_priors.scale}
 settings control the moderator multiplier and scale slope SD with informed priors.
 The options below are captured in the compiled model and persist on

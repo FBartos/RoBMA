@@ -25,9 +25,9 @@ marginal_grid(object, parameter)
 
 marginal_means(object, ...)
 
-\method{marginal_means}{brma}(object, hypothesis_control = list(), n_samples = 10000,
+\method{marginal_means}{brma}(object, hypothesis_control = list(), ..., n_samples = 10000,
     output_measure = NULL, transform = NULL, bf = NULL, parameter = NULL, type = NULL,
-    levels = NULL, ...)
+    levels = NULL)
 
 hypothesis(object, ...)
 

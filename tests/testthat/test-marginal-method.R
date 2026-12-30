@@ -46,7 +46,10 @@ test_that("marginal means use qCMDE for Bayes factors and KDE for plots by defau
   removed("hypothesis_control = list(density_method = \"normal\").", normal_approximation = FALSE)
   removed("Select the density estimator of a plot in plot().", density_method = "KDE")
   removed("the arguments 'null_hypothesis', 'density_control'", null_hypothesis = .1, density_control = list(samples = 50))
+  removed("density_method = \"qCMDE\", density_control = list(samples = 1000)).", density_method = "KDE", density_control = NULL)
+  removed("hypothesis_control = list(density_method = \"normal\").", normal_approximation = TRUE, density_method = "normal")
   removed("for 'hypothesis_control'", .1)
+  removed("Name the arguments of marginal_means().", 2, bf = TRUE, hypothesis_control = list(density_method = "qCMDE"))
 })
 
 test_that("the density of a sum of coefficients is precise if the subgroups differ in precision", {
