@@ -1,3 +1,7 @@
+.correlated_estimates <- function(spec) {
+  length(spec$mv$blocks) > 0L || (!is.null(spec$V) && any(spec$V[row(spec$V) != col(spec$V)] != 0))
+}
+
 # Eligibility follows the model bindings emitted by bt_regression. In
 # particular a group is one indicator even if its design has many columns.
 # Returning NULL leaves the entire graph to the ordinary sampler factories.
@@ -15,9 +19,7 @@
   # A nontrivial power, a multivariate observation graph or another
   # retained source requires a different declaration.
   if (!is.null(spec$weights) && any(spec$weights != 1)) return(NULL)
-  if (length(spec$mv$blocks) || (!is.null(spec$V) && any(spec$V[row(spec$V) != col(spec$V)] != 0))) {
-    return(NULL)
-  }
+  if (.correlated_estimates(spec)) return(NULL)
   # The slope of a single PET or PEESE model is one more location coordinate.
   slope <- NULL
   if (!is.null(spec$bias)) {
