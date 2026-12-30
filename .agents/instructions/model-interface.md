@@ -201,9 +201,9 @@ units of their priors, so that `bf()` refuses other units or codings.
 The prior depends on the shares, the correlations and the scale coefficients:
 samplers that take the priors of `tau` and these parameters one by one are off
 (`.declare_samplers()`, `.random_effect_moves()`).
-`.check_improper()` refuses what has no exact prior or can have an improper posterior.
-Its conditions, listed in `man/priors.Rd`, are simple and sufficient on purpose: do not derive
-the exact ones for unusual combinations. `.check_point_null()` refuses point nulls at the
+`.check_improper()` refuses what has no exact prior or certainly has an improper posterior,
+as listed in `man/priors.Rd`, and gives a warning (`RoBMA_improper_warning`) for models where
+simple conditions do not show a proper one. Do not derive exact conditions for unusual combinations. `.check_point_null()` refuses point nulls at the
 limits of allocations and correlations, where the rank of the random effects can be lower,
 and scale nulls with uninformed heterogeneity. It must not depend on posterior draws. The constant is arbitrary: improper
 parameters have no null prior and no hypothesis tests, and the bridge records them, so
