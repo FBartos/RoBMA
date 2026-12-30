@@ -191,6 +191,7 @@
 # A flat Dirichlet split has a beta coordinate for the share of any
 # subset within any enclosing subset. The remaining proportions are
 # independent of that coordinate and must be retained on replacement.
+# Model and estimand in .block_target().
 .allocation_multiplier <- function(plan) {
   if (!is.null(plan$variance_multiplier)) return(plan$variance_multiplier)
   if (length(plan$labels) > 1L && plan$type %in% c("us", "diag", "hcs", "har")) length(plan$labels) else 1
