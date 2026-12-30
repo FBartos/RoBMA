@@ -185,6 +185,31 @@ independent SD roots; allocations split within each component and unscaled
 components retain their own base SD. A global total prior applies only to
 the shared architecture without component-specific scale roots.
 
+## Jeffreys priors
+
+`prior_jeffreys("scale")` of the heterogeneity keeps the BayesTools law `reciprocal`
+(`1 / tau`) in the metadata. Its density is `h / tau` with
+`h^2 = tr[(M^-1 T)^2] / rank(T)` (`src/jeffreys.h`). `h` goes to one for a large
+`tau`, so the constant is the same for all shares, correlations and models of the
+same estimates. The factor `h` is in the JAGS distributions `drmjeffreys()` and
+`drmjeffreyscov()`, passed as `improper` to `bt_regression()`, in the likelihood of the
+bridge (`.jeffreys_factor()`) and, as the change from the retained draw, in
+`.conditional_loglik()`. Never read the law alone as the prior of `tau`. The rank is that
+of the state: an allocation of 0 or 1 with a prior probability has its own
+(`.jeffreys_rank()`). The bridge records the columns of flat coefficients as the
+units of their priors, so that `bf()` refuses other units or codings.
+The prior depends on the shares, the correlations and the scale coefficients:
+samplers that take the priors of `tau` and these parameters one by one are off
+(`.declare_samplers()`, `.random_effect_moves()`).
+`.check_improper()` refuses what has no exact prior or can have an improper posterior.
+Its conditions, listed in `man/priors.Rd`, are simple and sufficient on purpose: do not derive
+the exact ones for unusual combinations. `.check_point_null()` refuses point nulls at the
+limits of allocations and correlations, where the rank of the random effects can be lower,
+and scale nulls with uninformed heterogeneity. It must not depend on posterior draws. The constant is arbitrary: improper
+parameters have no null prior and no hypothesis tests, and the bridge records them, so
+that model comparisons need the same ones.
+Publication bias models use the prior of the model before the selection.
+
 ## Parameter metadata and naming
 
 BayesTools stores one versioned `parameter_map()` with linked coordinate,
