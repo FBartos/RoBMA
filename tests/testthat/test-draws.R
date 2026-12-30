@@ -331,6 +331,8 @@ test_that("conditional draws use the inclusion of their own component", {
   expect_true(all(conditional(none)[, "tau"] == 0))
   none <- multivariate(random = ~ cs(f | study), prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL)
   expect_true(all(is.na(conditional(none, include_auxiliary = TRUE)[, c("tau", "tau2", "tau(f[a])")])))
+  none <- multivariate(random = ~ 1 | study/row, prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL)
+  expect_true(all(is.na(conditional(none)[, c("tau", "tau_total")])) && all(as_draws_matrix(none)[, "tau"] == 0))
 
   # multipliers of coefficients without a common unit
   units <- multivariate(random = ~ diag(0 + poly(x, 2, raw = TRUE):f + poly(z, 2, raw = TRUE):f | study), mods = ~ f,
@@ -340,6 +342,15 @@ test_that("conditional draws use the inclusion of their own component", {
   expect_length(names, 4L)
   expect_false(any(sub("_mult", "", names) %in% colnames(draws)))
   for (name in names) expect_identical(kept(draws[, name]), unname(draws[, "tau_indicator"] == 2), info = name)
+
+  # and of a component whose name has brackets
+  named <- multivariate(random = list("trial (site)" = ~ diag(0 + poly(x, 2, raw = TRUE):f + poly(z, 2, raw = TRUE):f | study), row = ~ 1 | row),
+                        mods = ~ f, set_contrast_factor_predictors = "meandif")
+  draws <- conditional(named, include_auxiliary = TRUE)
+  names <- colnames(draws)[startsWith(colnames(draws), "trial (site): tau") & grepl("_mult(", colnames(draws), fixed = TRUE)]
+  expect_length(names, 4L)
+  for (name in names) expect_identical(kept(draws[, name]), unname(draws[, "tau(trial (site))_indicator"] == 1), info = name)
+  expect_false(any(names %in% colnames(conditional(named))))
 
   # terms with one ordered allocation keep their own inclusion
   shared <- suppressWarnings(univariate(BMA, mods = ~ f * x, prior_mods = list(

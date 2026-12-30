@@ -694,7 +694,7 @@
   target <- .scale_reference(fit, parameter)
   if (!is.null(target)) return(.plot_root_values(fit, target, standardized))
   if (parameter == "tau" && length(fit$mv$switches)) parameter <- "tau_total"
-  if (.random_coordinate(parameter) && is.null(.random_id(fit, parameter))) {
+  if ((!is.null(.block_label(fit, parameter)) || .random_coordinate(parameter)) && is.null(.random_id(fit, parameter))) {
     return(.random_display(fit, parameter, standardized))
   }
   if (!is.null(.random_id(fit, parameter))) {

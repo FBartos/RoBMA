@@ -20,7 +20,7 @@
   # variances are auxiliary views of the same sampled population.
   keys <- .component_labels(a$mv, names(a$mv$blocks))
   names <- colnames(draws)
-  labels <- sub("^[^()]+: ", "", names)
+  labels <- vapply(names, function(name) .format_parameter_ref(.parse_parameter_ref(name, blocks = keys), include_owner = FALSE), "")
   visible <- !grepl("^tau2($|[(]|_common$|_total$)|^tau_mult[(]|^tau2_mult[(]", labels)
   for (j in seq_along(keys)) {
     plan <- .effect_plan(a, j)

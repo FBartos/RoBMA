@@ -1416,7 +1416,10 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   groups <- a$fit$model$groups
   scale_ids <- c(a$scale$ids[-1L], unlist(lapply(a$component_scale$roots, function(root) c(root$id, root$ids)), use.names = FALSE))
   for (id in intersect(c(a$design$ids, scale_ids), names(groups))) events[[id]] <- a$events[, groups[[id]]]
-  if (is.null(a$component_scale)) events$tau <- if (is.null(a$mv$structure)) a$events[, "tau"] else .heterogeneity_event(a)
+  if (is.null(a$component_scale)) {
+    simple <- length(a$mv$blocks) <= 1L && is.null(a$mv$structure)
+    events$tau <- if (simple) a$events[, "tau"] else .heterogeneity_event(a)
+  }
   if (is.null(a$mv) && !is.null(a$cluster)) events$rho <- .cluster_allocation_event(a)
   if (!is.null(a$bias)) {
     branch <- a$bias$kind[a$draws[, "bias_indicator"]]
@@ -1437,8 +1440,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   shared <- list()
   for (label in labels) {
     if (label %in% names(known)) next
-    if (identical(.infer_param_role(label), "multiplier")) {
-      block <- .block_label(a, .plot_random_name(a, label))
+    block <- .block_label(a, .plot_random_name(a, label))
+    if (grepl("^tau2?_mult[(]", if (is.null(block)) label else block$field)) {
       known[[label]] <- if (is.null(block)) .heterogeneity_event(a) else
         if (is.null(a$component_scale)) .block_active(a, block$key) else a$events[, .scale_event(a, block$key)]
       next
