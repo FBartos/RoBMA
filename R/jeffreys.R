@@ -1,7 +1,7 @@
 # Jeffreys priors of the effect and of the heterogeneity, given the other
 # parameters. A normal model has the flat prior of its coefficients. The one of
 # the heterogeneity SD follows from the marginal model y ~ N(X b, V + tau^2 S):
-#   sqrt(tr[(M^-1 tau^2 S)^2]) / tau, M = V + tau^2 S.
+#   sqrt(tr[(M^-1 tau^2 S)^2] / rank(S)) / tau, M = V + tau^2 S.
 # The declared law holds 1 / tau. The factor h, scaled to approach one for a
 # large tau, is in the JAGS distribution and in .jeffreys_factor().
 
@@ -649,7 +649,7 @@
   .jeffreys_factor(a, draws, tau) - .jeffreys_factor(a, a$draws[own, , drop = FALSE])[match(rows, own)]
 }
 
-# The density of tau^2 at zero is the limit of h / tau times 1 / tau, whose
+# The density of tau^2 at zero is the limit of h / tau times 1 / (2 tau), whose
 # factors are zero and infinite there. Use a value next to zero instead.
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
