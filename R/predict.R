@@ -1549,10 +1549,7 @@
 #' @param conditioning_depth Retained fitted sources.
 #' @param ... Extra arguments.
 #' @return Posterior samples or component samples.
-#' @name predict.brma
 #' @noRd
-NULL
-
 predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TRUE,
                          output_measure = NULL, transform = NULL, probs = c(.025, .5, .975),
                          bias_adjusted = TRUE, quiet = FALSE, conditional = FALSE, V_new = NULL,

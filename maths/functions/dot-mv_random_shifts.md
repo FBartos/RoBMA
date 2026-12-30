@@ -1,0 +1,55 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Joint Gaussian projection of random blocks
+
+Supplies block contributions for [`.blup_draws()`](dot-blup_draws.md) and [`ranef.brma()`](ranef.brma.md).
+
+| | |
+| --- | --- |
+| Function | `.mv_random_shifts()` in [R/estimates.R](../../R/estimates.R) |
+| Refers to | [`.blup_draws()`](dot-blup_draws.md), [`ranef.brma()`](ranef.brma.md) |
+| Referred to by | [`.blup_draws()`](dot-blup_draws.md), [`.gaussian_update()`](dot-gaussian_update.md), [`ranef.brma()`](ranef.brma.md) |
+| Name also occurs in | `.blup_draws()`, `ranef.brma()` |
+
+## Model and estimand of multivariate conditional means
+
+At one draw $`y=m+\sum_j u_j+e`$ with independent centered Gaussian
+vectors of covariances $`C_j`$ and $`V`$. The target is $`E(u_j\mid y)`$.
+
+## Derivation
+
+**Step 1.** Write $`M=V+\sum C_j`$ and $`r=y-m`$ (`delta`). The residual
+$`u_j-C_jM^{-1}r`$ has covariance $`C_j-C_jM^{-1}M=0`$ with $`r`$.
+Joint normality gives the shift $`C_jM^{-1}r`$.
+
+**Step 2.** Solve $`Mx=r`$ on each connected set. For one row divide by its
+variance. For two, with diagonals $`v,u`$ and covariance $`b`$, use
+
+```math
+x=(u v-b^2)^{-1}(u r_1-b r_2,\ v r_2-b r_1)^T.
+```
+
+Larger blocks pass the same system to `C_rm_mv_block_score`.
+
+**Step 3.** For $`M=D+ll^T`$ with diagonal `noise`, substitute
+$`x=D^{-1}(r-lc)`$ into $`c=l^Tx`$ to obtain `center`
+$`c=l^TD^{-1}r/(1+l^TD^{-1}l)`$. Here only the diagonal random
+kernel times `tau` squared belongs to the shift.
+
+**Step 4.** Otherwise for each kernel `shape` with weight $`h`$ add
+$`h\,\mathrm{diag}(t)\,\mathrm{shape}\,\mathrm{diag}(t)x`$
+to its owner's result, using that owner's `sd` on both sides.
+
+## What must not change
+
+Use the full sampling covariance in every solve. Only random covariance
+enters the numerator.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+* `tests/testthat/test-maths-m4.R`
+* `maths/checks/m4.wl`
+* `tests/testthat/test-estimates.R`

@@ -1,0 +1,54 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Fitted conditional means
+
+Computes fixed, cluster or estimate means for fitted values, BLUPs and true effects.
+
+| | |
+| --- | --- |
+| Function | `.blup_draws()` in [R/estimates.R](../../R/estimates.R) |
+| Refers to | [`.mv_random_shifts()`](dot-mv_random_shifts.md), [`.reconstruct_selection()`](dot-reconstruct_selection.md) |
+| Referred to by | [`.mv_random_shifts()`](dot-mv_random_shifts.md), [`.z_population()`](dot-z_population.md), [`fitted.brma()`](fitted.brma.md), [`ranef.brma()`](ranef.brma.md), [`residuals.brma()`](residuals.brma.md) |
+| Name also occurs in | `.z_population()`, `blup.brma()`, `fitted.brma()`, `predict.brma()`, `ranef.brma()`, `residuals.brma()` |
+
+## Model and estimand of Gaussian shrinkage
+
+For each posterior row, let $`y_i=m_i+b_i\gamma_g+u_i+e_i`$,
+with independent $`\gamma_g\sim N(0,1)`$, $`u_i\sim N(0,h_i)`$,
+$`h_i=(1-\rho)\tau_i^2`$, $`b_i=\sqrt{\rho}\tau_i`$ and sampling variance
+$`s_i^2`$. The target adds the conditional mean of the requested random
+terms to `base`, the fixed location with or without the bias shift.
+Use the normalized Gaussian update with effective error variance $`s_i^2/w_i`$.
+
+## Derivation
+
+**Step 1.** Always form `delta` as $`r_i=y_i-m_i`$ using `observed`.
+Integrating $`u_i`$ in the update gives `variance` $`v_i=h_i+s_i^2/w_i`$.
+
+**Step 2.** Expand $`\gamma^2+\sum_{i\in g}(r_i-b_i\gamma)^2/v_i`$.
+Its quadratic coefficient is $`1+\sum b_i^2/v_i`$ and its linear
+coefficient is $`-2\sum b_i r_i/v_i`$. Hence `between` is
+
+```math
+B_i=b_i\frac{\sum_{j\in g} b_j r_j/v_j}{1+\sum_{j\in g} b_j^2/v_j}.
+```
+
+**Step 3.** Regress $`u_i`$ on $`r_i-b_i\gamma_g`$ at fixed $`\gamma_g`$, then average
+over that effect. Add $`h_i(r_i-B_i)/v_i`$ at estimate depth.
+Without clustering take $`b_i=0`$. Known covariance uses
+[`.mv_random_shifts()`](dot-mv_random_shifts.md). Selection uses the retained sources and
+[`.reconstruct_selection()`](dot-reconstruct_selection.md) where applicable. Count models use
+their sampled latent effects.
+
+## What must not change
+
+Keep residuals on the observed scale even when removing bias from the
+output. Gaussian BLUPs omit conditional simulation noise.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+* `tests/testthat/test-estimates.R`
+* `tests/testthat/test-selection-predictions.R`

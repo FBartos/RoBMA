@@ -97,7 +97,6 @@ struct Event {
   //' * `tests/testthat/test-maths-m2.R`
   //'
   //' @return Log relative weight, possibly negative infinity.
-  //' @name Event::observed
   //' @noRd
   double observed() const {
     if(publication) return publications([](const Event& e){return e.observed();});
@@ -181,7 +180,6 @@ struct Event {
   //' @param load Factor loadings.
   //' @param sd Residual standard deviations.
   //' @return Joint Gaussian log density.
-  //' @name Event::r1_logpdf
   //' @noRd
   double r1_logpdf(const double* y, const double* mu, const double* load, const double* sd) const {
     double logdet = 0.0, s_ll = 0.0, s_lr = 0.0;
@@ -250,7 +248,6 @@ struct Event {
   //' @param low Log lower bound or negative infinity.
   //' @param absolute Log absolute threshold for negligible contributions.
   //' @return Log integral on the accepted rule.
-  //' @name Event::normal_integral
   //' @noRd
   template<class Function> double normal_integral(Function log_weight,Vec knots,
                                                    double log_bound, double low, double absolute=-infinity) const {
@@ -420,7 +417,6 @@ struct Event {
   //' @param a Gaussian parameters and optional auxiliary normals.
   //' @param normalize Full or proposal log normalizer.
   //' @return Log likelihood factor for the supplied graph coordinates.
-  //' @name Event::evaluate
   //' @noRd
   template<class Normalize>
   double evaluate(const double *y, const SelectionArgs& a, Normalize normalize) const {

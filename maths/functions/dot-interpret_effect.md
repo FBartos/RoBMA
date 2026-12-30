@@ -1,0 +1,43 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Posterior summaries in interpretation records
+
+`interpret.brma()` summarizes transformed pooled draws and coefficient blocks.
+
+| | |
+| --- | --- |
+| Function | `.interpret_effect()` in [R/introspection.R](../../R/introspection.R) |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | `interpret.brma()` |
+
+## Model and estimand of the reported center
+
+Let $`x_s`$ be draws of the displayed quantity, restricted to the
+corresponding inclusion event when requested. Report their posterior
+mean or median and quantiles at `probs`. By default an exponentiated
+pooled effect uses a kernel mode on the transformed scale.
+
+## Derivation
+
+1. Average $`x_s`$ or take their sample median. An empty sample gives
+   a missing center. The mode of a constant sample is its common value.
+2. Otherwise `stats::density()` approximates
+   $`\hat f(x)=(Sh)^{-1}\sum_s\varphi((x-x_s)/h)`$ on its default grid
+   with bandwidth $`h`$. Return the first grid point attaining the maximum.
+3. `interpret.brma()` takes sample quantiles before formatting. It
+   copies inclusion Bayes factors (posterior odds divided by prior
+   odds) from the summary, matching bounds via `BayesTools::bt_table_rows()`
+   and `BayesTools::bt_table_cells()` on that table.
+
+## What must not change
+
+Use the intended draw population before taking nonlinear summaries.
+Keep full precision and the inclusion direction in the records.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+* `tests/testthat/test-introspection.R`

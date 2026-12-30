@@ -1,0 +1,67 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Selected Gaussian likelihood with retained sampling errors
+
+Shared by `Event::logpdf()` and `Event::proposal_logpdf()` for the augmented observation node.
+
+| | |
+| --- | --- |
+| Function | `rm::sel::Event::evaluate()` in [src/selection_event.h](../../src/selection_event.h) |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | `.cluster_log_average()`, `.selection_error_integral()`, `update.brma()`, `src/paired.cpp`, `src/rm_selection_batch.h`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_types.h` |
+
+## Model and estimand of the selected vector likelihood
+
+Condition on parameters and retained random effects in $`m`$. Before
+selection $`Y=m+e+u`$, where independent $`e\sim N(0,V)`$ and
+$`u\sim N(0,K)`$ represent sampling error and integrated random effects.
+Write $`S=V+K`$ and use the relative weight $`H`$ of `Event::observed()`.
+
+```math
+Z(a,C)=E_{X\sim N(a,C)}[H(X)].
+```
+
+Integrating sampling variation gives density $`\varphi_S(y-m)H(y)/Z(m,S)`$.
+Conditioning on it instead leaves its Gaussian law outside the normalizer.
+The joint measure of outcome and error is then
+
+```math
+P_V(de)\,P_K(dy-m-e)\,H(y)/Z(m+e,K),
+```
+
+where $`P_C`$ denotes centered Gaussian measure, possibly singular.
+The node returns a log factor at the supplied auxiliary normals.
+
+## Derivation
+
+**Step 1.** Factor the unselected joint law into $`\varphi_S(y-m)`$ and the
+conditional law of $`e\mid y`$. `Event::sampling_error()` generates
+that law from `a.innov`. Its standard normal density is already in
+the graph. Taking an expectation over these normals reproduces the
+conditional integral without a further determinant.
+
+**Step 2.** Use `g.logpdf` for the first factor and `location` for $`m+e`$.
+The resulting factor on the log scale is
+
+```math
+\log\varphi_S(y-m)+\log H(y)-\log Z(m+e,K).
+```
+
+**Step 3.** If $`K_{ii}=0`$, the candidate equals the observed value, so reuse its
+exact `forced_bin`. When all rows are fixed, positive weights cancel.
+Otherwise `normalize` integrates only `a.inner_cov`. With sampling
+integrated it uses `a.cov` and `a.mean` directly.
+
+## What must not change
+
+The Gaussian density always uses the total covariance. Keep the denominator inside the expectation over retained errors. Zero acceptance on a set of positive probability is invalid.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+* `tests/testthat/test-maths-m2.R`
+* `tests/testthat/test-selection-cache.R`
+* `tests/testthat/test-selection-grouped.R`

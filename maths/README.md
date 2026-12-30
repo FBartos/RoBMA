@@ -1,0 +1,453 @@
+<!-- Generated from the code by maths-pages.R. -->
+# Models, estimands and derivations of RoBMA
+
+Edit the documentation above each definition in the source files.
+
+**Refers to** and **Referred to by** link functions named in documentation.
+**Name also occurs in** searches by name. It does not identify calls.
+It lists R functions whose bodies or defaults contain the symbol or exact string
+(also with a `C_` prefix) and native files containing the unqualified word.
+
+## R/bias.R
+
+| Name | Computes |
+| --- | --- |
+| [`prior_none()`](functions/prior_none.md) | No publication bias |
+| [`prior_PET()`](functions/prior_PET.md) | PET slope prior |
+| [`prior_PEESE()`](functions/prior_PEESE.md) | PEESE slope prior |
+| [`wf_cumulative()`](functions/wf_cumulative.md) | Cumulative relative publication weights |
+| [`wf_fixed()`](functions/wf_fixed.md) | Fixed relative publication weights |
+| [`wf_independent()`](functions/wf_independent.md) | Independent relative publication weights |
+| [`prior_weightfunction()`](functions/prior_weightfunction.md) | Step selection by significance |
+| [`.psma()`](functions/dot-psma.md) | Default alternative publication-bias mixture |
+| [`.bias_plan()`](functions/dot-bias_plan.md) | Common significance partition and prior branch probabilities |
+| [`.bias_code()`](functions/dot-bias_code.md) | Gated slopes and publication weights |
+| [`.observation_code()`](functions/dot-observation_code.md) | Independent and conditionally independent selected normals |
+
+## R/cluster.R
+
+| Name | Computes |
+| --- | --- |
+| [`.new_cluster_scores()`](functions/dot-new_cluster_scores.md) | Deleting a count cluster |
+
+## R/comparison.R
+
+| Name | Computes |
+| --- | --- |
+| [`.score_target()`](functions/dot-score_target.md) | Deletion units and conditioning for predictive comparisons |
+| [`.psis_result()`](functions/dot-psis_result.md) | Predictive criteria from posterior log scores |
+| [`loo_model_weights.brma()`](functions/loo_model_weights.brma.md) | Predictive weights across models |
+| [`bf.brma()`](functions/bf.brma.md) | Bayes factors and posterior probabilities of fitted models |
+
+## R/component-scale.R
+
+| Name | Computes |
+| --- | --- |
+| [`.explicit_scale_plan()`](functions/dot-explicit_scale_plan.md) | Independently specified random-effect scales |
+| [`.component_scales()`](functions/dot-component_scales.md) | Row SDs of multivariate random blocks |
+| [`.component_scale_display()`](functions/dot-component_scale_display.md) | Reporting the component scale intercept |
+
+## R/density-control.R
+
+| Name | Computes |
+| --- | --- |
+| [`.robma_ordinate_plan()`](functions/dot-robma_ordinate_plan.md) | Conditional coordinates for a posterior density |
+| [`.shared_sd_likelihood()`](functions/dot-shared_sd_likelihood.md) | Joint likelihood with a shared moderator and SD |
+
+## R/density-joint-tu.R
+
+| Name | Computes |
+| --- | --- |
+| [`.ordered_joint_tu_plan()`](functions/dot-ordered_joint_tu_plan.md) | Ordered density integrated over total and share |
+
+## R/density-joint-uv.R
+
+| Name | Computes |
+| --- | --- |
+| [`.ordered_joint_uv_zero_plan()`](functions/dot-ordered_joint_uv_zero_plan.md) | Ordered density with three groups of increments |
+
+## R/density-joint-wu.R
+
+| Name | Computes |
+| --- | --- |
+| [`.ordered_joint_wu_zero_eval()`](functions/dot-ordered_joint_wu_zero_eval.md) | Zero density for ordered effects sharing an allocation |
+
+## R/density-merge.R
+
+| Name | Computes |
+| --- | --- |
+| [`.merge_ordinate_plans()`](functions/dot-merge_ordinate_plans.md) | One posterior population across disjoint density plans |
+| [`.ordered_share_chart_plan()`](functions/dot-ordered_share_chart_plan.md) | Ordered density conditional on the totals |
+| [`.ordered_special_point_groups()`](functions/dot-ordered_special_point_groups.md) | Support points requiring separate ordered density calculations |
+
+## R/density-ordered-support.R
+
+| Name | Computes |
+| --- | --- |
+| [`.ordered_unit_proj()`](functions/dot-ordered_unit_proj.md) | Projection of ordered increments |
+| [`.coordinate_row_laws()`](functions/dot-coordinate_row_laws.md) | Active prior law of a coordinate |
+| [`.ordered_2val_endpoint_corners()`](functions/dot-ordered_2val_endpoint_corners.md) | Limiting density at a product extreme |
+| [`.ordered_2val_target_t_nodes()`](functions/dot-ordered_2val_target_t_nodes.md) | Integration along a nonzero product level |
+| [`.ordered_inv_t_nodes()`](functions/dot-ordered_inv_t_nodes.md) | One-sided inverse moment of an ordered total |
+| [`.ordered_prior_t_nodes()`](functions/dot-ordered_prior_t_nodes.md) | Integration with respect to the total prior |
+| [`.row_pure_gaussian_info()`](functions/dot-row_pure_gaussian_info.md) | Gaussian likelihood along ordered directions |
+| [`.ordered_shared_zero_log_ratio()`](functions/dot-ordered_shared_zero_log_ratio.md) | Ratio of two allocation averages |
+
+## R/estimates.R
+
+| Name | Computes |
+| --- | --- |
+| [`.estimate_rows()`](functions/dot-estimate_rows.md) | Posterior rows for effect estimates |
+| [`.mixture_intervals()`](functions/dot-mixture_intervals.md) | Quantiles of a predictive mixture |
+| [`.pooled_scale()`](functions/dot-pooled_scale.md) | Total SD at the pooled random design |
+| [`pooled_effect.brma()`](functions/pooled_effect.brma.md) | Pooled effect and new true effect |
+| [`pooled_heterogeneity.brma()`](functions/pooled_heterogeneity.brma.md) | Arithmetic pooled heterogeneity |
+| [`.covariance_frame()`](functions/dot-covariance_frame.md) | Weighted Gaussian system for diagnostics |
+| [`.mv_random_shifts()`](functions/dot-mv_random_shifts.md) | Joint Gaussian projection of random blocks |
+| [`.blup_draws()`](functions/dot-blup_draws.md) | Fitted conditional means |
+| [`fitted.brma()`](functions/fitted.brma.md) | Posterior means for the fitted rows |
+| [`ranef.brma()`](functions/ranef.brma.md) | Fitted contributions by random source |
+| [`.reference_variance()`](functions/dot-reference_variance.md) | Typical sampling variance |
+| [`.random_measures()`](functions/dot-random_measures.md) | Coefficient SDs, correlations and variance shares |
+| [`.baseline_scale_draw()`](functions/dot-baseline_scale_draw.md) | Scale at the reported intercept |
+| [`summary_heterogeneity.brma()`](functions/summary_heterogeneity.brma.md) | Absolute and relative heterogeneity |
+
+## R/exchangeable.R
+
+| Name | Computes |
+| --- | --- |
+| [`.unit_correlation()`](functions/dot-unit_correlation.md) | Level and multiple correlations of random coefficients |
+| [`.unit_law()`](functions/dot-unit_law.md) | Prior of a projected random correlation |
+
+## R/hypothesis-allocation.R
+
+| Name | Computes |
+| --- | --- |
+| [`.component_scale_local_target()`](functions/dot-component_scale_local_target.md) | Local shares of a shared component scale |
+| [`.allocation_cases()`](functions/dot-allocation_cases.md) | SDs and shares after allocation gates |
+| [`.beta_product_interval_mass()`](functions/dot-beta_product_interval_mass.md) | Probability in an interval of a product of fractions |
+| [`.beta_product_probability()`](functions/dot-beta_product_probability.md) | Prior probabilities of a nested SD |
+| [`.deep_probability()`](functions/dot-deep_probability.md) | Region tests with general allocation fractions |
+| [`.block_correlation()`](functions/dot-block_correlation.md) | Correlation in a named covariance block |
+
+## R/influence.R
+
+| Name | Computes |
+| --- | --- |
+| [`.gls_geometry()`](functions/dot-gls_geometry.md) | GLS leverage and internally standardized residuals |
+| [`residuals.brma()`](functions/residuals.brma.md) | Outcome and Pearson residuals |
+| [`.log_interval_mass()`](functions/dot-log_interval_mass.md) | Gaussian interval log probability |
+| [`.studentized()`](functions/dot-studentized.md) | Leave-one-out predictive residuals |
+| [`.deletion_moments()`](functions/dot-deletion_moments.md) | Posterior changes after deleting one estimate |
+| [`.cook_value()`](functions/dot-cook_value.md) | Cook's distance for fixed locations |
+| [`.coefficient_block()`](functions/dot-coefficient_block.md) | Coordinates of posterior influence diagnostics |
+| [`.covratio_values()`](functions/dot-covratio_values.md) | Change in posterior covariance determinant |
+| [`influence.brma()`](functions/influence.brma.md) | Influence table and remaining heterogeneity |
+| [`.vif_draws()`](functions/dot-vif_draws.md) | Generalized variance inflation by posterior draw |
+
+## R/introspection.R
+
+| Name | Computes |
+| --- | --- |
+| [`.interpret_effect()`](functions/dot-interpret_effect.md) | Posterior summaries in interpretation records |
+| [`.context_distances()`](functions/dot-context_distances.md) | Sensitivity to conditioning on reporting context |
+
+## R/nested-weights.R
+
+| Name | Computes |
+| --- | --- |
+| [`.nested_graph()`](functions/dot-nested_graph.md) | Shared coordinates for two cumulative weight priors |
+
+## R/paired.R
+
+| Name | Computes |
+| --- | --- |
+| [`.hermite_rule()`](functions/dot-hermite_rule.md) | Standard normal integration nodes and log offsets |
+| [`.midpoint_rule()`](functions/dot-midpoint_rule.md) | Integration over the midpoint prior |
+| [`.pair_marginal()`](functions/dot-pair_marginal.md) | Deletion score for a pair of counts |
+
+## R/plot-selectors.R
+
+| Name | Computes |
+| --- | --- |
+| [`.selector_display()`](functions/dot-selector_display.md) | Variance allocation in a plot |
+| [`.random_display()`](functions/dot-random_display.md) | Posterior masses for random coordinates |
+| [`.plot_values()`](functions/dot-plot_values.md) | Posterior projections for parameter plots |
+| [`.plot_prior_overlay()`](functions/dot-plot_prior_overlay.md) | Matching prior overlays |
+
+## R/plots-core.R
+
+| Name | Computes |
+| --- | --- |
+| [`.chart_hd()`](functions/dot-chart_hd.md) | Pointwise posterior bands |
+
+## R/plots-forest.R
+
+| Name | Computes |
+| --- | --- |
+| [`.forest_mixture()`](functions/dot-forest_mixture.md) | Forest predictive density and output scale |
+| [`.chart_forest()`](functions/dot-chart_forest.md) | Observed intervals and forest overlays |
+
+## R/plots-funnel.R
+
+| Name | Computes |
+| --- | --- |
+| [`.chart_quantile()`](functions/dot-chart_quantile.md) | Quantiles for weighted Gaussian contours |
+| [`.chart_conditioned()`](functions/dot-chart_conditioned.md) | Contours with a retained Gaussian context |
+| [`.chart_funnel_bands()`](functions/dot-chart_funnel_bands.md) | Outcome funnel contours |
+| [`.chart_funnel()`](functions/dot-chart_funnel.md) | Residual and outcome funnel coordinates |
+
+## R/plots-radial.R
+
+| Name | Computes |
+| --- | --- |
+| [`.chart_qq()`](functions/dot-chart_qq.md) | Normal order-statistic reference |
+| [`.chart_radial()`](functions/dot-chart_radial.md) | Radial precision and effect slopes |
+
+## R/plots-regplot.R
+
+| Name | Computes |
+| --- | --- |
+| [`.chart_regplot()`](functions/dot-chart_regplot.md) | Regression predictions at moderator settings |
+
+## R/predict.R
+
+| Name | Computes |
+| --- | --- |
+| [`.prediction_geometry()`](functions/dot-prediction_geometry.md) | Random design and marginal SDs |
+| [`.block_active()`](functions/dot-block_active.md) | Inclusion and positive variance |
+| [`.prediction_random()`](functions/dot-prediction_random.md) | Joint Gaussian innovations |
+| [`.gaussian_update()`](functions/dot-gaussian_update.md) | Conditional Gaussian innovation |
+| [`.conditional_effect_moments()`](functions/dot-conditional_effect_moments.md) | Latent uncertainty at fitted rows |
+| [`.reconstruct_selection()`](functions/dot-reconstruct_selection.md) | Reconstruction after publication |
+| [`.selection_predict()`](functions/dot-selection_predict.md) | Joint selected prediction |
+| [`predict.brma()`](functions/predict.brma.md) | Prediction by design and conditioning depth |
+| [`.public_draws()`](functions/dot-public_draws.md) | Reported joint posterior coordinates |
+| [`.count_response()`](functions/dot-count_response.md) | Two-arm response prediction |
+| [`.selected_prediction()`](functions/dot-selected_prediction.md) | Independent publication intervals |
+
+## R/prior-allocation.R
+
+| Name | Computes |
+| --- | --- |
+| [`.allocated_sd()`](functions/dot-allocated_sd.md) | Prior of an SD allocated along a path |
+| [`.allocation_prior_cases()`](functions/dot-allocation_prior_cases.md) | Displayed prior conditional on allocation events |
+| [`.direction_density()`](functions/dot-direction_density.md) | Projected variance fraction of two coefficients |
+| [`.shifted_axis()`](functions/dot-shifted_axis.md) | Original intercept SD under allocation |
+| [`.random_prior()`](functions/dot-random_prior.md) | Marginal prior of a random component |
+| [`.axis_prior()`](functions/dot-axis_prior.md) | Prior projections of independent SD declarations |
+
+## R/prior-display.R
+
+| Name | Computes |
+| --- | --- |
+| [`.prior_request()`](functions/dot-prior_request.md) | Prior measure requested by a parameter label |
+| [`.prior_quantiles_of()`](functions/dot-prior_quantiles_of.md) | Source quantiles for a continuous prior curve |
+| [`.prior_poles_of()`](functions/dot-prior_poles_of.md) | Support and singularities on the displayed scale |
+| [`.prior_density_parts()`](functions/dot-prior_density_parts.md) | Prior curve and point probabilities |
+| [`.prior_panel()`](functions/dot-prior_panel.md) | Prior band for a publication bias mechanism |
+
+## R/prior-projection.R
+
+| Name | Computes |
+| --- | --- |
+| [`.integrated_values()`](functions/dot-integrated_values.md) | A continuous prior mixed over scales and locations |
+| [`.beta_product_scale_upper_density()`](functions/dot-beta_product_scale_upper_density.md) | Upper limit of an allocated SD density |
+| [`.beta_product_scale_density()`](functions/dot-beta_product_scale_density.md) | Continuous density of an allocated scale |
+| [`.curve_range()`](functions/dot-curve_range.md) | Working interval for a projected prior |
+| [`.project_shrinkage()`](functions/dot-project_shrinkage.md) | Prior contrast within a shrinkage unit |
+| [`.linear_prior()`](functions/dot-linear_prior.md) | Prior law of a reported contrast |
+| [`.mapped_density()`](functions/dot-mapped_density.md) | Density under a monotone prior transformation |
+| [`.scale_prior()`](functions/dot-scale_prior.md) | Displayed law of an SD or log SD intercept |
+| [`.dynamic_prior()`](functions/dot-dynamic_prior.md) | Prior of a contrast with one stochastic multiplier |
+
+## R/prior-weights.R
+
+| Name | Computes |
+| --- | --- |
+| [`.prior_weight_components()`](functions/dot-prior_weight_components.md) | Marginal prior of a publication weight |
+| [`.weight_expectation()`](functions/dot-weight_expectation.md) | Mean of a prior weight component |
+| [`.prior_weights()`](functions/dot-prior_weights.md) | Pointwise prior band for the weight function |
+
+## R/random-graph.R
+
+| Name | Computes |
+| --- | --- |
+| [`.random_graph()`](functions/dot-random_graph.md) | Gaussian random blocks in the observation graph |
+| [`.selection_coordinates()`](functions/dot-selection_coordinates.md) | Coordinates of retained selection intercepts |
+
+## R/rank-one.R
+
+| Name | Computes |
+| --- | --- |
+| [`.rank_one_terms()`](functions/dot-rank_one_terms.md) | Normal scores with one shared sampling error |
+
+## R/rows.R
+
+| Name | Computes |
+| --- | --- |
+| [`.gaussian_inputs()`](functions/dot-gaussian_inputs.md) | Sampling covariance on retained Gaussian rows |
+
+## R/scalar-blocks.R
+
+| Name | Computes |
+| --- | --- |
+| [`.independent_share()`](functions/dot-independent_share.md) | Shares from independently declared coefficient SDs |
+| [`.block_target()`](functions/dot-block_target.md) | Scalar hypotheses within a named random block |
+| [`.secondary_probability()`](functions/dot-secondary_probability.md) | Two fractions of a fixed variance |
+
+## R/scalar-case.R
+
+| Name | Computes |
+| --- | --- |
+| [`.scalar_prior_cases()`](functions/dot-scalar_prior_cases.md) | Prior mixture for a scalar hypothesis |
+| [`.allocation_share()`](functions/dot-allocation_share.md) | A share within a retained set of components |
+
+## R/scalar-correlations.R
+
+| Name | Computes |
+| --- | --- |
+| [`.cpc_target()`](functions/dot-cpc_target.md) | Pairwise correlation in an unrestricted random block |
+| [`.rotation_probability()`](functions/dot-rotation_probability.md) | Correlation after moving the intercept |
+
+## R/scalar-scale.R
+
+| Name | Computes |
+| --- | --- |
+| [`.scale_target()`](functions/dot-scale_target.md) | Heterogeneity at the predictor origin |
+| [`.scale_shift_law_prob()`](functions/dot-scale_shift_law_prob.md) | Prior at the original scale intercept |
+
+## R/selected-joint-rng.R
+
+| Name | Computes |
+| --- | --- |
+| [`.publication_anchor()`](functions/dot-publication_anchor.md) | Joint publication sampling from a selected anchor |
+| [`.publication_tilt_nested()`](functions/dot-publication_tilt_nested.md) | Tilting common and group factors for product selection |
+| [`.selected_joint_rng()`](functions/dot-selected_joint_rng.md) | Replicating a Gaussian publication event |
+
+## R/selection-cluster.R
+
+| Name | Computes |
+| --- | --- |
+| [`.cluster_sampling_score()`](functions/dot-cluster_sampling_score.md) | Deleting sampling errors from a publication event |
+| [`.selection_cluster_score()`](functions/dot-selection_cluster_score.md) | Joint deletion of a selected cluster |
+
+## R/selection-delete.R
+
+| Name | Computes |
+| --- | --- |
+| [`.selection_step()`](functions/dot-selection_step.md) | Mass, moments and tails of a weighted normal row |
+| [`.sampling_deletion()`](functions/dot-sampling_deletion.md) | Estimate deletion with retained sampling errors |
+| [`.selection_deletion()`](functions/dot-selection_deletion.md) | Predictive law for one deleted estimate |
+
+## R/selection-evaluate.R
+
+| Name | Computes |
+| --- | --- |
+| [`.selection_frame()`](functions/dot-selection_frame.md) | Gaussian sources inside and outside publication selection |
+| [`.selection_joint()`](functions/dot-selection_joint.md) | Joint likelihood of selected Gaussian blocks |
+
+## R/selection-plan.R
+
+| Name | Computes |
+| --- | --- |
+| [`.selection_plan()`](functions/dot-selection_plan.md) | Sources and independent blocks of a selection model |
+| [`.used_coefficients()`](functions/dot-used_coefficients.md) | Reduced design for exchangeable random coefficients |
+| [`.selection_latent()`](functions/dot-selection_latent.md) | Gaussian auxiliary coordinates |
+| [`.selection_graph()`](functions/dot-selection_graph.md) | Gaussian graph with vector selection |
+
+## R/selection-projection.R
+
+| Name | Computes |
+| --- | --- |
+| [`.project_event()`](functions/dot-project_event.md) | Projecting a complete publication event onto one z score |
+| [`.selection_z_density()`](functions/dot-selection_z_density.md) | Selected predictive z curves at three conditioning depths |
+
+## R/summary.R
+
+| Name | Computes |
+| --- | --- |
+| [`.model_states()`](functions/dot-model_states.md) | Joint posterior model membership |
+| [`.assess_chains()`](functions/dot-assess_chains.md) | Convergence of sampled coordinates and indicators |
+| [`.summary_blocks()`](functions/dot-summary_blocks.md) | Posterior values and conditioning events |
+| [`coef.brma()`](functions/coef.brma.md) | Posterior means and gate frequencies |
+| [`.estimate_bt_table()`](functions/dot-estimate_bt_table.md) | Posterior summaries of a reported block |
+| [`.inclusion_row()`](functions/dot-inclusion_row.md) | Evidence for a model event |
+| [`summary.brma()`](functions/summary.brma.md) | Component and parameter summaries |
+| [`summary_models.RoBMA()`](functions/summary_models.RoBMA.md) | Declared marginal and individual models |
+| [`.scale_coordinates()`](functions/dot-scale_coordinates.md) | Scale regression coefficients |
+
+## R/zplot.R
+
+| Name | Computes |
+| --- | --- |
+| [`.z_population()`](functions/dot-z_population.md) | Gaussian prediction on the z scale |
+| [`.z_cluster()`](functions/dot-z_cluster.md) | Integrating selected z densities |
+| [`as_zplot.brma()`](functions/as_zplot.brma.md) | Discovery probability in the reference literature |
+| [`summary.zplot_brma()`](functions/summary.zplot_brma.md) | Discovery and missing-count summaries |
+| [`.chart_hist()`](functions/dot-chart_hist.md) | Observed z histogram |
+| [`.z_slices()`](functions/dot-z_slices.md) | Fitted and extrapolated z curves |
+
+## src/projection.h
+
+| Name | Computes |
+| --- | --- |
+| [`rm::sel::Projection::run()`](functions/rm__sel__Projection__run.md) | Gaussian factor projection of a publication event |
+
+## src/rm_selection_batch.h
+
+| Name | Computes |
+| --- | --- |
+| [`rm::reconstruct_retained_block_batch()`](functions/rm__reconstruct_retained_block_batch.md) | Gaussian deviations for retained random sources |
+| [`rm::reconstruct_sampling_block_batch()`](functions/rm__reconstruct_sampling_block_batch.md) | Reconstructing the sampling error in a selected block |
+
+## src/selection_event.h
+
+| Name | Computes |
+| --- | --- |
+| [`rm::sel::Event::observed()`](functions/rm__sel__Event__observed.md) | Observed publication weight |
+| [`rm::sel::Event::r1_logpdf()`](functions/rm__sel__Event__r1_logpdf.md) | Gaussian density with one common factor |
+| [`rm::sel::Event::normal_integral()`](functions/rm__sel__Event__normal_integral.md) | Split integration over one standard normal |
+| [`rm::sel::Event::evaluate()`](functions/rm__sel__Event__evaluate.md) | Selected Gaussian likelihood with retained sampling errors |
+
+## src/selection_integrals.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`rm::sel::Event::conditional_ac()`](functions/rm__sel__Event__conditional_ac.md) | Publication weight conditional on a common factor |
+| [`rm::sel::Event::full_factor()`](functions/rm__sel__Event__full_factor.md) | Recovery of a diagonal plus rank-one covariance |
+| [`rm::sel::Event::factor_integral_ptr()`](functions/rm__sel__Event__factor_integral_ptr.md) | One-factor publication normalizer |
+| [`rm::sel::Event::sequence()`](functions/rm__sel__Event__sequence.md) | Sequential integration of a Gaussian product |
+| [`rm::sel::Event::shifts()`](functions/rm__sel__Event__shifts.md) | Centers for sampling rare common bins |
+| [`rm::sel::Event::mixture()`](functions/rm__sel__Event__mixture.md) | Importance weight under a mixture of shifted proposals |
+| [`rm::sel::Event::dense()`](functions/rm__sel__Event__dense.md) | Shifted Halton integration for dependent estimates |
+| [`rm::sel::Event::nested()`](functions/rm__sel__Event__nested.md) | Nested Gaussian integration by publication group or product |
+| [`rm::sel::Event::proposal_dense()`](functions/rm__sel__Event__proposal_dense.md) | Fixed dense rule for a proposal |
+| [`rm::sel::Event::proposal()`](functions/rm__sel__Event__proposal.md) | Coarse normalizer for a corrected transition |
+| [`rm::sel::Event::normalizer_cov()`](functions/rm__sel__Event__normalizer_cov.md) | Gaussian publication normalizer |
+| [`rm::sel::Event::sampling_error()`](functions/rm__sel__Event__sampling_error.md) | Conditional realization of a retained sampling error |
+
+## src/selection_paths.h
+
+| Name | Computes |
+| --- | --- |
+| [`rm::sel::paths::sum()`](functions/rm__sel__paths__sum.md) | Batched Gaussian importance contributions |
+
+## src/selection_r.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`rm_project()`](functions/rm_project.md) | Gaussian deviation from supplied noise |
+
+## src/selection_types.h
+
+| Name | Computes |
+| --- | --- |
+| [`rm::sel::eval_active_row()`](functions/rm__sel__eval_active_row.md) | Mean weight of one Gaussian row |
+| [`rm::sel::Gaussian::logpdf()`](functions/rm__sel__Gaussian__logpdf.md) | Joint Gaussian density from a triangular factor |
+
+## src/tiled_matrix.h
+
+| Name | Computes |
+| --- | --- |
+| [`robma::tiled::cholesky()`](functions/robma__tiled__cholesky.md) | Determinant and quadratic correction for grouped normals |

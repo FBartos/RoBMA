@@ -21,10 +21,7 @@
 #'
 #' @param prior_weights Relative prior model mass.
 #' @return A no-bias mechanism.
-#' @name prior_none
 #' @noRd
-NULL
-
 prior_none <- function(prior_weights = 1) {
   .mechanism("none", prior_weights)
 }
@@ -68,10 +65,7 @@ prior_none <- function(prior_weights = 1) {
 #' @param truncation Support limits.
 #' @param prior_weights Relative prior model mass.
 #' @return A PET mechanism.
-#' @name prior_PET
 #' @noRd
-NULL
-
 prior_PET <- function(distribution, parameters, truncation = list(lower = 0, upper = Inf),
                       prior_weights = 1) {
   .mechanism("PET", prior_weights, law = prior(distribution, parameters, truncation))
@@ -111,10 +105,7 @@ prior_PET <- function(distribution, parameters, truncation = list(lower = 0, upp
 #' @param truncation Support limits.
 #' @param prior_weights Relative prior model mass.
 #' @return A PEESE mechanism.
-#' @name prior_PEESE
 #' @noRd
-NULL
-
 prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, upper = Inf),
                         prior_weights = 1) {
   .mechanism("PEESE", prior_weights, law = prior(distribution, parameters, truncation))
@@ -153,10 +144,7 @@ prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, u
 #'
 #' @param alpha Positive concentrations or NULL for the default.
 #' @return A cumulative weight declaration.
-#' @name wf_cumulative
 #' @noRd
-NULL
-
 wf_cumulative <- function(alpha = NULL) list(type = "cumulative", alpha = alpha)
 # MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
 # BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
@@ -179,10 +167,7 @@ wf_cumulative <- function(alpha = NULL) list(type = "cumulative", alpha = alpha)
 #'
 #' @param omega Relative weights in increasing p-value order.
 #' @return A fixed weight declaration.
-#' @name wf_fixed
 #' @noRd
-NULL
-
 wf_fixed <- function(omega) list(type = "fixed", omega = omega)
 # MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
 # BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
@@ -288,10 +273,7 @@ wf_independent <- function(prior, scale = "omega") {
 #' @param prior_weights Relative prior model mass.
 #' @param model Selection source roles and publication rule.
 #' @return A step selection mechanism.
-#' @name prior_weightfunction
 #' @noRd
-NULL
-
 prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
                                  weights = wf_cumulative(), reference = "most_significant",
                                  prior_weights = 1, model = selection_model()) {

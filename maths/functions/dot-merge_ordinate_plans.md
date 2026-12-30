@@ -1,0 +1,53 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# One posterior population across disjoint density plans
+
+`.ordinate_plan()` and `.merge_plan_list()` combine branches before the
+single call to `BayesTools::bt_ordinate()` in `.ordinate_result()`.
+
+| | |
+| --- | --- |
+| Function | `.merge_ordinate_plans()` in [R/density-merge.R](../../R/density-merge.R) |
+| Refers to | [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md) |
+| Referred to by | none |
+| Name also occurs in | `.merge_plan_list()`, `.ordinate_plan()` |
+
+## Model and estimand of a mixture ordinate
+
+Under the fitted posterior conditional on the requested event, let
+$`J`$ partition continuous rows into branches and $`C`$ denote their
+union. The continuous density, with atoms kept separately, is
+
+```math
+f(y)=\sum_j \Pr(C,J=j)\,\mathrm{E}[f_j(y\mid H)\mid C,J=j],
+```
+
+where $`H`$ denotes the nuisance coordinates within a branch.
+Branch supports may overlap even though the row sets are disjoint.
+
+## Derivation
+
+1. With all rows used, each branch mean is multiplied by its row count
+   divided by the full event count. Scatter `x`, bounds, exact Gaussian
+   parameters, direct masks and display values into `idx_a` and `idx_b`.
+   Offset the second stratum labels and use separate nuisance columns.
+2. `map_a` and `map_b` send each request back to its local row. Scatter
+   kernels, inverse values, log Jacobians and direct densities back in
+   request order. Keep the maximum quadrature diagnostic. If one branch
+   needs directional limits, evaluate ordinary rows at `at_zero` for all
+   three requests so they contribute equally to both sides and their mean.
+3. `.merge_plan_list()` repeats the operation on sorted unions of indices.
+   [`.robma_ordinate_plan()`](dot-robma_ordinate_plan.md) passes the combined rows for one budget and one
+   chain-based error calculation. A logistic chart takes precedence.
+
+## What must not change
+
+Keep posterior row multiplicities, chain order and the full population
+denominator. Strata separate numerical work without reweighting branches.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+`tests/testthat/test-maths-m6.R` and `tests/testthat/test-ordered-levels.R`.

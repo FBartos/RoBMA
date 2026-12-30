@@ -537,7 +537,6 @@ struct Projection {
   //'
   //' @param out Destination for the summed density on the supplied grid.
   //' @return True on success, false to request the general projection.
-  //' @name Projection::run
   //' @noRd
   bool run(double* out) const {
     const double rel_opt = event.opt_val(rm::sel::SelectionOpt::kRelTol);

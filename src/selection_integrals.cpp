@@ -57,7 +57,6 @@ NormalizerCache& normalizer_cache() {
 //' @param z Standard normal factor value.
 //' @param ac Compressed product partition if available.
 //' @return Log conditional mean weight.
-//' @name Event::conditional_ac
 //' @noRd
 double Event::conditional_ac(const double* mu, const double* loading, const double* sd,
                         double z, const ActiveCuts* ac) const {
@@ -185,7 +184,6 @@ double Event::conditional_ac(const double* mu, const double* loading, const doub
 //' @param load Output loadings.
 //' @param sd Output residual SDs.
 //' @return Whether the required representation was recovered.
-//' @name Event::full_factor
 //' @noRd
 bool Event::full_factor(const double *cov, double* load, double* sd) const {
     std::fill_n(load, n, 0.0);
@@ -443,7 +441,6 @@ bool Event::factor(const double *cov, Vec& load, Vec& sd) const {
 //' @param sd Residual SDs.
 //' @param absolute Log absolute threshold for inner probabilities.
 //' @return Log mean weight.
-//' @name Event::factor_integral_ptr
 //' @noRd
 double Event::factor_integral_ptr(const double *mu, const double* load, const double* sd, double absolute) const {
     bool all_zero = true;
@@ -567,7 +564,6 @@ double Event::draw(int i,double mean,double sd,double uniform,const Vec& mass_by
 //' @param uniforms One interior probability per preceding row.
 //' @param at_least Minimum rank for the threshold event.
 //' @return Log contribution of one path.
-//' @name Event::sequence
 //' @noRd
 double Event::sequence(const double *mu,const Gaussian& g,const Vec& uniforms,int at_least) const {
     Vec z(n), probs(bins);
@@ -634,7 +630,6 @@ double Event::sequence(const double *mu,const Gaussian& g,const Vec& uniforms,in
 //' @param mu Original means.
 //' @param g Candidate Gaussian factor.
 //' @return Zero shift and retained innovation shifts.
-//' @name Event::shifts
 //' @noRd
 std::vector<Vec> Event::shifts(const double *mu,const Gaussian& g) const {
     std::vector<Vec> out(1,Vec(n,0.));
@@ -721,7 +716,6 @@ std::vector<Vec> Event::shifts(const double *mu,const Gaussian& g) const {
 //' @param centers Proposal shifts.
 //' @param uniforms Shared uniforms for one path per center.
 //' @return Log of the summed contribution.
-//' @name Event::mixture
 //' @noRd
 double Event::mixture(const double *mu,const Gaussian& g,const std::vector<Vec>& centers,const Vec& uniforms) const {
     const int components=int(centers.size());
@@ -849,7 +843,6 @@ static double fold(double t) {
 //' @param mu Original means.
 //' @param g Gaussian factor of the candidate covariance.
 //' @return Log of the accepted mean.
-//' @name Event::dense
 //' @noRd
 double Event::dense(const double *mu,const Gaussian& g) const {
     const auto primes=bases(n-1);
@@ -998,7 +991,6 @@ const Event::Rule* Event::proposal_rule(int max_rules,int dimension,bool uniform
 //' @param scaled Whether to use sampling SE units.
 //' @param max_rules Proposal rule cap, zero for full evaluation.
 //' @return Log normalizer or NaN if the representation does not apply.
-//' @name Event::nested
 //' @noRd
 double Event::nested(const double* mu, const double* cov, bool scaled,int max_rules) const {
     Vec unit(n,1.);
@@ -1312,7 +1304,6 @@ const Vec& proposal_points(int dimension) {
 //' @param cov Grid covariance.
 //' @param max_rules Rule cap.
 //' @return Approximate log normalizer.
-//' @name Event::proposal_dense
 //' @noRd
 double Event::proposal_dense(const double* mu,const double* cov,int max_rules) const {
     const Rule* rule=proposal_rule(max_rules,n-1,true);
@@ -1562,7 +1553,6 @@ double Event::normalizer_r1(const double* mu, const double* load, const double* 
 //' @param g Original Gaussian factor.
 //' @param request Grid controls and usage flag.
 //' @return Log proposal denominator.
-//' @name Event::proposal
 //' @noRd
 double Event::proposal(const double* mu,const double* cov,const Gaussian& g,rm::Surrogate& request) const {
     if(publication) return publications([&](const Event& e){return e.proposal(mu,cov,g,request);});
@@ -1673,7 +1663,6 @@ double Event::normalizer_dense(const double *mu,const double *cov,const Gaussian
 //' @param mu Candidate means.
 //' @param cov Full integrated covariance.
 //' @return Log expected relative weight.
-//' @name Event::normalizer_cov
 //' @noRd
 double Event::normalizer_cov(const double *mu,const double *cov) const {
     try {
@@ -1746,7 +1735,6 @@ double Event::normalizer(const double *mu,const double *cov,const Gaussian& g) c
 //' @param a Mean, covariance components and innovations.
 //' @param total Gaussian factor for their summed covariance.
 //' @return Sampling error in outcome units.
-//' @name Event::sampling_error
 //' @noRd
 Vec Event::sampling_error(const double *y, const SelectionArgs& a, const Gaussian& total) const {
     Vec e = Gaussian(n, a.known_v, true).transform(a.innov);

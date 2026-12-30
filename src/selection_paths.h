@@ -183,7 +183,6 @@ struct Workspace {
 //' @param u Uniforms by innovation and path.
 //' @param w Reusable workspace.
 //' @return Sum of path contributions, or a negative fallback signal.
-//' @name paths::sum
 //' @noRd
 inline double sum(const Problem& p, const double* u, Workspace& w) {
   const int n = p.n, K = p.cuts, components = static_cast<int>(p.centers.size());

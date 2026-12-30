@@ -1,0 +1,65 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Shifted Halton integration for dependent estimates
+
+General numerical rule in `Event::normalizer_dense()`.
+
+| | |
+| --- | --- |
+| Function | `rm::sel::Event::dense()` in [src/selection_integrals.cpp](../../src/selection_integrals.cpp) |
+| Refers to | none |
+| Referred to by | none |
+| Name also occurs in | `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_paths.h`, `src/selection_types.h` |
+
+## Model and estimand of the dense Gaussian normalizer
+
+For $`X\sim N(s\mu,LL^\top)`$ on the signed scale and one publication
+under best or a product block, compute $`\log E[H(X)]`$. Integrating
+out the final innovation leaves an integral over $`[0,1]^{n-1}`$.
+
+## Derivation
+
+**Step 1.** For product use `Event::sequence()` or `Event::mixture()`, optionally
+in batches via `paths::sum()`. For best let $`R`$ be the smallest
+eligible rank. Telescoping the weights gives
+
+```math
+E[W_R]=W_1+\sum_{j=2}^{J}(W_j-W_{j-1})P(R\ge j).
+```
+
+The event requires every eligible rank to be at least $`j`$.
+Evaluate its indicator product by `Event::sequence()` at the same
+uniforms. A negative path combination triggers an error.
+
+**Step 2.** In dimension $`i`$, `radical` reverses the base-$`p_i`$ digits
+of index $`k`$ after the radix point, using distinct primes.
+Add a fixed seed-based `shift` per replicate and dimension modulo one.
+`fold` maps $`t`$ to $`1-|2t-1|`$. Both inverse branches have
+absolute derivative one half, preserving uniform measure. Exact
+endpoints are replaced by the midpoint.
+
+**Step 3.** For `rep` $`=B`$ replicates let `acc` hold log sums of `end`
+$`=N`$ contributions. Subtract their maximum $`a`$ and exponentiate
+to get $`S_b`$. Compute `log_mean` and `se_est` as
+
+```math
+a+\log(\bar S/N),\qquad \sqrt{\frac{\sum_b(S_b-\bar S)^2}{B(B-1)}}.
+```
+
+**Step 4.** Extend the prefixes by doubling to the cap. Require `se_est` times
+2.36 at most the relative tolerance times `mean`. Check the relative
+change against the same tolerance when a previous finite value exists.
+Without one, acceptance requires the final budget. Otherwise fail.
+
+## What must not change
+
+The spread of shifted estimates is a diagnostic. Preserve the deterministic design and normalize by both counts.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+* `tests/testthat/test-maths-m2.R`
+* `tests/testthat/test-parity-review.R`
+* `tests/testthat/test-corrected-sampler.R`

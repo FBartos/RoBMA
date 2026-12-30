@@ -1,0 +1,58 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Row SDs of multivariate random blocks
+
+Used by likelihood, prediction and diagnostic covariance calculations.
+
+| | |
+| --- | --- |
+| Function | `.component_scales()` in [R/component-scale.R](../../R/component-scale.R) |
+| Refers to | [`.explicit_scale_plan()`](dot-explicit_scale_plan.md) |
+| Referred to by | [`.component_scale_display()`](dot-component_scale_display.md), [`.explicit_scale_plan()`](dot-explicit_scale_plan.md) |
+| Name also occurs in | `.latent_cov()`, `.mv_terms()`, `.ordinate_plan()`, `.prediction_scales()`, `.selection_frame()`, `.study_scales()` |
+
+## Model and estimand of component scale regression
+
+For root $`r`$, let $`t_r\ge0`$ have its SD intercept law, $`\gamma_r`$
+the log-SD slopes and $`x_{ir}`$ the nonintercept design for row $`i`$.
+The root SD is $`d_{ir}=t_r\exp(x_{ir}^\top\gamma_r)`$.
+For block $`b`$ with root $`r(b)`$ and realized variance share $`q_b`$,
+the target row SD is $`s_{ib}=\sqrt{q_b}d_{i,r(b)}`$.
+
+## Derivation
+
+**Step 1.** `.component_scale_plan()` assigns named components or individual
+blocks. Untouched nested groups retain a split. Unassigned blocks
+in a partially targeted group receive separate intercepts.
+Null SDs are zero. A closed gate removes that variance.
+
+**Step 2.** Pass the model, draws and optional prediction frame to
+`BayesTools::bt_component_scales()` for `roots`. Independent axes
+use the RMS base of [`.explicit_scale_plan()`](dot-explicit_scale_plan.md).
+
+**Step 3.** Select by `block_root` and multiply by the square root of `shares`.
+With `newdata = TRUE` take the arithmetic mean of fitted row SDs
+within each draw and block.
+
+**Step 4.** Conditional Gaussian deviations with base kernel $`K_h`$ and
+coefficient $`a_h`$ contribute
+
+```math
+a_h s_{ib}s_{jb}K_{h,ij}=a_h q_b d_{i,r(b)}d_{j,r(b)}K_{h,ij}.
+```
+
+`.component_scale_kernels()` puts the share in the graph coefficient
+on the right. R uses the unshared coefficient with the SDs on the left.
+
+## What must not change
+
+Apply each variance share once. The SD intercept is on the natural
+scale, so zero stays zero. Independent blocks add covariances.
+
+## Decisions
+
+`decision-rationale.md`
+
+## Checks
+
+* `tests/testthat/test-component-scale.R`
+* `tests/testthat/test-explicit-sd.R`

@@ -165,7 +165,6 @@ struct ActiveCuts {
 //' @param sdi Conditional SD.
 //' @param ac Cuts and adjacent weights after merging.
 //' @return Mean relative weight. The log variant returns its logarithm.
-//' @name eval_active_row
 //' @noRd
 inline double eval_active_row(double center, double se_i, double sdi, const ActiveCuts& ac) {
   const int K = ac.n_cuts;
@@ -315,7 +314,6 @@ struct Gaussian {
   //' @param y Observed vector.
   //' @param mu Mean vector.
   //' @return Joint log density.
-  //' @name Gaussian::logpdf
   //' @noRd
   double logpdf(const double *y, const double *mu) const {
     Vec z(n);

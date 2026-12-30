@@ -1,0 +1,65 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Deletion score for a pair of counts
+
+`.count_scores()` retains the fitted cluster shift when present.
+[`.new_cluster_scores()`](dot-new_cluster_scores.md) supplies a fresh shared shift instead.
+
+| | |
+| --- | --- |
+| Function | `.pair_marginal()` in [R/paired.R](../../R/paired.R) |
+| Refers to | [`.hermite_rule()`](dot-hermite_rule.md), [`.midpoint_rule()`](dot-midpoint_rule.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md) |
+| Referred to by | [`.hermite_rule()`](dot-hermite_rule.md), [`.midpoint_rule()`](dot-midpoint_rule.md), [`.new_cluster_scores()`](dot-new_cluster_scores.md) |
+| Name also occurs in | `.count_scores()`, `.new_cluster_scores()` |
+
+## Model and estimand of the powered pair
+
+At a given draw let $`\theta=m+sZ`$, $`Z\sim N(0,1)`$, with `location`
+$`m`$ and `within` SD $`s`$. Independently draw one midpoint $`M`$ from
+`midpoint`. Write $`x=\mathrm{logit}(M)`$ for binomial data and $`x=M`$
+for Poisson log rates. Given these variables the arms are independent,
+with $`\eta_1=x+\theta/2`$, $`\eta_2=x-\theta/2`$. For totals or exposures
+$`n_j`$ their masses are respectively
+
+```math
+f_j={n_j\choose y_j}\frac{\exp(y_j\eta_j)}{(1+\exp\eta_j)^{n_j}},\qquad f_j=\frac{\exp[-n_j e^{\eta_j}](n_j e^{\eta_j})^{y_j}}{y_j!}.
+```
+
+The row contributes $`\log E_{M,Z}[(f_1 f_2)^w]`$ with likelihood power $`w`$.
+
+## Derivation
+
+**Step 1.** `input` passes counts, totals or exposures and `weight` to
+`rm_pair_scores()`. Add $`w\sum_j\log f_j`$ including the factorials
+to the log prior. A fixed midpoint needs no density. For beta shapes
+$`a,b`$, $`dM/dx=M(1-M)`$ gives the log density
+
+```math
+a\log M+b\log(1-M)-\log B(a,b).
+```
+
+A normal log rate contributes $`-(x-a)^2/(2b^2)-\log b-\log(2\pi)/2`$
+for mean $`a`$ and SD $`b`$. Other priors use [`.midpoint_rule()`](dot-midpoint_rule.md).
+
+**Step 2.** Add $`-(Z^2+\log(2\pi))/2`$ if $`s>0`$. Omit fixed dimensions.
+For the resulting log integrand $`h`$, center at its numerical mode $`c`$.
+Factor the negative Hessian there as $`R^\top R`$ with upper triangular
+$`R`$ (diagonal `rx`, `rz` and off-diagonal `cross`).
+
+**Step 3.** At nodes $`t`$ of the product rule evaluate $`h(c+R^{-1}t)`$.
+Add the [`.hermite_rule()`](dot-hermite_rule.md) offsets for each free coordinate, take the
+log of the sum of exponentials and subtract $`\log|\det R|`$ for the
+change of variables. With no free coordinates return the powered log mass.
+
+## What must not change
+
+The arms share both latent variables. Only the likelihood takes the power.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+* `tests/testthat/test-cluster.R`
+* `tests/testthat/test-midpoint-grid.R`
+* `tests/testthat/test-maths-m1.R`
