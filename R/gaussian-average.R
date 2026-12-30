@@ -167,7 +167,10 @@
     }
     if (length(variance) != n || any(variance <= 0)) return(NULL)
   }
-  if (!.average_resolved(spec$y, low)) return(NULL)
+  X <- sweep(g$X, 2L, g$sd, "*")
+  slope <- vapply(spec$bias$branches[8:9], function(b) b$law$parameters$scale, 0)
+  X <- cbind(X, slope[1L] * spec$se, slope[2L] * spec$se^2)
+  if (!.average_resolved(spec$y, X, low)) return(NULL)
   if (length(group) != n || length(z) != q * (max(group) + max(0L, second)) ||
       length(unlist(spec$latent$indices)) != length(z) ||
       !all(is.finite(c(M, variance, diagonal, component$observed)))) return(NULL)
@@ -177,13 +180,17 @@
        diagonal = as.numeric(diagonal), sticks = as.character(sticks), component = component)
 }
 
-# Cell scores subtract fitted from total sums of squares, separately for
-# each heterogeneity pattern. Screen the rounding scale of the total
-# before sampling, even for independent observations. Adding random effects
-# cannot increase the squared length of the whitened response.
-.average_resolved <- function(y, low) {
-  length(low) == length(y) && all(is.finite(low) & low > 0) &&
-    isTRUE(length(y) * .Machine$double.eps * sum(y^2 / low) <= 1e-5)
+# Screen the response sum of squares and prior-scaled Gram pivots.
+# For a unit prior precision, each pivot's relative cancellation is
+# bounded by one plus the sum of all but the largest column norm squared.
+# Drop that column before summing so that it cannot hide the rest.
+.average_resolved <- function(y, X, low) {
+  n <- length(y)
+  if (length(low) != n || !all(is.finite(low) & low > 0) || nrow(X) != n || !ncol(X)) return(FALSE)
+  scale <- n * .Machine$double.eps
+  sizes <- scale * colSums(X^2 / low)
+  all(is.finite(sizes)) && isTRUE(scale * sum(y^2 / low) <= 1e-5) &&
+    sum(sizes[-which.max(sizes)]) <= 1e-5
 }
 
 # Check the rotation in units of each eigenvalue. An accurate decomposition

@@ -56,6 +56,23 @@ test_that("the Gaussian update checks the grouping and covariance structure", {
   known[1, 2] <- known[2, 1] <- .006
   expect_identical(run(~ 1 | study / row, V = known)$type, "cluster")
 
+  # Both the intercept and an uncentered moderator can be precise even
+  # when the response is near zero. Check the actual fitted columns and
+  # slab widths, including a non-diagonal known sampling block.
+  shifted <- d
+  shifted$se <- rep(1.5e-4, nrow(d))
+  shifted$y <- d$y * shifted$se
+  shifted$x <- 92 + rep(c(-1, 1), 4L)
+  shifted_plan <- function(width, r = 0) {
+    V <- kronecker(diag(4L), matrix(c(1, r, r, 1), 2L)) * shifted$se[1L]^2
+    run(~ 1 | study / row, mods = ~ x, data = shifted, V = V,
+        standardize_continuous_predictors = FALSE, prior_effect = prior("normal", list(0, 5)),
+        prior_mods = prior("normal", list(0, width)))
+  }
+  expect_identical(shifted_plan(.02)$type, "cluster")
+  expect_null(shifted_plan(.065))
+  expect_null(shifted_plan(.02, .9))
+
   # One nearly singular but positive-definite block is enough to keep
   # both whitening and rotation on the original sampler.
   known[1, 2] <- known[2, 1] <- prod(d$se[1:2]) * (1 - 1e-10)
@@ -90,9 +107,24 @@ test_that("the Gaussian update checks sampling accuracy in the original response
   expect_equal(.average_blocks(W, c(1L, 1L))$low, rep(min(eigen(W)$values), 2L))
   expect_equal(.average_blocks(diag(diag(W)), c(1L, 1L), rotate = TRUE)$low, diag(W))
   y <- sqrt(1e-5 / .Machine$double.eps) / 2
-  expect_true(.average_resolved(rep(.99 * y, 2L), c(1, 1)))
-  expect_false(.average_resolved(rep(1.01 * y, 2L), c(1, 1)))
-  expect_true(.average_resolved(rep(.99 * y * .01, 2L), c(1e-4, 1e-4)))
+  X <- matrix(1, 2L, 1L)
+  expect_true(.average_resolved(rep(.99 * y, 2L), X, c(1, 1)))
+  expect_false(.average_resolved(rep(1.01 * y, 2L), X, c(1, 1)))
+  expect_true(.average_resolved(rep(.99 * y * .01, 2L), .01 * X, c(1e-4, 1e-4)))
+})
+
+test_that("a large predictor cannot mask another poorly resolved column", {
+  limit <- sqrt(1e-5 / .Machine$double.eps) / 2
+  resolved <- function(X) .average_resolved(c(0, 0), X, c(1, 1))
+  year <- cbind(1, c(1999, 2001)) / .02
+  expect_true(resolved(year))
+  # Forming sum(sizes) - max(sizes) would give zero in both cases.
+  X <- cbind(c(1e20, 1e20), c(1, 1) * limit)
+  expect_true(resolved(.999 * X))
+  expect_false(resolved(1.001 * X))
+  expect_false(resolved(cbind(.8 * X, .8 * X[, 2L])))
+  expect_false(resolved(cbind(c(1e200, 1e200), 1)))
+  expect_false(resolved(matrix(Inf, 2L, 1L)))
 })
 
 # Integrate the Gaussian branches in observation space. After integrating
