@@ -3,6 +3,9 @@
   raw_n_weights <- length(weights)
   model <- a$fit$model
   ord_info <- .ordered_contrast_info(model, weights)
+  if (isTRUE(ord_info$crossed)) {
+    .density_stop("The contrast depends on the shares of an interaction of ordered factors. Use KDE or test its total.", kind = "method")
+  }
   n <- length(rows)
   at_z <- if (!is.null(at) && length(at) == 1L) at[1L] else NULL
   W_row <- NULL

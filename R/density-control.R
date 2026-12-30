@@ -85,10 +85,7 @@
 .shared_sd_likelihood <- function(a, draws, axes, ordered = NULL) {
   draws[, axes[2L]] <- draws[, axes[1L]]
   for (unit in ordered) {
-    shares <- if (is.null(unit$fixed)) draws[, unit$shares, drop = FALSE] else {
-      matrix(unit$fixed, nrow(draws), length(unit$ids), byrow = TRUE)
-    }
-    draws[, unit$ids] <- draws[, unit$total] * shares
+    draws[, unit$ids] <- draws[, unit$total] * .ordered_unit_shares(draws, unit)
   }
   .joint_log_lik(a, draws)
 }

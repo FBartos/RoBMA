@@ -237,7 +237,7 @@ lose a level of such an index.}
 \item{n1i, n2i}{Treated and control sample sizes when using totals instead of non-events.}
 \item{x1i, x2i, t1i, t2i}{Treated and control events and corresponding exposures for incidence rates.}
 \item{prior_baserate, prior_lograte}{Probability or log-rate prior for the common arm midpoint.}
-\item{V}{Known sampling covariance, variance vector or a \code{known_v_factor()} declaration. With a singular covariance, redundant estimates such as all pairwise contrasts of a study with several arms are refused if they make the posterior improper and give a warning otherwise.}
+\item{V}{Known sampling covariance matrix, a list of the square matrices on its diagonal in the order of the estimates, a variance vector or a \code{known_v_factor()} declaration. With a singular covariance, redundant estimates such as all pairwise contrasts of a study with several arms are refused if they make the posterior improper and give a warning otherwise.}
 \item{random}{A random formula such as \code{~1 | study} or \code{~us(1 + x | study)} or a list of intercept formulas.
 A random-only factor defaults to treatment coding. Set
 \code{random_block(contrasts = ...)} to change that block explicitly.
@@ -246,7 +246,10 @@ Compound symmetry can index observed cells of multiple columns with
 \code{cs(outcome + arm | study)} or \code{hcs(outcome + arm | study)}. In averaging, two separate intercept formulas are switched independently after allocation. Nested terms share one switch. In a model with two separate switches, tau_slab denotes the common SD before switching and tau_total the realized SD. Regional hypotheses about tau use tau_total. A requested point comparison on the gated total requires an explicit alternative model.}
 \item{R, Rscale}{Known group covariances by block and whether to standardize them to correlations.}
 \item{known_v_parameterization}{Sampling representation. For centered and mean-centered random effects, directly sampled SDs without an inclusion gate start at their prior median. Use auto for a marginal Gaussian calculation, block_mvn for independent covariance blocks, whitened for an orthogonal rotation of the outcome, mean and covariance blocks without scale regression, or latent for an explicit sampling factor.}
-\item{weights}{Positive likelihood powers per estimate.}
+\item{weights}{Positive likelihood powers per estimate. With a weight function, they need estimates
+that are selected independently given the random effects conditioned on, so they are unavailable with
+\code{known_sampling_variance = "condition"}, \code{weight_rule = "best"} and integrated random effects
+or sampling covariances shared by several estimates.}
 \item{scale, prior_scale, prior_scale_null}{One-sided log-SD formula or
 additive predictor table as for \code{mods},
 slope laws and optional null laws. The intercept uses the heterogeneity
@@ -267,11 +270,16 @@ an allocation, \code{prior_random(sd = ...)} supplies a default SD law
 to each block. Those SDs are independent draws, including when blocks
 inherit their law from \code{random_covariance(sd = ...)}. A local
 \code{random_block()} SD or covariance SD overrides an inherited one.
+\code{random_block(terms = ...)} sets the SD prior of single coefficients
+of a block, for example \code{list(intercept = ..., x = ...)}; the others keep the SD prior of the block.
 Once specified, this scale architecture must cover every random block.
 RoBMA does not add variance shares or model-averaging gates to it.
 
 Use \code{brma.mv()} to specify a complete allocation with named
-\code{random_variance_allocation()} splits. A closed gate removes that
+\code{random_variance_allocation()} splits. Several allocations, each with
+its own total SD and the blocks in its \code{terms}, and blocks with an SD
+prior of their own can be combined. An allocation of the coefficients of
+one block can also supply the SD of that block. A closed gate removes that
 component's variance. Conditional summaries, hypotheses and plots for a
 component SD require all gates along the path to that component. For a
 variance proportion, they require the component and at least one
@@ -292,12 +300,13 @@ In model averaging, a grouped component needs a single shared
 inclusion decision. Supply separate random formulas for independently
 gated blocks.}
 \item{cluster}{Group identifier shared by related estimates.}
-\item{prior_heterogeneity_allocation, prior_heterogeneity_allocation_null}{Prior and optional null law for the between-cluster variance proportion. The default is a uniform alternative without a null. Set the alternative to \code{NULL} or \code{FALSE} to use only the null.}
+\item{prior_heterogeneity_allocation, prior_heterogeneity_allocation_null}{Prior and optional null law for the between-cluster variance proportion. The default is a uniform alternative without a null. Set the alternative to \code{NULL} or \code{FALSE} to use only the null. Model averaging also accepts lists of laws with relative prior weights.}
 \item{prior_effect, prior_heterogeneity, prior_mods}{Effect, heterogeneity and moderator priors. For moderators a named list can specify laws by term.
 An interaction of a factor with mean-difference or orthonormal contrasts and another factor needs a prior that does not depend on the order of the levels: a joint factor prior, or a normal prior with mean zero.
 Model-averaged scalar effects and heterogeneity accept lists of alternative
 laws with relative prior weights. The indicator records the selected law,
 while the inclusion probability sums the mass over all alternatives.
+In model averaging, \code{NULL} or \code{FALSE} as the prior of a moderator leaves only its null law.
 They refuse mixture and spike-and-slab priors, because their inclusion Bayes factors
 and conditional estimates need separate alternative and null priors.
 The other functions accept \code{\link[BayesTools]{prior_mixture}} and
@@ -337,7 +346,7 @@ zero. For model averaging, a treatment default can be set with
 original units has no unique representation, the summary retains the
 affected formula on its fitted scale and records the reason.}
 \item{prior_unit_information_sd}{Scale of a single observation for the prior defaults.}
-\item{rescale_priors}{Multiplier for the scale of default and explicit effect, moderator and heterogeneity priors, including null priors. Point values, bias mechanisms and the SD priors in a complete \code{prior_random()} retain their declared units.}
+\item{rescale_priors}{Multiplier for the scale of default and explicit effect, moderator and heterogeneity priors, including null priors. Point values, bias mechanisms and the SD priors stated in \code{prior_random()} retain their declared units.}
 \item{prior_informed_field, prior_informed_subfield}{Medical prior field and calibration subgroup.}
 \item{effect_direction}{Positive, negative or detect from the sign of the median effect.}
 \item{bias_exempt}{Logical vector of rows whose reporting did not depend on significance.}

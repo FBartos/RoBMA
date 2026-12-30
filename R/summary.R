@@ -318,10 +318,28 @@
       coordinates <- .random_quantities(a, standardized, public = TRUE)
       all_lbls <- colnames(coordinates)
       keys <- names(a$mv$blocks)
+      divided <- function(root) isTRUE(root$allocated) && length(root$blocks) > 1L
+      for (root in Filter(divided, a$component_scale$roots)) {
+        owner <- paste0(.scale_root_label(a, root), ": ")
+        total <- paste0(owner, "tau_total")
+        blocks[[root$id]] <- list(values = coordinates[, total, drop = FALSE], labels = total,
+                                  event = .block_active(a, root$blocks), section = "common", variance = TRUE, role = "sd")
+        leaves <- .nested_leaf_labels(a$mv, match(root$blocks, keys), .scale_root_label(a, root))
+        for (k in seq_along(root$blocks)) {
+          share <- paste0(owner, "tau2_prop(", leaves[k], ")")
+          blocks[[paste0("share:", root$blocks[k])]] <- list(
+            values = coordinates[, share, drop = FALSE], labels = share,
+            event = .share_active(a, root$blocks[k], root$blocks) & .root_positive_event(a, root$id),
+            section = "common", variance = TRUE, role = "share",
+            gated_split = .share_has_competing_gate(a, root$blocks[k], root$blocks))
+        }
+      }
       for (j in seq_along(keys)) {
         key <- keys[j]
         pub <- .component_labels(a$mv, key)
         plan <- .effect_plan(a, j)
+        part <- divided(a$component_scale$roots[[a$component_scale$block_root[j]]])
+        if (is.null(plan) && part) next
         pref <- if (length(keys) > 1L) paste0(pub, ": ") else ""
         if (is.null(plan)) {
           sel <- paste0("tau(", pub, ")")
@@ -339,8 +357,9 @@
           }
           sel <- intersect(c(total, sd_lbls, cor_lbls), all_lbls)
         } else {
-          sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = TRUE)
-          if (!length(sel)) sel <- intersect(paste0("tau(", pub, ")"), all_lbls)
+          anchor <- !part || length(.sd_labels(plan)) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
+          sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = anchor)
+          if (!length(sel) && anchor) sel <- intersect(paste0("tau(", pub, ")"), all_lbls)
         }
         if (length(sel)) {
           blocks[[paste0("explicit:", key)]] <- list(

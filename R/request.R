@@ -339,6 +339,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     if (!is.null(argument)) get_arg(argument)
   }
   choose <- function(key, null = FALSE) {
+    # An SD prior stated in prior_random() keeps its scale.
+    by <- if (key == "tau" && !null && isTRUE(random$stated)) 1 else multiplier
     if (null && !averaged) {
       if (key == "tau" && isTRUE(random$complete)) return(if (!separate) .explicit_sd_laws(random)$nulls[[names(random$blocks)[1L]]])
       if (key == "tau" && !is.null(scale$intercept)) return(scale$intercept_null)
@@ -366,7 +368,13 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     }
     suffix <- if (null) "_null" else ""
     natural <- function() if (null) prior("point", list(0)) else default(key)
-    law <- if (key=="tau" && mv && !length(random$blocks)) {
+    term <- !key %in% c("tau", "intercept")
+    # Without an alternative, the null is the prior of every model.
+    if (averaged && term && is.null(resolve_term(moderator, key, natural()))) {
+      if (null) return(NULL)
+      law <- resolve_term(mod_null, key, prior("point", list(0)))
+      if (is.null(law)) .invalid(paste("Specify a prior or its null for", key))
+    } else law <- if (key=="tau" && mv && !length(random$blocks)) {
       if (null) NULL else prior("point", list(0))
     } else if (key=="tau" && mv && !null) {
       if (is.null(random$root)) natural() else random$root
@@ -378,13 +386,13 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     # The spikes of moderators are split before their terms are resolved.
     if (!averaged && key %in% c("tau", "intercept")) law <- .split_spike(law)$law
     if (averaged && key %in% c("tau","intercept") && is.list(law) && !inherits(law,"bt_law")) {
-      law <- .scalar_mixture(law, key, multiplier)
+      law <- .scalar_mixture(law, key, by)
       return(law)
     }
     if (!inherits(law, "bt_law")) .invalid(paste("Expected a prior for", key))
     if (key == "tau" && !identical(law$distribution, "flat")) law <- .nonnegative_law(law, "The heterogeneity prior was truncated at zero.")
     if (inherits(law, "structured_law") && !is.null(attr(law, "provenance"))) return(law)
-    .rescale_law(law, multiplier)
+    .rescale_law(law, by)
   }
   priors <- setNames(lapply(group, function(term) {
     if (term=="tau" && !is.null(random$shared_sd)) return(NULL)
@@ -408,7 +416,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     base_null <- choose("tau", TRUE)
     component_scale <- if (isTRUE(random$complete)) {
       .explicit_scale_plan(random, data, get_arg, get_arg("standardize_continuous_predictors", TRUE),
-                           contrast, averaged, multiplier)
+                           contrast, averaged)
     } else .component_scale_plan(random, scale_formula, data, get_arg,
       get_arg("standardize_continuous_predictors", TRUE), contrast, averaged, multiplier, base, base_null, frame$scales)
     random <- component_scale$mv
