@@ -161,3 +161,189 @@ test_that("no-intercept summaries include the offset induced by slope centering"
   expect_equal(raw["x", "Mean"], standardized["x", "Mean"] / sd(d$x))
   expect_equal(raw["intercept", "Mean"], -mean(d$x) * raw["x", "Mean"])
 })
+
+test_that("posterior draws have the scale and the conditioning of the summary", {
+  set.seed(6)
+  d <- data.frame(study = rep(1:10, each = 3), row = 1:30, x = runif(30, 1, 4), f = factor(rep(letters[1:3], 10)), vi = .03)
+  d$yi <- .15 * d$x + rnorm(30, 0, .25)
+  settings <- list(yi = quote(yi), data = d, measure = "SMD", sample = 300L, chains = 2L, adapt = 500L, burnin = 100L,
+                   seed = 3L, silent = TRUE, convergence_checks = NULL)
+  univariate <- function(fun, ...) do.call(fun, c(list(...), list(vi = quote(vi)), settings))
+  multivariate <- function(...) do.call(BMA.mv, c(list(...), list(V = quote(vi)), settings))
+  ordered <- list(f = prior_ordered(prior("normal", list(0, .5))))
+  fits <- list(
+    location = univariate(BMA, mods = ~ f * x), scale = suppressWarnings(univariate(BMA, mods = ~ x, scale = ~ x)),
+    cluster = univariate(BMA, cluster = quote(study)), bias = univariate(RoBMA, mods = ~ x),
+    ordered = suppressWarnings(univariate(brma, mods = ~ f * x, prior_mods = ordered)),
+    component = multivariate(random = list(study = ~ 1 | study, row = ~ 1 | row), scale = list(study = ~ x), mods = ~ x))
+  for (name in names(fits)) {
+    fit <- fits[[name]]
+    a <- .analysis(fit)
+    for (standardized in c(FALSE, TRUE)) for (conditional in if (a$averaged) c(FALSE, TRUE) else FALSE) {
+      draws <- unclass(as_draws_matrix(fit, standardized_coefficients = standardized, conditional = conditional))
+      matched <- 0L
+      for (block in .summary_blocks(fit, a, standardized)) {
+        columns <- match(block$labels, colnames(draws))
+        # the coefficients of continuous predictors have longer names
+        continuous <- match(paste0(if (identical(block$section, "scale")) "log_tau_" else "mu_", block$labels), colnames(draws))
+        columns[is.na(columns)] <- continuous[is.na(columns)]
+        for (j in which(!is.na(columns))) {
+          expected <- as.numeric(block$values[, j])
+          if (conditional) expected[!block$event] <- NA
+          expect_equal(as.numeric(draws[, columns[j]]), expected, info = paste(name, standardized, conditional, block$labels[j]))
+          matched <- matched + 1L
+        }
+      }
+      expect_gt(matched, 1L)
+    }
+  }
+
+  # the total of an ordered predictor is the difference of its extreme levels
+  for (standardized in c(FALSE, TRUE)) {
+    draws <- unclass(as_draws_matrix(fits$ordered, standardized_coefficients = standardized))
+    block <- Filter(function(block) "f[c]" %in% block$labels, .summary_blocks(fits$ordered, .analysis(fits$ordered), standardized))[[1L]]
+    expect_equal(unname(draws[, "mu_f_ordered_total"]), unname(block$values[, match("f[c]", block$labels)]))
+  }
+
+  # conditioning keeps the chains, the indicators and the values
+  every <- as_draws_array(fits$location)
+  conditional <- as_draws_array(fits$location, conditional = TRUE)
+  expect_identical(dimnames(conditional), dimnames(every))
+  expect_identical(conditional[, , "mu_x_indicator"], every[, , "mu_x_indicator"])
+  expect_identical(is.na(as.numeric(conditional[, , "mu_x"])), as.numeric(every[, , "mu_x_indicator"]) != 2)
+  bias <- as_draws_matrix(fits$bias, conditional = TRUE)
+  expect_identical(is.na(as.numeric(bias[, "PET"])), .analysis(fits$bias)$bias$kind[as.numeric(bias[, "bias_indicator"])] != "PET")
+  for (format in list(as_draws, as_draws_matrix, as_draws_df, as_draws_list, as_draws_rvars)) {
+    converted <- format(fits$location, conditional = TRUE, standardized_coefficients = TRUE)
+    expect_equal(as.numeric(posterior::as_draws_array(converted)),
+                 as.numeric(as_draws_array(fits$location, conditional = TRUE, standardized_coefficients = TRUE)))
+  }
+  expect_error(as_draws(fits$ordered, conditional = TRUE), "model-averaged", class = "RoBMA_input_error")
+  expect_error(as_draws(fits$location, conditional = NA), class = "RoBMA_input_error")
+  expect_error(as_draws(fits$location, standardized_coefficients = "x"), class = "RoBMA_input_error")
+
+  # coefficients without values in original units
+  crossed <- univariate(brma, mods = ~ x:row)
+  expect_warning(draws <- as_draws_matrix(crossed), class = "RoBMA_original_scale_unavailable")
+  expect_identical(draws, as_draws_matrix(crossed, standardized_coefficients = TRUE))
+})
+
+test_that("the conditional allocation of clusters needs heterogeneity in tables, tests and plots", {
+  set.seed(2)
+  d <- data.frame(study = rep(1:10, each = 3), yi = rnorm(30, .2, .2), vi = .04)
+  settings <- list(yi = quote(yi), vi = quote(vi), data = d, cluster = quote(study), measure = "SMD", sample = 500L, chains = 2L,
+                   adapt = 300L, burnin = 100L, seed = 3L, silent = TRUE, convergence_checks = NULL)
+  fit <- do.call(BMA, settings)
+  draws <- as_draws_matrix(fit)
+  on <- as.numeric(draws[, "tau_indicator"]) == 2
+  rho <- as.numeric(draws[, "rho"])
+  expect_true(any(on) && any(!on))
+  table <- as.data.frame(summary(fit, conditional = TRUE)$estimates_conditional)
+  expect_equal(table$Mean[table$parameter == "rho"], mean(rho[on]))
+  expect_equal(mean(as_draws_matrix(fit, conditional = TRUE)[, "rho"], na.rm = TRUE), mean(rho[on]))
+  region <- hypothesis(fit, "rho > 0.6", include_probabilities = TRUE, conditional = TRUE)
+  expect_equal(region$posterior_prob_alt, mean(rho[on] > .6))
+  expect_match(capture.output(print(region)), "rho: conditional on inclusion of tau (posterior probability", fixed = TRUE, all = FALSE)
+  expect_equal(prepare_plot(fit, "posterior", "rho", conditional = TRUE)$payload$retained, sum(on))
+  expect_equal(prepare_plot(fit, "posterior", "rho")$payload$retained, length(on))
+  expect_equal(hypothesis(fit, "rho > 0.6", include_probabilities = TRUE, conditional = FALSE)$posterior_prob_alt, mean(rho > .6))
+
+  # without a model of zero heterogeneity, every draw has an allocation
+  always <- do.call(BMA, c(settings, list(prior_heterogeneity_null = NULL)))
+  region <- hypothesis(always, "rho > 0.6", include_probabilities = TRUE, conditional = TRUE)
+  expect_equal(region$posterior_prob_alt, mean(as_draws_matrix(always)[, "rho"] > .6))
+
+  # two conditions, if the allocation has a null of its own
+  both <- do.call(BMA, c(settings, list(prior_heterogeneity_allocation = prior("beta", list(1, 1)),
+                                        prior_heterogeneity_allocation_null = prior("point", list(.5)))))
+  draws <- as_draws_matrix(both)
+  on <- as.numeric(draws[, "tau_indicator"]) == 2 & as.numeric(draws[, "rho_indicator"]) == 2
+  region <- hypothesis(both, "rho > 0.6", include_probabilities = TRUE, conditional = TRUE)
+  expect_equal(region$posterior_prob_alt, mean(as.numeric(draws[, "rho"])[on] > .6))
+  expect_match(capture.output(print(region)), "inclusion of tau and inclusion of rho", fixed = TRUE, all = FALSE)
+  # the inclusion of the allocation itself does not depend on heterogeneity
+  expect_equal(coef(both)[["rho (inclusion)"]], mean(as.numeric(draws[, "rho_indicator"]) == 2))
+})
+
+test_that("conditional draws use the inclusion of their own component", {
+  set.seed(6)
+  d <- data.frame(study = rep(1:10, each = 3), row = 1:30, x = runif(30, 1, 4), f = factor(rep(letters[1:3], 10)),
+                  g = factor(rep(c("u", "v", "w"), each = 10)), year = 2000 + rep(1:15, 2), vi = .03)
+  d$yi <- .1 * d$x + rnorm(30, 0, .2)
+  settings <- list(yi = quote(yi), data = d, measure = "SMD", sample = 300L, chains = 2L, adapt = 500L, burnin = 100L,
+                   seed = 3L, silent = TRUE, convergence_checks = NULL)
+  univariate <- function(fun, ...) do.call(fun, c(list(...), list(vi = quote(vi)), settings))
+  multivariate <- function(...) do.call(BMA.mv, c(list(...), list(V = quote(vi)), settings))
+  half <- prior("normal", list(0, .5))
+  conditional <- function(fit, ...) unclass(as_draws_matrix(fit, conditional = TRUE, ...))
+  kept <- function(x) unname(!is.na(x))
+
+  # tests and plots of the same quantities use the same draws
+  agree <- function(fit, draws, labels, standardized = FALSE) {
+    for (label in labels) {
+      x <- draws[!is.na(draws[, label]), label]
+      at <- signif(median(x), 3) + 1e-4
+      region <- suppressWarnings(hypothesis(fit, paste(label, ">", at), include_probabilities = TRUE, conditional = TRUE,
+                                            standardized_coefficients = standardized))
+      expect_equal(region$posterior_prob_alt, mean(x > at), info = label)
+      expect_equal(prepare_plot(fit, "posterior", label, conditional = TRUE, prior = FALSE,
+                                standardized_coefficients = standardized)$payload$retained, length(x), info = label)
+    }
+  }
+  separate <- multivariate(random = list(study = ~ 1 | study, row = ~ 1 | row))
+  every <- unclass(as_draws_matrix(separate))
+  gates <- unname(every[, c("tau(study)_indicator", "tau(row)_indicator")] == 1)
+  expect_true(any(gates[, 1] & !gates[, 2]) && any(gates[, 2] & !gates[, 1]) && any(gates[, 1] & gates[, 2]))
+  draws <- conditional(separate, include_auxiliary = TRUE)
+  for (name in c("tau(study)", "tau2(study)")) expect_identical(kept(draws[, name]), gates[, 1])
+  for (name in c("tau(row)", "tau2(row)")) expect_identical(kept(draws[, name]), gates[, 2])
+  for (name in c("tau2_prop(study)", "tau2_prop(row)")) expect_identical(kept(draws[, name]), gates[, 1] & gates[, 2])
+  for (name in c("tau_total", "tau2_total")) expect_identical(kept(draws[, name]), gates[, 1] | gates[, 2])
+  expect_false(anyNA(draws[, "tau_slab"]))
+  agree(separate, draws, c("tau(study)", "tau(row)", "tau2(row)", "tau2_prop(study)"))
+
+  component <- multivariate(random = list(study = ~ us(1 + x | study), row = ~ 1 | row), scale = list(study = ~ x))
+  draws <- conditional(component)
+  gates <- unname(draws[, c("tau_study_indicator", "tau_row_indicator")] == 2)
+  for (name in c("tau_study", "tau(study)", "study: tau(x)")) expect_identical(kept(draws[, name]), gates[, 1])
+  expect_identical(kept(draws[, "tau(row)"]), gates[, 2])
+  expect_identical(kept(draws[, "tau2_prop(study)"]), gates[, 1] & gates[, 2])
+  draws <- conditional(component, standardized_coefficients = TRUE)
+  agree(component, draws, c("tau(study)", "study: tau(x)"), standardized = TRUE)
+
+  nested <- multivariate(random = list(nested = ~ 1 | study/row, site = ~ 1 | g))
+  draws <- conditional(nested)
+  agree(nested, draws, c("tau(nested)", "tau(site)", "tau(nested: study)", "tau2_prop(nested: study)"))
+  expect_identical(kept(draws[, "tau(nested: study)"]), kept(draws[, "tau(nested)"]))
+
+  # the intercept that a centered predictor defines
+  without <- univariate(BMA, mods = ~ 0 + x)
+  draws <- conditional(without)
+  expect_identical(kept(draws[, "mu_intercept"]), kept(draws[, "mu_x"]))
+  table <- as.data.frame(summary(without, conditional = TRUE))
+  expect_true(any(abs(table$Mean - mean(draws[, "mu_intercept"], na.rm = TRUE)) < 1e-12))
+
+  # heterogeneity fixed at zero has no inclusion
+  none <- univariate(BMA, mods = ~ x, prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL)
+  expect_true(all(conditional(none)[, "tau"] == 0))
+
+  # terms with one ordered allocation keep their own inclusion
+  shared <- suppressWarnings(univariate(BMA, mods = ~ f * x, prior_mods = list(
+    f = prior_ordered(half, id = "shared"), "f:x" = prior_ordered(half, id = "shared"))))
+  events <- .analysis(shared)$events
+  draws <- conditional(shared, include_auxiliary = TRUE)
+  expect_false(identical(events[, "f"], events[, "f:x"]))
+  for (name in c("mu_f_ordered_total", "mu_f_ordered_allocation[b]")) expect_identical(kept(draws[, name]), unname(events[, "f"]))
+  for (name in c("mu_f__xXx__x_ordered_total", "mu_f__xXx__x_ordered_allocation[b]")) expect_identical(kept(draws[, name]), unname(events[, "f:x"]))
+  expect_false(anyNA(draws[, grep("^ordered_|^mu_f\\[", colnames(draws))]))
+
+  # the logarithm of an SD whose intercept is far from the data
+  years <- suppressWarnings(univariate(BMA, scale = ~ year))
+  a <- .analysis(years)
+  basis <- bt_basis(a$scale)
+  expect_equal(unname(unclass(as_draws_matrix(years))[, "log_tau_intercept"]),
+               unname(log(a$draws[, "tau"]) + a$draws[, a$scale$ids[2L]] * basis[1L, 2L]))
+  far <- list(scale = a$scale, draws = a$draws)
+  far$draws[, a$scale$ids[2L]] <- -6
+  expect_error(.scale_coordinates(far, FALSE), "Center the predictors of 'scale'", class = "RoBMA_input_error")
+})

@@ -490,7 +490,7 @@ test_that("a centered scale intercept carries both its shift and log Jacobian", 
   }, -6, 6, rel.tol = 1e-10)$value
   expect_equal(h$prior_density, c(expected, expected * .1), tolerance = 1e-5)
   expect_equal(h$BF[1], h$BF[2], tolerance = 1e-5)
-  z <- as_draws_matrix(fit)
+  z <- as_draws_matrix(fit, standardized_coefficients = TRUE)
   actual <- hypothesis(fit, "tau > .1", include_probabilities = TRUE)
   expect_equal(actual$posterior_prob_alt, mean(z[, "log_tau_intercept"] - k * z[, "log_tau_x"] > log(.1)))
   expect_warning(q <- hypothesis(fit, natural, include_densities = TRUE, density_control = list(samples = 20L)),

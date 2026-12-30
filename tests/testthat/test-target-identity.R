@@ -7,7 +7,9 @@ test_that("a shifted main effect keeps its own gate while a level difference can
              seed = 35, chains = 2L, sample = 500L, burnin = 150L, adapt = 250L, convergence_checks = NULL)
   x <- as.matrix(as_draws_matrix(fit))
   on <- x[, "mu_z_indicator"] == 2
-  original <- (x[, "mu_z"] - mean(d$x) / sd(d$x) * x[, "mu_x__xXx__z"]) / sd(d$z)
+  fitted <- as.matrix(as_draws_matrix(fit, standardized_coefficients = TRUE))
+  original <- (fitted[, "mu_z"] - mean(d$x) / sd(d$x) * fitted[, "mu_x__xXx__z"]) / sd(d$z)
+  expect_equal(unname(x[, "mu_z"]), unname(original))
   expect_true(any(!on & x[, "mu_x__xXx__z_indicator"] == 2))
   p <- mean(original[on] > 0)
   expect_equal(hypothesis(fit, "z > 0", density_method = "KDE")$BF, p / (1 - p), tolerance = 1e-5)
@@ -117,7 +119,7 @@ test_that("a marginal intercept uses its grid and a fitted intercept uses the or
            prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL,
            sample = 400L, adapt = 300L, burnin = 100L, convergence_checks = NULL)
   m <- marginal_means(f, type = "conditional", parameter = "intercept")
-  x <- as.matrix(as_draws_matrix(f))
+  x <- as.matrix(as_draws_matrix(f, standardized_coefficients = TRUE))
   active <- x[, "mu_intercept_indicator"] == 2
   v <- as.numeric(predict(f, newdata = data.frame(x = mean(d$x))))[active]
   expect_lt(max(abs(v - x[active, "mu_intercept"])), 1e-5)
