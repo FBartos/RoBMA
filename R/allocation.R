@@ -357,7 +357,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-milestone6-allocations.R`.
+#' `tests/testthat/test-hypothesis-allocations.R`.
 #' @noRd
 .bind_allocation_gates <- function(mv, variance) {
   gates <- mv$component_plan$gates

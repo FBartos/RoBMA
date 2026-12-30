@@ -101,9 +101,9 @@
 #' 3. Thus the tail needs the moment of order \eqn{p-\sum_i w_i}
 #'    below `tau_tail` from `.tail_index()`. If all deviations are
 #'    conditioned on, powering the sampling density first gives
-#'    variance \eqn{v_i/w_i} times a density-independent constant
-#'    \eqn{(2\pi v_i)^{(1-w_i)/2}/\sqrt{w_i}} outside the normalized
-#'    density. Integration then adds the random variance with no power.
+#'    a normal density with variance \eqn{v_i/w_i} multiplied by
+#'    \eqn{(2\pi v_i)^{(1-w_i)/2}/\sqrt{w_i}}. Integration then adds
+#'    the random variance with no power.
 #' 4. Check selection branches with `.selection_propriety()`. For a
 #'    Jeffreys SD require one always-present scale, no likelihood powers,
 #'    and the residual variation checked by `.check_informed()`.

@@ -39,7 +39,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' @section Derivation:
 #' 1. For a common unit variance \eqn{U^2}, row variance
 #'    \eqn{U^2/n_i} supplies precision \eqn{n_i/U^2}. Equating total
-#'    marginal precisions gives the calibration of Rover et al. (2021,
+#'    marginal precisions gives the calibration of Röver et al. (2021,
 #'    equation 6) for measures without a fixed reference.
 #' \deqn{U=\sqrt{\frac{\sum_i n_i}{\sum_i \mathrm{se}_i^{-2}}}.}
 #' 2. Pass retained `se` and complete `ni` to `estimate_unit_information_sd()`.
@@ -73,9 +73,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #'
 #' @section Model and estimand of the resolved prior specification:
 #' For retained rows the unadjusted location is \eqn{\mu_i=x_i^\top\beta}.
-#' Normal estimates have sampling covariance \eqn{V} and independent
-#' random deviations with covariance \eqn{T} as a separate source of
-#' variation. For paired counts the location is a log odds or log rate
+#' Before selection, normal estimates have law \eqn{N(X\beta,V+T)}
+#' without bias terms. Sampling errors and random effects are independent
+#' with covariances \eqn{V,T}. For paired counts the location is a log odds or log rate
 #' contrast. The target is the joint prior specification on the fitted
 #' design, including SD intercepts, term inclusion and bias branches.
 #'
@@ -710,7 +710,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' `.constrained_rows()` selects rows with squared norm above \eqn{10^{-16}}.
 #'
 #' @section What must not change:
-#' The threshold applies within each block and does not replace `V`.
+#' The threshold applies within each block. `.rotated_graph()` uses
+#' these thresholded eigenvalues when the plan flags singularity.
 #'
 #' @section Decisions:
 #' None recorded
@@ -1043,7 +1044,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-model-resolution.R`.
+#' `tests/testthat/test-restored-behaviour.R`.
 #' @noRd
 .take_spikes <- function(laws) {
   nulls <- list()
@@ -1089,7 +1090,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-model-resolution.R`.
+#' `tests/testthat/test-restored-behaviour.R`.
 #' @noRd
 .nonnegative_law <- function(law, note) {
   truncate <- function(x) {
@@ -1131,7 +1132,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-model-resolution.R`.
+#' `tests/testthat/test-mixture-membership.R`.
 #' @noRd
 .scalar_mixture <- function(laws, key, multiplier) {
   if (!length(laws) || !all(vapply(laws,inherits,logical(1),"bt_law"))) {

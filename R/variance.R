@@ -643,7 +643,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-model-resolution.R`.
+#' `tests/testthat/test-target-kernels.R`.
 #' @noRd
 .latent_plan <- function(family, cluster, counts, midpoint) {
   k <- nrow(counts)
