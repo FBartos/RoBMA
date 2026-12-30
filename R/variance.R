@@ -426,7 +426,7 @@
        complete = complete, roots = roots, component_names = component_names, component_map = component_map,
        independent = length(forms) > 1L, components = components,
        component_plan = component_plan, owner = owner,
-       singular = min(ev) <= max(ev) * nrow(V) * .Machine$double.eps * 10),
+       singular = min(ev) <= max(ev) * nrow(V) * .Machine$double.eps * 10 || any(.sampling_eigen(V)$values == 0)),
     .mv_metadata(forms, terms, data, R, Rscale, structure))
 }
 

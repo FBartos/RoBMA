@@ -368,9 +368,10 @@
 
 # Parse the expression but never evaluate it in R. Only affine arithmetic
 # and literal scalar references can become target coordinates.
-.affine <- function(text, object, standardized, component) {
+# 'row' is the marginal mean that "." refers to
+.affine <- function(text, object, standardized, component, row = NULL) {
   label <- function(name) {
-    item <- .operand(object, name, standardized, component)
+    item <- if (name == "." && !is.null(row)) row else .operand(object, name, standardized, component)
     if (!is.null(item$gate)) item$parts <- setNames(list(item$weights), item$gate)
     leaf_id <- paste(
       if (is.null(item$component)) "" else item$component,
@@ -554,6 +555,7 @@
     }
   }
   if (!length(x)) .density_stop("No continuous draws under the requested event.")
+  .check_point_null(a, target, z, threshold)
   diagnostics <- NULL
   log_density <- NULL
   warnings <- character()
@@ -576,6 +578,12 @@
       warnings <- c(warnings, paste0(
         "Posterior samples do not span both sides of the null hypothesis. ",
         "The Savage-Dickey density ratio is likely to be overestimated."
+      ))
+    }
+    if (method == "normal" && null_at_boundary) {
+      warnings <- c(warnings, paste0(
+        "The normal approximation can be inaccurate at a limit of the parameter. ",
+        if (inherits(a, "scalar_posterior")) "Use density_method = \"KDE\"." else "Use density_method = \"qCMDE\"."
       ))
     }
     if (method == "KDE" && (threshold < bounds[1L] || threshold > bounds[2L])) {
@@ -662,13 +670,13 @@
 }
 
 # The prior and the posterior of the contrasts for the tests of BayesTools
-.hypothesis_source <- function(object, standardized, conditional, method, control, component, parameter) {
+.hypothesis_source <- function(object, standardized, conditional, method, control, component, parameter, row = NULL) {
   a <- .inference_context(object)
   contrast <- function(left, right = NULL) {
-    target <- .affine(left, object, standardized, component)
+    target <- .affine(left, object, standardized, component, row)
     label <- left
     if (!is.null(right)) {
-      subtracted <- .affine(right, object, standardized, component)
+      subtracted <- .affine(right, object, standardized, component, row)
       if (length(subtracted$weights)) label <- if (length(target$weights)) paste(left, "-", right) else right
       target <- .affine_sum(target, .affine_scale(subtracted, -1))
     }
@@ -702,6 +710,12 @@
   BayesTools::bt_hypothesis_source(contrast, prior, draws, point, a$chain, .statement_names(object))
 }
 
+.run_hypothesis <- function(statement, source, pairwise = FALSE) {
+  tryCatch(BayesTools::bt_hypothesis(statement, source, pairwise), BayesTools_hypothesis_statement = function(e) {
+    stop(errorCondition(conditionMessage(e), class = unique(c("RoBMA_input_error", "RoBMA_error", setdiff(class(e), c("error", "condition")))), call = NULL))
+  })
+}
+
 .hypothesis_table <- function(object, statements, standardized, conditional, logBF, BF01, method,
                               control, component, parameter, densities, probabilities, methods, pairwise) {
   a <- .inference_context(object)
@@ -723,11 +737,7 @@
   method <- .density_method(method)
   control <- .density_controls(method, control)
   source <- .hypothesis_source(object, standardized, conditional, method, control, component, parameter)
-  run <- function(statement) {
-    tryCatch(BayesTools::bt_hypothesis(statement, source, pairwise), BayesTools_hypothesis_statement = function(e) {
-      stop(errorCondition(conditionMessage(e), class = unique(c("RoBMA_input_error", "RoBMA_error", setdiff(class(e), c("error", "condition")))), call = NULL))
-    })
-  }
+  run <- function(statement) .run_hypothesis(statement, source, pairwise)
   batches <- list()
   for (statement in statements) {
     levels <- .factor_hypotheses(object, statement, standardized, component)
@@ -782,7 +792,8 @@ BF_hypothesis <- function(object, ...) hypothesis(object, ...)
 
 hypothesis.brma <- function(object, hypothesis, component = "auto", standardized_coefficients = FALSE,
                             conditional = TRUE, logBF = FALSE, BF01 = FALSE, seed = NULL,
-                            density_method = "qCMDE", density_control = NULL, n_samples = 10000,
+                            density_method = RoBMA.get_option("default_density_method.hypothesis"),
+                            density_control = NULL, n_samples = 10000,
                             include_densities = FALSE, include_probabilities = FALSE, include_method = FALSE,
                             include_pairwise = FALSE, ...) {
   .no_dots(...)
@@ -806,8 +817,8 @@ hypothesis.marginal_means.brma <- function(object, hypothesis, parameter = NULL,
   .inference_context(object)
   .no_dots(...)
   if (is.null(density_method)) {
-    density_method <- object$density_method
-    if (is.null(density_control)) density_control <- object$density_control
+    density_method <- object$test$density_method
+    if (is.null(density_control)) density_control <- object$test$density_control
   }
   .hypothesis_table(object, hypothesis, FALSE, conditional, logBF, BF01, density_method,
                     density_control, "mods", parameter, include_densities, include_probabilities,
@@ -921,6 +932,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
       s$include && (!s$fixed || any(s$scale_shift$prior$sd > 0))
     }, logical(1)))
     counted <- Filter(function(s) s$include || .averages_spikes(a), t$cases)
+    improper <- any(vapply(t$cases, function(s) s$include && .improper_law(s$law), NA))
     varies <- cont || length(unique(vapply(counted, function(s) s$shift, 0))) > 1L ||
       any(vapply(counted, function(s) length(unique(s$scale_shift$prior$mean)) > 1L, NA))
     methods <- c("KDE", "normal", "qCMDE", if (identical(a$family, "normal")) "IWMDE")
@@ -930,6 +942,8 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     if (any(vapply(t$cases, function(s) !is.null(s$exchange), logical(1)))) {
       methods <- c("KDE","normal")
     }
+    cont <- cont && !improper
+    varies <- varies && !improper
     point <- cont && !nested_nonbeta
     pub_name <- .component_coordinate(a$mv, name, public = TRUE)
     has_owner <- !is.null(.parse_parameter_ref(pub_name)$owner)
@@ -937,7 +951,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     result[[length(result) + 1L]] <- data.frame(alias = pub_name, parameter = selector, component = t$component,
       term = pub_name, bracket = FALSE, point_test = point, direction_test = varies, contrast_test = NA,
       point_test_methods = if (point) paste(methods, collapse = ", ") else "",
-      contrast_test_methods = NA_character_, reason = if (nested_nonbeta) "Only regions are available for this nested variance allocation." else if (cont) "" else if (varies) regions_only else "The quantity is fixed.")
+      contrast_test_methods = NA_character_, reason = if (improper) "The prior is improper." else if (nested_nonbeta) "Only regions are available for this nested variance allocation." else if (cont) "" else if (varies) regions_only else "The quantity is fixed.")
   }
   do.call(rbind, result)
 }

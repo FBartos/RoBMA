@@ -859,7 +859,7 @@ ggplot_add.RoBMA_spike_overlay <- function(object, plot, ...) {
         output_measure = output_measure, transform = transform, component = component,
         parameter_mods = parameter_mods, parameter_scale = parameter_scale,
         standardized_coefficients = standardized_coefficients,
-        density_method = .chart_or(density_method, "KDE"), density_control = density_control))
+        density_method = .chart_or(density_method, RoBMA.get_option("default_density_method.plot")), density_control = density_control))
     }
     if (!is.null(parameter) && is.null(parameter_mods) && is.null(parameter_scale)) {
       selected <- .plot_cell(fit, parameter, component)
