@@ -533,9 +533,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 # state of the effects and the publication bias with a prior probability, also
 # for the null hypothesis sum(null$weights * effects) = null$value.
 .redundancy <- function(spec, null = NULL, limit = 1024) {
-  decomposition <- eigen(spec$V, symmetric = TRUE)
-  size <- decomposition$values
-  N <- decomposition$vectors[, size <= max(size) * length(size) * .Machine$double.eps * 10, drop = FALSE]
+  N <- .sampling_constraints(spec$V)
   sd <- if (is.null(spec$mv$shared_sd)) "tau" else spec$mv$shared_sd
   constraints <- list(N = N, random = crossprod(N, .interior_covariance(spec) %*% N), unit = max(abs(unlist(spec$mv$kernel))),
                       se = mean(sqrt(diag(spec$V))), sd = sd,
@@ -566,6 +564,13 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     vapply(seq_len(nrow(states)), function(i) .constraint_state(constraints, X, spec$y, laws, states[i, ], null), "")
   }))
   if ("improper" %in% results) "improper" else if ("uncertain" %in% results) "uncertain" else "proper"
+}
+
+# The linear combinations of the estimates without a sampling error
+.sampling_constraints <- function(V) {
+  decomposition <- eigen(V, symmetric = TRUE)
+  size <- decomposition$values
+  decomposition$vectors[, size <= max(size) * length(size) * .Machine$double.eps * 10, drop = FALSE]
 }
 
 # One state of the effects, with missing values for the effects that vary
@@ -655,10 +660,17 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 
 .check_redundant <- function(spec) {
   if (is.null(spec$component_scale)) {
+    # the random effects need to vary every constraint of the estimates
+    N <- .sampling_constraints(spec$V)
+    unscaled <- spec
+    unscaled$scale <- NULL
+    random <- eigen(.interior_covariance(unscaled, NULL), symmetric = TRUE)
+    kept <- random$values > 1e-12 * max(random$values)
+    loadings <- random$vectors[, kept, drop = FALSE] * rep(sqrt(random$values[kept] / max(random$values)), each = length(spec$y))
     singular <- vapply(.scale_states(spec), function(slopes) {
-      covariance <- spec$V + .interior_covariance(spec, slopes)
-      size <- sqrt(diag(covariance))
-      qr(t(covariance / size) / size, tol = 1e-10)$rank < length(spec$y)
+      size <- if (length(slopes)) drop(spec$scale$matrix[, -1L, drop = FALSE] %*% slopes) else rep(0, length(spec$y))
+      varied <- svd(crossprod(N, exp(size - max(size)) * loadings), 0L, 0L)$d
+      sum(varied > 1e-8) < ncol(N)
     }, NA)
     if (any(singular)) {
       .invalid(paste0("The covariance of the estimates is singular for any heterogeneity",

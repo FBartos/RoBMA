@@ -54,10 +54,14 @@ test_that("redundant estimates are refused if the posterior is improper and give
                class = "RoBMA_input_error")
   scales <- data.frame(id = 1:8, study = rep(1:4, each = 2), x1 = c(1, 0, 0, 1, 0, 1, 0, 1), x2 = c(1, 0, 0, 0, 1, 0, 1, 1), x3 = c(0, 1, 0, 0, 0, 1, 1, 1))
   V <- kronecker(diag(c(.02, .03, .04, .05)), matrix(1, 2, 2)) + diag(c(0, 0, rep(.01, 6)))
-  for (scale in c(~ x1 + x2 + x3, ~ x3 + x2 + x1)) {
-    expect_no_error(brma.mv(yi = c(.1, .4, .3, .2, -.1, .4, .1, .2), V = V, data = scales, random = ~ 1 | study, scale = scale, measure = "GEN",
-                            prior_unit_information_sd = 1, standardize_continuous_predictors = FALSE, only_priors = TRUE, silent = TRUE))
+  scales <- cbind(scales, z1 = c(5, 2, 1, 2, 4, 3, 3, 1), z2 = c(3, 5, 3, 4, 2, 1, 2, 3), age = c(69, 28, 40, 44, 55, 26, 38, 53), arm = c(0, 1, 1, 0, 1, 0, 0, 1))
+  scaled <- function(scale, ...) {
+    brma.mv(yi = c(.1, .4, .3, .2, -.1, .4, .1, .2), V = V, data = scales, random = ~ 1 | study, scale = scale, measure = "GEN",
+            prior_unit_information_sd = 1, standardize_continuous_predictors = FALSE, only_priors = TRUE, silent = TRUE, ...)
   }
+  for (scale in c(~ x1 + x2 + x3, ~ x3 + x2 + x1, ~ z1 + z2 + x3, ~ x3 + z2 + z1)) expect_no_error(scaled(scale))
+  either <- function(value) BayesTools::prior_mixture(list(prior("point", list(-value)), prior("point", list(value))))
+  for (scale in c(~ age + arm, ~ arm + age)) expect_no_error(scaled(scale, prior_scale = list(age = either(.01), arm = either(.5))))
 
   # the Jeffreys priors
   flat <- prior_jeffreys("location")
