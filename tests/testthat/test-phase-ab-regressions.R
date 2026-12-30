@@ -135,12 +135,12 @@ test_that("parameter_ref parser and formatter handle qualified, nested, and fact
   expect_null(r3$owner)
   expect_identical(r3$key, "rho")
   expect_identical(r3$arg, "a: b, c: d")
-  expect_true(RoBMA:::.is_random_coordinate("rho(a: b, c: d)"))
+  expect_true(RoBMA:::.random_coordinate("rho(a: b, c: d)", list()))
 
   r4 <- RoBMA:::.parse_parameter_ref("foo[dif: a]")
   expect_null(r4$owner)
   expect_identical(r4$key, "foo[dif: a]")
-  expect_false(RoBMA:::.is_random_coordinate("foo[dif: a]"))
+  expect_false(RoBMA:::.random_coordinate("foo[dif: a]", list()))
 })
 
 test_that("scalar branch kind tagging assigns explicit tags and rejects conflicts", {

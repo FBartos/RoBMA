@@ -20,7 +20,7 @@
   # variances are auxiliary views of the same sampled population.
   keys <- .component_labels(a$mv, names(a$mv$blocks))
   names <- colnames(draws)
-  owners <- c(keys, .canonical_parent_names(a$mv), vapply(a$component_scale$roots, function(root) .scale_root_label(a, root), ""))
+  owners <- .random_owners(a)
   labels <- vapply(names, function(name) .format_parameter_ref(.parse_parameter_ref(name, blocks = owners), include_owner = FALSE), "")
   visible <- !grepl("^tau2($|[(]|_common$|_total$)|^tau_mult[(]|^tau2_mult[(]", labels)
   for (j in seq_along(keys)) {

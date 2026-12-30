@@ -117,8 +117,27 @@
   .has_allocation_rho(a) || !is.null(a$mv$structure$cor_id)
 }
 
-.is_random_coordinate <- function(parameter) {
-  ref <- .parse_parameter_ref(parameter)
+# The names that can precede a quantity of a random effect: those of its block,
+# of a nested parent, of a scale component and of a variance allocation.
+.random_owners <- function(a) {
+  if (!length(a$mv$blocks)) return(character())
+  keys <- names(a$mv$blocks)
+  splits <- lapply(unlist(unname(a$mv$component_plan$paths), recursive = FALSE), `[[`, "name")
+  unique(c(keys, .component_labels(a$mv, keys), .canonical_parent_names(a$mv),
+           vapply(a$component_scale$roots, function(root) .scale_root_label(a, root), ""),
+           unlist(splits), unlist(lapply(a$mv$components, `[[`, "allocation_name"))))
+}
+
+# A label without the name of its random effect, which can itself look like a
+# quantity (`rho_study: tau_common`) or contain a colon (`tau2(trial: site)`)
+.without_owner <- function(label) {
+  quantity <- "(tau2?(_common|_total)?$|tau2?(_prop|_mult)?[(]|rho(_total)?($|[(])|omega\\[|exp[(]intercept[)]$)"
+  if (grepl(paste0("^", quantity), label)) return(label)
+  sub(paste0("^.*: (?=", quantity, ")"), "", label, perl = TRUE)
+}
+
+.random_coordinate <- function(parameter, a) {
+  ref <- .parse_parameter_ref(parameter, blocks = .random_owners(a))
   if (!is.null(ref$arg)) {
     return(ref$key %in% c("tau", "tau2", "tau_prop", "tau2_prop", "tau_mult", "tau2_mult", "rho", "rho_total"))
   }
