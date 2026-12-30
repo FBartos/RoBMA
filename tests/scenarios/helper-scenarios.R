@@ -270,7 +270,7 @@ scenario_fit <- function(name, code, cache_version = NULL) {
     .scenario_check_cached_fit(name, fit)
     .scenario_mark_cached_fit(name)
     # the summary stored at fitting reflects the summary code of that time
-    if (inherits(fit, "brma")) {
+    if (inherits(fit, "brma") && is.list(fit)) {
       fit[["print_summary"]] <- NULL
     }
     return(fit)
@@ -331,6 +331,10 @@ scenario_fit <- function(name, code, cache_version = NULL) {
 .scenario_check_cached_fit <- function(name, fit) {
 
   if (!inherits(fit, c("brma", "RoBMA"))) {
+    return(invisible(fit))
+  }
+  # the rewritten packages check a fit when a method reads it
+  if (!exists("JAGS_fit_contract_schema", envir = asNamespace("BayesTools"), inherits = FALSE)) {
     return(invisible(fit))
   }
 
@@ -2144,6 +2148,7 @@ scenario_agreement_plot <- function(reference, estimate, main = "",
         call. = FALSE
       )
     }
+    if (identical(statistic, "Median") && !"Median" %in% names(table) && "CI_0.5" %in% names(table)) statistic <- "CI_0.5"
     if (length(rows) == 1L && statistic %in% names(table)) {
       return(unname(table[[statistic]][[rows]]))
     }

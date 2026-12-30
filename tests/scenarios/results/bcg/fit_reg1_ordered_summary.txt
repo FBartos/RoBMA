@@ -3,11 +3,11 @@ Bayesian Mixed-Effect Model (k = 13)
 
 Common Estimates
      Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-tau 0.564 0.139 0.345 0.546 0.887     0.00169          0.012 6826 1.001
+tau 0.564 0.138 0.345 0.546 0.880     0.00164          0.012 7145 1.000
 
 Meta-Regression
                        Mean    SD  0.025    0.5  0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-intercept            -0.495 0.250 -0.989 -0.492 -0.014     0.00348          0.014 5162 1.000
-alloc_ord[alternate] -0.155 0.189 -0.605 -0.112  0.138     0.00253          0.013 5542 1.000
-alloc_ord[random]    -0.334 0.303 -0.930 -0.333  0.262     0.00415          0.014 5330 1.000
+intercept            -0.493 0.251 -0.991 -0.494 -0.004     0.00343          0.014 5354 1.000
+alloc_ord[alternate] -0.155 0.188 -0.616 -0.112  0.141     0.00317          0.017 3602 1.000
+alloc_ord[random]    -0.338 0.303 -0.938 -0.339  0.257     0.00413          0.014 5379 1.001
 

@@ -45,8 +45,8 @@ test_that("auto one-to-one random intercept blocks marginalize alongside mean_ce
   expect_identical(fit$analysis$random_backend$grp_study$mode, "mean_centered")
   expect_identical(fit$analysis$random_backend$study$mode, "marginal")
   s <- summary(fit)
-  expect_true(all(c("tau_total", "tau2_prop(component 1)", "tau2_prop(component 2)") %in% rownames(s$estimates)))
-  expect_equal(length(s$estimates_random), 0L)
+  expect_true(all(c("tau_total", "tau2_prop(grp_study)", "tau2_prop(study)") %in% rownames(s$estimates)))
+  expect_null(s$estimates_random)
   expect_lt(max(s$estimates[, "R_hat"], na.rm = TRUE), 1.1)
 })
 
@@ -238,12 +238,12 @@ test_that("hierarchical nested multi-form summary, coef, draws, and hypothesis s
     s <- summary(fit)
     cf <- coef(fit)
     dm <- posterior::as_draws_matrix(fit)
-    all_rows <- rbind(s$estimates, s$estimates_random)
-    top_nm <- if (named) "nested" else "component 1"
-    leaf_nm <- if (named) "nested_study" else "study"
+    all_rows <- s$estimates
+    top_nm <- if (named) "nested" else "study/obs"
+    leaf_nm <- "study"
     expect_true(paste0("tau2_prop(", top_nm, ")") %in% rownames(s$estimates))
-    expect_true(paste0(top_nm, ": tau_total") %in% rownames(s$estimates_random))
-    expect_true(paste0(top_nm, ": tau2_prop(", leaf_nm, ")") %in% rownames(s$estimates_random))
+    expect_true(paste0(top_nm, ": tau_total") %in% rownames(s$estimates))
+    expect_true(paste0(top_nm, ": tau2_prop(", leaf_nm, ")") %in% rownames(s$estimates))
     # Every summary random/allocation row must agree identically with coef(), posterior draws, and hypothesis()
     for (rn in setdiff(rownames(all_rows), "mu")) {
       expect_true(rn %in% colnames(dm), info = paste("missing draw col:", rn))
@@ -257,7 +257,7 @@ test_that("hierarchical nested multi-form summary, coef, draws, and hypothesis s
     }
     # Parent share must strictly exceed individual leaf share
     if (named) {
-      expect_gt(mean(dm[, "tau2_prop(nested)"]), mean(dm[, "tau2_prop(nested_study)"]) + 1e-6)
+      expect_gt(mean(dm[, "tau2_prop(nested)"]), mean(dm[, "tau2_prop(nested: study)"]) + 1e-6)
     }
   }
 
@@ -973,13 +973,13 @@ test_that("print_prior(..., parameter = 'random') displays random-effect specs a
   out_n <- utils::capture.output(res_n <- print_prior(h_nested, parameter = "random"))
   expect_s3_class(res_n, "bt_random_prior_summary")
   expect_true(any(grepl("allocation: heterogeneity", out_n, fixed = TRUE)))
-  expect_true(any(grepl("sigma_total ~", out_n, fixed = TRUE)))
+  expect_true(any(grepl("tau_total ~", out_n, fixed = TRUE)))
   expect_true(any(grepl("Dirichlet(1, 1)", out_n, fixed = TRUE)))
-  expect_true(any(grepl("sigma_esid_study = sigma_total * sqrt(w[1])", out_n, fixed = TRUE)))
-  expect_true(any(grepl("sigma_study = sigma_total * sqrt(w[2])", out_n, fixed = TRUE)))
+  expect_true(any(grepl("tau(study:esid) = tau_total * sqrt(w[1])", out_n, fixed = TRUE)))
+  expect_true(any(grepl("tau(study) = tau_total * sqrt(w[2])", out_n, fixed = TRUE)))
   expect_identical(utils::capture.output(print_prior(h_nested, parameter = "random", silent = TRUE)), character())
 
-  # Single intercept, HCS, US (with scaled-predictor rejection), 3-block nested, explicit prior_random
+  # Single intercept, HCS, US (D7: standardized_coefficients = FALSE prints fitted-scale note without error), 3-block nested, explicit prior_random
   h_1 <- brma.mv(yi = yi, vi = vi, ni = ni, measure = "SMD",
                  random = ~ 1 | study, data = d, only_priors = TRUE)
   expect_true(any(grepl("block: study", utils::capture.output(print_prior(h_1, parameter = "random")), fixed = TRUE)))
@@ -988,14 +988,13 @@ test_that("print_prior(..., parameter = 'random') displays random-effect specs a
                    random = ~ hcs(outcome | study), data = d, only_priors = TRUE)
   out_hcs <- utils::capture.output(print_prior(h_hcs, parameter = "random"))
   expect_true(any(grepl("block: study (hcs)", out_hcs, fixed = TRUE)))
-  expect_true(any(grepl("sigma_common ~", out_hcs, fixed = TRUE)))
-  expect_true(any(grepl("cor ~", out_hcs, fixed = TRUE)))
+  expect_true(any(grepl("tau_common ~", out_hcs, fixed = TRUE)))
+  expect_true(any(grepl("rho ~", out_hcs, fixed = TRUE)))
 
   h_us <- brma.mv(yi = yi, vi = vi, ni = ni, measure = "SMD",
                   random = ~ us(1 + x | study), data = d, only_priors = TRUE)
   expect_true(any(grepl("block: study (us)", utils::capture.output(print_prior(h_us, parameter = "random")), fixed = TRUE)))
-  expect_error(print_prior(h_us, parameter = "random", standardized_coefficients = FALSE),
-               "fitted predictor scale", class = "RoBMA_input_error")
+  expect_true(any(grepl("fitted", utils::capture.output(print_prior(h_us, parameter = "random", standardized_coefficients = FALSE)), fixed = TRUE)))
 
   h_3 <- brma.mv(yi = yi, vi = vi, ni = ni, measure = "SMD",
                  random = ~ 1 | lvl3 / study / outcome, data = d, only_priors = TRUE)
@@ -1185,13 +1184,14 @@ test_that("Round 4 regressions: selection summary, KDE tail warnings, atom ties,
     chains = 2L, adapt = 100L, burnin = 100L, sample = 200L, seed = 17L, silent = TRUE
   ))
   sm_mm <- summary(marginal_means(f_tail))
-  expect_true(any(grepl("Posterior samples do not span both sides", attr(sm_mm, "warnings"), fixed = TRUE)))
+  w_txt <- function(tb) vapply(tb$warnings, `[[`, character(1L), "text")
+  expect_true(any(grepl("Posterior samples do not span both sides", w_txt(sm_mm), fixed = TRUE)))
   expect_true(any(grepl("Posterior samples do not span both sides", utils::capture.output(print(sm_mm)), fixed = TRUE)))
   expect_null(attr(as.data.frame(sm_mm), "warnings"))
   h_tail <- hypothesis(f_tail, "intercept = 0 vs intercept != 0", density_method = "KDE")
   expect_true(grepl("Posterior samples do not span both sides", h_tail$warning, fixed = TRUE))
 
-  # 5. print_prior(parameter = "random") component-scale refusal, exchangeable LKJ-vine, no Dirichlet(1) (Astra R4 P2 #6/#7)
+  # 5. print_prior(parameter = "random") D7 fitted-scale display, exchangeable LKJ-vine, no Dirichlet(1)
   d_pr <- data.frame(
     yi = rnorm(12L), vi = rep(0.05, 12L), ni = rep(40, 12L),
     study = rep(1:6, each = 2L), obs = 1:12, lab = rep(1:3, each = 4L),
@@ -1204,12 +1204,12 @@ test_that("Round 4 regressions: selection summary, KDE tail warnings, atom ties,
     prior_scale = list(study = list(intercept = pt(0.3), x = pt(0.6)), obs = list(intercept = pt(0.2))),
     only_priors = TRUE
   )
-  expect_error(print_prior(h_cs, parameter = "random", standardized_coefficients = FALSE),
-               "fitted predictor scale", class = "RoBMA_input_error")
+  out_cs_raw <- utils::capture.output(print_prior(h_cs, parameter = "random", standardized_coefficients = FALSE))
+  expect_true(any(grepl("x ~", out_cs_raw, fixed = TRUE)))
   h_sc1 <- brma.mv(yi = yi, vi = vi, ni = ni, data = d_pr, measure = "SMD",
                    random = ~ 1 | study, scale = ~ x, only_priors = TRUE)
-  expect_error(print_prior(h_sc1, parameter = "random", standardized_coefficients = FALSE),
-               "fitted predictor scale", class = "RoBMA_input_error")
+  out_sc1_raw <- utils::capture.output(print_prior(h_sc1, parameter = "random", standardized_coefficients = FALSE))
+  expect_true(any(grepl("x ~", out_sc1_raw, fixed = TRUE)))
   h_ex <- brma.mv(
     yi = yi, vi = vi, ni = ni, data = d_pr, measure = "SMD",
     random = ~ us(1 + g | study), mods = ~ g,
@@ -1238,34 +1238,30 @@ test_that("Round 4 regressions: selection summary, KDE tail warnings, atom ties,
   sm_sub <- summary(marginal_means(f_sub))
   row_a <- which(sm_sub$parameter == "grp[A]")
   row_b <- which(sm_sub$parameter == "grp[B]")
-  expect_true(any(grepl("^grp\\[B\\]:", attr(sm_sub, "warnings"))))
-  expect_false(any(grepl("^grp\\[A\\]:", attr(sm_sub, "warnings"))))
+  expect_true(any(grepl("^grp\\[B\\]:", w_txt(sm_sub))))
+  expect_false(any(grepl("^grp\\[A\\]:", w_txt(sm_sub))))
   sm_bf <- sm_sub[, c("parameter", "BF10")]
   expect_s3_class(sm_bf, "summary.marginal_means.brma")
-  expect_identical(attr(sm_bf, "warnings"), attr(sm_sub, "warnings"))
+  expect_identical(w_txt(sm_bf), w_txt(sm_sub))
   sm_a <- sm_sub[row_a, , drop = FALSE]
   expect_s3_class(sm_a, "summary.marginal_means.brma")
-  expect_null(attr(sm_a, "warnings"))
-  expect_null(attr(sm_a, "warning_rows"))
+  expect_length(sm_a$warnings, 0L)
   sm_b <- sm_sub[row_b, c("parameter", "BF10"), drop = FALSE]
   expect_s3_class(sm_b, "summary.marginal_means.brma")
-  expect_length(attr(sm_b, "warnings"), 1L)
-  expect_true(grepl("^grp\\[B\\]:", attr(sm_b, "warnings")))
+  expect_length(sm_b$warnings, 1L)
+  expect_true(grepl("^grp\\[B\\]:", w_txt(sm_b)))
   sm_nobf <- sm_sub[, c("parameter", "Mean")]
-  expect_null(attr(sm_nobf, "warnings"))
-  expect_null(attr(sm_nobf, "warning_rows"))
+  expect_length(sm_nobf$warnings, 0L)
   df_sub <- as.data.frame(sm_sub)
   expect_null(attr(df_sub, "warnings"))
   expect_null(attr(df_sub, "warning_rows"))
-  # Partial row-name matching must match [.data.frame pmatch semantics (Astra R6 P2)
-  sm_rn <- sm_sub
-  rownames(sm_rn) <- sm_rn$parameter
-  sm_pb <- sm_rn["grp[B", c("parameter", "BF10"), drop = FALSE]
+  # Exact row-label subsetting on bt_table preserves row-anchored warnings
+  sm_pb <- sm_sub["grp[B]", c("parameter", "BF10"), drop = FALSE]
   expect_s3_class(sm_pb, "summary.marginal_means.brma")
-  expect_length(attr(sm_pb, "warnings"), 1L)
-  expect_true(grepl("^grp\\[B\\]:", attr(sm_pb, "warnings")))
-  sm_pa <- sm_rn["grp[A", c("parameter", "BF10"), drop = FALSE]
-  expect_null(attr(sm_pa, "warnings"))
+  expect_length(sm_pb$warnings, 1L)
+  expect_true(grepl("^grp\\[B\\]:", w_txt(sm_pb)))
+  sm_pa <- sm_sub["grp[A]", c("parameter", "BF10"), drop = FALSE]
+  expect_length(sm_pa$warnings, 0L)
 
   # 7. Selected all-atom bfunnel & grouped funnel at SE = 0 use exact empirical-fraction tie logic (Astra R5/R6 P2)
   f_sa <- suppressWarnings(RoBMA(

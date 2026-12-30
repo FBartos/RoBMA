@@ -63,6 +63,9 @@ For \code{parameter = "bias"}, selection branches give the weight band and
 PET or PEESE branches give the effect-size shift as a function of the standard
 error, measured from zero. When both mechanisms are present they use separate
 panels. Select PET or PEESE directly for the scalar coefficient distribution.
+Standalone \code{prior_PET()} and \code{prior_PEESE()} objects default to the
+implied effect-size band over standard error (\code{type = "mechanism"}); pass
+\code{type = "density"} to plot the scalar slope density instead.
 \code{prepare_plot(x, "prior", c("mu", "tau"))} stores both prior panels
 in the same detached record.
 

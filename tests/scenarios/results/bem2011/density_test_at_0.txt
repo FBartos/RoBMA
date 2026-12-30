@@ -1,5 +1,6 @@
- Alternative:  Null:    BF error%(BF)
-      mu != 0 mu = 0 0.638      6.592
-      mu != 0 mu = 0 0.633      6.722
-[0;31mqCMDE relative MCSE is 6.59% (requested precision target 5%). Higher precision can be obtained by increasing 'samples' in the 'density_control' argument.[0m
-[0;31mqCMDE finite-population row-sampling relative error is 6.25% (requested precision target 5%). Higher precision can be obtained by increasing 'samples' in the 'density_control' argument.[0m
+Alternative: Null:     BF10 error%(BF)
+mu != 0      mu = 0 1/1.488      6.816
+mu != 0      mu = 0 1/1.445      9.636
+intercept: conditional on its inclusion (posterior probability 0.393).
+intercept: conditional on its inclusion (posterior probability 1.000).
+Note: Check precision for mu != 0 vs mu = 0 (high error%(BF), precision target missed (increase density_control$samples)). Increase 'samples' in 'density_control' or draw more MCMC samples.

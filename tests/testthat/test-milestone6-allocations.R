@@ -105,8 +105,8 @@ test_that("3-share non-uniform nested model supports point tests, SD/variance BF
                                        density_control = list(normalization_points = 1024L),
                                        standardized_coefficients = TRUE,
                                        include_densities = TRUE))
-  expect_true(is.finite(h_sd$BF10))
-  expect_equal(h_sd$BF10, h_var$BF10, tolerance = 1e-5)
+  expect_true(is.finite(h_sd$BF))
+  expect_equal(h_sd$BF, h_var$BF, tolerance = 1e-5)
 
   p <- prepare_plot(fit, "posterior", "(mu) study: tau(x)", prior = TRUE,
                     standardized_coefficients = TRUE)
@@ -136,7 +136,7 @@ test_that("Astra Note 1: fixed root + Beta(0.5, 1) at tau=0 and Uniform(0,1) at 
   h_a <- suppressWarnings(hypothesis(fit_a, "tau(study) = 0", density_method = "qCMDE", include_densities = TRUE))
   expect_equal(h_a$prior_density, 2 / beta(0.5, 1), tolerance = 1e-8)
   expect_true(is.finite(h_a$posterior_density) && h_a$posterior_density > 0)
-  expect_true(is.finite(h_a$BF10))
+  expect_true(is.finite(h_a$BF))
 
   alloc_b <- random_variance_allocation(
     "root", terms = c("study", "obs"),
@@ -153,5 +153,5 @@ test_that("Astra Note 1: fixed root + Beta(0.5, 1) at tau=0 and Uniform(0,1) at 
   h_b <- suppressWarnings(hypothesis(fit_b, "tau2(study) = 0", density_method = "qCMDE", include_densities = TRUE))
   expect_equal(h_b$prior_density, 1, tolerance = 1e-8)
   expect_true(is.finite(h_b$posterior_density) && h_b$posterior_density > 0)
-  expect_true(is.finite(h_b$BF10))
+  expect_true(is.finite(h_b$BF))
 })

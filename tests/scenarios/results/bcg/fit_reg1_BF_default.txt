@@ -1,3 +1,4 @@
-      Alternative:             Null:    BF error%(BF)
- alloc[random] < 0 alloc[random] = 0 1.695      3.574
- alloc[random] < 0 alloc[random] > 0 5.010      2.192
+Alternative:      Null:              BF10 error%(BF)
+alloc[random] < 0 alloc[random] = 0 1.687      4.472
+alloc[random] < 0 alloc[random] > 0 5.053      4.457
+alloc: conditional on its inclusion (posterior probability 1.000).

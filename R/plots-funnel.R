@@ -321,19 +321,30 @@ bfunnel.brma <- function(x, sampling_heterogeneity = TRUE, sampling_bias = TRUE,
                   all(is.finite(se) & se >= 0), "Invalid funnel observations.")
   xlim_explicit <- !is.null(xlim)
   ylim_explicit <- !is.null(ylim)
-  ylim <- .chart_range(c(0, se), ylim)
+  ylim <- if (ylim_explicit) {
+    .chart_range(c(0, se), ylim)
+  } else {
+    BayesTools::bt_pretty_axes(c(0, max(se)), support = c(0, Inf), include_zero = TRUE)$limits
+  }
   .plot_require(min(ylim) >= 0, "Funnel limits must represent nonnegative standard errors.")
   grid <- seq(min(ylim), max(ylim), length.out = 100L)
   band <- if (residual) outer(stats::qnorm(c(.025,.5,.975)), grid) else {
     .chart_funnel_bands(a, grid, predictive, sampling_heterogeneity, sampling_bias, max_samples)
   }
   if (!is.null(refline)) .chart_number(refline, "refline")
-  xlim <- .chart_range(c(value, band), xlim)
+  xlim <- if (xlim_explicit) {
+    .chart_range(c(value, band), xlim)
+  } else {
+    BayesTools::bt_pretty_axes(range(c(value, band)), support = c(-Inf, Inf))$limits
+  }
   xy <- function(x, y = grid) data.frame(x = unname(x), y = y)
   out <- list(points = xy(value, se), funnel = xy(c(rev(band[1, ]), band[3, ]), c(rev(grid), grid)),
               funnel_edge1 = xy(band[1, ]), funnel_edge2 = xy(band[3, ]),
               background = xy(xlim[c(1,2,2,1)], ylim[c(1,1,2,2)]),
-              x_range = pretty(xlim), y_range = pretty(ylim), xlim = xlim, ylim = ylim,
+              x_range = BayesTools::bt_pretty_axes(range(xlim), enclose = !xlim_explicit)$ticks,
+              y_range = BayesTools::bt_pretty_axes(range(ylim), support = c(0, Inf),
+                                                   include_zero = !ylim_explicit, enclose = !ylim_explicit)$ticks,
+              xlim = xlim, ylim = ylim,
               xlim_explicit = xlim_explicit, ylim_explicit = ylim_explicit,
               xlab = .chart_or(xlab, label), ylab = ylab, refline = if (is.null(refline)) xy(band[2, ]) else xy(rep(refline, 2L), ylim))
   if (residual) {

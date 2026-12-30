@@ -11,7 +11,8 @@
   setNames(which(off), paste0("rho(", labels[cells[off, 2L]], ",", labels[cells[off, 1L]], ")"))
 }
 
-.cpc_target <- function(a, label, standardized, rows = .heterogeneity_event(a)) {
+.cpc_target <- function(a, label, standardized,
+                        rows = .structured_correlation_event(a, label)) {
   plan <- a$mv$structure
   index <- .cpc_labels(plan)[[label]]
   pair <- plan$pairs[index, ]
@@ -59,7 +60,7 @@
   id <- if (partial) "cpc2x1" else plan$cor_id
   source <- list(id = id, law = a$priors[[id]], slope = if (partial) 2 else 1,
                  shift = if (partial) -1 else 0, c = basis[1L, 2L] / basis[1L, 1L])
-  eligible <- if (!is.null(a$draws)) .heterogeneity_event(a)
+  eligible <- if (!is.null(a$draws)) .structured_correlation_event(a, label)
   if (length(plan$axis_ids)) {
     split <- .independent_share(a, plan, 1L)
     if (is.null(split) || !isTRUE(split$independent)) {

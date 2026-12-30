@@ -1,4 +1,4 @@
                  loo
-BMA_cluster 136.2148
-BMA.mv_diag 136.2444
-BMA.mv      129.7182
+BMA_cluster 136.3030
+BMA.mv_diag 136.3280
+BMA.mv      129.6974

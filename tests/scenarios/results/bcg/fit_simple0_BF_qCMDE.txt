@@ -1,2 +1,3 @@
- Alternative:  Null:           BF error%(BF)
-      mu != 0 mu = 0 1.200141e+23      0.000
+Alternative: Null:           BF10 error%(BF)
+mu != 0      mu = 0 1.200 x 10^23      0.000
+intercept: conditional on its inclusion (posterior probability 1.000).

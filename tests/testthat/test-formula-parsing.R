@@ -72,7 +72,7 @@ test_that("the written predictor shape survives fitting and newdata", {
   expect_lt(max(abs(expected - predicted)), 1e-5)
   expect_true(all(c("g[a]:x", "g[a]:h[B]") %in% rownames(summary(h)$estimates_mods)))
   slope <- a$draws[, "mu_g__xXx__x[1]"]
-  expect_equal(hypothesis(h, "g:x[a] > 0")$BF10, mean(slope>0)/mean(slope<=0), tolerance = 1e-5)
+  expect_equal(hypothesis(h, "g:x[a] > 0")$BF, mean(slope>0)/mean(slope<=0), tolerance = 1e-5)
 })
 
 test_that("an unrepresentable centering shift keeps the affected formula on its fitted basis", {

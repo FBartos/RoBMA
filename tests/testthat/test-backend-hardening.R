@@ -180,8 +180,8 @@ test_that("Phase 2 parameter identity regressions: mu_x marginal means, (log_tau
                silent = TRUE, convergence_checks = NULL)
   h_a <- hypothesis(f_sc, "scale:x > 0", seed = 1L)
   h_b <- hypothesis(f_sc, "`(log_tau) x` > 0", seed = 1L)
-  expect_true(is.numeric(h_a$BF10) && length(h_a$BF10) == 1L && is.finite(h_a$BF10))
-  expect_equal(h_a$BF10, h_b$BF10, tolerance = 1e-10)
+  expect_true(is.numeric(h_a$BF) && length(h_a$BF) == 1L && is.finite(h_a$BF))
+  expect_equal(h_a$BF, h_b$BF, tolerance = 1e-10)
 
   # 3. mods = ~log_tau_x, scale = ~x: automatic prior selection honors exact location term
   f_lt <- brma(y, sei = se, data = d, mods = ~ log_tau_x, scale = ~ x, measure = "SMD",

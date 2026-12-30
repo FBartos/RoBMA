@@ -9,13 +9,13 @@ test_that("a model containing several bias branches keeps their separate joint c
 test_that("one-state occupancy bounds retain their direction and unrounded probabilities", {
   rows <- list(Effect = .inclusion_row(rep(TRUE, 10), .25, rep(1:2, each = 5), TRUE, TRUE),
                Heterogeneity = .inclusion_row(rep(FALSE, 10), .25, rep(1:2, each = 5), TRUE, TRUE))
-  forward <- .inclusion_table(rows, "Inclusion", TRUE)
-  reverse <- .inclusion_table(rows, "Inclusion", TRUE, logBF = TRUE, BF01 = TRUE)
+  forward <- .inclusion_bt_table(rows, "Inclusion", TRUE, "inc", "inclusion")
+  reverse <- .inclusion_bt_table(rows, "Inclusion", TRUE, "inc", "inclusion", logBF = TRUE, BF01 = TRUE)
   expect_identical(forward$post_prob, c(1, 0))
   expect_equal(as.numeric(forward$inclusion_BF), c(27, 1/3))
-  expect_identical(attr(forward$inclusion_BF, "bound_operator"), c(">", "<"))
+  expect_identical(forward$cells$bound_operator, c(">", "<"))
   expect_equal(as.numeric(reverse$inclusion_BF), -log(c(27, 1/3)))
-  expect_identical(attr(reverse$inclusion_BF, "bound_operator"), c("<", ">"))
+  expect_identical(reverse$cells$bound_operator, c("<", ">"))
   expect_true(all(is.na(forward$BF_error_percent)))
 })
 

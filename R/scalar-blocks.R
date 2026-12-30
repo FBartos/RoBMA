@@ -53,7 +53,7 @@
     scale <- 1
     if (!standardized && !is.null(plan$design)) {
       basis <- .random_basis(plan$design)
-      axis <- .sd_columns(plan)[index]
+      axis <- .sd_column(plan, index)
       if (any(basis[axis, -axis] != 0)) {
         .density_stop("The coefficient SD mixes random axes. Use standardized_coefficients = TRUE.", kind = "method")
       }
@@ -107,7 +107,6 @@
   }
   if (aggregate && is.null(a$component_scale) && length(a$mv$blocks) == 1L) {
     # The SD of an only block is that of the model.
-    if (length(setdiff(a$scale$terms, "intercept"))) .unsupported("A varying or shared block SD")
     target <- if (is.null(a$scale)) .scalar_target(a, "tau2", standardized) else .scale_target(a, "tau", standardized)
     target$term <- paste0(block$key, ": ", block$field)
     target$weights <- setNames(1, target$term)
@@ -125,10 +124,13 @@
     variance <- startsWith(block$field, "tau2")
     if (!is.null(a$component_scale)) {
       root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
-      if (length(root$ids) || length(root$blocks) != 1L) {
-        .unsupported("A varying or shared block SD")
-      }
       target <- .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
+      if (length(root$blocks) > 1L) {
+        split <- Find(function(x) identical(x$kind, "share") && identical(x$block_key, block$key), .component_scale_local_map(a))
+        if (is.null(split)) .unsupported("A shared block SD")
+        if (any(vapply(target$cases, function(s) !is.null(s$scale_shift), NA))) .stop_shifted_sd()
+        target$cases <- lapply(target$cases, .append_share, .allocation_share(split$axis, split$index))
+      }
       target$term <- paste0(block$key, ": ", block$field)
       target$weights <- setNames(1, target$term)
       target$power <- if (variance) 2L else 1L
@@ -149,26 +151,33 @@
     .invalid("The requested coefficient is absent from the named random block.")
   }
   axis <- .allocation_axis(a)
+  cond_text <- NULL
   if (!is.null(a$component_scale)) {
     root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
-    if (length(root$ids) || length(root$blocks) != 1L) {
-      .unsupported("A coefficient SD with a varying or shared component scale")
-    }
+    if (length(root$blocks) != 1L) .unsupported("A coefficient SD with a shared component scale")
     source <- .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
     cases <- source$cases
+    if (!aggregate && key %in% c("tau", "tau2") && any(vapply(cases, function(s) !is.null(s$scale_shift), NA))) {
+      .stop_shifted_sd()
+    }
   } else {
-    if (is.null(axis) || !is.null(a$scale)) .unsupported("A nested or varying block scale")
-    cases <- .allocation_cases(a, axis, paste0("tau(", block$key, ")"))$cases
+    if (is.null(axis)) .unsupported("A nested or varying block scale")
+    if (key %in% c("tau", "tau2", "tau_common", "tau2_common") && .scale_shifted(a, standardized)) .stop_shifted_sd()
+    alloc_tgt <- .allocation_cases(a, axis, paste0("tau(", block$key, ")"))
+    cases <- alloc_tgt$cases
+    cond_text <- alloc_tgt$condition_text
   }
+  pub_gate <- .component_coordinate(a$mv, name, public = TRUE)
   if (aggregate) {
-    return(list(weights = setNames(1, name), gate = name, term = name, component = "random",
-                cases = cases, power = if (startsWith(block$field, "tau2")) 2L else 1L, offset = 0))
+    return(list(weights = setNames(1, name), gate = pub_gate, term = name, component = "random",
+                cases = cases, power = if (startsWith(block$field, "tau2")) 2L else 1L, offset = 0,
+                condition_text = cond_text))
   }
   sd <- key %in% c("tau", "tau2")
   multiplier <- 1
   if (sd && !standardized && !is.null(plan$design)) {
     basis <- .random_basis(plan$design)
-    column <- .sd_columns(plan)[pos]
+    column <- .sd_column(plan, pos)
     if (any(basis[column, -column] != 0)) {
       .density_stop("The coefficient SD mixes random axes. Use standardized_coefficients = TRUE.", kind = "method")
     }
@@ -197,16 +206,51 @@
     if (key == "tau2_prop") {
       branch <- .scalar_case(local$id, local$law, rows, 1)
       branch$allocation <- local
+      if (!is.null(a$component_scale)) {
+        rid <- root$id
+        pub_root <- .scale_root_label(a, root)
+        m_r <- if (rid %in% names(a$model$inclusion)) a$model$inclusion[[rid]] else 1
+        p_on <- .law_positive_prob(a$priors[[rid]])
+        p_off <- .law_positive_prob(a$nulls[[rid]])
+        on_zero <- m_r > 0 && p_on < 1
+        off_zero <- (1 - m_r) > 0 && p_off < 1
+        cond_text <- if (!on_zero && !off_zero) {
+          NULL
+        } else if (!on_zero && p_off == 0) {
+          paste0("inclusion of ", pub_root)
+        } else if (p_on == 0 && !off_zero) {
+          paste0("exclusion of ", pub_root)
+        } else {
+          paste0("positive ", pub_root)
+        }
+      } else {
+        has_zero <- any(vapply(cases, function(s) isTRUE(s$fixed) && s$shift == 0, logical(1L)))
+        inc_zero <- any(vapply(cases, function(s) isTRUE(s$include) && isTRUE(s$fixed) && s$shift == 0, logical(1L)))
+        off_pos <- any(vapply(cases, function(s) !isTRUE(s$include) && !(isTRUE(s$fixed) && s$shift == 0), logical(1L)))
+        if (!has_zero) {
+          cond_text <- NULL
+        } else if (off_pos) {
+          if (is.null(cond_text) || identical(cond_text, "inclusion of tau")) {
+            cond_text <- "positive tau"
+          } else {
+            cond_text <- paste0(cond_text, " with positive tau")
+          }
+        } else if (inc_zero) {
+          cond_text <- if (is.null(cond_text)) "positive tau" else paste0(cond_text, " with positive tau")
+        }
+      }
     } else {
       # The local multiplier remains a defined primitive when its block
       # closes. Only the variance proportion above needs a positive SD.
       all_rows <- if (is.null(a$draws)) logical() else rep(TRUE, nrow(a$draws))
       branch <- .scalar_case("tau", prior("point", list(multiplier)), all_rows, 1, split = local)
+      cond_text <- NULL
     }
     cases <- list(branch)
   }
-  list(weights = setNames(1, name), gate = name, term = name, component = "random",
-       cases = cases, power = if (key %in% c("tau2", "tau2_mult")) 2L else 1L, offset = 0)
+  list(weights = setNames(1, name), gate = pub_gate, term = name, component = "random",
+       cases = cases, power = if (key %in% c("tau2", "tau2_mult")) 2L else 1L, offset = 0,
+       condition_text = cond_text)
 }
 
 # Conditional on the within-block fraction v, the coefficient SD is
@@ -249,27 +293,23 @@
       if (length(root$axis_ids)) next
       labels <- c(labels, root$id, paste0("log_", root$id, "_intercept"))
     }
-    return(unique(c(labels, .axis_fields(a, plan), c(names(.cpc_labels(plan)), .exchangeable_labels(plan)), .rotation_labels(a),
+    cs_loc <- unique(vapply(.component_scale_local_map(a), `[[`, "", "public_label"))
+    return(unique(c(labels, cs_loc, .axis_fields(a, plan), c(names(.cpc_labels(plan)), .exchangeable_labels(plan)), .rotation_labels(a),
                     .block_catalog(a), intersect(c("PET","PEESE"), a$bias$kind))))
   }
-  if (is.null(a$scale)) {
-    labels <- "tau2"
-    if (length(blocks) == 1L && is.null(plan) && is.null(a$mv$component_plan)) {
-      labels <- c(labels, paste0(c("tau(", "tau2("), blocks, ")"))
-    }
-    if (length(blocks) > 1L && allocated) {
-      labels <- c(labels, "tau_total", "tau2_total")
-    }
-    if (!is.null(plan) && .mean_variance_anchor(a)) labels <- c(labels, "tau_common", "tau2_common")
-    if (p > 0L) {
-      labels <- c(labels, paste0("tau(", .sd_labels(plan), ")"), paste0("tau2(", .sd_labels(plan), ")"))
-    }
+  labels <- "tau2"
+  if (length(blocks) == 1L && is.null(plan) && is.null(a$mv$component_plan)) {
+    labels <- c(labels, paste0(c("tau(", "tau2("), blocks, ")"))
+  }
+  if (length(blocks) > 1L && allocated) labels <- c(labels, "tau_total", "tau2_total")
+  if (!is.null(plan) && .mean_variance_anchor(a)) labels <- c(labels, "tau_common", "tau2_common")
+  if (p > 0L) {
+    labels <- c(labels, paste0("tau(", .sd_labels(plan), ")"), paste0("tau2(", .sd_labels(plan), ")"))
   }
   if (length(blocks) > 1L && allocated) {
-    labels <- c(labels, paste0("tau2_prop(", blocks, ")"))
-    if (is.null(a$scale)) labels <- c(labels, paste0("tau(", blocks, ")"), paste0("tau2(", blocks, ")"))
+    labels <- c(labels, paste0("tau2_prop(", blocks, ")"), paste0("tau(", blocks, ")"), paste0("tau2(", blocks, ")"))
   }
-  if (!is.null(a$cluster) && is.null(a$mv) && is.null(a$scale)) {
+  if (!is.null(a$cluster) && is.null(a$mv)) {
     labels <- c(labels, "tau(within)", "tau(between)", "tau2(within)", "tau2(between)")
   }
   if (p >= 2L && .mean_variance_anchor(a)) {
@@ -279,7 +319,6 @@
   if (!is.null(a$scale)) labels <- c(labels, "log_tau_intercept", "exp(intercept)", "tau")
   if (length(a$mv$switches) && allocated) labels <- c(labels, "tau")
   tree_labels <- if (is.null(tree)) character() else names(tree$selectors)
-  if (!is.null(a$scale)) tree_labels <- tree_labels[startsWith(tree_labels, "tau2_prop(")]
   unique(c(labels, tree_labels, names(.component_fields(a)), .block_catalog(a), .rotation_labels(a), .correlation_aliases(plan),
            intersect(c("PET", "PEESE"), a$bias$kind)))
 }

@@ -193,17 +193,22 @@
   }
   target <- is.finite(error) & error <= control$target_relative_mcse
   sample_target <- is.finite(sampling) & sampling <= control$target_relative_mcse
+  all_used <- success && eligible == evaluated
   warnings <- if (!success) "" else vapply(seq_along(at), function(i) {
     notes <- character()
-    if (!target[i]) notes <- c(notes, "relative MCSE target not reached")
-    if (!sample_target[i]) notes <- c(notes, "finite-sampling precision target not reached")
-    if (isTRUE(error[i] >= .05)) notes <- c(notes, "relative MCSE at least 5%")
-    if (isTRUE(result$ess[i] < 100)) notes <- c(notes, "ESS below 100")
+    if (isTRUE(error[i] >= .05) || !is.finite(error[i])) {
+      notes <- c(notes, "high error%(BF)")
+    }
+    if (!isTRUE(target[i]) || !isTRUE(sample_target[i])) {
+      remedy <- if (all_used) "extend MCMC sampling" else "increase density_control$samples"
+      notes <- c(notes, paste0("precision target missed (", remedy, ")"))
+    }
+    if (isTRUE(result$ess[i] < 100)) notes <- c(notes, "low ESS")
     if (isTRUE(result$max_weight_share[i] >= .2)) notes <- c(notes, "largest contribution at least 20%")
     if (result$finite_terms[i] < 100) notes <- c(notes, "fewer than 100 finite contributions")
     if (stable >= warning_limit || quadrature >= .025) notes <- c(notes, "check normalization stability")
     if (result$n_weight_fallbacks) notes <- c(notes, "marginal proposal used for an unidentified conditional fit")
-    if (length(notes)) paste("Posterior ordinate:", paste(notes, collapse = ", ")) else ""
+    if (length(notes)) paste(notes, collapse = ", ") else ""
   }, "")
   grade <- status == "ok" & target & sample_target & !nzchar(warnings) &
     value("uncertainty_scope", "") != "selected_active_rows_with_mass_bound"
@@ -257,7 +262,12 @@ density_diagnostics.default <- function(object, ...) {
 }
 density_diagnostics.BayesTools_hypothesis_BF <- function(object, ...) {
   .no_dots(...)
-  .density_table(attr(object, "density_diagnostics", exact = TRUE))
+  diag <- if (inherits(object, "bt_table") || inherits(object, "bt_table_set")) {
+    .subset2(object, "metadata")$density_diagnostics
+  } else {
+    attr(object, "density_diagnostics", exact = TRUE)
+  }
+  .density_table(diag)
 }
 density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
   .no_dots(...)
@@ -289,9 +299,28 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
   }
   if (!is.null(level)) {
     design <- if (!is.null(target$design)) target$design else if (identical(target$component, "scale")) a$scale else a$design
-    key <- .term_cells(design, target$term)$level
+    tc <- .term_cells(design, target$term)
+    key <- tc$level
     if (length(key) != length(labels)) .invalid("Select a level of a fitted factor.")
-    use <- match(level, key)
+    use <- vapply(level, function(lv) {
+      hit <- match(lv, labels)
+      if (!is.na(hit)) return(hit)
+      if (grepl("[", lv, fixed = TRUE)) {
+        res <- tryCatch(BayesTools::bt_resolve_cell(lv, tc$cells, aliases = TRUE),
+                        BayesTools_cell_error = function(e) .invalid(conditionMessage(e)))
+        return(as.integer(res))
+      }
+      hits <- which(key == lv)
+      if (length(hits) == 1L) return(hits)
+      if (length(hits) > 1L) {
+        .invalid(paste0("Ambiguous factor level selector '", lv,
+                        "'. Use a canonical label such as: ",
+                        paste(labels[hits], collapse = ", "), "."))
+      }
+      res <- tryCatch(BayesTools::bt_resolve_cell(paste0(target$term, "[", lv, "]"), tc$cells, aliases = TRUE),
+                      BayesTools_cell_error = function(e) NA_integer_)
+      as.integer(res)
+    }, integer(1L))
     if (anyNA(use) || anyDuplicated(use) || is.null(dim(target$weights))) .invalid("Unknown or repeated density level.")
     target$weights <- target$weights[use, , drop = FALSE]
     labels <- labels[use]
@@ -399,7 +428,7 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
   }
   if (!is.null(transform) && !identical(tolower(transform), "identity")) {
     t_key <- tolower(as.character(transform)[1L])
-    if (t_key %in% c("exp", "log", "tanh", "atanh", "inv_logit", "plogis", "logit", "qlogis", "sq", "power2", "sqrt")) {
+    if (t_key %in% c("exp", "log", "tanh", "atanh", "inv_logit", "plogis", "logit", "qlogis", "sqrt")) {
       cur <- BayesTools::bt_transform_support(cur, t_key)$support
     } else {
       map_t <- function(v, fb) {
@@ -447,8 +476,21 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
       map <- .effect_transform(curves$x, measure, output_measure, transform, derivative = TRUE)
       curves$x <- map$value
       curves$y <- curves$y / map$derivative
-      if (any(!is.finite(curves$y)) || anyDuplicated(curves[c("group", "x")])) {
+      if (any(!is.finite(curves$y))) {
         .density_stop("The transformed grid is numerically unresolved.", kind = "plot")
+      }
+      if (anyDuplicated(curves[c("group", "x")])) {
+        dup <- duplicated(curves[c("group", "x")])
+        y_scale <- max(1, max(abs(curves$y)))
+        for (idx in which(dup)) {
+          prev <- which(curves$group[seq_len(idx - 1L)] == curves$group[idx] &
+                        curves$x[seq_len(idx - 1L)] == curves$x[idx])[1L]
+          if (abs(curves$y[idx] - curves$y[prev]) > 1e-4 * y_scale) {
+            .density_stop("The transformed grid is numerically unresolved.", kind = "plot")
+          }
+        }
+        curves <- curves[!dup, , drop = FALSE]
+        rownames(curves) <- NULL
       }
     }
     if (!is.null(spikes)) {
@@ -473,20 +515,55 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
       }
       panel$bounds <- b
     }
+    if (!is.null(panel$range_window) && is.data.frame(panel$range_window) && nrow(panel$range_window)) {
+      rw <- panel$range_window
+      keep_rw <- rep(TRUE, nrow(rw))
+      for (i in seq_len(nrow(rw))) {
+        vals <- c(rw$lower[i], rw$upper[i])
+        if (all(is.finite(vals)) && (!log_sd || all(vals > 0))) {
+          tv <- tryCatch(.effect_transform(vals, measure, output_measure, transform), error = function(e) NULL)
+          if (!is.null(tv) && length(tv) == 2L && all(is.finite(tv))) {
+            tv <- sort(tv)
+            rw$lower[i] <- tv[1L]
+            rw$upper[i] <- tv[2L]
+          } else {
+            keep_rw[i] <- FALSE
+          }
+        } else {
+          keep_rw[i] <- FALSE
+        }
+      }
+      panel$range_window <- if (any(keep_rw)) rw[keep_rw, , drop = FALSE] else NULL
+    }
     if (!is.null(panel$quantiles) && is.data.frame(panel$quantiles) && nrow(panel$quantiles)) {
       qdf <- panel$quantiles
       qcols <- intersect(c("q_lo", "q25", "q50", "q75", "q_hi"), names(qdf))
       if (length(qcols) == 5L) {
+        keep_q <- rep(TRUE, nrow(qdf))
         for (i in seq_len(nrow(qdf))) {
           qv <- as.numeric(qdf[i, qcols])
-          if (all(is.finite(qv)) && (!log_sd || all(qv > 0))) {
-            tv <- tryCatch(.effect_transform(qv, measure, output_measure, transform), error = function(e) NULL)
-            if (!is.null(tv) && length(tv) == 5L && all(is.finite(tv))) {
-              qdf[i, qcols] <- as.list(sort(tv))
+          tv <- vapply(seq_along(qv), function(ii) {
+            v <- qv[ii]
+            if (!is.finite(v)) return(if (v < 0 && !log_sd && identical(toupper(transform), "EXP")) 0 else v)
+            if (log_sd && v <= 0) return(if (ii == 1L) -Inf else NA_real_)
+            res_q <- tryCatch(.effect_transform(v, measure, output_measure, transform), error = function(e) NA_real_)
+            if (length(res_q) == 1L && is.finite(res_q)) {
+              res_q
+            } else if (ii == 1L) {
+              if (!log_sd && identical(toupper(transform), "EXP")) 0 else -Inf
+            } else if (ii == 5L) {
+              Inf
+            } else {
+              NA_real_
             }
+          }, numeric(1))
+          if (all(is.finite(tv[2:4]))) {
+            qdf[i, qcols] <- as.list(tv)
+          } else {
+            keep_q[i] <- FALSE
           }
         }
-        panel$quantiles <- qdf
+        panel$quantiles <- if (any(keep_q)) qdf[keep_q, , drop = FALSE] else NULL
       }
     }
     if (!is.null(panel$poles) && is.data.frame(panel$poles) && nrow(panel$poles)) {
@@ -502,6 +579,16 @@ density_diagnostics.RoBMA_density_ordinate_error <- function(object, ...) {
         }
       }
       panel$poles <- if (any(keep_p)) pdf[keep_p, , drop = FALSE] else NULL
+    }
+    if (!is.null(panel$target_poles) && is.data.frame(panel$target_poles) && nrow(panel$target_poles)) {
+      tp <- panel$target_poles
+      panel$poles <- if (is.null(panel$poles)) tp else {
+        m_p <- rbind(panel$poles, tp)
+        m_p <- m_p[!duplicated(paste(m_p$group, m_p$x, m_p$side, sep = "|")), , drop = FALSE]
+        rownames(m_p) <- NULL
+        m_p
+      }
+      panel$target_poles <- NULL
     }
     panel[c("curves", "spikes", "ratio")] <- list(curves, spikes, ratio)
     panel

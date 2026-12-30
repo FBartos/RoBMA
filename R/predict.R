@@ -21,8 +21,24 @@
         rows <- match(levels, as.character(values))
         lapply(data[axis], function(x) if (is.factor(x)) as.character(x[rows]) else x[rows])
       }
-      groups[[key]] <- list(columns = variables[seq_len(length(variables) - j + 1L)],
-                            R = R[[key]], scaling = scale, axis = axis, levels = levels, cells = cells)
+      cols <- attr(form$groups[[j]], "group_columns", exact = TRUE)
+      if (is.null(cols)) cols <- variables[seq_len(length(variables) - j + 1L)]
+      fitted_tuples <- NULL
+      if (!is.null(R[[key]]) && length(cols) > 1L) {
+        g <- form$groups[[j]]
+        lvls <- levels(g)
+        rows_lvl <- match(lvls, as.character(g))
+        g_facs <- attr(g, "group_factors", exact = TRUE)
+        raw_cols <- if (!is.null(g_facs) && length(g_facs) == length(cols)) {
+          lapply(g_facs, function(f) as.character(f)[rows_lvl])
+        } else {
+          lapply(cols, function(nm) as.character(data[[nm]])[rows_lvl])
+        }
+        fitted_tuples <- setNames(do.call(paste, c(raw_cols, list(sep = "\x1f"))), lvls)
+      }
+      groups[[key]] <- list(columns = cols,
+                            R = R[[key]], scaling = scale, axis = axis, levels = levels, cells = cells,
+                            fitted_tuples = fitted_tuples)
     }
   }
   list(prediction_groups = groups)
@@ -50,7 +66,19 @@
     if (!is.atomic(value) || !is.null(dim(value)) || anyNA(value)) .invalid("Invalid grouping identifier.")
     factor(value)
   })
-  Reduce(function(parent, child) interaction(parent, child, drop = TRUE), factors)
+  group <- .nested_group_factor(factors)
+  if (!is.null(spec$R) && !is.null(spec$fitted_tuples) && length(spec$columns) > 1L) {
+    if (isTRUE(attr(group, "ambiguous_dot_labels", exact = TRUE))) {
+      .invalid("Distinct nested grouping combinations collide under '.' labels for the group covariance.")
+    }
+    raw_tuples <- do.call(paste, c(lapply(factors, as.character), list(sep = "\x1f")))
+    dot_labels <- as.character(group)
+    matched <- dot_labels %in% names(spec$fitted_tuples)
+    if (any(matched) && any(raw_tuples[matched] != unname(spec$fitted_tuples[dot_labels[matched]]))) {
+      .invalid("New nested grouping tuple collides with a fitted '.' label for the group covariance.")
+    }
+  }
+  group
 }
 
 .prediction_design <- function(plan, spec, newdata) {
@@ -115,37 +143,180 @@
 
 .block_sd <- function(tau, j) if (is.list(tau)) tau[[j]] else tau
 
+# Canonical D6b parent formula labels (e.g. "study/obs", "nested", "site")
+# derived from formula-order grouping columns or explicit user names.
+.canonical_parent_names <- function(mv) {
+  if (is.null(mv) || !length(mv$component_names)) return(character(0))
+  keys <- names(mv$blocks)
+  owners <- if (!is.null(mv$component_plan$owners)) mv$component_plan$owners else NULL
+  raw_names <- as.character(mv$component_names)
+  out <- character(length(raw_names))
+  for (f in seq_along(raw_names)) {
+    raw <- raw_names[f]
+    if (!grepl("^component [0-9]+$", raw)) {
+      out[f] <- raw
+      next
+    }
+    sub_idx <- if (!is.null(owners)) which(owners == f) else if (length(raw_names) == length(keys)) f else integer(0)
+    if (length(sub_idx) == 1L) {
+      k <- keys[sub_idx]
+      cols <- if (!is.null(mv$prediction_groups[[k]])) mv$prediction_groups[[k]]$columns else NULL
+      out[f] <- if (length(cols)) paste(cols, collapse = ":") else k
+    } else if (length(sub_idx) > 1L) {
+      col_sets <- lapply(keys[sub_idx], function(k) {
+        if (!is.null(mv$prediction_groups[[k]])) mv$prediction_groups[[k]]$columns else NULL
+      })
+      lens <- lengths(col_sets)
+      best <- if (any(lens > 0L)) col_sets[[which.max(lens)]] else NULL
+      out[f] <- if (length(best) > 1L) paste(best, collapse = "/") else raw
+    } else {
+      out[f] <- raw
+    }
+  }
+  out
+}
+
+# Canonical D6b public component vocabulary derived from formula-order grouping
+# columns or explicit user names, working seamlessly on both new and cached fits.
+.canonical_component_map <- function(mv) {
+  map <- mv$component_map
+  if (is.null(map) || !nrow(map)) return(map)
+  if ("d6b" %in% names(map) && isTRUE(all(map$d6b))) return(map)
+  out <- map
+  out$legacy_id <- as.character(map$id)
+  out$legacy_label <- as.character(map$label)
+  raw_parents <- if (length(mv$component_names)) as.character(mv$component_names) else character(0)
+  canon_parents <- .canonical_parent_names(mv)
+  has_owner <- "owner" %in% names(out)
+  for (i in seq_len(nrow(out))) {
+    k <- as.character(out$key[i])
+    cur <- as.character(out$label[i])
+    cols <- if (!is.null(mv$prediction_groups[[k]])) mv$prediction_groups[[k]]$columns else NULL
+    col_lbl <- if (length(cols)) paste(cols, collapse = ":") else k
+    own <- if (has_owner) as.integer(out$owner[i]) else NA_integer_
+    n_sib <- if (has_owner && !is.na(own)) sum(out$owner == own) else 1L
+    raw_p <- if (!is.na(own) && length(raw_parents) >= own) raw_parents[own] else NA_character_
+    canon_p <- if (!is.na(own) && length(canon_parents) >= own) canon_parents[own] else NA_character_
+    is_named_parent <- !is.na(raw_p) && !grepl("^component [0-9]+$", raw_p)
+    rev_str <- if (length(cols) > 1L) paste(rev(cols), collapse = "_") else ""
+    is_gen <- grepl("^component [0-9]+($|: )", cur)
+    is_rev_nested <- (nzchar(rev_str) && (
+      identical(k, rev_str) ||
+      (is_named_parent && identical(k, paste0(raw_p, "_", rev_str))) ||
+      identical(cur, rev_str) ||
+      (is_named_parent && identical(cur, paste0(raw_p, ": ", rev_str)))
+    )) || (is_named_parent && n_sib > 1L && length(cols) >= 1L &&
+           identical(k, paste0(raw_p, "_", paste(rev(cols), collapse = "_"))))
+    if (is_gen || is_rev_nested) {
+      if (is_named_parent && n_sib > 1L) {
+        new_lbl <- paste0(raw_p, ": ", col_lbl)
+        out$id[i] <- new_lbl
+        out$label[i] <- new_lbl
+      } else {
+        out$id[i] <- col_lbl
+        out$label[i] <- col_lbl
+      }
+    }
+  }
+  out$d6b <- TRUE
+  out
+}
+
+# Resolve a parent formula selector (canonical name, parenthesized name, or
+# legacy "component 1" / "component_1") to its canonical parent name.
+.parent_component_name <- function(mv, selector) {
+  if (is.null(mv) || !length(mv$component_names)) return(NULL)
+  canon <- .canonical_parent_names(mv)
+  raw <- as.character(mv$component_names)
+  hits <- integer(0)
+  for (f in seq_along(canon)) {
+    aliases <- unique(c(
+      canon[f],
+      paste0("(", canon[f], ")"),
+      raw[f],
+      paste("component", f),
+      paste0("component_", f)
+    ))
+    if (selector %in% aliases) hits <- c(hits, f)
+  }
+  if (length(hits) == 1L) return(canon[hits])
+  NULL
+}
+
 # Match a public selector to the stored owner before evaluating its
-# variance. Retain the grouping name as an alias when it is unambiguous.
+# variance. Retain internal keys and legacy generated labels as aliases.
 .component_key <- function(mv, selector) {
   if (selector %in% c("all", "total")) return(selector)
-  map <- mv$component_map
-  hits <- which(map$id == selector | map$label == selector | map$key == selector)
+  map <- .canonical_component_map(mv)
+  if (is.null(map)) return(selector)
+  match_cols <- intersect(c("id", "label", "key", "legacy_id", "legacy_label"), names(map))
+  hit_mat <- matrix(
+    vapply(match_cols, function(col) as.character(map[[col]]) == selector, logical(nrow(map))),
+    nrow = nrow(map)
+  )
+  hits <- which(rowSums(hit_mat) > 0L)
   if (length(hits) > 1L) .invalid("Ambiguous random component. Name the formulas explicitly.")
-  if (length(hits)) map$key[hits] else selector
+  if (length(hits)) return(as.character(map$key[hits]))
+  parent <- .parent_component_name(mv, selector)
+  if (!is.null(parent)) return(parent)
+  selector
 }
 
 .component_labels <- function(mv, keys, field = "label") {
-  map <- mv$component_map
+  map <- .canonical_component_map(mv)
   if (is.null(map)) return(keys)
   index <- match(keys, map$key)
   present <- !is.na(index)
-  keys[present] <- map[[field]][index[present]]
+  keys[present] <- as.character(map[[field]][index[present]])
+  if (any(!present) && length(mv$component_names)) {
+    raw_p <- as.character(mv$component_names)
+    canon_p <- .canonical_parent_names(mv)
+    for (idx in which(!present)) {
+      p_hit <- match(keys[idx], raw_p)
+      if (!is.na(p_hit)) keys[idx] <- canon_p[p_hit]
+    }
+  }
   keys
+}
+
+.scale_root_label <- function(a, root) {
+  lbl <- as.character(root$label)[1L]
+  blks <- root$blocks
+  if (!length(blks) || is.null(a$mv)) return(lbl)
+  if (length(blks) == 1L) {
+    canon <- .component_labels(a$mv, blks[1L])
+    cols <- a$mv$prediction_groups[[blks[1L]]]$columns
+    if (identical(lbl, blks[1L]) || grepl("^component [0-9]+$", lbl) ||
+        (length(cols) > 1L && identical(lbl, paste(rev(cols), collapse = "_")))) {
+      return(canon)
+    }
+    return(lbl)
+  }
+  if (grepl("^component [0-9]+$", lbl)) {
+    col_sets <- lapply(blks, function(k) {
+      if (!is.null(a$mv$prediction_groups[[k]])) a$mv$prediction_groups[[k]]$columns else NULL
+    })
+    lens <- lengths(col_sets)
+    best <- if (any(lens > 0L)) col_sets[[which.max(lens)]] else NULL
+    if (length(best) > 1L) return(paste(best, collapse = "/"))
+  }
+  lbl
 }
 
 .scale_groups <- function(a) {
   keys <- names(a$mv$blocks)
   if (is.null(a$component_scale)) {
-    if (length(a$mv$component_names) > 1L && length(a$mv$component_names) < length(keys)) {
+    cnames <- .canonical_parent_names(a$mv)
+    if (length(cnames) > 1L && length(cnames) < length(keys)) {
       owners <- a$mv$component_plan$owners
-      return(setNames(lapply(seq_along(a$mv$component_names), function(j) keys[owners == j]),
-                      a$mv$component_names))
+      return(setNames(lapply(seq_along(cnames), function(j) keys[owners == j]), cnames))
     }
     return(setNames(as.list(keys), keys))
   }
   roots <- a$component_scale$roots
-  labels <- vapply(roots, function(root) .component_key(a$mv, root$label), "")
+  labels <- vapply(roots, function(root) {
+    if (length(root$blocks) == 1L) root$blocks[1L] else .scale_root_label(a, root)
+  }, "")
   setNames(lapply(roots, function(root) root$blocks), labels)
 }
 
@@ -155,19 +326,86 @@
   n <- nrow(a$events)
   if (!length(keys)) return(.heterogeneity_event(a))
   if (!all(keys %in% names(a$mv$blocks))) .invalid("Unknown random block in conditional inference.")
-  active <- rep(FALSE,n)
+  active <- rep(FALSE, n)
   for (key in keys) {
     if (length(a$mv$gate_paths)) {
       path <- a$mv$gate_paths[[key]]
-      if (!length(path)) return(rep(TRUE,n))
-      active <- active | (rowSums(a$events[,path,drop=FALSE]) == length(path))
+      if (!length(path)) return(rep(TRUE, n))
+      active <- active | (rowSums(a$events[, path, drop = FALSE]) == length(path))
     } else {
-      id <- .scale_event(a,key)
-      if (!is.null(a$component_scale) && a$priors[[id]]$upper==0) next
-      active <- active | a$events[,id]
+      id <- .scale_event(a, key)
+      if (!is.null(a$component_scale) && .law_positive_prob(a$priors[[id]]) == 0) next
+      active <- active | a$events[, id]
     }
   }
   active
+}
+
+# Declared positive-SD probability of a scalar or bt_mixture prior/null law.
+.law_positive_prob <- function(law) {
+  if (is.null(law)) return(0)
+  if (inherits(law, "bt_mixture")) {
+    sum(law$probability[vapply(law$laws, function(l) l$upper > 0, logical(1L))])
+  } else if (law$upper > 0) 1 else 0
+}
+
+# Declared positive-SD indicator for a root SD parameter (e.g., "tau" or a
+# component-scale root id), without reconstructing semantics from draws.
+.root_positive_event <- function(a, id) {
+  if (is.null(a$events)) return(logical())
+  n <- nrow(a$events)
+  ev <- if (id %in% colnames(a$events)) a$events[, id] else rep(TRUE, n)
+  out <- rep(TRUE, n)
+  check_law <- function(law, mask, branch) {
+    if (is.null(law)) return(invisible(NULL))
+    if (inherits(law, "bt_mixture")) {
+      z_idx <- which(vapply(law$laws, function(l) l$upper == 0, logical(1L)))
+      ch <- a$fit$choices[[id]][[branch]]
+      if (length(z_idx) && !is.null(ch)) out[mask & ch %in% z_idx] <<- FALSE
+    } else if (law$upper == 0) {
+      out[mask] <<- FALSE
+    }
+  }
+  check_law(a$priors[[id]], ev, "on")
+  check_law(a$nulls[[id]], !ev, "off")
+  out
+}
+
+.tau_positive_event <- function(a) {
+  if (is.null(a$events)) return(logical())
+  if (!is.null(a$component_scale)) return(rep(TRUE, nrow(a$events)))
+  .root_positive_event(a, "tau")
+}
+
+# A variance proportion V(target_keys) / V(denom_keys) is non-degenerate in
+# (0, 1) iff the root SD is positive, target_keys has active variance, and at
+# least one competing block in denom_keys \ target_keys also has active variance.
+# Ungated shared-root splits depend only on positive root variance (not on
+# whether a nonzero heterogeneity null was selected).
+.share_active <- function(a, target_keys, denom_keys = names(a$mv$blocks)) {
+  n <- nrow(a$events)
+  other_keys <- setdiff(denom_keys, target_keys)
+  if (!length(target_keys) || !length(other_keys)) return(rep(FALSE, n))
+  ev <- .tau_positive_event(a)
+  if (length(a$mv$gate_paths) || length(a$mv$switches) || !is.null(a$component_scale)) {
+    ev <- ev & .block_active(a, target_keys) & .block_active(a, other_keys)
+  }
+  ev
+}
+
+# Declared check for whether competing blocks in the same split carry gates
+# outside every target block's gate set (so conditional shares restrict beyond
+# target inclusion alone).
+.share_has_competing_gate <- function(a, target_keys, denom_keys = names(a$mv$blocks)) {
+  other_keys <- setdiff(denom_keys, target_keys)
+  if (!length(target_keys) || !length(other_keys)) return(FALSE)
+  key_gates <- function(k) {
+    if (length(a$mv$gate_paths)) a$mv$gate_paths[[k]]
+    else if (k %in% names(a$mv$switches)) unname(a$mv$switches[[k]])
+    else character(0)
+  }
+  tgt_gates <- Reduce(intersect, lapply(target_keys, key_gates))
+  any(vapply(other_keys, function(k) length(setdiff(key_gates(k), tgt_gates)) > 0L, logical(1L)))
 }
 
 .scale_event <- function(a, keys) {

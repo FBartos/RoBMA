@@ -37,19 +37,22 @@
     j <- match(name, mv$component_names)
     if (is.na(j)) j <- match(name, paste("component", unique(owners)))
     if (!is.na(j)) {
-      insert(name, which(owners == unique(owners)[j]), name)
+      lbl_use <- if (length(mv$component_names) >= j) mv$component_names[j] else name
+      insert(lbl_use, which(owners == unique(owners)[j]), name)
     } else {
-      hit <- which(blocks == name)
+      canon_blks <- .component_labels(mv, blocks)
+      hit <- which(blocks == name | canon_blks == name)
       if (!length(hit)) hit <- which(labels == name)
       if (length(hit) != 1L) .invalid(paste("Unknown or ambiguous scale component:", name))
       if (averaged && sum(owners == owners[hit]) > 1L) {
         .invalid("Give nested blocks separate random formulas before averaging their distinct scales.")
       }
-      insert(blocks[hit], hit, name)
+      insert(canon_blks[hit], hit, name)
     }
   }
   # A partially overridden nested formula leaves independent SDs on
   # its remaining blocks. A completely untouched formula keeps its split.
+  canon_blks <- .component_labels(mv, blocks)
   for (j in unique(owners)) {
     group <- which(owners == j)
     unbound <- group[assigned[group] == 0L]
@@ -57,7 +60,7 @@
     if (length(unbound) > 1L && length(unbound) == length(group)) {
       label <- if (length(mv$component_names)) mv$component_names[j] else paste("component", j)
       insert(label, unbound)
-    } else for (i in unbound) insert(blocks[i], i)
+    } else for (i in unbound) insert(canon_blks[i], i)
   }
   list(roots = roots, block_root = assigned)
 }
@@ -317,18 +320,25 @@
 # Distinguish the printed root, slope selector and sampled coordinate
 # names of each separately fitted scale formula.
 .scale_reference <- function(a, label) {
+  # study:x is the interaction if the moderators have one, and tau(x) the SD
+  # of the slope of x if there is one
+  if (label %in% a$design$terms || .names_coefficient(a, label)) return(NULL)
   for (root in a$component_scale$roots) {
     if (length(root$axis_ids)) next
-    # '<block>: tau' is the SD of the block, which a predictor can change.
-    owner <- !root$label %in% c(names(a$mv$blocks), a$mv$component_map$id, a$mv$component_map$label)
+    # '<block>: tau' is the SD of the block: with predictors, at the intercept.
+    owner <- !root$label %in% c(names(a$mv$blocks), a$mv$component_map$id, a$mv$component_map$label) ||
+      (length(root$ids) > 0L && length(root$blocks) == 1L)
     suffix <- sub("^tau_", "", root$id)
+    pub_lbl <- .scale_root_label(a, root)
+    lbl_variants <- unique(c(root$label, pub_lbl, if (length(root$blocks) == 1L) root$blocks[1L]))
     for (term in unique(root$design$terms)) {
       intercept <- term == "intercept"
       key <- if (intercept) root$id else paste0(root$prefix, term)
       display <- if (intercept) "exp(intercept)" else term
       id <- paste0("log_", root$id, "_", term)
-      aliases <- c(id, key, paste0(root$label, ": ", display), paste0(suffix, ":", term),
-                   paste0("(log_", root$id, ") ", term), if (intercept && owner) paste0(root$label, ": tau"))
+      aliases <- c(id, key, paste0(lbl_variants, ": ", display), paste0(suffix, ":", term),
+                   paste0("(log_", root$id, ") ", term),
+                   if (intercept && owner) c(paste0(lbl_variants, ": tau"), paste0("tau(", lbl_variants, ")")))
       if (label %in% aliases) {
         logged <- intercept && label %in% c(id, paste0("(log_", root$id, ") intercept"))
         return(list(root = root, key = if (logged) id else key, term = term, logged = logged))
@@ -338,10 +348,107 @@
   NULL
 }
 
+# tau(study) for the id tau_study of a random effect with a scale formula
+.scale_sd_label <- function(a, id) {
+  for (root in a$component_scale$roots) {
+    if (root$id == id) {
+      label <- paste0("tau(", .scale_root_label(a, root), ")")
+      return(if (.names_coefficient(a, label)) .common_sd(a) else label)
+    }
+  }
+  id
+}
+
+# The tables name the SD of a single random effect with one SD tau, also when
+# the scale formula belongs to the random effect.
+.sole_scale <- function(a) {
+  roots <- a$component_scale$roots
+  length(roots) == 1L && !length(roots[[1L]]$axis_ids) && length(a$mv$blocks) == 1L && !.mean_variance_anchor(a)
+}
+
+# 'study: x' for the key scale:study:x, x for the key scale:x
+.scale_key_label <- function(a, key) {
+  for (root in a$component_scale$roots) {
+    if (startsWith(key, root$prefix)) return(paste0(.scale_root_label(a, root), ": ", substring(key, nchar(root$prefix) + 1L)))
+  }
+  sub("^scale:", "", key)
+}
+
+# The rows below 'Scale tau(study)' are x and exp(intercept). Without another
+# parameter of that name they are those of 'study: x'. summary_heterogeneity()
+# names the SDs of a clustered model tau [within] and tau [between].
+.scale_name <- function(a, label, component = "auto") {
+  if (is.null(a$mv) && label %in% .cluster_names) return(sub(" \\[(.*)\\]$", "(\\1)", label))
+  if (.sole_scale(a) && !component %in% c("mods", "location") && !label %in% a$design$terms &&
+      label %in% c("tau", "tau2", "tau_total", "tau2_total")) {
+    return(paste0(names(a$mv$blocks), ": ", sub("_total$", "", label)))
+  }
+  roots <- Filter(function(root) !length(root$axis_ids) && length(root$ids) > 0L, a$component_scale$roots)
+  if (!length(roots) || component != "scale" && (component != "auto" || label %in% names(.printed_coefficients(a, scales = FALSE)))) return(label)
+  if (component == "auto" && label %in% a$design$terms) return(label)
+  own <- vapply(roots, function(root) {
+    label == "exp(intercept)" || label %in% c(names(.printed_terms(root$design)), setdiff(root$design$terms, "intercept"))
+  }, NA)
+  if (!any(own)) {
+    # year:x is the scale coefficient x of year, also next to that interaction
+    # of the moderators, but not if a scale formula has the interaction
+    term <- gsub("\\[[^]]*\\]", "", label)
+    if (component == "scale" && !any(vapply(roots, function(root) term %in% root$design$terms, NA))) {
+      for (root in roots) {
+        owner <- paste0(sub("^tau_", "", root$id), ":")
+        rest <- trimws(substring(label, nchar(owner) + 1L))
+        known <- c(names(.printed_terms(root$design)), setdiff(root$design$terms, "intercept"))
+        if (startsWith(label, owner) && (rest %in% known || gsub("\\[[^]]*\\]", "", rest) %in% known)) {
+          return(paste0(.scale_root_label(a, root), ": ", rest))
+        }
+      }
+    }
+    return(label)
+  }
+  names <- paste0(vapply(roots[own], function(root) .scale_root_label(a, root), ""), ": ", label)
+  if (length(names) > 1L) .invalid(paste0("Several random effects have this scale coefficient. Use ", paste0("'", names, "'", collapse = " or "), "."))
+  names
+}
+
+# The total of random effects with separate scales has no prior of its own.
+# With one scale for all of them it is the SD of that scale.
+.component_total <- function(a, label) {
+  if (is.null(a$component_scale)) return(NULL)
+  roots <- a$component_scale$roots
+  ref <- .parse_parameter_ref(.label_strip_mu(label), blocks = names(a$mv$blocks))
+  if (ref$key %in% c("tau", "tau2", "tau2_prop") && !is.null(ref$arg) && ref$arg %in% .sd_labels(a$mv$structure)) {
+    .density_stop(paste("The SDs and variance shares of the coefficients of a random effect with a scale formula of its own are available",
+                        "in summaries, draws and posterior plots, but not in tests and prior plots."), kind = "method")
+  }
+  total <- ref$key %in% c("tau_total", "tau2_total") && is.null(ref$arg)
+  if (!is.null(ref$owner) || !total && !(ref$key == "tau2_prop" && !is.null(ref$arg))) return(NULL)
+  if (total && length(roots) == 1L && !length(roots[[1L]]$axis_ids)) return(roots[[1L]])
+  .density_stop(paste("The random effects have separate scales. Their total SD and its variance shares are available",
+                      "in summaries, draws and posterior plots, but not in tests and prior plots. Choose a single random effect."),
+                kind = "method")
+}
+
+# The SD of a random effect with predictors of its own is the one at the
+# intercept, as in summary_heterogeneity(). pooled_heterogeneity() averages it.
+.intercept_sd <- function(a, label) {
+  if (label %in% c("tau_total", "tau2_total") && length(a$mv$blocks) > 1L && !length(a$mv$switches) &&
+      is.null(a$component_scale) && length(setdiff(a$scale$terms, "intercept"))) {
+    return(list(id = "tau", variance = label == "tau2_total", label = label))
+  }
+  block <- .block_label(a, .block_sd_label(a, .component_coordinate(a$mv, label)))
+  if (is.null(block) || !block$field %in% c("tau", "tau2", "tau_common", "tau2_common")) return(NULL)
+  id <- if (!is.null(a$component_scale)) {
+    root <- a$component_scale$roots[[a$component_scale$block_root[block$index]]]
+    if (length(root$ids) && length(root$blocks) == 1L && !length(root$axis_ids)) root$id
+  } else if (length(a$mv$blocks) == 1L && length(setdiff(a$scale$terms, "intercept"))) "tau"
+  if (!is.null(id)) list(id = id, variance = startsWith(block$field, "tau2"), label = label)
+}
+
 .component_scale_display <- function(a, standardized) {
   if (isTRUE(a$component_scale$explicit)) return(list())
   result <- list()
   for (root in a$component_scale$roots) {
+    pub_lbl <- .scale_root_label(a, root)
     d <- root$design
     Z <- a$draws[, c(root$id, root$ids), drop = FALSE]
     sd <- Z[, 1L]
@@ -349,7 +456,7 @@
     use_fitted <- .report_standardized(d, standardized)
     if (!use_fitted) Z <- Z %*% t(bt_basis(d))
     if (use_fitted && !standardized) {
-      attr(result, "standardized") <- c(attr(result, "standardized", exact = TRUE), root$label)
+      attr(result, "standardized") <- c(attr(result, "standardized", exact = TRUE), pub_lbl)
     }
     Z[sd == 0, 1L] <- 0
     Z[, 1L] <- sd * exp(Z[, 1L])
@@ -359,8 +466,12 @@
       W <- .term_matrix(a, term, standardized = TRUE, d = d)
       values <- Z %*% t(W)
       label <- if (term == "intercept") "exp(intercept)" else rownames(W)
-      labels <- paste0(root$label, ": ", label)
-      result[[key]] <- list(values = values, labels = labels, event = a$events[, key], section = "scale")
+      labels <- paste0(pub_lbl, ": ", label)
+      result[[key]] <- list(values = values, labels = labels, clean_labels = label,
+                            event = a$events[, key], section = "scale",
+                            root_id = root$id, root_label = pub_lbl,
+                            root_targeted = isTRUE(root$targeted) && length(root$ids) > 0L,
+                            root_blocks = root$blocks, term = term)
     }
   }
   result

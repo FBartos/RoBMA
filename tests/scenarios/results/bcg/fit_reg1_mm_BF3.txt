@@ -1,4 +1,6 @@
-               Alternative:             Null:      BF error%(BF)
-mu_alloc  alloc[random] < 0 alloc[random] = 0 129.908         NA
-mu_alloc1 alloc[random] < 0 alloc[random] = 0 132.476      9.125
-mu_alloc2 alloc[random] < 0 alloc[random] = 0 114.428     11.224
+Alternative:      Null:              BF10 error%(BF)
+alloc[random] < 0 alloc[random] = 0 88.53          -
+alloc[random] < 0 alloc[random] = 0 137.1     10.107
+alloc[random] < 0 alloc[random] = 0 123.6     13.988
+intercept, alloc: conditional on inclusion of at least one of the contributing terms (posterior probability 1.000).
+Note: Check precision for alloc[random] < 0 vs alloc[random] = 0 (high error%(BF), precision target missed (increase density_control$samples), low ESS). Increase 'samples' in 'density_control' or draw more MCMC samples.

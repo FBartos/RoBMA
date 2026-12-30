@@ -1,2 +1,3 @@
-                             Alternative:                            Null:    BF error%(BF)
-mu_alloc alloc[random] < alloc[alternate] alloc[random] > alloc[alternate] 5.010      2.192
+Alternative:                     Null:                             BF10 error%(BF)
+alloc[random] < alloc[alternate] alloc[random] > alloc[alternate] 5.053      4.457
+alloc: conditional on its inclusion (posterior probability 1.000).

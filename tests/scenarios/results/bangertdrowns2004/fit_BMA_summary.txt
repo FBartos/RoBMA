@@ -3,26 +3,25 @@ Bayesian Model-Averaged Location-Scale Model (k = 48)
 
 Component Inclusion
               Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
-Effect              0.500       0.997      356.143               18.633
-Heterogeneity       1.000       1.000           NA                   NA
-[0;31mBayes factor MC error for (mu) intercept is based on 42 posterior samples from the less frequent model.[0m
+Effect              0.500       0.997        318.1               15.792
+Heterogeneity       1.000       1.000            -                    -
 
 Location Inclusion
       Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
-ni100       0.500       0.597        1.482                1.368
+ni100       0.500       0.604        1.525                1.903
 
 Scale Inclusion
       Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
-ni100       0.500       0.627        1.678                3.078
+ni100       0.500       0.638        1.759                2.958
 
 Location
             Mean    SD  0.025    0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
-intercept  0.262 0.085  0.106  0.262 0.426     0.00063          0.007 18758 1.000
-ni100     -0.035 0.035 -0.106 -0.035 0.000     0.00024          0.007 22369 1.000
+intercept  0.263 0.085  0.107  0.262 0.426     0.00074          0.009 13498 1.000
+ni100     -0.036 0.036 -0.107 -0.036 0.000     0.00030          0.008 14028 1.000
 
 Scale
                  Mean    SD  0.025    0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-exp(intercept)  0.299 0.121  0.125  0.274 0.585     0.00165          0.014 5389 1.001
-ni100          -0.220 0.250 -0.778 -0.158 0.028     0.00370          0.015 4579 1.001
-exp(intercept) corresponds to the between-study heterogeneity tau; the meta-regression coefficients correspond to the multiplicative effects on log-scale.
+exp(intercept)  0.301 0.120  0.123  0.278 0.576     0.00156          0.013 5935 1.000
+ni100          -0.222 0.249 -0.775 -0.170 0.034     0.00345          0.014 5250 1.000
+exp(intercept) is the baseline heterogeneity SD (tau), already exponentiated. Other coefficients are changes in log(SD); exp(coefficient) is an SD multiplier.
 

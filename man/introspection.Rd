@@ -19,7 +19,7 @@ interpret(object, ...)
 
 \method{interpret}{brma}(object, output_measure = NULL, transform = NULL,
   conditional = FALSE, scope = "core", probs = c(0.025, 0.975),
-  central = NULL, priors = FALSE, digits = 3, scientific = TRUE, ...)
+  central = NULL, priors = FALSE, digits = NULL, scientific = TRUE, ...)
 
 \method{interpret}{default}(object, ...)
 
@@ -49,7 +49,7 @@ as in \code{\link{pooled_effect}()}.}
 \item{central}{Choose \code{"mean"} or \code{"median"}. The default reports
 the posterior mean, or the kernel mode for an exponentiated pooled effect.}
 \item{priors}{Include the fitted prior declarations after the interpretation.}
-\item{digits}{Number of decimal places to print. The records retain unrounded values.}
+\item{digits}{Number of decimal places to print. By default, three, and Bayes factors have digits that suit their size. The records retain unrounded values.}
 \item{scientific}{Use \code{1.234 x 10^6} notation for large or very small Bayes factors.}
 \item{clear}{Request a process-level reset. This direct JAGS runtime does
 not maintain native RoBMA counters. Use \code{FALSE} with a fit.}

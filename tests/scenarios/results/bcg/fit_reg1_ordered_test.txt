@@ -1,1 +1,1 @@
-Bayes factor in favor of Model 1 over Model 2: 1.40163
+BF10 (fit_reg1_ordered vs fit_reg1) = 1.407

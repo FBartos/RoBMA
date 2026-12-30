@@ -51,8 +51,8 @@ ranef(object, ...)
 \method{ranef}{brma}(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   component = "all", simplify = TRUE, expand = TRUE, ...)
 
-\method{print}{summary_heterogeneity.brma}(x, digits = 3L, ...)
-\method{print}{summary_heterogeneity.brma_list}(x, digits = 3L, ...)
+\method{print}{summary_heterogeneity.brma}(x, digits = NULL, ...)
+\method{print}{summary_heterogeneity.brma_list}(x, digits = NULL, ...)
 \method{as.data.frame}{summary_heterogeneity.brma}(x, row.names = NULL,
   optional = FALSE, stringsAsFactors = FALSE, ...)
 \method{as.data.frame}{summary_heterogeneity.brma_list}(x, row.names = NULL,
@@ -79,7 +79,7 @@ component of a model-averaged fit.}
 for a fitted random formula is one contribution per observed group and
 indicator combination. Use \code{TRUE} for varying slopes or scales.}
 \item{x}{A heterogeneity summary.}
-\item{digits}{Number of decimal places for printed values.}
+\item{digits}{Number of decimal places for printed values. By default, three, and Bayes factors have digits that suit their size.}
 \item{row.names, optional, stringsAsFactors}{Data-frame conversion settings.}
 \item{format}{One combined long data frame or a named list of tables.}
 \item{...}{Method arguments. Conditional BLUP and random-effect summaries accept
@@ -89,8 +89,12 @@ indicator combination. Use \code{TRUE} for varying slopes or scales.}
 The pooled effect averages the fitted locations within a posterior draw.
 Its predictive interval inverts the mixture of Normal distributions with
 these locations and the corresponding arithmetic means of the study SDs.
-Zero SDs contribute point masses. A heterogeneity summary instead gives the
-root mean square SD and the mean variance across rows.
+Zero SDs contribute point masses. Under location-scale models,
+\code{summary_heterogeneity()} reports the model-specification-based baseline
+heterogeneity matching \code{exp(intercept)} in \code{Scale} (while
+\code{pooled_heterogeneity()} reports the observed-sample average). For models
+without scale predictors, \code{summary_heterogeneity()} reports the root mean
+square SD and mean variance across rows.
 
 For a random formula with heterogeneous coefficients, the default pooled
 SD is the common scale anchor. To obtain the SD at the average coefficient
