@@ -47,6 +47,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-hypothesis-allocations.R`
+#' * `tests/testthat/test-density.R`
 #'
 #' @param a Analysis in block coordinates.
 #' @param label Pair to select.
