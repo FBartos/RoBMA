@@ -69,6 +69,18 @@ test_that("only averages over bias models of independent estimates jump", {
   expect_null(.jump_plan_of(fixed))
   expect_null(.jump_plan_of(run(bselmodel)))
   expect_null(.jump_plan_of(run(cluster = rep(1:4, 2))))
+
+  d <- data.frame(y, se, estimate = seq_along(y), study = rep(1:4, each = 2))
+  independent <- run(RoBMA.mv, random = ~ 1 | estimate, data = d)
+  expect_length(.jump_plan_of(independent)$switches, 3L)
+  expect_null(.jump_plan_of(run(RoBMA.mv, random = ~ 1 | study, data = d, model_type = "PP")))
+  expect_null(.jump_plan_of(run(RoBMA.mv, random = ~ 1 | estimate, data = d, model_type = "PP",
+    prior_heterogeneity = prior_random(parameterization = "noncentered"))))
+  expect_null(.jump_plan_of(run(RoBMA.mv, random = ~ 1 | estimate, data = d,
+    selection = selection_model(estimate_random_effects = "condition"))))
+  expect_null(.jump_plan_of(run(RoBMA.mv, random = ~ 1 | estimate, data = d,
+    selection = selection_model(weight_rule = "best", group = "study"))))
+
   correlated <- RoBMA.mv(yi = y, V = diag(se^2) + .002, measure = "SMD", model_type = "PP", chains = 1L, sample = 30L, burnin = 10L,
                          adapt = 500L, seed = 5L, silent = TRUE, autofit = FALSE, convergence_checks = NULL)
   expect_null(.jump_plan_of(correlated))
