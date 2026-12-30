@@ -136,7 +136,7 @@ test_that("conditional multipliers use every gate of a nested effect, and keep t
   }
 
   # without any heterogeneity no draw includes the effect
-  for (random in list(~ us(1 + x | study), ~ hcs(f | study))) {
+  for (random in list(~ us(1 + x | study), ~ hcs(f | study), list(study = ~ us(1 + x | study), obs = ~ 1 | obs))) {
     zero <- fit(BMA.mv, random = random, prior_heterogeneity = FALSE)
     draws <- as_draws_matrix(zero, include_auxiliary = TRUE)
     name <- grep("tau2_mult(", colnames(draws), fixed = TRUE, value = TRUE)[2L]
