@@ -735,14 +735,14 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
         keep <- z$event
       }
       x <- .effect_transform(x_raw, a$measure, output_measure, transform)
-      ci <- setNames(as.list(unname(stats::quantile(x, probs))), paste0("CI_", prob_chr))
+      moments <- setNames(as.list(BayesTools::bt_summary(cbind(x = x), probs)[-1L]), c("Mean", "SD", paste0("CI_", prob_chr)))
       tau_row <- .marginal_scale(a, term, target_grid$data[i, , drop = FALSE], mv_weights, mv_shares)
       pi_values <- if (is.null(tau_row)) rep(NA_real_, length(probs)) else {
         as.numeric(.mixture_intervals(matrix(x_raw, ncol = 1L), matrix(tau_row[keep], ncol = 1L),
                                       probs, transform = conversion))
       }
       pi <- setNames(as.list(pi_values), paste0("PI_", prob_chr))
-      row <- c(list(parameter = p_lbl, Mean = mean(x), SD = stats::sd(x)), ci, pi)
+      row <- c(list(parameter = p_lbl), moments, pi)
       active <- colnames(X)[X[i, ] != 0]
       fixed <- all(vapply(active, function(id) .fixed_coordinate(a, id), logical(1)))
       if (bf && any(active %in% names(target_grid$dynamic))) .require_affine(target_grid)
