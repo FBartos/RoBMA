@@ -3,7 +3,7 @@
 
 Edit the documentation above each definition in the source files.
 
-**Refers to** and **Referred to by** link functions named in documentation.
+**Refers to** and **Referred to by** link functions and descriptors named in documentation.
 **Name also occurs in** searches by name. It does not identify calls.
 It lists R functions whose bodies or defaults contain the symbol or exact string
 (also with a `C_` prefix) and native files containing the unqualified word.
