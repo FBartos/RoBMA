@@ -905,6 +905,8 @@
 #'
 #' @section What must not change:
 #' Use each independent fraction once, preserve truncation and compute each tail directly.
+#' A path with more than two full beta fractions still supplies a point
+#' density. The general non-beta fallback at this depth supplies regions only.
 #'
 #' @section Decisions:
 #' None recorded
@@ -913,6 +915,7 @@
 #' * `maths/checks/m5.wl`
 #' * `tests/testthat/test-maths-m5.R`
 #' * `tests/testthat/test-hypothesis-allocations.R`
+#' * `tests/testthat/test-milestone6-allocations.R`
 #'
 #' @param state Scalar case with root and split laws.
 #' @param shapes Beta shapes in path order.
@@ -1496,6 +1499,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-hypothesis-allocations.R`
+#' * `tests/testthat/test-milestone6-allocations.R`
 #'
 #' @param state Scalar case with nested fractions.
 #' @param at SD threshold.
