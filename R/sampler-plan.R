@@ -454,17 +454,32 @@
        hold = spec$sampler_policy$sampler.probabilities)
 }
 
-# Models of publication bias of independent estimates. Their weights, slopes,
-# heterogeneity and effects change together when the label changes. Sampled
-# random effects would have to follow the label as well.
-.bias_model_jumps <- function(spec, sites) {
+# Bias weights, slopes, heterogeneity and effects change together with the
+# label. For a scalar cluster intercept, also propose the study innovations
+# conditional on the new parameters. Fit every gate pattern separately.
+.bias_model_jumps <- function(spec, sites, working = NULL) {
   policy <- spec$sampler_policy
   roles <- vapply(sites, function(site) site$role, "")
-  if (!any(roles == "branch") || all(roles %in% c("indicator", "branch")) || any(roles == "innovation") || spec$family != "normal" ||
+  if (!any(roles == "branch") || all(roles %in% c("indicator", "branch", "innovation")) || spec$family != "normal" ||
       policy$selection.sampler != "slice.coarse" || policy$sampler.joint == "off" ||
-      !policy$sampler.gates || length(policy$sampler.probabilities) ||
-      .correlated_estimates(spec) || any(lengths(spec$selection$partition) > 1L)) return(NULL)
-  names(sites)
+      !policy$sampler.gates || length(policy$sampler.probabilities)) return(NULL)
+  z <- names(sites)[roles == "innovation"]
+  if (!length(z)) {
+    if (.correlated_estimates(spec) || any(lengths(spec$selection$partition) > 1L)) return(NULL)
+    return(names(sites))
+  }
+  kind <- spec$bias$kind
+  if (policy$sampler.joint != "auto" || !is.null(spec$selection) || !is.null(spec$weights) ||
+      any(spec$bias$exempt) || !identical(working$loading, "clusterLoadingScalar") ||
+      !identical(working$predictor, "obsMean") || !identical(z, working$innovations) ||
+      !identical(as.character(kind), c("none", rep("selection", 6), "PET", "PEESE")) ||
+      length(spec$model$data$cutoff) != 5L || length(kind) * 2^sum(roles == "indicator") > 100) return(NULL)
+  labels <- which(kind == "selection")
+  cluster <- list(innovations = z, group = as.integer(working$membership), y = spec$y, se = spec$se,
+                  cuts = spec$model$data$cutoff, sign = spec$bias$sign, loading = working$loading,
+                  mean = "obsMean[]", precision = "prec[]", branch = "branch", labels = labels,
+                  weights = paste0("w[", labels, ",]"))
+  list(nodes = names(sites)[roles != "innovation"], cluster = cluster)
 }
 
 .declare_samplers <- function(spec, working = NULL) {
@@ -519,7 +534,7 @@
   sites <- .location_transport(spec,sites,groups,working)
   spec$model <- BayesTools::bt_sampler_program(model, groups, sites, gaussian = gaussian,
     effects = if (is.null(gaussian) && policy$sampler.joint != "off") .random_effect_moves(spec, working),
-    jumps = if (is.null(gaussian)) .bias_model_jumps(spec, sites),
+    jumps = if (is.null(gaussian)) .bias_model_jumps(spec, sites, working),
     namespace = "RoBMA", modules = "RoBMA", inactive_likelihood_invariant = TRUE,
     branches = length(spec$bias$kind), grid = policy$selection.coarse_grid,
     rules = policy$selection.coarse_max_rules, min_acceptance = policy$selection.coarse_min_acceptance)

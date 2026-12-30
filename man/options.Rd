@@ -82,11 +82,18 @@ In selection models with several sampled random effects per study, or with
 crossed or correlated groups, fixed effects, their inclusion, SDs, variance
 shares and correlations also move jointly with these effects, along
 directions that leave the likelihood unchanged. \code{"off"} disables this.
-In averages over models of publication bias of independent estimates, every
-iteration also proposes a bias model, the included effects and new values of
-all their parameters from normal approximations of each model. Clustered and
-correlated estimates and priors that JAGS samples through another parameter,
-such as the inverse gamma, do not use these jumps, nor does \code{"off"}.
+For independent estimates, the sampler can also propose a bias model, the
+included effects and new values of all their parameters together, using
+normal approximations to the models. With \code{"auto"}, this also applies
+to a shared random intercept per study with independent sampling errors.
+The sampler then proposes the study effects conditionally on the new
+parameters, accounting for selection, and checks the full likelihood.
+This clustered jump requires the usual nine bias models with five cutoffs,
+unweighted estimates all subject to selection and at most 100 combinations
+of the bias model and inclusion indicators. The sampler fits a separate
+approximation to each combination. Correlated sampling errors, priors
+that JAGS samples through another parameter such as the inverse gamma,
+and \code{"off"} disable these jumps.
 A gate move can transport its whole slab between the prior and working
 conditional coordinates. The map uses the current precision, likelihood
 powers and other fitted coefficients. Its determinant enters the

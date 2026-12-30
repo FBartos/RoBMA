@@ -12,7 +12,7 @@
 - Support point hypothesis tests and prior overlays for nested heterogeneity allocations with more than two shares.
 - Enable `conditioning_depth = "cluster"` and `"estimate"` z-curves for weight-function selection models, displaying the fitted selected density by default.
 - Sample the coefficients, the heterogeneity and the PET or PEESE slope of normal models jointly, also with clusters.
-- Move between models of publication bias together with all their parameters in `RoBMA()`.
+- Move between models of publication bias together with their parameters and study effects in `RoBMA()` and `RoBMA.mv()`.
 - Auxiliary posterior draws now reflect the parameters sampled by each model.
 
 - Use a shared observation selection for paired counts, sampling covariance, formulas and study labels.
