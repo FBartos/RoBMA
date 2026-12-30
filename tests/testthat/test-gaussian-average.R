@@ -65,6 +65,34 @@ test_that("the Gaussian update checks the grouping and covariance structure", {
   known[1, 2] <- known[2, 1] <- prod(d$se[1:2]) * (1 - 1e-6)
   expect_identical(run(cs, prior_heterogeneity = fixed(.5), V = known)$type, "fixed")
   expect_identical(run(~ 1 | study / row, V = known)$type, "cluster")
+
+  # With precise estimates near a large common mean the integrated gate
+  # odds can lose accuracy even when the point likelihood check passes.
+  precise <- d
+  precise$se <- 1.05e-6
+  precise$y <- 20.25 + 1e-6 * d$y
+  expect_null(run(~ 1 | study / row, data = precise,
+                  prior_heterogeneity = prior("normal", list(0, 2e-6), list(0, Inf))))
+  expect_null(run(cs, prior_heterogeneity = fixed(.5), data = precise))
+  expect_null(run(~ us(arm | study), data = precise))
+  expect_null(run(pair, prior_heterogeneity = fixed(.5), data = precise))
+  expect_null(run(list(~ 1 | study, ~ 1 | row), data = precise))
+  expect_null(run(list(~ 1 | study, ~ diag(arm | row)), data = precise))
+})
+
+test_that("the Gaussian update checks sampling accuracy in the original response units", {
+  W <- matrix(c(1, .1, .1, .04), 2L)
+  e <- eigen(W, symmetric = TRUE)
+  expect_true(.average_rotation(W, e))
+  # Simulate loss in the smallest eigenvalue independently of the LAPACK build.
+  e$values[2L] <- e$values[2L] * (1 + 1e-8)
+  expect_false(.average_rotation(W, e))
+  expect_equal(.average_blocks(W, c(1L, 1L))$low, rep(min(eigen(W)$values), 2L))
+  expect_equal(.average_blocks(diag(diag(W)), c(1L, 1L), rotate = TRUE)$low, diag(W))
+  y <- sqrt(1e-5 / .Machine$double.eps) / 2
+  expect_true(.average_resolved(rep(.99 * y, 2L), c(1, 1)))
+  expect_false(.average_resolved(rep(1.01 * y, 2L), c(1, 1)))
+  expect_true(.average_resolved(rep(.99 * y * .01, 2L), c(1e-4, 1e-4)))
 })
 
 # Integrate the Gaussian branches in observation space. After integrating

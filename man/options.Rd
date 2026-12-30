@@ -84,7 +84,10 @@ together. The update integrates the sampled group effects before drawing
 the branch, indicators, coefficients and heterogeneity. It requires the
 nine-branch mixture, independent equally likely indicators, zero-centred
 normal coefficient priors, a half-normal heterogeneity prior and compatible
-group and variance structures. Separate variance components can also
+group and variance structures. When the observed effects are large relative
+to sampling uncertainty or the sampling covariance cannot be transformed
+accurately, the model keeps its ordinary updates. Sampling may take longer.
+Separate variance components can also
 exchange inclusion while fitting a selection model. The regular updates
 remain in use across all branches.
 In selection models with several sampled random effects per study, or with
