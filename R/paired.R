@@ -79,8 +79,9 @@
 #'    \deqn{P'_n(x)=n[P_{n-1}(x)-xP_n(x)]/(1-x^2).}
 #'    Mapping \eqn{[-1,1]} to \eqn{[0,1]} halves each Gauss weight, giving
 #'    \deqn{u_j=(1+x_j)/2,\qquad w_j=1/[(1-x_j^2)P'_n(x_j)^2].}
-#' 2. The endpoint retry substitutes \eqn{v=\sin^2(\pi u/2)} and multiplies `w`
-#'    by \eqn{dv/du=(\pi/2)\sin(\pi u)}. `BayesTools::bt_quantile()` gets
+#' 2. Only gamma, lognormal and inverse-gamma priors retry unresolved
+#'    integrals with \eqn{v=\sin^2(\pi u/2)} and weights multiplied by
+#'    \eqn{dv/du=(\pi/2)\sin(\pi u)}. `BayesTools::bt_quantile()` gets
 #'    `law` and the resulting probabilities. Binomial nodes then take the
 #'    logit for evaluation. Both transformations after quadrature simply
 #'    evaluate the integrand at the mapped point.
@@ -232,11 +233,14 @@
 #' @section Derivation:
 #' 1. `input` passes counts, totals or exposures and `weight` to
 #'    `rm_pair_scores()`. Add \eqn{w\sum_j\log f_j} including the factorials
-#'    to the log prior. A fixed midpoint needs no density. For beta shapes
-#'    \eqn{a,b}, \eqn{dM/dx=M(1-M)} gives the log density
+#'    to the log prior. A point prior fixes the midpoint. For an untruncated
+#'    binomial beta prior with shapes \eqn{a,b}, the Jacobian
+#'    \eqn{dM/dx=M(1-M)} gives the log density
 #'    \deqn{a\log M+b\log(1-M)-\log B(a,b).}
-#'    A normal log rate contributes \eqn{-(x-a)^2/(2b^2)-\log b-\log(2\pi)/2}
-#'    for mean \eqn{a} and SD \eqn{b}. Other priors use `.midpoint_rule()`.
+#'    An untruncated normal prior on the Poisson log rate contributes
+#'    \eqn{-(x-a)^2/(2b^2)-\log b-\log(2\pi)/2} for mean \eqn{a} and SD \eqn{b}.
+#'    Other laws, including truncated beta and normal priors, use normalized
+#'    prior quantiles in `.midpoint_grid()` with the midpoint fixed at each node.
 #' 2. Add \eqn{-(Z^2+\log(2\pi))/2} if \eqn{s>0}. Omit fixed dimensions.
 #'    For the resulting log integrand \eqn{h}, center at its numerical mode \eqn{c}.
 #'    Factor the negative Hessian there as \eqn{R^\top R} with upper triangular
@@ -244,7 +248,9 @@
 #' 3. At nodes \eqn{t} of the product rule evaluate \eqn{h(c+R^{-1}t)}.
 #'    Add the `.hermite_rule()` offsets for each free coordinate, take the
 #'    log of the sum of exponentials and subtract \eqn{\log|\det R|} for the
-#'    change of variables. With no free coordinates return the powered log mass.
+#'    change of variables. Require successive adaptive log scores to differ
+#'    by less than \eqn{2\times10^{-6}}. With no free coordinates return the
+#'    powered log mass.
 #'
 #' @section What must not change:
 #' The arms share both latent variables. Only the likelihood takes the power.
@@ -256,6 +262,7 @@
 #' * `tests/testthat/test-cluster.R`
 #' * `tests/testthat/test-midpoint-grid.R`
 #' * `tests/testthat/test-maths-m1.R`
+#' * `tests/testthat/test-maths-m1-reference.R`
 #'
 #' @param a Prepared paired analysis.
 #' @param location,within Draw by estimate matrices of means and conditional SDs.
