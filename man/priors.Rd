@@ -19,7 +19,7 @@ prior_factor(distribution, parameters, truncation = list(lower = -Inf, upper = I
 
 prior_none(prior_weights = 1)
 
-prior_jeffreys(type = c("location", "scale", "shape"))
+prior_jeffreys(type = c("location", "scale", "gamma_shape"))
 
 prior_PET(distribution, parameters, truncation = list(lower = 0, upper = Inf), prior_weights = 1)
 
