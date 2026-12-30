@@ -1036,7 +1036,7 @@
 #' For a slope \eqn{B} with the declared prior and standard error \eqn{s\ge0},
 #' the standalone shift from zero is \eqn{D(s)=B s^k} with \eqn{k=1}
 #' for PET and \eqn{k=2} for PEESE. Display the median and central
-#' \eqn{95\%} prior interval at each standard error.
+#' 95 percent prior interval at each standard error.
 #'
 #' @section Derivation:
 #' 1. `BayesTools::bt_quantile()` returns `qs` for the slope at probabilities
