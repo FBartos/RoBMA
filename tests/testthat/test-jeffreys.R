@@ -280,12 +280,18 @@ test_that("models with an improper posterior are refused, and a warning reports 
   uncertain(brma, mods = ~ m, prior_mods = flat, prior_heterogeneity = half("cauchy"), weights = rep(.125, 8), cluster = d$g)
   uncertain(brma, scale = ~ first, prior_heterogeneity = half("normal"), prior_scale = cauchy, weights = c(.5, rep(1, 7)))
   # which are powers of the likelihood given the effects of the estimates
-  selected <- function(cond, effects) {
-    cond(bselmodel, mods = ~ m, prior_mods = flat, prior_heterogeneity = half("cauchy"), weights = rep(.125, 8),
-         prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .5)), model = selection_model(estimate_random_effects = effects)))
+  selected <- function(cond, estimate, other = "condition", f = bselmodel, ...) {
+    cond(f, mods = ~ m, prior_mods = flat, prior_heterogeneity = half("cauchy"), weights = rep(.125, 8),
+         prior_bias = prior_weightfunction("one-sided", .025, wf_fixed(c(1, .5)), model = selection_model(estimate_random_effects = estimate, other_random_effects = other)), ...)
   }
+  averaged <- list(f = RoBMA, prior_effect_null = NULL, prior_mods_null = list(m = NULL), prior_heterogeneity_null = NULL, prior_bias_null = prior_none())
   selected(proper, "condition")
   selected(improper, "integrate")
+  do.call(selected, c(list(proper, "condition"), averaged))
+  do.call(selected, c(list(improper, "integrate"), averaged))
+  # which include the effects of clusters unless these are integrated
+  selected(proper, "condition", cluster = 1:8)
+  selected(uncertain, "condition", "integrate", cluster = 1:8)
 })
 
 test_that("hypotheses at the limits of allocations and correlations are refused", {
