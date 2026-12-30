@@ -463,7 +463,7 @@
 #' scale, so zero stays zero. Independent blocks add covariances.
 #'
 #' @section Decisions:
-#' None recorded
+#' `decision-rationale.md`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-component-scale.R`

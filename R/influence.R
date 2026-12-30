@@ -532,7 +532,7 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
 #' predictive SD need not equal the normal quantile.
 #'
 #' @section Decisions:
-#' None recorded
+#' `decision-rationale.md`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-influence.R`
@@ -963,7 +963,7 @@ covratio.brma <- function(model, type = "mods", component = NULL, parameter = NU
 #' the original row's SD.
 #'
 #' @section Decisions:
-#' None recorded
+#' `decision-rationale.md`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-influence.R`

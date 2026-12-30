@@ -60,6 +60,17 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #' one retained row, including both arms of a count pair. A cluster is a
 #' joint deletion of all its rows.
 #'
+#' For an ordinary Gaussian cluster `.cluster_terms()` uses
+#' \eqn{f_i(z)=N(y_i;m_i+b_i z,v_i)} with \eqn{b_i=\tau_i\sqrt{\rho}},
+#' \eqn{v_i=se_i^2+(1-\rho)\tau_i^2} and shared \eqn{Z\sim N(0,1)}.
+#' Define \eqn{L(A)=E_Z[\prod_{i\in A}f_i(Z)^{w_i}]}. The cluster
+#' score is \eqn{\log L(g)} and an estimate score is
+#' \eqn{\log L(g)-\log L(g\setminus i)}. Equivalently, average the
+#' powered focal density over the distribution of \eqn{Z} updated by
+#' the other rows. Matching the normal exponents gives
+#' \deqn{f_i(z)^{w_i}=\frac{(2\pi v_i)^{(1-w_i)/2}}{\sqrt{w_i}} N(y_i;m_i+b_i z,v_i/w_i).}
+#' Keep this constant in the score and use \eqn{v_i} for a fresh observation.
+#'
 #' @section Derivation:
 #' 1. `.outcome_id()` identifies the ordered observations, sampling
 #'    uncertainties, measure, family and powers. A diagonal matrix and
@@ -78,7 +89,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #' over rows generally differs from a joint log likelihood.
 #'
 #' @section Decisions:
-#' None recorded
+#' `decision-rationale.md`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-comparison.R`
