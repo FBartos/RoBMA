@@ -76,7 +76,7 @@ struct ExchangeEnvelope {
   std::vector<Cell> cells;
   Vec cumulative;
 
-  bool build(const ExchangeLaw& law) {
+  bool build(const ExchangeLaw& law, int max_draws) {
     const auto& e = law.event;
     if (e.n > max_rows) return false;
     const int bins = law.active.n_cuts + 1;
@@ -134,7 +134,11 @@ struct ExchangeEnvelope {
         cumulative.push_back(total);
       }
     }
-    return total > 0.;
+    // All factors lie in [0,1]. Even if subnormals flush to zero, at
+    // most one minimum normal per cell can be lost to underflow. Bound
+    // its normalized share over the entire attempt budget by one epsilon.
+    const double loss = count * std::numeric_limits<double>::min();
+    return total > loss * max_draws / std::numeric_limits<double>::epsilon();
   }
 
   bool propose(const ExchangeLaw& law, const bt_exchange_request_v1& r, Vec& z, double& score) const {
@@ -179,6 +183,8 @@ inline double exchange_correction(const double* y, const Event& end, const Selec
 
   const SelectionArgs* args[] = {&from, &to};
   const double proposal[] = {r.previous_log_density, proposed};
+  constexpr int sets = 16;
+  constexpr int attempts = 2000000;
   ExchangeLaw law[] = {{start, from.mean}, {end, to.mean}};
   ExchangeEnvelope envelope[2];
   double base[2];
@@ -193,15 +199,14 @@ inline double exchange_correction(const double* y, const Event& end, const Selec
     int selected = 0;
     for (int i = 0; i < e.n; ++i) selected += (e.region[i] > 0.);
     const double log_probability = base[s] - proposal[s] - selected * std::log(top);
-    if (log_probability <= std::log(1e-4) && !envelope[s].build(law[s])) return exact();
+    if (log_probability <= std::log(1e-4) &&
+        !envelope[s].build(law[s], (sets + 1) * attempts)) return exact();
   }
 
   // Heads draws N sets at the proposal. Tails draws one there and N-1 at
   // the start, using the reciprocal of the reverse average. The final draw
   // at the start is discarded. Its only purpose is to equalize the chance
   // of exhausting the attempt budget in an update and its reverse.
-  constexpr int sets = 16;
-  constexpr int attempts = 2000000;
   Vec z(end.n);
   double sum = -infinity;
   r.simulated = 1;
