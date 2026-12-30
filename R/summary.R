@@ -1175,8 +1175,12 @@ coef.brma <- function(object, ...) {
 #' `inclusion_scale` for regression tests and `estimates_mods`,
 #' `estimates_scale` and `estimates_bias` for the corresponding estimates.
 #' Append `_conditional` to an estimates field for its conditional table.
-#' Multiple scale targets give a list of tables. Selection fits also provide
-#' `selection_model` and `selection_sampling`. Printing returns its input
+#' Multiple scale targets give a list of tables. For a selection fit,
+#' `selection_model` gives the common reporting declaration or a list of
+#' branch declarations if they differ. Inspect `known_sampling_variance`
+#' in the declaration for the treatment of sampling error.
+#' `selection_sampling` is the sampler activity data frame returned by
+#' `selection_sampler_info(fit = object)`. Printing returns its input
 #' invisibly.
 #'
 #' A prior-only object has no posterior summary. Inspect it with [print_prior()].
