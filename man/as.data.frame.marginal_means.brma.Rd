@@ -33,13 +33,18 @@
 \item{drop}{Allow simplification for one column.}
 }
 \value{
-A data frame for conversion, or the selected table or subset for
-indexing.
+A long data frame with \code{component} and \code{parameter} identifiers,
+\code{Mean}, \code{SD}, posterior quantiles (\code{CI_}) and predictive quantiles (\code{PI_}).
+Missing predictive scales give missing predictive quantiles. If requested,
+the Bayes factor column reflects the chosen direction and log scale.
+Indexing returns the selected table or subset.
 }
 \description{
-Summarize marginal means and convert the result to a data frame.
-Subsetting a summary preserves its table metadata when the selected rows and
-columns form a table.
+Summarize marginal means and convert the result to a data
+frame. Subsetting a summary preserves its table metadata when the selected
+rows and columns form a table. Use \code{drop = FALSE} to retain a single column
+as a table. Conversion summarizes the requested terms using the stored
+conditioning and effect transformation unless overridden in \code{...}.
 }
 \seealso{
 \code{\link[=marginal_means]{marginal_means()}}

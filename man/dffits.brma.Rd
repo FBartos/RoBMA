@@ -21,9 +21,11 @@ Measure the change in the fitted value for each deleted
 observation.
 }
 \details{
-Requires Gaussian outcomes without selection weights. DFFITS divides
-the full minus deleted posterior mean at the matching row by the deleted
-posterior SD. A zero denominator gives \code{NA}.
+Requires Gaussian outcomes without selection weights. DFFITS
+divides the full minus deleted posterior mean at the matching row by the
+deleted posterior SD. The location includes PET or PEESE where active and
+excludes study-specific random deviations. The deleted moments use
+normalized PSIS weights on the same draws. A zero denominator gives \code{NA}.
 }
 \examples{
 \dontrun{

@@ -28,6 +28,9 @@ A plain \code{data.frame} with leading \code{component} and
 \code{parameter} columns.
 }
 \description{
-Converts every table displayed by a \code{vif.brma} object to one
-component-aware long data frame.
+Converts every table displayed by a \code{vif.brma} object to
+one component-aware long data frame. If every term has one degree of
+freedom, the table uses \code{VIF} and omits the degrees of freedom and adjusted
+root. The optional posterior correlation matrix forms a separate component.
+Extract draw-level values from \code{x$samples} directly.
 }

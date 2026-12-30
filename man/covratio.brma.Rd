@@ -33,7 +33,9 @@ observation \eqn{i} is removed.
 The ratio divides the determinant after deletion by the full
 posterior determinant. Calculations use unexpanded fitted coordinates for
 regression terms. Constant coordinates are omitted. A singular determinant
-gives \code{NaN} with a note.
+or a block with only constant coordinates gives \code{NaN} with a \code{note}
+attribute. For a single random quantity this ratio compares its
+deletion-weighted variance with its full variance.
 }
 \examples{
 \dontrun{

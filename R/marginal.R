@@ -901,9 +901,11 @@ as.data.frame.summary.marginal_means.brma <- function(x, row.names = NULL, optio
 
 #' @title Convert Marginal Means to a Data Frame
 #'
-#' @description Summarize marginal means and convert the result to a data frame.
-#' Subsetting a summary preserves its table metadata when the selected rows and
-#' columns form a table.
+#' @description Summarize marginal means and convert the result to a data
+#' frame. Subsetting a summary preserves its table metadata when the selected
+#' rows and columns form a table. Use `drop = FALSE` to retain a single column
+#' as a table. Conversion summarizes the requested terms using the stored
+#' conditioning and effect transformation unless overridden in `...`.
 #'
 #' @param x Marginal means for conversion or their summary for indexing.
 #'
@@ -921,8 +923,11 @@ as.data.frame.summary.marginal_means.brma <- function(x, row.names = NULL, optio
 #'
 #' @param drop Allow simplification for one column.
 #'
-#' @return A data frame for conversion, or the selected table or subset for
-#' indexing.
+#' @return A long data frame with `component` and `parameter` identifiers,
+#' `Mean`, `SD`, posterior quantiles (`CI_`) and predictive quantiles (`PI_`).
+#' Missing predictive scales give missing predictive quantiles. If requested,
+#' the Bayes factor column reflects the chosen direction and log scale.
+#' Indexing returns the selected table or subset.
 #'
 #' @seealso [marginal_means()]
 #' @order 1

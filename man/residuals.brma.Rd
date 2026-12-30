@@ -36,7 +36,10 @@ known-covariance Pearson and internally standardized residuals.}
 \item{...}{Unused.}
 }
 \value{
-A numeric vector of residual means, one per estimate.
+An unnamed numeric vector in retained row order. Outcome, Pearson
+and internally standardized residuals average over posterior draws. LOO-PIT
+returns one normal quantile per estimate after combining the
+deletion-weighted predictive probabilities.
 }
 \description{
 Computes residuals (observed minus fitted values) from a fitted

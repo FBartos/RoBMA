@@ -21,10 +21,13 @@ estimate-level result of \code{add_loo()}.}
 
 \item{type}{Use \code{"mods"} or \code{"location"}, \code{"scale"}, \code{"bias"} or \code{"random"}.}
 
-\item{standardized_coefficients}{Report coefficients on the standardized
-predictor basis.}
+\item{standardized_coefficients}{Report coefficients on the fitted predictor
+basis. Set this to \code{TRUE} if centering an interaction with a missing
+lower-order term makes the original location coefficients unavailable
+(\code{BayesTools_design_basis_unavailable}).}
 
-\item{transform_factors}{Report location factors as displayed level effects.}
+\item{transform_factors}{Use displayed factor effects for location and scale
+terms. With \code{FALSE}, use the unexpanded coefficient basis.}
 
 \item{return_loo_estimates}{Return the deleted estimates instead of their
 standardized change.}
@@ -38,11 +41,12 @@ the random component.}
 \item{...}{Unused.}
 }
 \value{
-If \code{return_loo_estimates = FALSE}, a data frame with \eqn{K} rows
-(observations) and \eqn{P} columns (parameters), containing DFBETAS values. If
-\code{return_loo_estimates = TRUE}, returns the corresponding leave-one-out
-coefficient estimates. Row names correspond to study labels (if available) or
-indices.
+If \code{return_loo_estimates = FALSE}, a data frame with \eqn{K}
+rows (observations) and \eqn{P} columns (parameters), containing DFBETAS
+values. If \code{return_loo_estimates = TRUE}, returns the corresponding
+leave-one-out coefficient estimates. The standardized result inherits from
+\code{dfbetas.brma}. The deleted estimates are a plain data frame. Row names
+identify the retained estimates.
 }
 \description{
 Computes DFBETAS (Difference in BETAS, standardized) for a fitted
@@ -55,8 +59,11 @@ the observation yields a larger estimate.
 Divide the full minus deleted mean by the deleted posterior SD. A
 zero SD gives \code{NaN}. The scale intercept is expressed as an SD after
 translating the predictors to the requested scale. Bulk random-effect output
-omits undefined variance shares with a note. Correlations and explicitly
-requested shares must be defined in every draw.
+omits incomplete columns whose names start with \verb{tau2_prop(} and records a
+\code{note} attribute. Other requested random quantities, including correlations
+and explicitly selected shares, must be defined in every draw. Otherwise the
+method raises \code{RoBMA_influence_undefined_quantity} with \code{parameters} and
+\code{n_defined}.
 }
 \examples{
 \dontrun{

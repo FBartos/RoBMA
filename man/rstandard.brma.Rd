@@ -20,8 +20,10 @@
 \item{conditioning_depth}{Use \code{"marginal"} for the fixed part, \code{"cluster"} for
 the dedicated cluster effect, or \code{"estimate"} for fitted estimate effects.}
 
-\item{max_samples}{Maximum posterior draws for VIF and known covariance
-diagnostics. Finite budgets below the draw count select evenly spaced rows.}
+\item{max_samples}{Positive integer or \code{Inf}. For VIF this limits the design
+calculations. For leverage and internally standardized residuals it applies
+only to fits with a known sampling covariance matrix. A smaller budget
+selects evenly spaced rows and signals \code{RoBMA_diagnostic_thinning}.}
 
 \item{...}{Unused.}
 }

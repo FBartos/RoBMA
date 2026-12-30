@@ -310,13 +310,18 @@ vif.default <- function(object, ...) {
 #' Returns posterior mean leverages, one for each observation.
 #'
 #' @details Requires Gaussian outcomes without selection weights. Each draw
-#' contributes the diagonal of its generalized least squares projection. PET and
-#' PEESE terms enter only in their respective branches.
+#' contributes the diagonal of its generalized least squares projection. PET
+#' and PEESE terms enter only in their respective branches. Leverage is the
+#' diagonal after mapping the projection back from the whitened design to the
+#' observed outcomes. These values describe the fitted design and covariance,
+#' without a prior penalty.
 #'
 #' @param model A fitted meta-analysis.
 #'
-#' @param max_samples Maximum posterior draws for VIF and known covariance
-#' diagnostics. Finite budgets below the draw count select evenly spaced rows.
+#' @param max_samples Positive integer or `Inf`. For VIF this limits the design
+#' calculations. For leverage and internally standardized residuals it applies
+#' only to fits with a known sampling covariance matrix. A smaller budget
+#' selects evenly spaced rows and signals `RoBMA_diagnostic_thinning`.
 #'
 #' @param ... Unused.
 #'
@@ -382,8 +387,10 @@ hatvalues.brma <- function(model, max_samples = Inf, ...) {
 #' @param conditioning_depth Use `"marginal"` for the fixed part, `"cluster"` for
 #' the dedicated cluster effect, or `"estimate"` for fitted estimate effects.
 #'
-#' @param max_samples Maximum posterior draws for VIF and known covariance
-#' diagnostics. Finite budgets below the draw count select evenly spaced rows.
+#' @param max_samples Positive integer or `Inf`. For VIF this limits the design
+#' calculations. For leverage and internally standardized residuals it applies
+#' only to fits with a known sampling covariance matrix. A smaller budget
+#' selects evenly spaced rows and signals `RoBMA_diagnostic_thinning`.
 #'
 #' @param ... Unused.
 #'
@@ -456,7 +463,10 @@ rstandard.brma <- function(model, unit = "estimate", conditioning_depth = "margi
 #'
 #' @references \insertAllCited{}
 #'
-#' @return A numeric vector of residual means, one per estimate.
+#' @return An unnamed numeric vector in retained row order. Outcome, Pearson
+#' and internally standardized residuals average over posterior draws. LOO-PIT
+#' returns one normal quantile per estimate after combining the
+#' deletion-weighted predictive probabilities.
 #'
 #' @seealso [rstandard.brma()], [rstudent.brma()]
 #'
@@ -751,9 +761,11 @@ cooks.distance.brma <- function(model, ...) {
 #' @description Measure the change in the fitted value for each deleted
 #' observation.
 #'
-#' @details Requires Gaussian outcomes without selection weights. DFFITS divides
-#' the full minus deleted posterior mean at the matching row by the deleted
-#' posterior SD. A zero denominator gives `NA`.
+#' @details Requires Gaussian outcomes without selection weights. DFFITS
+#' divides the full minus deleted posterior mean at the matching row by the
+#' deleted posterior SD. The location includes PET or PEESE where active and
+#' excludes study-specific random deviations. The deleted moments use
+#' normalized PSIS weights on the same draws. A zero denominator gives `NA`.
 #'
 #' @param model A fitted analysis. For deletion diagnostics, first store the
 #' estimate-level result of \code{add_loo()}.
@@ -891,18 +903,24 @@ dffits.brma <- function(model, ...) {
 #' @details Divide the full minus deleted mean by the deleted posterior SD. A
 #' zero SD gives `NaN`. The scale intercept is expressed as an SD after
 #' translating the predictors to the requested scale. Bulk random-effect output
-#' omits undefined variance shares with a note. Correlations and explicitly
-#' requested shares must be defined in every draw.
+#' omits incomplete columns whose names start with `tau2_prop(` and records a
+#' `note` attribute. Other requested random quantities, including correlations
+#' and explicitly selected shares, must be defined in every draw. Otherwise the
+#' method raises `RoBMA_influence_undefined_quantity` with `parameters` and
+#' `n_defined`.
 #'
 #' @param model A fitted analysis. For deletion diagnostics, first store the
 #' estimate-level result of \code{add_loo()}.
 #'
 #' @param type Use `"mods"` or `"location"`, `"scale"`, `"bias"` or `"random"`.
 #'
-#' @param standardized_coefficients Report coefficients on the standardized
-#' predictor basis.
+#' @param standardized_coefficients Report coefficients on the fitted predictor
+#' basis. Set this to `TRUE` if centering an interaction with a missing
+#' lower-order term makes the original location coefficients unavailable
+#' (`BayesTools_design_basis_unavailable`).
 #'
-#' @param transform_factors Report location factors as displayed level effects.
+#' @param transform_factors Use displayed factor effects for location and scale
+#' terms. With `FALSE`, use the unexpanded coefficient basis.
 #'
 #' @param return_loo_estimates Return the deleted estimates instead of their
 #' standardized change.
@@ -915,11 +933,12 @@ dffits.brma <- function(model, ...) {
 #'
 #' @param ... Unused.
 #'
-#' @return If \code{return_loo_estimates = FALSE}, a data frame with \eqn{K} rows
-#' (observations) and \eqn{P} columns (parameters), containing DFBETAS values. If
-#' \code{return_loo_estimates = TRUE}, returns the corresponding leave-one-out
-#' coefficient estimates. Row names correspond to study labels (if available) or
-#' indices.
+#' @return If \code{return_loo_estimates = FALSE}, a data frame with \eqn{K}
+#' rows (observations) and \eqn{P} columns (parameters), containing DFBETAS
+#' values. If \code{return_loo_estimates = TRUE}, returns the corresponding
+#' leave-one-out coefficient estimates. The standardized result inherits from
+#' `dfbetas.brma`. The deleted estimates are a plain data frame. Row names
+#' identify the retained estimates.
 #'
 #' @seealso [covratio.brma()], [influence.brma()]
 #'
@@ -984,7 +1003,9 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
 #' @details The ratio divides the determinant after deletion by the full
 #' posterior determinant. Calculations use unexpanded fitted coordinates for
 #' regression terms. Constant coordinates are omitted. A singular determinant
-#' gives `NaN` with a note.
+#' or a block with only constant coordinates gives `NaN` with a `note`
+#' attribute. For a single random quantity this ratio compares its
+#' deletion-weighted variance with its full variance.
 #'
 #' @param model A fitted analysis. For deletion diagnostics, first store the
 #' estimate-level result of \code{add_loo()}.
@@ -1035,9 +1056,15 @@ covratio.brma <- function(model, type = "mods", component = NULL, parameter = NU
 #' @details The table includes LOO-PIT (`rstudent`) and the covariance
 #' determinant ratio (`cov.r`). For Gaussian fits without selection it also
 #' includes `dffits`, `cook.d` and leverage (`hat`). Without a known covariance
-#' matrix, `tau.del` gives the deletion-weighted posterior mean of the root mean
-#' square heterogeneity over the remaining rows. Inspect Pareto diagnostics
-#' before interpreting large changes.
+#' matrix, `tau.del` gives the deletion-weighted posterior mean of the root
+#' mean square heterogeneity over the remaining rows. With only one estimate,
+#' the calculation uses its SD. The covariance ratio uses unexpanded location
+#' coefficients on the fitted scale. The DFBETAS table uses displayed location
+#' effects on the original predictor scale. If those coefficients cannot be
+#' recovered, the combined diagnostic can raise
+#' `BayesTools_design_basis_unavailable`. For coefficient changes on the fitted
+#' scale, use `dfbetas(model, standardized_coefficients = TRUE)` separately.
+#' Inspect Pareto diagnostics before interpreting large changes.
 #'
 #' @param model A fitted analysis. For deletion diagnostics, first store the
 #' estimate-level result of \code{add_loo()}.
@@ -1164,8 +1191,10 @@ influence.brma <- function(model, ...) {
 #' degrees of freedom `df`. For one degree of freedom the GVIF is the VIF. The
 #' GVIF and its adjusted root `GVIF^(1/(2*df))` are averaged separately over
 #' defined draws. PET and PEESE columns enter on their respective branches. The
-#' correlation matrix uses all posterior draws. Extract `samples` directly for
-#' draw-level results.
+#' correlation matrix uses all posterior draws of the displayed location
+#' coefficients, including factor effects, even when `max_samples` limits the
+#' VIF calculation. It is `NULL` for a single coefficient. Extract `samples`
+#' directly for draw-level results.
 #'
 #' The generalized VIF of \insertCite{fox1992generalized;textual}{RoBMA}
 #' describes joint inflation for the columns of one term. The design is weighted
@@ -1180,11 +1209,15 @@ influence.brma <- function(model, ...) {
 #'
 #' @param object A fitted meta-analysis.
 #'
-#' @param posterior_correlation Include empirical correlations of fitted
-#' coefficients.
+#' @param posterior_correlation Include empirical correlations of displayed
+#' location coefficients. Set to `FALSE` to compute inflation factors alone
+#' when the original predictor basis is unavailable
+#' (`BayesTools_design_basis_unavailable`).
 #'
-#' @param max_samples Maximum posterior draws for VIF and known covariance
-#' diagnostics. Finite budgets below the draw count select evenly spaced rows.
+#' @param max_samples Positive integer or `Inf`. For VIF this limits the design
+#' calculations. For leverage and internally standardized residuals it applies
+#' only to fits with a known sampling covariance matrix. A smaller budget
+#' selects evenly spaced rows and signals `RoBMA_diagnostic_thinning`.
 #'
 #' @param ... Unused.
 #'
@@ -1368,8 +1401,11 @@ as.data.frame.infl.brma <- function(x, row.names = NULL, optional = FALSE,
 
 #' @title Convert VIF Results to a Data Frame
 #'
-#' @description Converts every table displayed by a \code{vif.brma} object to one
-#' component-aware long data frame.
+#' @description Converts every table displayed by a \code{vif.brma} object to
+#' one component-aware long data frame. If every term has one degree of
+#' freedom, the table uses `VIF` and omits the degrees of freedom and adjusted
+#' root. The optional posterior correlation matrix forms a separate component.
+#' Extract draw-level values from `x$samples` directly.
 #'
 #' @param x The `vif.brma` diagnostic result.
 #'

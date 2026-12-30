@@ -16,11 +16,15 @@
 \arguments{
 \item{object}{A fitted meta-analysis.}
 
-\item{posterior_correlation}{Include empirical correlations of fitted
-coefficients.}
+\item{posterior_correlation}{Include empirical correlations of displayed
+location coefficients. Set to \code{FALSE} to compute inflation factors alone
+when the original predictor basis is unavailable
+(\code{BayesTools_design_basis_unavailable}).}
 
-\item{max_samples}{Maximum posterior draws for VIF and known covariance
-diagnostics. Finite budgets below the draw count select evenly spaced rows.}
+\item{max_samples}{Positive integer or \code{Inf}. For VIF this limits the design
+calculations. For leverage and internally standardized residuals it applies
+only to fits with a known sampling covariance matrix. A smaller budget
+selects evenly spaced rows and signals \code{RoBMA_diagnostic_thinning}.}
 
 \item{...}{Unused.}
 
@@ -43,8 +47,10 @@ Each term has a generalized variance inflation factor (GVIF) and
 degrees of freedom \code{df}. For one degree of freedom the GVIF is the VIF. The
 GVIF and its adjusted root \code{GVIF^(1/(2*df))} are averaged separately over
 defined draws. PET and PEESE columns enter on their respective branches. The
-correlation matrix uses all posterior draws. Extract \code{samples} directly for
-draw-level results.
+correlation matrix uses all posterior draws of the displayed location
+coefficients, including factor effects, even when \code{max_samples} limits the
+VIF calculation. It is \code{NULL} for a single coefficient. Extract \code{samples}
+directly for draw-level results.
 
 The generalized VIF of \insertCite{fox1992generalized;textual}{RoBMA}
 describes joint inflation for the columns of one term. The design is weighted

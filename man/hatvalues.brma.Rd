@@ -9,8 +9,10 @@
 \arguments{
 \item{model}{A fitted meta-analysis.}
 
-\item{max_samples}{Maximum posterior draws for VIF and known covariance
-diagnostics. Finite budgets below the draw count select evenly spaced rows.}
+\item{max_samples}{Positive integer or \code{Inf}. For VIF this limits the design
+calculations. For leverage and internally standardized residuals it applies
+only to fits with a known sampling covariance matrix. A smaller budget
+selects evenly spaced rows and signals \code{RoBMA_diagnostic_thinning}.}
 
 \item{...}{Unused.}
 }
@@ -24,8 +26,11 @@ Returns posterior mean leverages, one for each observation.
 }
 \details{
 Requires Gaussian outcomes without selection weights. Each draw
-contributes the diagonal of its generalized least squares projection. PET and
-PEESE terms enter only in their respective branches.
+contributes the diagonal of its generalized least squares projection. PET
+and PEESE terms enter only in their respective branches. Leverage is the
+diagonal after mapping the projection back from the whitened design to the
+observed outcomes. These values describe the fitted design and covariance,
+without a prior penalty.
 }
 \examples{
 \dontrun{

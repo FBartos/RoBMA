@@ -39,9 +39,15 @@ PSIS weights.
 The table includes LOO-PIT (\code{rstudent}) and the covariance
 determinant ratio (\code{cov.r}). For Gaussian fits without selection it also
 includes \code{dffits}, \code{cook.d} and leverage (\code{hat}). Without a known covariance
-matrix, \code{tau.del} gives the deletion-weighted posterior mean of the root mean
-square heterogeneity over the remaining rows. Inspect Pareto diagnostics
-before interpreting large changes.
+matrix, \code{tau.del} gives the deletion-weighted posterior mean of the root
+mean square heterogeneity over the remaining rows. With only one estimate,
+the calculation uses its SD. The covariance ratio uses unexpanded location
+coefficients on the fitted scale. The DFBETAS table uses displayed location
+effects on the original predictor scale. If those coefficients cannot be
+recovered, the combined diagnostic can raise
+\code{BayesTools_design_basis_unavailable}. For coefficient changes on the fitted
+scale, use \code{dfbetas(model, standardized_coefficients = TRUE)} separately.
+Inspect Pareto diagnostics before interpreting large changes.
 }
 \examples{
 \dontrun{
