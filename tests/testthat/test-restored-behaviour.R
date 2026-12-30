@@ -981,6 +981,15 @@ test_that("tests and plots of a name select the quantity that the tables give it
   expect_identical(curves(mv(random = ~ id(0 + u | study), scale = ~ x), "prior", "tau(u)", standardized_coefficients = FALSE), "tau(u)")
   crossed <- mv(random = ~ id(0 + f:g | study), data = transform(d, g = rep(c("a", "b"), each = 4, length.out = 48)))
   expect_equal(prepare_plot(crossed, "prior", "tau(f:g)")$payload$curves$y, prepare_plot(crossed, "prior", "tau")$payload$curves$y)
+  common <- mv(mods = ~ f, random = ~ id(0 + u:f | study), prior_heterogeneity = prior("point", list(.3)), set_contrast_factor_predictors = "meandif")
+  shown <- as.data.frame(summary_heterogeneity(common))
+  expected <- .3 / stats::sd(d$u)
+  expect_equal(shown$Mean[shown$parameter == "tau(u:f)"], expected)
+  expect_equal(shown$Mean[shown$parameter == "tau2(u:f)"], expected^2)
+  expect_equal(unname(unclass(as_draws_matrix(common))[1L, "tau(u:f)"]), expected)
+  for (type in c("prior", "posterior")) {
+    expect_equal(unique(prepare_plot(common, type, "tau(u:f)", standardized_coefficients = FALSE)$payload$spikes$x), expected, info = type)
+  }
   for (term in c("u:f", "poly(x, 2)")) {
     slopes <- mv(random = stats::as.formula(paste("~ id(0 +", term, "| study)")), prior_heterogeneity = prior("point", list(.3)))
     draws <- unclass(as_draws_matrix(slopes))

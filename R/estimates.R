@@ -734,10 +734,11 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   exchangeable <- plan$type == "id" && length(unique(plan$design$terms)) == 1L &&
     any(plan$design$contrast %in% c("meandif", "orthonormal"))
   if (exchangeable) {
-    # Rotations of this subspace represent the same SD parameter.
+    # Rotations of this subspace represent the same SD parameter, for slopes
+    # in the units of their predictor.
     key <- unique(plan$design$terms)
-    result[[paste0("tau(", key, ")")]] <- sqrt(common)
-    result[[paste0("tau2(", key, ")")]] <- common
+    result[[paste0("tau(", key, ")")]] <- sqrt(common) * marginal[, 1L]
+    result[[paste0("tau2(", key, ")")]] <- common * marginal[, 1L]^2
     return(result)
   }
   # Project the coefficient covariance onto one reported SD per
