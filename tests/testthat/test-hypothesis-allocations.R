@@ -86,7 +86,7 @@ test_that("a closed parent leaves the local multiplier defined and the proportio
 test_that("the name of a random effect does not change the meaning of its quantities", {
   d <- data.frame(y = rep(c(.10, -.12, .11, -.10), each = 3L), f = factor(rep(c("a", "b", "c"), 4L)), study = rep(1:4, each = 3L), obs = 1:12)
   rows <- draws <- list()
-  names <- c("trial", "rho_study", "tau_study", "trial: rho", "trial: site")
+  names <- c("trial", "rho_study", "rho(study)", "tau(study)", "trial: rho", "trial: site")
   for (name in names) {
     fit <- BMA.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", random = setNames(list(~ hcs(f | study), ~ 1 | obs), c(name, "obs")),
                   prior_heterogeneity = list(prior("point", list(0)), prior("point", list(.14))), sample = 200L, adapt = 500L,
@@ -103,6 +103,16 @@ test_that("the name of a random effect does not change the meaning of its quanti
   for (name in names[-1L]) {
     expect_identical(rows[[name]], rows$trial)
     expect_equal(draws[[name]], draws$trial)
+  }
+
+  for (name in c("tau(study)", "tau2(study)")) {
+    root <- random_variance_allocation(name, terms = c("study", "obs"), sd = prior("uniform", list(0, .3)))
+    fit <- brma.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", random = list(study = ~ hcs(f | study), obs = ~ 1 | obs),
+                   prior_heterogeneity = prior_random(allocation = root), sample = 200L, adapt = 500L, burnin = 100L, chains = 1L,
+                   convergence_checks = NULL, seed = 35L, silent = TRUE)
+    h <- hypothesis(fit, paste0("`", name, ": ", c("tau_total` > .2", "tau2_total` > .04")), include_probabilities = TRUE)
+    expect_equal(h$prior_prob_alt, rep(1 / 3, 2))
+    expect_equal(h$posterior_prob_alt[1L], h$posterior_prob_alt[2L])
   }
 })
 
