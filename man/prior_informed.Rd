@@ -25,6 +25,14 @@ calibration.
 Create an empirical prior for an effect or heterogeneity.
 }
 \details{
+The van Erp prior on the heterogeneity SD is inverse gamma
+with shape 1 and scale 0.15. The Oosterwijk prior is a Student t with
+location 0.35, scale 0.102 and three degrees of freedom, truncated
+below at zero. For medicine, choose \code{"Cochrane"} or a subfield. Effect
+priors are centered Student t laws. Heterogeneity priors are inverse
+gamma except for risk differences, which use a normal law truncated
+below at zero. Missing calibrations raise \code{BayesTools_informed_unavailable}.
+
 Further details can be found in
 \insertCite{erp2017estimates;textual}{RoBMA},
 \insertCite{gronau2017bayesian;textual}{RoBMA},

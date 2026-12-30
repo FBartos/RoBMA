@@ -17,14 +17,18 @@ prior_ordered(
 
 \item{allocation}{Fixed nonnegative shares summing to one, a Dirichlet prior
 or \code{list(alpha = ...)} with positive concentrations. The default uses a flat
-Dirichlet allocation with dimension determined by the term.}
+Dirichlet allocation with dimension determined by the term. For multiple
+ordered factors use a list named by factor, for example
+\code{list(a = c(.4, .6), b = list(alpha = c(2, 1)))} for two three-level
+factors with cumulative coding.}
 
 \item{contrast}{With \code{"cumulative"} the first level is zero and the total is
 the first-to-last difference. With \code{"cumulative_levels"} the first level also
 receives an increment from a zero baseline.}
 
-\item{id}{Optional single identifier for sharing compatible allocations across
-terms. Each total keeps its own prior.}
+\item{id}{Optional identifier for sharing compatible allocations across
+terms. For several ordered factors supply a named character vector,
+such as \code{c(a = "first", b = "second")}. Each total keeps its own prior.}
 
 \item{prior_weights}{Positive prior model weight.}
 }
@@ -38,6 +42,16 @@ total effect from its allocation across ordered-level increments.
 \details{
 In a fitted model, the total sets the direction and size of the
 change. The nonnegative shares divide that change among successive increments.
+With K levels, cumulative coding has K - 1 increments. Cumulative level
+coding has K increments and the total is the last level's effect relative
+to the baseline preceding the first level.
+
+In an interaction of ordered factors, each slice has one total and a
+separate allocation per ordered factor. Multiply the total by the product
+of the corresponding shares to obtain an increment coefficient. Other
+factors in a mixed interaction keep their own coding. A contrast needing
+partial allocations from several ordered factors can be unavailable for
+prior projection even when the term can be fitted.
 }
 \seealso{
 \code{\link[BayesTools:structured-laws]{BayesTools::prior_ordered()}}

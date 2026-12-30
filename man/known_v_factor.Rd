@@ -30,7 +30,12 @@ The resulting covariance must satisfy the requirements of \code{\link[=brma.mv]{
 
 Supply one loading row per original estimate before subsetting. The analysis
 constructs the covariance matrix and selects the retained rows on both axes.
-The resulting sampling variances must be positive for fitting. For new
+The resulting sampling variances must be positive for fitting. Overlap
+between samples or a shared control arm can induce nonzero loadings on
+the same column. The covariance of two different rows is the inner
+product of their loading vectors. A list of square matrices supplied
+directly as \code{V} instead places them in order along the diagonal, with
+zero covariance between blocks. For new
 sampling-dependent predictions, align \code{V_new} with the rows of \code{newdata}.
 }
 \examples{
