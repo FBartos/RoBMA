@@ -170,6 +170,41 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 # coefficient shifts the mean but contributes no column to the Gaussian
 # integral. The factorization below has dimension equal to the number of
 # uncertain coefficients, irrespective of the number of studies.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Gaussian evidence conditional on heterogeneity
+#'
+#' Integrate the location coefficients of one model state.
+#'
+#' @section Model and estimand of the coefficient integral:
+#' Given \eqn{\tau}, let \eqn{y\mid\beta\sim N(X\beta,D^2)} with
+#' \eqn{D_{ii}=\sqrt{\mathrm{se}_i^2+\tau^2}}. Independent normal and point
+#' priors give \eqn{\beta=m+Sz}, with `means` \eqn{m}, one scaled unit
+#' column in \eqn{S} per uncertain coefficient and \eqn{z\sim N_k(0,I)}.
+#' The returned function evaluates \eqn{\log p(y\mid\tau)}.
+#'
+#' @section Derivation:
+#' 1. `residual` is \eqn{y-Xm}, `loading` is \eqn{XS}. Set
+#'    \eqn{b=D^{-1}(y-Xm)}, \eqn{U=D^{-1}XS} (`u`).
+#'    Standardizing the observations contributes \eqn{-\sum_i\log D_{ii}}.
+#' 2. With \eqn{A=I+U^\top U} and `center` \eqn{c=A^{-1}U^\top b}, expand
+#' \deqn{\|b-Uz\|^2+\|z\|^2=(z-c)^\top A(z-c)+\|b-Uc\|^2+\|c\|^2.}
+#' 3. Integrating the first term in the exponent supplies
+#'    \eqn{(2\pi)^{k/2}|A|^{-1/2}}. The prior constant cancels the power
+#'    of \eqn{2\pi}. With `factor` \eqn{R^\top R=A} and `rss` the last
+#'    two squared norms, the log density is
+#' \deqn{-\tfrac12(n\log(2\pi)+\mathrm{rss})-\sum_i\log D_{ii}-\sum_j\log R_{jj}.}
+#'
+#' @section What must not change:
+#' Points shift the mean without contributing integration axes. With no
+#' free coefficients the normalized independent log densities suffice.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m7.R` and `tests/testthat/test-evidence.R`
+#' @noRd
 .gaussian_evidence <- function(y, se, design, coefficients) {
   normal <- vapply(coefficients, function(law) {
     if (law$distribution == "point") return(FALSE)
@@ -229,6 +264,40 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   sort(unique(cuts))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Evidence averaged over the heterogeneity SD
+#'
+#' `.heterogeneity_grid()` partitions the prior support for quadrature.
+#'
+#' @section Model and estimand of the scale integral:
+#' Given the log coefficient integral \eqn{\ell(t)} from `.gaussian_evidence()`
+#' and proper SD law \eqn{P}, return \eqn{\log\int e^{\ell(t)}\,dP(t)}.
+#' For a point at \eqn{t_0}, including zero, this is \eqn{\ell(t_0)}.
+#'
+#' @section Derivation:
+#' 1. For a density \eqn{p}, ask `BayesTools::bt_quantile()` for probabilities
+#'    0.001, 0.5 and 0.999 of `law`. Substitute \eqn{t=ux} with median
+#'    `unit` \eqn{u}. `BayesTools::bt_log_density()` takes `law` and `tau`.
+#'    The log integrand including the Jacobian is
+#' \deqn{k(x)=\ell(ux)+\log p(ux)+\log u.}
+#' 2. Split at prior and data scales. Expand distances from the median by
+#'    factors of four and subdivide finite positive gaps on a log scale.
+#'    Search near the highest finite pilot value for an additional cut.
+#' 3. For `shift` \eqn{a} near the peak, sum `integrate` results
+#'    \eqn{I_j=\int_{x_j}^{x_{j+1}}\exp(k(x)-a)\,dx}. Return
+#'    \eqn{a+\log\sum_j I_j}. Require positive finite `total` and summed
+#'    estimated absolute error at most \eqn{10^{-6}} times `total`.
+#'
+#' @section What must not change:
+#' Include both tails. Pilot quantiles choose intervals, never prior limits.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-evidence.R`
+#' @noRd
 .integrate_heterogeneity <- function(likelihood, law, y, se) {
   if (law$lower < 0) .unsupported("Marginal likelihood with negative heterogeneity support")
   if (law$distribution == "point") return(likelihood(law$parameters$location))
@@ -293,6 +362,36 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   identical(names(model$priors), c(ids, "tau"))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Evidence at specified gates and mixture choices
+#'
+#' Resolve the laws conditional on a model state.
+#'
+#' @section Model and estimand of the Gaussian state evidence:
+#' For gate assignments \eqn{g} and any specified mixture labels, let
+#' \eqn{p_c} be the conditional probabilities of the remaining components.
+#' The target is \eqn{\log\sum_c p_c\,p(y\mid g,c)}.
+#'
+#' @section Derivation:
+#' 1. Substitute `nulls` for every ID in an inactive group and select any
+#'    specified `mix_choice`. The probabilities of fixed labels belong outside.
+#' 2. A constant multiplier \eqn{d_j} gives \eqn{x_j(d_j\beta_j)=(d_j x_j)\beta_j}.
+#'    Scale `design`, keeping the prior coordinate and its original measure.
+#' 3. `BayesTools::bt_components()` takes the resolved `laws`. For each
+#'    returned branch add its log probability to `.integrate_heterogeneity()`
+#'    applied to `.gaussian_evidence()`. Sum exponentials relative to their maximum.
+#'
+#' @section What must not change:
+#' The direct calculation requires constant multipliers and eligible coefficient
+#' priors. A stochastic multiplier remains part of the joint bridge.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-evidence.R` and `tests/testthat/test-milestone6-product-bridge.R`
+#' @noRd
 .gaussian_state_log_evidence <- function(analysis, gate_on, mix_choice = NULL) {
   model <- analysis$fit$model
   ids <- analysis$design$ids
@@ -330,6 +429,37 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   max(component) + log(sum(exp(component - max(component))))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Evidence across Gaussian inclusion states
+#'
+#' Average with the declared prior gate probabilities.
+#'
+#' @section Model and estimand of the model-averaged normalizing constant:
+#' For independent binary gates \eqn{g_j} with prior probabilities
+#' \eqn{\pi_j} and state evidence \eqn{Z_g=p(y\mid g)}, the evidence is
+#' \deqn{Z=\sum_g Z_g p_g,\qquad p_g=\prod_j\pi_j^{g_j}(1-\pi_j)^{1-g_j}.}
+#'
+#' @section Derivation:
+#' 1. Enumerate bit patterns for up to eight gates. For each pattern
+#'    add the selected log probabilities to `.gaussian_state_log_evidence()`.
+#' 2. With `terms` \eqn{t_g=\log Z_g+\log p_g} and `peak` \eqn{a=\max_g t_g},
+#'    return \eqn{\log Z=a+\log\sum_g\exp(t_g-a)}.
+#' 3. The same masses imply \eqn{P(g_j=1\mid y)=\sum_{g:g_j=1}e^{t_g}/Z}.
+#'    Dividing its odds by \eqn{\pi_j/(1-\pi_j)} defines inclusion evidence
+#'    for a nondegenerate gate. This function returns only log evidence.
+#'    Posterior tables estimate inclusion from the fitted events in `.new_analysis()`.
+#'
+#' @section What must not change:
+#' Count each shared gate once, including states absent from the sample.
+#' Posterior frequencies are not prior model weights.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m7.R` and `tests/testthat/test-milestone6-product-bridge.R`
+#' @noRd
 .log_evidence <- function(analysis) {
   if ((!is.null(analysis$family) && analysis$family != "normal") || !is.null(analysis$bias) ||
       !is.null(analysis$scale) || !is.null(analysis$V) || !is.null(analysis$weights) ||
@@ -362,6 +492,43 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 # successive ratios of tail masses are independent Betas, even when two
 # observed intervals share the same local publication weight or when a
 # coarse/fine pair uses the nested weight parameterization.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior coordinates for a publication branch
+#'
+#' `.bias_bridge_spec()` collects these laws and the branch probabilities.
+#'
+#' @section Model and estimand of the publication prior in the bridge:
+#' Conditional on branch `j`, retain only the continuous coordinates of
+#' that mechanism. Inactive slopes are zero. With no selection the weights
+#' are one. In selection branches each local weight can govern several bins.
+#'
+#' @section Derivation:
+#' 1. Keep the active PET or PEESE law. For selection, `map` identifies
+#'    each global bin's local index. Fixed weights contribute no coordinates.
+#'    Independent weights retain their specified raw or log prior scale
+#'    with the reference weight fixed to one.
+#' 2. For cumulative weights let \eqn{D\sim\mathrm{Dirichlet}(\alpha_1,\ldots,\alpha_K)}
+#'    and \eqn{\omega_k=\sum_{j=k}^K D_j}. Set
+#'    \eqn{r_k=\omega_{k+1}/\omega_k}, so \eqn{\omega_1=1} and
+#'    \eqn{D_k=(1-r_k)\prod_{l<k}r_l} for \eqn{k<K}.
+#' 3. The derivative of the first \eqn{K-1} masses with respect to the ratios
+#'    is lower triangular with diagonal \eqn{-\omega_k}. Multiplying the
+#'    Dirichlet density by \eqn{\prod_{k<K}\omega_k} yields
+#' \deqn{\prod_{k<K}\frac{r_k^{A_{k+1}-1}(1-r_k)^{\alpha_k-1}}{B(A_{k+1},\alpha_k)},\qquad A_j=\sum_{l=j}^K\alpha_l.}
+#'    The beta constants telescope to the Dirichlet constant. Pass each
+#'    shape pair in this order to `BayesTools::prior()`.
+#'
+#' @section What must not change:
+#' Use the marginal law of the chosen mechanism even when fitting coupled
+#' nested partitions. Do not assign multiple priors to repeated bins.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/m7.wl` and `tests/testthat/test-maths-m7.R` and `tests/testthat/test-milestone6-product-bridge.R`
+#' @noRd
 .bias_branch_spec <- function(a, j) {
   b <- a$bias
   mechanism <- b$branches[[j]]
@@ -441,6 +608,36 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   list(branches = plans, prior = b$prior, multi = TRUE)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Recover prior-scale publication draws
+#'
+#' Select posterior coordinates for one active publication mechanism.
+#'
+#' @section Model and estimand of the bridge input coordinates:
+#' Under `.bias_branch_spec()` the target sample consists of the active slope,
+#' independent weight coordinates, or independent beta ratios, in chain order.
+#'
+#' @section Derivation:
+#' 1. Select one representative per local bin via `plan$local`. Drop the
+#'    leading unit weight. Divide consecutive cumulative weights or take
+#'    \eqn{\log\omega_j} only for independent log-weight priors.
+#' 2. For monitored odds use the original `chains_raw` rows and mark
+#'    `logits`. A logit \eqn{z} of a ratio \eqn{r} has
+#'    \eqn{dr/dz=r(1-r)}. `BayesTools::bt_bridge()` receives that designation
+#'    and the beta law. A prior specified on log weight is already in its
+#'    integration coordinate.
+#'
+#' @section What must not change:
+#' Avoid recovering extreme logits from rounded probabilities. Keep constants
+#' outside the proposal covariance.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-milestone6-product-bridge.R`
+#' @noRd
 .bias_bridge_coordinates <- function(draws, plan, chains_raw = NULL, rows = NULL) {
   if (!length(plan$laws)) {
     return(list(laws = list(), values = matrix(numeric(0), nrow(draws), 0L),
@@ -504,6 +701,37 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   if (isTRUE(a$parallel)) RoBMA.get_option("max_cores") else 1L
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Joint factor at a bridge proposal
+#'
+#' Return a batch callback and its one-row equivalent via `.bridge_callback()`.
+#'
+#' @section Model and estimand of the domain part of the bridge target:
+#' At a proposed state and physical coordinates evaluate the fitted joint
+#' log likelihood, integrating the ordinary Gaussian cluster effect when
+#' applicable. For the Jeffreys SD law \eqn{h/\tau} include \eqn{\log h}
+#' because the bridge prior supplies only \eqn{1/\tau}.
+#'
+#' @section Derivation:
+#' 1. Reconstruct local cumulative weights as \eqn{\omega_k=\prod_{l<k}r_l}
+#'    or exponentiate proposed independent log weights. Expand through `map`.
+#'    This evaluates a likelihood and adds no change-of-variable factor.
+#' 2. If `.integrated_cluster()` holds, sum `.cluster_terms()` over whole
+#'    clusters. Otherwise `.joint_log_lik()` uses the proposal's count
+#'    auxiliaries, retained selection coordinates or joint Gaussian covariance.
+#' 3. Add `.jeffreys_factor()` once where required. The callback uses `spec`
+#'    and proposal rows, without borrowing latent values from stored draws.
+#'
+#' @section What must not change:
+#' No sum of estimate-deletion scores can replace a dependent joint factor.
+#'
+#' @section Decisions:
+#' `2026-10-26-weighted-cluster-loo`
+#'
+#' @section Checks:
+#' `tests/testthat/test-evidence.R` and `tests/testthat/test-jeffreys.R`
+#' @noRd
 .bridge_likelihood <- function(a, spec, workers = 1L) {
   force(spec)
   threads <- if (workers > 1L) 1L else .selection_threads(a)
@@ -552,6 +780,41 @@ add_loo <- function(object, ...) UseMethod("add_loo")
   as.integer(x)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Bind the fitted model to joint evidence estimation
+#'
+#' Pass the domain likelihood, auxiliary status and publication states to BayesTools.
+#'
+#' @section Model and estimand of the bridge evidence:
+#' For discrete state \eqn{j}, free coordinates \eqn{t} and their conditional
+#' prior \eqn{P_j}, average the joint factor with the prior state masses
+#' \deqn{Z=\sum_j p_j\int L_j(y\mid t)\,dP_j(t).}
+#' Case powers define the fitted factor. An improper prior leaves an arbitrary
+#' multiplicative constant, which must cancel in an admissible comparison.
+#'
+#' @section Derivation:
+#' 1. Use `.bias_bridge_coordinates()` as `extra` for a single mechanism
+#'    or per state under `discrete` with branch labels and log prior masses.
+#'    The fitted model already declares its gates and mixtures.
+#' 2. List analytically integrated cluster auxiliaries in `integrated_auxiliary`.
+#'    Keep the count effects and midpoint priors. For eligible Gaussian states
+#'    without bias offer `.gaussian_state_log_evidence()` conditional on the
+#'    proposed gates and components.
+#' 3. Pass `fit`, `.bridge_likelihood()`, those declarations, seed and bridge
+#'    controls to `BayesTools::bt_bridge()`. Retain the log result, bridge
+#'    and diagnostics. Attach flat coefficient design columns for unit checks.
+#'
+#' @section What must not change:
+#' A fully fixed state needs just its normalized likelihood. A state-specific
+#' integral excludes the prior probability of the state itself.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-milestone6-product-bridge.R` and `tests/testthat/test-evidence.R`
+#' @noRd
 .bridge_estimate <- function(a, parallel, cores, repetitions, method, maxiter, silent) {
   spec <- .bias_bridge_spec(a)
   is_product <- length(a$fit$model$gates) > 0L || length(a$fit$model$mixtures) > 0L ||
@@ -622,6 +885,29 @@ add_loo <- function(object, ...) UseMethod("add_loo")
        diagnostics = result[setdiff(names(result), c("bridge", "logml"))])
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Reported log evidence
+#'
+#' Retrieve the summary on the natural log scale.
+#'
+#' @section Model and estimand of the reported log marginal likelihood:
+#' For the joint evidence \eqn{Z} of `.bridge_estimate()` return an estimate
+#' of \eqn{\log Z}. Repeated bridges report the median of the log estimates.
+#'
+#' @section Derivation:
+#' Pass the stored bridge to `BayesTools::logml()`, otherwise use the stored
+#' value or compute `.log_evidence()` if the model permits it.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-evidence.R`
+#' @name logml.brma
+#' @noRd
+NULL
+
 #' @title Log Marginal Likelihood for brma Objects
 #'
 #' @description Obtain the natural logarithm of the marginal likelihood.
@@ -674,6 +960,29 @@ logml.brma <- function(x, ...) {
   if (!is.null(cached)) return(cached)
   .log_evidence(analysis)
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Store fitted-model evidence
+#'
+#' Keep the target and calculation settings together.
+#'
+#' @section Model and estimand of the attached evidence:
+#' For the fitted likelihood and prior, store \eqn{\log\int L(y\mid t)\,dP(t)}
+#' including discrete model states and likelihood powers.
+#'
+#' @section Derivation:
+#' Use `.log_evidence()` for deterministic quadrature or `.bridge_estimate()`
+#' for the normal and warp3 methods. Store controls for `.refresh_evidence()`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-evidence.R`
+#' @name add_marglik.brma
+#' @noRd
+NULL
 
 #' @rdname add_marglik.brma
 #' @method add_marglik brma
@@ -747,6 +1056,38 @@ bridge_sampler.brma <- function(samples, ...) {
   result
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Recompute saved results after chain extension
+#'
+#' Preserve the original choice of unit, controls and reporting mechanism.
+#'
+#' @section Model and estimand of the refreshed diagnostics:
+#' For the same model and observations use the new posterior population.
+#' For deleted unit \eqn{D}, raw importance ratios on retained coordinates
+#' are \eqn{r_s=\exp(-\ell_{sD})} from `log_lik.brma()`. Joint evidence
+#' retains all observations.
+#'
+#' @section Derivation:
+#' 1. Bayes' formula cancels the common prior and retained factors. Normalize
+#'    smoothed ratios for LOO. A constant column has weights \eqn{1/S}
+#'    for \eqn{S} draws. Call `add_loo()` or `add_waic()` with each stored
+#'    unit and its own controls. Only LOO uses the importance ratios.
+#' 2. Call `add_marglik()` with the recorded evidence controls when needed.
+#'    `.refresh_sensitivity()` separately re-evaluates the effect of normalizing
+#'    after integrating retained Gaussian sources. For pre-selection contexts
+#'    \eqn{u}, reporting mass \eqn{W(u)} then tilts their law by \eqn{W(u)/E W}.
+#'
+#' @section What must not change:
+#' Reconstruct integrated effects conditional on retained outcomes before
+#' using them with deletion weights. Extending chains does not delete data.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-evidence.R`
+#' @noRd
 .refresh_evidence <- function(fresh, results) {
   for (key in intersect(c("loo", "waic", "loo_cluster", "waic_cluster"), names(results))) {
     method <- if (startsWith(key, "loo")) add_loo else add_waic
