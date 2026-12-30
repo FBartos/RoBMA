@@ -1,0 +1,124 @@
+test_that("both correlation roots and the inverse share recover the dense covariance", {
+  original <- function(u, r, shift) {
+    D <- diag(sqrt(c(u, 1 - u)))
+    R <- matrix(c(1, r, r, 1), 2)
+    B <- rbind(c(1, shift), c(0, 1))
+    stats::cov2cor(B %*% D %*% R %*% D %*% t(B))[1, 2]
+  }
+  derivative <- function(f, x) (f(x + 1e-6) - f(x - 1e-6)) / 2e-6
+  u <- .2
+  for (shift in c(-.8, .8)) {
+    y <- sign(shift) * .9
+    f <- function(r) original(u, r, shift)
+    t <- shift * sqrt((1 - u) / u)
+    for (up in c(FALSE, TRUE)) {
+      interval <- if (up) c(-1/t, sign(shift)) else c(-sign(shift), -1/t)
+      r <- stats::uniroot(function(x) f(x) - y, sort(interval), tol = 1e-12)$root
+      root <- .correlation_root(y, t, up)
+      expect_equal(root$value, r, tolerance = 1e-9)
+      expect_equal(exp(root$log_jacobian), 1 / abs(derivative(f, r)), tolerance = 1e-6)
+      inv <- .rotation_inverse(y, r, shift)
+      expect_equal(inv$value, u, tolerance = 1e-9)
+      g <- function(v) original(v, r, shift)
+      expect_equal(exp(inv$log_jacobian), 1 / abs(derivative(g, u)), tolerance = 1e-6)
+    }
+  }
+})
+
+test_that("projected variance has the second moment of the dense quadratic form", {
+  w <- c(.6, -.8)
+  # Independent uniform share and correlation. A two-point Gauss rule
+  # integrates the squared quadratic form in r exactly.
+  second <- function(u) {
+    D <- diag(sqrt(c(u, 1 - u)))
+    mean(vapply(c(-1, 1) / sqrt(3), function(r) {
+      R <- matrix(c(1, r, r, 1), 2)
+      drop(w %*% D %*% R %*% D %*% w)^2
+    }, 0))
+  }
+  ref <- stats::integrate(Vectorize(second), 0, 1, rel.tol = 1e-10)$value
+  law <- list(a = w[1], b = w[2], share = prior("beta", list(1, 1)),
+              correlation = prior("uniform", list(-1, 1)))
+  got <- stats::integrate(function(q) q^2 * .direction_density(law, q),
+                          0, 1, rel.tol = 1e-8)$value
+  expect_equal(got, ref, tolerance = 1e-7)
+})
+
+test_that("nested SD probabilities agree with integrating independent fractions", {
+  # Y = 2 sqrt(U V), U uniform, V beta(3, 1). Integrate U first.
+  x <- .8
+  low <- (x / 2)^2
+  cdf <- low^3 + stats::integrate(function(v) 3*v^2 * low/v, low, 1)$value
+  pdf <- stats::integrate(function(v) 3*v^2 * x/(2*v), low, 1)$value
+  s <- list(shift = 2, slope = 0, split = list(law = prior("uniform", list(0, 1)), reverse = FALSE),
+            secondary = list(law = prior("beta", list(3, 1)), reverse = FALSE))
+  shapes <- list(alpha = c(1, 3), beta = c(1, 1))
+  got <- .beta_product_probability(s, shapes, x)
+  fallback <- .secondary_probability(s, x)
+  for (p in list(got, fallback)) {
+    expect_equal(p$below, cdf, tolerance = 1e-6)
+    expect_equal(p$above, 1 - cdf, tolerance = 1e-6)
+    expect_equal(p$density, pdf, tolerance = 1e-6)
+  }
+  # Now let T be uniform on [1,2]. Integrate over T using the CDF
+  # of the product of two uniforms, z (1 - log z).
+  s$law <- prior("uniform", list(1, 2))
+  s$shift <- 0
+  s$slope <- 1
+  s$secondary <- s$split
+  shapes$alpha <- c(1, 1)
+  ref <- function(y) stats::integrate(function(t) {
+    z <- (y/t)^2
+    z * (1 - log(z))
+  }, 1, 2)$value
+  p <- .beta_product_probability(s, shapes, x)
+  expect_equal(p$below, ref(x), tolerance = 1e-6)
+  expect_equal(p$density, (ref(x + 1e-5) - ref(x - 1e-5))/2e-5, tolerance = 1e-6)
+  expect_equal(.beta_product_scale_upper_density(prior("beta", list(.5, 1)), -1, 2, 1, .5),
+               pi/4, tolerance = 1e-10)
+})
+
+test_that("a replaced share preserves outside and within-group variance", {
+  ids <- c("a", "b", "c")
+  sticks <- matrix(c(.2, .5, .25), 1, dimnames = list(NULL, ids))
+  split <- .allocation_share(list(ids = ids, alpha = 1:4, order = 1:4), c(2, 4), 2:4)
+  changed <- .replace_share(sticks, 1, split, .35)
+  # Original components .2, .4, .1, .3. Only .8 is reallocated.
+  a <- changed[1, 1]
+  b <- (1-a) * changed[1, 2]
+  c3 <- (1-a-b) * changed[1, 3]
+  expect_equal(unname(c(a, b, c3, 1-a-b-c3)), c(.2, .16, .52, .12))
+  expect_equal(split$law$parameters$alpha, 6)
+  expect_equal(split$law$parameters$beta, 3)
+})
+
+test_that("log slope and random coefficient projections integrate their defining laws", {
+  # Condition on the uniform root, leaving a lognormal distribution.
+  x <- .7
+  p <- .scale_shift_law_prob(prior("uniform", list(.3, 1.3)), -.2, .4, x)
+  ref <- function(fun) stats::integrate(function(t) fun(x, log(t) - .2, .4), .3, 1.3)$value
+  expect_equal(p[["below"]], ref(stats::plnorm), tolerance = 1e-7)
+  expect_equal(p[["density"]], ref(stats::dlnorm), tolerance = 1e-7)
+  a <- list(priors = list(a = prior("normal", list(.2, .4)), b = prior("normal", list(.1, .7)),
+                          s = prior("uniform", list(1, 2))))
+  law <- .dynamic_prior(a, c(a = 2, b = -1), c(b = "s"))
+  # At fixed B the product S B is uniform between B and 2 B.
+  at_b <- function(b) {
+    y <- stats::pnorm(x + 2*b, .4, .8) - stats::pnorm(x + b, .4, .8)
+    ifelse(b == 0, stats::dnorm(x, .4, .8), y/b) * stats::dnorm(b, .1, .7)
+  }
+  expected <- stats::integrate(at_b, -Inf, Inf, rel.tol = 1e-9)$value
+  expect_equal(.prior_pdf(law, x), expected, tolerance = 1e-7)
+})
+
+test_that("the displayed curve retains its continuous mass under exponentiation", {
+  smooth <- list(.prior_component(prior("normal", list(0, 1)), .3, -2),
+                 .prior_component(prior("normal", list(0, 2)), .4))
+  parts <- c(smooth, list(.prior_component(prior("point", list(0)), .3)))
+  out <- .prior_density_parts(parts, "x", 51L, "exp", c(-2, 2))
+  expect_equal(out$curves$y, .7 * stats::dlnorm(out$curves$x, 0, 2))
+  expect_equal(out$spikes$mass, .3)
+  expect_equal(out$spikes$x, 1)
+  q <- .prior_quantiles_of(smooth, "x", seq(-9, 9, by = .001))
+  expect_equal(q$q75, stats::qnorm(.75, 0, 2), tolerance = 1e-6)
+})
