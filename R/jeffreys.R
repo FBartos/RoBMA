@@ -238,8 +238,8 @@
 
 # The slopes of the scale with different spaces of the random effects: values
 # without a special relation, and the ones with a prior probability. The former
-# change the scale of the estimates in 'rows' by a similar factor in any units:
-# of all these estimates in the odd sets, and in one study in the even sets.
+# change the scale of the estimates in 'rows' by a similar factor in any units,
+# and there are several sets of them.
 .scale_states <- function(spec, limit = 1024, rows = NULL, set = 1L) {
   ids <- spec$scale$ids[-1L]
   if (!length(ids)) return(list(numeric()))
@@ -247,13 +247,7 @@
   # the sines of integers have no linear relation with rational coefficients
   generic <- sin(seq_along(ids)) / pmax(1, apply(abs(spec$scale$matrix[, -1L, drop = FALSE]), 2L, max))
   if (!is.null(rows)) {
-    range <- apply(spec$scale$matrix[rows, -1L, drop = FALSE], 2L, function(z) {
-      if (set %% 2 == 0) {
-        within <- vapply(.dependency_blocks(spec$V), function(block) if (any(block %in% rows)) diff(range(z[rows %in% block])) else 0, 0)
-        if (any(within > 0)) return(min(within[within > 0]))
-      }
-      diff(range(z))
-    })
+    range <- apply(spec$scale$matrix[rows, -1L, drop = FALSE], 2L, function(z) diff(range(z)))
     generic <- (.75 + .25 * sin(seq_along(ids) + (set - 1) * length(ids))) / ifelse(range > 0, range, 1)
   }
   values <- function(law, j) c(if (.continuous_law(law)) generic[j], .atoms(law))
@@ -415,10 +409,10 @@
   bias <- identical(target$component, "bias")
   if (isTRUE(a$mv$singular) && (bias || is.null(target$cases))) {
     weights <- if (bias) setNames(1, names(target$weights)[1L]) else target$weights[target$weights != 0]
-    result <- .redundancy(a, list(weights = weights, value = value))
-    message <- "because the sampling covariance is singular and the estimates satisfy the null hypothesis without heterogeneity."
-    if (result == "improper") .invalid(paste("The Bayes factor is not defined. The posterior of the null hypothesis is improper,", message))
-    if (result == "uncertain") return(paste("The posterior of the null hypothesis can be improper,", message))
+    if (.improper_redundancy(a, list(weights = weights, value = value))) {
+      .invalid(paste("The Bayes factor is not defined. The posterior of the null hypothesis is improper, because the sampling covariance is singular",
+                     "and the estimates satisfy the null hypothesis without heterogeneity."))
+    }
   }
   if (!.jeffreys_tau(a)) return(invisible(NULL))
   weights <- target$weights[target$weights != 0]

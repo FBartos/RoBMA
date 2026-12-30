@@ -554,9 +554,10 @@
     }
   }
   if (!length(x)) .density_stop("No continuous draws under the requested event.")
-  warnings <- as.character(.check_point_null(a, target, z, threshold))
+  .check_point_null(a, target, z, threshold)
   diagnostics <- NULL
   log_density <- NULL
+  warnings <- character()
   if (method %in% c("qCMDE", "IWMDE")) {
     estimate <- .ordinate_result(a, target, z, threshold, method, control, label,
                                  variance_scale = variance_zero)

@@ -15,7 +15,6 @@ test_that("redundant estimates are refused if the posterior is improper and give
   }
   refused <- function(...) expect_error(declare(...), "posterior is improper", class = "RoBMA_input_error")
   warned <- function(...) expect_warning(expect_s3_class(declare(...), "only_priors.brma"), "redundant", class = "RoBMA_redundant_warning")
-  accepted <- function(...) expect_no_warning(expect_s3_class(declare(...), "only_priors.brma"))
   normal <- half("normal", list(0, .5))
   refused(prior_heterogeneity = normal)
   refused(prior_heterogeneity = normal, mods = ~ 0 + b + c)
@@ -33,13 +32,13 @@ test_that("redundant estimates are refused if the posterior is improper and give
   # rounded estimates
   warned(prior_heterogeneity = normal, y = round(d$y * 1.111, 2))
   # the effect explains the constraint of a single study unless it is excluded
-  accepted(prior_heterogeneity = normal, rows = 1:3)
+  warned(prior_heterogeneity = normal, rows = 1:3)
   refused(prior_heterogeneity = normal, prior_heterogeneity_null = NULL, rows = 1:3, f = BMA.mv)
-  accepted(prior_heterogeneity = normal, prior_heterogeneity_null = NULL, prior_effect_null = prior("normal", list(0, .1)), rows = 1:3, f = BMA.mv)
-  # without the redundant estimates, or with estimates that are not redundant
-  accepted(prior_heterogeneity = normal, rows = c(1, 2, 4, 5))
+  warned(prior_heterogeneity = normal, prior_heterogeneity_null = NULL, prior_effect_null = prior("normal", list(0, .1)), rows = 1:3, f = BMA.mv)
+  # without the redundant estimates, or with estimates that do not satisfy the constraints
+  expect_no_warning(declare(prior_heterogeneity = normal, rows = c(1, 2, 4, 5)))
   different <- d$y + c(0, 0, .3, 0, 0, 0)
-  accepted(prior_heterogeneity = normal, y = different)
+  warned(prior_heterogeneity = normal, y = different)
   # the random effect of a study does not separate duplicated estimates
   duplicated <- function(random, ..., yi = c(.1, .1, .3, .2), f = brma.mv) {
     f(yi = yi, V = kronecker(diag(c(.02, .03)), matrix(c(1, 1, 1, 1), 2)) + diag(c(0, 0, .01, .01)),
@@ -70,7 +69,7 @@ test_that("redundant estimates are refused if the posterior is improper and give
   refused(prior_effect = flat, prior_heterogeneity = scale)
   refused(prior_effect = flat, prior_heterogeneity = scale, rows = 1:3)
   refused(prior_effect = prior("normal", list(0, 1), list(0, Inf)), prior_heterogeneity = scale, rows = 1:3)
-  accepted(prior_effect = flat, prior_heterogeneity = scale, y = different)
+  warned(prior_effect = flat, prior_heterogeneity = scale, y = different)
 
   # every publication bias model is checked on its own
   V <- d$V * rep(c(1, 2), each = 3)
@@ -78,14 +77,14 @@ test_that("redundant estimates are refused if the posterior is improper and give
   for (type in c("PP", "PSMA")) {
     average(refused, prior_effect_null = NULL, prior_heterogeneity = normal, model_type = type)
     average(refused, prior_heterogeneity = normal, model_type = type, y = d$y + c(0, .2, 0, 0, .2, 0))
-    average(accepted, prior_heterogeneity = normal, model_type = type, y = different)
+    average(warned, prior_heterogeneity = normal, model_type = type, y = different)
   }
-  accepted(prior_heterogeneity = normal, V = V, f = bPET.mv)
+  warned(prior_heterogeneity = normal, V = V, f = bPET.mv)
   # a value of the effect with a prior probability
   zero <- prior("point", list(0))
   slab <- prior("normal", list(0, 1))
   refused(prior_effect = list(slab, zero), prior_effect_null = NULL, prior_heterogeneity = normal, prior_heterogeneity_null = NULL, rows = 1:5, f = BMA.mv)
-  accepted(prior_effect = slab, prior_heterogeneity = normal, rows = 1:5)
+  warned(prior_effect = slab, prior_heterogeneity = normal, rows = 1:5)
   # the coefficients of a factor are included together
   arms <- c(d$y[1:3], d$y[1:3] + .1 * c(1, 1, 1), d$y[1:3] + c(0, 0, .3))
   factors <- function(cond, y, ...) {
@@ -108,15 +107,15 @@ test_that("redundant estimates are refused if the posterior is improper and give
   refused(prior_effect = slab, prior_heterogeneity = normal, y = outside)
   warned(prior_effect = normal, prior_heterogeneity = normal, y = outside)
   warned(prior_effect = prior("moment", list(.5)), prior_heterogeneity = normal)
-  expect_warning(declare(prior_effect = normal, prior_heterogeneity = scale, y = outside, rows = 1:3), class = "RoBMA_improper_warning")
+  expect_warning(declare(prior_effect = normal, prior_heterogeneity = scale, y = outside, rows = 1:3), class = "RoBMA_redundant_warning")
   # a slope that is multiplied by the heterogeneity vanishes
   multiplied <- slab
   attr(multiplied, "multiply_by") <- "tau"
   refused(prior_heterogeneity = normal, V = V, mods = ~ b, prior_mods = list(b = multiplied))
   # correlated random effects
   d$data$a <- rep(c(0, 1, 0), 2)
-  accepted(prior_heterogeneity = normal, random = ~ us(1 + a | study), rows = 1:5)
-  accepted(prior_heterogeneity = normal, random = ~ us(1 + a | study), y = different)
+  warned(prior_heterogeneity = normal, random = ~ us(1 + a | study), rows = 1:5)
+  warned(prior_heterogeneity = normal, random = ~ us(1 + a | study), y = different)
 })
 
 test_that("the size of the random effects of other studies does not make a study redundant", {
@@ -186,6 +185,7 @@ test_that("the check of redundant estimates does not depend on units, rounding, 
     brma.mv(yi = y, V = V, data = data, random = random, measure = "GEN", prior_unit_information_sd = 1, prior_heterogeneity = normal,
             only_priors = TRUE, silent = TRUE, ...)
   }
+  warned <- function(...) expect_warning(declare(...), "redundant", class = "RoBMA_redundant_warning")
   joined <- function(V, others) {
     W <- diag(.04, nrow(V) + others)
     W[seq_len(nrow(V)), seq_len(nrow(V))] <- V
@@ -210,9 +210,8 @@ test_that("the check of redundant estimates does not depend on units, rounding, 
   V <- joined(cycle %*% diag(1 / c(40, 75, 75, 60)) %*% t(cycle), 4)
   d <- data.frame(study = c(rep(1, 4), 2:5), x = rep(0:1, 4), z = rep(0:1, each = 2, 2), dose = c(10, 11, 12, 11, 0, 50, 100, 150))
   y <- c(.1, .4, .2, .3, .1, .2, .3, .4)
-  for (scale in list(~ dose + x + z, ~ x + z + dose, ~ I(dose / 1000), ~ I(dose + 2000))) {
-    expect_no_warning(declare(y, V, d, ~ 1 | study, scale = scale))
-    expect_no_warning(declare(y, V, d, ~ 1 | study, scale = scale, standardize_continuous_predictors = FALSE))
+  for (scale in list(~ dose + x + z, ~ x + z + dose, ~ I(dose / 1000), ~ I(dose + 2000))) for (standardize in c(TRUE, FALSE)) {
+    warned(y, V, d, ~ 1 | study, scale = scale, standardize_continuous_predictors = standardize)
   }
 
   # nearly equal effects of the second study do not add an error to the first study
@@ -224,14 +223,17 @@ test_that("the check of redundant estimates does not depend on units, rounding, 
   d <- data.frame(study = c(rep(1, 5), rep(2, 4), 3:8), x = c(1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0),
                   dose = c(10, 11, 12, 10, 11, 23, 24, 25, 24, 10, 15, 12, 20, 25, 18), age = c(60, 59, 58, 60, 59, 47, 46, 45, 46, 45, 50, 56, 60, 52, 55))
   y <- c(arms %*% effects + c(.2, 0, .1, 0, 0), four %*% effects + c(.2, 0, 0, 0), .1, .2, .45, .33, .2, -.12)
-  expect_s3_class(suppressWarnings(declare(y, V, d, ~ id(1 + x | study), scale = ~ dose + age)), "only_priors.brma")
+  warned(y, V, d, ~ id(1 + x | study), scale = ~ dose + age)
+  # also if both studies share another random effect
+  d$paper <- c(rep(1, 9), 2:7)
+  warned(y, V, d, list(~ 1 | paper, ~ id(1 + log(dose) | study)))
   # slopes that nearly cancel out for the first study
   V <- joined(tcrossprod(four) / 32, 9)
   V[5:7, 5:7] <- tcrossprod(arms[c(1, 2, 4), 1:3]) / 32
   d <- data.frame(study = c(rep(1, 4), rep(2, 3), 3:8), age = c(25, 26, 27, 26, rep(68, 3), 55, 60, 67, 62, 54, 49),
                   women = c(75, 74, 73, 74, rep(29, 3), 72, 65, 58, 66, 68, 70))
   for (scale in list(~ age + women, ~ women + age)) {
-    expect_s3_class(suppressWarnings(declare(c(.1, .3, .5, .25, .1, .3, .4, .1, .2, .3, .1, -.1, .4), V, d, ~ 1 | study, scale = scale)), "only_priors.brma")
+    warned(c(.1, .3, .5, .25, .1, .3, .4, .1, .2, .3, .1, -.1, .4), V, d, ~ 1 | study, scale = scale)
   }
 
   # one slope removes the random effect from the contrasts of the first study
@@ -250,7 +252,7 @@ test_that("the check of redundant estimates does not depend on units, rounding, 
                         standardize_continuous_predictors = FALSE, only_priors = TRUE, silent = TRUE), "redundant", class = "RoBMA_redundant_warning")
   # also with correlated random slopes
   d <- data.frame(study = c(1, 1, 1, 2:7), x = c(50, 50, 50, 30, 70, 20, 80, 10, 90.001), z = c(50, 50, 50, 20, 80, 30, 70, 10, 89.999))
-  expect_no_warning(declare(c(.1, .3, .4, .1, .2, .3, .4, .1, .2), V[c(1:3, 7:12), c(1:3, 7:12)], d, ~ 1 + x + z | study))
+  warned(c(.1, .3, .4, .1, .2, .3, .4, .1, .2), V[c(1:3, 7:12), c(1:3, 7:12)], d, ~ 1 + x + z | study)
 })
 
 test_that("a null hypothesis with an improper posterior is refused", {
