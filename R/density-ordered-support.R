@@ -1,4 +1,11 @@
 .ordered_unit_shares <- function(draws, unit) {
+  # An increment of several ordered factors has the product of their shares.
+  if (length(unit$factors) > 1L) {
+    return(Reduce(`*`, lapply(unit$factors, function(own) {
+      own$ids <- unique(own$at)
+      .ordered_unit_shares(draws, own)[, own$at, drop = FALSE]
+    })))
+  }
   if (!is.null(unit$fixed)) {
     return(matrix(unit$fixed, nrow(draws), length(unit$ids), byrow = TRUE))
   }
@@ -420,19 +427,20 @@
   if (!length(w)) return(NULL)
   ord_units <- Filter(function(u) u$law$distribution == "ordered", units)
   if (!length(ord_units)) return(NULL)
-  split_counts <- table(vapply(ord_units, function(u) u$split, ""))
+  splits <- lapply(ord_units, function(u) vapply(u$factors, `[[`, "", "split"))
+  split_counts <- table(unlist(splits))
+  crossed <- unlist(splits[lengths(splits) > 1L])
   rand_units <- list()
   rand_inc <- character()
   for (u in ord_units) {
     use <- intersect(u$ids, names(w))
     if (!length(use)) next
-    if (!is.null(u$fixed)) next
-    c_vec <- numeric(length(u$ids))
-    c_vec[match(use, u$ids)] <- w[use]
-    if (all(c_vec == c_vec[1L])) next
+    reduced <- BayesTools::bt_ordered_contrast(u, w)
+    if (!length(reduced$unit$factors)) next
+    if (length(u$factors) > 1L || u$split %in% crossed) return(list(crossed = TRUE))
     rand_units[[length(rand_units) + 1L]] <- list(
       unit = u,
-      c_vec = c_vec,
+      c_vec = reduced$weights,
       alpha = model$structured$allocations[[u$split]]$alpha,
       shared_split = as.integer(split_counts[[u$split]]) > 1L
     )

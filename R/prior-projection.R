@@ -720,30 +720,11 @@
   .scale_curve(prior("normal", list(0, width)), nodes, law$family, singular)
 }
 
-.project_ordered <- function(plan, unit, weights) {
-  law <- unit$law$total
-  w <- numeric(length(unit$ids))
-  w[match(names(weights), unit$ids)] <- weights
-  if (all(w == w[1L])) return(.prior_component(law, multiplier = w[1L]))
-  if (!is.null(unit$fixed)) {
-    value <- sum(w * unit$fixed)
-    if (value == 0) return(.prior_component(prior("point", list(0))))
-    return(.prior_component(law, multiplier = value))
-  }
-  multiple <- unique(w[w != 0])
-  if (length(multiple) != 1L) .unsupported("A weighted contrast over distinct Dirichlet increments")
-  # The sum of any subset of Dirichlet shares is Beta distributed.
-  alpha <- plan$allocations[[unit$split]]$alpha
-  a <- sum(alpha[w != 0])
-  b <- sum(alpha[w == 0])
-  fraction <- prior("beta", list(a, b))
-  if (law$distribution == "point") {
-    if (law$lower == 0) return(.prior_component(law))
-    return(.prior_component(fraction, multiplier = multiple * law$lower))
-  }
-  singular <- a <= 1 && BayesTools::bt_log_density(law, 0) > -Inf
-  product <- .scale_curve(law, .prior_nodes(fraction, 128L), "ordered level", singular)
-  .prior_component(product, multiplier = multiple)
+# A contrast of increments whose shares do not matter is a multiple of the total.
+.project_ordered <- function(unit, weights) {
+  value <- BayesTools::bt_ordered_contrast(unit, weights)$weights
+  if (value == 0) return(.prior_component(prior("point", list(0))))
+  .prior_component(unit$law$total, multiplier = value)
 }
 
 .linear_prior <- function(a, W, event, conditional, dynamic = NULL) {
@@ -784,7 +765,7 @@
             isTRUE(unit$null) == (k < length(parts)), a$model$structured$units)
           if (length(units) != 1L) .unsupported("A contrast across separate shrinkage units or ordered slices")
           projected <- if (law$distribution == "ordered") {
-            .project_ordered(a$model$structured, units[[1L]], active)
+            .project_ordered(units[[1L]], active)
           } else .prior_component(.project_shrinkage(law, units[[1L]], active))
         } else if (length(active) == 1L) {
           projected <- .prior_component(law, multiplier = active[1L])
@@ -842,9 +823,11 @@
   singular_upper <- if (multiplier > 0 && type %in% c("sqrt", "square", "affine", "exp", "log")) {
     isTRUE(law$singular_upper)
   } else FALSE
+  inner <- .prior_label(law)
+  if (grepl(" [*+-] ", inner)) inner <- paste0("(", inner, ")")
   list(distribution = "mapped", law = law, type = type, multiplier = multiplier, offset = offset,
        singular = singular, singular_upper = singular_upper,
-       lower = min(limits), upper = max(limits), label = paste(type, "of", .prior_label(law)))
+       lower = min(limits), upper = max(limits), label = if (type == "affine") inner else paste(type, "of", inner))
 }
 
 .mapped_density <- function(law, x) {

@@ -361,7 +361,7 @@
     mixed <- any(basis[-column] != 0)
     if (!mixed) multiplier <- multiplier * abs(basis[column])
   }
-  if (!mixed && is.null(a$component_scale) && !is.null(.allocation_axis(a))) {
+  if (!mixed && (is.null(a$component_scale) || .is_allocated(a, j)) && !is.null(.allocation_axis(a))) {
     return(.allocation_prior_cases(a, paste0(block$key, ": ", field), conditional, standardized))
   }
   if (!is.null(a$component_scale)) {
@@ -444,7 +444,8 @@
   plan <- a$mv$structure
   keys <- names(a$mv$blocks)
   if (!is.null(a$component_scale)) {
-    if (!is.null(.component_scale_local_target(a, label, standardized, "random"))) {
+    if (label %in% names(.allocation_axis(a)$selectors) ||
+        !is.null(.component_scale_local_target(a, label, standardized, "random"))) {
       return(.allocation_prior_cases(a, label, conditional, standardized))
     }
     if (!is.null(plan) && (startsWith(label, "rho(") || startsWith(label, "rho_total(") ||

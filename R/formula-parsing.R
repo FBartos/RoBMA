@@ -75,7 +75,9 @@
                           class = c("RoBMA_prior_contrast_conflict", "RoBMA_prior_error"), call = NULL))
     }
     value <- if (!is.null(selected)) selected else absent
-    if (!is.null(value)) {
+    # An ordered prior of an interaction does not order its other factors.
+    ordered <- any(vapply(list(on, off), function(law) inherits(law, "structured_law") && identical(law$distribution, "ordered"), NA))
+    if (!is.null(value) && !(ordered && length(axes) > 1L)) {
       if (term %in% factors) declared[term] <- value
       overrides[term] <- value
     }

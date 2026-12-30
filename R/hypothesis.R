@@ -579,29 +579,13 @@
         "The Savage-Dickey density ratio is likely to be overestimated."
       ))
     }
-    if (method == "normal") {
-      log_density <- log(mean(active)) + stats::dnorm(threshold, mean(x), stats::sd(x), log = TRUE)
-      if (is.na(log_density)) .density_stop("The posterior density is unavailable at the point.")
-      density <- exp(log_density)
-    } else {
-      bw <- stats::bw.nrd0(x)
-      if (!is.finite(bw) || bw <= 0 || threshold < bounds[1L] || threshold > bounds[2L]) {
-        .density_stop("The posterior density is unavailable at the point.")
-      }
-      terms <- -0.5 * ((threshold - x) / bw)^2
-      if (is.finite(bounds[1L])) terms <- c(terms, -0.5 * ((threshold - (2 * bounds[1L] - x)) / bw)^2)
-      if (is.finite(bounds[2L])) terms <- c(terms, -0.5 * ((threshold - (2 * bounds[2L] - x)) / bw)^2)
-      m_t <- max(terms)
-      if (!is.finite(m_t)) {
-        .density_stop("The posterior density is unavailable at the point.")
-      }
-      log_density <- log(length(x) / length(z$values)) - log(length(x) * bw * sqrt(2 * pi)) +
-        m_t + log(sum(exp(terms - m_t)))
-      if (!is.finite(log_density)) {
-        .density_stop("The posterior density is unavailable at the point.")
-      }
-      density <- exp(log_density)
+    if (method == "KDE" && (threshold < bounds[1L] || threshold > bounds[2L])) {
+      .density_stop("The posterior density is unavailable at the point.")
     }
+    log_density <- log(mean(active)) +
+      BayesTools::bt_draws_log_density(x, threshold, method, if (method == "KDE") bounds else c(-Inf, Inf))
+    if (!is.finite(log_density)) .density_stop("The posterior density is unavailable at the point.")
+    density <- exp(log_density)
   }
   if (jacobian <= 0) .density_stop("The point transformation is singular.", kind = "method")
   density <- density / jacobian
@@ -883,7 +867,8 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     alias <- entry$alias
     scale <- entry$scale
     tau_unavail <- NULL
-    if (identical(term, "tau") && !identical(entry$comp, "mods") && !is.null(.allocation_axis(a))) {
+    if (identical(term, "tau") && !identical(entry$comp, "mods") && is.null(a$component_scale) &&
+        !is.null(.allocation_axis(a))) {
       tau_unavail <- tryCatch({
         .allocation_cases(a, .allocation_axis(a), "tau_total")
         NULL
