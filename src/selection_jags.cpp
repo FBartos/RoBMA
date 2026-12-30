@@ -1406,9 +1406,13 @@ extern "C" bt_status_t rm_eval_selection_proposal(
         (n_parents != 9 && n_parents != 12)) {
       throw bt::Error(BT_ERR_INVALID_ARGUMENT, "Invalid selection proposal hook arguments.");
     }
-    if (grid->struct_size < sizeof(bt_proposal_grid_v1)) {
+    // Older runtimes can still request ordinary proposals through the
+    // original prefix. Only paired proposals require the exchange tail.
+    if (grid->struct_size < offsetof(bt_proposal_grid_v1, exchange)) {
       throw bt::Error(BT_ERR_ABI_MISMATCH, "Incompatible BayesTools proposal grid ABI.");
     }
+    const bool paired_grid = grid->struct_size >=
+      offsetof(bt_proposal_grid_v1, pair) + sizeof(grid->pair);
     Args p;
     Index len;
     p.reserve(static_cast<std::size_t>(n_parents));
@@ -1432,11 +1436,11 @@ extern "C" bt_status_t rm_eval_selection_proposal(
     const Event event{static_cast<int>(len[arg_idx(SelectionArg::kMean)]),
                       static_cast<int>(len[arg_idx(SelectionArg::kWeights)]), sa};
     rm::Surrogate request{{grid->mean_step, grid->var_step, grid->log_weight_step, grid->max_rules}};
-    request.exchange = grid->exchange != 0;
+    request.exchange = paired_grid && grid->exchange != 0;
     const double result = event.proposal_logpdf(value, sa, request);
     if (request.used) grid->used_surrogate = 1;
     *out_log_density = result;
-    if (grid->pair && std::isfinite(result)) {
+    if (paired_grid && grid->pair && std::isfinite(result)) {
       auto& pair = *grid->pair;
       if (pair.struct_size < sizeof(bt_exchange_request_v1) || !pair.previous || !pair.rng ||
           !pair.uniform || !pair.normal) {

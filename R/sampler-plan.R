@@ -547,6 +547,13 @@
     namespace = "RoBMA", modules = "RoBMA", inactive_likelihood_invariant = TRUE,
     branches = length(spec$bias$kind), grid = policy$selection.coarse_grid,
     rules = policy$selection.coarse_max_rules, min_acceptance = policy$selection.coarse_min_acceptance)
+  # Older runtimes ignore optional group fields when encoding the plan.
+  for (i in seq_along(groups)) {
+    if (isTRUE(groups[[i]]$exchange) && !isTRUE(spec$model$sampler_plan_spec$groups[[i]]$exchange)) {
+      stop(errorCondition("Install BayesTools with exchange corrections to fit this selection model.",
+                          class = c("RoBMA_unavailable", "RoBMA_error"), call = NULL))
+    }
+  }
   spec$sampler_plan <- groups
   spec
 }

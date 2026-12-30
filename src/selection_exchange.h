@@ -3,6 +3,10 @@
 
 #include "selection_event.h"
 
+#ifndef BT_HAS_EXCHANGE_REQUEST_V1
+#error "Install BayesTools with exchange corrections before building RoBMA."
+#endif
+
 namespace rm::sel {
 
 // Write a selected block as y = mu + L z. The auxiliary density is

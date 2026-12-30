@@ -67,11 +67,15 @@ auxiliary draws to correct proposals. Blocks of up to eight estimates can
 use a Gaussian moment approximation for the proposal. The correction
 uses the original selection model. Rank-one and nested covariances retain
 their ordinary integration rules.
+Install BayesTools with support for exchange corrections before building
+RoBMA. Use the same BayesTools build when fitting or extending these models.
 
 A sampler with per-direction acceptance
 below \code{selection.coarse_min_acceptance} after 50 corrections by integration
-during adaptation uses exact updates thereafter. Width and fallback
-adaptation stop before burn-in.
+during adaptation uses exact updates thereafter. A proposal that attempts
+auxiliary draws for any block is excluded from that count, even if a limit
+on attempts leads to integration. Width and fallback adaptation stop
+before burn-in.
 
 \code{sampler.joint} accepts \code{"off"}, \code{"auto"}, \code{"bias"},
 \code{"gaussian"}, \code{"location"}, \code{"clustered"} and
