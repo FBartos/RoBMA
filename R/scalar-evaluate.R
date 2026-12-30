@@ -667,7 +667,7 @@
   values <- vapply(branches, function(s) {
     raw_val <- .scalar_raw_point_value(s)
     if (!is.null(raw_val)) {
-      out_val <- .on_bounds(.scalar_forward_value(raw_val, target), threshold)
+      out_val <- BayesTools::bt_on_bounds(.scalar_forward_value(raw_val, target), threshold)
       return(c(density = 0, below = as.numeric(out_val < threshold),
                above = as.numeric(out_val > threshold), atom = as.numeric(out_val == threshold)))
     }

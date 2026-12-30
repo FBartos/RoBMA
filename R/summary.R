@@ -41,32 +41,6 @@
   groups[order(lengths(groups), decreasing = TRUE, method = "radix")]
 }
 
-# Use every retained iteration. A collapsed or too-short trajectory cannot
-# give a finite diagnostic just because an estimate can still be printed.
-.chain_stats <- function(x, chain) {
-  out <- c(MCMC_error = NA_real_, MCMC_SD_error = NA_real_, ESS = NA_real_, R_hat = NA_real_)
-  if (length(chain) != length(x)) .invalid("Chain indices must follow the retained draws.")
-  if (length(x) < 4L || all(x == x[1L])) return(out)
-  traces <- split(as.numeric(x), chain)
-  n <- length(traces[[1L]])
-  if (length(unique(lengths(traces))) != 1L || n < 4L) return(out)
-  diagnostic <- function(value) {
-    number <- tryCatch(as.numeric(value), error = function(e) NA_real_)
-    if (length(number) == 1L && is.finite(number)) number else NA_real_
-  }
-  # The time-series error and the effective size of coda from one spectrum
-  spectrum <- tryCatch(vapply(traces, function(y) coda::spectrum0.ar(y)$spec, 0), error = function(e) NA_real_)
-  out["MCMC_error"] <- diagnostic(sqrt(mean(spectrum) / length(x)))
-  out["MCMC_SD_error"] <- out["MCMC_error"] / stats::sd(x)
-  out["ESS"] <- diagnostic(sum(ifelse(spectrum == 0, 0, n * vapply(traces, stats::var, 0) / spectrum)))
-  if (length(traces) > 1L) {
-    series <- coda::mcmc.list(lapply(traces, coda::mcmc))
-    out["R_hat"] <- diagnostic(coda::gelman.diag(series, autoburnin = FALSE,
-                                                 multivariate = FALSE)$psrf[1L, 1L])
-  }
-  out
-}
-
 # Determine eligibility from the declared branches. A sampled variable
 # that happened to stay constant is still eligible for convergence checks.
 .fixed_coordinate <- function(a, id) {
@@ -112,15 +86,32 @@
   t(support)
 }
 
-.check_chains <- function(record, checks, report = TRUE) {
+.check_chains <- function(record, checks) {
   if (is.null(checks)) return(invisible(NULL))
   if (!is.list(checks) || anyDuplicated(names(checks)) || length(names(checks)) != length(checks) ||
       !all(names(checks) %in% names(formals(set_convergence_checks)))) {
     .invalid("Supply convergence checks from set_convergence_checks().")
   }
   checks <- do.call(set_convergence_checks, checks)
+  failed <- .assess_chains(record, checks, !checks$allow_not_assessable)$failed
+  if (length(failed)) {
+    detail <- paste0(names(failed), " (", failed, ")", collapse = ", ")
+    warning(warningCondition(paste0("Convergence checks failed for ", detail,
+      ". Inspect the chains before interpreting estimates."), class = "RoBMA_convergence_warning",
+      failures = failed, call = NULL))
+  }
+  invisible(failed)
+}
+
+.assess_chains <- function(record, checks, required = TRUE) {
+  traces <- .checked_traces(record, checks$monitor, isTRUE(checks$check_indicators))
+  if (!length(unlist(checks[c("max_error", "max_SD_error", "min_ESS", "max_Rhat")]))) traces <- traces[, 0L, drop = FALSE]
+  BayesTools::bt_check_convergence(BayesTools::bt_chain_stats(traces, record$chain), checks, required)
+}
+
+# The sampled parameters, without those fixed in every branch.
+.checked_traces <- function(record, requested, check_indicators) {
   ids <- setdiff(colnames(record$draws), c("bias_indicator", names(record$latent$laws), names(record$random_monitors)))
-  requested <- checks$monitor
   if (!is.null(requested)) {
     if (!is.character(requested) || !length(requested) || anyNA(requested) || any(!nzchar(requested))) {
       .invalid("Specify one or more monitored parameter names.")
@@ -135,50 +126,21 @@
     })
     ids <- unique(unlist(select, use.names = FALSE))
   }
-  limits <- c(MCMC_error = checks$max_error, MCMC_SD_error = checks$max_SD_error,
-              ESS = checks$min_ESS, R_hat = checks$max_Rhat)
-  if (!length(limits)) return(if (!report) list(failed=character(), growth=1) else invisible(NULL))
   ids <- ids[!vapply(ids, function(id) .fixed_coordinate(record, id), logical(1))]
-  traces <- stats::setNames(lapply(ids, function(id) record$draws[, id]), ids)
-  if (checks$check_indicators) {
-    for (term in names(record$fit$model$gates)) {
-      traces[[paste0(term, "_indicator")]] <- record$events[, term]
-    }
-    components <- c(.mixture_terms(record),
-                    if (length(record$bias$kind)>1L) "bias")
-    if (length(components)) {
-      states <- .model_states(record)
-      for (key in components) for (i in .component_states(record,key)) {
-        traces[[paste0(key,"_indicator[",i,"]")]] <- states[,key]==i
-      }
-    }
-  }
-  growth <- 1
-  failed <- character()
-  for (id in names(traces)) {
-    values <- .chain_stats(traces[[id]], record$chain)[names(limits)]
-    wrong <- ifelse(names(limits) == "ESS", values < limits, values > limits)
-    if (!report) {
-      # ESS scales with sample size, while both MC errors scale with
-      # the reciprocal square root. A high R-hat calls for doubling.
-      required <- ifelse(names(limits) == "ESS", limits / values,
-                         ifelse(names(limits) == "R_hat", 1 + wrong, (values / limits)^2))
-      growth <- max(growth, required, na.rm = TRUE)
-    }
-    wrong[is.na(wrong)] <- !checks$allow_not_assessable
-    if (any(wrong)) {
-      labels <- paste0(names(limits)[wrong], ifelse(is.na(values[wrong]), " unavailable", ""))
-      failed[id] <- paste(labels, collapse = ", ")
-    }
-  }
-  if (!report) return(list(failed=failed, growth=growth))
-  if (length(failed)) {
-    detail <- paste0(names(failed), " (", failed, ")", collapse = ", ")
-    warning(warningCondition(paste0("Convergence checks failed for ", detail,
-      ". Inspect the chains before interpreting estimates."), class = "RoBMA_convergence_warning",
-      failures = failed, call = NULL))
-  }
-  invisible(failed)
+  traces <- record$draws[, ids, drop = FALSE]
+  if (!check_indicators) return(traces)
+  gates <- names(record$fit$model$gates)
+  indicators <- record$events[, gates, drop = FALSE] + 0
+  colnames(indicators) <- sprintf("%s_indicator", gates)
+  components <- c(.mixture_terms(record), if (length(record$bias$kind) > 1L) "bias")
+  states <- if (length(components)) .model_states(record)
+  components <- lapply(components, function(key) {
+    k <- .component_states(record, key)
+    x <- outer(states[, key], k, "==") + 0
+    colnames(x) <- sprintf("%s_indicator[%s]", key, k)
+    x
+  })
+  do.call(cbind, c(list(traces, indicators), components))
 }
 
 .analysis_title <- function(a) {
@@ -815,21 +777,12 @@ coef.brma <- function(object, ...) {
     values <- block$values
     if (condition) values <- values[block$event, , drop = FALSE]
     n_col <- ncol(values)
+    colnames(values) <- seq_len(n_col)
+    row_list[[length(row_list) + 1L]] <- if (nrow(values)) {
+      BayesTools::bt_summary(values, probs, chain = if (!condition && diagnostics) chain,
+                             na.rm = isTRUE(block$variance))[-1L]
+    } else as.data.frame(matrix(NA_real_, n_col, 2L + length(probs)))
     for (i in seq_len(n_col)) {
-      x <- values[, i]
-      defined <- if (isTRUE(block$variance)) !is.na(x) else rep(TRUE, length(x))
-      if (!all(defined)) x <- x[defined]
-      row <- if (length(x)) {
-        c(Mean = mean(x), SD = stats::sd(x), stats::setNames(
-          stats::quantile(x, probs, names = FALSE, type = 7), prob_chr))
-      } else {
-        stats::setNames(rep(NA_real_, 2L + length(probs)), c("Mean", "SD", prob_chr))
-      }
-      if (!condition && diagnostics) {
-        stats_v <- if (all(defined)) .chain_stats(x, chain) else .chain_stats(numeric(), integer())
-        row <- c(row, stats_v)
-      }
-      row_list[[length(row_list) + 1L]] <- row
       decl_role <- if (is.null(block$role)) "estimate" else block$role
       use_infer <- identical(block$section, "common") || identical(block$section, "bias") ||
         isTRUE(block$variance) || (identical(block$section, "scale") && identical(block$term, "intercept"))
@@ -876,9 +829,8 @@ coef.brma <- function(object, ...) {
     }
   }
 
-  mat <- do.call(rbind, row_list)
-  df <- as.data.frame(mat, stringsAsFactors = FALSE, check.names = FALSE, optional = TRUE)
-  rownames(df) <- NULL
+  columns <- c("Mean", "SD", prob_chr, if (!condition && diagnostics) c("MCMC_error", "MCMC_SD_error", "ESS", "R_hat"))
+  df <- do.call(rbind, lapply(row_list, stats::setNames, columns))
   if (anyNA(df$Mean)) {
     warn_list[[length(warn_list) + 1L]] <- paste(
       "No draws satisfy the inclusion event for",
@@ -965,7 +917,7 @@ coef.brma <- function(object, ...) {
     log_bf <- stats::qlogis(p) - stats::qlogis(prior)
   }
   if (diagnostics && prior > 0 && prior < 1 && p > 0 && p < 1) {
-    error <- 100 * unname(.chain_stats(event, chain)["MCMC_error"]) / (p * (1 - p))
+    error <- 100 * BayesTools::bt_chain_stats(cbind(event), chain)$MCMC_error / (p * (1 - p))
   }
   list(prior = prior, posterior = p, log_bf = log_bf, error = error, bound = op,
        prov_num = prov_num, prov_den = prov_den)

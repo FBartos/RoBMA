@@ -1121,15 +1121,9 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
 .heterogeneity_table <- function(measures, probs, component, extra_footnotes = character(0)) {
   prob_chr <- as.character(probs)
   prob_cols <- make.unique(prob_chr)
-  result <- do.call(rbind, lapply(measures, function(x) {
-    x <- x[!is.na(x)]
-    values <- c(Mean = if (length(x)) mean(x) else NA_real_,
-                SD = if (length(x)) stats::sd(x) else NA_real_)
-    if (length(probs)) values <- c(values, stats::setNames(stats::quantile(x, probs, names = FALSE), prob_cols))
-    values
-  }))
-  df <- as.data.frame(result, stringsAsFactors = FALSE, check.names = FALSE, optional = TRUE)
-  rownames(df) <- NULL
+  distinct <- unique(probs)
+  df <- BayesTools::bt_summary(do.call(cbind, measures), distinct, na.rm = TRUE)[c(2:3, 3L + match(probs, distinct))]
+  names(df) <- c("Mean", "SD", prob_cols)
   param_names <- names(measures)
 
   col_specs <- list(

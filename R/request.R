@@ -19,13 +19,12 @@
 set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = NULL,
                                    max_SD_error = NULL, check_indicators = FALSE, monitor = NULL,
                                    allow_not_assessable = FALSE) {
-  for (value in list(max_Rhat, min_ESS, max_error, max_SD_error)) {
-    if (!is.null(value) && !.positive(value)) .invalid("Use a positive convergence threshold or NULL.")
-  }
-  list(max_Rhat = max_Rhat, min_ESS = min_ESS, max_error = max_error, max_SD_error = max_SD_error,
-       check_indicators = .flag(check_indicators, "check_indicators"), monitor = monitor,
-       allow_not_assessable = .flag(allow_not_assessable, "allow_not_assessable"))
+  c(.limits(BayesTools::bt_convergence_checks(max_Rhat, min_ESS, max_error, max_SD_error)),
+    list(check_indicators = .flag(check_indicators, "check_indicators"), monitor = monitor,
+         allow_not_assessable = .flag(allow_not_assessable, "allow_not_assessable")))
 }
+
+.limits <- function(settings) tryCatch(settings, bt_engine_control_error = function(e) .invalid(conditionMessage(e)))
 
 .unit_sd <- function(measure, supplied, se, ni) {
   if (!is.null(supplied)) {
