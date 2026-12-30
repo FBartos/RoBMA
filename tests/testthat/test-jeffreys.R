@@ -224,14 +224,16 @@ test_that("models with an improper posterior are refused, and a warning reports 
   given(uncertain, wf_fixed(c(1, 0)), yi = c(0, 5 * d$se[-1L]), steps = .5)
   given(uncertain, wf_fixed(c(1, 0)), yi = c(0, 0, 5 * d$se[-(1:2)]), steps = .5, prior_effect = prior("normal", list(0, 1)))
   given(proper, wf_fixed(c(1, 0)), yi = 5 * d$se, steps = .5)
+  given(proper, wf_independent(half("cauchy")), "two-sided", yi = c(stats::qnorm(.975) * d$se[1L], 0 * d$se[-1L]))
   correlated <- function(cond, random, V = diag(d$se^2)) {
-    cond(bselmodel.mv, yi = 5 * d$se, sei = NULL, V = V, frame = data.frame(study = d$g, id = 1:8, dose = rep(0:1, 4)), random = random, standardize_continuous_predictors = FALSE, prior_heterogeneity = scale,
+    cond(bselmodel.mv, yi = 5 * d$se, sei = NULL, V = V, frame = data.frame(study = d$g, id = 1:8, dose = rep(0:1, 4), type = gl(2, 1, 8)), random = random, standardize_continuous_predictors = FALSE, prior_heterogeneity = scale,
          prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, 0))))
   }
   correlated(proper, ~ 1 | study)
   correlated(uncertain, ~ 1 | study, diag(d$se^2) + .005 * outer(d$g, d$g, "=="))
   correlated(improper, ~ 1 | id)
   correlated(improper, ~ 1 | study / id)
+  correlated(improper, ~ hcs(type | id))
   correlated(uncertain, list(~ 1 | study, ~ 0 + dose | id))
   given(uncertain, wf_fixed(c(1, 0)), yi = 5 * d$se, cluster = d$g, model = selection_model(weight_rule = "best"))
   weights(uncertain, wf_fixed(c(1, 0)), cluster = d$g, prior_heterogeneity_allocation = one)

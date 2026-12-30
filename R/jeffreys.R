@@ -172,19 +172,20 @@
   single <- if (is.null(spec$V)) TRUE else vapply(spec$mv$terms, anyDuplicated, 0L) == 0L
   other <- if (is.null(spec$V)) isTRUE(spec$multilevel) else any(!single)
   integrated <- (any(single) && model$estimate_random_effects == "integrate") || (other && model$other_random_effects == "integrate")
-  cutoffs <- plan$z[is.finite(plan$z)]
-  edge <- any(abs(outer(plan$sign * spec$y / (if (is.null(spec$V)) spec$se else sqrt(diag(spec$V))), cutoffs, "-"))[!plan$exempt, ] < 1e-10)
+  one_sided <- branch$side == "one-sided"
+  cutoffs <- plan$z[is.finite(plan$z)][diff(plan$map[[j]]) != 0]
+  edge <- one_sided && any(abs(outer(plan$sign * spec$y / (if (is.null(spec$V)) spec$se else sqrt(diag(spec$V))), cutoffs, "-"))[!plan$exempt, ] < 1e-10)
   if (product && !integrated && !edge && (is.null(spec$V) || !any(spec$V[row(spec$V) != col(spec$V)] != 0))) return("proper")
   default <- product && any(single) && model$estimate_random_effects == "integrate" && any(.jeffreys_shares(spec) < 1) &&
     is.null(spec$component_scale)
   if (default && !is.null(spec$V)) {
-    owner <- if (is.null(spec$mv$owner)) seq_along(spec$mv$kernel) else spec$mv$owner
+    owner <- spec$mv$owner
+    if (is.null(owner)) owner <- if (is.null(spec$mv$structure)) seq_along(spec$mv$kernel) else rep(1L, length(spec$mv$kernel))
     default <- all(Reduce(`+`, lapply(spec$mv$kernel[owner %in% which(single)], function(K) abs(diag(K)))) > 0)
   }
   size <- length(branch$steps) + 1L
   open <- !plan$exempt
   bin <- ifelse(open, plan$map[[j]][plan$region], 0L)
-  one_sided <- branch$side == "one-sided"
   p <- length(effects)
   X <- spec$design$matrix[, effects, drop = FALSE]
   fixed <- identical(weights$type, "fixed")
@@ -196,7 +197,7 @@
   zero <- if (fixed) weights$omega[size] == 0 else !logged && any(.atoms(prior) == 0)
   small <- if (zero) 0 else if (logged) .tail_index(prior, -1) else Inf
   # given its true effect, an estimate at the cutoff has an unbounded likelihood
-  state <- if (one_sided && edge && !default && is.finite(small) && is.finite(tau_tail)) "uncertain" else "proper"
+  state <- if (edge && !(default && all(.jeffreys_shares(spec) < 1)) && is.finite(small) && is.finite(tau_tail)) "uncertain" else "proper"
   if (one_sided && p && is.finite(small) && !(zero && any(bin == size))) {
     pinned <- !open | bin == size
     free <- p - if (any(pinned)) qr(X[pinned, , drop = FALSE])$rank else 0L
