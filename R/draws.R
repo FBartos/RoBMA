@@ -207,10 +207,7 @@ as.data.frame.brma_samples <- function(x, row.names = NULL, optional = FALSE, ..
 }
 
 .sample_quantiles <- function(x, probs, prefix) {
-  q <- vapply(seq_len(ncol(x)), function(i) {
-    stats::quantile(x[, i], probs, type = 7L, names = FALSE)
-  }, numeric(length(probs)))
-  result <- t(matrix(q, nrow = length(probs), ncol = ncol(x)))
+  result <- unname(BayesTools::bt_quantiles(x, probs))
   colnames(result) <- paste0(prefix, probs)
   result
 }
