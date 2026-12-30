@@ -562,7 +562,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     if (is.null(states)) {
       # the constraints for varying effects hold in every state
       state <- .constraint_state(constraints, X, spec$y, laws, rep(NA_real_, length(ids)), null)
-      return(if (state == "inconsistent") state else "uncertain")
+      return(if (state == "inconsistent" && (constraints$steady || ncol(N) == 1L)) state else "uncertain")
     }
     vapply(seq_len(nrow(states)), function(i) .constraint_state(constraints, X, spec$y, laws, states[i, ], null), "")
   }))
@@ -636,11 +636,16 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 # The number of constraints that the columns of .random_constraints() vary by
 # more than an 'error' relative to the random effects. The error is larger for
 # columns that nearly cancel out, so that these are added one after another.
+# Sets of constraints without a common column are counted separately.
 .varied_rank <- function(M, error) {
   size <- attr(M, "size")
-  max(0L, vapply(10^(0:-15), function(limit) {
-    if (limit < 100 * error || !any(size >= limit)) return(0L)
-    sum(svd(M[, size >= limit, drop = FALSE], 0L, 0L)$d > error / limit * sqrt(sum(size >= limit)))
+  sum(vapply(.dependency_blocks(tcrossprod((M != 0) + 0)), function(rows) {
+    columns <- colSums(M[rows, , drop = FALSE] != 0) > 0
+    max(0L, vapply(10^(0:-15), function(limit) {
+      used <- columns & size >= limit
+      if (limit < 100 * error || !any(used)) return(0L)
+      sum(svd(M[rows, used, drop = FALSE], 0L, 0L)$d > error / limit * sqrt(sum(used)))
+    }, 0L))
   }, 0L))
 }
 
@@ -729,8 +734,12 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (!ncol(N)) return(invisible(NULL))
   if (is.null(spec$component_scale)) {
     # the random effects need to vary every constraint of the estimates
-    random <- lapply(.scale_states(spec, rows = .constrained_rows(N)), .random_constraints, spec = spec, N = N)
-    singular <- vapply(random, .varied_rank, 0L, error = 1e-11) < ncol(N)
+    # for almost all slopes, so that the largest rank of several slopes counts
+    random <- lapply(1:4, function(set) {
+      lapply(.scale_states(spec, rows = .constrained_rows(N), set = set), .random_constraints, spec = spec, N = N)
+    })
+    varied <- function(error) do.call(pmax, lapply(random, function(states) vapply(states, .varied_rank, 0L, error = error)))
+    singular <- varied(1e-11) < ncol(N)
     if (any(singular)) {
       null <- any(names(spec$nulls) %in% spec$scale$ids[-1L])
       .invalid(paste0("The covariance of the estimates is singular for any heterogeneity",
@@ -740,7 +749,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     }
   }
   result <- .redundancy(spec)
-  if (is.null(spec$component_scale) && result == "proper" && any(vapply(random, .varied_rank, 0L, error = 1e-9) < ncol(N))) result <- "uncertain"
+  if (is.null(spec$component_scale) && result == "proper" && any(varied(1e-9) < ncol(N))) result <- "uncertain"
   if (.jeffreys_tau(spec)) {
     if (result == "improper") {
       .improper_prior("The posterior is improper, because the sampling covariance is singular. Use a proper prior of the heterogeneity.")

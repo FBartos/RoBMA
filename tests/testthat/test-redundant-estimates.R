@@ -215,6 +215,25 @@ test_that("the check of redundant estimates does not depend on units, rounding, 
     expect_no_warning(declare(y, V, d, ~ 1 | study, scale = scale, standardize_continuous_predictors = FALSE))
   }
 
+  # nearly equal effects of the second study do not add an error to the first study
+  pairs <- rbind(arms, c(0, 0, -1, 1))
+  four <- pairs[c(1, 2, 5, 6), ]
+  V <- joined(tcrossprod(arms) / 32, 10)
+  V[6:9, 6:9] <- tcrossprod(four) / 32
+  effects <- c(0, .1, .3, .5)
+  d <- data.frame(study = c(rep(1, 5), rep(2, 4), 3:8), x = c(1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0),
+                  dose = c(10, 11, 12, 10, 11, 23, 24, 25, 24, 10, 15, 12, 20, 25, 18), age = c(60, 59, 58, 60, 59, 47, 46, 45, 46, 45, 50, 56, 60, 52, 55))
+  y <- c(arms %*% effects + c(.2, 0, .1, 0, 0), four %*% effects + c(.2, 0, 0, 0), .1, .2, .45, .33, .2, -.12)
+  expect_s3_class(suppressWarnings(declare(y, V, d, ~ id(1 + x | study), scale = ~ dose + age)), "only_priors.brma")
+  # slopes that nearly cancel out for the first study
+  V <- joined(tcrossprod(four) / 32, 9)
+  V[5:7, 5:7] <- tcrossprod(arms[c(1, 2, 4), 1:3]) / 32
+  d <- data.frame(study = c(rep(1, 4), rep(2, 3), 3:8), age = c(25, 26, 27, 26, rep(68, 3), 55, 60, 67, 62, 54, 49),
+                  women = c(75, 74, 73, 74, rep(29, 3), 72, 65, 58, 66, 68, 70))
+  for (scale in list(~ age + women, ~ women + age)) {
+    expect_s3_class(suppressWarnings(declare(c(.1, .3, .5, .25, .1, .3, .4, .1, .2, .3, .1, -.1, .4), V, d, ~ 1 | study, scale = scale)), "only_priors.brma")
+  }
+
   # one slope removes the random effect from the contrasts of the first study
   three <- arms[c(1, 2, 4), 1:3]
   V <- joined(three %*% diag(1 / c(32, 32, 32)) %*% t(three), 9)
@@ -223,6 +242,12 @@ test_that("the check of redundant estimates does not depend on units, rounding, 
   y <- c(.125, .375, .25, .15, .25, .15, .1, -.2, .3, .25, .4, .15)
   slope <- function(random) declare(y, V, d, random, mods = ~ 0 + dose, scale = ~ dose, standardize_continuous_predictors = FALSE)
   expect_warning(slope(~ 1 | study), "redundant", class = "RoBMA_redundant_warning")
+  # also with more models than are checked one by one
+  noise <- paste0("m", 1:9)
+  d[noise] <- lapply(1:9, function(i) c(rep(0, 6), sin(i * 1:6)))
+  expect_warning(BMA.mv(yi = y, V = V, data = d, random = ~ 1 | study, mods = reformulate(c("dose", noise)), scale = ~ dose, measure = "GEN",
+                        prior_unit_information_sd = 1, prior_heterogeneity = normal, prior_heterogeneity_null = NULL, prior_scale_null = list(dose = NULL),
+                        standardize_continuous_predictors = FALSE, only_priors = TRUE, silent = TRUE), "redundant", class = "RoBMA_redundant_warning")
   # also with correlated random slopes
   d <- data.frame(study = c(1, 1, 1, 2:7), x = c(50, 50, 50, 30, 70, 20, 80, 10, 90.001), z = c(50, 50, 50, 20, 80, 30, 70, 10, 89.999))
   expect_no_warning(declare(c(.1, .3, .4, .1, .2, .3, .4, .1, .2), V[c(1:3, 7:12), c(1:3, 7:12)], d, ~ 1 + x + z | study))
