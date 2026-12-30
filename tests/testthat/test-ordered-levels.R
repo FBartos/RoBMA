@@ -679,19 +679,21 @@ test_that("ordered posterior ordinates satisfy Round 5 sign, offset-scale, affin
     expect_true(density_diagnostics(hpr)$bf_grade_met)
   }
 
-  # P2.4: Inverse-total quadrature warps singular upper endpoint of Beta(2, 0.14)
+  # P2.4: Inverse-total quadrature warps singular upper endpoint of Beta(2, 0.5). The
+  # sampler can reach the endpoint and stop there if the prior has much more mass next to it.
+  # The posterior density is a numerical integral over the total and the shares.
   d_ib <- data.frame(g = ordered(rep(letters[1:4], 4L)), y = rep(c(0, 0.5, 0.5, 1), 4L), se = 0.6)
   fit_ib <- suppressWarnings(brma(yi = y, sei = se, mods = ~ g, data = d_ib, measure = "SMD",
                 set_contrast_factor_predictors = "cumulative",
-                prior_mods = list(g = BayesTools::prior_ordered(prior("beta", list(2, 0.14)), list(alpha = c(1, 1, 1)))),
+                prior_mods = list(g = BayesTools::prior_ordered(prior("beta", list(2, 0.5)), list(alpha = c(1, 1, 1)))),
                 prior_effect = prior("point", list(0)), prior_heterogeneity = prior("point", list(0)),
                 seed = 12, chains = 2, sample = 300, adapt = 500, burnin = 200,
                 silent = TRUE, convergence_checks = NULL))
   for (meth in c("qCMDE", "IWMDE")) {
     hib <- suppressWarnings(hypothesis(fit_ib, "g[d] - g[c] - g[b] = 0", density_method = meth,
                                        density_control = list(samples = Inf), include_densities = TRUE))
-    expect_equal(hib$prior_density, 1.14, tolerance = 1e-10)
-    expect_equal(hib$posterior_density, 1.15880837, tolerance = 1e-4)
+    expect_equal(hib$prior_density, 1.5, tolerance = 1e-10)
+    expect_equal(hib$posterior_density, 1.22238154, tolerance = 1e-7)
     expect_true(density_diagnostics(hib)$bf_grade_met)
   }
 
