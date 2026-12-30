@@ -62,6 +62,55 @@
   }
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Effect measures and their density Jacobians
+#'
+#' Converts a location draw or a point on a density curve to display units.
+#'
+#' @section Model and estimand of the displayed effect:
+#' For a prior or posterior draw \eqn{X}, display \eqn{Y=g(X)}.
+#' The conversion convention relates the standardized difference \eqn{d},
+#' correlation \eqn{r}, Fisher value \eqn{z} and log odds ratio \eqn{\ell} by
+#' \deqn{r=\frac{d}{\sqrt{d^2+4}},\qquad z=\operatorname{atanh}(r),\qquad \ell=\frac{\pi}{\sqrt{3}}d.}
+#' These are fixed display conversions. They use no study-specific group sizes.
+#' For a log ratio, `EXP` displays the ratio. For a positive scale, `LOG`
+#' displays its natural logarithm. The fitted law stays in its original units.
+#'
+#' @section Derivation:
+#' 1. Substitute \eqn{r=\tanh z} into \eqn{d=2r/\sqrt{1-r^2}}. Since
+#'    \eqn{1-\tanh^2 z=1/\cosh^2 z}, the four coordinates and their
+#'    derivatives with respect to \eqn{z} are
+#' \deqn{h(z)=(2\sinh z,\tanh z,z,2\pi\sinh z/\sqrt{3}),}
+#' \deqn{h'(z)=(2\cosh z,1/\cosh^2 z,1,2\pi\cosh z/\sqrt{3}).}
+#' 2. Invert the source coordinate to get `z` from `x`. For SMD and OR
+#'    use \eqn{\operatorname{asinh}(x/2)} and
+#'    \eqn{\operatorname{asinh}(x\sqrt{3}/(2\pi))}, respectively.
+#'    A converted correlation must satisfy \eqn{|x|<1}. With `measure`
+#'    indexed by \eqn{i} and `to` by \eqn{j}, set \eqn{u=h_j(z)}.
+#'    The ratio of `rate` values gives \eqn{du/dx=h'_j(z)/h'_i(z)}.
+#'    Without conversion, \eqn{u=x} and the derivative is one.
+#' 3. Multiply `slope` by \eqn{\exp u} for `EXP` on log OR, RR, HR,
+#'    IRR or an internal log SD ratio, or by \eqn{1/u} for `LOG`.
+#'    Each map is increasing, so differentiating
+#'    \eqn{F_Y(g(x))=F_X(x)} gives
+#' \deqn{f_Y(g(x))=f_X(x)/g'(x),\qquad P(Y=g(x))=P(X=x).}
+#'
+#' @section What must not change:
+#' Return the forward derivative. Divide continuous heights by it once.
+#' Move atoms without rescaling their probabilities. For plot limits,
+#' `.invert_display_xlim()` undoes the link first and swaps the coordinates.
+#' Its endpoint offsets and `.safe_transform_source_bounds()` only select
+#' a plotting range for `.prior_cover_range()`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `maths/checks/effect-transform.wl`
+#' * `tests/testthat/test-maths-m9.R`
+#' * `tests/testthat/test-density.R`
+#' @noRd
 .effect_transform <- function(x, measure, output_measure = NULL, transform = NULL,
                               derivative = FALSE) {
   to <- if (is.null(output_measure)) measure else .normalize_effect_measure(output_measure)
