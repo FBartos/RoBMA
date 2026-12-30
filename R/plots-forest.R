@@ -317,6 +317,9 @@
   invisible(NULL)
 }
 
+#' @rdname as_metafor_forest
+#' @method as_metafor_forest brma
+#' @order 2
 as_metafor_forest.brma <- function(x, level = 95, addpred = FALSE, newdata = NULL,
                                    bias_adjusted = TRUE, conditional = FALSE, ...) {
   opts <- list(...)
@@ -338,6 +341,112 @@ as_metafor_forest.brma <- function(x, level = 95, addpred = FALSE, newdata = NUL
   structure(out, class = c("metafor_forest.brma","list"))
 }
 
+#' @name forest
+#' @title Forest plots for fitted meta-analyses
+#'
+#' @description Draw observed estimates and intervals with a pooled or
+#' row-specific posterior summary. Call `metafor::forest()` on the fit or on a
+#' result of [as_metafor_forest()].
+#'
+#' @details A forest prediction density smooths the mixture of Gaussian
+#' components with a common normal kernel, including point components. The
+#' numerical interval endpoints come from the unsmoothed mixture. Both pooled and
+#' one-row predictions use this deterministic display procedure.
+#'
+#' Use \code{prepare_plot(fit, "forest", addpred = TRUE)} for a portable record.
+#' The study table retains the original SEs and any likelihood weights.
+#' \code{transf} projects estimates and interval endpoints during preparation.
+#' For \code{exp}, \code{tanh}, \code{plogis} and \code{pnorm} the predictive
+#' density also includes the change of variables. For other coordinate transforms
+#' use an interval style without a density. \code{atransf} changes labels only.
+#' Provide explicit ticks in \code{at} for custom label callbacks. The record
+#' retains a lookup table so the callback can be discarded. Use [draw_plot()] on
+#' the portable record for either backend. [as_metafor_forest()] keeps R
+#' callbacks.
+#'
+#' A prediction interval requires a summary row. Supply `addpred = TRUE` when
+#' using `newdata`. The center, credible limits and predictive limits then use
+#' the same single prediction row. Without that row the summary uses
+#' [pooled_effect()].
+#'
+#' @param x A fitted model or a `metafor_forest.brma` object.
+#'
+#' @param addfit Show the summary overlay.
+#'
+#' @param addpred Include a prediction interval for a new true effect.
+#'
+#' @param newdata Optional single prediction row. The default uses the pooled
+#' effect.
+#'
+#' @param predstyle Choose `"line"`, `"bar"`, `"polygon"`, `"shade"` or `"dist"`.
+#' Non-line styles require `addpred = TRUE`. Shading and density require a
+#' nondegenerate predictive distribution.
+#'
+#' @param mlab Label for the summary row.
+#'
+#' @param row Vertical position of the summary.
+#'
+#' @param level Interval level as a percentage.
+#'
+#' @param bias_adjusted Remove PET or PEESE shifts from the summary.
+#'
+#' @param conditional Condition the summary on effect inclusion in a model
+#' average.
+#'
+#' @param as_data Return the computed data without drawing. For a forest plot
+#' this applies numeric transformations to the panel and stores the axis
+#' transformation by name or as values on supplied ticks. To obtain the R
+#' callback arguments explicitly use \code{as_metafor_forest()}.
+#'
+#' @param predlim Prediction limits for metafor.
+#'
+#' @param border Border settings for metafor.
+#'
+#' @param constarea Constant-area setting for metafor polygons.
+#'
+#' @param ... Named forest arguments include `rows`, `top`, `ilab`, `ilab.lab`,
+#' `ilab.xpos`, `ilab.pos`, `header`, `at`, `alim` and `cex`. Use `plot_type =
+#' "ggplot"` for the ggplot backend.
+#'
+#' @return The metafor result invisibly for base graphics, a ggplot, or a
+#' `metafor_forest.brma` data record with `as_data = TRUE`.
+#'
+#' @seealso [as_metafor_forest()], [pooled_effect()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE) &&
+#'     requireNamespace("metafor", quietly = TRUE)) {
+#'   data(dat.bcg, package = "metadat")
+#'   dat <- metafor::escalc(
+#'     measure = "RR",
+#'     ai      = tpos,
+#'     bi      = tneg,
+#'     ci      = cpos,
+#'     di      = cneg,
+#'     data    = dat.bcg
+#'   )
+#'
+#'   fit <- brma(yi = yi, vi = vi, data = dat, measure = "RR")
+#'   metafor::forest(fit)
+#'   metafor::forest(fit, addpred = TRUE, atransf = exp)
+#'
+#'   count_columns <- as.matrix(dat[, c("tpos", "tneg", "cpos", "cneg")])
+#'   metafor::forest(
+#'     fit,
+#'     addpred   = TRUE,
+#'     slab      = paste(dat$author, dat$year),
+#'     ilab      = count_columns,
+#'     ilab.lab  = c("T+", "T-", "C+", "C-"),
+#'     ilab.xpos = c(-8.5, -7.5, -6.5, -5.5),
+#'     xlim      = c(-10, 4),
+#'     atransf   = exp
+#'   )
+#' }
+#' }
+#' @order 1
+#' @rdname forest
+#' @method forest brma
 forest.brma <- function(x, addfit = TRUE, addpred = FALSE, newdata = NULL, predstyle = "line",
                         mlab = NULL, row = -1, level = 95, bias_adjusted = TRUE, conditional = FALSE,
                         as_data = FALSE, predlim, border, constarea, ...) {
@@ -367,6 +476,9 @@ forest.brma <- function(x, addfit = TRUE, addpred = FALSE, newdata = NULL, preds
 }
 
 
+#' @rdname forest
+#' @method forest metafor_forest.brma
+#' @order 2
 forest.metafor_forest.brma <- function(x, addfit = TRUE, predstyle = "line", mlab = NULL, row = -1,
                                        predlim, border, constarea, ...) {
   if (missing(addfit)) addfit <- x$plot_defaults$addfit

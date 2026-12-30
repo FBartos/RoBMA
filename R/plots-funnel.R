@@ -261,12 +261,18 @@
   }, numeric(3L))
 }
 
+#' @rdname funnel
+#' @method funnel brma
+#' @order 2
 funnel.brma <- function(x, residual, type = "LOO-PIT", unit = "estimate", conditioning_depth = "marginal",
                         sampling_heterogeneity = TRUE, sampling_bias = TRUE, max_samples = 10000,
                         plot_type = "base", ...) {
   .chart_live(x, "funnel", match.call(expand.dots = FALSE), environment(), list(...))
 }
 
+#' @rdname funnel
+#' @method bfunnel brma
+#' @order 2
 bfunnel.brma <- function(x, sampling_heterogeneity = TRUE, sampling_bias = TRUE,
                          max_samples = 10000, plot_type = "base", ...) {
   .chart_live(x, "bfunnel", match.call(expand.dots = FALSE), environment(), list(...))

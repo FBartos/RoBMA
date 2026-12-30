@@ -1,4 +1,83 @@
 # Quantile diagnostics retain the identity of the source study through sorting.
+#' @title Normal quantile plot for residuals
+#'
+#' @description \code{qqnorm.brma} creates a normal QQ plot for a fitted brma
+#' object. The plot displays sorted standardized residuals on the vertical axis
+#' against the theoretical quantiles of a standard normal distribution on the
+#' horizontal axis. Under a correctly specified model, the points should fall
+#' approximately along the diagonal reference line.
+#'
+#' @details The default LOO-PIT residuals require estimate-level scores stored
+#' with [add_loo()]. For count models these use a descriptive normal
+#' approximation. The envelope uses beta quantiles for normal order statistics.
+#' Exactly fitted rows with missing internally standardized residuals are
+#' omitted. Use [prepare_plot()] and [draw_plot()] to save and redraw a plot
+#' without the fit.
+#'
+#' @param y A fitted meta-analysis.
+#'
+#' @param type Use `"rstudent"` or `"LOO-PIT"` for deletion residuals, or
+#' `"rstandard"` for internally standardized residuals.
+#'
+#' @param unit Use `"estimate"`.
+#'
+#' @param conditioning_depth Use `"marginal"` for the fixed part, `"cluster"` for
+#' the dedicated cluster effect, or `"estimate"` for fitted estimate effects.
+#' Omit for LOO-PIT.
+#'
+#' @param envelope Show an analytic normal order-statistic envelope.
+#'
+#' @param conf_level Interval level as a percentage.
+#'
+#' @param bonferroni Divide the tail probability by the number of points.
+#'
+#' @param reps Compatibility argument of at least one. The envelope uses no
+#' simulations.
+#'
+#' @param smooth Smooth the envelope for at least four points.
+#'
+#' @param xlim,ylim,xlab,ylab Plot limits and labels.
+#'
+#' @param plot_type Either base or ggplot.
+#'
+#' @param max_samples Limit known-covariance draws for internally standardized
+#' residuals.
+#'
+#' @param ... Graphical settings such as `pch`, `col` and `shade`, or `as_data =
+#' TRUE` to return plot data.
+#'
+#' @return For \code{plot_type = "base"}, returns an invisible list with
+#' components \code{x} (theoretical quantiles) and \code{y} (sorted residuals).
+#' For \code{plot_type = "ggplot"}, returns a ggplot object.
+#'
+#' If \code{as_data = TRUE}, returns a list with all computed plot data
+#' including: \code{x}, \code{y}, \code{points}, \code{refline}, \code{envelope},
+#' \code{xlim}, \code{ylim}, \code{xlab}, and \code{ylab}.
+#'
+#' @seealso [rstudent.brma()], [rstandard.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- brma(
+#'     yi      = yi,
+#'     vi      = vi,
+#'     data    = dat.lehmann2018,
+#'     measure = "SMD",
+#'     seed    = 1,
+#'     silent  = TRUE
+#'   )
+#'   fit <- add_loo(fit)
+#'
+#'   qqnorm(fit)
+#'   qqnorm(fit, type = "rstandard")
+#'   qqnorm(fit, envelope = FALSE)
+#'   qqnorm(fit, plot_type = "ggplot")
+#'   qqnorm(fit, pch = 19, col = "blue", shade = "lightblue")
+#' }
+#' }
+#' @method qqnorm brma
 qqnorm.brma <- function(y, type = "rstudent", unit = "estimate", conditioning_depth = "marginal",
                         envelope = TRUE, conf_level = 95, bonferroni = FALSE, reps = 1000,
                         smooth = TRUE, xlim, ylim, xlab, ylab, plot_type = "base",
@@ -61,6 +140,9 @@ qqnorm.brma <- function(y, type = "rstudent", unit = "estimate", conditioning_de
        K = k, rows = rows, n_rows = k0)
 }
 
+#' @rdname radial
+#' @method radial brma
+#' @order 2
 radial.brma <- function(x, center = FALSE, xlim, zlim, xlab, zlab, atz, aty, steps = 7,
                         level = 95, digits = 2, transf, targs, plot_type = "base", ...) {
   .chart_live(x, "radial", match.call(expand.dots = FALSE), environment(), list(...))

@@ -1,3 +1,6 @@
+#' @rdname regplot
+#' @method regplot brma
+#' @order 2
 regplot.brma <- function(x, mod = NULL, pred = TRUE, ci = TRUE, pi = FALSE, si = FALSE,
                          level = 95, at = NULL, digits = 2,
                          transf = NULL, atransf = NULL, targs = NULL,
