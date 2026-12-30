@@ -132,6 +132,30 @@ test_that("the size of the random effects of other studies does not make a study
   expect_no_error(declare(~ id(1 + day + day2 | study)))
   expect_no_error(declare(~ id(1 + day + day2 | study), scale = ~ logday, prior_scale = list(logday = prior("point", list(-2)))))
   expect_no_error(declare(~ 1 | id, scale = ~ x, prior_scale = list(x = prior("point", list(1)))))
+  # different random effects of the same study, and estimates without a random effect
+  d$active <- c(0, rep(1, 7))
+  d$logactive <- c(20, rep(0, 7))
+  expect_no_error(declare(~ 0 + active | id, scale = ~ logactive, prior_scale = list(logactive = prior("point", list(1)))))
+  expect_no_error(declare(~ 0 + I(active * 1e-9) | id))
+  for (outcomes in c(5, 8)) {
+    n <- 3 + outcomes
+    doses <- data.frame(dose = c(3e5, 6e5, 3e5, rep(1e4, outcomes)), study = rep(1:2, c(3, outcomes)), id = seq_len(n))
+    W <- diag(.04, n)
+    W[1:3, 1:3] <- V[1:3, 1:3]
+    expect_no_error(suppressWarnings(brma.mv(
+      yi = rep(c(.1, .3, .2), length.out = n), V = W, data = doses, random = list(~ 1 | id, ~ 0 + dose | study), measure = "GEN",
+      prior_unit_information_sd = 1, standardize_continuous_predictors = FALSE, only_priors = TRUE, silent = TRUE), classes = "RoBMA_redundant_warning"))
+  }
+  # very different variances of the studies are the same constraints for the likelihood
+  wide <- data.frame(id = 1:50)
+  expect_no_error(suppressWarnings(brma.mv(yi = rep(c(.1, .3), 25), V = diag(c(1e-10, rep(1, 48), 2500)), data = wide, random = ~ 1 | id, measure = "GEN",
+                                           prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE), classes = "RoBMA_redundant_warning"))
+  arms <- matrix(c(-1, 1, 0, -1, 0, 1, 0, -1, 1), 3, byrow = TRUE)
+  mixed <- matrix(0, 8, 8)
+  mixed[1:2, 1:2] <- .002
+  mixed[3:5, 3:5] <- arms %*% diag(c(.02, .03, .025)) %*% t(arms)
+  mixed[6:8, 6:8] <- diag(c(.2, .3, .4)^2)
+  expect_equal(ncol(.sampling_constraints(mixed + diag(.Machine$double.eps, 8))), 2)
   # the contrasts of the first study have one estimate too many for the slope
   d$other <- c(1, -1, -2, day[-(1:3)])
   expect_error(declare(~ id(0 + other | study)), "singular", class = "RoBMA_input_error")
