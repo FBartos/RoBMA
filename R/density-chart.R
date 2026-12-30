@@ -2,9 +2,10 @@
 # change is valid. The one with the largest posterior variance given the other
 # coefficients gives the most precise density in the tails, also if the estimates
 # inform the coefficients differently. It differs between the components of the
-# priors ('state'). The default 'direction' remains for a component if the limits
-# of its priors ('lower', 'upper') exclude the values 'at' for too many draws, or
-# if it is not known. The precision of the other components does not show that
+# priors ('state'). The limits of the priors ('lower', 'upper') can exclude the
+# values 'at' for too many draws. The next best directions ignore the limits, use
+# the draws, and are the default 'direction', which also remains if no other is
+# known. The precision of the other components does not show that
 # this one is imprecise, so that it is reported as "unverified", also if none of
 # its draws covers a value that its priors allow.
 .posterior_direction <- function(a, rows, z, moving, state, lower, upper, weights, direction, at, laws) {
@@ -46,23 +47,28 @@
     few <- sum(use) < 10L * ncol(cbind(z, others))
     # the draw with the median heterogeneity
     typical <- which(use)[order(tau[use])[ceiling(sum(use) / 2)]]
-    change <- if (exact || few) .normal_change(a, rows[typical], names(weights)[j], weights[j], scale, .law_precision(laws, typical, j, upper[typical, j] - lower[typical, j]))
-    if (is.null(change) && !few) {
+    limited <- any(is.finite(c(lower[use, j], upper[use, j])))
+    changes <- if (exact || few) lapply(if (limited) list(upper[typical, j] - lower[typical, j], Inf) else list(Inf), function(width) {
+      .normal_change(a, rows[typical], names(weights)[j], weights[j], scale, .law_precision(laws, typical, j, width))
+    })
+    if (!few && (limited || !length(Filter(Negate(is.null), changes)))) {
       residual <- qr.resid(qr(cbind(1, others[use, , drop = FALSE])), z[use, j, drop = FALSE])
-      change <- drop(crossprod(residual, residual %*% weights[j]))
+      changes <- c(changes, list(drop(crossprod(residual, residual %*% weights[j]))))
     }
-    size <- sum(change * weights[j])
-    default <- direction[use, , drop = FALSE][1L, j]
-    if (!is.finite(size) || size <= 0) {
+    changes <- lapply(Filter(Negate(is.null), changes), function(change) change / sum(change * weights[j]))
+    changes <- Filter(function(change) all(is.finite(change)) && sum(change^2) > 0, changes)
+    if (!length(changes)) {
       unverified <- TRUE
       next
     }
-    if (any(is.finite(c(lower[use, j], upper[use, j])))) {
-      count <- c(covered(use, j, change / size), covered(use, j, default))
-      if (count[1L] < count[2L] / 10 || all(count == 0) && reachable(use, j)) unverified <- TRUE
-      if (count[1L] < count[2L] / 10) next
+    best <- 1L
+    if (limited) {
+      count <- vapply(c(changes, list(direction[use, , drop = FALSE][1L, j])), function(change) covered(use, j, change), 0)
+      best <- which(count >= max(count) / 10)[1L]
+      if (best > length(changes) || max(count) == 0 && reachable(use, j)) unverified <- TRUE
+      if (best > length(changes)) next
     }
-    direction[use, j] <- rep(change / size, each = sum(use))
+    direction[use, j] <- rep(changes[[best]], each = sum(use))
   }
   structure(direction, unverified = unverified)
 }

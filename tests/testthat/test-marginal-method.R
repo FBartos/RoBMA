@@ -28,10 +28,16 @@ test_that("marginal means use qCMDE for Bayes factors and KDE for plots by defau
   expect_equal(curve(marginal_means(fit)), qcmde)
   expect_equal(curve(marginal_means(fit, density_method = "KDE")), kde)
   line <- function(...) lines(fit, parameter = "f", level = "b", as_data = TRUE, ...)
-  expect_equal(line()$payload$curves, line(density_method = "qCMDE")$payload$curves)
+  expect_gt(length(line()$curves), 0)
+  expect_equal(line()$curves, line(density_method = "qCMDE")$curves)
+  controls <- list(n_points = 64, samples = Inf)
+  separate <- marginal_means(fit, density_control = controls, hypothesis_control = list(density_method = "KDE"))
+  expect_equal(curve(separate), curve(marginal_means(fit), density_control = controls))
+  expect_no_error(marginal_means(fit, bf = FALSE, density_control = controls))
+  expect_error(marginal_means(fit, density_method = "KDE", density_control = controls), "require qCMDE", class = "RoBMA_input_error")
   whole <- function(...) suppressWarnings(plot(fit, "f", level = "b", as_data = TRUE, ...))
   expect_equal(whole(), whole(density_method = "qCMDE"))
-  for (value in list("normal", "other", NA, c("KDE", "qCMDE"))) {
+  for (value in list("normal", "other", NA, c("KDE", "qCMDE"), matrix("KDE"))) {
     expect_error(RoBMA.options(default_density_method.plot = value), "must be one of", class = "RoBMA_input_error")
   }
   do.call(RoBMA.options, old)
@@ -164,14 +170,61 @@ test_that("a component without draws at the tested value or with other heterogen
   expect_equal(density_diagnostics(result)$requested_samples, 500)
 })
 
+test_that("the limits of a prior do not prevent a density at a value that few draws reach", {
+  d <- data.frame(y = c(.01 + .4 * rep(c(-1, 1), 4), .35 + .25 * rep(c(-1, 1), 4)), se = rep(c(.4, .25), each = 8), f = gl(2, 8, labels = c("a", "b")))
+  fit <- brma(yi = y, sei = se, mods = ~ f, data = d, measure = "GEN", prior_unit_information_sd = 1, prior_effect = prior("exp", list(80)),
+              prior_heterogeneity = prior("point", list(0)), prior_mods = list(f = prior_factor("uniform", list(-.05, .4), contrast = "treatment")),
+              sample = 1000, burnin = 500, adapt = 500, chains = 2, seed = 1, silent = TRUE)
+  result <- suppressWarnings(hypothesis(marginal_means(fit, parameter = "f"), "f[b] = 0"))
+  # the prior and posterior density of the sum by quadrature
+  prior_at <- function(m) dexp(m, 80) / .45
+  likelihood <- function(m, s) exp(-4 * (m - .01)^2 / .4^2 - 4 * (m + s - .35)^2 / .25^2)
+  total <- integrate(Vectorize(function(m) dexp(m, 80) / .45 * integrate(function(s) likelihood(m, s), -.05, .4, rel.tol = 1e-9)$value), 0, .5, rel.tol = 1e-8)$value
+  bf <- integrate(prior_at, 0, .05)$value * total / integrate(function(m) prior_at(m) * likelihood(m, -m), 0, .05)$value
+  expect_lt(abs(log(result$BF / bf)), .3)
+})
+
 test_that("a narrow prior of a coefficient does not prevent a density in the tail", {
   d <- data.frame(y = c(.175 + .15 * rep(c(-1, -.5, .5, 1), 3), .185 + .2 * rep(-1:1, 2)), se = rep(c(.15, .2), c(12, 6)),
                   f = gl(2, 12, 18, labels = c("a", "b")))
-  fit <- brma(yi = y, sei = se, mods = ~ f, data = d, measure = "GEN", prior_unit_information_sd = 1, prior_effect = prior("normal", list(0, .5)),
-              prior_heterogeneity = prior("point", list(0)), prior_mods = list(f = prior_factor("uniform", list(0, .05), contrast = "treatment")),
-              sample = 2000, burnin = 500, adapt = 500, chains = 2, seed = 1, silent = TRUE)
-  result <- suppressWarnings(hypothesis(marginal_means(fit, parameter = "f"), "f[b] = 0"))
-  expect_lt(abs(log(result$BF / 15889.6)), .3)
+  # quadrature gives the exact Bayes factors
+  narrow <- list(list("uniform", list(0, .05), 15889.6), list("gamma", list(2, 100), 12611.9), list("lognormal", list(-4, .5), 16917.4))
+  for (case in narrow) {
+    fit <- brma(yi = y, sei = se, mods = ~ f, data = d, measure = "GEN", prior_unit_information_sd = 1, prior_effect = prior("normal", list(0, .5)),
+                prior_heterogeneity = prior("point", list(0)), prior_mods = list(f = prior_factor(case[[1L]], case[[2L]], contrast = "treatment")),
+                sample = 2000, burnin = 500, adapt = 500, chains = 2, seed = 1, silent = TRUE)
+    result <- suppressWarnings(hypothesis(marginal_means(fit, parameter = "f"), "f[b] = 0"))
+    expect_lt(abs(log(result$BF / case[[3L]])), .3)
+  }
+})
+
+test_that("the summary of the marginal means describes its test", {
+  d <- data.frame(y = c(.1, .2, .4, .5, .3, .2), se = .1, f = gl(2, 3, labels = c("a", "b")))
+  fit <- suppressWarnings(BMA(yi = y, sei = se, mods = ~ f, data = d, measure = "OR", prior_unit_information_sd = 2, prior_effect_null = NULL,
+                              sample = 500, burnin = 200, adapt = 200, chains = 1, seed = 1, silent = TRUE))
+  note <- function(..., hypothesis = ". > 0.1", conditional = NULL) {
+    control <- Filter(Negate(is.null), list(hypothesis = hypothesis, conditional = conditional))
+    means <- marginal_means(fit, parameter = "f", hypothesis_control = control)
+    paste(gsub("\\s+", " ", capture.output(print(suppressWarnings(summary(means, ...))))), collapse = " ")
+  }
+  expect_match(note(), "compare '. > 0.1' with '. <= 0.1', where '.' is the marginal mean of the row.", fixed = TRUE)
+  expect_match(note(BF01 = TRUE), "compare '. <= 0.1' with '. > 0.1'", fixed = TRUE)
+  expect_match(note(output_measure = "COR"), "the marginal mean of the row as a log odds ratio.", fixed = TRUE)
+  expect_match(note(transform = "EXP"), "the marginal mean of the row as a log odds ratio.", fixed = TRUE)
+  expect_no_match(note(hypothesis = ". = 0"), "compare", fixed = TRUE)
+  expect_match(note(hypothesis = ". = 0", conditional = FALSE), "average over models without the term", fixed = TRUE)
+  expect_error(marginal_means(fit, normal_approximation = TRUE, hypothesis_control = list(density_method = "qCMDE")), "either normal", class = "RoBMA_input_error")
+  # few draws of a region also give a warning if a density is precise
+  means <- marginal_means(fit, parameter = "f", levels = "b", hypothesis_control = list(hypothesis = ". = 0.35 vs . < 0.1"))
+  shown <- suppressWarnings(summary(means))
+  expect_gt(shown$BF_error, 5)
+  expect_match(paste(capture.output(print(shown)), collapse = " "), "high error")
+  # a result of a former version
+  old <- as.list.environment(marginal_means(fit), all.names = TRUE)
+  old$test <- NULL
+  old <- structure(list2env(old, parent = emptyenv()), class = class(marginal_means(fit)))
+  lockEnvironment(old, bindings = TRUE)
+  expect_error(summary(old), "Compute the marginal means again", class = "RoBMA_refit_required")
 })
 
 test_that("contrasts of a scale regression are available", {

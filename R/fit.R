@@ -817,6 +817,9 @@
     stop(errorCondition("Refit this analysis with the matched BayesTools and RoBMA builds.",
                         class = "RoBMA_refit_required", call = NULL))
   }
+  if (inherits(object, "marginal_means.brma") && is.null(object$test)) {
+    stop(errorCondition("Compute the marginal means again with this version of RoBMA.", class = "RoBMA_refit_required", call = NULL))
+  }
   if (is.null(object$analysis$fit) && !allow_prior) .invalid("Fit the model before requesting posterior results.")
   object$analysis
 }

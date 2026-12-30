@@ -111,7 +111,7 @@
   }
   if (startsWith(name, "default_density_method.")) {
     choices <- c("KDE", "qCMDE", "IWMDE", if (name == "default_density_method.hypothesis") "normal")
-    if (!is.character(value) || length(value) != 1L || !value %in% choices) {
+    if (!is.character(value) || !is.null(dim(value)) || length(value) != 1L || !value %in% choices) {
       fail(paste0("must be one of ", paste0("'", choices, "'", collapse = ", "), "."))
     }
     return(unname(value))

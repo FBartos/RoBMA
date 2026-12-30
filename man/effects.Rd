@@ -67,7 +67,7 @@ hypothesis(object, ...)
 \code{conditional}, and \code{density_method} and \code{density_control}, which take precedence over the arguments of
 \code{marginal_means()} and do not affect plots. Each has the meaning of the argument of \code{hypothesis()}. For example,
 \code{". > 0"} tests a direction, \code{"-0.1 < . < 0.1"} an interval, and \code{". = f[a]"} the difference from the level
-\code{a} of \code{f}. Use \code{hypothesis()} on the marginal means for several hypotheses.}
+\code{a} of \code{f}. The values are on the fitted scale, also if the summary is transformed. Use \code{hypothesis()} on the marginal means for several hypotheses.}
 \item{bf}{Include marginal Bayes factors.}
 \item{normal_approximation, levels}{Use a Normal approximation to a continuous marginal, or select a subset of named levels.}
 \item{density_method, density_control}{Select KDE, normal approximation, qCMDE or IWMDE. If \code{NULL}, marginal means use the options \code{default_density_method.hypothesis} (qCMDE) for Bayes factors and \code{default_density_method.plot} (KDE) for plots. See \code{\link{RoBMA.options}}. If the posterior density at the null hypothesis cannot be estimated, the Bayes factor is missing and has a note. An estimator selected in \code{marginal_means()} applies to its Bayes factors and plots. See \code{\link{density_diagnostics}} for supported controls and limitations.}

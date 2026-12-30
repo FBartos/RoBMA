@@ -46,7 +46,8 @@ BF_hypothesis(object, ...)
 \item{type}{Averaged or conditional marginal summaries.}
 \item{probs}{Quantile probabilities for the marginal draws.}
 \item{logBF, BF01}{Use logarithms or reverse the Bayes factor.}
-\item{bf}{Show Bayes factors. In model-averaged analyses they condition on the inclusion of a contributing term. For a single
+\item{bf}{Show Bayes factors. In model-averaged analyses they condition on the inclusion of a contributing term,
+unless \code{hypothesis_control} of \code{\link{marginal_means}} has \code{conditional = FALSE}. For a single
 model with a spike-and-slab prior they average over the spike.}
 \item{output_measure, transform}{Override the display conversion stored with the result. The hypothesis and marginal null values remain on the fitted scale.}
 }
