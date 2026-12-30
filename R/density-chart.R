@@ -46,7 +46,7 @@
     few <- sum(use) < 10L * ncol(cbind(z, others))
     # the draw with the median heterogeneity
     typical <- which(use)[order(tau[use])[ceiling(sum(use) / 2)]]
-    change <- if (exact || few) .normal_change(a, rows[typical], names(weights)[j], weights[j], scale, .law_precision(laws, typical, j))
+    change <- if (exact || few) .normal_change(a, rows[typical], names(weights)[j], weights[j], scale, .law_precision(laws, typical, j, upper[typical, j] - lower[typical, j]))
     if (is.null(change) && !few) {
       residual <- qr.resid(qr(cbind(1, others[use, , drop = FALSE])), z[use, j, drop = FALSE])
       change <- drop(crossprod(residual, residual %*% weights[j]))
@@ -67,21 +67,23 @@
   structure(direction, unverified = unverified)
 }
 
-# The precision of the priors of the coefficients 'j' in a draw
-.law_precision <- function(laws, row, j) {
-  vapply(j, function(column) {
+# The precision of the priors of the coefficients 'j' in a draw, at least the one
+# of a uniform distribution over the 'width' between their limits
+.law_precision <- function(laws, row, j, width) {
+  precision <- vapply(j, function(column) {
     law <- Filter(function(component) component$column == column && component$use[row], laws)[[1L]]
     sd <- if (!is.null(law$sd)) law$sd[row] else law$law$parameters$sd
     if (is.null(sd)) sd <- law$law$parameters$scale
     if (is.numeric(sd) && length(sd) == 1L && is.finite(sd) && sd > 0) 1 / sd^2 else 0
   }, 0)
+  pmax(precision, 12 / width^2)
 }
 
 # The covariance of the coefficients of a normal model times 'weights', given the
 # variances and the other coefficients of a draw. The slopes of the scale use the
 # expected information of independent estimates.
 .normal_change <- function(a, row, ids, weights, scale, prior) {
-  if (!identical(a$family, "normal") || !is.null(a$component_scale) || any(ids %in% names(a$model$modifiers))) return(NULL)
+  if (!identical(a$family, "normal") || !is.null(a$component_scale) || any(ids %in% unlist(c(names(a$model$modifiers), Filter(is.character, a$model$modifiers))))) return(NULL)
   one <- if (is.environment(a)) as.list.environment(a, all.names = TRUE) else a
   one$draws <- a$draws[row, , drop = FALSE]
   X <- if (scale) a$scale$matrix[, ids, drop = FALSE] else a$design$matrix[, ids, drop = FALSE]

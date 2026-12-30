@@ -164,6 +164,16 @@ test_that("a component without draws at the tested value or with other heterogen
   expect_equal(density_diagnostics(result)$requested_samples, 500)
 })
 
+test_that("a narrow prior of a coefficient does not prevent a density in the tail", {
+  d <- data.frame(y = c(.175 + .15 * rep(c(-1, -.5, .5, 1), 3), .185 + .2 * rep(-1:1, 2)), se = rep(c(.15, .2), c(12, 6)),
+                  f = gl(2, 12, 18, labels = c("a", "b")))
+  fit <- brma(yi = y, sei = se, mods = ~ f, data = d, measure = "GEN", prior_unit_information_sd = 1, prior_effect = prior("normal", list(0, .5)),
+              prior_heterogeneity = prior("point", list(0)), prior_mods = list(f = prior_factor("uniform", list(0, .05), contrast = "treatment")),
+              sample = 2000, burnin = 500, adapt = 500, chains = 2, seed = 1, silent = TRUE)
+  result <- suppressWarnings(hypothesis(marginal_means(fit, parameter = "f"), "f[b] = 0"))
+  expect_lt(abs(log(result$BF / 15889.6)), .3)
+})
+
 test_that("contrasts of a scale regression are available", {
   d <- data.frame(f = gl(3, 6, labels = c("a", "b", "c")), se = .1, y = rep(c(-.1, .1, -.05, -.2, .25, .3), 3) * rep(c(1, 1.5, .7), each = 6))
   fit <- brma(yi = y, sei = se, scale = ~ f, data = d, measure = "GEN", prior_unit_information_sd = 1, prior_effect = prior("point", list(0)),
