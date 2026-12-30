@@ -468,7 +468,8 @@
       return(.correlation_prior(plan, label, standardized))
     }
     if (label == "tau_common" && .mean_variance_anchor(a)) return(.total_scale_prior(a, standardized, conditional, FALSE))
-    if (plan$type == "id" && length(unique(plan$design$terms)) == 1L && unique(plan$design$terms) %in% names(plan$design$levels) &&
+    # one SD for all levels of a term, which is not the SD of a slope
+    if (plan$type == "id" && length(unique(plan$design$terms)) == 1L && length(plan$design$levels) > 0L &&
         label == paste0("tau(", unique(plan$design$terms), ")")) return(.total_scale_prior(a, standardized, conditional, FALSE))
     for (j in seq_len(p)) {
       target <- paste0("(", .sd_labels(plan)[j], ")")
@@ -485,7 +486,7 @@
       if (label == paste0("tau_mult", target)) {
         return(list(.prior_component(.mapped_prior(share, "sqrt", sqrt(dimension)))))
       }
-      total <- .total_scale_prior(a, standardized, conditional)
+      total <- .total_scale_prior(a, standardized, conditional, shared = p > 1L)
       factor <- 1
       if (!standardized && !is.null(plan$design)) {
         column <- .sd_columns(plan)[j]

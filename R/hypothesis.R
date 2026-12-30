@@ -102,7 +102,23 @@
     outer(c("(mu) ", "(log_tau) ", "scale:", "mu_", "log_tau_"), printed, paste0))
 }
 
+# scale:poly(x, 2)1 and mu_poly(x, 2)1 are coefficients of a term, unless the
+# model gives the name another meaning: mu_f[b] can be a level of a factor mu_f.
 .operand <- function(object, label, standardized, component) {
+  tryCatch(.declared_operand(object, label, standardized, component), RoBMA_input_error = function(e) {
+    if (inherits(object, c("marginal_means.brma", "scalar_posterior"))) stop(e)
+    a <- .inference_context(object)
+    label <- sub("^\\(log_tau\\) ", "scale:", label)
+    prefix <- regmatches(label, regexpr("^(scale:|log_tau_|mu_)", label))
+    if (!length(prefix)) stop(e)
+    own <- if (prefix == "mu_") "mods" else "scale"
+    row <- .printed_terms(if (own == "mods") a$design else a$scale)[[substring(label, nchar(prefix) + 1L)]]
+    if (is.null(row) || !component %in% c("auto", own, if (own == "mods") "location")) stop(e)
+    .printed_target(object, paste0(if (own == "scale") "scale:", row$term), row$label, standardized, own)
+  })
+}
+
+.declared_operand <- function(object, label, standardized, component) {
   a <- .inference_context(object)
   if (inherits(object, "scalar_posterior")) {
     if (!identical(label, a$parameter)) .invalid("The named parameter does not match the scalar posterior.")
@@ -121,20 +137,6 @@
     component <- "scale"
   }
   if (!inherits(object, "marginal_means.brma")) {
-    # scale:poly(x, 2)1 and mu_poly(x, 2)1 are coefficients of a term, but
-    # mu_f[b] is one of the predictor mu_f if there is one
-    if (component == "location") component <- "mods"
-    prefix <- regmatches(label, regexpr("^(scale:|log_tau_|mu_)", label))
-    declared <- c(a$design$terms, a$scale$terms, if (component != "scale") names(.printed_terms(a$design)),
-                  if (component != "mods" && !is.null(a$scale)) names(.printed_terms(a$scale)))
-    if (length(prefix) && !label %in% declared) {
-      own <- if (prefix == "mu_") "mods" else "scale"
-      bare <- substring(label, nchar(prefix) + 1L)
-      row <- .printed_terms(if (own == "mods") a$design else a$scale)[[bare]]
-      if (component %in% c("auto", own) && !is.null(row) && row$term != bare) {
-        return(.printed_target(object, paste0(if (own == "scale") "scale:", row$term), row$label, standardized, own))
-      }
-    }
     label <- .scale_name(a, label, component)
     if (grepl("^(omega|bias)($|\\[)", label) && !label %in% c(a$design$terms, a$scale$terms)) {
       .invalid("Selection weights and the type of publication bias cannot be tested. See summary() for their estimates and inclusion.")
