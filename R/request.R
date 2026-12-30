@@ -442,7 +442,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
         .invalid("A joint zero-heterogeneity state requires nonsingular sampling covariance.")
       }
     }
-    for (law in list(variance$priors$tau, variance$nulls$tau)) {
+    for (law in list(variance$priors[["tau"]], variance$nulls[["tau"]])) {
       if (0 %in% .atoms(law)) {
         .invalid("Zero heterogeneity requires nonsingular sampling covariance.")
       }

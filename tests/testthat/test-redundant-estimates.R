@@ -261,15 +261,20 @@ test_that("the zero SD of one coefficient does not make the heterogeneity zero",
   d$data$c <- 1 - d$data$b
   zero <- prior("point", list(0))
   positive <- prior("uniform", list(.1, .4))
-  declare <- function(random, first, second) {
+  declare <- function(random, first, second, ...) {
     brma.mv(yi = d$y + c(0, 0, .3, 0, 0, 0), V = d$V, data = d$data, random = random, measure = "GEN", prior_unit_information_sd = 1,
-            prior_heterogeneity = prior_random(id = random_block(terms = list(b = first, c = second))), only_priors = TRUE, silent = TRUE)
+            prior_heterogeneity = prior_random(id = random_block(terms = list(b = first, c = second)), ...), only_priors = TRUE, silent = TRUE)
   }
   for (random in c(~ diag(0 + b + c | id), ~ diag(0 + c + b | id))) {
     expect_warning(declare(random, zero, positive), class = "RoBMA_redundant_warning")
     expect_warning(declare(random, positive, zero), class = "RoBMA_redundant_warning")
     expect_error(declare(random, zero, zero), "zero-heterogeneity", class = "RoBMA_input_error")
   }
+  # nor does the zero SD of another block
+  d$data$row <- seq_along(d$y)
+  two <- list(id = ~ diag(0 + b + c | id), row = ~ 1 | row)
+  expect_warning(declare(two, zero, positive, row = random_block(sd = zero)), class = "RoBMA_redundant_warning")
+  expect_error(declare(two, zero, zero, row = random_block(sd = zero)), "zero-heterogeneity", class = "RoBMA_input_error")
 })
 
 test_that("a null hypothesis with an improper posterior is refused", {
