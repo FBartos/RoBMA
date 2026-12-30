@@ -240,17 +240,24 @@
         }
       }
     } else {
-      # The local multiplier remains a defined primitive when its block
-      # closes. Only the variance proportion above needs a positive SD.
-      all_rows <- if (is.null(a$draws)) logical() else rep(TRUE, nrow(a$draws))
-      branch <- .scalar_case("tau", prior("point", list(multiplier)), all_rows, 1, split = local)
-      cond_text <- NULL
+      on <- vapply(cases, function(s) isTRUE(s$include), NA)
+      event <- Reduce("|", lapply(cases[on], `[[`, "rows"), logical(length(cases[[1L]]$rows)))
+      branch <- .multiplier_cases(multiplier, local, event, sum(vapply(cases[on], `[[`, 0, "probability")))
+      if (!is.null(a$component_scale)) cond_text <- if (!all(on)) paste0("inclusion of ", .scale_root_label(a, root))
     }
-    cases <- list(branch)
+    cases <- if (key == "tau2_prop") list(branch) else branch
   }
   list(weights = setNames(1, name), gate = pub_gate, term = name, component = "random",
        cases = cases, power = if (key %in% c("tau2", "tau2_mult")) 2L else 1L, offset = 0,
        condition_text = cond_text)
+}
+
+# A multiplier has the same law whether its block is included or not. Results
+# conditional on inclusion use the draws of the block.
+.multiplier_cases <- function(multiplier, split, event, probability) {
+  law <- prior("point", list(multiplier))
+  list(.scalar_case("tau", law, event, probability, split = split),
+       .scalar_case("tau", law, !event, 1 - probability, FALSE, split = split))
 }
 
 # Conditional on the within-block fraction v, the coefficient SD is

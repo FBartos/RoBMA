@@ -211,7 +211,7 @@
     return(.resolved_selector(parameter, "bias"))
   }
   if (component == "random") {
-    .plot_require(.random_coordinate(parameter) || !is.null(.random_id(a, parameter)) ||
+    .plot_require(.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter)) ||
                   parameter %in% c("tau", "heterogeneity"),
                   "Unknown random-effect target.")
     return(.resolved_selector(if (parameter %in% c("tau", "heterogeneity") &&
@@ -226,13 +226,13 @@
   }
   parameter <- .plot_term(parameter)
   if (component == "auto" && parameter %in% a$design$terms &&
-      (.random_coordinate(parameter) || !is.null(.random_id(a, parameter)) || parameter %in% c("tau", "tau2"))) {
+      (.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter)) || parameter %in% c("tau", "tau2"))) {
     .plot_error(paste0("Ambiguous term '", parameter, "'. Select parameter_mods or component = 'random'."))
   }
   if (parameter == "tau" && (length(a$mv$switches) || !is.null(a$component_scale))) {
     return(.resolved_selector("tau_total", "random"))
   }
-  if (.random_coordinate(parameter) || !is.null(.random_id(a, parameter))) {
+  if (.random_coordinate(parameter, a) || !is.null(.random_id(a, parameter))) {
     return(.resolved_selector(parameter, "random"))
   }
   if (parameter %in% a$design$terms) return(.resolved_selector(parameter, "mods"))
@@ -294,10 +294,6 @@
     return(ref$field)
   }
   key
-}
-
-.random_coordinate <- function(parameter) {
-  .is_random_coordinate(parameter)
 }
 
 .random_gate <- function(a, quantity) {
@@ -434,9 +430,10 @@
 }
 
 # A qualified SD and its variance are gated by the enclosing block.
-# Shares and correlations require a positive block scale. A multiplier
-# remains defined on every row. The displayed coordinates are the same ones
-# used in the random-effects tables, including the predictor-basis change.
+# Shares and correlations require a positive block scale. A multiplier is
+# defined on every row and has the event of its block. The displayed
+# coordinates are the same ones used in the random-effects tables, including
+# the predictor-basis change.
 .block_display <- function(a, block, standardized) {
   label <- paste0(block$key, ": ", block$field)
   coordinates <- .random_quantities(a, standardized)
@@ -477,8 +474,6 @@
     if (startsWith(block$field, "tau2_prop(")) {
       active <- root_pos
       defined <- defined & root_pos
-    } else {
-      active <- rep(TRUE, nrow(value))
     }
     upper <- if (startsWith(block$field, "tau2_prop(")) 1 else if (startsWith(block$field, "tau2_mult(")) {
       .allocation_multiplier(plan)
@@ -523,7 +518,6 @@
       bounds <- c(0, 1)
     } else if (grepl("_mult", parameter, fixed = TRUE)) {
       atom <- .fixed_shares(a, plan)
-      active[] <- TRUE
       limit <- .allocation_multiplier(plan)
       bounds <- c(0, if (startsWith(parameter,"tau2")) limit else sqrt(limit))
     } else if (is_cor) {
@@ -694,7 +688,7 @@
   target <- .scale_reference(fit, parameter)
   if (!is.null(target)) return(.plot_root_values(fit, target, standardized))
   if (parameter == "tau" && length(fit$mv$switches)) parameter <- "tau_total"
-  if ((!is.null(.block_label(fit, parameter)) || .random_coordinate(parameter)) && is.null(.random_id(fit, parameter))) {
+  if (.random_coordinate(parameter, fit) && is.null(.random_id(fit, parameter))) {
     return(.random_display(fit, parameter, standardized))
   }
   if (!is.null(.random_id(fit, parameter))) {
@@ -768,7 +762,7 @@
   scale <- startsWith(parameter, "scale:")
   if (scale) parameter <- substring(parameter, 7L)
   resolved_comp <- if (scale) "scale" else if (identical(comp, "bias") || parameter %in% c("PET","PEESE","omega")) "bias" else
-    if (identical(comp, "random") || (parameter == "rho" && .has_random_rho(a)) || .random_coordinate(parameter)) "random" else
+    if (identical(comp, "random") || (parameter == "rho" && .has_random_rho(a)) || .random_coordinate(parameter, a)) "random" else
       if (parameter == "tau") "auto" else "mods"
   .prior_panel(object, parameter, list(conditional = conditional, standardized_coefficients = standardized,
                                       component = resolved_comp),

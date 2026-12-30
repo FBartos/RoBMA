@@ -343,7 +343,9 @@
           }
         }
       } else {
-        add("tau", prior("point", list(multiplier)), all_rows, 1, split = proportion)
+        m <- if ("tau" %in% names(a$model$inclusion)) a$model$inclusion[["tau"]] else 1
+        branches <- .multiplier_cases(multiplier, proportion, .heterogeneity_event(a), m)
+        if (m < 1) cond_text <- "inclusion of tau"
       }
     } else {
       m <- a$model$inclusion[["tau"]]

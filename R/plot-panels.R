@@ -24,6 +24,10 @@
   }
   if (component %in% c("auto", "random")) {
     label <- .plot_random_name(a, label)
+    # brackets can be a part of the name of a random effect
+    if (any(startsWith(label, paste0(.random_owners(a), ": "))) && .random_coordinate(label, a)) {
+      return(list(term = .plot_selector(a, label, component = component), level = NULL))
+    }
   }
   # poly(x, 2)1 and poly(x, 2)1:f[b] are not cells of a factor
   row <- .printed_coefficients(a)[[label]]
@@ -477,7 +481,7 @@
     return(.plot_values(object, fit, parameter, component = "mods"))
   }
   id <- .random_id(fit, parameter)
-  if (!.random_coordinate(parameter) && is.null(id)) {
+  if (!.random_coordinate(parameter, fit) && is.null(id)) {
     return(.plot_values(object, fit, parameter, component = component))
   }
   coordinates <- .cluster_variances(fit, .random_quantities(fit))

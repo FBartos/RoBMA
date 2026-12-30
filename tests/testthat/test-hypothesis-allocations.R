@@ -65,7 +65,7 @@ test_that("a single inclusion gate belongs to its named child in either position
   }
 })
 
-test_that("a closed parent leaves the local multiplier defined and the proportion undefined", {
+test_that("a closed parent leaves the multiplier defined, and conditional tests leave its draws out", {
   d <- data.frame(y = rep(c(.10, -.12, .11, -.10), each = 3L), x = rep(-1:1, 4L),
                   study = rep(1:4, each = 3L), obs = 1:12)
   fit <- BMA.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD",
@@ -81,6 +81,49 @@ test_that("a closed parent leaves the local multiplier defined and the proportio
                   conditional = FALSE, standardized_coefficients = TRUE, include_probabilities = TRUE)
   expect_equal(h$posterior_prob_alt, c(rep(mean(raw > .5), 2), mean(raw[on] > .5)))
   expect_equal(h$prior_prob_alt, rep(.5, 3))
+  h <- hypothesis(fit, c("study: tau2_mult(x) > 1", "study: tau_mult(x) > 1"), standardized_coefficients = TRUE, include_probabilities = TRUE)
+  expect_equal(h$posterior_prob_alt, rep(mean(raw[on] > .5), 2))
+  expect_equal(h$prior_prob_alt, rep(.5, 2))
+  expect_match(capture.output(print(h)), "study: tau2_mult(x): conditional on inclusion of study", fixed = TRUE, all = FALSE)
+
+  # the draws of the only random effect, and of one with its own scale
+  only <- list(random = ~ us(1 + x | study))
+  scaled <- list(random = list(study = ~ us(1 + x | study), obs = ~ 1 | obs), scale = list(study = ~ x))
+  for (model in list(only, scaled)) {
+    fit <- do.call(BMA.mv, c(model, list(yi = quote(y), V = diag(.1^2, 12L), data = d, measure = "SMD", sample = 700L, adapt = 500L,
+                                         burnin = 100L, chains = 1L, convergence_checks = NULL, seed = 35L, silent = TRUE)))
+    draws <- as_draws_matrix(fit, include_auxiliary = TRUE, conditional = TRUE)
+    name <- grep("tau2_mult(x)", colnames(draws), fixed = TRUE, value = TRUE)
+    kept <- as.numeric(draws[, name])[!is.na(draws[, name])]
+    expect_true(length(kept) > 0L && length(kept) < nrow(draws))
+    h <- hypothesis(fit, paste(name, "> 1"), include_probabilities = TRUE)
+    expect_equal(c(h$posterior_prob_alt, h$prior_prob_alt), c(mean(kept > 1), .5))
+    expect_match(capture.output(print(h)), "conditional on inclusion of", fixed = TRUE, all = FALSE)
+    expect_equal(prepare_plot(fit, "posterior", name, conditional = TRUE)$payload$retained, length(kept))
+    expect_equal(prepare_plot(fit, "posterior", name)$payload$retained, nrow(draws))
+  }
+})
+
+test_that("random effects can have names with brackets", {
+  d <- data.frame(y = rep(c(.10, -.12, .11, -.10), each = 3L), x = rep(-1:1, 4L), study = rep(1:4, each = 3L), obs = 1:12, g = rep(1:2, 6L))
+  fit <- function(random) BMA.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", random = random, sample = 200L, adapt = 500L,
+                                 burnin = 100L, chains = 1L, convergence_checks = NULL, seed = 35L, silent = TRUE)
+  rows <- function(fit) as.data.frame(summary(fit))$parameter
+  plain <- rows(fit(list(trial = ~ us(1 + x | study), obs = ~ 1 | obs)))
+  expect_true(all(c("trial: tau2_prop(x)", "trial: rho(intercept,x)") %in% plain))
+  for (name in c("trial (site)", "trial[site]", "trial: site")) {
+    named <- fit(setNames(list(~ us(1 + x | study), ~ 1 | obs), c(name, "obs")))
+    expect_identical(rows(named), sub("trial", name, plain, fixed = TRUE))
+    parent <- fit(setNames(list(~ 1 | study/obs, ~ 1 | g), c(name, "g")))
+    expect_s3_class(prepare_plot(parent, "diagnostic", paste0(name, ": tau_total")), "RoBMA_plot_data")
+    for (case in list(list(named, "tau(x)"), list(named, "tau2_prop(x)"), list(named, "tau2_mult(x)"), list(named, "rho(intercept,x)"),
+                      list(parent, "tau_total"))) {
+      for (component in c("auto", "random")) {
+        panel <- prepare_plot(case[[1L]], "posterior", paste0(name, ": ", case[[2L]]), component = component, prior = TRUE)$payload
+        expect_false(is.null(panel$prior), info = paste(name, case[[2L]], component))
+      }
+    }
+  }
 })
 
 test_that("a nested SD uses each ancestor once and respects the allocation scale", {

@@ -230,6 +230,11 @@
   }, logical(1L)))
 }
 
+# The labels with the given prefix whose remaining part matches a pattern
+.owned_labels <- function(labels, prefix, pattern) {
+  labels[startsWith(labels, prefix) & grepl(pattern, substring(labels, nchar(prefix) + 1L))]
+}
+
 # Select compact D2a summary quantities for one structured random-effect block.
 .compact_plan_columns <- function(a, plan, labels, prefix = "", include_anchor = TRUE) {
   pref <- function(x) if (nzchar(prefix)) paste0(prefix, x) else x
@@ -251,8 +256,7 @@
     if (length(plan$units)) {
       out <- c(out, intersect(pref(.exchangeable_labels(plan)), labels))
     } else {
-      cor_pat <- if (nzchar(prefix)) paste0("^", gsub("([.|()\\^{}+$*?\\[\\]\\\\])", "\\\\\\1", prefix), "rho($|[(])") else "^rho($|[(])"
-      out <- c(out, grep(cor_pat, labels, value = TRUE))
+      out <- c(out, .owned_labels(labels, prefix, "^rho($|[(])"))
     }
     return(unique(out))
   }
@@ -263,14 +267,11 @@
     if (root_lbl %in% labels) out <- c(out, root_lbl)
   }
   is_cells <- .is_independent_cell_plan(plan)
-  esc_pref <- gsub("([.|()\\^{}+$*?\\[\\]\\\\])", "\\\\\\1", prefix)
-  split_pat <- paste0("^", esc_pref, if (is_cells) "tau2_mult[(]" else "tau2_prop[(]")
-  out <- c(out, grep(split_pat, labels, value = TRUE))
+  out <- c(out, .owned_labels(labels, prefix, if (is_cells) "^tau2_mult[(]" else "^tau2_prop[(]"))
   if (length(plan$units)) {
     out <- c(out, intersect(pref(.exchangeable_labels(plan)), labels))
   } else {
-    cor_pat <- paste0("^", esc_pref, "rho($|[(])")
-    out <- c(out, grep(cor_pat, labels, value = TRUE))
+    out <- c(out, .owned_labels(labels, prefix, "^rho($|[(])"))
   }
   unique(out)
 }
@@ -361,8 +362,7 @@
         } else if (length(plan$axis_ids)) {
           # Independent axis SDs: show each axis tau(c) + correlations
           sd_lbls <- paste0(pref, "tau(", .sd_labels(plan), ")")
-          cor_pat <- if (nzchar(pref)) paste0("^", gsub("([.|()\\^{}+$*?\\[\\]\\\\])", "\\\\\\1", pref), "rho($|[(])") else "^rho($|[(])"
-          cor_lbls <- grep(cor_pat, all_lbls, value = TRUE)
+          cor_lbls <- .owned_labels(all_lbls, pref, "^rho($|[(])")
           # SDs and correlations without a common unit are left out, and the overall ones stand for them.
           total <- if (!all(sd_lbls %in% all_lbls)) utils::head(intersect(paste0(pref, c("tau", "tau_common")), all_lbls), 1L)
           if (length(plan$units)) {
@@ -779,7 +779,8 @@ coef.brma <- function(object, ...) {
 }
 
 .infer_param_role <- function(label, fallback = "estimate") {
-  base <- sub("^[^()]+: ", "", as.character(label))
+  base <- as.character(label)
+  if (!grepl("^(tau|rho|omega)", base)) base <- sub("^.*?: (?=(tau|rho|omega|exp[(]))", "", base, perl = TRUE)
   if (startsWith(base, "tau2_prop(")) return("share")
   if (startsWith(base, "tau2_mult(") || startsWith(base, "tau_mult(")) return("multiplier")
   if (startsWith(base, "rho") || identical(base, "rho")) return("correlation")

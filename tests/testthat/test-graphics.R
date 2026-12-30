@@ -631,7 +631,7 @@ test_that("coefficient multipliers remain defined when the SD gate is closed", {
     expect_false(panel$conditional)
     expect_null(panel$spikes)
     given <- prepare_plot(fit, "posterior", name, conditional = TRUE)$payload
-    expect_equal(given$retained, nrow(a$draws))
+    expect_equal(given$retained, sum(active))
     expected <- 2*(1-a$draws[, "block1_share1"])
     if (field == "tau_mult(x)") expected <- sqrt(expected)
     trace <- prepare_plot(fit, "diagnostic", name)$payload$values
