@@ -30,6 +30,7 @@
 .tail_index <- function(law, side = 0) {
   if (is.null(law)) return(Inf)
   if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, .tail_index, 0, side = side)))
+  if (inherits(law, "budget_law")) law <- law$budget$total
   if (inherits(law, "structured_law")) return(if (.light_tails(law)) Inf else 0)
   if ((side < 0 && law$lower > -Inf) || (side > 0 && law$upper < Inf)) return(Inf)
   BayesTools::bt_tail_index(law)
@@ -39,6 +40,7 @@
 .light_tails <- function(law) {
   if (is.null(law)) return(TRUE)
   if (inherits(law, "bt_mixture")) return(all(vapply(law$laws, .light_tails, NA)))
+  if (inherits(law, "budget_law")) law <- law$budget$total
   if (inherits(law, "structured_law")) {
     if (identical(law$distribution, "regularized")) return(law$family == "ridge" && is.numeric(law$scale))
     parts <- Filter(function(part) inherits(part, "bt_law"), unclass(law))

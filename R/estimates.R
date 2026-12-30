@@ -1065,12 +1065,14 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
         block <- .random_measures(a, scales[[id]])
         measures <- c(measures, block[startsWith(names(block), "rho")])
       }
+      if (id == "total" && !is.null(a$budget)) measures$tau_all <- .total_draws(a)[, "tau_all"]
       .heterogeneity_table(measures, probs, public, extra_footnotes = extra_fn)
     })
     names(result) <- .component_labels(a$mv, names(scales), "id")
     if (length(result) == 1L) return(result[[1L]])
     labels <- .component_labels(a$mv, block_keys)
     allocation <- .allocation_measures(a, total_vars, labels)
+    if (!is.null(a$budget)) allocation$tau_all <- .total_draws(a)[, "tau_all"]
     name <- if (!a$mv$independent && length(a$mv$prediction_groups[[1L]]$columns) > 1L) {
       paste(a$mv$prediction_groups[[1L]]$columns, collapse = "/")
     } else {
@@ -1101,13 +1103,13 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   }
   total <- rowMeans(variance)
   measures <- list(tau = sqrt(total), tau2 = total)
-  if (!is.null(a$budget)) measures$tau_all <- .total_draws(a)[, "tau_all"]
   if (!is.null(a$cluster)) {
     rho <- a$draws[, "rho"]
     measures <- list(tau = sqrt(total), rho = rho,
                      "tau [within]" = sqrt(total * (1 - rho)), "tau [between]" = sqrt(total * rho),
                      tau2 = total, "tau2 [within]" = total * (1 - rho), "tau2 [between]" = total * rho)
   }
+  if (!is.null(a$budget)) measures$tau_all <- .total_draws(a)[, "tau_all"]
   reference <- .reference_variance(a, seq_len(nrow(variance)))
   if (!anyNA(reference)) {
     measures$I2 <- 100 * rowMeans(variance / (variance + reference))

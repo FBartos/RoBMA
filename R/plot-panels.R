@@ -353,7 +353,8 @@
   target <- if (use) tryCatch(.scalar_target(fit, parameter, standardized), RoBMA_shifted_sd = function(e) NULL,
                               RoBMA_density_method_unavailable = function(e) {
                                 if (!parameter %in% names(.allocation_axis(fit)$selectors)) stop(e)
-                              })
+                              },
+                              RoBMA_unavailable = function(e) if (is.null(fit$budget)) stop(e))
   if (is.null(target)) return(.plot_values(object, fit, parameter, standardized, component = comp))
   projection <- .scalar_projection(fit, target, conditional)
   bounds <- if (!all(projection$atom)) .scalar_bounds(projection)^target$power

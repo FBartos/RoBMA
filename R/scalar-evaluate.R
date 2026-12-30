@@ -125,7 +125,7 @@
                               plain %in% c("tau_total", "tau2_total") && !length(a$mv$switches) && .total_is_root(a))) {
       return(.scale_total_target(a, plain, standardized, component))
     }
-    if (key %in% names(tree$selectors) && !(plain == "tau" && !is.null(a$scale))) {
+    if (key %in% names(tree$selectors) && !(plain == "tau" && !(is.null(a$scale) && is.null(a$budget)))) {
       if (!component %in% c("auto", "random", if (plain %in% c("tau", "tau2")) "scale")) {
         .invalid("Use the random component for a variance allocation.")
       }

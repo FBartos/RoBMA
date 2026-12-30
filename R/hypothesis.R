@@ -887,7 +887,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
       tau_unavail <- tryCatch({
         .allocation_cases(a, .allocation_axis(a), "tau_total")
         NULL
-      }, RoBMA_density_method_unavailable = function(e) conditionMessage(e))
+      }, RoBMA_density_method_unavailable = function(e) conditionMessage(e), RoBMA_unavailable = function(e) NULL)
     }
     if (!is.null(tau_unavail)) {
       return(data.frame(alias = alias, parameter = term, component = "random", term = term,

@@ -650,7 +650,7 @@
       lower = supp[1L],
       upper = supp[2L],
       singular = singular,
-      label = "ordered linear projection"
+      label = if (any(names(active) %in% model$structured$budget$ids)) "part of the total heterogeneity" else "ordered linear projection"
     )
     out[[length(out) + 1L]] <- .prior_component(law, mass = p_cont)
   }
@@ -875,7 +875,7 @@
   switch(law$distribution,
          bt_linear = BayesTools::bt_linear_density(law$model, law$weights, x,
                                                    conditional = law$conditional,
-                                                   event = law$event)$density / law$cont_mass,
+                                                   event = law$event, tails = FALSE)$density / law$cont_mass,
          integrated = .integrated_values(law, x, TRUE),
          beta_product_scale = .beta_product_scale_density(law, x),
          scale_shift = vapply(x, function(at) {

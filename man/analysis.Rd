@@ -308,10 +308,11 @@ laws with relative prior weights. The indicator records the selected law,
 while the inclusion probability sums the mass over all alternatives.
 In model averaging, \code{NULL} or \code{FALSE} as the prior of a moderator leaves only its null law.
 
-With \code{prior_mods = prior_R2()}, \code{prior_heterogeneity} is the prior of the total heterogeneity, and the moderators and the random effects divide its variance. By default the share of the moderators is uniform and divided evenly between them. Results report the total as \code{tau_all}, the share of the moderators as \code{R2} and the remaining heterogeneity as \code{tau}. In model averaging every moderator is included with probability one half given heterogeneity, or as stated by \code{prior_R2(inclusion = list(x = 0.3))}. Zero total heterogeneity leaves no effects of moderators. The share of an excluded moderator belongs to the random effects, or to the other moderators with \code{gate_action = "redistribute"}. Models with weights, a scale regression or independent random-effect SDs do not support this division.
-They refuse mixture and spike-and-slab priors, because their inclusion Bayes factors
+With \code{prior_mods = prior_R2()}, \code{prior_heterogeneity} is the prior of the total heterogeneity, and the moderators and the random effects divide its variance. By default the share of the moderators has a uniform prior, and so does its division between them. Results report the total as \code{tau_all}, the share of the moderators as \code{R2} and the remaining heterogeneity as \code{tau}. In model averaging every moderator is included with probability one half given heterogeneity, or as stated by \code{prior_R2(inclusion = list(x = 0.3))}. Zero total heterogeneity leaves no effects of moderators. The share of an excluded moderator belongs to the random effects, or to the other moderators with \code{gate_action = "redistribute"}. Models with weights, a scale regression, independent random-effect SDs or inclusion probabilities of random effects do not support this division. The total needs a single continuous prior, and the share as well. A coefficient of zero has no point test, because the total itself could be zero there. Use the inclusion Bayes factors of the model-averaged functions.
+
+Model-averaged functions refuse mixture and spike-and-slab priors, because their inclusion Bayes factors
 and conditional estimates need separate alternative and null priors.
-The other functions accept \code{\link[BayesTools]{prior_mixture}} and
+The remaining functions accept \code{\link[BayesTools]{prior_mixture}} and
 \code{\link[BayesTools]{prior_spike_and_slab}} as a single prior. If it has a point at zero,
 \code{summary()} shows the inclusion of the parameter next to its estimate, which
 averages over the point, as all other results do. A moderator term has one inclusion for all its coefficients.

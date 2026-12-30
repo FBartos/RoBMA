@@ -700,7 +700,10 @@
 
   if (!is.null(a$budget) && compact) {
     total <- .total_draws(a)
-    blocks$total <- list(values = total, labels = colnames(total), event = a$events[, a$budget$id], section = "common", role = "sd")
+    for (id in colnames(total)) {
+      blocks[[id]] <- list(values = total[, id, drop = FALSE], labels = id, event = a$events[, a$budget$id], section = "common",
+                           role = if (id == "R2") "share" else "sd")
+    }
   }
 
   result <- c(blocks, .bias_blocks(a))
@@ -927,7 +930,6 @@ coef.brma <- function(object, ...) {
 .inclusion_row <- function(event, prior, chain, diagnostics, bounded = FALSE, scope = rep(TRUE, length(event))) {
   n_ev <- sum(scope)
   p <- if (n_ev) sum(event & scope) / n_ev else NA_real_
-  if (is.na(p)) prior <- NA_real_
   op <- NA_character_
   error <- NA_real_
   prov_num <- NA_real_

@@ -1112,6 +1112,11 @@
   if (length(divided)) {
     present <- a$fit$events[rows, c(names(a$budget$terms), a$budget$id), drop = FALSE]
     present <- present & present[, a$budget$id]
+    along <- matrix(0, n, length(a$budget$ids), dimnames = list(NULL, a$budget$ids))
+    along[, divided] <- if (length(ids) == 1L) 1 / weights[1L] else direction[, match(divided, ids)]
+    line <- BayesTools::bt_total_budget_line(a$budget, a$draws[rows, a$budget$ids, drop = FALSE], along * present[, a$budget$id], present)
+    left <- pmin(pmax(left, x + line[, "lower"]), x)
+    right <- pmax(pmin(right, x + line[, "upper"]), x)
   }
   log_kernel <- function(i, candidate) {
     if (change_tau && .jeffreys_tau(a)) candidate <- .positive_scale(a, candidate)
@@ -1180,14 +1185,51 @@
       }
     }
   }
-  plan <- .robma_ordinate_plan(
-    x = x, log_kernel = log_kernel, gaussian = gaussian,
-    lower = left, upper = right, nuisance = nuisance,
-    log_link = !is.null(time) || component_slope
-  )
+  if (length(divided)) {
+    plan <- .divided_plan(x, log_kernel, gaussian, nuisance, left, right, line)
+    plan$limits <- list(lower = left, upper = right)
+  } else {
+    plan <- .robma_ordinate_plan(
+      x = x, log_kernel = log_kernel, gaussian = gaussian,
+      lower = left, upper = right, nuisance = nuisance,
+      log_link = !is.null(time) || component_slope
+    )
+  }
   plan$component <- state
   plan$unverified <- isTRUE(attr(direction, "unverified"))
   plan
+}
+
+# The plan of coordinates that divide the total heterogeneity. Their conditional
+# densities are smooth in u = asinh((x - center) / scale) of each draw.
+.divided_plan <- function(x, log_kernel, gaussian, nuisance, lower, upper, line) {
+  smooth <- !is.na(line[, "scale"])
+  if (!is.null(gaussian)) smooth <- smooth & is.na(gaussian[, 1L])
+  center <- ifelse(smooth, x + line[, "center"], 0)
+  scale <- ifelse(smooth, line[, "scale"], 1)
+  to <- function(i, value) {
+    z <- (value - center[i]) / scale[i]
+    ifelse(smooth[i], asinh(z), z)
+  }
+  log_slope <- function(i, value) ifelse(smooth[i], log(scale[i]) + .5 * log1p(((value - center[i]) / scale[i])^2), 0)
+  from <- function(i, u) ifelse(smooth[i], center[i] + scale[i] * sinh(u), u)
+  all <- seq_along(x)
+  .robma_ordinate_plan(
+    x = to(all, x), gaussian = gaussian, nuisance = nuisance, lower = to(all, lower), upper = to(all, upper),
+    log_kernel = function(i, u) {
+      value <- pmin(pmax(from(i, u), lower[i]), upper[i])
+      out <- rep(-Inf, length(i))
+      # steps so large that their squares are not finite have no density
+      use <- !smooth[i] | abs(value) < 1e100
+      if (any(use)) out[use] <- log_kernel(i[use], value[use]) + log_slope(i[use], value[use])
+      out
+    },
+    inverse = function(i, at) {
+      inside <- at >= lower[i] & at <= upper[i]
+      list(value = to(i, pmin(pmax(at, lower[i]), upper[i])), log_jacobian = ifelse(inside, -log_slope(i, at), -Inf))
+    },
+    display = x
+  )
 }
 
 .iwmde_bias_nuisance <- function(a, rows, exclude = character()) {

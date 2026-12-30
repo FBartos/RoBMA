@@ -420,7 +420,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   }
   budget <- NULL
   if (!is.null(division)) {
-    if (separate || isTRUE(random$complete) || !is.null(random$shared_sd) || isTRUE(random$independent) || (mv && !length(random$blocks))) {
+    if (separate || isTRUE(random$complete) || !is.null(random$shared_sd) || isTRUE(random$independent) || (mv && !length(random$blocks)) ||
+        length(random$component_plan$gates)) {
       .unsupported("prior_R2() for moderators without one common heterogeneity of the random effects")
     }
     budget <- .total_division(design, division, priors$tau, nulls$tau, averaged)
@@ -740,6 +741,11 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 
 # The order of the prior probability of an SD below a small value
 .zero_order <- function(law) {
+  if (inherits(law, "budget_law")) {
+    share <- law$budget$share
+    rest <- if (share$upper < 1) Inf else if (share$distribution == "beta") 2 * share$parameters$beta else 2
+    return(min(.law_zero_order(law$budget$total), rest))
+  }
   if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, .zero_order, 0)))
   if (is.null(law) || inherits(law, "structured_law")) return(Inf)
   if (.improper_law(law)) 0 else .law_zero_order(law)
@@ -755,6 +761,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 }
 
 .total_division <- function(design, division, total, null, averaged) {
+  if (.improper_law(total)) .improper_prior("prior_R2() in 'prior_mods' divides the total heterogeneity, which needs a proper prior.")
   if (inherits(total, "bt_mixture") || total$distribution == "point") {
     .invalid("prior_R2() in 'prior_mods' divides the total heterogeneity, which needs one continuous 'prior_heterogeneity'.")
   }

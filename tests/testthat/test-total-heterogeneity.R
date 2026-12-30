@@ -9,8 +9,8 @@ bcg <- local({
 })
 effect <- prior("normal", list(0, 1))
 total <- prior("normal", list(0, .5), list(0, Inf))
-fitted_model <- function(fun, ..., sample = 6000L, seed = 1L) {
-  do.call(fun, c(list(quote(y), quote(v)), list(...), list(data = bcg, measure = "RR", prior_effect = effect, prior_heterogeneity = total,
+fitted_model <- function(fun, ..., sample = 6000L, seed = 1L, data = bcg) {
+  do.call(fun, c(list(quote(y), quote(v)), list(...), list(data = data, measure = "RR", prior_effect = effect, prior_heterogeneity = total,
           sample = sample, burnin = 500L, adapt = 500L, chains = 2L, seed = seed, silent = TRUE, convergence_checks = NULL)))
 }
 x_both <- cbind(lat = drop(scale(bcg$lat)), year = drop(scale(bcg$year)))
@@ -91,7 +91,8 @@ test_that("BMA() compares moderators that divide the total heterogeneity", {
     expect_equal(sum(models$prior_prob), 1)
     expect_equal(sum(models$post_prob), 1)
   }
-  means <- as.data.frame(marginal_means(fit))
+  # the few draws limit the precision of the Bayes factor
+  means <- suppressWarnings(as.data.frame(marginal_means(fit)), classes = "RoBMA_density_warning")
   expect_true(is.na(means$BF10[means$parameter == "lat[-1SD]"]) && is.finite(means$BF10[means$parameter == "intercept"]))
 })
 
@@ -114,6 +115,67 @@ test_that("other models divide the total heterogeneity", {
   expect_equal(table$prior_prob[table$parameter == "lat" & table$component == "inclusion location"], .3)
 })
 
+test_that("moderators without an inclusion probability are excluded with the total heterogeneity", {
+  # Estimates near zero, with models that have no heterogeneity
+  data <- transform(bcg, y = y / 5, v = v + .3)
+  fit <- fitted_model(BMA, mods = ~ lat + year, prior_mods = prior_R2(inclusion = list(lat = 1)), sample = 2000L, data = data)
+  table <- as.data.frame(summary(fit))
+  expect_false("lat" %in% table$parameter[table$component == "inclusion location"])
+  expect_true("year" %in% table$parameter[table$component == "inclusion location"])
+  with <- posterior::as_draws_matrix(fit)[, "tau_all"] > 0
+  above <- mean(unclass(posterior::as_draws_matrix(fit))[with, "mu_lat"] > 0)
+  test <- as.data.frame(hypothesis(fit, "lat > 0", conditional = TRUE))
+  expect_equal(test$BF10, above / (1 - above), tolerance = .02)
+})
+
+test_that("a bounded share has marginal likelihoods and point tests", {
+  fit <- fitted_model(BMA, mods = ~ lat + year, prior_mods = prior_R2(prior("beta", list(1, 1), list(0, .5))), sample = 4000L,
+                      data = transform(bcg, y = y / 5, v = v + .3))
+  expect_true(is.finite(logml(add_marglik(fit))))
+  expect_true(is.finite(suppressWarnings(as.data.frame(hypothesis(fit, "lat = -.1", standardized_coefficients = TRUE)))$BF10))
+  expect_true(is.finite(suppressWarnings(as.data.frame(hypothesis(fit, "tau = .1")))$BF10))
+  expect_output(print_prior(fit), "R2 (all moderators included): Beta(1, 1)[0, 0.5]", fixed = TRUE)
+})
+
+test_that("point tests hold with little heterogeneity and a bounded share", {
+  # Draws with a small total have conditional densities on two scales
+  data <- transform(bcg, y = y / 5, v = v + .3)
+  fit <- fitted_model(brma, mods = ~ lat, prior_mods = prior_R2(prior("beta", list(1, 1), list(0, .5))), data = data)
+  q <- (seq_len(1500L) - .5) / 1500
+  grid <- expand.grid(total = .5 * stats::qnorm(.5 + q / 2), r2 = q / 2, sign = c(-1, 1))
+  slope <- grid$sign * grid$total * sqrt(grid$r2 / mean(x_both[, "lat"]^2))
+  tau <- grid$total * sqrt(1 - grid$r2)
+  evaluate <- function(value, at, width) {
+    cell <- abs(value - at) < width
+    # a sample of the grid is enough for the evidence of the whole model
+    some <- seq(1L, nrow(grid), by = 101L)
+    loglik <- function(rows) {
+      w <- 1 / outer(tau[rows]^2, data$v, "+")
+      r <- matrix(data$y, length(rows), nrow(data), byrow = TRUE) - outer(slope[rows], x_both[, "lat"])
+      precision <- rowSums(w) + 1
+      .5 * rowSums(log(w)) - .5 * rowSums(w * r^2) - .5 * log(precision) + .5 * rowSums(w * r)^2 / precision
+    }
+    log(mean(exp(loglik(some)))) - log(mean(exp(loglik(which(cell)))))
+  }
+  bf <- function(statement) suppressWarnings(as.data.frame(hypothesis(fit, statement, standardized_coefficients = TRUE)))$BF10
+  expect_lt(abs(log(bf("lat = -.1")) - evaluate(slope, -.1, .005)), .15)
+  expect_lt(abs(log(bf("tau = .1")) - evaluate(tau, .1, .005)), .15)
+})
+
+test_that("parts of the remaining heterogeneity have estimates and no prior", {
+  fit <- fitted_model(brma, mods = ~ lat, prior_mods = prior_R2(), cluster = quote(lab), sample = 400L)
+  expect_true("tau_all" %in% as.data.frame(summary_heterogeneity(fit))$parameter)
+  expect_no_error(plot(fit, parameter = "tau(between)", prior = FALSE, as_data = TRUE))
+  expect_error(plot(fit, parameter = "tau(between)", prior = TRUE), class = "RoBMA_unavailable")
+  nested <- fitted_model(brma.mv, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 | kind / lab / year, sample = 400L)
+  expect_true("tau_all" %in% as.data.frame(summary_heterogeneity(nested)[[1L]])$parameter)
+  expect_true(is.finite(as.data.frame(hypothesis(nested, "tau < .2"))$BF10))
+  expect_error(hypothesis(nested, "tau_total < .2"), class = "RoBMA_unavailable")
+  listed <- hypothesis_quantities(nested)
+  expect_true(listed$point_test[listed$alias == "tau"])
+  expect_false(any(c("tau_total", "tau(kind)") %in% listed$alias))
+})
+
 test_that("a division that is not defined is refused", {
   try_fit <- function(...) fitted_model(brma, ..., sample = 100L)
   expect_error(try_fit(prior_mods = prior_R2()), class = "RoBMA_input_error")
@@ -122,4 +184,11 @@ test_that("a division that is not defined is refused", {
   expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(inclusion = list(size = .5))), "size", class = "RoBMA_input_error")
   expect_error(fitted_model(BMA, mods = ~ lat, prior_mods = prior_R2(), prior_mods_null = prior("point", list(0))), class = "RoBMA_input_error")
   expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(dilution = 1)), class = "BayesTools_total_budget_unavailable")
+  expect_error(try_fit(mods = ~ lat, prior_mods = prior_R2(prior("point", list(.5)))), class = "BayesTools_total_budget_unavailable")
+  expect_error(brma(y, v, mods = ~ lat, prior_mods = prior_R2(), prior_heterogeneity = prior_jeffreys("scale"), data = bcg, measure = "RR"),
+               class = "RoBMA_improper_prior")
+  blocks <- c("kind", "lab_kind")
+  gated <- prior_random(random_variance_allocation("split", terms = blocks, sd = total, inclusion = stats::setNames(list(.5, .5), blocks)))
+  expect_error(brma.mv(y, v, mods = ~ lat, prior_mods = prior_R2(), random = ~ 1 | kind / lab, prior_heterogeneity = gated, data = bcg, measure = "RR"),
+               class = "RoBMA_unavailable")
 })

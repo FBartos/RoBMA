@@ -29,6 +29,7 @@
   lapply(parts, function(part) {
     multiplier <- multiplier * part$multiplier
     total <- part$law
+    if (total$distribution == "bt_linear") .unsupported("The prior of a part of 'tau' in a model that divides the total heterogeneity")
     if (share$distribution == "point") {
       if (share$lower == 0) return(.prior_component(prior("point", list(0)), part$mass))
       return(.prior_component(total, part$mass, multiplier * sqrt(share$lower)))

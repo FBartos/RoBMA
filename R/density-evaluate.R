@@ -151,7 +151,8 @@
 # contribute if the limits of the priors include the value.
 .misses_component <- function(plan, value, rows, at) {
   if (is.null(plan$component) || length(value$ids) == length(rows)) return(FALSE)
-  use <- plan$lower <= at & plan$upper >= at
+  limits <- if (is.null(plan$limits)) plan[c("lower", "upper")] else plan$limits
+  use <- limits$lower <= at & limits$upper >= at
   needed <- if (anyNA(plan$gaussian[, 1L])) 1L else 10L
   component <- factor(plan$component)
   any(table(component[use & rows %in% value$ids]) < pmin(needed, table(component[use])))
