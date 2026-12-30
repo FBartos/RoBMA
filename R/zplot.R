@@ -9,34 +9,41 @@
 #' Summarize the expected discovery rate, Soric false discovery rate and the
 #' missing count convention where applicable.
 #'
-#' @details Each observed effect contributes the same weight. On the z scale the
-#' standard error is absorbed into the normal mean and standard deviation. For
-#' random coefficients each observation uses its marginal variance at the fitted
-#' design row. A Gaussian cluster model uses the fitted cluster mean and a new
-#' within-cluster deviation at cluster depth. At estimate depth it uses the
-#' conditional mean of each fitted latent effect and integrates uncertainty from
-#' both its cluster and estimate deviations. Likelihood weights enter these
-#' conditional updates. Replication adds the original sampling variance.
-#' Selection-adjusted predictions retain the reporting event. For product
-#' weights, only outcomes connected by integrated covariance enter a given
-#' marginal normalizer. For best-result selection, all eligible siblings in the
-#' same publication compete to determine the weight. An outcome in a zero-weight
-#' interval therefore has zero fitted density under product selection, but a
-#' sibling may still win under the best rule. Where the Gaussian event has one
-#' integrated factor and up to two retained Gaussian coordinates, the projection
-#' reuses its normalizer across displayed outcomes and grid points during
-#' Gauss-Hermite refinement. Remaining cases use direct Gaussian conditioning and
-#' numerical integration. For ordinary marginal product selection, including the
-#' specialized cluster model, the extrapolated density omits the numerator weight
-#' and need not integrate to one. Conditional cluster selection at marginal depth
-#' averages the normalized law over a fresh Gaussian context. For multivariate
-#' selection, grouped best-result selection, other vector events, and conditional
-#' (\code{"cluster"} or \code{"estimate"}) selection targets, the reference is
-#' the normalized pre-selection Gaussian predictive law at the requested depth,
-#' and no missing count is reported. The expected discovery rate normalizes this
-#' reference. The missing-count statistic depends on an assumed reference-bin
-#' reporting probability and does not identify a literal number of missing
-#' studies. Plot limits do not truncate these summary integrals.
+#' @details Each retained estimate contributes one design point with equal
+#' initial weight, regardless of likelihood powers or cluster size. For each
+#' posterior draw, the expected discovery rate is the total reference mass
+#' beyond the two thresholds divided by the total reference mass. Thus, for
+#' univariate extrapolation, the design-specific tail probabilities are
+#' weighted by their extrapolated masses. The reference removes the PET or
+#' PEESE shift. On the z scale the standard error is absorbed into the normal
+#' mean and standard deviation. For random coefficients each observation uses
+#' its marginal variance at the fitted design row. A Gaussian cluster model
+#' uses the fitted cluster mean and a new within-cluster deviation at cluster
+#' depth. At estimate depth it uses the conditional mean of each fitted latent
+#' effect and integrates uncertainty from both its cluster and estimate
+#' deviations. Likelihood weights enter these conditional updates. Replication
+#' adds the original sampling variance. Selection-adjusted predictions retain
+#' the reporting event. For product weights, only outcomes connected by
+#' integrated covariance enter a given marginal normalizer. For best-result
+#' selection, all eligible siblings in the same publication compete to
+#' determine the weight. An outcome in a zero-weight interval therefore has
+#' zero fitted density under product selection, but a sibling may still win
+#' under the best rule. Where the Gaussian event has one integrated factor and
+#' up to two retained Gaussian coordinates, the projection reuses its
+#' normalizer across displayed outcomes and grid points during Gauss-Hermite
+#' refinement. Remaining cases use direct Gaussian conditioning and numerical
+#' integration. For ordinary marginal product selection, including the
+#' specialized cluster model, the extrapolated density omits the numerator
+#' weight and need not integrate to one. Conditional cluster selection at
+#' marginal depth averages the normalized law over a fresh Gaussian context.
+#' For multivariate selection, grouped best-result selection, other vector
+#' events, and conditional (\code{"cluster"} or \code{"estimate"}) selection
+#' targets, the reference is the normalized pre-selection Gaussian predictive
+#' law at the requested depth, and no missing count is reported. The expected
+#' discovery rate normalizes this reference. The missing-count statistic
+#' depends on an assumed reference-bin reporting probability and does not
+#' identify a literal number of missing studies. Plot limits do not truncate
+#' these summary integrals.
 #'
 #' The observed z value is the effect divided by its sampling SE. A significant
 #' estimate has an absolute z value strictly above `significance_level`. The
@@ -94,9 +101,13 @@ as_zplot <- function(object, ...) UseMethod("as_zplot")
 #' from a fitted \code{brma} object.
 #'
 #' @details Use [as_zplot()] to store estimates for a replicability summary.
-#' Direct plotting evaluates the requested layers. The fitted density retains the
-#' reporting event. See [as_zplot()] for how the extrapolated reference depends
-#' on the selection model and conditioning depth.
+#' Direct plotting evaluates the requested layers without computing discovery
+#' or missing-count summaries. A failure confined to a summary integral need
+#' not prevent plotting. Density integration must still succeed. For a stored
+#' z-plot, the method calls [plot.zplot_brma()] without recomputing the
+#' summaries. The fitted density retains the reporting event. See [as_zplot()]
+#' for how the extrapolated reference depends on the selection model and
+#' conditioning depth.
 #'
 #' @param object A fitted normal model or a zplot result.
 #'
@@ -450,7 +461,10 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_s
 #' `alpha`, the Soric false discovery rate is `(1 - EDR) / EDR * alpha / (1 -
 #' alpha)`. Zero EDR prevents this calculation. Where available, Missing N
 #' multiplies the observed count by the excess extrapolated mass above one. It
-#' depends on the assumed reference-bin reporting probability.
+#' depends on the assumed reference-bin reporting probability. The calculation
+#' uses the number of retained estimates, including multiple estimates from a
+#' single study. With unit extrapolation weights, Missing N is zero. All three
+#' statistics are calculated within draws before summarizing across draws.
 #'
 #' @param object,x A `zplot_brma` object.
 #'
@@ -462,8 +476,10 @@ as_zplot.brma <- function(object, significance_level = stats::qnorm(.975), max_s
 #'
 #' @param digits Number of decimal places for printed values.
 #'
-#' @return A `summary.zplot_brma` list with an `estimates` matrix and `target`
-#' metadata. Printing a z-plot returns the summary invisibly.
+#' @return A `summary.zplot_brma` list with an `estimates` data frame and
+#' `target` metadata. The table contains `Mean`, `SD` and the requested
+#' quantiles. Its `observed` attribute gives the observed and significant
+#' estimate counts. Printing a z-plot returns the summary invisibly.
 #'
 #' @seealso [as_zplot()], [as.data.frame.zplot_brma()]
 #' @order 1
@@ -833,15 +849,16 @@ zplot.zplot_brma <- function(object, ...) plot.zplot_brma(object, ...)
 #'
 #' @details The mean density and pointwise Harrell-Davis quantiles use the
 #' selected posterior draws. See [as_zplot()] for the fitted and extrapolated
-#' populations. Additional layer settings. Local colour, line type and line width
-#' override global aliases. The fitted and extrapolated curves can specify their
-#' own integration controls, \code{probs}, \code{plot_ci}, \code{max_samples},
-#' parallel settings and grid arguments \code{from}, \code{to}, \code{by} and
-#' \code{length.out}. The prepared panel records the number of draws, predictive
-#' reference and interval probabilities separately for each layer. Histogram
-#' counts include only the displayed range, with a separate count of omitted
-#' observations. Use [prepare_plot()] and [draw_plot()] to save and redraw a plot
-#' without the fit.
+#' populations. Each interior selection cutoff appears twice in the fitted
+#' curve, once for each one-sided limit. Local colour, line type and line width
+#' override global aliases. The fitted and extrapolated curves can specify
+#' their own integration controls, \code{probs}, \code{plot_ci},
+#' \code{max_samples}, parallel settings and grid arguments \code{from},
+#' \code{to}, \code{by} and \code{length.out}. The prepared panel records the
+#' number of draws, predictive reference and interval probabilities separately
+#' for each layer. Histogram counts include only the displayed range, with a
+#' separate count of omitted observations. Use [prepare_plot()] and
+#' [draw_plot()] to save and redraw a plot without the fit.
 #'
 #' @param x A result of [as_zplot()].
 #'
@@ -913,9 +930,11 @@ plot.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
 #'
 #' @description Plots a histogram of observed z-values from the meta-analysis.
 #'
-#' @details Breaks align with selection thresholds. Bins count only the displayed
-#' range. Density divides the count by the full number of observations and bin
-#' width. Prepared data retain the number outside the range.
+#' @details Breaks align with selection thresholds. Bins count only the
+#' displayed range. Density divides the count by the full number of
+#' observations and bin width. A value on an interior break belongs to the bin
+#' on its left. Both outer limits are included. Prepared data retain the number
+#' outside the range.
 #'
 #' @param x A result of [as_zplot()].
 #'
@@ -935,8 +954,8 @@ plot.zplot_brma <- function(x, plot_type = "base", probs = c(.025, .975),
 #'
 #' @param dots_thresholds Threshold settings.
 #'
-#' @param dots_hist Histogram settings. Layer settings. Local colour, line type
-#' and line width override global aliases.
+#' @param dots_hist Histogram settings. Local colour, line type and line width
+#' override global aliases.
 #'
 #' @param dots_all Shared style settings.
 #'
@@ -976,8 +995,9 @@ hist.zplot_brma <- function(x, plot_type = "base", from = -6, to = 6, by = .5, l
 #'
 #' @param plot_ci Display pointwise credible bands.
 #'
-#' @param extrapolate Display the reference density with publication bias
-#' removed.
+#' @param extrapolate Display the reference curve defined in [as_zplot()]. The
+#' univariate extrapolation can have total mass other than one. At each
+#' interior selection cutoff the fitted curve retains both one-sided limits.
 #'
 #' @param from Lower z limit.
 #'

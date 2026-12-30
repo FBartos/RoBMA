@@ -49,34 +49,41 @@ Summarize the expected discovery rate, Soric false discovery rate and the
 missing count convention where applicable.
 }
 \details{
-Each observed effect contributes the same weight. On the z scale the
-standard error is absorbed into the normal mean and standard deviation. For
-random coefficients each observation uses its marginal variance at the fitted
-design row. A Gaussian cluster model uses the fitted cluster mean and a new
-within-cluster deviation at cluster depth. At estimate depth it uses the
-conditional mean of each fitted latent effect and integrates uncertainty from
-both its cluster and estimate deviations. Likelihood weights enter these
-conditional updates. Replication adds the original sampling variance.
-Selection-adjusted predictions retain the reporting event. For product
-weights, only outcomes connected by integrated covariance enter a given
-marginal normalizer. For best-result selection, all eligible siblings in the
-same publication compete to determine the weight. An outcome in a zero-weight
-interval therefore has zero fitted density under product selection, but a
-sibling may still win under the best rule. Where the Gaussian event has one
-integrated factor and up to two retained Gaussian coordinates, the projection
-reuses its normalizer across displayed outcomes and grid points during
-Gauss-Hermite refinement. Remaining cases use direct Gaussian conditioning and
-numerical integration. For ordinary marginal product selection, including the
-specialized cluster model, the extrapolated density omits the numerator weight
-and need not integrate to one. Conditional cluster selection at marginal depth
-averages the normalized law over a fresh Gaussian context. For multivariate
-selection, grouped best-result selection, other vector events, and conditional
-(\code{"cluster"} or \code{"estimate"}) selection targets, the reference is
-the normalized pre-selection Gaussian predictive law at the requested depth,
-and no missing count is reported. The expected discovery rate normalizes this
-reference. The missing-count statistic depends on an assumed reference-bin
-reporting probability and does not identify a literal number of missing
-studies. Plot limits do not truncate these summary integrals.
+Each retained estimate contributes one design point with equal
+initial weight, regardless of likelihood powers or cluster size. For each
+posterior draw, the expected discovery rate is the total reference mass
+beyond the two thresholds divided by the total reference mass. Thus, for
+univariate extrapolation, the design-specific tail probabilities are
+weighted by their extrapolated masses. The reference removes the PET or
+PEESE shift. On the z scale the standard error is absorbed into the normal
+mean and standard deviation. For random coefficients each observation uses
+its marginal variance at the fitted design row. A Gaussian cluster model
+uses the fitted cluster mean and a new within-cluster deviation at cluster
+depth. At estimate depth it uses the conditional mean of each fitted latent
+effect and integrates uncertainty from both its cluster and estimate
+deviations. Likelihood weights enter these conditional updates. Replication
+adds the original sampling variance. Selection-adjusted predictions retain
+the reporting event. For product weights, only outcomes connected by
+integrated covariance enter a given marginal normalizer. For best-result
+selection, all eligible siblings in the same publication compete to
+determine the weight. An outcome in a zero-weight interval therefore has
+zero fitted density under product selection, but a sibling may still win
+under the best rule. Where the Gaussian event has one integrated factor and
+up to two retained Gaussian coordinates, the projection reuses its
+normalizer across displayed outcomes and grid points during Gauss-Hermite
+refinement. Remaining cases use direct Gaussian conditioning and numerical
+integration. For ordinary marginal product selection, including the
+specialized cluster model, the extrapolated density omits the numerator
+weight and need not integrate to one. Conditional cluster selection at
+marginal depth averages the normalized law over a fresh Gaussian context.
+For multivariate selection, grouped best-result selection, other vector
+events, and conditional (\code{"cluster"} or \code{"estimate"}) selection
+targets, the reference is the normalized pre-selection Gaussian predictive
+law at the requested depth, and no missing count is reported. The expected
+discovery rate normalizes this reference. The missing-count statistic
+depends on an assumed reference-bin reporting probability and does not
+identify a literal number of missing studies. Plot limits do not truncate
+these summary integrals.
 
 The observed z value is the effect divided by its sampling SE. A significant
 estimate has an absolute z value strictly above \code{significance_level}. The

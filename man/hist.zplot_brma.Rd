@@ -38,8 +38,8 @@
 
 \item{dots_thresholds}{Threshold settings.}
 
-\item{dots_hist}{Histogram settings. Layer settings. Local colour, line type
-and line width override global aliases.}
+\item{dots_hist}{Histogram settings. Local colour, line type and line width
+override global aliases.}
 
 \item{dots_all}{Shared style settings.}
 
@@ -54,9 +54,11 @@ when \code{as_data = TRUE}.
 Plots a histogram of observed z-values from the meta-analysis.
 }
 \details{
-Breaks align with selection thresholds. Bins count only the displayed
-range. Density divides the count by the full number of observations and bin
-width. Prepared data retain the number outside the range.
+Breaks align with selection thresholds. Bins count only the
+displayed range. Density divides the count by the full number of
+observations and bin width. A value on an interior break belongs to the bin
+on its left. Both outer limits are included. Prepared data retain the number
+outside the range.
 }
 \seealso{
 \code{\link[=plot.zplot_brma]{plot.zplot_brma()}}, \code{\link[=lines.zplot_brma]{lines.zplot_brma()}}

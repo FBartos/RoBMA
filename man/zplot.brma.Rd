@@ -52,9 +52,13 @@ from a fitted \code{brma} object.
 }
 \details{
 Use \code{\link[=as_zplot]{as_zplot()}} to store estimates for a replicability summary.
-Direct plotting evaluates the requested layers. The fitted density retains the
-reporting event. See \code{\link[=as_zplot]{as_zplot()}} for how the extrapolated reference depends
-on the selection model and conditioning depth.
+Direct plotting evaluates the requested layers without computing discovery
+or missing-count summaries. A failure confined to a summary integral need
+not prevent plotting. Density integration must still succeed. For a stored
+z-plot, the method calls \code{\link[=plot.zplot_brma]{plot.zplot_brma()}} without recomputing the
+summaries. The fitted density retains the reporting event. See \code{\link[=as_zplot]{as_zplot()}}
+for how the extrapolated reference depends on the selection model and
+conditioning depth.
 }
 \examples{
 \dontrun{

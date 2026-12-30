@@ -89,15 +89,16 @@ z-statistics overlaid with model-implied densities.
 \details{
 The mean density and pointwise Harrell-Davis quantiles use the
 selected posterior draws. See \code{\link[=as_zplot]{as_zplot()}} for the fitted and extrapolated
-populations. Additional layer settings. Local colour, line type and line width
-override global aliases. The fitted and extrapolated curves can specify their
-own integration controls, \code{probs}, \code{plot_ci}, \code{max_samples},
-parallel settings and grid arguments \code{from}, \code{to}, \code{by} and
-\code{length.out}. The prepared panel records the number of draws, predictive
-reference and interval probabilities separately for each layer. Histogram
-counts include only the displayed range, with a separate count of omitted
-observations. Use \code{\link[=prepare_plot]{prepare_plot()}} and \code{\link[=draw_plot]{draw_plot()}} to save and redraw a plot
-without the fit.
+populations. Each interior selection cutoff appears twice in the fitted
+curve, once for each one-sided limit. Local colour, line type and line width
+override global aliases. The fitted and extrapolated curves can specify
+their own integration controls, \code{probs}, \code{plot_ci},
+\code{max_samples}, parallel settings and grid arguments \code{from},
+\code{to}, \code{by} and \code{length.out}. The prepared panel records the
+number of draws, predictive reference and interval probabilities separately
+for each layer. Histogram counts include only the displayed range, with a
+separate count of omitted observations. Use \code{\link[=prepare_plot]{prepare_plot()}} and
+\code{\link[=draw_plot]{draw_plot()}} to save and redraw a plot without the fit.
 }
 \seealso{
 \code{\link[=hist.zplot_brma]{hist.zplot_brma()}}, \code{\link[=lines.zplot_brma]{lines.zplot_brma()}}

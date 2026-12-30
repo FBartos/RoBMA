@@ -21,8 +21,10 @@ summary.}
 \item{digits}{Number of decimal places for printed values.}
 }
 \value{
-A \code{summary.zplot_brma} list with an \code{estimates} matrix and \code{target}
-metadata. Printing a z-plot returns the summary invisibly.
+A \code{summary.zplot_brma} list with an \code{estimates} data frame and
+\code{target} metadata. The table contains \code{Mean}, \code{SD} and the requested
+quantiles. Its \code{observed} attribute gives the observed and significant
+estimate counts. Printing a z-plot returns the summary invisibly.
 }
 \description{
 Creates summary tables for zplot estimates including EDR, Soric
@@ -33,7 +35,10 @@ The expected discovery rate (EDR) is the normalized reference
 probability beyond the two-sided threshold. For two-sided null probability
 \code{alpha}, the Soric false discovery rate is \code{(1 - EDR) / EDR * alpha / (1 - alpha)}. Zero EDR prevents this calculation. Where available, Missing N
 multiplies the observed count by the excess extrapolated mass above one. It
-depends on the assumed reference-bin reporting probability.
+depends on the assumed reference-bin reporting probability. The calculation
+uses the number of retained estimates, including multiple estimates from a
+single study. With unit extrapolation weights, Missing N is zero. All three
+statistics are calculated within draws before summarizing across draws.
 }
 \seealso{
 \code{\link[=as_zplot]{as_zplot()}}, \code{\link[=as.data.frame.zplot_brma]{as.data.frame.zplot_brma()}}
