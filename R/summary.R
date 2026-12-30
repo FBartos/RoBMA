@@ -1616,7 +1616,7 @@ print.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
   sd <- Z[, 1L]
   Z[,1L] <- 0
   if (!standardized) Z <- Z %*% t(bt_basis(design))
-  Z[,1L] <- ifelse(sd == 0, 0, sd * exp(Z[,1L]))
+  Z[,1L] <- ifelse(sd == 0, 0, exp(log(sd) + Z[,1L]))
   if (any(!is.finite(Z))) .intercept_sd_range()
   colnames(Z) <- ids
   Z
