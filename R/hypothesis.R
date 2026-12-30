@@ -579,6 +579,12 @@
       ))
     }
     if (method == "normal") {
+      if (null_at_boundary) {
+        warnings <- c(warnings, paste0(
+          "The normal approximation can be inaccurate at a limit of the parameter. ",
+          "Use density_method = \"KDE\" or \"qCMDE\"."
+        ))
+      }
       log_density <- log(mean(active)) + stats::dnorm(threshold, mean(x), stats::sd(x), log = TRUE)
       if (is.na(log_density)) .density_stop("The posterior density is unavailable at the point.")
       density <- exp(log_density)

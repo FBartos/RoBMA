@@ -18,6 +18,8 @@
 - Use a shared observation selection for paired counts, sampling covariance, formulas and study labels.
 - Treat logical predictors as factors with the levels `FALSE` and `TRUE`, as `lm()` does.
 - Drop factor levels without observations from the model.
+- Refuse redundant estimates with a singular sampling covariance that make the posterior improper.
+- Warn about the normal approximation of a Bayes factor at a limit of the parameter.
 - Report the coefficients of reference levels that a formula such as `~ f + f:x` fixes at zero in a message.
 - Refuse priors of factor interactions that depend on the order of the levels.
 - Apply `rescale_priors` to uniform, gamma, exponential, lognormal and ordered priors.
