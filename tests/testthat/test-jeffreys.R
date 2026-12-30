@@ -226,7 +226,7 @@ test_that("tests of ordered levels of the scale use the prior of the heterogenei
   fit <- .jeffreys_fit(brma, sei = d$se, scale = ~ f, data = data.frame(f = factor(c(1, 2, 3, 1, 2, 3, 1, 2), ordered = TRUE)),
                        prior_effect = prior("normal", list(0, 1)), prior_scale = prior_ordered(prior("normal", list(0, 1)), allocation = list(alpha = c(2, 2))))
   bf <- function(method) as.data.frame(suppressWarnings(hypothesis(fit, "log_tau_f[2] - log_tau_f[1] = 0", density_method = method,
-                                                                       density_control = if (method == "qCMDE") list(samples = 20)))))$BF10
+                                                                       density_control = if (method == "qCMDE") list(samples = 20))))$BF10
   expect_lt(abs(log(bf("qCMDE") / bf("KDE"))), .4)
 })
 
