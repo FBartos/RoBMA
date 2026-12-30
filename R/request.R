@@ -536,7 +536,10 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   N <- .sampling_constraints(spec$V)
   if (!ncol(N)) return("proper")
   sd <- if (is.null(spec$mv$shared_sd)) "tau" else spec$mv$shared_sd
-  constraints <- list(N = N, random = .random_constraints(spec, N, .scale_states(spec)[[1L]]), se = mean(sqrt(diag(spec$V))), sd = sd,
+  slopes <- .scale_states(spec, rows = .constrained_rows(N))[[1L]]
+  # do the random effects vary every constraint for all slopes of the scale?
+  steady <- !length(slopes) || .varied_rank(.random_constraints(spec, N, slopes, steady = TRUE), 1e-9) == ncol(N)
+  constraints <- list(N = N, random = .random_constraints(spec, N, slopes), steady = steady, se = mean(sqrt(diag(spec$V))), sd = sd,
                       order = if (is.null(spec$component_scale)) min(.zero_order(spec$priors[[sd]]), .zero_order(spec$nulls[[sd]])) else Inf)
   kinds <- spec$bias$kind
   slopes <- which(kinds %in% c("PET", "PEESE"))
@@ -583,21 +586,29 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
 # The linear combinations of the estimates without a sampling error
 .sampling_constraints <- function(V) {
   decomposition <- .sampling_eigen(V)
-  N <- decomposition$vectors[, decomposition$values == 0, drop = FALSE]
-  N[abs(N) < 1e-6] <- 0
-  N
+  decomposition$vectors[, decomposition$values == 0, drop = FALSE]
 }
 
+# The estimates in the constraints
+.constrained_rows <- function(N) which(rowSums(N^2) > 1e-16)
+
 # Columns that span the constraints varied by the random effects without
-# correlations, for these slopes of the scale. Kernels that are not a covariance
-# belong to correlations. Each random effect of a block has its own size, as
-# others can be much larger. Sums that cancel out in six digits are zero.
-.random_constraints <- function(spec, N, slopes) {
-  kernel <- Filter(function(K) min(eigen(K, symmetric = TRUE, only.values = TRUE)$values) > -1e-10 * max(abs(K)), spec$mv$kernel)
+# correlations, for these slopes of the scale. Each one has a length of one. Its
+# "size" is the length relative to the random effect, which is below one if the
+# effects of the estimates cancel out. With 'steady', only the random effects
+# with the same scale for all their estimates, which vary the same constraints
+# for all slopes.
+.random_constraints <- function(spec, N, slopes, steady = FALSE) {
+  kernel <- spec$mv$kernel
+  covariance <- !grepl("correlation\\^|cpc[0-9]+x[0-9]+", spec$mv$expr) & vapply(kernel, function(K) {
+    all(diag(K) >= 0) && min(eigen(K, symmetric = TRUE, only.values = TRUE)$values) > -1e-10 * max(abs(K))
+  }, NA)
+  kernel <- kernel[covariance]
   share <- .jeffreys_shares(spec)[1L]
   if (length(kernel) == 2L && !is.null(spec$priors[["rho"]])) kernel <- kernel[c(share < 1, share > 0)]
-  size <- if (length(slopes)) drop(spec$scale$matrix[, -1L, drop = FALSE] %*% slopes) else rep(0, nrow(N))
-  used <- which(rowSums(abs(N)) > 0)
+  Z <- if (length(slopes)) spec$scale$matrix[, -1L, drop = FALSE] else matrix(0, nrow(N), 0L)
+  scale <- if (length(slopes)) drop(Z %*% slopes) else rep(0, nrow(N))
+  used <- .constrained_rows(N)
   varied <- lapply(kernel, function(K) {
     sd <- sqrt(diag(K))
     rows <- used[sd[used] > 0]
@@ -607,15 +618,30 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       part <- eigen(correlation[block, block, drop = FALSE], symmetric = TRUE)
       kept <- part$values > 1e-12 * part$values[1L]
       block <- rows[block]
-      relative <- log(sd[block]) + size[block]
-      loadings <- exp(relative - max(relative)) * part$vectors[, kept, drop = FALSE] * rep(sqrt(part$values[kept]), each = length(block))
+      if (steady && any(apply(Z[block, , drop = FALSE], 2L, function(z) diff(range(z))) > 0)) return(NULL)
+      relative <- log(sd[block]) + scale[block]
+      loadings <- exp(relative - max(relative)) * part$vectors[, kept, drop = FALSE]
       sums <- crossprod(N[block, , drop = FALSE], loadings)
-      sums[abs(sums) <= 1e-6 * crossprod(abs(N[block, , drop = FALSE]), abs(loadings))] <- 0
-      largest <- apply(abs(sums), 2L, max)
-      sums[, largest > 0, drop = FALSE] / rep(largest[largest > 0], each = nrow(sums))
+      rbind(sums, sqrt(colSums(loadings^2)))
     }))
   })
-  do.call(cbind, c(list(matrix(0, ncol(N), 1L)), varied))
+  varied <- do.call(cbind, c(list(matrix(0, ncol(N) + 1L, 0L)), varied))
+  sums <- varied[-nrow(varied), , drop = FALSE]
+  length <- sqrt(colSums(sums^2))
+  size <- length / varied[nrow(varied), ]
+  kept <- length > 0
+  structure(sums[, kept, drop = FALSE] / rep(length[kept], each = nrow(sums)), size = size[kept])
+}
+
+# The number of constraints that the columns of .random_constraints() vary by
+# more than an 'error' relative to the random effects. The error is larger for
+# columns that nearly cancel out, so that these are added one after another.
+.varied_rank <- function(M, error) {
+  size <- attr(M, "size")
+  max(0L, vapply(10^(0:-15), function(limit) {
+    if (limit < 100 * error || !any(size >= limit)) return(0L)
+    sum(svd(M[, size >= limit, drop = FALSE], 0L, 0L)$d > error / limit * sqrt(sum(size >= limit)))
+  }, 0L))
 }
 
 .column_rank <- function(M) {
@@ -641,7 +667,6 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     y <- c(y, (null$value - sum(null$weights[!varying] * values[!varying])) / norm)
     random <- rbind(random, 0)
   }
-  A[abs(A) < 1e-8] <- 0
   # constraints 'free' of the effects, and the ones that determine effects
   rank <- 0L
   free <- diag(nrow(A))
@@ -653,7 +678,10 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   k <- 0L
   if (ncol(free)) {
     residual <- max(abs(crossprod(free, y))) / constraints$se
-    if (residual >= .1) return("inconsistent")
+    if (residual >= .1) {
+      # slopes of the scale can remove the random effects from another constraint
+      return(if (ncol(free) > 1L && !constraints$steady) "uncertain" else "inconsistent")
+    }
     if (residual > 1e-9) return("uncertain")
     k <- .column_rank(crossprod(free, random))
   } else if (constraints$order > 0) return("proper")
@@ -701,7 +729,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if (!ncol(N)) return(invisible(NULL))
   if (is.null(spec$component_scale)) {
     # the random effects need to vary every constraint of the estimates
-    singular <- vapply(.scale_states(spec), function(slopes) .column_rank(.random_constraints(spec, N, slopes)) < ncol(N), NA)
+    random <- lapply(.scale_states(spec, rows = .constrained_rows(N)), .random_constraints, spec = spec, N = N)
+    singular <- vapply(random, .varied_rank, 0L, error = 1e-11) < ncol(N)
     if (any(singular)) {
       null <- any(names(spec$nulls) %in% spec$scale$ids[-1L])
       .invalid(paste0("The covariance of the estimates is singular for any heterogeneity",
@@ -711,6 +740,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     }
   }
   result <- .redundancy(spec)
+  if (is.null(spec$component_scale) && result == "proper" && any(vapply(random, .varied_rank, 0L, error = 1e-9) < ncol(N))) result <- "uncertain"
   if (.jeffreys_tau(spec)) {
     if (result == "improper") {
       .improper_prior("The posterior is improper, because the sampling covariance is singular. Use a proper prior of the heterogeneity.")

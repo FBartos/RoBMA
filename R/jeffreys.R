@@ -237,13 +237,18 @@
 }
 
 # The slopes of the scale with different spaces of the random effects: values
-# without a special relation, and the ones with a prior probability
-.scale_states <- function(spec, limit = 1024) {
+# without a special relation, and the ones with a prior probability. The former
+# change the scale of the estimates in 'rows' by a similar factor in any units.
+.scale_states <- function(spec, limit = 1024, rows = NULL) {
   ids <- spec$scale$ids[-1L]
   if (!length(ids)) return(list(numeric()))
   laws <- lapply(ids, function(id) Filter(Negate(is.null), list(on = spec$priors[[id]], off = spec$nulls[[id]])))
   # the sines of integers have no linear relation with rational coefficients
   generic <- sin(seq_along(ids)) / pmax(1, apply(abs(spec$scale$matrix[, -1L, drop = FALSE]), 2L, max))
+  if (!is.null(rows)) {
+    range <- apply(spec$scale$matrix[rows, -1L, drop = FALSE], 2L, function(z) diff(range(z)))
+    generic <- exp(sin(seq_along(ids)) - 1) / ifelse(range > 0, range, 1)
+  }
   values <- function(law, j) c(if (.continuous_law(law)) generic[j], .atoms(law))
   states <- .joint_states(unname(spec$scale$terms[-1L]), laws, values, limit)
   partial <- is.null(states)

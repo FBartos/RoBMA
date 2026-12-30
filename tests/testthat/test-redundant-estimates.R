@@ -180,6 +180,54 @@ test_that("the size of the random effects of other studies does not make a study
   expect_error(declare(~ id(0 + other | study)), "singular", class = "RoBMA_input_error")
 })
 
+test_that("the check of redundant estimates does not depend on units, rounding, or the order of the estimates", {
+  normal <- prior("normal", list(0, .5), list(0, Inf))
+  declare <- function(y, V, data, random, ...) {
+    brma.mv(yi = y, V = V, data = data, random = random, measure = "GEN", prior_unit_information_sd = 1, prior_heterogeneity = normal,
+            only_priors = TRUE, silent = TRUE, ...)
+  }
+  joined <- function(V, others) {
+    W <- diag(.04, nrow(V) + others)
+    W[seq_len(nrow(V)), seq_len(nrow(V))] <- V
+    W
+  }
+  # four arms, whose constraints can have small weights of some estimates
+  arms <- rbind(c(-1, 1, 0, 0), c(-1, 0, 1, 0), c(-1, 0, 0, 1), c(0, -1, 1, 0), c(0, -1, 0, 1))
+  V <- joined(arms %*% diag(1 / c(40, 75, 75, 60)) %*% t(arms), 3)
+  d <- data.frame(id = 1:8, study = c(rep(1, 5), 2:4), b = c(arms[, 2], 1, 0, -1))
+  y <- c(arms %*% c(.1, .3, -.2, .4), .2, .1, .4)
+  for (rows in list(1:8, c(2, 1, 3:8))) {
+    expect_error(declare(y[rows], V[rows, rows], d[rows, ], ~ 1 | id, mods = ~ b), "posterior is improper", class = "RoBMA_input_error")
+  }
+  # two random effects that vary the same constraint
+  V <- joined(arms %*% diag(1 / c(25, 35, 45, 35)) %*% t(arms), 3)
+  d$x <- c(.001 + arms[, 2], 1.005, .5, -.5)
+  expect_error(declare(y + c(.2, 0, .1, 0, 0, 0, 0, 0), V, d, ~ id(1 + x | study), standardize_continuous_predictors = FALSE),
+               "singular for any", class = "RoBMA_input_error")
+
+  # the units and the order of the predictors of the scale
+  cycle <- rbind(c(-1, 1, 0, 0), c(-1, 0, 1, 0), c(0, -1, 0, 1), c(0, 0, -1, 1))
+  V <- joined(cycle %*% diag(1 / c(40, 75, 75, 60)) %*% t(cycle), 4)
+  d <- data.frame(study = c(rep(1, 4), 2:5), x = rep(0:1, 4), z = rep(0:1, each = 2, 2), dose = c(10, 11, 12, 11, 0, 50, 100, 150))
+  y <- c(.1, .4, .2, .3, .1, .2, .3, .4)
+  for (scale in list(~ dose + x + z, ~ x + z + dose, ~ I(dose / 1000), ~ I(dose + 2000))) {
+    expect_no_warning(declare(y, V, d, ~ 1 | study, scale = scale))
+    expect_no_warning(declare(y, V, d, ~ 1 | study, scale = scale, standardize_continuous_predictors = FALSE))
+  }
+
+  # one slope removes the random effect from the contrasts of the first study
+  three <- arms[c(1, 2, 4), 1:3]
+  V <- joined(three %*% diag(1 / c(32, 32, 32)) %*% t(three), 9)
+  V[4:6, 4:6] <- three %*% diag(1 / c(100, 150, 200)) %*% t(three)
+  d <- data.frame(study = c(1, 1, 1, 2, 2, 2, 3:8), dose = c(1, 2, 1, .5, 1, .5, rep(c(.5, 1, 1.5), 2)))
+  y <- c(.125, .375, .25, .15, .25, .15, .1, -.2, .3, .25, .4, .15)
+  slope <- function(random) declare(y, V, d, random, mods = ~ 0 + dose, scale = ~ dose, standardize_continuous_predictors = FALSE)
+  expect_warning(slope(~ 1 | study), "redundant", class = "RoBMA_redundant_warning")
+  # also with correlated random slopes
+  d <- data.frame(study = c(1, 1, 1, 2:7), x = c(50, 50, 50, 30, 70, 20, 80, 10, 90.001), z = c(50, 50, 50, 20, 80, 30, 70, 10, 89.999))
+  expect_no_warning(declare(c(.1, .3, .4, .1, .2, .3, .4, .1, .2), V[c(1:3, 7:12), c(1:3, 7:12)], d, ~ 1 + x + z | study))
+})
+
 test_that("a null hypothesis with an improper posterior is refused", {
   d <- .arm_contrasts()
   fit <- brma.mv(yi = d$y[1:5], V = d$V[1:5, 1:5], data = d$data[1:5, ], random = ~ 1 | id, measure = "GEN", prior_unit_information_sd = 1,
