@@ -112,8 +112,10 @@
     prefix <- regmatches(label, regexpr("^(scale:|log_tau_|mu_)", label))
     if (!length(prefix)) stop(e)
     own <- if (prefix == "mu_") "mods" else "scale"
-    row <- .printed_terms(if (own == "mods") a$design else a$scale)[[substring(label, nchar(prefix) + 1L)]]
-    if (is.null(row) || !component %in% c("auto", own, if (own == "mods") "location")) stop(e)
+    bare <- substring(label, nchar(prefix) + 1L)
+    row <- .printed_terms(if (own == "mods") a$design else a$scale)[[bare]]
+    # f[b] is no such coefficient, and mu_f[b] with an unknown level b stays an error
+    if (is.null(row) || gsub("\\[[^]]*\\]", "", bare) == row$term || !component %in% c("auto", own, if (own == "mods") "location")) stop(e)
     .printed_target(object, paste0(if (own == "scale") "scale:", row$term), row$label, standardized, own)
   })
 }

@@ -981,6 +981,12 @@ test_that("tests and plots of a name select the quantity that the tables give it
   expect_identical(curves(mv(random = ~ id(0 + u | study), scale = ~ x), "prior", "tau(u)", standardized_coefficients = FALSE), "tau(u)")
   crossed <- mv(random = ~ id(0 + f:g | study), data = transform(d, g = rep(c("a", "b"), each = 4, length.out = 48)))
   expect_equal(prepare_plot(crossed, "prior", "tau(f:g)")$payload$curves$y, prepare_plot(crossed, "prior", "tau")$payload$curves$y)
+  for (term in c("u:f", "poly(x, 2)")) {
+    slopes <- mv(random = stats::as.formula(paste("~ id(0 +", term, "| study)")), prior_heterogeneity = prior("point", list(.3)))
+    draws <- unclass(as_draws_matrix(slopes))
+    shown <- unique(prepare_plot(slopes, "prior", paste0("tau(", term, ")"), standardized_coefficients = FALSE)$payload$spikes$x)
+    expect_equal(shown, unname(draws[1L, setdiff(colnames(draws)[startsWith(colnames(draws), "tau(")], "tau(intercept)")[1L]]), info = term)
+  }
 
   # SDs whose prior is a point are points unless a slope moves the intercept
   point <- function(x) prior("point", list(x))
@@ -1048,6 +1054,8 @@ test_that("a hypothesis can contain every name that the tables print", {
   for (name in c("mu_f[b]", "(mu) mu_f[b]")) expect_equal(above(prefixed, paste(name, "> 1")), above(prefixed, "mu_f{1} > 1"), info = name)
   prefixed <- do.call(brma, c(list(quote(yi), quote(vi), mods = ~ log_tau_f, scale = ~ f, data = data), settings))
   expect_equal(above(prefixed, "log_tau_f[b] > 1"), above(prefixed, "log_tau_f{1} > 1"))
+  prefixed <- do.call(brma, c(list(quote(yi), quote(vi), mods = ~ f + mu_f, data = data), settings))
+  for (name in c("mu_f[c]", "2 * mu_f")) expect_error(hypothesis(prefixed, paste(name, "> 0")), class = "RoBMA_input_error")
   prefixed <- do.call(brma, c(list(quote(yi), quote(vi), mods = ~ f * u + u * mu_f, data = data), settings))
   expect_equal(above(prefixed, "mu_f[b]:u > 0"), above(prefixed, "u:mu_f[b] > 0"))
   prefixed <- do.call(brma.mv, c(list(quote(yi), quote(vi), mods = ~ f, random = ~ 1 | study, scale = list(study = ~ mu_f), data = transform(data, mu_f = f)), settings))

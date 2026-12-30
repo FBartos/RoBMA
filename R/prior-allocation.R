@@ -468,9 +468,14 @@
       return(.correlation_prior(plan, label, standardized))
     }
     if (label == "tau_common" && .mean_variance_anchor(a)) return(.total_scale_prior(a, standardized, conditional, FALSE))
-    # one SD for all levels of a term, which is not the SD of a slope
-    if (plan$type == "id" && length(unique(plan$design$terms)) == 1L && length(plan$design$levels) > 0L &&
-        label == paste0("tau(", unique(plan$design$terms), ")")) return(.total_scale_prior(a, standardized, conditional, FALSE))
+    if (plan$type == "id" && length(unique(plan$design$terms)) == 1L && label == paste0("tau(", unique(plan$design$terms), ")")) {
+      total <- .total_scale_prior(a, standardized, conditional, FALSE)
+      if (standardized) return(total)
+      # all coefficients of the term have one SD, for slopes in the units of their predictor
+      basis <- .random_basis(plan$design)[seq_along(plan$labels), , drop = FALSE]
+      multiple <- unique(signif(abs(diag(basis)), 12))
+      if (length(multiple) == 1L) return(.allocated_sd(total, prior("point", list(1)), multiple))
+    }
     for (j in seq_len(p)) {
       target <- paste0("(", .sd_labels(plan)[j], ")")
       if (!label %in% paste0(c("tau", "tau2_prop", "tau2_mult", "tau_mult"), target)) next
@@ -486,7 +491,7 @@
       if (label == paste0("tau_mult", target)) {
         return(list(.prior_component(.mapped_prior(share, "sqrt", sqrt(dimension)))))
       }
-      total <- .total_scale_prior(a, standardized, conditional, shared = p > 1L)
+      total <- .total_scale_prior(a, standardized, conditional, shared = heterogeneous)
       factor <- 1
       if (!standardized && !is.null(plan$design)) {
         column <- .sd_columns(plan)[j]
