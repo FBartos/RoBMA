@@ -1417,7 +1417,7 @@ print.RoBMA_data <- function(x, n = 6, ...) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-mv-fastpaths.R`
+#' `tests/testthat/test-maths-m7.R` and `tests/testthat/test-parity-review.R`
 #' @noRd
 .rotated_graph <- function(spec, code, data) {
   K <- spec$mv$kernel

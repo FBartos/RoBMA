@@ -452,10 +452,10 @@
 #' the total SD of the row. For mapped blocks substitute the fitted shares
 #' from `.between_share()` and `.within_share()` for \eqn{\rho} and \eqn{1-\rho}. Write
 #' \eqn{f_i(\gamma)} for the density of \eqn{y_i} given \eqn{\gamma_g = \gamma} and \eqn{\varphi} for the
-#' standard normal density. The likelihood weight \eqn{w_i > 0} is a power of \eqn{f_i}, not
-#' a precision. The score of a cluster is
+#' standard normal density. The likelihood weight \eqn{w_i > 0} raises the
+#' complete factor \eqn{f_i} to a power. The cluster score is
 #' \deqn{\ell_g = \log \int \varphi(\gamma) \prod_{i \in g} f_i(\gamma)^{w_i} \, d\gamma.}
-#' The score of an estimate conditions on the other estimates of its cluster:
+#' The estimate score conditions on the other estimates of its cluster.
 #' \deqn{\ell_{i \mid g \setminus i} = \log \mathrm{E}\left[ f_i(\gamma)^{w_i} \mid y_{g \setminus i}, \theta \right], \qquad p(\gamma \mid y_{g \setminus i}, \theta) \propto \varphi(\gamma) \prod_{k \in g \setminus i} f_k(\gamma)^{w_k}.}
 #' The predictive moments are the mean and variance of a new outcome \eqn{\tilde y_i} given
 #' \eqn{y_{g \setminus i}} and \eqn{\theta}.
@@ -470,18 +470,21 @@
 #' 2. Completing the square gives the posterior of \eqn{\gamma} given a set \eqn{A} of rows,
 #' \deqn{\gamma \mid y_A, \theta \sim \mathrm{N}(\hat\gamma_A,\; 1/q_A), \qquad q_A = 1 + \sum_{k \in A} p_k b_k^2, \qquad \hat\gamma_A = \frac{1}{q_A} \sum_{k \in A} p_k b_k r_k,}
 #'    with \eqn{p_k b_k^2} in `diag_part`, \eqn{p_k b_k r_k} in `rhs` and \eqn{q_A} in `q`.
-#' 3. Cluster score, with \eqn{A = g} (`joint`):
+#' 3. For `joint`, take \eqn{A=g}. Integrating the centered quadratic
+#'    gives \eqn{\sqrt{2\pi/q_g}}, canceling the standard normal constant
+#'    and leaving the following cluster score.
 #' \deqn{\ell_g = -\tfrac{1}{2} \left[ \log q_g + \hat\gamma_g^2 + \sum_{i \in g} \left( p_i (r_i - b_i \hat\gamma_g)^2 + w_i \log(2 \pi v_i) \right) \right].}
-#' 4. Estimate score, with \eqn{A = g \setminus i}, from step 1 averaged over step 2:
+#' 4. For \eqn{A=g\setminus i}, convolution adds \eqn{b_i^2/q_A}
+#'    to the variance of the powered kernel in step 1.
 #' \deqn{\ell_{i \mid g \setminus i} = \log c_i + \log \mathrm{N}\left( r_i - b_i \hat\gamma_{g \setminus i};\; 0,\; \frac{v_i}{w_i} + \frac{b_i^2}{q_{g \setminus i}} \right).}
-#' 5. Predictive moments. A new outcome has the unpowered variance \eqn{v_i}:
+#' 5. For a fresh observation the same convolution starts from \eqn{v_i}.
 #' \deqn{\mathrm{E}[\tilde y_i] = m_i + b_i \hat\gamma_{g \setminus i}, \qquad \mathrm{Var}[\tilde y_i] = v_i + \frac{b_i^2}{q_{g \setminus i}}.}
 #'
 #' @section What must not change:
-#' * The score is \eqn{\log \mathrm{E}[f_i^{w_i}]}, not \eqn{w_i \log \mathrm{E}[f_i]}.
+#' * Integrate after raising the row density to its power.
 #' * \eqn{\log c_i} stays in the score. Without it, models with different \eqn{v_i} are not comparable.
-#' * Deleting a row removes its whole power: \eqn{w_i \to 0}, not \eqn{w_i \to w_i - 1}.
-#' * The predictive variance contains \eqn{v_i}, not \eqn{v_i / w_i}.
+#' * Deletion sets \eqn{w_i} to zero, even for an integer power above one.
+#' * The predictive variance always contains the original \eqn{v_i}.
 #' * The code sums over the other rows. \eqn{\ell_g - \ell_{g \setminus i}} is the same number,
 #'   but subtracts two large ones.
 #'
@@ -489,8 +492,8 @@
 #' `2026-10-26-weighted-cluster-loo`
 #'
 #' @section Checks:
-#' * Exact: `maths/checks/m7.wl`
-#' * Numerical: `tests/testthat/test-maths-m7.R`
+#' * `maths/checks/m7.wl`
+#' * `tests/testthat/test-maths-m7.R`
 #'
 #' @param a The prepared analysis.
 #' @param unit `"cluster"` or `"estimate"`.

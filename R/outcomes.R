@@ -254,6 +254,7 @@ known_v_factor <- function(diagonal, loading) {
 #' \insertAllCited{}
 #' @usage
 #' prior_informed(name, parameter = NULL, type = "smd")
+NULL
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
@@ -427,6 +428,8 @@ known_v_factor <- function(diagonal, loading) {
 #'   slab_df = 4,
 #'   contrast = NULL
 #' )
+NULL
+
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Heterogeneity regression and prior groups
