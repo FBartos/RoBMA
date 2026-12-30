@@ -71,18 +71,18 @@ Binomial and Poisson models, separate SDs of random effects, a heterogeneity wit
 and models with an improper posterior are refused with an error of class
 \code{RoBMA_improper_prior}. \code{\link{prior_random}()} does not accept a Jeffreys prior of its SD.
 Set it with \code{prior_heterogeneity} and use the default priors of the correlations and shares.
-The posterior is improper if
+With the default \code{selection_model()} and a Jeffreys prior of the heterogeneity, the posterior is improper if
 \itemize{
   \item flat effects fit all estimates for any heterogeneity, such as flat moderators that fit the mean of every cluster
     if all of the heterogeneity is between clusters,
   \item the effect is flat, all estimates are significant and one-sided selection with \code{wf_fixed()} gives the least significant
-    interval a weight of zero, unless the prior of the heterogeneity has light tails,
+    interval a weight of zero,
   \item the effect is flat, all estimates are in an interval of p-values between two values of the estimate, such as the nonsignificant
-    interval of two-sided selection, and \code{wf_independent()} has a prior with heavy tails, such as a Cauchy prior,
-  \item flat moderators fit the estimates with the largest heterogeneity and a slope of the scale has a Cauchy prior, or
-  \item the likelihood weights do not sum to more than the number of flat effects minus the tail index of the prior of the
-    heterogeneity, which is one for a half-Cauchy prior and infinite for a half-normal prior.
+    interval of two-sided selection, and \code{wf_independent()} has a prior with heavy tails, such as a Cauchy prior, or
+  \item flat moderators fit the estimates with the largest heterogeneity and a slope of the scale has a Cauchy prior.
 }
+With flat effects, likelihood weights need a sum above the number of flat effects minus the tail index of the prior of the
+heterogeneity, which is one for a half-Cauchy prior and infinite for a half-normal prior.
 Other models with such priors give a warning of class \code{RoBMA_improper_warning} if the posterior is not known to be proper.
 Normal, bounded and beta priors of the publication weights and normal priors of the slopes do not need this check.
 

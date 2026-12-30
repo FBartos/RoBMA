@@ -140,7 +140,7 @@
       state[j] <- 0
       # the largest heterogeneity of the estimates with random effects
       random <- rowSums(abs(.jeffreys_loadings(spec, share))) > 0
-      largest <- random & max(z[random]) - z < 1e-10 * max(1, abs(z))
+      largest <- random & max(z[random]) - z < 1e-10 * max(1, abs(z[random]))
       if (!.informs_tau(spec, state, largest, share)) {
         if (structured) return("a slope of the scale has a heavy-tailed prior")
         .improper_prior("The posterior is improper. The flat effects fit the estimates with the largest heterogeneity and a slope of the scale has a heavy-tailed prior. Use a normal prior of the scale.")
@@ -159,7 +159,7 @@
 # improper if the prior of the weights does not decrease faster than the volume
 # of these effects increases. This holds for the default selection model. The
 # selected likelihood of an estimate given its true effect is integrable for any
-# weights, so models that condition on the true effects have the tails of a
+# weights, so models that condition on all random effects have the tails of a
 # normal model.
 .selection_propriety <- function(j, spec, effects, tau_tail, light) {
   plan <- spec$bias
@@ -168,8 +168,13 @@
   if (branch$kind != "selection" || identical(weights$type, "cumulative")) return("proper")
   model <- branch$model
   product <- model$weight_rule == "product" && model$known_sampling_variance == "integrate"
-  if (product && model$estimate_random_effects == "condition" && is.null(spec$V)) return("proper")
-  default <- product && model$estimate_random_effects == "integrate" && any(.jeffreys_shares(spec) < 1)
+  # the random effects of single estimates and the other ones
+  single <- if (is.null(spec$V)) TRUE else vapply(spec$mv$terms, anyDuplicated, 0L) == 0L
+  other <- if (is.null(spec$V)) isTRUE(spec$multilevel) else any(!single)
+  integrated <- (any(single) && model$estimate_random_effects == "integrate") || (other && model$other_random_effects == "integrate")
+  if (product && !integrated && (is.null(spec$V) || !any(spec$V[row(spec$V) != col(spec$V)] != 0))) return("proper")
+  default <- product && any(single) && model$estimate_random_effects == "integrate" && any(.jeffreys_shares(spec) < 1) &&
+    all(rowSums(abs(.jeffreys_loadings(spec, .5))) > 0)
   size <- length(branch$steps) + 1L
   open <- !plan$exempt
   bin <- ifelse(open, plan$map[[j]][plan$region], 0L)
