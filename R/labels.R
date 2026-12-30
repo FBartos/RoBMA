@@ -129,7 +129,9 @@
 }
 
 .random_coordinate <- function(parameter, a) {
-  ref <- .parse_parameter_ref(parameter, blocks = .random_owners(a))
+  # `region: rho` is a correlation, and the term `region:rho` is not.
+  owners <- .random_owners(a)
+  ref <- .parse_parameter_ref(parameter, blocks = owners[startsWith(sub("^[(]mu[)] ", "", parameter), paste0(owners, ": "))])
   if (!is.null(ref$arg)) {
     return(ref$key %in% c("tau", "tau2", "tau_prop", "tau2_prop", "tau_mult", "tau2_mult", "rho", "rho_total"))
   }

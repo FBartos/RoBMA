@@ -230,14 +230,19 @@
   }, logical(1L)))
 }
 
-# The labels with the given prefix whose remaining part matches a pattern
-.owned_labels <- function(labels, prefix, pattern) {
-  labels[startsWith(labels, prefix) & grepl(pattern, substring(labels, nchar(prefix) + 1L))]
+# The labels with the given prefix whose remaining part matches a pattern.
+# A longer name in `owners` that starts in the same way has its own labels.
+.owned_labels <- function(labels, prefix, pattern, owners) {
+  longer <- paste0(owners, ": ")
+  longer <- longer[startsWith(longer, prefix) & nchar(longer) > nchar(prefix)]
+  other <- vapply(labels, function(label) any(startsWith(label, longer)), NA)
+  labels[startsWith(labels, prefix) & !other & grepl(pattern, substring(labels, nchar(prefix) + 1L))]
 }
 
 # Select compact D2a summary quantities for one structured random-effect block.
 .compact_plan_columns <- function(a, plan, labels, prefix = "", include_anchor = TRUE) {
   pref <- function(x) if (nzchar(prefix)) paste0(prefix, x) else x
+  owners <- .random_owners(a)
   sd_lbls <- .sd_labels(plan)
   # Single non-intercept coefficient (e.g. us(0 + g | study) with 2-level treatment):
   # report tau(c) only, without duplicating tau.
@@ -256,7 +261,7 @@
     if (length(plan$units)) {
       out <- c(out, intersect(pref(.exchangeable_labels(plan)), labels))
     } else {
-      out <- c(out, .owned_labels(labels, prefix, "^rho($|[(])"))
+      out <- c(out, .owned_labels(labels, prefix, "^rho($|[(])", owners))
     }
     return(unique(out))
   }
@@ -267,11 +272,11 @@
     if (root_lbl %in% labels) out <- c(out, root_lbl)
   }
   is_cells <- .is_independent_cell_plan(plan)
-  out <- c(out, .owned_labels(labels, prefix, if (is_cells) "^tau2_mult[(]" else "^tau2_prop[(]"))
+  out <- c(out, .owned_labels(labels, prefix, if (is_cells) "^tau2_mult[(]" else "^tau2_prop[(]", owners))
   if (length(plan$units)) {
     out <- c(out, intersect(pref(.exchangeable_labels(plan)), labels))
   } else {
-    out <- c(out, .owned_labels(labels, prefix, "^rho($|[(])"))
+    out <- c(out, .owned_labels(labels, prefix, "^rho($|[(])", owners))
   }
   unique(out)
 }
@@ -363,7 +368,7 @@
         } else if (length(plan$axis_ids)) {
           # Independent axis SDs: show each axis tau(c) + correlations
           sd_lbls <- paste0(pref, "tau(", .sd_labels(plan), ")")
-          cor_lbls <- .owned_labels(all_lbls, pref, "^rho($|[(])")
+          cor_lbls <- .owned_labels(all_lbls, pref, "^rho($|[(])", owners)
           # SDs and correlations without a common unit are left out, and the overall ones stand for them.
           total <- if (!all(sd_lbls %in% all_lbls)) utils::head(intersect(paste0(pref, c("tau", "tau_common")), all_lbls), 1L)
           if (length(plan$units)) {
@@ -562,11 +567,11 @@
         }
       }
     } else if (.is_auto_nested_multiform(a)) {
-      owners <- a$mv$component_plan$owners
+      formulas <- a$mv$component_plan$owners
       top_labels <- .canonical_parent_names(a$mv)
       variances <- .block_variances(a, .prediction_scales(a))
       form_var <- do.call(cbind, lapply(seq_along(top_labels), function(f) {
-        rowSums(variances[, owners == f, drop = FALSE])
+        rowSums(variances[, formulas == f, drop = FALSE])
       }))
       alloc_top <- .allocation_measures(a, form_var, top_labels)
       if (is.null(a$scale)) {
@@ -577,13 +582,13 @@
         col_f <- paste0("tau2_prop(", top_labels[f], ")")
         blocks[[paste0("share:", top_labels[f])]] <- list(
           values = matrix(alloc_top[[col_f]], ncol = 1L, dimnames = list(NULL, col_f)),
-          labels = col_f, event = .share_active(a, keys[owners == f], keys),
+          labels = col_f, event = .share_active(a, keys[formulas == f], keys),
           section = "common", variance = TRUE, role = "share",
-          gated_split = .share_has_competing_gate(a, keys[owners == f], keys)
+          gated_split = .share_has_competing_gate(a, keys[formulas == f], keys)
         )
       }
       for (f in seq_along(top_labels)) {
-        sub_idx <- which(owners == f)
+        sub_idx <- which(formulas == f)
         if (length(sub_idx) <= 1L) next
         sub_pub <- .nested_leaf_labels(a$mv, sub_idx, top_labels[f], public = TRUE)
         sub_alloc <- .allocation_measures(a, variances[, sub_idx, drop = FALSE], sub_pub)
