@@ -3,6 +3,7 @@
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run chains with `parallel = TRUE` in threads instead of new R processes. The option `jags.worker_output` has no effect anymore.
 
+- Use `prior_jeffreys()` for the effect, the moderators and the heterogeneity of normal models if they are not tested.
 - Prepare plot data with `prepare_plot()`, render saved panels with `draw_plot()`, compose multi-trace plots with `combine_plots()`, and style ggplot2 displays with `theme_robma()` and `ggplot2::autoplot()`.
 - Request standalone prior and overlay data with as_data = TRUE.
 - Inspect fitted JAGS sampler assignments, corrections and indicator probabilities with selection_sampler_info().
@@ -18,12 +19,18 @@
 - Use a shared observation selection for paired counts, sampling covariance, formulas and study labels.
 - Treat logical predictors as factors with the levels `FALSE` and `TRUE`, as `lm()` does.
 - Drop factor levels without observations from the model.
+- Refuse redundant estimates with a singular sampling covariance if the posterior is improper, and warn about them otherwise.
+- Warn about the normal approximation of a Bayes factor at a limit of the parameter.
 - Report the coefficients of reference levels that a formula such as `~ f + f:x` fixes at zero in a message.
 - Refuse priors of factor interactions that depend on the order of the levels.
 - Apply `rescale_priors` to uniform, gamma, exponential, lognormal and ordered priors.
 - Divide the prior of the total heterogeneity between the moderators and the random effects with `prior_mods = prior_R2()`.
 - Accept mixture and spike-and-slab priors in `brma()` and the other single-model functions, with the inclusion of the parameter in `summary()`.
 - Average `marginal_means()` with equal weight across the levels of the other factors under every contrast.
+- Compute the Bayes factors of `marginal_means()` with qCMDE by default. Plots still use KDE.
+- Set the default density estimators of tests and plots with the options `default_density_method.hypothesis` and `default_density_method.plot`.
+- Choose the test in the summary of `marginal_means()` with `hypothesis_control = list(hypothesis = ". > 0")`. It replaces the arguments `null_hypothesis`, `normal_approximation`, `density_method`, and `density_control`.
+- Improve the precision of qCMDE Bayes factors for sums and differences of coefficients.
 - Report `log_tau_intercept` of posterior draws and hypotheses on the log scale; `tau` is the SD.
 - Restrict the conditional `tau_total` of models with several random effects to draws with heterogeneity.
 - Return summaries, hypotheses, marginal means and heterogeneity as tables with an `as.data.frame()` method.

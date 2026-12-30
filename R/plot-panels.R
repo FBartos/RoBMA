@@ -666,7 +666,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
                   all(nzchar(parameter)) && (kind == "models" || length(parameter) == 1L),
                   "Select one named parameter or a set of model terms.")
   }
-  inherited_method <- if (marginal && object$density_method %in% c("qCMDE","IWMDE")) object$density_method else "KDE"
+  default_method <- RoBMA.get_option("default_density_method.plot")
   options <- switch(kind,
     weightfunction = list(prior = FALSE, show_data = TRUE, rescale_p_values = TRUE),
     pet_peese = list(prior = FALSE, show_data = TRUE, transformation = NULL, xlim = NULL),
@@ -674,7 +674,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
                   labels = NULL),
     diagnostic = list(type = "trace", statistic = "value", batch_size = NULL, lags = 30, component = "auto",
                       parameter_mods = NULL, parameter_scale = NULL, individual = NULL),
-    posterior = list(conditional = FALSE, density_method = "KDE", prior = FALSE, density_control = NULL,
+    posterior = list(conditional = FALSE, density_method = default_method, prior = FALSE, density_control = NULL,
                      output_measure = NULL, transform = NULL, level = NULL, individual = FALSE,
                      component = "auto", parameter_mods = NULL, parameter_scale = NULL, standardized_coefficients = FALSE),
     marginal_means = list(type = NULL, density_method = NULL, prior = FALSE, density_control = NULL,
@@ -687,10 +687,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     }
     options[names(supplied)] <- supplied
   }
-  if (marginal && is.null(options$density_method)) {
-    options$density_method <- inherited_method
-    if (is.null(options$density_control) && inherited_method != "KDE") options$density_control <- object$density_control
-  }
+  if (marginal && is.null(options$density_method)) options$density_method <- default_method
   resolved_comp <- NULL
   if (marginal && is.character(parameter) && length(parameter) == 1L && !parameter %in% object$terms) {
     row <- .printed_coefficients(fit, object)[[parameter]]

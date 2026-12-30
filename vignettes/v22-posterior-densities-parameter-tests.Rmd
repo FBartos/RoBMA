@@ -340,12 +340,11 @@ summary(fit_meta_reg)
 
 qCMDE is again available directly through `plot.brma()`.
 When interpreting categorical moderators, estimated marginal means (EMMs) are a clearer way to report the results.
-The `marginal_means()` allows us to compute Bayes factors using `bf = TRUE` and use the qCMDE via `density_method = "qCMDE"` arguments.
-The density estimate is directly saved in the EMMs object, so the corresponding hypotheses can be tested later with `hypothesis()`.
+The `marginal_means()` function computes Bayes factors with the qCMDE if we set `bf = TRUE`.
+The corresponding hypotheses can be tested later with `hypothesis()`.
 
 ```{r meta-reg-marginal-means}
-emm_meta_reg_default <- marginal_means(fit_meta_reg)
-emm_meta_reg_qcmde   <- marginal_means(fit_meta_reg, bf = TRUE, density_method = "qCMDE")
+emm_meta_reg <- marginal_means(fit_meta_reg, bf = TRUE)
 ```
 
 The four panels below compare KDE and qCMDE for the `ablat` coefficient and for the per-level posterior of the three `alloc` marginal means.
@@ -355,8 +354,8 @@ par(mfrow = c(2, 2), mar = c(4, 4, 2, 1), cex.axis = 0.8, cex.lab = 0.8, cex.mai
 
 plot(fit_meta_reg, parameter = "ablat", prior = TRUE, density_method = "KDE",   main = "KDE",   xlim = c(-0.08, 0.03))
 plot(fit_meta_reg, parameter = "ablat", prior = TRUE, density_method = "qCMDE", main = "qCMDE", xlim = c(-0.08, 0.03))
-plot(emm_meta_reg_default, parameter = "alloc", prior = TRUE, main = "alloc means: KDE",   xlim = c(-1.6, 0.3))
-plot(emm_meta_reg_qcmde,   parameter = "alloc", prior = TRUE, main = "alloc means: qCMDE", xlim = c(-1.6, 0.3))
+plot(emm_meta_reg, parameter = "alloc", prior = TRUE, density_method = "KDE",   main = "alloc means: KDE",   xlim = c(-1.6, 0.3))
+plot(emm_meta_reg, parameter = "alloc", prior = TRUE, density_method = "qCMDE", main = "alloc means: qCMDE", xlim = c(-1.6, 0.3))
 ```
 
 Hypotheses on the categorical moderator can then be stated directly in terms of named allocation-method marginal means.
@@ -364,7 +363,7 @@ The bracket syntax (`alloc[alternate]`) selects a named level from the allocatio
 
 ```{r hypothesis-alloc}
 hypothesis(
-  emm_meta_reg_qcmde,
+  emm_meta_reg,
   hypothesis = c(
     "alloc[alternate] > alloc[random]",
     "alloc[alternate] > alloc[systematic]",
