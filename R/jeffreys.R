@@ -76,7 +76,7 @@
   uncertain <- character()
   scales <- c(spec$priors[names(spec$priors) %in% spec$group], spec$nulls[names(spec$nulls) %in% spec$group])
   tau_tail <- min(Inf, vapply(scales, .tail_index, 0))
-  slopes <- spec$scale$ids[-1L]
+  slopes <- c(spec$scale$ids[-1L], unlist(lapply(spec$component_scale$roots, `[[`, "ids"), use.names = FALSE))
   slope_laws <- c(spec$priors[names(spec$priors) %in% slopes], spec$nulls[names(spec$nulls) %in% slopes])
   light <- all(vapply(slope_laws, .light_tails, NA))
   selection <- vapply(seq_along(branches), .selection_propriety, "", spec = spec, effects = effects, tau_tail = tau_tail, light = light)
@@ -141,10 +141,12 @@
   for (j in heavy) for (side in c(-1, 1)) {
     if (tail(ids[j], side) > 1) next
     z <- side * spec$scale$matrix[, j + 1L]
-    largest <- max(z) - z < 1e-10 * max(1, abs(z))
-    for (state in states) {
+    for (state in states) for (share in .jeffreys_shares(spec)) {
       state[j] <- 0
-      if (!.informs_tau(spec, state, largest)) {
+      # the largest heterogeneity of the estimates with random effects
+      random <- rowSums(abs(.jeffreys_loadings(spec, share))) > 0
+      largest <- random & max(z[random]) - z < 1e-10 * max(1, abs(z))
+      if (!.informs_tau(spec, state, largest, share)) {
         if (structured) return("a slope of the scale has a heavy-tailed prior")
         .improper_prior("The posterior is improper. The flat effects fit the estimates with the largest heterogeneity and a slope of the scale has a heavy-tailed prior. Use a normal prior of the scale.")
       }
@@ -160,12 +162,19 @@
 # same holds for effects of order tau and a large weight of an interval with
 # all estimates, whose probability is of order 1 / tau. The posterior is
 # improper if the prior of the weights does not decrease faster than the volume
-# of these effects increases.
+# of these effects increases. This holds for the default selection model. The
+# selected likelihood of an estimate given its true effect is integrable for any
+# weights, so models that condition on the true effects have the tails of a
+# normal model.
 .selection_propriety <- function(j, spec, effects, tau_tail, light) {
   plan <- spec$bias
   branch <- plan$branches[[j]]
   weights <- branch$weights
   if (branch$kind != "selection" || identical(weights$type, "cumulative")) return("proper")
+  model <- branch$model
+  product <- model$weight_rule == "product" && model$known_sampling_variance == "integrate"
+  if (product && model$estimate_random_effects == "condition" && is.null(spec$V)) return("proper")
+  default <- product && model$estimate_random_effects == "integrate" && any(.jeffreys_shares(spec) < 1)
   size <- length(branch$steps) + 1L
   open <- !plan$exempt
   bin <- ifelse(open, plan$map[[j]][plan$region], 0L)
@@ -175,7 +184,7 @@
   fixed <- identical(weights$type, "fixed")
   logged <- identical(weights$scale, "log_omega")
   prior <- weights$prior
-  simple <- is.null(spec$V) && !isTRUE(spec$multilevel) && is.null(spec$scale)
+  simple <- default && is.null(spec$V) && !isTRUE(spec$multilevel) && is.null(spec$scale)
 
   # a small weight of the last interval of a one-sided rule
   zero <- if (fixed) weights$omega[size] == 0 else !logged && any(.atoms(prior) == 0)
@@ -186,7 +195,7 @@
     free <- p - if (any(pinned)) qr(X[pinned, , drop = FALSE])$rank else 0L
     if (free > 0L && 2 * free >= 2 * small + tau_tail) {
       shifts <- qr(cbind(X, 1))$rank == p
-      if (!any(pinned) && shifts) return("improper")
+      if (default && !any(pinned) && shifts) return("improper")
       state <- "uncertain"
     } else if (free > 0L && !light) state <- "uncertain"
   }
@@ -198,7 +207,7 @@
   normal <- .light_tails(prior) || isTRUE(prior$upper < Inf)
   if (logged) large <- if (is.finite(large)) 0 else if (normal) Inf else NA
   if (identical(large, Inf)) return(state)
-  if (!simple || (logged && one_sided && p)) state <- "uncertain"
+  if (!simple || (logged && p)) state <- "uncertain"
   inside <- open & bin > 1L & !(one_sided & bin == size)
   mass <- if (is.null(spec$weights)) rep(1, length(bin)) else spec$weights
   bins <- if (any(inside)) rowsum(mass[inside], bin[inside])[, 1L] else 0
@@ -226,10 +235,10 @@
 # Does the likelihood decrease in tau after integrating the flat effects, with
 # these slopes of the scale and all shares that have a prior probability? The
 # estimates in 'rows' have heterogeneity.
-.informs_tau <- function(spec, slopes, rows = TRUE) {
+.informs_tau <- function(spec, slopes, rows = TRUE, shares = .jeffreys_shares(spec)) {
   effects <- names(Filter(.improper_law, spec$priors[spec$design$ids]))
   Q <- if (length(effects)) qr.Q(qr(spec$design$matrix[, effects, drop = FALSE])) else matrix(0, length(spec$y), 0L)
-  all(vapply(.jeffreys_shares(spec), function(share) {
+  all(vapply(shares, function(share) {
     loadings <- rows * .jeffreys_loadings(spec, share, slopes)
     max(abs(loadings - Q %*% crossprod(Q, loadings))) >= 1e-8
   }, NA))

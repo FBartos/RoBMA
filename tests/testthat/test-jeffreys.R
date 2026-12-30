@@ -143,8 +143,8 @@ test_that("models with an improper posterior are refused, and a warning reports 
   }
   one <- prior("point", list(1))
   data <- data.frame(x = d$x, f = gl(2, 4), first = c(1, rep(0, 7)), m = rep(0:1, 4), two = c(1, 1, rep(0, 6)))
-  declare <- function(f, ..., yi = d$y, prior_effect = flat) {
-    f(yi = yi, sei = d$se, measure = "GEN", prior_unit_information_sd = 1, data = data, prior_effect = prior_effect, only_priors = TRUE,
+  declare <- function(f, ..., yi = d$y, sei = d$se, frame = data, prior_effect = flat) {
+    f(yi = yi, sei = sei, measure = "GEN", prior_unit_information_sd = 1, data = frame, prior_effect = prior_effect, only_priors = TRUE,
       silent = TRUE, ...)
   }
   proper <- function(...) expect_no_warning(expect_s3_class(declare(...), "only_priors.brma"))
@@ -184,6 +184,14 @@ test_that("models with an improper posterior are refused, and a warning reports 
   do.call(proper, c(list(brma), between))
   do.call(improper, c(list(brma), between, list(prior_scale = BayesTools::prior_mixture(list(prior("point", list(0)), prior("normal", list(0, 1)))))))
 
+  # a dose of zero has no heterogeneity
+  doses <- data.frame(study = c(1, 1, 1, 2, 2, 2, 3, 3), dose = c(0:2, 0:2, 0, 2))
+  doses$treated <- doses$dose > 0
+  for (predictor in c("dose", "treated")) {
+    proper(brma.mv, sei = NULL, V = diag(d$se^2), frame = doses, random = ~ 0 + dose | study, scale = stats::reformulate(predictor),
+           prior_heterogeneity = scale, prior_scale = cauchy, standardize_continuous_predictors = FALSE)
+  }
+
   # publication weights
   weights <- function(cond, w, side = "one-sided", ..., yi = 5 * d$se, prior_heterogeneity = scale) {
     cond(bselmodel, yi = yi, prior_bias = prior_weightfunction(side, .05, w), prior_heterogeneity = prior_heterogeneity, ...)
@@ -203,6 +211,23 @@ test_that("models with an improper posterior are refused, and a warning reports 
   weights(improper, wf_independent(half("cauchy")), "two-sided", yi = none)
   weights(improper, wf_independent(cauchy, "log_omega"), "two-sided", yi = none)
   weights(uncertain, wf_independent(half("cauchy")), "two-sided", yi = none, cluster = d$g)
+  # selection given the true effects, and of whole studies
+  given <- function(cond, w, side = "one-sided", ..., model = selection_model(estimate_random_effects = "condition")) {
+    cond(bselmodel, prior_bias = prior_weightfunction(side, .05, w, model = model), prior_heterogeneity = scale, ...)
+  }
+  given(proper, wf_fixed(c(1, 0)), yi = 5 * d$se)
+  given(proper, wf_independent(half("cauchy")), "two-sided", yi = none)
+  given(uncertain, wf_fixed(c(1, 0)), yi = 5 * d$se, cluster = d$g, model = selection_model(weight_rule = "best"))
+  weights(uncertain, wf_fixed(c(1, 0)), cluster = d$g, prior_heterogeneity_allocation = one)
+  # two flat effects and a heavy tail of the logarithm of the weight
+  weights(uncertain, wf_independent(cauchy, "log_omega"), "two-sided", yi = none, mods = ~ m, prior_mods = flat, prior_heterogeneity = half("t3"))
+  slopes <- function(cond, slope) {
+    cond(bselmodel.mv, yi = 5 * d$se, sei = NULL, V = diag(d$se^2), random = list(~ 1 | g, ~ 1 | id), scale = list(g = ~ first, id = ~ 1), mods = ~ first,
+         frame = data.frame(g = d$g, id = 1:8, first = data$first), prior_mods = flat, prior_heterogeneity = half("normal"),
+         prior_scale = list(g = list(first = slope), id = list()), prior_bias = prior_weightfunction("one-sided", .05, wf_fixed(c(1, 0))))
+  }
+  slopes(proper, prior("normal", list(0, 1)))
+  slopes(uncertain, cauchy)
   # one registered estimate determines the effect
   weights(proper, wf_fixed(c(1, 0)), bias_exempt = c(TRUE, rep(FALSE, 7)))
   proper(RoBMA, prior_effect_null = NULL, prior_heterogeneity = scale, prior_heterogeneity_null = NULL)
