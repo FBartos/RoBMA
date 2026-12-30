@@ -40,7 +40,7 @@ wf_cumulative(alpha = NULL)
 \item{contrast}{Coding for a factor term.}
 \item{side}{One-sided or two-sided selection.}
 \item{steps}{Increasing p-value cuts inside (0, 1).}
-\item{weights}{A fixed or cumulative weight specification.}
+\item{weights}{A weight specification of \code{wf_cumulative()}, \code{wf_fixed()} or \code{wf_independent()}.}
 \item{reference}{The most significant interval has weight one.}
 \item{type}{\code{"location"} for the effect and the moderators and \code{"scale"} for the heterogeneity.}
 \item{omega}{Nonnegative publication weights.}
@@ -75,10 +75,10 @@ The posterior is improper if
 \itemize{
   \item flat effects fit all estimates for any heterogeneity, such as flat moderators that fit the mean of every cluster
     if all of the heterogeneity is between clusters,
-  \item the effect is flat, all estimates are significant and \code{wf_fixed()} gives the other estimates a weight of zero, unless the
-    prior of the heterogeneity has light tails,
-  \item the effect is flat, all estimates are in one interval of p-values and \code{wf_independent()} has a prior with heavy tails, such as a
-    Cauchy prior,
+  \item the effect is flat, all estimates are significant and one-sided selection with \code{wf_fixed()} gives the least significant
+    interval a weight of zero, unless the prior of the heterogeneity has light tails,
+  \item the effect is flat, all estimates are in an interval of p-values between two values of the estimate, such as the nonsignificant
+    interval of two-sided selection, and \code{wf_independent()} has a prior with heavy tails, such as a Cauchy prior,
   \item flat moderators fit the estimates with the largest heterogeneity and a slope of the scale has a Cauchy prior, or
   \item the likelihood weights do not sum to more than the number of flat effects minus the tail index of the prior of the
     heterogeneity, which is one for a half-Cauchy prior and infinite for a half-normal prior.
