@@ -154,6 +154,16 @@ test_that("the names of a formula, another random effect or a moderator do not c
   }
   expect_equal(hypothesis(named[[1L]], "region:rho > 0")$BF, hypothesis(named[[2L]], "region:rho > 0")$BF)
   expect_equal(hypothesis(named[[1L]], "region: rho > 0")$BF, hypothesis(named[[2L]], "area: rho > 0")$BF)
+  # also in arithmetic
+  for (statement in c("(region: rho) > 0", "2 * region: rho > 0", "region: rho - .1 > -.1")) {
+    expect_equal(hypothesis(named[[1L]], statement)$BF, hypothesis(named[[1L]], "region: rho > 0")$BF, label = statement)
+  }
+  expect_equal(hypothesis(named[[1L]], "2 * region:rho > 0")$BF, hypothesis(named[[1L]], "region:rho > 0")$BF)
+  for (quantity in c("region: tau(f[a])", "region: tau_common", "tau_total")) {
+    expect_equal(hypothesis(named[[1L]], paste("100 *", quantity, "- 5 > 5"))$BF, hypothesis(named[[1L]], paste(quantity, "> .1"))$BF, label = quantity)
+  }
+  expect_equal(hypothesis(named[[1L]], "region: tau2_mult(f[a]) - 1 > 0")$BF, hypothesis(named[[1L]], "region: tau2_mult(f[a]) > 1")$BF)
+  expect_equal(hypothesis(crossed, "100 * region: tau_total > 10")$BF, hypothesis(crossed, "region: tau_total > .1")$BF)
 })
 
 test_that("random effects can have names with brackets", {
