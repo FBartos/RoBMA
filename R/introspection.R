@@ -71,9 +71,11 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
 #' 2. Otherwise `stats::density()` approximates
 #'    \eqn{\hat f(x)=(Sh)^{-1}\sum_s\varphi((x-x_s)/h)} on its default grid
 #'    with bandwidth \eqn{h}. Return the first grid point attaining the maximum.
-#' 3. `.interpret_record()` stores the sample quantiles, their probability
-#'    difference as the interval level, and the inclusion Bayes factor
-#'    \eqn{B} (posterior odds divided by prior odds) with its summary bound.
+#' 3. `.interpret_record()` stores the sample quantiles with interval level
+#'    \eqn{p_{\mathrm{upper}}-p_{\mathrm{lower}}} and the inclusion Bayes
+#'    factor \eqn{B} (posterior odds divided by prior odds). `interpret.brma()`
+#'    matches bounds by row ID using `BayesTools::bt_table_rows()` and
+#'    `BayesTools::bt_table_cells()`.
 #' 4. For evidence against inclusion, `.interpret_text()` displays \eqn{1/B}
 #'    and reverses the inequality. Moderate and strong evidence require
 #'    \eqn{|\log B|} strictly above \eqn{\log 3} and \eqn{\log 10}, respectively.
