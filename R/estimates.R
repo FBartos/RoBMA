@@ -1252,11 +1252,14 @@ as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, o
     return(rowSums(a$events[, active, drop = FALSE]) > 0L)
   }
   if (length(a$mv$switches) || length(a$mv$gate_paths)) return(.block_active(a, names(a$mv$blocks)))
-  if (!inherits(a$priors$tau, "bt_mixture") && a$priors$tau$distribution == "point" &&
-      a$priors$tau$lower == 0 && is.null(a$nulls$tau)) {
-    return(rep(FALSE, nrow(a$draws)))
-  }
+  if (.heterogeneity_absent(a)) return(rep(FALSE, nrow(a$draws)))
   a$events[, "tau"]
+}
+
+# Every model fixes the common SD at zero
+.heterogeneity_absent <- function(a) {
+  law <- a$priors[["tau"]]
+  !is.null(law) && !inherits(law, "bt_mixture") && law$distribution == "point" && law$lower == 0 && is.null(a$nulls[["tau"]])
 }
 
 # For an incomplete interaction hierarchy the full original-scale model

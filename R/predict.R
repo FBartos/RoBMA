@@ -327,6 +327,7 @@
   if (!length(keys)) return(.heterogeneity_event(a))
   if (!all(keys %in% names(a$mv$blocks))) .invalid("Unknown random block in conditional inference.")
   active <- rep(FALSE, n)
+  if (.heterogeneity_absent(a)) return(active)
   for (key in keys) {
     if (length(a$mv$gate_paths)) {
       path <- a$mv$gate_paths[[key]]

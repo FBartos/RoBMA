@@ -430,9 +430,10 @@
 }
 
 # A qualified SD and its variance are gated by the enclosing block.
-# Shares and correlations require a positive block scale. A multiplier
-# remains defined on every row. The displayed coordinates are the same ones
-# used in the random-effects tables, including the predictor-basis change.
+# Shares and correlations require a positive block scale. A multiplier is
+# defined on every row and has the event of its block. The displayed
+# coordinates are the same ones used in the random-effects tables, including
+# the predictor-basis change.
 .block_display <- function(a, block, standardized) {
   label <- paste0(block$key, ": ", block$field)
   coordinates <- .random_quantities(a, standardized)
@@ -473,8 +474,6 @@
     if (startsWith(block$field, "tau2_prop(")) {
       active <- root_pos
       defined <- defined & root_pos
-    } else {
-      active <- rep(TRUE, nrow(value))
     }
     upper <- if (startsWith(block$field, "tau2_prop(")) 1 else if (startsWith(block$field, "tau2_mult(")) {
       .allocation_multiplier(plan)
@@ -519,7 +518,6 @@
       bounds <- c(0, 1)
     } else if (grepl("_mult", parameter, fixed = TRUE)) {
       atom <- .fixed_shares(a, plan)
-      active[] <- TRUE
       limit <- .allocation_multiplier(plan)
       bounds <- c(0, if (startsWith(parameter,"tau2")) limit else sqrt(limit))
     } else if (is_cor) {

@@ -120,8 +120,9 @@ the intercept's share within the study. The label \code{tau(study)}
 measures the SD of the entire block. Use the fitted basis when centering
 mixes axes. For example, \code{lab: rho(intercept,x)} selects the
 correlation within a named block even if other blocks have correlations.
-A coefficient multiplier remains defined when its block closes. Its
-proportion of the block variance requires a positive block SD.
+A coefficient multiplier is defined without its block. Conditional
+results use the draws that include the block. Its proportion of the block
+variance requires a positive block SD.
 
 For nested allocations, \code{split: tau_total} denotes the SD at the
 named split. \code{split: tau2_prop(study)} denotes the fraction local
