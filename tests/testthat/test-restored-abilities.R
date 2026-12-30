@@ -153,3 +153,41 @@ test_that("weights are powers of conditionally independent selection likelihoods
   expect_error(select(weights = quote(w), cluster = quote(study), selection = selection_model("integrate", "integrate")),
                "selected independently", class = "RoBMA_input_error")
 })
+
+test_that("interactions of ordered factors have one total and shares of each factor", {
+  set.seed(4)
+  d <- expand.grid(a = factor(1:3), b = factor(c("p", "q", "r")), i = 1:3)
+  d$g <- factor(rep(c("u", "v"), length.out = nrow(d)))
+  d$y <- .1 + .3 * (d$a == "3") * (d$b == "r") + stats::rnorm(nrow(d), 0, .2)
+  ordered <- function(...) BayesTools::prior_ordered(prior("normal", list(0, .5)), ...)
+  fit <- function(...) {
+    suppressWarnings(brma(yi = y, sei = rep(.15, nrow(d)), data = d, measure = "SMD", chains = 2, adapt = 500, burnin = 500,
+                          sample = 1000, seed = 1, silent = TRUE, convergence_checks = NULL, ...))
+  }
+  coding <- c(a = "cumulative", b = "cumulative")
+  priors <- list(a = ordered(), b = ordered(), "a:b" = ordered(list(a = list(alpha = c(2, 1)))))
+  declared <- fit(mods = ~ a * b, prior_mods = priors, set_contrast_factor_predictors = coding)
+  parsed <- fit(mods = ~ a * b, prior_mods = priors, set_contrast_factor_predictors = coding, formula_parsing = "R")
+  draws <- as.matrix(posterior::as_draws_matrix(declared))
+  expect_identical(draws, as.matrix(posterior::as_draws_matrix(parsed)))
+  at <- paste0("mu_a__xXx__b_ordered_", c("total", "allocation_a[2]", "allocation_b[q]"))
+  expect_true(all(at %in% colnames(draws)))
+  a <- .analysis(declared)
+  first <- a$design$ids[a$design$terms == "a:b"][1L]
+  expect_equal(unname(a$draws[, first]), unname(apply(draws[, at], 1L, prod)))
+
+  # The level of a at the last level of b takes a share of a only.
+  expect_true(is.finite(suppressWarnings(hypothesis(declared, "a:b[3,r] = 0", density_method = "qCMDE"))$BF))
+  expect_error(hypothesis(declared, "a:b[2,r] = .1", density_method = "qCMDE"), "Use KDE or test its total",
+               class = "RoBMA_density_ordinate_error")
+  expect_true(is.finite(hypothesis(declared, "a:b[2,r] = .1", density_method = "KDE")$BF))
+  expect_error(hypothesis(declared, "a:b[2,q] = .1", density_method = "KDE"), "several ordered factors",
+               class = "BayesTools_linear_target_unavailable")
+
+  # An ordered prior of a mixed interaction leaves the other factor alone.
+  mixed <- fit(mods = ~ a * g, prior_mods = list(a = ordered(), "a:g" = ordered()),
+               set_contrast_factor_predictors = c(a = "cumulative", g = "treatment"), formula_parsing = "R")
+  design <- .analysis(mixed)$design
+  expect_equal(as.numeric(design$contrasts[["g"]]), c(0, 1))
+  expect_identical(sum(design$terms == "a:g"), 2L)
+})

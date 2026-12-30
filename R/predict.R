@@ -1270,15 +1270,14 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     unit <- slices[[j]]
     index <- if (length(slices) > 1L) paste0("[", j, "]") else ""
     totals[[j]] <- entry(paste0(prefix, "total", index), unit$total)
-    if (!is.null(unit$shares)) {
-      if (!is.null(unit$law$id)) {
-        if (j > 1L) next
-        index <- ""
-      }
-      levels <- design$levels[[unit$axis]]
-      levels <- levels[length(levels) - length(unit$shares) + seq_along(unit$shares)]
-      names <- paste0(prefix, "allocation", index, "[", levels, "]")
-      allocations <- c(allocations, Map(entry, names, unit$shares))
+    for (own in unit$factors) {
+      if (is.null(own$shares)) next
+      # Slices share the allocation of a factor with an ID.
+      if (own$shared && j > 1L) next
+      levels <- design$levels[[own$axis]]
+      levels <- levels[length(levels) - length(own$shares) + seq_along(own$shares)]
+      name <- paste0(prefix, "allocation", if (length(unit$factors) > 1L) paste0("_", own$axis), if (!own$shared) index)
+      allocations <- c(allocations, Map(entry, paste0(name, "[", levels, "]"), own$shares))
     }
   }
   c(totals, allocations)
