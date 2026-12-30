@@ -111,6 +111,7 @@
     return(list(density = values, diagnostics = diagnostic))
   }
 
+  requested <- bt_control
   result <- tryCatch({
     plan <- if (!is.null(target$cases)) .scalar_plan(a, projected, rows, method, variance_scale = variance_scale, at = at) else {
       .ordinate_plan(a, target$weights, rows, method, at = at)
@@ -127,10 +128,10 @@
     value
   }, error = function(e) {
     reason <- conditionMessage(e)
-    failure <- .density_diagnostics_row(a, method, label, at[1L], bt_control, length(rows), reason = reason)
+    failure <- .density_diagnostics_row(a, method, label, at[1L], requested, length(rows), reason = reason)
     .density_stop(reason, failure, tag)
   })
-  diagnostic <- .density_diagnostics_row(a, method, label, at, bt_control, length(rows), result)
+  diagnostic <- .density_diagnostics_row(a, method, label, at, requested, length(rows), result)
   if (plot) {
     .density_check_curve(diagnostic, if (is.null(plan$display)) plan$x else plan$display,
                          a$events[rows, , drop = FALSE])

@@ -5,7 +5,8 @@
 # priors ('state'). The default 'direction' remains for a component if the limits
 # of its priors ('lower', 'upper') exclude the values 'at' for too many draws, or
 # if it is not known. The precision of the other components does not show that
-# this one is imprecise, so that it is reported as "unverified".
+# this one is imprecise, so that it is reported as "unverified", also if none of
+# its draws covers a value that its priors allow.
 .posterior_direction <- function(a, rows, z, moving, state, lower, upper, weights, direction, at, laws) {
   own <- Filter(function(ids) all(names(weights) %in% ids), list(a$design$ids, a$scale$ids))
   if (!length(own)) return(direction)
@@ -27,7 +28,15 @@
     }
     sum(vapply(at, function(value) sum(low <= value & value <= high), 0))
   }
-  state <- paste(state, tau == 0)
+  # do the priors allow the value for the draws of the other coefficients?
+  reachable <- function(use, j) {
+    fixed <- x[use] - drop(z[use, j, drop = FALSE] %*% weights[j])
+    first <- sweep(lower[use, j, drop = FALSE], 2L, weights[j], "*")
+    last <- sweep(upper[use, j, drop = FALSE], 2L, weights[j], "*")
+    low <- fixed + rowSums(pmin(first, last))
+    high <- fixed + rowSums(pmax(first, last))
+    any(vapply(at, function(value) any(low <= value & value <= high), NA))
+  }
   exact <- !scale && !.selected(a) && is.null(a$selection)
   unverified <- FALSE
   for (group in unique(state)) {
@@ -44,10 +53,16 @@
     }
     size <- sum(change * weights[j])
     default <- direction[use, , drop = FALSE][1L, j]
-    if (!is.finite(size) || size <= 0 || (any(is.finite(c(lower[use, j], upper[use, j]))) &&
-                                            covered(use, j, change / size) < covered(use, j, default) / 10)) {
+    if (!is.finite(size) || size <= 0) {
       unverified <- TRUE
-    } else direction[use, j] <- rep(change / size, each = sum(use))
+      next
+    }
+    if (any(is.finite(c(lower[use, j], upper[use, j])))) {
+      count <- c(covered(use, j, change / size), covered(use, j, default))
+      if (count[1L] < count[2L] / 10 || all(count == 0) && reachable(use, j)) unverified <- TRUE
+      if (count[1L] < count[2L] / 10) next
+    }
+    direction[use, j] <- rep(change / size, each = sum(use))
   }
   structure(direction, unverified = unverified)
 }
@@ -67,7 +82,7 @@
 # expected information of independent estimates.
 .normal_change <- function(a, row, ids, weights, scale, prior) {
   if (!identical(a$family, "normal") || !is.null(a$component_scale) || any(ids %in% names(a$model$modifiers))) return(NULL)
-  one <- as.list.environment(a, all.names = TRUE)
+  one <- if (is.environment(a)) as.list.environment(a, all.names = TRUE) else a
   one$draws <- a$draws[row, , drop = FALSE]
   X <- if (scale) a$scale$matrix[, ids, drop = FALSE] else a$design$matrix[, ids, drop = FALSE]
   variance <- if (is.null(a$V)) a$se^2 else diag(a$V)
@@ -723,8 +738,10 @@
   divisor <- rowSums(coefficients^2)
   if (any(divisor <= 0 | !is.finite(divisor))) .density_stop("Invalid continuous projection.")
   direction <- coefficients / divisor
+  state <- apply(branch, 1L, paste, collapse = ",")
+  if ("tau" %in% setdiff(colnames(a$draws), ids)) state <- paste(state, a$draws[rows, "tau"] == 0)
   if (is.null(W_row) && is.null(shared) && !length(chart$ordered) && length(ids) > 1L) {
-    direction <- .posterior_direction(a, rows, z, moving, apply(branch, 1L, paste, collapse = ","), lower, upper,
+    direction <- .posterior_direction(a, rows, z, moving, state, lower, upper,
                                       weights, direction, at, laws)
   }
   left <- rep(-Inf, n)
@@ -1139,7 +1156,7 @@
     lower = left, upper = right, nuisance = nuisance,
     log_link = !is.null(time) || component_slope
   )
-  plan$component <- apply(branch, 1L, paste, collapse = ",")
+  plan$component <- state
   plan$unverified <- isTRUE(attr(direction, "unverified"))
   plan
 }

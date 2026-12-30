@@ -138,6 +138,32 @@ test_that("a component with few draws or a limited prior is not hidden by the pr
   expect_equal(result$BF, exact, tolerance = .02)
 })
 
+test_that("a component without draws at the tested value or with other heterogeneity is not missed", {
+  estimates <- function(a, b, se) {
+    data.frame(y = c(a + se[1L] * rep(c(-1, -.5, .5, 1), 3), b + se[2L] * rep(-1:1, 2)), se = rep(se, c(12, 6)), f = gl(2, 12, 18, labels = c("a", "b")))
+  }
+  average <- function(d, ..., seed) {
+    suppressWarnings(BMA(yi = y, sei = se, mods = ~ f, data = d, measure = "GEN", prior_unit_information_sd = 1, prior_effect = prior("normal", list(0, .5)),
+                         prior_effect_null = NULL, ..., sample = 2500, burnin = 500, adapt = 500, chains = 2, seed = seed, silent = TRUE))
+  }
+  slope <- function(...) list(f = prior_factor("normal", ..., contrast = "treatment"))
+  none <- prior("point", list(0))
+  # four draws of a half-normal prior with 81 % of the density, none of which covers zero
+  fit <- average(estimates(.025, .4, c(.06, .2)), prior_heterogeneity = none, prior_heterogeneity_null = NULL,
+                 prior_mods = slope(list(0, .5)), prior_mods_null = slope(list(0, .015), list(0, Inf)), seed = 2)
+  for (samples in c(500, Inf)) {
+    expect_warning(result <- hypothesis(marginal_means(fit, parameter = "f"), "f[b] = 0", density_control = list(samples = samples)),
+                   "imprecise for a component", class = "RoBMA_density_warning")
+    expect_false(density_diagnostics(result)$bf_grade_met)
+  }
+  # five draws with heterogeneity, which 500 draws miss, have 78 % of the density
+  fit <- average(estimates(0, .22, c(.08, .1)), prior_heterogeneity = prior("normal", list(.2, .04), list(0, Inf)), prior_heterogeneity_null = none,
+                 prior_mods = slope(list(0, .5)), prior_mods_null = list(f = NULL), seed = 5)
+  expect_warning(result <- hypothesis(marginal_means(fit, parameter = "f"), "f[b] = 0"), "precision", class = "RoBMA_density_warning")
+  expect_lt(abs(log(result$BF / 19220.96)), 1)
+  expect_equal(density_diagnostics(result)$requested_samples, 500)
+})
+
 test_that("contrasts of a scale regression are available", {
   d <- data.frame(f = gl(3, 6, labels = c("a", "b", "c")), se = .1, y = rep(c(-.1, .1, -.05, -.2, .25, .3), 3) * rep(c(1, 1.5, .7), each = 6))
   fit <- brma(yi = y, sei = se, scale = ~ f, data = d, measure = "GEN", prior_unit_information_sd = 1, prior_effect = prior("point", list(0)),
