@@ -19,17 +19,22 @@ innovation = complement . latent . Transpose[complement] + gain . noise . Transp
 
 (* Normalizing the powered sampling law at a fixed residual.
    The first two moments are with respect to the latent deviation. *)
-kernel = Exp[-x^2/(2 h) - w (y - x)^2/(2 v)]/(Sqrt[2 Pi h] (2 Pi v)^(w/2));
-moments = Integrate[{1, x, x^2} kernel, {x, -Infinity, Infinity},
-  Assumptions -> h > 0 && v > 0 && w > 0 && Element[y, Reals]];
+logKernel = -x^2/(2 h) - w (y - x)^2/(2 v) - Log[2 Pi h]/2 - w Log[2 Pi v]/2;
+normalizer = Integrate[Exp[-b x^2 + c x + f], {x, -Infinity, Infinity},
+  Assumptions -> b > 0 && Element[{c, f}, Reals]];
+(* Derivatives in the linear coefficient give the mean and variance. *)
+coeff = CoefficientList[Expand[logKernel], x];
+rules = {b -> -coeff[[3]], c -> coeff[[2]], f -> coeff[[1]]};
+average = D[Log[normalizer], c] /. rules;
+variance = D[Log[normalizer], {c, 2}] /. rules;
 a = h/(h + v/w);
 zero[expr_] := And @@ (TrueQ[Cancel[Together[#]] === 0] & /@ Flatten[{expr}]);
 checks = {
   zero[gain . r - shift],
   zero[post - cov],
   zero[post - innovation],
-  zero[moments[[2]]/moments[[1]] - a y],
-  zero[moments[[3]]/moments[[1]] - (a y)^2 - a v/w]
+  zero[average - a y],
+  zero[variance - a v/w]
 };
 Print[checks];
 Exit[If[TrueQ[And @@ checks], 0, 1]];
