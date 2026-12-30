@@ -366,7 +366,13 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     }
     suffix <- if (null) "_null" else ""
     natural <- function() if (null) prior("point", list(0)) else default(key)
-    law <- if (key=="tau" && mv && !length(random$blocks)) {
+    term <- !key %in% c("tau", "intercept")
+    # Without an alternative, the null is the prior of every model.
+    if (averaged && term && is.null(resolve_term(moderator, key, natural()))) {
+      if (null) return(NULL)
+      law <- resolve_term(mod_null, key, prior("point", list(0)))
+      if (is.null(law)) .invalid(paste("Specify a prior or its null for", key))
+    } else law <- if (key=="tau" && mv && !length(random$blocks)) {
       if (null) NULL else prior("point", list(0))
     } else if (key=="tau" && mv && !null) {
       if (is.null(random$root)) natural() else random$root

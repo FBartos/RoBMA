@@ -320,8 +320,10 @@
   all_rows <- seq_len(nrow(draws))
   if (s$sampling) innovation <- draws[, .auxiliary_names(a, "samplingContext"), drop = FALSE]
   parts <- if (is.null(blocks)) s$partition else s$partition[blocks]
+  power <- .case_power(a)
   for (j in parts) {
-    out <- out + .selection_eval_block(
+    # Only blocks of one estimate have a weight.
+    out <- out + power[j[1L]] * .selection_eval_block(
       a, draws, j, all_rows, frame$mean, frame$total, FALSE,
       known = if (s$sampling) s$known[j, j, drop = FALSE] else NULL,
       G_cov = if (s$sampling) frame$G else NULL,

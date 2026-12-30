@@ -462,11 +462,15 @@
       rho <- split$law
       null <- split$null
     }
-    if (!inherits(rho,"bt_law") || rho$lower < 0 || rho$upper > 1) .invalid("Allocation must lie in [0,1].")
-    priors$rho <- rho
+    # Model averaging also takes lists of priors, as for the effect.
+    allocation_law <- function(law) {
+      if (averaged && is.list(law) && !inherits(law, "bt_law")) law <- .scalar_mixture(law, "rho", 1)
+      if (!inherits(law, "bt_law") || law$lower < 0 || law$upper > 1) .invalid("Allocation must lie in [0,1].")
+      law
+    }
+    priors$rho <- allocation_law(rho)
     group <- c(group,"rho")
-    if (!is.null(null) && (!inherits(null,"bt_law") || null$lower < 0 || null$upper > 1)) .invalid("Invalid allocation null.")
-    nulls$rho <- null
+    nulls$rho <- if (!is.null(null)) allocation_law(null)
   } else if (any(c("prior_heterogeneity_allocation","prior_heterogeneity_allocation_null") %in% names(args))) {
     .invalid("An allocation prior needs a cluster model.")
   }

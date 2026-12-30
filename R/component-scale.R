@@ -259,7 +259,7 @@
     axes <- declared$axes[[j]]
     if (.heterogeneous_axes(shape) && !key %in% split) {
       if (!is.null(spikes[[key]]) || any(!vapply(axes, function(axis) is.null(axis$null), NA))) {
-        .unsupported("A spike in the prior of the SD of one of several coefficients")
+        .unsupported("A spike in the prior of a random effect with several SDs")
       }
       shape <- .independent_axis_plan(shape, .coefficient_laws(shape, laws[[j]], lapply(axes, `[[`, "law"), key), j)
       root$axis_ids <- shape$axis_ids

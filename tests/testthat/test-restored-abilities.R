@@ -1,0 +1,155 @@
+half <- prior("normal", list(0, .4), list(0, Inf))
+study_data <- local({
+  set.seed(1)
+  d <- data.frame(study = rep(1:6, each = 4), site = rep(1:8, 3), lab = rep(1:4, 6), visit = rep(1:4, 6), row = 1:24)
+  d$x <- stats::rnorm(24)
+  d$se <- rep(c(.15, .2, .25), 8)
+  d$y <- .2 + stats::rnorm(6, 0, .2)[d$study] + stats::rnorm(24, 0, d$se)
+  d
+})
+settings <- list(measure = "SMD", sample = 400L, burnin = 200L, adapt = 200L, chains = 1L, seed = 1L, silent = TRUE,
+                 convergence_checks = NULL)
+multivariate <- function(..., data = study_data) {
+  do.call(brma.mv, c(list(quote(y), data = data, prior_effect = prior("normal", list(0, 1)), ...), settings))
+}
+
+test_that("V accepts a list of the matrices on its diagonal", {
+  d <- study_data
+  blocks <- lapply(split(d$se, d$study), function(se) .3 * tcrossprod(se) + .7 * diag(se^2))
+  V <- matrix(0, 24, 24)
+  for (rows in split(d$row, d$study)) V[rows, rows] <- blocks[[d$study[rows[1L]]]]
+  expect_equal(coef(multivariate(V = blocks, random = ~ 1 | study)), coef(multivariate(V = V, random = ~ 1 | study)))
+  expect_error(multivariate(V = blocks[-1L], random = ~ 1 | study), class = "RoBMA_input_error")
+  expect_error(multivariate(V = c(blocks[-1L], list(matrix("a", 4, 4))), random = ~ 1 | study), "square matrices",
+               class = "RoBMA_input_error")
+})
+
+test_that("a declared level without rows keeps its variance", {
+  d <- transform(study_data, visit = factor(visit, levels = 1:5))
+  for (random in list(~ hcs(visit | study), ~ har(visit | study))) {
+    fit <- multivariate(V = d$se^2, random = random, data = d)
+    draws <- unclass(posterior::as_draws_matrix(fit))
+    expect_true(all(sprintf("tau(visit[%d])", 1:5) %in% colnames(draws)), info = deparse(random))
+    expect_true("tau2_mult(visit[5])" %in% as.data.frame(summary(fit))$parameter)
+  }
+})
+
+test_that("a coefficient can have its own SD prior", {
+  slope <- prior("gamma", list(2, 8))
+  fit <- multivariate(V = study_data$se^2, random = list(study = ~ us(1 + x | study), site = ~ 1 | site),
+                      prior_heterogeneity = prior_random(sd = half, study = random_block(terms = list(x = slope))))
+  expect_identical(print_prior(fit, "study: tau(intercept)", silent = TRUE), half)
+  expect_identical(print_prior(fit, "tau(site)", silent = TRUE), half)
+  expect_true(any(grepl("tau(x) ~ Gamma(2, 8)", utils::capture.output(print_prior(fit)), fixed = TRUE)))
+  expect_true(is.finite(as.data.frame(hypothesis(fit, "study: tau(x) > 0.1"))$BF10))
+  spike <- BayesTools::prior_spike_and_slab(slope, prior("point", list(.5)))
+  expect_error(multivariate(V = study_data$se^2, random = ~ us(1 + x | study),
+                            prior_heterogeneity = prior_random(study = random_block(terms = list(intercept = half, x = spike)))),
+               "several SDs", class = "RoBMA_unavailable")
+})
+
+test_that("several allocations and separate SDs have the marginal likelihood of their model", {
+  d <- study_data
+  V <- diag(d$se^2)
+  gamma <- prior("gamma", list(2, 8))
+  random <- list(study = ~ 1 | study, site = ~ 1 | site, lab = ~ 1 | lab)
+  allocation <- random_variance_allocation(name = "a", terms = c("study", "site"), sd = half)
+  fit <- multivariate(V = V, random = random, rescale_priors = 1,
+                      prior_heterogeneity = prior_random(allocation = allocation, lab = random_block(sd = gamma)))
+  expect_true(all(c("a: tau_total", "a: tau2_prop(study)", "tau(lab)") %in% as.data.frame(summary(fit))$parameter))
+
+  # Average the Gaussian likelihood, with the effect integrated out, over prior draws of the SDs.
+  set.seed(1)
+  n <- 20000L
+  total <- abs(stats::rnorm(n, 0, .4))
+  share <- stats::runif(n)
+  variances <- cbind(total^2 * share, total^2 * (1 - share), stats::rgamma(n, 2, 8)^2)
+  kernels <- lapply(d[c("study", "site", "lab")], function(id) outer(id, id, "==") + 0)
+  log_likelihood <- apply(variances, 1L, function(v) {
+    root <- chol(V + 1 + v[1L] * kernels[[1L]] + v[2L] * kernels[[2L]] + v[3L] * kernels[[3L]])
+    -sum(log(diag(root))) - sum(backsolve(root, d$y, transpose = TRUE)^2) / 2 - 12 * log(2 * pi)
+  })
+  expect_lt(abs(logml(add_marglik(fit)) - log(mean(exp(log_likelihood)))), .15)
+
+  two <- multivariate(V = V, random = c(random, list(row = ~ 1 | row)), prior_heterogeneity = prior_random(allocation = list(
+    allocation, random_variance_allocation(name = "b", terms = c("lab", "row"), sd = gamma)
+  )))
+  expect_true(all(c("a: tau_total", "b: tau_total", "b: tau2_prop(lab)") %in% as.data.frame(summary(two))$parameter))
+  expect_true(is.finite(as.data.frame(hypothesis(two, "b: tau2_prop(lab) > 0.5"))$BF10))
+  expect_error(multivariate(V = V, random = random, prior_heterogeneity = prior_random(
+    allocation = allocation, site = random_block(sd = gamma), lab = random_block(sd = gamma)
+  )), "already has an SD", class = "RoBMA_input_error")
+})
+
+test_that("a moderator without an alternative keeps its null prior", {
+  average <- function(...) {
+    do.call(BMA, c(list(quote(y), sei = quote(se), mods = ~ x + factor(lab), data = study_data, only_priors = TRUE, ...),
+                   settings[c("measure", "silent")]))
+  }
+  fit <- average(prior_mods = list(x = NULL))
+  expect_identical(print_prior(fit, "x", silent = TRUE), prior("point", list(0)))
+  expect_length(print_prior(fit, "factor(lab)", silent = TRUE), 3L)
+  narrow <- prior("normal", list(0, .1))
+  fit <- average(prior_mods = list(x = FALSE), prior_mods_null = list(x = narrow), rescale_priors = 1)
+  expect_identical(print_prior(fit, "x", silent = TRUE), narrow)
+  expect_error(average(prior_mods = list(x = NULL), prior_mods_null = list(x = NULL)), class = "RoBMA_input_error")
+})
+
+test_that("the heterogeneity allocation accepts lists of priors", {
+  average <- function(...) {
+    do.call(BMA, c(list(quote(y), sei = quote(se), cluster = quote(study), data = study_data, ...), settings))
+  }
+  uniform <- prior("beta", list(1, 1))
+  high <- prior("beta", list(20, 2), prior_weights = 2)
+  fit <- average(prior_heterogeneity_allocation = list(uniform, high),
+                 prior_heterogeneity_allocation_null = list(prior("point", list(.5)), prior("point", list(0))))
+  expect_equal(vapply(print_prior(fit, "rho", silent = TRUE), `[[`, 0, "mass"), c(1, 1, 1, 2) / 5)
+  included <- as.data.frame(summary(fit)$inclusion_components)
+  expect_equal(included$prior_prob[included$parameter == "Heterogeneity Allocation"], 3 / 5)
+  expect_error(average(prior_heterogeneity_allocation = list(uniform, prior("normal", list(0, 1)))), "[0,1]", fixed = TRUE,
+               class = "RoBMA_input_error")
+})
+
+test_that("weights are powers of conditionally independent selection likelihoods", {
+  d <- study_data[1:12, ]
+  d$w <- rep(1:2, 6)
+  half <- prior("normal", list(0, .5), list(0, Inf))
+  select <- function(...) {
+    do.call(bselmodel, c(list(quote(y), sei = quote(se), data = d, steps = .025, prior_effect = prior("normal", list(0, 1)),
+                              prior_heterogeneity = half, rescale_priors = 1, ...), utils::modifyList(settings, list(sample = 3000L))))
+  }
+  weighted <- select(weights = quote(w), selection = selection_model("condition"))
+  plain <- select(selection = selection_model("condition"))
+  a <- .analysis(weighted)
+  b <- as.list.environment(.analysis(plain), all.names = TRUE)
+  b$draws <- a$draws
+  score <- function(a) .joint_log_lik(a, a$draws)
+  rows <- lapply(1:12, function(i) .selection_joint(b, b$draws, .location(b), .tau_draws(b), blocks = i))
+  expect_equal(score(a), Reduce(`+`, Map(`*`, rows, d$w)))
+  expect_equal(as.numeric(log_lik(weighted)), as.numeric(vapply(1:12, function(i) d$w[i] * rows[[i]], numeric(nrow(a$draws)))))
+
+  # Integrate the random effects on a grid and average over prior draws.
+  set.seed(1)
+  n <- 10000L
+  mu <- stats::rnorm(n)
+  tau <- abs(stats::rnorm(n, 0, .5))
+  omega <- stats::runif(n)
+  z <- seq(-6, 6, length.out = 121L)
+  log_grid <- stats::dnorm(z, log = TRUE) + log(z[2L] - z[1L])
+  cutoff <- stats::qnorm(.975)
+  total <- numeric(n)
+  for (i in 1:12) {
+    theta <- mu + outer(tau, z)
+    published <- stats::pnorm(cutoff * d$se[i], theta, d$se[i], lower.tail = FALSE)
+    log_weight <- if (d$y[i] / d$se[i] > cutoff) 0 else log(omega)
+    row <- d$w[i] * (stats::dnorm(d$y[i], theta, d$se[i], log = TRUE) + log_weight - log(published + (1 - published) * omega))
+    total <- total + log(rowSums(exp(sweep(row, 2L, log_grid, "+"))))
+  }
+  expect_lt(abs(logml(add_marglik(weighted)) - log(mean(exp(total)))), .2)
+
+  for (selection in list(selection_model("condition", "condition", "condition"), selection_model("condition", weight_rule = "best", group = "study"))) {
+    expect_error(select(weights = quote(w), selection = selection), "selected independently", class = "RoBMA_input_error")
+  }
+  expect_error(select(weights = quote(w), cluster = quote(study), selection = selection_model("integrate", "integrate")),
+               "selected independently", class = "RoBMA_input_error")
+})
