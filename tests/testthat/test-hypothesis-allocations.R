@@ -143,6 +143,8 @@ test_that("conditional multipliers use every gate of a nested effect, and keep t
     expect_equal(hypothesis(zero, paste(name, "> 1"), conditional = FALSE, include_probabilities = TRUE)$posterior_prob_alt, mean(draws[, name] > 1))
     expect_equal(prepare_plot(zero, "posterior", name, conditional = FALSE)$payload$retained, 500L)
     expect_true(all(is.na(as_draws_matrix(zero, include_auxiliary = TRUE, conditional = TRUE)[, name])))
+    table <- as.data.frame(summary(zero, conditional = TRUE)$estimates_conditional)
+    expect_true(all(is.na(table$Mean[!grepl("^mu", table$parameter)])))
     expect_error(hypothesis(zero, paste(name, "> 1"), conditional = TRUE), class = "RoBMA_error")
     for (type in c("posterior", "prior")) expect_error(prepare_plot(zero, type, name, conditional = TRUE), "no eligible prior state", class = "RoBMA_error")
     expect_false(is.null(prepare_plot(zero, "prior", name, conditional = FALSE)))
