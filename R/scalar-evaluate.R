@@ -343,7 +343,12 @@
           }
         }
       } else {
-        add("tau", prior("point", list(multiplier)), all_rows, 1, split = proportion)
+        # a single model has no inclusion to condition on
+        event <- if (isFALSE(a$averaged)) all_rows else .heterogeneity_event(a)
+        m <- if (isFALSE(a$averaged)) 1 else if (.heterogeneity_absent(a)) 0 else
+          if ("tau" %in% names(a$model$inclusion)) a$model$inclusion[["tau"]] else 1
+        branches <- .multiplier_cases(multiplier, proportion, event, m)
+        if (m < 1) cond_text <- "inclusion of tau"
       }
     } else {
       m <- a$model$inclusion[["tau"]]

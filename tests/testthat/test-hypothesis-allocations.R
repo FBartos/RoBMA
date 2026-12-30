@@ -65,7 +65,7 @@ test_that("a single inclusion gate belongs to its named child in either position
   }
 })
 
-test_that("a closed parent leaves the local multiplier defined and the proportion undefined", {
+test_that("a closed parent leaves the multiplier defined, and conditional tests leave its draws out", {
   d <- data.frame(y = rep(c(.10, -.12, .11, -.10), each = 3L), x = rep(-1:1, 4L),
                   study = rep(1:4, each = 3L), obs = 1:12)
   fit <- BMA.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD",
@@ -81,6 +81,81 @@ test_that("a closed parent leaves the local multiplier defined and the proportio
                   conditional = FALSE, standardized_coefficients = TRUE, include_probabilities = TRUE)
   expect_equal(h$posterior_prob_alt, c(rep(mean(raw > .5), 2), mean(raw[on] > .5)))
   expect_equal(h$prior_prob_alt, rep(.5, 3))
+  h <- hypothesis(fit, c("study: tau2_mult(x) > 1", "study: tau_mult(x) > 1"), standardized_coefficients = TRUE, include_probabilities = TRUE)
+  expect_equal(h$posterior_prob_alt, rep(mean(raw[on] > .5), 2))
+  expect_equal(h$prior_prob_alt, rep(.5, 2))
+  expect_match(capture.output(print(h)), "study: tau2_mult(x): conditional on inclusion of study", fixed = TRUE, all = FALSE)
+
+  # the draws of the only random effect, and of one with its own scale
+  only <- list(random = ~ us(1 + x | study))
+  scaled <- list(random = list(study = ~ us(1 + x | study), obs = ~ 1 | obs), scale = list(study = ~ x))
+  for (model in list(only, scaled)) {
+    fit <- do.call(BMA.mv, c(model, list(yi = quote(y), V = diag(.1^2, 12L), data = d, measure = "SMD", sample = 700L, adapt = 500L,
+                                         burnin = 100L, chains = 1L, convergence_checks = NULL, seed = 35L, silent = TRUE)))
+    draws <- as_draws_matrix(fit, include_auxiliary = TRUE, conditional = TRUE)
+    name <- grep("tau2_mult(x)", colnames(draws), fixed = TRUE, value = TRUE)
+    kept <- as.numeric(draws[, name])[!is.na(draws[, name])]
+    expect_true(length(kept) > 0L && length(kept) < nrow(draws))
+    h <- hypothesis(fit, paste(name, "> 1"), include_probabilities = TRUE)
+    expect_equal(c(h$posterior_prob_alt, h$prior_prob_alt), c(mean(kept > 1), .5))
+    expect_match(capture.output(print(h)), "conditional on inclusion of", fixed = TRUE, all = FALSE)
+    expect_equal(prepare_plot(fit, "posterior", name, conditional = TRUE)$payload$retained, length(kept))
+    expect_equal(prepare_plot(fit, "posterior", name)$payload$retained, nrow(draws))
+  }
+})
+
+test_that("conditional multipliers use every gate of a nested effect, and keep their draws without heterogeneity", {
+  d <- data.frame(y = rep(c(.10, -.12, .11, -.10), each = 3L), x = rep(-1:1, 4L), f = factor(rep(c("a", "b", "c"), 4L)),
+                  study = rep(1:4, each = 3L), obs = 1:12, g = rep(1:2, 6L))
+  fit <- function(model, ...) model(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", ..., sample = 500L, adapt = 500L,
+                                    burnin = 100L, chains = 1L, convergence_checks = NULL, seed = 35L, silent = TRUE)
+  point <- function(x) prior("point", list(x))
+
+  root <- random_variance_allocation("root", terms = c(branch = "branch", g = "g"), sd = point(.13), inclusion = list(branch = point(.7), g = point(.4)))
+  middle <- random_variance_allocation("middle", terms = c("study", "obs"), parent = allocation_ref("root", "branch"),
+                                       inclusion = list(study = point(.6), obs = point(.45)))
+  split <- random_variance_allocation("split (x)", terms = "study", target = "sd_component", parent = allocation_ref("middle", "study"))
+  nested <- fit(brma.mv, random = list(study = ~ us(1 + x | study), obs = ~ 1 | obs, g = ~ 1 | g),
+                prior_heterogeneity = prior_random(allocation = list(root, middle, split)))
+  a <- .analysis(nested)
+  gates <- a$mv$gate_paths[["study"]]
+  on <- rowSums(!a$events[, gates]) == 0L
+  expect_length(gates, 2L)
+  expect_true(sum(on) < min(colSums(a$events[, gates])))
+  draws <- as_draws_matrix(nested, include_auxiliary = TRUE)
+  # this allocation splits the total variance, so the multiplier of x is its uniform share
+  h <- hypothesis(nested, c("study: tau_mult(x) > .8", "study: tau2_mult(x) > .64"), include_probabilities = TRUE)
+  posterior <- mean(draws[on, "study: tau2_mult(x)"] > .64)
+  expect_equal(h$posterior_prob_alt, rep(posterior, 2))
+  expect_equal(h$prior_prob_alt, rep(.36, 2))
+  expect_equal(h$BF, rep(posterior / (1 - posterior) / (.36 / .64), 2))
+  expect_match(capture.output(print(h)), "conditional on joint inclusion of branch and study", fixed = TRUE, all = FALSE)
+  expect_equal(prepare_plot(nested, "posterior", "study: tau2_mult(x)", conditional = TRUE)$payload$retained, sum(on))
+  for (component in c("auto", "random")) {
+    expect_false(is.null(prepare_plot(nested, "posterior", "split (x): tau_total", component = component, prior = TRUE)$payload$prior))
+  }
+
+  # without any heterogeneity no draw includes the effect
+  for (random in list(~ us(1 + x | study), ~ hcs(f | study), list(study = ~ us(1 + x | study), obs = ~ 1 | obs))) {
+    zero <- fit(BMA.mv, random = random, prior_heterogeneity = FALSE)
+    draws <- as_draws_matrix(zero, include_auxiliary = TRUE)
+    name <- grep("tau2_mult(", colnames(draws), fixed = TRUE, value = TRUE)[2L]
+    expect_equal(hypothesis(zero, paste(name, "> 1"), conditional = FALSE, include_probabilities = TRUE)$posterior_prob_alt, mean(draws[, name] > 1))
+    expect_equal(prepare_plot(zero, "posterior", name, conditional = FALSE)$payload$retained, 500L)
+    expect_true(all(is.na(as_draws_matrix(zero, include_auxiliary = TRUE, conditional = TRUE)[, name])))
+    table <- as.data.frame(summary(zero, conditional = TRUE)$estimates_conditional)
+    expect_true(all(is.na(table$Mean[!grepl("^mu", table$parameter)])))
+    expect_error(hypothesis(zero, paste(name, "> 1"), conditional = TRUE), class = "RoBMA_error")
+    for (type in c("posterior", "prior")) expect_error(prepare_plot(zero, type, name, conditional = TRUE), "no eligible prior state", class = "RoBMA_error")
+    expect_false(is.null(prepare_plot(zero, "prior", name, conditional = FALSE)))
+  }
+  # the SD of a component is not the common SD
+  own <- fit(BMA.mv, random = list(study = ~ us(1 + x | study)), scale = list(study = ~ x), prior_heterogeneity = FALSE)
+  expect_false(.heterogeneity_absent(.analysis(own)))
+  # a single model has nothing to condition on
+  single <- fit(brma.mv, random = ~ us(1 + x | study), prior_heterogeneity = point(0))
+  expect_equal(hypothesis(single, "tau2_mult(x) > 1", include_probabilities = TRUE)$posterior_prob_alt,
+               mean(as_draws_matrix(single, include_auxiliary = TRUE)[, "tau2_mult(x)"] > 1))
 })
 
 test_that("the name of a random effect does not change the meaning of its quantities", {

@@ -315,6 +315,13 @@
   })
 }
 
+# A split has no prior conditional on a heterogeneity that no model has.
+.require_heterogeneity <- function(a, conditional) {
+  if (conditional && !isFALSE(a$averaged) && .heterogeneity_absent(a)) {
+    .density_stop("The requested scalar has no eligible prior state.", kind = "method")
+  }
+}
+
 # The coefficient and the enclosing block use independent allocation
 # coordinates. Form their joint multiplier before integrating the root
 # SD law, so each gate and each split enters the display exactly once.
@@ -332,6 +339,7 @@
   p <- length(.sd_labels(plan))
   share <- NULL
   if (.mean_variance_anchor(a, j)) {
+    if (!variance && !startsWith(field, "tau(")) .require_heterogeneity(a, conditional)
     share <- .dirichlet_margin(plan$laws[paste0("share", seq_len(p-1L))], pos)
     if (startsWith(field, "tau2_prop(")) return(list(.prior_component(share)))
     size <- .allocation_multiplier(plan)
@@ -480,6 +488,7 @@
       target <- paste0("(", .sd_labels(plan)[j], ")")
       if (!label %in% paste0(c("tau", "tau2_prop", "tau2_mult", "tau_mult"), target)) next
       heterogeneous <- .mean_variance_anchor(a)
+      if (heterogeneous && !startsWith(label, "tau(")) .require_heterogeneity(a, conditional)
       share <- if (heterogeneous) .dirichlet_margin(plan$laws[paste0("share", seq_len(p-1L))], j) else
         prior("point", list(1))
       dimension <- if (!heterogeneous) 1 else .allocation_multiplier(plan)

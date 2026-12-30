@@ -286,8 +286,9 @@ For mean-variance allocations among random intercept and slope coefficients,
 default tables and draws show the fitted-basis variance shares `tau2_prop(j)`,
 defined exactly where the common block variance is positive. Keep undefined
 draws aligned in exports, and use the recorded `positive_block_variance`
-declaration for summaries and defined-sample notes. Explicit variance and
-SD multiplier selectors remain unconditional. For level-specific SDs (HAR,
+declaration for summaries and defined-sample notes. Variance and SD
+multipliers are defined in every draw; conditional results use the draws
+that include the random effect. For level-specific SDs (HAR,
 HCS and independent factor cells in US/DIAG blocks), compact tables and
 draws show variance multipliers; detailed tables show SD then variance
 multipliers. Both displays accept explicit share and multiplier selections.

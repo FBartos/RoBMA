@@ -374,6 +374,7 @@
   active_axis <- function(axis, enabled) !nzchar(axis$gates) | axis$gates %in% enabled
   included_on <- list()
   tau_restricted <- FALSE
+  absent <- !isFALSE(a$averaged) && .heterogeneity_absent(a)
   cases <- unlist(lapply(seq_len(2^length(gates)), function(k) {
     on <- bitwAnd(k - 1L, bitwShiftL(1L, seq_along(gates) - 1L)) != 0L
     enabled <- gates[on]
@@ -430,7 +431,7 @@
       # (0, 1) (target active and at least one competing component in the split active).
       # An SD conditions on its declared inclusion gates, retaining any zero mass
       # that belongs to the alternative prior itself (e.g., an explicit bt_mixture).
-      condition <- if (prop) (positive && length(shares) > 0L) else (included && positive)
+      condition <- if (prop) (positive && length(shares) > 0L) else (included && positive && !absent)
       if (condition && sub_prob > 0) {
         if (length(gates)) included_on[[length(included_on) + 1L]] <<- on
         if (prop && law_has_zero) tau_restricted <<- TRUE
