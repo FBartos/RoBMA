@@ -1,5 +1,30 @@
 # Bias mechanisms are mutually exclusive. Branch weights are prior model
 # masses. Selection weights are conditional publication probabilities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' No publication bias
+#'
+#' Declares a branch for `.bias_plan()`.
+#'
+#' @section Model and estimand of the no-bias branch:
+#' For Gaussian observations with baseline means \eqn{\mu_i}, set both
+#' bias slopes to zero and the publication weight to one. Thus
+#' \eqn{m_i=\mu_i} and \eqn{H(y)/E[H(Y)]=1} for every outcome.
+#' `.mechanism()` stores this choice as `none` with its relative mass.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-bias-model-jumps.R`
+#'
+#' @param prior_weights Relative prior model mass.
+#' @return A no-bias mechanism.
+#' @name prior_none
+#' @noRd
+NULL
+
 prior_none <- function(prior_weights = 1) {
   .mechanism("none", prior_weights)
 }
@@ -9,18 +34,191 @@ prior_none <- function(prior_weights = 1) {
   structure(list(kind = kind, weight = mass, ...), class = "bias_mechanism")
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' PET slope prior
+#'
+#' Declares the regression adjustment used by `.bias_code()` and `.observation_code()`.
+#'
+#' @section Model and estimand of the PET slope:
+#' In the PET branch the Gaussian location for an eligible row with
+#' sampling SE \eqn{s_i} and expected direction \eqn{d=\pm1} is
+#' \deqn{m_i=\mu_i+d\,\beta_{\rm PET}s_i.}
+#' Exempt rows keep \eqn{\mu_i}. The prior is the supplied scalar law
+#' \eqn{P} restricted to `truncation` \eqn{A}, by default nonnegative.
+#'
+#' @section Derivation:
+#' 1. Conditioning gives \eqn{P(\beta\in B)=P(B\cap A)/P(A)}.
+#'    Pass `distribution`, `parameters` and `truncation` to BayesTools
+#'    `prior()` and store the law separately from the branch mass.
+#'
+#' @section What must not change:
+#' The sign applies to the shift only. The bias-adjusted mean excludes it.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prior-display.R`
+#' * `tests/testthat/test-maths-m2.R`
+#'
+#' @param distribution Scalar prior family.
+#' @param parameters Family parameters.
+#' @param truncation Support limits.
+#' @param prior_weights Relative prior model mass.
+#' @return A PET mechanism.
+#' @name prior_PET
+#' @noRd
+NULL
+
 prior_PET <- function(distribution, parameters, truncation = list(lower = 0, upper = Inf),
                       prior_weights = 1) {
   .mechanism("PET", prior_weights, law = prior(distribution, parameters, truncation))
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' PEESE slope prior
+#'
+#' Declares the regression adjustment used by `.bias_code()` and `.observation_code()`.
+#'
+#' @section Model and estimand of the PEESE slope:
+#' In the PEESE branch the Gaussian location for an eligible row with
+#' sampling SE \eqn{s_i} and expected direction \eqn{d=\pm1} is
+#' \deqn{m_i=\mu_i+d\,\beta_{\rm PEESE}s_i^2.}
+#' Exempt rows keep \eqn{\mu_i}. The prior is the supplied scalar law
+#' \eqn{P} restricted to `truncation` \eqn{A}, by default nonnegative.
+#'
+#' @section Derivation:
+#' 1. Conditioning gives \eqn{P(\beta\in B)=P(B\cap A)/P(A)}.
+#'    Pass `distribution`, `parameters` and `truncation` to BayesTools
+#'    `prior()` and store the law separately from the branch mass.
+#'
+#' @section What must not change:
+#' The sign applies to the shift only. The bias-adjusted mean excludes it.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prior-display.R`
+#' * `tests/testthat/test-maths-m2.R`
+#'
+#' @param distribution Scalar prior family.
+#' @param parameters Family parameters.
+#' @param truncation Support limits.
+#' @param prior_weights Relative prior model mass.
+#' @return A PEESE mechanism.
+#' @name prior_PEESE
+#' @noRd
+NULL
 
 prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, upper = Inf),
                         prior_weights = 1) {
   .mechanism("PEESE", prior_weights, law = prior(distribution, parameters, truncation))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Cumulative relative publication weights
+#'
+#' Declares the monotone prior for `prior_weightfunction()`.
+#'
+#' @section Model and estimand of cumulative weights:
+#' In increasing p-value order let \eqn{D\sim\operatorname{Dirichlet}(\alpha)}
+#' with one spacing per bin. Define
+#' \deqn{\omega_j=\sum_{k=j}^K D_k,\qquad \omega_1=1.}
+#'
+#' @section Derivation:
+#' 1. The spacings are \eqn{D_j=\omega_j-\omega_{j+1}} with
+#'    \eqn{\omega_{K+1}=0}. Their nonnegativity orders the weights.
+#'    Using free coordinates \eqn{D_{2:K}} gives triangular Jacobian one.
+#'    Thus the density on the ordered region is
+#'    \deqn{\frac{\Gamma(\sum_j\alpha_j)}{\prod_j\Gamma(\alpha_j)}\prod_j(\omega_j-\omega_{j+1})^{\alpha_j-1}.}
+#' 2. Store `alpha`. `prior_weightfunction()` fills missing concentrations
+#'    from the package option and `.bias_code()` sums the simplex cells.
+#'
+#' @section What must not change:
+#' Use tail sums in local bin order. Reflected bins reuse the same draw.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prior-display.R`
+#' * `tests/testthat/test-nested-weights.R`
+#'
+#' @param alpha Positive concentrations or NULL for the default.
+#' @return A cumulative weight declaration.
+#' @name wf_cumulative
+#' @noRd
+NULL
+
 wf_cumulative <- function(alpha = NULL) list(type = "cumulative", alpha = alpha)
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Fixed relative publication weights
+#'
+#' Declares constants for `prior_weightfunction()`.
+#'
+#' @section Model and estimand of fixed weights:
+#' The prior on the local weight vector is the point mass
+#' \eqn{\delta_{\omega}}, with \eqn{\omega_1=1} and \eqn{\omega_j\ge0}.
+#' Store `omega` for direct lookup by `.bias_code()`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-prior-display.R`
+#' * `tests/testthat/test-maths-m2.R`
+#'
+#' @param omega Relative weights in increasing p-value order.
+#' @return A fixed weight declaration.
+#' @name wf_fixed
+#' @noRd
+NULL
+
 wf_fixed <- function(omega) list(type = "fixed", omega = omega)
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Independent relative publication weights
+#'
+#' Declares a common scalar prior for `prior_weightfunction()`.
+#'
+#' @section Model and estimand of independent weights:
+#' Keep \eqn{\omega_1=1}. Draw independent \eqn{X_j\sim P} for each
+#' local bin \eqn{j>1}. Use \eqn{\omega_j=X_j} on the nonnegative weight
+#' scale or \eqn{\omega_j=\exp X_j} on the log scale.
+#'
+#' @section Derivation:
+#' 1. Store `prior` and `scale`. `.bias_code()` samples on the declared
+#'    scale. For a continuous log law the inverse derivative gives
+#'    \deqn{f_\omega(w)=f_X(\log w)/w,\qquad w>0.}
+#'    A point mass moves to its exponential with its probability unchanged.
+#'
+#' @section What must not change:
+#' Independence is between local bins. No ordering constraint is implied.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-m2.R`
+#' * `tests/testthat/test-evidence.R`
+#'
+#' @param prior Scalar BayesTools law.
+#' @param scale Weight or log-weight scale.
+#' @return An independent weight declaration.
+#' @name wf_independent
+#' @noRd
+NULL
+
 
 #' @title Independent selection weights
 #'
@@ -49,6 +247,50 @@ wf_independent <- function(prior, scale = "omega") {
   if (scale == "omega" && prior$lower < 0) .invalid("Publication weights must have nonnegative support.")
   list(type = "independent", prior = prior, scale = scale)
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Step selection by significance
+#'
+#' Binds a weight prior to the candidate law and publication rule in `.selection_plan()`.
+#'
+#' @section Model and estimand of the selection mechanism:
+#' For a Gaussian candidate \eqn{Y} conditional on retained sources, let
+#' \eqn{z_i=dY_i/s_i}, using direction \eqn{d} and sampling SE \eqn{s_i}.
+#' Use \eqn{p_i=\Phi(-z_i)} or \eqn{2\Phi(-|z_i|)} for one or two sides.
+#' `steps` divides these p-values into intervals in increasing order with
+#' relative weights \eqn{\omega_j}. Publication reweights the candidate law
+#' \deqn{dP_{\rm pub}(y)=H(y)\,dP(y)/E_P[H(Y)].}
+#'
+#' @section Derivation:
+#' 1. With `size` equal to the number of cuts plus one, anchor the
+#'    most significant interval at one. Use `wf_cumulative()`, `wf_fixed()`
+#'    or `wf_independent()` for the other local weights.
+#' 2. `model` specifies the retained sources. `Event::observed()` multiplies
+#'    eligible weights or takes one weight per publication at its smallest
+#'    eligible p-value. Integrating the numerator gives the denominator.
+#'
+#' @section What must not change:
+#' Weights are relative. They need not be probabilities. Keep the prior mass of the mechanism separate.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-grouped.R`
+#' * `tests/testthat/test-selection-target.R`
+#'
+#' @param side One or two sides.
+#' @param steps Increasing p-value thresholds.
+#' @param weights Local weight declaration.
+#' @param reference Most significant bin.
+#' @param prior_weights Relative prior model mass.
+#' @param model Selection source roles and publication rule.
+#' @return A step selection mechanism.
+#' @name prior_weightfunction
+#' @noRd
+NULL
 
 prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
                                  weights = wf_cumulative(), reference = "most_significant",
@@ -173,6 +415,45 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   invisible(type)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Default alternative publication-bias mixture
+#'
+#' Supplies the alternative mechanisms for model averaging.
+#'
+#' @section Model and estimand of default bias branch probabilities:
+#' Conditional on the alternative, `2w` and `6w` are uniform over two
+#' or six selection models. `PP` is uniform over PET and PEESE. `PSMA`
+#' assigns half to the six selection models together and one quarter to
+#' each regression. All selection branches use `wf_cumulative()`.
+#'
+#' @section Derivation:
+#' 1. The first two `cuts` are two-sided \eqn{(.05),(.05,.10)}.
+#'    The other four are one-sided \eqn{(.05),(.025,.05),(.05,.5),(.025,.05,.5)}.
+#'    Divide `mass` by the number included. `PP` omits these models.
+#' 2. For each regression use a half-Cauchy with density
+#'    \eqn{2/[\pi a(1+(\beta/a)^2)]} on \eqn{\beta\ge0}.
+#'    PET uses its configured scale. PEESE multiplies its configured scale
+#'    by \eqn{\sqrt2/\mathrm{unit}}. Scaling an outcome and its SE by
+#'    \eqn{c>0} preserves the PET slope and divides the PEESE slope by
+#'    \eqn{c}, since its predictor scales by \eqn{c^2}.
+#'
+#' @section What must not change:
+#' The null mechanism is added separately. Pass the same selection declaration to all generated weight functions.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-model-resolution.R`
+#' * `tests/testthat/test-restored-behaviour.R`
+#'
+#' @param unit Unit-information SD on the analysis scale.
+#' @param type Ensemble preset.
+#' @param model Selection declaration.
+#' @return List of alternative mechanisms with relative masses.
+#' @noRd
 .psma <- function(unit, type, model = selection_model()) {
   .check_bias_type(type)
   selection <- list()
@@ -200,6 +481,51 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   unname(x)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Common significance partition and prior branch probabilities
+#'
+#' Prepares the shared grid used by `.bias_code()` and `.selection_plan()`.
+#'
+#' @section Model and estimand of the bias mixture:
+#' Select branch \eqn{B} with \eqn{P(B=j)=a_j/\sum_k a_k} for relative
+#' prior masses \eqn{a_j}. All branches share direction \eqn{d}, specified
+#' or detected from the median retained outcome. For Gaussian estimates
+#' use the signed upper-tail probability \eqn{p=\Phi(-d y/s)} with sampling
+#' SE \eqn{s}. The common partition must reproduce every branch's local weight.
+#'
+#' @section Derivation:
+#' 1. Normalize `mass` to `prior`. Use negative `sign` for negative
+#'    direction or a negative median under detection, positive otherwise.
+#' 2. A two-sided threshold \eqn{t} satisfies
+#'    \deqn{2\min(p,1-p)\le t\iff p\le t/2\ \text{or}\ p\ge1-t/2.}
+#'    Pool both cuts with the one-sided cuts and endpoints. Each open
+#'    interval has constant local rank. Evaluate at its midpoint for `map`.
+#' 3. For each interior cut \eqn{c} use `z` \eqn{=\Phi^{-1}(1-c)=-\Phi^{-1}(c)}.
+#'    `.selection_regions()` starts in bin one and increments for
+#'    \eqn{d y<s z}, also for equality at a reflected cut. Conflicting
+#'    inclusions at an observed eligible tie are refused. Keep both union
+#'    and branch-specific reflection flags.
+#'
+#' @section What must not change:
+#' Keep the fitted outcome scale. Assign ties directly without recomputing p-values. Preserve physical bins for exempt rows.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-m2.R`
+#' * `tests/testthat/test-selection-target.R`
+#'
+#' @param branches Bias mechanisms.
+#' @param y Retained outcomes.
+#' @param se Sampling SEs.
+#' @param direction Positive, negative or detected.
+#' @param exempt Row exemption flags.
+#' @param alternative Alternative branch indicators.
+#' @return Branch probabilities, sign, cuts, local maps and observed regions, or NULL.
+#' @noRd
 .bias_plan <- function(branches, y, se, direction, exempt, alternative) {
   if (!length(branches)) return(NULL)
   if (!direction %in% c("positive","negative","detect")) .invalid("Unknown effect direction.")
@@ -259,6 +585,7 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   plan
 }
 
+# See `.bias_plan()` for the model and derivation.
 .selection_regions <- function(plan,y,se) {
   z <- plan$z
   sign <- plan$sign
@@ -279,6 +606,52 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
   region
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Gated slopes and publication weights
+#'
+#' Writes the bias part of the JAGS graph for `.observation_code()` and `.selection_graph()`.
+#'
+#' @section Model and estimand of the active bias parameters:
+#' For categorical branch \eqn{B} with probabilities `plan$prior` and
+#' branch-specific slope and weight laws, the active slope of type \eqn{t}
+#' and common-bin weight at \eqn{k} are
+#' \deqn{\beta_t=\sum_{j:\mathrm{kind}_j=t}\mathbf1_{B=j}\beta_j,\qquad w_k=\omega_{B,\mathrm{map}_B(k)}.}
+#' Non-selection branches supply unit weights.
+#'
+#' @section Derivation:
+#' 1. Use `dcat` or fix `branch` for a singleton. BayesTools
+#'    `bt_law_jags()` receives each slope law and node. Multiply the
+#'    resulting node by the branch indicator and sum within type.
+#' 2. For selection, index fixed values or independent draws from
+#'    `bt_law_jags()` by `plan$map`, exponentiating log weights.
+#'    For `wf_cumulative()` take tail sums of `part` from `ddirch`
+#'    or the equivalent pair from `.nested_graph()`.
+#' 3. For small concentrations monitor the log odds of each remaining
+#'    fraction from the cells themselves
+#'    \deqn{\log\frac{\omega_{i+1}/\omega_i}{1-\omega_{i+1}/\omega_i}=\log\sum_{k>i}D_k-\log D_i.}
+#' 4. `bt_sampler_scale()` receives the scalar law for proposal scales.
+#'    For Dirichlet cells use the largest marginal SD, since with
+#'    \eqn{A=\sum_i\alpha_i} and `fraction` \eqn{f_i=\alpha_i/A},
+#'    \eqn{D_i\sim\operatorname{Beta}(\alpha_i,A-\alpha_i)} has variance
+#'    \eqn{f_i(1-f_i)/(A+1)}.
+#'
+#' @section What must not change:
+#' Use the branch indicator even when all weights equal one. Inactive regression slopes contribute zero.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-nested-weights.R`
+#' * `tests/testthat/test-sparse-selection.R`
+#' * `tests/testthat/test-bias-model-jumps.R`
+#'
+#' @param plan Bias plan.
+#' @param policy Sampler options.
+#' @return Graph code, data, monitors, sampler metadata and weight coordinates.
+#' @noRd
 .bias_code <- function(plan, policy = NULL) {
   nested <- .nested_weights(plan, policy)
   code <- monitor <- character()
@@ -381,6 +754,53 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 # independent models, one vector node per cluster for clustered models to keep
 # per-cluster DAG locality). Exact equivalence to truncated dnorm * dcat, plus
 # direct likelihood-power support without a Poisson zeros trick.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Independent and conditionally independent selected normals
+#'
+#' Writes Gaussian observations for independent estimates or retained cluster intercepts.
+#'
+#' @section Model and estimand of the scalar observation likelihood:
+#' For row \eqn{i} let \eqn{s_i} be its sampling SE and \eqn{\tau_i} its
+#' heterogeneity SD. In a cluster let \eqn{\gamma_g\sim N(0,1)} independently
+#' and let \eqn{\rho} be the between-cluster variance share. Set \eqn{\rho=0}
+#' for independent estimates. With direction \eqn{d} and eligibility \eqn{e_i},
+#' \deqn{m_i=\eta_i+\tau_i\sqrt{\rho}\gamma_{g(i)}+d e_i(\beta_{\rm PET}s_i+\beta_{\rm PEESE}s_i^2),\qquad v_i=s_i^2+(1-\rho)\tau_i^2.}
+#' Given retained effects, candidates are independent \eqn{N(m_i,v_i)}.
+#' Let \eqn{h_i(y)} be the active relative weight of the signed outcome
+#' or one for exempt rows. The likelihood with case powers \eqn{a_i} is
+#' \deqn{\prod_i\left[\frac{\varphi((y_i-m_i)/\sqrt{v_i})\,h_i(y_i)}{\sqrt{v_i}\,E[h_i(Y_i)]}\right]^{a_i}.}
+#'
+#' @section Derivation:
+#' 1. Add the gated slope terms to `linear` to form `obsMean`.
+#'    `prec` is \eqn{1/v_i}. With no active partition the unpowered
+#'    density uses `dnorm`.
+#' 2. Orient both data and mean by \eqn{d} (absolute Jacobian one).
+#'    For descending `cutoff` values with infinite endpoints, `drmunisel`
+#'    uses `region` for the numerator and normal interval masses for
+#'    \deqn{E[h_i(Y_i)]=\sum_j w_j\left[\Phi((s_i c_{j-1}-d m_i)/\sqrt{v_i})-\Phi((s_i c_j-d m_i)/\sqrt{v_i})\right].}
+#' 3. `selPower` multiplies the entire normalized log density.
+#'    Grouping nodes by cluster changes only indexing. For scattered
+#'    rows use `rowsC` indices for both means and precisions.
+#'
+#' @section What must not change:
+#' The shared cluster effect stays outside each row normalizer. Use the sampling SE for selection. Ordinary powered Gaussian rows have a separate graph in the caller.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-target.R`
+#' * `tests/testthat/test-maths-m2.R`
+#'
+#' @param plan Bias plan or NULL.
+#' @param y Outcomes.
+#' @param se Sampling SEs.
+#' @param power Case powers for selected nodes.
+#' @param cluster Retained cluster labels.
+#' @return Observation code and aligned data.
+#' @noRd
 .observation_code <- function(plan, y, se, power = NULL, cluster = NULL) {
   if (is.null(plan)) {
     return(list(code = "for(i in 1:N){ y[i] ~ dnorm(linear[i], prec[i]) }", data = list(y = y)))
