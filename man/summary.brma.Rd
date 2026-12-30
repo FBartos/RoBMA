@@ -67,7 +67,12 @@ magnitude at least \code{1e5}. Bayes factors below one print as \code{1/x}.}
 \value{
 A \code{summary.brma} table set with inclusion, common, location, scale,
 bias and conditional tables as applicable. Access individual fields by name,
-for example \code{estimates}, \code{inclusion_components} and \code{known_v_backend}.
+for example \code{estimates}, \code{inclusion_components} and \code{known_v_backend}. The latter records whether sampling covariance
+was supplied, the requested parameterization and the effective backend.
+Use \code{inclusion_mods} and \code{inclusion_scale} for regression tests and
+\code{estimates_mods}, \code{estimates_scale} and \code{estimates_bias} for the
+corresponding estimates. Append \verb{_conditional} to an estimates field
+for its conditional table. Multiple scale targets give a list of tables.
 Selection fits also provide \code{selection_model} and \code{selection_sampling}.
 Printing returns its input invisibly.
 
@@ -85,13 +90,16 @@ Conditional regression estimates use just that event. Conditional PET, PEESE
 and selection-weight estimates use their respective mechanisms. A single
 two-sided weight function reports its two-sided p-value intervals once each.
 Model-averaged weights use the common one-sided p-value grid. Empty events
-give missing estimates. The default summaries always include all retained
-draws. The model probabilities use the declared independent gates and the
+give missing estimates. The default estimates average over sampled models, including any
+point mass under exclusion. Undefined variance quantities use only
+draws where they are defined. A conditional table can therefore use a
+different set of draws for each term. The model probabilities use the declared independent gates and the
 mutually exclusive publication bias branches.
 
-The inclusion Bayes factor divides posterior odds by prior odds. When a
-component has no observed transitions to the opposite state, the component
-summary reports a bound using one draw in that opposite state. Bounds and
+The inclusion Bayes factor divides posterior odds by prior odds. When all draws agree on the state and at least two draws
+are available, the table reports a bound using one draw in the opposite
+state. For example, with equal prior odds and all N draws in favor,
+the displayed inclusion Bayes factor exceeds N - 1. Bounds and
 exact rational provenance are stored in sparse \code{cells} metadata on the
 returned \code{bt_table} (accessible via
 \code{\link[BayesTools]{bt_table_cells}} and exported as companion
@@ -119,7 +127,11 @@ Scale tables report the baseline SD as \code{exp(intercept)}. The other
 coefficients are changes in log SD. Exponentiate them to obtain SD
 multipliers. With several scale formulas, each table names its target. The
 common table can include random-effect correlations, variance shares for
-slopes and variance multipliers for indexed levels.
+slopes and variance multipliers for indexed levels. Separate allocations spanning
+several random blocks report the realized total SD (\code{tau_total}) and
+each block's variance proportion (\code{tau2_prop}) under the allocation
+name. Conditional proportions for a gated split require inclusion of the
+component and a competitor in the split, with a positive parent scale.
 
 For a selection fit, \code{\link[=selection_sensitivity_diagnostics]{selection_sensitivity_diagnostics()}} retrieves any
 stored comparison separately.

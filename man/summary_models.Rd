@@ -57,11 +57,17 @@ Marginal tables show prior and posterior probabilities and inclusion
 Bayes factors for the states of each varying component. Individual tables use
 the product of the component prior masses and retain combinations without
 posterior draws. With all components fixed, the marginal set is empty and the
-individual table shows a single model.
+individual table shows a single model. A marginal row compares one
+state to the union of the other states of that component. An individual
+row compares one model to all other models. The \code{Hypothesis} column in
+a marginal table labels null and alternative states. Several states can
+belong to the same hypothesis. See \code{\link[=summary.brma]{summary.brma()}} for a test combining
+all alternative states.
 
-The inclusion Bayes factor divides posterior odds by prior odds. When a
-component has no observed transitions to the opposite state, the component
-summary reports a bound using one draw in that opposite state. Bounds and
+The inclusion Bayes factor divides posterior odds by prior odds. When all draws agree on the state and at least two draws
+are available, the table reports a bound using one draw in the opposite
+state. For example, with equal prior odds and all N draws in favor,
+the displayed inclusion Bayes factor exceeds N - 1. Bounds and
 exact rational provenance are stored in sparse \code{cells} metadata on the
 returned \code{bt_table} (accessible via
 \code{\link[BayesTools]{bt_table_cells}} and exported as companion
