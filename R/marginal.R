@@ -327,7 +327,7 @@
 marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximation = FALSE,
                                 n_samples = 10000, output_measure = NULL, transform = NULL,
                                 bf = NULL, parameter = NULL, type = NULL, levels = NULL,
-                                density_method = c("KDE","qCMDE","IWMDE"), density_control = NULL, ...) {
+                                density_method = c("qCMDE","KDE","IWMDE"), density_control = NULL, ...) {
   a <- .analysis(object)
   .no_dots(...)
   if (!.positive(n_samples) || !is.null(dim(n_samples)) || n_samples < 2 ||
@@ -338,9 +338,10 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
   if (!is.numeric(null_hypothesis) || length(null_hypothesis) != 1L || !is.finite(null_hypothesis)) {
     .invalid("Supply a finite marginal null value.")
   }
-  method <- if (missing(density_method)) "KDE" else .density_method(density_method)
+  chosen <- !missing(density_method)
+  method <- if (chosen) .density_method(density_method) else "qCMDE"
   if (.flag(normal_approximation, "normal_approximation")) {
-    if (method != "KDE") .invalid("Choose either normal approximation or a density method.")
+    if (chosen && method != "KDE") .invalid("Choose either normal approximation or a density method.")
     method <- "normal"
   }
   control <- .density_controls(method, density_control)
@@ -386,7 +387,7 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
   }
   bt_record("marginal_means.brma", list(schema = 2L, analysis = a, terms = parameter,
     null = null_hypothesis, type = type, bf = .flag(bf, "bf"),
-    density_method = method, density_control = control, levels = levels,
+    density_method = method, density_control = control, plot_method = if (chosen) method else "KDE", levels = levels,
     output_measure = output_measure, transform = transform))
 }
 

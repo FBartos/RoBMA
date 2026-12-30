@@ -20,7 +20,7 @@ test_that("averaging a centered five-level nuisance factor cancels it structural
   d <- data.frame(y = rep(c(-.35, -.2, 0, .2, .4), 2), se = .25, g = factor(rep(letters[1:5], 2)))
   f <- BMA(yi = y, sei = se, mods = ~g, data = d, measure = "SMD", seed = 35, chains = 2L,
            sample = 300L, burnin = 100L, adapt = 300L, convergence_checks = NULL)
-  m <- marginal_means(f, type = "conditional", parameter = "intercept")
+  m <- marginal_means(f, type = "conditional", parameter = "intercept", density_method = "KDE")
   x <- as.matrix(as_draws_matrix(f))
   active <- x[, "mu_intercept_indicator"] == 2
   expect_identical(unname(.grid(.analysis(f), "intercept")$matrix[1, ]), c(1, rep(0, 4)))
@@ -118,7 +118,7 @@ test_that("a marginal intercept uses its grid and a fitted intercept uses the or
   f <- BMA(yi = y, sei = se, mods = ~x, data = d, measure = "SMD", seed = 35L, chains = 2L,
            prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL,
            sample = 400L, adapt = 300L, burnin = 100L, convergence_checks = NULL)
-  m <- marginal_means(f, type = "conditional", parameter = "intercept")
+  m <- marginal_means(f, type = "conditional", parameter = "intercept", density_method = "KDE")
   x <- as.matrix(as_draws_matrix(f, standardized_coefficients = TRUE))
   active <- x[, "mu_intercept_indicator"] == 2
   v <- as.numeric(predict(f, newdata = data.frame(x = mean(d$x))))[active]
