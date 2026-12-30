@@ -480,6 +480,9 @@
       target <- paste0("(", .sd_labels(plan)[j], ")")
       if (!label %in% paste0(c("tau", "tau2_prop", "tau2_mult", "tau_mult"), target)) next
       heterogeneous <- .mean_variance_anchor(a)
+      if (heterogeneous && conditional && !isFALSE(a$averaged) && .heterogeneity_absent(a) && !startsWith(label, "tau(")) {
+        .density_stop("The requested scalar has no eligible prior state.", kind = "method")
+      }
       share <- if (heterogeneous) .dirichlet_margin(plan$laws[paste0("share", seq_len(p-1L))], j) else
         prior("point", list(1))
       dimension <- if (!heterogeneous) 1 else .allocation_multiplier(plan)

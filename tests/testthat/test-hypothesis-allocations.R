@@ -144,8 +144,12 @@ test_that("conditional multipliers use every gate of a nested effect, and keep t
     expect_equal(prepare_plot(zero, "posterior", name, conditional = FALSE)$payload$retained, 500L)
     expect_true(all(is.na(as_draws_matrix(zero, include_auxiliary = TRUE, conditional = TRUE)[, name])))
     expect_error(hypothesis(zero, paste(name, "> 1"), conditional = TRUE), class = "RoBMA_error")
-    expect_error(prepare_plot(zero, "posterior", name, conditional = TRUE), class = "RoBMA_error")
+    for (type in c("posterior", "prior")) expect_error(prepare_plot(zero, type, name, conditional = TRUE), "no eligible prior state", class = "RoBMA_error")
+    expect_false(is.null(prepare_plot(zero, "prior", name, conditional = FALSE)))
   }
+  # the SD of a component is not the common SD
+  own <- fit(BMA.mv, random = list(study = ~ us(1 + x | study)), scale = list(study = ~ x), prior_heterogeneity = FALSE)
+  expect_false(.heterogeneity_absent(.analysis(own)))
   # a single model has nothing to condition on
   single <- fit(brma.mv, random = ~ us(1 + x | study), prior_heterogeneity = point(0))
   expect_equal(hypothesis(single, "tau2_mult(x) > 1", include_probabilities = TRUE)$posterior_prob_alt,
