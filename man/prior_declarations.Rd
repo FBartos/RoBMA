@@ -11,5 +11,6 @@
 \alias{prior_informed}
 \alias{prior_ordered}
 \alias{prior_regularized}
+\alias{prior_R2}
 \title{Shared prior declarations}
-\description{These constructors are re-exported from BayesTools. Use \code{\link[BayesTools]{prior_random}} for random blocks and their covariance structure. See \code{\link[BayesTools]{prior_informed}} for calibrated laws, \code{\link[BayesTools]{prior_ordered}} for ordered factors and \code{\link[BayesTools]{prior_regularized}} for shared shrinkage.}
+\description{These constructors are re-exported from BayesTools. Use \code{\link[BayesTools]{prior_random}} for random blocks and their covariance structure. See \code{\link[BayesTools]{prior_informed}} for calibrated laws, \code{\link[BayesTools]{prior_ordered}} for ordered factors, \code{\link[BayesTools]{prior_regularized}} for shared shrinkage and \code{\link[BayesTools]{prior_R2}} for moderators that divide the total heterogeneity with the random effects.}

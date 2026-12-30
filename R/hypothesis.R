@@ -518,6 +518,11 @@
       class = c("BayesTools_point_mass_at_null", "BayesTools_linear_target_unavailable", "BayesTools_hypothesis_ordinate",
                 "BayesTools_hypothesis_unavailable"), call = NULL))
   }
+  if (is.na(prior$density) && any(names(target$weights) %in% a$budget$ids)) {
+    stop(errorCondition(paste("Parts of the total heterogeneity have no Bayes factor of a point at zero, because the total itself could be zero there.",
+                              "Compare models with and without the term by BMA(), or test a region."),
+      class = c("RoBMA_total_heterogeneity_point", "BayesTools_hypothesis_ordinate", "BayesTools_hypothesis_unavailable"), call = NULL))
+  }
   if (is.infinite(prior$density)) {
     stop(errorCondition("A point test needs a finite prior ordinate. Test an interior point or an interval.",
       class = c("BayesTools_infinite_ordinate", "BayesTools_hypothesis_ordinate", "BayesTools_hypothesis_unavailable"), call = NULL))

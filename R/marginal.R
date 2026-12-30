@@ -3,6 +3,7 @@
   if (!is.character(parameter) || length(parameter) != 1L || is.na(parameter)) .invalid("Select a single term.")
   if (parameter %in% c("mu", "mu_intercept", "effect")) parameter <- "intercept"
   if (parameter == "heterogeneity") parameter <- "tau"
+  if (!is.null(a$budget) && parameter %in% c("tau_all", "R2")) .unsupported("'tau_all' and 'R2' in hypotheses and plots")
   if (!parameter %in% c(a$design$terms, "tau")) .invalid(paste("Unknown term", parameter))
   parameter
 }
@@ -752,8 +753,11 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
         if (has_bf_err) row$BF_error <- NA_real_
       } else if (bf) {
         target <- list(weights = .contrast_row(X, i), gate = NULL, term = term)
-        result <- .point_evidence(a, target, object$null, !.averages_spikes(a), object$density_method,
-                                  object$density_control, p_lbl)
+        result <- tryCatch(
+          .point_evidence(a, target, object$null, !.averages_spikes(a), object$density_method, object$density_control, p_lbl),
+          RoBMA_total_heterogeneity_point = function(e) {
+            list(log_bf = NA_real_, warnings = "no Bayes factor, because without the effect this mean is a part of the total heterogeneity.")
+          })
         raw_log_bf10 <- c(raw_log_bf10, result$log_bf)
         effect <- if (BF01) -result$log_bf else result$log_bf
         row[[bf_col_name]] <- if (logBF) effect else exp(effect)
@@ -946,4 +950,9 @@ print.marginal_means.brma <- function(x, ..., digits = NULL, scientific = TRUE) 
   invisible(x)
 }
 
-.contrast_row <- function(map, i) setNames(as.numeric(map[i, , drop = FALSE]), colnames(map))
+# A centered predictor leaves a weight of rounding size, which is zero.
+.contrast_row <- function(map, i) {
+  row <- as.numeric(map[i, , drop = FALSE])
+  row[abs(row) < 1e-12 * max(abs(row))] <- 0
+  setNames(row, colnames(map))
+}

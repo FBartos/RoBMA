@@ -614,7 +614,7 @@
         law <- components[[k]]
         if (length(indicator)) use <- selected & indicator[rows]==k
         if (!any(use)) next
-        if (inherits(law, "structured_law")) {
+        if (inherits(law, "structured_law") && !inherits(law, "budget_law")) {
           .density_stop("The active shrinkage law requires joint prior integration.", kind = "method")
         }
         if (law$distribution != "point") {
@@ -977,6 +977,12 @@
     }
   }
 
+  # Coordinates that divide the total heterogeneity have one joint prior.
+  divided <- intersect(ids, a$budget$ids)
+  if (length(divided)) {
+    present <- a$fit$events[rows, c(names(a$budget$terms), a$budget$id), drop = FALSE]
+    present <- present & present[, a$budget$id]
+  }
   log_kernel <- function(i, candidate) {
     delta <- candidate - x[i]
     value <- if (is.null(shared)) ordinary_likelihood(i, candidate, delta) else {
@@ -986,9 +992,16 @@
       }
       .shared_sd_likelihood(a, proposed, shared, chart$ordered)
     }
+    if (length(divided)) {
+      changed <- a$draws[rows[i], a$budget$ids, drop = FALSE]
+      changed[, divided] <- if (length(ids) == 1L) candidate / weights[1L] else {
+        z[i, divided, drop = FALSE] + delta * direction[i, match(divided, ids), drop = FALSE]
+      }
+      value <- value + BayesTools::bt_total_budget_density(a$budget, changed, present[i, , drop = FALSE])
+    }
     for (component in laws) {
       use <- component$use[i]
-      if (!any(use)) next
+      if (!any(use) || inherits(component$law, "budget_law")) next
       j <- component$column
       changed <- if (length(ids) == 1L && is.null(W_row)) candidate[use] / weights[1L] else {
         z[i[use], j] + delta[use] * direction[i[use], j]

@@ -177,6 +177,12 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   # The priors of the base rate have no null and are checked with the counts.
   if (averaged) .refuse_spikes(setdiff(names(args)[startsWith(names(args), "prior_")], c("prior_bias", "prior_baserate", "prior_lograte")), get_arg)
   moderator <- get_arg("prior_mods")
+  # An R-squared prior of the moderators divides the total heterogeneity.
+  division <- if (inherits(moderator, "bt_r2")) moderator
+  if (!is.null(division)) {
+    .check_division(names(args), length(variables) && attr(stats::terms(formula), "intercept"), weights, scale_formula)
+    moderator <- NULL
+  }
   if (!length(variables) && !is.null(moderator) && !"intercept" %in% names(moderator)) {
     .invalid("Specify moderators before assigning their priors.")
   }
@@ -288,7 +294,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     .invalid("A location model without an intercept cannot use an effect prior.")
   }
   reserved <- intersect(design$variables, c("bias", "effect", "mu", "mu_intercept", "heterogeneity",
-                                           "tau", "PET", "PEESE", "omega", "bias_indicator"))
+                                           "tau", if (!is.null(division)) c("tau_all", "R2"), "PET", "PEESE", "omega", "bias_indicator"))
   if (length(reserved)) .invalid(paste("Rename reserved moderator names:", paste(reserved, collapse = ", ")))
   scale <- if (!separate) .scale_plan(scale_formula, scale_data, multiplier, get_arg, get_arg("standardize_continuous_predictors", TRUE),
                        contrast, averaged)
@@ -339,6 +345,8 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     if (!is.null(argument)) get_arg(argument)
   }
   choose <- function(key, null = FALSE) {
+    # The division below states the priors of the moderators.
+    if (!is.null(division) && !key %in% c("tau", "intercept")) return(if (!null) prior("point", list(0)))
     # An SD prior stated in prior_random() keeps its scale.
     by <- if (key == "tau" && !null && isTRUE(random$stated)) 1 else multiplier
     if (null && !averaged) {
@@ -409,6 +417,16 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   nulls <- Filter(Negate(is.null), setNames(lapply(group, choose, null = TRUE), ids))
   if (!is.null(random$shared_sd) && !is.null(nulls[[random$shared_sd]])) {
     .unsupported("An inclusion probability of a moderator that supplies the SD of the random effects")
+  }
+  budget <- NULL
+  if (!is.null(division)) {
+    if (separate || isTRUE(random$complete) || !is.null(random$shared_sd) || isTRUE(random$independent) || (mv && !length(random$blocks))) {
+      .unsupported("prior_R2() for moderators without one common heterogeneity of the random effects")
+    }
+    budget <- .total_division(design, division, priors$tau, nulls$tau, averaged)
+    priors[budget$ids] <- budget$priors[budget$ids]
+    nulls[budget$ids] <- NULL
+    nulls <- c(nulls, budget$nulls)[intersect(ids, c(names(nulls), names(budget$nulls)))]
   }
   component_scale <- NULL
   if (separate) {
@@ -519,12 +537,46 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
        cluster_label = cluster_label,
        cluster_variable = if (is.name(args$cluster)) as.character(args$cluster),
        midpoint = midpoint, latent = latent, scale = scale$design, unit = unit, ni = ni,
-       component_scale = component_scale,
+       component_scale = component_scale, budget = budget,
        parallel = parallel, cores = get_arg("cores"), autofit = autofit,
        autofit_control = if (autofit) get_arg("autofit_control", set_autofit_control()),
        only_priors = get_arg("only_priors", FALSE), only_data = get_arg("only_data", FALSE),
        averaged = averaged, has_mods = length(variables) > 0L,
        checks = get_arg("convergence_checks", set_convergence_checks()), controls = controls)
+}
+
+# With a prior_R2() for the moderators, the heterogeneity prior is that of the
+# total heterogeneity, which the moderators and the random effects divide.
+.check_division <- function(args, moderators, weights, scale) {
+  if (!isTRUE(as.logical(moderators))) .invalid("prior_R2() in 'prior_mods' needs moderators and an intercept.")
+  if ("prior_mods_null" %in% args) .invalid("State the inclusion of the moderators by 'inclusion' of prior_R2(), not by 'prior_mods_null'.")
+  if (!is.null(weights)) .unsupported("prior_R2() for moderators with weights")
+  if (!is.null(scale)) .unsupported("prior_R2() for moderators with a scale regression")
+}
+
+.total_division <- function(design, division, total, null, averaged) {
+  if (inherits(total, "bt_mixture") || total$distribution == "point") {
+    .invalid("prior_R2() in 'prior_mods' divides the total heterogeneity, which needs one continuous 'prior_heterogeneity'.")
+  }
+  if (!is.null(null) && !(null$distribution == "point" && null$lower == 0)) {
+    .invalid("prior_R2() in 'prior_mods' needs a null of zero total heterogeneity.")
+  }
+  own <- setdiff(unique(design$terms), "intercept")
+  inclusion <- division$inclusion
+  probability <- function(x) {
+    if (is.numeric(x)) return(x)
+    .unsupported("A prior of the inclusion probability in prior_R2() for moderators")
+  }
+  if (is.list(inclusion) && !inherits(inclusion, "bt_law")) {
+    unknown <- setdiff(names(inclusion), own)
+    if (length(unknown)) .invalid(paste("prior_R2() names unknown moderators:", paste(unknown, collapse = ", ")))
+    terms <- stats::setNames(rep(if (averaged) .5 else 1, length(own)), own)
+    terms[names(inclusion)] <- vapply(inclusion, probability, 0)
+  } else terms <- stats::setNames(rep(if (is.null(inclusion)) if (averaged) .5 else 1 else probability(inclusion), length(own)), own)
+  if (any(terms == 0)) .invalid("Remove a moderator from the formula instead of an inclusion probability of zero.")
+  weight <- total$weight
+  total$weight <- 1
+  BayesTools::bt_total_budget(design, division, total, terms, if (is.null(null)) 1 else weight / (weight + null$weight))
 }
 
 # Model-averaged analyses need separate null and alternative priors, which

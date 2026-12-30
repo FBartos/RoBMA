@@ -698,6 +698,11 @@
     }
   }
 
+  if (!is.null(a$budget) && compact) {
+    total <- .total_draws(a)
+    blocks$total <- list(values = total, labels = colnames(total), event = a$events[, a$budget$id], section = "common", role = "sd")
+  }
+
   result <- c(blocks, .bias_blocks(a))
   if (!standardized && length(fallback)) attr(result, "standardized") <- fallback
   result
@@ -909,14 +914,25 @@ coef.brma <- function(object, ...) {
 # and summary_models() report a one-opposite-draw bound when a chain visits
 # just one side. Computes upper log-odds via -qlogis(1 / n) and retains
 # exact count provenance (prov_num, prov_den) for outward bound rounding.
-.inclusion_row <- function(event, prior, chain, diagnostics, bounded = FALSE) {
-  n_ev <- length(event)
-  p <- mean(event)
+# The draws in which a term can be included. Moderators that divide the total
+# heterogeneity are compared among the models with heterogeneity.
+.inclusion_scope <- function(a, term) {
+  if (term %in% a$budget$gate_prior$terms) a$events[, a$budget$id] else rep(TRUE, nrow(a$events))
+}
+
+.scope_note <- function(a) {
+  if (!is.null(a$budget$gate_prior)) "Moderators are compared among the models with heterogeneity, which they divide with the random effects."
+}
+
+.inclusion_row <- function(event, prior, chain, diagnostics, bounded = FALSE, scope = rep(TRUE, length(event))) {
+  n_ev <- sum(scope)
+  p <- if (n_ev) sum(event & scope) / n_ev else NA_real_
+  if (is.na(p)) prior <- NA_real_
   op <- NA_character_
   error <- NA_real_
   prov_num <- NA_real_
   prov_den <- NA_real_
-  if (prior <= 0 || prior >= 1) {
+  if (is.na(p) || prior <= 0 || prior >= 1) {
     log_bf <- NA_real_
   } else if (bounded && (p == 0 || p == 1)) {
     if (n_ev < 2L) {
@@ -935,8 +951,9 @@ coef.brma <- function(object, ...) {
   } else {
     log_bf <- stats::qlogis(p) - stats::qlogis(prior)
   }
-  if (diagnostics && prior > 0 && prior < 1 && p > 0 && p < 1) {
-    error <- 100 * BayesTools::bt_chain_stats(cbind(event), chain)$MCMC_error / (p * (1 - p))
+  if (diagnostics && !is.na(p) && prior > 0 && prior < 1 && p > 0 && p < 1) {
+    odds <- (event & scope) / p - (!event & scope) / (1 - p)
+    error <- 100 * BayesTools::bt_chain_stats(cbind(odds), chain)$MCMC_error / mean(scope)
   }
   list(prior = prior, posterior = p, log_bf = log_bf, error = error, bound = op,
        prov_num = prov_num, prov_den = prov_den)
@@ -945,7 +962,7 @@ coef.brma <- function(object, ...) {
 .inclusion_bt_table <- function(rows, title, diagnostics, id, component,
                                 logBF = FALSE, BF01 = FALSE,
                                 extra_cols = NULL, extra_specs = NULL,
-                                role = "inclusion") {
+                                role = "inclusion", footnotes = list()) {
   if (!length(rows)) return(NULL)
   column <- function(fld) vapply(rows, `[[`, numeric(1L), fld, USE.NAMES = FALSE)
   raw_log_bf10 <- column("log_bf")
@@ -1029,6 +1046,7 @@ coef.brma <- function(object, ...) {
     title = title,
     component = component,
     cells = cells_df,
+    footnotes = if (is.null(footnotes)) list() else footnotes,
     metadata = list(logBF = isTRUE(logBF), BF01 = isTRUE(BF01))
   )
 }
@@ -1102,7 +1120,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
       } else {
         if (pr == 0 || pr == 1) next
       }
-      row <- .inclusion_row(a$events[, key], pr, a$chain, diagnostics, bounded = TRUE)
+      row <- .inclusion_row(a$events[, key], pr, a$chain, diagnostics, bounded = TRUE, scope = .inclusion_scope(a, key))
       if (key %in% c("intercept", "tau", "bias")) {
         component_rows[[.component_name(key)]] <- row
       } else if (identical(key, "rho") && .has_random_rho(a)) {
@@ -1165,7 +1183,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
     "inclusion"          = .inclusion_bt_table(component_rows, "Component Inclusion", diagnostics,
                                                "inclusion", "inclusion", logBF, BF01),
     "inclusion location" = .inclusion_bt_table(moderator_rows, loc_inc_title, diagnostics,
-                                               "inclusion location", "inclusion location", logBF, BF01),
+                                               "inclusion location", "inclusion location", logBF, BF01, footnotes = .scope_note(a)),
     "inclusion scale"    = .inclusion_bt_table(scale_rows, "Scale Inclusion", diagnostics,
                                                "inclusion scale", "inclusion scale", logBF, BF01),
     "common"             = build_section("common", common_title, "common", "common", FALSE),
@@ -1399,7 +1417,8 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
       ttl <- titles[j]
       axis <- axes[[key]]
       rows <- lapply(seq_along(axis$states), function(i) {
-        .inclusion_row(states[, key] == axis$states[i], axis$prior[i], a$chain, diagnostics, bounded = TRUE)
+        .inclusion_row(states[, key] == axis$states[i], axis$prior[i], a$chain, diagnostics, bounded = TRUE,
+                       scope = .inclusion_scope(a, key))
       })
       names(rows) <- make.unique(axis$labels)
       null <- if (key == "bias") !a$bias$alternative else if (!is.null(axis$null)) axis$null else axis$states == 1L
@@ -1408,7 +1427,7 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
         id = ttl, component = ttl,
         extra_cols = list(Hypothesis = ifelse(null, "Null", "Alternative")),
         extra_specs = list(BayesTools::bt_column_spec("Hypothesis", "Hypothesis", type = "string")),
-        role = "model"
+        role = "model", footnotes = if (key %in% a$budget$gate_prior$terms) .scope_note(a)
       )
     })
     names(tables) <- titles
@@ -1421,11 +1440,19 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
     labels <- list()
     label_specs <- list()
     export_names <- make.unique(make.names(titles), sep = "_")
+    joint <- a$budget$gate_prior
     mass <- rep(1, nrow(grid))
+    if (!is.null(joint)) {
+      open <- as.matrix(grid[match(joint$gates, names(axes))]) == 2
+      colnames(open) <- joint$gates
+      possible <- open[, joint$total] | rowSums(open[, joint$terms, drop = FALSE]) == 0
+      grid <- grid[possible, , drop = FALSE]
+      mass <- BayesTools::bt_gate_probability(joint, open[possible, , drop = FALSE])
+    }
     for (j in seq_along(axes)) {
       axis <- axes[[j]]
       index <- match(grid[[j]], axis$states)
-      mass <- mass * axis$prior[index]
+      if (!names(axes)[j] %in% joint$gates) mass <- mass * axis$prior[index]
       labels[[titles[j]]] <- as.character(axis$labels[index])
       label_specs[[j]] <- BayesTools::bt_column_spec(titles[j], titles[j], type = "string",
                                                      export_name = export_names[j])

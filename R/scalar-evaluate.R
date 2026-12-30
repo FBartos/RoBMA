@@ -230,6 +230,7 @@
     lapply(seq_along(law$laws), function(k) list(law = law$laws[[k]], rows = choice == k, probability = law$probability[k]))
   }
   add <- function(id, law, rows, probability, include = TRUE, slope = 1, shift = 0, split = NULL) {
+    if (inherits(law, "budget_law")) .unsupported(paste0("'", label, "' in a model that divides the total heterogeneity, except for 'tau',"))
     # A separately gated allocation can have a nonzero null. It remains
     # a nuisance law for a component SD even when that SD is conditioned.
     direct <- identical(id, "rho") && identical(law, a$priors$rho)

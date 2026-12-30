@@ -1101,6 +1101,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   }
   total <- rowMeans(variance)
   measures <- list(tau = sqrt(total), tau2 = total)
+  if (!is.null(a$budget)) measures$tau_all <- .total_draws(a)[, "tau_all"]
   if (!is.null(a$cluster)) {
     rho <- a$draws[, "rho"]
     measures <- list(tau = sqrt(total), rho = rho,
@@ -1244,6 +1245,12 @@ as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, o
     for (id in names(df)) if (is.character(df[[id]])) df[[id]] <- factor(df[[id]])
   }
   df
+}
+
+# The total heterogeneity and the share of its variance that the moderators explain
+.total_draws <- function(a) {
+  parts <- BayesTools::bt_total_budget_draws(a$budget, a$draws)
+  cbind(tau_all = parts$total, R2 = parts$R2)
 }
 
 .heterogeneity_event <- function(a) {

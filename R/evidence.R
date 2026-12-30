@@ -120,7 +120,7 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 .can_gaussian_evidence <- function(analysis, allow_none_bias = FALSE) {
   if ((!is.null(analysis$family) && analysis$family != "normal") ||
       !is.null(analysis$scale) || !is.null(analysis$V) || !is.null(analysis$weights) ||
-      isTRUE(analysis$multilevel) || !is.null(analysis$cluster)) {
+      isTRUE(analysis$multilevel) || !is.null(analysis$cluster) || !is.null(analysis$budget)) {
     return(FALSE)
   }
   if (!is.null(analysis$bias) && (!allow_none_bias || !any(analysis$bias$kind == "none"))) {

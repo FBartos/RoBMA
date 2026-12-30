@@ -1641,6 +1641,10 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
         tk <- if ("tau" %in% names(requests)) "__tau_block__" else "tau"
         requests[[tk]] <- "tau"
         owner[tk] <- "scale"
+        if (!is.null(a$budget)) {
+          requests[c("tau_all", "R2")] <- c("tau_all", "R2")
+          owner[c("tau_all", "R2")] <- "scale"
+        }
       }
       if ("rho" %in% names(a$priors) && !"rho" %in% names(requests)) {
         requests$rho <- "rho"
@@ -1677,6 +1681,10 @@ print_prior.brma <- function(x, parameter, parameter_mods, parameter_scale, comp
     }
     if (.is_random_spec_request(a, term, owner[i])) {
       return(.print_prior_random(a, standardized_coefficients, settings))
+    }
+    if (!is.null(a$budget) && term %in% c("tau", "tau_all", "R2") && owner[i] != "mods") {
+      parts <- switch(term, tau = .coordinate_prior(a, "tau"), tau_all = .total_prior(a), list(.prior_component(a$budget$share)))
+      return(.print_measure(setNames(list(parts), term), settings$silent, settings$digits))
     }
     if (identical(term, "bias") && owner[i] %in% c("auto", "bias") && !is.null(a$bias)) {
       return(.print_prior_bias(a$bias, settings$silent, settings$digits))

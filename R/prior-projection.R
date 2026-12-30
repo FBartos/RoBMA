@@ -4,6 +4,21 @@
   list(law = law, mass = unname(mass), multiplier = unname(multiplier))
 }
 
+# The prior probability that a gate has an effect. A closed total heterogeneity
+# leaves no effect of the moderators that divide it.
+.prior_inclusion <- function(model) {
+  inclusion <- model$inclusion
+  joint <- model$structured$budget$gate_prior
+  if (!is.null(joint)) inclusion[joint$gates] <- BayesTools::bt_gate_inclusion(joint)[joint$gates]
+  inclusion
+}
+
+# The prior of the total heterogeneity that the moderators divide
+.total_prior <- function(a) {
+  p <- a$budget$total_inclusion
+  c(if (p < 1) list(.prior_component(prior("point", list(0)), mass = 1 - p)), list(.prior_component(a$budget$total, mass = p)))
+}
+
 .coordinate_prior <- function(a, key, conditional = FALSE, multiplier = 1) {
   alt <- a$priors[[key]]
   null <- a$nulls[[key]]
@@ -13,7 +28,7 @@
       .prior_component(part$laws[[1L]], mass * part$probability, multiplier))
   }
   if (is.null(null) || conditional) return(expand(alt,1))
-  probability <- a$model$inclusion[[a$model$groups[[key]]]]
+  probability <- .prior_inclusion(a$model)[[a$model$groups[[key]]]]
   c(expand(null,1-probability), expand(alt,probability))
 }
 
@@ -736,6 +751,7 @@
     if (any(ids %in% names(dynamic))) {
       return(list(.prior_component(.dynamic_prior(a, weights, dynamic))))
     }
+    if (any(ids %in% a$budget$ids)) return(.bt_linear_prior_parts(a$model, active, event, conditional))
     joint <- function(laws) vapply(laws[ids], inherits, logical(1), "structured_law")
     structured <- joint(a$priors) | (!conditional & joint(a$nulls))
     if (any(structured)) {
@@ -878,6 +894,7 @@
   d <- if (is.null(root)) a$scale else root$design
   if (logged && is.null(d)) .invalid("A log-scale intercept needs a scale regression.")
   id <- if (is.null(root)) "tau" else root$id
+  if (id %in% a$budget$ids) return(.bt_linear_prior_parts(a$model, stats::setNames(1, id), id, conditional))
   terms <- .coordinate_prior(a, id, conditional)
   slopes <- data.frame(probability = 1, mean = 0, sd = 0)
   if (!standardized && !is.null(d) && length(d$ids) > 1L) {

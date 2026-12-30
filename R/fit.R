@@ -24,7 +24,7 @@
     model <- BayesTools::bt_regression(spec$design, c(code, sel_code), c(data, graph$data),
       spec$priors, spec$nulls, c(bias$monitor, coordinates$monitor), scale = spec$scale,
       auxiliary = latent$laws, component_scales = spec$component_scale$roots,
-      auxiliary_charts = coordinates$charts, aliases = aliases, expanded = TRUE)
+      auxiliary_charts = coordinates$charts, aliases = aliases, expanded = TRUE, budget = spec$budget)
     model <- BayesTools::bt_model_modules(model, "RoBMA")
     return(list(model=model, working=graph$working))
   }
@@ -132,7 +132,7 @@
   }
   model <- BayesTools::bt_regression(spec$design, code, data, spec$priors, spec$nulls, bias$monitor,
                             scale = spec$scale, auxiliary = latent$laws, component_scales = spec$component_scale$roots,
-                            aliases = aliases, expanded = TRUE)
+                            aliases = aliases, expanded = TRUE, budget = spec$budget)
   if (any(grepl("\\b(drm[a-z0-9_]*|rm[a-z0-9_]*)\\(", code))) {
     model <- BayesTools::bt_model_modules(model, "RoBMA")
   }
