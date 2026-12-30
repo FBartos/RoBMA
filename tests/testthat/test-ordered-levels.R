@@ -18,12 +18,12 @@ test_that("random-share ordered level hypotheses, marginal means, and prior disp
                                      density_control = list(samples = Inf)))
   h_i <- suppressWarnings(hypothesis(fit_flat, "g[mid] = 0.1", density_method = "IWMDE",
                                      density_control = list(samples = Inf)))
-  expect_true(is.finite(h_q$BF10) && h_q$BF10 > 0)
-  expect_equal(log(h_q$BF10), log(h_i$BF10), tolerance = 0.1)
+  expect_true(is.finite(h_q$BF) && h_q$BF > 0)
+  expect_equal(log(h_q$BF), log(h_i$BF), tolerance = 0.1)
 
   expect_error(hypothesis(fit_flat, "g[mid] = 0", density_method = "qCMDE"),
                class = "BayesTools_infinite_ordinate")
-  expect_true(is.finite(hypothesis(fit_flat, "g[mid] > 0")$BF10))
+  expect_true(is.finite(hypothesis(fit_flat, "g[mid] > 0")$BF))
 
   mm_g <- marginal_means(fit_flat, parameter = "g", bf = TRUE, density_method = "qCMDE",
                          density_control = list(samples = Inf))
@@ -52,7 +52,7 @@ test_that("random-share ordered level hypotheses, marginal means, and prior disp
                                           density_control = list(samples = Inf)))
   h_a2_hi <- suppressWarnings(hypothesis(fit_a2, "g[hi] = 0", density_method = "qCMDE",
                                          density_control = list(samples = Inf)))
-  expect_equal(log(h_a2_mid$BF10), log(h_a2_hi$BF10), tolerance = 0.06)
+  expect_equal(log(h_a2_mid$BF), log(h_a2_hi$BF), tolerance = 0.06)
 
   # Regime 2: A = 1 < r (Uniform(1, 2) * Beta(1, 1)) at zero has finite prior density log(2).
   fit_u <- suppressWarnings(brma(yi = y, sei = se, mods = ~ g, data = df, measure = "SMD",
@@ -64,7 +64,7 @@ test_that("random-share ordered level hypotheses, marginal means, and prior disp
                 silent = TRUE, convergence_checks = NULL))
   h_u0 <- suppressWarnings(hypothesis(fit_u, "g[mid] = 0", density_method = "qCMDE", include_densities = TRUE))
   expect_equal(h_u0$prior_density, log(2), tolerance = 1e-10)
-  expect_true(is.finite(h_u0$BF10) && h_u0$BF10 > 0)
+  expect_true(is.finite(h_u0$BF) && h_u0$BF > 0)
 
   # Scale-side ordered factor uses scale design rather than location design.
   fit_sc <- suppressWarnings(brma(yi = y, sei = se, mods = ~ 1, scale = ~ g, data = df, measure = "SMD",
@@ -75,7 +75,7 @@ test_that("random-share ordered level hypotheses, marginal means, and prior disp
                  chains = 2, sample = 800, burnin = 400, adapt = 500, seed = 4,
                  silent = TRUE, convergence_checks = NULL))
   h_sc <- suppressWarnings(hypothesis(fit_sc, "g[mid] = 0.1", component = "scale", density_method = "qCMDE"))
-  expect_true(is.finite(h_sc$BF10) && h_sc$BF10 > 0)
+  expect_true(is.finite(h_sc$BF) && h_sc$BF > 0)
 })
 
 test_that("printed interaction labels and AsIs numeric columns work in brma and hypothesis", {
@@ -94,13 +94,13 @@ test_that("printed interaction labels and AsIs numeric columns work in brma and 
   h2 <- suppressWarnings(hypothesis(fit, "`(mu) f[b]:x` = 0", density_method = "KDE"))
   h3 <- suppressWarnings(hypothesis(fit, "f[b]:g[v] = 0", density_method = "KDE"))
   h_all <- suppressWarnings(hypothesis(fit, "`(mu) f:x` = 0", density_method = "KDE"))
-  expect_equal(h1$BF10, h2$BF10, tolerance = 1e-12)
-  expect_true(is.finite(h3$BF10))
-  row_b <- which(is.finite(h_all$BF10))
+  expect_equal(h1$BF, h2$BF, tolerance = 1e-12)
+  expect_true(is.finite(h3$BF))
+  row_b <- which(is.finite(h_all$BF))
   expect_length(row_b, 1L)
-  expect_equal(h_all$BF10[row_b], h1$BF10, tolerance = 1e-12)
+  expect_equal(h_all$BF[row_b], h1$BF, tolerance = 1e-12)
   h_replay <- suppressWarnings(hypothesis(fit, h_all$Null[row_b], density_method = "KDE"))
-  expect_equal(h_replay$BF10, h1$BF10, tolerance = 1e-12)
+  expect_equal(h_replay$BF, h1$BF, tolerance = 1e-12)
 })
 
 test_that("ordered posterior ordinates handle gated point offsets, two-sided Regime 2 limits, shared zero boundaries, and fixed nonzero totals", {
@@ -206,7 +206,7 @@ test_that("ordered posterior ordinates handle gated point offsets, two-sided Reg
                       include_densities = TRUE, density_control = list(samples = Inf))
   expect_equal(hg101$prior_density, 100, tolerance = 1e-8)
   expect_equal(hg101$posterior_density, 431.5278, tolerance = 20)
-  expect_lt(hg101$BF10, 0.3)
+  expect_lt(hg101$BF, 0.3)
 
   l_101 <- BayesTools::prior_ordered(prior("normal", list(0, 0.25)), list(alpha = c(1.01, 1)), id = "sh")
   d_sh0 <- data.frame(g = ordered(rep(letters[1:3], 8L)), x = rep(c(-1, 1), 12L), y = 0, se = 0.2)
@@ -220,7 +220,7 @@ test_that("ordered posterior ordinates handle gated point offsets, two-sided Reg
                        include_densities = TRUE, density_control = list(samples = Inf))
   expect_equal(hsh101$prior_density, stats::dnorm(0, 0, sqrt(2) * 0.25) * 1.01 / 0.01, tolerance = 1e-6)
   expect_equal(hsh101$posterior_density, 525.802, tolerance = 25)
-  expect_lt(hsh101$BF10, 0.3)
+  expect_lt(hsh101$BF, 0.3)
 
   # 7. BMA fixed-total marginal_means under qCMDE/IWMDE and prior overlay plot
   fit_bma_fix <- suppressWarnings(BMA(yi = y, sei = se, mods = ~ g, data = d, measure = "SMD",
@@ -293,7 +293,7 @@ test_that("ordered posterior ordinates handle gated point offsets, two-sided Reg
                                         density_control = list(samples = Inf), include_densities = TRUE))
   expect_equal(hg11_q$posterior_density, 15.9576912, tolerance = 1e-4)
   expect_equal(hg11_i$posterior_density, 15.9576912, tolerance = 1e-4)
-  expect_equal(hg11_q$BF10, 0.6266571, tolerance = 1e-4)
+  expect_equal(hg11_q$BF, 0.6266571, tolerance = 1e-4)
 
   # 10. BMA with gated Normal intercept + Beta(1.01, 1) ordered share (P1.2A)
   d_bz <- data.frame(g = ordered(rep(letters[1:3], each = 4L)), y = rep(0, 12L), se = 0.5)
@@ -307,7 +307,7 @@ test_that("ordered posterior ordinates handle gated point offsets, two-sided Reg
   hbz <- suppressWarnings(hypothesis(fit_bz, "intercept + g[b] = 0", density_method = "qCMDE",
                                      density_control = list(samples = Inf), include_densities = TRUE))
   expect_equal(hbz$prior_density, 27.36229, tolerance = 1e-3)
-  expect_true(hbz$BF10 < 0.4 && hbz$BF10 > 0.15)
+  expect_true(hbz$BF < 0.4 && hbz$BF > 0.15)
   expect_equal(density_diagnostics(hbz)$evaluated_rows, density_diagnostics(hbz)$eligible_rows)
 
   # 11. Nonproportional shared-simplex contrast g[b] + g[c]:x - g[b]:x = 0 (P1.2B)
@@ -326,7 +326,7 @@ test_that("ordered posterior ordinates handle gated point offsets, two-sided Reg
   hsz_i <- suppressWarnings(hypothesis(fit_sz, "g[b] + g[c]:x - g[b]:x = 0", density_method = "IWMDE",
                                        density_control = list(samples = Inf), include_densities = TRUE))
   expect_equal(hsz_q$prior_density, 190.38914, tolerance = 1e-3)
-  expect_true(hsz_q$BF10 > 0.12 && hsz_q$BF10 < 0.35)
+  expect_true(hsz_q$BF > 0.12 && hsz_q$BF < 0.35)
   expect_equal(hsz_q$posterior_density, hsz_i$posterior_density, tolerance = 1e-6)
 
   # 12. Two-sided unequal-limits disagreement uses exact separate batch/between variances (P1.3)
@@ -407,7 +407,7 @@ test_that("ordered posterior ordinates handle gated point offsets, two-sided Reg
   hsf2 <- suppressWarnings(hypothesis(fit_sf, "2*g[b] = 0.5", density_method = "qCMDE",
                                       density_control = list(samples = Inf), include_densities = TRUE))
   expect_equal(hsf1$posterior_density, hsf2$posterior_density, tolerance = 1e-10)
-  expect_equal(hsf1$BF10, hsf2$BF10, tolerance = 1e-10)
+  expect_equal(hsf1$BF, hsf2$BF, tolerance = 1e-10)
 })
 
 test_that("ordered posterior ordinates handle rescaling, near-one inverse share, scalar mixtures, gated offsets, mixed-sign Gamma, and plot endpoints", {
@@ -431,7 +431,7 @@ test_that("ordered posterior ordinates handle rescaling, near-one inverse share,
                                       density_control = list(samples = Inf), include_densities = TRUE))
     expect_equal(h1$posterior_density, ref_post_u, tolerance = 1e-5)
     expect_equal(h5$posterior_density * 5, h1$posterior_density, tolerance = 1e-10)
-    expect_equal(h5$BF10, h1$BF10, tolerance = 1e-10)
+    expect_equal(h5$BF, h1$BF, tolerance = 1e-10)
     expect_equal(density_diagnostics(h5)$finite_terms, density_diagnostics(h1)$finite_terms)
   }
 
@@ -463,7 +463,7 @@ test_that("ordered posterior ordinates handle rescaling, near-one inverse share,
                                       density_control = list(samples = Inf), include_densities = TRUE))
   expect_equal(ht_q$posterior_density, ref_post_t, tolerance = 0.03)
   expect_equal(ht_i$posterior_density, ht_q$posterior_density, tolerance = 1e-6)
-  expect_lt(ht_q$BF10, 0.70)
+  expect_lt(ht_q$BF, 0.70)
 
   # P1.3: Point component inside scalar bt_mixture routes to ordered-only integration
   d_mix <- data.frame(g = ordered(rep(letters[1:3], 4L)), y = 0, se = 0.5)
@@ -481,7 +481,7 @@ test_that("ordered posterior ordinates handle rescaling, near-one inverse share,
   # Independent exact posterior density ~ 146.9, BF10 ~ 0.277 (vs broken 12.9 / BF10 3.16)
   expect_true(hm_q$posterior_density > 110 && hm_q$posterior_density < 190)
   expect_equal(hm_i$posterior_density, hm_q$posterior_density, tolerance = 0.02)
-  expect_lt(hm_q$BF10, 0.40)
+  expect_lt(hm_q$BF, 0.40)
 
   # P1.4: Gated deterministic point offsets partition cleanly into boundary and interior branches
   d_g <- data.frame(g = ordered(rep(letters[1:3], 4L)), y = rep(c(0, 0.7, 0.9), 4L), se = 0.6)
@@ -495,7 +495,7 @@ test_that("ordered posterior ordinates handle rescaling, near-one inverse share,
     hgg <- suppressWarnings(hypothesis(fit_gg, "intercept + g[b] = 0", density_method = meth,
                                        density_control = list(samples = Inf), include_densities = TRUE))
     expect_equal(hgg$posterior_density, 0.07177, tolerance = 0.15)
-    expect_gt(hgg$BF10, 3.5)
+    expect_gt(hgg$BF, 3.5)
   }
   fit_gb <- suppressWarnings(BMA(yi = y, sei = se, mods = ~ g, data = d_g, measure = "SMD",
                 set_contrast_factor_predictors = "cumulative",
@@ -507,7 +507,7 @@ test_that("ordered posterior ordinates handle rescaling, near-one inverse share,
     hgb <- suppressWarnings(hypothesis(fit_gb, "intercept + g[b] = 1", density_method = meth,
                                        density_control = list(samples = Inf), include_densities = TRUE))
     expect_true(hgb$posterior_density > 0.85 && hgb$posterior_density < 1.25)
-    expect_lt(hgb$BF10, 0.85)
+    expect_lt(hgb$BF, 0.85)
   }
 
   # P2.1: BMA independently gated shared-simplex totals recompute active geometry per branch
@@ -565,7 +565,7 @@ test_that("ordered posterior ordinates handle rescaling, near-one inverse share,
                                        density_control = list(samples = Inf), include_densities = TRUE))
     expect_equal(hm3$prior_density, 1, tolerance = 1e-8)
     expect_equal(hm3$posterior_density, ref_post_m3, tolerance = 1e-4)
-    expect_equal(hm3$BF10, 1 / ref_post_m3, tolerance = 1e-4)
+    expect_equal(hm3$BF, 1 / ref_post_m3, tolerance = 1e-4)
   }
 
   # P2.4: Posterior curve plot matches standalone hypothesis() at BOTH zero and upper endpoint
@@ -608,8 +608,8 @@ test_that("ordered posterior ordinates satisfy Round 5 sign, offset-scale, affin
     expect_equal(h_a$prior_density, ref_prior_sr, tolerance = 1e-8)
     expect_equal(h_b$prior_density, h_a$prior_density, tolerance = 1e-12)
     expect_equal(h_b$posterior_density, h_a$posterior_density, tolerance = 1e-10)
-    expect_equal(h_b$BF10, h_a$BF10, tolerance = 1e-10)
-    expect_true(h_a$BF10 > 1.35 && h_a$BF10 < 1.7)
+    expect_equal(h_b$BF, h_a$BF, tolerance = 1e-10)
+    expect_true(h_a$BF > 1.35 && h_a$BF < 1.7)
   }
 
   # P1.2: Rescaling a deterministic bt_mixture offset keeps prior and posterior on the exact same support branches
@@ -632,8 +632,8 @@ test_that("ordered posterior ordinates satisfy Round 5 sign, offset-scale, affin
     expect_equal(2 * h2$prior_density, h1$prior_density, tolerance = 1e-10)
     expect_equal(2 * hm2$prior_density, h1$prior_density, tolerance = 1e-10)
     expect_equal(hm2$posterior_density, h2$posterior_density, tolerance = 1e-8)
-    expect_equal(hm2$BF10, h2$BF10, tolerance = 1e-8)
-    expect_true(h1$BF10 > 1.2 && h1$BF10 < 1.5)
+    expect_equal(hm2$BF, h2$BF, tolerance = 1e-8)
+    expect_true(h1$BF > 1.2 && h1$BF < 1.5)
     expect_error(suppressWarnings(hypothesis(fit_os, "5*intercept + 5*g[b] = 0.5", density_method = meth,
                                              density_control = list(samples = Inf))),
                  class = "BayesTools_linear_target_unavailable")
@@ -659,8 +659,8 @@ test_that("ordered posterior ordinates satisfy Round 5 sign, offset-scale, affin
                                        density_control = list(samples = Inf), include_densities = TRUE))
     expect_equal(ha2$prior_density, 1 / sqrt(2), tolerance = 1e-10)
     expect_equal(ha3$prior_density, 1 / sqrt(2), tolerance = 1e-10)
-    expect_equal(ha2$BF10, ha1$BF10, tolerance = 1e-8)
-    expect_equal(ha3$BF10, ha1$BF10, tolerance = 1e-8)
+    expect_equal(ha2$BF, ha1$BF, tolerance = 1e-8)
+    expect_equal(ha3$BF, ha1$BF, tolerance = 1e-8)
     expect_equal(ha2$posterior_density, ha1$posterior_density / sqrt(2), tolerance = 1e-8)
   }
 
@@ -735,9 +735,9 @@ test_that("ordered-level posterior ordinates cover Round 6 positive/exterior res
     expect_equal(2 * hm2$prior_density, 1.7, tolerance = 1e-10)
     expect_equal(2 * h2$posterior_density, h1$posterior_density, tolerance = 1e-8)
     expect_equal(2 * hm2$posterior_density, h1$posterior_density, tolerance = 1e-8)
-    expect_equal(h2$BF10, h1$BF10, tolerance = 1e-8)
-    expect_equal(hm2$BF10, h1$BF10, tolerance = 1e-8)
-    expect_true(h1$BF10 > 1.05 && h1$BF10 < 1.4)
+    expect_equal(h2$BF, h1$BF, tolerance = 1e-8)
+    expect_equal(hm2$BF, h1$BF, tolerance = 1e-8)
+    expect_true(h1$BF > 1.05 && h1$BF < 1.4)
     expect_error(suppressWarnings(hypothesis(fit_lf, "5*intercept + 5*g[b] = 1.5", density_method = meth,
                                              density_control = list(samples = Inf))),
                  class = "BayesTools_linear_target_unavailable")
@@ -781,7 +781,7 @@ test_that("ordered-level posterior ordinates cover Round 6 positive/exterior res
                                       density_control = list(samples = Inf), include_densities = TRUE))
   ref_pr_rn <- (asinh(2 / sig_rn) + asinh(1 / sig_rn)) / (3 * sqrt(2 * pi))
   expect_equal(h_rn$prior_density, ref_pr_rn, tolerance = 1e-10)
-  expect_true(h_rn$BF10 < 1)
+  expect_true(h_rn$BF < 1)
 
   # P2.2: Finite 3-value outer product endpoints (+2 and -2) succeed with sign invariance
   d_e3 <- data.frame(g = ordered(rep(letters[1:4], 4L)), y = rep(c(0, 0.6, 0.7, 0.9), 4L), se = 0.6)
@@ -799,8 +799,8 @@ test_that("ordered-level posterior ordinates cover Round 6 positive/exterior res
     expect_equal(hp$prior_density, 1 / sqrt(2), tolerance = 1e-10)
     expect_equal(hn$prior_density, 1 / sqrt(2), tolerance = 1e-10)
     expect_equal(hn$posterior_density, hp$posterior_density, tolerance = 1e-5)
-    expect_equal(hn$BF10, hp$BF10, tolerance = 1e-5)
-    expect_true(hp$BF10 > 1.8 && hp$BF10 < 2.2)
+    expect_equal(hn$BF, hp$BF, tolerance = 1e-5)
+    expect_true(hp$BF > 1.8 && hp$BF < 2.2)
   }
 
   # P2.3: Coincident infinite inner product boundary refuses cleanly with BayesTools_infinite_ordinate
@@ -876,7 +876,7 @@ test_that("ordered-level posterior ordinates refuse sub-ULP boundary/knot proxim
                                           density_control = list(samples = Inf), include_densities = TRUE))
       expect_equal(h_sf$prior_density, pr_sf, tolerance = 1e-5)
       expect_equal(h_sf$posterior_density, pr_sf * num_sf / den_sf, tolerance = 1e-5)
-      expect_equal(h_sf$BF10, den_sf / num_sf, tolerance = 1e-5)
+      expect_equal(h_sf$BF, den_sf / num_sf, tolerance = 1e-5)
       expect_true(density_diagnostics(h_sf)$bf_grade_met)
     }
   }
@@ -1001,14 +1001,14 @@ test_that("ordered-level posterior ordinates refuse sub-ULP boundary/knot proxim
   h_c3_hi <- suppressWarnings(hypothesis(fit_c3, "2*g[b] + 2*g[c] - g[d] = 0.01", density_method = "qCMDE", include_densities = TRUE))
   expect_equal(h_c3_at$posterior_density, h_c3_lo$posterior_density, tolerance = 1e-2)
   expect_equal(h_c3_hi$posterior_density, h_c3_lo$posterior_density, tolerance = 2e-2)
-  expect_true(abs(h_c3_at$BF10 - h_c3_lo$BF10) < 0.01)
+  expect_true(abs(h_c3_at$BF - h_c3_lo$BF) < 0.01)
   # Smooth continuity below 25% posterior conditional support (y = -2 on Normal(2, 0.05)):
   h_c3_m1 <- suppressWarnings(hypothesis(fit_c3, "2*g[b] + 2*g[c] - g[d] = -1.9994", density_method = "qCMDE", include_densities = TRUE))
   h_c3_m2 <- suppressWarnings(hypothesis(fit_c3, "2*g[b] + 2*g[c] - g[d] = -2", density_method = "qCMDE", include_densities = TRUE))
   h_c3_m3 <- suppressWarnings(hypothesis(fit_c3, "2*g[b] + 2*g[c] - g[d] = -2.01", density_method = "qCMDE", include_densities = TRUE))
-  expect_equal(h_c3_m2$BF10 / h_c3_m1$BF10, 1, tolerance = 0.05)
-  expect_true(h_c3_m2$BF10 > 1 && h_c3_m2$BF10 < 10)
-  expect_true(h_c3_m3$BF10 > 1 && h_c3_m3$BF10 < 10)
+  expect_equal(h_c3_m2$BF / h_c3_m1$BF, 1, tolerance = 0.05)
+  expect_true(h_c3_m2$BF > 1 && h_c3_m2$BF < 10)
+  expect_true(h_c3_m3$BF > 1 && h_c3_m3$BF < 10)
 
   d_sk3 <- data.frame(g = ordered(rep(letters[1:4], 4L)), y = rep(c(0.3, 1.8, 1.8, 1.8), 4L), se = 0.25)
   fit_sk3 <- suppressWarnings(brma(
@@ -1021,5 +1021,5 @@ test_that("ordered-level posterior ordinates refuse sub-ULP boundary/knot proxim
   ))
   h_sk_fwd <- hypothesis(fit_sk3, "2*g[b] + 2*g[c] - 3*g[d] > 0")
   h_sk_rev <- hypothesis(fit_sk3, "3*g[d] - 2*g[b] - 2*g[c] < 0")
-  expect_equal(h_sk_fwd$BF10, h_sk_rev$BF10, tolerance = 1e-10)
+  expect_equal(h_sk_fwd$BF, h_sk_rev$BF, tolerance = 1e-10)
 })

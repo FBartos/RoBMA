@@ -219,7 +219,7 @@ testthat::test_that("Assink brma and brma.mv models", {
   # parameters
   metafor_parameters <- c("intercept", study_tau2 = "sigma[study]^2", estimate_tau2 = "sigma[study/esid]^2", tau2_total = "sigma[total]^2")
   robma_parameters   <- c("mu", study_tau2 = "tau2", estimate_tau2 = "tau2", tau2_total = "tau2_total")
-  robma_components   <- c(NA, "study", "esid_study", NA)
+  robma_components   <- c(NA, "study", "study:esid", NA)
   scenario_text("metafor-comparison", data.frame(
     model          = rep(c("correlated V", "diagonal V"), each = 2L),
     implementation = rep(c("metafor", "RoBMA"), 2L),
@@ -453,12 +453,12 @@ testthat::test_that("Assink brma and brma.mv models", {
   scenario_plot("ranef_mv", {
     par(mfrow = c(1, 2))
     scenario_agreement_plot(ranef_metafor$study[["intrcpt"]], as.data.frame(summary(ranef_brma.mv$study))[["Mean"]], main = "study")
-    scenario_agreement_plot(ranef_metafor$`study/esid`[["intrcpt"]], as.data.frame(summary(ranef_brma.mv$esid_study))[["Mean"]], main = "esid_study")
+    scenario_agreement_plot(ranef_metafor$`study/esid`[["intrcpt"]], as.data.frame(summary(ranef_brma.mv[["study:esid"]]))[["Mean"]], main = "study:esid")
   })
   scenario_plot("ranef_mv_diag", {
     par(mfrow = c(2, 2))
     scenario_agreement_plot(ranef_metafor_diag$study[["intrcpt"]], as.data.frame(summary(ranef_brma.mv_diag$study))[["Mean"]], main = "study")
-    scenario_agreement_plot(ranef_metafor_diag$`study/esid`[["intrcpt"]], as.data.frame(summary(ranef_brma.mv_diag$esid_study))[["Mean"]], main = "esid_study")
+    scenario_agreement_plot(ranef_metafor_diag$`study/esid`[["intrcpt"]], as.data.frame(summary(ranef_brma.mv_diag[["study:esid"]]))[["Mean"]], main = "study:esid")
 
     scenario_agreement_plot(ranef_metafor_diag$study[["intrcpt"]], as.data.frame(summary(ranef_brma$cluster))[["Mean"]], main = "study")
     scenario_agreement_plot(ranef_metafor_diag$`study/esid`[["intrcpt"]], as.data.frame(summary(ranef_brma$estimate))[["Mean"]], main = "esid_study")
@@ -848,12 +848,12 @@ testthat::test_that("Assink bPET and bPET.mv models", {
   scenario_plot("bPET-ranef-mv-V", {
     par(mfrow = c(1, 2))
     scenario_agreement_plot(ranef_bPET_metafor.mv_V$study[["intrcpt"]], as.data.frame(summary(ranef_bPET.mv_V$study))[["Mean"]], main = "study")
-    scenario_agreement_plot(ranef_bPET_metafor.mv_V$`study/esid`[["intrcpt"]], as.data.frame(summary(ranef_bPET.mv_V$esid_study))[["Mean"]], main = "esid_study")
+    scenario_agreement_plot(ranef_bPET_metafor.mv_V$`study/esid`[["intrcpt"]], as.data.frame(summary(ranef_bPET.mv_V[["study:esid"]]))[["Mean"]], main = "study:esid")
   })
   scenario_plot("bPET-ranef-mv-vi", {
     par(mfrow = c(2, 2))
     scenario_agreement_plot(ranef_bPET_metafor.mv_vi$study[["intrcpt"]], as.data.frame(summary(ranef_bPET.mv$study))[["Mean"]], main = "study")
-    scenario_agreement_plot(ranef_bPET_metafor.mv_vi$`study/esid`[["intrcpt"]], as.data.frame(summary(ranef_bPET.mv$esid_study))[["Mean"]], main = "esid_study")
+    scenario_agreement_plot(ranef_bPET_metafor.mv_vi$`study/esid`[["intrcpt"]], as.data.frame(summary(ranef_bPET.mv[["study:esid"]]))[["Mean"]], main = "study:esid")
     scenario_agreement_plot(ranef_bPET_metafor.mv_vi$study[["intrcpt"]], as.data.frame(summary(ranef_bPET_cluster$cluster))[["Mean"]], main = "study")
     scenario_agreement_plot(ranef_bPET_metafor.mv_vi$`study/esid`[["intrcpt"]], as.data.frame(summary(ranef_bPET_cluster$estimate))[["Mean"]], main = "esid_study")
   })
@@ -1162,7 +1162,7 @@ testthat::test_that("Assink bselmodel and bselmodel.mv models", {
   })
   scenario_plot("bselmodel-posterior-mod-default", {
     plot(fit_bselmodel.mv_V_reg_cond, "deltype", prior = TRUE, xlim = c(-1, 1), ylim = c(0, 3))
-    lines(fit_bselmodel.mv_V_reg_cond, "deltype", density_method = "qCMDE", lty = 2)
+    lines(fit_bselmodel.mv_V_reg_cond, "deltype", density_method = "qCMDE", lty = 2, density_control = list(samples = 2000L))
   })
   # TODO: some of these also take extremely long
   scenario_plot("bselmodel-posterior-random-mv", {
@@ -1225,7 +1225,7 @@ testthat::test_that("Assink bselmodel and bselmodel.mv models", {
   scenario_text("bselmodel-marginal-means-cond", means_bselmodel_reg_cond)
   scenario_plot("bselmodel-marginal-means-plot-default", {
     plot(means_bselmodel_reg_cond, "deltype", prior = TRUE, xlim = c(-2, 2))
-    lines(means_bselmodel_reg_cond, "deltype", density_method = "qCMDE", lty = 3) # TODO: also very slow
+    lines(means_bselmodel_reg_cond, "deltype", density_method = "qCMDE", lty = 3, density_control = list(samples = 2000L)) # TODO: also very slow
   })
 
   ### Heterogeneity ----
@@ -1242,14 +1242,14 @@ testthat::test_that("Assink bselmodel and bselmodel.mv models", {
 
     par(mfrow = c(1, 2))
     scenario_agreement_plot(as.data.frame(summary(ranef_mv$study))[["Mean"]],      as.data.frame(summary(ranef_cluster$cluster))[["Mean"]],  main = "study",      estimate_label = "cluster", reference_label = "mv-vi")
-    scenario_agreement_plot(as.data.frame(summary(ranef_mv$esid_study))[["Mean"]], as.data.frame(summary(ranef_cluster$estimate))[["Mean"]], main = "esid_study", estimate_label = "cluster", reference_label = "mv-vi")
+    scenario_agreement_plot(as.data.frame(summary(ranef_mv[["study:esid"]]))[["Mean"]], as.data.frame(summary(ranef_cluster$estimate))[["Mean"]], main = "study:esid", estimate_label = "cluster", reference_label = "mv-vi")
     return(invisible(NULL))
   }
   plot_bselmodel_ranef_equivalence2 <- function(ranef_mv, ranef_mv2) {
 
     par(mfrow = c(1, 2))
     scenario_agreement_plot(as.data.frame(summary(ranef_mv$study))[["Mean"]],      as.data.frame(summary(ranef_mv2$study))[["Mean"]],      main = "study",      estimate_label = "mv-vi", reference_label = "mv-V")
-    scenario_agreement_plot(as.data.frame(summary(ranef_mv$esid_study))[["Mean"]], as.data.frame(summary(ranef_mv2$esid_study))[["Mean"]], main = "esid_study", estimate_label = "mv-vi", reference_label = "mv-V")
+    scenario_agreement_plot(as.data.frame(summary(ranef_mv[["study:esid"]]))[["Mean"]], as.data.frame(summary(ranef_mv2[["study:esid"]]))[["Mean"]], main = "study:esid", estimate_label = "mv-vi", reference_label = "mv-V")
     return(invisible(NULL))
   }
   scenario_plot("bselmodel-ranef-mv-vi-cond",   plot_bselmodel_ranef_equivalence(ranef_bselmodel.mv_cond, ranef_bselmodel_cluster_cond))
@@ -1433,12 +1433,12 @@ testthat::test_that("Assink RoBMA and RoBMA.mv models", {
   scenario_plot("RoBMA-ranef-2", {
     par(mfrow = c(1, 2))
     scenario_agreement_plot(as.data.frame(summary(ranef_RoBMA_mv_diag_cond$study))[["Mean"]],      as.data.frame(summary(ranef_RoBMA_cluster_cond$cluster))[["Mean"]],  main = "study",      estimate_label = "cluster", reference_label = "mv-vi")
-    scenario_agreement_plot(as.data.frame(summary(ranef_RoBMA_mv_diag_cond$esid_study))[["Mean"]], as.data.frame(summary(ranef_RoBMA_cluster_cond$estimate))[["Mean"]], main = "esid_study", estimate_label = "cluster", reference_label = "mv-vi")
+    scenario_agreement_plot(as.data.frame(summary(ranef_RoBMA_mv_diag_cond[["study:esid"]]))[["Mean"]], as.data.frame(summary(ranef_RoBMA_cluster_cond$estimate))[["Mean"]], main = "study:esid", estimate_label = "cluster", reference_label = "mv-vi")
   })
   scenario_plot("RoBMA-ranef-4", {
     par(mfrow = c(1, 2))
     scenario_agreement_plot(as.data.frame(summary(ranef_RoBMA_mv_V_cond$study))[["Mean"]],      as.data.frame(summary(ranef_RoBMA_mv_diag_cond$study))[["Mean"]],      main = "study",      estimate_label = "mv-vi", reference_label = "mv-V")
-    scenario_agreement_plot(as.data.frame(summary(ranef_RoBMA_mv_V_cond$esid_study))[["Mean"]], as.data.frame(summary(ranef_RoBMA_mv_diag_cond$esid_study))[["Mean"]], main = "esid_study", estimate_label = "mv-vi", reference_label = "mv-V")
+    scenario_agreement_plot(as.data.frame(summary(ranef_RoBMA_mv_V_cond[["study:esid"]]))[["Mean"]], as.data.frame(summary(ranef_RoBMA_mv_diag_cond[["study:esid"]]))[["Mean"]], main = "study:esid", estimate_label = "mv-vi", reference_label = "mv-V")
   })
 
   scenario_plot("RoBMA-blup-2", scenario_agreement_plot(as.data.frame(summary(blup(fit_RoBMA_mv_diag_cond)))[,"Mean"], as.data.frame(summary(blup(fit_RoBMA_cluster_cond)))[,"Mean"], estimate_label = "cluster", reference_label = "mv-vi"))

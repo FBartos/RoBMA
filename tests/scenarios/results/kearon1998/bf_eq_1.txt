@@ -1,1 +1,1 @@
-Bayes factor in favor of Model 1 over Model 2: 1.00000
+BF10 (fit_brma_hcs0 vs fit_brma_diag) = 1.000

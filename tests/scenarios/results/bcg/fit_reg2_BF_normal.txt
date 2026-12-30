@@ -1,4 +1,5 @@
-  Alternative:         Null:      BF error%(BF)
- ablat < -0.25     ablat = 0 198.917         NA
- ablat > -0.25     ablat = 0  10.126         NA
- ablat < -0.25 ablat > -0.25  19.645      2.693
+Alternative:  Null:          BF10 error%(BF)
+ablat < -0.25 ablat = 0     207.1          -
+ablat > -0.25 ablat = 0     10.54          -
+ablat < -0.25 ablat > -0.25 19.66      3.256
+ablat: conditional on its inclusion (posterior probability 1.000).

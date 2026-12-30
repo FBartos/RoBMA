@@ -2,28 +2,27 @@
 Robust Bayesian Model-Averaged Multivariate Random-Effects Model (k = 100)
 
 Component Inclusion
-                         Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
-Effect                         0.500       0.283        0.395                2.045
-Heterogeneity: tau_total       0.500       1.000   >14999.000                   NA
-Publication Bias               0.500       0.994      171.414               11.961
-[0;31mBayes factor MC error for bias is based on 87 posterior samples from the less frequent model.[0m
+                 Prior prob. Post. prob. Inclusion BF error%(Inclusion BF)
+Effect                 0.500       0.282      1/2.548                3.317
+Heterogeneity          0.500       1.000       >14999                    -
+Publication Bias       0.500       0.995        196.4               14.798
 
 Estimates
                        Mean    SD  0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-mu                    0.043 0.114 -0.088 0.000 0.377     0.00123          0.011 8684 1.000
-tau_total             0.480 0.069  0.370 0.472 0.641     0.00096          0.014 5246 1.000
-tau2_prop(esid_study) 0.457 0.118  0.238 0.455 0.692     0.00155          0.013 5837 1.000
-tau2_prop(study)      0.543 0.118  0.308 0.545 0.762     0.00155          0.013 5837 1.000
+mu                    0.043 0.113 -0.091 0.000 0.370     0.00198          0.017 3299 1.000
+tau_total             0.479 0.067  0.369 0.471 0.636     0.00092          0.014 5544 1.001
+tau2_prop(study:esid) 0.459 0.116  0.235 0.457 0.686     0.00141          0.012 6927 1.000
+tau2_prop(study)      0.541 0.116  0.314 0.543 0.765     0.00141          0.012 6927 1.000
 
 Publication Bias
-                   Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
-omega[0,0.025]    1.000 0.000 1.000 1.000 1.000          NA             NA    NA    NA
-omega[0.025,0.05] 0.995 0.041 1.000 1.000 1.000     0.00075          0.019  3136 1.017
-omega[0.05,0.5]   0.972 0.129 0.402 1.000 1.000     0.00367          0.028  1244 1.013
-omega[0.5,0.95]   0.968 0.149 0.296 1.000 1.000     0.00437          0.029  1225 1.015
-omega[0.95,0.975] 0.968 0.148 0.297 1.000 1.000     0.00449          0.030  1094 1.015
-omega[0.975,1]    0.968 0.148 0.297 1.000 1.000     0.00445          0.030  1110 1.016
-PET               1.492 0.834 0.000 1.751 2.596     0.01160          0.014  5394 1.000
-PEESE             0.497 1.249 0.000 0.000 4.294     0.01149          0.009 11834 1.000
+                   Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
+omega[0,0.025]    1.000 0.000 1.000 1.000 1.000           -              -    -     -
+omega[0.025,0.05] 0.996 0.038 1.000 1.000 1.000     0.00084          0.022 2077 1.007
+omega[0.05,0.5]   0.977 0.118 0.445 1.000 1.000     0.00386          0.033  989 1.012
+omega[0.5,0.95]   0.974 0.134 0.351 1.000 1.000     0.00433          0.032  995 1.017
+omega[0.95,0.975] 0.974 0.133 0.351 1.000 1.000     0.00432          0.033  981 1.018
+omega[0.975,1]    0.975 0.133 0.351 1.000 1.000     0.00429          0.032  991 1.018
+PET               1.511 0.837 0.000 1.780 2.602     0.02156          0.026 1510 1.002
+PEESE             0.521 1.273 0.000 0.000 4.326     0.02900          0.023 1950 1.005
 P-value intervals for publication bias weights omega correspond to one-sided p-values.
 

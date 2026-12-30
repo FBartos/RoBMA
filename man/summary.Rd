@@ -30,11 +30,11 @@ summary_models(object, ...)
 
 \method{summary_models}{default}(object, ...)
 
-\method{print}{brma}(x, digits = 3L, scientific = TRUE, ...)
+\method{print}{brma}(x, digits = NULL, scientific = TRUE, ...)
 
-\method{print}{summary.brma}(x, digits = 3L, scientific = TRUE, ...)
+\method{print}{summary.brma}(x, digits = NULL, scientific = TRUE, ...)
 
-\method{print}{summary_models.RoBMA}(x, digits = 3L, scientific = TRUE, ...)
+\method{print}{summary_models.RoBMA}(x, digits = NULL, scientific = TRUE, ...)
 
 \method{as.data.frame}{brma}(x, row.names = NULL, optional = FALSE,
   stringsAsFactors = FALSE, ...)
@@ -63,9 +63,9 @@ summary_models(object, ...)
   \item{type}{Use \code{"marginal"} for probabilities within each
   component or \code{"individual"} for the Cartesian product of the
   declared component states.}
-  \item{digits}{Number of decimal places for printed values.}
+  \item{digits}{Number of decimal places for printed values. By default, three, and Bayes factors have digits that suit their size.}
   \item{scientific}{Use \code{1.234 x 10^6} notation for Bayes factors with
-  magnitude at least \code{1e5} (and nonzero linear Bayes factors below \code{1e-3}).}
+  magnitude at least \code{1e5}. Bayes factors below one print as \code{1/x}.}
   \item{row.names}{Optional row names for the exported data frame.}
   \item{optional}{Logical argument for compatibility with the generic.
   Reported column names are preserved.}
@@ -87,10 +87,12 @@ independent gates and the mutually exclusive publication bias branches.
 The inclusion Bayes factor divides posterior odds by prior odds. When a
 component has no observed transitions to the opposite state, the
 component summary reports a bound using one draw in that opposite state.
-The \code{bound_operator} attribute of \code{inclusion_BF} records the
-direction of each bound, including under \code{BF01}. Reported posterior
-probabilities remain the actual frequencies. The model tables report
-zero or infinite empirical odds directly. Odds comparisons are undefined
+Bounds and exact rational provenance are stored in sparse \code{cells}
+metadata on the returned \code{bt_table} (accessible via
+\code{\link[BayesTools]{bt_table_cells}} and exported as companion
+\code{*_bound_operator} columns by \code{as.data.frame()}). Reported posterior
+probabilities remain the actual frequencies. The model tables of
+\code{summary_models()} use the same bounds. Odds comparisons are undefined
 for components fixed a priori.
 
 Monte Carlo standard errors and effective sample sizes use the retained

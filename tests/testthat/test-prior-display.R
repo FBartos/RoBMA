@@ -93,3 +93,65 @@ test_that("standalone prior overlays share the serializable data path", {
     expect_silent(ggplot2::ggplot_build(plot(law,plot_type="ggplot")+overlay))
   }
 })
+
+test_that("standalone PET and PEESE priors default to implied mechanism bands with type = 'density' opt-in", {
+  p_pet <- prior_PET("normal", list(1, 1))
+  p_peese <- prior_PEESE("cauchy", list(0, 0.1))
+
+  # Default mechanism view: Effect size vs Standard error on [0, 1]
+  d_pet <- prepare_plot(p_pet, "prior")$payload
+  expect_identical(d_pet$curve_type, "pet_peese")
+  expect_true(isTRUE(d_pet$standalone_bias))
+  expect_equal(range(d_pet$line$x), c(0, 1))
+  q_pet <- BayesTools::bt_quantile(p_pet$law, c(0.025, 0.5, 0.975))
+  expect_equal(c(d_pet$line$low[nrow(d_pet$line)], d_pet$line$y[nrow(d_pet$line)], d_pet$line$high[nrow(d_pet$line)]),
+               q_pet, tolerance = 1e-10)
+
+  d_peese <- prepare_plot(p_peese, "prior")$payload
+  expect_identical(d_peese$curve_type, "pet_peese")
+  q_peese <- BayesTools::bt_quantile(p_peese$law, c(0.025, 0.5, 0.975))
+  mid_idx <- which.min(abs(d_peese$line$x - 0.5))
+  expect_equal(d_peese$line$y[mid_idx], q_peese[2L] * (d_peese$line$x[mid_idx]^2), tolerance = 1e-10)
+
+  g_pet <- plot(p_pet, plot_type = "ggplot")
+  g_peese <- plot(p_peese, plot_type = "ggplot")
+  expect_identical(g_pet$labels$x, "Standard error")
+  expect_identical(g_pet$labels$y, "Effect size")
+  expect_identical(g_peese$labels$x, "Standard error")
+  expect_identical(g_peese$labels$y, "Effect size")
+  expect_false(is.null(g_pet$labels$title))
+  expect_silent(ggplot2::ggplot_build(g_pet))
+  expect_silent(ggplot2::ggplot_build(g_peese))
+
+  # Serializable bt_plot_spec coercion preserves mechanism band
+  sp_pet <- BayesTools::as_bt_plot_spec(prepare_plot(p_pet, "prior"))
+  expect_s3_class(sp_pet, "bt_plot_spec")
+  expect_identical(sp_pet$kind, "band")
+
+  # Explicit type = "density" returns the 1D slope density
+  d_dens <- prepare_plot(p_pet, "prior", type = "density")$payload
+  expect_null(d_dens$line)
+  expect_true(is.data.frame(d_dens$curves) && nrow(d_dens$curves) > 10L)
+  g_dens <- plot(p_pet, type = "density", plot_type = "ggplot")
+  expect_identical(g_dens$labels$y, "Density")
+  expect_silent(ggplot2::ggplot_build(g_dens))
+
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  expect_invisible(plot(p_pet))
+  expect_invisible(plot(p_peese))
+  expect_invisible(plot(p_pet, type = "density"))
+
+  # Standalone PET/PEESE mechanism plot handles negative xlim start, rejects nonpositive upper limit,
+  # and propagates transformation to ylab
+  d_pet_neg <- plot(p_pet, xlim = c(-0.1, 2), as_data = TRUE)
+  expect_equal(range(d_pet_neg$line$x), c(0, 2))
+  expect_error(plot(p_pet, xlim = c(-2, -0.5)), class = "RoBMA_plot_error")
+  expect_error(plot(p_pet, xlim = c(-1, -0.1), prior_range = c(0, 1), as_data = TRUE), class = "RoBMA_plot_error")
+  g_pet_exp <- plot(p_pet, transformation = "exp", plot_type = "ggplot")
+  expect_identical(g_pet_exp$labels$y, "Exponentiated effect size")
+  g_pet_tanh <- plot(p_pet, transformation = "tanh", plot_type = "ggplot")
+  expect_identical(g_pet_tanh$labels$y, "Effect size (tanh)")
+  sp_pet_exp <- BayesTools::as_bt_plot_spec(prepare_plot(p_pet, "prior", transformation = "exp"))
+  expect_identical(sp_pet_exp$axes$y$title, "Exponentiated effect size")
+})

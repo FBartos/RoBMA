@@ -352,14 +352,14 @@ test_that("marginal_means PI handles known R, logical R-parsed slopes, endpoint 
   for (std in c(FALSE, TRUE)) {
     h_tau_s <- hypothesis(fit_tau_n, "(log_tau) tau > 0.1", standardized_coefficients = std)
     h_alt_s <- hypothesis(fit_alt_n, "(log_tau) alt > 0.1", standardized_coefficients = std)
-    expect_identical(h_tau_s$component, "scale")
-    expect_equal(h_tau_s$BF10, h_alt_s$BF10, tolerance = 1e-12)
+    expect_identical(h_tau_s$rows$target, "scale")
+    expect_equal(h_tau_s$BF, h_alt_s$BF, tolerance = 1e-12)
   }
   h_tau_sd <- hypothesis(fit_tau_n, "tau > 0.1", standardized_coefficients = TRUE)
   h_het_sd <- hypothesis(fit_tau_n, "heterogeneity > 0.1", standardized_coefficients = TRUE)
   expect_identical(names(.operand(fit_tau_n, "(log_tau) tau", TRUE, "auto")$weights), "log_tau_tau")
   expect_identical(names(.operand(fit_tau_n, "tau", TRUE, "auto")$weights), "tau")
-  expect_equal(h_tau_sd$BF10, h_het_sd$BF10, tolerance = 1e-12)
+  expect_equal(h_tau_sd$BF, h_het_sd$BF, tolerance = 1e-12)
 
   d_tau_f2 <- data.frame(y = c(0.1, -0.1, 0.2, 0.3, -0.2, 0.4), se = 0.2,
                          tau = factor(rep(c("a", "b", "c"), 2L)),
@@ -370,8 +370,8 @@ test_that("marginal_means PI handles known R, logical R-parsed slopes, endpoint 
                     seed = 305L, silent = TRUE, convergence_checks = NULL)
   h_tau_fac <- hypothesis(fit_tau_f, "(log_tau) tau[dif: a] > 0.1")
   h_alt_fac <- hypothesis(fit_alt_f, "(log_tau) alt[dif: a] > 0.1")
-  expect_identical(h_tau_fac$component, "scale")
-  expect_equal(h_tau_fac$BF10, h_alt_fac$BF10, tolerance = 1e-12)
+  expect_identical(h_tau_fac$rows$target, "scale")
+  expect_equal(h_tau_fac$BF, h_alt_fac$BF, tolerance = 1e-12)
 
   # 6. Integer Rscale aliases (1L, 2L) match string/double correlation scaling on unobserved active groups.
   d_gi <- data.frame(y = c(0.1, 0.2, 0.3, 0.0, 0.25, 0.35), se = 0.2, g = c(1, 2, 3, 1, 2, 3))

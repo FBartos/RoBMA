@@ -229,7 +229,10 @@ test_that("brma() treats a spike-and-slab prior as the matching model average", 
   same <- function(x, y, tables) {
     x <- summary(x)
     y <- summary(y)
-    for (table in c(tables, "estimates")) expect_equal(x[[table]], y[[table]], info = table)
+    # a model average also lists the components that all of its models include
+    optional <- function(table) BayesTools::bt_table_subset(table, table$prior_prob < 1)
+    for (table in tables) expect_equal(as.data.frame(optional(x[[table]])), as.data.frame(optional(y[[table]])), info = table)
+    expect_equal(x$estimates, y$estimates)
     expect_match(x$name, "^Bayesian (Random|Mixed|Location)")
   }
 
@@ -260,8 +263,8 @@ test_that("brma() treats a spike-and-slab prior as the matching model average", 
   }
   blocks <- BayesTools::prior_random(study = BayesTools::random_block(sd = gate(half, .3)), h = BayesTools::random_block(sd = half))
   multivariate <- summary(random_sd(random = list(study = ~ 1 | study, h = ~ 1 | h), prior_heterogeneity = blocks))
-  expect_equal(multivariate$inclusion_random$prior_prob, .3)
-  expect_identical(rownames(multivariate$inclusion_random), "study")
+  expect_equal(multivariate$inclusion_components$prior_prob, .3)
+  expect_identical(rownames(multivariate$inclusion_components), "Heterogeneity: study")
   common <- summary(random_sd(random = ~ 1 | study, prior_heterogeneity = BayesTools::prior_random(sd = gate(half, .3))))
   expect_equal(common$inclusion_components$prior_prob, .3)
   expect_error(random_sd(random = ~ x | study, prior_heterogeneity = BayesTools::prior_random(sd = gate(half, .3))),
@@ -366,16 +369,29 @@ test_that("hypothesis() accepts the name of a random standard deviation in the s
                  sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
   expect_equal(hypothesis(fit, "tau(study) > 0.1")$BF, hypothesis(fit, "study: tau > 0.1")$BF)
   expect_equal(hypothesis(fit, "tau(study) > 0.1", component = "random")$BF, hypothesis(fit, "tau(study) > 0.1")$BF)
-  # an SD that changes with a predictor has no single value to test
+  # an SD that changes with a predictor is the one at the scale intercept, as in summary_heterogeneity()
   varying <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = list(study = ~ 1 | study, row = ~ 1 | row),
                      scale = list(study = ~ x), prior_effect = prior("point", list(0)), prior_heterogeneity = half,
                      sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
-  expect_error(hypothesis(varying, "tau(study) > 0.1"), "varying or shared block SD", class = "RoBMA_unavailable")
-  # both names select the SD of the block in plots as well, and not the intercept
+  intercept <- as.data.frame(summary_heterogeneity(varying)[["study"]])$Mean
+  test <- function(name, bound) hypothesis(varying, paste(name, ">", bound), include_probabilities = TRUE)
+  for (name in c("tau(study)", "study: tau")) expect_equal(test(name, .1)$BF, test("tau_study", .1)$BF, info = name)
+  for (name in c("tau2(study)", "study: tau2")) expect_equal(test(name, .01)$BF, test("tau_study", .1)$BF, info = name)
+  values <- function(name) as.numeric(.plot_values(varying, .analysis(varying), .plot_selector(.analysis(varying), name))$values)
+  expect_equal(c(mean(values("tau(study)")), mean(values("tau2(study)"))), intercept[1:2])
+  # posterior draws and plots hold every value of the table
+  draws <- colMeans(as.matrix(as_draws_matrix(varying, include_auxiliary = TRUE)))
+  for (table in c("study+row", "study", "row")) {
+    rows <- as.data.frame(summary_heterogeneity(varying)[[table]])
+    labels <- if (table == "study+row") c("tau_total", "tau2_total", "tau2_prop(study)", "tau2_prop(row)") else paste0(c("tau", "tau2"), "(", table, ")")
+    expect_equal(unname(draws[labels]), rows$Mean, info = table)
+    for (j in seq_along(labels)) expect_equal(mean(values(labels[j])), rows$Mean[j], info = labels[j])
+  }
+  # both names select it in plots as well
   panel <- function(name, kind = "posterior") prepare_plot(varying, kind, name)$payload
   expect_equal(panel("study: tau"), panel("tau(study)"))
-  expect_false(isTRUE(all.equal(panel("study: tau")$curves, panel("tau_study")$curves)))
-  for (name in c("tau(study)", "study: tau")) expect_error(panel(name, "prior"), "varying block SD", class = "RoBMA_unavailable")
+  expect_equal(panel("study: tau")$curves, panel("tau_study")$curves)
+  for (name in c("tau(study)", "study: tau")) expect_equal(panel(name, "prior")$curves, panel("tau_study", "prior")$curves)
   expect_equal(subset(hypothesis_quantities(varying), alias == "tau_study")$direction_test, TRUE)
   # the names that summary() gives to unnamed random effects
   unnamed <- function(...) brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = list(~ 1 | study, ~ 1 | row),
@@ -387,10 +403,10 @@ test_that("hypothesis() accepts the name of a random standard deviation in the s
     expect_equal(hypothesis(constant, pair[1L])$BF, hypothesis(constant, pair[2L])$BF, info = pair[1L])
   }
   changing <- unnamed(scale = list("component 1" = ~ x))
-  expect_error(hypothesis(changing, "component 1: tau > 0.1"), "varying or shared block SD", class = "RoBMA_unavailable")
+  expect_equal(hypothesis(changing, "component 1: tau > 0.1")$BF, hypothesis(changing, "tau(component 1) > 0.1")$BF)
   selected <- function(name) prepare_plot(changing, "posterior", name)$payload
   expect_equal(selected("component 1: tau"), selected("tau(component 1)"))
-  expect_error(prepare_plot(changing, "prior", "component 1: tau"), "varying block SD", class = "RoBMA_unavailable")
+  expect_no_error(prepare_plot(changing, "prior", "component 1: tau"))
   # an only random effect, with and without a random slope
   for (random in list(~ 1 | study, ~ us(1 + x | study))) for (scale in list(~ 1, ~ x)) {
     only <- brma.mv(yi = yi, V = vi, data = d, measure = "SMD", random = random, scale = list(study = scale),
@@ -398,16 +414,15 @@ test_that("hypothesis() accepts the name of a random standard deviation in the s
                     sample = 500L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
     quantities <- .random_quantities(.analysis(only))
     column <- intersect(c("tau_common", "tau"), colnames(quantities))[1L]
+    draws <- if (length(all.vars(scale))) .component_scale_display(.analysis(only), FALSE)$tau_study$values[, 1L] else quantities[, column]
     for (name in c("tau(study)", "study: tau")) {
       expect_equal(as.numeric(.plot_values(only, .analysis(only), .plot_selector(.analysis(only), name))$values),
-                   unname(quantities[, column]), info = name)
+                   unname(draws), info = name)
       expect_no_error(prepare_plot(only, "posterior", name))
       statement <- paste(name, "> 0.1")
-      if (length(all.vars(scale))) expect_error(hypothesis(only, statement), "varying or shared block SD", class = "RoBMA_unavailable") else {
-        region <- hypothesis(only, statement, include_probabilities = TRUE)
-        expect_equal(region$prior_prob_alt, 2 * stats::pnorm(.1, 0, .2, lower.tail = FALSE), info = name)
-        expect_equal(region$posterior_prob_alt, mean(quantities[, column] > .1), info = name)
-      }
+      region <- hypothesis(only, statement, include_probabilities = TRUE)
+      if (!length(all.vars(scale))) expect_equal(region$prior_prob_alt, 2 * stats::pnorm(.1, 0, .2, lower.tail = FALSE), info = name)
+      expect_equal(region$posterior_prob_alt, mean(draws > .1), info = name)
     }
   }
   # a random slope next to the intercept
@@ -572,11 +587,11 @@ test_that("random-effect SDs keep their names and points with mixture priors", {
   selected <- function(name) as.numeric(.plot_values(same, .analysis(same), .plot_selector(.analysis(same), name))$values)
   for (name in c("tau(x)", "x: tau(x)")) {
     expect_equal(selected(name), unname(draws[, "tau(x)"]), info = name)
-    expect_error(hypothesis(same, paste(name, "> 0.1")), class = "RoBMA_input_error")
+    expect_error(hypothesis(same, paste(name, "> 0.1")), "coefficients of a random effect", class = "RoBMA_density_method_unavailable")
   }
   expect_equal(selected("x: tau"), unname(draws[, "tau_common"]))
   expect_equal(hypothesis(same, "x: tau > 0.1", include_probabilities = TRUE)$posterior_prob_alt, mean(draws[, "tau_common"] > .1))
-  expect_error(prepare_plot(same, "prior", "tau(x)"), "random-coefficient SD", class = "RoBMA_unavailable")
+  expect_error(prepare_plot(same, "prior", "tau(x)"), "coefficients of a random effect", class = "RoBMA_density_method_unavailable")
   expect_no_error(prepare_plot(same, "posterior", "x: tau", prior = TRUE))
   # every plot of an only random effect
   only <- fit(random = ~ us(1 + x | study), prior_heterogeneity = half())
@@ -657,7 +672,7 @@ test_that("equal points of a prior are on the same side of a bound", {
     draws <- .analysis(fit)$draws
     above <- mean(draws[, "tau"] == .3 & draws[, "rho"] == .81)
     below <- mean(draws[, "tau"] == .1 & draws[, "rho"] == .09)
-    region <- function(statement) unlist(hypothesis(fit, statement, include_probabilities = TRUE)[c("prior_prob_alt", "posterior_prob_alt")])
+    region <- function(statement) unlist(as.data.frame(hypothesis(fit, statement, include_probabilities = TRUE))[c("prior_prob_alt", "posterior_prob_alt")])
     for (name in c("tau(between) %s 0.09", "tau2(between) %s 0.0081")) {
       expect_equal(unname(region(sprintf(name, ">"))), c(.25, above), info = name)
       expect_equal(unname(region(sprintf(name, ">="))), c(.75, 1 - below), info = name)
@@ -715,10 +730,25 @@ test_that("the SD of an only block is tested with every structure and scale form
       }
     }
     varying <- fit(random, ~ x)
-    for (statement in c("tau(study) > 0.1", "study: tau > 0.1")) {
-      expect_error(hypothesis(varying, statement), "varying or shared block SD", class = "RoBMA_unavailable")
+    # the predictor has mean zero, so the SD at the intercept is the root
+    expected <- mean(.analysis(varying)$draws[, "tau"] > .1)
+    for (statement in c("tau(study) > 0.1", "study: tau > 0.1", "tau2(study) > 0.01")) {
+      region <- hypothesis(varying, statement, include_probabilities = TRUE)
+      expect_equal(region$prior_prob_alt, 2 * stats::pnorm(-.5), info = paste(deparse(random), statement))
+      expect_equal(region$posterior_prob_alt, expected, info = paste(deparse(random), statement))
     }
+    expect_no_error(prepare_plot(varying, "posterior", "tau2(study)", standardized_coefficients = TRUE))
   }
+})
+
+test_that("the SD of a predictor centered up to rounding is tested", {
+  set.seed(3)
+  d <- data.frame(x = seq(-1.5, 1.5, length.out = 24), vi = .04)
+  d$x <- d$x - mean(d$x) + 1e-16
+  d$yi <- rnorm(24, 0, .4)
+  fit <- brma(yi = yi, vi = vi, data = d, measure = "SMD", scale = ~ x, sample = 500L, chains = 1L, adapt = 100L, burnin = 100L,
+              seed = 1L, silent = TRUE, convergence_checks = NULL)
+  expect_equal(hypothesis(fit, "tau > 0.2")$BF, hypothesis(fit, "tau > 0.2", standardized_coefficients = TRUE)$BF)
 })
 
 test_that("the shares of separate SDs are points where both SDs are", {
@@ -744,5 +774,392 @@ test_that("the shares of separate SDs are points where both SDs are", {
         expect_equal(spikes$mass[order(spikes$x)], expected, info = name)
       }
     }
+  }
+})
+
+test_that("tables, draws, plots and tests of SDs with a scale formula agree", {
+  set.seed(3)
+  d <- data.frame(study = rep(seq_len(8), each = 3), x = rep(c(-1, 0, 1), 8), vi = .03, row = 1:24)
+  d$yi <- rnorm(24, .1, .3)
+  half <- prior("normal", list(0, .5), list(0, Inf))
+  settings <- list(measure = "SMD", prior_effect = prior("point", list(0)), prior_heterogeneity = half,
+                   sample = 200L, chains = 1L, adapt = 100L, burnin = 100L, seed = 4L, silent = TRUE, convergence_checks = NULL)
+  mv <- function(random, scale, data) do.call(brma.mv, c(list(yi = quote(yi), V = quote(vi), data = data, random = random, scale = scale), settings))
+  specifications <- list(
+    nested = function(data) mv(~ 1 | study/row, ~ x, data),
+    slopes = function(data) mv(~ us(1 + x | study), ~ x, data),
+    listed = function(data) mv(list(a = ~ 1 | study/row), list(a = ~ x), data),
+    several = function(data) mv(list(study = ~ us(1 + x | study), row = ~ 1 | row), list(study = ~ x), data),
+    cluster = function(data) do.call(brma, c(list(yi = quote(yi), vi = quote(vi), data = data, cluster = quote(study), scale = ~ x), settings)))
+  for (name in names(specifications)) for (shift in c(0, 1)) {
+    fit <- specifications[[name]](transform(d, x = x + shift))
+    a <- .analysis(fit)
+    draws <- unclass(as_draws_matrix(fit, include_auxiliary = TRUE))
+    if (name == "cluster") {
+      sd <- exp(draws[, "log_tau_intercept"] - draws[, "log_tau_x"] * shift / stats::sd(d$x))
+      draws <- cbind(tau = sd, "tau(between)" = sd * sqrt(draws[, "rho"]), "tau(within)" = sd * sqrt(1 - draws[, "rho"]), "tau2(between)" = sd^2 * draws[, "rho"])
+    }
+    labels <- grep("^(.*: )?tau2?(_total|_common|\\(.*\\))?$", colnames(draws), value = TRUE)
+    expect_gt(length(labels), 3L)
+    tested <- 0L
+    for (label in labels) {
+      info <- paste(name, shift, label)
+      expect_equal(.density_values(fit, a, .plot_selector(a, label), FALSE, FALSE)$values, unname(draws[, label]), info = info, ignore_attr = TRUE)
+      at <- signif(stats::median(draws[, label]), 2)
+      region <- tryCatch(hypothesis(fit, paste(label, ">", at), include_probabilities = TRUE),
+                         RoBMA_density_method_unavailable = function(e) NULL)
+      if (is.null(region)) next
+      tested <- tested + 1L
+      expect_equal(region$posterior_prob_alt, mean(draws[, label] > at), info = info)
+    }
+    # an SD that is a product with a share needs standardized coefficients when the predictor is not centered
+    expect_gt(tested, 0L)
+    if (shift == 0 && name %in% c("nested", "listed", "cluster")) expect_equal(tested, length(labels), info = name)
+  }
+})
+
+test_that("every coefficient that the summary prints works in tests and plots", {
+  set.seed(7)
+  d <- data.frame(x = exp(rnorm(36)), k = rep(c(2, 4, 6), 12), f = rep(c("a", "b"), 18), v = rep(c("pre", "post-1", "post-2"), each = 12), vi = .04)
+  d$yi <- rnorm(36, .1 * log(d$x), .3)
+  own <- function(...) brma(yi, vi, data = d, measure = "SMD", ..., sample = 150L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L,
+                            silent = TRUE, convergence_checks = NULL)
+  fits <- list(
+    own(mods = ~ log(x) + factor(k), scale = ~ log(x) + factor(k)),
+    own(mods = ~ poly(x, 2) * f, set_contrast_factor_predictors = "treatment"),
+    own(mods = ~ v, scale = ~ poly(x, 2)))
+  tested <- lapply(fits, function(fit) {
+    unlist(lapply(c(mods = "mods", scale = "scale"), function(component) {
+      a <- .analysis(fit)
+      design <- if (component == "mods") a$design else a$scale
+      if (is.null(design)) return(NULL)
+      unlist(lapply(setdiff(unique(design$terms), "intercept"), function(term) {
+        shown <- if (component == "mods") .display(fit, term, standardized = FALSE) else .scale_display(a, FALSE)[[term]]
+        for (j in seq_along(shown$labels)) {
+          label <- shown$labels[j]
+          at <- signif(stats::median(shown$values[, j]), 2)
+          expected <- mean(shown$values[, j] > at)
+          for (name in c(label, paste0("`", label, "`"))) {
+            test <- hypothesis(fit, paste(name, ">", at), component = component, include_probabilities = TRUE)
+            expect_equal(test$posterior_prob_alt, expected, info = name)
+          }
+          for (kind in c("posterior", "prior")) {
+            groups <- unique(prepare_plot(fit, kind, label, component = component)$payload$curves$group)
+            expect_length(groups, 1L)
+          }
+        }
+        shown$labels
+      }))
+    }))
+  })
+  expect_true(all(c("log(x)", "factor(k)[6]", "poly(x, 2)1", "poly(x, 2)2:f[b]", "v[pre]") %in% unlist(tested)))
+  expect_true(all(tested[[1L]] %in% unlist(lapply(summary(fits[[1L]])$tables, rownames))))
+})
+
+test_that("the scale coefficients of a random effect have one printed name in tests, plots and model tables", {
+  set.seed(5)
+  d <- data.frame(study = rep(1:10, each = 3), row = 1:30, x = rnorm(30, 2, 1.5), f = rep(c("a", "b", "c"), 10), vi = .05)
+  d$yi <- .3 + .1 * d$x + rnorm(30, 0, .3)
+  settings <- list(data = d, measure = "SMD", random = list(study = ~ 1 | study, row = ~ 1 | row), sample = 200L, chains = 1L,
+                   adapt = 200L, burnin = 200L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  fit <- do.call(brma.mv, c(list(quote(yi), quote(vi), scale = list(study = ~ poly(x, 2) + f)), settings))
+  for (name in c("poly(x, 2)1", "f[b]")) {
+    short <- hypothesis(fit, paste(name, "> 0.1"), include_probabilities = TRUE)
+    long <- hypothesis(fit, paste0("study: ", name, " > 0.1"), include_probabilities = TRUE)
+    expect_equal(short$posterior_prob_alt, long$posterior_prob_alt, info = name)
+    for (kind in c("posterior", "prior")) {
+      expect_equal(prepare_plot(fit, kind, name)$payload$curves, prepare_plot(fit, kind, paste0("study: ", name))$payload$curves, info = name)
+    }
+  }
+  # A name that several random effects share needs its random effect
+  both <- do.call(brma.mv, c(list(quote(yi), quote(vi), scale = list(study = ~ x, row = ~ x)), settings))
+  expect_error(hypothesis(both, "x > 0"), "Use 'study: x' or 'row: x'", class = "RoBMA_error")
+  expect_error(prepare_plot(both, "prior", "x"), "Use 'study: x' or 'row: x'", class = "RoBMA_error")
+  # Model tables and coefficients use the name of the scale table
+  averaged <- do.call(BMA.mv, c(list(quote(yi), quote(vi), scale = list(study = ~ x)), settings))
+  expect_output(print(summary_models(averaged)), "Scale: study: x", fixed = TRUE)
+  expect_true(all(c("(log_tau) study: x (inclusion)", "(log_tau) study: x") %in% names(coef(averaged))))
+  expect_identical(prepare_plot(averaged, "posterior", "tau(study)")$payload$xlab_default, "tau(study)")
+  expect_identical(prepare_plot(averaged, "posterior", "study: x")$payload$xlab_default, "Heterogeneity: study: x")
+  expect_true(all(c("tau(study)", "Scale: study: x") %in% prepare_plot(averaged, "models")$payload$cells$label))
+  # Several pooled SDs keep the title of a single one
+  expect_output(print(pooled_heterogeneity(fit)), "Pooled Heterogeneity\n", fixed = TRUE)
+})
+
+test_that("plots and tests without an answer name the way to ask", {
+  set.seed(5)
+  d <- data.frame(x = exp(rnorm(30)), f = rep(c("a", "b"), 15), vi = .04)
+  d$yi <- rnorm(30, .2, .3)
+  settings <- list(quote(yi), quote(vi), data = d, measure = "SMD", sample = 200L, chains = 1L, adapt = 200L, burnin = 200L,
+                   seed = 2L, silent = TRUE, convergence_checks = NULL)
+  means <- marginal_means(do.call(brma, c(settings, list(mods = ~ x, scale = ~ x))))
+  # Marginal means belong to the location, also when the scale has the same terms
+  for (name in c("intercept", "x")) expect_gt(nrow(prepare_plot(means, "prior", name)$payload$curves), 0L)
+  expect_error(prepare_plot(means, "marginal_means", "x[1SD]"), "Use 'x'", class = "RoBMA_error")
+  # f:log(x) without log(x) has no coefficients in original units
+  open <- do.call(brma, c(settings, list(mods = ~ f:log(x))))
+  for (request in list(function() hypothesis(open, "intercept > 0"), function() prepare_plot(open, "posterior", "intercept"))) {
+    expect_error(request(), "standardized_coefficients = TRUE", class = "RoBMA_error")
+  }
+  expect_s3_class(hypothesis(open, "intercept > 0.2", standardized_coefficients = TRUE), "bt_table")
+  selected <- do.call(RoBMA, settings)
+  expect_error(hypothesis(selected, "omega[0.05,0.5] < 1"), "cannot be tested", class = "RoBMA_error")
+  expect_error(prepare_plot(selected, "prior", "omega[0.05,0.5]"), "parameter = 'omega'", class = "RoBMA_error")
+})
+
+test_that("tests and plots of a name select the quantity that the tables give it", {
+  set.seed(5)
+  d <- data.frame(study = rep(1:12, each = 4), row = 1:48, x = runif(48, 1, 5), f = rep(c("a", "b", "c", "d"), 12), k = rep(c(2, 4, 6), 16), vi = .025)
+  d$yi <- .1 + .35 * log(d$x) + rnorm(48, 0, .2)
+  d$u <- d$x - mean(d$x)
+  d$year <- rep(1:4, 12)
+  settings <- list(measure = "SMD", sample = 200L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  own <- function(..., data = d, fun = brma) do.call(fun, c(list(quote(yi), quote(vi), data = data, ...), settings))
+  mv <- function(..., data = d, random = list(study = ~ 1 | study, row = ~ 1 | row), fun = brma.mv) {
+    do.call(fun, c(list(quote(yi), quote(vi), data = data, random = random, ...), settings))
+  }
+  draws_of <- function(fit) unclass(as_draws_matrix(fit, include_auxiliary = TRUE))
+  above <- function(fit, name, at, ...) hypothesis(fit, paste(name, ">", at), include_probabilities = TRUE, ...)$posterior_prob_alt
+  traced <- function(fit, name) unname(prepare_plot(fit, "diagnostic", name)$payload$values$y)
+  curves <- function(...) unique(as.character(prepare_plot(...)$payload$curves$group))
+
+  # a random effect with the name of its slope
+  same <- mv(random = list(u = ~ us(1 + u | study)), scale = list(u = ~ x))
+  draws <- draws_of(same)
+  expect_error(hypothesis(same, "tau(u) > 0.1"), "coefficients of a random effect", class = "RoBMA_density_method_unavailable")
+  expect_equal(traced(same, "tau(u)"), unname(draws[, "tau(u)"]))
+  expect_equal(traced(same, "u: tau"), unname(draws[, "tau_common"]))
+  expect_equal(above(same, "tau_common", .15), mean(draws[, "tau_common"] > .15))
+  for (name in c("tau_common", "u: tau")) expect_identical(curves(same, "prior", name), "tau_common", info = name)
+  expect_match(capture.output(print(summary_heterogeneity(same))), "tau_common corresponds to the scale formula intercept", fixed = TRUE, all = FALSE)
+
+  # an interaction with the name of a random effect
+  years <- mv(mods = ~ year * x, random = list(year = ~ 1 | year, study = ~ 1 | study), scale = list(year = ~ x))
+  draws <- draws_of(years)
+  expect_equal(above(years, "year:x", .1, standardized_coefficients = TRUE), mean(draws[, "mu_year__xXx__x"] > .1))
+  expect_equal(above(years, "year: x", .1, standardized_coefficients = TRUE), mean(draws[, "log_tau_year_x"] > .1))
+  expect_identical(curves(years, "posterior", "year:x"), "year:x")
+  expect_identical(curves(years, "posterior", "year: x"), "year: x")
+  expect_no_error(summary(years))
+
+  # the only random effect, with a common scale formula and one of its own
+  for (only in list(mv(random = ~ 1 | study, scale = ~ x), mv(random = list(study = ~ 1 | study), scale = list(study = ~ x)))) {
+    shown <- as.data.frame(summary_heterogeneity(only))
+    draws <- draws_of(only)
+    for (name in c("tau", "tau(study)", "study: tau")) {
+      expect_equal(mean(traced(only, name)), shown$Mean[1L], info = name)
+      at <- signif(stats::median(traced(only, name)), 2)
+      expect_equal(above(only, name, at), mean(traced(only, name) > at), info = name)
+      expect_equal(above(only, sub("tau", "tau2", name), at^2), mean(traced(only, name) > at), info = name)
+      expect_length(curves(only, "posterior", name), 1L)
+      expect_length(curves(only, "prior", name), 1L)
+    }
+    if (is.null(.analysis(only)$component_scale)) {
+      expect_equal(above(only, "tau(study)", at, component = "scale"), above(only, "tau(study)", at))
+      expect_equal(above(only, "tau2(study)", at^2, component = "scale"), above(only, "tau(study)", at))
+    }
+  }
+  # but the SD of a coefficient has the units of its predictor
+  slope <- mv(random = ~ id(0 + u | study), scale = ~ x)
+  expect_error(hypothesis(slope, "tau(u) > 0.1"), class = "RoBMA_shifted_sd")
+  # also if the random effect has the name of the slope
+  for (formula in list(~ u, ~ x, list(u = ~ x))) {
+    slope <- mv(random = list(u = ~ id(0 + u | study)), scale = formula)
+    draws <- unclass(as_draws_matrix(slope))
+    for (name in c("tau", "tau(u)")) {
+      at <- signif(stats::median(draws[, name]), 2)
+      expect_equal(mean(traced(slope, name) > at), mean(draws[, name] > at), info = name)
+      if (name == "tau" || identical(formula, ~ u)) expect_equal(above(slope, name, at), mean(draws[, name] > at), info = name)
+      else expect_error(hypothesis(slope, paste(name, ">", at)), class = "RoBMA_error")
+    }
+  }
+  fixed <- mv(random = list(u = ~ id(0 + u | study)), prior_heterogeneity = prior("point", list(.3)))
+  for (type in c("prior", "posterior")) {
+    expect_equal(unique(prepare_plot(fixed, type, "tau(u)", standardized_coefficients = FALSE)$payload$spikes$x), .3 / stats::sd(d$u), info = type)
+    expect_equal(unique(prepare_plot(fixed, type, "u: tau", standardized_coefficients = FALSE)$payload$spikes$x), .3, info = type)
+  }
+  expect_identical(curves(mv(random = ~ id(0 + u | study), scale = ~ x), "prior", "tau(u)", standardized_coefficients = FALSE), "tau(u)")
+  crossed <- mv(random = ~ id(0 + f:g | study), data = transform(d, g = rep(c("a", "b"), each = 4, length.out = 48)))
+  expect_equal(prepare_plot(crossed, "prior", "tau(f:g)")$payload$curves$y, prepare_plot(crossed, "prior", "tau")$payload$curves$y)
+  common <- mv(mods = ~ f, random = ~ id(0 + u:f | study), prior_heterogeneity = prior("point", list(.3)), set_contrast_factor_predictors = "meandif")
+  shown <- as.data.frame(summary_heterogeneity(common))
+  expected <- .3 / stats::sd(d$u)
+  expect_equal(shown$Mean[shown$parameter == "tau(u:f)"], expected)
+  expect_equal(shown$Mean[shown$parameter == "tau2(u:f)"], expected^2)
+  expect_equal(unname(unclass(as_draws_matrix(common))[1L, "tau(u:f)"]), expected)
+  for (type in c("prior", "posterior")) {
+    expect_equal(unique(prepare_plot(common, type, "tau(u:f)", standardized_coefficients = FALSE)$payload$spikes$x), expected, info = type)
+  }
+  # polynomials without their lower-order terms, and coefficients without a common unit
+  week <- transform(d, week = rep(c(0, 6, 12), 16))
+  slopes <- mv(mods = ~ f, random = ~ id(0 + poly(x, 2):week:f | study), data = week, prior_heterogeneity = prior("point", list(.3)),
+               set_contrast_factor_predictors = "meandif")
+  expect_equal(unname(unclass(as_draws_matrix(slopes))[1L, "tau(poly(x, 2):week:f)"]),
+               .3 / stats::sd(stats::poly(d$x, 2)[, 1L]) / stats::sd(week$week))
+  name <- "tau(poly(x, 2, raw = TRUE):f)"
+  for (random in list(~ id(0 + poly(x, 2, raw = TRUE):f | study), ~ diag(0 + poly(x, 2, raw = TRUE):f | study))) {
+    slopes <- mv(mods = ~ f, random = random, prior_heterogeneity = prior("point", list(.3)), set_contrast_factor_predictors = "meandif")
+    expect_equal(as.data.frame(summary_heterogeneity(slopes))$Mean, c(.3, .3^2))
+    expect_true("tau" %in% as.data.frame(summary(slopes))$parameter)
+    expect_false(name %in% colnames(as_draws_matrix(slopes)))
+    expect_error(hypothesis(slopes, paste0("`", name, "` > 0.1")), class = "RoBMA_unavailable")
+    for (type in c("prior", "posterior")) {
+      expect_error(prepare_plot(slopes, type, name, standardized_coefficients = FALSE), class = "RoBMA_unavailable")
+      expect_equal(unique(prepare_plot(slopes, type, name, standardized_coefficients = TRUE)$payload$spikes$x), .3)
+    }
+  }
+  slopes <- mv(mods = ~ f, random = ~ us(1 + poly(x, 2, raw = TRUE):f | study), set_contrast_factor_predictors = "meandif")
+  names <- colnames(as_draws_matrix(slopes))
+  expect_false("rho(intercept,poly(x, 2, raw = TRUE):f[a])" %in% names)
+  expect_true("rho_total(intercept,poly(x, 2, raw = TRUE):f)" %in% names)
+  # with separate SD priors, the overall SD and correlation stand for those without a common unit
+  slopes <- mv(mods = ~ f, random = ~ us(1 + poly(x, 2, raw = TRUE):f | study), set_contrast_factor_predictors = "meandif",
+               prior_heterogeneity = prior_random(sd = prior("gamma", list(2, 6))))
+  total <- "rho_total(intercept,poly(x, 2, raw = TRUE):f)"
+  expect_equal(as.data.frame(summary_heterogeneity(slopes))$parameter, c("tau", "tau2", total))
+  rows <- as.data.frame(summary(slopes))$parameter
+  expect_equal(grep("^(tau|rho)", rows, value = TRUE), c("tau_common", "tau(intercept)", total))
+  # levels coded by R share one SD
+  levels <- mv(mods = ~ f, random = ~ id(0 + f | study), set_contrast_factor_predictors = "meandif", formula_parsing = "R")
+  draws <- unclass(as_draws_matrix(levels))
+  expect_equal(draws[, "tau(f)"], draws[, "tau"])
+  slopes <- mv(mods = ~ f, random = ~ id(0 + poly(x, 2, raw = TRUE):f | study), prior_heterogeneity = prior("point", list(.3)),
+               set_contrast_factor_predictors = "meandif", formula_parsing = "R")
+  name <- "tau(poly(x, 2, raw = TRUE)2:f[a])"
+  expected <- .3 / stats::sd(d$x^2)
+  expect_equal(unname(unclass(as_draws_matrix(slopes))[1L, name]), expected)
+  expect_equal(unique(prepare_plot(slopes, "prior", name, standardized_coefficients = FALSE)$payload$spikes$x), expected)
+  for (term in c("u:f", "poly(x, 2)")) {
+    slopes <- mv(random = stats::as.formula(paste("~ id(0 +", term, "| study)")), prior_heterogeneity = prior("point", list(.3)))
+    draws <- unclass(as_draws_matrix(slopes))
+    shown <- unique(prepare_plot(slopes, "prior", paste0("tau(", term, ")"), standardized_coefficients = FALSE)$payload$spikes$x)
+    expect_equal(shown, unname(draws[1L, setdiff(colnames(draws)[startsWith(colnames(draws), "tau(")], "tau(intercept)")[1L]]), info = term)
+  }
+
+  # SDs whose prior is a point are points unless a slope moves the intercept
+  point <- function(x) prior("point", list(x))
+  for (x in list(rep(-1:1, 16), as.numeric(scale(d$x)), d$x)) {
+    centered <- abs(mean(x)) < 1e-10
+    data <- d
+    data$x <- x
+    alone <- mv(random = list(study = ~ 1 | study), scale = list(study = ~ x), prior_scale = list(study = list(intercept = point(.3))), data = data)
+    panel <- prepare_plot(alone, "posterior", "tau")$payload
+    if (centered) expect_equal(panel$spikes$x, .3) else expect_gt(nrow(panel$curves), 1L)
+    fixed <- mv(scale = list(study = ~ x), prior_scale = list(study = list(intercept = point(.3))), prior_heterogeneity = point(.2), data = data)
+    clustered <- own(scale = ~ x, cluster = quote(study), prior_heterogeneity = point(.3), prior_heterogeneity_allocation = point(.5), data = data)
+    expected <- list(tau_total = sqrt(.13), tau2_total = .13, "tau2_prop(study)" = 9 / 13, "tau(between)" = .3 * sqrt(.5), "tau2 [within]" = .045)
+    for (name in names(expected)) {
+      fit <- if (grepl("between|within", name)) clustered else fixed
+      panel <- prepare_plot(fit, "posterior", name)$payload
+      if (centered) expect_equal(panel$spikes$x, expected[[name]], info = name) else expect_gt(nrow(panel$curves), 1L)
+    }
+  }
+})
+
+test_that("a hypothesis can contain every name that the tables print", {
+  set.seed(5)
+  d <- data.frame(study = rep(1:12, each = 4), row = 1:48, x = runif(48, 1, 5), f = rep(c("a", "b", "c", "d"), 12), k = rep(c(2, 4, 6), 16), vi = .025)
+  d$yi <- .1 + .35 * log(d$x) + rnorm(48, 0, .2)
+  d$u <- d$x - mean(d$x)
+  settings <- list(measure = "SMD", sample = 200L, chains = 1L, adapt = 100L, burnin = 100L, seed = 2L, silent = TRUE, convergence_checks = NULL)
+  own <- function(..., fun = brma) do.call(fun, c(list(quote(yi), quote(vi), data = d, ...), settings))
+  mv <- function(..., random = list(study = ~ 1 | study, row = ~ 1 | row), fun = brma.mv) {
+    do.call(fun, c(list(quote(yi), quote(vi), data = d, random = random, ...), settings))
+  }
+  above <- function(object, statement) hypothesis(object, statement, include_probabilities = TRUE)$posterior_prob_alt
+  curves <- function(...) unique(as.character(prepare_plot(...)$payload$curves$group))
+  fit <- mv(mods = ~ I(u > 0) + log(x) + factor(k), scale = list(study = ~ factor(k) + log(x) + poly(u, 2)))
+  located <- .plot_values(fit, .analysis(fit), "I(u > 0)")$values[, 1L]
+  shown <- function(term) .plot_values(fit, .analysis(fit), paste0("scale:study:", term))$values
+  k <- shown("factor(k)")
+  p <- shown("poly(u, 2)")
+  expect_equal(above(fit, "I(u > 0)[TRUE] > 0"), mean(located > 0))
+  expect_equal(above(fit, "(mu) I(u > 0)[TRUE] > -0.1"), mean(located > -.1))
+  expect_equal(above(fit, "I(u > 0)[TRUE] < -0.2 | I(u > 0)[TRUE] > -0.1"), mean(located < -.2 | located > -.1))
+  expect_equal(above(fit, "study: factor(k)[6] - study: factor(k)[4] > 0"), mean(k[, 2L] - k[, 1L] > 0))
+  expect_equal(above(fit, "poly(u, 2)1 - poly(u, 2)2 > 0"), mean(p[, 1L] - p[, 2L] > 0))
+  expect_equal(above(fit, "2 * poly(u, 2)1 > 1"), mean(2 * p[, 1L] > 1))
+  expect_equal(above(fit, "(log_tau) exp(intercept) > 0.1"), above(fit, "tau(study) > 0.1"))
+  # by component, in plots
+  expect_identical(curves(fit, "posterior", parameter_scale = "poly(u, 2)"), c("study: poly(u, 2)1", "study: poly(u, 2)2"))
+  expect_identical(curves(fit, "posterior", parameter_scale = "factor(k)[4]"), "study: factor(k)[4]")
+  expect_identical(curves(fit, "posterior", parameter_mods = "factor(k)[4]"), "factor(k)[4]")
+  expect_identical(curves(fit, "posterior", parameter_mods = "I(u > 0)[TRUE]"), "I(u > 0)[TRUE]")
+
+  # a coefficient of a term by the prefix of its component
+  both <- own(mods = ~ poly(u, 2), scale = ~ poly(u, 2))
+  for (name in c("(log_tau) poly(u, 2)1", "log_tau_poly(u, 2)1", "scale:poly(u, 2)1")) {
+    expect_equal(above(both, paste(name, "> 0")), hypothesis(both, "poly(u, 2)1 > 0", component = "scale", include_probabilities = TRUE)$posterior_prob_alt, info = name)
+  }
+  for (component in c("auto", "mods", "location")) {
+    expect_equal(hypothesis(both, "mu_poly(u, 2)1 > 0.8", component = component, include_probabilities = TRUE)$posterior_prob_alt,
+                 above(both, "(mu) poly(u, 2)1 > 0.8"), info = component)
+  }
+  # unless a predictor has that name
+  data <- transform(d, mu_f = rep(c("a", "b"), each = 24), log_tau_f = rep(c("a", "b"), each = 24))
+  data$yi <- data$yi + (data$mu_f == "b")
+  prefixed <- do.call(brma, c(list(quote(yi), quote(vi), mods = ~ f + mu_f, data = data), settings))
+  for (name in c("mu_f[b]", "(mu) mu_f[b]")) expect_equal(above(prefixed, paste(name, "> 1")), above(prefixed, "mu_f{1} > 1"), info = name)
+  prefixed <- do.call(brma, c(list(quote(yi), quote(vi), mods = ~ log_tau_f, scale = ~ f, data = data), settings))
+  expect_equal(above(prefixed, "log_tau_f[b] > 1"), above(prefixed, "log_tau_f{1} > 1"))
+  prefixed <- do.call(brma, c(list(quote(yi), quote(vi), mods = ~ f + mu_f, data = data), settings))
+  for (name in c("mu_f[c]", "2 * mu_f", 'mu_f["b\\"]"]')) expect_error(hypothesis(prefixed, paste(name, "> 0")), class = "RoBMA_input_error")
+  prefixed <- do.call(brma, c(list(quote(yi), quote(vi), mods = ~ f * u + u * mu_f, data = data), settings))
+  expect_equal(above(prefixed, "mu_f[b]:u > 0"), above(prefixed, "u:mu_f[b] > 0"))
+  prefixed <- do.call(brma.mv, c(list(quote(yi), quote(vi), mods = ~ f, random = ~ 1 | study, scale = list(study = ~ mu_f), data = transform(data, mu_f = f)), settings))
+  expect_equal(above(prefixed, "mu_f[c] - mu_f[b] > 0"), above(prefixed, "study: mu_f[c] - study: mu_f[b] > 0"))
+
+  # an interaction of the moderators next to a scale coefficient of that name
+  data <- transform(d, year = rep(1:4, 12))
+  named <- do.call(brma.mv, c(list(quote(yi), quote(vi), mods = ~ year * x, data = data, random = list(year = ~ 1 | year, study = ~ 1 | study),
+                                   scale = list(year = ~ x)), settings))
+  scaled <- hypothesis(named, "year:x > 0.1", component = "scale", include_probabilities = TRUE)$posterior_prob_alt
+  expect_equal(scaled, above(named, "year: x > 0.1"))
+  expect_false(scaled == above(named, "year:x > 0.1"))
+  for (type in c("posterior", "prior")) expect_identical(curves(named, type, parameter_scale = "year:x"), "year: x")
+  at_intercept <- hypothesis(named, "year:intercept > 0.05", component = "scale", include_probabilities = TRUE)$posterior_prob_alt
+  expect_equal(at_intercept, above(named, "tau(year) > 0.05"))
+  # and the interaction if a scale formula has it
+  for (scale in list(list(year = ~ year * x), list(year = ~ x, study = ~ year * x), list(study = ~ year * x))) {
+    named <- do.call(brma.mv, c(list(quote(yi), quote(vi), data = data, random = list(year = ~ 1 | year, study = ~ 1 | study), scale = scale), settings))
+    owner <- paste0(names(scale)[length(scale)], ": year:x")
+    scaled <- hypothesis(named, "year:x > 0.1", component = "scale", include_probabilities = TRUE)$posterior_prob_alt
+    expect_equal(scaled, above(named, paste(owner, "> 0.1")), info = owner)
+    for (type in c("posterior", "prior")) expect_identical(curves(named, type, parameter_scale = "year:x"), owner)
+  }
+
+  # a single scale, and a formula without a lower-order term
+  single <- own(scale = ~ log(x) + f)
+  expect_equal(above(single, "log_tau_log(x) > 0"), above(single, "(log_tau) log(x) > 0"))
+  expect_equal(above(single, "(log_tau) exp(intercept) > 0.2"), above(single, "tau > 0.2"))
+  partial <- suppressMessages(mv(random = ~ 1 | study/row, scale = ~ f:log(x)))
+  share <- unclass(as_draws_matrix(partial, include_auxiliary = TRUE))[, "tau2_prop(study)"]
+  expect_equal(above(partial, "tau2_prop(study) > 0.3"), mean(share > .3))
+  expect_error(hypothesis(partial, "tau > 0.3"), "standardized_coefficients", class = "RoBMA_unavailable")
+
+  # marginal means, also of some levels
+  moderated <- own(mods = ~ f + log(x))
+  some <- marginal_means(moderated, parameter = "f", levels = c("b", "c"))
+  all <- marginal_means(moderated, parameter = "f")
+  for (statement in c("f[b] > 0.45", "f[c] - f[b] > 0")) expect_equal(above(some, statement), above(all, statement), info = statement)
+  expect_error(hypothesis(some, "f[a] > 0.4"), class = "RoBMA_error")
+  expect_identical(curves(some, "prior", "f[b]"), "f[b]")
+  expect_identical(curves(marginal_means(moderated, parameter = "log(x)"), "prior", "x[1SD]"), "x[1SD]")
+  transformed <- own(mods = ~ factor(k))
+  expect_identical(as.data.frame(marginal_means(transformed, parameter = "factor(k)", levels = c("4", "6")))$parameter, c("k[4]", "k[6]"))
+
+  # the rows of the model plot
+  averaged <- mv(mods = ~ factor(k) + log(x), scale = list(study = ~ f), fun = BMA.mv)
+  rows <- function(...) prepare_plot(averaged, "models", ...)$payload$labels
+  expect_identical(rows("factor(k)[4]"), "factor(k)[4]")
+  expect_identical(rows("study: f[b]"), "Scale: study: f[dif: b]")
+  expect_identical(rows("study: f[dif: b]"), "Scale: study: f[dif: b]")
+  expect_true(all(c("four", "level b") %in% rows(labels = c("factor(k)[4]" = "four", "study: f[dif: b]" = "level b"))))
+  expect_true("Scale: study: f" %in% rows(predictor_view = "terms"))
+  scales <- list("study: factor(k)[4]" = ~ factor(k), "study: f[dif: b]:poly(u, 2)1" = ~ f + f:poly(u, 2))
+  for (name in names(scales)) {
+    averaged <- mv(scale = list(study = scales[[name]]), fun = BMA.mv)
+    expect_identical(anyDuplicated(rows()), 0L)
+    expect_identical(rows(name), paste("Scale:", name))
   }
 })

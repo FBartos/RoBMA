@@ -1,4 +1,2 @@
-mu:
-  Moment(0.5)
-tau:
-  Normal(0, 0.5)[0, Inf]
+mu: Moment(0.5)
+tau: Normal(0, 0.5)[0, Inf]

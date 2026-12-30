@@ -1,15 +1,14 @@
 
-Heterogeneity Estimates (study):
-                                Mean Median  0.025 0.975
-tau_common                     0.725  0.703  0.415 1.165
-tau2_common                    0.563  0.494  0.173 1.357
-tau(group[sensitivity])        0.692  0.668  0.376 1.138
-tau(group[specificity])        0.730  0.697  0.289 1.361
-tau2(group[sensitivity])       0.516  0.447  0.141 1.296
-tau2(group[specificity])       0.610  0.485  0.083 1.852
-rho                           -0.335 -0.380 -0.912 0.480
-tau_mult(group[sensitivity])   0.969  0.980  0.569 1.309
-tau_mult(group[specificity])   0.992  1.020  0.536 1.295
-tau2_mult(group[sensitivity])  0.977  0.960  0.324 1.713
-tau2_mult(group[specificity])  1.023  1.040  0.287 1.676
-
+Heterogeneity Estimates (study)
+                                Mean    SD  0.025    0.5 0.975
+tau_common                     0.720 0.186  0.415  0.699 1.142
+tau2_common                    0.553 0.298  0.172  0.489 1.304
+tau(group[sensitivity])        0.687 0.197  0.371  0.665 1.145
+tau(group[specificity])        0.724 0.264  0.288  0.697 1.334
+tau2(group[sensitivity])       0.511 0.312  0.138  0.442 1.312
+tau2(group[specificity])       0.594 0.448  0.083  0.486 1.781
+rho                           -0.334 0.377 -0.924 -0.380 0.486
+tau_mult(group[sensitivity])   0.968 0.192  0.576  0.977 1.311
+tau_mult(group[specificity])   0.993 0.197  0.531  1.022 1.292
+tau2_mult(group[sensitivity])  0.975 0.366  0.331  0.955 1.718
+tau2_mult(group[specificity])  1.025 0.366  0.282  1.045 1.669
