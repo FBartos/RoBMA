@@ -489,12 +489,12 @@ struct Event {
   }
   const SelectedCovEntry& cached_cov(const double* cov) const;
   double logpdf(const double *y, const SelectionArgs& a) const;
-  // See `Event::logpdf()` for the model and derivation.
+  // See `Event::evaluate()` for the model and derivation.
   double logpdf(const double *y, const Args& p) const {
     return logpdf(y, SelectionArgs::from_args(p));
   }
   double proposal_logpdf(const double *y, const SelectionArgs& a, rm::Surrogate& request) const;
-  // See `Event::proposal_logpdf()` for the model and derivation.
+  // See `Event::proposal()` for the model and derivation.
   double proposal_logpdf(const double *y, const Args& p, rm::Surrogate& request) const {
     return proposal_logpdf(y, SelectionArgs::from_args(p), request);
   }
