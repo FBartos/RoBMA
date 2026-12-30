@@ -64,7 +64,7 @@ test_that("sampled random effects declare moves that leave the likelihood unchan
 })
 
 test_that("paired count models move study deviations at the active heterogeneity", {
-  previous <- RoBMA.options()["sampler.joint"]
+  previous <- RoBMA.options()[c("sampler.joint", "sampler.probabilities")]
   on.exit(do.call(RoBMA.options, previous))
   settings <- list(chains = 1L, sample = 60L, burnin = 60L, adapt = 100L, seed = 25L,
                    silent = TRUE, convergence_checks = NULL)
@@ -83,9 +83,24 @@ test_that("paired count models move study deviations at the active heterogeneity
   }
   expect_null(effects(brma.glmm, counts, prior_heterogeneity = prior("point", list(0))))
   expect_null(effects(brma.glmm, counts, cluster = c(1, 1, 2, 2)))
+  expect_null(effects(BMA.glmm, counts, prior_heterogeneity_null = prior("point", list(.14))))
+  spike <- effects(BMA.glmm, counts, prior_effect_null = prior("point", list(.12)))
+  expect_length(spike$blocks, 1L)
+  expect_length(spike$coefficients, 0L)
   RoBMA.options(sampler.joint = "off")
   expect_null(effects(BMA.glmm, rates))
   expect_null(.moves_fit(~ 1 | study/es)$analysis$model$sampler_plan_spec$effects)
+
+  RoBMA.options(sampler.joint = "auto", sampler.probabilities = c("mu_indicator", "tau_indicator"))
+  fit <- do.call(BMA.glmm, c(counts, settings))
+  units <- fit$analysis$model$sampler_plan_spec$effects$blocks[[1L]]$units
+  expect_false(any(vapply(units, function(x) isTRUE(x$whole), TRUE)))
+  probabilities <- attr(selection_sampler_info(fit = fit), "probabilities")
+  expect_length(probabilities, 2L)
+  for (p in probabilities) {
+    expect_identical(dim(p), c(60L, 2L))
+    expect_equal(rowSums(p), rep(1, 60L), ignore_attr = TRUE)
+  }
 })
 
 test_that("joint moves of random effects keep the posterior", {
