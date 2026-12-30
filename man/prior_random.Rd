@@ -104,11 +104,18 @@ two routes cannot be combined.}
 \item{parameterization}{Sampled representation. Blocks inherit the global
 choice unless overridden. Options include \code{"auto"}, \code{"noncentered"},
 \code{"centered"} and \code{"mean_centered"}. Availability depends on the fitted
-structure.}
+structure. For Gaussian models without selection, an explicit sampling
+request needs nonsingular sampling errors. Centered coefficients require
+a strictly positive active SD.}
 
-\item{terms}{For an allocation, the targeted block names. BayesTools also
-accepts term-specific SD declarations in \code{random_block()}, which RoBMA rejects
-for custom coefficient scales.}
+\item{terms}{In \code{random_block()}, a named list of SD priors or
+\code{random_block(sd = ...)} declarations. Name each entry by its fitted
+term (such as \code{intercept} or \code{x}) or coefficient. A coefficient override
+takes precedence over the term prior, which in turn overrides the block
+default. Supply a default or cover all SDs. For a common SD shared by
+several coefficients, use \code{sd}. In \code{random_variance_allocation()}, supply
+a character vector of target names. A block allocation with \code{NULL} terms
+can take the remaining blocks.}
 
 \item{contrasts}{A contrast name or a named vector for random-coefficient
 factors. Index families do not accept contrasts.}
@@ -135,11 +142,12 @@ an earlier named allocation. A child allocation must not specify \code{sd} or
 \code{sd_child = sd_parent * sqrt(K * w)} and is available only for
 \code{target = "sd_component"}.}
 
-\item{inclusion}{an optional named list of scalar probability priors. For a
+\item{inclusion}{An optional named list of probabilities or probability priors. For a
 block allocation, each named component receives an independent Bernoulli
 inclusion gate.}
 
-\item{gate_action}{Use \code{"remove"}. RoBMA rejects \code{"redistribute"}.}
+\item{gate_action}{Use \code{"remove"}. RoBMA rejects \code{"redistribute"}
+with \code{RoBMA_prior_gate_action}.}
 
 \item{display_name}{Display label of the allocation. Defaults to its name.}
 
@@ -207,12 +215,22 @@ uncorrelated coefficients. Index structures such as \code{hcs} and \code{ar} tak
 columns without contrast overrides.
 
 A correlation-only declaration leaves the default heterogeneity scale in
-place. To specify scales, choose one source per scale. A root allocation
+place. SD priors specified inside \code{prior_random()} keep their stated
+scale when the analysis rescales its default priors. A block-specific
+SD overrides the global default. Independent blocks draw separate SDs
+even when they use the same prior. To specify scales, choose one source
+per scale. A root allocation
 divides a variance among blocks or components. A child allocation inherits one
 parent component. With inclusion gates, a closed component contributes zero
 and the remaining components keep their assigned variance. Shares of realized
 variance are undefined when total variance is zero. See
 \code{\link[=summary_heterogeneity]{summary_heterogeneity()}} for the allocation summaries.
+
+Several root allocations can cover disjoint sets of blocks. Blocks
+outside those sets can have their own SDs. A block cannot receive both
+an allocated SD and a separate SD prior. A within-block allocation
+divides variance among the SDs of a single heterogeneous block, for
+example the intercept and slope in \code{us(1 + x | study)}.
 
 Monitoring applies to sampled quantities. Integrated effects need not have
 stored draws. Prediction for unseen grouping levels follows the declared
@@ -235,6 +253,13 @@ sd_prior <- prior(
   "normal",
   parameters = list(mean = 0, sd = 0.5),
   truncation = list(lower = 0, upper = Inf)
+)
+
+# The intercept inherits the default SD prior. The slope has its own.
+slope_formula <- ~ us(1 + x | study)
+slope_prior <- prior_random(
+  sd = sd_prior,
+  study = random_block(terms = list(x = prior("point", list(0.2))))
 )
 
 # One random coefficient per group level, with unrestricted correlation.
