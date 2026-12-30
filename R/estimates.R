@@ -75,6 +75,41 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 }
 
 .estimate_family <- function(a) identical(a$family, "normal")
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Posterior rows for effect estimates
+#'
+#' Selects the posterior population for fitted, pooled and random effects.
+#'
+#' @section Model and estimand of conditional estimates:
+#' Let \eqn{(M,\theta)} have the model-averaged posterior given the fitted data.
+#' For an event \eqn{A} the target law of a reported draw \eqn{h} has CDF
+#' \deqn{F_A(x)=\frac{\Pr(h(M,\theta)\le x,A\mid y)}{\Pr(A\mid y)}.}
+#' Unconditional estimates use the whole posterior. Location uses intercept
+#' inclusion, or any location term when there is no intercept event. Heterogeneity
+#' uses the common inclusion event or the union over eligible sources.
+#'
+#' @section Derivation:
+#' 1. Read the supplied mask or the requested columns of Â`eventsÂ`. For a union
+#'    use Â`rowSumsÂ` greater than zero. Exclude structurally absent roots.
+#' 2. The empirical numerator and denominator have the same draw count divisor.
+#'    Keep the selected rows of Â`valuesÂ` and of both mixture matrices in order.
+#'
+#' @section What must not change:
+#' Keep joint rows intact. A sampled zero does not establish exclusion.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-estimates.R`
+#'
+#' @param a Prepared analysis.
+#' @param conditional Restrict to inclusion.
+#' @param term Event names or a joint mask.
+#' @return One logical value per posterior row.
+#' @noRd
 .estimate_rows <- function(a, conditional, term = "intercept") {
   if (!.flag(conditional, "conditional")) return(rep(TRUE, nrow(a$draws)))
   if (!a$averaged) .invalid("Conditional estimates require a model-averaged analysis.")
@@ -108,6 +143,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   probs
 }
 
+# Model and estimand in `.estimate_rows()`.
 .estimate_result <- function(a, values, names, component, title, probs, conditional,
                              term = "intercept", mixture = NULL) {
   keep <- .estimate_rows(a, conditional, term)
@@ -129,6 +165,44 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 # Invert the equally weighted mixture CDF, including draws with tau = 0.
 # Each component quantile brackets its mixture quantile. The infimum is
 # taken on the right-continuous CDF, including jumps at structural atoms.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Quantiles of a predictive mixture
+#'
+#' Inverts each predictive column for pooled summaries and interval displays.
+#'
+#' @section Model and estimand of predictive quantiles:
+#' Draw \eqn{d} has probability \eqn{1/D} and predicts \eqn{Y=m_d+t_d Z},
+#' \eqn{Z\sim N(0,1)}, with \eqn{t_d\ge0}. For \eqn{0<p<1} return
+#' \eqn{Q(p)=\inf\{x:\Pr(Y\le x)\ge p\}}. Endpoints are support limits.
+#'
+#' @section Derivation:
+#' 1. Standardize each positive-scale component. A zero scale gives one jump.
+#'    \deqn{F(x)=D^{-1}\left[\sum_{t_d>0}\Phi((x-m_d)/t_d)+\sum_{t_d=0}1\{m_d\le x\}\right].}
+#' 2. Below the smallest component quantile every CDF is below \eqn{p}. At the
+#'    largest all reach \eqn{p}. Â`C_rm_mixture_intervalsÂ` brackets the inverse
+#'    with these extremes of Â`locationÂ` plus Â`scaleÂ` times \eqn{\Phi^{-1}(p)}.
+#'    Between jumps its derivative is \eqn{D^{-1}\sum_{t_d>0}\phi((x-m_d)/t_d)/t_d}.
+#'    With atoms only, take sorted position \eqn{\lceil Dp\rceil}.
+#' 3. Apply the increasing output map to the quantiles, using limits at
+#'    infinity. A quantile transformation needs no density Jacobian.
+#'
+#' @section What must not change:
+#' Keep ties and jumps. The average of component quantiles need not invert the CDF.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-m4.R`
+#' * `tests/testthat/test-estimates.R`
+#'
+#' @param location,scale Draw by target matrices of means and SDs.
+#' @param probs Tail probabilities on the CDF scale.
+#' @param transform Optional effect conversion.
+#' @return A target by probability matrix.
+#' @noRd
 .mixture_intervals <- function(location, scale, probs, transform = NULL) {
   .estimate_probs(probs)
   if (!is.matrix(location) || !is.matrix(scale) || !identical(dim(location), dim(scale)) ||
@@ -170,6 +244,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   out
 }
 
+# Model and estimand in `pooled_effect.brma()`.
 .est_effect <- function(x, a, output_measure = NULL, transform = NULL) {
   if (is.null(output_measure) && is.null(transform)) return(x)
   .effect_transform(x, a$measure, output_measure, transform)
@@ -190,6 +265,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   .invalid("Unknown heterogeneity component.")
 }
 
+# Model and estimand in `.pooled_scale()`.
 .sd_components <- function(a, component) {
   if (is.null(component)) component <- "all"
   if (!is.character(component) || length(component) != 1L || is.na(component)) {
@@ -223,6 +299,44 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   parts[sel]
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Total SD at the pooled random design
+#'
+#' Supplies the predictive SD for Â`pooled_effect.brma()Â` and total pooled heterogeneity.
+#'
+#' @section Model and estimand of the pooled random design:
+#' At a posterior draw write the independent random blocks as
+#' \eqn{u_{ij}=t_{ij}z_{ij}^{T}b_j}, \eqn{b_j\sim N(0,G_j)} for a unit group.
+#' The pooled target is the SD of \eqn{\sum_j\bar t_j\bar z_j^Tb_j},
+#' using separate arithmetic averages over the retained rows. For an
+#' ordinary random intercept it is the mean of the row SDs.
+#'
+#' @section Derivation:
+#' 1. For component reports Â`.sd_components()Â` combines the block variances
+#'    within each requested group before taking its square root. A shared
+#'    scale contributes its square times the group's summed variance share.
+#' 2. For the total, Â`scaleÂ` averages each block's SD source and Â`qÂ` averages
+#'    the columns of Â`planÂ`'s design. Independence adds the variances.
+#'    \deqn{t_*^2=\sum_j\bar t_j^2\sum_{i\le k}(1+1\{i\ne k\})q_{ji}q_{jk}G_{j,ik}.}
+#' 3. Â`shapeÂ` holds the unique covariance weights including any allocation.
+#'    Multiply each once by the scale squared and the indicated design product,
+#'    then take the square root of the row sum. An intercept has \eqn{q=1}.
+#'
+#' @section What must not change:
+#' Include both cross terms. Observed group covariance diagonals apply to
+#' row predictions only. A centered slope can have zero pooled variance.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-estimates.R`
+#'
+#' @param a Prepared analysis.
+#' @return One pooled SD per draw as a column matrix.
+#' @noRd
 .pooled_scale <- function(a) {
   sd <- .prediction_scales(a)
   if (length(a$mv$blocks)) {
@@ -256,6 +370,46 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   !is.null(plan) && length(.sd_labels(plan)) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Pooled effect and new true effect
+#'
+#' Prepares posterior and predictive distributions for Â`pooled_effect()Â`.
+#'
+#' @section Model and estimand of the pooled location:
+#' For design row \eqn{x_i}, write \eqn{m_i=x_i^T\beta+b_i} where \eqn{b_i} is zero
+#' for adjusted or exempt rows and otherwise the signed PET or PEESE
+#' shift. The target is \eqn{g(K^{-1}\sum_i m_i)} for output map \eqn{g}.
+#' A new true effect has law \eqn{N(\bar m,t_*^2)} before conversion.
+#'
+#' @section Derivation:
+#' 1. Linearity gives \eqn{\bar m=\bar x^T\beta+\bar b}. Compute Â`rowMeans(mu)Â`
+#'    within each draw and transform Â`pooledÂ`.
+#' 2. Pair the original mean with Â`.pooled_scale()Â` before Â`.estimate_rows()Â`
+#'    restricts both to the same location event. Â`.mixture_intervals()Â`
+#'    inverts the resulting predictive law.
+#'
+#' @section What must not change:
+#' Average rows equally. Mix over posterior draws. Exclude sampling error.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-estimates.R`
+#'
+#' @param object Fitted analysis.
+#' @param bias_adjusted Remove regression bias.
+#' @param output_measure,transform Output map.
+#' @param probs Summary probabilities.
+#' @param conditional Restrict to location inclusion.
+#' @param ... Method options.
+#' @return Posterior draws with a predictive mixture.
+#' @name pooled_effect.brma
+#' @noRd
+NULL
+
 pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NULL,
                                transform = NULL, probs = c(.025, .5, .975), conditional = FALSE, ...) {
   a <- .analysis(object)
@@ -271,6 +425,45 @@ pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NU
                    probs, conditional,
                    mixture = list(location = pooled, scale = .pooled_scale(a), transform = conversion))
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Arithmetic pooled heterogeneity
+#'
+#' Reports SDs for Â`pooled_heterogeneity()Â`.
+#'
+#' @section Model and estimand of component pooling:
+#' For independent Gaussian blocks with component SDs \eqn{t_{ij}} at row \eqn{i},
+#' the pooled SD of a reported group \eqn{B} is
+#' \deqn{K^{-1}\sum_i\sqrt{\sum_{j\in B}t_{ij}^2}.}
+#' Heterogeneous coefficient models use their common scale anchor here.
+#' The explicit total uses the average random design of Â`.pooled_scale()Â`.
+#'
+#' @section Derivation:
+#' 1. Obtain the component SD matrices from Â`.sd_components()Â`. Apply
+#'    Â`rowMeansÂ` to each, or request the projected total.
+#' 2. For conditional summaries use Â`.block_active()Â` on the group's keys
+#'    or heterogeneity inclusion for the total.
+#'
+#' @section What must not change:
+#' Do not average log scales or squared SDs in place of SDs.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-estimates.R`
+#'
+#' @param object Fitted analysis.
+#' @param probs Summary probabilities.
+#' @param conditional Restrict to inclusion.
+#' @param component Group, all groups or total.
+#' @param ... Method options.
+#' @return A posterior sample matrix or a list of matrices.
+#' @name pooled_heterogeneity.brma
+#' @noRd
+NULL
 
 pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditional = FALSE,
                                       component = "all", ...) {
@@ -298,18 +491,56 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
                       rows = i, reciprocal_condition = value, call = NULL))
 }
 
+# Model and estimand in `.covariance_frame()`.
 .precision <- function(M, i) {
   rc <- rcond(M)
   if (!is.finite(rc) || rc <= 2e-10) .precision_unavailable(i, rc)
   tryCatch(chol2inv(chol(M)), error = function(e) .precision_unavailable(i, rc))
 }
 
+# Model and estimand in `.covariance_frame()`.
 .case_power <- function(a) {
   if (is.null(a$weights)) rep(1, length(a$se)) else a$weights
 }
 
 # One conditional normal system serves BLUPs and GLS diagnostics. The
 # observation law remains unpowered even when the precision is weighted.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Weighted Gaussian system for diagnostics
+#'
+#' Constructs the covariance and working precision for influence calculations.
+#'
+#' @section Model and estimand of cluster precision:
+#' Within each group \eqn{y_i=m_i+b_i\gamma+e_i}, with \eqn{\gamma\sim N(0,1)},
+#' \eqn{b_i=\sqrt{\rho}\tau_i}, and independent \eqn{e_i\sim N(0,v_i)},
+#' \eqn{v_i=s_i^2+(1-\rho)\tau_i^2}. The observation covariance is \eqn{M}.
+#' The working precision uses case powers \eqn{w_i} on the conditional row densities.
+#'
+#' @section Derivation:
+#' 1. The shared intercept contributes Â`betweenÂ`, \eqn{B_{ij}=b_i b_j}
+#'    for matching groups and zero otherwise. Thus \eqn{M=B+\mathrm{diag}(v)}.
+#' 2. The powered kernel has exponent \eqn{-w_i(y_i-m_i-b_i\gamma)^2/(2v_i)}.
+#'    Its normalizing multiplier relative to a normalized normal density is
+#'    \eqn{(2\pi v_i)^{(1-w_i)/2}/\sqrt{w_i}}. It cancels in conditioning.
+#'    Integrating the shared effect in this working system gives
+#'    \eqn{P=[B+\mathrm{diag}(v_i/w_i)]^{-1}=R^TR} by Cholesky.
+#'
+#' @section What must not change:
+#' Keep Â`MÂ` unpowered. The returned Â`VÂ` contains only \eqn{s_i^2/w_i}.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-estimates.R`
+#'
+#' @param a Prepared analysis.
+#' @param i Posterior row.
+#' @param tau Draw by estimate SDs.
+#' @return Covariance, precision, its upper factor and variance components.
+#' @noRd
 .covariance_frame <- function(a, i, tau) {
   k <- length(a$se)
   w <- .case_power(a)
@@ -328,6 +559,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 
 # D + l l' is the marginal covariance, with D including the diagonal
 # random-effect kernel. A matrix tau provides one SD vector per RHS.
+# Model and estimand in `.mv_random_shifts()`.
 .rank_one_solve <- function(plan, tau, rhs) {
   loading <- plan$loading
   if (!is.matrix(rhs) || nrow(rhs) != length(loading) ||
@@ -353,6 +585,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 
 # Condition on each connected covariance block. For a paired design, solve
 # all posterior systems together and guard their reciprocal condition numbers.
+# Model and estimand in `.mv_random_shifts()`.
 .mv_block_score <- function(a, delta, tau, weights, rows) {
   k <- length(rows)
   n <- nrow(delta)
@@ -398,6 +631,50 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
   res_cpp
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Joint Gaussian projection of random blocks
+#'
+#' Supplies block contributions for Â`.blup_draws()Â` and Â`ranef.brma()Â`.
+#'
+#' @section Model and estimand of multivariate conditional means:
+#' At one draw \eqn{y=m+\sum_j u_j+e} with independent centered Gaussian
+#' vectors of covariances \eqn{C_j} and \eqn{V}. The target is \eqn{E(u_j\mid y)}.
+#'
+#' @section Derivation:
+#' 1. Write \eqn{M=V+\sum C_j} and \eqn{r=y-m} (Â`deltaÂ`). The residual
+#'    \eqn{u_j-C_jM^{-1}r} has covariance \eqn{C_j-C_jM^{-1}M=0} with \eqn{r}.
+#'    Joint normality gives the shift \eqn{C_jM^{-1}r}.
+#' 2. Solve \eqn{Mx=r} on each connected set. For one row divide by its
+#'    variance. For two, with diagonals \eqn{v,u} and covariance \eqn{b}, use
+#'    \deqn{x=(u v-b^2)^{-1}(u r_1-b r_2,\ v r_2-b r_1)^T.}
+#'    Larger blocks pass the same system to Â`C_rm_mv_block_scoreÂ`.
+#' 3. For \eqn{M=D+ll^T} with diagonal Â`noiseÂ`, substitute
+#'    \eqn{x=D^{-1}(r-lc)} into \eqn{c=l^Tx} to obtain Â`centerÂ`
+#'    \eqn{c=l^TD^{-1}r/(1+l^TD^{-1}l)}. Here only the diagonal random
+#'    kernel times Â`tauÂ` squared belongs to the shift.
+#' 4. Otherwise for each kernel Â`shapeÂ` with weight \eqn{h} add
+#'    \eqn{h\,\mathrm{diag}(t)\,\mathrm{shape}\,\mathrm{diag}(t)x}
+#'    to its owner's result, using that owner's Â`sdÂ` on both sides.
+#'
+#' @section What must not change:
+#' Use the full sampling covariance in every solve. Only random covariance
+#' enters the numerator.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-m4.R`
+#' * `maths/checks/m4.wl`
+#' * `tests/testthat/test-estimates.R`
+#'
+#' @param a Prepared analysis.
+#' @param delta Draw by estimate residuals.
+#' @param tau Shared or block SD matrices.
+#' @return Conditional shifts by random block.
+#' @noRd
 .mv_random_shifts <- function(a, delta, tau) {
   blocks <- a$mv$blocks
   plan <- a$mv$rank_one
@@ -423,6 +700,51 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
   out
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Fitted conditional means
+#'
+#' Computes fixed, cluster or estimate means for fitted values, BLUPs and true effects.
+#'
+#' @section Model and estimand of Gaussian shrinkage:
+#' For each posterior row, let \eqn{y_i=m_i+b_i\gamma_g+u_i+e_i},
+#' with independent \eqn{\gamma_g\sim N(0,1)}, \eqn{u_i\sim N(0,h_i)},
+#' \eqn{h_i=(1-\rho)\tau_i^2}, \eqn{b_i=\sqrt{\rho}\tau_i} and sampling variance
+#' \eqn{s_i^2}. The target adds the conditional mean of the requested random
+#' terms to Â`baseÂ`, the fixed location with or without the bias shift.
+#' Use the normalized Gaussian update with effective error variance \eqn{s_i^2/w_i}.
+#'
+#' @section Derivation:
+#' 1. Always form Â`deltaÂ` as \eqn{r_i=y_i-m_i} using Â`observedÂ`.
+#'    Integrating \eqn{u_i} in the update gives Â`varianceÂ` \eqn{v_i=h_i+s_i^2/w_i}.
+#' 2. Expand \eqn{\gamma^2+\sum_{i\in g}(r_i-b_i\gamma)^2/v_i}.
+#'    Its quadratic coefficient is \eqn{1+\sum b_i^2/v_i} and its linear
+#'    coefficient is \eqn{-2\sum b_i r_i/v_i}. Hence Â`betweenÂ` is
+#'    \deqn{B_i=b_i\frac{\sum_{j\in g} b_j r_j/v_j}{1+\sum_{j\in g} b_j^2/v_j}.}
+#' 3. Regress \eqn{u_i} on \eqn{r_i-b_i\gamma_g} at fixed \eqn{\gamma_g}, then average
+#'    over that effect. Add \eqn{h_i(r_i-B_i)/v_i} at estimate depth.
+#'    Without clustering take \eqn{b_i=0}. Known covariance uses
+#'    Â`.mv_random_shifts()Â`. Selection uses the retained sources and
+#'    Â`.reconstruct_selection()Â` where applicable. Count models use
+#'    their sampled latent effects.
+#'
+#' @section What must not change:
+#' Keep residuals on the observed scale even when removing bias from the
+#' output. Gaussian BLUPs omit conditional simulation noise.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-estimates.R`
+#' * `tests/testthat/test-selection-predictions.R`
+#'
+#' @param a Prepared analysis.
+#' @param bias_adjusted Remove regression bias from output.
+#' @param component Fixed, cluster or all terms.
+#' @return A draw by estimate matrix.
+#' @noRd
 .blup_draws <- function(a, bias_adjusted = FALSE, component = "all") {
   mu <- .location(a)
   observed <- .observed_location(a, mu)
@@ -460,6 +782,46 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
   if (!length(a$mv$blocks)) return(base)
   base + Reduce("+", .mv_random_shifts(a, delta, tau))
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Posterior means for the fitted rows
+#'
+#' Reduces conditional means and scale draws for Â`fitted()Â`.
+#'
+#' @section Model and estimand of fitted values:
+#' Given posterior rows in event \eqn{A}, let \eqn{m_{di}} be the fixed location
+#' plus the conditional shifts at the requested depth. The location target
+#' is \eqn{E[g(m_{di})\mid y,A]}. Scale targets are means of the row SDs.
+#'
+#' @section Derivation:
+#' 1. Map depth to Â`.blup_draws()Â` and apply Â`.est_effect()Â` to every row.
+#' 2. Â`averageÂ` divides the column sums by the count retained by
+#'    Â`.estimate_rows()Â`. Random formulas use the separately filtered
+#'    component matrices of Â`.scale_predictions()Â`.
+#'
+#' @section What must not change:
+#' Transform before averaging. Each component keeps its own inclusion event.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-estimates.R`
+#'
+#' @param object Fitted analysis.
+#' @param unit Estimate unit.
+#' @param conditioning_depth Retained effects.
+#' @param component Requested output.
+#' @param bias_adjusted Remove regression bias.
+#' @param output_measure,transform Location map.
+#' @param conditional Condition on inclusion.
+#' @param ... Method options.
+#' @return Named means by row or component.
+#' @name fitted.brma
+#' @noRd
+NULL
 
 fitted.brma <- function(object, unit = "estimate", conditioning_depth = "marginal",
                         component = "location", bias_adjusted = FALSE, output_measure = NULL,
@@ -500,6 +862,7 @@ fitted.brma <- function(object, unit = "estimate", conditioning_depth = "margina
   if (component == "all") out else out[[1L]]
 }
 
+# Model and estimand in `.blup_draws()`.
 blup.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, transform = NULL,
                       probs = c(.025, .5, .975), ...) {
   a <- .analysis(object)
@@ -510,6 +873,7 @@ blup.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, tran
                    probs, if ("conditional" %in% names(dots)) dots$conditional else FALSE)
 }
 
+# Model and estimand in `.blup_draws()`.
 true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, transform = NULL,
                               probs = c(.025, .5, .975), ...) {
   blup(object, bias_adjusted = bias_adjusted, output_measure = output_measure,
@@ -579,6 +943,47 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
   }
   list(rows = rows, labels = out_labels)
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Fitted contributions by random source
+#'
+#' Decomposes fitted shifts for Â`ranef()Â`.
+#'
+#' @section Model and estimand of random contributions:
+#' In \eqn{y=m+\sum_j u_j+e} the target for block \eqn{j} is its contribution
+#' on the observation scale, conditionally averaged for integrated Gaussian
+#' effects. The total is their sum.
+#'
+#' @section Derivation:
+#' 1. With known covariance use Â`.mv_random_shifts()Â` or the decomposition
+#'    from Â`.fitted_selection()Â`. Otherwise subtract the fixed part from
+#'    Â`.blup_draws()Â`. Subtract the cluster part again for the estimate residual.
+#' 2. Select group representatives only when their loadings agree, or expand
+#'    to fitted rows and add corresponding columns for a total. Conditional
+#'    output passes the default location event to Â`.estimate_result()Â`.
+#'
+#' @section What must not change:
+#' Sum aligned rows. The fixed bias adjustment cancels from the difference.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-estimates.R`
+#'
+#' @param object Fitted analysis.
+#' @param bias_adjusted Bias convention.
+#' @param probs Summary probabilities.
+#' @param component Requested contribution.
+#' @param simplify Unwrap one component.
+#' @param expand Return every observation.
+#' @param ... Conditional options.
+#' @return One sample matrix or a list of matrices.
+#' @name ranef.brma
+#' @noRd
+NULL
 
 ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
                        component = "all", simplify = TRUE, expand = TRUE, ...) {
@@ -657,6 +1062,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 }
 
 # Members retain all fitted location terms and only their own bias column.
+# Model and estimand in `.reference_variance()`.
 .design_classes <- function(a, rows, omit_fixed_intercept = FALSE) {
   key <- rep("location", length(rows))
   if (!is.null(a$bias)) {
@@ -684,6 +1090,42 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   })
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Typical sampling variance
+#'
+#' Provides the regression reference for relative heterogeneity.
+#'
+#' @section Model and estimand of typical variance:
+#' For independent sampling errors with \eqn{S=\mathrm{diag}(s_i^2)}
+#' and fitted design \eqn{X}, put \eqn{W=S^{-1}} and let \eqn{P} denote the
+#' residual precision of weighted least squares. The typical variance
+#' is \eqn{(K-\mathrm{rank}(X))/\mathrm{tr}(P)}.
+#'
+#' @section Derivation:
+#' 1. Keep the fitted location columns and append only the member's
+#'    signed PET or PEESE column with exempt entries zero.
+#' 2. QR of \eqn{W^{1/2}X} gives an orthonormal residual basis \eqn{Q} with
+#'    Â`dfÂ` columns. Whitening, projecting and mapping back gives
+#'    \eqn{P=W^{1/2}QQ^TW^{1/2}}. Its trace is the sum of squares of
+#'    Â`residual_spaceÂ` divided rowwise by Â`aÂ`'s SEs.
+#'
+#' @section What must not change:
+#' Use the sampling SEs without case powers. Omit the reference for
+#' general covariance or zero residual degrees of freedom.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-m4.R`
+#' * `tests/testthat/test-estimates.R`
+#'
+#' @param a Prepared analysis.
+#' @param rows Posterior indices.
+#' @return Typical variance per draw or missing values.
+#' @noRd
 .reference_variance <- function(a, rows) {
   reference <- rep(NA_real_, length(rows))
   if (!is.null(a$V) || any(!is.finite(a$se) | a$se <= 0)) return(reference)
@@ -699,6 +1141,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 
 # Covariance entries are indexed by (i,j), including diagonal entries
 # exactly once. Bilinear forms recover the original basis after centering.
+# Model and estimand in `.random_measures()`.
 .covariance_product <- function(weights, pairs, left, right = left) {
   i <- pairs[, 1L]
   j <- pairs[, 2L]
@@ -706,6 +1149,56 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   drop(weights %*% coefficient)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Coefficient SDs, correlations and variance shares
+#'
+#' Supplies random formula coordinates for summaries, plot selectors and draws.
+#'
+#' @section Model and estimand of random coefficient summaries:
+#' At one posterior row let the fitted random coefficient vector be
+#' \eqn{N(0,t_i^2G)} at row scale \eqn{t_i}. For reported basis \eqn{B}, the
+#' coefficient covariance is \eqn{t_i^2 BGB^T}. Report marginal SDs,
+#' correlations and the fraction of parent variance assigned to each child.
+#' The common anchor is \eqn{\sqrt{\overline{t_i^2}}}.
+#'
+#' @section Derivation:
+#' 1. Pass Â`planÂ` and block Â`drawsÂ` to Â`BayesTools::bt_covariance_at()Â`
+#'    for the unique entries of \eqn{G} and relative SDs. Use identity for
+#'    standardized coefficients or Â`BayesTools::bt_basis()Â` for raw units.
+#'    For an incomplete hierarchy expand each \eqn{(x-c)/s=x/s-c/s}
+#'    in each product and retain the coefficients of declared monomials.
+#' 2. For rows \eqn{l,r} of Â`basisÂ` use symmetry in Â`.covariance_product()Â`.
+#'    \deqn{l^T G r=\sum_{i\le j}G_{ij}(l_i r_j+1\{i\ne j\}l_j r_i).}
+#'    Taking \eqn{l=r} gives squared Â`marginalÂ`. Multiply by mean squared
+#'    scale over the applicable rows (indicator cell if populated, all
+#'    rows otherwise). Divide a cross product by both marginal SDs
+#'    for a correlation. Exchangeable units retain common coordinates
+#'    only where the change of units permits them.
+#' 3. For block variance \eqn{v_j} use its own mean squared scale or the
+#'    common mean square times its share. For each parent recompute
+#'    \eqn{v_+=\sum v_j} and \eqn{v_j/v_+}. Within a coefficient allocation
+#'    divide squared relative SDs by Â`variance_multiplierÂ`.
+#'
+#' @section What must not change:
+#' Keep missing correlations and shares at undefined denominators.
+#' Preserve the distinction between coefficient SDs and row projections.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-estimates.R`
+#' * `tests/testthat/test-maths-m4.R`
+#'
+#' @param a Prepared analysis.
+#' @param tau Block scale matrix.
+#' @param standardized Use the fitted basis.
+#' @param all_coordinates Include derived coordinates.
+#' @param block Random block index.
+#' @return Named vectors of posterior quantities.
+#' @noRd
 .random_measures <- function(a, tau, standardized = FALSE, all_coordinates = FALSE, block = 1L) {
   plan <- .effect_plan(a, block)
   draws <- if (is.null(a$mv$components)) a$draws else .mv_block_draws(a, a$draws, block)
@@ -811,11 +1304,13 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   result
 }
 
+# Model and estimand in `.random_measures()`.
 .block_variances <- function(a, tau) {
   if (is.list(tau)) return(do.call(cbind, lapply(tau, function(x) rowMeans(x^2))))
   .mv_shares(a, a$draws) * rowMeans(tau^2)
 }
 
+# Model and estimand in `.random_measures()`.
 .allocation_measures <- function(a, variances, keys = names(a$mv$blocks)) {
   tau2 <- rowSums(variances)
   result <- list(tau_total = sqrt(tau2), tau2_total = tau2)
@@ -841,6 +1336,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 # One sample matrix exposes the coordinate names used by influence,
 # plotting and posterior views. Undefined shares and correlations remain
 # missing in the original rows. The caller chooses its conditioning event.
+# Model and estimand in `.random_measures()`.
 .random_quantities <- function(a, standardized = FALSE, public = FALSE) {
   tau <- .intercept_scales(a, standardized)
   keys <- names(a$mv$blocks)
@@ -936,6 +1432,40 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   paste(longest, collapse = "/")
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Scale at the reported intercept
+#'
+#' Evaluates the scale baseline for heterogeneity tables and random coordinates.
+#'
+#' @section Model and estimand of baseline heterogeneity:
+#' Let \eqn{\tau(x)=t\exp(z(x)^T\alpha)} with \eqn{t\ge0}. The target
+#' is the SD at zero non-intercept columns of the reporting design.
+#'
+#' @section Derivation:
+#' 1. Set the intercept of Â`ZÂ` to zero to isolate slopes. In raw units
+#'    transform these coefficients with Â`BayesTools::bt_basis()Â` on Â`designÂ`.
+#'    If the induced intercept is \eqn{c}, the new log intercept is \eqn{\log t+c}.
+#' 2. Compute Â`sdÂ` times \eqn{\exp(c)} directly, preserving zero. The fitted
+#'    basis has \eqn{c=0} and is also used if the converted SDs are nonfinite.
+#'    Multiply root scales by square roots of block shares where applicable.
+#'
+#' @section What must not change:
+#' This baseline depends on the reported origin. Pooling uses observed rows.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-estimates.R`
+#'
+#' @param a Prepared analysis.
+#' @param design Scale design.
+#' @param id,ids SD and slope identifiers.
+#' @param standardized Keep the fitted origin.
+#' @return Baseline column and basis flag.
+#' @noRd
 .baseline_scale_draw <- function(a, design, id, ids, standardized = FALSE) {
   use_std <- .report_standardized(design, standardized)
   Z <- a$draws[, c(id, ids), drop = FALSE]
@@ -953,6 +1483,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 
 # SDs with predictors at the scale intercept, the values that
 # summary_heterogeneity() reports. The others are the fitted ones.
+# Model and estimand in `.baseline_scale_draw()`.
 .intercept_scales <- function(a, standardized = FALSE) {
   if (is.null(a$component_scale)) {
     if (!length(setdiff(a$scale$terms, "intercept"))) return(.prediction_scales(a))
@@ -967,6 +1498,53 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   }
   tau
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Absolute and relative heterogeneity
+#'
+#' Produces the posterior tables of Â`summary_heterogeneity()Â`.
+#'
+#' @section Model and estimand of heterogeneity summaries:
+#' For independent sampling with variance \eqn{s_i^2} and Gaussian latent
+#' variation \eqn{v_i}, relative heterogeneity uses the typical sampling
+#' variance \eqn{v_0} of Â`.reference_variance()Â`. Use the squared baseline
+#' SD under scale regression, otherwise the relevant fitted variances.
+#' At each posterior draw report
+#' \deqn{\tau^2=\bar v,\quad \tau=\sqrt{\bar v},\quad I^2=\frac{100}{K}\sum_i\frac{v_i}{v_i+v_0},\quad H^2=1+\bar v/v_0.}
+#'
+#' @section Derivation:
+#' 1. Add independent variances for a total. For a structured total without
+#'    scale predictors use the row projections from Â`.row_scale()Â`.
+#'    Â`.random_measures()Â` supplies coefficient summaries.
+#' 2. Divide each heterogeneity variance by its total with sampling
+#'    variance for Â`I2Â`. Averaging total divided by sampling variance gives
+#'    Â`H2Â`. A cluster share \eqn{\rho} partitions variance and Â`I2Â` in
+#'    proportions \eqn{1-\rho} and \eqn{\rho}. Take square roots after splitting.
+#' 3. Â`.heterogeneity_table()Â` passes the columns and distinct Â`probsÂ` to
+#'    Â`BayesTools::bt_summary()Â` for means, SDs and quantiles, excluding
+#'    undefined entries columnwise and restoring probability order.
+#'
+#' @section What must not change:
+#' Relative measures require a defined reference. A zero variance is
+#' a real observation for SD summaries even if a share is undefined.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-estimates.R`
+#' * `tests/testthat/test-maths-m4.R`
+#'
+#' @param object Fitted analysis.
+#' @param probs Summary probabilities.
+#' @param component Requested block or total.
+#' @param ... Method options.
+#' @return One summary table or a set of tables.
+#' @name summary_heterogeneity.brma
+#' @noRd
+NULL
 
 summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), component = "all", ...) {
   a <- .analysis(object)
@@ -1119,6 +1697,7 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   .heterogeneity_table(measures, probs, "heterogeneity", extra_footnotes = extra_fn)
 }
 
+# Model and estimand in `summary_heterogeneity.brma()`.
 .heterogeneity_table <- function(measures, probs, component, extra_footnotes = character(0)) {
   prob_chr <- as.character(probs)
   prob_cols <- make.unique(prob_chr)
@@ -1246,6 +1825,7 @@ as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, o
   df
 }
 
+# Model and estimand in `.estimate_rows()`.
 .heterogeneity_event <- function(a) {
   if (!is.null(a$component_scale)) {
     ids <- vapply(a$component_scale$roots, function(root) root$id, "")
@@ -1258,6 +1838,7 @@ as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, o
 }
 
 # Every model fixes the common SD at zero
+# Model and estimand in `.estimate_rows()`.
 .heterogeneity_absent <- function(a) {
   law <- a$priors[["tau"]]
   !is.null(law) && !inherits(law, "bt_mixture") && law$distribution == "point" && law$lower == 0 && is.null(a$nulls[["tau"]])
@@ -1267,6 +1848,7 @@ as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, o
 # requires extra lower-order terms. Retain the coefficients of the declared
 # monomials by expanding each product directly. No missing row is treated as
 # an intercept, and fitted predictions always use the full training design.
+# Model and estimand in `.random_measures()`.
 .random_basis <- function(design) {
   tryCatch(bt_basis(design), BayesTools_design_basis_unavailable = function(e) {
     columns <- design$columns
