@@ -469,7 +469,12 @@
     return(names(sites))
   }
   kind <- spec$bias$kind
-  if (policy$sampler.joint != "auto" || !is.null(spec$selection) || !is.null(spec$weights) ||
+  # A nonconstant heterogeneity needs its own stochastic site. For example,
+  # JAGS samples the reciprocal instead under an inverse-gamma prior.
+  tau <- spec$model$priors[["tau"]]
+  if (!is.null(tau) && tau$distribution != "point" && !any(roles == "scale")) return(NULL)
+  if (!isTRUE(attr(BayesTools::bt_sampler_program, "clustered_jumps", exact = TRUE)) ||
+      policy$sampler.joint != "auto" || !is.null(spec$selection) || !is.null(spec$weights) ||
       any(spec$bias$exempt) || !identical(working$loading, "clusterLoadingScalar") ||
       !identical(working$predictor, "obsMean") || !identical(z, working$innovations) ||
       !identical(as.character(kind), c("none", rep("selection", 6), "PET", "PEESE")) ||

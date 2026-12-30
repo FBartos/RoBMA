@@ -128,6 +128,7 @@ test_that("jumps between bias models require an eligible observation structure",
   expect_length(clustered$cluster$innovations, 4L)
   expect_false(any(clustered$cluster$innovations %in% clustered$nodes))
   expect_null(.jump_plan_of(run(cluster = study, bias_exempt = study == 2L)))
+  expect_null(.jump_plan_of(run(cluster = study, prior_heterogeneity = prior("invgamma", list(2, .3)))))
   expect_null(.jump_plan_of(run(cluster = study, model_type = "PP")))
   # Four indicators and nine branches exceed the limit of 100 separate fits.
   u <- c(.1, -.2, .8, .2, -.8, -.3, .7, .4)
@@ -141,4 +142,16 @@ test_that("jumps between bias models require an eligible observation structure",
   RoBMA.options(sampler.joint = "off")
   expect_null(.jump_plan_of(run()))
   expect_null(.jump_plan_of(run(cluster = study)))
+})
+
+test_that("a BayesTools compiler with ordinary jumps alone keeps its cluster sampler", {
+  compiler <- BayesTools::bt_sampler_program
+  attr(compiler, "clustered_jumps") <- NULL
+  testthat::local_mocked_bindings(bt_sampler_program = compiler, .package = "BayesTools")
+  fit <- RoBMA(yi = c(.41, .22, -.12, .32), sei = c(.15, .12, .21, .19),
+               cluster = c(1, 2, 1, 2), measure = "SMD", chains = 1L, sample = 30L,
+               burnin = 100L, adapt = 500L, seed = 391L, silent = TRUE,
+               parallel = FALSE, autofit = FALSE, convergence_checks = NULL)
+  expect_null(.jump_plan_of(fit))
+  expect_true(length(fit$analysis$model$sampler_plan_spec$groups) > 0L)
 })
