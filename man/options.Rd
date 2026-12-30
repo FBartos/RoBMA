@@ -67,13 +67,17 @@ adaptation stop before burn-in.
 \code{sampler.joint} accepts \code{"off"}, \code{"auto"}, \code{"bias"},
 \code{"gaussian"}, \code{"location"}, \code{"clustered"} and
 \code{"clustered.scale"}. Automatic assignment considers a collapsed
-Gaussian block in eligible averaged regressions up to 800 observations,
-a bias and location block for independent unmoderated mixtures and a
-location block for grouped or moderated analyses. Explicit requests still
-require compatible sources. The Gaussian update integrates the active
-slabs when drawing indicators and the common SD. A location and bias
-update can translate the intercept on a branch switch. A joint scale move
-can rescale the standardized group innovations inversely with the SD.
+Gaussian block in normal models up to 800 observations, including a single
+PET or PEESE model, a bias and location block for other independent
+unmoderated mixtures and a location block for other grouped or moderated
+analyses. In a scale regression without clusters or a bias slope, a single
+location coefficient that is always included keeps its own update.
+Explicit requests still require compatible sources. The Gaussian update
+integrates the active slabs when drawing indicators, the bias slope, the
+common SD and the variance share of clusters, the last except in averaged
+regressions. A location and bias update can translate the intercept on a
+branch switch. A joint scale move can rescale the standardized group
+innovations inversely with the SD.
 In selection models with several sampled random effects per study, or with
 crossed or correlated groups, fixed effects, their inclusion, SDs, variance
 shares and correlations also move jointly with these effects, along

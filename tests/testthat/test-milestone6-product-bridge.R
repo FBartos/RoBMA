@@ -23,9 +23,9 @@ test_that("product-space bridge on gated BMA ensemble matches exact quadrature a
   expect_lt(abs(logml(br_w) - logml(quad_ok)), max(0.05, 4 * br_w$analysis$results$bridge$mcse_logml))
 
   # Rejection regression: stronger signal where the 0-D (0, 0) null carries
-  # ~0.16% exact mass (> 1e-6) but receives 0 MCMC visits -> flagged unusable.
+  # ~0.007% exact mass (> 1e-6) but receives 0 MCMC visits -> flagged unusable.
   dat_rare <- data.frame(
-    y = c(0.18, 0.42, 0.31, 0.55, 0.22, 0.37),
+    y = c(0.18, 0.42, 0.31, 0.55, 0.22, 0.37) + 0.05,
     se = c(0.19, 0.21, 0.16, 0.22, 0.18, 0.20)
   )
   fit_rare <- BMA(

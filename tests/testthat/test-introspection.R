@@ -31,6 +31,9 @@ test_that("interpretation keeps numerical records independent of display precisi
 })
 
 test_that("unavailable native counters are distinguished from measured performance", {
+  previous <- RoBMA.options()["sampler.joint"]
+  on.exit(do.call(RoBMA.options, previous), add = TRUE)
+  RoBMA.options(sampler.joint = "off")
   object <- introspection_fit()
   cache <- selection_cache_info()
   expect_true(attr(cache, "available"))

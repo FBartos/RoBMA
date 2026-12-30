@@ -173,11 +173,15 @@
     slab <- gaussian$nodes
     gates <- unname(spec$model$gates[gaussian$groups])
     # All coefficient indicators are updated on the collapsed likelihood.
-    # An eligible scalar SD and its gate can use the same marginal target.
-    extra <- names(sites)[terms=="tau"]
+    # An eligible scalar SD, its gate and the share of the clusters can use
+    # the same marginal target. With averaged moderators the share is sampled
+    # apart: each joint draw costs more and only the share itself gains.
+    share <- length(gaussian$innovations) && !(joint=="auto" && spec$averaged && spec$has_mods)
+    extra <- names(sites)[terms %in% c("tau", if (share) "rho")]
     if (!is.null(spec$scale) || !all(extra %in% available) ||
         any(vapply(sites[extra],function(s) identical(s$active,0L),logical(1)))) extra <- character()
-    nodes <- c(slab,gates,extra,gaussian$innovations)
+    slope <- if (!is.null(gaussian$slope)) names(sites)[roles=="bias_slope"]
+    nodes <- c(slab,gates,slope,extra,gaussian$innovations)
     if (all(nodes %in% available)) assign_group("GaussianJoint",nodes,FALSE)
   }
   location <- names(sites)[terms %in% spec$design$terms]
@@ -476,8 +480,13 @@
   gaussian <- NULL
   if (policy$selection.sampler=="slice.coarse" &&
       (policy$sampler.joint %in% c("gaussian","location","clustered","clustered.scale") ||
-       (policy$sampler.joint=="auto" && spec$averaged && spec$has_mods && length(spec$y)<=800L))) {
+       (policy$sampler.joint=="auto" && length(spec$y)<=800L))) {
     gaussian <- .gaussian_joint_plan(spec)
+    # With a scale regression the heterogeneity stays outside the joint update.
+    # One coefficient that is always included then has nothing to be joint with,
+    # unless there are clusters or a bias slope.
+    if (policy$sampler.joint=="auto" && !is.null(spec$scale) && !spec$multilevel &&
+        length(gaussian$nodes)==1L && !length(gaussian$groups) && is.null(gaussian$slope)) gaussian <- NULL
     if (!is.null(gaussian) && spec$multilevel) {
       gaussian$innovations <- paste0("auxiliary", spec$latent$indices$gamma)
       gaussian$loading <- working$loading
@@ -489,6 +498,10 @@
   if (!is.null(gaussian)) {
     gaussian$y <- spec$y
     gaussian$offset <- "0"
+    claimed <- unlist(lapply(groups, function(g) if (g$method=="GaussianJoint") g$nodes))
+    # A single total heterogeneity that is zero whenever it is not in the model
+    if (!length(gaussian$innovations) && any(vapply(sites[claimed], function(s) s$role=="scale", TRUE)) &&
+        .free_parameter(model, "tau")) gaussian$variance <- spec$se^2
   }
   sites <- .location_transport(spec,sites,groups,working)
   spec$model <- BayesTools::bt_sampler_program(model, groups, sites, gaussian = gaussian,

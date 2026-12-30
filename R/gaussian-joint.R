@@ -6,7 +6,7 @@
   policy <- spec$sampler_policy
   if (!inherits(model, "bt_model") || !identical(spec$family, "normal") ||
       identical(policy$sampler.joint, "off") || identical(policy$sampler.blocks, FALSE) ||
-      !is.null(spec$selection) || !is.null(spec$bias) ||
+      !is.null(spec$selection) ||
       !is.null(spec$random_backend) || length(spec$random_monitors) ||
       !is.null(spec$component_scale) || !is.null(spec$mv$shared_sd) ||
       length(model$aliases) || length(model$modifiers)) return(NULL)
@@ -17,6 +17,13 @@
   if (!is.null(spec$weights) && any(spec$weights != 1)) return(NULL)
   if (length(spec$mv$blocks) || (!is.null(spec$V) && any(spec$V[row(spec$V) != col(spec$V)] != 0))) {
     return(NULL)
+  }
+  # The slope of a single PET or PEESE model is one more location coordinate.
+  slope <- NULL
+  if (!is.null(spec$bias)) {
+    if (length(spec$bias$kind) != 1L || !spec$bias$kind %in% c("PET", "PEESE") ||
+        !any(vapply(spec$bias_graph$samplers, function(s) s$role == "bias_slope", TRUE))) return(NULL)
+    slope <- spec$bias$sign * (!spec$bias$exempt) * spec$se^(if (spec$bias$kind == "PET") 1 else 2)
   }
   if (isTRUE(spec$multilevel)) {
     if (is.null(spec$cluster) || !length(spec$latent$indices$gamma) || !"rho" %in% names(model$priors)) {
@@ -85,5 +92,5 @@
   list(ids = ids, index = index, nodes = nodes, groups = groups, gate_index = gate_index, group = group,
        mean = unname(vapply(laws, function(x) x$parameters$mean, 0)),
        sd = unname(vapply(laws, function(x) x$parameters$sd, 0)),
-       inclusion = unname(model$inclusion[groups]), X = X, fixed_offset = fixed_offset)
+       inclusion = unname(model$inclusion[groups]), X = X, fixed_offset = fixed_offset, slope = slope)
 }
