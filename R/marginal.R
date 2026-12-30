@@ -352,10 +352,9 @@
   }
   method <- .density_method(.chart_or(options$density_method, .chart_or(density_method, RoBMA.get_option("default_density_method.hypothesis"))))
   if (!is.null(density_method)) .density_controls(density_method, control)
-  # the controls of another method, which only the plots use
+  # controls that only the plots use
   controlled <- function(method) !method %in% c("KDE", "normal")
-  curves <- .chart_or(density_method, RoBMA.get_option("default_density_method.plot"))
-  if (controlled(curves) && method != curves && (!controlled(method) || !is.null(options$density_method))) control <- NULL
+  if (!controlled(method) && controlled(.chart_or(density_method, RoBMA.get_option("default_density_method.plot")))) control <- NULL
   if (!is.null(options$density_control)) control <- options$density_control
   list(hypothesis = trimws(statement), conditional = .flag(.chart_or(options$conditional, TRUE), "conditional"),
        density_method = method, density_control = .density_controls(method, control))
@@ -380,7 +379,8 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
     if (any(density_method != "normal")) .invalid("Choose either normal approximation or a density method.")
     density_method <- "normal"
   }
-  if (isTRUE(normal_approximation) && is.list(hypothesis_control) && any(.chart_or(hypothesis_control$density_method, "normal") != "normal")) {
+  if (isTRUE(normal_approximation) && is.list(hypothesis_control) && !is.null(hypothesis_control$density_method) &&
+      .density_method(hypothesis_control$density_method) != "normal") {
     .invalid("Choose either normal approximation or a density method.")
   }
   test <- .marginal_test(hypothesis_control, if (!missing(null_hypothesis)) paste(". =", .shortest_number(null_hypothesis)),
@@ -748,6 +748,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
   # does the hypothesis refer only to the mean of the row?
   own <- !grepl("[[:alpha:]]", gsub("\\bvs\\b|(?<=[0-9.])[eE][-+]?[0-9]+", "", test$hypothesis, perl = TRUE))
   unconditional <- isTRUE(a$averaged) && !test$conditional
+  converted <- .effect_label(a$measure, output_measure, transform) != .effect_label(a$measure)
   compared <- NULL
   has_density <- FALSE
   row_records <- list()
@@ -916,13 +917,12 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
     component = "marginal means",
     axes = axes_df,
     cells = cells_df,
-    footnotes = if (length(compared) && (test$hypothesis != ". = 0" || unconditional)) {
-      units <- .effect_label(a$measure)
+    footnotes = if (length(compared) && (test$hypothesis != ". = 0" || unconditional || converted)) {
       list(list(text = paste0(
         sprintf("The Bayes factors compare '%s' with '%s', where '.' is the marginal mean of the row",
                 if (BF01) compared[2L] else compared[1L], if (BF01) compared[1L] else compared[2L]),
-        if (.effect_label(a$measure, output_measure, transform) != units) paste(" as a", units), ".",
-        if (unconditional) " They average over models without the term."), columns = bf_col_name))
+        if (converted) paste(" as a", .effect_label(a$measure)), ".",
+        if (unconditional) " They do not condition on the inclusion of the term."), columns = bf_col_name))
     } else list(),
     warnings = warn_list,
     metadata = list(averaged = isTRUE(a$averaged))

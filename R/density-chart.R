@@ -8,7 +8,7 @@
 # known. The precision of the other components does not show that
 # this one is imprecise, so that it is reported as "unverified", also if none of
 # its draws covers a value that its priors allow.
-.posterior_direction <- function(a, rows, z, moving, state, lower, upper, weights, direction, at, laws) {
+.posterior_direction <- function(a, rows, z, moving, state, lower, upper, weights, direction, at, laws, method) {
   own <- Filter(function(ids) all(names(weights) %in% ids), list(a$design$ids, a$scale$ids))
   if (!length(own)) return(direction)
   scale <- identical(own[[1L]], a$scale$ids)
@@ -64,7 +64,9 @@
     best <- 1L
     if (limited) {
       count <- vapply(c(changes, list(direction[use, , drop = FALSE][1L, j])), function(change) covered(use, j, change), 0)
-      best <- which(count >= max(count) / 10)[1L]
+      # the ratios of IWMDE vary less in the first directions, if a twentieth of the draws contributes
+      enough <- min(max(count) / 10, if (method == "IWMDE") length(at) * sum(use) / 20)
+      best <- which(count >= enough)[1L]
       if (best > length(changes) || max(count) == 0 && reachable(use, j)) unverified <- TRUE
       if (best > length(changes)) next
     }
@@ -750,7 +752,7 @@
   if ("tau" %in% setdiff(colnames(a$draws), ids)) state <- paste(state, a$draws[rows, "tau"] == 0)
   if (is.null(W_row) && is.null(shared) && !length(chart$ordered) && length(ids) > 1L) {
     direction <- .posterior_direction(a, rows, z, moving, state, lower, upper,
-                                      weights, direction, at, laws)
+                                      weights, direction, at, laws, method)
   }
   left <- rep(-Inf, n)
   right <- rep(Inf, n)

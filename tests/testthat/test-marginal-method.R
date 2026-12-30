@@ -212,8 +212,11 @@ test_that("the summary of the marginal means describes its test", {
   expect_match(note(output_measure = "COR"), "the marginal mean of the row as a log odds ratio.", fixed = TRUE)
   expect_match(note(transform = "EXP"), "the marginal mean of the row as a log odds ratio.", fixed = TRUE)
   expect_no_match(note(hypothesis = ". = 0"), "compare", fixed = TRUE)
-  expect_match(note(hypothesis = ". = 0", conditional = FALSE), "average over models without the term", fixed = TRUE)
+  expect_match(note(hypothesis = ". = 0", transform = "EXP"), "as a log odds ratio.", fixed = TRUE)
+  expect_match(note(hypothesis = ". = 0", conditional = FALSE), "do not condition on the inclusion of the term", fixed = TRUE)
   expect_error(marginal_means(fit, normal_approximation = TRUE, hypothesis_control = list(density_method = "qCMDE")), "either normal", class = "RoBMA_input_error")
+  expect_error(marginal_means(fit, normal_approximation = TRUE, hypothesis_control = list(density_method = NA_character_)), class = "RoBMA_input_error")
+  expect_no_error(marginal_means(fit, parameter = "f", normal_approximation = TRUE, hypothesis_control = list(density_method = "Normal")))
   # few draws of a region also give a warning if a density is precise
   means <- marginal_means(fit, parameter = "f", levels = "b", hypothesis_control = list(hypothesis = ". = 0.35 vs . < 0.1"))
   shown <- suppressWarnings(summary(means))
@@ -290,6 +293,13 @@ test_that("the summary of marginal means has the test of hypothesis()", {
   curve <- function(...) prepare_plot(means(...), "marginal_means", "f")$payload$curves
   expect_equal(curve(hypothesis_control = list(density_method = "qCMDE")), curve())
   expect_null(means(density_method = "qCMDE", density_control = list(samples = 50), hypothesis_control = list(density_method = "KDE"))$test$density_control)
+  old <- RoBMA.options()["default_density_method.plot"]
+  on.exit(do.call(RoBMA.options, old), add = TRUE)
+  RoBMA.options(default_density_method.plot = "IWMDE")
+  inherited <- means(density_control = list(samples = 50))$test
+  expect_equal(inherited$density_control$samples, 50)
+  expect_equal(means(density_control = list(samples = 50), hypothesis_control = list(density_method = "qCMDE"))$test, inherited)
+  do.call(RoBMA.options, old)
 
   invalid <- function(...) expect_error(means(...), class = "RoBMA_input_error")
   invalid(hypothesis_control = list(hypothesis = c(". = 0", ". = 1")))
