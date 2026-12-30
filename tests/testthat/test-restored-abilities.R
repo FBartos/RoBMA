@@ -221,10 +221,11 @@ test_that("separate allocations report the realized variances of their blocks", 
 
 test_that("the total of an allocation with scale predictors includes its multipliers", {
   d <- transform(study_data, arm = rep(1:2, 12))
-  scaled <- function(sd, ...) {
+  scaled <- function(sd, ..., slope = NULL) {
     allocation <- list(random_variance_allocation("pool", terms = c(branch = "branch", study = "study"), sd = sd),
                        random_variance_allocation("sub", terms = c("arm_study", "row_arm_study"), parent = allocation_ref("pool", "branch"), ...))
-    multivariate(V = d$se^2, random = ~ 1 | study / arm / row, scale = ~ x, prior_heterogeneity = prior_random(allocation = allocation), data = d)
+    multivariate(V = d$se^2, random = ~ 1 | study / arm / row, scale = ~ x, prior_scale = slope,
+                 prior_heterogeneity = prior_random(allocation = allocation), data = d)
   }
   panel <- function(fit, parameter) prepare_plot(fit, "posterior", parameter = parameter, standardized_coefficients = TRUE)$payload
   inside <- function(panel, bounds) expect_true(all(panel$curves$x >= bounds[1] - 1e-8 & panel$curves$x <= bounds[2] + 1e-8))
@@ -247,7 +248,25 @@ test_that("the total of an allocation with scale predictors includes its multipl
     expect_equal(panel(fit, parameter)$spikes$mass, complete)
     inside(panel(fit, parameter), c(0, .4))
   }
-  # Without either, it is the SD at the origin.
+  # Away from it, the slope moves the total, by a constant if it is fixed.
+  for (parameter in totals) {
+    moved <- prepare_plot(fit, "posterior", parameter = parameter, standardized_coefficients = FALSE)$payload
+    expect_null(moved$spikes)
+  }
+  plain <- scaled(fixed)
+  for (parameter in totals) {
+    expect_equal(panel(plain, parameter)$spikes$x, .4)
+    expect_null(prepare_plot(plain, "posterior", parameter = parameter, standardized_coefficients = FALSE)$payload$spikes)
+  }
+  constant <- scaled(fixed, scale = "mean_variance", slope = list(x = prior("point", list(.2))))
+  for (parameter in totals) {
+    expect_no_error(prepare_plot(constant, "posterior", parameter = parameter, standardized_coefficients = FALSE))
+  }
+  # tau2 is the square of tau, without the multipliers of the allocation.
+  double <- scaled(half, scale = "mean_variance")
+  test <- function(statement) as.data.frame(hypothesis(double, statement, standardized_coefficients = TRUE))$BF10
+  expect_equal(test("tau2 > 0.04"), test("tau > 0.2"))
+  # Without either, the total is the SD at the origin.
   fit <- scaled(half)
   for (probability in c("prior_prob_alt", "posterior_prob_alt")) {
     values <- vapply(totals, function(parameter) {

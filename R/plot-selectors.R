@@ -387,6 +387,7 @@
   defined <- rep(TRUE, nrow(a$draws))
   tree <- .allocation_axis(a)
   definition <- tree$selectors[[parameter]]
+  blocks <- .selector_blocks(tree, definition)
   target <- tryCatch(.allocation_cases(a, tree, parameter),
                      RoBMA_density_method_unavailable = function(e) NULL)
   if (!is.null(target)) {
@@ -403,7 +404,6 @@
       defined[] <- FALSE
     }
   } else {
-    blocks <- .selector_blocks(tree, definition)
     if (definition$proportion) {
       include <- .share_active(a, blocks$own, blocks$all)
       atom <- !include
@@ -412,10 +412,15 @@
       sd <- .point_state(a, definition$sd)
       # A complete split has the fixed variance of its root if all paths have the same multiplier.
       complete <- rep(setequal(blocks$own, blocks$all) && length(unique(.path_multipliers(tree, blocks$all))) == 1L, nrow(a$draws))
-      if (!is.null(a$scale)) complete <- complete & .fixed_origin(a, a$scale, standardized)
       for (key in blocks$all) complete <- complete & .block_active(a, key)
       atom <- !include | !is.na(sd) & (sd == 0 | complete)
     }
+  }
+  # Slopes of a continuous predictor move every SD but zero.
+  if (!is.null(a$scale) && !definition$proportion) {
+    sd <- .point_state(a, definition$sd)
+    zero <- !.block_active(a, blocks$own) | !is.na(sd) & sd == 0
+    atom <- zero | atom & .fixed_origin(a, a$scale, standardized)
   }
   list(included = include, atom = atom, defined = defined)
 }
@@ -423,7 +428,7 @@
 # The range of the continuous part of a quantity of an allocation tree.
 .selector_bounds <- function(a, parameter, definition, standardized) {
   if (definition$proportion) return(c(0, 1))
-  if (!is.null(a$scale) && !all(.fixed_origin(a, a$scale, standardized))) return(c(0, Inf))
+  if (.scale_shifted(a, standardized)) return(c(0, Inf))
   tree <- .allocation_axis(a)
   blocks <- .selector_blocks(tree, definition)
   multipliers <- .path_multipliers(tree, blocks$own)
