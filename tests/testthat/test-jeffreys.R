@@ -187,6 +187,13 @@ test_that("hypotheses at the limits of allocations and correlations are refused"
   for (null in c("rho = 0", "rho = -.5", "tau_mult(x) = 1", "tau2_mult(x) = 1.5", "tau2_prop(x) = .5")) test(expect_no_error, slopes, null)
   for (null in c("tau2_prop(x) = 0", "tau2_prop(intercept) = 1", "tau2_mult(x) = 0")) test(refused, slopes, null)
   test(refused, fit(~ us(1 + f | study)), "rho = 1")
+  # the name of the group does not matter
+  data$correlation_id <- data$study
+  data$rho <- data$study
+  for (group in c("correlation_id", "rho")) {
+    blocks <- fit(list(stats::reformulate(sprintf("diag(1 + x | %s)", group)), ~ 1 | es))
+    for (null in c("tau2_prop(x) = 0", "tau2_mult(x) = 0")) test(refused, blocks, paste0(group, ": ", null))
+  }
   # The slope of the scale cancels the slope of the random effects at -1.
   doses <- data.frame(g = gl(2, 4), dose = rep(1:4, 2))
   doses$log_dose <- log(doses$dose)
@@ -198,6 +205,10 @@ test_that("hypotheses at the limits of allocations and correlations are refused"
   clusters <- .jeffreys_fit(brma, sei = d$se, cluster = d$g, prior_effect = prior("normal", list(0, 1)), sample = 1000)
   for (method in c("KDE", "qCMDE")) refused(hypothesis(clusters, "rho = 1", density_method = method))
   expect_no_error(suppressWarnings(hypothesis(clusters, "rho = 0", density_method = "KDE")))
+  # a prior with two separate intervals
+  apart <- BayesTools::prior_mixture(list(prior("uniform", list(0, .3)), prior("uniform", list(.7, 1))))
+  apart <- .jeffreys_fit(brma, sei = d$se, cluster = d$g, prior_effect = prior("normal", list(0, 1)), prior_heterogeneity_allocation = apart, sample = 500)
+  expect_no_error(suppressWarnings(hypothesis(apart, "rho = .8", conditional = FALSE)))
 })
 
 test_that("the inclusion of an allocation accounts for its effect on the prior of the heterogeneity", {

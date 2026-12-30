@@ -22,6 +22,10 @@
   if (inherits(law, "bt_law") && identical(law$distribution, "point")) law$lower
 }
 
+.law_limits <- function(law) {
+  if (inherits(law, "bt_mixture")) unlist(lapply(law$laws, .law_limits)) else c(law$lower, law$upper)
+}
+
 # The order below which the absolute moments of a law are finite
 .tail_index <- function(law) {
   if (is.null(law) || inherits(law, "structured_law")) Inf else BayesTools::bt_tail_index(law)
@@ -230,9 +234,9 @@
 # A null hypothesis at a limit of an allocation or a correlation can lower the
 # rank of the random effects. The prior of the heterogeneity then has another
 # constant, and the posterior can be improper. The rank is known at the limits
-# of the share of two components. Other limits are refused, except for a zero
+# of the share of two random intercepts. Other limits are refused, except for a zero
 # correlation. 'value' is on the scale of the projection 'z'.
-.check_point_null <- function(a, target, z, value, conditional) {
+.check_point_null <- function(a, target, z, value) {
   if (!.jeffreys_tau(a)) return(invisible(NULL))
   weights <- target$weights[target$weights != 0]
   if (identical(target$component, "scale") && all(names(weights) %in% a$scale$ids[-1L])) {
@@ -247,15 +251,18 @@
   }
   if (!identical(target$component, "random")) return(invisible(NULL))
   case <- target$cases[[1L]]
-  bounds <- if (is.null(case)) {
-    value <- value / target$weights[[1L]]
-    BayesTools::bt_continuous_support(a$fit$model, target$weights / target$weights[[1L]], conditional, target$gate)
-  } else .scalar_bounds(z)
-  if (all(abs(value - bounds) > 1e-10)) return(invisible(NULL))
-  if (identical(if (is.null(case)) names(target$weights) else case$id, "rho")) {
-    share <- round(if (is.null(case)) value else (value - case$shift[1L]) / case$slope[1L])
+  if (is.null(case)) value <- value / target$weights[[1L]]
+  id <- if (is.null(case)) names(target$weights) else case$id
+  if (identical(id, "rho")) {
+    share <- if (is.null(case)) value else (value - case$shift[1L]) / case$slope[1L]
+    end <- which(abs(share - c(0, 1)) < 1e-10)
     rank <- if (is.null(a$V)) c(length(a$y), length(a$y), length(unique(a$cluster))) else a$mv$jeffreys_rank
-    if (rank[1L + 2L * share] == rank[2L]) return(invisible(NULL))
-  } else if (value == 0 && grepl("(^|: )(rho|correlation)", target$term)) return(invisible(NULL))
+    if (!length(end) || rank[c(1L, 3L)][end] == rank[2L]) return(invisible(NULL))
+  } else {
+    laws <- c(a$priors[id], a$nulls[id])
+    bounds <- if (is.null(case)) unlist(lapply(Filter(Negate(is.null), laws), .law_limits)) else .scalar_bounds(z)
+    if (all(abs(value - bounds) > 1e-10)) return(invisible(NULL))
+    if (value == 0 && grepl("^(.*: )?(rho|rho_total|correlation)([(].*)?$", target$term)) return(invisible(NULL))
+  }
   .improper_prior("With a Jeffreys prior of the heterogeneity, this limit of an allocation or a correlation cannot be tested. Fit the model without this part of the random effects and compare the models with bf().")
 }

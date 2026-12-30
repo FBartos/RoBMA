@@ -554,7 +554,7 @@
     }
   }
   if (!length(x)) .density_stop("No continuous draws under the requested event.")
-  .check_point_null(a, target, z, threshold, conditional)
+  .check_point_null(a, target, z, threshold)
   diagnostics <- NULL
   log_density <- NULL
   warnings <- character()
