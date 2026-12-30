@@ -579,6 +579,12 @@
         "The Savage-Dickey density ratio is likely to be overestimated."
       ))
     }
+    if (method == "normal" && null_at_boundary) {
+      warnings <- c(warnings, paste0(
+        "The normal approximation can be inaccurate at a limit of the parameter. ",
+        if (inherits(a, "scalar_posterior")) "Use density_method = \"KDE\"." else "Use density_method = \"qCMDE\"."
+      ))
+    }
     if (method == "KDE" && (threshold < bounds[1L] || threshold > bounds[2L])) {
       .density_stop("The posterior density is unavailable at the point.")
     }

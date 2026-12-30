@@ -99,7 +99,6 @@
     }
     if (!light) uncertain <- c(uncertain, "a slope of the scale has a heavy-tailed prior")
   }
-  if (isTRUE(spec$mv$singular)) .improper_prior("prior_jeffreys() needs a nonsingular sampling covariance.")
   if (!"tau" %in% improper) return(.warn_improper(uncertain))
   if (kind("tau") != "reciprocal") .improper_prior("Use prior_jeffreys(\"scale\") for the heterogeneity.")
   if (!is.null(spec$weights)) .improper_prior("The Jeffreys prior of the heterogeneity is not defined with likelihood weights. Use a proper prior.")
@@ -244,13 +243,19 @@
 }
 
 # The slopes of the scale with different spaces of the random effects: values
-# without a special relation, and the ones with a prior probability
-.scale_states <- function(spec, limit = 1024) {
+# without a special relation, and the ones with a prior probability. The former
+# change the scale of the estimates in 'rows' by a similar factor in any units,
+# and there are several sets of them.
+.scale_states <- function(spec, limit = 1024, rows = NULL, set = 1L) {
   ids <- spec$scale$ids[-1L]
   if (!length(ids)) return(list(numeric()))
   laws <- lapply(ids, function(id) Filter(Negate(is.null), list(on = spec$priors[[id]], off = spec$nulls[[id]])))
   # the sines of integers have no linear relation with rational coefficients
   generic <- sin(seq_along(ids)) / pmax(1, apply(abs(spec$scale$matrix[, -1L, drop = FALSE]), 2L, max))
+  if (!is.null(rows)) {
+    range <- apply(spec$scale$matrix[rows, -1L, drop = FALSE], 2L, function(z) diff(range(z)))
+    generic <- (.75 + .25 * sin(seq_along(ids) + (set - 1) * length(ids))) / ifelse(range > 0, range, 1)
+  }
   values <- function(law, j) c(if (.continuous_law(law)) generic[j], .atoms(law))
   states <- .joint_states(unname(spec$scale$terms[-1L]), laws, values, limit)
   partial <- is.null(states)
@@ -407,6 +412,14 @@
 # of the share of two random intercepts. Other limits are refused, except for a zero
 # correlation. 'value' is on the scale of the projection 'z'.
 .check_point_null <- function(a, target, z, value) {
+  bias <- identical(target$component, "bias")
+  if (isTRUE(a$mv$singular) && (bias || is.null(target$cases))) {
+    weights <- if (bias) setNames(1, names(target$weights)[1L]) else target$weights[target$weights != 0]
+    if (.improper_redundancy(a, list(weights = weights, value = value))) {
+      .improper_prior(paste("The Bayes factor is not defined. The posterior of the null hypothesis is improper, because the sampling covariance is singular",
+                            "and the estimates satisfy the null hypothesis without heterogeneity."))
+    }
+  }
   if (!.jeffreys_tau(a)) return(invisible(NULL))
   weights <- target$weights[target$weights != 0]
   if (identical(target$component, "scale") && all(names(weights) %in% a$scale$ids[-1L])) {
