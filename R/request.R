@@ -566,11 +566,17 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
   if ("improper" %in% results) "improper" else if ("uncertain" %in% results) "uncertain" else "proper"
 }
 
-# The linear combinations of the estimates without a sampling error
+# The linear combinations of the estimates without a sampling error. Each one
+# has estimates of a single study or other block of V.
 .sampling_constraints <- function(V) {
-  decomposition <- eigen(V, symmetric = TRUE)
-  size <- decomposition$values
-  decomposition$vectors[, size <= max(size) * length(size) * .Machine$double.eps * 10, drop = FALSE]
+  do.call(cbind, lapply(.dependency_blocks(V), function(block) {
+    decomposition <- eigen(V[block, block, drop = FALSE], symmetric = TRUE)
+    size <- decomposition$values
+    kept <- which(size <= max(size) * nrow(V) * .Machine$double.eps * 10)
+    N <- matrix(0, nrow(V), length(kept))
+    N[block, ] <- decomposition$vectors[, kept]
+    N
+  }))
 }
 
 # One state of the effects, with missing values for the effects that vary
@@ -664,12 +670,17 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
     N <- .sampling_constraints(spec$V)
     unscaled <- spec
     unscaled$scale <- NULL
-    random <- eigen(.interior_covariance(unscaled, NULL), symmetric = TRUE)
+    covariance <- .interior_covariance(unscaled, NULL)
+    sd <- sqrt(diag(covariance))
+    sd[sd == 0] <- 1
+    # correlations, as the random effects of other estimates can be much larger
+    random <- eigen(covariance / tcrossprod(sd), symmetric = TRUE)
     kept <- random$values > 1e-12 * max(random$values)
     loadings <- random$vectors[, kept, drop = FALSE] * rep(sqrt(random$values[kept] / max(random$values)), each = length(spec$y))
     singular <- vapply(.scale_states(spec), function(slopes) {
-      size <- if (length(slopes)) drop(spec$scale$matrix[, -1L, drop = FALSE] %*% slopes) else rep(0, length(spec$y))
-      varied <- svd(crossprod(N, exp(size - max(size)) * loadings), 0L, 0L)$d
+      size <- log(sd) + if (length(slopes)) drop(spec$scale$matrix[, -1L, drop = FALSE] %*% slopes) else 0
+      relative <- apply(N, 2L, function(n) ifelse(n == 0, 0, n * exp(size - max(size[n != 0]))))
+      varied <- svd(crossprod(relative, loadings), 0L, 0L)$d
       sum(varied > 1e-8) < ncol(N)
     }, NA)
     if (any(singular)) {

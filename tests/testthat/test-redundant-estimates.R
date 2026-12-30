@@ -119,6 +119,24 @@ test_that("redundant estimates are refused if the posterior is improper and give
   accepted(prior_heterogeneity = normal, random = ~ us(1 + a | study), y = different)
 })
 
+test_that("the size of the random effects of other studies does not make a study redundant", {
+  day <- c(1, 1, 1, 30, 90, 365, 1095, 1825)
+  d <- data.frame(day = day, day2 = day^2, logday = log(day), x = c(rep(-10, 3), 0, 0, 5, 5, 15), study = c(1, 1, 1, 2:6), id = 1:8)
+  V <- diag(.04, 8)
+  V[1:3, 1:3] <- .02 * matrix(c(2, 1, -1, 1, 2, 1, -1, 1, 2), 3)
+  y <- c(.1, .3, .2, .1, .2, .3, .1, .2)
+  declare <- function(random, ...) {
+    suppressWarnings(brma.mv(yi = y, V = V, data = d, random = random, ..., measure = "GEN", prior_unit_information_sd = 1,
+                             standardize_continuous_predictors = FALSE, only_priors = TRUE, silent = TRUE), classes = "RoBMA_redundant_warning")
+  }
+  expect_no_error(declare(~ id(1 + day + day2 | study)))
+  expect_no_error(declare(~ id(1 + day + day2 | study), scale = ~ logday, prior_scale = list(logday = prior("point", list(-2)))))
+  expect_no_error(declare(~ 1 | id, scale = ~ x, prior_scale = list(x = prior("point", list(1)))))
+  # the contrasts of the first study have one estimate too many for the slope
+  d$other <- c(1, -1, -2, day[-(1:3)])
+  expect_error(declare(~ id(0 + other | study)), "singular", class = "RoBMA_input_error")
+})
+
 test_that("a null hypothesis with an improper posterior is refused", {
   d <- .arm_contrasts()
   fit <- brma.mv(yi = d$y[1:5], V = d$V[1:5, 1:5], data = d$data[1:5, ], random = ~ 1 | id, measure = "GEN", prior_unit_information_sd = 1,
