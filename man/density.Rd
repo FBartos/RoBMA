@@ -127,7 +127,8 @@ variance requires a positive block SD.
 
 For nested allocations, \code{split: tau_total} denotes the SD at the
 named split. \code{split: tau2_prop(study)} denotes the fraction local
-to that split. The unqualified \code{tau2_prop(study)} reports a share
+to that split. With several separate allocations, the names of an
+allocation refer to the realized variance of all its blocks instead. The unqualified \code{tau2_prop(study)} reports a share
 of the full retained variance. Conditional proportions require positive
 root variance, the target component, and at least one competing
 component in the same split to be active, without conditioning on

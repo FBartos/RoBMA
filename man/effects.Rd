@@ -67,7 +67,7 @@ hypothesis(object, ...)
 \code{a} of \code{f}. The values are on the fitted scale, also if the summary is transformed. Use \code{hypothesis()} on the marginal means for several hypotheses.}
 \item{bf}{Include marginal Bayes factors.}
 \item{levels}{Select a subset of named levels.}
-\item{density_method, density_control}{Select KDE, normal approximation, qCMDE or IWMDE. The option \code{default_density_method.hypothesis} sets the default, which is qCMDE. If \code{NULL}, tests of marginal means use the estimator of their summary. See \code{\link{RoBMA.options}}. If the posterior density at the null hypothesis cannot be estimated, the Bayes factor is missing and has a note. See \code{\link{density_diagnostics}} for supported controls and limitations.}
+\item{density_method, density_control}{Select KDE, normal approximation, qCMDE or IWMDE. All of them compare the posterior with the exact prior density. KDE smooths a peak of the posterior, so prefer qCMDE wherever it is available. The option \code{default_density_method.hypothesis} sets the default, which is qCMDE. If \code{NULL}, tests of marginal means use the estimator of their summary. See \code{\link{RoBMA.options}}. If the posterior density at the null hypothesis cannot be estimated, the Bayes factor is missing and has a note. See \code{\link{density_diagnostics}} for supported controls and limitations.}
 \item{hypothesis}{One or more affine comparisons such as \code{g[a] = g[b]},
 \code{mu = 0} or \code{-0.1 <= mu <= 0.1}. A whole factor expands to
 its constituent levels. A structural reference without a testable density
