@@ -263,6 +263,7 @@
     owned <- declared$roots[[j]]$blocks
     root <- .scale_descriptor(key, j, owned)
     root$allocated <- declared$roots[[j]]$allocated
+    if (root$allocated && root$id == "tau_total") .invalid("'tau_total' is the SD of all random effects. Choose another name for the allocation 'total'.")
     i <- if (!root$allocated) match(key, keys)
     shape <- if (!is.null(i)) .block_shape(mv, i)
     axes <- declared$axes[[j]]

@@ -333,46 +333,16 @@
   terminal <- definition$total
   root <- definition$root
   sd <- definition$sd
-  if (definition$global) {
-    dimensions <- vapply(tree$path[definition$keys], function(path) prod(vapply(path, function(s) s$multiplier, 0)), 0)
-    # Sums of shares over a partition are beta distributed. A partially
-    # removed descendant changes the denominator by a random amount.
-    child_gate <- any(vapply(axes, function(x) {
-      length(x$prefix) > 0L && identical(x$prefix[[1L]]$id, root) && any(nzchar(x$gates))
-    }, logical(1)))
-    if (length(unique(dimensions)) != 1L || child_gate) {
-      .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
-    }
-  } else if (prop && definition$local && length(steps)) {
-    # A local split on an intermediate parent also requires its strict
-    # descendants not to carry lower-level gates that alter realized variances.
-    split_id <- steps[[length(steps)]]$id
-    split_pref <- steps[-length(steps)]
-    desc_gate <- any(vapply(axes, function(ax) {
-      if (identical(ax$id, split_id) || length(ax$prefix) <= length(split_pref)) return(FALSE)
-      same_anc <- all(vapply(seq_along(split_pref), function(k) {
-        identical(ax$prefix[[k]]$id, split_pref[[k]]$id) &&
-          identical(ax$prefix[[k]]$index, split_pref[[k]]$index)
-      }, logical(1L)))
-      same_anc && identical(ax$prefix[[length(split_pref) + 1L]]$id, split_id) && any(nzchar(ax$gates))
-    }, logical(1L)))
-    if (desc_gate) {
-      .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
-    }
-  } else if (!is.null(terminal)) {
-    # A parent subtotal cannot ignore lower-level gates below its immediate split.
-    term_pref <- axes[[terminal]]$prefix
-    desc_gate <- any(vapply(axes, function(ax) {
-      if (identical(ax$id, terminal) || length(ax$prefix) <= length(term_pref)) return(FALSE)
-      same_anc <- all(vapply(seq_along(term_pref), function(k) {
-        identical(ax$prefix[[k]]$id, term_pref[[k]]$id) &&
-          identical(ax$prefix[[k]]$index, term_pref[[k]]$index)
-      }, logical(1L)))
-      same_anc && identical(ax$prefix[[length(term_pref) + 1L]]$id, terminal) && any(nzchar(ax$gates))
-    }, logical(1L)))
-    if (desc_gate) {
-      .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
-    }
+  # A sum of shares is beta distributed. Different scale paths and gates below
+  # the quantity change its variance, or that of its split, by a random amount.
+  blocks <- .selector_blocks(tree, definition)
+  dimensions <- vapply(tree$path[if (prop) blocks$all else blocks$own], function(path) prod(vapply(path, function(s) s$multiplier, 0)), 0)
+  split <- if (definition$global) root else if (prop) steps[[length(steps)]]$id else terminal
+  child_gate <- !is.null(split) && any(vapply(axes, function(axis) {
+    split %in% vapply(axis$prefix, `[[`, "", "id") && any(nzchar(axis$gates))
+  }, NA))
+  if (length(unique(dimensions)) != 1L || child_gate) {
+    .density_stop("The retained total mixes different scale paths or lower-level gates. Select a block SD or a local split.", kind = "method")
   }
   # Collect only gates that actually affect this target: ancestor sibling gates
   # outside a local split (or outside an SD under gate_action = 'remove') are excluded.
@@ -417,7 +387,7 @@
       sub_rows <- if (!is.null(choice_vec) && length(rows)) rows & (choice_vec == m) else rows
       if (prop && sub_law$upper == 0) return(NULL)
       value <- if (prop) prior("point", list(1)) else sub_law
-      multiplier <- if (definition$global && !prop) dimensions[1L] else 1
+      multiplier <- if (prop) 1 else dimensions[[1L]]
       shares <- list()
       positive <- TRUE
       for (j in seq_along(steps)) {
@@ -431,7 +401,6 @@
           break
         }
         if (prop && definition$local && j < length(steps)) next
-        if (!prop) multiplier <- multiplier * axis$multiplier
         normalize <- axis$redistribute || (prop && (definition$local || step$id == root))
         subset <- if (normalize) which(active) else seq_along(active)
         if (length(subset) > 1L) {
@@ -442,7 +411,6 @@
         axis <- axes[[terminal]]
         active <- active_axis(axis, enabled)
         positive <- any(active)
-        if (!definition$global) multiplier <- multiplier * axis$multiplier
         if (positive && !all(active) && !axis$redistribute) {
           shares[[length(shares) + 1L]] <- .allocation_share(axis, which(active))
         }

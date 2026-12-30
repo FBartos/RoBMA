@@ -322,7 +322,10 @@
   if (single) nodes <- list(nodes)
   for (i in seq_along(nodes)) {
     node <- nodes[[i]]
-    if (!is.null(node$terms) && !is.character(node$terms)) .invalid("Name the terms of an allocation in a character vector.")
+    if (!is.null(node$terms)) {
+      if (!is.character(node$terms) || !is.null(dim(node$terms))) .invalid("Name the terms of an allocation in a character vector.")
+      nodes[[i]]$terms <- setNames(as.vector(node$terms), names(node$terms))
+    }
     if (is.null(node$sd_source)) next
     if (!inherits(node$sd_source,"bt_sd_source") || !is.null(node$parent) ||
         !is.null(allocation_source) || length(sources) || !is.null(settings$sd) ||

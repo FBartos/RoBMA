@@ -412,12 +412,43 @@
       sd <- .point_state(a, definition$sd)
       # A complete split has the fixed variance of its root if all paths have the same multiplier.
       multipliers <- vapply(tree$path[blocks$all], function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
-      complete <- setequal(blocks$own, blocks$all) && length(unique(multipliers)) == 1L
+      complete <- is.null(a$scale) && setequal(blocks$own, blocks$all) && length(unique(multipliers)) == 1L
       if (complete) for (key in blocks$all) complete <- complete & .block_active(a, key)
       atom <- !include | !is.na(sd) & (sd == 0 | complete)
     }
   }
   list(included = include, atom = atom, defined = defined)
+}
+
+# The range of the SD or variance of a quantity of an allocation tree.
+.selector_bounds <- function(a, parameter, definition) {
+  if (definition$proportion) return(c(0, 1))
+  if (!is.null(a$scale)) return(c(0, Inf))
+  tree <- .allocation_axis(a)
+  blocks <- .selector_blocks(tree, definition)
+  multipliers <- vapply(tree$path[blocks$own], function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
+  laws <- Filter(Negate(is.null), list(a$priors[[definition$sd]], a$nulls[[definition$sd]]))
+  whole <- setequal(blocks$own, blocks$all) && !any(nzchar(unlist(lapply(tree$axes, `[[`, "gates"))))
+  bounds <- c(if (whole) min(vapply(laws, `[[`, 0, "lower")) * sqrt(min(multipliers)) else 0,
+              max(vapply(laws, `[[`, 0, "upper")) * sqrt(max(multipliers)))
+  if (grepl("(^|: )tau2", parameter)) bounds^2 else bounds
+}
+
+# The draws of a quantity of an allocation tree.
+.selector_display <- function(a, parameter, definition, standardized) {
+  value <- .random_quantities(a, standardized)
+  value <- if (parameter %in% colnames(value)) value[, parameter] else {
+    blocks <- .selector_blocks(.allocation_axis(a), definition)
+    variances <- .block_variances(a, .intercept_scales(a, standardized))
+    colnames(variances) <- names(a$mv$blocks)
+    own <- rowSums(variances[, blocks$own, drop = FALSE])
+    total <- rowSums(variances[, blocks$all, drop = FALSE])
+    if (definition$proportion) ifelse(total == 0, NA_real_, own / total) else if (grepl("(^|: )tau2", parameter)) own else sqrt(own)
+  }
+  state <- .allocation_state(a, parameter)
+  list(values = matrix(value, ncol = 1L, dimnames = list(NULL, parameter)), labels = parameter,
+       atom = matrix(state$atom, ncol = 1L), included = matrix(state$included, ncol = 1L),
+       defined = state$defined & !is.na(value), bounds = list(.selector_bounds(a, parameter, definition)))
 }
 
 .component_display <- function(a, parameter, standardized) {
@@ -450,20 +481,7 @@
   }
   selector <- .allocation_axis(a)$selectors[[parameter]]
   if (!is.null(selector)) {
-    value <- .random_quantities(a, standardized)
-    value <- if (parameter %in% colnames(value)) value[, parameter, drop = FALSE] else {
-      blocks <- .selector_blocks(.allocation_axis(a), selector)
-      variances <- .block_variances(a, .prediction_scales(a))
-      colnames(variances) <- keys
-      own <- rowSums(variances[, blocks$own, drop = FALSE])
-      total <- rowSums(variances[, blocks$all, drop = FALSE])
-      x <- if (selector$proportion) ifelse(total == 0, NA_real_, own / total) else if (grepl("(^|: )tau2", parameter)) own else sqrt(own)
-      matrix(x, ncol = 1L, dimnames = list(NULL, parameter))
-    }
-    state <- .allocation_state(a, parameter)
-    return(list(values = value, labels = parameter, atom = matrix(state$atom, ncol = 1L),
-                included = matrix(state$included, ncol = 1L), defined = state$defined & !is.na(value[, 1L]),
-                bounds = list(c(0, if (selector$proportion) 1 else Inf))))
+    return(.selector_display(a, parameter, selector, standardized))
   }
   zero <- fixed <- active <- matrix(FALSE, n, length(roots))
   for (j in seq_along(roots)) {
@@ -613,6 +631,8 @@
   if (!is.null(a$component_scale)) return(.component_display(a, parameter, standardized))
   coordinates <- .cluster_variances(a, .random_quantities(a, standardized))
   parameter <- .random_column(a, parameter, colnames(coordinates))
+  selector <- .allocation_axis(a)$selectors[[parameter]]
+  if (!is.null(selector) && !parameter %in% colnames(coordinates)) return(.selector_display(a, parameter, selector, standardized))
   .plot_require(parameter %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
   value <- coordinates[, parameter, drop = FALSE]
   defined <- !is.na(value[, 1L])
@@ -627,7 +647,8 @@
   multiplier <- ref$family == "multiplier"
   total_correlation <- ref$family == "correlation_total"
   correlation <- total_correlation || ref$family == "correlation"
-  limit <- if (proportion || total_correlation) c(0, 1) else if (correlation) c(-1, 1) else c(0, Inf)
+  limit <- if (proportion || total_correlation) c(0, 1) else if (correlation) c(-1, 1) else
+    if (is.null(selector)) c(0, Inf) else .selector_bounds(a, parameter, selector)
   if (!is.null(a$scale) && any(fixed & !zero) && !proportion && !correlation && !multiplier) {
     atom <- fixed <- zero | fixed & .fixed_origin(a, a$scale, standardized)
   }

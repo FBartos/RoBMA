@@ -132,6 +132,19 @@ test_that("separate allocations report the realized variances of their blocks", 
   }
   share <- .component_display(.analysis(fit), "pool: tau2_prop(branch)", TRUE)$values
   expect_equal(as.numeric(share), 1 - as.numeric(draws[, "pool: tau2_prop(site)"]))
+  # The child doubles the variance of its branch, so the total is between those of its two scale paths.
+  range_of <- function(fit, parameter) range(prepare_plot(fit, "posterior", parameter = parameter)$payload$curves$x)
+  inside <- function(x, bounds) expect_true(all(x >= bounds[1] - 1e-8 & x <= bounds[2] + 1e-8))
+  inside(range_of(fit, "pool: tau_total"), c(.4, .4 * sqrt(2)))
+  inside(range_of(fit, "pool: tau2_total"), c(.16, .32))
+  # The same names in the only allocation of a model
+  single <- multivariate(V = V, random = random[-3L], prior_heterogeneity = prior_random(allocation = nested))
+  draws_single <- unclass(posterior::as_draws_matrix(single))
+  a <- .analysis(single)
+  expect_equal(as.numeric(.random_display(a, "pool: tau2_prop(branch)", TRUE)$values), 1 - as.numeric(draws_single[, "tau2_prop(site)"]))
+  for (parameter in c("pool: tau_total", "tau_total")) inside(range_of(single, parameter), c(.4, .4 * sqrt(2)))
+  for (parameter in c("pool: tau2_prop(site)", "pool: tau2_prop(branch)", "tau2_prop(branch)")) inside(range_of(single, parameter), c(0, 1))
+  expect_error(hypothesis(single, "pool: tau2_prop(site) > 0.45"), "different scale paths", class = "BayesTools_hypothesis_unavailable")
   # The largest SD of a leaf of the child includes its multiplier.
   expect_output(print_prior(fit, "tau(study)"), "0.57 * sqrt of", fixed = TRUE)
   panels <- list(prepare_plot(fit, "prior", parameter = "tau(study)")$payload,
@@ -145,6 +158,8 @@ test_that("separate allocations report the realized variances of their blocks", 
   spikes <- prepare_plot(fit, "posterior", parameter = "pool: tau_total")$payload$spikes
   expect_equal(spikes$x, .4)
   expect_equal(spikes$mass, mean(unclass(posterior::as_draws_matrix(fit))[, "tau(study)"] > 0))
+  inside(range_of(fit, "pool: tau_total"), c(0, .4))
+  inside(range_of(fit, "pool: tau2_total"), c(0, .16))
 
   # A gated allocation of a single block has its SD, and no share.
   gated <- random_variance_allocation("pool", terms = "study", sd = half, inclusion = list(study = .5))
@@ -177,12 +192,22 @@ test_that("separate allocations report the realized variances of their blocks", 
   expect_match(text, "tau_common ~ Spike(0.3)", fixed = TRUE)
   expect_match(text, "tau(x) = tau_common * sqrt(2 * w[2])", fixed = TRUE)
 
+  # A correlation is a linear map of the beta prior of its partial correlation.
+  correlated <- multivariate(V = V, random = ~ 1 + x + se | study, only_priors = TRUE)
+  expect_output(print_prior(correlated, "rho(intercept,x)"), "-1 + 2 * Beta(", fixed = TRUE)
+
   # An allocation without terms leaves out the block that has an allocation of its coefficients.
   prior_of <- function(...) multivariate(V = V, random = slopes, prior_heterogeneity = prior_random(...), only_priors = TRUE)
   open <- prior_of(allocation = list(random_variance_allocation("rest", sd = half), within("a", "study", .2)), site = random_block(sd = half))
   expect_match(paste(utils::capture.output(print_prior(open, "random")), collapse = "\n"), "tau_common ~ Spike(0.2)", fixed = TRUE)
   expect_error(prior_of(allocation = list(random_variance_allocation("a", terms = list("study"), sd = half, target = "sd_component")), sd = half),
                "character vector", class = "RoBMA_input_error")
+  # Attributes do not change the block of an allocation, and 'total' is taken.
+  target <- stats::na.omit(c("study", NA))
+  expect_error(prior_of(allocation = list(random_variance_allocation("a", terms = target, sd = half, target = "sd_component")),
+                        study = random_block(terms = list(x = half)), sd = half), "both an allocation and SD priors", class = "RoBMA_input_error")
+  expect_error(prior_of(allocation = random_variance_allocation("total", terms = c("study", "site"), sd = half), sd = half),
+               "Choose another name", class = "RoBMA_input_error")
   for (sd in list(.2, NULL)) {
     split <- random_variance_allocation("a", terms = "study", sd = if (!is.null(sd)) point(sd), target = "sd_component", scale = "mean_variance")
     expect_error(prior_of(allocation = list(split, within("b", "site", .3)), sd = half, study = random_block(terms = list(x = half))),

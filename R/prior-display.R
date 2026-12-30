@@ -1205,8 +1205,11 @@ plot_prior <- function(x, ...) UseMethod("plot_prior")
   }
   if (!inherits(x, "bt_law") &&
       x$distribution %in% c("bt_linear", "integrated", "beta_product_scale", "scale_shift", "mapped", "product", "rotation", "direction")) {
-    factor <- if (identical(x$distribution, "mapped") && x$multiplier != 1) paste0(.fmt_prior_num(x$multiplier, digits), " * ")
-    return(paste0(factor, x$label))
+    if (!identical(x$distribution, "mapped")) return(x$label)
+    offset <- if (x$offset != 0) paste0(.fmt_prior_num(x$offset, digits), if (x$multiplier < 0) " - " else " + ")
+    size <- if (is.null(offset)) x$multiplier else abs(x$multiplier)
+    factor <- if (size != 1) paste0(.fmt_prior_num(size, digits), " * ")
+    return(paste0(offset, factor, x$label))
   }
   if (inherits(x, "bt_law")) {
     return(BayesTools::bt_law_info(x, digits = as.integer(digits), show_contrast = show_contrast)$label)

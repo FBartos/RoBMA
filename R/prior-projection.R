@@ -823,9 +823,11 @@
   singular_upper <- if (multiplier > 0 && type %in% c("sqrt", "square", "affine", "exp", "log")) {
     isTRUE(law$singular_upper)
   } else FALSE
+  inner <- .prior_label(law)
+  if (grepl(" * ", inner, fixed = TRUE)) inner <- paste0("(", inner, ")")
   list(distribution = "mapped", law = law, type = type, multiplier = multiplier, offset = offset,
        singular = singular, singular_upper = singular_upper,
-       lower = min(limits), upper = max(limits), label = paste(type, "of", .prior_label(law)))
+       lower = min(limits), upper = max(limits), label = if (type == "affine") inner else paste(type, "of", inner))
 }
 
 .mapped_density <- function(law, x) {
