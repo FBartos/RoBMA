@@ -3,6 +3,7 @@
 
 // Gauss-Hermite rules for a standard Normal, from the Jacobi recurrence
 // in R/paired.R. The first column holds nodes and the second probabilities.
+// See §.hermite_rule()§ in R/paired.R for all six rules before the log offset.
 inline constexpr double gh9[][2]={
   {4.5127458633997843,2.2345844007746214e-05},
   {3.2054290028564711,0.002789141321231748},
