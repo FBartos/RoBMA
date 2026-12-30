@@ -48,19 +48,21 @@ The fitted locations are averaged on the analysis scale before
 conversion. Each retained estimate has equal weight, even in a weighted
 analysis or when several estimates come from the same study. Factor levels
 therefore enter in their observed proportions. The average includes the
-expanded interaction columns. Without moderators the bias-adjusted result
-is the intercept. An average design can combine levels that never occur together.
-For a particular covariate profile use \code{\link[=predict.brma]{predict.brma()}}.
+expanded interaction columns. Without moderators the bias-adjusted result is
+the intercept. An average design can combine levels that never occur
+together. For a particular covariate profile use \code{\link[=predict.brma]{predict.brma()}}.
 
 The predictive interval for one new true effect inverts the normal mixture
 over posterior draws. Each draw uses its average location and mean study SD.
-With a random formula it uses the total SD at the average coefficient design,
-including covariance cross terms. Zero SDs contribute point masses. The
-conversion also applies to the predictive quantiles. The \code{PI_} columns
+With a random formula it uses the total SD at the average coefficient
+design, including covariance cross terms. Zero SDs contribute point masses.
+The conversion also applies to the predictive quantiles. The \code{PI_} columns
 in the summary use equal weight per retained draw and require no simulation.
 They describe a new true effect at that same design, without sampling error.
 They do not describe the distribution obtained by picking a study design at
-random. Use this composite only if it has a meaningful interpretation.
+random. Use this composite only if it has a meaningful interpretation. For a
+known between-group covariance, the pooled prediction uses a unit
+multiplier. The SD is the one requested by \code{pooled_heterogeneity(object, component = "total")}.
 }
 \examples{
 \dontrun{

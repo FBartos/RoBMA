@@ -93,12 +93,12 @@
 #' Supply one loading row per original estimate before subsetting. The analysis
 #' constructs the covariance matrix and selects the retained rows on both axes.
 #' The resulting sampling variances must be positive for fitting. Overlap
-#' between samples or a shared control arm can induce nonzero loadings on
-#' the same column. The covariance of two different rows is the inner
-#' product of their loading vectors. A list of square matrices supplied
-#' directly as `V` instead places them in order along the diagonal, with
-#' zero covariance between blocks. For new
-#' sampling-dependent predictions, align `V_new` with the rows of `newdata`.
+#' between samples or a shared control arm can induce nonzero loadings on the
+#' same column. The covariance of two different rows is the inner product of
+#' their loading vectors. A list of square matrices supplied directly as `V`
+#' instead places them in order along the diagonal, with zero covariance
+#' between blocks. For new sampling-dependent predictions, align `V_new` with
+#' the rows of `newdata`.
 #'
 #' @param diagonal Nonempty numeric vector of finite, nonnegative residual
 #' sampling variances.
@@ -128,13 +128,13 @@ known_v_factor <- function(diagonal, loading) {
 #'
 #' @description Create an empirical prior for an effect or heterogeneity.
 #'
-#' @details The van Erp prior on the heterogeneity SD is inverse gamma
-#' with shape 1 and scale 0.15. The Oosterwijk prior is a Student t with
-#' location 0.35, scale 0.102 and three degrees of freedom, truncated
-#' below at zero. For medicine, choose `"Cochrane"` or a subfield. Effect
-#' priors are centered Student t laws. Heterogeneity priors are inverse
-#' gamma except for risk differences, which use a normal law truncated
-#' below at zero. Missing calibrations raise `BayesTools_informed_unavailable`.
+#' @details The van Erp prior on the heterogeneity SD is inverse gamma with
+#' shape 1 and scale 0.15. The Oosterwijk prior is a Student t with location
+#' 0.35, scale 0.102 and three degrees of freedom, truncated below at zero. For
+#' medicine, choose `"Cochrane"` or a subfield. Effect priors are centered
+#' Student t laws. Heterogeneity priors are inverse gamma except for risk
+#' differences, which use a normal law truncated below at zero. Missing
+#' calibrations raise `BayesTools_informed_unavailable`.
 #'
 #' Further details can be found in
 #' \insertCite{erp2017estimates;textual}{RoBMA},
@@ -370,34 +370,34 @@ known_v_factor <- function(diagonal, loading) {
 #' total effect from its allocation across ordered-level increments.
 #'
 #' @details In a fitted model, the total sets the direction and size of the
-#' change. The nonnegative shares divide that change among successive increments.
-#' With K levels, cumulative coding has K - 1 increments. Cumulative level
-#' coding has K increments and the total is the last level's effect relative
-#' to the baseline preceding the first level.
+#' change. The nonnegative shares divide that change among successive
+#' increments. With K levels, cumulative coding has K - 1 increments.
+#' Cumulative level coding has K increments and the total is the last level's
+#' effect relative to the baseline preceding the first level.
 #'
 #' In an interaction of ordered factors, each slice has one total and a
-#' separate allocation per ordered factor. Multiply the total by the product
-#' of the corresponding shares to obtain an increment coefficient. Other
-#' factors in a mixed interaction keep their own coding. A contrast needing
-#' partial allocations from several ordered factors can be unavailable for
-#' prior projection even when the term can be fitted.
+#' separate allocation per ordered factor. Multiply the total by the product of
+#' the corresponding shares to obtain an increment coefficient. Other factors
+#' in a mixed interaction keep their own coding. A contrast needing partial
+#' allocations from several ordered factors can be unavailable for prior
+#' projection even when the term can be fitted.
 #'
 #' @param total Proper scalar prior for the total change.
 #'
 #' @param allocation Fixed nonnegative shares summing to one, a Dirichlet prior
 #' or `list(alpha = ...)` with positive concentrations. The default uses a flat
 #' Dirichlet allocation with dimension determined by the term. For multiple
-#' ordered factors use a list named by factor, for example
-#' `list(a = c(.4, .6), b = list(alpha = c(2, 1)))` for two three-level
-#' factors with cumulative coding.
+#' ordered factors use a list named by factor, for example `list(a = c(.4, .6),
+#' b = list(alpha = c(2, 1)))` for two three-level factors with cumulative
+#' coding.
 #'
 #' @param contrast With `"cumulative"` the first level is zero and the total is
 #' the first-to-last difference. With `"cumulative_levels"` the first level also
 #' receives an increment from a zero baseline.
 #'
 #' @param id Optional identifier for sharing compatible allocations across
-#' terms. For several ordered factors supply a named character vector,
-#' such as `c(a = "first", b = "second")`. Each total keeps its own prior.
+#' terms. For several ordered factors supply a named character vector, such as
+#' `c(a = "first", b = "second")`. Each total keeps its own prior.
 #'
 #' @param prior_weights Positive prior model weight.
 #'

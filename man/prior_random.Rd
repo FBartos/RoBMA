@@ -105,17 +105,17 @@ two routes cannot be combined.}
 choice unless overridden. Options include \code{"auto"}, \code{"noncentered"},
 \code{"centered"} and \code{"mean_centered"}. Availability depends on the fitted
 structure. For Gaussian models without selection, an explicit sampling
-request needs nonsingular sampling errors. Centered coefficients require
-a strictly positive active SD.}
+request needs nonsingular sampling errors. Centered coefficients require a
+strictly positive active SD.}
 
 \item{terms}{In \code{random_block()}, a named list of SD priors or
-\code{random_block(sd = ...)} declarations. Name each entry by its fitted
-term (such as \code{intercept} or \code{x}) or coefficient. A coefficient override
-takes precedence over the term prior, which in turn overrides the block
-default. Supply a default or cover all SDs. For a common SD shared by
-several coefficients, use \code{sd}. In \code{random_variance_allocation()}, supply
-a character vector of target names. A block allocation with \code{NULL} terms
-can take the remaining blocks.}
+\code{random_block(sd = ...)} declarations. Name each entry by its fitted term
+(such as \code{intercept} or \code{x}) or coefficient. A coefficient override takes
+precedence over the term prior, which in turn overrides the block default.
+Supply a default or cover all SDs. For a common SD shared by several
+coefficients, use \code{sd}. In \code{random_variance_allocation()}, supply a
+character vector of target names. A block allocation with \code{NULL} terms can
+take the remaining blocks.}
 
 \item{contrasts}{A contrast name or a named vector for random-coefficient
 factors. Index families do not accept contrasts.}
@@ -142,12 +142,12 @@ an earlier named allocation. A child allocation must not specify \code{sd} or
 \code{sd_child = sd_parent * sqrt(K * w)} and is available only for
 \code{target = "sd_component"}.}
 
-\item{inclusion}{An optional named list of probabilities or probability priors. For a
-block allocation, each named component receives an independent Bernoulli
-inclusion gate.}
+\item{inclusion}{An optional named list of probabilities or probability
+priors. For a block allocation, each named component receives an independent
+Bernoulli inclusion gate.}
 
-\item{gate_action}{Use \code{"remove"}. RoBMA rejects \code{"redistribute"}
-with \code{RoBMA_prior_gate_action}.}
+\item{gate_action}{Use \code{"remove"}. RoBMA rejects \code{"redistribute"} with
+\code{RoBMA_prior_gate_action}.}
 
 \item{display_name}{Display label of the allocation. Defaults to its name.}
 
@@ -209,28 +209,39 @@ covariance family. Use \code{prior_random()} for shared settings and
 \code{random_block()} to override them for named blocks.
 }
 \details{
-For one coefficient per factor level, combine \code{us(0 + group | study)}
-with \code{contrasts = c(group = "independent")} in the study block. Use \code{diag} for
-uncorrelated coefficients. Index structures such as \code{hcs} and \code{ar} take index
-columns without contrast overrides.
+For one coefficient per factor level, combine \code{us(0 + group | study)} with \code{contrasts = c(group = "independent")} in the study block. Use
+\code{diag} for uncorrelated coefficients. Index structures such as \code{hcs} and
+\code{ar} take index columns without contrast overrides. Plain \code{|} selects \code{us}
+and \code{||} selects \code{diag}. The formula aliases \code{un} and \code{ar1} resolve to \code{us}
+and \code{ar}. Block contrast settings override the shared coding for the
+selected factors. The index structures \code{cs} and \code{hcs} can use several
+distinct index columns. The autoregressive structures use one. An index
+needs at least two levels, and \code{car} requires distinct finite numeric
+positions.
+
+To check the resolved block names and completed priors before fitting, use
+\code{only_priors = TRUE} and call \code{print_prior(x, parameter = "random")} on the
+result.
 
 A correlation-only declaration leaves the default heterogeneity scale in
-place. SD priors specified inside \code{prior_random()} keep their stated
-scale when the analysis rescales its default priors. A block-specific
-SD overrides the global default. Independent blocks draw separate SDs
-even when they use the same prior. To specify scales, choose one source
-per scale. A root allocation
-divides a variance among blocks or components. A child allocation inherits one
-parent component. With inclusion gates, a closed component contributes zero
-and the remaining components keep their assigned variance. Shares of realized
-variance are undefined when total variance is zero. See
-\code{\link[=summary_heterogeneity]{summary_heterogeneity()}} for the allocation summaries.
+place. SD priors specified inside \code{prior_random()} keep their stated scale
+when the analysis rescales its default priors. A block-specific SD overrides
+the global default. Independent blocks draw separate SDs even when they use
+the same prior. To specify scales, choose one source per scale. A root
+allocation divides a variance among blocks or components. A child allocation
+inherits one parent component. With inclusion gates, a closed component
+contributes zero and the remaining components keep their assigned variance.
+For example, if the two weights are 0.4 and 0.6 and only the first component
+is included, the realized total variance is 0.4 times the parent variance.
+The first component then has realized proportion one, provided that variance
+is positive. Shares of realized variance are undefined when total variance
+is zero. See \code{\link[=summary_heterogeneity]{summary_heterogeneity()}} for the allocation summaries.
 
-Several root allocations can cover disjoint sets of blocks. Blocks
-outside those sets can have their own SDs. A block cannot receive both
-an allocated SD and a separate SD prior. A within-block allocation
-divides variance among the SDs of a single heterogeneous block, for
-example the intercept and slope in \code{us(1 + x | study)}.
+Several root allocations can cover disjoint sets of blocks. Blocks outside
+those sets can have their own SDs. A block cannot receive both an allocated
+SD and a separate SD prior. A within-block allocation divides variance among
+the SDs of a single heterogeneous block, for example the intercept and slope
+in \code{us(1 + x | study)}.
 
 Monitoring applies to sampled quantities. Integrated effects need not have
 stored draws. Prediction for unseen grouping levels follows the declared
@@ -245,8 +256,11 @@ at unseen grouping levels.
 With total variance allocation, each active block receives its assigned
 fraction of the parent variance. Mean variance allocation across K SD
 components multiplies each fraction by K. Equal shares then reproduce the
-common SD for every component. \code{\link[=as_draws.brma]{as_draws.brma()}} distinguishes variance shares
-and multipliers when the parent variance is zero.
+common SD for every component. For mean variance allocation the variance
+multiplier \code{tau2_mult(j)} is K times the assigned weight and the SD
+multiplier \code{tau_mult(j)} is its square root. These multipliers remain
+defined when the common scale is zero. \code{\link[=as_draws.brma]{as_draws.brma()}} distinguishes
+variance shares and multipliers when the parent variance is zero.
 }
 \examples{
 sd_prior <- prior(

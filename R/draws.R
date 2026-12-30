@@ -108,48 +108,55 @@
 #' parameter and chain order and the model indicators.
 #'
 #' @details Random component switches are Bernoulli indicators (zero or one).
-#' Internal allocation sticks and partial correlations require include_auxiliary.
-#' For an independent Gaussian intercept block with diagonal sampling covariance,
-#' the standardized group effects are actual conditional Normal draws retained
-#' with the same posterior row. Their conditional law includes all observed rows
-#' of that group. They are integrated out in the marginal likelihood. For two
-#' multivariate variance components the latent allocation rho is missing where
-#' its parent variance is absent or a switch disables a component. Use the
-#' component variance proportions for the allocation after switching. Scalar
-#' prior mixtures use branch indices starting at one. The coefficients of a
-#' factor have separate branches, and the indicator of the factor records its
-#' inclusion. When a scale-regression intercept is excluded its logarithm is
-#' missing.
+#' For an ordinary binary inclusion gate the state index is one for exclusion
+#' and two for inclusion. The publication indicator identifies the sampled
+#' branch. Internal allocation sticks and partial correlations require
+#' `include_auxiliary = TRUE`. For a single independent Gaussian intercept
+#' block with diagonal sampling covariance, no selection and latent monitoring
+#' enabled, the standardized group effects are actual conditional Normal draws
+#' retained with the same posterior row. Their conditional law includes all
+#' observed rows of that group. They are integrated out in the marginal
+#' likelihood. For two multivariate variance components the latent allocation
+#' rho is missing where its parent variance is absent or a switch disables a
+#' component. Use the component variance proportions for the allocation after
+#' switching. Scalar prior mixtures use branch indices starting at one. The
+#' coefficients of a factor have separate branches, and the indicator of the
+#' factor records its inclusion. When a scale-regression intercept is excluded
+#' its logarithm is missing.
 #'
 #' Chain-major storage places all iterations of one chain before those of the
 #' next. The array axes are iteration, chain and variable.
 #'
-#' When centered predictors imply an intercept that the formula omits, the draws
-#' in original units include it as \code{mu_intercept}. When a model has no
-#' coefficients in original units, the fitted ones are returned with a warning.
-#' Ordered predictors expose signed totals on the requested scale and the sampled
+#' When centered predictors imply an intercept that the formula omits, the
+#' draws in original units include it as \code{mu_intercept}. When a formula
+#' cannot be represented in original units, the affected coefficients remain on
+#' the fitted scale with a `RoBMA_original_scale_unavailable` warning. Ordered
+#' predictors expose signed totals on the requested scale and the sampled
 #' simplex shares of the fitted scale. In an interaction with a centered
-#' predictor, the shares do not divide the total in original units. Shares remain
-#' defined when the total is zero. Fixed allocations do not create sampled
-#' shares. Use \code{include_auxiliary = TRUE} to retain the underlying
-#' increments and monitored coordinates. With a scale formula, the standard
-#' deviations, variances and variance shares of formula random effects are those
-#' at the scale intercept, as in \code{\link{summary_heterogeneity}}. Use
-#' \code{\link{pooled_heterogeneity}} for the average over the sample.
-#' Correlation and variance-share columns for formula random effects can contain
-#' \code{NA} when the relevant variance is zero. Summarize them on defined rows.
-#' A continuous random slope exposes its variance share by default. Indexed
-#' levels expose variance multipliers. Auxiliary exports add the remaining
-#' shares, multipliers, absolute variances, and sampled latent coordinates when
-#' present. Integrating out a latent effect does not create a posterior monitor
-#' for it. To obtain fitted conditional draws use \code{predict(type =
-#' "estimate", conditioning_depth = "estimate")}. Use \code{as_draws_rvars()} to
-#' group indexed variables into random vectors. For one ordered factor, labeled allocation shares remain
-#' separate scalar variables. In interactions with several ordered factors,
-#' the allocation name includes the factor, for example
-#' `mu_a__xXx__b_ordered_allocation_a[2]`. The random-vector conversion can
-#' interpret these labels as indices, leaving gaps for unrepresented levels.
-#' Use `as_draws_matrix()` to preserve exactly the available columns.
+#' predictor, the shares do not divide the total in original units. Shares
+#' remain defined when the total is zero. Fixed allocations do not create
+#' sampled shares. If an ordered parameter name collides with an existing draw
+#' column, the layout raises `RoBMA_ordered_draws_conflict`. Rename the
+#' conflicting predictor. Use \code{include_auxiliary = TRUE} to retain the
+#' underlying increments and monitored coordinates. With a scale formula, the
+#' standard deviations, variances and variance shares of formula random effects
+#' are those at the scale intercept, as in \code{\link{summary_heterogeneity}}.
+#' Use \code{\link{pooled_heterogeneity}} for the average over the sample.
+#' Correlation and variance-share columns for formula random effects can
+#' contain \code{NA} when the relevant variance is zero. Summarize them on
+#' defined rows. A continuous random slope exposes its variance share by
+#' default. Indexed levels expose variance multipliers. Auxiliary exports add
+#' the remaining shares, multipliers, absolute variances, and sampled latent
+#' coordinates when present. Integrating out a latent effect does not create a
+#' posterior monitor for it. To obtain fitted conditional draws use
+#' \code{predict(type = "estimate", conditioning_depth = "estimate")}. Use
+#' \code{as_draws_rvars()} to group indexed variables into random vectors. For
+#' one ordered factor, labeled allocation shares remain separate scalar
+#' variables. In interactions with several ordered factors, the allocation name
+#' includes the factor, for example `mu_a__xXx__b_ordered_allocation_a[2]`. The
+#' random-vector conversion can interpret these labels as indices, leaving gaps
+#' for unrepresented levels. Use `as_draws_matrix()` to preserve exactly the
+#' available columns.
 #'
 #' Use `as_draws_matrix()` for one row per draw, `as_draws_df()` for explicit
 #' chain and iteration indices, and `as_draws_list()` for per-chain lists. A
@@ -168,11 +175,13 @@
 #' deviations with a scale formula are those at the intercept of the same scale.
 #'
 #' @param conditional Set the draws of each coefficient, standard deviation,
-#' correlation, variance share and bias parameter to \code{NA} where its term is
-#' not included, as summarized by \code{summary(x, conditional = TRUE)}. The
-#' chains keep their length. Model inclusion indicators and the sampled
-#' coordinates that \code{include_auxiliary = TRUE} adds stay complete. Available
-#' for model-averaged analyses.
+#' correlation, variance share and bias parameter to \code{NA} where its term
+#' is not included, as summarized by \code{summary(x, conditional = TRUE)}. The
+#' chains keep their length. The inclusion filter leaves model indicators and
+#' auxiliary sampled coordinates intact. Undefined correlations can still be
+#' missing. For PET and PEESE the event selects their own branch. For selection
+#' weights it selects the weight-function branches. Available for
+#' model-averaged analyses.
 #'
 #' @param ... Additional arguments passed to the corresponding \pkg{posterior}
 #' conversion.
@@ -426,10 +435,10 @@ as.data.frame.brma_samples <- function(x, row.names = NULL, optional = FALSE, ..
 #' \code{PI_} identifies an interval of the corresponding predictive law when
 #' available. Missing interval columns at a leaf are returned as numeric
 #' \code{NA} in a combined table. Nested component names use a slash separator.
-#' When intervals are stored at fixed probabilities, request those probabilities
-#' or recompute the prediction. For stored predictive draws, quantiles are
-#' computed from those draws. For a stored normal mixture, the summary
-#' inverts its distribution at the requested probabilities.
+#' When intervals are stored at fixed probabilities, request those
+#' probabilities or recompute the prediction. For stored predictive draws,
+#' quantiles are computed from those draws. For a stored normal mixture, the
+#' summary inverts its distribution at the requested probabilities.
 #'
 #' @param object A `brma_samples` matrix.
 #'
@@ -439,7 +448,8 @@ as.data.frame.brma_samples <- function(x, row.names = NULL, optional = FALSE, ..
 #' @param ... Unused.
 #'
 #' @return A `summary.brma_samples` data frame with `component`, `parameter`,
-#' `Mean`, `SD`, `CI_` and any `PI_` columns. The `title` attribute is retained.
+#' `Mean`, `SD`, `CI_` and any `PI_` columns. The `title` attribute is
+#' retained.
 #'
 #' @seealso [as.data.frame.brma_samples()], [as_draws.brma_samples()]
 #' @method summary brma_samples

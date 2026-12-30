@@ -50,19 +50,18 @@ measures of heterogeneity (I^2, H^2) for a fitted brma object.
 }
 \details{
 Under location-scale models, \code{summary_heterogeneity()} reports
-the baseline heterogeneity matching
-\code{exp(intercept)} in \code{Scale} (while \code{pooled_heterogeneity()}
-reports the observed-sample average). The reference uses zero on the
-original continuous predictor scales and the fitted factor contrasts when
-the intercept can be recovered. A footnote identifies a fitted-scale
-intercept when back-transformation is unavailable or overflows.
-For models without scale predictors,
+the baseline heterogeneity matching \code{exp(intercept)} in \code{Scale}
+(while \code{pooled_heterogeneity()} reports the observed-sample average).
+The reference uses zero on the original continuous predictor scales and the
+fitted factor contrasts when the intercept can be recovered. A footnote
+identifies a fitted-scale intercept when back-transformation is unavailable
+or overflows. For models without scale predictors,
 \code{summary_heterogeneity()} reports the root mean square SD and mean
 variance across rows.
 
 A heterogeneity summary reports fitted variance shares or level-specific SDs
-and the correlations of the fitted structure. For indicator levels with
-no observed rows, the SD calculation uses the mean squared scale over all
+and the correlations of the fitted structure. For indicator levels with no
+observed rows, the SD calculation uses the mean squared scale over all
 retained rows. With several components, the first table summarizes total
 variance and its allocation. A structured total without scale predictors
 uses the mean row variance at the observed designs, in contrast to the
@@ -71,14 +70,14 @@ sampled models. Where a measure is undefined at zero variance, the table
 notes how many draws were omitted for that measure.
 
 I-squared is reported as a percentage. Dedicated cluster fits split
-heterogeneity into within- and between-cluster contributions.
-The relative heterogeneity measures use the typical sampling variance of the
-fitted location design. This variance is the residual degrees of freedom
-divided by the trace of the residual precision matrix computed with
-inverse sampling variances, without case weights. The relative measures
-are omitted for a saturated design, invalid sampling SEs or any fit with
-a sampling covariance matrix, including diagonal \code{V}. The selected PET or PEESE branch determines the
-regression column of a model-averaged draw.
+heterogeneity into within- and between-cluster contributions. The relative
+heterogeneity measures use the typical sampling variance of the fitted
+location design. This variance is the residual degrees of freedom divided by
+the trace of the residual precision matrix computed with inverse sampling
+variances, without case weights. The relative measures are omitted for a
+saturated design, invalid sampling SEs or any fit with a sampling covariance
+matrix, including diagonal \code{V}. The selected PET or PEESE branch determines
+the regression column of a model-averaged draw.
 
 The \code{tau} and \code{tau2} rows are standard deviation and variance. In a dedicated
 cluster fit, \code{rho} is the between-cluster fraction of heterogeneity variance.

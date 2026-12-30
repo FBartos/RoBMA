@@ -40,14 +40,14 @@ draw.
 For a random formula with heterogeneous coefficients, the default
 pooled SD is the common scale anchor. To obtain the SD at the average
 coefficient design, including all covariance cross terms, request
-\code{component = "total"}. Pooled predictive intervals use this latter scale.
-Each retained row counts once, regardless of study membership, case
-weight or precision. For the total, average each block's SD and each
-column of its coefficient design separately before computing the variance.
-Sum the resulting block variances and take the square root. This can differ
-from averaging the row-specific marginal SDs.
-Known between-group covariance scales the observed rows only. For the scale
-intercept or the root mean square SD, see \code{\link[=summary_heterogeneity]{summary_heterogeneity()}}.
+\code{component = "total"}. Pooled predictive intervals use this latter
+scale. Each retained row counts once, regardless of study membership, case
+weight or precision. For the total, average each block's SD and each column
+of its coefficient design separately before computing the variance. Sum the
+resulting block variances and take the square root. This can differ from
+averaging the row-specific marginal SDs. Known between-group covariance
+scales the observed rows only. For the scale intercept or the root mean
+square SD, see \code{\link[=summary_heterogeneity]{summary_heterogeneity()}}.
 }
 \examples{
 \dontrun{

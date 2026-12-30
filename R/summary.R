@@ -1084,21 +1084,22 @@ coef.brma <- function(object, ...) {
 #' and selection-weight estimates use their respective mechanisms. A single
 #' two-sided weight function reports its two-sided p-value intervals once each.
 #' Model-averaged weights use the common one-sided p-value grid. Empty events
-#' give missing estimates. The default estimates average over sampled models, including any
-#' point mass under exclusion. Undefined variance quantities use only
-#' draws where they are defined. A conditional table can therefore use a
-#' different set of draws for each term. The model probabilities use the declared independent gates and the
-#' mutually exclusive publication bias branches.
+#' give missing estimates. The default estimates average over sampled models,
+#' including any point mass under exclusion. Undefined variance quantities use
+#' only draws where they are defined. A conditional table can therefore use a
+#' different set of draws for each term. The model probabilities use the
+#' declared independent gates and the mutually exclusive publication bias
+#' branches.
 #'
-#' The inclusion Bayes factor divides posterior odds by prior odds. When all draws agree on the state and at least two draws
-#' are available, the table reports a bound using one draw in the opposite
-#' state. For example, with equal prior odds and all N draws in favor,
-#' the displayed inclusion Bayes factor exceeds N - 1. Bounds and
-#' exact rational provenance are stored in sparse \code{cells} metadata on the
-#' returned \code{bt_table} (accessible via
+#' The inclusion Bayes factor divides posterior odds by prior odds. When all
+#' draws agree on the state and at least two draws are available, the table
+#' reports a bound using one draw in the opposite state. For example, with
+#' equal prior odds and all N draws in favor, the displayed inclusion Bayes
+#' factor exceeds N - 1. Bounds and exact rational provenance are stored in
+#' sparse \code{cells} metadata on the returned \code{bt_table} (accessible via
 #' \code{\link[BayesTools]{bt_table_cells}} and exported as companion
-#' \code{*_bound_operator} columns by \code{as.data.frame()}). Reported posterior
-#' probabilities remain the actual frequencies. The model tables of
+#' \code{*_bound_operator} columns by \code{as.data.frame()}). Reported
+#' posterior probabilities remain the actual frequencies. The model tables of
 #' \code{summary_models()} use the same bounds. Odds comparisons are undefined
 #' for components fixed a priori.
 #'
@@ -1121,9 +1122,9 @@ coef.brma <- function(object, ...) {
 #' coefficients are changes in log SD. Exponentiate them to obtain SD
 #' multipliers. With several scale formulas, each table names its target. The
 #' common table can include random-effect correlations, variance shares for
-#' slopes and variance multipliers for indexed levels. Separate allocations spanning
-#' several random blocks report the realized total SD (`tau_total`) and
-#' each block's variance proportion (`tau2_prop`) under the allocation
+#' slopes and variance multipliers for indexed levels. Separate allocations
+#' spanning several random blocks report the realized total SD (`tau_total`)
+#' and each block's variance proportion (`tau2_prop`) under the allocation
 #' name. Conditional proportions for a gated split require inclusion of the
 #' component and a competitor in the split, with a positive parent scale.
 #'
@@ -1168,14 +1169,15 @@ coef.brma <- function(object, ...) {
 #'
 #' @return A `summary.brma` table set with inclusion, common, location, scale,
 #' bias and conditional tables as applicable. Access individual fields by name,
-#' for example `estimates`, `inclusion_components` and `known_v_backend`. The latter records whether sampling covariance
-#' was supplied, the requested parameterization and the effective backend.
-#' Use `inclusion_mods` and `inclusion_scale` for regression tests and
-#' `estimates_mods`, `estimates_scale` and `estimates_bias` for the
-#' corresponding estimates. Append `_conditional` to an estimates field
-#' for its conditional table. Multiple scale targets give a list of tables.
-#' Selection fits also provide `selection_model` and `selection_sampling`.
-#' Printing returns its input invisibly.
+#' for example `estimates`, `inclusion_components` and `known_v_backend`. The
+#' latter records whether sampling covariance was supplied, the requested
+#' parameterization and the effective backend. Use `inclusion_mods` and
+#' `inclusion_scale` for regression tests and `estimates_mods`,
+#' `estimates_scale` and `estimates_bias` for the corresponding estimates.
+#' Append `_conditional` to an estimates field for its conditional table.
+#' Multiple scale targets give a list of tables. Selection fits also provide
+#' `selection_model` and `selection_sampling`. Printing returns its input
+#' invisibly.
 #'
 #' A prior-only object has no posterior summary. Inspect it with [print_prior()].
 #'
@@ -1491,26 +1493,26 @@ summary_models.default <- function(object, ...) {
 #' @description Creates marginal or individual model-weight summaries for
 #' RoBMA-class product-space objects.
 #'
-#' @details Marginal tables show prior and posterior probabilities and inclusion
-#' Bayes factors for the states of each varying component. Individual tables use
-#' the product of the component prior masses and retain combinations without
-#' posterior draws. With all components fixed, the marginal set is empty and the
-#' individual table shows a single model. A marginal row compares one
-#' state to the union of the other states of that component. An individual
-#' row compares one model to all other models. The `Hypothesis` column in
-#' a marginal table labels null and alternative states. Several states can
-#' belong to the same hypothesis. See [summary.brma()] for a test combining
-#' all alternative states.
+#' @details Marginal tables show prior and posterior probabilities and
+#' inclusion Bayes factors for the states of each varying component. Individual
+#' tables use the product of the component prior masses and retain combinations
+#' without posterior draws. With all components fixed, the marginal set is
+#' empty and the individual table shows a single model. A marginal row compares
+#' one state to the union of the other states of that component. An individual
+#' row compares one model to all other models. The `Hypothesis` column in a
+#' marginal table labels null and alternative states. Several states can belong
+#' to the same hypothesis. See [summary.brma()] for a test combining all
+#' alternative states.
 #'
-#' The inclusion Bayes factor divides posterior odds by prior odds. When all draws agree on the state and at least two draws
-#' are available, the table reports a bound using one draw in the opposite
-#' state. For example, with equal prior odds and all N draws in favor,
-#' the displayed inclusion Bayes factor exceeds N - 1. Bounds and
-#' exact rational provenance are stored in sparse \code{cells} metadata on the
-#' returned \code{bt_table} (accessible via
+#' The inclusion Bayes factor divides posterior odds by prior odds. When all
+#' draws agree on the state and at least two draws are available, the table
+#' reports a bound using one draw in the opposite state. For example, with
+#' equal prior odds and all N draws in favor, the displayed inclusion Bayes
+#' factor exceeds N - 1. Bounds and exact rational provenance are stored in
+#' sparse \code{cells} metadata on the returned \code{bt_table} (accessible via
 #' \code{\link[BayesTools]{bt_table_cells}} and exported as companion
-#' \code{*_bound_operator} columns by \code{as.data.frame()}). Reported posterior
-#' probabilities remain the actual frequencies. The model tables of
+#' \code{*_bound_operator} columns by \code{as.data.frame()}). Reported
+#' posterior probabilities remain the actual frequencies. The model tables of
 #' \code{summary_models()} use the same bounds. Odds comparisons are undefined
 #' for components fixed a priori.
 #'
