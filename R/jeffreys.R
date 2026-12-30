@@ -159,8 +159,8 @@
 # improper if the prior of the weights does not decrease faster than the volume
 # of these effects increases. This holds for the default selection model. The
 # selected likelihood of an estimate given its true effect is integrable for any
-# weights, so models that condition on all random effects have the tails of a
-# normal model.
+# weights, unless the estimate is exactly at a cutoff, so models that condition on
+# all random effects have the tails of a normal model.
 .selection_propriety <- function(j, spec, effects, tau_tail, light) {
   plan <- spec$bias
   branch <- plan$branches[[j]]
@@ -172,9 +172,15 @@
   single <- if (is.null(spec$V)) TRUE else vapply(spec$mv$terms, anyDuplicated, 0L) == 0L
   other <- if (is.null(spec$V)) isTRUE(spec$multilevel) else any(!single)
   integrated <- (any(single) && model$estimate_random_effects == "integrate") || (other && model$other_random_effects == "integrate")
-  if (product && !integrated && (is.null(spec$V) || !any(spec$V[row(spec$V) != col(spec$V)] != 0))) return("proper")
+  cutoffs <- plan$z[is.finite(plan$z)]
+  edge <- any(abs(outer(plan$sign * spec$y / (if (is.null(spec$V)) spec$se else sqrt(diag(spec$V))), cutoffs, "-"))[!plan$exempt, ] < 1e-10)
+  if (product && !integrated && !edge && (is.null(spec$V) || !any(spec$V[row(spec$V) != col(spec$V)] != 0))) return("proper")
   default <- product && any(single) && model$estimate_random_effects == "integrate" && any(.jeffreys_shares(spec) < 1) &&
-    all(rowSums(abs(.jeffreys_loadings(spec, .5))) > 0)
+    is.null(spec$component_scale)
+  if (default && !is.null(spec$V)) {
+    owner <- if (is.null(spec$mv$owner)) seq_along(spec$mv$kernel) else spec$mv$owner
+    default <- all(Reduce(`+`, lapply(spec$mv$kernel[owner %in% which(single)], function(K) abs(diag(K)))) > 0)
+  }
   size <- length(branch$steps) + 1L
   open <- !plan$exempt
   bin <- ifelse(open, plan$map[[j]][plan$region], 0L)
@@ -221,15 +227,34 @@
 .scale_states <- function(spec, limit = 1024) {
   ids <- spec$scale$ids[-1L]
   if (!length(ids)) return(list(numeric()))
-  values <- lapply(seq_along(ids), function(j) {
-    laws <- Filter(Negate(is.null), list(spec$priors[[ids[j]]], spec$nulls[[ids[j]]]))
-    generic <- ((j * (sqrt(5) - 1) / 2) %% 1) / max(1, abs(spec$scale$matrix[, j + 1L]))
-    c(if (!all(vapply(laws, function(law) identical(law$distribution, "point"), NA))) generic, unlist(lapply(laws, .atoms)))
-  })
-  partial <- prod(lengths(values)) > limit
-  if (partial) values <- lapply(values, function(v) v[1L])
-  states <- unname(as.matrix(expand.grid(values)))
+  laws <- lapply(ids, function(id) Filter(Negate(is.null), list(on = spec$priors[[id]], off = spec$nulls[[id]])))
+  # the sines of integers have no linear relation with rational coefficients
+  generic <- sin(seq_along(ids)) / pmax(1, apply(abs(spec$scale$matrix[, -1L, drop = FALSE]), 2L, max))
+  values <- function(law, j) c(if (!identical(law$distribution, "point")) generic[j], .atoms(law))
+  states <- .joint_states(unname(spec$scale$terms[-1L]), laws, values, limit)
+  partial <- is.null(states)
+  if (partial) states <- matrix(vapply(seq_along(ids), function(j) values(laws[[j]][[1L]], j)[1L], 0), 1L)
   structure(lapply(seq_len(nrow(states)), function(i) states[i, ]), partial = partial)
+}
+
+# All combinations of the values of coefficients, or NULL if there are too many.
+# The coefficients of a term are included together, and each has its own
+# component of a mixture. 'laws' has the prior 'on' and the null prior 'off' of
+# every coefficient.
+.joint_states <- function(terms, laws, values, limit) {
+  parts <- lapply(unique(terms), function(term) {
+    own <- which(terms == term)
+    states <- lapply(names(laws[[own[1L]]]), function(state) {
+      columns <- lapply(own, function(j) unique(values(laws[[j]][[state]], j)))
+      if (prod(lengths(columns)) <= limit) unname(as.matrix(expand.grid(columns)))
+    })
+    if (!any(vapply(states, is.null, NA))) unique(do.call(rbind, states))
+  })
+  if (any(vapply(parts, is.null, NA)) || prod(vapply(parts, nrow, 0L)) > limit) return(NULL)
+  index <- expand.grid(lapply(parts, function(part) seq_len(nrow(part))))
+  states <- matrix(NA_real_, nrow(index), length(terms))
+  for (k in seq_along(parts)) states[, terms == unique(terms)[k]] <- parts[[k]][index[[k]], ]
+  states
 }
 
 # Does the likelihood decrease in tau after integrating the flat effects, with
