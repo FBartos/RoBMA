@@ -1,6 +1,7 @@
 # When V is integrated, the joint selection normalizer cancels in
 # estimate deletion. The other observed outcomes determine the Schur
 # law and (only under best selection) cap the deleted outcome's rank.
+# See `.selection_deletion()` for the model and derivation.
 .conditional_weights <- function(a, draws, i) {
   s <- a$selection
   b <- a$bias
@@ -18,6 +19,7 @@
   omega
 }
 
+# See `.selection_deletion()` for the model and derivation.
 .selection_conditional <- function(a, source) {
   n <- nrow(a$draws)
   mu <- source$location
@@ -59,6 +61,7 @@
 
 # Pseudoinverse of the retained subspace only. A deterministic coordinate
 # retains its point mass. Singular components never acquire extra noise.
+# See `.sampling_deletion()` for the model and derivation.
 .condition_one <- function(K, r, j) {
   if (nrow(K) == 1L || all(K[j,-j] == 0)) return(c(0, K[j,j]))
   E <- eigen(K[-j,-j,drop = FALSE], symmetric = TRUE)
@@ -72,6 +75,7 @@
 }
 
 # Add interval masses in log space. A zero-weight bin contributes -Inf.
+# See `.sampling_deletion()` for the model and derivation.
 .log_pair_sum <- function(x, y) {
   largest <- pmax(x, y)
   keep <- is.finite(largest)
@@ -83,6 +87,50 @@
 # Normalize on its standard Normal scale before translating the mean.
 # Neither the upper tail nor the variance is a subtraction on the raw
 # outcome scale.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Mass, moments and tails of a weighted normal row
+#'
+#' Used by `.selected_moments()` and `.sampling_deletion()` for a signed outcome or offset.
+#'
+#' @section Model and estimand of a selection step:
+#' Let \eqn{X=\mu+\sigma U} with \eqn{U} standard normal and step function
+#' \eqn{w(X)=w_j} between descending edges \eqn{c_j,c_{j+1}}. The target law is
+#' \deqn{P_w(dx)=w(x)P_X(dx)/A,\qquad A=E[w(X)].}
+#' Return its mean and variance, log mass \eqn{\log A} and, at a requested
+#' limit, the log masses on each side before division by \eqn{A}.
+#'
+#' @section Derivation:
+#' 1. Standardize the edges to \eqn{a_j=(c_j-\mu)/\sigma}. The density factor
+#'    \eqn{1/\sigma} cancels the Jacobian. With standard normal CDF and density
+#'    \eqn{\Phi,\phi}, `rm_selection_step()` sums in log space:
+#'    \deqn{A=\sum_j w_j[\Phi(a_j)-\Phi(a_{j+1})].}
+#'    Split the interval containing `limit` to get `lower` and `upper`.
+#' 2. Integrate \eqn{u\phi=-\phi'} and \eqn{u^2\phi=\phi-(u\phi)'}.
+#'    Interior endpoints combine with differences of adjacent weights:
+#'    \deqn{d_j=(w_j-w_{j+1})\phi(a_{j+1})/A,\quad F=\sum_j d_j,\quad S=\sum_j a_{j+1}d_j.}
+#'    Thus `first` is \eqn{E_w U=F} and `second` is \eqn{E_w U^2-1=S}.
+#'    Return \eqn{\mu+\sigma F} and \eqn{\sigma^2(1+S-F^2)}.
+#' 3. At zero SD take the weight at `mu` directly, putting equality in the
+#'    higher interval. The whole atom belongs to the lower tail if it equals `limit`.
+#'
+#' @section What must not change:
+#' Keep unnormalized tail masses. `.selected_moments()` restores the original
+#' direction and skips exempt rows and frames already integrated over errors.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-influence.R`, `tests/testthat/test-maths-m3.R`.
+#'
+#' @param mu,sd Normal means and standard deviations.
+#' @param edges,w Descending endpoints and weights in that order.
+#' @param limit Optional split point.
+#' @param mass_only Return just the log mass.
+#' @return Log masses and normalized moments, or the log mass alone.
+#' @noRd
 .selection_step <- function(mu, sd, edges, w, limit = NULL, mass_only = FALSE) {
   n <- length(mu)
   bins <- length(edges) - 1L
@@ -102,6 +150,7 @@
        lower = step[, 4L], upper = step[, 5L])
 }
 
+# See `.selection_step()` for the model and derivation.
 .selected_moments <- function(a, frame) {
   if (isTRUE(frame$integrated)) return(frame)
   sign <- a$bias$sign
@@ -120,6 +169,7 @@
 # Normalize each adaptive subintegral locally, including the Gaussian
 # factor. If a later node reveals a much larger peak, restart that piece
 # so every evaluation contributing to its integral uses the same scale.
+# See `.sampling_deletion()` for the model and derivation.
 .selection_log_piece <- function(log_density, left, right, reference) {
   peak <- reference
   scaled <- function(x) {
@@ -151,6 +201,7 @@
 # the conditional error given the candidate outcome. The moments and CDF
 # use its distribution given the other observed errors. In both integrals
 # the reciprocal publication probability is a log weight.
+# See `.sampling_deletion()` for the model and derivation.
 .selection_error_integral <- function(z, error_var, effect_var, edges, weight, log_normalizer,
                                       score_only = FALSE, normalizer_edges = edges,
                                       normalizer_sd = sqrt(effect_var)) {
@@ -285,6 +336,73 @@
 # On deleting i, the previously stored e_i is removed with y_i. Integrate
 # the *reciprocal* publication normalizer against the conditional error
 # distribution in both the numerator and denominator of the score.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Estimate deletion with retained sampling errors
+#'
+#' Computes the density, tails and moments used by `.selection_deletion()`.
+#'
+#' @section Model and estimand of sampling-conditioned deletion:
+#' At fixed parameters and retained random effects, write \eqn{Y=m+e+u},
+#' with independent Gaussian sources \eqn{e\sim N(0,V)}, \eqn{u\sim N(0,G)}.
+#' Given \eqn{e}, multiply the law of \eqn{Y} by the publication weight
+#' \eqn{W(Y)/A(e)}, where \eqn{A(e)=E_u W(m+e+u)}. For deleted row \eqn{i}
+#' and remaining rows \eqn{R}, the target is the law of \eqn{Y_i} given
+#' \eqn{Y_R=y_R,e_R}, including the original reporting event. Integrate out
+#' both \eqn{e_i} and \eqn{u_i}.
+#'
+#' @section Derivation:
+#' 1. Under the Gaussian base, the retained values of each source are known:
+#'    `sampled_error` for errors and `residual` for integrated effects. For
+#'    covariance \eqn{K} and values \eqn{r_R}, `.condition_one()` subtracts
+#'    the linear projection. The residual is independent of the retained values:
+#'    \deqn{b=K_{iR}K_{RR}^{+},\qquad h=b r_R,\qquad v=K_{ii}-bK_{Ri}.}
+#'    Use the inverse on the positive eigenspace. Call these pairs `error`
+#'    and `effect`. Set `origin` to \eqn{o=m_i+h_e+h_u}.
+#' 2. For direction \eqn{s=\pm1}, set \eqn{T=s(e_i-h_e)} and
+#'    \eqn{X=s(Y_i-o)}. Thus \eqn{T\sim N(0,a)}, \eqn{X|T=t\sim N(t,b)}
+#'    with \eqn{a=v_e,b=v_u}. Write \eqn{w(x)} for the product factor or
+#'    rank-capped best weight at \eqn{o+sx}. Retained factors constant in
+#'    \eqn{x,t} cancel. With \eqn{A(t)} evaluated at \eqn{e_i=h_e+st},
+#'    define \eqn{B(t)=E[w(X)|T=t]} under this base. The conditional joint law
+#'    is the base law times \eqn{w(x)/[A(t)D]}, where
+#'    \deqn{D=E_T[B(T)/A(T)].}
+#'    `.selection_step()` gives \eqn{B}; `log_normalizer` uses the full
+#'    integrated covariance and the original mean before conditioning on
+#'    \eqn{u_R}. For an independent product factor we can take \eqn{A=B}.
+#' 3. Completing the square gives `given` and `scale` in `.selection_error_integral()`:
+#'    \deqn{T|X=z\sim N(az/(a+b),ab/(a+b)),\qquad z=s(y_i-o).}
+#'    The sign change has unit absolute Jacobian. With \eqn{\phi_v} the centered
+#'    normal density of variance \eqn{v}, the log score is
+#'    \deqn{\log\phi_{a+b}(z)+\log w(z)+\log E[1/A(T)|X=z]-\log D.}
+#'    The last two terms are `out[1]`. A zero conditional variance denotes an atom.
+#' 4. Mix the step means \eqn{m_t} and variances \eqn{v_t} with probability
+#'    \eqn{dP_*(t)=B(t)dP_T(t)/(A(t)D)}. For \eqn{c=E_* m_T}, return
+#'    \eqn{o+sc} and \eqn{E_*[v_T+(m_T-c)^2]}. Replace \eqn{B(t)} in
+#'    \eqn{D} by either tail mass and divide by \eqn{D} for that probability.
+#'    Swap tails for negative direction.
+#' 5. Hermite nodes use log probability `log_q`. Adaptive integration splits
+#'    at transitions and restores each local log scale. Shifting a standard
+#'    normal node \eqn{x} by \eqn{d} for a rare tail adds the log density ratio
+#'    \eqn{-d(x+d/2)}. If the tilt cancels, use the base law directly.
+#'
+#' @section What must not change:
+#' Remove the deleted error even for constant weights. Preserve both retained
+#' sources separately. The reciprocal is inside the expectation and the two
+#' expectations use different error laws.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/selection-conditioning.wl`, `tests/testthat/test-maths-m3.R` and `tests/testthat/test-cluster.R`.
+#'
+#' @param a,source Analysis and frame from `.selection_frame()`.
+#' @param values Candidate values, one substitution at a time.
+#' @param score_only Skip unneeded moments and tails.
+#' @return Per-draw log scores with optional predictive summaries by estimate.
+#' @noRd
 .sampling_deletion <- function(a, source, values = a$y, score_only = FALSE) {
   b <- a$bias
   s <- a$selection
@@ -355,6 +473,51 @@
        cdf = probability, log_lower = log_lower, log_upper = log_upper)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Predictive law for one deleted estimate
+#'
+#' Provides `log_lik.brma()` and deletion diagnostics with a row law at each draw.
+#'
+#' @section Model and estimand of selected estimate scores:
+#' Hold the declared random context fixed. With sampling integrated, a block
+#' has Gaussian base \eqn{N(m,M)} tilted by \eqn{W(y)/E W(Y)}. The reporting
+#' weight is a product over eligible rows or a product over publications of
+#' the weight at the smallest eligible p-value. For each row the target is
+#' \eqn{p(y_i|y_{-i})} under this law, plus its predictive moments and tails.
+#' With sampling conditioned, also retain the other errors as in `.sampling_deletion()`.
+#'
+#' @section Derivation:
+#' 1. Expand the Gaussian quadratic in \eqn{y_i} with precision \eqn{Q=M^{-1}}.
+#'    Completing the square gives `variance` and `mean` in `.selection_conditional()`
+#'    or its batched form `rm_mv_terms()`:
+#'    \deqn{v_i=1/Q_{ii},\qquad m_i^*=y_i-v_i[Q(y-m)]_i.}
+#' 2. The block normalizer cancels against the marginal density of the remaining
+#'    observations. `.conditional_weights()` drops constant product factors.
+#'    For best selection replace each candidate rank by its minimum with the
+#'    best observed eligible sibling rank, then look up that rank's weight.
+#'    An exempt candidate has weight one. Thus with \eqn{w_i} the resulting step,
+#'    \deqn{p(x|y_{-i})=\frac{\phi_{v_i}(x-m_i^*)w_i(x)}{E_{X\sim N(m_i^*,v_i)}w_i(X)}.}
+#' 3. Return these Gaussian parameters and weights for `.selection_parts()`
+#'    and `.selected_moments()`. For conditioned sampling return the integrated
+#'    result directly. Batches concatenate draws in their input order.
+#'
+#' @section What must not change:
+#' Use the original SE for thresholds. Rank by p-value even for nonmonotone
+#' weights. Permitted case powers multiply the complete log score in
+#' `log_lik.brma()` and leave predictive moments and tails unpowered.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-selection-predictions.R` and `tests/testthat/test-maths-m3.R`.
+#'
+#' @param a Prepared analysis.
+#' @param values,score_only Queries and score flag for `.sampling_deletion()`.
+#' @return Conditional Gaussian parameters and weights, or the integrated row results.
+#' @noRd
 .selection_deletion <- function(a, values = a$y, score_only = FALSE) {
   batches <- .selection_batches(a, nrow(a$draws))
   if (length(batches)) {
