@@ -1,3 +1,24 @@
+# The change of the coefficients that moves a linear combination by one. Any
+# change is valid. The one with the largest posterior variance given the other
+# coefficients gives the most precise density in the tails, also if the estimates
+# inform the coefficients differently. 'direction' is the default for few draws.
+.posterior_direction <- function(a, rows, z, moving, weights, direction) {
+  own <- Filter(function(ids) all(names(weights) %in% ids), list(a$design$ids, a$scale$ids))
+  if (!length(own)) return(direction)
+  others <- a$draws[rows, setdiff(own[[1L]], names(weights)), drop = FALSE]
+  pattern <- drop(moving %*% 2^(seq_len(ncol(moving)) - 1L))
+  for (state in unique(pattern)) {
+    use <- pattern == state
+    j <- which(moving[use, , drop = FALSE][1L, ])
+    if (length(j) < 2L || sum(use) < 10L * ncol(cbind(z, others))) next
+    residual <- qr.resid(qr(cbind(1, others[use, , drop = FALSE])), z[use, j, drop = FALSE])
+    change <- drop(crossprod(residual, residual %*% weights[j]))
+    size <- sum(change * weights[j])
+    if (is.finite(size) && size > 0) direction[use, j] <- rep(change / size, each = sum(use))
+  }
+  direction
+}
+
 .ordinate_plan <- function(a, weights, rows, method, at = NULL) {
   .density_check_family(a, method)
   raw_n_weights <- length(weights)
@@ -630,6 +651,9 @@
   divisor <- rowSums(coefficients^2)
   if (any(divisor <= 0 | !is.finite(divisor))) .density_stop("Invalid continuous projection.")
   direction <- coefficients / divisor
+  if (is.null(W_row) && is.null(shared) && !length(chart$ordered) && length(ids) > 1L) {
+    direction <- .posterior_direction(a, rows, z, moving, weights, direction)
+  }
   left <- rep(-Inf, n)
   right <- rep(Inf, n)
   gradient <- precision <- numeric(n)
@@ -662,11 +686,15 @@
   }
   # For one moving coordinate with constant weight the endpoints are fixed exactly,
   # avoiding a tiny numerical displacement of a tested boundary such as tau = 0.
-  if (length(ids) == 1L && is.null(W_row)) {
+  if (is.null(W_row)) {
+    single <- rowSums(moving) == 1L
     for (component in laws) {
-      bounds <- sort(c(component$law$lower, component$law$upper) * weights[1L])
-      left[component$use] <- bounds[1L]
-      right[component$use] <- bounds[2L]
+      j <- component$column
+      use <- component$use & single
+      offset <- drop(z[use, -j, drop = FALSE] %*% weights[-j])
+      bounds <- sort(c(component$law$lower, component$law$upper) * weights[j])
+      left[use] <- offset + bounds[1L]
+      right[use] <- offset + bounds[2L]
     }
   }
   theta <- time <- NULL

@@ -24,6 +24,7 @@
 - Accept mixture and spike-and-slab priors in `brma()` and the other single-model functions, with the inclusion of the parameter in `summary()`.
 - Average `marginal_means()` with equal weight across the levels of the other factors under every contrast.
 - Compute the Bayes factors of `marginal_means()` with qCMDE by default. Plots still use KDE.
+- Improve the precision of qCMDE Bayes factors for sums and differences of coefficients.
 - Report `log_tau_intercept` of posterior draws and hypotheses on the log scale; `tau` is the SD.
 - Restrict the conditional `tau_total` of models with several random effects to draws with heterogeneity.
 - Return summaries, hypotheses, marginal means and heterogeneity as tables with an `as.data.frame()` method.

@@ -663,7 +663,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
                   all(nzchar(parameter)) && (kind == "models" || length(parameter) == 1L),
                   "Select one named parameter or a set of model terms.")
   }
-  inherited_method <- if (marginal && object$plot_method %in% c("qCMDE","IWMDE")) object$plot_method else "KDE"
+  inherited_method <- if (marginal && any(object$plot_method %in% c("qCMDE","IWMDE"))) object$plot_method else "KDE"
   options <- switch(kind,
     weightfunction = list(prior = FALSE, show_data = TRUE, rescale_p_values = TRUE),
     pet_peese = list(prior = FALSE, show_data = TRUE, transformation = NULL, xlim = NULL),

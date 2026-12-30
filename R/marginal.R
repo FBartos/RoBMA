@@ -341,7 +341,7 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
   chosen <- !missing(density_method)
   method <- if (chosen) .density_method(density_method) else "qCMDE"
   if (.flag(normal_approximation, "normal_approximation")) {
-    if (chosen && method != "KDE") .invalid("Choose either normal approximation or a density method.")
+    if (chosen && method != "normal") .invalid("Choose either normal approximation or a density method.")
     method <- "normal"
   }
   control <- .density_controls(method, density_control)
@@ -710,6 +710,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
   terms_v <- character(0)
   raw_log_bf10 <- numeric(0)
   warn_list <- list()
+  failed <- character()
   row_counter <- 0L
 
   for (term in object$terms) {
@@ -753,8 +754,16 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
         if (has_bf_err) row$BF_error <- NA_real_
       } else if (bf) {
         target <- list(weights = .contrast_row(X, i), gate = NULL, term = term)
-        result <- .point_evidence(a, target, object$null, !.averages_spikes(a), object$density_method,
-                                  object$density_control, p_lbl)
+        # an unavailable Bayes factor does not affect the estimates
+        result <- tryCatch(
+          .point_evidence(a, target, object$null, !.averages_spikes(a), object$density_method, object$density_control, p_lbl),
+          RoBMA_density_error = function(e) {
+            reason <- if ("underflow" %in% e$diagnostics$numerical_status) {
+              "The posterior density at the null hypothesis is too small to represent, which is very strong evidence against it."
+            } else conditionMessage(e)
+            list(log_bf = NA_real_, warnings = paste("The Bayes factor is not available.", reason))
+          })
+        if (is.na(result$log_bf)) failed <- c(failed, rid)
         raw_log_bf10 <- c(raw_log_bf10, result$log_bf)
         effect <- if (BF01) -result$log_bf else result$log_bf
         row[[bf_col_name]] <- if (logBF) effect else exp(effect)
@@ -827,7 +836,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
       row_id = row_ids,
       column = rep(bf_col_name, row_counter),
       bound_operator = rep(NA_character_, row_counter),
-      status = ifelse(is.na(df[[bf_col_name]]), "not_applicable", "ok"),
+      status = ifelse(!is.na(df[[bf_col_name]]), "ok", ifelse(row_ids %in% failed, "unavailable", "not_applicable")),
       reason = rep(NA_character_, row_counter),
       log_bf10 = raw_log_bf10,
       stringsAsFactors = FALSE
