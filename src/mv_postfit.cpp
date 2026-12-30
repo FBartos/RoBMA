@@ -27,6 +27,8 @@ constexpr double kInvSqrt2Pi = 0.39894228040143267793994605993438;
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' A small normal tail
 //'
+//' Keeps small opposing tails comparable during mixture inversion.
+//'
 //' @section Model and estimand of a small normal tail:
 //' For \eqn{a=-\mathrm{z\_neg}\ge0} return an approximation to
 //' \eqn{\log P(Z\le-a)} for standard normal \eqn{Z}.
@@ -65,6 +67,8 @@ inline double log_norm_tail_neg(double z_neg) {
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' A normal log interval probability
 //'
+//' Supplies Gaussian bin masses to the quantile and z integrators.
+//'
 //' @section Model and estimand of a normal log interval probability:
 //' For standard normal \eqn{Z} return \eqn{\log P(l<Z\le h)}.
 //' Empty intervals have log mass \eqn{-\infty}.
@@ -72,13 +76,13 @@ inline double log_norm_tail_neg(double z_neg) {
 //' @section Derivation:
 //' 1. In a left tail use \eqn{a=\log\Phi(h)}, \eqn{b=\log\Phi(l)} from
 //'    `log_norm_tail_neg()`. Reflect positive intervals about zero first.
-//'    `log_phi_interval_cpp` uses the same subtraction with R log tails.
+//'    `log_phi_interval_cpp()` uses the same subtraction with R log tails.
 //' \deqn{\log(e^a-e^b)=a+\log[-\operatorname{expm1}(b-a)].}
 //' 2. Across zero subtract the two exterior tails from one. The probability
-//'    helpers `norm_interval_prob_exact` and `norm_interval_prob_fast` work
+//'    helpers `norm_interval_prob_exact()` and `norm_interval_prob_fast()` work
 //'    before logging. The fast version drops intervals beyond ten SDs and
 //'    treats the full central ten SDs on either side as mass one.
-//' 3. For log masses \eqn{v_i}, `vec_lse` computes
+//' 3. For log masses \eqn{v_i}, `vec_lse()` computes
 //'    \eqn{m+\log\sum_i\exp(v_i-m)} with \eqn{m=\max_i v_i}.
 //'
 //' @section What must not change:
@@ -117,6 +121,7 @@ inline double log_norm_interval(double lo, double hi) {
 }
 
 // Compute log(sum(exp(vals))) cleanly.
+// See `log_norm_interval()` for the model and derivation.
 inline double vec_lse(const std::vector<double>& vals) {
   double mx = -std::numeric_limits<double>::infinity();
   for (double v : vals) if (v > mx) mx = v;
@@ -263,6 +268,8 @@ std::vector<BlockSlice> slice_blocks(const MvInputs& mv, SEXP part_s) {
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The post-fit block covariance
 //'
+//' Combines the kernel coefficients and row scales for one set of outcomes.
+//'
 //' @section Model and estimand of the post-fit block covariance:
 //' For one draw let \eqn{G} be the covariance of the random effects in
 //' the block and \eqn{V} the fixed contribution `Vb`. Return \eqn{G} alone
@@ -340,6 +347,7 @@ inline void assemble_block_cov(const MvInputs& mv, const BlockSlice& sl, int i,
 }
 
 // Lower-triangular Cholesky L (row-major, L * L^T = M). Returns false if non-PD.
+// See `rm_mv_terms()` for the model and derivation.
 inline bool chol_lower(const double* M, double* L, int k) {
   for (int r = 0; r < k; ++r) {
     for (int c = 0; c <= r; ++c) {
@@ -358,6 +366,7 @@ inline bool chol_lower(const double* M, double* L, int k) {
 }
 
 // Invert lower-triangular L into Linv (lower-triangular, row-major).
+// See `block_rcond1()` for the model and derivation.
 inline void invert_lower(const double* L, double* Linv, int k) {
   for (int r = 0; r < k; ++r) {
     const double inv_diag = 1.0 / L[r * k + r];
@@ -372,6 +381,7 @@ inline void invert_lower(const double* L, double* Linv, int k) {
 }
 
 // Compute Q = Linv^T * Linv (symmetric, row-major).
+// See `block_rcond1()` for the model and derivation.
 inline void precision_from_linv(const double* Linv, double* Q, int k) {
   for (int r = 0; r < k; ++r) {
     for (int c = 0; c <= r; ++c) {
@@ -383,6 +393,7 @@ inline void precision_from_linv(const double* Linv, double* Q, int k) {
   }
 }
 
+// See `block_rcond1()` for the model and derivation.
 inline double mat_norm1(const double* A, int k) {
   double best = 0.0;
   for (int c = 0; c < k; ++c) {
@@ -396,6 +407,8 @@ inline double mat_norm1(const double* A, int k) {
 // MODEL AND ESTIMAND: ask the maintainer before changing them.
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The precision availability diagnostic
+//'
+//' Checks whether a covariance block supports the requested precision calculation.
 //'
 //' @section Model and estimand of the precision availability diagnostic:
 //' For positive definite block covariance \eqn{M}, estimate the reciprocal
@@ -438,6 +451,7 @@ inline double block_rcond1(const double* M, const double* L, double* Linv, doubl
   return 1.0 / (nm * nq);
 }
 
+// See `log_norm_interval()` for the model and derivation.
 inline double log_phi_interval_cpp(double lo, double hi) {
   if (lo > 0.0) {
     const double lp_lo = Rf_pnorm5(-lo, 0.0, 1.0, 1, 1);
@@ -462,6 +476,8 @@ inline double log_phi_interval_cpp(double lo, double hi) {
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The joint Gaussian score and deletion moments
 //'
+//' Evaluates a complete observation vector or conditions each row on the rest.
+//'
 //' @section Model and estimand of the joint Gaussian score and deletion moments:
 //' For one draw, independent blocks have \eqn{Y\sim N(m,M)} with `loc`
 //' including any bias shift and `M` from `assemble_block_cov()`.
@@ -470,7 +486,8 @@ inline double log_phi_interval_cpp(double lo, double hi) {
 //' requests the latter for its Gaussian law before publication weighting.
 //'
 //' @section Derivation:
-//' 1. Factor \eqn{M=LL^\top} by `chol_lower()`. Forward substitution on
+//' 1. Factor \eqn{M=LL^\top} by `chol_lower()` using the recurrence in
+//'    `BlockCovChol::evaluate()`. Forward substitution on
 //'    `res` \eqn{r=y-m} gives \eqn{u=L^{-1}r}. The derivative of this map
 //'    has absolute determinant \eqn{1/\prod_j L_{jj}}. Add to `out_lj`
 //'    for each block of size \eqn{k}
@@ -677,8 +694,10 @@ extern "C" SEXP rm_mv_terms(SEXP y_s, SEXP loc_s, SEXP V_s, SEXP kernels_s,
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The GLS leverage and residual sums
 //'
+//' Accumulates draw-specific diagnostics for `.gls_geometry()`.
+//'
 //' @section Model and estimand of the GLS leverage and residual sums:
-//' At each requested draw let \eqn{M=LL^\top} be the fitted covariance
+//' At each requested draw let \eqn{M=LL^\top} be the covariance used for fitting
 //' and \eqn{X} the member design basis. For \eqn{Y\sim N(X\beta,M)}
 //' return sums of the diagonal of the GLS hat matrix \eqn{H}. When requested
 //' also sum residuals, their SDs and their standardized values. Marginal
@@ -1035,6 +1054,8 @@ extern "C" SEXP rm_mv_gls_geometry(SEXP y_s, SEXP V_s, SEXP kernels_s, SEXP weig
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The conditional latent moments
 //'
+//' Computes the fitted moments of multi-row blocks for `.conditional_effect_moments()`.
+//'
 //' @section Model and estimand of the conditional latent moments:
 //' At one draw the observed deviation `delta` is \eqn{d=u+e}, with
 //' independent \eqn{u\sim N(0,G)} and \eqn{e\sim N(0,V)}. Return row means
@@ -1172,6 +1193,8 @@ extern "C" SEXP rm_mv_cond_moments(SEXP base_s, SEXP delta_s, SEXP V_s, SEXP ker
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Equal-mass predictive intervals
 //'
+//' Inverts the predictive distribution used in pooled summaries.
+//'
 //' @section Model and estimand of equal-mass predictive intervals:
 //' In each column of `.mixture_intervals()` choose one of `n` draws uniformly
 //' and set \eqn{Y=m_i+t_i Z}, \eqn{Z\sim N(0,1)}. Return the first value at
@@ -1184,8 +1207,11 @@ extern "C" SEXP rm_mv_cond_moments(SEXP base_s, SEXP delta_s, SEXP V_s, SEXP ker
 //'    empirical fractions directly for equality.
 //' 2. Below the smallest component quantile no component reaches the target.
 //'    At the largest all do. Use these extrema of `q_buf` to bracket the root.
-//' 3. For nonnegative `z` count one minus the upper tail. This gives
+//' 3. For nonnegative `z` count one minus the upper tail. `n_above`
+//'    counts these normal components and `n_pt_le` the included atoms.
+//'    The residual is
 //'    `err` \eqn{=n_{\rm above}+n_{\rm pt,le}-np+\mathrm{tail\_lo}-\mathrm{tail\_hi}}.
+//'    The first pass neglects tails at and beyond ten SDs.
 //'    When integer counts balance and tails are tiny, compare their log sums.
 //' 4. Between jumps `sum_pdf` is \eqn{\sum_{t_i>0}\phi(z_i)/t_i}.
 //'    Use the Newton step within the bracket or bisect, moving `right`
@@ -1423,6 +1449,8 @@ extern "C" SEXP rm_mixture_intervals(SEXP loc_s, SEXP scale_s, SEXP probs_s) {
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The post-fit row log normalizer
 //'
+//' Integrates publication weights for `rm_normal_selection_loglik()` and `rm_normal_selection_cond_loglik()`.
+//'
 //' @section Model and estimand of the post-fit row log normalizer:
 //' For signed outcome \eqn{X\sim N(m,s^2)} with `sm` \eqn{=m} and
 //' `inv_sd` \eqn{=1/s}, compute the log expectation of the step weights
@@ -1435,7 +1463,7 @@ extern "C" SEXP rm_mixture_intervals(SEXP loc_s, SEXP scale_s, SEXP probs_s) {
 //' 2. With open ends reuse adjacent tails, starting with the survival
 //'    probability at the first lower edge. Use reflected differences on
 //'    the right. For tiny `norm` sum log weights plus log interval masses
-//'    from `log_phi_interval_cpp` relative to their largest term.
+//'    from `log_phi_interval_cpp()` relative to their largest term.
 //'
 //' @section What must not change:
 //' Zero-weight bins contribute nothing. A zero total cannot define the
@@ -1526,6 +1554,8 @@ inline bool eval_selection_log_norm(double sm, double inv_sd, int n_bins, bool o
 // MODEL AND ESTIMAND: ask the maintainer before changing them.
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The conditional Gaussian row log likelihood
+//'
+//' Scores the original observations one row and one draw at a time.
 //'
 //' @section Model and estimand of the conditional Gaussian row log likelihood:
 //' Given retained effects and a draw in `.normal_conditional()`, let
@@ -1682,6 +1712,8 @@ extern "C" SEXP rm_normal_selection_loglik(SEXP y_s, SEXP se_s, SEXP loc_s, SEXP
 // MODEL AND ESTIMAND: ask the maintainer before changing them.
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The conditional ordinate likelihood
+//'
+//' Evaluates the candidate grid prepared by `.ordinate_plan()`.
 //'
 //' @section Model and estimand of the conditional ordinate likelihood:
 //' For each candidate `e` return the sum over observations of the log
@@ -1929,6 +1961,8 @@ extern "C" SEXP rm_normal_selection_cond_loglik(
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The Gaussian block location score
 //'
+//' Applies a single block precision for `.mv_block_score()` and prediction.
+//'
 //' @section Model and estimand of the Gaussian block location score:
 //' For residual \eqn{r=y-m} and fixed outcome covariance \eqn{M} return
 //' the score \eqn{\nabla_m\log N(y;m,M)=M^{-1}r} or the same linear map
@@ -2033,6 +2067,7 @@ extern "C" SEXP rm_mv_block_score(SEXP res_s, SEXP V_s, SEXP kernels_s,
 // ---------------------------------------------------------------------------
 namespace {
 
+// See `log_norm_interval()` for the model and derivation.
 inline double norm_interval_prob_exact(double lo_z, double hi_z) {
   if (!(hi_z > lo_z)) return 0.0;
   if (lo_z >= 0.0) {
@@ -2050,6 +2085,7 @@ inline double norm_interval_prob_exact(double lo_z, double hi_z) {
   return std::max(0.0, 1.0 - pl - pu);
 }
 
+// See `log_norm_interval()` for the model and derivation.
 inline double norm_interval_prob_fast(double lo_z, double hi_z) {
   if (!(hi_z > lo_z)) return 0.0;
   if (lo_z >= 10.0 || hi_z <= -10.0) return 0.0;
@@ -2073,6 +2109,8 @@ inline void neumaier_add(double& sum, double& comp, double val) {
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The selected mixture inverse
 //'
+//' Inverts a piecewise weighted Gaussian mixture with jumps and gaps in its support.
+//'
 //' @section Model and estimand of the selected mixture inverse:
 //' For increasing limits \eqn{b_j}, let component \eqn{i} have normal CDF
 //' \eqn{H_i}, density \eqn{f_i} and adjusted coefficients \eqn{a_{ij}}
@@ -2086,6 +2124,8 @@ inline void neumaier_add(double& sum, double& comp, double val) {
 //' 2. `pdf` is \eqn{\sum_i a_{ij}\phi((x-\mu_i)/s_i)/s_i} away from
 //'    boundaries. Use a bracketed Newton step or bisect, retaining equality
 //'    on the upper side. A zero-weight bin has constant continuous CDF.
+//'    There compare the mass below and above in the ratio \eqn{q:(1-q)},
+//'    treating a discrepancy within `plateau_eps` as equality.
 //' 3. Near cancellation partition components and atoms by location at `x`.
 //'    For total masses \eqn{L,R} on the two sides the residual is
 //' \deqn{F(x)-q=(1-q)L-qR+\sum_{\mu_i>x}F_i(x)-\sum_{\mu_i\le x}S_i(x),}
@@ -2580,6 +2620,8 @@ int solve_selected_quantiles(const double* probs, int P, const double* mu, const
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The precomputed selected quantiles
 //'
+//' Uses externally supplied bin integrals and search limits.
+//'
 //' @section Model and estimand of the precomputed selected quantiles:
 //' For a normalized mixture of interval-weighted normals and atoms,
 //' return the generalized inverse at each requested probability.
@@ -2657,6 +2699,8 @@ extern "C" SEXP rm_selected_mixture_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s
 // MODEL AND ESTIMAND: ask the maintainer before changing them.
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The predictive chart quantiles
+//'
+//' Builds the bin integrals and search limits for `solve_selected_quantiles()`.
 //'
 //' @section Model and estimand of the predictive chart quantiles:
 //' For `.chart_quantile()` choose a component with mass \eqn{p_i}. Within
@@ -2842,6 +2886,8 @@ extern "C" SEXP rm_selected_chart_quantiles(SEXP probs_s, SEXP mu_s, SEXP sd_s,
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The row-averaged z ordinates
 //'
+//' Evaluates densities at all requested grid points within each posterior draw.
+//'
 //' @section Model and estimand of the row-averaged z ordinates:
 //' For each draw in `.z_slices()` average row densities or extrapolated
 //' intensities on the z scale. Let \eqn{m_i,s_i} be the supplied normal
@@ -2949,6 +2995,8 @@ extern "C" SEXP rm_z_slices(SEXP grid_s, SEXP mu_s, SEXP sd_s, SEXP inv_s,
 // MODEL AND ESTIMAND: ask the maintainer before changing them.
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The likelihood terms of a Gaussian coordinate
+//'
+//' Supplies the normal equations for location changes in `.ordinate_plan()`.
 //'
 //' @section Model and estimand of the likelihood terms of a Gaussian coordinate:
 //' At a retained draw change a scalar coordinate by \eqn{h}, shifting
@@ -3111,6 +3159,7 @@ extern "C" SEXP rm_mv_gaussian_normal_eq(SEXP theta_s, SEXP resid_s, SEXP V_s,
 
 namespace {
 
+// See `rng_sel_intervals()` for the model and derivation.
 inline double rng_log_interval_mass(double lo, double hi) {
   if (!(lo < hi)) return R_NegInf;
   const bool rev = (lo > 0.0);
@@ -3123,6 +3172,7 @@ inline double rng_log_interval_mass(double lo, double hi) {
   return big + std::log(-std::expm1(d));
 }
 
+// See `log_norm_interval()` for the model and derivation.
 inline double rng_log_total(const double* x, int n) {
   double mx = R_NegInf;
   for (int i = 0; i < n; ++i) if (x[i] > mx) mx = x[i];
@@ -3132,6 +3182,7 @@ inline double rng_log_total(const double* x, int n) {
   return mx + std::log(s);
 }
 
+// See `rng_sel_intervals()` for the model and derivation.
 inline int rng_sample_log_index(const double* lm, int n) {
   if (n == 1) return 0;
   double mx = R_NegInf;
@@ -3147,6 +3198,7 @@ inline int rng_sample_log_index(const double* lm, int n) {
   return n - 1;
 }
 
+// See `rng_sel_intervals()` for the model and derivation.
 inline bool rng_trunc_norm(double lo, double hi, double& z_out) {
   const bool right = (lo > 0.0);
   const double left = Rf_pnorm5(right ? -hi : lo, 0.0, 1.0, 1, 1);
@@ -3163,6 +3215,8 @@ inline bool rng_trunc_norm(double lo, double hi, double& z_out) {
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The selected row innovation
 //'
+//' Splits one conditional Gaussian draw into a bin choice and a truncated innovation.
+//'
 //' @section Model and estimand of the selected row innovation:
 //' Conditional on shared factors let \eqn{Y=m+sU}, \eqn{U\sim N(0,1)}
 //' before selection. Under bin weights `w` on \eqn{dY/\mathrm{se}},
@@ -3173,12 +3227,12 @@ inline bool rng_trunc_norm(double lo, double hi, double& z_out) {
 //' 1. In `smu` use \eqn{dm}. Descending cuts become
 //'    \eqn{a_j=(c_j\mathrm{se}-dm)/s} for \eqn{dU}. The absolute Jacobian
 //'    \eqn{s} cancels the normal density scale.
-//' 2. `rng_log_interval_mass` reflects right tails and subtracts as in
+//' 2. `rng_log_interval_mass()` reflects right tails and subtracts as in
 //'    `log_norm_interval()`. Sum `mass_out` on the log scale:
 //' \deqn{M_j=w_j[\Phi(a_j)-\Phi(a_{j+1})],\qquad \mathrm{tot\_out}=\log\sum_j M_j.}
-//' 3. `rng_sample_sel_innov` uses `rng_sample_log_index` to draw a bin
+//' 3. `rng_sample_sel_innov()` uses `rng_sample_log_index()` to draw a bin
 //'    proportional to \eqn{M_j} by cumulative sums after removing the
-//'    maximum log weight. For \eqn{v\sim U(0,1)}, `rng_trunc_norm` inverts
+//'    maximum log weight. For \eqn{v\sim U(0,1)}, `rng_trunc_norm()` inverts
 //'    \eqn{(1-v)\Phi(a_{j+1})+v\Phi(a_j)} in log space, reflecting right
 //'    tails first. Undo the reflection and multiply by `sign` to recover `U`.
 //'
@@ -3217,6 +3271,7 @@ inline bool rng_sel_intervals(double mu, double sd, double se, const double* z_c
   return std::isfinite(tot_out);
 }
 
+// See `rng_sel_intervals()` for the model and derivation.
 inline bool rng_sample_sel_innov(const double* lo, const double* hi, const double* mass,
                                  int B, double sign, double& out) {
   const int j = rng_sample_log_index(mass, B);
@@ -3230,6 +3285,8 @@ inline bool rng_sample_sel_innov(const double* lo, const double* hi, const doubl
 // MODEL AND ESTIMAND: ask the maintainer before changing them.
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The rejection bound for a Gaussian row
+//'
+//' Bounds one factor in the rejection samplers for joint publication events.
 //'
 //' @section Model and estimand of the rejection bound for a Gaussian row:
 //' For signed mean \eqn{m\in[l,h]} and fixed SD `sd` bound the log
@@ -3245,8 +3302,7 @@ inline bool rng_sample_sel_innov(const double* lo, const double* hi, const doubl
 //'    endpoint with limiting probability one at infinity. Sum in log space.
 //'
 //' @section What must not change:
-//' Different bins can peak at different means. The sum is an envelope,
-//' not an acceptance probability.
+//' Different bins can peak at different means. Use the sum only as an envelope.
 //'
 //' @section Decisions:
 //' None recorded
@@ -3278,6 +3334,7 @@ inline double rng_item_box_bound(double small_v, double large_v, double sd, doub
   return std::min(top, 0.0);
 }
 
+// See `rng_sample_r1()` for the model and derivation.
 inline bool rng_detect_r1(const double* M, int k, std::vector<double>& loading,
                           std::vector<double>& resid) {
   if (k < 3) return false;
@@ -3349,6 +3406,7 @@ struct RngNestedPlan {
   std::vector<std::vector<int>> groups;
 };
 
+// See `rng_sample_nested()` for the model and derivation.
 inline bool rng_detect_nested_unit(const double* M, const double* unit, int k, RngNestedPlan& plan) {
   std::vector<double> C(static_cast<std::size_t>(k) * k);
   double common = std::numeric_limits<double>::infinity();
@@ -3412,12 +3470,14 @@ inline bool rng_detect_nested_unit(const double* M, const double* unit, int k, R
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The one-factor publication draw
 //'
+//' Draws the common factor before completing individual observations.
+//'
 //' @section Model and estimand of the one-factor publication draw:
 //' Let \eqn{Y_i=\mu_i+l_iZ+s_iU_i} for independent standard normals.
 //' Return a joint draw tilted by the product of active row weights.
 //'
 //' @section Derivation:
-//' 1. `rng_detect_r1` uses correlations \eqn{C_{ij}=u_i u_j} off diagonal.
+//' 1. `rng_detect_r1()` uses correlations \eqn{C_{ij}=u_i u_j} off diagonal.
 //'    Recover \eqn{u_i^2=C_{ij}C_{ih}/C_{jh}}, infer other signed loadings,
 //'    and verify all pairs. Multiply \eqn{u_i,\sqrt{1-u_i^2}} by marginal
 //'    SDs to get `loading` and `resid`.
@@ -3546,13 +3606,15 @@ inline bool rng_sample_r1(const double* mu, const double* loading, const double*
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The nested publication draw
 //'
+//' Samples the parent and child factors of a two-level Gaussian block.
+//'
 //' @section Model and estimand of the nested publication draw:
 //' With independent standard normals and row units \eqn{u_i}, let
 //' \eqn{Y_i=\mu_i+u_i(pZ_0+e_g Z_g+s_iU_i)} in group \eqn{g}. Draw from
 //' this law tilted by the product of eligible publication weights.
 //'
 //' @section Derivation:
-//' 1. `rng_detect_nested_unit` divides covariance entries by \eqn{u_i u_j}.
+//' 1. `rng_detect_nested_unit()` divides covariance entries by \eqn{u_i u_j}.
 //'    Off-diagonals equal `common` \eqn{p^2} plus \eqn{e_g^2} within group.
 //'    Verify the partition and subtract both terms from the diagonal to
 //'    obtain \eqn{s_i^2}. With zero common variance sample groups independently.
@@ -3951,6 +4013,8 @@ inline bool rng_sample_nested(const double* mu, const RngNestedPlan& plan, const
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The product publication block
 //'
+//' Generates new joint responses for `.selected_joint_rng()`.
+//'
 //' @section Model and estimand of the product publication block:
 //' For each supplied context in `.selected_joint_rng()` let \eqn{P=N(\mu,M)}
 //' be the candidate law conditional on retained sources. Return a fresh
@@ -4318,6 +4382,7 @@ struct ZclGridPlan {
   std::vector<ZclGridRun> runs;
 };
 
+// See `zcl_add_gaussian_grid()` for the model and derivation.
 ZclGridPlan zcl_build_grid_plan(const double* grid, int G) {
   ZclGridPlan plan;
   plan.grid = grid;
@@ -4380,6 +4445,7 @@ inline double zcl_norm_pdf(double x, double m, double s) {
   return (kInvSqrt2Pi / s) * std::exp(-0.5 * z * z);
 }
 
+// See `zcl_integrate_1d()` for the model and derivation.
 inline double zcl_pdet(double m, double sigma, double thr) {
   const double z_lo = (-thr - m) / sigma;
   const double z_hi = (thr - m) / sigma;
@@ -4392,6 +4458,8 @@ inline double zcl_pdet(double m, double sigma, double thr) {
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' A Gaussian grid contribution
 //'
+//' Accumulates one quadrature node across the z grid in `zcl_integrate_density()`.
+//'
 //' @section Model and estimand of a Gaussian grid contribution:
 //' For location \eqn{m} and SD \eqn{\sigma} add
 //' \eqn{f(x)=C\exp[-(x-m)^2/(2\sigma^2)]} to each retained grid ordinate.
@@ -4399,7 +4467,7 @@ inline double zcl_pdet(double m, double sigma, double thr) {
 //' and \eqn{1/(\sigma\sqrt{2\pi})}.
 //'
 //' @section Derivation:
-//' 1. `zcl_build_grid_plan` identifies runs with common spacing \eqn{h}.
+//' 1. `zcl_build_grid_plan()` identifies runs with common spacing \eqn{h}.
 //'    Subtracting successive squared distances gives
 //' \deqn{\frac{f(x+h)}{f(x)}=\exp[-(h(x-m)+h^2/2)/\sigma^2],\qquad \frac{f(x+2h)f(x)}{f(x+h)^2}=\exp(-h^2/\sigma^2).}
 //' 2. Start nearest the peak. Multiply `e` by `r` and `r` by `run_q`
@@ -4482,6 +4550,8 @@ inline void zcl_add_gaussian_grid(const ZclGridPlan& plan, const double* run_q,
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The conditional z normalizer
 //'
+//' Integrates a publication weight function over the inner normal distribution.
+//'
 //' @section Model and estimand of the conditional z normalizer:
 //' For \eqn{Z\sim N(m,\sigma^2)} and increasing z cuts, return
 //' \eqn{A(m)=E[w(Z)]} at a fixed latent context.
@@ -4493,7 +4563,7 @@ inline void zcl_add_gaussian_grid(const ZclGridPlan& plan, const double* run_q,
 //' \deqn{A(m)=\sum_j w_j[\Phi(a_{j+1})-\Phi(a_j)].}
 //' 2. `prev_tail` and `cur_tail` hold the smaller tails. Reflect positive
 //'    bins, subtract both exterior tails across zero and use one tail
-//'    at an infinite endpoint. `zcl_log_sel_norm` uses `log_norm_interval()`
+//'    at an infinite endpoint. `zcl_log_sel_norm()` uses `log_norm_interval()`
 //'    and a maximum-shifted sum for the logarithm.
 //'
 //' @section What must not change:
@@ -4548,6 +4618,7 @@ inline double zcl_sel_norm(double m, double sigma, const double* cuts, int n_cut
 }
 
 // Log-space fallback for log(A(m, sigma)) when zcl_sel_norm underflows.
+// See `zcl_sel_norm()` for the model and derivation.
 inline double zcl_log_sel_norm(double m, double sigma, const double* cuts, int n_cuts, const double* w) {
   const double inv_s = 1.0 / sigma;
   double mx = -std::numeric_limits<double>::infinity();
@@ -4577,6 +4648,7 @@ inline double zcl_log_sel_norm(double m, double sigma, const double* cuts, int n
 }
 
 // Evaluate phi(u) / A(c + s*u, sigma) safely without 0/0 underflow.
+// See `zcl_integrate_1d()` for the model and derivation.
 inline bool zcl_eval_phi_inv_norm(double u, double c, double s, double sigma,
                                   const double* cuts, int n_cuts, const double* w,
                                   double& out_val) {
@@ -4605,6 +4677,7 @@ struct ZclPanel {
   double key() const { return (w_err > d_err) ? w_err : d_err; }
 };
 
+// See `zcl_integrate_1d()` for the model and derivation.
 inline bool zcl_gk15_panel(double a, double b, double c, double s, double sigma,
                            const double* cuts, int n_cuts, const double* w,
                            bool want_d, double thr, ZclPanel& p) {
@@ -4657,21 +4730,23 @@ inline bool zcl_gk15_panel(double a, double b, double c, double s, double sigma,
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The inverse reporting mass and discovery integral
 //'
+//' Integrates over the latent context at a fixed study and draw.
+//'
 //' @section Model and estimand of the inverse reporting mass and discovery integral:
 //' Let \eqn{U\sim N(0,1)}, \eqn{m=c+sU} and
 //' \eqn{Z\mid U\sim N(m,\sigma^2)}. For \eqn{A(m)=E[w(Z)\mid U]} return
 //' \eqn{E[1/A(m)]} and optionally \eqn{E[P(|Z|>t\mid U)/A(m)]}.
 //'
 //' @section Derivation:
-//' 1. `zcl_pdet` adds disjoint tails to give
+//' 1. `zcl_pdet()` adds disjoint tails to give
 //'    \eqn{D(m)=\Phi((-t-m)/\sigma)+\Phi((m-t)/\sigma)}.
 //'    At `s` zero divide directly by `zcl_sel_norm()`.
 //' 2. Otherwise integrate \eqn{\phi(u)(1,D(c+su))/A(c+su)}.
-//'    `zcl_eval_phi_inv_norm` can subtract log normalizers from
+//'    `zcl_eval_phi_inv_norm()` can subtract log normalizers from
 //'    \eqn{-(u^2+\log(2\pi))/2} before exponentiation.
 //' 3. For smooth positive weights compare normal quadrature rules with
 //'    9, 15 or 25 nodes. Otherwise divide a finite integration range at
-//'    cuts and threshold crossings. `zcl_gk15_panel` maps nodes by
+//'    cuts and threshold crossings. `zcl_gk15_panel()` maps nodes by
 //'    \eqn{u=(a+b)/2+(b-a)x/2}, multiplying both rules by \eqn{(b-a)/2}.
 //'    Use the 15-point integral and the absolute difference from the
 //'    embedded 7-point rule to guide subdivision for both outputs.
@@ -4683,7 +4758,7 @@ inline bool zcl_gk15_panel(double a, double b, double c, double s, double sigma,
 //'
 //' @section What must not change:
 //' Report failure on unresolved integrals. Rule differences and endpoint
-//' checks are diagnostics, not rigorous error bounds.
+//' checks give empirical convergence diagnostics.
 //'
 //' @section Decisions:
 //' None recorded
@@ -4915,6 +4990,8 @@ int zcl_integrate_1d(double c, double s, double sigma, const double* cuts, int n
 // MODEL AND ESTIMAND: ask the maintainer before changing them.
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The reporting density integral
+//'
+//' Computes the continuous part of the z curve before applying numerator weights.
 //'
 //' @section Model and estimand of the reporting density integral:
 //' With \eqn{m=c+sU}, \eqn{U\sim N(0,1)}, let \eqn{Z\mid m\sim N(m,\sigma^2)}
@@ -5164,6 +5241,8 @@ int zcl_integrate_density(double c, double s, double sigma, const double* cuts, 
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The clustered z curve
 //'
+//' Evaluates `.z_cluster()` and the estimate-depth integral of `.z_conditional_selected()`.
+//'
 //' @section Model and estimand of the clustered z curve:
 //' At one posterior draw and study let \eqn{m=c+sU} for a standard normal
 //' context, with `center` \eqn{c} and `outer` \eqn{s}. The unselected z
@@ -5405,6 +5484,7 @@ struct LogTails {
   explicit LogTails(double x_) : x(x_) { Rf_pnorm_both(x_, &lower, &upper, 2, 1); }
 };
 
+// See `rm_selection_step()` for the model and derivation.
 inline double log_interval_mass(const LogTails& lo, const LogTails& hi) {
   if (!(lo.x < hi.x)) return R_NegInf;
   const double big = lo.x > 0.0 ? lo.upper : hi.lower;
@@ -5412,6 +5492,7 @@ inline double log_interval_mass(const LogTails& lo, const LogTails& hi) {
   return big + std::log(-std::expm1(small - big));
 }
 
+// See `rm_selection_step()` for the model and derivation.
 inline double log_add(double x, double y) {
   const double largest = std::max(x, y);
   return std::isfinite(largest) ? largest + std::log1p(std::exp(-std::fabs(x - y))) : largest;
@@ -5427,6 +5508,8 @@ inline double log_add(double x, double y) {
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The step-weighted moments and tails
 //'
+//' Splits a selected normal row at the limit supplied by `.selection_step()`.
+//'
 //' @section Model and estimand of the step-weighted moments and tails:
 //' Let \eqn{X=\mu+sU}, \eqn{s>0}, \eqn{U\sim N(0,1)}. Give descending bins
 //' weights \eqn{w_j} with \eqn{A=E[w(X)]}. Return \eqn{\log A} and, unless
@@ -5436,8 +5519,8 @@ inline double log_add(double x, double y) {
 //' @section Derivation:
 //' 1. Standardize descending `edges` to \eqn{a_j}. The density factor
 //'    \eqn{1/s} cancels the Jacobian. Bin mass is
-//'    \eqn{w_j[\Phi(a_j)-\Phi(a_{j+1})]}. `log_interval_mass` subtracts log
-//'    tails as in `log_norm_interval()`. `log_add` combines log masses
+//'    \eqn{w_j[\Phi(a_j)-\Phi(a_{j+1})]}. `log_interval_mass()` differences
+//'    probabilities on the log scale as in `log_norm_interval()`. `log_add()` combines log masses
 //'    \eqn{x,y} as \eqn{\max(x,y)+\log(1+\exp(-|x-y|))}.
 //'    Split only the bin crossing `limit` for `lower` and `upper`.
 //' 2. Integrate \eqn{u\phi=-\phi'} and \eqn{u^2\phi=\phi-(u\phi)'}.
@@ -5447,8 +5530,8 @@ inline double log_add(double x, double y) {
 //'    \eqn{s^2(1+\mathrm{second}-\mathrm{first}^2)}.
 //'
 //' @section What must not change:
-//' The tails sum to `A` on the probability scale. `.selection_step()`
-//' handles the deterministic case separately.
+//' The tails sum to \eqn{A} on the probability scale. `.selection_step()`
+//' handles a scalar zero SD separately. At zero SD the law is a point mass.
 //'
 //' @section Decisions:
 //' None recorded
@@ -5529,6 +5612,7 @@ namespace {
 // Sum of log |R_jj| over the last columns of a Householder QR of the N x p
 // column-major matrix A (overwritten). A column whose residual norm falls to
 // 1e-12 of its original norm has lost its rank, as in stats::qr().
+// See `rm_mv_vif()` for the model and derivation.
 inline double log_residual_volume(double* A, int N, int p, int first) {
   double out = 0.0;
   for (int j = 0; j < p; ++j) {
@@ -5563,6 +5647,8 @@ inline double log_residual_volume(double* A, int N, int p, int first) {
 // MODEL AND ESTIMAND: ask the maintainer before changing them.
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Draw-specific generalized variance inflation
+//'
+//' Computes the determinant ratio for each term in the GLS design.
 //'
 //' @section Model and estimand of draw-specific generalized variance inflation:
 //' Given the fitted covariance \eqn{M} and design for this model member,
@@ -5683,6 +5769,8 @@ extern "C" SEXP rm_mv_vif(SEXP V_s, SEXP kernels_s, SEXP weights_s, SEXP tau_s, 
 // MODEL AND ESTIMAND: ask the maintainer before changing them.
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The multivariate Jeffreys replay factor
+//'
+//' Evaluates the prior correction for known sampling covariance.
 //'
 //' @section Model and estimand of the multivariate Jeffreys replay factor:
 //' For each draw in `.jeffreys_factor()` return \eqn{\log h} in the

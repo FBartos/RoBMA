@@ -38,11 +38,13 @@ public:
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' The selected JAGS observation block
   //'
+  //' Evaluates the observed vector written by `.selection_graph()` using `Event::evaluate()`.
+  //'
   //' @section Model and estimand of the selected JAGS observation block:
   //' Given parameters and retained effects, let \eqn{Y=m+e+u} with independent
   //' \eqn{e\sim N(0,V)}, \eqn{u\sim N(0,K)} and \eqn{S=V+K}. Let \eqn{H}
   //' multiply eligible row weights or the weights of the smallest p-values
-  //' in each publication group. Write \eqn{Z(a,C)=E_{N(a,C)}H(Y)}.
+  //' in each publication group as in `Event::observed()`. Write \eqn{Z(a,C)=E_{N(a,C)}H(Y)}.
   //' With sampling integrated the density is \eqn{\phi_S(y-m)H(y)/Z(m,S)}.
   //' With sampling retained, tilt the conditional law given \eqn{e} by
   //' \eqn{H(y)/Z(m+e,K)} and keep the population law of \eqn{e}.
@@ -96,6 +98,8 @@ public:
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' A Gaussian random effect
   //'
+  //' Maps the standard normal coordinates in `.random_graph()` to correlated effects.
+  //'
   //' @section Model and estimand of a Gaussian random effect:
   //' For a covariance \eqn{S} and independent standard normal coordinates
   //' \eqn{z}, `rmproject` returns a draw \eqn{u\sim N(0,S)} for the random graph.
@@ -141,6 +145,8 @@ public:
   // MODEL AND ESTIMAND: ask the maintainer before changing them.
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' The retained covariance factor
+  //'
+  //' Factors the retained kernels of `.selection_graph()` for reuse across innovations.
   //'
   //' @section Model and estimand of the retained covariance factor:
   //' In the selection graph the covariance of a retained Gaussian source
@@ -226,6 +232,8 @@ public:
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' The retained Gaussian innovation
   //'
+  //' Applies a packed factor to one set of innovations in `.selection_graph()`.
+  //'
   //' @section Model and estimand of the retained Gaussian innovation:
   //' Given the packed factor \eqn{L} and \eqn{z\sim N(0,I)}, `rmapply` returns
   //' \eqn{u\sim N(0,LL^\top)} before any external scaling.
@@ -309,6 +317,8 @@ public:
 // MODEL AND ESTIMAND: ask the maintainer before changing them.
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The active step normalizer
+//'
+//' Integrates the changing steps of a single publication weight function.
 //'
 //' @section Model and estimand of the active step normalizer:
 //' For the oriented outcome \eqn{X\sim N(\mathrm{loc},1/\mathrm{prec})}
@@ -476,6 +486,8 @@ public:
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' The independent selected JAGS rows
   //'
+  //' Scores the observations in a `drmunisel` node at fixed graph parents.
+  //'
   //' @section Model and estimand of the independent selected JAGS rows:
   //' Conditional on the retained effects of `.observation_code()`, row \eqn{i}
   //' has oriented outcome `x`, normal mean \eqn{m_i} (`loc`) and precision
@@ -505,6 +517,7 @@ public:
   //' @section Checks:
   //' * `tests/testthat/test-mv-fastpaths.R`
   //' * `tests/testthat/test-selection-target.R`
+  //' * `tests/testthat/test-maths-m11.R`
   //' @noRd
   double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
     const int M = static_cast<int>(len[0]);
@@ -648,6 +661,8 @@ public:
   // MODEL AND ESTIMAND: ask the maintainer before changing them.
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' The rotated Gaussian likelihood
+  //'
+  //' Scores blocks from `.eig2_graph()` and `.eig2_fixed_graph()` in the sampling eigenbasis.
   //'
   //' @section Model and estimand of the rotated Gaussian likelihood:
   //' For \eqn{m} observations with mean `mean` and covariance
@@ -827,6 +842,8 @@ public:
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' The crossed Gaussian likelihood
   //'
+  //' Integrates study and group effects using matrices in group coordinates.
+  //'
   //' @section Model and estimand of the crossed Gaussian likelihood:
   //' For the two membership matrices \eqn{Z,S} of `.grouped_graph()`, let
   //' \eqn{D=\operatorname{diag}(v_i+w_0)}, \eqn{A=D+w_1ZZ^\top} and
@@ -844,9 +861,11 @@ public:
   //'    and `P_mat` \eqn{=S^\top A^{-1}S} by group sums.
   //' 3. For invertible, well-conditioned `C`, factor \eqn{B=C^{-1}+P}.
   //'    Write \eqn{C=tU\operatorname{diag}(a+b\lambda_g)U^\top} with
-  //'    `total` \eqn{t=w_2+w_3} and shares \eqn{a,b}. Invert the eigenvalues
+  //'    `total` \eqn{t=w_2+w_3} and shares \eqn{a=w_2/t,b=w_3/t}, using the supplied eigensystem
+  //'    of \eqn{R}. Invert the eigenvalues
   //'    and add \eqn{G\log t} to `logdet_share`. Completing the square in
-  //'    the group effects adds \eqn{\log|C|+\log|B|} to `logdet_A` and
+  //'    the group effects with exponent \eqn{-(u^\top Bu-2q^\top u)/2}
+  //'    adds \eqn{\log|C|+\log|B|} to `logdet_A` and
   //'    subtracts \eqn{q^\top B^{-1}q} from `quad_A`.
   //' 4. Equivalently set \eqn{C=LL^\top} using square roots `s_eig` and integrate
   //'    standard normals. Now \eqn{B=I+L^\top PL}, the determinant increment
@@ -1197,6 +1216,7 @@ struct SparseLDL {
       return position[i] < position[j];
     }) - row.begin());
   }
+  // See `MvTree::logDensity()` for the model and derivation.
   bool factor(double& logdet) {
     std::size_t t = 0;
     logdet = 0.0;
@@ -1214,6 +1234,7 @@ struct SparseLDL {
     return true;
   }
   // rhs^T (matrix)^-1 rhs; overwrites rhs.
+  // See `MvTree::logDensity()` for the model and derivation.
   double quadratic(double* rhs) const {
     double out = 0.0;
     for (int v : order) {
@@ -1318,6 +1339,7 @@ private:
     }
     return c;
   }
+  // See `MvTree::logDensity()` for the model and derivation.
   static bool factor(Cache& c, const Args& p) {
     const double w0 = c.w[0], w1 = c.w[1], w2 = c.w[2], w3 = c.w[3];
     const double* length = p[5];
@@ -1383,6 +1405,8 @@ public:
   // MODEL AND ESTIMAND: ask the maintainer before changing them.
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' The tree Gaussian likelihood
+  //'
+  //' Integrates the branch increments and study effects of `.grouped_graph()`.
   //'
   //' @section Model and estimand of the tree Gaussian likelihood:
   //' `drmmv_tree` returns the joint log density for `MvGrouped::logDensity()`
@@ -1474,6 +1498,8 @@ public:
   // MODEL AND ESTIMAND: ask the maintainer before changing them.
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' The total covariance factor
+  //'
+  //' Prepares a dense observation block for `MvChol::logDensity()` in `.covariance_graph()`.
   //'
   //' @section Model and estimand of the total covariance factor:
   //' For a Gaussian block with known sampling covariance `known` and independent
@@ -1572,6 +1598,8 @@ public:
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' The factored JAGS likelihood
   //'
+  //' Scores one observation vector given the factor from `BlockCovChol::evaluate()`.
+  //'
   //' @section Model and estimand of the factored JAGS likelihood:
   //' `drmmvchol` returns the joint log density of \eqn{x\sim N(\mu,LL^\top)}
   //' at fixed `mean` and packed lower factor `L`.
@@ -1652,6 +1680,8 @@ public:
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' The candidate covariance matrix
   //'
+  //' Assembles the total covariance for `.selection_graph()` when sampling is integrated.
+  //'
   //' @section Model and estimand of the candidate covariance matrix:
   //' `rmblockcov` returns the unselected covariance \eqn{M} conditional on
   //' retained effects, with sampling covariance `known` and integrated kernel
@@ -1724,6 +1754,7 @@ public:
     hi[0] = infinity;
   }
 protected:
+  // See `JeffreysClustered::logDensity()` for the model and derivation.
   static double finish(double t, double trace, double rank) {
     const double value = jeffreys::log_density(t, trace, rank);
     return std::isfinite(value) ? value : -infinity;
@@ -1746,6 +1777,8 @@ public:
   // MODEL AND ESTIMAND: ask the maintainer before changing them.
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' The clustered Jeffreys prior
+  //'
+  //' Evaluates the `drmjeffreys` scale node written by `.jeffreys_code()`.
   //'
   //' @section Model and estimand of the clustered Jeffreys prior:
   //' For \eqn{t>0} (`x[0]`), conditional on relative variances `amount`
@@ -1805,6 +1838,8 @@ public:
   // MODEL AND ESTIMAND: ask the maintainer before changing them.
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' The block Jeffreys prior
+  //'
+  //' Evaluates the `drmjeffreyscov` scale node written by `.jeffreys_code()`.
   //'
   //' @section Model and estimand of the block Jeffreys prior:
   //' `drmjeffreyscov` returns the conditional log prior of scale \eqn{t>0}
@@ -1884,6 +1919,8 @@ Module module;
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The clustered Jeffreys replay factor
 //'
+//' Supplies the scale-dependent correction for bridge and conditional evaluations.
+//'
 //' @section Model and estimand of the clustered Jeffreys replay factor:
 //' For each draw `.jeffreys_factor()` needs only \eqn{\log h} in the
 //' pre-selection prior \eqn{h/t} of `JeffreysClustered::logDensity()`,
@@ -1947,6 +1984,8 @@ extern "C" SEXP rm_tree_work(SEXP study_s, SEXP tip_s, SEXP parent_s, SEXP limit
 // Record the decision in BayesToolsVerse (.agents/decisions/).
 //' The selection proposal score
 //'
+//' Adapts the proposal normalizer of `Event::proposal()` to the BayesTools sampler.
+//'
 //' @section Model and estimand of the selection proposal score:
 //' For the selected Gaussian block in `Selected::logDensity()`, the proposal
 //' hook returns a log score with the same observation density and weight
@@ -1971,7 +2010,7 @@ extern "C" SEXP rm_tree_work(SEXP study_s, SEXP tip_s, SEXP parent_s, SEXP limit
 //' None recorded
 //'
 //' @section Checks:
-//' * `tests/testthat/test-selection-grouped.R`
+//' * `tests/testthat/test-corrected-sampler.R`
 //' * `tests/testthat/test-mv-fastpaths.R`
 //' @noRd
 extern "C" bt_status_t rm_eval_selection_proposal(
