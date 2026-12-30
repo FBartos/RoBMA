@@ -1,3 +1,4 @@
+# See .ordered_unit_proj() for the model and derivation.
 .ordered_unit_shares <- function(draws, unit) {
   # An increment of several ordered factors has the product of their shares.
   if (length(unit$factors) > 1L) {
@@ -25,6 +26,51 @@
   draws[, unit$shares, drop = FALSE]
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Projection of ordered increments
+#'
+#' `.ordinate_plan()` and the joint density plans use these shares and
+#' contrast slopes to reconstruct the displayed draws.
+#'
+#' @section Model and estimand of an ordered projection:
+#' For signed total \eqn{T}, fixed or Dirichlet fractions \eqn{P_j} on the
+#' simplex give increments \eqn{T P_j}. The slope of contrast \eqn{c}
+#' in the total is \eqn{s=\sum_j c_jP_j}, including when \eqn{T=0}.
+#' For crossed ordered factors the increment fraction is the product of
+#' the corresponding factor fractions.
+#'
+#' @section Derivation:
+#' 1. `.ordered_contrast_info()` adds weights of aliases, then passes each
+#'    ordered unit and the combined weights to `BayesTools::bt_ordered_contrast()`
+#'    to reduce the contrast. It separates remaining scalar weights, marks
+#'    shared allocations and flags crossed random factors.
+#' 2. `.ordered_unit_shares()` reads fixed or stored fractions, multiplying
+#'    aligned factors for interactions. For stick logits `L`, the fraction
+#'    taken at step \eqn{j} is \eqn{b_j=(1+\exp(-L_j))^{-1}}. Hence
+#'    \deqn{\log P_j=\log b_j+\sum_{k<j}\log(1-b_k),\qquad b_{\rm last}=1.}
+#' 3. For nonzero weights of one sign, `log_abs_s` sums the terms
+#'    \eqn{\log P_j+\log|c_j|} by log-sum-exp. Mixed signs require the
+#'    signed dot product. `.ordered_subset_rel_shares()` divides each
+#'    group by its own sum, subtracting its largest log share first when
+#'    available. An empty mass uses the group's normalized concentrations.
+#'
+#' @section What must not change:
+#' Treat the allocation as a primitive. Dividing by a sampled total would
+#' lose it when that total vanishes.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-ordered-levels.R`.
+#'
+#' @param draws Posterior draw matrix.
+#' @param unit Ordered unit.
+#' @param c_vec Weights on the increments.
+#' @return Slopes, log absolute slopes, shares and available log shares.
+#' @noRd
 .ordered_unit_proj <- function(draws, unit, c_vec) {
   n <- nrow(draws)
   if (!is.null(unit$logits) && all(unit$logits %in% colnames(draws))) {
@@ -56,6 +102,36 @@
 
 # Resolve per-row active component law for coordinate `id` (scalar or ordered total)
 # on draw indices `rows`, honoring both `a$fit$events` and `a$fit$choices`.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Active prior law of a coordinate
+#'
+#' `.ordinate_plan()` and `.ordered_joint_wu_zero_eval()` use these labels
+#' to hold gate and mixture states fixed during replacement.
+#'
+#' @section Model and estimand of a row law:
+#' For gate \eqn{G} and component choice \eqn{K}, the conditional prior is
+#' \eqn{X\mid G=g,K=k\sim F_{gk}}. Index `law_on` or `law_off` by
+#' `events` and then its component by `choices`. `moving` marks a resolved
+#' law other than a point law.
+#'
+#' @section What must not change:
+#' A point component stays fixed even inside a mixture with continuous mass.
+#' An absent law has key zero.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-ordered-levels.R`.
+#'
+#' @param a Prepared analysis.
+#' @param rows Selected draw indices.
+#' @param id,group Coordinate and gate identifiers.
+#' @param law_on,law_off Laws for the open and closed gate.
+#' @return Moving mask, row keys and table of active laws.
+#' @noRd
 .coordinate_row_laws <- function(a, rows, id, group, law_on, law_off = NULL) {
   n <- length(rows)
   ev <- a$fit$events[rows, group]
@@ -82,17 +158,20 @@
   list(moving = moving, law_key = law_key, laws = law_table)
 }
 
+# See .ordered_special_point_groups() for the model and derivation.
 .exact_offset_residual <- function(sc_w, sc_x, at_val) {
   if (!length(sc_w)) return(at_val)
   -BayesTools::bt_exact_sum_prods(c(unname(sc_w), -1), c(unname(sc_x), at_val))
 }
 
+# See .ordered_special_point_groups() for the model and derivation.
 .exact_endpoint_residual <- function(sc_w, sc_x, s_end, t_end, at_val) {
   -BayesTools::bt_exact_sum_prods(c(unname(sc_w), s_end, -1), c(unname(sc_x), t_end, at_val))
 }
 
 # Group rows by exact deterministic scalar coordinate realizations so each
 # deterministic-offset branch evaluates identical compensated binary64 residuals.
+# See .ordered_special_point_groups() for the model and derivation.
 .group_deterministic_scalars <- function(sc_mat) {
   n <- nrow(sc_mat)
   if (n <= 1L || ncol(sc_mat) == 0L) return(rep(1L, n))
@@ -110,6 +189,60 @@
 
 # Collect all 2-value ordered product support extreme corners (t_end, u_end)
 # with finite/infinite endpoint density asymptotics for Y = T * (c0 + (c1 - c0) * U).
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Limiting density at a product extreme
+#'
+#' `.ordinate_plan()` and `.ordered_special_point_groups()` use the two-
+#' and three-weight corners to identify nonzero limits for the joint plans.
+#'
+#' @section Model and estimand of an ordered endpoint:
+#' Let \eqn{T} have continuous density \eqn{f_T} independently of
+#' \eqn{P\sim\mathrm{Dirichlet}(\alpha)}. For \eqn{Y=T c^\top P}, the target
+#' is each corner's contribution to the prior density as \eqn{Y} approaches
+#' a finite nonzero support extreme from inside. The posterior numerator
+#' weights these contributions by the corresponding data likelihoods.
+#'
+#' @section Derivation:
+#' 1. Compare the four products of the bounds of \eqn{T} with the smallest
+#'    and largest weight. At an extreme \eqn{t_e s_e}, group the coordinates
+#'    at \eqn{s_e} (shape \eqn{a}) against the rest (shape `p_u` equal to
+#'    \eqn{p}). The mass \eqn{U} away from the corner is beta with shapes
+#'    \eqn{p,a}. Write \eqn{H} for the average distance of the other weights
+#'    from \eqn{s_e}, weighted by their independent relative shares.
+#' 2. At inward distance \eqn{x} of the total, `BayesTools::bt_law_end_asymp()`
+#'    takes `law_T` and its endpoint side and supplies `q_t` and the log
+#'    constant in \eqn{f_T(t)\sim C x^{q-1}}. To first order, product
+#'    distance is \eqn{d=|s_e|x+|t_e|HU}. Set \eqn{z=|s_e|x/d}.
+#'    Convolving the two scaled powers gives
+#'    \deqn{f_Y(t_e s_e\mp d)\sim\frac{C\,d^{p+q-1}\mathrm{E}[H^{-p}]}{\mathrm{B}(p,a)|s_e|^q|t_e|^p}\int_0^1 z^{q-1}(1-z)^{p-1}\,dz.}
+#'    The integral is \eqn{\mathrm{B}(p,q)}. `log_f_end` takes the log
+#'    coefficient at \eqn{p+q=1}. Smaller sums diverge and larger sums
+#'    contribute zero.
+#' 3. For two weights \eqn{H} is `span`. For three,
+#'    `.ordered_3val_endpoint_corners()` uses the middle fraction
+#'    \eqn{Z\sim\mathrm{Beta}(A_2,A_{\rm other})} within the remaining mass.
+#'    \deqn{H=(1-Z)(v_3-v_1)+Z|v_2-s_e|.}
+#'    `BayesTools::bt_beta_quad_nodes()` takes these shapes and order 32
+#'    for the expectation of `h_z` raised to \eqn{-p}.
+#'
+#' @section What must not change:
+#' Retain all corners attaining the same extreme. Zero products require
+#' their own limits.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/ordered-density.wl` and `tests/testthat/test-ordered-levels.R`.
+#'
+#' @param vals Sorted distinct weights.
+#' @param alpha Dirichlet concentrations.
+#' @param c_vec Increment weights.
+#' @param law_T Active continuous total law.
+#' @return Nonvanishing candidate corners with log constants and divergence flags.
+#' @noRd
 .ordered_2val_endpoint_corners <- function(vals, alpha, c_vec, law_T) {
   c0 <- vals[1L]; c1 <- vals[2L]; span <- c1 - c0
   I1 <- which(c_vec == c1); I0 <- which(c_vec == c0)
@@ -151,6 +284,7 @@
 
 # Collect all 3-value ordered product extreme outer corners (t_end, v_end)
 # with finite/infinite endpoint density asymptotics for Y = T * S.
+# See .ordered_2val_endpoint_corners() for the model and derivation.
 .ordered_3val_endpoint_corners <- function(vals, alpha, c_vec, law_T) {
   v1 <- vals[1L]; v2 <- vals[2L]; v3 <- vals[3L]
   A1 <- sum(alpha[c_vec == v1]); A2 <- sum(alpha[c_vec == v2]); A3 <- sum(alpha[c_vec == v3])
@@ -194,6 +328,60 @@
 # Build exact 1D quadrature nodes (t, u, log_w) for the conditional numerator
 # int_{c0 < y/t < c1} f_T(t) * f_U((y/t - c0)/(c1 - c0)) / (|t| * (c1 - c0)) * L(t, u(t)) dt
 # handling arbitrarily small near-zero targets (e.g. y = 1e-17) and singular endpoints.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Integration along a nonzero product level
+#'
+#' `.ordered_joint_tu_plan()` multiplies these weights by the likelihood.
+#'
+#' @section Model and estimand of the nonzero numerator measure:
+#' For independent \eqn{T\sim f_T}, \eqn{U\sim\mathrm{Beta}(A,B)} and
+#' \eqn{Y=T(c_0+hU)} with \eqn{h=c_1-c_0>0}, integrate a function
+#' \eqn{g(t,u)} against the joint prior density of \eqn{T,Y} at fixed
+#' nonzero \eqn{Y=y}. With the data likelihood for \eqn{g}, this gives
+#' the unnormalized conditional posterior ordinate.
+#'
+#' @section Derivation:
+#' 1. Split the support of the total by sign. Intersect each part with
+#'    \eqn{c_0<y/t<c_1} to get `ivs`. Since \eqn{u=(y/t-c_0)/h},
+#'    the integral on their union is
+#'    \deqn{\int_{\rm ivs}g(t,u)\frac{f_T(t)u^{A-1}(1-u)^{B-1}}{|t|h\,\mathrm{B}(A,B)}\,dt.}
+#' 2. Split at `BayesTools::bt_quantile()` values of `law_T`, mapped beta
+#'    quantiles, geometric knots and `extra_t`. `BayesTools::bt_gl_rule()`
+#'    supplies unit nodes and weights of order `n_gl`. Scale weights by
+#'    panel width, evaluating `BayesTools::bt_log_density()` at each total.
+#'    A tail \eqn{t=c\pm s(1-x)/x} contributes \eqn{s/x^2} in absolute measure.
+#' 3. At a finite end, `BayesTools::bt_law_end_asymp()` gives the total
+#'    order \eqn{q} and constant \eqn{C_T} on that side. The beta order
+#'    \eqn{p} is \eqn{A} at zero and \eqn{B} at one. Use order one and
+#'    the local density for an interior factor. At a share boundary
+#'    \deqn{C_U=(|y|/(t_e^2h))^{p-1}/\mathrm{B}(A,B)}
+#'    because \eqn{|du/dt|=|y|/(t^2h)}. The measure grows as distance
+#'    raised to \eqn{k-1}, where `pow` is \eqn{k=p+q-1}.
+#' 4. For \eqn{0<k<1} map \eqn{|t-t_e|=\Delta z^{1/k}} with `del`
+#'    equal to \eqn{\Delta}. The Jacobian is \eqn{\Delta z^{1/k-1}/k}.
+#'    Its product with the density tends to
+#'    \eqn{C_T C_U\Delta^k/(|t_e|hk)}, used in `log_small_const`.
+#'
+#' @section What must not change:
+#' Sum both admissible signs. Keep the product Jacobian separate from
+#' the integration coordinate derivative.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/ordered-density.wl` and `tests/testthat/test-maths-m6.R`.
+#'
+#' @param law_T Total prior law.
+#' @param y_target Nonzero residual.
+#' @param c0,c1 Lower and upper weights.
+#' @param A,B Beta shapes for upper and lower groups.
+#' @param n_gl Quadrature order per panel.
+#' @param extra_t Additional total knots.
+#' @return Aligned total and share nodes with log weights.
+#' @noRd
 .ordered_2val_target_t_nodes <- function(law_T, y_target, c0, c1, A, B, n_gl = 24L, extra_t = numeric(0)) {
   if (!is.finite(y_target) || y_target == 0) {
     return(list(t = numeric(0), u = numeric(0), log_w = numeric(0)))
@@ -451,6 +639,7 @@
   list(rand_units = rand_units, scalar_w = scalar_w)
 }
 
+# See .ordered_inv_t_nodes() for the model and derivation.
 .ordered_law_zero_order <- function(law) {
   if (law$lower > 0 || law$upper < 0) return(Inf)
   if (identical(law$distribution, "moment") && law$parameters$location == 0) {
@@ -464,6 +653,7 @@
   0.5
 }
 
+# See .ordered_inv_t_nodes() for the model and derivation.
 .ordered_law_zero_regime <- function(law) {
   r <- .ordered_law_zero_order(law)
   if (r > 1 + 1e-12) return("gt1")
@@ -471,6 +661,7 @@
   "lt1"
 }
 
+# See .ordered_inv_t_nodes() for the model and derivation.
 .ordered_law_zero_log_c <- function(law, r_ord) {
   if (identical(law$distribution, "gamma") && law$lower == 0) {
     r <- law$parameters$shape
@@ -491,6 +682,65 @@
 
 # Build power-warped quadrature nodes (t_val, log_w) for int_{sgn*t > 0} |t|^-1 f_T(t) g(t) dt
 # when 1 < r_ord <= 2.5, warping BOTH lo = 0 and any singular finite upper endpoint (order < 1).
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' One-sided inverse moment of an ordered total
+#'
+#' `.ordered_joint_tu_plan()` and `.ordered_joint_uv_zero_plan()` use these
+#' weights at zero when the inverse total is integrable but variable.
+#'
+#' @section Model and estimand of the inverse total integral:
+#' Let \eqn{T} have the continuous active prior density \eqn{f_T}.
+#' For sign \eqn{s} and likelihood factor \eqn{g}, the required integral
+#' includes the prior mass of the selected side.
+#' \deqn{I_s=\int_{st>0}g(t)f_T(t)\,dt/|t|.}
+#'
+#' @section Derivation:
+#' 1. Set \eqn{x=|t|}. If \eqn{f_T(sx)\sim C x^{r-1}} near zero,
+#'    \eqn{x^{r-2}} is integrable there exactly when \eqn{r>1}.
+#'    `.ordered_law_zero_order()` uses \eqn{2k+1} for a centered order
+#'    \eqn{k} moment law and the first shape for Gamma and beta laws
+#'    starting at zero. Other cases use support and `BayesTools::bt_log_density()`
+#'    at zero. Orders infinity and 0.5 serve as upper and lower regime
+#'    labels for vanishing and divergent densities in this fallback.
+#'    `.ordered_law_zero_regime()` compares the result with one.
+#' 2. `BayesTools::bt_law_probability()` gives the side probabilities at
+#'    the bounds. `BayesTools::bt_quantile()` supplies knots within that
+#'    range. Apply `BayesTools::bt_gl_rule()` of order `n_gl` on each
+#'    panel with the panel width and density at \eqn{sx}.
+#' 3. Near zero for \eqn{1<r\le2.5}, set \eqn{v=x^{r-1}}.
+#'    \deqn{\frac{f_T(sx)}{x}\,dx=\frac{f_T(sx)}{(r-1)v}\,dv\ \longrightarrow\ \frac{C}{r-1}\,dv.}
+#'    For retained prior mass \eqn{Z}, `.ordered_law_zero_log_c()` uses
+#'    \eqn{C=\lambda^r/[\Gamma(r)Z]} for Gamma rate \eqn{\lambda} and
+#'    \eqn{C=1/[\mathrm{B}(r,b)Z]} for beta second shape \eqn{b}.
+#'    The fallback estimates the coefficient at distance \eqn{10^{-12}}.
+#' 4. At a singular finite maximum magnitude \eqn{h}, use the order
+#'    \eqn{q} from `BayesTools::bt_law_end_asymp()` on that side.
+#'    With \eqn{z=(h-x)^q}, the absolute multiplier is
+#'    \eqn{z^{1/q-1}/(qx)}. For an infinite tail, \eqn{x=\mathrm{cap}/u}
+#'    gives \eqn{|dx|/x=du/u}.
+#' 5. Lowering the first shape by one in the untruncated positive law
+#'    gives total weight \eqn{(r+b-1)/(r-1)} for beta or
+#'    \eqn{\lambda/(r-1)} for Gamma. `inv_mass_error` compares these
+#'    values to the summed weights where available.
+#'
+#' @section What must not change:
+#' Do not normalize the two signs separately or discard the truncation mass.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/ordered-density.wl` and `tests/testthat/test-maths-m6.R`.
+#'
+#' @param law Active prior for the total.
+#' @param sgn Side of zero, positive or negative one.
+#' @param r_ord Density order at zero.
+#' @param n_gl Quadrature order per panel.
+#' @param extra Additional knots on the signed total scale.
+#' @return Signed nodes, log weights and the available relative mass check.
+#' @noRd
 .ordered_inv_t_nodes <- function(law, sgn, r_ord, n_gl = 32L, extra = numeric(0)) {
   lo <- if (sgn > 0) max(0, law$lower) else max(0, -law$upper)
   hi <- if (sgn > 0) max(0, law$upper) else max(0, -law$lower)
@@ -633,6 +883,46 @@
 
 # Build composite quadrature nodes (t, log_w) for int f_T(t) g(t) dt over the
 # full support of a scalar prior law, with endpoint power-warping and peak knots.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Integration with respect to the total prior
+#'
+#' The joint ordered plans use this rule to normalize their row densities.
+#'
+#' @section Model and estimand of the total prior integral:
+#' For the active continuous prior \eqn{T\sim f_T}, the target is
+#' \eqn{\mathrm{E}[g(T)]=\int g(t)f_T(t)\,dt} over its full support.
+#' Typically \eqn{g} is the likelihood integrated over the allocation.
+#'
+#' @section Derivation:
+#' 1. Split the support at `BayesTools::bt_quantile()` values of `law`,
+#'    the finite midpoint and `extra` knots. For unit nodes and weights
+#'    from `BayesTools::bt_gl_rule(n_gl)`, set \eqn{t=a+(b-a)x}
+#'    on an ordinary panel. Multiply the weight by \eqn{(b-a)f_T(t)}
+#'    using `BayesTools::bt_log_density()` at the nodes.
+#' 2. For a finite end \eqn{e}, `BayesTools::bt_law_end_asymp()` supplies
+#'    the order and coefficient on that side. When the order \eqn{q<1},
+#'    write \eqn{z=|t-e|^q}. If \eqn{f_T(t)\sim C|t-e|^{q-1}}, then
+#'    \deqn{f_T(t)|dt/dz|=f_T(t)z^{1/q-1}/q\longrightarrow C/q.}
+#'    Use this limit for `small` distances and scale by the panel width in
+#'    \eqn{z}. Either infinite tail uses \eqn{t=c\pm h(1-x)/x}, with
+#'    density multiplier \eqn{h/x^2} beyond the corresponding cap.
+#'
+#' @section What must not change:
+#' Keep the weights unscaled so the caller can check their sum against one.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m6.R`.
+#'
+#' @param law Active prior for the total.
+#' @param n_gl Quadrature order per panel.
+#' @param extra Additional total knots.
+#' @return Total nodes and log prior weights.
+#' @noRd
 .ordered_prior_t_nodes <- function(law, n_gl = 24L, extra = numeric(0)) {
   lo <- law$lower; hi <- law$upper
   rule <- BayesTools::bt_gl_rule(n_gl)
@@ -759,6 +1049,7 @@
   list(t = unlist(t_list, use.names = FALSE), log_w = unlist(lw_list, use.names = FALSE))
 }
 
+# See .row_pure_gaussian_info() for the model and derivation.
 .log_norm_01_mass <- function(mu, sd) {
   a <- (0 - mu) / sd
   b <- (1 - mu) / sd
@@ -770,6 +1061,47 @@
   lp_hi + log1p(-exp(lp_lo - lp_hi))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Gaussian likelihood along ordered directions
+#'
+#' The joint ordered plans reuse this quadratic when only location changes.
+#'
+#' @section Model and estimand of the Gaussian row kernel:
+#' Given the cluster effects and nuisance parameters, independent observations
+#' have \eqn{Y_i\sim N(m_i,v_i)} with \eqn{v_i=\mathrm{se}_i^2+\tau_{w,i}^2}.
+#' The mean includes the cluster and bias shifts. For likelihood powers
+#' \eqn{w_i}, the target at location displacement \eqn{d} is
+#' \deqn{\ell(d)=-\tfrac12\sum_i w_i[\log(2\pi v_i)+(y_i-m_i-d_i)^2/v_i].}
+#'
+#' @section Derivation:
+#' 1. `.conditional_loglik()` gives `ll0` at zero. Set `resid0` to
+#'    \eqn{r=y-m} and `inv_var` to the diagonal of \eqn{H} with entries
+#'    \eqn{w_i/v_i}. Expansion gives
+#'    \deqn{\ell(d)=\ell(0)+d^\top Hr-d^\top Hd/2.}
+#' 2. For a completed square with mean \eqn{\mu} and SD \eqn{\sigma},
+#'    `.log_norm_01_mass()` computes
+#'    \eqn{\log[\Phi((1-\mu)/\sigma)-\Phi(-\mu/\sigma)]}.
+#'    Reflect both bounds when the mean is below zero and subtract on
+#'    the log scale. `.logsumexp_w()` combines log terms \eqn{l_j} as
+#'    \eqn{m+\log\sum_j\exp(l_j-m)} with \eqn{m=\max_j l_j} for finite maxima.
+#'
+#' @section What must not change:
+#' Selection normalization and correlated sampling errors require the full
+#' likelihood. A log SD change also changes the Normal constants.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m6.R`.
+#'
+#' @param a Prepared analysis.
+#' @param row_id Posterior draw index.
+#' @param eta0,tau0 Base location and heterogeneity vectors.
+#' @return Base log likelihood, residuals and weighted precisions, or NULL.
+#' @noRd
 .row_pure_gaussian_info <- function(a, row_id, eta0, tau0) {
   if (!identical(a$family, "normal") || !is.null(a$V) || !is.null(a$selection)) return(NULL)
   dr <- a$draws[row_id, , drop = FALSE]
@@ -783,12 +1115,14 @@
   list(ll0 = ll0, resid0 = a$y - mean_obs, inv_var = inv_var)
 }
 
+# See .row_pure_gaussian_info() for the model and derivation.
 .logsumexp_w <- function(log_terms) {
   mx <- max(log_terms)
   if (!is.finite(mx)) return(-Inf)
   mx + log(sum(exp(log_terms - mx)))
 }
 
+# See .ordered_unit_proj() for the model and derivation.
 .ordered_subset_rel_shares <- function(draws_row, unit, I1, I0, alpha) {
   if (!is.null(unit$logits) && all(unit$logits %in% colnames(draws_row))) {
     L <- as.numeric(draws_row[1L, unit$logits])
@@ -816,6 +1150,51 @@
   list(v1 = v1, v0 = v0)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Ratio of two allocation averages
+#'
+#' This helper evaluates two likelihood averages at replacement totals.
+#' There is no current caller in the package.
+#'
+#' @section Model and estimand of the allocation ratio:
+#' Not stated. For an ordered Dirichlet allocation, the mass on nonzero
+#' weights has a beta prior with shapes \eqn{A,B}. The following describes
+#' the computed ratio for \eqn{A>1}.
+#'
+#' @section Derivation:
+#' 1. Hold relative shares fixed. At each replacement total \eqn{T'_j},
+#'    the change in location or log SD is
+#'    \deqn{X_j[T'_j(w_0+u(w_1-w_0))-T_jP_{\rm cur}].}
+#'    Without `T_override` set the focal total to zero. Write \eqn{L(u)}
+#'    for the resulting likelihood from `.conditional_loglik()`.
+#' 2. `BayesTools::bt_beta_quad_nodes()` takes shapes \eqn{A-1,B} for
+#'    `n_num` and \eqn{A,B} for `n_den`, each with order 32. Subtract
+#'    log weighted sums, centering each at its own maximum.
+#'    \deqn{\log R=\log\int_0^1 L(u)b_{A-1,B}(u)\,du-\log\int_0^1 L(u)b_{A,B}(u)\,du.}
+#'    Without other consumers or overrides the likelihood is constant
+#'    in \eqn{u}, so the difference vanishes.
+#'
+#' @section What must not change:
+#' Both beta laws are normalized. The ratio excludes the inverse moment
+#' factor \eqn{(A+B-1)/(A-1)}.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m6.R`.
+#'
+#' @param a Prepared analysis.
+#' @param row_ids Posterior indices.
+#' @param unit Focal ordered unit.
+#' @param c_vec Increment weights.
+#' @param alpha Dirichlet concentrations.
+#' @param A,B Group shapes for nonzero and zero weights.
+#' @param T_override Optional replacement matrix keyed by total.
+#' @return Log ratios in row order.
+#' @noRd
 .ordered_shared_zero_log_ratio <- function(a, row_ids, unit, c_vec, alpha, A, B,
                                            T_override = NULL) {
   I1 <- which(c_vec != 0)
