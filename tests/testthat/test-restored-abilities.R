@@ -127,13 +127,24 @@ test_that("separate allocations report the realized variances of their blocks", 
   expect_error(print_prior(fit, "pool: tau_total", silent = TRUE), "different scale paths", class = "RoBMA_error")
   expect_true(is.finite(as.data.frame(hypothesis(fit, "tau(site) > 0.1"))$BF10))
   # Their draws can be plotted without a prior.
-  for (parameter in c("pool: tau2_prop(site)", "pool: tau_total")) {
+  for (parameter in c("pool: tau2_prop(site)", "pool: tau2_prop(branch)", "pool: tau_total")) {
     expect_identical(prepare_plot(fit, "posterior", parameter = parameter)$payload$labels, parameter)
   }
+  share <- .component_display(.analysis(fit), "pool: tau2_prop(branch)", TRUE)$values
+  expect_equal(as.numeric(share), 1 - as.numeric(draws[, "pool: tau2_prop(site)"]))
   # The largest SD of a leaf of the child includes its multiplier.
+  expect_output(print_prior(fit, "tau(study)"), "0.57 * sqrt of", fixed = TRUE)
   panels <- list(prepare_plot(fit, "prior", parameter = "tau(study)")$payload,
+                 prepare_plot(fit, "prior", parameter = "study: tau")$payload,
                  prepare_plot(fit, "posterior", parameter = "tau(study)", prior = TRUE)$payload$prior)
   for (panel in panels) expect_equal(max(panel$curves$x), .4 * sqrt(2), tolerance = 1e-3)
+
+  # The total is the fixed SD in the draws with all blocks.
+  nested[[2L]] <- random_variance_allocation("sub", terms = c("study", "row"), parent = allocation_ref("pool", "branch"), inclusion = list(study = .5))
+  fit <- multivariate(V = V, random = random, prior_heterogeneity = prior_random(allocation = nested, lab = random_block(sd = half)))
+  spikes <- prepare_plot(fit, "posterior", parameter = "pool: tau_total")$payload$spikes
+  expect_equal(spikes$x, .4)
+  expect_equal(spikes$mass, mean(unclass(posterior::as_draws_matrix(fit))[, "tau(study)"] > 0))
 
   # A gated allocation of a single block has its SD, and no share.
   gated <- random_variance_allocation("pool", terms = "study", sd = half, inclusion = list(study = .5))
@@ -145,7 +156,10 @@ test_that("separate allocations report the realized variances of their blocks", 
   panel <- prepare_plot(fit, "posterior", parameter = "tau(study)", prior = TRUE)$payload
   expect_equal(panel$spikes$mass, zero)
   expect_equal(panel$prior$spikes$mass, .5)
-  expect_length(print_prior(fit, "tau(study)", silent = TRUE), 2L)
+  for (parameter in c("tau(study)", "study: tau", "study: tau2")) {
+    expect_equal(prepare_plot(fit, "prior", parameter = parameter)$payload$spikes$mass, .5)
+  }
+  expect_null(prepare_plot(fit, "posterior", parameter = "tau_pool")$payload$spikes)
 
   # An allocation of coefficients supplies the SD of its block.
   within <- function(name, block, sd) {
@@ -167,6 +181,8 @@ test_that("separate allocations report the realized variances of their blocks", 
   prior_of <- function(...) multivariate(V = V, random = slopes, prior_heterogeneity = prior_random(...), only_priors = TRUE)
   open <- prior_of(allocation = list(random_variance_allocation("rest", sd = half), within("a", "study", .2)), site = random_block(sd = half))
   expect_match(paste(utils::capture.output(print_prior(open, "random")), collapse = "\n"), "tau_common ~ Spike(0.2)", fixed = TRUE)
+  expect_error(prior_of(allocation = list(random_variance_allocation("a", terms = list("study"), sd = half, target = "sd_component")), sd = half),
+               "character vector", class = "RoBMA_input_error")
   for (sd in list(.2, NULL)) {
     split <- random_variance_allocation("a", terms = "study", sd = if (!is.null(sd)) point(sd), target = "sd_component", scale = "mean_variance")
     expect_error(prior_of(allocation = list(split, within("b", "site", .3)), sd = half, study = random_block(terms = list(x = half))),

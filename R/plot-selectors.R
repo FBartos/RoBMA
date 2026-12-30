@@ -369,6 +369,19 @@
   point & (fixed == 0 | .fixed_origin(a, root$design, standardized))
 }
 
+# The blocks of a quantity of an allocation tree, and those that its share divides by.
+.selector_blocks <- function(tree, definition) {
+  paths <- tree$path[definition$keys]
+  below <- function(prefix) {
+    names(paths)[vapply(paths, function(path) {
+      length(path) >= length(prefix) && all(vapply(seq_along(prefix), function(i) {
+        identical(path[[i]]$id, prefix[[i]]$id) && identical(path[[i]]$index, prefix[[i]]$index)
+      }, NA))
+    }, NA)]
+  }
+  list(own = below(definition$path), all = if (definition$proportion && definition$local) below(definition$path[-length(definition$path)]) else names(paths))
+}
+
 # The draws of a quantity of an allocation tree that are included, fixed and defined.
 .allocation_state <- function(a, parameter) {
   defined <- rep(TRUE, nrow(a$draws))
@@ -390,23 +403,18 @@
       defined[] <- FALSE
     }
   } else {
-    paths <- tree$path[definition$keys]
-    match_prefix <- function(p, pref) {
-      length(p) >= length(pref) && all(vapply(seq_along(pref), function(i) {
-        identical(p[[i]]$id, pref[[i]]$id) && identical(p[[i]]$index, pref[[i]]$index)
-      }, logical(1L)))
-    }
-    tgt_keys <- names(paths)[vapply(paths, match_prefix, logical(1L), pref = definition$path)]
+    blocks <- .selector_blocks(tree, definition)
     if (definition$proportion) {
-      den_keys <- if (definition$local) {
-        names(paths)[vapply(paths, match_prefix, logical(1L), pref = definition$path[-length(definition$path)])]
-      } else names(paths)
-      include <- .share_active(a, tgt_keys, den_keys)
+      include <- .share_active(a, blocks$own, blocks$all)
       atom <- !include
     } else {
-      include <- .block_active(a, tgt_keys)
-      zero <- .point_state(a, definition$sd)
-      atom <- !include | !is.na(zero) & zero == 0
+      include <- .block_active(a, blocks$own)
+      sd <- .point_state(a, definition$sd)
+      # A complete split has the fixed variance of its root if all paths have the same multiplier.
+      multipliers <- vapply(tree$path[blocks$all], function(path) prod(vapply(path, function(step) step$multiplier, 0)), 0)
+      complete <- setequal(blocks$own, blocks$all) && length(unique(multipliers)) == 1L
+      if (complete) for (key in blocks$all) complete <- complete & .block_active(a, key)
+      atom <- !include | !is.na(sd) & (sd == 0 | complete)
     }
   }
   list(included = include, atom = atom, defined = defined)
@@ -442,7 +450,16 @@
   }
   selector <- .allocation_axis(a)$selectors[[parameter]]
   if (!is.null(selector)) {
-    value <- .random_quantities(a, standardized)[, parameter, drop = FALSE]
+    value <- .random_quantities(a, standardized)
+    value <- if (parameter %in% colnames(value)) value[, parameter, drop = FALSE] else {
+      blocks <- .selector_blocks(.allocation_axis(a), selector)
+      variances <- .block_variances(a, .prediction_scales(a))
+      colnames(variances) <- keys
+      own <- rowSums(variances[, blocks$own, drop = FALSE])
+      total <- rowSums(variances[, blocks$all, drop = FALSE])
+      x <- if (selector$proportion) ifelse(total == 0, NA_real_, own / total) else if (grepl("(^|: )tau2", parameter)) own else sqrt(own)
+      matrix(x, ncol = 1L, dimnames = list(NULL, parameter))
+    }
     state <- .allocation_state(a, parameter)
     return(list(values = value, labels = parameter, atom = matrix(state$atom, ncol = 1L),
                 included = matrix(state$included, ncol = 1L), defined = state$defined & !is.na(value[, 1L]),

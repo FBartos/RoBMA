@@ -151,6 +151,7 @@
       block <- match(label, paste0("tau(", names(a$mv$blocks), ")"))
       if (!is.na(block)) {
         root <- a$component_scale$roots[[a$component_scale$block_root[block]]]
+        if (isTRUE(root$allocated)) return(setNames(list(.allocation_prior_cases(a, label, conditional, standardized)), label))
         total <- .total_scale_prior(a, standardized, conditional, length(root$blocks) > 1L, root)
         if (length(root$blocks) == 1L) return(setNames(list(total), if (.names_coefficient(a, label)) .common_sd(a) else label))
         fraction <- .path_fraction(a$mv$component_plan$paths[[block]])
@@ -1204,7 +1205,8 @@ plot_prior <- function(x, ...) UseMethod("plot_prior")
   }
   if (!inherits(x, "bt_law") &&
       x$distribution %in% c("bt_linear", "integrated", "beta_product_scale", "scale_shift", "mapped", "product", "rotation", "direction")) {
-    return(x$label)
+    factor <- if (identical(x$distribution, "mapped") && x$multiplier != 1) paste0(.fmt_prior_num(x$multiplier, digits), " * ")
+    return(paste0(factor, x$label))
   }
   if (inherits(x, "bt_law")) {
     return(BayesTools::bt_law_info(x, digits = as.integer(digits), show_contrast = show_contrast)$label)

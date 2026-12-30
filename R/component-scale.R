@@ -393,14 +393,15 @@
   # of the slope of x if there is one
   if (label %in% a$design$terms || .names_coefficient(a, label)) return(NULL)
   for (root in a$component_scale$roots) {
-    # tau(block) is the realized SD of a block of an allocation.
-    if (length(root$axis_ids) || isTRUE(root$allocated)) next
+    if (length(root$axis_ids)) next
     # '<block>: tau' is the SD of the block: with predictors, at the intercept.
     owner <- !root$label %in% c(names(a$mv$blocks), a$mv$component_map$id, a$mv$component_map$label) ||
       (length(root$ids) > 0L && length(root$blocks) == 1L)
     suffix <- sub("^tau_", "", root$id)
     pub_lbl <- .scale_root_label(a, root)
-    lbl_variants <- unique(c(root$label, pub_lbl, if (length(root$blocks) == 1L) root$blocks[1L]))
+    # tau(block) is the realized SD of a block of an allocation, not its total.
+    lbl_variants <- if (isTRUE(root$allocated)) root$label else
+      unique(c(root$label, pub_lbl, if (length(root$blocks) == 1L) root$blocks[1L]))
     for (term in unique(root$design$terms)) {
       intercept <- term == "intercept"
       key <- if (intercept) root$id else paste0(root$prefix, term)
