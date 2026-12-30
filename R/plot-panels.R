@@ -25,7 +25,8 @@
   if (component %in% c("auto", "random")) {
     label <- .plot_random_name(a, label)
     # brackets can be a part of the name of a random effect
-    if (any(startsWith(label, paste0(.random_owners(a), ": "))) && .random_coordinate(label, a)) {
+    owners <- .random_owners(a)
+    if (length(owners) && any(startsWith(label, paste0(owners, ": "))) && .random_coordinate(label, a)) {
       return(list(term = .plot_selector(a, label, component = component), level = NULL))
     }
   }

@@ -442,7 +442,7 @@
   }), recursive = FALSE)
   # A single proportion is directly beta-distributed, including its
   # correct one-sided density at either boundary.
-  squared <- startsWith(sub("^.*: ", "", selector), "tau2")
+  squared <- startsWith(.without_owner(selector), "tau2")
   if (prop && all(vapply(cases, function(s) is.null(s$secondary), logical(1)))) {
     squared <- FALSE
     cases <- lapply(cases, function(s) {

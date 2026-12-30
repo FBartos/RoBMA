@@ -550,7 +550,7 @@
   zero <- fixed & root == 0
   atom <- fixed
   include <- .heterogeneity_event(a)
-  ref <- .parse_parameter_ref(parameter)
+  ref <- .parse_parameter_ref(parameter, blocks = .random_owners(a))
   key <- if (is.null(ref$arg)) parameter else ref$arg
   proportion <- ref$family == "proportion"
   multiplier <- ref$family == "multiplier"
@@ -688,7 +688,7 @@
   target <- .scale_reference(fit, parameter)
   if (!is.null(target)) return(.plot_root_values(fit, target, standardized))
   if (parameter == "tau" && length(fit$mv$switches)) parameter <- "tau_total"
-  if (.random_coordinate(parameter, fit) && is.null(.random_id(fit, parameter))) {
+  if ((!is.null(.block_label(fit, parameter)) || .random_coordinate(parameter, fit)) && is.null(.random_id(fit, parameter))) {
     return(.random_display(fit, parameter, standardized))
   }
   if (!is.null(.random_id(fit, parameter))) {

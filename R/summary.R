@@ -779,8 +779,7 @@ coef.brma <- function(object, ...) {
 }
 
 .infer_param_role <- function(label, fallback = "estimate") {
-  base <- as.character(label)
-  if (!grepl("^(tau|rho|omega)", base)) base <- sub("^.*?: (?=(tau|rho|omega|exp[(]))", "", base, perl = TRUE)
+  base <- .without_owner(as.character(label))
   if (startsWith(base, "tau2_prop(")) return("share")
   if (startsWith(base, "tau2_mult(") || startsWith(base, "tau_mult(")) return("multiplier")
   if (startsWith(base, "rho") || identical(base, "rho")) return("correlation")
