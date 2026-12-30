@@ -91,6 +91,13 @@ In selection models with several sampled random effects per study, or with
 crossed or correlated groups, fixed effects, their inclusion, SDs, variance
 shares and correlations also move jointly with these effects, along
 directions that leave the likelihood unchanged. \code{"off"} disables this.
+With the default average over publication bias models, \code{"auto"} can
+also update the intercept, moderators and their inclusion indicators
+together with sampled random intercepts. This requires independent
+selection rows conditional on the random effects, at most five location
+coefficients with centred normal priors and independent indicators with
+inclusion probability one half. The proposal keeps the selection model
+fixed and uses its likelihood for the Metropolis correction.
 In averages over models of publication bias of independent estimates, every
 iteration also proposes a bias model, the included effects and new values of
 all their parameters from normal approximations of each model. Clustered and

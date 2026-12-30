@@ -469,10 +469,11 @@
 
 # When an earlier BayesTools is loaded, keep its existing sampler plan.
 # Leave automatic proposals lazy until the compiler declares support.
-.sampler_program <- function(..., average = NULL) {
+.sampler_program <- function(..., average = NULL, joint_gates = NULL) {
   program <- BayesTools::bt_sampler_program
   optional <- list()
   if ("average" %in% names(formals(program))) optional$average <- average
+  if ("joint_gates" %in% names(formals(program))) optional$joint_gates <- joint_gates
   if (!length(optional)) return(program(...))
   do.call(program, c(list(...), optional))
 }
@@ -527,14 +528,14 @@
         .free_parameter(model, "tau")) gaussian$variance <- spec$se^2
   }
   sites <- .location_transport(spec,sites,groups,working)
+  average <- is.null(gaussian) && policy$selection.sampler == "slice.coarse" &&
+    policy$sampler.joint == "auto" && policy$sampler.gates && policy$sampler.blocks &&
+    !length(requested) && any(vapply(sites, function(site) site$role == "innovation", TRUE))
   spec$model <- .sampler_program(model, groups, sites, gaussian = gaussian,
     effects = if (is.null(gaussian) && policy$sampler.joint != "off") .random_effect_moves(spec, working),
     jumps = if (is.null(gaussian)) .bias_model_jumps(spec, sites),
-    average = if (is.null(gaussian) && policy$selection.sampler == "slice.coarse" &&
-                  policy$sampler.joint == "auto" && policy$sampler.gates && policy$sampler.blocks &&
-                  !length(requested) && any(vapply(sites, function(site) site$role == "innovation", TRUE))) {
-      .gaussian_average(spec, working)
-    },
+    average = if (average) .gaussian_average(spec, working),
+    joint_gates = if (average) .selection_gates(spec, working),
     namespace = "RoBMA", modules = "RoBMA", inactive_likelihood_invariant = TRUE,
     branches = length(spec$bias$kind), grid = policy$selection.coarse_grid,
     rules = policy$selection.coarse_max_rules, min_acceptance = policy$selection.coarse_min_acceptance)
