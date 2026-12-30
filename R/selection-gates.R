@@ -10,9 +10,10 @@
   if (is.null(sel) || !identical(working$predictor, "selectedMean") ||
       !identical(working[["prec"]], "prec[]") || any(sel$best) ||
       any(lengths(sel$partition) != 1L)) return(NULL)
-  # The gate scores can lose a small moderator contribution when
-  # the fitted intercept accounts for a large sum of squares.
-  if (!.average_resolved(spec$y, diag(sel$known))) return(NULL)
+  # Screen only the location columns. A selection label holds both
+  # bias slopes at zero during this update.
+  X <- sweep(g$X, 2L, g$sd, "*")
+  if (!.average_resolved(spec$y, X, diag(sel$known))) return(NULL)
   keep <- Filter(function(j) !is.null(sel$membership[[j]]), sel$retained)
   if (!length(keep)) return(NULL)
   groups <- unname(sel$membership[keep])

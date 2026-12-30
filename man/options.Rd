@@ -84,9 +84,10 @@ together. The update integrates the sampled group effects before drawing
 the branch, indicators, coefficients and heterogeneity. It requires the
 nine-branch mixture, independent equally likely indicators, zero-centred
 normal coefficient priors, a half-normal heterogeneity prior and compatible
-group and variance structures. When the observed effects are large relative
-to sampling uncertainty or the sampling covariance cannot be transformed
-accurately, the model keeps its ordinary updates. Sampling may take longer.
+group and variance structures. The model keeps its ordinary updates if
+the sampling covariance cannot be transformed accurately, or if the
+observed effects or the fitted predictors at their prior scales are too
+large relative to sampling uncertainty. Sampling may take longer.
 Separate variance components can also
 exchange inclusion while fitting a selection model. The regular updates
 remain in use across all branches.
@@ -105,8 +106,8 @@ selection rows conditional on the random effects, at most five location
 coefficients with centred normal priors and independent indicators with
 inclusion probability one half. The proposal keeps the selection model
 fixed and uses its likelihood for the Metropolis correction.
-When observed effects are large relative to sampling uncertainty, the
-intercept and moderators retain their ordinary updates.
+The ordinary updates remain in use when the observed effects or combinations
+of predictors at their prior scales are large relative to sampling uncertainty.
 In averages over models of publication bias of independent estimates, every
 iteration also proposes a bias model, the included effects and new values of
 all their parameters from normal approximations of each model. Clustered and

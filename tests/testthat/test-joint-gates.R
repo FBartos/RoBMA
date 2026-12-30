@@ -72,12 +72,12 @@ test_that("a frequent variance trade needs a finest nested intercept with the sa
   expect_identical(fit$analysis$model$sampler_plan_spec$effects$working$frequent, c(2L, 1L))
 })
 
-test_that("large responses relative to sampling uncertainty keep ordinary location updates", {
-  d <- data.frame(site = rep(1:4, each = 6L), study = rep(1:12, each = 2L),
-                  row = 1:24, x = rep(c(0, 2), 12L), se = 1.05e-6)
-  plan <- function(center) {
-    d$y <- center + (d$x - 1) * 1.14e-6
-    fit <- RoBMA.mv(yi = y, sei = se, mods = ~ x, random = ~ 1 | site/study/row,
+test_that("location updates require resolved response and moderator contributions", {
+  plan <- function(center, se = .00105, x = rep(c(0, 2), 12L), mods = ~ x) {
+    d <- data.frame(site = rep(1:4, each = 6L), study = rep(1:12, each = 2L),
+                    row = 1:24, x = x, se = se, year = 1980 + rep(1:6, 4L))
+    d$y <- center + rep(c(-1, 1), 12L) * se
+    fit <- RoBMA.mv(yi = y, sei = se, mods = mods, random = ~ 1 | site/study/row,
       data = d, measure = "SMD", effect_direction = "positive",
       standardize_continuous_predictors = FALSE, prior_effect = prior("normal", list(0, 1)),
       prior_mods = prior("normal", list(0, .065)), prior_heterogeneity = prior("point", list(1e-12)),
@@ -85,11 +85,18 @@ test_that("large responses relative to sampling uncertainty keep ordinary locati
       seed = 260519L, silent = TRUE, convergence_checks = NULL)
     fit$analysis$model$sampler_plan_spec$joint_gates
   }
-  expect_length(plan(.009)$nodes, 20L)
-  expect_null(plan(.0095))
-  expect_null(plan(100))
-  expect_true(.average_resolved(rep(-.009, 24L), d$se^2))
-  expect_false(.average_resolved(rep(.09, 24L), c(1e-6, rep(1.05e-5, 23L))^2))
+  expect_length(plan(9)$nodes, 20L)
+  expect_null(plan(9.5))
+  expect_null(plan(100, se = 1.05e-6))
+  # A single raw year keeps its update in this design.
+  years <- 1990 + 1:24
+  expect_length(plan(.25, .01, years)$nodes, 20L)
+  expect_null(plan(.25, .01, years, ~ x + year))
+  narrow <- 69.713592529296875 + rep(c(-1, 1), 12L) * 2^-21
+  expect_null(plan(.001, 1.05e-6, narrow))
+  X <- cbind(1, rep(c(0, 2), 12L) * .065)
+  expect_true(.average_resolved(rep(-9, 24L), X, rep(.00105, 24L)^2))
+  expect_false(.average_resolved(rep(9, 24L), X, c(1e-5, rep(.00105, 23L))^2))
 })
 
 test_that("a joint gate proposal does not need selection derivatives in extreme tails", {
