@@ -668,7 +668,10 @@ loo_compare.RoBMA_loo <- function(x, ..., unit = "estimate") {
 #' @param BB,BB_n,alpha Bootstrap switch, repetitions and concentration.
 #' @param r_eff_list,cores Compatibility inputs unused for stored scores.
 #' @return Named predictive weights.
+#' @name loo_model_weights.brma
 #' @noRd
+NULL
+
 #' @title Predictive model weights
 #'
 #' @description Compute stacking or pseudo-BMA weights from aligned pointwise
@@ -946,7 +949,10 @@ BIC.brma <- function(object, ...) {
 #' @param log Whether to return log ratios.
 #' @param ... Unused.
 #' @return A Bayes factor or repeated bridge comparison.
+#' @name bf.brma
 #' @noRd
+NULL
+
 #' @title Compare marginal likelihoods
 #'
 #' @description Compute a Bayes factor for the first model over the second using

@@ -523,7 +523,10 @@ rstandard.brma <- function(model, unit = "estimate", conditioning_depth = "margi
 #' @param max_samples Draw limit for eligible diagnostics.
 #' @param ... Unused.
 #' @return One residual per estimate.
+#' @name residuals.brma
 #' @noRd
+NULL
+
 #' @title Residuals for brma Objects
 #'
 #' @description Computes residuals (observed minus fitted values) from a fitted
@@ -1413,7 +1416,10 @@ covratio.brma <- function(model, type = "mods", component = NULL, parameter = NU
 #' @param model Fitted analysis with estimate LOO.
 #' @param ... Unused.
 #' @return Influence statistics and DFBETAS by estimate.
+#' @name influence.brma
 #' @noRd
+NULL
+
 #' @title Measure Influence for brma Objects
 #'
 #' @description Collect estimate-level deletion diagnostics based on the stored
