@@ -7,7 +7,7 @@ Used by [`.selection_frame()`](dot-selection_frame.md) to evaluate publication p
 | --- | --- |
 | Function | `rm::reconstruct_sampling_block_batch()` in [src/rm_selection_batch.h](../../src/rm_selection_batch.h) |
 | Refers to | [`.selection_frame()`](dot-selection_frame.md), [`.selection_joint()`](dot-selection_joint.md) |
-| Referred to by | none |
+| Referred to by | [`.selection_frame()`](dot-selection_frame.md), [`.selection_joint()`](dot-selection_joint.md) |
 | Name also occurs in | `src/rm_selection_batch.h`, `src/selection_r.cpp` |
 
 ## Model and estimand of the Gaussian sampling context

@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Importance weight under a mixture of shifted proposals
 
-Used for dense product events by `Event::dense()` and reproduced by `paths::sum()`.
+Used for dense product events by [`Event::dense()`](rm__sel__Event__dense.md) and reproduced by [`paths::sum()`](rm__sel__paths__sum.md).
 
 | | |
 | --- | --- |
 | Function | `rm::sel::Event::mixture()` in [src/selection_integrals.cpp](../../src/selection_integrals.cpp) |
-| Refers to | none |
-| Referred to by | none |
+| Refers to | [`rm::sel::Event::dense()`](rm__sel__Event__dense.md), [`rm::sel::Event::sequence()`](rm__sel__Event__sequence.md), [`rm::sel::paths::sum()`](rm__sel__paths__sum.md) |
+| Referred to by | [`rm::sel::Event::dense()`](rm__sel__Event__dense.md), [`rm::sel::Event::shifts()`](rm__sel__Event__shifts.md), [`rm::sel::paths::sum()`](rm__sel__paths__sum.md) |
 | Name also occurs in | `.axis_prior()`, `.estimate_result()`, `.scale_probability()`, `src/mv_postfit.cpp`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_paths.h` |
 
 ## Model and estimand of the shifted path integral
@@ -19,7 +19,7 @@ each of $`M`$ proposals with equal mixture probabilities.
 ## Derivation
 
 **Step 1.** At each drawn coordinate $`i\in D`$, center $`c`$ replaces
-$`\varphi(z_i)`$ by $`\varphi(z_i-c_i)`$ in `Event::sequence()`,
+$`\varphi(z_i)`$ by $`\varphi(z_i-c_i)`$ in [`Event::sequence()`](rm__sel__Event__sequence.md),
 giving row total $`T_{ic}`$ at mean $`m_i+L_{ii}c_i`$.
 The density ratio of shifted to standard normals is
 $`\exp(c_i z_i-c_i^2/2)`$.

@@ -6,8 +6,8 @@ Used by `Event::normalizer_dense()`, `Event::eval_nested_plan()` and proposal ru
 | | |
 | --- | --- |
 | Function | `rm::sel::Event::nested()` in [src/selection_integrals.cpp](../../src/selection_integrals.cpp) |
-| Refers to | none |
-| Referred to by | none |
+| Refers to | [`rm::sel::Event::conditional_ac()`](rm__sel__Event__conditional_ac.md), [`rm::sel::Event::dense()`](rm__sel__Event__dense.md), [`rm::sel::Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md), [`rm::sel::Event::normal_integral()`](rm__sel__Event__normal_integral.md), [`rm::sel::eval_active_row()`](rm__sel__eval_active_row.md) |
+| Referred to by | [`rm::sel::Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md), [`rm::sel::Event::normal_integral()`](rm__sel__Event__normal_integral.md), [`rm::sel::Event::normalizer_cov()`](rm__sel__Event__normalizer_cov.md) |
 | Name also occurs in | `.allocation_tree()`, `.bias_code()`, `.publication_product()`, `.random_groups()`, `src/mv_postfit.cpp`, `src/projection.h`, `src/selection_event.h`, `src/selection_integrals.cpp` |
 
 ## Model and estimand of a nested covariance normalizer
@@ -32,14 +32,14 @@ recover `sd` from $`d_i^2=C_{ii}/u_i^2-a^2-b_{g(i)}^2>0`$.
 $`\mathrm{se}_i/u_i`$ too. The scale Jacobian cancels in probabilities.
 
 **Step 2.** Given the factors, compute row means of the step weights $`h_i`$
-by `eval_active_row()` algebra. With exempt factors one, product gives
+by [`eval_active_row()`](rm__sel__eval_active_row.md) algebra. With exempt factors one, product gives
 
 ```math
 E[H]=\int\varphi(z)\prod_g\left[\int\varphi(v)\prod_{i:g(i)=g}h_i(z,v)\,dv\right]dz.
 ```
 
 A zero loading removes its integral. For best use the threshold
-expansion of `Event::dense()` with each weight replaced inside the
+expansion of [`Event::dense()`](rm__sel__Event__dense.md) with each weight replaced inside the
 product by the corresponding rank indicator.
 
 **Step 3.** `integrate_ac` and `eval_nested_plan` replace each integral by a
@@ -56,12 +56,12 @@ With outermost node magnitude $`F`$, a union bound over axes gives
 ```
 
 **Step 4.** If unresolved, condition on the parent and call
-`Event::factor_integral_ptr()` per child. For best, indicator weights
+[`Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md) per child. For best, indicator weights
 for one winning rank at a time give each child's rank distribution.
-Combine by the minimum recursion of `Event::conditional_ac()` in logs.
+Combine by the minimum recursion of [`Event::conditional_ac()`](rm__sel__Event__conditional_ac.md) in logs.
 A rank-one win by any row guarantees that rank, giving a lower bound
 for setting the inner absolute threshold. Integrate the parent by
-`Event::normal_integral()` with transition widths
+[`Event::normal_integral()`](rm__sel__Event__normal_integral.md) with transition widths
 $`\sqrt{d_i^2+b_{g(i)}^2}/a`$ for positive `parent`.
 
 **Step 5.** Positive `max_rules` selects proposal work only. Stop at the first

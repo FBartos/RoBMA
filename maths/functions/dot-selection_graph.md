@@ -6,7 +6,7 @@ Writes the observation graph, using [`.selection_plan()`](dot-selection_plan.md)
 | | |
 | --- | --- |
 | Function | `.selection_graph()` in [R/selection-plan.R](../../R/selection-plan.R) |
-| Refers to | [`.observation_code()`](dot-observation_code.md), [`.selection_latent()`](dot-selection_latent.md), [`.selection_plan()`](dot-selection_plan.md) |
+| Refers to | [`.observation_code()`](dot-observation_code.md), [`.selection_latent()`](dot-selection_latent.md), [`.selection_plan()`](dot-selection_plan.md), [`rm::sel::Event::evaluate()`](rm__sel__Event__evaluate.md) |
 | Referred to by | [`.bias_code()`](dot-bias_code.md), [`.selection_latent()`](dot-selection_latent.md), [`.selection_plan()`](dot-selection_plan.md) |
 | Name also occurs in | `.compile()` |
 
@@ -24,7 +24,7 @@ Y\mid U_R\sim N(m,S),\qquad S=V+K,\qquad K=\sum_{q\in I}a_qD_q B_qD_q.
 
 Publication multiplies its density by $`H(y)/E[H(X)]`$, with the
 denominator conditional on retained sources. When sampling is retained
-use the joint error and outcome construction of `Event::evaluate()`.
+use the joint error and outcome construction of [`Event::evaluate()`](rm__sel__Event__evaluate.md).
 
 ## Derivation
 

@@ -6,8 +6,8 @@ Shared by `Event::logpdf()` and `Event::proposal_logpdf()` for the augmented obs
 | | |
 | --- | --- |
 | Function | `rm::sel::Event::evaluate()` in [src/selection_event.h](../../src/selection_event.h) |
-| Refers to | none |
-| Referred to by | none |
+| Refers to | [`rm::sel::Event::observed()`](rm__sel__Event__observed.md), [`rm::sel::Event::sampling_error()`](rm__sel__Event__sampling_error.md) |
+| Referred to by | [`.selection_graph()`](dot-selection_graph.md), [`rm::sel::Event::observed()`](rm__sel__Event__observed.md), [`rm::sel::Event::proposal()`](rm__sel__Event__proposal.md), [`rm::sel::Event::sampling_error()`](rm__sel__Event__sampling_error.md), [`rm::sel::Gaussian::logpdf()`](rm__sel__Gaussian__logpdf.md) |
 | Name also occurs in | `.cluster_log_average()`, `.selection_error_integral()`, `update.brma()`, `src/paired.cpp`, `src/rm_selection_batch.h`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_types.h` |
 
 ## Model and estimand of the selected vector likelihood
@@ -15,7 +15,7 @@ Shared by `Event::logpdf()` and `Event::proposal_logpdf()` for the augmented obs
 Condition on parameters and retained random effects in $`m`$. Before
 selection $`Y=m+e+u`$, where independent $`e\sim N(0,V)`$ and
 $`u\sim N(0,K)`$ represent sampling error and integrated random effects.
-Write $`S=V+K`$ and use the relative weight $`H`$ of `Event::observed()`.
+Write $`S=V+K`$ and use the relative weight $`H`$ of [`Event::observed()`](rm__sel__Event__observed.md).
 
 ```math
 Z(a,C)=E_{X\sim N(a,C)}[H(X)].
@@ -35,7 +35,7 @@ The node returns a log factor at the supplied auxiliary normals.
 ## Derivation
 
 **Step 1.** Factor the unselected joint law into $`\varphi_S(y-m)`$ and the
-conditional law of $`e\mid y`$. `Event::sampling_error()` generates
+conditional law of $`e\mid y`$. [`Event::sampling_error()`](rm__sel__Event__sampling_error.md) generates
 that law from `a.innov`. Its standard normal density is already in
 the graph. Taking an expectation over these normals reproduces the
 conditional integral without a further determinant.

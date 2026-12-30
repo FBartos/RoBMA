@@ -1,12 +1,12 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Joint Gaussian density from a triangular factor
 
-Base density for `Event::evaluate()` and `Event::logpdf()`.
+Base density for [`Event::evaluate()`](rm__sel__Event__evaluate.md) and `Event::logpdf()`.
 
 | | |
 | --- | --- |
 | Function | `rm::sel::Gaussian::logpdf()` in [src/selection_types.h](../../src/selection_types.h) |
-| Refers to | none |
+| Refers to | [`rm::sel::Event::evaluate()`](rm__sel__Event__evaluate.md) |
 | Referred to by | none |
 | Name also occurs in | `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_r.cpp`, `src/selection_types.h` |
 

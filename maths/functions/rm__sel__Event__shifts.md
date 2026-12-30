@@ -1,12 +1,12 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Centers for sampling rare common bins
 
-Constructs additional proposals for `Event::mixture()`.
+Constructs additional proposals for [`Event::mixture()`](rm__sel__Event__mixture.md).
 
 | | |
 | --- | --- |
 | Function | `rm::sel::Event::shifts()` in [src/selection_integrals.cpp](../../src/selection_integrals.cpp) |
-| Refers to | none |
+| Refers to | [`rm::sel::Event::mixture()`](rm__sel__Event__mixture.md) |
 | Referred to by | none |
 | Name also occurs in | `.cluster_designs()`, `.selection_propriety()`, `influence.brma()`, `ranef.brma()`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_paths.h`, `src/selection_types.h` |
 

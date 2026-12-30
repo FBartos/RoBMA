@@ -6,7 +6,7 @@ Binds a weight prior to the candidate law and publication rule in [`.selection_p
 | | |
 | --- | --- |
 | Function | `prior_weightfunction()` in [R/bias.R](../../R/bias.R) |
-| Refers to | [`.selection_plan()`](dot-selection_plan.md), [`wf_cumulative()`](wf_cumulative.md), [`wf_fixed()`](wf_fixed.md), [`wf_independent()`](wf_independent.md) |
+| Refers to | [`.selection_plan()`](dot-selection_plan.md), [`rm::sel::Event::observed()`](rm__sel__Event__observed.md), [`wf_cumulative()`](wf_cumulative.md), [`wf_fixed()`](wf_fixed.md), [`wf_independent()`](wf_independent.md) |
 | Referred to by | [`wf_cumulative()`](wf_cumulative.md), [`wf_fixed()`](wf_fixed.md), [`wf_independent()`](wf_independent.md) |
 | Name also occurs in | `.psma()`, `.resolve()` |
 
@@ -27,7 +27,7 @@ dP_{\rm pub}(y)=H(y)\,dP(y)/E_P[H(Y)].
 1. With `size` equal to the number of cuts plus one, anchor the
    most significant interval at one. Use [`wf_cumulative()`](wf_cumulative.md), [`wf_fixed()`](wf_fixed.md)
    or [`wf_independent()`](wf_independent.md) for the other local weights.
-2. `model` specifies the retained sources. `Event::observed()` multiplies
+2. `model` specifies the retained sources. [`Event::observed()`](rm__sel__Event__observed.md) multiplies
    eligible weights or takes one weight per publication at its smallest
    eligible p-value. Integrating the numerator gives the denominator.
 

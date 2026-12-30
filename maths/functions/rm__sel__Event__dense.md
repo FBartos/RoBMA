@@ -6,8 +6,8 @@ General numerical rule in `Event::normalizer_dense()`.
 | | |
 | --- | --- |
 | Function | `rm::sel::Event::dense()` in [src/selection_integrals.cpp](../../src/selection_integrals.cpp) |
-| Refers to | none |
-| Referred to by | none |
+| Refers to | [`rm::sel::Event::mixture()`](rm__sel__Event__mixture.md), [`rm::sel::Event::sequence()`](rm__sel__Event__sequence.md), [`rm::sel::paths::sum()`](rm__sel__paths__sum.md) |
+| Referred to by | [`rm::sel::Event::mixture()`](rm__sel__Event__mixture.md), [`rm::sel::Event::nested()`](rm__sel__Event__nested.md), [`rm::sel::Event::normalizer_cov()`](rm__sel__Event__normalizer_cov.md), [`rm::sel::Event::proposal_dense()`](rm__sel__Event__proposal_dense.md), [`rm::sel::Event::sequence()`](rm__sel__Event__sequence.md), [`rm::sel::paths::sum()`](rm__sel__paths__sum.md) |
 | Name also occurs in | `src/jeffreys.h`, `src/mv_postfit.cpp`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_paths.h`, `src/selection_types.h` |
 
 ## Model and estimand of the dense Gaussian normalizer
@@ -18,8 +18,8 @@ out the final innovation leaves an integral over $`[0,1]^{n-1}`$.
 
 ## Derivation
 
-**Step 1.** For product use `Event::sequence()` or `Event::mixture()`, optionally
-in batches via `paths::sum()`. For best let $`R`$ be the smallest
+**Step 1.** For product use [`Event::sequence()`](rm__sel__Event__sequence.md) or [`Event::mixture()`](rm__sel__Event__mixture.md), optionally
+in batches via [`paths::sum()`](rm__sel__paths__sum.md). For best let $`R`$ be the smallest
 eligible rank. Telescoping the weights gives
 
 ```math
@@ -27,7 +27,7 @@ E[W_R]=W_1+\sum_{j=2}^{J}(W_j-W_{j-1})P(R\ge j).
 ```
 
 The event requires every eligible rank to be at least $`j`$.
-Evaluate its indicator product by `Event::sequence()` at the same
+Evaluate its indicator product by [`Event::sequence()`](rm__sel__Event__sequence.md) at the same
 uniforms. A negative path combination triggers an error.
 
 **Step 2.** In dimension $`i`$, `radical` reverses the base-$`p_i`$ digits

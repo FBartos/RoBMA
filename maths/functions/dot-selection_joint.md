@@ -6,7 +6,7 @@ Used by `.joint_log_lik()`. `.selection_log_norm()` also exposes the log masses 
 | | |
 | --- | --- |
 | Function | `.selection_joint()` in [R/selection-evaluate.R](../../R/selection-evaluate.R) |
-| Refers to | [`.selection_frame()`](dot-selection_frame.md) |
+| Refers to | [`.selection_frame()`](dot-selection_frame.md), [`rm::reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md) |
 | Referred to by | [`rm::reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md) |
 | Name also occurs in | `.target_log_lik()` |
 
@@ -39,7 +39,7 @@ For $`k`$ rows and $`r=y-\mu`$, the Gaussian term is
 
 **Step 2.** For conditioned sampling factor the Gaussian base into the marginal
 law of $`Y`$ and the conditional error law given $`Y`$. Represent
-the latter by standard innovations `eps` as in `reconstruct_sampling_block_batch()`.
+the latter by standard innovations `eps` as in [`reconstruct_sampling_block_batch()`](rm__reconstruct_sampling_block_batch.md).
 In these coordinates the Gaussian innovation prior is outside the score.
 The likelihood relative to that prior is
 

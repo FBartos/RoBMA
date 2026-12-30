@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Split integration over one standard normal
 
-Fallback for `Event::factor_integral_ptr()` and `Event::nested()`.
+Fallback for [`Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md) and [`Event::nested()`](rm__sel__Event__nested.md).
 
 | | |
 | --- | --- |
 | Function | `rm::sel::Event::normal_integral()` in [src/selection_event.h](../../src/selection_event.h) |
-| Refers to | none |
-| Referred to by | none |
+| Refers to | [`rm::sel::Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md), [`rm::sel::Event::nested()`](rm__sel__Event__nested.md) |
+| Referred to by | [`rm::sel::Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md), [`rm::sel::Event::nested()`](rm__sel__Event__nested.md) |
 | Name also occurs in | `src/selection_event.h`, `src/selection_integrals.cpp` |
 
 ## Model and estimand of the latent normal integral

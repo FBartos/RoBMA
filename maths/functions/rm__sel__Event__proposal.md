@@ -6,7 +6,7 @@ Supplies `Event::proposal_logpdf()` alongside the rank-one and nested variants.
 | | |
 | --- | --- |
 | Function | `rm::sel::Event::proposal()` in [src/selection_integrals.cpp](../../src/selection_integrals.cpp) |
-| Refers to | none |
+| Refers to | [`rm::sel::Event::evaluate()`](rm__sel__Event__evaluate.md), [`rm::sel::Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md), [`rm::sel::Event::proposal_dense()`](rm__sel__Event__proposal_dense.md) |
 | Referred to by | none |
 | Name also occurs in | `.cluster_prior_average()`, `src/paired.cpp`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp`, `src/selection_paths.h`, `src/selection_types.h` |
 
@@ -14,7 +14,7 @@ Supplies `Event::proposal_logpdf()` alongside the rank-one and nested variants.
 
 With Gaussian candidate $`N(m,C)`$ and step weights $`w`$, the full
 denominator is $`Z=E[H_w(X)]`$. The proposal substitutes a deterministic
-$`\tilde Z`$ in `Event::evaluate()`. At fixed graph coordinates
+$`\tilde Z`$ in [`Event::evaluate()`](rm__sel__Event__evaluate.md). At fixed graph coordinates
 
 ```math
 \log L-\log\tilde L=\log\tilde Z-\log Z.
@@ -42,8 +42,8 @@ variance. `proposal_nested` adds the diagonal change divided by squared
 row units to the residual variance and recomputes transition width.
 
 **Step 3.** `proposal_integral` tries a factor, then nested representations and
-`Event::proposal_dense()`. `proposal_factor_integral` uses the
-`Event::factor_integral_ptr()` Hermite sum with one fewer candidate
+[`Event::proposal_dense()`](rm__sel__Event__proposal_dense.md). `proposal_factor_integral` uses the
+[`Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md) Hermite sum with one fewer candidate
 rule if the cap exceeds one. A failed coarse calculation can use
 $`\tilde Z=1`$. Grouped log denominators add.
 

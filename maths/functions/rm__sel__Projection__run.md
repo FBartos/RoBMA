@@ -7,7 +7,7 @@ Computes the sum of row densities for `.project_part()` and the batched projecti
 | --- | --- |
 | Function | `rm::sel::Projection::run()` in [src/projection.h](../../src/projection.h) |
 | Refers to | [`.project_event()`](dot-project_event.md) |
-| Referred to by | none |
+| Referred to by | [`.project_event()`](dot-project_event.md) |
 | Name also occurs in | `.draw_models()`, `.hypothesis_table()`, `.sampler_details()`, `src/mv_postfit.cpp`, `src/projection.h`, `src/selection_integrals.cpp`, `src/selection_r.cpp` |
 
 ## Model and estimand of factor projection

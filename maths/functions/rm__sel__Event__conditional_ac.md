@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Publication weight conditional on a common factor
 
-Inner expectation for `Event::factor_integral_ptr()`.
+Inner expectation for [`Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md).
 
 | | |
 | --- | --- |
 | Function | `rm::sel::Event::conditional_ac()` in [src/selection_integrals.cpp](../../src/selection_integrals.cpp) |
-| Refers to | none |
-| Referred to by | none |
+| Refers to | [`rm::sel::Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md), [`rm::sel::Event::observed()`](rm__sel__Event__observed.md), [`rm::sel::eval_active_row()`](rm__sel__eval_active_row.md) |
+| Referred to by | [`rm::sel::Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md), [`rm::sel::Event::nested()`](rm__sel__Event__nested.md), [`rm::sel::eval_active_row()`](rm__sel__eval_active_row.md) |
 | Name also occurs in | `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_types.h` |
 
 ## Model and estimand of the conditional publication weight
@@ -15,14 +15,14 @@ Inner expectation for `Event::factor_integral_ptr()`.
 For one publication under best, or any product block, let signed candidates
 be $`X_i=s\mu_i+l_i z+d_i\epsilon_i`$, with orientation $`s=\pm1`$,
 fixed factor $`z`$ and independent standard normal residuals.
-The target is $`\log E[H(X)\mid z]`$ using the bins of `Event::observed()`
+The target is $`\log E[H(X)\mid z]`$ using the bins of [`Event::observed()`](rm__sel__Event__observed.md)
 on already oriented outcomes.
 
 ## Derivation
 
 **Step 1.** At `center` $`=s\mu_i+l_i z`$, `probabilities` or the inline
 calculation gives bin probabilities $`p_{ij}`$ by normal CDF
-differences as in `eval_active_row()`. For zero `sd` put all mass in
+differences as in [`eval_active_row()`](rm__sel__eval_active_row.md). For zero `sd` put all mass in
 `forced_bin` if supplied, else compare the center to each cutoff
 times `se`. Equality belongs above a direct cut and below a reflected cut.
 

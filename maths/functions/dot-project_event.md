@@ -6,7 +6,7 @@ General Gaussian calculation used by `.project_part()` and [`.selection_z_densit
 | | |
 | --- | --- |
 | Function | `.project_event()` in [R/selection-projection.R](../../R/selection-projection.R) |
-| Refers to | [`.selection_z_density()`](dot-selection_z_density.md) |
+| Refers to | [`.selection_z_density()`](dot-selection_z_density.md), [`rm::sel::Projection::run()`](rm__sel__Projection__run.md) |
 | Referred to by | [`.selection_z_density()`](dot-selection_z_density.md), [`rm::sel::Projection::run()`](rm__sel__Projection__run.md) |
 | Name also occurs in | `.project_part()`, `.selection_z_density()` |
 
@@ -50,7 +50,7 @@ after updating the others at the actual query.
 
 **Step 4.** Subtract the two `.selection_native()` log masses and exponentiate
 before averaging. A constant positive tilt leaves `base` unchanged.
-`.project_part()` tries `Projection::run()` via `rm_projection()` first and sums these row
+`.project_part()` tries [`Projection::run()`](rm__sel__Projection__run.md) via `rm_projection()` first and sums these row
 densities if the factor calculation is unavailable.
 
 ## What must not change

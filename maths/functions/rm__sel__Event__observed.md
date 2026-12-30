@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Observed publication weight
 
-Supplies the numerator to `Event::evaluate()` and `Event::logpdf()`.
+Supplies the numerator to [`Event::evaluate()`](rm__sel__Event__evaluate.md) and `Event::logpdf()`.
 
 | | |
 | --- | --- |
 | Function | `rm::sel::Event::observed()` in [src/selection_event.h](../../src/selection_event.h) |
-| Refers to | [`.bias_plan()`](dot-bias_plan.md) |
-| Referred to by | none |
+| Refers to | [`.bias_plan()`](dot-bias_plan.md), [`rm::sel::Event::evaluate()`](rm__sel__Event__evaluate.md) |
+| Referred to by | [`prior_weightfunction()`](prior_weightfunction.md), [`rm::sel::Event::conditional_ac()`](rm__sel__Event__conditional_ac.md), [`rm::sel::Event::evaluate()`](rm__sel__Event__evaluate.md), [`rm::sel::Event::normalizer_cov()`](rm__sel__Event__normalizer_cov.md) |
 | Name also occurs in | `.bias_panel()`, `.blup_draws()`, `.chart_regplot()`, `.conditional_effect_moments()`, `.new_count_sizes()`, `.outcome_id()`, `.selection_frame()`, `.z_conditional_selected()`, `.z_design()`, `print.summary.zplot_brma()`, `summary.zplot_brma()`, `src/mv_postfit.cpp`, `src/rm_selection_batch.h`, `src/selection_event.h`, `src/selection_integrals.cpp`, `src/selection_jags.cpp` |
 
 ## Model and estimand of the publication event

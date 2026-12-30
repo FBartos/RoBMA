@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Recovery of a diagonal plus rank-one covariance
 
-Supplies `Event::r1_logpdf()` and `Event::factor_integral_ptr()`.
+Supplies [`Event::r1_logpdf()`](rm__sel__Event__r1_logpdf.md) and [`Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md).
 
 | | |
 | --- | --- |
 | Function | `rm::sel::Event::full_factor()` in [src/selection_integrals.cpp](../../src/selection_integrals.cpp) |
-| Refers to | none |
-| Referred to by | none |
+| Refers to | [`rm::sel::Event::factor_integral_ptr()`](rm__sel__Event__factor_integral_ptr.md), [`rm::sel::Event::r1_logpdf()`](rm__sel__Event__r1_logpdf.md) |
+| Referred to by | [`rm::sel::Event::normalizer_cov()`](rm__sel__Event__normalizer_cov.md) |
 | Name also occurs in | `src/selection_event.h`, `src/selection_integrals.cpp` |
 
 ## Model and estimand of the one-factor representation

@@ -7,7 +7,7 @@ Used by `Event::logpdf()` for a diagonal covariance plus one outer product.
 | --- | --- |
 | Function | `rm::sel::Event::r1_logpdf()` in [src/selection_event.h](../../src/selection_event.h) |
 | Refers to | none |
-| Referred to by | none |
+| Referred to by | [`rm::sel::Event::full_factor()`](rm__sel__Event__full_factor.md) |
 | Name also occurs in | `src/selection_event.h`, `src/selection_integrals.cpp` |
 
 ## Model and estimand of the one-factor Gaussian density

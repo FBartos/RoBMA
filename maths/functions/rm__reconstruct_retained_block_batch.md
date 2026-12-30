@@ -7,7 +7,7 @@ Maps stored or fresh standard normals to the context used by [`.selection_frame(
 | --- | --- |
 | Function | `rm::reconstruct_retained_block_batch()` in [src/rm_selection_batch.h](../../src/rm_selection_batch.h) |
 | Refers to | [`.selection_frame()`](dot-selection_frame.md) |
-| Referred to by | none |
+| Referred to by | [`.selection_frame()`](dot-selection_frame.md) |
 | Name also occurs in | `src/rm_selection_batch.h`, `src/selection_r.cpp` |
 
 ## Model and estimand of a retained source

@@ -6,7 +6,7 @@ Allocates standard normal sources for [`.selection_graph()`](dot-selection_graph
 | | |
 | --- | --- |
 | Function | `.selection_latent()` in [R/selection-plan.R](../../R/selection-plan.R) |
-| Refers to | [`.selection_graph()`](dot-selection_graph.md) |
+| Refers to | [`.selection_graph()`](dot-selection_graph.md), [`rm::sel::Event::sampling_error()`](rm__sel__Event__sampling_error.md) |
 | Referred to by | [`.selection_graph()`](dot-selection_graph.md) |
 | Name also occurs in | `.resolve()` |
 
@@ -14,7 +14,7 @@ Allocates standard normal sources for [`.selection_graph()`](dot-selection_graph
 
 Use mutually independent innovations $`z_j\sim N(0,I_{d_j})`$ for
 retained Gaussian effects. When sampling error is retained also use
-two independent $`N(0,I_n)`$ vectors for `Event::sampling_error()`.
+two independent $`N(0,I_n)`$ vectors for [`Event::sampling_error()`](rm__sel__Event__sampling_error.md).
 
 ## Derivation
 

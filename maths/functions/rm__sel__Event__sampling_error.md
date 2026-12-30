@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Conditional realization of a retained sampling error
 
-Reconstructs the sampling context for `Event::evaluate()`.
+Reconstructs the sampling context for [`Event::evaluate()`](rm__sel__Event__evaluate.md).
 
 | | |
 | --- | --- |
 | Function | `rm::sel::Event::sampling_error()` in [src/selection_integrals.cpp](../../src/selection_integrals.cpp) |
-| Refers to | none |
-| Referred to by | none |
+| Refers to | [`rm::sel::Event::evaluate()`](rm__sel__Event__evaluate.md) |
+| Referred to by | [`.selection_latent()`](dot-selection_latent.md), [`rm::sel::Event::evaluate()`](rm__sel__Event__evaluate.md) |
 | Name also occurs in | `src/selection_event.h`, `src/selection_integrals.cpp` |
 
 ## Model and estimand of the Gaussian conditional error
