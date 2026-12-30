@@ -123,6 +123,7 @@
         value <- eval_plan(plan, at)
       } else value$missed <- TRUE
     }
+    value$missed <- isTRUE(value$missed) || isTRUE(plan$unverified)
     value
   }, error = function(e) {
     reason <- conditionMessage(e)
@@ -225,7 +226,7 @@
     }
     if (isTRUE(result$ess[i] < 100)) notes <- c(notes, "low ESS")
     if (isTRUE(result$max_weight_share[i] >= .2)) notes <- c(notes, "largest contribution at least 20%")
-    if (isTRUE(result$missed)) notes <- c(notes, "no evaluated draws of a component of the priors (increase density_control$samples)")
+    if (isTRUE(result$missed)) notes <- c(notes, "imprecise for a component of the priors")
     if (result$finite_terms[i] < 100) notes <- c(notes, "fewer than 100 finite contributions")
     if (stable >= warning_limit || quadrature >= .025) notes <- c(notes, "check normalization stability")
     if (result$n_weight_fallbacks) notes <- c(notes, "marginal proposal used for an unidentified conditional fit")

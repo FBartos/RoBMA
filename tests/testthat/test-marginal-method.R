@@ -98,6 +98,24 @@ test_that("a component with few draws or a limited prior is not hidden by the pr
               sample = 2500, burnin = 500, adapt = 500, chains = 2, seed = 1, silent = TRUE)
   expect_warning(result <- hypothesis(marginal_means(fit, parameter = "f", levels = "b"), "f[b] = 0"), "precision", class = "RoBMA_density_warning")
   expect_lt(abs(log(result$BF / 4.188e11)), 1)
+  # nine draws of a component with 92 % of the density, next to a null hypothesis
+  # without a moderator, have the exact direction
+  d <- data.frame(f = factor(rep(c("a", "b", "c", "d"), c(12, 6, 6, 6))), se = rep(c(.01, .2, .15, .15), c(12, 6, 6, 6)),
+                  y = c(.014 + .01 * rep(c(-1, -.5, .5, 1), 3), .12 + .2 * rep(-1:1, 2), .014 + .15 * rep(-1:1, 2), .014 + .15 * rep(-1:1, 2)))
+  fit <- suppressWarnings(BMA(yi = y, sei = se, mods = ~ f, data = d, measure = "GEN", prior_unit_information_sd = 1, prior_effect = prior("normal", list(0, .5)),
+                              prior_effect_null = NULL, prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL,
+                              prior_mods = list(f = prior_factor("normal", list(0, .5), contrast = "treatment")), prior_mods_null = list(f = prior("point", list(0))),
+                              sample = 1000, burnin = 500, adapt = 500, chains = 2, seed = 1, silent = TRUE))
+  included <- mean(fit$analysis$fit$events[, "f"])
+  # the precision of the coefficients with the moderator, and of the intercept without it
+  X <- stats::model.matrix(~ f, d)
+  density <- function(X, w) {
+    V <- solve(crossprod(X, X / d$se^2) + diag(4, ncol(X)))
+    dnorm(0, sum(w * V %*% crossprod(X, d$y / d$se^2)), sqrt(sum(w * V %*% w)))
+  }
+  exact <- mean(dnorm(0, 0, c(.5, sqrt(.5)))) / (included * density(X, c(1, 1, 0, 0)) + (1 - included) * density(X[, 1L, drop = FALSE], 1))
+  expect_warning(result <- hypothesis(marginal_means(fit, parameter = "f", levels = "b"), "f[b] = 0"), "precision", class = "RoBMA_density_warning")
+  expect_equal(result$BF, exact, tolerance = .02)
 })
 
 test_that("contrasts of a scale regression are available", {

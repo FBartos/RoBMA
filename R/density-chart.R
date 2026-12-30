@@ -2,17 +2,18 @@
 # change is valid. The one with the largest posterior variance given the other
 # coefficients gives the most precise density in the tails, also if the estimates
 # inform the coefficients differently. It differs between the components of the
-# priors ('state'). The default 'direction' remains for all draws if one component
-# has few draws, or if the limits of the priors ('lower', 'upper') exclude the
-# values 'at' for too many of them: with the default for this component only, the
-# precision of the others would hide that its density is not estimated.
-.posterior_direction <- function(a, rows, z, moving, state, lower, upper, weights, direction, at) {
+# priors ('state'). The default 'direction' remains for a component if the limits
+# of its priors ('lower', 'upper') exclude the values 'at' for too many draws, or
+# if it is not known. The precision of the other components does not show that
+# this one is imprecise, so that it is reported as "unverified".
+.posterior_direction <- function(a, rows, z, moving, state, lower, upper, weights, direction, at, laws) {
   own <- Filter(function(ids) all(names(weights) %in% ids), list(a$design$ids, a$scale$ids))
   if (!length(own)) return(direction)
+  scale <- identical(own[[1L]], a$scale$ids)
   # the intercept of the scale is the logarithm of tau
   others <- a$draws[rows, intersect(setdiff(own[[1L]], names(weights)), colnames(a$draws)), drop = FALSE]
   tau <- if ("tau" %in% setdiff(colnames(a$draws), names(weights))) a$draws[rows, "tau"] else rep(1, length(rows))
-  if (identical(own[[1L]], a$scale$ids)) others <- cbind(others, log(pmax(tau, .Machine$double.xmin)))
+  if (scale) others <- cbind(others, log(pmax(tau, .Machine$double.xmin)))
   x <- drop(z %*% weights)
   if (is.null(at)) at <- stats::quantile(x, seq(.05, .95, .1), names = FALSE)
   covered <- function(use, j, change) {
@@ -27,22 +28,61 @@
     sum(vapply(at, function(value) sum(low <= value & value <= high), 0))
   }
   state <- paste(state, tau == 0)
-  result <- direction
+  exact <- !scale && !.selected(a) && is.null(a$selection)
+  unverified <- FALSE
   for (group in unique(state)) {
     use <- state == group
     j <- which(moving[use, , drop = FALSE][1L, ])
     if (length(j) < 2L) next
-    if (sum(use) < 5L * ncol(cbind(z, others))) return(direction)
-    residual <- qr.resid(qr(cbind(1, others[use, , drop = FALSE])), z[use, j, drop = FALSE])
-    change <- drop(crossprod(residual, residual %*% weights[j]))
+    few <- sum(use) < 10L * ncol(cbind(z, others))
+    # the draw with the median heterogeneity
+    typical <- which(use)[order(tau[use])[ceiling(sum(use) / 2)]]
+    change <- if (exact || few) .normal_change(a, rows[typical], names(weights)[j], weights[j], scale, .law_precision(laws, typical, j))
+    if (is.null(change) && !few) {
+      residual <- qr.resid(qr(cbind(1, others[use, , drop = FALSE])), z[use, j, drop = FALSE])
+      change <- drop(crossprod(residual, residual %*% weights[j]))
+    }
     size <- sum(change * weights[j])
-    if (!is.finite(size) || size <= 0) return(direction)
-    change <- change / size
     default <- direction[use, , drop = FALSE][1L, j]
-    if (any(is.finite(c(lower[use, j], upper[use, j]))) && covered(use, j, change) < covered(use, j, default) / 10) return(direction)
-    result[use, j] <- rep(change, each = sum(use))
+    if (!is.finite(size) || size <= 0 || (any(is.finite(c(lower[use, j], upper[use, j]))) &&
+                                            covered(use, j, change / size) < covered(use, j, default) / 10)) {
+      unverified <- TRUE
+    } else direction[use, j] <- rep(change / size, each = sum(use))
   }
-  result
+  structure(direction, unverified = unverified)
+}
+
+# The precision of the priors of the coefficients 'j' in a draw
+.law_precision <- function(laws, row, j) {
+  vapply(j, function(column) {
+    law <- Filter(function(component) component$column == column && component$use[row], laws)[[1L]]
+    sd <- if (!is.null(law$sd)) law$sd[row] else law$law$parameters$sd
+    if (is.null(sd)) sd <- law$law$parameters$scale
+    if (is.numeric(sd) && length(sd) == 1L && is.finite(sd) && sd > 0) 1 / sd^2 else 0
+  }, 0)
+}
+
+# The covariance of the coefficients of a normal model times 'weights', given the
+# variances and the other coefficients of a draw. The slopes of the scale use the
+# expected information of independent estimates.
+.normal_change <- function(a, row, ids, weights, scale, prior) {
+  if (!identical(a$family, "normal") || !is.null(a$component_scale) || any(ids %in% names(a$model$modifiers))) return(NULL)
+  one <- as.list.environment(a, all.names = TRUE)
+  one$draws <- a$draws[row, , drop = FALSE]
+  X <- if (scale) a$scale$matrix[, ids, drop = FALSE] else a$design$matrix[, ids, drop = FALSE]
+  variance <- if (is.null(a$V)) a$se^2 else diag(a$V)
+  tau <- .tau_draws(one)[1L, ]
+  if (is.null(a$V) || scale || .selected(a)) {
+    information <- 1 / (variance + .within(one, one$draws, .tau_draws(one))[1L, ]^2)
+    if (scale) information <- 2 * (tau^2 / (variance + tau^2))^2
+    if (!is.null(a$weights)) information <- information * a$weights
+    precision <- crossprod(X, information * X)
+  } else {
+    precision <- tryCatch(crossprod(forwardsolve(t(chol(a$V + .latent_cov(one, 1L))), X)), error = function(e) NULL)
+    if (is.null(precision)) return(NULL)
+  }
+  precision <- precision + diag(prior, length(ids))
+  tryCatch(solve(precision, weights), error = function(e) NULL)
 }
 
 .ordinate_plan <- function(a, weights, rows, method, at = NULL) {
@@ -685,7 +725,7 @@
   direction <- coefficients / divisor
   if (is.null(W_row) && is.null(shared) && !length(chart$ordered) && length(ids) > 1L) {
     direction <- .posterior_direction(a, rows, z, moving, apply(branch, 1L, paste, collapse = ","), lower, upper,
-                                      weights, direction, at)
+                                      weights, direction, at, laws)
   }
   left <- rep(-Inf, n)
   right <- rep(Inf, n)
@@ -1100,6 +1140,7 @@
     log_link = !is.null(time) || component_slope
   )
   plan$component <- apply(branch, 1L, paste, collapse = ",")
+  plan$unverified <- isTRUE(attr(direction, "unverified"))
   plan
 }
 
