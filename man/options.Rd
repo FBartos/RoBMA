@@ -63,11 +63,12 @@ against the declared full target.
 
 With product selection, a block of five to eight estimates with dense
 sampling covariance and at most diagonal integrated heterogeneity can
-use a Gaussian moment approximation for the proposal and auxiliary
-draws for the correction. The correction uses the original selection
-model. Rank-one and nested covariances retain their ordinary integration
-rules. If any selection block has more than eight estimates, the entire
-fit uses ordinary integration for the correction.
+enable auxiliary draws for corrections. In such fits, dense blocks of
+three to eight estimates can use a Gaussian moment approximation for the
+proposal and auxiliary draws from the original selection model. Rank-one
+and nested covariances retain their ordinary integration rules. If every
+block has fewer than five estimates or any block has more than eight,
+the entire fit uses ordinary integration for the correction.
 Install BayesTools with support for exchange corrections before building
 RoBMA. Use the same BayesTools build when fitting or extending these models.
 
@@ -76,7 +77,11 @@ below \code{selection.coarse_min_acceptance} after 50 corrections by integration
 during adaptation uses exact updates thereafter. A proposal that attempts
 auxiliary draws for any block is excluded from that count, even if a limit
 on attempts leads to integration. Width and fallback adaptation stop
-before burn-in.
+before burn-in. Auxiliary draws add variation to the acceptance ratio.
+Rare publication events can take longer to simulate than to integrate.
+Switches between no selection and very small selection weights can be
+infrequent. Inspect effective sample sizes and indicator movement with
+the correction counts in \code{\link{selection_sampler_info}}.
 
 \code{sampler.joint} accepts \code{"off"}, \code{"auto"}, \code{"bias"},
 \code{"gaussian"}, \code{"location"}, \code{"clustered"} and

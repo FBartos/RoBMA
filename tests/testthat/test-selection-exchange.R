@@ -49,6 +49,53 @@ test_that("a dense proposal is reproducible with or without the normalizer cache
   groups <- .analysis(cached)$model$sampler_plan_spec$groups
   expect_true(any(vapply(groups, function(g) isTRUE(g$exchange), TRUE)))
   expect_identical(as_draws_matrix(cached), as_draws_matrix(fit(0)))
-  expect_identical(as_draws_matrix(update(cached, sample_extend = 20L)),
+  extended <- update(cached, sample_extend = 20L)
+  expect_identical(as_draws_matrix(extended),
                    as_draws_matrix(update(remove_selection_cache(cached), sample_extend = 20L)))
+
+  # Earlier exchange runs saved the totals only. Preserve them without
+  # assigning them to either correction, even after a newer extension.
+  analysis <- .analysis(extended)
+  expected <- .sampler_details(analysis)$details
+  expect_equal(expected$run, 1:2)
+  expect_equal(expected$simulated, expected$proposed)
+  runs <- analysis$fit$execution$reports
+  worker <- runs[[1L]]$workers[[1L]]
+  worker[[1L]][[1L]] <- worker[[1L]][[1L]][1:11]
+  runs[[1L]]$workers[[1L]] <- worker
+  legacy <- list(sampler_plan = analysis$sampler_plan, fit = list(execution = list(reports = runs)))
+  actual <- .sampler_details(legacy)$details
+  expect_identical(actual$proposed, expected$proposed)
+  expect_identical(actual$accepted, expected$accepted)
+  for (field in c("ordinary", "ordinary_accepted", "simulated", "simulated_accepted")) {
+    expect_true(is.na(actual[[field]][1L]))
+    expect_equal(actual[[field]][2L], expected[[field]][2L])
+  }
+})
+
+test_that("a mixed dense fit uses the correction for the block that changes", {
+  for (size in 2:4) {
+    # The seven-row block enables exchange, but its mean is fixed. The
+    # only estimated coefficient changes the smaller block.
+    x <- rep(0:1, c(7L, size))
+    d <- data.frame(y = .2 + .12 * sin(seq_along(x)), x = x)
+    at <- sequence(c(7L, size))
+    V <- .04 * .2^abs(outer(at, at, "-")) * outer(x, x, "==")
+    if (size == 3L) {
+      # A negative product of correlations precludes a single factor.
+      V[x == 1, x == 1] <- .04 * matrix(c(1, .325, .13, .325, 1, -.12, .13, -.12, 1), 3L)
+    }
+    fit <- bselmodel.mv(y, V, mods = ~ 0 + x, data = d, measure = "SMD",
+      standardize_continuous_predictors = FALSE, effect_direction = "positive",
+      prior_mods = prior("normal", list(0, .35)),
+      prior_bias = prior_weightfunction(steps = .025, weights = wf_fixed(c(1, .65))),
+      chains = 1L, sample = 40L, adapt = 20L, burnin = 0L, seed = 155L,
+      parallel = FALSE, silent = TRUE, convergence_checks = NULL)
+    info <- selection_sampler_info(fit = fit)
+    expect_equal(info$sampling_proposed, 40L)
+    expect_equal(info$sampling_simulated, if (size == 2L) 0L else 40L)
+    expect_equal(info$sampling_ordinary + info$sampling_simulated, info$sampling_proposed)
+    expect_equal(info$sampling_ordinary_accepted + info$sampling_simulated_accepted, info$sampling_accepted)
+    expect_equal(info$fallback_samplers, 0L)
+  }
 })

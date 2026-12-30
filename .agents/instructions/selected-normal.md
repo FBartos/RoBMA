@@ -11,6 +11,39 @@ sampling law. For likelihood-only nodes, verify observed deviance with
 See [maintainer decisions](decision-rationale.md) for why loose requests retain
 the deterministic calibration cap and why this does not certify QMC accuracy.
 
+## Exchange corrections in the JAGS 5 rewrite
+
+The current implementation uses R/sampler-plan.R, src/selection_integrals.cpp,
+src/selection_exchange.h and the BayesTools proposal hook. Older corrected
+sampler paths and the integral-only description below predate this route.
+
+Unit-weight product selection with unconditioned sampling can request exchange
+when at least one dense sampling block of five to eight rows has only diagonal
+integrated variation. Any block above eight keeps the fit on ordinary
+integration. On enabled fits dense three- and four-row blocks also use the
+projection and auxiliary correction. Preserve requested tensor proposals
+for larger blocks. Check actual covariances at both endpoints. A factor or
+nested covariance, zero weight, best selection, conditioning or an unavailable
+rare-event envelope gives an ordinary correction for that block.
+
+The Gaussian projection changes the proposal only. The auxiliary law weights
+standard Normal residuals by the original publication probabilities after
+mapping to outcomes at the chosen endpoint. Use one direction coin per move.
+For N = 16, draw N auxiliary residual sets at the proposal, or draw one there
+and N-1 at the start for the reciprocal reverse average. Discard a final draw
+at the start so the attempt cap has the same probability in both directions.
+At the cap use integration. Count any attempt at simulation once per
+corrected proposal, including mixed or capped corrections. Exclude these
+attempts from the 50 ordinary adaptation corrections used for fallback.
+
+Keep all post-adaptation corrections in the acceptance diagnostic. Retain the
+1,000-proposal gate, per-direction cutoff and public warning class. Report
+attempted simulation separately. Do not infer the split from sampler names,
+acceptance counts or draws when a saved exchange run lacks the counters.
+Auxiliary randomness can lower acceptance even for accurate proposals.
+Near-zero publication weights can make transitions into or out of selection
+rare. Compare effective sample sizes and indicator movement.
+
 ## Dense three-outcome normalizers
 
 For a dense three-outcome product selection block, a failed QMC normalizer

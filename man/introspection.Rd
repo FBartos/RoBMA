@@ -84,13 +84,24 @@ reports.
 Without a fit, the sampler report counts process-local corrections since
 the last reset. With a fit it aggregates corrected samplers over chains
 and extensions. Counts for sampling exclude adaptation and include burn-in
-and iterations between thinned draws. For a block of d directions, the
-judged rate is the acceptance fraction to the power 1/d. The minimum
+and iterations between thinned draws. The judged rate is the acceptance
+fraction to the power 1/d, where d is the number of directions capped
+at four, or one for elliptical slice sampling. The minimum
 covers samplers with at least 1,000 proposals. Undefined rates are missing.
 The \code{requested}, \code{effective} and \code{assignments} attributes
 separate settings from actual sampler ownership. \code{details} records
 the individual samplers, adaptation outcomes, exact updates and prior
-refreshes. \code{probabilities} contains the requested transition-time
+refreshes. The fitted report separates \code{sampling_ordinary} from
+\code{sampling_simulated} corrections, with accepted counts in
+\code{sampling_ordinary_accepted} and \code{sampling_simulated_accepted}.
+The corresponding columns of \code{details} omit the \code{sampling_}
+prefix. Each reported sweep correction counts once. Additional shift
+and scale moves do not enter these counts. A simulated correction attempts
+auxiliary draws for at least one block, even if other blocks use integration
+or an attempt limit leads back to integration. Older exchange reports
+without these counts retain their original totals. The split is missing
+for those runs and for any aggregate including them.
+\code{probabilities} contains the requested transition-time
 probabilities aligned with the retained draws. The \code{nested_weights}
 attribute describes any shared weight coordinates.
 

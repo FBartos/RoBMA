@@ -10,6 +10,12 @@
 
 namespace rm::sel {
 
+// R's .dense_selection_exchange requires a qualifying block of five
+// to eight rows. Smaller dense siblings share that correction.
+inline constexpr int kExchangeTriggerRows = 5;
+inline constexpr int kExchangeMaxRows = 8;
+inline constexpr bool exchange_block(int n) { return n >= 3 && n <= kExchangeMaxRows; }
+
 struct Event {
   int n, bins, sign, levels;
   const double *se, *cuts, *weights, *rank, *region, *opt, *reflected;

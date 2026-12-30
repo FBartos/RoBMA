@@ -18,10 +18,19 @@
         chain <- seen[group]
         plan <- a$sampler_plan[[group]]
         if (!identical(plan$method,entry[[2L]])) .invalid("Sampler assignment changed during fitting.")
+        # A saved exchange run can predate the two extra counts. Retain its
+        # totals and leave the split unknown, also after later extensions.
+        simulated <- c(0, 0)
+        if (isTRUE(plan$exchange)) {
+          simulated <- if (length(v) >= 13L) v[12:13] else c(NA_real_, NA_real_)
+        }
+        ordinary <- if (plan$coarse) v[6:7] - simulated else c(0, 0)
         detail[[length(detail)+1L]] <- data.frame(
           run=i, chain=chain, method=plan$method, nodes=paste(plan$nodes,collapse=","),
           dimension=v[3L], warm=v[4L], warm_accepted=v[5L], proposed=v[6L], accepted=v[7L],
-          fallback=as.logical(v[8L]), redraws=v[9L], exact=v[10L], corrected=plan$coarse)
+          fallback=as.logical(v[8L]), redraws=v[9L], exact=v[10L], corrected=plan$coarse,
+          ordinary=ordinary[1L], ordinary_accepted=ordinary[2L],
+          simulated=simulated[1L], simulated_accepted=simulated[2L])
         if (plan$method=="FiniteReadout") {
           x <- entry[[3L]]
           key <- names(a$readouts)[match(plan$nodes,a$readouts)]
@@ -67,7 +76,9 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
     sampling_proposed=sum(n),sampling_accepted=sum(accepted),sampling_judged=judged,
     acceptance_rate=if (sum(n)>0) judged/sum(n) else NA_real_,
     min_sampler_rate=if (any(n>=1000)) min(rate[n>=1000]) else NA_real_,
-    complete=length(a$sampler_plan)>0L && !is.null(d))
+    complete=length(a$sampler_plan)>0L && !is.null(d),
+    sampling_ordinary=sum(d$ordinary[used]), sampling_ordinary_accepted=sum(d$ordinary_accepted[used]),
+    sampling_simulated=sum(d$simulated[used]), sampling_simulated_accepted=sum(d$simulated_accepted[used]))
   attr(info,"requested") <- a$sampler_policy
   attr(info,"effective") <- effective
   attr(info,"assignments") <- a$fit$execution$samplers
@@ -83,8 +94,14 @@ selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   info <- selection_sampler_info(fit=object)
   if (info$sampling_proposed>=1000 &&
       any(c(info$acceptance_rate,info$min_sampler_rate)<info$min_acceptance,na.rm=TRUE)) {
-    warning(warningCondition(paste("The corrected sampler has low acceptance.",
-      "Inspect selection_sampler_info(fit = fit) or refit with selection.sampler = 'slice'."),
+    exchange <- any(vapply(object$analysis$sampler_plan, function(g) isTRUE(g$exchange), TRUE))
+    advice <- if (exchange) {
+      check <- "Inspect selection_sampler_info(fit = fit) and check effective sample sizes."
+      if (isTRUE(info$sampling_simulated > 0)) paste("Auxiliary draws can lower acceptance.", check) else check
+    } else {
+      "Inspect selection_sampler_info(fit = fit) or refit with selection.sampler = 'slice'."
+    }
+    warning(warningCondition(paste("The corrected sampler has low acceptance.", advice),
       class="RoBMA_selection_sampler_low_acceptance",call=NULL))
   }
   invisible(NULL)

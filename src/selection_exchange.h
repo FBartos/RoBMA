@@ -67,7 +67,7 @@ struct ExchangeLaw {
 // product across rows. Every term is an intersection of linear constraints.
 // Propose from a containing half-space, then check all the constraints.
 struct ExchangeEnvelope {
-  static constexpr int max_rows = 8;
+  static constexpr int max_rows = kExchangeMaxRows;
   struct Cell {
     double direction[max_rows] = {};
     double threshold = 0.;
@@ -177,7 +177,7 @@ inline double exchange_correction(const double* y, const Event& end, const Selec
   auto exact = [&]() {
     return end.logpdf(y, to) - start.logpdf(y, from) - proposal_change;
   };
-  if (end.n < 5 || from.conditioned || to.conditioned || start.best || end.best) return exact();
+  if (!exchange_block(end.n) || from.conditioned || to.conditioned || start.best || end.best) return exact();
   for (int j = 0; j < end.bins; ++j)
     if (!(start.weights[j] > 0.) || !(end.weights[j] > 0.)) return exact();
 

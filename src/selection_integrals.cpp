@@ -1144,10 +1144,10 @@ double Event::proposal(const double* mu,const double* cov,const Gaussian& g,rm::
       anchor.W[int(rank[j])]=w[j];
     }
     anchor.weights=w.data();
-    // Only the dense, non-tensor proposal is replaced. Its projected
-    // mass is cheaper to recompute than to cache. Keep caching the exact
-    // normalizers and the original proposal on a failed projection.
-    if(request.exchange && !best && n>=5 && n<=8 && !proposal_rule(grid.max_rules,n-1,true)) {
+    // A dense three- or four-row sibling can dominate a mixed update
+    // even with a tensor rule. Keep larger requested tensor rules intact.
+    if(request.exchange && !best && exchange_block(n) &&
+       (n<kExchangeTriggerRows || !proposal_rule(grid.max_rules,n-1,true))) {
       const double projected=projected_log_mass(anchor,center.data(),variance.data());
       if(std::isfinite(projected)) return projected;
     }
