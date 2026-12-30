@@ -91,10 +91,10 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 #' uses the common inclusion event or the union over eligible sources.
 #'
 #' @section Derivation:
-#' 1. Read the supplied mask or the requested columns of Â`eventsÂ`. For a union
-#'    use Â`rowSumsÂ` greater than zero. Exclude structurally absent roots.
+#' 1. Read the supplied mask or the requested columns of `events`. For a union
+#'    use `rowSums` greater than zero. Exclude structurally absent roots.
 #' 2. The empirical numerator and denominator have the same draw count divisor.
-#'    Keep the selected rows of Â`valuesÂ` and of both mixture matrices in order.
+#'    Keep the selected rows of `values` and of both mixture matrices in order.
 #'
 #' @section What must not change:
 #' Keep joint rows intact. A sampled zero does not establish exclusion.
@@ -181,8 +181,8 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 #' 1. Standardize each positive-scale component. A zero scale gives one jump.
 #'    \deqn{F(x)=D^{-1}\left[\sum_{t_d>0}\Phi((x-m_d)/t_d)+\sum_{t_d=0}1\{m_d\le x\}\right].}
 #' 2. Below the smallest component quantile every CDF is below \eqn{p}. At the
-#'    largest all reach \eqn{p}. Â`C_rm_mixture_intervalsÂ` brackets the inverse
-#'    with these extremes of Â`locationÂ` plus Â`scaleÂ` times \eqn{\Phi^{-1}(p)}.
+#'    largest all reach \eqn{p}. `C_rm_mixture_intervals` brackets the inverse
+#'    with these extremes of `location` plus `scale` times \eqn{\Phi^{-1}(p)}.
 #'    Between jumps its derivative is \eqn{D^{-1}\sum_{t_d>0}\phi((x-m_d)/t_d)/t_d}.
 #'    With atoms only, take sorted position \eqn{\lceil Dp\rceil}.
 #' 3. Apply the increasing output map to the quantiles, using limits at
@@ -304,7 +304,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 # same quantities.
 #' Total SD at the pooled random design
 #'
-#' Supplies the predictive SD for Â`pooled_effect.brma()Â` and total pooled heterogeneity.
+#' Supplies the predictive SD for `pooled_effect.brma()` and total pooled heterogeneity.
 #'
 #' @section Model and estimand of the pooled random design:
 #' At a posterior draw write the independent random blocks as
@@ -314,13 +314,13 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 #' ordinary random intercept it is the mean of the row SDs.
 #'
 #' @section Derivation:
-#' 1. For component reports Â`.sd_components()Â` combines the block variances
+#' 1. For component reports `.sd_components()` combines the block variances
 #'    within each requested group before taking its square root. A shared
 #'    scale contributes its square times the group's summed variance share.
-#' 2. For the total, Â`scaleÂ` averages each block's SD source and Â`qÂ` averages
-#'    the columns of Â`planÂ`'s design. Independence adds the variances.
+#' 2. For the total, `scale` averages each block's SD source and `q` averages
+#'    the columns of `plan`'s design. Independence adds the variances.
 #'    \deqn{t_*^2=\sum_j\bar t_j^2\sum_{i\le k}(1+1\{i\ne k\})q_{ji}q_{jk}G_{j,ik}.}
-#' 3. Â`shapeÂ` holds the unique covariance weights including any allocation.
+#' 3. `shape` holds the unique covariance weights including any allocation.
 #'    Multiply each once by the scale squared and the indicated design product,
 #'    then take the square root of the row sum. An intercept has \eqn{q=1}.
 #'
@@ -375,7 +375,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 # same quantities.
 #' Pooled effect and new true effect
 #'
-#' Prepares posterior and predictive distributions for Â`pooled_effect()Â`.
+#' Prepares posterior and predictive distributions for `pooled_effect()`.
 #'
 #' @section Model and estimand of the pooled location:
 #' For design row \eqn{x_i}, write \eqn{m_i=x_i^T\beta+b_i} where \eqn{b_i} is zero
@@ -384,10 +384,10 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 #' A new true effect has law \eqn{N(\bar m,t_*^2)} before conversion.
 #'
 #' @section Derivation:
-#' 1. Linearity gives \eqn{\bar m=\bar x^T\beta+\bar b}. Compute Â`rowMeans(mu)Â`
-#'    within each draw and transform Â`pooledÂ`.
-#' 2. Pair the original mean with Â`.pooled_scale()Â` before Â`.estimate_rows()Â`
-#'    restricts both to the same location event. Â`.mixture_intervals()Â`
+#' 1. Linearity gives \eqn{\bar m=\bar x^T\beta+\bar b}. Compute `rowMeans(mu)`
+#'    within each draw and transform `pooled`.
+#' 2. Pair the original mean with `.pooled_scale()` before `.estimate_rows()`
+#'    restricts both to the same location event. `.mixture_intervals()`
 #'    inverts the resulting predictive law.
 #'
 #' @section What must not change:
@@ -431,19 +431,19 @@ pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NU
 # same quantities.
 #' Arithmetic pooled heterogeneity
 #'
-#' Reports SDs for Â`pooled_heterogeneity()Â`.
+#' Reports SDs for `pooled_heterogeneity()`.
 #'
 #' @section Model and estimand of component pooling:
 #' For independent Gaussian blocks with component SDs \eqn{t_{ij}} at row \eqn{i},
 #' the pooled SD of a reported group \eqn{B} is
 #' \deqn{K^{-1}\sum_i\sqrt{\sum_{j\in B}t_{ij}^2}.}
 #' Heterogeneous coefficient models use their common scale anchor here.
-#' The explicit total uses the average random design of Â`.pooled_scale()Â`.
+#' The explicit total uses the average random design of `.pooled_scale()`.
 #'
 #' @section Derivation:
-#' 1. Obtain the component SD matrices from Â`.sd_components()Â`. Apply
-#'    Â`rowMeansÂ` to each, or request the projected total.
-#' 2. For conditional summaries use Â`.block_active()Â` on the group's keys
+#' 1. Obtain the component SD matrices from `.sd_components()`. Apply
+#'    `rowMeans` to each, or request the projected total.
+#' 2. For conditional summaries use `.block_active()` on the group's keys
 #'    or heterogeneity inclusion for the total.
 #'
 #' @section What must not change:
@@ -519,7 +519,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' The working precision uses case powers \eqn{w_i} on the conditional row densities.
 #'
 #' @section Derivation:
-#' 1. The shared intercept contributes Â`betweenÂ`, \eqn{B_{ij}=b_i b_j}
+#' 1. The shared intercept contributes `between`, \eqn{B_{ij}=b_i b_j}
 #'    for matching groups and zero otherwise. Thus \eqn{M=B+\mathrm{diag}(v)}.
 #' 2. The powered kernel has exponent \eqn{-w_i(y_i-m_i-b_i\gamma)^2/(2v_i)}.
 #'    Its normalizing multiplier relative to a normalized normal density is
@@ -528,7 +528,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #'    \eqn{P=[B+\mathrm{diag}(v_i/w_i)]^{-1}=R^TR} by Cholesky.
 #'
 #' @section What must not change:
-#' Keep Â`MÂ` unpowered. The returned Â`VÂ` contains only \eqn{s_i^2/w_i}.
+#' Keep `M` unpowered. The returned `V` contains only \eqn{s_i^2/w_i}.
 #'
 #' @section Decisions:
 #' None recorded
@@ -636,27 +636,27 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 # same quantities.
 #' Joint Gaussian projection of random blocks
 #'
-#' Supplies block contributions for Â`.blup_draws()Â` and Â`ranef.brma()Â`.
+#' Supplies block contributions for `.blup_draws()` and `ranef.brma()`.
 #'
 #' @section Model and estimand of multivariate conditional means:
 #' At one draw \eqn{y=m+\sum_j u_j+e} with independent centered Gaussian
 #' vectors of covariances \eqn{C_j} and \eqn{V}. The target is \eqn{E(u_j\mid y)}.
 #'
 #' @section Derivation:
-#' 1. Write \eqn{M=V+\sum C_j} and \eqn{r=y-m} (Â`deltaÂ`). The residual
+#' 1. Write \eqn{M=V+\sum C_j} and \eqn{r=y-m} (`delta`). The residual
 #'    \eqn{u_j-C_jM^{-1}r} has covariance \eqn{C_j-C_jM^{-1}M=0} with \eqn{r}.
 #'    Joint normality gives the shift \eqn{C_jM^{-1}r}.
 #' 2. Solve \eqn{Mx=r} on each connected set. For one row divide by its
 #'    variance. For two, with diagonals \eqn{v,u} and covariance \eqn{b}, use
 #'    \deqn{x=(u v-b^2)^{-1}(u r_1-b r_2,\ v r_2-b r_1)^T.}
-#'    Larger blocks pass the same system to Â`C_rm_mv_block_scoreÂ`.
-#' 3. For \eqn{M=D+ll^T} with diagonal Â`noiseÂ`, substitute
-#'    \eqn{x=D^{-1}(r-lc)} into \eqn{c=l^Tx} to obtain Â`centerÂ`
+#'    Larger blocks pass the same system to `C_rm_mv_block_score`.
+#' 3. For \eqn{M=D+ll^T} with diagonal `noise`, substitute
+#'    \eqn{x=D^{-1}(r-lc)} into \eqn{c=l^Tx} to obtain `center`
 #'    \eqn{c=l^TD^{-1}r/(1+l^TD^{-1}l)}. Here only the diagonal random
-#'    kernel times Â`tauÂ` squared belongs to the shift.
-#' 4. Otherwise for each kernel Â`shapeÂ` with weight \eqn{h} add
+#'    kernel times `tau` squared belongs to the shift.
+#' 4. Otherwise for each kernel `shape` with weight \eqn{h} add
 #'    \eqn{h\,\mathrm{diag}(t)\,\mathrm{shape}\,\mathrm{diag}(t)x}
-#'    to its owner's result, using that owner's Â`sdÂ` on both sides.
+#'    to its owner's result, using that owner's `sd` on both sides.
 #'
 #' @section What must not change:
 #' Use the full sampling covariance in every solve. Only random covariance
@@ -712,21 +712,21 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' with independent \eqn{\gamma_g\sim N(0,1)}, \eqn{u_i\sim N(0,h_i)},
 #' \eqn{h_i=(1-\rho)\tau_i^2}, \eqn{b_i=\sqrt{\rho}\tau_i} and sampling variance
 #' \eqn{s_i^2}. The target adds the conditional mean of the requested random
-#' terms to Â`baseÂ`, the fixed location with or without the bias shift.
+#' terms to `base`, the fixed location with or without the bias shift.
 #' Use the normalized Gaussian update with effective error variance \eqn{s_i^2/w_i}.
 #'
 #' @section Derivation:
-#' 1. Always form Â`deltaÂ` as \eqn{r_i=y_i-m_i} using Â`observedÂ`.
-#'    Integrating \eqn{u_i} in the update gives Â`varianceÂ` \eqn{v_i=h_i+s_i^2/w_i}.
+#' 1. Always form `delta` as \eqn{r_i=y_i-m_i} using `observed`.
+#'    Integrating \eqn{u_i} in the update gives `variance` \eqn{v_i=h_i+s_i^2/w_i}.
 #' 2. Expand \eqn{\gamma^2+\sum_{i\in g}(r_i-b_i\gamma)^2/v_i}.
 #'    Its quadratic coefficient is \eqn{1+\sum b_i^2/v_i} and its linear
-#'    coefficient is \eqn{-2\sum b_i r_i/v_i}. Hence Â`betweenÂ` is
+#'    coefficient is \eqn{-2\sum b_i r_i/v_i}. Hence `between` is
 #'    \deqn{B_i=b_i\frac{\sum_{j\in g} b_j r_j/v_j}{1+\sum_{j\in g} b_j^2/v_j}.}
 #' 3. Regress \eqn{u_i} on \eqn{r_i-b_i\gamma_g} at fixed \eqn{\gamma_g}, then average
 #'    over that effect. Add \eqn{h_i(r_i-B_i)/v_i} at estimate depth.
 #'    Without clustering take \eqn{b_i=0}. Known covariance uses
-#'    Â`.mv_random_shifts()Â`. Selection uses the retained sources and
-#'    Â`.reconstruct_selection()Â` where applicable. Count models use
+#'    `.mv_random_shifts()`. Selection uses the retained sources and
+#'    `.reconstruct_selection()` where applicable. Count models use
 #'    their sampled latent effects.
 #'
 #' @section What must not change:
@@ -788,7 +788,7 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 # same quantities.
 #' Posterior means for the fitted rows
 #'
-#' Reduces conditional means and scale draws for Â`fitted()Â`.
+#' Reduces conditional means and scale draws for `fitted()`.
 #'
 #' @section Model and estimand of fitted values:
 #' Given posterior rows in event \eqn{A}, let \eqn{m_{di}} be the fixed location
@@ -796,10 +796,10 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' is \eqn{E[g(m_{di})\mid y,A]}. Scale targets are means of the row SDs.
 #'
 #' @section Derivation:
-#' 1. Map depth to Â`.blup_draws()Â` and apply Â`.est_effect()Â` to every row.
-#' 2. Â`averageÂ` divides the column sums by the count retained by
-#'    Â`.estimate_rows()Â`. Random formulas use the separately filtered
-#'    component matrices of Â`.scale_predictions()Â`.
+#' 1. Map depth to `.blup_draws()` and apply `.est_effect()` to every row.
+#' 2. `average` divides the column sums by the count retained by
+#'    `.estimate_rows()`. Random formulas use the separately filtered
+#'    component matrices of `.scale_predictions()`.
 #'
 #' @section What must not change:
 #' Transform before averaging. Each component keeps its own inclusion event.
@@ -949,7 +949,7 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
 # same quantities.
 #' Fitted contributions by random source
 #'
-#' Decomposes fitted shifts for Â`ranef()Â`.
+#' Decomposes fitted shifts for `ranef()`.
 #'
 #' @section Model and estimand of random contributions:
 #' In \eqn{y=m+\sum_j u_j+e} the target for block \eqn{j} is its contribution
@@ -957,12 +957,12 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
 #' effects. The total is their sum.
 #'
 #' @section Derivation:
-#' 1. With known covariance use Â`.mv_random_shifts()Â` or the decomposition
-#'    from Â`.fitted_selection()Â`. Otherwise subtract the fixed part from
-#'    Â`.blup_draws()Â`. Subtract the cluster part again for the estimate residual.
+#' 1. With known covariance use `.mv_random_shifts()` or the decomposition
+#'    from `.fitted_selection()`. Otherwise subtract the fixed part from
+#'    `.blup_draws()`. Subtract the cluster part again for the estimate residual.
 #' 2. Select group representatives only when their loadings agree, or expand
 #'    to fitted rows and add corresponding columns for a total. Conditional
-#'    output passes the default location event to Â`.estimate_result()Â`.
+#'    output passes the default location event to `.estimate_result()`.
 #'
 #' @section What must not change:
 #' Sum aligned rows. The fixed bias adjustment cancels from the difference.
@@ -1107,9 +1107,9 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' 1. Keep the fitted location columns and append only the member's
 #'    signed PET or PEESE column with exempt entries zero.
 #' 2. QR of \eqn{W^{1/2}X} gives an orthonormal residual basis \eqn{Q} with
-#'    Â`dfÂ` columns. Whitening, projecting and mapping back gives
+#'    `df` columns. Whitening, projecting and mapping back gives
 #'    \eqn{P=W^{1/2}QQ^TW^{1/2}}. Its trace is the sum of squares of
-#'    Â`residual_spaceÂ` divided rowwise by Â`aÂ`'s SEs.
+#'    `residual_space` divided rowwise by `a`'s SEs.
 #'
 #' @section What must not change:
 #' Use the sampling SEs without case powers. Omit the reference for
@@ -1164,14 +1164,14 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' The common anchor is \eqn{\sqrt{\overline{t_i^2}}}.
 #'
 #' @section Derivation:
-#' 1. Pass Â`planÂ` and block Â`drawsÂ` to Â`BayesTools::bt_covariance_at()Â`
+#' 1. Pass `plan` and block `draws` to `BayesTools::bt_covariance_at()`
 #'    for the unique entries of \eqn{G} and relative SDs. Use identity for
-#'    standardized coefficients or Â`BayesTools::bt_basis()Â` for raw units.
+#'    standardized coefficients or `BayesTools::bt_basis()` for raw units.
 #'    For an incomplete hierarchy expand each \eqn{(x-c)/s=x/s-c/s}
 #'    in each product and retain the coefficients of declared monomials.
-#' 2. For rows \eqn{l,r} of Â`basisÂ` use symmetry in Â`.covariance_product()Â`.
+#' 2. For rows \eqn{l,r} of `basis` use symmetry in `.covariance_product()`.
 #'    \deqn{l^T G r=\sum_{i\le j}G_{ij}(l_i r_j+1\{i\ne j\}l_j r_i).}
-#'    Taking \eqn{l=r} gives squared Â`marginalÂ`. Multiply by mean squared
+#'    Taking \eqn{l=r} gives squared `marginal`. Multiply by mean squared
 #'    scale over the applicable rows (indicator cell if populated, all
 #'    rows otherwise). Divide a cross product by both marginal SDs
 #'    for a correlation. Exchangeable units retain common coordinates
@@ -1179,7 +1179,7 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' 3. For block variance \eqn{v_j} use its own mean squared scale or the
 #'    common mean square times its share. For each parent recompute
 #'    \eqn{v_+=\sum v_j} and \eqn{v_j/v_+}. Within a coefficient allocation
-#'    divide squared relative SDs by Â`variance_multiplierÂ`.
+#'    divide squared relative SDs by `variance_multiplier`.
 #'
 #' @section What must not change:
 #' Keep missing correlations and shares at undefined denominators.
@@ -1444,10 +1444,10 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' is the SD at zero non-intercept columns of the reporting design.
 #'
 #' @section Derivation:
-#' 1. Set the intercept of Â`ZÂ` to zero to isolate slopes. In raw units
-#'    transform these coefficients with Â`BayesTools::bt_basis()Â` on Â`designÂ`.
+#' 1. Set the intercept of `Z` to zero to isolate slopes. In raw units
+#'    transform these coefficients with `BayesTools::bt_basis()` on `design`.
 #'    If the induced intercept is \eqn{c}, the new log intercept is \eqn{\log t+c}.
-#' 2. Compute Â`sdÂ` times \eqn{\exp(c)} directly, preserving zero. The fitted
+#' 2. Compute `sd` times \eqn{\exp(c)} directly, preserving zero. The fitted
 #'    basis has \eqn{c=0} and is also used if the converted SDs are nonfinite.
 #'    Multiply root scales by square roots of block shares where applicable.
 #'
@@ -1504,26 +1504,26 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 # same quantities.
 #' Absolute and relative heterogeneity
 #'
-#' Produces the posterior tables of Â`summary_heterogeneity()Â`.
+#' Produces the posterior tables of `summary_heterogeneity()`.
 #'
 #' @section Model and estimand of heterogeneity summaries:
 #' For independent sampling with variance \eqn{s_i^2} and Gaussian latent
 #' variation \eqn{v_i}, relative heterogeneity uses the typical sampling
-#' variance \eqn{v_0} of Â`.reference_variance()Â`. Use the squared baseline
+#' variance \eqn{v_0} of `.reference_variance()`. Use the squared baseline
 #' SD under scale regression, otherwise the relevant fitted variances.
 #' At each posterior draw report
 #' \deqn{\tau^2=\bar v,\quad \tau=\sqrt{\bar v},\quad I^2=\frac{100}{K}\sum_i\frac{v_i}{v_i+v_0},\quad H^2=1+\bar v/v_0.}
 #'
 #' @section Derivation:
 #' 1. Add independent variances for a total. For a structured total without
-#'    scale predictors use the row projections from Â`.row_scale()Â`.
-#'    Â`.random_measures()Â` supplies coefficient summaries.
+#'    scale predictors use the row projections from `.row_scale()`.
+#'    `.random_measures()` supplies coefficient summaries.
 #' 2. Divide each heterogeneity variance by its total with sampling
-#'    variance for Â`I2Â`. Averaging total divided by sampling variance gives
-#'    Â`H2Â`. A cluster share \eqn{\rho} partitions variance and Â`I2Â` in
+#'    variance for `I2`. Averaging total divided by sampling variance gives
+#'    `H2`. A cluster share \eqn{\rho} partitions variance and `I2` in
 #'    proportions \eqn{1-\rho} and \eqn{\rho}. Take square roots after splitting.
-#' 3. Â`.heterogeneity_table()Â` passes the columns and distinct Â`probsÂ` to
-#'    Â`BayesTools::bt_summary()Â` for means, SDs and quantiles, excluding
+#' 3. `.heterogeneity_table()` passes the columns and distinct `probs` to
+#'    `BayesTools::bt_summary()` for means, SDs and quantiles, excluding
 #'    undefined entries columnwise and restoring probability order.
 #'
 #' @section What must not change:
