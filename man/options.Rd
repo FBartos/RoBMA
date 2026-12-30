@@ -79,9 +79,13 @@ regressions. A location and bias update can translate the intercept on a
 branch switch. A joint scale move can rescale the standardized group
 innovations inversely with the SD.
 In paired binomial and Poisson models with a common heterogeneity SD,
-\code{"auto"} can move the study effects jointly with the coefficients and SD.
-In a single selection model with a scalar cluster effect, joint moves can
-also transfer variance between the within-study and between-study components.
+\code{"auto"} can move the study effects jointly with the SD and coefficients
+that have untruncated normal priors and, if tested, a point null at zero.
+In a single selection model with a scalar cluster effect and no scale
+regression, joint moves can also transfer variance between the within-study
+and between-study components. These moves require at least one sampler
+group. Turning off \code{sampler.blocks} or \code{sampler.gates} can disable
+them if no group remains.
 In selection models with several sampled random effects per study, or with
 crossed or correlated groups, fixed effects, their inclusion, SDs, variance
 shares and correlations also move jointly with these effects, along

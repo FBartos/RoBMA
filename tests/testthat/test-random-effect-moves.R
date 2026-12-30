@@ -51,6 +51,11 @@ test_that("sampled random effects declare moves that leave the likelihood unchan
   expect_length(nested$blocks, 1L)
   expect_identical(nested$scale$leaves, 2L)
   expect_identical(nested$working, list(y = .moves_data()$y, mean = "obsMean[]", precision = "prec[]"))
+
+  # The between-study variance can be the first leaf of the allocation.
+  reordered <- effects(.moves_fit(list(~ 1 | study, ~ 1 | es)))
+  expect_identical(reordered$blocks[[1L]]$leaf, 0L)
+  expect_identical(reordered$blocks[[1L]]$rows, rep(0:7, each = 2L))
   expect_null(effects(.moves_fit(~ us(arm | study), scale = ~ year)))
 
   # With almost no variance in one arm, the moderator follows that arm only
