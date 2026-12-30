@@ -129,6 +129,17 @@
            unlist(splits), unlist(lapply(a$mv$components, `[[`, "allocation_name"))))
 }
 
+# The quantities of random effects that a statement contains, as printed. In
+# arithmetic, `study: tau(x)` would lose the space after the name.
+.random_labels <- function(text, a) {
+  owners <- .random_owners(a)
+  owners <- gsub("([][{}()+*^$|\\\\?.#-])", "\\\\\\1", owners[order(-nchar(owners))])
+  if (!length(owners)) return(character())
+  pattern <- paste0("(?:", paste(owners, collapse = "|"), "): (?:tau2?(?:_prop|_mult|_common|_total)?|rho(?:_total)?)",
+                    "(\\((?:[^()]++|(?1))*\\))?(?![[:alnum:]_.(])")
+  unique(regmatches(text, gregexpr(pattern, text, perl = TRUE))[[1L]])
+}
+
 .random_coordinate <- function(parameter, a) {
   ref <- .parse_parameter_ref(parameter, blocks = .random_owners(a))
   if (!is.null(ref$arg)) {
