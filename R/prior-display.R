@@ -171,7 +171,7 @@
       (startsWith(parameter, "tau") || startsWith(parameter, "rho") || parameter == "correlation" || grepl(": tau2?(_common)?$", parameter))) {
     label <- sub("^(.*): (tau2?)(_common)?$", "\\2(\\1)", parameter)
     if (label != parameter && .names_coefficient(a, label)) label <- .common_sd(a, sub("\\(.*", "", label))
-    parts <- .random_prior(a, label, standardized, conditional)
+    parts <- if (label == "tau") .scale_prior(a, "tau", standardized, conditional) else .random_prior(a, label, standardized, conditional)
     if (!is.null(parts)) return(setNames(list(parts), label))
   }
   row <- .printed_coefficients(a, object)[[parameter]]

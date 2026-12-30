@@ -954,6 +954,10 @@ test_that("tests and plots of a name select the quantity that the tables give it
       expect_length(curves(only, "posterior", name), 1L)
       expect_length(curves(only, "prior", name), 1L)
     }
+    if (is.null(.analysis(only)$component_scale)) {
+      expect_equal(above(only, "tau(study)", at, component = "scale"), above(only, "tau(study)", at))
+      expect_equal(above(only, "tau2(study)", at^2, component = "scale"), above(only, "tau(study)", at))
+    }
   }
   # but the SD of a coefficient has the units of its predictor
   slope <- mv(random = ~ id(0 + u | study), scale = ~ x)
@@ -968,6 +972,11 @@ test_that("tests and plots of a name select the quantity that the tables give it
       if (name == "tau" || identical(formula, ~ u)) expect_equal(above(slope, name, at), mean(draws[, name] > at), info = name)
       else expect_error(hypothesis(slope, paste(name, ">", at)), class = "RoBMA_error")
     }
+  }
+  fixed <- mv(random = list(u = ~ id(0 + u | study)), prior_heterogeneity = prior("point", list(.3)))
+  for (type in c("prior", "posterior")) {
+    expect_equal(unique(prepare_plot(fixed, type, "tau(u)", standardized_coefficients = FALSE)$payload$spikes$x), .3 / stats::sd(d$u), info = type)
+    expect_equal(unique(prepare_plot(fixed, type, "u: tau", standardized_coefficients = FALSE)$payload$spikes$x), .3, info = type)
   }
 
   # SDs whose prior is a point are points unless a slope moves the intercept
@@ -1025,7 +1034,17 @@ test_that("a hypothesis can contain every name that the tables print", {
   for (name in c("(log_tau) poly(u, 2)1", "log_tau_poly(u, 2)1", "scale:poly(u, 2)1")) {
     expect_equal(above(both, paste(name, "> 0")), hypothesis(both, "poly(u, 2)1 > 0", component = "scale", include_probabilities = TRUE)$posterior_prob_alt, info = name)
   }
-  expect_equal(above(both, "mu_poly(u, 2)1 > 0.8"), above(both, "(mu) poly(u, 2)1 > 0.8"))
+  for (component in c("auto", "mods", "location")) {
+    expect_equal(hypothesis(both, "mu_poly(u, 2)1 > 0.8", component = component, include_probabilities = TRUE)$posterior_prob_alt,
+                 above(both, "(mu) poly(u, 2)1 > 0.8"), info = component)
+  }
+  # unless a predictor has that name
+  data <- transform(d, mu_f = rep(c("a", "b"), each = 24), log_tau_f = rep(c("a", "b"), each = 24))
+  data$yi <- data$yi + (data$mu_f == "b")
+  prefixed <- do.call(brma, c(list(quote(yi), quote(vi), mods = ~ f + mu_f, data = data), settings))
+  for (name in c("mu_f[b]", "(mu) mu_f[b]")) expect_equal(above(prefixed, paste(name, "> 1")), above(prefixed, "mu_f{1} > 1"), info = name)
+  prefixed <- do.call(brma, c(list(quote(yi), quote(vi), mods = ~ log_tau_f, scale = ~ f, data = data), settings))
+  expect_equal(above(prefixed, "log_tau_f[b] > 1"), above(prefixed, "log_tau_f{1} > 1"))
 
   # an interaction of the moderators next to a scale coefficient of that name
   data <- transform(d, year = rep(1:4, 12))
@@ -1035,6 +1054,16 @@ test_that("a hypothesis can contain every name that the tables print", {
   expect_equal(scaled, above(named, "year: x > 0.1"))
   expect_false(scaled == above(named, "year:x > 0.1"))
   for (type in c("posterior", "prior")) expect_identical(curves(named, type, parameter_scale = "year:x"), "year: x")
+  at_intercept <- hypothesis(named, "year:intercept > 0.05", component = "scale", include_probabilities = TRUE)$posterior_prob_alt
+  expect_equal(at_intercept, above(named, "tau(year) > 0.05"))
+  # and the interaction if a scale formula has it
+  for (scale in list(list(year = ~ year * x), list(year = ~ x, study = ~ year * x), list(study = ~ year * x))) {
+    named <- do.call(brma.mv, c(list(quote(yi), quote(vi), data = data, random = list(year = ~ 1 | year, study = ~ 1 | study), scale = scale), settings))
+    owner <- paste0(names(scale)[length(scale)], ": year:x")
+    scaled <- hypothesis(named, "year:x > 0.1", component = "scale", include_probabilities = TRUE)$posterior_prob_alt
+    expect_equal(scaled, above(named, paste(owner, "> 0.1")), info = owner)
+    for (type in c("posterior", "prior")) expect_identical(curves(named, type, parameter_scale = "year:x"), owner)
+  }
 
   # a single scale, and a formula without a lower-order term
   single <- own(scale = ~ log(x) + f)

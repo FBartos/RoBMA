@@ -121,9 +121,13 @@
     component <- "scale"
   }
   if (!inherits(object, "marginal_means.brma")) {
-    # scale:poly(x, 2)1 and mu_poly(x, 2)1 are coefficients of a term
+    # scale:poly(x, 2)1 and mu_poly(x, 2)1 are coefficients of a term, but
+    # mu_f[b] is one of the predictor mu_f if there is one
+    if (component == "location") component <- "mods"
     prefix <- regmatches(label, regexpr("^(scale:|log_tau_|mu_)", label))
-    if (length(prefix) && !label %in% c(a$design$terms, a$scale$terms)) {
+    declared <- c(a$design$terms, a$scale$terms, if (component != "scale") names(.printed_terms(a$design)),
+                  if (component != "mods" && !is.null(a$scale)) names(.printed_terms(a$scale)))
+    if (length(prefix) && !label %in% declared) {
       own <- if (prefix == "mu_") "mods" else "scale"
       bare <- substring(label, nchar(prefix) + 1L)
       row <- .printed_terms(if (own == "mods") a$design else a$scale)[[bare]]

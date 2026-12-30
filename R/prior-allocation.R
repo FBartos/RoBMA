@@ -468,7 +468,7 @@
       return(.correlation_prior(plan, label, standardized))
     }
     if (label == "tau_common" && .mean_variance_anchor(a)) return(.total_scale_prior(a, standardized, conditional, FALSE))
-    if (plan$type == "id" && length(unique(plan$design$terms)) == 1L &&
+    if (plan$type == "id" && length(unique(plan$design$terms)) == 1L && unique(plan$design$terms) %in% names(plan$design$levels) &&
         label == paste0("tau(", unique(plan$design$terms), ")")) return(.total_scale_prior(a, standardized, conditional, FALSE))
     for (j in seq_len(p)) {
       target <- paste0("(", .sd_labels(plan)[j], ")")

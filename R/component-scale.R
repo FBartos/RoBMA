@@ -379,13 +379,6 @@
 # names the SDs of a clustered model tau [within] and tau [between].
 .scale_name <- function(a, label, component = "auto") {
   if (is.null(a$mv) && label %in% .cluster_names) return(sub(" \\[(.*)\\]$", "(\\1)", label))
-  if (component == "scale") {
-    # year:x is the scale coefficient of year, also next to that interaction
-    for (root in a$component_scale$roots) {
-      owner <- paste0(sub("^tau_", "", root$id), ":")
-      if (startsWith(label, owner)) return(paste0(.scale_root_label(a, root), ": ", trimws(substring(label, nchar(owner) + 1L))))
-    }
-  }
   if (.sole_scale(a) && !component %in% c("mods", "location") && !label %in% a$design$terms &&
       label %in% c("tau", "tau2", "tau_total", "tau2_total")) {
     return(paste0(names(a$mv$blocks), ": ", sub("_total$", "", label)))
@@ -396,7 +389,22 @@
   own <- vapply(roots, function(root) {
     label == "exp(intercept)" || label %in% c(names(.printed_terms(root$design)), setdiff(root$design$terms, "intercept"))
   }, NA)
-  if (!any(own)) return(label)
+  if (!any(own)) {
+    # year:x is the scale coefficient x of year, also next to that interaction
+    # of the moderators, but not if a scale formula has the interaction
+    term <- gsub("\\[[^]]*\\]", "", label)
+    if (component == "scale" && !any(vapply(roots, function(root) term %in% root$design$terms, NA))) {
+      for (root in roots) {
+        owner <- paste0(sub("^tau_", "", root$id), ":")
+        rest <- trimws(substring(label, nchar(owner) + 1L))
+        known <- c(names(.printed_terms(root$design)), setdiff(root$design$terms, "intercept"))
+        if (startsWith(label, owner) && (rest %in% known || gsub("\\[[^]]*\\]", "", rest) %in% known)) {
+          return(paste0(.scale_root_label(a, root), ": ", rest))
+        }
+      }
+    }
+    return(label)
+  }
   names <- paste0(vapply(roots[own], function(root) .scale_root_label(a, root), ""), ": ", label)
   if (length(names) > 1L) .invalid(paste0("Several random effects have this scale coefficient. Use ", paste0("'", names, "'", collapse = " or "), "."))
   names
