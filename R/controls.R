@@ -55,18 +55,22 @@ set_selection_likelihood_control <- function(points_per_scramble = 512L, max_poi
 #' time, retries and extensions. Supply the result as `autofit_control` with
 #' `autofit = TRUE`.
 #'
-#' @details With `sample_extend = "auto"`, the largest shortfall in effective
-#' sample size or Monte Carlo precision determines the requested increase. A
-#' failed R-hat check or an unavailable required diagnostic requests at least the
+#' @details With `sample_extend = "auto"`, the largest diagnostic shortfall
+#' determines the requested increase. The growth factor for effective sample
+#' size is the target divided by the observed value. For either Monte Carlo
+#' error it is the squared ratio of the observed error to its limit. A failed
+#' R-hat check or an unavailable required diagnostic requests at least the
 #' current number of draws again. The increase includes a 10 percent margin,
 #' rounded up to hundreds and capped at twice the retained chain length rounded
 #' down to hundreds. A minimum of 1000 draws takes precedence over that cap.
 #'
-#' Automatic fitting screens warm-up when there are at least two chains and at
-#' least four burn-in draws. Each screened block is discarded. Sampling continues
-#' from its terminal state with the requested adaptation count. If screening
-#' still fails at the limit, a warning precedes sampling. Use
-#' [set_convergence_checks()] for the checks on the returned fit.
+#' With `autofit = TRUE`, a non-null `burnin_max_Rhat`, at least two chains and
+#' at least four burn-in draws, the first screen uses the entire requested
+#' burn-in. A later screen uses just the most recent additional warm-up block.
+#' With `autofit = FALSE` the fit skips this screen. Each screened block is
+#' discarded. Sampling continues from its terminal state with the requested
+#' adaptation count. If screening still fails at the limit, a warning precedes
+#' sampling. Use [set_convergence_checks()] for the checks on the returned fit.
 #'
 #' The time limit includes adaptation and burn-in. A block that has started can
 #' finish after the limit. The automatic extension size uses the diagnostics and
@@ -99,7 +103,12 @@ set_selection_likelihood_control <- function(points_per_scramble = 512L, max_poi
 #' convergence checks, even with a narrower `monitor` selection.
 #'
 #' @param monitor Character vector of parameter or group names. A base name
-#' selects its indexed elements. The default checks all eligible coordinates.
+#' selects its indexed elements. The name `mu` also selects `mu_intercept`. The
+#' default checks eligible coordinates, excluding latent effects, auxiliary
+#' random monitors and parameters fixed in every branch. The monitor selection
+#' applies to warm-up and sampling. A missing R-hat alone does not trigger a
+#' warm-up extension. Indicator checks add the gate indicators and state
+#' indicators for scalar mixtures and competing publication mechanisms.
 #'
 #' @param burnin_max_Rhat Warm-up R-hat threshold. Use a number, `"auto"` for
 #' `1.7 + 0.9 / chains`, or `NULL` to disable screening.

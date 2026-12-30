@@ -34,7 +34,10 @@ retains the fitted measure. See \code{\link[=predict.brma]{predict.brma()}} for 
 \item{transform}{Transformation for the pooled effect, as in
 \code{\link[=pooled_effect]{pooled_effect()}}.}
 
-\item{conditional}{Summarize estimates conditional on inclusion.}
+\item{conditional}{For a model-averaged fit, summarize each estimate given
+inclusion of its own component. The pooled effect uses the location event
+and each pooled SD uses its heterogeneity event. Inclusion Bayes factors
+still use all draws.}
 
 \item{scope}{Use \code{"core"} for component evidence and pooled estimates,
 \code{"all"} for all sections, or a vector of \code{"components"},
@@ -71,7 +74,14 @@ Creates a concise textual interpretation of fitted RoBMA
 \details{
 Select the sections to report with \code{scope}. Inclusion evidence is
 stored in the inclusion direction even when the text reports the reciprocal.
-Use the print method to change precision without recomputing estimates.
+Use the print method to change precision without recomputing estimates. The
+effect is \code{\link[=pooled_effect]{pooled_effect()}} with bias adjustment and equal weight per
+retained row. Output conversion and transformation apply only to this
+effect. Heterogeneity is \code{\link[=pooled_heterogeneity]{pooled_heterogeneity()}} on the fitted scale,
+reported separately for each fitted scale group. Moderator and scale
+estimates use the same coefficient basis as the default summary. Check
+\code{summary(object)$metadata$original_scale_unavailable} before interpreting
+the units of interactions with omitted lower-order terms.
 }
 \seealso{
 \code{\link[=summary.brma]{summary.brma()}}, \code{\link[=pooled_effect]{pooled_effect()}}

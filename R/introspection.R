@@ -70,7 +70,14 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
 #'
 #' @details Select the sections to report with `scope`. Inclusion evidence is
 #' stored in the inclusion direction even when the text reports the reciprocal.
-#' Use the print method to change precision without recomputing estimates.
+#' Use the print method to change precision without recomputing estimates. The
+#' effect is [pooled_effect()] with bias adjustment and equal weight per
+#' retained row. Output conversion and transformation apply only to this
+#' effect. Heterogeneity is [pooled_heterogeneity()] on the fitted scale,
+#' reported separately for each fitted scale group. Moderator and scale
+#' estimates use the same coefficient basis as the default summary. Check
+#' `summary(object)$metadata$original_scale_unavailable` before interpreting
+#' the units of interactions with omitted lower-order terms.
 #'
 #' @param object A fitted meta-analysis.
 #'
@@ -80,7 +87,10 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
 #' @param transform Transformation for the pooled effect, as in
 #' [pooled_effect()].
 #'
-#' @param conditional Summarize estimates conditional on inclusion.
+#' @param conditional For a model-averaged fit, summarize each estimate given
+#' inclusion of its own component. The pooled effect uses the location event
+#' and each pooled SD uses its heterogeneity event. Inclusion Bayes factors
+#' still use all draws.
 #'
 #' @param scope Use \code{"core"} for component evidence and pooled estimates,
 #' \code{"all"} for all sections, or a vector of \code{"components"},
@@ -323,8 +333,11 @@ print.interpret.brma <- function(x, digits = NULL, scientific = NULL, ...) {
 #' @param component Use `"all"` for totals and both components, `"exact"` for
 #' likelihoods, or `"coarse"` for proposals.
 #'
-#' @return A data frame with component, byte counts, number of entries, hits,
-#' misses, evictions, resets and allocation failures.
+#' @return A data frame with a `component` column and the counters
+#' `capacity_bytes`, `allocated_bytes`, `peak_bytes`, `entries`, `hits`,
+#' `misses`, `evictions`, `resets` and `allocation_failures`. With `component =
+#' "all"`, the rows are `total`, `exact` and `coarse`. The `available`
+#' attribute is `TRUE`.
 #'
 #' @seealso [remove_selection_cache()], [RoBMA.options()]
 selection_cache_info <- function(clear = FALSE, component = c("all", "exact", "coarse")) {
@@ -621,21 +634,29 @@ remove_selection_cache <- function(object) {
 #' retained Gaussian sources before normalization would reweight their
 #' pre-selection distribution.
 #'
-#' @details The sensitivity calculation draws fresh values from the pre-selection
-#' distribution of each retained Gaussian source. Connected groups share the same
-#' source draws. Each normalization event contributes once to its connected
-#' block, preserving its fitted publication rule. The resulting weights \eqn{W}
-#' give the ratio of reporting laws up to normalization. The reported effective
-#' sample fraction is \eqn{E(W)^2/E(W^2)}. Total variation is half the mean
-#' absolute deviation of the normalized weights from one. The diagnostic also
-#' reports the interquartile range of log weights and conditional Monte Carlo
-#' uncertainty. With no retained context, reweighting is constant and the
-#' comparison is marked inapplicable. Unreported numerical integration
-#' diagnostics are marked missing.
+#' @details The sensitivity calculation draws fresh values from the
+#' pre-selection distribution of each retained Gaussian source. Connected
+#' groups share the same source draws. Each normalization event contributes
+#' once to its connected block, preserving its fitted publication rule. The
+#' resulting weights \eqn{W} give the ratio of reporting laws up to
+#' normalization. The reported effective sample fraction is
+#' \eqn{E(W)^2/E(W^2)}. Total variation is half the mean absolute deviation of
+#' the normalized weights from one. The effective sample fraction describes the
+#' simulated contexts at a given posterior draw. It is distinct from the MCMC
+#' effective sample size. The diagnostic also reports the interquartile range
+#' of log weights and conditional Monte Carlo uncertainty. Non-selection draws
+#' contribute a fraction of one and zero distance and spread. With no retained
+#' context, reweighting is constant and the comparison is marked inapplicable.
+#' The comparison holds the reporting rule fixed. It cannot identify the
+#' correct rule or explore parameter regions absent from the fitted posterior.
+#' Increasing the simulation budgets reduces Monte Carlo uncertainty separately
+#' from the numerical integration of each event probability.
 #'
-#' A maximum posterior-median total variation above 0.05 produces a message, and
-#' a value of at least 0.10 produces a warning. A stored comparison is reused on
-#' request and recalculated after extension with its saved settings.
+#' The largest block median of total variation gives a message above 0.05 and
+#' below 0.10. At 0.10 or above it signals
+#' `RoBMA_selection_sensitivity_warning`. A nonfinite log normalizer raises
+#' `RoBMA_selection_sensitivity_normalizer_unavailable`. A stored comparison is
+#' reused on request and recalculated after extension with its saved settings.
 #'
 #' Calls without simulation settings reuse a stored comparison. With explicit
 #' settings, a different request computes a fresh result. Use
@@ -662,12 +683,21 @@ remove_selection_cache <- function(object) {
 #'
 #' @param ... Simulation and integration settings for the diagnostic.
 #'
-#' @return A data frame with one row per connected block. The 5th, 50th and 95th
-#' percentiles summarize effective sample fraction, total variation and
-#' log-weight spread across posterior draws. Further columns give Monte Carlo
-#' errors and budgets. The `target` and `settings` attributes describe the
-#' comparison. The add function returns the analysis with the comparison
-#' attached.
+#' @return A `selection_sensitivity_diagnostics` data frame with one row per
+#' connected block. The columns `block`, `rows` (comma-separated indices) and
+#' `n_estimates` identify it. The suffixes `_q05`, `_median` and `_q95` give
+#' type 8 quantiles of `ess_fraction`, `total_variation` and `log_weight_iqr`
+#' over the evaluated posterior draws. The first two statistics also have
+#' `_mcse_median` and `_mcse_max` columns. `integration_relative_mcse_max` and
+#' `integration_relative_quadrature_error_max` are missing for active
+#' comparisons using the joint evaluator and zero otherwise. Neither bounds the
+#' error of the product. The counts `posterior_samples`,
+#' `total_posterior_samples` and `latent_samples` distinguish evaluated rows,
+#' available rows and contexts per evaluated row. The `settings` attribute
+#' records the request. The `target` attribute records the fitted and fully
+#' integrated reference specifications, applicability, source roles,
+#' publication groups, row blocks and integration settings. The add function
+#' returns the analysis with the comparison attached.
 #'
 #' @seealso [selection_model()], [set_selection_likelihood_control()]
 #' @order 1

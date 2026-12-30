@@ -13,8 +13,10 @@ selection_cache_info(clear = FALSE, component = c("all", "exact", "coarse"))
 likelihoods, or \code{"coarse"} for proposals.}
 }
 \value{
-A data frame with component, byte counts, number of entries, hits,
-misses, evictions, resets and allocation failures.
+A data frame with a \code{component} column and the counters
+\code{capacity_bytes}, \code{allocated_bytes}, \code{peak_bytes}, \code{entries}, \code{hits},
+\code{misses}, \code{evictions}, \code{resets} and \code{allocation_failures}. With \code{component = "all"}, the rows are \code{total}, \code{exact} and \code{coarse}. The \code{available}
+attribute is \code{TRUE}.
 }
 \description{
 Inspect or clear the bounded selection-normalizer cache in the

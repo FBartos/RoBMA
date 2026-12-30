@@ -35,12 +35,21 @@ overridden.}
 \item{...}{Simulation and integration settings for the diagnostic.}
 }
 \value{
-A data frame with one row per connected block. The 5th, 50th and 95th
-percentiles summarize effective sample fraction, total variation and
-log-weight spread across posterior draws. Further columns give Monte Carlo
-errors and budgets. The \code{target} and \code{settings} attributes describe the
-comparison. The add function returns the analysis with the comparison
-attached.
+A \code{selection_sensitivity_diagnostics} data frame with one row per
+connected block. The columns \code{block}, \code{rows} (comma-separated indices) and
+\code{n_estimates} identify it. The suffixes \verb{_q05}, \verb{_median} and \verb{_q95} give
+type 8 quantiles of \code{ess_fraction}, \code{total_variation} and \code{log_weight_iqr}
+over the evaluated posterior draws. The first two statistics also have
+\verb{_mcse_median} and \verb{_mcse_max} columns. \code{integration_relative_mcse_max} and
+\code{integration_relative_quadrature_error_max} are missing for active
+comparisons using the joint evaluator and zero otherwise. Neither bounds the
+error of the product. The counts \code{posterior_samples},
+\code{total_posterior_samples} and \code{latent_samples} distinguish evaluated rows,
+available rows and contexts per evaluated row. The \code{settings} attribute
+records the request. The \code{target} attribute records the fitted and fully
+integrated reference specifications, applicability, source roles,
+publication groups, row blocks and integration settings. The add function
+returns the analysis with the comparison attached.
 }
 \description{
 For a fitted Gaussian selection model, quantify how integrating
@@ -48,21 +57,29 @@ retained Gaussian sources before normalization would reweight their
 pre-selection distribution.
 }
 \details{
-The sensitivity calculation draws fresh values from the pre-selection
-distribution of each retained Gaussian source. Connected groups share the same
-source draws. Each normalization event contributes once to its connected
-block, preserving its fitted publication rule. The resulting weights \eqn{W}
-give the ratio of reporting laws up to normalization. The reported effective
-sample fraction is \eqn{E(W)^2/E(W^2)}. Total variation is half the mean
-absolute deviation of the normalized weights from one. The diagnostic also
-reports the interquartile range of log weights and conditional Monte Carlo
-uncertainty. With no retained context, reweighting is constant and the
-comparison is marked inapplicable. Unreported numerical integration
-diagnostics are marked missing.
+The sensitivity calculation draws fresh values from the
+pre-selection distribution of each retained Gaussian source. Connected
+groups share the same source draws. Each normalization event contributes
+once to its connected block, preserving its fitted publication rule. The
+resulting weights \eqn{W} give the ratio of reporting laws up to
+normalization. The reported effective sample fraction is
+\eqn{E(W)^2/E(W^2)}. Total variation is half the mean absolute deviation of
+the normalized weights from one. The effective sample fraction describes the
+simulated contexts at a given posterior draw. It is distinct from the MCMC
+effective sample size. The diagnostic also reports the interquartile range
+of log weights and conditional Monte Carlo uncertainty. Non-selection draws
+contribute a fraction of one and zero distance and spread. With no retained
+context, reweighting is constant and the comparison is marked inapplicable.
+The comparison holds the reporting rule fixed. It cannot identify the
+correct rule or explore parameter regions absent from the fitted posterior.
+Increasing the simulation budgets reduces Monte Carlo uncertainty separately
+from the numerical integration of each event probability.
 
-A maximum posterior-median total variation above 0.05 produces a message, and
-a value of at least 0.10 produces a warning. A stored comparison is reused on
-request and recalculated after extension with its saved settings.
+The largest block median of total variation gives a message above 0.05 and
+below 0.10. At 0.10 or above it signals
+\code{RoBMA_selection_sensitivity_warning}. A nonfinite log normalizer raises
+\code{RoBMA_selection_sensitivity_normalizer_unavailable}. A stored comparison is
+reused on request and recalculated after extension with its saved settings.
 
 Calls without simulation settings reuse a stored comparison. With explicit
 settings, a different request computes a fresh result. Use

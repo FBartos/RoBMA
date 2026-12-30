@@ -35,19 +35,25 @@ refreshes. \code{probabilities} contains the requested transition-time
 probabilities aligned with the retained draws. The \code{nested_weights}
 attribute describes any shared weight coordinates.
 
-With a fitted object the sampler report includes a \code{movement} attribute
-for discrete model choices. It gives the number of draws in each declared
-state and total switch count per component and chain, including unvisited
-states. A constant chain can reflect overwhelming evidence or poor mixing.
-Inspect the other chains and try alternative parameterizations before
-interpreting a boundary estimate.
+For fits with discrete model choices the \code{movement} attribute contains
+\code{component}, \code{chain}, \code{state}, \code{draws}, \code{switches}, \code{visited} and
+\code{constant}. Each state's row repeats the switch count for the whole chain
+and component. The draw counts include unvisited states with zero draws.
+Without discrete choices the attribute is absent. A constant chain can
+reflect overwhelming evidence or poor mixing. Inspect the other chains and
+try alternative parameterizations before interpreting a boundary estimate.
 
-The \code{sampling_proposed} and \code{sampling_accepted} fields give raw counts. The
-\code{sampling_judged} field sums each judged rate times its proposal count. A fit
-with at least 1000 proposals can trigger
+The \code{sampling_proposed} and \code{sampling_accepted} fields give raw counts for
+corrected updates. Each row of \code{details} identifies the run, chain, method,
+nodes and dimension, separating warm-up counts (\code{warm} and \code{warm_accepted})
+from \code{proposed} and \code{accepted}. The \code{fallback} and \code{corrected} flags
+distinguish the adaptation decision from assignment to a corrected update.
+Both \code{fallback_samplers} and \code{fallback_low_acceptance} count rows marked as
+fallbacks. The \code{sampling_judged} field sums each judged rate times its
+proposal count. A fit with at least 1000 proposals can trigger
 \code{RoBMA_selection_sampler_low_acceptance} when the overall or minimum judged
-rate falls below \code{min_acceptance}. A missing rate indicates that no qualifying
-proposals were available.
+rate falls below \code{min_acceptance}. A missing rate indicates that no
+qualifying proposals were available.
 }
 \seealso{
 \code{\link[=selection_cache_info]{selection_cache_info()}}

@@ -47,7 +47,12 @@ convergence diagnostics.}
 convergence checks, even with a narrower \code{monitor} selection.}
 
 \item{monitor}{Character vector of parameter or group names. A base name
-selects its indexed elements. The default checks all eligible coordinates.}
+selects its indexed elements. The name \code{mu} also selects \code{mu_intercept}. The
+default checks eligible coordinates, excluding latent effects, auxiliary
+random monitors and parameters fixed in every branch. The monitor selection
+applies to warm-up and sampling. A missing R-hat alone does not trigger a
+warm-up extension. Indicator checks add the gate indicators and state
+indicators for scalar mixtures and competing publication mechanisms.}
 
 \item{burnin_max_Rhat}{Warm-up R-hat threshold. Use a number, \code{"auto"} for
 \code{1.7 + 0.9 / chains}, or \code{NULL} to disable screening.}
@@ -66,18 +71,22 @@ time, retries and extensions. Supply the result as \code{autofit_control} with
 \code{autofit = TRUE}.
 }
 \details{
-With \code{sample_extend = "auto"}, the largest shortfall in effective
-sample size or Monte Carlo precision determines the requested increase. A
-failed R-hat check or an unavailable required diagnostic requests at least the
+With \code{sample_extend = "auto"}, the largest diagnostic shortfall
+determines the requested increase. The growth factor for effective sample
+size is the target divided by the observed value. For either Monte Carlo
+error it is the squared ratio of the observed error to its limit. A failed
+R-hat check or an unavailable required diagnostic requests at least the
 current number of draws again. The increase includes a 10 percent margin,
 rounded up to hundreds and capped at twice the retained chain length rounded
 down to hundreds. A minimum of 1000 draws takes precedence over that cap.
 
-Automatic fitting screens warm-up when there are at least two chains and at
-least four burn-in draws. Each screened block is discarded. Sampling continues
-from its terminal state with the requested adaptation count. If screening
-still fails at the limit, a warning precedes sampling. Use
-\code{\link[=set_convergence_checks]{set_convergence_checks()}} for the checks on the returned fit.
+With \code{autofit = TRUE}, a non-null \code{burnin_max_Rhat}, at least two chains and
+at least four burn-in draws, the first screen uses the entire requested
+burn-in. A later screen uses just the most recent additional warm-up block.
+With \code{autofit = FALSE} the fit skips this screen. Each screened block is
+discarded. Sampling continues from its terminal state with the requested
+adaptation count. If screening still fails at the limit, a warning precedes
+sampling. Use \code{\link[=set_convergence_checks]{set_convergence_checks()}} for the checks on the returned fit.
 
 The time limit includes adaptation and burn-in. A block that has started can
 finish after the limit. The automatic extension size uses the diagnostics and
