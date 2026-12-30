@@ -796,7 +796,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
           reason <- if ("underflow" %in% e$diagnostics$numerical_status) {
             "The estimated posterior density at the null hypothesis is too small to represent."
           } else conditionMessage(e)
-          list(log_bf = NA_real_, error = NA_real_, warning = paste("The Bayes factor is not available.", reason))
+          list(log_bf = NA_real_, error = NA_real_, warning = paste(c(if (!startsWith(reason, "The Bayes factor is not")) "The Bayes factor is not available.", reason), collapse = " "))
         }
         result <- tryCatch(.run_hypothesis(test$hypothesis, source)$tests[[1L]],
                            RoBMA_density_error = unavailable, BayesTools_hypothesis_unavailable = unavailable,
@@ -821,7 +821,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
   }
   df <- do.call(rbind, row_records)
   rownames(df) <- NULL
-  has_bf_err <- bf && (has_density || any(!is.na(df$BF_error)))
+  has_bf_err <- bf && any(!is.na(df$BF_error))
   if (!has_bf_err) df$BF_error <- NULL
 
   col_specs <- list(
