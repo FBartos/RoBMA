@@ -954,14 +954,7 @@ print.RoBMA_data <- function(x, n = 6, ...) {
 .rotated_graph <- function(spec, code, data) {
   K <- spec$mv$kernel
   n <- length(spec$y)
-  decompose <- function(V) {
-    e <- eigen(V,symmetric=TRUE)
-    if (spec$mv$singular) {
-      tolerance <- max(e$values) * length(e$values) * .Machine$double.eps * 10
-      e$values[abs(e$values)<=tolerance] <- 0
-    }
-    e
-  }
+  decompose <- function(V) if (spec$mv$singular) .sampling_eigen(V) else eigen(V, symmetric = TRUE)
   if (!length(K) || (length(K)==1L && identical(spec$mv$expr,"1") &&
                      all(K[[1L]]==diag(K[[1L]][1L,1L],n)))) {
     e <- decompose(spec$V)

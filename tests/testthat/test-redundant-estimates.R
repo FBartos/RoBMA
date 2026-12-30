@@ -156,6 +156,25 @@ test_that("the size of the random effects of other studies does not make a study
   mixed[3:5, 3:5] <- arms %*% diag(c(.02, .03, .025)) %*% t(arms)
   mixed[6:8, 6:8] <- diag(c(.2, .3, .4)^2)
   expect_equal(ncol(.sampling_constraints(mixed + diag(.Machine$double.eps, 8))), 2)
+  # correlated random effects of close sites
+  sites <- data.frame(site = rep(1:6, each = 3))
+  R <- exp(-.5 * (outer(1:6, 1:6, "-") / 5)^2)
+  dimnames(R) <- list(1:6, 1:6)
+  W <- kronecker(diag(6), arms %*% diag(c(.02, .03, .025)) %*% t(arms))
+  expect_no_error(suppressWarnings(brma.mv(yi = sin(1:18) / 5, V = W, data = sites, random = ~ 1 | site, R = list(site = R), mods = ~ site,
+                                           measure = "GEN", prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE), classes = "RoBMA_redundant_warning"))
+  # redundant contrasts of a rounded covariance without a random effect
+  four <- rbind(cbind(arms, 0), c(-1, 0, 0, 1))
+  W <- diag(.04, 8)
+  W[1:4, 1:4] <- signif(four %*% diag(1 / c(800, 1200, 1400, 1600)) %*% t(four), 12)
+  expect_equal(ncol(.sampling_constraints(W)), 1)
+  expect_error(brma.mv(yi = c(.1, .3, .5, .2, -.5, -.6, -.7, -.8), V = W, data = data.frame(id = 1:8, last = rep(0:1, c(3, 5))), random = ~ 0 + last | id, standardize_continuous_predictors = FALSE,
+                       measure = "GEN", prior_unit_information_sd = 1, only_priors = TRUE, silent = TRUE), "singular for any", class = "RoBMA_input_error")
+  # the precision of other studies does not matter
+  W <- diag(4, 8)
+  W[1:3, 1:3] <- arms %*% diag(c(.02, .03, .025)) %*% t(arms)
+  W[4:6, 4:6] <- 1e-5 * (arms %*% diag(c(2, 3, 2.5)) %*% t(arms) + diag(1e-6, 3))
+  expect_equal(ncol(.sampling_constraints(W)), 1)
   # the contrasts of the first study have one estimate too many for the slope
   d$other <- c(1, -1, -2, day[-(1:3)])
   expect_error(declare(~ id(0 + other | study)), "singular", class = "RoBMA_input_error")
