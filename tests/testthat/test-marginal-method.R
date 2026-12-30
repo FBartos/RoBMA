@@ -316,3 +316,28 @@ test_that("a Bayes factor that cannot be computed does not remove the estimates"
   expect_equal(as.data.frame(table)$Mean, mean(.analysis(fit)$draws[, "mu_intercept"]))
   expect_match(table$warnings[[1L]]$text, "Bayes factor is not available")
 })
+
+test_that("one unavailable or infinite Bayes factor does not affect the other marginal means", {
+  d <- data.frame(y = c(.5, .6, .55, .7, .65, .8, .75, .7), se = .08, f = gl(2, 4, labels = c("a", "b")), g = factor(rep(1:2, 4)))
+  fit <- function(f, ...) {
+    suppressWarnings(f(yi = y, sei = se, data = d, measure = "GEN", prior_unit_information_sd = 1, sample = 500, burnin = 200, adapt = 200,
+                       chains = 1, seed = 1, convergence_checks = NULL, silent = TRUE, ...))
+  }
+  directed <- fit(brma, mods = ~ f)
+  for (case in list(list(". > 0", Inf), list(". < 0", 0), list(". > 0 vs . < 0", Inf))) {
+    means <- summary(marginal_means(directed, list(hypothesis = case[[1L]]), parameter = "f", bf = TRUE))
+    expect_equal(as.data.frame(means)$BF10, rep(case[[2L]], 2))
+    expect_output(print(means), "beyond what the draws can estimate", fixed = TRUE)
+    expect_false(any(grepl("error%", capture.output(print(means)), fixed = TRUE)))
+  }
+  flat <- prior_jeffreys("location")
+  # every mean has a flat prior
+  means <- summary(marginal_means(fit(BMA, mods = ~ f, prior_effect = flat, prior_effect_null = NULL)))
+  expect_true(all(is.na(as.data.frame(means)$BF10)))
+  expect_true(all(is.finite(as.data.frame(means)$Mean)))
+  expect_output(print(means), "The Bayes factor is not available.", fixed = TRUE)
+  # only the means of one moderator have it
+  means <- as.data.frame(suppressWarnings(summary(marginal_means(fit(BMA, mods = ~ f + g, prior_mods = list(g = NULL), prior_mods_null = list(g = flat))))))
+  expect_true(all(is.na(means$BF10[startsWith(means$parameter, "g")])))
+  expect_true(all(is.finite(means$BF10[startsWith(means$parameter, "f")])))
+})

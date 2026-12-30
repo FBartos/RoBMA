@@ -799,7 +799,8 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
           list(log_bf = NA_real_, error = NA_real_, warning = paste("The Bayes factor is not available.", reason))
         }
         result <- tryCatch(.run_hypothesis(test$hypothesis, source)$tests[[1L]],
-                           RoBMA_density_error = unavailable, BayesTools_hypothesis_unavailable = unavailable)
+                           RoBMA_density_error = unavailable, BayesTools_hypothesis_unavailable = unavailable,
+                           BayesTools_prior_improper = unavailable, RoBMA_improper_prior = unavailable, bt_empty_event = unavailable)
         if (is.na(result$log_bf) && !is.null(result$warning)) failed <- c(failed, rid)
         if (is.null(compared) && !is.null(result$alternative)) compared <- c(result$alternative, result$null)
         has_density <- has_density || !is.null(result$diagnostics)
@@ -820,7 +821,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
   }
   df <- do.call(rbind, row_records)
   rownames(df) <- NULL
-  has_bf_err <- bf && (test$density_method %in% c("qCMDE", "IWMDE") || any(!is.na(df$BF_error)))
+  has_bf_err <- bf && (has_density || any(!is.na(df$BF_error)))
   if (!has_bf_err) df$BF_error <- NULL
 
   col_specs <- list(
