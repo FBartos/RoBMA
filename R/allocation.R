@@ -37,19 +37,21 @@
 }
 
 # Allocations that do not split one SD over all random effects have separate
-# SDs: one for each allocation without a parent, and one for each other block.
+# SDs: one for each allocation without a parent, and one for each other block,
+# which an allocation of the SDs of its coefficients can supply.
 # An allocation without 'terms' covers the blocks without an SD of their own.
 .allocation_roots <- function(settings, keys, has_sd) {
   nodes <- settings$allocation
   if (inherits(nodes, "bt_allocation")) nodes <- list(nodes)
   block <- vapply(nodes, function(node) identical(node$target, "block"), NA)
-  if (!any(block) || length(keys) < 2L) return(NULL)
+  own_sd <- vapply(nodes, function(node) identical(node$target, "sd_component") && is.null(node$parent) && !is.null(node$sd), NA)
+  if (!any(block | own_sd) || length(keys) < 2L) return(NULL)
   open <- which(block & vapply(nodes, function(node) is.null(node$terms), NA))
   if (length(open)) {
     own <- names(Filter(has_sd, settings$blocks))
     nodes[[open[1L]]]$terms <- setdiff(keys, c(own, unlist(lapply(nodes[block], `[[`, "terms"))))
   }
-  tree <- .allocation_input(BayesTools::bt_allocation_tree(nodes[block], setNames(as.list(rep("sd", length(keys))), keys)))
+  tree <- if (any(block)) .allocation_input(BayesTools::bt_allocation_tree(nodes[block], setNames(as.list(rep("sd", length(keys))), keys)))
   parent <- vapply(tree, `[[`, 0, "parent")
   top <- seq_along(tree)
   while (any(parent[top] > 0)) top <- ifelse(parent[top] > 0, parent[top], top)
@@ -82,7 +84,9 @@
   laws <- list()
   gates <- list()
   root <- settings$sd
-  if (!length(block)) {
+  if (!length(block) && separate) {
+    values[] <- list(1)
+  } else if (!length(block)) {
     top <- .split_variance(labels, NULL, "top")
     laws <- top$laws
     for (j in seq_along(forms)) {

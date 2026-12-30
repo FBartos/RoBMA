@@ -46,6 +46,30 @@ test_that("a coefficient can have its own SD prior", {
   expect_error(multivariate(V = study_data$se^2, random = ~ us(1 + x | study),
                             prior_heterogeneity = prior_random(study = random_block(terms = list(intercept = half, x = spike)))),
                "several SDs", class = "RoBMA_unavailable")
+
+  # The prior of a coefficient replaces that of its term in any order, and is the only one of a single coefficient.
+  point <- function(x) prior("point", list(x))
+  printed <- function(random, ..., rescale_priors = 1) {
+    fit <- multivariate(V = study_data$se^2, random = random, prior_heterogeneity = prior_random(...), only_priors = TRUE,
+                        rescale_priors = rescale_priors, standardize_continuous_predictors = FALSE)
+    paste(utils::capture.output(print_prior(fit, "random")), collapse = "\n")
+  }
+  levels <- list(visit = half, "visit[2]" = point(.9))
+  for (terms in list(levels, rev(levels))) {
+    text <- printed(~ hcs(visit | study), study = random_block(terms = terms))
+    expect_match(text, "tau(visit[2]) ~ Spike(0.9)", fixed = TRUE)
+    expect_match(text, "tau(visit[1]) ~ Normal(0, 0.4)", fixed = TRUE)
+  }
+  own <- random_block(terms = list(x = point(.9)))
+  expect_match(printed(~ diag(0 + x | study), sd = half, study = own), "~ Spike(0.9)", fixed = TRUE)
+  expect_match(printed(~ diag(0 + x | study), study = own), "~ Spike(0.9)", fixed = TRUE)
+  expect_match(printed(list(study = ~ diag(0 + x | study), site = ~ 1 | site), sd = half, study = own), "~ Spike(0.9)", fixed = TRUE)
+  expect_error(printed(~ id(1 + x | study), sd = half, study = own), "one common SD", class = "RoBMA_input_error")
+
+  # rescale_priors applies to separate SDs.
+  text <- printed(list(study = ~ us(1 + x | study), site = ~ 1 | site), sd = half, study = own, rescale_priors = 2)
+  for (law in c("tau(intercept) ~ Normal(0, 0.8)", "tau(x) ~ Spike(0.9)", "tau(site) ~ Normal(0, 0.8)")) expect_match(text, law, fixed = TRUE)
+  expect_match(printed(~ 1 | study, sd = half, rescale_priors = 2), "~ Normal(0, 0.8)", fixed = TRUE)
 })
 
 test_that("several allocations and separate SDs have the marginal likelihood of their model", {
@@ -79,6 +103,64 @@ test_that("several allocations and separate SDs have the marginal likelihood of 
   expect_error(multivariate(V = V, random = random, prior_heterogeneity = prior_random(
     allocation = allocation, site = random_block(sd = gamma), lab = random_block(sd = gamma)
   )), "already has an SD", class = "RoBMA_input_error")
+})
+
+test_that("separate allocations report the realized variances of their blocks", {
+  V <- study_data$se^2
+  point <- function(x) prior("point", list(x))
+  random <- list(study = ~ 1 | study, site = ~ 1 | site, lab = ~ 1 | lab, row = ~ 1 | row)
+  nested <- list(random_variance_allocation("pool", terms = c(branch = "branch", site = "site"), sd = point(.4)),
+                 random_variance_allocation("sub", terms = c("study", "row"), parent = allocation_ref("pool", "branch"),
+                                            scale = "mean_variance"))
+  fit <- multivariate(V = V, random = random, prior_heterogeneity = prior_random(allocation = nested, lab = random_block(sd = half)))
+  draws <- unclass(posterior::as_draws_matrix(fit))
+  expect_equal(as.numeric(draws[, "pool: tau_total"]^2), as.numeric(rowSums(draws[, c("tau(study)", "tau(row)", "tau(site)")]^2)))
+  # The child doubles the variance of its branch, so the realized share is not the declared one.
+  for (statement in c("pool: tau2_prop(site) > 0.5", "pool: tau_total > 0.5")) {
+    expect_error(hypothesis(fit, statement), "different scale paths", class = "BayesTools_hypothesis_unavailable")
+  }
+  expect_error(print_prior(fit, "pool: tau_total", silent = TRUE), "different scale paths", class = "RoBMA_error")
+  expect_true(is.finite(as.data.frame(hypothesis(fit, "tau(site) > 0.1"))$BF10))
+
+  # A gated allocation of a single block has its SD, and no share.
+  gated <- random_variance_allocation("pool", terms = "study", sd = half, inclusion = list(study = .5))
+  fit <- multivariate(V = V, random = random[1:2], prior_heterogeneity = prior_random(allocation = gated, sd = half))
+  parameters <- as.data.frame(summary(fit))$parameter
+  expect_true(all(c("tau(study)", "tau(site)") %in% parameters))
+  expect_false(any(grepl("tau2_prop|tau_total", parameters)))
+
+  # An allocation of coefficients supplies the SD of its block.
+  within <- function(name, block, sd) {
+    random_variance_allocation(name, terms = block, sd = point(sd), target = "sd_component", scale = "mean_variance")
+  }
+  slopes <- list(study = ~ diag(1 + x | study), site = ~ diag(1 + x | site), lab = ~ 1 | lab)
+  fit <- multivariate(V = V, random = slopes, standardize_continuous_predictors = FALSE, prior_heterogeneity = prior_random(
+    allocation = list(within("a", "study", .2), within("b", "site", .3)), lab = random_block(sd = half)
+  ))
+  draws <- unclass(posterior::as_draws_matrix(fit))
+  block <- function(key) as.numeric(rowSums(draws[, paste0(key, ": tau(", c("intercept", "x"), ")")]^2))
+  expect_equal(block("study"), rep(2 * .2^2, nrow(draws)))
+  expect_equal(block("site"), rep(2 * .3^2, nrow(draws)))
+  text <- paste(utils::capture.output(print_prior(fit, "random")), collapse = "\n")
+  expect_match(text, "tau_common ~ Spike(0.3)", fixed = TRUE)
+  expect_match(text, "tau(x) = tau_common * sqrt(2 * w[2])", fixed = TRUE)
+})
+
+test_that("a prior overlay needs the priors of the selected levels only", {
+  d <- expand.grid(a = factor(1:3), b = factor(c("p", "q", "r")), i = 1:3)
+  set.seed(1)
+  d$y <- .1 + .3 * (d$a == "3") * (d$b == "r") + stats::rnorm(nrow(d), 0, .2)
+  d$se <- .15
+  ordered <- BayesTools::prior_ordered(prior("normal", list(0, .5)))
+  fit <- do.call(brma, c(list(quote(y), sei = quote(se), mods = ~ a * b, data = d, prior_mods = list(a = ordered, b = ordered, "a:b" = ordered)), utils::modifyList(settings, list(adapt = 1000L))))
+  # The last cell is the total of the interaction, whose prior does not depend on the shares.
+  overlay <- function(...) prepare_plot(fit, "posterior", ..., prior = TRUE)$payload
+  for (panel in list(overlay(parameter = "a:b[3,r]"), overlay(parameter = "a:b", level = "3,r"))) {
+    expect_identical(panel$prior$labels, panel$labels)
+    expect_equal(max(panel$prior$curves$y), stats::dnorm(0, 0, .5), tolerance = .01)
+  }
+  expect_error(overlay(parameter = "a:b[2,q]"), "several ordered factors", class = "bt_error")
+  expect_no_error(overlay(parameter = "a", level = c("2", "3")))
 })
 
 test_that("a moderator without an alternative keeps its null prior", {

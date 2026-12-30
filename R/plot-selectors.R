@@ -759,36 +759,31 @@
   out
 }
 
+# 'level' selects levels of a factor. Only their priors are projected.
 .plot_prior_overlay <- function(object, parameter, conditional, standardized, component = NULL,
-                                cover_range = NULL) {
+                                cover_range = NULL, level = NULL) {
   a <- .analysis(object)
   comp <- if (is.null(component)) attr(parameter, "component", exact = TRUE) else component
   parameter <- as.character(parameter)
-  if (identical(comp, "mods")) {
-    return(.prior_panel(object, parameter, list(conditional = conditional,
-                                                standardized_coefficients = standardized,
-                                                component = "mods"),
-                        cover_range = cover_range))
+  if (parameter == "omega" && !identical(comp, "mods")) return(.factor_series(.omega_prior(a, conditional), a, parameter, level, FALSE))
+  own <- if (!is.null(level)) .factor_levels(a, parameter, level)
+  overlay <- function(parameter, component) {
+    panel <- .prior_panel(object, parameter, list(conditional = conditional, standardized_coefficients = standardized,
+                                                  component = component, rows = own$index),
+                          cover_range = cover_range)
+    if (is.null(level)) return(panel)
+    panel$levels <- own$levels[own$index]
+    panel$individual <- FALSE
+    panel
   }
-  if (parameter == "omega") return(.omega_prior(a, conditional))
-  if (!is.null(.scale_reference(a, parameter))) {
-    return(.prior_panel(object, parameter, list(component = "scale", conditional = conditional,
-                                               standardized_coefficients = standardized),
-                        cover_range = cover_range))
-  }
-  if (parameter == "log_tau_intercept") {
-    return(.prior_panel(object, parameter, list(component = "scale", conditional = conditional,
-                                               standardized_coefficients = standardized),
-                        cover_range = cover_range))
-  }
+  if (identical(comp, "mods")) return(overlay(parameter, "mods"))
+  if (!is.null(.scale_reference(a, parameter)) || parameter == "log_tau_intercept") return(overlay(parameter, "scale"))
   if (parameter == "tau" && length(.analysis(object, allow_prior = TRUE)$mv$switches)) parameter <- "tau_total"
   scale <- startsWith(parameter, "scale:")
   if (scale) parameter <- substring(parameter, 7L)
   resolved_comp <- if (scale) "scale" else if (identical(comp, "bias") || parameter %in% c("PET","PEESE","omega")) "bias" else
     if (identical(comp, "random") || (parameter == "rho" && .has_random_rho(a)) || .random_coordinate(parameter, a)) "random" else
       if (parameter == "tau") "auto" else "mods"
-  .prior_panel(object, parameter, list(conditional = conditional, standardized_coefficients = standardized,
-                                      component = resolved_comp),
-               cover_range = cover_range)
+  overlay(parameter, resolved_comp)
 }
 

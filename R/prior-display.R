@@ -46,7 +46,9 @@
   list(parameter = parameter, component = component)
 }
 
-.prior_request <- function(object, parameter, component, standardized, conditional) {
+# 'rows' selects some of the levels of a term.
+.prior_request <- function(object, parameter, component, standardized, conditional, rows = NULL) {
+  levels_of <- function(W) if (is.null(rows)) W else W[rows, , drop = FALSE]
   if (inherits(object, "bt_law")) {
     if (inherits(object, "bt_mixture")) {
       components <- BayesTools::bt_components(list(object))
@@ -143,7 +145,7 @@
       W <- .term_matrix(a, target$term, standardized, d = d, keep_reference = !is.null(row))[, -1L, drop = FALSE]
       if (!is.null(row)) W <- W[rownames(W) == row$label, , drop = FALSE]
       rownames(W) <- paste0(target$root$label, ": ", rownames(W))
-      return(.linear_prior(a, W, paste0(target$root$prefix, target$term), conditional))
+      return(.linear_prior(a, levels_of(W), paste0(target$root$prefix, target$term), conditional))
     }
     if (startsWith(label, "tau(")) {
       block <- match(label, paste0("tau(", names(a$mv$blocks), ")"))
@@ -219,7 +221,7 @@
       W <- W[matcher, , drop = FALSE]
     }
     W <- W[, colnames(W) != "log_tau_intercept", drop = FALSE]
-    return(.linear_prior(a, W, paste0("scale:", term), conditional))
+    return(.linear_prior(a, levels_of(W), paste0("scale:", term), conditional))
   }
   if (parameter %in% c("pi", "phi") && !is.null(a$midpoint) && component == "auto" &&
       identical(parameter, if (a$family == "binomial") "pi" else "phi")) {
@@ -251,7 +253,7 @@
                                raw_selector = parsed_sel$raw)
     W <- W[matcher, , drop = FALSE]
   }
-  mapped <- .map_contributions(a, W, term)
+  mapped <- .map_contributions(a, levels_of(W), term)
   .linear_prior(a, mapped$weights, term, conditional, mapped$dynamic)
 }
 
@@ -840,7 +842,7 @@
 .prior_panel <- function(object, parameter, options, cover_range = NULL) {
   defaults <- list(conditional = FALSE, standardized_coefficients = TRUE, component = "auto",
                    n_points = 1000L, prior_range = NULL, transform = NULL, output_measure = NULL,
-                   transformation = NULL, rescale_p_values = TRUE, par_name = NULL, type = NULL)
+                   transformation = NULL, rescale_p_values = TRUE, par_name = NULL, type = NULL, rows = NULL)
   if (length(options)) {
     if (is.null(names(options)) || anyDuplicated(names(options)) ||
         !all(names(options) %in% names(defaults))) .plot_error("Unknown or duplicate prior option.")
@@ -930,7 +932,7 @@
   }
   selected <- .prior_selector(parameter, NULL, NULL, opts$component)
   parts <- .prior_request(object, selected$parameter, selected$component,
-                          opts$standardized_coefficients, opts$conditional)
+                          opts$standardized_coefficients, opts$conditional, opts$rows)
   if (inherits(parts, "bias_prior_band")) {
     if (!identical(transform, "identity") || !is.null(limits)) .unsupported("Transforming a weightfunction")
     cuts <- parts$cuts
@@ -1497,8 +1499,9 @@ print_prior.bias_mechanism <- print_prior.bt_law
           }
           lines <- c(lines, fmt_cov_lines(plan, "    ", include_alloc = FALSE))
         } else {
-          lines <- c(lines, paste0("    ", tau_name(pub_root), " ~ ", fmt_id(root$id)))
-          lines <- c(lines, fmt_cov_lines(plan, "    ", include_alloc = FALSE))
+          anchor <- if (isTRUE(plan$variance_multiplier != 1)) "tau_common" else tau_name(pub_root)
+          lines <- c(lines, paste0("    ", anchor, " ~ ", fmt_id(root$id)))
+          lines <- c(lines, fmt_cov_lines(plan, "    ", anchor = anchor))
         }
       } else if (isTRUE(root$targeted) && length(root$ids) > 0L) {
         lines <- c(lines, paste0("  scale: ", tau_name(pub_root)))

@@ -751,6 +751,10 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
         .posterior_density(object, parameter, conditional, options$density_method, options$density_control,
                            standardized, options$level, component = use_comp)
       }
+      if (!marginal) {
+        if (is.null(result$levels)) result <- .factor_series(result, fit, parameter, options$level, options$individual)
+        else result$individual <- options$individual
+      }
       if (options$prior) {
         post_xs <- c(if (!is.null(result$curves)) result$curves$x, if (!is.null(result$spikes)) result$spikes$x)
         post_xs <- post_xs[is.finite(post_xs)]
@@ -778,13 +782,8 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
           prior_xlim = prior_xlim, standalone_overlay = FALSE
         )
         prior <- .plot_prior_overlay(object, parameter, conditional, standardized,
-                                     component = resolved_comp, cover_range = post_cov)
-        if (!is.null(result$levels)) prior <- .factor_series(prior, fit, parameter, result$levels, FALSE)
+                                     component = resolved_comp, cover_range = post_cov, level = result$levels)
         result <- .overlay_prior(result, prior)
-      }
-      if (!marginal) {
-        if (is.null(result$levels)) result <- .factor_series(result, fit, parameter, options$level, options$individual)
-        else result$individual <- options$individual
       }
       result <- .transform_posterior(result, object, parameter, options$output_measure, options$transform)
       out_measure <- if (marginal && is.null(options$output_measure) && is.null(options$transform)) object$output_measure else options$output_measure
@@ -876,6 +875,14 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     }
     return(panel)
   }
+  own <- .factor_levels(fit, parameter, level, panel$labels)
+  panel$levels <- own$levels
+  panel$individual <- individual
+  if (is.null(level)) panel else .density_subset(panel, own$index, normalize = TRUE)
+}
+
+# The levels of a term, and the rows of the selected ones
+.factor_levels <- function(fit, parameter, level, labels = NULL) {
   cs_ref <- .scale_reference(fit, parameter)
   if (!is.null(cs_ref)) {
     design <- cs_ref$root$design
@@ -890,17 +897,17 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     cs_pref_raw <- ""
   }
   cells <- .term_cells(design, term)
+  if (is.null(labels)) labels <- cells$labels
   .plot_require(length(cells$level) > 0L, "Use a factor term to select levels or separate figures.")
   raw_levels <- cells$level
   canon_labels <- cells$labels
-  panel$levels <- if (anyDuplicated(raw_levels)) panel$labels else raw_levels
-  .plot_require(length(panel$levels) == length(panel$labels), "Factor levels and display labels do not align.")
-  panel$individual <- individual
-  if (is.null(level)) return(panel)
+  levels <- if (anyDuplicated(raw_levels)) labels else raw_levels
+  .plot_require(length(levels) == length(labels), "Factor levels and display labels do not align.")
+  if (is.null(level)) return(list(levels = levels))
   .plot_require(is.character(level) && length(level) > 0L && !anyNA(level) && !anyDuplicated(level),
                 "Select distinct, estimable factor levels.")
   idx <- vapply(level, function(lv) {
-    hit <- match(lv, panel$labels)
+    hit <- match(lv, labels)
     if (!is.na(hit)) return(hit)
     hit <- match(lv, canon_labels)
     if (!is.na(hit)) return(hit)
@@ -921,14 +928,14 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     if (length(hits) > 1L) {
       .plot_error(paste0("Ambiguous factor level selector '", lv,
                          "'. Use a canonical label such as: ",
-                         paste(panel$labels[hits], collapse = ", "), "."))
+                         paste(labels[hits], collapse = ", "), "."))
     }
     res <- tryCatch(BayesTools::bt_resolve_cell(paste0(term, "[", lv_local, "]"), cells$cells, aliases = TRUE),
                     BayesTools_cell_error = function(e) NA_integer_)
     as.integer(res)
   }, integer(1L))
   .plot_require(!anyNA(idx) && !anyDuplicated(idx), "Select distinct, estimable factor levels.")
-  .density_subset(panel, idx, normalize = TRUE)
+  list(levels = levels, index = unname(idx))
 }
 
 .plot_record <- function(source, kind, parameter, payload) {

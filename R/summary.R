@@ -318,7 +318,8 @@
       coordinates <- .random_quantities(a, standardized, public = TRUE)
       all_lbls <- colnames(coordinates)
       keys <- names(a$mv$blocks)
-      for (root in Filter(function(root) isTRUE(root$allocated), a$component_scale$roots)) {
+      divided <- function(root) isTRUE(root$allocated) && length(root$blocks) > 1L
+      for (root in Filter(divided, a$component_scale$roots)) {
         owner <- paste0(.scale_root_label(a, root), ": ")
         total <- paste0(owner, "tau_total")
         blocks[[root$id]] <- list(values = coordinates[, total, drop = FALSE], labels = total,
@@ -337,7 +338,8 @@
         key <- keys[j]
         pub <- .component_labels(a$mv, key)
         plan <- .effect_plan(a, j)
-        if (is.null(plan) && .is_allocated(a, j)) next
+        part <- divided(a$component_scale$roots[[a$component_scale$block_root[j]]])
+        if (is.null(plan) && part) next
         pref <- if (length(keys) > 1L) paste0(pub, ": ") else ""
         if (is.null(plan)) {
           sel <- paste0("tau(", pub, ")")
@@ -355,7 +357,7 @@
           }
           sel <- intersect(c(total, sd_lbls, cor_lbls), all_lbls)
         } else {
-          anchor <- !.is_allocated(a, j) || length(.sd_labels(plan)) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
+          anchor <- !part || length(.sd_labels(plan)) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
           sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = anchor)
           if (!length(sel) && anchor) sel <- intersect(paste0("tau(", pub, ")"), all_lbls)
         }

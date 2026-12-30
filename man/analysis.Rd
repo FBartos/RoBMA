@@ -278,7 +278,8 @@ RoBMA does not add variance shares or model-averaging gates to it.
 Use \code{brma.mv()} to specify a complete allocation with named
 \code{random_variance_allocation()} splits. Several allocations, each with
 its own total SD and the blocks in its \code{terms}, and blocks with an SD
-prior of their own can be combined. A closed gate removes that
+prior of their own can be combined. An allocation of the coefficients of
+one block can also supply the SD of that block. A closed gate removes that
 component's variance. Conditional summaries, hypotheses and plots for a
 component SD require all gates along the path to that component. For a
 variance proportion, they require the component and at least one

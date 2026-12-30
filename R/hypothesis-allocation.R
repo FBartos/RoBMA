@@ -75,13 +75,15 @@
   }
   for (entry in axes) {
     if (!is.null(entry$name)) {
+      # The names of a separate allocation refer to the variance of its blocks.
+      realized <- length(separate) > 0L && !length(entry$prefix)
       for (field in c("tau_total", "tau2_total")) {
-        add(paste0(entry$name, ": ", field), entry$prefix, entry$id)
+        add(paste0(entry$name, ": ", field), entry$prefix, entry$id, global = realized)
       }
       for (j in seq_along(entry$labels)) {
         step <- list(id = entry$id, index = j)
         add(paste0(entry$name, ": tau2_prop(", entry$labels[j], ")"),
-            c(entry$prefix, list(step)), proportion = TRUE, local = TRUE)
+            c(entry$prefix, list(step)), proportion = TRUE, local = !realized, global = realized)
       }
     }
     # Expose an intermediate or named parent without confusing it with

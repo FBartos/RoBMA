@@ -140,7 +140,7 @@
 # An explicit block SD replaces the inherited default, including one
 # inherited through covariance. A local covariance is itself a complete
 # replacement of the default covariance, irrespective of its SD field.
-.explicit_sd_laws <- function(mv) {
+.explicit_sd_laws <- function(mv, multiplier) {
   settings <- mv$settings
   if (!inherits(settings, "bt_random") || length(settings$allocation) && is.null(mv$roots)) {
     .invalid("Independent SD priors require an unallocated prior_random specification.")
@@ -167,6 +167,8 @@
         !is.null(attr(local, "multiply_by", exact = TRUE))) {
       .invalid(paste("Use a nonnegative scalar SD law for", key))
     }
+    split$law <- .rescale_law(split$law, multiplier)
+    if (!is.null(split$null)) split$null <- .rescale_law(split$null, multiplier)
     split
   }
   split <- lapply(roots, function(root) {
@@ -203,14 +205,22 @@
       .invalid(paste("Missing SD for random block", key,
                      "in a complete prior_random declaration. Supply its SD or a global default."))
     }
-    c(if (!is.null(local)) law_of(local, paste("random block", key)), list(axes = axes))
+    common <- if (!is.null(local)) law_of(local, paste("random block", key))
+    shape <- .block_shape(mv, match(key, keys))
+    if (length(axes) && !.heterogeneous_axes(shape)) {
+      if (length(.sd_labels(shape)) > 1L) .invalid(paste("The coefficients of random block", key, "have one common SD. Supply it as 'sd'."))
+      return(.coefficient_laws(shape, common, axes, key)[[1L]])
+    }
+    c(common, list(axes = axes))
   })
   list(roots = roots, laws = lapply(split, `[[`, "law"), axes = lapply(split, `[[`, "axes"),
        nulls = Filter(Negate(is.null), lapply(split, `[[`, "null")))
 }
 
+.block_shape <- function(mv, i) if (is.null(mv$components)) mv$structure else mv$components[[i]]
+
 # The SD laws of the coefficients of a block. A term with several columns, such
-# as a factor, has the same law for each of them.
+# as a factor, has the same law for each of them that does not have its own.
 .coefficient_laws <- function(shape, law, axes, key) {
   labels <- .sd_labels(shape)
   terms <- if (shape$type %in% c("hcs", "har")) rep(sub("\\[.*$", "", labels[1L]), length(labels)) else
@@ -221,7 +231,7 @@
     .invalid(paste0("Name the SD priors of the coefficients of random block ", key, " by ",
                     paste(unique(c(terms, labels)), collapse = ", "), "."))
   }
-  for (name in names(axes)) laws[if (name %in% terms) terms == name else labels == name] <- list(axes[[name]])
+  for (name in names(axes)[order(!names(axes) %in% terms)]) laws[if (name %in% terms) terms == name else labels == name] <- list(axes[[name]])
   missing <- vapply(laws, is.null, NA)
   if (any(missing)) .invalid(paste0("Missing SD for ", paste(labels[missing], collapse = ", "), " of random block ", key, "."))
   laws
@@ -241,7 +251,7 @@
       !is.null(get_arg("prior_heterogeneity_allocation_null"))) {
     .invalid("Independent SD priors cannot be combined with a common variance-allocation prior.")
   }
-  declared <- .explicit_sd_laws(mv)
+  declared <- .explicit_sd_laws(mv, multiplier)
   spikes <- declared$nulls
   laws <- declared$laws
   keys <- names(mv$blocks)
@@ -255,7 +265,7 @@
     root <- .scale_descriptor(key, j, owned)
     root$allocated <- declared$roots[[j]]$allocated
     i <- if (!root$allocated) match(key, keys)
-    shape <- if (is.null(i)) NULL else if (is.null(mv$components)) mv$structure else mv$components[[i]]
+    shape <- if (!is.null(i)) .block_shape(mv, i)
     axes <- declared$axes[[j]]
     if (.heterogeneous_axes(shape) && !key %in% split) {
       if (!is.null(spikes[[key]]) || any(!vapply(axes, function(axis) is.null(axis$null), NA))) {
@@ -265,7 +275,7 @@
       root$axis_ids <- shape$axis_ids
       root$id <- root$axis_ids[1L]
       if (is.null(mv$components)) mv$structure <- shape else mv$components[[i]] <- shape
-    } else if (length(axes)) .invalid(paste("The coefficients of random block", key, "have one common SD. Supply it as 'sd'."))
+    }
     if (root$id %in% names(priors)) .invalid("Use distinct normalized names for random blocks.")
     root$design <- bt_design(~1, data, prefix = paste0("log_", root$id), scale = FALSE)
     root$ids <- root$groups <- character()
