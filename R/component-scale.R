@@ -9,6 +9,7 @@
        target = target, targeted = !is.null(target))
 }
 
+# See §.component_scales()§ for ownership of the SD predictors.
 .component_scale_components <- function(mv, formula, averaged) {
   blocks <- names(mv$blocks)
   if (!length(blocks)) .invalid("A component scale needs a random formula.")
@@ -79,6 +80,7 @@
 # Reuse the coefficient covariance declared by each block. A common
 # allocation across distinct SD roots no longer exists. Within one root,
 # a variance split acts once: on the JAGS kernel, or on the R block SD.
+# See §.component_scales()§ for the two equivalent placements of the variance share.
 .component_scale_kernels <- function(mv, roots, block_root) {
   blocks <- names(mv$blocks)
   previous <- mv$component_plan
@@ -140,6 +142,7 @@
 # An explicit block SD replaces the inherited default, including one
 # inherited through covariance. A local covariance is itself a complete
 # replacement of the default covariance, irrespective of its SD field.
+# See §.explicit_scale_plan()§ for prior inheritance.
 .explicit_sd_laws <- function(mv) {
   settings <- mv$settings
   if (!inherits(settings, "bt_random") || length(settings$allocation) && is.null(mv$roots)) {
@@ -220,6 +223,7 @@
 
 # The SD laws of the coefficients of a block. A term with several columns, such
 # as a factor, has the same law for each of them that does not have its own.
+# See §.explicit_scale_plan()§ for the laws of individual SD units.
 .coefficient_laws <- function(shape, law, axes, key) {
   labels <- .sd_labels(shape)
   terms <- if (shape$type %in% c("hcs", "har")) rep(sub("\\[.*$", "", labels[1L]), length(labels)) else
@@ -238,6 +242,51 @@
 
 # Each homogeneous block draws its own SD. Reusing the same law does not
 # couple the draws and does not create an allocation or inclusion gate.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Independently specified random-effect scales
+#'
+#' Builds the scale part of a multivariate random specification and
+#' its kernel weights for `.component_scales()`.
+#'
+#' @section Model and estimand of explicit SD priors:
+#' A homogeneous block has a single SD. For a heterogeneous block with
+#' \eqn{p} independent SD units draw \eqn{s_j\sim F_j} independently, except
+#' where a declared allocation supplies the scales instead. Conditional
+#' on scales and coefficient correlation \eqn{R}, group coefficients are
+#' normal with covariance \eqn{G_{ij}=s_{h(i)}s_{h(j)}R_{ij}} for unit map \eqn{h}.
+#'
+#' @section Derivation:
+#' 1. `.explicit_sd_laws()` resolves a local block or covariance SD
+#'    before inherited defaults. `.coefficient_laws()` applies term
+#'    overrides then individual labels. Repeated laws have separate draws.
+#' 2. For independent axes `.independent_axis_plan()` factors out
+#'    \eqn{t=\sqrt{\sum_j s_j^2/p}}. It expands `axis` through `sd_index`,
+#'    giving multipliers \eqn{m_i=s_{h(i)}/t} so that
+#'    \deqn{G_{ij}=t^2 m_i m_j R_{ij}.}
+#' 3. Store \eqn{m_i m_j R_{ij}} in `expressions` for each kernel pair.
+#'    At the zero vector use one as the divisor, keeping all multipliers
+#'    and the resulting covariance zero.
+#'
+#' @section What must not change:
+#' Count SD units once. The RMS is derived and has no additional prior.
+#' No automatic inclusion gates enter an explicit plan.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-explicit-sd.R`
+#' * `tests/testthat/test-exchangeable.R`
+#'
+#' @param mv Multivariate specification.
+#' @param data Retained predictors.
+#' @param get_arg Argument accessor.
+#' @param standardize,contrast Design settings.
+#' @param averaged Whether model averaging was requested.
+#' @return SD roots, block and kernel owners, prior laws and covariance plan.
+#' @noRd
 .explicit_scale_plan <- function(mv, data, get_arg, standardize, contrast, averaged) {
   if (averaged) {
     .invalid("A complete prior_random SD specification cannot acquire automatic model-averaging gates.")
@@ -292,6 +341,7 @@
        explicit = TRUE, mv = mv)
 }
 
+# See §.component_scales()§ for the log-SD regressions and their gates.
 .component_scale_plan <- function(mv, formula, data, get_arg, standardize, contrast, averaged,
                                   multiplier, base_sd, base_null, frames) {
   ownership <- .component_scale_components(mv, formula, averaged)
@@ -377,6 +427,53 @@
        priors = priors, nulls = nulls, group = setNames(group, names(priors)), mv = mv)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Row SDs of multivariate random blocks
+#'
+#' Used by likelihood, prediction and diagnostic covariance calculations.
+#'
+#' @section Model and estimand of component scale regression:
+#' For root \eqn{r}, let \eqn{t_r\ge0} have its SD intercept law, \eqn{\gamma_r}
+#' the log-SD slopes and \eqn{x_{ir}} the nonintercept design for row \eqn{i}.
+#' The root SD is \eqn{d_{ir}=t_r\exp(x_{ir}^\top\gamma_r)}.
+#' For block \eqn{b} with root \eqn{r(b)} and realized variance share \eqn{q_b},
+#' the target row SD is \eqn{s_{ib}=\sqrt{q_b}d_{i,r(b)}}.
+#'
+#' @section Derivation:
+#' 1. `.component_scale_plan()` assigns named components or individual
+#'    blocks. Untouched nested groups retain a split. Unassigned blocks
+#'    in a partially targeted group receive separate intercepts.
+#'    Null SDs are zero. A closed gate removes that variance.
+#' 2. Pass the model, draws and optional prediction frame to
+#'    `BayesTools::bt_component_scales()` for `roots`. Independent axes
+#'    use the RMS base of `.explicit_scale_plan()`.
+#' 3. Select by `block_root` and multiply by the square root of `shares`.
+#'    With `newdata = TRUE` take the arithmetic mean of fitted row SDs
+#'    within each draw and block.
+#' 4. Conditional Gaussian deviations with base kernel \eqn{K_h} and
+#'    coefficient \eqn{a_h} contribute
+#'    \deqn{a_h s_{ib}s_{jb}K_{h,ij}=a_h q_b d_{i,r(b)}d_{j,r(b)}K_{h,ij}.}
+#'    `.component_scale_kernels()` puts the share in the graph coefficient
+#'    on the right. R uses the unshared coefficient with the SDs on the left.
+#'
+#' @section What must not change:
+#' Apply each variance share once. The SD intercept is on the natural
+#' scale, so zero stays zero. Independent blocks add covariances.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-component-scale.R`
+#' * `tests/testthat/test-explicit-sd.R`
+#'
+#' @param a Prepared analysis.
+#' @param draws Posterior or evaluation rows.
+#' @param newdata Optional predictors or TRUE to average over fitted rows.
+#' @return Named list of draw by row SD matrices.
+#' @noRd
 .component_scales <- function(a, draws, newdata = NULL) {
   roots <- BayesTools::bt_component_scales(a$model, draws, if (!isTRUE(newdata)) newdata)
   shares <- .mv_shares(a, draws)
@@ -516,6 +613,42 @@
   if (!is.null(id)) list(id = id, variance = startsWith(block$field, "tau2"), label = label)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Reporting the component scale intercept
+#'
+#' Prepares the scale columns for summaries and influence diagnostics.
+#'
+#' @section Model and estimand of the SD at the reference design:
+#' In `.component_scales()` the reported intercept is the SD at zero
+#' nonintercept predictors in the chosen design. Slopes describe changes
+#' in log SD.
+#'
+#' @section Derivation:
+#' 1. Retain the SD `sd` separately. Transform \eqn{(0,\gamma^\top)^\top}
+#'    by the coefficient map from `BayesTools::bt_basis()` for design
+#'    `d` when returning to original predictors. Otherwise keep fitted coordinates.
+#' 2. If the transformed vector is \eqn{a}, the transformed linear predictor
+#'    has constant \eqn{a_1}. Thus `Z` has first entry \eqn{t\exp(a_1)}
+#'    and remaining entries \eqn{a_{-1}}. Map each term to its displayed
+#'    coordinates by `W` and preserve its event.
+#'
+#' @section What must not change:
+#' An exact zero intercept stays zero. This parameter is distinct from
+#' an average of row SDs.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-component-scale.R`
+#' * `tests/testthat/test-influence.R`
+#'
+#' @param a Analysis with named scale roots.
+#' @param standardized Requested design basis.
+#' @return Display blocks with draw columns, term labels and inclusion events.
+#' @noRd
 .component_scale_display <- function(a, standardized) {
   if (isTRUE(a$component_scale$explicit)) return(list())
   result <- list()
@@ -557,6 +690,7 @@
 # Every axis has an independent SD with its own law. Use the
 # RMS only as a derived unit for presenting the coefficient covariance.
 # The zero vector has zero covariance and no defined variance proportions.
+# See §.explicit_scale_plan()§ for RMS normalization of independent SD units.
 .independent_axis_plan <- function(shape, laws, owner) {
   p <- length(.sd_labels(shape))
   ids <- paste0("axisSD",owner,"x",seq_len(p))
