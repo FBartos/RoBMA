@@ -17,7 +17,8 @@
     default_UISD.effect = .5, default_UISD.heterogeneity = .25, default_UISD.mods = .25,
     default_UISD.scale = .5, default_lograte.sd = 1, default_informed_priors.mods = .5,
     default_informed_priors.scale = .5, default_bias_weightfunction.alpha = 1,
-    default_bias_PET.scale = 1, default_bias_PEESE.scale = 5
+    default_bias_PET.scale = 1, default_bias_PEESE.scale = 5,
+    default_density_method.hypothesis = "qCMDE", default_density_method.plot = "KDE"
   )
 }
 
@@ -107,6 +108,13 @@
       "Option 'jags.worker_output' has no effect. Parallel chains no longer run in worker processes.",
       class = c("RoBMA_deprecated_option_value", "RoBMA_deprecated"), call = NULL))
     return(value)
+  }
+  if (startsWith(name, "default_density_method.")) {
+    choices <- c("KDE", "qCMDE", "IWMDE", if (name == "default_density_method.hypothesis") "normal")
+    if (!is.character(value) || length(value) != 1L || !value %in% choices) {
+      fail(paste0("must be one of ", paste0("'", choices, "'", collapse = ", "), "."))
+    }
+    return(unname(value))
   }
   if (startsWith(name, "default_")) {
     if (!is.numeric(value) || !is.null(dim(value)) || length(value) != 1L || !is.finite(value)) {

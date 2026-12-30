@@ -559,7 +559,7 @@ plot.brma <- function(x, parameter, parameter_mods, parameter_scale, prior = FAL
   if (missing(parameter)) parameter <- NULL
   if (missing(parameter_mods)) parameter_mods <- NULL
   if (missing(parameter_scale)) parameter_scale <- NULL
-  if (missing(density_method)) density_method <- "KDE"
+  if (missing(density_method)) density_method <- RoBMA.get_option("default_density_method.plot")
   .plot_choice(density_method, c("KDE", "qCMDE", "IWMDE"), "density_method")
   dots <- list(...)
   supplied <- list(

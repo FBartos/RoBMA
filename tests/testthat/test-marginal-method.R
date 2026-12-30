@@ -16,6 +16,26 @@ test_that("marginal means use qCMDE for Bayes factors and KDE for plots by defau
   expect_equal(curve(marginal_means(fit), density_method = "qCMDE"), qcmde)
   expect_false(isTRUE(all.equal(kde, qcmde)))
 
+  # the options change the defaults, and an argument takes precedence
+  old <- RoBMA.options()[c("default_density_method.hypothesis", "default_density_method.plot")]
+  on.exit(do.call(RoBMA.options, old))
+  RoBMA.options(default_density_method.hypothesis = "KDE", default_density_method.plot = "qCMDE")
+  expect_equal(table(), suppressWarnings(table(density_method = "KDE")))
+  expect_equal(table(density_method = "qCMDE"), default)
+  expect_equal(test(), test(density_method = "KDE"))
+  expect_equal(suppressWarnings(as.data.frame(hypothesis(fit, "f[b] = 0"))),
+               suppressWarnings(as.data.frame(hypothesis(fit, "f[b] = 0", density_method = "KDE"))))
+  expect_equal(curve(marginal_means(fit)), qcmde)
+  expect_equal(curve(marginal_means(fit, density_method = "KDE")), kde)
+  line <- function(...) lines(fit, parameter = "f", level = "b", as_data = TRUE, ...)
+  expect_equal(line()$payload$curves, line(density_method = "qCMDE")$payload$curves)
+  whole <- function(...) suppressWarnings(plot(fit, "f", level = "b", as_data = TRUE, ...))
+  expect_equal(whole(), whole(density_method = "qCMDE"))
+  for (value in list("normal", "other", NA, c("KDE", "qCMDE"))) {
+    expect_error(RoBMA.options(default_density_method.plot = value), "must be one of", class = "RoBMA_input_error")
+  }
+  do.call(RoBMA.options, old)
+
   expect_no_error(marginal_means(fit, normal_approximation = TRUE))
   for (method in c("KDE", "qCMDE")) {
     expect_error(marginal_means(fit, normal_approximation = TRUE, density_method = method), class = "RoBMA_input_error")
@@ -148,6 +168,48 @@ test_that("marginal means that move with one coefficient have exact limits", {
   ratio <- function(b) 4 * dt(b / .5, 3) * exp(sum(d$x * (d$y - .3) / d$se^2) * b - sum((d$x / d$se)^2) * b^2 / 2)
   exact <- integrate(ratio, 0, Inf, rel.tol = 1e-10)$value
   expect_equal(as.data.frame(summary(marginal_means(fit, parameter = "x", bf = TRUE, null_hypothesis = .3)))$BF10, rep(exact, 3), tolerance = 1e-5)
+})
+
+test_that("the summary of marginal means has the test of hypothesis()", {
+  d <- data.frame(y = c(.1, .3, -.1, .2, .3, .4, .2, .5), se = rep(c(.2, .25), 4), f = gl(2, 4, labels = c("a", "b c")))
+  fit <- suppressWarnings(BMA(yi = y, sei = se, mods = ~ f, data = d, measure = "GEN", prior_unit_information_sd = 1,
+                              sample = 1000, burnin = 200, adapt = 200, chains = 2, seed = 1, silent = TRUE))
+  means <- function(...) marginal_means(fit, parameter = "f", ...)
+  bf <- function(...) suppressWarnings(as.data.frame(summary(means(hypothesis_control = list(...)))))
+  expected <- function(statement, ...) suppressWarnings(as.data.frame(hypothesis(means(), statement, ...)))
+  same <- function(result, expected) {
+    expect_equal(result$BF10, expected$BF10)
+    expect_equal(result$BF_error, expected$BF_error)
+  }
+  same(suppressWarnings(as.data.frame(summary(means()))), expected(c("f[a] = 0", "f[b c] = 0")))
+  same(bf(hypothesis = ". > 0.1"), expected(c("f[a] > 0.1", "f[b c] > 0.1")))
+  same(bf(hypothesis = "-0.2 < . < 0.2"), expected(c("-0.2 < f[a] < 0.2", "-0.2 < f[b c] < 0.2")))
+  same(bf(hypothesis = ". = 0 vs . > 0"), expected(c("f[a] = 0 vs f[a] > 0", "f[b c] = 0 vs f[b c] > 0")))
+  same(bf(hypothesis = "2 * . - 0.5 < 0"), expected(c("2 * f[a] - 0.5 < 0", "2 * f[b c] - 0.5 < 0")))
+  same(bf(hypothesis = "!(. < 0) & . < 0.5"), expected(c("!(f[a] < 0) & f[a] < 0.5", "!(f[b c] < 0) & f[b c] < 0.5")))
+  same(bf(hypothesis = ". > 0", conditional = FALSE), expected(c("f[a] > 0", "f[b c] > 0"), conditional = FALSE))
+  same(bf(density_method = "qCMDE", density_control = list(samples = 50)),
+       expected(c("f[a] = 0", "f[b c] = 0"), density_control = list(samples = 50)))
+  # a mean has no difference from itself
+  difference <- suppressWarnings(summary(means(hypothesis_control = list(hypothesis = ". = f[a]"))))
+  expect_equal(as.data.frame(difference)$BF10, c(NA, expected("f[b c] = f[a]")$BF10))
+  expect_no_match(vapply(difference$warnings, `[[`, "", "text"), "not available")
+  expect_match(difference$footnotes[[1L]]$text, "compare '. != f[a]' with '. = f[a]'", fixed = TRUE)
+  expect_equal(suppressWarnings(as.data.frame(summary(means(null_hypothesis = .2)))), bf(hypothesis = ". = 0.2"))
+
+  # the method of the tests does not change the plots
+  curve <- function(...) prepare_plot(means(...), "marginal_means", "f")$payload$curves
+  expect_equal(curve(hypothesis_control = list(density_method = "qCMDE")), curve())
+  expect_null(means(density_method = "qCMDE", density_control = list(samples = 50), hypothesis_control = list(density_method = "KDE"))$test$density_control)
+
+  invalid <- function(...) expect_error(means(...), class = "RoBMA_input_error")
+  invalid(hypothesis_control = list(hypothesis = c(". = 0", ". = 1")))
+  invalid(hypothesis_control = list(hypothesis = ". < 0 vs . = 0 vs . > 0"))
+  invalid(hypothesis_control = list(hypothesis = "f[a] = 0.1"))
+  invalid(hypothesis_control = list(hypothesis = ". = 0"), null_hypothesis = .1)
+  invalid(hypothesis_control = list(logBF = TRUE))
+  invalid(hypothesis_control = list(conditional = NA))
+  invalid(hypothesis_control = ". = 0")
 })
 
 test_that("a Bayes factor that cannot be computed does not remove the estimates", {

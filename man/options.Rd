@@ -40,6 +40,13 @@ Automatic LOO, WAIC and marginal likelihood evaluation is requested through
 \code{autocompute.loo}, \code{autocompute.waic} and \code{autocompute.marglik}.
 Default prior scales and concentrations can be modified through the
 \code{default_UISD}, \code{default_lograte} and \code{default_bias} settings.
+\code{default_density_method.hypothesis} is the density estimator of
+\code{\link{hypothesis}()} and of the Bayes factors of
+\code{\link{marginal_means}()}, \code{"qCMDE"} (default), \code{"KDE"},
+\code{"IWMDE"} or \code{"normal"}. \code{default_density_method.plot} is the
+estimator of posterior densities in plots, \code{"KDE"} (default),
+\code{"qCMDE"} or \code{"IWMDE"}. The argument \code{density_method} of a
+function takes precedence.
 The \code{default_informed_priors.mods} and \code{default_informed_priors.scale}
 settings control the moderator multiplier and scale slope SD with informed priors.
 The options below are captured in the compiled model and persist on
@@ -118,4 +125,5 @@ The scale estimate is a number. The contrast functions return numeric matrices.
 estimate_unit_information_sd(c(.1, .2), c(10, 25))
 contr.meandif(c("A", "B", "C"))
 RoBMA.get_option("silent")
+RoBMA.get_option("default_density_method.hypothesis")
 }

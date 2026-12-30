@@ -324,10 +324,44 @@
   projection
 }
 
+.shortest_number <- function(x) {
+  for (digits in 15:17) if (as.numeric(text <- sprintf("%.*g", digits, x)) == x) break
+  text
+}
+
+# The test of every marginal mean, which "." refers to in the statement
+.marginal_test <- function(options, statement, density_method, control) {
+  known <- c("hypothesis", "conditional", "density_method", "density_control")
+  if (!is.list(options) || length(options) && (is.null(names(options)) || anyDuplicated(names(options)) || !all(names(options) %in% known))) {
+    .invalid(paste0("Use a list of ", paste0("'", known, "'", collapse = ", "), " for 'hypothesis_control'."))
+  }
+  if (!is.null(options$hypothesis)) {
+    if (!is.null(statement)) .invalid("Specify the test with either 'null_hypothesis' or 'hypothesis_control'.")
+    statement <- options$hypothesis
+  }
+  if (is.null(statement)) statement <- ". = 0"
+  if (!is.character(statement) || length(statement) != 1L || is.na(statement) || !nzchar(trimws(statement))) {
+    .invalid("Use one hypothesis string, such as '. = 0', for the marginal means. Test more hypotheses with hypothesis().")
+  }
+  tokens <- function(pattern) {
+    tryCatch(BayesTools::bt_tokens(statement, pattern)$op, BayesTools_hypothesis_statement = function(e) .invalid(conditionMessage(e)))
+  }
+  if (length(tokens("\\s+vs\\s+")) > 1L) .invalid("Compare at most two hypotheses about the marginal means.")
+  if (!length(tokens("(?<![[:alnum:]_.\\]])[.](?![[:alnum:]_.\\[(])"))) {
+    .invalid("Refer to the marginal mean with '.' in the hypothesis, such as '. = 0'.")
+  }
+  method <- .density_method(.chart_or(options$density_method, .chart_or(density_method, RoBMA.get_option("default_density_method.hypothesis"))))
+  # the controls of another method, which only the plots use
+  if (!is.null(density_method) && method != density_method) control <- NULL
+  if (!is.null(options$density_control)) control <- options$density_control
+  list(hypothesis = trimws(statement), conditional = .flag(.chart_or(options$conditional, TRUE), "conditional"),
+       density_method = method, density_control = .density_controls(method, control))
+}
+
 marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximation = FALSE,
                                 n_samples = 10000, output_measure = NULL, transform = NULL,
                                 bf = NULL, parameter = NULL, type = NULL, levels = NULL,
-                                density_method = c("qCMDE","KDE","IWMDE"), density_control = NULL, ...) {
+                                density_method = NULL, density_control = NULL, hypothesis_control = list(), ...) {
   a <- .analysis(object)
   .no_dots(...)
   if (!.positive(n_samples) || !is.null(dim(n_samples)) || n_samples < 2 ||
@@ -338,13 +372,13 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
   if (!is.numeric(null_hypothesis) || length(null_hypothesis) != 1L || !is.finite(null_hypothesis)) {
     .invalid("Supply a finite marginal null value.")
   }
-  chosen <- !missing(density_method)
-  method <- if (chosen) .density_method(density_method) else "qCMDE"
+  if (!is.null(density_method)) density_method <- .density_method(density_method)
   if (.flag(normal_approximation, "normal_approximation")) {
-    if (chosen && method != "normal") .invalid("Choose either normal approximation or a density method.")
-    method <- "normal"
+    if (any(density_method != "normal")) .invalid("Choose either normal approximation or a density method.")
+    density_method <- "normal"
   }
-  control <- .density_controls(method, density_control)
+  test <- .marginal_test(hypothesis_control, if (!missing(null_hypothesis)) paste(". =", .shortest_number(null_hypothesis)),
+                         density_method, density_control)
   if (is.null(parameter)) parameter <- unique(a$design$terms)
   if (is.null(bf)) bf <- a$averaged
   if (is.null(type)) type <- "averaged"
@@ -386,8 +420,8 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
     }
   }
   bt_record("marginal_means.brma", list(schema = 2L, analysis = a, terms = parameter,
-    null = null_hypothesis, type = type, bf = .flag(bf, "bf"),
-    density_method = method, density_control = control, plot_method = if (chosen) method else "KDE", levels = levels,
+    test = test, type = type, bf = .flag(bf, "bf"),
+    density_method = density_method, density_control = density_control, levels = levels,
     output_measure = output_measure, transform = transform))
 }
 
@@ -703,7 +737,10 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
   prob_chr <- as.character(probs)
   bf_col_name <- paste0(if (logBF) "log_", if (BF01) "BF01" else "BF10")
   bf_col_title <- if (logBF) paste0("log(", if (BF01) "BF01" else "BF10", ")") else if (BF01) "BF01" else "BF10"
-  has_bf_err <- bf && object$density_method %in% c("qCMDE", "IWMDE")
+  test <- object$test
+  conditional <- test$conditional && !.averages_spikes(a)
+  compared <- NULL
+  has_density <- FALSE
   row_records <- list()
   axes_list <- list()
   param_names <- character(0)
@@ -747,32 +784,34 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
       row <- c(list(parameter = p_lbl), moments, pi)
       active <- colnames(X)[X[i, ] != 0]
       fixed <- all(vapply(active, function(id) .fixed_coordinate(a, id), logical(1)))
-      if (bf && any(active %in% names(target_grid$dynamic))) .require_affine(target_grid)
-      if (bf && fixed) {
-        row[[bf_col_name]] <- NA_real_
-        raw_log_bf10 <- c(raw_log_bf10, NA_real_)
-        if (has_bf_err) row$BF_error <- NA_real_
-      } else if (bf) {
-        target <- list(weights = .contrast_row(X, i), gate = NULL, term = term)
+      if (bf) {
+        target <- list(weights = .contrast_row(X, i), gate = NULL, term = term, component = "location",
+                       dynamic = target_grid$dynamic, offset = 0)
+        source <- .hypothesis_source(object, FALSE, conditional, test$density_method, test$density_control, "mods", NULL, target)
         # an unavailable Bayes factor does not affect the estimates
-        result <- tryCatch(
-          .point_evidence(a, target, object$null, !.averages_spikes(a), object$density_method, object$density_control, p_lbl),
-          RoBMA_density_error = function(e) {
-            if (inherits(e, "RoBMA_density_method_glmm")) stop(e)
-            reason <- if ("underflow" %in% e$diagnostics$numerical_status) {
-              "The estimated posterior density at the null hypothesis is too small to represent."
-            } else conditionMessage(e)
-            list(log_bf = NA_real_, warnings = paste("The Bayes factor is not available.", reason))
-          })
-        if (is.na(result$log_bf)) failed <- c(failed, rid)
+        unavailable <- function(e) {
+          if (inherits(e, "RoBMA_density_method_glmm")) stop(e)
+          # nothing to test for a mean without a prior, or for f[a] in '. = f[a]'
+          if (fixed || inherits(e, "BayesTools_linear_target_unavailable") && !inherits(e, "BayesTools_point_mass_at_null")) {
+            return(list(log_bf = NA_real_, error = NA_real_))
+          }
+          reason <- if ("underflow" %in% e$diagnostics$numerical_status) {
+            "The estimated posterior density at the null hypothesis is too small to represent."
+          } else conditionMessage(e)
+          list(log_bf = NA_real_, error = NA_real_, warning = paste("The Bayes factor is not available.", reason))
+        }
+        result <- tryCatch(.run_hypothesis(test$hypothesis, source)$tests[[1L]],
+                           RoBMA_density_error = unavailable, BayesTools_hypothesis_unavailable = unavailable)
+        if (is.na(result$log_bf) && !is.null(result$warning)) failed <- c(failed, rid)
+        if (is.null(compared) && !is.null(result$alternative)) compared <- c(result$alternative, result$null)
+        has_density <- has_density || !is.null(result$diagnostics)
         raw_log_bf10 <- c(raw_log_bf10, result$log_bf)
         effect <- if (BF01) -result$log_bf else result$log_bf
         row[[bf_col_name]] <- if (logBF) effect else exp(effect)
-        if (has_bf_err) row$BF_error <- if (!is.null(result$diagnostics)) 100 * result$diagnostics$relative_mcse else NA_real_
-        row_notes <- unique(c(
-          result$warnings[nzchar(result$warnings)],
-          if (!is.null(result$diagnostics)) result$diagnostics$warnings[nzchar(result$diagnostics$warnings)]
-        ))
+        row$BF_error <- result$error
+        row_notes <- if (length(result$warning) && !is.na(result$warning)) strsplit(result$warning, " / ", fixed = TRUE)[[1L]]
+        # the estimators of a density report their precision themselves
+        if (is.null(result$diagnostics) && isTRUE(result$error >= 5)) row_notes <- c(row_notes, "high error%(BF)")
         for (nt in row_notes) {
           warn_list[[length(warn_list) + 1L]] <- list(text = paste0(p_lbl, ": ", nt),
                                                       row_ids = rid, columns = bf_col_name)
@@ -783,6 +822,8 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
   }
   df <- do.call(rbind, row_records)
   rownames(df) <- NULL
+  has_bf_err <- bf && (test$density_method %in% c("qCMDE", "IWMDE") || any(!is.na(df$BF_error)))
+  if (!has_bf_err) df$BF_error <- NULL
 
   col_specs <- list(
     BayesTools::bt_column_spec("parameter", "parameter", type = "string", export_name = "parameter", visible = FALSE),
@@ -848,7 +889,7 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
     w_texts <- vapply(warn_list, `[[`, character(1L), "text")
     if (any(grepl("high error%\\(BF\\)|low ESS|fewer than 100|largest contribution", w_texts))) {
       warn_list[[length(warn_list) + 1L]] <- list(
-        text = "Increase 'samples' in 'density_control' or draw more MCMC samples.",
+        text = if (has_density) "Increase 'samples' in 'density_control' or draw more MCMC samples." else "Draw more MCMC samples.",
         columns = bf_col_name
       )
     }
@@ -866,6 +907,10 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
     component = "marginal means",
     axes = axes_df,
     cells = cells_df,
+    footnotes = if (length(compared) && test$hypothesis != ". = 0") {
+      list(list(text = sprintf("The Bayes factors compare '%s' with '%s', where '.' is the marginal mean of the row.",
+                               compared[1L], compared[2L]), columns = bf_col_name))
+    } else list(),
     warnings = warn_list,
     metadata = list(averaged = isTRUE(a$averaged))
   )

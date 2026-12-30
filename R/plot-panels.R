@@ -663,7 +663,8 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
                   all(nzchar(parameter)) && (kind == "models" || length(parameter) == 1L),
                   "Select one named parameter or a set of model terms.")
   }
-  inherited_method <- if (marginal && any(object$plot_method %in% c("qCMDE","IWMDE"))) object$plot_method else "KDE"
+  default_method <- RoBMA.get_option("default_density_method.plot")
+  inherited_method <- if (marginal && any(object$density_method %in% c("KDE","qCMDE","IWMDE"))) object$density_method else default_method
   options <- switch(kind,
     weightfunction = list(prior = FALSE, show_data = TRUE, rescale_p_values = TRUE),
     pet_peese = list(prior = FALSE, show_data = TRUE, transformation = NULL, xlim = NULL),
@@ -671,7 +672,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
                   labels = NULL),
     diagnostic = list(type = "trace", statistic = "value", batch_size = NULL, lags = 30, component = "auto",
                       parameter_mods = NULL, parameter_scale = NULL, individual = NULL),
-    posterior = list(conditional = FALSE, density_method = "KDE", prior = FALSE, density_control = NULL,
+    posterior = list(conditional = FALSE, density_method = default_method, prior = FALSE, density_control = NULL,
                      output_measure = NULL, transform = NULL, level = NULL, individual = FALSE,
                      component = "auto", parameter_mods = NULL, parameter_scale = NULL, standardized_coefficients = FALSE),
     marginal_means = list(type = NULL, density_method = NULL, prior = FALSE, density_control = NULL,
