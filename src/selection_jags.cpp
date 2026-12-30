@@ -2,6 +2,7 @@
 #include "selection_event.h"
 #include "thread_cache.h"
 #include "tiled_matrix.h"
+#include "jeffreys.h"
 #include <array>
 #include <unordered_map>
 
@@ -1349,6 +1350,83 @@ public:
   }
 };
 
+// The heterogeneity SD under its Jeffreys prior (jeffreys.h), a scalar node.
+class Jeffreys: public jags::VectorDist {
+public:
+  using VectorDist::VectorDist;
+  bool isSupportFixed(std::vector<bool> const&) const override { return true; }
+  unsigned long length(const Index&) const override { return 1; }
+  void randomSample(double*, const Args&, const Index&, jags::RNG*) const override {
+    throw std::runtime_error("The heterogeneity with an improper prior has no data or no start");
+  }
+  void support(double* lo, double* hi, const Args&, const Index&) const override {
+    lo[0] = 0.0;
+    hi[0] = infinity;
+  }
+protected:
+  static double finish(double t, double trace, double rank) {
+    const double value = jeffreys::log_density(t, trace, rank);
+    return std::isfinite(value) ? value : -infinity;
+  }
+};
+
+//   tau ~ drmjeffreys(variance[], amount[], share, group[])
+class JeffreysClustered final: public Jeffreys {
+public:
+  JeffreysClustered(): Jeffreys("drmjeffreys", 4) {}
+  bool checkParameterLength(const Index& len) const override {
+    return len[0] > 0 && len[1] == len[0] && len[2] == 1 && len[3] == len[0];
+  }
+  bool checkParameterValue(const Args& p, const Index& len) const override {
+    for (unsigned long i = 0; i < len[0]; ++i) {
+      if (!(p[0][i] > 0.0 && p[1][i] >= 0.0 && std::isfinite(p[1][i]) && p[3][i] >= 1.0)) return false;
+    }
+    return p[2][0] >= 0.0 && p[2][0] <= 1.0;
+  }
+  double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
+    if (!(x[0] > 0.0) || !std::isfinite(x[0])) return -infinity;
+    const int n = static_cast<int>(len[0]), groups = static_cast<int>(*std::max_element(p[3], p[3] + n));
+    return finish(x[0], jeffreys::clustered(x[0], p[0], p[1], p[2][0], p[3], n, groups), p[2][0] == 1.0 ? groups : n);
+  }
+};
+
+//   tau ~ drmjeffreyscov(V[], K[], weight[], relative[], size[], rank)
+// holds the full matrices of the blocks one after another, K by kernel within
+// a block, and the relative SDs in the same order.
+class JeffreysCov final: public Jeffreys {
+public:
+  JeffreysCov(): Jeffreys("drmjeffreyscov", 6) {}
+  bool checkParameterLength(const Index& len) const override {
+    return len[0] > 0 && len[2] > 0 && len[1] == len[0] * len[2] && len[3] > 0 && len[4] > 0 && len[5] == 1;
+  }
+  bool checkParameterValue(const Args& p, const Index& len) const override {
+    double rows = 0.0, cells = 0.0;
+    for (unsigned long h = 0; h < len[4]; ++h) { rows += p[4][h]; cells += p[4][h] * p[4][h]; }
+    if (rows != static_cast<double>(len[3]) || cells != static_cast<double>(len[0]) || !(p[5][0] > 0.0)) return false;
+    return std::all_of(p[2], p[2] + len[2], [](double w) { return std::isfinite(w); }) &&
+           std::all_of(p[3], p[3] + len[3], [](double r) { return r >= 0.0 && std::isfinite(r); });
+  }
+  double logDensity(const double* x, jags::PDFType, const Args& p, const Index& len) const override {
+    if (!(x[0] > 0.0) || !std::isfinite(x[0])) return -infinity;
+    const double *V = p[0], *K = p[1], *relative = p[3];
+    Vec S, work;
+    double trace = 0.0;
+    for (unsigned long h = 0; h < len[4]; ++h) {
+      const int m = static_cast<int>(p[4][h]);
+      const std::size_t mm = static_cast<std::size_t>(m) * m;
+      S.assign(mm, 0.0);
+      for (unsigned long q = 0; q < len[2]; ++q, K += mm) {
+        if (p[2][q] != 0.0) for (std::size_t i = 0; i < mm; ++i) S[i] += p[2][q] * K[i];
+      }
+      for (int j = 0; j < m; ++j) for (int i = 0; i < m; ++i) S[i + m * j] *= relative[i] * relative[j];
+      trace += jeffreys::dense(x[0], V, S.data(), m, work);
+      V += mm;
+      relative += m;
+    }
+    return finish(x[0], trace, p[5][0]);
+  }
+};
+
 class Module final: public jags::Module {
 public:
   Module(): jags::Module("RoBMA") {
@@ -1364,6 +1442,8 @@ public:
     insert(new BlockCovChol);
     insert(new BlockCov);
     insert(new ApplyChol);
+    insert(new JeffreysClustered);
+    insert(new JeffreysCov);
   }
   ~Module() override {
     unload();
@@ -1373,6 +1453,29 @@ public:
 };
 Module module;
 } // namespace
+
+// The logarithm of the factor h of the prior h / tau per draw (jeffreys.h)
+extern "C" SEXP rm_jeffreys(SEXP tau_s, SEXP variance_s, SEXP share_s, SEXP group_s) {
+  const int S = Rf_nrows(tau_s), n = Rf_ncols(tau_s);
+  if (Rf_length(variance_s) != n || Rf_length(group_s) != n || Rf_length(share_s) != S) Rf_error("Invalid arguments to rm_jeffreys.");
+  SEXP out = PROTECT(Rf_allocVector(REALSXP, S));
+  {
+    Vec amount(n);
+    const double* group = REAL(group_s);
+    const int groups = static_cast<int>(*std::max_element(group, group + n));
+    for (int s = 0; s < S; ++s) {
+      for (int i = 0; i < n; ++i) {
+        const double t = REAL(tau_s)[s + static_cast<std::size_t>(i) * S];
+        amount[i] = t * t;
+      }
+      const double share = REAL(share_s)[s];
+      REAL(out)[s] = jeffreys::log_density(1.0, jeffreys::clustered(1.0, REAL(variance_s), amount.data(), share, group, n, groups),
+                                           share == 1.0 ? groups : n);
+    }
+  }
+  UNPROTECT(1);
+  return out;
+}
 
 // Element updates of one factorization for drmmv_tree, or NA above the limit.
 extern "C" SEXP rm_tree_work(SEXP study_s, SEXP tip_s, SEXP parent_s, SEXP limit_s) {

@@ -257,6 +257,7 @@
       use <- which(index[i] == j)
       value <- candidate[use]
       sp <- vary_splits[[j]]
+      if (is.null(sp) && .improper_law(s$law)) value <- .positive_scale(a, value, if (variance_scale) 2 else 1)
       if (!is.null(sp)) {
         p <- .split_quantile(sp, value)
         selected <- .replace_share(selected, use, sp, p)

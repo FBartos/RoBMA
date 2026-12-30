@@ -236,6 +236,8 @@ extern "C" SEXP rm_project(SEXP, SEXP);
 extern "C" SEXP rm_selection(SEXP, SEXP, SEXP);
 extern "C" SEXP rm_mv_terms(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_tree_work(SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_jeffreys(SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP rm_jeffreys_cov(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_mv_gls_geometry(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_mv_vif(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP rm_selection_step(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -264,6 +266,8 @@ static const R_CallMethodDef routines[] = {
   {"rm_pair_scores", reinterpret_cast<DL_FUNC>(&rm_pair_scores), 5},
   {"rm_mv_terms", reinterpret_cast<DL_FUNC>(&rm_mv_terms), 9},
   {"rm_tree_work", reinterpret_cast<DL_FUNC>(&rm_tree_work), 4},
+  {"rm_jeffreys", reinterpret_cast<DL_FUNC>(&rm_jeffreys), 4},
+  {"rm_jeffreys_cov", reinterpret_cast<DL_FUNC>(&rm_jeffreys_cov), 6},
   {"rm_mv_gls_geometry", reinterpret_cast<DL_FUNC>(&rm_mv_gls_geometry), 12},
   {"rm_mv_vif", reinterpret_cast<DL_FUNC>(&rm_mv_vif), 9},
   {"rm_selection_step", reinterpret_cast<DL_FUNC>(&rm_selection_step), 6},

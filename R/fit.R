@@ -4,8 +4,10 @@
   aliases <- if (!is.null(spec$mv$shared_sd)) c(tau=spec$mv$shared_sd)
   bias <- spec$bias_graph
   latent <- spec$latent
-  code <- bias$code
-  data <- bias$data
+  jeffreys <- .jeffreys_code(spec)
+  code <- c(bias$code, jeffreys$code)
+  data <- c(bias$data, jeffreys$data)
+  improper <- if (!is.null(jeffreys)) c(tau = jeffreys$prior)
   for (key in names(latent$indices)) {
     ids <- latent$indices[[key]]
     code <- c(code, sprintf("%s[%d] <- auxiliary%d", key, seq_along(ids), ids))
@@ -24,7 +26,7 @@
     model <- BayesTools::bt_regression(spec$design, c(code, sel_code), c(data, graph$data),
       spec$priors, spec$nulls, c(bias$monitor, coordinates$monitor), scale = spec$scale,
       auxiliary = latent$laws, component_scales = spec$component_scale$roots,
-      auxiliary_charts = coordinates$charts, aliases = aliases, expanded = TRUE)
+      auxiliary_charts = coordinates$charts, aliases = aliases, expanded = TRUE, improper = improper)
     model <- BayesTools::bt_model_modules(model, "RoBMA")
     return(list(model=model, working=graph$working))
   }
@@ -132,8 +134,8 @@
   }
   model <- BayesTools::bt_regression(spec$design, code, data, spec$priors, spec$nulls, bias$monitor,
                             scale = spec$scale, auxiliary = latent$laws, component_scales = spec$component_scale$roots,
-                            aliases = aliases, expanded = TRUE)
-  if (any(grepl("\\b(drm[a-z0-9_]*|rm[a-z0-9_]*)\\(", code))) {
+                            aliases = aliases, expanded = TRUE, improper = improper)
+  if (!is.null(jeffreys) || any(grepl("\\b(drm[a-z0-9_]*|rm[a-z0-9_]*)\\(", code))) {
     model <- BayesTools::bt_model_modules(model, "RoBMA")
   }
   list(model=model, working=working)
@@ -955,14 +957,7 @@ print.RoBMA_data <- function(x, n = 6, ...) {
 .rotated_graph <- function(spec, code, data) {
   K <- spec$mv$kernel
   n <- length(spec$y)
-  decompose <- function(V) {
-    e <- eigen(V,symmetric=TRUE)
-    if (spec$mv$singular) {
-      tolerance <- max(e$values) * length(e$values) * .Machine$double.eps * 10
-      e$values[abs(e$values)<=tolerance] <- 0
-    }
-    e
-  }
+  decompose <- function(V) if (spec$mv$singular) .sampling_eigen(V) else eigen(V, symmetric = TRUE)
   if (!length(K) || (length(K)==1L && identical(spec$mv$expr,"1") &&
                      all(K[[1L]]==diag(K[[1L]][1L,1L],n)))) {
     e <- decompose(spec$V)

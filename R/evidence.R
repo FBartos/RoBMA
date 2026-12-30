@@ -71,6 +71,7 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 .integrate_heterogeneity <- function(likelihood, law, y, se) {
   if (law$lower < 0) .unsupported("Marginal likelihood with negative heterogeneity support")
   if (law$distribution == "point") return(likelihood(law$parameters$location))
+  if (.improper_law(law)) .unsupported("Deterministic quadrature with an improper prior of the heterogeneity. Use the bridge of add_marglik()")
 
   # Partition at prior and observation scales. The full support, including
   # an infinite upper tail, enters the integral. The pilot maximum is only
@@ -376,8 +377,10 @@ add_loo <- function(object, ...) UseMethod("add_loo")
         draws <- cbind(draws, omega)
       }
     }
-    if (.integrated_cluster(a)) return(rowSums(.cluster_terms(a, "cluster", TRUE, draws)))
-    .joint_log_lik(a, draws)
+    # The bridge knows only the part 1 / tau of a Jeffreys prior.
+    prior <- if (.jeffreys_tau(a)) .jeffreys_factor(a, draws) else 0
+    if (.integrated_cluster(a)) return(rowSums(.cluster_terms(a, "cluster", TRUE, draws)) + prior)
+    .joint_log_lik(a, draws) + prior
   })
 }
 
@@ -450,6 +453,10 @@ add_loo <- function(object, ...) UseMethod("add_loo")
     },
     bt_bridge_error = function(e) .evidence_error(conditionMessage(e))
   )
+  # The constant of a flat prior depends on the units and the coding of its
+  # columns, so that comparisons need the same ones.
+  flat <- sort(intersect(names(Filter(.improper_law, a$model$priors)), a$design$ids))
+  if (length(flat)) attr(result$bridge$improper_priors, "units") <- unname(a$design$matrix[, flat, drop = FALSE])
   list(value = result$logml, bridge = result$bridge,
        diagnostics = result[setdiff(names(result), c("bridge", "logml"))])
 }

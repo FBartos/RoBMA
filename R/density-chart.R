@@ -990,7 +990,7 @@
 
   fast_normal_lik <- is.null(shared) && identical(a$family, "normal") && is.null(a$selection) &&
     (is.null(a$V) || .selected(a)) && !random && !component_slope && !has_modifier_id &&
-    (!a$multilevel || (!change_tau && is.null(time)))
+    ((!a$multilevel && !.jeffreys_tau(a)) || (!change_tau && is.null(time)))
   fast_cache <- NULL
   if (fast_normal_lik) {
     draws_sub <- a$draws[rows, , drop = FALSE]
@@ -1108,6 +1108,7 @@
   }
 
   log_kernel <- function(i, candidate) {
+    if (change_tau && .jeffreys_tau(a)) candidate <- .positive_scale(a, candidate)
     delta <- candidate - x[i]
     value <- if (is.null(shared)) ordinary_likelihood(i, candidate, delta) else {
       proposed <- a$draws[rows[i], , drop = FALSE]
