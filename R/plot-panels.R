@@ -16,7 +16,8 @@
 }
 
 .plot_cell <- function(a, label, component = "auto") {
-  # Only an outer level suffix belongs to the selector. Brackets inside
+  label <- .scale_name(a, label, component)
+  # Only an outer or predictor-attached cell selector belongs here. Brackets inside
   # random-coefficient names identify the coefficient itself.
   if (component %in% c("auto", "scale", "random") && !is.null(.scale_reference(a, label))) {
     return(list(term = .plot_selector(a, label, component = component), level = NULL))
@@ -24,18 +25,107 @@
   if (component %in% c("auto", "random")) {
     label <- .plot_random_name(a, label)
   }
-  if (grepl("^[^][]+\\[.+\\]$", label)) {
-    term <- sub("\\[.*$", "", label)
-    level <- substring(label, nchar(term) + 2L, nchar(label) - 1L)
-    return(list(term = .plot_selector(a, term, component = component), level = level))
+  # poly(x, 2)1 and poly(x, 2)1:f[b] are not cells of a factor
+  row <- .printed_coefficients(a)[[label]]
+  if (!is.null(row) && !label %in% c(a$design$terms, a$scale$terms) && grepl("(", label, fixed = TRUE)) {
+    term <- .plot_selector(a, row$term, component = component)
+    scaled <- .scale_reference(a, as.character(term))
+    design <- if (!is.null(scaled)) scaled$root$design else if (startsWith(as.character(term), "scale:")) a$scale else a$design
+    key <- .cell_key(design, if (!is.null(scaled)) scaled$term else sub("^scale:", "", term), row$label)
+    return(list(term = term, level = row$label, raw_level = key))
   }
-  list(term = .plot_selector(a, label, component = component), level = NULL)
+  if (grepl("[", label, fixed = TRUE)) {
+    # Leave omega[...] handled as single trailing bracket
+    if (grepl("^omega\\[.+\\]$", label)) {
+      return(list(term = .plot_selector(a, "omega", component = component),
+                  level = substring(label, 7L, nchar(label) - 1L)))
+    }
+    cs_split <- if (component %in% c("auto", "scale", "random")) .split_component_scale_prefix(a, label) else NULL
+    if (!is.null(cs_split)) {
+      root <- cs_split$root
+      body_lbl <- cs_split$rest
+      parsed <- tryCatch(BayesTools::bt_parse_cell(body_lbl), BayesTools_cell_error = function(e) NULL)
+      if (!is.null(parsed) && any(vapply(parsed$axes, `[[`, logical(1L), "has_value"))) {
+        clean_axes <- vapply(parsed$axes, `[[`, character(1L), "predictor")
+        all_terms <- unique(root$design$terms)
+        term_cand <- paste(clean_axes, collapse = ":")
+        if (!term_cand %in% all_terms && length(clean_axes) > 1L) {
+          hits_t <- all_terms[vapply(strsplit(all_terms, ":", fixed = TRUE),
+                                     function(ax) length(ax) == length(clean_axes) && setequal(ax, clean_axes),
+                                     logical(1L))]
+          if (length(hits_t) == 1L) term_cand <- hits_t
+        }
+        if (term_cand %in% all_terms) {
+          tc <- .term_cells(root$design, term_cand)
+          idx <- tryCatch(BayesTools::bt_resolve_cell(body_lbl, tc$cells, aliases = TRUE),
+                          BayesTools_cell_error = function(e) .plot_error(conditionMessage(e)))
+          resolved <- structure(paste0(root$prefix, term_cand), component = "scale")
+          return(list(term = resolved, level = tc$labels[idx], raw_level = tc$level[idx]))
+        }
+      }
+    }
+    has_sc_pref <- startsWith(label, "scale:")
+    body_lbl <- if (has_sc_pref) substring(label, 7L) else label
+    parsed <- tryCatch(BayesTools::bt_parse_cell(body_lbl), BayesTools_cell_error = function(e) NULL)
+    if (!is.null(parsed) && any(vapply(parsed$axes, `[[`, logical(1L), "has_value"))) {
+      axes <- vapply(parsed$axes, `[[`, character(1L), "predictor")
+      clean_axes <- axes
+      pref_mod <- ""
+      all_terms <- unique(c(a$design$terms, if (!is.null(a$scale)) a$scale$terms))
+      if (!has_sc_pref && !paste(axes, collapse = ":") %in% all_terms) {
+        if (startsWith(axes[1L], "log_tau_")) {
+          cand1 <- c(substring(axes[1L], 9L), axes[-1L])
+          if (paste(cand1, collapse = ":") %in% all_terms) {
+            pref_mod <- "log_tau_"
+            clean_axes <- cand1
+          }
+        } else if (startsWith(axes[1L], "mu_")) {
+          cand1 <- c(substring(axes[1L], 4L), axes[-1L])
+          if (paste(cand1, collapse = ":") %in% all_terms) {
+            pref_mod <- "mu_"
+            clean_axes <- cand1
+          }
+        }
+      }
+      term_cand <- paste(clean_axes, collapse = ":")
+      if (!term_cand %in% all_terms && length(clean_axes) > 1L) {
+        hits_t <- all_terms[vapply(strsplit(all_terms, ":", fixed = TRUE),
+                                   function(ax) length(ax) == length(clean_axes) && setequal(ax, clean_axes),
+                                   logical(1L))]
+        if (length(hits_t) == 1L) term_cand <- hits_t
+      }
+      sel_term <- paste0(if (has_sc_pref) "scale:" else pref_mod, term_cand)
+      resolved <- .plot_selector(a, sel_term, component = component)
+      raw_sel <- if (nzchar(pref_mod)) substring(body_lbl, nchar(pref_mod) + 1L) else body_lbl
+      is_sc <- startsWith(as.character(resolved), "scale:")
+      base_term <- if (is_sc) substring(as.character(resolved), 7L) else as.character(resolved)
+      des <- if (is_sc) a$scale else a$design
+      tc <- if (!is.null(des) && base_term %in% des$terms) .term_cells(des, base_term) else NULL
+      if (!is.null(tc)) {
+        idx <- tryCatch(BayesTools::bt_resolve_cell(raw_sel, tc$cells, aliases = TRUE),
+                        BayesTools_cell_error = function(e) .plot_error(conditionMessage(e)))
+        return(list(term = resolved, level = tc$labels[idx], raw_level = tc$level[idx]))
+      }
+      if (grepl("^[^][]+\\[.+\\]$", label)) {
+        term <- sub("\\[.*$", "", label)
+        level <- substring(label, nchar(term) + 2L, nchar(label) - 1L)
+        return(list(term = .plot_selector(a, term, component = component), level = level, raw_level = level))
+      }
+    }
+  }
+  list(term = .plot_selector(a, label, component = component), level = NULL, raw_level = NULL)
+}
+
+# The level of a printed coefficient, b for f[dif: b], or its name without one
+.cell_key <- function(design, term, label) {
+  cells <- .term_cells(design, term)
+  if (is.null(cells) || !label %in% cells$labels) label else cells$level[match(label, cells$labels)]
 }
 
 .model_key <- function(a, label, component = "auto") {
   cell <- .plot_cell(a, label, component)
   term <- .random_gate(a, as.character(cell$term))
-  if (is.null(cell$level)) term else paste0(term, "[", cell$level, "]")
+  if (is.null(cell$raw_level)) term else paste0(term, "[", cell$raw_level, "]")
 }
 
 .model_labels <- function(fit, rows, info, labels) {
@@ -128,9 +218,12 @@
     whole <- branch || (term %in% names(predictor_view) && predictor_view[[term]] == "terms" &&
                         any(grepl("[", display$labels, fixed = TRUE)))
     labels <- if (whole) term else display$labels
-    cells <- if (!whole && term %in% fit$design$terms) {
+    scaled <- .scale_reference(fit, term)
+    cells <- if (whole) NULL else if (!is.null(scaled) && scaled$term != "intercept") {
+      .term_cells(scaled$root$design, scaled$term)
+    } else if (term %in% fit$design$terms) {
       .term_cells(fit$design, term)
-    } else if (!whole && startsWith(term, "scale:") && substring(term, 7L) %in% fit$scale$terms) {
+    } else if (startsWith(term, "scale:") && substring(term, 7L) %in% fit$scale$terms) {
       .term_cells(fit$scale, substring(term, 7L))
     }
     for (j in seq_along(labels)) {
@@ -142,8 +235,8 @@
       }
       label <- if (term %in% names(member_labels)) member_labels[[term]] else switch(term,
         intercept = "Effect", tau = "Heterogeneity", bias = "Publication bias",
-        if (startsWith(term, "scale:")) paste0("Scale: ", labels[j]) else labels[j])
-      if (term %in% roots) label <- display$labels[j]
+        if (startsWith(term, "scale:")) paste0("Scale: ", if (whole) .scale_key_label(fit, term) else labels[j]) else labels[j])
+      if (term %in% roots) label <- .scale_sd_label(fit, term)
       if (term %in% switches) label <- paste0("tau(", .gate_label(fit$mv, term), ")")
       owner <- if (term %in% names(member_owner)) member_owner[[term]] else term
       group <- if (owner %in% components) "Components" else if (startsWith(owner, "scale:")) "Scale" else "Location"
@@ -155,6 +248,8 @@
       } else if (!whole && grepl("[", labels[j], fixed = TRUE)) {
         raw_label <- sub("[dif: ", "[", labels[j], fixed = TRUE)
         key <- if (group == "Scale") paste0("scale:", raw_label) else raw_label
+      } else if (!whole && length(labels) > 1L) {
+        key <- paste0(owner, "[", labels[j], "]")
       }
       info[[length(info) + 1L]] <- data.frame(key = key, owner = owner, group = group)
       rows[[length(rows) + 1L]] <- data.frame(term = term, label = label,
@@ -227,7 +322,9 @@
   parameter <- as.character(parameter)
   use <- !inherits(object, "marginal_means.brma") &&
     !identical(comp, "mods") &&
-    (is.null(fit$component_scale) || isTRUE(fit$component_scale$explicit)) &&
+    (is.null(fit$component_scale) || isTRUE(fit$component_scale$explicit) ||
+     parameter %in% names(.component_scale_local_map(fit)) ||
+     (!standardized && parameter %in% .rotation_labels(fit))) &&
     parameter %in% .scalar_catalog(fit)
   block <- .block_label(fit, parameter)
   plan <- if (is.null(block)) fit$mv$structure else fit$mv$components[[block$index]]
@@ -240,14 +337,15 @@
   if (use && !standardized && !is.null(plan$design)) {
     field <- if (is.null(block)) parameter else block$field
     position <- match(sub("^tau2", "tau", field), paste0("tau(", .sd_labels(plan), ")"))
-    j <- .sd_columns(plan)[position]
+    j <- .sd_column(plan, position)
     if (!is.na(j) && any(.random_basis(plan$design)[j, -j] != 0)) {
       if (length(plan$axis_ids)) return(.axis_display(fit, parameter, plan, j))
       use <- FALSE
     }
   }
   if (!is.null(block) && !length(plan$axis_ids) && !is.null(fit$scale)) use <- FALSE
-  target <- if (use) .scalar_target(fit, parameter, standardized)
+  # Without a prior of closed form, the SD is displayed from its draws.
+  target <- if (use) tryCatch(.scalar_target(fit, parameter, standardized), RoBMA_shifted_sd = function(e) NULL)
   if (is.null(target)) return(.plot_values(object, fit, parameter, standardized, component = comp))
   projection <- .scalar_projection(fit, target, conditional)
   bounds <- if (!all(projection$atom)) .scalar_bounds(projection)^target$power
@@ -348,8 +446,11 @@
     count <- max(1L, min(n %/% minimum, round(n / target)))
     batch <- if (is.null(width)) floor(index * count / n) else index %/% width
     sets <- split(rows, batch)
-    sets <- sets[lengths(sets) >= minimum]
-    x <- vapply(sets, function(i) mean(fit$iteration[i]), 0)
+    iter_sets <- split(seq_len(n), batch)
+    keep_sets <- lengths(sets) >= minimum
+    sets <- sets[keep_sets]
+    iter_sets <- iter_sets[keep_sets]
+    x <- vapply(iter_sets, mean, 0)
     chain <- fit$chain[rows[1L]]
     label <- paste("Chain", chain)
     series <- function(event, group, coordinate) {
@@ -379,7 +480,7 @@
   if (!.random_coordinate(parameter) && is.null(id)) {
     return(.plot_values(object, fit, parameter, component = component))
   }
-  coordinates <- .random_quantities(fit)
+  coordinates <- .cluster_variances(fit, .random_quantities(fit))
   label <- if (is.null(id) || is.null(fit$mv$structure$cor_label)) parameter else fit$mv$structure$cor_label
   column <- .random_column(fit, label, colnames(coordinates))
   .plot_require(column %in% colnames(coordinates), "Select a fitted random coordinate by its summary label.")
@@ -429,9 +530,9 @@
   } else if (param == "omega" && length(result$labels) == 1L) {
     result$labels
   } else if (startsWith(param, "scale:")) {
-    paste0("Heterogeneity: ", substring(param, 7L))
+    paste0("Heterogeneity: ", .scale_key_label(fit, param))
   } else {
-    param
+    .scale_sd_label(fit, param)
   }
   if (!is.null(output_measure)) {
     paste0(base, " (", output_measure, ")")
@@ -457,6 +558,11 @@
     .plot_require(is.null(options$batch_size), "batch_size applies only to indicator traces.")
     display <- .diagnostic_values(object, fit, parameter, component = component)
     if (anyNA(display$values)) .unsupported("A trace with undefined coordinates in the retained chain")
+    if (!is.null(fit$mv)) {
+      display$labels <- vapply(as.character(display$labels),
+                               function(s) .component_coordinate(fit$mv, s, public = TRUE),
+                               character(1L), USE.NAMES = FALSE)
+    }
     coordinates <- seq_along(display$labels)
     if (!is.null(options$level)) {
       selected <- .factor_series(list(labels = display$labels), fit, parameter, options$level, FALSE)
@@ -467,8 +573,9 @@
       coordinates <- coordinates[!fixed[coordinates]]
       .plot_require(length(coordinates) > 0L, "All selection weights are fixed.")
     }
+    iter <- as.numeric(stats::ave(seq_along(fit$chain), fit$chain, FUN = seq_along))
     values <- do.call(rbind, lapply(coordinates, function(j) {
-      data.frame(x = fit$iteration, y = display$values[, j],
+      data.frame(x = iter, y = display$values[, j],
                  group = paste(display$labels[j], "chain", fit$chain),
                  chain = fit$chain, coordinate = display$labels[j])
     }))
@@ -494,16 +601,23 @@
   }
   rownames(values) <- NULL
   # Panel and chain identity are independent of the displayed legend.
-  separate <- .chart_or(options$individual, parameter == "omega" || options$statistic == "component")
+  separate <- .chart_or(options$individual, TRUE)
   .plot_flag(separate, "individual")
   out <- list(labels = unique(values$group), values = values, statistic = options$statistic, type = options$type,
               panels = unique(values$coordinate), individual = separate && length(unique(values$coordinate)) > 1L)
   if (options$statistic == "value") {
     if (parameter == "intercept") out$ylab_default <- "mu"
     if (length(out$panels) == 1L) {
-      title <- .diagnostic_prior_title(object, parameter)
-      if (is.character(title) && length(title) == 1L && nzchar(title)) out$main_default <- title
+      out$main_default <- if (parameter == "intercept") "mu" else out$panels[1L]
     }
+  } else if (options$statistic %in% c("inclusion", "switching")) {
+    gate_lbl <- if (!is.null(fit$mv)) .gate_label(fit$mv, gate) else NA_character_
+    if (is.null(gate_lbl) || length(gate_lbl) != 1L || is.na(gate_lbl) || !nzchar(gate_lbl)) {
+      gate_lbl <- if (identical(gate, "intercept")) "mu" else gate
+    }
+    out$main_default <- paste0(options$statistic, "(", gate_lbl, ")")
+  } else if (length(out$panels) == 1L) {
+    out$main_default <- out$panels[1L]
   }
   out
 }
@@ -511,6 +625,10 @@
 # Only named preparation options are accepted. Graphical options are supplied
 # at draw time and never become part of a saved result.
 prepare_plot <- function(object, kind, parameter = NULL, ...) {
+  .prepare_plot_impl(object, kind, parameter = parameter, supplied = list(...), prior_xlim = NULL)
+}
+
+.prepare_plot_impl <- function(object, kind, parameter = NULL, supplied = list(), prior_xlim = NULL) {
   .plot_choice(kind, c("models", "posterior", "diagnostic", "marginal_means", "weightfunction",
                        "pet_peese", "prior", "lines", "galbraith", "hist", .chart_kinds), "kind")
   if (kind == "galbraith") kind <- "radial"
@@ -521,13 +639,13 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     } else if (inherits(object, c("bt_law", "bias_mechanism", "only_priors.brma"))) {
       kind <- "prior"
     } else {
-      return(.line_record(object, parameter, ...))
+      return(do.call(.line_record, c(list(object, parameter), supplied), quote = TRUE))
     }
   }
-  if (kind == "prior") return(.prior_record(object, parameter, list(...)))
+  if (kind == "prior") return(.prior_record(object, parameter, supplied))
   fit <- .analysis(object)
   if (kind %in% .chart_kinds) {
-    return(.plot_record(fit$source, kind, parameter, .chart_prepare(object, kind, parameter, list(...))))
+    return(.plot_record(fit$source, kind, parameter, .chart_prepare(object, kind, parameter, supplied)))
   }
   marginal <- kind == "marginal_means"
   .plot_require(identical(marginal, inherits(object, "marginal_means.brma")),
@@ -554,7 +672,6 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     marginal_means = list(type = NULL, density_method = NULL, prior = FALSE, density_control = NULL,
                           output_measure = NULL, transform = NULL)
   )
-  supplied <- list(...)
   if (length(supplied)) {
     if (is.null(names(supplied)) || anyDuplicated(names(supplied)) ||
         any(!names(supplied) %in% names(options))) {
@@ -567,9 +684,22 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     if (is.null(options$density_control) && inherited_method != "KDE") options$density_control <- object$density_control
   }
   resolved_comp <- NULL
+  if (marginal && is.character(parameter) && length(parameter) == 1L && !parameter %in% object$terms) {
+    row <- .printed_coefficients(fit, object)[[parameter]]
+    if (!is.null(row)) .plot_error(paste0("A plot shows the marginal means of all values of a term. Use '", row$term, "'."))
+  }
   if (kind %in% c("diagnostic", "posterior")) {
+    # one of parameter_mods and parameter_scale is 'parameter' with a component
+    own <- c("parameter_mods", "parameter_scale")[c(!is.null(options$parameter_mods), !is.null(options$parameter_scale))]
+    component <- options$component
+    if (length(own) == 1L && is.null(parameter) && component %in% c("auto", if (own == "parameter_mods") c("mods", "location") else "scale") &&
+        is.character(options[[own]]) && length(options[[own]]) == 1L && !is.na(options[[own]])) {
+      parameter <- options[[own]]
+      component <- if (own == "parameter_mods") "mods" else "scale"
+      options[own] <- list(NULL)
+    }
     if (!is.null(parameter) && is.null(options$parameter_mods) && is.null(options$parameter_scale)) {
-      selected <- .plot_cell(fit, parameter, options$component)
+      selected <- .plot_cell(fit, parameter, component)
       if (!is.null(selected$level)) {
         .plot_require(is.null(options$level), "Specify a factor level only once.")
         options$level <- selected$level
@@ -617,7 +747,33 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
                            standardized, options$level, component = use_comp)
       }
       if (options$prior) {
-        prior <- .plot_prior_overlay(object, parameter, conditional, standardized, component = resolved_comp)
+        post_xs <- c(if (!is.null(result$curves)) result$curves$x, if (!is.null(result$spikes)) result$spikes$x)
+        post_xs <- post_xs[is.finite(post_xs)]
+        post_qs <- if (!is.null(result$quantiles) && nrow(result$quantiles)) {
+          c(result$quantiles$q_lo, result$quantiles$q_hi)
+        } else numeric(0)
+        post_qs <- post_qs[is.finite(post_qs)]
+        eff_measure <- if (marginal && is.null(options$output_measure) && is.null(options$transform)) {
+          object$output_measure
+        } else options$output_measure
+        eff_transform <- if (marginal && is.null(options$output_measure) && is.null(options$transform)) {
+          object$transform
+        } else options$transform
+        log_sd <- !marginal && grepl("^tau2?($|_|[(])", parameter) && identical(toupper(eff_transform), "LOG")
+        src_measure <- if (log_sd) {
+          "sd"
+        } else if (!marginal && grepl("^(scale:|log_tau[._])", parameter)) {
+          "log_sd_ratio"
+        } else {
+          fit$measure
+        }
+        post_cov <- .prior_cover_range(
+          src_measure, eff_measure, eff_transform,
+          log_sd = log_sd, post_xs = post_xs, post_qs = post_qs,
+          prior_xlim = prior_xlim, standalone_overlay = FALSE
+        )
+        prior <- .plot_prior_overlay(object, parameter, conditional, standardized,
+                                     component = resolved_comp, cover_range = post_cov)
         if (!is.null(result$levels)) prior <- .factor_series(prior, fit, parameter, result$levels, FALSE)
         result <- .overlay_prior(result, prior)
       }
@@ -628,18 +784,64 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
       result <- .transform_posterior(result, object, parameter, options$output_measure, options$transform)
       out_measure <- if (marginal && is.null(options$output_measure) && is.null(options$transform)) object$output_measure else options$output_measure
       out_transform <- if (marginal && is.null(options$output_measure) && is.null(options$transform)) object$transform else options$transform
-      result$xlab_default <- .default_posterior_xlab(fit, parameter, result, marginal, out_measure, out_transform, component = resolved_comp)
+      if (!is.null(fit$mv)) {
+        result <- .publicize_plot_panel(result, fit$mv)
+      }
+      param_pub <- if (!is.null(fit$mv)) .component_coordinate(fit$mv, parameter, public = TRUE) else parameter
+      result$xlab_default <- .default_posterior_xlab(fit, param_pub, result, marginal, out_measure, out_transform, component = resolved_comp)
       result
     }
   )
-  .plot_record(fit$source, kind, if (is.null(parameter)) NULL else as.character(parameter), payload)
+  param_out <- if (is.null(parameter)) {
+    NULL
+  } else if (!is.null(fit$mv) && kind %in% c("posterior", "diagnostic")) {
+    if (kind == "diagnostic") payload <- .publicize_plot_panel(payload, fit$mv)
+    .component_coordinate(fit$mv, as.character(parameter), public = TRUE)
+  } else {
+    as.character(parameter)
+  }
+  .plot_record(fit$source, kind, param_out, payload)
+}
+
+.publicize_plot_panel <- function(panel, mv) {
+  if (is.null(panel) || is.null(mv)) return(panel)
+  map_chr <- function(v) {
+    if (is.null(v) || !length(v)) return(v)
+    vapply(as.character(v), function(s) .component_coordinate(mv, s, public = TRUE), character(1L), USE.NAMES = FALSE)
+  }
+  if (!is.null(panel$labels)) panel$labels <- map_chr(panel$labels)
+  if (!is.null(panel$panels)) panel$panels <- map_chr(panel$panels)
+  if (!is.null(panel$main_default)) panel$main_default <- map_chr(panel$main_default)
+  if (!is.null(panel$values) && is.data.frame(panel$values)) {
+    if ("coordinate" %in% names(panel$values)) panel$values$coordinate <- map_chr(panel$values$coordinate)
+    if ("group" %in% names(panel$values)) {
+      panel$values$group <- vapply(as.character(panel$values$group), function(g) {
+        if (grepl(" chain [0-9]+$", g)) {
+          coord <- sub(" chain [0-9]+$", "", g)
+          suf <- sub("^.*( chain [0-9]+)$", "\\1", g)
+          paste0(.component_coordinate(mv, coord, public = TRUE), suf)
+        } else {
+          .component_coordinate(mv, g, public = TRUE)
+        }
+      }, character(1L), USE.NAMES = FALSE)
+    }
+  }
+  for (field in c("curves", "spikes", "bounds", "quantiles", "poles", "range_window")) {
+    block <- panel[[field]]
+    if (!is.null(block) && is.data.frame(block) && "group" %in% names(block)) {
+      block$group <- map_chr(block$group)
+      panel[[field]] <- block
+    }
+  }
+  if (!is.null(panel$prior)) panel$prior <- .publicize_plot_panel(panel$prior, mv)
+  panel
 }
 
 .density_subset <- function(panel, index, normalize = FALSE) {
   if (length(panel$retained) > 1L) panel$retained <- panel$retained[index]
   panel$labels <- panel$labels[index]
   if (!is.null(panel$levels)) panel$levels <- panel$levels[index]
-  for (field in c("curves", "spikes", "bounds", "quantiles", "poles")) {
+  for (field in c("curves", "spikes", "bounds", "quantiles", "poles", "range_window")) {
     block <- panel[[field]]
     if (is.null(block)) next
     block <- block[block$group %in% panel$labels, , drop = FALSE]
@@ -669,18 +871,59 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     }
     return(panel)
   }
-  scale <- startsWith(parameter, "scale:")
-  design <- if (scale) fit$scale else fit$design
-  term <- if (scale) substring(parameter, 7L) else parameter
+  cs_ref <- .scale_reference(fit, parameter)
+  if (!is.null(cs_ref)) {
+    design <- cs_ref$root$design
+    term <- cs_ref$term
+    cs_pref <- paste0(.scale_root_label(fit, cs_ref$root), ": ")
+    cs_pref_raw <- paste0(cs_ref$root$label, ": ")
+  } else {
+    scale <- startsWith(parameter, "scale:")
+    design <- if (scale) fit$scale else fit$design
+    term <- if (scale) substring(parameter, 7L) else parameter
+    cs_pref <- ""
+    cs_pref_raw <- ""
+  }
   cells <- .term_cells(design, term)
   .plot_require(length(cells$level) > 0L, "Use a factor term to select levels or separate figures.")
-  panel$levels <- cells$level
+  raw_levels <- cells$level
+  canon_labels <- cells$labels
+  panel$levels <- if (anyDuplicated(raw_levels)) panel$labels else raw_levels
   .plot_require(length(panel$levels) == length(panel$labels), "Factor levels and display labels do not align.")
   panel$individual <- individual
   if (is.null(level)) return(panel)
-  .plot_require(is.character(level) && length(level) > 0L && !anyDuplicated(level) &&
-                all(level %in% panel$levels), "Select distinct, estimable factor levels.")
-  .density_subset(panel, match(level, panel$levels), normalize = TRUE)
+  .plot_require(is.character(level) && length(level) > 0L && !anyNA(level) && !anyDuplicated(level),
+                "Select distinct, estimable factor levels.")
+  idx <- vapply(level, function(lv) {
+    hit <- match(lv, panel$labels)
+    if (!is.na(hit)) return(hit)
+    hit <- match(lv, canon_labels)
+    if (!is.na(hit)) return(hit)
+    lv_local <- lv
+    if (nzchar(cs_pref) && startsWith(lv_local, cs_pref)) lv_local <- substring(lv_local, nchar(cs_pref) + 1L)
+    else if (nzchar(cs_pref_raw) && startsWith(lv_local, cs_pref_raw)) lv_local <- substring(lv_local, nchar(cs_pref_raw) + 1L)
+    if (!identical(lv_local, lv)) {
+      hit <- match(lv_local, canon_labels)
+      if (!is.na(hit)) return(hit)
+    }
+    if (grepl("[", lv_local, fixed = TRUE)) {
+      res <- tryCatch(BayesTools::bt_resolve_cell(lv_local, cells$cells, aliases = TRUE),
+                      BayesTools_cell_error = function(e) .plot_error(conditionMessage(e)))
+      return(as.integer(res))
+    }
+    hits <- which(raw_levels == lv_local)
+    if (length(hits) == 1L) return(hits)
+    if (length(hits) > 1L) {
+      .plot_error(paste0("Ambiguous factor level selector '", lv,
+                         "'. Use a canonical label such as: ",
+                         paste(panel$labels[hits], collapse = ", "), "."))
+    }
+    res <- tryCatch(BayesTools::bt_resolve_cell(paste0(term, "[", lv_local, "]"), cells$cells, aliases = TRUE),
+                    BayesTools_cell_error = function(e) NA_integer_)
+    as.integer(res)
+  }, integer(1L))
+  .plot_require(!anyNA(idx) && !anyDuplicated(idx), "Select distinct, estimable factor levels.")
+  .density_subset(panel, idx, normalize = TRUE)
 }
 
 .plot_record <- function(source, kind, parameter, payload) {

@@ -1,5 +1,4 @@
 
 Pooled Heterogeneity
-     Mean Median 0.025 0.975
-tau 0.362  0.337 0.021 0.889
-
+     Mean    SD 0.025   0.5 0.975
+tau 0.363 0.231 0.018 0.338 0.880

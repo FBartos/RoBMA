@@ -6,7 +6,7 @@
   logged <- if (is.null(reference)) label == "log_tau_intercept" else reference$logged
   id <- if (is.null(reference)) "tau" else reference$root$id
   d <- if (is.null(reference)) a$scale else reference$root$design
-  map <- if (standardized) matrix(numeric(), 1L, 0L) else bt_basis(d)[1L, -1L, drop = FALSE]
+  map <- if (standardized) matrix(numeric(), 1L, 0L) else .scale_origin(d)
   map <- map[, colSums(abs(map)) > 0, drop = FALSE]
   shift <- NULL
   if (!standardized && ncol(map)) {
@@ -22,12 +22,12 @@
   for (on in c(TRUE, FALSE)) {
     law <- if (on) a$priors[[id]] else a$nulls[[id]]
     if (is.null(law)) next
-    mass <- a$fit$model$inclusion[[id]]
+    mass <- a$model$inclusion[[id]]
     cases <- BayesTools::bt_components(list(law))
-    choice <- a$fit$choices[[id]][[if (on) "on" else "off"]]
+    choice <- if (!is.null(a$fit)) a$fit$choices[[id]][[if (on) "on" else "off"]] else NULL
     for (j in seq_along(cases)) {
-      selected <- a$events[, id] == on
-      if (length(choice)) selected <- selected & choice==j
+      selected <- if (is.null(a$events)) logical() else a$events[, id] == on
+      if (length(choice) && length(selected)) selected <- selected & choice == j
       prob <- cases[[j]]$probability * if (on) mass else 1 - mass
       state <- .scalar_case(id, cases[[j]]$laws[[1L]], selected, prob, on)
       if (state$fixed && state$shift == 0) {
@@ -40,10 +40,51 @@
        cases = branches, power = 1L, logged = logged, offset = 0)
 }
 
+# The total SD or variance of several random effects at the scale intercept.
+.scale_total_target <- function(a, label, standardized, component, root = NULL) {
+  if (!component %in% c("auto", "random", if (label == "tau2") "scale")) {
+    .invalid("Use the random component for a variance allocation.")
+  }
+  target <- if (is.null(root)) .scale_target(a, "tau", standardized) else
+    .scale_target(a, root$id, standardized, list(logged = FALSE, root = root))
+  target$weights <- setNames(1, label)
+  target$term <- label
+  target$component <- "random"
+  target$power <- if (startsWith(label, "tau2")) 2L else 1L
+  target
+}
+
+.stop_shifted_sd <- function() {
+  .density_stop(paste("This SD is a multiple of the scale intercept, which depends on the scale predictors.",
+                      "Use standardized_coefficients = TRUE."), kind = "shifted")
+}
+
+# Predictors that are not centered move the scale intercept in original units.
+.scale_shifted <- function(a, standardized) {
+  !standardized && length(a$scale$ids) > 1L && any(.scale_origin(a$scale) != 0)
+}
+
+# The weights of the scale slopes in the intercept in original units. A
+# centered predictor leaves weights of rounding size.
+.scale_origin <- function(d) {
+  map <- .original_basis(d)[1L, -1L, drop = FALSE]
+  map[abs(map) < 1e-10] <- 0
+  map
+}
+
+# The draws in which the slopes do not move the scale intercept continuously
+.fixed_origin <- function(a, d, standardized) {
+  if (.report_standardized(d, standardized)) return(rep(TRUE, nrow(a$draws)))
+  weights <- .scale_origin(d)
+  if (all(weights == 0)) return(rep(TRUE, nrow(a$draws)))
+  bt_project(a$fit, weights)$atom[, 1L]
+}
+
 # Exact / s-coordinate quantile-anchored integration for Y = T * exp(S),
 # where T ~ law (supported on [t_lo, t_hi] subseteq [0, Inf]) and S ~ Normal(mu, sd).
 .scale_shift_law_prob <- function(law, mu, sd, at, fixed = FALSE, shift = 0, need = "all") {
-  if (sd == 0) return(unlist(BayesTools::bt_law_probability(law, at, exp(mu)), use.names = TRUE))
+  # a centered predictor leaves a shift of rounding size
+  if (sd == 0 || (!fixed && sd < 1e-10)) return(unlist(BayesTools::bt_law_probability(law, at, exp(mu)), use.names = TRUE))
   if (at < 0) return(c(density = 0, below = 0, above = 1, atom = 0))
   if (fixed) {
     if (shift <= 0) {

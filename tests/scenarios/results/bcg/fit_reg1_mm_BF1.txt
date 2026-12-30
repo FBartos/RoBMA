@@ -1,3 +1,4 @@
-                  Alternative:                Null:    BF error%(BF)
-mu_alloc  alloc[alternate] < 0 alloc[alternate] = 0 3.637         NA
-intercept        intercept < 0        intercept = 0 3.637         NA
+Alternative:         Null:                 BF10 error%(BF)
+alloc[alternate] < 0 alloc[alternate] = 0 4.365          -
+intercept < 0        intercept = 0        4.365          -
+intercept: conditional on its inclusion (posterior probability 1.000).

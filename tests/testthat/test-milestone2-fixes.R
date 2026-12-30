@@ -46,7 +46,7 @@ test_that("exact reflected two-sided selection cutoffs match between R and C++ (
   expect_equal(ll_pos, ll_neg, tolerance = 1e-10)
 })
 
-test_that("cluster + scale regression prior overlay matches RMS heterogeneity support (P1.6)", {
+test_that("cluster + scale regression prior overlay matches the SD at the scale intercept (P1.6)", {
   set.seed(12)
   d <- data.frame(
     y = rnorm(8, 0, 0.3),
@@ -64,17 +64,15 @@ test_that("cluster + scale regression prior overlay matches RMS heterogeneity su
     chains = 1L, adapt = 100L, burnin = 20L, sample = 40L, seed = 3L,
     convergence_checks = no_check, silent = TRUE
   )
-  a <- .analysis(fit_fixed)
-  rms <- sqrt(mean(exp(2 * 0.7 * a$scale$matrix[, "log_tau_x"])))
-  expected_lo <- 0.2 * rms * sqrt(0.5)
-  expected_hi <- 0.4 * rms * sqrt(0.5)
+  expected_lo <- 0.2 * sqrt(0.5)
+  expected_hi <- 0.4 * sqrt(0.5)
   panel <- prepare_plot(fit_fixed, kind = "posterior", parameter = "tau(between)", prior = TRUE)
   prior_x <- panel$payload$prior$curves$x
   expect_equal(min(prior_x), expected_lo, tolerance = 1e-4)
   expect_equal(max(prior_x), expected_hi, tolerance = 1e-4)
 
   fit_stoch <- brma(
-    yi = y, sei = se, measure = "GEN", scale = ~ x, cluster = cluster, data = d,
+    yi = y, sei = se, measure = "GEN", scale = ~ x, cluster = cluster, data = transform(d, x = x + 1),
     prior_effect = prior("point", list(0)),
     prior_heterogeneity = prior("uniform", list(0.2, 0.4)),
     prior_scale = list(x = prior("normal", list(0, 0.5))),
@@ -82,10 +80,13 @@ test_that("cluster + scale regression prior overlay matches RMS heterogeneity su
     chains = 1L, adapt = 100L, burnin = 20L, sample = 40L, seed = 3L,
     convergence_checks = no_check, silent = TRUE
   )
+  expect_gt(nrow(prepare_plot(fit_stoch, kind = "posterior", parameter = "tau(between)")$payload$curves), 1L)
   expect_error(
     prepare_plot(fit_stoch, kind = "posterior", parameter = "tau(between)", prior = TRUE),
     class = "RoBMA_unsupported_plot"
   )
+  standardized <- prepare_plot(fit_stoch, kind = "posterior", parameter = "tau(between)", prior = TRUE, standardized_coefficients = TRUE)
+  expect_equal(range(standardized$payload$prior$curves$x), c(expected_lo, expected_hi), tolerance = 1e-4)
 })
 
 test_that("allocation prior density at zero is classified accurately on SD and variance scales (P2.5)", {

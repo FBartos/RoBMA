@@ -1,8 +1,8 @@
-   component       parameter warning                                   Alternative                                           Null  qCMDE_BF
-1 hypothesis alloc:ablat (1)    <NA>                       alloc:ablat[random] < 0                       alloc:ablat[random] >= 0 3.0376851
-2 hypothesis alloc:ablat (2)    <NA>                      alloc:ablat[random] != 0                        alloc:ablat[random] = 0 0.6725176
-3 hypothesis alloc:ablat (3)    <NA> alloc:ablat[random] < alloc:ablat[systematic] alloc:ablat[random] >= alloc:ablat[systematic] 1.3798191
-  qCMDE_error_percent  IWMDE_BF IWMDE_error_percent
-1            1.891603 3.0376851            1.891603
-2            3.635645 0.6309417            5.269866
-3            1.654252 1.3798191            1.654252
+                                    Alternative                                           Null  qCMDE_BF qCMDE_error_percent  IWMDE_BF
+1                       alloc:ablat[random] < 0                       alloc:ablat[random] >= 0 3.1946309            3.476956 3.1946309
+2                      alloc:ablat[random] != 0                        alloc:ablat[random] = 0 0.6442805            3.343426 0.6676383
+3 alloc:ablat[random] < alloc:ablat[systematic] alloc:ablat[random] >= alloc:ablat[systematic] 1.3973150            2.390405 1.3973150
+  IWMDE_error_percent
+1            3.476956
+2            2.472700
+3            2.390405

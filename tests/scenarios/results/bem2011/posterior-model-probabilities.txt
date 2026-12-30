@@ -1,40 +1,39 @@
 
 Individual Models
- Effect          Heterogeneity           Publication Bias                Prior prob. Post. prob. Inclusion BF
- Spike(0)        Spike(0)                PET                                   0.031       0.241        9.868
- Spike(0)        Spike(0)                PEESE                                 0.031       0.227        9.081
- Normal(0, 0.71) Spike(0)                None                                  0.125       0.058        0.432
- Normal(0, 0.71) Spike(0)                PET                                   0.031       0.058        1.897
- Normal(0, 0.71) Spike(0)                PEESE                                 0.031       0.055        1.794
- Normal(0, 0.71) Spike(0)                omega[one-sided: .025, .05]           0.010       0.043        4.314
- Normal(0, 0.71) Spike(0)                omega[two-sided: .05, .1]             0.010       0.037        3.630
- Normal(0, 0.71) Spike(0)                omega[one-sided: .05]                 0.010       0.036        3.534
- Spike(0)        Spike(0)                omega[one-sided: .025, .05]           0.010       0.029        2.869
- Spike(0)        Normal(0, 0.35)[0, Inf] PET                                   0.031       0.028        0.900
- Normal(0, 0.71) Spike(0)                omega[one-sided: .025, .05, .5]       0.010       0.027        2.631
- Spike(0)        Normal(0, 0.35)[0, Inf] PEESE                                 0.031       0.024        0.774
- Normal(0, 0.71) Spike(0)                omega[one-sided: .05, .5]             0.010       0.020        1.957
- Spike(0)        Normal(0, 0.35)[0, Inf] omega[one-sided: .025, .05]           0.010       0.015        1.430
- Normal(0, 0.71) Normal(0, 0.35)[0, Inf] None                                  0.125       0.010        0.074
- Spike(0)        Spike(0)                omega[one-sided: .05]                 0.010       0.010        0.982
- Spike(0)        Normal(0, 0.35)[0, Inf] omega[one-sided: .05]                 0.010       0.010        0.942
- Normal(0, 0.71) Spike(0)                omega[two-sided: .05]                 0.010       0.009        0.821
- Spike(0)        Normal(0, 0.35)[0, Inf] omega[one-sided: .025, .05, .5]       0.010       0.008        0.744
- Normal(0, 0.71) Normal(0, 0.35)[0, Inf] omega[one-sided: .025, .05]           0.010       0.007        0.689
- Normal(0, 0.71) Normal(0, 0.35)[0, Inf] PET                                   0.031       0.007        0.220
- Normal(0, 0.71) Normal(0, 0.35)[0, Inf] PEESE                                 0.031       0.007        0.212
- Normal(0, 0.71) Normal(0, 0.35)[0, Inf] omega[one-sided: .05]                 0.010       0.007        0.630
- Normal(0, 0.71) Normal(0, 0.35)[0, Inf] omega[two-sided: .05, .1]             0.010       0.005        0.516
- Normal(0, 0.71) Normal(0, 0.35)[0, Inf] omega[one-sided: .025, .05, .5]       0.010       0.005        0.485
- Spike(0)        Normal(0, 0.35)[0, Inf] omega[one-sided: .05, .5]             0.010       0.005        0.463
- Normal(0, 0.71) Normal(0, 0.35)[0, Inf] omega[one-sided: .05, .5]             0.010       0.005        0.442
- Spike(0)        Spike(0)                omega[one-sided: .025, .05, .5]       0.010       0.004        0.337
- Spike(0)        Spike(0)                omega[one-sided: .05, .5]             0.010       0.002        0.151
- Normal(0, 0.71) Normal(0, 0.35)[0, Inf] omega[two-sided: .05]                 0.010       0.001        0.136
- Spike(0)        Normal(0, 0.35)[0, Inf] omega[two-sided: .05, .1]             0.010       0.000        0.024
- Spike(0)        Spike(0)                omega[two-sided: .05, .1]             0.010       0.000        0.022
- Spike(0)        Normal(0, 0.35)[0, Inf] None                                  0.125       0.000        0.000
- Spike(0)        Spike(0)                None                                  0.125       0.000        0.000
- Spike(0)        Spike(0)                omega[two-sided: .05]                 0.010       0.000        0.000
- Spike(0)        Normal(0, 0.35)[0, Inf] omega[two-sided: .05]                 0.010       0.000        0.000
-
+         Effect          Heterogeneity           Publication Bias                Prior prob. Post. prob. Inclusion BF
+model 1  Spike(0)        Spike(0)                None                                  0.125       0.000      <1/8571
+model 2  Normal(0, 0.71) Spike(0)                None                                  0.125       0.059      1/2.281
+model 3  Spike(0)        Normal(0, 0.35)[0, Inf] None                                  0.125       0.000       1/2143
+model 4  Normal(0, 0.71) Normal(0, 0.35)[0, Inf] None                                  0.125       0.009      1/15.14
+model 5  Spike(0)        Spike(0)                omega[two-sided: .05]                 0.010       0.000     <1/631.5
+model 6  Normal(0, 0.71) Spike(0)                omega[two-sided: .05]                 0.010       0.008      1/1.271
+model 7  Spike(0)        Normal(0, 0.35)[0, Inf] omega[two-sided: .05]                 0.010       0.000     <1/631.5
+model 8  Normal(0, 0.71) Normal(0, 0.35)[0, Inf] omega[two-sided: .05]                 0.010       0.001      1/7.787
+model 9  Spike(0)        Spike(0)                omega[two-sided: .05, .1]             0.010       0.000      1/48.57
+model 10 Normal(0, 0.71) Spike(0)                omega[two-sided: .05, .1]             0.010       0.038        3.713
+model 11 Spike(0)        Normal(0, 0.35)[0, Inf] omega[two-sided: .05, .1]             0.010       0.000      1/52.62
+model 12 Normal(0, 0.71) Normal(0, 0.35)[0, Inf] omega[two-sided: .05, .1]             0.010       0.005      1/1.982
+model 13 Spike(0)        Spike(0)                omega[one-sided: .05]                 0.010       0.010      1/1.047
+model 14 Normal(0, 0.71) Spike(0)                omega[one-sided: .05]                 0.010       0.036        3.546
+model 15 Spike(0)        Normal(0, 0.35)[0, Inf] omega[one-sided: .05]                 0.010       0.010      1/1.002
+model 16 Normal(0, 0.71) Normal(0, 0.35)[0, Inf] omega[one-sided: .05]                 0.010       0.007      1/1.572
+model 17 Spike(0)        Spike(0)                omega[one-sided: .025, .05]           0.010       0.027        2.626
+model 18 Normal(0, 0.71) Spike(0)                omega[one-sided: .025, .05]           0.010       0.042        4.143
+model 19 Spike(0)        Normal(0, 0.35)[0, Inf] omega[one-sided: .025, .05]           0.010       0.016        1.522
+model 20 Normal(0, 0.71) Normal(0, 0.35)[0, Inf] omega[one-sided: .025, .05]           0.010       0.007      1/1.522
+model 21 Spike(0)        Spike(0)                omega[one-sided: .05, .5]             0.010       0.001      1/8.524
+model 22 Normal(0, 0.71) Spike(0)                omega[one-sided: .05, .5]             0.010       0.021        2.084
+model 23 Spike(0)        Normal(0, 0.35)[0, Inf] omega[one-sided: .05, .5]             0.010       0.004      1/2.516
+model 24 Normal(0, 0.71) Normal(0, 0.35)[0, Inf] omega[one-sided: .05, .5]             0.010       0.004      1/2.476
+model 25 Spike(0)        Spike(0)                omega[one-sided: .025, .05, .5]       0.010       0.003      1/3.195
+model 26 Normal(0, 0.71) Spike(0)                omega[one-sided: .025, .05, .5]       0.010       0.027        2.635
+model 27 Spike(0)        Normal(0, 0.35)[0, Inf] omega[one-sided: .025, .05, .5]       0.010       0.006      1/1.875
+model 28 Normal(0, 0.71) Normal(0, 0.35)[0, Inf] omega[one-sided: .025, .05, .5]       0.010       0.005      1/2.047
+model 29 Spike(0)        Spike(0)                PET                                   0.031       0.251        10.40
+model 30 Normal(0, 0.71) Spike(0)                PET                                   0.031       0.055        1.797
+model 31 Spike(0)        Normal(0, 0.35)[0, Inf] PET                                   0.031       0.029      1/1.064
+model 32 Normal(0, 0.71) Normal(0, 0.35)[0, Inf] PET                                   0.031       0.006      1/5.359
+model 33 Spike(0)        Spike(0)                PEESE                                 0.031       0.224        8.942
+model 34 Normal(0, 0.71) Spike(0)                PEESE                                 0.031       0.056        1.842
+model 35 Spike(0)        Normal(0, 0.35)[0, Inf] PEESE                                 0.031       0.024      1/1.293
+model 36 Normal(0, 0.71) Normal(0, 0.35)[0, Inf] PEESE                                 0.031       0.007      1/4.794

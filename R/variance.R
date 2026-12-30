@@ -1,3 +1,18 @@
+.nested_group_factor <- function(factors) {
+  if (length(factors) == 1L) return(factors[[1L]])
+  codes <- lapply(factors, as.integer)
+  ord <- do.call(order, codes)
+  key <- do.call(paste, c(codes, list(sep = "\x1f")))
+  uniq_keys <- unique(key[ord])
+  first_rows <- match(uniq_keys, key)
+  dot_labels <- do.call(paste, c(lapply(factors, function(f) as.character(f)[first_rows]), list(sep = ".")))
+  ambiguous <- anyDuplicated(dot_labels) > 0L
+  use_labels <- if (ambiguous) make.unique(dot_labels, sep = "#") else dot_labels
+  out <- factor(match(key, uniq_keys), levels = seq_along(uniq_keys), labels = use_labels)
+  if (ambiguous) attr(out, "ambiguous_dot_labels") <- TRUE
+  out
+}
+
 # Resolve random grouping once. The same row covariance expressions are
 # used in the sampled graph, the prediction law and conditional scoring.
 .random_groups <- function(expr, data, env) {
@@ -6,17 +21,30 @@
     child <- .random_groups(expr[[3L]], data, env)
     if (length(child) != 1L) .invalid("Use a left-associated grouping expression.")
     name <- paste(names(child), names(parent)[1L], sep = "_")
-    nested <- interaction(parent[[1L]], child[[1L]], drop = TRUE)
+    p_facs <- attr(parent[[1L]], "group_factors", exact = TRUE)
+    if (is.null(p_facs)) p_facs <- list(parent[[1L]])
+    c_facs <- attr(child[[1L]], "group_factors", exact = TRUE)
+    if (is.null(c_facs)) c_facs <- list(child[[1L]])
+    all_facs <- c(p_facs, c_facs)
+    nested <- .nested_group_factor(all_facs)
+    attr(nested, "group_columns") <- c(attr(parent[[1L]], "group_columns", exact = TRUE),
+                                       attr(child[[1L]], "group_columns", exact = TRUE))
+    attr(nested, "group_factors") <- all_facs
     return(c(setNames(list(nested), name), if (identical(expr[[1L]],as.name("/"))) parent))
   }
   if (!is.name(expr)) .unsupported("A computed random grouping variable")
   x <- eval(expr, data, env)
   if (length(x) != nrow(data) || anyNA(x) || !is.atomic(x)) .invalid("Unknown or incomplete grouping variable.")
-  setNames(list(factor(x)), as.character(expr))
+  f <- factor(x)
+  attr(f, "group_columns") <- as.character(expr)
+  setNames(list(f), as.character(expr))
 }
 
 .group_kernel <- function(group, K, Rscale) {
   if (is.null(K)) return(outer(as.integer(group),as.integer(group),"==") * 1)
+  if (isTRUE(attr(group, "ambiguous_dot_labels", exact = TRUE))) {
+    .invalid("Distinct nested grouping combinations collide under '.' labels for the group covariance.")
+  }
   if (!is.matrix(K) || !is.numeric(K) || any(!is.finite(K)) || nrow(K) != ncol(K) ||
       is.null(rownames(K)) || is.null(colnames(K)) || anyDuplicated(rownames(K)) ||
       anyDuplicated(colnames(K)) || !setequal(rownames(K), colnames(K)) ||
@@ -112,6 +140,10 @@
 .random_declaration <- function(formula, data, name) {
   parsed <- .random_syntax(formula)
   groups <- .random_groups(parsed$grouping,data,environment(formula))
+  groups <- lapply(groups, function(g) {
+    attr(g, "group_factors") <- NULL
+    g
+  })
   if (!is.null(parsed$label)) name <- parsed$label
   if (nzchar(name)) {
     names(groups) <- if (length(groups)==1L) name else paste0(name, "_", names(groups))
@@ -172,16 +204,20 @@
                    formula_parsing = if (is.null(block$parsing)) "declared" else block$parsing, random = TRUE)
     Z <- d$matrix
     labels <- d$terms
-    for (v in names(d$levels)) {
-      i <- which(d$terms == v)
-      if (length(i)) {
-        lv <- if (d$term_contrast[[v]][[v]] == "treatment") d$levels[[v]][-1L] else d$levels[[v]]
-        if (length(lv)==length(i)) labels[i] <- paste0(v,"[",lv,"]")
+    for (tm in unique(d$terms)) {
+      if (identical(tm, "intercept")) next
+      idx_tm <- which(d$terms == tm)
+      axes_tm <- strsplit(tm, ":", fixed = TRUE)[[1L]]
+      if (length(intersect(axes_tm, names(d$levels)))) {
+        tc <- BayesTools::bt_term_cells(d, tm, keep_reference = FALSE)
+        if (length(tc$labels) == length(idx_tm)) {
+          labels[idx_tm] <- tc$labels
+          next
+        }
       }
-    }
-    if (d$coding == "R") {
-      crossed <- grepl(":", d$terms, fixed = TRUE)
-      labels[crossed] <- d$raw_column_names[crossed]
+      if (d$coding == "R" && grepl(":", tm, fixed = TRUE)) {
+        labels[idx_tm] <- d$raw_column_names[idx_tm]
+      }
     }
     labels <- make.unique(labels)
   }
@@ -196,28 +232,41 @@
   BayesTools::bt_covariance(Z,kernel,block$kind,correlation,labels,index,weights,d,cor_scale,allocation,units)
 }
 
-# Keep the likelihood keyed by grouping terms. Only anonymous entries
-# in a multi-formula list acquire positional public names. A nested
-# formula still owns separate block IDs and just one inclusion event.
+# Keep the likelihood keyed by grouping terms while deriving canonical public
+# labels from formula-order grouping columns or explicit user names (D6b).
+# Legacy positional labels ("component 1", "component_1") remain input aliases.
 .component_names <- function(forms) {
   parts <- lapply(seq_along(forms), function(i) {
     form <- forms[[i]]
     keys <- names(form$groups)
-    generated <- length(forms) > 1L && !nzchar(form$name)
-    label <- if (generated) paste("component", i) else form$name
-    ids <- display <- keys
-    if (generated) {
-      id <- paste0("component_", i)
-      ids <- if (length(keys) == 1L) id else paste0(id, "_", keys)
-      display <- if (length(keys) == 1L) label else paste0(label, ": ", keys)
+    col_labels <- vapply(seq_along(form$groups), function(j) {
+      cols <- attr(form$groups[[j]], "group_columns", exact = TRUE)
+      if (length(cols)) paste(cols, collapse = ":") else keys[j]
+    }, character(1L))
+    explicit <- nzchar(form$name)
+    display <- if (explicit) {
+      if (length(keys) == 1L) form$name else paste0(form$name, ": ", col_labels)
+    } else {
+      col_labels
     }
-    data.frame(key = keys, id = ids, label = display, owner = i)
+    generated <- length(forms) > 1L && !explicit
+    legacy_id <- if (generated) {
+      id_g <- paste0("component_", i)
+      if (length(keys) == 1L) id_g else paste0(id_g, "_", keys)
+    } else keys
+    legacy_label <- if (generated) {
+      lbl_g <- paste("component", i)
+      if (length(keys) == 1L) lbl_g else paste0(lbl_g, ": ", keys)
+    } else keys
+    data.frame(key = keys, id = display, label = display,
+               legacy_id = legacy_id, legacy_label = legacy_label,
+               owner = i, d6b = TRUE, stringsAsFactors = FALSE)
   })
   if (!length(parts)) return(NULL)
   map <- do.call(rbind, parts)
-  aliases <- unique(data.frame(alias = c(map$id, map$label, map$key), key = map$key))
+  aliases <- unique(data.frame(alias = c(map$id, map$label, map$key), key = map$key, stringsAsFactors = FALSE))
   if (anyDuplicated(aliases$alias)) {
-    .invalid("Name each random formula explicitly to distinguish its generated component label.")
+    .invalid("Name each random formula explicitly to distinguish its component label.")
   }
   map
 }
@@ -297,7 +346,9 @@
   component_names <- vapply(seq_along(forms), function(i) {
     f <- forms[[i]]
     if (length(f$groups) == 1L) return(component_map$label[component_map$owner == i])
-    if (nzchar(f$name)) f$name else paste("component", i)
+    if (nzchar(f$name)) return(f$name)
+    cols <- attr(f$groups[[1L]], "group_columns", exact = TRUE)
+    if (length(cols) > 1L) paste(cols, collapse = "/") else paste("component", i)
   }, "")
   if (anyDuplicated(component_names)) .invalid("Use distinct component names.")
   for (i in seq_along(forms)) {
@@ -529,6 +580,17 @@
 }
 
 .gate_label <- function(mv, key) {
-  if (key %in% names(mv$gate_labels)) mv$gate_labels[[key]] else
+  lbl <- if (key %in% names(mv$gate_labels)) mv$gate_labels[[key]] else
     names(mv$switches)[match(key, mv$switches)]
+  if (is.null(lbl) || is.na(lbl)) return(lbl)
+  blk_keys <- names(mv$switches)[mv$switches == key]
+  if (length(blk_keys)) {
+    is_legacy <- grepl("^component [0-9]+$", lbl) || lbl %in% blk_keys
+    if (is_legacy) {
+      if (length(blk_keys) == 1L) return(.component_labels(mv, blk_keys))
+      cols <- mv$prediction_groups[[blk_keys[1L]]]$columns
+      if (length(cols) > 1L) return(paste(cols, collapse = "/"))
+    }
+  }
+  lbl
 }

@@ -810,14 +810,32 @@
   setNames(result, rownames(W))
 }
 
+.square_singular_zero <- function(law) {
+  if (identical(law$distribution, "beta_product_scale")) {
+    return(isTRUE(is.infinite(law$zero_d2)))
+  }
+  if (isTRUE(law$singular)) return(TRUE)
+  if (is.null(law$lower) || is.null(law$upper) || law$lower > 0 || law$upper <= 0) return(FALSE)
+  if (inherits(law, "bt_law")) {
+    dist <- law$distribution
+    if (dist %in% c("gamma", "weibull")) return(isTRUE(law$parameters$shape < 2))
+    if (identical(dist, "beta")) return(law$lower == 0 && isTRUE(law$parameters$alpha < 2))
+    if (dist %in% c("invgamma", "lognormal", "moment")) return(FALSE)
+    ld0 <- tryCatch(BayesTools::bt_log_density(law, 0), error = function(e) -Inf)
+    return(is.finite(ld0) || (is.infinite(ld0) && ld0 > 0))
+  }
+  y0 <- tryCatch(.prior_pdf(law, 0), error = function(e) NA_real_)
+  length(y0) == 1L && !is.na(y0) && (y0 > 0)
+}
+
 # A monotone one-dimensional map has an analytic Jacobian. Keep these
 # descriptors local to display preparation. Plot records remain data only.
 .mapped_prior <- function(law, type, multiplier = 1, offset = 0) {
   forward <- switch(type, sqrt = sqrt, exp = exp, log = log, affine = identity, square = function(v) v^2)
   limits <- offset + multiplier * forward(c(law$lower, law$upper))
   if (law$distribution == "point") return(prior("point", list(limits[1L])))
-  singular <- if (identical(type, "square") && identical(law$distribution, "beta_product_scale")) {
-    isTRUE(is.infinite(law$zero_d2))
+  singular <- if (identical(type, "square")) {
+    .square_singular_zero(law)
   } else {
     isTRUE(law$singular)
   }
@@ -880,8 +898,7 @@
   terms <- .coordinate_prior(a, id, conditional)
   slopes <- data.frame(probability = 1, mean = 0, sd = 0)
   if (!standardized && !is.null(d) && length(d$ids) > 1L) {
-    basis <- bt_basis(d)[1L, -1L, drop = FALSE]
-    weights <- .contrast_row(basis, 1L)
+    weights <- .contrast_row(.scale_origin(d), 1L)
     if (any(weights != 0)) slopes <- BayesTools::bt_linear_law(a$model, weights, conditional = FALSE)
   }
   result <- list()

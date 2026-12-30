@@ -1,1 +1,1 @@
-Bayes factor in favor of Model 1 over Model 2: 0.99513
+BF10 (fit_reg1_null vs fit_reg1_null_via_simple) = 1.001

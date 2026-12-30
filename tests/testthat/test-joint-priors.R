@@ -108,7 +108,9 @@ test_that("a gate tree normalizes variance fractions on the defined population",
   expect_lt(max(abs(share$curves$y - (2 + 2*(1-share$curves$x)) / 7)), 1e-5)
   given <- prepare_plot(h, "prior", "tau2_prop(id)", conditional = TRUE)$payload
   expect_null(given$spikes)
-  expect_lt(max(abs(given$curves$y - 2*(1-given$curves$x))), 1e-5)
+  # Conditioning on the three equiprobable non-degenerate split states
+  # (id with observation, id with g, or all three) averages Beta(1, 1), Beta(1, 1), and Beta(1, 2).
+  expect_lt(max(abs(given$curves$y - (2 + 2 * (1 - given$curves$x)) / 3)), 1e-5)
 })
 
 test_that("original log-SD shifts use the correct distribution on both scales", {

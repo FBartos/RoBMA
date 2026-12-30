@@ -35,16 +35,16 @@ BF_hypothesis(object, ...)
   logBF = FALSE, BF01 = FALSE, bf = NULL, output_measure = NULL,
   transform = NULL, ...)
 
-\method{print}{BayesTools_hypothesis_BF}(x, digits = 3L, scientific = TRUE, ...)
+\method{print}{BayesTools_hypothesis_BF}(x, digits = NULL, scientific = TRUE, ...)
 
-\method{print}{summary.marginal_means.brma}(x, digits = 3L, scientific = TRUE, ...)
+\method{print}{summary.marginal_means.brma}(x, digits = NULL, scientific = TRUE, ...)
 
-\method{print}{marginal_means.brma}(x, ..., digits = 3L, scientific = TRUE)
+\method{print}{marginal_means.brma}(x, ..., digits = NULL, scientific = TRUE)
 }
 \arguments{
 \item{object, x}{An analysis, a marginal result, a hypothesis table or a caught
 \code{RoBMA_density_ordinate_error}, as appropriate.}
-\item{digits}{Number of decimal places for printed values.}
+\item{digits}{Number of decimal places for printed values. By default, three, and Bayes factors have digits that suit their size.}
 \item{scientific}{Use \code{1.234 x 10^6} notation for large or very small Bayes factors.}
 \item{...}{Hypothesis arguments for aliases, summary/print options, or unused.}
 \item{transform_scaled}{Evaluate original predictor units. The default is true.}
@@ -131,10 +131,15 @@ proportion of the block variance requires a positive block SD.
 For nested allocations, \code{split: tau_total} denotes the SD at the
 named split. \code{split: tau2_prop(study)} denotes the fraction local
 to that split. The unqualified \code{tau2_prop(study)} reports a share
-of the full retained variance. For conditional proportions all relevant
-allocation gates must be open. Block SDs depend only on gates along
-their own paths. An ungated sibling remains active when its neighbour
-closes. The prior integrates each independent fraction once, using the
+of the full retained variance. Conditional proportions require positive
+root variance, the target component, and at least one competing
+component in the same split to be active, without conditioning on
+unrelated outside splits; in a split with three or more gated siblings,
+conditional sibling proportions can therefore average over different
+active sub-splits and need not sum to one. Block SDs depend only on
+gates along their own paths. An ungated
+sibling remains active when its neighbour closes. The prior integrates
+each independent fraction once, using the
 Gamma law of the negative log product for uniform fractions. With more
 than two independent fractions, only region tests are available.
 A global share that mixes distinct scale paths or lower-level exclusions

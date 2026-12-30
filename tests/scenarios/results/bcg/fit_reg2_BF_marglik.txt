@@ -1,4 +1,4 @@
              bf       log  
-BF_minus0    44.43229 FALSE
-BF_plus0     2.264558 FALSE
-BF_minusplus 19.62073 FALSE
+BF_minus0    44.54137 FALSE
+BF_plus0     2.277853 FALSE
+BF_minusplus 19.5541  FALSE

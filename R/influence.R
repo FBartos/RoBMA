@@ -790,7 +790,7 @@ print.dfbetas.brma <- function(x, digits = 3L, ...) {
   dots <- .check_print_dots(list(...), extra_display = "scientific")
   na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
   tab <- as.data.frame(unclass(x), row.names = rownames(x), check.names = FALSE)
-  display <- .format_robma_table(tab, digits = digits, rename = FALSE, na = na_str)
+  display <- .format_plain_df(tab, digits = digits, na = na_str)
   .print_formatted_table(display, default_row_names = TRUE, dots = dots)
   if (!is.null(attr(x, "note"))) cat(attr(x, "note"), "\n", sep = "")
   invisible(x)
@@ -814,7 +814,7 @@ print.infl.brma <- function(x, digits = 3, ...) {
   digits <- .validate_digits(digits)
   dots <- .check_print_dots(list(...), extra_display = "scientific")
   na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
-  inf_display <- .format_robma_table(x$inf, digits = digits, rename = FALSE, na = na_str)
+  inf_display <- .format_plain_df(x$inf, digits = digits, na = na_str)
   .print_formatted_table(inf_display, default_row_names = TRUE, dots = dots)
   do.call(print, c(list(x$dfbs, digits = digits), dots))
   invisible(x)
@@ -824,7 +824,7 @@ print.vif.brma <- function(x, digits = 3, ...) {
   digits <- .validate_digits(digits)
   dots <- .check_print_dots(list(...), extra_display = "scientific")
   na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
-  vif_display <- .format_robma_table(x$vif, digits = digits, rename = FALSE, na = na_str)
+  vif_display <- .format_plain_df(x$vif, digits = digits, na = na_str)
   .print_formatted_table(vif_display, default_row_names = TRUE, dots = dots)
   if (!is.null(x$posterior_correlation)) {
     mat <- x$posterior_correlation

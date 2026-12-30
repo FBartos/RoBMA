@@ -23,6 +23,12 @@
 - Average `marginal_means()` with equal weight across the levels of the other factors under every contrast.
 - Report `log_tau_intercept` of posterior draws and hypotheses on the log scale; `tau` is the SD.
 - Restrict the conditional `tau_total` of models with several random effects to draws with heterogeneity.
+- Return summaries, hypotheses, marginal means and heterogeneity as tables with an `as.data.frame()` method.
+- Print Bayes factors with digits that suit their size, and those below one as `1/x`.
+- Print a separate scale table for each random effect with a scale formula.
+- Report heterogeneity with a scale formula at the scale intercept in plots, tests and `as_draws()`, as in `summary_heterogeneity()`.
+- Accept every coefficient name that `summary()` prints, such as `log(x)`, `poly(x, 2)1`, `factor(k)[6]` and `study: x`, in `hypothesis()` and plots.
+- Average conditional variance shares and correlations over the models in which they vary.
 - Use the option `default_bias_weightfunction.alpha` for all default weight functions, not only those of `bselmodel()`.
 - Fit scalar prior mixtures and retain component membership in individual model summaries.
 - Use multiple columns for compound-symmetry indices and declared random block names.

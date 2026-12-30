@@ -100,3 +100,126 @@
   if (any(!is.finite(slope) | slope <= 0)) .invalid("The density Jacobian cannot be resolved.")
   list(value = x, derivative = slope)
 }
+
+.invert_display_xlim <- function(xlim, measure, output_measure = NULL, transform = NULL, log_sd = FALSE) {
+  if (is.null(xlim) || !is.numeric(xlim) || length(xlim) != 2L || any(!is.finite(xlim))) return(NULL)
+  xr <- sort(as.numeric(xlim))
+  if (xr[1L] >= xr[2L]) return(NULL)
+  to <- tryCatch(
+    if (is.null(output_measure)) measure else .normalize_effect_measure(output_measure),
+    error = function(e) NULL
+  )
+  link <- tryCatch(.normalize_effect_transform(transform), error = function(e) NULL)
+  if (is.null(to) || is.null(link)) return(NULL)
+  vals <- xr
+  if (log_sd && link == "LOG") {
+    vals <- exp(vals)
+  } else if (link == "EXP") {
+    if (vals[2L] <= 0) return(NULL)
+    eps <- min(1e-3, max(1e-6 * vals[2L], 1e-8))
+    vals <- c(if (vals[1L] <= 0) eps else vals[1L], vals[2L])
+    vals <- log(vals)
+  }
+  if (!identical(measure, to)) {
+    allowed <- c("SMD", "ZCOR", "COR", "OR")
+    if (!measure %in% allowed || !to %in% allowed) return(NULL)
+    if (to == "COR") {
+      if (vals[2L] <= -1 || vals[1L] >= 1) return(NULL)
+      eps_cor <- 1e-6
+      lo_c <- if (vals[1L] <= -1) -1 + eps_cor else vals[1L]
+      hi_c <- if (vals[2L] >=  1)  1 - eps_cor else vals[2L]
+      if (lo_c >= hi_c) return(NULL)
+      vals <- c(lo_c, hi_c)
+    }
+    z <- switch(to, SMD = asinh(vals / 2), OR = asinh(vals * sqrt(3) / (2 * pi)),
+                ZCOR = vals, COR = atanh(vals))
+    vals <- switch(measure, COR = tanh(z), ZCOR = z, SMD = 2 * sinh(z), OR = 2 * sinh(z) * pi / sqrt(3))
+  }
+  vals <- sort(vals[is.finite(vals)])
+  if (length(vals) == 2L && vals[1L] < vals[2L]) vals else NULL
+}
+
+.safe_transform_source_bounds <- function(measure, output_measure = NULL, transform = NULL, log_sd = FALSE) {
+  to <- tryCatch(
+    if (is.null(output_measure)) measure else .normalize_effect_measure(output_measure),
+    error = function(e) NULL
+  )
+  link <- tryCatch(.normalize_effect_transform(transform), error = function(e) NULL)
+  if (is.null(to) || is.null(link)) return(NULL)
+  if (isTRUE(log_sd) && link == "LOG") return(NULL)
+  lo <- -Inf
+  hi <- Inf
+  if (link == "EXP") {
+    max_log <- 650
+    if (identical(measure, to)) {
+      lo <- -max_log
+      hi <- max_log
+    } else if (to == "OR") {
+      z_lim <- asinh(max_log * sqrt(3) / (2 * pi))
+      lim <- switch(measure,
+        ZCOR = z_lim,
+        SMD  = 2 * sinh(z_lim),
+        COR  = tanh(z_lim),
+        Inf
+      )
+      lo <- -lim
+      hi <- lim
+    }
+  }
+  if (!identical(measure, to) && identical(measure, "COR")) {
+    lo <- max(lo, -1 + 1e-6)
+    hi <- min(hi,  1 - 1e-6)
+  }
+  if (is.finite(lo) || is.finite(hi)) c(lo, hi) else NULL
+}
+
+.prior_cover_range <- function(measure, output_measure = NULL, transform = NULL,
+                               log_sd = FALSE, post_xs = numeric(0), post_qs = numeric(0),
+                               prior_xlim = NULL, standalone_overlay = FALSE) {
+  to <- tryCatch(
+    if (is.null(output_measure)) measure else .normalize_effect_measure(output_measure),
+    error = function(e) measure
+  )
+  link <- tryCatch(.normalize_effect_transform(transform), error = function(e) "IDENTITY")
+  has_display_transform <- !identical(to, measure) || !identical(link, "IDENTITY") || isTRUE(log_sd)
+  safe_bounds <- if (has_display_transform) {
+    .safe_transform_source_bounds(measure, output_measure, transform, log_sd = log_sd)
+  } else NULL
+  src_xlim <- if (!is.null(prior_xlim)) {
+    .invert_display_xlim(prior_xlim, measure, output_measure, transform, log_sd = log_sd)
+  } else NULL
+  extra_focus <- NULL
+  extra_cov <- numeric(0)
+  if (isTRUE(standalone_overlay) && is.null(src_xlim)) {
+    if (identical(to, "COR") && !identical(measure, "COR") && identical(link, "IDENTITY")) {
+      extra_cov <- .invert_display_xlim(c(-1, 1), measure, output_measure, transform, log_sd = FALSE)
+    } else if (isTRUE(log_sd) && identical(link, "LOG")) {
+      extra_focus <- exp(c(-10, 0))
+    }
+  }
+  cov_xs <- c(post_xs, src_xlim, extra_cov)
+  cov_xs <- cov_xs[is.finite(cov_xs)]
+  post_cov <- if (length(cov_xs) && length(post_qs)) {
+    c(range(cov_xs), range(c(post_qs, src_xlim, extra_cov)))
+  } else if (length(cov_xs)) {
+    range(cov_xs)
+  } else if (has_display_transform || !is.null(safe_bounds) || !is.null(extra_focus)) {
+    numeric(0)
+  } else NULL
+  if (!is.null(post_cov)) {
+    if (!is.null(safe_bounds)) attr(post_cov, "safe_bounds") <- safe_bounds
+    if (!is.null(src_xlim)) {
+      attr(post_cov, "focus_xlim") <- src_xlim
+      attr(post_cov, "focus_log") <- isTRUE(log_sd)
+    } else if (!is.null(extra_focus)) {
+      attr(post_cov, "focus_xlim") <- extra_focus
+      attr(post_cov, "focus_log") <- TRUE
+    }
+    if (has_display_transform) {
+      attr(post_cov, "target_transform") <- list(
+        source = measure, to = to, link = link, log_sd = isTRUE(log_sd)
+      )
+    }
+  }
+  post_cov
+}

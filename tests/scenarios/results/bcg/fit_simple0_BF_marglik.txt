@@ -1,1 +1,1 @@
-Bayes factor in favor of Model 1 over Model 2: 119977079257320243866860.00000
+BF10 (fit_simple_fe vs fit_simple_fe0) = 1.200 x 10^23

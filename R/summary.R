@@ -189,7 +189,10 @@
   fixed_tau <- !a$averaged && is.null(a$scale) && is.null(a$component_scale) && is.null(a$mv) &&
     !is.null(a$priors$tau) && identical(a$priors$tau$distribution, "point") &&
     isTRUE(a$priors$tau$parameters$location == 0)
-  model <- if (!is.null(a$scale) && !a$averaged) {
+  has_scale <- !is.null(a$scale) ||
+    (!is.null(a$component_scale) && !isTRUE(a$component_scale$explicit) &&
+       any(vapply(a$component_scale$roots, function(r) isTRUE(r$targeted) && length(r$ids) > 0L, logical(1L))))
+  model <- if (has_scale) {
     "Location-Scale"
   } else if (a$has_mods) {
     "Mixed-Effect"
@@ -212,9 +215,81 @@
   paste(c(parts, size), collapse = " ")
 }
 
+# Declared coding check replacing brittle 0/1 Z heuristics: only indexed
+# covariance structures and intercept-free independent categorical designs
+# report variance multipliers; all others report variance proportions.
+.is_independent_cell_plan <- function(plan) {
+  if (is.null(plan)) return(FALSE)
+  if (plan$type %in% c("cs", "hcs", "ar", "har", "car")) return(TRUE)
+  d <- plan$design
+  if (is.null(d) || "intercept" %in% d$terms || !length(d$levels)) return(FALSE)
+  all(vapply(unique(d$terms), function(tm) {
+    axes <- strsplit(tm, ":", fixed = TRUE)[[1L]]
+    all(axes %in% names(d$levels)) &&
+      all(unlist(d$term_contrast[[tm]]) == "independent")
+  }, logical(1L)))
+}
+
+# Select compact D2a summary quantities for one structured random-effect block.
+.compact_plan_columns <- function(a, plan, labels, prefix = "", include_anchor = TRUE) {
+  pref <- function(x) if (nzchar(prefix)) paste0(prefix, x) else x
+  sd_lbls <- .sd_labels(plan)
+  # Single non-intercept coefficient (e.g. us(0 + g | study) with 2-level treatment):
+  # report tau(c) only, without duplicating tau.
+  if (length(sd_lbls) == 1L && !identical(sd_lbls[1L], "intercept")) {
+    cand <- pref(paste0("tau(", sd_lbls[1L], ")"))
+    # an SD without a common unit is left out, and the overall SD stands for it
+    return(if (include_anchor) utils::head(intersect(c(cand, pref(c("tau", "tau_common"))), labels), 1L) else character(0))
+  }
+  heterogeneous <- length(sd_lbls) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
+  # Homogeneous structures (cs, ar, car, id)
+  if (!heterogeneous) {
+    out <- character(0)
+    if (include_anchor) {
+      if (pref("tau") %in% labels) out <- c(out, pref("tau"))
+    }
+    if (length(plan$units)) {
+      out <- c(out, intersect(pref(.exchangeable_labels(plan)), labels))
+    } else {
+      cor_pat <- if (nzchar(prefix)) paste0("^", gsub("([.|()\\^{}+$*?\\[\\]\\\\])", "\\\\\\1", prefix), "rho($|[(])") else "^rho($|[(])"
+      out <- c(out, grep(cor_pat, labels, value = TRUE))
+    }
+    return(unique(out))
+  }
+  # Heterogeneous structures (us, diag, hcs, har)
+  out <- character(0)
+  if (include_anchor) {
+    root_lbl <- if (pref("tau_common") %in% labels) pref("tau_common") else pref("tau")
+    if (root_lbl %in% labels) out <- c(out, root_lbl)
+  }
+  is_cells <- .is_independent_cell_plan(plan)
+  esc_pref <- gsub("([.|()\\^{}+$*?\\[\\]\\\\])", "\\\\\\1", prefix)
+  split_pat <- paste0("^", esc_pref, if (is_cells) "tau2_mult[(]" else "tau2_prop[(]")
+  out <- c(out, grep(split_pat, labels, value = TRUE))
+  if (length(plan$units)) {
+    out <- c(out, intersect(pref(.exchangeable_labels(plan)), labels))
+  } else {
+    cor_pat <- paste0("^", esc_pref, "rho($|[(])")
+    out <- c(out, grep(cor_pat, labels, value = TRUE))
+  }
+  unique(out)
+}
+
+# Build structured axes metadata for a linear-model block (location or scale).
+.block_axes_meta <- function(design, term, row_offset = 0L) {
+  if (is.null(design) || !term %in% design$terms) return(NULL)
+  tc <- .term_cells(design, term, keep_reference = FALSE)
+  if (is.null(tc) || is.null(tc$cells) || !nrow(tc$cells)) return(NULL)
+  ax <- tc$cells
+  ax$row <- ax$row + row_offset
+  ax
+}
+
 # Display every term through the same map used by marginal inference. Bias
 # slopes and weights use their own branch-specific conditioning events.
-.summary_blocks <- function(object, a, standardized) {
+# compact = TRUE applies D1A/D2a/D3a summary conventions; compact = FALSE
+# retains derived random SDs/allocations for coef.brma().
+.summary_blocks <- function(object, a, standardized, compact = TRUE) {
   blocks <- list()
   location_basis <- .report_standardized(a$design, standardized)
   scale_basis <- .report_standardized(a$scale, standardized)
@@ -224,149 +299,415 @@
       shift <- BayesTools::bt_project(a$fit, basis[nrow(basis), , drop = FALSE])
       original <- BayesTools::bt_basis_inputs(a$model, a$draws)
       blocks$intercept <- list(values = original[, nrow(basis), drop = FALSE], labels = "intercept",
-                               event = shift$included[, 1L], section = "location")
+                               event = shift$included[, 1L], section = "location", role = "coefficient")
     }
   }
-  for (term in c(unique(a$design$terms), if (is.null(a$scale) && is.null(a$component_scale)) "tau")) {
+  for (term in unique(a$design$terms)) {
     display <- .display(object, term, standardized = location_basis)
-    if (term == "tau" && length(a$mv$switches)) display$labels <- "tau_slab"
-    section <- if (a$has_mods && term != "tau") "location" else "common"
+    section <- if (a$has_mods) "location" else "common"
     blocks[[term]] <- list(values = display$values, labels = display$labels,
-                           event = a$events[, term], section = section)
+                           event = a$events[, term], section = section,
+                           term = term, role = "coefficient",
+                           axes = .block_axes_meta(a$design, term))
   }
-  if ("rho" %in% names(a$priors)) {
-    values <- a$draws[, "rho", drop = FALSE]
-    defined <- .correlation_defined(a, "rho")
-    if (!is.null(defined)) values[!defined, ] <- NA_real_
-    blocks$rho <- list(values = values, labels = "rho",
-                       event = if (is.null(defined)) a$events[, "rho"] else defined,
-                       section = if (is.null(defined)) "common" else "random")
-  }
+
   fallback <- c(if (location_basis) "mods", if (scale_basis) "scale")
-  if (!is.null(a$scale)) blocks <- c(blocks, .scale_display(a, scale_basis))
-  if (!is.null(a$component_scale)) {
-    components <- .component_scale_display(a, standardized)
-    fallback <- c(fallback, attr(components, "standardized", exact = TRUE))
-    blocks <- c(blocks, components)
+  has_mv <- length(a$mv$blocks) > 0L
+
+  # Scale regression blocks (univariate or total-scale .mv)
+  if (!is.null(a$scale)) {
+    sc_blocks <- .scale_display(a, scale_basis)
+    sc_target <- if (length(a$mv$blocks) > 1L) "tau_total" else NULL
+    for (nm in names(sc_blocks)) {
+      sc_blocks[[nm]]$scale_target <- sc_target
+      sc_blocks[[nm]]$scale_id <- "scale"
+    }
+    blocks <- c(blocks, sc_blocks)
   }
-  shared_alloc <- length(a$mv$blocks) > 1L && is.null(a$mv$structure) &&
-    is.null(a$scale) && is.null(a$component_scale) && !length(a$mv$switches) &&
-    !length(a$mv$component_plan$gates)
-  if ((length(a$mv$switches) || !is.null(a$mv$component_plan)) && length(a$mv$blocks) > 1L) {
-    coordinates <- .random_quantities(a, standardized)
-    for (key in names(a$mv$blocks)) {
-      if (shared_alloc && is.null(.effect_plan(a, match(key, names(a$mv$blocks))))) next
-      label <- paste0("tau(", key, ")")
-      id <- if (!is.null(a$component_scale)) {
-        j <- match(key, names(a$mv$blocks))
-        a$component_scale$roots[[a$component_scale$block_root[j]]]$id
-      } else if (key %in% names(a$mv$switches)) a$mv$switches[[key]] else "tau"
-      selected <- if (shared_alloc) {
-        startsWith(colnames(coordinates), paste0(key, ": tau(")) |
-          startsWith(colnames(coordinates), paste0(key, ": rho"))
-      } else {
-        colnames(coordinates) == label | startsWith(colnames(coordinates), paste0(key, ": tau(")) |
-          startsWith(colnames(coordinates), paste0(key, ": rho"))
+
+  # Heterogeneity / random-effects blocks
+  if (!has_mv) {
+    if (is.null(a$scale) && is.null(a$component_scale)) {
+      display <- .display(object, "tau", standardized = location_basis)
+      blocks$tau <- list(values = display$values, labels = display$labels,
+                         event = a$events[, "tau"], section = "common", role = "sd")
+    }
+    if ("rho" %in% names(a$priors)) {
+      values <- a$draws[, "rho", drop = FALSE]
+      blocks$rho <- list(values = values, labels = "rho",
+                         event = a$events[, "rho"], section = "common", role = "correlation")
+    }
+  } else if (!is.null(a$component_scale)) {
+    if (isTRUE(a$component_scale$explicit)) {
+      # Independent explicit SD priors: tau(block)... + correlations, no fabricated total
+      coordinates <- .random_quantities(a, standardized, public = TRUE)
+      all_lbls <- colnames(coordinates)
+      keys <- names(a$mv$blocks)
+      for (j in seq_along(keys)) {
+        key <- keys[j]
+        pub <- .component_labels(a$mv, key)
+        plan <- .effect_plan(a, j)
+        pref <- if (length(keys) > 1L) paste0(pub, ": ") else ""
+        if (is.null(plan)) {
+          sel <- paste0("tau(", pub, ")")
+          if (!sel %in% all_lbls && length(keys) == 1L && "tau" %in% all_lbls) sel <- "tau"
+          sel <- intersect(sel, all_lbls)
+        } else if (length(plan$axis_ids)) {
+          # Independent axis SDs: show each axis tau(c) + correlations
+          sd_lbls <- paste0(pref, "tau(", .sd_labels(plan), ")")
+          cor_pat <- if (nzchar(pref)) paste0("^", gsub("([.|()\\^{}+$*?\\[\\]\\\\])", "\\\\\\1", pref), "rho($|[(])") else "^rho($|[(])"
+          cor_lbls <- grep(cor_pat, all_lbls, value = TRUE)
+          # SDs and correlations without a common unit are left out, and the overall ones stand for them.
+          total <- if (!all(sd_lbls %in% all_lbls)) utils::head(intersect(paste0(pref, c("tau", "tau_common")), all_lbls), 1L)
+          if (length(plan$units)) {
+            unit_lbls <- paste0(pref, .exchangeable_labels(plan))
+            if (!all(unit_lbls %in% all_lbls)) cor_lbls <- unit_lbls
+          }
+          sel <- intersect(c(total, sd_lbls, cor_lbls), all_lbls)
+        } else {
+          sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = TRUE)
+          if (!length(sel)) sel <- intersect(paste0("tau(", pub, ")"), all_lbls)
+        }
+        if (length(sel)) {
+          blocks[[paste0("explicit:", key)]] <- list(
+            values = coordinates[, sel, drop = FALSE], labels = sel,
+            event = .block_active(a, key), section = "common", variance = TRUE, role = "sd"
+          )
+        }
       }
-      if (!any(selected)) next
-      tag <- if (id %in% names(blocks)) paste0("block:",key) else id
-      blocks[[tag]] <- list(values = coordinates[, selected, drop = FALSE], labels = colnames(coordinates)[selected],
-                            event = .block_active(a,key), section = "random")
+    } else {
+      # Component-scale regression: unscaled components go ONCE into Common Estimates;
+      # scaled components go into their own Scale (tau(<target>)) table with clean rows.
+      comp_disp <- .component_scale_display(a, standardized)
+      fallback <- c(fallback, attr(comp_disp, "standardized", exact = TRUE))
+      coordinates <- .random_quantities(a, standardized, public = TRUE)
+      all_lbls <- colnames(coordinates)
+      for (root in a$component_scale$roots) {
+        pub_lbl <- .scale_root_label(a, root)
+        targeted <- isTRUE(root$targeted) && length(root$ids) > 0L
+        if (!targeted) {
+          # Unscaled component root: show once in Common Estimates, never duplicated in Scale
+          if (length(root$blocks) == 1L) {
+            bk <- root$blocks[1L]
+            pub_bk <- .component_labels(a$mv, bk)
+            plan <- .effect_plan(a, match(bk, names(a$mv$blocks)))
+            if (is.null(plan)) {
+              lbl_sd <- paste0("tau(", pub_bk, ")")
+              vals <- if (lbl_sd %in% all_lbls) coordinates[, lbl_sd, drop = FALSE] else comp_disp[[root$id]]$values
+              blocks[[root$id]] <- list(values = vals, labels = lbl_sd,
+                                        event = a$events[, root$id],
+                                        section = "common", variance = TRUE, role = "sd")
+            } else {
+              pref <- if (length(a$mv$blocks) > 1L) paste0(pub_bk, ": ") else ""
+              sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = TRUE)
+              if (length(sel)) {
+                is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd") %in% c("share", "correlation"), logical(1L))
+                if (any(!is_ratio)) {
+                  blocks[[root$id]] <- list(values = coordinates[, sel[!is_ratio], drop = FALSE], labels = sel[!is_ratio],
+                                            event = a$events[, root$id],
+                                            section = "common", variance = TRUE, role = "sd")
+                }
+                if (any(is_ratio)) {
+                  blocks[[paste0("ratio:", root$id)]] <- list(values = coordinates[, sel[is_ratio], drop = FALSE], labels = sel[is_ratio],
+                                                              event = .root_positive_event(a, root$id),
+                                                              section = "common", variance = TRUE, role = "share")
+                }
+              }
+            }
+          } else {
+            # Unscaled nested multi-block root: qualify locally when other roots exist
+            sub_keys <- root$blocks
+            sub_idx <- match(sub_keys, names(a$mv$blocks))
+            sub_var <- .block_variances(a, .prediction_scales(a))[, sub_idx, drop = FALSE]
+            if (length(a$component_scale$roots) > 1L) {
+              sub_short <- .nested_leaf_labels(a$mv, sub_idx, pub_lbl, public = TRUE)
+              sub_alloc <- .allocation_measures(a, sub_var, sub_short)
+              tot_lbl <- paste0(pub_lbl, ": tau_total")
+              share_cols <- paste0("tau2_prop(", sub_short, ")")
+              share_labels <- paste0(pub_lbl, ": ", share_cols)
+            } else {
+              sub_pub <- .component_labels(a$mv, sub_keys)
+              sub_alloc <- .allocation_measures(a, sub_var, sub_pub)
+              tot_lbl <- "tau_total"
+              share_cols <- paste0("tau2_prop(", sub_pub, ")")
+              share_labels <- share_cols
+            }
+            blocks[[root$id]] <- list(
+              values = matrix(sub_alloc[["tau_total"]], ncol = 1L, dimnames = list(NULL, tot_lbl)),
+              labels = tot_lbl,
+              event = a$events[, root$id],
+              section = "common", variance = TRUE, role = "sd"
+            )
+            blocks[[paste0("shares:", root$id)]] <- list(
+              values = do.call(cbind, sub_alloc[share_cols]), labels = share_labels,
+              event = .root_positive_event(a, root$id), section = "common",
+              variance = TRUE, role = "share"
+            )
+          }
+        } else {
+          # Scaled component root: dedicated Scale (tau(<target>)) table with clean rows
+          root_keys <- c(root$id, unique(root$groups))
+          for (rk in root_keys) {
+            blk <- comp_disp[[rk]]
+            if (is.null(blk)) next
+            blk$labels <- if (compact) blk$clean_labels else blk$labels
+            blk$scale_target <- paste0("tau(", pub_lbl, ")")
+            blk$scale_id <- paste0("scale/", pub_lbl)
+            blk$axes <- if (!identical(blk$term, "intercept")) .block_axes_meta(root$design, blk$term) else NULL
+            blocks[[rk]] <- blk
+          }
+          if (length(root$blocks) > 1L) {
+            sub_keys <- root$blocks
+            sub_idx <- match(sub_keys, names(a$mv$blocks))
+            sub_var <- .block_variances(a, .prediction_scales(a))[, sub_idx, drop = FALSE]
+            if (length(a$component_scale$roots) > 1L) {
+              sub_short <- .nested_leaf_labels(a$mv, sub_idx, pub_lbl, public = TRUE)
+              sub_alloc <- .allocation_measures(a, sub_var, sub_short)
+              share_cols <- paste0("tau2_prop(", sub_short, ")")
+              share_labels <- paste0(pub_lbl, ": ", share_cols)
+            } else {
+              sub_pub <- .component_labels(a$mv, sub_keys)
+              sub_alloc <- .allocation_measures(a, sub_var, sub_pub)
+              share_cols <- paste0("tau2_prop(", sub_pub, ")")
+              share_labels <- share_cols
+            }
+            blocks[[paste0("shares:", root$id)]] <- list(
+              values = do.call(cbind, sub_alloc[share_cols]), labels = share_labels,
+              event = .root_positive_event(a, root$id), section = "common", variance = TRUE, role = "share"
+            )
+          }
+          for (bk in root$blocks) {
+            plan <- .effect_plan(a, match(bk, names(a$mv$blocks)))
+            if (is.null(plan)) next
+            pub_bk <- .component_labels(a$mv, bk)
+            pref <- if (length(a$mv$blocks) > 1L) paste0(pub_bk, ": ") else ""
+            sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = FALSE)
+            if (length(sel)) {
+              is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd") %in% c("share", "correlation"), logical(1L))
+              if (any(!is_ratio)) {
+                blocks[[paste0("block:", bk)]] <- list(
+                  values = coordinates[, sel[!is_ratio], drop = FALSE], labels = sel[!is_ratio],
+                  event = a$events[, root$id], section = "common", variance = TRUE, role = "sd"
+                )
+              }
+              if (any(is_ratio)) {
+                blocks[[paste0("block_ratio:", bk)]] <- list(
+                  values = coordinates[, sel[is_ratio], drop = FALSE], labels = sel[is_ratio],
+                  event = .root_positive_event(a, root$id), section = "common", variance = TRUE, role = "share"
+                )
+              }
+            }
+          }
+        }
+      }
+      if (!compact) {
+        # For coef.brma(): also expose derived tau_total / block SDs / covariance coordinates not already included
+        existing_lbls <- unlist(lapply(blocks, `[[`, "labels"), use.names = FALSE)
+        cand_extra <- c("tau_total",
+                        paste0("tau(", .component_labels(a$mv, names(a$mv$blocks)), ")"),
+                        grep("(^|: )(tau|rho|rho_total)($|[(])", all_lbls, value = TRUE))
+        extra <- setdiff(intersect(unique(cand_extra), all_lbls), existing_lbls)
+        if (length(extra)) {
+          blocks$derived_random <- list(
+            values = coordinates[, extra, drop = FALSE], labels = extra,
+            event = .heterogeneity_event(a), section = "common", variance = TRUE, role = "sd"
+          )
+        }
+      }
     }
-    if (!shared_alloc) {
-      blocks$total <- list(values = coordinates[, "tau_total", drop = FALSE], labels = "tau_total",
-                           event = if (is.null(a$component_scale)) .heterogeneity_event(a) else
-                             rowSums(a$events[, vapply(a$component_scale$roots, function(x) x$id, ""), drop = FALSE]) > 0,
-                           section = "random")
+  } else {
+    # Shared root SD (single-block .mv, multi-block nested/separate/gated/mixed, total-scale .mv)
+    coordinates <- .random_quantities(a, standardized, public = TRUE)
+    all_lbls <- colnames(coordinates)
+    keys <- names(a$mv$blocks)
+    pub_keys <- .component_labels(a$mv, keys)
+    het_ev <- .heterogeneity_event(a)
+
+    if (length(keys) == 1L) {
+      plan <- a$mv$structure
+      if (is.null(plan)) {
+        if (is.null(a$scale)) {
+          display <- .display(object, "tau", standardized = location_basis)
+          blocks$tau <- list(values = display$values, labels = "tau",
+                             event = a$events[, "tau"], section = "common", role = "sd")
+        }
+      } else {
+        sel <- .compact_plan_columns(a, plan, all_lbls, prefix = "", include_anchor = is.null(a$scale))
+        if (length(sel)) {
+          blk_key <- if (is.null(a$scale)) "tau" else "random_structure"
+          is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd") %in% c("share", "correlation"), logical(1L))
+          ratio_ev <- if (length(plan$axis_ids)) het_ev else .tau_positive_event(a)
+          if (any(!is_ratio)) {
+            blocks[[blk_key]] <- list(values = coordinates[, sel[!is_ratio], drop = FALSE], labels = sel[!is_ratio],
+                                      event = het_ev, section = "common", variance = TRUE, role = "sd")
+          }
+          if (any(is_ratio)) {
+            blocks[[paste0(blk_key, "_ratio")]] <- list(values = coordinates[, sel[is_ratio], drop = FALSE], labels = sel[is_ratio],
+                                                        event = ratio_ev, section = "common", variance = TRUE, role = "share")
+          }
+        }
+        if (!compact) {
+          extra <- setdiff(grep("^(tau|rho|rho_total)($|[(])", all_lbls, value = TRUE), sel)
+          if (length(extra)) {
+            blocks$derived_random <- list(values = coordinates[, extra, drop = FALSE], labels = extra,
+                                          event = het_ev, section = "common", variance = TRUE, role = "sd")
+          }
+        }
+      }
+    } else if (.is_auto_nested_multiform(a)) {
+      owners <- a$mv$component_plan$owners
+      top_labels <- .canonical_parent_names(a$mv)
+      variances <- .block_variances(a, .prediction_scales(a))
+      form_var <- do.call(cbind, lapply(seq_along(top_labels), function(f) {
+        rowSums(variances[, owners == f, drop = FALSE])
+      }))
+      alloc_top <- .allocation_measures(a, form_var, top_labels)
+      if (is.null(a$scale)) {
+        blocks$tau <- list(values = cbind(tau_total = alloc_top[["tau_total"]]), labels = "tau_total",
+                           event = het_ev, section = "common", variance = TRUE, role = "sd")
+      }
+      for (f in seq_along(top_labels)) {
+        col_f <- paste0("tau2_prop(", top_labels[f], ")")
+        blocks[[paste0("share:", top_labels[f])]] <- list(
+          values = matrix(alloc_top[[col_f]], ncol = 1L, dimnames = list(NULL, col_f)),
+          labels = col_f, event = .share_active(a, keys[owners == f], keys),
+          section = "common", variance = TRUE, role = "share",
+          gated_split = .share_has_competing_gate(a, keys[owners == f], keys)
+        )
+      }
+      for (f in seq_along(top_labels)) {
+        sub_idx <- which(owners == f)
+        if (length(sub_idx) <= 1L) next
+        sub_pub <- .nested_leaf_labels(a$mv, sub_idx, top_labels[f], public = TRUE)
+        sub_alloc <- .allocation_measures(a, variances[, sub_idx, drop = FALSE], sub_pub)
+        tot_lbl <- paste0(top_labels[f], ": tau_total")
+        blocks[[paste0("alloc_total:", top_labels[f])]] <- list(
+          values = matrix(sub_alloc[["tau_total"]], ncol = 1L, dimnames = list(NULL, tot_lbl)),
+          labels = tot_lbl,
+          event = .block_active(a, keys[sub_idx]),
+          section = "common", variance = TRUE, role = "sd"
+        )
+        for (k in seq_along(sub_idx)) {
+          scol <- paste0("tau2_prop(", sub_pub[k], ")")
+          slbl <- paste0(top_labels[f], ": ", scol)
+          blocks[[paste0("alloc_share:", top_labels[f], ":", keys[sub_idx[k]])]] <- list(
+            values = matrix(sub_alloc[[scol]], ncol = 1L, dimnames = list(NULL, slbl)),
+            labels = slbl,
+            event = .share_active(a, keys[sub_idx[k]], keys[sub_idx]),
+            section = "common", variance = TRUE, role = "share",
+            gated_split = .share_has_competing_gate(a, keys[sub_idx[k]], keys[sub_idx])
+          )
+        }
+      }
+      for (j in seq_along(keys)) {
+        plan <- .effect_plan(a, j)
+        if (is.null(plan)) next
+        pub <- pub_keys[j]
+        pref <- paste0(pub, ": ")
+        heterogeneous <- length(.sd_labels(plan)) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
+        sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = heterogeneous)
+        if (length(sel)) {
+          is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd") %in% c("share", "correlation"), logical(1L))
+          blk_ev <- .block_active(a, keys[j])
+          if (any(!is_ratio)) {
+            blocks[[paste0("block:", keys[j])]] <- list(
+              values = coordinates[, sel[!is_ratio], drop = FALSE], labels = sel[!is_ratio],
+              event = blk_ev, section = "common", variance = TRUE, role = "sd"
+            )
+          }
+          if (any(is_ratio)) {
+            ratio_ev <- if (length(plan$axis_ids)) {
+              blk_ev
+            } else if (length(a$mv$gate_paths) || length(a$mv$switches)) {
+              .tau_positive_event(a) & blk_ev
+            } else {
+              .tau_positive_event(a)
+            }
+            blocks[[paste0("block_ratio:", keys[j])]] <- list(
+              values = coordinates[, sel[is_ratio], drop = FALSE], labels = sel[is_ratio],
+              event = ratio_ev,
+              section = "common", variance = TRUE, role = "share"
+            )
+          }
+        }
+      }
+      if (!compact) {
+        existing_lbls <- unlist(lapply(blocks, `[[`, "labels"), use.names = FALSE)
+        cand_extra <- c(paste0("tau(", pub_keys, ")"),
+                        grep(": (tau|rho|rho_total)($|[(])", all_lbls, value = TRUE))
+        extra <- setdiff(intersect(cand_extra, all_lbls), existing_lbls)
+        if (length(extra)) {
+          blocks$derived_random <- list(values = coordinates[, extra, drop = FALSE], labels = extra,
+                                        event = het_ev, section = "common", variance = TRUE, role = "sd")
+        }
+      }
+    } else {
+      # Multi-block nested / separate / gated / mixed / total-scale .mv
+      if (is.null(a$scale) && "tau_total" %in% all_lbls) {
+        blocks$tau <- list(values = coordinates[, "tau_total", drop = FALSE], labels = "tau_total",
+                           event = het_ev, section = "common", variance = TRUE, role = "sd")
+      }
+      for (j in seq_along(keys)) {
+        col_j <- paste0("tau2_prop(", pub_keys[j], ")")
+        if (col_j %in% all_lbls) {
+          blocks[[paste0("share:", keys[j])]] <- list(
+            values = coordinates[, col_j, drop = FALSE], labels = col_j,
+            event = .share_active(a, keys[j], keys), section = "common", variance = TRUE, role = "share",
+            gated_split = .share_has_competing_gate(a, keys[j], keys)
+          )
+        }
+      }
+      # Append owner-qualified compact rows for any structured child block
+      for (j in seq_along(keys)) {
+        plan <- .effect_plan(a, j)
+        if (is.null(plan)) next
+        pub <- pub_keys[j]
+        pref <- paste0(pub, ": ")
+        heterogeneous <- length(.sd_labels(plan)) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
+        # For mixed cs/ar/car + intercept, tau(block) is already summarized by tau_total + tau2_prop(block);
+        # report only study: rho. For mixed us/diag/hcs/har + intercept, report study: tau_common + split + rho.
+        sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = heterogeneous)
+        if (length(sel)) {
+          is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd") %in% c("share", "correlation"), logical(1L))
+          blk_ev <- .block_active(a, keys[j])
+          if (any(!is_ratio)) {
+            blocks[[paste0("block:", keys[j])]] <- list(
+              values = coordinates[, sel[!is_ratio], drop = FALSE], labels = sel[!is_ratio],
+              event = blk_ev, section = "common", variance = TRUE, role = "sd"
+            )
+          }
+          if (any(is_ratio)) {
+            ratio_ev <- if (length(plan$axis_ids)) {
+              blk_ev
+            } else if (length(a$mv$gate_paths) || length(a$mv$switches)) {
+              .tau_positive_event(a) & blk_ev
+            } else {
+              .tau_positive_event(a)
+            }
+            blocks[[paste0("block_ratio:", keys[j])]] <- list(
+              values = coordinates[, sel[is_ratio], drop = FALSE], labels = sel[is_ratio],
+              event = ratio_ev,
+              section = "common", variance = TRUE, role = "share"
+            )
+          }
+        }
+      }
+      if (!compact) {
+        existing_lbls <- unlist(lapply(blocks, `[[`, "labels"), use.names = FALSE)
+        cand_extra <- c(paste0("tau(", pub_keys, ")"),
+                        grep(": (tau|rho|rho_total)($|[(])", all_lbls, value = TRUE))
+        extra <- setdiff(intersect(cand_extra, all_lbls), existing_lbls)
+        if (length(extra)) {
+          blocks$derived_random <- list(values = coordinates[, extra, drop = FALSE], labels = extra,
+                                        event = het_ev, section = "common", variance = TRUE, role = "sd")
+        }
+      }
     }
   }
-  if (!is.null(a$mv$structure)) {
-    coordinates <- .random_quantities(a, standardized)
-    labels <- colnames(coordinates)
-    selected <- startsWith(labels, "tau(") | startsWith(labels, "rho(") |
-      startsWith(labels,"rho_total(") | labels == "rho"
-    id <- if (is.null(a$component_scale)) "tau" else a$component_scale$roots[[1L]]$id
-    blocks$random <- list(values = coordinates[, selected, drop = FALSE], labels = labels[selected],
-                          event = a$events[, id], section = "random")
-  }
-  blocks <- .variance_summary_blocks(blocks, a, standardized)
+
   result <- c(blocks, .bias_blocks(a))
   if (!standardized && length(fallback)) attr(result, "standardized") <- fallback
   result
-}
-
-# Fitted variance shares and indexed multipliers are native model
-# quantities. Absolute SDs on a transformed predictor basis are additional
-# derived estimates, conditional on their own component event.
-.variance_summary_blocks <- function(blocks, a, standardized) {
-  if (isTRUE(a$mv$independent)) {
-    for (id in names(blocks)) {
-      if (blocks[[id]]$section != "random") next
-      blocks[[id]]$labels <- vapply(blocks[[id]]$labels, function(label) {
-        .component_coordinate(a$mv, label, public = TRUE)
-      }, "", USE.NAMES = FALSE)
-    }
-  }
-  if (!length(a$mv$blocks) || !is.null(a$scale) || !is.null(a$component_scale) ||
-      length(a$mv$switches) || length(a$mv$component_plan$gates)) return(blocks)
-  plan <- a$mv$structure
-  if (is.null(plan) && length(a$mv$blocks) == 1L) return(blocks)
-  if (.is_auto_nested_multiform(a)) {
-    owners <- a$mv$component_plan$owners
-    top_labels <- a$mv$component_names
-    if (length(top_labels) != max(owners)) top_labels <- paste("component", seq_len(max(owners)))
-    variances <- .block_variances(a, .prediction_scales(a))
-    form_var <- do.call(cbind, lapply(seq_along(top_labels), function(f) {
-      rowSums(variances[, owners == f, drop = FALSE])
-    }))
-    alloc_top <- .allocation_measures(a, form_var, top_labels)
-    top_cols <- c("tau_total", paste0("tau2_prop(", top_labels, ")"))
-    blocks$rho <- NULL
-    blocks$tau <- list(values = do.call(cbind, alloc_top[top_cols]), labels = top_cols,
-                       event = a$events[, "tau"], section = "common", variance = TRUE)
-    for (f in seq_along(top_labels)) {
-      sub_idx <- which(owners == f)
-      if (length(sub_idx) <= 1L) next
-      sub_keys <- names(a$mv$blocks)[sub_idx]
-      sub_alloc <- .allocation_measures(a, variances[, sub_idx, drop = FALSE], sub_keys)
-      sub_cols <- c("tau_total", paste0("tau2_prop(", sub_keys, ")"))
-      sub_labels <- paste0(top_labels[f], ": ", sub_cols)
-      blocks[[paste0("alloc:", top_labels[f])]] <- list(
-        values = do.call(cbind, sub_alloc[sub_cols]), labels = sub_labels,
-        event = a$events[, "tau"], section = "random", variance = TRUE
-      )
-    }
-    return(blocks)
-  }
-  coordinates <- .random_quantities(a, standardized, public = TRUE)
-  labels <- colnames(coordinates)
-  if (is.null(plan)) {
-    display <- c("tau_total", grep("^tau2_prop[(]", labels, value = TRUE))
-    blocks$rho <- NULL
-  } else {
-    indexed <- plan$type %in% c("cs","hcs","ar","har","car")
-    indicator_basis <- all(plan$Z %in% c(0, 1)) && all(rowSums(plan$Z) == 1)
-    root <- if ("tau_common" %in% labels) "tau_common" else "tau"
-    split <- if (indexed || indicator_basis) "^tau2_mult[(]" else "^tau2_prop[(]"
-    display <- c(root, grep(split, labels, value = TRUE))
-    if (length(plan$units)) {
-      if (length(.sd_labels(plan))==1L) display <- paste0("tau(",.sd_labels(plan),")")
-      display <- c(display, intersect(.exchangeable_labels(plan), labels))
-      blocks$random <- NULL
-    } else if ((indexed || indicator_basis) && !"tau" %in% names(a$model$gates)) {
-      cor_labels <- grep("^rho($|[(])", labels, value = TRUE)
-      display <- c(display, cor_labels)
-      blocks$random <- NULL
-    } else if (indexed || indicator_basis) {
-      selected <- grep("^rho($|[(])", labels, value = TRUE)
-      if (length(selected)) blocks$random <- list(values=coordinates[,selected,drop=FALSE],
-        labels=selected,event=a$events[,"tau"],section="random")
-      else blocks$random <- NULL
-    }
-  }
-  blocks$tau <- list(values=coordinates[,display,drop=FALSE],labels=display,
-                     event=a$events[,"tau"],section="common",variance=TRUE)
-  blocks
 }
 
 .bias_blocks <- function(a) {
@@ -396,26 +737,34 @@
 coef.brma <- function(object, ...) {
   .no_dots(...)
   a <- .analysis(object)
-  blocks <- .summary_blocks(object, a, FALSE)
+  blocks <- .summary_blocks(object, a, FALSE, compact = FALSE)
   result <- numeric()
   bias_added <- FALSE
   for (key in names(a$mv$gate_labels)) {
-    result[paste0("tau(",.gate_label(a$mv,key),") (inclusion)")] <- mean(a$events[,key])
+    result[paste0("tau(", .gate_label(a$mv, key), ") (inclusion)")] <- mean(a$events[, key])
   }
+  comp_root_ids <- if (!is.null(a$component_scale)) {
+    vapply(a$component_scale$roots, function(r) r$id, character(1L))
+  } else character(0)
   for (term in names(blocks)) {
     block <- blocks[[term]]
     prefix <- switch(block$section, location = "(mu) ", scale = "(log_tau) ", "")
     if (term %in% names(a$fit$model$gates) && !term %in% names(a$mv$gate_labels)) {
-      name <- if (block$section == "scale") sub("^scale:", "", term) else
-        if (!a$has_mods && term == "intercept") "mu" else term
-      result[paste0(prefix, name, " (inclusion)")] <- mean(block$event)
+      if (term %in% comp_root_ids) {
+        r_idx <- match(term, comp_root_ids)
+        result[paste0("tau(", .scale_root_label(a, a$component_scale$roots[[r_idx]]), ") (inclusion)")] <- mean(block$event)
+      } else {
+        name <- if (block$section == "scale") .scale_key_label(a, term) else
+          if (!a$has_mods && term == "intercept") "mu" else term
+        result[paste0(prefix, name, " (inclusion)")] <- mean(block$event)
+      }
     }
     if (block$section == "bias" && a$averaged && !bias_added &&
         any(a$bias$alternative) && any(!a$bias$alternative)) {
       result["bias (inclusion)"] <- mean(a$events[, "bias"])
       bias_added <- TRUE
     }
-    means <- colMeans(block$values, na.rm = block$section == "random" || isTRUE(block$variance))
+    means <- colMeans(block$values, na.rm = isTRUE(block$variance))
     means[is.nan(means)] <- NA_real_
     result <- c(result, stats::setNames(means, paste0(prefix, block$labels)))
   }
@@ -423,101 +772,297 @@ coef.brma <- function(object, ...) {
   result
 }
 
-.estimate_table <- function(blocks, probs, chain, condition, diagnostics, title) {
-  if (!length(blocks)) return(list())
+.infer_param_role <- function(label, fallback = "estimate") {
+  base <- sub("^[^()]+: ", "", as.character(label))
+  if (startsWith(base, "tau2_prop(")) return("share")
+  if (startsWith(base, "tau2_mult(") || startsWith(base, "tau_mult(")) return("multiplier")
+  if (startsWith(base, "rho") || identical(base, "rho")) return("correlation")
+  if (startsWith(base, "tau2")) return("variance")
+  if (startsWith(base, "tau") || identical(base, "exp(intercept)")) return("sd")
+  if (startsWith(base, "omega[")) return("weight")
+  fallback
+}
+
+.estimate_bt_table <- function(blocks, probs, chain, condition, diagnostics, title,
+                               id, component, footnotes = character(0)) {
+  if (!length(blocks)) return(NULL)
   labels <- unlist(lapply(blocks, function(b) b$labels), use.names = FALSE)
   if (anyDuplicated(labels)) .invalid("Several reported coefficients have the same display label.")
-  rows <- lapply(blocks, function(block) {
+
+  prob_chr <- as.character(probs)
+  row_list <- list()
+  axes_list <- list()
+  roles <- character(0)
+  terms_v <- character(0)
+  row_offset <- 0L
+  fn_list <- as.list(footnotes)
+  warn_list <- list()
+
+  for (block in blocks) {
     values <- block$values
     if (condition) values <- values[block$event, , drop = FALSE]
-    do.call(rbind, lapply(seq_len(ncol(values)), function(i) {
+    n_col <- ncol(values)
+    for (i in seq_len(n_col)) {
       x <- values[, i]
-      defined <- if (block$section == "random" || isTRUE(block$variance)) !is.na(x) else rep(TRUE, length(x))
+      defined <- if (isTRUE(block$variance)) !is.na(x) else rep(TRUE, length(x))
       if (!all(defined)) x <- x[defined]
       row <- if (length(x)) {
         c(Mean = mean(x), SD = stats::sd(x), stats::setNames(
-          stats::quantile(x, probs, names = FALSE, type = 7), as.character(probs)))
+          stats::quantile(x, probs, names = FALSE, type = 7), prob_chr))
       } else {
-        stats::setNames(rep(NA_real_, 2L + length(probs)), c("Mean", "SD", as.character(probs)))
+        stats::setNames(rep(NA_real_, 2L + length(probs)), c("Mean", "SD", prob_chr))
       }
       if (!condition && diagnostics) {
-        # The retained subsequence is not a trace on the original MCMC time grid.
-        stats <- if (all(defined)) .chain_stats(x, chain) else .chain_stats(numeric(), integer())
-        row <- c(row, stats)
+        stats_v <- if (all(defined)) .chain_stats(x, chain) else .chain_stats(numeric(), integer())
+        row <- c(row, stats_v)
       }
-      row
-    }))
-  })
-  table <- as.data.frame(do.call(rbind, unname(rows)), optional = TRUE)
-  rownames(table) <- labels
-  attr(table, "title") <- if (condition) paste("Conditional", title) else title
-  attr(table, "parameters") <- labels
-  attr(table, "intervals") <- as.character(probs)
-  if (anyNA(table$Mean)) {
-    attr(table, "warnings") <- paste("No draws satisfy the inclusion event for",
-                                      paste(labels[is.na(table$Mean)], collapse = ", "))
-  }
-  for (block in blocks) {
+      row_list[[length(row_list) + 1L]] <- row
+      decl_role <- if (is.null(block$role)) "estimate" else block$role
+      use_infer <- identical(block$section, "common") || identical(block$section, "bias") ||
+        isTRUE(block$variance) || (identical(block$section, "scale") && identical(block$term, "intercept"))
+      roles <- c(roles, if (use_infer) .infer_param_role(block$labels[i], decl_role) else decl_role)
+      terms_v <- c(terms_v, if (is.null(block$term)) NA_character_ else as.character(block$term))
+    }
+    if (!is.null(block$axes) && nrow(block$axes)) {
+      ax <- block$axes
+      ax$row <- ax$row + row_offset
+      axes_list[[length(axes_list) + 1L]] <- ax
+    }
+    row_offset <- row_offset + n_col
+
     if (!is.null(block$side)) {
-      attr(table, "footnotes") <- c(
-        attr(table, "footnotes"),
-        paste0("P-value intervals for publication bias weights omega correspond to ", block$side, " p-values.")
+      fn_list[[length(fn_list) + 1L]] <- paste0(
+        "P-value intervals for publication bias weights omega correspond to ",
+        block$side, " p-values."
       )
     }
-    if (block$section != "random" && !isTRUE(block$variance)) next
-    values <- if (condition) block$values[block$event, , drop = FALSE] else block$values
-    counts <- colSums(!is.na(values))
-    partial <- counts < nrow(values)
-    if (any(partial)) {
-      notes <- paste(block$labels[partial], "defined for", counts[partial], "of", nrow(values),
-                     "draws with both random-effect SDs positive.")
-      attr(table, "warnings") <- c(attr(table, "warnings"), notes)
+    if (condition && isTRUE(block$gated_split)) {
+      fn_list[[length(fn_list) + 1L]] <- paste0(
+        "Conditional variance proportions require the component and at least one competing component in the same split to be included."
+      )
+    }
+    if (isTRUE(block$variance)) {
+      counts <- colSums(!is.na(values))
+      partial <- counts < nrow(values)
+      if (any(partial)) {
+        for (k in which(partial)) {
+          lbl_k <- block$labels[k]
+          r_k <- .infer_param_role(lbl_k, if (is.null(block$role)) "estimate" else block$role)
+          pop_desc <- if (identical(r_k, "share")) {
+            "draws with positive total heterogeneity."
+          } else if (identical(r_k, "correlation")) {
+            "draws with both random-effect SDs positive."
+          } else {
+            "draws with positive variance."
+          }
+          warn_list[[length(warn_list) + 1L]] <- paste(
+            lbl_k, "defined for", counts[k], "of", nrow(values), pop_desc
+          )
+        }
+      }
     }
   }
-  table
+
+  mat <- do.call(rbind, row_list)
+  df <- as.data.frame(mat, stringsAsFactors = FALSE, check.names = FALSE, optional = TRUE)
+  rownames(df) <- NULL
+  if (anyNA(df$Mean)) {
+    warn_list[[length(warn_list) + 1L]] <- paste(
+      "No draws satisfy the inclusion event for",
+      paste(labels[is.na(df$Mean)], collapse = ", ")
+    )
+  }
+
+  col_specs <- list(
+    BayesTools::bt_column_spec("Mean", "Mean", type = "number"),
+    BayesTools::bt_column_spec("SD", "SD", type = "number")
+  )
+  for (k in seq_along(probs)) {
+    p_nm <- prob_chr[k]
+    col_specs[[length(col_specs) + 1L]] <- BayesTools::bt_column_spec(
+      name = p_nm, title = p_nm, type = "number",
+      overtitle = if (length(probs) >= 2L) paste0(round(100 * (max(probs) - min(probs))), "% CI") else NULL,
+      interval = list(kind = "CI", probability = probs[k]),
+      export_name = paste0("CI_", p_nm)
+    )
+  }
+  if (!condition && diagnostics) {
+    col_specs <- c(col_specs, list(
+      BayesTools::bt_column_spec("MCMC_error", "error(MCMC)", type = "mcse"),
+      BayesTools::bt_column_spec("MCMC_SD_error", "error(MCMC)/SD", type = "number"),
+      BayesTools::bt_column_spec("ESS", "ESS", type = "ess"),
+      BayesTools::bt_column_spec("R_hat", "R-hat", type = "rhat")
+    ))
+  }
+
+  rows_df <- data.frame(
+    id = paste0(id, ":", seq_along(labels)),
+    component = rep(component, length(labels)),
+    parameter = labels,
+    label = labels,
+    role = roles,
+    term = terms_v,
+    stringsAsFactors = FALSE
+  )
+  axes_df <- if (length(axes_list)) do.call(rbind, axes_list) else NULL
+  tbl_title <- if (condition) paste("Conditional", title) else title
+
+  BayesTools::bt_table(
+    id = id,
+    data = df,
+    columns = col_specs,
+    rows = rows_df,
+    title = tbl_title,
+    component = component,
+    axes = axes_df,
+    footnotes = unique(unlist(fn_list, use.names = FALSE)),
+    warnings = unique(unlist(warn_list, use.names = FALSE)),
+    metadata = list(intervals = prob_chr, conditional = isTRUE(condition))
+  )
 }
 
-# One observed state against all the others. Only the component summary
-# reports a one-opposite-draw bound when a chain visits just one side.
+# One observed state against all the others. Inclusion tables in summary()
+# and summary_models() report a one-opposite-draw bound when a chain visits
+# just one side. Computes upper log-odds via -qlogis(1 / n) and retains
+# exact count provenance (prov_num, prov_den) for outward bound rounding.
 .inclusion_row <- function(event, prior, chain, diagnostics, bounded = FALSE) {
+  n_ev <- length(event)
   p <- mean(event)
-  q <- p
   op <- NA_character_
   error <- NA_real_
-  if (bounded && (p == 0 || p == 1)) {
-    if (length(event) < 2L) {
-      q <- NA_real_
+  prov_num <- NA_real_
+  prov_den <- NA_real_
+  if (prior <= 0 || prior >= 1) {
+    log_bf <- NA_real_
+  } else if (bounded && (p == 0 || p == 1)) {
+    if (n_ev < 2L) {
+      log_bf <- NA_real_
+    } else if (p == 0) {
+      op <- "<"
+      log_bf <- stats::qlogis(1 / n_ev) - stats::qlogis(prior)
+      prov_num <- 1 - prior
+      prov_den <- (n_ev - 1) * prior
     } else {
-      op <- if (p == 0) "<" else ">"
-      q <- if (p == 0) 1 / length(event) else 1 - 1 / length(event)
+      op <- ">"
+      log_bf <- -stats::qlogis(1 / n_ev) - stats::qlogis(prior)
+      prov_num <- (n_ev - 1) * (1 - prior)
+      prov_den <- prior
     }
+  } else {
+    log_bf <- stats::qlogis(p) - stats::qlogis(prior)
   }
-  log_bf <- if (prior > 0 && prior < 1) stats::qlogis(q) - stats::qlogis(prior) else NA_real_
-  if (diagnostics && p > 0 && p < 1) {
+  if (diagnostics && prior > 0 && prior < 1 && p > 0 && p < 1) {
     error <- 100 * unname(.chain_stats(event, chain)["MCMC_error"]) / (p * (1 - p))
   }
-  list(prior = prior, posterior = p, log_bf = log_bf, error = error, bound = op)
+  list(prior = prior, posterior = p, log_bf = log_bf, error = error, bound = op,
+       prov_num = prov_num, prov_den = prov_den)
 }
 
-.inclusion_table <- function(rows, title, diagnostics, logBF = FALSE, BF01 = FALSE) {
-  if (!length(rows)) return(list())
-  column <- function(id) vapply(rows, `[[`, numeric(1L), id, USE.NAMES = FALSE)
-  odds <- column("log_bf")
-  signs <- vapply(rows, `[[`, "", "bound", USE.NAMES = FALSE)
+.inclusion_bt_table <- function(rows, title, diagnostics, id, component,
+                                logBF = FALSE, BF01 = FALSE,
+                                extra_cols = NULL, extra_specs = NULL,
+                                role = "inclusion") {
+  if (!length(rows)) return(NULL)
+  column <- function(fld) vapply(rows, `[[`, numeric(1L), fld, USE.NAMES = FALSE)
+  raw_log_bf10 <- column("log_bf")
+  odds <- if (BF01) -raw_log_bf10 else raw_log_bf10
+  signs <- vapply(rows, `[[`, character(1L), "bound", USE.NAMES = FALSE)
+  p_num <- column("prov_num")
+  p_den <- column("prov_den")
   if (BF01) {
-    odds <- -odds
-    signs <- as.character(ifelse(signs == ">", "<", ">"))
+    signs <- ifelse(is.na(signs), NA_character_, ifelse(signs == ">", "<", ">"))
+    tmp <- p_num; p_num <- p_den; p_den <- tmp
   }
-  value <- if (logBF) odds else exp(odds)
-  table <- data.frame(prior_prob = column("prior"), post_prob = column("posterior"),
-                      inclusion_BF = value, row.names = names(rows))
-  if (diagnostics) table$BF_error_percent <- column("error")
-  attr(table$inclusion_BF, "bound_operator") <- signs
-  attr(table$inclusion_BF, "logBF") <- logBF
-  attr(table$inclusion_BF, "BF01") <- BF01
-  attr(table, "title") <- title
-  attr(table, "parameters") <- rownames(table)
-  table
+  bf_val <- if (logBF) odds else exp(odds)
+  df <- data.frame(
+    prior_prob = column("prior"),
+    post_prob = column("posterior"),
+    inclusion_BF = bf_val,
+    stringsAsFactors = FALSE, check.names = FALSE
+  )
+  if (diagnostics) df$BF_error_percent <- column("error")
+
+  bf_base <- if (BF01) "Exclusion BF" else "Inclusion BF"
+  bf_title <- if (logBF) paste0("log(", bf_base, ")") else bf_base
+  bf_export <- paste0(if (logBF) "log_" else "", if (BF01) "exclusion_BF" else "inclusion_BF")
+  col_specs <- list(
+    BayesTools::bt_column_spec("prior_prob", "Prior prob.", type = "prob"),
+    BayesTools::bt_column_spec("post_prob", "Post. prob.", type = "prob"),
+    BayesTools::bt_column_spec(
+      "inclusion_BF", bf_title, type = "bf",
+      bf = list(kind = "inclusion", direction = if (BF01) "01" else "10",
+                scale = if (logBF) "log" else "linear"),
+      export_name = bf_export
+    )
+  )
+  if (diagnostics) {
+    col_specs[[length(col_specs) + 1L]] <- BayesTools::bt_column_spec(
+      "BF_error_percent",
+      if (BF01) "error%(Exclusion BF)" else "error%(Inclusion BF)",
+      type = "percent"
+    )
+  }
+  if (!is.null(extra_cols) && length(extra_cols)) {
+    df <- cbind(as.data.frame(extra_cols, stringsAsFactors = FALSE, check.names = FALSE), df)
+    col_specs <- c(extra_specs, col_specs)
+  }
+
+  row_names <- names(rows)
+  row_ids <- paste0(id, ":", seq_along(row_names))
+  rows_df <- data.frame(
+    id = row_ids,
+    component = rep(component, length(row_names)),
+    parameter = row_names,
+    label = row_names,
+    role = rep(role, length(row_names)),
+    stringsAsFactors = FALSE
+  )
+
+  # Store canonical log_bf10, bound operators, and exact count provenance in cells
+  has_meta <- !is.na(signs) | is.finite(raw_log_bf10) | is.na(bf_val)
+  cells_df <- if (any(has_meta)) {
+    idx <- which(has_meta)
+    st <- ifelse(!is.na(signs[idx]), "bounded",
+                 ifelse(is.na(bf_val[idx]), "not_applicable", "ok"))
+    data.frame(
+      row_id = row_ids[idx],
+      column = rep("inclusion_BF", length(idx)),
+      bound_operator = signs[idx],
+      status = st,
+      reason = ifelse(st == "not_applicable", "fixed_component", NA_character_),
+      log_bf10 = raw_log_bf10[idx],
+      prov_num = p_num[idx],
+      prov_den = p_den[idx],
+      stringsAsFactors = FALSE
+    )
+  } else NULL
+
+  BayesTools::bt_table(
+    id = id,
+    data = df,
+    columns = col_specs,
+    rows = rows_df,
+    title = title,
+    component = component,
+    cells = cells_df,
+    metadata = list(logBF = isTRUE(logBF), BF01 = isTRUE(BF01))
+  )
+}
+
+.is_fixed_zero_core <- function(a, key) {
+  id <- if (identical(key, "intercept")) {
+    idx <- match("intercept", a$design$terms)
+    if (!is.na(idx)) a$design$ids[idx] else "mu"
+  } else {
+    "tau"
+  }
+  law <- a$priors[[id]]
+  null_law <- a$nulls[[id]]
+  is_pt0 <- function(x) {
+    inherits(x, "bt_law") && identical(x$distribution, "point") &&
+      is.finite(x$lower) && is.finite(x$upper) && x$lower == 0 && x$upper == 0
+  }
+  !is.null(law) && is_pt0(law) && (is.null(null_law) || is_pt0(null_law))
 }
 
 .component_name <- function(key) {
@@ -542,55 +1087,190 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
     .invalid("Supply distinct, finite interval probabilities between zero and one.")
   }
 
-  component <- moderator <- scale_terms <- random_terms <- list()
+  has_scale <- !is.null(a$scale) ||
+    (!is.null(a$component_scale) && !isTRUE(a$component_scale$explicit) &&
+       any(vapply(a$component_scale$roots, function(r) isTRUE(r$targeted) && length(r$ids) > 0L, logical(1L))))
+
+  component_rows <- moderator_rows <- scale_rows <- list()
   mass <- a$fit$model$inclusion
   if (length(mass)) {
     if (!is.null(a$bias)) mass["bias"] <- sum(a$bias$prior[a$bias$alternative])
-    for (key in intersect(c("intercept", "tau", "bias", names(mass)), names(mass))) {
-      if (mass[[key]] == 0 || mass[[key]] == 1) next
-      row <- .inclusion_row(a$events[, key], mass[[key]], a$chain, diagnostics, bounded = TRUE)
+    has_random_gates <- length(a$mv$switches) > 0L || length(a$mv$gate_labels) > 0L
+    comp_root_ids <- if (!is.null(a$component_scale)) {
+      vapply(a$component_scale$roots, function(x) x$id, character(1L))
+    } else character(0)
+    # Build ordered keys: core intercept -> tau/random gates -> bias -> predictors
+    ordered_keys <- unique(c(
+      intersect("intercept", names(mass)),
+      intersect("tau", names(mass)),
+      intersect(names(a$mv$gate_labels), names(mass)),
+      intersect(comp_root_ids, names(mass)),
+      intersect("bias", names(mass)),
+      names(mass)
+    ))
+    for (key in ordered_keys) {
+      pr <- mass[[key]]
+      is_core <- a$averaged && key %in% c("intercept", "tau")
+      if (key == "tau" && has_random_gates && (pr == 0 || pr == 1)) next
+      if (is_core) {
+        # Retain fixed active nonzero core components (1.000/1.000/-/-), omit structurally zero Spike(0)
+        if (pr == 0 || .is_fixed_zero_core(a, key)) next
+      } else {
+        if (pr == 0 || pr == 1) next
+      }
+      row <- .inclusion_row(a$events[, key], pr, a$chain, diagnostics, bounded = TRUE)
       if (key %in% c("intercept", "tau", "bias")) {
-        component[[.component_name(key)]] <- row
-      } else if (key == "rho" && .has_allocation_rho(a)) {
-        component[["Heterogeneity allocation"]] <- row
-      } else if (key %in% vapply(a$component_scale$roots, function(x) x$id, "")) {
-        random_terms[[substring(key,5L)]] <- row
+        component_rows[[.component_name(key)]] <- row
+      } else if (identical(key, "rho") && .has_random_rho(a)) {
+        component_rows[["Heterogeneity Allocation"]] <- row
       } else if (key %in% names(a$mv$gate_labels)) {
-        random_terms[[.gate_label(a$mv,key)]] <- row
-      } else if (startsWith(key, "scale:")) scale_terms[[substring(key,7L)]] <- row else moderator[[key]] <- row
+        component_rows[[paste0("Heterogeneity: ", .gate_label(a$mv, key))]] <- row
+      } else if (key %in% comp_root_ids) {
+        r_idx <- match(key, comp_root_ids)
+        component_rows[[paste0("Heterogeneity: ", .scale_root_label(a, a$component_scale$roots[[r_idx]]))]] <- row
+      } else if (length(a$component_scale$roots) &&
+                 any(vapply(a$component_scale$roots, function(r) startsWith(key, r$prefix), logical(1L)))) {
+        r_hit <- which(vapply(a$component_scale$roots, function(r) startsWith(key, r$prefix), logical(1L)))[1L]
+        root <- a$component_scale$roots[[r_hit]]
+        lbl <- paste0(.scale_root_label(a, root), ": ", substring(key, nchar(root$prefix) + 1L))
+        scale_rows[[lbl]] <- row
+      } else if (startsWith(key, "scale:")) {
+        scale_rows[[substring(key, 7L)]] <- row
+      } else if (key %in% c(names(a$mv$component_plan$laws), names(a$mv$structure$laws))) {
+        next
+      } else {
+        moderator_rows[[key]] <- row
+      }
     }
   }
-  blocks <- .summary_blocks(object, a, standardized_coefficients)
-  estimates <- function(section, title, given = FALSE) {
-    if (given && !conditional) return(list())
-    keep <- vapply(blocks, function(b) b$section == section, logical(1))
-    .estimate_table(blocks[keep], probs, a$chain, given, diagnostics, title)
+
+  blocks <- .summary_blocks(object, a, standardized_coefficients, compact = TRUE)
+  common_title <- if (a$has_mods || has_scale) "Common Estimates" else "Estimates"
+  loc_title <- if (has_scale) "Location" else "Meta-Regression"
+  loc_inc_title <- if (has_scale) "Location Inclusion" else "Meta-Regression Inclusion"
+
+  scale_note_plain <- "exp(intercept) is the baseline heterogeneity SD (tau), already exponentiated. Other coefficients are changes in log(SD); exp(coefficient) is an SD multiplier."
+  scale_note_target <- "exp(intercept) is the baseline heterogeneity SD (tau) of the indicated target, already exponentiated. Other coefficients are changes in log(SD); exp(coefficient) is an SD multiplier."
+
+  build_section <- function(section, title, id, comp, given = FALSE, footnotes = character(0)) {
+    if (given && !conditional) return(NULL)
+    keep <- vapply(blocks, function(b) identical(b$section, section), logical(1L))
+    .estimate_bt_table(blocks[keep], probs, a$chain, given, diagnostics, title, id, comp, footnotes = footnotes)
   }
-  common <- if (a$has_mods) "Common Estimates" else "Estimates"
-  result <- structure(list(
-    name = .analysis_title(a),
+
+  build_scale_tables <- function(given = FALSE) {
+    if (given && !conditional) return(list())
+    sc_blocks <- Filter(function(b) identical(b$section, "scale"), blocks)
+    if (!length(sc_blocks)) return(list())
+    sc_ids <- unique(vapply(sc_blocks, function(b) {
+      if (is.null(b$scale_id)) "scale" else b$scale_id
+    }, character(1L)))
+    out <- list()
+    for (sid in sc_ids) {
+      sub <- Filter(function(b) identical(if (is.null(b$scale_id)) "scale" else b$scale_id, sid), sc_blocks)
+      tgt <- sub[[1L]]$scale_target
+      ttl <- if (is.null(tgt) || !nzchar(tgt)) "Scale" else paste0("Scale ", tgt)
+      fn <- if (is.null(tgt) || !nzchar(tgt)) scale_note_plain else scale_note_target
+      tbl_id <- if (given) paste0("conditional ", sid) else sid
+      out[[tbl_id]] <- .estimate_bt_table(sub, probs, a$chain, given, diagnostics, ttl, tbl_id, tbl_id, footnotes = fn)
+    }
+    out
+  }
+
+  tables <- list(
+    "inclusion"          = .inclusion_bt_table(component_rows, "Component Inclusion", diagnostics,
+                                               "inclusion", "inclusion", logBF, BF01),
+    "inclusion location" = .inclusion_bt_table(moderator_rows, loc_inc_title, diagnostics,
+                                               "inclusion location", "inclusion location", logBF, BF01),
+    "inclusion scale"    = .inclusion_bt_table(scale_rows, "Scale Inclusion", diagnostics,
+                                               "inclusion scale", "inclusion scale", logBF, BF01),
+    "common"             = build_section("common", common_title, "common", "common", FALSE),
+    "conditional common" = build_section("common", common_title, "conditional common", "conditional common", TRUE),
+    "location"           = build_section("location", loc_title, "location", "location", FALSE),
+    "conditional location" = build_section("location", loc_title, "conditional location", "conditional location", TRUE)
+  )
+  tables <- c(tables, build_scale_tables(FALSE), build_scale_tables(TRUE), list(
+    "bias"             = build_section("bias", "Publication Bias", "bias", "bias", FALSE),
+    "conditional bias" = build_section("bias", "Publication Bias", "conditional bias", "conditional bias", TRUE)
+  ))
+
+  note <- .report_note(blocks)
+  meta <- list(
     measure = a$measure,
-    known_v_backend = list(known_v = !is.null(a$V), known_v_parameterization = a$mv$mode,
-                           known_v_effective_backend = a$mv$backend, known_v_parameterization_requested = a$mv$mode),
-    inclusion_components = .inclusion_table(component, "Component Inclusion", diagnostics, logBF, BF01),
-    inclusion_mods = .inclusion_table(moderator, "Meta-Regression Inclusion", diagnostics, logBF, BF01),
-    inclusion_scale = .inclusion_table(scale_terms, "Scale Inclusion", diagnostics, logBF, BF01), inclusion_random = .inclusion_table(random_terms, "Random Effects Inclusion", diagnostics, logBF, BF01),
-    estimates = estimates("common", common),
-    estimates_conditional = estimates("common", common, TRUE),
-    estimates_mods = estimates("location", "Meta-Regression"),
-    estimates_mods_conditional = estimates("location", "Meta-Regression", TRUE),
-    estimates_scale = estimates("scale", "Scale Regression"), estimates_scale_conditional = estimates("scale", "Scale Regression", TRUE),
-    estimates_random = estimates("random", "Random Effects"), estimates_random_conditional = estimates("random", "Random Effects", TRUE),
-    estimates_bias = estimates("bias", "Publication Bias"),
-    estimates_bias_conditional = estimates("bias", "Publication Bias", TRUE)
-  ), class = "summary.brma")
-  attr(result, "original_scale_unavailable") <- .report_note(blocks)
+    known_v_backend = list(
+      known_v = !is.null(a$V),
+      known_v_parameterization = a$mv$mode,
+      known_v_effective_backend = a$mv$backend,
+      known_v_parameterization_requested = a$mv$mode
+    ),
+    original_scale_unavailable = note
+  )
   if (.selected(a)) {
     declarations <- lapply(Filter(function(b) b$kind == "selection", a$bias$branches), function(b) b$model)
-    result$selection_model <- if (length(unique(declarations)) == 1L) declarations[[1L]] else declarations
-    result$selection_sampling <- selection_sampler_info(fit = object)
+    meta$selection_model <- if (length(unique(declarations)) == 1L) declarations[[1L]] else declarations
+    meta$selection_sampling <- selection_sampler_info(fit = object)
   }
+
+  result <- BayesTools::bt_table_set(
+    tables = tables,
+    id = "summary.brma",
+    title = .analysis_title(a),
+    warnings = if (!is.null(note)) list(note) else list(),
+    metadata = meta
+  )
+  class(result) <- c("summary.brma", class(result))
   result
+}
+
+.summary_brma_slot <- function(x, name) {
+  tbls <- .subset2(x, "tables")
+  meta <- .subset2(x, "metadata")
+  if (name == "name") return(.subset2(x, "title"))
+  if (name %in% c("measure", "known_v_backend", "selection_model", "selection_sampling")) {
+    return(meta[[name]])
+  }
+  get_tbl <- function(id) if (id %in% names(tbls)) tbls[[id]] else list()
+  get_scale <- function(cond) {
+    pref <- if (cond) "conditional scale" else "scale"
+    hits <- names(tbls)[names(tbls) == pref | startsWith(names(tbls), paste0(pref, "/"))]
+    if (!length(hits)) return(list())
+    if (length(hits) == 1L) return(tbls[[hits[1L]]])
+    tbls[hits]
+  }
+  switch(name,
+    inclusion_components = get_tbl("inclusion"),
+    inclusion_mods = get_tbl("inclusion location"),
+    inclusion_scale = get_tbl("inclusion scale"),
+    estimates = get_tbl("common"),
+    estimates_conditional = get_tbl("conditional common"),
+    estimates_mods = get_tbl("location"),
+    estimates_mods_conditional = get_tbl("conditional location"),
+    estimates_scale = get_scale(FALSE),
+    estimates_scale_conditional = get_scale(TRUE),
+    estimates_bias = get_tbl("bias"),
+    estimates_bias_conditional = get_tbl("conditional bias"),
+    NULL
+  )
+}
+
+`$.summary.brma` <- function(x, name) {
+  if (name %in% c("schema", "version", "id", "title", "subtitle", "tables", "footnotes", "warnings", "metadata")) {
+    return(.subset2(x, name))
+  }
+  val <- .summary_brma_slot(x, name)
+  if (!is.null(val)) return(val)
+  NextMethod("$")
+}
+
+`[[.summary.brma` <- function(x, i, ...) {
+  if (...length() == 0L && is.character(i) && length(i) == 1L) {
+    if (i %in% c("schema", "version", "id", "title", "subtitle", "tables", "footnotes", "warnings", "metadata")) {
+      return(.subset2(x, i))
+    }
+    val <- .summary_brma_slot(x, i)
+    if (!is.null(val)) return(val)
+  }
+  NextMethod("[[")
 }
 
 # Model summaries are over the declared model space. In particular a
@@ -675,34 +1355,79 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
   axes <- .model_axes(a)
   hidden <- unique(c(names(a$mv$component_plan$laws), names(a$mv$structure$laws)))
   axes <- axes[!names(axes) %in% hidden]
+  # D4 (M1): filter to varying axes (> 1 declared state) inside summary_models.RoBMA()
+  # only (never inside .model_axes(), which plot_models() relies on).
+  varying <- vapply(axes, function(ax) length(ax$states) > 1L, logical(1L))
+  axes <- axes[varying]
+
+  comp_root_ids <- if (!is.null(a$component_scale)) {
+    vapply(a$component_scale$roots, function(root) root$id, character(1L))
+  } else character(0)
+
+  # Relabel declared random gates as Excluded / Included for display
+  for (key in intersect(names(axes), names(a$mv$gate_labels))) {
+    if (length(axes[[key]]$states) == 2L) {
+      axes[[key]]$labels <- c("Excluded", "Included")
+    }
+  }
+
   title <- function(key) {
     if (key %in% names(a$mv$gate_labels)) return(paste0("Random: ", .gate_label(a$mv, key)))
     if (key == "rho" && .has_allocation_rho(a)) return("Heterogeneity allocation")
-    if (startsWith(key, "scale:")) return(paste0("Scale: ", substring(key,7L)))
-    if (key %in% vapply(a$component_scale$roots, function(root) root$id, "")) {
-      return(paste0("Random: ", substring(key, 5L)))
+    if (startsWith(key, "scale:")) return(paste0("Scale: ", .scale_key_label(a, key)))
+    if (key %in% comp_root_ids) {
+      r_idx <- match(key, comp_root_ids)
+      return(paste0("Random: ", .scale_root_label(a, a$component_scale$roots[[r_idx]])))
     }
-    if (key == "tau" && length(a$mv$switches)) return("Heterogeneity slab")
+    if (key == "tau" && length(a$mv$switches)) return("Heterogeneity before exclusion")
     .component_name(key)
   }
   titles <- vapply(names(axes), title, "", USE.NAMES = FALSE)
-  result <- list(name = .analysis_title(a), type = type)
+
+  if (!length(axes)) {
+    if (type == "marginal") {
+      tables <- list()
+      fn_set <- list("All model components are fixed (no varying model axes).")
+    } else {
+      rows <- list("model 1" = .inclusion_row(rep(TRUE, nrow(a$events)), 1, a$chain, diagnostics))
+      tbl <- .inclusion_bt_table(
+        rows = rows, title = "Individual Models", diagnostics = diagnostics,
+        id = "individual models", component = "individual models", role = "model"
+      )
+      tables <- list("individual models" = tbl)
+      fn_set <- list()
+    }
+    result <- BayesTools::bt_table_set(
+      tables = tables,
+      id = "summary_models.RoBMA",
+      title = NULL,
+      footnotes = fn_set,
+      metadata = list(name = .analysis_title(a), type = type)
+    )
+    class(result) <- c("summary_models.RoBMA", class(result))
+    return(result)
+  }
+
   if (type == "marginal") {
     states <- .model_states(a)
-    tables <- lapply(names(axes), function(key) {
+    tables <- lapply(seq_along(axes), function(j) {
+      key <- names(axes)[j]
+      ttl <- titles[j]
       axis <- axes[[key]]
       rows <- lapply(seq_along(axis$states), function(i) {
-        .inclusion_row(states[, key] == axis$states[i], axis$prior[i], a$chain, diagnostics)
+        .inclusion_row(states[, key] == axis$states[i], axis$prior[i], a$chain, diagnostics, bounded = TRUE)
       })
       names(rows) <- make.unique(axis$labels)
       null <- if (key == "bias") !a$bias$alternative else if (!is.null(axis$null)) axis$null else axis$states == 1L
-      table <- .inclusion_table(rows, title(key), diagnostics)
-      table$Hypothesis <- ifelse(null, "Null", "Alternative")
-      table <- table[c("Hypothesis", setdiff(names(table), "Hypothesis"))]
-      attr(table, "title") <- title(key)
-      table
+      .inclusion_bt_table(
+        rows = rows, title = ttl, diagnostics = diagnostics,
+        id = ttl, component = ttl,
+        extra_cols = list(Hypothesis = ifelse(null, "Null", "Alternative")),
+        extra_specs = list(BayesTools::bt_column_spec("Hypothesis", "Hypothesis", type = "string")),
+        role = "model"
+      )
     })
-    result$marginal <- stats::setNames(tables, titles)
+    names(tables) <- titles
   } else {
     dimensions <- vapply(axes, function(x) length(x$states), integer(1))
     if (prod(dimensions) * length(axes) > .Machine$integer.max) {
@@ -710,12 +1435,16 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
     }
     grid <- expand.grid(unname(lapply(axes, `[[`, "states")), KEEP.OUT.ATTRS = FALSE)
     labels <- list()
+    label_specs <- list()
+    export_names <- make.unique(make.names(titles), sep = "_")
     mass <- rep(1, nrow(grid))
     for (j in seq_along(axes)) {
       axis <- axes[[j]]
       index <- match(grid[[j]], axis$states)
       mass <- mass * axis$prior[index]
-      labels[[titles[j]]] <- axis$labels[index]
+      labels[[titles[j]]] <- as.character(axis$labels[index])
+      label_specs[[j]] <- BayesTools::bt_column_spec(titles[j], titles[j], type = "string",
+                                                     export_name = export_names[j])
     }
     if (any(mass == 0)) .unsupported("Individual model probabilities below numerical range")
     groups <- .model_groups(a, names(axes))
@@ -725,61 +1454,57 @@ summary_models.RoBMA <- function(object, type = "marginal", include_mcmc_diagnos
     membership <- integer(nrow(a$events))
     for (j in seq_along(groups)) membership[groups[[j]]] <- occupied[j]
     rows <- lapply(seq_along(keys), function(i) {
-      .inclusion_row(membership == i, mass[i], a$chain, diagnostics)
+      .inclusion_row(membership == i, mass[i], a$chain, diagnostics, bounded = TRUE)
     })
     names(rows) <- paste("model", seq_along(keys))
-    table <- .inclusion_table(rows, "Individual Models", diagnostics)
-    table <- data.frame(labels, table, check.names = FALSE, row.names = names(rows))
-    attr(table, "title") <- "Individual Models"
-    result$individual <- table
+    tbl <- .inclusion_bt_table(
+      rows = rows, title = "Individual Models", diagnostics = diagnostics,
+      id = "individual models", component = "individual models",
+      extra_cols = labels, extra_specs = label_specs, role = "model"
+    )
+    tables <- list("individual models" = tbl)
   }
-  structure(result, class = "summary_models.RoBMA")
+
+  result <- BayesTools::bt_table_set(
+    tables = tables,
+    id = "summary_models.RoBMA",
+    title = NULL,
+    metadata = list(name = .analysis_title(a), type = type)
+  )
+  class(result) <- c("summary_models.RoBMA", class(result))
+  result
 }
 
-# Numeric export keeps the unrounded estimates, orientation and bound signs.
-.summary_frame <- function(tables, row.names, stringsAsFactors) {
-  .flag(stringsAsFactors, "stringsAsFactors")
-  tables <- Filter(is.data.frame, tables)
-  if (!length(tables)) return(data.frame())
-  frames <- lapply(names(tables), function(name) {
-    table <- tables[[name]]
-    prob <- match(attr(table, "intervals"), names(table))
-    if (length(prob)) names(table)[prob] <- paste0("CI_", names(table)[prob])
-    data.frame(component = name, parameter = rownames(table), table,
-               stringsAsFactors = FALSE, check.names = FALSE, row.names = NULL)
-  })
-  fields <- unique(unlist(lapply(frames, names), use.names = FALSE))
-  result <- do.call(rbind, lapply(frames, function(frame) {
-    for (missing in setdiff(fields, names(frame))) frame[[missing]] <- NA_real_
-    frame[fields]
-  }))
-  if ("inclusion_BF" %in% names(result)) {
-    signs <- unlist(lapply(tables, function(tb) {
-      bound <- attr(tb$inclusion_BF, "bound_operator")
-      if (is.null(bound)) rep(NA_character_, nrow(tb)) else bound
-    }), use.names = FALSE)
-    attr(result$inclusion_BF, "bound_operator") <- signs
+`$.summary_models.RoBMA` <- function(x, name) {
+  if (name %in% c("schema", "version", "id", "title", "subtitle", "tables", "footnotes", "warnings", "metadata")) {
+    return(.subset2(x, name))
   }
-  rownames(result) <- row.names
-  if (stringsAsFactors) {
-    for (id in names(result)) if (is.character(result[[id]])) result[[id]] <- factor(result[[id]])
+  meta <- .subset2(x, "metadata")
+  tbls <- .subset2(x, "tables")
+  if (name == "name") return(meta$name)
+  if (name == "type") return(meta$type)
+  if (name == "individual") return(if (identical(meta$type, "individual")) tbls[["individual models"]] else NULL)
+  if (name == "marginal") return(if (identical(meta$type, "marginal")) tbls else NULL)
+  NextMethod("$")
+}
+
+`[[.summary_models.RoBMA` <- function(x, i, ...) {
+  if (...length() == 0L && is.character(i) && length(i) == 1L) {
+    if (i %in% c("name", "type", "individual", "marginal")) return(`$.summary_models.RoBMA`(x, i))
   }
-  result
+  NextMethod("[[")
 }
 
 as.data.frame.summary.brma <- function(x, row.names = NULL, optional = FALSE,
                                        stringsAsFactors = FALSE, ...) {
   .no_dots(...)
   .flag(optional, "optional")
-  tables <- list(inclusion = x$inclusion_components, "inclusion location" = x$inclusion_mods,
-                 "inclusion scale" = x$inclusion_scale, "inclusion random" = x$inclusion_random,
-                 common = x$estimates, "conditional common" = x$estimates_conditional,
-                 scale = x$estimates_scale, "conditional scale" = x$estimates_scale_conditional,
-                 random = x$estimates_random, "conditional random" = x$estimates_random_conditional,
-                 location = x$estimates_mods, "conditional location" = x$estimates_mods_conditional,
-                 bias = x$estimates_bias, "conditional bias" = x$estimates_bias_conditional)
-  result <- .summary_frame(tables, row.names, stringsAsFactors)
-  note <- attr(x, "original_scale_unavailable", exact = TRUE)
+  .flag(stringsAsFactors, "stringsAsFactors")
+  result <- NextMethod("as.data.frame")
+  if (stringsAsFactors) {
+    for (id in names(result)) if (is.character(result[[id]])) result[[id]] <- factor(result[[id]])
+  }
+  note <- x$metadata$original_scale_unavailable
   if (!is.null(note)) {
     attr(result, "original_scale_unavailable") <- note
     warning(warningCondition(note, class = "RoBMA_original_scale_unavailable", call = NULL))
@@ -796,11 +1521,16 @@ as.data.frame.summary_models.RoBMA <- function(x, row.names = NULL, optional = F
                                                stringsAsFactors = FALSE, ...) {
   .no_dots(...)
   .flag(optional, "optional")
-  tables <- if (x$type == "individual") list("individual models" = x$individual) else x$marginal
-  .summary_frame(tables, row.names, stringsAsFactors)
+  .flag(stringsAsFactors, "stringsAsFactors")
+  result <- NextMethod("as.data.frame")
+  if (stringsAsFactors) {
+    for (id in names(result)) if (is.character(result[[id]])) result[[id]] <- factor(result[[id]])
+  }
+  result
 }
 
-.validate_digits <- function(digits) {
+.validate_digits <- function(digits, allow_null = FALSE) {
+  if (is.null(digits) && isTRUE(allow_null)) return(NULL)
   if (!is.numeric(digits) || length(digits) != 1L || !is.finite(digits) ||
       digits != floor(digits) || digits < 0 || digits > 50) {
     .invalid("Supply an integer digits count between 0 and 50.")
@@ -808,7 +1538,7 @@ as.data.frame.summary_models.RoBMA <- function(x, row.names = NULL, optional = F
   as.integer(digits)
 }
 
-.fmt_bf_values <- function(values, bound = NULL, digits = 3L, scientific = TRUE, log = FALSE, na = "-") {
+.fmt_bf_values <- function(values, bound = NULL, digits = NULL, scientific = TRUE, log = FALSE, na = "-") {
   BayesTools::bt_format_bf(values, digits = digits, scientific = scientific, log = log,
                            bound = bound, na = na)
 }
@@ -848,78 +1578,24 @@ as.data.frame.summary_models.RoBMA <- function(x, row.names = NULL, optional = F
   ifelse(is.na(val), na, formatC(vr, format = "f", digits = digits))
 }
 
-.format_robma_table <- function(table, digits = 3L, rename = TRUE, bf_inclusion = TRUE,
-                                scientific = TRUE, na = "-") {
+.format_plain_df <- function(df, digits = 3L, na = "-") {
   digits <- .validate_digits(digits)
-  .flag(scientific, "scientific")
-  if (!is.character(na) || length(na) != 1L || is.na(na)) {
-    .invalid("Supply one character string for na.print.")
-  }
-  out <- table
-  cols <- names(out)
-  new_names <- cols
-  bf_excl <- ("inclusion_BF" %in% cols && isTRUE(attr(out[["inclusion_BF"]], "BF01", exact = TRUE))) ||
-    any(c("BF01", "log_BF01") %in% cols)
-  for (i in seq_along(cols)) {
-    nm <- cols[i]
-    val <- out[[i]]
-    if (nm %in% c("inclusion_BF", "BF", "BF10", "BF01", "log_BF10", "log_BF01")) {
-      bound <- attr(val, "bound_operator", exact = TRUE)
-      is_log <- nm %in% c("log_BF10", "log_BF01") ||
-        (nm == "inclusion_BF" && isTRUE(attr(val, "logBF", exact = TRUE)))
-      if (is.numeric(val)) {
-        out[[i]] <- .fmt_bf_values(val, bound, digits = digits, scientific = scientific,
-                                   log = is_log, na = na)
-      }
-      if (rename && nm == "inclusion_BF") {
-        new_names[i] <- paste0(if (isTRUE(attr(val, "logBF", exact = TRUE))) "Log ",
-                               if (isTRUE(attr(val, "BF01", exact = TRUE))) "Exclusion BF" else "Inclusion BF")
-      } else if (rename && bf_inclusion && nm == "BF10") {
-        new_names[i] <- "Inclusion BF"
-      } else if (rename && bf_inclusion && nm == "BF01") {
-        new_names[i] <- "Exclusion BF"
-      } else if (rename && bf_inclusion && nm == "log_BF10") {
-        new_names[i] <- "Log Inclusion BF"
-      } else if (rename && bf_inclusion && nm == "log_BF01") {
-        new_names[i] <- "Log Exclusion BF"
-      } else if (rename && !bf_inclusion && nm == "log_BF10") {
-        new_names[i] <- "log(BF10)"
-      } else if (rename && !bf_inclusion && nm == "log_BF01") {
-        new_names[i] <- "log(BF01)"
-      }
-      next
-    }
-    if (!is.numeric(val)) {
-      if (is.character(val) || is.factor(val)) {
-        ch <- as.character(val)
-        ch[is.na(ch)] <- na
-        out[[i]] <- ch
-      }
-      next
-    }
-    if (nm == "ESS" || is.integer(val)) {
-      out[[i]] <- ifelse(is.na(val), na, format(round(val), trim = TRUE, scientific = FALSE))
-    } else if (nm == "MCMC_error") {
-      mc_digits <- min(50L, digits + 2L)
-      out[[i]] <- .format_numeric_vec(val, digits = mc_digits, na = na)
-    } else {
-      out[[i]] <- .format_numeric_vec(val, digits = digits, na = na)
-    }
-    if (rename) {
-      new_names[i] <- switch(nm,
-        prior_prob = "Prior prob.",
-        post_prob = "Post. prob.",
-        BF_error_percent = if (bf_excl) "error%(Exclusion BF)" else "error%(Inclusion BF)",
-        BF_error = "error%(BF)",
-        MCMC_error = "error(MCMC)",
-        MCMC_SD_error = "error(MCMC)/SD",
-        R_hat = "R-hat",
-        nm
-      )
-    }
-  }
-  names(out) <- new_names
-  out
+  n <- nrow(df)
+  clean <- as.data.frame(lapply(df, function(v) {
+    if (is.integer(v)) { attributes(v) <- NULL; v }
+    else if (is.numeric(v)) { attributes(v) <- NULL; v }
+    else as.character(v)
+  }), stringsAsFactors = FALSE, check.names = FALSE, optional = TRUE)
+  cols <- lapply(names(clean), function(nm) {
+    v <- clean[[nm]]
+    tp <- if (is.integer(v)) "integer" else if (is.numeric(v)) "number" else "string"
+    BayesTools::bt_column_spec(nm, nm, type = tp)
+  })
+  rn <- rownames(df)
+  if (is.null(rn) || length(rn) != n) rn <- as.character(seq_len(n))
+  rows_df <- data.frame(id = paste0("r", seq_len(n)), parameter = rn, label = rn, stringsAsFactors = FALSE)
+  tbl <- BayesTools::bt_table("plain", clean, cols, rows_df)
+  BayesTools::bt_format_table(tbl, digits = digits, na = na)
 }
 
 .print_formatted_table <- function(display, default_row_names = TRUE, dots = list()) {
@@ -931,48 +1607,37 @@ as.data.frame.summary_models.RoBMA <- function(x, row.names = NULL, optional = F
   do.call(print, c(list(display), dots))
 }
 
-.print_estimates <- function(table, digits = 3L, scientific = TRUE, dots = list()) {
-  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
-  cat("\n", attr(table, "title"), "\n", sep = "")
-  display <- .format_robma_table(table, digits = digits, rename = TRUE,
-                                 scientific = scientific, na = na_str)
-  .print_formatted_table(display, default_row_names = TRUE, dots = dots)
-  footnotes <- attr(table, "footnotes", exact = TRUE)
-  if (length(footnotes)) cat(footnotes, sep = "\n")
-  notes <- attr(table, "warnings")
-  if (length(notes)) cat(notes, sep = "\n")
-}
-
 .summary_brma_args <- c("probs", "include_mcmc_diagnostics", "standardized_coefficients",
                         "conditional", "logBF", "BF01")
 .summary_models_args <- c("type", "include_mcmc_diagnostics")
 
-print.summary.brma <- function(x, digits = 3L, scientific = TRUE, ...) {
-  digits <- .validate_digits(digits)
+print.summary.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
+  digits <- .validate_digits(digits, allow_null = TRUE)
   .flag(scientific, "scientific")
   dots <- .check_print_dots(list(...), summary_args = .summary_brma_args)
-  cat(x$name, "\n", sep = "")
-  measure_label <- .measure_display_name(x$measure)
-  if (!is.null(measure_label)) cat("Effect-size measure: ", measure_label, "\n", sep = "")
-  note <- attr(x, "original_scale_unavailable", exact = TRUE)
-  if (!is.null(note)) cat(note, "\n", sep = "")
-  for (table in Filter(function(el) is.data.frame(el) && !is.null(attr(el, "title", exact = TRUE)), x)) {
-    .print_estimates(table, digits = digits, scientific = scientific, dots = dots)
-  }
+  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
+  dots$na.print <- NULL
+  cat("\n")
+  printer <- utils::getS3method("print", "bt_table_set")
+  do.call(printer, c(list(x, digits = digits, scientific = scientific, na.print = na_str), dots))
+  cat("\n")
   invisible(x)
 }
 
-print.summary_models.RoBMA <- function(x, digits = 3L, scientific = TRUE, ...) {
-  digits <- .validate_digits(digits)
+print.summary_models.RoBMA <- function(x, digits = NULL, scientific = TRUE, ...) {
+  digits <- .validate_digits(digits, allow_null = TRUE)
   .flag(scientific, "scientific")
   dots <- .check_print_dots(list(...), summary_args = .summary_models_args)
-  tables <- if (x$type == "individual") list(x$individual) else x$marginal
-  for (table in tables) .print_estimates(table, digits = digits, scientific = scientific, dots = dots)
+  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
+  dots$na.print <- NULL
+  cat("\n")
+  printer <- utils::getS3method("print", "bt_table_set")
+  do.call(printer, c(list(x, digits = digits, scientific = scientific, na.print = na_str), dots))
   invisible(x)
 }
 
-print.brma <- function(x, digits = 3L, scientific = TRUE, ...) {
-  digits <- .validate_digits(digits)
+print.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
+  digits <- .validate_digits(digits, allow_null = TRUE)
   .flag(scientific, "scientific")
   dots <- .check_print_dots(list(...), summary_args = .summary_brma_args)
   do.call(print, c(list(summary(x), digits = digits, scientific = scientific), dots))
@@ -1009,7 +1674,9 @@ print.brma <- function(x, digits = 3L, scientific = TRUE, ...) {
       vals <- Z %*% t(map)
       labels <- rownames(map)
     }
-    blocks[[key]] <- list(values=vals, labels=labels, event=a$events[,key], section="scale")
+    blocks[[key]] <- list(values = vals, labels = labels, event = a$events[, key],
+                          section = "scale", term = term, role = if (term == "intercept") "sd" else "coefficient",
+                          axes = if (term != "intercept") .block_axes_meta(design, term) else NULL)
   }
   blocks
 }

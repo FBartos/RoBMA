@@ -121,7 +121,7 @@ test_that("a nested variance split shares one SD unless an individual block is t
   separate <- brma.mv(yi = y, V = diag(.04, 9L), data = d, measure = "SMD", random = ~1 | id/obs,
                       scale = list(obs = ~x), prior_heterogeneity = prior("point", list(.2)),
                       only_priors = TRUE)
-  expect_equal(names(.analysis(separate, allow_prior = TRUE)$component_scale$roots), c("obs_id", "id"))
+  expect_equal(names(.analysis(separate, allow_prior = TRUE)$component_scale$roots), c("id_obs", "id"))
   expect_error(BMA.mv(yi = y, V = diag(.04, 9L), data = d, measure = "SMD", random = ~1 | id/obs,
                       scale = list(obs = ~x), only_priors = TRUE), "nested blocks")
 })

@@ -199,9 +199,10 @@ test_that("Astra review regressions stay fixed across print methods, zplot vecto
   gg_spike <- ggplot2::ggplot_build(draw_plot(pure_sub, "ggplot"))$data[[1L]]
   expect_equal(gg_spike$yend, 1)
 
-  # 6. Traceplot title matches original-unit slope prior
+  # 6. Traceplot title uses coefficient name (not prior distribution formula)
   tr_x <- prepare_plot(fit_single, "diagnostic", "x")
-  expect_true(grepl("\\* Normal", tr_x$payload$main_default))
+  expect_identical(tr_x$payload$main_default, "x")
+  expect_equal(min(tr_x$payload$values$x), 1)
 
   # 7. Per-device state & par(yaxs = "i") live overlay
   grDevices::pdf(NULL)
@@ -251,8 +252,8 @@ test_that("Astra Round-2 regressions stay fixed across BFs, selectors, uniform/e
   for (cfg in list(
     list(BF01 = FALSE, logBF = FALSE, col = "BF10", hdr = "BF10"),
     list(BF01 = TRUE,  logBF = FALSE, col = "BF01", hdr = "BF01"),
-    list(BF01 = FALSE, logBF = TRUE,  col = "log_BF10", hdr = "log(BF10)"),
-    list(BF01 = TRUE,  logBF = TRUE,  col = "log_BF01", hdr = "log(BF01)")
+    list(BF01 = FALSE, logBF = TRUE,  col = "logBF10", hdr = "log(BF10)"),
+    list(BF01 = TRUE,  logBF = TRUE,  col = "logBF01", hdr = "log(BF01)")
   )) {
     hq <- hypothesis(fit_mod, "mu > 0", BF01 = cfg$BF01, logBF = cfg$logBF)
     sub_txt <- capture.output(print(hq[cfg$col]))
@@ -268,7 +269,7 @@ test_that("Astra Round-2 regressions stay fixed across BFs, selectors, uniform/e
   expect_identical(summary(mm_num)$parameter, "x[0SD]")
   h_num <- suppressWarnings(hypothesis(mm_num, "x[27.5] = 0"))
   h_sd <- suppressWarnings(hypothesis(mm_num, "x[0SD] = 0"))
-  expect_equal(h_num$BF10, h_sd$BF10, tolerance = 1e-12)
+  expect_equal(h_num$BF, h_sd$BF, tolerance = 1e-12)
   expect_error(marginal_means(fit_mod, parameter = "x", levels = c("27.5", "0SD"), bf = FALSE),
                class = "RoBMA_input_error")
 
@@ -283,9 +284,9 @@ test_that("Astra Round-2 regressions stay fixed across BFs, selectors, uniform/e
   expect_false(grepl("\\[", paste(capture.output(print_prior(u_full)), collapse = " ")))
   expect_false(isTRUE(prepare_plot(u_full, "prior")$payload$display$truncated))
   e_full <- prior("exp", list(2))
-  expect_output(print_prior(e_full), "Exp\\(2\\)")
+  expect_output(print_prior(e_full), "Exponential\\(2\\)")
   expect_false(grepl("\\[", paste(capture.output(print_prior(e_full)), collapse = " ")))
-  expect_identical(prepare_plot(e_full, "prior")$payload$display$family, "Exp")
+  expect_identical(prepare_plot(e_full, "prior")$payload$display$family, "Exponential")
   expect_false(isTRUE(prepare_plot(e_full, "prior")$payload$display$truncated))
 
   # P2-5: Pure-spike structural cell overlays match unit probability scale in both base and ggplot
@@ -492,13 +493,18 @@ test_that("printing standardizes digits, scientific BFs, '-' for NA, measure hea
     seed = 103L, silent = TRUE, convergence_checks = NULL
   )
 
-  # 1. Effect-size measure header shown for known measures and omitted for GEN
+  # 1. Summary header omits Effect-size measure line and keeps leading/trailing blank padding
   rr_txt <- capture.output(print(summary(fit_rr)))
-  expect_true(any(grepl("^Effect-size measure: log RR$", rr_txt)))
-  expect_false(any(grepl(" $", rr_txt[1L])))
+  expect_identical(rr_txt[1L], "")
+  expect_identical(rr_txt[length(rr_txt)], "")
+  expect_false(any(grepl("^Effect-size measure:", rr_txt)))
   z_txt <- capture.output(print(summary(fit_robma, conditional = TRUE)))
-  expect_true(any(grepl("^Effect-size measure: Fisher's z$", z_txt)))
+  expect_identical(z_txt[1L], "")
+  expect_identical(z_txt[length(z_txt)], "")
+  expect_false(any(grepl("^Effect-size measure:", z_txt)))
   gen_txt <- capture.output(print(summary(fit_gen)))
+  expect_identical(gen_txt[1L], "")
+  expect_identical(gen_txt[length(gen_txt)], "")
   expect_false(any(grepl("^Effect-size measure:", gen_txt)))
 
   # 2. Keep omega footnote on both Publication Bias and Conditional Publication Bias
@@ -519,14 +525,32 @@ test_that("printing standardizes digits, scientific BFs, '-' for NA, measure hea
   sm_mod_d4 <- capture.output(print(summary_models(fit_robma), digits = 4L, scientific = FALSE))
   expect_true(any(grepl("[0-9]+\\.[0-9]{4}", sm_mod_d4)))
 
-  # 5. Scientific BF formatting (1.xxx x 10^k) and scientific = FALSE toggle on summary/hypothesis/marginal/bf
+  # 5. Adaptive Mode B @ 0.1 + scientific BF formatting & scientific = FALSE toggle on bt_table
   s_mock <- summary(fit_robma)
-  s_mock$inclusion_components$inclusion_BF[1L] <- 1523000
-  s_mock$inclusion_components$inclusion_BF[2L] <- 0.0001523
-  attr(s_mock$inclusion_components$inclusion_BF, "bound_operator") <- c(">", NA_character_, NA_character_)
-  s_sci <- capture.output(print(s_mock, digits = 3L, scientific = TRUE))
+  inc_tbl <- s_mock$tables[["inclusion"]]
+  inc_data <- inc_tbl$data
+  inc_data$inclusion_BF[1L] <- 1523000
+  inc_data$inclusion_BF[2L] <- 0.0001523
+  inc_cells <- inc_tbl$cells
+  r1_id <- inc_tbl$rows$id[1L]
+  r2_id <- inc_tbl$rows$id[2L]
+  inc_cells <- inc_cells[!inc_cells$row_id %in% c(r1_id, r2_id), , drop = FALSE]
+  inc_cells <- rbind(inc_cells, data.frame(
+    row_id = c(r1_id, r2_id), column = c("inclusion_BF", "inclusion_BF"),
+    bound_operator = c(">", NA_character_), status = c("bounded", "ok"),
+    reason = c(NA_character_, NA_character_),
+    log_bf10 = c(log(1523000), log(0.0001523)),
+    prov_num = c(NA_real_, NA_real_), prov_den = c(NA_real_, NA_real_),
+    stringsAsFactors = FALSE
+  ))
+  s_mock$tables[["inclusion"]] <- BayesTools::bt_table(
+    id = inc_tbl$id, data = inc_data, columns = inc_tbl$columns, rows = inc_tbl$rows,
+    title = inc_tbl$title, component = inc_tbl$component, cells = inc_cells,
+    metadata = inc_tbl$metadata
+  )
+  s_sci <- capture.output(print(s_mock, scientific = TRUE))
   expect_true(any(grepl(">1\\.523 x 10\\^6", s_sci)))
-  expect_true(any(grepl("1\\.523 x 10\\^-4", s_sci)))
+  expect_true(any(grepl("1/6566", s_sci, fixed = TRUE)))
   s_d2 <- capture.output(print(s_mock, digits = 2L, scientific = TRUE))
   expect_true(any(grepl(">1\\.52 x 10\\^6", s_d2)))
   s_fix <- capture.output(print(s_mock, digits = 3L, scientific = FALSE))

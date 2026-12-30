@@ -1,27 +1,19 @@
-mu_intercept:
-  alternative:
-    (1/2) * Normal(0, 0.71)
-  null:
-    (1/2) * Spike(0)
-bias:
-  alternative:
-    (0.08/2) * omega[two-sided: .05] ~ CumDirichlet(1, 1)
-    (0.08/2) * omega[two-sided: .05, .1] ~ CumDirichlet(1, 1, 1)
-    (0.08/2) * omega[one-sided: .05] ~ CumDirichlet(1, 1)
-    (0.08/2) * omega[one-sided: .025, .05] ~ CumDirichlet(1, 1, 1)
-    (0.08/2) * omega[one-sided: .05, .5] ~ CumDirichlet(1, 1, 1)
-    (0.08/2) * omega[one-sided: .025, .05, .5] ~ CumDirichlet(1, 1, 1, 1)
-    (0.25/2) * PET ~ Cauchy(0, 1)[0, Inf]
-    (0.25/2) * PEESE ~ Cauchy(0, 5)[0, Inf]
-  null:
-    (1/2) * None
+mu: (1/2) Spike(0) + (1/2) Normal(0, 0.71)
 random:
   allocation: heterogeneity
-    sigma_total ~ Normal(0, 0.35)[0, Inf]
-    p_component_1 ~ Spike(0.5)
-    I_component_1 ~ Bernoulli(p_component_1)
-    sigma_component_1 = sigma_total * I_component_1
-  allocation: component_1_split
+    tau_total ~ (1/2) Spike(0) + (1/2) Normal(0, 0.35)[0, Inf]
     w ~ Dirichlet(1, 1)
-    sigma_esid_study = sigma_component_1 * sqrt(w[1])
-    sigma_study = sigma_component_1 * sqrt(w[2])
+    tau(study:esid) = tau_total * sqrt(w[1])
+    tau(study) = tau_total * sqrt(w[2])
+bias:
+  null:
+    (1/2) None
+  alternative:
+    (1/24) two-sided weights (0.05): omega ~ CumDirichlet(1, 1)
+    (1/24) two-sided weights (0.05, 0.1): omega ~ CumDirichlet(1, 1, 1)
+    (1/24) one-sided weights (0.05): omega ~ CumDirichlet(1, 1)
+    (1/24) one-sided weights (0.025, 0.05): omega ~ CumDirichlet(1, 1, 1)
+    (1/24) one-sided weights (0.05, 0.5): omega ~ CumDirichlet(1, 1, 1)
+    (1/24) one-sided weights (0.025, 0.05, 0.5): omega ~ CumDirichlet(1, 1, 1, 1)
+    (1/8) PET: Cauchy(0, 1)[0, Inf]
+    (1/8) PEESE: Cauchy(0, 5)[0, Inf]

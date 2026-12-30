@@ -131,9 +131,14 @@ test_that("a replicated estimate integrates conditional variability before addin
   expect_error(prepare_plot(z, "zplot_lines", integration_control = list()), class = "RoBMA_plot_data_error")
   expect_error(prepare_plot(z, "zplot", dots_fit = list(integration_control = NULL)), class = "RoBMA_plot_data_error")
   expect_error(as_zplot(fit, conditioning_depth = "cluster"))
+  expect_error(
+    prepare_plot(z, "zplot", plot_ci = FALSE, plot_extrapolation = TRUE,
+                 dots_fit = list(color = "red", col = "orange")),
+    class = "RoBMA_plot_data_error"
+  )
   style <- prepare_plot(z, "zplot", plot_ci = FALSE, plot_extrapolation = TRUE,
-                        dots_fit = list(color = "red", col = "orange", lty = 5, linetype = 2, lwd = 2),
-                        dots_extrapolation = list(col = "blue", lty = 3, lwd = 3))
+                        dots_fit = list(color = "red", linetype = 2, lwd = 2),
+                        dots_extrapolation = list(col = "blue", lty = 3, linewidth = 3))
   chart <- draw_plot(style, "ggplot", color = "purple", linewidth = .5)
   layers <- ggplot2::ggplot_build(chart)$data
   expect_identical(unique(layers[[2L]]$colour), "red")

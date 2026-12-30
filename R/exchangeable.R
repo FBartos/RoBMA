@@ -49,6 +49,42 @@
   if (is.null(plan$sd_index)) seq_along(plan$labels) else which(!duplicated(plan$sd_index))
 }
 
+# Rotations of the coefficients of one term with these contrasts represent
+# the same SD.
+.one_sd_term <- function(plan) {
+  term <- unique(plan$design$terms)
+  plan$type == "id" && length(term) == 1L && any(plan$design$term_contrast[[term]] %in% c("meandif", "orthonormal"))
+}
+
+.units_differ <- function(basis, columns) {
+  multiple <- abs(diag(basis))[columns]
+  any(abs(multiple - multiple[1L]) > 1e-8 * multiple[1L])
+}
+
+# A level deviation adds the coefficients of a unit, which needs one scale.
+.pair_units_differ <- function(basis, pair) {
+  !pair$total && (.units_differ(basis, pair$left) || .units_differ(basis, pair$right))
+}
+
+# The columns that share the SD of a column
+.sd_group <- function(plan, column) {
+  if (.one_sd_term(plan)) return(seq_along(plan$labels))
+  for (unit in plan$units) if (column %in% unit$columns) return(unit$columns)
+  column
+}
+
+# The column that represents an SD in original units. Its coefficients can
+# have different units, as the columns of poly(x, 2, raw = TRUE).
+.sd_column <- function(plan, position) {
+  column <- .sd_columns(plan)[position]
+  group <- if (is.na(column)) column else .sd_group(plan, column)
+  if (length(group) == 1L) return(column)
+  if (.units_differ(.random_basis(plan$design), group)) {
+    .unsupported("One SD in original units for coefficients with different units")
+  }
+  column
+}
+
 # A correlation with an exchangeable unit is meaningful for a level
 # deviation or for the whole subspace, never for a chosen basis vector.
 .exchangeable_pairs <- function(plan) {
@@ -113,6 +149,7 @@
     if (any(rowSums(basis[c(pair$left,pair$right),,drop=FALSE]!=0)!=1L)) {
       .density_stop("The requested correlation mixes random axes. Use standardized_coefficients = TRUE.", kind="method")
     }
+    if (.pair_units_differ(basis, pair)) .unsupported("A correlation in original units of coefficients with different units")
   }
   p <- length(plan$labels)
   k <- length(pair$right)

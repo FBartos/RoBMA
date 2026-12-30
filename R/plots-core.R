@@ -85,10 +85,11 @@ galbraith.brma <- function(x, ...) radial(x, ...)
   }, numeric(length(probs))), nrow = length(probs))
 }
 
-.chart_styles <- c("col", "pch", "bg", "cex", "size", "las", "bty", "main", "lwd", "lty", "shade",
+.chart_styles <- c("col", "color", "colour", "pch", "shape", "bg", "fill", "cex", "size",
+                   "las", "bty", "main", "lwd", "linewidth", "lty", "linetype", "alpha", "shade",
                    "colref", "back", "col.line", "col.refline", "col.envelope", "lcol", "col.ci",
                    "col.pi", "col.si", "alpha.ci", "alpha.pi", "alpha.si", "jitter", "box.width",
-                   "cex.axis", "cex.lab", "cex.main", "theme")
+                   "cex.axis", "cex.lab", "cex.main", "theme", .robma_base_plot_params)
 
 .chart_live <- function(object, kind, matched, frame, dots) {
   names <- setdiff(names(as.list(matched)[-1L]), c("x", "y", "plot_type", "...", "as_data"))

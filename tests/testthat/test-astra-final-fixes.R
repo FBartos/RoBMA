@@ -336,7 +336,7 @@ test_that("R2 P2.2: qCMDE zero-endpoint Bayes factors stay unbiased for singular
     )
     h <- suppressWarnings(hypothesis(fit, "study: tau(x) = 0", density_method = "qCMDE",
                     include_densities = TRUE, standardized_coefficients = TRUE))
-    dg <- attr(h, "density_diagnostics")
+    dg <- density_diagnostics(h)
     expect_lt(dg$normalization_relative_error, 1e-6)
     expect_lt(abs(as.data.frame(h)$BF10 - bf_exact), 0.025)
   }
@@ -597,20 +597,20 @@ test_that("R5 P1.1, P2.1 & P2.2: logical complements, bounded Beta roots across 
   h_not_gt <- hypothesis(fit_norm, "!(mu > 0.5)", include_probabilities = TRUE)
   expect_equal(h_le$prior_prob_alt + h_le$prior_prob_null, 1, tolerance = 1e-12)
   expect_equal(h_not_gt$prior_prob_alt + h_not_gt$prior_prob_null, 1, tolerance = 1e-12)
-  expect_equal(h_not_gt$BF10, h_le$BF10, tolerance = 1e-12)
+  expect_equal(h_not_gt$BF, h_le$BF, tolerance = 1e-12)
 
   h_iv <- hypothesis(fit_norm, "0.4 < mu < 0.6", include_probabilities = TRUE)
   h_and1 <- hypothesis(fit_norm, "mu > 0.4 & mu < 0.6", include_probabilities = TRUE)
   h_and2 <- hypothesis(fit_norm, "mu < 0.6 & mu > 0.4", include_probabilities = TRUE)
   expect_equal(h_and1$prior_prob_alt + h_and1$prior_prob_null, 1, tolerance = 1e-12)
-  expect_equal(h_and1$BF10, h_iv$BF10, tolerance = 1e-12)
-  expect_equal(h_and2$BF10, h_iv$BF10, tolerance = 1e-12)
+  expect_equal(h_and1$BF, h_iv$BF, tolerance = 1e-12)
+  expect_equal(h_and2$BF, h_iv$BF, tolerance = 1e-12)
 
   h_or1 <- hypothesis(fit_norm, "mu < 0.4 | mu > 0.6", include_probabilities = TRUE)
   h_or2 <- hypothesis(fit_norm, "mu > 0.6 | mu < 0.4", include_probabilities = TRUE)
   expect_equal(h_or1$prior_prob_alt + h_or1$prior_prob_null, 1, tolerance = 1e-12)
-  expect_equal(h_or1$BF10, h_or2$BF10, tolerance = 1e-12)
-  expect_equal(h_or1$BF10 * h_iv$BF10, 1, tolerance = 1e-10)
+  expect_equal(h_or1$BF, h_or2$BF, tolerance = 1e-12)
+  expect_equal(h_or1$BF * h_iv$BF, 1, tolerance = 1e-10)
 
   # R5 P1.1B: logical negation and two-sided interval preserve 1e-20 upper-tail probabilities
   n_s <- 60L
@@ -634,9 +634,9 @@ test_that("R5 P1.1, P2.1 & P2.2: logical complements, bounded Beta roots across 
   h_not_gt1 <- hypothesis(fit_tail, "!(study: tau(x) > 1)", include_probabilities = TRUE, standardized_coefficients = TRUE)
   h_not_le1 <- hypothesis(fit_tail, "!(study: tau(x) <= 1)", include_probabilities = TRUE, standardized_coefficients = TRUE)
   h_iv1 <- hypothesis(fit_tail, "1 < study: tau(x) < 1.1", include_probabilities = TRUE, standardized_coefficients = TRUE)
-  expect_equal(h_not_gt1$BF10, h_le1$BF10, tolerance = 1e-10)
-  expect_equal(h_not_le1$BF10, h_gt1$BF10, tolerance = 1e-10)
-  expect_equal(h_iv1$BF10, h_gt1$BF10, tolerance = 1e-10)
+  expect_equal(h_not_gt1$BF, h_le1$BF, tolerance = 1e-10)
+  expect_equal(h_not_le1$BF, h_gt1$BF, tolerance = 1e-10)
+  expect_equal(h_iv1$BF, h_gt1$BF, tolerance = 1e-10)
 
   # R5 P2.1: Beta(2, h) roots (h = 0.05, 0.2, 0.25) preserve endpoint distances on all panels
   d_cl <- data.frame(y = c(.12, -.05, .20, .08, -.10, .15), se = .20, study = rep(1:3, each = 2L))
@@ -674,8 +674,8 @@ test_that("R5 P1.1, P2.1 & P2.2: logical complements, bounded Beta roots across 
   h_hn_le <- hypothesis(fit_hn, "tau(between) <= 0.3", include_probabilities = TRUE)
   h_hn_eq <- hypothesis(fit_hn, "tau(between) = 0.3", density_method = "KDE", include_densities = TRUE)
   expect_equal(h_hn_gt$prior_prob_alt, ref_hn_p, tolerance = 1e-7)
-  expect_equal(h_hn_gt$BF10 * h_hn_le$BF10, 1, tolerance = 1e-8)
-  expect_true(is.finite(h_hn_eq$BF10))
+  expect_equal(h_hn_gt$BF * h_hn_le$BF, 1, tolerance = 1e-8)
+  expect_true(is.finite(h_hn_eq$BF))
 })
 
 test_that("R6 P1: lower-tail Beta-product probabilities match exact analytic and independent references", {
@@ -711,11 +711,11 @@ test_that("R6 P1: lower-tail Beta-product probabilities match exact analytic and
   expect_equal(h_and$prior_prob_alt, exact_beta_p, tolerance = 1e-9)
   expect_equal(h_var$prior_prob_alt, exact_beta_p, tolerance = 1e-9)
   ref_bf_b <- (h_le$posterior_prob_alt / (1 - h_le$posterior_prob_alt)) / (exact_beta_p / (1 - exact_beta_p))
-  expect_equal(h_le$BF10, ref_bf_b, tolerance = 1e-8)
-  expect_equal(h_not$BF10, h_le$BF10, tolerance = 1e-10)
-  expect_equal(h_iv$BF10, h_le$BF10, tolerance = 1e-10)
-  expect_equal(h_and$BF10, h_le$BF10, tolerance = 1e-10)
-  expect_equal(h_var$BF10, h_le$BF10, tolerance = 1e-10)
+  expect_equal(h_le$BF, ref_bf_b, tolerance = 1e-8)
+  expect_equal(h_not$BF, h_le$BF, tolerance = 1e-10)
+  expect_equal(h_iv$BF, h_le$BF, tolerance = 1e-10)
+  expect_equal(h_and$BF, h_le$BF, tolerance = 1e-10)
+  expect_equal(h_var$BF, h_le$BF, tolerance = 1e-10)
 
   # 2. Concentrated Gamma root: T ~ Gamma(25, 50), U ~ Beta(30, 10) adjacent-region contrast
   ref_g <- function(x) {
@@ -744,7 +744,7 @@ test_that("R6 P1: lower-tail Beta-product probabilities match exact analytic and
   expect_equal(h_adj$prior_prob_alt, p_05, tolerance = 1e-8)
   expect_equal(h_adj$prior_prob_null, p_055 - p_05, tolerance = 1e-8)
   ref_bf_adj <- (h_adj$posterior_prob_alt / h_adj$posterior_prob_null) / (p_05 / (p_055 - p_05))
-  expect_equal(h_adj$BF10, ref_bf_adj, tolerance = 1e-7)
+  expect_equal(h_adj$BF, ref_bf_adj, tolerance = 1e-7)
 
   # 3. 2-level iid Uniform(0,1) nested allocation with concentrated Gamma(25, 50) root at x = 0.05
   sp1 <- list(id = "s", law = prior("beta", list(1, 1)), reverse = FALSE)
@@ -786,11 +786,11 @@ test_that("R6 P2: two-sided and logical regions preserve small continuous probab
   expect_equal(h_not$prior_prob_alt, exact_05, tolerance = 1e-10)
   expect_equal(h_comp$prior_prob_null, exact_05, tolerance = 1e-10)
   expect_equal(h_052$prior_prob_alt, exact_052, tolerance = 1e-10)
-  expect_equal(h_and$BF10, h_iv$BF10, tolerance = 1e-10)
-  expect_equal(h_not$BF10, h_iv$BF10, tolerance = 1e-10)
-  expect_equal(h_comp$BF10 * h_iv$BF10, 1, tolerance = 1e-10)
+  expect_equal(h_and$BF, h_iv$BF, tolerance = 1e-10)
+  expect_equal(h_not$BF, h_iv$BF, tolerance = 1e-10)
+  expect_equal(h_comp$BF * h_iv$BF, 1, tolerance = 1e-10)
   ref_bf_052 <- (h_052$posterior_prob_alt / (1 - h_052$posterior_prob_alt)) / (exact_052 / (1 - exact_052))
-  expect_equal(h_052$BF10, ref_bf_052, tolerance = 1e-10)
+  expect_equal(h_052$BF, ref_bf_052, tolerance = 1e-10)
 
   # Variance scale (scalar target)
   hv_iv <- hypothesis(fit_sp, "0 < tau2 <= 0.0025", conditional = FALSE, include_probabilities = TRUE)
@@ -804,11 +804,11 @@ test_that("R6 P2: two-sided and logical regions preserve small continuous probab
   expect_equal(hv_not$prior_prob_alt, exact_05, tolerance = 1e-10)
   expect_equal(hv_comp$prior_prob_null, exact_05, tolerance = 1e-10)
   expect_equal(hv_052$prior_prob_alt, exact_052, tolerance = 1e-10)
-  expect_equal(hv_iv$BF10, h_iv$BF10, tolerance = 1e-10)
-  expect_equal(hv_and$BF10, h_iv$BF10, tolerance = 1e-10)
-  expect_equal(hv_not$BF10, h_iv$BF10, tolerance = 1e-10)
-  expect_equal(hv_comp$BF10 * hv_iv$BF10, 1, tolerance = 1e-10)
-  expect_equal(hv_052$BF10, h_052$BF10, tolerance = 1e-10)
+  expect_equal(hv_iv$BF, h_iv$BF, tolerance = 1e-10)
+  expect_equal(hv_and$BF, h_iv$BF, tolerance = 1e-10)
+  expect_equal(hv_not$BF, h_iv$BF, tolerance = 1e-10)
+  expect_equal(hv_comp$BF * hv_iv$BF, 1, tolerance = 1e-10)
+  expect_equal(hv_052$BF, h_052$BF, tolerance = 1e-10)
 })
 
 test_that("R7 P1.1: non-unit positive and negative pivots preserve exact structural atoms", {
@@ -839,7 +839,7 @@ test_that("R7 P1.1: non-unit positive and negative pivots preserve exact structu
   for (i in seq_along(stmts)) {
     h <- hypothesis(fit, stmts[i], conditional = FALSE, include_probabilities = TRUE)
     expect_equal(h$prior_prob_alt, ref_p, tolerance = 1e-12)
-    bfs[i] <- h$BF10
+    bfs[i] <- h$BF
   }
   expect_true(max(abs(bfs / bfs[1L] - 1)) < 1e-12)
 })
@@ -1064,7 +1064,7 @@ test_that("R8 P1.1 & P1.2: unequal-pivot logical regions and transformed scalar 
   p_cont <- 0.5 * (stats::pnorm(0, 0, 0.2) - stats::pnorm(-1.45, 0, 0.2))
   expect_equal(h_53$prior_prob_alt, 0.5 + p_cont, tolerance = 1e-12)
   expect_equal(h_65$prior_prob_alt, 0.5 + p_cont, tolerance = 1e-12)
-  expect_equal(h_65$BF10, h_53$BF10, tolerance = 1e-12)
+  expect_equal(h_65$BF, h_53$BF, tolerance = 1e-12)
   expect_equal(h_strict$prior_prob_alt, p_cont, tolerance = 1e-12)
   expect_equal(h_neg_piv$prior_prob_alt, 0.5 + p_cont, tolerance = 1e-12)
   expect_equal(h_not$prior_prob_alt, 1 - (0.5 + p_cont), tolerance = 1e-12)
@@ -1089,7 +1089,7 @@ test_that("R8 P1.1 & P1.2: unequal-pivot logical regions and transformed scalar 
   expect_equal(h_t0$prior_prob_alt, 0.25, tolerance = 1e-12)
   expect_equal(h_t10$prior_prob_alt, 0.25, tolerance = 1e-12)
   expect_equal(h_t10_int$prior_prob_alt, 0.25, tolerance = 1e-12)
-  expect_equal(h_t10$BF10, h_t0$BF10, tolerance = 1e-12)
+  expect_equal(h_t10$BF, h_t0$BF, tolerance = 1e-12)
   expect_true(h_t_logi$prior_prob_alt > 0.5 && h_t_logi$prior_prob_alt < 0.75)
   expect_error(hypothesis(fit_sc11, "tau = 0.11", conditional = FALSE), class = "BayesTools_point_mass_at_null")
   expect_error(hypothesis(fit_sc11, "10*tau = 1.1", conditional = FALSE), class = "BayesTools_point_mass_at_null")
@@ -1246,8 +1246,8 @@ test_that("R9 P1.1, P2.1, P2.2 & P2.3: multi-coordinate atoms, multiway validati
                     conditional = FALSE, include_probabilities = TRUE)
   expect_equal(h_a$prior_prob_alt, h_b$prior_prob_alt, tolerance = 1e-12)
   expect_equal(h_a$posterior_prob_alt, h_b$posterior_prob_alt, tolerance = 1e-12)
-  expect_equal(h_a$BF10, h_b$BF10, tolerance = 1e-12)
-  expect_equal(h_c$BF10, h_b$BF10, tolerance = 1e-12)
+  expect_equal(h_a$BF, h_b$BF, tolerance = 1e-12)
+  expect_equal(h_c$BF, h_b$BF, tolerance = 1e-12)
 
   # P2.1: multiway validation rejects overlapping scaled atoms and accepts valid mixed-pivot partitions
   set.seed(902)
@@ -1381,7 +1381,7 @@ test_that("R10 P1.1, P1.2, P2.1, P2.2, P2.4 & P3.1: offset ordinates, posterior-
                        prior = law_n, parameter = "x", include_probabilities = TRUE)
   h_scaled <- hypothesis(x_round, "5*x < 0.05 vs 0.03 <= 3*x < 0.75 vs x >= 0.25",
                          prior = law_n, parameter = "x", include_probabilities = TRUE)
-  expect_equal(h_scaled$BF10, h_ctrl$BF10, tolerance = 1e-12)
+  expect_equal(h_scaled$BF, h_ctrl$BF, tolerance = 1e-12)
   h_gap <- hypothesis(x_round, "-2*x >= 0.2 vs -0.25 <= 5*x < 1.25 vs -4*x <= -1",
                       prior = law_n, parameter = "x", include_probabilities = TRUE)
   expect_lt(sum(h_gap$prior_prob_alt), 1)
@@ -1390,7 +1390,7 @@ test_that("R10 P1.1, P1.2, P2.1, P2.2, P2.4 & P3.1: offset ordinates, posterior-
                         prior = law_n, parameter = "x", include_probabilities = TRUE)
   h_huge <- hypothesis(x_round, "1e200*x < 1e199 vs 2e199 <= 2e200*x < 5e199 vs x >= 0.25",
                        prior = law_n, parameter = "x", include_probabilities = TRUE)
-  expect_equal(h_huge$BF10, h_ctrl1$BF10, tolerance = 1e-12)
+  expect_equal(h_huge$BF, h_ctrl1$BF, tolerance = 1e-12)
 
   # P2.2 on fitted BMA Gamma/point mixture: 3*tau < 0.33 vs 0.99 <= 9*tau < 1.125 vs tau >= 0.125
   d_gm <- data.frame(y = rep(c(0.1, -0.12, 0.18, -0.21, 0.02), 6L), se = 0.12)
@@ -1409,8 +1409,8 @@ test_that("R10 P1.1, P1.2, P2.1, P2.2, P2.4 & P3.1: offset ordinates, posterior-
                         conditional = cond, include_probabilities = TRUE)
     h_neg <- hypothesis(fit_gm, "-3*tau > -0.33 vs -1.125 < -9*tau <= -0.99 vs tau >= 0.125",
                         conditional = cond, include_probabilities = TRUE)
-    expect_equal(h_pos$BF10, h_ref$BF10, tolerance = 1e-12)
-    expect_equal(h_neg$BF10, h_ref$BF10, tolerance = 1e-12)
+    expect_equal(h_pos$BF, h_ref$BF, tolerance = 1e-12)
+    expect_equal(h_neg$BF, h_ref$BF, tolerance = 1e-12)
     expect_equal(sum(h_pos$posterior_prob_alt), 1, tolerance = 1e-12)
   }
 
@@ -1429,11 +1429,11 @@ test_that("R10 P1.1, P1.2, P2.1, P2.2, P2.4 & P3.1: offset ordinates, posterior-
   h_s1 <- hypothesis(fit_std, "x - z < 0 vs 0 <= x - z < 0.05 vs x - z >= 0.05", include_probabilities = TRUE)
   h_s3 <- hypothesis(fit_std, "3*(x - z) < 0 vs 0 <= x - z < 0.05 vs x - z >= 0.05", include_probabilities = TRUE)
   h_s7 <- hypothesis(fit_std, "7*(x - z) < 0 vs 0 <= x - z < 0.05 vs x - z >= 0.05", include_probabilities = TRUE)
-  expect_equal(h_s3$BF10, h_s1$BF10, tolerance = 1e-12)
-  expect_equal(h_s7$BF10, h_s1$BF10, tolerance = 1e-12)
+  expect_equal(h_s3$BF, h_s1$BF, tolerance = 1e-12)
+  expect_equal(h_s7$BF, h_s1$BF, tolerance = 1e-12)
   h_log1 <- hypothesis(fit_std, "x - z < 0 & x - z > -0.1", include_probabilities = TRUE)
   h_log3 <- hypothesis(fit_std, "3*(x - z) < 0 & x - z > -0.1", include_probabilities = TRUE)
-  expect_equal(h_log3$BF10, h_log1$BF10, tolerance = 1e-12)
+  expect_equal(h_log3$BF, h_log1$BF, tolerance = 1e-12)
   expect_error(
     hypothesis(fit_std, "3*(x - 1.001*z) < 0 vs 0 <= x - z < 0.05 vs x - z >= 0.05"),
     class = "BayesTools_hypothesis_statement"
@@ -1552,21 +1552,21 @@ test_that("R11 P1.1, P1.2, P2.1, P2.2, P2.3 & P2.4: outer widths, single-law off
   h_2ref <- hypothesis(fit_std, "x - z < 0 vs x - z >= 0")
   h_2s3 <- hypothesis(fit_std, "3*(x - z) < 0 vs x - z >= 0")
   h_2s7 <- hypothesis(fit_std, "7*(x - z) < 0 vs x - z >= 0")
-  expect_equal(h_2s3$BF10, h_2ref$BF10, tolerance = 1e-12)
-  expect_equal(h_2s7$BF10, h_2ref$BF10, tolerance = 1e-12)
+  expect_equal(h_2s3$BF, h_2ref$BF, tolerance = 1e-12)
+  expect_equal(h_2s7$BF, h_2ref$BF, tolerance = 1e-12)
 
   h_pw_ref <- hypothesis(fit_std, "x - z < 0 vs 0 <= x - z < 0.05 vs x - z >= 0.05", include_pairwise = TRUE)
   h_pw_3 <- hypothesis(fit_std, "3*(x - z) < 0 vs 0 <= x - z < 0.05 vs x - z >= 0.05", include_pairwise = TRUE)
-  expect_equal(h_pw_3$BF10, h_pw_ref$BF10, tolerance = 1e-12)
-  expect_equal(attr(h_pw_3, "pairwise")$BF10, attr(h_pw_ref, "pairwise")$BF10, tolerance = 1e-12)
+  expect_equal(h_pw_3$BF, h_pw_ref$BF, tolerance = 1e-12)
+  expect_equal(h_pw_3$pairwise$BF, h_pw_ref$pairwise$BF, tolerance = 1e-12)
 
   for (expr in c("x - 0.1*z", "x - 0.2*z", "x - 0.7*z")) {
     st_ref <- sprintf("%s < 0 vs 0 <= %s < 0.05 vs %s >= 0.05", expr, expr, expr)
     st_3 <- sprintf("3*(%s) < 0 vs 0 <= %s < 0.05 vs %s >= 0.05", expr, expr, expr)
-    expect_equal(hypothesis(fit_std, st_3)$BF10, hypothesis(fit_std, st_ref)$BF10, tolerance = 1e-12)
+    expect_equal(hypothesis(fit_std, st_3)$BF, hypothesis(fit_std, st_ref)$BF, tolerance = 1e-12)
     expect_equal(
-      hypothesis(fit_std, sprintf("3*(%s) < 0 & %s > -0.1", expr, expr))$BF10,
-      hypothesis(fit_std, sprintf("%s < 0 & %s > -0.1", expr, expr))$BF10,
+      hypothesis(fit_std, sprintf("3*(%s) < 0 & %s > -0.1", expr, expr))$BF,
+      hypothesis(fit_std, sprintf("%s < 0 & %s > -0.1", expr, expr))$BF,
       tolerance = 1e-12
     )
   }
@@ -1593,7 +1593,7 @@ test_that("Deterministic scale_shift expansion, rounded draws, and distributed d
     hsp <- hypothesis(fit_sp, st, conditional = FALSE, include_probabilities = TRUE)
     expect_equal(hsp$prior_prob_alt, ref_sp_p, tolerance = 1e-12)
     expect_equal(hsp$posterior_prob_alt, h_sp_ref$posterior_prob_alt, tolerance = 1e-12)
-    expect_equal(hsp$BF10, h_sp_ref$BF10, tolerance = 1e-12)
+    expect_equal(hsp$BF, h_sp_ref$BF, tolerance = 1e-12)
   }
   for (st in c("tau = 0.9", "3*tau = 3*0.9", "-3*tau = -3*0.9")) {
     expect_error(
@@ -1628,7 +1628,7 @@ test_that("Deterministic scale_shift expansion, rounded draws, and distributed d
   for (st in c("3*x + 0.1 <= 0.4", "3*x <= 0.4 - 0.1", "3*x <= 3*0.1", "-3*x - 0.1 >= -0.4")) {
     hu <- hypothesis(x_rnd, st, parameter = "x", prior = u02, include_probabilities = TRUE)
     expect_equal(hu$posterior_prob_alt, h_u_ref$posterior_prob_alt, tolerance = 1e-12)
-    expect_equal(hu$BF10, h_u_ref$BF10, tolerance = 1e-12)
+    expect_equal(hu$BF, h_u_ref$BF, tolerance = 1e-12)
   }
   h_mw_ref <- hypothesis(x_rnd, "x <= 0.1 vs 0.1 < x < 0.18 vs x >= 0.18",
                          parameter = "x", prior = u02, include_probabilities = TRUE)
@@ -1647,9 +1647,9 @@ test_that("Deterministic scale_shift expansion, rounded draws, and distributed d
     chains = 2L, sample = 200L, burnin = 100L, adapt = 100L,
     seed = 1513L, silent = TRUE, convergence_checks = NULL
   )
-  ref_01 <- hypothesis(fit_std, "x - 0.1*z < 0 vs x - 0.1*z >= 0")$BF10
+  ref_01 <- hypothesis(fit_std, "x - 0.1*z < 0 vs x - 0.1*z >= 0")$BF
   for (eq_e in c("3*x - 0.3*z", "3*x - 3*0.1*z", "3*(x - 0.1*z)")) {
-    expect_equal(hypothesis(fit_std, paste(eq_e, "< 0 vs x - 0.1*z >= 0"))$BF10, ref_01, tolerance = 1e-12)
+    expect_equal(hypothesis(fit_std, paste(eq_e, "< 0 vs x - 0.1*z >= 0"))$BF, ref_01, tolerance = 1e-12)
   }
   expect_error(
     hypothesis(fit_std, "3*x - 0.30000000000001*z < 0 vs x - 0.1*z >= 0"),
@@ -1666,7 +1666,7 @@ test_that("Deterministic scale_shift expansion, rounded draws, and distributed d
   h_b1 <- hypothesis(x_b, "0.8 < x < 1", parameter = "x", prior = be(1, 0.1), include_probabilities = TRUE)
   h_b2 <- hypothesis(x_b, "0.8*(1.2 - 0.2) < (1.2 - 0.2)*x < 1.2 - 0.2", parameter = "x", prior = be(1, 0.1), include_probabilities = TRUE)
   expect_equal(h_b2$prior_prob_alt, h_b1$prior_prob_alt, tolerance = 1e-12)
-  expect_equal(h_b2$BF10, h_b1$BF10, tolerance = 1e-12)
+  expect_equal(h_b2$BF, h_b1$BF, tolerance = 1e-12)
   expect_error(
     hypothesis(x_b, "(1.2 - 0.2)*x = 1.2 - 0.2", parameter = "x", prior = be(1, 0.1), density_method = "KDE"),
     class = "BayesTools_infinite_ordinate"
@@ -1699,6 +1699,6 @@ test_that("Fable P1-1: qCMDE tau point tests adaptively normalize tail draws und
     h2 <- suppressWarnings(hypothesis(fit, "tau2 = 0.04", density_method = "qCMDE"))
     expect_true(is.finite(as.data.frame(h1)$BF10[1]))
     expect_true(is.finite(as.data.frame(h2)$BF10[1]))
-    expect_lt(attr(h1, "density_diagnostics")$normalization_relative_error, 0.05)
+    expect_lt(density_diagnostics(h1)$normalization_relative_error, 0.05)
   }
 })

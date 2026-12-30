@@ -18,6 +18,17 @@
   </clipPath>
 </defs>
 <g clip-path='url(#cpMC4wMHw3MjAuMDB8MC4wMHw1NzYuMDA=)'>
+</g>
+<defs>
+  <clipPath id='cpMC4wMHwzNjAuMDB8MC4wMHw1NzYuMDA='>
+    <rect x='0.00' y='0.00' width='360.00' height='576.00' />
+  </clipPath>
+</defs>
+<g clip-path='url(#cpMC4wMHwzNjAuMDB8MC4wMHw1NzYuMDA=)'>
+<text x='194.40' y='557.28' text-anchor='middle' style='font-size: 12.00px; font-family: sans;' textLength='113.40px' lengthAdjust='spacingAndGlyphs'>Theoretical Quantiles</text>
+<text transform='translate(12.96,280.80) rotate(-90)' text-anchor='middle' style='font-size: 12.00px; font-family: sans;' textLength='94.73px' lengthAdjust='spacingAndGlyphs'>Sample Quantiles</text>
+</g>
+<g clip-path='url(#cpMC4wMHw3MjAuMDB8MC4wMHw1NzYuMDA=)'>
 <line x1='69.07' y1='502.56' x2='319.73' y2='502.56' style='stroke-width: 0.75;' />
 <line x1='69.07' y1='502.56' x2='69.07' y2='509.76' style='stroke-width: 0.75;' />
 <line x1='131.73' y1='502.56' x2='131.73' y2='509.76' style='stroke-width: 0.75;' />
@@ -44,16 +55,6 @@
 <text x='44.64' y='216.48' text-anchor='end' style='font-size: 12.00px; font-family: sans;' textLength='6.67px' lengthAdjust='spacingAndGlyphs'>1</text>
 <text x='44.64' y='148.04' text-anchor='end' style='font-size: 12.00px; font-family: sans;' textLength='6.67px' lengthAdjust='spacingAndGlyphs'>2</text>
 <text x='44.64' y='79.60' text-anchor='end' style='font-size: 12.00px; font-family: sans;' textLength='6.67px' lengthAdjust='spacingAndGlyphs'>3</text>
-<polyline points='59.04,59.04 59.04,502.56 329.76,502.56 ' style='stroke-width: 0.75;' />
-</g>
-<defs>
-  <clipPath id='cpMC4wMHwzNjAuMDB8MC4wMHw1NzYuMDA='>
-    <rect x='0.00' y='0.00' width='360.00' height='576.00' />
-  </clipPath>
-</defs>
-<g clip-path='url(#cpMC4wMHwzNjAuMDB8MC4wMHw1NzYuMDA=)'>
-<text x='194.40' y='557.28' text-anchor='middle' style='font-size: 12.00px; font-family: sans;' textLength='113.40px' lengthAdjust='spacingAndGlyphs'>Theoretical Quantiles</text>
-<text transform='translate(12.96,280.80) rotate(-90)' text-anchor='middle' style='font-size: 12.00px; font-family: sans;' textLength='94.73px' lengthAdjust='spacingAndGlyphs'>Sample Quantiles</text>
 </g>
 <defs>
   <clipPath id='cpNTkuMDR8MzI5Ljc2fDU5LjA0fDUwMi41Ng=='>
@@ -64,20 +65,20 @@
 <polygon points='83.55,475.51 119.30,425.31 139.92,396.36 155.85,374.83 169.60,357.11 182.24,341.81 194.40,328.01 206.56,315.02 219.20,302.46 232.95,289.84 248.88,276.19 269.50,259.61 305.25,230.86 305.25,86.09 269.50,136.29 248.88,165.24 232.95,186.77 219.20,204.49 206.56,219.79 194.40,233.59 182.24,246.58 169.60,259.14 155.85,271.76 139.92,285.41 119.30,301.99 83.55,330.74 ' style='stroke-width: 0.75; stroke: none; fill: #E5E5E5;' />
 <polyline points='83.55,475.51 119.30,425.31 139.92,396.36 155.85,374.83 169.60,357.11 182.24,341.81 194.40,328.01 206.56,315.02 219.20,302.46 232.95,289.84 248.88,276.19 269.50,259.61 305.25,230.86 ' style='stroke-width: 0.75; stroke: #7F7F7F; stroke-dasharray: 1.00,3.00;' />
 <polyline points='83.55,330.74 119.30,301.99 139.92,285.41 155.85,271.76 169.60,259.14 182.24,246.58 194.40,233.59 206.56,219.79 219.20,204.49 232.95,186.77 248.88,165.24 269.50,136.29 305.25,86.09 ' style='stroke-width: 0.75; stroke: #7F7F7F; stroke-dasharray: 1.00,3.00;' />
-<line x1='59.04' y1='428.64' x2='329.76' y2='132.96' style='stroke-width: 0.75; stroke-dasharray: 4.00,4.00;' />
-<circle cx='83.55' cy='379.60' r='2.70' style='stroke-width: 0.75; fill: #A6A6A6;' />
-<circle cx='119.30' cy='370.34' r='2.70' style='stroke-width: 0.75; fill: #A6A6A6;' />
-<circle cx='139.92' cy='369.59' r='2.70' style='stroke-width: 0.75; fill: #A6A6A6;' />
-<circle cx='155.85' cy='359.86' r='2.70' style='stroke-width: 0.75; fill: #A6A6A6;' />
-<circle cx='169.60' cy='334.07' r='2.70' style='stroke-width: 0.75; fill: #A6A6A6;' />
-<circle cx='182.24' cy='298.00' r='2.70' style='stroke-width: 0.75; fill: #A6A6A6;' />
-<circle cx='194.40' cy='292.84' r='2.70' style='stroke-width: 0.75; fill: #A6A6A6;' />
-<circle cx='206.56' cy='255.27' r='2.70' style='stroke-width: 0.75; fill: #A6A6A6;' />
-<circle cx='219.20' cy='236.84' r='2.70' style='stroke-width: 0.75; fill: #A6A6A6;' />
-<circle cx='232.95' cy='225.12' r='2.70' style='stroke-width: 0.75; fill: #A6A6A6;' />
-<circle cx='248.88' cy='203.10' r='2.70' style='stroke-width: 0.75; fill: #A6A6A6;' />
-<circle cx='269.50' cy='195.41' r='2.70' style='stroke-width: 0.75; fill: #A6A6A6;' />
-<circle cx='305.25' cy='186.91' r='2.70' style='stroke-width: 0.75; fill: #A6A6A6;' />
+<polyline points='83.55,401.87 305.25,159.73 ' style='stroke-width: 0.75; stroke-dasharray: 4.00,4.00;' />
+<circle cx='83.55' cy='379.95' r='2.70' style='stroke-width: 0.75; fill: #B3B3B3;' />
+<circle cx='119.30' cy='370.41' r='2.70' style='stroke-width: 0.75; fill: #B3B3B3;' />
+<circle cx='139.92' cy='369.66' r='2.70' style='stroke-width: 0.75; fill: #B3B3B3;' />
+<circle cx='155.85' cy='359.97' r='2.70' style='stroke-width: 0.75; fill: #B3B3B3;' />
+<circle cx='169.60' cy='334.13' r='2.70' style='stroke-width: 0.75; fill: #B3B3B3;' />
+<circle cx='182.24' cy='298.05' r='2.70' style='stroke-width: 0.75; fill: #B3B3B3;' />
+<circle cx='194.40' cy='292.92' r='2.70' style='stroke-width: 0.75; fill: #B3B3B3;' />
+<circle cx='206.56' cy='255.29' r='2.70' style='stroke-width: 0.75; fill: #B3B3B3;' />
+<circle cx='219.20' cy='236.81' r='2.70' style='stroke-width: 0.75; fill: #B3B3B3;' />
+<circle cx='232.95' cy='225.07' r='2.70' style='stroke-width: 0.75; fill: #B3B3B3;' />
+<circle cx='248.88' cy='203.01' r='2.70' style='stroke-width: 0.75; fill: #B3B3B3;' />
+<circle cx='269.50' cy='195.40' r='2.70' style='stroke-width: 0.75; fill: #B3B3B3;' />
+<circle cx='305.25' cy='186.51' r='2.70' style='stroke-width: 0.75; fill: #B3B3B3;' />
 </g>
 <defs>
   <clipPath id='cpNDE5LjA0fDY4OS43Nnw1OS4wNHw1MDIuNTY='>

@@ -138,16 +138,16 @@ testthat::test_that("BCG Simple Fits", {
 
   # compute via density methods
   set.seed(1)
-  BFs_IWMDE  <- scenario_time("BFs_IWMDE" , sapply(mu0_seq, function(mu0) hypothesis(fit_simple, hypothesis = paste0("mu=",mu0), density_method = "IWMDE")))
-  BFs_qCMDE  <- scenario_time("BFs_qCMDE" , sapply(mu0_seq, function(mu0) hypothesis(fit_simple, hypothesis = paste0("mu=",mu0), density_method = "qCMDE")))
-  BFs_normal <- scenario_time("BFs_normal" , sapply(mu0_seq, function(mu0) hypothesis(fit_simple, hypothesis = paste0("mu=",mu0), density_method = "normal")))
+  BFs_IWMDE  <- scenario_time("BFs_IWMDE" , lapply(mu0_seq, function(mu0) hypothesis(fit_simple, hypothesis = paste0("mu=",mu0), density_method = "IWMDE")))
+  BFs_qCMDE  <- scenario_time("BFs_qCMDE" , lapply(mu0_seq, function(mu0) hypothesis(fit_simple, hypothesis = paste0("mu=",mu0), density_method = "qCMDE")))
+  BFs_normal <- scenario_time("BFs_normal" , lapply(mu0_seq, function(mu0) hypothesis(fit_simple, hypothesis = paste0("mu=",mu0), density_method = "normal")))
 
   # compare
   scenario_plot("mu_BF_comparison", {
     plot(mu0_seq, log(unlist(BFs_marglik[1,])), type = "b", ylab = "logBF")
-    lines(mu0_seq + 0.02, log(unlist(BFs_IWMDE[3,])),  lty = 2)
-    lines(mu0_seq + 0.04, log(unlist(BFs_qCMDE[3,])),  lty = 3)
-    lines(mu0_seq + 0.06, log(unlist(BFs_normal[3,])), lty = 4)
+    lines(mu0_seq + 0.02, log(vapply(BFs_IWMDE,  function(x) x[["BF"]][1L], numeric(1L))), lty = 2)
+    lines(mu0_seq + 0.04, log(vapply(BFs_qCMDE,  function(x) x[["BF"]][1L], numeric(1L))), lty = 3)
+    lines(mu0_seq + 0.06, log(vapply(BFs_normal, function(x) x[["BF"]][1L], numeric(1L))), lty = 4)
   })
 
 
@@ -171,16 +171,16 @@ testthat::test_that("BCG Simple Fits", {
 
   # compute via density methods
   set.seed(1)
-  BFs_tau_IWMDE  <- scenario_time("BFs_tau_IWMDE",  sapply(tau0_seq, function(tau0) hypothesis(fit_simple, hypothesis = paste0("tau=",tau0), density_method = "IWMDE")))
-  BFs_tau_qCMDE  <- scenario_time("BFs_tau_qCMDE",  sapply(tau0_seq, function(tau0) hypothesis(fit_simple, hypothesis = paste0("tau=",tau0), density_method = "qCMDE")))
-  BFs_tau_normal <- scenario_time("BFs_tau_normal", sapply(tau0_seq, function(tau0) hypothesis(fit_simple, hypothesis = paste0("tau=",tau0), density_method = "normal")))
+  BFs_tau_IWMDE  <- scenario_time("BFs_tau_IWMDE",  lapply(tau0_seq, function(tau0) hypothesis(fit_simple, hypothesis = paste0("tau=",tau0), density_method = "IWMDE")))
+  BFs_tau_qCMDE  <- scenario_time("BFs_tau_qCMDE",  lapply(tau0_seq, function(tau0) hypothesis(fit_simple, hypothesis = paste0("tau=",tau0), density_method = "qCMDE")))
+  BFs_tau_normal <- scenario_time("BFs_tau_normal", lapply(tau0_seq, function(tau0) hypothesis(fit_simple, hypothesis = paste0("tau=",tau0), density_method = "normal")))
 
   # compare
   scenario_plot("tau_BF_comparison", {
     plot(tau0_seq, log(unlist(BFs_tau_marglik[1,])), type = "l", ylab = "logBF")
-    lines(tau0_seq + 0.02, log(unlist(BFs_tau_IWMDE[3,])), lty = 2)
-    lines(tau0_seq + 0.04, log(unlist(BFs_tau_qCMDE[3,])), lty = 3)
-    lines(tau0_seq + 0.06, log(unlist(BFs_tau_normal[3,])), lty = 4)
+    lines(tau0_seq + 0.02, log(vapply(BFs_tau_IWMDE,  function(x) x[["BF"]][1L], numeric(1L))), lty = 2)
+    lines(tau0_seq + 0.04, log(vapply(BFs_tau_qCMDE,  function(x) x[["BF"]][1L], numeric(1L))), lty = 3)
+    lines(tau0_seq + 0.06, log(vapply(BFs_tau_normal, function(x) x[["BF"]][1L], numeric(1L))), lty = 4)
   })
 
   ### directional hypothesis tests ----
@@ -610,7 +610,8 @@ testthat::test_that("BCG Meta-Regression", {
   fit_reg3_hypotheses       <- scenario_time("fit_reg3_hypotheses" , hypothesis(fit_reg3, hypothesis = c("alloc:ablat[random] < 0", "alloc:ablat[random] = 0", "alloc:ablat[random] < alloc:ablat[systematic]")))
   fit_reg3_hypotheses_IWMDE <- scenario_time("fit_reg3_hypotheses_IWMDE" , hypothesis(fit_reg3, hypothesis = c("alloc:ablat[random] < 0", "alloc:ablat[random] = 0", "alloc:ablat[random] < alloc:ablat[systematic]"), density_method = "IWMDE"))
   scenario_text("fit_reg3_interaction_hypotheses", data.frame(
-    fit_reg3_hypotheses[, setdiff(names(fit_reg3_hypotheses), c("BF", "BF_error")), drop = FALSE],
+    Alternative = fit_reg3_hypotheses[["Alternative"]],
+    Null = fit_reg3_hypotheses[["Null"]],
     qCMDE_BF = fit_reg3_hypotheses[["BF"]],
     qCMDE_error_percent = fit_reg3_hypotheses[["BF_error"]],
     IWMDE_BF = fit_reg3_hypotheses_IWMDE[["BF"]],
@@ -695,16 +696,15 @@ testthat::test_that("BCG Meta-Regression", {
 
   ### marginal means ----
   marginal_inputs <- {
-    marginal_draws    <- fit_reg3_emm[["inference"]][["averaged"]][["mu_alloc__xXx__ablat"]]
-    marginal_newdata  <- attr(marginal_draws, "data")
-    marginal_newdata$ablat <- mean(dat$ablat) + marginal_newdata$ablat * stats::sd(dat$ablat)
-    marginal_newmods       <- stats::model.matrix(~ alloc * ablat, data = marginal_newdata)[, -1, drop = FALSE]
-    list(draws = marginal_draws, newdata = marginal_newdata,
+    mg <- marginal_grid(fit_reg3, "alloc:ablat")
+    marginal_newdata  <- mg$data
+    marginal_newmods  <- stats::model.matrix(~ alloc * ablat, data = marginal_newdata)[, -1, drop = FALSE]
+    list(draws = mg$draws, newdata = marginal_newdata,
          newmods = marginal_newmods, reference = fit_reg3_metafor)
   }
   scenario_text("fit_reg3_marginal_means_comparison", {data.frame(
     marginal_inputs$newdata,
-    RoBMA   = vapply(marginal_inputs$draws, mean, numeric(1)),
+    RoBMA   = colMeans(marginal_inputs$draws),
     metafor = predict(marginal_inputs$reference, newmods = marginal_inputs$newmods)[["pred"]]
   )})
 

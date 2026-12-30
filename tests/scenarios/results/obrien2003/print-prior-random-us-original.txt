@@ -1,10 +1,2 @@
-tau(bmicent) = 0.26512577 * sigma_common * sqrt(2 * w[2]) [fitted]
-  sigma_common:
-    Normal(0, 3.34)[0, Inf]
-  w:
-    Dirichlet(1, 1)
-tau2(bmicent) = (0.26512577 * sigma_common * sqrt(2 * w[2]) [fitted])^2
-  sigma_common:
-    Normal(0, 3.34)[0, Inf]
-  w:
-    Dirichlet(1, 1)
+tau(bmicent): 0.37 * allocated standard deviation
+tau2(bmicent): 0.14 * square of allocated standard deviation

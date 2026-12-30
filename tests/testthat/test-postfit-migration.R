@@ -123,11 +123,13 @@ test_that("nested components report their joint path and allocation before local
                  measure = "SMD", seed = 82L, chains = 1L, sample = 120L, burnin = 100L,
                  adapt = 500L, silent = TRUE, convergence_checks = NULL)
   tab <- as.data.frame(summary_heterogeneity(fit))
-  expect_identical(unique(tab$component), c("study/obs", "obs_study", "study"))
+  expect_identical(unique(tab$component), c("study/obs", "study:obs", "study"))
   expect_error(as.data.frame(summary_heterogeneity(fit), format = "list", row.names = "x"),
                class = "RoBMA_input_error")
   expect_identical(tab$parameter[1:2], c("tau_total", "tau2_total"))
-  expect_setequal(colnames(ranef(fit)$obs_study), paste0("u_obs_study[", d$study, ":", d$obs, "]"))
+  expect_setequal(colnames(ranef(fit)[["study:obs"]]), paste0("u_study:obs[", d$study, ":", d$obs, "]"))
+  # Legacy alias still resolves
+  expect_equal(ranef(fit, component = "obs_study"), ranef(fit)[["study:obs"]])
   expect_error(predict(fit, newdata = d, V_new = diag(1e-14,6), type = "response"),
                class = "RoBMA_data_outside_numerical_domain")
 })
@@ -189,8 +191,10 @@ test_that("anonymous formulas have stable positional names across public outputs
     prior_heterogeneity=prior("point", list(.2)), sample=150L, chains=1L,
     adapt=500L, burnin=100L, seed=72L, parallel=FALSE, silent=TRUE, convergence_checks=NULL)
   f <- fit(list(~1|a, ~1|g))
-  ids <- c("component_1","component_2")
-  labels <- c("component 1","component 2")
+  ids <- c("a", "g")
+  labels <- c("a", "g")
+  legacy_ids <- c("component_1", "component_2")
+  legacy_labels <- c("component 1", "component 2")
   pooled <- pooled_heterogeneity(f)
   scales <- predict(f, type="terms.scale")
   random <- ranef(f)
@@ -199,12 +203,12 @@ test_that("anonymous formulas have stable positional names across public outputs
   expect_named(fitted(f, component="scale"), labels)
   expect_named(predict(f, type="terms.scale", newdata=TRUE), ids)
   expect_named(random, ids)
-  expect_identical(colnames(random[[1]]), paste0("u_component_1[", levels(d$a), "]"))
-  expect_identical(attr(random[[1]], "component"), "random/component_1")
-  expect_identical(attr(scales[[1]], "component"), "scale/component 1")
+  expect_identical(colnames(random[[1]]), paste0("u_a[", levels(d$a), "]"))
+  expect_identical(attr(random[[1]], "component"), "random/a")
+  expect_identical(attr(scales[[1]], "component"), "scale/a")
   shares <- paste0("tau2_prop(", labels, ")")
   tab <- as.data.frame(summary_heterogeneity(f))
-  expect_identical(unique(tab$component), c("component_1+component_2", ids))
+  expect_identical(unique(tab$component), c("a+g", ids))
   expect_identical(tab$parameter, c("tau_total", "tau2_total", shares, "tau", "tau2", "tau", "tau2"))
   expect_true(all(shares %in% as.data.frame(summary(f))$parameter))
   draws <- as.matrix(as_draws_matrix(f))
@@ -212,7 +216,7 @@ test_that("anonymous formulas have stable positional names across public outputs
   for (j in 1:2) {
     expect_equal(as.numeric(draws[,shares[j]]), (as.numeric(pooled[[j]])/.2)^2, tolerance=1e-6)
     expect_equal(as.numeric(scales[[j]][,1]), as.numeric(pooled[[j]]), tolerance=1e-6)
-    for (selector in c(ids[j], labels[j], c("a","g")[j])) {
+    for (selector in c(ids[j], legacy_ids[j], legacy_labels[j])) {
       expect_equal(ranef(f, component=selector), random[[j]])
       expect_equal(pooled_heterogeneity(f, component=selector), pooled[[j]])
       expect_equal(summary_heterogeneity(f, component=selector), summary_heterogeneity(f)[[ids[j]]])
@@ -231,9 +235,9 @@ test_that("anonymous formulas have stable positional names across public outputs
   bma <- BMA.mv(yi=y, V=diag(.04,12), data=d, random=list(~1|a, ~1|g), measure="SMD",
     prior_heterogeneity=prior("point", list(.2)), sample=150L, chains=1L,
     adapt=500L, burnin=100L, seed=72L, parallel=FALSE, silent=TRUE, convergence_checks=NULL)
-  expect_true(all(paste0("tau(", labels, ")") %in% as.data.frame(summary(bma))$parameter))
+  expect_true(all(paste0("tau2_prop(", labels, ")") %in% as.data.frame(summary(bma))$parameter))
   expect_true(all(paste0("tau(", labels, ")_indicator") %in% colnames(as_draws_matrix(bma))))
-  expect_identical(prepare_plot(bma, "models", "component 1: tau")$payload$labels, "tau(component 1)")
+  expect_identical(prepare_plot(bma, "models", "component 1: tau")$payload$labels, "tau(a)")
   scaled <- brma.mv(yi=y, V=diag(.04,12), data=d, random=list(~1|a, ~1|g), measure="SMD",
     scale=list("component 1"=~1, "component 2"=~1), sample=150L, chains=1L,
     adapt=500L, burnin=100L, seed=72L, parallel=FALSE, silent=TRUE, convergence_checks=NULL)
@@ -241,8 +245,8 @@ test_that("anonymous formulas have stable positional names across public outputs
   expect_equal(pooled_heterogeneity(scaled, component="a"),
                pooled_heterogeneity(scaled, component="component 1"))
   reversed <- fit(list(first=~1|g, ~1|a))
-  expect_named(ranef(reversed), c("first","component_2"))
-  expect_named(predict(reversed, type="terms.scale"), c("first","component 2"))
+  expect_named(ranef(reversed), c("first","a"))
+  expect_named(predict(reversed, type="terms.scale"), c("first","a"))
   expect_named(ranef(fit(list(~1|a)), simplify=FALSE), "a")
-  expect_error(fit(list(~1|a, component_1=~1|g)), class="RoBMA_input_error")
+  expect_error(fit(list(~1|a, a=~1|g)), class="RoBMA_input_error")
 })

@@ -96,7 +96,7 @@ test_that("component switches remove their own variance without redistributing i
   expect_equal(as.numeric(parts$obs[,1]), .2 * sqrt(active[,2] * share))
   expect_equal(as.numeric(predict(f, type = "scale")[,1]), total)
   expect_equal(as.numeric(as_draws_matrix(f)[, "tau_total"]), total)
-  expect_equal(nrow(summary(f)$inclusion_random), 2L)
+  expect_true(all(c("Heterogeneity: study", "Heterogeneity: obs") %in% rownames(summary(f)$inclusion_components)))
   expect_equal(unname(coef(f)["tau(study) (inclusion)"]), mean(active[,1]))
   expect_false(any(grepl("randomGate", names(coef(f)))))
   expect_true(all(c("Random: study", "Random: obs") %in% names(summary_models(f)$marginal)))
@@ -261,8 +261,9 @@ test_that("nested scale models keep a shared gate and local covariance replaces 
   local <- run(random = ~ar1(g | study), prior_heterogeneity = replacement, only_priors = TRUE)$analysis
   expect_equal(local$priors$correlation$lower, tanh(.5))
   f <- run(random = ~us(1 + g:x | study), set_contrast_factor_predictors = "treatment")
-  expect_true("tau(g:x)" %in% colnames(as_draws_matrix(f)))
-  expect_true("tau(g:x)" %in% rownames(summary(f)$estimates_random))
+  expect_true("tau(g[b]:x)" %in% colnames(as_draws_matrix(f)))
+  expect_true("tau2_prop(g[b]:x)" %in% rownames(summary(f)$estimates))
+  expect_true("tau(g[b]:x)" %in% rownames(summary_heterogeneity(f)))
 })
 
 test_that("an informed centered factor uses a single Student scale", {

@@ -16,15 +16,15 @@ test_that("a Gaussian posterior has exact row-normalized ordinates", {
   before <- .Random.seed
   h <- hypothesis(fit, "mu = 0", include_densities = TRUE, include_method = TRUE)
   expect_identical(before, .Random.seed)
-  expect_equal(h$BF10, expected, tolerance = 1e-5)
+  expect_equal(h$BF, expected, tolerance = 1e-5)
   compact <- hypothesis(fit, "mu > 0")
-  expect_equal(compact[["BF"]], compact$BF10)
+  expect_equal(compact[["BF"]], as.data.frame(compact)$BF10)
   expect_identical(names(as.data.frame(compact)),
                    c("component", "parameter", "warning", "Alternative", "Null", "BF10", "BF_error"))
   expect_true("logBF01" %in% names(as.data.frame(hypothesis(fit, "mu > 0", BF01 = TRUE, logBF = TRUE))))
   expect_equal(h$posterior_density, posterior, tolerance = 1e-5)
-  expect_equal(bf_hypothesis(fit, "mu != 0 vs mu = 0")$BF10, expected, tolerance = 1e-5)
-  expect_equal(BF_hypothesis(fit, "mu = 0", BF01 = TRUE)$BF01, 1 / expected, tolerance = 1e-5)
+  expect_equal(bf_hypothesis(fit, "mu != 0 vs mu = 0")$BF, expected, tolerance = 1e-5)
+  expect_equal(BF_hypothesis(fit, "mu = 0", BF01 = TRUE)$BF, 1 / expected, tolerance = 1e-5)
   d <- density_diagnostics(h)
   expect_s3_class(d, "RoBMA_density_diagnostics")
   expect_equal(d$evaluated_rows, 500L)
@@ -42,7 +42,7 @@ test_that("a Gaussian posterior has exact row-normalized ordinates", {
                class = "RoBMA_density_diagnostics_unavailable")
   expect_warning(sparse <- hypothesis(fit, "mu = 0", density_control = list(samples = 50L)),
                            class = "RoBMA_density_ordinate_warning")
-  expect_true(is.finite(sparse$BF10))
+  expect_true(is.finite(sparse$BF))
 })
 
 test_that("importance weighting evaluates the fitted proposal and preserves its mass diagnostic", {
@@ -74,7 +74,7 @@ test_that("half-bounded heterogeneity has the correct one-sided density at zero"
   expected <- density(0) / stats::integrate(density, 0, Inf, rel.tol = 1e-10)$value
   h <- hypothesis(fit, "tau = 0", density_control = list(normalization_points = 512))
   expect_equal(density_diagnostics(h)$ordinate, expected, tolerance = 1e-5)
-  expect_equal(h$BF10, 2 * stats::dnorm(0, 0, .5) / expected, tolerance = 1e-5)
+  expect_equal(h$BF, 2 * stats::dnorm(0, 0, .5) / expected, tolerance = 1e-5)
 })
 
 test_that("the method recorded by marginal means and the public contrast agree", {
@@ -86,8 +86,8 @@ test_that("the method recorded by marginal means and the public contrast agree",
               sample = 500L, adapt = 500L, burnin = 200L, silent = TRUE, convergence_checks = NULL)
   m <- marginal_means(fit, density_method = "qCMDE", bf = FALSE)
   h <- hypothesis(m, "f[a] = f[b]")
-  expect_equal(h$BF10, hypothesis(fit, "f[a] = f[b]")$BF10, tolerance = 1e-5)
-  expect_equal(h$BF10, hypothesis(fit, "2 * f[a] = 2 * f[b]")$BF10, tolerance = 1e-5)
+  expect_equal(h$BF, hypothesis(fit, "f[a] = f[b]")$BF, tolerance = 1e-5)
+  expect_equal(h$BF, hypothesis(fit, "2 * f[a] = 2 * f[b]")$BF, tolerance = 1e-5)
   expect_identical(density_diagnostics(h)$density_method, "qCMDE")
   expect_true(any(hypothesis_quantities(fit)$bracket))
   expect_error(hypothesis(fit, "system('bogus') = 1"), class = "RoBMA_input_error")
@@ -159,21 +159,21 @@ test_that("multiway evidence compares each component to the equally weighted oth
   fit <- .ordinate_fit()
   parts <- c("mu < 0", "mu = 0", "mu > 0")
   individual <- vapply(parts, function(part) {
-    hypothesis(fit, paste(part, "vs unconstrained"))$BF10
+    hypothesis(fit, paste(part, "vs unconstrained"))$BF
   }, numeric(1L), USE.NAMES = FALSE)
   result <- hypothesis(fit, paste(parts, collapse = " vs "), include_pairwise = TRUE)
   reference <- vapply(seq_along(individual), function(i) {
     individual[i] / mean(individual[-i])
   }, numeric(1L))
-  expect_equal(result$BF10, reference, tolerance = 1e-5)
+  expect_equal(result$BF, reference, tolerance = 1e-5)
   expect_identical(result$Alternative, parts)
   expect_identical(result$Null, rep("others", 3))
-  pair <- attr(result, "pairwise")
+  pair <- result$pairwise
   frame <- as.data.frame(result)
   expect_equal(frame$component, rep(c("hypothesis", "hypothesis/pairwise"), each = 3))
-  expect_equal(frame$BF10, c(result$BF10, pair$BF10))
-  expect_equal(pair$BF10, individual[c(1,1,2)] / individual[c(2,3,3)], tolerance = 1e-5)
-  expect_equal(hypothesis(fit, "mu > 0 vs mu = 0")$BF10, 1 / pair$BF10[3L])
+  expect_equal(frame$BF10, c(result$BF, pair$BF))
+  expect_equal(pair$BF, individual[c(1,1,2)] / individual[c(2,3,3)], tolerance = 1e-5)
+  expect_equal(hypothesis(fit, "mu > 0 vs mu = 0")$BF, 1 / pair$BF[3L])
   expect_error(hypothesis(fit, "mu < 1 vs mu = 0 vs mu > 0"), "overlap",
                class = "BayesTools_hypothesis_statement")
 })
@@ -201,7 +201,7 @@ test_that("a no-intercept treatment reference stays a structural zero", {
   expect_equal(out$SD[1L], 0)
   expect_true(is.na(out$BF10[1L]))
   expect_true(is.finite(out$BF10[2L]))
-  expect_equal(hypothesis(marginal, "group[a] = group[b]")$BF10, out$BF10[2L], tolerance = 1e-5)
+  expect_equal(hypothesis(marginal, "group[a] = group[b]")$BF, out$BF10[2L], tolerance = 1e-5)
   expect_error(hypothesis(fit, "group[b] = 0", conditional = FALSE),
                class = "BayesTools_point_mass_at_null")
 })
@@ -218,8 +218,8 @@ test_that("the declared two-axis correlation and its short alias identify the sa
   p <- mean(as_draws_matrix(fit)[, "rho(intercept,group[b])"] > 0)
   actual <- hypothesis(fit, "rho > 0", include_probabilities = TRUE)
   expect_equal(actual$prior_prob_alt, .5)
-  expect_equal(actual$BF10, p / (1 - p), tolerance = 1e-5)
-  expect_equal(hypothesis(fit, "rho(intercept,group[b]) > 0")$BF10, actual$BF10)
+  expect_equal(actual$BF, p / (1 - p), tolerance = 1e-5)
+  expect_equal(hypothesis(fit, "rho(intercept,group[b]) > 0")$BF, actual$BF)
 })
 
 test_that("a display conversion transforms each draw and uses the density Jacobian", {
@@ -234,7 +234,7 @@ test_that("a display conversion transforms each draw and uses the density Jacobi
   reference <- exp(marginal_grid(fit, "f")$draws * pi / sqrt(3))
   expect_equal(summary(mapped)$Mean, unname(colMeans(reference)), tolerance = 1e-5)
   expect_equal(summary(mapped)$BF10, summary(raw)$BF10)
-  expect_equal(hypothesis(mapped, "f[a] = .2")$BF10, hypothesis(raw, "f[a] = .2")$BF10)
+  expect_equal(hypothesis(mapped, "f[a] = .2")$BF, hypothesis(raw, "f[a] = .2")$BF)
   before <- prepare_plot(raw, "marginal_means", "f", prior = TRUE)$payload
   after <- prepare_plot(mapped, "marginal_means", "f", prior = TRUE)$payload
   check <- function(new, old) {
@@ -317,8 +317,8 @@ test_that("the inclusion event follows the simplified expression and excludes fi
   expect_equal(.add_coordinates(c(x = 0), c(x = 1e-18)), c(x = 1e-18), tolerance = 0)
   expect_equal(h$BF, rep(p / (1 - p), 3))
   inverse <- hypothesis(fit, "x > 0", BF01 = TRUE, logBF = TRUE)
-  expect_equal(inverse$BF, -log(h$BF10[1]))
-  expect_equal(attr(inverse, "raw_BF"), h$BF10[1])
+  expect_equal(inverse$BF, -log(h$BF[1]))
+  expect_equal(inverse$metadata$raw_BF, h$BF[1])
 
   fixed <- do.call(BMA, c(options, list(sei = d$se, mods = ~g,
                          prior_effect = prior("point", list(0)), prior_effect_null = NULL)))
@@ -328,7 +328,7 @@ test_that("the inclusion event follows the simplified expression and excludes fi
   expect_true(is.na(default$BF10[default$parameter == "intercept"]))
   on <- fixed$analysis$events[, "g"]
   expect_equal(result$Mean[result$parameter == "g[a]"], mean(as.matrix(predict(fixed))[on, 1]))
-  expect_true(is.finite(hypothesis(marginal, "g[a] = 0", density_method = "KDE")$BF10))
+  expect_true(is.finite(hypothesis(marginal, "g[a] = 0", density_method = "KDE")$BF))
 
   mv <- do.call(BMA.mv, c(options, list(V = diag(d$se^2), random = ~cs(g | id),
                          prior_heterogeneity = prior("point", list(.3)))))
@@ -336,7 +336,7 @@ test_that("the inclusion event follows the simplified expression and excludes fi
   h <- hypothesis(mv, c("rho > 0", "0 < rho"), include_probabilities = TRUE)
   expect_true(any(valid) && any(!valid))
   expect_equal(h$posterior_prob_alt, rep(mean(mv$analysis$draws[valid, "correlation"] > 0), 2))
-  expect_equal(h$BF10[1L], h$BF10[2L])
+  expect_equal(h$BF[1L], h$BF[2L])
 })
 
 test_that("a centered random slope uses a change of variables for the original correlation", {
@@ -360,7 +360,7 @@ test_that("a centered random slope uses a change of variables for the original c
                                  density_control = list(samples = 20L)),
                  class = "RoBMA_density_ordinate_warning")
   expect_equal(q$prior_density, density, tolerance = 1e-5)
-  expect_true(is.finite(q$BF10))
+  expect_true(is.finite(q$BF))
   z <- hypothesis(fit, "rho > 0", standardized_coefficients = TRUE, include_probabilities = TRUE)
   expect_equal(z$posterior_prob_alt, mean(fit$analysis$draws[, "correlation"] > 0))
 })
@@ -412,14 +412,14 @@ test_that("a reported allocation follows its block orientation, atoms and the va
                class = "BayesTools_point_mass_at_null")
   h <- hypothesis(fit, c("tau(group) = .1", "tau2(group) = .01"),
                   conditional = FALSE, include_densities = TRUE, density_method = "KDE")
-  expect_equal(h$BF10[1], h$BF10[2], tolerance = 1e-5)
+  expect_equal(h$BF[1], h$BF[2], tolerance = 1e-5)
   sd <- fit$analysis$priors$tau$parameters$sd
   exact <- stats::integrate(function(u) stats::dnorm(.1 / sqrt(u), 0, sd) / sqrt(u),
                             0, 1, rel.tol = 1e-9)$value
   expect_equal(h$prior_density, c(exact, exact / .2), tolerance = 1e-5)
   expect_equal(h$posterior_density[2], h$posterior_density[1] / .2, tolerance = 1e-5)
   h <- hypothesis(fit, c("tau2_prop(group) = 0", "tau2_prop(obs) = 1"), density_method = "KDE")
-  expect_equal(h$BF10[1], h$BF10[2], tolerance = 1e-5)
+  expect_equal(h$BF[1], h$BF[2], tolerance = 1e-5)
 })
 
 test_that("the scalar allocation likelihood includes both variance kernels", {
@@ -439,7 +439,7 @@ test_that("the scalar allocation likelihood includes both variance kernels", {
                                  density_control = list(samples = 20L)),
                  class = "RoBMA_density_ordinate_warning")
   expect_equal(h$posterior_density, expected, tolerance = 1e-5)
-  expect_equal(h$BF10, 1 / expected, tolerance = 1e-5)
+  expect_equal(h$BF, 1 / expected, tolerance = 1e-5)
 })
 
 test_that("the multivariate t contrast retains the shared scale and multiplier", {
@@ -489,7 +489,7 @@ test_that("a centered scale intercept carries both its shift and log Jacobian", 
     stats::dnorm(z, 0, .5) * 2 * stats::dnorm(.1 * u, 0, .35) * u
   }, -6, 6, rel.tol = 1e-10)$value
   expect_equal(h$prior_density, c(expected, expected * .1), tolerance = 1e-5)
-  expect_equal(h$BF10[1], h$BF10[2], tolerance = 1e-5)
+  expect_equal(h$BF[1], h$BF[2], tolerance = 1e-5)
   z <- as_draws_matrix(fit)
   actual <- hypothesis(fit, "tau > .1", include_probabilities = TRUE)
   expect_equal(actual$posterior_prob_alt, mean(z[, "log_tau_intercept"] - k * z[, "log_tau_x"] > log(.1)))
@@ -506,7 +506,7 @@ test_that("interaction levels and coordinate selectors refer to fitted contrasts
               chains = 2L, sample = 300L, burnin = 150L, adapt = 1200L,
               silent = TRUE, seed = 12L, convergence_checks = NULL)
   cell <- hypothesis(fit, c("g:f[f=v, g=a] > 0", "g:f[a,v] > 0"), include_probabilities = TRUE)
-  expect_equal(cell$BF10[1], cell$BF10[2], tolerance = 1e-5)
+  expect_equal(cell$BF[1], cell$BF[2], tolerance = 1e-5)
   direct <- hypothesis(fit, "g{1} > 0", include_probabilities = TRUE)
   expect_equal(direct$posterior_prob_alt, mean(fit$analysis$draws[, "mu_g[1]"] > 0))
   transitive <- hypothesis(fit, "g[a] - g[b] < 0 vs g[a] = g[b]", include_method = TRUE)
@@ -548,8 +548,8 @@ test_that("a complete factor localizes a non-estimable reference", {
   h <- hypothesis(fit, "g = 0", density_method = "KDE", include_method = TRUE)
   expect_identical(h$parameter, c("g[a]", "g[b]", "g[c]"))
   expect_identical(h$method[1L], "unavailable")
-  expect_true(is.na(h$BF10[1L]) && !is.na(h$warning[1L]))
-  expect_equal(h$BF10[-1L], hypothesis(fit, c("g[b] = 0", "g[c] = 0"), density_method = "KDE")$BF10)
+  expect_true(is.na(h$BF[1L]) && !is.na(h$warning[1L]))
+  expect_equal(h$BF[-1L], hypothesis(fit, c("g[b] = 0", "g[c] = 0"), density_method = "KDE")$BF)
   expect_error(hypothesis(fit, "g[a] = 0"), class = "BayesTools_linear_target_unavailable")
 })
 
@@ -557,8 +557,8 @@ test_that("standalone scalar draws use an explicit prior declaration", {
   x <- stats::qnorm((seq_len(400) - .5) / 400, .3, .25)
   law <- prior("normal", list(0, .8))
   h <- hypothesis(x, c("b = 0", "b > 0"), prior = law, parameter = "b", density_method = "normal")
-  expect_equal(h$BF10[1L], stats::dnorm(0, 0, .8) / stats::dnorm(0, mean(x), stats::sd(x)))
-  expect_equal(h$BF10[2L], mean(x > 0) / mean(x <= 0))
+  expect_equal(h$BF[1L], stats::dnorm(0, 0, .8) / stats::dnorm(0, mean(x), stats::sd(x)))
+  expect_equal(h$BF[2L], mean(x > 0) / mean(x <= 0))
   expect_error(hypothesis(x, "b > 0", parameter = "b"), class = "RoBMA_input_error")
 })
 
@@ -582,10 +582,17 @@ test_that("a reordered Dirichlet allocation uses the declared child and the reno
   expect_equal(h$prior_prob_alt, p)
   h <- hypothesis(fit, "tau(group) > .1", include_probabilities = TRUE)
   expect_equal(h$prior_prob_alt, stats::pbeta(1 / 9, 3, 3, lower.tail = FALSE))
+  # Conditional on a non-degenerate split (group active with >= 1 sibling),
+  # the three equal-probability active states have Beta(3, 1), Beta(3, 2), and Beta(3, 3) priors.
+  h_cond <- hypothesis(fit, "tau2_prop(group) > .3", conditional = TRUE, include_probabilities = TRUE)
+  on <- fit$analysis$events[, fit$analysis$mv$switches]
+  nondeg <- on[, fit$analysis$mv$switches[["group"]]] & rowSums(on) >= 2L
+  expect_equal(h_cond$posterior_prob_alt, mean(z[nondeg, "tau2_prop(group)"] > .3))
+  expect_equal(h_cond$prior_prob_alt, mean(stats::pbeta(.3, 3, 1:3, lower.tail = FALSE)))
   expect_warning(q <- hypothesis(fit, "tau2_prop(group) = .2", include_densities = TRUE,
                                  density_control = list(samples = 20L)),
                  class = "RoBMA_density_ordinate_warning")
-  expect_equal(q$prior_density, stats::dbeta(.2, 3, 3))
+  expect_equal(q$prior_density, mean(stats::dbeta(.2, 3, 1:3)))
 })
 
 test_that("a three-axis correlation conditions on the other partial correlations", {
@@ -605,7 +612,7 @@ test_that("a three-axis correlation conditions on the other partial correlations
                                  density_control = list(samples = 20L)),
                  class = "RoBMA_density_ordinate_warning")
   expect_equal(q$prior_density, stats::dbeta(.55, 1.5, 1.5) / 2)
-  expect_true(is.finite(q$BF10))
+  expect_true(is.finite(q$BF))
 })
 
 test_that("a component scale slope and a shifted fixed intercept share one posterior law", {
@@ -635,7 +642,7 @@ test_that("a component scale slope and a shifted fixed intercept share one poste
   slope <- test("log_tau_study_x = 0")
   expect_equal(slope$posterior_density, point * stats::sd(d$x), tolerance = 1e-5)
   expect_equal(shift$posterior_density, point * stats::sd(d$x) / (.3 * mean(d$x)), tolerance = 1e-5)
-  expect_equal(shift$BF10, slope$BF10, tolerance = 1e-5)
+  expect_equal(shift$BF, slope$BF, tolerance = 1e-5)
   labels <- hypothesis_quantities(fit)
   expect_true(labels$point_test[labels$alias == "tau_study"])
   expect_false(labels$point_test[labels$alias == "tau_obs"])
@@ -646,11 +653,11 @@ test_that("a subset preserves the witnesses of each reported hypothesis", {
   h <- hypothesis(fit, c("mu = 0", "mu > 0", "mu = .1"))
   rows <- c(3L, 2L, 3L, 1L)
   selected <- h[rows, c("BF", "BF_error"), drop = FALSE]
-  expect_identical(attr(selected, "raw_log_BF"), attr(h, "raw_log_BF")[rows])
+  expect_identical(selected$metadata$raw_log_BF, h$metadata$raw_log_BF[rows])
   expect_equal(density_diagnostics(selected)$requested_value, c(.1, .1, 0))
-  expect_identical(names(as.data.frame(selected)), c("BF10", "BF_error"))
+  expect_identical(names(as.data.frame(selected)), c("component", "parameter", "BF10", "BF_error"))
   expect_error(density_diagnostics(h[2, , drop = FALSE]), class = "RoBMA_density_diagnostics_unavailable")
-  expect_null(attr(h[, "BF_error", drop = FALSE], "raw_BF"))
+  expect_null(h[, "BF_error", drop = FALSE]$metadata$raw_BF)
   expect_equal(density_diagnostics(h["BF"])$requested_value, c(0, .1))
 })
 
@@ -700,7 +707,7 @@ test_that("a qualified coefficient includes both variance splits and never alias
   variance <- evaluate("study: tau2(intercept) = .04")
   expect_equal(sd$prior_density, -log(cut) * .2 / .3^2, tolerance = 1e-5)
   expect_equal(variance$prior_density, sd$prior_density / .4, tolerance = 1e-5)
-  expect_equal(variance$BF10, sd$BF10, tolerance = 1e-5)
+  expect_equal(variance$BF, sd$BF, tolerance = 1e-5)
 })
 
 test_that("a zero allocation null is part of the unconditioned SD population", {
@@ -738,5 +745,5 @@ test_that("independent axis SDs retain their own prior and their derived share l
                                  density_control = list(samples = 20L)),
                  class = "RoBMA_density_ordinate_warning")
   expect_equal(q$prior_density, 2 * stats::dnorm(.1, 0, .3))
-  expect_true(is.finite(q$BF10))
+  expect_true(is.finite(q$BF))
 })
