@@ -664,7 +664,6 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
                   "Select one named parameter or a set of model terms.")
   }
   default_method <- RoBMA.get_option("default_density_method.plot")
-  inherited_method <- if (marginal && any(object$density_method %in% c("KDE","qCMDE","IWMDE"))) object$density_method else default_method
   options <- switch(kind,
     weightfunction = list(prior = FALSE, show_data = TRUE, rescale_p_values = TRUE),
     pet_peese = list(prior = FALSE, show_data = TRUE, transformation = NULL, xlim = NULL),
@@ -685,10 +684,7 @@ prepare_plot <- function(object, kind, parameter = NULL, ...) {
     }
     options[names(supplied)] <- supplied
   }
-  if (marginal && is.null(options$density_method)) {
-    options$density_method <- inherited_method
-    if (is.null(options$density_control) && inherited_method != "KDE") options$density_control <- object$density_control
-  }
+  if (marginal && is.null(options$density_method)) options$density_method <- default_method
   resolved_comp <- NULL
   if (marginal && is.character(parameter) && length(parameter) == 1L && !parameter %in% object$terms) {
     row <- .printed_coefficients(fit, object)[[parameter]]

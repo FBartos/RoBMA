@@ -1183,7 +1183,7 @@ test_that("Round 4 regressions: selection summary, KDE tail warnings, atom ties,
     yi = yi, sei = sei, mods = ~ grp, data = d_tail, measure = "SMD",
     chains = 2L, adapt = 100L, burnin = 100L, sample = 200L, seed = 17L, silent = TRUE
   ))
-  sm_mm <- summary(marginal_means(f_tail, density_method = "KDE"))
+  sm_mm <- summary(marginal_means(f_tail, hypothesis_control = list(density_method = "KDE")))
   w_txt <- function(tb) vapply(tb$warnings, `[[`, character(1L), "text")
   expect_true(any(grepl("Posterior samples do not span both sides", w_txt(sm_mm), fixed = TRUE)))
   expect_true(any(grepl("Posterior samples do not span both sides", utils::capture.output(print(sm_mm)), fixed = TRUE)))
@@ -1235,7 +1235,7 @@ test_that("Round 4 regressions: selection summary, KDE tail warnings, atom ties,
     yi = yi, sei = sei, mods = ~ grp, data = d_sub, measure = "SMD",
     chains = 2L, adapt = 100L, burnin = 100L, sample = 200L, seed = 19L, silent = TRUE
   ))
-  sm_sub <- summary(marginal_means(f_sub, density_method = "KDE"))
+  sm_sub <- summary(marginal_means(f_sub, hypothesis_control = list(density_method = "KDE")))
   row_a <- which(sm_sub$parameter == "grp[A]")
   row_b <- which(sm_sub$parameter == "grp[B]")
   expect_true(any(grepl("^grp\\[B\\]:", w_txt(sm_sub))))

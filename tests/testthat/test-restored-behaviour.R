@@ -301,7 +301,7 @@ test_that("results of brma() average over the point of a spike-and-slab prior", 
     expect_lt(abs(test$posterior_prob_alt - positive), error)
   }
   # Bayes factors of marginal means average over the point as well
-  means <- marginal_means(fit, parameter = "intercept", null_hypothesis = .1, bf = TRUE)
+  means <- marginal_means(fit, parameter = "intercept", bf = TRUE, hypothesis_control = list(hypothesis = ". = 0.1"))
   prior_density <- .3 * stats::dnorm(.1, 0, .5)
   posterior_density <- included * stats::dnorm(.1, variance * n / .04 * mean(d$yi), sqrt(variance))
   expect_equal(as.data.frame(summary(means))$BF10, prior_density / posterior_density, tolerance = .05)

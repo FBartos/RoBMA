@@ -324,22 +324,13 @@
   projection
 }
 
-.shortest_number <- function(x) {
-  for (digits in 15:17) if (as.numeric(text <- sprintf("%.*g", digits, x)) == x) break
-  text
-}
-
 # The test of every marginal mean, which "." refers to in the statement
-.marginal_test <- function(options, statement, density_method, control) {
+.marginal_test <- function(options) {
   known <- c("hypothesis", "conditional", "density_method", "density_control")
   if (!is.list(options) || length(options) && (is.null(names(options)) || anyDuplicated(names(options)) || !all(names(options) %in% known))) {
     .invalid(paste0("Use a list of ", paste0("'", known, "'", collapse = ", "), " for 'hypothesis_control'."))
   }
-  if (!is.null(options$hypothesis)) {
-    if (!is.null(statement)) .invalid("Specify the test with either 'null_hypothesis' or 'hypothesis_control'.")
-    statement <- options$hypothesis
-  }
-  if (is.null(statement)) statement <- ". = 0"
+  statement <- .chart_or(options$hypothesis, ". = 0")
   if (!is.character(statement) || length(statement) != 1L || is.na(statement) || !nzchar(trimws(statement))) {
     .invalid("Use one hypothesis string, such as '. = 0', for the marginal means. Test more hypotheses with hypothesis().")
   }
@@ -350,42 +341,34 @@
   if (!length(tokens("(?<![[:alnum:]_.\\]])[.](?![[:alnum:]_.\\[(])"))) {
     .invalid("Refer to the marginal mean with '.' in the hypothesis, such as '. = 0'.")
   }
-  method <- .density_method(.chart_or(options$density_method, .chart_or(density_method, RoBMA.get_option("default_density_method.hypothesis"))))
-  curves <- .chart_or(density_method, RoBMA.get_option("default_density_method.plot"))
-  # controls that only the plots use
-  controlled <- function(method) !method %in% c("KDE", "normal")
-  if (!is.null(density_method) || controlled(curves)) .density_controls(curves, control)
-  if (!controlled(method) && controlled(curves)) control <- NULL
-  if (!is.null(options$density_control)) control <- options$density_control
+  method <- .density_method(.chart_or(options$density_method, RoBMA.get_option("default_density_method.hypothesis")))
   list(hypothesis = trimws(statement), conditional = .flag(.chart_or(options$conditional, TRUE), "conditional"),
-       density_method = method, density_control = .density_controls(method, control))
+       density_method = method, density_control = .density_controls(method, options$density_control))
 }
 
-marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximation = FALSE,
-                                n_samples = 10000, output_measure = NULL, transform = NULL,
-                                bf = NULL, parameter = NULL, type = NULL, levels = NULL,
-                                density_method = NULL, density_control = NULL, hypothesis_control = list(), ...) {
+# Former arguments of marginal_means()
+.removed_marginal_arguments <- function(...) {
+  options <- c(null_hypothesis = "hypothesis = \". = 0\"", normal_approximation = "density_method = \"normal\"",
+               density_method = "density_method = \"KDE\"", density_control = "density_control = list(samples = 1000)")
+  removed <- intersect(names(list(...)), names(options))
+  if (length(removed)) {
+    plots <- if (any(c("density_method", "density_control") %in% removed)) " Select the density estimator of a plot in plot()."
+    .invalid(paste0("marginal_means() no longer has the argument", if (length(removed) > 1L) "s", " ", paste0("'", removed, "'", collapse = ", "),
+                    ". Specify the test in 'hypothesis_control', such as hypothesis_control = list(", paste(options[removed], collapse = ", "), ").", plots))
+  }
+}
+
+marginal_means.brma <- function(object, hypothesis_control = list(), n_samples = 10000, output_measure = NULL, transform = NULL,
+                                bf = NULL, parameter = NULL, type = NULL, levels = NULL, ...) {
   a <- .analysis(object)
+  .removed_marginal_arguments(...)
   .no_dots(...)
   if (!.positive(n_samples) || !is.null(dim(n_samples)) || n_samples < 2 ||
       n_samples != floor(n_samples) || n_samples > .Machine$integer.max) {
     .invalid("Use a whole number of at least two for 'n_samples'.")
   }
   .effect_transform(0, a$measure, output_measure, transform)
-  if (!is.numeric(null_hypothesis) || length(null_hypothesis) != 1L || !is.finite(null_hypothesis)) {
-    .invalid("Supply a finite marginal null value.")
-  }
-  if (!is.null(density_method)) density_method <- .density_method(density_method)
-  if (.flag(normal_approximation, "normal_approximation")) {
-    if (any(density_method != "normal")) .invalid("Choose either normal approximation or a density method.")
-    density_method <- "normal"
-  }
-  if (isTRUE(normal_approximation) && is.list(hypothesis_control) && !is.null(hypothesis_control$density_method) &&
-      .density_method(hypothesis_control$density_method) != "normal") {
-    .invalid("Choose either normal approximation or a density method.")
-  }
-  test <- .marginal_test(hypothesis_control, if (!missing(null_hypothesis)) paste(". =", .shortest_number(null_hypothesis)),
-                         density_method, density_control)
+  test <- .marginal_test(hypothesis_control)
   if (is.null(parameter)) parameter <- unique(a$design$terms)
   if (is.null(bf)) bf <- a$averaged
   if (is.null(type)) type <- "averaged"
@@ -428,7 +411,7 @@ marginal_means.brma <- function(object, null_hypothesis = 0, normal_approximatio
   }
   bt_record("marginal_means.brma", list(schema = 2L, analysis = a, terms = parameter,
     test = test, type = type, bf = .flag(bf, "bf"),
-    density_method = density_method, density_control = density_control, levels = levels,
+    levels = levels,
     output_measure = output_measure, transform = transform))
 }
 
