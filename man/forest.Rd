@@ -54,7 +54,7 @@ nondegenerate predictive distribution.}
 
 \item{row}{Vertical position of the summary.}
 
-\item{level}{Interval level as a percentage.}
+\item{level}{Interval level as a percentage strictly between zero and 100.}
 
 \item{bias_adjusted}{Remove PET or PEESE shifts from the summary.}
 
@@ -66,11 +66,11 @@ this applies numeric transformations to the panel and stores the axis
 transformation by name or as values on supplied ticks. To obtain the R
 callback arguments explicitly use \code{as_metafor_forest()}.}
 
-\item{predlim}{Prediction limits for metafor.}
+\item{predlim}{Prediction limits for the base metafor renderer.}
 
-\item{border}{Border settings for metafor.}
+\item{border}{Border settings for the base metafor renderer.}
 
-\item{constarea}{Constant-area setting for metafor polygons.}
+\item{constarea}{Constant-area setting for base metafor polygons.}
 
 \item{...}{Named forest arguments include \code{rows}, \code{top}, \code{ilab}, \code{ilab.lab},
 \code{ilab.xpos}, \code{ilab.pos}, \code{header}, \code{at}, \code{alim} and \code{cex}. Use \code{plot_type = "ggplot"} for the ggplot backend.}
@@ -104,7 +104,12 @@ callbacks.
 A prediction interval requires a summary row. Supply \code{addpred = TRUE} when
 using \code{newdata}. The center, credible limits and predictive limits then use
 the same single prediction row. Without that row the summary uses
-\code{\link[=pooled_effect]{pooled_effect()}}.
+\code{\link[=pooled_effect]{pooled_effect()}}. The center is the posterior mean location. The credible
+interval uses equal-tailed quantiles of that location. The predictive
+interval uses the distribution of a new true effect. When conditioning on
+inclusion, the location and heterogeneity draws are both selected by the
+location event. Study intervals use normal quantiles and the reported
+sampling SEs, regardless of case weights.
 }
 \examples{
 \dontrun{

@@ -54,7 +54,7 @@ for the band background and \code{as_data = TRUE} to return plot data.}
 
 \item{steps}{Target number of effect ticks, at least two.}
 
-\item{level}{Interval level as a percentage.}
+\item{level}{Interval level as a percentage strictly between zero and 100.}
 
 \item{digits}{Decimal places for labels.}
 
@@ -70,19 +70,24 @@ a list of the computed plot data. Arc coordinates are adjusted for aspect
 ratio at drawing time.
 }
 \description{
-\code{radial.brma} creates a radial (Galbraith) plot for a fitted
-brma object. The plot displays each study as a point with precision on the
-x-axis and the standardized effect size on the z-axis. Without centering, a
-line from the origin through any point has slope equal to the observed effect
-size. With centering, slopes are relative to the pooled estimate. An arc on
-the right side maps standardized values back to the effect size scale.
+\code{radial.brma} creates a radial (Galbraith) plot for a
+fitted brma object. The plot displays each retained estimate as a point with
+precision on the x-axis and the standardized effect size on the z-axis.
+Without centering, a line from the origin through any point has slope equal
+to the observed effect size. With centering, slopes are relative to the
+pooled estimate. An arc on the right side maps standardized values back to
+the effect size scale.
 }
 \details{
 Use a fit without moderators, scale predictors or observation
 weights. Precision is the reciprocal of the square root of the sampling
 variance plus the squared posterior mean heterogeneity SD. Random slopes can
-give observation-specific values. \code{galbraith()} calls \code{radial()}. Use
-\code{\link[=prepare_plot]{prepare_plot()}} and \code{\link[=draw_plot]{draw_plot()}} to save and redraw a plot without the fit.
+give observation-specific values. The slope of the reference line uses the
+posterior mean fixed location without a PET or PEESE shift. Centering
+subtracts that value from every observed estimate before multiplication by
+precision. The parallel limits use standard normal quantiles at the
+requested level. \code{galbraith()} calls \code{radial()}. Use \code{\link[=prepare_plot]{prepare_plot()}} and
+\code{\link[=draw_plot]{draw_plot()}} to save and redraw a plot without the fit.
 }
 \examples{
 \dontrun{

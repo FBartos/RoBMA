@@ -23,7 +23,7 @@ as_metafor_forest(x, ...)
 \item{...}{Named forest arguments include \code{rows}, \code{top}, \code{ilab}, \code{ilab.lab},
 \code{ilab.xpos}, \code{ilab.pos}, \code{header}, \code{at}, \code{alim} and \code{cex}.}
 
-\item{level}{Interval level as a percentage.}
+\item{level}{Interval level as a percentage strictly between zero and 100.}
 
 \item{addpred}{Include a prediction interval for a new true effect.}
 
@@ -56,10 +56,13 @@ mixture of Gaussian components with a common normal kernel, including point
 components. The numerical interval endpoints come from the unsmoothed mixture.
 Both pooled and one-row predictions use this deterministic display procedure.
 
-Use \code{addpred = TRUE} for a single \code{newdata} row. The displayed center and both
-intervals then refer to that row. Without \code{newdata}, the center and credible
-interval come from \code{\link[=pooled_effect]{pooled_effect()}}. Study intervals use the original
-sampling SEs.
+Use \code{addpred = TRUE} for a single \code{newdata} row. The displayed center and
+both intervals then refer to that row. Without \code{newdata}, the center and
+credible interval come from \code{\link[=pooled_effect]{pooled_effect()}}. Study intervals use the
+original sampling SEs and normal quantiles. The center is the posterior mean
+and the credible limits are equal-tailed posterior quantiles. The prediction
+interval adds heterogeneity without adding sampling error. Likelihood
+weights are recorded separately from the study variances.
 }
 \examples{
 \dontrun{

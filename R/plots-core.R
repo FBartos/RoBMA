@@ -10,18 +10,23 @@
 
 #' @title Radial (Galbraith) plot
 #'
-#' @description \code{radial.brma} creates a radial (Galbraith) plot for a fitted
-#' brma object. The plot displays each study as a point with precision on the
-#' x-axis and the standardized effect size on the z-axis. Without centering, a
-#' line from the origin through any point has slope equal to the observed effect
-#' size. With centering, slopes are relative to the pooled estimate. An arc on
-#' the right side maps standardized values back to the effect size scale.
+#' @description \code{radial.brma} creates a radial (Galbraith) plot for a
+#' fitted brma object. The plot displays each retained estimate as a point with
+#' precision on the x-axis and the standardized effect size on the z-axis.
+#' Without centering, a line from the origin through any point has slope equal
+#' to the observed effect size. With centering, slopes are relative to the
+#' pooled estimate. An arc on the right side maps standardized values back to
+#' the effect size scale.
 #'
 #' @details Use a fit without moderators, scale predictors or observation
 #' weights. Precision is the reciprocal of the square root of the sampling
 #' variance plus the squared posterior mean heterogeneity SD. Random slopes can
-#' give observation-specific values. `galbraith()` calls `radial()`. Use
-#' [prepare_plot()] and [draw_plot()] to save and redraw a plot without the fit.
+#' give observation-specific values. The slope of the reference line uses the
+#' posterior mean fixed location without a PET or PEESE shift. Centering
+#' subtracts that value from every observed estimate before multiplication by
+#' precision. The parallel limits use standard normal quantiles at the
+#' requested level. `galbraith()` calls `radial()`. Use [prepare_plot()] and
+#' [draw_plot()] to save and redraw a plot without the fit.
 #'
 #' @param x A fitted meta-analysis. The default method forwards `rma` objects to
 #' metafor.
@@ -39,7 +44,7 @@
 #'
 #' @param steps Target number of effect ticks, at least two.
 #'
-#' @param level Interval level as a percentage.
+#' @param level Interval level as a percentage strictly between zero and 100.
 #'
 #' @param digits Decimal places for labels.
 #'
@@ -87,12 +92,18 @@ galbraith <- function(x, ...) UseMethod("galbraith")
 #' @title Meta-regression plot
 #'
 #' @description Plot observed estimates and fitted means against a location or
-#' scale moderator. Point sizes default to rescaled sampling precision.
+#' scale moderator. Point sizes default to inverse sampling variances rescaled
+#' to `plim`. The fitted line uses the posterior mean location at each grid
+#' point, even for a moderator that enters only the scale formula.
 #'
 #' @details The grid holds other continuous predictors at their means and other
-#' factors at their first levels. A continuous grouping moderator gives curves at
-#' its mean and one SD on either side when it varies. The default continuous grid
-#' spans the observed range at 101 points.
+#' factors at their first levels. A continuous grouping moderator gives curves
+#' at its mean and one SD on either side when it varies. The default continuous
+#' grid spans the observed range at 101 points. With continuous grouping, the
+#' observed points are divided at the mean plus or minus half a standard
+#' deviation. Curve locations use the specified group values. The same
+#' posterior rows contribute to the mean and bands. Transformations apply to
+#' the resulting center and endpoints.
 #'
 #' Continuous credible bands use pointwise Harrell-Davis quantiles. Categorical
 #' bands use ordinary sample quantiles. Predictive intervals integrate new
@@ -118,7 +129,7 @@ galbraith <- function(x, ...) UseMethod("galbraith")
 #'
 #' @param si Show sampling intervals for new observations.
 #'
-#' @param level Interval level as a percentage.
+#' @param level Interval level as a percentage strictly between zero and 100.
 #'
 #' @param at Grid values or distinct factor levels. Continuous values are sorted
 #' with duplicates retained.
@@ -145,8 +156,10 @@ galbraith <- function(x, ...) UseMethod("galbraith")
 #'
 #' @param xlab,ylab,xlim,ylim Plot limits and labels.
 #'
-#' @param sampling_bias Include PET or PEESE shifts and account for selection in
-#' sampling intervals.
+#' @param sampling_bias Include the PET or PEESE shift at the reference
+#' standard error in the fitted location and all bands. Selection weighting
+#' applies only to the sampling interval. A selected sampling interval needs
+#' positive standard errors.
 #'
 #' @param sei Reference standard error. When \code{sei} or \code{vi} is plotted
 #' or used for grouping, the grid sets the pointwise precision. Supply no
@@ -154,7 +167,9 @@ galbraith <- function(x, ...) UseMethod("galbraith")
 #' representative value supplies the precision. Otherwise the median observed
 #' standard error is used.
 #'
-#' @param max_samples Maximum number of posterior draws for predictive summaries.
+#' @param max_samples Maximum posterior draws for the line and bands. Use a
+#' positive integer or `Inf`. A smaller budget selects evenly spaced draws, or
+#' the middle draw for a budget of one.
 #'
 #' @param plot_type Graphics backend, `"base"` or `"ggplot"`.
 #'
@@ -205,16 +220,19 @@ regplot <- function(x, ...) UseMethod("regplot")
 #' sampling distribution over posterior draws for Gaussian outcomes.
 #'
 #' @details The plug-in funnel first estimates location and root mean square
-#' heterogeneity within each occupied joint model. Posterior predictive funnels
-#' use individual rows. Both invert the mixture of sampling distributions. In
-#' conditional product selection, Gaussian quadrature averages the normalized
-#' reporting law over newly drawn cluster effects. A product-rule contour
-#' describes one new independent observation, even if the fitted sampling errors
-#' are correlated. Conditioned sampling error changes the distribution of
-#' candidate locations. The selection cutoff always uses the reported standard
-#' error. Each integrated and conditioned variance must be common across the
-#' design. Joint publication events without a scalar design require
-#' \code{sampling_bias = FALSE}.
+#' heterogeneity within each occupied joint model. Within a model, the plug-in
+#' calculation averages the location, PET or PEESE coefficients and selection
+#' weights. It takes separate root mean squares for integrated and conditioned
+#' SDs. Posterior predictive funnels instead use individual posterior draws.
+#' Both invert the mixture of sampling distributions. In conditional product
+#' selection, Gaussian quadrature averages the normalized reporting law over
+#' newly drawn cluster effects. A product-rule contour describes one new
+#' independent observation, even if the fitted sampling errors are correlated.
+#' Conditioned sampling error changes the distribution of candidate locations.
+#' The selection cutoff always uses the reported standard error. Each
+#' integrated and conditioned variance must be common across the design. Joint
+#' publication events without a scalar design require \code{sampling_bias =
+#' FALSE}.
 #'
 #' Outcome contours require a common location and heterogeneity distribution. For
 #' count models the outcome funnel uses a descriptive normal approximation on the
@@ -225,11 +243,11 @@ regplot <- function(x, ...) UseMethod("regplot")
 #' SE. Use [prepare_plot()] and [draw_plot()] to save and redraw a plot without
 #' the fit.
 #'
-#' The central curve and the 2.5 and 97.5 percent limits are quantiles of the
-#' sampling distribution at each standard error. Plug-in contours use all
-#' retained draws for the within-model summaries and weight each occupied model
-#' by its posterior frequency. The predictive method uses `max_samples` to limit
-#' the number of draws.
+#' The central curve is the median. It and the 2.5 and 97.5 percent limits are
+#' quantiles of the sampling distribution at each standard error. Plug-in
+#' contours use all retained draws for the within-model summaries and weight
+#' each occupied model by its posterior frequency. The predictive method uses
+#' `max_samples` to limit the number of draws.
 #'
 #' @param x A fitted analysis. The default `funnel()` method forwards `rma`
 #' objects and, with metafor loaded, numeric data. `bfunnel()` requires a fitted
@@ -245,7 +263,8 @@ regplot <- function(x, ...) UseMethod("regplot")
 #' `"rstandard"` or `"outcome"`. LOO-PIT requires stored estimate-level LOO
 #' scores.
 #'
-#' @param unit Use `"estimate"` for residuals. Outcome plots display estimates.
+#' @param unit Use `"estimate"` for residuals. Outcome plots always display
+#' estimates and warn with `RoBMA_funnel_unit` if given `"cluster"`.
 #'
 #' @param conditioning_depth Use `"marginal"` for the fixed part, `"cluster"` for
 #' the dedicated cluster effect, or `"estimate"` for fitted estimate effects.
@@ -320,17 +339,20 @@ bfunnel <- function(x, ...) UseMethod("bfunnel")
 #' components. The numerical interval endpoints come from the unsmoothed mixture.
 #' Both pooled and one-row predictions use this deterministic display procedure.
 #'
-#' Use `addpred = TRUE` for a single `newdata` row. The displayed center and both
-#' intervals then refer to that row. Without `newdata`, the center and credible
-#' interval come from [pooled_effect()]. Study intervals use the original
-#' sampling SEs.
+#' Use `addpred = TRUE` for a single `newdata` row. The displayed center and
+#' both intervals then refer to that row. Without `newdata`, the center and
+#' credible interval come from [pooled_effect()]. Study intervals use the
+#' original sampling SEs and normal quantiles. The center is the posterior mean
+#' and the credible limits are equal-tailed posterior quantiles. The prediction
+#' interval adds heterogeneity without adding sampling error. Likelihood
+#' weights are recorded separately from the study variances.
 #'
 #' @param x A fitted meta-analysis.
 #'
 #' @param ... Named forest arguments include `rows`, `top`, `ilab`, `ilab.lab`,
 #' `ilab.xpos`, `ilab.pos`, `header`, `at`, `alim` and `cex`.
 #'
-#' @param level Interval level as a percentage.
+#' @param level Interval level as a percentage strictly between zero and 100.
 #'
 #' @param addpred Include a prediction interval for a new true effect.
 #'

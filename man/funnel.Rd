@@ -54,7 +54,8 @@ moderators, scale predictors or varying heterogeneity.}
 \code{"rstandard"} or \code{"outcome"}. LOO-PIT requires stored estimate-level LOO
 scores.}
 
-\item{unit}{Use \code{"estimate"} for residuals. Outcome plots display estimates.}
+\item{unit}{Use \code{"estimate"} for residuals. Outcome plots always display
+estimates and warn with \code{RoBMA_funnel_unit} if given \code{"cluster"}.}
 
 \item{conditioning_depth}{Use \code{"marginal"} for the fixed part, \code{"cluster"} for
 the dedicated cluster effect, or \code{"estimate"} for fitted estimate effects.
@@ -80,16 +81,19 @@ sampling distribution over posterior draws for Gaussian outcomes.
 }
 \details{
 The plug-in funnel first estimates location and root mean square
-heterogeneity within each occupied joint model. Posterior predictive funnels
-use individual rows. Both invert the mixture of sampling distributions. In
-conditional product selection, Gaussian quadrature averages the normalized
-reporting law over newly drawn cluster effects. A product-rule contour
-describes one new independent observation, even if the fitted sampling errors
-are correlated. Conditioned sampling error changes the distribution of
-candidate locations. The selection cutoff always uses the reported standard
-error. Each integrated and conditioned variance must be common across the
-design. Joint publication events without a scalar design require
-\code{sampling_bias = FALSE}.
+heterogeneity within each occupied joint model. Within a model, the plug-in
+calculation averages the location, PET or PEESE coefficients and selection
+weights. It takes separate root mean squares for integrated and conditioned
+SDs. Posterior predictive funnels instead use individual posterior draws.
+Both invert the mixture of sampling distributions. In conditional product
+selection, Gaussian quadrature averages the normalized reporting law over
+newly drawn cluster effects. A product-rule contour describes one new
+independent observation, even if the fitted sampling errors are correlated.
+Conditioned sampling error changes the distribution of candidate locations.
+The selection cutoff always uses the reported standard error. Each
+integrated and conditioned variance must be common across the design. Joint
+publication events without a scalar design require \code{sampling_bias =
+FALSE}.
 
 Outcome contours require a common location and heterogeneity distribution. For
 count models the outcome funnel uses a descriptive normal approximation on the
@@ -100,11 +104,11 @@ their projection residuals, and outcome residuals use the reported sampling
 SE. Use \code{\link[=prepare_plot]{prepare_plot()}} and \code{\link[=draw_plot]{draw_plot()}} to save and redraw a plot without
 the fit.
 
-The central curve and the 2.5 and 97.5 percent limits are quantiles of the
-sampling distribution at each standard error. Plug-in contours use all
-retained draws for the within-model summaries and weight each occupied model
-by its posterior frequency. The predictive method uses \code{max_samples} to limit
-the number of draws.
+The central curve is the median. It and the 2.5 and 97.5 percent limits are
+quantiles of the sampling distribution at each standard error. Plug-in
+contours use all retained draws for the within-model summaries and weight
+each occupied model by its posterior frequency. The predictive method uses
+\code{max_samples} to limit the number of draws.
 }
 \examples{
 \dontrun{

@@ -27,7 +27,8 @@
 #'
 #' @param envelope Show an analytic normal order-statistic envelope.
 #'
-#' @param conf_level Interval level as a percentage.
+#' @param conf_level Interval level as a percentage strictly between zero and
+#' 100. A `level` setting in `...` overrides `conf_level`.
 #'
 #' @param bonferroni Divide the tail probability by the number of points.
 #'
@@ -51,8 +52,10 @@
 #' For \code{plot_type = "ggplot"}, returns a ggplot object.
 #'
 #' If \code{as_data = TRUE}, returns a list with all computed plot data
-#' including: \code{x}, \code{y}, \code{points}, \code{refline}, \code{envelope},
-#' \code{xlim}, \code{ylim}, \code{xlab}, and \code{ylab}.
+#' including: \code{x}, \code{y}, \code{points}, \code{refline},
+#' \code{envelope}, \code{xlim}, \code{ylim}, \code{xlab}, and \code{ylab}. Use
+#' `rows` to map sorted points back to the retained estimates. `K` counts
+#' plotted points and `n_rows` includes omitted rows.
 #'
 #' @seealso [rstudent.brma()], [rstandard.brma()]
 #'

@@ -37,7 +37,8 @@ Omit for LOO-PIT.}
 
 \item{envelope}{Show an analytic normal order-statistic envelope.}
 
-\item{conf_level}{Interval level as a percentage.}
+\item{conf_level}{Interval level as a percentage strictly between zero and
+100. A \code{level} setting in \code{...} overrides \code{conf_level}.}
 
 \item{bonferroni}{Divide the tail probability by the number of points.}
 
@@ -61,8 +62,10 @@ components \code{x} (theoretical quantiles) and \code{y} (sorted residuals).
 For \code{plot_type = "ggplot"}, returns a ggplot object.
 
 If \code{as_data = TRUE}, returns a list with all computed plot data
-including: \code{x}, \code{y}, \code{points}, \code{refline}, \code{envelope},
-\code{xlim}, \code{ylim}, \code{xlab}, and \code{ylab}.
+including: \code{x}, \code{y}, \code{points}, \code{refline},
+\code{envelope}, \code{xlim}, \code{ylim}, \code{xlab}, and \code{ylab}. Use
+\code{rows} to map sorted points back to the retained estimates. \code{K} counts
+plotted points and \code{n_rows} includes omitted rows.
 }
 \description{
 \code{qqnorm.brma} creates a normal QQ plot for a fitted brma

@@ -58,7 +58,7 @@ categorical bands and \code{jitter} for deterministic point spread.}
 
 \item{si}{Show sampling intervals for new observations.}
 
-\item{level}{Interval level as a percentage.}
+\item{level}{Interval level as a percentage strictly between zero and 100.}
 
 \item{at}{Grid values or distinct factor levels. Continuous values are sorted
 with duplicates retained.}
@@ -85,8 +85,10 @@ the default. Choose among multiple partners by name.}
 
 \item{xlab, ylab, xlim, ylim}{Plot limits and labels.}
 
-\item{sampling_bias}{Include PET or PEESE shifts and account for selection in
-sampling intervals.}
+\item{sampling_bias}{Include the PET or PEESE shift at the reference
+standard error in the fitted location and all bands. Selection weighting
+applies only to the sampling interval. A selected sampling interval needs
+positive standard errors.}
 
 \item{sei}{Reference standard error. When \code{sei} or \code{vi} is plotted
 or used for grouping, the grid sets the pointwise precision. Supply no
@@ -94,7 +96,9 @@ override in this case. When the model includes a precision predictor, its
 representative value supplies the precision. Otherwise the median observed
 standard error is used.}
 
-\item{max_samples}{Maximum number of posterior draws for predictive summaries.}
+\item{max_samples}{Maximum posterior draws for the line and bands. Use a
+positive integer or \code{Inf}. A smaller budget selects evenly spaced draws, or
+the middle draw for a budget of one.}
 
 \item{plot_type}{Graphics backend, \code{"base"} or \code{"ggplot"}.}
 
@@ -106,13 +110,19 @@ a list of the computed plot data.
 }
 \description{
 Plot observed estimates and fitted means against a location or
-scale moderator. Point sizes default to rescaled sampling precision.
+scale moderator. Point sizes default to inverse sampling variances rescaled
+to \code{plim}. The fitted line uses the posterior mean location at each grid
+point, even for a moderator that enters only the scale formula.
 }
 \details{
 The grid holds other continuous predictors at their means and other
-factors at their first levels. A continuous grouping moderator gives curves at
-its mean and one SD on either side when it varies. The default continuous grid
-spans the observed range at 101 points.
+factors at their first levels. A continuous grouping moderator gives curves
+at its mean and one SD on either side when it varies. The default continuous
+grid spans the observed range at 101 points. With continuous grouping, the
+observed points are divided at the mean plus or minus half a standard
+deviation. Curve locations use the specified group values. The same
+posterior rows contribute to the mean and bands. Transformations apply to
+the resulting center and endpoints.
 
 Continuous credible bands use pointwise Harrell-Davis quantiles. Categorical
 bands use ordinary sample quantiles. Predictive intervals integrate new

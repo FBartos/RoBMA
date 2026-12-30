@@ -367,7 +367,12 @@ as_metafor_forest.brma <- function(x, level = 95, addpred = FALSE, newdata = NUL
 #' A prediction interval requires a summary row. Supply `addpred = TRUE` when
 #' using `newdata`. The center, credible limits and predictive limits then use
 #' the same single prediction row. Without that row the summary uses
-#' [pooled_effect()].
+#' [pooled_effect()]. The center is the posterior mean location. The credible
+#' interval uses equal-tailed quantiles of that location. The predictive
+#' interval uses the distribution of a new true effect. When conditioning on
+#' inclusion, the location and heterogeneity draws are both selected by the
+#' location event. Study intervals use normal quantiles and the reported
+#' sampling SEs, regardless of case weights.
 #'
 #' @param x A fitted model or a `metafor_forest.brma` object.
 #'
@@ -386,7 +391,7 @@ as_metafor_forest.brma <- function(x, level = 95, addpred = FALSE, newdata = NUL
 #'
 #' @param row Vertical position of the summary.
 #'
-#' @param level Interval level as a percentage.
+#' @param level Interval level as a percentage strictly between zero and 100.
 #'
 #' @param bias_adjusted Remove PET or PEESE shifts from the summary.
 #'
@@ -398,11 +403,11 @@ as_metafor_forest.brma <- function(x, level = 95, addpred = FALSE, newdata = NUL
 #' transformation by name or as values on supplied ticks. To obtain the R
 #' callback arguments explicitly use \code{as_metafor_forest()}.
 #'
-#' @param predlim Prediction limits for metafor.
+#' @param predlim Prediction limits for the base metafor renderer.
 #'
-#' @param border Border settings for metafor.
+#' @param border Border settings for the base metafor renderer.
 #'
-#' @param constarea Constant-area setting for metafor polygons.
+#' @param constarea Constant-area setting for base metafor polygons.
 #'
 #' @param ... Named forest arguments include `rows`, `top`, `ilab`, `ilab.lab`,
 #' `ilab.xpos`, `ilab.pos`, `header`, `at`, `alim` and `cex`. Use `plot_type =
