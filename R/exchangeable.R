@@ -235,6 +235,7 @@
 #' * `tests/testthat/test-exchangeable.R`
 #' * `tests/testthat/test-maths-m1.R`
 #' * `maths/checks/shared-factor.wl`
+#' * `maths/checks/projected-correlation.wl`
 #'
 #' @param plan Covariance specification.
 #' @param label Projected quantity.
