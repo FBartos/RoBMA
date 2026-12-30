@@ -34,6 +34,7 @@ struct Matrix {
 };
 
 // out[r + 4c] = sum over k < n of a[r + 4k] b[c + 4k]
+// See `cholesky()` for the panel cross-product.
 inline void product(std::size_t n, const double* a, const double* b, double* out) {
   Pair s[8] = {};
   Pair s0 = s[0], s1 = s[1], s2 = s[2], s3 = s[3], s4 = s[4], s5 = s[5], s6 = s[6], s7 = s[7];
@@ -50,6 +51,7 @@ inline void product(std::size_t n, const double* a, const double* b, double* out
 }
 
 // t = t d'^-1 for a lower triangular tile d, given the inverses of its diagonal
+// See `cholesky()` for the off-diagonal update.
 inline void solve_tile(const double* d, const double* inverse, double* t) {
   for (int half = 0; half < 4; half += 2) {
     Pair column[4];
@@ -64,6 +66,48 @@ inline void solve_tile(const double* d, const double* inverse, double* t) {
 
 // Replaces the lower triangle by its Cholesky factor. Returns false if the
 // matrix is not positive definite.
+// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+// same quantities.
+//' Determinant and quadratic correction for grouped normals
+//'
+//' The grouped Gaussian likelihood uses `cholesky()` and `solve()` on
+//' the smaller matrix left after eliminating independent groups.
+//'
+//' @section Model and estimand of the grouped correction:
+//' For residual \eqn{r\sim N(0,A+SCS^\top)} let \eqn{C=FF^\top},
+//' \eqn{U=SF}, \eqn{B=I+U^\top A^{-1}U} and \eqn{u=U^\top A^{-1}r}.
+//' The target log density for \eqn{m} rows is
+//' \deqn{-\tfrac12[m\log(2\pi)+\log|A|+\log|B|+r^\top A^{-1}r-u^\top B^{-1}u].}
+//'
+//' @section Derivation:
+//' 1. In the latent representation \eqn{r\mid z\sim N(Uz,A)},
+//'    \eqn{z\sim N(0,I)}, the terms involving \eqn{z} in the quadratic are
+//'    \eqn{z^\top Bz-2z^\top u}. Completing the square subtracts
+//'    \eqn{u^\top B^{-1}u} and integration gives \eqn{|B|^{-1/2}}.
+//'    With invertible \eqn{C}, using group effects directly replaces
+//'    \eqn{B,u} by \eqn{C^{-1}+S^\top A^{-1}S,S^\top A^{-1}r}
+//'    and adds \eqn{\log|C|} to the log determinant.
+//' 2. Write the input matrix as \eqn{LL^\top}. `product()` subtracts prior
+//'    panels via the update \eqn{T_{ij}=B_{ij}-\sum_{k<j}L_{ik}L_{jk}^\top}.
+//'    Factor \eqn{T_{jj}} by positive square roots and use `solve_tile()`
+//'    for \eqn{L_{ij}=T_{ij}L_{jj}^{-\top}} below it.
+//' 3. `logdet` sums \eqn{2\log L_{ii}}. Forward substitution in `solve()`
+//'    overwrites `u` by \eqn{L^{-1}u} and returns its squared norm.
+//'
+//' @section What must not change:
+//' Exclude padding from pivots and sums. A nonpositive pivot fails.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-mv-fastpaths.R`
+//'
+//' @param L Lower triangle of the input, replaced by its factor.
+//' @param logdet Output log determinant.
+//' @return Whether all pivots were positive.
+//' @noRd
 inline bool cholesky(Matrix& L, double& logdet) {
   logdet = 0.0;
   double s[16];
@@ -98,6 +142,7 @@ inline bool cholesky(Matrix& L, double& logdet) {
 }
 
 // u = L^-1 u. Returns the sum of squares of the result.
+// See `cholesky()` for the squared norm used by the grouped likelihood.
 inline double solve(const Matrix& L, double* u) {
   double total = 0.0;
   for (std::size_t i = 0; i < L.panels; ++i) {

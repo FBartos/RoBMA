@@ -84,6 +84,7 @@ check_loo <- function(object, ...) UseMethod("check_loo")
 #' @rdname loo_weights.brma
 loo_weights <- function(object, ...) UseMethod("loo_weights")
 
+# See `.score_target()` for observation identity.
 .outcome_id <- function(a) {
   observed <- if (is.null(a$counts)) {
     list(y = as.numeric(a$y), se = as.numeric(a$se))
@@ -107,6 +108,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 # Record the declared source and its grouping in observation order. The
 # independent product kernel and a joint event can retain the same source
 # even though one of them does not require an explicit selection plan.
+# See `.score_target()` for retained source membership.
 .retained_memberships <- function(a, context) {
   if (!is.null(a$selection)) {
     roles <- a$selection$source_roles
@@ -122,6 +124,61 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   }), keys)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Deletion units and conditioning for predictive comparisons
+#'
+#' `.score()` labels the columns consumed by `.psis_result()` and WAIC.
+#'
+#' @section Model and estimand of predictive score identity:
+#' For parameters \eqn{\theta} and retained context \eqn{c}, a deletion set \eqn{D}
+#' has log score \eqn{\log p(y_D\mid y_{-D},\theta,c)} under the declared
+#' observation law. For powered fits use the log ratio of full and retained
+#' likelihoods with each deleted power removed entirely. An estimate is
+#' one retained row, including both arms of a count pair. A cluster is a
+#' joint deletion of all its rows.
+#'
+#' For an ordinary Gaussian cluster `.cluster_terms()` uses
+#' \eqn{f_i(z)=N(y_i;m_i+b_i z,v_i)} with \eqn{b_i=\tau_i\sqrt{\rho}},
+#' \eqn{v_i=se_i^2+(1-\rho)\tau_i^2} and shared \eqn{Z\sim N(0,1)}.
+#' Define \eqn{L(A)=E_Z[\prod_{i\in A}f_i(Z)^{w_i}]}. The cluster
+#' score is \eqn{\log L(g)} and an estimate score is
+#' \eqn{\log L(g)-\log L(g\setminus i)}. Equivalently, average the
+#' powered focal density over the distribution of \eqn{Z} updated by
+#' the other rows. Matching the normal exponents gives
+#' \deqn{f_i(z)^{w_i}=\frac{(2\pi v_i)^{(1-w_i)/2}}{\sqrt{w_i}} N(y_i;m_i+b_i z,v_i/w_i).}
+#' Keep this constant in the score and use \eqn{v_i} for a fresh observation.
+#'
+#' @section Derivation:
+#' 1. `.outcome_id()` identifies the ordered observations, sampling
+#'    uncertainties, measure, family and powers. A diagonal matrix and
+#'    the same independent SEs describe the same experiment.
+#' 2. Independent rows and Gaussian conditionals integrating random
+#'    effects both use remaining data. `.retained_memberships()` records
+#'    any additional held random sources by name and membership partition.
+#'    A sampling-conditioned event crossing the boundary also retains
+#'    the other sampling errors.
+#' 3. Store the partition and column identities. `.comparable_scores()`
+#'    requires matching targets and criteria. `loo::loo_compare()` compares
+#'    aligned pointwise scores by summing paired differences.
+#'
+#' @section What must not change:
+#' An estimate conditional can depend on retained neighbors. Its sum
+#' over rows generally differs from a joint log likelihood.
+#'
+#' @section Decisions:
+#' `decision-rationale.md`
+#'
+#' @section Checks:
+#' * `tests/testthat/test-comparison.R`
+#' * `tests/testthat/test-cluster.R`
+#'
+#' @param a Prepared analysis.
+#' @param values Draw by deletion matrix with retained context.
+#' @param unit Estimate or cluster.
+#' @return Data and conditioning identifiers for the predictive target.
+#' @noRd
 .score_target <- function(a, values, unit) {
   group <- if (unit == "cluster") as.integer(a$cluster)
   labels <- if (unit == "cluster") .cluster_labels(a) else seq_len(.observation_count(a))
@@ -159,6 +216,55 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 # Uniform importance weights are exact for a constant likelihood. Only
 # variable columns need tail fitting. Restore the centering offset in the
 # reported scores, but keep the importance ratios on a relative scale.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Predictive criteria from posterior log scores
+#'
+#' `.score()` passes the columns defined by `.score_target()` to PSIS-LOO
+#' or WAIC. `loo_weights.brma()` returns normalized deletion weights.
+#'
+#' @section Model and estimand of pointwise predictive accuracy:
+#' Let \eqn{l_{si}} be the log score for deletion \eqn{i} at full posterior
+#' draw \eqn{s}. Write \eqn{L_i=\log[S^{-1}\sum_s\exp(l_{si})]}.
+#' LOO targets the log predictive density under the posterior excluding
+#' \eqn{i}. WAIC estimates expected log predictive density by
+#' \eqn{\sum_i[L_i-\widehat{\mathrm{Var}}_s(l_{si})]} using the sample variance.
+#'
+#' @section Derivation:
+#' 1. Dividing the full posterior by the deleted factor gives raw ratios
+#'    proportional to \eqn{\exp(-l_{si})}. `loo::loo()` smooths these ratios
+#'    for varying columns. With normalized weights \eqn{w_{si}} the estimate
+#'    is \eqn{e_i=\log\sum_s w_{si}\exp(l_{si})} and \eqn{p_i=L_i-e_i}.
+#' 2. Subtract each column maximum `shift` first. This leaves relative
+#'    ratios and \eqn{p_i} unchanged. Unless supplied, `loo::relative_eff()`
+#'    gets the exponentiated centered scores and chain IDs. Restore the
+#'    shift to `elpd_loo` and form `looic` as \eqn{-2e_i}.
+#' 3. Constant columns have \eqn{w_{si}=1/S}, \eqn{p_i=0} and effective size \eqn{S}.
+#'    Store zero log weights with log normalizer \eqn{\log S}. `check_loo.brma()`
+#'    flags unavailable Pareto shape estimates and values above
+#'    \eqn{\min(1-1/\log_{10} S,0.7)}.
+#' 4. Sum each pointwise metric over \eqn{k} units. The reported SE is
+#'    \eqn{\sqrt{k}} times its across-unit sample SD. For WAIC `.score()`
+#'    sends the original log scores to `loo::waic()`.
+#'
+#' @section What must not change:
+#' Restore all location constants to the predictive scores. The normalized
+#' weights sum to one over draws separately for every deletion.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-comparison.R`
+#' * `tests/testthat/test-influence.R`
+#'
+#' @param values Matrix of pointwise log scores.
+#' @param chain Chain IDs in draw order.
+#' @param r_eff Optional relative efficiencies.
+#' @param cores Worker count.
+#' @return LOO scores, diagnostics and the corresponding PSIS object.
+#' @noRd
 .psis_result <- function(values, chain, r_eff, cores) {
   n <- nrow(values)
   k <- ncol(values)
@@ -211,6 +317,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   structure(result, dims = dim(values), class = c("psis_loo", "importance_sampling_loo", "loo"))
 }
 
+# See `.psis_result()` for LOO and WAIC.
 .score <- function(object, unit, method, controls = list(), cache = FALSE) {
   a <- .analysis(object)
   unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
@@ -246,6 +353,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   .with_result(object, name, result)
 }
 
+# See `.psis_result()`.
 #' @rdname add_loo.brma
 #' @method add_loo brma
 #' @order 2
@@ -255,6 +363,7 @@ add_loo.brma <- function(object, unit = "estimate", r_eff = NULL, parallel = FAL
   .score(object, unit, "loo", list(r_eff = r_eff, parallel = parallel), cache = TRUE)
 }
 
+# See `.psis_result()` for WAIC.
 #' @rdname add_waic.brma
 #' @method add_waic brma
 #' @order 2
@@ -264,6 +373,7 @@ add_waic.brma <- function(object, unit = "estimate", ...) {
   .score(object, unit, "waic", cache = TRUE)
 }
 
+# See `.psis_result()`.
 #' @title LOO-PSIS for brma Objects
 #'
 #' @description Compute PSIS-LOO from the pointwise log scores of [log_lik()] or
@@ -333,6 +443,7 @@ loo.brma <- function(x, unit = "estimate", ...) {
   .score(x, unit, "loo", list(...))
 }
 
+# See `.psis_result()` for WAIC.
 #' @title WAIC for brma Objects
 #'
 #' @description Compute WAIC from the pointwise log scores of [log_lik()] or
@@ -362,6 +473,7 @@ waic.brma <- function(x, unit = "estimate", ...) {
   .score(x, unit, "waic")
 }
 
+# See `.psis_result()` for normalized draw weights.
 #' @rdname loo_weights.brma
 #' @method loo_weights brma
 #' @order 2
@@ -375,6 +487,7 @@ loo_weights.brma <- function(object, unit = "estimate", ...) {
   stats::weights(psis, log = FALSE, normalize = TRUE)
 }
 
+# See `.psis_result()` for the Pareto threshold.
 #' @rdname check_loo.brma
 #' @method check_loo brma
 #' @order 2
@@ -394,6 +507,7 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
   invisible(NULL)
 }
 
+# See `.score_target()` for comparability.
 .comparable_scores <- function(models, unit) {
   unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
   if (length(models) < 2L) .invalid("Supply at least two models for comparison.")
@@ -425,6 +539,7 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
   scores
 }
 
+# See `.score_target()` for paired score comparisons.
 #' @title Compare models by predictive performance
 #'
 #' @description Compare at least two fitted models by PSIS-LOO.
@@ -476,6 +591,7 @@ loo_compare.brma <- function(x, ..., unit = "estimate") {
   loo::loo_compare(.comparable_scores(c(list(x), list(...)), unit))
 }
 
+# See `.score_target()` for paired score comparisons.
 #' @title Compare RoBMA predictive scores
 #'
 #' @description Compare PSIS-LOO results or WAIC results directly.
@@ -513,6 +629,46 @@ loo_compare.RoBMA_loo <- function(x, ..., unit = "estimate") {
   loo::loo_compare(.comparable_scores(c(list(x), list(...)), unit))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Predictive weights across models
+#'
+#' Combines comparable pointwise LOO results from `.psis_result()`.
+#'
+#' @section Model and estimand of stacking and pseudo-BMA:
+#' Given `elpd` entries \eqn{e_{im}} for unit \eqn{i} and model \eqn{m}, stacking
+#' chooses nonnegative weights summing to one to maximize
+#' \deqn{\sum_i\log\sum_m w_m\exp(e_{im}).}
+#' Pseudo-BMA normalizes \eqn{\exp(\sum_i e_{im})} over models.
+#'
+#' @section Derivation:
+#' 1. Align deletion units via `.comparable_scores()`. The number of
+#'    posterior draws may vary by model.
+#' 2. When necessary subtract a common row maximum from `elpd`. This
+#'    subtracts a constant from the objective of `loo::stacking_weights()`.
+#' 3. Pass original scores to `loo::pseudobma_weights()` for pseudo-BMA.
+#'    With `BB` average normalized weights over `BB_n` bootstrap draws
+#'    replacing the sum by \eqn{k\sum_i b_i e_{im}} with
+#'    \eqn{b\sim\mathrm{Dirichlet}(\alpha,\ldots,\alpha)} on \eqn{k} units.
+#'
+#' @section What must not change:
+#' These weights combine models. PSIS weights combine posterior draws.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-comparison.R`
+#'
+#' @param x,... Fitted models or compatible scores after the first fit.
+#' @param unit Deletion unit.
+#' @param method Weight criterion.
+#' @param optim_method,optim_control Optimizer settings.
+#' @param BB,BB_n,alpha Bootstrap switch, repetitions and concentration.
+#' @param r_eff_list,cores Compatibility inputs unused for stored scores.
+#' @return Named predictive weights.
+#' @noRd
 #' @title Predictive model weights
 #'
 #' @description Compute stacking or pseudo-BMA weights from aligned pointwise
@@ -603,10 +759,12 @@ loo_model_weights.brma <- function(
   setNames(weights, make.unique(labels))
 }
 
+# See `.score_target()` for the retained observation count.
 .observation_count <- function(a) {
   if (is.null(a$counts)) length(a$y) else nrow(a$counts)
 }
 
+# See `.score_target()` for the retained observation count.
 #' @title Count retained observations
 #'
 #' @description Count estimates or paired count rows used in a fit.
@@ -624,6 +782,7 @@ nobs.brma <- function(object, ...) {
   .observation_count(a)
 }
 
+# See `.score_target()` for the pointwise matrix.
 #' @title Extract posterior pointwise log likelihoods
 #'
 #' @description Return the scores of [log_lik()] through the stats generic.
@@ -715,6 +874,7 @@ BIC.brma <- function(object, ...) {
 # Model odds compare the same observations under independent model fits.
 # A repeated bridge retains every paired estimate, separate from the
 # difference of the two per-model medians.
+# See `bf.brma()` for joint evidence inputs.
 #' @name reexports
 #' @aliases NULL reexports bf bayes_factor post_prob logml bridge_sampler loo_model_weights
 #' @title Model comparison generics
@@ -750,6 +910,43 @@ BIC.brma <- function(object, ...) {
   })
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Bayes factors and posterior probabilities of fitted models
+#'
+#' `bf.brma()` and `post_prob.brma()` combine evidence from separate fits.
+#'
+#' @section Model and estimand of model evidence ratios:
+#' For model \eqn{m} with prior \eqn{\pi_m} let
+#' \eqn{Z_m=\int p_m(y\mid\theta)\,d\pi_m(\theta)} use the full joint
+#' likelihood. The Bayes factor is \eqn{Z_1/Z_2}. With prior masses \eqn{p_m},
+#' posterior model probabilities are \eqn{p_m Z_m/\sum_j p_j Z_j}.
+#'
+#' @section Derivation:
+#' 1. `.evidence_values()` checks observation identity and retrieves each
+#'    stored bridge or log marginal likelihood.
+#' 2. `BayesTools::bf()` receives both results in numerator order and
+#'    the log flag. In logs the ratio is \eqn{\log Z_1-\log Z_2}. Repeated
+#'    bridges preserve paired differences and the difference of medians.
+#' 3. `BayesTools::post_prob()` receives the evidence objects, prior
+#'    weights and names. It normalizes within each repetition, using
+#'    equal prior masses when omitted.
+#'
+#' @section What must not change:
+#' Keep joint evidence separate from estimate or cluster predictive scores.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-comparison.R`
+#'
+#' @param x1,x2 First and second fitted models.
+#' @param log Whether to return log ratios.
+#' @param ... Unused.
+#' @return A Bayes factor or repeated bridge comparison.
+#' @noRd
 #' @title Compare marginal likelihoods
 #'
 #' @description Compute a Bayes factor for the first model over the second using
@@ -850,6 +1047,7 @@ as.data.frame.bf.brma <- function(x, row.names = NULL, optional = FALSE, ...) {
   NextMethod("as.data.frame")
 }
 
+# See `bf.brma()` for normalization of model probabilities.
 #' @title Posterior model probabilities
 #'
 #' @description Combine prior model weights with marginal likelihoods stored by
