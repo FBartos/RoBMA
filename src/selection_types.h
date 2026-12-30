@@ -66,12 +66,16 @@ constexpr double pi = 3.14159265358979323846;
 constexpr double kInvSqrt2 = 0.70710678118654752440084436210485;
 constexpr double infinity = std::numeric_limits<double>::infinity();
 
+// See `eval_active_row()` for the model and derivation.
 inline double cdf(double x) { return .5 * std::erfc(-x * kInvSqrt2); }
+// See `eval_active_row()` for the model and derivation.
 inline double mass(double lo, double hi) {
   return lo > 0 ? cdf(-lo) - cdf(-hi) : cdf(hi) - cdf(lo);
 }
+// See `eval_active_row()` for the model and derivation.
 inline double phi(double x) { return std::exp(-.5*x*x) / std::sqrt(2*pi); }
 
+// See `eval_active_row()` for the model and derivation.
 inline double log_phi_interval(double lo, double hi) {
   // Exact log(Phi(hi) - Phi(lo)) for lo < hi without catastrophic underflow.
   if (lo > 0.0) {
@@ -95,6 +99,7 @@ struct ActiveCuts {
   Vec cuts_h, w_h;
   double* cuts = cuts_s;
   double* w = w_s;
+  // See `eval_active_row()` for the model and derivation.
   void build(const double* raw_cuts, const double* raw_w, int bins) {
     if (bins > 17) {
       cuts_h.resize(static_cast<std::size_t>(bins - 1));
@@ -117,6 +122,51 @@ struct ActiveCuts {
   }
 };
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+// same quantities.
+//' Mean weight of one Gaussian row
+//'
+//' Used by `Event::conditional_ac()` and the factor rules.
+//'
+//' @section Model and estimand of a Gaussian step weight:
+//' For a signed candidate \eqn{X\sim N(m,d^2)}, \eqn{d>0}, and sampling SE
+//' \eqn{s}, partition the line by descending cuts \eqn{c_0=\infty,\ldots,c_{K+1}=-\infty}.
+//' Bin \eqn{j=0,\ldots,K} has weight \eqn{w_j}. The target is
+//' \deqn{E[w(X)]=\sum_{j=0}^K w_j\int_{s c_{j+1}}^{s c_j}\frac1d\varphi((x-m)/d)\,dx.}
+//'
+//' @section Derivation:
+//' 1. `ActiveCuts::build` joins adjacent identical weights by additivity.
+//'    Put \eqn{z=(x-m)/d}, so \eqn{dx=d\,dz}. With
+//'    \eqn{t_j=(s c_j-m)/d}, each mass is
+//'    \deqn{p_j=\Phi(t_j)-\Phi(t_{j+1})=\Phi(-t_{j+1})-\Phi(-t_j).}
+//'    Use the latter in the upper tail. `cdf` uses
+//'    \eqn{\Phi(t)=\operatorname{erfc}(-t/\sqrt2)/2}.
+//' 2. `acc` adds \eqn{w_jp_j}. A constant returns directly. With one cut,
+//'    add the smaller weight to the difference times the probability of
+//'    the heavier side, \eqn{\Phi(\pm\mathrm{zc})}, with `zc` equal to \eqn{-t_1}.
+//' 3. `log_eval_active_row` skips zero weights. For log tails \eqn{a>b},
+//'    `log_phi_interval` uses \eqn{a+\log[-\operatorname{expm1}(b-a)]}.
+//'    With \eqn{l_j=\log w_j+\log p_j} and `max_lt` \eqn{=M=\max l_j}, return
+//'    \deqn{M+\log\sum_j\exp(l_j-M).}
+//'
+//' @section What must not change:
+//' Keep both tails and use the sampling SE for the thresholds even when the candidate SD differs.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-maths-m2.R`
+//' * `tests/testthat/test-mv-fastpaths.R`
+//'
+//' @param center Signed conditional mean.
+//' @param se_i Sampling SE.
+//' @param sdi Conditional SD.
+//' @param ac Cuts and adjacent weights after merging.
+//' @return Mean relative weight. The log variant returns its logarithm.
+//' @name eval_active_row
+//' @noRd
 inline double eval_active_row(double center, double se_i, double sdi, const ActiveCuts& ac) {
   const int K = ac.n_cuts;
   if (K == 0) return ac.w[0];
@@ -146,6 +196,7 @@ inline double eval_active_row(double center, double se_i, double sdi, const Acti
   return acc;
 }
 
+// See `eval_active_row()` for the model and derivation.
 inline double log_eval_active_row(double center, double se_i, double sdi, const ActiveCuts& ac) {
   const int K = ac.n_cuts;
   if (K == 0) return ac.w[0] > 0.0 ? std::log(ac.w[0]) : -infinity;
@@ -182,6 +233,7 @@ inline double log_eval_active_row(double center, double se_i, double sdi, const 
 struct Gaussian {
   int n;
   Vec L;
+  // See `Gaussian::logpdf()` for the model and derivation.
   explicit Gaussian(int d, const double *v, bool singular=false) : n(d), L(n*n) {
     const double eps = 64.0 * n * std::numeric_limits<double>::epsilon();
     for (int i = 0; i < n; ++i) {
@@ -210,11 +262,13 @@ struct Gaussian {
         throw std::domain_error("Inconsistent zero conditional variance");
     }
   }
+  // See `Gaussian::logpdf()` for the model and derivation.
   Vec transform(const double *z) const {
     Vec out(n);
     for(int i=0;i<n;++i) for(int j=0;j<=i;++j) out[i]+=L[i*n+j]*z[j];
     return out;
   }
+  // See `Gaussian::logpdf()` for the model and derivation.
   Vec solve(Vec x) const {
     for(int i=0;i<n;++i) {
       for(int j=0;j<i;++j) x[i]-=L[i*n+j]*x[j];
@@ -226,6 +280,43 @@ struct Gaussian {
     }
     return x;
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+  // same quantities.
+  //' Joint Gaussian density from a triangular factor
+  //'
+  //' Base density for `Event::evaluate()` and `Event::logpdf()`.
+  //'
+  //' @section Model and estimand of the unselected block density:
+  //' For \eqn{Y\sim N_n(\mu,V)} with positive definite \eqn{V}, compute
+  //' \deqn{\log f(y)=-\tfrac12[n\log(2\pi)+\log|V|+(y-\mu)^\top V^{-1}(y-\mu)].}
+  //'
+  //' @section Derivation:
+  //' 1. Solve \eqn{V=LL^\top} by columns within each row. Subtract earlier
+  //'    products from \eqn{V_{ij}}. The remainder is \eqn{L_{ij}L_{jj}},
+  //'    so take a square root on the diagonal and divide off it elsewhere.
+  //' 2. `transform` maps independent standard normals to \eqn{Lz}.
+  //'    Solve \eqn{Lz=y-\mu} forward. The inverse Jacobian is
+  //'    \eqn{1/\prod_i L_{ii}}, giving `out`
+  //'    \deqn{-n\log(2\pi)/2-\sum_i[\log L_{ii}+z_i^2/2].}
+  //' 3. `solve` additionally solves \eqn{L^\top b=z} backwards to obtain
+  //'    \eqn{b=V^{-1}(y-\mu)} for Gaussian conditioning.
+  //'
+  //' @section What must not change:
+  //' The singular option permits zero pivots for candidate generation. Only a nonsingular factor supports this density or solve.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-maths-m2.R`
+  //' * `tests/testthat/test-selection-grouped.R`
+  //'
+  //' @param y Observed vector.
+  //' @param mu Mean vector.
+  //' @return Joint log density.
+  //' @name Gaussian::logpdf
+  //' @noRd
   double logpdf(const double *y, const double *mu) const {
     Vec z(n);
     double out=-.5*n*std::log(2*pi);
@@ -241,17 +332,20 @@ struct Gaussian {
 
 // Independent random shifts per replicate. Reusing the identical design
 // for every parameter proposal makes the fitted density deterministic.
+// See `Event::dense()` for the model and derivation.
 inline double shift(std::uint64_t x) {
   x += 0x9e3779b97f4a7c15ULL;
   x = (x^(x>>30))*0xbf58476d1ce4e5b9ULL;
   x = (x^(x>>27))*0x94d049bb133111ebULL;
   return (double((x^(x>>31))>>12)+.5)/4503599627370496.;
 }
+// See `Event::dense()` for the model and derivation.
 inline double radical(int k,int base) {
   double s=0, b=1.;
   while (k>0) { b/=base; s+=b*(k%base); k/=base; }
   return s;
 }
+// See `Event::dense()` for the model and derivation.
 inline std::vector<int> bases(int n) {
   std::vector<int> p;
   for (int q=2; int(p.size())<n; ++q) {
