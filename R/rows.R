@@ -227,6 +227,7 @@
 }
 
 # The covariance matrix with the matrices of a list on its diagonal, as in metafor.
+# See §.gaussian_inputs()§ for independent covariance blocks.
 .block_diagonal <- function(V) {
   square <- vapply(V, function(x) is.matrix(x) && is.numeric(x) && nrow(x) == ncol(x) && nrow(x) > 0L, NA)
   if (!all(square)) .invalid("A list 'V' needs numeric square matrices.")
@@ -240,6 +241,44 @@
   result
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Sampling covariance on retained Gaussian rows
+#'
+#' Used during model preparation before adding random-effect covariance.
+#'
+#' @section Model and estimand of sampling uncertainty:
+#' Conditional on true effects \eqn{\theta}, pre-selection sampling has law
+#' \eqn{Y\sim N(\theta,V)}. For the common row selection matrix \eqn{S}, the
+#' fitted observations have mean \eqn{S\theta} and covariance \eqn{SVS^\top}.
+#'
+#' @section Derivation:
+#' 1. For a known factor write the error as \eqn{Lz+e} with independent
+#'    standard normal factors and residual covariance \eqn{\mathrm{diag}(d)}.
+#'    Thus `V` is `tcrossprod(loading)` plus `diag(diagonal)`.
+#'    A list gives independent diagonal blocks. Variance vectors specify
+#'    diagonal covariance.
+#' 2. `.training_frame()` intersects the subset with complete required
+#'    inputs. `.retained_gaussian_rows()` takes the same `use` on both
+#'    axes and `.gaussian_se()` uses \eqn{se_i=\sqrt{V_{ii}}} when supplied,
+#'    otherwise the provided SE. A row missing both is omitted.
+#'
+#' @section What must not change:
+#' Preserve original order and structured index distances. Standard errors
+#' are marginal even when observations are correlated.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-retained-rows.R`
+#' * `tests/testthat/test-model-resolution.R`
+#'
+#' @param column Input accessor.
+#' @param n Original observation count.
+#' @return Sampling inputs and missingness before selection.
+#' @noRd
 .gaussian_inputs <- function(column, n) {
   V <- column("V")
   vi <- column("vi")
@@ -282,6 +321,7 @@
   invisible(NULL)
 }
 
+# See §.gaussian_inputs()§ for covariance restriction.
 .retained_gaussian_rows <- function(y, sampling, use, measure, mv) {
   rows <- which(use)
   y <- as.numeric(y[use])
@@ -315,6 +355,7 @@
   list(values=values, missing=missing)
 }
 
+# See §.gaussian_inputs()§ for marginal SDs.
 .gaussian_se <- function(vi,se) {
   if (is.null(se)) se <- sqrt(vi)
   if (!is.null(vi)) {
