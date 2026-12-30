@@ -17,6 +17,14 @@
 #' mean, integrating the pair's midpoint and deviation. The target is
 #' \deqn{\ell_g=\log\int\varphi(z)\exp\left[\sum_{i\in g}l_i(z)\right]\,dz.}
 #'
+#' A direct Gaussian call instead uses `.normal_conditional()`. Given
+#' \eqn{z}, write \eqn{f_i=N(m_i+b_i z,v_i)} for the observation law
+#' and \eqn{h_i} for its reporting weight (one for exempt or unselected
+#' rows). Normalizing before raising to the power gives
+#' \deqn{l_i(z)=w_i[\log f_i(y_i)+\log h_i(y_i)-\log E_{f_i}h_i(Y_i)].}
+#' This integral averages the normalized laws over a fresh context.
+#' Public selection scores instead follow the declared source roles.
+#'
 #' @section Derivation:
 #' 1. To choose nodes, approximate the effect summaries `y` by independent
 #'    normals given \eqn{z}, with `variance` \eqn{v_i=(1-\rho)\tau_i^2+se_i^2}.
