@@ -40,6 +40,34 @@
   setNames(list(f), as.character(expr))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Known covariance between grouping levels
+#'
+#' @section Model and estimand of the group kernel:
+#' Given centered group effects with covariance \eqn{G} at unit scale,
+#' rows \eqn{i,j} inherit \eqn{H_{ij}=G_{g_i g_j}}. Independent
+#' levels have \eqn{G=I}. This is separate from sampling covariance.
+#'
+#' @section Derivation:
+#' 1. Align `K` by names. For `none` use \eqn{G=K}. For `cor` use
+#'    \eqn{C=D^{-1}KD^{-1}} with \eqn{D_{gg}=\sqrt{K_{gg}}}.
+#' 2. For `cor0` subtract the minimum entry of `C` from every entry
+#'    and restore the unit diagonal. For `cov0` subtract the minimum
+#'    covariance without dividing. With \eqn{J} the matrix of ones,
+#' \deqn{G_{\mathrm{cor0}}=\frac{C-\min(C)J}{1-\min(C)},\qquad G_{\mathrm{cov0}}=K-\min(K)J.}
+#' 3. After scaling the supplied matrix, index both axes by `group`.
+#'    This computes \eqn{H=AGA^\top} for group incidence matrix `A`.
+#'
+#' @section What must not change:
+#' Repeated labels share an effect. Scaling precedes expansion to rows.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m8.R`.
+#' @noRd
 .group_kernel <- function(group, K, Rscale) {
   if (is.null(K)) return(outer(as.integer(group),as.integer(group),"==") * 1)
   if (isTRUE(attr(group, "ambiguous_dot_labels", exact = TRUE))) {
@@ -151,6 +179,43 @@
   c(parsed, list(groups=groups, name=name))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Random coefficient and index designs
+#'
+#' @section Model and estimand of the within-block covariance:
+#' At unit block scale, row \eqn{i} contributes \eqn{z_i^\top b_{g_i}}
+#' with centered Gaussian coefficients and
+#' \eqn{\mathrm{Cov}(b_{g_i},b_{g_j})=H_{ij}DCD}, where `kernel`
+#' is \eqn{H}, `D` holds relative SDs and `C` is a correlation matrix.
+#' The target is \eqn{H_{ij}z_i^\top DCD z_j}.
+#'
+#' @section Derivation:
+#' 1. For coefficient formulas pass the formula, data, standardization,
+#'    parsing mode and resolved contrasts to `BayesTools::bt_design()`.
+#'    Use its fitted matrix `Z`. ID has a common SD, diagonal has
+#'    separate SDs and US permits unrestricted correlation.
+#' 2. For index formulas set `Z` to level indicators. CS and HCS
+#'    have common off-diagonal correlation \eqn{\rho} across cells.
+#'    AR and HAR use \eqn{\rho^{|j-k|}} in level order. CAR uses
+#'    \eqn{\rho^{|x_j-x_k|}} at numeric positions `index`.
+#'    HCS and HAR allow distinct SDs.
+#' 3. Pass `Z`, `kernel`, structure, correlation prior and scale,
+#'    labels, positions, allocation weights, design and factor units
+#'    to `BayesTools::bt_covariance()` for the kernel expansion.
+#'    Omitted correlation priors use LKJ(1) for US and the uniform
+#'    admissible raw interval for scalar correlations.
+#'
+#' @section What must not change:
+#' Index cells select coefficients directly. A contrast design changes
+#' the covariance. A shared factor unit receives just one allocation.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-explicit-sd.R` and `tests/testthat/test-component-scale.R`.
+#' @noRd
 .random_design <- function(block, data, kernel, config, defaults, standardize, coding) {
   expr <- block$expr
   # A local covariance is a complete replacement. An explicit local
@@ -269,6 +334,43 @@
   map
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Random covariance with known sampling error
+#'
+#' @section Model and estimand of the multivariate variance plan:
+#' Before selection, \eqn{y=X\beta+u+e} with independent
+#' \eqn{e\sim N(0,V)} and \eqn{u\sim N(0,T)}. For independent
+#' blocks with row SDs \eqn{d_{ib}} and unit kernels \eqn{H_b},
+#' \deqn{M_{ij}=V_{ij}+T_{ij}=V_{ij}+\sum_b d_{ib}d_{jb}H_{b,ij}.}
+#' The plan specifies the kernels and ownership of the scales.
+#'
+#' @section Derivation:
+#' 1. `.random_groups()` expands nesting into child combinations and
+#'    parent groups for a slash, or only combinations for a colon.
+#'    Use `.group_kernel()` for each. No random formula means
+#'    \eqn{T=0}, requiring positive definite `V`.
+#' 2. A single intercept uses its group kernel directly. For slopes
+#'    or indices `.random_design()` also applies the coefficient
+#'    covariance. Two ordinary intercepts use weights \eqn{1-\rho,\rho}
+#'    in block order. `.kernel_plan()` handles more general sums.
+#' 3. `.allocation_roots()` separates disjoint root SDs. An allocation
+#'    inherits one source. A complete unallocated declaration draws
+#'    separate SDs even when blocks inherit the same law. A shared
+#'    scalar source reuses its coefficient, and a row source reuses
+#'    its scale predictor.
+#'
+#' @section What must not change:
+#' A choice of `mode` changes representation only. Singularity of `V`
+#' requires checking the sum with the declared random effects in
+#' `.check_redundant()`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-component-scale.R` and `tests/testthat/test-redundant-estimates.R`.
+#' @noRd
 .mv_plan <- function(random, data, R, Rscale, V, mode, prior, standardize, coding, parsing = "declared") {
   if (!is.character(mode) || length(mode) != 1L || !mode %in% c("auto","marginal","block_mvn","latent","whitened")) .invalid("Unknown known-V parameterization.")
   if (!isSymmetric(unname(V)) || any(!is.finite(V))) .invalid("V must be symmetric and finite.")
@@ -430,6 +532,33 @@
     .mv_metadata(forms, terms, data, R, Rscale, structure))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Priors of a shared scale and variance fraction
+#'
+#' @section Model and estimand of the two-component allocation:
+#' For total SD \eqn{t}, the two variance scales are
+#' \eqn{t^2(1-\rho)} and \eqn{t^2\rho}. The default share is
+#' \eqn{\rho\sim\mathrm{Beta}(1,1)} without a null. For clusters
+#' the second component is between clusters.
+#'
+#' @section Derivation:
+#' 1. Attach the slope laws to the SD intercept. The ordinary
+#'    averaged scale regression removes a zero intercept spike.
+#'    A known covariance with no random block fixes `tau` at zero.
+#' 2. Attach the share `rho` for clusters or the simple two-block
+#'    plan. `.split_spike()` separates a single-model spike and
+#'    `.scalar_mixture()` combines averaged alternatives at unit
+#'    multiplier. A sole null becomes the law of every model.
+#' 3. Append the laws of declared component and coefficient splits.
+#'    Their own weights replace the simple allocation where applicable.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-model-resolution.R` and `tests/testthat/test-jeffreys.R`.
+#' @noRd
 .attach_variance <- function(priors, nulls, group, mv, cluster, scale, get_arg, averaged, args) {
   if (!is.null(scale)) {
     if (isTRUE(mv$independent)) .invalid("A common scale is ambiguous for separate random formulas.")
@@ -490,6 +619,32 @@
   list(priors = priors, group = group, nulls = nulls)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Independent coordinates of latent effects
+#'
+#' @section Model and estimand of auxiliary priors:
+#' For each cluster use \eqn{\gamma_g\sim N(0,1)}. For paired counts
+#' also use independent \eqn{\theta_i\sim N(0,1)} and one shared arm
+#' midpoint per study. The contrast is
+#' \deqn{\delta_i=\mu_i+t_i(\sqrt{\rho}\gamma_{g_i}+\sqrt{1-\rho}\theta_i),}
+#' with \eqn{\rho=0} and the cluster term omitted without clusters.
+#'
+#' @section Derivation:
+#' 1. `add` gives each independent coordinate a separate index and law.
+#'    For ordinary Gaussian rows the within deviation integrates into
+#'    the row variance in `.compile()`.
+#' 2. `.midpoint()` supplies `pi` on the probability scale (uniform
+#'    by default) or `phi` on the log-rate scale (normal centered at
+#'    the pooled log rate with default SD one). The arm predictors
+#'    add and subtract \eqn{\delta_i/2} around the logit or log rate.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-model-resolution.R`.
+#' @noRd
 .latent_plan <- function(family, cluster, counts, midpoint) {
   k <- nrow(counts)
   laws <- list()
@@ -509,6 +664,31 @@
 
 .auxiliary_names <- function(a, key) names(a$latent$laws)[a$latent$indices[[key]]]
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Heterogeneity SD by row
+#'
+#' @section Model and estimand of the row scale:
+#' For each draw, the SD at zero predictors is \eqn{t}. With fitted
+#' nonintercept scale row \eqn{z_i}, the root SD is
+#' \eqn{t_i=t\exp(z_i^\top b)}. For separate block scales return
+#' \eqn{\sqrt{\sum_k s_{ik}^2}} using the SDs of `.component_scales()`.
+#'
+#' @section Derivation:
+#' Select slope `ids`, obtain `X` from the fit or pass the design and
+#' prediction frame to `BayesTools::bt_design_at()`, then multiply
+#' `tau` by the exponential of the slope product. No slopes gives `tau`.
+#'
+#' @section What must not change:
+#' Slopes act on log SD. This scale precedes the row projection through
+#' random slopes or a known group covariance.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m8.R` and `tests/testthat/test-component-scale.R`.
+#' @noRd
 .study_scales <- function(a, draws, newdata = NULL) {
   n <- if (is.null(newdata)) length(a$y) else nrow(newdata)
   if (!is.null(a$component_scale)) {
@@ -525,13 +705,77 @@
   value
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Pooled heterogeneity draws
+#'
+#' @section Model and estimand of the pooled row SD:
+#' For `newdata = TRUE` the target in each draw is
+#' \eqn{n^{-1}\sum_i t_i} over the fitted rows, otherwise the individual SDs.
+#'
+#' @section Derivation:
+#' Take row means of the draw by row matrix from `.study_scales()`
+#' after the exponential and any variance addition.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m8.R`.
+#' @noRd
 .tau_draws <- function(a, newdata = NULL) {
   if (isTRUE(newdata)) return(matrix(rowMeans(.study_scales(a, a$draws)), ncol = 1L))
   .study_scales(a, a$draws, newdata)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Sampling covariance of the retained estimates
+#'
+#' @section Model and estimand of the sampling covariance:
+#' The sampling error has \eqn{e\sim N(0,V)} before selection.
+#'
+#' @section Derivation:
+#' Return the retained `V` or, for independent errors, square the
+#' standard errors to obtain \eqn{V=\mathrm{diag}(\mathrm{se}_i^2)}.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m8.R`.
+#' @noRd
 .sampling_cov <- function(a) if (is.null(a$V)) diag(a$se^2, length(a$se)) else a$V
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Random-effect covariance before observing the estimates
+#'
+#' @section Model and estimand of the latent row covariance:
+#' Conditional on parameter draw `i`, integrate the Gaussian deviations
+#' in the underlying model. With independent standard normals shared
+#' by cluster and unique to each row,
+#' \deqn{u_j=t_j(\sqrt{b}\gamma_{g_j}+\sqrt{w}\theta_j),\qquad T_{jk}=t_jt_k(b\,1_{\{g_j=g_k\}}+w\,1_{\{j=k\}}).}
+#'
+#' @section Derivation:
+#' 1. Independence removes the mixed products. `.between_share()`
+#'    and `.within_share()` supply \eqn{b,w}. Set the diagonal of
+#'    `cross` to their sum and multiply by the outer product of
+#'    `tau`. With no dependence use \eqn{\mathrm{diag}(t_j^2)}.
+#' 2. For a general multivariate plan pass the root or component SDs
+#'    and `.mv_weights()` to `.mv_covariance()` with sampling disabled
+#'    to obtain the random part of `.mv_plan()`.
+#'
+#' @section What must not change:
+#' Exclude `.sampling_cov()` and preserve zero shares. A closed gate
+#' can make \eqn{b+w<1}.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m8.R`.
+#' @noRd
 .latent_cov <- function(a, i) {
   draw <- a$draws[i, , drop = FALSE]
   if (!is.null(a$component_scale)) {
@@ -551,6 +795,31 @@
 
 # Allocate the slab first. Separate formulas have independent switches,
 # whereas levels in a nested formula share their parent's switch.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Formula inclusion in an averaged model
+#'
+#' @section Model and estimand of the formula switches:
+#' For a common slab SD \eqn{t} and zero null, independent formulas
+#' have independent prior switches \eqn{I_f} with inclusion probability
+#' \eqn{a/(a+b)} for slab and null weights \eqn{a,b}. Block \eqn{j}
+#' receives \eqn{t^2m_j I_{f(j)}} after the slab allocation \eqn{m_j}.
+#'
+#' @section Derivation:
+#' Replace the common null with a point at one versus zero per formula,
+#' map each kernel to its block and formula via `owner` and `owners`,
+#' and multiply `expr` by that switch, retaining the original `shares`.
+#'
+#' @section What must not change:
+#' Nested groups of one formula share their switch. Surviving blocks
+#' retain their original amounts.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m8.R`.
+#' @noRd
 .component_switches <- function(mv, variance) {
   null <- variance$nulls$tau
   if (is.null(null) || !isTRUE(mv$independent)) return(list(mv = mv, variance = variance))
@@ -579,6 +848,26 @@
   mv
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Between and within variance multipliers
+#'
+#' @section Model and estimand of the cluster multipliers:
+#' For ordinary clusters the between and within multipliers are
+#' \eqn{b=\rho} and \eqn{w=1-\rho}. In the independent product selection
+#' path use the realized repeated-group and singleton contributions.
+#'
+#' @section Derivation:
+#' `.selection_sources()` identifies the repeated grouping by duplicated
+#' levels. Read its column from `.mv_weights()` and in `.within_share()`
+#' read the other column, or return zero if there is no other block.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m8.R`.
+#' @noRd
 .between_share <- function(a, draws) {
   if (is.null(a$mv$between)) return(draws[, "rho"])
   .mv_weights(a, draws)[, a$mv$between]
@@ -590,6 +879,24 @@
   .mv_weights(a, draws)[, 3L - a$mv$between]
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Realized aggregate SD
+#'
+#' @section Model and estimand of the gated total:
+#' Given slab SD \eqn{t} and realized block multipliers \eqn{m_j},
+#' the variance-additive SD is \eqn{t\sqrt{\sum_j m_j}}.
+#'
+#' @section Derivation:
+#' With switches sum the columns of `.mv_shares()` before taking the
+#' square root, otherwise keep the original `tau`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m8.R`.
+#' @noRd
 .total_sd <- function(a, tau) {
   if (!length(a$mv$switches)) return(tau)
   tau * sqrt(rowSums(.mv_shares(a, a$draws)))
