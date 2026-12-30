@@ -29,6 +29,7 @@ struct Projection {
   std::vector<int> nested_owner;
   std::vector<std::vector<int>> nested_groups;
 
+  // See `run()` for the model and derivation.
   Projection(const Event& e, const double* m, const double* z, int size, const int* side)
     : event(e), mean(m), grid(z), n(e.n), count(size), load(n), residual(n), bin(count) {
     for (int j=0; j<count; ++j) {
@@ -40,6 +41,7 @@ struct Projection {
     }
   }
 
+  // See `run()` for the model and derivation.
   bool setup_nested(const double* I, bool scaled) {
     if (event.best || n < 3) return false;
     Vec unit(n, 1.0);
@@ -95,6 +97,7 @@ struct Projection {
     return true;
   }
 
+  // See `run()` for the model and derivation.
   bool setup(const double* H, const double* I) {
     if (event.publication) return false;
     Gaussian h(n,H,true);
@@ -122,6 +125,7 @@ struct Projection {
   // At a fixed factor node, integrate the best rank among all siblings
   // except the displayed row. A zero-weight bin for that row may still
   // be published if a sibling wins.
+  // See `run()` for the model and derivation.
   void best_weights(const Vec& probabilities, int axis, Vec& values) const {
     int empty = event.levels + 1;
     Vec current(empty+1), next(empty+1);
@@ -151,6 +155,7 @@ struct Projection {
     Vec weights;
     Vec direct_raw;
 
+    // See `run()` for the model and derivation.
     void init(const Projection& proj, const ProjectionRule& rule, int nx, int ny) {
       n = proj.n;
       inv_sd.resize(n);
@@ -178,6 +183,7 @@ struct Projection {
       direct_raw.assign(static_cast<std::size_t>(n) * proj.count, 0.0);
     }
 
+    // See `run()` for the model and derivation.
     inline void deposit_log(int i, double loc_i, double log_scale_w, double w_cap, const Projection& proj) {
       const double u_loc = loc_i * inv_sd[i];
       const double pos = (u_loc - u_min[i]) * (1.0 / kStep);
@@ -208,6 +214,7 @@ struct Projection {
       }
     }
 
+    // See `run()` for the model and derivation.
     void convolve_into(const Projection& proj, Vec& result) const {
       const int cnt = proj.count;
       bool sorted = true;
@@ -272,6 +279,7 @@ struct Projection {
   // Keep the conditional normal density and the publication probability
   // on the same latent node. Ratio formation uses log weights, including
   // the factor quadrature mass and the retained-context mass.
+  // See `run()` for the model and derivation.
   bool accumulate(const Vec& center, double log_mass, const ProjectionRule& rule,
                   CenterTable* tbl, Vec& result, double& discrepancy) const {
     int k = event.bins;
@@ -343,6 +351,7 @@ struct Projection {
     return std::isfinite(discrepancy);
   }
 
+  // See `run()` for the model and derivation.
   bool accumulate_nested(const Vec& center, double log_mass, const ProjectionRule& rule,
                          double tolerance, CenterTable& tbl, double& discrepancy) const {
     const int k = event.bins;
@@ -459,6 +468,76 @@ struct Projection {
     return std::isfinite(discrepancy);
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+  // same quantities.
+  //' Gaussian factor projection of a publication event
+  //'
+  //' Computes the sum of row densities for `.project_part()` and the batched projection.
+  //'
+  //' @section Model and estimand of factor projection:
+  //' As in `.project_event()`, let the Gaussian context be
+  //' \eqn{C\sim N(m,H)}. At fixed context the candidate has law \eqn{N(C,I)}
+  //' tilted by the reporting weight \eqn{W} divided by \eqn{A(C)=E[W|C]}.
+  //' The target is the sum of the marginal densities of
+  //' \eqn{Y_i/\mathrm{se}_i} after averaging over contexts. Here the
+  //' integrated covariance \eqn{I} admits a Gaussian factor representation
+  //' with independent residuals given the factors.
+  //'
+  //' @section Derivation:
+  //' 1. `setup()` factors \eqn{H=RR^\top} with up to two active columns.
+  //'    A context node gives `center` \eqn{c=m+Rx}. At a common standard
+  //'    normal node \eqn{t}, `accumulate()` uses location
+  //'    \eqn{l_i=c_i+s\,\mathrm{load}_i t} and residual SD \eqn{d_i}.
+  //'    The direction \eqn{s=\pm1} merely reflects the factor. For query
+  //'    bin \eqn{b} define \eqn{B_i(b)=E[W|c,t,Y_i\text{ in bin }b]}.
+  //'    Independence of the residuals makes this constant inside the bin.
+  //' 2. With context and factor probability weights \eqn{p_x,p_t}, the
+  //'    contribution to row \eqn{i} at grid point \eqn{z} is
+  //'    \deqn{\frac{p_xp_t}{A(c)}\frac{\mathrm{se}_i}{d_i}\phi\left(\frac{\mathrm{se}_i z-l_i}{d_i}\right)B_i(b).}
+  //'    The SE is the Jacobian. `normalizer` is the log mass integrated over
+  //'    factors at this context. For product selection let \eqn{P_j} be the
+  //'    row's conditional mean weight (`portions` stores logs). Then
+  //'    \eqn{B_i(b)=w_i(b)\prod_{j\ne i}P_j}, taking exempt weights as one.
+  //' 3. For best selection `best_weights()` starts with unit mass on an empty
+  //'    rank worse than all others. For each eligible sibling with bin
+  //'    probabilities \eqn{p_{jb}}, update the mass of the best rank by
+  //'    \deqn{q'_{h}=\sum_{k,b:\min(k,r_b)=h}q_k p_{jb}.}
+  //'    Average the weight at the minimum of the final rank and the query
+  //'    rank. An exempt query has empty rank and an empty event weighs one.
+  //' 4. For nested products `setup_nested()` checks that off-diagonals divided
+  //'    by the two row units are a common variance plus a group excess for
+  //'    siblings. The remaining diagonal gives the residual variance. Replace
+  //'    the factor shift by \eqn{s u_i(a t_0+b_g t_g)}. At each parent node
+  //'    `accumulate_nested()` first forms `log_pg` for
+  //'    \deqn{P_g(t_0)=\sum_{t_g}p_{t_g}\prod_{j\in g}P_j(t_0,t_g).}
+  //'    For row \eqn{i\in g}, multiply other groups' masses by the within-group
+  //'    sibling product and sum step 2 over its own group and parent nodes.
+  //' 5. For tabulated products `deposit_log()` includes \eqn{1/\sqrt{2\pi}}
+  //'    in `log_scale_w` and defers the query weight. Approximate a kernel
+  //'    centered a fraction \eqn{f} along a grid interval of width 0.05 in
+  //'    residual SDs by cubic interpolation. At offsets
+  //'    \eqn{k\in\{-1,0,1,2\}} deposit the coefficient
+  //'    \eqn{\prod_{j\ne k}(f-j)/(k-j)} times its scale. Large scales or
+  //'    centers outside the stencil use direct evaluation. `convolve_into()`
+  //'    sums Gaussian exponentials, discards negative interpolation artifacts
+  //'    and applies the query weight.
+  //' 6. Refine Hermite rules, checking integrated weight against \eqn{A(c)},
+  //'    resolution relative to residual SD and changes relative to each row's
+  //'    peak. Sum the resolved rows. Otherwise request general conditioning.
+  //'
+  //' @section What must not change:
+  //' Normalize at each retained context. Keep the queried row in the denominator and all eligible competitors in the numerator. The refinement diagnostic does not bound interpolation error.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-phase-ab-regressions.R`, `tests/testthat/test-zplot.R` and `tests/testthat/test-maths-m3.R`.
+  //'
+  //' @param out Destination for the summed density on the supplied grid.
+  //' @return True on success, false to request the general projection.
+  //' @noRd
   bool run(double* out) const {
     const double rel_opt = event.opt_val(rm::sel::SelectionOpt::kRelTol);
     const double tolerance = is_nested ? rel_opt : std::min(rel_opt, 1.e-5);
