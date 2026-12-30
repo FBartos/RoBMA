@@ -2,6 +2,7 @@
 \alias{prior}
 \alias{prior_factor}
 \alias{prior_none}
+\alias{prior_jeffreys}
 \alias{prior_PET}
 \alias{prior_PEESE}
 \alias{prior_weightfunction}
@@ -17,6 +18,8 @@ prior_factor(distribution, parameters, truncation = list(lower = -Inf, upper = I
     prior_weights = 1, contrast = "meandif")
 
 prior_none(prior_weights = 1)
+
+prior_jeffreys(type = c("location", "scale", "shape"))
 
 prior_PET(distribution, parameters, truncation = list(lower = 0, upper = Inf), prior_weights = 1)
 
@@ -39,8 +42,32 @@ wf_cumulative(alpha = NULL)
 \item{steps}{Increasing p-value cuts inside (0, 1).}
 \item{weights}{A fixed or cumulative weight specification.}
 \item{reference}{The most significant interval has weight one.}
+\item{type}{\code{"location"} for the effect and the moderators and \code{"scale"} for the heterogeneity.}
 \item{omega}{Nonnegative publication weights.}
 \item{alpha}{Positive Dirichlet concentrations.}
 \item{model}{Selection assumptions from selection_model().}
 }
 \value{A prior law, a bias mechanism or a weight specification.}
+\section{Jeffreys priors}{
+\code{prior_jeffreys()} declares the Jeffreys prior of one parameter given the others, which is
+improper. It is available in models of normal estimates for parameters that are always in the model.
+\code{prior_effect = prior_jeffreys("location")} and \code{prior_mods = prior_jeffreys("location")} are
+flat. \code{prior_heterogeneity = prior_jeffreys("scale")} is the Jeffreys prior of the
+heterogeneity \eqn{\tau} with the known sampling variances \eqn{v_i},
+\deqn{p(\tau) \propto \sqrt{\sum_i \left(\frac{\tau}{v_i + \tau^2}\right)^2}.}{p(tau) = sqrt(sum((tau / (v_i + tau^2))^2)).}
+It goes to zero at \eqn{\tau = 0} and approaches \eqn{1 / \tau} for a large \eqn{\tau}. The prior
+\eqn{1 / \tau} itself would give an improper posterior. With clusters, a model of the scale or
+correlated estimates, the prior is
+\eqn{\sqrt{\mathrm{tr}[(M^{-1} T)^2]} / \tau}{sqrt(tr((M^-1 T)^2)) / tau}, where \eqn{T} is the covariance of
+the random effects and \eqn{M} adds the sampling covariance. It is conditional on the allocation of
+the heterogeneity, the correlations and the coefficients of the scale, whose priors must be proper.
+In a scale model, it is the prior of the heterogeneity at the intercept.
+
+Models of publication bias use the same priors, which are the Jeffreys priors of the
+model before the selection of the estimates.
+
+Binomial and Poisson models, likelihood weights, separate SDs of random effects and data for which the
+posterior would be improper are refused with an error of class \code{RoBMA_improper_prior}.
+Bayes factors need the same improper priors in both models. A parameter with an improper prior
+cannot be tested.
+}

@@ -160,6 +160,9 @@
   terms <- vapply(sites,function(x) if (is.null(x$term)) "" else x$term,"")
   trace <- policy$sampler.probabilities
   groups <- list()
+  # The moves along constant cluster effects take priors of tau and rho that do
+  # not depend on each other.
+  if (.jeffreys_tau(spec) && isTRUE(spec$multilevel)) working$scale_share_mode <- -1L
   assign_group <- function(method, nodes, coarse=corrected, scale_share_mode=-1L) {
     keys <- intersect(nodes,available)
     if (!length(keys)) return()
@@ -434,7 +437,8 @@
   model <- spec$model
   if (!is.null(spec$random_backend) || !is.null(spec$component_scale) || !is.null(spec$scale) ||
       length(model$modifiers) || length(model$aliases)) return(NULL)
-  free <- function(id) .free_parameter(model, id)
+  # The moves take priors of the variances that do not depend on each other.
+  free <- function(id) !.jeffreys_tau(spec) && .free_parameter(model, id)
   blocks <- .sampled_effects(spec, free)
   if (!length(blocks)) return(NULL)
   tree <- .variance_tree(spec, free)

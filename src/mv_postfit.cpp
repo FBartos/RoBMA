@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "jeffreys.h"
 
 namespace {
 
@@ -4749,4 +4750,29 @@ extern "C" SEXP rm_mv_vif(SEXP V_s, SEXP kernels_s, SEXP weights_s, SEXP tau_s, 
   }
   UNPROTECT(1);
   return out_s;
+}
+
+// The logarithm of the factor h of the prior h / tau per draw (jeffreys.h),
+// with the covariance of the random effects from the kernels and their weights
+extern "C" SEXP rm_jeffreys_cov(SEXP V_s, SEXP kernels_s, SEXP weights_s, SEXP tau_s, SEXP part_s, SEXP rank_s) {
+  const int n = Rf_nrows(tau_s), N = Rf_ncols(tau_s);
+  const MvInputs mv = parse_mv_inputs(n, N, V_s, kernels_s, weights_s, tau_s, R_NilValue);
+  const std::vector<BlockSlice> blocks = slice_blocks(mv, part_s);
+  SEXP out = PROTECT(Rf_allocVector(REALSXP, n));
+  {
+    std::vector<double> T, tau, work, trace(n, 0.0);
+    for (const auto& sl : blocks) {
+      const std::size_t kk = static_cast<std::size_t>(sl.k) * sl.k;
+      T.assign(kk, 0.0);
+      tau.assign(sl.k, 0.0);
+      for (int i = 0; i < n; ++i) {
+        if ((i & 1023) == 0) R_CheckUserInterrupt();
+        assemble_block_cov(mv, sl, i, false, T.data(), tau.data());
+        trace[i] += jeffreys::dense(1.0, sl.Vb.data(), T.data(), sl.k, work);
+      }
+    }
+    for (int i = 0; i < n; ++i) REAL(out)[i] = jeffreys::log_density(1.0, trace[i], REAL(rank_s)[0]);
+  }
+  UNPROTECT(1);
+  return out;
 }

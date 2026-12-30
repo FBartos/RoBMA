@@ -185,6 +185,21 @@ independent SD roots; allocations split within each component and unscaled
 components retain their own base SD. A global total prior applies only to
 the shared architecture without component-specific scale roots.
 
+## Jeffreys priors
+
+`prior_jeffreys("scale")` of the heterogeneity keeps the BayesTools law `reciprocal`
+(`1 / tau`) in the metadata. Its density is `h / tau` with
+`h^2 = tr[(M^-1 T)^2] / rank(T)` (`src/jeffreys.h`). `h` goes to one for a large
+`tau`, so the constant is the same for all shares, correlations and models of the
+same estimates. The factor `h` is in the JAGS distributions `drmjeffreys()` and
+`drmjeffreyscov()`, passed as `improper` to `bt_regression()`, and in the likelihood of the
+bridge (`.jeffreys_factor()`). Never read the law alone as the prior of `tau`.
+The prior depends on the shares, the correlations and the scale coefficients:
+samplers that take the priors of `tau` and these parameters one by one are off
+(`.declare_samplers()`, `.random_effect_moves()`).
+`.check_improper()` refuses what has no exact prior or an improper posterior.
+Publication bias models use the prior of the model before the selection.
+
 ## Parameter metadata and naming
 
 BayesTools stores one versioned `parameter_map()` with linked coordinate,
