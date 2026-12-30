@@ -297,6 +297,7 @@
   frame <- .selection_frame(a, a$draws, mu, tau)
   out <- matrix(0, nrow(a$draws), length(clusters))
   use <- seq_len(nrow(out))
+  power <- .case_power(a)
   if (s$sampling) {
     # With no variable publication tilt the ordinary Gaussian deletion
     # law integrates every random source and sampling error.
@@ -321,7 +322,7 @@
           .selection_native(a$y[rows], args, FALSE)
         }
         if (!is.finite(score)) .cluster_selection_error("A cluster selection score is not finite.")
-        out[i,g] <- out[i,g] + score
+        out[i,g] <- out[i,g] + power[event[1L]] * score
       }
     }
   }
