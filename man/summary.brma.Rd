@@ -73,8 +73,12 @@ parameterization and the effective backend. Use \code{inclusion_mods} and
 \code{inclusion_scale} for regression tests and \code{estimates_mods},
 \code{estimates_scale} and \code{estimates_bias} for the corresponding estimates.
 Append \verb{_conditional} to an estimates field for its conditional table.
-Multiple scale targets give a list of tables. Selection fits also provide
-\code{selection_model} and \code{selection_sampling}. Printing returns its input
+Multiple scale targets give a list of tables. For a selection fit,
+\code{selection_model} gives the common reporting declaration or a list of
+branch declarations if they differ. Inspect \code{known_sampling_variance}
+in the declaration for the treatment of sampling error.
+\code{selection_sampling} is the sampler activity data frame returned by
+\code{selection_sampler_info(fit = object)}. Printing returns its input
 invisibly.
 
 A prior-only object has no posterior summary. Inspect it with \code{\link[=print_prior]{print_prior()}}.

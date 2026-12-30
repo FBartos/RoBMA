@@ -92,7 +92,9 @@ The time limit includes adaptation and burn-in. A block that has started can
 finish after the limit. The automatic extension size uses the diagnostics and
 chain length without estimating how many draws fit into the time left. Set
 \code{sample_extend} to a positive integer to use fixed blocks. The warm-up check
-uses R-hat alone and does not request indicator checks.
+uses R-hat alone and does not request indicator checks. It compares
+the chains as supplied, without splitting each chain into halves.
+A similar drift in every chain can therefore escape this check.
 }
 \examples{
 # Set custom autofit control with shorter time limit

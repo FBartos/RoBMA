@@ -76,7 +76,9 @@ set_selection_likelihood_control <- function(points_per_scramble = 512L, max_poi
 #' finish after the limit. The automatic extension size uses the diagnostics and
 #' chain length without estimating how many draws fit into the time left. Set
 #' `sample_extend` to a positive integer to use fixed blocks. The warm-up check
-#' uses R-hat alone and does not request indicator checks.
+#' uses R-hat alone and does not request indicator checks. It compares
+#' the chains as supplied, without splitting each chain into halves.
+#' A similar drift in every chain can therefore escape this check.
 #'
 #' @param max_Rhat Maximum R-hat. Use `NULL` to omit a convergence threshold.
 #'
