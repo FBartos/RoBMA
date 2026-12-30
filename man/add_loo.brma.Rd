@@ -24,7 +24,10 @@ likelihood has exact uniform importance weights.}
 \item{parallel}{Logical. Enable parallel evaluation.}
 }
 \value{
-The analysis with PSIS-LOO scores and settings attached.
+The analysis with PSIS-LOO scores and settings attached. Retrieve
+the result with \code{loo(object, unit = ...)} on the returned fit. Estimate and
+cluster results are stored separately. Supplying fresh controls to \code{loo()}
+recomputes a score without updating the fit.
 }
 \description{
 Compute approximate leave-one-out cross-validation (LOO-CV) using
@@ -36,12 +39,13 @@ Scores use the deletion targets of \code{\link[=log_lik]{log_lik()}}. Updating t
 recomputes the stored results or drops them according to \code{recompute}.
 
 Estimate deletion leaves the other observations in the dependency block in
-place. In a Gaussian fit without selection this integrates the local Gaussian
-effects conditional on the retained observations. With observation powers,
-deletion removes the full powered row contribution. Cluster deletion requires
-a fit with the explicit \code{cluster} argument and uses one joint contribution for
-its members. A selection model preserves the fitted reporting event, including
-retained competitors in a best-result group.
+place. In a Gaussian fit without selection this integrates the local
+Gaussian effects conditional on the retained observations. With observation
+powers, deletion removes the full powered row contribution. The unit is one
+retained row, even when several rows share a study label. Cluster deletion
+requires a fit with the explicit \code{cluster} argument and uses one joint
+contribution for its members. A selection model preserves the fitted
+reporting event, including retained competitors in a best-result group.
 
 Each finite constant column receives uniform weights and Pareto k equal to
 zero without fitting a tail. For varying columns the calculation subtracts a

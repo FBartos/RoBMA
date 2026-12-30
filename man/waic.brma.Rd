@@ -16,7 +16,9 @@ or \code{"cluster"} to delete a declared cluster.}
 \item{...}{Unused.}
 }
 \value{
-A \code{RoBMA_loo} result inheriting from \code{waic} with target metadata.
+A \code{RoBMA_loo} result inheriting from \code{waic}. Its \code{RoBMA_target}
+attribute describes the deletion units and retained context, as for
+\code{\link[=loo.brma]{loo.brma()}}. WAIC does not supply PSIS weights.
 }
 \description{
 Compute WAIC from the pointwise log scores of \code{\link[=log_lik]{log_lik()}} or

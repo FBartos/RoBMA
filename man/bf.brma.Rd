@@ -19,8 +19,9 @@
 \item{...}{Unused.}
 }
 \value{
-A Bayes factor object with fields \code{bf} and \code{log}. Repeated estimates
-also provide \code{bf_median_based} and have class \code{bf.brma}.
+A Bayes factor object with fields \code{bf} and \code{log}. The \code{model_names}
+attribute records the numerator and denominator expressions. Repeated
+estimates also provide \code{bf_median_based} and have class \code{bf.brma}.
 }
 \description{
 Compute a Bayes factor for the first model over the second using

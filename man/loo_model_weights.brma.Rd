@@ -50,10 +50,14 @@ Compute stacking or pseudo-BMA weights from aligned pointwise
 PSIS-LOO scores. The fitted models may have different numbers of draws.
 }
 \details{
-Use the same outcome family, measure, observations in the same order,
-likelihood powers and sampling covariance. The partition and retained
-conditioning context must agree. Set relative efficiency and parallelism when
-computing the scores with \code{\link[=add_loo]{add_loo()}}.
+Use the same outcome family, measure, observations in the same
+order, likelihood powers and sampling covariance. The partition and retained
+conditioning context must agree. Set relative efficiency and parallelism
+when computing the scores with \code{\link[=add_loo]{add_loo()}}. Missing scores are computed on
+demand. The optimization uses one pointwise expected log predictive density
+per unit and model, so models can have different numbers of draws. These
+predictive weights differ from both the draw weights in \code{\link[=loo_weights]{loo_weights()}} and
+the posterior probabilities in \code{\link[=post_prob.brma]{post_prob.brma()}}.
 }
 \examples{
 \dontrun{

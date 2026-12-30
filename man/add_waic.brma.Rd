@@ -18,7 +18,9 @@ add_waic(object, ...)
 or \code{"cluster"} to delete a declared cluster.}
 }
 \value{
-The analysis with WAIC scores and settings attached.
+The analysis with WAIC scores and settings attached. Retrieve the
+stored result with \code{waic()} on the returned fit using the same unit.
+Estimate and cluster scores occupy separate entries.
 }
 \description{
 Compute the Widely Applicable Information Criterion (WAIC) for

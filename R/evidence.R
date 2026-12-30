@@ -28,16 +28,18 @@
 #'
 #' For independent normal observations, deterministic quadrature supports
 #' independent untruncated Gaussian or constant location coefficients and a
-#' single heterogeneity scale. Numeric prior multipliers rescale the design
-#' columns. Use a bridge for stochastic multipliers. The coefficient integral is
-#' Gaussian. The scale integral uses the normalized prior over its entire
-#' nonnegative support, including exact zero under a point prior. The integration
-#' mesh spans the prior quantiles and data scales, with additional intervals
-#' around concentrated priors and across wide ranges. Each interval uses relative
-#' tolerance \eqn{10^{-8}}. An aggregate estimated relative error above
-#' \eqn{10^{-6}} causes a refusal. In eligible model averages, all combinations
-#' of up to eight gates contribute according to their prior probabilities. Each
-#' gate contributes once for its entire coefficient group.
+#' single heterogeneity scale. The direct quadrature method requires a model
+#' without a publication mechanism, scale regression, observation weights,
+#' `cluster` or `V` (even diagonal). Numeric prior multipliers rescale the
+#' design columns. Use a bridge for stochastic multipliers. The coefficient
+#' integral is Gaussian. The scale integral uses the normalized prior over its
+#' entire nonnegative support, including exact zero under a point prior. The
+#' integration mesh spans the prior quantiles and data scales, with additional
+#' intervals around concentrated priors and across wide ranges. Each interval
+#' uses relative tolerance \eqn{10^{-8}}. An aggregate estimated relative error
+#' above \eqn{10^{-6}} causes a refusal. In eligible model averages, all
+#' combinations of up to eight gates contribute according to their prior
+#' probabilities. Each gate contributes once for its entire coefficient group.
 #'
 #' Deterministic quadrature requires `parallel = FALSE` and one repetition.
 #' Updating the analysis recomputes stored results under their recorded settings
@@ -107,12 +109,13 @@ add_marglik <- function(object, ...) UseMethod("add_marglik")
 #' recomputes the stored results or drops them according to `recompute`.
 #'
 #' Estimate deletion leaves the other observations in the dependency block in
-#' place. In a Gaussian fit without selection this integrates the local Gaussian
-#' effects conditional on the retained observations. With observation powers,
-#' deletion removes the full powered row contribution. Cluster deletion requires
-#' a fit with the explicit `cluster` argument and uses one joint contribution for
-#' its members. A selection model preserves the fitted reporting event, including
-#' retained competitors in a best-result group.
+#' place. In a Gaussian fit without selection this integrates the local
+#' Gaussian effects conditional on the retained observations. With observation
+#' powers, deletion removes the full powered row contribution. The unit is one
+#' retained row, even when several rows share a study label. Cluster deletion
+#' requires a fit with the explicit `cluster` argument and uses one joint
+#' contribution for its members. A selection model preserves the fitted
+#' reporting event, including retained competitors in a best-result group.
 #'
 #' Each finite constant column receives uniform weights and Pareto k equal to
 #' zero without fitting a tail. For varying columns the calculation subtracts a
@@ -136,7 +139,10 @@ add_marglik <- function(object, ...) UseMethod("add_marglik")
 #'
 #' @references \insertAllCited{}
 #'
-#' @return The analysis with PSIS-LOO scores and settings attached.
+#' @return The analysis with PSIS-LOO scores and settings attached. Retrieve
+#' the result with `loo(object, unit = ...)` on the returned fit. Estimate and
+#' cluster results are stored separately. Supplying fresh controls to `loo()`
+#' recomputes a score without updating the fit.
 #'
 #' @seealso [loo.brma()], [loo_compare.brma()]
 #'
@@ -619,16 +625,18 @@ add_loo <- function(object, ...) UseMethod("add_loo")
 #'
 #' For independent normal observations, deterministic quadrature supports
 #' independent untruncated Gaussian or constant location coefficients and a
-#' single heterogeneity scale. Numeric prior multipliers rescale the design
-#' columns. Use a bridge for stochastic multipliers. The coefficient integral is
-#' Gaussian. The scale integral uses the normalized prior over its entire
-#' nonnegative support, including exact zero under a point prior. The integration
-#' mesh spans the prior quantiles and data scales, with additional intervals
-#' around concentrated priors and across wide ranges. Each interval uses relative
-#' tolerance \eqn{10^{-8}}. An aggregate estimated relative error above
-#' \eqn{10^{-6}} causes a refusal. In eligible model averages, all combinations
-#' of up to eight gates contribute according to their prior probabilities. Each
-#' gate contributes once for its entire coefficient group.
+#' single heterogeneity scale. The direct quadrature method requires a model
+#' without a publication mechanism, scale regression, observation weights,
+#' `cluster` or `V` (even diagonal). Numeric prior multipliers rescale the
+#' design columns. Use a bridge for stochastic multipliers. The coefficient
+#' integral is Gaussian. The scale integral uses the normalized prior over its
+#' entire nonnegative support, including exact zero under a point prior. The
+#' integration mesh spans the prior quantiles and data scales, with additional
+#' intervals around concentrated priors and across wide ranges. Each interval
+#' uses relative tolerance \eqn{10^{-8}}. An aggregate estimated relative error
+#' above \eqn{10^{-6}} causes a refusal. In eligible model averages, all
+#' combinations of up to eight gates contribute according to their prior
+#' probabilities. Each gate contributes once for its entire coefficient group.
 #'
 #' @param x A fitted analysis.
 #'

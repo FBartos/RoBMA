@@ -17,8 +17,11 @@ or \code{"cluster"} to delete a declared cluster.}
 computation.}
 }
 \value{
-A \code{RoBMA_loo} result inheriting from \code{psis_loo} with target metadata
-and PSIS weights.
+A \code{RoBMA_loo} result inheriting from \code{psis_loo} with \code{pointwise}
+scores, \code{diagnostics} and a \code{psis_object} for \code{\link[=loo_weights]{loo_weights()}}. The
+\code{RoBMA_target} attribute records the outcome hash, unit, targets, partition
+and retained context. Stored scores also carry the \code{RoBMA_controls}
+attribute.
 }
 \description{
 Compute PSIS-LOO from the pointwise log scores of \code{\link[=log_lik]{log_lik()}} or

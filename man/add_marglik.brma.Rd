@@ -72,16 +72,18 @@ iteration limit can remain available with a
 
 For independent normal observations, deterministic quadrature supports
 independent untruncated Gaussian or constant location coefficients and a
-single heterogeneity scale. Numeric prior multipliers rescale the design
-columns. Use a bridge for stochastic multipliers. The coefficient integral is
-Gaussian. The scale integral uses the normalized prior over its entire
-nonnegative support, including exact zero under a point prior. The integration
-mesh spans the prior quantiles and data scales, with additional intervals
-around concentrated priors and across wide ranges. Each interval uses relative
-tolerance \eqn{10^{-8}}. An aggregate estimated relative error above
-\eqn{10^{-6}} causes a refusal. In eligible model averages, all combinations
-of up to eight gates contribute according to their prior probabilities. Each
-gate contributes once for its entire coefficient group.
+single heterogeneity scale. The direct quadrature method requires a model
+without a publication mechanism, scale regression, observation weights,
+\code{cluster} or \code{V} (even diagonal). Numeric prior multipliers rescale the
+design columns. Use a bridge for stochastic multipliers. The coefficient
+integral is Gaussian. The scale integral uses the normalized prior over its
+entire nonnegative support, including exact zero under a point prior. The
+integration mesh spans the prior quantiles and data scales, with additional
+intervals around concentrated priors and across wide ranges. Each interval
+uses relative tolerance \eqn{10^{-8}}. An aggregate estimated relative error
+above \eqn{10^{-6}} causes a refusal. In eligible model averages, all
+combinations of up to eight gates contribute according to their prior
+probabilities. Each gate contributes once for its entire coefficient group.
 
 Deterministic quadrature requires \code{parallel = FALSE} and one repetition.
 Updating the analysis recomputes stored results under their recorded settings

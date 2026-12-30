@@ -22,7 +22,9 @@
 #' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
 #' or \code{"cluster"} to delete a declared cluster.
 #'
-#' @return The analysis with WAIC scores and settings attached.
+#' @return The analysis with WAIC scores and settings attached. Retrieve the
+#' stored result with `waic()` on the returned fit using the same unit.
+#' Estimate and cluster scores occupy separate entries.
 #'
 #' @seealso [waic.brma()], [loo_compare.brma()]
 #' @order 1
@@ -305,8 +307,11 @@ add_waic.brma <- function(object, unit = "estimate", ...) {
 #' @param ... Supply `r_eff` or `parallel` as in [add_loo()] to request a fresh
 #' computation.
 #'
-#' @return A `RoBMA_loo` result inheriting from `psis_loo` with target metadata
-#' and PSIS weights.
+#' @return A `RoBMA_loo` result inheriting from `psis_loo` with `pointwise`
+#' scores, `diagnostics` and a `psis_object` for [loo_weights()]. The
+#' `RoBMA_target` attribute records the outcome hash, unit, targets, partition
+#' and retained context. Stored scores also carry the `RoBMA_controls`
+#' attribute.
 #'
 #' @seealso [add_loo()], [loo_compare.brma()]
 #'
@@ -343,7 +348,9 @@ loo.brma <- function(x, unit = "estimate", ...) {
 #'
 #' @param ... Unused.
 #'
-#' @return A `RoBMA_loo` result inheriting from `waic` with target metadata.
+#' @return A `RoBMA_loo` result inheriting from `waic`. Its `RoBMA_target`
+#' attribute describes the deletion units and retained context, as for
+#' [loo.brma()]. WAIC does not supply PSIS weights.
 #'
 #' @seealso [add_waic()], [loo_compare.brma()]
 #'
@@ -422,17 +429,18 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
 #'
 #' @description Compare at least two fitted models by PSIS-LOO.
 #'
-#' @details Use the same outcome family, measure, observations in the same order,
-#' likelihood powers and sampling covariance. For predictive comparisons all
-#' models must share the same deletion unit, retained conditioning context and
-#' cluster partition. Estimate-level scores that integrate Gaussian effects
-#' analytically and those of independent Gaussian fits both condition on the
-#' remaining data. Scores retaining latent effects additionally require the same
-#' declared conditioning context. Do not mix LOO and WAIC scores. Pass fitted
-#' analyses or \code{RoBMA_loo} objects directly to \code{loo_compare()} to
-#' enforce strict RoBMA target-compatibility validation. Passing a plain
-#' \code{list} dispatches to \pkg{loo}'s default method, which checks observation
-#' counts and RoBMA's \code{yhash} attribute.
+#' @details Use the same outcome family, measure, observations in the same
+#' order, likelihood powers and sampling covariance. For predictive comparisons
+#' the deletion units and retained conditioning context must agree. Cluster
+#' deletion additionally requires matching cluster partitions and labels.
+#' Estimate-level scores that integrate Gaussian effects analytically and those
+#' of independent Gaussian fits both condition on the remaining data. Scores
+#' retaining latent effects additionally require the same declared conditioning
+#' context. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
+#' RoBMA target-compatibility validation. Passing a plain \code{list}
+#' dispatches to \pkg{loo}'s default method, which checks observation counts
+#' and RoBMA's \code{yhash} attribute.
 #'
 #' @param x A fitted meta-analysis.
 #'
@@ -472,17 +480,18 @@ loo_compare.brma <- function(x, ..., unit = "estimate") {
 #'
 #' @description Compare PSIS-LOO results or WAIC results directly.
 #'
-#' @details Use the same outcome family, measure, observations in the same order,
-#' likelihood powers and sampling covariance. For predictive comparisons all
-#' models must share the same deletion unit, retained conditioning context and
-#' cluster partition. Estimate-level scores that integrate Gaussian effects
-#' analytically and those of independent Gaussian fits both condition on the
-#' remaining data. Scores retaining latent effects additionally require the same
-#' declared conditioning context. Do not mix LOO and WAIC scores. Pass fitted
-#' analyses or \code{RoBMA_loo} objects directly to \code{loo_compare()} to
-#' enforce strict RoBMA target-compatibility validation. Passing a plain
-#' \code{list} dispatches to \pkg{loo}'s default method, which checks observation
-#' counts and RoBMA's \code{yhash} attribute.
+#' @details Use the same outcome family, measure, observations in the same
+#' order, likelihood powers and sampling covariance. For predictive comparisons
+#' the deletion units and retained conditioning context must agree. Cluster
+#' deletion additionally requires matching cluster partitions and labels.
+#' Estimate-level scores that integrate Gaussian effects analytically and those
+#' of independent Gaussian fits both condition on the remaining data. Scores
+#' retaining latent effects additionally require the same declared conditioning
+#' context. Do not mix LOO and WAIC scores. Pass fitted analyses or
+#' \code{RoBMA_loo} objects directly to \code{loo_compare()} to enforce strict
+#' RoBMA target-compatibility validation. Passing a plain \code{list}
+#' dispatches to \pkg{loo}'s default method, which checks observation counts
+#' and RoBMA's \code{yhash} attribute.
 #'
 #' @param x A RoBMA LOO or WAIC result.
 #'
@@ -509,10 +518,14 @@ loo_compare.RoBMA_loo <- function(x, ..., unit = "estimate") {
 #' @description Compute stacking or pseudo-BMA weights from aligned pointwise
 #' PSIS-LOO scores. The fitted models may have different numbers of draws.
 #'
-#' @details Use the same outcome family, measure, observations in the same order,
-#' likelihood powers and sampling covariance. The partition and retained
-#' conditioning context must agree. Set relative efficiency and parallelism when
-#' computing the scores with [add_loo()].
+#' @details Use the same outcome family, measure, observations in the same
+#' order, likelihood powers and sampling covariance. The partition and retained
+#' conditioning context must agree. Set relative efficiency and parallelism
+#' when computing the scores with [add_loo()]. Missing scores are computed on
+#' demand. The optimization uses one pointwise expected log predictive density
+#' per unit and model, so models can have different numbers of draws. These
+#' predictive weights differ from both the draw weights in [loo_weights()] and
+#' the posterior probabilities in [post_prob.brma()].
 #'
 #' @param x A fitted meta-analysis.
 #'
@@ -756,8 +769,9 @@ BIC.brma <- function(object, ...) {
 #'
 #' @param ... Unused.
 #'
-#' @return A Bayes factor object with fields `bf` and `log`. Repeated estimates
-#' also provide `bf_median_based` and have class `bf.brma`.
+#' @return A Bayes factor object with fields `bf` and `log`. The `model_names`
+#' attribute records the numerator and denominator expressions. Repeated
+#' estimates also provide `bf_median_based` and have class `bf.brma`.
 #'
 #' @seealso [post_prob.brma()], [print.bf.brma()]
 #'
