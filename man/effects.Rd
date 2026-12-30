@@ -63,7 +63,7 @@ hypothesis(object, ...)
 \item{null_hypothesis}{Point-null value for marginal means.}
 \item{bf}{Include marginal Bayes factors.}
 \item{normal_approximation, levels}{Use a Normal approximation to a continuous marginal, or select a subset of named levels.}
-\item{density_method, density_control}{Select KDE, normal approximation, qCMDE or IWMDE. The Bayes factors of marginal means use qCMDE by default. A Bayes factor that the method cannot compute is missing and has a note. Plots of marginal means use KDE unless you select qCMDE or IWMDE in \code{marginal_means()} or \code{plot()}. See \code{\link{density_diagnostics}} for supported controls and limitations.}
+\item{density_method, density_control}{Select KDE, normal approximation, qCMDE or IWMDE. The Bayes factors of marginal means use qCMDE by default. If the posterior density at the null hypothesis cannot be estimated, the Bayes factor is missing and has a note. Plots of marginal means use KDE unless you select qCMDE or IWMDE in \code{marginal_means()} or \code{plot()}. See \code{\link{density_diagnostics}} for supported controls and limitations.}
 \item{hypothesis}{One or more affine comparisons such as \code{g[a] = g[b]},
 \code{mu = 0} or \code{-0.1 <= mu <= 0.1}. A whole factor expands to
 its constituent levels. A structural reference without a testable density

@@ -1,20 +1,42 @@
 # The change of the coefficients that moves a linear combination by one. Any
 # change is valid. The one with the largest posterior variance given the other
 # coefficients gives the most precise density in the tails, also if the estimates
-# inform the coefficients differently. 'direction' is the default for few draws.
-.posterior_direction <- function(a, rows, z, moving, weights, direction) {
+# inform the coefficients differently. It differs between the components of the
+# priors ('state') and is not used if the limits of the priors ('lower', 'upper')
+# exclude the values 'at' for too many draws. 'direction' is the default.
+.posterior_direction <- function(a, rows, z, moving, state, lower, upper, weights, direction, at) {
   own <- Filter(function(ids) all(names(weights) %in% ids), list(a$design$ids, a$scale$ids))
   if (!length(own)) return(direction)
-  others <- a$draws[rows, setdiff(own[[1L]], names(weights)), drop = FALSE]
-  pattern <- drop(moving %*% 2^(seq_len(ncol(moving)) - 1L))
-  for (state in unique(pattern)) {
-    use <- pattern == state
+  # the intercept of the scale is the logarithm of tau
+  others <- a$draws[rows, intersect(setdiff(own[[1L]], names(weights)), colnames(a$draws)), drop = FALSE]
+  tau <- if ("tau" %in% setdiff(colnames(a$draws), names(weights))) a$draws[rows, "tau"] else rep(1, length(rows))
+  if (identical(own[[1L]], a$scale$ids)) others <- cbind(others, log(pmax(tau, .Machine$double.xmin)))
+  x <- drop(z %*% weights)
+  if (is.null(at)) at <- stats::quantile(x, seq(.05, .95, .1), names = FALSE)
+  covered <- function(use, j, change) {
+    low <- rep(-Inf, sum(use))
+    high <- rep(Inf, sum(use))
+    for (m in which(change != 0)) {
+      first <- x[use] + (lower[use, j[m]] - z[use, j[m]]) / change[m]
+      last <- x[use] + (upper[use, j[m]] - z[use, j[m]]) / change[m]
+      low <- pmax(low, pmin(first, last))
+      high <- pmin(high, pmax(first, last))
+    }
+    sum(vapply(at, function(value) sum(low <= value & value <= high), 0))
+  }
+  state <- paste(state, tau == 0)
+  for (group in unique(state)) {
+    use <- state == group
     j <- which(moving[use, , drop = FALSE][1L, ])
     if (length(j) < 2L || sum(use) < 10L * ncol(cbind(z, others))) next
     residual <- qr.resid(qr(cbind(1, others[use, , drop = FALSE])), z[use, j, drop = FALSE])
     change <- drop(crossprod(residual, residual %*% weights[j]))
     size <- sum(change * weights[j])
-    if (is.finite(size) && size > 0) direction[use, j] <- rep(change / size, each = sum(use))
+    if (!is.finite(size) || size <= 0) next
+    change <- change / size
+    default <- direction[use, , drop = FALSE][1L, j]
+    if (any(is.finite(c(lower[use, j], upper[use, j]))) && covered(use, j, change) < covered(use, j, default) / 2) next
+    direction[use, j] <- rep(change, each = sum(use))
   }
   direction
 }
@@ -619,6 +641,9 @@
   x <- if (is.null(W_row)) drop(z %*% weights) else rowSums(z * W_row)
   active <- a$fit$events[rows, chart$groups[ids], drop = FALSE]
   moving <- matrix(FALSE, n, length(ids))
+  lower <- matrix(-Inf, n, length(ids))
+  upper <- matrix(Inf, n, length(ids))
+  branch <- matrix("", n, length(ids))
   laws <- list()
   for (j in seq_along(ids)) {
     for (state in c(TRUE, FALSE)) {
@@ -637,6 +662,9 @@
         }
         if (law$distribution != "point") {
           moving[use, j] <- TRUE
+          lower[use, j] <- law$lower
+          upper[use, j] <- law$upper
+          branch[use, j] <- paste(state, k)
           monitors <- if (state) chart$scale_ids else chart$null_scale_ids
           multiplier <- if (state) chart$multipliers else chart$null_multipliers
           conditional_sd <- if (ids[j] %in% names(monitors)) {
@@ -652,7 +680,8 @@
   if (any(divisor <= 0 | !is.finite(divisor))) .density_stop("Invalid continuous projection.")
   direction <- coefficients / divisor
   if (is.null(W_row) && is.null(shared) && !length(chart$ordered) && length(ids) > 1L) {
-    direction <- .posterior_direction(a, rows, z, moving, weights, direction)
+    direction <- .posterior_direction(a, rows, z, moving, apply(branch, 1L, paste, collapse = ","), lower, upper,
+                                      weights, direction, at)
   }
   left <- rep(-Inf, n)
   right <- rep(Inf, n)
@@ -1016,7 +1045,11 @@
       if (!any(use)) next
       j <- component$column
       changed <- if (length(ids) == 1L && is.null(W_row)) candidate[use] / weights[1L] else {
-        z[i[use], j] + delta[use] * direction[i[use], j]
+        moved <- z[i[use], j] + delta[use] * direction[i[use], j]
+        # a value within the limits stays within them after rounding
+        inside <- candidate[use] >= left[i[use]] & candidate[use] <= right[i[use]]
+        moved[inside] <- pmin(pmax(moved[inside], component$law$lower), component$law$upper)
+        moved
       }
       increment <- if (is.null(component$sd)) BayesTools::bt_log_density(component$law, changed) else {
         stats::dnorm(changed, 0, component$sd[i[use]], log = TRUE)

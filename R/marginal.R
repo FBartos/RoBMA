@@ -758,8 +758,9 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
         result <- tryCatch(
           .point_evidence(a, target, object$null, !.averages_spikes(a), object$density_method, object$density_control, p_lbl),
           RoBMA_density_error = function(e) {
+            if (inherits(e, "RoBMA_density_method_glmm")) stop(e)
             reason <- if ("underflow" %in% e$diagnostics$numerical_status) {
-              "The posterior density at the null hypothesis is too small to represent, which is very strong evidence against it."
+              "The estimated posterior density at the null hypothesis is too small to represent."
             } else conditionMessage(e)
             list(log_bf = NA_real_, warnings = paste("The Bayes factor is not available.", reason))
           })

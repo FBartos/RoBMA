@@ -36,6 +36,57 @@ test_that("the density of a sum of coefficients is precise if the subgroups diff
   }
 })
 
+test_that("the density of a sum of coefficients fits the priors of the coefficients", {
+  # a mixture of a narrow and a wide normal prior of the slope
+  d <- data.frame(x = rep(c(-.02, .02), 8), se = .08)
+  d$y <- .065 + .08 * rep(c(-1, -1, .5, .5, 1, 1, -.5, -.5), 2) + 3 * d$x
+  fit <- BMA(yi = y, sei = se, mods = ~ x, data = d, measure = "GEN", prior_unit_information_sd = 1, standardize_continuous_predictors = FALSE,
+             prior_effect = prior("normal", list(0, .5)), prior_effect_null = NULL, prior_heterogeneity = prior("point", list(0)),
+             prior_heterogeneity_null = NULL, prior_mods = list(x = prior("normal", list(0, 1))),
+             prior_mods_null = list(x = prior("normal", list(0, .05))), sample = 2500, burnin = 500, adapt = 500, chains = 2, seed = 12, silent = TRUE)
+  w <- c(1, sd(d$x))
+  X <- cbind(1, d$x)
+  parts <- vapply(c(.05, 1), function(slope) {
+    P <- diag(c(.5, slope)^2)
+    S <- diag(d$se^2) + X %*% P %*% t(X)
+    K <- P %*% crossprod(X, solve(S))
+    V <- P - K %*% X %*% P
+    c(exp(-sum(log(diag(chol(S)))) - sum(d$y * solve(S, d$y)) / 2), dnorm(0, 0, sqrt(sum(P * tcrossprod(w)))),
+      dnorm(0, sum(w * K %*% d$y), sqrt(sum(V * tcrossprod(w)))))
+  }, numeric(3))
+  exact <- mean(parts[2, ]) / weighted.mean(parts[3, ], parts[1, ])
+  means <- marginal_means(fit, parameter = "x", levels = "1SD", density_control = list(samples = Inf))
+  expect_lt(abs(log(hypothesis(means, "x[1SD] = 0")$BF / exact)), .15)
+
+  # a positive slope with an intercept that is above the null hypothesis
+  d <- data.frame(f = gl(2, 12, 18, labels = c("a", "b")), se = .08)
+  d$y <- ifelse(d$f == "a", .09, .15) + .08 * rep(c(-1, 1, -.5, .5, 0, 0), 3)
+  fit <- brma(yi = y, sei = se, mods = ~ f, data = d, measure = "GEN", prior_unit_information_sd = 1, prior_heterogeneity = prior("point", list(0)),
+              prior_effect = prior("normal", list(0, .5)), prior_mods = prior_factor("normal", list(0, .5), list(0, Inf), contrast = "treatment"),
+              sample = 2000, burnin = 500, adapt = 500, chains = 2, seed = 1, silent = TRUE)
+  joint <- function(intercept, slope) {
+    a <- d$f == "a"
+    dnorm(intercept, 0, .5) * 2 * dnorm(slope, 0, .5) * dnorm(intercept, mean(d$y[a]), .08 / sqrt(12)) *
+      dnorm(intercept + slope, mean(d$y[!a]), .08 / sqrt(6))
+  }
+  height <- integrate(function(s) joint(-s, s), 0, 1, rel.tol = 1e-10)$value
+  total <- integrate(Vectorize(function(s) integrate(function(m) joint(m, s), -.3, .5, rel.tol = 1e-10)$value), 0, .5, rel.tol = 1e-8)$value
+  exact <- log(dnorm(0, 0, sqrt(.5)) * total / height)
+  expect_lt(abs(log(suppressWarnings(hypothesis(marginal_means(fit), "f[b] = 0"))$BF) - exact), 1)
+})
+
+test_that("contrasts of a scale regression are available", {
+  d <- data.frame(f = gl(3, 6, labels = c("a", "b", "c")), se = .1, y = rep(c(-.1, .1, -.05, -.2, .25, .3), 3) * rep(c(1, 1.5, .7), each = 6))
+  fit <- brma(yi = y, sei = se, scale = ~ f, data = d, measure = "GEN", prior_unit_information_sd = 1, prior_effect = prior("point", list(0)),
+              prior_heterogeneity = prior("point", list(.2)), prior_scale = prior_factor("normal", list(0, .5), contrast = "treatment"),
+              sample = 1500, burnin = 500, adapt = 500, chains = 2, seed = 1, silent = TRUE)
+  # quadrature
+  level <- function(k, slope) vapply(slope, function(s) exp(sum(dnorm(d$y[d$f == k], 0, sqrt(.01 + .04 * exp(2 * s)), log = TRUE)) + 6), 0) * dnorm(slope, 0, .5)
+  both <- integrate(function(s) level("b", s) * level("c", s), -4, 4, rel.tol = 1e-10)$value
+  each <- vapply(c("b", "c"), function(k) integrate(function(s) level(k, s), -4, 4, rel.tol = 1e-10)$value, 0)
+  expect_equal(hypothesis(fit, "log_tau_f[b] = log_tau_f[c]")$BF, dnorm(0, 0, sqrt(.5)) * prod(each) / both, tolerance = .02)
+})
+
 test_that("marginal means that move with one coefficient have exact limits", {
   d <- data.frame(x = c(.4, .7, 1.1, 1.3), se = .2)
   d$y <- .05 * d$x
@@ -46,6 +97,14 @@ test_that("marginal means that move with one coefficient have exact limits", {
   mean <- variance * sum(d$x * d$y / d$se^2)
   exact <- 2 * dnorm(0, 0, .3) / (dnorm(0, mean, sqrt(variance)) / pnorm(mean / sqrt(variance)))
   expect_equal(as.data.frame(summary(marginal_means(fit, parameter = "x", bf = TRUE)))$BF10, rep(exact, 3), tolerance = 1e-6)
+  # a prior that is not normal and a fixed intercept
+  d$y <- d$y + .3
+  fit <- brma(yi = y, sei = se, mods = ~ x, data = d, measure = "GEN", prior_unit_information_sd = 1, prior_effect = prior("point", list(.3)),
+              prior_heterogeneity = prior("point", list(0)), prior_mods = prior("t", list(0, .5, 3), list(0, Inf)),
+              standardize_continuous_predictors = FALSE, sample = 1000, burnin = 200, adapt = 200, chains = 2, seed = 1, silent = TRUE)
+  ratio <- function(b) 4 * dt(b / .5, 3) * exp(sum(d$x * (d$y - .3) / d$se^2) * b - sum((d$x / d$se)^2) * b^2 / 2)
+  exact <- integrate(ratio, 0, Inf, rel.tol = 1e-10)$value
+  expect_equal(as.data.frame(summary(marginal_means(fit, parameter = "x", bf = TRUE, null_hypothesis = .3)))$BF10, rep(exact, 3), tolerance = 1e-5)
 })
 
 test_that("a Bayes factor that cannot be computed does not remove the estimates", {
