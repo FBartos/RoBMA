@@ -27,6 +27,34 @@
 }
 
 # The order below which the absolute moments of a law are finite, on one side
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Tail orders for the propriety checks
+#'
+#' @section Model and estimand of the prior moment threshold:
+#' For a proper scalar prior on \eqn{X}, use the threshold
+#' \eqn{a=\sup\{p>0:E|X|^p<\infty\}}, or the corresponding threshold
+#' of the positive or negative part for a specified `side`.
+#'
+#' @section Derivation:
+#' 1. A finite mixture moment sums nonnegative component moments, so
+#'    take the minimum index. A bounded side or absent law gives infinity.
+#' 2. Pass other ordinary laws to `BayesTools::bt_tail_index()`.
+#'    An improper law receives zero as a tail flag.
+#' 3. For structured laws use infinity only for the light cases recognized
+#'    by `.light_tails()` (fixed-scale ridge or ordered light parts).
+#'    Otherwise use zero as a conservative flag.
+#'
+#' @section What must not change:
+#' The light-tail screen is stricter than finiteness of polynomial moments.
+#' For example a log weight may need an exponential moment.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-jeffreys.R`.
+#' @noRd
 .tail_index <- function(law, side = 0) {
   if (is.null(law)) return(Inf)
   if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, .tail_index, 0, side = side)))
@@ -50,6 +78,46 @@
 # Refuse improper priors that are not the Jeffreys prior of the parameter in
 # this model or that certainly give an improper posterior. A warning reports
 # unusual models for which simple conditions do not show a proper posterior.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Flat coefficients and powers of a normal likelihood
+#'
+#' @section Model and estimand of posterior propriety:
+#' For normal estimates the one-parameter information of a location
+#' coefficient is \eqn{x^\top M^{-1}x}, constant in that coefficient.
+#' Use Lebesgue measure for each flat effect. With \eqn{p} such effects,
+#' the target is finiteness of the likelihood integral over them and the
+#' remaining priors, including `.jeffreys_factor()` for a Jeffreys SD.
+#'
+#' @section Derivation:
+#' 1. An arbitrary flat density constant survives a model comparison
+#'    unless the same parameter and units occur on both sides. Exclude
+#'    null switches on improper coordinates and unsupported prior types.
+#' 2. For independent rows with powered marginal normal densities,
+#'    variance \eqn{v_i+t^2d_i^2} and fixed positive relative scales,
+#'    each density contributes order \eqn{t^{-w_i}} at large SD \eqn{t}
+#'    over effects of order \eqn{t}. Setting \eqn{\beta=t b}
+#'    contributes the volume factor \eqn{t^p}.
+#' 3. Thus the tail needs the moment of order \eqn{p-\sum_i w_i}
+#'    below `tau_tail` from `.tail_index()`. If all deviations are
+#'    conditioned on, powering the sampling density first gives
+#'    variance \eqn{v_i/w_i} times a density-independent constant
+#'    \eqn{(2\pi v_i)^{(1-w_i)/2}/\sqrt{w_i}} outside the normalized
+#'    density. Integration then adds the random variance with no power.
+#' 4. Check selection branches with `.selection_propriety()`. For a
+#'    Jeffreys SD require one always-present scale, no likelihood powers,
+#'    and the residual variation checked by `.check_informed()`.
+#'
+#' @section What must not change:
+#' These are screens. Uncertain tails produce warnings. The location prior
+#' omits any determinant depending on other parameters.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-jeffreys.R`.
+#' @noRd
 .check_improper <- function(spec) {
   improper <- names(Filter(.improper_law, c(spec$priors, spec$nulls)))
   branches <- if (is.null(spec$bias)) list() else spec$bias$branches
@@ -125,6 +193,47 @@
 # without a special relation and for all values with a prior probability. The
 # integral over tau grows linearly in a slope if the flat effects fit the
 # estimates with the largest heterogeneity.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Scale regressions with flat effects
+#'
+#' @section Model and estimand of residual information on the SD:
+#' Let \eqn{Q} span the flat location columns with orthonormal columns.
+#' For a Jeffreys SD \eqn{t} and fixed scale slopes, does the likelihood
+#' integrated over flat effects decay in \eqn{t} in each prior state?
+#'
+#' @section Derivation:
+#' 1. In orthogonal coordinates along and across `Q`, integrating
+#'    the flat coefficients removes the first coordinates up to the
+#'    constant \eqn{|X_f^\top X_f|^{-1/2}} for full-rank flat design
+#'    \eqn{X_f}. Only covariance on the residual space supplies decay.
+#' 2. For a random span `loadings`, `.informs_tau()` checks whether
+#'    \eqn{(I-QQ^\top)\,\mathrm{loadings}} has an absolute entry at
+#'    least \eqn{10^{-8}}. Each surviving variance direction grows
+#'    as \eqn{t^2}, giving one inverse power in the normal density.
+#'    No surviving direction leaves the divergent \eqn{dt/t} tail.
+#' 3. `.scale_states()` uses representative continuous slopes and
+#'    atoms. `.joint_states()` combines terms with common inclusion
+#'    within a term and distinct mixture choices per column. Above
+#'    the enumeration limit use two representative states and flag
+#'    incomplete coverage. `.jeffreys_shares()` includes endpoint atoms
+#'    and uses one interior share for the common interior span.
+#' 4. For a heavy slope of magnitude \eqn{b}, sort by the signed predictor
+#'    `z`. If the rows at the maximum are absorbed by the flat design,
+#'    the next smaller predictor can leave a range of \eqn{\log t}
+#'    of width proportional to \eqn{b} before residual decay begins.
+#'    Hence the first-moment check on each side and the repeat of
+#'    `.informs_tau()` with only `largest` rows of the loadings kept.
+#'
+#' @section What must not change:
+#' A representative slope is a rank probe. It does not carry prior mass.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-jeffreys.R`.
+#' @noRd
 .check_informed <- function(spec, laws) {
   effects <- names(Filter(.improper_law, spec$priors[spec$design$ids]))
   if (!length(effects)) return(NULL)
@@ -169,6 +278,50 @@
 # all random effects have the tails of a normal model. The likelihood of an
 # estimate at a cutoff is unbounded in its true effect, which a flat effect or a
 # random effect in the condition can move without a limit.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Propriety under publication selection
+#'
+#' @section Model and estimand of the selection tail screen:
+#' For a branch with interval weights \eqn{\omega_k}, the default
+#' selected row density is \eqn{f(y)\omega_{k(y)}/\sum_k\omega_k P_f(k)}.
+#' Check whether normalization can offset likelihood decay over the
+#' \eqn{p} flat effects and the heterogeneity SD \eqn{t}. The SD prior
+#' uses the model before selection.
+#'
+#' @section Derivation:
+#' 1. For one-sided selection, exempt rows and observations in the last
+#'    bin constrain the flat effects. Subtract the rank of their design
+#'    from `p` to get `free`. A mean of order \eqn{t^2} can make the
+#'    observed tail probability exponentially small in \eqn{t^2}.
+#'    A zero last weight or a negative log weight of order \eqn{t^2}
+#'    can cancel that loss. Compare volume \eqn{t^{2\,\mathrm{free}}}
+#'    with tail orders \eqn{2\,\mathrm{small}+\mathrm{tau\_tail}},
+#'    where `small` is zero for a zero atom. Check that the design
+#'    permits a common shift before declaring this direction improper.
+#' 2. For means of order \eqn{t}, a bounded interval has probability
+#'    of order \eqn{1/t}. For a weight of order \eqn{t} the selected
+#'    density inside can stay of constant order. For total likelihood
+#'    power \eqn{W_k} in that bin, compare the cost of a large weight
+#'    (index `large`) with the ordinary decay \eqn{t^{-W_k}}.
+#' 3. Sum powers outside these bins into \eqn{W_0}. The remaining
+#'    exponent `volume` in the simple independent case is
+#' \deqn{p-W_0-\sum_k\min(W_k,\mathrm{large})-\mathrm{tau\_tail}.}
+#' A negative exponent gives decay on this path. At equality the
+#' screen distinguishes a positive weight index from an unknown
+#' or zero one.
+#'
+#' @section What must not change:
+#' Keep the observed bin, exemptions, direction and conditioning rule.
+#' A row exactly at a cutoff can have unbounded conditional density.
+#' The screen returns uncertainty for unresolved cases.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-jeffreys.R`.
+#' @noRd
 .selection_propriety <- function(j, spec, effects, tau_tail, light) {
   plan <- spec$bias
   branch <- plan$branches[[j]]
@@ -330,6 +483,36 @@
 
 # The rank of the covariance of the random effects of correlated estimates at
 # a share of 0, inside the range, and at 1
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Rank for the Jeffreys constant
+#'
+#' @section Model and estimand of the random covariance rank:
+#' For each supported state use \eqn{r=\mathrm{rank}(T)} at positive
+#' SD, with separate ranks at zero, interior and unit shares of two
+#' intercepts. The rank fixes the constant in `jeffreys::log_density()`.
+#'
+#' @section Derivation:
+#' 1. For positive weights on positive semidefinite covariances the
+#'    null space of the sum is the intersection of their null spaces,
+#'    by nonnegativity of each quadratic form. Thus concatenate the
+#'    active column spaces. With nonsingular coefficient correlation
+#'    the design span likewise suffices.
+#' 2. `.jeffreys_loadings()` drops excluded kernels, rescales nonzero
+#'    kernels by their largest absolute entries and concatenates them.
+#'    For ordinary clusters the span is full except at pure between
+#'    variation, when group indicators suffice.
+#' 3. Positive diagonal row scales preserve rank, so omit them here.
+#'    In `.informs_tau()` their orientation matters, so multiply by
+#'    \eqn{\exp(z_i^\top b-\max_j z_j^\top b)} instead.
+#'    Sum QR ranks (tolerance \eqn{10^{-9}}) across `partition`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-jeffreys.R` and `tests/testthat/test-maths-m8.R`.
+#' @noRd
 .jeffreys_rank <- function(spec) {
   own <- !is.null(spec$priors[["rho"]]) && length(spec$mv$kernel) == 2L
   spec$scale <- NULL
@@ -345,6 +528,33 @@
 
 # The JAGS distribution of tau with the data and statements it needs. The
 # relative SDs 'relative' of a scale regression come from bt_regression().
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Jeffreys SD in the fitted graph
+#'
+#' @section Model and estimand of the graph prior:
+#' For \eqn{y\sim N(X\beta,V+t^2 S)} use the conditional density
+#' \eqn{h/t} of `jeffreys::log_density()`. Hold all parameters of `S`
+#' fixed in the information calculation and update `S` with the draw.
+#'
+#' @section Derivation:
+#' 1. Let \eqn{d_i} be `relative` from `BayesTools::bt_regression()`
+#'    or one. Pass \eqn{v_i}, \eqn{d_i^2}, share and group codes to
+#'    `drmjeffreys()` for `jeffreys::clustered()`.
+#' 2. With known `V` stack its blocks and corresponding kernel blocks
+#'    in column order. Pass sizes, reordered \eqn{d_i}, kernel weights
+#'    from `expr` and the state rank from `.jeffreys_rank()` to
+#'    `drmjeffreyscov()`. Each block uses `jeffreys::dense()` with
+#' \deqn{S_{ij}=d_i d_j\sum_k w_k K_{k,ij}.}
+#' 3. `.compile()` passes the distribution as `improper` to
+#'    `BayesTools::bt_regression()` in place of the reciprocal law.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-jeffreys.R`.
+#' @noRd
 .jeffreys_code <- function(spec) {
   if (!.jeffreys_tau(spec)) return(NULL)
   n <- length(spec$y)
@@ -375,6 +585,36 @@
 }
 
 # log(h) for every draw. The prior density of tau is h / tau.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Jeffreys correction in posterior calculations
+#'
+#' @section Model and estimand of the prior correction:
+#' For the pre-selection normal model with covariance \eqn{M=V+T},
+#' the stored reciprocal law accounts for \eqn{1/t} at the intercept
+#' SD \eqn{t}. The remaining log prior per draw is
+#' \deqn{\log h=\tfrac12\log\{\mathrm{tr}[(M^{-1}T)^2]/\mathrm{rank}(T)\}.}
+#'
+#' @section Derivation:
+#' 1. `tau` already contains \eqn{t d_i} from `.study_scales()`.
+#'    Pass squared sampling errors, group and share or the known
+#'    covariance, kernels, `.mv_weights()`, partition and state rank.
+#'    The native routines evaluate `jeffreys::log_density()` at one,
+#'    since the SD is already included in `T`.
+#' 2. For a conditional proposal `.jeffreys_change()` subtracts the
+#'    retained \eqn{\log h} from the proposed one, matching repeated
+#'    `rows` back to each original draw.
+#'
+#' @section What must not change:
+#' Recompute the correction when a share, slope or correlation changes
+#' even at fixed intercept SD. Count the reciprocal density only once.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-m8.R` and `tests/testthat/test-jeffreys.R`.
+#' @noRd
 .jeffreys_factor <- function(a, draws, tau = .study_scales(a, draws)) {
   storage.mode(tau) <- "double"
   if (is.null(a$V)) {
@@ -397,6 +637,31 @@
 
 # The density of tau^2 at zero is the limit of h / tau times 1 / tau, whose
 # factors are zero and infinite there. Use a value next to zero instead.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Right limit of a scale density
+#'
+#' @section Model and estimand of the ordinate at zero:
+#' For \eqn{u=t^q}, \eqn{q=1,2}, evaluate the right limit of the
+#' posterior density on the requested scale. The Jacobian is
+#' \eqn{dt/du=1/(q t^{q-1})}. With nonsingular `V`, \eqn{h=O(t^2)}
+#' so the prior contribution \eqn{h/(q t^q)} can be finite and
+#' nonzero on the variance scale.
+#'
+#' @section Derivation:
+#' Replace zero by \eqn{(10^{-4}\min\{t_s>0,\sqrt{V_{ii}}\})^q}
+#' using the smallest positive draw and sampling SD as reference
+#' scales, leaving the Jacobian to the caller.
+#'
+#' @section What must not change:
+#' This is a numerical approximation to a limit. It adds no atom at zero.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-jeffreys.R`.
+#' @noRd
 .positive_scale <- function(a, value, power = 1) {
   zero <- value == 0
   if (any(zero)) {
@@ -411,6 +676,37 @@
 # constant, and the posterior can be improper. The rank is known at the limits
 # of the share of two random intercepts. Other limits are refused, except for a zero
 # correlation. 'value' is on the scale of the projection 'z'.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Propriety under a point restriction
+#'
+#' @section Model and estimand of the restricted prior check:
+#' For a linear null \eqn{w^\top b=c} or an allocation or correlation
+#' fixed to a point, check that the posterior under the restriction
+#' can use the same improper prior convention as the fitted model.
+#'
+#' @section Derivation:
+#' 1. For singular sampling errors include the restriction in
+#'    `.improper_redundancy()`. For a scale restriction set fixed
+#'    coordinates of `weights` to zero to form `free`, denoted \eqn{f}.
+#'    Move each state along the free normal to the plane.
+#' \deqn{b_0=b+f(c-w^\top b)/(f^\top f).}
+#' Since \eqn{w^\top f=f^\top f}, the restriction holds. Repeat
+#' `.informs_tau()` at these slopes.
+#' 2. Undo the affine share transformation by subtracting `shift` and
+#'    dividing by `slope`. Compare the endpoint rank to the interior
+#'    rank. A pure cluster effect has one direction per cluster.
+#'
+#' @section What must not change:
+#' Refuse rank-changing endpoints and unsupported boundary tests.
+#' A zero correlation is allowed. No posterior sample determines rank.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-jeffreys.R` and `tests/testthat/test-redundant-estimates.R`.
+#' @noRd
 .check_point_null <- function(a, target, z, value) {
   bias <- identical(target$component, "bias")
   if (isTRUE(a$mv$singular) && (bias || is.null(target$cases))) {
