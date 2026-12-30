@@ -600,6 +600,7 @@
   list(t = unlist(t_l, use.names = FALSE), u = unlist(u_l, use.names = FALSE), log_w = unlist(lw_l, use.names = FALSE))
 }
 
+# See .ordered_unit_proj() for the model and derivation.
 .ordered_contrast_info <- function(model, weights) {
   units <- model$structured$units
   if (!length(units)) return(NULL)
