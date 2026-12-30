@@ -263,9 +263,12 @@ test_that("the total of an allocation with scale predictors includes its multipl
     expect_no_error(prepare_plot(constant, "posterior", parameter = parameter, standardized_coefficients = FALSE))
   }
   # tau2 is the square of tau, without the multipliers of the allocation.
-  double <- scaled(half, scale = "mean_variance")
-  test <- function(statement) as.data.frame(hypothesis(double, statement, standardized_coefficients = TRUE))$BF10
-  expect_equal(test("tau2 > 0.04"), test("tau > 0.2"))
+  for (gate in list(NULL, list(row_arm_study = .5))) {
+    double <- scaled(half, scale = "mean_variance", inclusion = gate)
+    test <- function(statement) as.data.frame(hypothesis(double, statement, standardized_coefficients = TRUE))$BF10
+    expect_equal(test("tau2 > 0.04"), test("tau > 0.2"))
+    expect_identical(prepare_plot(double, "posterior", parameter = "tau2", standardized_coefficients = TRUE)$payload$labels, "tau2")
+  }
   # Without either, the total is the SD at the origin.
   fit <- scaled(half)
   for (probability in c("prior_prob_alt", "posterior_prob_alt")) {

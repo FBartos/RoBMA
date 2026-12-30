@@ -120,8 +120,9 @@
   tree <- .allocation_axis(a)
   if (!is.null(tree)) {
     key <- if (plain %in% c("tau", "tau2")) paste0(plain, "_total") else plain
-    # tau and tau2 are those of the scale intercept, and the total if it has no multiplier.
-    if (!is.null(a$scale) && (plain == "tau2" || plain %in% c("tau_total", "tau2_total") && .total_is_root(a)) && !length(a$mv$switches)) {
+    # tau2 is the square of tau at the scale intercept. So is the total without multipliers and gates.
+    if (!is.null(a$scale) && (plain == "tau2" ||
+                              plain %in% c("tau_total", "tau2_total") && !length(a$mv$switches) && .total_is_root(a))) {
       return(.scale_total_target(a, plain, standardized, component))
     }
     if (key %in% names(tree$selectors) && !(plain == "tau" && !is.null(a$scale))) {
