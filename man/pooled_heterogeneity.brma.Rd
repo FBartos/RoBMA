@@ -23,8 +23,9 @@ heterogeneity present for the total. Requires a model-averaged analysis.}
 \item{component}{Use \code{"all"} for component scales, a fitted component name, or
 \code{"total"} for the SD used in pooled prediction.}
 
-\item{...}{The prediction rows and depth are fixed. Unused arguments produce a
-warning.}
+\item{...}{The rows and marginal depth are fixed. Omit \code{newdata}, \code{type},
+\code{quiet} and \code{V_new}. A logical \code{as_measure} is checked but does not change
+the result. Other unused arguments give a \code{RoBMA_unused_argument} warning.}
 }
 \value{
 A \link{brma_samples} matrix or a named list of matrices. Convert the list
@@ -40,6 +41,11 @@ For a random formula with heterogeneous coefficients, the default
 pooled SD is the common scale anchor. To obtain the SD at the average
 coefficient design, including all covariance cross terms, request
 \code{component = "total"}. Pooled predictive intervals use this latter scale.
+Each retained row counts once, regardless of study membership, case
+weight or precision. For the total, average each block's SD and each
+column of its coefficient design separately before computing the variance.
+Sum the resulting block variances and take the square root. This can differ
+from averaging the row-specific marginal SDs.
 Known between-group covariance scales the observed rows only. For the scale
 intercept or the root mean square SD, see \code{\link[=summary_heterogeneity]{summary_heterogeneity()}}.
 }

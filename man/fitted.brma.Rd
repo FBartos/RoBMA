@@ -36,7 +36,10 @@ retains the fitted measure. See \code{\link[=predict.brma]{predict.brma()}} for 
 from log measures.}
 
 \item{conditional}{Condition on inclusion of the location or heterogeneity
-component of a model-averaged fit.}
+component of a model-averaged fit. Location uses intercept inclusion
+(or any location term without an intercept event). Scale uses
+heterogeneity inclusion or activation of the corresponding block group.
+The two averages can thus use different draws.}
 
 \item{...}{An optional logical \code{quiet} flag. Other arguments produce a
 warning.}
@@ -54,7 +57,11 @@ Extract in-sample fitted values from a fitted \code{brma} object.
 Cluster depth requires the dedicated \code{cluster} interface. Use
 marginal depth for a scale-only request. Scales include the row-specific
 loadings and the diagonal of any supplied group covariance. Transformations
-apply to location draws before averaging.
+apply to location draws before averaging. At estimate depth the location
+is the posterior mean of the columns from \code{\link[=blup.brma]{blup.brma()}}. Scale results
+are posterior means of marginal SDs on the analysis scale at every depth.
+With \code{component = "all"}, depth and effect transformations apply only to
+location.
 }
 \examples{
 \dontrun{

@@ -36,7 +36,9 @@
 \item{format}{One combined long data frame or a named list of tables.}
 }
 \value{
-A data frame or a named list of data frames.
+A data frame or a named list of data frames. The estimate
+columns give \code{Mean}, \code{SD} and one \code{CI_} column per requested probability.
+Consult the printed summary for baseline and omitted-draw notes.
 }
 \description{
 Converts heterogeneity summaries to plain long data frames with

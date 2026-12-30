@@ -28,8 +28,10 @@ from log measures.}
 
 \item{...}{For model averaging, use \code{conditional = TRUE} to retain draws with
 the location intercept included, or any location term when there is no
-intercept event. The prediction rows and depth are fixed. Unused arguments
-produce a warning.}
+intercept event. The rows and estimate depth are fixed. Omit
+\code{newdata}, \code{type}, \code{quiet} and \code{V_new}. A logical \code{as_measure} is checked
+but does not change the result. Unused arguments give a
+\code{RoBMA_unused_argument} warning.}
 }
 \value{
 A \link{brma_samples} matrix. Use \code{as.data.frame(x)} for draws and
@@ -40,12 +42,17 @@ Estimate the true effects for the fitted rows, with one column
 per estimate.
 }
 \details{
-For Gaussian data, \code{true_effects()} and \code{blup()} return the
-same conditional means. The independent estimate-level shrinkage factor is
+\code{true_effects()} delegates to \code{blup()}. Both keep the retained
+row order. For independent Gaussian estimates without a selection model,
+the shrinkage factor is
 \eqn{\tau^2/(\tau^2+s^2/w)}, with sampling SE \eqn{s} and likelihood weight
 \eqn{w}. A known sampling covariance requires joint conditioning. For count
-models, fitted latent effects are available in the chains. For Gaussian fits
-the columns contain conditional means at each posterior draw. Use
+models the results use the sampled latent effects. For Gaussian fits
+the columns contain conditional means at each posterior draw, so intervals
+describe variation in those means. Bias adjustment removes the PET or
+PEESE shift from the reported location. The residual used for Gaussian
+shrinkage still refers to the observed-data location. Conversion and
+transformation follow conditioning. Use
 \code{\link[=predict.brma]{predict.brma()}} for conditional simulations.
 
 For an independent Gaussian estimate, multiply the observed minus fitted

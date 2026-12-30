@@ -340,14 +340,22 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 #' expanded moderator design of a fitted brma object.
 #'
 #' @details The fitted locations are averaged on the analysis scale before
-#' conversion. An average design can combine levels that never occur together.
+#' conversion. Each retained estimate has equal weight, even in a weighted
+#' analysis or when several estimates come from the same study. Factor levels
+#' therefore enter in their observed proportions. The average includes the
+#' expanded interaction columns. Without moderators the bias-adjusted result
+#' is the intercept. An average design can combine levels that never occur together.
 #' For a particular covariate profile use [predict.brma()].
 #'
 #' The predictive interval for one new true effect inverts the normal mixture
 #' over posterior draws. Each draw uses its average location and mean study SD.
 #' With a random formula it uses the total SD at the average coefficient design,
 #' including covariance cross terms. Zero SDs contribute point masses. The
-#' conversion also applies to the predictive quantiles.
+#' conversion also applies to the predictive quantiles. The `PI_` columns
+#' in the summary use equal weight per retained draw and require no simulation.
+#' They describe a new true effect at that same design, without sampling error.
+#' They do not describe the distribution obtained by picking a study design at
+#' random. Use this composite only if it has a meaningful interpretation.
 #'
 #' @param object A fitted meta-analysis.
 #'
@@ -365,8 +373,9 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
 #' draws with the location intercept included, or any location term when there is
 #' no intercept event.
 #'
-#' @param ... The prediction rows and depth are fixed. Unused arguments produce a
-#' warning.
+#' @param ... The rows and marginal depth are fixed. Omit `newdata`, `type`,
+#' `quiet` and `V_new`. A logical `as_measure` is checked but does not change
+#' the result. Other unused arguments give a `RoBMA_unused_argument` warning.
 #'
 #' @return A [brma_samples] matrix. Use `as.data.frame(x)` for draws and
 #' `as.data.frame(summary(x))` for the displayed table.
@@ -415,6 +424,11 @@ pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NU
 #' pooled SD is the common scale anchor. To obtain the SD at the average
 #' coefficient design, including all covariance cross terms, request
 #' \code{component = "total"}. Pooled predictive intervals use this latter scale.
+#' Each retained row counts once, regardless of study membership, case
+#' weight or precision. For the total, average each block's SD and each
+#' column of its coefficient design separately before computing the variance.
+#' Sum the resulting block variances and take the square root. This can differ
+#' from averaging the row-specific marginal SDs.
 #' Known between-group covariance scales the observed rows only. For the scale
 #' intercept or the root mean square SD, see [summary_heterogeneity()].
 #'
@@ -428,8 +442,9 @@ pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NU
 #' @param component Use `"all"` for component scales, a fitted component name, or
 #' `"total"` for the SD used in pooled prediction.
 #'
-#' @param ... The prediction rows and depth are fixed. Unused arguments produce a
-#' warning.
+#' @param ... The rows and marginal depth are fixed. Omit `newdata`, `type`,
+#' `quiet` and `V_new`. A logical `as_measure` is checked but does not change
+#' the result. Other unused arguments give a `RoBMA_unused_argument` warning.
 #'
 #' @return A [brma_samples] matrix or a named list of matrices. Convert the list
 #' to a data frame for a long summary or specify `format = "list"` for separate
@@ -650,7 +665,11 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' @details Cluster depth requires the dedicated `cluster` interface. Use
 #' marginal depth for a scale-only request. Scales include the row-specific
 #' loadings and the diagonal of any supplied group covariance. Transformations
-#' apply to location draws before averaging.
+#' apply to location draws before averaging. At estimate depth the location
+#' is the posterior mean of the columns from [blup.brma()]. Scale results
+#' are posterior means of marginal SDs on the analysis scale at every depth.
+#' With `component = "all"`, depth and effect transformations apply only to
+#' location.
 #'
 #' @param object A fitted meta-analysis.
 #'
@@ -671,7 +690,10 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
 #' from log measures.
 #'
 #' @param conditional Condition on inclusion of the location or heterogeneity
-#' component of a model-averaged fit.
+#' component of a model-averaged fit. Location uses intercept inclusion
+#' (or any location term without an intercept event). Scale uses
+#' heterogeneity inclusion or activation of the corresponding block group.
+#' The two averages can thus use different draws.
 #'
 #' @param ... An optional logical `quiet` flag. Other arguments produce a
 #' warning.
@@ -737,12 +759,17 @@ fitted.brma <- function(object, unit = "estimate", conditioning_depth = "margina
 #' @description Estimate the true effects for the fitted rows, with one column
 #' per estimate.
 #'
-#' @details For Gaussian data, \code{true_effects()} and \code{blup()} return the
-#' same conditional means. The independent estimate-level shrinkage factor is
+#' @details \code{true_effects()} delegates to \code{blup()}. Both keep the retained
+#' row order. For independent Gaussian estimates without a selection model,
+#' the shrinkage factor is
 #' \eqn{\tau^2/(\tau^2+s^2/w)}, with sampling SE \eqn{s} and likelihood weight
 #' \eqn{w}. A known sampling covariance requires joint conditioning. For count
-#' models, fitted latent effects are available in the chains. For Gaussian fits
-#' the columns contain conditional means at each posterior draw. Use
+#' models the results use the sampled latent effects. For Gaussian fits
+#' the columns contain conditional means at each posterior draw, so intervals
+#' describe variation in those means. Bias adjustment removes the PET or
+#' PEESE shift from the reported location. The residual used for Gaussian
+#' shrinkage still refers to the observed-data location. Conversion and
+#' transformation follow conditioning. Use
 #' [predict.brma()] for conditional simulations.
 #'
 #' For an independent Gaussian estimate, multiply the observed minus fitted
@@ -766,8 +793,10 @@ fitted.brma <- function(object, unit = "estimate", conditioning_depth = "margina
 #'
 #' @param ... For model averaging, use `conditional = TRUE` to retain draws with
 #' the location intercept included, or any location term when there is no
-#' intercept event. The prediction rows and depth are fixed. Unused arguments
-#' produce a warning.
+#' intercept event. The rows and estimate depth are fixed. Omit
+#' `newdata`, `type`, `quiet` and `V_new`. A logical `as_measure` is checked
+#' but does not change the result. Unused arguments give a
+#' `RoBMA_unused_argument` warning.
 #'
 #' @return A [brma_samples] matrix. Use `as.data.frame(x)` for draws and
 #' `as.data.frame(summary(x))` for the displayed table.
@@ -806,12 +835,17 @@ blup.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, tran
 #' @description Estimate the true effects for the fitted rows, with one column
 #' per estimate.
 #'
-#' @details For Gaussian data, \code{true_effects()} and \code{blup()} return the
-#' same conditional means. The independent estimate-level shrinkage factor is
+#' @details \code{true_effects()} delegates to \code{blup()}. Both keep the retained
+#' row order. For independent Gaussian estimates without a selection model,
+#' the shrinkage factor is
 #' \eqn{\tau^2/(\tau^2+s^2/w)}, with sampling SE \eqn{s} and likelihood weight
 #' \eqn{w}. A known sampling covariance requires joint conditioning. For count
-#' models, fitted latent effects are available in the chains. For Gaussian fits
-#' the columns contain conditional means at each posterior draw. Use
+#' models the results use the sampled latent effects. For Gaussian fits
+#' the columns contain conditional means at each posterior draw, so intervals
+#' describe variation in those means. Bias adjustment removes the PET or
+#' PEESE shift from the reported location. The residual used for Gaussian
+#' shrinkage still refers to the observed-data location. Conversion and
+#' transformation follow conditioning. Use
 #' [predict.brma()] for conditional simulations.
 #'
 #' @param object A fitted meta-analysis.
@@ -828,8 +862,10 @@ blup.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, tran
 #'
 #' @param ... For model averaging, use `conditional = TRUE` to retain draws with
 #' the location intercept included, or any location term when there is no
-#' intercept event. The prediction rows and depth are fixed. Unused arguments
-#' produce a warning.
+#' intercept event. The rows and estimate depth are fixed. Omit
+#' `newdata`, `type`, `quiet` and `V_new`. A logical `as_measure` is checked
+#' but does not change the result. Unused arguments give a
+#' `RoBMA_unused_argument` warning.
 #'
 #' @return A [brma_samples] matrix. Use `as.data.frame(x)` for draws and
 #' `as.data.frame(summary(x))` for the displayed table.
@@ -932,6 +968,11 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
 #' @details For a fitted random formula, omitting `expand` selects grouped
 #' output. Use `expand = TRUE` when contributions vary within a group or to sum
 #' multiple blocks. Without a random formula, the default is observation order.
+#' Contributions are on the fitted analysis scale. The total is the
+#' estimate-depth location less the fixed location, evaluated draw by draw.
+#' Removing the same PET or PEESE shift from both leaves the deviation
+#' unchanged. Conditional filtering uses the location event, even for
+#' a single random component.
 #'
 #' For a dedicated cluster fit, `"cluster"` selects the common contribution and
 #' `"estimate"` the remaining deviation. For formula blocks, grouped output can
@@ -1380,19 +1421,32 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #' @details Under location-scale models, \code{summary_heterogeneity()} reports
 #' the baseline heterogeneity matching
 #' \code{exp(intercept)} in \code{Scale} (while \code{pooled_heterogeneity()}
-#' reports the observed-sample average). For models without scale predictors,
+#' reports the observed-sample average). The reference uses zero on the
+#' original continuous predictor scales and the fitted factor contrasts when
+#' the intercept can be recovered. A footnote identifies a fitted-scale
+#' intercept when back-transformation is unavailable or overflows.
+#' For models without scale predictors,
 #' \code{summary_heterogeneity()} reports the root mean square SD and mean
 #' variance across rows.
 #'
 #' A heterogeneity summary reports fitted variance shares or level-specific SDs
-#' and the correlations of the fitted structure. Shares or correlations undefined
-#' at zero variance are omitted from the corresponding summaries and noted.
+#' and the correlations of the fitted structure. For indicator levels with
+#' no observed rows, the SD calculation uses the mean squared scale over all
+#' retained rows. With several components, the first table summarizes total
+#' variance and its allocation. A structured total without scale predictors
+#' uses the mean row variance at the observed designs, in contrast to the
+#' average design in [pooled_heterogeneity()]. The summaries include all
+#' sampled models. Where a measure is undefined at zero variance, the table
+#' notes how many draws were omitted for that measure.
 #'
 #' I-squared is reported as a percentage. Dedicated cluster fits split
 #' heterogeneity into within- and between-cluster contributions.
 #' The relative heterogeneity measures use the typical sampling variance of the
-#' fitted location design. They are omitted for a saturated design or a general
-#' sampling covariance. The selected PET or PEESE branch determines the
+#' fitted location design. This variance is the residual degrees of freedom
+#' divided by the trace of the residual precision matrix computed with
+#' inverse sampling variances, without case weights. The relative measures
+#' are omitted for a saturated design, invalid sampling SEs or any fit with
+#' a sampling covariance matrix, including diagonal `V`. The selected PET or PEESE branch determines the
 #' regression column of a model-averaged draw.
 #'
 #' The `tau` and `tau2` rows are standard deviation and variance. In a dedicated
@@ -1404,7 +1458,8 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #'
 #' @param object A fitted meta-analysis.
 #'
-#' @param probs Probabilities for posterior quantiles.
+#' @param probs Finite probabilities from zero to one for posterior quantiles.
+#' Repeated probabilities are allowed. Use `NULL` to omit quantiles.
 #'
 #' @param component Use `"all"`, `"total"` or a fitted component name.
 #'
@@ -1731,7 +1786,9 @@ print.summary_heterogeneity.brma_list <- function(x, digits = NULL, ...) {
 #'
 #' @param format One combined long data frame or a named list of tables.
 #'
-#' @return A data frame or a named list of data frames.
+#' @return A data frame or a named list of data frames. The estimate
+#' columns give `Mean`, `SD` and one `CI_` column per requested probability.
+#' Consult the printed summary for baseline and omitted-draw notes.
 #'
 #' @seealso [summary_heterogeneity()]
 #' @order 1
