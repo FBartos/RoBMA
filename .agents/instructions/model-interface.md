@@ -202,10 +202,10 @@ The prior depends on the shares, the correlations and the scale coefficients:
 samplers that take the priors of `tau` and these parameters one by one are off
 (`.declare_samplers()`, `.random_effect_moves()`).
 `.check_improper()` refuses what has no exact prior or can have an improper posterior.
-Its conditions are simple and sufficient on purpose (normal or bounded scale slopes,
-cumulative or positive fixed publication weights): do not derive the exact ones for
-unusual combinations. `.check_point_null()` refuses a point null that lowers the rank of
-the random effects. The constant is arbitrary: improper
+Its conditions, listed in `man/priors.Rd`, are simple and sufficient on purpose: do not derive
+the exact ones for unusual combinations. `.check_point_null()` refuses point nulls at the
+limits of allocations and correlations, where the rank of the random effects can be lower,
+and scale nulls with uninformed heterogeneity. It must not depend on posterior draws. The constant is arbitrary: improper
 parameters have no null prior and no hypothesis tests, and the bridge records them, so
 that model comparisons need the same ones.
 Publication bias models use the prior of the model before the selection.

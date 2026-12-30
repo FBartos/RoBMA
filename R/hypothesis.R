@@ -527,7 +527,6 @@
       class = c("BayesTools_zero_ordinate", "BayesTools_hypothesis_ordinate", "BayesTools_hypothesis_unavailable"),
       call = NULL))
   }
-  .check_point_null(a, target, threshold)
   z <- .project_target(a, target, conditional)
   active <- !as.logical(z$atom)
   requested <- threshold
@@ -555,6 +554,7 @@
     }
   }
   if (!length(x)) .density_stop("No continuous draws under the requested event.")
+  .check_point_null(a, target, z, threshold, conditional)
   diagnostics <- NULL
   log_density <- NULL
   warnings <- character()

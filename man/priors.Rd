@@ -71,16 +71,27 @@ Binomial and Poisson models, separate SDs of random effects, a heterogeneity wit
 and data for which the posterior would be improper are refused with an error of class
 \code{RoBMA_improper_prior}. \code{\link{prior_random}()} does not accept a Jeffreys prior of its SD.
 Set it with \code{prior_heterogeneity} and use the default priors of the correlations and shares.
-Some other priors are also refused, because the posterior can be improper with them. Publication weights
-need \code{wf_cumulative()} or positive values in \code{wf_fixed()}. With flat moderators or
-likelihood weights, the slopes of the scale need normal or bounded priors.
+Some models are also refused because their posterior can be improper, although it is proper in special cases:
+\itemize{
+  \item Publication weights need \code{wf_cumulative()} or positive values in \code{wf_fixed()}. A two-sided rule can also have fixed values of zero.
+  \item The slopes of the scale need normal or bounded priors in models with a Jeffreys prior of the heterogeneity
+    and flat moderators, and in models with a flat effect and likelihood weights. A slope cannot combine a fixed value other than zero
+    with another prior.
+  \item The estimates must inform the heterogeneity when the slopes of the scale are zero. For example, they do not if all of the
+    heterogeneity is between clusters and the flat moderators fit the mean of every cluster.
+  \item The likelihood weights must sum to more than the number of flat effects minus the tail index of the prior of the
+    heterogeneity, which is one for a half-Cauchy prior and infinite for a half-normal prior.
+  \item The sampling covariance must be nonsingular.
+}
 
 The constant of an improper prior is arbitrary, which has two consequences. A parameter with a
 Jeffreys prior cannot be tested: \code{\link{hypothesis}()} refuses it, and it cannot have a null prior
 in a model-averaged analysis, so that it has no inclusion Bayes factor. \code{\link{bf}()} and
 \code{\link{post_prob}()} refuse models that do not have the same improper priors of the same parameters,
 with flat moderators in the same units and coding. Models that share these priors can be compared, and
-parameters with proper priors can be tested. The exception are hypotheses that remove a part of the
-random effects, such as an allocation of one: fit the model without this part instead. The value of
-\code{\link{logml}()} includes the arbitrary constant. Compare the fitted models, not these values.
+parameters with proper priors can be tested. The exception are hypotheses at the limits of an
+allocation or a correlation of the random effects, such as an allocation of one: fit the model without this part instead.
+A zero correlation can be tested, and so can a share of zero or one of two components if the other one differs between all estimates.
+The value of \code{\link{logml}()}
+includes the arbitrary constant. Compare the fitted models, not these values.
 }

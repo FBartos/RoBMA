@@ -144,6 +144,10 @@ test_that("models that can have an improper posterior are refused and ordinary o
   slope(proper, mods = ~ first, prior_mods = prior("cauchy", list(0, 1)))
   proper(brma, mods = ~ first, scale = ~ first + f, prior_mods = flat, prior_heterogeneity = scale)
   proper(brma, mods = ~ first, scale = ~ first, prior_mods = flat, prior_heterogeneity = half("normal"), prior_scale = cauchy)
+  slope(proper, mods = ~ first, prior_mods = flat, prior_scale = prior_regularized("ridge", scale = 1))
+  slope(proper, mods = ~ first, prior_mods = flat, prior_scale = prior("point", list(1)))
+  proper(average, mods = ~ m, scale = ~ x, prior_mods = flat, prior_heterogeneity = scale)
+  improper(average, mods = ~ m, scale = ~ x, prior_mods = flat, prior_heterogeneity = scale, prior_scale = one)
 
   # publication weights
   weights <- function(cond, w, side = "one-sided") {
@@ -162,23 +166,35 @@ test_that("models that can have an improper posterior are refused and ordinary o
   improper(brma, scale = ~ first, prior_heterogeneity = half("normal"), prior_scale = cauchy, weights = c(.5, rep(1, 7)))
 })
 
-test_that("hypotheses that remove a part of the random effects are refused", {
+test_that("hypotheses at the limits of allocations and correlations are refused", {
   d <- .jeffreys_data()
   data <- data.frame(study = gl(3, 3, 8), arm = gl(3, 1, 8), lab = c(1, 1, 2, 1, 1, 2, 1, 1), es = 1:8)
   fit <- function(random) {
     .jeffreys_fit(brma.mv, V = diag(d$se^2), data = data, random = random, prior_effect = prior_jeffreys("location"), sample = 500)
   }
   test <- function(cond, fit, hypothesis) cond(suppressWarnings(hypothesis(fit, hypothesis, density_method = "KDE")))
-  refused <- function(x) expect_error(x, "removes a part", class = "RoBMA_improper_prior")
+  refused <- function(x) expect_error(x, "this limit", class = "RoBMA_improper_prior")
   nested <- fit(~ 1 | study / es)
   for (null in c("rho = 1", "tau2_prop(study) = 1", "tau2_prop(study:es) = 0")) test(refused, nested, null)
   for (null in c("rho = 0", "rho = .5", "tau2_prop(study) = 0")) test(expect_no_error, nested, null)
   test(refused, fit(~ 1 | study / lab / es), "tau2_prop(study:lab:es) = 0")
-  # every estimate has its own arm
-  test(expect_no_error, fit(~ 1 | study / arm / es), "tau2_prop(study:arm:es) = 0")
   correlated <- fit(~ cs(arm | study))
   test(refused, correlated, "rho = 1")
   test(expect_no_error, correlated, "rho = 0")
+  data$x <- rep(2001:2004, 2)
+  data$f <- gl(2, 2, 8)
+  slopes <- fit(~ us(1 + x | study))
+  for (null in c("rho = 0", "rho = -.5", "tau_mult(x) = 1", "tau2_mult(x) = 1.5", "tau2_prop(x) = .5")) test(expect_no_error, slopes, null)
+  for (null in c("tau2_prop(x) = 0", "tau2_prop(intercept) = 1", "tau2_mult(x) = 0")) test(refused, slopes, null)
+  test(refused, fit(~ us(1 + f | study)), "rho = 1")
+  # The slope of the scale cancels the slope of the random effects at -1.
+  doses <- data.frame(g = gl(2, 4), dose = rep(1:4, 2))
+  doses$log_dose <- log(doses$dose)
+  dose <- .jeffreys_fit(brma.mv, V = diag(d$se^2), data = doses, random = ~ 0 + dose | g, mods = ~ g, scale = ~ log_dose,
+                        prior_effect = prior_jeffreys("location"), prior_mods = prior_jeffreys("location"),
+                        standardize_continuous_predictors = FALSE, sample = 500)
+  expect_error(suppressWarnings(hypothesis(dose, "log_tau_log_dose = -1", density_method = "KDE")), "null hypothesis", class = "RoBMA_improper_prior")
+  test(expect_no_error, dose, "log_tau_log_dose = 0")
   clusters <- .jeffreys_fit(brma, sei = d$se, cluster = d$g, prior_effect = prior("normal", list(0, 1)), sample = 1000)
   for (method in c("KDE", "qCMDE")) refused(hypothesis(clusters, "rho = 1", density_method = method))
   expect_no_error(suppressWarnings(hypothesis(clusters, "rho = 0", density_method = "KDE")))
