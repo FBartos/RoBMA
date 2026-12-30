@@ -862,6 +862,9 @@ summary.marginal_means.brma <- function(object, type = NULL, probs = c(.025,.5,.
   tbl
 }
 
+#' @rdname as.data.frame.marginal_means.brma
+#' @method [ summary.marginal_means.brma
+#' @order 2
 `[.summary.marginal_means.brma` <- function(x, i, j, ..., drop = TRUE) {
   n_args <- nargs() - !missing(drop)
   if (n_args == 2L && !missing(i)) {
@@ -895,6 +898,36 @@ as.data.frame.summary.marginal_means.brma <- function(x, row.names = NULL, optio
   }
   df
 }
+
+#' @title Convert Marginal Means to a Data Frame
+#'
+#' @description Summarize marginal means and convert the result to a data frame.
+#' Subsetting a summary preserves its table metadata when the selected rows and
+#' columns form a table.
+#'
+#' @param x Marginal means for conversion or their summary for indexing.
+#'
+#' @param row.names Optional row names.
+#'
+#' @param optional Logical flag for compatibility with the generic.
+#'
+#' @param stringsAsFactors Convert character columns to factors.
+#'
+#' @param ... Summary arguments for conversion or extra indexing arguments.
+#'
+#' @param i Row index, or column selection for one-index subsetting.
+#'
+#' @param j Column index.
+#'
+#' @param drop Allow simplification for one column.
+#'
+#' @return A data frame for conversion, or the selected table or subset for
+#' indexing.
+#'
+#' @seealso [marginal_means()]
+#' @order 1
+#' @rdname as.data.frame.marginal_means.brma
+#' @method as.data.frame marginal_means.brma
 as.data.frame.marginal_means.brma <- function(x, row.names = NULL, optional = FALSE,
                                               stringsAsFactors = FALSE, ...) {
   as.data.frame(summary(x, ...), row.names = row.names, optional = optional, stringsAsFactors = stringsAsFactors)

@@ -208,6 +208,300 @@
   list(mv=mv, variance=variance)
 }
 
+#' @name prior_random
+#' @aliases NULL prior_random random_block random_variance_allocation allocation_ref random_covariance prior_lkj random_monitor random_new_levels random_sd_source
+#' @title Random-effect prior constructors
+#'
+#' @description Specify random-effect priors for [brma.mv()] with
+#' `prior_heterogeneity`. The `random` formula defines the grouping, design and
+#' covariance family. Use `prior_random()` for shared settings and
+#' `random_block()` to override them for named blocks.
+#'
+#' @details For one coefficient per factor level, combine `us(0 + group | study)`
+#' with `contrasts = c(group = "independent")` in the study block. Use `diag` for
+#' uncorrelated coefficients. Index structures such as `hcs` and `ar` take index
+#' columns without contrast overrides.
+#'
+#' A correlation-only declaration leaves the default heterogeneity scale in
+#' place. To specify scales, choose one source per scale. A root allocation
+#' divides a variance among blocks or components. A child allocation inherits one
+#' parent component. With inclusion gates, a closed component contributes zero
+#' and the remaining components keep their assigned variance. Shares of realized
+#' variance are undefined when total variance is zero. See
+#' [summary_heterogeneity()] for the allocation summaries.
+#'
+#' Monitoring applies to sampled quantities. Integrated effects need not have
+#' stored draws. Prediction for unseen grouping levels follows the declared
+#' new-level policy when conditioning on that block.
+#'
+#' Use `prior_lkj()` as the correlation prior for an unstructured coefficient
+#' block. For a scalar correlation, specify an ordinary prior in
+#' `random_covariance()` and state its scale. Use `random_monitor()` to request
+#' latent or realized effects and `random_new_levels()` to specify what happens
+#' at unseen grouping levels.
+#'
+#' With total variance allocation, each active block receives its assigned
+#' fraction of the parent variance. Mean variance allocation across K SD
+#' components multiplies each fraction by K. Equal shares then reproduce the
+#' common SD for every component. [as_draws.brma()] distinguishes variance shares
+#' and multipliers when the parent variance is zero.
+#'
+#' @param ... named \code{random_block()} overrides and, optionally,
+#' \code{random_variance_allocation()} objects. Override names must match
+#' resolved block names.
+#'
+#' @param sd A prior with nonnegative support for a standard deviation. In a root
+#' allocation it specifies the aggregate SD.
+#'
+#' @param covariance a \code{random_covariance()} object. A top-level value is
+#' inherited by blocks without a block-specific covariance override.
+#'
+#' @param cor an optional correlation prior. Use \code{prior_lkj()} for an
+#' unstructured correlation matrix and an ordinary scalar prior for CS, HCS, AR1,
+#' HAR, or CAR. It is a convenience alternative to \code{covariance =
+#' random_covariance(cor = ...)}.
+#'
+#' @param monitor a \code{random_monitor()} object. In \code{prior_random()}, it
+#' supplies the top-level default. In \code{random_block()}, \code{NULL} inherits
+#' that default.
+#'
+#' @param new_levels a \code{random_new_levels()} object controlling prediction
+#' for grouping levels absent from the fitted data. In \code{random_block()},
+#' \code{NULL} inherits the top-level policy.
+#'
+#' @param allocation a \code{random_variance_allocation()} object or list of such
+#' objects. Allocations can equivalently be supplied through \code{...}, but the
+#' two routes cannot be combined.
+#'
+#' @param parameterization Sampled representation. Blocks inherit the global
+#' choice unless overridden. Options include `"auto"`, `"noncentered"`,
+#' `"centered"` and `"mean_centered"`. Availability depends on the fitted
+#' structure.
+#'
+#' @param terms For an allocation, the targeted block names. BayesTools also
+#' accepts term-specific SD declarations in `random_block()`, which RoBMA rejects
+#' for custom coefficient scales.
+#'
+#' @param contrasts A contrast name or a named vector for random-coefficient
+#' factors. Index families do not accept contrasts.
+#'
+#' @param sd_source An external scale binding from `random_sd_source()`. Do not
+#' combine a binding with a prior for the same SD.
+#'
+#' @param name required stable allocation identifier used internally and by
+#' \code{allocation_ref()}.
+#'
+#' @param weights an optional Dirichlet prior over allocation weights. For a
+#' block allocation with explicit \code{terms}, omission creates a symmetric
+#' \code{Dirichlet(1, ..., 1)} prior.
+#'
+#' @param parent an optional \code{allocation_ref()} selecting one component of
+#' an earlier named allocation. A child allocation must not specify \code{sd} or
+#' \code{sd_source}.
+#'
+#' @param target Use `"block"` to split variance across blocks, or
+#' `"sd_component"` for the components of one heterogeneous block.
+#'
+#' @param scale variance normalization. \code{"total_variance"} uses
+#' \code{sd_child = sd_parent * sqrt(w)}. \code{"mean_variance"} uses
+#' \code{sd_child = sd_parent * sqrt(K * w)} and is available only for
+#' \code{target = "sd_component"}.
+#'
+#' @param inclusion an optional named list of scalar probability priors. For a
+#' block allocation, each named component receives an independent Bernoulli
+#' inclusion gate.
+#'
+#' @param gate_action Use `"remove"`. RoBMA rejects `"redistribute"`.
+#'
+#' @param display_name Display label of the allocation. Defaults to its name.
+#'
+#' @param component_names Optional labels in component order.
+#'
+#' @param allocation_name name of an earlier allocation referred to by
+#' \code{allocation_ref()}.
+#'
+#' @param component component label within the referenced allocation. Named
+#' allocation \code{terms} define labels. Unnamed terms use sanitized block
+#' names.
+#'
+#' @param structure Optional covariance tag. Omit it to use the formula family.
+#' When supplied in a coefficient block, use the matching internal spelling, such
+#' as `"us"` or `"ar"`.
+#'
+#' @param eta positive LKJ concentration. Values above one increasingly favor
+#' correlations near zero. \code{eta = 1} is uniform over correlation matrices.
+#'
+#' @param cor_scale Scale of a scalar correlation prior. Use `"fisher_z"`
+#' (default) for Fisher z, `"cor"` for the raw correlation or `"logit"` for the
+#' logit of the relative position within the admissible interval.
+#'
+#' @param include_correlation whether \code{prior_lkj()} requests monitoring of
+#' the semantic correlation matrix.
+#'
+#' @param include_primitives whether \code{prior_lkj()} requests monitoring of
+#' its primitive beta coordinates. These coordinates remain internal and are not
+#' added to the map's public quantities.
+#'
+#' @param latent Request monitoring of standardized latent effects.
+#'
+#' @param coefficients whether to monitor realized group-level coefficients. This
+#' can be convenient for inspection but memory intensive.
+#'
+#' @param correlation Request monitoring of correlation matrices.
+#'
+#' @param lkj_primitives Request monitoring of primitive LKJ coordinates.
+#'
+#' @param method new-level prediction method. \code{"error"} rejects unseen
+#' levels, \code{"zero"} assigns zero random contribution, and \code{"sample"}
+#' draws from the fitted random-effect distribution.
+#'
+#' @param source A single identifier for the existing scale source.
+#'
+#' @param shape source shape for \code{random_sd_source()}: \code{"scalar"} for
+#' one node or \code{"row"} for a vector aligned with the formula rows.
+#'
+#' @param positive Whether the source is strictly positive in every row.
+#'
+#' @return `prior_random()` returns a `bt_random` declaration. The other
+#' constructors return list-like declarations used in it.
+#'
+#' @seealso [BayesTools::prior_random()]
+#'
+
+#' @examples
+#' sd_prior <- prior(
+#'   "normal",
+#'   parameters = list(mean = 0, sd = 0.5),
+#'   truncation = list(lower = 0, upper = Inf)
+#' )
+#'
+#' # One random coefficient per group level, with unrestricted correlation.
+#' random_formula <- ~ us(0 + group | study)
+#' unstructured_prior <- prior_random(
+#'   study = random_block(
+#'     contrasts = c(group = "independent")
+#'   )
+#' )
+#'
+#' # The same coefficient basis can instead have a diagonal covariance.
+#' diagonal_formula <- ~ diag(0 + group | study)
+#' diagonal_prior <- prior_random(
+#'   study = random_block(
+#'     contrasts = c(group = "independent")
+#'   )
+#' )
+#'
+#' # RoBMA supplies the SDs when only the correlation prior is given.
+#' cor_prior <- prior("normal", list(mean = 0, sd = 1))
+#' hcs_prior <- prior_random(
+#'   study = random_block(
+#'     covariance = random_covariance(
+#'       cor = cor_prior,
+#'       cor_scale = "fisher_z"
+#'     )
+#'   )
+#' )
+#'
+#' # Allocate one common SD scale across a block's level-specific SD components.
+#' component_allocation <- random_variance_allocation(
+#'   name = "heterogeneity",
+#'   display_name = "",
+#'   terms = "study",
+#'   sd = sd_prior,
+#'   weights = prior("dirichlet", list(alpha = c(1, 1))),
+#'   target = "sd_component",
+#'   scale = "mean_variance"
+#' )
+#' allocated_prior <- prior_random(
+#'   study = random_block(
+#'     covariance = random_covariance(cor = prior_lkj(eta = 1)),
+#'     contrasts = c(group = "independent")
+#'   ),
+#'   allocation = component_allocation
+#' )
+#'
+#' # A complete AR prior owns both its SD and its scalar correlation prior.
+#' ar_cor_prior <- prior("normal", list(mean = 0, sd = 0.5))
+#' autoregressive_prior <- prior_random(
+#'   study = random_block(
+#'     sd = sd_prior,
+#'     covariance = random_covariance(
+#'       cor = ar_cor_prior,
+#'       cor_scale = "fisher_z"
+#'     )
+#'   )
+#' )
+#'
+#' # Monitoring and new-level prediction policies are explicit when customized.
+#' prediction_prior <- prior_random(
+#'   sd = sd_prior,
+#'   monitor = random_monitor(latent = TRUE, coefficients = FALSE),
+#'   new_levels = random_new_levels(method = "sample")
+#' )
+#'
+#' # Refer to an existing row of SDs.
+#' external_sd <- random_sd_source("tau", shape = "row")
+#' @usage
+#' prior_random(
+#'   ...,
+#'   sd = NULL,
+#'   covariance = NULL,
+#'   cor = NULL,
+#'   monitor = random_monitor(),
+#'   new_levels = random_new_levels(),
+#'   allocation = NULL,
+#'   parameterization = NULL
+#' )
+#'
+#' random_block(
+#'   sd = NULL,
+#'   covariance = NULL,
+#'   cor = NULL,
+#'   monitor = NULL,
+#'   new_levels = NULL,
+#'   terms = NULL,
+#'   contrasts = NULL,
+#'   sd_source = NULL,
+#'   parameterization = NULL
+#' )
+#'
+#' random_variance_allocation(
+#'   name,
+#'   terms = NULL,
+#'   sd = NULL,
+#'   weights = NULL,
+#'   parent = NULL,
+#'   target = c("block", "sd_component"),
+#'   scale = c("total_variance", "mean_variance"),
+#'   sd_source = NULL,
+#'   inclusion = NULL,
+#'   gate_action = c("remove", "redistribute"),
+#'   display_name = name,
+#'   component_names = NULL
+#' )
+#'
+#' allocation_ref(allocation_name, component)
+#'
+#' random_covariance(
+#'   structure = NULL,
+#'   sd = NULL,
+#'   cor = NULL,
+#'   eta = NULL,
+#'   cor_scale = c("fisher_z", "cor", "logit")
+#' )
+#'
+#' prior_lkj(eta = 1, include_correlation = TRUE, include_primitives = FALSE)
+#'
+#' random_monitor(
+#'   latent = TRUE,
+#'   coefficients = FALSE,
+#'   correlation = TRUE,
+#'   lkj_primitives = FALSE
+#' )
+#'
+#' random_new_levels(method = c("error", "zero", "sample"))
+#'
+#' random_sd_source(source, shape = c("scalar", "row"), positive = FALSE)
 .validate_random_ownership <- function(prior, averaged) {
   if (!inherits(prior,"bt_random")) return(invisible(NULL))
   nodes <- prior$allocation

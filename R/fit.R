@@ -940,6 +940,19 @@ update.brma <- function(object, formula. = NULL, ..., sample_extend = NULL, adap
   fresh
 }
 
+#' @title Inspect validated analysis rows
+#'
+#' @description Print the first retained rows of the data returned with
+#' `only_data = TRUE`.
+#'
+#' @param x Validated analysis data.
+#'
+#' @param n Number of rows to display, passed to `head()`.
+#'
+#' @param ... Arguments passed to the data frame printer.
+#'
+#' @return The original object, invisibly.
+#' @method print RoBMA_data
 print.RoBMA_data <- function(x, n = 6, ...) {
   print.data.frame(utils::head(as.data.frame(x),n), ...)
   invisible(x)

@@ -1,8 +1,85 @@
 # Model comparison uses the observed data as the identity of the fitted
 # experiment. For predictive scores it additionally needs the deletion unit,
 # partition and any latent effects retained by that particular target.
+#' @name add_waic.brma
+#' @title Add WAIC to brma Objects
+#'
+#' @description Compute the Widely Applicable Information Criterion (WAIC) for
+#' brma model objects and store the result in the object.
+#'
+#' @details Scores use the deletion targets of [log_lik()]. Updating the analysis
+#' recomputes the stored results or drops them according to `recompute`.
+#'
+#' The calculation passes a draw-by-unit log-score matrix to [loo::waic()]. Each
+#' count pair contributes one estimate. For a model fitted with `cluster`, use
+#' `unit = "cluster"` for joint cluster contributions. Compare WAIC scores
+#' separately from LOO scores.
+#'
+#' @param object A fitted analysis.
+#'
+#' @param ... Unused.
+#'
+#' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
+#' or \code{"cluster"} to delete a declared cluster.
+#'
+#' @return The analysis with WAIC scores and settings attached.
+#'
+#' @seealso [waic.brma()], [loo_compare.brma()]
+#' @order 1
+#' @rdname add_waic.brma
 add_waic <- function(object, ...) UseMethod("add_waic")
+
+#' @name check_loo.brma
+#' @title Check LOO Diagnostics for brma Objects
+#'
+#' @description Warn when a Pareto k diagnostic is high or unavailable.
+#'
+#' @details The cutoff is `min(1 - 1 / log10(S), 0.7)`, where `S` is the number
+#' of posterior draws. The method calls [loo.brma()] for the requested unit.
+#'
+#' @param object A fitted analysis.
+#'
+#' @param ... Unused.
+#'
+#' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
+#' or \code{"cluster"} to delete a declared cluster.
+#'
+#' @return Invisible `NULL`. A `RoBMA_loo_warning` identifies problematic indices
+#' and the threshold.
+#'
+#' @seealso [loo_weights()], [add_loo()]
+#' @order 1
+#' @rdname check_loo.brma
 check_loo <- function(object, ...) UseMethod("check_loo")
+
+#' @name loo_weights.brma
+#' @title Extract Normalized PSIS Weights from brma Object
+#'
+#' @description Extract the normalized Pareto smoothed importance sampling (PSIS)
+#' weights from a brma model object.
+#'
+#' @details The method calls [loo.brma()] and normalizes the PSIS weights on the
+#' probability scale. Constant likelihood columns have uniform weights. For
+#' predictive weights across models, use [loo_model_weights()].
+#'
+#' When deletion scores integrate out local effects, the weights apply to global
+#' parameter draws. To recover local effects for the reduced data, reconstruct
+#' their distribution conditional on the retained observations. Reweighting the
+#' full-data local effects directly would still use the deleted observation.
+#'
+#' @param object A fitted analysis.
+#'
+#' @param ... Unused.
+#'
+#' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
+#' or \code{"cluster"} to delete a declared cluster.
+#'
+#' @return A numeric matrix with draws in rows and deletion units in columns.
+#' Each column sums to one.
+#'
+#' @seealso [check_loo()], [add_loo()]
+#' @order 1
+#' @rdname loo_weights.brma
 loo_weights <- function(object, ...) UseMethod("loo_weights")
 
 .outcome_id <- function(a) {
@@ -167,28 +244,120 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   .with_result(object, name, result)
 }
 
+#' @rdname add_loo.brma
+#' @method add_loo brma
+#' @order 2
 add_loo.brma <- function(object, unit = "estimate", r_eff = NULL, parallel = FALSE, ...) {
   .analysis(object)
   .no_dots(...)
   .score(object, unit, "loo", list(r_eff = r_eff, parallel = parallel), cache = TRUE)
 }
 
+#' @rdname add_waic.brma
+#' @method add_waic brma
+#' @order 2
 add_waic.brma <- function(object, unit = "estimate", ...) {
   .analysis(object)
   .no_dots(...)
   .score(object, unit, "waic", cache = TRUE)
 }
 
+#' @title LOO-PSIS for brma Objects
+#'
+#' @description Compute PSIS-LOO from the pointwise log scores of [log_lik()] or
+#' retrieve the stored result for the requested unit.
+#'
+#' @details For cluster deletion in a selection model, random effects declared as
+#' conditions remain fixed at each draw. In particular, the default product rule
+#' retains the shared cluster effect and sums normalized row scores with their
+#' observation powers. Random effects declared for integration enter the joint
+#' covariance before publication. A best-rule event crossing the deletion
+#' boundary retains the observed ranks outside the cluster. For conditioned
+#' sampling errors, deletion removes those belonging to the deleted cluster. The
+#' calculation averages reciprocal normalizers under the Gaussian error law given
+#' the outcomes. For partial events it also integrates the retained event
+#' probability over fresh deleted errors. For partial best-rule events, the
+#' integration intervals split around each publication threshold. Scalar and
+#' bivariate integrals use adaptive and product quadrature, respectively.
+#' Higher-dimensional or unresolved integrals use shifted Halton points under the
+#' fitted selection budget, with exact probability corrections for extra sampling
+#' near transitions. The score checks relative error across shifts and successive
+#' estimates against \code{relative_tolerance}. This diagnostic estimates
+#' numerical uncertainty. Unresolved scores raise a
+#' \code{RoBMA_cluster_integration_error} or
+#' \code{RoBMA_selection_integration_error}.
+#'
+#' For count-model deletion scores, both arms share one midpoint. Point
+#' midpoints, untruncated binomial beta laws and untruncated Poisson normal
+#' log-rate laws use adaptive quadrature. Other midpoint laws use Gauss-Legendre
+#' integration on their normalized prior-CDF scale, with a second
+#' endpoint-focused rule for gamma, lognormal and inverse-gamma priors if needed.
+#' The last two refinements must each change the log score by at most
+#' \code{1e-6}. An unresolved grid raises \code{RoBMA_glmm_grid_nonconvergence},
+#' also a \code{RoBMA_glmm_numerical_error}. Automatic predictive checks can
+#' leave these results unavailable while retaining the fitted model.
+#'
+#' @param x A fitted analysis.
+#'
+#' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
+#' or \code{"cluster"} to delete a declared cluster.
+#'
+#' @param ... Supply `r_eff` or `parallel` as in [add_loo()] to request a fresh
+#' computation.
+#'
+#' @return A `RoBMA_loo` result inheriting from `psis_loo` with target metadata
+#' and PSIS weights.
+#'
+#' @seealso [add_loo()], [loo_compare.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- bPET(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'   fit <- add_loo(fit)
+#'
+#'   loo_fit <- loo(fit)
+#'   print(loo_fit)
+#' }
+#' }
+#'
+#' @aliases loo
+#' @method loo brma
 loo.brma <- function(x, unit = "estimate", ...) {
   .score(x, unit, "loo", list(...))
 }
 
+#' @title WAIC for brma Objects
+#'
+#' @description Compute WAIC from the pointwise log scores of [log_lik()] or
+#' retrieve the stored result for the requested unit.
+#'
+#' @details The columns use the same deletion units and conditioning choices as
+#' [loo.brma()]. Use [add_waic()] to store the result on a fit.
+#'
+#' @param x A fitted analysis.
+#'
+#' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
+#' or \code{"cluster"} to delete a declared cluster.
+#'
+#' @param ... Unused.
+#'
+#' @return A `RoBMA_loo` result inheriting from `waic` with target metadata.
+#'
+#' @seealso [add_waic()], [loo_compare.brma()]
+#'
+#' @aliases waic
+#' @method waic brma
 waic.brma <- function(x, unit = "estimate", ...) {
   .analysis(x)
   .no_dots(...)
   .score(x, unit, "waic")
 }
 
+#' @rdname loo_weights.brma
+#' @method loo_weights brma
+#' @order 2
 loo_weights.brma <- function(object, unit = "estimate", ...) {
   .analysis(object)
   .no_dots(...)
@@ -199,6 +368,9 @@ loo_weights.brma <- function(object, unit = "estimate", ...) {
   stats::weights(psis, log = FALSE, normalize = TRUE)
 }
 
+#' @rdname check_loo.brma
+#' @method check_loo brma
+#' @order 2
 check_loo.brma <- function(object, unit = "estimate", ...) {
   .analysis(object)
   .no_dots(...)
@@ -246,11 +418,83 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
   scores
 }
 
+#' @title Compare models by predictive performance
+#'
+#' @description Compare at least two fitted models by PSIS-LOO.
+#'
+#' @details Use the same outcome family, measure, observations in the same order,
+#' likelihood powers and sampling covariance. For predictive comparisons all
+#' models must share the same deletion unit, retained conditioning context and
+#' cluster partition. Estimate-level scores that integrate Gaussian effects
+#' analytically and those of independent Gaussian fits both condition on the
+#' remaining data. Scores retaining latent effects additionally require the same
+#' declared conditioning context. Do not mix LOO and WAIC scores. Pass fitted
+#' analyses or \code{RoBMA_loo} objects directly to \code{loo_compare()} to
+#' enforce strict RoBMA target-compatibility validation. Passing a plain
+#' \code{list} dispatches to \pkg{loo}'s default method, which checks observation
+#' counts and RoBMA's \code{yhash} attribute.
+#'
+#' @param x A fitted meta-analysis.
+#'
+#' @param ... Additional analyses or compatible RoBMA LOO scores.
+#'
+#' @param unit The predictive deletion unit, \code{"estimate"} or
+#' \code{"cluster"}.
+#'
+#' @return A `compare.loo` table ordered by expected predictive performance.
+#'
+#' @seealso [loo.brma()], [loo_compare.RoBMA_loo()], [loo_model_weights.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'
+#'   fit_bias <- RoBMA(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'   fit_nobias <- BMA(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'
+#'   fit_bias <- add_loo(fit_bias)
+#'   fit_nobias <- add_loo(fit_nobias)
+#'
+#'   loo_compare(fit_bias, fit_nobias)
+#'   loo_compare(loo(fit_bias), loo(fit_nobias))
+#' }
+#' }
+#'
+#' @aliases loo_compare
+#' @method loo_compare brma
 loo_compare.brma <- function(x, ..., unit = "estimate") {
   .analysis(x)
   loo::loo_compare(.comparable_scores(c(list(x), list(...)), unit))
 }
 
+#' @title Compare RoBMA predictive scores
+#'
+#' @description Compare PSIS-LOO results or WAIC results directly.
+#'
+#' @details Use the same outcome family, measure, observations in the same order,
+#' likelihood powers and sampling covariance. For predictive comparisons all
+#' models must share the same deletion unit, retained conditioning context and
+#' cluster partition. Estimate-level scores that integrate Gaussian effects
+#' analytically and those of independent Gaussian fits both condition on the
+#' remaining data. Scores retaining latent effects additionally require the same
+#' declared conditioning context. Do not mix LOO and WAIC scores. Pass fitted
+#' analyses or \code{RoBMA_loo} objects directly to \code{loo_compare()} to
+#' enforce strict RoBMA target-compatibility validation. Passing a plain
+#' \code{list} dispatches to \pkg{loo}'s default method, which checks observation
+#' counts and RoBMA's \code{yhash} attribute.
+#'
+#' @param x A RoBMA LOO or WAIC result.
+#'
+#' @param ... Further scores of the same kind or, for LOO, fitted analyses.
+#'
+#' @param unit Deletion unit for all models. If omitted, use the unit recorded on
+#' `x`.
+#'
+#' @return The comparison table returned by [loo::loo_compare()].
+#'
+#' @seealso [loo_compare.brma()], [waic.brma()]
+#' @method loo_compare RoBMA_loo
 loo_compare.RoBMA_loo <- function(x, ..., unit = "estimate") {
   target <- attr(x, "RoBMA_target", exact = TRUE)
   if (missing(unit) && !is.null(target)) {
@@ -260,6 +504,58 @@ loo_compare.RoBMA_loo <- function(x, ..., unit = "estimate") {
   loo::loo_compare(.comparable_scores(c(list(x), list(...)), unit))
 }
 
+#' @title Predictive model weights
+#'
+#' @description Compute stacking or pseudo-BMA weights from aligned pointwise
+#' PSIS-LOO scores. The fitted models may have different numbers of draws.
+#'
+#' @details Use the same outcome family, measure, observations in the same order,
+#' likelihood powers and sampling covariance. The partition and retained
+#' conditioning context must agree. Set relative efficiency and parallelism when
+#' computing the scores with [add_loo()].
+#'
+#' @param x A fitted meta-analysis.
+#'
+#' @param ... Other fitted models or compatible PSIS-LOO results.
+#'
+#' @param unit The predictive deletion unit, \code{"estimate"} or
+#' \code{"cluster"}.
+#'
+#' @param method Predictive stacking or pseudo-Bayesian model averaging.
+#'
+#' @param optim_method Optimization method for stacking.
+#'
+#' @param optim_control List of optimizer controls for stacking.
+#'
+#' @param BB Use a Bayesian bootstrap for pseudo-BMA.
+#'
+#' @param BB_n Number of bootstrap replicates.
+#'
+#' @param alpha Dirichlet concentration for the bootstrap.
+#'
+#' @param r_eff_list,cores Retained for compatibility with \pkg{loo}. The
+#' optimizer ignores these when using stored scores.\cr Set relative efficiencies
+#' and parallel execution in \code{\link{add_loo}()}.
+#'
+#' @return A named numeric vector containing one predictive weight per model.
+#'
+#' @seealso [loo_compare.brma()], [loo_weights()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'
+#'   fit_bias <- RoBMA(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'   fit_nobias <- BMA(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'
+#'   fit_bias   <- add_loo(fit_bias)
+#'   fit_nobias <- add_loo(fit_nobias)
+#'
+#'   loo_model_weights(fit_bias, fit_nobias)
+#' }
+#' }
+#' @method loo_model_weights brma
 loo_model_weights.brma <- function(
     x, ..., unit = "estimate", method = c("stacking", "pseudobma"),
     optim_method = "BFGS", optim_control = list(), BB = TRUE, BB_n = 1000,
@@ -298,28 +594,106 @@ loo_model_weights.brma <- function(
   if (is.null(a$counts)) length(a$y) else nrow(a$counts)
 }
 
+#' @title Count retained observations
+#'
+#' @description Count estimates or paired count rows used in a fit.
+#'
+#' @param object A fitted meta-analysis.
+#'
+#' @param ... Unused.
+#'
+#' @return An integer. Each retained row counts once, including rows within the
+#' same cluster.
+#' @method nobs brma
 nobs.brma <- function(object, ...) {
   a <- .analysis(object)
   .no_dots(...)
   .observation_count(a)
 }
 
+#' @title Extract posterior pointwise log likelihoods
+#'
+#' @description Return the scores of [log_lik()] through the stats generic.
+#'
+#' @param object A fitted meta-analysis.
+#'
+#' @param unit The predictive deletion unit, \code{"estimate"} or
+#' \code{"cluster"}.
+#'
+#' @param ... Passed to [log_lik()].
+#'
+#' @return A `logLik.brma` matrix with one row per posterior draw and one column
+#' per deletion unit. Printing shows its dimensions and returns the matrix
+#' invisibly.
+#'
+#' @seealso [loo.brma()], [waic.brma()]
+#' @method logLik brma
 logLik.brma <- function(object, unit = "estimate", ...) {
   values <- log_lik(object, unit = unit, ...)
   class(values) <- c("logLik.brma", class(values))
   values
 }
 
+#' @name model_comparison
+#' @title Display log likelihoods and repeated Bayes factors
+#'
+#' @description Print the dimensions of a pointwise log-likelihood matrix or the
+#' median-based comparison and dispersion of repeated Bayes factors.
+#'
+#' @param x A log-likelihood matrix or repeated Bayes factor result.
+#'
+#' @param ... Table display or data frame options, including `stringsAsFactors`
+#' for conversion. Ignored when printing dimensions.
+#'
+#' @param digits Number of decimal places for the printed Bayes factor summary.
+#' By default, three, and Bayes factors use adaptive precision.
+#'
+#' @param scientific Use \code{1.234 x 10^6} notation for large or very small
+#' Bayes factors.
+#'
+#' @param row.names,optional Data-frame coercion settings. The
+#' \code{stringsAsFactors} option can be supplied through \code{...}.
+#'
+#' @return Printing returns the input invisibly. Data frame conversion includes
+#' each repetition and summary statistics in `component`, `parameter` and `value`
+#' columns.
+#'
+#' @seealso [bf.brma()], [logLik.brma()]
+#' @order 1
+#' @rdname comparison
+#' @method print logLik.brma
 print.logLik.brma <- function(x, ...) {
   cat(sprintf("%d*%d pointwise log-likelihood matrix\n", nrow(x), ncol(x)))
   invisible(x)
 }
 
+#' @name information_criteria_brma
+#' @title AIC and BIC for Bayesian meta-analysis
+#'
+#' @description Both methods stop with an error. AIC and BIC require a maximized
+#' scalar likelihood. [logLik.brma()] supplies posterior pointwise log
+#' likelihoods.
+#'
+#' @param object A fitted meta-analysis.
+#'
+#' @param ... Unused.
+#'
+#' @param k Penalty parameter of the AIC generic. AIC is unavailable.
+#'
+#' @return Neither method returns a value.
+#'
+#' @seealso [loo.brma()], [waic.brma()]
+#' @order 1
+#' @rdname information_criteria_brma
+#' @method AIC brma
 AIC.brma <- function(object, ..., k = 2) {
   .analysis(object)
   .invalid("AIC() is not defined for brma objects. Use loo() or waic() for predictive assessment.")
 }
 
+#' @rdname information_criteria_brma
+#' @method BIC brma
+#' @order 2
 BIC.brma <- function(object, ...) {
   .analysis(object)
   .invalid("BIC() is not defined for brma objects. Use loo() or waic() for predictive assessment.")
@@ -328,6 +702,28 @@ BIC.brma <- function(object, ...) {
 # Model odds compare the same observations under independent model fits.
 # A repeated bridge retains every paired estimate, separate from the
 # difference of the two per-model medians.
+#' @name reexports
+#' @aliases NULL reexports bf bayes_factor post_prob logml bridge_sampler loo_model_weights
+#' @title Model comparison generics
+#' @description RoBMA re-exports `bf`, `bayes_factor`, `post_prob`, `logml`
+#' and `bridge_sampler` from BayesTools and `loo_model_weights` from loo.
+#' @seealso [bf.brma()], [post_prob.brma()], [logml.brma()],
+#'   [bridge_sampler.brma()], [loo_model_weights.brma()]
+#' @usage
+#' bf(x1, x2, log = FALSE, ...)
+#' bayes_factor(x1, x2, log = FALSE, ...)
+#' post_prob(x, ..., prior_prob = NULL, model_names = NULL)
+#' logml(x, ...)
+#' bridge_sampler(samples, ...)
+#' loo_model_weights(x, ...)
+#' @param x,x1,x2,samples A fitted analysis.
+#' @param prior_prob Optional prior model weights.
+#' @param model_names Optional model labels.
+#' @param log Report the log Bayes factor.
+#' @param ... Further arguments to the selected method.
+#' @return A Bayes factor, posterior model probabilities, log evidence, a
+#'   bridge record or predictive weights, depending on the generic.
+
 .evidence_values <- function(models) {
   analyses <- lapply(models, .analysis)
   if (length(unique(vapply(analyses, .outcome_id, ""))) != 1L) {
@@ -341,6 +737,52 @@ BIC.brma <- function(object, ...) {
   })
 }
 
+#' @title Compare marginal likelihoods
+#'
+#' @description Compute a Bayes factor for the first model over the second using
+#' the BayesTools generics.
+#'
+#' @details Use the same outcome family, measure, observations in the same order,
+#' likelihood powers and sampling covariance. Call [add_marglik()] on both models
+#' first. Repeated estimates give paired log differences and a separate
+#' difference of the per-model medians, exponentiated unless `log = TRUE`. A
+#' shorter series is recycled with a warning.
+#'
+#' @param x1 Fitted numerator model.
+#'
+#' @param x2 Fitted denominator model.
+#'
+#' @param log Whether to express the Bayes factor in natural logarithms.
+#'
+#' @param ... Unused.
+#'
+#' @return A Bayes factor object with fields `bf` and `log`. Repeated estimates
+#' also provide `bf_median_based` and have class `bf.brma`.
+#'
+#' @seealso [post_prob.brma()], [print.bf.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit1 <- brma(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'   fit2 <- brma(
+#'     yi           = yi,
+#'     vi           = vi,
+#'     data         = dat.lehmann2018,
+#'     measure      = "SMD",
+#'     prior_effect = FALSE
+#'   )
+#'
+#'   fit1 <- add_marglik(fit1)
+#'   fit2 <- add_marglik(fit2)
+#'
+#'   bf(fit1, fit2)
+#' }
+#' }
+#' @order 1
+#' @rdname bf.brma
+#' @method bf brma
 bf.brma <- function(x1, x2, log = FALSE, ...) {
   .analysis(x1)
   .no_dots(...)
@@ -354,8 +796,14 @@ bf.brma <- function(x1, x2, log = FALSE, ...) {
   result
 }
 
+#' @rdname bf.brma
+#' @method bayes_factor brma
+#' @order 2
 bayes_factor.brma <- bf.brma
 
+#' @rdname comparison
+#' @method print bf.brma
+#' @order 2
 print.bf.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
   digits <- .validate_digits(digits, allow_null = TRUE)
   .flag(scientific, "scientific")
@@ -381,10 +829,58 @@ print.bf.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
   invisible(x)
 }
 
+#' @rdname comparison
+#' @method as.data.frame bf.brma
+#' @order 2
 as.data.frame.bf.brma <- function(x, row.names = NULL, optional = FALSE, ...) {
   NextMethod("as.data.frame")
 }
 
+#' @title Posterior model probabilities
+#'
+#' @description Combine prior model weights with marginal likelihoods stored by
+#' [add_marglik()].
+#'
+#' @details Use the same outcome family, measure, observations in the same order,
+#' likelihood powers and sampling covariance. Compare at least two models.
+#' Additional objects of other classes are ignored with a warning. Repeated
+#' estimates are compared within each repetition.
+#'
+#' @param x A fitted meta-analysis.
+#'
+#' @param ... Additional fitted models with stored marginal evidence.
+#'
+#' @param prior_prob Nonnegative prior model weights in model order. Omitting
+#' them assigns equal prior mass to each model.
+#'
+#' @param model_names Optional names in model order.
+#'
+#' @return A named numeric vector with posterior model probabilities for single
+#' estimates, or a repetition-by-model numeric matrix when any model has repeated
+#' estimates. Each successfully evaluated comparison sums to one.
+#'
+#' @seealso [bf.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit1 <- brma(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'   fit2 <- brma(
+#'     yi           = yi,
+#'     vi           = vi,
+#'     data         = dat.lehmann2018,
+#'     measure      = "SMD",
+#'     prior_effect = FALSE
+#'   )
+#'
+#'   fit1 <- add_marglik(fit1)
+#'   fit2 <- add_marglik(fit2)
+#'
+#'   post_prob(fit1, fit2)
+#' }
+#' }
+#' @method post_prob brma
 post_prob.brma <- function(x, ..., prior_prob = NULL, model_names = NULL) {
   .analysis(x)
   models <- c(list(x), list(...))

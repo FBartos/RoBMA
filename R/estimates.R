@@ -1,9 +1,43 @@
 # Quantity views and study labels are resolved before any summaries.
+#' @title Best Linear Unbiased Predictions (BLUPs)
+#'
+#' @description Estimate true effects for the observed studies. The default
+#' method forwards to metafor.
+#'
+#' @param object A fitted model.
+#'
+#' @param ... Arguments to the selected method.
+#'
+#' @return For a fitted analysis see [blup.brma()]. Other classes use the
+#' result of their method.
+#' @order 1
+#' @rdname blup
 blup <- function(object, ...) UseMethod("blup")
+
+#' @title Random Effects
+#'
+#' @description Extract random-effect contributions as deviations from the fixed
+#' location. The default method delegates to metafor for `rma` objects or to an
+#' applicable loaded mixed-model package.
+#'
+#' @param object A fitted model.
+#'
+#' @param ... Arguments to the selected method.
+#'
+#' @return For a fitted analysis see [ranef.brma()]. Other classes use the
+#' result of their method.
+#' @order 1
+#' @rdname ranef
 ranef <- function(object, ...) UseMethod("ranef")
 
+#' @rdname blup
+#' @method blup default
+#' @order 2
 blup.default <- function(object, ...) .forward_metafor("blup", object, ...)
 
+#' @rdname ranef
+#' @method ranef default
+#' @order 2
 ranef.default <- function(object, ...) {
   if (inherits(object, "rma") && requireNamespace("metafor", quietly = TRUE)) {
     return(do.call(getExportedValue(asNamespace("metafor"), "ranef"),
@@ -23,9 +57,53 @@ ranef.default <- function(object, ...) {
   }
   .unsupported(paste0("ranef() for objects of class '", paste(class(object), collapse = "', '"), "'"))
 }
+
+#' @title True Effects
+#'
+#' @description Estimate the true effect for each observed row using [blup()].
+#'
+#' @param object A fitted model.
+#'
+#' @param ... Arguments to the selected method.
+#'
+#' @return For a fitted analysis see [true_effects.brma()]. Other classes
+#' use the result of their method.
 true_effects <- function(object, ...) UseMethod("true_effects")
+
+#' @title Pooled Effect Size
+#'
+#' @description Average the fitted locations within each posterior draw.
+#'
+#' @param object A fitted model.
+#'
+#' @param ... Arguments to the selected method.
+#'
+#' @return For a fitted analysis see [pooled_effect.brma()]. Other classes
+#' use the result of their method.
 pooled_effect <- function(object, ...) UseMethod("pooled_effect")
+
+#' @title Pooled Heterogeneity
+#'
+#' @description Average heterogeneity across the observed sample.
+#'
+#' @param object A fitted model.
+#'
+#' @param ... Arguments to the selected method.
+#'
+#' @return For a fitted analysis see [pooled_heterogeneity.brma()]. Other
+#' classes use the result of their method.
 pooled_heterogeneity <- function(object, ...) UseMethod("pooled_heterogeneity")
+
+#' @title Summary of Heterogeneity
+#'
+#' @description Summarize absolute and relative heterogeneity.
+#'
+#' @param object A fitted model.
+#'
+#' @param ... Arguments to the selected method.
+#'
+#' @return For a fitted analysis see [summary_heterogeneity.brma()]. Other
+#' classes use the result of their method.
 summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity")
 
 # Accept the same unique abbreviations as the public match.arg selectors
@@ -256,6 +334,62 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   !is.null(plan) && length(.sd_labels(plan)) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
 }
 
+#' @title Pooled effect and prediction interval
+#'
+#' @description Computes the pooled effect and prediction interval at the average
+#' expanded moderator design of a fitted brma object.
+#'
+#' @details The fitted locations are averaged on the analysis scale before
+#' conversion. An average design can combine levels that never occur together.
+#' For a particular covariate profile use [predict.brma()].
+#'
+#' The predictive interval for one new true effect inverts the normal mixture
+#' over posterior draws. Each draw uses its average location and mean study SD.
+#' With a random formula it uses the total SD at the average coefficient design,
+#' including covariance cross terms. Zero SDs contribute point masses. The
+#' conversion also applies to the predictive quantiles.
+#'
+#' @param object A fitted meta-analysis.
+#'
+#' @param bias_adjusted Remove the PET or PEESE contribution on the effect scale.
+#'
+#' @param output_measure Effect measure for the returned locations. The default
+#' retains the fitted measure. See [predict.brma()] for conversions.
+#'
+#' @param transform Transformation after conversion, such as `"EXP"` for ratios
+#' from log measures.
+#'
+#' @param probs Distinct posterior quantile probabilities from zero to one.
+#'
+#' @param conditional For model averaging, use `conditional = TRUE` to retain
+#' draws with the location intercept included, or any location term when there is
+#' no intercept event.
+#'
+#' @param ... The prediction rows and depth are fixed. Unused arguments produce a
+#' warning.
+#'
+#' @return A [brma_samples] matrix. Use `as.data.frame(x)` for draws and
+#' `as.data.frame(summary(x))` for the displayed table.
+#'
+#' @seealso [pooled_heterogeneity()], [blup()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- brma(
+#'     yi      = yi,
+#'     vi      = vi,
+#'     data    = dat.lehmann2018,
+#'     measure = "SMD",
+#'     seed    = 1,
+#'     silent  = TRUE
+#'   )
+#'
+#'   pooled_effect(fit)
+#' }
+#' }
+#' @method pooled_effect brma
 pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NULL,
                                transform = NULL, probs = c(.025, .5, .975), conditional = FALSE, ...) {
   a <- .analysis(object)
@@ -272,6 +406,54 @@ pooled_effect.brma <- function(object, bias_adjusted = TRUE, output_measure = NU
                    mixture = list(location = pooled, scale = .pooled_scale(a), transform = conversion))
 }
 
+#' @title Pooled heterogeneity
+#'
+#' @description Compute the arithmetic mean of the fitted study SDs within each
+#' draw.
+#'
+#' @details For a random formula with heterogeneous coefficients, the default
+#' pooled SD is the common scale anchor. To obtain the SD at the average
+#' coefficient design, including all covariance cross terms, request
+#' \code{component = "total"}. Pooled predictive intervals use this latter scale.
+#' Known between-group covariance scales the observed rows only. For the scale
+#' intercept or the root mean square SD, see [summary_heterogeneity()].
+#'
+#' @param object A fitted meta-analysis.
+#'
+#' @param probs Distinct posterior quantile probabilities from zero to one.
+#'
+#' @param conditional Retain draws with the selected component active, or with
+#' heterogeneity present for the total. Requires a model-averaged analysis.
+#'
+#' @param component Use `"all"` for component scales, a fitted component name, or
+#' `"total"` for the SD used in pooled prediction.
+#'
+#' @param ... The prediction rows and depth are fixed. Unused arguments produce a
+#' warning.
+#'
+#' @return A [brma_samples] matrix or a named list of matrices. Convert the list
+#' to a data frame for a long summary or specify `format = "list"` for separate
+#' tables.
+#'
+#' @seealso [pooled_effect()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- brma(
+#'     yi      = yi,
+#'     vi      = vi,
+#'     data    = dat.lehmann2018,
+#'     measure = "SMD",
+#'     seed    = 1,
+#'     silent  = TRUE
+#'   )
+#'
+#'   pooled_heterogeneity(fit)
+#' }
+#' }
+#' @method pooled_heterogeneity brma
 pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditional = FALSE,
                                       component = "all", ...) {
   a <- .analysis(object)
@@ -461,6 +643,56 @@ pooled_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), conditi
   base + Reduce("+", .mv_random_shifts(a, delta, tau))
 }
 
+#' @title Fitted values for the observed estimates
+#'
+#' @description Extract in-sample fitted values from a fitted \code{brma} object.
+#'
+#' @details Cluster depth requires the dedicated `cluster` interface. Use
+#' marginal depth for a scale-only request. Scales include the row-specific
+#' loadings and the diagonal of any supplied group covariance. Transformations
+#' apply to location draws before averaging.
+#'
+#' @param object A fitted meta-analysis.
+#'
+#' @param unit Use \code{"estimate"} for one result per observed row.
+#'
+#' @param conditioning_depth Use \code{"marginal"} for the fixed part,
+#' \code{"cluster"} to include the cluster contribution, or \code{"estimate"} for
+#' a conditional mean for the observed estimate.
+#'
+#' @param component Use `"location"` (also `"mods"`), `"scale"` or `"all"`.
+#'
+#' @param bias_adjusted Remove the PET or PEESE contribution on the effect scale.
+#'
+#' @param output_measure Effect measure for the returned locations. The default
+#' retains the fitted measure. See [predict.brma()] for conversions.
+#'
+#' @param transform Transformation after conversion, such as `"EXP"` for ratios
+#' from log measures.
+#'
+#' @param conditional Condition on inclusion of the location or heterogeneity
+#' component of a model-averaged fit.
+#'
+#' @param ... An optional logical `quiet` flag. Other arguments produce a
+#' warning.
+#'
+#' @return \code{fitted()} returns named posterior means, or a list of both
+#' components. For multivariate random formulas its scale result is a named list
+#' of posterior means by component. To predict total marginal SDs per row use
+#' \code{predict(object, type = "scale")}.
+#'
+#' @seealso [blup()], [ranef()], [pooled_effect()]
+#'
+#' @examples
+#' \dontrun{
+#' fit <- brma(yi = c(.1, -.1, .2, .15), sei = rep(.2, 4), measure = "SMD",
+#'             chains = 2L, sample = 500L, burnin = 150L, adapt = 500L,
+#'             seed = 41L, silent = TRUE, convergence_checks = NULL)
+#' fitted(fit)
+#' summary(pooled_effect(fit))
+#' summary_heterogeneity(fit)
+#' }
+#' @method fitted brma
 fitted.brma <- function(object, unit = "estimate", conditioning_depth = "marginal",
                         component = "location", bias_adjusted = FALSE, output_measure = NULL,
                         transform = NULL, conditional = FALSE, ...) {
@@ -500,6 +732,65 @@ fitted.brma <- function(object, unit = "estimate", conditioning_depth = "margina
   if (component == "all") out else out[[1L]]
 }
 
+#' @title Best Linear Unbiased Predictions for brma Objects
+#'
+#' @description Estimate the true effects for the fitted rows, with one column
+#' per estimate.
+#'
+#' @details For Gaussian data, \code{true_effects()} and \code{blup()} return the
+#' same conditional means. The independent estimate-level shrinkage factor is
+#' \eqn{\tau^2/(\tau^2+s^2/w)}, with sampling SE \eqn{s} and likelihood weight
+#' \eqn{w}. A known sampling covariance requires joint conditioning. For count
+#' models, fitted latent effects are available in the chains. For Gaussian fits
+#' the columns contain conditional means at each posterior draw. Use
+#' [predict.brma()] for conditional simulations.
+#'
+#' For an independent Gaussian estimate, multiply the observed minus fitted
+#' location by the shrinkage factor and add the fitted location. In a clustered
+#' Gaussian model the cluster contribution uses the observations in that cluster
+#' before the estimate-level adjustment. Known sampling covariance couples the
+#' estimates in the same dependency block. If the required inverse is numerically
+#' unresolved, the calculation raises `RoBMA_known_v_precision_unavailable`.
+#'
+#' @param object A fitted meta-analysis.
+#'
+#' @param bias_adjusted Remove the PET or PEESE contribution on the effect scale.
+#'
+#' @param output_measure Effect measure for the returned locations. The default
+#' retains the fitted measure. See [predict.brma()] for conversions.
+#'
+#' @param transform Transformation after conversion, such as `"EXP"` for ratios
+#' from log measures.
+#'
+#' @param probs Distinct posterior quantile probabilities from zero to one.
+#'
+#' @param ... For model averaging, use `conditional = TRUE` to retain draws with
+#' the location intercept included, or any location term when there is no
+#' intercept event. The prediction rows and depth are fixed. Unused arguments
+#' produce a warning.
+#'
+#' @return A [brma_samples] matrix. Use `as.data.frame(x)` for draws and
+#' `as.data.frame(summary(x))` for the displayed table.
+#'
+#' @seealso [ranef()], [fitted.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- brma(
+#'     yi      = yi,
+#'     vi      = vi,
+#'     data    = dat.lehmann2018,
+#'     measure = "SMD",
+#'     seed    = 1,
+#'     silent  = TRUE
+#'   )
+#'
+#'   blup(fit)
+#' }
+#' }
+#' @method blup brma
 blup.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, transform = NULL,
                       probs = c(.025, .5, .975), ...) {
   a <- .analysis(object)
@@ -510,6 +801,58 @@ blup.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, tran
                    probs, if ("conditional" %in% names(dots)) dots$conditional else FALSE)
 }
 
+#' @title True Effects for brma Objects
+#'
+#' @description Estimate the true effects for the fitted rows, with one column
+#' per estimate.
+#'
+#' @details For Gaussian data, \code{true_effects()} and \code{blup()} return the
+#' same conditional means. The independent estimate-level shrinkage factor is
+#' \eqn{\tau^2/(\tau^2+s^2/w)}, with sampling SE \eqn{s} and likelihood weight
+#' \eqn{w}. A known sampling covariance requires joint conditioning. For count
+#' models, fitted latent effects are available in the chains. For Gaussian fits
+#' the columns contain conditional means at each posterior draw. Use
+#' [predict.brma()] for conditional simulations.
+#'
+#' @param object A fitted meta-analysis.
+#'
+#' @param bias_adjusted Remove the PET or PEESE contribution on the effect scale.
+#'
+#' @param output_measure Effect measure for the returned locations. The default
+#' retains the fitted measure. See [predict.brma()] for conversions.
+#'
+#' @param transform Transformation after conversion, such as `"EXP"` for ratios
+#' from log measures.
+#'
+#' @param probs Distinct posterior quantile probabilities from zero to one.
+#'
+#' @param ... For model averaging, use `conditional = TRUE` to retain draws with
+#' the location intercept included, or any location term when there is no
+#' intercept event. The prediction rows and depth are fixed. Unused arguments
+#' produce a warning.
+#'
+#' @return A [brma_samples] matrix. Use `as.data.frame(x)` for draws and
+#' `as.data.frame(summary(x))` for the displayed table.
+#'
+#' @seealso [ranef()], [fitted.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- brma(
+#'     yi      = yi,
+#'     vi      = vi,
+#'     data    = dat.lehmann2018,
+#'     measure = "SMD",
+#'     seed    = 1,
+#'     silent  = TRUE
+#'   )
+#'
+#'   true_effects(fit)
+#' }
+#' }
+#' @method true_effects brma
 true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NULL, transform = NULL,
                               probs = c(.025, .5, .975), ...) {
   blup(object, bias_adjusted = bias_adjusted, output_measure = output_measure,
@@ -580,6 +923,67 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
   list(rows = rows, labels = out_labels)
 }
 
+#' @title Random effects for fitted observations
+#'
+#' @description Extracts random effect deviations from a fitted brma object.
+#' These are posterior-sample offsets from the fixed-effect predictions,
+#' analogous to random-effect deviations returned by \code{metafor::ranef()}.
+#'
+#' @details For a fitted random formula, omitting `expand` selects grouped
+#' output. Use `expand = TRUE` when contributions vary within a group or to sum
+#' multiple blocks. Without a random formula, the default is observation order.
+#'
+#' For a dedicated cluster fit, `"cluster"` selects the common contribution and
+#' `"estimate"` the remaining deviation. For formula blocks, grouped output can
+#' separate observed indicator combinations. When the contribution varies within
+#' a requested cell, the method raises `RoBMA_ranef_expand_required`. Use `expand
+#' = TRUE` for the individual rows.
+#'
+#' @param object A fitted meta-analysis.
+#'
+#' @param bias_adjusted Remove the PET or PEESE contribution on the effect scale.
+#'
+#' @param probs Distinct posterior quantile probabilities from zero to one.
+#'
+#' @param component Use `"all"`, `"total"` for the sum, or one component name
+#' such as `"cluster"` or `"estimate"` in a clustered model.
+#'
+#' @param simplify Return the sole random component directly.
+#'
+#' @param expand Return group contributions in observation order. The default for
+#' a fitted random formula is one contribution per observed group and indicator
+#' combination. Use \code{TRUE} for varying slopes or scales.
+#'
+#' @param ... For model averaging, use `conditional = TRUE` to retain draws with
+#' the location intercept included, or any location term when there is no
+#' intercept event.
+#'
+#' @return A \code{brma_samples} object for a single selected/simplified
+#' component, or a named list of \code{brma_samples} objects for decomposed
+#' \code{component = "all"} output. Use \code{summary()} on a single component
+#' (\code{as.data.frame()} of it returns its draws), or \code{as.data.frame()} on
+#' the list, to obtain the displayed summary table in long form, or
+#' \code{as.data.frame(format = "list")} to retain separate component tables.
+#'
+#' @seealso [blup()], [fitted.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- brma(
+#'     yi      = yi,
+#'     vi      = vi,
+#'     data    = dat.lehmann2018,
+#'     measure = "SMD",
+#'     seed    = 1,
+#'     silent  = TRUE
+#'   )
+#'
+#'   ranef(fit)
+#' }
+#' }
+#' @method ranef brma
 ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
                        component = "all", simplify = TRUE, expand = TRUE, ...) {
   a <- .analysis(object)
@@ -967,6 +1371,80 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
   tau
 }
 
+#' @title Absolute and relative heterogeneity
+#'
+#' @description Computes the absolute heterogeneity (tau, tau^2) and relative
+#' measures of heterogeneity (I^2, H^2) for a fitted brma object.
+#'
+#' @details Under location-scale models, \code{summary_heterogeneity()} reports
+#' the baseline heterogeneity matching
+#' \code{exp(intercept)} in \code{Scale} (while \code{pooled_heterogeneity()}
+#' reports the observed-sample average). For models without scale predictors,
+#' \code{summary_heterogeneity()} reports the root mean square SD and mean
+#' variance across rows.
+#'
+#' A heterogeneity summary reports fitted variance shares or level-specific SDs
+#' and the correlations of the fitted structure. Shares or correlations undefined
+#' at zero variance are omitted from the corresponding summaries and noted.
+#'
+#' I-squared is reported as a percentage. Dedicated cluster fits split
+#' heterogeneity into within- and between-cluster contributions.
+#' The relative heterogeneity measures use the typical sampling variance of the
+#' fitted location design. They are omitted for a saturated design or a general
+#' sampling covariance. The selected PET or PEESE branch determines the
+#' regression column of a model-averaged draw.
+#'
+#' The `tau` and `tau2` rows are standard deviation and variance. In a dedicated
+#' cluster fit, `rho` is the between-cluster fraction of heterogeneity variance.
+#' The within and between variance rows split `tau2` using this fraction. When
+#' available, `I2` gives the percentage of total variance due to heterogeneity
+#' and `H2` the ratio of total to typical sampling variance. See
+#' \insertCite{higgins2002quantifying;textual}{RoBMA}.
+#'
+#' @param object A fitted meta-analysis.
+#'
+#' @param probs Probabilities for posterior quantiles.
+#'
+#' @param component Use `"all"`, `"total"` or a fitted component name.
+#'
+#' @param ... Table display options for printing. Leave empty when computing the
+#' summary.
+#'
+#' @param x A heterogeneity summary.
+#'
+#' @param digits Number of decimal places for printed values. The default is three.
+#'
+#' @param name Name of a summary field.
+#'
+#' @param i Field name or list index.
+#'
+#' @references \insertAllCited{}
+#'
+#' @return A `summary_heterogeneity.brma` table or a table set for multiple
+#' components. The `estimates` field of a single summary returns that table.
+#' Printing returns its input invisibly.
+#'
+#' @seealso [pooled_heterogeneity()], [as.data.frame.summary_heterogeneity.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- brma(
+#'     yi      = yi,
+#'     vi      = vi,
+#'     data    = dat.lehmann2018,
+#'     measure = "SMD",
+#'     seed    = 1,
+#'     silent  = TRUE
+#'   )
+#'
+#'   summary_heterogeneity(fit)
+#' }
+#' }
+#' @order 1
+#' @rdname summary_heterogeneity.brma
+#' @method summary_heterogeneity brma
 summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), component = "all", ...) {
   a <- .analysis(object)
   .no_dots(...)
@@ -1177,16 +1655,34 @@ summary_heterogeneity.brma <- function(object, probs = c(.025, .5, .975), compon
   tbl
 }
 
+#' @rdname summary_heterogeneity.brma
+#' @method $ summary_heterogeneity.brma
+#' @order 2
 `$.summary_heterogeneity.brma` <- function(x, name) {
   if (identical(name, "estimates")) return(x)
   NextMethod("$")
 }
 
+#' @rdname summary_heterogeneity.brma
+#' @method [[ summary_heterogeneity.brma
+#' @order 2
 `[[.summary_heterogeneity.brma` <- function(x, i, ...) {
   if (...length() == 0L && identical(i, "estimates")) return(x)
   NextMethod("[[")
 }
 
+#' @title Print a heterogeneity summary
+#'
+#' @description Prints the heterogeneity summary table.
+#'
+#' @param x A heterogeneity summary.
+#'
+#' @param digits Number of decimal places for printed values. The default is three.
+#'
+#' @param ... Table display options such as `scientific` and `na.print`.
+#'
+#' @return The print method returns its input invisibly.
+#' @method print summary_heterogeneity.brma
 print.summary_heterogeneity.brma <- function(x, digits = NULL, ...) {
   digits <- .validate_digits(digits, allow_null = TRUE)
   dots <- .check_print_dots(list(...), summary_args = c("probs", "component"), extra_display = "scientific")
@@ -1200,6 +1696,9 @@ print.summary_heterogeneity.brma <- function(x, digits = NULL, ...) {
   invisible(x)
 }
 
+#' @rdname summary_heterogeneity.brma
+#' @method print summary_heterogeneity.brma_list
+#' @order 2
 print.summary_heterogeneity.brma_list <- function(x, digits = NULL, ...) {
   digits <- .validate_digits(digits, allow_null = TRUE)
   dots <- .check_print_dots(list(...), summary_args = c("probs", "component"), extra_display = "scientific")
@@ -1213,6 +1712,30 @@ print.summary_heterogeneity.brma_list <- function(x, digits = NULL, ...) {
   invisible(x)
 }
 
+#' @title Convert Heterogeneity Summaries to Data Frames
+#'
+#' @description Converts heterogeneity summaries to plain long data frames with
+#' leading \code{component} and \code{parameter} columns. A multi-component
+#' result can instead be returned as a named list with \code{format = "list"}.
+#'
+#' @param x A heterogeneity summary.
+#'
+#' @param row.names Optional row names for one output table.
+#'
+#' @param optional Keep original column names for a single table.
+#'
+#' @param stringsAsFactors Convert character columns to factors.
+#'
+#' @param ... Unused.
+#'
+#' @param format One combined long data frame or a named list of tables.
+#'
+#' @return A data frame or a named list of data frames.
+#'
+#' @seealso [summary_heterogeneity()]
+#' @order 1
+#' @rdname as.data.frame.summary_heterogeneity.brma
+#' @method as.data.frame summary_heterogeneity.brma
 as.data.frame.summary_heterogeneity.brma <- function(x, row.names = NULL, optional = FALSE,
                                                       stringsAsFactors = FALSE, ...) {
   .postfit_dots(list(...), "as.data.frame.summary_heterogeneity.brma()", character())
@@ -1226,6 +1749,9 @@ as.data.frame.summary_heterogeneity.brma <- function(x, row.names = NULL, option
   df
 }
 
+#' @rdname as.data.frame.summary_heterogeneity.brma
+#' @method as.data.frame summary_heterogeneity.brma_list
+#' @order 2
 as.data.frame.summary_heterogeneity.brma_list <- function(x, row.names = NULL, optional = FALSE,
                                                            format = c("long", "list"),
                                                            stringsAsFactors = FALSE, ...) {

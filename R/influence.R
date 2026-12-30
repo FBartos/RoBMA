@@ -1,8 +1,40 @@
+#' @title Variance inflation factors
+#'
+#' @description Computes variance inflation factors (VIF) for a fitted model with
+#' moderators, to assess multicollinearity among predictors.
+#'
+#' @details The default method uses metafor for `rma` objects or delegates to car
+#' when loaded.
+#'
+#' For terms with several coefficients see the generalized variance inflation
+#' factor of \insertCite{fox1992generalized;textual}{RoBMA}.
+#'
+#' @param object A fitted regression model.
+#'
+#' @param ... Arguments to the selected method.
+#'
+#' @references \insertAllCited{}
+#'
+#' @return Method-specific return value containing VIF diagnostics.
+#'
+#' @seealso [vif.brma()]
+#' @order 1
+#' @rdname vif
 vif <- function(object, ...) UseMethod("vif")
 
+#' @rdname vif.brma
+#' @usage NULL
+#' @aliases NULL
 .vif_brma_x <- function(x, ...) vif.brma(x, ...)
+
+#' @rdname vif.brma
+#' @usage NULL
+#' @aliases NULL
 .vif_brma_mod <- function(mod, ...) vif.brma(mod, ...)
 
+#' @rdname vif
+#' @method vif default
+#' @order 2
 vif.default <- function(object, ...) {
   if (inherits(object, "rma") && requireNamespace("metafor", quietly = TRUE)) {
     return(do.call(getExportedValue(asNamespace("metafor"), "vif"),
@@ -272,12 +304,108 @@ vif.default <- function(object, ...) {
   totals / length(rows)
 }
 
+#' @title Hat Values for brma Objects
+#'
+#' @description Computes hat values (leverages) from a fitted brma object.
+#' Returns posterior mean leverages, one for each observation.
+#'
+#' @details Requires Gaussian outcomes without selection weights. Each draw
+#' contributes the diagonal of its generalized least squares projection. PET and
+#' PEESE terms enter only in their respective branches.
+#'
+#' @param model A fitted meta-analysis.
+#'
+#' @param max_samples Maximum posterior draws for VIF and known covariance
+#' diagnostics. Finite budgets below the draw count select evenly spaced rows.
+#'
+#' @param ... Unused.
+#'
+#' @return A numeric vector of length \code{K}, one posterior mean leverage per
+#' observation.
+#'
+#' @seealso [rstandard.brma()], [influence.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE) &&
+#'     requireNamespace("metafor", quietly = TRUE)) {
+#'   data(dat.bcg, package = "metadat")
+#'   dat <- metafor::escalc(
+#'     measure = "RR",
+#'     ai      = tpos,
+#'     bi      = tneg,
+#'     ci      = cpos,
+#'     di      = cneg,
+#'     data    = dat.bcg
+#'   )
+#'
+#'   fit <- brma(yi = yi, vi = vi, data = dat, measure = "RR")
+#'   hatvalues(fit)
+#' }
+#' }
+#' \dontrun{
+#' d <- data.frame(y = c(.1,-.2,.2,.4,.15,.25), se = .2, x = 1:6)
+#' m <- brma(yi = y, sei = se, data = d, mods = ~ x, measure = "SMD",
+#'           chains = 2L, sample = 300L, burnin = 100L, adapt = 500L,
+#'           silent = TRUE, convergence_checks = NULL, seed = 71L)
+#' hatvalues(m)
+#' rstandard(m)
+#' }
+#' @method hatvalues brma
 hatvalues.brma <- function(model, max_samples = Inf, ...) {
   a <- .analysis(model)
   .no_dots(...)
   .gls_geometry(a, .diagnostic_rows(a, max_samples, TRUE))[, "hat"]
 }
 
+#' @title Internally Standardized Residuals for brma Objects
+#'
+#' @description Compute internally standardized residuals from a generalized
+#' least squares projection.
+#'
+#' @details Requires Gaussian outcomes without selection weights. For each
+#' posterior draw, the fitted covariance determines a generalized least squares
+#' projection. The residual transform uses the observation covariance to
+#' calculate its variance even when the fitted likelihood uses study weights.
+#' Internally standardized residuals average the draw-specific ratios.
+#'
+#' Pearson residuals use the observation SD at the chosen depth. Internally
+#' standardized residuals account for the fitted projection, even for an
+#' intercept-only model. Averaging the standardized draws can give a different
+#' result from dividing the displayed residual by the displayed SE. Exactly
+#' fitted rows can have undefined scores.
+#'
+#' @param model A fitted meta-analysis.
+#'
+#' @param unit Use \code{"estimate"} for estimate-level diagnostics.
+#'
+#' @param conditioning_depth Use `"marginal"` for the fixed part, `"cluster"` for
+#' the dedicated cluster effect, or `"estimate"` for fitted estimate effects.
+#'
+#' @param max_samples Maximum posterior draws for VIF and known covariance
+#' diagnostics. Finite budgets below the draw count select evenly spaced rows.
+#'
+#' @param ... Unused.
+#'
+#' @return A data frame with residuals (`resid`), standard errors (`se`) and
+#' standardized values (`z`).
+#'
+#' @seealso [residuals.brma()], [rstudent.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- brma(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'
+#'   # marginal internally standardized residuals (default)
+#'   rstandard(fit)
+#'
+#'   # estimate-level (BLUP-based) residuals
+#'   rstandard(fit, conditioning_depth = "estimate")
+#' }
+#' }
+#' @method rstandard brma
 rstandard.brma <- function(model, unit = "estimate", conditioning_depth = "marginal",
                            max_samples = Inf, ...) {
   a <- .analysis(model)
@@ -287,6 +415,84 @@ rstandard.brma <- function(model, unit = "estimate", conditioning_depth = "margi
   as.data.frame(result[, c("resid", "se", "z"), drop = FALSE])
 }
 
+#' @title Residuals for brma Objects
+#'
+#' @description Computes residuals (observed minus fitted values) from a fitted
+#' brma object, with options for standardization.
+#'
+#' @details Outcome residuals average observed minus fitted values. Pearson
+#' residuals divide each draw by the relevant observation SD before averaging.
+#' Pearson and internally standardized residuals require Gaussian outcomes
+#' without selection. The two standardized options return the `z` column of the
+#' corresponding diagnostic. Store estimate-level LOO scores with [add_loo()] for
+#' LOO-PIT.
+#'
+#' In the marginal Pearson residual the denominator includes sampling and
+#' heterogeneity variances. At cluster depth it includes the within-cluster share
+#' of heterogeneity. At estimate depth it uses sampling variance alone.
+#' Likelihood weights affect fitting but do not replicate observations or divide
+#' this diagnostic variance. For leave-one-out predictive assessment see
+#' \insertCite{vehtari2017practical}{RoBMA}.
+#'
+#' @param object A fitted analysis. For deletion diagnostics, first store the
+#' estimate-level result of \code{add_loo()}.
+#'
+#' @param type Use `"outcome"`, `"pearson"`, `"rstandard"` or `"LOO-PIT"` (also
+#' `"rstudent"`).
+#'
+#' @param unit Use \code{"estimate"} for estimate-level diagnostics.
+#'
+#' @param conditioning_depth Use `"marginal"` for the fixed part, `"cluster"` for
+#' the dedicated cluster effect, or `"estimate"` for fitted estimate effects.
+#' Omit this argument for LOO-PIT.
+#'
+#' @param bias_adjusted Remove the regression bias adjustment in outcome and
+#' Pearson residuals.
+#'
+#' @param max_samples Positive integer or `Inf`. Limits draws for
+#' known-covariance Pearson and internally standardized residuals.
+#'
+#' @param ... Unused.
+#'
+#' @references \insertAllCited{}
+#'
+#' @return A numeric vector of residual means, one per estimate.
+#'
+#' @seealso [rstandard.brma()], [rstudent.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'
+#'   fit <- bPET(
+#'     yi      = yi,
+#'     vi      = vi,
+#'     data    = dat.lehmann2018,
+#'     measure = "SMD",
+#'     seed    = 1,
+#'     silent  = TRUE
+#'   )
+#'
+#'   # raw residuals (default)
+#'   residuals(fit)
+#'
+#'   # Pearson and internally standardized residuals
+#'   residuals(fit, type = "pearson")
+#'   residuals(fit, type = "rstandard")
+#'
+#'   # Store LOO scores for LOO-PIT residuals.
+#'   fit <- add_loo(fit)
+#'   residuals(fit, type = "LOO-PIT")
+#'
+#'   # residuals from bias-adjusted predictions
+#'   residuals(fit, bias_adjusted = TRUE)
+#'
+#'   # check Pareto k diagnostics
+#'   plot(loo(fit))
+#' }
+#' }
+#' @method residuals brma
 residuals.brma <- function(object, type = "outcome", unit = "estimate",
                            conditioning_depth = "marginal", bias_adjusted = FALSE, max_samples = Inf, ...) {
   a <- .analysis(object)
@@ -403,6 +609,57 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
   as.data.frame(values)
 }
 
+#' @title Externally Standardized (Studentized) Residuals for brma Objects
+#'
+#' @description Compute externally standardized residuals using the leave-one-out
+#' probability integral transform (LOO-PIT).
+#'
+#' @details Studentized diagnostics transform the leave-one-out predictive
+#' probability through the standard Normal quantile function. For count data this
+#' is a descriptive Gaussian approximation on the effect scale. In a clustered
+#' count model the approximation retains each fitted cluster contribution and
+#' combines its within-cluster heterogeneity with the approximate sampling
+#' variance. Selection diagnostics condition on the original publication event.
+#' When sampling errors are retained, estimate deletion integrates over the
+#' deleted error conditional on the other errors. The two predictive tails are
+#' accumulated separately on a log scale. The predictive variance is calculated
+#' around the conditional location.
+#'
+#' The residual is the observation minus the deletion-weighted predictive mean.
+#' Its SE includes predictive variance within a draw and variation between
+#' draw-specific means. The `z` column uses the predictive CDF, so it need not
+#' equal `resid / se`.
+#'
+#' @param model A fitted analysis. For deletion diagnostics, first store the
+#' estimate-level result of \code{add_loo()}.
+#'
+#' @param unit Use \code{"estimate"} for estimate-level diagnostics.
+#'
+#' @param conditioning_depth Omit this argument. LOO-PIT has its own deletion
+#' target.
+#'
+#' @param ... Unused.
+#'
+#' @return A data frame with residuals (`resid`), standard errors (`se`) and
+#' standardized values (`z`).
+#'
+#' @seealso [residuals.brma()], [check_loo()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- brma(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'   fit <- add_loo(fit)
+#'
+#'   # externally standardized residuals
+#'   rstudent(fit)
+#'
+#'   # check Pareto k values
+#'   plot(loo(fit))
+#' }
+#' }
+#' @method rstudent brma
 rstudent.brma <- function(model, unit = "estimate", conditioning_depth = "marginal", ...) {
   a <- .analysis(model)
   .no_dots(...)
@@ -446,12 +703,80 @@ rstudent.brma <- function(model, unit = "estimate", conditioning_depth = "margin
   stats::setNames(ifelse(sd == 0, NA_real_, diag(moments$delta) / sd), labels)
 }
 
+#' @title Cook's Distance for brma Objects
+#'
+#' @description Measure the joint change in fitted locations when each
+#' observation is deleted.
+#'
+#' @details Requires Gaussian outcomes without selection weights. Cook's distance
+#' uses the unscaled quadratic form for the change in posterior means, with the
+#' full posterior covariance on its estimable directions.
+#'
+#' Normalized PSIS weights estimate the change in the whole vector of fitted
+#' locations. With correlated estimates, deleting a row retains its neighbors.
+#' The distance uses the fixed location including applicable regression bias
+#' terms. The convention of \insertCite{viechtbauer2010outlier;textual}{RoBMA}
+#' leaves the distance undivided by model rank.
+#'
+#' @param model A fitted analysis. For deletion diagnostics, first store the
+#' estimate-level result of \code{add_loo()}.
+#'
+#' @param ... Unused.
+#'
+#' @references \insertAllCited{}
+#'
+#' @return A numeric vector of Cook's distance values, one for each observation.
+#'
+#' @seealso [dffits.brma()], [influence.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- bPET(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'   fit <- add_loo(fit)
+#'
+#'   cooks.distance(fit)
+#' }
+#' }
+#' @method cooks.distance brma
 cooks.distance.brma <- function(model, ...) {
   a <- .analysis(model)
   .no_dots(...)
   .cook_value(.location_moments(a, .deletion_weights(model, a)), .study_names(a))
 }
 
+#' @title DFFITS for brma Objects
+#'
+#' @description Measure the change in the fitted value for each deleted
+#' observation.
+#'
+#' @details Requires Gaussian outcomes without selection weights. DFFITS divides
+#' the full minus deleted posterior mean at the matching row by the deleted
+#' posterior SD. A zero denominator gives `NA`.
+#'
+#' @param model A fitted analysis. For deletion diagnostics, first store the
+#' estimate-level result of \code{add_loo()}.
+#'
+#' @param ... Unused.
+#'
+#' @return A named numeric vector of DFFITS values, one for each observation.
+#'
+#' @seealso [cooks.distance.brma()], [influence.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- bPET(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'   fit <- add_loo(fit)
+#'
+#'   dffits(fit)
+#' }
+#' }
+#'
+#' @aliases dffits
+#' @method dffits brma
 dffits.brma <- function(model, ...) {
   a <- .analysis(model)
   .no_dots(...)
@@ -555,6 +880,61 @@ dffits.brma <- function(model, ...) {
   out
 }
 
+#' @title DFBETAS for brma Objects
+#'
+#' @description Computes DFBETAS (Difference in BETAS, standardized) for a fitted
+#' brma object. DFBETAS measures the influence of each observation on the
+#' estimated model coefficients. Positive values indicate that deleting the
+#' observation yields a smaller estimate, negative values indicate that deleting
+#' the observation yields a larger estimate.
+#'
+#' @details Divide the full minus deleted mean by the deleted posterior SD. A
+#' zero SD gives `NaN`. The scale intercept is expressed as an SD after
+#' translating the predictors to the requested scale. Bulk random-effect output
+#' omits undefined variance shares with a note. Correlations and explicitly
+#' requested shares must be defined in every draw.
+#'
+#' @param model A fitted analysis. For deletion diagnostics, first store the
+#' estimate-level result of \code{add_loo()}.
+#'
+#' @param type Use `"mods"` or `"location"`, `"scale"`, `"bias"` or `"random"`.
+#'
+#' @param standardized_coefficients Report coefficients on the standardized
+#' predictor basis.
+#'
+#' @param transform_factors Report location factors as displayed level effects.
+#'
+#' @param return_loo_estimates Return the deleted estimates instead of their
+#' standardized change.
+#'
+#' @param component Alternative to `type`. Use `"random"` for random-effect
+#' quantities. Supply only one of `type` and `component`.
+#'
+#' @param parameter Optional single SD, variance, share or correlation name for
+#' the random component.
+#'
+#' @param ... Unused.
+#'
+#' @return If \code{return_loo_estimates = FALSE}, a data frame with \eqn{K} rows
+#' (observations) and \eqn{P} columns (parameters), containing DFBETAS values. If
+#' \code{return_loo_estimates = TRUE}, returns the corresponding leave-one-out
+#' coefficient estimates. Row names correspond to study labels (if available) or
+#' indices.
+#'
+#' @seealso [covratio.brma()], [influence.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- bPET(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'   fit <- add_loo(fit)
+#'
+#'   inf <- dfbetas(fit)
+#'   plot(inf[, 1], type = "h")
+#' }
+#' }
+#' @method dfbetas brma
 dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE,
                          transform_factors = TRUE, return_loo_estimates = FALSE,
                          component = NULL, parameter = NULL, ...) {
@@ -595,6 +975,47 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
             note = if (length(notes)) paste(notes, collapse = " "))
 }
 
+#' @title COVRATIO for brma Objects
+#'
+#' @description Computes COVRATIO for a fitted brma object. COVRATIO measures the
+#' change in the determinant of the covariance matrix of the estimates when
+#' observation \eqn{i} is removed.
+#'
+#' @details The ratio divides the determinant after deletion by the full
+#' posterior determinant. Calculations use unexpanded fitted coordinates for
+#' regression terms. Constant coordinates are omitted. A singular determinant
+#' gives `NaN` with a note.
+#'
+#' @param model A fitted analysis. For deletion diagnostics, first store the
+#' estimate-level result of \code{add_loo()}.
+#'
+#' @param type Use `"mods"` or `"location"`, `"scale"` or `"random"`.
+#'
+#' @param component Alternative to `type`. Use `"random"` for random-effect
+#' quantities. Supply only one of `type` and `component`.
+#'
+#' @param parameter For `"random"`, select one SD, variance, share or correlation
+#' defined in every draw.
+#'
+#' @param ... Unused.
+#'
+#' @return A named numeric vector of COVRATIO values, one for each observation.
+#'
+#' @seealso [dfbetas.brma()], [influence.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- bPET(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'   fit <- add_loo(fit)
+#'
+#'   covratio(fit)
+#' }
+#' }
+#'
+#' @aliases covratio
+#' @method covratio brma
 covratio.brma <- function(model, type = "mods", component = NULL, parameter = NULL, ...) {
   a <- .analysis(model)
   .no_dots(...)
@@ -606,6 +1027,55 @@ covratio.brma <- function(model, type = "mods", component = NULL, parameter = NU
   .covratio_values(X, .deletion_weights(model, a), .study_names(a))
 }
 
+#' @title Measure Influence for brma Objects
+#'
+#' @description Collect estimate-level deletion diagnostics based on the stored
+#' PSIS weights.
+#'
+#' @details The table includes LOO-PIT (`rstudent`) and the covariance
+#' determinant ratio (`cov.r`). For Gaussian fits without selection it also
+#' includes `dffits`, `cook.d` and leverage (`hat`). Without a known covariance
+#' matrix, `tau.del` gives the deletion-weighted posterior mean of the root mean
+#' square heterogeneity over the remaining rows. Inspect Pareto diagnostics
+#' before interpreting large changes.
+#'
+#' @param model A fitted analysis. For deletion diagnostics, first store the
+#' estimate-level result of \code{add_loo()}.
+#'
+#' @param ... Display arguments for printing. Leave empty when computing
+#' diagnostics.
+#'
+#' @param x A diagnostic result.
+#'
+#' @param digits Number of digits for display.
+#'
+#' @return An `infl.brma` list with diagnostic table `inf` and coefficient
+#' changes `dfbs`. Print methods for this result, DFBETAS and COVRATIO return
+#' their inputs invisibly.
+#'
+#' @seealso [check_loo()], [dfbetas.brma()], [covratio.brma()], [dffits.brma()], [cooks.distance.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- brma(
+#'     yi      = yi,
+#'     vi      = vi,
+#'     data    = dat.lehmann2018,
+#'     measure = "SMD",
+#'     seed    = 1,
+#'     silent  = TRUE
+#'   )
+#'   fit <- add_loo(fit)
+#'
+#'   inf <- influence(fit)
+#'   print(inf)
+#' }
+#' }
+#' @order 1
+#' @rdname influence.brma
+#' @method influence brma
 influence.brma <- function(model, ...) {
   a <- .analysis(model)
   .no_dots(...)
@@ -684,6 +1154,81 @@ influence.brma <- function(model, ...) {
   out
 }
 
+#' @title Variance Inflation Factors for brma Objects
+#'
+#' @description Computes variance inflation factors (VIF) and generalized VIF
+#' (GVIF) for a fitted brma meta-regression model. Also optionally returns the
+#' posterior correlation matrix of regression coefficients.
+#'
+#' @details Each term has a generalized variance inflation factor (GVIF) and
+#' degrees of freedom `df`. For one degree of freedom the GVIF is the VIF. The
+#' GVIF and its adjusted root `GVIF^(1/(2*df))` are averaged separately over
+#' defined draws. PET and PEESE columns enter on their respective branches. The
+#' correlation matrix uses all posterior draws. Extract `samples` directly for
+#' draw-level results.
+#'
+#' The generalized VIF of \insertCite{fox1992generalized;textual}{RoBMA}
+#' describes joint inflation for the columns of one term. The design is weighted
+#' by the draw-specific marginal precision. The separate posterior correlation
+#' matrix also reflects the priors. A term aliased with other terms can have
+#' infinite GVIF. Rank loss within a term or in the whitened design can raise
+#' `RoBMA_vif_unavailable`.
+#'
+#' Location terms retain their fitted design across model states. Draw-level PET
+#' and PEESE values are missing outside the corresponding branch. If no selected
+#' draw uses a branch, its summary is missing.
+#'
+#' @param object A fitted meta-analysis.
+#'
+#' @param posterior_correlation Include empirical correlations of fitted
+#' coefficients.
+#'
+#' @param max_samples Maximum posterior draws for VIF and known covariance
+#' diagnostics. Finite budgets below the draw count select evenly spaced rows.
+#'
+#' @param ... Unused.
+#'
+#' @param probs Optional posterior quantile probabilities for GVIF.
+#'
+#' @param include_samples Keep each diagnostic value by draw and term.
+#'
+#' @references \insertAllCited{}
+#'
+#' @return A `vif.brma` list with the `vif` summary, optional
+#' `posterior_correlation` matrix and, when requested, a `samples` table indexed
+#' by draw and term.
+#'
+#' @seealso [as.data.frame.vif.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE) &&
+#'     requireNamespace("metafor", quietly = TRUE)) {
+#'   data(dat.bcg, package = "metadat")
+#'   dat <- metafor::escalc(
+#'     measure = "RR",
+#'     ai      = tpos,
+#'     bi      = tneg,
+#'     ci      = cpos,
+#'     di      = cneg,
+#'     data    = dat.bcg
+#'   )
+#'   fit <- brma(
+#'     yi      = yi,
+#'     vi      = vi,
+#'     mods    = ~ ablat + year,
+#'     data    = dat,
+#'     measure = "RR",
+#'     seed    = 1,
+#'     silent  = TRUE
+#'   )
+#'
+#'   vif(fit)
+#' }
+#' }
+#' @order 1
+#' @rdname vif.brma
+#' @method vif brma
 vif.brma <- function(object, posterior_correlation = TRUE, max_samples = Inf, ...,
                      probs = NULL, include_samples = FALSE) {
   a <- .analysis(object)
@@ -745,6 +1290,24 @@ vif.brma <- function(object, posterior_correlation = TRUE, max_samples = Inf, ..
              stringsAsFactors = stringsAsFactors)
 }
 
+#' @title Convert DFBETAS Results to a Data Frame
+#'
+#' @description Converts a \code{dfbetas.brma} object to a component-aware long
+#' data frame while retaining its displayed coefficient columns.
+#'
+#' @param x The `dfbetas.brma` diagnostic result.
+#'
+#' @param row.names Optional row names.
+#'
+#' @param optional Accepted for compatibility.
+#'
+#' @param stringsAsFactors Convert character columns to factors.
+#'
+#' @param ... Unused.
+#'
+#' @return A plain \code{data.frame} with leading \code{component} and
+#' \code{parameter} columns.
+#' @method as.data.frame dfbetas.brma
 as.data.frame.dfbetas.brma <- function(x, row.names = NULL, optional = FALSE,
                                         stringsAsFactors = FALSE, ...) {
   .no_dots(...)
@@ -752,12 +1315,48 @@ as.data.frame.dfbetas.brma <- function(x, row.names = NULL, optional = FALSE,
   .diagnostic_frame(x, "dfbetas", rownames(x), row.names, stringsAsFactors)
 }
 
+#' @title Convert COVRATIO Results to a Data Frame
+#'
+#' @description Converts a \code{covratio.brma} vector to a component-aware long
+#' data frame.
+#'
+#' @param x The `covratio.brma` diagnostic result.
+#'
+#' @param row.names Optional row names.
+#'
+#' @param optional Accepted for compatibility.
+#'
+#' @param stringsAsFactors Convert character columns to factors.
+#'
+#' @param ... Unused.
+#'
+#' @return A plain \code{data.frame} with leading \code{component} and
+#' \code{parameter} columns and a numeric \code{value} column.
+#' @method as.data.frame covratio.brma
 as.data.frame.covratio.brma <- function(x, row.names = NULL, optional = FALSE,
                                          stringsAsFactors = FALSE, ...) {
   .no_dots(...)
   .diagnostic_frame(data.frame(value = as.numeric(x)), "covratio", names(x), row.names, stringsAsFactors)
 }
 
+#' @title Convert Influence Results to a Data Frame
+#'
+#' @description Converts the influence and DFBETAS tables displayed by an
+#' \code{infl.brma} object to one component-aware long data frame.
+#'
+#' @param x The `infl.brma` diagnostic result.
+#'
+#' @param row.names Optional row names.
+#'
+#' @param optional Accepted for compatibility.
+#'
+#' @param stringsAsFactors Convert character columns to factors.
+#'
+#' @param ... Unused.
+#'
+#' @return A plain \code{data.frame} with leading \code{component} and
+#' \code{parameter} columns.
+#' @method as.data.frame infl.brma
 as.data.frame.infl.brma <- function(x, row.names = NULL, optional = FALSE,
                                      stringsAsFactors = FALSE, ...) {
   .no_dots(...)
@@ -767,6 +1366,24 @@ as.data.frame.infl.brma <- function(x, row.names = NULL, optional = FALSE,
   ), row.names)
 }
 
+#' @title Convert VIF Results to a Data Frame
+#'
+#' @description Converts every table displayed by a \code{vif.brma} object to one
+#' component-aware long data frame.
+#'
+#' @param x The `vif.brma` diagnostic result.
+#'
+#' @param row.names Optional row names.
+#'
+#' @param optional Accepted for compatibility.
+#'
+#' @param stringsAsFactors Convert character columns to factors.
+#'
+#' @param ... Unused.
+#'
+#' @return A plain \code{data.frame} with leading \code{component} and
+#' \code{parameter} columns.
+#' @method as.data.frame vif.brma
 as.data.frame.vif.brma <- function(x, row.names = NULL, optional = FALSE,
                                     stringsAsFactors = FALSE, ...) {
   .no_dots(...)
@@ -784,6 +1401,9 @@ as.data.frame.vif.brma <- function(x, row.names = NULL, optional = FALSE,
   .stack_diagnostic_frames(tables, row.names)
 }
 
+#' @rdname influence.brma
+#' @method print dfbetas.brma
+#' @order 2
 print.dfbetas.brma <- function(x, digits = 3L, ...) {
   digits <- .validate_digits(digits)
   dots <- .check_print_dots(list(...), extra_display = "scientific")
@@ -795,6 +1415,9 @@ print.dfbetas.brma <- function(x, digits = 3L, ...) {
   invisible(x)
 }
 
+#' @rdname influence.brma
+#' @method print covratio.brma
+#' @order 2
 print.covratio.brma <- function(x, digits = 3L, ...) {
   digits <- .validate_digits(digits)
   dots <- .check_print_dots(list(...), extra_display = "scientific")
@@ -809,6 +1432,9 @@ print.covratio.brma <- function(x, digits = 3L, ...) {
   invisible(x)
 }
 
+#' @rdname influence.brma
+#' @method print infl.brma
+#' @order 2
 print.infl.brma <- function(x, digits = 3, ...) {
   digits <- .validate_digits(digits)
   dots <- .check_print_dots(list(...), extra_display = "scientific")
@@ -819,6 +1445,19 @@ print.infl.brma <- function(x, digits = 3, ...) {
   invisible(x)
 }
 
+#' @title Print VIF Results
+#'
+#' @description Prints variance inflation factors and optional posterior
+#' correlation matrix.
+#'
+#' @param x A diagnostic result.
+#'
+#' @param digits Number of digits for display.
+#'
+#' @param ... Table display arguments.
+#'
+#' @return The print method returns its input invisibly.
+#' @method print vif.brma
 print.vif.brma <- function(x, digits = 3, ...) {
   digits <- .validate_digits(digits)
   dots <- .check_print_dots(list(...), extra_display = "scientific")

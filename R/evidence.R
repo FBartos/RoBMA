@@ -1,4 +1,159 @@
+#' @name add_marglik.brma
+#' @title Add Marginal Likelihood to brma Objects
+#'
+#' @description Compute the joint marginal likelihood of the observed data under
+#' the fitted model and its priors. Save the returned fit for subsequent evidence
+#' comparisons.
+#'
+#' @details Bridge sampling uses \code{BayesTools::bt_bridge()} on the continuous
+#' coordinates of the fitted model. Posterior draws are split within chains.
+#' Point priors remain at their declared values and deterministic reported
+#' coordinates are reconstructed. Cumulative selection weights use independent
+#' ratios of successive Dirichlet tail sums. Independent weights use the prior's
+#' declared scale, including log weights when specified. For count models the
+#' bridge includes all declared auxiliary effects and their densities. Gaussian
+#' cluster effects are integrated analytically, including differing study scales
+#' and likelihood powers. Selection models retain their conditioning effects.
+#' Correlated Gaussian observations contribute their full joint likelihood. Fully
+#' fixed models have an exact likelihood and no bridge object. For models with
+#' inclusion indicators, mixtures or multiple publication mechanisms, the bridge
+#' uses the model states and their prior masses. Eligible Gaussian states can use
+#' deterministic integration. Proposal simulation uses the seed recorded at
+#' fitting, restoring the caller's random-number state after a seeded call. With
+#' a null fit seed it uses the current random stream. A finite estimate at the
+#' iteration limit can remain available with a
+#' \code{BayesTools_marglik_iteration_limit} warning. A non-finite result raises
+#' \code{RoBMA_marglik_repetition_failure} and a rank-deficient proposal raises
+#' \code{RoBMA_marglik_rank_deficiency}.
+#'
+#' For independent normal observations, deterministic quadrature supports
+#' independent untruncated Gaussian or constant location coefficients and a
+#' single heterogeneity scale. Numeric prior multipliers rescale the design
+#' columns. Use a bridge for stochastic multipliers. The coefficient integral is
+#' Gaussian. The scale integral uses the normalized prior over its entire
+#' nonnegative support, including exact zero under a point prior. The integration
+#' mesh spans the prior quantiles and data scales, with additional intervals
+#' around concentrated priors and across wide ranges. Each interval uses relative
+#' tolerance \eqn{10^{-8}}. An aggregate estimated relative error above
+#' \eqn{10^{-6}} causes a refusal. In eligible model averages, all combinations
+#' of up to eight gates contribute according to their prior probabilities. Each
+#' gate contributes once for its entire coefficient group.
+#'
+#' Deterministic quadrature requires `parallel = FALSE` and one repetition.
+#' Updating the analysis recomputes stored results under their recorded settings
+#' or drops them according to `recompute`.
+#'
+#' @param object A fitted analysis.
+#'
+#' @param ... Unused.
+#'
+#' @param parallel Run bridge evaluations in parallel. The default inherits the
+#' fitted setting.
+#'
+#' @param cores Positive worker count for parallel evaluation. The default
+#' inherits the fitted setting, subject to the package core limit.
+#'
+#' @param repetitions Number of independent sets of bridge proposals.
+#'
+#' @param method Use \code{"normal"} for a Gaussian bridge proposal or
+#' \code{"warp3"} for the warp transformation. Explicit \code{"quadrature"}
+#' selects deterministic Gaussian integration.
+#'
+#' @param maxiter Maximum iterations per bridge.
+#'
+#' @param silent Suppress bridge progress output.
+#'
+#' @return The analysis with log evidence, computation settings and any bridge
+#' result attached.
+#'
+#' @seealso [logml.brma()], [bridge_sampler.brma()], [bf.brma()], [post_prob.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- brma(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'
+#'   fit <- add_marglik(fit)
+#'
+#'   bridge <- bridge_sampler(fit)
+#'   print(bridge)
+#'
+#'   logml(fit)
+#' }
+#' }
+#' \dontrun{
+#' fit <- brma(yi = c(.1, -.2, .3), sei = rep(.2, 3),
+#'             measure = "SMD", seed = 12L)
+#' set.seed(12L)
+#' scored <- add_marglik(add_waic(add_loo(fit)))
+#' logml(scored)
+#' BayesTools::bt_bridge_error_measures(bridge_sampler(scored))
+#' loo(scored)
+#' waic(scored)
+#' }
+#' @order 1
+#' @rdname add_marglik.brma
 add_marglik <- function(object, ...) UseMethod("add_marglik")
+
+#' @name add_loo.brma
+#' @title Add LOO-PSIS to brma Objects
+#'
+#' @description Compute approximate leave-one-out cross-validation (LOO-CV) using
+#' Pareto smoothed importance sampling (PSIS) for brma model objects and store
+#' the result in the object.
+#'
+#' @details Scores use the deletion targets of [log_lik()]. Updating the analysis
+#' recomputes the stored results or drops them according to `recompute`.
+#'
+#' Estimate deletion leaves the other observations in the dependency block in
+#' place. In a Gaussian fit without selection this integrates the local Gaussian
+#' effects conditional on the retained observations. With observation powers,
+#' deletion removes the full powered row contribution. Cluster deletion requires
+#' a fit with the explicit `cluster` argument and uses one joint contribution for
+#' its members. A selection model preserves the fitted reporting event, including
+#' retained competitors in a best-result group.
+#'
+#' Each finite constant column receives uniform weights and Pareto k equal to
+#' zero without fitting a tail. For varying columns the calculation subtracts a
+#' column constant before estimating relative efficiencies and restores the
+#' offset in the scores. Use [check_loo()] to inspect problematic tails. See
+#' \insertCite{vehtari2017practical,vehtari2024pareto}{RoBMA} for predictive
+#' assessment and PSIS.
+#'
+#' @param object A fitted analysis.
+#'
+#' @param ... Unused.
+#'
+#' @param unit Use \code{"estimate"} for one effect or pair of counts at a time,
+#' or \code{"cluster"} to delete a declared cluster.
+#'
+#' @param r_eff One positive relative efficiency or one value per deletion unit.
+#' The default uses the likelihood draws within the fitted chains. A constant
+#' likelihood has exact uniform importance weights.
+#'
+#' @param parallel Logical. Enable parallel evaluation.
+#'
+#' @references \insertAllCited{}
+#'
+#' @return The analysis with PSIS-LOO scores and settings attached.
+#'
+#' @seealso [loo.brma()], [loo_compare.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- bPET(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'
+#'   fit <- add_loo(fit)
+#'   loo_fit <- loo(fit)
+#'   print(loo_fit)
+#'   plot(loo_fit)
+#' }
+#' }
+#' @order 1
+#' @rdname add_loo.brma
 add_loo <- function(object, ...) UseMethod("add_loo")
 
 .evidence_error <- function(message) {
@@ -454,6 +609,47 @@ add_loo <- function(object, ...) UseMethod("add_loo")
        diagnostics = result[setdiff(names(result), c("bridge", "logml"))])
 }
 
+#' @title Log Marginal Likelihood for brma Objects
+#'
+#' @description Obtain the natural logarithm of the marginal likelihood.
+#'
+#' @details If evidence has not been stored, the method tries deterministic
+#' integration. Use [add_marglik()] to store evidence for comparisons or request
+#' bridge sampling.
+#'
+#' For independent normal observations, deterministic quadrature supports
+#' independent untruncated Gaussian or constant location coefficients and a
+#' single heterogeneity scale. Numeric prior multipliers rescale the design
+#' columns. Use a bridge for stochastic multipliers. The coefficient integral is
+#' Gaussian. The scale integral uses the normalized prior over its entire
+#' nonnegative support, including exact zero under a point prior. The integration
+#' mesh spans the prior quantiles and data scales, with additional intervals
+#' around concentrated priors and across wide ranges. Each interval uses relative
+#' tolerance \eqn{10^{-8}}. An aggregate estimated relative error above
+#' \eqn{10^{-6}} causes a refusal. In eligible model averages, all combinations
+#' of up to eight gates contribute according to their prior probabilities. Each
+#' gate contributes once for its entire coefficient group.
+#'
+#' @param x A fitted analysis.
+#'
+#' @param ... Unused.
+#'
+#' @return A number, using the median of the log estimates for repeated bridges.
+#'
+#' @seealso [bridge_sampler.brma()], [bf.brma()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- brma(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'
+#'   fit <- add_marglik(fit)
+#'
+#'   logml(fit)
+#' }
+#' }
+#' @method logml brma
 logml.brma <- function(x, ...) {
   analysis <- .analysis(x)
   .no_dots(...)
@@ -464,6 +660,9 @@ logml.brma <- function(x, ...) {
   .log_evidence(analysis)
 }
 
+#' @rdname add_marglik.brma
+#' @method add_marglik brma
+#' @order 2
 add_marglik.brma <- function(object, parallel = NULL, cores = NULL, repetitions = 1L,
                              method = c("normal", "warp3"), maxiter = 10000L,
                              silent = TRUE, ...) {
@@ -489,6 +688,39 @@ add_marglik.brma <- function(object, parallel = NULL, cores = NULL, repetitions 
   .with_result(updated, "evidence_control", settings)
 }
 
+#' @title Bridge Sampling for brma Objects
+#'
+#' @description Retrieve the result of bridge sampling from an analysis returned
+#' by [add_marglik()].
+#'
+#' @details Use `BayesTools::bt_bridge_error_measures(bridge_sampler(fit))` to
+#' inspect uncertainty. The normal method reports a coefficient of variation. The
+#' warp3 method reports Monte Carlo error on the log scale and leaves the
+#' coefficient of variation missing. Fully fixed models and deterministic
+#' integration have no bridge object. Use [logml()] for their evidence.
+#'
+#' @param samples A fitted analysis.
+#'
+#' @param ... Unused.
+#'
+#' @return A BayesTools bridge record with `logml` and `niter` per repetition and
+#' a `diagnostics` data frame of convergence and Monte Carlo summaries.
+#'
+#' @seealso [add_marglik()]
+#'
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("metadat", quietly = TRUE)) {
+#'   data(dat.lehmann2018, package = "metadat")
+#'   fit <- brma(yi = yi, vi = vi, data = dat.lehmann2018, measure = "SMD")
+#'
+#'   fit <- add_marglik(fit)
+#'
+#'   bridge <- bridge_sampler(fit)
+#'   print(bridge)
+#' }
+#' }
+#' @method bridge_sampler brma
 bridge_sampler.brma <- function(samples, ...) {
   a <- .analysis(samples)
   .no_dots(...)

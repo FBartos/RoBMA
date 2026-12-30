@@ -21,6 +21,27 @@ prior_PEESE <- function(distribution, parameters, truncation = list(lower = 0, u
 
 wf_cumulative <- function(alpha = NULL) list(type = "cumulative", alpha = alpha)
 wf_fixed <- function(omega) list(type = "fixed", omega = omega)
+
+#' @title Independent selection weights
+#'
+#' @description Draw each non-reference weight independently on its declared
+#' scale. The most significant bin has weight one.
+#'
+#' @param prior A scalar [prior()] for each free weight.
+#'
+#' @param scale Use `"omega"` for weights with nonnegative support or
+#' `"log_omega"` (also `"log"`) for log weights.
+#'
+#' @return A list specifying the weights for [prior_weightfunction()].
+#'
+#' @examples
+#' prior_weightfunction("one-sided", steps = 0.025)
+#' prior_weightfunction(
+#'   side    = "one-sided",
+#'   steps   = c(0.025, 0.5),
+#'   weights = wf_fixed(c(1, 0.8, 0.6))
+#' )
+#' prior_weightfunction(weights = wf_independent(prior("normal", list(0, 1)), "log_omega"))
 wf_independent <- function(prior, scale = "omega") {
   if (is.character(scale) && length(scale) == 1L && identical(scale, "log")) scale <- "log_omega"
   if (!inherits(prior,"bt_law") || !is.character(scale) || length(scale) != 1L ||
@@ -57,6 +78,84 @@ prior_weightfunction <- function(side = "one-sided", steps = c(.025, .05),
 }
 
 # A product rule ignores the publication column.
+#' @name selection_model
+#' @aliases NULL selection_model
+#' @title Declare the publication event and its population
+#'
+#' @description Choose which random deviations to integrate when normalizing
+#' selection probabilities and how to combine publication weights. Supply this
+#' BayesTools declaration to [prior_weightfunction()] as `model`.
+#'
+#' @details Integrated sources contribute covariance to the selection normalizer.
+#' Conditioned sources contribute their realized shifts. Selection cutoffs use
+#' the original sampling standard errors. Conditioning on the full sampling error
+#' includes both diagonal and shared variation. These choices are separate from
+#' prediction conditioning.
+#'
+#' A one-to-one grouping defines the estimate-level role even if the estimates
+#' are dependent. Selection branches must agree on the source choices. Product
+#' weights retain the dependence in integrated sources. Best-rule branches must
+#' use the same publication partition. With no group column the best rule uses
+#' the supplied cluster, or one group per estimate for an unclustered univariate
+#' model. Supply an explicit column for a multivariate random structure.
+#'
+#' The `selection` argument of a fitting function configures generated weight
+#' functions. A non-default setting must agree with the selection models in
+#' explicit priors. For different rules across branches, declare each rule in its
+#' own weight function and leave `selection` at its default.
+#'
+#' In the best rule, the smallest eligible p-value determines the bin even for
+#' nonmonotone weights. Integrated covariance cannot connect different
+#' publication groups. Conditioning on sampling errors requires positive fixed
+#' weights. Non-unit observation powers require independent product
+#' normalization.
+#'
+#' @param estimate_random_effects Either \code{"condition"} or \code{"integrate"}
+#' (default), for the declared estimate-level true-effect source. One-to-one
+#' grouping determines this role in multivariate models. It does not imply
+#' independent covariance.
+#'
+#' @param other_random_effects Either \code{"condition"} (default) or
+#' \code{"integrate"}, for all remaining declared random-effect terms.
+#'
+#' @param known_sampling_variance Either \code{"condition"} or \code{"integrate"}
+#' (default), for the complete sampling-error vector \eqn{e \sim N(0,V)}.
+#' Conditioning retains its realized value during selection normalization.
+#' Integration uses the full sampling covariance. This choice also applies to
+#' univariate and independent sampling errors supplied through \code{vi} or
+#' \code{sei}. It does not change \code{V}.
+#'
+#' @param weight_rule Either \code{"product"} (default), which multiplies
+#' estimate weights without publication grouping, or \code{"best"}, which uses
+#' the weight at the smallest p-value within each publication group.
+#'
+#' @param group A bare column name or one string. The best rule resolves it in
+#' the analysis data. The product rule ignores the column.
+#'
+#' @return A `bt_selection` declaration with the source choices, rule and
+#' deferred column name.
+#'
+#' @seealso [BayesTools::selection_model()], [bselmodel.mv()]
+#'
+
+#' @examples
+#' prior_weightfunction(
+#'   steps = .05,
+#'   model = selection_model(known_sampling_variance = "condition")
+#' )
+#' prior_weightfunction(
+#'   steps = .05,
+#'   model = selection_model(weight_rule = "best", group = paper_id)
+#' )
+#' selection_model(weight_rule = "best", group = publication)
+#' @usage
+#' selection_model(
+#'   estimate_random_effects = "integrate",
+#'   other_random_effects = "condition",
+#'   known_sampling_variance = "integrate",
+#'   weight_rule = "product",
+#'   group = NULL
+#' )
 .same_selection <- function(x, y) {
   fields <- c("estimate_random_effects", "other_random_effects", "known_sampling_variance", "weight_rule",
               if (identical(x$weight_rule, "best")) "group")

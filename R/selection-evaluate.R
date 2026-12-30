@@ -331,8 +331,29 @@
   out
 }
 
+#' @name selection_covariances
+#' @title Access selection covariance matrices
+#'
+#' @description Count the rows of covariance weights or reconstruct the
+#' covariance for one row.
+#'
+#' @param x A selection covariance record.
+#'
+#' @param i Index of the draw.
+#'
+#' @param ... Unused.
+#'
+#' @return The number of rows or a covariance matrix.
+#'
+#' @keywords internal
+#' @order 1
+#' @rdname selection_covariances
+#' @method length selection_covariances
 length.selection_covariances <- function(x) nrow(x$weights)
 
+#' @rdname selection_covariances
+#' @method [[ selection_covariances
+#' @order 2
 `[[.selection_covariances` <- function(x, i, ...) .covariance_slice(x, i, seq_len(nrow(x$fixed)))
 
 .covariance_slice <- function(x, i, j) {

@@ -42,6 +42,48 @@
   }))
 }
 
+#' @title Inspect selection sampler activity
+#'
+#' @description Inspect correction counts in the current process or the sampler
+#' record of a fitted model.
+#'
+#' @details Without a fit, the sampler report counts process-local corrections
+#' since the last reset. With a fit it aggregates corrected samplers over chains
+#' and extensions. Counts for sampling exclude adaptation and include burn-in and
+#' iterations between thinned draws. For a block of d directions the judged rate
+#' is the acceptance fraction raised to `1 / min(d, 4)`. Elliptical slice updates
+#' use the raw rate. The overall rate weights these rates by proposal counts. The
+#' minimum covers samplers with at least 1,000 proposals. Undefined rates are
+#' missing. The \code{requested}, \code{effective} and \code{assignments}
+#' attributes separate settings from actual sampler ownership. \code{details}
+#' records the individual samplers, adaptation outcomes, exact updates and prior
+#' refreshes. \code{probabilities} contains the requested transition-time
+#' probabilities aligned with the retained draws. The \code{nested_weights}
+#' attribute describes any shared weight coordinates.
+#'
+#' With a fitted object the sampler report includes a \code{movement} attribute
+#' for discrete model choices. It gives the number of draws in each declared
+#' state and total switch count per component and chain, including unvisited
+#' states. A constant chain can reflect overwhelming evidence or poor mixing.
+#' Inspect the other chains and try alternative parameterizations before
+#' interpreting a boundary estimate.
+#'
+#' The `sampling_proposed` and `sampling_accepted` fields give raw counts. The
+#' `sampling_judged` field sums each judged rate times its proposal count. A fit
+#' with at least 1000 proposals can trigger
+#' `RoBMA_selection_sampler_low_acceptance` when the overall or minimum judged
+#' rate falls below `min_acceptance`. A missing rate indicates that no qualifying
+#' proposals were available.
+#'
+#' @param clear Reset process counters. Use `FALSE` with a fit.
+#'
+#' @param fit A fitted analysis. Omit \code{fit} for process information.
+#'
+#' @return A data frame of proposals, acceptances, correction rejections and the
+#' raw acceptance rate for the process. With a fit, a one-row summary of the
+#' corrected samplers, acceptance checks and record completeness.
+#'
+#' @seealso [selection_cache_info()]
 selection_sampler_info <- function(clear = FALSE, fit = NULL) {
   .flag(clear,"clear")
   if (is.null(fit)) {

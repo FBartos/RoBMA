@@ -1,4 +1,37 @@
 # Normalize each observation family exactly once before compiling predictors.
+#' @name Hoogeveen2023
+#' @aliases NULL Hoogeveen2023
+#' @docType data
+#' @usage Hoogeveen2023
+#' @keywords datasets
+#' @title 106 analyst-team effect-size estimates of the relation between
+#' religiosity and well-being from \insertCite{hoogeveen2023many;textual}{RoBMA}
+#'
+#' @description The data set contains standardized effect-size estimates,
+#' standard errors, 95% confidence interval bounds, sample sizes, effect-size
+#' types, sequential analyst-team identifiers, and team-level characteristics
+#' describing psychological dependent-variable coding and self-reported
+#' methodological knowledge. The Many-Analysts Religion Project examined
+#' whether religious people self-report greater well-being
+#' \insertCite{hoogeveen2023many}{RoBMA}.
+#'
+#' @format A data.frame with 9 columns and 106 observations.
+#' \describe{
+#'   \item{\code{yi}}{Standardized effect-size estimate.}
+#'   \item{\code{sei}}{Standard error of the effect-size estimate.}
+#'   \item{\code{lci}}{Lower bound of the reported 95% confidence interval.}
+#'   \item{\code{uci}}{Upper bound of the reported 95% confidence interval.}
+#'   \item{\code{ni}}{Analysis sample size.}
+#'   \item{\code{type}}{Reported effect-size type: standardized regression coefficient beta or Cohen's d.}
+#'   \item{\code{team}}{Sequential analyst-team identifier in this example.}
+#'   \item{\code{team_psych}}{Whether the effect estimate used the psychological dependent-variable coding.}
+#'   \item{\code{team_knowledge}}{Team's self-reported methodological-knowledge rating, from 1 (no knowledge) to 5 (expert).}
+#' }
+#' @source \url{https://osf.io/gkxqy/}
+#'
+#' @references
+#' \insertAllCited{}
+
 .numeric_rows <- function(x, n, name, positive = FALSE, counts = FALSE) {
   if (!is.numeric(x) || !is.null(dim(x)) || length(x) != n || any(!is.finite(x)) ||
       (positive && any(x <= 0)) || (counts && any(x < 0 | x != floor(x)))) {
@@ -77,6 +110,34 @@
   law
 }
 
+#' @title Declare a diagonal-plus-factor sampling covariance
+#'
+#' @description Construct the known sampling covariance
+#' `diag(diagonal, nrow = length(diagonal)) +
+#' tcrossprod(loading)`. Each loading column represents a shared source of
+#' sampling variation.
+#'
+#' @details The loading matrix and diagonal define one sampling covariance. The
+#' `known_sampling_variance` choice in [selection_model()] applies to the whole
+#' sampling error, including both parts. Specify publication groups separately.
+#' The resulting covariance must satisfy the requirements of [brma.mv()].
+#'
+#' Supply one loading row per original estimate before subsetting. The analysis
+#' constructs the covariance matrix and selects the retained rows on both axes.
+#' The resulting sampling variances must be positive for fitting. For new
+#' sampling-dependent predictions, align `V_new` with the rows of `newdata`.
+#'
+#' @param diagonal Nonempty numeric vector of finite, nonnegative residual
+#' sampling variances.
+#'
+#' @param loading Finite numeric matrix with one row per estimate. Zero columns
+#' give a diagonal covariance.
+#'
+#' @return A `known_v_factor` list with `diagonal` and `loading` for `V` in a
+#' multivariate analysis or `V_new` in prediction.
+#'
+#' @examples
+#' known_v_factor(c(0.01, 0.02), matrix(c(0.1, 0.1), ncol = 1))
 known_v_factor <- function(diagonal, loading) {
   if (!is.numeric(diagonal) || !is.null(dim(diagonal)) || !length(diagonal) ||
       any(!is.finite(diagonal) | diagonal < 0) || !is.matrix(loading) ||
@@ -88,6 +149,38 @@ known_v_factor <- function(diagonal, loading) {
 
 # Freeze a declaration once per term. A named pool takes all unassigned
 # slopes or its declared set. Explicit omissions still own the named term.
+#' @name prior_informed
+#' @aliases NULL prior_informed
+#' @title Informed Prior
+#'
+#' @description Create an empirical prior for an effect or heterogeneity.
+#'
+#' @details Further details can be found in
+#' \insertCite{erp2017estimates;textual}{RoBMA},
+#' \insertCite{gronau2017bayesian;textual}{RoBMA},
+#' \insertCite{bartos2021bayesian;textual}{RoBMA}, and
+#' \insertCite{bartos2023empirical;textual}{RoBMA}.
+#'
+#' @param name Use `"van Erp"` for heterogeneity, `"Oosterwijk"` for a positive
+#' effect, or a name in `BayesTools::prior_informed_medicine_names` for medicine.
+#'
+#' @param parameter For medicine supply `"effect"` or `"heterogeneity"`. The two
+#' psychology priors set this automatically.
+#'
+#' @param type Effect measure for medicine, one of `"smd"`, `"logOR"`, `"logRR"`,
+#' `"RD"` and `"logHR"`. An unavailable calibration raises an error. Psychology
+#' priors use `"smd"`.
+#'
+#' @return A BayesTools prior with a `provenance` attribute recording the
+#' calibration.
+#'
+#' @seealso [BayesTools::prior_informed()]
+#'
+#' @references
+#' \insertAllCited{}
+#' @usage
+#' prior_informed(name, parameter = NULL, type = "smd")
+
 .group_priors <- function(design, input) {
   if (is.null(input)) return(NULL)
   terms <- setdiff(unique(design$terms), "intercept")
@@ -161,6 +254,73 @@ known_v_factor <- function(diagonal, loading) {
   .rescale_law(law, multiplier)
 }
 
+#' @name prior_regularized
+#' @aliases NULL prior_regularized
+#' @title Regularized Regression Priors
+#'
+#' @description Set ridge, lasso, or horseshoe priors for moderator or scale
+#' regression coefficients. A named group in \code{prior_mods} or
+#' \code{prior_scale} can share one shrinkage scale across its terms. The
+#' intercept retains its own prior. For a centered factor, lasso shrinks the
+#' length of the fitted contrast vector and horseshoe assigns one local scale to
+#' that vector. Treatment and independent contrasts have coordinate-wise
+#' shrinkage. The scale is in fitted coefficient units, so the same scale can
+#' give different prior spreads for factor-level effects under different
+#' contrasts. An interaction inherits its factors' fitted codings. To change the
+#' coding of a factor in the interaction, specify it on that factor's main
+#' effect.
+#'
+#' @details A change of contrasts can
+#' change the prior spread of factor-level effects. Place a group under its own
+#' name in the formula prior list.
+#'
+#' @param family One of \code{"ridge"}, \code{"lasso"}, and \code{"horseshoe"}.
+#'
+#' @param scale A positive number fixing the global scale, or a proper scalar
+#' continuous prior with positive support from which to learn it. The scale is in
+#' fitted coefficient units. For a single lasso coefficient it is the Laplace
+#' scale. For a centered factor it scales the Euclidean norm in the group-lasso
+#' density.
+#'
+#' @param terms Optional character vector of fixed-effect term labels. Place a
+#' group under its own name in the formula prior list. Omitting \code{terms}
+#' selects the non-intercept terms without a prior of their own. Separate named
+#' groups have independent scales, even if they use the same scale prior. A
+#' multi-column term uses its fitted coefficient basis.
+#'
+#' @param slab_scale Positive scale of the Student-t slab for the regularized
+#' horseshoe. The default \code{NULL} selects the classical horseshoe.
+#'
+#' @param slab_df Positive degrees of freedom of the Student-t slab.
+#'
+#' @param contrast Optional factor coding, for example `"treatment"`,
+#' `"independent"`, `"meandif"` or `"orthonormal"`.
+#'
+#' @return A structured BayesTools prior of class `bt_law`.
+#'
+#' @seealso [BayesTools::prior_regularized()]
+#'
+
+#' @examples
+#' global <- prior("cauchy", list(0, 0.2), list(0, Inf))
+#' moderator_priors <- list(
+#'   shrinkage = prior_regularized("horseshoe", terms = c("age", "dose"),
+#'                                scale = global, slab_scale = 2, slab_df = 4)
+#' )
+#' # Jointly shrink the contrasts of a design factor in a meta-regression.
+#' design_priors <- list(
+#'   design_group = prior_regularized("lasso", terms = "design", scale = 0.3,
+#'                                    contrast = "meandif")
+#' )
+#' @usage
+#' prior_regularized(
+#'   family,
+#'   scale,
+#'   terms = NULL,
+#'   slab_scale = NULL,
+#'   slab_df = 4,
+#'   contrast = NULL
+#' )
 .scale_plan <- function(formula, data, multiplier, get_arg, scale, coding, multiple, prefix = "log_tau") {
   if (is.null(formula)) return(NULL)
   if (!inherits(formula, "formula")) .invalid("Supply scale as a one-sided formula.")
@@ -220,6 +380,43 @@ known_v_factor <- function(diagonal, loading) {
 }
 
 .categorical <- function(x) is.factor(x) || is.character(x) || is.logical(x)
+
+#' @name prior_ordered
+#' @aliases NULL prior_ordered
+#' @title Ordered Factor Prior
+#'
+#' @description Create priors on ordered factor effects by separating a scalar
+#' total effect from its allocation across ordered-level increments.
+#'
+#' @details In a fitted model, the total sets the direction and size of the
+#' change. The nonnegative shares divide that change among successive increments.
+#'
+#' @param total Proper scalar prior for the total change.
+#'
+#' @param allocation Fixed nonnegative shares summing to one, a Dirichlet prior
+#' or `list(alpha = ...)` with positive concentrations. The default uses a flat
+#' Dirichlet allocation with dimension determined by the term.
+#'
+#' @param contrast With `"cumulative"` the first level is zero and the total is
+#' the first-to-last difference. With `"cumulative_levels"` the first level also
+#' receives an increment from a zero baseline.
+#'
+#' @param id Optional single identifier for sharing compatible allocations across
+#' terms. Each total keeps its own prior.
+#'
+#' @param prior_weights Positive prior model weight.
+#'
+#' @return A structured BayesTools prior of class `bt_law`.
+#'
+#' @seealso [BayesTools::prior_ordered()]
+#' @usage
+#' prior_ordered(
+#'   total,
+#'   allocation = NULL,
+#'   contrast = "cumulative",
+#'   id = NULL,
+#'   prior_weights = 1
+#' )
 
 .resolve_contrasts <- function(formula, data, coding, alternative, null) {
   factors <- intersect(all.vars(formula), names(data)[vapply(data, .categorical, logical(1))])
