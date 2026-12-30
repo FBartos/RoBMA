@@ -66,7 +66,8 @@
   matched_block <- FALSE
   if (length(blocks)) {
     for (j in order(nchar(blocks), decreasing = TRUE)) {
-      prefix <- paste0(blocks[j], ":")
+      # `region: rho` is a correlation, and the term `region:rho` is not.
+      prefix <- paste0(blocks[j], ": ")
       if (startsWith(plain, prefix)) {
         owner <- blocks[j]
         field <- trimws(substring(plain, nchar(prefix) + 1L))
@@ -117,8 +118,30 @@
   .has_allocation_rho(a) || !is.null(a$mv$structure$cor_id)
 }
 
-.is_random_coordinate <- function(parameter) {
-  ref <- .parse_parameter_ref(parameter)
+# The names that can precede a quantity of a random effect: those of its block,
+# of a nested parent, of a scale component and of a variance allocation.
+.random_owners <- function(a) {
+  if (!length(a$mv$blocks)) return(character())
+  keys <- names(a$mv$blocks)
+  splits <- lapply(unlist(unname(a$mv$component_plan$paths), recursive = FALSE), `[[`, "name")
+  unique(c(keys, .component_labels(a$mv, keys), .canonical_parent_names(a$mv),
+           vapply(a$component_scale$roots, function(root) .scale_root_label(a, root), ""),
+           unlist(splits), unlist(lapply(a$mv$components, `[[`, "allocation_name"))))
+}
+
+# The quantities of random effects that a statement contains, as printed. In
+# arithmetic, `study: tau(x)` would lose the space after the name.
+.random_labels <- function(text, a) {
+  owners <- .random_owners(a)
+  owners <- gsub("([][{}()+*^$|\\\\?.#-])", "\\\\\\1", owners[order(-nchar(owners))])
+  if (!length(owners)) return(character())
+  pattern <- paste0("(?:", paste(owners, collapse = "|"), "): (?:tau2?(?:_prop|_mult|_common|_total)?|rho(?:_total)?)",
+                    "(\\((?:[^()]++|(?1))*\\))?(?![[:alnum:]_.(])")
+  unique(regmatches(text, gregexpr(pattern, text, perl = TRUE))[[1L]])
+}
+
+.random_coordinate <- function(parameter, a) {
+  ref <- .parse_parameter_ref(parameter, blocks = .random_owners(a))
   if (!is.null(ref$arg)) {
     return(ref$key %in% c("tau", "tau2", "tau_prop", "tau2_prop", "tau_mult", "tau2_mult", "rho", "rho_total"))
   }

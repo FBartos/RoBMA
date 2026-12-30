@@ -1,5 +1,5 @@
-.public_random_draws <- function(a, include_auxiliary) {
-  draws <- .random_quantities(a, public = TRUE)
+.public_random_draws <- function(a, include_auxiliary, standardized = FALSE) {
+  draws <- .random_quantities(a, standardized, public = TRUE)
   if (include_auxiliary) return(draws)
   # A single coefficient block reports its independent SDs or its
   # allocation, never both. Projection to levels conceals the arbitrary
@@ -20,7 +20,8 @@
   # variances are auxiliary views of the same sampled population.
   keys <- .component_labels(a$mv, names(a$mv$blocks))
   names <- colnames(draws)
-  labels <- sub("^[^()]+: ", "", names)
+  owners <- .random_owners(a)
+  labels <- vapply(names, function(name) .format_parameter_ref(.parse_parameter_ref(name, blocks = owners), include_owner = FALSE), "")
   visible <- !grepl("^tau2($|[(]|_common$|_total$)|^tau_mult[(]|^tau2_mult[(]", labels)
   for (j in seq_along(keys)) {
     plan <- .effect_plan(a, j)
@@ -63,11 +64,15 @@
   array(as.numeric(x), shape, dimnames = list(NULL, NULL, colnames(x)))
 }
 
-.fit_array <- function(x, include_auxiliary) {
+.fit_array <- function(x, include_auxiliary, standardized_coefficients, conditional) {
 
   record <- .analysis(x)
   .flag(include_auxiliary, "include_auxiliary")
-  .draw_array(.public_draws(record, include_auxiliary = include_auxiliary), record$chain)
+  .flag(standardized_coefficients, "standardized_coefficients")
+  if (.flag(conditional, "conditional") && !record$averaged) {
+    .invalid("'conditional' draws are available only for model-averaged objects.")
+  }
+  .draw_array(.public_draws(x, record, include_auxiliary, standardized_coefficients, conditional), record$chain)
 }
 
 .sample_array <- function(x) .draw_array(x, attr(x, "chains", exact = TRUE))
@@ -97,28 +102,34 @@
   result
 }
 
-as_draws.brma <- function(x, include_auxiliary = FALSE, ...) {
-  as_draws_array.brma(x, include_auxiliary, ...)
+as_draws.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
+                          conditional = FALSE, ...) {
+  as_draws_array.brma(x, include_auxiliary, standardized_coefficients, conditional, ...)
 }
 
-as_draws_array.brma <- function(x, include_auxiliary = FALSE, ...) {
-  posterior::as_draws_array(.fit_array(x, include_auxiliary), ...)
+as_draws_array.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
+                                conditional = FALSE, ...) {
+  posterior::as_draws_array(.fit_array(x, include_auxiliary, standardized_coefficients, conditional), ...)
 }
 
-as_draws_matrix.brma <- function(x, include_auxiliary = FALSE, ...) {
-  posterior::as_draws_matrix(as_draws_array.brma(x, include_auxiliary), ...)
+as_draws_matrix.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
+                                 conditional = FALSE, ...) {
+  posterior::as_draws_matrix(as_draws_array.brma(x, include_auxiliary, standardized_coefficients, conditional), ...)
 }
 
-as_draws_df.brma <- function(x, include_auxiliary = FALSE, ...) {
-  posterior::as_draws_df(as_draws_array.brma(x, include_auxiliary), ...)
+as_draws_df.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
+                             conditional = FALSE, ...) {
+  posterior::as_draws_df(as_draws_array.brma(x, include_auxiliary, standardized_coefficients, conditional), ...)
 }
 
-as_draws_list.brma <- function(x, include_auxiliary = FALSE, ...) {
-  posterior::as_draws_list(as_draws_array.brma(x, include_auxiliary), ...)
+as_draws_list.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
+                               conditional = FALSE, ...) {
+  posterior::as_draws_list(as_draws_array.brma(x, include_auxiliary, standardized_coefficients, conditional), ...)
 }
 
-as_draws_rvars.brma <- function(x, include_auxiliary = FALSE, ...) {
-  .as_rvars(.fit_array(x, include_auxiliary), ...)
+as_draws_rvars.brma <- function(x, include_auxiliary = FALSE, standardized_coefficients = FALSE,
+                                conditional = FALSE, ...) {
+  .as_rvars(.fit_array(x, include_auxiliary, standardized_coefficients, conditional), ...)
 }
 
 as_draws.brma_samples <- function(x, ...) as_draws_matrix.brma_samples(x, ...)

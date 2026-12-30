@@ -796,7 +796,7 @@ test_that("tables, draws, plots and tests of SDs with a scale formula agree", {
     a <- .analysis(fit)
     draws <- unclass(as_draws_matrix(fit, include_auxiliary = TRUE))
     if (name == "cluster") {
-      sd <- exp(draws[, "log_tau_intercept"] - draws[, "log_tau_x"] * shift / stats::sd(d$x))
+      sd <- exp(draws[, "log_tau_intercept"])
       draws <- cbind(tau = sd, "tau(between)" = sd * sqrt(draws[, "rho"]), "tau(within)" = sd * sqrt(1 - draws[, "rho"]), "tau2(between)" = sd^2 * draws[, "rho"])
     }
     labels <- grep("^(.*: )?tau2?(_total|_common|\\(.*\\))?$", colnames(draws), value = TRUE)
@@ -935,7 +935,7 @@ test_that("tests and plots of a name select the quantity that the tables give it
 
   # an interaction with the name of a random effect
   years <- mv(mods = ~ year * x, random = list(year = ~ 1 | year, study = ~ 1 | study), scale = list(year = ~ x))
-  draws <- draws_of(years)
+  draws <- unclass(as_draws_matrix(years, standardized_coefficients = TRUE))
   expect_equal(above(years, "year:x", .1, standardized_coefficients = TRUE), mean(draws[, "mu_year__xXx__x"] > .1))
   expect_equal(above(years, "year: x", .1, standardized_coefficients = TRUE), mean(draws[, "log_tau_year_x"] > .1))
   expect_identical(curves(years, "posterior", "year:x"), "year:x")

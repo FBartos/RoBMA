@@ -212,7 +212,7 @@ test_that("component scales drive prediction, pooling, projection and influence 
                                     obs = list(intercept = prior("point", list(.2)))),
                  sample = 200L, chains = 1L, adapt = 500L, burnin = 100L,
                  seed = 1L, silent = TRUE, convergence_checks = NULL)
-  x <- as.matrix(as_draws_matrix(fit))
+  x <- as.matrix(as_draws_matrix(fit, standardized_coefficients = TRUE))
   expect_lt(max(abs(x[, "log_tau_study_intercept"] - log(.3))), 1e-5)
   slope <- as.numeric(x[, "log_tau_study_x"])
   study <- .3 * exp(outer(slope, as.numeric(scale(d$x))))
@@ -226,7 +226,9 @@ test_that("component scales drive prediction, pooling, projection and influence 
   expect_lt(max(abs(fresh$study - future)), 1e-5)
   expect_lt(max(abs(as.numeric(pooled_heterogeneity(fit, component = "total")) -
                       sqrt(rowMeans(study)^2 + .2^2))), 1e-5)
-  # the total of the draws is the one at the scale intercept, x = 0
+  expect_lt(max(abs(x[, "tau_total"] - sqrt(.3^2 + .2^2))), 1e-5)
+  # in original units, the total of the draws is the one at x = 0
+  x <- as.matrix(as_draws_matrix(fit))
   baseline <- .3 * exp(-slope * mean(d$x)/stats::sd(d$x))
   expect_lt(max(abs(x[, "tau_total"] - sqrt(baseline^2 + .2^2))), 1e-5)
   expect_error(ranef(fit, expand = FALSE), class = "RoBMA_ranef_expand_required")

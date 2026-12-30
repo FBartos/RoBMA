@@ -255,7 +255,7 @@ grid$ablat <- (grid$ablat - mean(dat$ablat)) / sd(dat$ablat)
 X <- model.matrix(~alloc * ablat, grid)
 coordinates <- c("mu_intercept", "mu_alloc[1]", "mu_alloc[2]", "mu_ablat",
                  "mu_alloc__xXx__ablat[1]", "mu_alloc__xXx__ablat[2]")
-slopes <- as.matrix(as_draws_matrix(interaction_fit))[, coordinates]
+slopes <- as.matrix(as_draws_matrix(interaction_fit, standardized_coefficients = TRUE))[, coordinates]
 stopifnot(max(abs(predictions - slopes %*% t(X))) < 1e-5)
 scaled_data <- dat
 scaled_data$ablat <- as.numeric(scale(dat$ablat))
@@ -364,7 +364,7 @@ print(c(log_BF_allocation = bf(binomial$regression, binomial$simple, log = TRUE)
 
 # Reconstruct the fitted log-SD predictor for both clustered scale models.
 for (fit in list(binomial$scale, binomial$both)) {
-  x <- as.matrix(as_draws_matrix(fit))
+  x <- as.matrix(as_draws_matrix(fit, standardized_coefficients = TRUE))
   year <- as.numeric(scale(dat.bcg$year))
   scales <- exp(as.numeric(x[, "log_tau_intercept"]) + outer(as.numeric(x[, "log_tau_year"]), year))
   reported <- as.matrix(predict(fit, type = "terms.scale"))

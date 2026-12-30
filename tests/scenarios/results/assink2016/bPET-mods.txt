@@ -1,7 +1,7 @@
 Alternative:         Null:                    BF10 error%(BF)
-deltype[general] = 0 deltype[general] != 0 1/8.355     11.778
-deltype[general] = 0 deltype[general] > 0  1/16.55     11.977
-deltype[general] > 0 deltype[general] < 0    101.7     20.378
+deltype[general] = 0 deltype[general] != 0 1/8.753     14.654
+deltype[general] = 0 deltype[general] > 0  1/17.34     14.800
+deltype[general] > 0 deltype[general] < 0    103.2     15.217
 deltype: conditional on its inclusion (posterior probability 1.000).
 Note: Check precision for deltype[general] = 0 vs deltype[general] != 0 (high error%(BF), precision target missed (increase density_control$samples), low ESS). Increase 'samples' in 'density_control' or draw more MCMC samples.
 Note: Check precision for deltype[general] = 0 vs deltype[general] > 0 (high error%(BF), precision target missed (increase density_control$samples), low ESS). Increase 'samples' in 'density_control' or draw more MCMC samples.

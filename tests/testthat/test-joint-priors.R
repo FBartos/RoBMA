@@ -25,7 +25,7 @@ test_that("structured scale and location declarations bind distinct owners", {
   expect_length(a$model$structured$globals, 2L)
   curve <- prepare_plot(f, "prior", "x", component = "scale")$payload$curves
   expect_lt(max(abs(curve$y - stats::dnorm(curve$x, sd = .4))), 1e-5)
-  z <- as.matrix(as_draws_matrix(f))
+  z <- as.matrix(as_draws_matrix(f, standardized_coefficients = TRUE))
   prediction <- as.matrix(predict(f, type = "terms.scale"))
   X <- stats::model.matrix(~x+g, transform(d, x = as.numeric(scale(x))))
   eta <- z[, c("log_tau_intercept", "log_tau_x", "log_tau_g[1]", "log_tau_g[2]")] %*% t(X)

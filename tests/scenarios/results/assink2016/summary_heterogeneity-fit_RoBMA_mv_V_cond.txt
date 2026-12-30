@@ -1,17 +1,17 @@
 
 Heterogeneity Estimates (study/esid)
                        Mean    SD 0.025   0.5 0.975
-tau_total             0.470 0.061 0.371 0.463 0.610
-tau2_total            0.225 0.061 0.138 0.215 0.372
-tau2_prop(study:esid) 0.724 0.143 0.425 0.733 0.967
-tau2_prop(study)      0.276 0.143 0.033 0.267 0.575
+tau_total             0.472 0.062 0.372 0.464 0.617
+tau2_total            0.226 0.062 0.138 0.215 0.381
+tau2_prop(study:esid) 0.721 0.144 0.422 0.731 0.965
+tau2_prop(study)      0.279 0.144 0.035 0.269 0.578
 
 Heterogeneity Estimates (study:esid)
       Mean    SD 0.025   0.5 0.975
-tau  0.394 0.038 0.326 0.392 0.474
-tau2 0.157 0.030 0.107 0.154 0.225
+tau  0.395 0.038 0.327 0.393 0.475
+tau2 0.157 0.030 0.107 0.154 0.226
 
 Heterogeneity Estimates (study)
       Mean    SD 0.025   0.5 0.975
-tau  0.243 0.095 0.075 0.237 0.447
-tau2 0.068 0.052 0.006 0.056 0.200
+tau  0.245 0.096 0.076 0.237 0.454
+tau2 0.069 0.053 0.006 0.056 0.206

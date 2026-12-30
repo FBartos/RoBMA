@@ -2,13 +2,13 @@
 Bayesian Multivariate Random-Effects PET Model (k = 100)
 
 Estimates
-                       Mean    SD  0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-mu                    0.058 0.153 -0.241 0.056 0.364     0.00301          0.020 2586 1.001
-tau_total             0.478 0.064  0.370 0.472 0.620     0.00091          0.014 4932 1.000
-tau2_prop(study:esid) 0.457 0.114  0.243 0.455 0.684     0.00153          0.013 5606 1.000
-tau2_prop(study)      0.543 0.114  0.316 0.545 0.757     0.00153          0.013 5606 1.000
+                       Mean    SD  0.025   0.5 0.975 error(MCMC) error(MCMC)/SD   ESS R-hat
+mu                    0.064 0.152 -0.228 0.063 0.367     0.00287          0.019  2824 1.002
+tau_total             0.480 0.065  0.370 0.474 0.626     0.00069          0.011  9078 1.000
+tau2_prop(study:esid) 0.455 0.115  0.238 0.455 0.683     0.00112          0.010 10569 1.000
+tau2_prop(study)      0.545 0.115  0.317 0.545 0.762     0.00112          0.010 10569 1.000
 
 Publication Bias
      Mean    SD 0.025   0.5 0.975 error(MCMC) error(MCMC)/SD  ESS R-hat
-PET 1.746 0.566 0.631 1.755 2.845     0.01120          0.020 2561 1.001
+PET 1.718 0.554 0.629 1.722 2.802     0.01054          0.019 2768 1.002
 

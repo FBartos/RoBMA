@@ -83,6 +83,135 @@ test_that("a closed parent leaves the local multiplier defined and the proportio
   expect_equal(h$prior_prob_alt, rep(.5, 3))
 })
 
+test_that("the name of a random effect does not change the meaning of its quantities", {
+  d <- data.frame(y = rep(c(.10, -.12, .11, -.10), each = 3L), f = factor(rep(c("a", "b", "c"), 4L)), study = rep(1:4, each = 3L), obs = 1:12)
+  rows <- draws <- list()
+  names <- c("trial", "rho_study", "rho(study)", "tau(study)", "trial: rho", "trial: site")
+  for (name in names) {
+    fit <- BMA.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", random = setNames(list(~ hcs(f | study), ~ 1 | obs), c(name, "obs")),
+                  prior_heterogeneity = list(prior("point", list(0)), prior("point", list(.14))), sample = 200L, adapt = 500L,
+                  burnin = 100L, chains = 1L, convergence_checks = NULL, seed = 35L, silent = TRUE)
+    # the condition of a variance uses the variance
+    variance <- paste0("tau2(", name, ")")
+    values <- as_draws_matrix(fit, include_auxiliary = TRUE, conditional = TRUE)[, variance]
+    expect_equal(hypothesis(fit, paste0("`", variance, "` > .01"), include_probabilities = TRUE)$posterior_prob_alt, mean(values > .01, na.rm = TRUE))
+    rows[[name]] <- summary(fit, conditional = TRUE)$estimates_conditional$rows$role
+    draws[[name]] <- unname(unclass(as_draws_matrix(fit, conditional = TRUE)))
+    attributes(draws[[name]]) <- list(dim = dim(draws[[name]]))
+  }
+  expect_true(all(c("share", "multiplier", "correlation", "sd") %in% rows$trial))
+  for (name in names[-1L]) {
+    expect_identical(rows[[name]], rows$trial)
+    expect_equal(draws[[name]], draws$trial)
+  }
+
+  for (name in c("tau(study)", "tau2(study)")) {
+    root <- random_variance_allocation(name, terms = c("study", "obs"), sd = prior("uniform", list(0, .3)))
+    fit <- brma.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", random = list(study = ~ hcs(f | study), obs = ~ 1 | obs),
+                   prior_heterogeneity = prior_random(allocation = root), sample = 200L, adapt = 500L, burnin = 100L, chains = 1L,
+                   convergence_checks = NULL, seed = 35L, silent = TRUE)
+    h <- hypothesis(fit, paste0("`", name, ": ", c("tau_total` > .2", "tau2_total` > .04")), include_probabilities = TRUE)
+    expect_equal(h$prior_prob_alt, rep(1 / 3, 2))
+    expect_equal(h$posterior_prob_alt[1L], h$posterior_prob_alt[2L])
+  }
+})
+
+test_that("the names of a formula, another random effect or a moderator do not change a quantity", {
+  d <- data.frame(y = rep(c(.10, -.12, .11, -.10), each = 3L), f = factor(rep(c("a", "b", "c"), 4L)), x = rep(-1:1, 4L), study = rep(1:4, each = 3L),
+                  obs = 1:12, g = rep(1:2, 6L), region = rep(c(-1, 2, -1, 1), each = 3L), rho = rep(c(0, 1, 2, 1, -1, 0), 2L))
+  fit <- function(random, fn = BMA.mv, ...) fn(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", random = random, ..., sample = 200L, adapt = 500L,
+                                               burnin = 100L, chains = 1L, convergence_checks = NULL, seed = 35L, silent = TRUE)
+  conditional <- function(fit) `dimnames<-`(unclass(as_draws_matrix(fit, include_auxiliary = TRUE, conditional = TRUE)), NULL)
+  nested <- lapply(c("trial", "trial: rho"), function(name) {
+    fit(setNames(list(~ hcs(f | study), ~ 1 | g/obs), c(name, "replicate")), prior_heterogeneity = list(prior("point", list(0)), prior("point", list(.14))))
+  })
+  expect_equal(conditional(nested[[2L]]), conditional(nested[[1L]]))
+  expect_equal(summary(nested[[2L]], conditional = TRUE)$estimates_conditional$rows$role, summary(nested[[1L]], conditional = TRUE)$estimates_conditional$rows$role)
+  # One name starts with the other.
+  pairs <- lapply(c("other", "trial: rho(study)"), function(name) fit(setNames(list(~ us(1 + x | study), ~ us(1 + x | g)), c("trial", name))))
+  expect_equal(conditional(pairs[[2L]]), conditional(pairs[[1L]]))
+  expect_identical(summary(pairs[[2L]])$estimates$rows$parameter, sub("other", "trial: rho(study)", summary(pairs[[1L]])$estimates$rows$parameter, fixed = TRUE))
+  # Levels that look like a quantity
+  levels(d$f) <- c("a", "b: rho(1)", "c: tau(1)")
+  labelled <- fit(list(trial = ~ hcs(f | study), replicate = ~ 1 | g/obs), prior_heterogeneity = list(prior("point", list(0)), prior("point", list(.14))))
+  expect_equal(conditional(labelled), conditional(nested[[1L]]))
+  # Separate SDs of a random effect
+  half <- prior("normal", list(0, .3), list(0, Inf))
+  separate <- lapply(c("trial", "trial[site]"), function(name) {
+    fit(setNames(list(~ us(1 + x | study), ~ 1 | obs), c(name, "obs")), brma.mv, prior_heterogeneity = prior_random(sd = half))
+  })
+  expect_equal(summary(separate[[2L]])$estimates$rows$role, summary(separate[[1L]])$estimates$rows$role)
+  # The interaction region:rho is not the correlation of an allocation 'region'.
+  root <- random_variance_allocation("region", terms = c("study", "obs"), sd = prior("uniform", list(0, .3)))
+  crossed <- fit(list(study = ~ 1 | study, obs = ~ 1 | obs), brma.mv, mods = ~ region * rho, prior_heterogeneity = prior_random(allocation = root))
+  # nor that of a random effect with this name
+  named <- lapply(c("region", "area"), function(name) {
+    fit(setNames(list(~ hcs(f | study), ~ 1 | obs), c(name, "obs")), brma.mv, mods = ~ region * rho)
+  })
+  for (type in c("posterior", "diagnostic")) {
+    expect_equal(prepare_plot(crossed, type, "region:rho")$payload, prepare_plot(crossed, type, "region:rho", component = "mods")$payload)
+    expect_equal(prepare_plot(named[[1L]], type, "region:rho")$payload, prepare_plot(named[[2L]], type, "region:rho")$payload)
+  }
+  expect_equal(hypothesis(named[[1L]], "region:rho > 0")$BF, hypothesis(named[[2L]], "region:rho > 0")$BF)
+  expect_equal(hypothesis(named[[1L]], "region: rho > 0")$BF, hypothesis(named[[2L]], "area: rho > 0")$BF)
+  # also in arithmetic
+  for (statement in c("(region: rho) > 0", "2 * region: rho > 0", "region: rho - .1 > -.1")) {
+    expect_equal(hypothesis(named[[1L]], statement)$BF, hypothesis(named[[1L]], "region: rho > 0")$BF, label = statement)
+  }
+  expect_equal(hypothesis(named[[1L]], "2 * region:rho > 0")$BF, hypothesis(named[[1L]], "region:rho > 0")$BF)
+  for (quantity in c("region: tau(f[a])", "region: tau_common", "tau_total")) {
+    expect_equal(hypothesis(named[[1L]], paste("100 *", quantity, "- 5 > 5"))$BF, hypothesis(named[[1L]], paste(quantity, "> .1"))$BF, label = quantity)
+  }
+  expect_equal(hypothesis(named[[1L]], "region: tau2_mult(f[a]) - 1 > 0")$BF, hypothesis(named[[1L]], "region: tau2_mult(f[a]) > 1")$BF)
+  expect_equal(hypothesis(crossed, "100 * region: tau_total > 10")$BF, hypothesis(crossed, "region: tau_total > .1")$BF)
+  # with one random effect, random intercepts and splits of nested effects
+  same <- function(fit, quantity, value) {
+    expect_equal(hypothesis(fit, sprintf("2 * (%s) - 1 > %s", quantity, 2 * value - 1))$BF, hypothesis(fit, paste(quantity, ">", value))$BF, label = quantity)
+  }
+  levels(d$f) <- c("a", "b", "c")
+  d$tau2 <- d$rho
+  one <- fit(list(region = ~ hcs(f | study)), brma.mv, mods = ~ region * tau2)
+  for (quantity in c("region: rho", "region: tau(f[a])", "region: tau_common")) same(one, quantity, if (quantity == "region: rho") 0 else .1)
+  same(one, "region:tau2", 0)
+  same(one, "region: tau2_mult(f[a])", 1)
+  intercepts <- fit(list(study = ~ 1 | study, obs = ~ 1 | obs), brma.mv, mods = ~ study * tau2)
+  for (quantity in c("study: tau", "obs: tau", "obs: tau(intercept)")) same(intercepts, quantity, .1)
+  same(intercepts, "study: tau2", .01)
+  same(intercepts, "study:tau2", 0)
+  split <- fit(list(region = ~ 1 | study/obs, g = ~ 1 | g), brma.mv)
+  same(split, "region: tau2_prop(study)", .5)
+})
+
+test_that("random effects can have names with brackets", {
+  d <- data.frame(y = rep(c(.10, -.12, .11, -.10), each = 3L), x = rep(-1:1, 4L), study = rep(1:4, each = 3L), obs = 1:12, g = rep(1:2, 6L))
+  fit <- function(random) BMA.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", random = random, sample = 200L, adapt = 500L,
+                                 burnin = 100L, chains = 1L, convergence_checks = NULL, seed = 35L, silent = TRUE)
+  rows <- function(fit) as.data.frame(summary(fit))$parameter
+  plain <- rows(fit(list(trial = ~ us(1 + x | study), obs = ~ 1 | obs)))
+  expect_true(all(c("trial: tau2_prop(x)", "trial: rho(intercept,x)") %in% plain))
+  for (name in c("trial (site)", "trial[site]", "trial: site")) {
+    named <- fit(setNames(list(~ us(1 + x | study), ~ 1 | obs), c(name, "obs")))
+    expect_identical(rows(named), sub("trial", name, plain, fixed = TRUE))
+    parent <- fit(setNames(list(~ 1 | study/obs, ~ 1 | g), c(name, "g")))
+    expect_s3_class(prepare_plot(parent, "diagnostic", paste0(name, ": tau_total")), "RoBMA_plot_data")
+    for (case in list(list(named, "tau(x)"), list(named, "tau2_prop(x)"), list(named, "tau2_mult(x)"), list(named, "rho(intercept,x)"),
+                      list(parent, "tau_total"))) {
+      for (component in c("auto", "random")) {
+        panel <- prepare_plot(case[[1L]], "posterior", paste0(name, ": ", case[[2L]]), component = component, prior = TRUE)$payload
+        expect_false(is.null(panel$prior), info = paste(name, case[[2L]], component))
+      }
+    }
+    total <- paste0("split ", name, ": tau_total")
+    root <- random_variance_allocation(paste("split", name), terms = c("study", "obs"), sd = prior("normal", list(0, .3), list(0, Inf)))
+    allocated <- brma.mv(yi = y, V = diag(.1^2, 12L), data = d, measure = "SMD", random = list(study = ~ us(1 + x | study), obs = ~ 1 | obs),
+                         prior_heterogeneity = prior_random(allocation = root), sample = 200L, adapt = 500L, burnin = 100L, chains = 1L,
+                         convergence_checks = NULL, seed = 35L, silent = TRUE)
+    for (component in c("auto", "random")) {
+      expect_false(is.null(prepare_plot(allocated, "posterior", total, component = component, prior = TRUE)$payload$prior))
+    }
+  }
+})
+
 test_that("a nested SD uses each ancestor once and respects the allocation scale", {
   d <- data.frame(y = c(.21, -.19, .25, .06, -.12, .15), x = 1:6,
                   study = rep(1:3, each = 2L), site = rep(1:2, 3L), obs = 1:6)

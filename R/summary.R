@@ -230,9 +230,19 @@
   }, logical(1L)))
 }
 
+# The labels with the given prefix whose remaining part matches a pattern.
+# A longer name in `owners` that starts in the same way has its own labels.
+.owned_labels <- function(labels, prefix, pattern, owners) {
+  longer <- paste0(owners, ": ")
+  longer <- longer[startsWith(longer, prefix) & nchar(longer) > nchar(prefix)]
+  other <- vapply(labels, function(label) any(startsWith(label, longer)), NA)
+  labels[startsWith(labels, prefix) & !other & grepl(pattern, substring(labels, nchar(prefix) + 1L))]
+}
+
 # Select compact D2a summary quantities for one structured random-effect block.
 .compact_plan_columns <- function(a, plan, labels, prefix = "", include_anchor = TRUE) {
   pref <- function(x) if (nzchar(prefix)) paste0(prefix, x) else x
+  owners <- .random_owners(a)
   sd_lbls <- .sd_labels(plan)
   # Single non-intercept coefficient (e.g. us(0 + g | study) with 2-level treatment):
   # report tau(c) only, without duplicating tau.
@@ -251,8 +261,7 @@
     if (length(plan$units)) {
       out <- c(out, intersect(pref(.exchangeable_labels(plan)), labels))
     } else {
-      cor_pat <- if (nzchar(prefix)) paste0("^", gsub("([.|()\\^{}+$*?\\[\\]\\\\])", "\\\\\\1", prefix), "rho($|[(])") else "^rho($|[(])"
-      out <- c(out, grep(cor_pat, labels, value = TRUE))
+      out <- c(out, .owned_labels(labels, prefix, "^rho($|[(])", owners))
     }
     return(unique(out))
   }
@@ -263,14 +272,11 @@
     if (root_lbl %in% labels) out <- c(out, root_lbl)
   }
   is_cells <- .is_independent_cell_plan(plan)
-  esc_pref <- gsub("([.|()\\^{}+$*?\\[\\]\\\\])", "\\\\\\1", prefix)
-  split_pat <- paste0("^", esc_pref, if (is_cells) "tau2_mult[(]" else "tau2_prop[(]")
-  out <- c(out, grep(split_pat, labels, value = TRUE))
+  out <- c(out, .owned_labels(labels, prefix, if (is_cells) "^tau2_mult[(]" else "^tau2_prop[(]", owners))
   if (length(plan$units)) {
     out <- c(out, intersect(pref(.exchangeable_labels(plan)), labels))
   } else {
-    cor_pat <- paste0("^", esc_pref, "rho($|[(])")
-    out <- c(out, grep(cor_pat, labels, value = TRUE))
+    out <- c(out, .owned_labels(labels, prefix, "^rho($|[(])", owners))
   }
   unique(out)
 }
@@ -285,21 +291,28 @@
   ax
 }
 
+# The draws that include the intercept that centered predictors define in a
+# formula without one. NULL if there is none.
+.induced_intercept_event <- function(a) {
+  basis <- bt_basis(a$design)
+  if (nrow(basis) > ncol(basis)) BayesTools::bt_project(a$fit, basis[nrow(basis), , drop = FALSE])$included[, 1L]
+}
+
 # Display every term through the same map used by marginal inference. Bias
 # slopes and weights use their own branch-specific conditioning events.
 # compact = TRUE applies D1A/D2a/D3a summary conventions; compact = FALSE
-# retains derived random SDs/allocations for coef.brma().
+# retains derived random SDs/allocations for coef.brma(). They have no event.
 .summary_blocks <- function(object, a, standardized, compact = TRUE) {
   blocks <- list()
+  owners <- .random_owners(a)
   location_basis <- .report_standardized(a$design, standardized)
   scale_basis <- .report_standardized(a$scale, standardized)
   if (!location_basis && !"intercept" %in% a$design$terms) {
-    basis <- bt_basis(a$design)
-    if (nrow(basis) > ncol(basis)) {
-      shift <- BayesTools::bt_project(a$fit, basis[nrow(basis), , drop = FALSE])
+    event <- .induced_intercept_event(a)
+    if (!is.null(event)) {
       original <- BayesTools::bt_basis_inputs(a$model, a$draws)
-      blocks$intercept <- list(values = original[, nrow(basis), drop = FALSE], labels = "intercept",
-                               event = shift$included[, 1L], section = "location", role = "coefficient")
+      blocks$intercept <- list(values = original[, ncol(original), drop = FALSE], labels = "intercept",
+                               event = event, section = "location", role = "coefficient")
     }
   }
   for (term in unique(a$design$terms)) {
@@ -335,7 +348,7 @@
     if ("rho" %in% names(a$priors)) {
       values <- a$draws[, "rho", drop = FALSE]
       blocks$rho <- list(values = values, labels = "rho",
-                         event = a$events[, "rho"], section = "common", role = "correlation")
+                         event = .cluster_allocation_event(a), section = "common", role = "correlation")
     }
   } else if (!is.null(a$component_scale)) {
     if (isTRUE(a$component_scale$explicit)) {
@@ -355,8 +368,7 @@
         } else if (length(plan$axis_ids)) {
           # Independent axis SDs: show each axis tau(c) + correlations
           sd_lbls <- paste0(pref, "tau(", .sd_labels(plan), ")")
-          cor_pat <- if (nzchar(pref)) paste0("^", gsub("([.|()\\^{}+$*?\\[\\]\\\\])", "\\\\\\1", pref), "rho($|[(])") else "^rho($|[(])"
-          cor_lbls <- grep(cor_pat, all_lbls, value = TRUE)
+          cor_lbls <- .owned_labels(all_lbls, pref, "^rho($|[(])", owners)
           # SDs and correlations without a common unit are left out, and the overall ones stand for them.
           total <- if (!all(sd_lbls %in% all_lbls)) utils::head(intersect(paste0(pref, c("tau", "tau_common")), all_lbls), 1L)
           if (length(plan$units)) {
@@ -401,7 +413,7 @@
               pref <- if (length(a$mv$blocks) > 1L) paste0(pub_bk, ": ") else ""
               sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = TRUE)
               if (length(sel)) {
-                is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd") %in% c("share", "correlation"), logical(1L))
+                is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd", owners) %in% c("share", "correlation"), logical(1L))
                 if (any(!is_ratio)) {
                   blocks[[root$id]] <- list(values = coordinates[, sel[!is_ratio], drop = FALSE], labels = sel[!is_ratio],
                                             event = a$events[, root$id],
@@ -483,7 +495,7 @@
             pref <- if (length(a$mv$blocks) > 1L) paste0(pub_bk, ": ") else ""
             sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = FALSE)
             if (length(sel)) {
-              is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd") %in% c("share", "correlation"), logical(1L))
+              is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd", owners) %in% c("share", "correlation"), logical(1L))
               if (any(!is_ratio)) {
                 blocks[[paste0("block:", bk)]] <- list(
                   values = coordinates[, sel[!is_ratio], drop = FALSE], labels = sel[!is_ratio],
@@ -510,7 +522,7 @@
         if (length(extra)) {
           blocks$derived_random <- list(
             values = coordinates[, extra, drop = FALSE], labels = extra,
-            event = .heterogeneity_event(a), section = "common", variance = TRUE, role = "sd"
+            section = "common", variance = TRUE, role = "sd"
           )
         }
       }
@@ -535,7 +547,7 @@
         sel <- .compact_plan_columns(a, plan, all_lbls, prefix = "", include_anchor = is.null(a$scale))
         if (length(sel)) {
           blk_key <- if (is.null(a$scale)) "tau" else "random_structure"
-          is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd") %in% c("share", "correlation"), logical(1L))
+          is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd", owners) %in% c("share", "correlation"), logical(1L))
           ratio_ev <- if (length(plan$axis_ids)) het_ev else .tau_positive_event(a)
           if (any(!is_ratio)) {
             blocks[[blk_key]] <- list(values = coordinates[, sel[!is_ratio], drop = FALSE], labels = sel[!is_ratio],
@@ -550,16 +562,16 @@
           extra <- setdiff(grep("^(tau|rho|rho_total)($|[(])", all_lbls, value = TRUE), sel)
           if (length(extra)) {
             blocks$derived_random <- list(values = coordinates[, extra, drop = FALSE], labels = extra,
-                                          event = het_ev, section = "common", variance = TRUE, role = "sd")
+                                          section = "common", variance = TRUE, role = "sd")
           }
         }
       }
     } else if (.is_auto_nested_multiform(a)) {
-      owners <- a$mv$component_plan$owners
+      formulas <- a$mv$component_plan$owners
       top_labels <- .canonical_parent_names(a$mv)
       variances <- .block_variances(a, .prediction_scales(a))
       form_var <- do.call(cbind, lapply(seq_along(top_labels), function(f) {
-        rowSums(variances[, owners == f, drop = FALSE])
+        rowSums(variances[, formulas == f, drop = FALSE])
       }))
       alloc_top <- .allocation_measures(a, form_var, top_labels)
       if (is.null(a$scale)) {
@@ -570,13 +582,13 @@
         col_f <- paste0("tau2_prop(", top_labels[f], ")")
         blocks[[paste0("share:", top_labels[f])]] <- list(
           values = matrix(alloc_top[[col_f]], ncol = 1L, dimnames = list(NULL, col_f)),
-          labels = col_f, event = .share_active(a, keys[owners == f], keys),
+          labels = col_f, event = .share_active(a, keys[formulas == f], keys),
           section = "common", variance = TRUE, role = "share",
-          gated_split = .share_has_competing_gate(a, keys[owners == f], keys)
+          gated_split = .share_has_competing_gate(a, keys[formulas == f], keys)
         )
       }
       for (f in seq_along(top_labels)) {
-        sub_idx <- which(owners == f)
+        sub_idx <- which(formulas == f)
         if (length(sub_idx) <= 1L) next
         sub_pub <- .nested_leaf_labels(a$mv, sub_idx, top_labels[f], public = TRUE)
         sub_alloc <- .allocation_measures(a, variances[, sub_idx, drop = FALSE], sub_pub)
@@ -607,7 +619,7 @@
         heterogeneous <- length(.sd_labels(plan)) > 1L && plan$type %in% c("us", "diag", "hcs", "har")
         sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = heterogeneous)
         if (length(sel)) {
-          is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd") %in% c("share", "correlation"), logical(1L))
+          is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd", owners) %in% c("share", "correlation"), logical(1L))
           blk_ev <- .block_active(a, keys[j])
           if (any(!is_ratio)) {
             blocks[[paste0("block:", keys[j])]] <- list(
@@ -638,7 +650,7 @@
         extra <- setdiff(intersect(cand_extra, all_lbls), existing_lbls)
         if (length(extra)) {
           blocks$derived_random <- list(values = coordinates[, extra, drop = FALSE], labels = extra,
-                                        event = het_ev, section = "common", variance = TRUE, role = "sd")
+                                        section = "common", variance = TRUE, role = "sd")
         }
       }
     } else {
@@ -668,7 +680,7 @@
         # report only study: rho. For mixed us/diag/hcs/har + intercept, report study: tau_common + split + rho.
         sel <- .compact_plan_columns(a, plan, all_lbls, prefix = pref, include_anchor = heterogeneous)
         if (length(sel)) {
-          is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd") %in% c("share", "correlation"), logical(1L))
+          is_ratio <- vapply(sel, function(lbl) .infer_param_role(lbl, "sd", owners) %in% c("share", "correlation"), logical(1L))
           blk_ev <- .block_active(a, keys[j])
           if (any(!is_ratio)) {
             blocks[[paste0("block:", keys[j])]] <- list(
@@ -699,7 +711,7 @@
         extra <- setdiff(intersect(cand_extra, all_lbls), existing_lbls)
         if (length(extra)) {
           blocks$derived_random <- list(values = coordinates[, extra, drop = FALSE], labels = extra,
-                                        event = het_ev, section = "common", variance = TRUE, role = "sd")
+                                        section = "common", variance = TRUE, role = "sd")
         }
       }
     }
@@ -752,11 +764,11 @@ coef.brma <- function(object, ...) {
     if (term %in% names(a$fit$model$gates) && !term %in% names(a$mv$gate_labels)) {
       if (term %in% comp_root_ids) {
         r_idx <- match(term, comp_root_ids)
-        result[paste0("tau(", .scale_root_label(a, a$component_scale$roots[[r_idx]]), ") (inclusion)")] <- mean(block$event)
+        result[paste0("tau(", .scale_root_label(a, a$component_scale$roots[[r_idx]]), ") (inclusion)")] <- mean(a$events[, term])
       } else {
         name <- if (block$section == "scale") .scale_key_label(a, term) else
           if (!a$has_mods && term == "intercept") "mu" else term
-        result[paste0(prefix, name, " (inclusion)")] <- mean(block$event)
+        result[paste0(prefix, name, " (inclusion)")] <- mean(a$events[, term])
       }
     }
     if (block$section == "bias" && a$averaged && !bias_added &&
@@ -772,8 +784,9 @@ coef.brma <- function(object, ...) {
   result
 }
 
-.infer_param_role <- function(label, fallback = "estimate") {
-  base <- sub("^[^()]+: ", "", as.character(label))
+# `owners` are the names of random effects, which can look like a quantity
+.infer_param_role <- function(label, fallback = "estimate", owners = character()) {
+  base <- .format_parameter_ref(.parse_parameter_ref(as.character(label), blocks = owners), include_owner = FALSE)
   if (startsWith(base, "tau2_prop(")) return("share")
   if (startsWith(base, "tau2_mult(") || startsWith(base, "tau_mult(")) return("multiplier")
   if (startsWith(base, "rho") || identical(base, "rho")) return("correlation")
@@ -784,7 +797,7 @@ coef.brma <- function(object, ...) {
 }
 
 .estimate_bt_table <- function(blocks, probs, chain, condition, diagnostics, title,
-                               id, component, footnotes = character(0)) {
+                               id, component, footnotes = character(0), owners = character()) {
   if (!length(blocks)) return(NULL)
   labels <- unlist(lapply(blocks, function(b) b$labels), use.names = FALSE)
   if (anyDuplicated(labels)) .invalid("Several reported coefficients have the same display label.")
@@ -820,7 +833,7 @@ coef.brma <- function(object, ...) {
       decl_role <- if (is.null(block$role)) "estimate" else block$role
       use_infer <- identical(block$section, "common") || identical(block$section, "bias") ||
         isTRUE(block$variance) || (identical(block$section, "scale") && identical(block$term, "intercept"))
-      roles <- c(roles, if (use_infer) .infer_param_role(block$labels[i], decl_role) else decl_role)
+      roles <- c(roles, if (use_infer) .infer_param_role(block$labels[i], decl_role, owners) else decl_role)
       terms_v <- c(terms_v, if (is.null(block$term)) NA_character_ else as.character(block$term))
     }
     if (!is.null(block$axes) && nrow(block$axes)) {
@@ -847,7 +860,7 @@ coef.brma <- function(object, ...) {
       if (any(partial)) {
         for (k in which(partial)) {
           lbl_k <- block$labels[k]
-          r_k <- .infer_param_role(lbl_k, if (is.null(block$role)) "estimate" else block$role)
+          r_k <- .infer_param_role(lbl_k, if (is.null(block$role)) "estimate" else block$role, owners)
           pop_desc <- if (identical(r_k, "share")) {
             "draws with positive total heterogeneity."
           } else if (identical(r_k, "correlation")) {
@@ -1155,7 +1168,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
   build_section <- function(section, title, id, comp, given = FALSE, footnotes = character(0)) {
     if (given && !conditional) return(NULL)
     keep <- vapply(blocks, function(b) identical(b$section, section), logical(1L))
-    .estimate_bt_table(blocks[keep], probs, a$chain, given, diagnostics, title, id, comp, footnotes = footnotes)
+    .estimate_bt_table(blocks[keep], probs, a$chain, given, diagnostics, title, id, comp, footnotes = footnotes, owners = .random_owners(a))
   }
 
   build_scale_tables <- function(given = FALSE) {
@@ -1172,7 +1185,7 @@ summary.brma <- function(object, probs = c(0.025, 0.5, 0.975), include_mcmc_diag
       ttl <- if (is.null(tgt) || !nzchar(tgt)) "Scale" else paste0("Scale ", tgt)
       fn <- if (is.null(tgt) || !nzchar(tgt)) scale_note_plain else scale_note_target
       tbl_id <- if (given) paste0("conditional ", sid) else sid
-      out[[tbl_id]] <- .estimate_bt_table(sub, probs, a$chain, given, diagnostics, ttl, tbl_id, tbl_id, footnotes = fn)
+      out[[tbl_id]] <- .estimate_bt_table(sub, probs, a$chain, given, diagnostics, ttl, tbl_id, tbl_id, footnotes = fn, owners = .random_owners(a))
     }
     out
   }
@@ -1645,6 +1658,10 @@ print.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
 }
 
 
+.intercept_sd_range <- function() {
+  .invalid("The SD at the scale intercept is beyond the representable range. Center the predictors of 'scale' or use standardized_coefficients = TRUE.")
+}
+
 .scale_coordinates <- function(a, standardized) {
   design <- a$scale
   ids <- design$ids
@@ -1654,7 +1671,8 @@ print.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
   sd <- Z[, 1L]
   Z[,1L] <- 0
   if (!standardized) Z <- Z %*% t(bt_basis(design))
-  Z[,1L] <- sd * exp(Z[,1L])
+  Z[,1L] <- ifelse(sd == 0, 0, exp(log(sd) + Z[,1L]))
+  if (any(!is.finite(Z))) .intercept_sd_range()
   colnames(Z) <- ids
   Z
 }

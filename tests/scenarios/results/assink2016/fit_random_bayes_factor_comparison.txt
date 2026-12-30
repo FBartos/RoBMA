@@ -1,4 +1,4 @@
-  hypothesis    density_BF density_error_percent    marglik_BF
-1   rho != 0  8.311102e+00              5.418609  8.155000e+00
-2   rho != 1  3.025638e+97             23.422161  1.668484e+97
-3   tau != 0 3.324737e+107             16.394039 1.890892e+107
+  hypothesis   density_BF density_error_percent    marglik_BF
+1   rho != 0  8.26177e+00              5.149232  8.194908e+00
+2   rho != 1  2.41722e+97             25.703224  1.676649e+97
+3   tau != 0 1.90953e+107             31.858606 1.900145e+107
