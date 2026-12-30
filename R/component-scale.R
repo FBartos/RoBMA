@@ -460,7 +460,7 @@
     }
     Z[sd == 0, 1L] <- 0
     Z[, 1L] <- sd * exp(Z[, 1L])
-    if (any(!is.finite(Z))) .invalid("Request standardized component scales at the fitted reference.")
+    if (any(!is.finite(Z))) .intercept_sd_range()
     for (term in unique(d$terms)) {
       key <- if (term == "intercept") root$id else paste0(root$prefix, term)
       W <- .term_matrix(a, term, standardized = TRUE, d = d)

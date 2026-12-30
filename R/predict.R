@@ -1397,6 +1397,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     colnames(coefficients) <- c(root, slopes)
     sd <- a$draws[, root]
     logs[[root]] <<- log(sd) + coefficients[, 1L]
+    # The SDs and variances of formula random effects are not logarithms.
+    if (length(a$mv$blocks) && any(2 * logs[[root]] > log(.Machine$double.xmax))) .intercept_sd_range()
     coefficients[, 1L] <- ifelse(sd == 0, 0, exp(logs[[root]]))
     replace(coefficients)
   }
@@ -1413,8 +1415,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   events <- list()
   groups <- a$fit$model$groups
   scale_ids <- c(a$scale$ids[-1L], unlist(lapply(a$component_scale$roots, function(root) c(root$id, root$ids)), use.names = FALSE))
-  if (is.null(a$component_scale)) scale_ids <- c(scale_ids, "tau")
   for (id in intersect(c(a$design$ids, scale_ids), names(groups))) events[[id]] <- a$events[, groups[[id]]]
+  if (is.null(a$component_scale)) events$tau <- if (is.null(a$mv$structure)) a$events[, "tau"] else .heterogeneity_event(a)
   if (is.null(a$mv) && !is.null(a$cluster)) events$rho <- .cluster_allocation_event(a)
   if (!is.null(a$bias)) {
     branch <- a$bias$kind[a$draws[, "bias_indicator"]]
@@ -1426,7 +1428,7 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
 
 # The events of the reported random effects: those of the table, and for a
 # quantity that the table leaves out those of its plot and test. A variance has
-# the event of its SD, and a multiplier the one that the table gives it.
+# the event of its SD, and a multiplier, as in the table, that of its block.
 .random_draw_events <- function(object, a, labels, standardized) {
   known <- list()
   for (block in .summary_blocks(object, a, standardized)) {
@@ -1435,7 +1437,13 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   shared <- list()
   for (label in labels) {
     if (label %in% names(known)) next
-    sd <- sub("(^|: )tau2?(_mult)?(?=$|[(]|_common$|_total$)", "\\1tau", label, perl = TRUE)
+    if (identical(.infer_param_role(label), "multiplier")) {
+      block <- .block_label(a, .plot_random_name(a, label))
+      known[[label]] <- if (is.null(block)) .heterogeneity_event(a) else
+        if (is.null(a$component_scale)) .block_active(a, block$key) else a$events[, .scale_event(a, block$key)]
+      next
+    }
+    sd <- sub("(^|: )tau2(?=$|[(]|_common$|_total$)", "\\1tau", label, perl = TRUE)
     if (sd %in% names(known)) {
       known[[label]] <- known[[sd]]
       next
@@ -1471,7 +1479,6 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     }
     logs <- if (isTRUE(row$log_sd)) scaled$logs[[row$key]]
     x <- if (is.null(logs)) scaled$draws[, row$key] else logs
-    if (any(x == Inf, na.rm = TRUE)) .intercept_sd_range()
     if (conditional && !isTRUE(row$auxiliary)) {
       x <- given(x, if (is.null(row$term)) events[[row$key]] else a$events[, row$term])
     }

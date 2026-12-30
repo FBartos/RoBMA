@@ -187,6 +187,8 @@ test_that("posterior draws have the scale and the conditioning of the summary", 
         # the coefficients of continuous predictors have longer names
         continuous <- match(paste0(if (identical(block$section, "scale")) "log_tau_" else "mu_", block$labels), colnames(draws))
         columns[is.na(columns)] <- continuous[is.na(columns)]
+        weights <- startsWith(block$labels, "omega[")
+        columns[weights] <- match(sprintf("omega[%d]", seq_len(sum(weights))), colnames(draws))
         for (j in which(!is.na(columns))) {
           expected <- as.numeric(block$values[, j])
           if (conditional) expected[!block$event] <- NA
@@ -270,6 +272,7 @@ test_that("conditional draws use the inclusion of their own component", {
   d <- data.frame(study = rep(1:10, each = 3), row = 1:30, x = runif(30, 1, 4), f = factor(rep(letters[1:3], 10)),
                   g = factor(rep(c("u", "v", "w"), each = 10)), year = 2000 + rep(1:15, 2), vi = .03)
   d$yi <- .1 * d$x + rnorm(30, 0, .2)
+  d$z <- runif(30, 1, 3)
   settings <- list(yi = quote(yi), data = d, measure = "SMD", sample = 300L, chains = 2L, adapt = 500L, burnin = 100L,
                    seed = 3L, silent = TRUE, convergence_checks = NULL)
   univariate <- function(fun, ...) do.call(fun, c(list(...), list(vi = quote(vi)), settings))
@@ -303,9 +306,9 @@ test_that("conditional draws use the inclusion of their own component", {
   agree(separate, draws, c("tau(study)", "tau(row)", "tau2(row)", "tau2_prop(study)"))
 
   component <- multivariate(random = list(study = ~ us(1 + x | study), row = ~ 1 | row), scale = list(study = ~ x))
-  draws <- conditional(component)
+  draws <- conditional(component, include_auxiliary = TRUE)
   gates <- unname(draws[, c("tau_study_indicator", "tau_row_indicator")] == 2)
-  for (name in c("tau_study", "tau(study)", "study: tau(x)")) expect_identical(kept(draws[, name]), gates[, 1])
+  for (name in c("tau_study", "tau(study)", "study: tau(x)", "study: tau_mult(x)", "study: tau2_mult(x)")) expect_identical(kept(draws[, name]), gates[, 1])
   expect_identical(kept(draws[, "tau(row)"]), gates[, 2])
   expect_identical(kept(draws[, "tau2_prop(study)"]), gates[, 1] & gates[, 2])
   draws <- conditional(component, standardized_coefficients = TRUE)
@@ -326,6 +329,17 @@ test_that("conditional draws use the inclusion of their own component", {
   # heterogeneity fixed at zero has no inclusion
   none <- univariate(BMA, mods = ~ x, prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL)
   expect_true(all(conditional(none)[, "tau"] == 0))
+  none <- multivariate(random = ~ cs(f | study), prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL)
+  expect_true(all(is.na(conditional(none, include_auxiliary = TRUE)[, c("tau", "tau2", "tau(f[a])")])))
+
+  # multipliers of coefficients without a common unit
+  units <- multivariate(random = ~ diag(0 + poly(x, 2, raw = TRUE):f + poly(z, 2, raw = TRUE):f | study), mods = ~ f,
+                        set_contrast_factor_predictors = "meandif")
+  draws <- conditional(units, include_auxiliary = TRUE)
+  names <- grep("_mult(", colnames(draws), fixed = TRUE, value = TRUE)
+  expect_length(names, 4L)
+  expect_false(any(sub("_mult", "", names) %in% colnames(draws)))
+  for (name in names) expect_identical(kept(draws[, name]), unname(draws[, "tau_indicator"] == 2), info = name)
 
   # terms with one ordered allocation keep their own inclusion
   shared <- suppressWarnings(univariate(BMA, mods = ~ f * x, prior_mods = list(
@@ -343,6 +357,11 @@ test_that("conditional draws use the inclusion of their own component", {
   basis <- bt_basis(a$scale)
   expect_equal(unname(unclass(as_draws_matrix(years))[, "log_tau_intercept"]),
                unname(log(a$draws[, "tau"]) + a$draws[, a$scale$ids[2L]] * basis[1L, 2L]))
+  far <- multivariate(random = ~ 1 | study, scale = ~ year, prior_scale = list(year = prior("point", list(-4))), prior_heterogeneity_null = NULL)
+  for (output in list(as_draws_matrix, summary)) {
+    expect_error(output(far), "Center the predictors of 'scale'", class = "RoBMA_input_error")
+  }
+  expect_false(anyNA(as_draws_matrix(far, standardized_coefficients = TRUE)[, "tau"]))
   far <- list(scale = a$scale, draws = a$draws)
   far$draws[, a$scale$ids[2L]] <- -6
   expect_error(.scale_coordinates(far, FALSE), "Center the predictors of 'scale'", class = "RoBMA_input_error")
