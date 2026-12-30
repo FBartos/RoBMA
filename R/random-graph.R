@@ -20,7 +20,7 @@
   setNames(controls, keys)
 }
 
-# See §.random_graph()§ for equivalent block representations.
+# See `.random_graph()` for equivalent block representations.
 .random_backend <- function(spec) {
   mv <- spec$mv
   if (!length(mv$blocks)) return(NULL)
@@ -70,7 +70,7 @@
 # In a centered chart the latent density at its mean grows as the
 # scale approaches zero. Start a directly sampled SD in the interior
 # of its prior before the first latent update. Extensions use saved state.
-# See §.random_graph()§ for centered SD initialization.
+# See `.random_graph()` for centered SD initialization.
 .centered_starts <- function(spec) {
   starts <- list()
   add_start <- function(id) {
@@ -92,14 +92,14 @@
   starts
 }
 
-# See §.random_graph()§ for the child to parent map.
+# See `.random_graph()` for the child to parent map.
 .random_group_nesting <- function(child_group, n_child, parent_group) {
   parent_of <- lapply(split(parent_group, factor(child_group, levels = seq_len(n_child))), unique)
   if (any(lengths(parent_of) != 1L)) return(NULL)
   as.integer(unlist(parent_of, use.names = FALSE))
 }
 
-# See §.random_graph()§ for the fixed design decomposition.
+# See `.random_graph()` for the fixed design decomposition.
 .random_mean_constant_map <- function(Z, X) {
   A <- qr.coef(qr(Z), X)
   A[is.na(A)] <- 0
@@ -111,7 +111,7 @@
   list(map = A, residual = residual, in_span = apply(abs(residual), 2L, max) <= 1e-9 * scale)
 }
 
-# See §.random_graph()§ for group-constant terms.
+# See `.random_graph()` for group-constant terms.
 .random_mean_group_values <- function(X, group, n_groups) {
   rows <- split(seq_len(nrow(X)), factor(group, levels = seq_len(n_groups)))
   if (any(lengths(rows) == 0L)) return(NULL)
@@ -124,7 +124,7 @@
   X[vapply(rows, `[[`, integer(1), 1L), , drop = FALSE]
 }
 
-# See §.random_graph()§ for linear combinations in the latent mean.
+# See `.random_graph()` for linear combinations in the latent mean.
 .random_weighted_sum <- function(weights, expressions) {
   parts <- character()
   for (j in seq_along(weights)) {
@@ -147,7 +147,7 @@
   out
 }
 
-# See §.random_graph()§ for prior multipliers in the fixed predictor.
+# See `.random_graph()` for prior multipliers in the fixed predictor.
 .random_fixed_contributions <- function(a) {
   ids <- a$design$ids
   nodes <- paste0("coefficient", seq_along(ids))
@@ -710,7 +710,7 @@
 # Integrated sources have no latent coordinate to translate. For a retained
 # membership intercept, translate the sampled Gaussian, then recover the
 # standard-normal innovation consumed by every existing likelihood path.
-# See §.selection_coordinates()§ for admissible retained intercepts.
+# See `.selection_coordinates()` for admissible retained intercepts.
 .selection_backend <- function(a, controls) {
   s <- a$selection
   if (is.null(s)) .invalid("A retained random sampling request needs an explicit selection plan.")

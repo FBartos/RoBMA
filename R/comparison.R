@@ -5,7 +5,7 @@ add_waic <- function(object, ...) UseMethod("add_waic")
 check_loo <- function(object, ...) UseMethod("check_loo")
 loo_weights <- function(object, ...) UseMethod("loo_weights")
 
-# See §.score_target()§ for observation identity.
+# See `.score_target()` for observation identity.
 .outcome_id <- function(a) {
   observed <- if (is.null(a$counts)) {
     list(y = as.numeric(a$y), se = as.numeric(a$se))
@@ -29,7 +29,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 # Record the declared source and its grouping in observation order. The
 # independent product kernel and a joint event can retain the same source
 # even though one of them does not require an explicit selection plan.
-# See §.score_target()§ for retained source membership.
+# See `.score_target()` for retained source membership.
 .retained_memberships <- function(a, context) {
   if (!is.null(a$selection)) {
     roles <- a$selection$source_roles
@@ -227,7 +227,7 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   structure(result, dims = dim(values), class = c("psis_loo", "importance_sampling_loo", "loo"))
 }
 
-# See §.psis_result()§ for LOO and WAIC.
+# See `.psis_result()` for LOO and WAIC.
 .score <- function(object, unit, method, controls = list(), cache = FALSE) {
   a <- .analysis(object)
   unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
@@ -263,33 +263,33 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
   .with_result(object, name, result)
 }
 
-# See §.psis_result()§.
+# See `.psis_result()`.
 add_loo.brma <- function(object, unit = "estimate", r_eff = NULL, parallel = FALSE, ...) {
   .analysis(object)
   .no_dots(...)
   .score(object, unit, "loo", list(r_eff = r_eff, parallel = parallel), cache = TRUE)
 }
 
-# See §.psis_result()§ for WAIC.
+# See `.psis_result()` for WAIC.
 add_waic.brma <- function(object, unit = "estimate", ...) {
   .analysis(object)
   .no_dots(...)
   .score(object, unit, "waic", cache = TRUE)
 }
 
-# See §.psis_result()§.
+# See `.psis_result()`.
 loo.brma <- function(x, unit = "estimate", ...) {
   .score(x, unit, "loo", list(...))
 }
 
-# See §.psis_result()§ for WAIC.
+# See `.psis_result()` for WAIC.
 waic.brma <- function(x, unit = "estimate", ...) {
   .analysis(x)
   .no_dots(...)
   .score(x, unit, "waic")
 }
 
-# See §.psis_result()§ for normalized draw weights.
+# See `.psis_result()` for normalized draw weights.
 loo_weights.brma <- function(object, unit = "estimate", ...) {
   .analysis(object)
   .no_dots(...)
@@ -300,7 +300,7 @@ loo_weights.brma <- function(object, unit = "estimate", ...) {
   stats::weights(psis, log = FALSE, normalize = TRUE)
 }
 
-# See §.psis_result()§ for the Pareto threshold.
+# See `.psis_result()` for the Pareto threshold.
 check_loo.brma <- function(object, unit = "estimate", ...) {
   .analysis(object)
   .no_dots(...)
@@ -317,7 +317,7 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
   invisible(NULL)
 }
 
-# See §.score_target()§ for comparability.
+# See `.score_target()` for comparability.
 .comparable_scores <- function(models, unit) {
   unit <- .postfit_choice(unit, c("estimate", "cluster"), "unit")
   if (length(models) < 2L) .invalid("Supply at least two models for comparison.")
@@ -349,13 +349,13 @@ check_loo.brma <- function(object, unit = "estimate", ...) {
   scores
 }
 
-# See §.score_target()§ for paired score comparisons.
+# See `.score_target()` for paired score comparisons.
 loo_compare.brma <- function(x, ..., unit = "estimate") {
   .analysis(x)
   loo::loo_compare(.comparable_scores(c(list(x), list(...)), unit))
 }
 
-# See §.score_target()§ for paired score comparisons.
+# See `.score_target()` for paired score comparisons.
 loo_compare.RoBMA_loo <- function(x, ..., unit = "estimate") {
   target <- attr(x, "RoBMA_target", exact = TRUE)
   if (missing(unit) && !is.null(target)) {
@@ -439,19 +439,19 @@ loo_model_weights.brma <- function(
   setNames(weights, make.unique(labels))
 }
 
-# See §.score_target()§ for the retained observation count.
+# See `.score_target()` for the retained observation count.
 .observation_count <- function(a) {
   if (is.null(a$counts)) length(a$y) else nrow(a$counts)
 }
 
-# See §.score_target()§ for the retained observation count.
+# See `.score_target()` for the retained observation count.
 nobs.brma <- function(object, ...) {
   a <- .analysis(object)
   .no_dots(...)
   .observation_count(a)
 }
 
-# See §.score_target()§ for the pointwise matrix.
+# See `.score_target()` for the pointwise matrix.
 logLik.brma <- function(object, unit = "estimate", ...) {
   values <- log_lik(object, unit = unit, ...)
   class(values) <- c("logLik.brma", class(values))
@@ -476,7 +476,7 @@ BIC.brma <- function(object, ...) {
 # Model odds compare the same observations under independent model fits.
 # A repeated bridge retains every paired estimate, separate from the
 # difference of the two per-model medians.
-# See §bf.brma()§ for joint evidence inputs.
+# See `bf.brma()` for joint evidence inputs.
 .evidence_values <- function(models) {
   analyses <- lapply(models, .analysis)
   if (length(unique(vapply(analyses, .outcome_id, ""))) != 1L) {
@@ -571,7 +571,7 @@ as.data.frame.bf.brma <- function(x, row.names = NULL, optional = FALSE, ...) {
   NextMethod("as.data.frame")
 }
 
-# See §bf.brma()§ for normalization of model probabilities.
+# See `bf.brma()` for normalization of model probabilities.
 post_prob.brma <- function(x, ..., prior_prob = NULL, model_names = NULL) {
   .analysis(x)
   models <- c(list(x), list(...))

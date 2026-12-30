@@ -1,7 +1,7 @@
 # Resolve units from the stored term layout. Within an interaction the
 # nonexchangeable partner coefficients index separate SDs. All contrasts
 # of the centered factors sharing that partner form one isotropic unit.
-# See §.unit_correlation()§ for the isotropic units and cell contrasts.
+# See `.unit_correlation()` for the isotropic units and cell contrasts.
 .factor_units <- function(d, kind) {
   if (is.null(d) || !kind %in% c("diag", "us")) return(list())
   units <- list()
@@ -88,7 +88,7 @@
 
 # A correlation with an exchangeable unit is meaningful for a level
 # deviation or for the whole subspace, never for a chosen basis vector.
-# See §.unit_correlation()§ for signed and total pairs.
+# See `.unit_correlation()` for signed and total pairs.
 .exchangeable_pairs <- function(plan) {
   if (!length(plan$units) || plan$type!="us" || length(.sd_labels(plan))<2L) return(list())
   columns <- .sd_columns(plan)
@@ -267,7 +267,7 @@
   list(law=prior("beta",as.list(rep(eta+(p-2)/2,2L))),shift= -1,slope=2,total=FALSE)
 }
 
-# See §.unit_law()§ for the mapped prior.
+# See `.unit_law()` for the mapped prior.
 .unit_prior <- function(plan,label,standardized) {
   info <- .unit_law(plan,label,standardized)
   if (info$total) return(.mapped_prior(info$law,"sqrt"))
@@ -275,7 +275,7 @@
   .mapped_prior(info$law, "affine", info$slope, info$shift)
 }
 
-# See §.unit_law()§ for the corresponding posterior population.
+# See `.unit_law()` for the corresponding posterior population.
 .unit_target <- function(a, plan, field, name, standardized, block=1L) {
   info <- .unit_law(plan,field,standardized)
   values <- if (!is.null(a$draws)) {
@@ -292,7 +292,7 @@
        power=1L, offset=0)
 }
 
-# See §.unit_law()§ for tail probabilities and the density Jacobian.
+# See `.unit_law()` for tail probabilities and the density Jacobian.
 .unit_probability <- function(info, at) {
   if (!info$total) return(BayesTools::bt_law_probability(info$law, at, info$slope, info$shift))
   if (at<0) return(list(density=0,below=0,above=1,atom=0))

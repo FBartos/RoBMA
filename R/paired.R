@@ -51,7 +51,7 @@
 }
 .paired_rules <- lapply(c(9L, 15L, 25L, 41L, 67L, 105L), .hermite_rule)
 
-# See §.pair_marginal()§ for estimate deletion.
+# See `.pair_marginal()` for estimate deletion.
 .count_scores <- function(a) {
   tau <- .tau_draws(a)
   location <- .cluster_location(a,a$draws,.location(a),tau)
@@ -135,7 +135,7 @@
     reason = reason, observation = j, draw = draw, nuisance_changes = changes))
 }
 
-# See §.midpoint_rule()§ for the probability transform.
+# See `.midpoint_rule()` for the probability transform.
 .midpoint_nodes <- function(law, rule, bin, endpoints) {
   u <- rule$probability
   w <- rule$weight
@@ -151,7 +151,7 @@
 # The native one-dimensional rule integrates the shared Normal effect
 # conditionally at every midpoint. Integrate both powered arm likelihoods
 # together before averaging over the (unpowered) midpoint prior.
-# See §.midpoint_rule()§ for the weighted sum.
+# See `.midpoint_rule()` for the weighted sum.
 .midpoint_average <- function(mu, sigma, row, nodes, bin) {
   total <- matrix(-Inf, length(mu), 1L)
   for (i in seq_along(nodes$node)) {
@@ -168,7 +168,7 @@
   as.numeric(total)
 }
 
-# See §.midpoint_rule()§ for refinement.
+# See `.midpoint_rule()` for refinement.
 .midpoint_grid <- function(law, bin, location, within, input, rules = .midpoint_rules) {
   result <- matrix(NA_real_, nrow(location), ncol(location))
   rows <- seq_len(nrow(location))

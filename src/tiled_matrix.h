@@ -34,7 +34,7 @@ struct Matrix {
 };
 
 // out[r + 4c] = sum over k < n of a[r + 4k] b[c + 4k]
-// See §cholesky()§ for the panel cross-product.
+// See `cholesky()` for the panel cross-product.
 inline void product(std::size_t n, const double* a, const double* b, double* out) {
   Pair s[8] = {};
   Pair s0 = s[0], s1 = s[1], s2 = s[2], s3 = s[3], s4 = s[4], s5 = s[5], s6 = s[6], s7 = s[7];
@@ -51,7 +51,7 @@ inline void product(std::size_t n, const double* a, const double* b, double* out
 }
 
 // t = t d'^-1 for a lower triangular tile d, given the inverses of its diagonal
-// See §cholesky()§ for the off-diagonal update.
+// See `cholesky()` for the off-diagonal update.
 inline void solve_tile(const double* d, const double* inverse, double* t) {
   for (int half = 0; half < 4; half += 2) {
     Pair column[4];
@@ -142,7 +142,7 @@ inline bool cholesky(Matrix& L, double& logdet) {
 }
 
 // u = L^-1 u. Returns the sum of squares of the result.
-// See §cholesky()§ for the squared norm used by the grouped likelihood.
+// See `cholesky()` for the squared norm used by the grouped likelihood.
 inline double solve(const Matrix& L, double* u) {
   double total = 0.0;
   for (std::size_t i = 0; i < L.panels; ++i) {

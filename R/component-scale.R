@@ -9,7 +9,7 @@
        target = target, targeted = !is.null(target))
 }
 
-# See §.component_scales()§ for ownership of the SD predictors.
+# See `.component_scales()` for ownership of the SD predictors.
 .component_scale_components <- function(mv, formula, averaged) {
   blocks <- names(mv$blocks)
   if (!length(blocks)) .invalid("A component scale needs a random formula.")
@@ -80,7 +80,7 @@
 # Reuse the coefficient covariance declared by each block. A common
 # allocation across distinct SD roots no longer exists. Within one root,
 # a variance split acts once: on the JAGS kernel, or on the R block SD.
-# See §.component_scales()§ for the two equivalent placements of the variance share.
+# See `.component_scales()` for the two equivalent placements of the variance share.
 .component_scale_kernels <- function(mv, roots, block_root) {
   blocks <- names(mv$blocks)
   previous <- mv$component_plan
@@ -142,7 +142,7 @@
 # An explicit block SD replaces the inherited default, including one
 # inherited through covariance. A local covariance is itself a complete
 # replacement of the default covariance, irrespective of its SD field.
-# See §.explicit_scale_plan()§ for prior inheritance.
+# See `.explicit_scale_plan()` for prior inheritance.
 .explicit_sd_laws <- function(mv) {
   settings <- mv$settings
   if (!inherits(settings, "bt_random") || length(settings$allocation) && is.null(mv$roots)) {
@@ -223,7 +223,7 @@
 
 # The SD laws of the coefficients of a block. A term with several columns, such
 # as a factor, has the same law for each of them that does not have its own.
-# See §.explicit_scale_plan()§ for the laws of individual SD units.
+# See `.explicit_scale_plan()` for the laws of individual SD units.
 .coefficient_laws <- function(shape, law, axes, key) {
   labels <- .sd_labels(shape)
   terms <- if (shape$type %in% c("hcs", "har")) rep(sub("\\[.*$", "", labels[1L]), length(labels)) else
@@ -341,7 +341,7 @@
        explicit = TRUE, mv = mv)
 }
 
-# See §.component_scales()§ for the log-SD regressions and their gates.
+# See `.component_scales()` for the log-SD regressions and their gates.
 .component_scale_plan <- function(mv, formula, data, get_arg, standardize, contrast, averaged,
                                   multiplier, base_sd, base_null, frames) {
   ownership <- .component_scale_components(mv, formula, averaged)
@@ -690,7 +690,7 @@
 # Every axis has an independent SD with its own law. Use the
 # RMS only as a derived unit for presenting the coefficient covariance.
 # The zero vector has zero covariance and no defined variance proportions.
-# See §.explicit_scale_plan()§ for RMS normalization of independent SD units.
+# See `.explicit_scale_plan()` for RMS normalization of independent SD units.
 .independent_axis_plan <- function(shape, laws, owner) {
   p <- length(.sd_labels(shape))
   ids <- paste0("axisSD",owner,"x",seq_len(p))

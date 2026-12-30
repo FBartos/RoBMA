@@ -31,7 +31,7 @@ vif.default <- function(object, ...) {
   }
 }
 
-# See §.gls_geometry()§ and §.vif_draws()§ for averages over the selected draws.
+# See `.gls_geometry()` and `.vif_draws()` for averages over the selected draws.
 .diagnostic_rows <- function(a, max_samples, known_only = FALSE) {
   if (!is.numeric(max_samples) || length(max_samples) != 1L || is.na(max_samples) ||
       max_samples < 1 || max_samples != floor(max_samples)) {
@@ -46,7 +46,7 @@ vif.default <- function(object, ...) {
 
 # The marginal covariance of a draw is V plus the weighted kernels scaled by
 # the heterogeneity SDs. Fitting powers divide the independent variances.
-# See §.gls_geometry()§ for the fitting covariance represented by these kernels.
+# See `.gls_geometry()` for the fitting covariance represented by these kernels.
 .marginal_inputs <- function(a) {
   k <- length(a$se)
   power <- .case_power(a)
@@ -330,14 +330,14 @@ vif.default <- function(object, ...) {
   totals / length(rows)
 }
 
-# See §.gls_geometry()§ for leverage.
+# See `.gls_geometry()` for leverage.
 hatvalues.brma <- function(model, max_samples = Inf, ...) {
   a <- .analysis(model)
   .no_dots(...)
   .gls_geometry(a, .diagnostic_rows(a, max_samples, TRUE))[, "hat"]
 }
 
-# See §.gls_geometry()§ for internal standardization.
+# See `.gls_geometry()` for internal standardization.
 rstandard.brma <- function(model, unit = "estimate", conditioning_depth = "marginal",
                            max_samples = Inf, ...) {
   a <- .analysis(model)
@@ -424,7 +424,7 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
   unname(colMeans(error[rows, , drop = FALSE] / sqrt(variance)))
 }
 
-# See §.deletion_moments()§ for the normalized weights.
+# See `.deletion_moments()` for the normalized weights.
 .deletion_weights <- function(model, a) {
   if (is.null(a$results[["loo"]])) .invalid("Call add_loo() for this fit before deletion diagnostics.")
   w <- loo_weights(model, unit = "estimate")
@@ -471,7 +471,7 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
   ans
 }
 
-# See §.studentized()§ for sums of predictive tail probabilities.
+# See `.studentized()` for sums of predictive tail probabilities.
 .log_total <- function(x) {
   largest <- max(x)
   if (largest == -Inf) return(-Inf)
@@ -479,7 +479,7 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
 }
 
 # Evaluate the selected moments and both PIT tails from one interval law.
-# See §.studentized()§ for the conditional publication law.
+# See `.studentized()` for the conditional publication law.
 .selected_predictive <- function(a, i, mu, sigma, weights, conditional_weights = NULL) {
   sign <- a$bias$sign
   if (is.null(conditional_weights)) {
@@ -578,7 +578,7 @@ residuals.brma <- function(object, type = "outcome", unit = "estimate",
   as.data.frame(values)
 }
 
-# See §.studentized()§ for the predictive quantile.
+# See `.studentized()` for the predictive quantile.
 rstudent.brma <- function(model, unit = "estimate", conditioning_depth = "marginal", ...) {
   a <- .analysis(model)
   .no_dots(...)
@@ -644,7 +644,7 @@ rstudent.brma <- function(model, unit = "estimate", conditioning_depth = "margin
        estimates = sweep(sweep(deleted, 2L, spread, "*"), 2L, center, "+"))
 }
 
-# See §.deletion_moments()§ for fitted location shifts.
+# See `.deletion_moments()` for fitted location shifts.
 .location_moments <- function(a, weights) {
   .require_gls(a)
   .deletion_moments(.observed_location(a, .location(a)), weights)
@@ -695,20 +695,20 @@ rstudent.brma <- function(model, unit = "estimate", conditioning_depth = "margin
   stats::setNames(rowSums(sweep(shift^2, 2L, eig$values[retain], "/")), labels)
 }
 
-# See §.deletion_moments()§ for DFFITS.
+# See `.deletion_moments()` for DFFITS.
 .dffits_value <- function(moments, labels) {
   sd <- diag(moments$sd)
   stats::setNames(ifelse(sd == 0, NA_real_, diag(moments$delta) / sd), labels)
 }
 
-# See §.cook_value()§.
+# See `.cook_value()`.
 cooks.distance.brma <- function(model, ...) {
   a <- .analysis(model)
   .no_dots(...)
   .cook_value(.location_moments(a, .deletion_weights(model, a)), .study_names(a))
 }
 
-# See §.deletion_moments()§ for DFFITS.
+# See `.deletion_moments()` for DFFITS.
 dffits.brma <- function(model, ...) {
   a <- .analysis(model)
   .no_dots(...)
@@ -722,7 +722,7 @@ dffits.brma <- function(model, ...) {
   })))
 }
 
-# See §.coefficient_block()§ for the population of random-effect draws.
+# See `.coefficient_block()` for the population of random-effect draws.
 .influence_random <- function(a, parameter, standardized) {
   X <- .random_quantities(a, standardized)
   if (!is.null(parameter)) {
@@ -839,7 +839,7 @@ dffits.brma <- function(model, ...) {
   }))
 }
 
-# See §.deletion_moments()§ for DFBETAS and deleted means.
+# See `.deletion_moments()` for DFBETAS and deleted means.
 .dfbetas_table <- function(X, w, labels, return_loo_estimates = FALSE) {
   m <- .deletion_moments(X, w)
   values <- if (return_loo_estimates) m$estimates else m$delta / m$sd
@@ -855,7 +855,7 @@ dffits.brma <- function(model, ...) {
   out
 }
 
-# See §.deletion_moments()§ and §.coefficient_block()§.
+# See `.deletion_moments()` and `.coefficient_block()`.
 dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE,
                          transform_factors = TRUE, return_loo_estimates = FALSE,
                          component = NULL, parameter = NULL, ...) {
@@ -932,7 +932,7 @@ dfbetas.brma <- function(model, type = "mods", standardized_coefficients = FALSE
             note = if (length(notes)) paste(notes, collapse = " "))
 }
 
-# See §.covratio_values()§.
+# See `.covratio_values()`.
 covratio.brma <- function(model, type = "mods", component = NULL, parameter = NULL, ...) {
   a <- .analysis(model)
   .no_dots(...)
@@ -1003,7 +1003,7 @@ influence.brma <- function(model, ...) {
 
 # Resolve the spans on the original design. A nonsingular change of metric
 # cannot make an exactly aliased term identifiable.
-# See §.vif_draws()§ for term and nuisance spans.
+# See `.vif_draws()` for term and nuisance spans.
 .vif_plan <- function(X, groups) {
   rank <- function(x) if (ncol(x)) qr(x, tol = 1e-12)$rank else 0L
   intercept <- groups == "intercept"
@@ -1096,7 +1096,7 @@ influence.brma <- function(model, ...) {
   out
 }
 
-# See §.vif_draws()§ for both posterior averages.
+# See `.vif_draws()` for both posterior averages.
 vif.brma <- function(object, posterior_correlation = TRUE, max_samples = Inf, ...,
                      probs = NULL, include_samples = FALSE) {
   a <- .analysis(object)

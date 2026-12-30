@@ -227,7 +227,7 @@
 }
 
 # The covariance matrix with the matrices of a list on its diagonal, as in metafor.
-# See §.gaussian_inputs()§ for independent covariance blocks.
+# See `.gaussian_inputs()` for independent covariance blocks.
 .block_diagonal <- function(V) {
   square <- vapply(V, function(x) is.matrix(x) && is.numeric(x) && nrow(x) == ncol(x) && nrow(x) > 0L, NA)
   if (!all(square)) .invalid("A list 'V' needs numeric square matrices.")
@@ -321,7 +321,7 @@
   invisible(NULL)
 }
 
-# See §.gaussian_inputs()§ for covariance restriction.
+# See `.gaussian_inputs()` for covariance restriction.
 .retained_gaussian_rows <- function(y, sampling, use, measure, mv) {
   rows <- which(use)
   y <- as.numeric(y[use])
@@ -355,7 +355,7 @@
   list(values=values, missing=missing)
 }
 
-# See §.gaussian_inputs()§ for marginal SDs.
+# See `.gaussian_inputs()` for marginal SDs.
 .gaussian_se <- function(vi,se) {
   if (is.null(se)) se <- sqrt(vi)
   if (!is.null(vi)) {

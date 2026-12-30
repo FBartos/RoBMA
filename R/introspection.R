@@ -97,7 +97,7 @@ interpret.default <- function(object, ...) .invalid("Supply a fitted brma analys
   d$x[which.max(d$y)]
 }
 
-# See §.interpret_effect()§ for centers and intervals.
+# See `.interpret_effect()` for centers and intervals.
 interpret.brma <- function(object, output_measure = NULL, transform = NULL, conditional = FALSE,
                            scope = "core", probs = c(.025, .975), central = NULL,
                            priors = FALSE, digits = NULL, scientific = TRUE, ...) {
@@ -423,7 +423,7 @@ remove_selection_cache <- function(object) {
 
 # An event cannot be split across diagnostics. Join its rows with the
 # full dependency blocks, including shared effects that were conditioned on.
-# See §.context_distances()§ for the connected block definition.
+# See `.context_distances()` for the connected block definition.
 .context_groups <- function(a) {
   groups <- if (a$multilevel) unname(split(seq_along(a$y), a$cluster)) else as.list(seq_along(a$y))
   plan <- a$selection
@@ -443,7 +443,7 @@ remove_selection_cache <- function(object) {
   any(a$selection$source_roles == "condition") || a$selection$roles[["sampling"]] == "condition"
 }
 
-# See §.context_distances()§ for joint context weights.
+# See `.context_distances()` for joint context weights.
 .grouped_context <- function(a, rows, groups, settings, distances) {
   plan <- a$selection
   if (!is.null(settings$integration_control)) {
@@ -484,7 +484,7 @@ remove_selection_cache <- function(object) {
   distances
 }
 
-# See §.context_distances()§ for the pre-selection sampling law.
+# See `.context_distances()` for the pre-selection sampling law.
 .context_draws <- function(a, rows, groups, settings) {
   n <- settings$latent_samples
   blank <- c(ess_fraction = 1, total_variation = 0, log_weight_iqr = 0,
@@ -532,7 +532,7 @@ remove_selection_cache <- function(object) {
   distances
 }
 
-# See §.context_distances()§ for summaries across posterior draws.
+# See `.context_distances()` for summaries across posterior draws.
 .sensitivity <- function(a, settings) {
   if (!.selected(a) || a$family != "normal") .invalid("A fitted Gaussian selection model is required.")
   if (is.null(a$selection) && !is.null(a$V) && any(a$V[row(a$V) != col(a$V)] != 0)) {

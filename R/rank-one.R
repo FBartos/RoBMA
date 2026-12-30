@@ -1,6 +1,6 @@
 # Exact diagonal + one shared Normal source. Never approximate a dense V by
 # dropping small eigenvalues. The explicit factor also permits signed loadings.
-# See §.rank_one_terms()§ for the exact covariance decomposition.
+# See `.rank_one_terms()` for the exact covariance decomposition.
 .rank_one_plan <- function(V, kernels, factor, use) {
   if (length(kernels) != 1L || nrow(V) < 2L) return(NULL)
   K <- kernels[[1L]]
@@ -14,7 +14,7 @@
 
 # Each observed value updates the posterior precision and natural mean of the
 # shared Normal. The product of predictive densities is the joint likelihood.
-# See §.rank_one_terms()§ for the sequential joint density.
+# See `.rank_one_terms()` for the sequential joint density.
 .rank_one_graph <- function(spec, code, data) {
   plan <- spec$mv$rank_one
   data <- c(data, list(y = spec$y, loading = plan$loading, known = plan$diagonal, kernel = plan$kernel))
