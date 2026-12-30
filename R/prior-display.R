@@ -46,7 +46,9 @@
   list(parameter = parameter, component = component)
 }
 
-.prior_request <- function(object, parameter, component, standardized, conditional) {
+# 'rows' selects some of the levels of a term.
+.prior_request <- function(object, parameter, component, standardized, conditional, rows = NULL) {
+  levels_of <- function(W) if (is.null(rows)) W else W[rows, , drop = FALSE]
   if (inherits(object, "bt_law")) {
     if (inherits(object, "bt_mixture")) {
       components <- BayesTools::bt_components(list(object))
@@ -94,7 +96,7 @@
       return(setNames(list(parts), loc[[field]]$public_label))
     }
     if ((field %in% names(.allocation_axis(a)$selectors) || field %in% names(.component_fields(a))) &&
-        grepl(": ", field, fixed = TRUE)) {
+        (grepl(": ", field, fixed = TRUE) || !is.null(a$mv$roots))) {
       parts <- .allocation_prior_cases(a, field, conditional, standardized)
       return(setNames(list(parts), field))
     }
@@ -143,12 +145,13 @@
       W <- .term_matrix(a, target$term, standardized, d = d, keep_reference = !is.null(row))[, -1L, drop = FALSE]
       if (!is.null(row)) W <- W[rownames(W) == row$label, , drop = FALSE]
       rownames(W) <- paste0(target$root$label, ": ", rownames(W))
-      return(.linear_prior(a, W, paste0(target$root$prefix, target$term), conditional))
+      return(.linear_prior(a, levels_of(W), paste0(target$root$prefix, target$term), conditional))
     }
     if (startsWith(label, "tau(")) {
       block <- match(label, paste0("tau(", names(a$mv$blocks), ")"))
       if (!is.na(block)) {
         root <- a$component_scale$roots[[a$component_scale$block_root[block]]]
+        if (isTRUE(root$allocated)) return(setNames(list(.allocation_prior_cases(a, label, conditional, standardized)), label))
         total <- .total_scale_prior(a, standardized, conditional, length(root$blocks) > 1L, root)
         if (length(root$blocks) == 1L) return(setNames(list(total), if (.names_coefficient(a, label)) .common_sd(a) else label))
         fraction <- .path_fraction(a$mv$component_plan$paths[[block]])
@@ -219,7 +222,7 @@
       W <- W[matcher, , drop = FALSE]
     }
     W <- W[, colnames(W) != "log_tau_intercept", drop = FALSE]
-    return(.linear_prior(a, W, paste0("scale:", term), conditional))
+    return(.linear_prior(a, levels_of(W), paste0("scale:", term), conditional))
   }
   if (parameter %in% c("pi", "phi") && !is.null(a$midpoint) && component == "auto" &&
       identical(parameter, if (a$family == "binomial") "pi" else "phi")) {
@@ -251,7 +254,7 @@
                                raw_selector = parsed_sel$raw)
     W <- W[matcher, , drop = FALSE]
   }
-  mapped <- .map_contributions(a, W, term)
+  mapped <- .map_contributions(a, levels_of(W), term)
   .linear_prior(a, mapped$weights, term, conditional, mapped$dynamic)
 }
 
@@ -840,7 +843,7 @@
 .prior_panel <- function(object, parameter, options, cover_range = NULL) {
   defaults <- list(conditional = FALSE, standardized_coefficients = TRUE, component = "auto",
                    n_points = 1000L, prior_range = NULL, transform = NULL, output_measure = NULL,
-                   transformation = NULL, rescale_p_values = TRUE, par_name = NULL, type = NULL)
+                   transformation = NULL, rescale_p_values = TRUE, par_name = NULL, type = NULL, rows = NULL)
   if (length(options)) {
     if (is.null(names(options)) || anyDuplicated(names(options)) ||
         !all(names(options) %in% names(defaults))) .plot_error("Unknown or duplicate prior option.")
@@ -930,7 +933,7 @@
   }
   selected <- .prior_selector(parameter, NULL, NULL, opts$component)
   parts <- .prior_request(object, selected$parameter, selected$component,
-                          opts$standardized_coefficients, opts$conditional)
+                          opts$standardized_coefficients, opts$conditional, opts$rows)
   if (inherits(parts, "bias_prior_band")) {
     if (!identical(transform, "identity") || !is.null(limits)) .unsupported("Transforming a weightfunction")
     cuts <- parts$cuts
@@ -1202,7 +1205,11 @@ plot_prior <- function(x, ...) UseMethod("plot_prior")
   }
   if (!inherits(x, "bt_law") &&
       x$distribution %in% c("bt_linear", "integrated", "beta_product_scale", "scale_shift", "mapped", "product", "rotation", "direction")) {
-    return(x$label)
+    if (!identical(x$distribution, "mapped")) return(x$label)
+    offset <- if (x$offset != 0) paste0(.fmt_prior_num(x$offset, digits), if (x$multiplier < 0) " - " else " + ")
+    size <- if (is.null(offset)) x$multiplier else abs(x$multiplier)
+    factor <- if (size != 1) paste0(.fmt_prior_num(size, digits), " * ")
+    return(paste0(offset, factor, x$label))
   }
   if (inherits(x, "bt_law")) {
     return(BayesTools::bt_law_info(x, digits = as.integer(digits), show_contrast = show_contrast)$label)
@@ -1411,13 +1418,83 @@ print_prior.bias_mechanism <- print_prior.bt_law
   keys <- names(a$mv$blocks)
   pub_keys <- .component_labels(a$mv, keys)
   has_gates <- length(a$mv$switches) > 0L || length(a$mv$component_plan$gates) > 0L
+  # The splits of one allocation tree, whose first axis divides the SD 'sd'.
+  tree_lines <- function(axes, sd = "tau") {
+    lines <- character()
+    skip_top <- length(axes) > 1L && length(axes[[1L]]$alpha) == 1L && !nzchar(axes[[1L]]$gates[1L])
+    start_idx <- if (skip_top) 2L else 1L
+    parent_ids <- unique(unlist(lapply(axes, function(ax) {
+      if (length(ax$prefix)) ax$prefix[[length(ax$prefix)]]$id else integer()
+    }), use.names = FALSE))
+    skip_child <- rep(FALSE, length(axes))
+    if (length(axes) > start_idx) {
+      for (idx in seq.int(start_idx + 1L, length(axes))) {
+        entry <- axes[[idx]]
+        if (length(entry$alpha) == 1L && entry$multiplier == 1 && !nzchar(entry$gates[1L]) &&
+            !idx %in% parent_ids && length(entry$prefix)) {
+          parent_step <- entry$prefix[[length(entry$prefix)]]
+          axes[[parent_step$id]]$labels[parent_step$index] <- entry$labels[1L]
+          skip_child[idx] <- TRUE
+        }
+      }
+    }
+    for (idx in seq.int(start_idx, length(axes))) {
+      if (skip_child[idx]) next
+      entry <- axes[[idx]]
+      is_root <- (idx == start_idx)
+      aname <- if (is_root && skip_top) "heterogeneity" else
+        if (!is.null(entry$name)) .component_labels(a$mv, entry$name) else if (is_root) "heterogeneity" else entry$id
+      anchor <- if (is_root && has_gates) "tau_slab" else if (entry$multiplier == 1) "tau_total" else "tau_common"
+      lines <- c(lines, paste0("  allocation: ", aname))
+      if (is_root) {
+        if (!is.null(a$scale)) {
+          lines <- c(lines, paste0("    scale: ", anchor))
+          lines <- c(lines, fmt_scale_lines(a$scale, "tau", a$scale$ids[-1L], "      ", anchor, root = NULL))
+        } else {
+          lines <- c(lines, paste0("    ", anchor, " ~ ", fmt_id(sd)))
+        }
+      } else {
+        parent_step <- entry$prefix[[length(entry$prefix)]]
+        parent_lbl <- .component_labels(a$mv, axes[[parent_step$id]]$labels[parent_step$index])
+        lines <- c(lines, paste0("    ", anchor, " = ", tau_name(parent_lbl)))
+      }
+      lines <- c(lines, paste0("    w ~ Dirichlet(", fmt_num(entry$alpha), ")"))
+      mult_str <- if (entry$multiplier != 1) paste0(.fmt_prior_num(entry$multiplier, digits), " * ") else ""
+      block_has_gate <- FALSE
+      for (k in seq_along(entry$labels)) {
+        lbl_k <- .component_labels(a$mv, entry$labels[k])
+        gate_note <- if (nzchar(entry$gates[k])) {
+          block_has_gate <- TRUE
+          paste0(" [inclusion: ", .fmt_prior_num(a$model$inclusion[[entry$gates[k]]], digits), "]")
+        } else ""
+        lines <- c(lines, paste0("    ", tau_name(lbl_k), " = ", anchor,
+                                 " * sqrt(", mult_str, "w[", k, "])", gate_note))
+      }
+      if (block_has_gate) {
+        lines <- c(lines, "    # excluded components drop to 0 without redistributing w")
+      }
+    }
+    lines
+  }
+
   lines <- "random:"
   if (!is.null(a$component_scale)) {
     for (j in seq_along(a$component_scale$roots)) {
       root <- a$component_scale$roots[[j]]
       pub_root <- .scale_root_label(a, root)
-      if (isTRUE(a$component_scale$explicit)) {
-        plan <- .effect_plan(a, j)
+      if (isTRUE(root$allocated)) {
+        axes <- .allocation_axis(a)$axes
+        top <- a$mv$component_plan$paths[[root$blocks[1L]]][[1L]]$id
+        own <- vapply(axes, function(axis) identical(axis$id, top) || length(axis$prefix) && identical(axis$prefix[[1L]]$id, top), NA)
+        lines <- c(lines, tree_lines(axes[own], root$id))
+        for (key in root$blocks) {
+          plan <- .effect_plan(a, match(key, keys))
+          if (is.null(plan)) next
+          key <- .component_labels(a$mv, key)
+          lines <- c(lines, paste0("  block: ", key, " (", plan$type, ")"), fmt_cov_lines(plan, "    ", anchor = tau_name(key)))
+        }
+      } else if (isTRUE(a$component_scale$explicit)) {
+        plan <- .effect_plan(a, match(root$blocks, keys))
         hdr <- if (!is.null(plan)) paste0("  block: ", pub_root, " (", plan$type, ")") else paste0("  block: ", pub_root)
         lines <- c(lines, hdr)
         if (length(root$axis_ids)) {
@@ -1427,8 +1504,9 @@ print_prior.bias_mechanism <- print_prior.bt_law
           }
           lines <- c(lines, fmt_cov_lines(plan, "    ", include_alloc = FALSE))
         } else {
-          lines <- c(lines, paste0("    ", tau_name(pub_root), " ~ ", fmt_id(root$id)))
-          lines <- c(lines, fmt_cov_lines(plan, "    ", include_alloc = FALSE))
+          anchor <- if (isTRUE(plan$variance_multiplier != 1)) "tau_common" else tau_name(pub_root)
+          lines <- c(lines, paste0("    ", anchor, " ~ ", fmt_id(root$id)))
+          lines <- c(lines, fmt_cov_lines(plan, "    ", anchor = anchor))
         }
       } else if (isTRUE(root$targeted) && length(root$ids) > 0L) {
         lines <- c(lines, paste0("  scale: ", tau_name(pub_root)))
@@ -1519,61 +1597,7 @@ print_prior.bias_mechanism <- print_prior.bt_law
       lines <- c(lines, "    # excluded components drop to 0 without redistributing w")
     }
   } else {
-    tree <- .allocation_axis(a)
-    axes <- tree$axes
-    skip_top <- length(axes) > 1L && length(axes[[1L]]$alpha) == 1L && !nzchar(axes[[1L]]$gates[1L])
-    start_idx <- if (skip_top) 2L else 1L
-    parent_ids <- unique(unlist(lapply(axes, function(ax) {
-      if (length(ax$prefix)) ax$prefix[[length(ax$prefix)]]$id else integer()
-    }), use.names = FALSE))
-    skip_child <- rep(FALSE, length(axes))
-    if (length(axes) > start_idx) {
-      for (idx in seq.int(start_idx + 1L, length(axes))) {
-        entry <- axes[[idx]]
-        if (length(entry$alpha) == 1L && entry$multiplier == 1 && !nzchar(entry$gates[1L]) &&
-            !idx %in% parent_ids && length(entry$prefix)) {
-          parent_step <- entry$prefix[[length(entry$prefix)]]
-          axes[[parent_step$id]]$labels[parent_step$index] <- entry$labels[1L]
-          skip_child[idx] <- TRUE
-        }
-      }
-    }
-    for (idx in seq.int(start_idx, length(axes))) {
-      if (skip_child[idx]) next
-      entry <- axes[[idx]]
-      is_root <- (idx == start_idx)
-      aname <- if (is_root && skip_top) "heterogeneity" else
-        if (!is.null(entry$name)) .component_labels(a$mv, entry$name) else if (is_root) "heterogeneity" else entry$id
-      anchor <- if (is_root && has_gates) "tau_slab" else if (entry$multiplier == 1) "tau_total" else "tau_common"
-      lines <- c(lines, paste0("  allocation: ", aname))
-      if (is_root) {
-        if (!is.null(a$scale)) {
-          lines <- c(lines, paste0("    scale: ", anchor))
-          lines <- c(lines, fmt_scale_lines(a$scale, "tau", a$scale$ids[-1L], "      ", anchor, root = NULL))
-        } else {
-          lines <- c(lines, paste0("    ", anchor, " ~ ", fmt_id("tau")))
-        }
-      } else {
-        parent_step <- entry$prefix[[length(entry$prefix)]]
-        parent_lbl <- .component_labels(a$mv, axes[[parent_step$id]]$labels[parent_step$index])
-        lines <- c(lines, paste0("    ", anchor, " = ", tau_name(parent_lbl)))
-      }
-      lines <- c(lines, paste0("    w ~ Dirichlet(", fmt_num(entry$alpha), ")"))
-      mult_str <- if (entry$multiplier != 1) paste0(.fmt_prior_num(entry$multiplier, digits), " * ") else ""
-      block_has_gate <- FALSE
-      for (k in seq_along(entry$labels)) {
-        lbl_k <- .component_labels(a$mv, entry$labels[k])
-        gate_note <- if (nzchar(entry$gates[k])) {
-          block_has_gate <- TRUE
-          paste0(" [inclusion: ", .fmt_prior_num(a$model$inclusion[[entry$gates[k]]], digits), "]")
-        } else ""
-        lines <- c(lines, paste0("    ", tau_name(lbl_k), " = ", anchor,
-                                 " * sqrt(", mult_str, "w[", k, "])", gate_note))
-      }
-      if (block_has_gate) {
-        lines <- c(lines, "    # excluded components drop to 0 without redistributing w")
-      }
-    }
+    lines <- c(lines, tree_lines(.allocation_axis(a)$axes))
     for (j in seq_along(keys)) {
       plan <- .effect_plan(a, j)
       if (!is.null(plan)) {

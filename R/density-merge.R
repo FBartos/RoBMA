@@ -304,7 +304,7 @@
   if (length(at) <= 1L || !length(rows)) return(NULL)
   model <- a$fit$model
   ord_info <- .ordered_contrast_info(model, weights)
-  if (is.null(ord_info)) return(NULL)
+  if (is.null(ord_info) || isTRUE(ord_info$crossed)) return(NULL)
   n <- length(rows)
   sc_chart <- if (length(ord_info$scalar_w)) {
     BayesTools::bt_linear_coordinates(model, ord_info$scalar_w)
