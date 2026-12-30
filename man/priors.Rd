@@ -77,7 +77,7 @@ With the default \code{selection_model()} and a Jeffreys prior of the heterogene
     if all of the heterogeneity is between clusters,
   \item the effect is flat, all estimates are significant, each has its own random effect and one-sided selection with \code{wf_fixed()} gives the least significant
     interval a weight of zero,
-  \item the effect is flat, all estimates are in an interval of p-values between two values of the estimate, such as the nonsignificant
+  \item the effect is flat, each estimate has its own random effect, all estimates are in an interval of p-values between two values of the estimate, such as the nonsignificant
     interval of two-sided selection, and \code{wf_independent()} has a half-Cauchy prior, or
   \item flat moderators fit the estimates with the largest heterogeneity and a slope of the scale has a Cauchy prior.
 }
