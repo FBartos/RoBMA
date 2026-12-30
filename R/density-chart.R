@@ -1094,11 +1094,13 @@
       }
     }
   }
-  .robma_ordinate_plan(
+  plan <- .robma_ordinate_plan(
     x = x, log_kernel = log_kernel, gaussian = gaussian,
     lower = left, upper = right, nuisance = nuisance,
     log_link = !is.null(time) || component_slope
   )
+  plan$component <- apply(branch, 1L, paste, collapse = ",")
+  plan
 }
 
 .iwmde_bias_nuisance <- function(a, rows, exclude = character()) {

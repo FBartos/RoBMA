@@ -115,7 +115,15 @@
     plan <- if (!is.null(target$cases)) .scalar_plan(a, projected, rows, method, variance_scale = variance_scale, at = at) else {
       .ordinate_plan(a, target$weights, rows, method, at = at)
     }
-    eval_plan(plan, at)
+    value <- eval_plan(plan, at)
+    if (length(at) == 1L && !plot && .misses_component(plan, value, rows, at)) {
+      # normal densities need little computation, so that all draws are used
+      if (!anyNA(plan$gaussian[, 1L]) || !value$finite_terms) {
+        bt_control$samples <- Inf
+        value <- eval_plan(plan, at)
+      } else value$missed <- TRUE
+    }
+    value
   }, error = function(e) {
     reason <- conditionMessage(e)
     failure <- .density_diagnostics_row(a, method, label, at[1L], bt_control, length(rows), reason = reason)
@@ -133,6 +141,18 @@
     }
   }
   list(density = result$values, diagnostics = diagnostic)
+}
+
+# Do the evaluated draws miss a component of the priors? A component with few
+# draws can have most of the posterior density at the tested value, and the
+# precision of the other components does not show that it is missing. Draws
+# contribute if the limits of the priors include the value.
+.misses_component <- function(plan, value, rows, at) {
+  if (is.null(plan$component) || length(value$ids) == length(rows)) return(FALSE)
+  use <- plan$lower <= at & plan$upper >= at
+  needed <- if (anyNA(plan$gaussian[, 1L])) 1L else 10L
+  component <- factor(plan$component)
+  any(table(component[use & rows %in% value$ids]) < pmin(needed, table(component[use])))
 }
 
 .density_check_curve <- function(d, x, events) {
@@ -205,6 +225,7 @@
     }
     if (isTRUE(result$ess[i] < 100)) notes <- c(notes, "low ESS")
     if (isTRUE(result$max_weight_share[i] >= .2)) notes <- c(notes, "largest contribution at least 20%")
+    if (isTRUE(result$missed)) notes <- c(notes, "no evaluated draws of a component of the priors (increase density_control$samples)")
     if (result$finite_terms[i] < 100) notes <- c(notes, "fewer than 100 finite contributions")
     if (stable >= warning_limit || quadrature >= .025) notes <- c(notes, "check normalization stability")
     if (result$n_weight_fallbacks) notes <- c(notes, "marginal proposal used for an unidentified conditional fit")

@@ -76,20 +76,28 @@ test_that("the density of a sum of coefficients fits the priors of the coefficie
 })
 
 test_that("a component with few draws or a limited prior is not hidden by the precision of the others", {
-  data <- function(a, b) {
-    data.frame(y = c(a + .01 * rep(c(-1, -.5, .5, 1), 3), b + .2 * rep(-1:1, 2)), se = rep(c(.01, .2), c(12, 6)), f = gl(2, 12, 18, labels = c("a", "b")))
+  data <- function(a, b, se_a = .01, se_b = .2) {
+    data.frame(y = c(a + se_a * rep(c(-1, -.5, .5, 1), 3), b + se_b * rep(-1:1, 2)), se = rep(c(se_a, se_b), c(12, 6)), f = gl(2, 12, 18, labels = c("a", "b")))
   }
-  check <- function(d, narrow, seed, exact) {
+  check <- function(d, narrow, seed, exact, sample = 1000) {
     fit <- BMA(yi = y, sei = se, mods = ~ f, data = d, measure = "GEN", prior_unit_information_sd = 1, prior_effect = prior("normal", list(0, .5)),
                prior_effect_null = NULL, prior_heterogeneity = prior("point", list(0)), prior_heterogeneity_null = NULL,
                prior_mods = list(f = prior_factor("normal", list(0, .5), contrast = "treatment")), prior_mods_null = list(f = narrow),
-               sample = 1000, burnin = 500, adapt = 500, chains = 2, seed = seed, silent = TRUE)
+               sample = sample, burnin = 500, adapt = 500, chains = 2, seed = seed, silent = TRUE)
     expect_warning(result <- hypothesis(marginal_means(fit, parameter = "f", levels = "b"), "f[b] = 0"), "precision", class = "RoBMA_density_warning")
     expect_lt(abs(log(result$BF / exact)), 1)
   }
   # exact values from the integration over the intercept and the slope
   check(data(.002, .4), prior_factor("normal", list(0, .125), list(0, Inf), contrast = "treatment"), 1, 6919.813)
   check(data(0, .35), prior_factor("normal", list(0, .05), contrast = "treatment"), 3, 96.96194)
+  # no draws of the narrow component among the evaluated ones
+  check(data(0, .38), prior_factor("normal", list(0, .05), contrast = "treatment"), 10, 477.42, sample = 2500)
+  # the limited prior excludes the value for all evaluated draws
+  fit <- brma(yi = y, sei = se, mods = ~ f, data = data(.1, .21, .08, .08), measure = "GEN", prior_unit_information_sd = 1, prior_effect = prior("normal", list(0, .5)),
+              prior_heterogeneity = prior("point", list(0)), prior_mods = prior_factor("normal", list(0, .03), list(0, Inf), contrast = "treatment"),
+              sample = 2500, burnin = 500, adapt = 500, chains = 2, seed = 1, silent = TRUE)
+  expect_warning(result <- hypothesis(marginal_means(fit, parameter = "f", levels = "b"), "f[b] = 0"), "precision", class = "RoBMA_density_warning")
+  expect_lt(abs(log(result$BF / 4.188e11)), 1)
 })
 
 test_that("contrasts of a scale regression are available", {

@@ -160,7 +160,9 @@ The density ratio is not valid for an independently chosen nuisance prior.
 \code{density_control} accepts \code{samples} (an integer at least 20 or
 \code{Inf}), \code{n_points}, \code{normalization_points},
 \code{normalization_prob}, \code{target_relative_mcse} and
-\code{display_grid} (adaptive or uniform). Numerical rows integrate over
+\code{display_grid} (adaptive or uniform). A Bayes factor of a model with
+normal conditional densities uses all draws if \code{samples} draws include
+too few of a component of the priors. Numerical rows integrate over
 the full declared support. \code{normalization_prob} raises the minimum
 resolution as it approaches one.
 }
