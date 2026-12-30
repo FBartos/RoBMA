@@ -66,7 +66,8 @@
   matched_block <- FALSE
   if (length(blocks)) {
     for (j in order(nchar(blocks), decreasing = TRUE)) {
-      prefix <- paste0(blocks[j], ":")
+      # `region: rho` is a correlation, and the term `region:rho` is not.
+      prefix <- paste0(blocks[j], ": ")
       if (startsWith(plain, prefix)) {
         owner <- blocks[j]
         field <- trimws(substring(plain, nchar(prefix) + 1L))
@@ -129,9 +130,7 @@
 }
 
 .random_coordinate <- function(parameter, a) {
-  # `region: rho` is a correlation, and the term `region:rho` is not.
-  owners <- .random_owners(a)
-  ref <- .parse_parameter_ref(parameter, blocks = owners[startsWith(sub("^[(]mu[)] ", "", parameter), paste0(owners, ": "))])
+  ref <- .parse_parameter_ref(parameter, blocks = .random_owners(a))
   if (!is.null(ref$arg)) {
     return(ref$key %in% c("tau", "tau2", "tau_prop", "tau2_prop", "tau_mult", "tau2_mult", "rho", "rho_total"))
   }

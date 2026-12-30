@@ -213,9 +213,16 @@ test_that("the names of a formula, another random effect or a moderator do not c
   # The interaction region:rho is not the correlation of an allocation 'region'.
   root <- random_variance_allocation("region", terms = c("study", "obs"), sd = prior("uniform", list(0, .3)))
   crossed <- fit(list(study = ~ 1 | study, obs = ~ 1 | obs), brma.mv, mods = ~ region * rho, prior_heterogeneity = prior_random(allocation = root))
+  # nor that of a random effect with this name
+  named <- lapply(c("region", "area"), function(name) {
+    fit(setNames(list(~ hcs(f | study), ~ 1 | obs), c(name, "obs")), brma.mv, mods = ~ region * rho)
+  })
   for (type in c("posterior", "diagnostic")) {
     expect_equal(prepare_plot(crossed, type, "region:rho")$payload, prepare_plot(crossed, type, "region:rho", component = "mods")$payload)
+    expect_equal(prepare_plot(named[[1L]], type, "region:rho")$payload, prepare_plot(named[[2L]], type, "region:rho")$payload)
   }
+  expect_equal(hypothesis(named[[1L]], "region:rho > 0")$BF, hypothesis(named[[2L]], "region:rho > 0")$BF)
+  expect_equal(hypothesis(named[[1L]], "region: rho > 0")$BF, hypothesis(named[[2L]], "area: rho > 0")$BF)
 })
 
 test_that("random effects can have names with brackets", {
