@@ -96,7 +96,7 @@
       return(setNames(list(parts), loc[[field]]$public_label))
     }
     if ((field %in% names(.allocation_axis(a)$selectors) || field %in% names(.component_fields(a))) &&
-        grepl(": ", field, fixed = TRUE)) {
+        (grepl(": ", field, fixed = TRUE) || !is.null(a$mv$roots))) {
       parts <- .allocation_prior_cases(a, field, conditional, standardized)
       return(setNames(list(parts), field))
     }

@@ -140,7 +140,7 @@
 # An explicit block SD replaces the inherited default, including one
 # inherited through covariance. A local covariance is itself a complete
 # replacement of the default covariance, irrespective of its SD field.
-.explicit_sd_laws <- function(mv, multiplier) {
+.explicit_sd_laws <- function(mv) {
   settings <- mv$settings
   if (!inherits(settings, "bt_random") || length(settings$allocation) && is.null(mv$roots)) {
     .invalid("Independent SD priors require an unallocated prior_random specification.")
@@ -153,6 +153,7 @@
   if (inherits(nodes, "bt_allocation")) nodes <- list(nodes)
   within <- function(key) {
     found <- Filter(function(node) node$target == "sd_component" && identical(unname(node$terms), key), nodes)
+    if (length(found) && length(settings$blocks[[key]]$terms)) .invalid(paste("The coefficients of random block", key, "have both an allocation and SD priors."))
     if (length(found)) found[[1L]]$sd
   }
   if (!length(keys)) .invalid("An explicit SD prior needs at least one random block.")
@@ -167,8 +168,6 @@
         !is.null(attr(local, "multiply_by", exact = TRUE))) {
       .invalid(paste("Use a nonnegative scalar SD law for", key))
     }
-    split$law <- .rescale_law(split$law, multiplier)
-    if (!is.null(split$null)) split$null <- .rescale_law(split$null, multiplier)
     split
   }
   split <- lapply(roots, function(root) {
@@ -182,7 +181,7 @@
     if (!is.null(config$sd_source)) .unsupported("A custom SD source in an independent random block")
     local <- config[["sd"]]
     if (!is.null(within(key))) {
-      if (!is.null(local) || !is.null(config$covariance[["sd"]]) || length(config$terms)) .invalid("A coefficient split already has an SD.")
+      if (!is.null(local) || !is.null(config$covariance[["sd"]])) .invalid("A coefficient split already has an SD.")
       local <- within(key)
     }
     local_cov <- config$covariance[["sd"]]
@@ -239,7 +238,7 @@
 
 # Each homogeneous block draws its own SD. Reusing the same law does not
 # couple the draws and does not create an allocation or inclusion gate.
-.explicit_scale_plan <- function(mv, data, get_arg, standardize, contrast, averaged, multiplier) {
+.explicit_scale_plan <- function(mv, data, get_arg, standardize, contrast, averaged) {
   if (averaged) {
     .invalid("A complete prior_random SD specification cannot acquire automatic model-averaging gates.")
   }
@@ -251,7 +250,7 @@
       !is.null(get_arg("prior_heterogeneity_allocation_null"))) {
     .invalid("Independent SD priors cannot be combined with a common variance-allocation prior.")
   }
-  declared <- .explicit_sd_laws(mv, multiplier)
+  declared <- .explicit_sd_laws(mv)
   spikes <- declared$nulls
   laws <- declared$laws
   keys <- names(mv$blocks)
@@ -394,7 +393,8 @@
   # of the slope of x if there is one
   if (label %in% a$design$terms || .names_coefficient(a, label)) return(NULL)
   for (root in a$component_scale$roots) {
-    if (length(root$axis_ids)) next
+    # tau(block) is the realized SD of a block of an allocation.
+    if (length(root$axis_ids) || isTRUE(root$allocated)) next
     # '<block>: tau' is the SD of the block: with predictors, at the intercept.
     owner <- !root$label %in% c(names(a$mv$blocks), a$mv$component_map$id, a$mv$component_map$label) ||
       (length(root$ids) > 0L && length(root$blocks) == 1L)

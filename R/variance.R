@@ -417,6 +417,7 @@
   alternatives <- is.list(root) && length(root) && all(vapply(root, inherits, NA, "bt_law"))
   if (!is.null(root) && !inherits(root,c("bt_law","bt_gate")) && !alternatives) .invalid("Specify a scalar prior on the SD.")
   c(list(blocks = blocks, terms = terms, controls = controls, mode = mode, structure = structure, root = root,
+       stated = inherits(prior, "bt_random") && !is.null(root),
        settings = settings, sources = sources, allocation_source = allocation_source,
        complete = complete, roots = roots, component_names = component_names, component_map = component_map,
        independent = length(forms) > 1L, components = components,

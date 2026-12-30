@@ -48,7 +48,7 @@
   if (!any(block | own_sd) || length(keys) < 2L) return(NULL)
   open <- which(block & vapply(nodes, function(node) is.null(node$terms), NA))
   if (length(open)) {
-    own <- names(Filter(has_sd, settings$blocks))
+    own <- c(names(Filter(has_sd, settings$blocks)), unlist(lapply(nodes[own_sd], `[[`, "terms")))
     nodes[[open[1L]]]$terms <- setdiff(keys, c(own, unlist(lapply(nodes[block], `[[`, "terms"))))
   }
   tree <- if (any(block)) .allocation_input(BayesTools::bt_allocation_tree(nodes[block], setNames(as.list(rep("sd", length(keys))), keys)))

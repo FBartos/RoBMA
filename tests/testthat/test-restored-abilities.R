@@ -66,10 +66,15 @@ test_that("a coefficient can have its own SD prior", {
   expect_match(printed(list(study = ~ diag(0 + x | study), site = ~ 1 | site), sd = half, study = own), "~ Spike(0.9)", fixed = TRUE)
   expect_error(printed(~ id(1 + x | study), sd = half, study = own), "one common SD", class = "RoBMA_input_error")
 
-  # rescale_priors applies to separate SDs.
-  text <- printed(list(study = ~ us(1 + x | study), site = ~ 1 | site), sd = half, study = own, rescale_priors = 2)
-  for (law in c("tau(intercept) ~ Normal(0, 0.8)", "tau(x) ~ Spike(0.9)", "tau(site) ~ Normal(0, 0.8)")) expect_match(text, law, fixed = TRUE)
-  expect_match(printed(~ 1 | study, sd = half, rescale_priors = 2), "~ Normal(0, 0.8)", fixed = TRUE)
+  # The SD priors stated in prior_random() keep their scale, as in RoBMA 5.0.0, and a default SD does not.
+  expect_match(printed(~ 1 | study, sd = half, rescale_priors = 2), "~ Normal(0, 0.4)", fixed = TRUE)
+  blocks <- list(study = ~ 1 | study, site = ~ 1 | site)
+  expect_match(printed(blocks, sd = half, rescale_priors = 2), "tau(site) ~ Normal(0, 0.4)", fixed = TRUE)
+  shared <- random_variance_allocation("a", terms = c("study", "site"), sd = half)
+  expect_match(printed(blocks, allocation = shared, rescale_priors = 2), "tau_total ~ Normal(0, 0.4)", fixed = TRUE)
+  correlated <- random_covariance(cor = prior("uniform", list(0, 1)))
+  total <- function(by) sub(".*(tau_[a-z]+ ~ [^\n]*).*", "\\1", printed(~ cs(visit | study), covariance = correlated, rescale_priors = by))
+  expect_false(identical(total(1), total(2)))
 })
 
 test_that("several allocations and separate SDs have the marginal likelihood of their model", {
@@ -121,6 +126,14 @@ test_that("separate allocations report the realized variances of their blocks", 
   }
   expect_error(print_prior(fit, "pool: tau_total", silent = TRUE), "different scale paths", class = "RoBMA_error")
   expect_true(is.finite(as.data.frame(hypothesis(fit, "tau(site) > 0.1"))$BF10))
+  # Their draws can be plotted without a prior.
+  for (parameter in c("pool: tau2_prop(site)", "pool: tau_total")) {
+    expect_identical(prepare_plot(fit, "posterior", parameter = parameter)$payload$labels, parameter)
+  }
+  # The largest SD of a leaf of the child includes its multiplier.
+  panels <- list(prepare_plot(fit, "prior", parameter = "tau(study)")$payload,
+                 prepare_plot(fit, "posterior", parameter = "tau(study)", prior = TRUE)$payload$prior)
+  for (panel in panels) expect_equal(max(panel$curves$x), .4 * sqrt(2), tolerance = 1e-3)
 
   # A gated allocation of a single block has its SD, and no share.
   gated <- random_variance_allocation("pool", terms = "study", sd = half, inclusion = list(study = .5))
@@ -128,6 +141,11 @@ test_that("separate allocations report the realized variances of their blocks", 
   parameters <- as.data.frame(summary(fit))$parameter
   expect_true(all(c("tau(study)", "tau(site)") %in% parameters))
   expect_false(any(grepl("tau2_prop|tau_total", parameters)))
+  zero <- mean(unclass(posterior::as_draws_matrix(fit))[, "tau(study)"] == 0)
+  panel <- prepare_plot(fit, "posterior", parameter = "tau(study)", prior = TRUE)$payload
+  expect_equal(panel$spikes$mass, zero)
+  expect_equal(panel$prior$spikes$mass, .5)
+  expect_length(print_prior(fit, "tau(study)", silent = TRUE), 2L)
 
   # An allocation of coefficients supplies the SD of its block.
   within <- function(name, block, sd) {
@@ -144,6 +162,16 @@ test_that("separate allocations report the realized variances of their blocks", 
   text <- paste(utils::capture.output(print_prior(fit, "random")), collapse = "\n")
   expect_match(text, "tau_common ~ Spike(0.3)", fixed = TRUE)
   expect_match(text, "tau(x) = tau_common * sqrt(2 * w[2])", fixed = TRUE)
+
+  # An allocation without terms leaves out the block that has an allocation of its coefficients.
+  prior_of <- function(...) multivariate(V = V, random = slopes, prior_heterogeneity = prior_random(...), only_priors = TRUE)
+  open <- prior_of(allocation = list(random_variance_allocation("rest", sd = half), within("a", "study", .2)), site = random_block(sd = half))
+  expect_match(paste(utils::capture.output(print_prior(open, "random")), collapse = "\n"), "tau_common ~ Spike(0.2)", fixed = TRUE)
+  for (sd in list(.2, NULL)) {
+    split <- random_variance_allocation("a", terms = "study", sd = if (!is.null(sd)) point(sd), target = "sd_component", scale = "mean_variance")
+    expect_error(prior_of(allocation = list(split, within("b", "site", .3)), sd = half, study = random_block(terms = list(x = half))),
+                 "both an allocation and SD priors", class = "RoBMA_input_error")
+  }
 })
 
 test_that("a prior overlay needs the priors of the selected levels only", {
