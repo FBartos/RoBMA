@@ -512,7 +512,6 @@
 }
 
 .point_evidence <- function(a, target, threshold, conditional, method, control, label) {
-  .check_point_null(a, target, threshold, method)
   prior <- .prior_at(a, target, threshold, conditional, need = "density")
   if (prior$atom > 0) {
     stop(errorCondition("A point mass at this null precludes a Savage-Dickey comparison. Resolve inclusion first.",
@@ -528,6 +527,7 @@
       class = c("BayesTools_zero_ordinate", "BayesTools_hypothesis_ordinate", "BayesTools_hypothesis_unavailable"),
       call = NULL))
   }
+  .check_point_null(a, target, threshold)
   z <- .project_target(a, target, conditional)
   active <- !as.logical(z$atom)
   requested <- threshold

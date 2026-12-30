@@ -22,23 +22,25 @@
   if (inherits(law, "bt_law") && identical(law$distribution, "point")) law$lower
 }
 
-# The order below which the absolute moments of a law are finite. A side of -1
-# or 1 counts one tail only.
-.tail_index <- function(law, side = 0) {
-  if (is.null(law)) return(Inf)
-  if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, .tail_index, 0, side = side)))
+# The order below which the absolute moments of a law are finite
+.tail_index <- function(law) {
+  if (is.null(law) || inherits(law, "structured_law")) Inf else BayesTools::bt_tail_index(law)
+}
+
+# Is a prior normal or bounded, in all of its components?
+.light_tails <- function(law) {
+  if (is.null(law)) return(TRUE)
+  if (inherits(law, "bt_mixture")) return(all(vapply(law$laws, .light_tails, NA)))
   if (inherits(law, "structured_law")) {
-    own <- if (!identical(law$family, "horseshoe")) Inf else if (is.null(law$slab_scale)) 1 else law$slab_df
     parts <- Filter(function(part) inherits(part, "bt_law"), unclass(law))
-    # prior_g() declares the variance of the coefficients
-    return(min(own, vapply(names(parts), function(name) (1 + (name == "g")) * .tail_index(parts[[name]]), 0)))
+    return(identical(law$distribution, "ordered") && all(vapply(parts, .light_tails, NA)))
   }
-  if ((side < 0 && law$lower > -Inf) || (side > 0 && law$upper < Inf)) return(Inf)
-  BayesTools::bt_tail_index(law)
+  law$distribution %in% c("point", "normal") || (is.finite(law$lower) && is.finite(law$upper))
 }
 
 # Refuse improper priors that are not the Jeffreys prior of the parameter in
-# this model or that can give an improper posterior.
+# this model or that can give an improper posterior. The conditions are simple
+# and sufficient: they also refuse some unusual models with a proper posterior.
 .check_improper <- function(spec) {
   improper <- names(Filter(.improper_law, c(spec$priors, spec$nulls)))
   branches <- if (is.null(spec$bias)) list() else spec$bias$branches
@@ -62,16 +64,26 @@
   if (any(vapply(effects, function(id) !is.null(attr(spec$priors[[id]], "multiply_by", exact = TRUE)), NA))) {
     .improper_prior("prior_jeffreys() does not support 'multiply_by'.")
   }
-  scales <- c(spec$priors[names(spec$priors) %in% spec$group], spec$nulls[names(spec$nulls) %in% spec$group])
-  tau_tail <- min(Inf, vapply(scales, .tail_index, 0))
-  for (j in seq_along(branches)) {
-    if (.unbounded_selection(spec$bias, j, length(effects), tau_tail)) {
-      .improper_prior("The posterior is improper with this prior of the publication weights. They can explain the estimates for any size of the effect or the heterogeneity. Use wf_cumulative() or a prior with lighter tails.")
+  # An unbounded publication weight, or a weight of zero for one side, can
+  # explain the estimates for any size of the effect or the heterogeneity.
+  for (branch in branches[vapply(branches, function(b) b$kind == "selection", NA)]) {
+    w <- branch$weights
+    if (identical(w$type, "independent") || (identical(w$type, "fixed") && branch$side == "one-sided" && any(w$omega == 0))) {
+      .improper_prior("With prior_jeffreys(), publication weights need wf_cumulative() or positive values in wf_fixed(), because the posterior can be improper otherwise.")
     }
   }
-  Q <- if (length(effects)) qr.Q(qr(spec$design$matrix[, effects, drop = FALSE])) else matrix(0, length(spec$y), 0L)
-  if (length(effects) && !is.null(spec$weights) && (sum(spec$weights) <= length(effects) - tau_tail || .weights_expand(spec, Q))) {
-    .improper_prior("The posterior is improper. The likelihood weights are too small for the number of flat effects and the prior of the heterogeneity. Use priors with lighter tails or proper priors of the effects.")
+  X <- spec$design$matrix[, effects, drop = FALSE]
+  moderated <- any(apply(X, 2L, function(z) diff(range(z)) > 0))
+  slopes <- spec$scale$ids[-1L]
+  light <- all(vapply(c(spec$priors[names(spec$priors) %in% slopes], spec$nulls[names(spec$nulls) %in% slopes]), .light_tails, NA))
+  if (!light && ((moderated && "tau" %in% improper) || (length(effects) && !is.null(spec$weights)))) {
+    .improper_prior("With prior_jeffreys(), the slopes of the scale need normal or bounded priors, because the posterior can be improper otherwise.")
+  }
+  if (!is.null(spec$weights)) {
+    scales <- c(spec$priors[names(spec$priors) %in% spec$group], spec$nulls[names(spec$nulls) %in% spec$group])
+    if (sum(spec$weights) <= length(effects) - min(Inf, vapply(scales, .tail_index, 0))) {
+      .improper_prior("The posterior is improper, because the likelihood weights are too small for the number of flat effects and the prior of the heterogeneity. Use proper priors of the effects.")
+    }
   }
   if (!"tau" %in% improper) return(invisible(NULL))
   if (kind("tau") != "reciprocal") .improper_prior("Use prior_jeffreys(\"scale\") for the heterogeneity.")
@@ -83,90 +95,17 @@
     .improper_prior("The Jeffreys prior of the heterogeneity is not available if random effects can be excluded. Use a proper prior.")
   }
   if (isTRUE(spec$mv$singular)) .improper_prior("The Jeffreys prior of the heterogeneity needs a nonsingular sampling covariance.")
-  # The likelihood must decrease in tau after integrating the flat effects.
-  absorbed <- function(loadings) any(loadings != 0) && max(abs(loadings - Q %*% crossprod(Q, loadings))) < 1e-8
-  slopes <- .scale_slopes(spec)
+  # The likelihood must decrease in tau after integrating the flat effects. The
+  # slopes of the scale can be zero unless they are fixed.
+  Q <- if (length(effects)) qr.Q(qr(X)) else matrix(0, length(spec$y), 0L)
+  fixed <- vapply(slopes, function(id) if (identical(spec$priors[[id]]$distribution, "point")) spec$priors[[id]]$lower else 0, 0)
   for (share in .jeffreys_shares(spec)) {
-    for (slope in slopes) if (absorbed(.jeffreys_loadings(spec, share, slope))) {
-      .improper_prior("The posterior is improper. The estimates do not inform the heterogeneity with flat priors of the effects. Use proper priors.")
-    }
-    # If the flat effects fit the estimates with the largest heterogeneity, the
-    # integral over tau grows linearly in the slope of the scale.
-    for (tail in .scale_tails(spec, 1)) {
-      slope <- slopes[[1L]]
-      slope[tail$slope] <- 0
-      if (absorbed(tail$rows * .jeffreys_loadings(spec, share, slope))) {
-        .improper_prior("The posterior is improper. Flat effects fit the estimates with the largest heterogeneity and a slope of the scale has a heavy-tailed prior. Use a normal prior of the scale.")
-      }
+    loadings <- .jeffreys_loadings(spec, share, fixed)
+    if (max(abs(loadings - Q %*% crossprod(Q, loadings))) < 1e-8) {
+      .improper_prior("The posterior can be improper, because the estimates do not inform the heterogeneity with flat priors of the effects. Use proper priors.")
     }
   }
   invisible(NULL)
-}
-
-# Can weights of a branch explain the estimates for any size of 'effects' flat
-# coefficients and a heterogeneity with this tail index? An effect of order
-# tau^2 makes one side of a one-sided rule improbable, with a probability of
-# order exp(-tau^2). A weight that can be as small leaves the likelihood
-# constant if all estimates are on that side. A bounded interval has the same
-# property for a large weight, with a probability of order 1 / tau.
-.unbounded_selection <- function(plan, j, effects, tau_tail) {
-  branch <- plan$branches[[j]]
-  weights <- branch$weights
-  if (branch$kind != "selection" || identical(weights$type, "cumulative")) return(FALSE)
-  size <- length(branch$steps) + 1L
-  bins <- plan$map[[j]][plan$region[!plan$exempt]]
-  if (!length(bins)) return(FALSE)
-  first <- any(bins == 1L)
-  last <- any(bins == size)
-  one_sided <- branch$side == "one-sided"
-  # An estimate without selection bounds one coefficient.
-  effects <- effects - sum(plan$exempt)
-  logged <- identical(weights$scale, "log_omega")
-  fixed <- identical(weights$type, "fixed")
-  small <- if (fixed) { if (weights$omega[size] == 0) 0 else Inf } else if (logged) .tail_index(weights$prior, -1) else
-    if (any(.atoms(weights$prior) == 0)) 0 else Inf
-  large <- if (fixed) Inf else .tail_index(weights$prior, 1)
-  ends <- min(if (!last) small else Inf, if (!first && logged) large else Inf)
-  if (one_sided && effects > 0 && ends <= effects - tau_tail / 2) return(TRUE)
-  if (first || (one_sided && last) || effects < 0 || !is.finite(large)) return(FALSE)
-  if (logged) tau_tail < effects || (tau_tail == effects && large <= 1) else large + tau_tail <= effects
-}
-
-# The slopes of the scale whose prior has a tail index of at most 'order',
-# with the estimates that have the largest heterogeneity in that tail
-.scale_tails <- function(spec, order) {
-  ids <- spec$scale$ids[-1L]
-  tails <- list()
-  for (j in seq_along(ids)) for (side in c(-1, 1)) {
-    if (min(.tail_index(spec$priors[[ids[j]]], side), .tail_index(spec$nulls[[ids[j]]], side)) > order) next
-    z <- side * spec$scale$matrix[, j + 1L]
-    rows <- max(z) - z < 1e-10 * max(1, abs(z))
-    if (!all(rows)) tails <- c(tails, list(list(slope = j, rows = rows)))
-  }
-  tails
-}
-
-# Integrating the flat effects of estimates with a large SD s and small
-# likelihood weights gives a positive power of s.
-.weights_expand <- function(spec, Q) {
-  any(vapply(.scale_tails(spec, .Machine$double.xmax), function(tail) {
-    ncol(Q) - qr(Q[!tail$rows, , drop = FALSE])$rank > sum(spec$weights[tail$rows])
-  }, NA))
-}
-
-# The slopes of the scale with different spaces of the random effects: values
-# without a special relation, and the ones with a prior probability
-.scale_slopes <- function(spec) {
-  ids <- spec$scale$ids[-1L]
-  if (!length(ids)) return(list(numeric()))
-  values <- lapply(seq_along(ids), function(j) {
-    laws <- Filter(Negate(is.null), list(spec$priors[[ids[j]]], spec$nulls[[ids[j]]]))
-    generic <- ((j * (sqrt(5) - 1) / 2) %% 1) / max(1, abs(spec$scale$matrix[, j + 1L]))
-    c(if (!all(vapply(laws, function(law) identical(law$distribution, "point"), NA))) generic, unlist(lapply(laws, .atoms)))
-  })
-  size <- max(lengths(values))
-  states <- if (prod(lengths(values)) <= 256) expand.grid(values) else vapply(values, rep_len, numeric(size), length.out = size)
-  unname(lapply(split(as.matrix(states), seq_len(nrow(states))), as.numeric))
 }
 
 # The shares of the clusters with different spaces of the random effects: one
@@ -271,21 +210,34 @@
   value
 }
 
-# A point null must have a proper posterior. Draws of an allocation do not show
-# that the prior of the heterogeneity has another rank at its limits.
-.check_point_null <- function(a, target, value, method) {
-  id <- names(target$weights)
-  if (!.jeffreys_tau(a) || length(id) != 1L || !id %in% c("rho", a$scale$ids[-1L])) return(invisible(NULL))
+# The prior of the heterogeneity has another constant, and the posterior can be
+# improper, if a null hypothesis lowers the rank of the random effects, such as
+# all heterogeneity between the clusters.
+.check_point_null <- function(a, target, value) {
+  if (!.jeffreys_tau(a) || !identical(target$component, "random")) return(invisible(NULL))
   value <- value / target$weights[[1L]]
-  null <- mget(c("priors", "nulls", "group", "design", "scale", "bias", "family", "weights", "component_scale", "mv", "V", "y", "cluster"),
-               envir = a, ifnotfound = list(NULL), inherits = TRUE)
-  null$priors[[id]] <- prior("point", list(value))
-  null$nulls <- null$nulls[setdiff(names(null$nulls), id)]
-  tryCatch(.check_improper(null), RoBMA_improper_prior = function(e) {
-    .improper_prior(paste("The null hypothesis cannot be tested.", conditionMessage(e)))
-  })
-  if (id == "rho" && value %in% c(0, 1) && !method %in% c("qCMDE", "IWMDE")) {
-    .density_stop("With a Jeffreys prior of the heterogeneity, test an allocation of zero or one with density_method = \"qCMDE\".", kind = "method")
+  if (is.null(a$V)) {
+    lower <- value == 1 && anyDuplicated(a$cluster) > 0L
+  } else {
+    rank <- function(draws) {
+      weights <- .mv_weights(a, draws)
+      S <- Reduce(`+`, Map(`*`, a$mv$kernel, weights[1L, ]))
+      size <- sqrt(diag(S))
+      size[size == 0] <- 1
+      qr(S / tcrossprod(size), tol = 1e-10)$rank
+    }
+    own <- a$draws[1L, , drop = FALSE]
+    case <- target$cases[[1L]]
+    null <- if (is.null(case)) replace(own, colnames(own) == names(target$weights), value) else if (!is.null(case$split)) {
+      .replace_share(own, 1L, case$split, value)
+    } else {
+      raw <- (value - case$shift[1L]) / case$slope[1L]
+      if (is.null(case$allocation)) replace(own, colnames(own) == case$id, raw) else .replace_share(own, 1L, case$allocation, raw)
+    }
+    lower <- rank(null) < rank(own)
+  }
+  if (lower) {
+    .improper_prior("With a Jeffreys prior of the heterogeneity, a hypothesis that removes a part of the random effects cannot be tested. Fit the model without this part and compare the models with bf().")
   }
   invisible(NULL)
 }

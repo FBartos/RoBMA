@@ -107,7 +107,7 @@ test_that("improper priors without an exact form or a proper posterior are refus
                class = "RoBMA_improper_prior")
 })
 
-test_that("improper posteriors are refused and proper ones are not", {
+test_that("models that can have an improper posterior are refused and ordinary ones are not", {
   d <- .jeffreys_data()
   flat <- prior_jeffreys("location")
   scale <- prior_jeffreys("scale")
@@ -133,43 +133,55 @@ test_that("improper posteriors are refused and proper ones are not", {
   do.call(improper, c(list(average), means, list(prior_heterogeneity_allocation_null = one)))
   means$prior_heterogeneity_allocation <- one
   do.call(improper, c(list(brma), means))
-  do.call(proper, c(list(brma), means, list(scale = ~ x)))
+  do.call(improper, c(list(brma), means, list(scale = ~ x)))
   do.call(improper, c(list(average), means, list(scale = ~ x)))
 
   # slopes of the scale with heavy tails
-  slope <- function(cond, ...) cond(brma, prior_heterogeneity = scale, ..., prior_scale = cauchy)
-  slope(proper, scale = ~ x)
-  slope(proper, mods = ~ x, scale = ~ x, prior_mods = flat)
-  slope(proper, mods = ~ first, scale = ~ x, prior_mods = flat)
-  slope(improper, mods = ~ first, scale = ~ first, prior_mods = flat)
-  slope(improper, mods = ~ two, scale = ~ two, prior_mods = flat, cluster = c(1, 1, 2, 2, 2, 3, 3, 3), prior_heterogeneity_allocation = one)
-  improper(brma, mods = ~ first, scale = ~ first, prior_mods = flat, prior_heterogeneity = scale,
-           prior_scale = prior_regularized("horseshoe", scale = 1))
-  proper(brma, mods = ~ first, scale = ~ first, prior_mods = flat, prior_heterogeneity = scale)
+  slope <- function(cond, ..., prior_scale = cauchy) cond(brma, scale = ~ first, prior_heterogeneity = scale, ..., prior_scale = prior_scale)
+  slope(proper)
+  slope(improper, mods = ~ first, prior_mods = flat)
+  slope(improper, mods = ~ first, prior_mods = flat, prior_scale = prior_regularized("horseshoe", scale = 1))
+  slope(proper, mods = ~ first, prior_mods = prior("cauchy", list(0, 1)))
+  proper(brma, mods = ~ first, scale = ~ first + f, prior_mods = flat, prior_heterogeneity = scale)
+  proper(brma, mods = ~ first, scale = ~ first, prior_mods = flat, prior_heterogeneity = half("normal"), prior_scale = cauchy)
 
-  # publication weights: all estimates are significant, or none is, or some are
-  y <- list(all = 5 * d$se, none = .5 * d$se, some = d$y)
-  weights <- function(cond, y, w, side = "one-sided", ...) {
-    cond(bselmodel, yi = y, prior_bias = prior_weightfunction(side, .05, w), ...)
+  # publication weights
+  weights <- function(cond, w, side = "one-sided") {
+    cond(bselmodel, yi = 5 * d$se, prior_bias = prior_weightfunction(side, .05, w), prior_heterogeneity = scale)
   }
-  log_t <- function(df) wf_independent(prior("t", list(0, 1, df)), scale = "log_omega")
-  weights(improper, y$all, wf_fixed(c(1, 0)), prior_heterogeneity = scale)
-  weights(improper, y$all, wf_independent(prior("point", list(0))), prior_heterogeneity = scale)
-  weights(proper, y$all, wf_fixed(c(1, 0)), "two-sided", prior_heterogeneity = scale)
-  weights(improper, y$all, log_t(1), prior_heterogeneity = scale)
-  weights(improper, y$all, log_t(2), prior_heterogeneity = scale, mods = ~ m, prior_mods = flat)
-  weights(improper, y$all, log_t(1), prior_heterogeneity = half("cauchy"), mods = ~ m, prior_mods = flat)
-  weights(proper, y$all, log_t(1), prior_heterogeneity = half("normal"))
-  weights(proper, y$some, log_t(1), prior_heterogeneity = scale)
-  weights(proper, y$all, wf_cumulative(), prior_heterogeneity = scale)
-  weights(improper, y$none, wf_independent(half("cauchy")), "two-sided", prior_heterogeneity = scale)
-  weights(proper, y$none, wf_independent(half("normal")), "two-sided", prior_heterogeneity = scale)
+  weights(proper, wf_cumulative())
+  weights(proper, wf_fixed(c(1, .5)))
+  weights(improper, wf_fixed(c(1, 0)))
+  weights(proper, wf_fixed(c(1, 0)), "two-sided")
+  weights(improper, wf_independent(prior("beta", list(1, 1))))
+  proper(RoBMA, prior_effect_null = NULL, prior_heterogeneity = scale, prior_heterogeneity_null = NULL)
 
   # likelihood weights
   proper(brma, prior_heterogeneity = half("normal"), weights = rep(.1, 8))
   improper(brma, mods = ~ m, prior_mods = flat, prior_heterogeneity = half("cauchy"), weights = rep(.125, 8))
-  improper(brma, mods = ~ first, scale = ~ first, prior_mods = flat, prior_heterogeneity = half("normal"), prior_scale = cauchy,
-           weights = c(.5, rep(1, 7)))
+  improper(brma, scale = ~ first, prior_heterogeneity = half("normal"), prior_scale = cauchy, weights = c(.5, rep(1, 7)))
+})
+
+test_that("hypotheses that remove a part of the random effects are refused", {
+  d <- .jeffreys_data()
+  data <- data.frame(study = gl(3, 3, 8), arm = gl(3, 1, 8), lab = c(1, 1, 2, 1, 1, 2, 1, 1), es = 1:8)
+  fit <- function(random) {
+    .jeffreys_fit(brma.mv, V = diag(d$se^2), data = data, random = random, prior_effect = prior_jeffreys("location"), sample = 500)
+  }
+  test <- function(cond, fit, hypothesis) cond(suppressWarnings(hypothesis(fit, hypothesis, density_method = "KDE")))
+  refused <- function(x) expect_error(x, "removes a part", class = "RoBMA_improper_prior")
+  nested <- fit(~ 1 | study / es)
+  for (null in c("rho = 1", "tau2_prop(study) = 1", "tau2_prop(study:es) = 0")) test(refused, nested, null)
+  for (null in c("rho = 0", "rho = .5", "tau2_prop(study) = 0")) test(expect_no_error, nested, null)
+  test(refused, fit(~ 1 | study / lab / es), "tau2_prop(study:lab:es) = 0")
+  # every estimate has its own arm
+  test(expect_no_error, fit(~ 1 | study / arm / es), "tau2_prop(study:arm:es) = 0")
+  correlated <- fit(~ cs(arm | study))
+  test(refused, correlated, "rho = 1")
+  test(expect_no_error, correlated, "rho = 0")
+  clusters <- .jeffreys_fit(brma, sei = d$se, cluster = d$g, prior_effect = prior("normal", list(0, 1)), sample = 1000)
+  for (method in c("KDE", "qCMDE")) refused(hypothesis(clusters, "rho = 1", density_method = method))
+  expect_no_error(suppressWarnings(hypothesis(clusters, "rho = 0", density_method = "KDE")))
 })
 
 test_that("the inclusion of an allocation accounts for its effect on the prior of the heterogeneity", {
@@ -199,8 +211,6 @@ test_that("conditional densities use the prior of the heterogeneity", {
   for (parameter in c("tau", "tau2", "tau(between)")) {
     expect_no_error(suppressWarnings(prepare_plot(fit, "posterior", parameter = parameter, density_method = "qCMDE")))
   }
-  # The rank of the random effects, and so the prior, differs at one.
-  expect_error(hypothesis(fit, "rho = 1", density_method = "KDE"), "qCMDE")
   quantities <- hypothesis_quantities(fit)
   expect_false(any(quantities$point_test[grepl("^tau", quantities$alias)]))
 })
