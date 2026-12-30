@@ -1,5 +1,74 @@
 # Resolve publication identities independently of the statistical sources.
 # A random block is estimate-level iff its grouping key is one-to-one.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Sources and independent blocks of a selection model
+#'
+#' Resolves which Gaussian variation enters the publication denominator for `.selection_graph()`.
+#'
+#' @section Model and estimand of the candidate distribution:
+#' At fixed model parameters take independent centered Gaussian random
+#' sources \eqn{U_j\sim N(0,C_j)} and sampling vector \eqn{e\sim N(0,V)}.
+#' Partition sources into retained \eqn{R} and integrated \eqn{I}. Starting
+#' from the location \eqn{\eta} including any bias slope, the candidate is
+#' \deqn{X\mid U_R,e_R\sim N\left(\eta+\sum_{j\in R}U_j+e_R,\ \sum_{j\in I} C_j+V_I\right).}
+#' Here \eqn{(e_R,V_I)=(0,V)} when sampling is integrated and \eqn{(e,0)}
+#' when conditioned. The denominator is the conditional expectation of
+#' the product of eligible weights or of one best weight per publication.
+#'
+#' @section Derivation:
+#' 1. Match `levels` to the declared roles. Unclustered variation is
+#'    estimate-level. In a specialized cluster the kernels are the identity
+#'    and shared membership matrix, with variance multipliers
+#'    \eqn{1-\rho,\rho}. In multivariate models a one-to-one grouping
+#'    identifies an estimate source. `owner` keeps every basis kernel
+#'    of a source under the same role.
+#' 2. `ranks` maps common bins to local ranks. Best uses supplied
+#'    publication identities, cluster labels or univariate singletons.
+#'    Check that the absolute integrated kernels and integrated sampling
+#'    covariance have no links across best groups.
+#' 3. Independent Gaussian subvectors factor when cross covariance is
+#'    zero. Build `partition` from possible integrated links, all of
+#'    `known` for the observed density and links within each best group.
+#'    Retained random effects are fixed in this factorization. The simple
+#'    independent product case can use `.observation_code()` directly.
+#' 4. For singular sampling covariance, positive semidefinite summands
+#'    have \eqn{\ker(A+B)=\ker A\cap\ker B} by their quadratic forms.
+#'    The fixed-support check rescales nonzero kernels by positive constants
+#'    and tests their sum with `known`. Fixed log-scale predictors enter
+#'    as diagonal congruences. Parameter-dependent supports can defer this check.
+#' 5. For retained sources store membership, a group factor, a group and
+#'    coefficient factor, or connected row blocks. `psd_chol_lower` factors
+#'    a scaled matrix and restores the square root of the scale. These
+#'    representations feed the same covariance to `.selection_graph()`.
+#'
+#' @section What must not change:
+#' Conditioning keeps the full source outside normalization. Publication identity is separate from dependence. Only independent product rows with integrated sampling admit non-unit powers.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-grouped.R`
+#' * `tests/testthat/test-selection-cache.R`
+#' * `tests/testthat/test-model-resolution.R`
+#'
+#' @param bias Bias plan.
+#' @param data Retained data.
+#' @param V Known sampling covariance if supplied.
+#' @param se Sampling SEs.
+#' @param mv Multivariate random structure.
+#' @param cluster Specialized cluster labels.
+#' @param control Integration controls.
+#' @param weights Case powers.
+#' @param force Require the general graph for simple selection.
+#' @param scale Common scale design.
+#' @param component_scale Component scale designs.
+#' @param priors Parameter priors.
+#' @param nulls Null laws.
+#' @return Selection plan or NULL when no general selection graph is needed.
+#' @noRd
 .selection_plan <- function(bias, data, V, se, mv, cluster, control, weights, force = FALSE,
                             scale = NULL, component_scale = NULL, priors = NULL, nulls = NULL) {
   branches <- bias$branches
@@ -297,6 +366,7 @@
 }
 
 # Kernels with the same coefficient enter the covariance only through their sum.
+# See `.used_coefficients()` for the model and derivation.
 .merge_kernels <- function(kernels, expressions) {
   group <- match(expressions, unique(expressions))
   list(first = which(!duplicated(group)),
@@ -306,6 +376,44 @@
 # Independent groups that observe only some of their exchangeable coefficients
 # need no innovations for the others. Exchangeable coefficients can be put in
 # any order, so each group has the observed ones first.
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Reduced design for exchangeable random coefficients
+#'
+#' Reduces retained innovations in `.selection_plan()` for independent groups.
+#'
+#' @section Model and estimand of the retained coefficient covariance:
+#' For independent groups with Gaussian coefficients of covariance
+#' \eqn{k_g C}, preserve each contribution covariance
+#' \eqn{k_g Z_g C Z_g^\top} while dropping unused coordinates.
+#' The reduction requires exchangeability of \eqn{C} for every draw.
+#'
+#' @section Derivation:
+#' 1. `.merge_kernels()` groups equal expressions in
+#'    \eqn{C=\sum_q a_q E_q}, replacing their terms by
+#'    \eqn{a_q\sum_{r:a_r=a_q} E_r} once per distinct expression.
+#' 2. If each merged matrix has constant diagonal and constant off-diagonal,
+#'    \eqn{P C P^\top=C} for any permutation. Reorder columns separately
+#'    in each group to put `used` columns first.
+#' 3. Zero columns vanish in the quadratic form. Keep the leading principal
+#'    block of size at least two and at least the largest number used.
+#'
+#' @section What must not change:
+#' Group-specific permutations require independent groups. Keep the original design when the covariance can distinguish coordinates.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-mv-fastpaths.R`
+#'
+#' @param Z Coefficient design.
+#' @param group Independent group indices.
+#' @param basis Coefficient covariance bases.
+#' @param expressions Corresponding scalar expressions.
+#' @return Original or reduced design.
+#' @noRd
 .used_coefficients <- function(Z, group, basis, expressions) {
   rows <- split(seq_along(group), group)
   used <- lapply(rows, function(i) which(colSums(Z[i, , drop = FALSE] != 0) > 0))
@@ -321,6 +429,40 @@
   out
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Gaussian auxiliary coordinates
+#'
+#' Allocates standard normal sources for `.selection_graph()`.
+#'
+#' @section Model and estimand of the auxiliary law:
+#' Use mutually independent innovations \eqn{z_j\sim N(0,I_{d_j})} for
+#' retained Gaussian effects. When sampling error is retained also use
+#' two independent \eqn{N(0,I_n)} vectors for `Event::sampling_error()`.
+#'
+#' @section Derivation:
+#' 1. For a factor with \eqn{d_j} columns, \eqn{L_jz_j} has covariance
+#'    \eqn{L_jL_j^\top}. Allocate one innovation per membership or group,
+#'    one per group and retained coefficient for `coef_factor`, or one
+#'    per row in the general representation.
+#' 2. Append `samplingContext` when required. For each coordinate request
+#'    BayesTools `prior()` with normal mean zero and SD one. `fields`
+#'    records its position in `laws`.
+#'
+#' @section What must not change:
+#' These coordinates have their own normalized priors. Their number does not determine the selection conditioning target.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-cache.R`
+#' * `tests/testthat/test-selection-predictions.R`
+#'
+#' @param plan Resolved selection plan.
+#' @return Named prior laws and coordinate indices.
+#' @noRd
 .selection_latent <- function(plan) {
   laws <- fields <- list()
   n <- nrow(plan$known)
@@ -346,6 +488,65 @@
     p$scrambles, p$relative_tolerance, p$seed)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
+# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
+# same quantities.
+#' Gaussian graph with vector selection
+#'
+#' Writes the observation graph, using `.selection_plan()` and `.selection_latent()`.
+#'
+#' @section Model and estimand of the conditional block likelihood:
+#' Let \eqn{B_q} be covariance basis matrices with coefficients \eqn{a_q}
+#' and diagonal row SD matrices \eqn{D_q} from the owning scales. For
+#' independent Gaussian sources, retained effects contribute to the mean
+#' \eqn{m} and integrated random effects to \eqn{K}. With sampling
+#' covariance \eqn{V} the unselected outcome has law
+#' \deqn{Y\mid U_R\sim N(m,S),\qquad S=V+K,\qquad K=\sum_{q\in I}a_qD_q B_qD_q.}
+#' Publication multiplies its density by \eqn{H(y)/E[H(X)]}, with the
+#' denominator conditional on retained sources. When sampling is retained
+#' use the joint error and outcome construction of `Event::evaluate()`.
+#'
+#' @section Derivation:
+#' 1. `shape` stores \eqn{a_q}. For a membership source use
+#'    \eqn{D_{ii}\sqrt{a_q}z_{g(i)}}. For dependent groups replace
+#'    \eqn{z} by \eqn{L_G z} with \eqn{L_GL_G^\top=G} the group kernel.
+#'    For random coefficients use independent standard normal entries
+#'    of \eqn{A} and set `contextBG` to \eqn{L_G A L_C^\top}, where
+#'    \eqn{L_C L_C^\top=C=\sum_q a_q E_q} in the coefficient basis.
+#'    Taking row design products gives covariance before SD scaling
+#'    \deqn{\operatorname{Cov}(U_i,U_k)=G_{g(i),g(k)} Z_i C Z_k^\top.}
+#' 2. For general retained blocks `rmchol` factors the weighted sum of
+#'    row kernels and `rmapply` maps standard normals through the factor.
+#'    Multiply by the owning spread and add each retained effect to `eta`.
+#'    Add the gated PET or PEESE shift of `.observation_code()` to form
+#'    `selectedMean`. These are forward draws with standard normal priors.
+#' 3. `inside` holds the integrated coefficients. `rmblockcov` or explicit
+#'    `inner` and `M` entries implement
+#'    \deqn{S_{ik}=V_{ik}+\sum_{q\in I}D_{q,ii}D_{q,kk}a_q B_{q,ik}.}
+#'    For independent product rows with sampling integrated, `prec` is
+#'    \eqn{1/S_{ii}}. Dividing a small kernel by a positive scale and
+#'    multiplying its SD by the square root preserves that product.
+#'    Use `drmunisel` with signed data and location and the row powers.
+#' 4. Otherwise `drmselected` uses `M` in both Gaussian density and
+#'    normalizer. `drmconditioned` also receives `V`, `inner` and the
+#'    two innovation vectors for a denominator with mean \eqn{m+e} and
+#'    covariance \eqn{K}. Pass branch weights and ranks, zero regions for
+#'    exemptions and publication labels when best spans multiple groups.
+#'
+#' @section What must not change:
+#' Keep all rows in the base density. Apply each SD to both covariance axes. Separate observed covariance from candidate covariance even for diagonal sampling errors.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-selection-grouped.R`
+#' * `tests/testthat/test-selection-cache.R`
+#' * `tests/testthat/test-mv-fastpaths.R`
+#'
+#' @param a Prepared analysis with selection, scale and latent plans.
+#' @return JAGS data, code and working parameters for the sampler.
+#' @noRd
 .selection_graph <- function(a) {
   s <- a$selection
   n <- length(a$y)
