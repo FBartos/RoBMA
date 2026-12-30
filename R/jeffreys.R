@@ -84,7 +84,14 @@
     .improper_prior("The posterior is improper. The publication weights can explain the estimates for any size of the effect or the heterogeneity. Use wf_cumulative() or weights with a normal, bounded or beta prior.")
   }
   if (any(selection == "uncertain")) uncertain <- c(uncertain, "the prior of the publication weights has heavy tails or allows a weight of zero")
-  if (length(effects) && !is.null(spec$weights)) {
+  # The weights are powers of the likelihood given the retained random effects. If
+  # these include the effects of the estimates, the likelihood of an estimate after
+  # integrating its effect has a variance of tau^2 + se^2 / weight and the tail in
+  # tau does not depend on the weights.
+  retained <- length(branches) > 0L && all(vapply(branches, function(b) {
+    b$kind == "selection" && b$model$estimate_random_effects == "condition"
+  }, NA))
+  if (length(effects) && !is.null(spec$weights) && !retained) {
     if (sum(spec$weights) <= length(effects) - tau_tail) {
       if (is.null(spec$V) && !isTRUE(spec$multilevel)) {
         .improper_prior("The posterior is improper. The likelihood weights are too small for the number of flat effects and the prior of the heterogeneity. Use proper priors of the effects.")
@@ -410,8 +417,8 @@
   if (isTRUE(a$mv$singular) && (bias || is.null(target$cases))) {
     weights <- if (bias) setNames(1, names(target$weights)[1L]) else target$weights[target$weights != 0]
     if (.improper_redundancy(a, list(weights = weights, value = value))) {
-      .invalid(paste("The Bayes factor is not defined. The posterior of the null hypothesis is improper, because the sampling covariance is singular",
-                     "and the estimates satisfy the null hypothesis without heterogeneity."))
+      .improper_prior(paste("The Bayes factor is not defined. The posterior of the null hypothesis is improper, because the sampling covariance is singular",
+                            "and the estimates satisfy the null hypothesis without heterogeneity."))
     }
   }
   if (!.jeffreys_tau(a)) return(invisible(NULL))

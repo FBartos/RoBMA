@@ -58,9 +58,9 @@ test_that("redundant estimates are refused if the posterior is improper and give
     brma.mv(yi = c(.1, .4, .3, .2, -.1, .4, .1, .2), V = V, data = scales, random = ~ 1 | study, scale = scale, measure = "GEN",
             prior_unit_information_sd = 1, standardize_continuous_predictors = FALSE, only_priors = TRUE, silent = TRUE, ...)
   }
-  for (scale in c(~ x1 + x2 + x3, ~ x3 + x2 + x1, ~ z1 + z2 + x3, ~ x3 + z2 + z1)) expect_no_error(scaled(scale))
+  for (scale in c(~ x1 + x2 + x3, ~ x3 + x2 + x1, ~ z1 + z2 + x3, ~ x3 + z2 + z1)) expect_warning(scaled(scale), class = "RoBMA_redundant_warning")
   either <- function(value) BayesTools::prior_mixture(list(prior("point", list(-value)), prior("point", list(value))))
-  for (scale in c(~ age + arm, ~ arm + age)) expect_no_error(scaled(scale, prior_scale = list(age = either(.01), arm = either(.5))))
+  for (scale in c(~ age + arm, ~ arm + age)) expect_warning(scaled(scale, prior_scale = list(age = either(.01), arm = either(.5))), class = "RoBMA_redundant_warning")
 
   # the Jeffreys priors
   flat <- prior_jeffreys("location")
@@ -93,7 +93,7 @@ test_that("redundant estimates are refused if the posterior is improper and give
     cond(BMA.mv(yi = y, V = V, data = data, random = ~ 1 | id, mods = ~ type, measure = "GEN", prior_unit_information_sd = 1,
                 prior_heterogeneity = normal, prior_heterogeneity_null = NULL, only_priors = TRUE, silent = TRUE))
   }
-  factors(expect_no_error, arms)
+  factors(function(x) expect_warning(x, class = "RoBMA_redundant_warning"), arms)
   # and each has its own component of a mixture
   points <- BayesTools::prior_mixture(list(prior("point", list(-.1)), prior("point", list(.1))))
   expect_error(brma.mv(yi = d$y, V = d$V, data = data.frame(id = 1:6, type = factor(c("B", "A", "C", "A", "A", "A"))), random = ~ 1 | id, mods = ~ type,
@@ -255,19 +255,36 @@ test_that("the check of redundant estimates does not depend on units, rounding, 
   warned(c(.1, .3, .4, .1, .2, .3, .4, .1, .2), V[c(1:3, 7:12), c(1:3, 7:12)], d, ~ 1 + x + z | study)
 })
 
+test_that("the zero SD of one coefficient does not make the heterogeneity zero", {
+  d <- .arm_contrasts()
+  d$data$b <- as.numeric(seq_along(d$y) %% 3 == 2)
+  d$data$c <- 1 - d$data$b
+  zero <- prior("point", list(0))
+  positive <- prior("uniform", list(.1, .4))
+  declare <- function(random, first, second) {
+    brma.mv(yi = d$y + c(0, 0, .3, 0, 0, 0), V = d$V, data = d$data, random = random, measure = "GEN", prior_unit_information_sd = 1,
+            prior_heterogeneity = prior_random(id = random_block(terms = list(b = first, c = second))), only_priors = TRUE, silent = TRUE)
+  }
+  for (random in c(~ diag(0 + b + c | id), ~ diag(0 + c + b | id))) {
+    expect_warning(declare(random, zero, positive), class = "RoBMA_redundant_warning")
+    expect_warning(declare(random, positive, zero), class = "RoBMA_redundant_warning")
+    expect_error(declare(random, zero, zero), "zero-heterogeneity", class = "RoBMA_input_error")
+  }
+})
+
 test_that("a null hypothesis with an improper posterior is refused", {
   d <- .arm_contrasts()
-  fit <- brma.mv(yi = d$y[1:5], V = d$V[1:5, 1:5], data = d$data[1:5, ], random = ~ 1 | id, measure = "GEN", prior_unit_information_sd = 1,
-                 prior_effect = prior("normal", list(0, .5)), prior_heterogeneity = prior("normal", list(0, .5), list(0, Inf)),
-                 sample = 500, burnin = 500, adapt = 200, chains = 1, seed = 1, convergence_checks = NULL, silent = TRUE)
+  expect_warning(fit <- brma.mv(yi = d$y[1:5], V = d$V[1:5, 1:5], data = d$data[1:5, ], random = ~ 1 | id, measure = "GEN", prior_unit_information_sd = 1,
+                                prior_effect = prior("normal", list(0, .5)), prior_heterogeneity = prior("normal", list(0, .5), list(0, Inf)),
+                                sample = 500, burnin = 500, adapt = 200, chains = 1, seed = 1, convergence_checks = NULL, silent = TRUE), class = "RoBMA_redundant_warning")
   for (method in c("qCMDE", "KDE")) {
     expect_error(hypothesis(fit, "mu = 0", density_method = method), "null hypothesis is improper", class = "RoBMA_input_error")
     expect_no_error(suppressWarnings(hypothesis(fit, "mu = .1", density_method = method)))
   }
   expect_no_error(suppressWarnings(hypothesis(fit, "mu > 0")))
-  PET <- bPET.mv(yi = d$y, V = d$V * rep(c(1, 2), each = 3), data = d$data, random = ~ 1 | id, measure = "GEN", prior_unit_information_sd = 1,
-                 prior_effect = prior("normal", list(0, .5)), prior_heterogeneity = prior("normal", list(0, .5), list(0, Inf)),
-                 sample = 500, burnin = 500, adapt = 200, chains = 1, seed = 1, convergence_checks = NULL, silent = TRUE)
+  expect_warning(PET <- bPET.mv(yi = d$y, V = d$V * rep(c(1, 2), each = 3), data = d$data, random = ~ 1 | id, measure = "GEN", prior_unit_information_sd = 1,
+                                prior_effect = prior("normal", list(0, .5)), prior_heterogeneity = prior("normal", list(0, .5), list(0, Inf)),
+                                sample = 500, burnin = 500, adapt = 200, chains = 1, seed = 1, convergence_checks = NULL, silent = TRUE), class = "RoBMA_redundant_warning")
   expect_error(hypothesis(PET, "PET = 0", density_method = "KDE"), "null hypothesis is improper", class = "RoBMA_input_error")
   expect_no_error(suppressWarnings(hypothesis(PET, "PET = .5", density_method = "KDE")))
 })
@@ -275,9 +292,9 @@ test_that("a null hypothesis with an improper posterior is refused", {
 test_that("the Jeffreys prior of the heterogeneity agrees with numerical integration for a singular covariance", {
   d <- .arm_contrasts()
   y <- d$y + c(0, 0, .3, 0, 0, 0)
-  fit <- brma.mv(yi = y, V = d$V, data = d$data, random = ~ 1 | id, measure = "GEN", prior_unit_information_sd = 1,
-                 prior_effect = prior_jeffreys("location"), prior_heterogeneity = prior_jeffreys("scale"),
-                 sample = 6000, burnin = 1000, adapt = 1000, chains = 2, seed = 1, convergence_checks = NULL, silent = TRUE)
+  expect_warning(fit <- brma.mv(yi = y, V = d$V, data = d$data, random = ~ 1 | id, measure = "GEN", prior_unit_information_sd = 1,
+                                prior_effect = prior_jeffreys("location"), prior_heterogeneity = prior_jeffreys("scale"),
+                                sample = 6000, burnin = 1000, adapt = 1000, chains = 2, seed = 1, convergence_checks = NULL, silent = TRUE), class = "RoBMA_redundant_warning")
   u <- seq(log(1e-3), log(300), length.out = 400)
   value <- vapply(exp(u), function(tau) {
     W <- solve(d$V + tau^2 * diag(6))
