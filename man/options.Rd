@@ -78,6 +78,15 @@ common SD and the variance share of clusters, the last except in averaged
 regressions. A location and bias update can translate the intercept on a
 branch switch. A joint scale move can rescale the standardized group
 innovations inversely with the SD.
+Under \code{"auto"}, some clustered and multivariate normal averages
+over publication bias also update the unadjusted, PET and PEESE branches
+together. The update integrates the sampled group effects before drawing
+the branch, indicators, coefficients and heterogeneity. It requires the
+nine-branch mixture, independent equally likely indicators, zero-centred
+normal coefficient priors, a half-normal heterogeneity prior and compatible
+group and variance structures. Separate variance components can also
+exchange inclusion while fitting a selection model. The regular updates
+remain in use across all branches.
 In selection models with several sampled random effects per study, or with
 crossed or correlated groups, fixed effects, their inclusion, SDs, variance
 shares and correlations also move jointly with these effects, along

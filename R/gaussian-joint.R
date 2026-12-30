@@ -33,12 +33,18 @@
     }
   } else if (length(spec$latent$laws)) return(NULL)
 
+  if (!identical(as.numeric(model$data$y), as.numeric(spec$y))) return(NULL)
+  .gaussian_location(spec, slope)
+}
+
+.gaussian_location <- function(spec, slope = NULL) {
+  model <- spec$model
+  policy <- spec$sampler_policy
   design <- model$design
   ids <- design$ids
   X <- model$data$X
   if (!length(ids) || !is.matrix(X) || !identical(X, unname(design$matrix)) ||
       ncol(X) != length(ids) || nrow(X) != length(spec$y) ||
-      !identical(as.numeric(model$data$y), as.numeric(spec$y)) ||
       any(ids %in% model$structured$ids)) return(NULL)
   if (!all(ids %in% names(model$priors))) return(NULL)
   laws <- model$priors[ids]
@@ -95,4 +101,21 @@
        mean = unname(vapply(laws, function(x) x$parameters$mean, 0)),
        sd = unname(vapply(laws, function(x) x$parameters$sd, 0)),
        inclusion = unname(model$inclusion[groups]), X = X, fixed_offset = fixed_offset, slope = slope)
+}
+
+# The averaged updates work with the declared nine-branch family and
+# independent, equally likely switches for zero-centred normal slabs.
+.default_bias_set <- function(spec) {
+  !is.null(spec$bias) && identical(as.character(spec$bias$kind), c("none", rep("selection", 6), "PET", "PEESE")) &&
+    !any(spec$bias$exempt) && !any(spec$weights != 1) && is.null(spec$scale) && is.null(spec$component_scale) &&
+    is.null(spec$random_backend) && is.null(spec$mv$shared_sd) && !length(spec$random_monitors) &&
+    !length(spec$model$aliases) && !length(spec$model$modifiers) && is.null(spec$model$gate_prior) &&
+    !isTRUE(spec$selection$sampling) && isTRUE(spec$sampler_policy$sampler.blocks)
+}
+
+.average_location <- function(spec) {
+  g <- .gaussian_location(spec)
+  if (is.null(g) || length(g$ids) != length(spec$model$design$ids) || any(g$mean != 0) ||
+      any(g$group == 0L) || length(g$groups) > 12L || any(g$inclusion != .5)) return(NULL)
+  g
 }
