@@ -362,6 +362,7 @@ summary_heterogeneity <- function(object, ...) UseMethod("summary_heterogeneity"
   matrix(scale, ncol = 1L, dimnames = list(NULL, "tau"))
 }
 
+# Model and estimand in `.prediction_geometry()`.
 .row_scale <- function(a) .new_random_scale(a, NULL, .tau_draws(a))
 
 .mean_variance_anchor <- function(a, j = 1L) {
@@ -955,6 +956,8 @@ true_effects.brma <- function(object, bias_adjusted = FALSE, output_measure = NU
 #' In \eqn{y=m+\sum_j u_j+e} the target for block \eqn{j} is its contribution
 #' on the observation scale, conditionally averaged for integrated Gaussian
 #' effects. The total is their sum.
+#' Which model event should condition a random contribution is Not stated.
+#' The current default keeps draws with location inclusion.
 #'
 #' @section Derivation:
 #' 1. With known covariance use `.mv_random_shifts()` or the decomposition
@@ -1176,6 +1179,9 @@ ranef.brma <- function(object, bias_adjusted = FALSE, probs = c(.025, .5, .975),
 #'    rows otherwise). Divide a cross product by both marginal SDs
 #'    for a correlation. Exchangeable units retain common coordinates
 #'    only where the change of units permits them.
+#'    For a structured block with one correlation parameter, report
+#'    that parameter on its defined rows. For example, an AR(1) block
+#'    reports the lag-one parameter, even for designs with longer lags.
 #' 3. For block variance \eqn{v_j} use its own mean squared scale or the
 #'    common mean square times its share. For each parent recompute
 #'    \eqn{v_+=\sum v_j} and \eqn{v_j/v_+}. Within a coefficient allocation

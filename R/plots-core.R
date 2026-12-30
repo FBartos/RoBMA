@@ -38,6 +38,7 @@ galbraith.brma <- function(x, ...) radial(x, ...)
   value
 }
 
+# Central interval with equal tails of probability (1 - level / 100) / 2.
 .chart_probs <- function(level) {
   .chart_number(level, "confidence level")
   .plot_require(level > 0 && level < 100, "Use a confidence level between 0 and 100.")

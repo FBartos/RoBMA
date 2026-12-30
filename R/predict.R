@@ -1031,6 +1031,7 @@
   list(data = data, bias = bias, se = se, V = V, selected = selected, joint = joint, shift = shift)
 }
 
+# Model and estimand in `predict.brma()`.
 .prediction_cluster <- function(a, data) {
   if (is.null(data)) return(a$cluster)
   if (!is.null(a$mv$between)) {
@@ -1050,6 +1051,7 @@
   match(ids, unique(ids))
 }
 
+# Model and estimand in `.count_response()`.
 .new_count_sizes <- function(a, newdata) {
   if (is.null(newdata)) return(a$counts[c("n1", "n2")])
   n <- nrow(newdata)

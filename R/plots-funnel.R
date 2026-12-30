@@ -161,6 +161,7 @@
   numeric(length(rows))
 }
 
+# Model and estimand in `.prediction_geometry()`.
 .chart_new_scale <- function(a, newdata) {
   .new_random_scale(a, newdata, .prediction_scales(a, newdata))
 }
