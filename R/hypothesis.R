@@ -554,6 +554,7 @@
     }
   }
   if (!length(x)) .density_stop("No continuous draws under the requested event.")
+  .check_point_null(a, target, z, threshold)
   diagnostics <- NULL
   log_density <- NULL
   warnings <- character()
@@ -921,6 +922,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
       s$include && (!s$fixed || any(s$scale_shift$prior$sd > 0))
     }, logical(1)))
     counted <- Filter(function(s) s$include || .averages_spikes(a), t$cases)
+    improper <- any(vapply(t$cases, function(s) s$include && .improper_law(s$law), NA))
     varies <- cont || length(unique(vapply(counted, function(s) s$shift, 0))) > 1L ||
       any(vapply(counted, function(s) length(unique(s$scale_shift$prior$mean)) > 1L, NA))
     methods <- c("KDE", "normal", "qCMDE", if (identical(a$family, "normal")) "IWMDE")
@@ -930,6 +932,8 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     if (any(vapply(t$cases, function(s) !is.null(s$exchange), logical(1)))) {
       methods <- c("KDE","normal")
     }
+    cont <- cont && !improper
+    varies <- varies && !improper
     point <- cont && !nested_nonbeta
     pub_name <- .component_coordinate(a$mv, name, public = TRUE)
     has_owner <- !is.null(.parse_parameter_ref(pub_name)$owner)
@@ -937,7 +941,7 @@ hypothesis_quantities.brma <- function(object, transform_scaled = NULL, ...) {
     result[[length(result) + 1L]] <- data.frame(alias = pub_name, parameter = selector, component = t$component,
       term = pub_name, bracket = FALSE, point_test = point, direction_test = varies, contrast_test = NA,
       point_test_methods = if (point) paste(methods, collapse = ", ") else "",
-      contrast_test_methods = NA_character_, reason = if (nested_nonbeta) "Only regions are available for this nested variance allocation." else if (cont) "" else if (varies) regions_only else "The quantity is fixed.")
+      contrast_test_methods = NA_character_, reason = if (improper) "The prior is improper." else if (nested_nonbeta) "Only regions are available for this nested variance allocation." else if (cont) "" else if (varies) regions_only else "The quantity is fixed.")
   }
   do.call(rbind, result)
 }

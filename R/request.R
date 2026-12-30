@@ -390,7 +390,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
       return(law)
     }
     if (!inherits(law, "bt_law")) .invalid(paste("Expected a prior for", key))
-    if (key == "tau") law <- .nonnegative_law(law, "The heterogeneity prior was truncated at zero.")
+    if (key == "tau" && !identical(law$distribution, "flat")) law <- .nonnegative_law(law, "The heterogeneity prior was truncated at zero.")
     if (inherits(law, "structured_law") && !is.null(attr(law, "provenance"))) return(law)
     .rescale_law(law, by)
   }
@@ -510,7 +510,7 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
                    burnin = get_arg("burnin", 2000L), adapt = get_arg("adapt", 500L),
                    thin = get_arg("thin", 1L), seed = get_arg("seed"), silent = get_arg("silent", RoBMA.get_option("silent")))
   if (parsing == "R") attr(data, "formula_parsing") <- parsing
-  list(y = y, se = as.numeric(se), measure = measure, slab = slab, design = design, formula_parsing = parsing,
+  spec <- list(y = y, se = as.numeric(se), measure = measure, slab = slab, design = design, formula_parsing = parsing,
        group = variance$group, priors = variance$priors, nulls = variance$nulls, bias = bias, kind = kind,
        selection = selection, selection_control = selection_control,
        constructor = constructor, family = outcome$family, raw_data = data, weights = weights,
@@ -525,6 +525,9 @@ set_convergence_checks <- function(max_Rhat = 1.05, min_ESS = 500, max_error = N
        only_priors = get_arg("only_priors", FALSE), only_data = get_arg("only_data", FALSE),
        averaged = averaged, has_mods = length(variables) > 0L,
        checks = get_arg("convergence_checks", set_convergence_checks()), controls = controls)
+  .check_improper(spec)
+  if (.jeffreys_tau(spec) && !is.null(spec$V)) spec$mv$jeffreys_rank <- .jeffreys_rank(spec)
+  spec
 }
 
 # Model-averaged analyses need separate null and alternative priors, which

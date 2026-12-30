@@ -182,7 +182,13 @@
   }
   if (is.null(draws)) draws <- a$draws[rows,,drop=FALSE]
   if (!is.matrix(draws) || nrow(draws)!=length(rows)) .invalid("Invalid conditional proposal block.")
-  .target_log_lik(a, draws, location, tau, blocks = blocks)
+  value <- .target_log_lik(a, draws, location, tau, blocks = blocks)
+  # The factor of the prior is at most one, and undefined for an infinite tau.
+  use <- is.finite(value)
+  if (is.null(blocks) && .jeffreys_tau(a) && any(use)) {
+    value[use] <- value[use] + .jeffreys_change(a, rows[use], draws[use, , drop = FALSE], tau[use, , drop = FALSE])
+  }
+  value
 }
 
 # For one shared Gaussian intercept, use the retained rows' conjugate

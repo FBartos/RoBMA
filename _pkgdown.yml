@@ -121,6 +121,7 @@ reference:
   - prior_factor
   - prior_regularized
   - prior_ordered
+  - prior_jeffreys
   - prior_informed
   - prior_PET
   - prior_PEESE
