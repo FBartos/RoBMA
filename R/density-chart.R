@@ -2,8 +2,10 @@
 # change is valid. The one with the largest posterior variance given the other
 # coefficients gives the most precise density in the tails, also if the estimates
 # inform the coefficients differently. It differs between the components of the
-# priors ('state') and is not used if the limits of the priors ('lower', 'upper')
-# exclude the values 'at' for too many draws. 'direction' is the default.
+# priors ('state'). The default 'direction' remains for all draws if one component
+# has few draws, or if the limits of the priors ('lower', 'upper') exclude the
+# values 'at' for too many of them: with the default for this component only, the
+# precision of the others would hide that its density is not estimated.
 .posterior_direction <- function(a, rows, z, moving, state, lower, upper, weights, direction, at) {
   own <- Filter(function(ids) all(names(weights) %in% ids), list(a$design$ids, a$scale$ids))
   if (!length(own)) return(direction)
@@ -25,20 +27,22 @@
     sum(vapply(at, function(value) sum(low <= value & value <= high), 0))
   }
   state <- paste(state, tau == 0)
+  result <- direction
   for (group in unique(state)) {
     use <- state == group
     j <- which(moving[use, , drop = FALSE][1L, ])
-    if (length(j) < 2L || sum(use) < 10L * ncol(cbind(z, others))) next
+    if (length(j) < 2L) next
+    if (sum(use) < 5L * ncol(cbind(z, others))) return(direction)
     residual <- qr.resid(qr(cbind(1, others[use, , drop = FALSE])), z[use, j, drop = FALSE])
     change <- drop(crossprod(residual, residual %*% weights[j]))
     size <- sum(change * weights[j])
-    if (!is.finite(size) || size <= 0) next
+    if (!is.finite(size) || size <= 0) return(direction)
     change <- change / size
     default <- direction[use, , drop = FALSE][1L, j]
-    if (any(is.finite(c(lower[use, j], upper[use, j]))) && covered(use, j, change) < covered(use, j, default) / 2) next
-    direction[use, j] <- rep(change, each = sum(use))
+    if (any(is.finite(c(lower[use, j], upper[use, j]))) && covered(use, j, change) < covered(use, j, default) / 10) return(direction)
+    result[use, j] <- rep(change, each = sum(use))
   }
-  direction
+  result
 }
 
 .ordinate_plan <- function(a, weights, rows, method, at = NULL) {
