@@ -285,21 +285,27 @@
   ax
 }
 
+# The draws that include the intercept that centered predictors define in a
+# formula without one. NULL if there is none.
+.induced_intercept_event <- function(a) {
+  basis <- bt_basis(a$design)
+  if (nrow(basis) > ncol(basis)) BayesTools::bt_project(a$fit, basis[nrow(basis), , drop = FALSE])$included[, 1L]
+}
+
 # Display every term through the same map used by marginal inference. Bias
 # slopes and weights use their own branch-specific conditioning events.
 # compact = TRUE applies D1A/D2a/D3a summary conventions; compact = FALSE
-# retains derived random SDs/allocations for coef.brma().
+# retains derived random SDs/allocations for coef.brma(). They have no event.
 .summary_blocks <- function(object, a, standardized, compact = TRUE) {
   blocks <- list()
   location_basis <- .report_standardized(a$design, standardized)
   scale_basis <- .report_standardized(a$scale, standardized)
   if (!location_basis && !"intercept" %in% a$design$terms) {
-    basis <- bt_basis(a$design)
-    if (nrow(basis) > ncol(basis)) {
-      shift <- BayesTools::bt_project(a$fit, basis[nrow(basis), , drop = FALSE])
+    event <- .induced_intercept_event(a)
+    if (!is.null(event)) {
       original <- BayesTools::bt_basis_inputs(a$model, a$draws)
-      blocks$intercept <- list(values = original[, nrow(basis), drop = FALSE], labels = "intercept",
-                               event = shift$included[, 1L], section = "location", role = "coefficient")
+      blocks$intercept <- list(values = original[, ncol(original), drop = FALSE], labels = "intercept",
+                               event = event, section = "location", role = "coefficient")
     }
   }
   for (term in unique(a$design$terms)) {
@@ -510,7 +516,7 @@
         if (length(extra)) {
           blocks$derived_random <- list(
             values = coordinates[, extra, drop = FALSE], labels = extra,
-            event = .heterogeneity_event(a), section = "common", variance = TRUE, role = "sd"
+            section = "common", variance = TRUE, role = "sd"
           )
         }
       }
@@ -550,7 +556,7 @@
           extra <- setdiff(grep("^(tau|rho|rho_total)($|[(])", all_lbls, value = TRUE), sel)
           if (length(extra)) {
             blocks$derived_random <- list(values = coordinates[, extra, drop = FALSE], labels = extra,
-                                          event = het_ev, section = "common", variance = TRUE, role = "sd")
+                                          section = "common", variance = TRUE, role = "sd")
           }
         }
       }
@@ -638,7 +644,7 @@
         extra <- setdiff(intersect(cand_extra, all_lbls), existing_lbls)
         if (length(extra)) {
           blocks$derived_random <- list(values = coordinates[, extra, drop = FALSE], labels = extra,
-                                        event = het_ev, section = "common", variance = TRUE, role = "sd")
+                                        section = "common", variance = TRUE, role = "sd")
         }
       }
     } else {
@@ -699,7 +705,7 @@
         extra <- setdiff(intersect(cand_extra, all_lbls), existing_lbls)
         if (length(extra)) {
           blocks$derived_random <- list(values = coordinates[, extra, drop = FALSE], labels = extra,
-                                        event = het_ev, section = "common", variance = TRUE, role = "sd")
+                                        section = "common", variance = TRUE, role = "sd")
         }
       }
     }
@@ -752,11 +758,11 @@ coef.brma <- function(object, ...) {
     if (term %in% names(a$fit$model$gates) && !term %in% names(a$mv$gate_labels)) {
       if (term %in% comp_root_ids) {
         r_idx <- match(term, comp_root_ids)
-        result[paste0("tau(", .scale_root_label(a, a$component_scale$roots[[r_idx]]), ") (inclusion)")] <- mean(block$event)
+        result[paste0("tau(", .scale_root_label(a, a$component_scale$roots[[r_idx]]), ") (inclusion)")] <- mean(a$events[, term])
       } else {
         name <- if (block$section == "scale") .scale_key_label(a, term) else
           if (!a$has_mods && term == "intercept") "mu" else term
-        result[paste0(prefix, name, " (inclusion)")] <- mean(block$event)
+        result[paste0(prefix, name, " (inclusion)")] <- mean(a$events[, term])
       }
     }
     if (block$section == "bias" && a$averaged && !bias_added &&
@@ -1645,6 +1651,10 @@ print.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
 }
 
 
+.intercept_sd_range <- function() {
+  .invalid("The SD at the scale intercept is beyond the representable range. Center the predictors of 'scale' or use standardized_coefficients = TRUE.")
+}
+
 .scale_coordinates <- function(a, standardized) {
   design <- a$scale
   ids <- design$ids
@@ -1654,7 +1664,8 @@ print.brma <- function(x, digits = NULL, scientific = TRUE, ...) {
   sd <- Z[, 1L]
   Z[,1L] <- 0
   if (!standardized) Z <- Z %*% t(bt_basis(design))
-  Z[,1L] <- sd * exp(Z[,1L])
+  Z[,1L] <- ifelse(sd == 0, 0, sd * exp(Z[,1L]))
+  if (any(!is.finite(Z))) .intercept_sd_range()
   colnames(Z) <- ids
   Z
 }

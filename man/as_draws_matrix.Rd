@@ -70,8 +70,9 @@ scale.}
 \item{conditional}{Set the draws of each coefficient, standard deviation,
 correlation, variance share and bias parameter to \code{NA} where its term is
 not included, as summarized by \code{summary(x, conditional = TRUE)}. The
-chains keep their length. Model inclusion indicators and auxiliary
-coordinates stay complete. Available for model-averaged analyses.}
+chains keep their length. Model inclusion indicators and the sampled
+coordinates that \code{include_auxiliary = TRUE} adds stay complete.
+Available for model-averaged analyses.}
 \item{...}{Additional arguments passed to the corresponding
 \pkg{posterior} conversion.}
 }
@@ -83,7 +84,7 @@ prediction draws. A pooled chain does not provide between-chain diagnostics.
 When centered predictors imply an intercept that the formula omits, the draws
 in original units include it as \code{mu_intercept}. When a
 model has no coefficients in original units, the fitted ones are returned with
-a warning, as in \code{summary()}.
+a warning.
 Ordered predictors expose signed totals on the requested scale and the sampled
 simplex shares of the fitted scale. In an interaction with a centered predictor,
 the shares do not divide the total in original units. Shares remain defined when

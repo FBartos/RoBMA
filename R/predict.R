@@ -1257,7 +1257,8 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
   suffix <- slices[[1L]]$label
   if (is.null(suffix)) suffix <- sub("^scale:", "", term)
   prefix <- paste0(BayesTools::bt_term_id(suffix, design$prefix), "_ordered_")
-  entry <- function(name, key) list(name = name, key = key, gate = FALSE)
+  # Terms can share the coordinates of their allocation.
+  entry <- function(name, key) list(name = name, key = key, gate = FALSE, term = term)
   totals <- allocations <- list()
   for (j in seq_along(slices)) {
     unit <- slices[[j]]
@@ -1358,12 +1359,14 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
 }
 
 # The fitted draws with the coefficients on the requested scale of the
-# predictors. The SD of a scale formula is the one at its intercept. The
-# sampled shares of ordered terms and auxiliary coordinates stay as fitted.
+# predictors. The SD of a scale formula is the one at its intercept, also
+# returned as its logarithm. The sampled shares of ordered terms and auxiliary
+# coordinates stay as fitted.
 .scaled_draws <- function(a, standardized) {
   draws <- a$draws
   fallback <- character()
-  if (standardized) return(list(draws = draws, fallback = fallback))
+  logs <- list()
+  if (standardized) return(list(draws = draws, logs = logs, fallback = fallback))
   intercept <- NULL
   replace <- function(values) {
     changed <- colnames(values)[!vapply(colnames(values), function(id) identical(values[, id], draws[, id]), NA)]
@@ -1393,56 +1396,65 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
     coefficients <- cbind(0, a$draws[, slopes, drop = FALSE]) %*% t(bt_basis(design))
     colnames(coefficients) <- c(root, slopes)
     sd <- a$draws[, root]
-    coefficients[, 1L] <- ifelse(sd == 0, 0, sd * exp(coefficients[, 1L]))
-    if (any(!is.finite(coefficients))) {
-      .invalid("The SD at the scale intercept is beyond the representable range. Use standardized_coefficients = TRUE.")
-    }
+    logs[[root]] <<- log(sd) + coefficients[, 1L]
+    coefficients[, 1L] <- ifelse(sd == 0, 0, exp(logs[[root]]))
     replace(coefficients)
   }
   if (!is.null(a$scale)) scale(a$scale, "tau", "scale")
   for (root in a$component_scale$roots) {
     if (length(root$ids)) scale(root$design, root$id, .scale_root_label(a, root))
   }
-  list(draws = draws, intercept = intercept, fallback = fallback)
+  list(draws = draws, logs = logs, intercept = intercept, fallback = fallback)
 }
 
-# The event that defines each reported quantity of the conditional summary,
-# by the names of the draws. Other columns are not conditioned.
-.draw_events <- function(object, a, standardized) {
+# The event that defines each reported quantity of the conditional summary, by
+# the coordinate of the draws. Other coordinates are not conditioned.
+.draw_events <- function(a) {
   events <- list()
   groups <- a$fit$model$groups
   scale_ids <- c(a$scale$ids[-1L], unlist(lapply(a$component_scale$roots, function(root) c(root$id, root$ids)), use.names = FALSE))
+  if (is.null(a$component_scale)) scale_ids <- c(scale_ids, "tau")
   for (id in intersect(c(a$design$ids, scale_ids), names(groups))) events[[id]] <- a$events[, groups[[id]]]
-  for (unit in a$fit$model$structured$units) {
-    if (unit$law$distribution == "ordered") events[c(unit$total, unit$shares)] <- list(a$events[, unit$term])
-  }
-  if (is.null(a$component_scale)) events$tau <- if (is.null(a$scale)) .heterogeneity_event(a) else a$events[, "tau"]
   if (is.null(a$mv) && !is.null(a$cluster)) events$rho <- .cluster_allocation_event(a)
   if (!is.null(a$bias)) {
     branch <- a$bias$kind[a$draws[, "bias_indicator"]]
     for (id in grep("^omega\\[", colnames(a$draws), value = TRUE)) events[[id]] <- branch == "selection"
     for (id in c("PET", "PEESE")) events[[id]] <- branch == id
   }
-  random <- list()
-  if (length(a$mv$blocks)) {
-    for (block in .summary_blocks(object, a, standardized, compact = FALSE)) {
-      if (isTRUE(block$variance) || block$section == "common") random[block$labels] <- list(block$event)
-    }
-  }
-  list(keys = events, random = random, other = if (length(a$mv$blocks)) .heterogeneity_event(a))
+  events
 }
 
-# Variances and multipliers have the event of their SD.
-.random_draw_event <- function(events, label) {
-  names <- unique(c(label, sub("tau2(?=$|[_(])", "tau", label, perl = TRUE), sub("tau_mult(", "tau2_mult(", label, fixed = TRUE)))
-  known <- intersect(names, names(events$random))
-  if (length(known)) events$random[[known[1L]]] else events$other
+# The events of the reported random effects: those of the table, and for a
+# quantity that the table leaves out those of its plot and test. A variance has
+# the event of its SD, and a multiplier the one that the table gives it.
+.random_draw_events <- function(object, a, labels, standardized) {
+  known <- list()
+  for (block in .summary_blocks(object, a, standardized)) {
+    if (isTRUE(block$variance) || block$section == "common") known[block$labels] <- list(block$event)
+  }
+  shared <- list()
+  for (label in labels) {
+    if (label %in% names(known)) next
+    sd <- sub("(^|: )tau2?(_mult)?(?=$|[(]|_common$|_total$)", "\\1tau", label, perl = TRUE)
+    if (sd %in% names(known)) {
+      known[[label]] <- known[[sd]]
+      next
+    }
+    # The SDs of the coefficients of one block have the same event.
+    id <- .plot_random_name(a, sd)
+    block <- .block_label(a, id)
+    field <- if (is.null(block)) id else block$field
+    group <- if (startsWith(field, "tau(") && (!is.null(block) || length(a$mv$blocks) == 1L)) paste0(block$key, ": tau") else id
+    if (is.null(shared[[group]])) shared[[group]] <- .plot_values(object, a, id, standardized)$included[, 1L]
+    known[[label]] <- shared[[group]]
+  }
+  known[labels]
 }
 
 .public_draws <- function(object, a, include_auxiliary = FALSE, standardized = FALSE, conditional = FALSE) {
   layout <- a$layout
   scaled <- .scaled_draws(a, standardized)
-  events <- if (conditional) .draw_events(object, a, standardized)
+  events <- if (conditional) .draw_events(a)
   given <- function(x, event) {
     if (!is.null(event)) x[!event] <- NA_real_
     x
@@ -1457,7 +1469,12 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       if (row$key %in% names(a$mv$gate_labels)) return(as.numeric(a$events[, row$key]))
       return(states[, row$key])
     }
-    x <- given(scaled$draws[, row$key], events$keys[[row$key]])
+    logs <- if (isTRUE(row$log_sd)) scaled$logs[[row$key]]
+    x <- if (is.null(logs)) scaled$draws[, row$key] else logs
+    if (any(x == Inf, na.rm = TRUE)) .intercept_sd_range()
+    if (conditional && !isTRUE(row$auxiliary)) {
+      x <- given(x, if (is.null(row$term)) events[[row$key]] else a$events[, row$term])
+    }
     defined <- .correlation_defined(a, row$key)
     if (!is.null(defined)) x[!defined] <- NA_real_
     if (include_auxiliary && !is.null(a$mv$components)) {
@@ -1473,17 +1490,22 @@ predict.brma <- function(object, newdata = NULL, type = "terms", as_measure = TR
       }
     }
     if (isTRUE(row$log_sd)) {
-      x[x == 0] <- NA_real_
-      return(log(x))
+      if (is.null(logs)) x <- log(x)
+      x[x == -Inf] <- NA_real_
     }
     x
   }))
-  if (!is.null(scaled$intercept)) draws <- cbind(scaled$intercept, draws)
+  if (!is.null(scaled$intercept)) {
+    draws <- cbind(given(scaled$intercept, if (conditional) .induced_intercept_event(a)), draws)
+  }
   if (length(a$mv$blocks)) {
     measures <- .public_random_draws(a, include_auxiliary, standardized)
     columns <- setdiff(colnames(measures), colnames(draws))
     measures <- measures[, columns, drop = FALSE]
-    if (conditional) for (id in columns) measures[, id] <- given(measures[, id], .random_draw_event(events, id))
+    if (conditional) {
+      events <- .random_draw_events(object, a, columns, standardized)
+      for (id in columns) measures[, id] <- given(measures[, id], events[[id]])
+    }
     draws <- cbind(draws, measures)
   }
   note <- .report_note(structure(list(), standardized = scaled$fallback))
