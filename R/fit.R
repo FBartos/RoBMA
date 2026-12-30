@@ -862,13 +862,12 @@
                           if (length(spec$sampler_plan)) "BayesTools"))
   if (length(req_modules)) controls$modules <- req_modules
   controls$cores <- if (spec$parallel) .cores(spec$cores, controls$chains) else 1L
-  start <- Sys.time()
   if (spec$autofit) {
     spec$autofit_control <- .autofit_settings(spec$autofit_control)
-    fit <- .autofit_initial(spec, controls, start)
+    fit <- do.call(BayesTools::bt_autofit, c(list(model = spec$model), controls,
+      list(control = spec$autofit_control, assess = .fit_assessment(spec))))
   } else fit <- do.call(bt_fit, c(list(model = spec$model), controls))
   object <- .new_analysis(spec, fit)
-  if (spec$autofit) object <- .extend_until(object, spec$autofit_control, start, controls$cores)
   .check_chains(.analysis(object), spec$checks)
   .check_sampler(object)
   .autocompute(object)
@@ -887,29 +886,6 @@
   if (is.null(cores)) cores <- min(chains, RoBMA.get_option("max_cores"))
   if (!.positive(cores) || cores != floor(cores)) .invalid("Use a positive integer core count.")
   as.integer(min(chains, cores))
-}
-
-# Follow the public automatic extension policy in retained draws per chain.
-.extension_draws <- function(n, growth) {
-  target <- round(as.double(n) * (growth - 1) * 1.1, 6)
-  max(1000, min(ceiling(target / 100), floor(2 * n / 100)) * 100)
-}
-
-.extend_until <- function(object, controls, start = Sys.time(), cores = 1L) {
-  thresholds <- controls[intersect(names(controls),names(formals(set_convergence_checks)))]
-  force(start)
-  for (i in seq_len(controls$max_extend)) {
-    a <- .analysis(object)
-    check <- .check_chains(a, thresholds, report = FALSE)
-    if (!length(check$failed) || .time_exhausted(start, controls)) break
-    n <- controls$sample_extend
-    if (identical(n, "auto")) {
-      n <- .extension_draws(a$fit$execution$sample, check$growth)
-    }
-    object <- .new_analysis(a$spec, bt_refit(a$fit, n, a$controls$adapt, cores = cores,
-      module_control = .selection_lifecycle(a)))
-  }
-  object
 }
 
 update.brma <- function(object, formula. = NULL, ..., sample_extend = NULL, adapt = NULL,
@@ -942,10 +918,8 @@ update.brma <- function(object, formula. = NULL, ..., sample_extend = NULL, adap
   }
   if (!is.null(sample_extend)) {
     if (identical(sample_extend, "auto")) {
-      settings <- spec$autofit_control
-      thresholds <- settings[intersect(names(settings), names(formals(set_convergence_checks)))]
-      check <- .check_chains(a, thresholds, report = FALSE)
-      sample_extend <- .extension_draws(fit$execution$sample, check$growth)
+      growth <- .assess_chains(a, spec$autofit_control)$growth
+      sample_extend <- BayesTools::bt_extension_draws(fit, growth)
     }
     fit <- bt_refit(fit, sample_extend, if (is.null(adapt)) spec$controls$adapt else adapt, cores = workers,
                     silent = spec$controls$silent,

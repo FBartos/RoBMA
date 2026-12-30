@@ -445,49 +445,6 @@
   BayesTools::bt_linear_probability(a$fit$model, target$weights, threshold, conditional, target$gate)
 }
 
-# Partition probabilities for a single atomic prior component (point mass or
-# pure continuous law) at sorted canonical boundaries b_1 < ... < b_m.
-# Computing cell differences inside each component before applying mixture
-# weights prevents an unrelated structural atom from wiping out small adjacent
-# continuous probabilities in IEEE-754 arithmetic.
-.cells_from_component <- function(bel_v, abv_v, atm_v) {
-  m_b <- length(bel_v)
-  if (m_b == 0L) return(1)
-  if (any(!is.finite(bel_v)) || any(!is.finite(abv_v)) || any(!is.finite(atm_v)) ||
-      any(bel_v < -1e-9 | bel_v > 1 + 1e-9) ||
-      any(abv_v < -1e-9 | abv_v > 1 + 1e-9) ||
-      any(atm_v < -1e-9 | atm_v > 1 + 1e-9) ||
-      any(abs(bel_v + abv_v + atm_v - 1) > 1e-5)) {
-    .density_stop("The prior partition probabilities could not be resolved consistently.")
-  }
-  mass <- numeric(2L * m_b + 1L)
-  mass[1L] <- max(0, bel_v[1L])
-  for (i in seq_len(m_b)) {
-    mass[2L * i] <- max(0, atm_v[i])
-    if (i < m_b) {
-      left_diff <- bel_v[i + 1L] - (bel_v[i] + atm_v[i])
-      right_diff <- abv_v[i] - (abv_v[i + 1L] + atm_v[i + 1L])
-      if (left_diff < -1e-5 || right_diff < -1e-5) {
-        .density_stop("The prior partition probabilities are not monotone across thresholds.")
-      }
-      cell <- if (abv_v[i] < bel_v[i + 1L]) right_diff else left_diff
-      mass[2L * i + 1L] <- max(0, cell)
-    }
-  }
-  mass[2L * m_b + 1L] <- max(0, abv_v[m_b])
-  if (abs(sum(mass) - 1) > 1e-5) {
-    .density_stop("The prior partition probabilities do not sum to one.")
-  }
-  mass
-}
-
-# A point of the prior can miss a decimal bound by rounding: 0.1^2 is not
-# exactly 0.01. Such a point is on the bound.
-.on_bounds <- function(points, bounds) {
-  for (at in bounds[is.finite(bounds)]) points[abs(points - at) <= 1e-12 * pmax(abs(points), abs(at))] <- at
-  points
-}
-
 # One row per point with its total mass. Points that differ only by rounding,
 # as .1 * sqrt(.81) and .3 * sqrt(.09), are one.
 .point_masses <- function(x, mass) {
@@ -525,8 +482,8 @@
         if (separate_atoms) {
           atoms[[length(atoms) + 1L]] <- list(probability = wt_vec[k], raw_value = raw_val)
         } else {
-          out_val <- .on_bounds(.scalar_forward_value(raw_val, target), thresholds)
-          mass <- mass + wt_vec[k] * .cells_from_component(
+          out_val <- BayesTools::bt_on_bounds(.scalar_forward_value(raw_val, target), thresholds)
+          mass <- mass + wt_vec[k] * BayesTools::bt_partition_cells(
             as.numeric(out_val < thresholds),
             as.numeric(out_val > thresholds),
             as.numeric(out_val == thresholds)
@@ -545,7 +502,7 @@
         abv_v[i] <- if (pos_w) p$above else p$below
         atm_v[i] <- p$atom
       }
-      mass <- mass + wt_vec[k] * .cells_from_component(bel_v, abv_v, atm_v)
+      mass <- mass + wt_vec[k] * BayesTools::bt_partition_cells(bel_v, abv_v, atm_v)
     }
     if (separate_atoms) return(list(continuous = mass, atoms = atoms))
     return(mass)
@@ -658,497 +615,6 @@
        event = z$event, contributors = z$contributors[[1L]])
 }
 
-# Partition a scalar axis at the distinct thresholds. The open intervals
-# and individual endpoints are separate cells, so complements and unions
-# preserve spikes instead of assigning all boundary mass to one side.
-.region_expression <- function(object, lhs, standardized, conditional, method, control, component, parameter) {
-  parts <- list()
-  names <- .statement_names(object)
-  visit <- function(text) {
-    text <- trimws(text)
-    for (symbol in c("\\|", "&")) {
-      pieces <- BayesTools::bt_tokens(text, symbol, outside = TRUE, labels = names)
-      if (length(pieces$op)) {
-        if (any(!nzchar(pieces$terms))) BayesTools::bt_hypothesis_error("Use one & or | between two regions.")
-        return(list(op = pieces$op[1L], children = lapply(pieces$terms, visit)))
-      }
-    }
-    if (startsWith(text, "!")) return(list(op = "!", children = list(visit(substring(text, 2L)))))
-    if (startsWith(text, "(") && endsWith(text, ")") &&
-        !length(BayesTools::bt_tokens(text, "[<>=]", outside = TRUE, labels = names)$op)) {
-      return(visit(substr(text, 2L, nchar(text) - 1L)))
-    }
-    if (length(BayesTools::bt_tokens(text, "[&|]", labels = names)$op)) BayesTools::bt_hypothesis_error("Use parentheses around complete region expressions.")
-    leaf <- .test_piece(object, text, standardized, conditional, method, control, component, parameter, leaf = TRUE)
-    if (leaf$kind != "region") BayesTools::bt_hypothesis_error("Combine inequalities and intervals in logical regions.")
-    parts[[length(parts) + 1L]] <<- leaf
-    list(index = length(parts))
-  }
-  tree <- visit(lhs)
-  use_decl <- all(vapply(parts, function(p) .same_target_direction(p, parts[[1L]])$declared, logical(1)))
-  piv_of <- function(p) if (use_decl) p$declared_pivot else p$pivot
-  ref_idx <- which.max(abs(vapply(parts, piv_of, 0)))
-  ref <- parts[[ref_idx]]
-  for (part in parts) {
-    if (!.same_target_direction(part, ref)$ok || !setequal(part$groups, ref$groups) ||
-        !identical(part$event, ref$event)) BayesTools::bt_hypothesis_error("Logical regions need one scalar target and inclusion event.")
-  }
-  # Project each leaf onto ref$target's OWN raw scale, avoiding /pivot * pivot
-  # rounding when pivots match up to sign so exact structural atoms are preserved.
-  ref_ranges <- vector("list", length(parts))
-  ref_incs <- vector("list", length(parts))
-  ref_piv <- piv_of(ref)
-  for (i in seq_along(parts)) {
-    part <- parts[[i]]
-    part_piv <- piv_of(part)
-    if (part_piv == ref_piv) {
-      ref_ranges[[i]] <- part$raw_range
-      ref_incs[[i]] <- part$raw_inclusive
-    } else if (part_piv == -ref_piv) {
-      ref_ranges[[i]] <- rev(-part$raw_range)
-      ref_incs[[i]] <- rev(part$raw_inclusive)
-    } else {
-      sc <- ref_piv / part_piv
-      rr <- part$raw_range * sc
-      if (sc < 0) {
-        ref_ranges[[i]] <- rev(rr)
-        ref_incs[[i]] <- rev(part$raw_inclusive)
-      } else {
-        ref_ranges[[i]] <- rr
-        ref_incs[[i]] <- part$raw_inclusive
-      }
-    }
-  }
-  boundaries <- sort(unique(unlist(lapply(ref_ranges, function(rr) rr[is.finite(rr)]))))
-  a <- .inference_context(object)
-  is_linear <- is.null(ref$target$cases)
-  eval_w <- if (is_linear) lapply(parts, function(part) part$target$weights) else NULL
-  part_res <- .prior_partition_masses(a, ref$target, boundaries, conditional,
-                                      separate_atoms = TRUE, eval_weights = eval_w)
-  mass_cont <- part_res$continuous
-  cells <- seq_along(mass_cont)
-  evaluate <- function(node, sample) {
-    if (!is.null(node$index)) {
-      part <- parts[[node$index]]
-      if (sample) return(part$indicator)
-      rr <- ref_ranges[[node$index]]
-      ii <- ref_incs[[node$index]]
-      lower <- 2L * match(rr[1L], boundaries, nomatch = 0L)
-      upper <- 2L * match(rr[2L], boundaries, nomatch = length(boundaries) + 1L)
-      return((cells > lower | (ii[1L] & cells == lower)) &
-             (cells < upper | (ii[2L] & cells == upper)))
-    }
-    children <- lapply(node$children, evaluate, sample = sample)
-    switch(node$op, "!" = !children[[1L]], "&" = Reduce("&", children), "|" = Reduce("|", children))
-  }
-  selected <- evaluate(tree, FALSE)
-  p <- sum(mass_cont[selected])
-  p_comp <- sum(mass_cont[!selected])
-  if (length(part_res$atoms)) {
-    eval_atom <- function(node, leaf_bools) {
-      if (!is.null(node$index)) return(leaf_bools[node$index])
-      children <- lapply(node$children, eval_atom, leaf_bools = leaf_bools)
-      switch(node$op, "!" = !children[[1L]], "&" = Reduce("&", children), "|" = Reduce("|", children))
-    }
-    for (atom in part_res$atoms) {
-      leaf_bools <- vapply(seq_along(parts), function(i) {
-        part <- parts[[i]]
-        val <- if (is_linear) {
-          atom$values[i]
-        } else {
-          .on_bounds(.scalar_forward_value(atom$raw_value, part$target), part$raw_range)
-        }
-        rr <- part$raw_range
-        ii <- part$raw_inclusive
-        (val > rr[1L] || (ii[1L] && val == rr[1L])) &&
-          (val < rr[2L] || (ii[2L] && val == rr[2L]))
-      }, logical(1))
-      if (eval_atom(tree, leaf_bools)) {
-        p <- p + atom$probability
-      } else {
-        p_comp <- p_comp + atom$probability
-      }
-    }
-  }
-  ref$label <- lhs
-  ref$complement <- paste0("!(", lhs, ")")
-  ref$indicator <- evaluate(tree, TRUE)
-  ref$p <- p
-  ref$p_comp <- p_comp
-  ref$q <- mean(ref$indicator)
-  if (!is.finite(ref$p) || ref$p <= 0 || ref$p > 1 || ref$q <= 0) {
-    .invalid("The region needs positive prior and sampled posterior support.")
-  }
-  ref$score <- log(ref$q) - log(ref$p)
-  ref$logical <- TRUE
-  ref
-}
-
-.test_piece <- function(object, lhs, standardized, conditional, method, control, component, parameter,
-                        leaf = FALSE) {
-  names <- .statement_names(object)
-  if (!leaf && (length(BayesTools::bt_tokens(lhs, "[&|]", labels = names)$op) || startsWith(lhs, "!") ||
-      (startsWith(lhs, "(") && endsWith(lhs, ")") && !length(BayesTools::bt_tokens(lhs, "[<>=]", TRUE, names)$op)))) {
-    return(.region_expression(object, lhs, standardized, conditional, method, control, component, parameter))
-  }
-  a <- .inference_context(object)
-  if (identical(lhs, "unconstrained")) return(list(label = lhs, score = 0, kind = "full", p = 1, q = 1))
-  inequality <- "(<=|>=|==|!=|=|<|>)"
-  parsed <- BayesTools::bt_tokens(lhs, inequality, labels = names)
-  op <- parsed$op
-  terms <- parsed$terms
-  if (!length(op) || length(op) > 2L || length(terms) != length(op) + 1L || any(!nzchar(terms))) {
-    .invalid("Use a point, direction or interval comparison.")
-  }
-  parse_side <- function(x) {
-    .affine(x, object, standardized, component)
-  }
-  if (length(op) == 2L) {
-    target <- parse_side(terms[2L])
-    lower <- parse_side(terms[1L])
-    upper <- parse_side(terms[3L])
-    if (length(lower$weights) || length(upper$weights) || !all(op %in% c("<", "<=")) ||
-        lower$offset >= upper$offset) .invalid("Specify an increasing interval with numeric endpoints.")
-    label <- terms[2L]
-    bounds <- c(lower$offset, upper$offset) - target$offset
-  } else {
-    target <- parse_side(terms[1L])
-    right <- parse_side(terms[2L])
-    label <- if (length(target$weights) && length(right$weights)) {
-      paste(terms[1L], "-", terms[2L])
-    } else if (!length(target$weights) && length(right$weights)) {
-      terms[2L]
-    } else {
-      terms[1L]
-    }
-    target <- .affine_sum(target, .affine_scale(right, -1))
-    bounds <- -target$offset
-  }
-  if (any(!is.finite(bounds))) .invalid("Hypothesis bounds must be finite.")
-  if (length(target$dynamic)) {
-    target$dynamic <- target$dynamic[names(target$dynamic) %in% names(target$weights)[target$weights != 0]]
-    .require_affine(target)
-  }
-  if (!length(target$weights) || !any(target$weights != 0)) {
-    stop(errorCondition("The statement must test a nonconstant target.",
-                        class = c("BayesTools_linear_target_unavailable", "BayesTools_hypothesis_unavailable"), call = NULL))
-  }
-  if (!is.null(parameter) && !identical(parameter, target$term)) .invalid("The hypothesis does not refer to the selected parameter.")
-  point <- op[1L] %in% c("=", "==", "!=")
-  if (leaf && point) BayesTools::bt_hypothesis_error("Use inequalities or intervals in a logical region.")
-  kind <- if (point) "point" else "region"
-  if (point) {
-    range <- rep(bounds, 2L)
-    inclusive <- c(TRUE, TRUE)
-  } else if (length(op) == 2L) {
-    range <- bounds
-    inclusive <- op == "<="
-  } else {
-    lower <- startsWith(op, ">")
-    range <- if (lower) c(bounds, Inf) else c(-Inf, bounds)
-    inclusive <- rep(endsWith(op, "="), 2L)
-  }
-  # Preserve exact raw bounds/inclusivity for atom-exact partitions while also
-  # keeping the canonical axis for cross-statement disjointness checks.
-  raw_range <- range
-  raw_inclusive <- inclusive
-  pivot <- unname(target$weights[which.max(abs(target$weights))])
-  range <- range / pivot
-  if (pivot < 0) {
-    range <- rev(range)
-    inclusive <- rev(inclusive)
-  }
-  groups <- if (!is.null(target$gate)) target$gate else {
-    unique(unname(a$fit$model$groups[names(target$weights)[target$weights != 0]]))
-  }
-  pos_pivot <- abs(pivot)
-  pos_range <- if (pivot < 0) rev(-raw_range) else raw_range
-  pos_inclusive <- if (pivot < 0) rev(raw_inclusive) else raw_inclusive
-  decl_pivot <- NULL
-  decl_dir <- NULL
-  if (!is.null(target$declared_base) && length(target$declared_base)) {
-    decl <- target$declared_base[order(names(target$declared_base))]
-    base_piv <- unname(decl[which.max(abs(decl))])
-    decl_dir <- decl / base_piv
-    decl_pivot <- target$declared_scale * base_piv
-  }
-  piece <- list(label = lhs, kind = kind, parameter = label, component = target$component,
-                direction = target$weights / pivot, groups = groups,
-                condition_text = target$condition_text,
-                range = range, inclusive = inclusive,
-                pivot = pivot, target = target,
-                raw_range = raw_range, raw_inclusive = raw_inclusive,
-                pos_pivot = pos_pivot, pos_range = pos_range, pos_inclusive = pos_inclusive,
-                declared_pivot = decl_pivot, declared_direction = decl_dir)
-  if (point) {
-    result <- .point_evidence(a, target, bounds, conditional, method, control, label)
-    if (is.null(target$gate)) piece$groups <- result$contributors
-    piece$event <- result$event
-    piece$score <- -result$log_bf
-    piece$diagnostics <- result$diagnostics
-    piece$warnings <- result$warnings
-    piece$prior_density <- result$prior_density
-    piece$posterior_density <- result$posterior_density
-    piece$method <- method
-    piece$label <- paste(terms[1L], "=", terms[2L])
-    piece$complement <- paste(terms[1L], "!=", terms[2L])
-    piece$negated <- op[1L] == "!="
-  } else {
-    z <- .project_target(a, target, conditional)
-    x <- as.numeric(z$values)
-    fixed <- as.logical(z$atom)
-    if (!is.null(target$cases)) x[fixed] <- .on_bounds(x[fixed], bounds)
-    if (length(op) == 2L) {
-      if (!leaf) {
-        mass <- .prior_partition_masses(a, target, bounds, conditional)
-        sel <- c(FALSE, op[1L] == "<=", TRUE, op[2L] == "<=", FALSE)
-        p <- sum(mass[sel])
-        p_comp <- sum(mass[!sel])
-      } else {
-        p <- NA_real_
-        p_comp <- NA_real_
-      }
-      inside <- (x > bounds[1L] | op[1L] == "<=" & x == bounds[1L]) &
-                (x < bounds[2L] | op[2L] == "<=" & x == bounds[2L])
-      other <- paste0("not (", lhs, ")")
-    } else {
-      if (!leaf) {
-        mass <- .prior_partition_masses(a, target, bounds, conditional)
-        p <- if (startsWith(op, ">")) mass[3L] else mass[1L]
-        p_comp <- if (startsWith(op, ">")) mass[1L] else mass[3L]
-        if (endsWith(op, "=")) p <- p + mass[2L] else p_comp <- p_comp + mass[2L]
-      } else {
-        p <- NA_real_
-        p_comp <- NA_real_
-      }
-      inside <- switch(op, ">" = x > bounds, ">=" = x >= bounds,
-                           "<" = x < bounds, "<=" = x <= bounds)
-      inverse <- switch(op, ">" = "<=", ">=" = "<", "<" = ">=", "<=" = ">")
-      other <- paste(terms[1L], inverse, terms[2L])
-    }
-    q <- mean(inside)
-    piece$indicator <- inside
-    piece$chain <- a$chain
-    if (!leaf && (!is.finite(p) || p <= 0 || p > 1 || q <= 0)) {
-      .invalid("The region needs positive prior and sampled posterior support.")
-    }
-    if (is.null(target$gate)) piece$groups <- z$contributors[[1L]]
-    piece$event <- z$event
-    if (!leaf) piece$score <- log(q) - log(p)
-    piece$method <- "region"
-    piece$p <- p
-    piece$p_comp <- p_comp
-    piece$q <- q
-    piece$complement <- other
-  }
-  piece
-}
-
-.exact_cross_diff <- function(a1, b1, a2, b2) {
-  if (a1 == 0 || b1 == 0) return(-sign(a2) * sign(b2))
-  if (a2 == 0 || b2 == 0) return(sign(a1) * sign(b1))
-  ea <- floor(log2(max(abs(a1), abs(a2))))
-  eb <- floor(log2(max(abs(b1), abs(b2))))
-  sa <- 2^(-ea)
-  sb <- 2^(-eb)
-  x1 <- a1 * sa; y1 <- b1 * sb
-  x2 <- a2 * sa; y2 <- b2 * sb
-  split_c <- 134217729
-  p1 <- x1 * y1
-  cx1 <- split_c * x1; x1h <- cx1 - (cx1 - x1); x1l <- x1 - x1h
-  cy1 <- split_c * y1; y1h <- cy1 - (cy1 - y1); y1l <- y1 - y1h
-  e1 <- ((x1h * y1h - p1) + x1h * y1l + x1l * y1h) + x1l * y1l
-  p2 <- x2 * y2
-  cx2 <- split_c * x2; x2h <- cx2 - (cx2 - x2); x2l <- x2 - x2h
-  cy2 <- split_c * y2; y2h <- cy2 - (cy2 - y2); y2l <- y2 - y2h
-  e2 <- ((x2h * y2h - p2) + x2h * y2l + x2l * y2h) + x2l * y2l
-  dp <- p1 - p2
-  if (abs(dp) > 4 * .Machine$double.eps * max(abs(p1), abs(p2))) return(dp)
-  dp + (e1 - e2)
-}
-
-.same_target_direction <- function(a, b) {
-  same_decl <- !is.null(a$declared_direction) && !is.null(b$declared_direction) &&
-    identical(names(a$declared_direction), names(b$declared_direction)) &&
-    all(abs(a$declared_direction - b$declared_direction) <=
-        8 * .Machine$double.eps * pmax(1, abs(a$declared_direction), abs(b$declared_direction)))
-  list(ok = identical(a$direction, b$direction) || same_decl, declared = same_decl)
-}
-
-.test_partition <- function(pieces, pairwise, ctx = NULL, conditional = TRUE) {
-  ref <- pieces[[1L]]
-  for (i in seq_along(pieces)) {
-    a <- pieces[[i]]
-    if (a$kind == "full" || isTRUE(a$negated) || isTRUE(a$logical)) BayesTools::bt_hypothesis_error("Use disjoint points and regions.")
-    if (!.same_target_direction(a, ref)$ok || !setequal(a$groups, ref$groups) ||
-        (!is.null(a$event) && !is.null(ref$event) && !identical(a$event, ref$event))) {
-      BayesTools::bt_hypothesis_error("Compare hypotheses on the same target and inclusion event.")
-    }
-    for (j in seq_len(i - 1L)) {
-      b <- pieces[[j]]
-      separated <- function(left, right) {
-        use_decl <- .same_target_direction(left, right)$declared
-        p_l_s <- if (use_decl) left$declared_pivot else left$pivot
-        p_r_s <- if (use_decl) right$declared_pivot else right$pivot
-        r_l <- if (p_l_s < 0) -left$raw_range[1L] else left$raw_range[2L]
-        l_r <- if (p_r_s < 0) -right$raw_range[2L] else right$raw_range[1L]
-        if (!is.finite(r_l) || !is.finite(l_r)) return(FALSE)
-        inc_l <- if (p_l_s < 0) left$raw_inclusive[1L] else left$raw_inclusive[2L]
-        inc_r <- if (p_r_s < 0) right$raw_inclusive[2L] else right$raw_inclusive[1L]
-        q_l <- r_l / abs(p_l_s)
-        q_r <- l_r / abs(p_r_s)
-        if (!is.finite(q_l) || !is.finite(q_r) ||
-            (r_l != 0 && q_l == 0) || (l_r != 0 && q_r == 0)) {
-          BayesTools::bt_hypothesis_error("Hypothesis bounds are outside representable floating-point range.")
-        }
-        scale_q <- max(abs(q_l), abs(q_r))
-        tol_q <- if (scale_q == 0) 0 else 8 * .Machine$double.eps * scale_q
-        if (q_l < q_r - tol_q) return(TRUE)
-        if (q_l > q_r + tol_q) return(FALSE)
-        if (p_l_s == p_r_s) {
-          return(r_l < l_r || (r_l == l_r && !(inc_l && inc_r)))
-        }
-        if (left$kind == "point" || right$kind == "point") {
-          cd <- .exact_cross_diff(r_l, abs(p_r_s), l_r, abs(p_l_s))
-          return(cd < 0 || (cd == 0 && !(inc_l && inc_r)))
-        }
-        # Within a few ULPs across distinct pivots: verify disjointness directly
-        # under the exact forward IEEE-754 inequalities on neighboring doubles.
-        ulp_of <- function(u) {
-          if (u == 0) .Machine$double.xmin else max(2^(-1074), 2^(floor(log2(abs(u))) - 52))
-        }
-        u_grid <- unique(c(
-          q_l, q_r, 0.5 * (q_l + q_r),
-          q_l + (-4:4) * ulp_of(q_l),
-          q_r + (-4:4) * ulp_of(q_r)
-        ))
-        in_piece <- function(pk, p_s, u) {
-          v <- p_s * u
-          if (any(!is.finite(v))) {
-            BayesTools::bt_hypothesis_error("Hypothesis bounds are outside representable floating-point range.")
-          }
-          rr <- pk$raw_range
-          ii <- pk$raw_inclusive
-          (v > rr[1L] | (ii[1L] & v == rr[1L])) &
-            (v < rr[2L] | (ii[2L] & v == rr[2L]))
-        }
-        !any(in_piece(left, p_l_s, u_grid) & in_piece(right, p_r_s, u_grid))
-      }
-      if (!separated(a, b) && !separated(b, a)) BayesTools::bt_hypothesis_error("The specified hypotheses overlap.")
-    }
-  }
-  reg_idx <- which(vapply(pieces, function(p) !is.null(p$indicator), logical(1)))
-  if (length(reg_idx) > 1L) {
-    hits_post <- Reduce(`+`, lapply(pieces[reg_idx], function(p) as.integer(p$indicator)))
-    if (any(hits_post > 1L)) BayesTools::bt_hypothesis_error("The specified hypotheses overlap.")
-  }
-  if (!is.null(ctx) && !is.null(ref$target)) {
-    is_linear <- is.null(ref$target$cases)
-    eval_w <- if (is_linear) lapply(pieces, function(p) p$target$weights) else NULL
-    atoms <- .prior_partition_masses(ctx, ref$target, numeric(0), conditional,
-                                     separate_atoms = TRUE, eval_weights = eval_w)$atoms
-    for (atom in atoms) {
-      hits <- vapply(seq_along(pieces), function(k) {
-        pk <- pieces[[k]]
-        val <- if (is_linear) atom$values[k] else .on_bounds(.scalar_forward_value(atom$raw_value, pk$target), pk$raw_range)
-        rr <- pk$raw_range
-        ii <- pk$raw_inclusive
-        (val > rr[1L] || (ii[1L] && val == rr[1L])) &&
-          (val < rr[2L] || (ii[2L] && val == rr[2L]))
-      }, logical(1))
-      if (sum(hits) > 1L) BayesTools::bt_hypothesis_error("The specified hypotheses overlap.")
-    }
-  }
-  score <- vapply(pieces, function(x) x$score, numeric(1L))
-  contrasts <- lapply(seq_along(pieces), function(i) {
-    others <- score[-i]
-    peak <- max(others)
-    mass <- exp(others - peak)
-    .test_ratio(pieces[[i]], list(kind = "others", label = "others", members = pieces[-i],
-                                 weights = mass / sum(mass), score = peak + log(mean(mass))))
-  })
-  pairs <- list()
-  if (pairwise) {
-    for (i in seq_along(pieces)) {
-      for (j in which(seq_along(pieces) > i)) {
-        pairs[[length(pairs) + 1L]] <- .test_ratio(pieces[[i]], pieces[[j]])
-      }
-    }
-  }
-  list(tests = contrasts, pairs = pairs)
-}
-
-# Influence values for region probabilities use each posterior indicator
-# on the common retained population. Combining them before computing the
-# variance retains their covariance, including overlapping regions.
-.evidence_error_pct <- function(left, right) {
-  parts <- list(left, right)
-  weights <- c(1, -1)
-  if (right$kind == "others") {
-    parts <- c(list(left), right$members)
-    weights <- c(1, -right$weights)
-  }
-  score <- NULL
-  chain <- NULL
-  error <- 0
-  for (j in seq_along(parts)) {
-    part <- parts[[j]]
-    if (part$kind == "point") {
-      if (is.null(part$diagnostics)) return(NA_real_)
-      # Point estimates lack paired influence scores. Add their weighted
-      # standard errors as a bound without assuming independence.
-      error <- error + abs(weights[j]) * part$diagnostics$relative_mcse
-    } else if (!is.null(part$indicator)) {
-      if (is.null(score)) {
-        score <- numeric(length(part$event))
-        chain <- part$chain
-      }
-      keep <- part$event
-      if (length(keep) != length(score) || !identical(chain, part$chain) ||
-          sum(keep) != length(part$indicator)) {
-        BayesTools::bt_hypothesis_error("The region scores need aligned posterior draws.")
-      }
-      # Linearize log P(region | event) on the original timeline. Rows
-      # outside the event have zero influence, preserving distances and lags.
-      score[keep] <- score[keep] + weights[j] * (part$indicator / part$q - 1) / mean(keep)
-    }
-  }
-  if (!is.null(score)) error <- error + BayesTools::bt_mean_mcse(score, chain)
-  100 * error
-}
-
-.test_ratio <- function(left, right) {
-  if (left$kind == "full" && right$kind == "full") BayesTools::bt_hypothesis_error("Both sides are unconstrained.")
-  if (left$kind != "full" && !right$kind %in% c("full", "others") &&
-      (!.same_target_direction(left, right)$ok || !setequal(left$groups, right$groups))) {
-    BayesTools::bt_hypothesis_error("Compare the same target and inclusion event.")
-  }
-  target <- if (left$kind == "full") right else left
-  members <- if (right$kind == "others") right$members else list(right)
-  parts <- c(list(left), members)
-  points <- Filter(function(part) part$kind == "point", parts)
-  point <- if (length(points)) points[[1L]] else right
-  diagnostics <- do.call(rbind, unname(lapply(points, function(part) part$diagnostics)))
-  point_notes <- unlist(lapply(points, function(part) part$warnings), use.names = FALSE)
-  notes <- unique(c(diagnostics$warnings[nzchar(diagnostics$warnings)], point_notes[nzchar(point_notes)]))
-  log_bf <- left$score - right$score
-  if (is.nan(log_bf)) {
-    .density_stop("The Bayes factor ratio is undefined from non-finite point densities.")
-  }
-  list(log_bf = log_bf, parameter = target$parameter, component = target$component,
-       method = if (point$kind == "point") {
-         indirect <- !left$kind %in% c("full", "others") && !right$kind %in% c("full", "others")
-         paste0(if (indirect) "transitive ", "Savage-Dickey (", point$method, ")")
-       } else if ("unconstrained" %in% c(left$label, right$label)) "encompassing prior" else "prior-posterior odds",
-       error = .evidence_error_pct(left, right),
-       groups = target$groups, condition_text = target$condition_text, event = target$event, alternative = left$label, null = right$label,
-       prior_prob_alt = left[["p"]], posterior_prob_alt = left[["q"]],
-       prior_prob_null = right[["p"]], posterior_prob_null = right[["q"]],
-       prior_density = point$prior_density, posterior_density = point$posterior_density,
-       warning = if (length(notes)) paste(notes, collapse = " / ") else NA_character_,
-       diagnostics = diagnostics)
-}
-
 # Expand a whole factor through the same level selectors as an explicit
 # comparison. A structural reference row cannot support a point density,
 # but that does not remove any estimable sibling from the output.
@@ -1211,54 +677,45 @@
   .analysis(object)
 }
 
-.test_statement <- function(object, statement, standardized, conditional, method, control,
-                            component, parameter, pairwise, piece_cache = NULL) {
-  parts <- BayesTools::bt_tokens(statement, "\\s+vs\\s+", labels = .statement_names(object))$terms
-  if (length(parts) == 2L && grepl("!=", parts[1L], fixed = TRUE) &&
-      identical(gsub("\\s", "", sub("!=", "=", parts[1L], fixed = TRUE)), gsub("\\s", "", parts[2L]))) {
-    parts <- parts[2L]
+# The prior and the posterior of the contrasts for the tests of BayesTools
+.hypothesis_source <- function(object, standardized, conditional, method, control, component, parameter) {
+  a <- .inference_context(object)
+  contrast <- function(left, right = NULL) {
+    target <- .affine(left, object, standardized, component)
+    label <- left
+    if (!is.null(right)) {
+      subtracted <- .affine(right, object, standardized, component)
+      if (length(subtracted$weights)) label <- if (length(target$weights)) paste(left, "-", right) else right
+      target <- .affine_sum(target, .affine_scale(subtracted, -1))
+    }
+    used <- names(target$weights)[target$weights != 0]
+    if (length(target$dynamic)) {
+      target$dynamic <- target$dynamic[names(target$dynamic) %in% used]
+      .require_affine(target)
+    }
+    if (length(used) && !is.null(parameter) && !identical(parameter, target$term)) {
+      .invalid("The hypothesis does not refer to the selected parameter.")
+    }
+    target$label <- label
+    target
   }
-  pieces <- lapply(parts, function(x) {
-    key <- trimws(x)
-    can_cache <- !is.null(piece_cache) && nzchar(key) && nchar(key, type = "bytes") <= 1000L
-    if (can_cache && exists(key, envir = piece_cache, inherits = FALSE)) {
-      entry <- get(key, envir = piece_cache, inherits = FALSE)
-      for (w in entry$warnings) warning(w)
-      return(entry$value)
-    }
-    captured <- list()
-    res <- withCallingHandlers(
-      .test_piece(object, x, standardized, conditional, method, control, component, parameter),
-      warning = function(w) {
-        captured[[length(captured) + 1L]] <<- w
-      }
-    )
-    if (can_cache) assign(key, list(value = res, warnings = captured), envir = piece_cache)
-    res
-  })
-  if (length(pieces) > 2L) return(.test_partition(pieces, pairwise, .inference_context(object), conditional))
-  first <- pieces[[1L]]
-  if (length(pieces) == 1L) {
-    if (first$kind == "full") BayesTools::bt_hypothesis_error("Supply a point or region.")
-    if (first$kind == "point") {
-      test <- .test_ratio(list(kind = "full", score = 0, label = first$complement), first)
-    } else {
-      p_comp <- if (!is.null(first$p_comp)) first$p_comp else 1 - first$p
-      if (!is.finite(p_comp) || p_comp <= 0 || first$q >= 1) {
-        .invalid("The complement needs positive prior and posterior support.")
-      }
-      other <- list(kind = "full", label = first$complement, score = log1p(-first$q) - log(p_comp),
-                    p = p_comp, q = 1 - first$q, indicator = !first$indicator,
-                    event = first$event, chain = first$chain)
-      test <- .test_ratio(first, other)
-    }
-  } else {
-    for (i in seq_along(pieces)) {
-      if (isTRUE(pieces[[i]]$negated)) pieces[[i]] <- list(kind = "full", score = 0, label = parts[i])
-    }
-    test <- .test_ratio(pieces[[1L]], pieces[[2L]])
+  prior <- function(target, bounds, contrasts = NULL) {
+    out <- .prior_partition_masses(a, target, bounds, conditional, separate_atoms = !is.null(contrasts),
+                                   eval_weights = if (is.null(target$cases)) lapply(contrasts, `[[`, "weights"))
+    if (!is.null(contrasts) && !is.null(target$cases)) out$atoms <- lapply(out$atoms, function(atom) {
+      list(probability = atom$probability, values = vapply(contrasts, function(x) .scalar_forward_value(atom$raw_value, x), 0))
+    })
+    out
   }
-  list(tests = list(test), pairs = list())
+  draws <- function(target, bounds) {
+    z <- .project_target(a, target, conditional)
+    list(values = z$values, atom = z$atom, event = z$event, groups = z$contributors[[1L]])
+  }
+  point <- function(target, at, label) {
+    result <- .point_evidence(a, target, at, conditional, method, control, label)
+    c(result, list(groups = result$contributors, method = method))
+  }
+  BayesTools::bt_hypothesis_source(contrast, prior, draws, point, a$chain, .statement_names(object))
 }
 
 .hypothesis_table <- function(object, statements, standardized, conditional, logBF, BF01, method,
@@ -1281,10 +738,11 @@
   }
   method <- .density_method(method)
   control <- .density_controls(method, control)
-  piece_cache <- new.env(parent = emptyenv())
+  source <- .hypothesis_source(object, standardized, conditional, method, control, component, parameter)
   run <- function(statement) {
-    .test_statement(object, statement, standardized, conditional, method, control,
-                    component, parameter, pairwise, piece_cache = piece_cache)
+    tryCatch(BayesTools::bt_hypothesis(statement, source, pairwise), BayesTools_hypothesis_statement = function(e) {
+      stop(errorCondition(conditionMessage(e), class = unique(c("RoBMA_input_error", "RoBMA_error", setdiff(class(e), c("error", "condition")))), call = NULL))
+    })
   }
   batches <- list()
   for (statement in statements) {
@@ -1301,298 +759,9 @@
         BayesTools_linear_target_unavailable = missing, BayesTools_hypothesis_ordinate = missing)
     }
   }
-  format_rows <- function(tests, id, title, comp) {
-    # Statements about a single model average over the spikes of its priors.
-    if (.averages_spikes(a)) tests <- lapply(tests, function(test) replace(test, "event", list(NULL)))
-    .format_tests(tests, conditional, logBF, BF01, densities, probabilities, methods,
-                  id = id, title = title, component = comp)
-  }
-  main <- format_rows(do.call(c, unname(lapply(batches, "[[", "tests"))),
-                      id = "hypothesis", title = NULL, comp = "hypothesis")
-  pairs <- do.call(c, unname(lapply(batches, "[[", "pairs")))
-  if (length(pairs)) {
-    pw <- format_rows(pairs, id = "hypothesis/pairwise", title = "Pairwise comparisons",
-                      comp = "hypothesis/pairwise")
-    out_set <- BayesTools::bt_table_set(
-      tables = list("hypothesis" = main, "hypothesis/pairwise" = pw),
-      id = "BayesTools_hypothesis_BF",
-      metadata = list(density_diagnostics = main$metadata$density_diagnostics)
-    )
-    class(out_set) <- c("BayesTools_hypothesis_BF", class(out_set))
-    return(out_set)
-  }
-  class(main) <- c("BayesTools_hypothesis_BF", class(main))
-  main
-}
-
-.format_tests <- function(tests, conditional, logBF, BF01, densities, probabilities, methods,
-                          id = "hypothesis", title = NULL, component = "hypothesis") {
-  column <- function(fld, fallback = NA_real_) {
-    vapply(tests, function(result) if (is.null(result[[fld]])) fallback else result[[fld]],
-           fallback, USE.NAMES = FALSE)
-  }
-  raw_log_bf10 <- column("log_bf")
-  log_values <- raw_log_bf10 * if (BF01) -1 else 1
-  export_bf <- paste0(if (logBF) "log", if (BF01) "BF01" else "BF10")
-  bf_title <- if (logBF) paste0("log(", if (BF01) "BF01" else "BF10", ")") else if (BF01) "BF01" else "BF10"
-
-  df <- data.frame(
-    warning = column("warning", NA_character_),
-    Alternative = column("alternative", ""),
-    Null = column("null", ""),
-    BF = if (logBF) log_values else exp(log_values),
-    BF_error = column("error"),
-    stringsAsFactors = FALSE, check.names = FALSE
-  )
-  col_specs <- list(
-    BayesTools::bt_column_spec("warning", "warning", type = "string", visible = FALSE),
-    BayesTools::bt_column_spec("Alternative", "Alternative:", type = "string"),
-    BayesTools::bt_column_spec("Null", "Null:", type = "string"),
-    BayesTools::bt_column_spec(
-      "BF", bf_title, type = "bf",
-      bf = list(kind = "hypothesis", direction = if (BF01) "01" else "10",
-                scale = if (logBF) "log" else "linear"),
-      export_name = export_bf
-    ),
-    BayesTools::bt_column_spec("BF_error", "error%(BF)", type = "percent")
-  )
-  if (densities) {
-    df$prior_density <- column("prior_density")
-    df$posterior_density <- column("posterior_density")
-    col_specs <- c(col_specs, list(
-      BayesTools::bt_column_spec("prior_density", "prior_density", type = "number"),
-      BayesTools::bt_column_spec("posterior_density", "posterior_density", type = "number")
-    ))
-  }
-  if (probabilities) {
-    for (field in c("prior_prob_alt", "posterior_prob_alt", "prior_prob_null", "posterior_prob_null")) {
-      df[[field]] <- column(field)
-      col_specs[[length(col_specs) + 1L]] <- BayesTools::bt_column_spec(field, field, type = "prob")
-    }
-  }
-  if (methods) {
-    df$method <- column("method", "")
-    col_specs[[length(col_specs) + 1L]] <- BayesTools::bt_column_spec("method", "method", type = "string")
-  }
-
-  n_rows <- nrow(df)
-  row_ids <- paste0(id, ":", seq_len(n_rows))
-  param_col <- column("parameter", "")
-  rows_df <- data.frame(
-    id = row_ids,
-    component = rep(component, n_rows),
-    parameter = param_col,
-    label = as.character(seq_len(n_rows)),
-    role = rep("hypothesis", n_rows),
-    target = column("component", ""),
-    stringsAsFactors = FALSE
-  )
-
-  cells_df <- if (n_rows) {
-    data.frame(
-      row_id = row_ids,
-      column = rep("BF", n_rows),
-      bound_operator = rep(NA_character_, n_rows),
-      status = ifelse(is.na(df$BF), "unavailable", "ok"),
-      reason = rep(NA_character_, n_rows),
-      log_bf10 = raw_log_bf10,
-      stringsAsFactors = FALSE
-    )
-  } else NULL
-
-  dens_rows <- unname(lapply(tests, function(x) {
-    d <- x$diagnostics
-    if (is.data.frame(d)) as.data.frame(unclass(d), stringsAsFactors = FALSE, check.names = FALSE) else NULL
-  }))
-  dens_diag <- do.call(rbind, Filter(Negate(is.null), dens_rows))
-  if (is.data.frame(dens_diag)) rownames(dens_diag) <- NULL
-
-  fn_list <- list()
-  if (conditional && n_rows) {
-    fn_texts <- vapply(tests, function(test) {
-      if (is.null(test$event)) return("")
-      text <- if (!is.null(test$condition_text) && nzchar(test$condition_text)) {
-        test$condition_text
-      } else if (length(test$groups) == 1L) {
-        "its inclusion"
-      } else {
-        "inclusion of at least one of the contributing terms"
-      }
-      sprintf("%s: conditional on %s (posterior probability %.3f).",
-              paste(test$groups, collapse = ", "), text, mean(test$event))
-    }, "", USE.NAMES = FALSE)
-    for (k in which(nzchar(fn_texts))) {
-      fn_list[[length(fn_list) + 1L]] <- list(text = fn_texts[k], row_ids = row_ids[k])
-    }
-  }
-  warn_notes <- .format_hypothesis_notes(df, dens_rows, row_ids = row_ids)
-
-  BayesTools::bt_table(
-    id = id,
-    data = df,
-    columns = col_specs,
-    rows = rows_df,
-    title = title,
-    component = component,
-    cells = cells_df,
-    footnotes = fn_list,
-    warnings = warn_notes,
-    metadata = list(
-      show_row_names = FALSE,
-      bf_label = export_bf,
-      raw_log_BF = raw_log_bf10,
-      raw_BF = exp(raw_log_bf10),
-      density_rows = dens_rows,
-      density_diagnostics = dens_diag
-    )
-  )
-}
-
-`$.BayesTools_hypothesis_BF` <- function(x, name) {
-  if (inherits(x, "bt_table_set")) {
-    if (name %in% c("schema", "version", "id", "title", "subtitle", "tables", "footnotes", "warnings", "metadata")) {
-      return(.subset2(x, name))
-    }
-    tbls <- .subset2(x, "tables")
-    if (identical(name, "pairwise")) return(tbls[["hypothesis/pairwise"]])
-    if (name %in% names(tbls)) return(tbls[[name]])
-    main <- tbls[["hypothesis"]]
-    if (!is.null(main)) return(`[[`(main, name))
-    return(NULL)
-  }
-  NextMethod("$")
-}
-
-`[[.BayesTools_hypothesis_BF` <- function(x, i, ...) {
-  if (inherits(x, "bt_table_set") && ...length() == 0L && is.character(i) && length(i) == 1L) {
-    if (i %in% c("schema", "version", "id", "title", "subtitle", "tables", "footnotes", "warnings", "metadata")) {
-      return(.subset2(x, i))
-    }
-    tbls <- .subset2(x, "tables")
-    if (identical(i, "pairwise")) return(tbls[["hypothesis/pairwise"]])
-    if (i %in% names(tbls)) return(tbls[[i]])
-    main <- tbls[["hypothesis"]]
-    if (!is.null(main)) return(`[[`(main, i))
-  }
-  NextMethod("[[")
-}
-
-`[.BayesTools_hypothesis_BF` <- function(x, i, j, ..., drop = TRUE) {
-  tbl <- if (inherits(x, "bt_table_set")) .subset2(x, "tables")[["hypothesis"]] else x
-  n_args <- nargs() - !missing(drop)
-  if (n_args == 2L && !missing(i)) {
-    row_arg <- NULL
-    col_arg <- i
-    keep_table <- TRUE
-  } else {
-    row_arg <- if (missing(i)) NULL else i
-    col_arg <- if (missing(j)) NULL else j
-    keep_table <- is.null(col_arg) || !isTRUE(drop) || length(col_arg) > 1L
-  }
-  if (keep_table) {
-    sub <- tryCatch(BayesTools::bt_table_subset(tbl, i = row_arg, j = col_arg),
-                    BayesTools_table_error = function(e) NULL)
-    if (!is.null(sub)) {
-      class(sub) <- c("BayesTools_hypothesis_BF", "bt_table")
-      return(sub)
-    }
-  }
-  df <- .subset2(tbl, "data")
-  rownames(df) <- make.unique(.subset2(tbl, "rows")$label)
-  if (n_args == 2L && !missing(i)) return(df[i])
-  if (missing(drop)) {
-    if (missing(i) && missing(j)) return(df[, , drop = FALSE])
-    if (missing(i)) return(df[, j])
-    if (missing(j)) return(df[i, , drop = FALSE])
-    return(df[i, j])
-  }
-  if (missing(i) && missing(j)) return(df[, , drop = drop])
-  if (missing(i)) return(df[, j, drop = drop])
-  if (missing(j)) return(df[i, , drop = drop])
-  df[i, j, drop = drop]
-}
-
-as.data.frame.BayesTools_hypothesis_BF <- function(x, row.names = NULL, optional = FALSE,
-                                                   stringsAsFactors = FALSE, ...) {
-  .no_dots(...)
-  .flag(stringsAsFactors, "stringsAsFactors")
-  df <- NextMethod("as.data.frame")
-  if (!optional) names(df) <- make.names(names(df), unique = TRUE)
-  if (stringsAsFactors) {
-    for (id in names(df)) if (is.character(df[[id]])) df[[id]] <- factor(df[[id]])
-  }
-  df
-}
-
-.format_hypothesis_notes <- function(raw, density_rows = NULL, row_ids = NULL) {
-  n <- nrow(raw)
-  if (n == 0L) return(list())
-  known_prec <- c(
-    "high error%(BF)", "low ESS", "largest contribution at least 20%",
-    "fewer than 100 finite contributions", "check normalization stability",
-    "marginal proposal used for an unidentified conditional fit",
-    "precision target missed (extend MCMC sampling)",
-    "precision target missed (increase density_control$samples)"
-  )
-  out <- list()
-  has_pair_cols <- all(c("Alternative", "Null") %in% names(raw))
-  has_err <- "BF_error" %in% names(raw)
-  has_warn <- "warning" %in% names(raw)
-  for (i in seq_len(n)) {
-    rid <- if (!is.null(row_ids) && length(row_ids) >= i) row_ids[i] else character(0)
-    comp <- if (has_pair_cols) paste(raw$Alternative[i], "vs", raw$Null[i]) else paste("Row", i)
-    d_i <- if (is.list(density_rows) && length(density_rows) >= i) density_rows[[i]] else NULL
-    has_ord <- is.data.frame(d_i) && nrow(d_i) > 0L
-    row_prec <- character()
-    row_other <- character()
-    if (has_warn && !is.na(raw$warning[i]) && nzchar(raw$warning[i])) {
-      parts <- trimws(strsplit(raw$warning[i], ";", fixed = TRUE)[[1L]])
-      for (pt in parts) {
-        if (!nzchar(pt)) next
-        tokens <- trimws(strsplit(pt, ",", fixed = TRUE)[[1L]])
-        if (all(tokens %in% known_prec)) {
-          row_prec <- c(row_prec, tokens)
-        } else {
-          row_other <- c(row_other, pt)
-        }
-      }
-    }
-    if (has_err && is.finite(raw$BF_error[i]) && raw$BF_error[i] >= 5) {
-      row_prec <- unique(c("high error%(BF)", row_prec))
-    } else {
-      row_prec <- unique(row_prec)
-    }
-    if (length(row_prec)) {
-      all_used <- has_ord && "all_rows_used" %in% names(d_i) && isTRUE(all(d_i$all_rows_used))
-      remedy <- if (has_ord && !all_used) {
-        "Increase 'samples' in 'density_control' or draw more MCMC samples."
-      } else {
-        "Draw more MCMC samples for higher precision."
-      }
-      txt <- paste0("Note: Check precision for ", comp, " (", paste(row_prec, collapse = ", "), "). ", remedy)
-      out[[length(out) + 1L]] <- list(
-        text = txt,
-        row_ids = rid,
-        columns = if (length(rid)) "BF" else character(0)
-      )
-    }
-    for (oth in unique(row_other)) {
-      out[[length(out) + 1L]] <- list(text = oth, row_ids = rid, columns = character(0))
-    }
-  }
-  out
-}
-
-print.BayesTools_hypothesis_BF <- function(x, digits = NULL, scientific = TRUE, ...) {
-  digits <- .validate_digits(digits, allow_null = TRUE)
-  .flag(scientific, "scientific")
-  dots <- .check_print_dots(list(...), summary_args = c("logBF", "BF01", "conditional"))
-  na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
-  dots$na.print <- NULL
-  cls <- if (inherits(x, "bt_table_set")) "bt_table_set" else "bt_table"
-  printer <- utils::getS3method("print", cls)
-  do.call(printer, c(list(x, digits = digits, scientific = scientific, na.print = na_str), dots))
-  invisible(x)
+  collect <- function(part) do.call(c, unname(lapply(batches, "[[", part)))
+  BayesTools::bt_hypothesis_table(collect("tests"), collect("pairs"), conditional, logBF, BF01,
+                                  densities, probabilities, methods)
 }
 
 hypothesis <- function(object, ...) UseMethod("hypothesis")

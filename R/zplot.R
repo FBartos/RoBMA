@@ -317,10 +317,8 @@ summary.zplot_brma <- function(object, probs = c(.025, .5, .975), ...) {
   if (!is.null(z$estimates$weights)) {
     parameters[["Missing N"]] <- z$data$N_observed * (z$estimates$weights - 1)
   }
-  estimates <- as.data.frame(do.call(rbind, lapply(parameters, function(x) {
-    c(Mean = mean(x), SD = stats::sd(x), stats::setNames(
-      stats::quantile(x, probs, names = FALSE), as.character(probs)))
-  })))
+  estimates <- BayesTools::bt_summary(do.call(cbind, parameters), probs)[-1L]
+  dimnames(estimates) <- list(names(parameters), c("Mean", "SD", probs))
   attr(estimates, "observed") <- c(observed = z$data$N_observed, significant = z$data$N_significant)
   structure(list(estimates = estimates, target = z$target), class = "summary.zplot_brma")
 }

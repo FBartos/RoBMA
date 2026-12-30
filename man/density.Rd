@@ -7,9 +7,6 @@
 \alias{hypothesis_quantities.brma}
 \alias{bf_hypothesis}
 \alias{BF_hypothesis}
-\alias{as.data.frame.BayesTools_hypothesis_BF}
-\alias{print.BayesTools_hypothesis_BF}
-\alias{[.BayesTools_hypothesis_BF}
 \alias{summary.marginal_means.brma}
 \alias{print.summary.marginal_means.brma}
 \alias{print.marginal_means.brma}
@@ -34,8 +31,6 @@ BF_hypothesis(object, ...)
 \method{summary}{marginal_means.brma}(object, type = NULL, probs = c(0.025, 0.5, 0.975),
   logBF = FALSE, BF01 = FALSE, bf = NULL, output_measure = NULL,
   transform = NULL, ...)
-
-\method{print}{BayesTools_hypothesis_BF}(x, digits = NULL, scientific = TRUE, ...)
 
 \method{print}{summary.marginal_means.brma}(x, digits = NULL, scientific = TRUE, ...)
 

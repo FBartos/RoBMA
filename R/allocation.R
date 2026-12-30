@@ -1,20 +1,11 @@
 # Resolve variance ownership in formula order. Each split has one primitive
 # per nonterminal child. The evaluated R expressions and JAGS code share
 # the same tree, including nested groups and post-allocation switches.
-.allocation_alpha <- function(law, labels) {
-  if (is.null(law)) return(rep(1, length(labels)))
-  if (inherits(law, "bt_dirichlet")) law <- law$parameters$alpha
-  if (!is.numeric(law) || !length(law) || any(!is.finite(law) | law <= 0)) {
-    .invalid("Use a Dirichlet law with positive concentrations for each split.")
-  }
-  if (!is.null(names(law))) {
-    if (anyDuplicated(names(law)) || !setequal(names(law), labels)) .invalid("Unknown allocation labels.")
-    law <- unname(law[labels])
-  }
-  if (length(law) == 1L) law <- rep(law, length(labels))
-  if (length(law) != length(labels)) .invalid("The Dirichlet prior must match the number of children.")
-  law
+.allocation_input <- function(expr) {
+  tryCatch(expr, BayesTools_allocation_error = function(e) .invalid(conditionMessage(e)))
 }
+
+.allocation_alpha <- function(law, labels) .allocation_input(BayesTools::bt_allocation_weights(law, labels))
 
 .split_variance <- function(labels, weights, prefix) {
   alpha <- .allocation_alpha(weights, labels)
@@ -75,77 +66,39 @@
       }
     }
   } else {
-    parent <- vapply(block, function(d) is.null(d$parent), logical(1))
-    if (sum(parent) != 1L) .invalid("Specify one root for the block allocation tree.")
-    entry <- block[[which(parent)]]
+    if (any(!vapply(block, function(d) is.null(d$sd_source), NA))) .unsupported("An external variance source")
+    if (sum(vapply(block, function(d) is.null(d$parent), NA)) != 1L) .invalid("Specify one root for the block allocation tree.")
+    tree <- .allocation_input(BayesTools::bt_allocation_tree(block, setNames(as.list(rep("sd", length(keys))), keys)))
+    entry <- tree[[1L]]$node
     if (!is.null(entry$sd)) {
       if (!is.null(root)) .invalid("The same allocation root has two SD priors.")
       root <- entry$sd
     }
-    visited <- character()
-    walk <- function(node, weight, path = list()) {
-      if (node$name %in% visited) .invalid("Cycle in variance allocations.")
-      visited <<- c(visited, node$name)
-      if (!is.null(node$sd_source)) .unsupported("An external variance source")
-      terms <- if (is.null(node$terms)) keys else node$terms
-      children <- if (is.null(names(terms))) terms else names(terms)
-      if (!length(children) || anyNA(children) || anyDuplicated(children)) .invalid("Name each component once.")
-      split <- .split_variance(children, node$weights, paste0("allocation", length(visited)))
+    walk <- function(j, weight, path = list()) {
+      node <- tree[[j]]
+      split <- .split_variance(node$children, node$weights, paste0("allocation", j))
       laws <<- c(laws, split$laws)
-      if (!is.null(node$inclusion)) {
-        inc <- node$inclusion
-        if (!is.list(inc) || !length(inc) || is.null(names(inc)) || anyDuplicated(names(inc)) ||
-            !all(names(inc) %in% children)) .invalid("Name each inclusion law by its allocation child.")
-        for (key in names(inc)) {
-          law <- inc[[key]]
-          if (!inherits(law,"bt_law") || !law$distribution %in% c("point","beta") ||
-              law$lower < 0 || law$upper > 1) .invalid("Use a Bernoulli probability or a beta prior for inclusion.")
-          probability <- if (law$distribution == "point") law$lower else {
-            # Integrate the Bernoulli probability analytically before
-            # sampling its one switch. Multiplication by p increments
-            # the beta shape and changes the truncation normalizer.
-            a <- law$parameters$alpha
-            b <- law$parameters$beta
-            mass <- function(shape) {
-              lo <- stats::pbeta(law$lower,shape,b)
-              if (lo < .5) stats::pbeta(law$upper,shape,b) - lo else
-                stats::pbeta(law$lower,shape,b,lower.tail=FALSE) -
-                  stats::pbeta(law$upper,shape,b,lower.tail=FALSE)
-            }
-            p <- (a/(a+b)) * mass(a+1)/mass(a)
-            if (!is.finite(p)) .invalid("The inclusion probability cannot be represented. Widen its beta truncation.")
-            p
-          }
-          if (probability <= 0 || probability >= 1) .invalid("Use inclusion probabilities strictly between zero and one.")
-          id <- paste0("allocationGate", length(gates) + 1L)
-          gates[[id]] <<- list(label=key, probability=probability, law=law, action=node$gate_action)
-          split$values[[key]] <- substitute(a*g, list(a=split$values[[key]],g=as.name(id)))
-          split$children[[key]]$gate <- id
-        }
+      for (key in names(node$inclusion)) {
+        id <- paste0("allocationGate", length(gates) + 1L)
+        gates[[id]] <<- list(label=key, probability=node$inclusion[[key]], law=node$node$inclusion[[key]], action=node$node$gate_action)
+        split$values[[key]] <- substitute(a*g, list(a=split$values[[key]],g=as.name(id)))
+        split$children[[key]]$gate <- id
       }
-      multiplier <- if (node$scale == "mean_variance") length(children) else 1
-      for (k in seq_along(terms)) {
-        amount <- substitute(a * b * n, list(a = weight, b = split$values[[k]], n = multiplier))
-        nested <- Filter(function(d) identical(d$parent$name, node$name) &&
-                          identical(d$parent$component, children[k]), block)
-        if (length(nested) > 1L) .invalid("Only one child can consume an allocated variance.")
+      for (k in seq_along(node$children)) {
+        amount <- substitute(a * b * n, list(a = weight, b = split$values[[k]], n = node$multiplier))
         step <- split$children[[k]]
-        step$name <- node$name
-        step$label <- children[[k]]
-        step$multiplier <- multiplier
+        step$name <- node$node$name
+        step$label <- node$children[[k]]
+        step$multiplier <- node$multiplier
         next_path <- c(path, list(step))
-        if (length(nested)) walk(nested[[1L]], amount, next_path) else {
-          key <- terms[[k]]
-          if (!key %in% keys || !is.null(values[[key]])) .invalid("A variance must belong to one known random block.")
-          values[[key]] <<- amount
-          paths[[key]] <<- next_path
+        if (node$split[k]) walk(node$split[k], amount, next_path) else {
+          values[[node$terms[k]]] <<- amount
+          paths[[node$terms[k]]] <<- next_path
         }
       }
     }
-    walk(entry, 1)
-    if (any(vapply(values, is.null, logical(1))) || length(visited) != length(block)) {
-      .invalid("The allocation must connect every declared random block to its root.")
-    }
+    walk(1L, 1)
+    if (any(vapply(values, is.null, logical(1)))) .invalid("The allocation must connect every declared random block to its root.")
   }
   list(values = values, paths = paths, laws = laws, root = root, within = within, owners = owners, labels = labels, gates = gates)
 }
