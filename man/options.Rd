@@ -61,12 +61,13 @@ its square and natural log units. Zero retains the original coordinate.
 An unresolved proposal can use a unit normalizer. Each proposal is corrected
 against the declared full target.
 
-For blocks of at least five estimates with dense sampling covariance and
-at most diagonal integrated heterogeneity, product selection can use
-auxiliary draws to correct proposals. Blocks of up to eight estimates can
-use a Gaussian moment approximation for the proposal. The correction
-uses the original selection model. Rank-one and nested covariances retain
-their ordinary integration rules.
+With product selection, a block of five to eight estimates with dense
+sampling covariance and at most diagonal integrated heterogeneity can
+use a Gaussian moment approximation for the proposal and auxiliary
+draws for the correction. The correction uses the original selection
+model. Rank-one and nested covariances retain their ordinary integration
+rules. If any selection block has more than eight estimates, the entire
+fit uses ordinary integration for the correction.
 Install BayesTools with support for exchange corrections before building
 RoBMA. Use the same BayesTools build when fitting or extending these models.
 

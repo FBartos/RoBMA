@@ -158,6 +158,9 @@
   s <- spec$selection
   if (is.null(s) || s$sampling || !all(spec$weights == 1) ||
       !any(spec$bias$kind == "selection" & !s$best)) return(FALSE)
+  # The same move can affect every block. Above eight rows neither
+  # the projected proposal nor the rare-event envelope is available.
+  if (any(lengths(s$partition) > 8L)) return(FALSE)
   for (rows in s$partition[lengths(s$partition) >= 5L]) {
     V <- s$known[rows, rows, drop = FALSE]
     off <- row(V) != col(V)

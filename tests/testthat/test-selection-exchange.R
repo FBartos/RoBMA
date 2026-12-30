@@ -1,13 +1,28 @@
 test_that("only dense product-selection blocks request an exchange correction", {
-  eligible <- function(V, sampling = FALSE, best = FALSE, K = diag(nrow(V))) {
+  eligible <- function(V, sampling = FALSE, best = FALSE, K = diag(nrow(V)),
+                       partition = list(seq_len(nrow(V)))) {
     n <- nrow(V)
     .dense_selection_exchange(list(
-      selection = list(known = V, partition = list(seq_len(n)), sampling = sampling,
+      selection = list(known = V, partition = partition, sampling = sampling,
                        integrated = 1L, kernels = list(K), best = best),
       bias = list(kind = "selection"), weights = rep(1, n), se = sqrt(diag(V))))
   }
   V <- .04 * .6^abs(outer(1:6, 1:6, "-"))
   expect_true(eligible(V))
+  blocks <- function(sizes, shared = NULL) {
+    id <- rep(seq_along(sizes), sizes)
+    rows <- seq_along(id)
+    sampling <- .04 * .6^abs(outer(rows, rows, "-")) * outer(id, id, "==")
+    kernel <- diag(length(id))
+    if (!is.null(shared)) kernel[id == shared, id == shared] <- 1
+    eligible(sampling, K = kernel, partition = split(rows, id))
+  }
+  expect_true(blocks(8L))
+  expect_true(blocks(c(5L, 8L)))
+  expect_false(blocks(9L))
+  expect_false(blocks(c(8L, 9L)))
+  expect_false(blocks(c(9L, 8L)))
+  expect_false(blocks(c(6L, 9L), shared = 2L))
   for (n in 2:4) expect_false(eligible(V[seq_len(n), seq_len(n)]))
   expect_false(eligible(.04 * diag(6) + .01))
   group <- rep(1:3, each = 2L)
