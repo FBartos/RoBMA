@@ -55,10 +55,11 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #' @section Model and estimand of predictive score identity:
 #' For parameters \eqn{\theta} and retained context \eqn{c}, a deletion set \eqn{D}
 #' has log score \eqn{\log p(y_D\mid y_{-D},\theta,c)} under the declared
-#' observation law. For powered fits use the log ratio of full and retained
-#' likelihoods with each deleted power removed entirely. An estimate is
-#' one retained row, including both arms of a count pair. A cluster is a
-#' joint deletion of all its rows.
+#' observation law. Normalize each observation law before applying its
+#' power. For powered fits use the log ratio of full to retained likelihoods,
+#' removing each deleted power entirely. This ratio need not integrate to
+#' one over the deleted observations. An estimate is one row, including
+#' both arms of a count pair. A cluster deletion removes all its rows.
 #'
 #' For an ordinary Gaussian cluster `.cluster_terms()` uses
 #' \eqn{f_i(z)=N(y_i;m_i+b_i z,v_i)} with \eqn{b_i=\tau_i\sqrt{\rho}},
@@ -148,8 +149,9 @@ loo_weights <- function(object, ...) UseMethod("loo_weights")
 #' @section Model and estimand of pointwise predictive accuracy:
 #' Let \eqn{l_{si}} be the log score for deletion \eqn{i} at full posterior
 #' draw \eqn{s}. Write \eqn{L_i=\log[S^{-1}\sum_s\exp(l_{si})]}.
-#' LOO targets the log predictive density under the posterior excluding
-#' \eqn{i}. WAIC estimates expected log predictive density by
+#' LOO targets the log mean of the deleted factor under the posterior
+#' excluding \eqn{i}. For powered fits this factor includes the full power.
+#' WAIC uses the same log scores in
 #' \eqn{\sum_i[L_i-\widehat{\mathrm{Var}}_s(l_{si})]} using the sample variance.
 #'
 #' @section Derivation:
@@ -407,6 +409,7 @@ loo_compare.RoBMA_loo <- function(x, ..., unit = "estimate") {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-comparison.R`
+#' * `tests/testthat/test-maths-m1-reference.R`
 #'
 #' @param x,... Fitted models or compatible scores after the first fit.
 #' @param unit Deletion unit.
@@ -509,9 +512,11 @@ BIC.brma <- function(object, ...) {
 #' `bf.brma()` and `post_prob.brma()` combine evidence from separate fits.
 #'
 #' @section Model and estimand of model evidence ratios:
-#' For model \eqn{m} with prior \eqn{\pi_m} let
-#' \eqn{Z_m=\int p_m(y\mid\theta)\,d\pi_m(\theta)} use the full joint
-#' likelihood. The Bayes factor is \eqn{Z_1/Z_2}. With prior masses \eqn{p_m},
+#' For model \eqn{m} with prior \eqn{\pi_m}, let \eqn{L_m} be the full joint
+#' likelihood, including all constants and any observation powers.
+#' Evidence is \eqn{Z_m=\int L_m(y;\theta)\,d\pi_m(\theta)} even when the
+#' powered likelihood is unnormalized in \eqn{y}.
+#' The Bayes factor is \eqn{Z_1/Z_2}. With prior masses \eqn{p_m},
 #' posterior model probabilities are \eqn{p_m Z_m/\sum_j p_j Z_j}.
 #'
 #' @section Derivation:
