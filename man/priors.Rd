@@ -64,7 +64,8 @@ the heterogeneity, the correlations and the coefficients of the scale, whose pri
 In a scale model, it is the prior of the heterogeneity at the intercept.
 
 Models of publication bias use the same priors, which are the Jeffreys priors of the
-model before the selection of the estimates.
+model before the selection of the estimates. They are not the exact Jeffreys priors of the
+selection model itself, which depend on the effect and on the publication weights.
 
 Binomial and Poisson models, likelihood weights, separate SDs of random effects and data for which the
 posterior would be improper are refused with an error of class \code{RoBMA_improper_prior}.
